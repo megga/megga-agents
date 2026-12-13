@@ -36,10 +36,32 @@ async function etapes(jeton: string): Promise<Objet[]> {
 const AFFAIRE = ["id", "title", "value", "currency", "stage_id", "stage", "pipeline_id", "expected_close_date", "update_time"] as const;
 const PERSONNE = ["id", "name", "first_name", "last_name", "emails", "phones", "org_id", "update_time"] as const;
 
-/** Les personnes de Pipedrive qui ont exactement cette adresse : la recherche exacte, sur le seul champ de l'adresse. */
-async function parAdresse(jeton: string, email: string, limite: number): Promise<unknown[]> {
+/**
+ * Les personnes de Pipedrive qui ont exactement cette adresse : la recherche exacte, sur le seul champ de l'adresse. Une
+ * réponse sans sa liste (`data.items`) n'est pas une liste vide : une erreur, jamais « personne trouvée » par défaut.
+ */
+async function parAdresse(jeton: string, email: string, limite: number, fin?: AbortSignal): Promise<unknown[]> {
   const q = new URLSearchParams({ term: email, fields: "email", exact_match: "true", limit: String(limite) });
-  return liste(objet(donnees(await pipedrive(jeton, "GET", `/api/v2/persons/search?${q}`))).items);
+  const items = objet(donnees(await pipedrive(jeton, "GET", `/api/v2/persons/search?${q}`, undefined, fin))).items;
+  if (!Array.isArray(items)) throw new Error("Pipedrive returned a search result in an unknown form");
+  return items;
+}
+
+/**
+ * Le délai de la recherche qui précède une création : bien sous celui de l'action (DELAI_ACTION, 60 s,
+ * applications/src/moteur.ts), pour qu'une recherche sans réponse ne laisse jamais croire que la création a pu partir.
+ */
+const DELAI_RECHERCHE = 20_000;
+
+/**
+ * Une erreur levée avant toute écriture : la recherche d'avant la création a échoué (une panne, le délai, une réponse
+ * illisible), et rien n'a été envoyé. `avantEcriture` le dit au moteur (applications/src/moteur.ts, executer), qui la rend
+ * comme une erreur ordinaire et jamais comme une écriture incertaine ; son statut garde les règles du 401 et du 403.
+ */
+function avantEcriture(x: unknown): Error {
+  const status = (x as { status?: unknown } | null)?.status;
+  const raison = x instanceof Error && x.name !== "AbortError" && x.name !== "TimeoutError" ? x.message : "Pipedrive did not answer in time";
+  return Object.assign(new Error(`${raison.replace(/\.+$/, "")}. The search for this email failed, so nothing was created.`), { avantEcriture: true, ...(typeof status === "number" ? { status } : {}) });
 }
 
 export const actions = [
@@ -72,8 +94,13 @@ export const actions = [
       if (!email) throw new Error("email is required");
       // Pipedrive crée un doublon sans rien dire, là où d'autres CRM refusent l'adresse déjà connue (un conflit, 409). La
       // même conduite ici : l'adresse cherchée d'abord, une lecture, et une personne trouvée arrête tout, avec un 409. Une
-      // recherche qui échoue arrête aussi : rien n'est créé sans savoir.
-      const trouvees = await parAdresse(jeton, email, 1);
+      // recherche qui échoue arrête aussi : rien n'est créé sans savoir, et l'erreur dit que rien n'est parti (avantEcriture).
+      let trouvees: unknown[];
+      try {
+        trouvees = await parAdresse(jeton, email, 1, AbortSignal.timeout(DELAI_RECHERCHE));
+      } catch (x) {
+        throw avantEcriture(x);
+      }
       if (trouvees.length) {
         const deja = objet(objet(trouvees[0]).item).id;
         const id = typeof deja === "number" && Number.isSafeInteger(deja) ? ` (id ${deja})` : "";
@@ -86,8 +113,13 @@ export const actions = [
   ),
   action("list_deals", "READ", "List the 25 most recently updated open deals in Pipedrive, each with its stage name.", {}, async (jeton) => {
     // Les deux lectures en même temps. Les étapes ne servent qu'au nom : sans elles (une erreur, une réponse illisible), les
-    // affaires sortent quand même, chacune avec son stage_id.
-    const [lues, etapesLues] = await Promise.all([pipedrive(jeton, "GET", "/api/v2/deals?status=open&limit=25&sort_by=update_time&sort_direction=desc"), etapes(jeton).catch(() => [] as Objet[])]);
+    // affaires sortent quand même, chacune avec son stage_id. Sauf la limite du compte (un 429) : elle est dite au modèle
+    // (LIMITE_ATTEINTE), qui ne doit plus appeler Pipedrive dans la tâche.
+    const sansEtapes = (x: unknown): Objet[] => {
+      if ((x as { status?: unknown } | null)?.status === 429) throw x;
+      return [];
+    };
+    const [lues, etapesLues] = await Promise.all([pipedrive(jeton, "GET", "/api/v2/deals?status=open&limit=25&sort_by=update_time&sort_direction=desc"), etapes(jeton).catch(sansEtapes)]);
     const affaires = liste(donnees(lues));
     const noms = new Map(etapesLues.map((e) => [e.id, e.name]));
     // Une étape qui n'est plus dans la liste : l'affaire sort avec son stage_id, sans nom.

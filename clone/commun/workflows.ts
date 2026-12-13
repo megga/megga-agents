@@ -244,7 +244,8 @@ export const toutesLesEtapes = (g: Graphe): (Entree | EtapeCorps)[] =>
  * L'application choisie au lancement (P1, 13.12.2026) : le graphe déclare « application » dans son entrée, et aucune
  * correspondance ne pose cette clé. Quand plusieurs applications sont branchées pour ses gestes, le titulaire y nomme celle
  * de tous ses gestes ; lancer (src/titulaire/workflows.ts) la contrôle, la garde dans l'état, et le pont la lit à chaque
- * geste. Une correspondance qui pose « application » garde le choix étape par étape de W1.
+ * geste. Une correspondance qui pose « application » garde le choix étape par étape de W1, par une constante seulement :
+ * verifier refuse qu'elle la tire de l'entrée.
  */
 export function choixAuLancement(g: Graphe): boolean {
   return (
@@ -487,6 +488,21 @@ export function verifier(g: unknown): Graphe {
           src.const.every((x, i, l) => Number.isSafeInteger(x) && (x as number) > 0 && l.indexOf(x) === i);
         if (!deLEntree && !constante) refus(`${id} : « ${CLE_PIECES} » ne vient que de l'entrée ou du graphe`);
         continue;
+      }
+      // L'application d'un geste (P1, point 7 de la note du 13.12.2026) : jamais tirée de l'entrée, ni d'un élément de boucle,
+      // telle quelle ou dans un gabarit. Le choix de l'entrée passe par lancer (choixAuLancement), qui contrôle que le
+      // titulaire l'a tapé ; une correspondance qui la reprendrait le contournerait.
+      if (cle === CHAMP_APPLICATION) {
+        const deLEntree =
+          clesExactes(src, ["initData", "path"]) ||
+          clesExactes(src, ["element", "path"]) ||
+          (clesExactes(src, ["template"]) &&
+            typeof src.template === "string" &&
+            [...src.template.matchAll(REFERENCE)].some((x) => {
+              const r = lireReference(x[1]);
+              return "initData" in r || "element" in r;
+            }));
+        if (deLEntree) refus(`${id} : « ${CHAMP_APPLICATION} » ne vient jamais de l'entrée`);
       }
       // Les étapes d'où la clé tire sa valeur (ELEMENT pour l'élément courant d'une boucle).
       const sources: unknown[] = [];

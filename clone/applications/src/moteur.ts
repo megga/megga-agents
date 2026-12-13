@@ -555,7 +555,11 @@ export async function executer(i: Integration, a: ApplicationCle, nom: string, c
     // Une réponse refusée parce que trop grande (src/sortie.ts) : l'éditeur a répondu. Une écriture acceptée (statut sous
     // 400) est faite (tropGrande).
     if (vu?.tropGrande && message !== "délai") return tropGrande(lue, vu.statut !== undefined && vu.statut < 400);
-    if (message === "délai" || (statut === undefined && coupure(x)) || statut === 408 || statut === 500 || statut === 502 || statut === 504 || (propre === undefined && vu?.panne)) throw new Error("incertain : l'application n'a pas répondu");
+    // Une intégration écrite ici qui sait que rien n'est parti (Pipedrive : la recherche d'avant une création a échoué)
+    // le dit (`avantEcriture`) : une erreur ordinaire, jamais incertaine. Le délai de l'action reste incertain.
+    const avant = (x as { avantEcriture?: unknown } | null)?.avantEcriture === true && message !== "délai";
+    if (!avant && (message === "délai" || (statut === undefined && coupure(x)) || statut === 408 || statut === 500 || statut === 502 || statut === 504 || (propre === undefined && vu?.panne)))
+      throw new Error("incertain : l'application n'a pas répondu");
     // La clé n'est plus acceptée (retirée, expirée) : à rebrancher. Un accès que la clé n'a pas : refusé. Un 401 qui ne vient
     // que de la sortie (l'intégration a perdu le statut) après une écriture n'efface pas la clé : WooCommerce répond 401 à
     // une écriture faite avec une clé en lecture seule, toujours valable pour lire.

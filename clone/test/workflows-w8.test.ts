@@ -873,10 +873,11 @@ describe("le pont reste le dernier contrôle : un identifiant qui ne vient pas d
     await avecConstante("brouillon-campagne", "campagne-prepare", "audience", "0f1e2d3c4b", (id) => echoueAuPont(titulaire, id, entree));
   });
 
-  it("le contrôle de forme du pont lui-même : une valeur tapée, dans les champs exacts, mal formée pour l'application retenue", async () => {
+  it("une valeur tapée, dans les champs exacts, mal formée pour l'application qui servira : refusée dès le lancement", async () => {
     // Un geste d'essai à deux applications : l'audience va vers une forme fermée chez Mailchimp, vers un champ libre de forme
-    // chez Brevo. Le lancement la laisse passer (une application l'accepte) ; le pont retient Mailchimp, seule branchée, et
-    // refuse sa forme, la valeur pourtant tapée et exacte.
+    // chez Brevo. Mailchimp est seule branchée : c'est elle qui servira. Avant le point 1 de la note du 13.12.2026, le
+    // lancement laissait passer la valeur (Brevo l'accepte) et seul le pont la refusait ; le lancement juge maintenant
+    // l'application qui servira, et la refuse avant toute étape. Le contrôle de forme du pont reste, derrière lui.
     const nom = "emailing__brouillon_deux_w8";
     const def = {
       genre: "engager",
@@ -898,7 +899,10 @@ describe("le pont reste le dernier contrôle : un identifiant qui ne vient pas d
       const { titulaire } = await titulaireAvec("w8-pont-forme-directe@exemple.fr", "mailchimp");
       const entree = { audience: "A1B2C3D4E5", campagne: `Nos pains de fête arrivent le 15.\nEXTRAITURI:${extrait(ENTETES_PONT)}`, sujet: "Campagne de Noël" };
       // Le lancement direct pose tous les champs comme tapés et exacts.
-      await echoueAuPont(titulaire, g.id, entree);
+      expect(await lancer(titulaire, g.id, entree)).toEqual({ refus: "identifiant" });
+      expect(await compteur(titulaire, "workflows_refus_identifiant")).toBe(1);
+      expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(0);
+      expect(await executions()).toEqual([]);
     } finally {
       WORKFLOWS.delete(g.id);
       GESTES.delete(nom);

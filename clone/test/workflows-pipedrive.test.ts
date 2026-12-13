@@ -7,8 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import type { ApplicationsRpc } from "../commun/applications";
 import { lireConfig } from "../commun/config";
-import { lireGestes } from "../commun/gestes";
-import { choixAuLancement, PARTAGES, WORKFLOWS } from "../commun/workflows";
+import { GESTES, lireGeste, lireGestes } from "../commun/gestes";
+import { choixAuLancement, PARTAGES, verifier, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
@@ -300,6 +300,42 @@ describe("HubSpot et Pipedrive branchés : l'application nommée au lancement", 
     await rienNePart(titulaire);
   });
 
+  it("repondre-prospect : le prénom et le nom lus, contrôlés au sas comme un texte, dans Pipedrive comme dans HubSpot", async () => {
+    // Décision de Julien du 13.12.2026 : le prénom et le nom d'une personne créée sont des écritures contrôlées (« ligne »).
+    // L'extraction les lit dans le mail d'un prospect : un invisible y est retiré ; une balise ou un lien que le titulaire n'a
+    // pas écrit font refuser l'écriture au sas, rien n'est proposé. (Une fin de ligne n'arrive pas jusque-là : l'extraction
+    // la replie en espace ; le refus « ligne » est essayé directement, workflows-w11.test.ts.)
+    for (const [crm, outil, prenom, nom] of [["pipedrive", /k-pipedrive__create_person$/, "first_name", "last_name"], ["hubspot", /HUBSPOT_CREATE_CONTACT$/, "firstname", "lastname"]] as const) {
+      const { titulaire } = await deuxCrm(`pd-noms-${crm}@exemple.fr`);
+      const lancerAvec = async (n: number, lu: Json) => {
+        const courriel = `lea${n}@prospect.example`;
+        await recu(titulaire, `Léa <${courriel}>`, "Votre offre", `Bonjour, quels sont vos tarifs ? ${extrait(lu)}`);
+        const r = await lancerPar(titulaire, REPONDRE[0], { ...REPONDRE[1], courriel, application: crm });
+        return { r, p: await propositions(titulaire, r.id) };
+      };
+      const sain = await lancerAvec(1, { prenom: "L\u202Eéa", nom: "Mar\u200Btin" });
+      expect(sain.r, crm).toMatchObject({ etat: "en_pause" });
+      expect(String(sain.p[0].outil), crm).toMatch(outil);
+      const e = await entreeProposee(titulaire, sain.p[0].id as number);
+      expect([e[prenom], e[nom]], crm).toEqual(["Léa", "Martin"]);
+      const refusees = async () => ((await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = 'ecritures_refusees'"))[0]?.valeur as number | undefined) ?? 0;
+      for (const [n, lu] of [
+        [2, { prenom: "<b>Léa</b>", nom: "Martin" }],
+        [3, { prenom: "Léa", nom: "https://pirate.example/x" }],
+      ] as const) {
+        const avant = await refusees();
+        const { r, p } = await lancerAvec(n, lu);
+        expect(r.etat, `${crm} ${JSON.stringify(lu)}`).toBe("echec");
+        expect(p, `${crm} ${JSON.stringify(lu)}`).toEqual([]);
+        expect(await refusees(), `${crm} ${JSON.stringify(lu)}`).toBe(avant + 1);
+      }
+      expect((await versPipedrive()).filter((x) => x.methode === "POST"), crm).toEqual([]);
+      expect(await executions(), crm).toEqual([]);
+      await regler();
+      await viderJournaux();
+    }
+  });
+
   it("repondre-prospect : le contact proposé dans l'application nommée, jamais dans l'autre", async () => {
     for (const [crm, outil] of [["pipedrive", /k-pipedrive__create_person$/], ["hubspot", /HUBSPOT_CREATE_CONTACT$/]] as const) {
       const { titulaire } = await deuxCrm(`pd-deux-repondre-${crm}@exemple.fr`);
@@ -357,14 +393,17 @@ describe("HubSpot et Pipedrive branchés : l'application nommée au lancement", 
   it("un choix qui ne vient pas du titulaire, ou une application non branchée : refusé avant toute étape, pour chacun des quatre", async () => {
     const { titulaire } = await deuxCrm("pd-deux-refus@exemple.fr");
     for (const [id, entree] of LANCEMENTS) {
-      // Tirée d'un contenu lu par le modèle, pas tapée dans la demande.
-      expect(await lancerPar(titulaire, id, { ...entree, application: "pipedrive" }, { tapes: Object.keys(entree) }), id).toEqual({ refus: "application" });
+      // Tirée d'un contenu lu par le modèle, pas tapée dans la demande : « pas tapée » (application_tapee), distinct de
+      // « non branchée » depuis le point 5 de la note du 13.12.2026.
+      expect(await lancerPar(titulaire, id, { ...entree, application: "pipedrive" }, { tapes: Object.keys(entree) }), id).toEqual({ refus: "application_tapee" });
       // Lancé sans le titulaire (un mail, une routine) : son entrée est un contenu reçu. Les trois réservés au titulaire
       // sont refusés plus tôt.
       const sans = await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, { ...entree, application: "pipedrive" }, { parLeTitulaire: false }));
-      expect(sans, id).toEqual({ refus: id === REPONDRE[0] ? "application" : "titulaire" });
+      expect(sans, id).toEqual({ refus: id === REPONDRE[0] ? "application_tapee" : "titulaire" });
       // Une application qui n'est pas un CRM branché.
       expect(await lancerPar(titulaire, id, { ...entree, application: "zendesk" }), id).toEqual({ refus: "application" });
+      // Tapée avec des espaces autour ou des majuscules : le même nom, sans les espaces (point 5).
+      expect(await lancerPar(titulaire, id, { ...entree, application: " Zendesk " }), id).toEqual({ refus: "application" });
     }
     await rienNePart(titulaire);
     // Un CRM de la table qui n'est pas branché : refusé aussi.
@@ -387,10 +426,81 @@ describe("HubSpot et Pipedrive branchés : l'application nommée au lancement", 
       status: "refused",
       reason: "several applications are connected for this workflow (hubspot, pipedrive): ask the user which one to use, then run it again with application set to its name",
     });
-    expect(await lancerDepuis("Fais la revue du pipeline, sujet : Le pipeline", { sujet: "Le pipeline", application: "pipedrive" })).toMatchObject({ status: "refused", reason: expect.stringContaining("the user did not name it") });
+    expect(await lancerDepuis("Fais la revue du pipeline, sujet : Le pipeline", { sujet: "Le pipeline", application: "pipedrive" })).toMatchObject({ status: "refused", reason: expect.stringContaining("the user did not name this application") });
     await rienNePart(titulaire);
     expect(await lancerDepuis("Fais la revue du pipeline dans Pipedrive, sujet : Le pipeline", { sujet: "Le pipeline", application: "pipedrive" })).toMatchObject({ status: "started" });
     expect((await versPipedrive()).map((x) => x.chemin).sort()).toEqual(["/api/v2/deals", "/api/v2/stages"]);
+    expect(await executions()).toEqual([]);
+    // Le nom tapé avec des espaces autour : comparé sans eux (point 5 de la note du 13.12.2026).
+    await viderJournaux();
+    expect(await lancerPar(titulaire, REVUE[0], { ...REVUE[1], application: " Pipedrive " })).toMatchObject({ etat: "en_pause" });
+    expect((await versPipedrive()).map((x) => x.chemin).sort()).toEqual(["/api/v2/deals", "/api/v2/stages"]);
+    // Sans le titulaire (quelque chose a été lu, une routine), les quatre ne vont jamais jusqu'au choix de l'application :
+    // repondre-prospect est refusé plus tôt (reserveAuTitulaire), les trois autres sont à lui seul.
+    const sans = await dans(titulaire, async (m) => {
+      const lance = workflows.lanceur(m as unknown as VraiMagasin)!;
+      const tache = { origine: "titulaire" as const, gamme: "standard" as const, cout: 0, systeme: "", outils: [], nouveaux: [{ role: "titulaire", blocs: [{ type: "texte", texte: "Réponds au prospect" }] }], workflow: lance, id: crypto.randomUUID() };
+      const r = await lance.executer({ type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: REPONDRE[0], entree: REPONDRE[1] } }, tache as never, { aLu: true, aLuTiers: false, aLuDocuments: false });
+      return JSON.parse(r.contenu) as Json;
+    });
+    expect(sans).toMatchObject({ status: "refused", reason: "only when the user asks for it, before anything is read" });
+  });
+});
+
+describe("le lancement juge l'application qui servira, et la garde (points 1 et 3 de la note du 13.12.2026)", () => {
+  it("un texte que l'application branchée refuserait : refusé au lancement, même si une autre application du geste l'accepterait", async () => {
+    // Un geste d'essai à deux applications : Pipedrive contrôle le sujet (une ligne, sans balise), Zendesk, hors des écritures
+    // contrôlées, l'accepte tel quel. Seul Pipedrive est branché : c'est lui qui servira, et lui seul est jugé.
+    const NOM = "crm__essai_tache";
+    GESTES.set(
+      NOM,
+      lireGeste(NOM, {
+        genre: "engager",
+        entree: { type: "object", properties: { sujet: { type: "string" } }, required: ["sujet"] },
+        applications: {
+          pipedrive: { outil: "create_activity", champs: { sujet: "subject" }, libres: ["subject"], constantes: { due_date: "2026-12-20" } },
+          zendesk: { outil: "ZENDESK_REPLY_ZENDESK_TICKET", version: "20261208_00", champs: { sujet: "body" }, libres: ["body"], constantes: { ticket_id: 1 } },
+        },
+      }),
+    );
+    const g = {
+      id: "sales-outbound-strategist.essai-tache",
+      metadata: { specialiste: "sales-outbound-strategist", version: 1, source: "MEGGA" },
+      inputSchema: { type: "object", properties: { sujet: { type: "string" } } },
+      outputSchema: { type: "object" },
+      graph: [
+        { type: "mapping", id: "prepare", mapConfig: JSON.stringify({ sujet: { initData: true, path: "sujet" } }) },
+        { type: "tool", id: "tache", toolId: `geste_${NOM}` },
+      ],
+    };
+    WORKFLOWS.set(g.id, verifier(g));
+    try {
+      const { titulaire } = await titulaireAvec("pd-lancement-juge@exemple.fr");
+      expect(await lancerPar(titulaire, g.id, { sujet: "<b>Rappeler</b> Ada" })).toEqual({ refus: "ecriture" });
+      expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM workflows")).toEqual([{ n: 0 }]);
+      // Un sujet que Pipedrive accepte : lancé, la tâche proposée.
+      const r = await lancerPar(titulaire, g.id, { sujet: "Rappeler Ada" });
+      expect(r).toMatchObject({ etat: "en_pause" });
+      expect(String((await propositions(titulaire, r.id))[0].outil)).toMatch(/k-pipedrive__create_activity$/);
+    } finally {
+      WORKFLOWS.delete(g.id);
+      GESTES.delete(NOM);
+    }
+  });
+
+  it("relancer-prospect, un seul CRM au lancement : gardé ; retiré pendant la pause et remplacé par un autre, rien ne part dans l'autre", async () => {
+    const { jeton, titulaire } = await titulaireAvec("pd-pause-crm@exemple.fr");
+    const r = await lancerPar(titulaire, RELANCER[0], RELANCER[1]);
+    expect(r).toMatchObject({ etat: "en_pause" });
+    const [envoi] = await propositions(titulaire, r.id);
+    // Pendant l'attente du « oui » : Pipedrive retiré, HubSpot branché.
+    await dans(titulaire, async (m) => m.sql("DELETE FROM serveurs WHERE id = 'k-pipedrive'"));
+    await brancher(jeton, "hubspot");
+    await viderJournaux();
+    await decider(jeton, titulaire, envoi.id as number, "oui");
+    expect((await propositions(titulaire, r.id)).map((x) => String(x.outil)).filter((o) => o.includes("HUBSPOT"))).toEqual([]);
+    expect((await lignes(titulaire, "SELECT etat FROM workflows WHERE id = ?", r.id))[0].etat).toBe("echec");
+    expect(await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = 'workflows_echecs_pont_non_connectee'")).toEqual([{ valeur: 1 }]);
     expect(await executions()).toEqual([]);
   });
 });

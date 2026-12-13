@@ -206,7 +206,7 @@ type Issue = "finie" | "en_pause" | "echec" | "abandonnee";
 /** `applications` (P1) : avec le refus « plusieurs », les noms courts des applications branchées entre lesquelles choisir. */
 export type Lancement =
   | { id: string; etat: Issue; raison?: string }
-  | { refus: "inconnu" | "entree" | "identifiant" | "ecriture" | "titulaire" | "adresse_titulaire" | "credits" | "borne" | "application" | "plusieurs" | NonNullable<ReturnType<typeof arret>>; applications?: string[] };
+  | { refus: "inconnu" | "entree" | "identifiant" | "ecriture" | "titulaire" | "adresse_titulaire" | "credits" | "borne" | "application" | "application_tapee" | "plusieurs" | NonNullable<ReturnType<typeof arret>>; applications?: string[] };
 type Sortie = { etat: string; part_le: number };
 
 /** L'adresse, si la valeur n'est que cela et que c'est celle du titulaire ou d'une personne qu'il a confirmée ; sinon null. */
@@ -266,8 +266,9 @@ const vide = <T>(o: Record<string, T> = {}): Record<string, T> => Object.assign(
  * (un mail, une routine), l'entrée est un contenu reçu et toute action attend son accord. Refusé, sans rien écrire, s'il est
  * inconnu, si l'entrée ne suit pas son schéma, si le clone est arrêté ou sans les crédits de ses rédactions, ou si la borne
  * des workflows qui tournent est atteinte. Un workflow qui laisse choisir l'application au lancement (choixAuLancement, P1)
- * est refusé si plusieurs sont branchées pour un de ses gestes et que l'entrée n'en nomme aucune, ou si l'application nommée
- * n'est pas branchée pour tous ses gestes, ou si le titulaire ne l'a pas tapée lui-même. Lancé depuis une tâche (`parent`) : la tâche de départ de sa demande est gardée,
+ * est refusé si plusieurs sont branchées pour un de ses gestes et que l'entrée n'en nomme aucune (« plusieurs »), si le
+ * titulaire n'a pas tapé lui-même l'application nommée (« application_tapee »), ou si elle n'est pas branchée pour tous ses
+ * gestes (« application »). Lancé depuis une tâche (`parent`) : la tâche de départ de sa demande est gardée,
  * son arrêt arrête le workflow ; `agent`, l'agent qui le lance ; `droits`, ceux de cet agent (un workflow hors de ses droits
  * est inconnu) ; `strict`, ses rédactions restent sur les modèles maison.
  */
@@ -288,44 +289,29 @@ export async function lancer(
   if (!o.parLeTitulaire && publieAuNomDuTitulaire(g)) return { refus: "titulaire" };
   // Un workflow que le titulaire seul lance (W6) : jamais sans lui, jamais par un agent spécialisé, même hors du lanceur.
   if (g.metadata.parLeTitulaire && (!o.parLeTitulaire || o.agent !== undefined || o.droits)) return { refus: "titulaire" };
-  // Un identifiant de l'entrée que le pont refuserait (entiers, préfixe, forme fermée) : refusé ici, avant toute étape, et
-  // non après une rédaction ou un mail déjà proposé (relecture de W8).
-  const exacts = o.parLeTitulaire && o.tapes?.length && o.exacts?.length ? o.exacts.filter((k) => o.tapes!.includes(k)) : [];
-  // Les paires « compte/dépôt » (W9) : recalculées ici depuis l'entrée validée et ses champs écrits exactement (pairesDe),
-  // et gardées seulement si le lanceur les a trouvées telles quelles dans la demande ; jamais une paire reprise sans elle.
-  const paires = exacts.length && o.paires?.length ? pairesDe(e, exacts).filter((p) => o.paires!.includes(p)) : [];
-  if (!identifiantsValides(g, e, exacts, paires)) {
-    m.compter("workflows_refus_identifiant");
-    return { refus: "identifiant" };
-  }
-  // Les cellules d'une ligne (W12) que le pont refuserait : refusées ici, comme une entrée hors de son schéma.
-  if (!cellulesValides(g, e)) {
-    m.compter("workflows_refus_cellules");
-    return { refus: "entree" };
-  }
-  // Un texte de l'entrée repris tel quel vers un texte contrôlé (W11) : converti ici comme le sas le convertira, avec les
-  // mêmes textes du titulaire (ses champs écrits exactement, comme pour le pont, simple), avant toute rédaction payée ; un
-  // refus arrête le lancement, rien ne s'écrit.
-  // Un compte ou un dépôt GitHub (champsGithub) n'en est jamais un.
-  const github = champsGithub(g);
-  if (!ecrituresValides(g, e, exacts.flatMap((k) => (typeof e[k] === "string" && !github.has(k) ? [e[k] as string] : [])))) {
-    m.compter("workflows_refus_ecriture");
-    return { refus: "ecriture" };
-  }
   // L'application choisie au lancement (P1) : seulement celle que le titulaire a tapée lui-même dans sa demande, jamais une
   // valeur tirée d'un contenu reçu, et branchée pour chaque geste du workflow. Sans nom, plusieurs applications branchées pour
-  // un même geste font refuser le lancement avant toute étape : le refus les nomme, pour relancer avec l'une d'elles.
+  // un même geste font refuser le lancement avant toute étape : le refus les nomme, pour relancer avec l'une d'elles. Une
+  // seule application branchée pour tous les gestes, sans nom : gardée elle aussi (point 3 de la note du 13.12.2026), pour
+  // qu'une application branchée pendant une pause ne prenne jamais la suite ; le pont échoue alors (pont_non_connectee) si
+  // elle a été retirée. Choisie avant les contrôles de l'entrée, qui jugent l'application qui servira (point 1).
   let application: string | undefined;
   if (choixAuLancement(g)) {
     const branchees = toutesLesEtapes(g).flatMap((s) => {
       const x = s.type === "tool" ? gesteDe(s.toolId) : undefined;
       return x ? [candidatesDe(m, x.geste, o.droits)] : [];
     });
-    // Laissée vide par le modèle : aucun nom, comme absente.
-    const nommee = e[CHAMP_APPLICATION] === "" ? undefined : e[CHAMP_APPLICATION];
+    // Laissée vide par le modèle (ou d'espaces seulement) : aucun nom, comme absente. Le nom comparé sans ses espaces autour.
+    const brute = e[CHAMP_APPLICATION];
+    const nommee = typeof brute === "string" && brute.trim() === "" ? undefined : brute;
     if (nommee !== undefined) {
-      const nom = typeof nommee === "string" ? nommee.toLowerCase() : undefined;
-      if (!o.parLeTitulaire || !o.tapes?.includes(CHAMP_APPLICATION) || nom === undefined || !branchees.every((l) => l.some((c) => c.application === nom))) {
+      // Un nom qui ne vient pas des mots du titulaire (« pas tapée ») n'est pas un nom non branché : deux refus distincts.
+      if (!o.parLeTitulaire || !o.tapes?.includes(CHAMP_APPLICATION) || typeof nommee !== "string") {
+        m.compter("workflows_refus_application_tapee");
+        return { refus: "application_tapee" };
+      }
+      const nom = nommee.trim().toLowerCase();
+      if (!branchees.every((l) => l.some((c) => c.application === nom))) {
         m.compter("workflows_refus_application");
         return { refus: "application" };
       }
@@ -336,7 +322,40 @@ export async function lancer(
         m.compter("workflows_refus_plusieurs");
         return { refus: "plusieurs", applications: [...new Set(plusieurs.map((c) => c.application))].sort() };
       }
+      const seules = new Set(branchees.flatMap((l) => l.map((c) => c.application)));
+      if (branchees.length && branchees.every((l) => l.length === 1) && seules.size === 1) application = [...seules][0];
     }
+  }
+  // L'application qui servira pour un geste, connue au lancement : celle du choix ou la seule branchée pour tous ; sinon,
+  // hors d'un choix au lancement, la seule branchée pour ce geste. undefined : toutes celles du geste sont jugées.
+  const connue = (geste: Geste): string | undefined => {
+    if (application !== undefined) return application;
+    const l = candidatesDe(m, geste, o.droits);
+    return l.length === 1 ? l[0].application : undefined;
+  };
+  // Un identifiant de l'entrée que le pont refuserait (entiers, préfixe, forme fermée) : refusé ici, avant toute étape, et
+  // non après une rédaction ou un mail déjà proposé (relecture de W8).
+  const exacts = o.parLeTitulaire && o.tapes?.length && o.exacts?.length ? o.exacts.filter((k) => o.tapes!.includes(k)) : [];
+  // Les paires « compte/dépôt » (W9) : recalculées ici depuis l'entrée validée et ses champs écrits exactement (pairesDe),
+  // et gardées seulement si le lanceur les a trouvées telles quelles dans la demande ; jamais une paire reprise sans elle.
+  const paires = exacts.length && o.paires?.length ? pairesDe(e, exacts).filter((p) => o.paires!.includes(p)) : [];
+  if (!identifiantsValides(g, e, exacts, paires, connue)) {
+    m.compter("workflows_refus_identifiant");
+    return { refus: "identifiant" };
+  }
+  // Les cellules d'une ligne (W12) que le pont refuserait : refusées ici, comme une entrée hors de son schéma.
+  if (!cellulesValides(g, e, connue)) {
+    m.compter("workflows_refus_cellules");
+    return { refus: "entree" };
+  }
+  // Un texte de l'entrée repris tel quel vers un texte contrôlé (W11) : converti ici comme le sas le convertira, avec les
+  // mêmes textes du titulaire (ses champs écrits exactement, comme pour le pont, simple), avant toute rédaction payée ; un
+  // refus arrête le lancement, rien ne s'écrit.
+  // Un compte ou un dépôt GitHub (champsGithub) n'en est jamais un.
+  const github = champsGithub(g);
+  if (!ecrituresValides(g, e, exacts.flatMap((k) => (typeof e[k] === "string" && !github.has(k) ? [e[k] as string] : [])), connue)) {
+    m.compter("workflows_refus_ecriture");
+    return { refus: "ecriture" };
   }
   const pourquoi = arret(m);
   if (pourquoi) return { refus: pourquoi };
@@ -381,14 +400,23 @@ export async function lancer(
   return { id: run, etat: issue, ...(raison !== undefined ? { raison } : {}) };
 }
 
+/** L'application qui servira pour un geste, connue au lancement (lancer) ; undefined si elle ne l'est pas. */
+type Connue = (geste: Geste) => string | undefined;
+/** L'application qu'une correspondance fixe par une constante, ou undefined. */
+const choisieDe = (cfg: ReturnType<typeof correspondance>): string | undefined => {
+  const c = Object.hasOwn(cfg, CHAMP_APPLICATION) && "const" in cfg[CHAMP_APPLICATION] ? cfg[CHAMP_APPLICATION].const : undefined;
+  return typeof c === "string" ? c : undefined;
+};
+
 /**
  * Les identifiants de l'entrée, contrôlés au lancement par la règle du pont (relecture de W8, choix de Julien du 11.12.2026) :
  * chaque champ de l'entrée repris tel quel (« initData ») par la correspondance qui précède un geste, seul ou dans une branche
  * ou une boucle, vers un chemin « entiers », « prefixes » ou une forme fermée de l'application de ce geste, ou vers un filtre
  * « entier » de sa réponse (FILTRES_REPONSE, W8). Des chiffres pour
  * un entier ; des chiffres, ou déjà préfixés, derrière un préfixe ; la forme, et une valeur que la demande porte exactement
- * (`exacts`), pour une forme fermée. L'application est celle que la correspondance fixe ; sinon toutes celles du geste, et le
- * champ n'est refusé que si aucune ne l'accepte : le pont reste le dernier contrôle, sur l'application qu'il retient. Un
+ * (`exacts`), pour une forme fermée. L'application est celle que la correspondance fixe, sinon celle connue au lancement
+ * (`connue` : le choix du titulaire, ou la seule branchée) ; sinon toutes celles du geste, et le champ n'est refusé que si
+ * aucune ne l'accepte : le pont reste le dernier contrôle, sur l'application qu'il retient. Un
  * identifiant tiré d'une constante ou d'une étape n'est pas contrôlé ici : le pont le refuse en route.
  *
  * Le compte et le dépôt GitHub d'une même application (W9, paireGithub) : repris tous deux de l'entrée, leur paire
@@ -399,7 +427,7 @@ export async function lancer(
  * prédicats. Deux branches qui posent le même champ de l'entrée vers deux applications aux formes différentes, choisies par
  * un prédicat, seraient refusées, puisque la valeur ne tient que l'une des deux formes. Aucun workflow livré n'a cette forme.
  */
-function identifiantsValides(g: Graphe, e: Record<string, unknown>, exacts: readonly string[], paires: readonly string[]): boolean {
+function identifiantsValides(g: Graphe, e: Record<string, unknown>, exacts: readonly string[], paires: readonly string[], connue: Connue): boolean {
   const accepte = (c: Geste["applications"][string], vers: string, cle: string, v: unknown): boolean => {
     if (c.entiers?.includes(vers) && !(typeof v === "string" && /^\d{1,15}$/.test(v))) return false;
     const pre = c.prefixes && Object.hasOwn(c.prefixes, vers) ? c.prefixes[vers] : undefined;
@@ -421,7 +449,7 @@ function identifiantsValides(g: Graphe, e: Record<string, unknown>, exacts: read
         const geste = gesteDe((t as EtapeOutil).toolId)?.geste;
         if (!geste) continue;
         const cfg = correspondance(p);
-        const choisie = Object.hasOwn(cfg, CHAMP_APPLICATION) && "const" in cfg[CHAMP_APPLICATION] ? cfg[CHAMP_APPLICATION].const : undefined;
+        const choisie = choisieDe(cfg) ?? connue(geste);
         const applications = Object.entries(geste.applications).filter(([a]) => choisie === undefined || a === choisie);
         for (const [de, src] of Object.entries(cfg)) {
           if (!("initData" in src) || !Object.hasOwn(e, src.path) || e[src.path] === undefined) continue;
@@ -453,13 +481,13 @@ function identifiantsValides(g: Graphe, e: Record<string, unknown>, exacts: read
 /**
  * Les cellules d'une ligne (W12, CELLULES), contrôlées au lancement par la règle du pont (relecture du 12.12.2026) : pour
  * chaque geste précédé d'une correspondance, seul ou dans une branche ou une boucle, et chaque application du geste qui a des
- * cellules (celle que la correspondance fixe, sinon toutes), les paires dont le nom et la valeur viennent tels quels de
+ * cellules (celle que la correspondance fixe, sinon celle connue au lancement, sinon toutes), les paires dont le nom et la valeur viennent tels quels de
  * l'entrée (« initData »). Refusées : une paire à moitié vide, un nom de colonne hors de sa forme ou en double, une valeur qui
  * n'est pas une chaîne non vide sans invisible (valeurCelluleValide), une ligne sans aucune cellule. Comme pour les
  * identifiants, refusé seulement si aucune application ne l'accepte. Une paire tirée d'une étape ou d'une constante n'est
  * contrôlée qu'au pont, et une ligne qui en a une n'est pas jugée vide ici.
  */
-function cellulesValides(g: Graphe, e: Record<string, unknown>): boolean {
+function cellulesValides(g: Graphe, e: Record<string, unknown>, connue: Connue): boolean {
   const suites: Entree[][] = [g.graph, ...g.graph.flatMap((x) => (x.type === "foreach" ? [x.steps as Entree[]] : []))];
   for (const suite of suites)
     for (const [i, s] of suite.entries()) {
@@ -470,7 +498,7 @@ function cellulesValides(g: Graphe, e: Record<string, unknown>): boolean {
         const geste = gesteDe((t as EtapeOutil).toolId)?.geste;
         if (!geste) continue;
         const cfg = correspondance(p);
-        const choisie = Object.hasOwn(cfg, CHAMP_APPLICATION) && "const" in cfg[CHAMP_APPLICATION] ? cfg[CHAMP_APPLICATION].const : undefined;
+        const choisie = choisieDe(cfg) ?? connue(geste);
         // La valeur d'un champ du geste lue dans l'entrée : absente (aucune source, ou un champ que l'entrée n'a pas), ou
         // inconnue au lancement (une étape, une constante).
         const INCONNUE = Symbol();
@@ -511,10 +539,10 @@ function cellulesValides(g: Graphe, e: Record<string, unknown>): boolean {
  * dans une branche ou une boucle, vers un chemin qu'une écriture contrôlée convertit (un titre, un nom de document). La
  * même conversion que le sas (texteControle), puis le même lecteur des liens sur ce qu'on lira (liensNonEcrits), avec les
  * mêmes textes du titulaire (`titulaire`). Comme pour les identifiants, l'application est celle que la correspondance fixe,
- * sinon toutes celles du geste, et le champ n'est refusé que si aucune ne l'accepte. Un texte rédigé, tiré d'une constante
+ * sinon celle connue au lancement, sinon toutes celles du geste, et le champ n'est refusé que si aucune ne l'accepte. Un texte rédigé, tiré d'une constante
  * ou d'une étape, n'est contrôlé qu'au sas.
  */
-function ecrituresValides(g: Graphe, e: Record<string, unknown>, titulaire: readonly string[]): boolean {
+function ecrituresValides(g: Graphe, e: Record<string, unknown>, titulaire: readonly string[], connue: Connue): boolean {
   const accepte = (application: string, c: Geste["applications"][string], de: string, v: unknown): boolean => {
     const r = texteControle(application, c.outil, c.champs[de], v, titulaire);
     if (r === undefined) return true;
@@ -531,7 +559,7 @@ function ecrituresValides(g: Graphe, e: Record<string, unknown>, titulaire: read
         const geste = gesteDe((t as EtapeOutil).toolId)?.geste;
         if (!geste) continue;
         const cfg = correspondance(p);
-        const choisie = Object.hasOwn(cfg, CHAMP_APPLICATION) && "const" in cfg[CHAMP_APPLICATION] ? cfg[CHAMP_APPLICATION].const : undefined;
+        const choisie = choisieDe(cfg) ?? connue(geste);
         const applications = Object.entries(geste.applications).filter(([a]) => choisie === undefined || a === choisie);
         for (const [de, src] of Object.entries(cfg)) {
           if (!("initData" in src) || !Object.hasOwn(e, src.path) || e[src.path] === undefined) continue;
@@ -2263,7 +2291,8 @@ const REFUS: Record<string, string> = {
   contenu: "not available after a received email",
   arret: "the clone cannot act now",
   titulaire: "only when the user asks for it, before anything is read",
-  application: "the application in the input is not connected for this workflow, or the user did not name it in this request: ask the user which connected application to use",
+  application: "the application in the input is not connected for this workflow: ask the user which connected application to use",
+  application_tapee: "the user did not name this application in this request: ask the user which connected application to use",
   plusieurs: "several applications are connected for this workflow: ask the user which one to use, then run it again with application set to its name",
 };
 const decrireType = (p: ChampEntree): string => {

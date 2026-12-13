@@ -1211,21 +1211,24 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
     for (const ch of cibles) if (exclus.includes(ch.split(".")[0])) refus(`${app} : champ « ${ch} » exclu de l'offre`);
     // Les écritures contrôlées (W11, commun/ecritures.ts). Dans une application de la table, une lecture n'appelle jamais un
     // outil de la table ni une action de sa liste sans texte : le genre « lire » de la table ne fait rien proposer. Un texte
-    // libre n'y va qu'à un texte que la table convertit, et un texte converti n'y reçoit qu'un texte libre : ni un champ tapé,
-    // ni une constante. Sous un champ converti, une valeur fermée (l'adresse et le rôle d'un destinataire) reçoit un champ
-    // tapé ou une constante à sa forme, jamais un texte libre. Une application fermée (sa liste sans texte déclarée,
-    // ApplicationCle.actionsSansTexte : WordPress, PandaDoc) : une écriture n'y appelle en plus qu'un outil de la table, la
-    // même règle que le Worker, l'instance et le sas (actionPermise). Pipedrive, sans liste, garde ses autres écritures sans
-    // texte libre (créer une personne).
+    // libre n'y va qu'à un texte que la table convertit, et un texte converti n'y reçoit qu'un texte libre ou une valeur lue
+    // du geste (« lus » : le prénom et le nom d'un prospect, P1, décision de Julien du 13.12.2026), convertis et relus au sas
+    // comme tout texte contrôlé : ni un champ tapé, ni une constante. Sous un champ converti, une valeur fermée (l'adresse et
+    // le rôle d'un destinataire) reçoit un champ tapé ou une constante à sa forme, jamais un texte libre. Chaque application de
+    // la table est fermée pour les gestes : une écriture n'y appelle qu'un outil de la table, qu'elle déclare ou non une liste
+    // sans texte (ApplicationCle.actionsSansTexte ; le Worker, l'instance et le sas y laissent en plus passer les actions de
+    // cette liste, actionPermise). Une application ajoutée à la table n'ouvre donc aucune autre écriture à un geste.
     if (Object.hasOwn(ECRITURES_CONTROLEES, app)) {
       const outil = c.outil as string;
       const controles = champsControles(app, outil);
-      if (x.genre === "engager" && !controles && applicationCle(app)?.actionsSansTexte !== undefined) refus(`${app} : écriture hors des écritures contrôlées`);
-      if (x.genre === "lire" && (controles || (applicationCle(app)?.actionsSansTexte ?? []).includes(outil))) refus(`${app} : lecture vers l'écriture « ${outil} »`);
+      const sansTexte = applicationCle(app)?.actionsSansTexte ?? [];
+      if (x.genre === "engager" && !controles) refus(`${app} : écriture hors des écritures contrôlées`);
+      if (x.genre === "lire" && (controles || sansTexte.includes(outil))) refus(`${app} : lecture vers l'écriture « ${outil} »`);
       for (const l of libresOutil) if (cheminControle(app, outil, l)?.genre !== "texte") refus(`${app} : libre « ${l} » hors des écritures contrôlées`);
+      const lusVers = Object.entries(vers).filter(([de]) => lusGeste.includes(de)).map(([, a]) => a);
       for (const ch of [...Object.values(vers), ...Object.keys(constantes)]) {
         const g = cheminControle(app, outil, ch);
-        if (g?.genre === "hors" || (g?.genre === "texte" && !libresOutil.includes(ch))) refus(`${app} : champ contrôlé « ${ch} » hors d'un texte libre`);
+        if (g?.genre === "hors" || (g?.genre === "texte" && !libresOutil.includes(ch) && !lusVers.includes(ch))) refus(`${app} : champ contrôlé « ${ch} » hors d'un texte libre`);
       }
       // Un outil fermé (CHAMPS_FERMES) : un champ n'y est que contrôlé ou fermé, jamais au bout d'un chemin, et une constante
       // fermée a sa forme. Le sas refuserait l'appel ; la table l'est avant.

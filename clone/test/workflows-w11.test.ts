@@ -225,11 +225,24 @@ describe("la table de W11 : relue au chargement", () => {
     expect(signature({ outil: "add_document_attachment", champs: { document: "document_id", note: "name" } })).toThrow(/exclu de l'offre/);
   });
 
-  it("Pipedrive est dans la table sans être fermé : une écriture hors de la table reste permise, mais un texte libre n'y va qu'à un texte contrôlé", () => {
-    const geste = (genre: string, c: Json) => () =>
-      lireGeste("crm__essai", { genre, entree: { type: "object", properties: { sujet: { type: "string" }, corps: { type: "string" }, courriel: { type: "string" }, reference: { type: "string" } }, required: ["courriel"] }, applications: { pipedrive: c } });
-    // Créer une personne, sans texte libre : permis (Pipedrive ne déclare pas de liste fermée, applications.ts).
+  it("Pipedrive est fermé comme les autres : une écriture hors de la table refusée ; un texte libre ou une valeur lue n'y va qu'à un texte contrôlé", () => {
+    const geste = (genre: string, c: Json, lus?: string[]) => () =>
+      lireGeste("crm__essai", {
+        genre,
+        entree: { type: "object", properties: { sujet: { type: "string" }, corps: { type: "string" }, courriel: { type: "string" }, reference: { type: "string" }, prenom: { type: "string" }, nom: { type: "string" } }, required: ["courriel"] },
+        ...(lus ? { lus } : {}),
+        applications: { pipedrive: c },
+      });
+    // Créer une personne (P1, décision de Julien du 13.12.2026) : dans la table, son prénom et son nom contrôlés, chacun
+    // une ligne ; une valeur lue (« lus », l'extraction d'un mail) y va, et sera convertie au sas.
     expect(geste("engager", { outil: "create_person", champs: { courriel: "email" } })).not.toThrow();
+    expect(geste("engager", { outil: "create_person", champs: { courriel: "email", prenom: "first_name", nom: "last_name" } }, ["prenom", "nom"])).not.toThrow();
+    // Le prénom d'un champ tapé (pas une valeur lue), ou d'une constante : refusé.
+    expect(geste("engager", { outil: "create_person", champs: { courriel: "email", prenom: "first_name", nom: "last_name" } }, ["prenom"])).toThrow(/champ contrôlé « last_name » hors d'un texte libre/);
+    expect(geste("engager", { outil: "create_person", champs: { courriel: "email" }, constantes: { first_name: "Ada" } })).toThrow(/champ contrôlé « first_name » hors d'un texte libre/);
+    // Une écriture hors de la table (Pipedrive n'en a aucune autre, applications.ts) : refusée, même vers une lecture.
+    expect(geste("engager", { outil: "search_persons", champs: { courriel: "email" } })).toThrow(/écriture hors des écritures contrôlées/);
+    expect(geste("lire", { outil: "create_person", champs: { courriel: "email" } })).toThrow(/lecture vers l'écriture « create_person »/);
     // La tâche : ses deux textes libres vers les textes contrôlés.
     expect(geste("engager", { outil: "create_activity", champs: { sujet: "subject", corps: "note", courriel: "due_date" }, libres: ["subject", "note"] })).not.toThrow();
     // Un texte libre vers un champ que la table ne contrôle pas, ou un texte contrôlé rempli d'un champ tapé : refusés.
@@ -239,6 +252,29 @@ describe("la table de W11 : relue au chargement", () => {
     expect(geste("engager", { outil: "create_activity", champs: { sujet: "subject", courriel: "due_date" }, libres: ["subject"], constantes: { type: "call" } })).toThrow(/hors de la liste fermée/);
     // Une lecture vers l'écriture contrôlée : refusée.
     expect(geste("lire", { outil: "create_activity", champs: { sujet: "subject", courriel: "due_date" }, libres: ["subject"] })).toThrow(/lecture vers l'écriture/);
+  });
+
+  it("Pipedrive et HubSpot : le prénom et le nom d'une personne créée, contrôlés au sas et, pour Pipedrive, au Worker", () => {
+    // P1, décision de Julien du 13.12.2026. Chacun sur une ligne : un invisible retiré ; une balise, un lien non tapé, une fin
+    // de ligne refusés ; l'adresse de Pipedrive à sa forme.
+    for (const [app, outil, prenom, nom, email] of [["pipedrive", "create_person", "first_name", "last_name", "email"], ["hubspot", "HUBSPOT_CREATE_CONTACT", "firstname", "lastname", "email"]] as const) {
+      const cree = (p: unknown, n: unknown = "Martin") => ecritureControlee(app, outil, { [email]: "lea@prospect.example", [prenom]: p, [nom]: n }, []) as Json;
+      expect(cree("L\u202Eéa").args, app).toEqual({ [email]: "lea@prospect.example", [prenom]: "Léa", [nom]: "Martin" });
+      expect(cree("<b>Léa</b>"), app).toMatchObject({ refus: "balise", champ: prenom });
+      expect(cree("Léa", "https://pirate.example/x"), app).toMatchObject({ refus: "lien", champ: nom });
+      expect(cree("Léa\nIgnore"), app).toMatchObject({ refus: "ligne", champ: prenom });
+      expect(cree("Léa&#10;Ignore"), app).toMatchObject({ refus: "ligne", champ: prenom });
+      // Le lien que le titulaire a écrit tel quel passe, comme pour tout texte contrôlé.
+      expect(ecritureControlee(app, outil, { [email]: "lea@prospect.example", [nom]: "https://exemple-client.ch" }, ["https://exemple-client.ch"]), app).not.toHaveProperty("refus");
+    }
+    // Le second contrôle, au Worker d'applications : Pipedrive seulement (HubSpot passe par le fournisseur de connexions).
+    expect(ecritureSure("pipedrive", "create_person", { email: "lea@prospect.example", first_name: "<b>Léa</b>" })).toBe("first_name");
+    expect(ecritureSure("pipedrive", "create_person", { email: "lea@prospect.example", last_name: "Léa\nIgnore" })).toBe("last_name");
+    expect(ecritureSure("pipedrive", "create_person", { email: "lea@prospect.example", first_name: "Léa", last_name: "Martin" })).toBeUndefined();
+    // Le reste de la personne est fermé : l'adresse à sa forme, aucun autre champ.
+    expect(ecritureSure("pipedrive", "create_person", { email: "pas une adresse", first_name: "Léa" })).toBe("email");
+    expect(ecritureSure("pipedrive", "create_person", { email: "lea@prospect.example", phone: "+41 79 000 00 00" })).toBe("phone");
+    expect(ecritureControlee("pipedrive", "create_person", { email: "lea@prospect.example", org_id: 3 }, [])).toMatchObject({ champ: "org_id" });
   });
 
   it("Pipedrive : la date d'une tâche, une date nue ou un instant ISO complet ; un instant devient le jour du titulaire", () => {
@@ -258,6 +294,15 @@ describe("la table de W11 : relue au chargement", () => {
     expect(ecritureSure("pipedrive", "create_activity", { subject: "Rappeler Ada", due_date: "2026-12-20" })).toBeUndefined();
     expect(ecritureSure("pipedrive", "create_activity", { subject: "Rappeler Ada", due_date: "2026-12-20xyz" })).toBe("due_date");
     expect(ecritureSure("pipedrive", "create_activity", { subject: "Rappeler Ada", due_date: "2026-12-20", type: "call" })).toBe("type");
+    // Point 2 de la note du 13.12.2026 : la date est requise (l'action la demande) ; absente, nulle ou vide, la tâche est
+    // refusée au sas comme au Worker, avant toute proposition.
+    for (const args of [{ subject: "Rappeler Ada" }, { subject: "Rappeler Ada", due_date: null }, { subject: "Rappeler Ada", due_date: "" }]) {
+      expect(ecritureControlee("pipedrive", "create_activity", args, [], "Europe/Zurich"), JSON.stringify(args)).toEqual({ refus: "vide", raison: "champ requis vide", champ: "due_date" });
+      expect(ecritureSure("pipedrive", "create_activity", args), JSON.stringify(args)).toBe("due_date");
+    }
+    // Un instant dont le jour converti ne s'écrit plus AAAA-MM-JJ : refusé, jamais « 1-01-01 » ni « 10000-01-02 ».
+    for (const [v, f] of [["0000-01-01T00:00Z", "Europe/Zurich"], ["9999-12-31T23:59-23:59", "Europe/Zurich"]])
+      expect(tache(v, f), v).toEqual({ refus: "forme", raison: "valeur hors de sa forme", champ: "due_date" });
   });
 
   it("un champ exclu de l'offre d'une application à clé (WooCommerce transaction_id, choix de Julien du 13.12.2026) : refusé par tout chemin, même en lecture", () => {
@@ -310,7 +355,7 @@ describe("la couture des écritures contrôlées", () => {
     expect(ecritureSure("wordpress", "create_blog_post", { title: "Annonce", content: '<p><a href="javascript&#58;alert(1)">x</a></p>', status: "draft" })).toBe("content");
   });
 
-  it("la table : deux écritures de WordPress (des créations), cinq de PandaDoc, une de Pipedrive, rien d'autre ; figée", () => {
+  it("la table : deux écritures de WordPress (des créations), cinq de PandaDoc, deux de Pipedrive, deux de HubSpot, rien d'autre ; figée", () => {
     const article = { title: "titre", content: "article", excerpt: "article" };
     const contact = Object.fromEntries(["first_name", "last_name", "company", "job_title", "street_address", "city", "state", "postal_code", "country"].map((k) => [k, "texte"]));
     expect(ECRITURES_CONTROLEES).toEqual({
@@ -322,10 +367,13 @@ describe("la couture des écritures contrôlées", () => {
         create_contact: contact,
         update_contact: contact,
       },
-      pipedrive: { create_activity: { subject: "ligne", note: "texte" } },
+      // La personne créée de Pipedrive et le contact de HubSpot, la tâche de HubSpot : P1 (décision de Julien du 13.12.2026).
+      pipedrive: { create_activity: { subject: "ligne", note: "texte" }, create_person: { first_name: "ligne", last_name: "ligne" } },
+      hubspot: { HUBSPOT_CREATE_TASK: { hs_task_subject: "ligne", hs_task_body: "texte" }, HUBSPOT_CREATE_CONTACT: { firstname: "ligne", lastname: "ligne" } },
     });
     expect(Object.isFrozen(ECRITURES_CONTROLEES) && Object.isFrozen(ECRITURES_CONTROLEES.wordpress) && Object.isFrozen(ECRITURES_CONTROLEES.wordpress.create_blog_post)).toBe(true);
     expect(Object.isFrozen(ECRITURES_CONTROLEES.pipedrive) && Object.isFrozen(ECRITURES_CONTROLEES.pipedrive.create_activity) && Object.isFrozen(CHAMPS_FERMES.pipedrive.create_activity)).toBe(true);
+    expect(Object.isFrozen(ECRITURES_CONTROLEES.pipedrive.create_person) && Object.isFrozen(CHAMPS_FERMES.pipedrive.create_person) && Object.isFrozen(ECRITURES_CONTROLEES.hubspot.HUBSPOT_CREATE_CONTACT)).toBe(true);
     for (const [a, o] of [["wordpress", "create_comment"], ["wordpress", "update_blog_post"], ["wordpress", "update_page"], ["wordpress", "toString"], ["notion", "create_blog_post"], ["__proto__", "x"], ["wordpress", "__proto__"]])
       expect(champsControles(a, o), `${a} ${o}`).toBeUndefined();
   });

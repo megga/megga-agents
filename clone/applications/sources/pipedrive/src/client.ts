@@ -9,12 +9,16 @@ const ERREUR_MAX = 300;
 /** Une réponse de Pipedrive, lue sans rien décider : son statut, son JSON, et `illisible` si son corps n'en est pas. */
 export type Reponse = { statut: number; ok: boolean; json: unknown; illisible: boolean };
 
-/** Une requête à Pipedrive et sa réponse lue. Sans réponse (le réseau, le délai), l'erreur remonte telle quelle. */
-export async function requete(jeton: string, methode: "GET" | "POST", chemin: string, corps?: unknown): Promise<Reponse> {
+/**
+ * Une requête à Pipedrive et sa réponse lue. Sans réponse (le réseau, le délai), l'erreur remonte telle quelle. `fin` : un
+ * délai propre à cette requête (la recherche d'avant une création), sous celui de l'action.
+ */
+export async function requete(jeton: string, methode: "GET" | "POST", chemin: string, corps?: unknown, fin?: AbortSignal): Promise<Reponse> {
   const r = await fetch(`${HOTE}${chemin}`, {
     method: methode,
     headers: { "x-api-token": jeton, accept: "application/json", ...(corps === undefined ? {} : { "content-type": "application/json" }) },
     body: corps === undefined ? undefined : JSON.stringify(corps),
+    ...(fin ? { signal: fin } : {}),
   });
   const texte = await r.text();
   try {
@@ -26,9 +30,10 @@ export async function requete(jeton: string, methode: "GET" | "POST", chemin: st
 
 /**
  * Le message d'un 429, pour le modèle : ne pas réessayer dans la même tâche. Le budget de requêtes de Pipedrive est celui de
- * tout le compte (tous ses utilisateurs, toutes ses intégrations), et des appels qui insistent reçoivent un 403 jusqu'à minuit.
+ * tout le compte (tous ses utilisateurs, toutes ses intégrations), et des appels qui insistent se font bloquer (un 403). Aucune
+ * durée n'est promise : la doc de Pipedrive remet le budget du jour à minuit, sans rien dire de la fin du blocage.
  */
-export const LIMITE_ATTEINTE = "Pipedrive rate limit reached. Do not retry Pipedrive in this task: the limit is shared by the whole Pipedrive account, and repeated calls get blocked until midnight.";
+export const LIMITE_ATTEINTE = "Pipedrive rate limit reached. Do not retry Pipedrive in this task: the limit is shared by the whole Pipedrive account, and repeated calls get blocked.";
 
 /**
  * Une requête à Pipedrive : le JSON de la réponse. Une lecture dont la réponse 2xx ne se lit pas en JSON lève une erreur,
@@ -37,8 +42,8 @@ export const LIMITE_ATTEINTE = "Pipedrive rate limit reached. Do not retry Piped
  * (statutDe) : un message court, en anglais, pour le modèle. Jamais un en-tête envoyé dans le message ; ce que Pipedrive y
  * recopie, le moteur le masque (sansCle).
  */
-export async function pipedrive(jeton: string, methode: "GET" | "POST", chemin: string, corps?: unknown): Promise<unknown> {
-  const r = await requete(jeton, methode, chemin, corps);
+export async function pipedrive(jeton: string, methode: "GET" | "POST", chemin: string, corps?: unknown, fin?: AbortSignal): Promise<unknown> {
+  const r = await requete(jeton, methode, chemin, corps, fin);
   if (r.ok && !r.illisible) return r.json;
   if (r.ok && methode !== "GET") return null;
   if (r.ok) throw Object.assign(new Error("Pipedrive returned a response that is not JSON"), { status: r.statut });

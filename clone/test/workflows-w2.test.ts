@@ -806,8 +806,9 @@ describe("le besoin du titulaire : ce qui échouerait à coup sûr sans lui", ()
     // une autre correspondance.
     expect(besoinDuTitulaire(graphe([fixee({ initData: true, path: "sujet" }), envoi]))).toBe(false);
     expect(besoinDuTitulaire(graphe([fixee({ initData: true, path: "sujet" }), correspondanceDe("autre", { requete: { template: "x" } }), etape]))).toBe(false);
-    // L'application tirée de l'entrée elle-même : une clé hors texte libre, refusée par correspondre, quelle que soit la suite.
-    expect(besoinDuTitulaire(graphe([correspondanceDe("prep", { application: { template: "${initData.objet}" } }), envoi]))).toBe(true);
+    // L'application tirée de l'entrée elle-même : refusée dès le chargement depuis le point 7 de la note du 13.12.2026 (avant,
+    // le graphe passait et besoinDuTitulaire le disait réservé : correspondre la refusait en route).
+    expect(() => graphe([correspondanceDe("prep", { application: { template: "${initData.objet}" } }), envoi])).toThrow(/« application » ne vient jamais de l'entrée/);
     // Un geste en première étape recevrait l'entrée elle-même : refusé au chargement, l'entrée déclarât-elle « application » ou non.
     expect(() => graphe([etape], true)).toThrow(/ne suit pas une correspondance/);
     expect(() => graphe([etape])).toThrow(/ne suit pas une correspondance/);

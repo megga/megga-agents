@@ -2190,7 +2190,7 @@ const APPLIS_DEFAUT = {
   retiree: false, panne: false, interdit: false, attendre: null, redirection: null, ecritureRefusee: false, echo: false,
   numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false, noteLongue: false,
   limite: false, sansRest: false, lienSignature: false, wpSonde: null, sansAccord: false, accordAilleurs: false, canonique: [], geant: false,
-  pdBloque: false, pdEchu: false, pdInterdit: false, pdMe: null, pdIllisible: [], pdEtapesPanne: false, pdEnsemble: false,
+  pdBloque: false, pdEchu: false, pdInterdit: false, pdMe: null, pdIllisible: [], pdEtapesPanne: false, pdEtapesLimite: false, pdRecherchePanne: false, pdRechercheForme: false, pdEnsemble: false,
 };
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
@@ -2248,6 +2248,11 @@ async function fauxPipedrive(url, methode, corps) {
   if (applis.pdEchu) return json({ success: false, error: "Payment required", errorCode: 402 }, 402);
   if ((applis.pdIllisible ?? []).includes(p)) return pageHtml(200);
   if (methode === "GET" && p === "/api/v2/stages" && applis.pdEtapesPanne) return json({ success: false, error: "Service unavailable" }, 503);
+  // La limite du compte atteinte sur les étapes seules (point 9 de la note du 13.12.2026).
+  if (methode === "GET" && p === "/api/v2/stages" && applis.pdEtapesLimite) return json({ success: false, error: "Too many requests" }, 429);
+  // La recherche d'une adresse en panne (502), ou d'une autre forme (sans sa liste) : point 4 de la note du 13.12.2026.
+  if (methode === "GET" && p === "/api/v2/persons/search" && applis.pdRecherchePanne) return json({ success: false, error: "Bad gateway" }, 502);
+  if (methode === "GET" && p === "/api/v2/persons/search" && applis.pdRechercheForme) return json({ success: true, data: { results: [] } });
   if (methode === "GET" && p === "/api/v2/deals" && applis.pdEnsemble) {
     const fin = Date.now() + 2000;
     while (Date.now() < fin && !journal.some((x) => x.hote === url.host && x.chemin === "/api/v2/stages")) await new Promise((r) => setTimeout(r, 5));

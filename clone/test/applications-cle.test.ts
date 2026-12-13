@@ -2061,6 +2061,17 @@ describe("Pipedrive (P1)", () => {
 
   it(titreCommun(PIPEDRIVE_CAS), casCommun(PIPEDRIVE_CAS));
 
+  it("Pipedrive, dans les écritures contrôlées sans liste d'actions sans texte, est fermé : aucune autre écriture permise", () => {
+    // Point 6 de la note du 13.12.2026 : une application de la table sans liste ne part plus ouverte par absence.
+    const pd = applicationCle("pipedrive")!;
+    expect(pd.actionsSansTexte).toBeUndefined();
+    for (const nom of ["create_person", "create_activity"]) expect(actionPermise(pd, nom, false), nom).toBe(true);
+    for (const nom of ["search_persons", "list_deals"]) expect(actionPermise(pd, nom, true), nom).toBe(true);
+    for (const nom of ["delete_person", "update_person", "create_deal"]) expect(actionPermise(pd, nom, false), nom).toBe(false);
+    // Une application à clé hors de la table, sans liste : inchangée, toutes ses actions.
+    expect(actionPermise(applicationCle("odoo")!, "create", false)).toBe(true);
+  });
+
   it("pipedrive ne prend pas l'identifiant d'un serveur du catalogue", () => {
     expect(CATALOGUE.some((s) => s.id === PIPEDRIVE_CAS.id)).toBe(false);
   });
@@ -2151,6 +2162,13 @@ describe("Pipedrive (P1)", () => {
     }
   });
 
+  it("list_deals : la limite du compte atteinte sur les étapes seules est dite au modèle, jamais avalée", async () => {
+    // Point 9 de la note du 13.12.2026 : les affaires rendues sans nom d'étape cacheraient la limite ; le modèle doit la savoir.
+    await regler({ pdEtapesLimite: true });
+    const r = await faire("list_deals");
+    expect(r).toEqual({ texte: "Pipedrive rate limit reached. Do not retry Pipedrive in this task: the limit is shared by the whole Pipedrive account, and repeated calls get blocked.", erreur: true });
+  });
+
   it("une lecture dont la réponse 2xx n'est pas du JSON : une erreur, jamais une liste vide ; une écriture acceptée reste faite", async () => {
     await regler({ pdIllisible: ["/api/v2/deals", "/api/v2/stages", "/api/v2/persons/search", "/api/v2/persons/5", "/api/v2/activities"] });
     const illisible = { texte: "Pipedrive returned a response that is not JSON", erreur: true };
@@ -2188,12 +2206,13 @@ describe("Pipedrive (P1)", () => {
   it("create_person sans prénom ni nom : name vaut l'adresse", async () => {
     expect((await faire("create_person", { email: "lea@prospect.example" })).erreur).toBe(false);
     expect((await faire("create_person", { email: "lea@prospect.example", first_name: " Léa ", last_name: "Martin" })).erreur).toBe(false);
-    expect((await faire("create_person", { email: "lea@prospect.example", first_name: "  ", last_name: "Martin" })).erreur).toBe(false);
+    // Un prénom fait d'espaces seulement : refusé par le Worker depuis que les noms sont des écritures contrôlées (décision de
+    // Julien du 13.12.2026, une ligne qui ne reste pas vide), rien ne part ; le sas le refuse avant (« vide »).
+    expect(await faire("create_person", { email: "lea@prospect.example", first_name: "  ", last_name: "Martin" })).toEqual({ texte: "champ first_name : texte refusé", erreur: true });
     const recus = (await versPipedrive()).filter((x) => x.methode === "POST").map((x) => [`${x.methode} ${x.chemin}${x.q}`, JSON.parse(x.corps)]);
     expect(recus).toEqual([
       ["POST /api/v2/persons", { name: "lea@prospect.example", emails: [{ value: "lea@prospect.example", primary: true }] }],
       ["POST /api/v2/persons", { name: "Léa Martin", emails: [{ value: "lea@prospect.example", primary: true }] }],
-      ["POST /api/v2/persons", { name: "Martin", emails: [{ value: "lea@prospect.example", primary: true }] }],
     ]);
   });
 
@@ -2205,6 +2224,51 @@ describe("Pipedrive (P1)", () => {
     await viderJournal();
     expect(await faire("create_person", { email: "ada@exemple.fr", first_name: "Ada" })).toEqual({ texte: "A person with this email already exists in Pipedrive (id 5). Nothing was created.", erreur: true });
     expect((await versPipedrive()).map((x) => x.methode)).toEqual(["GET"]);
+  });
+
+  it("create_person : la recherche d'avant en panne ou d'une autre forme : une erreur nette, jamais incertaine, et rien n'est créé", async () => {
+    // Point 4 de la note du 13.12.2026 : le POST n'est jamais parti, l'issue n'a rien d'incertain.
+    for (const d of [{ pdRecherchePanne: true }, { pdRechercheForme: true }, { pdIllisible: ["/api/v2/persons/search"] }]) {
+      await regler({ defaut: true });
+      await regler(d);
+      await viderJournal();
+      const r = await faire("create_person", { email: "lea@prospect.example" }).then(
+        (x) => x,
+        (e: Error) => ({ leve: e.message }),
+      );
+      expect(r, JSON.stringify(d)).toMatchObject({ erreur: true, texte: expect.stringContaining("The search for this email failed, so nothing was created.") });
+      expect((await versPipedrive()).map((x) => x.methode), JSON.stringify(d)).toEqual(["GET"]);
+    }
+    // La recherche seule (search_persons), d'une autre forme : une erreur, jamais « personne ».
+    await regler({ defaut: true });
+    await regler({ pdRechercheForme: true });
+    expect(await faire("search_persons", { email: "lea@prospect.example" })).toEqual({ texte: "Pipedrive returned a search result in an unknown form", erreur: true });
+  });
+
+  it("create_person : la recherche d'avant coupée (le réseau, son délai) : rien n'est parti, l'erreur le dit", async () => {
+    // Le délai propre de la recherche (20 s) est trop long pour un essai : une coupure du réseau suit le même chemin.
+    const { actions } = await import("../applications/sources/pipedrive/src/actions");
+    const creer = actions.find((a) => a.name === "create_person")!;
+    const vrai = globalThis.fetch;
+    let signal: AbortSignal | undefined;
+    globalThis.fetch = (async (_u: unknown, i?: RequestInit) => {
+      signal = i?.signal ?? undefined;
+      throw new TypeError("Network connection lost.");
+    }) as typeof fetch;
+    try {
+      const e = await creer.run({ auth: { secret_text: JETON }, propsValue: { email: "lea@prospect.example" } }).then(() => null, (x: unknown) => x as Error & { avantEcriture?: boolean });
+      expect(e?.avantEcriture).toBe(true);
+      expect(e?.message).toBe("Network connection lost. The search for this email failed, so nothing was created.");
+      // La recherche porte son propre délai.
+      expect(signal).toBeInstanceOf(AbortSignal);
+      globalThis.fetch = (async (_u: unknown, i?: RequestInit) => {
+        throw Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError", signal: i?.signal });
+      }) as typeof fetch;
+      const d = await creer.run({ auth: { secret_text: JETON }, propsValue: { email: "lea@prospect.example" } }).then(() => null, (x: unknown) => x as Error & { avantEcriture?: boolean });
+      expect(d?.message).toBe("Pipedrive did not answer in time. The search for this email failed, so nothing was created.");
+    } finally {
+      globalThis.fetch = vrai;
+    }
   });
 
   it("create_activity : la date seule, le type task ; une date nue ou un instant ISO complet, rien d'autre", async () => {
@@ -2259,12 +2323,14 @@ describe("Pipedrive (P1)", () => {
   it("429 : ne pas réessayer dans la même tâche, la clé gardée", async () => {
     const { jeton, titulaire } = await brancher();
     await regler({ limite: true });
-    // Le budget de Pipedrive est celui de tout le compte, et un trafic insistant reçoit un 403 jusqu'à minuit : le modèle
-    // ne réessaie pas dans cette tâche.
-    const limite = { texte: "Pipedrive rate limit reached. Do not retry Pipedrive in this task: the limit is shared by the whole Pipedrive account, and repeated calls get blocked until midnight.", erreur: true };
+    // Le budget de Pipedrive est celui de tout le compte, et un trafic insistant se fait bloquer : le modèle ne réessaie pas
+    // dans cette tâche. Aucune durée promise (point 9 de la note du 13.12.2026 : la fin du blocage n'est pas documentée).
+    const texte = "Pipedrive rate limit reached. Do not retry Pipedrive in this task: the limit is shared by the whole Pipedrive account, and repeated calls get blocked.";
+    const limite = { texte, erreur: true };
     expect(await faire("list_stages")).toEqual(limite);
-    // Une écriture aussi : une erreur dite, jamais « incertain ».
-    expect(await faire("create_person", { email: "nouvelle@exemple.fr" })).toEqual(limite);
+    // Une écriture aussi : une erreur dite, jamais « incertain ». La recherche d'avant la création a reçu le 429 : le
+    // message le dit, et dit que rien n'a été créé (point 4).
+    expect(await faire("create_person", { email: "nouvelle@exemple.fr" })).toEqual({ texte: `${texte.slice(0, -1)}. The search for this email failed, so nothing was created.`, erreur: true });
     await outil(jeton, "t_k-pipedrive__list_stages", {});
     expect(await auModele()).toContain("Do not retry Pipedrive in this task");
     expect(await dans(titulaire, async (m) => m.sql("SELECT connexion_c FROM serveurs WHERE id = 'k-pipedrive'")[0].connexion_c)).not.toBeNull();
@@ -2581,7 +2647,9 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
     expect((await appel("/applications/cle", jeton, { application: "pandadoc", cle: PANDADOC })).statut).toBe(201);
     expect((await appel("/applications/cle", jeton, { application: "wordpress", cle: WP })).statut).toBe(201);
     expect((await appel("/applications/cle", jeton, { application: "pipedrive", cle: PIPEDRIVE_CAS.cle })).statut).toBe(201);
-    expect(Object.keys(ECRITURES_CONTROLEES)).toEqual(["wordpress", "pandadoc", "pipedrive"]);
+    // HubSpot, dans la table depuis P1 (13.12.2026), passe par le fournisseur de connexions : ni Worker d'applications ni
+    // description à nous ; seules les trois applications à clé sont parcourues ici.
+    expect(Object.keys(ECRITURES_CONTROLEES)).toEqual(["wordpress", "pandadoc", "pipedrive", "hubspot"]);
     for (const [app, w, serveur] of [["pandadoc", worker(), "k-pandadoc"], ["wordpress", workerB(), "k-wordpress"], ["pipedrive", worker(), "k-pipedrive"]] as const) {
       const offerts = (await w.outils({ application: app })).outils;
       const gardes = await outilsDe(titulaire, serveur);

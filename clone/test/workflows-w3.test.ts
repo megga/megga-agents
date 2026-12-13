@@ -7,7 +7,7 @@
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
-import { applicationCle } from "../commun/applications";
+import { applicationCle, type ApplicationsRpc } from "../commun/applications";
 import { GESTES, GESTES_DU_TITULAIRE, GestesInvalides, identitesValides, IDENTITES, lireGeste, lireGestes, reservesConnus } from "../commun/gestes";
 import { besoinDuTitulaire, copieDuClone, PARTAGES, reserveAuTitulaire, verifier, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
@@ -18,6 +18,14 @@ import { PROFONDEUR_MAX, sansMessageInterne } from "../relais/src/composio";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
+/**
+ * Un geste sans version (point 8 de la note du 13.12.2026) : seulement une application à clé dont le Worker d'applications
+ * offre cet outil, l'intégration chargée ou écrite ici. Stripe est à clé, mais ses gestes passent par le fournisseur de
+ * connexions (STRIPE_…) : sans sa version, son outil ne serait pas une action du Worker, et l'essai le verrait.
+ */
+const sansVersionPermis = async (application: string, outil: string): Promise<boolean> =>
+  applicationCle(application) !== undefined &&
+  (await (env as unknown as { APPLICATIONS_ESSAI: ApplicationsRpc }).APPLICATIONS_ESSAI.outils({ application })).outils.some((o) => o.nom === outil);
 
 const lignes = (titulaire: string, q: string, ...p: unknown[]) => dans(titulaire, async (m) => m.sql(q, ...p));
 const regler = (d: Json) => env.FAUX.fetch("https://x/__composio", { method: "POST", body: JSON.stringify(d) });
@@ -85,13 +93,13 @@ const appli = (c: Json) => ({ applications: { quickbooks: { outil: "QUICKBOOKS_C
 const refuse = (def: unknown, nom = "comptabilite__essai") => expect(() => lireGeste(nom, def)).toThrow(GestesInvalides);
 
 describe("la table étendue : relue au chargement", () => {
-  it("les gestes livrés passent, chacun à sa version relevée, ou sans version pour une application à clé ; les valeurs lues seulement dans un geste « engager »", () => {
+  it("les gestes livrés passent, chacun à sa version relevée, ou sans version pour une application à clé ; les valeurs lues seulement dans un geste « engager »", async () => {
     const g = lireGestes(table);
     for (const n of ["crm__chercher_contact", "crm__creer_contact", "crm__creer_tache", "support_client__lire_ticket", "support_client__repondre", "reseaux_sociaux__publier", "publicite__rapport", "comptabilite__saisir_facture_fournisseur"]) {
       expect(g.has(n), n).toBe(true);
-      // Sans version : seulement une application à clé, dont l'intégration est dans le Worker des applications.
+      // Sans version : seulement une application à clé, dont le Worker des applications offre l'outil (sansVersionPermis).
       for (const [a, c] of Object.entries(g.get(n)!.applications)) {
-        if (c.version === undefined) expect(applicationCle(a) !== undefined, `${n} ${a}`).toBe(true);
+        if (c.version === undefined) expect(await sansVersionPermis(a, c.outil), `${n} ${a}`).toBe(true);
         else expect(c.version, n).toMatch(/^\d{8}_\d{2}$/);
       }
       if (g.get(n)!.lus) expect(g.get(n)!.genre).toBe("engager");
@@ -494,23 +502,37 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
   });
 
   it("un outil que le sas dit « engager » : proposé, même sous un geste « lire » ; un geste « engager » vers une lecture aussi", async () => {
-    const { titulaire } = await titulaireAvec("w3-engager@exemple.fr", "hubspot");
-    const entree = { type: "object", properties: { courriel: { type: "string" } }, required: ["courriel"] };
-    ajouter("crm__essai_lire", { genre: "lire", entree, applications: { hubspot: { outil: "HUBSPOT_CREATE_CONTACT", version: "20261116_01", champs: { courriel: "email" } } } });
-    ajouter("crm__essai_engager", { genre: "engager", entree, applications: { hubspot: { outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", version: "20261116_01", champs: { courriel: "query" } } } });
-    for (const [nom, outil] of [["crm__essai_lire", "HUBSPOT_CREATE_CONTACT"], ["crm__essai_engager", "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA"]]) {
-      await avec(nom.replace("crm__", "").replace("_", "-"), [depuis("courriel", { initData: true, path: "courriel" }), geste(nom)], { courriel: { type: "string" } }, async (id) => {
-        const r = await lancer(titulaire, id, { courriel: "atelier" });
+    // Zendesk, hors des écritures contrôlées : HubSpot y est depuis P1 (décision du 13.12.2026), et ces deux gestes mal
+    // déclarés y sont refusés dès le chargement (dernier bloc), avant même le sas.
+    const { titulaire } = await titulaireAvec("w3-engager@exemple.fr", "zendesk");
+    const entree = { type: "object", properties: { ticket: { type: "string" } }, required: ["ticket"] };
+    ajouter("support_client__essai_lire", {
+      genre: "lire",
+      entree,
+      applications: { zendesk: { outil: "ZENDESK_REPLY_ZENDESK_TICKET", version: "20261208_00", champs: { ticket: "ticket_id" }, entiers: ["ticket_id"], constantes: { body: "Merci" } } },
+    });
+    ajouter("support_client__essai_engager", { genre: "engager", entree, applications: { zendesk: { outil: "ZENDESK_GET_TICKET_COMMENTS", version: "20261208_00", champs: { ticket: "ticket_id" }, entiers: ["ticket_id"] } } });
+    for (const [nom, outil] of [["support_client__essai_lire", "ZENDESK_REPLY_ZENDESK_TICKET"], ["support_client__essai_engager", "ZENDESK_GET_TICKET_COMMENTS"]]) {
+      await avec(nom.replace("support_client__", "").replace("_", "-"), [depuis("ticket", { initData: true, path: "ticket" }), geste(nom)], { ticket: { type: "string" } }, async (id) => {
+        const r = await lancer(titulaire, id, { ticket: "42" });
         expect(r, nom).toMatchObject({ etat: "en_pause" });
-        expect((await propositions(titulaire, r.id)).map((x) => [x.outil, x.etat]), nom).toEqual([[`t_c-hubspot__${outil}`, "en_attente"]]);
-        if (nom === "crm__essai_lire") {
+        expect((await propositions(titulaire, r.id)).map((x) => [x.outil, x.etat]), nom).toEqual([[`t_c-zendesk__${outil}`, "en_attente"]]);
+        if (nom === "support_client__essai_lire") {
           // Le genre du sas, jamais celui de la table : la trace dit « engager », la proposition est un engagement.
           expect((await propositions(titulaire, r.id))[0].motif).toBe("engagement");
-          expect(await lignes(titulaire, "SELECT genre, nom, decision FROM etapes WHERE tache = ?", r.id)).toEqual([{ genre: "outil", nom: "c-hubspot:engager", decision: "proposer" }]);
+          expect(await lignes(titulaire, "SELECT genre, nom, decision FROM etapes WHERE tache = ?", r.id)).toEqual([{ genre: "outil", nom: "c-zendesk:engager", decision: "proposer" }]);
         }
       });
     }
     expect(await executions()).toEqual([]);
+    // HubSpot, dans les écritures contrôlées : une lecture vers une écriture, une écriture hors de la table, refusées au chargement.
+    const crm = { type: "object", properties: { courriel: { type: "string" } }, required: ["courriel"] };
+    expect(() => lireGeste("crm__essai_lire", { genre: "lire", entree: crm, applications: { hubspot: { outil: "HUBSPOT_CREATE_CONTACT", version: "20261116_01", champs: { courriel: "email" } } } })).toThrow(
+      /lecture vers l'écriture « HUBSPOT_CREATE_CONTACT »/,
+    );
+    expect(() => lireGeste("crm__essai_engager", { genre: "engager", entree: crm, applications: { hubspot: { outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", version: "20261116_01", champs: { courriel: "query" } } } })).toThrow(
+      /écriture hors des écritures contrôlées/,
+    );
   });
 
   it("une adresse, donnée personnelle : jamais remplie par une routine ; proposée par un agent, après un contenu lu, dans un geste « engager » ou une constante", async () => {
@@ -602,14 +624,15 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
   });
 
   it("un geste qui reçoit des valeurs lues, vers un outil que le sas dit « lire » : l'étape échoue, rien ne part", async () => {
-    const { titulaire } = await titulaireAvec("w3-lus-lecture@exemple.fr", "hubspot");
-    ajouter("crm__essai_lus", {
+    // Zendesk, hors des écritures contrôlées (HubSpot y est depuis P1 : ce geste y serait refusé au chargement).
+    const { titulaire } = await titulaireAvec("w3-lus-lecture@exemple.fr", "zendesk");
+    ajouter("support_client__essai_lus", {
       genre: "engager",
       entree: { type: "object", properties: { courriel: { type: "string" }, nom: { type: "string" } }, required: ["courriel"] },
       lus: ["nom"],
-      applications: { hubspot: { outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", version: "20261116_01", champs: { courriel: "query", nom: "limit" } } },
+      applications: { zendesk: { outil: "ZENDESK_SEARCH_ZENDESK", version: "20261208_00", champs: { courriel: "query", nom: "sort_by" } } },
     });
-    await avec("lus-lecture", [depuis("courriel", { initData: true, path: "courriel" }), geste("crm__essai_lus")], { courriel: { type: "string" } }, async (id) => {
+    await avec("lus-lecture", [depuis("courriel", { initData: true, path: "courriel" }), geste("support_client__essai_lus")], { courriel: { type: "string" } }, async (id) => {
       const r = await lancer(titulaire, id, { courriel: "atelier" });
       expect(r.etat).toBe("echec");
       expect(await propositions(titulaire, r.id)).toEqual([]);
