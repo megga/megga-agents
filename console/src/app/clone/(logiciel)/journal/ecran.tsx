@@ -15,7 +15,8 @@ import { Confirmer, lireJson, poster } from "../gestes";
 // actions rangées par journée (l'intitulé du jour, `.groupe-jour`), chacune sur une ligne avec le logo de son outil, sa
 // phrase et son heure (`.fait-ligne`) ; ouverte, ce qui l'a provoquée, ce qui partait et le lien vers l'objet chez Google.
 // Un mail encore dans sa fenêtre s'annule d'ici. Le texte d'un mail n'est montré que s'il est vraiment parti. La console dit
-// aussi le résultat de chaque action, sous sa phrase, à la manière de l'état d'une routine de la planche (`.rt-etat`).
+// aussi le résultat de chaque action, sous sa phrase, à la manière de l'état d'une routine de la planche (`.rt-etat`,
+// caché quand la ligne est ouverte : `.fait.ouvert .rt-etat`).
 
 /** Le résultat d'une ligne dit en rouge, comme l'état d'une routine en panne (`.rt-etat.err`). */
 const ROUGES = new Set(["echec"]);
@@ -58,8 +59,8 @@ export function EcranJournal({ lignes: initiales, comptes = [] }: { lignes: Lign
   return (
     <>
       {zoneNote}
-      {parJour(lignes, fuseau).map((g, i) => (
-        <section key={`${i}-${g.jour ?? ""}`} className="flex flex-col gap-0.5" suppressHydrationWarning>
+      {parJour(lignes, fuseau).map((g) => (
+        <section key={g.jour ?? ""} className="flex flex-col gap-0.5">
           {g.jour && (
             <h2 className="m-0 mb-1.5 ml-3 text-[13px] font-medium text-c-texte-3" suppressHydrationWarning>
               {g.jour}
@@ -76,8 +77,8 @@ export function EcranJournal({ lignes: initiales, comptes = [] }: { lignes: Lign
                   <summary className="flex cursor-pointer list-none items-center gap-3.5 rounded-[14px] p-3 text-[15px] leading-[22px] hover:bg-c-carte [&::-webkit-details-marker]:hidden">
                     <LogoOutil service={serviceDe(l, comptes)} petit />
                     <span className="flex min-w-0 flex-1 flex-col">
-                      <span>{phrase(l.apercu)}</span>
-                      <span className={`text-[13px] leading-[18px] ${ROUGES.has(etat) ? "text-c-rouge" : "text-c-texte-3"}`}>{etatLigne(l)}</span>
+                      <span className="[overflow-wrap:anywhere]">{phrase(l.apercu)}</span>
+                      <span className={`text-[13px] leading-[18px] in-[details[open]]:hidden ${ROUGES.has(etat) ? "text-c-rouge" : "text-c-texte-3"}`}>{etatLigne(l)}</span>
                     </span>
                     {d && (
                       <span className="flex-none text-[13px] text-c-texte-3 tabular-nums" suppressHydrationWarning>
