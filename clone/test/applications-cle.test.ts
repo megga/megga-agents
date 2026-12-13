@@ -781,6 +781,17 @@ const LOT: CasLot[] = [
     offertes: 1,
     lecture: { action: "translate_text", arguments: { text: "Hello", target_lang: "FR" }, chemin: "/v2/translate", marque: "TRADUCTION_ESSAI_DEEPL" },
   },
+  // P1 (13.12.2026) : Pipedrive, une intégration écrite ici (applications/sources/pipedrive).
+  {
+    id: "pipedrive",
+    cle: { secret_text: "a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0" },
+    autre: { secret_text: "0000000000000000000000000000000000000001" },
+    malFormee: { secret_text: "jeton.pipedrive.essai1" },
+    hote: "api.pipedrive.com",
+    verification: "/api/v1/users/me",
+    offertes: 6,
+    lecture: { action: "list_stages", arguments: {}, chemin: "/api/v2/stages", marque: "ETAPE_ESSAI_PIPEDRIVE" },
+  },
 ];
 /** Ce qui ne doit jamais être une lecture : une action qui détruit, oublie, fusionne, envoie, importe (son verbe en tête), l'argent. */
 const JAMAIS_LIRE = /^(clockify_)?(delete|remove|forget|merge|send|import|bulk|create|update|rename|start|stop|log|subscribe|pause|mark|duplicate)_|billable|cost_rate|invoic|pay|refund|charge|transfer/i;
@@ -1344,6 +1355,167 @@ describe("Odoo : les modèles qui gardent des secrets ou la configuration", () =
     const r = await workerB().executer({ application: "odoo", action: "odoo_search_records", cle: ODOO, arguments: { model: "res.partner" } });
     expect(r.erreur).toBe(false);
     expect(r.texte).toContain("PARTENAIRE_ESSAI_ODOO");
+  });
+});
+
+// P1 (13.12.2026) : Pipedrive par le jeton d'API personnel. Six actions écrites ici, face au faux Pipedrive
+// (test/faux-modeles.js, fauxPipedrive), qui ne lit le jeton que dans l'en-tête x-api-token.
+describe("Pipedrive (P1)", () => {
+  const PIPEDRIVE = LOT.find((x) => x.id === "pipedrive")!.cle;
+  const JETON = PIPEDRIVE.secret_text;
+  const faire = (action: string, args: Json = {}) => worker().executer({ application: "pipedrive", action, cle: PIPEDRIVE, arguments: args });
+  const versPipedrive = async () => (await journal()).filter((x) => x.hote === "api.pipedrive.com");
+  // Un seul titulaire pour les essais qui passent par le sas : le fichier fait naître 50 titulaires au plus
+  // (PLACES_GRATUITES, vitest.config.ts). Le dernier essai lui retire sa clé : il reste le dernier.
+  let commun: Promise<{ jeton: string; titulaire: string }> | null = null;
+  const brancher = async () => {
+    commun ??= (async () => {
+      const t = await inscrire("pipedrive-sas@exemple.fr");
+      expect((await appel("/applications/cle", t.jeton, { application: "pipedrive", cle: PIPEDRIVE })).statut).toBe(201);
+      return t;
+    })();
+    const t = await commun;
+    await viderJournal();
+    return t;
+  };
+
+  it("le jeton part dans x-api-token, jamais dans l'adresse", async () => {
+    const r = await faire("list_stages");
+    expect(r.erreur).toBe(false);
+    expect(r.texte).toContain("ETAPE_ESSAI_PIPEDRIVE");
+    const lignes = await versPipedrive();
+    expect(lignes.map((x) => `${x.methode} ${x.chemin}`)).toEqual(["GET /api/v2/stages"]);
+    for (const x of lignes) {
+      expect(`${x.chemin}${x.q}`).not.toContain("api_token");
+      expect(`${x.chemin}${x.q}${x.corps}`).not.toContain(JETON);
+    }
+    // Le jeton dans l'adresse seule, sans l'en-tête : le faux le refuse (401). La lecture réussie prouve donc l'en-tête.
+    const nu = await env.FAUX.fetch(`https://api.pipedrive.com/api/v2/stages?api_token=${JETON}`);
+    expect(nu.status).toBe(401);
+  });
+
+  it("les six actions, et rien qui supprime ou fusionne", async () => {
+    const { outils } = await worker().outils({ application: "pipedrive" });
+    expect(outils.map((o) => o.nom)).toEqual(["create_activity", "create_person", "get_person", "list_deals", "list_stages", "search_persons"]);
+    for (const o of outils) {
+      expect(o.annotations, o.nom).toEqual({ readOnlyHint: !o.nom.startsWith("create_"), destructiveHint: false });
+      expect(o.description, o.nom).not.toBe("");
+    }
+    expect(outils.find((o) => o.nom === "create_activity")!.schema).toMatchObject({ required: ["subject", "due_date"], additionalProperties: false });
+    expect(outils.find((o) => o.nom === "get_person")!.schema).toMatchObject({ properties: { id: { type: "number" } }, required: ["id"] });
+    // Une action hors de la liste, demandée en direct : inconnue.
+    for (const action of ["delete_person", "merge_persons", "custom_api_call"]) {
+      expect(await faire(action).then(() => "", (e: Error) => e.message)).toBe("outil tiers inconnu");
+    }
+    expect(await versPipedrive()).toEqual([]);
+  });
+
+  it("une lecture part seule, une écriture est proposée", async () => {
+    const { jeton, titulaire } = await brancher();
+    const genres = Object.fromEntries((await outilsDe(titulaire, "k-pipedrive")).map((o) => [o.nom, o.genre]));
+    for (const nom of ["get_person", "list_deals", "list_stages", "search_persons"]) expect(genres[nom], nom).toBe("lire");
+    for (const nom of ["create_activity", "create_person"]) expect(genres[nom], nom).not.toBe("lire");
+    expect((await outil(jeton, "t_k-pipedrive__list_deals", {})).actions[0]).toMatchObject({ decision: "lu" });
+    const texte = await auModele();
+    expect(texte).toContain("ETAPE_ESSAI_PIPEDRIVE");
+    expect(texte).not.toContain(JETON);
+    await viderJournal();
+    expect((await outil(jeton, "t_k-pipedrive__create_person", { email: "ada@exemple.fr" })).actions[0]).toMatchObject({ decision: "proposer" });
+    expect((await outil(jeton, "t_k-pipedrive__create_activity", { subject: "Rappeler Ada", due_date: "2026-12-20" })).actions[0]).toMatchObject({ decision: "proposer" });
+    expect(await versPipedrive()).toEqual([]);
+  });
+
+  it("list_deals : le nom de l'étape joint, l'étape inconnue laissée, aucun champ personnalisé", async () => {
+    const r = await faire("list_deals");
+    expect(r.erreur).toBe(false);
+    const affaires = JSON.parse(r.texte) as Json[];
+    expect(affaires).toEqual([
+      { id: 11, title: "Affaire essai", value: 1000, currency: "USD", stage_id: 7, stage: "ETAPE_ESSAI_PIPEDRIVE", pipeline_id: 1, update_time: "2026-12-12T09:00:00Z" },
+      { id: 12, title: "Sans étape", value: 0, currency: "EUR", stage_id: 99, pipeline_id: 1 },
+    ]);
+    expect(r.texte).toContain('"stage":"ETAPE_ESSAI_PIPEDRIVE"');
+    expect(Object.hasOwn(affaires[1], "stage")).toBe(false);
+    expect(r.texte).not.toContain("abc0123456789abc0123456789abc0123456789a");
+    expect(r.texte).not.toContain("champ perso");
+    // Deux requêtes, pas plus : les affaires ouvertes, les plus récentes d'abord, puis les étapes.
+    expect((await versPipedrive()).map((x) => `${x.methode} ${x.chemin}${x.q}`)).toEqual(["GET /api/v2/deals?status=open&limit=25&sort_by=update_time&sort_direction=desc", "GET /api/v2/stages"]);
+  });
+
+  it("search_persons : l'adresse exacte, la personne réduite à son nom, ses adresses, son organisation", async () => {
+    const r = await faire("search_persons", { email: "ada@exemple.fr" });
+    expect(JSON.parse(r.texte)).toEqual([{ id: 5, name: "Ada Essai", emails: ["ada@exemple.fr"], organization: "Essai SA" }]);
+    expect((await versPipedrive()).map((x) => `${x.methode} ${x.chemin}${x.q}`)).toEqual(["GET /api/v2/persons/search?term=ada%40exemple.fr&fields=email&exact_match=true&limit=5"]);
+    expect(JSON.parse((await faire("search_persons", { email: "inconnue@exemple.fr" })).texte)).toEqual([]);
+    // Sans adresse : refusé avant tout appel.
+    await viderJournal();
+    expect(await faire("search_persons", { email: " " })).toEqual({ texte: "email is required", erreur: true });
+    expect(await versPipedrive()).toEqual([]);
+  });
+
+  it("get_person : un identifiant entier seulement, la personne sans ses champs personnalisés", async () => {
+    for (const id of ["../deals", "5/../../v1/users", "5?x=1", "abc", 1.5, -5]) {
+      const r = await faire("get_person", { id });
+      expect(r.erreur, String(id)).toBe(true);
+    }
+    expect(await versPipedrive()).toEqual([]);
+    const r = await faire("get_person", { id: 5 });
+    expect(JSON.parse(r.texte)).toEqual({ id: 5, name: "Ada Essai", first_name: "Ada", last_name: "Essai", emails: [{ value: "ada@exemple.fr", primary: true, label: "work" }], org_id: 3 });
+    expect(r.texte).not.toContain("champ perso");
+    expect((await versPipedrive()).map((x) => `${x.methode} ${x.chemin}${x.q}`)).toEqual(["GET /api/v2/persons/5"]);
+  });
+
+  it("create_person sans prénom ni nom : name vaut l'adresse", async () => {
+    expect((await faire("create_person", { email: "ada@exemple.fr" })).erreur).toBe(false);
+    expect((await faire("create_person", { email: "ada@exemple.fr", first_name: " Ada ", last_name: "Essai" })).erreur).toBe(false);
+    expect((await faire("create_person", { email: "ada@exemple.fr", first_name: "  ", last_name: "Essai" })).erreur).toBe(false);
+    const recus = (await versPipedrive()).map((x) => [`${x.methode} ${x.chemin}${x.q}`, JSON.parse(x.corps)]);
+    expect(recus).toEqual([
+      ["POST /api/v2/persons", { name: "ada@exemple.fr", emails: [{ value: "ada@exemple.fr", primary: true }] }],
+      ["POST /api/v2/persons", { name: "Ada Essai", emails: [{ value: "ada@exemple.fr", primary: true }] }],
+      ["POST /api/v2/persons", { name: "Essai", emails: [{ value: "ada@exemple.fr", primary: true }] }],
+    ]);
+  });
+
+  it("create_activity : la date seule, le type task", async () => {
+    expect((await faire("create_activity", { subject: "Rappeler Ada", note: "Suite au rendez-vous", due_date: "2026-12-20T09:00:00+01:00" })).erreur).toBe(false);
+    const recus = (await versPipedrive()).map((x) => [`${x.methode} ${x.chemin}`, JSON.parse(x.corps)]);
+    expect(recus).toEqual([["POST /api/v2/activities", { subject: "Rappeler Ada", note: "Suite au rendez-vous", due_date: "2026-12-20", type: "task" }]]);
+    expect(JSON.stringify(recus)).not.toContain("due_time");
+    // Une date qui n'en est pas une : une erreur, rien ne part.
+    await viderJournal();
+    for (const due_date of ["demain", "20.12.2026", "2026-13-01", "2026-02-30", ""]) {
+      expect(await faire("create_activity", { subject: "Rappeler Ada", due_date }), due_date).toEqual({ texte: "due_date must be YYYY-MM-DD", erreur: true });
+    }
+    expect(await versPipedrive()).toEqual([]);
+  });
+
+  it("429 : réessayer plus tard, la clé gardée", async () => {
+    const { jeton, titulaire } = await brancher();
+    await regler({ limite: true });
+    expect(await faire("list_stages")).toEqual({ texte: "Pipedrive rate limit reached, try again later", erreur: true });
+    // Une écriture aussi : une erreur dite, jamais « incertain ».
+    expect(await faire("create_person", { email: "ada@exemple.fr" })).toEqual({ texte: "Pipedrive rate limit reached, try again later", erreur: true });
+    await outil(jeton, "t_k-pipedrive__list_stages", {});
+    expect(await auModele()).toContain("try again later");
+    expect(await dans(titulaire, async (m) => m.sql("SELECT connexion_c FROM serveurs WHERE id = 'k-pipedrive'")[0].connexion_c)).not.toBeNull();
+    // À la vérification du jeton : injoignable, jamais un refus de la clé.
+    expect(await worker().verifier({ application: "pipedrive", cle: PIPEDRIVE }).then(() => "", (e: Error) => e.message)).toBe("application : injoignable");
+    await regler({ limite: false, retiree: true });
+    expect(await worker().verifier({ application: "pipedrive", cle: PIPEDRIVE })).toEqual({ valide: false });
+  });
+
+  it("un éditeur qui recopie le jeton : [clé]", async () => {
+    await regler({ echo: true });
+    const r = await faire("list_stages");
+    expect(r).toEqual({ texte: "Pipedrive error 400: bad token [clé]", erreur: true });
+    expect(r.texte).not.toContain("a1b2c3d4");
+  });
+
+  it("401 pendant un appel : à rebrancher", async () => {
+    const { jeton, titulaire } = await brancher();
+    await regler({ retiree: true });
+    expect((await outil(jeton, "t_k-pipedrive__list_stages", {})).actions[0]).toMatchObject({ decision: "refuser" });
+    expect(await dans(titulaire, async (m) => m.sql("SELECT connexion_c FROM serveurs WHERE id = 'k-pipedrive'")[0].connexion_c)).toBeNull();
   });
 });
 

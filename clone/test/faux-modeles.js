@@ -2176,6 +2176,7 @@ const CLES_APPLICATIONS = { "api.stripe.com": "rk_test_CleEssaiStripe1", "api.no
 // produit en rupture ; `commandesObjet`, les commandes rendues dans un objet plutôt qu'une liste ; `noteClient`, la note écrite
 // par le client sur la commande 1077 ; `commandesLongues` et `rupturesLongues`, des réponses de plus de 20 000 signes ;
 // `noteLongue`, une note ajoutée rendue avec plus d'un million d'octets.
+// P1 : Pipedrive lit `echo` (son en-tête x-api-token recopié dans l'erreur) et `limite`.
 // W11 : `limite` (PandaDoc et WordPress répondent 429 à tout appel), `sansRest` (un site WordPress sans API REST, ou en
 // permaliens « Simple » : 404 en HTML), `lienSignature` (PandaDoc rend chaque destinataire avec son lien de signature, un
 // jeton de 40 caractères hexadécimaux, comme le vrai). `wpSonde` : ce que le site, son hébergeur ou un pare-feu rend à la
@@ -2227,12 +2228,44 @@ const LOT_CLE = {
   "reports.api.clockify.me": { cle: "CleEssaiClockify1", lue: (h) => h.get("x-api-key") },
   "api-free.deepl.com": { cle: "0e55a100-0000-4000-8000-000000000001:fx", lue: (h) => (h.get("authorization") ?? "").replace(/^DeepL-Auth-Key /, "") },
   "api.deepl.com": { cle: "0e55a100-0000-4000-8000-000000000002", lue: (h) => (h.get("authorization") ?? "").replace(/^DeepL-Auth-Key /, "") },
+  // Pipedrive (P1) : le jeton d'API dans l'en-tête x-api-token seulement, jamais dans l'adresse (« api_token »).
+  "api.pipedrive.com": { cle: "a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0", lue: (h) => h.get("x-api-token") },
 };
-function editeursLot(url, methode, entetes) {
+/** Le faux Pipedrive (P1) : la vérification du jeton, les étapes, deux affaires (un champ personnalisé, une étape inconnue), une personne. */
+function fauxPipedrive(url, methode, corps) {
+  const p = url.pathname;
+  const ok = (data) => json({ success: true, data });
+  if (methode === "GET" && p === "/api/v1/users/me") return ok({ id: 1, name: "Ada" });
+  if (methode === "GET" && p === "/api/v2/stages") return ok([{ id: 7, name: "ETAPE_ESSAI_PIPEDRIVE", pipeline_id: 1 }]);
+  if (methode === "GET" && p === "/api/v2/deals")
+    return ok([
+      { id: 11, title: "Affaire essai", value: 1000, currency: "USD", stage_id: 7, pipeline_id: 1, update_time: "2026-12-12T09:00:00Z", abc0123456789abc0123456789abc0123456789a: "champ perso" },
+      { id: 12, title: "Sans étape", value: 0, currency: "EUR", stage_id: 99, pipeline_id: 1 },
+    ]);
+  if (methode === "GET" && p === "/api/v2/persons/search") {
+    const q = url.searchParams;
+    const trouve = q.get("term") === "ada@exemple.fr" && q.get("fields") === "email" && q.get("exact_match") === "true";
+    return ok({ items: trouve ? [{ result_score: 1, item: { id: 5, type: "person", name: "Ada Essai", emails: ["ada@exemple.fr"], organization: { id: 3, name: "Essai SA" }, abc0123456789abc0123456789abc0123456789a: "champ perso" } }] : [] });
+  }
+  if (methode === "GET" && p === "/api/v2/persons/5")
+    return ok({ id: 5, name: "Ada Essai", first_name: "Ada", last_name: "Essai", emails: [{ value: "ada@exemple.fr", primary: true, label: "work" }], org_id: 3, custom_fields: { abc0123456789abc0123456789abc0123456789a: "champ perso" } });
+  if (methode === "POST" && (p === "/api/v2/persons" || p === "/api/v2/activities")) {
+    let recu = {};
+    try {
+      recu = JSON.parse(corps);
+    } catch {}
+    return ok({ ...recu, id: 21 });
+  }
+  return json({ success: false, error: "Not found" }, 404);
+}
+function editeursLot(url, methode, entetes, corps) {
   const e = LOT_CLE[url.host];
   if (applis.panne) return json({ message: "panne" }, 502);
+  if (applis.limite && url.host === "api.pipedrive.com") return json({ success: false, error: "Too many requests" }, 429);
+  if (applis.echo && url.host === "api.pipedrive.com") return json({ success: false, error: "bad token " + entetes.get("x-api-token") }, 400);
   if (applis.echo && url.host === "api.close.com") return json({ error: `Bad request, received Authorization: ${entetes.get("authorization")}` }, 400);
   if (applis.retiree || e.lue(entetes) !== e.cle) return json({ message: "Unauthorized" }, 401);
+  if (url.host === "api.pipedrive.com") return fauxPipedrive(url, methode, corps);
   const p = url.pathname;
   const lu = methode === "GET";
   // Les vérifications de la clé.
@@ -2687,7 +2720,7 @@ export default {
     if (/(^|\.)(taches|pirate)\.example$/.test(url.host)) return serveurTaches(url, requete.method, corps, requete.headers);
     if (url.host === "composio.example") return faussesApplis(url, requete.method, corps, requete.headers);
     if (url.host === "api.stripe.com" || url.host === "api.notion.com") return faussesApplicationsCle(url, requete.method, requete.headers);
-    if (Object.hasOwn(LOT_CLE, url.host)) return editeursLot(url, requete.method, requete.headers);
+    if (Object.hasOwn(LOT_CLE, url.host)) return editeursLot(url, requete.method, requete.headers, corps);
     if (url.host === PANDADOC.hote) return fauxPandaDoc(url, requete.method, requete.headers, corps);
     if (Object.hasOwn(LOT_B, url.host)) return editeursB(url, requete.method, requete.headers, corps);
     if (url.pathname === "/common/oauth2/v2.0/token") return microsoftJetons(new URLSearchParams(corps));

@@ -230,6 +230,18 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     logo: "folk",
     hotes: ["api.folk.app"],
   },
+  // P1 (13.12.2026) : une intégration de MEGGA (applications/sources/pipedrive), par le jeton d'API personnel.
+  {
+    id: "pipedrive",
+    nom: "Pipedrive",
+    famille: "a",
+    genreCle: "SECRET_TEXT",
+    // La forme commune, tant qu'un vrai jeton n'a pas confirmé la sienne (40 lettres minuscules et chiffres).
+    champs: [{ nom: "secret_text", secret: true }],
+    sujet: "sales CRM deals, persons, organizations, activities, notes, pipelines",
+    logo: "pipedrive",
+    hotes: ["api.pipedrive.com"],
+  },
   {
     id: "clockify",
     nom: "Clockify",
