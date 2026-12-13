@@ -261,9 +261,9 @@ export const toutesLesEtapes = (g: Graphe): (Entree | EtapeCorps)[] =>
   g.graph.flatMap((e): (Entree | EtapeCorps)[] => (e.type === "conditional" || e.type === "foreach" ? [e, ...e.steps] : [e]));
 
 /**
- * L'application choisie au lancement (P1, 13.12.2026) : le graphe déclare « application » dans son entrée, et aucune
- * correspondance ne pose cette clé. Quand plusieurs applications sont branchées pour ses gestes, le titulaire y nomme celle
- * de tous ses gestes ; lancer (src/titulaire/workflows.ts) la contrôle, la garde dans l'état, et le pont la lit à chaque
+ * L'application nommée au lancement (P1, 13.12.2026) : le graphe déclare « application » dans son entrée, et aucune
+ * correspondance ne pose cette clé. Le titulaire y nomme l'application des gestes de sa famille, en tapant son nom ; sans nom,
+ * le défaut de la famille sert (plan 29, lot S1). lancer (src/titulaire/workflows.ts) la contrôle, la garde dans l'état, et le pont la lit à chaque
  * geste. Une correspondance qui pose « application » garde le choix étape par étape de W1, par une constante seulement :
  * verifier refuse qu'elle la tire de l'entrée.
  */
@@ -492,7 +492,14 @@ export function verifier(g: unknown): Graphe {
     } catch {
       refus(`${id} : correspondance illisible`);
     }
-    if (!objet(cfg) || !Object.keys(cfg).length || Object.keys(cfg).length > CLES_MAX) return refus(`${id} : correspondance invalide`);
+    // Une correspondance vide (plan 29, lot S1) : seulement devant un geste qui n'a aucune entrée. L'application des gestes ne se
+    // nomme plus dans le graphe (elle se retient au lancement, par famille) : rien d'autre n'y reste à poser, et un outil suit
+    // toujours une correspondance (« une seule porte », plus bas).
+    const sansEntree = (() => {
+      const x = objet(suivante) && suivante.type === "tool" ? gesteDe(suivante.toolId) : null;
+      return !!x && !Object.keys(x.geste.entree.properties).length;
+    })();
+    if (!objet(cfg) || (!Object.keys(cfg).length && !sansEntree) || Object.keys(cfg).length > CLES_MAX) return refus(`${id} : correspondance invalide`);
     for (const [cle, s] of Object.entries(cfg)) {
       if (!cleSure(cle) || !objet(s)) refus(`${id} : correspondance invalide`);
       const src = s as Record<string, unknown>;

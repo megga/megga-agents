@@ -152,7 +152,8 @@ beforeEach(async () => {
 describe("la coupe fermée des réponses (COUPES_REPONSE)", () => {
   it("deux coupes écrites dans le code, chacune pour un seul outil relevé ; aucune clé du prototype", () => {
     // W13 ajoute la sienne, en dernier (test/workflows-w13.test.ts).
-    expect(Object.keys(COUPES_REPONSE)).toEqual(["github_pr", "notion_blocs", "airtable_lignes"]);
+    // Les coupes des applications à clé (lot N1, `cle`) suivent : test/workflows-n1.test.ts.
+    expect(Object.keys(COUPES_REPONSE).filter((n) => (COUPES_REPONSE as Readonly<Record<string, CoupeReponseDef>>)[n].cle !== true)).toEqual(["github_pr", "notion_blocs", "airtable_lignes"]);
     expect(Object.isFrozen(COUPES_REPONSE) && Object.isFrozen(COUPES_REPONSE.github_pr) && Object.isFrozen(COUPES_REPONSE.github_pr.chemins)).toBe(true);
     expect(COUPES_REPONSE.github_pr).toMatchObject({ application: "github", outil: "GITHUB_GET_A_PULL_REQUEST", exiges: ["html_url"] });
     expect(COUPES_REPONSE.notion_blocs).toMatchObject({ application: "notion", outil: "NOTION_FETCH_BLOCK_CONTENTS", plafond: 100, exiges: ["results", "has_more"] });
@@ -484,7 +485,8 @@ describe("la table de W10 : relue au chargement", () => {
     // La taille de page posée par la table tient dans le plafond de la coupe.
     expect(COUPES_REPONSE.notion_blocs.plafond).toBeGreaterThanOrEqual(GESTES.get("documents_notes__lire_page")!.applications.notion.constantes!.page_size as number);
     // Aucun autre geste ne nomme de coupe, sauf la lecture d'une table de W13 (test/workflows-w13.test.ts).
-    expect([...GESTES].flatMap(([n, x]) => Object.values(x.applications).filter((c) => c.coupe).map(() => n))).toEqual(["tableurs_bases__lire_table", "developpement__lire_pr", "documents_notes__lire_page"]);
+    // Les coupes des applications à clé (lot N1) : test/workflows-n1.test.ts.
+    expect([...GESTES].flatMap(([n, x]) => Object.values(x.applications).filter((c) => c.coupe && (COUPES_REPONSE as Readonly<Record<string, CoupeReponseDef>>)[c.coupe!].cle !== true).map(() => n))).toEqual(["tableurs_bases__lire_table", "developpement__lire_pr", "documents_notes__lire_page"]);
   });
 
   it("le chargeur refuse une coupe d'un autre outil, d'une autre application, inconnue, sur une écriture ou qui n'est pas un nom", () => {
@@ -891,8 +893,8 @@ describe("les workflows de W10 : relus au chargement", () => {
       expect(toutesLesEtapes(WORKFLOWS.get(copie(nom))!).some((e) => e.type === "agent" && e.arret), nom).toBe(false);
     }
     // Les champs de l'entrée.
-    expect(Object.keys(partage("resume-pr").workflow.inputSchema.properties)).toEqual(["proprietaire", "depot", "numero", "sujet"]);
-    expect(Object.keys(partage("resume-page").workflow.inputSchema.properties)).toEqual(["page", "sujet"]);
+    expect(Object.keys(partage("resume-pr").workflow.inputSchema.properties)).toEqual(["proprietaire", "depot", "numero", "sujet", "application"]);
+    expect(Object.keys(partage("resume-page").workflow.inputSchema.properties)).toEqual(["page", "sujet", "application"]);
     expect(Object.keys(partage("rediger-document").workflow.inputSchema.properties)).toEqual(["sujet", "elements", "page", "titre"]);
     // Les consignes disent ce que la rédaction ne voit pas ; seule celle de la page parle de la coupe de MEGGA : une demande de
     // fusion coupée par la borne échoue toujours avant (refuserCles).

@@ -818,6 +818,12 @@ export interface Correspondance {
   libres?: string[];
   /** Chemin → valeur écrite par MEGGA, posée à chaque appel : jamais une adresse ni un lien. */
   constantes?: Record<string, Scalaire>;
+  /**
+   * Chemin → date calculée par MEGGA à chaque appel (lot N1, DATES_DE_MEGGA) : pour une lecture seulement, le nom d'une date
+   * de la liste fermée, que le pont pose en AAAA-MM-JJ d'après l'horloge, au fuseau du titulaire (dateDeMegga). Comme une
+   * constante, jamais tirée de l'entrée ni d'un contenu lu.
+   */
+  dates?: Record<string, DateDeMegga>;
   /** Les chemins qui reçoivent un entier écrit en chiffres (« 1234 » → 1234) : une autre chaîne fait échouer l'étape. */
   entiers?: string[];
   /**
@@ -946,6 +952,29 @@ export const GESTES_DU_TITULAIRE: readonly string[] = ["reseaux_sociaux__publier
 
 export class GestesInvalides extends Error {}
 
+/**
+ * Les dates qu'une correspondance de lecture peut faire poser (lot N1, « dates ») : « hier », la veille du jour du titulaire
+ * dans son fuseau (la date d'échéance la plus récente d'une facture en retard). Une liste fermée : la table nomme, le code
+ * calcule.
+ */
+export const DATES_DE_MEGGA = Object.freeze(["hier"] as const);
+export type DateDeMegga = (typeof DATES_DE_MEGGA)[number];
+const JOUR_MS = 86_400_000;
+/**
+ * La date nommée, en AAAA-MM-JJ, à cet instant et dans ce fuseau : le jour du titulaire lu à l'horloge, puis la veille par le
+ * calendrier (sans heure, aucun changement d'heure ne la décale). Un nom hors de la liste ou un fuseau que le moteur refuse
+ * lève une erreur : rien n'est deviné.
+ */
+export function dateDeMegga(nom: string, fuseau: string, instant: number): string {
+  if (!(DATES_DE_MEGGA as readonly string[]).includes(nom)) throw new Error("date inconnue");
+  // Les morceaux un par un (formatToParts) : aucun motif de locale, qui peut changer d'une version d'ICU à l'autre.
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: fuseau, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(instant));
+  const morceau = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  const jour = `${morceau("year")}-${morceau("month")}-${morceau("day")}`;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(jour)) throw new Error("date illisible");
+  return new Date(Date.parse(`${jour}T00:00:00Z`) - JOUR_MS).toISOString().slice(0, 10);
+}
+
 /** Une famille ou un geste : des minuscules et des chiffres, séparés par un tiret bas (jamais deux). */
 const MOT = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
 /** Le nom court d'une application : comme une famille, ou l'identifiant d'un serveur du catalogue (« essai-oauth »). */
@@ -1048,7 +1077,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
   const applications = vide<Correspondance>();
   for (const [app, c] of Object.entries(apps)) {
     if (!forme(app, APPLICATION, BORNES.nom)) refus(`application « ${app} » invalide`);
-    if (!objet(c) || !clesExactes(c, ["outil", "champs"], ["version", "libres", "constantes", "entiers", "prefixes", ...NOMS_FORMES, "identite", "filtres", "coupe", "cellules"]) || !forme(c.outil, OUTIL, BORNES.outil) || !objet(c.champs))
+    if (!objet(c) || !clesExactes(c, ["outil", "champs"], ["version", "libres", "constantes", "entiers", "prefixes", ...NOMS_FORMES, "identite", "filtres", "coupe", "cellules", "dates"]) || !forme(c.outil, OUTIL, BORNES.outil) || !objet(c.champs))
       return refus(`${app} : correspondance invalide`);
     if (c.version !== undefined && !forme(c.version, /^[A-Za-z0-9_.-]+$/, BORNES.nom)) refus(`${app} : version invalide`);
     /** Tous les chemins posés par la correspondance : aucun ne contient un autre, rien ne s'écrase. */
@@ -1131,6 +1160,16 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
         constantes[poser(ch, "constante")] = v as Scalaire;
       }
     }
+    // Les dates calculées par MEGGA (lot N1) : pour une lecture seulement, chacune un nom de la liste fermée, à un chemin
+    // qu'aucun autre ne recouvre.
+    const dates = vide<DateDeMegga>();
+    if (c.dates !== undefined) {
+      if (x.genre !== "lire" || !objet(c.dates) || !Object.keys(c.dates).length || Object.keys(c.dates).length > BORNES.champs) refus(`${app} : dates invalides`);
+      for (const [ch, n] of Object.entries(c.dates as Record<string, unknown>)) {
+        if (typeof n !== "string" || !(DATES_DE_MEGGA as readonly string[]).includes(n)) refus(`${app} : date « ${ch} » invalide`);
+        dates[poser(ch, "date")] = n as DateDeMegga;
+      }
+    }
     const identite = vide<string>();
     if (c.identite !== undefined) {
       if (!objet(c.identite) || !Object.keys(c.identite).length) refus(`${app} : identité invalide`);
@@ -1164,6 +1203,11 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
     if (c.coupe !== undefined) {
       const def = typeof c.coupe === "string" && Object.hasOwn(COUPES_REPONSE, c.coupe) ? (COUPES_REPONSE as Readonly<Record<string, CoupeReponseDef>>)[c.coupe] : undefined;
       if (x.genre !== "lire" || !def || def.application !== app || def.outil !== c.outil) refus(`${app} : coupe invalide`);
+      // Sa voie (lot N1) : une coupe d'application à clé seulement pour une correspondance sans version d'une application à
+      // clé. L'instance et le relais refusent aussi, à l'appel, une coupe qui n'est pas de la voie empruntée.
+      if (def!.cle === true && (!applicationCle(app) || c.version !== undefined)) refus(`${app} : coupe d'une autre voie`);
+      // Et l'inverse (relecture de N1) : une correspondance sans version d'une application à clé ne nomme qu'une coupe à clé.
+      if (def!.cle !== true && applicationCle(app) && c.version === undefined) refus(`${app} : coupe d'une autre voie`);
     }
     // Les cellules d'une ligne (W12, CELLULES) : pour une application de la liste seulement. Chaque paire, deux champs du geste
     // en chaîne, chacun une seule fois, ni repris par « champs », ni texte libre, ni valeur lue ; CELLULES_MAX paires au plus.
@@ -1191,7 +1235,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
       const chemins = Object.values(vers);
       const attendus = Object.keys(regle.formes);
       const formesExactes = chemins.length === attendus.length && attendus.every((ch) => chemins.includes(ch) && formeDe(c as unknown as Correspondance, ch) === regle.formes[ch]);
-      const autres = !!libresOutil.length || entiers !== undefined || !!Object.keys(prefixes).length || !!Object.keys(identite).length || !!filtres.length;
+      const autres = !!libresOutil.length || entiers !== undefined || !!Object.keys(prefixes).length || !!Object.keys(identite).length || !!filtres.length || !!Object.keys(dates).length;
       const lecture = regle.lecture;
       if (x.genre === "engager") {
         if (c.outil !== regle.outil || !Object.keys(cellules).length || !formesExactes || autres || Object.keys(constantes).length || c.coupe !== undefined)
@@ -1252,6 +1296,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
       ...(c.version !== undefined ? { version: c.version as string } : {}),
       ...(libresOutil.length ? { libres: [...libresOutil] } : {}),
       ...(Object.keys(constantes).length ? { constantes } : {}),
+      ...(Object.keys(dates).length ? { dates } : {}),
       ...(entiers !== undefined ? { entiers: [...(entiers as string[])] } : {}),
       ...(Object.keys(prefixes).length ? { prefixes } : {}),
       ...Object.fromEntries(NOMS_FORMES.flatMap((f) => (c[f] !== undefined ? [[f, [...(c[f] as string[])]]] : []))),
@@ -1456,5 +1501,8 @@ export function gesteDe(toolId: unknown): { nom: string; geste: Geste } | null {
   const geste = GESTES.get(nom);
   return geste ? { nom, geste } : null;
 }
+
+/** La famille d'un geste : le début de son nom « <famille>__<geste> ». */
+export const familleDuGeste = (nom: string): string => nom.split("__")[0];
 
 export const estGeste = (toolId: unknown): boolean => typeof toolId === "string" && toolId.startsWith(PREFIXE_GESTE);

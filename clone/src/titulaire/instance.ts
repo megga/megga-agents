@@ -82,6 +82,7 @@ import * as parrainage from "./parrainage";
 import * as tiers from "./tiers";
 import * as validation from "./validation";
 import * as regles from "./regles";
+import * as defauts from "./defauts";
 import * as routines from "./routines";
 import * as routinesProposees from "./routines-proposees";
 import * as workflows from "./workflows";
@@ -1029,7 +1030,7 @@ export class Titulaire extends DurableObject<Env> {
       // un arrêt est relu de cette annonce jusqu'à la reprise figée (arret.pendant).
       const id = crypto.randomUUID();
       tache = id;
-      return arret.pendant(m, { tache: id, agent: agents.PREMIER, genre: "demande" }, async () => {
+      return arret.pendant(m, { tache: id, agent: agents.PREMIER, genre: "demande", quoi: texteDemande }, async () => {
         annoncer?.(id);
         let confier: Awaited<ReturnType<typeof delegation>>;
         if (signaler) m.signaler = (e) => e.trace === id && signaler(e);
@@ -1344,13 +1345,44 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * La tâche qui tourne, ou null. Hors de la file : elle ne l'attend pas. Ce que la console en sait : son identifiant, son
-   * agent (1, le clone) et son genre (une demande, sa reprise, une routine) ; jamais les champs internes (l'arrêt noté, les
-   * envois annulés).
+   * agent (1, le clone), son genre (une demande, sa reprise, une routine) et ce qu'elle fait (`quoi`, la ligne du Journal) ;
+   * jamais les champs internes (l'arrêt noté, les envois annulés). `quoi` : la demande du titulaire, déjà sans secret (celle
+   * gardée dans la conversation, relue pour une reprise), ou le titre de la routine, sur une ligne et coupé comme le titre
+   * d'une routine ; absent si rien ne se lit.
    */
-  async tacheEnCours(): Promise<{ tache: string; agent: number; genre: "demande" | "reprise" | "routine" } | null> {
-    this.m.titulaire;
-    const e = this.m.enCours;
-    return e ? { tache: e.tache, agent: e.agent, genre: e.genre } : null;
+  async tacheEnCours(): Promise<{ tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string } | null> {
+    const m = this.m;
+    m.titulaire;
+    const e = m.enCours;
+    if (!e) return null;
+    if (e.ligne === undefined) {
+      // Une panne de lecture (undefined) n'est pas gardée : la lecture suivante réessaie ; rien à lire ("") l'est.
+      const brut = e.quoi ?? (await this.quoiDeLaReprise(e.tache).then((x) => x ?? "", () => undefined));
+      // Relu après la lecture : la tâche a pu finir, ou une autre prendre sa place, pendant qu'on déchiffrait.
+      if (m.enCours !== e) return this.tacheEnCours();
+      if (brut === undefined) return { tache: e.tache, agent: e.agent, genre: e.genre };
+      // Le texte tel que la ligne le montre (sur une ligne, coupé) : relu sous cette forme et sous sa forme entière d'une ligne,
+      // un secret qui ne se lirait qu'une fois les lignes jointes ou le texte coupé tait la ligne plutôt que de l'afficher.
+      // Gardé pour les lectures suivantes (la ligne est relue tant que la tâche tourne).
+      const ligne = brut ? routines.couperTitre(brut) : "";
+      e.ligne = ligne && !contientSecret(routines.nettoyer(brut, false).replace(/\s+/g, " ")) && !contientSecret(ligne) ? ligne : "";
+    }
+    return { tache: e.tache, agent: e.agent, genre: e.genre, ...(e.ligne ? { quoi: e.ligne } : {}) };
+  }
+
+  /**
+   * Ce que fait une reprise : la demande du titulaire qui l'a ouverte, telle que la conversation la garde (sans secret), ou le
+   * titre de sa routine ; null sinon.
+   */
+  private async quoiDeLaReprise(tache: string): Promise<string | null> {
+    const m = this.m;
+    const ech = m.sql<{ t: string }>("SELECT texte_c AS t FROM echanges WHERE tache = ? AND auteur = 'titulaire' ORDER BY id LIMIT 1", tache)[0];
+    if (ech) return m.d(ech.t, "echanges:texte");
+    const r = m.sql<{ titre_c: string | null; consigne_c: string }>(
+      "SELECT r.titre_c, r.consigne_c FROM routines_taches t JOIN routines r ON r.id = t.routine WHERE t.tache = ? LIMIT 1",
+      tache,
+    )[0];
+    return r ? routines.quoiDeLaRoutine(m, r.titre_c, await m.d(r.consigne_c, "routines:consigne")) : null;
   }
 
   /**
@@ -1938,6 +1970,22 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  // ---------- L'application par défaut d'une famille (plan 29, lot S1) ----------
+
+  /** Les familles dont une application est branchée, avec celle qui sert par défaut et celles entre lesquelles choisir. */
+  async applicationsParDefaut() {
+    this.m.titulaire;
+    return { familles: defauts.lire(this.m) };
+  }
+
+  /** Le titulaire choisit l'application qui servira par défaut dans une famille. Les workflows déjà lancés gardent la leur. */
+  async choisirApplicationParDefaut(famille: string, application: string) {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return { familles: defauts.choisir(this.m, famille, application) };
+    });
+  }
+
   /** Retirer un serveur ; ses propositions en attente expirent. */
   /** Débrancher un serveur d'outils ; « acces » dit si l'éditeur a confirmé le retrait de l'accès donné à MEGGA (RFC 7009). */
   async retirerOutils(id: string): Promise<{ retire: true; acces?: "retire" | "non_confirme" }> {
@@ -2327,7 +2375,7 @@ export class Titulaire extends DurableObject<Env> {
     // Les agents du titulaire (lot A du multi-agents) : ce qu'il en a écrit, et l'image importée de chacun.
     // Leurs documents (lot D) : chacun avec où le télécharger (documents.exporter), jamais le fichier lui-même.
     // Ses workflows (plan 26, W0) : où ils en sont, jamais leur état chiffré.
-    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), routines: await routines.lister(this.m), routines_proposees: await routinesProposees.exporter(this.m), documents: await documents.exporter(this.m), reprises: reprise.exporter(this.m), workflows: workflows.exporter(this.m), etapes: trace.exporter(this.m) };
+    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), routines: await routines.lister(this.m), routines_proposees: await routinesProposees.exporter(this.m), documents: await documents.exporter(this.m), reprises: reprise.exporter(this.m), workflows: workflows.exporter(this.m), etapes: trace.exporter(this.m), applications_defaut: defauts.exporter(this.m) };
   }
 
   /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. Rejouable : une instance déjà vide l'est encore. */

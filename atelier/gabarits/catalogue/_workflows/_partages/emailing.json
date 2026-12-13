@@ -5,10 +5,10 @@
     "workflow": {
       "description": "Les résultats des campagnes : lire les rapports des dernières campagnes d'e-mails dans l'outil d'e-mailing branché, les résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
-      "inputSchema": { "type": "object", "properties": { "sujet": { "type": "string" } }, "required": ["sujet"] },
+      "inputSchema": { "type": "object", "properties": { "sujet": { "type": "string" }, "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." } }, "required": ["sujet"] },
       "outputSchema": { "type": "object" },
       "graph": [
-        { "type": "mapping", "id": "rapports-prepare", "mapConfig": "{\"application\":{\"const\":\"mailchimp\"}}" },
+        { "type": "mapping", "id": "rapports-prepare", "mapConfig": "{}" },
         { "type": "tool", "id": "rapports", "toolId": "geste_emailing__rapports_campagnes" },
         {
           "type": "mapping",
@@ -36,7 +36,8 @@
         "properties": {
           "audience": { "type": "string" },
           "campagne": { "type": "string" },
-          "sujet": { "type": "string" }
+          "sujet": { "type": "string" },
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
         "required": ["audience", "campagne", "sujet"]
       },
@@ -62,7 +63,7 @@
         {
           "type": "mapping",
           "id": "campagne-prepare",
-          "mapConfig": "{\"application\":{\"const\":\"mailchimp\"},\"audience\":{\"initData\":true,\"path\":\"audience\"},\"sujet\":{\"step\":\"entetes\",\"path\":\"objet\"},\"description\":{\"step\":\"entetes\",\"path\":\"apercu\"},\"titre\":{\"step\":\"entetes\",\"path\":\"titre\"}}"
+          "mapConfig": "{\"audience\":{\"initData\":true,\"path\":\"audience\"},\"sujet\":{\"step\":\"entetes\",\"path\":\"objet\"},\"description\":{\"step\":\"entetes\",\"path\":\"apercu\"},\"titre\":{\"step\":\"entetes\",\"path\":\"titre\"}}"
         },
         { "type": "tool", "id": "creation", "toolId": "geste_emailing__brouillon_campagne" },
         {

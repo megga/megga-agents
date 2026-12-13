@@ -31,10 +31,10 @@
     "workflow": {
       "description": "La synthèse des demandes : lire les tickets des sept derniers jours dans l'outil de support branché, les résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
-      "inputSchema": { "type": "object", "properties": { "sujet": { "type": "string" } }, "required": ["sujet"] },
+      "inputSchema": { "type": "object", "properties": { "sujet": { "type": "string" }, "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." } }, "required": ["sujet"] },
       "outputSchema": { "type": "object" },
       "graph": [
-        { "type": "mapping", "id": "demandes-prepare", "mapConfig": "{\"application\":{\"const\":\"zendesk\"}}" },
+        { "type": "mapping", "id": "demandes-prepare", "mapConfig": "{}" },
         { "type": "tool", "id": "demandes", "toolId": "geste_support_client__demandes_semaine" },
         {
           "type": "mapping",

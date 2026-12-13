@@ -26,7 +26,8 @@ type Json = Record<string, any>;
  */
 const sansVersionPermis = async (application: string, outil: string): Promise<boolean> =>
   applicationCle(application) !== undefined &&
-  (await (env as unknown as { APPLICATIONS_ESSAI: ApplicationsRpc }).APPLICATIONS_ESSAI.outils({ application })).outils.some((o) => o.nom === outil);
+  // Le Worker de sa famille (« a » ou « b », lot N1).
+  (await (env as unknown as Record<string, ApplicationsRpc>)[applicationCle(application)!.famille === "b" ? "APPLICATIONS_ESSAI_B" : "APPLICATIONS_ESSAI"].outils({ application })).outils.some((o) => o.nom === outil);
 
 const lignes = (titulaire: string, q: string, ...p: unknown[]) => dans(titulaire, async (m) => m.sql(q, ...p));
 const regler = (d: Json) => env.FAUX.fetch("https://x/__composio", { method: "POST", body: JSON.stringify(d) });
@@ -80,7 +81,7 @@ const POINTS: { nom: string; specialiste: string; slug: string; entree?: Json; l
     nom: "point-paiements",
     specialiste: "finance-bookkeeper-controller",
     slug: "stripe",
-    lecture: { outil: "STRIPE_LIST_INVOICES", args: { status: "open", limit: 25 } },
+    lecture: { outil: "STRIPE_LIST_INVOICES", args: { status: "open", limit: 20 } },
     lu: "F-0042",
   },
   {
@@ -94,7 +95,7 @@ const POINTS: { nom: string; specialiste: string; slug: string; entree?: Json; l
     nom: "revue-pipeline",
     specialiste: "sales-pipeline-analyst",
     slug: "hubspot",
-    lecture: { outil: "HUBSPOT_LIST_DEALS", args: { limit: 25, properties: ["dealname", "amount", "dealstage", "closedate", "pipeline", "hs_lastmodifieddate"] } },
+    lecture: { outil: "HUBSPOT_LIST_DEALS", args: { limit: 20, properties: ["dealname", "amount", "dealstage", "closedate", "pipeline", "hs_lastmodifieddate"] } },
     // Le nom de l'affaire arrive pseudonymisé ([PERSONNE_1]) dans la consigne, comme tout nom lu ; le montant, tel quel.
     lu: "12000",
   },

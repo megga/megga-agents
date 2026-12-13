@@ -19,7 +19,6 @@
 
 import { POIDS } from "../../commun/offres";
 import { applicationsDe, definition, gabarit, specialiste } from "../../commun/specialistes";
-import { LOGO_DE } from "../../commun/tiers";
 import { alerter, attenteAvantTache, TEXTES_ATTENTE } from "./abonnement";
 import { type Dossier, ECRITURE, SOCLE } from "./identite";
 import { effacerAgent, outilDocuments } from "./documents";
@@ -31,7 +30,7 @@ import { type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./piece
 import { AVATAR_MAX, decoderBase64, LIMITES, lireProfil, MASCOTTES, type Mascotte, PRENOM, prenomNormal, type RefusChamp, SECRET, signatureValide, TYPES_AVATAR } from "./onboarding";
 import { type Carte, type DefOutil, OUTILS_CLONE } from "./outils";
 import { REPONSE_RETIRE, contientSecret, sansSecret } from "./secrets";
-import { applicationFermeePour, catalogue, composioPermis, estCle, estComposio, nettoyer, ouvrir, proposeur, serveursCle, texteVu } from "./tiers";
+import { applicationFermeePour, catalogue, composioPermis, estCle, estComposio, nettoyer, nomsDe, ouvrir, proposeur, servicePermis, serveursCle, texteVu } from "./tiers";
 import { annuler, oublierTexte } from "./mains";
 import * as reprise from "./reprise";
 import { cartesDeFin } from "./question";
@@ -349,15 +348,7 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
 
 // ---------- Le lien entre spécialiste et application (sous-lot 26.3) ----------
 
-/**
- * Les noms courts d'un service branché : un serveur du catalogue de MEGGA par son identifiant et par son nom court chez le
- * fournisseur de connexions (calcom, cal) ; une application de ce fournisseur (« c-<nom> ») ou une application à clé
- * (« k-<nom> ») par son nom.
- */
-const nomsDe = (service: string): string[] => (estComposio(service) || estCle(service) ? [service.slice(2)] : [service, ...(LOGO_DE[service] ? [LOGO_DE[service]] : [])]);
-
-/** Un service tombe-t-il dans ces applications ? */
-export const servicePermis = (service: string, applications: readonly string[]) => nomsDe(service).some((n) => applications.includes(n));
+export { servicePermis };
 
 type ProprieteService = { properties: { service: { enum?: string[] } } };
 
@@ -573,7 +564,7 @@ export async function demander(m: Magasin, id: number, texte: string, jointes?: 
   const contexte = filRecent(recents, m.config().fuseau);
   const tache = crypto.randomUUID();
   // Arrêtable de sa création jusqu'à sa reprise figée (lot G, arret.ts).
-  return pendant(m, { tache, agent: id, genre: "demande" }, async () => {
+  return pendant(m, { tache, agent: id, genre: "demande", quoi: texteDemande }, async () => {
     let r: ResultatTache;
     // La demande vient de l'app (POST /agents/:id/messages) : une carte « Connecter » y est vue, elle revient avec la réponse.
     m.cartes = [];

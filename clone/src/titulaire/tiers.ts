@@ -5,10 +5,10 @@
 
 import { contientA } from "../../passerelle/src/classes";
 import { cellulesDe, lectureDeclaree, nomTiers } from "../../commun/gestes";
-import { coupeReponseDe } from "../../commun/coupes";
+import { coupeReponseCle, coupeReponseDe } from "../../commun/coupes";
 import { cheminControle, descriptionControlee, destinatairesDe, ECRITURES_CONTROLEES, ecritureControlee, ecritureLue, textesControles, type EcritureControlee } from "../../commun/ecritures";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
-import { CATALOGUE, CATALOGUE_ESSAI, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
+import { CATALOGUE, CATALOGUE_ESSAI, LOGO_DE, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
 import { actionPermise, adressesJumelles, adresseSure, APPLICATIONS_CLE, applicationCle, auPlancherDeclare, cleNormalisee, cleValide, modelePermis, type ApplicationCle, type ChampCle, type Cle } from "../../commun/applications";
 import { champRefuse } from "../../commun/odoo";
 import { APPLICATIONS_BOUTON, chercherApplication, demande, texteDeRecherche } from "../../commun/recherche-applications";
@@ -22,6 +22,7 @@ import { logoCopie } from "../../commun/logos";
 import { MARGE, nommeFournisseur, sansFournisseur } from "../../commun/fournisseur";
 import { motsDe } from "./documents";
 import { decoder, encoder } from "./sens";
+import { apresBranchement, apresRetrait, avantRetrait } from "./defauts";
 
 /** Le nom d'un outil tiers, tel que le modèle le voit : « t_<serveur>__<outil> », coupé par nomTiers (commun/gestes.ts). */
 const PREFIXE = "t_";
@@ -788,6 +789,7 @@ async function inscrire(m: Magasin, c: ServeurCatalogue, lue: { outils: OutilTie
   const e = await empreinte(gardes);
   m.sql("INSERT INTO serveurs (id, nom, url, etat, empreinte, outils, cree_le, maj_le, connexion_c) VALUES (?, ?, ?, 'actif', ?, '[]', ?, ?, ?)", c.id, c.nom, c.url, e, Date.now(), Date.now(), connexion);
   ecrireListe(m, c.id, "gardee", gardes, importantsDe(lue.outils, gardes));
+  apresBranchement(m);
   m.compter("tiers_branchements");
   if (ecart) m.compter("tiers_outils_ecart", ecart);
   await planifierVecteurs(m);
@@ -861,8 +863,10 @@ export async function retirer(m: Magasin, id: string): Promise<{ attente: number
     await reessayerRetraits(m);
     acces = await revoquerConnexion(m, l);
   }
+  avantRetrait(m, id);
   m.sql("DELETE FROM serveurs WHERE id = ?", id);
   m.sql("DELETE FROM serveur_outils WHERE serveur = ?", id);
+  apresRetrait(m);
   return { attente: enAttente(m, id), acces };
 }
 
@@ -1620,8 +1624,9 @@ export async function appeler(m: Magasin, modele: string, e: Record<string, unkn
   if (s.etat !== "actif") throw new Error("outil tiers en pause : il attend votre accord");
   const o = gardeDe(m, modele);
   if (!o) throw new Error("outil tiers inconnu");
-  // La coupe d'une réponse (W10) : vérifiée ici avant tout appel, puis par le relais.
-  if (coupeReponse !== undefined && (!c.composio || !coupeReponseDe(coupeReponse, o.nom))) throw new Error("coupe de réponse invalide");
+  // La coupe d'une réponse (W10) : vérifiée ici avant tout appel, puis par le relais. Une application à clé (lot N1 du plan 29) :
+  // une coupe écrite pour elle et pour cette action ; le fournisseur de connexions : une coupe de sa voie.
+  if (coupeReponse !== undefined && !(c.cle ? coupeReponseCle(coupeReponse, c.id.slice(CLE.length), o.nom) : c.composio && coupeReponseDe(coupeReponse, o.nom))) throw new Error("coupe de réponse invalide");
   // Le plafond du mois, selon l'offre : compté à chaque appel qui part.
   const mois = `tiers_mois:${new Date().toISOString().slice(0, 7)}`;
   const faits = Number(m.reglage(mois) ?? 0);
@@ -1838,7 +1843,7 @@ async function listeDe(m: Magasin, l: Ligne, c: ServeurCatalogue): Promise<{ out
  * avec la coupe de sa réponse si une lecture de workflow la demande (W10).
  */
 async function executer(m: Magasin, l: Ligne, c: ServeurCatalogue, o: OutilGarde, args: Record<string, unknown>, version?: string, coupeReponse?: string): Promise<ReponseTiers> {
-  if (c.cle) return executerCle(m, l, c, o, args);
+  if (c.cle) return executerCle(m, l, c, o, args, coupeReponse);
   if (!c.composio) return avecJeton(m, l, c, (jeton) => m.env.RELAIS.appelerOutilTiers({ url: c.url, jeton, outil: o.nom, arguments: args }));
   const compte = await compteDe(m, l);
   if (!compte) return applicationPerdue(m, l, c);
@@ -2027,6 +2032,16 @@ const CLE = "k-";
 export const estCle = (id: string) => id.startsWith(CLE);
 
 /**
+ * Les noms courts d'un service branché : un serveur du catalogue de MEGGA par son identifiant et par son nom court chez le
+ * fournisseur de connexions (calcom, cal) ; une application de ce fournisseur (« c-<nom> ») ou une application à clé
+ * (« k-<nom> ») par son nom.
+ */
+export const nomsDe = (service: string): string[] => (estComposio(service) || estCle(service) ? [service.slice(2)] : [service, ...(LOGO_DE[service] ? [LOGO_DE[service]] : [])]);
+
+/** Un service tombe-t-il dans ces applications ? */
+export const servicePermis = (service: string, applications: readonly string[]) => nomsDe(service).some((n) => applications.includes(n));
+
+/**
  * Les applications à clé ouvertes à ce titulaire ? « ferme » (sans réglage), « essai » (les seuls titulaires de
  * APPLICATIONS_CLE_TITULAIRES) ou « ouvert ». L'interrupteur de toute la voie.
  */
@@ -2093,11 +2108,11 @@ async function clePerdue(m: Magasin, l: Ligne, c: ServeurCatalogue): Promise<nev
   throw new Error("serveur d'outils : à rebrancher");
 }
 
-async function executerCle(m: Magasin, l: Ligne, c: ServeurCatalogue, o: OutilGarde, args: Record<string, unknown>): Promise<ReponseTiers> {
+async function executerCle(m: Magasin, l: Ligne, c: ServeurCatalogue, o: OutilGarde, args: Record<string, unknown>, coupeReponse?: string): Promise<ReponseTiers> {
   const cle = await cleDe(m, l);
   if (!cle) return clePerdue(m, l, c);
   try {
-    return await m.env.RELAIS.appelerApplication({ application: c.id.slice(CLE.length), action: o.nom, cle, arguments: args });
+    return await m.env.RELAIS.appelerApplication({ application: c.id.slice(CLE.length), action: o.nom, cle, arguments: args, ...(coupeReponse !== undefined ? { coupeReponse } : {}) });
   } catch (x) {
     if ((x as Error).message === "application : connexion à refaire") return clePerdue(m, l, c);
     throw x;

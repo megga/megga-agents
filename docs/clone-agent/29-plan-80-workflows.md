@@ -159,7 +159,7 @@ Une limite, à garder en tête pour le rattachement final : 77 des 88 liens port
 |---|---|---|
 | S4 | `_partages.json` (122 Ko, un fichier) découpé en un fichier par famille, `_workflows/_partages/<famille>.json` ; un workflow sur deux familles va dans celle de son premier geste, un workflow sans geste dans `_partages/clone.json` (décision de Julien, 13.12.2026) ; l'unicité des noms contrôlée sur l'ensemble ; un workflow vérifié une fois, copié à la demande. | 2 à 3 |
 | S6 | Une liste d'applications « en essai », ouvertes aux seuls titulaires d'essai pendant que la voie est ouverte aux autres. Sans elle, ouvrir une voie pour la bêta ouvre toutes ses applications. | 2 à 3 |
-| S1 | Les applications choisies par famille. `applications_defaut` (migration 29), sa route, l'état qui garde une application par famille, les 23 workflows passés au choix au lancement, les deux lectures de 25 lignes ramenées à 20. | 10 à 14 |
+| S1 | Les applications choisies par famille. `applications_defaut` (migration 29), sa route, l'état qui garde une application par famille, les 23 workflows passés au choix au lancement, les deux lectures de 25 lignes ramenées à 20. Constat de S1, corrigé ici : un outil suit toujours une correspondance, et onze des 23 workflows n'avaient que l'application dans la leur ; `verifier` accepte désormais une correspondance vide devant un geste sans entrée, rien d'autre. | 10 à 14 |
 | S2a | Les tables déclaratives des six fichiers vers `_applications/<application>.json`, avec leur validation au chargement. Aucune règle n'est desserrée : relecture de sécurité. | 10 à 14 |
 | S2b | Les formes d'identifiants en genres paramétrés ; les formes nommées restent en code. | 4 à 6 |
 | S2c | Les comportements (identité, commentaires, micros) appelés par un nom fermé depuis la donnée. | 2 à 3 |
@@ -191,6 +191,8 @@ Sept applications reçoivent des gestes, deux attendent. Le lot se fait en deux 
 - **N2, les écritures**, après S2a : le brouillon de campagne, le contact créé, la tâche, la facture saisie. Chaque écriture d'une application à clé passe par les écritures contrôlées, qui coûtent cher tant qu'elles sont en code. 8 à 12 heures.
 
 Les noms d'actions se lisent dans les paquets déjà installés, sans compte ; la forme des réponses demande un compte d'essai par application.
+
+Ce que N1 a trouvé en lisant les paquets (13.12.2026), et qui corrige le tableau ci-dessus. Le CRM n'a que deux lectures (`chercher_contact`, `affaires`), la comptabilité aussi (`compte_resultat`, `factures_en_retard`) : les autres gestes de ces familles sont des écritures, pour N2. Klaviyo n'a aucune lecture de campagne (ses onze actions portent sur les profils, les listes et les étiquettes) et ne reçoit rien en N1. folk ne fait pas `affaires`, qui exigerait un groupe et un type d'objet tapés. Odoo ne fait pas `compte_resultat`, qu'aucune de ses lectures ne donne ; il fait `factures_en_retard` par `odoo_find_invoices`, avec une échéance calculée par MEGGA (`dates`, « hier » au fuseau du titulaire). Toutes les lectures retenues passent le sas en « lire » sans être déclarées : Invoice Ninja n'a rien à déclarer, et la décision 8 n'est pas en jeu. Sa lecture (`list_invoices`, coupe `invoiceninja_factures`) attend pourtant hors de la table (choix de Julien du 13.12.2026) : le texte de `point-paiements` compte en centimes, Invoice Ninja rend des unités sans devise ; elle revient avec le texte revu. Les textes de `revue-pipeline` et `point-paiements` ne disent une liste incomplète qu'à 25 éléments, quand les lectures en rendent 20 au plus (déjà vrai de HubSpot et Stripe) : à revoir avec eux. Les coupes fermées des réponses s'ouvrent à la voie à clé (relais, `appelerApplication`). Le script de relevé de S7 ne parle qu'à la voie du fournisseur de connexions : relever une application à clé lui demande une seconde voie, à écrire avant le premier compte d'essai. `_applications/` n'existe pas avant S2a : N1 écrit là où vivent aujourd'hui les déclarations (`_gestes.json`, `commun/coupes.ts`, `commun/gestes.ts`), que S2a déplacera.
 
 ### Bloc E, les 44 existants enrichis
 
@@ -429,8 +431,8 @@ Faits dans la PR 480. Chaque lien a été jugé sur la définition du spécialis
 | Limite | Où | Ce qu'elle gêne | Dans le plan |
 |---|---|---|---|
 | Tout nombre de sept chiffres ou plus est masqué avant le modèle | `clone/passerelle/src/pseudonymes.ts:207` | des vues ou des impressions au-delà de 999 999 arrivent illisibles | une conversion par régie, comme les micros de la publicité ; à coordonner avec le G1 de Thomas |
-| Une boucle prend vingt éléments au plus, et deux lectures en rendent vingt-cinq | `BOUCLE_MAX`, `_gestes.json` (`limit: 25`) | une boucle sur ces lectures échoue au-delà de vingt | ramener ces deux lectures à vingt, dans S1 |
-| Une seule `application` pour tous les gestes d'un workflow | `clone/src/titulaire/workflows.ts:309` | un workflow sur deux familles, quand l'une a deux applications branchées | une application par famille, figée au lancement, dans S1 |
+| Une boucle prend vingt éléments au plus, et deux lectures en rendent vingt-cinq | `BOUCLE_MAX`, `_gestes.json` (`limit: 25`) | une boucle sur ces lectures échoue au-delà de vingt | fait dans S1 : les deux `limit` (Stripe, HubSpot) sont à 20. Huit autres lectures gardent 25 (`per_page`, `max_results`, `count`, `first`, `row_limit`, `page_size`) : à ramener à 20 si une boucle les lit |
+| Une seule `application` pour tous les gestes d'un workflow | `clone/src/titulaire/workflows.ts:309` | un workflow sur deux familles, quand l'une a deux applications branchées | fait dans S1 : une application par famille, figée au lancement (`Etat.applications`) |
 | Une pièce ne part que dans un mail | en-tête de `workflows.ts` | publier une image, classer un document reçu | hors plan ; à rouvrir avec Instagram |
 | Les cellules d'un tableur ont une règle par application | `CELLULES`, `gestes.ts:247` | chaque tableur ajouté demande du code | passe en donnée dans S2a |
 | `modifier_evenement` et `repondre_invitation` hors des outils d'un workflow | `OUTILS_WORKFLOW` | déplacer ou décliner un rendez-vous | à ouvrir dans E, avec relecture de sécurité |
@@ -448,11 +450,11 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] R, les rattachements des 44 existants (PR 480, à fusionner)
 - [x] S4, un fichier de workflows par famille (PR 484)
 - [ ] S6, les applications en essai
-- [ ] S1, les applications par famille (migration 29)
+- [x] S1, les applications par famille (migration 29, PR 493)
 - [x] S5, la garde des gestes en CI (PR 486)
 - [x] S7, le script de relevé (PR 492)
 - [x] S8, les Workers des applications à clé (PR 490)
-- [ ] N1, les lectures des sept applications
+- [ ] N1, les lectures des applications à clé (PR 496 ; reste : comptes d'essai, relevés, ouverture en essai, mesures)
 - [ ] W14, les métiers
 - [ ] E, les 44 existants enrichis
 - [ ] S2a, les tables par application

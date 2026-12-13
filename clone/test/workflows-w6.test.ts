@@ -121,7 +121,8 @@ describe("la table de W6 : relue au chargement", () => {
       const x = g.get(n)!;
       expect(x.genre, n).toBe("lire");
       expect(Object.keys(x.entree.properties), n).toEqual([]);
-      expect(Object.keys(x.applications), n).toEqual([app]);
+      // Odoo, ajouté aux factures en retard par le lot N1 (test/workflows-n1.test.ts).
+      expect(Object.keys(x.applications).filter((a) => !(n === "comptabilite__factures_en_retard" && a === "odoo")), n).toEqual([app]);
       expect(x.applications[app].champs, n).toEqual({});
       expect(x.applications[app].constantes, n).toEqual(constantes);
       expect(x.applications[app].version, n).toMatch(/^\d{8}_\d{2}$/);

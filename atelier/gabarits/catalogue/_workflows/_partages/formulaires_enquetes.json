@@ -9,13 +9,14 @@
         "type": "object",
         "properties": {
           "formulaire": { "type": "string" },
-          "sujet": { "type": "string" }
+          "sujet": { "type": "string" },
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
         "required": ["formulaire", "sujet"]
       },
       "outputSchema": { "type": "object" },
       "graph": [
-        { "type": "mapping", "id": "reponses-prepare", "mapConfig": "{\"application\":{\"const\":\"typeform\"},\"formulaire\":{\"initData\":true,\"path\":\"formulaire\"}}" },
+        { "type": "mapping", "id": "reponses-prepare", "mapConfig": "{\"formulaire\":{\"initData\":true,\"path\":\"formulaire\"}}" },
         { "type": "tool", "id": "reponses", "toolId": "geste_formulaires_enquetes__reponses" },
         {
           "type": "mapping",

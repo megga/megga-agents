@@ -390,6 +390,26 @@ export const TC = {
   // La file « À valider » et le journal (lot C4.1)
   aValider: "À valider",
   journal: "Journal",
+  // La planche Marketplace (textes de la toile, au signe près).
+  marketplace: {
+    titre: "Marketplace",
+    compte: (n: number) => `${n} spécialistes`,
+    chercher: "Chercher un métier",
+    domaines: "Domaines",
+    tous: "Tous",
+    pourVous: "Pour vous",
+    tousSpecialistes: "Tous les spécialistes",
+    vide: "Aucun métier trouvé",
+    ajouter: "Ajouter",
+    ouvrir: "Ouvrir",
+    annuler: "Annuler",
+    fait: "Ce qu’il fait pour vous",
+    methode: "Sa méthode",
+    quand: "Quand l’appeler",
+    fermer: "Fermer",
+    // La planche écrit une espace simple avant les deux-points ; la console met l'insécable (textes.test.ts).
+    voir: (nom: string) => `Voir la fiche\u00A0: ${nom}`,
+  },
   // La toile, À valider : le titre de l'écran vide, sans point.
   rienAValider: "Rien à valider",
   // Les dernières heures d'une carte (la toile, lot 2, choix de Julien du 29.11.2026).
@@ -398,6 +418,8 @@ export const TC = {
   leTexte: "Le texte",
   // La toile, Journal : `.vide-j`, sous la tête du clone.
   journalVide: "Rien pour l’instant",
+  // La tâche en cours dans « Fait » (la toile) : « En cours » sur sa ligne, « Arrêter » quand elle est ouverte, « Arrêtée » après.
+  journalArretee: "Arrêtée",
   // La toile, Journal : les deux vues (`.vues`), et « Prévu », les routines du titulaire.
   journalVue: "Vue",
   fait: "Fait",

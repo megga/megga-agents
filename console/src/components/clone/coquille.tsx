@@ -19,11 +19,11 @@ import { OuReglages } from "./reglages";
 import { HABITS_COMPTE } from "./styles";
 
 // La coquille du logiciel du titulaire (toile « Logiciel du clone », Rail et barre du bas ; lot 5 de l'audit). Sur ordinateur,
-// la barre de gauche : les raccourcis (À valider avec son nombre, Journal, Apprendre), le clone, puis le titulaire en bas, qui
+// la barre de gauche : les raccourcis (À valider avec son nombre, Journal, Apprendre, Marketplace), le clone, puis le titulaire en bas, qui
 // ouvre ses réglages ; elle se rabat. Sous 700 de large (le cadre, @container), la barre du bas : Conversations, À valider,
 // Journal, Apprendre ; Conversations montre la liste (la barre elle-même), où sont le clone, ses agents et le titulaire. Le
 // « + » crée un agent (lot A du multi-agents) ; un clic sur un agent ouvre sa fiche. En bas, à gauche de l'engrenage, le
-// thème : le clair passe en Graphite et Graphite revient au clair. Ce qui n'a pas encore de moteur (chercher, la Marketplace,
+// thème : le clair passe en Graphite et Graphite revient au clair. Ce qui n'a pas encore de moteur (chercher,
 // les épinglés et les groupes, les menus au clic droit, la conversation d'un agent, la photo du titulaire) n'y est pas (Q10) :
 // un bouton sans suite ou un lien vers une adresse qui n'existe pas vaudrait moins que son absence.
 
@@ -151,6 +151,7 @@ export function Coquille({
   const repliee = useSyncExternalStore(suivreBarre, barreRabattue, () => false);
   const replier = () => rabattreBarre(!repliee);
   const surConversation = chemin === "/clone";
+  const surMarketplace = chemin === "/clone/marketplace" || chemin.startsWith("/clone/marketplace/");
   // Combien de pastilles de conversation sont montées : la fiche s'en sert pour savoir si elle doit écrire son nom.
   // Le compte n'enveloppe que la fiche ; le compteur, lui, est stable et peut envelopper l'écran (voir pastille-conv.ts).
   const [pastilles, compterPastilles] = useState(0);
@@ -197,6 +198,16 @@ export function Coquille({
                     </Link>
                   );
                 })}
+                {/* La Marketplace (la toile, Rail, .b-rac.b-marche) : sous les raccourcis, et seule à rester dans la liste du
+                    téléphone ; la barre du bas ne la porte pas. */}
+                <Link
+                  href="/clone/marketplace"
+                  aria-current={surMarketplace ? "page" : undefined}
+                  className={`flex h-10 flex-none items-center gap-3 rounded-[10px] px-3 text-[14px] font-medium no-underline group-data-repliee/barre:size-11 group-data-repliee/barre:justify-center group-data-repliee/barre:gap-0 group-data-repliee/barre:px-0 group-data-repliee/barre:text-[0px] @max-[700px]:group-data-repliee/barre:h-10 @max-[700px]:group-data-repliee/barre:w-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:gap-3 @max-[700px]:group-data-repliee/barre:px-3 @max-[700px]:group-data-repliee/barre:text-[14px] ${surMarketplace ? "bg-c-champ text-c-texte" : "text-c-texte-2 hover:bg-c-eleve hover:text-c-texte"}`}
+                >
+                  <IconeClone nom="marketplace" />
+                  {TC.marketplace.titre}
+                </Link>
                 <div className="h-3 flex-none @max-[700px]:hidden" />
                 <LienClone conversation={surConversation} nom={profil.nom} fermerListe={() => setListe(false)} />
                 <ListeAgents />
@@ -326,7 +337,7 @@ function BoutonNouvelAgent() {
   return (
     <button
       type="button"
-      onClick={ouvrirCreation}
+      onClick={() => ouvrirCreation()}
       aria-label={TC.agents.nouvelAgent}
       title={TC.agents.nouvelAgent}
       className="grid size-10 flex-none place-items-center rounded-[12px] bg-c-eleve text-c-texte hover:bg-[var(--c-champ-3)]"

@@ -2191,6 +2191,7 @@ const APPLIS_DEFAUT = {
   numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false, noteLongue: false,
   limite: false, sansRest: false, lienSignature: false, wpSonde: null, sansAccord: false, accordAilleurs: false, canonique: [], geant: false,
   pdBloque: false, pdEchu: false, pdInterdit: false, pdMe: null, pdIllisible: [], pdEtapesPanne: false, pdEtapesLimite: false, pdRecherchePanne: false, pdRechercheForme: false, pdEnsemble: false,
+  n1HorsForme: false, n1Piege: false, n1Erreur: false,
 };
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
@@ -2288,6 +2289,60 @@ async function fauxPipedrive(url, methode, corps) {
   }
   return json({ success: false, error: "Not found" }, 404);
 }
+/**
+ * Le lot N1 du plan 29 : les réponses aux lectures des workflows (les dernières campagnes de Brevo et de MailerLite, les
+ * contacts et les affaires de Close, les personnes de folk), fabriquées d'après la forme que lit l'intégration installée ou
+ * la documentation publique de l'éditeur, avec ce que la coupe doit retirer (contenu HTML, lien de partage, identifiants,
+ * curseur). `n1HorsForme` : une liste plus longue que la coupe ne le permet ; `n1Piege` : un mot de passe dans un champ gardé.
+ */
+const PIEGE_N1 = "Mot de passe : Sonnenblume-8841";
+const plusieurs = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+function lecturesN1(url, methode, corps) {
+  const p = url.pathname;
+  const nom = (x) => (applis.n1Piege ? PIEGE_N1 : x);
+  // `n1Erreur` : l'éditeur refuse la demande (400), une erreur rendue, jamais une panne ni une clé perdue.
+  if (applis.n1Erreur && methode === "GET" && url.host === "api.brevo.com" && p === "/v3/emailCampaigns") return json({ code: "invalid_parameter", message: "limit is not valid" }, 400);
+  if (methode === "GET" && url.host === "api.brevo.com" && p === "/v3/emailCampaigns") {
+    const campagne = (i) => ({
+      id: 31 + i, name: nom("CAMPAGNE_ESSAI_BREVO"), subject: "Nos nouveautés de décembre", status: "sent", type: "classic", sentDate: "2026-12-10T09:00:00.000+01:00",
+      htmlContent: "<p>Bonjour</p>", shareLink: "https://sendibt3.com/partage-essai", sender: { email: "ada@exemple.fr", name: "Ada" }, recipients: { lists: [7] },
+      statistics: { globalStats: { sent: 120, delivered: 118, uniqueViews: 61, viewed: 80, uniqueClicks: 12, clickers: 12, unsubscriptions: 1, hardBounces: 0, softBounces: 2, complaints: 0, trackableViews: 50 }, linksStats: {} },
+    });
+    return json({ campaigns: plusieurs(applis.n1HorsForme ? 6 : 1, campagne), count: applis.n1HorsForme ? 6 : 1 });
+  }
+  if (methode === "GET" && url.host === "connect.mailerlite.com" && p === "/api/campaigns") {
+    const taux = (f) => ({ float: f, string: `${Math.round(f * 100)}%` });
+    const campagne = (i) => ({
+      id: `9${i}000000000001`, account_id: "1", name: nom("CAMPAGNE_ESSAI_MAILERLITE"), type: "regular", status: "sent", finished_at: "2026-12-09 08:00:00",
+      emails: [{ id: "8", subject: "Les ateliers de janvier", from: "ada@exemple.fr", preview_url: "https://preview.mailerlite.io/essai", plain_text: "texte", screenshot_url: "https://storage.mlcdn.com/essai.png" }],
+      stats: { sent: 200, opens_count: 90, unique_opens_count: 80, open_rate: taux(0.4), clicks_count: 20, unique_clicks_count: 18, click_rate: taux(0.09), unsubscribes_count: 2, unsubscribe_rate: taux(0.01), spam_count: 0 },
+    });
+    return json({ data: plusieurs(applis.n1HorsForme ? 11 : 1, campagne), links: { next: null }, meta: { current_page: 1, total: applis.n1HorsForme ? 11 : 1 } });
+  }
+  if (methode === "POST" && url.host === "api.close.com" && p === "/api/v1/data/search/") {
+    const contact = (i) => ({
+      id: `cont_${"Ab3dE".repeat(8)}${i}`, lead_id: `lead_${"Zy9xW".repeat(8)}`, name: nom("Ada Essai"), title: "Directrice", emails: [{ email: "ada@exemple.fr", type: "office" }],
+      phones: [{ phone: "+41210000000", type: "office" }], urls: [], date_created: "2026-11-02T10:00:00.000000+00:00", date_updated: "2026-12-01T10:00:00.000000+00:00", "custom.cf_essai": "perso",
+    });
+    return json({ data: plusieurs(applis.n1HorsForme ? 6 : 1, contact), cursor: "curseur-essai-close" });
+  }
+  if (methode === "GET" && url.host === "api.close.com" && p === "/api/v1/opportunity/") {
+    const affaire = (i) => ({
+      id: `oppo_${"Qw2eR".repeat(8)}${i}`, lead_id: `lead_${"Zy9xW".repeat(8)}`, lead_name: nom("AFFAIRE_ESSAI_CLOSE"), user_name: "Ada", status_label: "Proposition", status_type: "active",
+      pipeline_name: "Ventes", value: 120000, value_currency: "CHF", value_formatted: "CHF 1,200", value_period: "one_time", confidence: 60, note: "Note interne", date_won: null,
+      date_created: "2026-11-20T10:00:00.000000+00:00", date_updated: "2026-12-05T10:00:00.000000+00:00",
+    });
+    return json({ data: plusieurs(applis.n1HorsForme ? 21 : 1, affaire), has_more: false });
+  }
+  if (methode === "GET" && url.host === "api.folk.app" && p === "/v1/people") {
+    const personne = (i) => ({
+      id: `per_55175e86-0b6c-4c8f-9f71-2b1a3c4d5e${String(i).padStart(2, "0")}`, fullName: nom("Ada Essai"), firstName: "Ada", lastName: "Essai", jobTitle: "Directrice", description: "Note libre",
+      emails: ["ada@exemple.fr"], phones: ["+41210000000"], companies: [{ id: "com_05837e2d-9bf7-4f17-8729-e95f1be4de67", name: "Essai SA" }], createdAt: "2026-11-02T10:00:00.000Z", customFieldValues: {},
+    });
+    return json({ data: { items: plusieurs(applis.n1HorsForme ? 21 : 1, personne), pagination: { nextLink: "https://api.folk.app/v1/people?cursor=curseur-essai-folk" } } });
+  }
+  return null;
+}
 function editeursLot(url, methode, entetes, corps) {
   const e = LOT_CLE[url.host];
   if (applis.panne) return json({ message: "panne" }, 502);
@@ -2308,6 +2363,9 @@ function editeursLot(url, methode, entetes, corps) {
   if (lu && url.host === "api.folk.app" && p === "/v1/users/me") return json({ data: { id: "usr_ESSAI_FOLK", fullName: "Ada", email: "ada@exemple.fr" } });
   if (lu && url.host === "api.clockify.me" && p === "/api/v1/user") return json({ id: "ESSAI_CLOCKIFY", name: "Ada", email: "ada@exemple.fr", activeWorkspace: "w1" });
   if (lu && p === "/v2/usage") return json({ character_count: 1200, character_limit: 500000 });
+  // Le lot N1 du plan 29 : les lectures des workflows, d'après la forme que chaque paquet lit ou rend (lecturesN1).
+  const n1 = lecturesN1(url, methode, corps);
+  if (n1) return n1;
   // Une lecture par éditeur.
   if (lu && url.host === "api.brevo.com" && p === "/v3/contacts/lists") return json({ lists: [{ id: 7, name: "LISTE_ESSAI_BREVO", totalSubscribers: 3 }], count: 1 });
   if (lu && url.host === "connect.mailerlite.com" && p === "/api/segments") return json({ data: [{ id: "2002", name: "SEGMENT_ESSAI_MAILERLITE", total: 4 }], meta: { total: 1 } });
@@ -2362,6 +2420,15 @@ const fauteXml = (texte) => xml(`<fault>${valeurXml({ faultCode: 1, faultString:
  * (ir_parent_id) et d'un modèle permis (partenaire_id) ; « essai.petit » hérite d'« essai.delegue ».
  */
 const CHAMPS_ODOO = {
+  // Le lot N1 : les champs d'une facture que lit l'intégration (odoo_find_invoices).
+  "account.move": Object.fromEntries([
+    ...["name", "move_type", "state", "payment_state", "ref", "payment_reference", "invoice_origin"].map((n) => [n, { type: "char" }]),
+    ...["invoice_date", "invoice_date_due"].map((n) => [n, { type: "date" }]),
+    ...["create_date", "write_date"].map((n) => [n, { type: "datetime" }]),
+    ...["amount_untaxed", "amount_tax", "amount_total", "amount_residual"].map((n) => [n, { type: "monetary" }]),
+    ["partner_id", { type: "many2one", relation: "res.partner" }],
+    ["currency_id", { type: "many2one", relation: "res.currency" }],
+  ]),
   "sale.order": {
     name: { type: "char" },
     note: { type: "html" },
@@ -2455,6 +2522,14 @@ function fauxOdoo(e, url, corps) {
     if (modele === "essai.secrets" && (quoi === "search_read" || quoi === "read"))
       return reponseXml([{ id: 7, name: "Commande", signup_url: "https://odoo.exemple.ch/web/signup?token=jeton-a", portail: { access_token: "jeton-b", lien: "https://odoo.exemple.ch/my/orders/7?access_token=jeton-c&x=1" } }]);
     if (modele === "essai.secrets" && quoi === "action_preview_sale_order") return reponseXml({ type: "ir.actions.act_url", url: "/my/orders/7?x=1&amp;access_token=jeton-d#fin" });
+    // Le lot N1 : une facture en retard, la relation en [id, nom] comme Odoo la rend ; une forme inattendue (le numéro en objet)
+    // ou un mot de passe dans le numéro selon les réglages.
+    if (modele === "account.move" && quoi === "search_read")
+      return reponseXml([{
+        id: 88, name: applis.n1HorsForme ? { inattendu: 1 } : applis.n1Piege ? "Mot de passe : Sonnenblume-8841" : `FAC/2026/${e.marque}`, move_type: "out_invoice", state: "posted", payment_state: "not_paid",
+        partner_id: [42, "Essai SA"], invoice_date: "2026-10-01", invoice_date_due: "2026-11-01", ref: "REF-INTERNE", payment_reference: "RF18 5390 0754 7034", invoice_origin: "SO042",
+        amount_untaxed: 1000, amount_tax: 81, amount_total: 1081, amount_residual: 1081, currency_id: [5, "CHF"], create_date: "2026-10-01 08:00:00", write_date: "2026-10-01 08:00:00",
+      }]);
     if (quoi === "search_read" || quoi === "read") return reponseXml([{ id: 42, name: e.marque, email: "contact@exemple.ch", phone: "+41 21 000 00 00", is_company: true, parent_id: false, country_id: [43, "Suisse"] }]);
     return reponseXml([]);
   }
@@ -2527,6 +2602,17 @@ async function editeursB(url, methode, entetes, corps) {
     if (applis.retiree || entetes.get("x-api-token") !== e.cle) return json({ message: "Invalid token" }, 401);
     if (lu && p === "/api/v1/ping") return json({ company_name: "Essai SA", user_name: "Ada" });
     if (lu && p === "/api/v1/clients") return json({ data: [{ id: "VolejRejNm", name: e.marque, balance: 0 }], meta: { pagination: { total: 1, total_pages: 1 } } });
+    // Le lot N1 : les factures impayées, d'après le transformateur public d'Invoice Ninja (InvoiceTransformer), avec les
+    // invitations (leur lien porte une clé) et les notes que la coupe retire.
+    if (lu && p === "/api/v1/invoices") {
+      const facture = (i) => ({
+        id: `Wpmbk5ezJn${i}`, number: applis.n1Piege ? PIEGE_N1 : `${e.marque}-${i + 1}`, status_id: "2", date: "2026-11-01", due_date: "2026-11-30", amount: 1250.5, balance: 1250.5, paid_to_date: 0, partial: 0,
+        client_id: "VolejRejNm", private_notes: "Note interne", public_notes: "", line_items: [{ notes: "Atelier", cost: 1250.5 }],
+        invitations: [{ id: "x1", key: "CleInvitationEssai1234567890", link: `https://${url.host}/client/invoice/CleInvitationEssai1234567890` }],
+      });
+      const n = applis.n1HorsForme ? 21 : 1;
+      return json({ data: Array.from({ length: n }, (_, i) => facture(i)), meta: { pagination: { total: n, count: n, per_page: 20, current_page: 1, total_pages: 1 } } });
+    }
     return json({ message: "Not found" }, 404);
   }
   if (applis.echo) return json({ code: "rest_invalid", message: `Bad request, received Authorization: ${entetes.get("authorization")}`, data: { status: 400 } }, 400);

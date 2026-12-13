@@ -518,7 +518,7 @@ describe("le workflow de W13 : relu au chargement", () => {
     const x = partage(NOM);
     expect(x.specialistes).toEqual(LECTEURS);
     expect(x.workflow.metadata).toEqual({ version: 1, source: "MEGGA", parLeTitulaire: true });
-    expect(Object.keys(x.workflow.inputSchema.properties)).toEqual(["base", "table", "sujet"]);
+    expect(Object.keys(x.workflow.inputSchema.properties)).toEqual(["base", "table", "sujet", "application"]);
     expect(x.workflow.inputSchema.required).toEqual(["base", "table", "sujet"]);
     for (const s of LECTEURS) expect(applicationsDe(definition(), s), s).toContain("airtable");
     for (const [i, s] of LECTEURS.entries()) {

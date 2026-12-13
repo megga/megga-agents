@@ -13,7 +13,9 @@
       "entree": { "type": "object", "properties": { "courriel": { "type": "string" } }, "required": ["courriel"] },
       "applications": {
         "hubspot": { "outil": "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "version": "20261116_01", "champs": { "courriel": "query" } },
-        "pipedrive": { "outil": "search_persons", "champs": { "courriel": "email" } }
+        "pipedrive": { "outil": "search_persons", "champs": { "courriel": "email" } },
+        "close": { "outil": "search_contacts", "champs": { "courriel": "text" }, "constantes": { "limit": 5, "exactPhrase": true }, "coupe": "close_contacts" },
+        "folk": { "outil": "search_people", "champs": { "courriel": "email" }, "constantes": { "limit": 5 }, "coupe": "folk_personnes" }
       }
     },
     "crm__creer_contact": {
@@ -155,7 +157,7 @@
           "outil": "STRIPE_LIST_INVOICES",
           "version": "20261210_00",
           "champs": {},
-          "constantes": { "status": "open", "limit": 25 }
+          "constantes": { "status": "open", "limit": 20 }
         }
       }
     },
@@ -179,9 +181,10 @@
           "outil": "HUBSPOT_LIST_DEALS",
           "version": "20261116_01",
           "champs": {},
-          "constantes": { "limit": 25, "properties.0": "dealname", "properties.1": "amount", "properties.2": "dealstage", "properties.3": "closedate", "properties.4": "pipeline", "properties.5": "hs_lastmodifieddate" }
+          "constantes": { "limit": 20, "properties.0": "dealname", "properties.1": "amount", "properties.2": "dealstage", "properties.3": "closedate", "properties.4": "pipeline", "properties.5": "hs_lastmodifieddate" }
         },
-        "pipedrive": { "outil": "list_deals", "champs": {} }
+        "pipedrive": { "outil": "list_deals", "champs": {} },
+        "close": { "outil": "list_opportunities", "champs": {}, "constantes": { "statusType": "active", "limit": 20 }, "coupe": "close_affaires" }
       }
     },
     "support_client__demandes_semaine": {
@@ -218,7 +221,14 @@
           "version": "20261129_00",
           "champs": {},
           "constantes": { "count": 5, "exclude_fields.0": "reports._links" }
-        }
+        },
+        "brevo": {
+          "outil": "list_email_campaigns",
+          "champs": {},
+          "constantes": { "type": "classic", "status": "sent", "limit": 5, "sort": "desc", "exclude_html_content": true },
+          "coupe": "brevo_campagnes"
+        },
+        "mailerlite": { "outil": "list_campaigns", "champs": {}, "constantes": { "status": "sent", "limit": 10 }, "coupe": "mailerlite_campagnes" }
       }
     },
     "comptabilite__factures_en_retard": {
@@ -230,6 +240,13 @@
           "version": "20261207_00",
           "champs": {},
           "constantes": { "status": "Overdue", "max_results": 25 }
+        },
+        "odoo": {
+          "outil": "odoo_find_invoices",
+          "champs": {},
+          "constantes": { "move_types.0": "out_invoice", "state": "posted", "payment_states.0": "not_paid", "payment_states.1": "partial", "limit": 20 },
+          "dates": { "due_date_to": "hier" },
+          "coupe": "odoo_factures"
         }
       }
     },
