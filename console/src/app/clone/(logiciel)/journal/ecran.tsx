@@ -1,19 +1,32 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { causeEnMots, estMail, etatLigne, lienSur, type LigneJournal, phrase, quand, textePartie, texteParti } from "@/lib/clone-validation";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { VisageClone } from "@/components/clone/mascotte";
+import { dateDe, parJour } from "@/lib/clone-fil";
+import { heureLocaleEnMots } from "@/lib/clone-routines";
+import { causeEnMots, estMail, etatLigne, lienSur, type LigneJournal, phrase, serviceDe, textePartie, texteParti } from "@/lib/clone-validation";
 import { TC } from "@/lib/textes-clone";
-import { ApercuFixe } from "../a-valider/ecran";
+import { ApercuFixe, LogoOutil } from "../a-valider/ecran";
+import { BTN2 } from "../a-valider/styles";
+import { lireFuseau, rien } from "../argent-commun";
 import { Confirmer, lireJson, poster } from "../gestes";
 
-// Le journal du clone (lots C4.1 et C4.2, docs/clone-agent/05) : chaque action, du plus récent au plus ancien, avec son
-// résultat et sa date ; ouverte, ce qui l'a provoquée, ce qui partait et le lien vers l'objet chez Google. Un mail encore
-// dans sa fenêtre s'annule d'ici. Le texte d'un mail n'est montré que s'il est vraiment parti.
+// Le journal du clone (lots C4.1 et C4.2, docs/clone-agent/05), selon la planche Journal de la toile, vue « Fait » : les
+// actions rangées par journée (l'intitulé du jour, `.groupe-jour`), chacune sur une ligne avec le logo de son outil, sa
+// phrase et son heure (`.fait-ligne`) ; ouverte, ce qui l'a provoquée, ce qui partait et le lien vers l'objet chez Google.
+// Un mail encore dans sa fenêtre s'annule d'ici. Le texte d'un mail n'est montré que s'il est vraiment parti. La console dit
+// aussi le résultat de chaque action, sous sa phrase, à la manière de l'état d'une routine de la planche (`.rt-etat`).
 
-export function EcranJournal({ lignes: initiales }: { lignes: LigneJournal[] }) {
+/** Le résultat d'une ligne dit en rouge, comme l'état d'une routine en panne (`.rt-etat.err`). */
+const ROUGES = new Set(["echec"]);
+
+export function EcranJournal({ lignes: initiales, comptes = [] }: { lignes: LigneJournal[]; comptes?: readonly string[] }) {
   const [lignes, setLignes] = useState<LigneJournal[]>(initiales);
   const [annuler, setAnnuler] = useState<number | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  // Le fuseau du titulaire, celui que son navigateur annonce : les journées et les heures sont les siennes. `lireFuseau`
+  // rend « fuseau|année » : seule la première moitié est un fuseau (comme la conversation).
+  const [fuseau = "UTC"] = useSyncExternalStore(rien, lireFuseau, () => "UTC").split("|");
   const relire = useCallback(async () => {
     const l = await lireJson<LigneJournal[]>("/api/clone/journal");
     if (l) setLignes(l);
@@ -25,56 +38,82 @@ export function EcranJournal({ lignes: initiales }: { lignes: LigneJournal[] }) 
     const t = setTimeout(() => void relire(), Math.max(0, prochain - Date.now()) + 3000);
     return () => clearTimeout(t);
   }, [prochain, relire]);
-  if (!lignes.length) return <p className="text-[14px] text-muted-ink">{TC.journalVide}</p>;
+  const zoneNote = note && (
+    <p role="status" className="m-0 text-[14px] text-c-texte-2">
+      {note}
+    </p>
+  );
+  // Le Journal du premier jour (la toile, .vide-j) : la tête du clone et « Rien pour l'instant », au milieu de ce qui reste
+  // de la colonne.
+  if (!lignes.length)
+    return (
+      <>
+        {zoneNote}
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 pb-16">
+          <VisageClone className="size-24" />
+          <p className="m-0 text-[24px] leading-[30px] font-medium text-c-texte">{TC.journalVide}</p>
+        </div>
+      </>
+    );
   return (
     <>
-      {note && (
-        <p role="status" className="text-[14px] text-muted-ink">
-          {note}
-        </p>
-      )}
-      <ul className="m-0 flex list-none flex-col gap-0.5 rounded-[18px] bg-c-carte p-1.5 text-c-texte">
-        {lignes.map((l) => {
-          const cause = causeEnMots(l.cause, l.apercu);
-          const lien = l.sortie?.etat === "parti" ? lienSur(l.sortie.lien) : null;
-          return (
-            <li key={l.id} className="rounded-xl has-[details[open]]:bg-c-eleve" data-testid={`journal-${l.id}`}>
-              <details>
-                <summary className="flex cursor-pointer list-none flex-wrap items-baseline gap-x-3 gap-y-0.5 rounded-xl px-3 py-3 hover:bg-c-eleve [&::-webkit-details-marker]:hidden">
-                  <span className="min-w-0 flex-1 text-[15px] font-medium @max-[700px]:basis-full">{phrase(l.apercu)}</span>
-                  <span className="flex-none text-[13.5px] text-c-texte-2">{etatLigne(l)}</span>
-                  <span className="flex-none text-[13px] text-c-texte-3 @min-[701px]:w-32 @min-[701px]:text-right" suppressHydrationWarning>
-                    {quand(l.le)}
-                  </span>
-                </summary>
-                <div className="flex flex-col gap-1.5 px-3 pb-4">
-                  {cause && <span className="text-[14px] text-c-texte-2">{cause}</span>}
-                  <ApercuFixe apercu={l.apercu} />
-                  {estMail(l.apercu) && l.apercu.corps && textePartie(l) && (
-                    // Parti chez Gmail, le texte avec sa signature, tel qu'il est parti.
-                    <p className="m-0 whitespace-pre-wrap text-[14.5px] leading-relaxed">
-                      {texteParti(l.apercu)}
-                    </p>
-                  )}
-                  {lien && (
-                    <a
-                      href={lien}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`${TC.ouvrir} : ${phrase(l.apercu)}`}
-                      className="self-start text-[14px] font-medium text-c-texte underline underline-offset-2"
-                    >
-                      {TC.ouvrir}
-                    </a>
-                  )}
-                </div>
-              </details>
-              {l.sortie?.etat === "en_attente" && (
-                <div className="px-3 pb-3">
+      {zoneNote}
+      {parJour(lignes, fuseau).map((g, i) => (
+        <section key={`${i}-${g.jour ?? ""}`} className="flex flex-col gap-0.5" suppressHydrationWarning>
+          {g.jour && (
+            <h2 className="m-0 mb-1.5 ml-3 text-[13px] font-medium text-c-texte-3" suppressHydrationWarning>
+              {g.jour}
+            </h2>
+          )}
+          {g.lignes.map((l) => {
+            const cause = causeEnMots(l.cause, l.apercu);
+            const lien = l.sortie?.etat === "parti" ? lienSur(l.sortie.lien) : null;
+            const d = dateDe(l.le);
+            const etat = l.sortie && l.sortie.etat !== "parti" ? l.sortie.etat : l.resultat;
+            return (
+              <div key={l.id} className="rounded-[14px] text-c-texte has-[details[open]]:bg-c-carte" data-testid={`journal-${l.id}`}>
+                <details>
+                  <summary className="flex cursor-pointer list-none items-center gap-3.5 rounded-[14px] p-3 text-[15px] leading-[22px] hover:bg-c-carte [&::-webkit-details-marker]:hidden">
+                    <LogoOutil service={serviceDe(l, comptes)} petit />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span>{phrase(l.apercu)}</span>
+                      <span className={`text-[13px] leading-[18px] ${ROUGES.has(etat) ? "text-c-rouge" : "text-c-texte-3"}`}>{etatLigne(l)}</span>
+                    </span>
+                    {d && (
+                      <span className="flex-none text-[13px] text-c-texte-3 tabular-nums" suppressHydrationWarning>
+                        {heureLocaleEnMots(d.getTime(), fuseau)}
+                      </span>
+                    )}
+                  </summary>
+                  <div className="flex flex-col gap-2 pr-4 pb-4 pl-[62px] text-[14px] leading-5 text-c-texte-2 @max-[700px]:pl-4">
+                    {cause && <span>{cause}</span>}
+                    <div className="flex flex-col gap-1.5 text-c-texte">
+                      <ApercuFixe apercu={l.apercu} />
+                    </div>
+                    {estMail(l.apercu) && l.apercu.corps && textePartie(l) && (
+                      // Parti chez Gmail, le texte avec sa signature, tel qu'il est parti.
+                      <p className="m-0 text-[14.5px] leading-relaxed whitespace-pre-wrap text-c-texte">{texteParti(l.apercu)}</p>
+                    )}
+                    {lien && (
+                      <a
+                        href={lien}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`${TC.ouvrir} : ${phrase(l.apercu)}`}
+                        className="self-start font-medium text-c-texte underline underline-offset-2"
+                      >
+                        {TC.ouvrir}
+                      </a>
+                    )}
+                  </div>
+                </details>
+                {l.sortie?.etat === "en_attente" && (
+                  // La toile, .annuler : sous la ligne, aligné sur la phrase. Il reste visible ligne fermée : la fenêtre d'un
+                  // envoi ne dure que quelques secondes.
                   <button
                     type="button"
                     aria-label={`${TC.annulerEnvoi} : ${phrase(l.apercu)}`}
-                    className="text-[14px] font-medium text-c-texte hover:underline"
+                    className={`${BTN2} mb-4 ml-[62px] px-3.5! text-[13px]! @max-[700px]:ml-4`}
                     onClick={() => {
                       setNote(null);
                       setAnnuler(l.id);
@@ -82,12 +121,12 @@ export function EcranJournal({ lignes: initiales }: { lignes: LigneJournal[] }) 
                   >
                     {TC.annulerEnvoi}
                   </button>
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                )}
+              </div>
+            );
+          })}
+        </section>
+      ))}
       <Confirmer
         question={TC.annulerEnvoiConfirmer}
         action={TC.annulerEnvoi}
