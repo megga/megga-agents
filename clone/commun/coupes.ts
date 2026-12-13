@@ -371,12 +371,14 @@ const CORPS = new Set(["plain_text", "text", "content"]);
 /** Une chaîne, ou un nombre écrit en chiffres : ce qu'une valeur porte à côté d'un libellé (paires). */
 const texteDe = (x: unknown) => (typeof x === "string" ? x : typeof x === "number" && Number.isFinite(x) ? String(x) : undefined);
 /** Les clés d'un objet qui portent son texte, lues avec un libellé (paires). Jamais « type » ni un identifiant. */
-const CORPS_VALEUR = new Set(["plain_text", "text", "content", "value"]);
-/** Les clés d'un objet qui nomment son champ, lu avec ce que porte sa clé « value » ou « values » (paires). */
-const NOMS_DE_CHAMP = ["label", "name", "key", "field", "title"] as const;
+const CORPS_VALEUR = ["plain_text", "text", "content", "value"] as const;
+/** Les clés d'un objet qui nomment son champ, en minuscules (paires) ; la casse de la clé ne compte pas. */
+const NOMS_DE_CHAMP = new Set(["label", "name", "key", "field", "title"]);
+/** Les clés d'un tel objet qui portent sa valeur, en minuscules ; la casse de la clé ne compte pas. */
+const VALEURS_DE_CHAMP = new Set(["value", "values", "text", "content", "plain_text"]);
 
 /** Les morceaux de texte riche d'une liste (morceauDe), joints dans l'ordre ; rien sans aucun morceau. */
-function joints(x: unknown[]): string | undefined {
+function morceauxJoints(x: unknown[]): string | undefined {
   let s: string | undefined;
   for (const e of x) {
     const m = objet(e) ? morceauDe(e) : undefined;
@@ -385,11 +387,36 @@ function joints(x: unknown[]): string | undefined {
   return s;
 }
 
+/** Les chaînes d'un objet aux clés `cles` (texteDe), ajoutées à `r`. */
+function textesAux(o: Record<string, unknown>, cles: readonly string[], r: string[]): void {
+  for (const c of cles) {
+    const s = Object.hasOwn(o, c) ? texteDe(o[c]) : undefined;
+    if (s !== undefined) r.push(s);
+  }
+}
+/** Les clés lues d'un objet que porte une valeur à son genre : son nom, sa chaîne, ses clés de corps. */
+const CLES_DE_GENRE = ["name", "string", ...CORPS_VALEUR] as const;
 /**
- * Ce qu'une valeur porte à côté d'un libellé (paires) : une chaîne ; d'une liste, chaque chaîne et ses morceaux de texte riche
- * joints ; d'un objet, les morceaux joints de chacune de ses listes (« rich_text », « title ») et ses chaînes aux clés de corps
- * (CORPS_VALEUR). Les nombres comptent comme des chaînes. Rien d'autre de l'objet : son « type » n'est pas une valeur. Seuls
- * la valeur et ses enfants directs sont lus.
+ * La valeur d'un objet à sa propre clé de genre (« type ») : « {"type": "number", "number": 482913} ». Une chaîne ou un
+ * nombre ; d'un objet, ses chaînes aux clés CLES_DE_GENRE ; d'une liste, celles de chacun de ses objets qui n'est pas un
+ * morceau de texte riche (déjà joints).
+ */
+function valeurDeGenre(o: Record<string, unknown>, r: string[]): void {
+  if (typeof o.type !== "string" || o.type === "type" || !Object.hasOwn(o, o.type)) return;
+  const y = o[o.type];
+  const s = texteDe(y);
+  if (s !== undefined) r.push(s);
+  else if (objet(y)) textesAux(y, CLES_DE_GENRE, r);
+  else if (Array.isArray(y)) for (const e of y) if (objet(e) && !morceauDe(e)) textesAux(e, CLES_DE_GENRE, r);
+}
+
+/**
+ * Ce qu'une valeur porte à côté d'un libellé (paires) : une chaîne ; d'une liste, chaque chaîne, ses morceaux de texte riche
+ * joints, et de chacun de ses autres objets ses chaînes aux clés de corps (CORPS_VALEUR) et sa valeur de genre
+ * (valeurDeGenre) ; d'un objet, les morceaux joints de chacune de ses listes (« rich_text », « title »), ses chaînes aux clés
+ * de corps et, d'un objet à l'une d'elles, ses chaînes aux clés de corps, puis sa valeur de genre. Les nombres comptent comme
+ * des chaînes. Rien d'autre : le « type » d'un objet n'est pas une valeur. La valeur est lue jusqu'à trois niveaux sous elle,
+ * chaque nœud un nombre borné de fois.
  */
 function porte(w: unknown): string[] {
   const t = texteDe(w);
@@ -399,14 +426,25 @@ function porte(w: unknown): string[] {
     for (const e of w) {
       const s = texteDe(e);
       if (s !== undefined) r.push(s);
+      else if (objet(e) && !morceauDe(e)) {
+        textesAux(e, CORPS_VALEUR, r);
+        valeurDeGenre(e, r);
+      }
     }
-    const j = joints(w);
+    const j = morceauxJoints(w);
     if (j !== undefined) r.push(j);
   } else if (objet(w)) {
     for (const [k, x] of Object.entries(w)) {
-      const s = Array.isArray(x) ? joints(x) : CORPS_VALEUR.has(k) ? texteDe(x) : undefined;
-      if (s !== undefined) r.push(s);
+      if (Array.isArray(x)) {
+        const j = morceauxJoints(x);
+        if (j !== undefined) r.push(j);
+      } else if ((CORPS_VALEUR as readonly string[]).includes(k)) {
+        const s = texteDe(x);
+        if (s !== undefined) r.push(s);
+        else if (objet(x)) textesAux(x, CORPS_VALEUR, r);
+      }
     }
+    valeurDeGenre(w, r);
   }
   return r;
 }
@@ -416,20 +454,21 @@ function porte(w: unknown): string[] {
  * morceaux de texte riche de ses objets (morceauDe) collés dans l'ordre, comme le modèle les lit, et ses messages (corpsDe)
  * chacun sur sa ligne ; `morceaux` : chaque morceau ;
  * `autres` : chaque autre chaîne ; `libelles` : dans un même objet, chaque chaîne hors d'un corps de texte (CORPS) qui finit
- * comme un libellé (FIN_DE_LIBELLE), et la chaîne qui la suit. Les clés, les nombres et les booléens n'y sont pas.
+ * comme un libellé (FIN_DE_LIBELLE), et la chaîne qui la suit. Les clés, les nombres et les booléens ne sont dans aucune de
+ * ces quatre lectures.
  *
- * Avec `estLibelle` (commun/secrets.ts), `paires` : chaque libellé que ce prédicat reconnaît, avec ce que porte sa valeur
- * (porte). Le libellé est une clé d'objet ; ou la chaîne d'un objet à l'une des clés NOMS_DE_CHAMP, avec sa clé « value » ou
- * « values » ; ou, dans une liste de listes (un tableau), une cellule de la première ligne avec la cellule de même rang de
- * chaque ligne suivante, et la première cellule d'une ligne de deux avec la seconde. Chaque valeur est lue un nombre borné
- * de fois : le parcours reste linéaire.
+ * Avec `libelleLu` (commun/secrets.ts), `paires` : chaque nom que cette fonction reconnaît, avec le libellé qu'elle en lit et
+ * ce que porte sa valeur (porte) ; les clés et les nombres y sont. Le nom est une clé d'objet ; ou la chaîne d'un objet à
+ * l'une des clés NOMS_DE_CHAMP (la première reconnue), avec chacune de ses clés VALEURS_DE_CHAMP ; ou, dans une liste qui
+ * porte des listes (un tableau), une cellule (tableau). Chaque nom est reconnu une fois, chaque valeur lue un nombre borné de
+ * fois : le parcours reste linéaire.
  */
-function lire(v: unknown, estLibelle?: (nom: string) => boolean) {
+function lire(v: unknown, libelleLu?: (nom: string) => string | undefined) {
   const riches: string[] = [];
   const morceaux: string[] = [];
   const autres: string[] = [];
   const libelles: [string, string][] = [];
-  const paires: [string, string][] = [];
+  const paires: Paire[] = [];
   const profondeur = (p: number) => {
     if (p >= PROFONDEUR_REPONSE) throw new Error("incertain : réponse trop profonde");
   };
@@ -438,30 +477,39 @@ function lire(v: unknown, estLibelle?: (nom: string) => boolean) {
     else if (Array.isArray(x)) liste(x, p);
     else if (objet(x)) champs(x, p);
   };
-  /** Un tableau : chaque colonne à libellé de sa première ligne, et chaque ligne de deux cellules à libellé. */
-  const tableau = (x: unknown[], tete: unknown[], lib: (nom: string) => boolean) => {
-    const colonnes: number[] = [];
-    for (let j = 0; j < tete.length; j++) if (typeof tete[j] === "string" && lib(tete[j] as string)) colonnes.push(j);
-    for (let i = 0; i < x.length; i++) {
-      const r = x[i];
+  /** Chaque chaîne que porte `w`, avec le nom `nom` et son libellé `lu`. */
+  const avec = (lu: string, nom: string, w: unknown) => {
+    for (const s of porte(w)) paires.push([lu, nom, s]);
+  };
+  /**
+   * Une liste qui porte des listes (un tableau ; ses autres éléments sont sautés) : chaque cellule qui n'est pas un libellé,
+   * avec l'en-tête de sa colonne, la dernière cellule libellé vue à son rang dans une ligne d'avant ; dans une ligne de deux
+   * cellules dont la première est un libellé, la seconde avec elle à la place, dans toutes les lignes. Chaque cellule est
+   * reconnue une fois et porte une paire au plus.
+   */
+  const tableau = (x: unknown[], lib: (nom: string) => string | undefined) => {
+    const tetes: [string, string][] = [];
+    for (const r of x) {
       if (!Array.isArray(r)) continue;
-      // Les colonnes vont croissant : une ligne courte s'arrête à sa dernière cellule.
-      if (i > 0)
-        for (const j of colonnes) {
-          if (j >= r.length) break;
-          const s = texteDe(r[j]);
-          if (s !== undefined) paires.push([tete[j] as string, s]);
+      let gauche: [string, string] | undefined;
+      for (let j = 0; j < r.length; j++) {
+        const c = r[j];
+        const lu = typeof c === "string" ? lib(c) : undefined;
+        if (lu !== undefined) {
+          // Un libellé : l'en-tête de sa colonne pour les lignes suivantes, jamais une valeur.
+          if (j === 0 && r.length === 2) gauche = [lu, c as string];
+          tetes[j] = [lu, c as string];
+          continue;
         }
-      if (r.length === 2 && typeof r[0] === "string" && lib(r[0])) {
-        const s = texteDe(r[1]);
-        if (s !== undefined) paires.push([r[0], s]);
+        if (j === 1 && gauche) avec(gauche[0], gauche[1], c);
+        else if (tetes[j]) avec(tetes[j][0], tetes[j][1], c);
       }
     }
   };
   const liste = (x: unknown[], p: number) => {
     profondeur(p);
-    if (estLibelle && Array.isArray(x[0])) tableau(x, x[0], estLibelle);
-    const joints: { texte: string; ou: string }[] = [];
+    if (libelleLu) tableau(x, libelleLu);
+    const suite: { texte: string; ou: string }[] = [];
     const messages: string[] = [];
     for (const e of x) {
       const m = objet(e) ? morceauDe(e) : undefined;
@@ -470,31 +518,37 @@ function lire(v: unknown, estLibelle?: (nom: string) => boolean) {
         if (c !== undefined) messages.push(c);
         valeur(e, p + 1);
       } else {
-        joints.push({ texte: m.texte, ou: m.sous ? `${m.cle}.${m.sous}` : m.cle });
+        suite.push({ texte: m.texte, ou: m.sous ? `${m.cle}.${m.sous}` : m.cle });
         morceaux.push(m.texte);
         champs(e as Record<string, unknown>, p + 1, m.cle, m.sous);
       }
     }
     // Les messages d'un fil, chacun sur sa ligne, comme un lecteur les lit à la suite.
     if (messages.length > 1) riches.push(messages.join("\n"));
-    if (!joints.length) return;
-    riches.push(joints.map((j) => j.texte).join(""));
+    if (!suite.length) return;
+    riches.push(suite.map((j) => j.texte).join(""));
     // Une liste qui mêle plusieurs sortes de morceaux : chaque sorte jointe aussi à part, les « plain_text » comme en W10.
-    const ous = new Set(joints.map((j) => j.ou));
-    if (ous.size > 1) for (const ou of ous) riches.push(joints.filter((j) => j.ou === ou).map((j) => j.texte).join(""));
+    const ous = new Set(suite.map((j) => j.ou));
+    if (ous.size > 1) for (const ou of ous) riches.push(suite.filter((j) => j.ou === ou).map((j) => j.texte).join(""));
+  };
+  /** Le nom d'un champ : la première chaîne reconnue à l'une des clés NOMS_DE_CHAMP, sans casse. */
+  const nomDeChamp = (o: Record<string, unknown>, lib: (nom: string) => string | undefined): [string, string] | undefined => {
+    for (const [k, w] of Object.entries(o)) {
+      if (typeof w !== "string" || k.length > 5 || !NOMS_DE_CHAMP.has(k.toLowerCase())) continue;
+      const lu = lib(w);
+      if (lu !== undefined) return [lu, w];
+    }
+    return undefined;
   };
   /** Les valeurs d'un objet, sauf le morceau déjà lu (à `sauf`, ou à `sauf`.`sous`) ; chaque libellé et la chaîne qui le suit. */
   const champs = (o: Record<string, unknown>, p: number, sauf?: string, sous?: string): void => {
     profondeur(p);
-    if (estLibelle)
-      for (const n of NOMS_DE_CHAMP) {
-        const l = o[n];
-        if (typeof l !== "string" || !estLibelle(l)) continue;
-        for (const c of ["value", "values"]) if (Object.hasOwn(o, c)) for (const x of porte(o[c])) paires.push([l, x]);
-      }
+    const champ = libelleLu && nomDeChamp(o, libelleLu);
+    if (champ) for (const [k, w] of Object.entries(o)) if (k.length <= 10 && VALEURS_DE_CHAMP.has(k.toLowerCase())) avec(champ[0], champ[1], w);
     let avant: string | undefined;
     for (const [k, w] of Object.entries(o)) {
-      if (estLibelle?.(k)) for (const x of porte(w)) paires.push([k, x]);
+      const lu = libelleLu?.(k);
+      if (lu !== undefined) avec(lu, k, w);
       if (typeof w === "string") {
         if (avant !== undefined && FIN_DE_LIBELLE.test(avant)) libelles.push([avant, w]);
         avant = CORPS.has(k) ? undefined : w;
@@ -536,16 +590,19 @@ export function textesLus(v: unknown, nom: string): string[] {
   return [...textesDe(lire(v)), ...paires];
 }
 
+/** Une paire lue (lire) : le libellé lu d'un nom, ce nom, et une chaîne que porte sa valeur. */
+export type Paire = [libelle: string, nom: string, valeur: string];
+
 /**
  * Ce qu'une réponse JSON donne à lire au relais (relevé du 11.12.2026, choix de Julien ; contientSecretLu, commun/secrets.ts) :
  * ses textes lus (textesLus), puis chaque morceau de texte riche seul, d'un seul parcours ; et, dans chaque objet, chaque
- * chaîne qui finit comme un libellé avec la chaîne qui la suit. Avec `estLibelle`, ses paires aussi (lire) ; sans lui, rien
+ * chaîne qui finit comme un libellé avec la chaîne qui la suit. Avec `libelleLu`, ses paires aussi (lire) ; sans lui, rien
  * ne change.
  */
 export function lectureReponse(
   v: unknown,
-  estLibelle?: (nom: string) => boolean,
-): { textes: string[]; libelles: [string, string][]; paires?: [string, string][] } {
-  const l = lire(v, estLibelle);
-  return { textes: [...textesDe(l), ...l.morceaux], libelles: l.libelles, ...(estLibelle ? { paires: l.paires } : {}) };
+  libelleLu?: (nom: string) => string | undefined,
+): { textes: string[]; libelles: [string, string][]; paires?: Paire[] } {
+  const l = lire(v, libelleLu);
+  return { textes: [...textesDe(l), ...l.morceaux], libelles: l.libelles, ...(libelleLu ? { paires: l.paires } : {}) };
 }
