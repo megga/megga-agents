@@ -8,6 +8,7 @@ import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { lectureReponse, PROFONDEUR_REPONSE } from "../commun/coupes";
 import { contientSecret, contientSecretLu } from "../commun/secrets";
+import { BORNE_SECRETS, LECTURE_MAX, trouveCle } from "../passerelle/src/classes";
 import { reponseBornee, valeurJson } from "../relais/src/borne";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
@@ -136,6 +137,39 @@ describe("les lectures d'un message (contientSecret)", () => {
       `Identifiant : jdupont\nMot de passe : null\nà définir plus tard`, `config = {\n  password: null,\n  user: 'lea'\n}`, `DB_PASSWORD=none\nDB_USER=lea`,
       `| Mot de passe | null |`,
     ]);
+  });
+});
+
+describe("la borne de la lecture des secrets : un signe répété n'est pas un secret", () => {
+  const large = (x: string) => x.replace(/[!-~]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0));
+  const chiffres = (x: string, zero: number) => x.replace(/\d/g, (d) => String.fromCharCode(zero + Number(d)));
+  const sl = "ﷺ".repeat(50);
+  const km = "㌖".repeat(200);
+  const CARTE = "4111 1111 1111 1111";
+
+  it("un signe répété qui gonfle à la lecture n'est pas un secret : le message et la réponse passent", () => {
+    ordinaires(["ﷺ".repeat(5), `Merci ${sl}`, `// ${km}`, `Le compte rendu ${km} est en ligne.`, J([{ id: 1, nom: sl }])]);
+    rendues([J([{ id: 1, nom: sl }, { id: 2, nom: "Revue de sprint" }]), J({ commentaire: `// ${km}` })]);
+  });
+
+  it("un vrai secret est trouvé, seul ou à côté des mêmes signes, dans la lecture signe à signe comme dans le texte", () => {
+    const cle = "AKIA" + "Z7Q2XK4M9WPL3TNB";
+    const secrets = [
+      `mot de passe : ${V}`, `sk-${"a1B2c3D4e5F6g7H8i9J0"}`, `la clé : ${large(cle)}`, `carte ${chiffres(CARTE, 0x660)}`,
+      `carte ${chiffres(CARTE, 0x966)}`, CARTE.replace(/ /g, "\u2800"), CARTE.replace(/ /g, "\t"), `mot de pa\u0301sse : ${V}`,
+    ];
+    for (const s of secrets) {
+      trouves([s, `${sl} ${s}`, `${s}\n${km}`, J([{ nom: sl }, { note: s }])]);
+      videes([J([{ id: 1, nom: sl }, { id: 2, note: s }])]);
+    }
+    // Un message en JSON est lu aussi pour ses chaînes décodées.
+    trouves([J([{ note: J({ password: V }) }]), J([{ nom: sl }, { note: J({ password: V }) }])]);
+  });
+
+  it("un texte de plus de LECTURE_MAX signes, ou dont la lecture en compte autant, reste un secret", () => {
+    expect(contientSecret("a".repeat(LECTURE_MAX + 1))).toBe(true);
+    expect(contientSecret("ﷺ".repeat(Math.ceil(LECTURE_MAX / 18) + 10))).toBe(true);
+    expect(trouveCle("ﷺ".repeat(Math.ceil(LECTURE_MAX / 18) + 10), BORNE_SECRETS)).toBe(true);
   });
 });
 
