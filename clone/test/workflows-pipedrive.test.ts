@@ -8,7 +8,7 @@ import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import type { ApplicationsRpc } from "../commun/applications";
 import { lireConfig } from "../commun/config";
 import { lireGestes } from "../commun/gestes";
-import { PARTAGES, WORKFLOWS } from "../commun/workflows";
+import { choixAuLancement, PARTAGES, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
@@ -119,15 +119,30 @@ describe("la table des gestes : Pipedrive pour le CRM", () => {
     expect(vus.sort()).toEqual([...CRM].sort());
   });
 
-  it("revue-pipeline ne fige plus d'application : version 2, aucune application nommée devant la lecture", () => {
+  it("revue-pipeline ne fige plus d'application : version 3, aucune application nommée devant la lecture", () => {
     const x = (PARTAGES as Json[]).find((y) => y.nom === "revue-pipeline")!;
-    expect(x.workflow.metadata.version).toBe(2);
+    expect(x.workflow.metadata.version).toBe(3);
     // Un outil suit toujours une correspondance, jamais vide (commun/workflows.ts, simple et mapping) : celle d'avant la
     // lecture reste, sans « application ». Son seul champ, le sujet tapé, n'est pas un champ du geste : le pont ne l'envoie pas.
     expect(JSON.parse((x.workflow.graph as Json[])[0].mapConfig)).toEqual({ sujet: { initData: true, path: "sujet" } });
     expect((x.workflow.graph as Json[]).map((e) => e.id)).toEqual(["affaires-prepare", "affaires", "consigne", "point", "envoi-prepare", "envoi"]);
     expect(JSON.stringify(x.workflow)).not.toMatch(/hubspot|pipedrive/);
-    for (const s of x.specialistes as string[]) expect(WORKFLOWS.get(`${s}.revue-pipeline`)!.metadata.version, s).toBe(2);
+    for (const s of x.specialistes as string[]) expect(WORKFLOWS.get(`${s}.revue-pipeline`)!.metadata.version, s).toBe(3);
+  });
+
+  it("les quatre workflows CRM laissent choisir l'application au lancement, sans en nommer aucune : versions montées", () => {
+    const versions: Json = { "repondre-prospect": 2, "relancer-prospect": 2, "fiche-avant-rendez-vous": 2, "revue-pipeline": 3 };
+    for (const [nom, v] of Object.entries(versions)) {
+      const x = (PARTAGES as Json[]).find((y) => y.nom === nom)!;
+      expect(x.workflow.metadata.version, nom).toBe(v);
+      const g = WORKFLOWS.get(`${x.specialistes[0]}.${nom}`)!;
+      expect(choixAuLancement(g), nom).toBe(true);
+      // Facultative, et aucune correspondance ne la reprend : elle ne part jamais vers une application.
+      expect(g.inputSchema.required, nom).not.toContain("application");
+      expect(g.inputSchema.properties.application, nom).toMatchObject({ type: "string" });
+      expect(JSON.stringify(g.graph), nom).not.toContain("application");
+      expect(JSON.stringify(x.workflow), nom).not.toMatch(/hubspot|pipedrive/i);
+    }
   });
 });
 
@@ -253,14 +268,129 @@ describe("les quatre workflows CRM sur Pipedrive", () => {
     expect(await versPipedrive()).toEqual([]);
   });
 
-  it("HubSpot et Pipedrive branchés : revue-pipeline s'arrête, rien ne part", async () => {
-    const { titulaire } = await titulaireAvec("pd-deux-crm@exemple.fr", { slugs: ["hubspot"] });
-    const r = await lancerPar(titulaire, "sales-pipeline-analyst.revue-pipeline", { sujet: "Le pipeline" });
-    expect(r.etat).toBe("echec");
-    // Le pont l'a compté sous son motif : « plusieurs applications, préciser laquelle ».
-    expect(await lignes(titulaire, "SELECT nom, valeur FROM compteurs WHERE nom LIKE 'workflows_echecs_%'")).toEqual([{ nom: "workflows_echecs_pont_plusieurs", valeur: 1 }]);
-    expect(await versPipedrive()).toEqual([]);
+});
+
+/** Les quatre workflows CRM, chacun avec une entrée tapée par le titulaire. */
+const LANCEMENTS: [string, Json][] = [
+  ["sales-outbound-strategist.repondre-prospect", { courriel: "lea@prospect.example", objet: "offre", sujet: "Nos tarifs" }],
+  ["sales-outbound-strategist.relancer-prospect", { courriel: "ada@exemple.fr", objet: "offre", sujet: "Notre échange" }],
+  ["sales-account-strategist.fiche-avant-rendez-vous", { personne: "Ada", courriel: "ada@exemple.fr", du: "2026-12-15T00:00:00Z", au: "2026-12-15T23:59:59Z", sujet: "Fiche : Ada" }],
+  ["sales-pipeline-analyst.revue-pipeline", { sujet: "Le pipeline" }],
+];
+const [REPONDRE, RELANCER, FICHE, REVUE] = LANCEMENTS;
+/** HubSpot et Pipedrive branchés, Pipedrive le premier. */
+const deuxCrm = (courriel: string) => titulaireAvec(courriel, { slugs: ["hubspot"] });
+/** Rien n'est parti, ni lu, ni rédigé, et aucun workflow n'a été écrit. */
+async function rienNePart(titulaire: string) {
+  expect(await versPipedrive()).toEqual([]);
+  expect(await executions()).toEqual([]);
+  expect(await consignes()).toEqual([]);
+  expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM workflows")).toEqual([{ n: 0 }]);
+}
+
+describe("HubSpot et Pipedrive branchés : l'application nommée au lancement", () => {
+  it("sans application nommée : chacun des quatre est refusé avant toute étape, et le refus nomme les deux", async () => {
+    const { titulaire } = await deuxCrm("pd-deux-crm@exemple.fr");
+    for (const [id, entree] of LANCEMENTS) {
+      expect(await lancerPar(titulaire, id, entree), id).toEqual({ refus: "plusieurs", applications: ["hubspot", "pipedrive"] });
+      // Un nom laissé vide n'en est pas un.
+      expect(await lancerPar(titulaire, id, { ...entree, application: "" }), id).toEqual({ refus: "plusieurs", applications: ["hubspot", "pipedrive"] });
+    }
+    expect(await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = 'workflows_refus_plusieurs'")).toEqual([{ valeur: 8 }]);
+    await rienNePart(titulaire);
+  });
+
+  it("repondre-prospect : le contact proposé dans l'application nommée, jamais dans l'autre", async () => {
+    for (const [crm, outil] of [["pipedrive", /k-pipedrive__create_person$/], ["hubspot", /HUBSPOT_CREATE_CONTACT$/]] as const) {
+      const { titulaire } = await deuxCrm(`pd-deux-repondre-${crm}@exemple.fr`);
+      await recu(titulaire, "Léa Martin <lea@prospect.example>", "Votre offre", `Bonjour, quels sont vos tarifs ? ${extrait({ prenom: "Léa", nom: "Martin" })}`);
+      const r = await lancerPar(titulaire, REPONDRE[0], { ...REPONDRE[1], application: crm });
+      expect(r, crm).toMatchObject({ etat: "en_pause" });
+      const [p] = await propositions(titulaire, r.id);
+      expect(String(p.outil), crm).toMatch(outil);
+      expect(await versPipedrive(), crm).toEqual([]);
+      expect(await executions(), crm).toEqual([]);
+      await regler();
+      await viderJournaux();
+    }
+  });
+
+  it("relancer-prospect : la fiche lue et la tâche proposée dans l'application nommée, après la pause comme avant", async () => {
+    for (const crm of ["pipedrive", "hubspot"] as const) {
+      const { jeton, titulaire } = await deuxCrm(`pd-deux-relancer-${crm}@exemple.fr`);
+      const r = await lancerPar(titulaire, RELANCER[0], { ...RELANCER[1], application: crm });
+      expect(r, crm).toMatchObject({ etat: "en_pause" });
+      if (crm === "pipedrive") {
+        expect((await versPipedrive()).map((x) => `${x.methode} ${x.chemin}`)).toEqual(["GET /api/v2/persons/search"]);
+        expect(await executions()).toEqual([]);
+      } else {
+        expect(await executions()).toEqual(["HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA"]);
+        expect(await versPipedrive()).toEqual([]);
+      }
+      const [envoi] = await propositions(titulaire, r.id);
+      await decider(jeton, titulaire, envoi.id as number, "oui");
+      const tache = (await propositions(titulaire, r.id)).at(-1)!;
+      expect(tache, crm).toMatchObject({ etat: "en_attente" });
+      expect(String(tache.outil), crm).toMatch(crm === "pipedrive" ? /k-pipedrive__create_activity$/ : /HUBSPOT_CREATE_TASK$/);
+      await regler();
+      await viderJournaux();
+    }
+  });
+
+  it("fiche-avant-rendez-vous et revue-pipeline : la lecture part vers l'application nommée seulement", async () => {
+    for (const crm of ["pipedrive", "hubspot"] as const) {
+      const { titulaire } = await deuxCrm(`pd-deux-lectures-${crm}@exemple.fr`);
+      await lancerPar(titulaire, FICHE[0], { ...FICHE[1], application: crm });
+      await lancerPar(titulaire, REVUE[0], { ...REVUE[1], application: crm });
+      if (crm === "pipedrive") {
+        expect((await versPipedrive()).map((x) => `${x.methode} ${x.chemin}`).sort()).toEqual(["GET /api/v2/deals", "GET /api/v2/persons/search", "GET /api/v2/stages"]);
+        expect(await executions()).toEqual([]);
+      } else {
+        expect(await executions()).toEqual(["HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "HUBSPOT_LIST_DEALS"]);
+        expect(await versPipedrive()).toEqual([]);
+      }
+      await regler();
+      await viderJournaux();
+    }
+  });
+
+  it("un choix qui ne vient pas du titulaire, ou une application non branchée : refusé avant toute étape, pour chacun des quatre", async () => {
+    const { titulaire } = await deuxCrm("pd-deux-refus@exemple.fr");
+    for (const [id, entree] of LANCEMENTS) {
+      // Tirée d'un contenu lu par le modèle, pas tapée dans la demande.
+      expect(await lancerPar(titulaire, id, { ...entree, application: "pipedrive" }, { tapes: Object.keys(entree) }), id).toEqual({ refus: "application" });
+      // Lancé sans le titulaire (un mail, une routine) : son entrée est un contenu reçu. Les trois réservés au titulaire
+      // sont refusés plus tôt.
+      const sans = await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, { ...entree, application: "pipedrive" }, { parLeTitulaire: false }));
+      expect(sans, id).toEqual({ refus: id === REPONDRE[0] ? "application" : "titulaire" });
+      // Une application qui n'est pas un CRM branché.
+      expect(await lancerPar(titulaire, id, { ...entree, application: "zendesk" }), id).toEqual({ refus: "application" });
+    }
+    await rienNePart(titulaire);
+    // Un CRM de la table qui n'est pas branché : refusé aussi.
+    const seul = await titulaireAvec("pd-seul-refus@exemple.fr");
+    for (const [id, entree] of LANCEMENTS) expect(await lancerPar(seul.titulaire, id, { ...entree, application: "hubspot" }), id).toEqual({ refus: "application" });
+    await rienNePart(seul.titulaire);
+  });
+
+  it("par l'outil du modèle : le refus nomme les applications ; seule celle que le titulaire a écrite passe", async () => {
+    const { titulaire } = await deuxCrm("pd-deux-lanceur@exemple.fr");
+    const lancerDepuis = (texte: string, entree: Json) =>
+      dans(titulaire, async (m) => {
+        const lance = workflows.lanceur(m as unknown as VraiMagasin)!;
+        const tache = { origine: "titulaire" as const, gamme: "standard" as const, cout: 0, systeme: "", outils: [], nouveaux: [{ role: "titulaire", blocs: [{ type: "texte", texte }] }], workflow: lance, id: crypto.randomUUID() };
+        const r = await lance.executer({ type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: REVUE[0], entree } }, tache as never, { aLu: false, aLuTiers: false, aLuDocuments: false });
+        return JSON.parse(r.contenu) as Json;
+      });
+    expect(await lancerDepuis("Fais la revue du pipeline, sujet : Le pipeline", { sujet: "Le pipeline" })).toEqual({
+      workflow: REVUE[0],
+      status: "refused",
+      reason: "several applications are connected for this workflow (hubspot, pipedrive): ask the user which one to use, then run it again with application set to its name",
+    });
+    expect(await lancerDepuis("Fais la revue du pipeline, sujet : Le pipeline", { sujet: "Le pipeline", application: "pipedrive" })).toMatchObject({ status: "refused", reason: expect.stringContaining("the user did not name it") });
+    await rienNePart(titulaire);
+    expect(await lancerDepuis("Fais la revue du pipeline dans Pipedrive, sujet : Le pipeline", { sujet: "Le pipeline", application: "pipedrive" })).toMatchObject({ status: "started" });
+    expect((await versPipedrive()).map((x) => x.chemin).sort()).toEqual(["/api/v2/deals", "/api/v2/stages"]);
     expect(await executions()).toEqual([]);
-    expect(await propositions(titulaire, r.id)).toEqual([]);
   });
 });

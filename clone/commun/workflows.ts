@@ -241,6 +241,19 @@ export const toutesLesEtapes = (g: Graphe): (Entree | EtapeCorps)[] =>
   g.graph.flatMap((e): (Entree | EtapeCorps)[] => (e.type === "conditional" || e.type === "foreach" ? [e, ...e.steps] : [e]));
 
 /**
+ * L'application choisie au lancement (P1, 13.12.2026) : le graphe déclare « application » dans son entrée, et aucune
+ * correspondance ne pose cette clé. Quand plusieurs applications sont branchées pour ses gestes, le titulaire y nomme celle
+ * de tous ses gestes ; lancer (src/titulaire/workflows.ts) la contrôle, la garde dans l'état, et le pont la lit à chaque
+ * geste. Une correspondance qui pose « application » garde le choix étape par étape de W1.
+ */
+export function choixAuLancement(g: Graphe): boolean {
+  return (
+    Object.hasOwn(g.inputSchema.properties, CHAMP_APPLICATION) &&
+    !toutesLesEtapes(g).some((e) => e.type === "mapping" && Object.hasOwn(correspondance(e), CHAMP_APPLICATION))
+  );
+}
+
+/**
  * Le nombre d'étapes « agent » d'un graphe, conditions comprises : chacune (rédaction ou extraction) paie le poids d'un
  * brouillon. Celles du corps d'une boucle comptent « max » fois (W4) : les crédits sont demandés pour la liste la plus longue.
  */
