@@ -1,19 +1,41 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { IconeClone } from "@/components/clone/icones";
+import { VisageClone } from "@/components/clone/mascotte";
 import { FenetrePreuve } from "@/components/compte/preuve";
 import type { Brouillon } from "@/lib/clone-accueil";
-import { type Apercu, type Carte, causeEnMots, estArchive, estEtiquette, estEvenement, estMail, estModification, estReponse, estTiers, groupe, phrase, plage, valeurArgument, verbe } from "@/lib/clone-validation";
+import {
+  type Apercu,
+  type Carte,
+  causeEnMots,
+  estArchive,
+  estEtiquette,
+  estEvenement,
+  estMail,
+  estModification,
+  estReponse,
+  estTiers,
+  groupe,
+  heuresRestantes,
+  phrase,
+  plage,
+  serviceDe,
+  valeurArgument,
+} from "@/lib/clone-validation";
 import { type Facteurs, PREUVE_MS } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
-import { cadre, Confirmer, ETEINT, lireJson, OCCUPE, PLEIN, poster, useRelecture } from "../gestes";
+import { Confirmer, ETEINT, lireJson, OCCUPE, PLEIN, poster, useRelecture } from "../gestes";
 import { CarteBrouillon, PreparerBrouillons } from "./brouillons";
+import { BTN, BTN2, TITRE_A_VALIDER } from "./styles";
 
-// La file « À valider » (lot C4.1, docs/clone-agent/05) : chaque carte dit l'action, ce qui l'a provoquée et l'aperçu exact
-// de ce qui partira. Oui fait partir l'action ; le texte d'un mail se corrige sur place avant (modifier) ; Écarter l'écarte.
-// Un genre d'action déjà sûr se valide en lot, jamais pendant qu'une de ses cartes est corrigée ou en route. Valider et
-// Écarter s'appliquent au clic, comme dans la toile (règle de Julien du 26.11.2026 : le bouton poussé est la réponse). Un
+// La file « À valider » (lot C4.1, docs/clone-agent/05), selon la planche de la toile : la liste à gauche (le logo de
+// l'outil, l'action, le service, « Plus que 3 h » dans ses 12 dernières heures), le détail de la carte choisie à droite
+// (l'origine, les champs, le texte de ce qui partira) ; au téléphone, le détail prend la place de la liste, avec un retour.
+// Valider fait partir l'action ; le texte d'un mail se lit, puis « Modifier » ouvre l'édition ; Refuser l'écarte. Un genre
+// d'action déjà sûr se valide en lot, jamais pendant qu'une de ses cartes est corrigée ou en route. Valider et Refuser
+// s'appliquent au clic, comme dans la toile (règle de Julien du 26.11.2026 : le bouton poussé est la réponse). Un
 // engagement hors du plancher se confirme (la règle garde la confirmation pour ce qui paie ou supprime), comme l'annulation
 // d'un envoi. Au plancher (payer, signer, supprimer... : la carte le dit, plancher), le bouton porte le cadenas de la toile
 // et la porte attend une preuve d'identité récente, qui tient lieu de confirmation : le clic ouvre la fenêtre de la preuve,
@@ -22,8 +44,9 @@ import { CarteBrouillon, PreparerBrouillons } from "./brouillons";
 // toile (`prouve`), une preuve donnée dans À valider il y a moins de 10 minutes n'est pas redemandée ; celle d'un autre
 // écran ou de la connexion ne compte pas : pendant ces 10 minutes, une carte au plancher qui vient de prendre la place d'une
 // autre attend un instant avant d'accepter un clic (un clic de trop ne paie jamais). Un refus de la porte faute de preuve
-// ouvre aussi la fenêtre. Une carte partie avec le focus le passe à la suivante. À la suite, les brouillons du premier service (Q12 de l'audit) : une panne de la porte les
-// tait, la file reste.
+// ouvre aussi la fenêtre. Une carte partie avec le focus le passe à la ligne de la suivante. À la suite de la liste, les
+// brouillons du premier service (Q12 de l'audit, absents de la toile) : une panne de la porte les tait, la file reste. Le
+// menu du clic droit de la toile (Valider, Modifier, Refuser) viendra avec le menu commun du logiciel.
 
 /**
  * La dernière preuve donnée dans À valider (la toile, `prouve`, posée par sa seule fenêtre) : pendant 10 minutes, une carte
@@ -38,12 +61,15 @@ export function EcranAValider({
   brouillons: brouillonsInitiaux = null,
   facteurs = { cle: false, code: false },
   cloneAttend = false,
+  comptes = [],
 }: {
   initial: Carte[];
   brouillons?: Brouillon[] | null;
   facteurs?: Facteurs;
   /** Le clone attend (lot 3 de l'audit, 3.5) : rien ne part, « Valider » et « Tout valider » sont éteints. */
   cloneAttend?: boolean;
+  /** Les comptes directs branchés (gmail, google_agenda...) : le service d'un mail ou d'un événement. */
+  comptes?: readonly string[];
 }) {
   const router = useRouter();
   // Le clone qui attend, revenu des Réglages (des crédits achetés, l'usage allumé) : la page se relit, « Valider » se rallume.
@@ -56,6 +82,13 @@ export function EcranAValider({
   }, [chemin, cloneAttend, router]);
   const [liste, setListe] = useState<Carte[]>(initial);
   const [brouillons, setBrouillons] = useState<Brouillon[] | null>(brouillonsInitiaux);
+  // La carte choisie (la toile, `choisi`) ; partie, la première prend sa place. Au téléphone, le détail ouvert (`ouvert`)
+  // prend la place de la liste ; il se referme quand sa carte part.
+  const [choisi, setChoisi] = useState<number | null>(initial[0]?.id ?? null);
+  const [ouvert, setOuvert] = useState(false);
+  const courant = liste.find((c) => c.id === choisi) ?? liste[0] ?? null;
+  const detailOuvert = ouvert && courant !== null && courant.id === choisi;
+  const maintenant = useMinute();
   // Le lot en route : ses boutons attendent la réponse de la porte.
   const [lotEnRoute, setLotEnRoute] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -86,18 +119,17 @@ export function EcranAValider({
     setMailsEnRoute((s) => basculer(s, id, oui && mail));
   }, []);
   const mailEnRoute = mailsEnRoute.size > 0;
-  // Une carte partie avec le focus (son bouton, son texte) l'emporterait : il passe à la carte venue à sa place (ou à la
-  // dernière), jamais à un bouton, qu'une touche de trop ferait partir.
-  const cartes = useRef<HTMLDivElement>(null);
-  const partie = useCallback((rang: number) => {
+  // Une carte partie avec le focus (un bouton, son texte) l'emporterait : il passe à la ligne de la carte qui prend sa place
+  // dans la liste, jamais à un bouton du détail, qu'une touche de trop ferait partir.
+  const racine = useRef<HTMLDivElement>(null);
+  const partie = useCallback(() => {
     requestAnimationFrame(() => {
       const actif = document.activeElement;
       if (actif && actif !== document.body) return;
-      const restantes = cartes.current?.querySelectorAll<HTMLElement>("[data-carte]");
-      if (restantes?.length) restantes[Math.min(rang, restantes.length - 1)].focus({ preventScroll: true });
+      racine.current?.querySelector<HTMLElement>("[data-ligne][aria-pressed=true]")?.focus({ preventScroll: true });
     });
   }, []);
-  // L'heure du dernier départ d'une carte : celle qui remonte à sa place attend un instant avant d'accepter un clic.
+  // L'heure du dernier départ d'une carte : celle qui prend sa place sous le pointeur attend un instant avant d'accepter un clic.
   const departLe = useRef(0);
   const vues = useRef<number[]>([]);
   useEffect(() => {
@@ -130,83 +162,169 @@ export function EcranAValider({
       setLotEnRoute(null);
     }
   };
-  return (
+  // La note, une zone d'état toujours là (annoncée quand elle change) ; l'annulation d'un envoi, à côté.
+  const zoneNote = (
+    <div className={note || envoi !== null ? "flex flex-wrap items-center gap-3 px-3 pb-2 @max-[700px]:px-1" : "sr-only"}>
+      <p role="status" className={note ? "m-0 text-[14px] text-c-texte-2" : "sr-only"}>
+        {note}
+      </p>
+      {envoi !== null && (
+        <button
+          type="button"
+          aria-disabled={mailEnRoute}
+          className={`text-[14px] font-medium text-c-texte hover:underline ${OCCUPE}`}
+          onClick={() => !mailEnRoute && setAnnuler(envoi.id)}
+          data-testid="annuler-envoi"
+        >
+          {TC.annulerEnvoi}
+        </button>
+      )}
+    </div>
+  );
+  // Les brouillons du premier service, à la suite de la file (ils ne sont pas dans la toile).
+  const suite = (
     <>
-      {!liste.length && !brouillons?.length && <p className="text-[14px] text-muted-ink">{TC.rienAValider}</p>}
-      {enLot.map(([g, l]) => (
-        <div key={g} className="flex items-center justify-between gap-3 rounded-[18px] bg-c-carte p-4 text-c-texte @max-[700px]:p-3.5" data-testid={`lot-${g}`}>
-          <b className="min-w-0 truncate font-medium">{TC.genresAction[g]}</b>
-          <button
-            type="button"
-            className={`${PLEIN} ${cloneAttend ? ETEINT : OCCUPE}`}
-            disabled={l.some((c) => corrigees.has(c.id))}
-            aria-disabled={cloneAttend || lotEnRoute !== null || l.some((c) => enRoute.has(c.id))}
-            aria-label={`${TC.toutValider(l.length)}\u00a0: ${TC.genresAction[g]}`}
-            onClick={() => void validerLot(g, l)}
-          >
-            {TC.toutValider(l.length)}
-          </button>
-        </div>
-      ))}
-      {/* La note, une zone d'état toujours là (annoncée quand elle change) ; l'annulation d'un envoi, à côté. */}
-      <div className={note || envoi !== null ? "flex flex-wrap items-center gap-3" : "sr-only"}>
-        <p role="status" className={note ? "m-0 text-[14px] text-muted-ink" : "sr-only"}>
-          {note}
-        </p>
-        {envoi !== null && (
-          <button
-            type="button"
-            aria-disabled={mailEnRoute}
-            className={`text-[14px] font-medium text-c-texte hover:underline ${OCCUPE}`}
-            onClick={() => !mailEnRoute && setAnnuler(envoi.id)}
-            data-testid="annuler-envoi"
-          >
-            {TC.annulerEnvoi}
-          </button>
-        )}
-      </div>
-      <div ref={cartes} className="contents">
-        {liste.map((c, i) => (
-          <CarteAValider
-            key={c.id}
-            carte={c}
-            rang={i}
-            partie={partie}
-            stable={stable}
-            bloquee={lotEnRoute !== null && !!c.lot && groupe(c) === lotEnRoute}
-            eteinte={cloneAttend}
-            occuper={occuper}
-            facteurs={facteurs}
-            relire={relire}
-            signaler={(t, e) => {
-              setNote(t);
-              // Un nouvel envoi remplace le précédent ; un autre geste laisse l'annulation en place.
-              if (e) setEnvoi(e);
-            }}
-            corriger={corriger}
-          />
-        ))}
-      </div>
       {brouillons?.map((b) => (
         <CarteBrouillon key={`${b.id}-${b.etat}`} brouillon={b} relire={relireBrouillons} />
       ))}
       {brouillons && <PreparerBrouillons relire={relireBrouillons} eteint={cloneAttend} />}
-      <Confirmer
-        question={TC.annulerEnvoiConfirmer}
-        action={TC.annulerEnvoi}
-        ouvert={annuler !== null}
-        fermer={() => setAnnuler(null)}
-        renoncer={TC.laisserPartir}
-        faire={async () => {
-          const cible = annuler;
-          const r = await poster("/api/clone/journal", { geste: "annuler", id: cible });
-          // Annulé, ou plus annulable : le bouton disparaît ; une panne le garde, le mail pouvant encore partir. Un envoi
-          // plus récent garde le sien.
-          if (r.ok || r.corps.erreur === TC.dejaParti) setEnvoi((e) => (e?.id === cible ? null : e));
-          setNote(r.ok ? TC.envoiAnnule : typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
-        }}
-      />
     </>
+  );
+  const fenetreAnnuler = (
+    <Confirmer
+      question={TC.annulerEnvoiConfirmer}
+      action={TC.annulerEnvoi}
+      ouvert={annuler !== null}
+      fermer={() => setAnnuler(null)}
+      renoncer={TC.laisserPartir}
+      faire={async () => {
+        const cible = annuler;
+        const r = await poster("/api/clone/journal", { geste: "annuler", id: cible });
+        // Annulé, ou plus annulable : le bouton disparaît ; une panne le garde, le mail pouvant encore partir. Un envoi
+        // plus récent garde le sien.
+        if (r.ok || r.corps.erreur === TC.dejaParti) setEnvoi((e) => (e?.id === cible ? null : e));
+        setNote(r.ok ? TC.envoiAnnule : typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
+      }}
+    />
+  );
+  // Rien à valider (la toile, .vide) : la tête du clone et le titre, au milieu ; les brouillons à la suite, s'il y en a à
+  // préparer.
+  if (!liste.length && !brouillons?.length)
+    return (
+      <div ref={racine} className="flex min-h-0 flex-1 flex-col overflow-y-auto p-8 @max-[700px]:px-4 @max-[700px]:pt-1 @max-[700px]:pb-4">
+        <div className="flex flex-1 flex-col items-center justify-center gap-3">
+          <VisageClone className="size-24" />
+          <h1 className="m-0 text-[24px] leading-[30px] font-medium text-c-texte">{TC.rienAValider}</h1>
+        </div>
+        <div className="mx-auto flex w-full max-w-[640px] flex-col gap-4">
+          {zoneNote}
+          {suite}
+        </div>
+        {fenetreAnnuler}
+      </div>
+    );
+  return (
+    <div
+      ref={racine}
+      className="mx-auto grid min-h-0 w-full max-w-[1160px] flex-1 grid-cols-[340px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-6 p-8 @max-[700px]:flex @max-[700px]:flex-col @max-[700px]:gap-0 @max-[700px]:px-4 @max-[700px]:pt-1 @max-[700px]:pb-4"
+    >
+      <div className={`flex min-h-0 flex-col gap-1 overflow-y-auto [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] ${detailOuvert ? "@max-[700px]:hidden" : ""}`}>
+        <h1 className={TITRE_A_VALIDER}>{TC.aValider}</h1>
+        {enLot.map(([g, l]) => (
+          <div key={g} className="mb-2 flex items-center justify-between gap-3 rounded-[14px] bg-c-carte p-3 text-c-texte" data-testid={`lot-${g}`}>
+            <b className="min-w-0 truncate text-[14px] font-medium">{TC.genresAction[g]}</b>
+            <button
+              type="button"
+              className={`${PLEIN} ${cloneAttend ? ETEINT : OCCUPE}`}
+              disabled={l.some((c) => corrigees.has(c.id))}
+              aria-disabled={cloneAttend || lotEnRoute !== null || l.some((c) => enRoute.has(c.id))}
+              aria-label={`${TC.toutValider(l.length)}\u00a0: ${TC.genresAction[g]}`}
+              onClick={() => void validerLot(g, l)}
+            >
+              {TC.toutValider(l.length)}
+            </button>
+          </div>
+        ))}
+        {zoneNote}
+        {liste.map((c) => {
+          const service = serviceDe(c, comptes);
+          const heures = maintenant === null ? null : heuresRestantes(c.expire, maintenant);
+          const on = c.id === courant?.id;
+          return (
+            <button
+              key={c.id}
+              type="button"
+              data-ligne
+              data-testid={`ligne-${c.id}`}
+              aria-pressed={on}
+              onClick={() => {
+                setChoisi(c.id);
+                setOuvert(true);
+              }}
+              className={`flex w-full items-center gap-3.5 rounded-[14px] border-0 p-3 text-left text-[13px] leading-5 text-c-texte-2 @max-[700px]:px-2 ${on ? "bg-c-champ" : "bg-transparent hover:bg-c-carte"}`}
+            >
+              <LogoOutil service={service} />
+              <span className="min-w-0">
+                <b className="block truncate text-[15px] leading-[22px] font-medium text-c-texte">{phrase(c.apercu)}</b>
+                {service?.nom}
+                {heures !== null && <span className="mt-0.5 block text-[12.5px] leading-[17px] font-medium text-c-ambre">{TC.plusQue(heures)}</span>}
+              </span>
+            </button>
+          );
+        })}
+        {suite}
+      </div>
+      {courant && (
+        <DetailAValider
+          key={courant.id}
+          carte={courant}
+          service={serviceDe(courant, comptes)}
+          ouvert={detailOuvert}
+          fermer={() => setOuvert(false)}
+          partie={partie}
+          stable={stable}
+          bloquee={lotEnRoute !== null && !!courant.lot && groupe(courant) === lotEnRoute}
+          eteinte={cloneAttend}
+          occuper={occuper}
+          facteurs={facteurs}
+          relire={relire}
+          signaler={(t, e) => {
+            setNote(t);
+            // Un nouvel envoi remplace le précédent ; un autre geste laisse l'annulation en place.
+            if (e) setEnvoi(e);
+          }}
+          corriger={corriger}
+        />
+      )}
+      {fenetreAnnuler}
+    </div>
+  );
+}
+
+/** La minute en cours, lue au navigateur seulement (null au rendu du serveur) : le délai d'une carte se recalcule chaque minute. */
+function useMinute(): number | null {
+  const m = useSyncExternalStore(suivreMinute, lireMinute, () => null);
+  return m === null ? null : m * 60_000;
+}
+const lireMinute = () => Math.floor(Date.now() / 60_000);
+function suivreMinute(rappel: () => void) {
+  const t = setInterval(rappel, 15_000);
+  return () => clearInterval(t);
+}
+
+/** Le logo de l'outil d'une carte (la toile, .logo-outil) : 40 px, blanc, l'image à 24 px ; sans logo, l'initiale du service. */
+function LogoOutil({ service }: { service: { nom: string; logo: string | null } | null }) {
+  const [casse, setCasse] = useState(false);
+  const logo = !!service?.logo && !casse;
+  return (
+    <span aria-hidden="true" className={`grid size-10 flex-none place-items-center rounded-[10px] ${logo ? "bg-white" : "bg-c-champ"}`}>
+      {logo ? (
+        // eslint-disable-next-line @next/next/no-img-element -- un logo copié sur notre domaine (public/logos/), petit, sans optimisation à faire
+        <img src={service.logo!} alt="" referrerPolicy="no-referrer" className="size-6 object-contain" onError={() => setCasse(true)} />
+      ) : (
+        service && <span className="text-[17px] font-[600] text-c-texte">{service.nom.slice(0, 1).toUpperCase()}</span>
+      )}
+    </span>
   );
 }
 
@@ -234,29 +352,47 @@ export function Ligne({ nom, brut, children }: { nom: string; brut?: boolean; ch
   );
 }
 
-/** Ce qui partira, hors du texte d'un mail : à qui, l'objet ; quand, les invités ; l'étiquette ; avant et après. */
-export function ApercuFixe({ apercu: a }: { apercu: Apercu }) {
+/**
+ * Un champ de l'aperçu dans la grille de la toile (À valider, .apercu .champs) : le nom en gris, puis la valeur, en deux
+ * cellules d'une grille à deux colonnes.
+ */
+function Champ({ nom, brut, children }: { nom: string; brut?: boolean; children: React.ReactNode }) {
+  return (
+    <>
+      <span className="text-c-texte-3">{nom}</span>
+      <b className={`min-w-0 font-normal break-words${brut ? " whitespace-pre-wrap" : ""}`} suppressHydrationWarning>
+        {children}
+      </b>
+    </>
+  );
+}
+
+/**
+ * Ce qui partira, hors du texte d'un mail : à qui, l'objet ; quand, les invités ; l'étiquette ; avant et après. `Rangee` :
+ * la forme d'un champ (une ligne pour le journal, une paire de cellules pour la grille d'À valider).
+ */
+export function ApercuFixe({ apercu: a, Rangee = Ligne }: { apercu: Apercu; Rangee?: typeof Ligne }) {
   if (estMail(a))
     return (
       <>
         {/* Sans nom confirmé, l'action dit déjà l'adresse. */}
-        {a.a.nom && <Ligne nom={TC.a}>{a.a.adresse}</Ligne>}
-        <Ligne nom={TC.objet}>{a.sujet}</Ligne>
+        {a.a.nom && <Rangee nom={TC.a}>{a.a.adresse}</Rangee>}
+        <Rangee nom={TC.objet}>{a.sujet}</Rangee>
       </>
     );
-  if (estArchive(a)) return a.mail ? <Ligne nom={TC.objet}>{a.mail.sujet}</Ligne> : null;
+  if (estArchive(a)) return a.mail ? <Rangee nom={TC.objet}>{a.mail.sujet}</Rangee> : null;
   if (estEvenement(a))
     return (
       <>
-        <Ligne nom={TC.quand}>{plage(a.debut, a.fin)}</Ligne>
-        {a.avec.length > 0 && <Ligne nom={TC.invites}>{a.avec.map((x) => x.adresse).join(", ")}</Ligne>}
+        <Rangee nom={TC.quand}>{plage(a.debut, a.fin)}</Rangee>
+        {a.avec.length > 0 && <Rangee nom={TC.invites}>{a.avec.map((x) => x.adresse).join(", ")}</Rangee>}
       </>
     );
   if (estEtiquette(a))
     return (
       <>
-        <Ligne nom={TC.etiquette}>{a.etiquette}</Ligne>
-        {a.mail && <Ligne nom={TC.objet}>{a.mail.sujet}</Ligne>}
+        <Rangee nom={TC.etiquette}>{a.etiquette}</Rangee>
+        {a.mail && <Rangee nom={TC.objet}>{a.mail.sujet}</Rangee>}
       </>
     );
   if (estModification(a)) {
@@ -266,23 +402,25 @@ export function ApercuFixe({ apercu: a }: { apercu: Apercu }) {
     const nouveauTitre = a.titre && a.titre !== ev?.titre ? a.titre : null;
     return (
       <>
-        {nouveauTitre && <Ligne nom={TC.nouveauTitre}>{nouveauTitre}</Ligne>}
-        {ev && changeHeure && <Ligne nom={TC.avant}>{plage(ev.debut, ev.fin)}</Ligne>}
-        {changeHeure && <Ligne nom={TC.apres}>{plage(a.debut!, a.fin!)}</Ligne>}
-        {ev && !changeHeure && <Ligne nom={TC.quand}>{plage(ev.debut, ev.fin)}</Ligne>}
-        {ev && ev.avec.length > 0 && <Ligne nom={TC.invites}>{ev.avec.join(", ")}</Ligne>}
+        {nouveauTitre && <Rangee nom={TC.nouveauTitre}>{nouveauTitre}</Rangee>}
+        {ev && changeHeure && <Rangee nom={TC.avant}>{plage(ev.debut, ev.fin)}</Rangee>}
+        {changeHeure && <Rangee nom={TC.apres}>{plage(a.debut!, a.fin!)}</Rangee>}
+        {ev && !changeHeure && <Rangee nom={TC.quand}>{plage(ev.debut, ev.fin)}</Rangee>}
+        {ev && ev.avec.length > 0 && <Rangee nom={TC.invites}>{ev.avec.join(", ")}</Rangee>}
       </>
     );
   }
-  if (estReponse(a)) return a.evenement ? <Ligne nom={TC.quand}>{plage(a.evenement.debut, a.evenement.fin)}</Ligne> : null;
+  if (estReponse(a)) return a.evenement ? <Rangee nom={TC.quand}>{plage(a.evenement.debut, a.evenement.fin)}</Rangee> : null;
   // Un appel tiers : chaque argument, tel qu'il partira ; la phrase dit déjà le service et l'outil.
-  if (estTiers(a)) return Object.entries(a.arguments).map(([k, v]) => <Ligne key={k} nom={k} brut>{valeurArgument(v)}</Ligne>);
+  if (estTiers(a)) return Object.entries(a.arguments).map(([k, v]) => <Rangee key={k} nom={k} brut>{valeurArgument(v)}</Rangee>);
   return null;
 }
 
-function CarteAValider({
+function DetailAValider({
   carte: c,
-  rang,
+  service,
+  ouvert,
+  fermer,
   partie,
   stable,
   bloquee,
@@ -294,14 +432,17 @@ function CarteAValider({
   corriger,
 }: {
   carte: Carte;
-  /** Sa place dans la file, et ce qu'en fait la file quand elle part avec le focus. */
-  rang: number;
-  partie: (rang: number) => void;
-  /** Faux juste après le départ d'une carte : celle-ci vient peut-être de remonter sous le pointeur (au plancher, elle attend). */
+  service: { nom: string; logo: string | null } | null;
+  /** Au téléphone, le détail ouvert prend la place de la liste ; fermé, il se cache. */
+  ouvert: boolean;
+  fermer: () => void;
+  /** Ce qu'en fait la file quand la carte part avec le focus. */
+  partie: () => void;
+  /** Faux juste après le départ d'une carte : celle-ci vient peut-être de prendre sa place sous le pointeur (au plancher, elle attend). */
   stable: () => boolean;
   /** Son lot est en route : la carte attend, sans geste ni correction. */
   bloquee: boolean;
-  /** Le clone attend : « Valider » est éteint, « Écarter » reste. */
+  /** Le clone attend : « Valider » est éteint, « Refuser » reste. */
   eteinte: boolean;
   occuper: (id: number, oui: boolean, mail: boolean) => void;
   facteurs: Facteurs;
@@ -311,8 +452,10 @@ function CarteAValider({
 }) {
   const router = useRouter();
   const corps = estMail(c.apercu) ? c.apercu.corps : null;
+  // La lecture, puis « Modifier » qui ouvre l'édition (la toile) ; « Annuler » rend le texte du clone.
+  const [edition, setEdition] = useState(false);
   const [texte, setTexte] = useState(corps ?? "");
-  // Le geste en route : les deux boutons attendent la réponse de la porte.
+  // Le geste en route : les boutons attendent la réponse de la porte.
   const [occupe, setOccupe] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
   // Le plancher : la fenêtre de la preuve d'identité, ouverte au clic, ou sur le refus de la porte avec les facteurs qu'elle
@@ -321,21 +464,24 @@ function CarteAValider({
   const [facteursLus, setFacteursLus] = useState<Facteurs | null>(null);
   // Un engagement hors du plancher : sa confirmation.
   const [confirmer, setConfirmer] = useState(false);
-  const modifie = corps !== null && texte !== corps;
-  // Partie avec le focus en elle (avant que le DOM ne l'ôte) : la file le passe à la suivante. Sa place, lue au départ.
-  const racine = useRef<HTMLDivElement>(null);
-  const place = useRef({ rang, partie });
+  const modifie = edition && corps !== null && texte !== corps;
+  // Partie avec le focus en elle (avant que le DOM ne l'ôte), ou quittée pour une autre carte : la file le passe à la ligne
+  // choisie, et la correction en cours ne retient plus le lot.
+  const racine = useRef<HTMLElement>(null);
+  const suite = useRef({ partie, corriger, id: c.id });
   useEffect(() => {
-    place.current = { rang, partie };
+    suite.current = { partie, corriger, id: c.id };
   });
   useLayoutEffect(() => {
     const el = racine.current;
-    const p = place;
+    const p = suite;
     return () => {
-      if (el?.contains(document.activeElement)) p.current.partie(p.current.rang);
+      if (el?.contains(document.activeElement)) p.current.partie();
+      p.current.corriger(p.current.id, false);
     };
   }, []);
-  const cause = causeEnMots(c.cause, c.apercu);
+  const origine = causeEnMots(c.cause, c.apercu);
+  const titre = phrase(c.apercu);
   const attend = occupe || bloquee;
   const aConfirmer = c.genre === "engager" && !c.plancher;
   // apresPreuve : le geste repart seul après la preuve d'identité ; un second refus se dit, sans rouvrir la fenêtre.
@@ -410,66 +556,108 @@ function CarteAValider({
     void agir("oui");
   };
   return (
-    // Le focus y revient quand la carte d'avant est partie (tabIndex -1 : jamais au tabulateur) ; un fin liseré au clavier
-    // seulement (html.souris : jamais après un clic, même quand le navigateur prend ce focus pour un focus clavier).
-    <div
+    // La toile, .detail : l'en-tête (le logo et l'origine), l'aperçu, puis les boutons. Le focus y revient au clavier
+    // (tabIndex -1 : jamais au tabulateur) ; un fin liseré au clavier seulement.
+    <section
       ref={racine}
-      className={`${cadre} outline-none [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]`}
+      aria-label={titre}
       data-testid={`carte-${c.id}`}
       data-carte
       tabIndex={-1}
-      role="group"
-      aria-label={phrase(c.apercu)}
+      className={`flex max-h-full min-h-0 flex-col gap-5 self-start overflow-y-auto rounded-[18px] bg-c-carte px-8 py-7 text-c-texte outline-none [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)] @max-[700px]:flex-1 @max-[700px]:gap-4 @max-[700px]:self-stretch @max-[700px]:rounded-[16px] @max-[700px]:p-4 ${ouvert ? "" : "@max-[700px]:hidden"}`}
     >
-      <div className="flex flex-col gap-0.5">
-        <b className="min-w-0 text-[15px] font-medium">{phrase(c.apercu)}</b>
-        {cause && (
-          <span className="min-w-0 text-[14px] text-muted-ink" data-testid="cause">
-            {cause}
-          </span>
+      {/* Au téléphone, le retour à la liste (la toile, .retour-tel). */}
+      <button
+        type="button"
+        onClick={fermer}
+        className="-mb-2 -ml-1.5 hidden h-10 items-center gap-1.5 self-start rounded-[20px] border-0 bg-transparent px-2 text-[15px] font-medium text-c-texte @max-[700px]:flex"
+      >
+        <IconeClone nom="chevronGauche" className="size-[18px]" />
+        {TC.aValider}
+      </button>
+      <h2 className="m-0 hidden text-[22px] leading-7 font-medium tracking-[-0.6px] text-c-texte @max-[700px]:block">{titre}</h2>
+      <div className="flex items-center gap-3.5">
+        <LogoOutil service={service} />
+        <span className="min-w-0 text-[14px] leading-5 text-c-texte-2">
+          {origine && (
+            <b className="block text-[18px] leading-[26px] font-medium text-c-texte" data-testid="cause">
+              {origine}
+            </b>
+          )}
+        </span>
+      </div>
+      <div className="flex flex-col gap-3 rounded-[14px] bg-c-fond px-[22px] py-5 text-[15px] leading-6 text-c-texte @max-[700px]:p-4">
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-[14px] leading-[22px] empty:hidden">
+          <ApercuFixe apercu={c.apercu} Rangee={Champ} />
+          {/* Chez Gmail, la signature discrète part avec le texte (lot C4.2) : l'aperçu la montre, telle quelle. */}
+          {estMail(c.apercu) && c.apercu.signature && <Champ nom={TC.signature}>{c.apercu.signature}</Champ>}
+        </div>
+        {corps !== null && !edition && corps && <p className="m-0 break-words whitespace-pre-line">{corps}</p>}
+        {corps !== null && edition && (
+          <>
+            <label className="sr-only" htmlFor={`brouillon-${c.id}`}>
+              {TC.leTexte}
+            </label>
+            <textarea
+              id={`brouillon-${c.id}`}
+              value={texte}
+              readOnly={attend}
+              maxLength={20000}
+              autoFocus
+              onChange={(e) => {
+                setTexte(e.target.value);
+                corriger(c.id, e.target.value !== corps);
+              }}
+              className="min-h-[180px] w-full resize-none rounded-[10px] border-0 bg-c-champ px-3.5 py-3 text-[15px] leading-6 text-c-texte outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
+            />
+          </>
         )}
       </div>
-      <div className="flex flex-col gap-1.5">
-        <ApercuFixe apercu={c.apercu} />
-      </div>
-      {corps !== null && (
-        <textarea
-          value={texte}
-          readOnly={attend}
-          aria-label={phrase(c.apercu)}
-          maxLength={20000}
-          rows={Math.min(14, Math.max(5, texte.split("\n").length + 1))}
-          onChange={(e) => {
-            setTexte(e.target.value);
-            corriger(c.id, e.target.value !== corps);
-          }}
-          className="w-full resize-y rounded-[10px] border-0 bg-c-fond px-3.5 py-3 text-[15px] leading-6 text-c-texte outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
-        />
-      )}
-      {/* Chez Gmail, la signature discrète part avec le texte (lot C4.2) : l'aperçu la montre, telle quelle. */}
-      {estMail(c.apercu) && c.apercu.signature && <Ligne nom={TC.signature}>{c.apercu.signature}</Ligne>}
       <span role="status" className={souci ? "text-[14px] text-c-texte-2" : "sr-only"}>
         {souci}
       </span>
-      {/* Le geste à droite, « Écarter » discret à gauche (règle de Julien du 27.11.2026). « Écarter » : jamais « Refuser », qui se lirait « décliner » sur une invitation. */}
-      <div className="flex flex-wrap-reverse items-center justify-end gap-2.5">
-        <button type="button" aria-disabled={attend} className={`mr-auto text-[14px] font-medium text-c-texte-2 hover:text-c-texte ${OCCUPE}`} onClick={() => void agir("non")}>
-          {TC.ecarter}
-        </button>
+      <div className="flex justify-end gap-2.5 @max-[700px]:mt-auto">
+        {edition ? (
+          <button
+            type="button"
+            aria-disabled={attend}
+            className={`${BTN2} ${OCCUPE}`}
+            onClick={() => {
+              if (attend) return;
+              setEdition(false);
+              setTexte(corps ?? "");
+              corriger(c.id, false);
+            }}
+          >
+            {TC.annuler}
+          </button>
+        ) : (
+          <>
+            <button type="button" aria-disabled={attend} className={`${BTN2} ${OCCUPE}`} onClick={() => void agir("non")}>
+              {TC.refuser}
+            </button>
+            {corps !== null && (
+              <button type="button" aria-disabled={attend} className={`${BTN2} ${OCCUPE}`} onClick={() => !attend && setEdition(true)}>
+                {TC.modifier}
+              </button>
+            )}
+          </>
+        )}
         <button
           type="button"
           aria-disabled={attend || eteinte}
-          className={`${PLEIN} ${eteinte ? ETEINT : OCCUPE}`}
-          disabled={corps !== null && !texte.trim()}
+          className={`${BTN} ${eteinte ? ETEINT : OCCUPE}`}
+          // Un mail sans texte ne part pas (en lecture comme en édition).
+          disabled={corps !== null && !(edition ? texte : corps).trim()}
           onClick={() => void valider()}
         >
           {c.plancher && <Cadenas />}
-          {verbe(c.apercu)}
+          {TC.valider}
         </button>
       </div>
-      <Confirmer question={TC.engagerConfirmer} action={verbe(c.apercu)} ouvert={confirmer} fermer={() => setConfirmer(false)} faire={() => agir("oui")} />
+      <Confirmer question={TC.engagerConfirmer} action={TC.valider} ouvert={confirmer} fermer={() => setConfirmer(false)} faire={() => agir("oui")} />
       <FenetrePreuve
-        sous={phrase(c.apercu)}
+        sous={titre}
         facteurs={facteursLus ?? facteurs}
         ouvert={preuve}
         fermer={() => setPreuve(false)}
@@ -483,25 +671,18 @@ function CarteAValider({
         // Un compte sans clé ni application : le code reçu à son courriel, sa seule preuve, vaut au plancher (Q6 de l'audit).
         parCourriel
       />
-    </div>
+    </section>
   );
 }
 
-/** Le cadenas de la toile (Iconly Bulk), sur le bouton d'une action au plancher : la preuve d'identité y tient lieu de confirmation. */
+/** Le cadenas de la toile (Font Awesome 6 Solid, 18 px, 8 px avant le mot), sur le bouton d'une action au plancher : la preuve d'identité y tient lieu de confirmation. */
 function Cadenas() {
   return (
-    <svg viewBox="0 0 24 24" className="size-[18px] flex-none" fill="currentColor" aria-hidden="true" focusable="false">
-      <g transform="translate(3.5 2)">
-        <path
-          d="M12.731,13.286H4.269A4.227,4.227,0,0,1,0,9.112V4.175A4.227,4.227,0,0,1,4.269,0h8.463A4.227,4.227,0,0,1,17,4.175V9.112A4.227,4.227,0,0,1,12.731,13.286ZM8.5,4.67a.875.875,0,0,0-.884.865V7.741a.889.889,0,0,0,1.778,0V5.535A.881.881,0,0,0,8.5,4.67Z"
-          transform="translate(0 6.714)"
-        />
-        <path
-          d="M11.045,5.4V6.867a4.153,4.153,0,0,0-1.118-.149h-.66V5.4A3.7,3.7,0,0,0,5.528,1.739a3.707,3.707,0,0,0-3.75,3.637V6.718h-.65A3.817,3.817,0,0,0,0,6.877V5.4A5.467,5.467,0,0,1,5.507,0a5.461,5.461,0,0,1,5.538,5.4"
-          transform="translate(2.977 0)"
-          opacity="0.4"
-        />
-      </g>
+    <svg viewBox="-96 -64 640 640" className="mr-2 size-[18px] flex-none" aria-hidden="true" focusable="false">
+      <path
+        fill="currentColor"
+        d="M144 144v48h160v-48c0-44.2-35.8-80-80-80s-80 35.8-80 80m-64 48v-48C80 64.5 144.5 0 224 0s144 64.5 144 144v48h16c35.3 0 64 28.7 64 64v192c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64V256c0-35.3 28.7-64 64-64z"
+      />
     </svg>
   );
 }

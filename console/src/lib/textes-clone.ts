@@ -390,7 +390,12 @@ export const TC = {
   // La file « À valider » et le journal (lot C4.1)
   aValider: "À valider",
   journal: "Journal",
-  rienAValider: "Rien à valider.",
+  // La toile, À valider : le titre de l'écran vide, sans point.
+  rienAValider: "Rien à valider",
+  // Les dernières heures d'une carte (la toile, lot 2, choix de Julien du 29.11.2026).
+  plusQue: (heures: number) => `Plus que ${heures} h`,
+  // Le nom du champ du texte en édition (la toile, À valider : une étiquette pour les lecteurs d'écran seulement).
+  leTexte: "Le texte",
   journalVide: "Aucune action.",
   actions: {
     repondre: (x: string) => `Répondre à ${x}`,
