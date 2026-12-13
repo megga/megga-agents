@@ -8,7 +8,7 @@ import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import {
-  BASE_AIRTABLE, CELLULES, CELLULES_MAX, COLONNE_AIRTABLE, cellulesDe, FORMES_FERMEES, GESTES, GestesInvalides, lireGeste, lireGestes, TABLE_AIRTABLE,
+  CELLULES, CELLULES_MAX, COLONNE_AIRTABLE, cellulesDe, FORMES_FERMEES, GESTES, GestesInvalides, lireGeste, lireGestes, TABLE_AIRTABLE,
 } from "../commun/gestes";
 import { applicationsDe, definition } from "../commun/specialistes";
 import { copieDuClone, litUneApplication, PARTAGES, PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
@@ -111,12 +111,12 @@ describe("la table de W12 : relue au chargement", () => {
     expect(CELLULES_MAX).toBe(8);
   });
 
-  it("les formes de la base, de la table et d'un nom de colonne ; les deux formes en dernier", () => {
-    expect(Object.keys(FORMES_FERMEES).slice(-2)).toEqual(["bases_airtable", "tables_airtable"]);
-    expect(FORMES_FERMEES.bases_airtable).toBe(BASE_AIRTABLE);
+  it("les formes de la base, de la table et d'un nom de colonne ; les deux formes à la suite, dans le fichier d'Airtable", () => {
+    const formes = Object.keys(FORMES_FERMEES);
+    expect(formes.slice(formes.indexOf("bases_airtable"), formes.indexOf("bases_airtable") + 2)).toEqual(["bases_airtable", "tables_airtable"]);
     expect(FORMES_FERMEES.tables_airtable).toBe(TABLE_AIRTABLE);
     const cas: [RegExp, string[], string[]][] = [
-      [BASE_AIRTABLE, [BASE, "app00000000000000"], ["", "app123", `${BASE}x`, "APPR7kQ2mXv9Lt4Wz", "tblH3pN8sDf2Jc6Yb", "appR7kQ2mXv9Lt4W-", ` ${BASE}`, `https://airtable.com/${BASE}`]],
+      [FORMES_FERMEES.bases_airtable, [BASE, "app00000000000000"], ["", "app123", `${BASE}x`, "APPR7kQ2mXv9Lt4Wz", "tblH3pN8sDf2Jc6Yb", "appR7kQ2mXv9Lt4W-", ` ${BASE}`, `https://airtable.com/${BASE}`]],
       [
         TABLE_AIRTABLE,
         [TABLE, "Clients", "Ventes 2026", "Suivi des dépenses", "Prospects (Suisse)", "Chef d'équipe", "stock_magasin", "Été-Automne"],

@@ -87,9 +87,19 @@ export type Scalaire = string | number | boolean;
 export type FormeNommee = string | Readonly<{ choix: readonly string[] }>;
 type Liste = readonly string[];
 type ParOutil<T> = Readonly<Record<string, T>>;
+/**
+ * La déclaration d'une forme d'identifiant (S2b, « identifiants ») : un genre paramétré, ou une forme nommée du code. Lue ici
+ * pour sa structure seulement ; commun/identifiants.ts résout les classes, les signes et les noms fermés, et bâtit la forme.
+ */
+export type DeclarationIdentifiant =
+  | Readonly<{ genre: "uuid" }>
+  | Readonly<{ genre: "signes"; alphabet: Liste; longueur: readonly [number, number]; signes?: Liste; prefixes?: Liste; debut?: Liste; refuses?: Liste }>
+  | Readonly<{ genre: "nommee"; nom: string }>;
 
 export type FichierApplication = Readonly<{
   application: string;
+  /** Les formes des identifiants tapés que ses correspondances nomment (FORMES_FERMEES), chacune par son nom. */
+  identifiants?: Readonly<Record<string, DeclarationIdentifiant>>;
   /** Les champs d'outil de texte libre propres à l'application (TEXTE_LIBRE_PAR_APPLICATION). */
   textes_libres?: Liste;
   /** Les chemins d'outil en « Number » qu'une valeur lue peut remplir (ETIQUETTES_LUES). */
@@ -124,7 +134,7 @@ export type FichierApplication = Readonly<{
 
 /** Les sections d'un fichier, dans l'ordre où elles s'écrivent. */
 export const SECTIONS = Object.freeze([
-  "textes_libres", "etiquettes_lues", "lectures_declarees", "lectures_declarees_cle", "cles_refusees", "liens_exiges", "filtres", "cellules", "depassements",
+  "identifiants", "textes_libres", "etiquettes_lues", "lectures_declarees", "lectures_declarees_cle", "cles_refusees", "liens_exiges", "filtres", "cellules", "depassements",
   "coupes_dites", "coupes", "champs_fermes", "ecritures_controlees", "jours", "modifications", "lus_controles", "requis", "poses", "adresses_destinataires", "sens",
 ] as const);
 export type Section = (typeof SECTIONS)[number];
@@ -146,6 +156,14 @@ const NOM = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
 const INTERDITS = new Set(["__proto__", "prototype", "constructor"]);
 /** Une étiquette lue : un seul nom, une majuscule au début, fini par « Number ». */
 const ETIQUETTE = /^[A-Z][A-Za-z]{0,58}Number$/;
+/** Le nom d'une forme d'identifiant : la clé de la liste de ses chemins dans une correspondance. */
+const FORME_IDENTIFIANT = /^[a-z][a-z0-9_]{0,47}$/;
+/** Un préfixe littéral d'un identifiant (« du_ », « app »). */
+const PREFIXE_IDENTIFIANT = /^[A-Za-z0-9_-]{1,16}$/;
+/** Un signe de plus dans l'alphabet d'un identifiant : un seul signe ASCII visible, résolu par commun/identifiants.ts. */
+const SIGNE_IDENTIFIANT = /^[!-~]$/;
+/** Les bornes d'un genre « signes » : la longueur du corps, les préfixes, les valeurs refusées. */
+const BORNES_IDENTIFIANT = { longueur: 256, prefixes: 8, refuses: 8 };
 const BORNES = { nom: 64, liste: 100, texte: 300, chemin: 5, section: 50 };
 
 const objet = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -220,6 +238,51 @@ class Lecteur {
   }
 }
 
+/**
+ * Une déclaration d'identifiant, aux clés exactes de son genre : « uuid » sans paramètre ; « signes » avec son alphabet (des
+ * noms de classes), la longueur de son corps (deux entiers de 1 à 256), et, au choix, ses signes de plus, ses préfixes, les
+ * classes de son premier signe et ses valeurs refusées ; « nommee » avec le nom d'une forme du code.
+ */
+function lireIdentifiant(l: Lecteur, x: unknown, c: string[]): DeclarationIdentifiant {
+  const s = "identifiants";
+  const genre = objet(x) ? x.genre : undefined;
+  if (genre === "uuid") {
+    l.objet(x, s, c, ["genre"]);
+    return Object.freeze({ genre });
+  }
+  if (genre === "nommee") {
+    const d = l.objet(x, s, c, ["genre", "nom"]);
+    return Object.freeze({ genre, nom: l.nom(d.nom, NOM, s, [...c, "nom"]) });
+  }
+  if (genre !== "signes") return l.refus(s, objet(x) ? [...c, "genre"] : c, objet(x) ? `genre inconnu « ${String(genre)} »` : "objet attendu");
+  const d = l.objet(x, s, c, ["genre", "alphabet", "longueur"], ["signes", "prefixes", "debut", "refuses"]);
+  const longueur = d.longueur;
+  if (!Array.isArray(longueur) || longueur.length !== 2) l.refus(s, [...c, "longueur"], "deux bornes attendues");
+  const [min, max] = (longueur as unknown[]).map((n, i) => l.entier(n, s, [...c, "longueur", String(i)], 1, BORNES_IDENTIFIANT.longueur));
+  /** Une liste de 1 à `n` chaînes, sans doublon, chacune à sa forme. */
+  const chaines = (v: unknown, k: string, re: RegExp, n: number): Liste => {
+    if (!Array.isArray(v) || !v.length || v.length > n) return l.refus(s, [...c, k], "liste invalide");
+    return l.liste(v, s, [...c, k], re);
+  };
+  const refuses = (v: unknown): Liste => {
+    if (!Array.isArray(v) || !v.length || v.length > BORNES_IDENTIFIANT.refuses) return l.refus(s, [...c, "refuses"], "liste invalide");
+    v.forEach((r, i) => {
+      if (typeof r !== "string" || !r.length || r.length > BORNES_IDENTIFIANT.longueur) l.refus(s, [...c, "refuses", String(i)], "valeur invalide");
+    });
+    if (new Set(v).size !== v.length) l.refus(s, [...c, "refuses"], "valeur reprise");
+    return Object.freeze([...(v as string[])]);
+  };
+  return Object.freeze({
+    genre,
+    alphabet: l.liste(d.alphabet, s, [...c, "alphabet"], NOM),
+    longueur: Object.freeze([min, max] as const),
+    ...(d.signes !== undefined ? { signes: chaines(d.signes, "signes", SIGNE_IDENTIFIANT, BORNES.liste) } : {}),
+    ...(d.prefixes !== undefined ? { prefixes: chaines(d.prefixes, "prefixes", PREFIXE_IDENTIFIANT, BORNES_IDENTIFIANT.prefixes) } : {}),
+    ...(d.debut !== undefined ? { debut: l.liste(d.debut, s, [...c, "debut"], NOM) } : {}),
+    ...(d.refuses !== undefined ? { refuses: refuses(d.refuses) } : {}),
+  });
+}
+
 /** Un fichier, lu et gelé ; `nom` : le nom du fichier, sans « .json ». */
 export function lireApplication(nom: string, x: unknown): FichierApplication {
   if (typeof nom !== "string" || !APPLICATION.test(nom) || nom.length > 40 || INTERDITS.has(nom)) throw new ApplicationsInvalides(`${String(nom)}.json : nom de fichier invalide`);
@@ -231,6 +294,7 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
   const lu = <T>(s: Section, lire: (v: unknown) => T) => {
     if (Object.hasOwn(f, s)) o[s] = lire(f[s]);
   };
+  lu("identifiants", (v) => l.dico(v, "identifiants", [], FORME_IDENTIFIANT, (x, c) => lireIdentifiant(l, x, c)));
   lu("textes_libres", (v) => l.liste(v, "textes_libres", [], CHAMP));
   lu("etiquettes_lues", (v) => {
     const liste = Array.isArray(v) && v.length && v.length <= BORNES.liste ? v.map((x, i) => l.chemin(x, "etiquettes_lues", [String(i)])) : l.refus("etiquettes_lues", [], "liste invalide");

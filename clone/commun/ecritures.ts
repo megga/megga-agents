@@ -107,7 +107,7 @@ const BOOLEEN: Forme = (v) => typeof v === "boolean";
 
 /**
  * Les identifiants d'un document à signer PandaDoc (W11, choix de Julien du 12.12.2026), écrits ici, jamais dans la table des
- * gestes, qui les reprend comme formes fermées (commun/gestes.ts, FORMES_FERMEES) :
+ * gestes ; le fichier de PandaDoc les nomme comme formes fermées (commun/identifiants.ts, FORMES_NOMMEES) :
  * - un modèle, un document, un dossier, un contact ou un destinataire : 16 à 32 lettres ou chiffres ; un lien collé par le
  *   titulaire porte l'identifiant tel quel, que le contrôle des valeurs tapées y reconnaît ;
  * - l'adresse d'un destinataire ou d'un contact : une adresse e-mail simple ;

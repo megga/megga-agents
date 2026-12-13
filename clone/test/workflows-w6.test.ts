@@ -9,7 +9,7 @@
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
-import { gesteDe, GestesInvalides, LITIGE, lireGeste, lireGestes, TEXTE_LIBRE_OUTIL, TEXTE_LIBRE_PAR_APPLICATION, UUID, uuidAvecTirets } from "../commun/gestes";
+import { FORMES_FERMEES, gesteDe, GestesInvalides, lireGeste, lireGestes, TEXTE_LIBRE_OUTIL, TEXTE_LIBRE_PAR_APPLICATION, uuidAvecTirets } from "../commun/gestes";
 import { definition, specialiste } from "../commun/specialistes";
 import { copieDuClone, litUneApplication, PARTAGES, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
@@ -185,9 +185,9 @@ describe("la table de W6 : relue au chargement", () => {
   });
 
   it("la forme d'un litige : « du_ » ou « dp_ » puis 8 à 64 lettres ou chiffres, rien d'autre", () => {
-    for (const v of [LITIGE_TAPE, "du_12345678", `dp_${"a".repeat(64)}`]) expect(LITIGE.test(v), v).toBe(true);
+    for (const v of [LITIGE_TAPE, "du_12345678", `dp_${"a".repeat(64)}`]) expect(FORMES_FERMEES.litiges.test(v), v).toBe(true);
     for (const v of ["", "dp_1234567", `dp_${"a".repeat(65)}`, "ch_1QaZ2wSx3EdC", "DP_1QaZ2wSx3EdC", ` ${LITIGE_TAPE}`, `${LITIGE_TAPE}/close`, "dp_1QaZ2wSx-3EdC", "dp_../../x", "dp_1QaZ2wSx3EdＣ"])
-      expect(LITIGE.test(v), v).toBe(false);
+      expect(FORMES_FERMEES.litiges.test(v), v).toBe(false);
   });
 
   it("« litiges » : comme « uuids », sur le chemin d'une chaîne tapée du geste, et jamais les deux formes sur le même chemin", () => {
@@ -204,9 +204,9 @@ describe("la table de W6 : relue au chargement", () => {
   });
 
   it("la forme d'un UUID : 36 signes avec ses tirets, ou 32 chiffres hexadécimaux ; rendue avec ses tirets", () => {
-    for (const v of [UUID_EQUIPE, UUID_EQUIPE.toUpperCase(), UUID_EQUIPE.replaceAll("-", "")]) expect(UUID.test(v), v).toBe(true);
+    for (const v of [UUID_EQUIPE, UUID_EQUIPE.toUpperCase(), UUID_EQUIPE.replaceAll("-", "")]) expect(FORMES_FERMEES.uuids.test(v), v).toBe(true);
     for (const v of ["", "pas-un-uuid", `${UUID_EQUIPE}x`, ` ${UUID_EQUIPE}`, UUID_EQUIPE.slice(1), "0b5c3f7e-1d2a-4c6b-9e8f-1a2b3c4d5e6g", "0b5c3f7e1d2a-4c6b-9e8f-1a2b3c4d5e6f", "../../teams", "０b5c3f7e-1d2a-4c6b-9e8f-1a2b3c4d5e6f"])
-      expect(UUID.test(v), v).toBe(false);
+      expect(FORMES_FERMEES.uuids.test(v), v).toBe(false);
     expect(uuidAvecTirets(UUID_EQUIPE.replaceAll("-", ""))).toBe(UUID_EQUIPE);
     expect(uuidAvecTirets(UUID_EQUIPE)).toBe(UUID_EQUIPE);
   });
