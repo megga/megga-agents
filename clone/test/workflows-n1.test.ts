@@ -103,7 +103,7 @@ const CAS: Cas[] = [
     application: "close", geste: "crm__affaires", workflow: "revue-pipeline", entree: { sujet: "Le pipeline" }, coupe: "close_affaires", hote: "api.close.com",
     lecture: (x) => x.methode === "GET" && x.chemin === "/api/v1/opportunity/",
     envoi: async (x) => expect(q(x)).toMatchObject({ status_type: "active", _limit: "20" }),
-    garde: ["AFFAIRE_ESSAI_CLOSE", "CHF 1,200", "Proposition"], retire: ["oppo_", "lead_", "Note interne"],
+    garde: ["AFFAIRE_ESSAI_CLOSE", "CHF 1,200", "Proposition", "exactly 20 or exactly 25 deals", "hasMore"], retire: ["oppo_", "lead_", "Note interne"],
   },
   {
     application: "folk", geste: "crm__chercher_contact", workflow: "fiche-avant-rendez-vous", entree: FICHE, coupe: "folk_personnes", hote: "api.folk.app",
