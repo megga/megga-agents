@@ -1,35 +1,32 @@
-# Pipedrive dans le clone, et l'architecture pour Tania
+# Pipedrive dans le clone
 
 Conception du 13.12.2026. Décision de Julien le même jour : Pipedrive se branche par le jeton d'API personnel du titulaire, collé dans la fenêtre des applications à clé.
 
 ## Pourquoi
 
-Tania (Investissement Frontalier, chasse immobilière dans le bassin genevois) est la deuxième cliente d'Alix. Son CRM est Pipedrive. Elle veut qu'Alix reprenne le travail de son assistant dans Pipedrive, avec sa validation avant chaque geste sensible, et que le formulaire d'estimation de son nouveau site crée le prospect dans Pipedrive avec un e-mail de notification.
+Des titulaires ont leur CRM dans Pipedrive. Ils veulent que leur agent y reprenne le travail courant, avec leur validation avant chaque geste sensible.
 
 Le clone ne sait pas brancher Pipedrive aujourd'hui. La voie à bouton le refuse : il est absent de `clone/commun/applications-bouton.json`, parce que le fournisseur de connexions ne gère pas sa connexion. La voie à clé ne le porte pas : `APPLICATIONS_CLE` (`clone/commun/applications.ts`) compte quatorze applications, sans lui. Les quatre gestes CRM de la table (`atelier/gabarits/catalogue/_gestes.json`) ne connaissent que HubSpot.
 
-Tout ce qui est écrit ici va dans `clone/`. Le noyau Python et le logiciel de Greg ne sont pas touchés.
+Tout ce qui est écrit ici va dans `clone/`. Le noyau Python n'est pas touché.
 
 ## Buts
 
 1. Un titulaire branche Pipedrive en collant son jeton d'API. Le modèle lit son compte ; chaque écriture est proposée.
 2. Les quatre workflows CRM partagés (`repondre-prospect`, `relancer-prospect`, `revue-pipeline`, `fiche-avant-rendez-vous`) tournent sur Pipedrive comme sur HubSpot.
-3. Les gestes dont l'immobilier a besoin existent : créer une affaire, la changer d'étape, poser une note, lire les champs propres au compte.
-4. L'architecture de Tania est écrite, avec ce qui est décidé et ce qui attend son tableau des processus.
+3. Les gestes courants d'un CRM existent : créer une affaire, la changer d'étape, poser une note, lire les champs propres au compte.
 
 ## Hors du lot
 
-- Le rôle de visiteur, WhatsApp, le téléphone, le pack immobilier d'Alix sur le clone : après la réunion des workflows (à partir du 4 janvier 2027).
 - Les webhooks de Pipedrive. Ils n'ont qu'une authentification HTTP Basic, sans signature, et un événement est perdu après dix échecs. Les routines lisent Pipedrive à heure fixe ; rien n'écoute.
-- La boîte mail de Pipedrive (API v1, sans envoi). Les e-mails de Tania passent par sa connexion Google.
+- La boîte mail de Pipedrive (API v1, sans envoi). Les e-mails du titulaire passent par sa propre connexion de messagerie.
 - L'application OAuth chez Pipedrive, écartée par Julien le 13.12.2026.
-- Le site de Tania (WordPress, dépôt à part).
 
 ## Ce qui ferait échouer le lot même s'il marche
 
 - Une écriture dans Pipedrive faite sans que le titulaire l'ait vue.
 - Un morceau du jeton dans une réponse, un journal ou un message d'erreur.
-- Un réglage propre à Tania écrit en dur dans le code commun : chaque client a ses étapes, ses champs, ses mots.
+- Un réglage propre à un titulaire écrit en dur dans le code commun : chaque titulaire a ses étapes, ses champs, ses mots.
 
 ## Contraintes relevées
 
@@ -50,7 +47,7 @@ B. Les sources de la pièce d'Activepieces, reprises et passées de l'OAuth au j
 
 C. Les outils de Pipedrive chez le fournisseur de connexions, avec notre propre application OAuth. Écartée : c'est l'OAuth maison, mis de côté en W3 et refusé le 13.12.
 
-Choix : A. Les licences restent simples (code de MEGGA, aucune bibliothèque nouvelle), et une action s'ajoute en un fichier le jour où Tania en demande une.
+Choix : A. Les licences restent simples (code de MEGGA, aucune bibliothèque nouvelle), et une action s'ajoute en un fichier le jour où un titulaire en demande une.
 
 ## Lot P1 : brancher Pipedrive et ouvrir les quatre workflows
 
@@ -119,7 +116,7 @@ La PR se fusionne sur le faux Pipedrive. La forme du jeton reste la forme commun
 
 Rien ne change en ligne tant que `APPLICATIONS_CLE` reste fermé ou en essai pour la liste des titulaires. La doc `docs/clone-agent/27-applications-a-cle.md` gagne sa ligne dans « Les intégrations portées ».
 
-## Lot P2 : les gestes de l'immobilier
+## Lot P2 : les gestes des affaires
 
 Actions ajoutées à l'intégration :
 
@@ -135,7 +132,7 @@ Actions ajoutées à l'intégration :
 
 Gestes nouveaux dans la table, tous « engager » sauf la lecture : `crm__creer_affaire`, `crm__avancer_affaire`, `crm__noter`, `crm__lire_affaire`, `crm__prospects` (lecture des prospects entrants, `list_leads`). HubSpot reçoit la même correspondance quand son outil existe ; sinon le geste ne vaut que pour Pipedrive, ce que la table permet.
 
-Les champs personnalisés : les actions de lecture rendent chaque champ sous son nom lisible, pas sous sa clé de 40 caractères. L'intégration lit la liste des champs dans l'appel et traduit. En écriture, P2 ne remplit que les champs standards ; un champ personnalisé en écriture attend le tableau de Tania, pour ne pas deviner lesquels comptent.
+Les champs personnalisés : les actions de lecture rendent chaque champ sous son nom lisible, pas sous sa clé de 40 caractères. L'intégration lit la liste des champs dans l'appel et traduit. En écriture, P2 ne remplit que les champs standards ; un champ personnalisé en écriture attend la demande d'un titulaire, pour ne pas deviner lesquels comptent.
 
 Le budget de Pipedrive : une routine qui lit les affaires chaque matin coûte 20 jetons plus 20 pour les étapes. Une borne par instance (les bornes existantes de `clone/src/titulaire/bornes.ts`) suffit ; un 429 rend « réessayer plus tard » au modèle, qui n'insiste pas.
 
@@ -150,32 +147,9 @@ Décision de Julien du 13.12.2026 : la première. P1 n'en dépend pas.
 
 Workflows nouveaux, écrits en données dans `atelier/gabarits/catalogue/_workflows/_partages.json` : `nouveau-prospect` (chercher la personne, la créer si elle manque, créer l'affaire, poser la tâche de rappel ; chaque écriture proposée) et `avancer-affaire` (lire l'affaire, proposer l'étape suivante, poser la note). Leurs noms et leurs textes visibles sont proposés à Julien avant d'être posés.
 
-## Lot T : l'architecture de Tania
-
-### Décidé
-
-- Tania est un titulaire du clone, avec sa propre instance (Durable Object), sa clé de chiffrement et sa fiche. Rien n'est partagé avec Greg : ni base, ni fichier client, ni conteneur.
-- Son agent s'appelle Alix. Le nom et la mascotte sont un réglage de son instance, pas un pack.
-- Applications branchées : Pipedrive par jeton (ce document), Google Workspace par la connexion Google directe déjà en place pour Gmail, Drive et l'agenda.
-- Tout geste dans Pipedrive ou par e-mail est proposé avant d'être fait, comme pour tout titulaire. C'est la validation qu'elle a demandée le 20.11 et le 11.12.
-- Ses étapes, ses champs et ses mots sont lus dans son compte Pipedrive, jamais écrits dans le code.
-
-### Le formulaire d'estimation du site
-
-Le site écrit lui-même dans Pipedrive et envoie lui-même l'e-mail : le prospect ne doit pas dépendre de la disponibilité du clone, et le clone n'a pas d'entrée par API pour un tiers aujourd'hui. Côté site, un jeton d'API à part, gardé en secret du serveur, jamais dans la page. Le formulaire crée la personne, puis un prospect (« lead ») avec le bien décrit en note. Chez Pipedrive, un prospect n'est pas une affaire : il reste dans la boîte des prospects tant que Tania ne l'a pas qualifié, et son pipeline reste propre.
-
-Alix voit le prospect par lecture : une routine du matin lit `crm__prospects` (P2), le lui présente et propose la suite, dont sa conversion en affaire. Ce choix est à moi ; l'autre voie, une entrée par API dans le clone appelée par le site, attend que le clone serve des entreprises.
-
-### Ce qui attend
-
-- Le tableau des processus de l'assistant (mandats, signature, visites, notaire, Drive, fiches, factures) et la réunion à partir du 4 janvier 2027 : chaque ligne du tableau devient un workflow en données, ou un geste nouveau.
-- Le chat d'Alix sur le site, le téléphone, WhatsApp : ils demandent le rôle de visiteur sur le clone, qui n'existe pas. Lot à part, à planifier après la réunion.
-- Le plan de Pipedrive de Tania et son nombre de sièges, qui fixent son budget de jetons.
-- Un compte Pipedrive d'essai pour rejouer la table sur un vrai compte, comme pour les autres applications à l'ouverture du relais.
-
 ## Ordre et relectures
 
-P1, puis P2, puis T quand le tableau arrive. P1 et P2 sont deux PR. Chacune touche des secrets et le sas : relecture du code et relecture de sécurité recommandées avant fusion, sur accord de Julien.
+P1, puis P2. P1 et P2 sont deux PR. Chacune touche des secrets et le sas : relecture du code et relecture de sécurité recommandées avant fusion, sur accord de Julien.
 
 ## Laissé à celui qui code
 

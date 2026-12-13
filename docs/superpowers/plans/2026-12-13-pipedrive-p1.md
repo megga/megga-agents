@@ -8,7 +8,7 @@
 
 **Pile :** TypeScript, Cloudflare Workers, vitest dans workerd (`@cloudflare/vitest-plugin`), `fetch` natif. Aucune dépendance nouvelle.
 
-**Conception :** `docs/superpowers/specs/2026-12-13-pipedrive-tania-design.md` (lot P1). À lire avec ce plan.
+**Conception :** `docs/superpowers/specs/2026-12-13-pipedrive-design.md` (lot P1). À lire avec ce plan.
 
 ## Contraintes de tout le lot
 
@@ -21,7 +21,7 @@
 - Forme du jeton : la forme commune (pas de champ `forme`) tant qu'un vrai jeton ne l'a pas confirmée.
 - Les messages d'erreur de l'intégration vont au modèle : en anglais, courts, sans donnée du compte.
 - Commentaires du code en français, dans le style des fichiers voisins. Textes visibles du produit : aucun dans ce lot.
-- Commits en français, terminés par `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`. Ni fusion ni déploiement.
+- Commits en français, avec la ligne d'attribution habituelle. Ni fusion ni déploiement.
 - Les formes des requêtes et des réponses de Pipedrive écrites ici viennent de sa documentation (API v2, relue le 13.12.2026). Avant de coder une action, relire sa page sur `developers.pipedrive.com/docs/api/v1` ; si la page contredit ce plan, la page gagne, et l'écart est noté dans le message de commit.
 
 ## Points de relecture
@@ -74,7 +74,7 @@ Décisions que les signatures ne disent pas :
 Dans `clone/test/faux-modeles.js`, sur le modèle de Close : l'hôte `api.pipedrive.com` avec `cle: "a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0"`, lue dans l'en-tête `x-api-token` seulement. Routes :
 - `GET /api/v1/users/me` : `{ success: true, data: { id: 1, name: "Ada" } }`
 - `GET /api/v2/stages` : `{ success: true, data: [{ id: 7, name: "ETAPE_ESSAI_PIPEDRIVE", pipeline_id: 1 }] }`
-- `GET /api/v2/deals` : deux affaires, `{ id: 11, title: "Villa Anières", value: 9500000, currency: "CHF", stage_id: 7, pipeline_id: 1, update_time: "2026-12-12T09:00:00Z", abc0123456789abc0123456789abc0123456789a: "champ perso" }` et `{ id: 12, title: "Sans étape", value: 0, currency: "EUR", stage_id: 99, pipeline_id: 1 }`
+- `GET /api/v2/deals` : deux affaires, `{ id: 11, title: "Affaire essai", value: 1000, currency: "USD", stage_id: 7, pipeline_id: 1, update_time: "2026-12-12T09:00:00Z", abc0123456789abc0123456789abc0123456789a: "champ perso" }` et `{ id: 12, title: "Sans étape", value: 0, currency: "EUR", stage_id: 99, pipeline_id: 1 }`
 - `GET /api/v2/persons/search` : rend la personne `{ id: 5, name: "Ada Essai", emails: ["ada@exemple.fr"] }` sous `data.items[0].item` quand `term` vaut `ada@exemple.fr`, `fields` vaut `email` et `exact_match` vaut `true` ; sinon `items: []`
 - `POST /api/v2/persons` et `POST /api/v2/activities` : rendent le corps reçu sous `data`, avec `id: 21`
 - `applis.echo` : 400 avec `{ error: "bad token " + <en-tête x-api-token> }` ; `applis.limite` : 429 sur toute route de l'hôte.
