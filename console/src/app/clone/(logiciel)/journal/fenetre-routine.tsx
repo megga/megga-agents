@@ -55,7 +55,8 @@ export function depart(r: Routine | null, agentDepart: number | null, agents: re
   if (!r) return { agent: agentDepart !== null && connu(agentDepart) ? agentDepart : PREMIER, consigne: "", type: "semaine", jours: [1], jourMois: 1, dans: 1, heure: "09:00" };
   const f = r.frequence;
   const type: Type = "une_fois" in f ? "une" : "jour" in f ? "jour" : "semaine" in f ? "semaine" : "mois";
-  const dans = "une_fois" in f ? Math.round(jourCivilEn(f.une_fois, fuseau) - jourCivilEn(maintenant, fuseau)) : 1;
+  // Une fois passée, même plus tôt aujourd'hui : demain, à la même heure (la date montrée, qui partira avec la reprise).
+  const dans = "une_fois" in f && f.une_fois > maintenant ? Math.round(jourCivilEn(f.une_fois, fuseau) - jourCivilEn(maintenant, fuseau)) : 1;
   return {
     // L'agent de la routine, tel quel, même si la liste des agents n'est pas encore lue : jamais remplacé sans un choix.
     agent: r.agent,
@@ -122,7 +123,7 @@ export function FenetreRoutine({
   const [liste, setListe] = useState<"" | "date" | "jourm" | "heure">("");
   const idFen = useId();
   // Le jour d'une fois lointaine reste dans la liste, même après un autre choix.
-  const [dansDOrigine] = useState(() => depart(routine, agentDepart, agents, fuseau, maintenant).dans);
+  const [dansDOrigine] = useState(b.dans);
   const [occupe, setOccupe] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   // Ce que le titulaire a touché : une modification n'envoie que cela (une routine lointaine ne revient pas à demain, un
@@ -139,9 +140,7 @@ export function FenetreRoutine({
     const j = jourLocal(maintenant, o, fuseau);
     return jourEnMots(instantLocal(j.a, j.mo, j.j, "12:00", fuseau), fuseau, maintenant);
   };
-  // Une routine arrêtée parce que son agent est parti ne repart qu'avec un autre agent, choisi.
-  const agentParti = !!routine && routine.etat === "indisponible" && !routine.active;
-  const ok = !!b.consigne.trim() && (b.type !== "semaine" || b.jours.length > 0) && (!agentParti || (touche.agent && b.agent !== routine.agent));
+  const ok = !!b.consigne.trim() && (b.type !== "semaine" || b.jours.length > 0);
 
   // Le clone d'abord, puis les autres agents, dans l'ordre de la liste.
   const qui: { id: number; nom: string; agent: AgentVu | null }[] = [

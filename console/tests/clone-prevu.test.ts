@@ -254,3 +254,13 @@ describe("les routines arrêtées, à l'enregistrement", () => {
     expect(ecritureDeLaFenetre(finie, b, rien, P, MAINT)).toEqual({ frequence: { une_fois: Date.parse("2026-12-04T13:00:00Z") }, active: true });
   });
 });
+
+describe("une fois passée le jour même", () => {
+  it("la reprise part demain, à la même heure", async () => {
+    const { depart, ecritureDeLaFenetre } = await import("@/app/clone/(logiciel)/journal/fenetre-routine");
+    const MAINT = Date.parse("2026-12-03T09:00:00Z");
+    const ce_matin = routineDe({ ...brute, active: false, frequence: { une_fois: Date.parse("2026-12-03T08:00:00Z") }, dernier_etat: "faite" })!;
+    const b = depart(ce_matin, null, [], "Europe/Paris", MAINT);
+    expect(ecritureDeLaFenetre(ce_matin, b, { agent: false, quand: false }, "Europe/Paris", MAINT)).toEqual({ frequence: { une_fois: Date.parse("2026-12-04T08:00:00Z") }, active: true });
+  });
+});

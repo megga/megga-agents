@@ -87,8 +87,7 @@ export function EcranPrevu() {
 
   // Les filtres : « Tous », puis chaque agent qui a une routine, dans l'ordre de la liste. Un filtre dont l'agent n'a plus de
   // routine reste posé, et la liste dit « Aucune routine » (la toile, .rt-aucune).
-  // Seuls les agents connus ont leur filtre (la toile écarte les autres).
-  const auteurs = [...new Set(liste.map((r) => r.agent))].filter((a) => a === PREMIER || !!agentDe(a));
+  const auteurs = [...new Set(liste.map((r) => r.agent))];
   const choisi = filtre;
   const vues = liste.filter((r) => choisi === "tous" || r.agent === choisi);
   const plein = liste.length >= ROUTINES_MAX;
@@ -384,7 +383,7 @@ function LigneRoutine({
               <>
                 <dt className="text-c-texte-3">{TC.prevu.derniere}</dt>
                 <dd className={`m-0 ${r.etat === "panne" ? "text-c-rouge" : "text-c-texte"}`} suppressHydrationWarning>
-                  {r.etat ? TC.prevu.derniereEtat(derniere, texteEtat(r.etat, nomClone)) : derniere}
+                  {r.etat && !(r.etat === "indisponible" && r.active) ? TC.prevu.derniereEtat(derniere, texteEtat(r.etat, nomClone)) : derniere}
                   {r.etat === "a_valider" && (
                     <Link href="/clone/a-valider" className="ml-2.5 leading-normal font-medium text-c-texte-2 no-underline hover:text-c-texte hover:underline">
                       {TC.prevu.voir}
