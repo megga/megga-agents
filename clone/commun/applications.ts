@@ -305,8 +305,8 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     hotes: [],
     hoteDe: "base_url",
     // Les modèles qui gardent des secrets (database.secret, smtp_pass, clés d'API, fournisseurs de paiement et de connexion,
-    // réglages des terminaux de paiement) ou la configuration du serveur : jamais lus ni écrits par le modèle, même avec une
-    // clé d'administrateur. Les modèles de paiement se lisent seulement (choix de Julien du 13.12.2026).
+    // réglages des terminaux de paiement) ou la configuration du serveur : jamais visés par le champ `model`, même avec une
+    // clé d'administrateur. Un modèle de paiement visé par ce champ ne sert qu'à une lecture (choix de Julien du 13.12.2026).
     modeles: {
       champ: "model",
       refuses: ["ir.*", "base.*", "res.users.apikeys*", "ir.mail_server", "fetchmail.server", "payment.provider", "pos.payment.method", "auth.oauth.provider", "res.config.settings", "bus.*", "iap.*"],

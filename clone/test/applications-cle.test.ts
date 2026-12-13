@@ -13,7 +13,7 @@
 
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { actionPermise, adresseSure, applicationCle, cleNormalisee, cleValide, hotesDeLaCle, type ApplicationsRpc } from "../commun/applications";
+import { actionPermise, adresseSure, applicationCle, cleNormalisee, cleValide, hotesDeLaCle, modelePermis, type ApplicationsRpc } from "../commun/applications";
 import { champsControles, descriptionControlee, ECRITURES_CONTROLEES } from "../commun/ecritures";
 import { IDENTIFIANTS_HORS_CHEMIN } from "../applications/src/moteur";
 import { sortieFiltree, type Appel } from "../applications/src/sortie";
@@ -1285,9 +1285,9 @@ describe("Odoo : les modèles qui gardent des secrets ou la configuration", () =
   });
 });
 
-// Choix de Julien du 13.12.2026 : les modèles de paiement d'Odoo se lisent seulement. Les actions parcourues sont celles que
-// le Worker offre (outils) : une nouvelle version de l'intégration est relue d'elle-même. Les noms écrits ici ne sont qu'un
-// plancher, celles de la version installée.
+// Choix de Julien du 13.12.2026 : un modèle de paiement d'Odoo, donné dans `model`, ne sert qu'à une lecture. Les actions
+// parcourues sont celles que le Worker offre (outils) : une nouvelle version de l'intégration est relue d'elle-même. Les noms
+// écrits ici sont ceux de la version installée, le minimum attendu.
 describe("Odoo : les modèles de paiement se lisent seulement", () => {
   const PAIEMENT = ["payment.transaction", "payment.token", "payment.refund.wizard", "payment.link.wizard", "payment.method"];
   const odoo = (action: string, args: Json) => workerB().executer({ application: "odoo", action, cle: ODOO, arguments: args });
@@ -1355,13 +1355,13 @@ describe("Odoo : les modèles de paiement se lisent seulement", () => {
   });
 
   it("modelePermis : la lecture seule ne vaut que pour les modèles de sa liste ; une application sans elle n'est pas touchée", async () => {
-    const { modelePermis } = await import("../commun/applications");
     const odooCle = applicationCle("odoo")!;
     expect(odooCle.modeles?.lectureSeule).toEqual(["payment.*"]);
     for (const lecture of [true, false]) {
       for (const model of PAIEMENT) expect(modelePermis(odooCle, model, lecture), `${model} ${lecture}`).toBe(lecture);
       for (const model of ["payment.provider", "pos.payment.method"]) expect(modelePermis(odooCle, model, lecture), `${model} ${lecture}`).toBe(false);
-      for (const model of ["res.partner", "pos.payment", "pos.order", "account.payment"]) expect(modelePermis(odooCle, model, lecture), `${model} ${lecture}`).toBe(true);
+      // Une liste se lit par le début du nom : « payment. » ou « ir. » au milieu d'un nom ne compte pas.
+      for (const model of ["res.partner", "pos.payment", "pos.order", "account.payment", "account.payment.register", "repair.order"]) expect(modelePermis(odooCle, model, lecture), `${model} ${lecture}`).toBe(true);
     }
     // Sans lectureSeule : les mêmes refus, et un modèle de paiement s'écrit.
     const sans = { ...odooCle, modeles: { champ: "model", refuses: odooCle.modeles!.refuses } };

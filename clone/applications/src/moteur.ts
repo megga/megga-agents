@@ -396,7 +396,8 @@ function formeHorsChemin(application: string, action: string, champ: string): Re
  * que soit son nom, un texte « . » ou « .. » (blancs ôtés), seul ou dans une liste, est refusé : collé au chemin après
  * encodeURIComponent, il le remonterait (folk objectType, Brevo identifier). Un nom de
  * modèle libre (ApplicationCle.modeles, Odoo) n'est jamais un modèle qui garde des secrets ou la configuration du serveur,
- * quelle que soit l'action.
+ * quelle que soit l'action ; un modèle en lecture seule n'y sert qu'à une action marquée lecture ou recherche, la règle de
+ * la lecture seule d'une application (executer).
  */
 function arguments_(a: Action, nom: string, app: ApplicationCle, e: Record<string, unknown>): Record<string, unknown> {
   const props = a.props ?? {};
@@ -405,8 +406,6 @@ function arguments_(a: Action, nom: string, app: ApplicationCle, e: Record<strin
     if (!Object.hasOwn(props, k)) continue;
     const p = props[k];
     if (!p) continue;
-    // Un modèle en lecture seule (ApplicationCle.modeles) : seulement pour une action marquée lecture ou recherche, la même
-    // règle que la lecture seule d'une application (executer).
     if (app.modeles?.champ === k && !modelePermis(app, v, a.classification === "READ" || a.classification === "SEARCH")) throw new Error("model not allowed");
     if (CHAMP_ID.test(k) && v !== undefined && v !== null) {
       if (v === "" && !p.required) continue;
