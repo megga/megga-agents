@@ -147,8 +147,7 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
       creer: async (corps) => {
         const r = await envoyer("/api/clone/agents", "POST", corps);
         if (r.statut !== 201 || typeof r.corps.id !== "number") {
-          // Hors d'un champ refusé (délai dépassé, panne) : l'agent a pu naître quand même ; la liste relue le montre, et
-          // il n'est pas créé deux fois.
+          // Hors d'un champ refusé, la liste est relue : un agent né malgré l'échec s'y montre.
           if (r.statut !== 400) void relire();
           // Une issue inconnue (réseau coupé, panne ou délai de la porte, 201 illisible) : l'agent a pu naître. Un refus net
           // (400, 401, 403, 409, 413) n'a rien créé.
