@@ -224,6 +224,16 @@ describe("la table de W11 : relue au chargement", () => {
     expect(signature({ outil: "download_document", champs: { document: "document_id" } }, "lire")).toThrow(/exclu de l'offre/);
     expect(signature({ outil: "add_document_attachment", champs: { document: "document_id", note: "name" } })).toThrow(/exclu de l'offre/);
   });
+
+  it("un champ exclu de l'offre d'une application à clé (WooCommerce transaction_id, choix de Julien du 13.12.2026) : refusé par tout chemin, même en lecture", () => {
+    const COMMANDE = { type: "object", properties: { commande: { type: "string" }, etat: { type: "string" }, reference: { type: "string" } }, required: ["commande"] };
+    const geste = (c: Json, genre = "engager") => () => lireGeste("ecommerce__essai", { genre, entree: COMMANDE, applications: { woocommerce: { outil: "update_order", entiers: ["id"], ...c } } });
+    expect(geste({ champs: { commande: "id", etat: "status" } })).not.toThrow();
+    expect(geste({ champs: { commande: "id", reference: "transaction_id" } })).toThrow(/woocommerce : champ « transaction_id » exclu de l'offre/);
+    expect(geste({ champs: { commande: "id", reference: "transaction_id.valeur" } })).toThrow(/champ « transaction_id\.valeur » exclu de l'offre/);
+    expect(geste({ champs: { commande: "id" }, constantes: { transaction_id: "pi_3Nabc" } })).toThrow(/champ « transaction_id » exclu de l'offre/);
+    expect(geste({ champs: { commande: "id", reference: "transaction_id" } }, "lire")).toThrow(/champ « transaction_id » exclu de l'offre/);
+  });
 });
 
 describe("la couture des écritures contrôlées", () => {

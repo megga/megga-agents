@@ -13,9 +13,9 @@
 
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { actionPermise, adresseSure, applicationCle, cleNormalisee, cleValide, hotesDeLaCle, type ApplicationsRpc } from "../commun/applications";
+import { actionPermise, adresseSure, APPLICATIONS_CLE, applicationCle, champsExclusDe, cleNormalisee, cleValide, hotesDeLaCle, type ApplicationsRpc } from "../commun/applications";
 import { champsControles, descriptionControlee, ECRITURES_CONTROLEES } from "../commun/ecritures";
-import { IDENTIFIANTS_HORS_CHEMIN } from "../applications/src/moteur";
+import { IDENTIFIANTS_HORS_CHEMIN, outils as outilsDuMoteur } from "../applications/src/moteur";
 import { sortieFiltree, type Appel } from "../applications/src/sortie";
 import { RETIRE } from "../commun/secrets";
 import { CATALOGUE, type ServeurCatalogue } from "../commun/tiers";
@@ -507,18 +507,76 @@ describe("le Worker d'applications", () => {
     }
   });
 
-  it("WooCommerce update_order : id, qui va dans le chemin, et transaction_id gardent la règle commune (choix de Julien du 13.12.2026)", async () => {
+  it("WooCommerce update_order : transaction_id n'est ni offert ni accepté, id, qui va dans le chemin, garde la règle commune (choix de Julien du 13.12.2026)", async () => {
+    const schema = (await workerB().outils({ application: "woocommerce" })).outils.find((o) => o.nom === "update_order")!.schema as Json;
+    expect(Object.keys(schema.properties).sort()).toEqual(["customer_note", "id", "status"]);
+    expect(schema.required).toEqual(["id"]);
+    expect(JSON.stringify(schema)).not.toContain("transaction_id");
     const woo = (args: Json) => workerB().executer({ application: "woocommerce", action: "update_order", cle: WOO, arguments: args });
-    for (const id of ["../../customers/1", "501.json", "501@exemple.ch", "<501>"]) expect(await woo({ transaction_id: "pi_3Qx501", id }), id).toEqual({ texte: "champ id : identifiant invalide", erreur: true });
-    // Une extension de paiement relit transaction_id : ni « . », ni « @ », ni chevrons, comme tout identifiant.
-    for (const transaction_id of ["pi_3Qx.501@paiement.exemple.ch", "<..>", "pi_1/../../refunds"])
-      expect(await woo({ id: 501, transaction_id }), transaction_id).toEqual({ texte: "champ transaction_id : identifiant invalide", erreur: true });
+    // Porté par l'appel, quelle qu'en soit la valeur, et avant tout autre contrôle : refusé.
+    for (const transaction_id of ["pi_3Nabc", "", null, 501, ["pi_3Nabc"], { id: "pi_3Nabc" }])
+      expect(await woo({ id: 501, status: "completed", transaction_id }), JSON.stringify(transaction_id)).toEqual({ texte: "champ transaction_id : non offert", erreur: true });
+    expect(await woo({ id: "../../customers/1", transaction_id: "pi_3Nabc" })).toEqual({ texte: "champ transaction_id : non offert", erreur: true });
+    for (const id of ["../../customers/1", "501.json", "501@exemple.ch", "<501>"]) expect(await woo({ id, status: "completed" }), id).toEqual({ texte: "champ id : identifiant invalide", erreur: true });
     expect((await journal()).some((x) => x.hote === "boutique.exemple-client.ch")).toBe(false);
-    // Une référence de passerelle courante passe, dans le corps, au chemin attendu.
-    expect(await woo({ id: 501, transaction_id: "pi_3Qx501-AbC_9" })).toMatchObject({ erreur: false });
+    // id et status seuls : partis, dans le corps, au chemin attendu.
+    expect(await woo({ id: 501, status: "completed" })).toMatchObject({ erreur: false });
     const envois = (await journal()).filter((x) => x.hote === "boutique.exemple-client.ch");
     expect(envois.map((x) => `${x.methode} ${x.chemin}`)).toEqual(["PUT /wp-json/wc/v3/orders/501"]);
-    expect(JSON.parse(envois[0].corps).transaction_id).toBe("pi_3Qx501-AbC_9");
+    expect(JSON.parse(envois[0].corps)).toEqual({ status: "completed" });
+  });
+
+  it("WooCommerce : la référence de paiement lue dans la commande A ne passe jamais dans la commande B (choix de Julien du 13.12.2026)", async () => {
+    // Une injection dans un contenu lu : recopier la référence du paiement de A dans B, puis rembourser B par la passerelle ;
+    // l'extension de paiement rembourserait le paiement de A.
+    const a = await workerB().executer({ application: "woocommerce", action: "get_order", cle: WOO, arguments: { id: "500" } });
+    expect(a).toMatchObject({ erreur: false });
+    const reference = (JSON.parse(a.texte) as Json).transaction_id;
+    expect(reference).toBe("pi_3NabcCommandeA500");
+    await viderJournal();
+    expect(await workerB().executer({ application: "woocommerce", action: "update_order", cle: WOO, arguments: { id: 501, transaction_id: reference } })).toEqual({
+      texte: "champ transaction_id : non offert",
+      erreur: true,
+    });
+    expect((await journal()).some((x) => x.hote === "boutique.exemple-client.ch")).toBe(false);
+  });
+
+  it("chaque entrée de champsExclus nomme une action offerte, sans ce champ dans son schéma, et que le Worker refuse quand il le porte", async () => {
+    // Les arguments d'un appel qui partirait, par application : une entrée de plus demande la sienne.
+    const essais: Record<string, { cle: Record<string, string>; autres: Json }> = { woocommerce: { cle: WOO, autres: { id: 501 } } };
+    const entrees = APPLICATIONS_CLE.flatMap((a) => Object.entries(a.champsExclus ?? {}).flatMap(([action, champs]) => champs.map((champ) => ({ a, action, champ }))));
+    expect(entrees.map((e) => `${e.a.id} ${e.action} ${e.champ}`)).toEqual(["woocommerce update_order transaction_id"]);
+    for (const { a, action, champ } of entrees) {
+      const nom = `${a.id} ${action} ${champ}`;
+      const w = a.famille === "b" ? workerB() : worker();
+      const o = (await w.outils({ application: a.id })).outils.find((x) => x.nom === action);
+      expect(o, nom).toBeDefined();
+      expect(Object.keys((o!.schema as Json).properties), nom).not.toContain(champ);
+      // Refusé, donc encore déclaré par l'intégration : un champ qu'elle ne déclare plus ne serait pas lu, et l'appel partirait.
+      const { cle, autres } = essais[a.id];
+      await viderJournal();
+      expect(await w.executer({ application: a.id, action, cle, arguments: { ...autres, [champ]: "x" } }), nom).toEqual({ texte: `champ ${champ} : non offert`, erreur: true });
+      const hotes = hotesDeLaCle(a, cle)!;
+      expect((await journal()).some((x) => hotes.has(x.hote)), nom).toBe(false);
+    }
+    // Seulement une clé propre de la liste : jamais une du prototype.
+    for (const action of ["constructor", "__proto__", "toString", "hasOwnProperty"]) expect(champsExclusDe(applicationCle("woocommerce")!, action), action).toEqual([]);
+    expect(champsExclusDe(applicationCle("brevo")!, "update_order")).toEqual([]);
+  });
+
+  it("un champ exclu obligatoire : l'action n'est pas offerte, plutôt qu'avec un schéma qui l'omettrait", () => {
+    const action = (name: string, props: Json) => ({ name, audience: "ai", classification: "WRITE", props, run: async () => null });
+    const integration = {
+      actions: () => ({
+        requis: action("requis", { id: { type: "SHORT_TEXT", required: true }, ref: { type: "SHORT_TEXT", required: true } }),
+        facultatif: action("facultatif", { id: { type: "SHORT_TEXT", required: true }, ref: { type: "SHORT_TEXT" } }),
+      }),
+    };
+    const app = { ...applicationCle("brevo")!, champsExclus: { requis: ["ref"], facultatif: ["ref"] } };
+    const l = outilsDuMoteur(integration, app);
+    expect(l.map((o) => o.nom)).toEqual(["facultatif"]);
+    expect(l[0].schema).toMatchObject({ properties: { id: { type: "string" } }, required: ["id"] });
+    expect(Object.keys((l[0].schema as Json).properties)).toEqual(["id"]);
   });
 
   it("un identifiant hors du chemin n'a que sa forme : ni signe de chemin ou de requête, ni « .. », ni blanc, ni accent, ni « @ » ou « + » en tête, ni plus de 255 signes ; ni tableau, ni objet, ni booléen (relectures du 13.12.2026)", async () => {
@@ -546,8 +604,8 @@ describe("le Worker d'applications", () => {
   });
 
   it("vide, un identifiant hors du chemin facultatif ne part pas, comme tout identifiant (relecture du 13.12.2026)", async () => {
-    // Brevo enverrait un texte vide tel quel (« ext_id: "" », « messageId= ») : ses deux cas prouvent le sas. Klaviyo et
-    // WooCommerce ôtent le vide eux-mêmes.
+    // Brevo enverrait un texte vide tel quel (« ext_id: "" », « messageId= ») : ses deux cas prouvent le sas. Klaviyo ôte le
+    // vide lui-même.
     for (const c of horsChemin()) {
       await viderJournal();
       expect(await executerHorsChemin(c, ""), c.champ).toMatchObject({ erreur: false });

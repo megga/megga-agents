@@ -2,7 +2,7 @@
 // intégrations libres (licence MIT, applications/LICENCES.md) avec la clé que le relais lui passe pour un seul appel. Il ne
 // garde rien : ni la clé, ni ce que l'application rend. Il ne connaît aucun titulaire.
 
-import { actionPermise, modelePermis, type ApplicationCle, type Cle } from "../../commun/applications";
+import { actionPermise, champsExclusDe, modelePermis, type ApplicationCle, type Cle } from "../../commun/applications";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
 import { descriptionControlee, ecritureSure } from "../../commun/ecritures";
 
@@ -136,10 +136,11 @@ function schemaObjet(props: Record<string, Prop>, profondeur = 0): Record<string
  * simples, sans liste lue chez l'éditeur) ; sinon toutes celles que le modèle peut remplir. S'y ajoutent les seules actions
  * « both » de la liste fermée de l'application (ApplicationCle.actionsAjoutees), et s'en retirent ses exclues
  * (ApplicationCle.actionsExclues) et, pour une application fermée, les écritures hors de ses listes (actionPermise, W11).
- * Leur classement (lecture, recherche, écriture, destruction) devient les marques que le sas
- * lit, comme celles d'un serveur MCP : jamais une garantie seule (genreTiers, clone/src/titulaire/tiers.ts). La même liste
- * sert à `executer` : le Worker ne fait rien qu'il n'offre. Un champ d'une écriture contrôlée (W11) porte notre description
- * (commun/ecritures.ts, descriptionControlee), jamais celle de l'intégration, qui dirait d'y écrire du HTML.
+ * Leur classement (lecture, recherche, écriture, destruction) devient les marques que le sas lit, comme celles d'un serveur
+ * MCP : jamais une garantie seule (genreTiers, clone/src/titulaire/tiers.ts). La même liste sert à `executer` : le Worker ne
+ * fait rien qu'il n'offre. Les champs exclus d'une action (ApplicationCle.champsExclus) sortent de son schéma. Un champ d'une
+ * écriture contrôlée (W11) porte notre description (commun/ecritures.ts, descriptionControlee), jamais celle de
+ * l'intégration, qui dirait d'y écrire du HTML.
  */
 export function outils(i: Integration, app: ApplicationCle): OutilTiers[] {
   const toutes = Object.values(i.actions()).filter(
@@ -150,7 +151,12 @@ export function outils(i: Integration, app: ApplicationCle): OutilTiers[] {
   const base = pourAgent.length ? pourAgent : toutes;
   const l: OutilTiers[] = [];
   for (const a of [...base, ...ajoutees.filter((x) => !base.includes(x))]) {
-    const schema = schemaObjet(a.props ?? {});
+    const props = a.props ?? {};
+    // Un champ exclu de l'application n'est jamais offert. Obligatoire, l'action ne l'est pas non plus : son schéma sans lui
+    // serait faux.
+    const exclus = champsExclusDe(app, a.name);
+    if (exclus.some((k) => Object.hasOwn(props, k) && props[k]?.required)) continue;
+    const schema = schemaObjet(exclus.length ? Object.fromEntries(Object.entries(props).filter(([k]) => !exclus.includes(k))) : props);
     if (!schema) continue;
     const proprietes = schema.properties as Record<string, Record<string, unknown>>;
     for (const k of Object.keys(proprietes)) {
@@ -340,8 +346,8 @@ type HorsChemin = Readonly<{ forme: RegExp; raison: string }>;
  * Les champs d'identifiant qui ne vont jamais dans un chemin, par application, action et champ, chacun avec sa forme et la
  * raison relue dans le paquet de l'intégration (relecture du 13.12.2026). Leur valeur légitime porte « . » ou « @ »
  * (l'identifiant d'un contact dans un autre logiciel), et « < » « > » pour un Message-ID. Seulement des actions offertes.
- * transaction_id de WooCommerce (update_order) garde la règle commune, choix de Julien du 13.12.2026 : les références
- * des passerelles courantes la passent, et une extension de paiement relit ce champ.
+ * transaction_id de WooCommerce (update_order) n'y est pas : il n'est jamais offert (ApplicationCle.champsExclus, choix de
+ * Julien du 13.12.2026).
  */
 export const IDENTIFIANTS_HORS_CHEMIN: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, HorsChemin>>>>>> = Object.freeze({
   brevo: Object.freeze({
@@ -393,10 +399,13 @@ function formeHorsChemin(application: string, action: string, champ: string): Re
  * que soit son nom, un texte « . » ou « .. » (blancs ôtés), seul ou dans une liste, est refusé : collé au chemin après
  * encodeURIComponent, il le remonterait (folk objectType, Brevo identifier). Un nom de
  * modèle libre (ApplicationCle.modeles, Odoo) n'est jamais un modèle qui garde des secrets ou la configuration du serveur,
- * quelle que soit l'action.
+ * quelle que soit l'action. Un champ exclu de l'action (ApplicationCle.champsExclus) fait refuser l'appel avant tout le
+ * reste, quelle qu'en soit la valeur, vide et null compris.
  */
 function arguments_(a: Action, nom: string, app: ApplicationCle, e: Record<string, unknown>): Record<string, unknown> {
   const props = a.props ?? {};
+  const exclus = champsExclusDe(app, nom);
+  for (const k of Object.keys(e)) if (Object.hasOwn(props, k) && exclus.includes(k)) throw new Error(`champ ${k} : non offert`);
   const r: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(e)) {
     if (!Object.hasOwn(props, k)) continue;
