@@ -448,6 +448,8 @@ describe("le Worker d'applications", () => {
     /** Les autres arguments, ceux que l'action demande pour partir. */
     autres: Json;
     valeur: string;
+    /** Une valeur légitime de n signes, pour la borne. */
+    longue: (n: number) => string;
     hote: string;
     envoi: { methode: string; chemin: string; q: string };
     /** La valeur telle que l'éditeur la reçoit. */
@@ -461,6 +463,7 @@ describe("le Worker d'applications", () => {
       cle: { secret_text: "xkeysib-cle-essai-brevo1" },
       autres: { days: 7 },
       valeur: "<201798300811.5787683@relay.domain.com>",
+      longue: (n) => `<${"a".repeat(n - 13)}@exemple.ch>`,
       hote: "api.brevo.com",
       envoi: { methode: "GET", chemin: "/v3/smtp/statistics/events", q: "?days=7&messageId=%3C201798300811.5787683%40relay.domain.com%3E" },
       lue: (l) => new URLSearchParams(l.q).get("messageId"),
@@ -472,6 +475,7 @@ describe("le Worker d'applications", () => {
       cle: { secret_text: "xkeysib-cle-essai-brevo1" },
       autres: { identifier: "ada@exemple.fr" },
       valeur: "crm.contact-42@exemple.ch",
+      longue: (n) => `${"a".repeat(n - 11)}@exemple.ch`,
       hote: "api.brevo.com",
       envoi: { methode: "PUT", chemin: "/v3/contacts/ada%40exemple.fr", q: "" },
       lue: (l) => JSON.parse(l.corps).ext_id,
@@ -483,7 +487,8 @@ describe("le Worker d'applications", () => {
       cle: { secret_text: "pk_CleEssaiKlaviyo1" },
       // Un e-mail en plus : sans aucun des trois identifiants (e-mail, téléphone, external_id), l'intégration refuse.
       autres: { email: "ada@exemple.fr" },
-      valeur: "<boutique.42@exemple.ch>",
+      valeur: "boutique.42@exemple.ch",
+      longue: (n) => `${"a".repeat(n - 11)}@exemple.ch`,
       hote: "a.klaviyo.com",
       envoi: { methode: "POST", chemin: "/api/profiles", q: "" },
       lue: (l) => JSON.parse(l.corps).data.attributes.external_id,
@@ -495,6 +500,7 @@ describe("le Worker d'applications", () => {
       cle: WOO,
       autres: { id: 501 },
       valeur: "pi_3Qx.501@paiement.exemple.ch",
+      longue: (n) => `${"a".repeat(n - 11)}@exemple.ch`,
       hote: "boutique.exemple-client.ch",
       envoi: { methode: "PUT", chemin: "/wp-json/wc/v3/orders/501", q: "" },
       lue: (l) => JSON.parse(l.corps).transaction_id,
@@ -502,10 +508,8 @@ describe("le Worker d'applications", () => {
   ];
   const executerHorsChemin = (c: HorsChemin, valeur: unknown) =>
     (applicationCle(c.application)!.famille === "b" ? workerB() : worker()).executer({ application: c.application, action: c.action, cle: c.cle, arguments: { ...c.autres, [c.champ]: valeur } });
-  /** Un texte de n signes ASCII visibles, avec « < », « . », « @ » et « > ». */
-  const signes = (n: number) => "<".padEnd(n - 1, "a.b@") + ">";
 
-  it("un identifiant hors du chemin passe avec « . », « @ », « < » et « > », et arrive chez l'éditeur hors du chemin", async () => {
+  it("un identifiant hors du chemin passe avec « . » et « @ » (« < » « > » pour un Message-ID), et arrive chez l'éditeur hors du chemin", async () => {
     for (const c of horsChemin()) {
       await viderJournal();
       expect(await executerHorsChemin(c, c.valeur), c.champ).toMatchObject({ erreur: false });
@@ -523,21 +527,22 @@ describe("le Worker d'applications", () => {
     expect((await journal()).some((x) => x.hote === "boutique.exemple-client.ch")).toBe(false);
   });
 
-  it("un identifiant hors du chemin n'a qu'une forme : ni signe de chemin ou de requête, ni blanc, ni accent, ni plus de 255 signes ; ni tableau, ni objet, ni booléen ; un nombre suit la règle commune", async () => {
+  it("un identifiant hors du chemin n'a que sa forme : ni signe de chemin ou de requête, ni « .. », ni blanc, ni accent, ni « @ » ou « + » en tête, ni plus de 255 signes ; ni tableau, ni objet, ni booléen (relectures du 13.12.2026)", async () => {
     const hotes = new Set(horsChemin().map((c) => c.hote));
     // « / », « \ », « ? », « # », « % », « & » : la valeur est gardée chez l'éditeur, et un autre logiciel qui la relit (une
-    // extension de paiement de la boutique) pourrait la coller à un chemin ou à une requête (relecture du 13.12.2026).
-    const signesDeChemin = ["pi_1/../../refunds", "a\\b", "a?b=1", "a#b", "a%2Fb", "a&b=1", "'a'", "a\"b", "a b"];
+    // extension de paiement de la boutique) pourrait la coller à un chemin ou à une requête. « .. » y remonterait, même
+    // entouré de signes qu'un nettoyage ôte (« <..> » devient « .. »). « @A1 » ou « +A1 » : une formule pour un tableur.
+    const pieges = ["pi_1/../../refunds", "a\\b", "a?b=1", "a#b", "a%2Fb", "a&b=1", "'a'", "a\"b", "a b", "a+b@exemple.ch", "<..>", ".<b>.", "<.>", ".", "..", "a..b@exemple.ch", "<a@b", "a@b>", "@A1", "+A1", "ada @exemple.ch", "<a.b@c>\n", "a\tb", "café@exemple.ch"];
     for (const c of horsChemin())
-      for (const piege of [...signesDeChemin, "ada @exemple.ch", "<a.b@c>\n", "a\tb", "café@exemple.ch", signes(256), [c.valeur], { valeur: c.valeur }, true, 1.5, -1])
+      for (const piege of [...pieges, c.longue(256), [c.valeur], { valeur: c.valeur }, true, 1.5, -1])
         expect(await executerHorsChemin(c, piege), `${c.champ} ${JSON.stringify(piege)}`).toEqual({ texte: `champ ${c.champ} : identifiant invalide`, erreur: true });
-    // « . » ou « .. » seul : refusé dans tout champ, celui-ci compris.
-    for (const c of horsChemin())
-      for (const piege of [".", ".."]) expect(await executerHorsChemin(c, piege), `${c.champ} ${piege}`).toEqual({ texte: `champ ${c.champ} : valeur invalide`, erreur: true });
+    // Les chevrons, seulement pour un Message-ID : une valeur gardée chez l'éditeur n'en a pas.
+    for (const c of horsChemin().filter((x) => x.champ !== "message_id"))
+      expect(await executerHorsChemin(c, "<boutique.42@exemple.ch>"), c.champ).toEqual({ texte: `champ ${c.champ} : identifiant invalide`, erreur: true });
     expect((await journal()).some((x) => hotes.has(x.hote))).toBe(false);
-    // À la borne, 255 signes passent ; un nombre entier aussi.
+    // À la borne, 255 signes passent ; un nombre entier et un texte de la règle commune (« -A1 ») aussi, comme avant.
     for (const c of horsChemin())
-      for (const valeur of [signes(255), 42]) {
+      for (const valeur of [c.longue(255), 42, "-A1"]) {
         await viderJournal();
         expect(await executerHorsChemin(c, valeur), `${c.champ} ${valeur}`).toMatchObject({ erreur: false });
         const envoi = (await journal()).find((x) => x.hote === c.hote)!;
@@ -559,13 +564,15 @@ describe("le Worker d'applications", () => {
   });
 
   it("chaque entrée de IDENTIFIANTS_HORS_CHEMIN nomme une action offerte qui a ce champ, et a son essai de place", async () => {
-    expect([IDENTIFIANTS_HORS_CHEMIN, ...Object.values(IDENTIFIANTS_HORS_CHEMIN), ...Object.values(IDENTIFIANTS_HORS_CHEMIN).flatMap((x) => Object.values(x))].every(Object.isFrozen)).toBe(true);
+    const niveaux = [IDENTIFIANTS_HORS_CHEMIN, ...Object.values(IDENTIFIANTS_HORS_CHEMIN), ...Object.values(IDENTIFIANTS_HORS_CHEMIN).flatMap((x) => Object.values(x))];
     const entrees = Object.entries(IDENTIFIANTS_HORS_CHEMIN).flatMap(([application, actions]) =>
-      Object.entries(actions).flatMap(([action, champs]) => Object.entries(champs).map(([champ, raison]) => ({ application, action, champ, raison }))),
+      Object.entries(actions).flatMap(([action, champs]) => Object.entries(champs).map(([champ, { forme, raison }]) => ({ application, action, champ, forme, raison }))),
     );
+    expect([...niveaux, ...entrees.map((e) => IDENTIFIANTS_HORS_CHEMIN[e.application][e.action][e.champ])].every(Object.isFrozen)).toBe(true);
     for (const e of entrees) {
       const nom = `${e.application} ${e.action} ${e.champ}`;
       expect(e.raison, nom).not.toBe("");
+      expect(e.forme, nom).toBeInstanceOf(RegExp);
       const a = applicationCle(e.application);
       expect(a, nom).toBeDefined();
       const { outils } = await (a!.famille === "b" ? workerB() : worker()).outils({ application: e.application });

@@ -320,46 +320,68 @@ const identifiant = (v: unknown) => (typeof v === "string" && IDENTIFIANT.test(v
  */
 const remonte = (v: unknown) => typeof v === "string" && (v.trim() === "." || v.trim() === "..");
 
-/**
- * Les champs d'identifiant qui ne vont jamais dans un chemin, par application, action et champ, chacun avec la raison relue
- * dans le paquet de l'intégration (relecture du 13.12.2026). Leur valeur légitime porte « . », « @ », « < » ou « > » : un
- * Message-ID, l'identifiant d'un contact dans un autre logiciel, la référence d'un paiement. Seulement des actions offertes.
+/*
+ * Les deux formes d'un identifiant hors du chemin, en texte, 255 signes au plus, jamais « .. » (relectures du 13.12.2026).
+ * Des lettres non accentuées, des chiffres et quelques signes seulement : jamais « / », « \ », « ? », « # », « % », « & »,
+ * « + » ni blanc. Une valeur gardée chez l'éditeur, un autre logiciel peut la relire et la coller à un chemin ou à une
+ * requête (une extension de paiement relit transaction_id) ; « .. » y remonterait, même entouré de signes qu'un nettoyage
+ * ôte (« <..> »). Une lettre ou un chiffre en tête : « @A1 », qu'un tableur lirait comme une formule à l'export, ne passe
+ * pas (« -A1 » passe par la règle commune, comme avant). Un nombre, ou un texte de la règle commune, passe toujours.
  */
-export const IDENTIFIANTS_HORS_CHEMIN: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, string>>>>>> = Object.freeze({
+/** Un Message-ID, entre chevrons ou sans : « <201798300811.5787683@relay.domain.com> ». Les chevrons, seulement ici. */
+const MESSAGE_ID = /^(?=.{3,255}$)(?!.*\.\.)(?:<[A-Za-z0-9][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*>|[A-Za-z0-9][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*)$/;
+/** Une référence gardée chez l'éditeur : des lettres, des chiffres et « _ - . @ » (« crm.contact-42@exemple.ch »). */
+const REFERENCE = /^(?=.{1,255}$)(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9_.@-]*$/;
+
+/** Un champ hors du chemin : sa forme, et la raison relue dans le paquet de l'intégration. */
+type HorsChemin = Readonly<{ forme: RegExp; raison: string }>;
+
+/**
+ * Les champs d'identifiant qui ne vont jamais dans un chemin, par application, action et champ, chacun avec sa forme et la
+ * raison relue dans le paquet de l'intégration (relecture du 13.12.2026). Leur valeur légitime porte « . » ou « @ », et
+ * « < » « > » pour un Message-ID : l'identifiant d'un contact dans un autre logiciel, la référence d'un paiement. Seulement
+ * des actions offertes.
+ */
+export const IDENTIFIANTS_HORS_CHEMIN: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, HorsChemin>>>>>> = Object.freeze({
   brevo: Object.freeze({
     list_transactional_email_events: Object.freeze({
-      message_id:
-        "Paquet 0.6.2 : GET /smtp/statistics/events, un chemin fixe. La valeur part en paramètre de requête messageId, encodé (URLSearchParams.append). Un Message-ID : <201798300811.5787683@relay.domain.com>.",
+      message_id: Object.freeze({
+        forme: MESSAGE_ID,
+        raison: "Paquet 0.6.2 : GET /smtp/statistics/events, un chemin fixe. La valeur part en paramètre de requête messageId, encodé (URLSearchParams.append), et n'est pas gardée.",
+      }),
     }),
     update_contact: Object.freeze({
-      ext_id: "Paquet 0.6.2 : dans le corps JSON (ext_id). Le chemin, PUT /contacts/<identifier>, ne prend que identifier, encodé (encodeURIComponent).",
+      ext_id: Object.freeze({
+        forme: REFERENCE,
+        raison: "Paquet 0.6.2 : dans le corps JSON (ext_id). Le chemin, PUT /contacts/<identifier>, ne prend que identifier, encodé (encodeURIComponent).",
+      }),
     }),
   }),
   klaviyo: Object.freeze({
     createProfile: Object.freeze({
-      external_id: "Paquet 0.2.4 : dans le corps JSON (data.attributes.external_id). Le chemin est fixe, POST /profiles, avec une seule requête fixe (additional-fields[profile]).",
+      external_id: Object.freeze({
+        forme: REFERENCE,
+        raison: "Paquet 0.2.4 : dans le corps JSON (data.attributes.external_id). Le chemin est fixe, POST /profiles, avec une seule requête fixe (additional-fields[profile]).",
+      }),
     }),
   }),
   woocommerce: Object.freeze({
     update_order: Object.freeze({
-      transaction_id: "Paquet 0.5.2 : dans le corps JSON (transaction_id). Le chemin, PUT /wp-json/wc/v3/orders/<id>, ne prend que id, un entier pour le paquet, qui reste ici un identifiant.",
+      transaction_id: Object.freeze({
+        forme: REFERENCE,
+        raison: "Paquet 0.5.2 : dans le corps JSON (transaction_id). Le chemin, PUT /wp-json/wc/v3/orders/<id>, ne prend que id, un entier pour le paquet, qui reste ici un identifiant.",
+      }),
     }),
   }),
 });
 
-/**
- * La seule forme d'un identifiant hors du chemin, en texte : des lettres, des chiffres et « _ - . @ < > + », 255 au plus,
- * ce que portent un Message-ID, une adresse e-mail ou une référence. Jamais « / », « \ », « ? », « # », « % », « & » ni
- * blanc : la valeur est gardée chez l'éditeur, et un autre logiciel qui la relit pourrait la coller à un chemin ou à une
- * requête (une extension de paiement de la boutique relit transaction_id ; relecture du 13.12.2026).
- */
-const HORS_CHEMIN = /^[A-Za-z0-9_.@<>+-]{1,255}$/;
-
-/** Ce champ de cette action est-il hors du chemin ? Seulement des clés propres de la liste, jamais une du prototype. */
-function horsChemin(application: string, action: string, champ: string): boolean {
-  if (!Object.hasOwn(IDENTIFIANTS_HORS_CHEMIN, application)) return false;
+/** La forme de ce champ s'il est hors du chemin ; undefined sinon. Seulement des clés propres de la liste, jamais une du prototype. */
+function formeHorsChemin(application: string, action: string, champ: string): RegExp | undefined {
+  if (!Object.hasOwn(IDENTIFIANTS_HORS_CHEMIN, application)) return undefined;
   const actions = IDENTIFIANTS_HORS_CHEMIN[application];
-  return Object.hasOwn(actions, action) && Object.hasOwn(actions[action], champ);
+  if (!Object.hasOwn(actions, action)) return undefined;
+  const champs = actions[action];
+  return Object.hasOwn(champs, champ) ? champs[champ].forme : undefined;
 }
 
 /**
@@ -372,8 +394,8 @@ function horsChemin(application: string, action: string, champ: string): boolean
  * y deviendrait son texte (« ["../user"] »), et Brevo colle tel quel un identifiant déclaré en nombre. null passe : dans un
  * chemin, il ne s'écrit que « null ». Une liste d'identifiants écrite en un seul texte (Brevo, entity_ids, encodé dans la
  * requête) n'est pas relue. Vide, un identifiant facultatif ne part pas (Close : sans leadId, un nouveau lead) ; requis,
- * il est refusé. Un champ d'IDENTIFIANTS_HORS_CHEMIN a, en texte, sa propre forme (HORS_CHEMIN) ; vide, en nombre, en
- * tableau ou en objet, il suit la règle commune. Les essais vérifient, avec les options par défaut de chaque action, que
+ * il est refusé. Un champ d'IDENTIFIANTS_HORS_CHEMIN accepte en plus, en texte, sa propre forme (MESSAGE_ID ou
+ * REFERENCE) ; vide, en nombre, en tableau ou en objet, il suit la règle commune. Les essais vérifient, avec les options par défaut de chaque action, que
  * sa valeur part hors du chemin ; une nouvelle version d'intégration se relit contre cette liste. Dans tout champ, quel
  * que soit son nom, un texte « . » ou « .. » (blancs ôtés), seul ou dans une liste, est refusé : collé au chemin après
  * encodeURIComponent, il le remonterait (folk objectType, Brevo identifier). Un nom de
@@ -390,7 +412,8 @@ function arguments_(a: Action, nom: string, app: ApplicationCle, e: Record<strin
     if (app.modeles?.champ === k && !modelePermis(app, v)) throw new Error("model not allowed");
     if (CHAMP_ID.test(k) && v !== undefined && v !== null) {
       if (v === "" && !p.required) continue;
-      const valide = typeof v === "string" && horsChemin(app.id, nom, k) ? HORS_CHEMIN.test(v) : identifiant(v);
+      const forme = typeof v === "string" ? formeHorsChemin(app.id, nom, k) : undefined;
+      const valide = identifiant(v) || (forme !== undefined && forme.test(v as string));
       if (!valide) throw new Error(`champ ${k} : identifiant invalide`);
     }
     if (CHAMP_IDS.test(k) && Array.isArray(v) && !v.every(identifiant)) throw new Error(`champ ${k} : identifiant invalide`);
