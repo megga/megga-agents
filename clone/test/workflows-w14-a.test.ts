@@ -287,7 +287,8 @@ describe("rappel-rendez-vous", () => {
     const { jeton, titulaire } = await inscrire("w14-rappel@exemple.fr");
     for (const c of ["paul@exemple.fr", "lea@exemple.fr"]) await personne(titulaire, c, 1);
     await demain(titulaire, `${MOTIF} ${extraitUri({ rendez_vous: deux })}`);
-    await demain(titulaire, "Bilan de suivi, M. Rochat", 3_600_000);
+    // Une minute après le premier : une heure le poussait au surlendemain passé 23 h (heure du titulaire).
+    await demain(titulaire, "Bilan de suivi, M. Rochat", 60_000);
     // Un rendez-vous d'après-demain n'est pas lu.
     await demain(titulaire, "Après-demain", 86_400_000 * 1.5);
     const r = await lancer(titulaire, ID, ENTREE);
