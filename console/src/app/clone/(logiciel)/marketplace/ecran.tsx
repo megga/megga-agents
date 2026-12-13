@@ -69,7 +69,7 @@ function Tuile({ id, grande = false, fiche = false }: { id: string; grande?: boo
   const taille = fiche
     ? "mb-2.5 size-20 rounded-[22px]"
     : grande
-      ? `size-[72px] rounded-2xl @min-[1101px]:group-data-[avec-fiche]/page:size-14 @max-[700px]:size-14`
+      ? `size-[72px] rounded-2xl @min-[1100px]:group-data-[avec-fiche]/page:size-14 @max-[700px]:size-14`
       : `size-14 rounded-2xl @max-[700px]:size-12 @max-[700px]:rounded-[14px]`;
   return (
     <span
@@ -120,6 +120,9 @@ export function EcranMarketplace() {
   const [couvre, setCouvre] = useState(false);
   // La dernière demande, gardée pour que la fenêtre ne se vide pas pendant qu'elle se referme.
   const [montree, setMontree] = useState<FicheMarketplace | null>(null);
+  // Un ajout parti sans réponse claire : pas de second envoi depuis cette fenêtre.
+  const [douteux, setDouteux] = useState(false);
+  const recherche = useRef<HTMLInputElement>(null);
   const lue = agents !== null;
 
   // La liste des agents pas encore lue (ou en panne) : relue, « Ajouter » attend qu'elle arrive.
@@ -145,22 +148,29 @@ export function EcranMarketplace() {
     if (!X) return;
     const el = fiche.current;
     el?.focus({ preventScroll: true });
-    const mesurer = () => setCouvre(!!el && getComputedStyle(el).position === "absolute");
+    // Seule la fiche qui couvre toute la largeur (téléphone) rend la page inerte ; en surimpression à droite, la page reste
+    // utilisable (une autre carte change la fiche).
+    const mesurer = () => setCouvre(!!el && !!el.parentElement && el.offsetWidth >= el.parentElement.clientWidth - 1);
     mesurer();
     window.addEventListener("resize", mesurer);
     return () => window.removeEventListener("resize", mesurer);
   }, [X]);
 
-  // Le spécialiste demandé est entré dans l'équipe (la liste relue après un délai dépassé le montre) : la fenêtre se ferme,
-  // et un second clic ne le crée pas deux fois.
-  const fenetreOuverte = !!demande && !pris.has(demande.id);
+  // Le spécialiste demandé est entré dans l'équipe (la liste relue après un délai dépassé le montre) : la demande tombe, et la
+  // fenêtre ne se rouvre pas si l'agent est supprimé plus tard (un état ajusté pendant le rendu, sans effet).
+  if (demande && pris.has(demande.id)) {
+    setDemande(null);
+    setSouci(null);
+    setDouteux(false);
+  }
 
   /** Fermer la fiche et rendre le focus au bouton qui l'a ouverte. */
   const fermerFiche = () => {
     const id = ouverte;
     setOuverte(null);
     setCouvre(false);
-    if (id) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-voir="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }));
+    // La carte d'origine a pu disparaître (recherche, puce) : le focus va alors au champ de recherche.
+    if (id) requestAnimationFrame(() => (document.querySelector<HTMLElement>(`[data-voir="${CSS.escape(id)}"]`) ?? recherche.current)?.focus({ preventScroll: true }));
   };
 
   const ajouter = (f: FicheMarketplace) => {
@@ -169,13 +179,14 @@ export function EcranMarketplace() {
       return;
     }
     setSouci(null);
+    setDouteux(false);
     setMontree(f);
     setDemande(f);
   };
   const ouvrir = (id: number) => ouvrirFiche(id);
   const confirmer = async () => {
     const d = demande;
-    if (!d || envoi || !lue || pris.has(d.id)) return;
+    if (!d || envoi || douteux || !lue || pris.has(d.id)) return;
     setEnvoi(true);
     setSouci(null);
     try {
@@ -183,6 +194,12 @@ export function EcranMarketplace() {
       const r = await creer({ prenom: d.nom, specialite: { catalogue: d.id }, image });
       if (!r.ok) {
         setSouci(r.erreur);
+        // Hors d'un champ refusé (délai dépassé, panne), l'agent a pu naître quand même : la liste est relue, et « Ajouter »
+        // reste éteint dans cette fenêtre ; s'il est né, la relecture ferme la demande.
+        if (!r.champ) {
+          setDouteux(true);
+          await relire();
+        }
         return;
       }
       setDemande(null);
@@ -200,11 +217,11 @@ export function EcranMarketplace() {
         inert={couvre || undefined}
         className={`group/page mx-auto flex min-h-0 w-full max-w-[1080px] min-w-0 flex-1 flex-col gap-[18px] px-10 pt-8 @max-[700px]:gap-3 @max-[700px]:px-4 @max-[700px]:pt-1`}
       >
-        <div className={`flex flex-none items-center gap-4 @min-[1101px]:group-data-[avec-fiche]/page:flex-wrap @max-[700px]:flex-wrap @min-[701px]:mb-0.5`}>
+        <div className={`flex flex-none items-center gap-4 @min-[1100px]:group-data-[avec-fiche]/page:flex-wrap @max-[700px]:flex-wrap @min-[701px]:mb-0.5`}>
           <h1 className={`m-0 text-[28px] leading-[35px] font-medium tracking-[-0.84px] text-c-texte @max-[700px]:text-[24px] @max-[700px]:leading-[30px]`}>{T.titre}</h1>
           <span className="text-[14px] text-c-texte-3">{T.compte(FICHES.length)}</span>
           <label
-            className={`ml-auto flex h-11 w-[320px] items-center gap-2.5 rounded-full bg-c-carte px-4 text-c-texte-2 outline-offset-2 outline-c-texte has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-solid @min-[1101px]:group-data-[avec-fiche]/page:ml-0 @min-[1101px]:group-data-[avec-fiche]/page:w-full @min-[701px]:-my-[4.5px] @max-[700px]:m-0 @max-[700px]:w-full`}
+            className={`ml-auto flex h-11 w-[320px] items-center gap-2.5 rounded-full bg-c-carte px-4 text-c-texte-2 outline-offset-2 outline-c-texte has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-solid @min-[1100px]:group-data-[avec-fiche]/page:ml-0 @min-[1100px]:group-data-[avec-fiche]/page:w-full @min-[701px]:-my-[4.5px] @max-[700px]:m-0 @max-[700px]:w-full`}
           >
             <svg width="18" height="18" viewBox="-64 -64 640 640" aria-hidden="true" className="block flex-none">
               <path
@@ -217,6 +234,7 @@ export function EcranMarketplace() {
               autoComplete="off"
               placeholder={T.chercher}
               aria-label={T.chercher}
+              ref={recherche}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               className="min-w-0 flex-1 border-0 bg-transparent text-[14.5px] text-c-texte outline-none placeholder:text-c-texte-3"
@@ -253,7 +271,7 @@ export function EcranMarketplace() {
                       <div
                         key={f.id}
                         data-on={on ? "" : undefined}
-                        className={`group/carte relative flex min-w-0 gap-4 rounded-[20px] p-5 transition-[filter] duration-200 hover:brightness-[1.07] data-[on]:brightness-[1.14] @min-[1101px]:group-data-[avec-fiche]/page:flex-col @max-[700px]:gap-3 @max-[700px]:p-3.5`}
+                        className={`group/carte relative flex min-w-0 gap-4 rounded-[20px] p-5 transition-[filter] duration-200 hover:brightness-[1.07] data-[on]:brightness-[1.14] @min-[1100px]:group-data-[avec-fiche]/page:flex-col @max-[700px]:gap-3 @max-[700px]:p-3.5`}
                         style={{ background: `color-mix(in srgb, ${couleurDomaine(domaineDe(f.id))} var(--c-mix-fort), var(--c-carte))` }}
                       >
                         <button type="button" data-voir={f.id} aria-label={T.voir(f.nom)} onClick={() => voir(f)} className="absolute inset-0 cursor-pointer rounded-[inherit] border-0 bg-transparent p-0" />
@@ -387,7 +405,7 @@ export function EcranMarketplace() {
         </aside>
       )}
 
-      <Fenetre ouvert={fenetreOuverte} fermer={() => !envoi && setDemande(null)} titre={montree ? questionAjout(montree.nom) : ""}>
+      <Fenetre ouvert={!!demande} fermer={() => !envoi && setDemande(null)} titre={montree ? questionAjout(montree.nom) : ""}>
         {montree && icone(montree.id) && (
           // eslint-disable-next-line @next/next/no-img-element -- une image fixe, petite, déjà à sa taille
           <img src={icone(montree.id)} alt="" width={64} height={64} className="order-first size-16 object-contain" />
@@ -401,7 +419,7 @@ export function EcranMarketplace() {
           <button type="button" onClick={() => setDemande(null)} disabled={envoi} className={BOUTON2_FEN}>
             {T.annuler}
           </button>
-          <button type="button" onClick={() => void confirmer()} disabled={envoi} className={BOUTON}>
+          <button type="button" onClick={() => void confirmer()} disabled={envoi || douteux} className={BOUTON}>
             {T.ajouter}
           </button>
         </ActionsFenetre>

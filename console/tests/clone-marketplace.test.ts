@@ -77,6 +77,8 @@ describe("l'ajout", () => {
     expect(questionAjout("Gardien de marque")).toBe("Ajouter gardien de marque à votre équipe\u00A0?");
     expect(questionAjout("LinkedIn")).toBe("Ajouter LinkedIn à votre équipe\u00A0?");
     expect(questionAjout("CV sur mesure")).toBe("Ajouter CV sur mesure à votre équipe\u00A0?");
+    expect(questionAjout("Instagram")).toBe("Ajouter Instagram à votre équipe\u00A0?");
+    expect(questionAjout("Apple Vision Pro")).toBe("Ajouter Apple Vision Pro à votre équipe\u00A0?");
   });
 
   it("prend le nom du métier pour prénom, sauf les trois noms que la règle du prénom refuse", () => {

@@ -42,11 +42,14 @@ export function fichesVisibles(domaine: string, q: string): FicheMarketplace[] {
 
 /**
  * La question de la confirmation (la planche) : « Ajouter gardien de marque à votre équipe ? ». La planche met la première
- * lettre en minuscule ; un premier mot qui porte une autre majuscule (« LinkedIn », « CV », « IA ») garde la sienne.
+ * lettre en minuscule ; un nom propre (« Instagram ») ou un premier mot qui porte une autre majuscule (« LinkedIn », « CV »)
+ * garde la sienne.
  */
+/** Les premiers mots du catalogue qui sont des noms propres : la question garde leur majuscule. */
+const NOMS_PROPRES = new Set(["Apple", "Instagram", "Reddit", "X", "Xiaohongshu"]);
 export function questionAjout(nom: string): string {
   const premier = nom.split(/\s/)[0] ?? "";
-  const garder = /\p{Lu}/u.test(premier.slice(1));
+  const garder = NOMS_PROPRES.has(premier) || /\p{Lu}/u.test(premier.slice(1));
   return `Ajouter ${garder ? nom : nom.charAt(0).toLowerCase() + nom.slice(1)} à votre équipe\u00A0?`;
 }
 
