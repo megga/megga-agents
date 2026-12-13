@@ -149,9 +149,9 @@ Chaque lot a sa branche, sa PR, une relecture du code à l'aveugle, et une relec
 
 ### Bloc R, les rattachements des 44 existants (donnée seule)
 
-Rattacher les workflows existants aux spécialistes qui auraient dû les avoir. Fait le 13.12.2026, PR 480 : 89 liens sur 20 workflows, pour 39 spécialistes, listés en annexe B. Une règle : un spécialiste s'ajoute en fin de liste, jamais en tête, parce que le clone lance la copie du premier (`clone/commun/workflows.ts:951`). Aucun code. À relire par Julien, parce que ces liens décident de ce que chaque agent propose.
+Rattacher les workflows existants aux spécialistes qui auraient dû les avoir. Fait le 13.12.2026, PR 480 : 88 liens sur 20 workflows, pour 39 spécialistes, listés en annexe B. Une règle : un spécialiste s'ajoute en fin de liste, jamais en tête, parce que le clone lance la copie du premier (`clone/commun/workflows.ts:951`). Aucun code. À relire par Julien, parce que ces liens décident de ce que chaque agent propose.
 
-Une limite, à garder en tête pour le rattachement final : 68 des 89 liens portent sur des workflows que le titulaire seul lance. Un agent spécialisé ne se les voit jamais offrir (`clone/src/titulaire/workflows.ts:2431`) ; le lien range le workflow sous son métier, sans rien ouvrir à l'exécution. Seuls les workflows offerts aux agents changent ce qu'un spécialiste sait faire seul.
+Une limite, à garder en tête pour le rattachement final : 77 des 88 liens portent sur des workflows que le titulaire seul lance. Un agent spécialisé ne se les voit jamais offrir (`clone/src/titulaire/workflows.ts:2431`) ; le lien range le workflow sous son métier, sans rien ouvrir à l'exécution. Seuls les workflows offerts aux agents changent ce qu'un spécialiste sait faire seul : onze liens ici. Des seize spécialistes nouvellement couverts, deux y gagnent une action (`resume-tailor`, `testing-workflow-optimizer`). Le compte « 210 sur 283 » dit donc où un workflow est rangé, pas ce qu'un agent sait lancer ; le compte utile est celui des workflows offerts aux agents, 90.
 
 ### Bloc S, le socle
 
@@ -275,6 +275,7 @@ Rien n'est dit terminé sans sa checklist cochée dans la PR, et sa ligne coché
 - [ ] Relecture de sécurité faite si une lecture, une écriture ou une table du sas a changé.
 - [ ] Rattaché aux spécialistes de l'annexe C, ajoutés en fin de liste ; `specialistes.json` régénéré.
 - [ ] Offert aux agents ou lancé par le titulaire, comme le plan le dit.
+- [ ] S'il rédige et qu'il est offert aux agents : aucun spécialiste rattaché n'a un garde-fou que sa consigne contredit.
 - [ ] Rejoué sur un compte d'essai réel, avec chaque application de la famille déjà relevée.
 - [ ] Ses lancements et leur issue se lisent dans `mesures_workflows` (après S9).
 - [ ] Son nom et sa description sont relus par Julien.
@@ -346,7 +347,7 @@ Faits dans la PR 480. Chaque lien a été jugé sur la définition du spécialis
 | `synthese-demandes` | les quatre mêmes, et support-support-responder |
 | `point-avancement` | product-manager, product-sprint-prioritizer, project-management-studio-producer, specialized-chief-of-staff |
 | `relancer-prospect` | sales-outreach, legal-client-intake, loan-officer-assistant |
-| `repondre-prospect` | sales-outreach, legal-client-intake |
+| `repondre-prospect` | sales-outreach |
 | `revue-pipeline` | sales-coach, sales-outreach |
 | `tableau-publicite-semaine` | paid-media-programmatic-buyer, paid-media-search-query-analyst, paid-media-tracking-specialist |
 | `alerte-budget-publicite` | paid-media-programmatic-buyer |
@@ -356,7 +357,7 @@ Faits dans la PR 480. Chaque lien a été jugé sur la définition du spécialis
 | `resultats-campagnes` | sales-outreach |
 | `synthese-enquete` | legal-client-intake |
 
-Écartés, parce que la définition du spécialiste ne parle pas de ce travail : les trois workflows de ticket technique pour identity-graph-operator et specialized-model-qa ; les deux workflows de prospect pour real-estate-buyer-seller ; `point-mensuel` pour finance-tax-strategist ; `alerte-budget-publicite` pour paid-media-search-query-analyst et paid-media-tracking-specialist ; `resume-page` et `rediger-document` pour hr-onboarding ; `point-avancement` pour project-management-jira-workflow-steward ; `resultats-campagnes` pour customer-success-manager ; `taches-compte-rendu` pour design-ui-designer et design-ui-finish-gate-reviewer. Le rattachement final les reprend avec les workflows nouveaux.
+Écartés, parce que la définition du spécialiste ne parle pas de ce travail : les trois workflows de ticket technique pour identity-graph-operator et specialized-model-qa ; les deux workflows de prospect pour real-estate-buyer-seller ; `point-mensuel` pour finance-tax-strategist ; `alerte-budget-publicite` pour paid-media-search-query-analyst et paid-media-tracking-specialist ; `resume-page` et `rediger-document` pour hr-onboarding ; `point-avancement` pour project-management-jira-workflow-steward ; `resultats-campagnes` pour customer-success-manager ; `taches-compte-rendu` pour design-ui-designer et design-ui-finish-gate-reviewer. `repondre-prospect` pour legal-client-intake est écarté pour une autre raison, trouvée à la relecture : la rédaction d'un workflow part sans les garde-fous du spécialiste qui le lance (`CONSIGNE_REDACTION` seule, `clone/src/titulaire/workflows.ts:95`), et celle-ci répond aux questions du prospect, ce que le garde-fou juridique interdit. Le rattachement final reprend tous ces liens avec les workflows nouveaux.
 
 ## Annexe C. Les 42 workflows
 
@@ -419,6 +420,7 @@ Faits dans la PR 480. Chaque lien a été jugé sur la définition du spécialis
 | Une pièce ne part que dans un mail | en-tête de `workflows.ts` | publier une image, classer un document reçu | hors plan ; à rouvrir avec Instagram |
 | Les cellules d'un tableur ont une règle par application | `CELLULES`, `gestes.ts:247` | chaque tableur ajouté demande du code | passe en donnée dans S2a |
 | `modifier_evenement` et `repondre_invitation` hors des outils d'un workflow | `OUTILS_WORKFLOW` | déplacer ou décliner un rendez-vous | à ouvrir dans E, avec relecture de sécurité |
+| La rédaction d'un workflow ne porte pas les garde-fous du spécialiste qui le lance | `CONSIGNE_REDACTION`, `clone/src/titulaire/workflows.ts:95` | un workflow qui rédige, offert à un spécialiste sous garde-fou (juridique, santé, finance) | à traiter avant W14 : la rédaction reçoit les garde-fous du lanceur, ou le chargement refuse ce couple |
 | Ni attente datée ni workflow imbriqué | en-tête de `workflows.ts` | une suite de relances à J+7 puis J+15 | reste aux routines |
 
 ## Annexe E. Le suivi
