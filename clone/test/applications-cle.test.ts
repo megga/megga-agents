@@ -405,7 +405,9 @@ describe("le Worker d'applications", () => {
     // enverrait DELETE /v3/contacts/lists/5. Refusé, rien n'arrive chez l'éditeur.
     const BREVO = { secret_text: "xkeysib-cle-essai-brevo1" };
     const brevo = (action: string, args: Json) => worker().executer({ application: "brevo", action, cle: BREVO, arguments: args });
-    for (const template_id of ["1/../../../contacts/lists/5", 1.5, [42]])
+    // Un nombre n'est un identifiant qu'entier sûr, positif ou nul : « 1e-7 », « 5e-324 » et « -5 » ont aussi la forme
+    // d'un identifiant une fois écrits, et 2^53 n'est plus exact en JSON (seconde relecture du 13.12.2026).
+    for (const template_id of ["1/../../../contacts/lists/5", 1.5, [42], 1e-7, 5e-324, -5, 2 ** 53])
       expect(await brevo("delete_email_template", { template_id }), JSON.stringify(template_id)).toEqual({ texte: "champ template_id : identifiant invalide", erreur: true });
     expect((await journal()).some((x) => x.hote === "api.brevo.com")).toBe(false);
     // Un nombre ordinaire passe, au chemin attendu.
@@ -432,6 +434,39 @@ describe("le Worker d'applications", () => {
     const f = await worker().executer({ application: "folk", action: "get_person_ai", cle: { secret_text: "folk_cle-essai-1" }, arguments: { personId: "per_55175e86-0b6c-4c8f-9f71-2b1a3c4d5e6f" } });
     expect(f.texte).not.toContain("identifiant invalide");
     expect((await journal()).some((x) => x.hote === "api.folk.app" && x.chemin.includes("per_55175e86-0b6c-4c8f-9f71-2b1a3c4d5e6f"))).toBe(true);
+  });
+
+  it("une clé « __proto__ » dans les arguments ne pose aucun champ hérité : seuls les champs propres de l'action sont lus (seconde relecture du 13.12.2026)", async () => {
+    // Lu par JSON.parse, « __proto__ » est un champ propre des arguments. Recopié, il changerait le prototype des arguments
+    // relus : l'intégration y lirait un workspaceId hérité, jamais contrôlé (« ../../workspaces/autre# »).
+    const args = JSON.parse('{"__proto__":{"workspaceId":"../../workspaces/autre#","projectId":"p1"},"userIds":["u1"]}');
+    expect(Object.hasOwn(args, "__proto__")).toBe(true);
+    await worker().executer({ application: "clockify", action: "clockify_assign_project_users", cle: { secret_text: "CleEssaiClockify1" }, arguments: args });
+    const chemins = (await journal()).filter((x) => x.hote === "api.clockify.me").map((x) => x.chemin);
+    expect(chemins.filter((c) => c.includes("autre") || !c.startsWith("/api/v1/workspaces/"))).toEqual([]);
+  });
+
+  it("un texte « . » ou « .. », blancs ôtés, est refusé dans tout champ, liste comprise : encodé, il remonterait le chemin (seconde relecture du 13.12.2026)", async () => {
+    // folk colle objectType au chemin, blancs ôtés et encodé : « .. » y reste « .. », et DELETE /v1/groups/grp_x/../grp_victime
+    // effacerait le groupe grp_victime.
+    const FOLK = { secret_text: "folk_cle-essai-1" };
+    const folk = (action: string, args: Json) => worker().executer({ application: "folk", action, cle: FOLK, arguments: args });
+    for (const objectType of ["..", " .. ", ".", "\t.\n"])
+      expect(await folk("delete_group_object", { groupId: "grp_x", objectType, objectId: "grp_victime" }), JSON.stringify(objectType)).toEqual({ texte: "champ objectType : valeur invalide", erreur: true });
+    expect(await folk("create_person_ai", { firstName: "Ada", companyNames: ["Atelier", ".."] })).toEqual({ texte: "champ companyNames : valeur invalide", erreur: true });
+    expect((await journal()).some((x) => x.hote === "api.folk.app")).toBe(false);
+
+    // Brevo colle identifier au chemin, encodé : « .. » enverrait DELETE /v3/, « . » DELETE /v3/contacts/.
+    const BREVO = { secret_text: "xkeysib-cle-essai-brevo1" };
+    const brevo = (action: string, args: Json) => worker().executer({ application: "brevo", action, cle: BREVO, arguments: args });
+    for (const identifier of [".", ".."]) {
+      expect(await brevo("delete_contact", { identifier }), identifier).toEqual({ texte: "champ identifier : valeur invalide", erreur: true });
+      expect(await brevo("get_contact_campaign_stats", { identifier }), identifier).toEqual({ texte: "champ identifier : valeur invalide", erreur: true });
+    }
+    expect((await journal()).some((x) => x.hote === "api.brevo.com")).toBe(false);
+    // Une adresse e-mail ordinaire passe, au chemin attendu.
+    await brevo("delete_contact", { identifier: "ada@exemple.fr" });
+    expect((await journal()).filter((x) => x.hote === "api.brevo.com").map((x) => `${x.methode} ${x.chemin}`)).toEqual(["DELETE /v3/contacts/ada%40exemple.fr"]);
   });
 });
 

@@ -309,16 +309,29 @@ const IDENTIFIANT = /^[A-Za-z0-9_-]+$/;
 /** Un champ d'identifiant : « id », « …_id », ou en camelCase « …Id » (workspaceId) ; au pluriel, une liste d'identifiants. */
 const CHAMP_ID = /^id$|_id$|[a-z0-9]Id$/;
 const CHAMP_IDS = /^ids$|_ids$|[a-z0-9]Ids$/;
-/** Un identifiant : un texte qui en a la forme, ou un nombre fini qui l'a une fois écrit (« 42 », jamais « 1.5 » ni « 1e+21 »). */
-const identifiant = (v: unknown) => (typeof v === "string" && IDENTIFIANT.test(v)) || (typeof v === "number" && Number.isFinite(v) && IDENTIFIANT.test(String(v)));
+/**
+ * Un identifiant : un texte qui en a la forme, ou un entier sûr, positif ou nul (« 42 », jamais « 1.5 », « 1e-7 », « -5 »,
+ * ni au-delà de 2^53 - 1, que JSON ne garde plus exact).
+ */
+const identifiant = (v: unknown) => (typeof v === "string" && IDENTIFIANT.test(v)) || (typeof v === "number" && Number.isSafeInteger(v) && v >= 0);
+/**
+ * Un texte qui, collé dans un chemin, en remonterait : « . » ou « .. », blancs ôtés (folk ôte les blancs avant de l'y
+ * coller). encodeURIComponent les laisse tels quels.
+ */
+const remonte = (v: unknown) => typeof v === "string" && (v.trim() === "." || v.trim() === "..");
 
 /**
- * Les arguments relus avant l'appel : seulement les champs déclarés, le JSON lu. Un identifiant (champ « id », « …_id » ou
- * « …Id », et chaque élément d'une liste « ids », « …_ids » ou « …Ids ») n'a que des lettres, des chiffres, « _ » et « - » :
- * certaines actions le collent dans le chemin sans l'encoder (notion_query_database, Clockify), et « ../comments# » y
- * changerait la requête. Quel que soit le type déclaré du champ : un tableau y deviendrait son texte (« ["../user"] »), et
- * Brevo colle tel quel un identifiant déclaré en nombre ; seuls un texte ou un nombre passent (relecture du 13.12.2026).
- * Vide, un identifiant facultatif ne part pas (Close : sans leadId, un nouveau lead) ; requis, il est refusé. Un nom de
+ * Les arguments relus avant l'appel : seulement les champs déclarés par l'action elle-même (jamais un nom hérité : un champ
+ * « __proto__ » changerait le prototype des arguments relus, et l'intégration y lirait des champs jamais contrôlés), le
+ * JSON lu. Un identifiant (champ « id », « …_id » ou « …Id », et chaque élément d'une liste « ids », « …_ids » ou « …Ids »)
+ * n'a que des lettres, des chiffres, « _ » et « - » : certaines actions le collent dans le chemin sans l'encoder
+ * (notion_query_database, Clockify), et « ../comments# » y changerait la requête. Quel que soit le type déclaré du champ,
+ * un identifiant donné est un texte de cette forme ou un entier sûr, positif ou nul (relecture du 13.12.2026) : un tableau
+ * y deviendrait son texte (« ["../user"] »), et Brevo colle tel quel un identifiant déclaré en nombre. null passe : dans un
+ * chemin, il ne s'écrit que « null ». Une liste d'identifiants écrite en un seul texte (Brevo, entity_ids, encodé dans la
+ * requête) n'est pas relue. Vide, un identifiant facultatif ne part pas (Close : sans leadId, un nouveau lead) ; requis,
+ * il est refusé. Dans tout champ, quel que soit son nom, un texte « . » ou « .. » (blancs ôtés), seul ou dans une liste,
+ * est refusé : collé au chemin après encodeURIComponent, il le remonterait (folk objectType, Brevo identifier). Un nom de
  * modèle libre (ApplicationCle.modeles, Odoo) n'est jamais un modèle qui garde des secrets ou la configuration du serveur,
  * quelle que soit l'action.
  */
@@ -326,6 +339,7 @@ function arguments_(a: Action, app: ApplicationCle, e: Record<string, unknown>):
   const props = a.props ?? {};
   const r: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(e)) {
+    if (!Object.hasOwn(props, k)) continue;
     const p = props[k];
     if (!p) continue;
     if (app.modeles?.champ === k && !modelePermis(app, v)) throw new Error("model not allowed");
@@ -341,6 +355,8 @@ function arguments_(a: Action, app: ApplicationCle, e: Record<string, unknown>):
         throw new Error(`champ ${k} : JSON illisible`);
       }
     } else r[k] = v;
+    const x = r[k];
+    if (remonte(x) || (Array.isArray(x) && x.some(remonte))) throw new Error(`champ ${k} : valeur invalide`);
   }
   return r;
 }
