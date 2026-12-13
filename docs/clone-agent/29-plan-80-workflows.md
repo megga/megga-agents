@@ -120,7 +120,7 @@ Le Worker du clone n'a ni R2 ni KV, et le plan n'en demande pas.
 
 ### L'état d'un workflow en pause
 
-- Un graphe qui change de version fait échouer ses pauses et ferme leurs propositions : c'est déjà le cas, et le plan le dit pour les 23 workflows de S1 et pour chaque workflow du bloc E.
+- Un graphe qui change de version fait échouer ses pauses et ferme leurs propositions : c'est déjà le cas, et le plan le dit pour les 23 workflows de S1. Le bloc E n'a monté aucune version : ses quatre workflows gardent leurs étapes aux mêmes rangs, et une pause écrite avec l'ancien graphe reprend sur le nouveau (essais dans `clone/test/workflows-e.test.ts`).
 - L'empreinte de la correspondance retenue pour chaque geste entre dans l'état au lancement. Une empreinte différente à la reprise donne un échec de motif `gestes_changes`. L'état est du JSON chiffré : aucune migration.
 - L'instance envoie l'empreinte des tables partagées à chaque appel du relais, qui refuse si elle diffère.
 - L'ancien champ `application` de l'état reste lu, pour les quatre workflows du CRM en pause au moment du déploiement de S1.
@@ -196,7 +196,11 @@ Ce que N1 a trouvé en lisant les paquets (13.12.2026), et qui corrige le tablea
 
 ### Bloc E, les 44 existants enrichis
 
-Des entrées facultatives et des variantes, dans les limites du format : `relancer-impaye` (la facture jointe, un niveau de relance, un rappel dans l'agenda), `repondre-prospect` (une branche qui crée l'affaire), `rediger-post` et `brouillon-campagne` (éléments, ton, langue), `rapport-positions` (période calculée), `taches-compte-rendu` (échéance, vingt tâches au lieu de dix), `compte-rendu` (copie dans un canal), `fixer-rendez-vous` (une réunion en visio), `accueil-salarie` (une tâche par étape). Chaque workflow touché monte de version, et ses pauses échouent : à déployer aux heures creuses. Après S1. 6 à 9 heures.
+Des entrées facultatives et des variantes, dans les limites du format : `relancer-impaye` (la facture jointe, un niveau de relance, un rappel dans l'agenda), `repondre-prospect` (une branche qui crée l'affaire), `rediger-post` et `brouillon-campagne` (éléments, ton, langue), `rapport-positions` (période calculée), `taches-compte-rendu` (échéance, vingt tâches au lieu de dix), `compte-rendu` (copie dans un canal), `fixer-rendez-vous` (une réunion en visio), `accueil-salarie` (une tâche par étape). Un workflow touché monte de version quand une pause en cours ne reprendrait pas sans risque, et ses pauses échouent alors : à déployer aux heures creuses. Après S1. 6 à 9 heures.
+
+Fait le 13.12.2026, PR à suivre. Quatre workflows enrichis, chacun à sa version d'avant : `relancer-impaye` (le niveau, de 1 à 3, dans la consigne ; jusqu'à trois documents joints au mail ; un rappel proposé dans l'agenda après le mail, s'il est demandé), `rediger-post` et `brouillon-campagne` (éléments, ton et langue, dans la consigne de rédaction seule), `taches-compte-rendu` (vingt tâches). La version est gardée parce que les étapes d'avant restent aux mêmes rangs, que les nouvelles viennent après la dernière, et qu'un champ absent garde l'ancien comportement : aucune pause n'échoue au déploiement.
+
+Sortis, faute d'un geste ou du format : la branche de `repondre-prospect` (`crm__creer_affaire` n'existe pas, W16) ; la copie de `compte-rendu` dans un canal (`messagerie_equipe` n'a qu'une lecture) ; la visio de `fixer-rendez-vous` (`creer_evenement` n'a ni lien ni salle) ; l'échéance de `taches-compte-rendu` (`gestion_projet__creer_tache` n'a que titre, description et équipe ; une échéance écrite passe déjà dans la description) ; la tâche par étape d'`accueil-salarie` (facultative, elle demanderait une boucle dans une condition, que le format refuse ; requise, elle changerait l'ancien comportement) ; la période de `rapport-positions` (un calcul qui lit l'entrée échoue quand elle manque, et sa date ne compte plus comme une valeur de MEGGA : la lecture partirait en proposition). Deux limites acceptées dans `relancer-impaye` : une branche n'a qu'un prédicat, donc le rappel reste proposé quand le mail est refusé ; un début de rappel sans fin fait échouer le rappel seul, après le mail. Les deux points de l'annexe D rangés dans E (`modifier_evenement` et `repondre_invitation`, les garde-fous de l'extraction) touchent l'interprète : ils restent ouverts.
 
 ### Bloc G, Google par l'adresse
 
@@ -457,7 +461,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] S8, les Workers des applications à clé (PR 490)
 - [ ] N1, les lectures des applications à clé (PR 496 ; reste : comptes d'essai, relevés, ouverture en essai, mesures)
 - [x] W14, les métiers (PR 495)
-- [ ] E, les 44 existants enrichis
+- [x] E, les 44 existants enrichis (PR à suivre ; six variantes sorties, bloc E)
 - [ ] S2a, les tables par application
 - [ ] S2b, les formes d'identifiants
 - [ ] S2c, les comportements
