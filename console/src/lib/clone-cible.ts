@@ -58,10 +58,11 @@ export function useCible(ecran: string, recevoir: (id: string) => void): void {
 /**
  * Le résultat choisi ressort un instant à l'écran où il mène (la planche Recherche, `eclater`) : la ligne vient au milieu de la
  * vue, puis prend une teinte de l'accent qui s'efface. L'élément est cherché par `trouver` toutes les 60 ms, 40 fois au plus
- * (l'écran peut l'afficher un peu après la cible). Rend de quoi l'arrêter.
+ * (l'écran peut l'afficher un peu après la cible). Rend de quoi l'arrêter, animation comprise.
  */
 export function eclater(trouver: () => HTMLElement | null | undefined, attente = 80): () => void {
   let t: ReturnType<typeof setTimeout> | undefined;
+  let anim: Animation | undefined;
   let n = 0;
   const essai = () => {
     const el = trouver();
@@ -75,12 +76,15 @@ export function eclater(trouver: () => HTMLElement | null | undefined, attente =
       const accent = getComputedStyle(document.documentElement).getPropertyValue("--c-accent").trim() || "#05379A";
       const teinte = `color-mix(in srgb, ${accent} 18%, transparent)`;
       const fond = getComputedStyle(el).backgroundColor || "transparent";
-      el.animate?.(
+      anim = el.animate?.(
         [{ backgroundColor: fond }, { backgroundColor: teinte, offset: 0.18 }, { backgroundColor: teinte, offset: 0.6 }, { backgroundColor: fond }],
         { duration: 1800, easing: "ease-in-out" },
       );
     }, calme ? 60 : 340);
   };
   t = setTimeout(essai, attente);
-  return () => clearTimeout(t);
+  return () => {
+    clearTimeout(t);
+    anim?.cancel();
+  };
 }

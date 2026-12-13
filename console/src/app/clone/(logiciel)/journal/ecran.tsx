@@ -65,24 +65,38 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
   const racine = useRef<HTMLDivElement>(null);
   // Les tâches de ces lignes, pour « Prévu » : « Voir » n'y paraît que si une ligne de la tâche est ici.
   useEffect(() => publier(new Set(lignes.flatMap((l) => tacheDe(l.tache) ?? []))), [lignes, publier]);
+  const relire = useCallback(async () => {
+    const l = await lireJson<LigneJournal[]>("/api/clone/journal");
+    if (l) setLignes(l);
+  }, []);
+  // Une demande (« Voir » d'une routine, ou une ligne choisie dans la recherche) est servie une fois. Une ligne de la recherche
+  // absente (arrivée depuis le chargement) fait relire le journal une fois, puis la demande est servie ou oubliée.
+  const servie = useRef(0);
+  const relue = useRef(0);
   useEffect(() => {
-    if (!cible) return;
+    if (!cible || servie.current === cible.n) return;
     // Comparées une à une : l'identifiant n'entre jamais dans un sélecteur.
     const toutes = [...(racine.current?.querySelectorAll("details") ?? [])];
     const visees = toutes.filter((d) => ("tache" in cible ? d.parentElement?.dataset.tache === cible.tache : d.parentElement?.dataset.testid === `journal-${cible.ligne}`));
-    if (!visees.length) return;
+    if (!visees.length) {
+      if ("ligne" in cible && relue.current !== cible.n) {
+        relue.current = cible.n;
+        void relire();
+      } else servie.current = cible.n;
+      return;
+    }
+    servie.current = cible.n;
     for (const d of toutes) d.open = visees.includes(d);
     const premier = visees[0].querySelector<HTMLElement>("summary");
     if (!premier) return;
     premier.focus({ preventScroll: true });
     // Une ligne choisie dans la recherche ressort, comme la planche ; celles d'une routine (« Voir ») viennent seulement au milieu.
-    if ("ligne" in cible) return eclater(() => visees[0].parentElement, 160);
+    if ("ligne" in cible) {
+      eclater(() => visees[0].parentElement, 160);
+      return;
+    }
     premier.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  }, [cible]);
-  const relire = useCallback(async () => {
-    const l = await lireJson<LigneJournal[]>("/api/clone/journal");
-    if (l) setLignes(l);
-  }, []);
+  }, [cible, lignes, relire]);
   // Un mail dans sa fenêtre : le journal se relit quand il part, pour dire Validé (ou Échec).
   const prochain = Math.min(...lignes.flatMap((l) => (l.sortie?.etat === "en_attente" && l.sortie.part ? [Date.parse(l.sortie.part)] : [])));
   useEffect(() => {

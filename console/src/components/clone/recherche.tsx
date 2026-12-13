@@ -62,14 +62,17 @@ type Aller =
   | { vers: "recente"; r: string };
 type Service = { nom: string; logo: string | null } | null;
 /** Ce que la recherche lit chez le clone à sa première recherche ; null : une panne, la section se tait. */
-type Donnees = { valider: Carte[] | null; journal: LigneJournal[] | null; routines: Routine[] | null; fuseau: string; le: number };
+type Donnees = { valider: Carte[] | null; journal: LigneJournal[] | null; routines: Routine[] | null; comptes: string[]; fuseau: string; le: number };
 
 async function lireDonnees(): Promise<Donnees> {
   const lire = async (u: string): Promise<unknown> => {
     const r = await fetch(u, { cache: "no-store", headers: enteteCompte() }).catch(() => null);
     return r?.ok ? r.json().catch(() => null) : null;
   };
-  const [v, j, r] = await Promise.all([lire("/api/clone/a-valider"), lire("/api/clone/journal"), lire("/api/clone/routines")]);
+  // Les comptes branchés disent le service d'un mail ou d'un événement, comme dans les deux écrans ; une panne les tait.
+  const [v, j, r, e] = await Promise.all([lire("/api/clone/a-valider"), lire("/api/clone/journal"), lire("/api/clone/routines"), lire("/api/clone/accueil")]);
+  const c = (e as { comptes?: unknown } | null)?.comptes;
+  const comptes = Array.isArray(c) ? c.map((x) => (x as { service?: unknown } | null)?.service).filter((x): x is string => typeof x === "string") : [];
   let fuseau = "UTC";
   try {
     fuseau = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -80,6 +83,7 @@ async function lireDonnees(): Promise<Donnees> {
     valider: Array.isArray(v) ? (v as Carte[]) : null,
     journal: Array.isArray(j) ? (j as LigneJournal[]) : null,
     routines: Array.isArray(r) ? routinesVues(r) : null,
+    comptes,
     fuseau,
     le: Date.now(),
   };
@@ -95,6 +99,17 @@ function sur<X, Y>(l: readonly X[] | null, f: (x: X) => Y | null): Y[] {
       return [];
     }
   });
+}
+
+/**
+ * Ce qu'une routine dit sous son titre : « Prévu », puis quand ; éteinte, ce que dit sa ligne dans « Prévu » (terminée, en
+ * pause, agent supprimé), jamais « Prévu ».
+ */
+function sousRoutine(r: Routine, fuseau: string, le: number): string {
+  if (r.active) return T.prevu(quandEnMots(r.frequence, fuseau, le));
+  if (r.etat === "indisponible") return TC.prevu.etats.indisponible;
+  if ("une_fois" in r.frequence && r.derniere !== null) return TC.prevu.terminee;
+  return TC.prevu.enPause;
 }
 
 /** Ce qu'une carte d'À valider dit en plus de son titre, pour la trouver : le service, ce qui l'a provoquée, l'adresse et le sujet d'un mail. */
@@ -136,7 +151,7 @@ function Tuile({ service }: { service: Service }) {
   const [casse, setCasse] = useState(false);
   if (!service) return <VisageClone className="size-9" />;
   return (
-    <span aria-hidden="true" className="grid size-9 flex-none place-items-center overflow-hidden rounded-[10px] bg-[var(--rc-tuile)] text-[14px] font-[600] text-c-texte-2">
+    <span aria-hidden="true" className="grid size-9 flex-none place-items-center overflow-hidden rounded-[10px] bg-[var(--rc-tuile)] text-[14px] font-[600] text-[var(--rc-tuile-texte)]">
       {service.logo && !casse ? (
         // eslint-disable-next-line @next/next/no-img-element -- un logo copié sur notre domaine (public/logos/), petit, sans optimisation à faire
         <img src={service.logo} alt="" referrerPolicy="no-referrer" className="block size-[22px] object-contain" onError={() => setCasse(true)} />
@@ -159,7 +174,8 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
   const { agents, relire, ouvrirFiche, versions } = useAgents();
   const profil = useProfilClone();
   const [q, setQ] = useState("");
-  const [actif, setActif] = useState(0);
+  // La ligne choisie, retenue par sa clé : des résultats arrivés après coup ne la déplacent pas sur une autre.
+  const [actif, setActif] = useState<string | null>(null);
   const [voir, setVoir] = useState("");
   // Les recherches récentes, relues à chaque ouverture et après chaque retrait.
   const [recentes, setRecentes] = useState<string[]>([]);
@@ -183,12 +199,13 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
   const courante = useRef(0);
   if (ouverte !== ouverteVue) {
     setOuverteVue(ouverte);
+    // Fermée, rien de ce qui a été lu ne reste en mémoire.
+    setDonnees(null);
     if (ouverte) {
       setQ("");
-      setActif(0);
+      setActif(null);
       setVoir("");
       setRecentes(lireRecentes(stockage(), cleRecentes(compte)));
-      setDonnees(null);
       setOuvertures((x) => x + 1);
     }
   }
@@ -265,7 +282,7 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
         TC.aValider,
         sur(donnees?.valider ?? null, (c) => {
           if (!Number.isSafeInteger(c.id)) return null;
-          const service = serviceDe(c, []);
+          const service = serviceDe(c, donnees?.comptes ?? []);
           const titre = phrase(c.apercu);
           return {
             cle: `valider-${c.id}`,
@@ -280,7 +297,7 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
       );
       // Journal : ce qui est fait (l'heure, comme la ligne de « Fait »), puis ce qui est prévu (« Prévu », et quand).
       if (donnees) {
-        const { fuseau, le } = donnees;
+        const { fuseau, le, comptes } = donnees;
         ajouter(
           "journal",
           TC.journal,
@@ -289,12 +306,13 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
               if (!Number.isSafeInteger(l.id)) return null;
               const d = dateDe(l.le);
               const titre = phrase(l.apercu);
+              const service = serviceDe(l, comptes);
               return {
                 cle: `fait-${l.id}`,
-                note: noter(mots, titre, causeEnMots(l.cause, l.apercu) ?? ""),
+                note: noter(mots, titre, `${service?.nom ?? ""} ${causeEnMots(l.cause, l.apercu) ?? ""}`),
                 titre: morceaux(mots, titre),
                 sous: brut(d ? instantEnMots(d.getTime(), fuseau, le) : ""),
-                vis: <Tuile service={serviceDe(l, [])} />,
+                vis: <Tuile service={service} />,
                 aller: { vers: "ecran" as const, ecran: "journal" as const, id: `fait:${l.id}`, chemin: "/clone/journal" },
               };
             }),
@@ -304,7 +322,7 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
                 cle: `prevu-${r.id}`,
                 note: noter(mots, r.titre, r.consigne),
                 titre: morceaux(mots, r.titre),
-                sous: brut(T.prevu(quandEnMots(r.frequence, fuseau, le))),
+                sous: brut(sousRoutine(r, fuseau, le)),
                 vis:
                   r.agent === PREMIER ? (
                     <VisageClone className="size-9" />
@@ -375,8 +393,9 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
   });
   const toutes = vues.flatMap((s) => s.vus);
   const n = toutes.length;
-  const a = Math.min(actif, Math.max(0, n - 1));
-  const aucun = mots.length > 0 && n === 0;
+  const a = Math.max(0, toutes.findIndex((l) => l.cle === actif));
+  // Rien n'est dit tant qu'À valider et le Journal sont en route : ils peuvent encore trouver quelque chose.
+  const aucun = mots.length > 0 && n === 0 && donnees !== null;
 
   useEffect(() => {
     if (!defiler.current) return;
@@ -386,7 +405,7 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
 
   const ecrire = (v: string) => {
     setQ(v);
-    setActif(0);
+    setActif(null);
     setVoir("");
   };
   const reprendre = () => champ.current?.focus({ preventScroll: true });
@@ -421,7 +440,7 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
       e.preventDefault();
       if (!n) return;
       defiler.current = true;
-      setActif(e.key === "ArrowDown" ? (a + 1) % n : (a - 1 + n) % n);
+      setActif(toutes[e.key === "ArrowDown" ? (a + 1) % n : (a - 1 + n) % n]?.cle ?? null);
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (!n || e.nativeEvent.isComposing) return;
@@ -532,7 +551,7 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
                           data-actif={on || undefined}
                           onClick={() => choisir(l.aller)}
                           onPointerMove={() => {
-                            if (actif !== i) setActif(i);
+                            if (!on) setActif(l.cle);
                           }}
                           className={`group/ligne flex cursor-pointer items-center gap-3 rounded-[14px] px-3 text-c-texte [-webkit-tap-highlight-color:transparent] pr-12 data-actif:bg-c-champ-5 max-[700px]:min-h-[60px] ${l.recente ? "min-h-11 py-1.5" : "min-h-14 py-2"}`}
                         >
@@ -556,7 +575,7 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
                               e.stopPropagation();
                               retirerRecente(stockage(), cleRecentes(compte), l.recente!);
                               setRecentes(lireRecentes(stockage(), cleRecentes(compte)));
-                              setActif(0);
+                              setActif(null);
                               reprendre();
                             }}
                             className="absolute top-1/2 right-3 -mt-[15px] grid size-[30px] place-items-center rounded-full border-0 bg-transparent p-0 text-c-texte-3 opacity-0 transition-opacity duration-150 ease-[ease] group-hover/el:opacity-100 hover:bg-c-trait [@media(hover:none)]:opacity-100 hover:text-c-texte focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-c-texte focus-visible:outline-solid"

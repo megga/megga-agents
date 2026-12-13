@@ -117,21 +117,35 @@ export function EcranPrevu() {
   const vues = liste.filter((r) => choisi === "tous" || r.agent === choisi);
   const plein = liste.length >= ROUTINES_MAX;
   // Une routine choisie dans la recherche (cible.ts) : une fois la liste lue, le filtre revient à « Tous », la routine
-  // s'ouvre et ressort ; une seule fois par demande. Une routine qui n'est plus là ne change rien.
+  // s'ouvre, le focus va sur sa ligne et elle ressort ; une seule fois par demande. Absente (créée depuis la lecture), la liste
+  // est relue une fois. Une panne de la lecture oublie la demande : elle ne s'ouvrira pas plus tard, sans qu'on l'ait demandée.
   const racine = useRef<HTMLDivElement>(null);
   const servie = useRef(0);
-  const pret = etat.genre === "pret";
+  const relue = useRef(0);
+  const lu = etat.genre;
   const viseeLa = routine !== null && liste.some((r) => r.id === routine.routine);
   useEffect(() => {
-    if (!routine || !pret || servie.current === routine.n) return;
+    if (!routine || lu === "chargement" || servie.current === routine.n) return;
+    if (lu === "erreur") {
+      servie.current = routine.n;
+      return;
+    }
+    if (!viseeLa) {
+      if (relue.current !== routine.n) {
+        relue.current = routine.n;
+        void lire(true);
+      } else servie.current = routine.n;
+      return;
+    }
     servie.current = routine.n;
-    if (!viseeLa) return;
     const id = routine.routine;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- une demande venue d'un autre écran, servie une fois la liste lue
     setFiltre("tous");
     setOuvert(id);
-    return eclater(() => [...(racine.current?.querySelectorAll<HTMLElement>("[data-testid]") ?? [])].find((el) => el.dataset.testid === `routine-${id}`), 160);
-  }, [routine, pret, viseeLa]);
+    const ligne = () => [...(racine.current?.querySelectorAll<HTMLElement>("[data-testid]") ?? [])].find((el) => el.dataset.testid === `routine-${id}`);
+    requestAnimationFrame(() => ligne()?.querySelector<HTMLElement>("button[aria-expanded]")?.focus({ preventScroll: true }));
+    eclater(ligne, 160);
+  }, [routine, lu, viseeLa, lire]);
   const valeursFiltre: (number | "tous")[] = ["tous", ...auteurs];
 
   const basculerPause = async (r: Routine) => {

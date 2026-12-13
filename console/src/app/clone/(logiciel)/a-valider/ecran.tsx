@@ -251,21 +251,44 @@ export function EcranAValider({
     </p>
   );
   // Une carte choisie dans la recherche (la planche Recherche, `versEcran('A-valider', { id })`) : elle devient la carte
-  // montrée, son détail ouvert, et sa ligne ressort. Venue sans clic sur sa ligne, elle attend un instant avant d'accepter un
-  // clic, comme une carte venue par un départ (departLe). Rien ne change pendant un geste en route, ni pour une carte partie.
-  useCible("a-valider", (v) => {
-    const id = Number(v);
-    if (!Number.isSafeInteger(id) || !liste.some((c) => c.id === id)) return;
+  // montrée, son détail ouvert, le focus sur sa ligne (sur le détail au téléphone, où il prend la place de la liste), et elle
+  // ressort. Venue sans clic sur sa ligne, même si elle était déjà montrée, elle attend un instant avant d'accepter un clic
+  // (departLe). Rien ne change pendant un geste en route. Une carte absente de la liste (arrivée depuis le chargement) la fait
+  // relire une fois ; elle est montrée si elle y est dans les dix secondes.
+  const arretEclat = useRef<(() => void) | null>(null);
+  useEffect(() => () => arretEclat.current?.(), []);
+  const pendante = useRef<{ id: number; t: number } | null>(null);
+  const ligneDe = (id: number) => [...(racine.current?.querySelectorAll<HTMLElement>("[data-ligne]") ?? [])].find((el) => el.dataset.testid === `ligne-${id}`);
+  const montrer = (id: number) => {
     if (courant !== null && courant.id !== id && enRoute.has(courant.id)) return;
+    departLe.current = Date.now();
+    parClic.current = false;
     setChoisi(id);
     setOuvert(true);
-    const ligne = () => [...(racine.current?.querySelectorAll<HTMLElement>("[data-ligne]") ?? [])].find((el) => el.dataset.testid === `ligne-${id}`);
-    // Au téléphone, le détail prend la place de la liste : c'est lui qui ressort.
-    eclater(() => {
-      const l = ligne();
-      return l?.getClientRects().length ? l : racine.current?.querySelector<HTMLElement>("[data-carte]");
-    }, 160);
+    const visible = () => {
+      const l = ligneDe(id);
+      if (!l) return null;
+      return l.getClientRects().length ? l : racine.current?.querySelector<HTMLElement>("[data-carte]");
+    };
+    requestAnimationFrame(() => visible()?.focus({ preventScroll: true }));
+    arretEclat.current?.();
+    arretEclat.current = eclater(visible, 160);
+  };
+  useCible("a-valider", (v) => {
+    const id = Number(v);
+    if (!Number.isSafeInteger(id)) return;
+    if (liste.some((c) => c.id === id)) return montrer(id);
+    pendante.current = { id, t: Date.now() };
+    void relire();
   });
+  useEffect(() => {
+    const p = pendante.current;
+    if (!p || !liste.some((c) => c.id === p.id)) return;
+    pendante.current = null;
+    if (Date.now() - p.t < 10_000) montrer(p.id);
+    // montrer lit l'état du rendu : seule l'arrivée de la liste compte ici.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liste]);
   // Rien à valider (la toile, .vide) : la tête du clone et le titre, au milieu ; les brouillons à la suite, en pleine
   // largeur, s'il y en a.
   if (!liste.length)
