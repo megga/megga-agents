@@ -212,6 +212,7 @@ describe("Odoo : le plancher lu dans les arguments", () => {
       "account.move", "account.move.line", "account.move.reversal", "account.partial.reconcile", "account.bank.statement.line", "account.payment.term", "account.tax", "account.moves",
       "sale.order", "sale.order.line", "sale.order.cancel", "sale.order.template", "purchase.order", "purchase.order.line",
       "stock.picking", "stock.picking.type", "stock.move", "stock.move.line", "stock.return.picking", "stock.return.picking.line",
+      "res.partner.bank", "Res.Partner.Bank ",
       " Account.Move ", "SALE.ORDER", "account. move", "Sale.Order.Line",
     ];
     for (const model of AU_PLANCHER) {
@@ -229,6 +230,16 @@ describe("Odoo : le plancher lu dans les arguments", () => {
     for (const model of LIBRES)
       for (const method of ["action_archive", "action_unarchive", "toggle_active", "message_subscribe", "message_unsubscribe", " ACTION_ARCHIVE", "Toggle_Active\n"])
         expect(au("odoo_call_method", { model, method }), `${model} ${method}`).toBe(false);
+    // Suivre : hors du plancher pour soi, sans autre argument nommé que subtype_ids ; avec partner_ids, quelle qu'en soit la
+    // valeur, ou des arguments illisibles, au plancher. Ne plus suivre reste hors du plancher.
+    const POUR_SOI: unknown[] = [undefined, null, "", "{}", {}, "[]", { subtype_ids: [1] }, '{"subtype_ids": [1, 2]}', { subtype_ids: [] }];
+    const POUR_D_AUTRES: unknown[] = [{ partner_ids: [7] }, '{"partner_ids": [7]}', { partner_ids: [] }, { partner_ids: null }, { partner_ids: [7], subtype_ids: [1] }, '{"partner_ids": []}', "{pas du JSON", "[1]", "5", { "partner_ids ": [7] }, { channel_ids: [2] }];
+    for (const model of LIBRES) {
+      for (const kwargs of POUR_SOI) expect(au("odoo_call_method", { model, method: "message_subscribe", kwargs }), `${model} ${JSON.stringify(kwargs)}`).toBe(false);
+      for (const kwargs of POUR_D_AUTRES) expect(au("odoo_call_method", { model, method: "message_subscribe", kwargs }), `${model} ${JSON.stringify(kwargs)}`).toBe(true);
+      expect(au("odoo_call_method", { model, method: " Message_Subscribe ", kwargs: { partner_ids: [7] } }), model).toBe(true);
+      expect(au("odoo_call_method", { model, method: "message_unsubscribe", kwargs: { partner_ids: [7] } }), model).toBe(false);
+    }
     for (const method of ["action_set_won", "action_set_lost", " Action_Set_Won "]) {
       expect(au("odoo_call_method", { model: "crm.lead", method }), method).toBe(false);
       for (const model of ["res.partner", "project.task", "crm.stage", "crm.lead.lost", "sale.order"]) expect(au("odoo_call_method", { model, method }), `${model} ${method}`).toBe(true);
@@ -349,23 +360,70 @@ describe("Odoo : le plancher lu dans les arguments", () => {
     expect((await appel(`/a-valider/${ids[0]}`, fort, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
   });
 
-  it("une écriture ou une méthode sur les e-mails, le fil des messages, les abonnés, les activités ou les notifications d'Odoo : refusée dans l'instance et dans le Worker d'applications, rien ne part ; leur lecture reste permise", async () => {
-    const { jeton, titulaire } = await inscrire("plancher-odoo-mails@exemple.fr");
+  it("un compte bancaire créé ou modifié, un abonnement pour un autre : la carte le dit, le « oui » demande une preuve récente ; s'abonner soi-même n'en demande pas", async () => {
+    const { jeton, titulaire } = await inscrire("plancher-odoo-banque@exemple.fr");
     expect((await appel("/applications/cle", jeton, { application: "odoo", cle: ODOO })).statut).toBe(201);
-    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
-    const ecritures: [string, Json][] = [
-      ["odoo_create_record", { values: '{"subject": "Essai"}' }],
-      ["odoo_update_records", { ids: [1], values: '{"subject": "Essai"}' }],
-      ["odoo_call_method", { method: "action_send_mail", ids: [1] }],
+    const auPlancher: [string, Json][] = [
+      ["odoo_create_record", { model: "res.partner.bank", values: '{"acc_number": "Compte essai", "partner_id": 7}' }],
+      ["odoo_update_records", { model: "res.partner.bank", ids: [3], values: '{"acc_number": "Compte essai"}' }],
+      ["odoo_call_method", { model: "res.partner", method: "message_subscribe", ids: [1], kwargs: { partner_ids: [7] } }],
     ];
-    for (const model of ["mail.compose.message", "mail.mail", "mail.message", "mail.followers", "mail.activity", "mail.notification"])
-      for (const [action, autres] of ecritures) {
-        expect(await outil(jeton, modele(action), { model, ...autres }), `${action} ${model}`).toMatchObject({ decision: "refuser", raison: "valeur refusée" });
-        expect(await workerB().executer({ application: "odoo", action, cle: ODOO, arguments: { model, ...autres } }), `${action} ${model}`).toEqual({ texte: "model not allowed", erreur: true });
-      }
-    const journal = (await (await env.FAUX.fetch("https://x/__journal")).json()) as { hote: string }[];
-    expect(journal.filter((x) => x.hote === "odoo.exemple.ch")).toEqual([]);
-    expect(await dans(titulaire, async (m) => m.sql<{ n: number }>("SELECT COUNT(*) AS n FROM a_valider")[0].n)).toBe(0);
-    for (const model of ["mail.mail", "mail.message", "mail.followers"]) expect(await outil(jeton, modele("odoo_search_records"), { model }), model).toMatchObject({ decision: "lu" });
+    const libres: [string, Json][] = [
+      ["odoo_call_method", { model: "res.partner", method: "message_subscribe", ids: [1], kwargs: { subtype_ids: [1] } }],
+      ["odoo_call_method", { model: "res.partner", method: "message_subscribe", ids: [1] }],
+      ["odoo_call_method", { model: "res.partner", method: "message_unsubscribe", ids: [1], kwargs: { partner_ids: [7] } }],
+    ];
+    const ids: number[] = [];
+    for (const [action, args] of [...auPlancher, ...libres]) {
+      const a = await outil(jeton, modele(action), args);
+      expect(a, `${action} ${JSON.stringify(args)}`).toMatchObject({ decision: "proposer" });
+      ids.push(a.aValider as number);
+    }
+    const n = auPlancher.length;
+    expect(await dans(titulaire, async (m) => [...auPlancher, ...libres].map(([action, args]) => auPlancherModele(m, modele(action), args)))).toEqual([
+      ...auPlancher.map(() => true),
+      ...libres.map(() => false),
+    ]);
+    const cartes = (await appel("/a-valider", jeton)).corps as Json[];
+    expect(ids.map((id) => cartes.find((c) => c.id === id)?.plancher)).toEqual([...auPlancher.map(() => true), ...libres.map(() => false)]);
+    const sans = await signer(env.CLE_SESSION, titulaire, "europe");
+    for (const [i, id] of ids.slice(0, n).entries()) {
+      const r = await appel(`/a-valider/${id}`, sans, { decision: "oui" });
+      expect([r.statut, r.corps.erreur], JSON.stringify(auPlancher[i])).toEqual([400, "preuve d'identité attendue : confirmez votre identité"]);
+    }
+    for (const id of ids.slice(n)) expect((await appel(`/a-valider/${id}`, sans, { decision: "oui" })).corps, String(id)).toMatchObject({ etat: "valide" });
+    const fort = await signer(env.CLE_SESSION, titulaire, "europe", Date.now(), { f: Date.now() - 60_000 });
+    for (const id of ids.slice(0, n)) expect((await appel(`/a-valider/${id}`, fort, { decision: "oui" })).corps, String(id)).toMatchObject({ etat: "valide" });
   });
+
+  // Chaque lot dans une instance à lui : une instance prend 30 messages par minute.
+  const LOTS_MESSAGES: [string, string[], string[]][] = [
+    ["les e-mails, le fil, les abonnés, les activités", ["mail.compose.message", "mail.mail", "mail.message", "mail.followers", "mail.activity", "mail.notification"], ["mail.mail", "mail.message", "mail.followers"]],
+    [
+      "les modèles d'e-mail, les e-mails programmés, les SMS, les campagnes, les lettres, WhatsApp",
+      ["mail.template", "mail.scheduled.message", "sms.sms", "mailing.mailing", "snailmail.letter", "whatsapp.message"],
+      ["mail.template", "mail.scheduled.message", "sms.sms", "mailing.mailing", "snailmail.letter", "whatsapp.message"],
+    ],
+    ["les assistants d'envoi et les listes de diffusion", ["sms.composer", "mailing.contact", "mailing.list", "whatsapp.composer", "snailmail.letter.format.error"], ["mailing.contact", "mailing.list"]],
+  ];
+  for (const [i, [titre, ecrits, lus]] of LOTS_MESSAGES.entries())
+    it(`ce qui envoie un message (${titre}) : une écriture ou une méthode refusée dans l'instance et dans le Worker d'applications, rien ne part ; la lecture reste permise`, async () => {
+      const { jeton, titulaire } = await inscrire(`plancher-odoo-mails-${i}@exemple.fr`);
+      expect((await appel("/applications/cle", jeton, { application: "odoo", cle: ODOO })).statut).toBe(201);
+      await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+      const ecritures: [string, Json][] = [
+        ["odoo_create_record", { values: '{"subject": "Essai"}' }],
+        ["odoo_update_records", { ids: [1], values: '{"subject": "Essai"}' }],
+        ["odoo_call_method", { method: "action_send_mail", ids: [1] }],
+      ];
+      for (const model of ecrits)
+        for (const [action, autres] of ecritures) {
+          expect(await outil(jeton, modele(action), { model, ...autres }), `${action} ${model}`).toMatchObject({ decision: "refuser", raison: "valeur refusée" });
+          expect(await workerB().executer({ application: "odoo", action, cle: ODOO, arguments: { model, ...autres } }), `${action} ${model}`).toEqual({ texte: "model not allowed", erreur: true });
+        }
+      const journal = (await (await env.FAUX.fetch("https://x/__journal")).json()) as { hote: string }[];
+      expect(journal.filter((x) => x.hote === "odoo.exemple.ch")).toEqual([]);
+      expect(await dans(titulaire, async (m) => m.sql<{ n: number }>("SELECT COUNT(*) AS n FROM a_valider")[0].n)).toBe(0);
+      for (const model of lus) expect(await outil(jeton, modele("odoo_search_records"), { model }), model).toMatchObject({ decision: "lu" });
+    });
 });

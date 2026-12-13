@@ -2435,7 +2435,8 @@ const fauteXml = (texte) => xml(`<fault>${valeurXml({ faultCode: 1, faultString:
  * par une erreur, « essai.illisible » par une liste. « essai.delegue » hérite par délégation d'un modèle refusé
  * (ir_parent_id) et d'un modèle permis (partenaire_id) ; « essai.petit » hérite d'« essai.delegue ». « res.partner » a ses
  * champs simples, des listes de factures, de commandes et de lignes, un lien vers une facture et des champs liés par une
- * commande. « essai.liens » lie des modèles jamais écrits : les utilisateurs, les groupes, le site, le fil des messages.
+ * commande, ses comptes bancaires et ses abonnés. « essai.liens » lie des modèles jamais écrits : les utilisateurs, les
+ * groupes, le site, le fil des messages, les modèles d'e-mail, les SMS, les listes de diffusion.
  */
 const CHAMPS_PARTENAIRE = ["name", "email", "phone", "mobile", "ref", "is_company", "parent_id", "country_id", "active", "login", "company_id", "lang", "tz"];
 const CHAMPS_ODOO = {
@@ -2458,6 +2459,14 @@ const CHAMPS_ODOO = {
     x_journaux_ids: { type: "many2many", relation: "account.journal" },
     x_comptes_ids: { type: "one2many", relation: "account.account" },
     x_ligne_id: { type: "many2one", relation: "sale.order.line" },
+    bank_ids: { type: "one2many", relation: "res.partner.bank" },
+    x_comptes_bancaires_ids: { type: "many2many", relation: "res.partner.bank" },
+    x_compte_bancaire_id: { type: "many2one", relation: "res.partner.bank" },
+    message_partner_ids: { type: "many2many", relation: "res.partner" },
+  },
+  "res.partner.bank": {
+    acc_number: { type: "char" },
+    partner_id: { type: "many2one", relation: "res.partner" },
   },
   // Le lot N1 : les champs d'une facture que lit l'intégration (odoo_find_invoices).
   "account.move": Object.fromEntries([
@@ -2525,6 +2534,11 @@ const CHAMPS_ODOO = {
     message_ids: { type: "one2many", relation: "mail.message" },
     message_follower_ids: { type: "one2many", relation: "mail.followers" },
     activity_ids: { type: "many2many", relation: "mail.activity" },
+    template_id: { type: "many2one", relation: "mail.template" },
+    sms_ids: { type: "one2many", relation: "sms.sms" },
+    mail_ids: { type: "one2many", relation: "mail.mail" },
+    mailing_list_ids: { type: "many2many", relation: "mailing.list" },
+    x_abonnes_ids: { type: "many2many", relation: "res.partner", related: "partenaire_id.message_partner_ids" },
   },
   "essai.secrets": {
     name: { type: "char" },

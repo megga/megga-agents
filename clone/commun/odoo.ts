@@ -203,13 +203,15 @@ export function champRefuse(a: ApplicationCle, action: string, args: Readonly<Re
 const ACTIONS_AU_PLANCHER = new Set(["odoo_call_method", "odoo_create_record", "odoo_update_records"]);
 /**
  * Les modèles au plancher, pour toute création, mise à jour ou méthode (choix de Julien du 13.12.2026) : la comptabilité, les
- * commandes de vente et d'achat, les transferts et les mouvements de stock, avec leurs lignes et leurs assistants. Une entrée
- * finie par « * » vaut un préfixe.
+ * commandes de vente et d'achat, les transferts et les mouvements de stock, avec leurs lignes et leurs assistants, et les
+ * comptes bancaires des contacts (choix de Julien du 14.12.2026). Une entrée finie par « * » vaut un préfixe.
  */
-const MODELES_AU_PLANCHER = ["account.*", "sale.order*", "purchase.order*", "stock.picking*", "stock.move*", "stock.return.picking*"];
+const MODELES_AU_PLANCHER = ["account.*", "sale.order*", "purchase.order*", "stock.picking*", "stock.move*", "stock.return.picking*", "res.partner.bank*"];
 /**
  * Les seules méthodes d'odoo_call_method hors du plancher, sans effet comptable ni commercial, et seulement hors des modèles
- * au plancher : archiver, désarchiver, suivre ou ne plus suivre, sur tout modèle (choix de Julien du 13.12.2026).
+ * au plancher : archiver, désarchiver, suivre ou ne plus suivre, sur tout modèle (choix de Julien du 13.12.2026). Suivre ne
+ * l'est que pour soi : message_subscribe sans autre argument nommé que subtype_ids (choix de Julien du 14.12.2026,
+ * abonnementPourSoi).
  */
 const METHODES_HORS_PLANCHER = ["action_archive", "action_unarchive", "toggle_active", "message_subscribe", "message_unsubscribe"];
 /** Les méthodes hors du plancher sur un seul modèle : une piste gagnée ou perdue. */
@@ -235,14 +237,26 @@ const REGLAGES_LIABLES = ["account.tax", "account.account", "account.journal", "
 export const reglageLiableOdoo = (modele: unknown): boolean => nomDans(REGLAGES_LIABLES, nomLu(modele));
 
 /**
+ * Les arguments nommés d'un message_subscribe hors du plancher : vides (videJson), ou un objet, en texte JSON ou tel quel,
+ * dont la seule clé est subtype_ids. Toute autre clé, partner_ids compris même vide, ou une forme illisible : au plancher.
+ */
+function abonnementPourSoi(kwargs: unknown): boolean {
+  if (videJson(kwargs)) return true;
+  const o = lu(kwargs);
+  return o !== undefined && typeof o.v === "object" && o.v !== null && !Array.isArray(o.v) && Object.keys(o.v).every((k) => k === "subtype_ids");
+}
+
+/**
  * Une méthode d'odoo_call_method hors du plancher : un modèle nommé, hors des modèles au plancher, et une méthode de
  * METHODES_HORS_PLANCHER, ou de METHODES_HORS_PLANCHER_DU_MODELE pour ce modèle ; les deux noms lus comme Odoo les lit.
+ * message_subscribe, seulement avec les arguments nommés d'abonnementPourSoi.
  */
-function methodeHorsPlancher(modele: unknown, methode: unknown): boolean {
+function methodeHorsPlancher(modele: unknown, methode: unknown, kwargs: unknown): boolean {
   const m = nomLu(modele);
   if (m === "" || modeleAuPlancherOdoo(m)) return false;
   const propres = Object.hasOwn(METHODES_HORS_PLANCHER_DU_MODELE, m) ? METHODES_HORS_PLANCHER_DU_MODELE[m] : [];
-  return nomDans([...METHODES_HORS_PLANCHER, ...propres], nomLu(methode));
+  const n = nomLu(methode);
+  return nomDans([...METHODES_HORS_PLANCHER, ...propres], n) && (n !== "message_subscribe" || abonnementPourSoi(kwargs));
 }
 
 /**
@@ -254,6 +268,6 @@ function methodeHorsPlancher(modele: unknown, methode: unknown): boolean {
  */
 export function auPlancherOdoo(application: string, action: string, args: Readonly<Record<string, unknown>> | undefined): boolean {
   if (application !== "odoo" || !ACTIONS_AU_PLANCHER.has(action)) return false;
-  if (action === "odoo_call_method") return !args || !methodeHorsPlancher(args.model, args.method);
+  if (action === "odoo_call_method") return !args || !methodeHorsPlancher(args.model, args.method, args.kwargs);
   return args !== undefined && modeleAuPlancherOdoo(args.model);
 }

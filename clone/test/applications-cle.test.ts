@@ -1979,16 +1979,26 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
   });
 
   it("modèles jamais écrits : refusés comme cible d'une écriture, lus ; un many2one et les commandes 3 à 6 d'un many2many vers eux permis, 0 à 2 et un one2many refusés", async () => {
-    for (const model of ["res.users", "res.users.log", "res.groups", "website", "portal.wizard", "portal.wizard.user", "change.password.wizard", "mail.message", "mail.followers", "mail.activity", "mail.notification"]) {
+    const JAMAIS: string[] = [
+      "res.users", "res.users.log", "res.groups", "website", "portal.wizard", "portal.wizard.user", "change.password.wizard", "mail.message", "mail.followers", "mail.activity",
+      "mail.notification", "mail.template", "mail.scheduled.message", "sms.sms", "mailing.mailing", "snailmail.letter", "whatsapp.message",
+    ];
+    for (const model of JAMAIS) {
       expect(await odoo("odoo_update_records", { model, ids: [1], values: '{"name": "x"}' }), model).toEqual({ texte: "model not allowed", erreur: true });
       expect(await odoo("odoo_create_record", { model, values: '{"name": "x"}' }), model).toEqual({ texte: "model not allowed", erreur: true });
       expect(await odoo("odoo_call_method", { model, method: "action_archive", ids: [1] }), model).toEqual({ texte: "model not allowed", erreur: true });
       expect(await odoo("odoo_delete_records", { model, ids: [1] }), model).toEqual({ texte: "model not allowed", erreur: true });
     }
     expect(await horsModeles()).toEqual([]);
-    for (const model of ["res.users", "mail.message", "mail.followers"]) expect(await odoo("odoo_search_records", { model }), model).toMatchObject({ erreur: false });
+    for (const model of ["res.users", "mail.message", "mail.followers", "mail.template", "sms.sms", "mailing.mailing", "snailmail.letter", "whatsapp.message"])
+      expect(await odoo("odoo_search_records", { model }), model).toMatchObject({ erreur: false });
     const refuses: [Json, string][] = [
       [{ message_ids: [[4, 2]] }, "field message_ids not allowed"],
+      [{ sms_ids: [[0, 0, { body: "x" }]] }, "field sms_ids not allowed"],
+      [{ sms_ids: [[4, 2]] }, "field sms_ids not allowed"],
+      [{ mail_ids: [[0, 0, { subject: "x" }]] }, "field mail_ids not allowed"],
+      [{ mail_ids: false }, "field mail_ids not allowed"],
+      [{ mailing_list_ids: [[0, 0, { name: "Clients" }]] }, "field mailing_list_ids[0] not allowed"],
       [{ message_ids: [[0, 0, { body: "x" }]] }, "field message_ids not allowed"],
       [{ message_follower_ids: [[0, 0, { partner_id: 7 }]] }, "field message_follower_ids not allowed"],
       [{ activity_ids: [[0, 0, { summary: "x" }]] }, "field activity_ids[0] not allowed"],
@@ -2010,13 +2020,63 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
           erreur: true,
         });
     expect(await ecritures()).toEqual([]);
-    const permises = { name: "a", user_id: 2, website_id: 1, group_ids: [[6, 0, [1, 2]], [4, 3], [3, 4], [5]], message_id: 9, activity_ids: [[4, 3]] };
+    const permises = { name: "a", user_id: 2, website_id: 1, group_ids: [[6, 0, [1, 2]], [4, 3], [3, 4], [5]], message_id: 9, activity_ids: [[4, 3]], template_id: 4, mailing_list_ids: [[4, 2]] };
     for (const action of ["odoo_create_record", "odoo_update_records"]) {
       await viderJournal();
       expect(await odoo(action, { model: "essai.liens", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(permises) }), action).toMatchObject({ erreur: false });
       expect(await ecritures()).toEqual([`essai.liens ${action === "odoo_create_record" ? "create" : "write"}`]);
-      expect((await appelsOdoo()).filter((x) => /^(res\.users|res\.groups|website|mail\.) /.test(x))).toEqual([]);
+      expect((await appelsOdoo()).filter((x) => /^(res\.users|res\.groups|website|mail\.|mailing\.) /.test(x))).toEqual([]);
     }
+  });
+
+  it("les comptes bancaires des contacts : depuis un contact, seulement par un many2one ; écrits sur eux-mêmes, ils passent la relecture", async () => {
+    const COMMANDES: Json[] = [[0, 0, { acc_number: "x" }], [1, 5, { acc_number: "x" }], [2, 5], [3, 5], [4, 5], [5], [6, 0, [5]]];
+    const cas: [Json, string][] = [
+      ...COMMANDES.flatMap((c): [Json, string][] => [
+        [{ bank_ids: [c] }, "field bank_ids not allowed: write on res.partner.bank directly"],
+        [{ x_comptes_bancaires_ids: [c] }, "field x_comptes_bancaires_ids not allowed: write on res.partner.bank directly"],
+      ]),
+      [{ bank_ids: false }, "field bank_ids not allowed: write on res.partner.bank directly"],
+      [{ bank_ids: [] }, "field bank_ids not allowed: write on res.partner.bank directly"],
+      [{ child_ids: [[0, 0, { name: "y", bank_ids: [[0, 0, { acc_number: "x" }]] }]] }, "field child_ids[0].bank_ids not allowed: write on res.partner.bank directly"],
+    ];
+    for (const [values, raison] of cas)
+      for (const action of ["odoo_create_record", "odoo_update_records"])
+        expect(await odoo(action, { model: "res.partner", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(values) }), `${action} ${JSON.stringify(values)}`).toEqual({
+          texte: `values not allowed: ${raison}`,
+          erreur: true,
+        });
+    // Rien n'est parti chez Odoo qu'une lecture des champs, et aucune de celles d'un compte bancaire.
+    const lus = await appelsOdoo();
+    expect(lus.every((x) => / fields_get$/.test(x))).toBe(true);
+    expect(lus.filter((x) => x.startsWith("res.partner.bank "))).toEqual([]);
+    for (const values of [{ x_compte_bancaire_id: 5 }, { x_compte_bancaire_id: false, name: "a" }]) {
+      await viderJournal();
+      expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: JSON.stringify(values) }), JSON.stringify(values)).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual(["res.partner write"]);
+    }
+    for (const action of ["odoo_create_record", "odoo_update_records"]) {
+      await viderJournal();
+      expect(await odoo(action, { model: "res.partner.bank", ids: action === "odoo_update_records" ? [1] : undefined, values: '{"acc_number": "x", "partner_id": 7}' }), action).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual([`res.partner.bank ${action === "odoo_create_record" ? "create" : "write"}`]);
+    }
+  });
+
+  it("les abonnés d'un enregistrement (message_partner_ids) : refusés à l'écriture sur tout modèle, quelle que soit la valeur, dans les lignes et par un champ lié", async () => {
+    const cas: [string, Json, string][] = [
+      ...[[[4, 7]], [[6, 0, [7]]], [[3, 7]], [[5]], [], false, null, 7, "x"].map((v): [string, Json, string] => ["res.partner", { message_partner_ids: v }, "field message_partner_ids not allowed"]),
+      ["res.partner", { name: "a", child_ids: [[0, 0, { name: "b", message_partner_ids: [[4, 7]] }]] }, "field child_ids[0].message_partner_ids not allowed"],
+      ["sale.order", { message_partner_ids: [[4, 7]] }, "field message_partner_ids not allowed"],
+      ["res.partner.bank", { message_partner_ids: [[4, 7]] }, "field message_partner_ids not allowed"],
+      ["essai.liens", { x_abonnes_ids: [[4, 7]] }, "field x_abonnes_ids not allowed"],
+    ];
+    for (const [model, values, raison] of cas)
+      for (const action of ["odoo_create_record", "odoo_update_records"])
+        expect(await odoo(action, { model, ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(values) }), `${action} ${model} ${JSON.stringify(values)}`).toEqual({
+          texte: `values not allowed: ${raison}`,
+          erreur: true,
+        });
+    expect(await ecritures()).toEqual([]);
   });
 
   it("champs secrets : refusés dans les valeurs, le domaine, le tri et les champs demandés ; retirés de toute réponse ; certificate.* et les méthodes d'inscription refusés", async () => {

@@ -8,7 +8,8 @@
 // écrit, chaque modèle traversé permis en écriture. Une écriture ne touche un modèle au plancher (commun/odoo.ts,
 // modeleAuPlancherOdoo) que si elle vise elle-même un modèle au plancher : depuis un autre modèle, un one2many ou un
 // many2many vers un modèle au plancher est refusé, quelle que soit sa valeur, comme un champ lié dont le chemin passe par un
-// modèle au plancher ou y arrive ; un many2one vers lui se lie. Dans le doute, refuser.
+// modèle au plancher ou y arrive ; un many2one vers lui se lie. Les abonnés d'un enregistrement (message_partner_ids) ne
+// s'écrivent jamais, sur aucun modèle, quelle que soit la valeur (choix de Julien du 14.12.2026). Dans le doute, refuser.
 
 import { modeleLiable, modelePermis, type ApplicationCle } from "../../commun/applications";
 import { champSecret, modeleAuPlancherOdoo, reglageLiableOdoo } from "../../commun/odoo";
@@ -31,6 +32,9 @@ const RELATIONNELS = new Set(["many2one", "one2many", "many2many"]);
  * `properties_definition`, et tout type que l'éditeur ajouterait.
  */
 const SIMPLES = new Set(["binary", "boolean", "char", "date", "datetime", "float", "html", "integer", "json", "many2one_reference", "monetary", "selection", "text"]);
+
+/** Les champs jamais écrits, sur tout modèle et dans tout chemin lié : les abonnés d'un enregistrement. */
+const JAMAIS_ECRITS = new Set(["message_partner_ids"]);
 
 /** Un identifiant d'enregistrement : un entier sûr, positif. */
 const id = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
@@ -81,7 +85,8 @@ export function champsLus(r: unknown): ChampsModele {
  * Le champ que la valeur écrit vraiment : `nom` sur `modele`, ou, pour un champ lié, le dernier champ de son chemin sur le
  * modèle d'arrivée, suivi de même s'il est lié à son tour. Chaque champ du chemin avant le dernier est relationnel et vise
  * un modèle permis en écriture ; `garde` (une écriture qui ne vise pas un modèle au plancher), aucun n'est au plancher. Un
- * champ inconnu, un chemin illisible, un champ du chemin inconnu, non relationnel ou au nom secret : la raison du refus.
+ * champ inconnu, un chemin illisible, un champ du chemin inconnu, non relationnel, au nom secret ou jamais écrit
+ * (JAMAIS_ECRITS) : la raison du refus.
  */
 async function champEcrit(app: ApplicationCle, modele: string, nom: string, ici: string, garde: boolean, lire: LireChamps): Promise<ChampModele | Refus> {
   let m = modele;
@@ -90,7 +95,7 @@ async function champEcrit(app: ApplicationCle, modele: string, nom: string, ici:
   for (let sauts = 0; c.lie !== null; sauts++) {
     if (sauts >= SAUTS_LIES) return `field ${ici} not allowed`;
     const chemin = c.lie.split(".");
-    if (chemin.some(champSecret)) return `field ${ici} not allowed`;
+    if (chemin.some((x) => champSecret(x) || JAMAIS_ECRITS.has(x))) return `field ${ici} not allowed`;
     for (const segment of chemin.slice(0, -1)) {
       const d = (await lire(m)).get(segment);
       if (!d || !RELATIONNELS.has(d.type) || d.relation === null || !modelePermis(app, d.relation, false)) return `field ${ici} not allowed`;
@@ -119,7 +124,7 @@ async function relire(app: ApplicationCle, modele: string, valeurs: Record<strin
   await lire(modele);
   for (const [k, v] of Object.entries(valeurs)) {
     const ici = chemin ? `${chemin}.${k}` : k;
-    if (champSecret(k)) return `field ${ici} not allowed`;
+    if (champSecret(k) || JAMAIS_ECRITS.has(k)) return `field ${ici} not allowed`;
     const c = await champEcrit(app, modele, k, ici, garde, lire);
     if (typeof c === "string") return c;
     if (!RELATIONNELS.has(c.type)) {

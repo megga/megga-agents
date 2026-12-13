@@ -383,9 +383,10 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     // réglages des terminaux de paiement) ou la configuration du serveur : jamais visés par le champ `model`, même avec une
     // clé d'administrateur. Un modèle de paiement visé par ce champ ne sert qu'à une lecture (choix de Julien du 13.12.2026).
     // Les utilisateurs, les groupes, le site et les assistants du portail et des mots de passe ne sont jamais écrits, mais
-    // une valeur peut les lier (choix de Julien du même jour). Les e-mails d'Odoo (l'assistant de rédaction, la file d'envoi),
-    // le fil des messages, les abonnés, les activités et les notifications se lisent seulement : aucune écriture ni méthode ne
-    // les vise, un many2one les lie.
+    // une valeur peut les lier (choix de Julien du même jour). Tout ce qui envoie un message (mail.*, sms.*, mailing.*,
+    // snailmail.*, whatsapp.* : les e-mails, le fil des messages, les abonnés, les activités, les modèles d'e-mail, les SMS,
+    // les campagnes, les lettres, WhatsApp) se lit seulement : aucune écriture ni méthode ne le vise, aucune ligne liée ne
+    // le crée, un many2one le lie (choix de Julien du 14.12.2026).
     modeles: {
       champ: "model",
       refuses: [
@@ -394,8 +395,8 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
       ],
       lectureSeule: ["payment.*", "account.payment", "account.payment.register", "account.batch.payment"],
       jamaisEcrits: [
-        "res.users*", "res.groups*", "website", "portal.wizard*", "change.password*", "mail.compose.message", "mail.mail",
-        "mail.message", "mail.followers", "mail.activity", "mail.notification",
+        "res.users*", "res.groups*", "website", "portal.wizard*", "change.password*", "mail.*", "sms.*", "mailing.*", "snailmail.*",
+        "whatsapp.*",
       ],
       champsDe: "odoo_call_method",
     },
