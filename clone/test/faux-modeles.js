@@ -2251,6 +2251,10 @@ function editeursLot(url, methode, entetes) {
   if (lu && url.host === "api.folk.app" && p === "/v1/groups") return json({ data: { items: [{ id: "grp_ESSAI_FOLK", name: "Clients" }], pagination: {} } });
   if (lu && url.host === "api.clockify.me" && p === "/api/v1/workspaces") return json([{ id: "ESPACE_ESSAI_CLOCKIFY", name: "Atelier" }]);
   if (methode === "POST" && p === "/v2/translate") return json({ translations: [{ detected_source_language: "EN", text: "TRADUCTION_ESSAI_DEEPL" }] });
+  // Les envois qui portent un identifiant hors du chemin (applications/src/moteur.ts, IDENTIFIANTS_HORS_CHEMIN).
+  if (lu && url.host === "api.brevo.com" && p === "/v3/smtp/statistics/events") return json({ events: [] });
+  if (methode === "PUT" && url.host === "api.brevo.com" && p.startsWith("/v3/contacts/")) return new Response(null, { status: 204 });
+  if (methode === "POST" && url.host === "a.klaviyo.com" && p === "/api/profiles") return json({ data: { type: "profile", id: "PROFIL_ESSAI_KLAVIYO" } }, 201);
   return json({ message: "Not found" }, 404);
 }
 
@@ -2402,6 +2406,7 @@ async function editeursB(url, methode, entetes, corps) {
       },
     ]);
   if (lu && p === "/wp-json/wc/v3/orders") return json([{ id: 501, number: e.marque, status: "processing", total: "49.00", currency: "CHF" }]);
+  if (methode === "PUT" && p === "/wp-json/wc/v3/orders/501") return json({ id: 501, number: e.marque, status: "processing" });
   if (lu && p === "/wp-json/wc/v3/reports/sales")
     return json([{ total_sales: "1520.00", net_sales: "1402.00", average_sales: "217.14", total_orders: 31, total_items: 58, total_tax: "108.00", total_shipping: "54.00", total_refunds: 45, total_discount: "20.00", totals_grouped_by: "day", totals: { "2026-12-07": { sales: "230.00", orders: 5, items: 9, tax: "16.00", shipping: "8.00", discount: "0.00" } } }]);
   const note = p.match(/^\/wp-json\/wc\/v3\/orders\/(\d+)\/notes$/);

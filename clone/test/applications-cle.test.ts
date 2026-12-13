@@ -15,6 +15,7 @@ import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { actionPermise, adresseSure, applicationCle, cleNormalisee, cleValide, hotesDeLaCle, type ApplicationsRpc } from "../commun/applications";
 import { champsControles, descriptionControlee, ECRITURES_CONTROLEES } from "../commun/ecritures";
+import { IDENTIFIANTS_HORS_CHEMIN } from "../applications/src/moteur";
 import { sortieFiltree, type Appel } from "../applications/src/sortie";
 import { RETIRE } from "../commun/secrets";
 import { CATALOGUE, type ServeurCatalogue } from "../commun/tiers";
@@ -432,6 +433,143 @@ describe("le Worker d'applications", () => {
     const f = await worker().executer({ application: "folk", action: "get_person_ai", cle: { secret_text: "folk_cle-essai-1" }, arguments: { personId: "per_55175e86-0b6c-4c8f-9f71-2b1a3c4d5e6f" } });
     expect(f.texte).not.toContain("identifiant invalide");
     expect((await journal()).some((x) => x.hote === "api.folk.app" && x.chemin.includes("per_55175e86-0b6c-4c8f-9f71-2b1a3c4d5e6f"))).toBe(true);
+  });
+
+  // Les identifiants hors du chemin (IDENTIFIANTS_HORS_CHEMIN) : pour chaque entrée de la liste, un appel avec une valeur
+  // légitime et l'envoi attendu chez l'éditeur. La valeur arrive en paramètre de requête ou dans le corps, jamais dans le
+  // chemin : une nouvelle version d'intégration qui l'y mettrait ferait échouer ces essais.
+  type HorsChemin = {
+    application: string;
+    action: string;
+    champ: string;
+    cle: Record<string, string>;
+    /** Les autres arguments, ceux que l'action demande pour partir. */
+    autres: Json;
+    valeur: string;
+    hote: string;
+    envoi: { methode: string; chemin: string; q: string };
+    /** La valeur telle que l'éditeur la reçoit. */
+    lue: (l: Ligne) => unknown;
+  };
+  const horsChemin = (): HorsChemin[] => [
+    {
+      application: "brevo",
+      action: "list_transactional_email_events",
+      champ: "message_id",
+      cle: { secret_text: "xkeysib-cle-essai-brevo1" },
+      autres: { days: 7 },
+      valeur: "<201798300811.5787683@relay.domain.com>",
+      hote: "api.brevo.com",
+      envoi: { methode: "GET", chemin: "/v3/smtp/statistics/events", q: "?days=7&messageId=%3C201798300811.5787683%40relay.domain.com%3E" },
+      lue: (l) => new URLSearchParams(l.q).get("messageId"),
+    },
+    {
+      application: "brevo",
+      action: "update_contact",
+      champ: "ext_id",
+      cle: { secret_text: "xkeysib-cle-essai-brevo1" },
+      autres: { identifier: "ada@exemple.fr" },
+      valeur: "crm.contact-42@exemple.ch",
+      hote: "api.brevo.com",
+      envoi: { methode: "PUT", chemin: "/v3/contacts/ada%40exemple.fr", q: "" },
+      lue: (l) => JSON.parse(l.corps).ext_id,
+    },
+    {
+      application: "klaviyo",
+      action: "createProfile",
+      champ: "external_id",
+      cle: { secret_text: "pk_CleEssaiKlaviyo1" },
+      // Un e-mail en plus : sans aucun des trois identifiants (e-mail, téléphone, external_id), l'intégration refuse.
+      autres: { email: "ada@exemple.fr" },
+      valeur: "<boutique.42@exemple.ch>",
+      hote: "a.klaviyo.com",
+      envoi: { methode: "POST", chemin: "/api/profiles", q: "" },
+      lue: (l) => JSON.parse(l.corps).data.attributes.external_id,
+    },
+    {
+      application: "woocommerce",
+      action: "update_order",
+      champ: "transaction_id",
+      cle: WOO,
+      autres: { id: 501 },
+      valeur: "pi_3Qx.501@paiement.exemple.ch",
+      hote: "boutique.exemple-client.ch",
+      envoi: { methode: "PUT", chemin: "/wp-json/wc/v3/orders/501", q: "" },
+      lue: (l) => JSON.parse(l.corps).transaction_id,
+    },
+  ];
+  const executerHorsChemin = (c: HorsChemin, valeur: unknown) =>
+    (applicationCle(c.application)!.famille === "b" ? workerB() : worker()).executer({ application: c.application, action: c.action, cle: c.cle, arguments: { ...c.autres, [c.champ]: valeur } });
+  /** Un texte de n signes ASCII visibles, avec « < », « . », « @ » et « > ». */
+  const signes = (n: number) => "<".padEnd(n - 1, "a.b@") + ">";
+
+  it("un identifiant hors du chemin passe avec « . », « @ », « < » et « > », et arrive chez l'éditeur hors du chemin", async () => {
+    for (const c of horsChemin()) {
+      await viderJournal();
+      expect(await executerHorsChemin(c, c.valeur), c.champ).toMatchObject({ erreur: false });
+      const envois = (await journal()).filter((x) => x.hote === c.hote);
+      expect(envois.map((x) => ({ methode: x.methode, chemin: x.chemin, q: x.q })), c.champ).toEqual([c.envoi]);
+      expect(c.lue(envois[0]), c.champ).toBe(c.valeur);
+    }
+  });
+
+  it("dans la même action, un champ qui va dans le chemin garde la règle des identifiants (WooCommerce : id)", async () => {
+    for (const id of ["../../customers/1", "501.json", "501@exemple.ch", "<501>"]) {
+      const r = await workerB().executer({ application: "woocommerce", action: "update_order", cle: WOO, arguments: { transaction_id: "pi_3Qx.501@paiement.exemple.ch", id } });
+      expect(r, id).toEqual({ texte: "champ id : identifiant invalide", erreur: true });
+    }
+    expect((await journal()).some((x) => x.hote === "boutique.exemple-client.ch")).toBe(false);
+  });
+
+  it("un identifiant hors du chemin n'a qu'une forme : ni blanc, ni accent, ni plus de 255 signes ; ni tableau, ni objet, ni booléen ; un nombre suit la règle commune", async () => {
+    const hotes = new Set(horsChemin().map((c) => c.hote));
+    for (const c of horsChemin())
+      for (const piege of ["ada @exemple.ch", "<a.b@c>\n", "a\tb", "café@exemple.ch", signes(256), [c.valeur], { valeur: c.valeur }, true, 1.5])
+        expect(await executerHorsChemin(c, piege), `${c.champ} ${JSON.stringify(piege)}`).toEqual({ texte: `champ ${c.champ} : identifiant invalide`, erreur: true });
+    expect((await journal()).some((x) => hotes.has(x.hote))).toBe(false);
+    // À la borne, 255 signes passent ; un nombre entier aussi.
+    for (const c of horsChemin())
+      for (const valeur of [signes(255), 42]) {
+        await viderJournal();
+        expect(await executerHorsChemin(c, valeur), `${c.champ} ${valeur}`).toMatchObject({ erreur: false });
+        const envoi = (await journal()).find((x) => x.hote === c.hote)!;
+        expect(envoi.chemin, `${c.champ} ${valeur}`).toBe(c.envoi.chemin);
+        expect(String(c.lue(envoi)), `${c.champ} ${valeur}`).toBe(String(valeur));
+      }
+  });
+
+  it("vide, un identifiant hors du chemin part tel quel : l'intégration en décide (Brevo le met dans la requête ou le corps)", async () => {
+    // Ce que chaque intégration fait d'un texte vide : Brevo l'envoie (« messageId= », « ext_id: "" ») ; Klaviyo et
+    // WooCommerce l'ôtent elles-mêmes.
+    const attendu: Record<string, unknown> = { message_id: "", ext_id: "", external_id: undefined, transaction_id: undefined };
+    for (const c of horsChemin()) {
+      await viderJournal();
+      expect(await executerHorsChemin(c, ""), c.champ).toMatchObject({ erreur: false });
+      const envois = (await journal()).filter((x) => x.hote === c.hote);
+      expect(envois.map((x) => `${x.methode} ${x.chemin}`), c.champ).toEqual([`${c.envoi.methode} ${c.envoi.chemin}`]);
+      expect(c.lue(envois[0]) ?? undefined, c.champ).toBe(attendu[c.champ]);
+    }
+    // Un identifiant de chemin vide et facultatif ne part toujours pas (Close : leadId), essayé plus haut.
+  });
+
+  it("chaque entrée de IDENTIFIANTS_HORS_CHEMIN nomme une action offerte qui a ce champ, et a son essai de place", async () => {
+    expect([IDENTIFIANTS_HORS_CHEMIN, ...Object.values(IDENTIFIANTS_HORS_CHEMIN), ...Object.values(IDENTIFIANTS_HORS_CHEMIN).flatMap((x) => Object.values(x))].every(Object.isFrozen)).toBe(true);
+    const entrees = Object.entries(IDENTIFIANTS_HORS_CHEMIN).flatMap(([application, actions]) =>
+      Object.entries(actions).flatMap(([action, champs]) => Object.entries(champs).map(([champ, raison]) => ({ application, action, champ, raison }))),
+    );
+    for (const e of entrees) {
+      const nom = `${e.application} ${e.action} ${e.champ}`;
+      expect(e.raison, nom).not.toBe("");
+      const a = applicationCle(e.application);
+      expect(a, nom).toBeDefined();
+      const { outils } = await (a!.famille === "b" ? workerB() : worker()).outils({ application: e.application });
+      const o = outils.find((x) => x.nom === e.action);
+      expect(o, nom).toBeDefined();
+      expect(Object.keys((o!.schema as Json).properties), nom).toContain(e.champ);
+    }
+    // Chaque entrée a son cas dans les essais ci-dessus, et chaque cas son entrée.
+    const cle = (x: { application: string; action: string; champ: string }) => `${x.application} ${x.action} ${x.champ}`;
+    expect(horsChemin().map(cle).sort()).toEqual(entrees.map(cle).sort());
   });
 });
 
