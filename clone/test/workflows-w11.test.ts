@@ -14,7 +14,7 @@ import { ARGUMENTS_MAX, CHAMPS_FERMES, champsFermes, champsControles, descriptio
 import { DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, FORMES_FERMEES, GESTES, GestesInvalides, lireGeste, lireGestes, ROLE_PANDADOC } from "../commun/gestes";
 import { ARTICLE_MAX, articleEnHtml, titreEnHtml } from "../commun/html-restreint";
 import { applicationsDe, definition } from "../commun/specialistes";
-import { copieDuClone, ecritUnTexteControle, PARTAGES, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
+import { copieDuClone, ecritUnTexteControle, PARTAGES, PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import { signer } from "../src/porte/session";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
@@ -1461,9 +1461,12 @@ describe("un texte de l'entrée vers un texte contrôlé : contrôlé au lanceme
 
 describe("les workflows de W11 : relus au chargement", () => {
   it("chacun recopié sous ses spécialistes, dans l'ordre demandé, à ses seuls outils ; tous réservés au titulaire", () => {
-    // Les quatre de W11 se suivent, dans cet ordre ; celui de W12 vient après.
-    const noms = (PARTAGES as Json[]).map((x) => x.nom as string);
-    expect(noms.slice(noms.indexOf(W11[0]), noms.indexOf(W11[0]) + 4)).toEqual(W11);
+    // Les quatre de W11, dans cet ordre, chacun dans le fichier de sa famille (S4) : les trois de la signature se suivent, la
+    // rédaction d'un article est dans celui du site.
+    const noms = (f: string) => (PARTAGES_PAR_FAMILLE[f] as Json[]).map((x) => x.nom as string);
+    const signature = noms("signature_contrats");
+    expect(signature.slice(signature.indexOf(W11[0]), signature.indexOf(W11[0]) + 3)).toEqual(W11.slice(0, 3));
+    expect(noms("site_web")).toContain(W11[3]);
     for (const n of ["preparer-signature", "envoyer-a-signer", "relancer-signature"]) expect(partage(n).specialistes, n).toEqual(SIGNATURE);
     expect(partage("rediger-article").specialistes).toEqual(ARTICLE);
     expect(partage("rediger-article").specialistes).not.toContain("sales-offer-lead-gen-strategist");

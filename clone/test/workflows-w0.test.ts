@@ -70,13 +70,14 @@ describe("le format : de la donnée relue par MEGGA, refusée plutôt que répar
   it("chaque fichier du dossier est livré, accepté et rangé sous son spécialiste", () => {
     // @ts-ignore : import.meta.glob est lu par vite au moment de l'essai.
     const dossier = import.meta.glob("../../atelier/gabarits/catalogue/_workflows/*.json", { eager: true, import: "default" }) as Record<string, unknown>;
-    // Le fichier des workflows partagés (W2) est lu à part (commun/workflows.ts, deplier) : workflows-w2.test.ts.
-    const fichiers = Object.entries(dossier).filter(([c]) => !c.endsWith("/_partages.json"));
+    // Les fichiers des workflows partagés (W2), un par famille dans _workflows/_partages/ (S4), sont lus à part
+    // (commun/workflows.ts, lirePartages) : workflows-s4.test.ts.
+    const fichiers = Object.entries(dossier);
     const noms = fichiers.map(([c]) => c.split("/").at(-1)!.replace(/\.json$/, ""));
     expect(noms.sort()).toEqual(Object.keys(FICHIERS).sort());
     for (const [chemin, contenu] of fichiers) expect(lireFichier(chemin.split("/").at(-1)!.replace(/\.json$/, ""), contenu).length).toBeGreaterThan(0);
     // Ses copies des workflows partagés (W5 : les points des paiements et du mois ; W6 : la relance d'un impayé, la réponse à
-    // un litige ; puis la saisie d'une facture fournisseur, rattachée le 13.12.2026) viennent de _partages.json.
+    // un litige ; puis la saisie d'une facture fournisseur, rattachée le 13.12.2026) viennent de _workflows/_partages/.
     expect([...WORKFLOWS.keys()].filter((k) => k.startsWith("finance-bookkeeper-controller.")).sort()).toEqual(
       [
         ID, "finance-bookkeeper-controller.point-paiements", "finance-bookkeeper-controller.point-mensuel", "finance-bookkeeper-controller.relancer-impaye",

@@ -12,7 +12,7 @@ import { COUPES_REPONSE, CoupeInvalide, coupeReponseDe, couperReponse, lireCoupe
 import { clesRefuseesValides, GESTES, GestesInvalides, lienAttendu, lienExigeDe, LIENS_EXIGES, liensExigesValides, lireGestes, nomTiers } from "../commun/gestes";
 import { contientSecret, contientSecretEnLigne } from "../commun/secrets";
 import { applicationsDe, definition } from "../commun/specialistes";
-import { copieDuClone, PARTAGES, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
+import { copieDuClone, PARTAGES, PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { appeler } from "../src/titulaire/tiers";
@@ -859,9 +859,12 @@ describe("les workflows de W10 : relus au chargement", () => {
   ];
 
   it("chacun recopié sous ses spécialistes, dans l'ordre demandé ; les deux résumés lisent en premier une seule application, pour le titulaire seul", () => {
-    // Les trois de W10 se suivent, dans cet ordre ; ceux de W11 viennent après.
-    const noms = (PARTAGES as Json[]).map((x) => x.nom as string);
-    expect(noms.slice(noms.indexOf(W10[0]), noms.indexOf(W10[0]) + 3)).toEqual(W10);
+    // Les trois de W10, dans cet ordre, chacun dans le fichier de sa famille (S4) : le résumé d'une PR après les tickets du
+    // développement, puis les deux autres, qui se suivent, dans celui des documents.
+    const noms = (f: string) => (PARTAGES_PAR_FAMILLE[f] as Json[]).map((x) => x.nom as string);
+    expect(noms("developpement").slice(-1)).toEqual([W10[0]]);
+    const docs = noms("documents_notes");
+    expect(docs.slice(docs.indexOf(W10[1]), docs.indexOf(W10[1]) + 2)).toEqual(W10.slice(1));
     expect(partage("resume-pr").specialistes).toEqual(partage("trier-ticket").specialistes);
     expect(partage("resume-page").specialistes).toEqual([...DOCUMENTS, ...RATTACHES]);
     expect(partage("rediger-document").specialistes).toEqual([...DOCUMENTS, ...RATTACHES, "sales-proposal-strategist"]);
