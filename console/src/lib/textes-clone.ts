@@ -398,6 +398,8 @@ export const TC = {
   leTexte: "Le texte",
   // La toile, Journal : `.vide-j`, sous la tête du clone.
   journalVide: "Rien pour l’instant",
+  // La tâche en cours dans « Fait » (la toile) : « En cours » sur sa ligne, « Arrêter » quand elle est ouverte, « Arrêtée » après.
+  journalArretee: "Arrêtée",
   // La toile, Journal : les deux vues (`.vues`), et « Prévu », les routines du titulaire.
   journalVue: "Vue",
   fait: "Fait",

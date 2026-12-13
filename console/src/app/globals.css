@@ -1148,3 +1148,13 @@
 @media (prefers-reduced-motion: reduce) {
   .logiciel-clone .pj-barre i { transition: none; }
 }
+/* La tâche en cours dans « Fait » du Journal (la toile, app.css .ondes et Journal .fait-ligne .heure .ondes) : trois barres qui
+   respirent à côté de « En cours », immobiles quand le mouvement est réduit. */
+.jr-ondes { display: flex; align-items: center; gap: 3px; height: 14px; flex: none; }
+.jr-ondes i { width: 3px; border-radius: 3px; background: var(--c-texte); opacity: 0.85; }
+@media (prefers-reduced-motion: no-preference) {
+  .jr-ondes i { animation: jr-onde 1.2s ease-in-out infinite; }
+  .jr-ondes i:nth-child(2n) { animation-delay: 0.15s; }
+  .jr-ondes i:nth-child(3n) { animation-delay: 0.3s; }
+}
+@keyframes jr-onde { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(0.45); } }

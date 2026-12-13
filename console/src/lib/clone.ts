@@ -218,6 +218,14 @@ export function auClone<T>(titulaire: string, chemin: string, corps?: unknown, e
 }
 
 /**
+ * Une lecture au clone qui peut ne rien rendre : son corps JSON, ou null quand le clone répond 204 (la tâche en cours, quand
+ * rien ne tourne). Les autres appels gardent leur règle : un corps vide y reste une panne.
+ */
+export function auCloneOuRien<T>(titulaire: string, chemin: string, env: Env = process.env, delaiMs = 20_000): Promise<T | null> {
+  return appel<T | null>(titulaire, chemin, undefined, { env, delaiMs, vide: true });
+}
+
+/**
  * Un appel au clone avec la preuve de la session de la console (lib/preuve.ts) : `forte`, l'heure en millisecondes de la
  * preuve qui vaut au plancher (lib/clone-session.ts, preuvePlancher : sa dernière authentification forte, clé d'accès ou code
  * de l'application ; pour un compte qui n'a ni l'une ni l'autre, le code reçu par e-mail), déjà bornée à 12 heures. La porte
@@ -249,8 +257,9 @@ export function auCloneFormulaire<T>(titulaire: string, chemin: string, formulai
   return appel<T>(titulaire, chemin, formulaire, { env, delaiMs });
 }
 
-async function appel<T>(titulaire: string, chemin: string, corps: unknown, o: { env: Env; delaiMs: number; methode?: "PUT" | "DELETE"; forte?: number }): Promise<T> {
+async function appel<T>(titulaire: string, chemin: string, corps: unknown, o: { env: Env; delaiMs: number; methode?: "PUT" | "DELETE"; forte?: number; vide?: true }): Promise<T> {
   const r = await reponseDuClone(titulaire, chemin, corps, o);
+  if (o.vide && r.status === 204) return null as T;
   // Le refus garde le texte de la porte (jamais montré tel quel : les routes choisissent le leur), pour en reconnaître le genre.
   if (!r.ok) {
     const c = (await r.json().catch(() => ({}))) as { erreur?: unknown; champ?: unknown; rien_preleve?: unknown; code?: unknown; rang?: unknown };
