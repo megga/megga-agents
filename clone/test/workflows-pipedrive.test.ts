@@ -122,6 +122,32 @@ describe("les quatre workflows CRM sur Pipedrive", () => {
     expect((await versPipedrive()).filter((x) => x.methode === "POST")).toEqual([]);
   });
 
+  it("repondre-prospect, le contact déjà dans le CRM : Pipedrive refuse le doublon comme HubSpot, rien n'est créé", async () => {
+    // HubSpot refuse une adresse qu'il a déjà (409, « Contact already exists ») : le faux fournisseur le dit par l'échec de
+    // l'outil. Pipedrive n'a pas ce refus : l'intégration cherche l'adresse avant de créer. Ada est dans le faux Pipedrive.
+    const issue = async (crm: "pipedrive" | "hubspot") => {
+      const { jeton, titulaire } = await titulaireAvec(`pd-doublon-${crm}@exemple.fr`, crm === "pipedrive" ? {} : { pipedrive: false, slugs: ["hubspot"] });
+      await recu(titulaire, "Ada Essai <ada@exemple.fr>", "Votre offre", `Bonjour, quels sont vos tarifs ? ${extrait({ prenom: "Ada", nom: "Essai" })}`);
+      const r = await lancerPar(titulaire, "sales-outbound-strategist.repondre-prospect", { courriel: "ada@exemple.fr", objet: "offre", sujet: "Nos tarifs" });
+      const [p] = await propositions(titulaire, r.id);
+      if (crm === "hubspot") await reglerConnexions({ w3: { echec: "Contact already exists. Existing ID: 5" } });
+      const statut = (await appel(`/a-valider/${p.id}`, jeton, { decision: "oui" })).statut;
+      await runDurableObjectAlarm(await instanceDe(env, titulaire, "europe"));
+      const apres = await propositions(titulaire, r.id);
+      const episode = (await lignes(titulaire, "SELECT resultat FROM episodes WHERE tache = ? ORDER BY id", r.id)).at(-1);
+      const etat = (await lignes(titulaire, "SELECT etat FROM workflows WHERE id = ?", r.id))[0]?.etat;
+      return { statut, propositions: apres.map((x) => x.etat), episode, etat };
+    };
+    const pipedrive = await issue("pipedrive");
+    expect((await versPipedrive()).filter((x) => x.methode === "POST")).toEqual([]);
+    expect((await versPipedrive()).map((x) => `${x.methode} ${x.chemin}`)).toEqual(["GET /api/v2/persons/search"]);
+    await regler();
+    const hubspot = await issue("hubspot");
+    // Le refus du service après le « oui » : l'échec écrit au journal, la proposition gardée, le workflow en pause.
+    expect(hubspot).toEqual({ statut: 400, propositions: ["en_attente"], episode: { resultat: "echec" }, etat: "en_pause" });
+    expect(pipedrive).toEqual(hubspot);
+  });
+
   it("relancer-prospect : la personne cherchée, la tâche proposée avec sa date seule", async () => {
     const { jeton, titulaire } = await titulaireAvec("pd-relance@exemple.fr");
     const r = await lancerPar(titulaire, "sales-outbound-strategist.relancer-prospect", { courriel: "ada@exemple.fr", objet: "offre", sujet: "Notre échange" });

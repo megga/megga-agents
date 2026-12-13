@@ -42,13 +42,17 @@ function dateVraie(d: string): boolean {
   return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d;
 }
 
+/** Les personnes de Pipedrive qui ont exactement cette adresse : la recherche exacte, sur le seul champ de l'adresse. */
+async function parAdresse(jeton: string, email: string, limite: number): Promise<unknown[]> {
+  const q = new URLSearchParams({ term: email, fields: "email", exact_match: "true", limit: String(limite) });
+  return liste(objet(donnees(await pipedrive(jeton, "GET", `/api/v2/persons/search?${q}`))).items);
+}
+
 export const actions = [
   action("search_persons", "SEARCH", "Find persons in Pipedrive by exact email address.", { email: { type: "SHORT_TEXT", displayName: "Email", description: "Email address of the person", required: true } }, async (jeton, p) => {
     const email = texte(p.email);
     if (!email) throw new Error("email is required");
-    const q = new URLSearchParams({ term: email, fields: "email", exact_match: "true", limit: "5" });
-    const data = objet(donnees(await pipedrive(jeton, "GET", `/api/v2/persons/search?${q}`)));
-    return liste(data.items).map((x) => {
+    return (await parAdresse(jeton, email, 5)).map((x) => {
       const i = objet(objet(x).item);
       const organisation = objet(i.organization).name;
       return { ...garder(i, ["id", "name", "emails"]), ...(typeof organisation === "string" ? { organization: organisation } : {}) };
@@ -63,7 +67,7 @@ export const actions = [
   action(
     "create_person",
     "WRITE",
-    "Create a person in Pipedrive with an email address and an optional name.",
+    "Create a person in Pipedrive with an email address and an optional name. Nothing is created if a person with this email already exists.",
     {
       email: { type: "SHORT_TEXT", displayName: "Email", description: "Email address of the person", required: true },
       first_name: { type: "SHORT_TEXT", displayName: "First name" },
@@ -72,6 +76,15 @@ export const actions = [
     async (jeton, p) => {
       const email = texte(p.email);
       if (!email) throw new Error("email is required");
+      // Pipedrive crée un doublon sans rien dire, là où d'autres CRM refusent l'adresse déjà connue (un conflit, 409). La
+      // même conduite ici : l'adresse cherchée d'abord, une lecture, et une personne trouvée arrête tout, avec un 409. Une
+      // recherche qui échoue arrête aussi : rien n'est créé sans savoir.
+      const trouvees = await parAdresse(jeton, email, 1);
+      if (trouvees.length) {
+        const deja = objet(objet(trouvees[0]).item).id;
+        const id = typeof deja === "number" && Number.isSafeInteger(deja) ? ` (id ${deja})` : "";
+        throw Object.assign(new Error(`A person with this email already exists in Pipedrive${id}. Nothing was created.`), { status: 409 });
+      }
       // Pipedrive exige un nom : le prénom et le nom, sinon l'adresse.
       const name = [texte(p.first_name), texte(p.last_name)].filter(Boolean).join(" ") || email;
       return garder(objet(donnees(await pipedrive(jeton, "POST", "/api/v2/persons", { name, emails: [{ value: email, primary: true }] }))), PERSONNE);

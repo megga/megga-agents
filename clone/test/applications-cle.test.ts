@@ -1498,15 +1498,25 @@ describe("Pipedrive (P1)", () => {
   });
 
   it("create_person sans prénom ni nom : name vaut l'adresse", async () => {
-    expect((await faire("create_person", { email: "ada@exemple.fr" })).erreur).toBe(false);
-    expect((await faire("create_person", { email: "ada@exemple.fr", first_name: " Ada ", last_name: "Essai" })).erreur).toBe(false);
-    expect((await faire("create_person", { email: "ada@exemple.fr", first_name: "  ", last_name: "Essai" })).erreur).toBe(false);
-    const recus = (await versPipedrive()).map((x) => [`${x.methode} ${x.chemin}${x.q}`, JSON.parse(x.corps)]);
+    expect((await faire("create_person", { email: "lea@prospect.example" })).erreur).toBe(false);
+    expect((await faire("create_person", { email: "lea@prospect.example", first_name: " Léa ", last_name: "Martin" })).erreur).toBe(false);
+    expect((await faire("create_person", { email: "lea@prospect.example", first_name: "  ", last_name: "Martin" })).erreur).toBe(false);
+    const recus = (await versPipedrive()).filter((x) => x.methode === "POST").map((x) => [`${x.methode} ${x.chemin}${x.q}`, JSON.parse(x.corps)]);
     expect(recus).toEqual([
-      ["POST /api/v2/persons", { name: "ada@exemple.fr", emails: [{ value: "ada@exemple.fr", primary: true }] }],
-      ["POST /api/v2/persons", { name: "Ada Essai", emails: [{ value: "ada@exemple.fr", primary: true }] }],
-      ["POST /api/v2/persons", { name: "Essai", emails: [{ value: "ada@exemple.fr", primary: true }] }],
+      ["POST /api/v2/persons", { name: "lea@prospect.example", emails: [{ value: "lea@prospect.example", primary: true }] }],
+      ["POST /api/v2/persons", { name: "Léa Martin", emails: [{ value: "lea@prospect.example", primary: true }] }],
+      ["POST /api/v2/persons", { name: "Martin", emails: [{ value: "lea@prospect.example", primary: true }] }],
     ]);
+  });
+
+  it("create_person : l'adresse cherchée d'abord ; déjà dans Pipedrive, rien n'est créé", async () => {
+    // Une adresse inconnue : la recherche exacte, puis la création, rien d'autre.
+    expect((await faire("create_person", { email: "lea@prospect.example" })).erreur).toBe(false);
+    expect((await versPipedrive()).map((x) => `${x.methode} ${x.chemin}${x.q}`)).toEqual(["GET /api/v2/persons/search?term=lea%40prospect.example&fields=email&exact_match=true&limit=1", "POST /api/v2/persons"]);
+    // Ada est déjà dans Pipedrive : une erreur dite au modèle, comme le conflit d'un CRM qui refuse le doublon ; aucun POST.
+    await viderJournal();
+    expect(await faire("create_person", { email: "ada@exemple.fr", first_name: "Ada" })).toEqual({ texte: "A person with this email already exists in Pipedrive (id 5). Nothing was created.", erreur: true });
+    expect((await versPipedrive()).map((x) => x.methode)).toEqual(["GET"]);
   });
 
   it("create_activity : la date seule, le type task", async () => {
