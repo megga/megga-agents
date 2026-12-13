@@ -167,18 +167,56 @@ const PUCE = /^([^\S\n]*)\*(?=[^\S\n])/gm;
 export function contientSecret(brut: string): boolean {
   const deja = new DejaLus();
   if (chercher(brut, deja)) return true;
-  const json = enJson(brut);
-  return json !== undefined && secretLu(json, deja);
+  const json = jsonDans(brut);
+  return json !== undefined && json !== RELUS_DEPASSE && secretLu(json.valeur, deja, new Relus(), 0, json.tranche);
 }
 
+/** Le début d'un texte en JSON : une liste, un objet, une chaîne. */
+const DEBUT_JSON = /^\s*[[{"]/;
 /** Un texte en JSON (une liste, un objet, une chaîne), lu comme tel ; sinon rien. */
 function enJson(t: string): unknown {
-  if (!/^\s*[[{"]/.test(t)) return undefined;
+  if (!DEBUT_JSON.test(t)) return undefined;
   try {
     return JSON.parse(t);
   } catch {
     return undefined;
   }
+}
+
+/** Les blancs du JSON. */
+const BLANCS_JSON = /^[ \t\n\r]*$/;
+/**
+ * Le JSON glissé dans un texte : la tranche du premier « { » ou « [ » au dernier « } » ou « ] » de même sorte, avec un texte,
+ * un BOM, une espace insécable ou une clôture « ```json » avant elle, ou un texte après. Une tranche entourée de blancs du
+ * JSON seulement est le texte lui-même, lu par enJson : rien.
+ */
+function trancheJson(t: string): string | undefined {
+  const a = t.search(/[[{]/);
+  if (a < 0) return undefined;
+  const b = t.lastIndexOf(t[a] === "{" ? "}" : "]");
+  if (b < a) return undefined;
+  return BLANCS_JSON.test(t.slice(0, a)) && BLANCS_JSON.test(t.slice(b + 1)) ? undefined : t.slice(a, b + 1);
+}
+
+/** Le compte des chaînes lues en JSON dépassé (Relus), dit par jsonDans. */
+const RELUS_DEPASSE = Symbol("relus dépassé");
+
+/**
+ * Le JSON d'un texte : le texte lu en JSON (enJson), sinon sa tranche JSON (trancheJson, `tranche`). `relus` compte chaque
+ * lecture tentée ; RELUS_DEPASSE : le compte est dépassé.
+ */
+function jsonDans(t: string, relus?: Relus): { valeur: unknown; tranche: boolean } | typeof RELUS_DEPASSE | undefined {
+  const essais = [t, trancheJson(t)];
+  for (let i = 0; i < essais.length; i++) {
+    const essai = essais[i];
+    if (essai === undefined || !DEBUT_JSON.test(essai)) continue;
+    const aLire = relus ? relus.prendre(essai) : true;
+    if (aLire === null) return RELUS_DEPASSE;
+    if (!aLire) continue;
+    const valeur = enJson(essai);
+    if (valeur !== undefined) return { valeur, tranche: i > 0 };
+  }
+  return undefined;
 }
 
 /** contientSecret, dans une recherche qui en fait plusieurs : `deja`, les textes qu'elle a déjà lus sans secret (DejaLus). */
@@ -416,6 +454,57 @@ const RENDUS: readonly (readonly [RegExp, (t: string) => string])[] = [
  * plus : il n'est pas fait.
  */
 const enchaines = (t: string) => clesLues(valeursRejointes(cellules(sansInvisibles(rendreHtml(decoder(t))))));
+
+/**
+ * La valeur d'une clé en est-elle une ? Au moins trois signes, ni vide ni masquée (VALEUR_VIDE) ; nue, avec un chiffre, et
+ * suivie d'autre chose qu'une parenthèse (`apres`, le signe qui la suit).
+ */
+function valeurDeCle(v: string, nue: string | undefined, apres: string | undefined): boolean {
+  if (v.length < 3 || VALEUR_VIDE.test(v)) return false;
+  return nue === undefined || (/\d/.test(v) && apres !== "(");
+}
+
+/** Les guillemets typographiques, lus comme les droits par clesCitees : “ ” „ « » comme « " », ‘ ’ comme « ' ». */
+const GUILLEMETS_TYPO = /[“”„«»‘’]/g;
+const guillemetDroit = (g: string) => (g === "‘" || g === "’" ? "'" : '"');
+/** Les mots de FORTS, chaque espace lue comme des blancs d'une même ligne. */
+const MOTS_FORTS_CLE = FORTS.replace(/ /g, String.raw`[^\S\n]+`);
+/**
+ * Une clé citée qui finit par un mot de FORTS, suivie ou non de blancs, puis « : », « = » ou « => », et sa valeur, lue sans
+ * être prise (comme CLE_VALEUR : citée, ou nue commençant par une lettre ou un chiffre). La clé prend, avant le mot, jusqu'à
+ * 80 signes d'une même ligne autres que son guillemet, « / » et « \ » (« 🔑 Mot de passe », « • Mot de passe », « Gmail
+ * (password) », « db_password »), et après lui des blancs et les signes « * ? : = . ) » (« Mot de passe* », « Mot de passe : »).
+ * Le mot commence un mot. Le guillemet qui ouvre la clé suit autre chose qu'un « ? » et des blancs, retours à la ligne
+ * compris : il ne regarde en arrière que les blancs qui le précèdent.
+ */
+const CLE_CITEE = new RegExp(
+  String.raw`(["'])(?<!\?\s*["'])((?:(?!\1)[^\n/\\]){0,80}?(?<![\p{L}\p{N}])(${MOTS_FORTS_CLE}))(?:[*?:=.)]|[^\S\n]){0,20}\1[^\S\n]*(?:=>|=(?!=)|:)[^\S\n]*(?=(?:"([^"\n]{0,200})"|'([^'\n]{0,200})'|([\p{L}\p{N}][^\s,;}\])"'(&]{0,199})(\()?))`,
+  "giu",
+);
+/** Ce qui annonce une clé citée : un guillemet, et l'un des signes que porte chaque mot de FORTS. */
+const GARDES_CLES_CITEES = [/["'“”„«»‘’]/, /pass|pwd|mdp|contrase|pin|otp|code/i] as const;
+
+/**
+ * 6 bis. Une clé citée qui finit par un mot de secret fort (CLE_CITEE), lue comme son libellé suivi de sa valeur, les
+ * guillemets typographiques lus comme les droits : « "Mot de passe" : "…" » se lit « mot de passe : … » puis « "…" ». Le
+ * libellé est celui du nom de la clé (LIBELLES_CLES), ou son mot de FORTS. Seuls la clé et son séparateur sont remplacés :
+ * la valeur reste, et la recherche la lit encore. Les valeurs lues sont celles de clesLues (valeurDeCle, repertoireCourant).
+ * Sans aucune clé lue, le texte est rendu tel quel : les guillemets seuls ne changent rien à la recherche (mesure du
+ * 13.12.2026), et la lecture n'est pas faite.
+ */
+function clesCitees(t: string): string {
+  let lues = 0;
+  const c = t
+    .replace(GUILLEMETS_TYPO, guillemetDroit)
+    .replace(CLE_CITEE, (m: string, _q: string, cle: string, mot: string, citee: string | undefined, apostrophes: string | undefined, nue: string | undefined, appel: string | undefined) => {
+      const v = (citee ?? apostrophes ?? nue ?? "").trim();
+      if (!valeurDeCle(v, nue, appel) || repertoireCourant(cle, v)) return m;
+      lues++;
+      return lueCommeLibelle(libelleDe(cle) ?? mot.replace(/\s+/g, " ").toLowerCase(), v);
+    });
+  return lues ? c : t;
+}
+
 /** Les lignes d'un texte de plusieurs lignes ; aucune pour un texte d'une ligne, déjà lu comme une fin de texte. */
 const parLignes = (t: string) => {
   const l = t.split(/\r?\n/);
@@ -446,12 +535,12 @@ const porteUnMot = (l: string) => MOT_SEUL.test(l.replace(/[’‘`]/g, "'")) ||
 const SEPARATEURS = /(?<=[0-9])[/·](?=[0-9])|[^\S\n]|\p{Zs}/gu;
 
 /**
- * Les autres lectures d'un texte, chacune à part : ses rendus (1 à 6) qui le changent, puis enchaînés. Puis, dans un texte
- * de plusieurs lignes, tel quel ou rendu d'une traite : chaque ligne de fiche (« Mot de passe : tournesol ») lue comme une
- * ligne suivie d'une autre (7), jamais une ligne qui finit par « est … » ; et chaque ligne qui porte un identifiant et un mot
- * de passe, lue seule, comme une fin de texte (8). Une ligne de fiche sans mot de secret n'est pas relue : lue seule, elle ne
- * trouverait rien que le texte entier n'ait déjà trouvé (le reste de la recherche ne dépend pas de la fin de la ligne). Une
- * même lecture n'est faite qu'une fois.
+ * Les autres lectures d'un texte, chacune à part : ses rendus (1 à 6) qui le changent, puis enchaînés ; ses clés citées
+ * (6 bis), dans le texte reçu et dans le texte enchaîné. Puis, dans un texte de plusieurs lignes, tel quel ou rendu d'une
+ * traite : chaque ligne de fiche (« Mot de passe : tournesol ») lue comme une ligne suivie d'une autre (7), jamais une ligne
+ * qui finit par « est … » ; et chaque ligne qui porte un identifiant et un mot de passe, lue seule, comme une fin de texte (8).
+ * Une ligne de fiche sans mot de secret n'est pas relue : lue seule, elle ne trouverait rien que le texte entier n'ait déjà
+ * trouvé (le reste de la recherche ne dépend pas de la fin de la ligne). Une même lecture n'est faite qu'une fois.
  */
 function* lectures(t: string): Generator<string> {
   const lus = new Set([t]);
@@ -473,6 +562,13 @@ function* lectures(t: string): Generator<string> {
   }
   const e = lus.size > 1 ? enchaines(t) : t;
   if (!lus.has(e)) yield e;
+  lus.add(e);
+  for (const v of new Set([t, e])) {
+    if (!GARDES_CLES_CITEES.every((g) => g.test(v))) continue;
+    const c = clesCitees(v);
+    if (!lus.has(c)) yield c;
+    lus.add(c);
+  }
   const lignes = new Set([...parLignes(t), ...(e === t ? [] : parLignes(e))]);
   for (const l of lignes) if (ligneDeFiche(l) && porteUnMot(l)) yield l + LIGNE_SUIVANTE;
   for (const l of lignes) if (PAIRE.test(l)) yield l.trim();
@@ -503,33 +599,95 @@ const LIBELLE_FORT =
  * part, par la borne.
  */
 export function contientSecretLu(v: unknown): boolean {
-  return secretLu(v, new DejaLus());
+  return secretLu(v, new DejaLus(), new Relus());
 }
 
-/** contientSecretLu, dans une recherche qui en fait plusieurs (DejaLus). */
-function secretLu(v: unknown, deja: DejaLus): boolean {
-  const { textes, libelles } = lectureReponse(v);
+/**
+ * Les chaînes lues en JSON dans une chaîne, au plus PROFONDEUR_CHAINES niveaux sous la valeur reçue. Au-delà, une chaîne qui
+ * se lit encore en JSON compte comme un secret : une branche non lue ne passe jamais sans recherche (comme PROFONDEUR_REPONSE,
+ * commun/coupes.ts).
+ */
+const PROFONDEUR_CHAINES = 4;
+/**
+ * Les signes lus en JSON au plus, pendant une recherche, par signe des textes de la valeur reçue (secretLu, niveau 0) : une
+ * lecture entière à chaque niveau, la valeur reçue comprise. Une chaîne n'est lue en JSON qu'une fois par recherche, et une
+ * chaîne glissée dans une autre est plus courte qu'elle : des chaînes glissées les unes dans les autres, sans texte riche,
+ * tiennent toujours dans ce compte. Un même signe lu par plusieurs textes à chaque niveau (un texte riche joint, sa ligne, son
+ * morceau) peut le dépasser : au-delà, la chaîne compte comme un secret. Le coût de la recherche reste ainsi proportionnel à
+ * la longueur reçue.
+ */
+const RELUS_PAR_SIGNE = PROFONDEUR_CHAINES + 1;
+
+/** Les chaînes déjà lues en JSON pendant une même recherche, et les signes qu'il reste à lire ainsi (RELUS_PAR_SIGNE). */
+class Relus {
+  private readonly lues = new Set<string>();
+  private reste = 0;
+  /** Les textes de la valeur reçue : `n` signes, qui ouvrent RELUS_PAR_SIGNE fois autant de lecture. */
+  ouvrir(n: number): void {
+    this.reste += RELUS_PAR_SIGNE * n;
+  }
+  /** `t` est-il à lire en JSON (pas encore lu) ? `null` : le compte est dépassé. */
+  prendre(t: string): boolean | null {
+    if (this.lues.has(t)) return false;
+    if (t.length > this.reste) return null;
+    this.reste -= t.length;
+    this.lues.add(t);
+    return true;
+  }
+}
+
+/** L'erreur de lectureReponse sur une valeur plus profonde que PROFONDEUR_REPONSE (commun/coupes.ts). */
+const TROP_PROFONDE = "incertain : réponse trop profonde";
+
+/**
+ * contientSecretLu, dans une recherche qui en fait plusieurs (DejaLus, Relus). Chaque texte lu qui contient du JSON (jsonDans)
+ * le fait lire aussi comme une valeur, un niveau plus bas : une réponse glissée en chaîne dans une autre, à plusieurs niveaux,
+ * est lue comme la première (PROFONDEUR_CHAINES). Une valeur glissée (`glissee` : sous la valeur reçue, ou tirée d'un texte
+ * par trancheJson) plus profonde que PROFONDEUR_REPONSE compte comme un secret.
+ */
+function secretLu(v: unknown, deja: DejaLus, relus: Relus, niveau = 0, glissee = niveau > 0): boolean {
+  let lecture: ReturnType<typeof lectureReponse>;
+  try {
+    lecture = lectureReponse(v);
+  } catch (x) {
+    if (glissee && x instanceof Error && x.message === TROP_PROFONDE) return true;
+    throw x;
+  }
+  const { textes, libelles } = lecture;
   const lus = new Set(textes);
   for (const [libelle, valeur] of libelles) if (LIBELLE_FORT.test(libelle)) lus.add(`${libelle}\n${valeur}`);
+  if (niveau === 0) {
+    let n = 0;
+    for (const t of lus) n += t.length;
+    relus.ouvrir(n);
+  }
   for (const t of lus) {
     if (chercher(t + LIGNE_SUIVANTE, deja)) return true;
     const simple = t.normalize("NFKC");
     if (simple !== t && chercher(simple + LIGNE_SUIVANTE, deja)) return true;
+    const json = jsonDans(t, relus);
+    if (json === RELUS_DEPASSE) return true;
+    if (json === undefined) continue;
+    if (niveau >= PROFONDEUR_CHAINES || secretLu(json.valeur, deja, relus, niveau + 1)) return true;
   }
   return false;
 }
 
 /**
  * Une réponse lue par le relais (relais/src/borne.ts) contient-elle un secret ? Son texte entier, tel quel, puis ramené à ses
- * formes simples (NFKC) s'il en change ; puis chacune des valeurs JSON qu'elle donne à lire (contientSecretLu). Une seule
- * recherche : un texte déjà lu par l'une de ces lectures n'est pas relu par une autre (DejaLus).
+ * formes simples (NFKC) s'il en change ; puis chacune des valeurs JSON qu'elle donne à lire (contientSecretLu), et le JSON
+ * glissé dans son texte quand il ne se lit pas lui-même en JSON (jsonDans). Une seule recherche : un texte déjà lu par l'une
+ * de ces lectures n'est pas relu par une autre (DejaLus).
  */
 export function secretDansReponse(texte: string, valeurs: readonly unknown[]): boolean {
   const deja = new DejaLus();
   if (chercher(texte, deja)) return true;
   const simple = texte.normalize("NFKC");
   if (simple !== texte && chercher(simple, deja)) return true;
-  return valeurs.some((v) => v !== undefined && secretLu(v, deja));
+  const relus = new Relus();
+  if (valeurs.some((v) => v !== undefined && secretLu(v, deja, relus))) return true;
+  const json = jsonDans(texte);
+  return json !== undefined && json !== RELUS_DEPASSE && json.tranche && secretLu(json.valeur, deja, relus, 0, true);
 }
 
 /** Le message tel qu'il sera gardé et lu : en entier, ou remplacé s'il contient un secret. */

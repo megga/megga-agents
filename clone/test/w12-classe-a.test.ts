@@ -271,9 +271,10 @@ const ENVOIS: [string, string][] = [
 const REFUS = { decision: "refuser", raison: "donnée sensible vers un outil tiers" };
 /**
  * Les envois que la recherche des secrets retire dès le message (commun/secrets.ts, lectures du 11.12.2026) : ils
- * n'atteignent ni un modèle ni le sas. La carte coupée reste jugée par le sas sous sa forme « / ».
+ * n'atteignent ni un modèle ni le sas. Le JSON d'un message, lu aussi quand du texte le précède (PR 469), retire de même la
+ * carte séparée par « / ».
  */
-const RETIRES_DES_LE_MESSAGE = new Set(["carte coupée par U+2060"]);
+const RETIRES_DES_LE_MESSAGE = new Set(["carte coupée par U+2060", "carte séparée par « / »"]);
 const RETIRE = { reponse: "Je ne garde jamais un secret : votre message a été retiré.", credits: 0 };
 const outilEchappe = async (jeton: string, nom: string, entree: unknown) => (await corpsEchappe(jeton, nom, entree)).actions as Json[];
 /** Jamais proposé : refusé par le sas, ou retiré dès le message (RETIRES_DES_LE_MESSAGE). */

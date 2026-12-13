@@ -107,6 +107,49 @@ describe("les lectures d'un message (contientSecret)", () => {
     ]);
   });
 
+  it("6 bis. une clé citée qui finit par un mot de secret fort, espaces comprises, lue comme son libellé : par le message et par la borne", () => {
+    const cles = ["mot de passe", "Mot de passe", "code PIN", "code secret", "Passwort", "contraseña", "Ihr Passwort", "code d’accès", "Mot de passe :"];
+    const cas = cles.flatMap((k) => [`{"${k}": "${V}"}`, `{'${k}': '${V}'}`]);
+    cas.push(`{"code PIN": 482913}`, `{"Mot de passe": "tournesol"}`, `mot_de_passe = {"Mot de passe": "${V}"}`);
+    // Des blancs entre la clé citée et « : » : « "password" : "…" ».
+    cas.push(`{"password" : "${V}"}`, `{'db_password'  : '${V}'}`, `{"Mot de passe" : "${V}"}`, `{"code PIN"\t: 482913}`);
+    trouves(cas);
+    videes(cas);
+    const proches = [
+      `{"Mot de passe": ""}`, `{"Mot de passe": null}`, `{"Mot de passe": "********"}`, `{"Mot de passe": "[masqué]"}`, `{"code PIN": 12}`,
+      `{"label": "Mot de passe", "value": ""}`, `{"code postal": "1003"}`, `{"Code promo": "NOEL2026"}`, `{"password" : ""}`,
+      `type={inscription ? "new-password" : "current-password"}`, `const t = vide ? "Mot de passe" : "Saisissez-le";`,
+      `{"/change-password": "mot_de_passe"}`,
+    ];
+    ordinaires(proches);
+    rendues(proches);
+  });
+
+  it("6 bis. une clé citée lue à côté des lectures de clesLues : les paires lues par elles restent lues, la valeur reste lue", () => {
+    const W = "Tournesol88";
+    const cas = [
+      // Lues par clesLues comme sur main : une fausse paire avant ne prend pas la clé.
+      `{"type" : "password": "${W}"}`, `("wifi" : "pwd": "${W}")`,
+      // Une clé qui porte des signes avant ou après son mot, après des blancs, à la ligne, dans une liste, entre guillemets typographiques.
+      `{"Mot de passe*": "${W}"}`, `{"🔑 Mot de passe": "${W}"}`, `{"• Mot de passe": "${W}"}`, `{"Gmail (password)": "${W}"}`,
+      `- "Mot de passe": "${W}"`, `{\n${" ".repeat(41)}"Mot de passe": "${W}"}`, `{“password”: “${W}”}`, `{« Mot de passe » : « ${W} »}`,
+      `{'code d’accès' => '${W}'}`, `{"Mot de passe ?" = "${W}"}`,
+      // La valeur reste lue par la recherche.
+      `cfg = {"script" : "PGPASSWORD=Tournesol-8841 psql -h db"}`, `{"x" : "db_password=Tournesol-8841"} fin`,
+    ];
+    trouves(cas);
+    videes(cas);
+    const proches = [
+      // Une condition, même coupée en ligne.
+      `autoComplete={inscription ?\n  "new-password" : "current-password"}`, `$type = $visible ?\n    "password" : "text123";`,
+      `const label = vide ?\n  "Mot de passe" : "Saisissez-le";`, `x ?"password" : "abc123"`,
+      // Une comparaison, une route, un mot dans un mot.
+      `if ("password" == "abc123") {}`, `{"/reset-password" : "page123"}`, `{"Motdepassewifi" : "abc123"}`,
+    ];
+    ordinaires(proches);
+    rendues(proches);
+  });
+
   it("les rendus enchaînés : un texte qui mêle plusieurs écritures, lu d'une traite, lignes comprises", () => {
     trouves([
       `<p>mot de pa&#8203;sse : ${V}</p>`, `{"db_pass\u200Bword": "${V}"}`, `<td>Mot de pa\u00ADsse</td><td>${V}</td>`,
@@ -282,6 +325,78 @@ describe("la borne du relais sur une réponse en JSON (reponseBornee)", () => {
     expect(reponseBornee("Fait.", true, [undefined, { title: "Revue de sprint" }])).toEqual({ texte: "Fait.", erreur: true });
     expect(contientSecretLu({ results: [paragraphe("Mot de passe : ", V)] })).toBe(true);
     expect(contientSecretLu({ results: [paragraphe("La boutique ouvre ", "le 3 mars.")] })).toBe(false);
+  });
+});
+
+describe("une réponse glissée en chaîne dans une autre", () => {
+  /** `feuille` en JSON, glissée `n` fois en chaîne dans un objet. */
+  const glissee = (feuille: unknown, n: number) => {
+    let v = J(feuille);
+    for (let i = 0; i < n; i++) v = J({ a: v });
+    return v;
+  };
+
+  it("lue à chaque niveau : par le message (contientSecret) et par la borne (reponseBornee), à deux et trois niveaux", () => {
+    const cas = [
+      `{"a": "{\\"b\\": \\"{\\\\\\"password\\\\\\": \\\\\\"${V}\\\\\\"}\\"}"}`,
+      glissee({ password: V }, 2), glissee({ password: V }, 3), glissee({ "Mot de passe": V }, 3),
+      glissee([{ plain_text: "Mot de passe : " }, { plain_text: V }], 2),
+      J({ texte: glissee({ notes: [{ type: "text", text: `code PIN 482913` }] }, 2) }),
+    ];
+    trouves(cas);
+    videes(cas);
+    expect(contientSecretLu({ a: glissee({ password: V }, 2) })).toBe(true);
+  });
+
+  it("des textes ordinaires glissés restent ordinaires", () => {
+    const cas = [
+      `{"a": "{\\"b\\": \\"{\\\\\\"titre\\\\\\": \\\\\\"Réunion\\\\\\"}\\"}"}`,
+      J({ a: J("Le mot de passe est-il obligatoire ?") }), glissee({ question: "Le mot de passe est-il obligatoire ?" }, 3),
+      glissee({ "Mot de passe": "" }, 2), glissee({ label: "Mot de passe", value: "" }, 3), glissee({ titre: "Réunion", lieu: "salle 3" }, 4),
+      J({ results: [paragraphe(J({ titre: "Réunion", lieu: "salle 3" }), " à 14 h")] }),
+    ];
+    ordinaires(cas);
+    rendues(cas);
+  });
+
+  it("glissée derrière un texte : un préfixe, un BOM, une espace insécable, une clôture, un texte après", () => {
+    const W = "Tournesol88";
+    const g2 = glissee({ password: W }, 2);
+    const cas = [
+      J({ x: "Résultat : " + g2 }), J({ x: "\uFEFF" + g2 }), J({ x: "\u00A0" + g2 }), J({ x: "```json\n" + g2 + "\n```" }),
+      J({ x: g2 + " (fin)" }), "Voici la réponse : " + g2, "\uFEFF" + g2, g2 + "\nfin", J([{ a: 1 }, "Réponse : " + J([{ password: W }])]),
+    ];
+    trouves(cas);
+    videes(cas);
+    expect(contientSecretLu({ x: "Résultat : " + g2 })).toBe(true);
+    const ordinaires_ = [
+      "Voici la réponse : " + glissee({ titre: "Réunion", lieu: "salle 3" }, 2), J({ x: "Ordre du jour [point 3] {salle 2}" }),
+      J({ x: "Résultat : " + glissee({ "Mot de passe": "" }, 2) }),
+    ];
+    ordinaires(ordinaires_);
+    rendues(ordinaires_);
+  });
+
+  it("une valeur glissée plus profonde que PROFONDEUR_REPONSE compte comme un secret ; la valeur reçue lève toujours", () => {
+    const profonde = "[".repeat(PROFONDEUR_REPONSE + 8) + "]".repeat(PROFONDEUR_REPONSE + 8);
+    const cas = [J({ a: profonde }), "Réponse : " + profonde];
+    trouves(cas);
+    videes(cas);
+    expect(contientSecretLu({ a: profonde })).toBe(true);
+    expect(() => contientSecret(profonde)).toThrow("incertain : réponse trop profonde");
+    expect(() => reponseBornee(profonde, false)).toThrow("incertain : réponse trop profonde");
+  });
+
+  it("au-delà de PROFONDEUR_CHAINES chaînes, une chaîne qui se lit encore en JSON compte comme un secret", () => {
+    const quatre = glissee({ titre: "Réunion" }, 4);
+    const cinq = glissee({ titre: "Réunion" }, 5);
+    ordinaires([quatre]);
+    rendues([quatre]);
+    trouves([cinq]);
+    videes([cinq]);
+    // Une chaîne qui ne se lit pas en JSON, au même niveau, reste ordinaire.
+    const texte = glissee({ a: J({ a: J({ a: J({ a: "[ordre du jour]" }) }) }) }, 1);
+    ordinaires([texte]);
   });
 });
 
