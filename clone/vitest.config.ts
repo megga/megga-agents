@@ -3,6 +3,7 @@
 // reçoit toute sortie réseau de la porte et des instances (il ne doit y en avoir aucune).
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { configDefaults, defineConfig } from "vitest/config";
+import { FAMILLES, liaisonApplications, workerApplications, type FamilleApplications } from "./commun/familles-applications.ts";
 
 const COMPAT = { compatibilityDate: "2026-11-01", compatibilityFlags: ["nodejs_compat"] };
 // L'essai de charge (charge/, `npm run charge`) : à part, hors de la CI, sans valve du gratuit.
@@ -10,6 +11,12 @@ const CHARGE = process.env.CHARGE === "1";
 // Les essais du paiement (lot 3 de l'audit, test/paiement/) : la porte en paiement ouvert, face à un faux Stripe
 // (test/faux-stripe.js). Ils tournent à part (`PAIEMENT_ESSAI=1 vitest run`), le reste garde le paiement coupé d'avant.
 const PAIEMENT = process.env.PAIEMENT_ESSAI === "1";
+// Les Workers d'applications à clé, un par famille de FAMILLES (commun/familles-applications.ts), construits d'avance par
+// wrangler dans .essai/applications-<famille>/ (`npm run construire-applications`). Les essais les joignent aussi en direct
+// (leurs avis de licence), sous APPLICATIONS_ESSAI pour la famille « a » et APPLICATIONS_ESSAI_<FAMILLE> pour les autres.
+const liaisonEssai = (f: FamilleApplications) => (f === "a" ? "APPLICATIONS_ESSAI" : `APPLICATIONS_ESSAI_${f.toUpperCase()}`);
+const versFamilles = (liaison: (f: FamilleApplications) => string) =>
+  Object.fromEntries(FAMILLES.map((f) => [liaison(f), { name: workerApplications(f), entrypoint: "Applications" }]));
 
 export default defineConfig(async () => ({
   plugins: [
@@ -50,9 +57,8 @@ export default defineConfig(async () => ({
           FAUX: "faux-modeles",
           GARDE: "garde-sortie",
           COURRIEL: { name: "faux-modeles", entrypoint: "FauxCourriel" },
-          // Pour les essais seulement : le Worker d'applications à clé, joint en direct (ses avis de licence).
-          APPLICATIONS_ESSAI: { name: "megga-clone-applications-a", entrypoint: "Applications" },
-          APPLICATIONS_ESSAI_B: { name: "megga-clone-applications-b", entrypoint: "Applications" },
+          // Pour les essais seulement : les Workers d'applications à clé, joints en direct (liaisonEssai).
+          ...versFamilles(liaisonEssai),
           // Un Worker bâti comme la famille « b », avec une fausse intégration qui tente de sortir hors du filtre (test/applications-sortie.ts).
           APPLICATIONS_ESSAI_SORTIE: { name: "megga-clone-applications-sortie", entrypoint: "Applications" },
           // Le même, bâti comme la famille « a », avec la fausse intégration à la place de Notion.
@@ -134,31 +140,20 @@ export default defineConfig(async () => ({
               MICROSOFT_JETONS_URL: "https://login.microsoft.example/common/oauth2/v2.0/token",
               MICROSOFT_GRAPH_URL: "https://graph.microsoft.example",
             },
-            // Les applications à clé (sous-lot 26.4) : les Workers des familles « a » et « b », joints par le relais seul.
-            serviceBindings: {
-              APPLICATIONS_A: { name: "megga-clone-applications-a", entrypoint: "Applications" },
-              APPLICATIONS_B: { name: "megga-clone-applications-b", entrypoint: "Applications" },
-            },
+            // Les applications à clé (sous-lot 26.4) : le Worker de chaque famille, joint par le relais seul (APPLICATIONS_<FAMILLE>).
+            serviceBindings: versFamilles(liaisonApplications),
             outboundService: "faux-modeles",
           },
-          {
-            // Le Worker d'applications à clé de la famille « a » (Stripe, Notion et les autres), construit d'avance par wrangler dans
-            // .essai/ ; Stripe et Notion sont le faux fournisseur.
-            name: "megga-clone-applications-a",
+          // Le Worker d'applications à clé de chaque famille (wrangler nomme le fichier construit d'après familles/<famille>.ts).
+          // Les éditeurs de la famille « a » (Stripe, Notion et les autres) et les serveurs des titulaires d'essai de la famille
+          // « b » sont le faux fournisseur.
+          ...FAMILLES.map((f) => ({
+            name: workerApplications(f),
             modules: true,
-            scriptPath: "./.essai/applications-a/a.js",
+            scriptPath: `./.essai/applications-${f}/${f}.js`,
             ...COMPAT,
             outboundService: "faux-modeles",
-          },
-          {
-            // La famille « b » (Invoice Ninja, Odoo, WooCommerce) : l'hôte de chaque appel vient de la clé. Les serveurs des
-            // titulaires d'essai sont le faux fournisseur.
-            name: "megga-clone-applications-b",
-            modules: true,
-            scriptPath: "./.essai/applications-b/b.js",
-            ...COMPAT,
-            outboundService: "faux-modeles",
-          },
+          })),
           {
             // Le même filtre de sortie que la famille « b », face à une fausse intégration (test/applications-sortie.ts).
             name: "megga-clone-applications-sortie",

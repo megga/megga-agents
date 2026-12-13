@@ -83,7 +83,7 @@ Trois choses restent du code, appelées depuis la donnée par un nom d'une liste
 
 ### Les Workers des applications à clé
 
-Le doc 27 fixe leur nombre par une limite de 10 Mo compressés qui n'existe plus depuis le 04.09.2026. La vraie limite est de 64 Mio non compressés, une seconde de démarrage et 128 Mo de mémoire. Le Worker « a » fait 11,5 Mo bruts aujourd'hui. Le découpage se fait donc par isolation, pas par taille : les intégrations à hôte fixe ne se mêlent jamais à celles dont l'hôte vient de la clé du titulaire, et un Worker par vague suffit. Le temps de démarrage et la mémoire réels n'ont jamais été mesurés dans workerd : S8 le fait avant d'ajouter dix intégrations.
+Le doc 27 fixe leur nombre par une limite de 10 Mo compressés qui n'existe plus depuis le 04.09.2026. La vraie limite est de 64 Mio non compressés, une seconde de démarrage et 128 Mo de mémoire. Le Worker « a » fait 11,5 Mo bruts aujourd'hui. Le découpage se fait donc par isolation, pas par taille : les intégrations à hôte fixe ne se mêlent jamais à celles dont l'hôte vient de la clé du titulaire. S8 a mesuré le 13.12.2026, en local (doc 27, « Le démarrage ») : « a » démarre en 0,1 s et tient 44 Mio de tas avec ses onze intégrations chargées ; dix de plus donneraient environ 80 Mio, et la mémoire est la première limite approchée. Un Worker par vague n'est donc pas nécessaire : une famille nouvelle s'ouvre pour une isolation de plus, ou quand la mémoire mesurée d'une famille approche la limite, sur décision de Julien. Ce qu'une famille de plus touche se déduit de `FAMILLES` ou est gardé par `clone/test/familles-applications.test.ts`.
 
 ### L'observabilité
 
@@ -451,7 +451,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [ ] S1, les applications par famille (migration 29)
 - [x] S5, la garde des gestes en CI (PR 486)
 - [ ] S7, le script de relevé
-- [ ] S8, les Workers des applications à clé
+- [x] S8, les Workers des applications à clé (PR à venir)
 - [ ] N1, les lectures des sept applications
 - [ ] W14, les métiers
 - [ ] E, les 44 existants enrichis

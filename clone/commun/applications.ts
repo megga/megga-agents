@@ -4,6 +4,7 @@
 // fournisseur de connexions. Rien ici n'est montré au client tel quel : les noms des applications seulement.
 
 import { champsControles, ECRITURES_CONTROLEES } from "./ecritures";
+import type { FamilleApplications } from "./familles-applications";
 import type { OutilTiers, ReponseTiers } from "./tiers";
 
 /**
@@ -188,12 +189,8 @@ const METHODE_ODOO = {
   kwargs: "JSON object: empty, except partner_ids for message_subscribe/unsubscribe, subtype_ids for subscribe.",
 };
 
-/**
- * Les Workers d'applications. Un par famille, chacun sous la limite de taille d'un Worker. La famille « a » joint des hôtes
- * fixes chez les éditeurs ; la famille « b », l'hôte lu dans la clé de chaque appel (hoteDe).
- */
-export const FAMILLES = ["a", "b"] as const;
-export type FamilleApplications = (typeof FAMILLES)[number];
+// Les familles des Workers d'applications (FAMILLES), dans un module sans import que vitest.config.ts lit aussi.
+export { FAMILLES, liaisonApplications, workerApplications, type FamilleApplications, type LiaisonApplications } from "./familles-applications";
 
 /** Le catalogue des applications à clé. Une application n'y entre qu'avec son intégration dans un Worker d'applications. */
 export const APPLICATIONS_CLE: ApplicationCle[] = [
