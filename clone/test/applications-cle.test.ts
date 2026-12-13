@@ -1912,6 +1912,20 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
     await viderJournal();
     expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: '{"x_ligne_id": 5}' })).toMatchObject({ erreur: false });
     expect(await ecritures()).toEqual(["res.partner write"]);
+    // Les réglages comptables (taxes, journaux) : un many2many depuis un contact les lie, les détache, les vide ou les
+    // remplace ; il n'y crée ni n'y modifie rien. Un one2many vers eux reste refusé.
+    for (const [values, raison] of [
+      [{ x_taxes_ids: [[0, 0, { name: "x" }]] }, "field x_taxes_ids[0] not allowed: write on account.tax directly"],
+      [{ x_taxes_ids: [[1, 2, { amount: 0 }]] }, "field x_taxes_ids[0] not allowed: write on account.tax directly"],
+      [{ x_journaux_ids: [[2, 2]] }, "field x_journaux_ids[0] not allowed: write on account.journal directly"],
+      [{ x_comptes_ids: [[4, 2]] }, "field x_comptes_ids not allowed: write on account.account directly"],
+    ] as [Json, string][])
+      expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: JSON.stringify(values) }), JSON.stringify(values)).toEqual({ texte: `values not allowed: ${raison}`, erreur: true });
+    for (const values of [{ x_taxes_ids: [[6, 0, [1, 2]]] }, { x_taxes_ids: [[4, 3], [3, 1]] }, { x_journaux_ids: [[5]] }, { x_taxes_ids: false }]) {
+      await viderJournal();
+      expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: JSON.stringify(values) }), JSON.stringify(values)).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual(["res.partner write"]);
+    }
     // Sur la ligne elle-même, ses taxes et ses sous-lignes passent la relecture.
     for (const action of ["odoo_create_record", "odoo_update_records"]) {
       await viderJournal();

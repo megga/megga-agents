@@ -227,6 +227,14 @@ const nomDans = (liste: readonly string[], n: string) => n !== "" && liste.some(
 export const modeleAuPlancherOdoo = (modele: unknown): boolean => nomDans(MODELES_AU_PLANCHER, nomLu(modele));
 
 /**
+ * Les réglages comptables qu'un autre modèle lie par un many2many sans toucher une pièce ni de l'argent : les taxes, les
+ * comptes, les journaux, l'analytique (choix de Julien du 13.12.2026). Une écriture sur eux reste au plancher.
+ */
+const REGLAGES_LIABLES = ["account.tax", "account.account", "account.journal", "account.analytic*"];
+/** Un réglage comptable qu'un many2many lie depuis un modèle hors du plancher (REGLAGES_LIABLES). */
+export const reglageLiableOdoo = (modele: unknown): boolean => nomDans(REGLAGES_LIABLES, nomLu(modele));
+
+/**
  * Une méthode d'odoo_call_method hors du plancher : un modèle nommé, hors des modèles au plancher, et une méthode de
  * METHODES_HORS_PLANCHER, ou de METHODES_HORS_PLANCHER_DU_MODELE pour ce modèle ; les deux noms lus comme Odoo les lit.
  */

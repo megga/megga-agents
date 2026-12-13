@@ -11,7 +11,7 @@
 // modèle au plancher ou y arrive ; un many2one vers lui se lie. Dans le doute, refuser.
 
 import { modeleLiable, modelePermis, type ApplicationCle } from "../../commun/applications";
-import { champSecret, modeleAuPlancherOdoo } from "../../commun/odoo";
+import { champSecret, modeleAuPlancherOdoo, reglageLiableOdoo } from "../../commun/odoo";
 
 /**
  * Un champ d'un modèle tel que l'éditeur le décrit : son type, le modèle lié d'un champ relationnel, et le chemin d'un champ
@@ -128,8 +128,10 @@ async function relire(app: ApplicationCle, modele: string, valeurs: Record<strin
     }
     // Un champ relationnel vers un modèle refusé, ou en lecture seule : refusé, quelle que soit sa valeur.
     if (c.relation === null || !modeleLiable(app, c.relation)) return `field ${ici} not allowed`;
-    // Hors du plancher, un one2many ou un many2many vers un modèle au plancher : refusé, quelle que soit sa valeur.
-    if (garde && c.type !== "many2one" && modeleAuPlancherOdoo(c.relation)) return surLeModele(ici, c.relation);
+    // Hors du plancher, un one2many ou un many2many vers un modèle au plancher : refusé, quelle que soit sa valeur ; vers un
+    // réglage comptable (reglageLiableOdoo), un many2many ne fait que lier, détacher, vider ou remplacer : 3, 4, 5, 6.
+    const reglage = garde && c.type === "many2many" && reglageLiableOdoo(c.relation);
+    if (garde && c.type !== "many2one" && !reglage && modeleAuPlancherOdoo(c.relation)) return surLeModele(ici, c.relation);
     // Vers un modèle jamais écrit : un one2many écrirait ses lignes, refusé quelle que soit sa valeur.
     const ecrit = modelePermis(app, c.relation, false);
     if (!ecrit && c.type === "one2many") return `field ${ici} not allowed`;
@@ -142,6 +144,7 @@ async function relire(app: ApplicationCle, modele: string, valeurs: Record<strin
     for (const [i, x] of v.entries()) {
       // Vers un modèle jamais écrit, un many2many ne fait que lier, détacher, vider ou remplacer : 3, 4, 5, 6.
       if (!ecrit && !(Array.isArray(x) && [3, 4, 5, 6].includes(x[0]))) return `field ${ici}[${i}] not allowed`;
+      if (reglage && !(Array.isArray(x) && [3, 4, 5, 6].includes(x[0]))) return surLeModele(`${ici}[${i}]`, c.relation);
       const r = await commande(app, c.relation, x, `${ici}[${i}]`, profondeur, garde, lire);
       if (r !== undefined) return r;
     }
