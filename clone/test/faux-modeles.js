@@ -2407,6 +2407,8 @@ async function editeursB(url, methode, entetes, corps) {
     ]);
   if (lu && p === "/wp-json/wc/v3/orders") return json([{ id: 501, number: e.marque, status: "processing", total: "49.00", currency: "CHF" }]);
   if (methode === "PUT" && p === "/wp-json/wc/v3/orders/501") return json({ id: 501, number: e.marque, status: "processing" });
+  // Une commande payée par la passerelle, avec sa référence de paiement.
+  if (lu && p === "/wp-json/wc/v3/orders/500") return json({ id: 500, number: "500", status: "completed", total: "49.00", currency: "CHF", transaction_id: "pi_3NabcCommandeA500" });
   if (lu && p === "/wp-json/wc/v3/reports/sales")
     return json([{ total_sales: "1520.00", net_sales: "1402.00", average_sales: "217.14", total_orders: 31, total_items: 58, total_tax: "108.00", total_shipping: "54.00", total_refunds: 45, total_discount: "20.00", totals_grouped_by: "day", totals: { "2026-12-07": { sales: "230.00", orders: 5, items: 9, tax: "16.00", shipping: "8.00", discount: "0.00" } } }]);
   const note = p.match(/^\/wp-json\/wc\/v3\/orders\/(\d+)\/notes$/);
