@@ -121,7 +121,7 @@ export function EcranMarketplace() {
   // La dernière demande, gardée pour que la fenêtre ne se vide pas pendant qu'elle se referme.
   const [montree, setMontree] = useState<FicheMarketplace | null>(null);
   // Les spécialistes dont l'ajout est parti sans réponse claire (l'agent a pu naître) : pas de second envoi tant que la page
-  // n'est pas rechargée, sauf si la liste relue le montre dans l'équipe (« Ouvrir »).
+  // n'est pas rechargée ; dès que la liste relue le montre, il n'est plus douteux.
   const [douteux, setDouteux] = useState<ReadonlySet<string>>(() => new Set());
   const recherche = useRef<HTMLInputElement>(null);
   const lue = agents !== null;
@@ -163,6 +163,8 @@ export function EcranMarketplace() {
     setDemande(null);
     setSouci(null);
   }
+  // Un ajout douteux qui a abouti (la liste relue le montre) n'est plus douteux : s'il est supprimé plus tard, il se rajoute.
+  if ([...douteux].some((id) => pris.has(id))) setDouteux(new Set([...douteux].filter((id) => !pris.has(id))));
 
   /** Fermer la fiche et rendre le focus au bouton qui l'a ouverte. */
   const fermerFiche = () => {

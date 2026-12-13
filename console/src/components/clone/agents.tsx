@@ -149,11 +149,11 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
         if (r.statut !== 201 || typeof r.corps.id !== "number") {
           // Hors d'un champ refusé (délai dépassé, panne) : l'agent a pu naître quand même ; la liste relue le montre, et
           // il n'est pas créé deux fois.
-          if (r.statut !== 400) {
-            void relire();
-            return { ...echec(r.corps), douteux: true };
-          }
-          return echec(r.corps);
+          if (r.statut !== 400) void relire();
+          // Une issue inconnue (réseau coupé, panne ou délai de la porte, 201 illisible) : l'agent a pu naître. Un refus net
+          // (400, 401, 403, 409, 413) n'a rien créé.
+          const inconnue = r.statut === 0 || r.statut >= 500 || r.statut === 201;
+          return inconnue ? { ...echec(r.corps), douteux: true } : echec(r.corps);
         }
         const a = r.corps as unknown as AgentVu;
         poser(a);
