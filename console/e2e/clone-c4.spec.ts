@@ -130,7 +130,8 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   await expect(file).toHaveCount(1);
   await expect(fenetre(page)).toHaveCount(0);
 
-  // Non : l'invitation est refusée, au clic aussi.
+  // Non : l'invitation est écartée, au clic aussi (après l'instant où la carte venue à la place de l'autre attend).
+  await page.waitForTimeout(700);
   await detail.getByRole("button", { name: "Écarter" }).click();
   await expect(page.getByRole("heading", { name: "Rien à valider" })).toBeVisible();
   await expect(fenetre(page)).toHaveCount(0);

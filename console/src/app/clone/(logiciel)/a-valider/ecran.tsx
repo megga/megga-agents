@@ -85,11 +85,23 @@ export function EcranAValider({
   const [brouillons, setBrouillons] = useState<Brouillon[] | null>(brouillonsInitiaux);
   // La carte choisie (la toile, `choisi`) ; partie, la première prend sa place. Au téléphone, le détail ouvert (`ouvert`)
   // prend la place de la liste ; il se referme quand sa carte part.
-  // `rang` : la place de la carte choisie ; partie, celle qui prend sa place dans la liste (la suivante) est choisie.
-  const [choisi, setChoisi] = useState<{ id: number; rang: number } | null>(initial[0] ? { id: initial[0].id, rang: 0 } : null);
+  const [choisi, setChoisi] = useState<number | null>(initial[0]?.id ?? null);
   const [ouvert, setOuvert] = useState(false);
-  const courant = liste.find((c) => c.id === choisi?.id) ?? liste[Math.min(choisi?.rang ?? 0, liste.length - 1)] ?? null;
-  const detailOuvert = ouvert && courant !== null && courant.id === choisi?.id;
+  // Partie, la carte choisie laisse sa place à celle qui la suivait dans la liste d'avant et qui reste (sinon la dernière
+  // d'avant elle) ; la remplaçante est fixée aussitôt, une relecture ne la change plus. Au téléphone, le détail se referme.
+  const [avant, setAvant] = useState(liste);
+  if (avant !== liste) {
+    setAvant(liste);
+    if (choisi !== null && !liste.some((c) => c.id === choisi)) {
+      const reste = (x: Carte) => liste.some((c) => c.id === x.id);
+      const i = avant.findIndex((c) => c.id === choisi);
+      const suivante = avant.slice(i + 1).find(reste) ?? avant.slice(0, Math.max(i, 0)).reverse().find(reste) ?? liste[0];
+      setChoisi(suivante?.id ?? null);
+      setOuvert(false);
+    }
+  }
+  const courant = liste.find((c) => c.id === choisi) ?? liste[0] ?? null;
+  const detailOuvert = ouvert && courant !== null && courant.id === choisi;
   // Les cartes dont le détail a été montré : le lot ne part qu'avec des cartes toutes vues (la route le promet).
   const [montrees, setMontrees] = useState<Set<number>>(new Set());
   const voir = useCallback((id: number) => setMontrees((s) => basculer(s, id, true)), []);
@@ -147,13 +159,18 @@ export function EcranAValider({
       racine.current?.querySelector<HTMLElement>("[data-ligne][aria-pressed=true]")?.focus();
     });
   }, []);
-  // L'heure du dernier départ d'une carte : celle qui prend sa place sous le pointeur attend un instant avant d'accepter un clic.
+  // L'heure à laquelle le détail a changé de carte sans clic sur sa ligne (un départ) : la carte venue sous le pointeur attend
+  // un instant avant d'accepter un clic. Posée avant l'affichage.
   const departLe = useRef(0);
-  const vues = useRef<number[]>([]);
-  useEffect(() => {
-    if (vues.current.some((id) => !liste.some((c) => c.id === id))) departLe.current = Date.now();
-    vues.current = liste.map((c) => c.id);
-  }, [liste]);
+  const parClic = useRef(false);
+  const montree = useRef(courant?.id ?? null);
+  useLayoutEffect(() => {
+    const id = courant?.id ?? null;
+    if (montree.current === id) return;
+    montree.current = id;
+    if (!parClic.current) departLe.current = Date.now();
+    parClic.current = false;
+  }, [courant?.id]);
   const stable = useCallback(() => Date.now() - departLe.current >= REMONTEE_MS, []);
   // Les genres sûrs et connus qui ont au moins deux cartes : une seule se valide sur sa carte.
   const lots = new Map<string, Carte[]>();
@@ -274,7 +291,7 @@ export function EcranAValider({
           </div>
         ))}
         {zoneNote}
-        {liste.map((c, i) => {
+        {liste.map((c) => {
           const service = serviceDe(c, comptes);
           const heures = maintenant === null ? null : heuresRestantes(c.expire, maintenant);
           const on = c.id === courant?.id;
@@ -289,7 +306,8 @@ export function EcranAValider({
               onClick={(e) => {
                 if (figee) return;
                 const ligne = e.currentTarget;
-                setChoisi({ id: c.id, rang: i });
+                if (c.id !== courant?.id) parClic.current = true;
+                setChoisi(c.id);
                 setOuvert(true);
                 // Au téléphone, la liste se cache : le focus passe au détail ouvert.
                 requestAnimationFrame(() => {
@@ -530,6 +548,10 @@ function DetailAValider({
     if (racine.current?.getClientRects().length) voir(c.id);
   }, [ouvert, voir, c.id]);
   const modifierBtn = useRef<HTMLButtonElement>(null);
+  const champ = useRef<HTMLTextAreaElement>(null);
+  // Le geste : un verbe par action, sauf « Modifier » d'un événement, qui se lirait comme le « Modifier » d'un mail (ouvrir
+  // l'édition) alors qu'il fait partir la modification ; « Valider », comme la toile.
+  const geste = estModification(c.apercu) ? TC.valider : verbe(c.apercu);
   const origine = causeEnMots(c.cause, c.apercu);
   const titre = phrase(c.apercu);
   const attend = occupe || bloquee;
@@ -587,21 +609,23 @@ function DetailAValider({
     }
   };
   const valider = async () => {
-    if (attend || eteinte) return;
+    // Venue à l'instant sous le pointeur à la place d'une autre, elle attend : un clic de trop ne la fait pas partir.
+    if (attend || eteinte || !stable()) return;
     setSouci(null);
     if (c.plancher) {
       // Au plancher, la preuve tient lieu de confirmation : sauf une preuve donnée ici il y a moins de 10 minutes (la toile).
       if (Date.now() - preuveIci >= PREUVE_MS) {
-        // Les facteurs lus à l'instant : une clé posée ou retirée ailleurs depuis l'ouverture de la page compte.
+        // Les facteurs lus à l'instant : une clé posée ou retirée ailleurs depuis l'ouverture de la page compte. La carte
+        // est en route le temps de la lecture : on n'en change pas.
         setOccupe(true);
+        occuper(c.id, true, false);
         const f = await lireJson<{ facteurs?: Facteurs }>("/api/clone/preuve");
         setOccupe(false);
+        occuper(c.id, false, false);
         if (f?.facteurs) setFacteursLus(f.facteurs);
         return setPreuve(true);
       }
     }
-    // Venue à l'instant sous le pointeur à la place d'une autre, elle attend : un clic de trop ne la fait pas partir.
-    if (!stable()) return;
     if (aConfirmer) return setConfirmer(true);
     void agir("oui");
   };
@@ -619,7 +643,8 @@ function DetailAValider({
       {/* Au téléphone, le retour à la liste (la toile, .retour-tel). */}
       <button
         type="button"
-        onClick={fermer}
+        aria-disabled={attend || undefined}
+        onClick={() => !attend && fermer()}
         className="-ml-1.5 mb-2 hidden h-10 items-center gap-1.5 self-start rounded-[20px] border-0 bg-transparent px-2 text-[15px] font-medium text-c-texte @max-[700px]:flex"
       >
         <IconeClone nom="chevronGauche" className="size-[18px]" />
@@ -654,8 +679,8 @@ function DetailAValider({
               id={`brouillon-${c.id}`}
               value={texte}
               readOnly={attend}
+              ref={champ}
               maxLength={20000}
-              autoFocus
               onChange={(e) => editer(c.id, e.target.value)}
               className="min-h-[180px] w-full resize-none rounded-[10px] border-0 bg-c-champ px-3.5 py-3 text-[15px] leading-6 text-c-texte outline-none [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
             />
@@ -681,12 +706,17 @@ function DetailAValider({
           </button>
         ) : (
           <>
-            <button type="button" aria-disabled={attend} className={`${BTN2} ${OCCUPE}`} onClick={() => void agir("non")}>
+            <button type="button" aria-disabled={attend} className={`${BTN2} ${OCCUPE}`} onClick={() => stable() && void agir("non")}>
               {/* « Écarter », jamais « Refuser », qui se lirait « décliner » sur une invitation (Julien, 23.11.2026). */}
               {TC.ecarter}
             </button>
             {corps !== null && (
-              <button ref={modifierBtn} type="button" aria-disabled={attend} className={`${BTN2} ${OCCUPE}`} onClick={() => !attend && editer(c.id, corps)}>
+              <button ref={modifierBtn} type="button" aria-disabled={attend} className={`${BTN2} ${OCCUPE}`} onClick={() => {
+                  if (attend) return;
+                  editer(c.id, corps);
+                  requestAnimationFrame(() => champ.current?.focus());
+                }}
+              >
                 {TC.modifier}
               </button>
             )}
@@ -701,10 +731,10 @@ function DetailAValider({
           onClick={() => void valider()}
         >
           {c.plancher && <Cadenas />}
-          {verbe(c.apercu)}
+          {geste}
         </button>
       </div>
-      <Confirmer question={TC.engagerConfirmer} action={verbe(c.apercu)} ouvert={confirmer} fermer={() => setConfirmer(false)} faire={() => agir("oui")} />
+      <Confirmer question={TC.engagerConfirmer} action={geste} ouvert={confirmer} fermer={() => setConfirmer(false)} faire={() => agir("oui")} />
       <FenetrePreuve
         sous={titre}
         facteurs={facteursLus ?? facteurs}

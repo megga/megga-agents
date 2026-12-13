@@ -101,8 +101,10 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
   await expect(page.locator('[data-testid^="lot-"]')).toHaveCount(0);
   await capture(page, "c42c-1-a-valider");
 
-  // Valider s'applique au clic : le bouton poussé est la réponse, aucune fenêtre.
-  await detail.getByRole("button", { name: "Modifier" }).click();
+  // Le geste s'applique au clic : le bouton poussé est la réponse, aucune fenêtre. Une modification d'événement se valide
+  // par « Valider » (jamais « Modifier », qui sur un mail ouvre l'édition).
+  await expect(detail.getByRole("button", { name: "Modifier" })).toHaveCount(0);
+  await detail.getByRole("button", { name: "Valider" }).click();
   await expect(file).toHaveCount(1);
   await expect(fenetre(page)).toHaveCount(0);
   await expect(detail).toHaveAttribute("aria-label", /^Décliner .*Rendez-vous avec Julie/);
