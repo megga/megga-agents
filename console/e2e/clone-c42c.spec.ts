@@ -25,12 +25,12 @@ async function codeRecu(): Promise<string> {
 }
 
 async function dire(page: Page, texte: string) {
-  const champ = page.getByRole("textbox", { name: "Écrire à votre clone" });
+  const champ = page.getByRole("textbox", { name: "Votre message" });
   await champ.fill(texte);
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 30_000 });
   await champ.press("Enter");
   await expect(champ).toHaveValue("");
-  // La réponse arrivée, le bouton revient (le champ vide le grise : un signe y est posé le temps de le voir).
+  // La réponse arrivée, le bouton revient (le champ vide le retire : un signe y est posé le temps de le voir).
   await champ.fill(".");
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 60_000 });
   await champ.fill("");

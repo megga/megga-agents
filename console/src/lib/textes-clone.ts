@@ -165,7 +165,8 @@ export const TC = {
   seDeconnecterConfirmer: "Vous déconnecter ?",
   annuler: "Annuler",
   // La conversation
-  ecrire: "Écrire à votre clone",
+  /** Le nom du champ de la conversation (la toile, Main : `<label class="sr" for="message">`), sans texte d'attente. */
+  ecrire: "Votre message",
   envoyer: "Envoyer",
   plusAnciens: "Messages plus anciens",
   sansReponse: "Pas encore de réponse.",
