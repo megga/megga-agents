@@ -69,7 +69,7 @@ function Tuile({ id, grande = false, fiche = false }: { id: string; grande?: boo
   const taille = fiche
     ? "mb-2.5 size-20 rounded-[22px]"
     : grande
-      ? `size-[72px] rounded-2xl @min-[1100px]:group-data-[avec-fiche]/page:size-14 @max-[700px]:size-14`
+      ? `size-[72px] rounded-2xl @min-[1100px]:group-data-[avec-fiche]/page:size-14 @max-[700px]:size-14 @max-[700px]:rounded-[14px]`
       : `size-14 rounded-2xl @max-[700px]:size-12 @max-[700px]:rounded-[14px]`;
   return (
     <span
@@ -83,7 +83,7 @@ function Tuile({ id, grande = false, fiche = false }: { id: string; grande?: boo
 }
 
 /** « Ajouter » ou « Ouvrir », sur une carte, une grande carte ou au pied de la fiche. */
-function Geste({ f, pris, lue, ajouter, ouvrir, pied = false, grande = false }: { f: FicheMarketplace; pris: number | undefined; /** La liste des agents est-elle lue ? Sans elle, rien ne dit qui est déjà dans l'équipe. */ lue: boolean; ajouter: (f: FicheMarketplace) => void; ouvrir: (id: number) => void; pied?: boolean; grande?: boolean }) {
+function Geste({ f, pris, lue, douteux = false, ajouter, ouvrir, pied = false, grande = false }: { f: FicheMarketplace; pris: number | undefined; /** La liste des agents est-elle lue ? Sans elle, rien ne dit qui est déjà dans l'équipe. */ lue: boolean; /** Un ajout de ce spécialiste est parti sans réponse claire. */ douteux?: boolean; ajouter: (f: FicheMarketplace) => void; ouvrir: (id: number) => void; pied?: boolean; grande?: boolean }) {
   const place = pied ? "w-full" : `pointer-events-auto relative ${grande ? "mt-1.5 self-start" : ""}`;
   if (pris !== undefined)
     return (
@@ -95,13 +95,13 @@ function Geste({ f, pris, lue, ajouter, ouvrir, pied = false, grande = false }: 
           if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
           ouvrir(pris);
         }}
-        className={pied ? `${BOUTON2} ${place}` : `inline-flex h-9 flex-none items-center rounded-full bg-c-champ px-3 text-[14px] font-medium whitespace-nowrap text-c-texte no-underline transition-colors group-hover/carte:bg-c-trait group-data-[on]/carte:bg-c-trait ${place}`}
+        className={pied ? `${BOUTON2} ${place}` : `inline-flex h-9 flex-none items-center rounded-full bg-c-champ px-3 text-[14px] font-medium whitespace-nowrap text-c-texte no-underline transition-colors ${grande ? "" : "group-hover/carte:bg-c-trait group-data-[on]/carte:bg-c-trait"} ${place}`}
       >
         {T.ouvrir}
       </Link>
     );
   return (
-    <button type="button" onClick={() => ajouter(f)} disabled={!lue} aria-label={`${T.ajouter} ${f.nom}`} className={`${BOUTON} ${place}`}>
+    <button type="button" onClick={() => ajouter(f)} disabled={!lue || douteux} aria-label={`${T.ajouter} ${f.nom}`} className={`${BOUTON} ${place}`}>
       {T.ajouter}
     </button>
   );
@@ -120,8 +120,9 @@ export function EcranMarketplace() {
   const [couvre, setCouvre] = useState(false);
   // La dernière demande, gardée pour que la fenêtre ne se vide pas pendant qu'elle se referme.
   const [montree, setMontree] = useState<FicheMarketplace | null>(null);
-  // Un ajout parti sans réponse claire : pas de second envoi depuis cette fenêtre.
-  const [douteux, setDouteux] = useState(false);
+  // Les spécialistes dont l'ajout est parti sans réponse claire (l'agent a pu naître) : pas de second envoi tant que la page
+  // n'est pas rechargée, sauf si la liste relue le montre dans l'équipe (« Ouvrir »).
+  const [douteux, setDouteux] = useState<ReadonlySet<string>>(() => new Set());
   const recherche = useRef<HTMLInputElement>(null);
   const lue = agents !== null;
 
@@ -161,7 +162,6 @@ export function EcranMarketplace() {
   if (demande && pris.has(demande.id)) {
     setDemande(null);
     setSouci(null);
-    setDouteux(false);
   }
 
   /** Fermer la fiche et rendre le focus au bouton qui l'a ouverte. */
@@ -179,14 +179,13 @@ export function EcranMarketplace() {
       return;
     }
     setSouci(null);
-    setDouteux(false);
     setMontree(f);
     setDemande(f);
   };
   const ouvrir = (id: number) => ouvrirFiche(id);
   const confirmer = async () => {
     const d = demande;
-    if (!d || envoi || douteux || !lue || pris.has(d.id)) return;
+    if (!d || envoi || douteux.has(d.id) || !lue || pris.has(d.id)) return;
     setEnvoi(true);
     setSouci(null);
     try {
@@ -194,12 +193,8 @@ export function EcranMarketplace() {
       const r = await creer({ prenom: d.nom, specialite: { catalogue: d.id }, image });
       if (!r.ok) {
         setSouci(r.erreur);
-        // Hors d'un champ refusé (délai dépassé, panne), l'agent a pu naître quand même : la liste est relue, et « Ajouter »
-        // reste éteint dans cette fenêtre ; s'il est né, la relecture ferme la demande.
-        if (!r.champ) {
-          setDouteux(true);
-          await relire();
-        }
+        // Délai dépassé ou panne : l'agent a pu naître quand même. `creer` relit déjà la liste ; s'il est né, la demande tombe.
+        if (r.douteux) setDouteux((x) => new Set(x).add(d.id));
         return;
       }
       setDemande(null);
@@ -217,11 +212,11 @@ export function EcranMarketplace() {
         inert={couvre || undefined}
         className={`group/page mx-auto flex min-h-0 w-full max-w-[1080px] min-w-0 flex-1 flex-col gap-[18px] px-10 pt-8 @max-[700px]:gap-3 @max-[700px]:px-4 @max-[700px]:pt-1`}
       >
-        <div className={`flex flex-none items-center gap-4 @min-[1100px]:group-data-[avec-fiche]/page:flex-wrap @max-[700px]:flex-wrap @min-[701px]:mb-0.5`}>
+        <div className={`flex flex-none items-center gap-4 @min-[1100px]:group-data-[avec-fiche]/page:flex-wrap @max-[700px]:flex-wrap @min-[700px]:mb-0.5`}>
           <h1 className={`m-0 text-[28px] leading-[35px] font-medium tracking-[-0.84px] text-c-texte @max-[700px]:text-[24px] @max-[700px]:leading-[30px]`}>{T.titre}</h1>
           <span className="text-[14px] text-c-texte-3">{T.compte(FICHES.length)}</span>
           <label
-            className={`ml-auto flex h-11 w-[320px] items-center gap-2.5 rounded-full bg-c-carte px-4 text-c-texte-2 outline-offset-2 outline-c-texte has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-solid @min-[1100px]:group-data-[avec-fiche]/page:ml-0 @min-[1100px]:group-data-[avec-fiche]/page:w-full @min-[701px]:-my-[4.5px] @max-[700px]:m-0 @max-[700px]:w-full`}
+            className={`ml-auto flex h-11 w-[320px] items-center gap-2.5 rounded-full bg-c-carte px-4 text-c-texte-2 outline-offset-2 outline-c-texte has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-solid @min-[1100px]:group-data-[avec-fiche]/page:ml-0 @min-[1100px]:group-data-[avec-fiche]/page:w-full @min-[700px]:-my-[4.5px] @max-[700px]:m-0 @max-[700px]:w-full`}
           >
             <svg width="18" height="18" viewBox="-64 -64 640 640" aria-hidden="true" className="block flex-none">
               <path
@@ -281,7 +276,7 @@ export function EcranMarketplace() {
                         <div className="pointer-events-none relative flex min-w-0 flex-col gap-1.5">
                           <b className="text-[17px] leading-[22px] font-[600] text-c-texte">{f.nom}</b>
                           <span className="text-[13.5px] leading-[19px] text-[var(--c-texte-15)]">{f.phrase}</span>
-                          <Geste f={f} pris={pris.get(f.id)} lue={lue} ajouter={ajouter} ouvrir={ouvrir} grande />
+                          <Geste f={f} pris={pris.get(f.id)} lue={lue} douteux={douteux.has(f.id)} ajouter={ajouter} ouvrir={ouvrir} grande />
                         </div>
                       </div>
                     );
@@ -308,13 +303,13 @@ export function EcranMarketplace() {
                   <span className="pointer-events-none relative flex-1 text-[13px] leading-[19px] text-c-texte-2">{f.phrase}</span>
                   <div className="pointer-events-none relative flex items-center justify-between gap-2">
                     <span className="truncate text-[12px] text-c-texte-3">{nomDomaine(domaineDe(f.id))}</span>
-                    <Geste f={f} pris={pris.get(f.id)} lue={lue} ajouter={ajouter} ouvrir={ouvrir} />
+                    <Geste f={f} pris={pris.get(f.id)} lue={lue} douteux={douteux.has(f.id)} ajouter={ajouter} ouvrir={ouvrir} />
                   </div>
                 </div>
               );
             })}
           </div>
-          {visibles.length === 0 && <p className="m-0 py-10 text-center text-c-texte-3">{T.vide}</p>}
+          {visibles.length === 0 && <p className="my-[1em] py-10 text-center text-c-texte-3">{T.vide}</p>}
         </div>
       </div>
 
@@ -400,7 +395,7 @@ export function EcranMarketplace() {
             )}
           </div>
           <div className={`flex flex-none px-6 pt-4 pb-5 @max-[700px]:px-4 @max-[700px]:pt-3 @max-[700px]:pb-4`}>
-            <Geste f={X} pris={pris.get(X.id)} lue={lue} ajouter={ajouter} ouvrir={ouvrir} pied />
+            <Geste f={X} pris={pris.get(X.id)} lue={lue} douteux={douteux.has(X.id)} ajouter={ajouter} ouvrir={ouvrir} pied />
           </div>
         </aside>
       )}
@@ -419,7 +414,7 @@ export function EcranMarketplace() {
           <button type="button" onClick={() => setDemande(null)} disabled={envoi} className={BOUTON2_FEN}>
             {T.annuler}
           </button>
-          <button type="button" onClick={() => void confirmer()} disabled={envoi || douteux} className={BOUTON}>
+          <button type="button" onClick={() => void confirmer()} disabled={envoi || (!!demande && douteux.has(demande.id))} className={BOUTON}>
             {T.ajouter}
           </button>
         </ActionsFenetre>

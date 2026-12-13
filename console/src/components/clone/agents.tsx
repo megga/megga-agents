@@ -13,7 +13,7 @@ import { VisageClone, visageMascotte } from "./mascotte";
 
 /** D'où la fiche naît (la toile : la bulle mesurée) ; à défaut, une pastille en haut, au milieu. */
 export type Depart = { bw: number; bh: number; by: number };
-type Issue = { ok: true; agent?: AgentVu } | { ok: false; erreur: string; champ?: string };
+type Issue = { ok: true; agent?: AgentVu } | { ok: false; erreur: string; champ?: string; /** Délai dépassé ou panne : l'écriture a pu aboutir quand même. */ douteux?: boolean };
 
 type Contexte = {
   /** null tant qu'elle n'est pas lue (ou en panne) : la barre ne montre alors que le clone. */
@@ -149,7 +149,10 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
         if (r.statut !== 201 || typeof r.corps.id !== "number") {
           // Hors d'un champ refusé (délai dépassé, panne) : l'agent a pu naître quand même ; la liste relue le montre, et
           // il n'est pas créé deux fois.
-          if (r.statut !== 400) void relire();
+          if (r.statut !== 400) {
+            void relire();
+            return { ...echec(r.corps), douteux: true };
+          }
           return echec(r.corps);
         }
         const a = r.corps as unknown as AgentVu;
