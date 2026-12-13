@@ -144,6 +144,8 @@ const GESTE = /^[a-z0-9]+(?:_[a-z0-9]+)*__[a-z0-9]+(?:_[a-z0-9]+)*$/;
 /** Un nom de MEGGA : une coupe, un filtre, une forme, une conversion, une colonne. */
 const NOM = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
 const INTERDITS = new Set(["__proto__", "prototype", "constructor"]);
+/** Une étiquette lue : un seul nom, une majuscule au début, fini par « Number ». */
+const ETIQUETTE = /^[A-Z][A-Za-z]{0,58}Number$/;
 const BORNES = { nom: 64, liste: 100, texte: 300, chemin: 5, section: 50 };
 
 const objet = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -233,6 +235,11 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
   lu("etiquettes_lues", (v) => {
     const liste = Array.isArray(v) && v.length && v.length <= BORNES.liste ? v.map((x, i) => l.chemin(x, "etiquettes_lues", [String(i)])) : l.refus("etiquettes_lues", [], "liste invalide");
     if (new Set(liste).size !== liste.length) l.refus("etiquettes_lues", [], "nom repris");
+    // Une étiquette est un numéro de document montré dans l'aperçu (« DocNumber ») : un seul nom, fini par « Number ». Jamais
+    // une adresse, une référence ni un chemin imbriqué, qu'une valeur lue remplirait alors (relecture de sécurité de S2a).
+    liste.forEach((x, i) => {
+      if (!ETIQUETTE.test(x)) l.refus("etiquettes_lues", [String(i)], "étiquette hors de sa forme");
+    });
     return Object.freeze(liste);
   });
   lu("lectures_declarees", (v) => l.liste(v, "lectures_declarees", [], OUTIL));

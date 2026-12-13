@@ -70,8 +70,9 @@ export const TEXTE_LIBRE_OUTIL: readonly string[] = [
  * par champ, les applications qui le déclarent, dans l'ordre des fichiers (commun/tables-applications.ts).
  */
 export function tableTextesLibres(applications: readonly FichierApplication[]): Readonly<Record<string, readonly string[]>> {
-  const t: Record<string, string[]> = {};
-  for (const f of applications) for (const champ of f.textes_libres ?? []) (t[champ] ??= []).push(f.application);
+  // Sans prototype : un champ nommé « toString » ou « valueOf » est une clé comme une autre, jamais une méthode héritée.
+  const t: Record<string, string[]> = Object.create(null);
+  for (const f of applications) for (const champ of f.textes_libres ?? []) (Object.hasOwn(t, champ) ? t[champ] : (t[champ] = [])).push(f.application);
   return Object.freeze(Object.fromEntries(Object.entries(t).map(([k, v]) => [k, Object.freeze(v)])));
 }
 export const TEXTE_LIBRE_PAR_APPLICATION: Readonly<Record<string, readonly string[]>> = tableTextesLibres(APPLICATIONS);
@@ -1390,7 +1391,7 @@ export function depassementsValides(gestes: ReadonlyMap<string, Geste>, depassem
     const fuseau =
       !!d.fuseau && typeof d.fuseau.requete === "string" && /^[a-z_]+(?:\.[a-z_]+)+$/.test(d.fuseau.requete) && Object.values(c?.constantes ?? {}).some((v) => typeof v === "string" && champsDemandes(v).includes(d.fuseau.requete)) &&
       d.fuseau.chemin.length > 0 && d.fuseau.chemin.every((k) => SEGMENT.test(k) && !INTERDITS.has(k)) && !chemin(d.fuseau.chemin);
-    if (!c || c.outil !== d.conversion.outil || !chemin(d.depense) || !chemin(d.budget) || d.depense === d.budget || !Number.isInteger(d.plafond) || d.plafond < 1 || !limite || !fuseau)
+    if (!c || c.outil !== d.conversion.outil || !chemin(d.depense) || !chemin(d.budget) || d.depense.join(".") === d.budget.join(".") || !Number.isInteger(d.plafond) || d.plafond < 1 || !limite || !fuseau)
       throw new GestesInvalides(`dépassement « ${n} » : invalide`);
   }
 }

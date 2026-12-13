@@ -7,6 +7,8 @@ import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { cellulesDefValides, GESTES, lectureDeclaree, lecturesDeclareesValides, lireGeste, tableCellules, tableCoupesDites, tableDepassements } from "../commun/gestes";
 import { COUPES_REPONSE } from "../commun/coupes";
 import { ecrituresValides, tableChampsFermes, tableEcritures } from "../commun/ecritures";
+import { APPLICATIONS_CLE, ecrituresCleFermees } from "../commun/applications";
+import { depassementsValides, tableTextesLibres } from "../commun/gestes";
 import { APPLICATIONS, ApplicationsInvalides, FICHIERS_APPLICATIONS, lireApplication, lireApplications } from "../commun/tables-applications";
 
 // @ts-ignore : import.meta.glob est lu par vite au moment de l'essai.
@@ -175,5 +177,44 @@ describe("un fichier faux fait échouer le chargement", () => {
     ga.lectures_declarees = ["GOOGLE_ANALYTICS_RUN_REPORT", "GOOGLE_ANALYTICS_LIST_ACCOUNTS"];
     const lues = lireApplications(avec("google_analytics", ga)).find((f) => f.application === "google_analytics")!;
     expect(() => lecturesDeclareesValides(GESTES, { google_analytics: lues.lectures_declarees! })).toThrow();
+  });
+
+  // Les constats des relectures de S2a (13.12.2026), chacun refusé au chargement.
+  it("une dépense égale au budget, par son contenu, est refusée", () => {
+    const g = copie("googleads");
+    const d = g.depassements.publicite__budget;
+    d.budget = [...d.depense];
+    const lue = lireApplication("googleads", g);
+    expect(() => depassementsValides(GESTES, tableDepassements([lue]))).toThrow("dépassement « publicite__budget » : invalide");
+  });
+
+  it("un texte libre nommé comme une méthode héritée reste une clé propre", () => {
+    const s = copie("slack");
+    s.textes_libres = ["toString", "valueOf"];
+    const t = tableTextesLibres([lireApplication("slack", s)]);
+    expect(t.toString).toEqual(["slack"]);
+    expect(t.valueOf).toEqual(["slack"]);
+  });
+
+  it("une étiquette lue hors de sa forme : une adresse, une référence, un chemin imbriqué", () => {
+    for (const e of ["BillEmail.Address", "CustomerRef.value", "Address", "docNumber", "Doc.Number"]) {
+      const q = copie("quickbooks");
+      q.etiquettes_lues = [e];
+      expect(() => lireApplication("quickbooks", q), e).toThrow(ApplicationsInvalides);
+    }
+  });
+
+  it("une écriture contrôlée d'une application à clé sans champs fermés", () => {
+    const w = copie("wordpress");
+    delete w.champs_fermes.create_blog_post;
+    delete w.poses.create_blog_post;
+    const lue = lireApplication("wordpress", w);
+    ecrituresValides([lue]);
+    expect(tableChampsFermes([lue]).wordpress.create_blog_post).toBeUndefined();
+    const sans = avec("wordpress", w).map(([n, x]) => lireApplication(n, x));
+    refuse(() => ecrituresCleFermees(APPLICATIONS_CLE, tableEcritures(sans), tableChampsFermes(sans)), "wordpress.json, ecritures_controlees, create_blog_post : application à clé sans champs fermés pour cet outil");
+    // Sur les fichiers livrés, il passe ; HubSpot, de la voie du fournisseur de connexions, garde ses autres champs ouverts.
+    expect(() => ecrituresCleFermees(APPLICATIONS_CLE)).not.toThrow();
+    expect(APPLICATIONS_CLE.some((a) => a.id === "hubspot")).toBe(false);
   });
 });
