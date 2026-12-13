@@ -319,7 +319,7 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
                 </span>
               </form>
             ) : (
-              <div key={`${l.genre}-${l.id}`} className="group flex flex-wrap items-start gap-x-2 gap-y-1 rounded-xl px-2 py-1.5 hover:bg-c-eleve">
+              <div key={`${l.genre}-${l.id}`} data-portrait={`${l.genre}-${l.id}`} className="group flex flex-wrap items-start gap-x-2 gap-y-1 rounded-xl px-2 py-1.5 hover:bg-c-eleve">
                 <span className="min-w-0 flex-1">{l.texte}</span>
                 {l.source && <span className="flex-none text-[12.5px] text-c-texte-3">{l.source}</span>}
                 {l.aConfirmer && <span className="flex-none text-[12.5px] font-medium text-c-texte-2">{TC.aConfirmer}</span>}

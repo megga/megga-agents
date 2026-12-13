@@ -5,6 +5,7 @@ import {
   cleRecentes,
   debutMot,
   garderRecente,
+  lignesPortrait,
   lignesReglages,
   lireRecentes,
   morceaux,
@@ -258,5 +259,56 @@ describe("les lignes des Réglages", () => {
       expect(plat(page[l.cle]!).startsWith(plat(l.ligne)), l.cle).toBe(true);
       if (l.repli) expect(l.repli).toBe(TC.forfait.creditsEpuises);
     }
+  });
+});
+
+describe("les lignes du portrait", () => {
+  const portrait = {
+    faits: [
+      { id: 1, attribut: "Métier", valeur: "Graphiste indépendante à Lausanne", sensible: false },
+      { id: 2, attribut: "Santé", valeur: "Diabète", sensible: true },
+      { id: 3, attribut: "", valeur: "sans attribut", sensible: false },
+    ],
+    personnes: [
+      { id: 4, nom: "Marc Rossi", lien: "votre imprimeur" },
+      { id: 5, nom: "Léa", lien: null },
+      { id: 6, nom: "", lien: "sans nom" },
+    ],
+    regles: [
+      { id: 7, texte: "Jamais de rendez-vous le mercredi matin", active: true },
+      { id: 8, texte: "Règle éteinte", active: false },
+    ],
+    missions: [{ id: 9, description: "Relancer les impayés" }],
+  };
+
+  it("donne le texte de la section Portrait, son groupe et la ligne à faire ressortir", () => {
+    expect(lignesPortrait(portrait)).toEqual([
+      { cle: "fait-1", titre: "Métier : Graphiste indépendante à Lausanne", groupe: "Vous", cible: "fait-1" },
+      { cle: "personne-4", titre: "Marc Rossi, votre imprimeur", groupe: "Vos proches", cible: "personne-4" },
+      { cle: "personne-5", titre: "Léa", groupe: "Vos proches", cible: "personne-5" },
+      { cle: "regle-7", titre: "Jamais de rendez-vous le mercredi matin", groupe: "Vos règles", cible: "regle-7" },
+    ]);
+  });
+
+  it("laisse un fait sensible, une règle éteinte, les missions et ce qui n'a pas sa forme", () => {
+    const titres = lignesPortrait(portrait).map((l) => l.titre);
+    expect(titres.some((t) => t.includes("Diabète"))).toBe(false);
+    expect(titres).not.toContain("Règle éteinte");
+    expect(titres).not.toContain("Relancer les impayés");
+    expect(lignesPortrait(null)).toEqual([]);
+    expect(lignesPortrait({ faits: "rien", personnes: [null, 3, { id: "4", nom: "x" }, { id: -1, nom: "y" }, { id: 1.5, nom: "z" }] })).toEqual([]);
+  });
+
+  it("se trouve par son texte ou par son groupe, comme la planche", () => {
+    const l = lignesPortrait(portrait);
+    const note = (q: string, i: number) => noter(motsDe(q), l[i]!.titre, l[i]!.groupe);
+    expect(note("marc", 1)).toBe(3);
+    expect(note("imprimeur", 1)).toBe(2);
+    expect(note("proches", 1)).toBe(0);
+    expect(note("rossi lea", 1)).toBe(-1);
+  });
+
+  it("se dit avec la section, sans point médian", () => {
+    expect(TC.recherche.dans(TC.sectionsReglages.portrait!, "Vos proches")).toBe("Portrait, Vos proches");
   });
 });
