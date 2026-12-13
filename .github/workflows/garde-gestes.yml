@@ -20,7 +20,8 @@ permissions:
 
 jobs:
   garde:
-    # Seulement depuis main : la clé ne sert jamais à lire un script modifié sur une autre branche.
+    # Seulement depuis main pour ce fichier-ci. La clé est un secret du dépôt : un workflow poussé sur une autre branche
+    # par un compte en écriture la lit aussi. Seul un environnement limité à main la tiendrait.
     if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     # Seize applications lues, chaque appel arrêté à 30 s : au-delà de 15 min, le réseau ne répond plus.
@@ -40,7 +41,8 @@ jobs:
         with:
           node-version: 24
       # Aucun npm ci : la garde n'importe que des modules de Node, aucun script de dépendance ne tourne à côté de la clé.
-      # Sa sortie et ses erreurs vont à /dev/null ; set +e, sinon bash -e s'arrête avant d'avoir lu le code.
+      # Sa sortie et ses erreurs vont à /dev/null ; set +e, sinon bash -e s'arrête avant d'avoir lu le code. Un code 2 se
+      # rejoue une fois après une minute : une réponse ratée du fournisseur ne doit pas bloquer un déploiement.
       - name: La garde, son code seul
         env:
           CLE_ESSAI: ${{ secrets.CLE_ESSAI_CONNEXIONS }}
@@ -48,12 +50,17 @@ jobs:
           set +e
           node outils/garde-gestes.mjs > /dev/null 2>&1
           code=$?
+          if [ "$code" = 2 ]; then
+            sleep 60
+            node outils/garde-gestes.mjs > /dev/null 2>&1
+            code=$?
+          fi
           set -e
           echo "garde des gestes : code $code"
           case "$code" in
             0) ;;
             1) echo "::error::Garde des gestes : problème bloquant. Le détail sur le Mac : cd clone && node outils/garde-gestes.mjs" ;;
-            2) echo "::error::Garde des gestes : lecture impossible. Vérifier le secret CLE_ESSAI_CONNEXIONS, ou le réseau." ;;
+            2) echo "::error::Garde des gestes : lecture impossible, deux fois (clé CLE_ESSAI_CONNEXIONS absente ou refusée, réseau, ou table illisible). Le détail sur le Mac : cd clone && node outils/garde-gestes.mjs" ;;
             *) echo "::error::Garde des gestes : code inattendu. Le détail sur le Mac : cd clone && node outils/garde-gestes.mjs" ;;
           esac
           exit "$code"

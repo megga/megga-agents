@@ -29,7 +29,7 @@ Les deux voies de connexion sont fermées en production (leurs deux interrupteur
 
 **Rien ne dit le taux d'échec d'un geste pour une application.** Les compteurs sont globaux, par titulaire et par motif. La trace écrit le service et le genre, sans le geste. La ligne d'un workflow s'efface trente jours après sa clôture. Les Workers des applications à clé ont l'observabilité coupée (`clone/applications/a.jsonc:14`). Le relevé de MEGGA lit cinquante instances au plus, une par une.
 
-**Rien ne surveille les outils du fournisseur de connexions.** La garde des gestes (`clone/outils/garde-gestes.mjs`) se lançait à la main, hors de la CI, jusqu'au lot S5. W13 a existé parce que l'outil de W12 était déprécié : `ajouter-ligne` échouait toujours et aucun essai ne le voyait.
+**Rien ne surveillait les outils du fournisseur de connexions.** La garde des gestes (`clone/outils/garde-gestes.mjs`) se lançait à la main, hors de la CI, jusqu'au lot S5. W13 a existé parce que l'outil de W12 était déprécié : `ajouter-ligne` échouait toujours et aucun essai ne le voyait.
 
 **La restauration ignore les workflows en pause.** `docs/clone-agent/28-restauration.md` ne cite ni `workflows`, ni `a_valider`, ni `reprises`. Un retour à un instant donné ramènerait une proposition dont l'action est déjà partie chez le tiers ; un « oui » la ferait repartir.
 
