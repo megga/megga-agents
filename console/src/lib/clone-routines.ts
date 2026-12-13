@@ -224,7 +224,11 @@ export function jourEnMots(t: number, zone: Zone, maintenant: number): string {
   if (ecart === 1) return TC.routine.demain;
   if (ecart === -1) return TC.routine.hier;
   const nom = TC.routine.jours[a.semaine];
-  return TC.routine.date(nom.charAt(0).toUpperCase() + nom.slice(1), a.j, TC.routine.mois[a.mo - 1]);
+  const jour = nom.charAt(0).toUpperCase() + nom.slice(1);
+  const mois = TC.routine.mois[a.mo - 1];
+  // L'année paraît dès qu'elle n'est pas celle d'aujourd'hui, pour que deux jours identiques à douze mois d'écart ne se
+  // lisent pas pareil dans un fil qu'on remonte (décision de Julien du 13.12.2026, issue 457).
+  return a.a === local(maintenant, zone).a ? TC.routine.date(jour, a.j, mois) : TC.routine.dateAnnee(jour, a.j, mois, a.a);
 }
 
 /** Un instant : « Demain, 8 h », « Lundi 8 déc., 8 h 30 ». */

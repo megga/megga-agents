@@ -26,10 +26,18 @@ export function MessageClone({ children, cartes }: { children?: React.ReactNode;
     <div className="flex max-w-[88%] items-start gap-2.5 @max-[700px]:max-w-[94%]" style={{ "--b": couleur } as React.CSSProperties}>
       <VisageClone className="mt-1.5 size-8" />
       <div className="flex min-w-0 flex-col items-start gap-2 text-c-texte">
-        {children && (
-          <div className="max-w-full rounded-[6px_20px_20px_20px] bg-[color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-fond))] px-4 py-2.5 whitespace-pre-wrap text-c-texte">{children}</div>
+        {/*
+          Les cartes vivent DANS la bulle, comme la toile (`.bulle` contient `.cx-carte` et `.ro-carte` ; décision de
+          Julien du 13.12.2026, issue 457). Elles débordent du rembourrage de la bulle par leurs marges négatives, et
+          c'est pour cela qu'elles s'y posent : hors d'elle, le fond `--c-pastille` n'aurait rien sur quoi se poser.
+          Une réponse faite d'une seule carte garde donc sa bulle.
+        */}
+        {(children || cartes) && (
+          <div className="max-w-full rounded-[6px_20px_20px_20px] bg-[color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-fond))] px-4 py-2.5 text-c-texte">
+            {children && <p className="m-0 whitespace-pre-wrap">{children}</p>}
+            {cartes}
+          </div>
         )}
-        {cartes}
       </div>
     </div>
   );

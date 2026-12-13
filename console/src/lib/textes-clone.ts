@@ -448,6 +448,8 @@ export const TC = {
     demain: "Demain",
     hier: "Hier",
     date: (jour: string, n: number, mois: string) => `${jour} ${n} ${mois}`,
+    /** Le même, avec l'année, quand ce n'est pas l'année en cours (décision de Julien du 13.12.2026). */
+    dateAnnee: (jour: string, n: number, mois: string, annee: number) => `${jour} ${n} ${mois} ${annee}`,
     instant: (jour: string, heure: string) => `${jour}, ${heure}`,
     heure: (h: number, mn: number) => `${h} h${mn ? ` ${String(mn).padStart(2, "0")}` : ""}`,
     chaqueJour: (heure: string) => `Chaque jour, ${heure}`,

@@ -73,9 +73,12 @@ describe("les intitulés d'une suite de messages", () => {
     expect(joursDuFil([le("2026-03-28T22:30:00Z")], PARIS, t("2026-03-29T08:00:00Z"))).toEqual(["Hier"]);
   });
 
-  it("écrit la date sans année et sans « 1er », comme la planche", () => {
+  it("écrit la date sans « 1er », comme la planche, et l'année dès qu'elle n'est pas celle du jour", () => {
+    // Décision de Julien du 13.12.2026 (issue 457) : l'année paraît hors de l'année en cours, pour qu'un fil qu'on
+    // remonte ne donne pas deux fois le même intitulé à douze mois d'écart.
     expect(joursDuFil([le("2026-11-01T09:00:00Z")], PARIS, maintenant)).toEqual(["Dimanche 1 nov."]);
-    expect(joursDuFil([le("2025-12-12T09:00:00Z")], PARIS, maintenant)).toEqual(["Vendredi 12 déc."]);
+    expect(joursDuFil([le("2025-12-12T09:00:00Z")], PARIS, maintenant)).toEqual(["Vendredi 12 déc. 2025"]);
+    expect(joursDuFil([le("2027-01-04T09:00:00Z")], PARIS, maintenant)).toEqual(["Lundi 4 janv. 2027"]);
   });
 });
 
