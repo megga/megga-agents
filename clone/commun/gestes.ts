@@ -298,6 +298,15 @@ export type MicrosDef = Readonly<{ application: string; outil: string; lignes: s
  */
 export const COMPORTEMENTS_MICROS: readonly string[] = Object.freeze(["micros_en_unites"]);
 /**
+ * Un seul nom par liste tant que le code n'aiguille pas sur le nom choisi (relecture de S2c) : convertirMicros et
+ * commentaireRefuse font un seul comportement. Un second nom demande d'abord son aiguillage, sinon le premier s'appliquerait
+ * en silence ; le clone ne démarre pas.
+ */
+function unSeulComportement(liste: string, noms: readonly string[]): void {
+  if (noms.length !== 1) throw new ApplicationsInvalides(`${liste} : ${noms.length} comportements, sans aiguillage sur le nom choisi`);
+}
+unSeulComportement("COMPORTEMENTS_MICROS", COMPORTEMENTS_MICROS);
+/**
  * Les conversions des micros, depuis les fichiers (« conversions_micros », S2c) : par nom, l'application du fichier et sa
  * lecture, gelées jusqu'au bout ; le comportement choisi est vérifié, jamais gardé. Celle de la régie (« googleads_gaql ») :
  * les résultats d'une requête GAQL, la dépense et le budget quotidien. Sans ligne, la régie rend le masque des champs lus et
@@ -617,6 +626,7 @@ export type CommentaireDef = Readonly<{ application: string; outil: string; cham
  * commentaireRefuse.
  */
 export const COMPORTEMENTS_COMMENTAIRE: readonly string[] = Object.freeze(["texte_simple"]);
+unSeulComportement("COMPORTEMENTS_COMMENTAIRE", COMPORTEMENTS_COMMENTAIRE);
 /**
  * Les commentaires contrôlés, depuis les fichiers (« commentaires_controles », S2c) : par geste, l'application du fichier et
  * le reste de sa définition, gelés ; le comportement choisi est vérifié, jamais gardé.
@@ -878,13 +888,20 @@ export const VALEURS_IDENTITE: Readonly<Record<string, Identite["valeur"]>> = Ob
   },
 });
 /**
+ * L'application dont chaque fonction lit la réponse (relecture de S2c) : une fonction n'est choisie que par le fichier de son
+ * application, jamais par un autre, qui poserait la valeur d'un compte chez un autre serveur.
+ */
+export const APPLICATION_DE_VALEUR: Readonly<Record<string, string>> = Object.freeze({ personne_linkedin: "linkedin" });
+/**
  * Les identités, depuis les fichiers (« identites », S2c) : par nom, l'application du fichier, sa lecture et sa fonction
  * (VALEURS_IDENTITE). La table est gelée, chaque identité non, comme avant S2c (test/comportements-s2c.test.ts le fige).
  */
 export function tableIdentites(applications: readonly FichierApplication[]): Readonly<Record<string, Identite>> {
-  return parComportement(applications, "identites", "valeur", Object.keys(VALEURS_IDENTITE), (d, application): Identite => ({
-    application, outil: d.outil, valeur: VALEURS_IDENTITE[d.valeur],
-  }), false);
+  return parComportement(applications, "identites", "valeur", Object.keys(VALEURS_IDENTITE), (d, application, nom): Identite => {
+    if (APPLICATION_DE_VALEUR[d.valeur] !== application)
+      throw new ApplicationsInvalides(`${lieu(application, "identites", nom, "valeur")} : valeur « ${d.valeur} » d'une autre application`);
+    return { application, outil: d.outil, valeur: VALEURS_IDENTITE[d.valeur] };
+  }, false);
 }
 export const IDENTITES: Readonly<Record<string, Identite>> = tableIdentites(APPLICATIONS);
 
@@ -1359,6 +1376,13 @@ export function conversionsValides(gestes: ReadonlyMap<string, Geste>, conversio
       [d.lignes, ...d.chemins.flat(), ...d.vide].every((k) => SEGMENT.test(k) && !INTERDITS.has(k)) && d.chemins.length > 0 && d.chemins.every((c) => c.length > 0 && CLE_MICROS.test(c[c.length - 1])) &&
       !d.vide.includes(d.lignes) && !d.vide.some((k) => CLE_MICROS.test(k)) && d.vide.includes(d.videAvec);
     if (!lue || !noms) throw new GestesInvalides(`conversion des micros « ${n} » : invalide`);
+  }
+  // Une seule conversion par lecture (relecture de S2c) : conversionMicros prend la première, une seconde serait masquée.
+  const vues = new Set<string>();
+  for (const [n, d] of Object.entries(conversions)) {
+    const k = `${d.application}\u0000${d.outil}`;
+    if (vues.has(k)) throw new GestesInvalides(`conversion des micros « ${n} » : une autre vise déjà ${d.application} : ${d.outil}`);
+    vues.add(k);
   }
 }
 conversionsValides(GESTES, CONVERSIONS_MICROS);

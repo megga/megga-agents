@@ -121,9 +121,25 @@ describe("une faute dans un comportement fait échouer le chargement, à son lie
       const lu = APPLICATIONS.find((f) => f.application === fichier)!;
       refuse(() => table([lu, lu]), `${fichier}.json, ${section}, ${nom} : déjà dans ${fichier}.json`);
     }
-    // Deux fois la même clé dans un fichier : le JSON n'en garde qu'une, la dernière (JSON.parse), avant toute lecture.
+    // Deux fois la même clé dans un fichier : le chargeur ne le voit pas, JSON.parse n'en garde qu'une, la dernière, avant toute
+    // lecture. Constaté ici, non refusé : vrai de toutes les sections depuis S2a.
     const texte = '{"version":1,"application":"linkedin","identites":{"linkedin_personne":{"outil":"X","valeur":"inconnue"},"linkedin_personne":{"outil":"LINKEDIN_GET_MY_INFO","valeur":"personne_linkedin"}}}';
     expect(Object.keys(JSON.parse(texte).identites)).toEqual(["linkedin_personne"]);
+  });
+
+  it("une fonction d'identité choisie par le fichier d'une autre application", () => {
+    const h = copie("hubspot");
+    const l = copie("linkedin");
+    delete l.identites;
+    h.identites = { linkedin_personne: { outil: "LINKEDIN_GET_MY_INFO", valeur: "personne_linkedin" } };
+    refuse(() => tableIdentites(avec(["hubspot", h], ["linkedin", l])), "hubspot.json, identites, linkedin_personne.valeur : valeur « personne_linkedin » d'une autre application");
+  });
+
+  it("deux conversions des micros sur la même lecture", () => {
+    const g = copie("googleads");
+    g.conversions_micros.googleads_bis = { ...g.conversions_micros.googleads_gaql };
+    const t = tableConversionsMicros(avec(["googleads", g]));
+    expect(() => conversionsValides(GESTES, t)).toThrow(new GestesInvalides("conversion des micros « googleads_bis » : une autre vise déjà googleads : GOOGLEADS_SEARCH_GAQL"));
   });
 
   it("une clé manquante ou en trop", () => {
@@ -205,14 +221,13 @@ describe("une faute dans un comportement fait échouer le chargement, à son lie
     const c = copie("github");
     c.commentaires_controles.developpement__commenter_ticket.champ = "proprietaire";
     expect(() => commentairesValides(GESTES, tableCommentaires(avec(["github", c])))).toThrow(new GestesInvalides("commentaire contrôlé « developpement__commenter_ticket » : invalide"));
-    // Une identité déclarée par un autre fichier : son application est celle de ce fichier.
+    // Une identité déclarée par un autre fichier : refusée depuis la relecture de S2c, la fonction est liée à son application.
     const l = copie("linkedin");
     const w = copie("wordpress");
     w.identites = l.identites;
     delete l.identites;
-    const ids = tableIdentites(avec(["linkedin", l], ["wordpress", w]));
-    expect(ids.linkedin_personne.application).toBe("wordpress");
-    expect(() => identitesValides(ids)).not.toThrow();
+    refuse(() => tableIdentites(avec(["linkedin", l], ["wordpress", w])), "wordpress.json, identites, linkedin_personne.valeur : valeur « personne_linkedin » d'une autre application");
+    expect(() => identitesValides(IDENTITES)).not.toThrow();
     // Un dépassement et une limite dite nomment leur conversion dans CONVERSIONS_MICROS, la table chargée, comme avant S2c :
     // jamais dans les fichiers passés à tableDepassements ou tableCoupesDites. Un nom hors de la table, le refus d'avant.
     const d = copie("googleads");
