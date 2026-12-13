@@ -199,6 +199,9 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
       "echeances-table": "esg-sustainability-officer",
       "calendrier-editorial": "paid-media-paid-social-strategist",
       "suivi-apres-rendez-vous": "customer-success-manager",
+      "ordre-du-jour": "project-management-project-shepherd",
+      "retours-vers-backlog": "engineering-it-service-manager",
+      "budget-reel": "finance-fpa-analyst",
     });
     for (const nom of [FIXER, PREPARER])
       for (const [i, s] of specialistesDe(nom).entries()) expect(copieDuClone(WORKFLOWS.get(`${s}.${nom}`)!), `${s}.${nom}`).toBe(i === 0);

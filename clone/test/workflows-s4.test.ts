@@ -17,7 +17,7 @@ const idsDesFichiers = Object.values(FICHIERS).flatMap((c) => (c as Json[]).map(
 describe("les copies d'un workflow partagé, faites à la demande", () => {
   it("le chargement ne fait que celle du premier spécialiste ; le lanceur ne fait que celles qu'il offre", () => {
     const autres = entrees.reduce((n, x) => n + (x.specialistes as string[]).length - 1, 0);
-    expect(autres).toBe(625 - 51);
+    expect(autres).toBe(637 - 54);
     expect(WORKFLOWS.aFaire).toBe(autres);
     const m = {} as Magasin;
 
@@ -56,7 +56,7 @@ describe("les copies d'un workflow partagé, faites à la demande", () => {
     expect(WORKFLOWS.aFaire).toBe(autres - aCopier - 2);
     WORKFLOWS.set(autre, deplier([entree(y.nom)])[y.specialistes[2]][0]);
     expect(WORKFLOWS.get(autre)!.id).toBe(autre);
-    expect(WORKFLOWS.size).toBe(626);
+    expect(WORKFLOWS.size).toBe(638);
   });
 });
 
@@ -71,7 +71,7 @@ describe("un fichier par famille", () => {
     expect(Object.keys(import.meta.glob("../../atelier/gabarits/catalogue/_workflows/_partages.json"))).toEqual([]);
     // La liste à plat : les fichiers dans l'ordre de la table, chacun dans son ordre.
     expect(PARTAGES).toEqual(Object.values(PARTAGES_PAR_FAMILLE).flat());
-    expect(entrees).toHaveLength(51);
+    expect(entrees).toHaveLength(54);
   });
 
   it("chaque entrée est dans la famille de son premier geste, celles sans geste dans clone.json", () => {
@@ -134,9 +134,9 @@ describe("vérifier une copie suffit", () => {
       }
       copies += 1 + autres.length;
     }
-    expect(copies).toBe(625);
-    expect(WORKFLOWS.size).toBe(626);
-    expect([...WORKFLOWS.values()]).toHaveLength(626);
+    expect(copies).toBe(637);
+    expect(WORKFLOWS.size).toBe(638);
+    expect([...WORKFLOWS.values()]).toHaveLength(638);
     expect(WORKFLOWS.aFaire).toBe(0);
   });
 });

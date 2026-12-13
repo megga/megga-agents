@@ -367,7 +367,7 @@ describe("les quatre workflows qui lisent une application en premier : lancés p
         // W13.
         "rapport-table",
         // W14.
-        "echeances-table",
+        "echeances-table", "ordre-du-jour", "retours-vers-backlog", "budget-reel",
       ].sort(),
     );
   });

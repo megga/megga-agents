@@ -335,7 +335,7 @@ describe("le workflow de W12 : relu au chargement", () => {
     // le rapport d'une table, W14 les échéances d'une table et le calendrier éditorial).
     for (const s of RETENUS) {
       expect(applicationsDe(definition(), s), s).toContain("airtable");
-      expect((PARTAGES as Json[]).filter((y) => (y.specialistes as string[]).includes(s) && !["rapport-table", "echeances-table", "calendrier-editorial"].includes(y.nom)).map((y) => y.nom), s).toEqual([NOM]);
+      expect((PARTAGES as Json[]).filter((y) => (y.specialistes as string[]).includes(s) && !["rapport-table", "echeances-table", "calendrier-editorial", "budget-reel"].includes(y.nom)).map((y) => y.nom), s).toEqual([NOM]);
     }
     for (const [i, s] of RETENUS.entries()) {
       const g = WORKFLOWS.get(`${s}.${NOM}`)!;

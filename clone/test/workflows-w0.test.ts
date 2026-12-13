@@ -82,6 +82,8 @@ describe("le format : de la donnée relue par MEGGA, refusée plutôt que répar
       [
         ID, "finance-bookkeeper-controller.point-paiements", "finance-bookkeeper-controller.point-mensuel", "finance-bookkeeper-controller.relancer-impaye",
         "finance-bookkeeper-controller.repondre-litige", "finance-bookkeeper-controller.saisir-facture-fournisseur",
+        // W14 : le budget et le réel.
+        "finance-bookkeeper-controller.budget-reel",
       ].sort(),
     );
   });
