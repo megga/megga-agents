@@ -201,10 +201,19 @@ export function champRefuse(a: ApplicationCle, action: string, args: Readonly<Re
 
 /** Les actions d'Odoo dont le plancher se lit dans les arguments (auPlancherOdoo). */
 const ACTIONS_AU_PLANCHER = new Set(["odoo_call_method", "odoo_create_record", "odoo_update_records"]);
-/** Les modèles au plancher, pour toute création, mise à jour ou méthode ; une entrée finie par « * » vaut un préfixe. */
-const MODELES_AU_PLANCHER = ["account.move", "account.move.*", "sale.order", "purchase.order", "stock.picking"];
-/** Les méthodes au plancher sur tout modèle ; une entrée finie par « * » vaut un préfixe. */
-const METHODES_AU_PLANCHER = ["action_post", "button_cancel", "button_draft", "action_confirm", "button_validate", "action_send*"];
+/**
+ * Les modèles au plancher, pour toute création, mise à jour ou méthode (choix de Julien du 13.12.2026) : la comptabilité, les
+ * commandes de vente et d'achat, les transferts et les mouvements de stock, avec leurs lignes et leurs assistants. Une entrée
+ * finie par « * » vaut un préfixe.
+ */
+const MODELES_AU_PLANCHER = ["account.*", "sale.order*", "purchase.order*", "stock.picking*", "stock.move*", "stock.return.picking*"];
+/**
+ * Les seules méthodes d'odoo_call_method hors du plancher, sans effet comptable ni commercial, et seulement hors des modèles
+ * au plancher : archiver, désarchiver, suivre ou ne plus suivre, sur tout modèle (choix de Julien du 13.12.2026).
+ */
+const METHODES_HORS_PLANCHER = ["action_archive", "action_unarchive", "toggle_active", "message_subscribe", "message_unsubscribe"];
+/** Les méthodes hors du plancher sur un seul modèle : une piste gagnée ou perdue. */
+const METHODES_HORS_PLANCHER_DU_MODELE: Readonly<Record<string, readonly string[]>> = Object.freeze({ "crm.lead": ["action_set_won", "action_set_lost"] });
 
 /** Un nom de modèle ou de méthode lu comme Odoo le lit : en minuscules, sans aucun blanc ; un autre type, rien. */
 const nomLu = (v: unknown): string => (typeof v === "string" ? v.replace(/\s+/g, "").toLowerCase() : "");
@@ -218,14 +227,25 @@ const nomDans = (liste: readonly string[], n: string) => n !== "" && liste.some(
 export const modeleAuPlancherOdoo = (modele: unknown): boolean => nomDans(MODELES_AU_PLANCHER, nomLu(modele));
 
 /**
- * Un appel d'Odoo au plancher par ses arguments (choix de Julien du 13.12.2026) : une création, une mise à jour ou une méthode
- * sur une pièce comptable (account.move et ses modèles), une commande de vente ou d'achat, un transfert de stock ; et toute
- * méthode qui valide, annule, remet en brouillon, confirme ou envoie (METHODES_AU_PLANCHER), quel que soit le modèle. Le
- * même jugement pour la carte d'À valider et pour la preuve d'un « oui » (src/titulaire/tiers.ts, auPlancherModele). Une
- * lecture n'y est jamais. `application` : l'application à clé, sans préfixe ; une autre qu'Odoo, jamais.
+ * Une méthode d'odoo_call_method hors du plancher : un modèle nommé, hors des modèles au plancher, et une méthode de
+ * METHODES_HORS_PLANCHER, ou de METHODES_HORS_PLANCHER_DU_MODELE pour ce modèle ; les deux noms lus comme Odoo les lit.
+ */
+function methodeHorsPlancher(modele: unknown, methode: unknown): boolean {
+  const m = nomLu(modele);
+  if (m === "" || modeleAuPlancherOdoo(m)) return false;
+  const propres = Object.hasOwn(METHODES_HORS_PLANCHER_DU_MODELE, m) ? METHODES_HORS_PLANCHER_DU_MODELE[m] : [];
+  return nomDans([...METHODES_HORS_PLANCHER, ...propres], nomLu(methode));
+}
+
+/**
+ * Un appel d'Odoo au plancher par ses arguments (choix de Julien du 13.12.2026) : une création ou une mise à jour sur un
+ * modèle au plancher (MODELES_AU_PLANCHER) ; toute méthode (odoo_call_method), quel que soit le modèle, sauf celles de la
+ * liste fermée hors des modèles au plancher (methodeHorsPlancher) ; une méthode sans arguments lus y est. Le même jugement
+ * pour la carte d'À valider et pour la preuve d'un « oui » (src/titulaire/tiers.ts, auPlancherModele). Une lecture n'y est
+ * jamais. `application` : l'application à clé, sans préfixe ; une autre qu'Odoo, jamais.
  */
 export function auPlancherOdoo(application: string, action: string, args: Readonly<Record<string, unknown>> | undefined): boolean {
-  if (application !== "odoo" || !ACTIONS_AU_PLANCHER.has(action) || !args) return false;
-  if (modeleAuPlancherOdoo(args.model)) return true;
-  return action === "odoo_call_method" && nomDans(METHODES_AU_PLANCHER, nomLu(args.method));
+  if (application !== "odoo" || !ACTIONS_AU_PLANCHER.has(action)) return false;
+  if (action === "odoo_call_method") return !args || !methodeHorsPlancher(args.model, args.method);
+  return args !== undefined && modeleAuPlancherOdoo(args.model);
 }

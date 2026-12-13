@@ -361,8 +361,9 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     // Le téléchargement d'une pièce jointe n'est pas offert (choix de Julien du 13.12.2026).
     actionsExclues: ["odoo_download_attachment"],
     // Les factures et les commandes de vente par leurs actions à elles : au plancher, comme par le modèle (commun/odoo.ts).
-    // Un message posté sur un enregistrement aussi, quels que soient le modèle et le genre du message.
-    actionsAuPlancher: ["odoo_create_invoice", "odoo_post_invoice", "odoo_create_sale_order", "odoo_confirm_sale_order", "odoo_post_message"],
+    // Un message posté sur un enregistrement aussi, quels que soient le modèle et le genre du message, et un fichier joint à
+    // un enregistrement.
+    actionsAuPlancher: ["odoo_create_invoice", "odoo_post_invoice", "odoo_create_sale_order", "odoo_confirm_sale_order", "odoo_post_message", "odoo_attach_file"],
     genreCle: "CUSTOM_AUTH",
     // Pas de champ « port » : toujours 443, le port par défaut de l'intégration.
     champs: [
@@ -382,8 +383,9 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     // réglages des terminaux de paiement) ou la configuration du serveur : jamais visés par le champ `model`, même avec une
     // clé d'administrateur. Un modèle de paiement visé par ce champ ne sert qu'à une lecture (choix de Julien du 13.12.2026).
     // Les utilisateurs, les groupes, le site et les assistants du portail et des mots de passe ne sont jamais écrits, mais
-    // une valeur peut les lier (choix de Julien du même jour). Les e-mails d'Odoo (l'assistant de rédaction, la file d'envoi)
-    // se lisent seulement : aucune écriture ni méthode ne les vise.
+    // une valeur peut les lier (choix de Julien du même jour). Les e-mails d'Odoo (l'assistant de rédaction, la file d'envoi),
+    // le fil des messages, les abonnés, les activités et les notifications se lisent seulement : aucune écriture ni méthode ne
+    // les vise, un many2one les lie.
     modeles: {
       champ: "model",
       refuses: [
@@ -391,7 +393,10 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
         "certificate.*",
       ],
       lectureSeule: ["payment.*", "account.payment", "account.payment.register", "account.batch.payment"],
-      jamaisEcrits: ["res.users*", "res.groups*", "website", "portal.wizard*", "change.password*", "mail.compose.message", "mail.mail"],
+      jamaisEcrits: [
+        "res.users*", "res.groups*", "website", "portal.wizard*", "change.password*", "mail.compose.message", "mail.mail",
+        "mail.message", "mail.followers", "mail.activity", "mail.notification",
+      ],
       champsDe: "odoo_call_method",
     },
     // Choix de Julien du 13.12.2026 : un domaine ne porte que des conditions sur les champs du modèle lui-même, avec un

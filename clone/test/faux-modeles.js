@@ -2434,7 +2434,8 @@ const fauteXml = (texte) => xml(`<fault>${valeurXml({ faultCode: 1, faultString:
  * valeurs d'une écriture (choix de Julien du 13.12.2026). Les autres modèles ont des champs simples. « essai.panne » répond
  * par une erreur, « essai.illisible » par une liste. « essai.delegue » hérite par délégation d'un modèle refusé
  * (ir_parent_id) et d'un modèle permis (partenaire_id) ; « essai.petit » hérite d'« essai.delegue ». « res.partner » a ses
- * champs simples, des listes de factures et de commandes, un lien vers une facture et des champs liés par une commande.
+ * champs simples, des listes de factures, de commandes et de lignes, un lien vers une facture et des champs liés par une
+ * commande. « essai.liens » lie des modèles jamais écrits : les utilisateurs, les groupes, le site, le fil des messages.
  */
 const CHAMPS_PARTENAIRE = ["name", "email", "phone", "mobile", "ref", "is_company", "parent_id", "country_id", "active", "login", "company_id", "lang", "tz"];
 const CHAMPS_ODOO = {
@@ -2449,6 +2450,11 @@ const CHAMPS_ODOO = {
     x_client_commande: { type: "char", related: "x_commande_id.partner_id.name" },
     x_lignes_commande: { type: "one2many", relation: "sale.order.line", related: "x_commande_id.order_line" },
     child_ids: { type: "one2many", relation: "res.partner" },
+    x_lignes_ids: { type: "one2many", relation: "sale.order.line" },
+    x_lignes_achat_ids: { type: "many2many", relation: "purchase.order.line" },
+    x_mouvements_ids: { type: "one2many", relation: "stock.move" },
+    x_rapprochements_ids: { type: "many2many", relation: "account.partial.reconcile" },
+    x_ligne_id: { type: "many2one", relation: "sale.order.line" },
   },
   // Le lot N1 : les champs d'une facture que lit l'intégration (odoo_find_invoices).
   "account.move": Object.fromEntries([
@@ -2512,6 +2518,10 @@ const CHAMPS_ODOO = {
     payment_id: { type: "many2one", relation: "account.payment" },
     payment_term_id: { type: "many2one", relation: "account.payment.term" },
     password: { type: "char" },
+    message_id: { type: "many2one", relation: "mail.message" },
+    message_ids: { type: "one2many", relation: "mail.message" },
+    message_follower_ids: { type: "one2many", relation: "mail.followers" },
+    activity_ids: { type: "many2many", relation: "mail.activity" },
   },
   "essai.secrets": {
     name: { type: "char" },
