@@ -40,8 +40,15 @@ export function fichesVisibles(domaine: string, q: string): FicheMarketplace[] {
   });
 }
 
-/** La question de la confirmation (la planche) : « Ajouter gardien de marque à votre équipe ? ». */
-export const questionAjout = (nom: string) => `Ajouter ${nom.charAt(0).toLowerCase()}${nom.slice(1)} à votre équipe\u00A0?`;
+/**
+ * La question de la confirmation (la planche) : « Ajouter gardien de marque à votre équipe ? ». La planche met la première
+ * lettre en minuscule ; un premier mot qui porte une autre majuscule (« LinkedIn », « CV », « IA ») garde la sienne.
+ */
+export function questionAjout(nom: string): string {
+  const premier = nom.split(/\s/)[0] ?? "";
+  const garder = /\p{Lu}/u.test(premier.slice(1));
+  return `Ajouter ${garder ? nom : nom.charAt(0).toLowerCase() + nom.slice(1)} à votre équipe\u00A0?`;
+}
 
 /**
  * Le nom du spécialiste peut-il être le prénom de l'agent ajouté ? La règle du prénom (PRENOM_CLONE, celle de la porte) : une

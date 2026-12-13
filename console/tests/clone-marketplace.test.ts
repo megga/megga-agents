@@ -74,7 +74,9 @@ describe("le filtre de la planche", () => {
 
 describe("l'ajout", () => {
   it("pose la question de la planche, le nom en minuscule au début", () => {
-    expect(questionAjout("Gardien de marque")).toBe("Ajouter gardien de marque à votre équipe ?");
+    expect(questionAjout("Gardien de marque")).toBe("Ajouter gardien de marque à votre équipe\u00A0?");
+    expect(questionAjout("LinkedIn")).toBe("Ajouter LinkedIn à votre équipe\u00A0?");
+    expect(questionAjout("CV sur mesure")).toBe("Ajouter CV sur mesure à votre équipe\u00A0?");
   });
 
   it("prend le nom du métier pour prénom, sauf les trois noms que la règle du prénom refuse", () => {
@@ -85,13 +87,20 @@ describe("l'ajout", () => {
 });
 
 describe("l'écran", () => {
+  it("n'offre pas « Ajouter » tant que la liste des agents n'est pas lue", () => {
+    const h = rendre(null);
+    expect(h.split(` disabled=""`).length - 1).toBe(283);
+    expect(h).not.toContain(TC.marketplace.ouvrir);
+  });
+
   it("dit le titre, le compte, la recherche, les puces, « Pour vous » et la grille", () => {
     const h = rendre([]);
     expect(h).toContain(`>${TC.marketplace.titre}</h1>`);
     expect(h).toContain("283 spécialistes");
     expect(h).toContain(`placeholder="${TC.marketplace.chercher}"`);
     expect(h).toContain(`aria-label="${TC.marketplace.domaines}"`);
-    expect(h).toContain(`aria-selected="true"`);
+    expect(h).toContain(`aria-pressed="true"`);
+    expect(h).not.toContain(`role="tab"`);
     expect(h).toContain(TC.marketplace.pourVous);
     expect(h).toContain(TC.marketplace.tousSpecialistes);
     // « Pour vous » ne se répète pas dans la grille : chaque nom une fois.
@@ -111,5 +120,8 @@ describe("l'écran", () => {
     expect(h.split(`>${TC.marketplace.ouvrir}</a>`).length - 1).toBe(1);
     expect(h).toContain(`href="/clone"`);
     expect(h.split(`>${TC.marketplace.ajouter}</button>`).length - 1).toBe(282);
+    expect(h).toContain(`aria-label="${TC.marketplace.ajouter} Comptable"`);
+    expect(h).toContain(`aria-label="${TC.marketplace.ouvrir} Gardien de marque"`);
+    expect(h).not.toContain(` disabled=""`);
   });
 });
