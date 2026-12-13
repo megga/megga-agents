@@ -34,7 +34,6 @@ import { TC } from "@/lib/textes-clone";
 // ouvre « Nouvel agent », la spécialité déjà choisie. Un refus de la route se dit dans la fenêtre (la planche n'en a pas).
 
 const T = TC.marketplace;
-const M = "@max-[700px]";
 
 /** L'icône 3D d'un spécialiste, par son identifiant de catalogue. */
 const icone = (id: string) => {
@@ -70,8 +69,8 @@ function Tuile({ id, grande = false, fiche = false }: { id: string; grande?: boo
   const taille = fiche
     ? "mb-2.5 size-20 rounded-[22px]"
     : grande
-      ? `size-[72px] rounded-2xl group-data-[avec-fiche]/page:size-14 ${M}:size-14`
-      : `size-14 rounded-2xl ${M}:size-12 ${M}:rounded-[14px]`;
+      ? `size-[72px] rounded-2xl group-data-[avec-fiche]/page:size-14 @max-[700px]:size-14`
+      : `size-14 rounded-2xl @max-[700px]:size-12 @max-[700px]:rounded-[14px]`;
   return (
     <span
       className={`relative grid flex-none place-items-center ${taille}`}
@@ -85,7 +84,7 @@ function Tuile({ id, grande = false, fiche = false }: { id: string; grande?: boo
 
 /** « Ajouter » ou « Ouvrir », sur une carte, une grande carte ou au pied de la fiche. */
 function Geste({ f, pris, ajouter, ouvrir, pied = false, grande = false }: { f: FicheMarketplace; pris: number | undefined; ajouter: (f: FicheMarketplace) => void; ouvrir: (id: number) => void; pied?: boolean; grande?: boolean }) {
-  const place = pied ? "flex-1 h-9" : `pointer-events-auto relative ${grande ? "mt-1.5 self-start" : ""}`;
+  const place = pied ? "w-full" : `pointer-events-auto relative ${grande ? "mt-1.5 self-start" : ""}`;
   if (pris !== undefined)
     return (
       <Link
@@ -164,13 +163,13 @@ export function EcranMarketplace() {
     <div className="relative flex min-h-0 min-w-0 flex-1">
       <div
         data-avec-fiche={X ? "" : undefined}
-        className={`group/page mx-auto flex min-h-0 w-full max-w-[1080px] min-w-0 flex-1 flex-col gap-[18px] px-10 pt-8 ${M}:gap-3 ${M}:px-4 ${M}:pt-1`}
+        className={`group/page mx-auto flex min-h-0 w-full max-w-[1080px] min-w-0 flex-1 flex-col gap-[18px] px-10 pt-8 @max-[700px]:gap-3 @max-[700px]:px-4 @max-[700px]:pt-1`}
       >
-        <div className={`flex flex-none items-center gap-4 group-data-[avec-fiche]/page:flex-wrap ${M}:flex-wrap @min-[701px]:mb-0.5`}>
-          <h1 className={`m-0 text-[28px] leading-[35px] font-medium tracking-[-0.84px] text-c-texte ${M}:text-[24px] ${M}:leading-[30px]`}>{T.titre}</h1>
+        <div className={`flex flex-none items-center gap-4 group-data-[avec-fiche]/page:flex-wrap @max-[700px]:flex-wrap @min-[701px]:mb-0.5`}>
+          <h1 className={`m-0 text-[28px] leading-[35px] font-medium tracking-[-0.84px] text-c-texte @max-[700px]:text-[24px] @max-[700px]:leading-[30px]`}>{T.titre}</h1>
           <span className="text-[14px] text-c-texte-3">{T.compte(FICHES.length)}</span>
           <label
-            className={`ml-auto flex h-11 w-[320px] items-center gap-2.5 rounded-full bg-c-carte px-4 text-c-texte-2 outline-offset-2 outline-c-texte has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-solid group-data-[avec-fiche]/page:ml-0 group-data-[avec-fiche]/page:w-full @min-[701px]:-my-[4.5px] ${M}:m-0 ${M}:w-full`}
+            className={`ml-auto flex h-11 w-[320px] items-center gap-2.5 rounded-full bg-c-carte px-4 text-c-texte-2 outline-offset-2 outline-c-texte has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-solid group-data-[avec-fiche]/page:ml-0 group-data-[avec-fiche]/page:w-full @min-[701px]:-my-[4.5px] @max-[700px]:m-0 @max-[700px]:w-full`}
           >
             <svg width="18" height="18" viewBox="-64 -64 640 640" aria-hidden="true" className="block flex-none">
               <path
@@ -213,14 +212,14 @@ export function EcranMarketplace() {
             <>
               <section className="mb-6 flex flex-col gap-3">
                 <h2 className="m-0 text-[18px] leading-6 font-[600] text-c-texte">{T.pourVous}</h2>
-                <div className={`grid grid-cols-3 gap-3 ${M}:grid-cols-1 ${M}:gap-2`}>
+                <div className={`grid grid-cols-3 gap-3 @max-[700px]:grid-cols-1 @max-[700px]:gap-2`}>
                   {une.map((f) => {
                     const on = ouverte === f.id;
                     return (
                       <div
                         key={f.id}
                         data-on={on ? "" : undefined}
-                        className={`group/carte relative flex min-w-0 gap-4 rounded-[20px] p-5 transition-[filter] duration-200 hover:brightness-[1.07] data-[on]:brightness-[1.14] group-data-[avec-fiche]/page:flex-col ${M}:gap-3 ${M}:p-3.5`}
+                        className={`group/carte relative flex min-w-0 gap-4 rounded-[20px] p-5 transition-[filter] duration-200 hover:brightness-[1.07] data-[on]:brightness-[1.14] group-data-[avec-fiche]/page:flex-col @max-[700px]:gap-3 @max-[700px]:p-3.5`}
                         style={{ background: `color-mix(in srgb, ${couleurDomaine(domaineDe(f.id))} var(--c-mix-fort), var(--c-carte))` }}
                       >
                         <button type="button" aria-label={T.voir(f.nom)} onClick={() => voir(f)} className="absolute inset-0 cursor-pointer rounded-[inherit] border-0 bg-transparent p-0" />
@@ -240,14 +239,14 @@ export function EcranMarketplace() {
               <h2 className="m-0 mb-3 text-[18px] leading-6 font-[600] text-c-texte">{T.tousSpecialistes}</h2>
             </>
           )}
-          <div className={`grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3 ${M}:grid-cols-2 ${M}:gap-2`}>
+          <div className={`grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3 @max-[700px]:grid-cols-2 @max-[700px]:gap-2`}>
             {cartes.map((f) => {
               const on = ouverte === f.id;
               return (
                 <div
                   key={f.id}
                   data-on={on ? "" : undefined}
-                  className={`group/carte relative flex min-w-0 flex-col gap-2.5 rounded-[18px] bg-c-carte p-[18px] transition-colors duration-200 hover:bg-c-eleve data-[on]:bg-[var(--c-champ-2)] ${M}:gap-2 ${M}:p-3.5`}
+                  className={`group/carte relative flex min-w-0 flex-col gap-2.5 rounded-[18px] bg-c-carte p-[18px] transition-colors duration-200 hover:bg-c-eleve data-[on]:bg-[var(--c-champ-2)] @max-[700px]:gap-2 @max-[700px]:p-3.5`}
                 >
                   <button type="button" aria-label={T.voir(f.nom)} onClick={() => voir(f)} className="absolute inset-0 cursor-pointer rounded-[inherit] border-0 bg-transparent p-0" />
                   <span className="pointer-events-none relative">
@@ -272,7 +271,7 @@ export function EcranMarketplace() {
           ref={fiche}
           tabIndex={-1}
           aria-label={X.nom}
-          className={`relative flex w-[380px] flex-none flex-col overflow-hidden rounded-3xl bg-c-carte outline-none ${M}:absolute ${M}:inset-0 ${M}:z-10 ${M}:w-auto ${M}:rounded-none`}
+          className={`relative flex w-[380px] flex-none flex-col overflow-hidden rounded-3xl bg-c-carte outline-none @max-[700px]:absolute @max-[700px]:inset-0 @max-[700px]:z-10 @max-[700px]:w-auto @max-[700px]:rounded-none`}
         >
           <button
             type="button"
@@ -287,7 +286,7 @@ export function EcranMarketplace() {
               />
             </svg>
           </button>
-          <div className={`flex min-h-0 flex-1 flex-col gap-7 overflow-y-auto px-6 pt-12 pb-6 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] ${M}:px-4 ${M}:pt-14 ${M}:pb-4`}>
+          <div className={`flex min-h-0 flex-1 flex-col gap-7 overflow-y-auto px-6 pt-12 pb-6 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] @max-[700px]:px-4 @max-[700px]:pt-14 @max-[700px]:pb-4`}>
             <div className="flex flex-col items-center gap-1 text-center">
               <Tuile id={X.id} fiche />
               <h2 className="m-0 text-[20px] leading-[26px] font-medium tracking-[-0.4px] text-c-texte">{X.nom}</h2>
@@ -342,7 +341,7 @@ export function EcranMarketplace() {
               </section>
             )}
           </div>
-          <div className={`flex flex-none px-6 pt-4 pb-5 ${M}:px-4 ${M}:pt-3 ${M}:pb-4`}>
+          <div className={`flex flex-none px-6 pt-4 pb-5 @max-[700px]:px-4 @max-[700px]:pt-3 @max-[700px]:pb-4`}>
             <Geste f={X} pris={pris.get(X.id)} ajouter={ajouter} ouvrir={ouvrir} pied />
           </div>
         </aside>
@@ -359,10 +358,10 @@ export function EcranMarketplace() {
           </p>
         )}
         <ActionsFenetre>
-          <button type="button" onClick={() => setDemande(null)} disabled={envoi} className={`${BOUTON2_FEN} flex-1`}>
+          <button type="button" onClick={() => setDemande(null)} disabled={envoi} className={BOUTON2_FEN}>
             {T.annuler}
           </button>
-          <button type="button" onClick={() => void confirmer()} disabled={envoi} className={`${BOUTON} flex-1`}>
+          <button type="button" onClick={() => void confirmer()} disabled={envoi} className={BOUTON}>
             {T.ajouter}
           </button>
         </ActionsFenetre>
