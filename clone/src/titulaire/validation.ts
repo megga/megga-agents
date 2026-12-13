@@ -42,7 +42,7 @@ export type CauseLisible =
   | { genre: "mail"; de: Contact; sujet: string }
   | { genre: "mail" }
   | { genre: "mission" }
-  /** Une routine (lot E) : son titre, s'il en a un (la routine dite, schéma 25), jamais sa consigne. */
+  /** Une routine (lot E) : son titre, s'il en a un (la routine dite, schéma 27), jamais sa consigne. */
   | { genre: "routine"; titre?: string }
   | { genre: "regle" };
 

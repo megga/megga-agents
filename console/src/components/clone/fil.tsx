@@ -18,7 +18,10 @@ export { COLONNE, FIL } from "./styles";
 // sur la carte, le bouton d'envoi plein. Aucun liseré dans le fil (règle de Julien du 17.11.2026).
 
 
-/** Le clone parle : son visage, puis sa bulle (ou ses cartes, en dessous). */
+/**
+ * Le clone parle : son visage, puis sa bulle, ses cartes dedans. La couleur pleine de la bulle est dans --c-bulle : une carte
+ * posée dedans peut en partir (la routine, routine.tsx).
+ */
 export function MessageClone({ children, cartes }: { children?: React.ReactNode; cartes?: React.ReactNode }) {
   // La couleur du clone, choisie dans sa fiche (le bleu de la toile sinon).
   const couleur = useCouleurClone();
@@ -33,7 +36,7 @@ export function MessageClone({ children, cartes }: { children?: React.ReactNode;
           Une réponse faite d'une seule carte garde donc sa bulle.
         */}
         {(children || cartes) && (
-          <div className="max-w-full rounded-[6px_20px_20px_20px] bg-[color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-fond))] px-4 py-2.5 text-c-texte">
+          <div className="max-w-full rounded-[6px_20px_20px_20px] bg-(--c-bulle) px-4 py-2.5 text-c-texte [--c-bulle:color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-fond))]">
             {children && <p className="m-0 whitespace-pre-wrap">{children}</p>}
             {cartes}
           </div>

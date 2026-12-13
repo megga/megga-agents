@@ -10,7 +10,7 @@ import { OUTILS_AGENT } from "../src/titulaire/agents";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { executerTache, type Tache, texteDe } from "../src/titulaire/moteur";
 import { couperTitre, prochainInstant, ROUTINES_MAX } from "../src/titulaire/routines";
-import { EN_ATTENTE_MAX, PROPOSITION_MS, proposer as proposerDirect } from "../src/titulaire/routines-proposees";
+import { abandonner, EN_ATTENTE_MAX, PROPOSITION_MS, proposer as proposerDirect } from "../src/titulaire/routines-proposees";
 import { INDEX, MIGRATIONS, SCHEMA, VERSION_SCHEMA } from "../src/titulaire/schema";
 import { appel, dans, jouer, journal, toutDechiffre, viderJournaux } from "./c3-outils";
 
@@ -264,18 +264,20 @@ describe("la carte", () => {
 });
 
 describe("les cas écartés", () => {
-  it("un doublon exact d'une routine ou d'une proposition en attente : aucune carte, « Already scheduled. »", async () => {
+  it("un doublon exact d'une proposition en attente ou d'une routine : aucune carte, « Already proposed » ou « Already scheduled. »", async () => {
     const { jeton, titulaire } = await inscrire("routine-dite-doublon@exemple.fr");
     await proposee(jeton);
     await viderJournaux();
     const r = await message(jeton, suite([proposer({ ...LUNDI, titre: "Autre titre", consigne: "fais-moi  le POINT de la semaine." })]));
     expect(r.cartes).toBeUndefined();
     expect(r.actions).toEqual([{ outil: "proposer_routine", decision: "refuser", raison: "routine en double" }]);
-    expect((await journal()).some((x) => x.corps.includes("Already scheduled."))).toBe(true);
+    expect((await journal()).some((x) => x.corps.includes("Already proposed"))).toBe(true);
     // Contre une routine déjà là.
     expect((await appel("/routines", jeton, { agent: 1, consigne: "Range mes factures.", frequence: { jour: "18:00" } })).statut).toBe(201);
+    await viderJournaux();
     const s = await message(jeton, suite([proposer({ titre: "Factures", consigne: "Range mes factures.", frequence: { type: "jour", heure: "18:00" } })]));
     expect(s.cartes).toBeUndefined();
+    expect((await journal()).some((x) => x.corps.includes("Already scheduled."))).toBe(true);
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM routines_proposees")).toEqual([{ n: 1 }]);
   });
 
@@ -486,8 +488,8 @@ describe("la migration 26 → 27", () => {
     expect(await proposee(jeton)).toBe(1);
   });
 
-  it("une instance pas encore née, construite sous la version 24 : la colonne manquante dit sa version", async () => {
-    const vierge = env.TITULAIRES.get(env.TITULAIRES.idFromName("pas-encore-nee-v24"));
+  it("une instance pas encore née, construite sous la version 26 : la colonne manquante dit sa version", async () => {
+    const vierge = env.TITULAIRES.get(env.TITULAIRES.idFromName("pas-encore-nee-v26"));
     await runInDurableObject(vierge, async (o, etat) => {
       etat.storage.sql.exec("ALTER TABLE routines DROP COLUMN titre_c");
       etat.storage.sql.exec(SCHEMA);
@@ -496,5 +498,59 @@ describe("la migration 26 → 27", () => {
       expect(etat.storage.sql.exec("SELECT name FROM pragma_table_info('routines')").toArray().map((c) => c.name)).toContain("titre_c");
       expect(etat.storage.sql.exec("SELECT COUNT(*) AS n FROM reglages WHERE cle = 'schema'").one().n).toBe(0);
     });
+  });
+});
+
+describe("la relecture de la routine dite", () => {
+  it("offert à un agent sans application, dans sa demande de l'app", async () => {
+    const { jeton } = await inscrire("routine-dite-libre@exemple.fr");
+    expect((await appel("/agents", jeton, { prenom: "Léa", specialite: { libre: "Jardin" } })).statut).toBe(201);
+    await message(jeton, "Bonjour.", 2);
+    expect(await offert()).toEqual([true]);
+  });
+
+  it("une même routine en pause, ou déjà proposée : le modèle l'apprend, sans carte et sans « déjà prévue »", async () => {
+    const { jeton, titulaire } = await inscrire("routine-dite-deja@exemple.fr");
+    const cree = await appel("/routines", jeton, { agent: 1, consigne: LUNDI.consigne, frequence: FREQ_LUNDI });
+    expect(cree.statut).toBe(201);
+    expect((await appel(`/routines/${(cree.corps as Json).id}`, jeton, { active: false }, "PUT")).statut).toBe(200);
+    const r = await vrai(titulaire, async (m) => {
+      m.cartes = [];
+      const ici = { tache: "t-deja", conversation: 1, agents: [1] };
+      const pause = await proposerDirect(m, ici, LUNDI);
+      const autre = { ...LUNDI, consigne: "Fais-moi le point du mois." };
+      const premiere = await proposerDirect(m, ici, autre);
+      const seconde = await proposerDirect(m, { ...ici, tache: "t-deja-2" }, autre);
+      return { pause, premiere, seconde, cartes: m.cartes.length };
+    });
+    expect(r.pause).toMatchObject({ raison: "routine en double" });
+    expect(r.pause.contenu).toMatch(/paused/);
+    expect(r.premiere.raison).toBeUndefined();
+    expect(r.seconde).toMatchObject({ raison: "routine en double" });
+    expect(r.seconde.contenu).toMatch(/waits for the user's answer/);
+    expect(r.cartes).toBe(1);
+  });
+
+  it("les cartes d'un tour non gardées : leurs propositions sont closes, la consigne vidée", async () => {
+    const { titulaire } = await inscrire("routine-dite-abandon@exemple.fr");
+    await vrai(titulaire, async (m) => {
+      m.cartes = [];
+      await proposerDirect(m, { tache: "t-abandon", conversation: 1, agents: [1] }, LUNDI);
+      abandonner(m, m.cartes);
+      m.cartes = [];
+    });
+    expect(await lignes(titulaire, "SELECT etat, consigne_c FROM routines_proposees")).toEqual([{ etat: "close", consigne_c: "" }]);
+  });
+
+  it("une proposition échue est close à la consolidation de nuit", async () => {
+    const { titulaire } = await inscrire("routine-dite-nuit@exemple.fr");
+    await vrai(titulaire, async (m) => {
+      m.cartes = [];
+      await proposerDirect(m, { tache: "t-nuit", conversation: 1, agents: [1] }, LUNDI);
+      m.sql("UPDATE routines_proposees SET cree_le = ?", Date.now() - PROPOSITION_MS - 60_000);
+      if (!m.sql("SELECT 1 FROM echeances WHERE genre = 'consolidation'").length) await m.planifier("consolidation", Date.now());
+    });
+    await jouer(titulaire, "consolidation", 1);
+    expect(await lignes(titulaire, "SELECT etat, consigne_c FROM routines_proposees")).toEqual([{ etat: "close", consigne_c: "" }]);
   });
 });
