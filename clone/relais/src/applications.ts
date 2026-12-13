@@ -2,17 +2,20 @@
 // au Worker d'applications de sa famille, pour un seul appel. Il ne la garde pas et ne l'écrit dans aucun journal : son
 // journal ne dit que l'application, le genre d'appel et l'issue.
 
-import { adressesJumelles, adresseSure, applicationCle, cleValide, type ApplicationsRpc, type Cle, type FamilleApplications } from "../../commun/applications";
+import { adressesJumelles, adresseSure, applicationCle, cleValide, liaisonApplications, type ApplicationsRpc, type Cle, type LiaisonApplications } from "../../commun/applications";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
 import { ARGUMENTS_MAX } from "../../commun/ecritures";
 import { reponseBornee, valeurJson } from "./borne";
 import { coupeReponseCle, couperReponse, textesLus } from "../../commun/coupes";
 import { contientSecretEnLigne } from "../../commun/secrets";
 
-export interface EnvApplications {
-  /** Un Worker d'applications par famille (applications/<famille>.jsonc). Sans lui, ses applications sont fermées. */
-  APPLICATIONS_A?: ApplicationsRpc;
-  APPLICATIONS_B?: ApplicationsRpc;
+/**
+ * Un Worker d'applications par famille de FAMILLES (applications/<famille>.jsonc), lié sous APPLICATIONS_<FAMILLE>. Sans
+ * lui, ses applications sont fermées.
+ */
+type LiaisonsApplications = { [L in LiaisonApplications]?: ApplicationsRpc };
+
+export interface EnvApplications extends LiaisonsApplications {
   /**
    * La page de la console où l'éditeur ramène le titulaire après sa page d'accord (26.8), et la route de la console où
    * WooCommerce envoie la clé, de serveur à serveur. Sans elles, la page d'accord est fermée.
@@ -26,8 +29,7 @@ const NOM_ACTION = /^[A-Za-z0-9_-]{1,100}$/;
 function workerDe(env: EnvApplications, application: string) {
   const a = applicationCle(application);
   if (!a) throw new Error("application inconnue");
-  const liaisons: Record<FamilleApplications, ApplicationsRpc | undefined> = { a: env.APPLICATIONS_A, b: env.APPLICATIONS_B };
-  const w = liaisons[a.famille];
+  const w = env[liaisonApplications(a.famille)];
   if (!w) throw new Error("application : fermée");
   return { a, w };
 }
