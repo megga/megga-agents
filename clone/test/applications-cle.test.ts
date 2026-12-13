@@ -15,6 +15,7 @@ import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { actionPermise, adresseSure, applicationCle, cleNormalisee, cleValide, hotesDeLaCle, type ApplicationsRpc } from "../commun/applications";
 import { champsControles, descriptionControlee, ECRITURES_CONTROLEES } from "../commun/ecritures";
+import { IDENTIFIANTS_HORS_CHEMIN } from "../applications/src/moteur";
 import { sortieFiltree, type Appel } from "../applications/src/sortie";
 import { RETIRE } from "../commun/secrets";
 import { CATALOGUE, type ServeurCatalogue } from "../commun/tiers";
@@ -434,6 +435,158 @@ describe("le Worker d'applications", () => {
     const f = await worker().executer({ application: "folk", action: "get_person_ai", cle: { secret_text: "folk_cle-essai-1" }, arguments: { personId: "per_55175e86-0b6c-4c8f-9f71-2b1a3c4d5e6f" } });
     expect(f.texte).not.toContain("identifiant invalide");
     expect((await journal()).some((x) => x.hote === "api.folk.app" && x.chemin.includes("per_55175e86-0b6c-4c8f-9f71-2b1a3c4d5e6f"))).toBe(true);
+  });
+
+  // Les identifiants hors du chemin (IDENTIFIANTS_HORS_CHEMIN) : pour chaque entrée de la liste, un appel avec une valeur
+  // légitime et l'envoi attendu chez l'éditeur. La valeur arrive en paramètre de requête ou dans le corps, jamais dans le
+  // chemin, avec les options par défaut de l'action.
+  type HorsChemin = {
+    application: string;
+    action: string;
+    champ: string;
+    cle: Record<string, string>;
+    /** Les autres arguments, ceux que l'action demande pour partir. */
+    autres: Json;
+    valeur: string;
+    /** Une valeur légitime de n signes, pour la borne. */
+    longue: (n: number) => string;
+    hote: string;
+    envoi: { methode: string; chemin: string; q: string };
+    /** La valeur telle que l'éditeur la reçoit. */
+    lue: (l: Ligne) => unknown;
+  };
+  const horsChemin = (): HorsChemin[] => [
+    {
+      application: "brevo",
+      action: "list_transactional_email_events",
+      champ: "message_id",
+      cle: { secret_text: "xkeysib-cle-essai-brevo1" },
+      autres: { days: 7 },
+      valeur: "<201798300811.5787683@relay.domain.com>",
+      longue: (n) => `<${"a".repeat(n - 13)}@exemple.ch>`,
+      hote: "api.brevo.com",
+      envoi: { methode: "GET", chemin: "/v3/smtp/statistics/events", q: "?days=7&messageId=%3C201798300811.5787683%40relay.domain.com%3E" },
+      lue: (l) => new URLSearchParams(l.q).get("messageId"),
+    },
+    {
+      application: "brevo",
+      action: "update_contact",
+      champ: "ext_id",
+      cle: { secret_text: "xkeysib-cle-essai-brevo1" },
+      autres: { identifier: "ada@exemple.fr" },
+      valeur: "crm.contact-42@exemple.ch",
+      longue: (n) => `${"a".repeat(n - 11)}@exemple.ch`,
+      hote: "api.brevo.com",
+      envoi: { methode: "PUT", chemin: "/v3/contacts/ada%40exemple.fr", q: "" },
+      lue: (l) => JSON.parse(l.corps).ext_id,
+    },
+    {
+      application: "klaviyo",
+      action: "createProfile",
+      champ: "external_id",
+      cle: { secret_text: "pk_CleEssaiKlaviyo1" },
+      // Un e-mail en plus : sans aucun des trois identifiants (e-mail, téléphone, external_id), l'intégration refuse.
+      autres: { email: "ada@exemple.fr" },
+      valeur: "boutique.42@exemple.ch",
+      longue: (n) => `${"a".repeat(n - 11)}@exemple.ch`,
+      hote: "a.klaviyo.com",
+      envoi: { methode: "POST", chemin: "/api/profiles", q: "" },
+      lue: (l) => JSON.parse(l.corps).data.attributes.external_id,
+    },
+  ];
+  const executerHorsChemin = (c: HorsChemin, valeur: unknown) =>
+    (applicationCle(c.application)!.famille === "b" ? workerB() : worker()).executer({ application: c.application, action: c.action, cle: c.cle, arguments: { ...c.autres, [c.champ]: valeur } });
+
+  it("un identifiant hors du chemin passe avec « . » et « @ » (« < » « > » pour un Message-ID), et arrive chez l'éditeur hors du chemin", async () => {
+    for (const c of horsChemin()) {
+      await viderJournal();
+      expect(await executerHorsChemin(c, c.valeur), c.champ).toMatchObject({ erreur: false });
+      const envois = (await journal()).filter((x) => x.hote === c.hote);
+      expect(envois.map((x) => ({ methode: x.methode, chemin: x.chemin, q: x.q })), c.champ).toEqual([c.envoi]);
+      expect(c.lue(envois[0]), c.champ).toBe(c.valeur);
+    }
+  });
+
+  it("WooCommerce update_order : id, qui va dans le chemin, et transaction_id gardent la règle commune (choix de Julien du 13.12.2026)", async () => {
+    const woo = (args: Json) => workerB().executer({ application: "woocommerce", action: "update_order", cle: WOO, arguments: args });
+    for (const id of ["../../customers/1", "501.json", "501@exemple.ch", "<501>"]) expect(await woo({ transaction_id: "pi_3Qx501", id }), id).toEqual({ texte: "champ id : identifiant invalide", erreur: true });
+    // Une extension de paiement relit transaction_id : ni « . », ni « @ », ni chevrons, comme tout identifiant.
+    for (const transaction_id of ["pi_3Qx.501@paiement.exemple.ch", "<..>", "pi_1/../../refunds"])
+      expect(await woo({ id: 501, transaction_id }), transaction_id).toEqual({ texte: "champ transaction_id : identifiant invalide", erreur: true });
+    expect((await journal()).some((x) => x.hote === "boutique.exemple-client.ch")).toBe(false);
+    // Une référence de passerelle courante passe, dans le corps, au chemin attendu.
+    expect(await woo({ id: 501, transaction_id: "pi_3Qx501-AbC_9" })).toMatchObject({ erreur: false });
+    const envois = (await journal()).filter((x) => x.hote === "boutique.exemple-client.ch");
+    expect(envois.map((x) => `${x.methode} ${x.chemin}`)).toEqual(["PUT /wp-json/wc/v3/orders/501"]);
+    expect(JSON.parse(envois[0].corps).transaction_id).toBe("pi_3Qx501-AbC_9");
+  });
+
+  it("un identifiant hors du chemin a sa forme, 255 signes au plus, ou la règle commune : ni signe de chemin ou de requête, ni « .. », ni blanc, ni accent, ni « @ » ou « + » en tête ; ni tableau, ni objet, ni booléen (relectures du 13.12.2026)", async () => {
+    const hotes = new Set(horsChemin().map((c) => c.hote));
+    // « / », « \ », « ? », « # », « % », « & » : la valeur est gardée chez l'éditeur, et un autre logiciel qui la relit
+    // pourrait la coller à un chemin ou à une requête. « .. » y remonterait, même entouré de signes qu'un nettoyage ôte
+    // (« <..> » devient « .. »). « @A1 » ou « +A1 » : une formule pour un tableur. « rapport. » : sous Windows, le fichier
+    // « rapport ».
+    const pieges = ["pi_1/../../refunds", "a\\b", "a?b=1", "a#b", "a%2Fb", "a&b=1", "'a'", "a\"b", "a b", "a+b@exemple.ch", "<..>", ".<b>.", "<.>", ".", "..", "a..b@exemple.ch", "<a@b", "a@b>", "@A1", "+A1", "ada @exemple.ch", "<a.b@c>\n", "a\tb", "café@exemple.ch", "rapport.", "ada@"];
+    for (const c of horsChemin())
+      for (const piege of [...pieges, c.longue(256), [c.valeur], { valeur: c.valeur }, true, 1.5, -1])
+        expect(await executerHorsChemin(c, piege), `${c.champ} ${JSON.stringify(piege)}`).toEqual({ texte: `champ ${c.champ} : identifiant invalide`, erreur: true });
+    // Les chevrons, seulement pour un Message-ID : une valeur gardée chez l'éditeur n'en a pas.
+    for (const c of horsChemin().filter((x) => x.champ !== "message_id"))
+      expect(await executerHorsChemin(c, "<boutique.42@exemple.ch>"), c.champ).toEqual({ texte: `champ ${c.champ} : identifiant invalide`, erreur: true });
+    // Un Message-ID a un « @ », un seul : une référence sans « @ » ou à deux « @ » n'en est pas un.
+    const message = horsChemin().find((x) => x.champ === "message_id")!;
+    for (const piege of ["crm.contact-42", "a@b@exemple.ch"])
+      expect(await executerHorsChemin(message, piege), piege).toEqual({ texte: "champ message_id : identifiant invalide", erreur: true });
+    // Dans la même action, un autre champ d'identifiant garde la règle commune : la forme va au champ, pas à l'action.
+    const gabarit = await worker().executer({ application: "brevo", action: "list_transactional_email_events", cle: message.cle, arguments: { days: 7, template_id: message.valeur } });
+    expect(gabarit).toEqual({ texte: "champ template_id : identifiant invalide", erreur: true });
+    expect((await journal()).some((x) => hotes.has(x.hote))).toBe(false);
+    // À la borne, 255 signes passent. Un nombre entier et un texte de la règle commune (« -A1 », ou 300 lettres : la règle
+    // commune n'a pas de borne) passent aussi, comme avant. Un Message-ID passe aussi sans ses chevrons.
+    for (const c of horsChemin())
+      for (const valeur of [c.longue(255), 42, "-A1", "a".repeat(300), ...(c.champ === "message_id" ? ["201798300811.5787683@relay.domain.com"] : [])]) {
+        await viderJournal();
+        expect(await executerHorsChemin(c, valeur), `${c.champ} ${valeur}`).toMatchObject({ erreur: false });
+        const envoi = (await journal()).find((x) => x.hote === c.hote)!;
+        expect(envoi.chemin, `${c.champ} ${valeur}`).toBe(c.envoi.chemin);
+        expect(String(c.lue(envoi)), `${c.champ} ${valeur}`).toBe(String(valeur));
+      }
+  });
+
+  it("vide, un identifiant hors du chemin facultatif ne part pas, comme tout identifiant (relecture du 13.12.2026)", async () => {
+    // Brevo enverrait un texte vide tel quel (« ext_id: "" », « messageId= ») : ses deux cas prouvent le sas. Klaviyo ôte
+    // le vide lui-même.
+    for (const c of horsChemin()) {
+      await viderJournal();
+      expect(await executerHorsChemin(c, ""), c.champ).toMatchObject({ erreur: false });
+      const envois = (await journal()).filter((x) => x.hote === c.hote);
+      expect(envois.map((x) => `${x.methode} ${x.chemin}`), c.champ).toEqual([`${c.envoi.methode} ${c.envoi.chemin}`]);
+      expect(c.lue(envois[0]) ?? undefined, c.champ).toBeUndefined();
+    }
+  });
+
+  it("chaque entrée de IDENTIFIANTS_HORS_CHEMIN nomme une action offerte qui a ce champ, et a son essai de place", async () => {
+    const niveaux = [IDENTIFIANTS_HORS_CHEMIN, ...Object.values(IDENTIFIANTS_HORS_CHEMIN), ...Object.values(IDENTIFIANTS_HORS_CHEMIN).flatMap((x) => Object.values(x))];
+    const entrees = Object.entries(IDENTIFIANTS_HORS_CHEMIN).flatMap(([application, actions]) =>
+      Object.entries(actions).flatMap(([action, champs]) => Object.entries(champs).map(([champ, { forme, raison }]) => ({ application, action, champ, forme, raison }))),
+    );
+    expect([...niveaux, ...entrees.map((e) => IDENTIFIANTS_HORS_CHEMIN[e.application][e.action][e.champ])].every(Object.isFrozen)).toBe(true);
+    for (const e of entrees) {
+      const nom = `${e.application} ${e.action} ${e.champ}`;
+      expect(e.raison, nom).not.toBe("");
+      expect(e.forme, nom).toBeInstanceOf(RegExp);
+      expect(Object.isFrozen(e.forme), nom).toBe(true);
+      const a = applicationCle(e.application);
+      expect(a, nom).toBeDefined();
+      const { outils } = await (a!.famille === "b" ? workerB() : worker()).outils({ application: e.application });
+      const o = outils.find((x) => x.nom === e.action);
+      expect(o, nom).toBeDefined();
+      expect(Object.keys((o!.schema as Json).properties), nom).toContain(e.champ);
+    }
+    // Chaque entrée a son cas dans les essais ci-dessus, et chaque cas son entrée.
+    const cle = (x: { application: string; action: string; champ: string }) => `${x.application} ${x.action} ${x.champ}`;
+    expect(horsChemin().map(cle).sort()).toEqual(entrees.map(cle).sort());
   });
 
   it("une clé « __proto__ » dans les arguments ne pose aucun champ hérité : seuls les champs propres de l'action sont lus (seconde relecture du 13.12.2026)", async () => {
