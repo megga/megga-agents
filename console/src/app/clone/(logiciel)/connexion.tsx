@@ -116,30 +116,36 @@ export function CarteApp({
         data-testid={`carte-${carte.service}`}
       >
         <Tuile carte={carte} />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <b className="truncate text-[14.5px] font-medium">{carte.nom}</b>
-          <span className="text-[13px] text-c-texte-2">{sous}</span>
+        {/* La toile, `.cx-txt` : une base de 150 px, qui fait passer les actions à la ligne quand la place manque. */}
+        <span className="flex min-w-0 flex-[1_1_150px] flex-col">
+          <b className="truncate text-[14.5px] leading-[21px] font-medium">{carte.nom}</b>
+          <span className="text-[13px] leading-[19px] text-c-texte-2">{sous}</span>
         </span>
-        {(connectee || aRevoir) && (
-          <Link href="/clone/reglages/applications" className="flex h-9 items-center rounded-full px-3 text-[14px] font-medium text-c-texte-2 no-underline hover:bg-c-champ hover:text-c-texte">
-            {TC.gerer}
-          </Link>
-        )}
-        {!connectee && !aRevoir && !plusPropose && (
-          <button
-            type="button"
-            className={BOUTON}
-            onClick={(e) => {
-              setDepart(depuis(e.currentTarget));
-              setSouci(null);
-              setRetourVu(null);
-              setAvisCle(null);
-              setDeRetour(false);
-              setOuvert(true);
-            }}
-          >
-            {bouton}
-          </button>
+        {/* La toile, `.cx-act` : à droite, et sous 700 px sur sa propre ligne, en retrait de la tuile et de l'écart (52 px). */}
+        {(connectee || aRevoir || !plusPropose) && (
+          <span className="ml-auto flex items-center gap-0.5 @max-[700px]:ml-[52px] @max-[700px]:basis-full">
+            {(connectee || aRevoir) && (
+              <Link href="/clone/reglages/applications" className="flex h-9 items-center rounded-full px-3 text-[14px] font-medium text-c-texte-2 no-underline hover:bg-c-champ hover:text-c-texte">
+                {TC.gerer}
+              </Link>
+            )}
+            {!connectee && !aRevoir && !plusPropose && (
+              <button
+                type="button"
+                className={BOUTON}
+                onClick={(e) => {
+                  setDepart(depuis(e.currentTarget));
+                  setSouci(null);
+                  setRetourVu(null);
+                  setAvisCle(null);
+                  setDeRetour(false);
+                  setOuvert(true);
+                }}
+              >
+                {bouton}
+              </button>
+            )}
+          </span>
         )}
       </div>
       {carte.parCle && (
