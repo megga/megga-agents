@@ -242,8 +242,8 @@ export const cheminReglages = (l: Pick<LigneReglages, "section" | "page">): stri
  * Portrait, avec le texte qu'elle leur donne, pour que la ligne trouvée soit celle qui ressort. Seulement les faits, les
  * proches et les règles actives : les missions (ce que le clone propose de faire, pas ce qu'il sait) n'y sont pas, ni un fait
  * sensible, qui ne s'affiche pas dans une fenêtre ouverte au-dessus de n'importe quel écran (seul un fait qui se dit non
- * sensible, `sensible: false`, y entre). « cible » : la ligne à faire
- * ressortir (`data-portrait`). Une ligne dont la forme est inattendue est laissée.
+ * sensible, `sensible: false`, y entre). « cible » : la ligne à faire ressortir (`data-portrait`). Une ligne dont la forme
+ * est inattendue est laissée.
  */
 export type LignePortrait = { cle: string; titre: string; groupe: string; cible: string };
 
