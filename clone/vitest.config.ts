@@ -22,6 +22,8 @@ export default defineConfig(async () => ({
           APPLICATIONS_CLE: "ouvert",
           // Rien de fermé : les essais de l'interrupteur par application (applications-fermees.test.ts) la posent eux-mêmes.
           APPLICATIONS_FERMEES: "",
+          // Rien en essai : applications-en-essai.test.ts la pose lui-même.
+          APPLICATIONS_EN_ESSAI: "",
           PLACES_GRATUITES: CHARGE ? "10000000" : "50",
           CLE_SESSION: "cle-de-session-essai",
           // Le plancher exige une preuve d'identité récente au « oui » d'un engagement (l'inscription d'essai en vaut une).

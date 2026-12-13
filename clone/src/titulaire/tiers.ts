@@ -1743,9 +1743,15 @@ export const estComposio = (id: string) => id.startsWith(COMPOSIO);
  */
 export function composioPermis(env: { COMPOSIO?: string; COMPOSIO_TITULAIRES?: string }, titulaire: string): boolean {
   if (env.COMPOSIO === "ouvert") return true;
-  if (env.COMPOSIO === "essai") return (env.COMPOSIO_TITULAIRES ?? "").split(",").map((x) => x.trim()).filter(Boolean).includes(titulaire);
+  if (env.COMPOSIO === "essai") return morceaux(env.COMPOSIO_TITULAIRES).includes(titulaire);
   return false;
 }
+
+/** Les éléments d'une liste de réglage : séparés par des virgules, espaces ignorés, les vides écartés. */
+const morceaux = (liste?: string) => (liste ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+
+/** Les ids d'une liste d'applications : en minuscules, sans préfixe (« c-hubspot » et « k-hubspot » valent « hubspot »). */
+const idsApplications = (liste?: string) => new Set(morceaux(liste).map((x) => x.toLowerCase().replace(/^[ck]-/, "")).filter(Boolean));
 
 const permis = (m: Magasin) => composioPermis(m.env, m.titulaire);
 
@@ -1758,7 +1764,7 @@ const permis = (m: Magasin) => composioPermis(m.env, m.titulaire);
  */
 export function applicationsFermees(env: { APPLICATIONS_FERMEES?: string }): Set<string> {
   // Un id écrit avec son préfixe (« c-hubspot », « k-stripe ») ferme la même application : l'erreur ne laisse rien ouvert.
-  return new Set((env.APPLICATIONS_FERMEES ?? "").split(",").map((x) => x.trim().toLowerCase().replace(/^[ck]-/, "")).filter(Boolean));
+  return idsApplications(env.APPLICATIONS_FERMEES);
 }
 
 /** Le serveur d'un id (« c-<id> », « k-<id> ») est-il fermé ? Un serveur du catalogue de MEGGA ne l'est jamais par cette liste. */
@@ -1766,7 +1772,23 @@ export function applicationFermee(env: { APPLICATIONS_FERMEES?: string }, id: st
   if (!estComposio(id) && !estCle(id)) return false;
   return applicationsFermees(env).has(id.slice(2).toLowerCase());
 }
-const fermee = (m: Magasin, id: string) => applicationFermee(m.env, id);
+
+/** Les réglages qui disent si une application est fermée à un titulaire donné. */
+type ReglagesApplications = { APPLICATIONS_FERMEES?: string; APPLICATIONS_EN_ESSAI?: string; COMPOSIO_TITULAIRES?: string; APPLICATIONS_CLE_TITULAIRES?: string };
+
+/**
+ * Le serveur d'un id est-il fermé à ce titulaire (sous-lot S6 du plan 29) ? Fermé à tous (APPLICATIONS_FERMEES), il l'est
+ * toujours. En essai (APPLICATIONS_EN_ESSAI, même format), il n'est ouvert qu'aux titulaires d'essai de sa voie :
+ * COMPOSIO_TITULAIRES pour « c-<id> », APPLICATIONS_CLE_TITULAIRES pour « k-<id> ». Pour les autres, il est fermé, avec
+ * les mêmes effets. La voie elle-même reste réglée par composioPermis et clesPermises.
+ */
+export function applicationFermeePour(env: ReglagesApplications, titulaire: string, id: string): boolean {
+  if (applicationFermee(env, id)) return true;
+  if (!estComposio(id) && !estCle(id)) return false;
+  if (!idsApplications(env.APPLICATIONS_EN_ESSAI).has(id.slice(2).toLowerCase())) return false;
+  return !morceaux(estComposio(id) ? env.COMPOSIO_TITULAIRES : env.APPLICATIONS_CLE_TITULAIRES).includes(titulaire);
+}
+const fermee = (m: Magasin, id: string) => applicationFermeePour(m.env, m.titulaire, id);
 
 /** Le titulaire chez Composio : un identifiant tiré au hasard, gardé ici ; jamais son nom ni son adresse. */
 function utilisateurComposio(m: Magasin): string {
@@ -2010,7 +2032,7 @@ export const estCle = (id: string) => id.startsWith(CLE);
  */
 export function clesPermises(env: { APPLICATIONS_CLE?: string; APPLICATIONS_CLE_TITULAIRES?: string }, titulaire: string): boolean {
   if (env.APPLICATIONS_CLE === "ouvert") return true;
-  if (env.APPLICATIONS_CLE === "essai") return (env.APPLICATIONS_CLE_TITULAIRES ?? "").split(",").map((x) => x.trim()).filter(Boolean).includes(titulaire);
+  if (env.APPLICATIONS_CLE === "essai") return morceaux(env.APPLICATIONS_CLE_TITULAIRES).includes(titulaire);
   return false;
 }
 const permisCle = (m: Magasin) => clesPermises(m.env, m.titulaire);
