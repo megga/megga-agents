@@ -1,11 +1,14 @@
 // Les valeurs d'une écriture d'Odoo (odoo_create_record, odoo_update_records), relues par le Worker d'applications avant
 // tout appel d'écriture (choix de Julien du 13.12.2026, ApplicationCle.relus, « valeurs »). Chaque clé est un champ connu du
-// modèle visé, lu chez l'éditeur ; un champ relationnel ne vise qu'un modèle permis en écriture (modelePermis) ; un many2one
-// ne prend qu'un identifiant ; un one2many ou un many2many, que des commandes d'Odoo, et les valeurs des lignes créées ou
-// modifiées se relisent de même, avec les champs du modèle lié. Un champ lié (`related`, dont les champs hérités d'un
-// modèle parent) se suit jusqu'au champ qu'il écrit, chaque modèle traversé permis en écriture. Dans le doute, refuser.
+// modèle visé, lu chez l'éditeur, hors des champs secrets ; un champ relationnel ne vise qu'un modèle qu'une valeur peut lier
+// (modeleLiable) ; un many2one ne prend qu'un identifiant ; un one2many ou un many2many, que des commandes d'Odoo, et les
+// valeurs des lignes créées ou modifiées se relisent de même, avec les champs du modèle lié. Vers un modèle jamais écrit
+// (ApplicationCle.modeles.jamaisEcrits), un many2one se lie, un many2many ne prend que les commandes 3, 4, 5 et 6, un
+// one2many est refusé. Un champ lié (`related`, dont les champs hérités d'un modèle parent) se suit jusqu'au champ qu'il
+// écrit, chaque modèle traversé permis en écriture. Dans le doute, refuser.
 
-import { modelePermis, type ApplicationCle } from "../../commun/applications";
+import { modeleLiable, modelePermis, type ApplicationCle } from "../../commun/applications";
+import { champSecret } from "../../commun/odoo";
 
 /**
  * Un champ d'un modèle tel que l'éditeur le décrit : son type, le modèle lié d'un champ relationnel, et le chemin d'un champ
@@ -72,8 +75,8 @@ export function champsLus(r: unknown): ChampsModele {
 /**
  * Le champ que la valeur écrit vraiment : `nom` sur `modele`, ou, pour un champ lié, le dernier champ de son chemin sur le
  * modèle d'arrivée, suivi de même s'il est lié à son tour. Chaque champ du chemin avant le dernier est relationnel et vise
- * un modèle permis en écriture. Un champ inconnu, un chemin illisible, un champ du chemin inconnu ou non relationnel : la
- * raison du refus.
+ * un modèle permis en écriture. Un champ inconnu, un chemin illisible, un champ du chemin inconnu, non relationnel ou au nom
+ * secret : la raison du refus.
  */
 async function champEcrit(app: ApplicationCle, modele: string, nom: string, ici: string, lire: LireChamps): Promise<ChampModele | Refus> {
   let m = modele;
@@ -82,6 +85,7 @@ async function champEcrit(app: ApplicationCle, modele: string, nom: string, ici:
   for (let sauts = 0; c.lie !== null; sauts++) {
     if (sauts >= SAUTS_LIES) return `field ${ici} not allowed`;
     const chemin = c.lie.split(".");
+    if (chemin.some(champSecret)) return `field ${ici} not allowed`;
     for (const segment of chemin.slice(0, -1)) {
       const d = (await lire(m)).get(segment);
       if (!d || !RELATIONNELS.has(d.type) || d.relation === null || !modelePermis(app, d.relation, false)) return `field ${ici} not allowed`;
@@ -108,6 +112,7 @@ async function relire(app: ApplicationCle, modele: string, valeurs: Record<strin
   await lire(modele);
   for (const [k, v] of Object.entries(valeurs)) {
     const ici = chemin ? `${chemin}.${k}` : k;
+    if (champSecret(k)) return `field ${ici} not allowed`;
     const c = await champEcrit(app, modele, k, ici, lire);
     if (typeof c === "string") return c;
     if (!RELATIONNELS.has(c.type)) {
@@ -115,7 +120,10 @@ async function relire(app: ApplicationCle, modele: string, valeurs: Record<strin
       continue;
     }
     // Un champ relationnel vers un modèle refusé, ou en lecture seule : refusé, quelle que soit sa valeur.
-    if (c.relation === null || !modelePermis(app, c.relation, false)) return `field ${ici} not allowed`;
+    if (c.relation === null || !modeleLiable(app, c.relation)) return `field ${ici} not allowed`;
+    // Vers un modèle jamais écrit : un one2many écrirait ses lignes, refusé quelle que soit sa valeur.
+    const ecrit = modelePermis(app, c.relation, false);
+    if (!ecrit && c.type === "one2many") return `field ${ici} not allowed`;
     if (c.type === "many2one") {
       if (!(v === false || v === null || id(v))) return `field ${ici} takes a record ID`;
       continue;
@@ -123,6 +131,8 @@ async function relire(app: ApplicationCle, modele: string, valeurs: Record<strin
     if (v === false || v === null) continue;
     if (!Array.isArray(v)) return `field ${ici} takes Odoo commands`;
     for (const [i, x] of v.entries()) {
+      // Vers un modèle jamais écrit, un many2many ne fait que lier, détacher, vider ou remplacer : 3, 4, 5, 6.
+      if (!ecrit && !(Array.isArray(x) && [3, 4, 5, 6].includes(x[0]))) return `field ${ici}[${i}] not allowed`;
       const r = await commande(app, c.relation, x, `${ici}[${i}]`, profondeur, lire);
       if (r !== undefined) return r;
     }

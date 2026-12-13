@@ -14,7 +14,7 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { actionPermise, adresseSure, APPLICATIONS_CLE, applicationCle, champsExclusDe, cleNormalisee, cleValide, descriptionDe, hotesDeLaCle, modelePermis, relusDe, type ApplicationsRpc } from "../commun/applications";
-import { argumentsSurs, champRefuse, domaineSur, methodeSure, optionsSures, triSur } from "../commun/odoo";
+import { argumentsSurs, champRefuse, champsDemandesSurs, champSecret, domaineSur, methodeSure, optionsSures, sansChampsSecrets, triSur, valeursSansSecret } from "../commun/odoo";
 import { champsControles, descriptionControlee, ECRITURES_CONTROLEES } from "../commun/ecritures";
 import { IDENTIFIANTS_HORS_CHEMIN, outils as outilsDuMoteur } from "../applications/src/moteur";
 import { champsLus, PROFONDEUR_VALEURS, SAUTS_LIES } from "../applications/src/valeurs";
@@ -1007,7 +1007,7 @@ const LOT_B: CasB[] = [
     autre: { ...ODOO, api_key: "CleEssaiOdooZ9" },
     hote: "odoo.exemple.ch",
     verification: "/xmlrpc/2/common",
-    offertes: 33,
+    offertes: 32,
     lectures: 17,
     lecture: { action: "odoo_find_partners", arguments: { query: "essai" }, chemin: "/xmlrpc/2/object", marque: "PARTENAIRE_ESSAI_ODOO" },
     argent: ["odoo_create_invoice", "odoo_post_invoice", "odoo_create_sale_order", "odoo_confirm_sale_order", "odoo_call_method", "odoo_update_records", "odoo_create_record", "odoo_delete_records"],
@@ -1430,12 +1430,14 @@ describe("Odoo : les modèles de paiement se lisent seulement", () => {
 
   it("modelePermis : la lecture seule ne vaut que pour les modèles de sa liste ; une application sans elle n'est pas touchée", async () => {
     const odooCle = applicationCle("odoo")!;
-    expect(odooCle.modeles?.lectureSeule).toEqual(["payment.*"]);
+    expect(odooCle.modeles?.lectureSeule).toEqual(["payment.*", "account.payment", "account.payment.register", "account.batch.payment"]);
     for (const lecture of [true, false]) {
       for (const model of PAIEMENT) expect(modelePermis(odooCle, model, lecture), `${model} ${lecture}`).toBe(lecture);
       for (const model of ["payment.provider", "pos.payment.method"]) expect(modelePermis(odooCle, model, lecture), `${model} ${lecture}`).toBe(false);
       // Une liste se lit par le début du nom : « payment. » ou « ir. » au milieu d'un nom ne compte pas.
-      for (const model of ["res.partner", "pos.payment", "pos.order", "account.payment", "account.payment.register", "repair.order"]) expect(modelePermis(odooCle, model, lecture), `${model} ${lecture}`).toBe(true);
+      for (const model of ["res.partner", "pos.payment", "pos.order", "account.payment.term", "account.payment.method", "repair.order"]) expect(modelePermis(odooCle, model, lecture), `${model} ${lecture}`).toBe(true);
+      // Les paiements de la comptabilité, en noms exacts : lus, jamais écrits.
+      for (const model of ["account.payment", "account.payment.register", "account.batch.payment"]) expect(modelePermis(odooCle, model, lecture), `${model} ${lecture}`).toBe(lecture);
     }
     // Sans lectureSeule : les mêmes refus, et un modèle de paiement s'écrit.
     const sans = { ...odooCle, modeles: { champ: "model", refuses: odooCle.modeles!.refuses } };
@@ -1496,7 +1498,8 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
     ["|", ["name", "ilike", "essai"], ["email", "ilike", "essai"]],
     [["partner_id", "in", [1, 2]]],
     ["!", ["active", "=", false]],
-    [["name", "not ilike", "x"], ["id", "child_of", [1]]],
+    [["name", "not ilike", "x"], ["id", "not in", [1]]],
+    [["name", "not =ilike", "x%"], ["ref", "=?", false]],
   ];
   const METHODES_REFUSEES: unknown[] = [
     "search_read", "read", "write", "create", "unlink", "copy", "message_post", "sudo", "with_context", "action_create_payments",
@@ -1755,7 +1758,9 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
           texte: `values not allowed: ${raison}`,
           erreur: true,
         });
-    for (const values of ["[1]", '"texte"', "5"]) expect(await odoo("odoo_create_record", { model: "sale.order", values }), values).toEqual({ texte: "values not allowed: a JSON object is expected", erreur: true });
+    for (const values of ["[1]", "5"]) expect(await odoo("odoo_create_record", { model: "sale.order", values }), values).toEqual({ texte: "values not allowed: a JSON object is expected", erreur: true });
+    // Un texte JSON qui ne contient qu'un texte : refusé plus tôt, par la règle des noms de champs.
+    expect(await odoo("odoo_create_record", { model: "sale.order", values: '"texte"' })).toEqual({ texte: "values not allowed", erreur: true });
     // Une clé que tout objet hérite : un champ inconnu comme un autre.
     for (const k of ["__proto__", "constructor", "toString", "hasOwnProperty"])
       expect(await odoo("odoo_create_record", { model: "sale.order", values: `{"${k}": {"name": "x"}}` }), k).toEqual({ texte: `values not allowed: unknown field ${k}`, erreur: true });
@@ -1826,6 +1831,117 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
     expect(SAUTS_LIES).toBe(8);
   });
 
+  const OPERATEURS_PERMIS = ["=", "!=", "<", "<=", ">", ">=", "=?", "=like", "=ilike", "like", "not like", "ilike", "not ilike", "in", "not in", "not =like", "not =ilike"];
+  const OPERATEURS_REFUSES = ["child_of", "parent_of", "<>", "LIKE", "ILIKE", "In", " in", "in ", "not  in", "=  like", "any", "not any", "any!", "==", "", "~"];
+  const SECRETS = ["password", "new_password", "passwd", "client_secret", "api_key", "x_apikey", "private_key", "signup_token", "signup_url", "signup_type", "access_token", "oauth_access_token", "google_calendar_rtoken", "Access_Token", "SIGNUP_URL"];
+  const NON_SECRETS = ["name", "email", "token_count", "x_signup", "partner_id", "tokens", "sign_up_url"];
+
+  it("les règles pures : opérateurs en liste fermée, champs secrets nulle part, réponses sans secret", () => {
+    for (const op of OPERATEURS_PERMIS) expect(domaineSur([["name", op, "x"]]), op).toBe(true);
+    for (const op of OPERATEURS_REFUSES) expect(domaineSur([["name", op, "x"]]), op).toBe(false);
+    for (const n of SECRETS) expect(champSecret(n), n).toBe(true);
+    for (const n of NON_SECRETS) expect(champSecret(n), n).toBe(false);
+    for (const n of SECRETS) {
+      expect(domaineSur([[n, "=", "x"]]), n).toBe(false);
+      expect(triSur(`name, ${n} desc`), n).toBe(false);
+      expect(champsDemandesSurs(["name", n]), n).toBe(false);
+      expect(champsDemandesSurs(`name,${n}`), n).toBe(false);
+      expect(valeursSansSecret({ name: "a", [n]: "x" }), n).toBe(false);
+      expect(valeursSansSecret(JSON.stringify({ order_line: [[0, 0, { name: "a", [n]: "x" }]] })), n).toBe(false);
+    }
+    for (const t of ["name desc, id", "create_date desc", "name   asc"]) expect(triSur(t), t).toBe(true);
+    for (const f of [["name", "email"], "name, email", null, "", []]) expect(champsDemandesSurs(f), JSON.stringify(f)).toBe(true);
+    for (const f of ['["name", "signup_url"]', [1], { name: 1 }, 5]) expect(champsDemandesSurs(f), JSON.stringify(f)).toBe(false);
+    for (const v of [{ name: "a", order_line: [[0, 0, { name: "b" }]] }, '{"name": "a"}', null, ""]) expect(valeursSansSecret(v), JSON.stringify(v)).toBe(true);
+    expect(valeursSansSecret("{pas du JSON")).toBe(false);
+    const propre = sansChampsSecrets({ id: 1, signup_url: "x", a: [{ access_token: "y", b: "https://o.ch/p?access_token=z&x=1", c: "/p?x=1&amp;token=w#f" }] });
+    expect(propre).toEqual({ id: 1, a: [{ b: `https://o.ch/p?access_token=${RETIRE.en}&x=1`, c: `/p?x=1&amp;token=${RETIRE.en}#f` }] });
+  });
+
+  it("paiements : account.payment, account.payment.register et account.batch.payment se lisent, ne s'écrivent pas ; account.payment.term s'écrit", async () => {
+    for (const model of ["account.payment", "account.payment.register", "account.batch.payment"]) {
+      expect(await odoo("odoo_create_record", { model, values: '{"name": "x"}' }), model).toEqual({ texte: "model not allowed", erreur: true });
+      expect(await odoo("odoo_update_records", { model, ids: [1], values: '{"name": "x"}' }), model).toEqual({ texte: "model not allowed", erreur: true });
+      expect(await odoo("odoo_call_method", { model, method: "action_post", ids: [1] }), model).toEqual({ texte: "model not allowed", erreur: true });
+    }
+    expect(await horsModeles()).toEqual([]);
+    expect(await odoo("odoo_search_records", { model: "account.payment" })).toMatchObject({ erreur: false });
+    await viderJournal();
+    expect(await odoo("odoo_create_record", { model: "account.payment.term", values: '{"name": "30 jours"}' })).toMatchObject({ erreur: false });
+    expect(await ecritures()).toEqual(["account.payment.term create"]);
+    // Dans les valeurs : un lien vers un paiement est refusé, vers des conditions de paiement permis.
+    expect(await odoo("odoo_create_record", { model: "essai.liens", values: '{"payment_id": 3}' })).toEqual({ texte: "values not allowed: field payment_id not allowed", erreur: true });
+    expect(await odoo("odoo_create_record", { model: "essai.liens", values: '{"payment_term_id": 3}' })).toMatchObject({ erreur: false });
+  });
+
+  it("modèles jamais écrits : refusés comme cible d'une écriture, lus ; un many2one et les commandes 3 à 6 d'un many2many vers eux permis, 0 à 2 et un one2many refusés", async () => {
+    for (const model of ["res.users", "res.users.log", "res.groups", "website", "portal.wizard", "portal.wizard.user", "change.password.wizard"]) {
+      expect(await odoo("odoo_update_records", { model, ids: [1], values: '{"name": "x"}' }), model).toEqual({ texte: "model not allowed", erreur: true });
+      expect(await odoo("odoo_create_record", { model, values: '{"name": "x"}' }), model).toEqual({ texte: "model not allowed", erreur: true });
+      expect(await odoo("odoo_call_method", { model, method: "action_archive", ids: [1] }), model).toEqual({ texte: "model not allowed", erreur: true });
+      expect(await odoo("odoo_delete_records", { model, ids: [1] }), model).toEqual({ texte: "model not allowed", erreur: true });
+    }
+    expect(await horsModeles()).toEqual([]);
+    expect(await odoo("odoo_search_records", { model: "res.users" })).toMatchObject({ erreur: false });
+    const refuses: [Json, string][] = [
+      [{ group_ids: [[0, 0, { name: "Admins" }]] }, "field group_ids[0] not allowed"],
+      [{ group_ids: [[1, 2, { name: "x" }]] }, "field group_ids[0] not allowed"],
+      [{ group_ids: [[2, 2]] }, "field group_ids[0] not allowed"],
+      [{ group_ids: [[4, 2], [0, 0, { name: "x" }]] }, "field group_ids[1] not allowed"],
+      [{ user_ids: [[4, 2]] }, "field user_ids not allowed"],
+      [{ user_ids: [[6, 0, [2]]] }, "field user_ids not allowed"],
+      [{ user_ids: false }, "field user_ids not allowed"],
+      [{ x_nom_utilisateur: "Ada" }, "field x_nom_utilisateur not allowed"],
+      [{ x_jeton: "x" }, "field x_jeton not allowed"],
+    ];
+    for (const [values, raison] of refuses)
+      for (const action of ["odoo_create_record", "odoo_update_records"])
+        expect(await odoo(action, { model: "essai.liens", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(values) }), `${action} ${JSON.stringify(values)}`).toEqual({
+          texte: `values not allowed: ${raison}`,
+          erreur: true,
+        });
+    expect(await ecritures()).toEqual([]);
+    const permises = { name: "a", user_id: 2, website_id: 1, group_ids: [[6, 0, [1, 2]], [4, 3], [3, 4], [5]] };
+    for (const action of ["odoo_create_record", "odoo_update_records"]) {
+      await viderJournal();
+      expect(await odoo(action, { model: "essai.liens", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(permises) }), action).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual([`essai.liens ${action === "odoo_create_record" ? "create" : "write"}`]);
+      expect((await appelsOdoo()).filter((x) => /^(res\.users|res\.groups|website) /.test(x))).toEqual([]);
+    }
+  });
+
+  it("champs secrets : refusés dans les valeurs, le domaine, le tri et les champs demandés ; retirés de toute réponse ; certificate.* et les méthodes d'inscription refusés", async () => {
+    for (const values of ['{"password": "x"}', '{"name": "a", "order_line": [[0, 0, {"access_token": "x"}]]}', '{"Signup_Token": "x"}'])
+      expect(await odoo("odoo_create_record", { model: "sale.order", values }), values).toEqual({ texte: "values not allowed", erreur: true });
+    expect(await odoo("odoo_update_records", { model: "essai.liens", ids: [1], values: '{"password": "x"}' })).toEqual({ texte: "values not allowed", erreur: true });
+    expect(await odoo("odoo_search_records", { model: "res.partner", domain: [["signup_token", "!=", false]] })).toEqual({ texte: "domain not allowed", erreur: true });
+    expect(await odoo("odoo_count_records", { model: "res.partner", domain: '[["access_token", "=", "x"]]' })).toEqual({ texte: "domain not allowed", erreur: true });
+    expect(await odoo("odoo_search_records", { model: "res.partner", order: "access_token desc" })).toEqual({ texte: "order not allowed", erreur: true });
+    expect(await odoo("odoo_search_records", { model: "res.partner", fields: ["name", "signup_url"] })).toEqual({ texte: "fields not allowed", erreur: true });
+    expect(await odoo("odoo_get_records", { model: "res.partner", ids: [1], fields: ["name", "signup_url"] })).toEqual({ texte: "fields not allowed", erreur: true });
+    expect(await odoo("odoo_get_model_fields", { model: "res.partner", field_names: ["password"] })).toEqual({ texte: "field_names not allowed", erreur: true });
+    for (const model of ["certificate.key", "certificate.certificate"]) expect(await odoo("odoo_search_records", { model }), model).toEqual({ texte: "model not allowed", erreur: true });
+    for (const method of ["action_signup_prepare", "action_reset_password"]) expect(await odoo("odoo_call_method", { model: "res.partner", method, ids: [1] }), method).toEqual({ texte: "method not allowed", erreur: true });
+    expect(await horsModeles()).toEqual([]);
+    // Une réponse : les clés secrètes retirées à toute profondeur, la valeur d'un paramètre d'adresse secret masquée.
+    for (const r of [
+      await odoo("odoo_search_records", { model: "essai.secrets" }),
+      await odoo("odoo_get_records", { model: "essai.secrets", ids: [7] }),
+      await odoo("odoo_call_method", { model: "essai.secrets", method: "action_preview_sale_order", ids: [7] }),
+    ]) {
+      expect(r.erreur).toBe(false);
+      for (const retire of ["jeton-a", "jeton-b", "jeton-c", "jeton-d", "signup_url", '"access_token"']) expect(r.texte).not.toContain(retire);
+    }
+    expect((await odoo("odoo_search_records", { model: "essai.secrets" })).texte).toContain(`?access_token=${RETIRE.en}&x=1`);
+    expect((await odoo("odoo_call_method", { model: "essai.secrets", method: "action_preview_sale_order", ids: [7] })).texte).toContain(`&amp;access_token=${RETIRE.en}#fin`);
+  });
+
+  it("odoo_download_attachment n'est pas offerte", async () => {
+    expect((await workerB().outils({ application: "odoo" })).outils.map((o) => o.nom)).not.toContain("odoo_download_attachment");
+    expect(await message(odoo("odoo_download_attachment", { attachment_id: 1 }))).toBe("outil tiers inconnu");
+    expect(await horsModeles()).toEqual([]);
+  });
+
   it("dans l'instance : le modèle, le domaine, le tri, la méthode et ses arguments relus avant toute proposition ; les valeurs, au Worker", async () => {
     const { jeton, titulaire } = await inscrire("odoo-sas-relus@exemple.fr");
     expect((await appel("/applications/cle", jeton, { application: "odoo", cle: ODOO })).statut).toBe(201);
@@ -1864,6 +1980,22 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
     expect(await sas("odoo_search_records", { model: "payment.transaction" })).toEqual({ args: { model: "payment.transaction" } });
     expect(await sas("odoo_call_method", { model: "payment.transaction", method: "action_archive" })).toEqual(refus("model"));
     expect(await sas("odoo_create_record", { model: "payment.transaction", values: "{}" })).toEqual(refus("model"));
+    // Paiements, modèles jamais écrits, certificats : la même règle que le Worker.
+    expect(await sas("odoo_create_record", { model: "account.payment", values: "{}" })).toEqual(refus("model"));
+    expect(await sas("odoo_search_records", { model: "account.payment" })).toEqual({ args: { model: "account.payment" } });
+    expect(await sas("odoo_update_records", { model: "res.users", ids: [1], values: '{"name": "x"}' })).toEqual(refus("model"));
+    expect(await sas("odoo_call_method", { model: "res.users", method: "action_archive" })).toEqual(refus("model"));
+    expect(await sas("odoo_search_records", { model: "res.users" })).toEqual({ args: { model: "res.users" } });
+    expect(await sas("odoo_search_records", { model: "certificate.key" })).toEqual(refus("model"));
+    // Champs secrets et opérateurs.
+    expect(await sas("odoo_create_record", { model: "sale.order", values: '{"order_line": [[0, 0, {"access_token": "x"}]]}' })).toEqual(refus("values"));
+    expect(await sas("odoo_search_records", { model: "res.partner", domain: [["signup_token", "=", "x"]] })).toEqual(refus("domain"));
+    expect(await sas("odoo_search_records", { model: "res.partner", order: "access_token desc" })).toEqual(refus("order"));
+    expect(await sas("odoo_search_records", { model: "res.partner", fields: ["name", "signup_url"] })).toEqual(refus("fields"));
+    expect(await sas("odoo_get_records", { model: "res.partner", ids: [1], fields: "name,signup_url" })).toEqual(refus("fields"));
+    expect(await sas("odoo_call_method", { model: "res.partner", method: "action_signup_prepare" })).toEqual(refus("method"));
+    for (const op of ["child_of", "<>", "LIKE"]) expect(await sas("odoo_search_records", { model: "res.partner", domain: [["name", op, "x"]] }), op).toEqual(refus("domain"));
+    expect(await sas("odoo_search_records", { model: "res.partner", domain: [["name", "not =ilike", "x"]] })).toEqual({ args: { model: "res.partner", domain: [["name", "not =ilike", "x"]] } });
     // Les valeurs d'une écriture : relues par le Worker seul.
     expect(await sas("odoo_create_record", { model: "sale.order", values: '{"inconnu": 1}' })).toEqual({ args: { model: "sale.order", values: '{"inconnu": 1}' } });
     // Par le chemin réel : un refus, rien n'est proposé, rien ne part ; le modèle lit pourquoi.

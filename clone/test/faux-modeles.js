@@ -2338,6 +2338,24 @@ const CHAMPS_ODOO = {
     x_fin_inconnue: { type: "char", related: "partenaire_id.inconnu" },
     x_boucle: { type: "char", related: "x_boucle" },
   },
+  "essai.liens": {
+    name: { type: "char" },
+    user_id: { type: "many2one", relation: "res.users" },
+    group_ids: { type: "many2many", relation: "res.groups" },
+    user_ids: { type: "one2many", relation: "res.users" },
+    website_id: { type: "many2one", relation: "website" },
+    x_nom_utilisateur: { type: "char", related: "user_id.name" },
+    x_jeton: { type: "char", related: "partenaire_id.signup_token" },
+    partenaire_id: { type: "many2one", relation: "res.partner" },
+    payment_id: { type: "many2one", relation: "account.payment" },
+    payment_term_id: { type: "many2one", relation: "account.payment.term" },
+    password: { type: "char" },
+  },
+  "essai.secrets": {
+    name: { type: "char" },
+    signup_url: { type: "char" },
+    portail: { type: "json" },
+  },
   "essai.petit": {
     delegue_id: { type: "many2one", relation: "essai.delegue" },
     titre: { type: "char", related: "delegue_id.titre" },
@@ -2368,6 +2386,10 @@ function fauxOdoo(e, url, corps) {
       return reponseXml(Object.fromEntries(Object.entries(CHAMPS_ODOO[modele]).map(([n, c]) => [n, attributsDemandes({ string: n, ...c }, chaines.slice(4))])));
     if (quoi === "fields_get") return reponseXml(Object.fromEntries(["name", "email", "phone", "mobile", "ref", "is_company", "parent_id", "country_id", "active", "login", "company_id", "lang", "tz"].map((n) => [n, { type: "char", string: n }])));
     if (quoi === "search_count") return reponseXml(1);
+    // Un modèle d'essai qui rend des champs secrets, à plat, imbriqués et dans une adresse.
+    if (modele === "essai.secrets" && (quoi === "search_read" || quoi === "read"))
+      return reponseXml([{ id: 7, name: "Commande", signup_url: "https://odoo.exemple.ch/web/signup?token=jeton-a", portail: { access_token: "jeton-b", lien: "https://odoo.exemple.ch/my/orders/7?access_token=jeton-c&x=1" } }]);
+    if (modele === "essai.secrets" && quoi === "action_preview_sale_order") return reponseXml({ type: "ir.actions.act_url", url: "/my/orders/7?x=1&amp;access_token=jeton-d#fin" });
     if (quoi === "search_read" || quoi === "read") return reponseXml([{ id: 42, name: e.marque, email: "contact@exemple.ch", phone: "+41 21 000 00 00", is_company: true, parent_id: false, country_id: [43, "Suisse"] }]);
     return reponseXml([]);
   }

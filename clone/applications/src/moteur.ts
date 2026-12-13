@@ -3,7 +3,7 @@
 // garde rien : ni la clé, ni ce que l'application rend. Il ne connaît aucun titulaire.
 
 import { actionPermise, champsExclusDe, descriptionDe, modelePermis, relusDe, type ApplicationCle, type Cle } from "../../commun/applications";
-import { champRefuse } from "../../commun/odoo";
+import { champRefuse, sansChampsSecrets, texteSansSecret } from "../../commun/odoo";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
 import { descriptionControlee, ecritureSure } from "../../commun/ecritures";
 import { champsLus, lectureDesChamps, valeursRefusees, type ChampsModele } from "./valeurs";
@@ -561,9 +561,13 @@ export async function executer(i: Integration, a: ApplicationCle, nom: string, c
     if (statut === 401 && propre === undefined && !lue) throw new Error("application : accès refusé");
     if (statut === 401) throw new Error("application : connexion à refaire");
     if (statut === 403) throw new Error("application : accès refusé");
-    const texte = message.replace(/\s+/g, " ").trim();
+    const brut = message.replace(/\s+/g, " ").trim();
+    const texte = a.modeles ? texteSansSecret(brut) : brut;
     return tropLong(texte) ? tropGrande(lue, false) : { texte: sansCle(texte, cle, a), erreur: true };
   }
+  // Une application à modèle libre (Odoo) : la réponse rendue sans champ secret, ni valeur secrète dans une adresse (choix
+  // de Julien du 13.12.2026, commun/odoo.ts, sansChampsSecrets), quelle que soit l'action.
+  if (a.modeles) r = sansChampsSecrets(r);
   // L'action a réussi : un résultat illisible ne la rend pas ratée.
   const t = lisible(r);
   if (t === null) return { texte: "done (result not readable)", erreur: false };

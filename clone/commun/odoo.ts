@@ -1,15 +1,26 @@
 // Les champs d'Odoo relus avant tout appel (choix de Julien du 13.12.2026, docs/clone-agent/27-applications-a-cle.md) : un
-// domaine, un tri, une méthode et ses arguments. Des contrôles purs, appelés par le Worker d'applications
+// domaine, un tri, une méthode et ses arguments, les champs demandés, les noms de champs d'une écriture. Des contrôles purs, appelés par le Worker d'applications
 // (applications/src/moteur.ts, arguments_) et par l'instance (src/titulaire/tiers.ts, ecritureDuSas), sur la même règle.
 // Les valeurs d'une écriture se relisent avec les champs du modèle, lus chez l'éditeur : par le Worker seul
 // (applications/src/valeurs.ts). Dans le doute, refuser.
 
 import { relusDe, type ApplicationCle, type Relu } from "./applications";
+import { RETIRE } from "./secrets";
 
 /** Les chaînes qui lient les conditions d'un domaine. */
 const LIENS = new Set(["&", "|", "!"]);
-/** Les opérateurs refusés, blancs ôtés et en minuscules. */
-const OPERATEURS_REFUSES = new Set(["any", "notany", "any!", "notany!"]);
+/** Les seuls opérateurs permis dans un domaine, en égalité exacte (ni minuscules ni blancs ôtés). */
+const OPERATEURS = new Set(["=", "!=", "<", "<=", ">", ">=", "=?", "=like", "=ilike", "like", "not like", "ilike", "not ilike", "in", "not in", "not =like", "not =ilike"]);
+
+/**
+ * Un nom de champ secret (choix de Julien du 13.12.2026), en minuscules : il commence par « signup_ », contient « password »,
+ * « passwd », « secret », « api_key », « apikey » ou « private_key », ou finit par « token ». Jamais demandé, filtré, trié
+ * ni écrit ; retiré des réponses (sansChampsSecrets).
+ */
+export function champSecret(nom: string): boolean {
+  const n = nom.toLowerCase();
+  return n.startsWith("signup_") || /password|passwd|secret|api_key|apikey|private_key/.test(n) || n.endsWith("token");
+}
 
 /** Un texte JSON lu, ou la valeur telle quelle ; undefined pour un texte illisible. */
 function lu(v: unknown): { v: unknown } | undefined {
@@ -26,9 +37,8 @@ const vide = (v: unknown) => v === undefined || v === null || v === "";
 
 /**
  * Un domaine : une liste de conditions [champ, opérateur, valeur] et de liens « & », « | », « ! », en texte JSON ou en
- * liste. Le champ est un texte sans « . » : une condition ne porte que sur un champ du modèle lui-même. L'opérateur est un
- * texte, hors de any, not any, any! et not any! (blancs ôtés, en minuscules). Vide, il passe ; illisible, ou toute autre
- * forme, il est refusé.
+ * liste. Le champ est un texte sans « . », hors des champs secrets : une condition ne porte que sur un champ du modèle
+ * lui-même. L'opérateur est l'un d'OPERATEURS, tel quel. Vide, il passe ; illisible, ou toute autre forme, il est refusé.
  */
 export function domaineSur(v: unknown): boolean {
   if (vide(v)) return true;
@@ -41,20 +51,84 @@ export function domaineSur(v: unknown): boolean {
         c.length === 3 &&
         typeof c[0] === "string" &&
         !c[0].includes(".") &&
+        !champSecret(c[0]) &&
         typeof c[1] === "string" &&
-        !OPERATEURS_REFUSES.has(c[1].replace(/\s+/g, "").toLowerCase())),
+        OPERATEURS.has(c[1])),
   );
 }
 
-/** Un tri : un texte sans « . ». Vide, il passe ; tout autre type est refusé. */
-export const triSur = (v: unknown): boolean => vide(v) || (typeof v === "string" && !v.includes("."));
+/**
+ * Un tri : un texte sans « . », dont chaque terme (« nom [asc|desc] », séparés par des virgules) ne nomme pas un champ
+ * secret. Vide, il passe ; tout autre type est refusé.
+ */
+export const triSur = (v: unknown): boolean =>
+  vide(v) || (typeof v === "string" && !v.includes(".") && v.split(",").every((t) => !champSecret(t.trim().split(/\s+/)[0] ?? "")));
+
+/**
+ * Les champs demandés (fields, field_names) : une liste de textes, ou un texte séparé par des virgules, sans champ secret
+ * (seuls les lettres, les chiffres et « _ » de chaque nom comptent). Vide, il passe ; toute autre forme est refusée.
+ */
+export function champsDemandesSurs(v: unknown): boolean {
+  if (vide(v)) return true;
+  const noms = typeof v === "string" ? v.split(",") : Array.isArray(v) ? v : null;
+  return noms !== null && noms.every((n) => typeof n === "string" && !champSecret(n.replace(/[^A-Za-z0-9_]/g, "")));
+}
+
+/** La profondeur la plus grande lue dans des valeurs ; au-delà, refusé. */
+const PROFONDEUR_CLES = 64;
+/** Aucune clé d'objet au nom secret, à toute profondeur (listes et lignes comprises) ; trop profond, refusé. */
+function sansCleSecrete(v: unknown, profondeur = 0): boolean {
+  if (profondeur > PROFONDEUR_CLES) return false;
+  if (Array.isArray(v)) return v.every((x) => sansCleSecrete(x, profondeur + 1));
+  if (typeof v === "object" && v !== null) return Object.entries(v).every(([k, x]) => !champSecret(k) && sansCleSecrete(x, profondeur + 1));
+  return true;
+}
+
+/**
+ * Les valeurs d'une écriture, sans Odoo : aucun champ secret, à tout niveau. Illisibles, elles sont refusées. Le reste se
+ * relit avec les champs du modèle, dans le Worker (applications/src/valeurs.ts).
+ */
+export function valeursSansSecret(v: unknown): boolean {
+  if (vide(v)) return true;
+  const x = lu(v);
+  return x !== undefined && sansCleSecrete(x.v);
+}
+
+/** Le texte qui remplace une valeur secrète dans une réponse. */
+const MASQUE = RETIRE.en;
+/** Un paramètre d'adresse : « ?nom=valeur » ou « &nom=valeur » (« &amp; » compris). */
+const PARAMETRE = /([?&](?:amp;)?)([^=&#?\s"'<>]+)=([^&#\s"'<>]*)/g;
+function nomDecode(n: string): string {
+  try {
+    return decodeURIComponent(n);
+  } catch {
+    return n;
+  }
+}
+/** Un texte dont la valeur de chaque paramètre d'adresse au nom secret est masquée. */
+export const texteSansSecret = (t: string): string => t.replace(PARAMETRE, (tout, avant: string, nom: string) => (champSecret(nomDecode(nom)) ? `${avant}${nom}=${MASQUE}` : tout));
+
+/**
+ * Une réponse d'Odoo sans secret (choix de Julien du 13.12.2026) : les clés d'objet au nom secret retirées à toute
+ * profondeur, et dans chaque texte la valeur d'un paramètre d'adresse au nom secret masquée. Au-delà de la profondeur lue,
+ * la valeur est remplacée par le masque.
+ */
+export function sansChampsSecrets(v: unknown, profondeur = 0): unknown {
+  if (typeof v === "string") return texteSansSecret(v);
+  if (typeof v !== "object" || v === null) return v;
+  if (profondeur > PROFONDEUR_CLES) return MASQUE;
+  if (Array.isArray(v)) return v.map((x) => sansChampsSecrets(x, profondeur + 1));
+  const r: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(v)) if (!champSecret(k)) r[texteSansSecret(k)] = sansChampsSecrets(x, profondeur + 1);
+  return r;
+}
 
 /** Les méthodes d'un bouton : action_ ou button_, puis des minuscules, des chiffres et « _ ». */
 const BOUTON = /^(action|button)_[a-z0-9_]+$/;
 /** Les seules autres méthodes permises. */
 const METHODES = new Set(["message_subscribe", "message_unsubscribe", "toggle_active"]);
 /** Les méthodes de bouton refusées. */
-const METHODES_REFUSEES = new Set(["action_create_payments"]);
+const METHODES_REFUSEES = new Set(["action_create_payments", "action_signup_prepare", "action_reset_password"]);
 
 /** Une méthode appelée : exactement un bouton (BOUTON) ou l'une de METHODES, sans blanc autour, hors de METHODES_REFUSEES. */
 export const methodeSure = (v: unknown): boolean => typeof v === "string" && (BOUTON.test(v) || METHODES.has(v)) && !METHODES_REFUSEES.has(v);
@@ -93,7 +167,7 @@ export function optionsSures(v: unknown, methode: unknown): boolean {
 
 /**
  * Une valeur permise pour sa règle ; `methode` : la méthode appelée, que les arguments nommés lisent avec eux. Les valeurs
- * d'une écriture (« valeurs ») ne se relisent qu'avec Odoo : ici, elles passent.
+ * d'une écriture (« valeurs ») ne se relisent ici que pour leurs noms de champs ; le reste, avec Odoo, dans le Worker.
  */
 export function reluSur(regle: Relu, v: unknown, methode: unknown): boolean {
   switch (regle) {
@@ -107,8 +181,10 @@ export function reluSur(regle: Relu, v: unknown, methode: unknown): boolean {
       return argumentsSurs(v);
     case "options":
       return optionsSures(v, methode);
+    case "champs":
+      return champsDemandesSurs(v);
     case "valeurs":
-      return true;
+      return valeursSansSecret(v);
   }
 }
 
