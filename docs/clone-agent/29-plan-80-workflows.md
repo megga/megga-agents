@@ -454,7 +454,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] S5, la garde des gestes en CI (PR 486)
 - [x] S7, le script de relevé (PR 492)
 - [ ] S8, les Workers des applications à clé
-- [x] N1, les lectures des applications à clé (PR 496 ; comptes d'essai, relevés et ouverture à faire)
+- [ ] N1, les lectures des applications à clé (PR 496 ; reste : comptes d'essai, relevés, ouverture en essai, mesures)
 - [ ] W14, les métiers
 - [ ] E, les 44 existants enrichis
 - [ ] S2a, les tables par application

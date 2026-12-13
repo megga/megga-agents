@@ -168,7 +168,7 @@ export const COUPES_REPONSE = Object.freeze({
       ...["sent", "opens_count", "unique_opens_count", "clicks_count", "unique_clicks_count", "unsubscribes_count"].map((k) => `data[].stats.${k}`),
       ...["open_rate", "click_rate", "unsubscribe_rate"].map((k) => `data[].stats.${k}.float`),
     ]),
-    plafond: 5,
+    plafond: 10,
     exiges: Object.freeze(["data"]),
   }),
   /**

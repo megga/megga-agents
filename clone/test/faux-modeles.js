@@ -2191,7 +2191,7 @@ const APPLIS_DEFAUT = {
   numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false, noteLongue: false,
   limite: false, sansRest: false, lienSignature: false, wpSonde: null, sansAccord: false, accordAilleurs: false, canonique: [], geant: false,
   pdBloque: false, pdEchu: false, pdInterdit: false, pdMe: null, pdIllisible: [], pdEtapesPanne: false, pdEtapesLimite: false, pdRecherchePanne: false, pdRechercheForme: false, pdEnsemble: false,
-  n1HorsForme: false, n1Piege: false,
+  n1HorsForme: false, n1Piege: false, n1Erreur: false,
 };
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
@@ -2300,6 +2300,8 @@ const plusieurs = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 function lecturesN1(url, methode, corps) {
   const p = url.pathname;
   const nom = (x) => (applis.n1Piege ? PIEGE_N1 : x);
+  // `n1Erreur` : l'éditeur refuse la demande (400), une erreur rendue, jamais une panne ni une clé perdue.
+  if (applis.n1Erreur && methode === "GET" && url.host === "api.brevo.com" && p === "/v3/emailCampaigns") return json({ code: "invalid_parameter", message: "limit is not valid" }, 400);
   if (methode === "GET" && url.host === "api.brevo.com" && p === "/v3/emailCampaigns") {
     const campagne = (i) => ({
       id: 31 + i, name: nom("CAMPAGNE_ESSAI_BREVO"), subject: "Nos nouveautés de décembre", status: "sent", type: "classic", sentDate: "2026-12-10T09:00:00.000+01:00",
@@ -2315,7 +2317,7 @@ function lecturesN1(url, methode, corps) {
       emails: [{ id: "8", subject: "Les ateliers de janvier", from: "ada@exemple.fr", preview_url: "https://preview.mailerlite.io/essai", plain_text: "texte", screenshot_url: "https://storage.mlcdn.com/essai.png" }],
       stats: { sent: 200, opens_count: 90, unique_opens_count: 80, open_rate: taux(0.4), clicks_count: 20, unique_clicks_count: 18, click_rate: taux(0.09), unsubscribes_count: 2, unsubscribe_rate: taux(0.01), spam_count: 0 },
     });
-    return json({ data: plusieurs(applis.n1HorsForme ? 6 : 1, campagne), links: { next: null }, meta: { current_page: 1, total: applis.n1HorsForme ? 6 : 1 } });
+    return json({ data: plusieurs(applis.n1HorsForme ? 11 : 1, campagne), links: { next: null }, meta: { current_page: 1, total: applis.n1HorsForme ? 11 : 1 } });
   }
   if (methode === "POST" && url.host === "api.close.com" && p === "/api/v1/data/search/") {
     const contact = (i) => ({

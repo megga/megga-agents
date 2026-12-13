@@ -122,7 +122,9 @@ export async function chargerApplications() {
     if (!i || typeof i.actions !== "function") throw new Error(`${f.application} : export ${f.export} illisible dans ${f.paquet}`);
     const props = {};
     for (const x of Object.values(i.actions())) {
-      props[x.name] = Object.fromEntries(Object.entries(x.props ?? {}).map(([k, p]) => [k, { type: p.type, required: p.required === true, options: p.options?.options ?? [] }]));
+      // Comme le Worker les offre : sans les champs exclus de l'application (champsExclus, applications/src/moteur.ts).
+      const exclus = a.champsExclus && Object.hasOwn(a.champsExclus, x.name) ? a.champsExclus[x.name] : [];
+      props[x.name] = Object.fromEntries(Object.entries(x.props ?? {}).filter(([k]) => !exclus.includes(k)).map(([k, p]) => [k, { type: p.type, required: p.required === true, options: p.options?.options ?? [] }]));
     }
     l[f.application] = {
       paquet: f.paquet,

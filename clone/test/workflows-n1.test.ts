@@ -86,7 +86,7 @@ const CAS: Cas[] = [
   {
     application: "mailerlite", geste: "emailing__rapports_campagnes", workflow: "resultats-campagnes", entree: { sujet: "Les campagnes" }, coupe: "mailerlite_campagnes", hote: "connect.mailerlite.com",
     lecture: (x) => x.methode === "GET" && x.chemin === "/api/campaigns",
-    envoi: async (x) => expect(q(x)).toMatchObject({ "filter[status]": "sent", limit: "5" }),
+    envoi: async (x) => expect(q(x)).toMatchObject({ "filter[status]": "sent", limit: "10" }),
     garde: ["CAMPAGNE_ESSAI_MAILERLITE", "Les ateliers de janvier", "unique_opens_count"], retire: ["preview.mailerlite", "mlcdn", "plain_text", "50%"],
   },
   {
@@ -95,7 +95,7 @@ const CAS: Cas[] = [
     envoi: async (x) => {
       const c = JSON.parse(x.corps) as Json;
       expect(c._limit).toBe(5);
-      expect(c.query.queries).toContainEqual({ type: "text", value: "ada@exemple.fr", mode: "full_words" });
+      expect(c.query.queries).toContainEqual({ type: "text", value: "ada@exemple.fr", mode: "phrase" });
     },
     garde: ["Ada Essai", "Directrice"], retire: ["cont_", "lead_", "curseur-essai-close", "+41210000000", "cf_essai"],
   },
@@ -279,10 +279,11 @@ describe("la coupe sur la voie à clé : le relais et l'instance", () => {
 
   it("le relais : une erreur de l'éditeur n'est pas coupée, elle revient comme une erreur", async () => {
     const { titulaire } = await titulaireAvec("n1-relais-erreur@exemple.fr", "brevo");
-    await reglerApplis({ retiree: true });
+    await reglerApplis({ n1Erreur: true });
     const r = await relais(titulaire, { ...BREVO, coupeReponse: "brevo_campagnes" });
     expect(r.coupeReponse).toBeUndefined();
-    expect(r.erreur === true || typeof r.erreur === "string").toBe(true);
+    expect(r.erreur).toBe(true);
+    expect(String(r.texte)).toContain("limit is not valid");
   });
 
   it("l'instance : une coupe qui ne vise pas cette application à clé, refusée avant tout appel ; un relais qui ne la fait pas, la réponse jamais lue", async () => {

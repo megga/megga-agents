@@ -967,7 +967,10 @@ const JOUR_MS = 86_400_000;
  */
 export function dateDeMegga(nom: string, fuseau: string, instant: number): string {
   if (!(DATES_DE_MEGGA as readonly string[]).includes(nom)) throw new Error("date inconnue");
-  const jour = new Intl.DateTimeFormat("en-CA", { timeZone: fuseau, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(instant));
+  // Les morceaux un par un (formatToParts) : aucun motif de locale, qui peut changer d'une version d'ICU à l'autre.
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: fuseau, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(instant));
+  const morceau = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  const jour = `${morceau("year")}-${morceau("month")}-${morceau("day")}`;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(jour)) throw new Error("date illisible");
   return new Date(Date.parse(`${jour}T00:00:00Z`) - JOUR_MS).toISOString().slice(0, 10);
 }
@@ -1203,6 +1206,8 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
       // Sa voie (lot N1) : une coupe d'application à clé seulement pour une correspondance sans version d'une application à
       // clé. L'instance et le relais refusent aussi, à l'appel, une coupe qui n'est pas de la voie empruntée.
       if (def!.cle === true && (!applicationCle(app) || c.version !== undefined)) refus(`${app} : coupe d'une autre voie`);
+      // Et l'inverse (relecture de N1) : une correspondance sans version d'une application à clé ne nomme qu'une coupe à clé.
+      if (def!.cle !== true && applicationCle(app) && c.version === undefined) refus(`${app} : coupe d'une autre voie`);
     }
     // Les cellules d'une ligne (W12, CELLULES) : pour une application de la liste seulement. Chaque paire, deux champs du geste
     // en chaîne, chacun une seule fois, ni repris par « champs », ni texte libre, ni valeur lue ; CELLULES_MAX paires au plus.

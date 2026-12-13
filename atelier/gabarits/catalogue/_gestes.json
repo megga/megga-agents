@@ -14,7 +14,7 @@
       "applications": {
         "hubspot": { "outil": "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "version": "20261116_01", "champs": { "courriel": "query" } },
         "pipedrive": { "outil": "search_persons", "champs": { "courriel": "email" } },
-        "close": { "outil": "search_contacts", "champs": { "courriel": "text" }, "constantes": { "limit": 5 }, "coupe": "close_contacts" },
+        "close": { "outil": "search_contacts", "champs": { "courriel": "text" }, "constantes": { "limit": 5, "exactPhrase": true }, "coupe": "close_contacts" },
         "folk": { "outil": "search_people", "champs": { "courriel": "email" }, "constantes": { "limit": 5 }, "coupe": "folk_personnes" }
       }
     },
@@ -229,7 +229,7 @@
           "constantes": { "type": "classic", "status": "sent", "limit": 5, "sort": "desc", "exclude_html_content": true },
           "coupe": "brevo_campagnes"
         },
-        "mailerlite": { "outil": "list_campaigns", "champs": {}, "constantes": { "status": "sent", "limit": 5 }, "coupe": "mailerlite_campagnes" }
+        "mailerlite": { "outil": "list_campaigns", "champs": {}, "constantes": { "status": "sent", "limit": 10 }, "coupe": "mailerlite_campagnes" }
       }
     },
     "comptabilite__factures_en_retard": {
