@@ -26,15 +26,104 @@ const OUTILS = brut(import.meta.glob(["../outils/licences-applications.mjs", "..
 // @ts-ignore : import.meta.glob est lu par vite au moment de l'essai.
 const SORTIE = Object.values(brut(import.meta.glob("../test/applications-sortie.ts", { eager: true, query: "?raw", import: "default" })))[0];
 
-const champ = (texte: string, nom: string) => texte.match(new RegExp(`"${nom}":\\s*"([^"]+)"`))?.[1];
+/**
+ * Lit un JSONC (commentaires // et /* *\/, virgules finales) et refuse une clé écrite deux fois dans un même objet : la CI
+ * déploie tout fichier applications/*.jsonc, et une expression régulière se laisserait tromper par un commentaire ou un
+ * doublon placé avant la vraie clé.
+ */
+function lireJsonc(texte: string): unknown {
+  let i = 0;
+  const erreur = (m: string) => new Error(`${m} (position ${i})`);
+  const blancs = () => {
+    for (;;) {
+      if (/\s/.test(texte[i] ?? "")) i++;
+      else if (texte.startsWith("//", i)) i = texte.indexOf("\n", i) < 0 ? texte.length : texte.indexOf("\n", i);
+      else if (texte.startsWith("/*", i)) {
+        const fin = texte.indexOf("*/", i + 2);
+        if (fin < 0) throw erreur("commentaire non fermé");
+        i = fin + 2;
+      } else return;
+    }
+  };
+  const chaine = (): string => {
+    const m = /^"(?:[^"\\\n]|\\.)*"/.exec(texte.slice(i));
+    if (!m) throw erreur("chaîne attendue");
+    i += m[0].length;
+    return JSON.parse(m[0]) as string;
+  };
+  const valeur = (): unknown => {
+    blancs();
+    const c = texte[i];
+    if (c === "{") {
+      i++;
+      const objet: Record<string, unknown> = {};
+      for (;;) {
+        blancs();
+        if (texte[i] === "}") return i++, objet;
+        const cle = chaine();
+        if (Object.hasOwn(objet, cle)) throw erreur(`clé « ${cle} » écrite deux fois`);
+        blancs();
+        if (texte[i++] !== ":") throw erreur("« : » attendu");
+        objet[cle] = valeur();
+        blancs();
+        if (texte[i] === ",") i++;
+        else if (texte[i] !== "}") throw erreur("« , » ou « } » attendu");
+      }
+    }
+    if (c === "[") {
+      i++;
+      const liste: unknown[] = [];
+      for (;;) {
+        blancs();
+        if (texte[i] === "]") return i++, liste;
+        liste.push(valeur());
+        blancs();
+        if (texte[i] === ",") i++;
+        else if (texte[i] !== "]") throw erreur("« , » ou « ] » attendu");
+      }
+    }
+    if (c === '"') return chaine();
+    const m = /^(?:true|false|null|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(texte.slice(i));
+    if (!m) throw erreur("valeur attendue");
+    i += m[0].length;
+    return JSON.parse(m[0]);
+  };
+  const resultat = valeur();
+  blancs();
+  if (i !== texte.length) throw erreur("texte après la fin");
+  return resultat;
+}
+
+/**
+ * Ce qu'un Worker d'applications a le droit de porter, et rien d'autre : ni adresse publique (workers.dev, aperçus,
+ * routes), ni liaison, ni variable, ni journal chez Cloudflare (les clés des titulaires passent dans chaque appel). Seul le
+ * relais l'appelle (doc 27).
+ */
+const CLES_PERMISES = new Set(["$schema", "name", "main", "compatibility_date", "compatibility_flags", "workers_dev", "preview_urls", "observability", "alias"]);
 
 describe("une famille d'applications à clé, partout où elle doit être", () => {
+  it("le lecteur JSONC refuse une clé en double et ne lit pas les commentaires", () => {
+    expect(() => lireJsonc('{ "name": "x", "name": "y" }')).toThrow(/deux fois/);
+    expect(lireJsonc('{\n  // "name": "faux",\n  /* "name": "faux" */ "name": "vrai", "l": [1, 2,], }')).toEqual({ name: "vrai", l: [1, 2] });
+  });
+
   it("un fichier de configuration par famille, à son nom de Worker et à son entrée", () => {
     expect(Object.keys(CONFIGS).map(nomDe).sort()).toEqual(familles);
     for (const [chemin, texte] of Object.entries(CONFIGS)) {
       const f = nomDe(chemin) as FamilleApplications;
-      expect(champ(texte, "name"), chemin).toBe(workerApplications(f));
-      expect(champ(texte, "main"), chemin).toBe(`familles/${f}.ts`);
+      const config = lireJsonc(texte) as Record<string, unknown>;
+      expect(config.name, chemin).toBe(workerApplications(f));
+      expect(config.main, chemin).toBe(`familles/${f}.ts`);
+    }
+  });
+
+  it("chaque Worker d'applications reste isolé : sans adresse publique, sans liaison, sans variable, sans journal", () => {
+    for (const [chemin, texte] of Object.entries(CONFIGS)) {
+      const config = lireJsonc(texte) as Record<string, unknown>;
+      expect(Object.keys(config).filter((c) => !CLES_PERMISES.has(c)), chemin).toEqual([]);
+      expect(config.workers_dev, chemin).toBe(false);
+      expect(config.preview_urls, chemin).toBe(false);
+      expect(config.observability, chemin).toEqual({ enabled: false });
     }
   });
 
