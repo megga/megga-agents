@@ -10,7 +10,7 @@ import { cheminControle, descriptionControlee, destinatairesDe, ECRITURES_CONTRO
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
 import { CATALOGUE, CATALOGUE_ESSAI, LOGO_DE, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
 import { actionPermise, adressesJumelles, adresseSure, APPLICATIONS_CLE, applicationCle, auPlancherDeclare, cleNormalisee, cleValide, modelePermis, type ApplicationCle, type ChampCle, type Cle } from "../../commun/applications";
-import { champRefuse } from "../../commun/odoo";
+import { auPlancherOdoo, champRefuse } from "../../commun/odoo";
 import { APPLICATIONS_BOUTON, chercherApplication, demande, texteDeRecherche } from "../../commun/recherche-applications";
 import { auHasard, defiDe, egales } from "./comptes";
 import { GENRES, type Genre } from "./autonomie";
@@ -248,13 +248,16 @@ export function auPlancher(o: { nom: string; description?: string }, lecture: bo
 /**
  * Un outil tiers gardé, par son nom de modèle, est-il au plancher ? Un outil inconnu l'est (dans le doute, le plus sûr) ;
  * une action qu'une application à clé déclare au plancher aussi (W11, actionsAuPlancher), quelle que soit sa description.
+ * `entree` : les arguments de l'appel proposé ; une action d'Odoo y est au plancher selon son modèle et sa méthode
+ * (commun/odoo.ts, auPlancherOdoo).
  */
-export function auPlancherModele(m: Magasin, modele: string): boolean {
+export function auPlancherModele(m: Magasin, modele: string, entree?: Readonly<Record<string, unknown>>): boolean {
   if (!estTiers(modele)) return true;
   const o = gardeDe(m, modele);
   if (!o) return true;
   const id = modele.slice(PREFIXE.length, modele.indexOf("__"));
-  return (estCle(id) && auPlancherDeclare(id.slice(CLE.length), o.nom)) || auPlancher(o);
+  const application = estCle(id) ? id.slice(CLE.length) : undefined;
+  return (application !== undefined && (auPlancherDeclare(application, o.nom) || auPlancherOdoo(application, o.nom, entree))) || auPlancher(o);
 }
 
 /**

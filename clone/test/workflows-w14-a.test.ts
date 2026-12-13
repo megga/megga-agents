@@ -13,7 +13,6 @@ import { gesteDe } from "../commun/gestes";
 import { applicationsDe, definition, gardeFousDe, specialiste } from "../commun/specialistes";
 import { besoinDuTitulaire, choixAuLancement, copieDuClone, PARTAGES, PARTAGES_PAR_FAMILLE, redactionsDe, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
-import { jourDe } from "../src/titulaire/banque";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, brancherBoite, dans, inscrire, inscrire as inscrireCompte, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
@@ -109,14 +108,17 @@ const recu = (titulaire: string, de: string, sujet: string, corps: string) =>
     );
   });
 /**
- * Un événement de l'agenda d'exemple, demain à midi (UTC) du jour du titulaire, plus `decalage` : dans la fenêtre que le
- * rappel lit à toute heure. À la même heure qu'aujourd'hui, un essai lancé tard le soir posait le rendez-vous le surlendemain.
+ * Un événement de l'agenda d'exemple, demain à 09:00 dans le fuseau du titulaire, plus `decalage` ms. Le rappel lit demain de
+ * 00:00 à 00:00 dans ce fuseau (calculs « demain » et « instant ») : une heure fixe garde l'essai dans la fenêtre à toute heure.
  */
 const demain = (titulaire: string, titre: string, decalage = 0) =>
   dans(titulaire, async (m) => {
-    const midi = Date.parse(`${jourDe(m as unknown as VraiMagasin, Date.now())}T12:00:00Z`) + 86_400_000 + decalage;
-    const debut = new Date(midi).toISOString();
-    const fin = new Date(midi + 1_800_000).toISOString();
+    const { fuseau } = vrai(m).config();
+    const aujourdhui = new Intl.DateTimeFormat("en-CA", { timeZone: fuseau, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    const lendemain = new Date(Date.parse(`${aujourdhui}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    const neufHeures = workflows.instantLocal(lendemain, "09:00", fuseau)!;
+    const debut = new Date(neufHeures + decalage).toISOString();
+    const fin = new Date(neufHeures + decalage + 1_800_000).toISOString();
     m.sql("INSERT INTO evenements (titre_c, debut, fin, cree_le, externe) VALUES (?, ?, ?, 1, ?)", await m.c(titre, "evenements:titre"), debut, fin, `essai-${crypto.randomUUID()}`);
   });
 /** Brancher une application du faux fournisseur (test/workflows-w13.test.ts, brancher). */

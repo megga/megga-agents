@@ -1,3 +1,5 @@
+import { TC } from "@/lib/textes-clone";
+
 // La recherche du logiciel (toile « Logiciel du clone », planche Recherche) : ce qui se calcule sans écran, recopié du script de
 // la planche. Sans accents ni majuscules, chaque mot cherché doit commencer un mot du texte (« marc » trouve Marc Rossi, pas
 // « démarchage ») ; les mots trouvés sont mis en gras ; les cinq dernières recherches restent sur l'appareil
@@ -180,3 +182,57 @@ export function oublierRecentes(s: Pick<Storage, "length" | "key" | "removeItem"
     // le stockage refusé : rien n'y est gardé
   }
 }
+
+// ---------- les Réglages ----------
+
+/**
+ * Où mène une ligne des Réglages (la planche, `IX.reglages`) : la section, sa page s'il y en a une, et la ligne qui ressort une
+ * fois la section posée (son texte, « @compte » pour la ligne du compte de Général ; rien : la section seule). La planche
+ * range « Clés d’accès » ou « Mot de passe » chacun dans sa page ; la console les a tous dans Compte et sécurité, et ses pages
+ * ne sont que l'activité et l'e-mail : les lignes vont à la section, et leur carte y ressort (« Nom et coordonnées », sans
+ * carte de ce nom, ouvre la section seule). Laissées, faute de
+ * place dans les Réglages de la console : la photo, l'accent, les aperçus des documents, la langue, le fuseau, l'import de
+ * mémoire, Point du jour, « Garder vos conversations », le parrainage, et les règles d'Autonomie de la planche (la console
+ * règle l'autonomie par domaine). « repli » : ce qui ressort quand la ligne n'est pas montrée (les crédits épuisés d'un
+ * abonné : leur groupe, s'il est là).
+ */
+export type LigneReglages = { cle: string; titre: string; mots: string; section: string; page: string; ligne: string; repli: string };
+
+const OU_REGLAGES: [cle: keyof typeof TC.recherche.reglages, section: string, page: string, ligne: string, repli?: string][] = [
+  ["theme", "general", "", "titre"],
+  ["bulles", "general", "", "titre"],
+  ["orthographe", "general", "", "titre"],
+  ["deconnexion", "general", "", "@compte"],
+  ["portrait", "portrait", "", ""],
+  ["autonomie", "autonomie", "", ""],
+  ["applications", "applications", "", ""],
+  ["donnees", "confidentialite", "", "titre"],
+  ["supprimer", "confidentialite", "", "titre"],
+  ["coordonnees", "compte", "", ""],
+  ["cles", "compte", "", "titre"],
+  ["motDePasse", "compte", "", "titre"],
+  ["doubleAuthentification", "compte", "", "titre"],
+  ["appareils", "compte", "activite", ""],
+  ["activite", "compte", "activite", ""],
+  ["utilisation", "utilisation", "", ""],
+  ["forfait", "forfait", "", ""],
+  ["abonnement", "forfait", "", "titre"],
+  ["factures", "forfait", "", TC.recherche.reglages.abonnement[0]],
+  ["acheter", "forfait", "", "titre", TC.forfait.creditsEpuises],
+  ["usage", "forfait", "", "titre", TC.forfait.creditsEpuises],
+  ["plafond", "forfait", "", "titre", TC.forfait.creditsEpuises],
+];
+
+/**
+ * Les lignes des Réglages qu'on peut chercher, dans l'ordre de la planche ; Forfait et crédits seulement quand la section est
+ * au menu (paiement ouvert, abonnement lu), sinon son adresse est introuvable.
+ */
+export function lignesReglages(forfait: boolean): LigneReglages[] {
+  return OU_REGLAGES.filter(([, section]) => forfait || section !== "forfait").map(([cle, section, page, ligne, repli = ""]) => {
+    const [titre, mots] = TC.recherche.reglages[cle];
+    return { cle, titre, mots, section, page, ligne: ligne === "titre" ? titre : ligne, repli };
+  });
+}
+
+/** L'adresse d'une ligne des Réglages. */
+export const cheminReglages = (l: Pick<LigneReglages, "section" | "page">): string => `/clone/reglages/${l.section}${l.page ? `/${l.page}` : ""}`;

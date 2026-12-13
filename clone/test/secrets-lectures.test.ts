@@ -534,13 +534,13 @@ describe("une réponse glissée en chaîne dans une autre", () => {
     rendues(ordinaires_);
   });
 
-  it("une valeur glissée plus profonde que PROFONDEUR_REPONSE compte comme un secret ; la valeur reçue lève toujours", () => {
+  it("une valeur glissée plus profonde que PROFONDEUR_REPONSE compte comme un secret ; un message aussi ; la réponse reçue au relais lève toujours", () => {
     const profonde = "[".repeat(PROFONDEUR_REPONSE + 8) + "]".repeat(PROFONDEUR_REPONSE + 8);
     const cas = [J({ a: profonde }), "Réponse : " + profonde];
     trouves(cas);
     videes(cas);
     expect(contientSecretLu({ a: profonde })).toBe(true);
-    expect(() => contientSecret(profonde)).toThrow("incertain : réponse trop profonde");
+    expect(contientSecret(profonde)).toBe(true);
     expect(() => reponseBornee(profonde, false)).toThrow("incertain : réponse trop profonde");
   });
 
