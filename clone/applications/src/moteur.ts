@@ -325,13 +325,16 @@ const remonte = (v: unknown) => typeof v === "string" && (v.trim() === "." || v.
  * Des lettres non accentuées, des chiffres et quelques signes seulement : jamais « / », « \ », « ? », « # », « % », « & »,
  * « + » ni blanc. Une valeur gardée chez l'éditeur, un autre logiciel peut la relire et la coller à un chemin ou à une
  * requête ; « .. » y remonterait, même entouré de signes qu'un nettoyage
- * ôte (« <..> »). Une lettre ou un chiffre en tête : « @A1 », qu'un tableur lirait comme une formule à l'export, ne passe
+ * ôte (« <..> »). Une lettre ou un chiffre en tête, ou juste après « < » : « @A1 », qu'un tableur lirait comme une formule à l'export, ne passe
  * pas (« -A1 » passe par la règle commune, comme avant). Un nombre, ou un texte de la règle commune, passe toujours.
  */
 /** Un Message-ID, entre chevrons ou sans : « <201798300811.5787683@relay.domain.com> ». Les chevrons, seulement ici. */
-const MESSAGE_ID = /^(?=.{3,255}$)(?!.*\.\.)(?:<[A-Za-z0-9][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*>|[A-Za-z0-9][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*)$/;
-/** Une référence gardée chez l'éditeur : des lettres, des chiffres et « _ - . @ » (« crm.contact-42@exemple.ch »). */
-const REFERENCE = /^(?=.{1,255}$)(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9_.@-]*$/;
+const MESSAGE_ID = Object.freeze(/^(?=.{3,255}$)(?!.*\.\.)(?:<[A-Za-z0-9][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*>|[A-Za-z0-9][A-Za-z0-9_.-]*@[A-Za-z0-9][A-Za-z0-9.-]*)$/);
+/**
+ * Une référence gardée chez l'éditeur : des lettres, des chiffres et « _ - . @ » (« crm.contact-42@exemple.ch »), jamais « . »
+ * ni « @ » en dernier signe : « rapport. » et « rapport » sont un même fichier sous Windows.
+ */
+const REFERENCE = Object.freeze(/^(?=.{1,255}$)(?!.*\.\.)[A-Za-z0-9](?:[A-Za-z0-9_.@-]*[A-Za-z0-9_-])?$/);
 
 /** Un champ hors du chemin : sa forme, et la raison relue dans le paquet de l'intégration. */
 type HorsChemin = Readonly<{ forme: RegExp; raison: string }>;
