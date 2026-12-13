@@ -1183,7 +1183,7 @@ describe("les spécialistes rattachés (W9) : en fin de liste, la copie du clone
   };
 
   /** Rattachés après ceux de W9, à leur suite (workflows-rattachements.test.ts). */
-  const APRES: Record<string, string[]> = { "repondre-prospect": ["sales-outreach", "legal-client-intake"] };
+  const APRES: Record<string, string[]> = { "repondre-prospect": ["sales-outreach"] };
 
   it("chaque ajout en fin de liste d'un workflow offert aux agents, recopié ; 24 spécialistes en tout", () => {
     for (const [nom, ajouts] of Object.entries(AJOUTS)) {

@@ -233,7 +233,7 @@
   },
   {
     "nom": "repondre-prospect",
-    "specialistes": ["sales-outbound-strategist", "sales-account-strategist", "sales-offer-lead-gen-strategist", "specialized-french-consulting-market", "government-digital-presales-consultant", "loan-officer-assistant", "sales-outreach", "legal-client-intake"],
+    "specialistes": ["sales-outbound-strategist", "sales-account-strategist", "sales-offer-lead-gen-strategist", "specialized-french-consulting-market", "government-digital-presales-consultant", "loan-officer-assistant", "sales-outreach"],
     "workflow": {
       "description": "Répondre à un prospect qui a écrit : lire son e-mail, proposer de créer son contact dans le CRM branché, puis rédiger la réponse et la proposer.",
       "metadata": { "version": 2, "source": "MEGGA" },

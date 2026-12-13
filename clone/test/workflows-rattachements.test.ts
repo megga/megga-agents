@@ -3,6 +3,9 @@
 // que le clone lance (celle du premier spécialiste) ne change pas, et aucun spécialiste n'est retiré (commun/workflows.ts,
 // deplier). Chaque spécialiste rattaché a, pour chaque geste du workflow, une application du geste parmi celles de ses
 // familles (_familles.yaml) : sans elle, son agent ne se verrait jamais offrir le workflow (workflows.ts, dansLesDroits).
+// Onze de ces liens seulement changent ce qu'un agent se voit offrir (rediger-document, repondre-prospect,
+// saisir-facture-fournisseur) : les 77 autres portent sur des workflows que le titulaire seul lance (parLeTitulaire), dont la
+// copie sous le spécialiste ajouté n'est offerte à personne (workflows.ts, lanceur). Ils rangent le workflow sous le métier.
 
 import { describe, expect, it } from "vitest";
 import { gesteDe } from "../commun/gestes";
@@ -32,7 +35,8 @@ const FACTURATION = ["legal-billing-time-tracking", "medical-billing-coding-spec
 const AJOUTS: Record<string, string[]> = {
   "tableau-publicite-semaine": ["paid-media-programmatic-buyer", "paid-media-search-query-analyst", "paid-media-tracking-specialist"],
   "repondre-ticket": SUPPORT,
-  "repondre-prospect": ["sales-outreach", "legal-client-intake"],
+  // Sans l'accueil juridique : la rédaction d'un workflow ne porte pas les garde-fous du spécialiste, et celle-ci répond aux questions du prospect.
+  "repondre-prospect": ["sales-outreach"],
   "relancer-prospect": ["sales-outreach", "legal-client-intake", "loan-officer-assistant"],
   "saisir-facture-fournisseur": ["finance-bookkeeper-controller"],
   "point-paiements": FACTURATION,
@@ -80,7 +84,7 @@ describe("les rattachements : des spécialistes ajoutés aux workflows partagés
         expect(g!.graph).toEqual(WORKFLOWS.get(`${specs[0]}.${nom}`)!.graph);
       }
     }
-    expect(Object.values(AJOUTS).flat()).toHaveLength(89);
+    expect(Object.values(AJOUTS).flat()).toHaveLength(88);
     expect(new Set(Object.values(AJOUTS).flat()).size).toBe(39);
   });
 
@@ -97,14 +101,14 @@ describe("les rattachements : des spécialistes ajoutés aux workflows partagés
         }
       }
     // Les vingt workflows touchés appellent tous une application.
-    expect(gestes).toBeGreaterThanOrEqual(89);
+    expect(gestes).toBeGreaterThanOrEqual(88);
   });
 
   it("210 spécialistes sur 283 ont un workflow livré, 90 en ont un que leur agent peut se voir offrir", () => {
     expect(definition().specialistes).toHaveLength(283);
     expect(couverts()).toEqual({ tous: 210, agents: 90 });
-    // Les copies : 599 d'un workflow partagé, et le workflow propre au comptable.
-    expect((PARTAGES as Json[]).reduce((n, x) => n + (x.specialistes as string[]).length, 0)).toBe(599);
-    expect(WORKFLOWS.size).toBe(600);
+    // Les copies : 598 d'un workflow partagé, et le workflow propre au comptable.
+    expect((PARTAGES as Json[]).reduce((n, x) => n + (x.specialistes as string[]).length, 0)).toBe(598);
+    expect(WORKFLOWS.size).toBe(599);
   });
 });
