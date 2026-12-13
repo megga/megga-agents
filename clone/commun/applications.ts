@@ -93,6 +93,13 @@ export interface ApplicationCle {
    */
   actionsExclues?: readonly string[];
   /**
+   * Les champs jamais offerts, par action (choix de Julien du 13.12.2026 : `transaction_id` de `update_order` chez
+   * WooCommerce). Le Worker d'applications (applications/src/moteur.ts) les ôte du schéma et refuse l'appel qui en porte un,
+   * quelle qu'en soit la valeur, tant que l'intégration le déclare : un champ qu'elle ne déclare plus n'est jamais lu. Une
+   * action dont un champ exclu est obligatoire n'est pas offerte. Un workflow ne les vise jamais (commun/gestes.ts).
+   */
+  champsExclus?: Readonly<Record<string, readonly string[]>>;
+  /**
    * Une application fermée (W11, choix de Julien du 12.12.2026 : WordPress et PandaDoc) : les actions sans texte libre qui restent à
    * valider, relevées une à une dans l'intégration, ses écritures qui n'ont qu'un identifiant (corbeille, suppression) et
    * les recherches que le plancher du sas garde à valider. Avec les écritures contrôlées (commun/ecritures.ts), ce sont ses
@@ -127,6 +134,11 @@ export function actionPermise(a: ApplicationCle, nom: string, lecture: boolean):
 /** Une action qu'une application à clé déclare au plancher (actionsAuPlancher, W11) ; faux pour une application inconnue. */
 export function auPlancherDeclare(application: string, nom: string): boolean {
   return (applicationCle(application)?.actionsAuPlancher ?? []).includes(nom);
+}
+
+/** Les champs jamais offerts d'une action (champsExclus) ; aucun hors de la liste. Seulement une clé propre, jamais une du prototype. */
+export function champsExclusDe(a: ApplicationCle, action: string): readonly string[] {
+  return a.champsExclus && Object.hasOwn(a.champsExclus, action) ? a.champsExclus[action] : [];
 }
 
 /**
@@ -330,6 +342,9 @@ export const APPLICATIONS_CLE: ApplicationCle[] = [
     hoteDe: "baseUrl",
     // La piece envoie « consumerKey:consumerSecret » en Basic.
     basic: { utilisateur: "consumerKey", motDePasse: "consumerSecret" },
+    // La référence du paiement d'une commande, jamais offerte (choix de Julien du 13.12.2026). update_order garde id, status
+    // et customer_note.
+    champsExclus: { update_order: ["transaction_id"] },
     // La page d'accord de WooCommerce (/wc-auth/v1/authorize) : la boutique envoie la clé et le secret à la console.
     accord: true,
   },
