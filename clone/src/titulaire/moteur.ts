@@ -875,7 +875,8 @@ export async function executerOutil(
       return {
         contenu: `Not done: ${ec.champ ? `"${ec.champ}"` : "this action"} ${REFUS_ECRITURE[ec.refus] ?? "is refused"}. Nothing was sent.`,
         erreur: true,
-        action: { outil: a.nom, decision: "refuser", raison: "écriture refusée" },
+        // Un champ relu d'Odoo (« valeur ») se refuse aussi pour une lecture : la raison ne dit pas « écriture ».
+        action: { outil: a.nom, decision: "refuser", raison: ec.refus === "valeur" ? "valeur refusée" : "écriture refusée" },
       };
     }
     // Un champ contrôlé vide qui n'est pas requis est retiré par la conversion (W11) : il ne part pas.
@@ -1135,7 +1136,10 @@ export async function executerOutil(
   return { contenu: `Not done: ${d.raison}`, action: { outil: a.nom, decision: d.decision, raison: d.raison } };
 }
 
-/** Ce que le modèle lit d'une écriture contrôlée refusée (W11, commun/html-restreint.ts), par motif. */
+/**
+ * Ce que le modèle lit d'une écriture contrôlée refusée (W11, commun/html-restreint.ts), par motif ; « valeur » : un modèle
+ * ou un champ relu d'Odoo hors de ses règles (tiers.ts, ecritureDuSas ; choix de Julien du 13.12.2026).
+ */
 const REFUS_ECRITURE: Readonly<Record<string, string>> = {
   lien: "has a link or an email address the user did not write exactly: remove it, or ask the user for the exact address",
   vide: "is empty",
@@ -1146,6 +1150,7 @@ const REFUS_ECRITURE: Readonly<Record<string, string>> = {
   champ: "is not a field this action accepts: leave it out",
   forme: "does not have the form this field accepts",
   action: "is not allowed for this application",
+  valeur: "has a value this application does not allow",
 };
 
 /** Un outil que l'arrêt du titulaire a retenu (lot G) : rien n'est parti, rien n'est proposé. */
