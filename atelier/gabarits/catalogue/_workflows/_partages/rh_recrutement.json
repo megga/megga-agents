@@ -9,7 +9,8 @@
         "type": "object",
         "properties": {
           "poste": { "type": "string" },
-          "sujet": { "type": "string" }
+          "sujet": { "type": "string" },
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
         "required": ["poste", "sujet"]
       },
@@ -18,7 +19,7 @@
         {
           "type": "mapping",
           "id": "candidatures-prepare",
-          "mapConfig": "{\"application\":{\"const\":\"greenhouse\"},\"poste\":{\"initData\":true,\"path\":\"poste\"}}"
+          "mapConfig": "{\"poste\":{\"initData\":true,\"path\":\"poste\"}}"
         },
         { "type": "tool", "id": "candidatures", "toolId": "geste_rh_recrutement__candidatures" },
         {
@@ -48,7 +49,8 @@
           "courriel": { "type": "string", "format": "email" },
           "candidat": { "type": "string" },
           "points": { "type": "string" },
-          "sujet": { "type": "string" }
+          "sujet": { "type": "string" },
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
         "required": ["courriel", "candidat", "points", "sujet"]
       },
@@ -69,7 +71,7 @@
         {
           "type": "mapping",
           "id": "note-prepare",
-          "mapConfig": "{\"issue\":{\"step\":\"envoi\",\"path\":\"issue\"},\"application\":{\"const\":\"greenhouse\"},\"candidat\":{\"initData\":true,\"path\":\"candidat\"},\"corps\":{\"step\":\"relance\",\"path\":\"text\"}}"
+          "mapConfig": "{\"issue\":{\"step\":\"envoi\",\"path\":\"issue\"},\"candidat\":{\"initData\":true,\"path\":\"candidat\"},\"corps\":{\"step\":\"relance\",\"path\":\"text\"}}"
         },
         {
           "type": "conditional",

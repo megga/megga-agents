@@ -112,7 +112,8 @@
           "proprietaire": { "type": "string" },
           "depot": { "type": "string" },
           "ticket": { "type": "string" },
-          "sujet": { "type": "string" }
+          "sujet": { "type": "string" },
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
         "required": ["proprietaire", "depot", "ticket", "sujet"]
       },
@@ -121,7 +122,7 @@
         {
           "type": "mapping",
           "id": "lecture-prepare",
-          "mapConfig": "{\"application\":{\"const\":\"github\"},\"proprietaire\":{\"initData\":true,\"path\":\"proprietaire\"},\"depot\":{\"initData\":true,\"path\":\"depot\"},\"ticket\":{\"initData\":true,\"path\":\"ticket\"}}"
+          "mapConfig": "{\"proprietaire\":{\"initData\":true,\"path\":\"proprietaire\"},\"depot\":{\"initData\":true,\"path\":\"depot\"},\"ticket\":{\"initData\":true,\"path\":\"ticket\"}}"
         },
         { "type": "tool", "id": "lecture", "toolId": "geste_developpement__lire_ticket" },
         {
@@ -252,7 +253,8 @@
           "proprietaire": { "type": "string" },
           "depot": { "type": "string" },
           "ticket": { "type": "string" },
-          "message": { "type": "string" }
+          "message": { "type": "string" },
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
         "required": ["proprietaire", "depot", "ticket"]
       },
@@ -261,7 +263,7 @@
         {
           "type": "mapping",
           "id": "lecture-prepare",
-          "mapConfig": "{\"application\":{\"const\":\"github\"},\"proprietaire\":{\"initData\":true,\"path\":\"proprietaire\"},\"depot\":{\"initData\":true,\"path\":\"depot\"},\"ticket\":{\"initData\":true,\"path\":\"ticket\"}}"
+          "mapConfig": "{\"proprietaire\":{\"initData\":true,\"path\":\"proprietaire\"},\"depot\":{\"initData\":true,\"path\":\"depot\"},\"ticket\":{\"initData\":true,\"path\":\"ticket\"}}"
         },
         { "type": "tool", "id": "lecture", "toolId": "geste_developpement__lire_ticket" },
         {
@@ -392,7 +394,8 @@
           "proprietaire": { "type": "string" },
           "depot": { "type": "string" },
           "numero": { "type": "string" },
-          "sujet": { "type": "string" }
+          "sujet": { "type": "string" },
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
         "required": ["proprietaire", "depot", "numero", "sujet"]
       },
@@ -401,7 +404,7 @@
         {
           "type": "mapping",
           "id": "lecture-prepare",
-          "mapConfig": "{\"application\":{\"const\":\"github\"},\"proprietaire\":{\"initData\":true,\"path\":\"proprietaire\"},\"depot\":{\"initData\":true,\"path\":\"depot\"},\"numero\":{\"initData\":true,\"path\":\"numero\"}}"
+          "mapConfig": "{\"proprietaire\":{\"initData\":true,\"path\":\"proprietaire\"},\"depot\":{\"initData\":true,\"path\":\"depot\"},\"numero\":{\"initData\":true,\"path\":\"numero\"}}"
         },
         { "type": "tool", "id": "lecture", "toolId": "geste_developpement__lire_pr" },
         {

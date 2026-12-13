@@ -78,7 +78,8 @@
         "properties": {
           "base": { "type": "string", "description": "The base ID (app and 14 letters or digits), copied exactly from the user's message." },
           "table": { "type": "string", "description": "The table ID (tbl and 14 letters or digits) or the table name, copied exactly from the user's message." },
-          "sujet": { "type": "string" }
+          "sujet": { "type": "string" },
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
         "required": ["base", "table", "sujet"]
       },
@@ -87,7 +88,7 @@
         {
           "type": "mapping",
           "id": "lecture-prepare",
-          "mapConfig": "{\"application\":{\"const\":\"airtable\"},\"base\":{\"initData\":true,\"path\":\"base\"},\"table\":{\"initData\":true,\"path\":\"table\"}}"
+          "mapConfig": "{\"base\":{\"initData\":true,\"path\":\"base\"},\"table\":{\"initData\":true,\"path\":\"table\"}}"
         },
         { "type": "tool", "id": "lecture", "toolId": "geste_tableurs_bases__lire_table" },
         {

@@ -11,7 +11,7 @@
           "courriel": { "type": "string", "format": "email" },
           "objet": { "type": "string" },
           "sujet": { "type": "string" },
-          "application": { "type": "string", "description": "Only when several CRMs are connected: the short name of the CRM the user named." }
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
         "required": ["courriel", "objet", "sujet"]
       },
@@ -77,7 +77,7 @@
           "courriel": { "type": "string", "format": "email" },
           "objet": { "type": "string" },
           "sujet": { "type": "string" },
-          "application": { "type": "string", "description": "Only when several CRMs are connected: the short name of the CRM the user named." }
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
         "required": ["courriel", "objet", "sujet"]
       },
@@ -137,7 +137,7 @@
       "metadata": { "version": 3, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": {
         "type": "object",
-        "properties": { "sujet": { "type": "string" }, "application": { "type": "string", "description": "Only when several CRMs are connected: the short name of the CRM the user named." } },
+        "properties": { "sujet": { "type": "string" }, "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." } },
         "required": ["sujet"]
       },
       "outputSchema": { "type": "object" },
@@ -173,7 +173,7 @@
           "du": { "type": "string" },
           "au": { "type": "string" },
           "sujet": { "type": "string" },
-          "application": { "type": "string", "description": "Only when several CRMs are connected: the short name of the CRM the user named." }
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
         "required": ["personne", "courriel", "du", "au", "sujet"]
       },

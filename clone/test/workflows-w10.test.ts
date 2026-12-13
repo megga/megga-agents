@@ -891,8 +891,8 @@ describe("les workflows de W10 : relus au chargement", () => {
       expect(toutesLesEtapes(WORKFLOWS.get(copie(nom))!).some((e) => e.type === "agent" && e.arret), nom).toBe(false);
     }
     // Les champs de l'entrée.
-    expect(Object.keys(partage("resume-pr").workflow.inputSchema.properties)).toEqual(["proprietaire", "depot", "numero", "sujet"]);
-    expect(Object.keys(partage("resume-page").workflow.inputSchema.properties)).toEqual(["page", "sujet"]);
+    expect(Object.keys(partage("resume-pr").workflow.inputSchema.properties)).toEqual(["proprietaire", "depot", "numero", "sujet", "application"]);
+    expect(Object.keys(partage("resume-page").workflow.inputSchema.properties)).toEqual(["page", "sujet", "application"]);
     expect(Object.keys(partage("rediger-document").workflow.inputSchema.properties)).toEqual(["sujet", "elements", "page", "titre"]);
     // Les consignes disent ce que la rédaction ne voit pas ; seule celle de la page parle de la coupe de MEGGA : une demande de
     // fusion coupée par la borne échoue toujours avant (refuserCles).

@@ -848,6 +848,14 @@ async function route(env: Env, r: Request): Promise<Response> {
       // Un échec chez Composio peut revenir sans compte : l'essai est quand même clos (et son compte retiré).
       return reponse(await moi.retourApplication(texte(c.etat, "etat", 200), typeof c.compte === "string" ? c.compte.slice(0, 120) : "", texte(c.statut, "statut", 20)), 201);
     }
+    // L'application par défaut de chaque famille (plan 29, lot S1) : celle qui sert quand deux applications d'une famille sont
+    // branchées. Le réglage est un choix du titulaire, sans preuve récente ; un nom tapé dans une demande passe toujours devant.
+    case "GET /applications/defaut":
+      return reponse(await moi.applicationsParDefaut());
+    case "PUT /applications/defaut": {
+      const c = await lireCorps(r);
+      return reponse(await moi.choisirApplicationParDefaut(texte(c.famille, "famille", 60), texte(c.application, "application", 60)));
+    }
     case "POST /outils/retour": {
       const c = await lireCorps(r);
       return reponse(await moi.retourOutils(texte(c.code, "code", 4000), texte(c.etat, "etat", 200)), 201);

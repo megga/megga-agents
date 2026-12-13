@@ -5,10 +5,10 @@
     "workflow": {
       "description": "Le tableau des visites : lire les visites des sept derniers jours d'une propriété de l'outil de mesure d'audience branché (son numéro, tapé par le titulaire), les résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
-      "inputSchema": { "type": "object", "properties": { "sujet": { "type": "string" }, "propriete": { "type": "string" } }, "required": ["sujet", "propriete"] },
+      "inputSchema": { "type": "object", "properties": { "sujet": { "type": "string" }, "propriete": { "type": "string" }, "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." } }, "required": ["sujet", "propriete"] },
       "outputSchema": { "type": "object" },
       "graph": [
-        { "type": "mapping", "id": "visites-prepare", "mapConfig": "{\"application\":{\"const\":\"google_analytics\"},\"propriete\":{\"initData\":true,\"path\":\"propriete\"}}" },
+        { "type": "mapping", "id": "visites-prepare", "mapConfig": "{\"propriete\":{\"initData\":true,\"path\":\"propriete\"}}" },
         { "type": "tool", "id": "visites", "toolId": "geste_analytique__rapport_semaine" },
         {
           "type": "mapping",

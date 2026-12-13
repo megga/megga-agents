@@ -9,7 +9,8 @@
         "type": "object",
         "properties": {
           "site": { "type": "string" },
-          "sujet": { "type": "string" }
+          "sujet": { "type": "string" },
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
         "required": ["site", "sujet"]
       },
@@ -20,7 +21,7 @@
         {
           "type": "mapping",
           "id": "positions-prepare",
-          "mapConfig": "{\"application\":{\"const\":\"google_search_console\"},\"site\":{\"initData\":true,\"path\":\"site\"},\"debut\":{\"step\":\"debut\",\"path\":\"valeur\"},\"fin\":{\"step\":\"fin\",\"path\":\"valeur\"}}"
+          "mapConfig": "{\"site\":{\"initData\":true,\"path\":\"site\"},\"debut\":{\"step\":\"debut\",\"path\":\"valeur\"},\"fin\":{\"step\":\"fin\",\"path\":\"valeur\"}}"
         },
         { "type": "tool", "id": "positions", "toolId": "geste_referencement__positions" },
         {

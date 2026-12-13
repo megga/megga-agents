@@ -62,9 +62,10 @@
 
 import {
   cellulesDe, CHAMP_APPLICATION, clesRefuseesDe, colonneValide, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORMES_FERMEES, formeDe,
-  garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, uuidAvecTirets, valeurCelluleValide,
+  familleDuGeste, garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, uuidAvecTirets, valeurCelluleValide,
 } from "../../commun/gestes";
 import { contientA } from "../../passerelle/src/classes";
+import { retenue as retenueParDefaut } from "./defauts";
 import { contientSecret } from "../../commun/secrets";
 import type { CoupeReponse } from "../../commun/coupes";
 import {
@@ -210,8 +211,14 @@ interface Etat {
    */
   vus?: NomsFiges;
   /**
-   * L'application que le titulaire a nommée en lançant le workflow (P1, choixAuLancement), contrôlée par lancer : le pont la
-   * retient pour chacun de ses gestes. Absent : le pont choisit seul, comme avant.
+   * L'application retenue pour chaque famille de gestes du workflow, au lancement (plan 29, lot S1) : le nom que le titulaire a
+   * tapé (P1, choixAuLancement), sinon le défaut de la famille, sinon la seule branchée (lancer). Une famille sans application
+   * retenue n'y figure pas. Figée avec l'état : une pause longue ne la change jamais.
+   */
+  applications?: Record<string, string>;
+  /**
+   * L'application nommée pour tout le graphe, d'avant le lot S1 : celle des workflows du CRM en pause au déploiement. Toujours
+   * lue (pont), plus jamais écrite.
    */
   application?: string;
 }
@@ -229,10 +236,9 @@ export interface Droits {
 
 type Issue = "finie" | "en_pause" | "echec" | "abandonnee";
 /** `raison` (W6) : le texte de la rédaction qui a fini le workflow par un arrêt déclaré (ARRETS_REDACTION). */
-/** `applications` (P1) : avec le refus « plusieurs », les noms courts des applications branchées entre lesquelles choisir. */
 export type Lancement =
   | { id: string; etat: Issue; raison?: string }
-  | { refus: "inconnu" | "entree" | "identifiant" | "ecriture" | "titulaire" | "adresse_titulaire" | "credits" | "borne" | "application" | "application_tapee" | "plusieurs" | NonNullable<ReturnType<typeof arret>>; applications?: string[] };
+  | { refus: "inconnu" | "entree" | "identifiant" | "ecriture" | "titulaire" | "adresse_titulaire" | "credits" | "borne" | "application" | "application_tapee" | NonNullable<ReturnType<typeof arret>> };
 type Sortie = { etat: string; part_le: number };
 
 /** L'adresse, si la valeur n'est que cela et que c'est celle du titulaire ou d'une personne qu'il a confirmée ; sinon null. */
@@ -291,10 +297,9 @@ const vide = <T>(o: Record<string, T> = {}): Record<string, T> => Object.assign(
  * Lancer un workflow livré pour ce titulaire, avec son entrée. `parLeTitulaire` : le titulaire l'a demandé lui-même ; sinon
  * (un mail, une routine), l'entrée est un contenu reçu et toute action attend son accord. Refusé, sans rien écrire, s'il est
  * inconnu, si l'entrée ne suit pas son schéma, si le clone est arrêté ou sans les crédits de ses rédactions, ou si la borne
- * des workflows qui tournent est atteinte. Un workflow qui laisse choisir l'application au lancement (choixAuLancement, P1)
- * est refusé si plusieurs sont branchées pour un de ses gestes et que l'entrée n'en nomme aucune (« plusieurs »), si le
- * titulaire n'a pas tapé lui-même l'application nommée (« application_tapee »), ou si elle n'est pas branchée pour tous ses
- * gestes (« application »). Lancé depuis une tâche (`parent`) : la tâche de départ de sa demande est gardée,
+ * des workflows qui tournent est atteinte. Un workflow qui laisse nommer l'application au lancement (choixAuLancement, P1)
+ * est refusé si le titulaire n'a pas tapé lui-même l'application nommée (« application_tapee »), ou si elle n'est pas branchée pour
+ * tous les gestes de sa famille (« application »). Sans nom, jamais de refus : le défaut de la famille sert (plan 29, lot S1). Lancé depuis une tâche (`parent`) : la tâche de départ de sa demande est gardée,
  * son arrêt arrête le workflow ; `agent`, l'agent qui le lance ; `droits`, ceux de cet agent (un workflow hors de ses droits
  * est inconnu) ; `strict`, ses rédactions restent sur les modèles maison.
  */
@@ -315,49 +320,55 @@ export async function lancer(
   if (!o.parLeTitulaire && publieAuNomDuTitulaire(g)) return { refus: "titulaire" };
   // Un workflow que le titulaire seul lance (W6) : jamais sans lui, jamais par un agent spécialisé, même hors du lanceur.
   if (g.metadata.parLeTitulaire && (!o.parLeTitulaire || o.agent !== undefined || o.droits)) return { refus: "titulaire" };
-  // L'application choisie au lancement (P1) : seulement celle que le titulaire a tapée lui-même dans sa demande, jamais une
-  // valeur tirée d'un contenu reçu, et branchée pour chaque geste du workflow. Sans nom, plusieurs applications branchées pour
-  // un même geste font refuser le lancement avant toute étape : le refus les nomme, pour relancer avec l'une d'elles. Une
-  // seule application branchée pour tous les gestes, sans nom : gardée elle aussi (point 3 de la note du 13.12.2026), pour
-  // qu'une application branchée pendant une pause ne prenne jamais la suite ; le pont échoue alors (pont_non_connectee) si
-  // elle a été retirée. Choisie avant les contrôles de l'entrée, qui jugent l'application qui servira (point 1).
-  let application: string | undefined;
+  // L'application de chaque famille, retenue au lancement et gardée dans l'état (plan 29, lot S1 ; section 5). Dans cet ordre : le
+  // nom que le titulaire a tapé lui-même dans sa demande (P1, jamais une valeur tirée d'un contenu reçu, et branché pour chaque
+  // geste de sa famille), puis le défaut de la famille (applications_defaut, defauts.ts : la première branchée, ou celle que le
+  // titulaire a choisie), puis la seule branchée. Rien ne demande plus de choisir : deux applications branchées dans une famille
+  // ne refusent plus un lancement, une routine comprise. Figée ici : une application branchée, ou un défaut changé, pendant une
+  // pause ne prend jamais la suite ; le pont échoue (pont_non_connectee) si celle qui est retenue a été retirée. Choisie avant
+  // les contrôles de l'entrée, qui jugent l'application qui servira (point 1 de la note du 13.12.2026).
+  const gestes = toutesLesEtapes(g).flatMap((s) => {
+    const x = s.type === "tool" ? gesteDe(s.toolId) : undefined;
+    return x ? [{ ...x, famille: familleDuGeste(x.nom), candidates: candidatesDe(m, x.geste, o.droits) }] : [];
+  });
+  const familles = [...new Set(gestes.map((x) => x.famille))];
+  let nommee: string | undefined;
+  // Les familles que le nom tapé vise : celles dont un geste du workflow connaît cette application.
+  let visees: string[] = [];
   if (choixAuLancement(g)) {
-    const branchees = toutesLesEtapes(g).flatMap((s) => {
-      const x = s.type === "tool" ? gesteDe(s.toolId) : undefined;
-      return x ? [candidatesDe(m, x.geste, o.droits)] : [];
-    });
     // Laissée vide par le modèle (ou d'espaces seulement) : aucun nom, comme absente. Le nom comparé sans ses espaces autour.
     const brute = e[CHAMP_APPLICATION];
-    const nommee = typeof brute === "string" && brute.trim() === "" ? undefined : brute;
-    if (nommee !== undefined) {
+    if (!(typeof brute === "string" && brute.trim() === "") && brute !== undefined) {
       // Un nom qui ne vient pas des mots du titulaire (« pas tapée ») n'est pas un nom non branché : deux refus distincts.
-      if (!o.parLeTitulaire || !o.tapes?.includes(CHAMP_APPLICATION) || typeof nommee !== "string") {
+      if (!o.parLeTitulaire || !o.tapes?.includes(CHAMP_APPLICATION) || typeof brute !== "string") {
         m.compter("workflows_refus_application_tapee");
         return { refus: "application_tapee" };
       }
-      const nom = nommee.trim().toLowerCase();
-      if (!branchees.every((l) => l.some((c) => c.application === nom))) {
+      nommee = brute.trim().toLowerCase();
+      visees = familles.filter((f) => gestes.some((x) => x.famille === f && Object.hasOwn(x.geste.applications, nommee!)));
+      if (!visees.length || !gestes.filter((x) => visees.includes(x.famille)).every((x) => x.candidates.some((c) => c.application === nommee))) {
         m.compter("workflows_refus_application");
         return { refus: "application" };
       }
-      application = nom;
-    } else {
-      const plusieurs = branchees.find((l) => l.length > 1);
-      if (plusieurs) {
-        m.compter("workflows_refus_plusieurs");
-        return { refus: "plusieurs", applications: [...new Set(plusieurs.map((c) => c.application))].sort() };
-      }
-      const seules = new Set(branchees.flatMap((l) => l.map((c) => c.application)));
-      if (branchees.length && branchees.every((l) => l.length === 1) && seules.size === 1) application = [...seules][0];
     }
   }
-  // L'application qui servira pour un geste, connue au lancement : celle du choix ou la seule branchée pour tous ; sinon,
-  // hors d'un choix au lancement, la seule branchée pour ce geste. undefined : toutes celles du geste sont jugées.
+  const retenues = vide<string>();
+  for (const famille of familles) {
+    if (nommee !== undefined && visees.includes(famille)) {
+      retenues[famille] = nommee;
+      continue;
+    }
+    // Les applications branchées pour chaque geste de la famille, dans l'ordre où elles l'ont été.
+    const listes = gestes.filter((x) => x.famille === famille).map((x) => x.candidates.map((c) => c.application));
+    const communes = [...new Set(listes[0])].filter((a) => listes.every((l) => l.includes(a)));
+    const r = retenueParDefaut(m, famille, communes);
+    if (r !== undefined) retenues[famille] = r;
+  }
+  // L'application qui servira pour un geste, connue au lancement : celle de sa famille ; undefined si aucune n'est retenue
+  // (le pont échoue alors, ou juge toutes celles du geste).
   const connue = (geste: Geste): string | undefined => {
-    if (application !== undefined) return application;
-    const l = candidatesDe(m, geste, o.droits);
-    return l.length === 1 ? l[0].application : undefined;
+    const x = gestes.find((y) => y.geste === geste);
+    return x === undefined ? undefined : retenues[x.famille];
   };
   // Un identifiant de l'entrée que le pont refuserait (entiers, préfixe, forme fermée) : refusé ici, avant toute étape, et
   // non après une rédaction ou un mail déjà proposé (relecture de W8).
@@ -399,7 +410,7 @@ export async function lancer(
     ...(exacts.length ? { exacts } : {}),
     ...(paires.length ? { paires } : {}),
     ...(o.droits ? { droits: o.droits } : {}), ...(racine !== undefined ? { racine } : {}), ...(o.strict ? { strict: true as const } : {}),
-    ...(application !== undefined ? { application } : {}),
+    ...(Object.keys(retenues).length ? { applications: retenues } : {}),
   };
   // Chiffré d'abord : entre le compte des workflows qui tournent et l'écriture de la ligne, aucune attente.
   const chiffre = await m.c(await pourBase(m, etat), ctx(run));
@@ -441,7 +452,7 @@ const choisieDe = (cfg: ReturnType<typeof correspondance>): string | undefined =
  * « entier » de sa réponse (FILTRES_REPONSE, W8). Des chiffres pour
  * un entier ; des chiffres, ou déjà préfixés, derrière un préfixe ; la forme, et une valeur que la demande porte exactement
  * (`exacts`), pour une forme fermée. L'application est celle que la correspondance fixe, sinon celle connue au lancement
- * (`connue` : le choix du titulaire, ou la seule branchée) ; sinon toutes celles du geste, et le champ n'est refusé que si
+ * (`connue` : le nom tapé par le titulaire, le défaut de la famille, ou la première branchée) ; sinon toutes celles du geste, et le champ n'est refusé que si
  * aucune ne l'accepte : le pont reste le dernier contrôle, sur l'application qu'il retient. Un
  * identifiant tiré d'une constante ou d'une étape n'est pas contrôlé ici : le pont le refuse en route.
  *
@@ -1532,7 +1543,7 @@ function outilDuClone(toolId: string, entree: Record<string, unknown>, droits?: 
  */
 function candidatesDe(m: Magasin, geste: Geste, droits?: Droits): { serveur: string; application: string }[] {
   const candidates: { serveur: string; application: string }[] = [];
-  for (const { id: serveur } of m.sql<{ id: string }>("SELECT id FROM serveurs WHERE etat = 'actif' ORDER BY cree_le")) {
+  for (const { id: serveur } of m.sql<{ id: string }>("SELECT id FROM serveurs WHERE etat = 'actif' ORDER BY cree_le, id")) {
     if (droits && !servicePermis(serveur, droits.applications)) continue;
     const application = Object.keys(geste.applications).find((a) => servicePermis(serveur, [a]));
     if (application && utilisable(m, nomTiers(serveur, geste.applications[application].outil))) candidates.push({ serveur, application });
@@ -1543,7 +1554,7 @@ function candidatesDe(m: Magasin, geste: Geste, droits?: Droits): { serveur: str
 /**
  * Le pont d'un geste (W1) : parmi les applications branchées pour ce geste (candidatesDe), aucune : échec ; plusieurs : celle
  * que nomme le champ « application » de la correspondance, s'il en est, sinon celle que le titulaire a nommée au lancement
- * (Etat.application, P1), sinon échec (rien n'est deviné). Seuls les champs de la correspondance passent, traduits, puis seuls ceux du schéma de l'outil ; l'outil est
+ * (Etat.applications, la famille du geste : le nom tapé, le défaut ou la seule branchée, retenue par lancer ; Etat.application pour un état d'avant le lot S1), sinon échec (rien n'est deviné). Seuls les champs de la correspondance passent, traduits, puis seuls ceux du schéma de l'outil ; l'outil est
  * la vraie définition gardée (outilTiers), dont le genre est celui du sas, jamais celui de la table. Lancé par un agent du
  * catalogue : seuls les serveurs de ses applications sont candidats, et sans outil qui écrit il n'y fait que lire.
  */
@@ -1554,7 +1565,8 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
   if (nommee !== undefined && precedent.t) throw new Echec("application choisie par un contenu reçu", "pont_choix_recu");
   if (nommee !== undefined && typeof nommee !== "string") throw new Echec("application invalide", "pont_choix_invalide");
   // Celle du lancement (P1) : tapée par le titulaire, contrôlée par lancer ; jamais réécrite par une étape.
-  const choisie = nommee ?? etat.application;
+  const famille = familleDuGeste(nomGeste);
+  const choisie = nommee ?? (etat.applications && Object.hasOwn(etat.applications, famille) ? etat.applications[famille] : undefined) ?? etat.application;
   const candidates = candidatesDe(m, geste, droits);
   if (!candidates.length) throw new Echec("aucune application connectée pour ce geste", "pont_aucune");
   const retenue = choisie !== undefined ? candidates.find((c) => c.application === choisie) : candidates.length === 1 ? candidates[0] : undefined;
@@ -2319,7 +2331,6 @@ const REFUS: Record<string, string> = {
   titulaire: "only when the user asks for it, before anything is read",
   application: "the application in the input is not connected for this workflow: ask the user which connected application to use",
   application_tapee: "the user did not name this application in this request: ask the user which connected application to use",
-  plusieurs: "several applications are connected for this workflow: ask the user which one to use, then run it again with application set to its name",
 };
 const decrireType = (p: ChampEntree): string => {
   if (p.type !== "array") return (p as { format?: string }).format === "email" ? "email address" : p.type;
@@ -2493,13 +2504,9 @@ export function lanceur(m: Magasin, specialiste?: string, droits?: Droits, o: { 
     actions,
     lu: RIEN_LU,
   });
-  // Plusieurs applications branchées (P1) : le refus les nomme, des noms courts de MEGGA, jamais un contenu lu.
-  const refus = (workflow: unknown, raison: string, applications?: string[]) => {
+  const refus = (workflow: unknown, raison: string) => {
     m.compter("workflows_lancements_refuses");
-    const texte =
-      raison === "plusieurs" && applications?.length
-        ? `several applications are connected for this workflow (${applications.join(", ")}): ask the user which one to use, then run it again with application set to its name`
-        : (REFUS[raison] ?? "refused");
+    const texte = REFUS[raison] ?? "refused";
     return rendu(workflow, { status: "refused", reason: texte }, [{ outil: LANCER_WORKFLOW, decision: "refuser", raison }], true);
   };
   return {
@@ -2547,7 +2554,7 @@ export function lanceur(m: Magasin, specialiste?: string, droits?: Droits, o: { 
       // Et les paires « compte/dépôt » qu'elle porte telles quelles (W9) : seules elles font partir un compte et un dépôt GitHub.
       const paires = pairesTapees(valide, exacts, demande);
       const r = await lancer(m, g.id, e.entree, { parLeTitulaire, tapes, exacts, paires, parent: parent.id, ...(parent.agent !== undefined ? { agent: parent.agent } : {}), ...(droits ? { droits } : {}), ...(strict ? { strict } : {}) });
-      if ("refus" in r) return refus(wf, r.refus in REFUS ? r.refus : "arret", r.applications);
+      if ("refus" in r) return refus(wf, r.refus in REFUS ? r.refus : "arret");
       m.compter("workflows_lances_par_le_modele");
       // Fini par l'arrêt déclaré d'une rédaction (W6) : son texte dit au titulaire pourquoi rien n'est parti. Il a été écrit
       // d'après un contenu lu : la suite de la demande compte comme après une lecture.

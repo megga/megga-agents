@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 28;
+export const VERSION_SCHEMA = 29;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -128,6 +128,10 @@ export const MIGRATIONS: Record<number, string[]> = {
   // Les noms vus (sous-lot 26.6, noms-vus.ts) : les paires qu'une proposition d'appel tiers nomme, chiffrées, vidées avec
   // son entrée ; NULL pour les propositions d'avant.
   28: ["ALTER TABLE a_valider ADD COLUMN noms_c TEXT"],
+  // Les applications par défaut d'une famille (plan 29, lot S1, defauts.ts) : une table neuve (SCHEMA), rejouée à chaque réveil.
+  // Aucune colonne ajoutée à une table d'avant, donc rien à ajouter aux PREUVES ; aucune ligne à recopier : une famille sans
+  // ligne prend sa première application branchée (defauts.ts, retenue), comme la règle du défaut.
+  29: [],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -341,6 +345,11 @@ CREATE TABLE IF NOT EXISTS routines_proposees (
   id INTEGER PRIMARY KEY AUTOINCREMENT, conversation INTEGER NOT NULL, agent INTEGER NOT NULL, tache TEXT NOT NULL,
   titre_c TEXT NOT NULL, consigne_c TEXT NOT NULL, frequence TEXT NOT NULL, borne TEXT,
   etat TEXT NOT NULL DEFAULT 'attente', routine INTEGER, cree_le INTEGER NOT NULL, tranchee_le INTEGER);
+
+-- L'application par défaut de chaque famille d'applications (plan 29, lot S1, defauts.ts) : la première que le titulaire a
+-- branchée, ou celle qu'il a choisie ensuite. Une ligne par famille ; des noms courts de MEGGA seulement, jamais un contenu lu.
+-- Écrite par le branchement d'une application et par la route du titulaire, jamais par le modèle.
+CREATE TABLE IF NOT EXISTS applications_defaut (famille TEXT PRIMARY KEY, application TEXT NOT NULL, maj_le INTEGER NOT NULL) STRICT;
 
 -- Les comptes branchés. Le connecteur « demo » range la boîte mail et l'agenda ici même ; un vrai connecteur
 -- (Gmail, Outlook) n'y garderait que ses jetons d'accès, chiffrés.

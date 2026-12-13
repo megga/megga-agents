@@ -48,10 +48,10 @@
     "workflow": {
       "description": "Le point du mois : lire le compte de résultat de l'exercice, mois par mois, dans la comptabilité branchée, les résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
-      "inputSchema": { "type": "object", "properties": { "sujet": { "type": "string" } }, "required": ["sujet"] },
+      "inputSchema": { "type": "object", "properties": { "sujet": { "type": "string" }, "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." } }, "required": ["sujet"] },
       "outputSchema": { "type": "object" },
       "graph": [
-        { "type": "mapping", "id": "resultat-prepare", "mapConfig": "{\"application\":{\"const\":\"quickbooks\"}}" },
+        { "type": "mapping", "id": "resultat-prepare", "mapConfig": "{}" },
         { "type": "tool", "id": "resultat", "toolId": "geste_comptabilite__compte_resultat" },
         {
           "type": "mapping",
@@ -80,13 +80,14 @@
           "facture": { "type": "string" },
           "client": { "type": "string" },
           "courriel": { "type": "string", "format": "email" },
-          "sujet": { "type": "string" }
+          "sujet": { "type": "string" },
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
         "required": ["facture", "client", "courriel", "sujet"]
       },
       "outputSchema": { "type": "object" },
       "graph": [
-        { "type": "mapping", "id": "retard-prepare", "mapConfig": "{\"application\":{\"const\":\"quickbooks\"}}" },
+        { "type": "mapping", "id": "retard-prepare", "mapConfig": "{}" },
         { "type": "tool", "id": "retard", "toolId": "geste_comptabilite__factures_en_retard" },
         {
           "type": "mapping",

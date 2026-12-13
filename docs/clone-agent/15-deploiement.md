@@ -28,7 +28,7 @@ La console (`megga-console`, branche `megga/console-vitesse`) parle à la porte 
    - l'export, puis l'effacement ;
    - dans l'admin, l'écran Clones : les totaux, la fiche par identifiant, couper puis relancer à deux.
 
-Le schéma des instances a des titulaires en ligne depuis le 22.11.2026 : tout changement passe par `VERSION_SCHEMA` et une migration (`MIGRATIONS` dans `clone/src/titulaire/schema.ts`), appliquée d'un bloc par chaque instance à son réveil. La version 2 (lot C2.1) ajoute les colonnes des missions et des cartes de l'accueil.
+Le schéma des instances a des titulaires en ligne depuis le 22.11.2026 : tout changement passe par `VERSION_SCHEMA` et une migration (`MIGRATIONS` dans `clone/src/titulaire/schema.ts`), appliquée d'un bloc par chaque instance à son réveil. La version 2 (lot C2.1) ajoute les colonnes des missions et des cartes de l'accueil. La version 29 (plan 29, lot S1) ajoute `applications_defaut`, une table neuve que le schéma pose au réveil : aucune colonne d'une table d'avant, aucune ligne copiée ; une famille sans ligne prend sa première application branchée jusqu'à son premier branchement ou retrait, ou jusqu'à la première lecture de `GET /applications/defaut`.
 
 ## Ensuite, à chaque version
 

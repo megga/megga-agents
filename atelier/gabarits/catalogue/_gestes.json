@@ -155,7 +155,7 @@
           "outil": "STRIPE_LIST_INVOICES",
           "version": "20261210_00",
           "champs": {},
-          "constantes": { "status": "open", "limit": 25 }
+          "constantes": { "status": "open", "limit": 20 }
         }
       }
     },
@@ -179,7 +179,7 @@
           "outil": "HUBSPOT_LIST_DEALS",
           "version": "20261116_01",
           "champs": {},
-          "constantes": { "limit": 25, "properties.0": "dealname", "properties.1": "amount", "properties.2": "dealstage", "properties.3": "closedate", "properties.4": "pipeline", "properties.5": "hs_lastmodifieddate" }
+          "constantes": { "limit": 20, "properties.0": "dealname", "properties.1": "amount", "properties.2": "dealstage", "properties.3": "closedate", "properties.4": "pipeline", "properties.5": "hs_lastmodifieddate" }
         },
         "pipedrive": { "outil": "list_deals", "champs": {} }
       }

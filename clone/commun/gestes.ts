@@ -1457,4 +1457,7 @@ export function gesteDe(toolId: unknown): { nom: string; geste: Geste } | null {
   return geste ? { nom, geste } : null;
 }
 
+/** La famille d'un geste : le début de son nom « <famille>__<geste> ». */
+export const familleDuGeste = (nom: string): string => nom.split("__")[0];
+
 export const estGeste = (toolId: unknown): boolean => typeof toolId === "string" && toolId.startsWith(PREFIXE_GESTE);

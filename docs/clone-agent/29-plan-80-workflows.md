@@ -159,7 +159,7 @@ Une limite, à garder en tête pour le rattachement final : 77 des 88 liens port
 |---|---|---|
 | S4 | `_partages.json` (122 Ko, un fichier) découpé en un fichier par famille, `_workflows/_partages/<famille>.json` ; un workflow sur deux familles va dans celle de son premier geste, un workflow sans geste dans `_partages/clone.json` (décision de Julien, 13.12.2026) ; l'unicité des noms contrôlée sur l'ensemble ; un workflow vérifié une fois, copié à la demande. | 2 à 3 |
 | S6 | Une liste d'applications « en essai », ouvertes aux seuls titulaires d'essai pendant que la voie est ouverte aux autres. Sans elle, ouvrir une voie pour la bêta ouvre toutes ses applications. | 2 à 3 |
-| S1 | Les applications choisies par famille. `applications_defaut` (migration 29), sa route, l'état qui garde une application par famille, les 23 workflows passés au choix au lancement, les deux lectures de 25 lignes ramenées à 20. | 10 à 14 |
+| S1 | Les applications choisies par famille. `applications_defaut` (migration 29), sa route, l'état qui garde une application par famille, les 23 workflows passés au choix au lancement, les deux lectures de 25 lignes ramenées à 20. Constat de S1, corrigé ici : un outil suit toujours une correspondance, et onze des 23 workflows n'avaient que l'application dans la leur ; `verifier` accepte désormais une correspondance vide devant un geste sans entrée, rien d'autre. | 10 à 14 |
 | S2a | Les tables déclaratives des six fichiers vers `_applications/<application>.json`, avec leur validation au chargement. Aucune règle n'est desserrée : relecture de sécurité. | 10 à 14 |
 | S2b | Les formes d'identifiants en genres paramétrés ; les formes nommées restent en code. | 4 à 6 |
 | S2c | Les comportements (identité, commentaires, micros) appelés par un nom fermé depuis la donnée. | 2 à 3 |
@@ -429,8 +429,8 @@ Faits dans la PR 480. Chaque lien a été jugé sur la définition du spécialis
 | Limite | Où | Ce qu'elle gêne | Dans le plan |
 |---|---|---|---|
 | Tout nombre de sept chiffres ou plus est masqué avant le modèle | `clone/passerelle/src/pseudonymes.ts:207` | des vues ou des impressions au-delà de 999 999 arrivent illisibles | une conversion par régie, comme les micros de la publicité ; à coordonner avec le G1 de Thomas |
-| Une boucle prend vingt éléments au plus, et deux lectures en rendent vingt-cinq | `BOUCLE_MAX`, `_gestes.json` (`limit: 25`) | une boucle sur ces lectures échoue au-delà de vingt | ramener ces deux lectures à vingt, dans S1 |
-| Une seule `application` pour tous les gestes d'un workflow | `clone/src/titulaire/workflows.ts:309` | un workflow sur deux familles, quand l'une a deux applications branchées | une application par famille, figée au lancement, dans S1 |
+| Une boucle prend vingt éléments au plus, et deux lectures en rendent vingt-cinq | `BOUCLE_MAX`, `_gestes.json` (`limit: 25`) | une boucle sur ces lectures échoue au-delà de vingt | fait dans S1 : les deux `limit` (Stripe, HubSpot) sont à 20. Huit autres lectures gardent 25 (`per_page`, `max_results`, `count`, `first`, `row_limit`, `page_size`) : à ramener à 20 si une boucle les lit |
+| Une seule `application` pour tous les gestes d'un workflow | `clone/src/titulaire/workflows.ts:309` | un workflow sur deux familles, quand l'une a deux applications branchées | fait dans S1 : une application par famille, figée au lancement (`Etat.applications`) |
 | Une pièce ne part que dans un mail | en-tête de `workflows.ts` | publier une image, classer un document reçu | hors plan ; à rouvrir avec Instagram |
 | Les cellules d'un tableur ont une règle par application | `CELLULES`, `gestes.ts:247` | chaque tableur ajouté demande du code | passe en donnée dans S2a |
 | `modifier_evenement` et `repondre_invitation` hors des outils d'un workflow | `OUTILS_WORKFLOW` | déplacer ou décliner un rendez-vous | à ouvrir dans E, avec relecture de sécurité |
@@ -448,7 +448,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] R, les rattachements des 44 existants (PR 480, à fusionner)
 - [x] S4, un fichier de workflows par famille (PR 484)
 - [ ] S6, les applications en essai
-- [ ] S1, les applications par famille (migration 29)
+- [x] S1, les applications par famille (migration 29, PR 493)
 - [x] S5, la garde des gestes en CI (PR 486)
 - [x] S7, le script de relevé (PR 492)
 - [ ] S8, les Workers des applications à clé

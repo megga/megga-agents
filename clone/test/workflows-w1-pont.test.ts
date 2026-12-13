@@ -186,7 +186,7 @@ describe("le pont dans l'instance", () => {
     expect(await appelsOutils()).toEqual([]);
   });
 
-  it("deux applications sans choix : échec ; « application » choisit parmi elles ; une application non branchée, ou choisie par un contenu reçu, échoue", async () => {
+  it("deux applications sans choix : la première branchée sert ; « application » choisit parmi elles ; une application non branchée, ou choisie par un contenu reçu, échoue", async () => {
     const { jeton, titulaire } = await brancheEssai("w1-deux@exemple.fr");
     await brancheTaches(jeton);
     ajouterGeste(CHERCHER, { ...table.gestes[CHERCHER], applications: { essai: { outil: "lire_notes", champs: { requete: "requete" } }, "essai-oauth": { outil: "lire_taches", champs: {} } } });
@@ -201,9 +201,15 @@ describe("le pont dans l'instance", () => {
     for (const de of [{ step: "avant", path: "application" }, { template: "essai" }, { template: "${avant.application}" }, { titulaire: "courriel" }, { const: ["essai"] }, { const: 1 }, { const: "" }])
       expect(() => verifier(graphe("deux", [avant(), choix(de), geste("notes")], { application: { type: "string" } })), JSON.stringify(de)).toThrow(/« application » ne vient que d'une constante/);
     expect(() => verifier(graphe("deux", [avant(), choix({ const: "essai" }), geste("notes")]))).not.toThrow();
+    // Sans nom : la première branchée (essai) sert, jamais d'échec « plusieurs » (plan 29, lot S1) ; l'autre ne reçoit rien.
     await avec(graphe("deux", [avant(), geste("notes")]), async (id) => {
-      await echoue(titulaire, "pont_plusieurs", () => lancer(titulaire, id, {}));
+      const r = await lancer(titulaire, id, {});
+      expect(r.etat).toBe("finie");
+      expect(await appelsOutils()).toEqual([{ name: "lire_notes", arguments: {} }]);
+      expect(await appelsOutils("mcp.taches.example")).toEqual([]);
+      expect(await compteur(titulaire, "workflows_echecs_pont_plusieurs")).toBe(0);
     });
+    await viderJournaux();
     await avec(graphe("deux-notion", [choix({ const: "notion" }), geste("notes")]), async (id) => {
       await echoue(titulaire, "pont_non_connectee", () => lancer(titulaire, id, {}));
       expect(await appelsOutils()).toEqual([]);

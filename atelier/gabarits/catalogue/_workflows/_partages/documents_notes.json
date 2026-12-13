@@ -84,7 +84,8 @@
         "type": "object",
         "properties": {
           "page": { "type": "string" },
-          "sujet": { "type": "string" }
+          "sujet": { "type": "string" },
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
         "required": ["page", "sujet"]
       },
@@ -93,7 +94,7 @@
         {
           "type": "mapping",
           "id": "lecture-prepare",
-          "mapConfig": "{\"application\":{\"const\":\"notion\"},\"page\":{\"initData\":true,\"path\":\"page\"}}"
+          "mapConfig": "{\"page\":{\"initData\":true,\"path\":\"page\"}}"
         },
         { "type": "tool", "id": "lecture", "toolId": "geste_documents_notes__lire_page" },
         {
