@@ -694,6 +694,8 @@
   --c-texte-3: #6b717c;
   --c-texte-2: #5e636c;
   --c-texte-15: #3a3f48;
+  --c-mix-fort: 20%;
+  --c-tuile-grande: rgba(255, 255, 255, 0.6);
   --c-texte: #010714;
   --c-souci: #fcefe3;
   --c-accent: #05379a;
@@ -789,6 +791,8 @@
   --c-texte-3: #7c7f87;
   --c-texte-2: #a0a3aa;
   --c-texte-15: #c9cbd1;
+  --c-mix-fort: 38%;
+  --c-tuile-grande: rgba(0, 0, 0, 0.18);
   --c-texte: #ecedef;
   --c-souci: #2b2321;
   --c-accent: #0866ff;
@@ -832,6 +836,8 @@
     --c-texte-3: #7c7f87;
     --c-texte-2: #a0a3aa;
     --c-texte-15: #c9cbd1;
+  --c-mix-fort: 38%;
+  --c-tuile-grande: rgba(0, 0, 0, 0.18);
     --c-texte: #ecedef;
     --c-souci: #2b2321;
     --c-accent: #0866ff;
