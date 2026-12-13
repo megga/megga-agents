@@ -1026,6 +1026,8 @@
 @keyframes nv-sort { to { opacity: 0; transform: translateX(-50%) translateY(6px) scale(0.99); } }
 @keyframes nv-entre-tel { from { opacity: 0; transform: translateY(12px); } }
 @keyframes nv-sort-tel { to { opacity: 0; transform: translateY(8px); } }
+/* le Journal, « Prévu » : les lignes de la routine qui se chargent battent doucement (la toile, .rt-sq) */
+@keyframes rt-sq { 50% { opacity: 0.45; } }
 @keyframes nv-pop { from { transform: scale(0.86); opacity: 0.4; } }
 @keyframes nv-liste { from { opacity: 0; transform: translateY(-4px); } }
 .logiciel-clone .nv-x { position: absolute; top: 14px; right: 14px; z-index: 2; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 12px; background: none; color: var(--c-texte-3); cursor: pointer; }

@@ -284,3 +284,128 @@ export function idProposition(v: unknown): number | null {
   const n = Number(v);
   return n <= 2 ** 31 ? n : null;
 }
+
+// ---------- Les routines du titulaire (le Journal, « Prévu ») ----------
+
+/** Ce qui est arrivé à la dernière occurrence d'une routine (le moteur : Etat). */
+export type EtatDerniere = "faite" | "a_valider" | "pause" | "coupee" | "attente" | "plafond" | "en_retard" | "panne" | "indisponible" | "arretee";
+export const ETATS_DERNIERE: readonly EtatDerniere[] = ["faite", "a_valider", "pause", "coupee", "attente", "plafond", "en_retard", "panne", "indisponible", "arretee"];
+/** Les routines d'un titulaire au plus (le moteur : ROUTINES_MAX). */
+export const ROUTINES_MAX = 20;
+/** La consigne d'une routine, en caractères, au plus (le moteur : CONSIGNE_MAX). */
+export const CONSIGNE_MAX = 2000;
+/** La dernière réponse gardée, en caractères, au plus (le moteur : REPONSE_MAX). */
+const REPONSE_MAX = 4000;
+
+/**
+ * Une routine telle que l'écran la lit (GET /routines de la porte). titre : celui de la porte, ou la consigne coupée (une
+ * routine sans titre) ; prochaine et derniere : des instants en ms, ou null. Ni la tâche de la dernière occurrence ni aucun
+ * autre champ ne sont gardés.
+ */
+export type Routine = {
+  id: number;
+  agent: number;
+  titre: string;
+  consigne: string;
+  frequence: Frequence;
+  active: boolean;
+  prochaine: number | null;
+  derniere: number | null;
+  etat: EtatDerniere | null;
+  reponse: string | null;
+};
+
+/** Un texte sur plusieurs lignes, sans caractère invisible, borné ; vide s'il n'est pas un texte. */
+function texteDe(v: unknown, max: number): string {
+  if (typeof v !== "string") return "";
+  return [...v.slice(0, max * 2).normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (x) => (x === "\n" ? x : " ")).trim()].slice(0, max).join("");
+}
+
+const instantDe = (v: unknown): number | null => (Number.isSafeInteger(v) && (v as number) > 0 ? (v as number) : null);
+
+/** Une routine rendue par la porte, champ par champ ; null si elle n'est pas lisible. */
+export function routineDe(v: unknown): Routine | null {
+  const r = objet(v);
+  if (!r || !estId(r.id) || !estId(r.agent) || typeof r.active !== "boolean") return null;
+  const frequence = frequenceDe(r.frequence);
+  const consigne = texteDe(r.consigne, CONSIGNE_MAX);
+  if (!frequence || !consigne) return null;
+  const titre = titreDe(r.titre) || titreDe(consigne.charAt(0).toUpperCase() + consigne.slice(1));
+  const reponse = texteDe(r.derniere_reponse, REPONSE_MAX);
+  return {
+    id: r.id,
+    agent: r.agent,
+    titre,
+    consigne,
+    frequence,
+    active: r.active,
+    prochaine: instantDe(r.prochaine),
+    derniere: instantDe(r.derniere),
+    etat: ETATS_DERNIERE.find((e) => e === r.dernier_etat) ?? null,
+    reponse: reponse || null,
+  };
+}
+
+/** Les routines rendues par la porte : chacune une fois (par son numéro), les illisibles laissées ; deux fois le plafond au plus lues. */
+export function routinesDe(v: unknown): Routine[] {
+  if (!Array.isArray(v)) return [];
+  const l: Routine[] = [];
+  for (const x of v.slice(0, ROUTINES_MAX * 2)) {
+    const r = routineDe(x);
+    if (r && !l.some((y) => y.id === r.id)) l.push(r);
+  }
+  return l;
+}
+
+/** Une routine de la console reprise sous les noms de la porte (etat, reponse), pour la relire par routineDe. */
+function sousLesNomsDeLaPorte(v: unknown): unknown {
+  const r = objet(v);
+  return r ? { ...r, dernier_etat: r.etat, derniere_reponse: r.reponse } : v;
+}
+
+/**
+ * Une routine rendue par la console au navigateur (déjà relue par routineDe, sous les noms de l'écran : etat, reponse), relue
+ * une seconde fois par l'écran, de la même façon ; null si elle n'est pas lisible.
+ */
+export const routineVue = (v: unknown): Routine | null => routineDe(sousLesNomsDeLaPorte(v));
+
+/** La liste rendue par la console, relue par l'écran comme routinesDe. */
+export const routinesVues = (v: unknown): Routine[] => (Array.isArray(v) ? routinesDe(v.map(sousLesNomsDeLaPorte)) : []);
+
+/** Ce que l'écran écrit d'une routine : l'agent, la consigne, la fréquence, l'activité ; chacun facultatif en modification. */
+export type EcritureRoutine = { agent?: number; consigne?: string; frequence?: Frequence; active?: boolean; titre?: null };
+
+/**
+ * L'écriture envoyée par le navigateur, relue avant la porte : seulement l'agent, la consigne, la fréquence et l'activité, chacun à sa forme ; la création
+ * attend l'agent, la consigne et la fréquence. Une modification peut aussi retirer le titre (titre: null, avec une autre
+ * consigne), jamais en écrire un. null si un champ n'est pas lisible ou s'il n'y a rien à écrire.
+ */
+export function ecritureRoutineDe(v: unknown, creation: boolean): EcritureRoutine | null {
+  const c = objet(v);
+  if (!c) return null;
+  const e: EcritureRoutine = {};
+  if (c.agent !== undefined || creation) {
+    if (!estId(c.agent)) return null;
+    e.agent = c.agent;
+  }
+  if (c.consigne !== undefined || creation) {
+    if (typeof c.consigne !== "string") return null;
+    const t = c.consigne.trim();
+    if (!t || [...t].length > CONSIGNE_MAX) return null;
+    e.consigne = t;
+  }
+  if (c.frequence !== undefined || creation) {
+    const f = frequenceDe(c.frequence);
+    if (!f) return null;
+    e.frequence = f;
+  }
+  if (c.active !== undefined) {
+    if (creation || typeof c.active !== "boolean") return null;
+    e.active = c.active;
+  }
+  if (c.titre !== undefined) {
+    if (creation || c.titre !== null || e.consigne === undefined) return null;
+    e.titre = null;
+  }
+  return Object.keys(e).length ? e : null;
+}
