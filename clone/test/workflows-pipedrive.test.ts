@@ -289,15 +289,23 @@ async function rienNePart(titulaire: string) {
 }
 
 describe("HubSpot et Pipedrive branchés : l'application nommée au lancement", () => {
-  it("sans application nommée : chacun des quatre est refusé avant toute étape, et le refus nomme les deux", async () => {
+  it("sans application nommée : le défaut (Pipedrive, la première branchée) sert aux quatre, rien n'est refusé", async () => {
     const { titulaire } = await deuxCrm("pd-deux-crm@exemple.fr");
+    await recu(titulaire, "Léa <lea@prospect.example>", "Votre offre", `Bonjour, quels sont vos tarifs ? ${extrait({ prenom: "Léa", nom: "Martin" })}`);
     for (const [id, entree] of LANCEMENTS) {
-      expect(await lancerPar(titulaire, id, entree), id).toEqual({ refus: "plusieurs", applications: ["hubspot", "pipedrive"] });
-      // Un nom laissé vide n'en est pas un.
-      expect(await lancerPar(titulaire, id, { ...entree, application: "" }), id).toEqual({ refus: "plusieurs", applications: ["hubspot", "pipedrive"] });
+      const r = await lancerPar(titulaire, id, entree);
+      expect(r, id).not.toHaveProperty("refus");
+      expect(r.etat, id).not.toBe("echec");
+      // Un nom laissé vide n'en est pas un : le même résultat, le défaut sert.
+      const vide = await lancerPar(titulaire, id, { ...entree, application: "" });
+      expect(vide, id).not.toHaveProperty("refus");
+      expect(vide.etat, id).not.toBe("echec");
     }
-    expect(await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = 'workflows_refus_plusieurs'")).toEqual([{ valeur: 8 }]);
-    await rienNePart(titulaire);
+    // Rien n'est parti chez HubSpot ; le refus « plusieurs » n'existe plus, ni son compteur.
+    expect(await executions()).toEqual([]);
+    expect((await versPipedrive()).length).toBeGreaterThan(0);
+    expect(await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = 'workflows_refus_plusieurs'")).toEqual([]);
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM workflows")).toEqual([{ n: 8 }]);
   });
 
   it("repondre-prospect : le prénom et le nom lus, contrôlés au sas comme un texte, dans Pipedrive comme dans HubSpot", async () => {
@@ -412,7 +420,7 @@ describe("HubSpot et Pipedrive branchés : l'application nommée au lancement", 
     await rienNePart(seul.titulaire);
   });
 
-  it("par l'outil du modèle : le refus nomme les applications ; seule celle que le titulaire a écrite passe", async () => {
+  it("par l'outil du modèle : sans nom, le défaut sert ; seule l'application que le titulaire a écrite passe", async () => {
     const { titulaire } = await deuxCrm("pd-deux-lanceur@exemple.fr");
     const lancerDepuis = (texte: string, entree: Json) =>
       dans(titulaire, async (m) => {
@@ -421,13 +429,20 @@ describe("HubSpot et Pipedrive branchés : l'application nommée au lancement", 
         const r = await lance.executer({ type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: REVUE[0], entree } }, tache as never, { aLu: false, aLuTiers: false, aLuDocuments: false });
         return JSON.parse(r.contenu) as Json;
       });
-    expect(await lancerDepuis("Fais la revue du pipeline, sujet : Le pipeline", { sujet: "Le pipeline" })).toEqual({
-      workflow: REVUE[0],
-      status: "refused",
-      reason: "several applications are connected for this workflow (hubspot, pipedrive): ask the user which one to use, then run it again with application set to its name",
-    });
-    expect(await lancerDepuis("Fais la revue du pipeline, sujet : Le pipeline", { sujet: "Le pipeline", application: "pipedrive" })).toMatchObject({ status: "refused", reason: expect.stringContaining("the user did not name this application") });
-    await rienNePart(titulaire);
+    // Sans nom : plus de refus, le défaut (Pipedrive) sert.
+    expect(await lancerDepuis("Fais la revue du pipeline, sujet : Le pipeline", { sujet: "Le pipeline" })).toMatchObject({ status: "started" });
+    expect((await versPipedrive()).map((x) => x.chemin).sort()).toEqual(["/api/v2/deals", "/api/v2/stages"]);
+    expect(await executions()).toEqual([]);
+    await viderJournaux();
+    // Un nom que le titulaire n'a pas écrit : refusé.
+    expect(await lancerDepuis("Fais la revue du pipeline, sujet : Le pipeline", { sujet: "Le pipeline", application: "hubspot" })).toMatchObject({ status: "refused", reason: expect.stringContaining("the user did not name this application") });
+    expect(await versPipedrive()).toEqual([]);
+    expect(await executions()).toEqual([]);
+    // Un nom que le titulaire a écrit : HubSpot, malgré le défaut.
+    expect(await lancerDepuis("Fais la revue du pipeline dans HubSpot, sujet : Le pipeline", { sujet: "Le pipeline", application: "hubspot" })).toMatchObject({ status: "started" });
+    expect(await executions()).toEqual(["HUBSPOT_LIST_DEALS"]);
+    expect(await versPipedrive()).toEqual([]);
+    await viderJournaux();
     expect(await lancerDepuis("Fais la revue du pipeline dans Pipedrive, sujet : Le pipeline", { sujet: "Le pipeline", application: "pipedrive" })).toMatchObject({ status: "started" });
     expect((await versPipedrive()).map((x) => x.chemin).sort()).toEqual(["/api/v2/deals", "/api/v2/stages"]);
     expect(await executions()).toEqual([]);

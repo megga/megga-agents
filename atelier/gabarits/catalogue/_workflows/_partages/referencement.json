@@ -4,12 +4,13 @@
     "specialistes": ["marketing-seo-specialist", "marketing-aeo-foundations", "marketing-agentic-search-optimizer"],
     "workflow": {
       "description": "Le rapport des positions : lire les requêtes de recherche de la propriété donnée (« https://<domaine>/ » ou « sc-domain:<domaine> », telle que le titulaire l'a écrite) du jour − 30 au jour − 3 dans l'outil de référencement branché, les résumer, envoyer le rapport au titulaire par e-mail.",
-      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
+      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": {
         "type": "object",
         "properties": {
           "site": { "type": "string" },
-          "sujet": { "type": "string" }
+          "sujet": { "type": "string" },
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
         "required": ["site", "sujet"]
       },
@@ -20,7 +21,7 @@
         {
           "type": "mapping",
           "id": "positions-prepare",
-          "mapConfig": "{\"application\":{\"const\":\"google_search_console\"},\"site\":{\"initData\":true,\"path\":\"site\"},\"debut\":{\"step\":\"debut\",\"path\":\"valeur\"},\"fin\":{\"step\":\"fin\",\"path\":\"valeur\"}}"
+          "mapConfig": "{\"site\":{\"initData\":true,\"path\":\"site\"},\"debut\":{\"step\":\"debut\",\"path\":\"valeur\"},\"fin\":{\"step\":\"fin\",\"path\":\"valeur\"}}"
         },
         { "type": "tool", "id": "positions", "toolId": "geste_referencement__positions" },
         {

@@ -4,17 +4,18 @@
     "specialistes": ["specialized-chief-of-staff", "project-management-project-shepherd", "project-management-studio-operations"],
     "workflow": {
       "description": "Le résumé des canaux : lire les messages d'hier dans la messagerie d'équipe branchée, les résumer, envoyer le résumé au titulaire par e-mail.",
-      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
+      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": {
         "type": "object",
         "properties": {
-          "sujet": { "type": "string" }
+          "sujet": { "type": "string" },
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
         "required": ["sujet"]
       },
       "outputSchema": { "type": "object" },
       "graph": [
-        { "type": "mapping", "id": "messages-prepare", "mapConfig": "{\"application\":{\"const\":\"slack\"}}" },
+        { "type": "mapping", "id": "messages-prepare", "mapConfig": "{}" },
         { "type": "tool", "id": "messages", "toolId": "geste_messagerie_equipe__messages_veille" },
         {
           "type": "mapping",

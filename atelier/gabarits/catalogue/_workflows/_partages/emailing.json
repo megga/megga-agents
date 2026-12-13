@@ -4,11 +4,11 @@
     "specialistes": ["marketing-email-strategist", "marketing-growth-hacker", "sales-outreach"],
     "workflow": {
       "description": "Les résultats des campagnes : lire les rapports des dernières campagnes d'e-mails dans l'outil d'e-mailing branché, les résumer, envoyer le résumé au titulaire par e-mail.",
-      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
-      "inputSchema": { "type": "object", "properties": { "sujet": { "type": "string" } }, "required": ["sujet"] },
+      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
+      "inputSchema": { "type": "object", "properties": { "sujet": { "type": "string" }, "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." } }, "required": ["sujet"] },
       "outputSchema": { "type": "object" },
       "graph": [
-        { "type": "mapping", "id": "rapports-prepare", "mapConfig": "{\"application\":{\"const\":\"mailchimp\"}}" },
+        { "type": "mapping", "id": "rapports-prepare", "mapConfig": "{}" },
         { "type": "tool", "id": "rapports", "toolId": "geste_emailing__rapports_campagnes" },
         {
           "type": "mapping",
@@ -30,13 +30,14 @@
     "specialistes": ["marketing-email-strategist", "marketing-growth-hacker", "marketing-pr-communications-manager", "sales-offer-lead-gen-strategist"],
     "workflow": {
       "description": "Un brouillon de campagne : rédiger le corps, l'objet, le texte d'aperçu et le titre d'après le thème donné, proposer de créer le brouillon dans l'outil d'e-mailing branché pour l'audience donnée (son identifiant, tel que le titulaire l'a écrit), sans l'envoyer ni le programmer, puis envoyer le corps au titulaire par e-mail.",
-      "metadata": { "version": 1, "source": "MEGGA" },
+      "metadata": { "version": 2, "source": "MEGGA" },
       "inputSchema": {
         "type": "object",
         "properties": {
           "audience": { "type": "string" },
           "campagne": { "type": "string" },
-          "sujet": { "type": "string" }
+          "sujet": { "type": "string" },
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
         "required": ["audience", "campagne", "sujet"]
       },
@@ -62,7 +63,7 @@
         {
           "type": "mapping",
           "id": "campagne-prepare",
-          "mapConfig": "{\"application\":{\"const\":\"mailchimp\"},\"audience\":{\"initData\":true,\"path\":\"audience\"},\"sujet\":{\"step\":\"entetes\",\"path\":\"objet\"},\"description\":{\"step\":\"entetes\",\"path\":\"apercu\"},\"titre\":{\"step\":\"entetes\",\"path\":\"titre\"}}"
+          "mapConfig": "{\"audience\":{\"initData\":true,\"path\":\"audience\"},\"sujet\":{\"step\":\"entetes\",\"path\":\"objet\"},\"description\":{\"step\":\"entetes\",\"path\":\"apercu\"},\"titre\":{\"step\":\"entetes\",\"path\":\"titre\"}}"
         },
         { "type": "tool", "id": "creation", "toolId": "geste_emailing__brouillon_campagne" },
         {

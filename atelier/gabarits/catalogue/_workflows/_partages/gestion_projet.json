@@ -4,11 +4,11 @@
     "specialistes": ["project-manager-senior", "project-management-project-shepherd", "operations-manager", "product-manager", "product-sprint-prioritizer", "project-management-studio-producer", "specialized-chief-of-staff"],
     "workflow": {
       "description": "Le point d'avancement : lire les tâches dans l'outil de gestion de projet branché, les résumer, envoyer le résumé au titulaire par e-mail.",
-      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
-      "inputSchema": { "type": "object", "properties": { "sujet": { "type": "string" } }, "required": ["sujet"] },
+      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
+      "inputSchema": { "type": "object", "properties": { "sujet": { "type": "string" }, "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." } }, "required": ["sujet"] },
       "outputSchema": { "type": "object" },
       "graph": [
-        { "type": "mapping", "id": "taches-prepare", "mapConfig": "{\"application\":{\"const\":\"linear\"}}" },
+        { "type": "mapping", "id": "taches-prepare", "mapConfig": "{}" },
         { "type": "tool", "id": "taches", "toolId": "geste_gestion_projet__tickets" },
         {
           "type": "mapping",

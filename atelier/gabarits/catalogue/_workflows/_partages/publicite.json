@@ -4,11 +4,11 @@
     "specialistes": ["paid-media-ppc-strategist", "paid-media-auditor", "marketing-growth-hacker", "paid-media-programmatic-buyer", "paid-media-search-query-analyst", "paid-media-tracking-specialist"],
     "workflow": {
       "description": "Le tableau de la semaine : lire les résultats des campagnes des sept derniers jours dans la régie publicitaire branchée, les résumer, envoyer le résumé au titulaire par e-mail.",
-      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
-      "inputSchema": { "type": "object", "properties": { "sujet": { "type": "string" } }, "required": ["sujet"] },
+      "metadata": { "version": 3, "source": "MEGGA", "parLeTitulaire": true },
+      "inputSchema": { "type": "object", "properties": { "sujet": { "type": "string" }, "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." } }, "required": ["sujet"] },
       "outputSchema": { "type": "object" },
       "graph": [
-        { "type": "mapping", "id": "rapport-prepare", "mapConfig": "{\"application\":{\"const\":\"googleads\"}}" },
+        { "type": "mapping", "id": "rapport-prepare", "mapConfig": "{}" },
         { "type": "tool", "id": "rapport", "toolId": "geste_publicite__rapport" },
         {
           "type": "mapping",
@@ -30,11 +30,12 @@
     "specialistes": ["paid-media-ppc-strategist", "paid-media-auditor", "marketing-growth-hacker", "paid-media-programmatic-buyer"],
     "workflow": {
       "description": "L'alerte de budget : lire la dépense du mois et le budget quotidien des campagnes actives dans la régie publicitaire branchée, envoyer au titulaire par e-mail celles qui dépensent plus vite que leur budget ; aucune, rien n'est envoyé.",
-      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
+      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": {
         "type": "object",
         "properties": {
-          "sujet": { "type": "string" }
+          "sujet": { "type": "string" },
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
         "required": ["sujet"]
       },
@@ -43,7 +44,7 @@
         {
           "type": "mapping",
           "id": "budget-prepare",
-          "mapConfig": "{\"application\":{\"const\":\"googleads\"}}"
+          "mapConfig": "{}"
         },
         { "type": "tool", "id": "budget", "toolId": "geste_publicite__budget" },
         {

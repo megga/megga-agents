@@ -82,6 +82,7 @@ import * as parrainage from "./parrainage";
 import * as tiers from "./tiers";
 import * as validation from "./validation";
 import * as regles from "./regles";
+import * as defauts from "./defauts";
 import * as routines from "./routines";
 import * as routinesProposees from "./routines-proposees";
 import * as workflows from "./workflows";
@@ -1938,6 +1939,22 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  // ---------- L'application par défaut d'une famille (plan 29, lot S1) ----------
+
+  /** Les familles dont une application est branchée, avec celle qui sert par défaut et celles entre lesquelles choisir. */
+  async applicationsParDefaut() {
+    this.m.titulaire;
+    return { familles: defauts.lire(this.m) };
+  }
+
+  /** Le titulaire choisit l'application qui servira par défaut dans une famille. Les workflows déjà lancés gardent la leur. */
+  async choisirApplicationParDefaut(famille: string, application: string) {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return { familles: defauts.choisir(this.m, famille, application) };
+    });
+  }
+
   /** Retirer un serveur ; ses propositions en attente expirent. */
   /** Débrancher un serveur d'outils ; « acces » dit si l'éditeur a confirmé le retrait de l'accès donné à MEGGA (RFC 7009). */
   async retirerOutils(id: string): Promise<{ retire: true; acces?: "retire" | "non_confirme" }> {
@@ -2327,7 +2344,7 @@ export class Titulaire extends DurableObject<Env> {
     // Les agents du titulaire (lot A du multi-agents) : ce qu'il en a écrit, et l'image importée de chacun.
     // Leurs documents (lot D) : chacun avec où le télécharger (documents.exporter), jamais le fichier lui-même.
     // Ses workflows (plan 26, W0) : où ils en sont, jamais leur état chiffré.
-    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), routines: await routines.lister(this.m), routines_proposees: await routinesProposees.exporter(this.m), documents: await documents.exporter(this.m), reprises: reprise.exporter(this.m), workflows: workflows.exporter(this.m), etapes: trace.exporter(this.m) };
+    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), routines: await routines.lister(this.m), routines_proposees: await routinesProposees.exporter(this.m), documents: await documents.exporter(this.m), reprises: reprise.exporter(this.m), workflows: workflows.exporter(this.m), etapes: trace.exporter(this.m), applications_defaut: defauts.exporter(this.m) };
   }
 
   /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. Rejouable : une instance déjà vide l'est encore. */

@@ -80,7 +80,7 @@ const POINTS: { nom: string; specialiste: string; slug: string; entree?: Json; l
     nom: "point-paiements",
     specialiste: "finance-bookkeeper-controller",
     slug: "stripe",
-    lecture: { outil: "STRIPE_LIST_INVOICES", args: { status: "open", limit: 25 } },
+    lecture: { outil: "STRIPE_LIST_INVOICES", args: { status: "open", limit: 20 } },
     lu: "F-0042",
   },
   {
@@ -94,7 +94,7 @@ const POINTS: { nom: string; specialiste: string; slug: string; entree?: Json; l
     nom: "revue-pipeline",
     specialiste: "sales-pipeline-analyst",
     slug: "hubspot",
-    lecture: { outil: "HUBSPOT_LIST_DEALS", args: { limit: 25, properties: ["dealname", "amount", "dealstage", "closedate", "pipeline", "hs_lastmodifieddate"] } },
+    lecture: { outil: "HUBSPOT_LIST_DEALS", args: { limit: 20, properties: ["dealname", "amount", "dealstage", "closedate", "pipeline", "hs_lastmodifieddate"] } },
     // Le nom de l'affaire arrive pseudonymisé ([PERSONNE_1]) dans la consigne, comme tout nom lu ; le montant, tel quel.
     lu: "12000",
   },

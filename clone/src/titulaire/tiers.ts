@@ -8,7 +8,7 @@ import { cellulesDe, lectureDeclaree, nomTiers } from "../../commun/gestes";
 import { coupeReponseDe } from "../../commun/coupes";
 import { cheminControle, descriptionControlee, destinatairesDe, ECRITURES_CONTROLEES, ecritureControlee, ecritureLue, textesControles, type EcritureControlee } from "../../commun/ecritures";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
-import { CATALOGUE, CATALOGUE_ESSAI, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
+import { CATALOGUE, CATALOGUE_ESSAI, LOGO_DE, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
 import { actionPermise, adressesJumelles, adresseSure, APPLICATIONS_CLE, applicationCle, auPlancherDeclare, cleNormalisee, cleValide, modelePermis, type ApplicationCle, type ChampCle, type Cle } from "../../commun/applications";
 import { champRefuse } from "../../commun/odoo";
 import { APPLICATIONS_BOUTON, chercherApplication, demande, texteDeRecherche } from "../../commun/recherche-applications";
@@ -22,6 +22,7 @@ import { logoCopie } from "../../commun/logos";
 import { MARGE, nommeFournisseur, sansFournisseur } from "../../commun/fournisseur";
 import { motsDe } from "./documents";
 import { decoder, encoder } from "./sens";
+import { apresBranchement, apresRetrait, avantRetrait } from "./defauts";
 
 /** Le nom d'un outil tiers, tel que le modèle le voit : « t_<serveur>__<outil> », coupé par nomTiers (commun/gestes.ts). */
 const PREFIXE = "t_";
@@ -788,6 +789,7 @@ async function inscrire(m: Magasin, c: ServeurCatalogue, lue: { outils: OutilTie
   const e = await empreinte(gardes);
   m.sql("INSERT INTO serveurs (id, nom, url, etat, empreinte, outils, cree_le, maj_le, connexion_c) VALUES (?, ?, ?, 'actif', ?, '[]', ?, ?, ?)", c.id, c.nom, c.url, e, Date.now(), Date.now(), connexion);
   ecrireListe(m, c.id, "gardee", gardes, importantsDe(lue.outils, gardes));
+  apresBranchement(m);
   m.compter("tiers_branchements");
   if (ecart) m.compter("tiers_outils_ecart", ecart);
   await planifierVecteurs(m);
@@ -861,8 +863,10 @@ export async function retirer(m: Magasin, id: string): Promise<{ attente: number
     await reessayerRetraits(m);
     acces = await revoquerConnexion(m, l);
   }
+  avantRetrait(m, id);
   m.sql("DELETE FROM serveurs WHERE id = ?", id);
   m.sql("DELETE FROM serveur_outils WHERE serveur = ?", id);
+  apresRetrait(m);
   return { attente: enAttente(m, id), acces };
 }
 
@@ -2025,6 +2029,16 @@ export async function retourApplication(m: Magasin, etat: string, compte: string
 /** Une application à clé dans la table des serveurs : « k-<application> ». */
 const CLE = "k-";
 export const estCle = (id: string) => id.startsWith(CLE);
+
+/**
+ * Les noms courts d'un service branché : un serveur du catalogue de MEGGA par son identifiant et par son nom court chez le
+ * fournisseur de connexions (calcom, cal) ; une application de ce fournisseur (« c-<nom> ») ou une application à clé
+ * (« k-<nom> ») par son nom.
+ */
+export const nomsDe = (service: string): string[] => (estComposio(service) || estCle(service) ? [service.slice(2)] : [service, ...(LOGO_DE[service] ? [LOGO_DE[service]] : [])]);
+
+/** Un service tombe-t-il dans ces applications ? */
+export const servicePermis = (service: string, applications: readonly string[]) => nomsDe(service).some((n) => applications.includes(n));
 
 /**
  * Les applications à clé ouvertes à ce titulaire ? « ferme » (sans réglage), « essai » (les seuls titulaires de

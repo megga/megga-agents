@@ -105,14 +105,15 @@
     ],
     "workflow": {
       "description": "Trier un ticket : lire le ticket donné (son dépôt et son numéro, tels que le titulaire les a écrits) dans l'outil de développement branché, en tirer le type, la gravité, la partie touchée, un doublon probable et ce qui manque pour le reproduire, envoyer le tri au titulaire par e-mail.",
-      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
+      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": {
         "type": "object",
         "properties": {
           "proprietaire": { "type": "string" },
           "depot": { "type": "string" },
           "ticket": { "type": "string" },
-          "sujet": { "type": "string" }
+          "sujet": { "type": "string" },
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
         "required": ["proprietaire", "depot", "ticket", "sujet"]
       },
@@ -121,7 +122,7 @@
         {
           "type": "mapping",
           "id": "lecture-prepare",
-          "mapConfig": "{\"application\":{\"const\":\"github\"},\"proprietaire\":{\"initData\":true,\"path\":\"proprietaire\"},\"depot\":{\"initData\":true,\"path\":\"depot\"},\"ticket\":{\"initData\":true,\"path\":\"ticket\"}}"
+          "mapConfig": "{\"proprietaire\":{\"initData\":true,\"path\":\"proprietaire\"},\"depot\":{\"initData\":true,\"path\":\"depot\"},\"ticket\":{\"initData\":true,\"path\":\"ticket\"}}"
         },
         { "type": "tool", "id": "lecture", "toolId": "geste_developpement__lire_ticket" },
         {
@@ -245,14 +246,15 @@
     ],
     "workflow": {
       "description": "Commenter un ticket : lire le ticket donné (son dépôt et son numéro, tels que le titulaire les a écrits) dans l'outil de développement branché, rédiger un commentaire d'après lui et ce que le titulaire veut y dire, proposer au titulaire de le publier sur ce ticket.",
-      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
+      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": {
         "type": "object",
         "properties": {
           "proprietaire": { "type": "string" },
           "depot": { "type": "string" },
           "ticket": { "type": "string" },
-          "message": { "type": "string" }
+          "message": { "type": "string" },
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
         "required": ["proprietaire", "depot", "ticket"]
       },
@@ -261,7 +263,7 @@
         {
           "type": "mapping",
           "id": "lecture-prepare",
-          "mapConfig": "{\"application\":{\"const\":\"github\"},\"proprietaire\":{\"initData\":true,\"path\":\"proprietaire\"},\"depot\":{\"initData\":true,\"path\":\"depot\"},\"ticket\":{\"initData\":true,\"path\":\"ticket\"}}"
+          "mapConfig": "{\"proprietaire\":{\"initData\":true,\"path\":\"proprietaire\"},\"depot\":{\"initData\":true,\"path\":\"depot\"},\"ticket\":{\"initData\":true,\"path\":\"ticket\"}}"
         },
         { "type": "tool", "id": "lecture", "toolId": "geste_developpement__lire_ticket" },
         {
@@ -385,14 +387,15 @@
     ],
     "workflow": {
       "description": "Résumer une demande de fusion : lire la demande de fusion donnée (son dépôt et son numéro, tels que le titulaire les a écrits) dans l'outil de développement branché, sans son code ni ses fichiers, en tirer ce qu'elle change, son état et sa taille, envoyer le résumé au titulaire par e-mail.",
-      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
+      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": {
         "type": "object",
         "properties": {
           "proprietaire": { "type": "string" },
           "depot": { "type": "string" },
           "numero": { "type": "string" },
-          "sujet": { "type": "string" }
+          "sujet": { "type": "string" },
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
         "required": ["proprietaire", "depot", "numero", "sujet"]
       },
@@ -401,7 +404,7 @@
         {
           "type": "mapping",
           "id": "lecture-prepare",
-          "mapConfig": "{\"application\":{\"const\":\"github\"},\"proprietaire\":{\"initData\":true,\"path\":\"proprietaire\"},\"depot\":{\"initData\":true,\"path\":\"depot\"},\"numero\":{\"initData\":true,\"path\":\"numero\"}}"
+          "mapConfig": "{\"proprietaire\":{\"initData\":true,\"path\":\"proprietaire\"},\"depot\":{\"initData\":true,\"path\":\"depot\"},\"numero\":{\"initData\":true,\"path\":\"numero\"}}"
         },
         { "type": "tool", "id": "lecture", "toolId": "geste_developpement__lire_pr" },
         {
