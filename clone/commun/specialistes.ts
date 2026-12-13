@@ -138,10 +138,16 @@ export function specialiste(d: Definition, id: unknown): Specialiste | null {
   return typeof id === "string" ? (d.specialistes.find((s) => s.id === id) ?? null) : null;
 }
 
+/** Les textes des garde-fous d'un spécialiste, dans l'ordre de son en-tête ; aucun s'il n'en a pas. null s'il est inconnu. */
+export function gardeFousDe(d: Definition, id: unknown): string[] | null {
+  const s = specialiste(d, id);
+  return s ? s.garde_fous.map((g) => d.garde_fous[g]) : null;
+}
+
 /** Le gabarit d'un spécialiste : ses garde-fous, dans l'ordre de son en-tête, puis son rôle. null s'il est inconnu. */
 export function gabarit(d: Definition, id: unknown): string | null {
   const s = specialiste(d, id);
-  return s ? [...s.garde_fous.map((g) => d.garde_fous[g]), s.role].join("\n\n") : null;
+  return s ? [...(gardeFousDe(d, id) as string[]), s.role].join("\n\n") : null;
 }
 
 /** Les noms courts des applications des familles d'un spécialiste, sans doublon ; aucune s'il est inconnu. */
