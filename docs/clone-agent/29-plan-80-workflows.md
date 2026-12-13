@@ -475,7 +475,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] E, les 44 existants enrichis (PR 500 ; sept variantes sorties, bloc E)
 - [x] S2a, les tables par application (PR 504 ; APPLICATIONS_CLE reste en code jusqu'à S2e)
 - [x] S2b, les formes d'identifiants (PR 509 ; fichiers_google et pages_facebook sortis)
-- [x] S2c, les comportements (PR à venir)
+- [x] S2c, les comportements (PR 512 ; APPLICATIONS_CLE au lot S2e)
 - [ ] S2d, l'empreinte des gestes
 - [ ] S2e, les applications à clé dans leur fichier
 - [ ] S3, les essais en invariants
