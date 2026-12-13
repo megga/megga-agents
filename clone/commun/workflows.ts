@@ -991,7 +991,7 @@ function entreesPartagees(contenu: unknown): { nom: string; specialistes: string
 const copieSous = (nom: string, w: Record<string, unknown>, s: string): Graphe =>
   structuredClone({ ...w, id: `${s}.${nom}`, metadata: { specialiste: s, ...(w.metadata as object) } }) as unknown as Graphe;
 
-/** Les workflows partagés recopiés sous chacun de leurs spécialistes, sans les vérifier (charger le fait). */
+/** Les workflows partagés recopiés sous chacun de leurs spécialistes, sans les vérifier : pour les essais, charger ne s'en sert pas. */
 export function deplier(contenu: unknown): Record<string, Graphe[]> {
   const parSpecialiste: Record<string, Graphe[]> = Object.create(null);
   for (const x of entreesPartagees(contenu)) for (const s of x.specialistes) (parSpecialiste[s] ??= []).push(copieSous(x.nom, x.workflow, s));
@@ -1053,6 +1053,11 @@ class CopieAFaire {
  */
 export class Catalogue extends Map<string, Graphe> {
   #aFaire = 0;
+
+  /** Toujours vide au départ : le constructeur de Map appellerait set avant que #aFaire existe. */
+  constructor() {
+    super();
+  }
 
   /** Les copies pas encore faites. */
   get aFaire(): number {
@@ -1142,13 +1147,15 @@ export function charger(fichiers: Record<string, unknown>, partages: unknown = [
   for (const x of entreesPartagees(partages)) {
     for (const s of x.specialistes) if (!specialiste(definition(), s)) throw new WorkflowInvalide(`${s} : spécialiste inconnu`);
     const [premier, ...autres] = x.specialistes;
-    const g = verifier(copieSous(x.nom, x.workflow, premier));
+    // Le modèle des copies, cloné une fois : une entrée importée modifiée plus tard ne change aucune copie à faire.
+    const modele = structuredClone(x.workflow);
+    const g = verifier(copieSous(x.nom, modele, premier));
     libre(g.id);
     tous.set(g.id, g);
     for (const s of autres) {
       const id = `${s}.${x.nom}`;
       libre(id);
-      tous.attendre(id, new CopieAFaire(x.nom, x.workflow, s));
+      tous.attendre(id, new CopieAFaire(x.nom, modele, s));
     }
   }
   return tous;

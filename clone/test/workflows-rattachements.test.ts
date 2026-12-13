@@ -1,7 +1,7 @@
 // Les rattachements du 13.12.2026 : des spécialistes du catalogue ajoutés aux workflows partagés déjà livrés
 // (_workflows/_partages/<famille>.json), sans nouveau workflow ni changement d'un graphe. Chaque ajout est en fin de liste : la copie
 // que le clone lance (celle du premier spécialiste) ne change pas, et aucun spécialiste n'est retiré (commun/workflows.ts,
-// deplier). Chaque spécialiste rattaché a, pour chaque geste du workflow, une application du geste parmi celles de ses
+// entreesPartagees). Chaque spécialiste rattaché a, pour chaque geste du workflow, une application du geste parmi celles de ses
 // familles (_familles.yaml) : sans elle, son agent ne se verrait jamais offrir le workflow (workflows.ts, dansLesDroits).
 // Onze de ces liens seulement changent ce qu'un agent se voit offrir (rediger-document, repondre-prospect,
 // saisir-facture-fournisseur) : les 77 autres portent sur des workflows que le titulaire seul lance (parLeTitulaire), dont la

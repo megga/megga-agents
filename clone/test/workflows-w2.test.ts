@@ -135,7 +135,7 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
 
   it("la copie lancée par le clone est celle du premier spécialiste de chaque entrée, et elle ne change pas", () => {
     // Fixée : le clone lance cette copie. La déplacer ne change que ses nouveaux lancements ; retirer un spécialiste d'une entrée
-    // fait échouer les workflows en pause de sa copie (commun/workflows.ts, deplier).
+    // fait échouer les workflows en pause de sa copie (commun/workflows.ts, entreesPartagees).
     expect(Object.fromEntries((PARTAGES as Json[]).map((x) => [x.nom, x.specialistes[0]]))).toEqual({
       [FIXER]: "specialized-chief-of-staff",
       [PREPARER]: "specialized-chief-of-staff",
