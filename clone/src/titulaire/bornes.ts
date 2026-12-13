@@ -111,6 +111,13 @@ export const EXTENSIONS = new Set(
     .split(" "),
 );
 
+/**
+ * Des extensions de fichiers courantes qui sont aussi des domaines de premier niveau (« README.md », « setup.py »,
+ * « main.rs », « archive.zip », « video.mov », « Main.java ») : pour hoteEcrit seulement, un tel « domaine » écrit sans
+ * protocole ni « www. » est un nom de fichier. Les autres lectures le gardent comme un lien (EXTENSIONS).
+ */
+const FICHIERS_DOMAINES = new Set(["md", "py", "rs", "zip", "mov", "java"]);
+
 /** Tout en chinois, japonais ou coréen. */
 const TOUT_ASIATIQUE = /^[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}]+$/u;
 
@@ -641,9 +648,10 @@ export function liens(texte: string, hotesSeuls = false): string[] {
  * Les liens d'un texte (voir liens) ; avec les destinations, aussi, pour chaque lien qui n'est qu'une destination, les
  * liens entiers qui la contiennent, sous leur forme comparée (null quand l'un d'eux n'est pas lisible). `domainesNus` (avec
  * hotesSeuls) : aussi les domaines seuls de deux niveaux (DOMAINE_NU) et les adresses IPv4 seules (IP_SEULE), pour une
- * écriture contrôlée seulement.
+ * écriture contrôlée seulement. `surUneLigne` (pour hoteEcrit seulement) : sans la troisième lecture (parcours), qui
+ * recolle par-dessus une tabulation ou une fin de ligne, et sans nom de fichier courant écrit seul (FICHIERS_DOMAINES).
  */
-function lecture(texte: string, hotesSeuls: boolean, avecDestinations: boolean, domainesNus = false): { liens: string[]; dans: Map<string, (string | null)[]> } {
+function lecture(texte: string, hotesSeuls: boolean, avecDestinations: boolean, domainesNus = false, surUneLigne = false): { liens: string[]; dans: Map<string, (string | null)[]> } {
   // Chaque lien n'est lu qu'une fois par le parseur : un texte qui répète un même lien ne le fait pas relire.
   const memoire = new Map<string, boolean>();
   const atteint = (lien: string) => {
@@ -665,7 +673,7 @@ function lecture(texte: string, hotesSeuls: boolean, avecDestinations: boolean, 
       // (« 我们去北京。你好。我爱你 », 我爱你 est un domaine) : il faut un chemin pour en faire un lien.
       .filter((x) => !seconde || !x.replace(/\.$/, "").split(".").every((e) => TOUT_ASIATIQUE.test(e))),
     ...(hotesSeuls && domainesNus ? [...t.matchAll(IP_SEULE)].map((x) => x[0]) : []),
-  ].filter(pasUnFichier);
+  ].filter((x) => pasUnFichier(x) && (!surUneLigne || /^(?:https?:|www\.)/i.test(x) || !FICHIERS_DOMAINES.has(premierNiveau(x))));
   const premiere = lisible(texte);
   // La seconde lecture ne garde un hôte qui finit en chinois, japonais ou coréen que sur un vrai domaine en ces écritures :
   // sans quoi « 資料は明日。詳細/日程 » deviendrait un lien.
@@ -683,7 +691,7 @@ function lecture(texte: string, hotesSeuls: boolean, avecDestinations: boolean, 
   const destinees: Destinee[] = [];
   const vus = [
     ...[...textes].flatMap((t) => lire(t, false)), ...seconde,
-    ...[...parcourus].flatMap((t) => parcours(t, atteint, avecDestinations ? destinees : undefined)),
+    ...(surUneLigne ? [] : [...parcourus].flatMap((t) => parcours(t, atteint, avecDestinations ? destinees : undefined))),
   ];
   const formes = new Set([...new Set(vus)].map(formeLien).filter((x): x is string => !!x));
   const dans = new Map<string, (string | null)[]>();
@@ -766,6 +774,21 @@ export function liensNonEcrits(texte: string, ecrits: readonly string[], avecCou
   const permis = new Set(ecrits.flatMap((t) => lecture(t, true, false, true).liens));
   const ecrites = new Set(adresses.length ? ecrits.flatMap(courriels) : []);
   return [...l.filter((x) => !permis.has(x) && !dans.get(x)?.every((e) => e !== null && permis.has(e))), ...adresses.filter((x) => !ecrites.has(x))];
+}
+
+/**
+ * L'hôte d'une adresse est-il écrit dans ces textes (26.8, l'adresse d'un site dans la carte de connexion) ? Parmi les hôtes
+ * de leurs liens, lus comme liensNonEcrits les lit (un domaine seul de deux niveaux compris), sous la forme comparée de
+ * formeLien (en minuscules, « www. » ôté) ; le chemin ne compte pas. Seulement les liens tels qu'écrits sur une ligne :
+ * rien n'est recollé par-dessus une tabulation ou une fin de ligne (« https://exemple.fr.\nBest » n'écrit pas
+ * exemple.fr.best), et un nom de fichier courant écrit seul (« README.md ») n'est pas un site (seconde relecture du
+ * 13.12.2026). Le lecteur des fuites, plus large, reste celui de liensNonEcrits et de liensInconnus. Pure.
+ */
+export function hoteEcrit(adresse: string, ecrits: readonly string[]): boolean {
+  const f = formeLien(adresse.trim());
+  if (!f) return false;
+  const h = hoteDe(f);
+  return ecrits.some((t) => lecture(t, true, false, true, true).liens.some((x) => hoteDe(x) === h));
 }
 
 /**

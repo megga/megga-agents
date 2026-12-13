@@ -1,3 +1,4 @@
+import { format } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as accord } from "@/app/api/clone/outils/accord/route";
 import { POST as rappel } from "@/app/api/clone/accord/route";
@@ -10,6 +11,7 @@ import { cartesConnexion, serveur } from "@/lib/clone-outils";
 import type { Base } from "@/lib/donnees/base";
 import { baseSqlite } from "@/lib/donnees/sqlite";
 import { TC } from "@/lib/textes-clone";
+import { baseVide, moteurParDefaut } from "./moteurs";
 
 // Les applications à clé côté console (sous-lot 26.8) : les champs que le clone décrit, leur forme vérifiée avant l'envoi,
 // le genre de chaque refus, la page d'accord de WordPress et de WooCommerce, son retour et le rappel de WooCommerce. La porte
@@ -24,7 +26,8 @@ vi.mock("@/lib/clone-session", () => ({
 vi.mock("@/lib/base", () => ({ pret: async () => etat.db, donnees: () => etat.db }));
 
 type Reponse = { statut: number; corps: unknown };
-const porte = { appels: [] as { chemin: string; corps?: unknown; jeton?: string }[], reponses: {} as Record<string, Reponse> };
+/** Une réponse de la porte, fixe ou tirée du corps reçu (une panne qui le répète, un réseau qui tombe). */
+const porte = { appels: [] as { chemin: string; corps?: unknown; jeton?: string }[], reponses: {} as Record<string, Reponse | ((corps: unknown) => Reponse)> };
 
 beforeEach(async () => {
   oublierSessions();
@@ -42,8 +45,10 @@ beforeEach(async () => {
     vi.fn(async (url: string, init: RequestInit) => {
       const u = new URL(url);
       if (u.pathname === "/interne/session") return Response.json({ jeton: "session-porte" });
-      porte.appels.push({ chemin: u.pathname, corps: init.body ? JSON.parse(String(init.body)) : undefined });
-      const r = porte.reponses[u.pathname] ?? { statut: 201, corps: {} };
+      const corps: unknown = init.body ? JSON.parse(String(init.body)) : undefined;
+      porte.appels.push({ chemin: u.pathname, corps });
+      const x = porte.reponses[u.pathname];
+      const r = (typeof x === "function" ? x(corps) : x) ?? { statut: 201, corps: {} };
       return Response.json(r.corps, { status: r.statut });
     }),
   );
@@ -61,6 +66,39 @@ const ecrit = (chemin: string, corps: unknown, cookie?: string) =>
     headers: { "content-type": "application/json", origin: "https://app.megga.ai", ...(cookie ? { cookie } : {}) },
     body: JSON.stringify(corps),
   });
+
+/** Une écriture à l'origine donnée (aucune : sans l'en-tête). */
+const depuis = (chemin: string, corps: unknown, origine: string | undefined, cookie?: string) =>
+  new Request(`https://app.megga.ai${chemin}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(origine ? { origin: origine } : {}), ...(cookie ? { cookie } : {}) },
+    body: JSON.stringify(corps),
+  });
+/** Ce qu'une écriture du logiciel refuse : un autre site, un faux sous-domaine, http, une page isolée (« null »), aucune origine. */
+const HORS_ORIGINE = ["https://ailleurs.ch", "https://app.megga.ai.ailleurs.ch", "http://app.megga.ai", "null", undefined];
+
+/** Le rappel tel que la boutique l'envoie : un JSON, sa longueur annoncée (content-length). */
+const appel = (q: string, corps: unknown, entetes: Record<string, string> = {}) => {
+  const texte = typeof corps === "string" ? corps : JSON.stringify(corps);
+  return rappel(
+    new Request(`https://app.megga.ai/api/clone/accord${q}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "content-length": String(new TextEncoder().encode(texte).byteLength), ...entetes },
+      body: texte,
+    }),
+  );
+};
+
+/**
+ * La base du moteur des essais à la place de celle en mémoire : SQLite, ou Postgres au second passage de l'intégration
+ * continue (CONSOLE_ESSAI_MOTEUR), où des transactions simultanées passent par des connexions différentes.
+ */
+async function surLeMoteur(): Promise<Base> {
+  await etat.db.fermer();
+  etat.db = await baseVide(moteurParDefaut());
+  await creerTableAccordCle(etat.db);
+  return etat.db;
+}
 
 const WORDPRESS: ChampCle[] = [
   { nom: "website_url", secret: false, sorte: "adresse" },
@@ -279,22 +317,26 @@ describe("la page d'accord", () => {
     // Une fois seulement.
     expect(await prendreAccord(etat.db, ETAT)).toBeNull();
   });
+
+  it("hors de la console ou sans session : 403 ou 401, rien au clone ni noté, aucun témoin", async () => {
+    porte.reponses["/applications/accord"] = { statut: 201, corps: { url: `https://boutique.ch/wc-auth/v1/authorize?app_name=MEGGA&user_id=${ETAT}`, etat: ETAT } };
+    const corps = { application: "woocommerce", adresse: "boutique.ch", depuis: "conversation" };
+    for (const origine of HORS_ORIGINE) {
+      const r = await accord(depuis("/api/clone/outils/accord", corps, origine));
+      expect([origine, r.status, r.headers.get("set-cookie")]).toEqual([origine, 403, null]);
+    }
+    etat.titulaire = null;
+    const r = await accord(depuis("/api/clone/outils/accord", corps, "https://app.megga.ai"));
+    expect([r.status, r.headers.get("set-cookie")]).toEqual([401, null]);
+    // Ni la session de la porte demandée, ni la page d'accord, ni l'état noté pour un rappel.
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await prendreAccord(etat.db, ETAT)).toBeNull();
+  });
 });
 
 describe("le rappel de WooCommerce", () => {
   const ETAT = "w".repeat(40);
-  /** Un rappel tel que la boutique l'envoie : un JSON, sa longueur annoncée (content-length). */
-  const appel = (q: string, corps: unknown, entetes: Record<string, string> = {}) => {
-    const texte = typeof corps === "string" ? corps : JSON.stringify(corps);
-    return rappel(
-      new Request(`https://app.megga.ai/api/clone/accord${q}`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "content-length": String(new TextEncoder().encode(texte).byteLength), ...entetes },
-        body: texte,
-      }),
-    );
-  };
-  const CLE = { key_id: 7, user_id: ETAT, consumer_key: `ck_${HEX}`, consumer_secret: `cs_${HEX}`, key_permissions: "read_write" };
+  const CLE ={ key_id: 7, user_id: ETAT, consumer_key: `ck_${HEX}`, consumer_secret: `cs_${HEX}`, key_permissions: "read_write" };
   beforeEach(() => {
     porte.reponses["/applications/accord/retour"] = { statut: 201, corps: { attente: true } };
   });
@@ -359,6 +401,17 @@ describe("le rappel de WooCommerce", () => {
     expect(ecrit).not.toContain(HEX);
     expect(ecrit).not.toContain(ETAT);
   });
+
+  it("deux rappels simultanés sur le même état : une seule clé au clone, l'autre refusé", async () => {
+    await surLeMoteur();
+    await noterAccord(etat.db, ETAT, "t_essai");
+    // La vraie clé de la boutique et une autre, envoyée en même temps par qui connaîtrait l'état.
+    const AUTRE = "fedcba9876543210fedcba9876543210fedcba98";
+    const [a, b] = await Promise.all([appel(`?etat=${ETAT}`, CLE), appel(`?etat=${ETAT}`, { ...CLE, consumer_key: `ck_${AUTRE}`, consumer_secret: `cs_${AUTRE}` })]);
+    expect([a.status, b.status].sort()).toEqual([200, 400]);
+    const prise = a.status === 200 ? HEX : AUTRE;
+    expect(porte.appels).toEqual([{ chemin: "/applications/accord/retour", corps: { etat: ETAT, consumer_key: `ck_${prise}`, consumer_secret: `cs_${prise}` } }]);
+  });
 });
 
 describe("les états de la page d'accord, côté console", () => {
@@ -381,6 +434,14 @@ describe("les états de la page d'accord, côté console", () => {
     await abandonnerAccord(etat.db, A, "t_essai");
     expect(await lignes()).toBe(1);
     await abandonnerAccord(etat.db, A, "t_autre");
+    expect(await lignes()).toBe(0);
+  });
+
+  it("trois prises simultanées du même état : une seule rend le titulaire", async () => {
+    const b = await surLeMoteur();
+    await noterAccord(b, A, "t_essai");
+    const prises = await Promise.all([prendreAccord(b, A), prendreAccord(b, A), prendreAccord(b, A)]);
+    expect(prises.filter((p) => p !== null)).toEqual(["t_essai"]);
     expect(await lignes()).toBe(0);
   });
 });
@@ -479,6 +540,88 @@ describe("le retour d'une page d'accord", () => {
     await noterAccord(etat.db, ETAT, "t_essai");
     await retourAccord(ecrit("/api/clone/outils/accord/retour", { application: "woocommerce", etat: ETAT, refus: true }));
     expect(await prendreAccord(etat.db, ETAT)).toBeNull();
+  });
+
+  it("hors de la console ou sans session : 403 ou 401, rien au clone, l'état de WooCommerce gardé, aucun témoin", async () => {
+    await noterAccord(etat.db, ETAT, "t_essai");
+    const corps = [
+      { application: "wordpress", etat: ETAT, site_url: "https://monsite.ch", user_login: "camille", password: "abcdEFGH1234ijklMNOP5678" },
+      { application: "woocommerce", etat: ETAT, confirme: true },
+      { application: "woocommerce", etat: ETAT, refus: true },
+    ];
+    const cookie = "clone-retour-outils=conversation.k-woocommerce";
+    for (const c of corps) {
+      for (const origine of HORS_ORIGINE) {
+        const r = await retourAccord(depuis("/api/clone/outils/accord/retour", c, origine, cookie));
+        expect([origine, r.status, r.headers.get("set-cookie")]).toEqual([origine, 403, null]);
+      }
+    }
+    etat.titulaire = null;
+    for (const c of corps) {
+      const r = await retourAccord(depuis("/api/clone/outils/accord/retour", c, "https://app.megga.ai", cookie));
+      expect([r.status, r.headers.get("set-cookie")]).toEqual([401, null]);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    // Le refus d'un autre n'a pas effacé la ligne : le rappel de la boutique la trouve encore.
+    expect(await prendreAccord(etat.db, ETAT)).toBe("t_essai");
+  });
+
+  it("deux retours simultanés : chacun va au clone, seul juge de l'état ; la console rend l'issue de chacun", async () => {
+    // Le clone prend l'état au premier retour : le second ne le trouve plus.
+    let pris = false;
+    porte.reponses["/applications/accord/retour"] = () => (pris ? { statut: 400, corps: { erreur: "état inconnu" } } : ((pris = true), { statut: 201, corps: { outils: 3 } }));
+    const corps = { application: "wordpress", etat: ETAT, site_url: "https://monsite.ch", user_login: "camille", password: "abcdEFGH1234ijklMNOP5678" };
+    const issues = await Promise.all([1, 2].map(async () => (await retourAccord(ecrit("/api/clone/outils/accord/retour", corps))).json()));
+    expect(porte.appels.map((a) => a.chemin)).toEqual(["/applications/accord/retour", "/applications/accord/retour"]);
+    expect(issues).toEqual(
+      expect.arrayContaining([
+        { vers: "/clone/reglages/applications?outils=branche&service=k-wordpress" },
+        { vers: "/clone/reglages/applications?outils=erreur&service=k-wordpress", service: "k-wordpress", avis: null },
+      ]),
+    );
+  });
+});
+
+describe("rien de secret au journal", () => {
+  const ETAT = "j".repeat(40);
+  const MOT_DE_PASSE = "abcdEFGH1234ijklMNOP5678";
+  const CLE_API = "jeton-secret-des-essais-987";
+  /** Tout ce que la console écrirait au journal pendant l'essai, mis en forme comme console le ferait. */
+  const journal = () => {
+    const espions = (["log", "info", "warn", "error", "debug"] as const).map((n) => vi.spyOn(console, n).mockImplementation(() => {}));
+    return () => espions.flatMap((e) => e.mock.calls.map((a) => format(...a))).join("\n");
+  };
+  const REUSSITES: Record<string, Reponse> = {
+    "/applications/cle": { statut: 201, corps: { outils: 3 } },
+    "/applications/accord": { statut: 201, corps: { url: `https://boutique.ch/wc-auth/v1/authorize?app_name=MEGGA&user_id=${ETAT}`, etat: ETAT } },
+    "/applications/accord/retour": { statut: 201, corps: { attente: true } },
+  };
+  /** La porte qui refuse en répétant tout ce qu'elle a reçu ; le réseau qui tombe, le corps dans son message. */
+  const repete = (c: unknown): Reponse => ({ statut: 502, corps: { erreur: `application : injoignable ${JSON.stringify(c)}` } });
+  const tombe = (c: unknown): Reponse => {
+    throw new TypeError(`fetch failed ${JSON.stringify(c)}`);
+  };
+
+  it("clé, page d'accord, rappel, retour : ni la clé, ni l'état, ni le secret client, ni le mot de passe, même quand la porte les répète", async () => {
+    const lire = journal();
+    for (const issue of [undefined, repete, tombe]) {
+      for (const chemin of Object.keys(REUSSITES)) porte.reponses[chemin] = issue ?? REUSSITES[chemin];
+      await cle(ecrit("/api/clone/outils/cle", { application: "deepl", cle: { key: CLE_API } }));
+      await accord(ecrit("/api/clone/outils/accord", { application: "woocommerce", adresse: "boutique.ch" }));
+      await noterAccord(etat.db, ETAT, "t_essai");
+      await appel(`?etat=${ETAT}`, { key_id: 7, user_id: ETAT, consumer_key: `ck_${HEX}`, consumer_secret: `cs_${HEX}`, key_permissions: "read_write" });
+      await retourAccord(ecrit("/api/clone/outils/accord/retour", { application: "wordpress", etat: ETAT, site_url: "https://monsite.ch", user_login: "camille", password: MOT_DE_PASSE }));
+      await retourAccord(ecrit("/api/clone/outils/accord/retour", { application: "woocommerce", etat: ETAT, confirme: true }));
+    }
+    // Les secrets sont bien partis au clone…
+    const envoye = JSON.stringify(porte.appels);
+    for (const secret of [CLE_API, MOT_DE_PASSE, ETAT, `cs_${HEX}`]) expect(envoye).toContain(secret);
+    // …et les pannes bien journalisées, par leur statut seul.
+    const texte = lire();
+    for (const ligne of [/^clé d'une application : 50[23]$/m, /^page d'accord : 50[23]$/m, /^rappel d'une page d'accord : 50[23]$/m, /^retour d'une page d'accord : 50[23]$/m]) {
+      expect(texte).toMatch(ligne);
+    }
+    for (const secret of [CLE_API, MOT_DE_PASSE, ETAT, HEX]) expect(texte).not.toContain(secret);
   });
 });
 

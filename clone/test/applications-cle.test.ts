@@ -369,6 +369,105 @@ describe("le Worker d'applications", () => {
     }
     expect((await journal()).some((x) => x.hote === "api.notion.com")).toBe(false);
   });
+
+  it("refuse un identifiant piégé en camelCase (Clockify : workspaceId, projectId, et chaque élément d'une liste …Ids)", async () => {
+    const CLOCKIFY = { secret_text: "CleEssaiClockify1" };
+    const faire = (action: string, args: Json) => worker().executer({ application: "clockify", action, cle: CLOCKIFY, arguments: args });
+    for (const piege of ["../../../user", "a?b=1", "a#b", "a/b"]) {
+      for (const action of ["clockify_get_project", "clockify_delete_project"]) {
+        expect(await faire(action, { workspaceId: "ESPACE_ESSAI_CLOCKIFY", projectId: piege }), `${action} ${piege}`).toEqual({ texte: "champ projectId : identifiant invalide", erreur: true });
+        expect(await faire(action, { workspaceId: piege, projectId: "p1" }), `${action} ${piege}`).toEqual({ texte: "champ workspaceId : identifiant invalide", erreur: true });
+      }
+      // timeEntryIds part dans le corps du POST, pas dans le chemin : l'essai montre que la règle des listes se déclenche.
+      expect(await faire("clockify_get_time_entries_by_ids", { workspaceId: "ESPACE_ESSAI_CLOCKIFY", timeEntryIds: ["e1", piege] }), piege).toEqual({ texte: "champ timeEntryIds : identifiant invalide", erreur: true });
+    }
+    expect((await journal()).some((x) => x.hote === "api.clockify.me")).toBe(false);
+    // Un identifiant ordinaire passe : la requête arrive chez l'éditeur, au chemin attendu.
+    await faire("clockify_get_project", { workspaceId: "ESPACE_ESSAI_CLOCKIFY", projectId: "5e7f9a0b1c2d3e4f5a6b7c8d" });
+    expect((await journal()).map((x) => `${x.hote}${x.chemin}`)).toContain("api.clockify.me/api/v1/workspaces/ESPACE_ESSAI_CLOCKIFY/projects/5e7f9a0b1c2d3e4f5a6b7c8d");
+  });
+
+  it("un identifiant n'est ni un tableau, ni un objet, ni un booléen, quel que soit le type du champ ; un nombre déclaré reçu en texte est relu (relecture du 13.12.2026)", async () => {
+    const CLOCKIFY = { secret_text: "CleEssaiClockify1" };
+    const clockify = (action: string, args: Json) => worker().executer({ application: "clockify", action, cle: CLOCKIFY, arguments: args });
+    // Un tableau d'un seul texte deviendrait ce texte dans le gabarit du chemin (« /projects/../../../user ») ; un objet ou un
+    // booléen, « [object Object] » ou « true ».
+    for (const piege of [["../../../user"], { id: "p1" }, true]) {
+      expect(await clockify("clockify_get_project", { workspaceId: "ESPACE_ESSAI_CLOCKIFY", projectId: piege }), JSON.stringify(piege)).toEqual({ texte: "champ projectId : identifiant invalide", erreur: true });
+      expect(await clockify("clockify_get_project", { workspaceId: piege, projectId: "p1" }), JSON.stringify(piege)).toEqual({ texte: "champ workspaceId : identifiant invalide", erreur: true });
+    }
+    // Dans une liste : seulement des textes ou des nombres qui sont des identifiants, ni tableau imbriqué ni objet.
+    for (const piege of [[["../../../user"]], [{ id: "e1" }], ["e1", null]])
+      expect(await clockify("clockify_get_time_entries_by_ids", { workspaceId: "ESPACE_ESSAI_CLOCKIFY", timeEntryIds: piege }), JSON.stringify(piege)).toEqual({ texte: "champ timeEntryIds : identifiant invalide", erreur: true });
+    expect((await journal()).some((x) => x.hote === "api.clockify.me")).toBe(false);
+
+    // Brevo déclare template_id en nombre et le colle tel quel dans le chemin : en texte, « 1/../../../contacts/lists/5 »
+    // enverrait DELETE /v3/contacts/lists/5. Refusé, rien n'arrive chez l'éditeur.
+    const BREVO = { secret_text: "xkeysib-cle-essai-brevo1" };
+    const brevo = (action: string, args: Json) => worker().executer({ application: "brevo", action, cle: BREVO, arguments: args });
+    // Un nombre n'est un identifiant qu'entier sûr, positif ou nul : « 1e-7 », « 5e-324 » et « -5 » ont aussi la forme
+    // d'un identifiant une fois écrits, et 2^53 n'est plus exact en JSON (seconde relecture du 13.12.2026).
+    for (const template_id of ["1/../../../contacts/lists/5", 1.5, [42], 1e-7, 5e-324, -5, 2 ** 53])
+      expect(await brevo("delete_email_template", { template_id }), JSON.stringify(template_id)).toEqual({ texte: "champ template_id : identifiant invalide", erreur: true });
+    expect((await journal()).some((x) => x.hote === "api.brevo.com")).toBe(false);
+    // Un nombre ordinaire passe, au chemin attendu.
+    await brevo("delete_email_template", { template_id: 42 });
+    expect((await journal()).filter((x) => x.hote === "api.brevo.com").map((x) => `${x.methode} ${x.chemin}`)).toEqual(["DELETE /v3/smtp/templates/42"]);
+
+    // Close : un leadId vide veut dire « un nouveau lead ». Le champ facultatif vide ne part pas ; vide et requis, il est refusé.
+    await viderJournal();
+    const CLOSE = { secret_text: "api_EssaiId1.CleEssaiClose1" };
+    const r = await worker().executer({ application: "close", action: "create_contact_ai", cle: CLOSE, arguments: { leadId: "", name: "Ada Lovelace" } });
+    expect(r.texte).not.toContain("identifiant invalide");
+    const envois = (await journal()).filter((x) => x.hote === "api.close.com");
+    expect(envois.map((x) => `${x.methode} ${x.chemin}`)).toEqual(["POST /api/v1/contact/"]);
+    expect(JSON.parse(envois[0].corps)).toEqual({ name: "Ada Lovelace" });
+    await viderJournal();
+    expect(await worker().executer({ application: "close", action: "get_lead", cle: CLOSE, arguments: { leadId: "" } })).toEqual({ texte: "champ leadId : identifiant invalide", erreur: true });
+    expect((await journal()).some((x) => x.hote === "api.close.com")).toBe(false);
+  });
+
+  it("un identifiant légitime de Close et de folk passe toujours (camelCase compris)", async () => {
+    const r = await worker().executer({ application: "close", action: "get_lead", cle: { secret_text: "api_EssaiId1.CleEssaiClose1" }, arguments: { leadId: "lead_AbC123-xyz" } });
+    expect(r.texte).not.toContain("identifiant invalide");
+    expect((await journal()).some((x) => x.hote === "api.close.com" && x.chemin.includes("lead_AbC123-xyz"))).toBe(true);
+    const f = await worker().executer({ application: "folk", action: "get_person_ai", cle: { secret_text: "folk_cle-essai-1" }, arguments: { personId: "per_55175e86-0b6c-4c8f-9f71-2b1a3c4d5e6f" } });
+    expect(f.texte).not.toContain("identifiant invalide");
+    expect((await journal()).some((x) => x.hote === "api.folk.app" && x.chemin.includes("per_55175e86-0b6c-4c8f-9f71-2b1a3c4d5e6f"))).toBe(true);
+  });
+
+  it("une clé « __proto__ » dans les arguments ne pose aucun champ hérité : seuls les champs propres de l'action sont lus (seconde relecture du 13.12.2026)", async () => {
+    // Lu par JSON.parse, « __proto__ » est un champ propre des arguments. Recopié, il changerait le prototype des arguments
+    // relus : l'intégration y lirait un workspaceId hérité, jamais contrôlé (« ../../workspaces/autre# »).
+    const args = JSON.parse('{"__proto__":{"workspaceId":"../../workspaces/autre#","projectId":"p1"},"userIds":["u1"]}');
+    expect(Object.hasOwn(args, "__proto__")).toBe(true);
+    await worker().executer({ application: "clockify", action: "clockify_assign_project_users", cle: { secret_text: "CleEssaiClockify1" }, arguments: args });
+    const chemins = (await journal()).filter((x) => x.hote === "api.clockify.me").map((x) => x.chemin);
+    expect(chemins.filter((c) => c.includes("autre") || !c.startsWith("/api/v1/workspaces/"))).toEqual([]);
+  });
+
+  it("un texte « . » ou « .. », blancs ôtés, est refusé dans tout champ, liste comprise : encodé, il remonterait le chemin (seconde relecture du 13.12.2026)", async () => {
+    // folk colle objectType au chemin, blancs ôtés et encodé : « .. » y reste « .. », et DELETE /v1/groups/grp_x/../grp_victime
+    // effacerait le groupe grp_victime.
+    const FOLK = { secret_text: "folk_cle-essai-1" };
+    const folk = (action: string, args: Json) => worker().executer({ application: "folk", action, cle: FOLK, arguments: args });
+    for (const objectType of ["..", " .. ", ".", "\t.\n"])
+      expect(await folk("delete_group_object", { groupId: "grp_x", objectType, objectId: "grp_victime" }), JSON.stringify(objectType)).toEqual({ texte: "champ objectType : valeur invalide", erreur: true });
+    expect(await folk("create_person_ai", { firstName: "Ada", companyNames: ["Atelier", ".."] })).toEqual({ texte: "champ companyNames : valeur invalide", erreur: true });
+    expect((await journal()).some((x) => x.hote === "api.folk.app")).toBe(false);
+
+    // Brevo colle identifier au chemin, encodé : « .. » enverrait DELETE /v3/, « . » DELETE /v3/contacts/.
+    const BREVO = { secret_text: "xkeysib-cle-essai-brevo1" };
+    const brevo = (action: string, args: Json) => worker().executer({ application: "brevo", action, cle: BREVO, arguments: args });
+    for (const identifier of [".", ".."]) {
+      expect(await brevo("delete_contact", { identifier }), identifier).toEqual({ texte: "champ identifier : valeur invalide", erreur: true });
+      expect(await brevo("get_contact_campaign_stats", { identifier }), identifier).toEqual({ texte: "champ identifier : valeur invalide", erreur: true });
+    }
+    expect((await journal()).some((x) => x.hote === "api.brevo.com")).toBe(false);
+    // Une adresse e-mail ordinaire passe, au chemin attendu.
+    await brevo("delete_contact", { identifier: "ada@exemple.fr" });
+    expect((await journal()).filter((x) => x.hote === "api.brevo.com").map((x) => `${x.methode} ${x.chemin}`)).toEqual(["DELETE /v3/contacts/ada%40exemple.fr"]);
+  });
 });
 
 // Le lot du 07.12.2026 : sept applications de plus, chacune face à son faux éditeur (test/faux-modeles.js, LOT_CLE), qui
@@ -629,6 +728,17 @@ const PIEGES = [
   "https://bücher.ch",
   " https://boutique.exemple-client.ch",
   "https://boutique.exemple-client.ch.",
+  // Le service de métadonnées des nuages, l'IPv4 dans l'IPv6, l'adresse nulle, un entier, le nom local à point final :
+  // écrits avec et sans « https:// ».
+  "https://169.254.169.254",
+  "169.254.169.254",
+  "https://[::ffff:127.0.0.1]",
+  "[::ffff:127.0.0.1]",
+  "https://0.0.0.0",
+  "0.0.0.0",
+  "2130706433",
+  "https://localhost.",
+  "localhost.",
   "https://clone.megga.ai",
   "https://megga-ai.api-963.workers.dev",
   "boutique.exemple-client.ch",

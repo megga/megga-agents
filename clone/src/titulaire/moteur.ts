@@ -13,10 +13,10 @@ import { faire } from "./faire";
 import { boiteConnue, figer, lier, oublierNeuves } from "./mains";
 import { provisoires } from "./regles";
 import { controler, RAISONS } from "./coherence";
-import { liensInconnus } from "./bornes";
+import { hoteEcrit, liensInconnus } from "./bornes";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { aEnvoyer, BORNES_OUTILS, cellulesJointes, CHERCHER, chercherOutils, chercheur, choixDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, proposeur, RefusTiers, ReponseRefusee, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
+import { adresseDuSite, aEnvoyer, BORNES_OUTILS, cellulesJointes, CHERCHER, chercherOutils, chercheur, choixDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, PROPOSER, proposeur, RefusTiers, ReponseRefusee, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
 import { PROPRIETE_SEARCH_CONSOLE } from "../../commun/gestes";
 import { sansFournisseur } from "../../commun/fournisseur";
 import { neutraliserMegga } from "./neutraliser";
@@ -927,6 +927,16 @@ export async function executerOutil(
   const servi = () => {
     if (service) noterService(m, tache, service);
   };
+  // L'adresse d'un site dans la carte de connexion (26.8) : gardée seulement si le titulaire l'a écrite pour cette demande,
+  // sans rien de lu dans la tâche (`liensDuTitulaire`, posé par l'appelant comme pour une écriture contrôlée). Lue dans un
+  // mail, un document, un outil tiers, ou choisie par le modèle seul : la carte est posée sans elle.
+  // L'hôte contrôlé est celui de l'adresse que la carte gardera (adresseDuSite sur l'adresse entière, qui refuse au-delà de
+  // 300 caractères), et c'est elle qui part : jamais un texte plus long dont seul le début servirait (relecture du 13.12.2026).
+  if (a.nom === PROPOSER && e.adresse !== undefined) {
+    const site = typeof e.adresse === "string" ? adresseDuSite(e.adresse) : null;
+    if (site && liensDuTitulaire && hoteEcrit(site, liensDuTitulaire)) e.adresse = site;
+    else delete e.adresse;
+  }
   // Un outil tiers passe toujours par la décision (la pause, les règles dures, le curseur), même pour lire.
   if ((genre === "lire" && !tiers) || def.domaine === "memoire") {
     try {
