@@ -405,7 +405,9 @@ function arguments_(a: Action, nom: string, app: ApplicationCle, e: Record<strin
     if (!Object.hasOwn(props, k)) continue;
     const p = props[k];
     if (!p) continue;
-    if (app.modeles?.champ === k && !modelePermis(app, v)) throw new Error("model not allowed");
+    // Un modèle en lecture seule (ApplicationCle.modeles) : seulement pour une action marquée lecture ou recherche, la même
+    // règle que la lecture seule d'une application (executer).
+    if (app.modeles?.champ === k && !modelePermis(app, v, a.classification === "READ" || a.classification === "SEARCH")) throw new Error("model not allowed");
     if (CHAMP_ID.test(k) && v !== undefined && v !== null) {
       if (v === "" && !p.required) continue;
       const forme = typeof v === "string" ? formeHorsChemin(app.id, nom, k) : undefined;

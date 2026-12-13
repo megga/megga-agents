@@ -1240,6 +1240,7 @@ describe("Odoo : les modèles qui gardent des secrets ou la configuration", () =
     "ir.attachment",
     "fetchmail.server",
     "payment.provider",
+    "pos.payment.method",
     "res.users.apikeys",
     "res.users.apikeys.description",
     "auth.oauth.provider",
@@ -1273,6 +1274,102 @@ describe("Odoo : les modèles qui gardent des secrets ou la configuration", () =
     const r = await workerB().executer({ application: "odoo", action: "odoo_search_records", cle: ODOO, arguments: { model: "res.partner" } });
     expect(r.erreur).toBe(false);
     expect(r.texte).toContain("PARTENAIRE_ESSAI_ODOO");
+    // Les autres modèles du point de vente se lisent : seul pos.payment.method est refusé.
+    for (const model of ["pos.payment", "pos.order"])
+      for (const [action, autres] of ACTIONS.slice(0, 2)) {
+        await viderJournal();
+        const lu = await workerB().executer({ application: "odoo", action, cle: ODOO, arguments: { model, ...autres } });
+        expect(lu, `${action} ${model}`).toMatchObject({ erreur: false });
+        expect((await horsModeles()).some((x) => x.chemin === "/xmlrpc/2/object" && x.corps.includes(`<string>${model}</string>`)), `${action} ${model}`).toBe(true);
+      }
+  });
+});
+
+// Choix de Julien du 13.12.2026 : les modèles de paiement d'Odoo se lisent seulement. Les actions parcourues sont celles que
+// le Worker offre (outils) : une nouvelle version de l'intégration est relue d'elle-même. Les noms écrits ici ne sont qu'un
+// plancher, celles de la version installée.
+describe("Odoo : les modèles de paiement se lisent seulement", () => {
+  const PAIEMENT = ["payment.transaction", "payment.token", "payment.refund.wizard", "payment.link.wizard", "payment.method"];
+  const odoo = (action: string, args: Json) => workerB().executer({ application: "odoo", action, cle: ODOO, arguments: args });
+  /** Les actions offertes qui prennent un modèle, en deux parts : les lectures (marquées lecture ou recherche) et les autres. */
+  const avecModele = async () => {
+    const offertes = (await workerB().outils({ application: "odoo" })).outils.filter((o) => Object.hasOwn((o.schema as Json).properties, "model"));
+    return { lectures: offertes.filter((o) => o.annotations?.readOnlyHint === true), autres: offertes.filter((o) => o.annotations?.readOnlyHint !== true) };
+  };
+  /**
+   * Des arguments valides pour chaque champ obligatoire d'une action offerte, tirés de son schéma, et le modèle en dernier :
+   * le Worker relit tous les autres champs avant lui. Une méthode est toujours « search_read », une lecture.
+   */
+  const argumentsDe = (o: Json, model: unknown): Json => {
+    const s = o.schema as Json;
+    const r: Json = {};
+    for (const k of s.required as string[]) {
+      if (k === "model") continue;
+      const p = s.properties[k] as Json;
+      if (k === "method") r[k] = "search_read";
+      else if (p.enum) r[k] = p.enum[0];
+      else if (p.type === "number") r[k] = 1;
+      else if (p.type === "boolean") r[k] = false;
+      else if (p.type === "array") r[k] = [1];
+      else r[k] = /\(JSON text\)$/.test(p.description ?? "") ? '{"name":"essai"}' : "essai";
+    }
+    return { ...r, model };
+  };
+  const appelDe = (o: Json, model: unknown) => odoo(o.nom, argumentsDe(o, model));
+  const vuParOdoo = async (model: string) => (await horsModeles()).some((x) => x.chemin === "/xmlrpc/2/object" && x.corps.includes(`<string>${model}</string>`));
+
+  it("toute action offerte qui prend un modèle et n'est pas une lecture : refusée, avant tout appel, odoo_call_method compris avec une méthode de lecture ; res.partner s'écrit", async () => {
+    const { autres } = await avecModele();
+    expect(autres.map((o) => o.nom)).toEqual(expect.arrayContaining(["odoo_call_method", "odoo_create_record", "odoo_delete_records", "odoo_post_message", "odoo_update_records"]));
+    for (const o of autres)
+      for (const model of PAIEMENT) expect(await appelDe(o, model), `${o.nom} ${model}`).toEqual({ texte: "model not allowed", erreur: true });
+    expect(await horsModeles()).toEqual([]);
+    // Les mêmes arguments sur un modèle ordinaire : relus, partis chez Odoo.
+    for (const o of autres) {
+      await viderJournal();
+      expect(await appelDe(o, "res.partner"), o.nom).not.toEqual({ texte: "model not allowed", erreur: true });
+      expect(await vuParOdoo("res.partner"), o.nom).toBe(true);
+    }
+  });
+
+  it("les lectures d'un modèle de paiement partent chez Odoo et rendent leur résultat", async () => {
+    const r = await odoo("odoo_search_records", { model: "payment.transaction" });
+    expect(r.erreur).toBe(false);
+    expect(r.texte).toContain("PARTENAIRE_ESSAI_ODOO");
+    expect(await vuParOdoo("payment.transaction")).toBe(true);
+    const { lectures } = await avecModele();
+    expect(lectures.map((o) => o.nom)).toEqual(expect.arrayContaining(["odoo_count_records", "odoo_get_model_fields", "odoo_get_records", "odoo_list_record_attachments", "odoo_name_search", "odoo_search_records"]));
+    for (const o of lectures)
+      for (const model of PAIEMENT) {
+        await viderJournal();
+        expect(await appelDe(o, model), `${o.nom} ${model}`).toMatchObject({ erreur: false });
+        expect(await vuParOdoo(model), `${o.nom} ${model}`).toBe(true);
+      }
+  });
+
+  it("payment.provider et pos.payment.method : refusés pour toute action offerte qui prend un modèle, lecture comprise", async () => {
+    const { lectures, autres } = await avecModele();
+    for (const o of [...lectures, ...autres])
+      for (const model of ["payment.provider", "pos.payment.method"]) expect(await appelDe(o, model), `${o.nom} ${model}`).toEqual({ texte: "model not allowed", erreur: true });
+    expect(await horsModeles()).toEqual([]);
+  });
+
+  it("modelePermis : la lecture seule ne vaut que pour les modèles de sa liste ; une application sans elle n'est pas touchée", async () => {
+    const { modelePermis } = await import("../commun/applications");
+    const odooCle = applicationCle("odoo")!;
+    expect(odooCle.modeles?.lectureSeule).toEqual(["payment.*"]);
+    for (const lecture of [true, false]) {
+      for (const model of PAIEMENT) expect(modelePermis(odooCle, model, lecture), `${model} ${lecture}`).toBe(lecture);
+      for (const model of ["payment.provider", "pos.payment.method"]) expect(modelePermis(odooCle, model, lecture), `${model} ${lecture}`).toBe(false);
+      for (const model of ["res.partner", "pos.payment", "pos.order", "account.payment"]) expect(modelePermis(odooCle, model, lecture), `${model} ${lecture}`).toBe(true);
+    }
+    // Sans lectureSeule : les mêmes refus, et un modèle de paiement s'écrit.
+    const sans = { ...odooCle, modeles: { champ: "model", refuses: odooCle.modeles!.refuses } };
+    for (const model of PAIEMENT) expect(modelePermis(sans, model, false), model).toBe(true);
+    expect(modelePermis(sans, "payment.provider", true)).toBe(false);
+    // Sans modeles (WooCommerce) : aucun nom relu.
+    expect(applicationCle("woocommerce")!.modeles).toBeUndefined();
+    expect(modelePermis(applicationCle("woocommerce")!, "payment.transaction", false)).toBe(true);
   });
 });
 
