@@ -16,6 +16,7 @@ import {
   retirerRecente,
   vueSection,
 } from "@/lib/clone-recherche";
+import { TS } from "@/lib/admin/textes-securite";
 import { TC } from "@/lib/textes-clone";
 
 // La recherche du logiciel (planche Recherche) : la note, le gras et les recherches récentes, comme le script de la planche.
@@ -230,7 +231,8 @@ describe("les lignes des Réglages", () => {
     expect(ligne.theme).toBe("Thème");
     expect(ligne.deconnexion).toBe("@compte");
     expect(ligne.factures).toBe("Abonnement");
-    expect(ligne.motDePasse).toBe("");
+    expect(ligne.motDePasse).toBe("Mot de passe");
+    expect(ligne.coordonnees).toBe("");
   });
 
   it("visent un texte qui commence vraiment la ligne des Réglages", () => {
@@ -241,6 +243,9 @@ describe("les lignes des Réglages", () => {
       orthographe: TC.orthographe,
       donnees: TC.toutesVosDonnees,
       supprimer: TC.supprimerLeCompte,
+      cles: TS.cles,
+      motDePasse: TC.motDePasseTitre,
+      doubleAuthentification: TS.titre,
       abonnement: TC.forfait.abonnement,
       factures: TC.forfait.abonnement,
       acheter: TC.forfait.acheterDesCredits,

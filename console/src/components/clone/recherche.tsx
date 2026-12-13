@@ -144,7 +144,7 @@ const iconeSection = (id: string) => SECTIONS.find((s) => s.id === id)?.icone ??
 /**
  * La ligne des Réglages qui ressort (la planche, `versReglages`) : dans la fenêtre des Réglages montrée (Next peut en garder une
  * cachée), la ligne du compte de Général, sinon la première ligne dont le texte commence par celui cherché, sinon la carte du
- * groupe dont le titre le fait (« Abonnement »).
+ * groupe dont le titre le fait (« Abonnement »), sinon la carte titrée ainsi (Compte et sécurité : « Mot de passe »).
  */
 function ligneReglages(ligne: string): HTMLElement | null {
   const zone = [...document.querySelectorAll<HTMLElement>("[data-reglages]")].find((z) => z.getClientRects().length > 0);
@@ -154,6 +154,7 @@ function ligneReglages(ligne: string): HTMLElement | null {
   const commence = (el: Element) => plat(el.textContent ?? "").trim().startsWith(cible);
   for (const el of zone.querySelectorAll<HTMLElement>(".r-ligne")) if (commence(el.querySelector(".r-txt") ?? el)) return el;
   for (const h of zone.querySelectorAll<HTMLElement>("h3")) if (commence(h)) return (h.nextElementSibling as HTMLElement | null) ?? h.parentElement;
+  for (const h of zone.querySelectorAll<HTMLElement>("h2")) if (commence(h)) return h.parentElement;
   return null;
 }
 

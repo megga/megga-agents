@@ -189,7 +189,8 @@ export function oublierRecentes(s: Pick<Storage, "length" | "key" | "removeItem"
  * Où mène une ligne des Réglages (la planche, `IX.reglages`) : la section, sa page s'il y en a une, et la ligne qui ressort une
  * fois la section posée (son texte, « @compte » pour la ligne du compte de Général ; rien : la section seule). La planche
  * range « Clés d’accès » ou « Mot de passe » chacun dans sa page ; la console les a tous dans Compte et sécurité, et ses pages
- * ne sont que l'activité et l'e-mail : les lignes vont à la section, sans ressortir, comme dans la planche. Laissées, faute de
+ * ne sont que l'activité et l'e-mail : les lignes vont à la section, et leur carte y ressort (« Nom et coordonnées », sans
+ * carte de ce nom, ouvre la section seule). Laissées, faute de
  * place dans les Réglages de la console : la photo, l'accent, les aperçus des documents, la langue, le fuseau, l'import de
  * mémoire, Point du jour, « Garder vos conversations », le parrainage, et les règles d'Autonomie de la planche (la console
  * règle l'autonomie par domaine). « repli » : ce qui ressort quand la ligne n'est pas montrée (les crédits épuisés d'un
@@ -208,9 +209,9 @@ const OU_REGLAGES: [cle: keyof typeof TC.recherche.reglages, section: string, pa
   ["donnees", "confidentialite", "", "titre"],
   ["supprimer", "confidentialite", "", "titre"],
   ["coordonnees", "compte", "", ""],
-  ["cles", "compte", "", ""],
-  ["motDePasse", "compte", "", ""],
-  ["doubleAuthentification", "compte", "", ""],
+  ["cles", "compte", "", "titre"],
+  ["motDePasse", "compte", "", "titre"],
+  ["doubleAuthentification", "compte", "", "titre"],
   ["appareils", "compte", "activite", ""],
   ["activite", "compte", "activite", ""],
   ["utilisation", "utilisation", "", ""],
