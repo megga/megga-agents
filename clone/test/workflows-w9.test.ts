@@ -18,7 +18,6 @@ import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
-import { versionApresS1 } from "./s1-migres";
 
 type Json = Record<string, any>;
 
@@ -688,7 +687,7 @@ describe("l'alerte de budget", () => {
 describe("le tableau de la semaine, version 2", () => {
   it("sa consigne parle d'unités de la devise du compte ; la rédaction lit la dépense convertie", async () => {
     const x = partage("tableau-publicite-semaine");
-    expect(x.workflow.metadata).toEqual({ version: versionApresS1("tableau-publicite-semaine", 2), source: "MEGGA", parLeTitulaire: true });
+    expect(x.workflow.metadata).toEqual({ version: 2, source: "MEGGA", parLeTitulaire: true });
     const texte = JSON.stringify(x.workflow);
     expect(texte).not.toContain("Costs are in micros");
     expect(texte).toContain("already converted by MEGGA to units of the account currency");
@@ -1131,7 +1130,7 @@ describe("les workflows de W9 : relus au chargement", () => {
     };
     for (const nom of W9) {
       const x = partage(nom);
-      expect(x.workflow.metadata, nom).toEqual({ version: versionApresS1(nom, 1), source: "MEGGA", parLeTitulaire: true });
+      expect(x.workflow.metadata, nom).toEqual({ version: 1, source: "MEGGA", parLeTitulaire: true });
       for (const [i, s] of (x.specialistes as string[]).entries()) {
         const g = WORKFLOWS.get(`${s}.${nom}`)!;
         expect(reserveAuTitulaire(g), g.id).toBe(true);

@@ -72,7 +72,7 @@
     ],
     "workflow": {
       "description": "Faire le rapport d'une table : lire ses cent premières lignes (la base et la table telles que le titulaire les a écrites) dans l'outil de bases branché, sans pièces jointes ni listes, envoyer la synthèse au titulaire par e-mail.",
-      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
+      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": {
         "type": "object",
         "properties": {

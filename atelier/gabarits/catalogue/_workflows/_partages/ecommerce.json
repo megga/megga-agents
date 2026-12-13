@@ -4,7 +4,7 @@
     "specialistes": ["retail-customer-returns"],
     "workflow": {
       "description": "Une demande de retour : lire les dernières commandes facturées à l'adresse du client dans la boutique branchée, n'en garder que celle dont le numéro de la commande dans la boutique est celui donné, rédiger la réponse et la proposer par e-mail au client, puis, une fois partie, proposer une note sur la commande, sans aucun remboursement.",
-      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
+      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -72,7 +72,7 @@
     "specialistes": ["marketing-cross-border-ecommerce", "marketing-china-ecommerce-operator", "supply-chain-strategist"],
     "workflow": {
       "description": "Le point des ventes : lire le rapport des ventes de la semaine dans la boutique branchée, le résumer, envoyer le point au titulaire par e-mail.",
-      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
+      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -109,7 +109,7 @@
     "specialistes": ["marketing-cross-border-ecommerce", "marketing-china-ecommerce-operator", "supply-chain-strategist"],
     "workflow": {
       "description": "Les ruptures de stock : lire les produits en rupture dans la boutique branchée, les lister, envoyer la liste au titulaire par e-mail ; aucun produit en rupture, rien n'est envoyé.",
-      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
+      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": {
         "type": "object",
         "properties": {

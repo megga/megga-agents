@@ -44,7 +44,9 @@ function branchees(m: Magasin): Map<string, string[]> {
 
 /**
  * Celle qui sert pour une famille, parmi des applications branchées (`communes`, dans l'ordre où elles l'ont été) : le défaut du
- * titulaire s'il en fait partie, sinon la première branchée. Rend undefined s'il n'y en a aucune.
+ * titulaire s'il en fait partie, sinon la première branchée. Rend undefined s'il n'y en a aucune. `communes` ne compte que les
+ * applications dont l'outil est utilisable : un défaut devenu inutilisable cède donc la place à la première utilisable, sans
+ * que la ligne stockée change (elle sert de nouveau dès que l'outil l'est).
  */
 export function retenue(m: Magasin, famille: string, communes: readonly string[]): string | undefined {
   const defaut = m.sql<{ application: string }>("SELECT application FROM applications_defaut WHERE famille = ?", famille)[0]?.application;

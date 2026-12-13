@@ -105,7 +105,7 @@
     ],
     "workflow": {
       "description": "Trier un ticket : lire le ticket donné (son dépôt et son numéro, tels que le titulaire les a écrits) dans l'outil de développement branché, en tirer le type, la gravité, la partie touchée, un doublon probable et ce qui manque pour le reproduire, envoyer le tri au titulaire par e-mail.",
-      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
+      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -246,7 +246,7 @@
     ],
     "workflow": {
       "description": "Commenter un ticket : lire le ticket donné (son dépôt et son numéro, tels que le titulaire les a écrits) dans l'outil de développement branché, rédiger un commentaire d'après lui et ce que le titulaire veut y dire, proposer au titulaire de le publier sur ce ticket.",
-      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
+      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -387,7 +387,7 @@
     ],
     "workflow": {
       "description": "Résumer une demande de fusion : lire la demande de fusion donnée (son dépôt et son numéro, tels que le titulaire les a écrits) dans l'outil de développement branché, sans son code ni ses fichiers, en tirer ce qu'elle change, son état et sa taille, envoyer le résumé au titulaire par e-mail.",
-      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
+      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": {
         "type": "object",
         "properties": {

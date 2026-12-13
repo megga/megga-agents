@@ -29,7 +29,6 @@ import * as reprise from "../src/titulaire/reprise";
 import { accepter, ANCIENS_NOMS, ANCIENS_NOMS_MS, anciensNoms, appeler as appelerTiers, couvre, empreinte, garder, gardesDe, nomBrutVu, outilTiers, VERSION_NOMS_TIERS } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, jouer, journal, viderJournaux } from "./c3-outils";
-import { versionApresS1 } from "./s1-migres";
 
 type Json = Record<string, any>;
 
@@ -701,7 +700,7 @@ describe("les workflows de W7 : relus au chargement", () => {
     for (const nom of W7) {
       const x = partage(nom);
       expect(x.specialistes, nom).toEqual(specialistes[nom]);
-      expect(x.workflow.metadata, nom).toEqual({ version: versionApresS1(nom, 1), source: "MEGGA", parLeTitulaire: true });
+      expect(x.workflow.metadata, nom).toEqual({ version: 1, source: "MEGGA", parLeTitulaire: true });
       for (const [i, s] of (x.specialistes as string[]).entries()) {
         const g = WORKFLOWS.get(`${s}.${nom}`)!;
         expect(reserveAuTitulaire(g), g.id).toBe(true);

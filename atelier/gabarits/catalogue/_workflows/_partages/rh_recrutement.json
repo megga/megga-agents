@@ -4,7 +4,7 @@
     "specialistes": ["recruitment-specialist", "hr-onboarding"],
     "workflow": {
       "description": "Les candidatures d'un poste : lire les candidatures en cours du poste donné (son numéro, tel que le titulaire l'a écrit) dans l'outil de recrutement branché, les regrouper par étape et résumer leurs réponses, sans note, classement ni avis, envoyer le point au titulaire par e-mail.",
-      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
+      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -42,7 +42,7 @@
     "specialistes": ["recruitment-specialist", "hr-onboarding"],
     "workflow": {
       "description": "Relancer un candidat : rédiger la relance d'après les points donnés et la proposer par e-mail à l'adresse donnée, puis, une fois partie, proposer de la noter sur sa fiche dans l'outil de recrutement branché (son numéro de candidat, tel que le titulaire l'a écrit).",
-      "metadata": { "version": 2, "source": "MEGGA" },
+      "metadata": { "version": 1, "source": "MEGGA" },
       "inputSchema": {
         "type": "object",
         "properties": {

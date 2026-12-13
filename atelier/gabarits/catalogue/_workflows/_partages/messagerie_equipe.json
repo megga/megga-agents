@@ -4,7 +4,7 @@
     "specialistes": ["specialized-chief-of-staff", "project-management-project-shepherd", "project-management-studio-operations"],
     "workflow": {
       "description": "Le résumé des canaux : lire les messages d'hier dans la messagerie d'équipe branchée, les résumer, envoyer le résumé au titulaire par e-mail.",
-      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
+      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": {
         "type": "object",
         "properties": {

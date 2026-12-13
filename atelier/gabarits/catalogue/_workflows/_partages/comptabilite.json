@@ -47,7 +47,7 @@
     "specialistes": ["finance-bookkeeper-controller", "chief-financial-officer", "finance-financial-analyst"],
     "workflow": {
       "description": "Le point du mois : lire le compte de résultat de l'exercice, mois par mois, dans la comptabilité branchée, les résumer, envoyer le résumé au titulaire par e-mail.",
-      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
+      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": { "type": "object", "properties": { "sujet": { "type": "string" }, "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." } }, "required": ["sujet"] },
       "outputSchema": { "type": "object" },
       "graph": [
@@ -73,7 +73,7 @@
     "specialistes": ["finance-bookkeeper-controller", "accounts-payable-agent", "support-finance-tracker", "chief-financial-officer", "legal-billing-time-tracking", "medical-billing-coding-specialist"],
     "workflow": {
       "description": "Relancer une facture en retard : lire les factures en retard dans la comptabilité branchée, n'en garder que celle du numéro donné, rédiger la relance et la proposer par e-mail à l'adresse donnée.",
-      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
+      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": {
         "type": "object",
         "properties": {

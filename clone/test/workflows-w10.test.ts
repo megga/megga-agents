@@ -18,7 +18,6 @@ import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { appeler } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
-import { versionApresS1 } from "./s1-migres";
 
 type Json = Record<string, any>;
 
@@ -878,7 +877,7 @@ describe("les workflows de W10 : relus au chargement", () => {
     };
     for (const nom of W10) {
       const x = partage(nom);
-      expect(x.workflow.metadata, nom).toEqual(nom === "rediger-document" ? { version: versionApresS1(nom, 1), source: "MEGGA" } : { version: versionApresS1(nom, 1), source: "MEGGA", parLeTitulaire: true });
+      expect(x.workflow.metadata, nom).toEqual(nom === "rediger-document" ? { version: 1, source: "MEGGA" } : { version: 1, source: "MEGGA", parLeTitulaire: true });
       for (const [i, s] of (x.specialistes as string[]).entries()) {
         const g = WORKFLOWS.get(`${s}.${nom}`)!;
         expect(copieDuClone(g), g.id).toBe(i === 0);

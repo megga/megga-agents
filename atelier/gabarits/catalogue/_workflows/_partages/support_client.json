@@ -30,7 +30,7 @@
     "specialistes": ["customer-success-manager", "product-feedback-synthesizer", "customer-service", "healthcare-customer-service", "hospitality-guest-services", "retail-customer-returns", "engineering-it-service-manager", "support-support-responder"],
     "workflow": {
       "description": "La synthèse des demandes : lire les tickets des sept derniers jours dans l'outil de support branché, les résumer, envoyer le résumé au titulaire par e-mail.",
-      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
+      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": { "type": "object", "properties": { "sujet": { "type": "string" }, "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." } }, "required": ["sujet"] },
       "outputSchema": { "type": "object" },
       "graph": [

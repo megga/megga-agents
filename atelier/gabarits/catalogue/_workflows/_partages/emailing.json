@@ -4,7 +4,7 @@
     "specialistes": ["marketing-email-strategist", "marketing-growth-hacker", "sales-outreach"],
     "workflow": {
       "description": "Les résultats des campagnes : lire les rapports des dernières campagnes d'e-mails dans l'outil d'e-mailing branché, les résumer, envoyer le résumé au titulaire par e-mail.",
-      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
+      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": { "type": "object", "properties": { "sujet": { "type": "string" }, "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." } }, "required": ["sujet"] },
       "outputSchema": { "type": "object" },
       "graph": [
@@ -30,7 +30,7 @@
     "specialistes": ["marketing-email-strategist", "marketing-growth-hacker", "marketing-pr-communications-manager", "sales-offer-lead-gen-strategist"],
     "workflow": {
       "description": "Un brouillon de campagne : rédiger le corps, l'objet, le texte d'aperçu et le titre d'après le thème donné, proposer de créer le brouillon dans l'outil d'e-mailing branché pour l'audience donnée (son identifiant, tel que le titulaire l'a écrit), sans l'envoyer ni le programmer, puis envoyer le corps au titulaire par e-mail.",
-      "metadata": { "version": 2, "source": "MEGGA" },
+      "metadata": { "version": 1, "source": "MEGGA" },
       "inputSchema": {
         "type": "object",
         "properties": {

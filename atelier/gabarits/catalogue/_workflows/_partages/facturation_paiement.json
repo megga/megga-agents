@@ -4,7 +4,7 @@
     "specialistes": ["finance-bookkeeper-controller", "chief-financial-officer", "support-finance-tracker", "legal-billing-time-tracking", "medical-billing-coding-specialist"],
     "workflow": {
       "description": "Le point des paiements : lire les factures ouvertes dans l'outil de paiement branché, les résumer, envoyer le résumé au titulaire par e-mail.",
-      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
+      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": { "type": "object", "properties": { "sujet": { "type": "string" }, "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." } }, "required": ["sujet"] },
       "outputSchema": { "type": "object" },
       "graph": [

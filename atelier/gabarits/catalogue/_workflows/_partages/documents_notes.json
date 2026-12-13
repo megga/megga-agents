@@ -79,7 +79,7 @@
     ],
     "workflow": {
       "description": "Résumer une page : lire le texte de la page donnée (son identifiant, tel que le titulaire l'a écrit) dans l'outil de notes branché, sans ses images ni ses fichiers, envoyer le résumé au titulaire par e-mail.",
-      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
+      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": {
         "type": "object",
         "properties": {

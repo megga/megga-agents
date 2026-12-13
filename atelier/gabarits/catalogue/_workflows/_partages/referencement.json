@@ -4,7 +4,7 @@
     "specialistes": ["marketing-seo-specialist", "marketing-aeo-foundations", "marketing-agentic-search-optimizer"],
     "workflow": {
       "description": "Le rapport des positions : lire les requêtes de recherche de la propriété donnée (« https://<domaine>/ » ou « sc-domain:<domaine> », telle que le titulaire l'a écrite) du jour − 30 au jour − 3 dans l'outil de référencement branché, les résumer, envoyer le rapport au titulaire par e-mail.",
-      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
+      "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": {
         "type": "object",
         "properties": {

@@ -18,7 +18,6 @@ import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { cellulesJointes } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
-import { versionApresS1 } from "./s1-migres";
 
 type Json = Record<string, any>;
 
@@ -518,7 +517,7 @@ describe("le workflow de W13 : relu au chargement", () => {
     expect((PARTAGES_PAR_FAMILLE.tableurs_bases as Json[]).at(-1)!.nom).toBe(NOM);
     const x = partage(NOM);
     expect(x.specialistes).toEqual(LECTEURS);
-    expect(x.workflow.metadata).toEqual({ version: versionApresS1(NOM, 1), source: "MEGGA", parLeTitulaire: true });
+    expect(x.workflow.metadata).toEqual({ version: 1, source: "MEGGA", parLeTitulaire: true });
     expect(Object.keys(x.workflow.inputSchema.properties)).toEqual(["base", "table", "sujet", "application"]);
     expect(x.workflow.inputSchema.required).toEqual(["base", "table", "sujet"]);
     for (const s of LECTEURS) expect(applicationsDe(definition(), s), s).toContain("airtable");

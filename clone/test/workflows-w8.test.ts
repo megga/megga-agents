@@ -18,7 +18,6 @@ import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { accepter, auPlancher, empreinte, gardesDe, genreTiers } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
-import { versionApresS1 } from "./s1-migres";
 
 type Json = Record<string, any>;
 
@@ -354,7 +353,7 @@ describe("les workflows de W8 : relus au chargement", () => {
       const x = partage(nom);
       const lit = LISANTS.includes(nom);
       expect(x.specialistes, nom).toEqual(specialistes[nom]);
-      expect(x.workflow.metadata, nom).toEqual({ version: versionApresS1(nom, 1), source: "MEGGA", ...(lit ? { parLeTitulaire: true } : {}) });
+      expect(x.workflow.metadata, nom).toEqual({ version: 1, source: "MEGGA", ...(lit ? { parLeTitulaire: true } : {}) });
       for (const [i, s] of (x.specialistes as string[]).entries()) {
         const g = WORKFLOWS.get(`${s}.${nom}`)!;
         expect(reserveAuTitulaire(g), g.id).toBe(reserves.includes(nom));

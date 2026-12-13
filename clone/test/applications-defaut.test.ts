@@ -338,7 +338,7 @@ describe("le catalogue : aucun workflow partagé ne nomme une application", () =
     for (const [id, g] of WORKFLOWS.entries()) for (const c of correspondances(g)) expect(Object.keys(c), id).not.toContain("application");
   });
 
-  it("chacun des 23 workflows migrés déclare « application » dans son entrée (facultative) et sa version a monté", () => {
+  it("chacun des 23 workflows migrés déclare « application » dans son entrée (facultative) et sa version ne change pas (les pauses en cours reprennent)", () => {
     expect(new Set(MIGRES.map(([n]) => n)).size).toBe(23);
     for (const [nom, ancienne] of MIGRES) {
       const x = partages.find((y) => y.nom === nom);
@@ -347,8 +347,7 @@ describe("le catalogue : aucun workflow partagé ne nomme une application", () =
       expect(Object.keys(w.inputSchema.properties), nom).toContain("application");
       expect(w.inputSchema.properties.application.type, nom).toBe("string");
       expect(w.inputSchema.required ?? [], nom).not.toContain("application");
-      expect(w.metadata.version, nom).toBeGreaterThanOrEqual(2);
-      expect(w.metadata.version, nom).toBeGreaterThanOrEqual(ancienne + 1);
+      expect(w.metadata.version, nom).toBe(ancienne);
       // Chargé : le premier spécialiste porte la copie vérifiée, qui laisse le choix au lancement.
       const g = WORKFLOWS.get(`${x!.specialistes[0]}.${nom}`)!;
       expect(g, nom).toBeDefined();

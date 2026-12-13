@@ -452,7 +452,7 @@ const choisieDe = (cfg: ReturnType<typeof correspondance>): string | undefined =
  * « entier » de sa réponse (FILTRES_REPONSE, W8). Des chiffres pour
  * un entier ; des chiffres, ou déjà préfixés, derrière un préfixe ; la forme, et une valeur que la demande porte exactement
  * (`exacts`), pour une forme fermée. L'application est celle que la correspondance fixe, sinon celle connue au lancement
- * (`connue` : le choix du titulaire, ou la seule branchée) ; sinon toutes celles du geste, et le champ n'est refusé que si
+ * (`connue` : le nom tapé par le titulaire, le défaut de la famille, ou la première branchée) ; sinon toutes celles du geste, et le champ n'est refusé que si
  * aucune ne l'accepte : le pont reste le dernier contrôle, sur l'application qu'il retient. Un
  * identifiant tiré d'une constante ou d'une étape n'est pas contrôlé ici : le pont le refuse en route.
  *
