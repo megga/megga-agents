@@ -2,16 +2,22 @@
 // tout appel d'écriture (choix de Julien du 13.12.2026, ApplicationCle.relus, « valeurs »). Chaque clé est un champ connu du
 // modèle visé, lu chez l'éditeur ; un champ relationnel ne vise qu'un modèle permis en écriture (modelePermis) ; un many2one
 // ne prend qu'un identifiant ; un one2many ou un many2many, que des commandes d'Odoo, et les valeurs des lignes créées ou
-// modifiées se relisent de même, avec les champs du modèle lié. Dans le doute, refuser.
+// modifiées se relisent de même, avec les champs du modèle lié. Un champ lié (`related`, dont les champs hérités d'un
+// modèle parent) se suit jusqu'au champ qu'il écrit, chaque modèle traversé permis en écriture. Dans le doute, refuser.
 
 import { modelePermis, type ApplicationCle } from "../../commun/applications";
 
-/** Un champ d'un modèle tel que l'éditeur le décrit : son type, et le modèle lié d'un champ relationnel. */
-export type ChampModele = Readonly<{ type: string; relation: string | null }>;
+/**
+ * Un champ d'un modèle tel que l'éditeur le décrit : son type, le modèle lié d'un champ relationnel, et le chemin d'un champ
+ * lié (« partner_id.name »).
+ */
+export type ChampModele = Readonly<{ type: string; relation: string | null; lie: string | null }>;
 export type ChampsModele = ReadonlyMap<string, ChampModele>;
 
 /** La profondeur la plus grande des lignes dans les lignes ; au-delà, refusé. */
 export const PROFONDEUR_VALEURS = 8;
+/** Les champs liés suivis l'un après l'autre jusqu'au champ écrit, au plus ; au-delà, refusé. */
+export const SAUTS_LIES = 8;
 
 const RELATIONNELS = new Set(["many2one", "one2many", "many2many"]);
 /**
@@ -36,19 +42,55 @@ type Refus = string;
 export type LireChamps = (modele: string) => Promise<ChampsModele>;
 
 /**
- * Les champs tels que l'action de l'intégration les rend (`{ fields: [{ name, type, relation }] }`), ou une erreur : une
- * réponse d'une autre forme n'est pas lue.
+ * Les champs d'un modèle, lus par la méthode fields_get d'Odoo, lancée par l'action de l'intégration nommée dans
+ * ApplicationCle.modeles.champsDe (odoo_call_method) : tous les champs, avec leur type, leur relation et leur chemin lié.
+ */
+export const lectureDesChamps = (modele: string) => ({ model: modele, method: "fields_get", kwargs: { attributes: ["type", "relation", "related"] } });
+
+/**
+ * Les champs tels que l'action les rend (`{ returned_none: false, result: { nom: { type, relation, related } } }`), ou une
+ * erreur : une réponse d'une autre forme n'est pas lue. `related` : un texte non vide est un chemin ; faux, absent, null ou
+ * vide, le champ est ordinaire ; d'une autre forme, la réponse n'est pas lue.
  */
 export function champsLus(r: unknown): ChampsModele {
-  const fields = objet(r) ? r.fields : undefined;
-  if (!Array.isArray(fields)) throw new Error("champs illisibles");
+  const result = objet(r) && r.returned_none === false ? r.result : undefined;
+  if (!objet(result)) throw new Error("champs illisibles");
   const m = new Map<string, ChampModele>();
-  for (const f of fields) {
-    if (!objet(f) || typeof f.name !== "string" || typeof f.type !== "string" || !(f.relation === null || f.relation === undefined || typeof f.relation === "string"))
+  const absent = (v: unknown) => v === null || v === undefined || v === false;
+  for (const [nom, f] of Object.entries(result)) {
+    if (!objet(f) || typeof f.type !== "string" || !(absent(f.relation) || typeof f.relation === "string") || !(absent(f.related) || typeof f.related === "string"))
       throw new Error("champs illisibles");
-    m.set(f.name, { type: f.type, relation: typeof f.relation === "string" ? f.relation : null });
+    m.set(nom, {
+      type: f.type,
+      relation: typeof f.relation === "string" ? f.relation : null,
+      lie: typeof f.related === "string" && f.related !== "" ? f.related : null,
+    });
   }
   return m;
+}
+
+/**
+ * Le champ que la valeur écrit vraiment : `nom` sur `modele`, ou, pour un champ lié, le dernier champ de son chemin sur le
+ * modèle d'arrivée, suivi de même s'il est lié à son tour. Chaque champ du chemin avant le dernier est relationnel et vise
+ * un modèle permis en écriture. Un champ inconnu, un chemin illisible, un champ du chemin inconnu ou non relationnel : la
+ * raison du refus.
+ */
+async function champEcrit(app: ApplicationCle, modele: string, nom: string, ici: string, lire: LireChamps): Promise<ChampModele | Refus> {
+  let m = modele;
+  let c = (await lire(m)).get(nom);
+  if (!c) return `unknown field ${ici}`;
+  for (let sauts = 0; c.lie !== null; sauts++) {
+    if (sauts >= SAUTS_LIES) return `field ${ici} not allowed`;
+    const chemin = c.lie.split(".");
+    for (const segment of chemin.slice(0, -1)) {
+      const d = (await lire(m)).get(segment);
+      if (!d || !RELATIONNELS.has(d.type) || d.relation === null || !modelePermis(app, d.relation, false)) return `field ${ici} not allowed`;
+      m = d.relation;
+    }
+    c = (await lire(m)).get(chemin[chemin.length - 1]);
+    if (!c) return `field ${ici} not allowed`;
+  }
+  return c;
 }
 
 /**
@@ -62,11 +104,12 @@ export async function valeursRefusees(app: ApplicationCle, modele: string, valeu
 
 async function relire(app: ApplicationCle, modele: string, valeurs: Record<string, unknown>, chemin: string, profondeur: number, lire: LireChamps): Promise<Refus | undefined> {
   if (profondeur > PROFONDEUR_VALEURS) return "lines too deep";
-  const champs = await lire(modele);
+  // Les champs du modèle se lisent d'abord : un modèle illisible fait refuser l'écriture, même sans valeur.
+  await lire(modele);
   for (const [k, v] of Object.entries(valeurs)) {
     const ici = chemin ? `${chemin}.${k}` : k;
-    const c = champs.get(k);
-    if (!c) return `unknown field ${ici}`;
+    const c = await champEcrit(app, modele, k, ici, lire);
+    if (typeof c === "string") return c;
     if (!RELATIONNELS.has(c.type)) {
       if (!SIMPLES.has(c.type)) return `field ${ici} not allowed`;
       continue;

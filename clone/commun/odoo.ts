@@ -1,5 +1,5 @@
 // Les champs d'Odoo relus avant tout appel (choix de Julien du 13.12.2026, docs/clone-agent/27-applications-a-cle.md) : un
-// domaine, un tri, une méthode et ses arguments nommés. Des contrôles purs, appelés par le Worker d'applications
+// domaine, un tri, une méthode et ses arguments. Des contrôles purs, appelés par le Worker d'applications
 // (applications/src/moteur.ts, arguments_) et par l'instance (src/titulaire/tiers.ts, ecritureDuSas), sur la même règle.
 // Les valeurs d'une écriture se relisent avec les champs du modèle, lus chez l'éditeur : par le Worker seul
 // (applications/src/valeurs.ts). Dans le doute, refuser.
@@ -59,19 +59,43 @@ const METHODES_REFUSEES = new Set(["action_create_payments"]);
 /** Une méthode appelée : exactement un bouton (BOUTON) ou l'une de METHODES, sans blanc autour, hors de METHODES_REFUSEES. */
 export const methodeSure = (v: unknown): boolean => typeof v === "string" && (BOUTON.test(v) || METHODES.has(v)) && !METHODES_REFUSEES.has(v);
 
-/**
- * Les arguments nommés d'une méthode : un objet, en texte JSON ou tel quel, sans clé « context » (blancs ôtés, en
- * minuscules). Vide, il passe ; illisible ou d'une autre forme, il est refusé.
- */
-export function optionsSures(v: unknown): boolean {
+/** Vide, en texte JSON ou tel quel : absent, null, une chaîne vide, une liste vide ou un objet sans clé. */
+function videJson(v: unknown): boolean {
   if (vide(v)) return true;
-  const o = lu(v);
-  if (!o || typeof o.v !== "object" || o.v === null || Array.isArray(o.v)) return false;
-  return !Object.keys(o.v).some((k) => k.replace(/\s+/g, "").toLowerCase() === "context");
+  const x = lu(v);
+  if (!x) return false;
+  return vide(x.v) || (Array.isArray(x.v) && x.v.length === 0) || (typeof x.v === "object" && x.v !== null && !Array.isArray(x.v) && Object.keys(x.v).length === 0);
 }
 
-/** Une valeur permise pour sa règle. Les valeurs d'une écriture (« valeurs ») ne se relisent qu'avec Odoo : ici, elles passent. */
-export function reluSur(regle: Relu, v: unknown): boolean {
+/** Les arguments positionnels d'une méthode permise : toujours vides. */
+export const argumentsSurs = (v: unknown): boolean => videJson(v);
+
+/** Les seuls arguments nommés permis, par méthode : les abonnés d'un suivi. Toute autre méthode n'en prend aucun. */
+const OPTIONS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  message_subscribe: ["partner_ids", "subtype_ids"],
+  message_unsubscribe: ["partner_ids"],
+});
+/** Une liste d'identifiants : des entiers sûrs, positifs. */
+const identifiants = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === "number" && Number.isSafeInteger(x) && x > 0);
+
+/**
+ * Les arguments nommés de la méthode `methode` : vides pour un bouton et toggle_active ; pour message_subscribe, seulement
+ * partner_ids et subtype_ids, pour message_unsubscribe seulement partner_ids, chacun une liste d'identifiants. Un objet, en
+ * texte JSON ou tel quel ; illisible ou d'une autre forme, il est refusé.
+ */
+export function optionsSures(v: unknown, methode: unknown): boolean {
+  if (videJson(v)) return true;
+  const permises = typeof methode === "string" && Object.hasOwn(OPTIONS, methode) ? OPTIONS[methode] : [];
+  const o = lu(v);
+  if (!o || typeof o.v !== "object" || o.v === null || Array.isArray(o.v)) return false;
+  return Object.entries(o.v).every(([k, x]) => permises.includes(k) && identifiants(x));
+}
+
+/**
+ * Une valeur permise pour sa règle ; `methode` : la méthode appelée, que les arguments nommés lisent avec eux. Les valeurs
+ * d'une écriture (« valeurs ») ne se relisent qu'avec Odoo : ici, elles passent.
+ */
+export function reluSur(regle: Relu, v: unknown, methode: unknown): boolean {
   switch (regle) {
     case "domaine":
       return domaineSur(v);
@@ -79,14 +103,22 @@ export function reluSur(regle: Relu, v: unknown): boolean {
       return triSur(v);
     case "methode":
       return methodeSure(v);
+    case "arguments":
+      return argumentsSurs(v);
     case "options":
-      return optionsSures(v);
+      return optionsSures(v, methode);
     case "valeurs":
       return true;
   }
 }
 
-/** Le premier champ relu d'une action (ApplicationCle.relus) dont la valeur donnée est refusée ; undefined sinon. */
-export function champRefuse(a: ApplicationCle, action: string, args: Record<string, unknown>): string | undefined {
-  return Object.entries(relusDe(a, action)).find(([k, regle]) => Object.hasOwn(args, k) && !reluSur(regle, args[k]))?.[0];
+/**
+ * Le premier champ relu d'une action (ApplicationCle.relus) dont la valeur donnée est refusée ; undefined sinon. Les
+ * arguments d'une méthode se lisent avec elle : la valeur du champ de règle « methode ».
+ */
+export function champRefuse(a: ApplicationCle, action: string, args: Readonly<Record<string, unknown>>): string | undefined {
+  const relus = Object.entries(relusDe(a, action));
+  const champMethode = relus.find(([, regle]) => regle === "methode")?.[0];
+  const methode = champMethode !== undefined && Object.hasOwn(args, champMethode) ? args[champMethode] : undefined;
+  return relus.find(([k, regle]) => Object.hasOwn(args, k) && !reluSur(regle, args[k], methode))?.[0];
 }

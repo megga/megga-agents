@@ -1442,7 +1442,7 @@ function actionCle(m: Magasin, modele: string): { application: string; action: s
  * une adresse e-mail : un lien ou une adresse que le titulaire n'a pas écrits tels quels font refuser (« lien »). Une action d'une application fermée hors de ses listes
  * (actionPermise, W11) est refusée d'abord, sans champ. Puis, pour une application qui prend un nom de modèle libre (Odoo,
  * choix de Julien du 13.12.2026), le modèle donné (modelePermis, au genre gardé) et ses champs relus (commun/odoo.ts : le
- * domaine, le tri, la méthode et ses arguments nommés), sur la règle du Worker d'applications : un refus (« valeur »), et
+ * domaine, le tri, la méthode et ses arguments, lus ensemble), sur la règle du Worker d'applications : un refus (« valeur »), et
  * rien n'est proposé. Les valeurs d'une écriture ne se relisent qu'avec Odoo, dans le Worker. Tout autre outil : ses
  * arguments, tels quels.
  */

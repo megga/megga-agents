@@ -2291,9 +2291,10 @@ const reponseXml = (v) => xml(`<params><param>${valeurXml(v)}</param></params>`)
 const fauteXml = (texte) => xml(`<fault>${valeurXml({ faultCode: 1, faultString: texte })}</fault>`);
 
 /**
- * Les champs de quelques modèles d'essai, avec leurs relations (fields_get), pour la relecture des valeurs d'une écriture
- * (choix de Julien du 13.12.2026). Les autres modèles ont des champs simples. « essai.panne » répond par une erreur,
- * « essai.illisible » par une liste.
+ * Les champs de quelques modèles d'essai, avec leurs relations et leurs chemins liés (fields_get), pour la relecture des
+ * valeurs d'une écriture (choix de Julien du 13.12.2026). Les autres modèles ont des champs simples. « essai.panne » répond
+ * par une erreur, « essai.illisible » par une liste. « essai.delegue » hérite par délégation d'un modèle refusé
+ * (ir_parent_id) et d'un modèle permis (partenaire_id) ; « essai.petit » hérite d'« essai.delegue ».
  */
 const CHAMPS_ODOO = {
   "sale.order": {
@@ -2318,7 +2319,34 @@ const CHAMPS_ODOO = {
     tax_id: { type: "many2many", relation: "account.tax" },
     x_sous_lignes: { type: "one2many", relation: "sale.order.line" },
   },
+  "essai.delegue": {
+    name: { type: "char" },
+    ir_parent_id: { type: "many2one", relation: "ir.essai.parent" },
+    titre: { type: "char", related: "ir_parent_id.titre" },
+    partenaire_id: { type: "many2one", relation: "res.partner" },
+    courriel: { type: "char", related: "partenaire_id.email" },
+    commande_id: { type: "many2one", relation: "sale.order" },
+    client_id: { type: "many2one", relation: "res.partner", related: "commande_id.partner_id" },
+    piece_id: { type: "many2one", relation: "ir.attachment", related: "commande_id.message_main_attachment_id" },
+    lignes_ids: { type: "one2many", relation: "sale.order.line", related: "commande_id.order_line" },
+    x_ordinaire: { type: "char", related: false },
+    x_vide: { type: "char", related: "" },
+    x_inconnu: { type: "char", related: "inconnu_id.name" },
+    x_plat: { type: "char", related: "name.titre" },
+    x_bout: { type: "char", related: "partenaire_id." },
+    x_points: { type: "char", related: ".." },
+    x_fin_inconnue: { type: "char", related: "partenaire_id.inconnu" },
+    x_boucle: { type: "char", related: "x_boucle" },
+  },
+  "essai.petit": {
+    delegue_id: { type: "many2one", relation: "essai.delegue" },
+    titre: { type: "char", related: "delegue_id.titre" },
+    courriel: { type: "char", related: "delegue_id.courriel" },
+  },
 };
+
+/** Les attributs demandés à fields_get (attributes) : seulement eux, comme Odoo ; tous sans demande. */
+const attributsDemandes = (champ, demandes) => (demandes.length ? Object.fromEntries(Object.entries(champ).filter(([k]) => demandes.includes(k))) : champ);
 
 /** Un faux Odoo : version, authenticate, et execute_kw (fields_get, search_read, read, search_count), clé vérifiée à chaque appel. */
 function fauxOdoo(e, url, corps) {
@@ -2335,8 +2363,9 @@ function fauxOdoo(e, url, corps) {
     if (base !== e.base || cle !== e.cle || applis.retiree) return fauteXml("Access Denied");
     if (quoi === "fields_get" && modele === "essai.panne") return fauteXml("Object essai.panne doesn't exist");
     if (quoi === "fields_get" && modele === "essai.illisible") return reponseXml([1, 2]);
+    // Les chaînes après la méthode : les attributs demandés (kwargs.attributes).
     if (quoi === "fields_get" && Object.hasOwn(CHAMPS_ODOO, modele))
-      return reponseXml(Object.fromEntries(Object.entries(CHAMPS_ODOO[modele]).map(([n, c]) => [n, { string: n, ...c }])));
+      return reponseXml(Object.fromEntries(Object.entries(CHAMPS_ODOO[modele]).map(([n, c]) => [n, attributsDemandes({ string: n, ...c }, chaines.slice(4))])));
     if (quoi === "fields_get") return reponseXml(Object.fromEntries(["name", "email", "phone", "mobile", "ref", "is_company", "parent_id", "country_id", "active", "login", "company_id", "lang", "tz"].map((n) => [n, { type: "char", string: n }])));
     if (quoi === "search_count") return reponseXml(1);
     if (quoi === "search_read" || quoi === "read") return reponseXml([{ id: 42, name: e.marque, email: "contact@exemple.ch", phone: "+41 21 000 00 00", is_company: true, parent_id: false, country_id: [43, "Suisse"] }]);

@@ -875,7 +875,8 @@ export async function executerOutil(
       return {
         contenu: `Not done: ${ec.champ ? `"${ec.champ}"` : "this action"} ${REFUS_ECRITURE[ec.refus] ?? "is refused"}. Nothing was sent.`,
         erreur: true,
-        action: { outil: a.nom, decision: "refuser", raison: "écriture refusée" },
+        // Un champ relu d'Odoo (« valeur ») se refuse aussi pour une lecture : la raison ne dit pas « écriture ».
+        action: { outil: a.nom, decision: "refuser", raison: ec.refus === "valeur" ? "valeur refusée" : "écriture refusée" },
       };
     }
     // Un champ contrôlé vide qui n'est pas requis est retiré par la conversion (W11) : il ne part pas.
