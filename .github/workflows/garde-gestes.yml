@@ -1,0 +1,64 @@
+name: garde des gestes
+
+# La garde des gestes (clone/outils/garde-gestes.mjs, W13) : la table des gestes comparée aux listes d'outils vivantes du
+# fournisseur de connexions. Chaque nuit, à la main, et avant chaque déploiement du clone (deployer-clone.yml l'appelle).
+# Le dépôt est public : ses journaux et ses artefacts se lisent de partout. Seul le code de retour sort ; le détail (noms
+# d'applications, d'outils, de champs) se lit sur le Mac, en lançant la garde à la main.
+on:
+  # 03:17 UTC, la nuit en Europe ; pas à l'heure pile, où GitHub retarde les tâches planifiées.
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  # La clé vient de l'environnement « garde », pas de l'appelant : aucun secret ne se passe à l'appel.
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  garde:
+    # La clé est un secret de l'environnement « garde », que GitHub n'ouvre qu'à un job lancé depuis main (réglages du
+    # dépôt, Environments) : un workflow poussé sur une autre branche ne la reçoit pas, même s'il retire ce if.
+    if: ${{ github.ref == 'refs/heads/main' }}
+    environment: garde
+    runs-on: ubuntu-latest
+    # Seize applications lues, chaque appel arrêté à 30 s : au-delà de 15 min, le réseau ne répond plus.
+    timeout-minutes: 15
+    # Appelée, github.workflow est celui du déploiement : la nuit et le déploiement ne s'attendent pas l'un l'autre.
+    concurrency:
+      group: garde-gestes-${{ github.workflow }}
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: clone
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      # Aucun npm ci : la garde n'importe que des modules de Node, aucun script de dépendance ne tourne à côté de la clé.
+      # Sa sortie et ses erreurs vont à /dev/null ; set +e, sinon bash -e s'arrête avant d'avoir lu le code. Un code 2 se
+      # rejoue une fois après une minute : une réponse ratée du fournisseur ne doit pas bloquer un déploiement.
+      - name: La garde, son code seul
+        env:
+          CLE_ESSAI: ${{ secrets.CLE_ESSAI_CONNEXIONS }}
+        run: |
+          set +e
+          node outils/garde-gestes.mjs > /dev/null 2>&1
+          code=$?
+          if [ "$code" = 2 ]; then
+            sleep 60
+            node outils/garde-gestes.mjs > /dev/null 2>&1
+            code=$?
+          fi
+          set -e
+          echo "garde des gestes : code $code"
+          case "$code" in
+            0) ;;
+            1) echo "::error::Garde des gestes : problème bloquant. Le détail sur le Mac : cd clone && node outils/garde-gestes.mjs" ;;
+            2) echo "::error::Garde des gestes : lecture impossible, deux fois (clé CLE_ESSAI_CONNEXIONS absente ou refusée, réseau, ou table illisible). Le détail sur le Mac : cd clone && node outils/garde-gestes.mjs" ;;
+            *) echo "::error::Garde des gestes : code inattendu. Le détail sur le Mac : cd clone && node outils/garde-gestes.mjs" ;;
+          esac
+          exit "$code"
