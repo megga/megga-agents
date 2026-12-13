@@ -493,18 +493,6 @@ describe("le Worker d'applications", () => {
       envoi: { methode: "POST", chemin: "/api/profiles", q: "" },
       lue: (l) => JSON.parse(l.corps).data.attributes.external_id,
     },
-    {
-      application: "woocommerce",
-      action: "update_order",
-      champ: "transaction_id",
-      cle: WOO,
-      autres: { id: 501 },
-      valeur: "pi_3Qx.501@paiement.exemple.ch",
-      longue: (n) => `${"a".repeat(n - 11)}@exemple.ch`,
-      hote: "boutique.exemple-client.ch",
-      envoi: { methode: "PUT", chemin: "/wp-json/wc/v3/orders/501", q: "" },
-      lue: (l) => JSON.parse(l.corps).transaction_id,
-    },
   ];
   const executerHorsChemin = (c: HorsChemin, valeur: unknown) =>
     (applicationCle(c.application)!.famille === "b" ? workerB() : worker()).executer({ application: c.application, action: c.action, cle: c.cle, arguments: { ...c.autres, [c.champ]: valeur } });
@@ -519,19 +507,25 @@ describe("le Worker d'applications", () => {
     }
   });
 
-  it("dans la même action, un champ qui va dans le chemin garde la règle des identifiants (WooCommerce : id)", async () => {
-    for (const id of ["../../customers/1", "501.json", "501@exemple.ch", "<501>"]) {
-      const r = await workerB().executer({ application: "woocommerce", action: "update_order", cle: WOO, arguments: { transaction_id: "pi_3Qx.501@paiement.exemple.ch", id } });
-      expect(r, id).toEqual({ texte: "champ id : identifiant invalide", erreur: true });
-    }
+  it("WooCommerce update_order : id, qui va dans le chemin, et transaction_id gardent la règle commune (choix de Julien du 13.12.2026)", async () => {
+    const woo = (args: Json) => workerB().executer({ application: "woocommerce", action: "update_order", cle: WOO, arguments: args });
+    for (const id of ["../../customers/1", "501.json", "501@exemple.ch", "<501>"]) expect(await woo({ transaction_id: "pi_3Qx501", id }), id).toEqual({ texte: "champ id : identifiant invalide", erreur: true });
+    // Une extension de paiement relit transaction_id : ni « . », ni « @ », ni chevrons, comme tout identifiant.
+    for (const transaction_id of ["pi_3Qx.501@paiement.exemple.ch", "<..>", "pi_1/../../refunds"])
+      expect(await woo({ id: 501, transaction_id }), transaction_id).toEqual({ texte: "champ transaction_id : identifiant invalide", erreur: true });
     expect((await journal()).some((x) => x.hote === "boutique.exemple-client.ch")).toBe(false);
+    // Une référence de passerelle courante passe, dans le corps, au chemin attendu.
+    expect(await woo({ id: 501, transaction_id: "pi_3Qx501-AbC_9" })).toMatchObject({ erreur: false });
+    const envois = (await journal()).filter((x) => x.hote === "boutique.exemple-client.ch");
+    expect(envois.map((x) => `${x.methode} ${x.chemin}`)).toEqual(["PUT /wp-json/wc/v3/orders/501"]);
+    expect(JSON.parse(envois[0].corps).transaction_id).toBe("pi_3Qx501-AbC_9");
   });
 
   it("un identifiant hors du chemin n'a que sa forme : ni signe de chemin ou de requête, ni « .. », ni blanc, ni accent, ni « @ » ou « + » en tête, ni plus de 255 signes ; ni tableau, ni objet, ni booléen (relectures du 13.12.2026)", async () => {
     const hotes = new Set(horsChemin().map((c) => c.hote));
-    // « / », « \ », « ? », « # », « % », « & » : la valeur est gardée chez l'éditeur, et un autre logiciel qui la relit (une
-    // extension de paiement de la boutique) pourrait la coller à un chemin ou à une requête. « .. » y remonterait, même
-    // entouré de signes qu'un nettoyage ôte (« <..> » devient « .. »). « @A1 » ou « +A1 » : une formule pour un tableur.
+    // « / », « \ », « ? », « # », « % », « & » : la valeur est gardée chez l'éditeur, et un autre logiciel qui la relit
+    // pourrait la coller à un chemin ou à une requête. « .. » y remonterait, même entouré de signes qu'un nettoyage ôte
+    // (« <..> » devient « .. »). « @A1 » ou « +A1 » : une formule pour un tableur.
     const pieges = ["pi_1/../../refunds", "a\\b", "a?b=1", "a#b", "a%2Fb", "a&b=1", "'a'", "a\"b", "a b", "a+b@exemple.ch", "<..>", ".<b>.", "<.>", ".", "..", "a..b@exemple.ch", "<a@b", "a@b>", "@A1", "+A1", "ada @exemple.ch", "<a.b@c>\n", "a\tb", "café@exemple.ch"];
     for (const c of horsChemin())
       for (const piege of [...pieges, c.longue(256), [c.valeur], { valeur: c.valeur }, true, 1.5, -1])

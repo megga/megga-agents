@@ -324,7 +324,7 @@ const remonte = (v: unknown) => typeof v === "string" && (v.trim() === "." || v.
  * Les deux formes d'un identifiant hors du chemin, en texte, 255 signes au plus, jamais « .. » (relectures du 13.12.2026).
  * Des lettres non accentuées, des chiffres et quelques signes seulement : jamais « / », « \ », « ? », « # », « % », « & »,
  * « + » ni blanc. Une valeur gardée chez l'éditeur, un autre logiciel peut la relire et la coller à un chemin ou à une
- * requête (une extension de paiement relit transaction_id) ; « .. » y remonterait, même entouré de signes qu'un nettoyage
+ * requête ; « .. » y remonterait, même entouré de signes qu'un nettoyage
  * ôte (« <..> »). Une lettre ou un chiffre en tête : « @A1 », qu'un tableur lirait comme une formule à l'export, ne passe
  * pas (« -A1 » passe par la règle commune, comme avant). Un nombre, ou un texte de la règle commune, passe toujours.
  */
@@ -338,9 +338,10 @@ type HorsChemin = Readonly<{ forme: RegExp; raison: string }>;
 
 /**
  * Les champs d'identifiant qui ne vont jamais dans un chemin, par application, action et champ, chacun avec sa forme et la
- * raison relue dans le paquet de l'intégration (relecture du 13.12.2026). Leur valeur légitime porte « . » ou « @ », et
- * « < » « > » pour un Message-ID : l'identifiant d'un contact dans un autre logiciel, la référence d'un paiement. Seulement
- * des actions offertes.
+ * raison relue dans le paquet de l'intégration (relecture du 13.12.2026). Leur valeur légitime porte « . » ou « @ »
+ * (l'identifiant d'un contact dans un autre logiciel), et « < » « > » pour un Message-ID. Seulement des actions offertes.
+ * transaction_id de WooCommerce (update_order) garde la règle commune, choix de Julien du 13.12.2026 : les références
+ * des passerelles courantes la passent, et une extension de paiement relit ce champ.
  */
 export const IDENTIFIANTS_HORS_CHEMIN: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, HorsChemin>>>>>> = Object.freeze({
   brevo: Object.freeze({
@@ -362,14 +363,6 @@ export const IDENTIFIANTS_HORS_CHEMIN: Readonly<Record<string, Readonly<Record<s
       external_id: Object.freeze({
         forme: REFERENCE,
         raison: "Paquet 0.2.4 : dans le corps JSON (data.attributes.external_id). Le chemin est fixe, POST /profiles, avec une seule requête fixe (additional-fields[profile]).",
-      }),
-    }),
-  }),
-  woocommerce: Object.freeze({
-    update_order: Object.freeze({
-      transaction_id: Object.freeze({
-        forme: REFERENCE,
-        raison: "Paquet 0.5.2 : dans le corps JSON (transaction_id). Le chemin, PUT /wp-json/wc/v3/orders/<id>, ne prend que id, un entier pour le paquet, qui reste ici un identifiant.",
       }),
     }),
   }),
