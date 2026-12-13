@@ -346,7 +346,7 @@ export function routineDe(v: unknown): Routine | null {
   };
 }
 
-/** Les routines rendues par la porte : chacune une fois (par son numéro), les illisibles laissées, 20 au plus lues. */
+/** Les routines rendues par la porte : chacune une fois (par son numéro), les illisibles laissées ; deux fois le plafond au plus lues. */
 export function routinesDe(v: unknown): Routine[] {
   if (!Array.isArray(v)) return [];
   const l: Routine[] = [];

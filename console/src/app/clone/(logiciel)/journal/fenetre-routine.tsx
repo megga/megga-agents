@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { VisageAgent } from "@/components/clone/agents";
 import { ActionsFenetre, BOUTON, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
 import { flechesRadio } from "@/components/clone/glisse";
@@ -43,7 +43,7 @@ const LIB = "text-[13px] leading-[18px] font-medium text-c-texte-2";
 /** Une puce dans la fenêtre (la toile, .fen .rt-puce) : le gris de la fenêtre, plus marqué au survol ; choisie, le bleu. */
 const puce = (on: boolean) => `${PUCE} ${on ? "bg-c-accent text-white" : "bg-c-champ-5 text-c-texte-2 hover:bg-c-trait hover:text-c-texte"}`;
 
-type Brouillon = { agent: number; consigne: string; type: Type; jours: number[]; jourMois: number; dans: number; heure: string };
+export type Brouillon = { agent: number; consigne: string; type: Type; jours: number[]; jourMois: number; dans: number; heure: string };
 
 /** Le jour local (a, mo, j) à `dans` jours d'aujourd'hui, dans le fuseau. */
 function jourLocal(maintenant: number, dans: number, fuseau: string) {
@@ -51,7 +51,7 @@ function jourLocal(maintenant: number, dans: number, fuseau: string) {
   return { a: d.getUTCFullYear(), mo: d.getUTCMonth() + 1, j: d.getUTCDate() };
 }
 
-function depart(r: Routine | null, agentDepart: number | null, agents: readonly AgentVu[], fuseau: string, maintenant: number): Brouillon {
+export function depart(r: Routine | null, agentDepart: number | null, agents: readonly AgentVu[], fuseau: string, maintenant: number): Brouillon {
   const connu = (id: number) => id === PREMIER || agents.some((a) => a.id === id);
   if (!r) return { agent: agentDepart !== null && connu(agentDepart) ? agentDepart : PREMIER, consigne: "", type: "semaine", jours: [1], jourMois: 1, dans: 1, heure: "09:00" };
   const f = r.frequence;
@@ -69,7 +69,7 @@ function depart(r: Routine | null, agentDepart: number | null, agents: readonly 
   };
 }
 
-function frequenceDu(b: Brouillon, fuseau: string, maintenant: number): Frequence {
+export function frequenceDu(b: Brouillon, fuseau: string, maintenant: number): Frequence {
   if (b.type === "une") {
     const j = jourLocal(maintenant, b.dans, fuseau);
     return { une_fois: instantLocal(j.a, j.mo, j.j, b.heure, fuseau) };
@@ -77,6 +77,24 @@ function frequenceDu(b: Brouillon, fuseau: string, maintenant: number): Frequenc
   if (b.type === "jour") return { jour: b.heure };
   if (b.type === "semaine") return { semaine: [...b.jours].sort((x, y) => x - y), heure: b.heure };
   return { mois: b.jourMois, heure: b.heure };
+}
+
+/**
+ * Ce que la fenêtre envoie. Une création : l'agent, la consigne, la fréquence. Une modification : ce que le titulaire a touché
+ * et changé (une autre consigne retire aussi le titre d'avant, souvent écrit par le modèle : la ligne et À valider disent alors
+ * la consigne) ; et, comme la planche, une routine arrêtée (en pause, terminée, son agent parti) repart à l'enregistrement. null :
+ * rien à envoyer.
+ */
+export function ecritureDeLaFenetre(routine: Routine | null, b: Brouillon, touche: { agent: boolean; quand: boolean }, fuseau: string, maintenant: number): EcritureRoutine | null {
+  const f = frequenceDu(b, fuseau, maintenant);
+  const consigne = b.consigne.trim();
+  if (!routine) return { agent: b.agent, consigne, frequence: f };
+  const corps: EcritureRoutine = {};
+  if (touche.agent && b.agent !== routine.agent) corps.agent = b.agent;
+  if (consigne !== routine.consigne) Object.assign(corps, { consigne, titre: null });
+  if (touche.quand && !memeFrequence(f, routine.frequence)) corps.frequence = f;
+  if (!routine.active) corps.active = true;
+  return Object.keys(corps).length ? corps : null;
 }
 
 export function FenetreRoutine({
@@ -101,6 +119,7 @@ export function FenetreRoutine({
 }) {
   const [b, setB] = useState<Brouillon>(() => depart(routine, agentDepart, agents, fuseau, maintenant));
   const [liste, setListe] = useState<"" | "date" | "jourm" | "heure">("");
+  const idFen = useId();
   const [occupe, setOccupe] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   // Ce que le titulaire a touché : une modification n'envoie que cela (une routine lointaine ne revient pas à demain, un
@@ -128,18 +147,8 @@ export function FenetreRoutine({
 
   const valider = async () => {
     if (!ok || occupe) return;
-    const f = frequenceDu(b, fuseau, maintenant);
-    const consigne = b.consigne.trim();
-    let corps: EcritureRoutine;
-    if (!routine) corps = { agent: b.agent, consigne, frequence: f };
-    else {
-      corps = {};
-      if (touche.agent && b.agent !== routine.agent) corps.agent = b.agent;
-      // Une autre consigne retire le titre d'avant (souvent écrit par le modèle) : la ligne et À valider disent alors la consigne.
-      if (consigne !== routine.consigne) Object.assign(corps, { consigne, titre: null });
-      if (touche.quand && !memeFrequence(f, routine.frequence)) corps.frequence = f;
-      if (!Object.keys(corps).length) return fermer();
-    }
+    const corps = ecritureDeLaFenetre(routine, b, touche, fuseau, maintenant);
+    if (!corps) return fermer();
     setOccupe(true);
     const refus = await envoyer(corps);
     setOccupe(false);
@@ -188,7 +197,7 @@ export function FenetreRoutine({
       large
       fermer={() => !occupe && fermer()}
       titre={routine ? TC.prevu.modifierTitre : TC.prevu.nouvelle}
-      classe="max-h-[calc(100%-32px)] gap-5 overflow-y-auto [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] @max-[700px]:p-[22px]"
+      classe="max-h-[calc(100%-32px)] gap-5 overflow-y-auto [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] max-[700px]:p-[22px]"
     >
       <div role="radiogroup" aria-label={TC.prevu.qui} className="flex flex-col gap-2" onKeyDown={(e) => flechesRadio(e, idsQui, idsQui.indexOf(b.agent), (v) => maj({ agent: v }))}>
         <span className={LIB} aria-hidden>
@@ -262,6 +271,7 @@ export function FenetreRoutine({
               type="button"
               aria-haspopup="listbox"
               aria-expanded={ouverte}
+              id={`${idFen}-${o.cle}`}
               aria-label={`${o.lib} : ${o.valeur}`}
               onClick={() => setListe(ouverte ? "" : o.cle)}
               className="inline-flex h-9 cursor-pointer items-center justify-between gap-2 self-start rounded-[40px] border-0 bg-c-champ-5 pr-2.5 pl-3.5 text-[14px] font-medium whitespace-nowrap text-c-texte hover:bg-c-trait aria-expanded:bg-c-trait"
@@ -296,6 +306,8 @@ export function FenetreRoutine({
                       onClick={() => {
                         o.choisir(c.k);
                         setListe("");
+                        // Le focus revient au choix, que la liste fermée emporterait sinon.
+                        requestAnimationFrame(() => document.getElementById(`${idFen}-${o.cle}`)?.focus());
                       }}
                       className={`flex min-h-10 w-full cursor-pointer items-center justify-between gap-2.5 rounded-[10px] border-0 bg-transparent px-3 py-1.5 text-left text-[14px] leading-5 text-c-texte hover:bg-c-trait ${on ? "font-medium" : "font-normal"}`}
                     >

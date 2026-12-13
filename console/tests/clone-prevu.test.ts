@@ -200,3 +200,44 @@ describe("le titre retiré avec une autre consigne", () => {
     expect(ecritureRoutineDe({ agent: 1, consigne: "x", frequence: { jour: "09:00" }, titre: null }, true)).toBeNull();
   });
 });
+
+describe("ce que la fenêtre envoie", () => {
+  const P = "Europe/Paris";
+  /** Le jeudi 3 décembre 2026, 10 h à Paris. */
+  const MAINT = Date.parse("2026-12-03T09:00:00Z");
+  const base = routineDe({ ...brute, agent: 2, titre: "Point du lundi", consigne: "Fais le point", frequence: { semaine: [1], heure: "08:00" }, dernier_etat: null })!;
+  const rien = { agent: false, quand: false };
+
+  it("une modification n'envoie que ce que le titulaire a touché et changé", async () => {
+    const { depart, ecritureDeLaFenetre } = await import("@/app/clone/(logiciel)/journal/fenetre-routine");
+    // La liste des agents pas encore lue : l'agent reste celui de la routine.
+    const b = depart(base, null, [], P, MAINT);
+    expect(b.agent).toBe(2);
+    expect(ecritureDeLaFenetre(base, b, rien, P, MAINT)).toBeNull();
+    // Une autre consigne retire le titre ; l'heure touchée part seule si elle change.
+    expect(ecritureDeLaFenetre(base, { ...b, consigne: "Range les factures" }, rien, P, MAINT)).toEqual({ consigne: "Range les factures", titre: null });
+    expect(ecritureDeLaFenetre(base, { ...b, heure: "08:00" }, { agent: false, quand: true }, P, MAINT)).toBeNull();
+    expect(ecritureDeLaFenetre(base, { ...b, heure: "09:30" }, { agent: false, quand: true }, P, MAINT)).toEqual({ frequence: { semaine: [1], heure: "09:30" } });
+    expect(ecritureDeLaFenetre(base, { ...b, agent: 1 }, { agent: true, quand: false }, P, MAINT)).toEqual({ agent: 1 });
+  });
+
+  it("une fois lointaine gardée telle quelle ; une routine arrêtée repart à l'enregistrement", async () => {
+    const { depart, ecritureDeLaFenetre } = await import("@/app/clone/(logiciel)/journal/fenetre-routine");
+    const loin = { ...base, frequence: { une_fois: Date.parse("2027-01-20T13:00:00Z") } };
+    const b = depart(loin, null, [], P, MAINT);
+    expect([b.dans, b.heure]).toEqual([48, "14:00"]);
+    expect(ecritureDeLaFenetre(loin, { ...b, consigne: "Autre" }, rien, P, MAINT)).toEqual({ consigne: "Autre", titre: null });
+    // Touchée sans changer : la même date relue, rien ne part.
+    expect(ecritureDeLaFenetre(loin, b, { agent: false, quand: true }, P, MAINT)).toBeNull();
+    const enPause = { ...base, active: false };
+    expect(ecritureDeLaFenetre(enPause, depart(enPause, null, [], P, MAINT), rien, P, MAINT)).toEqual({ active: true });
+  });
+
+  it("une création : l'agent du filtre s'il est connu, sinon le clone", async () => {
+    const { depart, ecritureDeLaFenetre } = await import("@/app/clone/(logiciel)/journal/fenetre-routine");
+    expect(depart(null, 7, [], P, MAINT).agent).toBe(1);
+    const b = { ...depart(null, null, [], P, MAINT), consigne: " Relance " };
+    expect(ecritureDeLaFenetre(null, b, rien, P, MAINT)).toEqual({ agent: 1, consigne: "Relance", frequence: { semaine: [1], heure: "09:00" } });
+    expect(ecritureDeLaFenetre(null, { ...b, type: "une", dans: 1, heure: "14:00" }, rien, P, MAINT)).toMatchObject({ frequence: { une_fois: Date.parse("2026-12-04T13:00:00Z") } });
+  });
+});
