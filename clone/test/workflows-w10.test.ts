@@ -852,16 +852,21 @@ describe("les workflows de W10 : relus au chargement", () => {
     "security-threat-intelligence-analyst", "automation-governance-architect", "specialized-master-plan-architect", "design-ux-architect", "design-brand-guardian", "zk-steward", "language-translator",
     "specialized-cultural-intelligence-strategist", "specialized-civil-engineer", "engineering-electrical-engineer", "gis-technical-consultant", "testing-tool-evaluator",
   ];
+  // Rattachés ensuite, en fin de liste (workflows-rattachements.test.ts) ; la rédaction d'un document en a un de plus.
+  const RATTACHES = [
+    "product-manager", "project-manager-senior", "engineering-technical-writer", "marketing-content-creator", "corporate-training-designer", "specialized-chief-of-staff", "resume-tailor",
+    "testing-workflow-optimizer",
+  ];
 
   it("chacun recopié sous ses spécialistes, dans l'ordre demandé ; les deux résumés lisent en premier une seule application, pour le titulaire seul", () => {
     // Les trois de W10 se suivent, dans cet ordre ; ceux de W11 viennent après.
     const noms = (PARTAGES as Json[]).map((x) => x.nom as string);
     expect(noms.slice(noms.indexOf(W10[0]), noms.indexOf(W10[0]) + 3)).toEqual(W10);
     expect(partage("resume-pr").specialistes).toEqual(partage("trier-ticket").specialistes);
-    expect(partage("resume-page").specialistes).toEqual(DOCUMENTS);
-    expect(partage("rediger-document").specialistes).toEqual(DOCUMENTS);
-    // Chacun des trente a l'outil de notes parmi ses applications.
-    for (const s of DOCUMENTS) expect(applicationsDe(definition(), s), s).toContain("notion");
+    expect(partage("resume-page").specialistes).toEqual([...DOCUMENTS, ...RATTACHES]);
+    expect(partage("rediger-document").specialistes).toEqual([...DOCUMENTS, ...RATTACHES, "sales-proposal-strategist"]);
+    // Chacun a l'outil de notes parmi ses applications.
+    for (const s of partage("rediger-document").specialistes as string[]) expect(applicationsDe(definition(), s), s).toContain("notion");
     const outils: Record<string, string[]> = {
       "resume-pr": ["geste_developpement__lire_pr", "clone_envoyer_mail"],
       "resume-page": ["geste_documents_notes__lire_page", "clone_envoyer_mail"],

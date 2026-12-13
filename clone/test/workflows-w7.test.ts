@@ -690,7 +690,8 @@ describe("les workflows de W7 : relus au chargement", () => {
   it("chacun recopié sous ses spécialistes, réservé au titulaire, lit en premier ; le premier spécialiste porte la copie du clone", () => {
     const specialistes: Record<string, string[]> = {
       "rapport-positions": ["marketing-seo-specialist", "marketing-aeo-foundations", "marketing-agentic-search-optimizer"],
-      "synthese-enquete": ["product-feedback-synthesizer", "design-ux-researcher", "organizational-psychologist"],
+      // Un spécialiste rattaché en fin de liste (workflows-rattachements.test.ts).
+      "synthese-enquete": ["product-feedback-synthesizer", "design-ux-researcher", "organizational-psychologist", "legal-client-intake"],
     };
     const lecture: Record<string, string> = {
       "rapport-positions": "geste_referencement__positions",

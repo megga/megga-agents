@@ -1115,9 +1115,13 @@ describe("les workflows de W9 : relus au chargement", () => {
   it("chacun recopié sous ses spécialistes, lancé par le titulaire seul, lisant en premier une seule application", () => {
     const specialistes = partage("trier-ticket").specialistes as string[];
     expect(specialistes[0]).toBe("engineering-code-reviewer");
-    expect(specialistes).toHaveLength(88);
-    expect(new Set(specialistes).size).toBe(88);
-    expect(partage("alerte-budget-publicite").specialistes).toEqual(partage("tableau-publicite-semaine").specialistes);
+    // 88 à W9, puis douze rattachés en fin de liste (workflows-rattachements.test.ts).
+    expect(specialistes).toHaveLength(100);
+    expect(new Set(specialistes).size).toBe(100);
+    // Les mêmes que le tableau de la semaine, sauf ses deux derniers, rattachés au tableau seul.
+    const publicite = ["paid-media-ppc-strategist", "paid-media-auditor", "marketing-growth-hacker", "paid-media-programmatic-buyer"];
+    expect(partage("alerte-budget-publicite").specialistes).toEqual(publicite);
+    expect(partage("tableau-publicite-semaine").specialistes).toEqual([...publicite, "paid-media-search-query-analyst", "paid-media-tracking-specialist"]);
     expect(partage("commenter-ticket").specialistes).toEqual(specialistes);
     const outils: Record<string, string[]> = {
       "alerte-budget-publicite": ["geste_publicite__budget", "clone_envoyer_mail"],
@@ -1178,11 +1182,15 @@ describe("les spécialistes rattachés (W9) : en fin de liste, la copie du clone
     "accueil-salarie": ["corporate-training-designer"],
   };
 
+  /** Rattachés après ceux de W9, à leur suite (workflows-rattachements.test.ts). */
+  const APRES: Record<string, string[]> = { "repondre-prospect": ["sales-outreach", "legal-client-intake"] };
+
   it("chaque ajout en fin de liste d'un workflow offert aux agents, recopié ; 24 spécialistes en tout", () => {
     for (const [nom, ajouts] of Object.entries(AJOUTS)) {
       const x = partage(nom);
       expect(x.workflow.metadata.parLeTitulaire, nom).toBeUndefined();
-      expect((x.specialistes as string[]).slice(-ajouts.length), nom).toEqual(ajouts);
+      const apres = APRES[nom] ?? [];
+      expect((x.specialistes as string[]).slice(-(ajouts.length + apres.length)), nom).toEqual([...ajouts, ...apres]);
       for (const s of ajouts) {
         const g = WORKFLOWS.get(`${s}.${nom}`);
         expect(g, `${s}.${nom}`).toBeDefined();
