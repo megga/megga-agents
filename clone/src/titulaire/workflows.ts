@@ -61,7 +61,7 @@
 // ne viennent que de l'entrée du titulaire ou d'une constante du graphe.
 
 import {
-  cellulesDe, CHAMP_APPLICATION, clesRefuseesDe, dateDeMegga, colonneValide, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORMES_FERMEES, formeDe,
+  cellulesDe, CHAMP_APPLICATION, clesRefuseesDe, dateDeMegga, colonneValide, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORME_COMPTE_GITHUB, FORME_DEPOT_GITHUB, FORMES_FERMEES, formeDe,
   familleDuGeste, garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, uuidAvecTirets, valeurCelluleValide,
 } from "../../commun/gestes";
 import { formeDeLien, formeUuid } from "../../commun/identifiants";
@@ -615,9 +615,9 @@ function ecrituresValides(g: Graphe, e: Record<string, unknown>, titulaire: read
  * chemin pour l'un : le champ manque, et la paire ne tient jamais au pont.
  */
 function paireGithub(c: Geste["applications"][string]): { compte?: string; depot?: string } | null {
-  if (!c.proprietaires_github && !c.depots_github) return null;
+  if (!c[FORME_COMPTE_GITHUB] && !c[FORME_DEPOT_GITHUB]) return null;
   const de = (l?: string[]) => (l?.length === 1 ? Object.keys(c.champs).find((k) => c.champs[k] === l[0]) : undefined);
-  return { compte: de(c.proprietaires_github), depot: de(c.depots_github) };
+  return { compte: de(c[FORME_COMPTE_GITHUB]), depot: de(c[FORME_DEPOT_GITHUB]) };
 }
 
 /**
@@ -652,7 +652,7 @@ function champsGithub(g: Graphe): Set<string> {
           if ((choisie !== undefined && a !== choisie) || !paireGithub(c)) continue;
           for (const [de, src] of Object.entries(cfg)) {
             if (!("initData" in src) || !Object.hasOwn(c.champs, de)) continue;
-            if (c.proprietaires_github?.includes(c.champs[de]) || c.depots_github?.includes(c.champs[de])) l.add(src.path);
+            if (c[FORME_COMPTE_GITHUB]?.includes(c.champs[de]) || c[FORME_DEPOT_GITHUB]?.includes(c.champs[de])) l.add(src.path);
           }
         }
       }

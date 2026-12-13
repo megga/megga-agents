@@ -142,6 +142,15 @@ export const INVISIBLES_AIRTABLE = /[\p{Default_Ignorable_Code_Point}\p{Cf}\u280
 export const FORMES_FERMEES: Readonly<Record<string, RegExp>> = Object.freeze(Object.fromEntries(Object.entries(FORMES_IDENTIFIANTS).map(([f, d]) => [f, d.re])));
 export type FormeFermee = string;
 const NOMS_FORMES: readonly string[] = Object.keys(FORMES_FERMEES);
+/**
+ * Les deux formes que le code lit par leur nom, pour la paire « compte/dépôt » de GitHub (W9) : src/titulaire/workflows.ts,
+ * paireGithub, et les vérifications des liens exigés et des commentaires contrôlés. Écrites une fois ici ; absentes des
+ * fichiers des applications, le chargement échoue (relecture de S2b, 13.12.2026).
+ */
+export const FORME_COMPTE_GITHUB = "proprietaires_github";
+export const FORME_DEPOT_GITHUB = "depots_github";
+for (const f of [FORME_COMPTE_GITHUB, FORME_DEPOT_GITHUB])
+  if (!Object.hasOwn(FORMES_FERMEES, f)) throw new ApplicationsInvalides(`forme « ${f} » lue par le code, absente des fichiers des applications`);
 /** La forme fermée d'un chemin de l'outil, s'il en a une. */
 export const formeDe = (c: Correspondance, chemin: string): FormeFermee | undefined => NOMS_FORMES.find((f) => c[f]?.includes(chemin));
 
@@ -1365,7 +1374,7 @@ export function liensExigesValides(gestes: ReadonlyMap<string, Geste>, liens: Re
     const c = g && g.genre === "lire" && Object.hasOwn(g.applications, d.application) ? g.applications[d.application] : undefined;
     const morceaux = morceauxDuGabarit(typeof d.gabarit === "string" ? d.gabarit : "");
     const chemins = morceaux.flatMap((m) => (m.chemin !== undefined ? [m.chemin] : []));
-    const fermes = c ? [...(c.entiers ?? []), ...(c.proprietaires_github ?? []), ...(c.depots_github ?? [])] : [];
+    const fermes = c ? [...(c.entiers ?? []), ...(c[FORME_COMPTE_GITHUB] ?? []), ...(c[FORME_DEPOT_GITHUB] ?? [])] : [];
     const coupe = c && coupeDeLaCorrespondance(c);
     const ok =
       !!c && c.outil === d.outil && SEGMENT.test(d.cle) && !INTERDITS.has(d.cle) && (c.coupe === undefined || (!!coupe && coupe.exiges.includes(d.cle))) &&
@@ -1389,8 +1398,8 @@ export function commentairesValides(gestes: ReadonlyMap<string, Geste>, controle
     const vers = c && Object.hasOwn(c.champs, d.champ) ? c.champs[d.champ] : undefined;
     // Le ticket commenté : trois chemins que la correspondance remplit, le numéro en entier, le compte et le dépôt GitHub.
     const chemins = c ? Object.values(c.champs) : [];
-    const ticket = !!c && chemins.includes(d.numero) && !!c.entiers?.includes(d.numero) && chemins.includes(d.compte) && !!c.proprietaires_github?.includes(d.compte) &&
-      chemins.includes(d.depot) && !!c.depots_github?.includes(d.depot);
+    const ticket = !!c && chemins.includes(d.numero) && !!c.entiers?.includes(d.numero) && chemins.includes(d.compte) && !!c[FORME_COMPTE_GITHUB]?.includes(d.compte) &&
+      chemins.includes(d.depot) && !!c[FORME_DEPOT_GITHUB]?.includes(d.depot);
     if (!c || c.outil !== d.outil || vers === undefined || !c.libres?.includes(vers) || g?.entree.properties[d.champ]?.type !== "string" || !SEGMENT.test(d.mentions) || INTERDITS.has(d.mentions) || !ticket)
       throw new GestesInvalides(`commentaire contrôlé « ${n} » : invalide`);
   }

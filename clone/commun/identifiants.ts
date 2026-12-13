@@ -89,11 +89,15 @@ function resoudre(d: DeclarationIdentifiant, app: string, nom: string): FormeIde
   const [min, max] = d.longueur;
   if (min > max) refus("longueur à l'envers", "longueur");
   const corps = d.debut ? `[${classe(d.debut, "debut")}]${alphabet}{${min - 1},${max - 1}}` : `${alphabet}{${min},${max}}`;
-  // Chaque valeur refusée est une valeur que le corps prendrait : dans l'alphabet, dans la longueur.
-  const dansLAlphabet = new RegExp(`^${alphabet}{${min},${max}}$`);
+  // Chaque valeur refusée est une valeur que le corps prendrait : son premier signe compris, dans l'alphabet, dans la longueur.
+  const dansLeCorps = new RegExp(`^${corps}$`);
   (d.refuses ?? []).forEach((r, i) => {
-    if (!dansLAlphabet.test(r)) refus(`valeur « ${r} » hors de l'alphabet ou de la longueur`, "refuses", String(i));
+    if (!dansLeCorps.test(r)) refus(`valeur « ${r} » hors de l'alphabet ou de la longueur`, "refuses", String(i));
   });
+  // Un alphabet qui a le point refuse toujours « . » et « .. » (relecture de S2b, 13.12.2026) : une valeur qui part dans le
+  // chemin de l'adresse de l'appel n'y remonte jamais. Le fichier l'écrit ; il n'est jamais ajouté en silence.
+  if (d.signes?.includes(".") && !(d.refuses?.includes(".") && d.refuses.includes("..")))
+    refus("un alphabet avec « . » refuse « . » et « .. »", "refuses");
   const prefixe = d.prefixes ? `(?:${d.prefixes.map(echappe).join("|")})` : "";
   const refuses = d.refuses ? `(?!(?:${d.refuses.map(echappe).join("|")})$)` : "";
   return Object.freeze({ genre: d.genre, re: new RegExp(`^${prefixe}${refuses}${corps}$`) });

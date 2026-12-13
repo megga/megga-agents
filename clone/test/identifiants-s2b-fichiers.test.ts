@@ -125,6 +125,28 @@ describe("une faute dans « identifiants » fait échouer le chargement, à son 
     refuse(() => lireApplication("github", github([""])), "github.json, identifiants, depots_github.refuses.0 : valeur invalide");
   });
 
+  it("un alphabet avec le point refuse toujours « . » et « .. », écrits dans le fichier (relecture de S2b)", () => {
+    const github = (d: Record<string, unknown>) => {
+      const f = copie("github");
+      f.identifiants.depots_github = { ...f.identifiants.depots_github, ...d };
+      if ("refuses" in d && d.refuses === undefined) delete f.identifiants.depots_github.refuses;
+      return f;
+    };
+    const motif = "github.json, identifiants, depots_github.refuses : un alphabet avec « . » refuse « . » et « .. »";
+    refuse(() => resolus("github", github({ refuses: undefined })), motif);
+    refuse(() => resolus("github", github({ refuses: ["."] })), motif);
+    refuse(() => resolus("github", github({ refuses: [".."] })), motif);
+    // Sans le point, aucun refus n'est exigé ; avec les deux, la forme livrée.
+    expect(() => resolus("github", github({ signes: ["_", "-"], refuses: undefined }))).not.toThrow();
+    expect(resolus("github", github({})).depots_github.re.source).toBe(FORMES_FERMEES.depots_github.source);
+  });
+
+  it("une valeur refusée que le premier signe ne prendrait jamais est refusée", () => {
+    const d = { genre: "signes", debut: ["majuscules"], alphabet: ["minuscules"], longueur: [1, 3], refuses: ["a"] };
+    refuse(() => resolus("stripe", stripe(d)), "stripe.json, identifiants, litiges.refuses.0 : valeur « a » hors de l'alphabet ou de la longueur");
+    expect(resolus("stripe", stripe({ ...d, refuses: ["A"] })).litiges.re.test("A")).toBe(false);
+  });
+
   it("un nom de forme mal formé ou du prototype", () => {
     for (const n of ["Litiges", "1litiges", "litiges-x", "_litiges", "a".repeat(49), "__proto__", "constructor", "prototype"]) {
       const f = JSON.parse(JSON.stringify({ ...copie("stripe"), identifiants: {} }));
