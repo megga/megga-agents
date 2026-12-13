@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Saisie } from "@/components/clone/fil";
+import { aEnvoyerDe, Saisie } from "@/components/clone/fil";
 
 // La barre de saisie de la conversation (P2, 3 sur 3), comme la toile (Main : `.saisie`, `aTexte`, `sansTexte`) : le bouton
 // d'envoi ne vient qu'avec quelque chose à envoyer ; le champ porte le nom de la toile, « Votre message », sans texte d'attente.
@@ -41,5 +41,14 @@ describe("la barre de saisie", () => {
     const html = rendre(false);
     expect(html).toContain('aria-label="Votre message"');
     expect(html).not.toContain("placeholder=");
+  });
+
+  it("montre le bouton pour du texte ou une pièce sans refus, jamais pour des espaces ni des pièces refusées", () => {
+    expect(aEnvoyerDe("", [])).toBe(false);
+    expect(aEnvoyerDe("   \n ", [])).toBe(false);
+    expect(aEnvoyerDe("Bonjour", [])).toBe(true);
+    expect(aEnvoyerDe("", [null])).toBe(true);
+    expect(aEnvoyerDe("", ["taille", "genre"])).toBe(false);
+    expect(aEnvoyerDe("", ["taille", null])).toBe(true);
   });
 });

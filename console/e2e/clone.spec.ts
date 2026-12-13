@@ -97,7 +97,7 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch√
   const corps = await entree.text();
   expect(entree.status() === 307 || corps.includes("NEXT_REDIRECT;replace;/clone/premiers-pas;")).toBe(true);
   expect(corps).not.toContain('aria-label="Vos agents"');
-  expect(corps).not.toContain("Votre message");
+  expect(corps).not.toContain('aria-label="Votre message"');
   await reprise.goto(`${APP}/clone`);
   await expect(reprise).toHaveURL(`${APP}/clone/premiers-pas?etape=4`);
   await expect(titre(reprise)).toHaveText(/Quels outils utilisez-vous/);

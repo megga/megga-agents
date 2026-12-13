@@ -73,6 +73,14 @@ export function CloneEcrit() {
 }
 
 /**
+ * Y a-t-il quelque chose à envoyer (la toile, `aTexte`) : du texte qui n'est pas que des espaces, ou une pièce sans refus.
+ * Seul ce cas montre le bouton d'envoi ; une pièce seule le montre aussi.
+ */
+export function aEnvoyerDe(texte: string, codes: readonly unknown[]): boolean {
+  return !!texte.trim() || codes.some((c) => !c);
+}
+
+/**
  * La barre de saisie : le champ sur la carte, et le bouton d'envoi plein (l'encre de la toile, .rond.plein). joindre : le
  * trombone à gauche (lot H) ; plateau : les pièces qui attendent, au-dessus du champ.
  *
@@ -132,7 +140,6 @@ export const Saisie = forwardRef<
           <button
             type="submit"
             aria-label={TC.envoyer}
-            title={TC.envoyer}
             disabled={!peutEnvoyer}
             className="grid size-10 flex-none place-items-center rounded-full bg-c-texte text-c-fond transition-opacity disabled:opacity-40"
           >
