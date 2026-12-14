@@ -648,13 +648,13 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 
 **W15**
 
-- [x] creer-tache (PR W15)
+- [x] creer-tache (PR 555)
 - [ ] tache-depuis-mail (sorti de W15, lot à part)
-- [x] taches-en-retard (PR W15)
-- [x] retrouver-document (PR W15)
-- [x] completer-page (PR W15)
-- [x] chercher-ligne (PR W15)
-- [x] mettre-a-jour-ligne (PR W15)
+- [x] taches-en-retard (PR 555)
+- [x] retrouver-document (PR 555)
+- [x] completer-page (PR 555)
+- [x] chercher-ligne (PR 555)
+- [x] mettre-a-jour-ligne (PR 555)
 
 **W16**
 
