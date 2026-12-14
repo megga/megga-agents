@@ -69,18 +69,38 @@ export const OUTILS_DEFAUT: readonly string[] = Object.freeze(["gmail", "googlec
 /**
  * Le message écrit d'avance à la question 5 est celui de la toile (O5-Ecriture, T5-Ecriture ; Julien, issue #457), affiché
  * par l'écran (`TC.premiersPas.exempleEcriture`) tant que le champ n'a pas été touché (`exemple: null`) : il n'est jamais
- * gardé, et ne part donc jamais au clone, qui apprendrait sinon la façon d'écrire de quelqu'un d'autre. Un texte qui garde
- * encore une de ses deux phrases (prénom changé, faute corrigée, message ajouté dessous) ne part pas non plus : plutôt aucun
- * message qu'un message mêlé à celui de la toile. Les phrases sont écrites ici sans les textes de l'écran, que le proxy n'a
- * pas à charger ; un essai vérifie qu'elles sont bien dans l'exemple.
+ * gardé tel quel, et ne part jamais au clone, qui apprendrait sinon la façon d'écrire de quelqu'un d'autre. Un texte qui le
+ * garde en partie (prénoms ou dates changés, une faute corrigée, un message ajouté dessous) ne part pas non plus : plutôt
+ * aucun message qu'un message mêlé à celui de la toile. Il porte l'exemple s'il garde une de ses phrases, ou la moitié de ses
+ * mots. Les exemples sont décrits ici sans les textes de l'écran, que le proxy n'a pas à charger ; un essai vérifie que le
+ * dernier est bien celui qui s'affiche.
+ *
+ * La liste ne fait que grandir : un exemple remplacé reste, car un navigateur peut encore le garder (champ touché puis
+ * remis tel quel) et l'envoyer après la mise en ligne du suivant.
  */
-export const PHRASES_EXEMPLE: readonly string[] = Object.freeze(["je vous envoie le devis d'ici demain", "fin juin, c'est jouable"]);
+export const EXEMPLES_TOILE: readonly { phrases: readonly string[]; mots: readonly string[] }[] = Object.freeze([
+  {
+    phrases: ["je vous envoie le devis d'ici demain", "fin juin, c'est jouable"],
+    mots: ["bonjour", "julie", "avec", "plaisir", "vous", "envoie", "devis", "ici", "demain", "fin", "juin", "est", "jouable", "belle", "journee", "camille"],
+  },
+]);
 /** Le texte comparé : minuscules, apostrophes droites, blancs (insécables compris) réduits à une espace. */
 const comparable = (t: string) => t.normalize("NFC").toLowerCase().replace(/[’‘ʼ]/g, "'").replace(/\s+/g, " ");
-/** Un texte qui porte encore l'exemple de la toile. */
+/** Les mots d'un texte, de trois lettres et plus, sans accents. */
+export const motsDe = (t: string) =>
+  new Set(
+    t
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((m) => m.length >= 3),
+  );
+/** Un texte qui porte encore un exemple de la toile. */
 export const estExempleDefaut = (t: string) => {
   const c = comparable(t);
-  return PHRASES_EXEMPLE.some((p) => c.includes(p));
+  const mots = motsDe(t);
+  return EXEMPLES_TOILE.some((e) => e.phrases.some((p) => c.includes(p)) || e.mots.filter((m) => mots.has(m)).length * 2 >= e.mots.length);
 };
 
 const POUR_VOUS_TOILE = ["gmail", "googlecalendar", "notion", "stripe", "figma", "googledrive", "whatsapp", "instagram", "linkedin", "canva", "dropbox", "trello", "calendly", "zoom", "quickbooks", "docusign"];

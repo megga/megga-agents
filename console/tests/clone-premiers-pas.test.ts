@@ -40,7 +40,8 @@ import {
   purgerPerimees,
   OUTILS_DEFAUT,
   estExempleDefaut,
-  PHRASES_EXEMPLE,
+  EXEMPLES_TOILE,
+  motsDe,
   question,
   REGLES,
   suivante,
@@ -376,9 +377,13 @@ describe("la porte du clone (contrat du 30.11.2026)", () => {
 
   it("ne reçoit jamais l'exemple de la toile, même retouché, et reçoit le message du titulaire", () => {
     const EX = TC.premiersPas.exempleEcriture;
-    // Les phrases cherchées sont bien dans l'exemple affiché.
-    for (const p of PHRASES_EXEMPLE) expect(estExempleDefaut(p), p).toBe(true);
+    // Le dernier exemple décrit est celui qui s'affiche : ses phrases y sont, ses mots sont les siens.
+    const dernier = EXEMPLES_TOILE.at(-1)!;
+    for (const p of dernier.phrases) expect(EX.toLowerCase(), p).toContain(p);
+    expect([...motsDe(EX)].sort()).toEqual([...dernier.mots].sort());
     expect(estExempleDefaut(EX)).toBe(true);
+    // L'exemple d'aujourd'hui reste reconnu, même quand il sera remplacé (la liste ne fait que grandir).
+    expect(estExempleDefaut("Bonjour Julie,\nAvec plaisir ! Je vous envoie le devis d'ici demain. Fin juin, c'est jouable.\nBelle journée,\nCamille")).toBe(true);
     // Le champ jamais touché : rien ne part.
     expect(pourLaPorte({ ...r, exemple: null }).ecriture).toEqual({ longueur: "courts", adresse: "selon", exemple: undefined });
     expect(pourLaPorte(vides()).ecriture?.exemple).toBeUndefined();
@@ -392,12 +397,16 @@ describe("la porte du clone (contrat du 30.11.2026)", () => {
       EX.replace("jouable", "jouabel"),
       `${EX}\n\nBonjour Paul, merci pour votre retour.`,
       EX.toUpperCase(),
+      // Les deux phrases touchées : prénoms, jour et mois changés ; le devis devenu facture ; deux fautes.
+      "Bonjour Marc,\nAvec plaisir ! Je vous envoie le devis d'ici lundi. Fin juillet, c'est jouable.\nBelle journée,\nLou",
+      "Bonjour Julie,\nAvec plaisir ! Je vous envoie la facture d'ici demain. Fin juin c'est jouable.\nBelle journée,\nCamille",
+      "Bonjour Julie,\nAvec plaisir ! Je vous envoie le dévis d'ici demain. Fin juin, c'est faisable.\nBelle journée,\nCamille",
     ]) {
       expect(estExempleDefaut(t), JSON.stringify(t)).toBe(true);
       expect(pourLaPorte({ ...r, exemple: t }).ecriture?.exemple, JSON.stringify(t)).toBeUndefined();
     }
     // Un vrai message du titulaire part, même s'il parle d'un devis.
-    for (const t of ["Bonjour Paul,\nJe vous envoie le devis lundi.\nLou", "Salut ! Fin juin ça me va."]) {
+    for (const t of ["Bonjour Paul,\nJe vous envoie le devis lundi.\nLou", "Salut ! Fin juin ça me va.", "Bonjour Paul, je vous envoie le devis lundi. Belle journée, Lou", "Merci"]) {
       expect(estExempleDefaut(t), t).toBe(false);
       expect(pourLaPorte({ ...r, exemple: t }).ecriture?.exemple).toBe(t);
     }
