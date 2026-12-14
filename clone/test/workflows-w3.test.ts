@@ -17,6 +17,9 @@ import * as workflows from "../src/titulaire/workflows";
 import { PROFONDEUR_MAX, sansMessageInterne } from "../relais/src/composio";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
+/** W16 : la recherche HubSpot garde cinq fiches et ses champs nommés (coupe « hubspot_contacts »). */
+const RECHERCHE_HUBSPOT = { limit: 5, properties: ["email", "firstname", "lastname", "jobtitle", "company", "createdate", "lastmodifieddate"] };
+
 type Json = Record<string, any>;
 /**
  * Un geste sans version (point 8 de la note du 13.12.2026) : seulement une application à clé dont le Worker d'applications
@@ -346,7 +349,7 @@ describe("les workflows W3 dans l'interprète", () => {
     const r = await lancer(titulaire, "sales-outbound-strategist.relancer-prospect", { courriel: "lea@prospect.example", objet: "offre", sujet: "Notre échange" });
     expect(r).toMatchObject({ etat: "en_pause" });
     // L'adresse, une donnée personnelle pour le filtre du sas, vient telle quelle de l'entrée du titulaire : elle part seule.
-    expect(await executions()).toEqual([{ outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", args: { query: "lea@prospect.example" } }]);
+    expect(await executions()).toEqual([{ outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", args: { query: "lea@prospect.example", ...RECHERCHE_HUBSPOT } }]);
     expect((await consignes()).at(-1)).toContain("<contact>");
     const [envoi] = await propositions(titulaire, r.id);
     expect(envoi).toMatchObject({ outil: "envoyer_mail", etat: "en_attente" });
@@ -481,7 +484,7 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
     await avec("temoin", [depuis("courriel", { initData: true, path: "courriel" }), geste("crm__chercher_contact")], { courriel: { type: "string" } }, async (id) => {
       const r = await lancer(titulaire, id, { courriel: "atelier" });
       expect(await propositions(titulaire, r.id)).toEqual([]);
-      expect(await executions()).toEqual([{ outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", args: { query: "atelier" } }]);
+      expect(await executions()).toEqual([{ outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", args: { query: "atelier", ...RECHERCHE_HUBSPOT } }]);
     });
     await viderJournaux();
     const mails = [{ type: "mapping", id: "demande-prepare", mapConfig: JSON.stringify({ requete: { template: "offre" } }) }, { type: "tool", id: "demande", toolId: "clone_chercher_mails" }];
@@ -602,7 +605,7 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
     expect(await executions()).toEqual([]);
     // L'adresse dans son message : elle part seule.
     const r2 = await parLeClone("Relance lea@prospect.example sur notre offre");
-    expect(await executions()).toEqual([{ outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", args: { query: "lea@prospect.example" } }]);
+    expect(await executions()).toEqual([{ outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", args: { query: "lea@prospect.example", ...RECHERCHE_HUBSPOT } }]);
     expect((await propositions(titulaire, r2))[0]).toMatchObject({ outil: "envoyer_mail" });
   });
 

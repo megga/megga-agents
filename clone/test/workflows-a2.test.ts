@@ -94,7 +94,7 @@ const PORTES: Record<string, Partial<Record<A, Json>>> = {
   crm__chercher_contact: {
     salesforce: {
       outil: "SALESFORCE_SEARCH_CONTACTS", version: "20261211_00", champs: { courriel: "email" },
-      constantes: { limit: 5, fields: "Name,FirstName,LastName,Email,Title,Department,Account.Name,CreatedDate,LastModifiedDate" }, coupe: "salesforce_contacts",
+      constantes: { limit: 5, fields: "Id,Name,FirstName,LastName,Email,Title,Department,Account.Name,CreatedDate,LastModifiedDate" }, coupe: "salesforce_contacts",
     },
     zoho: {
       outil: "ZOHO_SEARCH_CONTACTS", version: "20261214_00", champs: { courriel: "email" },
@@ -154,6 +154,9 @@ const AVANT: Record<string, string[]> = {
   facturation_paiement__factures_ouvertes: ["stripe", "invoiceninja"],
 };
 /** Les gestes de la famille qu'une application ne porte pas (consigne du lot A2 : pourquoi, dans le plan). */
+/** Les gestes et les outils ajoutés par W16 (test/workflows-w16-ventes.test.ts) : hors du lot A2. */
+const W16 = ["crm__noter_contact", "crm__noter_affaire", "crm__creer_affaire", "crm__taches_ouvertes"];
+const OUTILS_W16 = new Set(W16.flatMap((g) => Object.values(GESTES.get(g)!.applications).map((c) => c.outil)));
 const NON_PORTES: [A, string][] = [
   ["zoho", "crm__creer_tache"], ["salesforce", "crm__creer_tache"], ["attio", "crm__creer_contact"], ["capsule_crm", "crm__affaires"], ["dynamics365", "crm__chercher_contact"],
   ["freeagent", "comptabilite__compte_resultat"], ["freeagent", "comptabilite__saisir_facture_fournisseur"],
@@ -199,7 +202,7 @@ describe("la table du lot A2 : relue au chargement", () => {
     const portes = new Set(Object.values(PORTES).flatMap((p) => Object.keys(p)));
     for (const [nom, x] of GESTES)
       for (const a of Object.keys(x.applications))
-        if ((A2 as readonly string[]).includes(a)) expect(Object.hasOwn(PORTES[nom] ?? {}, a), `${nom} ${a}`).toBe(true);
+        if ((A2 as readonly string[]).includes(a) && !W16.includes(nom)) expect(Object.hasOwn(PORTES[nom] ?? {}, a), `${nom} ${a}`).toBe(true);
     expect(portes).toEqual(new Set(A2));
     for (const x of GESTES.values()) for (const a of ["square", "freshbooks", "zoho_crm"]) expect(x.applications[a]).toBeUndefined();
   });
@@ -209,7 +212,7 @@ describe("la table du lot A2 : relue au chargement", () => {
     for (const a of A2) {
       const c = Object.values(PORTES).flatMap((p) => (p[a] ? [p[a]!] : []));
       const f = outilsDe(a);
-      expect(f.outils.map((o) => o.slug).sort(), a).toEqual(c.map((x) => x.outil).sort());
+      expect(f.outils.map((o) => o.slug).filter((o) => !OUTILS_W16.has(o)).sort(), a).toEqual(c.map((x) => x.outil).sort());
       for (const x of c) expect(f.version, a).toBe(x.version);
     }
   });
@@ -234,11 +237,15 @@ describe("le genre du sas et les écritures contrôlées", () => {
   });
 
   it("les écritures du CRM sont dans la table des écritures contrôlées : prénom, nom et sujet sur une ligne, corps en texte", () => {
-    expect(ECRITURES_CONTROLEES.salesforce).toEqual({ SALESFORCE_CREATE_CONTACT: { first_name: "ligne", last_name: "ligne" } });
+    // W16 ajoute la note de Salesforce, de Capsule et de Dynamics 365, et l'affaire de Dynamics 365.
+    expect(ECRITURES_CONTROLEES.salesforce).toEqual({ SALESFORCE_CREATE_CONTACT: { first_name: "ligne", last_name: "ligne" }, SALESFORCE_CREATE_NOTE: { title: "ligne", body: "texte" } });
     expect(ECRITURES_CONTROLEES.zoho).toEqual({ ZOHO_CREATE_CONTACT: { first_name: "ligne", last_name: "ligne" } });
     expect(ECRITURES_CONTROLEES.attio).toEqual({ ATTIO_CREATE_TASK: { content: "ligne" } });
-    expect(ECRITURES_CONTROLEES.capsule_crm).toEqual({ CAPSULE_CRM_CREATE_PARTY: { firstName: "ligne", lastName: "ligne" }, CAPSULE_CRM_CREATE_TASK: { description: "ligne", detail: "texte" } });
-    expect(ECRITURES_CONTROLEES.dynamics365).toEqual({ DYNAMICS365_DYNAMICSCRM_CREATE_CONTACT: { firstname: "ligne", lastname: "ligne" }, DYNAMICS365_CREATE_TASK: { subject: "ligne", description: "texte" } });
+    expect(ECRITURES_CONTROLEES.capsule_crm).toEqual({ CAPSULE_CRM_CREATE_PARTY: { firstName: "ligne", lastName: "ligne" }, CAPSULE_CRM_CREATE_TASK: { description: "ligne", detail: "texte" }, CAPSULE_CRM_CREATE_ENTRY: { content: "texte" } });
+    expect(ECRITURES_CONTROLEES.dynamics365).toEqual({
+      DYNAMICS365_DYNAMICSCRM_CREATE_CONTACT: { firstname: "ligne", lastname: "ligne" }, DYNAMICS365_CREATE_TASK: { subject: "ligne", description: "texte" },
+      DYNAMICS365_CREATE_ANNOTATION: { subject: "ligne", note_text: "texte" }, DYNAMICS365_DYNAMICSCRM_CREATE_OPPORTUNITY: { name: "ligne" },
+    });
     for (const a of COMPTA) expect(Object.hasOwn(ECRITURES_CONTROLEES, a), a).toBe(false);
   });
 
@@ -296,7 +303,8 @@ const ELEMENTS: Record<string, { racine: string; element: Json; coupee: Json; au
       Department: "Achats", AccountId: "0015g00000XyZaBAAV", Account: { attributes: SF("Account", "0015g00000XyZaBAAV"), Name: "Atelier Rive" }, Description: "Note interne",
       CreatedDate: "2026-11-02T08:00:00.000+0000", LastModifiedDate: "2026-12-09T10:00:00.000+0000",
     },
-    coupee: { Name: "Léa Martin", FirstName: "Léa", LastName: "Martin", Email: "lea@prospect.example", Title: "Directrice", Department: "Achats", Account: { Name: "Atelier Rive" }, CreatedDate: "2026-11-02T08:00:00.000+0000", LastModifiedDate: "2026-12-09T10:00:00.000+0000" },
+    // W16 : l'identifiant de la fiche reste, pour la fiche lue (FICHES_LUES).
+    coupee: { Id: "0035g00000AbCdEAAZ", Name: "Léa Martin", FirstName: "Léa", LastName: "Martin", Email: "lea@prospect.example", Title: "Directrice", Department: "Achats", Account: { Name: "Atelier Rive" }, CreatedDate: "2026-11-02T08:00:00.000+0000", LastModifiedDate: "2026-12-09T10:00:00.000+0000" },
   },
   salesforce_affaires: {
     racine: "records", autour: { totalSize: 1, done: false, nextRecordsUrl: "/services/data/v59.0/query/01gD0000002HU6KIAW-2000" }, garde: { totalSize: 1, done: false },
@@ -348,7 +356,8 @@ const ELEMENTS: Record<string, { racine: string; element: Json; coupee: Json; au
       emailAddresses: [{ id: 289374651, type: "Work", address: "lea@prospect.example" }], organisation: { id: 182736400, name: "Atelier Rive", pictureURL: "https://capsulecrm.com/x.png" }, about: "Note interne",
       createdAt: "2026-11-02T08:00:00Z", updatedAt: "2026-12-09T10:00:00Z",
     },
-    coupee: { type: "person", firstName: "Léa", lastName: "Martin", jobTitle: "Directrice", emailAddresses: [{ address: "lea@prospect.example" }], organisation: { name: "Atelier Rive" }, createdAt: "2026-11-02T08:00:00Z", updatedAt: "2026-12-09T10:00:00Z" },
+    // W16 : l'identifiant de la fiche reste, pour la fiche lue (FICHES_LUES).
+    coupee: { id: 182736455, type: "person", firstName: "Léa", lastName: "Martin", jobTitle: "Directrice", emailAddresses: [{ address: "lea@prospect.example" }], organisation: { name: "Atelier Rive" }, createdAt: "2026-11-02T08:00:00Z", updatedAt: "2026-12-09T10:00:00Z" },
   },
   dynamics_affaires: {
     racine: "value", autour: { next_link: "https://atelier.crm4.dynamics.com/api/data/v9.2/opportunities?$skiptoken=%3Ccookie%20pagenumber=%222%22%3E" }, garde: {},
@@ -383,7 +392,8 @@ const ELEMENTS: Record<string, { racine: string; element: Json; coupee: Json; au
 };
 const LECTURES = Object.values(PORTES).flatMap((p) => Object.entries(p).filter(([, c]) => c!.coupe).map(([a, c]) => ({ a, outil: c!.outil as string, coupe: c!.coupe as string })));
 const reponse = (coupe: string, n: number) => ({ ...(ELEMENTS[coupe].autour ?? {}), [ELEMENTS[coupe].racine]: Array(n).fill(ELEMENTS[coupe].element) });
-const PARTIS = ["0035g00000", "0065g00000", "0015g00000", "sobjects", "4876876", "Camille", "camille@", "bf071e1f", "14beef7a", "6e1f2a3b", "a1b2c3d4", "attio.com", "182736", "289374", "capsulecrm", "odata", "0c9d8e7f",
+// W16 : l'identifiant d'une fiche Salesforce (0035g…) et Capsule (182736455) reste dans sa coupe ; celui du compte et de l'organisation, non.
+const PARTIS = ["0065g00000", "0015g00000", "sobjects", "4876876", "Camille", "camille@", "bf071e1f", "14beef7a", "6e1f2a3b", "a1b2c3d4", "attio.com", "182736400", "289374", "capsulecrm", "odata", "0c9d8e7f",
   "skiptoken", "nextRecordsUrl", "next_page_token", "c8582e7f", "api.freeagent.com", "freeagent.com/pay", "Note interne", "460000000026", "982000000", "attribute_type", "customer_id", "currency_id"];
 
 describe("les coupes des lectures", () => {

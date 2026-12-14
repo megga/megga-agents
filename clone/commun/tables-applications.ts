@@ -229,6 +229,12 @@ export type FichierApplication = Readonly<{
   depassements?: Readonly<Record<string, Readonly<{ conversion: string; depense: Liste; budget: Liste; fuseau: Readonly<{ requete: string; chemin: Liste }>; plafond: number }>>>;
   coupes_dites?: Readonly<Record<string, Readonly<{ conversion: string; plafond: number }>>>;
   coupes?: Readonly<Record<string, Readonly<{ outil: string; cle?: true; chemins: Liste; plafond?: number; exiges: Liste }>>>;
+  /**
+   * Les fiches lues (W16, FICHES_LUES) : par geste de recherche, la lecture dont la réponse coupée donne l'identifiant d'une
+   * fiche (commun/gestes.ts, ficheLue) : l'outil et sa coupe, la liste des fiches, le chemin de l'identifiant et celui de ses
+   * adresses dans chaque fiche, la forme fermée de l'identifiant, et ce qui dit la réponse entière.
+   */
+  fiches_lues?: Readonly<Record<string, DeclarationFicheLue>>;
   champs_fermes?: ParOutil<Readonly<Record<string, FormeNommee>>>;
   ecritures_controlees?: ParOutil<Readonly<Record<string, string>>>;
   jours?: ParOutil<Liste>;
@@ -242,10 +248,26 @@ export type FichierApplication = Readonly<{
   cle?: DeclarationCle;
 }>;
 
+/**
+ * Une fiche lue (W16) : `liste`, une clé de la racine de la réponse coupée ; `identifiant` et `adresses`, des chemins dans
+ * chaque fiche (`adresses` peut traverser une liste, « emailAddresses[].address ») ; `forme`, une forme des identifiants du
+ * même fichier ; `entiere`, au moins une des preuves que la réponse n'a pas d'autre page : un total égal au nombre de fiches
+ * (`total`), un drapeau vrai (`fini`) ou faux (`encore`), ou moins de fiches que la page demandée (`page`).
+ */
+export type DeclarationFicheLue = Readonly<{
+  outil: string;
+  coupe: string;
+  liste: string;
+  identifiant: string;
+  adresses: string;
+  forme: string;
+  entiere: Readonly<{ total?: string; fini?: string; encore?: string; page?: number }>;
+}>;
+
 /** Les sections d'un fichier, dans l'ordre où elles s'écrivent. */
 export const SECTIONS = Object.freeze([
   "identifiants", "identites", "textes_libres", "etiquettes_lues", "lectures_declarees", "lectures_declarees_cle", "cles_refusees", "liens_exiges", "commentaires_controles",
-  "filtres", "cellules", "conversions_micros", "depassements", "coupes_dites", "coupes", "champs_fermes", "ecritures_controlees", "jours", "modifications", "lus_controles", "requis", "poses", "adresses_destinataires", "sens", "cle",
+  "filtres", "cellules", "conversions_micros", "depassements", "coupes_dites", "coupes", "fiches_lues", "champs_fermes", "ecritures_controlees", "jours", "modifications", "lus_controles", "requis", "poses", "adresses_destinataires", "sens", "cle",
 ] as const);
 export type Section = (typeof SECTIONS)[number];
 
@@ -283,6 +305,8 @@ const HOTE_CLE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]
 /** Un modèle d'une liste de « modeles » (Odoo) : un nom de modèle, fini au plus par « * » (tout ce qui commence par lui). */
 const MODELE_CLE = /^[a-z0-9_.]{1,128}\*?$/;
 const BORNES = { nom: 64, liste: 100, texte: 300, chemin: 5, section: 50 };
+/** Le chemin des adresses d'une fiche lue (W16) : des champs séparés par des points, « [] » après l'un d'eux au plus. */
+const CHEMIN_ADRESSES = /^[A-Za-z_][A-Za-z0-9_]{0,99}(?:\[\])?(?:\.[A-Za-z_][A-Za-z0-9_]{0,99}(?:\[\])?){0,4}$/;
 
 const objet = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -613,6 +637,31 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
         chemins: l.chemins(d.chemins, s, [...c, "chemins"]),
         ...(d.plafond !== undefined ? { plafond: l.entier(d.plafond, s, [...c, "plafond"], 1, 1000) } : {}),
         exiges: l.liste(d.exiges, s, [...c, "exiges"], CHAMP),
+      });
+    }),
+  );
+  lu("fiches_lues", (v) =>
+    l.dico(v, "fiches_lues", [], GESTE, (x, c) => {
+      const s = "fiches_lues";
+      const d = l.objet(x, s, c, ["outil", "coupe", "liste", "identifiant", "adresses", "forme", "entiere"]);
+      const e = l.objet(d.entiere, s, [...c, "entiere"], [], ["total", "fini", "encore", "page"]);
+      if (!Object.keys(e).length) l.refus(s, [...c, "entiere"], "aucune preuve de réponse entière");
+      const adresses = typeof d.adresses === "string" ? d.adresses : "";
+      if (!CHEMIN_ADRESSES.test(adresses) || (adresses.match(/\[\]/g) ?? []).length > 1 || adresses.split(".").some((k) => INTERDITS.has(k.replace("[]", ""))))
+        l.refus(s, [...c, "adresses"], `chemin invalide « ${String(d.adresses)} »`);
+      return Object.freeze({
+        outil: l.nom(d.outil, OUTIL, s, [...c, "outil"]),
+        coupe: l.nom(d.coupe, NOM, s, [...c, "coupe"]),
+        liste: l.nom(d.liste, CHAMP, s, [...c, "liste"]),
+        identifiant: l.chemin(d.identifiant, s, [...c, "identifiant"]),
+        adresses,
+        forme: l.nom(d.forme, FORME_IDENTIFIANT, s, [...c, "forme"]),
+        entiere: Object.freeze({
+          ...(e.total !== undefined ? { total: l.chemin(e.total, s, [...c, "entiere", "total"]) } : {}),
+          ...(e.fini !== undefined ? { fini: l.chemin(e.fini, s, [...c, "entiere", "fini"]) } : {}),
+          ...(e.encore !== undefined ? { encore: l.chemin(e.encore, s, [...c, "entiere", "encore"]) } : {}),
+          ...(e.page !== undefined ? { page: l.entier(e.page, s, [...c, "entiere", "page"], 1, 100) } : {}),
+        }),
       });
     }),
   );

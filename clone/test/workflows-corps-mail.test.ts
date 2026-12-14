@@ -298,7 +298,7 @@ describe("la déclaration du corps, étape par étape", () => {
     for (const x of [recherche(), recherche({ corps: true }), recherche({ corps: false })]) expect(() => verifier(graphe(x)), JSON.stringify(x)).not.toThrow();
   });
 
-  it("les workflows livrés : six la déclarent, sur leurs sept recherches ; les quatre autres recherches non", () => {
+  it("les workflows livrés : huit la déclarent, sur leurs neuf recherches ; les quatre autres recherches non", () => {
     const declare: string[] = [];
     const sans: string[] = [];
     for (const g of WORKFLOWS.values())
@@ -308,7 +308,9 @@ describe("la déclaration du corps, étape par étape", () => {
     expect(declare.sort()).toEqual([
       "fiche-avant-rendez-vous:echanges", "fixer-rendez-vous:demande", "preparer-rendez-vous:echanges", "relancer-prospect:echange", "repondre-prospect:demande",
       "repondre-prospect:relecture", "tache-depuis-mail:mail",
-    ]);
+      // W16 : l'e-mail d'une affaire, l'échange qu'on note.
+      "creer-affaire:mail", "noter-echange:echange",
+    ].sort());
     expect(sans.sort()).toEqual(["pieces-manquantes:recherche", "relance-facture:recherche", "repondre-litige:echanges", "saisir-facture-fournisseur:facture"]);
   });
 

@@ -39,6 +39,13 @@
       ],
       "plafond": 20,
       "exiges": ["items"]
+    },
+    "close_taches": {
+      "outil": "list_tasks",
+      "cle": true,
+      "chemins": ["count", "hasMore", "items[].text", "items[].date", "items[].leadName", "items[].isComplete"],
+      "plafond": 20,
+      "exiges": ["items"]
     }
   },
   "champs_fermes": {

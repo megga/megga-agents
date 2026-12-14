@@ -431,7 +431,11 @@ describe("la couture des écritures contrôlées", () => {
       },
       // La personne créée de Pipedrive et le contact de HubSpot, la tâche de HubSpot : P1 (décision de Julien du 13.12.2026).
       pipedrive: { create_activity: { subject: "ligne", note: "texte" }, create_person: { first_name: "ligne", last_name: "ligne" } },
-      hubspot: { HUBSPOT_CREATE_TASK: { hs_task_subject: "ligne", hs_task_body: "texte" }, HUBSPOT_CREATE_CONTACT: { firstname: "ligne", lastname: "ligne" } },
+      // W16 : la note et l'affaire de HubSpot ; la note de Salesforce, de Capsule et de Dynamics 365, l'affaire de Dynamics 365.
+      hubspot: {
+        HUBSPOT_CREATE_TASK: { hs_task_subject: "ligne", hs_task_body: "texte" }, HUBSPOT_CREATE_CONTACT: { firstname: "ligne", lastname: "ligne" },
+        HUBSPOT_CREATE_NOTE: { hs_note_body: "texte" }, HUBSPOT_CREATE_DEAL: { dealname: "ligne" },
+      },
       // Le lot N2 (décisions de Julien du 14.12.2026) : le contact et la tâche de Close et de folk, les brouillons de MailerLite et de Brevo.
       close: { create_contact_ai: { name: "ligne" }, create_task: { text: "texte" } },
       folk: { create_person_ai: { firstName: "ligne", lastName: "ligne" }, create_task: { title: "ligne", description: "texte" } },
@@ -441,11 +445,14 @@ describe("la couture des écritures contrôlées", () => {
       // et les cellules d'une ligne modifiée (test/workflows-w15-*.test.ts).
       coda: { create_page: { name: "ligne", content: "texte" }, update_page: { content: "texte" }, update_row_by_id: { cells: "cellules" } },
       // Le lot A2 : le contact et la tâche des cinq CRM portés (test/workflows-a2.test.ts).
-      salesforce: { SALESFORCE_CREATE_CONTACT: { first_name: "ligne", last_name: "ligne" } },
+      salesforce: { SALESFORCE_CREATE_CONTACT: { first_name: "ligne", last_name: "ligne" }, SALESFORCE_CREATE_NOTE: { title: "ligne", body: "texte" } },
       zoho: { ZOHO_CREATE_CONTACT: { first_name: "ligne", last_name: "ligne" } },
       attio: { ATTIO_CREATE_TASK: { content: "ligne" } },
-      capsule_crm: { CAPSULE_CRM_CREATE_PARTY: { firstName: "ligne", lastName: "ligne" }, CAPSULE_CRM_CREATE_TASK: { description: "ligne", detail: "texte" } },
-      dynamics365: { DYNAMICS365_DYNAMICSCRM_CREATE_CONTACT: { firstname: "ligne", lastname: "ligne" }, DYNAMICS365_CREATE_TASK: { subject: "ligne", description: "texte" } },
+      capsule_crm: { CAPSULE_CRM_CREATE_PARTY: { firstName: "ligne", lastName: "ligne" }, CAPSULE_CRM_CREATE_TASK: { description: "ligne", detail: "texte" }, CAPSULE_CRM_CREATE_ENTRY: { content: "texte" } },
+      dynamics365: {
+        DYNAMICS365_DYNAMICSCRM_CREATE_CONTACT: { firstname: "ligne", lastname: "ligne" }, DYNAMICS365_CREATE_TASK: { subject: "ligne", description: "texte" },
+        DYNAMICS365_CREATE_ANNOTATION: { subject: "ligne", note_text: "texte" }, DYNAMICS365_DYNAMICSCRM_CREATE_OPPORTUNITY: { name: "ligne" },
+      },
     });
     expect(Object.isFrozen(ECRITURES_CONTROLEES) && Object.isFrozen(ECRITURES_CONTROLEES.wordpress) && Object.isFrozen(ECRITURES_CONTROLEES.wordpress.create_blog_post)).toBe(true);
     expect(Object.isFrozen(ECRITURES_CONTROLEES.pipedrive) && Object.isFrozen(ECRITURES_CONTROLEES.pipedrive.create_activity) && Object.isFrozen(CHAMPS_FERMES.pipedrive.create_activity)).toBe(true);

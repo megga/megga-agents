@@ -1778,6 +1778,8 @@ const OUTILS_COMPOSIO = [
 let OUTILS_W3 = {};
 const w3Defaut = () => ({
   personne: "AbC123_x",
+  // W16 : la réponse d'un outil des CRM, par outil (sinon la sienne) : la recherche d'une fiche, une note, une affaire, des tâches.
+  w16: {},
   // Le lot du corps (14.12.2026) : le corps du premier reçu du Gmail d'essai, en texte ; null, le sien.
   corpsGmail: null,
   // Sa relecture entière : 404 (le mail disparu) ou 503 (en panne) ; 0, lue.
@@ -2019,6 +2021,7 @@ const REPONSES_A2 = {
   }),
 };
 function reponseW3(outil, args) {
+  if (Object.hasOwn(w3.w16, outil)) return { ...w3.w16[outil], ...INTERNE };
   if (outil === "LINKEDIN_GET_MY_INFO") return { id: w3.personne, localizedFirstName: "Camille", ...INTERNE };
   if (outil === "ZENDESK_GET_TICKET_COMMENTS") return { comments: w3.commentaires.map((c) => ({ ...c, ...INTERNE })), count: w3.commentaires.length, ...INTERNE };
   if (outil === "GOOGLEADS_SEARCH_GAQL") {
@@ -2238,7 +2241,7 @@ function reponseW3(outil, args) {
       ...INTERNE,
     };
   if (outil === "SLACK_SEARCH_MESSAGES") return { ok: true, messages: { total: w3.messagesVeille.length, matches: w3.messagesVeille }, ...INTERNE };
-  if (outil === "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA") return { results: [{ id: "501", properties: { email: args.query, firstname: "Léa" } }], ...INTERNE };
+  if (outil === "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA") return { total: 1, results: [{ id: "501", properties: { email: args.query, firstname: "Léa" } }], ...INTERNE };
   return { ok: true, outil, arguments: args, ...INTERNE };
 }
 function faussesApplis(url, methode, corps, entetes) {

@@ -276,7 +276,8 @@ describe("le rapport des ventes : une lecture déclarée pour la seule applicati
 
   it("la table des applications à clé est à part : le rapport des ventes, rien d'autre ; celle du fournisseur reste celle de W5", () => {
     expect(LECTURES_DECLAREES_CLE).toEqual({ woocommerce: [RAPPORT] });
-    expect(LECTURES_DECLAREES).toEqual({ google_analytics: ["GOOGLE_ANALYTICS_RUN_REPORT"] });
+    // W16 : la requête SOQL des tâches ouvertes de Salesforce.
+    expect(LECTURES_DECLAREES).toEqual({ google_analytics: ["GOOGLE_ANALYTICS_RUN_REPORT"], salesforce: ["SALESFORCE_RUN_SOQL_QUERY"] });
     expect(lectureDeclaree("woocommerce", RAPPORT, true)).toBe(true);
     expect(lectureDeclaree("woocommerce", RAPPORT)).toBe(false);
     expect(lectureDeclaree("google_analytics", "GOOGLE_ANALYTICS_RUN_REPORT", true)).toBe(false);

@@ -71,6 +71,56 @@
         "readOnlyHint",
         "search_and_query"
       ]
+    },
+    {
+      "slug": "SALESFORCE_CREATE_NOTE",
+      "name": "Create note",
+      "description": "Creates a new note attached to a Salesforce record with the specified title and content.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "parent_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "parent_id",
+          "title"
+        ]
+      },
+      "tags": [
+        "openWorldHint",
+        "sobjects_crud_and_collections",
+        "createHint"
+      ]
+    },
+    {
+      "slug": "SALESFORCE_RUN_SOQL_QUERY",
+      "name": "Run SOQL query",
+      "description": "Executes a SOQL SELECT query against Salesforce data and returns a page of matching records with pagination information.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "tags": [
+        "openWorldHint",
+        "readOnlyHint",
+        "search_and_query",
+        "important"
+      ]
     }
   ]
 }

@@ -231,7 +231,8 @@ describe("la table et les workflows de W5 : relus au chargement", () => {
   });
 
   it("les lectures déclarées : l'outil d'un geste « lire » de la table, sinon le clone ne démarre pas", () => {
-    expect(LECTURES_DECLAREES).toEqual({ google_analytics: ["GOOGLE_ANALYTICS_RUN_REPORT"] });
+    // W16 : la requête SOQL des tâches ouvertes de Salesforce.
+    expect(LECTURES_DECLAREES).toEqual({ google_analytics: ["GOOGLE_ANALYTICS_RUN_REPORT"], salesforce: ["SALESFORCE_RUN_SOQL_QUERY"] });
     expect(() => lecturesDeclareesValides(GESTES, LECTURES_DECLAREES)).not.toThrow();
     // Un outil qu'aucun geste n'appelle, le même outil sous une autre application, un outil d'un geste « engager ».
     expect(() => lecturesDeclareesValides(GESTES, { google_analytics: ["GOOGLE_ANALYTICS_RUN_REALTIME_REPORT"] })).toThrow(GestesInvalides);

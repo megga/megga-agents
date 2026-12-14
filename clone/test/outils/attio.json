@@ -70,6 +70,35 @@
         "readOnlyHint",
         "deals"
       ]
+    },
+    {
+      "slug": "ATTIO_GET_V2_TASKS",
+      "name": "List tasks",
+      "description": "Tool to list all tasks in the workspace.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "is_completed": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "created_at:asc",
+              "created_at:desc"
+            ]
+          }
+        }
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "readOnlyHint",
+        "tasks"
+      ]
     }
   ]
 }
