@@ -632,7 +632,7 @@ export default function NouvelAgent() {
             <button className={BOUTON2} type="button" onClick={() => fermer(true)}>
               {TC.annuler}
             </button>
-            <button className={`${BOUTON} disabled:bg-c-champ-5 disabled:text-c-texte-3 disabled:opacity-100`} type="button" disabled={!pret} aria-busy={envoi || undefined} onClick={() => void creerAgent()}>
+            <button className={`${BOUTON} disabled:cursor-default disabled:bg-c-champ-5 disabled:text-c-texte-3 disabled:opacity-100`} type="button" disabled={!pret} aria-busy={envoi || undefined} onClick={() => void creerAgent()}>
               {A.creer}
             </button>
           </div>
