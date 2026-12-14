@@ -26,7 +26,7 @@ import { CHOIX, type Scene } from "./scenes";
 
 // Les questions de l'onboarding, écran par écran (toile « Logiciel du clone », page Onboarding : O1-Clone, O1b-Photo,
 // O2-Travail, O3-Corvees, O5-Ecriture, O6-Regles ; la question 4, les outils, est dans outils.tsx). Chaque écran reçoit sa réponse et dit ce qui change ; le parcours (parcours.tsx) garde les réponses
-// et passe d'un écran à l'autre. Rien n'est prérempli (Julien, 30.11.2026), sauf la mascotte cochée d'avance à l'écran 1.
+// et passe d'un écran à l'autre. Les valeurs de départ sont dans `vides` (clone-premiers-pas.ts).
 
 const P = TC.premiersPas;
 
