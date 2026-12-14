@@ -143,6 +143,11 @@ CREATE INDEX IF NOT EXISTS sorties_externe ON sorties (genre, externe);
 CREATE UNIQUE INDEX IF NOT EXISTS evenements_externe ON evenements (externe) WHERE externe IS NOT NULL;
 -- La décision avant chaque action (la première fois, le volume du contrôle de cohérence, C4.3) lit les épisodes par genre.
 CREATE INDEX IF NOT EXISTS episodes_genre ON episodes (domaine, genre, le);
+-- Les épisodes d'une tâche, relus à sa fin (moteur, délégation, routines, arrêt) : sans index, tout le journal à chaque fois.
+CREATE INDEX IF NOT EXISTS episodes_tache ON episodes (tache);
+-- Les validations d'une tâche (délégation, workflows), puis celles en attente avec leur échéance (validation, échéances).
+CREATE INDEX IF NOT EXISTS a_valider_tache ON a_valider (tache, etat);
+CREATE INDEX IF NOT EXISTS a_valider_attente ON a_valider (expire_le) WHERE etat = 'en_attente';
 -- La page Utilisation (docs/clone-agent/25) lit les tâches de la période.
 CREATE INDEX IF NOT EXISTS taches_cree_le ON taches (cree_le);
 -- Les tâches d'un agent (lot A du multi-agents) : sa suppression, sa part de la page Utilisation.
