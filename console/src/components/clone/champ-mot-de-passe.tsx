@@ -18,7 +18,7 @@ function IconeOeil() {
 
 /**
  * Un champ de mot de passe avec l'œil de la toile (.mdp, .oeil) : un bouton de 36 px dans le champ, à 6 px du bord droit, qui
- * montre le mot de passe tant qu'il est enfoncé. La toile n'a que « Afficher le mot de passe » : le nom reste le même, l'état
+ * montre le mot de passe ou le cache à chaque appui (une bascule). La toile n'a que « Afficher le mot de passe » : le nom reste le même, l'état
  * se dit par aria-pressed (pas de « Masquer » inventé). `className` : celui du champ (CHAMP_15 sur la connexion).
  */
 export function ChampMotDePasse({ className = "", ...props }: Omit<React.ComponentProps<"input">, "type">) {
@@ -47,7 +47,8 @@ export function ChampMotDePasse({ className = "", ...props }: Omit<React.Compone
         spellCheck={false}
         autoCorrect="off"
         autoCapitalize="none"
-        className={`${className} pr-12`}
+        // Le bouton d'Edge (::-ms-reveal) caché : un seul œil, celui de la toile.
+        className={`${className} pr-12 [&::-ms-reveal]:hidden`}
       />
       <button
         type="button"

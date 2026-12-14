@@ -1,10 +1,12 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { ReactElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Connexion, messageErreur, retourSur } from "@/app/connexion/connexion";
 import PageConnexion from "@/app/connexion/page";
 import { ENTETE_INVITATION, fournisseurs } from "@/lib/auth";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ChampMotDePasse } from "@/components/clone/champ-mot-de-passe";
 import { T } from "@/lib/textes";
 
 // La page de connexion appelée comme Next.js la rend, sans session.
@@ -100,7 +102,7 @@ describe("les erreurs de connexion", () => {
     const boutons = readFileSync(join(__dirname, "../src/components/connexion/fournisseurs.tsx"), "utf8");
     expect(boutons).toContain("bg-[#FFFFFF]");
     expect(boutons).toContain("text-[#1F1F1F]");
-    expect(boutons).toContain("hover:bg-[#F2F2F2]");
+    expect(boutons).toContain("enabled:hover:bg-[#F2F2F2]");
     expect(boutons).not.toMatch(/BOUTON_FOURNISSEUR =\s*"[^"]*bg-champ/);
     const code = readFileSync(join(__dirname, "../src/app/connexion/connexion.tsx"), "utf8");
     expect(code).toMatch(/<ChampMotDePasse\s+id="mot-de-passe"/);
@@ -114,6 +116,16 @@ describe("les erreurs de connexion", () => {
     expect(champ).toContain('autoCapitalize="none"');
     expect(champ).toMatch(/addEventListener\("submit", masquer, true\)/);
     expect(T.afficherMotDePasse).toBe("Afficher le mot de passe");
+  });
+
+  it("le champ du mot de passe se rend masqué, avec un seul champ et l'œil à part (M13)", () => {
+    const html = renderToStaticMarkup(createElement(ChampMotDePasse, { id: "mot-de-passe", autoComplete: "current-password" }));
+    expect(html.match(/<input/g)).toHaveLength(1);
+    expect(html).toMatch(/<input[^>]*type="password"/);
+    expect(html).toMatch(/<input[^>]*id="mot-de-passe"/);
+    expect(html).toMatch(/<input[^>]*autoComplete="current-password"/i);
+    expect(html).toMatch(/<input[^>]*spellCheck="false"/i);
+    expect(html).toMatch(/<button[^>]*type="button"[^>]*aria-label="Afficher le mot de passe"[^>]*aria-pressed="false"/);
   });
 });
 

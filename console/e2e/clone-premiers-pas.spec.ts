@@ -44,7 +44,7 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   await page.goto(`${APP}/clone/inscription`);
   await expect(page.getByRole("heading", { name: "Créer mon compte" })).toBeVisible();
   await page.getByLabel("E-mail").fill(COURRIEL);
-  await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();
