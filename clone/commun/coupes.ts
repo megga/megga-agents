@@ -158,7 +158,11 @@ const EMPREINTES_COUPES = new Map<string, Promise<string>>();
 export function empreinteCoupe(nom: string): Promise<string | undefined> {
   if (typeof nom !== "string" || !Object.hasOwn(COUPES_REPONSE, nom)) return Promise.resolve(undefined);
   let e = EMPREINTES_COUPES.get(nom);
-  if (!e) EMPREINTES_COUPES.set(nom, (e = empreinte(COUPES_REPONSE[nom])));
+  if (!e) {
+    EMPREINTES_COUPES.set(nom, (e = empreinte(COUPES_REPONSE[nom])));
+    // Un calcul en échec ne reste pas en cache : le suivant le refait.
+    e.catch(() => EMPREINTES_COUPES.delete(nom));
+  }
   return e;
 }
 

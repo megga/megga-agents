@@ -2238,19 +2238,20 @@ export class Titulaire extends DurableObject<Env> {
       await validation.expirer(m, id);
       throw new Error("proposition déjà expirée");
     }
-    // Une proposition d'un workflow en pause dont un geste a changé depuis le lancement (plan 29, S2d : sa correspondance, ou le
-    // fichier de son application) : l'appel figé ne part pas contre une règle changée. Le workflow est clos en échec
-    // (gestes_changes), ses autres propositions échues, et celle-ci close comme une proposition échue : rien ne part.
-    // Une proposition qui n'est pas d'un workflow : rien ne change.
+    // Un clone coupé par MEGGA n'agit plus, même validé : seul « non » passe.
+    if (decision !== "non" && m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
+    // Le clone qui attend (lot 3 de l'audit) : un abonnement, un paiement ou ses crédits ; seul « non » passe.
+    if (decision !== "non" && abonnement.arrete(m)) throw new Error("clone en attente : rien ne part");
+    // Une proposition d'un workflow (en pause, ou une boucle en cours) dont un geste a changé depuis le lancement (plan 29,
+    // S2d : son en-tête, sa correspondance, ou le fichier de son application) : l'appel figé ne part pas contre une règle
+    // changée. Le workflow est clos en échec (gestes_changes), ses autres propositions échues, et celle-ci close comme une
+    // proposition échue : rien ne part. Une proposition qui n'est pas d'un workflow : rien ne change. Après les refus d'un
+    // clone coupé ou qui attend : leurs messages restent.
     if (decision !== "non" && (await workflows.gestesChanges(m, v.tache))) {
       await workflows.echouerGestesChanges(m, v.tache);
       await validation.expirer(m, id);
       throw new Error("proposition déjà expirée");
     }
-    // Un clone coupé par MEGGA n'agit plus, même validé : seul « non » passe.
-    if (decision !== "non" && m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
-    // Le clone qui attend (lot 3 de l'audit) : un abonnement, un paiement ou ses crédits ; seul « non » passe.
-    if (decision !== "non" && abonnement.arrete(m)) throw new Error("clone en attente : rien ne part");
     // Le plancher (docs/clone-agent/05, décision de Thomas du 26.11.2026) : un engagement (payer, signer, supprimer...) ne se
     // valide qu'avec une preuve d'identité récente, quand MEGGA l'exige (PLANCHER_PREUVE) : la clé d'accès ou le code de
     // l'application ; pour un compte qui n'a ni l'une ni l'autre, le code reçu à son courriel (Q6 de l'audit). La console la

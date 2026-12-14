@@ -804,11 +804,15 @@ async function mener(m: Magasin, id: string, f: () => Promise<Issue>, raison?: (
     }
     m.compter(x instanceof Echec ? "workflows_echecs" : "workflows_pannes");
     if (x instanceof Echec && x.motif) m.compter(`workflows_echecs_${x.motif}`);
-    console.log(JSON.stringify({ instance: "workflow-en-echec", genre: x instanceof Error ? x.name : "inconnue" }));
+    journalEchec(x);
     await oublier(m, clore(m, id, "echec"));
     return "echec";
   }
 }
+
+/** La ligne de journal d'un workflow en échec : le genre de l'erreur, et son motif s'il en a un. */
+const journalEchec = (x: unknown): void =>
+  console.log(JSON.stringify({ instance: "workflow-en-echec", genre: x instanceof Error ? x.name : "inconnue", ...(x instanceof Echec && x.motif ? { motif: x.motif } : {}) }));
 
 /**
  * Le workflow fini (ou en échec, ou abandonné) : son état effacé, sa tâche finie (ou arrêtée par le titulaire). En échec ou
@@ -2234,9 +2238,6 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
     // Un workflow changé depuis la pause (une nouvelle version livrée), ou un état qui n'est pas celui de cette ligne (autre
     // workflow, autre étape) : rien n'est deviné.
     if (!g || g.metadata.version !== etat.version || etat.workflow !== l.workflow || etat.rang !== l.etape) throw new Echec("état d'une autre étape");
-    // Un geste changé depuis le lancement (S2d : sa correspondance, ou le fichier de son application, par un déploiement
-    // pendant la pause) : rien ne repart contre une règle changée, avant tout appel.
-    if (await gestesDifferents(g, etat)) throw new Echec("gestes changés depuis le lancement", "gestes_changes");
     // La demande qui l'a lancé, arrêtée pendant la pause : abandonné, rien de plus ne part.
     if (stoppe(m, id, etat)) {
       m.compter("workflows_abandonnes_arret");
@@ -2259,6 +2260,11 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
       await m.planifier("workflow", quandReprendre(sortie), { id, ...(ep === undefined || lot ? {} : { episode: ep }) });
       return "attend_envoi";
     }
+    // Un geste changé depuis le lancement (S2d : son en-tête, sa correspondance, ou le fichier de son application, par un
+    // déploiement pendant la pause) : rien ne repart contre une règle changée, juste avant le premier appel. Après l'arrêt de la
+    // demande (abandonné, jamais en échec) et après l'attente d'un mail dans sa fenêtre (un mail validé n'est pas annulé pour un
+    // geste d'une autre application) ; rien n'appelle un geste avant ce point.
+    if (await gestesDifferents(g, etat)) throw new Echec("gestes changés depuis le lancement", "gestes_changes");
     // Marqué en cours avant tout appel : une reprise en panne n'est jamais rejouée.
     if (!m.sql("UPDATE workflows SET etat = 'en_cours', maj_le = ? WHERE id = ? AND etat = 'prete' RETURNING id", Date.now(), id).length) return "ignoree";
     return await mener(m, id, async () => {
@@ -2315,6 +2321,7 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
     if (x instanceof Echec && x.motif) {
       m.compter("workflows_echecs");
       m.compter(`workflows_echecs_${x.motif}`);
+      journalEchec(x);
     } else m.compter("workflows_pannes");
     await oublier(m, clore(m, id, "echec"));
     return "echec";
@@ -2322,13 +2329,15 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
 }
 
 /**
- * Le « oui » d'une proposition de ce workflow en pause (instance.trancherUn) : ses gestes ont-ils changé depuis le lancement
- * (S2d) ? Le même contrôle que la reprise, sur l'état gardé. Non pour une tâche qui n'est pas un workflow en pause ou prêt,
+ * Le « oui » d'une proposition de ce workflow (instance.trancherUn) : ses gestes ont-ils changé depuis le lancement (S2d) ? Le
+ * même contrôle que la reprise, sur l'état gardé. En pause ou prêt, et en cours aussi : une boucle pose ses propositions en
+ * cours, et un déploiement au milieu la laisse perdue, en cours ; son « oui » partirait sinon avec l'ancienne correspondance.
+ * Non pour une tâche qui n'est pas un workflow ouvert,
  * pour un graphe absent ou d'une autre version (la reprise le refuse pour cela), et pour un état vide ou sans empreintes
  * (écrit avant S2d ; tolérance retirée au lot S2e). Un état illisible lève son erreur : le « oui » ne part pas.
  */
 export async function gestesChanges(m: Magasin, tache: string): Promise<boolean> {
-  const l = m.sql<{ workflow: string; etat_c: string }>("SELECT workflow, etat_c FROM workflows WHERE id = ? AND etat IN ('en_pause', 'prete')", tache)[0];
+  const l = m.sql<{ workflow: string; etat_c: string }>("SELECT workflow, etat_c FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", tache)[0];
   // Sans état gardé, rien à comparer : la reprise échouera de toute façon à le lire.
   if (!l?.etat_c) return false;
   const etat = JSON.parse(await m.d(l.etat_c, ctx(tache))) as Etat;
@@ -2339,13 +2348,15 @@ export async function gestesChanges(m: Magasin, tache: string): Promise<boolean>
 
 /**
  * Le workflow dont un « oui » a trouvé les gestes changés (gestesChanges) : clos en échec, motif `gestes_changes`, comme une
- * reprise qui le trouverait. Ses autres propositions deviennent échues (fermerAttentes) : aucune ne part plus. Sans effet
- * s'il n'est plus en pause ni prêt.
+ * reprise qui le trouverait. Ses autres propositions deviennent échues (fermerAttentes) : aucune ne part plus. En cours (une
+ * boucle perdue, ou qui tourne encore : clos, elle s'arrête à son élément suivant, Clos). Sans effet s'il est déjà clos.
  */
 export async function echouerGestesChanges(m: Magasin, tache: string): Promise<void> {
-  if (!m.compte("SELECT COUNT(*) AS n FROM workflows WHERE id = ? AND etat IN ('en_pause', 'prete')", tache)) return;
+  if (!m.compte("SELECT COUNT(*) AS n FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", tache)) return;
+  const x = new Echec("gestes changés depuis le lancement", "gestes_changes");
   m.compter("workflows_echecs");
-  m.compter("workflows_echecs_gestes_changes");
+  m.compter(`workflows_echecs_${x.motif}`);
+  journalEchec(x);
   await oublier(m, clore(m, tache, "echec"));
 }
 

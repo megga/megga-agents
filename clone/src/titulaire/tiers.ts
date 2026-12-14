@@ -1726,7 +1726,9 @@ export class TablesChangees extends Error {
 async function coupeDemandee(coupeReponse?: string): Promise<{ coupeReponse?: string; empreinteCoupe?: string }> {
   if (coupeReponse === undefined) return {};
   const e = await empreinteCoupe(coupeReponse);
-  return e === undefined ? { coupeReponse } : { coupeReponse, empreinteCoupe: e };
+  // Une coupe que la table de l'instance n'a pas ne part jamais sans empreinte : refusée ici, avant tout appel.
+  if (e === undefined) throw new Error("coupe de réponse invalide");
+  return { coupeReponse, empreinteCoupe: e };
 }
 
 /** L'enveloppe d'un résultat tiers rendu au modèle : son texte est entre les deux. */

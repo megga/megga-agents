@@ -226,6 +226,7 @@ describe("l'état d'un workflow en pause, contre un geste changé", () => {
     await reecrire(titulaire, id, changer(GESTE));
     const r = await oui(jeton, brouillon);
     expect(r.statut).not.toBe(200);
+    expect(r.corps).toEqual({ erreur: "proposition déjà expirée" });
     await alarme(titulaire);
     expect(await executions()).toEqual([]);
     expect(await propositions(titulaire, id)).toEqual([{ id: brouillon, outil: "t_c-mailchimp__MAILCHIMP_ADD_CAMPAIGN", etat: "expire" }]);
@@ -234,6 +235,43 @@ describe("l'état d'un workflow en pause, contre un geste changé", () => {
     // Un second « oui » ne rejoue rien.
     expect((await oui(jeton, brouillon)).statut).not.toBe(200);
     expect(await executions()).toEqual([]);
+  });
+
+  /** Le brouillon validé et parti, puis le mail au titulaire proposé : une proposition que « tout valider » prend. */
+  async function jusquAuMail(courriel: string) {
+    const t = await enPause(courriel);
+    expect((await oui(t.jeton, t.brouillon)).statut).toBe(200);
+    await alarme(t.titulaire);
+    const [mail] = await enAttente(t.titulaire, t.id);
+    expect(mail.outil).toBe("envoyer_mail");
+    await viderJournaux();
+    return { ...t, mail: mail.id as number };
+  }
+  const toutValider = (jeton: string, workflow: string, ids: number[]) => appel("/a-valider/workflow", jeton, { workflow, ids });
+  /** Les mails faits après un « oui » : au journal, « valide_lot » pour le groupe (la boîte d'exemple, rien ne sort). */
+  const mailsFaits = async (titulaire: string, id: string) => (await lignes(titulaire, "SELECT COUNT(*) AS n FROM episodes WHERE tache = ? AND resultat IN ('valide', 'valide_lot') AND genre = 'envoyer'", id))[0].n as number;
+
+  it("« tout valider pour ce workflow » avec la même empreinte : le mail part, comme avant", async () => {
+    const { jeton, titulaire, id, mail } = await jusquAuMail("s2d-lot-meme@exemple.fr");
+    const r = await toutValider(jeton, id, [mail]);
+    expect(r.statut).toBe(200);
+    expect(r.corps).toEqual({ valides: [mail], ecartes: [] });
+    expect(await mailsFaits(titulaire, id)).toBe(1);
+    expect((await propositions(titulaire, id)).find((x) => x.id === mail)?.etat).toBe("valide_lot");
+  });
+
+  it("« tout valider pour ce workflow » avec une empreinte changée : rien ne part, la proposition échue, le workflow en échec", async () => {
+    const { jeton, titulaire, id, mail } = await jusquAuMail("s2d-lot@exemple.fr");
+    await reecrire(titulaire, id, changer(GESTE));
+    const r = await toutValider(jeton, id, [mail]);
+    expect(r.statut).toBe(200);
+    expect(r.corps).toEqual({ valides: [], ecartes: [mail] });
+    await alarme(titulaire);
+    expect(await mailsFaits(titulaire, id)).toBe(0);
+    expect(await executions()).toEqual([]);
+    expect((await propositions(titulaire, id)).find((x) => x.id === mail)?.etat).toBe("expire");
+    expect(await etatDe(titulaire, id)).toBe("echec");
+    expect(await compteur(titulaire, "workflows_echecs_gestes_changes")).toBe(1);
   });
 
   it("une proposition qui n'est pas d'un workflow : gestesChanges ne la regarde pas", async () => {
@@ -276,5 +314,36 @@ describe("le relais qui refuse une coupe dont l'empreinte diffère, dans un work
     expect(await compteur(t.titulaire, "workflows_echecs_gestes_changes")).toBe(1);
     expect(await executions()).toEqual([]);
     expect(await appelsModele()).toBe(0);
+  });
+});
+
+describe("une boucle en cours, perdue par un déploiement", () => {
+  const ID = `${(PARTAGES as Json[]).find((y) => y.nom === "taches-compte-rendu")!.specialistes[0]}.taches-compte-rendu`;
+  const EQUIPE = "0b5c3f7e-1d2a-4c6b-9e8f-1a2b3c4d5e6f";
+  const taches = Array.from({ length: 3 }, (_, i) => ({ titre: `Tache ${i + 1}`, description: `Pour le ${i + 1} janvier` }));
+
+  it("une proposition posée par la boucle, le workflow resté en cours, l'empreinte changée : son « oui » ne fait rien partir", async () => {
+    const t = await inscrire("s2d-boucle@exemple.fr");
+    await brancher(t.jeton, "linear");
+    const r = await lancer(t.titulaire, ID, { compte_rendu: `Compte rendu du lundi.\n${extraitUri({ taches })}`, equipe: EQUIPE });
+    expect(r).toMatchObject({ etat: "en_pause" });
+    const props = await enAttente(t.titulaire, r.id);
+    expect(props).toHaveLength(3);
+    // La boucle perdue au milieu de ses propositions : en cours, son état d'avant la boucle, une règle changée depuis.
+    await lignes(t.titulaire, "UPDATE workflows SET etat = 'en_cours', attend = NULL WHERE id = ?", r.id);
+    const geste = Object.keys((await etatGarde(t.titulaire, r.id)).empreintes)[0];
+    await reecrire(t.titulaire, r.id, changer(geste));
+    await viderJournaux();
+    const o = await oui(t.jeton, props[0].id as number);
+    expect(o.statut).not.toBe(200);
+    expect(o.corps).toEqual({ erreur: "proposition déjà expirée" });
+    await alarme(t.titulaire);
+    expect(await executions()).toEqual([]);
+    expect(await etatDe(t.titulaire, r.id)).toBe("echec");
+    expect(await compteur(t.titulaire, "workflows_echecs_gestes_changes")).toBe(1);
+    expect((await propositions(t.titulaire, r.id))[0].etat).toBe("expire");
+    // Les autres, échues : leur « oui » ne fait rien partir non plus.
+    for (const p of props.slice(1)) expect((await oui(t.jeton, p.id as number)).statut).not.toBe(200);
+    expect(await executions()).toEqual([]);
   });
 });
