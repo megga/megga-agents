@@ -32,12 +32,18 @@
 // S2a (plan 29) : ces tables par application vivent dans le fichier de chaque application
 // (atelier/gabarits/catalogue/_applications/<application>.json, lu par commun/tables-applications.ts), jamais dans la table
 // des gestes ; ce module les rebâtit sous leur nom d'avant.
+// S2b (plan 29) : les formes des identifiants tapés aussi (« identifiants », résolues par commun/identifiants.ts). Celles d'un
+// fichier Google et d'une page Facebook, qu'aucune correspondance livrée ne nommait, en sont sorties.
+// S2c (plan 29) : les identités du compte connecté, les commentaires contrôlés et les conversions des micros aussi
+// (« identites », « commentaires_controles », « conversions_micros ») ; chacun choisit sa fonction par un nom d'une liste
+// fermée de ce module (VALEURS_IDENTITE, COMPORTEMENTS_COMMENTAIRE, COMPORTEMENTS_MICROS), qui seule reste en code.
 
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { COUPES_REPONSE, type CoupeReponse, type CoupeReponseDef } from "./coupes";
 import { applicationCle, champsExclusDe } from "./applications";
 import { champsControles, champsFermes, cheminControle, DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ECRITURES_CONTROLEES, luControlePermis, ROLE_PANDADOC, valeurFermee } from "./ecritures";
 import { definition } from "./specialistes";
+import { CLES_FACULTATIVES, CLES_REQUISES, FORMES_IDENTIFIANTS, formeDeLien, PROPRIETE_SEARCH_CONSOLE, TABLE_AIRTABLE } from "./identifiants";
 import { APPLICATIONS, ApplicationsInvalides, lieu, parApplication, parCle, type FichierApplication } from "./tables-applications";
 
 export const VERSION_GESTES = 1;
@@ -109,70 +115,19 @@ export function nomTiers(serveur: string, outil: string): string {
 const PREFIXE = /^[a-z]{1,32}\/$/;
 /** Le numéro reçu pour un champ préfixé : des chiffres seuls, au plus 20. */
 export const NUMERO_PREFIXE = /^\d{1,20}$/;
-/**
- * L'identifiant reçu pour un champ « uuids » (W6, choix de Julien du 11.12.2026) : un UUID écrit avec ses tirets (8-4-4-4-12)
- * ou ses 32 chiffres hexadécimaux sans tiret ; rien d'autre.
- */
-export const UUID = /^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32})$/;
-/** Un UUID reçu (UUID), écrit avec ses tirets : celui qui les porte reste tel quel. */
+/** Un UUID reçu (une forme du genre « uuid »), écrit avec ses tirets : celui qui les porte reste tel quel. */
 export const uuidAvecTirets = (v: string): string =>
   v.length === 32 ? `${v.slice(0, 8)}-${v.slice(8, 12)}-${v.slice(12, 16)}-${v.slice(16, 20)}-${v.slice(20)}` : v;
 
 /**
- * L'identifiant reçu pour un champ « litiges » (W6, choix de Julien du 11.12.2026) : celui d'un litige Stripe, « du_ » ou
- * « dp_ » suivi de 8 à 64 lettres ou chiffres ; rien d'autre. Écrit ici, jamais dans la table.
- */
-export const LITIGE = /^(?:du|dp)_[A-Za-z0-9]{8,64}$/;
-
-/**
- * Les identifiants reçus pour les formes fermées de W7 (choix de Julien du 11.12.2026), écrites ici, jamais dans la table :
- * - « fichiers_google » : un classeur ou un document Google, 25 à 64 lettres, chiffres, « _ » ou « - » ;
- * - « formulaires_typeform » : un formulaire Typeform, 6 à 16 lettres ou chiffres ;
- * - « pages_facebook » : une page Facebook, des chiffres seuls, au plus 20, envoyés en chaîne ;
- * - « proprietes_search_console » : une propriété Search Console, « https://<domaine>/ » (ou « http:// ») suivi d'un chemin
- *   facultatif, ou « sc-domain:<domaine> » ; le domaine en minuscules, sans espace, ni port, ni « ? », ni « # » ; le chemin
- *   fait de segments de lettres, de chiffres, de « . », « _ », « ~ » ou « - », jamais « . » ni « .. » seuls, ni « % » (un
- *   point encodé), ni deux barres de suite : il ne remonte jamais au-dessus de la propriété tapée.
- */
-export const FICHIER_GOOGLE = /^[A-Za-z0-9_-]{25,64}$/;
-export const FORMULAIRE_TYPEFORM = /^[A-Za-z0-9]{6,16}$/;
-export const PAGE_FACEBOOK = /^\d{1,20}$/;
-/** Un domaine : des étiquettes de lettres minuscules, de chiffres et de « - » (jamais au bord), la dernière commençant par une lettre. */
-const DOMAINE = String.raw`(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){1,20}[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?`;
-/** Un segment de chemin : jamais vide, jamais « . » ni « .. ». */
-const SEGMENT_CHEMIN = String.raw`(?!\.{1,2}(?:/|$))[A-Za-z0-9._~-]+`;
-export const PROPRIETE_SEARCH_CONSOLE = new RegExp(`^(?=.{1,300}$)(?:https?://${DOMAINE}/(?:${SEGMENT_CHEMIN}/)*(?:${SEGMENT_CHEMIN})?|sc-domain:${DOMAINE})$`);
-/**
- * L'identifiant reçu pour un champ « audiences_mailchimp » (W8, choix de Julien du 11.12.2026) : une audience Mailchimp, dix
- * chiffres hexadécimaux en minuscules ; rien d'autre. Écrit ici, jamais dans la table.
- */
-export const AUDIENCE_MAILCHIMP = /^[0-9a-f]{10}$/;
-/**
- * Les identifiants reçus pour un dépôt GitHub (W9, choix de Julien du 11.12.2026), écrits ici, jamais dans la table :
- * - « proprietaires_github » : le compte ou l'organisation qui le possède, une lettre ou un chiffre puis 38 lettres, chiffres
- *   ou « - » au plus ;
- * - « depots_github » : le nom du dépôt, 1 à 100 lettres, chiffres, « . », « _ » ou « - », jamais « . » ni « .. » seuls.
- * Deux formes, une par champ : le compte n'a jamais de point, le dépôt peut en avoir.
- */
-export const PROPRIETAIRE_GITHUB = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
-export const DEPOT_GITHUB = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
-/**
  * Les identifiants reçus pour un document à signer PandaDoc (W11) : « documents_pandadoc » (un modèle ou un document),
  * « destinataires_pandadoc » (l'adresse du seul destinataire), « roles_pandadoc » (son rôle dans le modèle). Leurs formes sont
- * celles des écritures contrôlées (commun/ecritures.ts), qui les relisent dans le sas. Chacun tapé exactement par le
- * titulaire, comme toute forme fermée.
+ * celles des écritures contrôlées (commun/ecritures.ts), qui les relisent dans le sas, nommées par le fichier de PandaDoc
+ * (commun/identifiants.ts, FORMES_NOMMEES). Chacun tapé exactement par le titulaire, comme toute forme fermée.
  */
 export { DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ROLE_PANDADOC };
-/**
- * Les identifiants reçus pour une ligne Airtable (W12, choix de Julien du 12.12.2026), écrits ici, jamais dans la table :
- * - « bases_airtable » : une base, « app » suivi de 14 lettres ou chiffres ;
- * - « tables_airtable » : une table, « tbl » suivi de 14 lettres ou chiffres, ou son nom : 1 à 100 lettres, chiffres,
- *   espaces, « _ », « - », apostrophes ou parenthèses, une lettre ou un chiffre au début et une lettre, un chiffre ou « ) » à
- *   la fin. Ni « . », ni « / », ni « ? », ni « # », ni « % » : le nom part dans le chemin de l'adresse de l'appel, et n'y
- *   ajoute rien. Aucun invisible (INVISIBLES_AIRTABLE) ; un accent combinant reste permis.
- * Chacun tapé exactement par le titulaire, comme toute forme fermée.
- */
-export const BASE_AIRTABLE = /^app[A-Za-z0-9]{14}$/;
+/** Une propriété Search Console (W7) et une table Airtable (W12) : des formes nommées du code (commun/identifiants.ts). */
+export { PROPRIETE_SEARCH_CONSOLE, TABLE_AIRTABLE };
 /**
  * Les invisibles refusés dans un nom de table ou de colonne et dans la valeur d'une cellule Airtable (W12, relecture du
  * 12.12.2026) : tout signe ignorable par défaut (signes sans largeur, joints, U+034F, sélecteurs de variante, remplissages
@@ -180,29 +135,25 @@ export const BASE_AIRTABLE = /^app[A-Za-z0-9]{14}$/;
  * U+2800. Un accent combinant, visible, n'en est pas un.
  */
 export const INVISIBLES_AIRTABLE = /[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800]/u;
-export const TABLE_AIRTABLE = /^(?:tbl[A-Za-z0-9]{14}|(?![^]*[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800])(?=.{1,100}$)[\p{L}\p{N}](?:[\p{L}\p{M}\p{N} _'’()-]*[\p{L}\p{M}\p{N})])?)$/u;
 /**
- * Les formes fermées d'un identifiant tapé (W6, W7, W8, W9, W11, W12) : le nom de la liste dans la correspondance, et la forme de la valeur
- * reçue. Chacune ne prend qu'une valeur écrite exactement dans la demande du titulaire (src/titulaire/workflows.ts, pont).
+ * Les formes fermées d'un identifiant tapé (W6, W7, W8, W9, W11, W12) : le nom de la liste dans la correspondance, et la forme
+ * de la valeur reçue. Chacune ne prend qu'une valeur écrite exactement dans la demande du titulaire (src/titulaire/workflows.ts,
+ * pont). S2b (plan 29) : chacune est déclarée dans le fichier de son application (« identifiants »), un genre paramétré ou une
+ * forme nommée du code, résolue par commun/identifiants.ts ; jamais écrite dans la table des gestes. L'ordre : celui des
+ * fichiers, puis de leurs clés.
  */
-export const FORMES_FERMEES = Object.freeze({
-  uuids: UUID,
-  litiges: LITIGE,
-  fichiers_google: FICHIER_GOOGLE,
-  formulaires_typeform: FORMULAIRE_TYPEFORM,
-  pages_facebook: PAGE_FACEBOOK,
-  proprietes_search_console: PROPRIETE_SEARCH_CONSOLE,
-  audiences_mailchimp: AUDIENCE_MAILCHIMP,
-  proprietaires_github: PROPRIETAIRE_GITHUB,
-  depots_github: DEPOT_GITHUB,
-  documents_pandadoc: DOCUMENT_PANDADOC,
-  destinataires_pandadoc: DESTINATAIRE_PANDADOC,
-  roles_pandadoc: ROLE_PANDADOC,
-  bases_airtable: BASE_AIRTABLE,
-  tables_airtable: TABLE_AIRTABLE,
-} as const);
-export type FormeFermee = keyof typeof FORMES_FERMEES;
-const NOMS_FORMES = Object.keys(FORMES_FERMEES) as FormeFermee[];
+export const FORMES_FERMEES: Readonly<Record<string, RegExp>> = Object.freeze(Object.fromEntries(Object.entries(FORMES_IDENTIFIANTS).map(([f, d]) => [f, d.re])));
+export type FormeFermee = string;
+const NOMS_FORMES: readonly string[] = Object.keys(FORMES_FERMEES);
+/**
+ * Les deux formes que le code lit par leur nom, pour la paire « compte/dépôt » de GitHub (W9) : src/titulaire/workflows.ts,
+ * paireGithub, et les vérifications des liens exigés et des commentaires contrôlés. Écrites une fois ici ; absentes des
+ * fichiers des applications, le chargement échoue (relecture de S2b, 13.12.2026).
+ */
+export const FORME_COMPTE_GITHUB = "proprietaires_github";
+export const FORME_DEPOT_GITHUB = "depots_github";
+for (const f of [FORME_COMPTE_GITHUB, FORME_DEPOT_GITHUB])
+  if (!Object.hasOwn(FORMES_FERMEES, f)) throw new ApplicationsInvalides(`forme « ${f} » lue par le code, absente des fichiers des applications`);
 /** La forme fermée d'un chemin de l'outil, s'il en a une. */
 export const formeDe = (c: Correspondance, chemin: string): FormeFermee | undefined => NOMS_FORMES.find((f) => c[f]?.includes(chemin));
 
@@ -289,8 +240,44 @@ export type FiltreDef = Readonly<{ application: string; outil: string; chemin: r
 export const FILTRES_REPONSE: Readonly<Record<string, FiltreDef>> = parCle(APPLICATIONS, "filtres", (d, application) => ({ application, ...d }));
 export type FiltreReponse = string;
 
+/** Les sections des fichiers qui choisissent une fonction du code par son nom (S2c). */
+type SectionComportement = "identites" | "conversions_micros" | "commentaires_controles";
 /**
- * Les montants en micros d'une réponse lue (W9, choix de Julien du 11.12.2026), écrits ici, jamais dans la table : pour une
+ * Une table de comportements, depuis les fichiers (S2c) : chaque définition de la section de chaque fichier, dans l'ordre des
+ * fichiers puis de leurs clés, avec son application. Le nom qu'elle choisit (`cle`) est de la liste fermée `noms`, sinon refusé
+ * à son lieu ; une définition déjà lue dans un autre fichier est refusée ; un nom de la liste qu'aucune ne choisit aussi.
+ * Aucun repli. Chaque définition est gelée si `geler`, la table toujours.
+ */
+function parComportement<S extends SectionComportement, T>(
+  applications: readonly FichierApplication[],
+  section: S,
+  cle: "valeur" | "comportement",
+  noms: readonly string[],
+  lire: (d: NonNullable<FichierApplication[S]>[string], application: string, nom: string) => T,
+  geler = true,
+): Readonly<Record<string, T>> {
+  const quoi = (n: string) => (cle === "valeur" ? `valeur « ${n} »` : `comportement « ${n} »`);
+  const o: Record<string, T> = {};
+  const ou = new Map<string, string>();
+  const choisis = new Set<string>();
+  for (const f of applications)
+    for (const [nom, d] of Object.entries((f[section] ?? {}) as Readonly<Record<string, NonNullable<FichierApplication[S]>[string]>>)) {
+      const deja = ou.get(nom);
+      if (deja !== undefined) throw new ApplicationsInvalides(`${lieu(f.application, section, nom)} : déjà dans ${deja}.json`);
+      ou.set(nom, f.application);
+      const choisi = (d as Readonly<Record<string, string>>)[cle];
+      if (!noms.includes(choisi)) throw new ApplicationsInvalides(`${lieu(f.application, section, nom, cle)} : ${quoi(choisi)} ${cle === "valeur" ? "inconnue" : "inconnu"}`);
+      choisis.add(choisi);
+      const v = lire(d, f.application, nom);
+      o[nom] = geler ? Object.freeze(v) : v;
+    }
+  for (const n of noms) if (!choisis.has(n)) throw new ApplicationsInvalides(`${section} : ${quoi(n)} choisi${cle === "valeur" ? "e" : ""} par aucun fichier`);
+  return Object.freeze(o);
+}
+
+/**
+ * Les montants en micros d'une réponse lue (W9, choix de Julien du 11.12.2026), écrits dans le fichier de leur application
+ * (atelier/gabarits/catalogue/_applications/<application>.json, « conversions_micros », S2c), jamais dans la table : pour une
  * seule lecture (son application et son outil), la liste des lignes de sa réponse (`lignes`, une clé de l'objet rendu) et,
  * dans chaque ligne, les chemins d'un montant en millionièmes de la devise du compte. La passerelle masque toute suite de sept
  * chiffres (passerelle/src/pseudonymes.ts) : écrit en micros, un franc en a déjà sept, et la rédaction ne verrait aucun
@@ -305,21 +292,33 @@ export type FiltreReponse = string;
  * vrais montants, avant tout masquage.
  */
 export type MicrosDef = Readonly<{ application: string; outil: string; lignes: string; chemins: readonly (readonly string[])[]; vide: readonly string[]; videAvec: string }>;
-export const CONVERSIONS_MICROS = Object.freeze({
-  /**
-   * Les résultats d'une requête GAQL : la dépense, le budget quotidien. Sans ligne, la régie rend le masque des champs lus et
-   * l'identifiant de sa requête, sans liste de résultats (correction de Julien du 11.12.2026, la réponse vide reconnue) ;
-   * le masque des champs, toujours (`videAvec`, relecture du 11.12.2026).
-   */
-  googleads_gaql: Object.freeze({
-    application: "googleads",
-    outil: "GOOGLEADS_SEARCH_GAQL",
-    lignes: "results",
-    chemins: Object.freeze([Object.freeze(["metrics", "costMicros"]), Object.freeze(["campaignBudget", "amountMicros"])]),
-    vide: Object.freeze(["fieldMask", "requestId"]),
-    videAvec: "fieldMask",
-  }),
-}) satisfies Readonly<Record<string, MicrosDef>>;
+/**
+ * Les conversions que le code sait faire, chacune par son nom (S2c) : « micros_en_unites », chaque montant en micros d'une
+ * ligne écrit en unités à deux décimales, et toute autre clé en « micros » refusée (convertirMicros).
+ */
+export const COMPORTEMENTS_MICROS: readonly string[] = Object.freeze(["micros_en_unites"]);
+/**
+ * Un seul nom par liste tant que le code n'aiguille pas sur le nom choisi (relecture de S2c) : convertirMicros et
+ * commentaireRefuse font un seul comportement. Un second nom demande d'abord son aiguillage, sinon le premier s'appliquerait
+ * en silence ; le clone ne démarre pas.
+ */
+function unSeulComportement(liste: string, noms: readonly string[]): void {
+  if (noms.length !== 1) throw new ApplicationsInvalides(`${liste} : ${noms.length} comportements, sans aiguillage sur le nom choisi`);
+}
+unSeulComportement("COMPORTEMENTS_MICROS", COMPORTEMENTS_MICROS);
+/**
+ * Les conversions des micros, depuis les fichiers (« conversions_micros », S2c) : par nom, l'application du fichier et sa
+ * lecture, gelées jusqu'au bout ; le comportement choisi est vérifié, jamais gardé. Celle de la régie (« googleads_gaql ») :
+ * les résultats d'une requête GAQL, la dépense et le budget quotidien. Sans ligne, la régie rend le masque des champs lus et
+ * l'identifiant de sa requête, sans liste de résultats (correction de Julien du 11.12.2026, la réponse vide reconnue) ; le
+ * masque des champs, toujours (`videAvec`, relecture du 11.12.2026).
+ */
+export function tableConversionsMicros(applications: readonly FichierApplication[]): Readonly<Record<string, MicrosDef>> {
+  return parComportement(applications, "conversions_micros", "comportement", COMPORTEMENTS_MICROS, (d, application) => ({
+    application, outil: d.outil, lignes: d.lignes, chemins: d.chemins, vide: d.vide, videAvec: d.vide_avec,
+  }));
+}
+export const CONVERSIONS_MICROS: Readonly<Record<string, MicrosDef>> = tableConversionsMicros(APPLICATIONS);
 /** La conversion des micros d'une lecture, s'il y en a une pour cette application et cet outil. */
 export const conversionMicros = (application: string, outil: string): MicrosDef | undefined =>
   Object.values(CONVERSIONS_MICROS).find((d) => d.application === application && d.outil === outil);
@@ -444,7 +443,7 @@ export type DepassementDef = Readonly<{
 /** La conversion des micros nommée par un fichier d'application, ou le refus à son lieu. */
 const conversionNommee = (nom: string, ...ou: Parameters<typeof lieu>): MicrosDef => {
   if (!Object.hasOwn(CONVERSIONS_MICROS, nom)) throw new ApplicationsInvalides(`${lieu(...ou)} : conversion « ${nom} » inconnue`);
-  return (CONVERSIONS_MICROS as Readonly<Record<string, MicrosDef>>)[nom];
+  return CONVERSIONS_MICROS[nom];
 };
 /** Les dépassements, depuis les fichiers : la conversion par son nom (CONVERSIONS_MICROS). */
 export function tableDepassements(applications: readonly FichierApplication[]): Readonly<Record<string, DepassementDef>> {
@@ -611,8 +610,8 @@ export function lienConforme(v: unknown, morceaux: readonly MorceauLien[]): bool
 }
 
 /**
- * Le commentaire rédigé d'un ticket (W9, correction de Julien du 11.12.2026), écrit ici, jamais dans la table : pour un seul
- * geste et un seul de ses champs, contrôlé par l'interprète avant la proposition (src/titulaire/workflows.ts, pont). Les
+ * Le commentaire rédigé d'un ticket (W9, correction de Julien du 11.12.2026), écrit dans le fichier de son application
+ * (« commentaires_controles », S2c), jamais dans la table : pour un seul geste et un seul de ses champs, contrôlé par l'interprète avant la proposition (src/titulaire/workflows.ts, pont). Les
  * caractères invisibles en sont d'abord retirés (sansInvisibles), puis il est lu de trois façons (lecturesControle) et refusé,
  * l'étape en échec sans rien proposer, dès qu'une des trois lectures l'est (commentaireRefuse). Un contrôle fermé, par une
  * liste de signes permis (SIGNES_PERMIS, choix de Julien du 11.12.2026) : le commentaire est du texte simple, sans Markdown ni
@@ -622,14 +621,25 @@ export function lienConforme(v: unknown, morceaux: readonly MorceauLien[]): bool
  * désignent). Un refus à tort vaut mieux qu'un contournement.
  */
 export type CommentaireDef = Readonly<{ application: string; outil: string; champ: string; mentions: string; numero: string; compte: string; depot: string }>;
-export const COMMENTAIRES_CONTROLES = Object.freeze({
-  developpement__commenter_ticket: Object.freeze({
-    application: "github", outil: "GITHUB_CREATE_AN_ISSUE_COMMENT", champ: "corps", mentions: "message", numero: "issue_number", compte: "owner", depot: "repo",
-  }),
-}) satisfies Readonly<Record<string, CommentaireDef>>;
+/**
+ * Les contrôles de commentaire que le code sait faire, chacun par son nom (S2c) : « texte_simple », le contrôle fermé de
+ * commentaireRefuse.
+ */
+export const COMPORTEMENTS_COMMENTAIRE: readonly string[] = Object.freeze(["texte_simple"]);
+unSeulComportement("COMPORTEMENTS_COMMENTAIRE", COMPORTEMENTS_COMMENTAIRE);
+/**
+ * Les commentaires contrôlés, depuis les fichiers (« commentaires_controles », S2c) : par geste, l'application du fichier et
+ * le reste de sa définition, gelés ; le comportement choisi est vérifié, jamais gardé.
+ */
+export function tableCommentaires(applications: readonly FichierApplication[]): Readonly<Record<string, CommentaireDef>> {
+  return parComportement(applications, "commentaires_controles", "comportement", COMPORTEMENTS_COMMENTAIRE, (d, application) => ({
+    application, outil: d.outil, champ: d.champ, mentions: d.mentions, numero: d.numero, compte: d.compte, depot: d.depot,
+  }));
+}
+export const COMMENTAIRES_CONTROLES: Readonly<Record<string, CommentaireDef>> = tableCommentaires(APPLICATIONS);
 /** Le contrôle du commentaire d'un geste, pour son application et son outil seulement. */
 export const commentaireDe = (geste: string, application: string, outil: string): CommentaireDef | undefined => {
-  const d = Object.hasOwn(COMMENTAIRES_CONTROLES, geste) ? (COMMENTAIRES_CONTROLES as Readonly<Record<string, CommentaireDef>>)[geste] : undefined;
+  const d = Object.hasOwn(COMMENTAIRES_CONTROLES, geste) ? COMMENTAIRES_CONTROLES[geste] : undefined;
   return d && d.application === application && d.outil === outil ? d : undefined;
 };
 /**
@@ -719,7 +729,7 @@ const motifJeton = (brut: string): "reference" | "mention" | null =>
   SIGNES_PERMIS.test(brut) && !ECRITURE_REFUSEE.test(brut) && !SHA.test(brut) ? null : brut.normalize("NFKC").includes("@") ? "mention" : "reference";
 /** Le ticket commenté : le compte, le dépôt et le numéro qui partent dans l'appel. */
 export type TicketCommente = Readonly<{ compte: string; depot: string; numero: number }>;
-/** « #<n> », précédé ou non de « compte/dépôt » (aux formes de PROPRIETAIRE_GITHUB et DEPOT_GITHUB), sans lettre ni chiffre ASCII après. */
+/** « #<n> », précédé ou non de « compte/dépôt » (aux formes proprietaires_github et depots_github), sans lettre ni chiffre ASCII après. */
 const REFERENCE = /(?:([A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+))?#(\d+)(?![A-Za-z0-9])/gu;
 /**
  * Le jeton sans ses références au ticket commenté : chaque « #<n> » au numéro de ce ticket, nu (ni une lettre ni un chiffre
@@ -794,7 +804,7 @@ export function refusDesLectures(lectures: readonly string[], siennes: readonly 
 
 export type GenreGeste = "lire" | "engager";
 export type Scalaire = string | number | boolean;
-export interface Correspondance {
+interface CorrespondanceFixe {
   /** Le nom de l'outil chez le serveur de l'application. */
   outil: string;
   /** Champ du geste → chemin dans l'entrée de l'outil (« VendorRef.value », « Line.0.Amount ») : seuls ceux-là passent. */
@@ -819,36 +829,6 @@ export interface Correspondance {
    */
   prefixes?: Record<string, string>;
   /**
-   * Les chemins qui reçoivent un identifiant de forme UUID (W6, « team_id », « parent_id ») : tapé par le titulaire, avec ou
-   * sans ses tirets (UUID), posé avec ; toute autre chaîne fait échouer l'étape.
-   */
-  uuids?: string[];
-  /**
-   * Les chemins qui reçoivent l'identifiant d'un litige (W6, « dispute ») : tapé par le titulaire, de la forme LITIGE ; toute
-   * autre chaîne fait échouer l'étape.
-   */
-  litiges?: string[];
-  /**
-   * Les chemins qui reçoivent un identifiant des formes fermées de W7 (FICHIER_GOOGLE, FORMULAIRE_TYPEFORM, PAGE_FACEBOOK,
-   * PROPRIETE_SEARCH_CONSOLE) : tapé par le titulaire, posé tel quel ; toute autre chaîne fait échouer l'étape.
-   */
-  fichiers_google?: string[];
-  formulaires_typeform?: string[];
-  pages_facebook?: string[];
-  proprietes_search_console?: string[];
-  /** Les chemins qui reçoivent une audience Mailchimp (W8, AUDIENCE_MAILCHIMP) : tapée par le titulaire, posée telle quelle. */
-  audiences_mailchimp?: string[];
-  /** Les chemins qui reçoivent le compte et le nom d'un dépôt GitHub (W9) : tapés par le titulaire, posés tels quels. */
-  proprietaires_github?: string[];
-  depots_github?: string[];
-  /** Les chemins qui reçoivent un modèle ou un document, l'adresse et le rôle du destinataire PandaDoc (W11) : tapés par le titulaire, posés tels quels. */
-  documents_pandadoc?: string[];
-  destinataires_pandadoc?: string[];
-  roles_pandadoc?: string[];
-  /** Les chemins qui reçoivent une base et une table Airtable (W12) : tapées par le titulaire, posées telles quelles. */
-  bases_airtable?: string[];
-  tables_airtable?: string[];
-  /**
    * Les cellules d'une ligne (W12, CELLULES) : champ du geste qui porte le nom d'une colonne → champ qui porte sa valeur. Pour
    * une application de CELLULES seulement ; le chemin de l'objet est écrit dans le code.
    */
@@ -866,6 +846,13 @@ export interface Correspondance {
    */
   coupe?: CoupeReponse;
 }
+/**
+ * Une correspondance, et ses formes fermées (FORMES_FERMEES) : pour chaque forme nommée, les chemins qui reçoivent un
+ * identifiant tapé par le titulaire, de cette forme ; toute autre chaîne fait échouer l'étape. Un UUID est posé avec ses
+ * tirets (uuidAvecTirets), les autres tels quels. Les noms des formes ne sont pas écrits ici : ceux des fichiers
+ * d'applications (S2b, « identifiants »).
+ */
+export type Correspondance = CorrespondanceFixe & { [forme: FormeFermee]: string[] | undefined };
 export interface Geste {
   genre: GenreGeste;
   entree: { type: "object"; properties: Record<string, { type: string }>; required?: string[] };
@@ -881,25 +868,42 @@ export interface Geste {
 
 /**
  * Les identités du compte connecté qu'une correspondance peut poser (W3) : lues par l'interprète au moment de l'appel, par la
- * lecture nommée ici (dans le sas, comme toute lecture tierce), jamais fournies par un modèle ni par un contenu lu. `valeur`
- * rend la valeur à poser depuis la réponse de la lecture, ou null : l'étape échoue.
+ * lecture nommée dans le fichier de son application (« identites », S2c ; dans le sas, comme toute lecture tierce), jamais
+ * fournies par un modèle ni par un contenu lu. `valeur` rend la valeur à poser depuis la réponse de la lecture, ou null :
+ * l'étape échoue.
  */
 export interface Identite {
   application: string;
   outil: string;
   valeur: (reponse: unknown) => string | null;
 }
-export const IDENTITES: Readonly<Record<string, Identite>> = Object.freeze({
-  // L'auteur d'une publication : la personne du compte connecté, « urn:li:person:<id> ».
-  linkedin_personne: {
-    application: "linkedin",
-    outil: "LINKEDIN_GET_MY_INFO",
-    valeur: (r: unknown) => {
-      const id = r && typeof r === "object" && !Array.isArray(r) && Object.hasOwn(r, "id") ? (r as { id: unknown }).id : undefined;
-      return typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id) ? `urn:li:person:${id}` : null;
-    },
+/**
+ * Les fonctions qui tirent une identité de la réponse de sa lecture, chacune par son nom (S2c) : « personne_linkedin »,
+ * l'auteur d'une publication, la personne du compte connecté, « urn:li:person:<id> ».
+ */
+export const VALEURS_IDENTITE: Readonly<Record<string, Identite["valeur"]>> = Object.freeze({
+  personne_linkedin: (r: unknown) => {
+    const id = r && typeof r === "object" && !Array.isArray(r) && Object.hasOwn(r, "id") ? (r as { id: unknown }).id : undefined;
+    return typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id) ? `urn:li:person:${id}` : null;
   },
 });
+/**
+ * L'application dont chaque fonction lit la réponse (relecture de S2c) : une fonction n'est choisie que par le fichier de son
+ * application, jamais par un autre, qui poserait la valeur d'un compte chez un autre serveur.
+ */
+export const APPLICATION_DE_VALEUR: Readonly<Record<string, string>> = Object.freeze({ personne_linkedin: "linkedin" });
+/**
+ * Les identités, depuis les fichiers (« identites », S2c) : par nom, l'application du fichier, sa lecture et sa fonction
+ * (VALEURS_IDENTITE). La table est gelée, chaque identité non, comme avant S2c (test/comportements-s2c.test.ts le fige).
+ */
+export function tableIdentites(applications: readonly FichierApplication[]): Readonly<Record<string, Identite>> {
+  return parComportement(applications, "identites", "valeur", Object.keys(VALEURS_IDENTITE), (d, application, nom): Identite => {
+    if (APPLICATION_DE_VALEUR[d.valeur] !== application)
+      throw new ApplicationsInvalides(`${lieu(application, "identites", nom, "valeur")} : valeur « ${d.valeur} » d'une autre application`);
+    return { application, outil: d.outil, valeur: VALEURS_IDENTITE[d.valeur] };
+  }, false);
+}
+export const IDENTITES: Readonly<Record<string, Identite>> = tableIdentites(APPLICATIONS);
 
 /**
  * Les lectures déclarées par MEGGA (W5, choix de Julien du 08.12.2026) : un outil du fournisseur de connexions que le sas
@@ -1003,7 +1007,7 @@ const TYPES = new Set(["string", "number", "integer", "boolean"]);
 const BORNES = { gestes: 200, applications: 50, champs: 20, nom: 40, outil: 100 };
 
 const objet = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const clesExactes = (o: Record<string, unknown>, requises: string[], facultatives: string[] = []) =>
+const clesExactes = (o: Record<string, unknown>, requises: readonly string[], facultatives: readonly string[] = []) =>
   requises.every((k) => k in o) && Object.keys(o).every((k) => requises.includes(k) || facultatives.includes(k));
 const forme = (v: unknown, re: RegExp, max: number): v is string => typeof v === "string" && v.length <= max && re.test(v) && !INTERDITS.has(v);
 const chemin = (v: unknown): v is string => {
@@ -1063,7 +1067,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
   const applications = vide<Correspondance>();
   for (const [app, c] of Object.entries(apps)) {
     if (!forme(app, APPLICATION, BORNES.nom)) refus(`application « ${app} » invalide`);
-    if (!objet(c) || !clesExactes(c, ["outil", "champs"], ["version", "libres", "constantes", "entiers", "prefixes", ...NOMS_FORMES, "identite", "filtres", "coupe", "cellules", "dates"]) || !forme(c.outil, OUTIL, BORNES.outil) || !objet(c.champs))
+    if (!objet(c) || !clesExactes(c, CLES_REQUISES, [...CLES_FACULTATIVES, ...NOMS_FORMES]) || !forme(c.outil, OUTIL, BORNES.outil) || !objet(c.champs))
       return refus(`${app} : correspondance invalide`);
     if (c.version !== undefined && !forme(c.version, /^[A-Za-z0-9_.-]+$/, BORNES.nom)) refus(`${app} : version invalide`);
     /** Tous les chemins posés par la correspondance : aucun ne contient un autre, rien ne s'écrase. */
@@ -1132,8 +1136,8 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
     };
     for (const f of NOMS_FORMES) formeFermee(c[f], f);
     // Une propriété Search Console compte comme un lien donné par le titulaire (src/titulaire/moteur.ts, liensDonnes) : pour
-    // une lecture seulement, jamais pour un geste qui engage.
-    if (c.proprietes_search_console !== undefined && x.genre !== "lire") refus(`${app} : proprietes_search_console hors d'une lecture`);
+    // une lecture seulement, jamais pour un geste qui engage. Lue par sa forme nommée (formeDeLien), quel que soit son nom.
+    for (const f of NOMS_FORMES) if (c[f] !== undefined && formeDeLien(f) && x.genre !== "lire") refus(`${app} : ${f} hors d'une lecture`);
     const constantes = vide<Scalaire>();
     if (c.constantes !== undefined) {
       if (!objet(c.constantes) || !Object.keys(c.constantes).length || Object.keys(c.constantes).length > BORNES.champs) refus(`${app} : constantes invalides`);
@@ -1276,6 +1280,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
           refus(`${app} : constante « ${ch} » hors de sa forme`);
       }
     }
+    // Les formes fermées ne sont pas énumérées dans le type : l'objet bâti y est ramené (Correspondance).
     applications[app] = {
       outil: c.outil as string,
       champs: vers,
@@ -1290,7 +1295,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
       ...(filtres.length ? { filtres } : {}),
       ...(c.coupe !== undefined ? { coupe: c.coupe as CoupeReponse } : {}),
       ...(Object.keys(cellules).length ? { cellules } : {}),
-    };
+    } as Correspondance;
   }
   return {
     genre: x.genre as GenreGeste,
@@ -1372,6 +1377,13 @@ export function conversionsValides(gestes: ReadonlyMap<string, Geste>, conversio
       !d.vide.includes(d.lignes) && !d.vide.some((k) => CLE_MICROS.test(k)) && d.vide.includes(d.videAvec);
     if (!lue || !noms) throw new GestesInvalides(`conversion des micros « ${n} » : invalide`);
   }
+  // Une seule conversion par lecture (relecture de S2c) : conversionMicros prend la première, une seconde serait masquée.
+  const vues = new Set<string>();
+  for (const [n, d] of Object.entries(conversions)) {
+    const k = `${d.application}\u0000${d.outil}`;
+    if (vues.has(k)) throw new GestesInvalides(`conversion des micros « ${n} » : une autre vise déjà ${d.application} : ${d.outil}`);
+    vues.add(k);
+  }
 }
 conversionsValides(GESTES, CONVERSIONS_MICROS);
 
@@ -1448,7 +1460,7 @@ export function liensExigesValides(gestes: ReadonlyMap<string, Geste>, liens: Re
     const c = g && g.genre === "lire" && Object.hasOwn(g.applications, d.application) ? g.applications[d.application] : undefined;
     const morceaux = morceauxDuGabarit(typeof d.gabarit === "string" ? d.gabarit : "");
     const chemins = morceaux.flatMap((m) => (m.chemin !== undefined ? [m.chemin] : []));
-    const fermes = c ? [...(c.entiers ?? []), ...(c.proprietaires_github ?? []), ...(c.depots_github ?? [])] : [];
+    const fermes = c ? [...(c.entiers ?? []), ...(c[FORME_COMPTE_GITHUB] ?? []), ...(c[FORME_DEPOT_GITHUB] ?? [])] : [];
     const coupe = c && coupeDeLaCorrespondance(c);
     const ok =
       !!c && c.outil === d.outil && SEGMENT.test(d.cle) && !INTERDITS.has(d.cle) && (c.coupe === undefined || (!!coupe && coupe.exiges.includes(d.cle))) &&
@@ -1472,8 +1484,8 @@ export function commentairesValides(gestes: ReadonlyMap<string, Geste>, controle
     const vers = c && Object.hasOwn(c.champs, d.champ) ? c.champs[d.champ] : undefined;
     // Le ticket commenté : trois chemins que la correspondance remplit, le numéro en entier, le compte et le dépôt GitHub.
     const chemins = c ? Object.values(c.champs) : [];
-    const ticket = !!c && chemins.includes(d.numero) && !!c.entiers?.includes(d.numero) && chemins.includes(d.compte) && !!c.proprietaires_github?.includes(d.compte) &&
-      chemins.includes(d.depot) && !!c.depots_github?.includes(d.depot);
+    const ticket = !!c && chemins.includes(d.numero) && !!c.entiers?.includes(d.numero) && chemins.includes(d.compte) && !!c[FORME_COMPTE_GITHUB]?.includes(d.compte) &&
+      chemins.includes(d.depot) && !!c[FORME_DEPOT_GITHUB]?.includes(d.depot);
     if (!c || c.outil !== d.outil || vers === undefined || !c.libres?.includes(vers) || g?.entree.properties[d.champ]?.type !== "string" || !SEGMENT.test(d.mentions) || INTERDITS.has(d.mentions) || !ticket)
       throw new GestesInvalides(`commentaire contrôlé « ${n} » : invalide`);
   }

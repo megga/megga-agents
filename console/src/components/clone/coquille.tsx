@@ -76,9 +76,10 @@ function useRecherche() {
         e.preventDefault();
         return;
       }
-      // Base UI ne pose pas aria-modal : toute fenêtre ouverte compte, sauf la recherche et une fenêtre qui se referme.
-      const autre = document.querySelector('[role="dialog"]:not([data-recherche]):not([data-ending-style]), [role="alertdialog"]:not([data-ending-style])');
-      if (autre) return;
+      // Base UI ne pose pas aria-modal : toute fenêtre ouverte compte, sauf la recherche, une fenêtre qui se referme et une
+      // fenêtre cachée (les Réglages fermés, que Next garde dans la page sans les montrer).
+      const autres = document.querySelectorAll('[role="dialog"]:not([data-recherche]):not([data-ending-style]), [role="alertdialog"]:not([data-ending-style])');
+      if ([...autres].some((el) => el.getClientRects().length > 0)) return;
       e.preventDefault();
       ouvrir();
     };
@@ -329,7 +330,7 @@ export function Coquille({
           <FenetreNouvelAgent />
           {recherche.montee && (
             <Suspense fallback={null}>
-              <Recherche ouverte={recherche.ouverte} fermer={recherche.fermer} appel={recherche.appel} compte={utilisateur} />
+              <Recherche ouverte={recherche.ouverte} fermer={recherche.fermer} appel={recherche.appel} compte={utilisateur} prenom={prenom} />
             </Suspense>
           )}
         </div>

@@ -25,5 +25,49 @@
       "plafond": 10,
       "exiges": ["data"]
     }
+  },
+  "cle": {
+    "rang": 4,
+    "nom": "MailerLite",
+    "famille": "a",
+    "genreCle": "SECRET_TEXT",
+    "champs": [
+      {
+        "nom": "secret_text",
+        "secret": true,
+        "forme": {
+          "genre": "signes",
+          "alphabet": [
+            "majuscules",
+            "minuscules",
+            "chiffres"
+          ],
+          "signes": [
+            "_",
+            "-"
+          ],
+          "longueur": [
+            1,
+            2000
+          ],
+          "morceaux": {
+            "separateur": ".",
+            "nombre": [
+              1,
+              3
+            ]
+          },
+          "total": [
+            8,
+            2000
+          ]
+        }
+      }
+    ],
+    "sujet": "email campaigns, subscribers, groups, segments, automations, forms",
+    "logo": "mailerlite",
+    "hotes": [
+      "connect.mailerlite.com"
+    ]
   }
 }

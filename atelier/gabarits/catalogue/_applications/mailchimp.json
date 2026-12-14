@@ -1,5 +1,8 @@
 {
   "version": 1,
   "application": "mailchimp",
+  "identifiants": {
+    "audiences_mailchimp": { "genre": "signes", "alphabet": ["hexadecimal_minuscule"], "longueur": [10, 10] }
+  },
   "textes_libres": ["settings__subject__line", "settings__preview__text", "settings__title"]
 }

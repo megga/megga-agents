@@ -14,7 +14,7 @@
 // Sortie 0 : rien de bloquant ; 1 : au moins un problème bloquant ; 2 : la garde n'a pas pu lire (clé absente ou refusée,
 // réseau, réponse illisible).
 
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -30,28 +30,35 @@ export const OUTIL = /^[A-Za-z0-9_]{1,100}$/;
 export const VERSION = /^[A-Za-z0-9._-]{1,40}$/;
 const OUTILS_MAX = 1000;
 
+const objet = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * Les fichiers des applications (atelier/gabarits/catalogue/_applications/<application>.json, lot S2a), lus tels quels :
+ * par nom de fichier, son contenu. Le clone les relit à son chargement (commun/tables-applications.ts) ; la garde n'y lit
+ * que les cellules et les noms des formes d'identifiants.
+ */
+export function lireApplications(dossier = DOSSIER_APPLICATIONS) {
+  const applications = {};
+  for (const f of readdirSync(dossier).filter((n) => n.endsWith(".json")).sort())
+    applications[f.slice(0, -".json".length)] = JSON.parse(readFileSync(new URL(f, dossier), "utf8"));
+  return applications;
+}
+
 // Les clés d'une correspondance (commun/gestes.ts, Correspondance), rangées par ce qu'elles portent. Une clé que la garde ne
 // connaît pas est un problème bloquant : la garde est à compléter avant de conclure.
 
-/** Des listes de chemins de l'outil. */
-export const LISTES_CHEMINS = Object.freeze([
-  "libres",
-  "entiers",
-  "uuids",
-  "litiges",
-  "fichiers_google",
-  "formulaires_typeform",
-  "pages_facebook",
-  "proprietes_search_console",
-  "audiences_mailchimp",
-  "proprietaires_github",
-  "depots_github",
-  "documents_pandadoc",
-  "destinataires_pandadoc",
-  "roles_pandadoc",
-  "bases_airtable",
-  "tables_airtable",
-]);
+/**
+ * Les noms des formes d'identifiants (« identifiants ») des fichiers des applications, sans doublon, dans l'ordre des noms
+ * de fichiers puis de leurs clés : chacun, une clé de correspondance qui porte une liste de chemins.
+ */
+export const nomsDesFormes = (applications) => [...new Set(Object.values(applications).flatMap((f) => (objet(f?.identifiants) ? Object.keys(f.identifiants) : [])))];
+
+/**
+ * Des listes de chemins de l'outil : les textes libres, les entiers, et chaque forme d'identifiant des fichiers. Un script
+ * copié sans le dossier (releve-structures.mjs n'en prend que VERSION) n'a aucune forme : chaque clé de forme lui est alors
+ * inconnue, donc bloquante.
+ */
+export const LISTES_CHEMINS = Object.freeze(["libres", "entiers", ...(existsSync(DOSSIER_APPLICATIONS) ? nomsDesFormes(lireApplications()) : [])]);
 /** Des objets dont les clés sont des chemins de l'outil. */
 export const OBJETS_CHEMINS = Object.freeze(["constantes", "dates", "prefixes", "identite"]);
 /**
@@ -60,7 +67,6 @@ export const OBJETS_CHEMINS = Object.freeze(["constantes", "dates", "prefixes", 
  */
 export const CLES_CONNUES = Object.freeze(["outil", "version", "champs", "cellules", "filtres", "coupe", ...LISTES_CHEMINS, ...OBJETS_CHEMINS]);
 
-const objet = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 const premier = (chemin) => chemin.split(".")[0];
 
 /** Un outil déprécié : le booléen de l'outil, celui de son bloc « deprecated », ou la marque dans ses étiquettes ou son nom. */
@@ -69,18 +75,6 @@ export const deprecie = (x) =>
   x?.deprecated?.is_deprecated === true ||
   (Array.isArray(x?.tags) && x.tags.some((t) => typeof t === "string" && t.toLowerCase() === "deprecated")) ||
   (typeof x?.name === "string" && /\(deprecated\)/i.test(x.name));
-
-/**
- * Les fichiers des applications (atelier/gabarits/catalogue/_applications/<application>.json, lot S2a), lus tels quels :
- * par nom de fichier, son contenu. Le clone les relit à son chargement (commun/tables-applications.ts) ; la garde n'y lit
- * que les cellules.
- */
-export function lireApplications(dossier = DOSSIER_APPLICATIONS) {
-  const applications = {};
-  for (const f of readdirSync(dossier).filter((n) => n.endsWith(".json")).sort())
-    applications[f.slice(0, -".json".length)] = JSON.parse(readFileSync(new URL(f, dossier), "utf8"));
-  return applications;
-}
 
 /** Les cellules des fichiers des applications (« cellules ») : par application, l'outil d'écriture et le chemin de l'objet de la ligne. */
 export function extraireCellules(applications) {

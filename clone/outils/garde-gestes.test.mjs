@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { CLES_CONNUES, comparer, deprecie, extraireCellules, lireApplications, rendre } from "./garde-gestes.mjs";
+import { CLES_CONNUES, comparer, deprecie, extraireCellules, lireApplications, nomsDesFormes, rendre } from "./garde-gestes.mjs";
 
 const V = "20261211_00";
 /** Un outil tel que la liste le rend. */
@@ -152,15 +152,21 @@ test("une clé de correspondance que la garde ne lit pas est bloquante", () => {
 });
 
 test("la garde suit commun/gestes.ts et les fichiers des applications : les mêmes clés de correspondance, les mêmes cellules", () => {
+  // Les clés fixes d'une correspondance sont écrites dans commun/identifiants.ts, que lireGeste (commun/gestes.ts) reprend avec
+  // les noms des formes ; ces noms, dans les fichiers des applications (S2b, « identifiants »).
   const ts = readFileSync(new URL("../commun/gestes.ts", import.meta.url), "utf8");
-  const formes = ts.slice(ts.indexOf("export const FORMES_FERMEES = Object.freeze({"), ts.indexOf("} as const);", ts.indexOf("export const FORMES_FERMEES")));
-  const nomsFormes = [...formes.matchAll(/\n {2}([a-z_]+):/g)].map((m) => m[1]);
-  assert.ok(nomsFormes.length >= 14);
-  const ligne = ts.match(/clesExactes\(c, \["outil", "champs"\], \[([^\]]+)\]\)/);
-  assert.ok(ligne);
-  const facultatives = ligne[1].split(",").map((s) => s.trim());
-  const cles = ["outil", "champs", ...facultatives.flatMap((s) => (s === "...NOMS_FORMES" ? nomsFormes : [JSON.parse(s)]))];
+  assert.ok(ts.includes("clesExactes(c, CLES_REQUISES, [...CLES_FACULTATIVES, ...NOMS_FORMES])"));
+  const ids = readFileSync(new URL("../commun/identifiants.ts", import.meta.url), "utf8");
+  const liste = (nom) => {
+    const m = ids.match(new RegExp(`export const ${nom} = Object\\.freeze\\(\\[([^\\]]+)\\]\\);`));
+    assert.ok(m, nom);
+    return m[1].split(",").map((s) => JSON.parse(s.trim()));
+  };
+  const nomsFormes = nomsDesFormes(lireApplications());
+  assert.ok(nomsFormes.length >= 12);
+  const cles = [...liste("CLES_REQUISES"), ...liste("CLES_FACULTATIVES"), ...nomsFormes];
   assert.deepEqual([...cles].sort(), [...CLES_CONNUES].sort());
+  assert.deepEqual(nomsDesFormes({ a: { identifiants: { x: {}, y: {} } }, b: {}, c: { identifiants: { y: {}, z: {} } } }), ["x", "y", "z"]);
   assert.deepEqual(extraireCellules(lireApplications()), { airtable: { outil: "AIRTABLE_CREATE_RECORDS", chemin: "records.0.fields" } });
   assert.deepEqual(extraireCellules({ a: { application: "a" }, b: { cellules: { outil: "B_X", chemin: "rows.0" } } }), { b: { outil: "B_X", chemin: "rows.0" } });
 });

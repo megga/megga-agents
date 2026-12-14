@@ -10,6 +10,10 @@ import { instanceDe } from "../src/porte/instances";
 import type { Magasin } from "../src/titulaire/magasin";
 import { executerOutil } from "../src/titulaire/moteur";
 import { ETIQUETTE_CARTE_ADRESSE, PROPOSER, proposeur } from "../src/titulaire/tiers";
+import { applicationCle } from "../commun/applications";
+
+/** La déclaration de la forme d'un champ, rendue avec lui depuis le lot S2e (choix de Julien du 14.12.2026). */
+const formeDe = (application: string, nom: string) => ({ forme: applicationCle(application)!.champs.find((c) => c.nom === nom)!.declaration! });
 
 type Json = Record<string, any>;
 
@@ -61,7 +65,7 @@ describe("la fenêtre de clé (26.8)", () => {
     const { jeton } = await inscrire("accord-outils@exemple.fr");
     const liste = (await appel("/outils", jeton)).corps as Json[];
     const de = (id: string) => liste.find((x) => x.id === id)!;
-    expect(de("k-deepl")).toEqual({ id: "k-deepl", nom: "DeepL", etat: "non_branche", outils: 0, champs: [{ nom: "key", secret: true }] });
+    expect(de("k-deepl")).toEqual({ id: "k-deepl", nom: "DeepL", etat: "non_branche", outils: 0, champs: [{ nom: "key", secret: true, ...formeDe("deepl", "key") }] });
     expect(de("k-invoiceninja").champs).toEqual([
       { nom: "base_url", secret: false, sorte: "adresse", defaut: "https://invoicing.co" },
       { nom: "access_token", secret: true },
@@ -71,13 +75,15 @@ describe("la fenêtre de clé (26.8)", () => {
       champs: [
         { nom: "website_url", secret: false, sorte: "adresse" },
         { nom: "username", secret: false, sorte: "identifiant", espaces: true },
-        { nom: "password", secret: true, sansEspaces: true },
+        { nom: "password", secret: true, sansEspaces: true, ...formeDe("wordpress", "password") },
       ],
     });
-    expect(de("k-woocommerce")).toMatchObject({ accord: true, champs: [{ nom: "baseUrl", secret: false, sorte: "adresse" }, { nom: "consumerKey", secret: true }, { nom: "consumerSecret", secret: true }] });
-    // Les autres n'ont pas de page d'accord ; aucune forme, aucune liste de valeurs n'est montrée.
+    expect(de("k-woocommerce")).toMatchObject({ accord: true, champs: [{ nom: "baseUrl", secret: false, sorte: "adresse" }, { nom: "consumerKey", secret: true, ...formeDe("woocommerce", "consumerKey") }, { nom: "consumerSecret", secret: true, ...formeDe("woocommerce", "consumerSecret") }] });
+    // Les autres n'ont pas de page d'accord ; aucune liste de valeurs n'est montrée. Une forme l'est depuis le lot S2e (choix
+    // de Julien du 14.12.2026), en déclaration seulement : du JSON, jamais une expression.
     for (const id of ["k-deepl", "k-invoiceninja", "k-odoo", "k-brevo"]) expect(de(id).accord, id).toBeUndefined();
-    expect(JSON.stringify(liste)).not.toMatch(/"forme"|"valeurs"|"deduit"/);
+    expect(JSON.stringify(liste)).not.toMatch(/"valeurs"|"deduit"|"source"|"flags"/);
+    for (const s of liste as { champs?: { forme?: unknown }[] }[]) for (const c of s.champs ?? []) if (c.forme !== undefined) expect(JSON.parse(JSON.stringify(c.forme))).toEqual(c.forme);
   });
 
   it("POST /applications/cle : les blancs du début et de la fin ôtés de chaque champ ; le plan DeepL lu dans la clé", async () => {
@@ -438,7 +444,7 @@ describe("la carte de connexion (26.8)", () => {
   const CHAMPS_WP = [
     { nom: "website_url", secret: false, sorte: "adresse" },
     { nom: "username", secret: false, sorte: "identifiant", espaces: true },
-    { nom: "password", secret: true, sansEspaces: true },
+    { nom: "password", secret: true, sansEspaces: true, ...formeDe("wordpress", "password") },
   ];
 
   it("une application à clé : ses champs et sa page d'accord ; l'adresse donnée, sans « https:// », gardée chiffrée", async () => {
@@ -460,7 +466,7 @@ describe("la carte de connexion (26.8)", () => {
     const { jeton } = await inscrire("carte-adresse@exemple.fr");
     for (const adresse of ["http://blog.exemple-client.ch", "10.0.0.1", "intranet.local", "https://blog.exemple-client.ch/?x=1"]) {
       const c = (await proposer(jeton, { service: "woocommerce", adresse })).cartes as Json[];
-      expect(c, adresse).toEqual([{ genre: "connexion", service: "k-woocommerce", nom: "WooCommerce", logo: "/logos/woocommerce.svg", parCle: true, champs: [{ nom: "baseUrl", secret: false, sorte: "adresse" }, { nom: "consumerKey", secret: true }, { nom: "consumerSecret", secret: true }], accord: true }]);
+      expect(c, adresse).toEqual([{ genre: "connexion", service: "k-woocommerce", nom: "WooCommerce", logo: "/logos/woocommerce.svg", parCle: true, champs: [{ nom: "baseUrl", secret: false, sorte: "adresse" }, { nom: "consumerKey", secret: true, ...formeDe("woocommerce", "consumerKey") }, { nom: "consumerSecret", secret: true, ...formeDe("woocommerce", "consumerSecret") }], accord: true }]);
     }
     const ninja = ((await proposer(jeton, { service: "invoiceninja", adresse: "factures.exemple-client.ch" })).cartes as Json[])[0];
     expect(ninja.adresse).toBeUndefined();

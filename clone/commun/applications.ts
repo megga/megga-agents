@@ -4,8 +4,9 @@
 // fournisseur de connexions. Rien ici n'est montré au client tel quel : les noms des applications seulement.
 
 import { CHAMPS_FERMES, champsControles, ECRITURES_CONTROLEES } from "./ecritures";
-import type { FamilleApplications } from "./familles-applications";
-import { ApplicationsInvalides } from "./tables-applications";
+import { FAMILLES, type FamilleApplications } from "./familles-applications";
+import { batirForme, type DeclarationForme } from "./formes";
+import { APPLICATIONS, ApplicationsInvalides, lieu, type FichierApplication } from "./tables-applications";
 import type { OutilTiers, ReponseTiers } from "./tiers";
 
 /**
@@ -18,6 +19,11 @@ export interface ChampCle {
   secret: boolean;
   /** La forme de la valeur, longueur comprise ; FORME_COMMUNE sans elle. Toujours dans les lettres de SURE (cleValide). */
   forme?: RegExp;
+  /**
+   * La déclaration de cette forme, telle que le fichier de l'application l'écrit (S2e, commun/formes.ts) : du JSON, rendu à la
+   * console avec le champ (src/titulaire/tiers.ts, fenetreCle), qui en bâtit la même expression.
+   */
+  declaration?: DeclarationForme;
   /** Les seules valeurs permises d'un champ à choix, non secret. */
   valeurs?: readonly string[];
   /**
@@ -55,7 +61,7 @@ export interface ApplicationCle {
   famille: FamilleApplications;
   /** Ce que la clé demande : un secret seul (SECRET_TEXT) ou plusieurs champs (CUSTOM_AUTH). */
   genreCle: "SECRET_TEXT" | "CUSTOM_AUTH";
-  champs: ChampCle[];
+  champs: readonly ChampCle[];
   /** Ce que le service contient, pour le modèle (en anglais), avant qu'il ne l'ouvre. */
   sujet: string;
   /** Seulement les lectures arrivent au modèle (Stripe, choix de Julien du 23.11.2026 pour le même service). */
@@ -63,7 +69,7 @@ export interface ApplicationCle {
   /** Le nom court de son logo officiel. */
   logo: string;
   /** Les seuls hôtes que son intégration peut joindre, en https : le Worker d'applications refuse tout le reste. */
-  hotes: string[];
+  hotes: readonly string[];
   /**
    * Le champ de la clé qui donne l'adresse du service (sa boutique, son serveur) : son hôte s'ajoute à `hotes`, pour l'appel
    * qui porte cette clé seulement (applications/src/creer.ts). Ce champ est de la sorte « adresse ».
@@ -178,304 +184,113 @@ export function descriptionDe(a: ApplicationCle, action: string, champ: string):
   return d && Object.hasOwn(d, champ) ? d[champ] : undefined;
 }
 
-/**
- * Nos descriptions des champs d'Odoo (descriptions), chacune en cent signes au plus : le domaine (commun/odoo.ts,
- * domaineSur), la méthode d'odoo_call_method et ses arguments (methodeSure, argumentsSurs, optionsSures).
- */
-const DOMAINE_ODOO = 'JSON list of [field, op, value] on own fields only, no "." or any. Relation: ["x_id", "in", [ids]]';
-const METHODE_ODOO = {
-  method: "Method: action_* or button_*, message_subscribe, message_unsubscribe or toggle_active.",
-  ids: "Record IDs to call the method on, for example [12].",
-  args: "Leave empty.",
-  kwargs: "JSON object: empty, except partner_ids for message_subscribe/unsubscribe, subtype_ids for subscribe.",
-};
-
 // Les familles des Workers d'applications (FAMILLES), dans un module sans import que vitest.config.ts lit aussi.
 export { FAMILLES, liaisonApplications, workerApplications, type FamilleApplications, type LiaisonApplications } from "./familles-applications";
 
-/** Le catalogue des applications à clé. Une application n'y entre qu'avec son intégration dans un Worker d'applications. */
-export const APPLICATIONS_CLE: ApplicationCle[] = [
-  {
-    id: "stripe",
-    nom: "Stripe",
-    famille: "a",
-    genreCle: "SECRET_TEXT",
-    // Seulement une clé restreinte (rk_) : ses droits se règlent chez Stripe. Une clé secrète (sk_) ouvre tout le compte.
-    champs: [{ nom: "secret_text", secret: true, forme: /^(?=.{8,500}$)rk_(test|live)_[A-Za-z0-9]+$/ }],
-    sujet: "payments, customers, invoices, subscriptions (read only)",
-    lectureSeule: true,
-    logo: "stripe",
-    hotes: ["api.stripe.com", "files.stripe.com"],
-  },
-  {
-    id: "notion",
-    nom: "Notion",
-    famille: "a",
-    genreCle: "CUSTOM_AUTH",
-    champs: [{ nom: "accessToken", secret: true }],
-    sujet: "pages, databases, comments",
-    logo: "notion",
-    hotes: ["api.notion.com"],
-  },
-  // Les sept suivantes (lot du 07.12.2026) : des paquets publiés, tels quels. Leurs hôtes sont ceux que leur code joint.
-  // Brevo, MailerLite et DeepL n'ont pas de vérification de la clé : la nôtre (applications/src/sondes.ts) la fait.
-  {
-    id: "brevo",
-    nom: "Brevo",
-    famille: "a",
-    genreCle: "SECRET_TEXT",
-    // Brevo ne publie pas la forme de sa clé : la forme commune.
-    champs: [{ nom: "secret_text", secret: true }],
-    sujet: "email and SMS campaigns, contacts, lists, transactional emails",
-    logo: "brevo",
-    hotes: ["api.brevo.com"],
-  },
-  {
-    id: "mailerlite",
-    nom: "MailerLite",
-    famille: "a",
-    genreCle: "SECRET_TEXT",
-    // Un jeton à points (trois morceaux, comme un JWT), long ; MailerLite ne publie pas sa forme.
-    champs: [{ nom: "secret_text", secret: true, forme: /^(?=.{8,2000}$)[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+){0,2}$/ }],
-    sujet: "email campaigns, subscribers, groups, segments, automations, forms",
-    logo: "mailerlite",
-    hotes: ["connect.mailerlite.com"],
-  },
-  {
-    id: "klaviyo",
-    nom: "Klaviyo",
-    famille: "a",
-    genreCle: "SECRET_TEXT",
-    // Une clé privée : « pk_ » puis des lettres et des chiffres (documentation de Klaviyo).
-    champs: [{ nom: "secret_text", secret: true, forme: /^pk_[A-Za-z0-9]{5,497}$/ }],
-    sujet: "email marketing profiles, lists, tags",
-    logo: "klaviyo",
-    hotes: ["a.klaviyo.com"],
-  },
-  {
-    id: "close",
-    nom: "Close",
-    famille: "a",
-    genreCle: "SECRET_TEXT",
-    // « api_ », un identifiant, un point, le secret (exemple publié par Close).
-    champs: [{ nom: "secret_text", secret: true, forme: /^(?=.{8,500}$)api_[A-Za-z0-9]+\.[A-Za-z0-9]+$/ }],
-    sujet: "sales CRM leads, contacts, opportunities, tasks, calls, emails",
-    logo: "close",
-    hotes: ["api.close.com"],
-    // La piece l'envoie en Basic, la clé comme utilisateur, sans mot de passe (« clé: »).
-    basic: { utilisateur: "secret_text" },
-  },
-  {
-    id: "folk",
-    nom: "folk",
-    famille: "a",
-    genreCle: "SECRET_TEXT",
-    // folk ne publie pas la forme de sa clé : la forme commune.
-    champs: [{ nom: "secret_text", secret: true }],
-    sujet: "CRM people, companies, groups, notes, tasks",
-    logo: "folk",
-    hotes: ["api.folk.app"],
-  },
-  // P1 (13.12.2026) : une intégration de MEGGA (applications/sources/pipedrive), par le jeton d'API personnel.
-  {
-    id: "pipedrive",
-    nom: "Pipedrive",
-    famille: "a",
-    genreCle: "SECRET_TEXT",
-    // La forme commune, tant qu'un vrai jeton n'a pas confirmé la sienne (40 lettres minuscules et chiffres).
-    champs: [{ nom: "secret_text", secret: true }],
-    sujet: "sales CRM persons, open deals, pipeline stages, tasks",
-    logo: "pipedrive",
-    hotes: ["api.pipedrive.com"],
-  },
-  {
-    id: "clockify",
-    nom: "Clockify",
-    famille: "a",
-    genreCle: "SECRET_TEXT",
-    // Clockify ne publie pas la forme de sa clé : la forme commune.
-    champs: [{ nom: "secret_text", secret: true }],
-    sujet: "time tracking, projects, clients, tasks, reports",
-    logo: "clockify",
-    hotes: ["api.clockify.me", "reports.api.clockify.me"],
-  },
-  {
-    id: "deepl",
-    nom: "DeepL",
-    famille: "a",
-    genreCle: "CUSTOM_AUTH",
-    // La clé : un UUID, suivi de « :fx » pour le plan gratuit (documentation de DeepL). Le plan choisit l'hôte ; il est lu
-    // dans la clé, jamais demandé (26.8).
-    champs: [
-      { nom: "key", secret: true, forme: /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(:fx)?$/ },
-      { nom: "type", secret: false, valeurs: ["free", "paid"], deduit: (c) => (typeof c.key === "string" && c.key.endsWith(":fx") ? "free" : "paid") },
-    ],
-    sujet: "text translation",
-    logo: "deepl",
-    hotes: ["api.deepl.com", "api-free.deepl.com"],
-  },
-  // W11 (12.12.2026) : un paquet publié, tel quel. Sa vérification de la clé avale toute erreur (un 429 ou une panne y
-  // deviendrait une clé refusée) : la nôtre la remplace (applications/src/sondes.ts).
-  {
-    id: "pandadoc",
-    nom: "PandaDoc",
-    famille: "a",
-    genreCle: "SECRET_TEXT",
-    // PandaDoc ne publie pas la forme de sa clé : la forme commune. La piece la pose en « API-Key <clé> ».
-    champs: [{ nom: "secret_text", secret: true }],
-    sujet: "documents and contracts sent for e-signature, templates, contacts",
-    logo: "pandadoc",
-    hotes: ["api.pandadoc.com"],
-    // Envoyer un document en brouillon à ses destinataires, et leur rappeler de le signer : marquées « both ».
-    actionsAjoutees: ["send_document", "send_document_reminder"],
-    // Joindre un fichier à un document : une adresse de fichier et un nom écrits par le modèle, hors des écritures contrôlées.
-    actionsExclues: ["download_document", "add_document_attachment"],
-    // Fermée (W11) : ses écritures sont toutes dans la table des écritures contrôlées ; ses trois lectures (un document, sa
-    // recherche, ses pièces jointes) restent des lectures dans l'instance. Aucune action sans texte libre en plus.
-    actionsSansTexte: [],
-    // Au plancher (W11) : envoyer un document à signer et rappeler de le signer, quoi que dise leur description.
-    actionsAuPlancher: ["send_document", "send_document_reminder"],
-  },
-  // La famille « b » (lot du 07.12.2026) : l'adresse du service est dans la clé du titulaire (hoteDe), contrôlée par
-  // adresseSure. Aucun hôte fixe : seulement celui de la clé de l'appel.
-  {
-    id: "invoiceninja",
-    nom: "Invoice Ninja",
-    famille: "b",
-    genreCle: "CUSTOM_AUTH",
-    champs: [
-      // https://invoicing.co pour le service hébergé, ou l'adresse du serveur du titulaire.
-      { nom: "base_url", secret: false, sorte: "adresse", defaut: "https://invoicing.co" },
-      // Le jeton d'API (Settings > Account Management > API Tokens) ; Invoice Ninja ne publie pas sa forme.
-      { nom: "access_token", secret: true },
-    ],
-    sujet: "invoices, quotes, recurring invoices, payments, credits, clients, products, expenses, tasks, projects, vendors",
-    logo: "invoiceninja",
-    hotes: [],
-    hoteDe: "base_url",
-  },
-  {
-    id: "odoo",
-    nom: "Odoo",
-    famille: "b",
-    // Le téléchargement d'une pièce jointe n'est pas offert (choix de Julien du 13.12.2026).
-    actionsExclues: ["odoo_download_attachment"],
-    genreCle: "CUSTOM_AUTH",
-    // Pas de champ « port » : toujours 443, le port par défaut de l'intégration.
-    champs: [
-      { nom: "base_url", secret: false, sorte: "adresse" },
-      // Le nom d'une base Odoo : des lettres, des chiffres, « _ . - », une lettre ou un chiffre d'abord.
-      { nom: "database", secret: false, forme: /^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/ },
-      // L'identifiant de connexion, souvent un e-mail.
-      { nom: "username", secret: false, sorte: "identifiant" },
-      // La clé d'API d'un utilisateur (My Profile > Account Security) ; Odoo ne publie pas sa forme.
-      { nom: "api_key", secret: true },
-    ],
-    sujet: "ERP: contacts, CRM leads, sales orders, invoices, products, projects, tasks, any model",
-    logo: "odoo",
-    hotes: [],
-    hoteDe: "base_url",
-    // Les modèles qui gardent des secrets (database.secret, smtp_pass, clés d'API, fournisseurs de paiement et de connexion,
-    // réglages des terminaux de paiement) ou la configuration du serveur : jamais visés par le champ `model`, même avec une
-    // clé d'administrateur. Un modèle de paiement visé par ce champ ne sert qu'à une lecture (choix de Julien du 13.12.2026).
-    // Les utilisateurs, les groupes, le site et les assistants du portail et des mots de passe ne sont jamais écrits, mais
-    // une valeur peut les lier (choix de Julien du même jour).
-    modeles: {
-      champ: "model",
-      refuses: [
-        "ir.*", "base.*", "res.users.apikeys*", "ir.mail_server", "fetchmail.server", "payment.provider", "pos.payment.method", "auth.oauth.provider", "res.config.settings", "bus.*", "iap.*",
-        "certificate.*",
-      ],
-      lectureSeule: ["payment.*", "account.payment", "account.payment.register", "account.batch.payment"],
-      jamaisEcrits: ["res.users*", "res.groups*", "website", "portal.wizard*", "change.password*"],
-      champsDe: "odoo_call_method",
-    },
-    // Choix de Julien du 13.12.2026 : un domaine ne porte que des conditions sur les champs du modèle lui-même, avec un
-    // opérateur de la liste fermée, un tri aucun « . » ; aucun champ secret n'est demandé, filtré, trié ni écrit ; une méthode appelée est un bouton (action_, button_) ou l'une des trois de la liste, sans argument, sauf les
-    // abonnés d'un suivi ; les valeurs d'une écriture ne visent que des champs connus du modèle et des modèles liés permis
-    // en écriture, chemins liés compris.
-    relus: {
-      odoo_count_records: { domain: "domaine" },
-      odoo_search_records: { domain: "domaine", order: "tri", fields: "champs" },
-      odoo_get_records: { fields: "champs" },
-      odoo_get_model_fields: { field_names: "champs" },
-      odoo_name_search: { domain: "domaine" },
-      odoo_call_method: { method: "methode", args: "arguments", kwargs: "options" },
-      odoo_create_record: { values: "valeurs" },
-      odoo_update_records: { values: "valeurs" },
-    },
-    descriptions: {
-      odoo_count_records: { domain: DOMAINE_ODOO },
-      odoo_search_records: { domain: DOMAINE_ODOO },
-      odoo_name_search: { domain: DOMAINE_ODOO },
-      odoo_call_method: METHODE_ODOO,
-    },
-  },
-  {
-    id: "woocommerce",
-    nom: "WooCommerce",
-    famille: "b",
-    genreCle: "CUSTOM_AUTH",
-    champs: [
-      { nom: "baseUrl", secret: false, sorte: "adresse" },
-      // « ck_ » et « cs_ », puis 40 caractères hexadécimaux (le code de WooCommerce, wc_rand_hash). Les deux sont masqués.
-      { nom: "consumerKey", secret: true, forme: /^ck_[0-9A-Fa-f]{40}$/ },
-      { nom: "consumerSecret", secret: true, forme: /^cs_[0-9A-Fa-f]{40}$/ },
-    ],
-    sujet: "online store: orders, refunds, products, customers, coupons, sales reports",
-    logo: "woocommerce",
-    hotes: [],
-    hoteDe: "baseUrl",
-    // La piece envoie « consumerKey:consumerSecret » en Basic.
-    basic: { utilisateur: "consumerKey", motDePasse: "consumerSecret" },
-    // La référence du paiement d'une commande, jamais offerte (choix de Julien du 13.12.2026). update_order garde id, status
-    // et customer_note.
-    champsExclus: { update_order: ["transaction_id"] },
-    // La page d'accord de WooCommerce (/wc-auth/v1/authorize) : la boutique envoie la clé et le secret à la console.
-    accord: true,
-  },
-  // W11 (12.12.2026) : WordPress installé chez le titulaire, un paquet publié, tel quel. Sa vérification de la clé lit une
-  // route publique, qui répond sans la clé : la nôtre la remplace (applications/src/sondes.ts).
-  {
-    id: "wordpress",
-    nom: "WordPress",
-    famille: "b",
-    genreCle: "CUSTOM_AUTH",
-    champs: [
-      // L'adresse du site ; la piece y ajoute « /wp-json/wp/v2 », après en avoir ôté les barres finales.
-      { nom: "website_url", secret: false, sorte: "adresse" },
-      // L'identifiant de connexion, ou l'e-mail, que WordPress accepte aussi. Il peut avoir des espaces à l'intérieur (espaces).
-      { nom: "username", secret: false, sorte: "identifiant", espaces: true },
-      // Un mot de passe d'application (Users > Profile > Application Passwords) : 24 lettres et chiffres, que WordPress
-      // affiche en six groupes de quatre. Les espaces sont ôtées à l'entrée (cleNormalisee).
-      { nom: "password", secret: true, forme: /^[A-Za-z0-9]{24}$/, sansEspaces: true },
-    ],
-    sujet: "website: posts, pages, categories, tags, comments, media, users",
-    logo: "wordpress",
-    hotes: [],
-    hoteDe: "website_url",
-    // La piece envoie « username:password » en Basic.
-    basic: { utilisateur: "username", motDePasse: "password" },
-    // Les écritures de texte hors des écritures contrôlées (W11, commun/ecritures.ts, choix de Julien du 12.12.2026) : un
-    // commentaire, une catégorie, une étiquette, les textes d'un média. Le texte d'un titre, d'un article ou d'une page part
-    // seulement converti par le sas ; ces quatre ne partent pas. Ni modifier un article ou une page : sur un article déjà
-    // publié, le nouveau texte serait en ligne dès l'appel, et un appel ne fait que des brouillons. Ni modérer un
-    // commentaire : l'approuver publie le texte d'un inconnu, que la carte ne montre pas. Supprimer ou mettre à la corbeille
-    // n'écrivent aucun texte : offerts.
-    actionsExclues: ["create_comment", "create_category", "create_tag", "update_media_details", "update_blog_post", "update_page", "moderate_comment"],
-    // Fermée (W11) : hors des écritures contrôlées, seules ces actions sans texte libre restent à valider. Mettre à la
-    // corbeille, supprimer : un identifiant. Et les deux recherches que le plancher garde à valider, leur description nommant
-    // trash_post et trash_page.
-    actionsSansTexte: ["delete_category", "delete_comment", "delete_media", "delete_post_permanently", "delete_tag", "trash_page", "trash_post", "list_pages", "list_posts"],
-    // Au plancher (W11) : mettre à la corbeille et supprimer, quoi que dise leur description.
-    actionsAuPlancher: ["trash_post", "trash_page", "delete_post_permanently", "delete_category", "delete_comment", "delete_media", "delete_tag"],
-    // La page d'accord de WordPress (authorize-application.php, depuis WordPress 5.6) : le mot de passe d'application revient
-    // dans l'adresse de retour.
-    accord: true,
-  },
-];
+/**
+ * Les champs déduits (ChampCle.deduit), choisis par un nom d'une liste fermée dans le fichier de leur application (S2e, sur la
+ * méthode de S2c) : le plan d'un compte DeepL (26.8), « free » pour une clé finie par « :fx », « paid » sinon. Le nom choisi
+ * est vérifié puis jamais gardé : le champ porte la fonction.
+ */
+export const DEDUCTIONS: Readonly<Record<string, (cle: Record<string, unknown>) => string>> = Object.freeze({
+  plan_deepl: (c: Record<string, unknown>) => (typeof c.key === "string" && c.key.endsWith(":fx") ? "free" : "paid"),
+});
 
-export const applicationCle = (id: string): ApplicationCle | undefined => APPLICATIONS_CLE.find((a) => a.id === id);
+/** Les règles d'un champ relu (Relu), pour vérifier un fichier. */
+const RELUS: readonly Relu[] = ["domaine", "tri", "methode", "arguments", "options", "champs", "valeurs"];
+
+/**
+ * Le catalogue des applications à clé, rebâti des sections « cle » des fichiers (S2e, docs/clone-agent/29-plan-80-workflows.md) :
+ * dans l'ordre de leur rang, chaque application gelée. Les formes des champs sont bâties par commun/formes.ts (un champ sans
+ * forme garde FORME_COMMUNE), les déductions résolues dans DEDUCTIONS. Toute faute lève ApplicationsInvalides à son lieu :
+ * une famille inconnue, une règle relue ou une déduction hors de sa liste, une déduction qu'aucun fichier ne choisit, un rang
+ * repris, un champ qui croise mal ses règles (une adresse secrète ou à forme, un choix secret, des espaces hors d'un
+ * identifiant, une valeur proposée hors d'une adresse sûre, une déduction sans liste de valeurs), un hôte de la clé ou un
+ * « Basic » qui nomment un champ absent, un hôte fixe que adresseSure refuserait (relecture de sécurité de S2e : un nom non
+ * public, un domaine de MEGGA, une étiquette punycode), une clé sans champ secret, une clé SECRET_TEXT qui n'a pas un seul
+ * champ, secret. Les noms des actions (listes d'actions, champsExclus, relus, descriptions, modeles.champsDe) ne sont pas
+ * croisés avec celles de l'intégration, que le chargement ne connaît pas : l'essai figé (test/applications-cle-s2e.test.ts)
+ * les garde.
+ */
+export function tableCle(applications: readonly FichierApplication[]): readonly ApplicationCle[] {
+  const l: ApplicationCle[] = [];
+  const rangs = new Map<number, string>();
+  const deductions = new Set<string>();
+  for (const f of applications) {
+    const d = f.cle;
+    if (!d) continue;
+    const refus = (motif: string, ...cles: string[]): never => {
+      throw new ApplicationsInvalides(`${lieu(f.application, "cle", ...cles)} : ${motif}`);
+    };
+    const deja = rangs.get(d.rang);
+    if (deja !== undefined) refus(`rang déjà pris par ${deja}.json`, "rang");
+    rangs.set(d.rang, f.application);
+    if (!(FAMILLES as readonly string[]).includes(d.famille)) refus(`famille « ${d.famille} » inconnue`, "famille");
+    const champs = d.champs.map((c, i): ChampCle => {
+      const k = ["champs", String(i)];
+      if (c.sorte && (c.secret || c.forme || c.valeurs)) refus("une adresse ou un identifiant n'est ni secret, ni à forme, ni à choix", ...k);
+      if (c.valeurs && (c.secret || c.forme)) refus("un champ à choix n'est ni secret, ni à forme", ...k);
+      if (c.espaces && c.sorte !== "identifiant") refus("des espaces pour un identifiant seulement", ...k, "espaces");
+      if (c.sansEspaces && c.sorte) refus("les espaces ôtées d'une clé seulement", ...k, "sansEspaces");
+      if (c.defaut !== undefined && (c.sorte !== "adresse" || adresseSure(c.defaut) !== c.defaut)) refus("valeur proposée hors d'une adresse sûre", ...k, "defaut");
+      let deduit: ChampCle["deduit"];
+      if (c.deduit !== undefined) {
+        if (!Object.hasOwn(DEDUCTIONS, c.deduit)) refus(`déduction « ${c.deduit} » inconnue`, ...k, "deduit");
+        if (!c.valeurs) refus("une déduction a sa liste de valeurs", ...k, "deduit");
+        deductions.add(c.deduit);
+        deduit = DEDUCTIONS[c.deduit];
+      }
+      return Object.freeze({
+        nom: c.nom,
+        secret: c.secret,
+        ...(c.forme ? { forme: batirForme(c.forme, true, (motif, ...cles) => refus(motif, ...k, "forme", ...cles)), declaration: c.forme } : {}),
+        ...(c.valeurs ? { valeurs: c.valeurs } : {}),
+        ...(c.sorte ? { sorte: c.sorte } : {}),
+        ...(c.sansEspaces ? { sansEspaces: true } : {}),
+        ...(c.espaces ? { espaces: true } : {}),
+        ...(c.defaut !== undefined ? { defaut: c.defaut } : {}),
+        ...(deduit ? { deduit } : {}),
+      });
+    });
+    const noms = champs.map((c) => c.nom);
+    if (!champs.some((c) => c.secret)) refus("aucun champ secret", "champs");
+    if (d.genreCle === "SECRET_TEXT" && (champs.length !== 1 || !champs[0].secret)) refus("une clé SECRET_TEXT a un seul champ, secret", "champs");
+    d.hotes.forEach((h, i) => {
+      if (adresseSure(`https://${h}`) !== `https://${h}`) refus(`hôte « ${h} » refusé`, "hotes", String(i));
+    });
+    if (d.hoteDe !== undefined && champs.find((c) => c.nom === d.hoteDe)?.sorte !== "adresse") refus("champ d'adresse absent", "hoteDe");
+    if (d.basic) for (const [k, v] of Object.entries(d.basic)) if (!noms.includes(v)) refus("champ absent", "basic", k);
+    for (const [action, r] of Object.entries(d.relus ?? {})) for (const [champ, v] of Object.entries(r)) if (!(RELUS as readonly string[]).includes(v)) refus(`règle « ${v} » inconnue`, "relus", action, champ);
+    l.push(
+      Object.freeze({
+        id: f.application,
+        nom: d.nom,
+        famille: d.famille as FamilleApplications,
+        genreCle: d.genreCle,
+        champs: Object.freeze(champs),
+        sujet: d.sujet,
+        ...(d.lectureSeule ? { lectureSeule: true } : {}),
+        logo: d.logo,
+        hotes: d.hotes,
+        ...(d.hoteDe !== undefined ? { hoteDe: d.hoteDe } : {}),
+        ...(d.basic ? { basic: d.basic } : {}),
+        ...(d.modeles ? { modeles: d.modeles } : {}),
+        ...(d.relus ? { relus: d.relus as Readonly<Record<string, Readonly<Record<string, Relu>>>> } : {}),
+        ...(d.descriptions ? { descriptions: d.descriptions } : {}),
+        ...(d.actionsAjoutees ? { actionsAjoutees: d.actionsAjoutees } : {}),
+        ...(d.actionsExclues ? { actionsExclues: d.actionsExclues } : {}),
+        ...(d.champsExclus ? { champsExclus: d.champsExclus } : {}),
+        ...(d.actionsSansTexte ? { actionsSansTexte: d.actionsSansTexte } : {}),
+        ...(d.actionsAuPlancher ? { actionsAuPlancher: d.actionsAuPlancher } : {}),
+        ...(d.accord ? { accord: true } : {}),
+      }),
+    );
+  }
+  for (const n of Object.keys(DEDUCTIONS)) if (!deductions.has(n)) throw new ApplicationsInvalides(`déduction « ${n} » choisie par aucun fichier`);
+  const parRang = (x: ApplicationCle) => applications.find((f) => f.application === x.id)!.cle!.rang;
+  return Object.freeze(l.sort((a, b) => parRang(a) - parRang(b)));
+}
+
 
 /**
  * Chaque écriture contrôlée d'une application à clé a ses champs fermés (relecture de sécurité de S2a) : sans eux, tout champ
@@ -495,7 +310,6 @@ export function ecrituresCleFermees(
         throw new ApplicationsInvalides(`${a.id}.json, ecritures_controlees, ${outil} : application à clé sans champs fermés pour cet outil`);
   }
 }
-ecrituresCleFermees(APPLICATIONS_CLE);
 
 /** La clé d'un titulaire pour une application : la valeur de chaque champ. Jamais journalisée, jamais vue du modèle. */
 export type Cle = Record<string, string>;
@@ -705,3 +519,12 @@ export interface ApplicationsRpc {
   /** Les avis de licence des intégrations portées, tels que leurs licences les demandent. */
   licences(): Promise<string>;
 }
+
+/**
+ * Le catalogue des applications à clé. Une application n'y entre qu'avec son intégration dans un Worker d'applications.
+ * Bâti en fin de module : tableCle lit adresseSure, et ses constantes, plus haut.
+ */
+export const APPLICATIONS_CLE: readonly ApplicationCle[] = tableCle(APPLICATIONS);
+
+export const applicationCle = (id: string): ApplicationCle | undefined => APPLICATIONS_CLE.find((a) => a.id === id);
+ecrituresCleFermees(APPLICATIONS_CLE);

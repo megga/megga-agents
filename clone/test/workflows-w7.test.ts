@@ -12,8 +12,8 @@ import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test"
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import {
-  FICHIER_GOOGLE, FORMES_FERMEES, FORMULAIRE_TYPEFORM, GESTES, gesteDe, GestesInvalides, LITIGE, lireGeste, lireGestes, NOM_TIERS_MAX, nomTiers, PAGE_FACEBOOK,
-  PREFIXE_TIERS_MAX, PROPRIETE_SEARCH_CONSOLE, TEXTE_LIBRE_PAR_APPLICATION, UUID,
+  FORMES_FERMEES, GESTES, gesteDe, GestesInvalides, lireGeste, lireGestes, NOM_TIERS_MAX, nomTiers, PREFIXE_TIERS_MAX, PROPRIETE_SEARCH_CONSOLE,
+  TEXTE_LIBRE_PAR_APPLICATION,
 } from "../commun/gestes";
 import { calculDeMegga, copieDuClone, PARTAGES, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
 import { contientSecret } from "../commun/secrets";
@@ -109,8 +109,6 @@ const outilsDe = (id: string) => toutesLesEtapes(WORKFLOWS.get(id)!).flatMap((e)
 
 const SITE = "https://www.boulangerie.example/";
 const FORMULAIRE = "aBc123XyZ";
-// Un numéro de page qu'aucun détecteur de données sensibles ne prend : pour sa forme seule.
-const PAGE = "61550123456789";
 const OUTIL_POSITIONS = "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY";
 
 const SC = "c-google_search_console";
@@ -259,9 +257,10 @@ describe("la table de W7 : relue au chargement", () => {
     for (const n of ["ajouter-ligne-tableur", "rapport-tableur", "document-modele", "resultats-page", "brouillons-messages-page"])
       expect(noms, n).not.toContain(n);
     // Pourquoi. L'identifiant d'un classeur ou d'un document Google (44 lettres et chiffres) a la forme d'un secret : le sas
-    // refuserait l'appel, le relais retirerait la réponse qui le porte.
+    // refuserait l'appel, le relais retirerait la réponse qui le porte. Sa forme fermée, qu'aucune correspondance ne nommait,
+    // est sortie en S2b, comme celle d'une page Facebook.
     const fichier = "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms";
-    expect(FICHIER_GOOGLE.test(fichier)).toBe(true);
+    for (const f of ["fichiers_google", "pages_facebook"]) expect(Object.hasOwn(FORMES_FERMEES, f), f).toBe(false);
     expect(contientSecret(JSON.stringify({ spreadsheet_id: fichier, range: "A1:Z26" }))).toBe(true);
     // Un montant en micros (dès 1 franc, sept chiffres) est masqué avant le modèle : l'alerte ne pourrait comparer aucun
     // budget à aucune dépense. W9 les convertit en unités avant toute étape (CONVERSIONS_MICROS).
@@ -270,15 +269,12 @@ describe("la table de W7 : relue au chargement", () => {
     // Un numéro de page de quinze chiffres commençant par 1 a la forme d'un numéro de sécurité sociale : le sas refuserait
     // l'appel (tiers.filtre), pour la plupart des pages.
     const page = "100064523456789";
-    expect(PAGE_FACEBOOK.test(page)).toBe(true);
     expect(contientA(JSON.stringify({ page_id: page, metrics: "page_follows" }))).toBe(true);
   });
 
-  it("les quatre formes de W7 : la valeur entière, rien d'autre", () => {
+  it("les formes de W7 qui restent : la valeur entière, rien d'autre", () => {
     const cas: [RegExp, string[], string[]][] = [
-      [FICHIER_GOOGLE, ["a".repeat(25), "1BxiMVs0XRA5nFMdKvBdBZjg-_7", "z".repeat(64)], ["a".repeat(24), "a".repeat(65), "1BxiMVs0XRA5nFMdKvBdBZjg.x", "../../1BxiMVs0XRA5nFMdKvBdBZ", `${"a".repeat(30)} `, "1BxiMVs0XRA5nFMdKvBdBZjgｍ"]],
-      [FORMULAIRE_TYPEFORM, [FORMULAIRE, "abcdef", "A1".repeat(8)], ["abcde", "a".repeat(17), "abc-123", "abc_1234", "abc 1234", "../forms", "ａbcdef"]],
-      [PAGE_FACEBOOK, [PAGE, "1", "9".repeat(20)], ["", "1".repeat(21), "12a", "-1", "1 2", "me", "١٢٣"]],
+      [FORMES_FERMEES.formulaires_typeform, [FORMULAIRE, "abcdef", "A1".repeat(8)], ["abcde", "a".repeat(17), "abc-123", "abc_1234", "abc 1234", "../forms", "ａbcdef"]],
       [
         PROPRIETE_SEARCH_CONSOLE,
         [SITE, "http://boulangerie.example/", "https://boulangerie.example/fr/blog/", "https://exemple.ch/fr", "https://exemple.ch/a..b/.c/", "sc-domain:boulangerie.example", "sc-domain:a-b.co.uk", "https://xn--bckerei-5wa.example/"],
@@ -296,13 +292,12 @@ describe("la table de W7 : relue au chargement", () => {
       for (const v of mauvaises) expect(forme.test(v), v).toBe(false);
     }
     // W8 ajoute l'audience Mailchimp (test/workflows-w8.test.ts), W9 le compte et le dépôt GitHub, W11 les trois formes de
-    // PandaDoc (test/workflows-w11.test.ts), W12 la base et la table Airtable, en dernier (test/workflows-w12.test.ts).
+    // PandaDoc (test/workflows-w11.test.ts), W12 la base et la table Airtable (test/workflows-w12.test.ts). S2b : chacune dans
+    // le fichier de son application, dans l'ordre des fichiers (FICHIERS_APPLICATIONS) puis de leurs clés.
     expect(Object.keys(FORMES_FERMEES)).toEqual([
-      "uuids", "litiges", "fichiers_google", "formulaires_typeform", "pages_facebook", "proprietes_search_console", "audiences_mailchimp", "proprietaires_github", "depots_github",
-      "documents_pandadoc", "destinataires_pandadoc", "roles_pandadoc", "bases_airtable", "tables_airtable",
+      "proprietaires_github", "depots_github", "uuids", "bases_airtable", "tables_airtable", "litiges", "audiences_mailchimp", "documents_pandadoc", "destinataires_pandadoc",
+      "roles_pandadoc", "proprietes_search_console", "formulaires_typeform",
     ]);
-    expect(FORMES_FERMEES.uuids).toBe(UUID);
-    expect(FORMES_FERMEES.litiges).toBe(LITIGE);
   });
 
   it("chaque forme de W7 : sur le chemin d'une chaîne tapée du geste, une fois, jamais deux formes sur le même chemin", () => {
@@ -312,7 +307,10 @@ describe("la table de W7 : relue au chargement", () => {
         entree: { type: "object", properties: { id: { type: "string" }, texte: { type: "string" } }, required: ["id"] },
         applications: { essai: { outil: "LIRE_ESSAI", champs: { id: "ident", texte: "corps" }, ...app } },
       });
-    for (const f of ["fichiers_google", "formulaires_typeform", "pages_facebook", "proprietes_search_console"]) {
+    // Celles d'un fichier Google et d'une page Facebook, sorties en S2b : des clés inconnues. Deux formes d'avant W7 les
+    // remplacent dans la boucle.
+    for (const f of ["fichiers_google", "pages_facebook"]) expect(geste({ [f]: ["ident"] }), f).toThrow(GestesInvalides);
+    for (const f of ["litiges", "formulaires_typeform", "audiences_mailchimp", "proprietes_search_console"]) {
       expect(geste({ [f]: ["ident"] }), f).not.toThrow();
       for (const v of [[], ["ident", "ident"], ["autre"], "ident"]) expect(geste({ [f]: v }), `${f} ${JSON.stringify(v)}`).toThrow(GestesInvalides);
       expect(geste({ [f]: ["ident"], uuids: ["ident"] }), f).toThrow(GestesInvalides);
@@ -329,7 +327,7 @@ describe("la table de W7 : relue au chargement", () => {
         applications: { essai: { outil: "ECRIRE_ESSAI", champs: { id: "ident" }, [f]: ["ident"] } },
       });
     expect(engager("proprietes_search_console")).toThrow(/proprietes_search_console hors d'une lecture/);
-    for (const f of ["fichiers_google", "formulaires_typeform", "pages_facebook"]) expect(engager(f), f).not.toThrow();
+    for (const f of ["litiges", "formulaires_typeform", "audiences_mailchimp"]) expect(engager(f), f).not.toThrow();
   });
 
   it("les textes libres de W6 (et de W8, pour Mailchimp ; de W11, pour WordPress et PandaDoc) restent les seuls : un titre ou un corps de document Google, refusé", () => {

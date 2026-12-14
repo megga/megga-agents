@@ -1,5 +1,8 @@
 {
   "version": 1,
   "application": "linear",
+  "identifiants": {
+    "uuids": { "genre": "uuid" }
+  },
   "textes_libres": ["title", "description"]
 }

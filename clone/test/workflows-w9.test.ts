@@ -10,8 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import {
   CLES_REFUSEES, clesRefuseesDe, clesRefuseesValides, COMMENTAIRES_CONTROLES, commentaireDe, commentaireRefuse, commentairesValides, conversionMicros, conversionsValides, CONVERSIONS_MICROS, convertirMicros,
-  COUPES_DITES, coupeDe, coupesValides, DEPASSEMENTS, depassementDe, depassementsValides, DEPOT_GITHUB, enUnites, FORMES_FERMEES, garderDepassements, GESTES, GestesInvalides, jourDuMois, lienAttendu, lienConforme,
-  lienExigeDe, LIENS_EXIGES, liensExigesValides, lireGeste, lireGestes, nombreDeLignes, PROPRIETAIRE_GITHUB, RAMENES_A_GUILLEMET, lecturesControle, refusDesLectures, sansInvisibles, TEXTE_LIBRE_OUTIL, TEXTE_LIBRE_PAR_APPLICATION, texteControle,
+  COUPES_DITES, coupeDe, coupesValides, DEPASSEMENTS, depassementDe, depassementsValides, enUnites, FORMES_FERMEES, garderDepassements, GESTES, GestesInvalides, jourDuMois, lienAttendu, lienConforme,
+  lienExigeDe, LIENS_EXIGES, liensExigesValides, lireGeste, lireGestes, nombreDeLignes, RAMENES_A_GUILLEMET, lecturesControle, refusDesLectures, sansInvisibles, TEXTE_LIBRE_OUTIL, TEXTE_LIBRE_PAR_APPLICATION, texteControle,
 } from "../commun/gestes";
 import { copieDuClone, PARTAGES, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
@@ -173,14 +173,12 @@ describe("la table de W9 : relue au chargement", () => {
   });
 
   it("le compte et le dépôt GitHub : la valeur entière, de sa forme, rien d'autre", () => {
-    for (const v of ["megga", "a", "M3gga-Labs", `a${"b".repeat(38)}`]) expect(PROPRIETAIRE_GITHUB.test(v), v).toBe(true);
+    for (const v of ["megga", "a", "M3gga-Labs", `a${"b".repeat(38)}`]) expect(FORMES_FERMEES.proprietaires_github.test(v), v).toBe(true);
     for (const v of ["", "-megga", "megga.labs", "megga_labs", `a${"b".repeat(39)}`, "megga/agents", " megga", "megga\n", "ｍegga", "..", "megga labs"])
-      expect(PROPRIETAIRE_GITHUB.test(v), JSON.stringify(v)).toBe(false);
-    for (const v of ["megga-agents", "site.web", ".github", "a", "A_b-c.d", "..x", "x..", "a".repeat(100)]) expect(DEPOT_GITHUB.test(v), v).toBe(true);
+      expect(FORMES_FERMEES.proprietaires_github.test(v), JSON.stringify(v)).toBe(false);
+    for (const v of ["megga-agents", "site.web", ".github", "a", "A_b-c.d", "..x", "x..", "a".repeat(100)]) expect(FORMES_FERMEES.depots_github.test(v), v).toBe(true);
     for (const v of ["", ".", "..", "a".repeat(101), "megga/agents", "../agents", "site web", "site.web\n", "agents?x", "agents#1", "ａgents", "%2e%2e"])
-      expect(DEPOT_GITHUB.test(v), JSON.stringify(v)).toBe(false);
-    expect(FORMES_FERMEES.proprietaires_github).toBe(PROPRIETAIRE_GITHUB);
-    expect(FORMES_FERMEES.depots_github).toBe(DEPOT_GITHUB);
+      expect(FORMES_FERMEES.depots_github.test(v), JSON.stringify(v)).toBe(false);
   });
 
   it("les formes GitHub : sur le chemin d'une chaîne tapée du geste, une fois, jamais avec une autre forme ni libre", () => {

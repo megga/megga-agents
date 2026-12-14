@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "application": "deepl",
+  "cle": {
+    "rang": 10,
+    "nom": "DeepL",
+    "famille": "a",
+    "genreCle": "CUSTOM_AUTH",
+    "champs": [
+      {
+        "nom": "key",
+        "secret": true,
+        "forme": {
+          "genre": "uuid",
+          "tirets": true,
+          "suffixes": [
+            ":fx"
+          ]
+        }
+      },
+      {
+        "nom": "type",
+        "secret": false,
+        "valeurs": [
+          "free",
+          "paid"
+        ],
+        "deduit": "plan_deepl"
+      }
+    ],
+    "sujet": "text translation",
+    "logo": "deepl",
+    "hotes": [
+      "api.deepl.com",
+      "api-free.deepl.com"
+    ]
+  }
+}

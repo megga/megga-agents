@@ -1,6 +1,10 @@
 {
   "version": 1,
   "application": "github",
+  "identifiants": {
+    "proprietaires_github": { "genre": "signes", "debut": ["majuscules", "minuscules", "chiffres"], "alphabet": ["majuscules", "minuscules", "chiffres"], "signes": ["-"], "longueur": [1, 39] },
+    "depots_github": { "genre": "signes", "alphabet": ["majuscules", "minuscules", "chiffres"], "signes": [".", "_", "-"], "longueur": [1, 100], "refuses": [".", ".."] }
+  },
   "cles_refusees": {
     "developpement__lire_ticket": {
       "outil": "GITHUB_GET_AN_ISSUE",
@@ -19,6 +23,17 @@
       "cle": "html_url",
       "gabarit": "https://github.com/{owner}/{repo}/pull/{pull_number}",
       "sansCasse": ["owner", "repo"]
+    }
+  },
+  "commentaires_controles": {
+    "developpement__commenter_ticket": {
+      "comportement": "texte_simple",
+      "outil": "GITHUB_CREATE_AN_ISSUE_COMMENT",
+      "champ": "corps",
+      "mentions": "message",
+      "numero": "issue_number",
+      "compte": "owner",
+      "depot": "repo"
     }
   },
   "coupes": {

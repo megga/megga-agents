@@ -1,6 +1,16 @@
 {
   "version": 1,
   "application": "googleads",
+  "conversions_micros": {
+    "googleads_gaql": {
+      "comportement": "micros_en_unites",
+      "outil": "GOOGLEADS_SEARCH_GAQL",
+      "lignes": "results",
+      "chemins": [["metrics", "costMicros"], ["campaignBudget", "amountMicros"]],
+      "vide": ["fieldMask", "requestId"],
+      "vide_avec": "fieldMask"
+    }
+  },
   "depassements": {
     "publicite__budget": {
       "conversion": "googleads_gaql",

@@ -299,9 +299,9 @@ function LigneEnCours({ tache, agent, arretee, occupe, arreter }: { tache: Tache
       </div>
     );
   return (
-    <div className="rounded-[14px] text-c-texte has-[details[open]]:bg-c-carte" data-testid="journal-en-cours">
+    <div className="rounded-[14px] text-c-texte has-[details[open]]:bg-c-carte has-[details[open]]:[--jr-sous:var(--c-carte)]" data-testid="journal-en-cours">
       <details>
-        <summary className="flex cursor-pointer list-none items-center gap-3.5 rounded-[14px] p-3 text-[15px] leading-[22px] hover:bg-c-carte [&::-webkit-details-marker]:hidden">
+        <summary className="flex cursor-pointer list-none items-center gap-3.5 rounded-[14px] p-3 text-[15px] leading-[22px] hover:bg-c-carte hover:[--jr-sous:var(--c-carte)] [&::-webkit-details-marker]:hidden">
           {tuile}
           <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{tache.quoi}</span>
           <span className="inline-flex flex-none items-center gap-2 text-[13px] text-c-texte-2 tabular-nums">

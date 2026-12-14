@@ -1,5 +1,47 @@
 {
   "version": 1,
   "application": "stripe",
-  "textes_libres": ["uncategorized_text"]
+  "identifiants": {
+    "litiges": { "genre": "signes", "prefixes": ["du_", "dp_"], "alphabet": ["majuscules", "minuscules", "chiffres"], "longueur": [8, 64] }
+  },
+  "textes_libres": ["uncategorized_text"],
+  "cle": {
+    "rang": 1,
+    "nom": "Stripe",
+    "famille": "a",
+    "genreCle": "SECRET_TEXT",
+    "champs": [
+      {
+        "nom": "secret_text",
+        "secret": true,
+        "forme": {
+          "genre": "signes",
+          "prefixes": [
+            "rk_test_",
+            "rk_live_"
+          ],
+          "alphabet": [
+            "majuscules",
+            "minuscules",
+            "chiffres"
+          ],
+          "longueur": [
+            1,
+            492
+          ],
+          "total": [
+            8,
+            500
+          ]
+        }
+      }
+    ],
+    "sujet": "payments, customers, invoices, subscriptions (read only)",
+    "lectureSeule": true,
+    "logo": "stripe",
+    "hotes": [
+      "api.stripe.com",
+      "files.stripe.com"
+    ]
+  }
 }

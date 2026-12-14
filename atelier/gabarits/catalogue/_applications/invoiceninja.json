@@ -20,5 +20,27 @@
       "plafond": 20,
       "exiges": ["items"]
     }
+  },
+  "cle": {
+    "rang": 12,
+    "nom": "Invoice Ninja",
+    "famille": "b",
+    "genreCle": "CUSTOM_AUTH",
+    "champs": [
+      {
+        "nom": "base_url",
+        "secret": false,
+        "sorte": "adresse",
+        "defaut": "https://invoicing.co"
+      },
+      {
+        "nom": "access_token",
+        "secret": true
+      }
+    ],
+    "sujet": "invoices, quotes, recurring invoices, payments, credits, clients, products, expenses, tasks, projects, vendors",
+    "logo": "invoiceninja",
+    "hotes": [],
+    "hoteDe": "base_url"
   }
 }

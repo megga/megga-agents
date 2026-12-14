@@ -18,6 +18,7 @@ import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { appeler } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
+import { commeLInstance } from "./coupe-comme-instance";
 
 type Json = Record<string, any>;
 
@@ -287,7 +288,7 @@ describe("la coupe fermée des réponses (COUPES_REPONSE)", () => {
 describe("la coupe par le relais", () => {
   const PR = (r: Json, x: Json = {}) => ({ outil: "GITHUB_GET_A_PULL_REQUEST", utilisateur: r.utilisateur, compte: r.compte, arguments: { owner: "megga", repo: "site.web", pull_number: 42 }, version: VERSION, ...x });
   const relais = (titulaire: string, d: Json): Promise<Json> =>
-    dans(titulaire, async (m) => (m as unknown as VraiMagasin).env.RELAIS.appelerComposio(d as never).then((r) => r as Json, (e: Error) => ({ erreur: e.message }) as Json));
+    dans(titulaire, async (m) => (m as unknown as VraiMagasin).env.RELAIS.appelerComposio((await commeLInstance(d)) as never).then((r) => r as Json, (e: Error) => ({ erreur: e.message }) as Json));
 
   it("sans coupe, l'appel ne change pas : la demande de fusion entière, vidée pour ses empreintes ; coupée, elle passe la recherche des secrets et la borne", async () => {
     const { titulaire, comptes } = await titulaireAvec("w10-relais@exemple.fr", "github");
@@ -697,7 +698,7 @@ describe("la coupe gardée par l'instance", () => {
     const e = await dans(titulaire, async (m) => {
       const v = m as unknown as VraiMagasin;
       // Le relais d'avant W10 : il ignore la coupe demandée.
-      const ancien = { ...v.env, RELAIS: new Proxy(v.env.RELAIS, { get: (t, k) => (k === "appelerComposio" ? (d: Json) => t.appelerComposio({ ...d, coupeReponse: undefined } as never) : Reflect.get(t, k)) }) };
+      const ancien = { ...v.env, RELAIS: new Proxy(v.env.RELAIS, { get: (t, k) => (k === "appelerComposio" ? (d: Json) => t.appelerComposio({ ...d, coupeReponse: undefined, empreinteCoupe: undefined } as never) : Reflect.get(t, k)) }) };
       const vm = new Proxy(v, { get: (t, k) => (k === "env" ? ancien : Reflect.get(t, k)) });
       return appeler(vm, nom, { owner: "megga", repo: "site.web", pull_number: 42 }, undefined, "github_pr").then(() => "", (x: Error) => x.message);
     });
@@ -711,7 +712,7 @@ describe("la coupe gardée par l'instance", () => {
     const entree = { proprietaire: "megga", depot: "site.web", numero: "42", sujet: "Résumé de la demande 42" };
     const r = (await dans(titulaire, async (m) => {
       const v = m as unknown as VraiMagasin;
-      const ancien = { ...v.env, RELAIS: new Proxy(v.env.RELAIS, { get: (t, k) => (k === "appelerComposio" ? (d: Json) => t.appelerComposio({ ...d, coupeReponse: undefined } as never) : Reflect.get(t, k)) }) };
+      const ancien = { ...v.env, RELAIS: new Proxy(v.env.RELAIS, { get: (t, k) => (k === "appelerComposio" ? (d: Json) => t.appelerComposio({ ...d, coupeReponse: undefined, empreinteCoupe: undefined } as never) : Reflect.get(t, k)) }) };
       const vm = new Proxy(v, { get: (t, k) => (k === "env" ? ancien : Reflect.get(t, k)) });
       const cles = Object.keys(entree);
       return workflows.lancer(vm, copie("resume-pr"), entree, { parLeTitulaire: true, tapes: cles, exacts: cles, paires: ["megga/site.web"] });

@@ -24,17 +24,27 @@ export const CHAMP =
 /** L'étiquette d'un champ. */
 export const ETIQUETTE = "text-[13px] leading-[18px] font-medium text-c-texte-2";
 
+/**
+ * La pastille d'une carte posée dans une bulle du clone (la toile, .cx-carte et .ro-carte) : pleine, son encre mêlée à la bulle
+ * pleine sous elle (`--c-bulle`, posée par MessageClone). `--c-pastille-pleine` reste lisible dans la carte, pour ses survols.
+ */
+export const PASTILLE =
+  "[--c-pastille-pleine:color-mix(in_srgb,var(--c-pastille)_var(--c-mix-pastille),var(--c-bulle,var(--c-fond)))] bg-[var(--c-pastille-pleine)]";
+
 /** Le fil de la conversation qui défile, et sa colonne. */
 export const FIL =
   "min-h-0 flex-1 overflow-y-auto px-6 pt-10 pb-4 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] @max-[700px]:px-4 @max-[700px]:pt-2 @max-[700px]:pb-3";
 export const COLONNE = "mx-auto flex max-w-[720px] flex-col gap-[22px] @max-[700px]:gap-[18px]";
 
-/** Les Réglages (la toile, Reglages : .r-groupe, .r-carte, .r-ligne, .r-txt, .r-petit) : un groupe et son titre, sa carte, une ligne. */
+/**
+ * Les Réglages (la toile, Reglages : .r-groupe, .r-carte, .r-ligne, .r-txt, .r-petit) : un groupe et son titre, sa carte, une
+ * ligne. « r-ligne » et « r-txt », sans style, sont les noms de la planche : la recherche y trouve la ligne qu'elle fait ressortir.
+ */
 export const GROUPE = "flex w-full flex-col gap-2";
 export const GROUPE_TITRE = "m-0 ml-3.5 text-[13px] leading-[18px] font-medium text-c-texte-3";
 export const R_CARTE = "flex flex-col gap-0.5 rounded-[18px] bg-c-carte p-1.5 text-c-texte";
-export const R_LIGNE = "flex min-h-14 flex-wrap items-center gap-x-3.5 gap-y-2.5 rounded-xl py-2 pr-2.5 pl-3";
-export const R_TXT = "flex min-w-0 flex-1 flex-col text-[14.5px] leading-[21px] text-c-texte";
+export const R_LIGNE = "r-ligne flex min-h-14 flex-wrap items-center gap-x-3.5 gap-y-2.5 rounded-xl py-2 pr-2.5 pl-3";
+export const R_TXT = "r-txt flex min-w-0 flex-1 flex-col text-[14.5px] leading-[21px] text-c-texte";
 export const R_VAL = "text-[13px] leading-[19px] text-c-texte-2";
 /** Le petit bouton d'une ligne : gris ; plein (le bleu) ; rouge (le texte d'un geste qui détruit). */
 const PETIT = "inline-flex h-9 flex-none items-center justify-center gap-1.5 rounded-full border-0 bg-c-champ-5 px-3 text-[14px] font-medium whitespace-nowrap no-underline hover:bg-c-trait disabled:opacity-40";
