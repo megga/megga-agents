@@ -484,7 +484,11 @@ Elle passe en dernier, après l'atelier, quand ses lots sont dans `main` et que 
 - le noyau : `noyau/migration.py` et le service `migration` de `noyau/amorce.py` ; les outils `scripts/droits_neon.py`, `scripts/droits_neon_console.py`, `scripts/suivre_migration.py`, `scripts/secrets_client.sh` et `scripts/secrets_console.sh` ;
 - la racine : `neon.ts` et `@neon/config`, `@neon/env`.
 
-Ce qui reste : l'option B entière (la recopie, le bail, l'incarnation, les lignées, la restauration, les exports chiffrés, le registre d'effacements), et le moteur Postgres du noyau, qui sert l'installation chez le client (5.2, « Ce qui ne change pas »). Les points 1 à 3 restent à faire ou à vérifier : le délai de 30 jours n'était pas atteint le 14.12.2026 (l'atelier et les clients sont passés le 30.11.2026, la console le 02.12.2026), et les exports finaux comme la suppression du projet attendent l'accord de Julien.
+Ce qui reste : l'option B entière (la recopie, le bail, l'incarnation, les lignées, la restauration, les exports chiffrés, le registre d'effacements), et le moteur Postgres du noyau, qui sert l'installation chez le client (5.2, « Ce qui ne change pas »). Le délai de 30 jours du point 1 n'était pas atteint le 14.12.2026 (l'atelier et les clients sont passés le 30.11.2026, la console le 02.12.2026).
+
+**Les exports finaux, faits le 14.12.2026** (point 2) : 24 bases de 8 branches, chacune par `pg_dump`, chiffrée pour la clé publique des sauvegardes puis rouverte avec la clé privée pour vérification, rangée sous `neon/2026-12-14/` dans `megga-exports-eu`, avec un manifeste de leurs empreintes ; verrou de 365 jours, expiration à 366 jours. **La suppression** (point 3) : le projet Neon `megga-console` est supprimé le 14.12.2026 ; le projet `MEGGA` attend l'accord de Julien.
+
+Une cellule naît désormais sur l'option B par sa route `activer` : un client et l'atelier par la porte, la console par son Worker. Une cellule qui garde encore l'adresse d'une base Neon jamais migrée y est refusée, sauf avec `{"base_vide": true}`, confirmé au journal. Une cellule hors de l'option B ne se tait pas : chaque requête et chaque alarme notent l'alerte `hors_option_b`, à acquitter.
 
 ## 7. Les phases
 
@@ -499,7 +503,7 @@ Chaque phase se termine par un compte rendu (`docs/base-cloudflare/phase-N.md`) 
 | **4. Migration du plan de données** | 6.2, 6.3 | la route de migration et le service `migration` ; le canari ; un compte rendu de réconciliation par client | le retour arrière joué sur le canari ; tous les clients sur l'option B ; 0 écart de réconciliation ; 14 jours sans incident |
 | **5. Atelier** | 6.4 | l'atelier sur l'option B, avec Stripe confirmé et rattrapé | 14 jours sans incident ; pilotage et abonnements inchangés |
 | **6. Console** | 6.5 | la console sur l'option B | 14 jours sans incident ; connexion, double authentification et administration inchangées |
-| **7. Retrait de Neon** | 6.6 | les exports finaux archivés ; le projet supprimé sur accord | plus aucune dépendance à Neon dans le dépôt (fait dans le code le 14.12.2026 ; les exports finaux et la suppression du projet restent à faire) |
+| **7. Retrait de Neon** | 6.6 | les exports finaux archivés ; le projet supprimé sur accord | plus aucune dépendance à Neon dans le dépôt (fait dans le code le 14.12.2026) ; les exports finaux archivés le 14.12.2026 ; `megga-console` supprimé le 14.12.2026, `MEGGA` en attente de l'accord de Julien |
 
 ## 8. Les décisions (ADR)
 

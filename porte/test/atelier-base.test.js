@@ -179,7 +179,7 @@ test("l'atelier se restaure à un instant donné, comme une cellule", async () =
   assert.ok(o.stock.m.get("alertes").some((x) => x.quoi === "recopie_restauration" && !x.resolue));
 });
 
-test("les routes de la base de l'atelier : restaurer, exporter et ses exports ; ni activer, ni effacer, ni l'exercice, ni migrer ni revenir (Neon retiré)", async () => {
+test("les routes de la base de l'atelier : restaurer, exporter et ses exports ; ni effacer, ni l'exercice, ni migrer ni revenir (Neon retiré)", async () => {
   const o = atelier();
   const appels = [];
   const agent = new Proxy(o.a, {
@@ -194,7 +194,7 @@ test("les routes de la base de l'atelier : restaurer, exporter et ses exports ; 
   assert.deepEqual(appels.map((a) => a[0]), ["restaurer", "exporter"]);
   assert.equal(appels[1][1], "mensuel");
   for (const action of ["migrer", "revenir"]) assert.equal((await appel(`/admin/atelier/base/${action}`)).status, 404, action);
-  for (const action of ["activer", "effacer", "exercice"]) {
+  for (const action of ["effacer", "exercice"]) {
     const r = await appel(`/admin/atelier/base/${action}`, { personne: "+41790000001", action: "panne" });
     assert.equal(r.status, 404, action);
     assert.match(await r.text(), /pas pour l'atelier/);
@@ -426,4 +426,81 @@ test("relecture de la ronde : une requête ne remplace jamais l'alarme d'une res
   await gestionnaire;
   assert.ok(p.alarme() - Date.now() <= 5_000, "puis le suivi de la restauration");
   assert.equal(p.c.service, "restauration");
+});
+
+// La naissance de l'atelier sur l'option B (14.12.2026) : la même route et les mêmes gardes que pour un client.
+const admin = (env) => (chemin, corps = {}) =>
+  recevoir(new Request(`https://porte${chemin}`, { method: "POST", headers: { authorization: "Bearer admin", "x-megga-qui": "julien" }, body: JSON.stringify(corps) }), env);
+const envAtelier = (o, autre = {}) => ({ ADMIN_TOKEN: "admin", ATELIER: { jurisdiction: () => ({ getByName: () => o.a }) }, ...autre });
+
+test("activer : l'atelier naît sur l'option B par la route de la porte, au journal ; l'alarme le démarre tout de suite", async () => {
+  const o = atelier();
+  const appel = admin(envAtelier(o));
+  assert.equal((await recevoir(new Request("https://porte/admin/atelier/base/activer", { method: "POST", headers: { authorization: "Bearer faux" } }), envAtelier(o))).status, 401);
+  assert.equal(await o.a.recopie().active(), false);
+  const r = await appel("/admin/atelier/base/activer");
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { active: true, deja: false, base_vide: false });
+  assert.equal(await o.a.recopie().active(), true);
+  assert.ok(o.alarme() <= Date.now(), "l'alarme tout de suite");
+  const audit = (await o.a.base()).audit;
+  assert.deepEqual(audit.map((x) => [x.action, x.resultat]), [["activer", "activée"]]);
+  // L'alarme le démarre, sur sa base locale.
+  await o.a.alarm();
+  const start = o.journal.find((j) => j[0] === "start");
+  assert.ok(start, "démarré à l'alarme, sans attendre une requête");
+  assert.equal(start[1].env.DATABASE_URL, "sqlite:////data/base.db");
+  // Déjà actif : rien ne redémarre.
+  const deja = await appel("/admin/atelier/base/activer");
+  assert.deepEqual(await deja.json(), { active: true, deja: true });
+  assert.equal(o.signaux().length, 0);
+});
+
+test("activer l'atelier : refusé sous le gel, et avec une adresse Neon jamais migrée sauf base_vide, confirmé au journal", async () => {
+  const gele = atelier();
+  await gele.a.geler("essai");
+  const g = await admin(envAtelier(gele))("/admin/atelier/base/activer");
+  assert.equal(g.status, 409);
+  assert.match(await g.text(), /gelée/);
+  assert.equal(await gele.a.recopie().active(), false);
+  const o = atelier({ secrets: { STRIPE_CLE: "sk_essai", DATABASE_URL_NEON: NEON } });
+  const appel = admin(envAtelier(o));
+  const refus = await appel("/admin/atelier/base/activer");
+  assert.equal(refus.status, 409);
+  const texte = await refus.text();
+  assert.match(texte, /DATABASE_URL_NEON : une base Neon jamais migrée/);
+  assert.doesNotMatch(texte, /secret@|neon\.tech/);
+  assert.equal(await o.a.recopie().active(), false);
+  assert.match((await o.a.base()).audit.at(-1).resultat, /^refusé : DATABASE_URL_NEON/);
+  // Rien ne démarre une cellule qui garde l'adresse : le lancement la refuse aussi (hors de l'option B).
+  await assert.rejects(o.a.lancerConteneur(o.c), /pas sur l'option B/);
+  const oui = await appel("/admin/atelier/base/activer", { base_vide: true });
+  assert.equal(oui.status, 200);
+  assert.deepEqual(await oui.json(), { active: true, deja: false, base_vide: true });
+  assert.deepEqual(o.stock.m.get("secrets"), { STRIPE_CLE: "sk_essai" });
+  const resultats = (await o.a.base()).audit.map((x) => x.resultat);
+  assert.ok(resultats.includes("activée sur une base vide, confirmée (écartées : DATABASE_URL_NEON)"), resultats.join(" | "));
+});
+
+test("hors de l'option B, l'atelier ne se tait pas : une requête ou une alarme lève l'alerte à acquitter", async () => {
+  const o = atelier();
+  await o.a.fetch(new Request("http://atelier/atelier/clients")).catch(() => {});
+  const vue = () => (o.stock.m.get("alertes") ?? []).filter((x) => x.quoi === "hors_option_b");
+  assert.equal(vue().length, 1);
+  assert.equal(vue()[0].resolue, null);
+  assert.match(vue()[0].message, /aucune base où tourner/);
+  await o.a.alarm();
+  assert.equal(vue().length, 1, "une seule alerte, qui compte ses passages");
+  await o.a.resoudreAlertes();
+  assert.equal(vue()[0].resolue, null, "un /sante sain ne la lève pas");
+});
+
+test("un atelier actif qui ne redémarre pas oublie à son alarme l'adresse Neon et les restes de la migration", async () => {
+  const o = await atelierOptionB();
+  // Posées après le démarrage : seule l'alarme peut les effacer.
+  o.stock.m.set("secrets", { STRIPE_CLE: "sk_essai", DATABASE_URL_NEON: NEON });
+  o.stock.m.set("migration_neon_copie", { x: 1 });
+  await o.a.alarm();
+  assert.deepEqual(o.stock.m.get("secrets"), { STRIPE_CLE: "sk_essai" });
+  assert.equal(o.stock.m.has("migration_neon_copie"), false);
 });

@@ -319,3 +319,19 @@ test("le module d'entrée du Worker n'exporte que des fonctions et des classes (
   const autres = Object.entries(module).filter(([nom, v]) => nom !== "default" && typeof v !== "function").map(([nom]) => nom);
   assert.deepEqual(autres, []);
 });
+
+test("PUT /admin/clients/:id/secrets avec DATABASE_URL sur une vraie cellule : refusé (400), la valeur jamais rendue ni rangée", async () => {
+  const stock = new Map([["secrets", { GESTION_CLE: "g" }]]);
+  const ctx = { storage: { get: async (k) => stock.get(k), put: async (k, v) => stock.set(k, v) }, container: { running: false } };
+  const cellule = new AgentEurope(ctx, {});
+  const e = { ...env([]), AGENTS_EUROPE: { jurisdiction: () => ({ getByName: () => cellule }) } };
+  const valeur = "postgresql://role:motdepasse@ep-essai.neon.tech/neondb";
+  for (const corps of [{ DATABASE_URL: valeur }, { DATABASE_URL: valeur, GESTION_CLE: "autre" }, { DATABASE_URL_NEON: valeur }]) {
+    const r = await recevoir(new Request("https://porte/admin/clients/essai-eu/secrets", { method: "PUT", body: JSON.stringify(corps), headers: { authorization: "Bearer admin" } }), e);
+    assert.equal(r.status, 400);
+    const texte = await r.text();
+    assert.match(texte, /refusé : la base d'une cellule est locale/);
+    assert.doesNotMatch(texte, /motdepasse|neon\.tech|postgresql/);
+  }
+  assert.deepEqual(stock.get("secrets"), { GESTION_CLE: "g" }, "rien n'est rangé");
+});

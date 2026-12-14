@@ -11,7 +11,7 @@ import { type Moteur, moteursEssai } from "../moteurs";
 import { baseEssai, compte, membre, roleVide, T0 } from "./aides";
 
 // Les cinq règles qui tenaient à ce que SQLite fait une chose à la fois : chaque essai lance deux opérations ensemble
-// (Promise.allSettled), sur chaque moteur d'essai (Postgres seulement si CONSOLE_BASE_ESSAI_URL est posée).
+// (Promise.allSettled), sur le moteur des essais (SQLite ; Postgres est retiré avec Neon le 14.12.2026).
 
 const refusees = (r: PromiseSettledResult<unknown>[]) =>
   r.filter((x): x is PromiseRejectedResult => x.status === "rejected").map((x) => x.reason as unknown);
@@ -142,8 +142,8 @@ describe.each(moteursEssai())("deux requêtes à la fois, sous %s", (moteur) => 
     await compte(b, { id: "c", courriel: "c@megga.test" });
     await b.ecrire('INSERT INTO session (id, "expiresAt", token, "createdAt", "updatedAt", "userId") VALUES (?, ?, ?, ?, ?, ?)',
       "s1", "2026-12-01T10:00:00.000Z", "jeton-s1", T0.toISOString(), T0.toISOString(), "c");
-    // Sous Postgres : le bouchon et la suspension prennent deux des cinq connexions du Pool, les cinq transactions suivantes
-    // prennent les trois autres puis attendent le verrou ou une connexion. La suspension ne doit pas en demander une de plus.
+    // Le bouchon tient la base ; la suspension et cinq transactions de plus attendent derrière lui, puis passent toutes à sa
+    // sortie.
     const tenu = bouchon(b);
     const suspension = suspendre(b, chef, "c", { motif: "Abus" }, T0);
     await attendre(30);

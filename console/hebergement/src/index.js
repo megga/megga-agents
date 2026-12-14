@@ -290,6 +290,15 @@ export class ConsoleConteneur extends Conteneur {
   }
 
   /**
+   * Les adresses Neon que la console garde : celles de son stockage (D9, avant le retrait de Neon), et CONSOLE_BASE_URL, un
+   * secret du Worker resté posé (jamais remis au conteneur). Leurs noms seulement : activerOptionB refuse sans base_vide.
+   * Avec base_vide, celles du stockage sont effacées ; le secret du Worker s'efface à part (wrangler secret delete).
+   */
+  async adressesNeonGardees() {
+    return [...(await super.adressesNeonGardees()), ...(this.env.CONSOLE_BASE_URL ? ["CONSOLE_BASE_URL"] : [])];
+  }
+
+  /**
    * L'export chiffré (exporterSiDu, emprunté, l'appelle) : celui des cellules, demandé à /interne/exporter. Jamais sous le
    * gel : le conteneur allumé peut être celui d'un service, qui ne sert pas cette route (relecture de la PR 301, point 14).
    */
@@ -512,9 +521,9 @@ export class ConsoleConteneur extends Conteneur {
 
   /**
    * Un passage de la veille : le redémarrage demandé, puis la console allumée (relancée si elle s'est arrêtée : un
-   * déploiement, une panne, la plateforme qui la déplace). Sous l'option B : l'écart de recopie, l'export du jour, la
-   * suppression des lignées abandonnées, les alertes de la base. Hors de l'option B (la console n'y démarre pas),
-   * seulement les lignées abandonnées.
+   * déploiement, une panne, la plateforme qui la déplace) ; l'écart de recopie, l'export du jour, la suppression des
+   * lignées abandonnées, les alertes de la base. Hors de l'option B, pret() lève (Conteneur.lancerConteneur, avec l'alerte
+   * HORS_OPTION_B) : la veille s'arrête là, et l'alarme se repose plus tôt.
    */
   async veiller(maintenant = Date.now()) {
     if (await this.ctx.storage.get("a_redemarrer")) {
@@ -523,17 +532,15 @@ export class ConsoleConteneur extends Conteneur {
       await this.ctx.storage.delete("a_redemarrer");
     }
     await this.pret();
-    const r = this.recopie();
-    if (await r.active()) {
-      await this.releverBase(maintenant).catch(() => null);
-      // Une console qui ne répond plus au relevé (un conteneur relancé par la plateforme avec le même bail refuse faute de
-      // secret) est revérifiée tout de suite : pret() passe par le démarrage, qui voit le refus et relance avec un bail
-      // neuf, au lieu d'attendre une visite (D5 ; relecture de la PR 301, point 3).
-      if (!this.repond) await this.pret();
-      await this.exporterSiDu(maintenant).catch(() => null);
-      await this.purgerLignees(maintenant).catch(() => null);
-      await this.evaluerBase(maintenant).catch(() => null);
-    } else if ((await r.charger()).abandonnees?.length) await this.purgerLignees(maintenant).catch(() => null);
+    await this.oublierNeon().catch(() => {});
+    await this.releverBase(maintenant).catch(() => null);
+    // Une console qui ne répond plus au relevé (un conteneur relancé par la plateforme avec le même bail refuse faute de
+    // secret) est revérifiée tout de suite : pret() passe par le démarrage, qui voit le refus et relance avec un bail
+    // neuf, au lieu d'attendre une visite (D5 ; relecture de la PR 301, point 3).
+    if (!this.repond) await this.pret();
+    await this.exporterSiDu(maintenant).catch(() => null);
+    await this.purgerLignees(maintenant).catch(() => null);
+    await this.evaluerBase(maintenant).catch(() => null);
   }
 
   /**
@@ -788,6 +795,8 @@ const autorise = (requete, env) => Boolean(env.ADMIN_TOKEN) && egal((requete.hea
  *   GET  /admin/console/base                    l'état de la base : gel, recopie de l'option B (sans secret), versions, alertes
  *   POST /admin/console/base/geler {raison}     le gel puis l'arrêt doux : la page d'attente pour tous
  *   POST /admin/console/base/degeler | acquitter
+ *   POST /admin/console/base/activer [{base_vide}]   la naissance de la console sur l'option B (Conteneur.activerOptionB) :
+ *                                               refusée sous le gel, ou avec une adresse Neon gardée sans base_vide
  *   POST /admin/console/base/restaurer {quand} | {export, cle_donnees}
  *   POST /admin/console/base/exporter {genre}
  *   GET  /admin/console/base/exports[/<genre>/<nom>]   la liste des exports, ou l'en-tête d'un export (jamais son contenu)
@@ -803,7 +812,7 @@ async function administrer(requete, env, url) {
     if (attendre) return attendre;
     return inviter(requete, objet);
   }
-  const m = chemin.match(/^\/base(?:\/(geler|degeler|acquitter|restaurer|exporter|exports)(\/.*)?)?$/);
+  const m = chemin.match(/^\/base(?:\/(geler|degeler|acquitter|activer|restaurer|exporter|exports)(\/.*)?)?$/);
   if (!m) return brut("introuvable", 404);
   return baseConsole(requete, env, objet, m[1] ?? "", m[2] ?? "");
 }
@@ -867,6 +876,7 @@ async function baseConsole(requete, env, objet, action, suite) {
   } catch {
     // un gel sans raison écrite
   }
+  if (action === "activer") return essayer("activer", () => objet.activerOptionB(null, { base_vide: corps.base_vide === true }));
   if (action === "restaurer") {
     if (corps.quand !== undefined) {
       const quand = typeof corps.quand === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/.test(corps.quand) ? Date.parse(corps.quand) : NaN;

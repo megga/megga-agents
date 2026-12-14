@@ -41,7 +41,7 @@
 //   POST /admin/courriel           {a, donnees, theme?} un e-mail de l'atelier rendu par le gabarit (src/alertes.js), ou
 //                                  {a, sujet, texte} en texte seul ; par Cloudflare Email Service
 //                                  (liaison COURRIEL, expéditeur COURRIEL_DE ; jeton ADMIN_TOKEN)
-//   PUT  /admin/atelier/secrets    la base de l'atelier (jeton ADMIN_TOKEN), écriture seule
+//   PUT  /admin/atelier/secrets    les secrets de l'atelier (jeton ADMIN_TOKEN), écriture seule ; jamais une adresse de base
 //   PUT  /admin/atelier/relais {a} l'adresse où l'atelier relaie les alertes de sa base (src/alertes.js), écriture seule ;
 //                                  une adresse vide la retire ; POST /admin/atelier/relais/essai envoie un e-mail d'essai
 //   GET  /admin/clients/:id/base   l'état de la base d'une cellule : gel, recopie de l'option B (sans secret), versions ;
@@ -56,13 +56,16 @@
 //   POST /admin/clients/:id/base/acquitter
 //                                  les alertes de la base (arrêt de dernier recours, refus, lignée neuve, témoin,
 //                                  plafonds, webhooks), qu'un /sante sain ne résout pas, acquittées par une personne
-//   GET|POST /admin/atelier/base[/geler|/degeler|/acquitter|/restaurer|/exporter]
+//   GET|POST /admin/atelier/base[/geler|/degeler|/acquitter|/activer|/restaurer|/exporter]
 //   GET  /admin/atelier/base/exports[/<genre>/<nom>]
-//                                  la même chose pour l'atelier (phase 5 de la base) ; ni activer (il est déjà sur l'option
-//                                  B), ni effacer (il ne garde aucune personne), ni l'exercice (le client des exercices seul)
-//   POST /admin/clients/:id/base/activer
-//                                  passe une cellule neuve à l'option B : c'est ainsi que naît tout nouveau client (Neon est
-//                                  retiré depuis le 14.12.2026 ; une cellule ne tourne que sur l'option B)
+//                                  la même chose pour l'atelier (phase 5 de la base) ; ni effacer (il ne garde aucune
+//                                  personne), ni l'exercice (le client des exercices seul)
+//   POST /admin/clients/:id/base/activer [{base_vide: true}]
+//                                  passe une cellule neuve à l'option B : c'est ainsi que naissent tout client et l'atelier
+//                                  (Neon est retiré depuis le 14.12.2026 ; une cellule ne tourne que sur l'option B) ;
+//                                  refusé sous le gel, et pour une cellule qui garde l'adresse d'une base Neon jamais migrée,
+//                                  sauf avec base_vide (une personne confirme qu'elle part d'une base vide : les adresses sont
+//                                  retirées, l'export final de Neon reste sous neon/ du seau des exports) ; au journal
 //   POST /admin/clients/:id/base/restaurer {quand} | {export, cle_donnees}
 //                                  une restauration à un instant donné (ISO 8601, UTC) ou depuis un export (sa clé de données,
 //                                  ouverte hors de la plateforme : noyau/sauvegarde.py cle-donnees), sur une lignée neuve,
@@ -546,10 +549,9 @@ async function baseCellule(requete, env, id, action, suite = "") {
     agent = client && agentDe(env, client);
   }
   if (!agent) return texte(id === null ? "atelier absent" : "client inconnu", 404);
-  // L'atelier a les outils des cellules depuis la phase 5 (plan, 6.4) : la restauration, les exports. Pas l'activation (il
-  // est déjà sur l'option B), ni l'effacement d'une personne (il n'en garde aucune), ni l'exercice (le client des exercices
-  // seul).
-  if (["activer", "effacer", "exercice"].includes(action) && id === null) return texte("pas pour l'atelier", 404);
+  // L'atelier a les outils des cellules depuis la phase 5 (plan, 6.4) : la restauration, les exports, et sa naissance sur
+  // l'option B (activer). Ni l'effacement d'une personne (il n'en garde aucune), ni l'exercice (le client des exercices seul).
+  if (["effacer", "exercice"].includes(action) && id === null) return texte("pas pour l'atelier", 404);
   if (action !== "exports" && suite) return texte("introuvable", 404);
   if (!action) return requete.method === "GET" ? json(await agent.base()) : texte("méthode", 405);
   if (action === "exports") return requete.method === "GET" ? exportsCellule(env, client, agent, suite) : texte("méthode", 405);
@@ -599,7 +601,17 @@ async function baseCellule(requete, env, id, action, suite = "") {
       return json({ erreur: String(e?.message ?? e).slice(0, 200) }, 409);
     }
   };
-  if (action === "activer") return essayer(() => agent.activerOptionB(qui));
+  if (action === "activer") {
+    // Un refus entre au journal aussi : une cellule qui garde une adresse Neon, une cellule gelée.
+    return essayer(async () => {
+      try {
+        return await agent.activerOptionB(qui, { base_vide: corps.base_vide === true });
+      } catch (e) {
+        await auditer("activer", `refusé : ${String(e?.message ?? e)}`);
+        throw e;
+      }
+    });
+  }
   if (action === "restaurer") {
     if (corps.quand !== undefined) {
       const quand = typeof corps.quand === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/.test(corps.quand) ? Date.parse(corps.quand) : NaN;

@@ -418,3 +418,90 @@ test("le déclencheur du Worker joint l'objet de la console et repose sa veille"
   await Promise.all(attentes);
   assert.deepEqual(appels, [["eu", "console"]]);
 });
+
+// La naissance de la console sur l'option B, en production depuis le retrait de Neon (14.12.2026) : avant, elle naissait
+// sur Neon et migrait ; la route « activer » n'existait que sur le banc.
+test("activer : une console neuve naît sur l'option B, par le jeton de ce Worker, au journal ; l'alarme la démarre tout de suite", async () => {
+  const { o, journal } = objet({ optionB: false });
+  const env = workerAvec(o);
+  assert.equal((await Worker.fetch(admin("/base/activer", { methode: "POST", jeton: "faux" }), env)).status, 401);
+  assert.equal((await Worker.fetch(admin("/base/activer"), env)).status, 405);
+  // L'objet qui tourne encore l'ancien code : 409, rien n'est fait.
+  assert.equal((await Worker.fetch(admin("/base/activer", { methode: "POST" }), { ...env, VERSION_PORTE: { id: "nouvelle", tag: "n" } })).status, 409);
+  assert.equal(await o.recopie().active(), false);
+  const r = await muet(() => Worker.fetch(admin("/base/activer", { methode: "POST" }), env));
+  assert.equal(r.r.status, 200);
+  assert.deepEqual(await r.r.json(), { active: true, deja: false, base_vide: false });
+  assert.equal(await o.recopie().active(), true);
+  assert.ok((await o.ctx.storage.getAlarm()) <= Date.now(), "l'alarme tout de suite : la console n'attend pas une visite");
+  assert.deepEqual((await o.base()).audit.map((a) => [a.action, a.resultat]), [["activer", "activée"]]);
+  await muet(() => o.alarm());
+  assert.equal(journal.starts.length, 1, "démarrée à l'alarme");
+  assert.equal(journal.starts[0].env.DATABASE_URL, "sqlite:////data/base.db");
+  // Déjà active : rien ne redémarre.
+  const deja = await muet(() => Worker.fetch(admin("/base/activer", { methode: "POST" }), env));
+  assert.deepEqual(await deja.r.json(), { active: true, deja: true });
+  assert.equal(await o.ctx.storage.get("a_redemarrer"), undefined);
+});
+
+test("activer : refusée sous le gel, et avec une adresse Neon gardée sans base_vide ; base_vide la retire, au journal", async () => {
+  const gelee = objet({ optionB: false });
+  await gelee.ctx.storage.put("gel", { depuis: Date.now(), raison: "essai" });
+  const g = await muet(() => Worker.fetch(admin("/base/activer", { methode: "POST" }), workerAvec(gelee.o)));
+  assert.equal(g.r.status, 409);
+  assert.match((await g.r.json()).erreur, /gelée/);
+  assert.equal(await gelee.o.recopie().active(), false);
+  // Le secret du Worker resté posé, et l'adresse que l'objet garde de D9 : refus, leurs noms seulement.
+  const { o, journal } = objet({ optionB: false, secrets: { DATABASE_URL_NEON: NEON }, env: { CONSOLE_BASE_URL: NEON } });
+  const env = workerAvec(o);
+  const refus = await muet(() => Worker.fetch(admin("/base/activer", { methode: "POST" }), env));
+  assert.equal(refus.r.status, 409);
+  const erreur = (await refus.r.json()).erreur;
+  assert.match(erreur, /DATABASE_URL_NEON, CONSOLE_BASE_URL : une base Neon jamais migrée/);
+  assert.match(erreur, /neon\//);
+  assert.doesNotMatch(erreur + refus.lignes.join("\n"), /secret@|neon\.tech/, "jamais une valeur");
+  assert.equal(await o.recopie().active(), false);
+  assert.match((await o.base()).audit.at(-1).resultat, /^refusé : /);
+  // base_vide : une personne confirme qu'elle part d'une base vide ; l'adresse de l'objet retirée, le journal le dit.
+  const oui = await muet(() => Worker.fetch(admin("/base/activer", { methode: "POST", corps: { base_vide: true } }), env));
+  assert.equal(oui.r.status, 200);
+  assert.deepEqual(await oui.r.json(), { active: true, deja: false, base_vide: true });
+  assert.deepEqual(await o.ctx.storage.get("secrets"), {});
+  const audit = (await o.base()).audit.map((a) => a.resultat);
+  assert.ok(audit.some((x) => /^activée sur une base vide, confirmée \(écartées : DATABASE_URL_NEON, CONSOLE_BASE_URL\)$/.test(x)), audit.join(" | "));
+  assert.equal(journal.starts.length, 0, "rien ne démarre avant l'alarme");
+  // Seul true confirme : « oui », 1 ou une chaîne ne valent rien.
+  const autre = objet({ optionB: false, secrets: { DATABASE_URL: NEON } });
+  for (const base_vide of ["oui", 1, "true"]) {
+    assert.equal((await muet(() => Worker.fetch(admin("/base/activer", { methode: "POST", corps: { base_vide } }), workerAvec(autre.o)))).r.status, 409, String(base_vide));
+  }
+  assert.equal(await autre.o.recopie().active(), false);
+});
+
+test("hors de l'option B, une visite ou une alarme lève l'alerte à acquitter : la console ne se tait pas", async () => {
+  const { o } = objet({ optionB: false });
+  await muet(() => o.fetch(new Request("https://console.megga.ai/")));
+  const alertes = () => o.ctx.storage.get("alertes");
+  assert.ok((await alertes()).some((a) => a.quoi === "hors_option_b" && !a.resolue && /aucune base où tourner/.test(a.message)));
+  await muet(() => o.alarm());
+  assert.equal((await alertes()).filter((a) => a.quoi === "hors_option_b").length, 1, "la même alerte compte ses passages");
+  // Un /sante sain ne la lève pas : une personne l'acquitte.
+  await o.resoudreAlertes();
+  assert.ok((await alertes()).some((a) => a.quoi === "hors_option_b" && !a.resolue));
+  await o.acquitter();
+  assert.ok((await alertes()).every((a) => a.resolue));
+});
+
+test("une console active qui ne redémarre pas oublie à sa veille l'adresse Neon et les restes de la migration", async () => {
+  const { o, c, journal } = objet({ secrets: { DATABASE_URL_NEON: NEON } });
+  await o.ctx.storage.put("migration_empreintes", { x: 1 });
+  c.running = true; // allumée avant ce code : aucun démarrage ne passe par oublierNeon
+  await muet(() => o.alarm());
+  assert.equal(journal.starts.length, 0);
+  assert.deepEqual(await o.ctx.storage.get("secrets"), {});
+  assert.equal(await o.ctx.storage.get("migration_empreintes"), undefined);
+  assert.deepEqual((await o.base()).audit.filter((a) => a.action === "oublier Neon").map((a) => a.resultat), ["retirés du stockage : DATABASE_URL_NEON"]);
+  // La veille suivante n'a plus rien à effacer : rien de plus au journal.
+  await muet(() => o.alarm());
+  assert.equal((await o.base()).audit.filter((a) => a.action === "oublier Neon").length, 1);
+});

@@ -77,7 +77,13 @@ Le conteneur reçoit les secrets à son démarrage, de l'objet. Pour qu'il prenn
 cd console/hebergement && npx wrangler secret delete CONSOLE_BASE_URL
 ```
 
-L'adresse Neon rangée dans l'objet (décision D9) en est effacée au premier démarrage de ce code, avec une ligne « oublier Neon » au journal.
+L'adresse Neon rangée dans l'objet (décision D9) en est effacée au premier démarrage de ce code, ou à la veille qui suit si la console tourne déjà, avec une ligne « oublier Neon » au journal.
+
+Une console neuve (un autre compte, une console recréée) naît sur l'option B par sa route `activer`, avec le jeton `ADMIN_TOKEN`. Hors de l'option B, elle ne démarre pas : chaque visite et chaque veille notent l'alerte `hors_option_b`, à acquitter, dans `GET /admin/console/base`.
+
+```bash
+curl -s -X POST -H "authorization: Bearer $CONSOLE_ADMIN_JETON" https://console.megga.ai/admin/console/base/activer
+```
 
 Vérifier, sans session :
 
@@ -110,6 +116,7 @@ Par le jeton `ADMIN_TOKEN` de la console (`authorization: Bearer …`), sur `htt
 | `GET /admin/console/base` | l'état : le gel, la recopie de l'option B (sans secret), les versions, les alertes, la prochaine alarme |
 | `POST /admin/console/base/geler` `{raison}` | le gel, puis l'arrêt doux : la page d'attente pour tous, `app.megga.ai` compris |
 | `POST /admin/console/base/degeler`, `…/acquitter` | le dégel (la veille relance la console) ; les alertes acquittées |
+| `POST /admin/console/base/activer` `[{base_vide: true}]` | la naissance d'une console sur l'option B, sur une base vide ; refusée sous le gel, et tant qu'une adresse Neon reste (`CONSOLE_BASE_URL` posée, ou celle de D9 dans l'objet), sauf avec `base_vide` ; au journal ; la console démarre à l'alarme qui suit |
 | `POST /admin/console/base/restaurer` `{quand}` ou `{export, cle_donnees}` | une restauration, dans une lignée neuve, sous le gel |
 | `POST /admin/console/base/exporter` `{genre}`, `GET …/exports[/<genre>/<nom>]` | un export chiffré à la demande ; la liste des exports, l'en-tête d'un export |
 | `POST /admin/console/inviter` `{courriel}` | l'invitation d'un superadmin (`npm run admin:inviter`) |

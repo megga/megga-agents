@@ -9,6 +9,7 @@ node_modules/
 *.sqlite
 *.db
 *.egg-info/
+.neon
 .env.local
 
 # Une installation chez le client, préparée pour un essai : jamais dans le dépôt.

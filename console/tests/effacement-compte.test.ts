@@ -14,7 +14,7 @@ import { baseEssai, compte } from "./admin/aides";
 
 // La suppression d'un compte sous l'option B (phase 6 de la base, lot 4) : D6, la demande au registre d'effacements de
 // l'objet AVANT l'effacement (rien sans lui), puis D3, l'effacement confirmé par la recopie. Hors de l'option B, rien ne
-// change. Sur le moteur des essais (SQLite, ou Postgres avec CONSOLE_ESSAI_MOTEUR).
+// change. Sur le moteur des essais (SQLite ; Postgres est retiré avec Neon le 14.12.2026).
 
 let db: Base;
 const dossiers: string[] = [];
