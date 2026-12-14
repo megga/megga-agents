@@ -76,7 +76,10 @@ test("supprimer son compte : la preuve par e-mail, la suppression définitive, p
   ]);
   expect(effacer.status()).toBe(204);
 
-  // La page part d'elle-même vers la connexion (le 204 a fermé la session) ; puis le mot de passe ne connecte personne.
+  // La page part d'elle-même vers « À bientôt » (le 204 a fermé la session, la toile) ; puis le mot de passe ne connecte personne.
+  await page.waitForURL(`${APP}/clone/a-bientot`);
+  await expect(page.getByRole("heading", { level: 1, name: /^À bientôt, / })).toBeVisible();
+  await page.getByRole("link", { name: "Se reconnecter" }).click();
   await page.waitForURL(`${APP}/connexion`);
   expect(await connexion(page, COURRIEL, MOT_DE_PASSE)).toBe(401);
   // « Votre compte est supprimé » est arrivé à l'adresse du compte.

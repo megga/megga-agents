@@ -966,6 +966,19 @@
 @media (prefers-reduced-motion: reduce) {
   :root.logiciel-actif :is([data-reglages-voile], [data-reglages]):is([data-open], [data-closed]) { animation: none; }
 }
+
+/* « À bientôt » (la toile, Logiciel : .lg-racine.sortie et .lg-adieu ; Deconnexion : .ab) : le logiciel s'efface 0,42 s, ses
+   fenêtres comprises (DUREE_SORTIE dans components/clone/a-bientot.ts), puis l'écran entre, le titre et le bouton en dernier. */
+:root.logiciel-actif.logiciel-sortie body > * { animation: lg-sortie 0.42s cubic-bezier(0.4, 0, 0.2, 1) both; }
+@keyframes lg-sortie { to { opacity: 0; transform: scale(0.985); } }
+.ab-ecran { animation: lg-adieu 0.5s ease both; }
+@keyframes lg-adieu { from { opacity: 0; } }
+.ab-titre { animation: ab-entre 0.7s 0.05s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.ab-bouton { animation: ab-entre 0.7s 0.15s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes ab-entre { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  :root.logiciel-actif.logiciel-sortie body > *, .ab-ecran, .ab-titre, .ab-bouton { animation: none; }
+}
 @theme inline {
   --color-c-fond: var(--c-fond);
   --color-c-barre: var(--c-barre);

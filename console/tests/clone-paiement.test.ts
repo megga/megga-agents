@@ -72,7 +72,7 @@ describe("ce que la porte rend", () => {
 
 describe("l'écran « Votre essai »", () => {
   const ecran = (p: Record<string, unknown>, voulue: { offre: "plus" | "pro" | "ultra"; rythme: "mois" | "an" } | null = null) =>
-    renderToStaticMarkup(createElement(EcranEssai, { utilisateur: "u1", paiement: paiementDe({ ...PORTE, ...p })!, voulue }));
+    renderToStaticMarkup(createElement(EcranEssai, { utilisateur: "u1", prenom: "Camille", paiement: paiementDe({ ...PORTE, ...p })!, voulue }));
 
   it("le premier essai : son titre, 0 CHF pendant 14 jours, trois offres « Essayer », Plus en bouton plein", () => {
     const h = ecran({});

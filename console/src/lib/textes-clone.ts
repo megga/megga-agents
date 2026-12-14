@@ -247,6 +247,9 @@ export const TC = {
   nonEnvoye: "Non envoyé",
   sessionExpiree: "Session expirée",
   seReconnecter: "Se reconnecter",
+  // « À bientôt », après la déconnexion (toile, Pièces : Deconnexion)
+  aBientotTitre: "À bientôt",
+  aBientot: (prenom: string) => `À bientôt, ${prenom}`,
   // Les Réglages en bento (toile, Reglages ; lot 5 de l'audit) : une seule place pour chaque réglage
   sectionsReglages: {
     general: "Général",

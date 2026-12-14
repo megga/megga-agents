@@ -20,7 +20,7 @@ const GRAS = "font-[600]";
 // Le bouton d'une offre (.btn, .btn2) : l'interligne de la toile, le contour clair au clavier.
 const BOUTON_OFFRE = `w-full leading-[17.5px] ${CONTOUR}`;
 
-export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: string; paiement: Paiement; voulue: { offre: Offre; rythme: Rythme } | null }) {
+export function EcranEssai({ utilisateur, prenom, paiement, voulue: v }: { utilisateur: string; prenom: string; paiement: Paiement; voulue: { offre: Offre; rythme: Rythme } | null }) {
   const p = paiement;
   const essai = p.essaiPossible;
   // L'offre venue du site (page.tsx) : son bouton est le bouton plein, son rythme d'abord ; Plus, au mois, sinon.
@@ -186,7 +186,7 @@ export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: 
           <DialogTitle className="text-[22px] leading-[27.5px] font-medium tracking-[-0.66px]">{TC.seDeconnecterConfirmer}</DialogTitle>
           <Actions>
             <button type="button" className={BOUTON2_FEN} onClick={() => setDeconnexion(false)}>{TC.annuler}</button>
-            <button type="button" className={BOUTON} onClick={() => void seDeconnecter()}>{TC.seDeconnecter}</button>
+            <button type="button" className={BOUTON} onClick={() => void seDeconnecter(prenom)}>{TC.seDeconnecter}</button>
           </Actions>
         </DialogContent>
       </Dialog>
