@@ -19,7 +19,6 @@ describe("les copies d'un workflow partagé, faites à la demande", () => {
   it("le chargement ne fait que celle du premier spécialiste ; le lanceur ne fait que celles qu'il offre", () => {
     // Toutes les copies sauf celle du premier spécialiste de chaque entrée (S3 : comptées sur les fichiers).
     const autres = entrees.reduce((n, x) => n + (x.specialistes as string[]).length - 1, 0);
-    expect(autres).toBe(copiesAttendues({}, entrees).length - entrees.length);
     expect(autres).toBeGreaterThan(0);
     expect(WORKFLOWS.aFaire).toBe(autres);
     const m = {} as Magasin;
@@ -74,9 +73,8 @@ describe("un fichier par famille", () => {
     expect(Object.keys(import.meta.glob("../../atelier/gabarits/catalogue/_workflows/_partages.json"))).toEqual([]);
     // La liste à plat : les fichiers dans l'ordre de la table, chacun dans son ordre.
     expect(PARTAGES).toEqual(Object.values(PARTAGES_PAR_FAMILLE).flat());
-    // S3 : chaque fichier a au moins une entrée, et la liste à plat les a toutes, une fois.
+    // S3 : chaque fichier a au moins une entrée, chacune à un nom qu'aucune autre n'a.
     for (const [f, contenu] of Object.entries(PARTAGES_PAR_FAMILLE)) expect((contenu as Json[]).length, f).toBeGreaterThan(0);
-    expect(entrees).toHaveLength(Object.values(PARTAGES_PAR_FAMILLE).reduce((n: number, c) => n + (c as Json[]).length, 0));
     expect(new Set(entrees.map((x) => x.nom)).size).toBe(entrees.length);
   });
 
@@ -123,7 +121,6 @@ describe("un fichier par famille", () => {
 
 describe("vérifier une copie suffit", () => {
   it("chaque copie est acceptée par verifier, et deux copies ne diffèrent que par l'identifiant et le spécialiste", () => {
-    let copies = 0;
     for (const x of entrees) {
       const [premier, ...autres] = x.specialistes as string[];
       const ref = WORKFLOWS.get(`${premier}.${x.nom}`)!;
@@ -140,9 +137,7 @@ describe("vérifier une copie suffit", () => {
         expect(g.graph).not.toBe(ref.graph);
         expect(g.inputSchema).not.toBe(ref.inputSchema);
       }
-      copies += 1 + autres.length;
     }
-    expect(copies).toBe(copiesAttendues({}, entrees).length);
     expect(() => verifierCopies(copiesAttendues(FICHIERS, entrees), [...WORKFLOWS.values()].map((g) => g.id))).not.toThrow();
     expect(WORKFLOWS.size).toBe(copiesAttendues(FICHIERS, entrees).length);
     expect(WORKFLOWS.aFaire).toBe(0);

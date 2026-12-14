@@ -4,13 +4,14 @@
 import { describe, expect, it } from "vitest";
 import { COUPES_REPONSE, type CoupeReponseDef } from "../commun/coupes";
 import { GESTES, type Geste } from "../commun/gestes";
-import { FICHIERS, type Graphe, PARTAGES, WORKFLOWS } from "../commun/workflows";
+import { FICHIERS, type Graphe, PARTAGES, reserveAuTitulaire, WORKFLOWS } from "../commun/workflows";
 import {
   ajouteUneLigneCommeW12,
   copiesAttendues,
   InvariantRompu,
   litUneTableCommeW13,
   marqueDesLisants,
+  routineSansApplication,
   verifierChacun,
   verifierCopies,
   verifierCoupes,
@@ -90,6 +91,13 @@ describe("les règles sur chaque workflow", () => {
     expect(() => verifierChacun(tous(), "marque des lisants", marqueDesLisants)).not.toThrow();
     expect(() => verifierChacun(tous(), "ajout d'une ligne comme W12", ajouteUneLigneCommeW12)).not.toThrow();
     expect(() => verifierChacun(tous(), "lecture d'une table comme W13", litUneTableCommeW13)).not.toThrow();
+    expect(() => verifierChacun(tous().filter((g) => !reserveAuTitulaire(g)), "routine sans application", routineSansApplication)).not.toThrow();
+  });
+
+  it("W14 : un workflow de routine qui appelle un geste d'application fait échouer", () => {
+    const g = copieDe("decliner-contenu");
+    g.graph.push(etape("geste_crm__creer_tache") as never);
+    expect(() => verifierChacun([g], "routine", routineSansApplication)).toThrow(new InvariantRompu(`routine : ${g.id}`));
   });
 
   it("W6 : un lisant sans la marque, un lisant qui ne lit pas en premier, un marqué qui ne lit rien d'abord font échouer", () => {

@@ -45,6 +45,10 @@ describe("les outils épinglés, un fichier par application", () => {
     expect(casse((x) => (x.slack.version = "20990101_00"))).toThrow(/messagerie_equipe__messages_veille\/slack : version 20261208_00, fichier 20990101_00/);
     expect(casse((x) => delete x.github.outils.find((o) => o.slug === "GITHUB_GET_AN_ISSUE")!.input_parameters.properties.repo)).toThrow(/« repo » hors du schéma de GITHUB_GET_AN_ISSUE/);
     expect(casse((x) => (x.zendesk.outils.find((o) => o.slug === "ZENDESK_SEARCH_ZENDESK")!.is_deprecated = true))).toThrow(/ZENDESK_SEARCH_ZENDESK déprécié/);
+    // Les chemins de texte libre, d'entier et de préfixe aussi.
+    expect(casse((x) => delete x.linkedin.outils.find((o) => o.slug === "LINKEDIN_CREATE_LINKED_IN_POST")!.input_parameters.properties.commentary)).toThrow(/« commentary » hors du schéma/);
+    expect(casse((x) => delete x.zendesk.outils.find((o) => o.slug === "ZENDESK_GET_TICKET_COMMENTS")!.input_parameters.properties.ticket_id)).toThrow(/« ticket_id » hors du schéma/);
+    expect(casse((x) => delete x.google_analytics.outils.find((o) => o.slug === "GOOGLE_ANALYTICS_RUN_REPORT")!.input_parameters.properties.property)).toThrow(/« property » hors du schéma/);
     expect(casse((_, g) => delete g.crm__chercher_contact)).not.toThrow();
     expect(casse((x) => delete x.typeform)).toThrow(/formulaires_enquetes__reponses\/typeform : pas de fichier/);
     expect(casse((x) => (x.orpheline = { application: "orpheline", version: "20261201_00", outils: [{ slug: "ORPHELINE_LIRE", name: "Lire", description: "Lire.", input_parameters: { type: "object" }, tags: [] }] }))).toThrow(

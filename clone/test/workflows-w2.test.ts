@@ -14,7 +14,7 @@ import * as agents from "../src/titulaire/agents";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, brancherBoite, dans, inscrire, jouer, journal, viderJournaux } from "./c3-outils";
-import { outilsDe, verifierOrdre } from "./invariants";
+import { outilsDe, routineSansApplication, verifierChacun, verifierOrdre } from "./invariants";
 
 type Json = Record<string, any>;
 
@@ -693,6 +693,8 @@ describe("lancé par le clone (lancer_workflow)", () => {
     // seuls ceux qui ne le sont pas sont offerts à une routine, la copie de leur premier spécialiste (S3 : lus dans les
     // fichiers). Le chef de cabinet n'a que ceux de ses copies qui tiennent dans ses quatre outils, sans application.
     for (const n of SANS_LE_TITULAIRE) expect(sansLeTitulaire().map((id) => id.split(".")[1]), n).toContain(n);
+    // Une règle indépendante du lanceur : un workflow qu'une routine reçoit n'appelle que des outils du clone.
+    expect(() => verifierChacun(sansLeTitulaire().map((id) => WORKFLOWS.get(id)!), "routine sans application", routineSansApplication)).not.toThrow();
     expect((r.clone?.outil.schema as Json).properties.workflow.enum).toEqual(sansLeTitulaire());
     const duChef = sansLeTitulaire("specialized-chief-of-staff").filter((id) => outilsDe(WORKFLOWS.get(id)!).every((o) => tous.outils.some((x) => o === `clone_${x}`)));
     expect((r.agent?.outil.schema as Json | undefined)?.properties.workflow.enum ?? []).toEqual(duChef);

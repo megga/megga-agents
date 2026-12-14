@@ -351,7 +351,7 @@ describe("le workflow de W12 : relu au chargement", () => {
     }
     // Un autre workflow livré peut ajouter une ligne (le calendrier éditorial, W14) : S3, chacun est réservé au titulaire et ne
     // lit aucune application (test/invariants.ts, ajouteUneLigneCommeW12).
-    expect((PARTAGES as Json[]).filter((y) => JSON.stringify(y.workflow.graph).includes("geste_tableurs_bases__ajouter_ligne")).map((y) => y.nom)[0]).toBe(NOM);
+    expect((PARTAGES as Json[]).filter((y) => JSON.stringify(y.workflow.graph).includes("geste_tableurs_bases__ajouter_ligne")).map((y) => y.nom)).toContain(NOM);
     expect(() => verifierChacun(WORKFLOWS.values(), "ajout d'une ligne comme W12", ajouteUneLigneCommeW12)).not.toThrow();
   });
 

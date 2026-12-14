@@ -4,7 +4,7 @@
 // test/invariants.test.ts la passe sur la vraie donnée, puis sur une copie cassée exprès.
 
 import type { CoupeReponseDef } from "../commun/coupes";
-import { gesteDe, type Geste } from "../commun/gestes";
+import { FORMES_FERMEES, gesteDe, type Geste } from "../commun/gestes";
 import { LECTURES_WORKFLOW, litUneApplication, reserveAuTitulaire, toutesLesEtapes, type Graphe } from "../commun/workflows";
 
 type Json = Record<string, any>;
@@ -75,7 +75,17 @@ const VERSION_OUTILS = /^\d{8}_\d{2}$/;
 const CLES_OUTIL = ["slug", "name", "description", "input_parameters", "tags", "is_deprecated"];
 
 /** Les chemins d'outil qu'une correspondance remplit : ses champs, ses constantes et son identité. */
-const cheminsDe = (c: Json): string[] => [...Object.values((c.champs ?? {}) as Record<string, string>), ...Object.keys(c.constantes ?? {}), ...Object.keys(c.identite ?? {})];
+/** Tous les chemins d'outil d'une correspondance : champs, libres, constantes, dates, entiers, préfixes, identité, formes fermées. */
+const cheminsDe = (c: Json): string[] => [
+  ...Object.values((c.champs ?? {}) as Record<string, string>),
+  ...((c.libres ?? []) as string[]),
+  ...Object.keys(c.constantes ?? {}),
+  ...Object.keys(c.dates ?? {}),
+  ...((c.entiers ?? []) as string[]),
+  ...Object.keys(c.prefixes ?? {}),
+  ...Object.keys(c.identite ?? {}),
+  ...Object.keys(FORMES_FERMEES).flatMap((f) => ((c[f] ?? []) as string[])),
+];
 
 /**
  * Les fichiers des outils épinglés suivent la table des gestes. Un fichier par application, à son nom, de la forme fermée ;
@@ -167,6 +177,13 @@ const estLectureDuClone = (outil: string | undefined) => LECTURES_WORKFLOW.some(
  * workflow marqué lit d'abord une application, ou la boîte ou l'agenda du clone (W14 : le rappel et le suivi des
  * rendez-vous, les pièces manquantes).
  */
+/**
+ * Un workflow qu'une routine peut lancer n'appelle aucun geste d'application : seulement des outils du clone. La règle ne lit
+ * pas reserveAuTitulaire : passée sur les workflows qu'une routine reçoit vraiment, elle attrape un changement de celle-ci qui
+ * laisserait filer vers les routines un workflow qui lit ou écrit chez une application.
+ */
+export const routineSansApplication = (g: Graphe): boolean => outilsDe(g).every((o) => o.startsWith("clone_"));
+
 export const marqueDesLisants = (g: Graphe): boolean => {
   const premier = outilsDe(g)[0];
   if (litUneApplication(g) && (g.metadata.parLeTitulaire !== true || gesteDe(premier)?.geste.genre !== "lire")) return false;

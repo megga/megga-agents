@@ -7,7 +7,8 @@ import { configDefaults, defineConfig } from "vitest/config";
 import { FAMILLES, liaisonApplications, workerApplications, type FamilleApplications } from "./commun/familles-applications.ts";
 
 // Les outils épinglés des applications du fournisseur de connexions, un fichier par application (test/outils/, lot S3), que
-// le faux fournisseur liste et exécute : test/outils-epingles.test.ts les contrôle contre la table des gestes.
+// le faux fournisseur liste et exécute : test/outils-epingles.test.ts les contrôle contre la table des gestes. Lus une fois, au
+// chargement de la configuration : sous vitest --watch, relancer vitest après avoir changé un de ces fichiers.
 const OUTILS_EPINGLES = Object.fromEntries(
   readdirSync(new URL("./test/outils/", import.meta.url))
     .filter((f) => f.endsWith(".json"))
