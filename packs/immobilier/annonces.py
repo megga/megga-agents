@@ -21,7 +21,7 @@ import tempfile
 import time
 import unicodedata
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from agno.run import RunContext
@@ -265,6 +265,67 @@ class Services:
     regles: object | None = None  # stockage.Regles
     rappels: object | None = None  # stockage.Rappels
     bonjour: str | None = None  # Config.bonjour : l'heure du mot du matin
+    # Les envois à un tiers retenus dans un tour où une note a été lue (retenir_envoi) : {action: async f(personne,
+    # compte, attente) -> texte}, posés par les outils qui les font (visiteurs.py, reseau.py, transmettre_demande ici),
+    # lancés par confirmer_action au oui.
+    executants: dict = field(default_factory=dict)
+
+
+def tour_de(rc: RunContext) -> str:
+    """Le tour du noyau (metadata["tour"], le même pour les relances du modèle dans un message), sinon celui d'Agno
+    (run_id) : une action préparée ne se confirme pas dans le tour qui l'a préparée."""
+    return str((getattr(rc, "metadata", None) or {}).get("tour") or getattr(rc, "run_id", "") or "")
+
+
+def marquer_notes_lues(s: Services, personne: str, rc: RunContext) -> None:
+    """Note qu'un outil de notes (notes.py) a rendu au modèle, dans ce tour, le texte d'une note ou le nom d'un bien ou d'un
+    client lié : une donnée qui peut venir d'un visiteur. Rangée dans les états (elle tient à un arrêt et au message repris,
+    dont le tour est le même, noyau/tour.py)."""
+    if tour := tour_de(rc):
+        s.etats.ecrire(personne, "notes_lues", {"tour": tour, "quand": time.time()})
+
+
+def notes_lues(s: Services, personne: str, rc: RunContext) -> bool:
+    """Une note a-t-elle été lue dans ce tour ? Alors rien ne part à un tiers sans un oui au message suivant."""
+    tour = tour_de(rc)
+    return bool(tour) and (s.etats.lire(personne, "notes_lues") or {}).get("tour") == tour
+
+
+NOTES_LUES = "une note a été lue dans ce message"
+
+
+def slug_envoi(genre: str, *cible) -> str:
+    """Le slug d'un envoi retenu, propre à son destinataire : deux envois retenus dans le même tour ne se remplacent pas
+    sans bruit (preparer_action refuse le second) ; le même, refait, remplace le premier."""
+    return f"envoi-{genre}-" + hashlib.sha256("|".join(map(str, cible)).encode()).hexdigest()[:6]
+
+
+def retenir_envoi(s: Services, personne: str, rc: RunContext, action: dict, apercu: str) -> str | None:
+    """Un envoi à un tiers (visiteur, contact, partenaire, relais), dans un tour où une note a été lue : préparé
+    (preparer_action) au lieu de partir, et la phrase pour le modèle ; None sinon, l'envoi part comme avant. Le texte d'une
+    note peut venir d'un visiteur (notes_de « visiteur ») : il ne fait jamais partir un message sans le oui du courtier."""
+    if not notes_lues(s, personne, rc):
+        return None
+    preparer_action(s, personne, rc, action)
+    return (f"À confirmer ({action['action']}) : {apercu}. Rien n'est parti : {NOTES_LUES}, et un envoi à quelqu'un d'autre "
+            "attend alors son oui. Redis à qui il part et ce qu'il contient, demande un oui explicite, puis confirmer_action "
+            f"(slug « {action['slug']} ») au message suivant, sans relire de note avant.")
+
+
+def preparer_action(s: Services, personne: str, rc: RunContext, action: dict) -> None:
+    """Range l'action qui attend son oui (confirmer_action, au message suivant). Une seule à la fois : une autre préparée
+    dans le même tour se perdrait sans bruit (le oui ne lance que la dernière), elle est donc refusée ; la même, corrigée,
+    la remplace. Les outils d'un autre fichier (notes.py) préparent ici, pour n'avoir qu'un seul oui."""
+    deja = s.etats.lire(personne, "a_confirmer")
+    if (deja and deja.get("tour") == tour_de(rc) and time.time() - float(deja.get("quand") or 0) <= VALIDITE
+            and (deja.get("action"), deja.get("slug")) != (action.get("action"), action.get("slug"))):
+        raise ValueError(f"une autre action attend déjà son oui ({deja.get('action')}, {deja.get('slug')}) : fais confirmer "
+                         "celle-là d'abord, puis prépare celle-ci au message suivant ; dis-le simplement")
+    s.etats.ecrire(personne, "a_confirmer", {**action, "tour": tour_de(rc), "quand": time.time()})
+    # Un mot de passe dicté pour un accès, que cette action remplace : il ne se lira plus nulle part.
+    avant = ((deja or {}).get("acces") or {})
+    if avant.get("cible") == "personne" and avant.get("motDePasse") and avant["motDePasse"] != (action.get("acces") or {}).get("motDePasse"):
+        acces_mod.masquer_maintenant(s, personne, avant["motDePasse"])
 
 
 def prenom_du_courtier(s: Services) -> str:
@@ -603,8 +664,7 @@ def outils(s: Services) -> list:
             raise ValueError("cette personne n'a pas de compte dans la gestion du site : ces outils ne sont pas pour elle")
         return rc.user_id, compte
 
-    def tour(rc: RunContext) -> str:
-        return str(getattr(rc, "run_id", "") or "")
+    tour = tour_de
 
     async def g(compte: str, methode: str, chemin: str, **options) -> dict:
         try:
@@ -618,18 +678,7 @@ def outils(s: Services) -> list:
         return await g(compte, "GET", f"/annonces/{slug}")
 
     def preparer(personne: str, rc: RunContext, action: dict) -> None:
-        """Range l'action qui attend son oui. Une seule à la fois : une autre préparée dans le même tour se perdrait sans
-        bruit (le oui ne lance que la dernière), elle est donc refusée ; la même, corrigée, la remplace."""
-        deja = s.etats.lire(personne, "a_confirmer")
-        if (deja and deja.get("tour") == tour(rc) and time.time() - float(deja.get("quand") or 0) <= VALIDITE
-                and (deja.get("action"), deja.get("slug")) != (action.get("action"), action.get("slug"))):
-            raise ValueError(f"une autre action attend déjà son oui ({deja.get('action')}, {deja.get('slug')}) : fais confirmer "
-                             "celle-là d'abord, puis prépare celle-ci au message suivant ; dis-le simplement")
-        s.etats.ecrire(personne, "a_confirmer", {**action, "tour": tour(rc), "quand": time.time()})
-        # Un mot de passe dicté pour un accès, que cette action remplace : il ne se lira plus nulle part.
-        avant = ((deja or {}).get("acces") or {})
-        if avant.get("cible") == "personne" and avant.get("motDePasse") and avant["motDePasse"] != (action.get("acces") or {}).get("motDePasse"):
-            acces_mod.masquer_maintenant(s, personne, avant["motDePasse"])
+        preparer_action(s, personne, rc, action)
 
     # Les derniers PDF reçus, posés sur le disque (photos_pdf.PdfRecu) : PDFS_PAR_PERSONNE par personne, PDFS_GARDES en
     # tout, du plus ancien au plus récent servi (deux courtiers ne se chassent plus l'un l'autre). Un PDF qui sort d'ici
@@ -1144,13 +1193,14 @@ def outils(s: Services) -> list:
     async def confirmer_action(slug: str, run_context: RunContext) -> str:
         """Fait l'action préparée (modifier, retirer des photos ou un document, ajouter une vidéo, masquer, afficher, archiver,
         supprimer, réécrire, verrouiller, mot de passe, verrou d'un site, supprimer la recherche d'un client, créer, prolonger
-        ou révoquer l'accès d'une personne aux sites), à son oui
-        explicite, au message suivant celui qui l'a préparée.
+        ou révoquer l'accès d'une personne aux sites, mettre plusieurs notes à la corbeille, un envoi à quelqu'un d'autre
+        retenu parce qu'une note a été lue), à son oui explicite, au message suivant celui qui l'a préparée.
 
         Args:
             slug: l'identifiant de l'annonce de l'action préparée (ou « site », ou le nom d'un site, pour un mot de passe ou
                 le verrou de ses pages ; « recherche-<id> » pour la recherche d'un client ; « acces-nouveau » ou
-                « acces-<accès> » pour l'accès d'une personne aux sites).
+                « acces-<accès> » pour l'accès d'une personne aux sites ; « notes-corbeille » pour plusieurs notes ;
+                celui que l'outil a donné pour un envoi retenu, « envoi-… »).
         """
         personne, compte = qui(run_context)
         attente = s.etats.lire(personne, "a_confirmer")
@@ -1158,6 +1208,10 @@ def outils(s: Services) -> list:
             raise ValueError("aucune action préparée pour celle-ci : prépare-la d'abord")
         if attente.get("tour") == tour(run_context):
             raise ValueError("la personne n'a pas encore répondu : montre ce qui va se faire et attends son oui")
+        executant = s.executants.get(attente.get("action"))
+        if executant is not None and notes_lues(s, personne, run_context):
+            raise ValueError(f"{NOTES_LUES} : l'envoi attend toujours, rien n'est parti. Redemande son oui, et confirme au "
+                             "message suivant, sans relire de note avant")
         s.etats.ecrire(personne, "a_confirmer", None)
         if time.time() - float(attente.get("quand") or 0) > VALIDITE:
             if (attente.get("acces") or {}).get("cible") == "personne":
@@ -1165,6 +1219,13 @@ def outils(s: Services) -> list:
             raise ValueError("cette action a été préparée il y a plus de 15 minutes et n'est plus valable : rien n'est fait. "
                              "Prépare-la de nouveau si la personne le veut toujours, et attends un nouveau oui")
         action = attente["action"]
+        if action == "mettre des notes à la corbeille":
+            from .notes import corbeille_confirmee
+
+            marquer_notes_lues(s, personne, run_context)  # sa réponse cite le début de chaque note
+            return await corbeille_confirmee(s, compte, attente["notes"])
+        if executant is not None:  # un envoi à un tiers retenu (retenir_envoi)
+            return await executant(personne, compte, attente)
         if attente.get("acces"):
             try:
                 return await faire_acces(personne, compte, slug, attente["acces"])
@@ -1731,7 +1792,8 @@ def outils(s: Services) -> list:
 
     def noter_dicte(personne: str, rc: RunContext) -> None:
         try:
-            acces_mod.noter_dicte(s, personne, tour(rc))
+            # Le run d'Agno, pas le tour du noyau (tour_de) : le masquage retrouve le run rangé par son run_id (acces.py).
+            acces_mod.noter_dicte(s, personne, str(getattr(rc, "run_id", "") or ""))
         except Exception as e:
             logging.getLogger("megga").error("dictée d'un mot de passe non notée : %s", type(e).__name__)
 
@@ -2747,6 +2809,17 @@ def outils(s: Services) -> list:
         if numero is None or s.conversations is None:
             return (f"Je ne trouve pas le numéro de {relais} : rien n'est parti. Dis-le franchement, sans promettre de transmission, "
                     f"et propose de le lui écrire directement.")
+        if retenue := retenir_envoi(s, personne, run_context, {"action": "transmettre une demande", "slug": "envoi-relais",
+                                                                "demande": demande}, f"à {relais}, la demande « {demande} »"):
+            return retenue
+        return await envoyer_demande(personne, demande)
+
+    async def envoyer_demande(personne: str, demande: str) -> str:
+        """La demande part au relais : tout de suite, ou au oui (confirmer_action) si une note a été lue dans le tour."""
+        relais = getattr(s.gestion.reglage, "relais", None)
+        numero = await asyncio.to_thread(numero_du_relais, personne)
+        if not relais or numero is None or s.conversations is None:
+            return f"Je ne trouve plus le numéro de {relais or 'la personne réglée'} : rien n'est parti. Dis-le franchement."
         de = prenom_du_courtier(s) if s.personnes.compte(personne) else ""
         agent = getattr(getattr(s.conversations, "conf", None), "nom_agent", "") or "l’assistante"
         texte = f"*Demande transmise par {agent}*\n\n{('De ' + de + ' : ') if de else ''}« {demande} »"
@@ -2760,6 +2833,8 @@ def outils(s: Services) -> list:
         return f"La demande n'a pas pu partir vers {relais}. Dis-le franchement, sans promettre de transmission."
 
     relais_regle = bool(getattr(s.gestion.reglage, "relais", None))
+    if relais_regle:
+        s.executants["transmettre une demande"] = lambda personne, compte, attente: envoyer_demande(personne, attente["demande"])
     return [lister_annonces, voir_annonce, modifier_annonce, preparer_annonce, creer_annonce, reecrire_annonce,
             masquer_annonce, archiver_annonce, supprimer_annonce, confirmer_action, ajouter_photos, ajouter_document,
             retirer_document, couverture_photo, ordonner_photos, retirer_photos, acces_annonce, mot_de_passe_site, porte_site,

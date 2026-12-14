@@ -19,8 +19,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import logging
 import time
+import uuid
 from dataclasses import dataclass, field
 
 from .stockage import message as _message  # le texte d'une erreur, sans données de la base
@@ -54,6 +56,15 @@ def illisible(messages: list[Entrant]) -> bool:
     """Un vrai message, seul, que l'agent ne sait pas ouvrir (une position, un autocollant… quand ils ne vont pas au
     modèle) : la seule fois où NON_LU se dit. Un lot d'événements sans contenu n'appelle aucune réponse."""
     return len(messages) == 1 and messages[0].genre in PIECES
+
+
+def tour_du_message(wamid: str) -> str:
+    """L'identifiant d'un tour (metadata["tour"]) : tiré du message de WhatsApp quand il y en a un, le même quand la boîte
+    durable reprend ce message après un arrêt (reprendre_la_boite, noyau/app.py) ; une action préparée dans ce tour ne s'y
+    confirme donc pas au rejeu. Sans message (un tour par API), un tirage neuf."""
+    if not wamid:
+        return uuid.uuid4().hex
+    return hashlib.sha256(f"wamid:{wamid}".encode()).hexdigest()[:32]
 
 
 def en_echec(sortie) -> bool:
@@ -374,6 +385,7 @@ class Conversations(Envois, Autour):
                         etat: dict | None = None) -> None:
         etat = etat if etat is not None else {"pose": False, "humeur": False, "fini": False, "id": ""}
         parties, bruts, vocal, sourd, images, photos, rang, choisis = [], [], False, False, [], [], 0, 0
+        transcrit = False  # un vocal du tour transcrit : ce que les outils écrivent vient d'un vocal (notes.py, origine)
         pieces = self.conf.pieces_au_modele
         for m in messages:
             if m.choix and await self._choisi(personne, role, m.choix):
@@ -383,6 +395,7 @@ class Conversations(Envois, Autour):
                 texte = await self._ecouter(m.vocal)
                 self._noter_fil(personne, "recu", "vocal", texte)
                 if texte:
+                    transcrit = True
                     parties.append(phrases.TRANSCRIT + texte)
                     bruts.append(texte)
                 else:
@@ -449,7 +462,12 @@ class Conversations(Envois, Autour):
         if sans_cartes is not None:
             sans_cartes.add(personne)
         try:
-            reponse, echec = await self._executer(personne, "\n".join([entendu, *consignes]), role, images, brut=brut or entendu)
+            # Le message que les outils citent (la clé d'une note, notes.py) : le plus petit identifiant du tour, qui ne dépend
+            # pas de l'ordre d'arrivée. Deux webhooks presque simultanés, ou un tour repris de la boîte durable après un ou
+            # deux arrêts, peuvent ranger les messages autrement : le même lot redonne le même identifiant.
+            wamid = min((m.id for m in messages if m.id), default="")
+            reponse, echec = await self._executer(personne, "\n".join([entendu, *consignes]), role, images, brut=brut or entendu,
+                                                  wamid=wamid, vocal=transcrit)
         finally:
             if sans_cartes is not None:
                 sans_cartes.discard(personne)
@@ -495,9 +513,14 @@ class Conversations(Envois, Autour):
             return None
 
     async def _executer(self, personne: str, entendu: str, role: str = "public", images: list | None = None,
-                        brut: str | None = None) -> tuple[str, bool]:
+                        brut: str | None = None, wamid: str = "", vocal: bool = False) -> tuple[str, bool]:
         """Le tour du modèle (mémoire, outils) : (réponse, échec) ; l'excuse du noyau s'il échoue, jamais l'erreur. Une
-        réponse vide ou coupée : un dernier appel, sans outil (M1, M2)."""
+        réponse vide ou coupée : un dernier appel, sans outil (M1, M2).
+
+        Les outils reçoivent dans run_context.metadata le message de WhatsApp traité (`wamid`, « » par API), s'il vient
+        d'un vocal transcrit (`vocal`) et l'identifiant de ce tour (`tour`), le même pour chaque appel du modèle du tour,
+        et le même encore quand le message est repris après un arrêt (tour_du_message).
+        Toujours donnés, même vides : ils l'emportent sur ce qu'Agno garderait de la session (agent < session < appel)."""
         self._entendus[personne] = brut if brut is not None else entendu
         _borner(self._entendus)
         self._roles.setdefault(personne, role)
@@ -506,14 +529,15 @@ class Conversations(Envois, Autour):
         try:
             session = await self._session(personne)
             options = {"images": images} if images else {}
-            sortie = await agent.arun(entendu, user_id=personne, session_id=session, **options)
+            metadata = {"wamid": wamid, "vocal": vocal, "tour": tour_du_message(wamid)}
+            sortie = await agent.arun(entendu, user_id=personne, session_id=session, metadata=metadata, **options)
             if en_echec(sortie):
                 log.error("tour en échec (%s)", self.conf.id)
                 self.noter_journal("tour_echec", detail=str(getattr(sortie, "status", ""))[:60])
                 return self.excuse(role), True
             reponse = getattr(sortie, "content", None) or ""
             if not str(reponse).strip():
-                reponse = await self._conclure(agent, personne, session, phrases.FINIR)
+                reponse = await self._conclure(agent, personne, session, phrases.FINIR, metadata)
                 if not reponse:
                     log.error("réponse vide (%s)", self.conf.id)
                     self.noter_journal("tour_echec", detail="vide")
@@ -521,10 +545,10 @@ class Conversations(Envois, Autour):
             if self.seconde_passe is not None:
                 consigne = await self.seconde_passe(role, personne, str(reponse), debut)
                 if consigne:
-                    relance = await self._conclure(agent, personne, session, f"[{consigne.strip().strip('[]')}]")
+                    relance = await self._conclure(agent, personne, session, f"[{consigne.strip().strip('[]')}]", metadata)
                     reponse = relance or reponse
             if self.conf.reprendre_coupees and phrases.inacheve(reponse):
-                repris = await self._conclure(agent, personne, session, phrases.REPRENDRE)
+                repris = await self._conclure(agent, personne, session, phrases.REPRENDRE, metadata)
                 if repris and not phrases.inacheve(repris):
                     reponse = repris
                 else:
@@ -537,10 +561,11 @@ class Conversations(Envois, Autour):
             self.noter_journal("tour_echec", detail=type(e).__name__)
             return self.excuse(role), True
 
-    async def _conclure(self, agent, personne: str, session: str, consigne: str) -> str:
-        """Un dernier appel, sur une consigne du système : la réponse, ou « » s'il échoue."""
+    async def _conclure(self, agent, personne: str, session: str, consigne: str, metadata: dict | None = None) -> str:
+        """Un dernier appel, sur une consigne du système : la réponse, ou « » s'il échoue. `metadata` : celles du tour."""
         try:
-            sortie = await agent.arun(consigne, user_id=personne, session_id=session)
+            sortie = await agent.arun(consigne, user_id=personne, session_id=session,
+                                      metadata=metadata if metadata is not None else {"wamid": "", "vocal": False, "tour": uuid.uuid4().hex})
             return "" if en_echec(sortie) else str(getattr(sortie, "content", None) or "").strip()
         except Exception as e:
             log.warning("dernier appel en échec (%s) : %s", self.conf.id, _message(e))

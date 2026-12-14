@@ -172,6 +172,12 @@ def outils_du_client(conf, rappels, groupes: tuple[str, ...] | None = None, serv
         from packs.immobilier.annonces import outils as outils_annonces
 
         liste += outils_annonces(services)
+    if "notes" in groupes:
+        if services is None:
+            raise RuntimeError("outils de notes sans gestion du site (Config.gestion et GESTION_CLE)")
+        from packs.immobilier.notes import outils as outils_notes
+
+        liste += outils_notes(services)
     if set(groupes) & {"partenaires", "visiteurs", "vitrine", "accueil", "marche", "travail"}:
         if relations is None:
             raise RuntimeError("outils de partenaires et de visiteurs sans gestion du site (Config.gestion et GESTION_CLE)")
