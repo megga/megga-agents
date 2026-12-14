@@ -59,6 +59,13 @@ export const FAMILLES = {
   reseaux: ["instagram", "linkedin", "facebook", "youtube", "tiktok", "pinterest", "twitter", "reddit"],
   organisation: ["trello", "asana", "jira", "clickup", "todoist", "linear", "monday", "notion", "github"],
 } as const;
+/**
+ * Les outils cochés d'avance à la question 4, ceux de la toile (O4-Outils, T4-Outils) : Julien a fait passer la toile avant
+ * sa décision du 30.11.2026 (« rien de prérempli »), issue #457 du 13.12.2026. Un choix gardé, même vide, n'est jamais rempli
+ * de nouveau.
+ */
+export const OUTILS_DEFAUT: readonly string[] = Object.freeze(["gmail", "googlecalendar", "notion", "stripe"]);
+
 const POUR_VOUS_TOILE = ["gmail", "googlecalendar", "notion", "stripe", "figma", "googledrive", "whatsapp", "instagram", "linkedin", "canva", "dropbox", "trello", "calendly", "zoom", "quickbooks", "docusign"];
 const OUTILS_DES_CORVEES: Record<Corvee, string[]> = {
   repondre_mails: ["gmail", "outlook"],
@@ -76,13 +83,15 @@ const OUTILS_DES_CORVEES: Record<Corvee, string[]> = {
 };
 /**
  * « Pour vous » : les outils des corvées choisies d'abord, un par corvée à tour de rôle (aucune corvée ne perd son premier
- * outil), puis ceux de la toile ; seize au plus.
+ * outil), puis ceux de la toile ; seize au plus, et toujours les outils cochés d'avance : la première vue montre ce qui
+ * partira.
  */
 export function pourVous(corvees: readonly Corvee[]): string[] {
   const tours = Math.max(0, ...corvees.map((c) => OUTILS_DES_CORVEES[c].length));
   const tires: string[] = [];
   for (let i = 0; i < tours; i++) for (const c of corvees) if (OUTILS_DES_CORVEES[c][i]) tires.push(OUTILS_DES_CORVEES[c][i]);
-  return [...new Set([...tires, ...POUR_VOUS_TOILE])].slice(0, 16);
+  let places = 16 - OUTILS_DEFAUT.length;
+  return [...new Set([...tires, ...POUR_VOUS_TOILE])].filter((s) => OUTILS_DEFAUT.includes(s) || places-- > 0);
 }
 
 /** Un nombre écrit avec l'insécable des milliers, le même partout (Safari écrit 1'841 en fr-CH). */
@@ -139,13 +148,6 @@ export const LIMITES = { nom: 40, travail: 2000, autre: 500, exemple: 4000, outi
  */
 export const PRENOM_CLONE = /^[\p{L}][\p{L}\p{M}' -]{0,39}$/u;
 export const prenomNormal = (t: string) => t.normalize("NFC").replace(/[’‘ʼ]/g, "'").trim();
-
-/**
- * Les outils cochés d'avance à la question 4, ceux de la toile (O4-Outils, T4-Outils) : Julien a fait passer la toile avant
- * sa décision du 30.11.2026 (« rien de prérempli »), issue #457 du 13.12.2026. Un choix gardé, même vide, n'est jamais rempli
- * de nouveau.
- */
-export const OUTILS_DEFAUT: readonly string[] = ["gmail", "googlecalendar", "notion", "stripe"];
 
 /** Les réponses de départ : Nilo à l'écran 1, les outils de la toile à l'écran 4, Courts et Selon la personne à l'écran 5, les limites sûres à l'écran 6. */
 export function vides(): Reponses {

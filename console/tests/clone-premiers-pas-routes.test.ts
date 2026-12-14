@@ -107,6 +107,18 @@ describe("l'envoi des réponses (« Créer mon clone »)", () => {
     expect(porte.appels.some((a) => a.chemin === "/profil/avatar")).toBe(false);
   });
 
+  it("n'ajoute pas les outils cochés d'avance à des réponses qui n'en portent pas", async () => {
+    porte.reponses["GET /accueil"] = accueil({ construction: null });
+    porte.reponses["POST /accueil/reponses"] = () => Response.json({ construction: null }, { status: 202 });
+    const sansOutils: Partial<ReturnType<typeof vides>> = vides();
+    delete sansOutils.outils;
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: sansOutils }))).status).toBe(200);
+    expect(porte.appels.find((a) => a.chemin === "/accueil/reponses")!.corps).toMatchObject({ outils: [] });
+    porte.appels.length = 0;
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }))).status).toBe(200);
+    expect(porte.appels.find((a) => a.chemin === "/accueil/reponses")!.corps).toMatchObject({ outils: ["gmail", "googlecalendar", "notion", "stripe"] });
+  });
+
   it("envoie l'avatar avant les réponses, et le refuse s'il manque", async () => {
     porte.reponses["GET /accueil"] = accueil({ construction: null });
     porte.reponses["PUT /profil/avatar"] = () => Response.json({ ok: true });

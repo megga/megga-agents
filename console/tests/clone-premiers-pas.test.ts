@@ -123,7 +123,8 @@ describe("les réponses gardées", () => {
     expect(r.regles).toEqual(["payer"]);
     // Aucun outil coché reste un choix : les outils de la toile ne reviennent pas.
     expect(lireReponses(JSON.stringify({ outils: [] })).outils).toEqual([]);
-    // Un stockage d'avant les outils de la toile, sans le champ : ils sont cochés.
+    // Un stockage sans le champ (d'avant le 30.11.2026, ou retouché) : ils sont cochés. Celui d'un onboarding commencé avant
+    // ce changement porte `outils: []` et reste vide.
     expect(lireReponses(JSON.stringify({ etape: "4" })).outils).toEqual([...OUTILS_DEFAUT]);
     // Les outils de départ sont une copie : cocher n'abîme pas la liste partagée.
     vides().outils.push("slack");
@@ -249,6 +250,14 @@ describe("ce que le navigateur garde", () => {
     expect(p.slice(0, 6)).toEqual(["gmail", "linkedin", "outlook", "instagram", "facebook", "canva"]);
     expect(p).toHaveLength(16);
     expect(new Set(p).size).toBe(16);
+    // Les outils cochés d'avance y sont toujours, même quand les corvées remplissent les seize places.
+    for (const c of [[], ...CORVEES.map((x) => [x]), [...CORVEES], ["repondre_mails", "caler_rdv", "ranger_factures", "formulaires", "suivre_commande", "publier_reseaux"]] as Corvee[][]) {
+      const v = pourVous(c);
+      expect(v.length, c.join()).toBeLessThanOrEqual(16);
+      for (const s of OUTILS_DEFAUT) expect(v, c.join()).toContain(s);
+      // Aucune corvée ne perd son premier outil.
+      for (const x of c) expect(v, x).toContain(pourVous([x])[0]);
+    }
     const toutes = pourVous([...CORVEES]);
     expect(toutes.length).toBeLessThanOrEqual(16);
     expect(toutes).toEqual(expect.arrayContaining(["gmail", "googlecalendar", "quickbooks", "stripe", "googledrive", "typeform", "shopify", "linkedin", "notion"]));
