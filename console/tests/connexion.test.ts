@@ -115,6 +115,8 @@ describe("les erreurs de connexion", () => {
     expect(champ).toContain('autoCorrect="off"');
     expect(champ).toContain('autoCapitalize="none"');
     expect(champ).toMatch(/addEventListener\("submit", masquer, true\)/);
+    expect(champ).toMatch(/addEventListener\("pagehide", masquer\)/);
+    expect(code).toContain('oeilEteint={etape !== "repos"}');
     expect(T.afficherMotDePasse).toBe("Afficher le mot de passe");
   });
 

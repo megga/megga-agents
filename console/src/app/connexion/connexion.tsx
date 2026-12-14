@@ -156,6 +156,7 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
           <ChampMotDePasse
             id="mot-de-passe"
             required
+            oeilEteint={etape !== "repos"}
             autoComplete={inscription ? "new-password" : "current-password"}
             // Les huit points de la toile, à la connexion seulement (la création d'un compte n'a pas de planche).
             placeholder={inscription ? undefined : "••••••••"}

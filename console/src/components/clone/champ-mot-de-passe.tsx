@@ -21,21 +21,28 @@ function IconeOeil() {
  * montre le mot de passe ou le cache à chaque appui (une bascule). La toile n'a que « Afficher le mot de passe » : le nom reste le même, l'état
  * se dit par aria-pressed (pas de « Masquer » inventé). `className` : celui du champ (CHAMP_15 sur la connexion).
  */
-export function ChampMotDePasse({ className = "", ...props }: Omit<React.ComponentProps<"input">, "type">) {
+export function ChampMotDePasse({ className = "", oeilEteint = false, ...props }: Omit<React.ComponentProps<"input">, "type"> & {
+  /** Pendant un envoi : l'œil ne rouvre pas le mot de passe. */
+  oeilEteint?: boolean;
+}) {
   const [visible, setVisible] = useState(false);
   const champ = useRef<HTMLInputElement>(null);
-  // À l'envoi, le champ redevient un mot de passe avant que le navigateur ne le lise : jamais envoyé ni retenu en clair (ni
-  // dans l'historique de saisie, ni par le gestionnaire de mots de passe, ni au retour arrière). Le type est changé à la main,
-  // tout de suite, puis l'état suit.
+  // À l'envoi, et quand la page part (un lien, un fournisseur), le champ redevient un mot de passe : il ne reste pas lisible
+  // à l'écran, ni au retour arrière depuis le cache du navigateur. Ce n'est pas ce qui l'écarte de l'historique de saisie :
+  // les navigateurs traitent toujours comme un mot de passe un champ qui l'a été. Le type est changé à la main, tout de suite,
+  // puis l'état suit.
   useEffect(() => {
     const formulaire = champ.current?.form;
-    if (!formulaire) return;
     const masquer = () => {
       if (champ.current) champ.current.type = "password";
       setVisible(false);
     };
-    formulaire.addEventListener("submit", masquer, true);
-    return () => formulaire.removeEventListener("submit", masquer, true);
+    formulaire?.addEventListener("submit", masquer, true);
+    window.addEventListener("pagehide", masquer);
+    return () => {
+      formulaire?.removeEventListener("submit", masquer, true);
+      window.removeEventListener("pagehide", masquer);
+    };
   }, []);
   return (
     <span className="relative block">
@@ -54,8 +61,9 @@ export function ChampMotDePasse({ className = "", ...props }: Omit<React.Compone
         type="button"
         aria-label={T.afficherMotDePasse}
         aria-pressed={visible}
+        disabled={oeilEteint}
         onClick={() => setVisible((v) => !v)}
-        className="absolute top-1/2 right-1.5 grid size-9 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-muted-ink hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-ink"
+        className="absolute top-1/2 right-1.5 grid size-9 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-muted-ink enabled:hover:text-ink disabled:cursor-default disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-ink"
       >
         <IconeOeil />
       </button>
