@@ -20,7 +20,9 @@ import { identifiantSupportDe } from "@/lib/clone-support";
 import { utilisationDe } from "@/lib/clone-utilisation";
 import { contactSecurite } from "@/lib/courriel";
 import { aUnMotDePasse, comptesLiesDe, estFournisseur, NOM_FOURNISSEUR } from "@/lib/fournisseurs";
+import { origineEspace } from "@/lib/hotes";
 import { navigateurDe } from "@/lib/navigateur";
+import { vueClone } from "@/lib/parrainage";
 import { TC } from "@/lib/textes-clone";
 import { EcranAide } from "../aide/ecran";
 import { EcranAutonomie } from "../autonomie/ecran";
@@ -138,11 +140,16 @@ export async function sectionReglages(e: Titulaire, section: string, page: strin
         if (!lu || lu.etat === "sans") await relire();
         redirect("/clone/reglages/forfait");
       }
-      const [p, facteurs] = await Promise.all([paiementDuClone(e.lien.titulaire), facteursDe(db, e.utilisateur)]);
+      const [p, facteurs, parrainage] = await Promise.all([
+        paiementDuClone(e.lien.titulaire),
+        facteursDe(db, e.utilisateur),
+        // Le parrainage (la toile le met ici) : une panne ou une lenteur le tait, le forfait reste.
+        borne(3_000, () => auClone<unknown>(e.lien.titulaire, "/parrainage").then(vueClone), null),
+      ]);
       // Paiement coupé : rien à payer, la section n'existe pas (reglages/contenu.tsx la retire du menu).
       if (sansForfait(p)) notFound();
       // ?acheter=1 : la fenêtre d'achat ouverte d'emblée (l'avis de l'argent de la conversation, « Acheter des crédits »).
-      return { contenu: p ? <EcranForfait initial={p} facteurs={facteurs} acheterDAbord={un(r.acheter) === "1"} /> : <Panne /> };
+      return { contenu: p ? <EcranForfait initial={p} facteurs={facteurs} acheterDAbord={un(r.acheter) === "1"} parrainage={parrainage} origine={origineEspace()} /> : <Panne /> };
     }
     case "aide":
       return { contenu: <EcranAide identifiant={await identifiantSupportDe(db, e.utilisateur)} contact={contactSecurite()} /> };
