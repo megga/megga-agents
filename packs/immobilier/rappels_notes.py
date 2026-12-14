@@ -141,9 +141,11 @@ class RappelsNotes:
         r = await self.s.gestion.appel(compte, "GET", "/notes", params={"depuis": str(rev or 0)})
         notes, nouvelle = r.get("notes") or [], int(r.get("rev") or 0)
         tout = rev is None
-        # Une note effacée pour de bon avance la rev sans laisser de note (la rev rendue dépasse celles des notes rendues),
-        # une base remise à zéro la fait reculer : tout se relit.
-        if not tout and (nouvelle < rev or nouvelle > max((int(n.get("rev") or 0) for n in notes), default=rev)):
+        # Une note effacée pour de bon avance la rev sans laisser de note (la rev rendue dépasse celles des notes et des
+        # groupes rendus), une base remise à zéro la fait reculer : tout se relit. Un groupe renommé, plié ou défait avance
+        # la rev avec sa seule ligne (contrat des groupes) : sa rev compte, sinon chaque changement de groupe relirait tout.
+        lignes = [*notes, *(r.get("groupes") or [])]
+        if not tout and (nouvelle < rev or nouvelle > max((int(x.get("rev") or 0) for x in lignes), default=rev)):
             r = await self.s.gestion.appel(compte, "GET", "/notes", params={"depuis": "0"})
             notes, nouvelle, tout = r.get("notes") or [], int(r.get("rev") or 0), True
         self._ranger(compte, notes, tout)

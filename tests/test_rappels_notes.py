@@ -148,6 +148,27 @@ def test_une_note_effacee_pour_de_bon_fait_tout_relire(monde):
     assert [a[3]["depuis"] for a in monde.lus()][-1] == "0"
 
 
+def test_un_groupe_change_seul_ne_fait_pas_tout_relire(monde):
+    monde.gestion.grouper("Affaires", [N1, N2], gid="g0000000000b1")
+    t = time.time()
+    run(monde.r.echeance(t))
+    # Renommé ou plié dans la gestion : la séquence avance avec la seule ligne du groupe, aucune note ne revient.
+    monde.gestion.seq += 1
+    monde.gestion.groupes["g0000000000b1"].update(nom="Affaires 2027", rev=monde.gestion.seq)
+    monde.r.signaler()
+    run(monde.r.echeance(t + 5))
+    assert [a[3]["depuis"] for a in monde.lus()] == ["0", str(monde.gestion.seq - 1)]
+    assert monde.r._rev["greg@agence.ch"] == monde.gestion.seq
+    # Défait avec sa dernière note sortie : la note et le groupe reviennent à la même rev, rien ne se relit non plus.
+    monde.gestion.notes[N1]["groupe"] = monde.gestion.notes[N2]["groupe"] = None
+    monde.gestion.avancer(N1)
+    monde.gestion.notes[N2]["rev"] = monde.gestion.seq
+    monde.gestion.vider({"g0000000000b1"})
+    monde.r.signaler()
+    run(monde.r.echeance(t + 10))
+    assert "0" not in [a[3]["depuis"] for a in monde.lus()][1:]
+
+
 def test_la_gestion_en_panne_ou_sans_notes_ne_bloque_rien(monde):
     monde.gestion.force[("GET", "/notes")] = (0, "")
     monde.rappel()
