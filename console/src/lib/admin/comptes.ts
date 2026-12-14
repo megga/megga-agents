@@ -1,14 +1,16 @@
 import type { Base } from "@/lib/donnees/base";
 import { lister, Refus, type Agent } from "@/lib/agents";
-import { auth } from "@/lib/auth";
+import { auth, effacerCompteEnAttente } from "@/lib/auth";
 import { peut, peutRetirerDoubleAuthentification, peutSuspendre, voitClient, type Acces } from "./acces";
 import type { Jours } from "./atelier";
 import { estObjet } from "./champs";
 import { enCours, listerMembres, membreEnCours } from "./membres";
 import { TA } from "./textes";
 import { jourZurich, joursZurich, messagesDepuis, messagesParJour } from "./usage";
-import { cloneDe, revoquerClone } from "@/lib/clone";
+import { cloneDe, effacerALaPorte, RefusPorte, revoquerClone } from "@/lib/clone";
+import { refusDeLOptionB } from "@/lib/donnees/recopie";
 import { exigerRecopie } from "./recopie";
+import { TCA } from "./textes-clones";
 
 // Les comptes de la console (la table user de Better Auth et leurs agents), leur fiche, les totaux de la vue d'ensemble ;
 // suspendre, réactiver, déconnecter partout. Le bannissement est celui de l'extension admin de Better Auth (auth.ts), ses routes
@@ -238,6 +240,8 @@ export async function gestesDuClone(b: Base, a: Acces, titulaire: string, mainte
   sessions: number;
   deuxFacteurs: boolean;
   main: boolean;
+  /** Supprimer le compte (peutSupprimer). */
+  supprimer: boolean;
 } | null> {
   const l = await b.un<{ utilisateur: string }>("SELECT utilisateur FROM clone_compte WHERE titulaire = ?", titulaire);
   if (!l) return null;
@@ -246,9 +250,81 @@ export async function gestesDuClone(b: Base, a: Acces, titulaire: string, mainte
   if (!u) return null;
   const main = await peutAgirSur(b, a, id, maintenant);
   const deuxFacteurs = !!u.twoFactorEnabled && (await peutRetirerDoubleSur(b, a, id, maintenant));
-  if (!main && !deuxFacteurs) return null;
+  const supprimer = main && (await peutSupprimer(b, a, id, maintenant));
+  if (!main && !deuxFacteurs && !supprimer) return null;
   const n = await b.un<{ n: unknown }>('SELECT COUNT(*) AS n FROM session WHERE "userId" = ? AND "expiresAt" > ?', id, maintenant.toISOString());
-  return { id, nom: titulaire, suspendu: !!u.banned, sessions: Number(n?.n ?? 0), deuxFacteurs, main };
+  return { id, nom: titulaire, suspendu: !!u.banned, sessions: Number(n?.n ?? 0), deuxFacteurs, main, supprimer };
+}
+
+/**
+ * Peut-il supprimer ce compte ? La main du membre (peutAgirSur), et un compte de client seulement : jamais un compte qui a une
+ * ligne dans l'équipe (admin_membre), même un accès échu. Pour le geste et l'écran.
+ */
+export async function peutSupprimer(b: Base, a: Acces, id: string, maintenant = new Date()): Promise<boolean> {
+  if (await b.un("SELECT 1 AS n FROM admin_membre WHERE utilisateur = ?", id)) return false;
+  return peutAgirSur(b, a, id, maintenant);
+}
+
+/**
+ * Le compte sans clone d'une adresse (déjà en minuscules, courrielCherche de lib/clone-support.ts) : une inscription qui n'a
+ * pas abouti, sans lien à un clone, sans ligne dans l'équipe ni agent (un agent marque le compte d'une entreprise). Sinon null.
+ */
+export async function compteSansClone(b: Base, courriel: string): Promise<string | null> {
+  const l = await b.un<{ id: string }>(
+    `SELECT u.id FROM "user" u WHERE u.email = ?
+       AND NOT EXISTS (SELECT 1 FROM clone_compte c WHERE c.utilisateur = u.id)
+       AND NOT EXISTS (SELECT 1 FROM admin_membre m WHERE m.utilisateur = u.id)
+       AND NOT EXISTS (SELECT 1 FROM agent a WHERE a.utilisateur = u.id)`,
+    courriel,
+  );
+  return l?.id ?? null;
+}
+
+/**
+ * Supprimer le compte d'un client par l'équipe, pour qu'il se réinscrive avec la même adresse : la main d'abord (403), puis
+ * son clone à la porte s'il en a un, puis tout le compte par la suppression partagée (effacerCompteEnAttente : l'accès chez
+ * Apple coupé, le registre d'effacements, la transaction, la recopie confirmée). Comme la route du titulaire
+ * (api/clone/effacer) : seule la porte qui ne connaît plus ce titulaire laisse continuer, toute autre panne rend 503 et rien
+ * n'est supprimé ici ; une panne de l'option B, 503. Rejouable : après une panne à mi-chemin, le lien au clone est encore là,
+ * la porte répond « titulaire introuvable », et le second appel finit le travail.
+ */
+async function supprimerLeCompte(b: Base, a: Acces, id: string, titulaire: string | null, maintenant: Date): Promise<void> {
+  if (!(await peutSupprimer(b, a, id, maintenant))) throw new Refus(403, TA.suppressionInterdite);
+  if (titulaire) {
+    try {
+      await effacerALaPorte(titulaire);
+    } catch (e) {
+      if (!(e instanceof RefusPorte && e.statut === 404 && e.message === "titulaire introuvable")) {
+        console.error("suppression d'un compte par l'équipe, porte :", e instanceof RefusPorte ? e.statut : "panne");
+        throw new Refus(503, TCA.porteMuette);
+      }
+    }
+  }
+  try {
+    await effacerCompteEnAttente(b, id);
+  } catch (e) {
+    if (!refusDeLOptionB(e)) throw e;
+    console.error("suppression d'un compte par l'équipe :", e instanceof Error ? e.name : "panne");
+    throw new Refus(503, TA.erreurInterne);
+  }
+}
+
+/** Le compte lié à ce titulaire (clone_compte) ; aucun, 404. */
+export async function supprimerCompteDuClone(b: Base, a: Acces, titulaire: string, maintenant = new Date()): Promise<void> {
+  const l = await b.un<{ utilisateur: string }>("SELECT utilisateur FROM clone_compte WHERE titulaire = ?", titulaire);
+  if (!l || !(await b.un('SELECT 1 AS n FROM "user" WHERE id = ?', l.utilisateur))) throw new Refus(404, TA.compteInconnu);
+  await supprimerLeCompte(b, a, l.utilisateur, titulaire, maintenant);
+}
+
+/**
+ * Le compte sans clone de cette adresse (compteSansClone) : aucun compte, 404 ; un compte lié à un clone, de l'équipe ou d'une
+ * entreprise, 403 (le premier se supprime depuis la fiche de son clone).
+ */
+export async function supprimerCompteSansClone(b: Base, a: Acces, courriel: string, maintenant = new Date()): Promise<void> {
+  const u = await b.un<{ id: string }>('SELECT id FROM "user" WHERE email = ?', courriel);
+  if (!u) throw new Refus(404, TA.compteInconnu);
+  if ((await compteSansClone(b, courriel)) !== u.id) throw new Refus(403, TA.suppressionInterdite);
+  await supprimerLeCompte(b, a, u.id, null, maintenant);
 }
 
 /** Le compte visé : inconnu, 404 ; hors de la main du membre, 403. */
