@@ -38,10 +38,10 @@ import {
 import { instantEnMots, jourEnMots, quandEnMots, type Routine, routinesVues } from "@/lib/clone-routines";
 import { specialiste } from "@/lib/clone-specialistes";
 import { type Carte, causeEnMots, estMail, type LigneJournal, phrase, serviceDe } from "@/lib/clone-validation";
+import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { useAgents, VisageAgent } from "./agents";
 import { apercuDocument } from "./apercu-document";
-import { enteteCompte } from "./compte-onglet";
 import { IconeClone } from "./icones";
 import { SECTIONS } from "./sections-reglages";
 import { ICONES_SPECIALISTES } from "./icones-specialistes";
@@ -104,9 +104,15 @@ type Donnees = {
 /** Une lecture qui ne retient pas les autres plus d'une seconde et demie : passé ce temps, elle compte comme une panne. */
 const borne = (p: Promise<unknown>): Promise<unknown> => Promise.race([p, new Promise<null>((f) => setTimeout(() => f(null), 1_500))]);
 
-async function lireDonnees(): Promise<Donnees> {
+/**
+ * Les lectures portent le compte que la recherche montre, donné par la coquille : l'en-tête retenu pour l'onglet n'est posé
+ * qu'après les effets de la recherche quand le compte change, et la route refuserait la lecture.
+ */
+const entete = (compte: string): Record<string, string> => ({ [ENTETE_COMPTE]: compte });
+
+async function lireDonnees(compte: string): Promise<Donnees> {
   const lire = async (u: string): Promise<unknown> => {
-    const r = await fetch(u, { cache: "no-store", headers: enteteCompte() }).catch(() => null);
+    const r = await fetch(u, { cache: "no-store", headers: entete(compte) }).catch(() => null);
     return r?.ok ? r.json().catch(() => null) : null;
   };
   // Les comptes branchés disent le service d'un mail ou d'un événement, comme dans les deux écrans ; une panne les tait.
@@ -155,9 +161,13 @@ type Conversation = { messages: LigneMessage[]; documents: LigneDocument[] } | n
  * et seulement pour une recherche d'au moins deux lettres : la plus lourde des lectures ne retient pas les autres sections,
  * et une recherche d'une lettre ne fait pas déchiffrer cinquante messages.
  */
-async function lireConversation(): Promise<Conversation> {
-  const r = await fetch("/api/clone/conversation", { cache: "no-store", headers: enteteCompte() }).catch(() => null);
-  const j: unknown = r?.ok ? await r.json().catch(() => null) : null;
+async function lireConversation(compte: string): Promise<Conversation> {
+  const lire = async (): Promise<unknown> => {
+    const r = await fetch("/api/clone/conversation", { cache: "no-store", headers: entete(compte) }).catch(() => null);
+    return r?.ok ? r.json().catch(() => null) : null;
+  };
+  // Bornée à cinq secondes : passé ce temps, elle compte comme une panne et « Aucun résultat » peut se dire.
+  const j = await Promise.race([lire(), new Promise<null>((f) => setTimeout(() => f(null), 5_000))]);
   const e = (j as { echanges?: unknown } | null)?.echanges;
   return Array.isArray(e) ? lignesConversation(e) : null;
 }
@@ -307,11 +317,14 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
   const [ouverteVue, setOuverteVue] = useState(false);
   // À valider, « Fait » et « Prévu », lus une fois par ouverture, à la première recherche ; une réponse arrivée après une
   // autre ouverture est oubliée.
-  const [donnees, setDonnees] = useState<Donnees | null>(null);
+  // Chaque lecture est rangée avec le numéro de l'ouverture (ou du compte) qui l'a demandée : une autre ouverture ne la voit pas.
+  const [lu, setDonnees] = useState<{ n: number; d: Donnees } | null>(null);
   // La conversation, lue à la première recherche d'au moins deux lettres de chaque ouverture ; undefined : pas encore lue.
-  const [conversation, setConversation] = useState<Conversation | undefined>(undefined);
+  const [luConversation, setConversation] = useState<{ n: number; c: Conversation } | undefined>(undefined);
   const conversationLue = useRef(0);
   const [ouvertures, setOuvertures] = useState(0);
+  const donnees = ouverte && lu?.n === ouvertures ? lu.d : null;
+  const conversation = ouverte && luConversation?.n === ouvertures ? luConversation.c : undefined;
   const lue = useRef(0);
   const courante = useRef(0);
   if (ouverte !== ouverteVue) {
@@ -336,6 +349,10 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
     setCompteVu(compte);
     setDonnees(null);
     setConversation(undefined);
+    setQ("");
+    setActif(null);
+    setVoir("");
+    setRecentes(lireRecentes(stockage(), cleRecentes(compte)));
     setOuvertures((x) => x + 1);
   }
 
@@ -361,19 +378,19 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
     if (!ouverte || !chercher || lue.current === ouvertures) return;
     lue.current = ouvertures;
     const n = ouvertures;
-    void lireDonnees().then((d) => {
-      if (courante.current === n) setDonnees(d);
+    void lireDonnees(compte).then((d) => {
+      if (courante.current === n) setDonnees({ n, d });
     });
-  }, [ouverte, chercher, ouvertures]);
+  }, [ouverte, chercher, ouvertures, compte]);
   const longue = chercher && !estCourte(mots);
   useEffect(() => {
     if (!ouverte || !longue || conversationLue.current === ouvertures) return;
     conversationLue.current = ouvertures;
     const n = ouvertures;
-    void lireConversation().then((c) => {
-      if (courante.current === n) setConversation(c);
+    void lireConversation(compte).then((c) => {
+      if (courante.current === n) setConversation({ n, c });
     });
-  }, [ouverte, longue, ouvertures]);
+  }, [ouverte, longue, ouvertures, compte]);
 
   const sections = useMemo<Section[]>(() => {
     const out: Section[] = [];
