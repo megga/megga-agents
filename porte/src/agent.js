@@ -533,7 +533,7 @@ export class Conteneur extends DurableObject {
       const transmise = new Request(url, requete);
       transmise.headers.delete("host");
       const reponse = await this.ctx.container.getTcpPort(this.constructor.port).fetch(transmise);
-      await this.apres(url.pathname);
+      await this.apres(url.pathname, reponse.status);
       return reponse;
     } catch (e) {
       await this.noterAlerte("transmission", e);
@@ -1451,9 +1451,10 @@ class AgentClient extends Conteneur {
     if (restants) throw new Error(`${restants} webhook(s) gardé(s) pas encore rejoué(s)`);
   }
 
-  // Un message, ou le rappel d'une note changé dans la gestion (/site/notes) : les rappels se vérifient sous peu.
-  async apres(chemin) {
-    if (chemin === "/whatsapp" || chemin === "/site/notes") await this.verifierBientot();
+  // Un message, ou le rappel d'une note changé dans la gestion (/site/notes), reçus par le conteneur (sous 400) : les
+  // rappels se vérifient sous peu.
+  async apres(chemin, statut) {
+    if ((chemin === "/whatsapp" || chemin === "/site/notes") && statut < 400) await this.verifierBientot();
   }
 
   /** La veille : une alarme est toujours posée, au plus tard dans 4 minutes (VEILLE_MS). */

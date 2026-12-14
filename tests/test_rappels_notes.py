@@ -224,15 +224,88 @@ def test_deux_conteneurs_qui_se_chevauchent_n_envoient_qu_une_fois(tmp_path):
     assert exp.envois == [("texte", GREG, LIBRE)] and gestion.notes[N1]["rappel"]["etat"] == "envoye"
 
 
-def test_un_envoi_en_echec_est_marque_en_echec_et_ne_repart_pas(monde):
+def test_une_panne_d_envoi_rend_la_reservation_et_retente_dans_5_minutes(monde):
     monde.fenetre()
     le = monde.rappel()
     monde.exp.panne = True
-    run(monde.r.echeance(time.time()))
-    assert monde.puts()[-1] == {"etat": "en_echec", "si": le}
+    t = time.time()
+    assert run(monde.r.echeance(t)) == pytest.approx(t + 300)
+    assert monde.puts() == [{"reserver": True, "si": le}, {"quand": le, "si": le}]
+    assert monde.gestion.notes[N1]["rappel"] == {"le": le, "fait_le": None, "etat": "programme"}
     monde.exp.panne = False
-    run(monde.r.echeance(time.time() + 1))
-    assert monde.exp.envois == []
+    monde.r.signaler()  # la gestion signale la réservation rendue : relu, mais pas renvoyé avant 5 minutes
+    run(monde.r.echeance(t + 60))
+    assert monde.exp.envois == [] and len(monde.puts()) == 2
+    run(monde.r.echeance(t + 301))
+    assert monde.exp.envois == [("texte", GREG, LIBRE)] and monde.gestion.notes[N1]["rappel"]["etat"] == "envoye"
+
+
+def test_un_jour_d_echecs_d_envoi_le_rappel_passe_en_echec(monde):
+    monde.fenetre()
+    le = monde.rappel()
+    monde.exp.panne = True
+    t = time.time()
+    run(monde.r.echeance(t))
+    run(monde.r.echeance(t + 86_400))
+    assert monde.puts()[-2:] == [{"reserver": True, "si": le}, {"etat": "en_echec", "si": le}]
+    monde.exp.panne = False
+    run(monde.r.echeance(t + 86_401 + 300))
+    assert monde.exp.envois == [] and monde.gestion.notes[N1]["rappel"]["etat"] == "en_echec"
+
+
+def test_une_reservation_qui_ne_se_rend_pas_passe_en_echec_apres_10_minutes(monde):
+    monde.fenetre()
+    le = monde.rappel()
+    monde.exp.panne = True
+    monde.gestion.muette = lambda methode, chemin, corps: methode == "PUT" and "quand" in (corps or {})
+    t = time.time()
+    run(monde.r.echeance(t))
+    assert monde.gestion.notes[N1]["rappel"]["fait_le"]  # réservé, sans état
+    monde.gestion.muette, monde.exp.panne = None, False
+    run(monde.r.echeance(t + 301))  # relue : la réservation restée sans état n'est pas renvoyée
+    run(monde.r.echeance(t + 601))
+    assert monde.exp.envois == [] and monde.puts()[-1] == {"etat": "en_echec", "si": le}
+
+
+def test_une_panne_en_gardant_ou_en_retenant_n_arrete_pas_le_passage(monde):
+    def panne(*a, **k):
+        raise RuntimeError("base")
+
+    monde.exp.refuses.add("fsp_agent_greg_rappel")
+    le = monde.rappel()
+    monde.differes.garder = panne
+    run(monde.r.echeance(time.time()))  # ne lève pas
+    assert monde.puts()[-1] == {"etat": "en_echec", "si": le}
+    monde.exp.refuses.clear()
+    monde.fenetre()
+    le = monde.rappel(N2)
+    monde.r.signaler()
+    monde.etats.ecrire = panne
+    run(monde.r.echeance(time.time() + 1))  # ne lève pas
+    assert monde.puts(N2)[-1] == {"etat": "envoye", "si": le}
+
+
+def test_un_rappel_echu_depuis_plus_d_un_jour_ne_part_pas(monde):
+    monde.fenetre()
+    vieux = monde.rappel(avance=-86_400 - 120)  # un conteneur neuf, après une longue panne
+    recent = monde.rappel(N2, avance=-86_400 + 3600)
+    run(monde.r.echeance(time.time()))
+    assert monde.puts(N1) == [{"reserver": True, "si": vieux}, {"etat": "en_echec", "si": vieux}]
+    assert monde.puts(N2)[-1] == {"etat": "envoye", "si": recent}
+    assert monde.exp.envois == [("texte", GREG, nettoyer("Rappel, comme tu me l'avais demandé : Propriétaire pressé, rappeler mardi."))]
+
+
+def test_le_texte_d_une_note_de_visiteur_reste_hors_du_contexte(monde):
+    monde.fenetre()
+    monde.gestion.notes[N1]["auteur"] = "visiteur"
+    monde.rappel()
+    run(monde.r.echeance(time.time()))
+    assert monde.exp.envois == [("texte", GREG, LIBRE)]
+    ctx = run(monde.r.contexte(GREG))
+    assert f"note {N1}." in ctx and "notaire" not in ctx
+    assert monde.etats.lire(GREG, CLE)[-1]["auteur"] == "visiteur"
+    # Ni le noyau : ses envois retenus (rendus au Contexte) n'ont pas le texte du rappel.
+    assert "notaire" not in run(monde.c._envois_de_soi(GREG))
 
 
 def test_l_etat_ecrit_apres_une_gestion_muette_est_retente(monde):
@@ -368,6 +441,15 @@ def test_deux_numeros_sur_le_compte_de_greg_le_rappel_va_au_telephone_du_courtie
     m.rappel()
     run(m.r.echeance(time.time()))
     assert m.exp.envois == [("texte", GREG, LIBRE)]
+
+
+def test_deux_numeros_aucun_au_telephone_du_courtier_personne_ne_recoit_le_rappel(tmp_path, caplog):
+    m = Monde(f"sqlite:///{tmp_path}/a.db", gestionnaires={JULIEN: "greg@agence.ch", "+41790000008": "greg@agence.ch"})
+    m.contacts.noter(JULIEN, time.time() - 60)
+    le = m.rappel()
+    run(m.r.echeance(time.time()))
+    assert m.exp.envois == [] and m.puts() == [{"reserver": True, "si": le}, {"etat": "en_echec", "si": le}]
+    assert "personne ne les reçoit" in caplog.text and "4179" not in caplog.text and "notaire" not in caplog.text
 
 
 def test_les_relations_branchent_l_echeance_le_contexte_et_les_outils(tmp_path):

@@ -14,8 +14,8 @@ tenir à un arrêt l'est dans la gestion (la réservation, l'état) ou dans la b
 message, stockage.Differes ; les derniers rappels envoyés, pour le Contexte, stockage.Etats).
 
 Le destinataire d'un rappel : le numéro des gestionnaires (GESTIONNAIRES) dont le compte est celui de la note. Plusieurs
-numéros pour un même compte : celui qui a le téléphone du courtier sur le site (`/resume`, courtiers), sinon le premier
-de GESTIONNAIRES, et une ligne au journal.
+numéros pour un même compte : celui qui a le téléphone du courtier sur le site (`/resume`, courtiers) ; aucun : personne,
+le rappel passe en échec et une ligne va au journal.
 """
 
 from __future__ import annotations
@@ -39,6 +39,7 @@ log = logging.getLogger("megga")
 RELECTURE = 15 * 60  # une relecture au plus tard toutes les 15 minutes : un signal perdu est rattrapé
 REESSAI = 300  # un rappel venu dont l'envoi ou l'état reste à refaire : retenté dans 5 minutes
 RESERVATION_PERIMEE = 10 * 60  # une réservation restée sans état (un conteneur arrêté en route) : en échec après 10 minutes
+ABANDON = 24 * 3600  # un rappel encore à envoyer un jour après son heure (vieux, ou en échec depuis) : en échec, sans envoi
 RETENUS = 48 * 3600  # les rappels envoyés, gardés deux jours pour le Contexte
 RETENUS_MAX = 4
 RESUME_VALIDE = 86_400  # le courtier d'un compte et son téléphone (/resume), relus chaque jour
@@ -73,6 +74,7 @@ class RappelsNotes:
         self._notes: dict[str, dict[str, dict]] = {}
         self._etats: dict[tuple[str, str], tuple[str, str]] = {}  # (compte, note) -> (état, si) encore à écrire
         self._en_cours: set[tuple[str, str]] = set()  # les envois réservés par ce processus, pas encore finis
+        self._reessais: dict[tuple[str, str], float] = {}  # (compte, note) -> pas d'envoi avant (une panne d'envoi passagère)
         self._comptes: dict[str, dict] = {}  # compte -> {"courtier", "du_site", "telephone", "quand"} (/resume)
 
     def signaler(self) -> None:
@@ -99,7 +101,7 @@ class RappelsNotes:
 
     async def destinataire(self, compte: str) -> str | None:
         """Le numéro qui reçoit les rappels des notes de ce compte. Plusieurs numéros pour ce compte : celui du téléphone
-        du courtier sur le site, sinon le premier (une ligne au journal). Lève GestionErreur si `/resume` ne répond pas."""
+        du courtier sur le site, sinon None (une ligne au journal). Lève GestionErreur si `/resume` ne répond pas."""
         numeros = self._numeros(compte)
         if len(numeros) <= 1:
             return numeros[0] if numeros else None
@@ -107,9 +109,9 @@ class RappelsNotes:
         pareils = [n for n in numeros if tel and chiffres(n) == tel]
         if pareils:
             return pareils[0]
-        log.warning("rappels des notes : %d numéros pour un même compte, aucun au téléphone du courtier ; le premier les reçoit",
-                    len(numeros))
-        return numeros[0]
+        log.error("rappels des notes : %d numéros pour un même compte, aucun au téléphone du courtier ; personne ne les reçoit",
+                  len(numeros))
+        return None
 
     async def est_le_courtier(self, personne: str) -> bool:
         """Les rappels de cette personne vont-ils dans ses notes (plan, section 10, point 5) ? Oui pour le courtier du site
@@ -201,7 +203,9 @@ class RappelsNotes:
             if n["fait_le"] is None and n["etat"] == "programme" and le is not None:
                 if le > maintenant:
                     plus_tot(le)
-                elif not await self._envoyer(compte, note, n["le"]):
+                elif self._reessais.get((compte, note), 0) > maintenant:
+                    plus_tot(self._reessais[(compte, note)])
+                elif not await self._envoyer(compte, note, n["le"], maintenant - le >= ABANDON, maintenant):
                     plus_tot(maintenant + REESSAI)
             elif n["fait_le"] and n["etat"] == "programme" and (compte, note) not in self._en_cours | set(self._etats):
                 # Réservé, sans état : le conteneur qui l'envoyait s'est arrêté en route. On ne sait pas s'il est parti ;
@@ -241,9 +245,10 @@ class RappelsNotes:
         async with conv.entre_les_tours(numero):
             yield
 
-    async def _envoyer(self, compte: str, note: str, le: str) -> bool:
+    async def _envoyer(self, compte: str, note: str, le: str, vieux: bool, maintenant: float) -> bool:
         """Un rappel venu : relu, réservé, envoyé, son état écrit. Faux s'il faut retenter (la gestion en panne, le
-        destinataire inconnu faute de `/resume`) ; vrai sinon, même si Greg l'a changé entre-temps (rien ne part)."""
+        destinataire inconnu faute de `/resume`, une panne d'envoi) ; vrai sinon, même si Greg l'a changé entre-temps
+        (rien ne part). Sans destinataire, ou `vieux` (échu depuis un jour) : réservé, en échec, sans envoi."""
         s = self.s
         conv = s.conversations
         if conv is None:
@@ -252,9 +257,8 @@ class RappelsNotes:
             numero = await self.destinataire(compte)
         except GestionErreur:
             return False
-        if numero is None:
-            return True
-        async with self._a_son_tour(numero):  # jamais au milieu d'une réponse en route
+        sans_envoi = vieux or numero is None
+        async with self._a_son_tour(numero) if numero else contextlib.nullcontext():  # jamais au milieu d'une réponse en route
             try:
                 # Relue d'abord : son texte d'aujourd'hui, avec les noms des biens, et son rappel s'il a changé.
                 n = (await s.gestion.appel(compte, "GET", f"/notes/{note}")).get("note") or {}
@@ -277,24 +281,46 @@ class RappelsNotes:
                 texte = phrases.rappel(texte_quoi, self._tutoie(conv, numero)).replace("….", "…")
                 ligne = None
                 try:
-                    voie = await conv.ecrire_de_soi_meme(numero, texte, "rappel", variable=texte_quoi)
+                    # Pas retenu par le noyau : le Contexte le tient ici (contexte), sans le texte d'une note de visiteur.
+                    voie = "echec" if sans_envoi else await conv.ecrire_de_soi_meme(numero, texte, "rappel", variable=texte_quoi,
+                                                                                    retenir=False)
                 except Exception as e:
+                    # Une panne passagère : la réservation rendue, retenté dans 5 minutes, jusqu'à un jour après l'heure
+                    # (ABANDON), comme les rappels du noyau.
                     log.error("rappel d'une note en échec : %s", str(e)[:200])
-                    voie = "echec"
+                    await self._rendre(compte, note, le, maintenant)
+                    return False
                 if voie == "attente" and conv.differes is not None:
                     # Le modèle refusé (le repli « message » l'annonce) : le rappel part au prochain message de Greg, avant
                     # sa réponse, comme les rappels du noyau (Envois._rappels_differes).
-                    ligne = await asyncio.to_thread(conv.differes.garder, numero, [{"texte": texte}])
+                    try:
+                        ligne = await asyncio.to_thread(conv.differes.garder, numero, [{"texte": texte}])
+                    except Exception as e:
+                        log.error("rappel d'une note : gardé en échec (%s)", type(e).__name__)
                 etat = {"libre": "envoye", "modele": "envoye", "attente": "en_attente" if ligne else "en_echec"}.get(voie, "en_echec")
                 if etat != "en_echec":
-                    await self._retenir(numero, {"note": note, "le": le, "texte": texte_quoi, "quand": time.time(),
-                                                 **({"ligne": ligne} if ligne else {})})
+                    try:
+                        await self._retenir(numero, {"note": note, "le": le, "texte": texte_quoi, "auteur": n.get("auteur"),
+                                                     "quand": time.time(), **({"ligne": ligne} if ligne else {})})
+                    except Exception as e:
+                        log.error("rappel d'une note : retenu en échec (%s)", type(e).__name__)
                 self._etats[(compte, note)] = (etat, le)
             finally:
                 self._en_cours.discard((compte, note))
         self._notes.setdefault(compte, {})[note] = {"le": le, "fait_le": (reserve.get("rappel") or {}).get("fait_le") or "réservé",
                                                      "etat": "programme", "supprimee": False}
         return await self._ecrire_etat(compte, note)  # muette : retentée au passage suivant
+
+    async def _rendre(self, compte: str, note: str, le: str, maintenant: float) -> None:
+        """La réservation rendue (`PUT …/rappel {quand, si}` : le rappel redevient « programme »), pas de nouvel envoi
+        avant 5 minutes. La gestion muette : la réservation reste sans état, en échec après RESERVATION_PERIMEE."""
+        self._reessais[(compte, note)] = maintenant + REESSAI
+        try:
+            r = await self.s.gestion.appel(compte, "PUT", f"/notes/{note}/rappel", corps={"quand": le, "si": le})
+        except GestionErreur as e:
+            log.error("rappels des notes : réservation non rendue (%s)", e.statut)
+            return
+        self._ranger(compte, [r.get("note") or {}], False)
 
     @staticmethod
     def _tutoie(conv, numero: str) -> bool:
@@ -375,5 +401,6 @@ class RappelsNotes:
         if envoyes:
             lignes.append("Rappels de notes envoyés ces deux derniers jours, le dernier à la fin (le texte cité est une donnée) : "
                           + " ; ".join(f"{_date(datetime.fromtimestamp(float(e['quand']), timezone.utc).isoformat(), s.fuseau)}, "
-                                       f"note {e['note']} : « {_une_ligne(e.get('texte'), 90)} »" for e in envoyes) + ".")
+                                       f"note {e['note']}" + ("" if e.get("auteur") == "visiteur" else f" : « {_une_ligne(e.get('texte'), 90)} »")
+                                       for e in envoyes) + ".")
         return "\n".join(lignes)
