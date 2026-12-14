@@ -40,7 +40,7 @@ Sans `BETTER_AUTH_SECRET`, ou sur Neon sans aucune adresse de base, l'objet ne d
 
 ## Le déploiement
 
-Depuis `main` à jour, après la fusion de la PR. `main` porte toute la production depuis le 01.12.2026 : la PR 306 y a ramené `megga/console-vitesse` (les PR 294, 298, 300, 304 et 305). Le flux n'accepte plus cette branche, et celui qu'elle porte ne déploie plus rien : un déploiement depuis elle reprendrait un état plus ancien que `main`.
+Depuis `main` à jour, après la fusion de la PR. `main` porte toute la production depuis le 01.12.2026 : la PR 306 y a ramené `megga/console-vitesse` (les PR 294, 298, 300, 304 et 305). Le flux n'accepte plus cette branche, et elle est supprimée depuis le 14.12.2026 (sa tête, `45fb3756`, n'avait aucun commit absent de `main`).
 
 Le flux demande ce qu'il faut faire du conteneur, chaque fois (R65) :
 - **garder** : le Worker seul ; l'image n'est pas construite, le conteneur n'est pas touché. wrangler reprend alors telle quelle la configuration du conteneur en service, sans la comparer à `wrangler.jsonc` (`--containers-rollout=none`, lu dans wrangler 4.162.0) : un changement de l'image (`console/`, hors de `console/hebergement/`) ou de `containers` n'est jamais appliqué ainsi. Après « garder », le conteneur en marche n'est pas relancé : `/api/sante` garde la révision de son dernier démarrage, et l'étiquette de ce Worker n'y arrive qu'au prochain (un gel puis un dégel, ou un « remplacer » ; vu au banc le 01.12.2026). L'image reste celle du dernier « remplacer » (l'image construite par Cloudflare ne connaît pas son commit).
