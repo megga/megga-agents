@@ -28,7 +28,9 @@ export async function seDeconnecter(prenom?: string, avant?: () => void): Promis
 export function FenetreDeconnexion({ ouvert, fermer: fermerFenetre }: { ouvert: boolean; fermer: () => void }) {
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
+  // Pendant l'envoi, la fenêtre reste : l'issue (le départ ou l'erreur) doit se voir.
   const fermer = () => {
+    if (envoi) return;
     setErreur(null);
     fermerFenetre();
   };
@@ -36,7 +38,7 @@ export function FenetreDeconnexion({ ouvert, fermer: fermerFenetre }: { ouvert: 
     <Fenetre ouvert={ouvert} fermer={fermer} titre={TC.seDeconnecterConfirmer}>
       <Erreur texte={erreur} />
       <ActionsFenetre>
-        <button type="button" className={BOUTON2_FEN} onClick={fermer}>{TC.annuler}</button>
+        <button type="button" className={BOUTON2_FEN} disabled={envoi} onClick={fermer}>{TC.annuler}</button>
         <button
           type="button"
           className={BOUTON}
