@@ -1941,7 +1941,7 @@
         "[\"jira_tickets\",\"AIRTABLE_LIST_RECORDS\"]": "<indéfini>",
         "[\"jira_tickets\",\"CONFLUENCE_GET_PAGE_BY_ID\"]": "<indéfini>",
         "[\"jira_tickets\",\"GITHUB_GET_A_PULL_REQUEST\"]": "<indéfini>",
-        "[\"jira_tickets\",\"JIRA_SEARCH_FOR_ISSUES_USING_JQL_GET\"]": {"application":"jira","chemins":["isLast","issues[].key","issues[].summary","issues[].status.name","issues[].status.category","issues[].priority.name","issues[].issue_type.name","issues[].assignee.display_name","issues[].due_date","issues[].created","issues[].updated","issues[].labels[]","issues[].project.name"],"exiges":["issues"],"outil":"JIRA_SEARCH_FOR_ISSUES_USING_JQL_GET","plafond":25},
+        "[\"jira_tickets\",\"JIRA_SEARCH_FOR_ISSUES_USING_JQL_GET\"]": {"application":"jira","chemins":["isLast","issues[].key","issues[].summary","issues[].status.name","issues[].status.category","issues[].priority.name","issues[].issue_type.name","issues[].due_date","issues[].created","issues[].updated","issues[].labels[]","issues[].project.name"],"exiges":["issues"],"outil":"JIRA_SEARCH_FOR_ISSUES_USING_JQL_GET","plafond":25},
         "[\"jira_tickets\",\"MICROSOFT_PLANNER_LIST_MY_ASSIGNED_TASKS\"]": "<indéfini>",
         "[\"jira_tickets\",\"NOTION_FETCH_BLOCK_CONTENTS\"]": "<indéfini>",
         "[\"jira_tickets\",\"OUTIL_INCONNU\"]": "<indéfini>",
@@ -2155,7 +2155,7 @@
         "[\"invoiceninja_factures\",\"total objet\"]": null,
         "[\"invoiceninja_factures\",\"trop longue\"]": null,
         "[\"invoiceninja_factures\",\"vide\"]": null,
-        "[\"jira_tickets\",\"exemple\"]": {"isLast":"v","issues":[{"assignee":{"display_name":"v"},"created":"v","due_date":"v","issue_type":{"name":"v"},"key":"v","labels":["v"],"priority":{"name":"v"},"project":{"name":"v"},"status":{"category":"v","name":"v"},"summary":"v","updated":"v"}]},
+        "[\"jira_tickets\",\"exemple\"]": {"isLast":"v","issues":[{"created":"v","due_date":"v","issue_type":{"name":"v"},"key":"v","labels":["v"],"priority":{"name":"v"},"project":{"name":"v"},"status":{"category":"v","name":"v"},"summary":"v","updated":"v"}]},
         "[\"jira_tickets\",\"isLast objet\"]": null,
         "[\"jira_tickets\",\"issues nul\"]": null,
         "[\"jira_tickets\",\"liste à la racine\"]": null,
@@ -6782,7 +6782,7 @@
       },
       "jira_tickets": {
         "application": "jira",
-        "chemins": ["isLast","issues[].key","issues[].summary","issues[].status.name","issues[].status.category","issues[].priority.name","issues[].issue_type.name","issues[].assignee.display_name","issues[].due_date","issues[].created","issues[].updated","issues[].labels[]","issues[].project.name"],
+        "chemins": ["isLast","issues[].key","issues[].summary","issues[].status.name","issues[].status.category","issues[].priority.name","issues[].issue_type.name","issues[].due_date","issues[].created","issues[].updated","issues[].labels[]","issues[].project.name"],
         "exiges": ["issues"],
         "outil": "JIRA_SEARCH_FOR_ISSUES_USING_JQL_GET",
         "plafond": 25

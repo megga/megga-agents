@@ -97,7 +97,7 @@ const CREER: Record<A, Json> = {
 };
 /** Les lectures des tickets : l'outil, ses arguments (des constantes seules) et sa coupe. */
 /** Les champs que la liste Jira demande : sans eux, la recherche peut ne rendre que la clé des tickets. */
-const JIRA_CHAMPS = ["summary", "status", "priority", "issuetype", "assignee", "duedate", "created", "updated", "labels", "project"];
+const JIRA_CHAMPS = ["summary", "status", "priority", "issuetype", "duedate", "created", "updated", "labels", "project"];
 const LIRE = {
   trello: {
     outil: "TRELLO_GET_MEMBERS_CARDS_BY_ID_MEMBER", version: "20261211_00", coupe: "trello_cartes",
@@ -213,7 +213,7 @@ const REPONSES: Record<L, { racine: string; element: Json; reponse: (n: number) 
   jira: {
     racine: "issues", element: TICKET, reponse: (n) => ({ isLast: true, issues: Array(n).fill(TICKET), nextPageToken: "abc" }),
     coupee: {
-      key: "OPS-12", summary: "Refaire la vitrine", status: { name: "In Progress", category: "indeterminate" }, priority: { name: "High" }, issue_type: { name: "Task" }, assignee: { display_name: "Camille" },
+      key: "OPS-12", summary: "Refaire la vitrine", status: { name: "In Progress", category: "indeterminate" }, priority: { name: "High" }, issue_type: { name: "Task" },
       due_date: "2026-12-15", created: "2026-12-01T08:00:00.000+0100", updated: "2026-12-10T09:30:00.000+0100", labels: ["vitrine"], project: { name: "Atelier" },
     },
   },
