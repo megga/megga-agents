@@ -31,7 +31,7 @@ from noyau.rappels import MOIS
 from noyau.whatsapp import chiffres
 
 from . import fiche as fiches
-from .annonces import Services, court, fiche_du_site, prenom_du_courtier
+from .annonces import Services, court, fiche_du_site, prenom_du_courtier, retenir_envoi, slug_envoi
 from .gestion import GestionErreur
 
 TYPES = ("maison", "appartement", "terrain", "bureau")
@@ -665,10 +665,19 @@ class Reseau:
             p, texte = await asyncio.to_thread(trouver, qui)
             if p is None:
                 return texte
-            await asyncio.to_thread(s.partenaires.regle, p["personne"], "" if regle == "demander" else regle)
+            # Une règle qui fait partir des fiches d'office : retenue, comme un envoi, si une note a été lue dans le tour.
+            if regle not in ("rien", "demander") and (retenue := await asyncio.to_thread(
+                    retenir_envoi, s, moi, run_context, {"action": "régler les envois à un partenaire", "slug": slug_envoi("regle", p["personne"]),
+                                                        "regle": {"personne": p["personne"], "nom": p["nom"], "regle": regle}},
+                    f"pour {p['nom']}, la règle « {REGLE_DITE[regle]} »")):
+                return retenue
+            return await poser_regle(p["personne"], p["nom"], regle)
+
+        async def poser_regle(personne: str, nom: str, regle: str) -> str:
+            await asyncio.to_thread(s.partenaires.regle, personne, "" if regle == "demander" else regle)
             if regle == "demander":
-                return f"Plus de règle pour {p['nom']} : je te demanderai pour chaque bien."
-            return f"Règle pour {p['nom']} : {REGLE_DITE[regle]}. Je ne te sollicite plus pour ses demandes ; tu reçois une note de chaque envoi."
+                return f"Plus de règle pour {nom} : je te demanderai pour chaque bien."
+            return f"Règle pour {nom} : {REGLE_DITE[regle]}. Je ne te sollicite plus pour ses demandes ; tu reçois une note de chaque envoi."
 
         async def recherches_partenaires(run_context: RunContext, qui: str = "") -> str:
             """Les recherches des clients des partenaires, gardées trois mois après la dernière fois, avec leur identifiant.
@@ -719,8 +728,19 @@ class Reseau:
             if len({d["partenaire"] for d, _ in choisis}) > 1:
                 return f"Plusieurs partenaires attendent pour {court(reference, 40)} : {' ; '.join(sorted({d['nom'] for d, _ in choisis}))}. Demande pour lequel."
             d, x = choisis[0]
+            if choix != "rien" and (retenue := await asyncio.to_thread(
+                    retenir_envoi, s, moi, run_context, {"action": "répondre à un partenaire", "slug": slug_envoi("partenaire", d["id"], x["rang"]),
+                                                        "partenaire": {"demande": d["id"], "rang": x["rang"], "choix": choix}},
+                    f"à {d['nom']}, {OPTIONS[choix][2]} pour la référence {x['reference']}")):
+                return retenue
             return (await self.executer_choix(moi, d["id"], x["rang"], choix))[1]
 
+        async def choix_confirme(personne: str, compte: str, attente: dict) -> str:
+            a = attente["partenaire"]
+            return (await self.executer_choix(personne, a["demande"], a["rang"], a["choix"]))[1]
+
+        s.executants["répondre à un partenaire"] = choix_confirme
+        s.executants["régler les envois à un partenaire"] = lambda personne, compte, attente: poser_regle(**attente["regle"])
         return [ajouter_partenaire, retirer_partenaire, lister_partenaires, regle_partenaire, recherches_partenaires,
                 clore_recherche, repondre_partenaire]
 

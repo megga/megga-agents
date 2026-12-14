@@ -127,6 +127,8 @@ def test_la_suite_proposee_et_la_recherche_notee(monde):
     assert corps["client"] == {"nom": "Tania Rossi", "telephone": VISITEUR}
     assert corps["criteres"]["budgetMax"] == 3_000_000 and corps["criteres"]["types"] == ["maison"]
     assert corps["notes"] == "Maison à Genève, budget CHF 3 M, avec travaux."
+    # La gestion range ces mots comme une note écrite d'après un visiteur, jamais comme une note du courtier
+    assert corps["notes_de"] == "visiteur"
     # Une seule fois
     run(a["transmettre_contact"](True, "acheteur", "Tania Rossi", "Et un garage.", Tour(VISITEUR, "v3")))
     assert len(monde.recherches) == 1

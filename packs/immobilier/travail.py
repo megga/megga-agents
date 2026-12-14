@@ -87,6 +87,9 @@ def capacites(conf, role) -> str:
                       + " ; modifier, masquer, supprimer ; photos, vidéos, documents ; lire une plaquette PDF reçue (sa description entière, ses chiffres, ses photos) ; la fiche PDF, à ses couleurs ou anonyme et sans prix ; "
                       "un message prêt à transférer à un client ; les mots de passe des biens, toujours après un oui.")
         themes.append("Trouver : les biens de l'agence qui correspondent à un client ; les recherches des clients gardées dans la gestion.")
+    if "notes" in g:
+        themes.append("Tes notes de la gestion : en ajouter une, écrite ou dictée, liée au bien ou au client que tu nommes ; les retrouver, "
+                      "les lire, les compléter ; les mettre à la corbeille et les remettre.")
     if "marche" in g:
         themes.append("Le marché : les annonces des portails, une veille si on la demande, le suivi des prix d'une zone, le carnet des prix au m² "
                       "(ventes, avis, annonces), l'analyse d'un lieu, la comparaison d'un de nos biens, les clients en mémoire qui collent à un bien.")

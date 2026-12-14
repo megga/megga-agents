@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import logging
 import time
 import uuid
@@ -55,6 +56,15 @@ def illisible(messages: list[Entrant]) -> bool:
     """Un vrai message, seul, que l'agent ne sait pas ouvrir (une position, un autocollant… quand ils ne vont pas au
     modèle) : la seule fois où NON_LU se dit. Un lot d'événements sans contenu n'appelle aucune réponse."""
     return len(messages) == 1 and messages[0].genre in PIECES
+
+
+def tour_du_message(wamid: str) -> str:
+    """L'identifiant d'un tour (metadata["tour"]) : tiré du message de WhatsApp quand il y en a un, le même quand la boîte
+    durable reprend ce message après un arrêt (reprendre_la_boite, noyau/app.py) ; une action préparée dans ce tour ne s'y
+    confirme donc pas au rejeu. Sans message (un tour par API), un tirage neuf."""
+    if not wamid:
+        return uuid.uuid4().hex
+    return hashlib.sha256(f"wamid:{wamid}".encode()).hexdigest()[:32]
 
 
 def en_echec(sortie) -> bool:
@@ -452,9 +462,10 @@ class Conversations(Envois, Autour):
         if sans_cartes is not None:
             sans_cartes.add(personne)
         try:
-            # Le message que les outils citent (la clé d'une note, notes.py) : le premier du tour ; un tour repris de la boîte
-            # durable commence par le même message, même s'il en regroupe d'autres arrivés ensuite, et retrouve donc le même.
-            wamid = next((m.id for m in messages if m.id), "")
+            # Le message que les outils citent (la clé d'une note, notes.py) : le plus petit identifiant du tour, qui ne dépend
+            # pas de l'ordre d'arrivée. Deux webhooks presque simultanés, ou un tour repris de la boîte durable après un ou
+            # deux arrêts, peuvent ranger les messages autrement : le même lot redonne le même identifiant.
+            wamid = min((m.id for m in messages if m.id), default="")
             reponse, echec = await self._executer(personne, "\n".join([entendu, *consignes]), role, images, brut=brut or entendu,
                                                   wamid=wamid, vocal=transcrit)
         finally:
@@ -507,7 +518,8 @@ class Conversations(Envois, Autour):
         réponse vide ou coupée : un dernier appel, sans outil (M1, M2).
 
         Les outils reçoivent dans run_context.metadata le message de WhatsApp traité (`wamid`, « » par API), s'il vient
-        d'un vocal transcrit (`vocal`) et l'identifiant de ce tour (`tour`), le même pour chaque appel du modèle du tour.
+        d'un vocal transcrit (`vocal`) et l'identifiant de ce tour (`tour`), le même pour chaque appel du modèle du tour,
+        et le même encore quand le message est repris après un arrêt (tour_du_message).
         Toujours donnés, même vides : ils l'emportent sur ce qu'Agno garderait de la session (agent < session < appel)."""
         self._entendus[personne] = brut if brut is not None else entendu
         _borner(self._entendus)
@@ -517,7 +529,7 @@ class Conversations(Envois, Autour):
         try:
             session = await self._session(personne)
             options = {"images": images} if images else {}
-            metadata = {"wamid": wamid, "vocal": vocal, "tour": uuid.uuid4().hex}
+            metadata = {"wamid": wamid, "vocal": vocal, "tour": tour_du_message(wamid)}
             sortie = await agent.arun(entendu, user_id=personne, session_id=session, metadata=metadata, **options)
             if en_echec(sortie):
                 log.error("tour en échec (%s)", self.conf.id)

@@ -24,7 +24,7 @@ from noyau import accueil as accueils
 from noyau.rappels import MOIS as MOIS_FR
 from noyau.whatsapp import chiffres
 
-from .annonces import Services, court, prenom_du_courtier
+from .annonces import NOTES_LUES, Services, court, notes_lues, prenom_du_courtier, retenir_envoi, slug_envoi, tour_de
 from .blocage import bloquer_chez_meta
 from .gestion import GestionErreur
 from .reseau import JOUR, Reseau, afficher_reference, criteres_de, decrire_bien, norme, numero_international, plat
@@ -385,8 +385,12 @@ class Visiteurs:
         client = {"nom": contact["nom"], **({"telephone": personne} if not par_api(personne) else {})}
         try:
             _, compte = await self.reseau.courtier()
-            r = await self.s.gestion.appel(compte, "POST", "/clients/recherches",
-                                           corps={"client": client, "criteres": criteres or None, "notes": contact["recherche"] or None})
+            # Ce que le visiteur a dit de sa recherche : la gestion le range comme une note écrite d'après un visiteur
+            # (auteur « visiteur »), jamais comme une note du courtier (notes.py la présente comme une donnée venue de dehors).
+            corps = {"client": client, "criteres": criteres or None, "notes": contact["recherche"] or None}
+            if corps["notes"]:
+                corps["notes_de"] = "visiteur"
+            r = await self.s.gestion.appel(compte, "POST", "/clients/recherches", corps=corps)
         except (GestionErreur, ValueError) as err:
             log.warning("recherche d'un visiteur non notée : %s", str(err)[:200])
             return False
@@ -567,9 +571,18 @@ class Visiteurs:
             if not message:
                 raise ValueError("le message pour le visiteur est vide")
             langue = "en" if question and q.get("langue") not in (None, "", "fr") else ""
+            envoi = {"question": q["id"] if question else "", "vers": vers, "nom": nom, "message": message, "langue": langue}
+            if retenue := await asyncio.to_thread(retenir_envoi, s, moi, run_context, {"action": "répondre à un visiteur",
+                                                                                     "slug": slug_envoi("visiteur", vers), "envoi": envoi},
+                                                  f"à {nom}, ce message : « {message} »"):
+                return retenue
+            return await envoyer_reponse(**envoi)
+
+        async def envoyer_reponse(question: str, vers: str, nom: str, message: str, langue: str) -> str:
+            """La réponse part au visiteur : tout de suite, ou au oui (confirmer_action) si une note a été lue dans le tour."""
             etat = await self.ecrire(vers, message, "reponse_visiteur", [court(message, 200)], langue)
             if question:
-                await asyncio.to_thread(s.questions.repondre, q["id"], message)
+                await asyncio.to_thread(s.questions.repondre, question, message)
             await self.noter_message(vers, message, remis=etat != "aucune")
             if etat == "libre":
                 return f"Transmis à {nom}. Dis-le en une phrase."
@@ -631,7 +644,7 @@ class Visiteurs:
             await asyncio.to_thread(s.etats.ecrire, moi, "envoi_a_confirmer", {"numero": vers, "nom": court(nom, 80), "langue": langue,
                                                                                "texte": corps, "sujet": sujet,
                                                                                "secret": slug if secret else "", "quand": time.time(),
-                                                                               "tour": str(getattr(run_context, "run_id", "") or "")})
+                                                                               "tour": tour_de(run_context)})
             qui = f"{court(nom, 80) + ', ' if nom else ''}{vers}"
             if secret:  # le mot de passe ne passe jamais par le modèle : l'aperçu part tel quel dans la conversation
                 await s.exp.texte(moi, f"Message prêt pour {qui} :\n\n{corps}\n{secret}")
@@ -647,8 +660,12 @@ class Visiteurs:
             attente = await asyncio.to_thread(s.etats.lire, moi, "envoi_a_confirmer")
             if not attente:
                 raise ValueError("aucun envoi préparé : prépare-le d'abord avec envoyer_a_un_contact")
-            if attente.get("tour") == str(getattr(run_context, "run_id", "") or ""):
+            # Le tour du noyau (tour_de), pas le run d'Agno : une relance du modèle dans le même message ne confirme pas.
+            if attente.get("tour") == tour_de(run_context):
                 raise ValueError("la personne n'a pas encore répondu : montre ce qui va partir et attends son oui")
+            if await asyncio.to_thread(notes_lues, s, moi, run_context):
+                raise ValueError(f"{NOTES_LUES} : l'envoi attend toujours, rien n'est parti. Redemande son oui, et confirme au "
+                                 "message suivant, sans relire de note avant")
             await asyncio.to_thread(s.etats.ecrire, moi, "envoi_a_confirmer", None)
             if time.time() - float(attente.get("quand") or 0) > VALIDITE_ENVOI:
                 raise ValueError("cet envoi a été préparé il y a plus de 15 minutes et n'est plus valable : rien n'est parti. "
@@ -788,6 +805,7 @@ class Visiteurs:
                 sortie.append(f"Et {j['total'] - len(gens)} de plus.")
             return "\n".join(sortie)
 
+        s.executants["répondre à un visiteur"] = lambda personne, compte, attente: envoyer_reponse(**attente["envoi"])
         return [repondre_visiteur, envoyer_a_un_contact, confirmer_envoi, bloquer_numero, debloquer_numero, lister_bloques, activite]
 
     async def designer_visiteur(self, gestionnaire: str, visiteur: str) -> tuple[str, str]:
