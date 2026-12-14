@@ -45,6 +45,12 @@ import zendesk from "../../atelier/gabarits/catalogue/_applications/zendesk.json
 import klaviyo from "../../atelier/gabarits/catalogue/_applications/klaviyo.json";
 import clockify from "../../atelier/gabarits/catalogue/_applications/clockify.json";
 import deepl from "../../atelier/gabarits/catalogue/_applications/deepl.json";
+import trello from "../../atelier/gabarits/catalogue/_applications/trello.json";
+import asana from "../../atelier/gabarits/catalogue/_applications/asana.json";
+import clickup from "../../atelier/gabarits/catalogue/_applications/clickup.json";
+import jira from "../../atelier/gabarits/catalogue/_applications/jira.json";
+import monday from "../../atelier/gabarits/catalogue/_applications/monday.json";
+import microsoft_planner from "../../atelier/gabarits/catalogue/_applications/microsoft_planner.json";
 import type { DeclarationForme } from "./formes";
 
 /** Chaque fichier livré, par son nom (sans « .json »), dans l'ordre des tables (plus haut). */
@@ -79,6 +85,13 @@ export const FICHIERS_APPLICATIONS: readonly (readonly [string, unknown])[] = Ob
   ["klaviyo", klaviyo],
   ["clockify", clockify],
   ["deepl", deepl],
+  // Le lot A1 du plan 29 : la gestion de projet, sur la voie du fournisseur de connexions.
+  ["trello", trello],
+  ["asana", asana],
+  ["clickup", clickup],
+  ["jira", jira],
+  ["monday", monday],
+  ["microsoft_planner", microsoft_planner],
 ] as const);
 
 export const VERSION_APPLICATIONS = 1;

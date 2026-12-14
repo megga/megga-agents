@@ -1809,6 +1809,8 @@ const w3Defaut = () => ({
   deprecies: [],
   // W14 : ce que l'extraction rend des demandes de la semaine (après « EXTRAITURI: », dans le sujet d'un ticket de plus).
   extraitTickets: "",
+  // A1 : la réponse entière d'une lecture de Trello, Jira ou Planner (null : celle de l'essai).
+  a1Reponse: null,
 });
 /** Un texte riche de Notion : ses annotations, son lien éventuel, et son texte brut, seul gardé par la coupe (W10). */
 const texteNotion = (texte, lien = null) => ({
@@ -1959,6 +1961,47 @@ function reponseW3(outil, args) {
   if (outil === "GREENHOUSE_CREATE_NOTE") return { id: 9901, body: args.body, visibility: args.visibility, ...INTERNE };
   if (outil === "MAILCHIMP_LIST_CAMPAIGN_REPORTS") return { reports: [{ campaign_title: "Lettre de décembre", emails_sent: 840, opens: { open_rate: 0.41 }, clicks: { click_rate: 0.06 }, unsubscribed: 3 }], total_items: 1, ...INTERNE };
   if (outil === "LINEAR_LIST_LINEAR_ISSUES") return { issues: [{ identifier: "OPS-12", title: "Refaire la vitrine", state: { name: "In Progress" }, dueDate: "2026-12-15" }], ...INTERNE };
+  // A1 : les cartes, tickets et tâches lus par point-avancement, à la forme des schémas de sortie relevés ; ce que leur coupe
+  // retire (identifiants, liens, adresses, description) y est aussi. `a1Reponse` remplace la réponse entière (null : celle-ci).
+  if (outil === "TRELLO_GET_MEMBERS_CARDS_BY_ID_MEMBER")
+    return w3.a1Reponse ?? {
+      cards: [
+        {
+          id: "60d5f0f5b3f3d50029f7a3b2", idShort: 7, name: "Refaire la vitrine", desc: "Voir le devis du menuisier.", closed: false, due: "2026-12-15T17:00:00.000Z", dueComplete: false,
+          start: null, dateLastActivity: "2026-12-10T09:30:00.000Z", idList: "5abbe4b7ddc1b351ef961414", idBoard: "5abbe4b7ddc1b351ef961400",
+          labels: [{ id: "5abbe4b7ddc1b351ef961420", name: "Urgent", color: "red", idBoard: "5abbe4b7ddc1b351ef961400" }], url: "https://trello.com/c/AbCd1234/7-refaire-la-vitrine", shortUrl: "https://trello.com/c/AbCd1234",
+        },
+      ],
+      ...INTERNE,
+    };
+  if (outil === "JIRA_SEARCH_FOR_ISSUES_USING_JQL_GET")
+    return w3.a1Reponse ?? {
+      isLast: true,
+      issues: [
+        {
+          id: "10042", key: "OPS-12", summary: "Refaire la vitrine", status: { id: "3", name: "In Progress", category: "indeterminate" }, priority: { id: "2", name: "High" },
+          issue_type: { id: "10001", name: "Task", subtask: false }, assignee: { account_id: "5b10ac8d82e05b22cc7d4ef5", display_name: "Camille", email_address: "camille@exemple.fr", time_zone: "Europe/Zurich" },
+          due_date: "2026-12-15", created: "2026-12-01T08:00:00.000+0100", updated: "2026-12-10T09:30:00.000+0100", labels: ["vitrine"], project: { id: "10000", key: "OPS", name: "Atelier", project_type: "software" },
+          browser_url: "https://atelier.atlassian.net/browse/OPS-12", description: "Voir le devis du menuisier.",
+        },
+      ],
+      nextPageToken: null,
+      ...INTERNE,
+    };
+  if (outil === "MICROSOFT_PLANNER_LIST_MY_ASSIGNED_TASKS")
+    return w3.a1Reponse ?? {
+      count: 1,
+      has_more: false,
+      next_cursor: null,
+      items: [
+        {
+          id: "pqNmdRrD3Ea4z0V1L6EJfGUAB0Q6", etag: 'W/"JzEtVGFzayAgQEBAQEBAQEBAQEBAQEBAWCc="', title: "Refaire la vitrine", plan_id: "xqQg5FS2LkCp935s-FIFm2QAFkHM", bucket_id: "hsOf2dhOJkqyYYZEtdzDe2QAIUCR",
+          priority: 3, percent_complete: 50, due_date_time: "2026-12-15T17:00:00Z", start_date_time: null, completed_date_time: null, created_date_time: "2026-12-01T08:00:00Z",
+          assignments: { "6463a5ce-2119-4198-9f2a-628761df4a62": { orderHint: " !" } }, order_hint: "8585269235419181250",
+        },
+      ],
+      ...INTERNE,
+    };
   // W6 : les factures en retard de plusieurs clients ; celle de « Boulangerie Rive » porte le numéro 1042.
   if (outil === "QUICKBOOKS_QUERY_INVOICES")
     return {

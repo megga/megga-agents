@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "application": "jira",
+  "identifiants": {
+    "projets_jira": { "genre": "signes", "debut": ["majuscules"], "alphabet": ["majuscules", "chiffres"], "signes": ["_"], "longueur": [2, 10] }
+  },
+  "textes_libres": ["summary", "description"],
+  "coupes": {
+    "jira_tickets": {
+      "outil": "JIRA_SEARCH_FOR_ISSUES_USING_JQL_GET",
+      "chemins": [
+        "isLast", "issues[].key", "issues[].summary", "issues[].status.name", "issues[].status.category", "issues[].priority.name", "issues[].issue_type.name",
+        "issues[].assignee.display_name", "issues[].due_date", "issues[].created", "issues[].updated", "issues[].labels[]", "issues[].project.name"
+      ],
+      "plafond": 25,
+      "exiges": ["issues"]
+    }
+  }
+}

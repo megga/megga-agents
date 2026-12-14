@@ -1,0 +1,75 @@
+{
+  "application": "jira",
+  "version": "20261207_00",
+  "outils": [
+    {
+      "slug": "JIRA_CREATE_ISSUE",
+      "name": "Create Issue",
+      "description": "Creates a Jira issue in a specified project with standard and additional custom fields, including fields required by the project.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "project_key": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "issue_type": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "object"
+            ]
+          },
+          "due_date": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_key",
+          "summary",
+          "issue_type"
+        ]
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "createHint"
+      ]
+    },
+    {
+      "slug": "JIRA_SEARCH_FOR_ISSUES_USING_JQL_GET",
+      "name": "Search Issues Using JQL (GET)",
+      "description": "Searches Jira issues using JQL with token pagination and field selection.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "jql": {
+            "type": "string"
+          },
+          "max_results": {
+            "type": "integer"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "next_page_token": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "readOnlyHint",
+        "idempotentHint"
+      ]
+    }
+  ]
+}

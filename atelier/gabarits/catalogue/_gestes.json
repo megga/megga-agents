@@ -302,6 +302,49 @@
           "champs": { "titre": "title", "description": "description", "equipe": "team_id" },
           "libres": ["title", "description"],
           "uuids": ["team_id"]
+        },
+        "trello": {
+          "outil": "TRELLO_ADD_CARDS",
+          "version": "20261211_00",
+          "champs": { "titre": "name", "description": "desc", "equipe": "idList" },
+          "libres": ["name", "desc"],
+          "listes_trello": ["idList"]
+        },
+        "asana": {
+          "outil": "ASANA_CREATE_A_TASK",
+          "version": "20261116_01",
+          "champs": { "titre": "data.name", "description": "data.notes", "equipe": "data.projects.0" },
+          "libres": ["data.name", "data.notes"],
+          "projets_asana": ["data.projects.0"]
+        },
+        "clickup": {
+          "outil": "CLICKUP_CREATE_TASK",
+          "version": "20261211_00",
+          "champs": { "titre": "name", "description": "description", "equipe": "list_id" },
+          "libres": ["name", "description"],
+          "listes_clickup": ["list_id"]
+        },
+        "jira": {
+          "outil": "JIRA_CREATE_ISSUE",
+          "version": "20261207_00",
+          "champs": { "titre": "summary", "description": "description", "equipe": "project_key" },
+          "libres": ["summary", "description"],
+          "projets_jira": ["project_key"],
+          "constantes": { "issue_type": "Task" }
+        },
+        "monday": {
+          "outil": "MONDAY_CREATE_ITEM",
+          "version": "20261203_00",
+          "champs": { "titre": "item_name", "equipe": "board_id" },
+          "libres": ["item_name"],
+          "tableaux_monday": ["board_id"]
+        },
+        "microsoft_planner": {
+          "outil": "MICROSOFT_PLANNER_CREATE_TASK",
+          "version": "00000000_00",
+          "champs": { "titre": "title", "equipe": "plan_id" },
+          "libres": ["title"],
+          "plans_planner": ["plan_id"]
         }
       }
     },
@@ -379,6 +422,27 @@
           "version": "20261208_00",
           "champs": {},
           "constantes": { "first": 25, "include_transitions": false }
+        },
+        "trello": {
+          "outil": "TRELLO_GET_MEMBERS_CARDS_BY_ID_MEMBER",
+          "version": "20261211_00",
+          "champs": {},
+          "constantes": { "idMember": "me", "filter": "open", "limit": "25", "fields": "idShort,name,closed,due,dueComplete,start,dateLastActivity,labels" },
+          "coupe": "trello_cartes"
+        },
+        "jira": {
+          "outil": "JIRA_SEARCH_FOR_ISSUES_USING_JQL_GET",
+          "version": "20261207_00",
+          "champs": {},
+          "constantes": { "jql": "updated >= -30d ORDER BY updated DESC", "max_results": 25 },
+          "coupe": "jira_tickets"
+        },
+        "microsoft_planner": {
+          "outil": "MICROSOFT_PLANNER_LIST_MY_ASSIGNED_TASKS",
+          "version": "00000000_00",
+          "champs": {},
+          "constantes": { "page_size": 25 },
+          "coupe": "planner_taches"
         }
       }
     },
