@@ -701,7 +701,9 @@ describe("la seconde relecture", () => {
       for (const res of Object.values(e.resultats as Record<string, Json>)) expect(res.t).toBeUndefined();
       if (e.resultats.recherche) expect(e.resultats.recherche).toEqual({ v: null, efface: true });
     }
-    expect(r.id).toBeTruthy();
+    // Aucun sujet des mails de la boîte (« Projet 0 », « Projet 1 »…) dans un état écrit.
+    expect(JSON.stringify(ecrits)).not.toMatch(/Projet \d/);
+    expect(r.etat).toBe("en_pause");
   });
 
   it("l'état chiffré d'une autre étape, ou d'un autre workflow, fait échouer la reprise", async () => {

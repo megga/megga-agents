@@ -1666,8 +1666,8 @@ async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, p
   }
   if (d === "lu") {
     // Un contenu écrit par d'autres : plus rien ne part seul ; ce qu'il rend est souillé, et « MEGGA: » y est neutralisé. Lu
-    // dans une vraie boîte (branchée avant l'appel ou après), il est marqué tout de suite : jamais écrit dans l'état, même si la
-    // boîte est retirée pendant l'appel ou ensuite.
+    // dans une vraie boîte, il est marqué tout de suite : jamais écrit dans l'état, même si la boîte est retirée pendant l'appel
+    // ou ensuite. Branchée avant l'appel, elle a servi à la lecture ; la relecture d'après n'est qu'une prudence de plus.
     const externe = LECTURES_EXTERNES.has(nom);
     if (externe) etat.lu = true;
     const boite = externe && (boiteAvant || (await boiteConnue(m)));
