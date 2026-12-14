@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Dialog } from "@base-ui/react/dialog";
 import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import { TC } from "@/lib/textes-clone";
-import { type Ouverture, ouvrirReglages } from "./depart-reglages";
+import { dansReglages, type Ouverture, ouvrirReglages, retirerReglages } from "./depart-reglages";
 import { IconeClone } from "./icones";
 import { SECTIONS, sectionDe } from "./sections-reglages";
 
@@ -70,9 +70,17 @@ export function BentoReglages({
   const [sortant, setSortant] = useState(false);
   const fermeeSur = useRef<string | null>(null);
   const fermer = () => {
-    fermeeSur.current ??= window.location.pathname;
+    if (!sortant) fermeeSur.current = window.location.pathname;
     setSortant(true);
   };
+  // Next garde la case des Réglages quand une navigation douce mène ailleurs : la fenêtre n'est ouverte que sur leur adresse,
+  // et se rouvre quand l'adresse y revient sans la refaire.
+  const ici = dansReglages(usePathname());
+  const [iciVu, setIciVu] = useState(ici);
+  if (ici !== iciVu) {
+    setIciVu(ici);
+    if (ici) setSortant(false);
+  }
   const partir = () => {
     if (window.location.pathname !== fermeeSur.current) return;
     if (pleinePage) router.push("/clone");
@@ -81,11 +89,13 @@ export function BentoReglages({
   // À l'ouverture, avant le premier affichage de la fenêtre : le lien d'où elle grandit, et si elle reprend la section d'avant
   // sans rejouer son entrée. Next peut garder une fenêtre quittée, cachée, et la montrer de nouveau : elle repart alors ouverte.
   const [ouverture, setOuverture] = useState<Ouverture | null>(null);
+  const fenetre = useRef({});
   useLayoutEffect(() => {
-    fermeeSur.current = null;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- lu une fois posée, avant l'effet de la coquille (depart-reglages.ts)
+    const f = fenetre.current;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- lu une fois posée, après le retrait de l'ancienne fenêtre
     setSortant(false);
-    setOuverture(ouvrirReglages(pleinePage));
+    setOuverture(ouvrirReglages(f, pleinePage));
+    return () => retirerReglages(f);
   }, [pleinePage]);
   const { depart, reprise } = ouverture ?? { depart: null, reprise: false };
   const nom = TC.sectionsReglages[section] ?? "";
@@ -94,7 +104,7 @@ export function BentoReglages({
     <PleinePage.Provider value={pleinePage}>
       <div ref={setConteneur} className="contents" />
       {ouverture && (
-        <Dialog.Root open={!sortant} onOpenChange={(o) => !o && fermer()} onOpenChangeComplete={(o) => !o && partir()}>
+        <Dialog.Root open={!sortant && ici} onOpenChange={(o) => !o && fermer()} onOpenChangeComplete={(o) => !o && partir()}>
           <Dialog.Portal container={conteneur}>
             <Dialog.Backdrop data-slot="dialog-overlay" data-reglages-voile="" data-reprise={reprise ? "" : undefined} className="fixed inset-0 isolate z-50" />
             <Dialog.Popup
