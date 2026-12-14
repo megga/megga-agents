@@ -134,7 +134,7 @@ describe("les erreurs de connexion", () => {
   });
 
   it("au téléphone, la création du compte prend les mesures de T-Creation, les autres scènes gardent 62 % (M21)", () => {
-    const rendre = (scene: "creation" | "connexion") => renderToStaticMarkup(createElement(EntreeClone, { scene, titre: "Titre" }, "contenu"));
+    const rendre = (scene: "creation" | "connexion") => renderToStaticMarkup(createElement(EntreeClone, { scene, titre: "Titre" } as Parameters<typeof EntreeClone>[0], "contenu"));
     const creation = rendre("creation");
     expect(creation).toContain("--marge-tel:156px");
     expect(creation).toContain("--bas-tel:64px");
