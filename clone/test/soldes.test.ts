@@ -107,7 +107,7 @@ describe("l'historique de la dépense par jour", () => {
       h = (await c.historique()) as Record<string, number>;
       expect(Object.keys(h)).toHaveLength(400);
       expect(h[jourDe(-404)]).toBeUndefined();
-      expect(h[jourDe(-403)]).toBe(1_001);
+      expect(h[jourDe(-403)]).toBe(2_001); // 1 001 de ce jour, plus les 1 000 du jour parti, reportés
       expect(h[jourDe(-4)]).toBe(1_400);
 
       for (let i = 1; i <= 4; i++) {
@@ -120,6 +120,7 @@ describe("l'historique de la dépense par jour", () => {
       expect(jours[0]).toBe(jourDe(-399));
       expect(jours.at(-1)).toBe(jourDe(0));
       expect(h[jourDe(0)]).toBe(2_004);
+      expect(h[jourDe(-399)]).toBe(6_015); // tout ce qui l'a précédé s'y est reporté, jour après jour
     });
   });
 
@@ -294,6 +295,21 @@ describe("le solde estimé", () => {
     });
   });
 
+  it("le restant ne remonte pas quand la dépense ancienne sort des quatre cents jours", () => {
+    const debut = Date.UTC(2026, 11, 14);
+    const jourDu = (n: number) => new Date(debut + n * JOUR_MS).toISOString().slice(0, 10);
+    const recharge = { montant: 100, date: jourDu(0), saisi_le: "t" };
+    // 30 $ le premier jour, puis un millionième de dollar par jour pendant 420 jours : le premier jour sort de l'historique.
+    let h: Record<string, number> = {};
+    for (let n = 0; n <= 420; n++) h = noterJour(h, jourDu(n), n === 0 ? 30 * MICRO : 1) ?? h;
+    expect(h[jourDu(0)]).toBeUndefined();
+    expect(Object.keys(h)).toHaveLength(400);
+    expect(estimer([recharge], h, "t")).toMatchObject({ restant: 69.99958, reference: 100 });
+    // Chaque jour parti laisse sa dépense sur le premier jour gardé : la somme des jours gardés vaut celle de tous les jours notés.
+    const notes = 30 * MICRO + 420;
+    expect(Object.values(h).reduce((s, m) => s + m, 0)).toBe(notes);
+  });
+
   it("les recharges se rangent comme on les saisit : l'ordre de saisie ne change pas le calcul", () => {
     const h = { [jourDe(-10)]: 4 * MICRO, [jourDe(-5)]: 6 * MICRO, [jourDe(0)]: 3 * MICRO };
     const a = { montant: 100, date: jourDe(-10), saisi_le: "x" };
@@ -314,6 +330,7 @@ describe("les recharges refusées", () => {
   it("le montant : un nombre fini supérieur à zéro, de taille raisonnable", () => {
     for (const montant of [0, -1, -0.01, Number.NaN, Number.POSITIVE_INFINITY, "12", null, undefined, true, [], {}])
       expect(verifierRecharge({ montant, date: hier }, 0, jour, "t")).toEqual({ ok: false, erreur: "montant : un nombre supérieur à 0" });
+    for (const montant of [0.009, 1e-7]) expect(verifierRecharge({ montant, date: hier }, 0, jour, "t")).toEqual({ ok: false, erreur: "montant : 0,01 au moins" });
     expect(verifierRecharge({ montant: MONTANT_MAX + 1, date: hier }, 0, jour, "t")).toEqual({ ok: false, erreur: "montant trop grand" });
     expect(verifierRecharge({ montant: MONTANT_MAX, date: hier }, 0, jour, "t")).toMatchObject({ ok: true });
     expect(verifierRecharge({ montant: 0.01, date: hier }, 0, jour, "t")).toMatchObject({ ok: true });
@@ -324,8 +341,11 @@ describe("les recharges refusées", () => {
       expect(verifierRecharge({ montant: 10, date }, 0, jour, "t")).toEqual({ ok: false, erreur: "date : AAAA-MM-JJ attendu" });
     expect(verifierRecharge({ montant: 10, date: jourDe(1) }, 0, jour, "t")).toEqual({ ok: false, erreur: "date : pas dans le futur" });
     expect(verifierRecharge({ montant: 10, date: "2099-01-01" }, 0, jour, "t")).toEqual({ ok: false, erreur: "date : pas dans le futur" });
-    // Aujourd'hui et le passé, y compris très ancien et un 29 février d'année bissextile.
-    for (const date of [jour, hier, "2020-01-01", "2024-02-29"]) expect(verifierRecharge({ montant: 10, date }, 0, jour, "t")).toMatchObject({ ok: true });
+    // Aujourd'hui et le passé jusqu'à quatre cents jours (comme la console), pas au-delà : « 0000-01-01 » n'est pas une date de recharge.
+    for (const date of [jour, hier, jourDe(-400)]) expect(verifierRecharge({ montant: 10, date }, 0, jour, "t")).toMatchObject({ ok: true });
+    for (const date of [jourDe(-401), "2020-01-01", "0000-01-01"]) expect(verifierRecharge({ montant: 10, date }, 0, jour, "t")).toEqual({ ok: false, erreur: "date : 400 jours au plus" });
+    // Un 29 février d'année bissextile est un jour, celui d'une année qui ne l'est pas non.
+    expect(estUnJour("2024-02-29")).toBe(true);
     expect(verifierRecharge({ montant: 10, date: "2026-02-29" }, 0, jour, "t")).toMatchObject({ ok: false });
   });
 

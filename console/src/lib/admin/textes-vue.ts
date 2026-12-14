@@ -92,8 +92,8 @@ export const TV = {
     unites: { USD: "USD", caracteres: "caractères" },
     /** Pas de solde lisible : le tiret court des valeurs inconnues (le demi-cadratin de la toile n'est écrit nulle part dans le code). */
     inconnu: "-",
-    /** Un solde en millions (la toile : « 21,8 M », l'espace insécable devant le M). */
-    millions: (n: number) => `${UNE_DECIMALE.format(n / 1_000_000)}\u00a0M`,
+    /** Un solde en caractères : en millions dès un million (la toile : « 21,8 M », l'espace insécable devant le M), en entier au-dessous, où « 0,0 M » ne dit rien. */
+    millions: (n: number) => (n < 1_000_000 ? NOMBRE.format(Math.round(n)) : `${UNE_DECIMALE.format(n / 1_000_000)}\u00a0M`),
     /** Un jour court (« 4 janv. »). */
     remiseAZero: (jour: string) => `Remise à zéro le ${jour}`,
     estime: "Estimé",

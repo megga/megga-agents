@@ -47,6 +47,14 @@ describe("un fournisseur à l'écran", () => {
     expect(v.date).toBe("Remise à zéro le 4 janv.");
   });
 
+  it("ElevenLabs sous le million de caractères : le nombre entier, jamais « 0,0 M »", () => {
+    const v = vueSolde({ ...elevenlabs, restant: 40_000, reference: 500_000, etat: "bas" });
+    expect(v.nombre).toBe("40'000");
+    expect(v.libelle).toBe("ElevenLabs 40'000 caractères");
+    expect(vueSolde({ ...elevenlabs, restant: 999_999 }).nombre).toBe("999'999");
+    expect(vueSolde({ ...elevenlabs, restant: 1_000_000 }).nombre).toBe("1,0\u00a0M");
+  });
+
   it("Google : estimé, la piste en tirets, un badge « Estimé », le « + »", () => {
     expect(vueSolde(google)).toMatchObject({ teinte: 3, nombre: "37,10", part: 74.2, tiretee: true, estime: true, recharge: true });
   });

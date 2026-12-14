@@ -31,6 +31,7 @@ DUREE_LECTURE = 300.0  # une lecture réussie reste en mémoire 5 minutes
 DUREE_ECHEC = 30.0  # un échec, 30 secondes : le fournisseur a le temps de revenir, la console ne le martèle pas
 URL_TELNYX = "https://api.telnyx.com/v2/balance"
 URL_ELEVENLABS = "https://api.elevenlabs.io/v1/user/subscription"
+HAUSSE_RECHARGE = 1.0  # dollars : une hausse plus petite (un remboursement, un geste commercial) n'est pas une recharge
 CLE_TELNYX = "soldes.telnyx"  # dans les réglages de l'atelier (megga_reglages) : le solde de référence et la dernière lecture
 UNITES = {"telnyx": "USD", "elevenlabs": "caracteres"}
 MONTANT = re.compile(r"-?[0-9]{1,15}(\.[0-9]{1,6})?", re.ASCII)
@@ -184,7 +185,7 @@ class Soldes:
 
     async def _reference(self, restant: float) -> float | None:
         """Le solde de Telnyx juste après sa dernière hausse. Première lecture : le solde lu. Un solde plus haut que la
-        lecture d'avant : une recharge, il devient la référence. Sinon la référence ne bouge. Une base illisible ou
+        lecture d'avant d'au moins un dollar : une recharge, il devient la référence. Sinon la référence ne bouge. Une base illisible ou
         muette ne rend pas le solde indisponible : la référence est alors inconnue (null), jamais devinée."""
         try:
             avant = await self._bd(self._reglages.lire, CLE_TELNYX)
@@ -193,7 +194,7 @@ class Soldes:
             return None
         etat = avant if isinstance(avant, dict) else {}
         reference, dernier = _montant(etat.get("reference")), _montant(etat.get("dernier"))
-        if reference is None or dernier is None or restant > dernier:
+        if reference is None or dernier is None or restant - dernier >= HAUSSE_RECHARGE:
             reference = restant
         try:
             await self._bd(self._reglages.ecrire, CLE_TELNYX, {"reference": reference, "dernier": restant})

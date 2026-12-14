@@ -6,8 +6,9 @@ Variables d'environnement (jamais dans le dépôt) :
   PORTE_URL          l'adresse de la porte, pour l'annuaire et les conteneurs
   ANTHROPIC_API_KEY, GOOGLE_API_KEY, DEEPSEEK_API_KEY   les modèles, pour le mode d'essai
   ESSAIS_DIR         facultatif : le dossier des bases d'essai
-  TELNYX_API_KEY, ELEVENLABS_API_KEY   les clés de MEGGA chez ces fournisseurs, pour GET /fournisseurs/soldes seulement ; sans l'une,
-                     son solde est indisponible (null)
+  TELNYX_API_KEY     la clé de MEGGA chez Telnyx, pour GET /fournisseurs/soldes seulement ; sans elle, son solde est indisponible (null)
+  ELEVENLABS_API_KEY la clé de MEGGA chez ElevenLabs : les extraits de voix de l'accueil et GET /fournisseurs/soldes ; sans elle,
+                     le solde d'ElevenLabs est indisponible (null)
   PILOTAGE_CLE       la clé privée de pilotage : elle signe les ordres des installations hors Cloudflare
   STRIPE_CLE         la clé secrète de Stripe (forfaits, recharges) ; sans elle, les routes de Stripe répondent 503
   STRIPE_SIGNATURE   le secret qui signe les événements de Stripe (POST /stripe)

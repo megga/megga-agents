@@ -352,6 +352,22 @@ def test_la_reference_de_telnyx_sur_plusieurs_lectures(atelier, horloge):
     assert lecture("-5.50") == (-5.5, 360.0), "un crédit dépassé se dit tel quel"
 
 
+def test_une_petite_hausse_de_telnyx_n_est_pas_une_recharge(atelier, horloge):
+    t = atelier
+
+    def lecture(disponible):
+        horloge.t += 301
+        t.telnyx.corps = reponse_telnyx(disponible)
+        f = par_id(lire(t))["telnyx"]
+        return f["restant"], f["reference"]
+
+    assert lecture("400.00") == (400.0, 400.0)
+    assert lecture("120.00") == (120.0, 400.0)
+    assert lecture("120.10") == (120.1, 400.0), "dix centimes de remboursement : la référence ne bouge pas"
+    assert lecture("120.90") == (120.9, 400.0), "chaque hausse se compare à la lecture d'avant, pas à la référence"
+    assert lecture("121.90") == (121.9, 121.9), "un dollar de plus que la lecture d'avant : une recharge"
+
+
 def test_la_reference_de_telnyx_survit_au_redemarrage_et_aux_echecs(tmp_path, horloge):
     t = monter(tmp_path, telnyx=Faux(reponse_telnyx("400.00")))
     assert par_id(lire(t))["telnyx"]["reference"] == 400.0

@@ -133,6 +133,17 @@ test("R46 : un objet sans nom (joint par idFromString) retrouve celui gardé par
   assert.deepEqual(db.lus, ["client-a", "client-a"], "l'annuaire est lu sous le nom gardé, jamais sous undefined");
 });
 
+test("la clé de MEGGA chez Telnyx (le solde de la console) n'entre jamais dans le conteneur d'un client", async () => {
+  const stock = stockageMemoire();
+  await stock.put("secrets", { DATABASE_URL: "postgresql://essai" });
+  const { a } = cellule("client-a", stock, annuaire(), { env: { META_TOKEN: "meta", ANTHROPIC_API_KEY: "anthropic", TELNYX_API_KEY: "telnyx" } });
+  const env = await a.environnement();
+  assert.equal(env.META_TOKEN, "meta", "les secrets de MEGGA pour un client y sont bien");
+  assert.equal(env.ANTHROPIC_API_KEY, "anthropic");
+  assert.equal(env.TELNYX_API_KEY, undefined, "celle de Telnyx n'est que pour l'atelier");
+  assert.equal(Object.values(env).includes("telnyx"), false);
+});
+
 test("R46 : le nom est gardé dès la construction d'un objet nommé, avant tout autre appel", async () => {
   const stock = stockageMemoire();
   const db = annuaire();

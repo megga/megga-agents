@@ -14,12 +14,17 @@ export interface Recharge {
 /** Les recharges gardées, et le plus gros montant d'une seule (de quoi garder les sommes en entiers exacts). */
 export const RECHARGES_MAX = 200;
 export const MONTANT_MAX = 10_000_000;
+/** Le plus petit montant d'une recharge : le centime, comme la console. */
+export const MONTANT_MIN = 0.01;
 /** Combien de jours de dépense l'historique garde, le jour courant compris. */
 export const JOURS_GARDES = 400;
 
 const JOUR = /^\d{4}-\d{2}-\d{2}$/;
 const MICRO = 1_000_000;
 const JOUR_MS = 86_400_000;
+
+/** Le jour qui précède `jour` de `n` jours. */
+const jourAvant = (jour: string, n: number): string => new Date(Date.parse(`${jour}T00:00:00Z`) - n * JOUR_MS).toISOString().slice(0, 10);
 
 /** Un vrai jour du calendrier, AAAA-MM-JJ (le 30 février n'en est pas un). */
 export function estUnJour(v: unknown): v is string {
@@ -39,14 +44,21 @@ export function lireHistorique(brut: unknown): Record<string, number> {
 /**
  * L'historique avec la dépense du jour, ou null quand il n'y a rien à écrire. La dépense du jour ne fait que croître : la
  * valeur du jour est le total du compte, jamais une somme, et jamais une valeur plus basse que celle déjà notée. Les jours de
- * plus de JOURS_GARDES jours partent.
+ * plus de JOURS_GARDES jours partent, mais leur dépense se reporte sur le premier jour gardé : les recharges, elles, restent, et
+ * le solde estimé ne remonte pas quand la dépense ancienne s'efface.
  */
 export function noterJour(brut: unknown, jour: string, depense: number): Record<string, number> | null {
   const h = lireHistorique(brut);
   if (!(depense > 0) || !Number.isFinite(depense) || (h[jour] ?? 0) >= depense) return null;
   h[jour] = depense;
-  const limite = new Date(Date.parse(`${jour}T00:00:00Z`) - (JOURS_GARDES - 1) * JOUR_MS).toISOString().slice(0, 10);
-  for (const j of Object.keys(h)) if (j < limite) delete h[j];
+  const limite = jourAvant(jour, JOURS_GARDES - 1);
+  let parti = 0;
+  for (const j of Object.keys(h))
+    if (j < limite) {
+      parti += h[j];
+      delete h[j];
+    }
+  if (parti > 0) h[limite] = (h[limite] ?? 0) + parti;
   return h;
 }
 
@@ -63,9 +75,11 @@ export function lireRecharges(brut: unknown): Recharge[] {
 export function verifierRecharge(saisie: { montant: unknown; date: unknown }, deja: number, jour: string, maintenant: string): { ok: true; recharge: Recharge } | { ok: false; erreur: string } {
   const { montant, date } = saisie;
   if (typeof montant !== "number" || !Number.isFinite(montant) || montant <= 0) return { ok: false, erreur: "montant : un nombre supérieur à 0" };
+  if (montant < MONTANT_MIN) return { ok: false, erreur: "montant : 0,01 au moins" };
   if (montant > MONTANT_MAX) return { ok: false, erreur: "montant trop grand" };
   if (!estUnJour(date)) return { ok: false, erreur: "date : AAAA-MM-JJ attendu" };
   if (date > jour) return { ok: false, erreur: "date : pas dans le futur" };
+  if (date < jourAvant(jour, JOURS_GARDES)) return { ok: false, erreur: `date : ${JOURS_GARDES} jours au plus` };
   if (deja >= RECHARGES_MAX) return { ok: false, erreur: `plus de ${RECHARGES_MAX} recharges` };
   return { ok: true, recharge: { montant, date, saisi_le: maintenant } };
 }
