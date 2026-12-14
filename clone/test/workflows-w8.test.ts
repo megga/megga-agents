@@ -141,7 +141,7 @@ describe("la table de W8 : relue au chargement", () => {
           },
           mailerlite: {
             outil: "create_campaign_draft", champs: { audience: "group_ids.0", sujet: "subject", titre: "name", expediteur: "from", nom_expediteur: "from_name" },
-            libres: ["subject", "name"], groupes_mailerlite: ["group_ids.0"],
+            libres: ["subject", "name"], groupes_mailerlite: ["group_ids.0"], expediteurs_mailerlite: ["from"], noms_expediteur_mailerlite: ["from_name"],
           },
           brevo: {
             outil: "create_email_campaign",

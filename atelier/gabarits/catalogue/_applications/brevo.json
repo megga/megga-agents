@@ -27,7 +27,7 @@
     }
   },
   "identifiants": {
-    "listes_brevo": { "genre": "signes", "alphabet": ["chiffres"], "longueur": [1, 10] }
+    "listes_brevo": { "genre": "signes", "debut": ["chiffres_sans_zero"], "alphabet": ["chiffres"], "longueur": [1, 10] }
   },
   "textes_libres": ["name", "preview_text"],
   "champs_fermes": {

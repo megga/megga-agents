@@ -992,7 +992,7 @@ const NOM_IDENTIFIANT =
  * rempli par une valeur lue ni déclaré libre. Chaque segment compte, pas seulement le dernier.
  */
 const CIBLE_IDENTIFIANT =
-  /(Id|Ids|ID|Ref|Reference|Urn|Uri|Url|URL|Email|Mail|Address|Addr|Phone|Account|Iban|IBAN|Code|Identifier|Number|No|Num|Recipients|Key|Token|Link|Website|Domain|Username|Handle)$|(^|_)(id|ids|ref|reference|urn|uri|url|email|mail|address|addr|to|cc|bcc|author|owner|recipient|recipients|phone|account|iban|code|identifier|number|no|num|key|token|link|website|domain|username|handle)$|[a-z](ref|id|ids)$/;
+  /(Id|Ids|ID|Ref|Reference|Urn|Uri|Url|URL|Email|Mail|Address|Addr|Phone|Account|Iban|IBAN|Code|Identifier|Number|No|Num|Recipients|Key|Token|Link|Website|Domain|Username|Handle)$|(^|_)(id|ids|ref|reference|urn|uri|url|email|emails|mail|address|addr|from|to|cc|bcc|author|owner|recipient|recipients|phone|account|iban|code|identifier|number|no|num|key|token|link|website|domain|username|handle)$|[a-z](ref|id|ids)$/;
 /**
  * Les seules cibles en « Number » qu'une valeur lue peut remplir : l'étiquette d'un document, montrée dans l'aperçu d'une
  * action toujours proposée (le numéro d'une facture reçue). Par application et par chemin exact ; choix de Julien du 08.12.2026.

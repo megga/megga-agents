@@ -133,13 +133,15 @@ const ORDRE: Forme = (v) => Number.isInteger(v) && (v as number) >= 1 && (v as n
  *   create_campaign_draft : « group_ids », que le paquet passe en texte, String().trim()) ;
  * - le nom d'expéditeur montré aux destinataires : 1 à 100 lettres, chiffres, espaces ou « . _ ' ’ - & , », une lettre ou un
  *   chiffre à chaque bout (MailerLite, create_campaign_draft : « from_name ») ; jamais une balise, un lien, une adresse ni un
- *   nom de domaine (« exemple.ch ») ;
+ *   nom de domaine : un point n'est jamais entre deux lettres ou chiffres (« exemple.ch », « 1.2.3.4 ») ; la même expression
+ *   juge l'entrée au lancement (NOM_EXPEDITEUR_MAILERLITE, forme nommée de commun/identifiants.ts) ;
  * - un lead Close : « lead_ » puis des lettres et des chiffres (le paquet, closeId : lead_ et /^[A-Za-z0-9_-]+$/) ;
  * - une fiche folk : « per_ », « com_ » ou « obj_ », puis des lettres, des chiffres et « - » (le paquet : /^(per|com|obj)_/).
  */
 const COURRIELS: Forme = (v) => Array.isArray(v) && v.length >= 1 && v.length <= 20 && v.every(COURRIEL);
 const IDENTIFIANTS_CHIFFRES: Forme = (v) => Array.isArray(v) && v.length >= 1 && v.length <= 100 && v.every((x) => typeof x === "string" && /^[1-9][0-9]{0,19}$/.test(x));
-const NOM_EXPEDITEUR: Forme = (v) => typeof v === "string" && /^(?=.{1,100}$)(?!.*[\p{L}\p{N}]\.\p{L}{2})[\p{L}\p{N}](?:[\p{L}\p{N} ._'’&,-]*[\p{L}\p{N}.])?$/u.test(v);
+export const NOM_EXPEDITEUR_MAILERLITE = /^(?=.{1,100}$)(?!.*[\p{L}\p{N}]\.[\p{L}\p{N}])[\p{L}\p{N}](?:[\p{L}\p{N} ._'’&,-]*[\p{L}\p{N}])?$/u;
+const NOM_EXPEDITEUR: Forme = (v) => typeof v === "string" && NOM_EXPEDITEUR_MAILERLITE.test(v);
 const LEAD_CLOSE: Forme = (v) => typeof v === "string" && /^lead_[A-Za-z0-9]{1,100}$/.test(v);
 const FICHE_FOLK: Forme = (v) => typeof v === "string" && /^(?:per|com|obj)_[A-Za-z0-9-]{1,100}$/.test(v);
 
@@ -306,13 +308,13 @@ const nomBlanc = (application: string, outil: string, champ: string, v: unknown)
  * l'action).
  */
 const REQUIS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = parApplication(APPLICATIONS, "requis", (o) => o);
-const requisDe = (application: string, outil: string): readonly string[] =>
+export const requisDe = (application: string, outil: string): readonly string[] =>
   Object.hasOwn(REQUIS, application) && Object.hasOwn(REQUIS[application], outil) ? REQUIS[application][outil] : [];
 const requis = (application: string, outil: string, champ: string) => requisDe(application, outil).includes(champ);
-/** Le premier champ fermé requis (REQUIS) absent ou vide, ou undefined. */
+/** Le premier champ fermé requis (REQUIS) absent ou vide, une liste vide comprise (Brevo, list_ids), ou undefined. */
 const fermeRequisAbsent = (application: string, outil: string, args: Record<string, unknown>): string | undefined => {
   const fermes = champsFermes(application, outil);
-  return fermes ? requisDe(application, outil).find((c) => Object.hasOwn(fermes, c) && absent(args, c)) : undefined;
+  return fermes ? requisDe(application, outil).find((c) => Object.hasOwn(fermes, c) && (absent(args, c) || (Array.isArray(args[c]) && !args[c].length))) : undefined;
 };
 
 /**

@@ -27,7 +27,9 @@
     }
   },
   "identifiants": {
-    "groupes_mailerlite": { "genre": "signes", "alphabet": ["chiffres"], "longueur": [1, 20] }
+    "groupes_mailerlite": { "genre": "signes", "debut": ["chiffres_sans_zero"], "alphabet": ["chiffres"], "longueur": [1, 20] },
+    "expediteurs_mailerlite": { "genre": "nommee", "nom": "destinataire_pandadoc" },
+    "noms_expediteur_mailerlite": { "genre": "nommee", "nom": "nom_expediteur_mailerlite" }
   },
   "textes_libres": ["name"],
   "champs_fermes": {

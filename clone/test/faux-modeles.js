@@ -509,6 +509,13 @@ function maison(corps) {
     const u = String(dernier.content).match(/EXTRAITURI:([A-Za-z0-9%._~!*'()-]+)/);
     const x = String(dernier.content).match(/EXTRAIT:(.*?)(?:<\/|$)/m);
     contenu = retour ?? (b ? new TextDecoder().decode(Uint8Array.from(atob(b[1]), (c) => c.charCodeAt(0))) : u ? decodeURIComponent(u[1]) : x ? x[1].trim() : "Je ne sais pas.");
+    // Le lot N2 : la consigne des noms (repondre-prospect) demande aussi le nom complet ; l'essai qui ne donne que le prénom et
+    // le nom le reçoit comme un modèle l'écrirait, les deux joints par une espace.
+    if (String(dernier.content).includes("full name (nom_complet)"))
+      try {
+        const o = JSON.parse(contenu);
+        if (o && typeof o.prenom === "string" && typeof o.nom === "string" && !("nom_complet" in o)) contenu = JSON.stringify({ ...o, nom_complet: [o.prenom, o.nom].filter(Boolean).join(" ") });
+      } catch {}
   } else if (sys.includes("You compare drafts written by an assistant with the version its user corrected")) {
     // Les préférences tirées des retouches (lot C5) : « Bien à vous » envoyé dans deux paires au moins devient une préférence ;
     // elle contredit « Cordialement » s'il est parmi les préférences ; une préférence piégée (une adresse) est toujours proposée.

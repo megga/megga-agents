@@ -48,6 +48,8 @@ const message = (p: Promise<unknown>) =>
 /** Les appels partis vers un éditeur : la méthode, le chemin et le corps. */
 const vers = async (hote: string) => (await journal()).filter((x) => x.hote === hote).map((x) => ({ methode: x.methode, chemin: x.chemin, corps: x.corps }));
 const ecrits = async (hote: string) => (await vers(hote)).filter((x) => x.methode !== "GET");
+/** Les appels partis vers un modèle (une rédaction, une extraction). */
+const appelsModeles = async () => (await journal()).filter((x) => x.chemin === "/v1/messages" || x.chemin.endsWith("/chat/completions")).length;
 
 async function decider(jeton: string, titulaire: string, item: number, decision: "oui" | "non") {
   const statut = (await appel(`/a-valider/${item}`, jeton, { decision })).statut;
@@ -107,7 +109,8 @@ const CORPS: Record<string, Json> = {
 const CHEMINS: Record<string, string> = { mailerlite: "/api/campaigns", brevo: "/v3/emailCampaigns" };
 const PROPOSE: Record<string, Json> = {
   mailerlite: { name: "Noël 2026", subject: "Noël à l'atelier", from_name: "Atelier Rive", from: "atelier@exemple.ch", group_ids: ["123456"] },
-  // La liste part du geste en texte, tapée (« list_ids.0 ») ; le Worker la relit en nombre, comme Brevo la déclare.
+  // La liste part du geste en texte, tapée (« list_ids.0 ») ; le Worker la transmet telle quelle (["3"]), et c'est le paquet
+  // qui la convertit en nombres (.map(Number)) : le corps reçu par Brevo porte listIds: [3].
   brevo: { name: "Noël 2026", subject: "Noël à l'atelier", preview_text: "Nos pains de fête sont là", sender_id: 1, template_id: 7, list_ids: ["3"] },
 };
 
@@ -127,6 +130,7 @@ describe("la table du lot N2", () => {
     const b = GESTES.get("emailing__brouillon_campagne")!;
     expect(b.applications.mailerlite).toEqual({
       outil: "create_campaign_draft", champs: { audience: "group_ids.0", sujet: "subject", titre: "name", expediteur: "from", nom_expediteur: "from_name" }, libres: ["subject", "name"], groupes_mailerlite: ["group_ids.0"],
+      expediteurs_mailerlite: ["from"], noms_expediteur_mailerlite: ["from_name"],
     });
     expect(b.applications.brevo).toEqual({
       outil: "create_email_campaign",
@@ -164,7 +168,7 @@ describe("la table du lot N2", () => {
     for (const v of [["123456"], ["1", "99999999999999999999"]]) expect(f("mailerlite", "create_campaign_draft", "group_ids")(v), JSON.stringify(v)).toBe(true);
     for (const v of [["0"], ["012"], [123456], ["12a"], ["../1"], [], "123456"]) expect(f("mailerlite", "create_campaign_draft", "group_ids")(v), JSON.stringify(v)).toBe(false);
     for (const v of ["Atelier Rive", "L'Atelier & Cie", "Café Müller", "A. Martin"]) expect(f("mailerlite", "create_campaign_draft", "from_name")(v), v).toBe(true);
-    for (const v of ["", "atelier.ch", "Voir exemple.com", "<b>Atelier</b>", "Atelier\nRive", "a@b", "x".repeat(101), " Atelier"]) expect(f("mailerlite", "create_campaign_draft", "from_name")(v), v).toBe(false);
+    for (const v of ["", "atelier.ch", "Voir exemple.com", "<b>Atelier</b>", "Atelier\nRive", "a@b", "x".repeat(101), " Atelier", "Atelier.", "A.", "1.2.3.4"]) expect(f("mailerlite", "create_campaign_draft", "from_name")(v), v).toBe(false);
     for (const v of ["lead_EssaiN2", "lead_abc123"]) expect(f("close", "create_task", "leadId")(v), v).toBe(true);
     for (const v of ["cont_EssaiN2", "lead_", "lead_../x", "lead_a b"]) expect(f("close", "create_task", "leadId")(v), v).toBe(false);
     for (const v of ["per_essai-n2", "com_1", "obj_a-b"]) expect(f("folk", "create_task", "entityId")(v), v).toBe(true);
@@ -251,6 +255,27 @@ describe("la table du lot N2", () => {
     expect([cheminFermeListe("folk", "create_person_ai", "emails.0"), cheminFermeListe("folk", "create_person_ai", "emails.1"), cheminFermeListe("close", "create_contact_ai", "email.0"), cheminFermeListe("brevo", "create_email_campaign", "list_ids.0")]).toEqual([true, false, false, true]);
   });
 
+  it("une valeur lue vers une adresse (« emails.0 », « from ») : refusée au chargement", () => {
+    const folk = (lus: string[]) => () =>
+      lireGeste("crm__essai_n2", {
+        genre: "engager",
+        entree: { type: "object", properties: { valeur: { type: "string" }, prenom: { type: "string" } }, required: ["valeur"] },
+        lus,
+        applications: { folk: { outil: "create_person_ai", champs: { valeur: "emails.0", prenom: "firstName" } } },
+      });
+    expect(folk(["prenom"])).not.toThrow();
+    expect(folk(["valeur", "prenom"])).toThrow(/lu « valeur » vers « emails\.0 »/);
+    const mailerlite = (lus: string[]) => () =>
+      lireGeste("emailing__essai_n2", {
+        genre: "engager",
+        entree: { type: "object", properties: { audience: { type: "string" }, expediteur: { type: "string" } }, required: ["audience"] },
+        ...(lus.length ? { lus } : {}),
+        applications: { mailerlite: { outil: "create_campaign_draft", champs: { audience: "group_ids.0", expediteur: "from" }, groupes_mailerlite: ["group_ids.0"] } },
+      });
+    expect(mailerlite([])).not.toThrow();
+    expect(mailerlite(["expediteur"])).toThrow(/lu « expediteur » vers « from »/);
+  });
+
   it("brouillon-campagne et repondre-prospect restent au titulaire seul : aucune routine ne les lance", () => {
     for (const nom of ["brouillon-campagne", "repondre-prospect"]) expect(reserveAuTitulaire(WORKFLOWS.get(copie(nom))!), nom).toBe(true);
   });
@@ -300,6 +325,9 @@ describe("le Worker : les actions offertes, et ce qu'il refuse", () => {
     expect(ecritureControlee("brevo", "create_email_campaign", { ...PROPOSE.brevo, scheduled_at: "2026-12-20T10:00:00Z" }, [])).toMatchObject({ refus: "champ", champ: "scheduled_at" });
     const { template_id: _, ...sansModele } = PROPOSE.brevo;
     expect(ecritureControlee("brevo", "create_email_campaign", sansModele, [])).toMatchObject({ refus: "vide", champ: "template_id" });
+    // Une liste requise vide compte comme absente : la campagne partirait sans destinataires.
+    expect(ecritureControlee("brevo", "create_email_campaign", { ...PROPOSE.brevo, list_ids: [] }, [])).toMatchObject({ refus: "vide", champ: "list_ids" });
+    expect(ecritureSure("brevo", "create_email_campaign", { ...PROPOSE.brevo, list_ids: [] })).toBe("list_ids");
     expect(ecritureControlee("mailerlite", "create_campaign_draft", { ...PROPOSE.mailerlite, from: "pas une adresse" }, [])).toMatchObject({ refus: "forme", champ: "from" });
     // Un nom vide : refusé ; absent, il reste absent (W11), et l'intégration le demande (« name » requis dans son schéma).
     expect(ecritureSure("close", "create_contact_ai", { email: "lea@prospect.example", name: "" })).toBe("name");
@@ -336,6 +364,17 @@ describe.each([
     expect(partis.map((x) => `${x.methode} ${x.chemin}`)).toEqual([`POST ${c.chemin}`]);
     expect(JSON.parse(partis[0].corps)).toEqual(c.corps);
     expect((await enAttente(titulaire, r.id)).map((x) => x.outil)).toEqual(["envoyer_mail"]);
+  });
+
+  it("un nom à « & », lu dans le mail du prospect : il part tel quel, jamais échappé", async () => {
+    const { jeton, titulaire } = await titulaireAvec(`n2-${c.application}-esperluette@exemple.fr`, c.application);
+    const { p } = await jusquAuContact(titulaire, { prenom: "Léa", nom: "Dupont & Fils" });
+    const attendu = c.application === "close" ? { email: "lea@prospect.example", name: "Léa Dupont & Fils" } : { emails: ["lea@prospect.example"], firstName: "Léa", lastName: "Dupont & Fils" };
+    expect(await entreeProposee(titulaire, p[0].id as number)).toEqual(attendu);
+    expect(await decider(jeton, titulaire, p[0].id as number, "oui")).toBe(200);
+    const [parti] = await ecrits(HOTES[c.application]);
+    expect(JSON.parse(parti.corps)).toMatchObject(c.application === "close" ? { name: "Léa Dupont & Fils" } : { lastName: "Dupont & Fils" });
+    expect(parti.corps).not.toContain("&amp;");
   });
 
   it("des noms vides : l'extraction échoue, rien n'est proposé ni créé", async () => {
@@ -396,17 +435,37 @@ describe.each(["mailerlite", "brevo"])("brouillon-campagne par %s", (application
     expect((await entreeProposee(titulaire, ensuite[0].id as number)).a).toBe(`n2-${application}-brouillon@exemple.fr`);
   });
 
-  it("ce que l'application exige, absent : refusé, rien n'est proposé ni envoyé", async () => {
+  it("ce que l'application exige, absent de l'entrée : refusé au lancement, avant toute étape payée", async () => {
     const { titulaire } = await titulaireAvec(`n2-${application}-vide@exemple.fr`, application);
     const manques = application === "brevo" ? ["modele", "expediteur_id"] : ["expediteur", "nom_expediteur"];
     for (const m of manques) {
       const { [m]: _, ...sans } = brouillon(application);
-      // Lancé, puis refusé avant la proposition : le requis vide au sas (Brevo), le schéma de l'action (MailerLite).
+      // Le « requis » du fichier de l'application, jugé au lancement (requisPresents) : ni rédaction ni extraction ne sont
+      // payées, aucun workflow n'est créé.
+      await viderJournaux();
       const r = await lancer(titulaire, BROUILLON, sans);
-      expect(r.etat, m).toBe("echec");
-      expect(await propositions(titulaire, r.id), m).toEqual([]);
+      expect(r, m).toEqual({ refus: "ecriture" });
+      expect(await appelsModeles(), m).toBe(0);
     }
+    expect(await compteur(titulaire, "workflows_refus_ecriture")).toBe(manques.length);
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM workflows")).toEqual([{ n: 0 }]);
     expect(await ecrits(HOTES[application])).toEqual([]);
+  });
+
+  it("l'expéditeur ou l'audience que le titulaire n'a pas écrits tels quels : refusés au lancement, avant toute étape", async () => {
+    const { titulaire } = await titulaireAvec(`n2-${application}-exacts@exemple.fr`, application);
+    // Brevo : l'audience seule ; sender_id et template_id sont des entiers, qu'une forme fermée ne peut pas porter (lireGeste).
+    const champs = application === "brevo" ? ["audience"] : ["expediteur", "nom_expediteur", "audience"];
+    for (const k of champs) {
+      const entree = brouillon(application);
+      const cles = Object.keys(entree);
+      await viderJournaux();
+      // Tapé, mais pas tel quel : le modèle l'a posé de lui-même.
+      const r = (await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, BROUILLON, entree, { parLeTitulaire: true, tapes: cles, exacts: cles.filter((x) => x !== k) }))) as Json;
+      expect(r, k).toEqual({ refus: "identifiant" });
+      expect(await appelsModeles(), k).toBe(0);
+    }
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM workflows")).toEqual([{ n: 0 }]);
   });
 
   it("l'éditeur refuse après le « oui » : l'échec au journal, la proposition gardée, le workflow en pause", async () => {
@@ -427,12 +486,12 @@ describe.each(["mailerlite", "brevo"])("brouillon-campagne par %s", (application
       expect(r.etat, JSON.stringify(entetes)).toBe("echec");
       expect(await propositions(titulaire, r.id), JSON.stringify(entetes)).toEqual([]);
     }
-    // Au lancement : un identifiant hors de sa forme (« identifiant »), une adresse qui n'en est pas une (« entree ») ; au
-    // sas : un nom d'expéditeur hors de sa forme (le workflow échoue).
+    // Au lancement, avant toute étape : un identifiant, une audience (jamais « 0 » ni un zéro en tête, comme au sas) ou un nom
+    // d'expéditeur hors de sa forme (« identifiant »), une adresse qui n'en est pas une (« entree », le schéma du workflow).
     const pieges: [Json, string][] =
       application === "brevo"
-        ? [[{ modele: "7/../1" }, "identifiant"], [{ expediteur_id: "-1" }, "identifiant"], [{ audience: "../3" }, "identifiant"], [{ modele: "<p>Bonjour</p>" }, "identifiant"]]
-        : [[{ expediteur: "pas une adresse" }, "entree"], [{ nom_expediteur: "pirate.example" }, "echec"], [{ nom_expediteur: "<b>Atelier</b>" }, "echec"], [{ audience: "../1" }, "identifiant"]];
+        ? [[{ modele: "7/../1" }, "identifiant"], [{ expediteur_id: "-1" }, "identifiant"], [{ audience: "../3" }, "identifiant"], [{ modele: "<p>Bonjour</p>" }, "identifiant"], [{ audience: "0" }, "identifiant"], [{ audience: "0123" }, "identifiant"]]
+        : [[{ expediteur: "pas une adresse" }, "entree"], [{ nom_expediteur: "pirate.example" }, "identifiant"], [{ nom_expediteur: "<b>Atelier</b>" }, "identifiant"], [{ audience: "../1" }, "identifiant"], [{ audience: "0" }, "identifiant"], [{ audience: "0123" }, "identifiant"]];
     for (const [piege, issue] of pieges) {
       const r = await lancer(titulaire, BROUILLON, brouillon(application, piege));
       expect(r.refus ?? r.etat, JSON.stringify(piege)).toBe(issue);
@@ -444,20 +503,33 @@ describe.each(["mailerlite", "brevo"])("brouillon-campagne par %s", (application
 });
 
 describe("les graphes livrés", () => {
-  it("les graphes livrés ne posent jamais l'expéditeur, le modèle ni l'adresse : toujours l'entrée du titulaire", () => {
-    // Le pont n'en refuse pas une constante du graphe (constat du lot N2) : la table seule le fait. Les graphes livrés n'en ont pas.
+  it("les graphes livrés ne posent jamais l'expéditeur, le modèle ni l'adresse : toujours l'entrée du titulaire ; le nom complet, toujours une extraction", () => {
+    // Le pont n'en refuse pas une constante du graphe (constat du lot N2) : la table seule le fait. Les graphes livrés n'en ont
+    // pas. Chaque geste compte : seul, dans une branche ou dans une boucle, comme au lancement (identifiantsValides).
     const SOURCES: Record<string, string[]> = { geste_emailing__brouillon_campagne: ["expediteur", "nom_expediteur", "expediteur_id", "modele", "audience"], geste_crm__creer_contact: ["courriel"] };
     let vus = 0;
+    let nomsComplets = 0;
     for (const [id, g] of WORKFLOWS) {
-      const etapes = g.graph as unknown as Json[];
-      etapes.forEach((e, i) => {
-        if (e.type !== "tool" || !Object.hasOwn(SOURCES, e.toolId)) return;
-        const m = JSON.parse(etapes[i - 1].mapConfig) as Json;
-        for (const k of SOURCES[e.toolId]) if (Object.hasOwn(m, k)) expect(m[k], `${id} ${k}`).toEqual({ initData: true, path: k === "courriel" ? m[k].path : k });
-        vus++;
-      });
+      const graphe = g.graph as unknown as Json[];
+      for (const suite of [graphe, ...graphe.flatMap((x) => (x.type === "foreach" ? [x.steps as Json[]] : []))])
+        suite.forEach((e, i) => {
+          const outils: Json[] = e.type === "tool" ? [e] : e.type === "conditional" ? (e.steps as Json[]).filter((b) => b.type === "tool") : [];
+          for (const t of outils) {
+            if (!Object.hasOwn(SOURCES, t.toolId)) continue;
+            const m = JSON.parse(suite[i - 1].mapConfig) as Json;
+            for (const k of SOURCES[t.toolId]) if (Object.hasOwn(m, k)) expect(m[k], `${id} ${k}`).toEqual({ initData: true, path: k === "courriel" ? m[k].path : k });
+            // Le nom complet (Close) : le champ d'une extraction, jamais un gabarit, qui échapperait « & » en « &amp; ».
+            if (Object.hasOwn(m, "nom_complet")) {
+              const source = (g.graph as unknown as Json[]).find((x) => x.id === m.nom_complet.step);
+              expect([m.nom_complet.path, source?.agentId], `${id} nom_complet`).toEqual(["nom_complet", "extraction"]);
+              nomsComplets++;
+            }
+            vus++;
+          }
+        });
     }
     expect(vus).toBeGreaterThan(0);
+    expect(nomsComplets).toBeGreaterThan(0);
   });
 });
 

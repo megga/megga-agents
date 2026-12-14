@@ -295,8 +295,8 @@ describe("la table de W7 : relue au chargement", () => {
     // PandaDoc (test/workflows-w11.test.ts), W12 la base et la table Airtable (test/workflows-w12.test.ts). S2b : chacune dans
     // le fichier de son application, dans l'ordre des fichiers (FICHIERS_APPLICATIONS) puis de leurs clés.
     expect(Object.keys(FORMES_FERMEES)).toEqual([
-      // N2 : la liste Brevo et le groupe MailerLite d'un brouillon de campagne.
-      "proprietaires_github", "depots_github", "uuids", "bases_airtable", "tables_airtable", "listes_brevo", "groupes_mailerlite", "litiges", "audiences_mailchimp",
+      // N2 : la liste Brevo, le groupe, l'adresse et le nom d'expéditeur MailerLite d'un brouillon de campagne.
+      "proprietaires_github", "depots_github", "uuids", "bases_airtable", "tables_airtable", "listes_brevo", "groupes_mailerlite", "expediteurs_mailerlite", "noms_expediteur_mailerlite", "litiges", "audiences_mailchimp",
       "documents_pandadoc", "destinataires_pandadoc", "roles_pandadoc", "proprietes_search_console", "formulaires_typeform",
     ]);
   });

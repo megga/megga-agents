@@ -76,7 +76,7 @@ import {
   type Entree, type EtapeOutil, formatExtrait, type Graphe, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
   lusDe, publieAuNomDuTitulaire, reserveAuTitulaire, TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
-import { cheminControle, texteControle } from "../../commun/ecritures";
+import { cheminControle, requisDe, texteControle } from "../../commun/ecritures";
 import { definition, gabarit, gardeFousDe } from "../../commun/specialistes";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { arretee, noterArret, racineDe } from "./arret";
@@ -403,7 +403,9 @@ export async function lancer(
   // refus arrête le lancement, rien ne s'écrit.
   // Un compte ou un dépôt GitHub (champsGithub) n'en est jamais un.
   const github = champsGithub(g);
-  if (!ecrituresValides(g, e, exacts.flatMap((k) => (typeof e[k] === "string" && !github.has(k) ? [e[k] as string] : [])), connue)) {
+  // Un champ que l'application retenue exige (« requis », lot N2), pris d'une entrée absente : le sas le refuserait après les
+  // étapes payées (une rédaction, une extraction). Refusé ici, comme un texte qu'il refuserait.
+  if (!ecrituresValides(g, e, exacts.flatMap((k) => (typeof e[k] === "string" && !github.has(k) ? [e[k] as string] : [])), connue) || !requisPresents(g, e, connue)) {
     m.compter("workflows_refus_ecriture");
     return { refus: "ecriture" };
   }
@@ -662,6 +664,41 @@ function ecrituresValides(g: Graphe, e: Record<string, unknown>, titulaire: read
           const visees = applications.filter(([, c]) => Object.hasOwn(c.champs, de));
           if (visees.length && !visees.some(([a, c]) => accepte(a, c, de, e[src.path]))) return false;
         }
+      }
+    }
+  return true;
+}
+
+/**
+ * Les champs requis par l'application d'un geste (REQUIS, commun/ecritures.ts : « requis » de son fichier), contrôlés au
+ * lancement (lot N2) : pour chaque geste précédé d'une correspondance, seul ou dans une branche ou une boucle, un champ du geste
+ * vers un champ requis de l'outil (ou son premier élément, « list_ids.0 ») repris tel quel de l'entrée (« initData ») qui n'y
+ * est pas, ou n'y porte rien. Comme pour les identifiants, l'application est celle que la correspondance fixe, sinon celle
+ * connue au lancement, sinon toutes celles du geste, et le lancement n'est refusé que si aucune ne l'accepte. Un champ tiré
+ * d'une étape ou d'une constante n'est contrôlé qu'au sas.
+ */
+function requisPresents(g: Graphe, e: Record<string, unknown>, connue: Connue): boolean {
+  const accepte = (application: string, c: Geste["applications"][string], cfg: ReturnType<typeof correspondance>): boolean =>
+    requisDe(application, c.outil).every((r) =>
+      Object.entries(c.champs).every(([de, vers]) => {
+        if ((vers !== r && vers !== `${r}.0`) || !Object.hasOwn(cfg, de) || !("initData" in cfg[de])) return true;
+        const v = Object.hasOwn(e, cfg[de].path) ? e[cfg[de].path] : undefined;
+        return v !== undefined && v !== null && v !== "";
+      }),
+    );
+  const suites: Entree[][] = [g.graph, ...g.graph.flatMap((x) => (x.type === "foreach" ? [x.steps as Entree[]] : []))];
+  for (const suite of suites)
+    for (const [i, s] of suite.entries()) {
+      const p = suite[i - 1];
+      if (!p || p.type !== "mapping") continue;
+      const outils = s.type === "tool" ? [s] : s.type === "conditional" ? s.steps.filter((b) => b.type === "tool") : [];
+      for (const t of outils) {
+        const geste = gesteDe((t as EtapeOutil).toolId)?.geste;
+        if (!geste) continue;
+        const cfg = correspondance(p);
+        const choisie = choisieDe(cfg) ?? connue(geste);
+        const applications = Object.entries(geste.applications).filter(([a]) => choisie === undefined || a === choisie);
+        if (applications.length && !applications.some(([a, c]) => accepte(a, c, cfg))) return false;
       }
     }
   return true;
