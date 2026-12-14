@@ -261,7 +261,7 @@ export function auPlancherModele(m: Magasin, modele: string, entree?: Readonly<R
   const id = modele.slice(PREFIXE.length, modele.indexOf("__"));
   const application = estCle(id) ? id.slice(CLE.length) : undefined;
   if (application === "odoo" && ecritureOdoo(o.nom)) return auPlancherDeclare(application, o.nom) || auPlancherOdoo(application, o.nom, entree);
-  return (application !== undefined && (auPlancherDeclare(application, o.nom) || auPlancherOdoo(application, o.nom, entree))) || auPlancher(o);
+  return (application !== undefined && auPlancherDeclare(application, o.nom)) || auPlancher(o);
 }
 
 /**

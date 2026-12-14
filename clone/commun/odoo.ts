@@ -229,13 +229,17 @@ const many2many = (vers: string): ChampLibre => Object.freeze({ genre: "many2man
 const simples = (...noms: string[]): Record<string, ChampLibre> => Object.fromEntries(noms.map((n) => [n, SIMPLE]));
 /** Les mêmes champs pour la création et la mise à jour. */
 const lesDeux = (champs: Record<string, ChampLibre>) => Object.freeze({ creation: Object.freeze({ ...champs }), miseAJour: Object.freeze({ ...champs }) });
+/** Des champs pour la création seulement : la mise à jour est au plancher. */
+const creationSeule = (champs: Record<string, ChampLibre>) => Object.freeze({ creation: Object.freeze({ ...champs }) });
 
 /** L'adresse d'un contact. */
 const ADRESSE = ["street", "street2", "city", "zip", "country_id", "state_id"];
 /** Une étiquette : son nom et sa couleur. */
 const ETIQUETTE = simples("name", "color");
 /** Un produit, à la création comme à la mise à jour ; son prix de revient et sa catégorie n'y sont pas (argent). */
-const PRODUIT = simples("name", "description", "description_sale", "default_code", "barcode", "list_price", "sale_ok", "purchase_ok");
+const PRODUIT = simples("name", "description", "description_sale", "default_code", "barcode", "purchase_ok");
+/** Le prix de vente d'un produit et sa mise en vente : à la création seulement (choix de Julien du 14.12.2026). */
+const VENTE_PRODUIT = simples("list_price", "sale_ok");
 /**
  * Le genre d'un produit, à la création seulement : odoo_create_product l'écrit toujours (type, ou detailed_type, ou
  * is_storable selon la version d'Odoo). Changé sur un produit qui a du stock, il touche la valorisation : au plancher.
@@ -244,17 +248,22 @@ const GENRE_PRODUIT = simples("type", "detailed_type", "is_storable");
 
 /**
  * Les écritures sans preuve, par modèle et par opération (choix de Julien du 14.12.2026). Une clé absente : au plancher.
+ * - Nulle part une assignation (le commercial d'un contact ou d'une piste, le responsable d'un ticket, les personnes d'une
+ *   tâche) : Odoo écrit à la personne choisie qu'elle a été assignée.
  * - res.partner : une fiche existante peut être celle d'un utilisateur (res.users hérite de res.partner, sa langue comprise)
- *   ou de l'entreprise ; seuls la fonction, le titre, la note, les étiquettes et le commercial s'y changent.
+ *   ou de l'entreprise ; seuls la fonction, le titre, la note et les étiquettes s'y changent.
  * - crm.lead : l'e-mail et le téléphone d'une piste liée à un contact s'écrivent aussi sur le contact (Odoo les recopie) ;
- *   ils ne sont libres qu'à la création d'une piste sans contact (CONDITIONS).
+ *   ils ne sont libres qu'à la création d'une piste sans contact (conditionsLibres).
  * - project.task : ni projet, ni étape, ni client, ni ligne de commande, ni tâche parente (une sous-tâche prend le projet de
  *   sa parente, et son étape peut écrire au client).
  * - helpdesk.ticket : ni client, ni équipe, ni étape.
- * - calendar.event : à la création, sans participants ; à la mise à jour, ni l'heure ni les participants.
- * - account.analytic.line (les feuilles de temps) : le temps passé sur un projet ou une tâche, rien d'autre.
+ * - calendar.event : à la création seulement, sans participants ; un événement existant peut être synchronisé avec un agenda
+ *   externe, qui prévient ses participants.
+ * - account.analytic.line (les feuilles de temps) : à la création seulement, le temps passé sur un projet ou une tâche ; des
+ *   identifiants quelconques peuvent viser une ligne analytique d'une pièce comptable.
+ * - product.template, product.product : le prix de vente et la mise en vente, à la création seulement (VENTE_PRODUIT).
  */
-const ECRITURES_LIBRES: Readonly<Record<string, Readonly<Record<OperationOdoo, ChampsLibres>>>> = Object.freeze({
+const ECRITURES_LIBRES: Readonly<Record<string, Readonly<Partial<Record<OperationOdoo, ChampsLibres>>>>> = Object.freeze({
   "res.partner": Object.freeze({
     creation: Object.freeze({
       ...simples("name", "email", "phone", "mobile", "function", "street", "street2", "city", "zip", "website", "comment", "is_company", "lang"),
@@ -263,9 +272,8 @@ const ECRITURES_LIBRES: Readonly<Record<string, Readonly<Record<OperationOdoo, C
       state_id: many2one("res.country.state"),
       category_id: many2many("res.partner.category"),
       parent_id: many2one("res.partner"),
-      user_id: many2one("res.users"),
     }),
-    miseAJour: Object.freeze({ ...simples("function", "comment"), title: many2one("res.partner.title"), category_id: many2many("res.partner.category"), user_id: many2one("res.users") }),
+    miseAJour: Object.freeze({ ...simples("function", "comment"), title: many2one("res.partner.title"), category_id: many2many("res.partner.category") }),
   }),
   "res.partner.category": lesDeux({ ...ETIQUETTE, parent_id: many2one("res.partner.category") }),
   "crm.tag": lesDeux(ETIQUETTE),
@@ -276,31 +284,31 @@ const ECRITURES_LIBRES: Readonly<Record<string, Readonly<Record<OperationOdoo, C
       ...simples("name", "type", "contact_name", "partner_name", "email_from", "phone", "description", "expected_revenue", "probability", "priority", "date_deadline"),
       partner_id: many2one("res.partner"),
       tag_ids: many2many("crm.tag"),
-      user_id: many2one("res.users"),
       stage_id: many2one("crm.stage"),
     }),
     miseAJour: Object.freeze({
       ...simples("name", "contact_name", "partner_name", "description", "expected_revenue", "probability", "priority", "date_deadline"),
       partner_id: many2one("res.partner"),
       tag_ids: many2many("crm.tag"),
-      user_id: many2one("res.users"),
       stage_id: many2one("crm.stage"),
     }),
   }),
-  "project.task": lesDeux({ ...simples("name", "description", "date_deadline", "priority", "allocated_hours"), user_ids: many2many("res.users"), tag_ids: many2many("project.tags") }),
-  "helpdesk.ticket": lesDeux({ ...simples("name", "description", "priority"), tag_ids: many2many("helpdesk.tag"), user_id: many2one("res.users") }),
-  "calendar.event": Object.freeze({
-    creation: Object.freeze(simples("name", "description", "location", "start", "stop", "allday", "duration")),
-    miseAJour: Object.freeze(simples("name", "description", "location")),
-  }),
-  "account.analytic.line": lesDeux({ ...simples("name", "date", "unit_amount"), project_id: many2one("project.project"), task_id: many2one("project.task") }),
-  "product.template": Object.freeze({ creation: Object.freeze({ ...PRODUIT, ...GENRE_PRODUIT }), miseAJour: Object.freeze(PRODUIT) }),
-  "product.product": Object.freeze({ creation: Object.freeze({ ...PRODUIT, ...GENRE_PRODUIT }), miseAJour: Object.freeze(PRODUIT) }),
+  "project.task": lesDeux({ ...simples("name", "description", "date_deadline", "priority", "allocated_hours"), tag_ids: many2many("project.tags") }),
+  "helpdesk.ticket": lesDeux({ ...simples("name", "description", "priority"), tag_ids: many2many("helpdesk.tag") }),
+  "calendar.event": creationSeule(simples("name", "description", "location", "start", "stop", "allday", "duration")),
+  "account.analytic.line": creationSeule({ ...simples("name", "date", "unit_amount"), project_id: many2one("project.project"), task_id: many2one("project.task") }),
+  "product.template": Object.freeze({ creation: Object.freeze({ ...PRODUIT, ...VENTE_PRODUIT, ...GENRE_PRODUIT }), miseAJour: Object.freeze(PRODUIT) }),
+  "product.product": Object.freeze({ creation: Object.freeze({ ...PRODUIT, ...VENTE_PRODUIT, ...GENRE_PRODUIT }), miseAJour: Object.freeze(PRODUIT) }),
 });
 
-/** Les champs libres d'un modèle pour l'opération, son nom tel quel ; undefined pour un modèle hors de la liste. */
+/**
+ * Les champs libres d'un modèle pour l'opération, son nom tel quel ; undefined pour un modèle hors de la liste, ou pour une
+ * opération que la liste n'a pas sur lui.
+ */
 function champsLibresDe(modele: unknown, operation: OperationOdoo): ChampsLibres | undefined {
-  return typeof modele === "string" && Object.hasOwn(ECRITURES_LIBRES, modele) ? ECRITURES_LIBRES[modele][operation] : undefined;
+  if (typeof modele !== "string" || !Object.hasOwn(ECRITURES_LIBRES, modele)) return undefined;
+  const m = ECRITURES_LIBRES[modele];
+  return Object.hasOwn(m, operation) ? m[operation] : undefined;
 }
 
 /**
@@ -397,90 +405,163 @@ export function ecritureLibreOdoo(modele: unknown, valeurs: unknown, operation: 
 
 /**
  * Les méthodes d'odoo_call_method sans preuve, sur un modèle de la liste fermée seulement : archiver, désarchiver, suivre
- * pour soi ou ne plus suivre (choix de Julien des 13 et 14.12.2026), et, sur une piste, la gagner ou la perdre. Un
- * événement d'agenda ne s'archive pas sans preuve : ses participants peuvent l'apprendre.
+ * ou ne plus suivre pour soi (choix de Julien des 13 et 14.12.2026), et, sur une piste, la gagner ou la perdre. Un
+ * événement d'agenda ne s'archive pas sans preuve : ses participants peuvent l'apprendre. Une feuille de temps n'a aucune
+ * méthode libre.
  */
 const METHODES_LIBRES = ["action_archive", "action_unarchive", "toggle_active", "message_subscribe", "message_unsubscribe"];
 const METHODES_LIBRES_DU_MODELE: Readonly<Record<string, readonly string[]>> = Object.freeze({
   "crm.lead": [...METHODES_LIBRES, "action_set_won", "action_set_lost"],
   "calendar.event": ["message_subscribe", "message_unsubscribe"],
+  "account.analytic.line": [],
 });
 
 /**
- * Les arguments nommés d'un message_subscribe sans preuve : vides (videJson), ou un objet, en texte JSON ou tel quel, dont la
- * seule clé est subtype_ids. Toute autre clé, partner_ids compris même vide, ou une forme illisible : au plancher.
+ * Les seuls arguments nommés d'un suivi sans preuve, ceux qui ne désignent personne d'autre (choix de Julien du
+ * 14.12.2026) : subtype_ids pour message_subscribe, aucun pour message_unsubscribe. partner_ids, même vide, est au plancher.
+ * Le Worker garde ses propres règles (OPTIONS), preuve donnée ou non.
  */
-function abonnementPourSoi(kwargs: unknown): boolean {
-  if (videJson(kwargs)) return true;
+const OPTIONS_POUR_SOI: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  message_subscribe: ["subtype_ids"],
+  message_unsubscribe: [],
+});
+
+/**
+ * Les arguments nommés d'un suivi pour soi (OPTIONS_POUR_SOI) : vides (videJson), ou un objet, en texte JSON ou tel quel,
+ * dont chaque clé est permise pour la méthode. Toute autre clé ou une forme illisible : au plancher. Une autre méthode
+ * n'est pas lue ici.
+ */
+function pourSoi(methode: string, kwargs: unknown): boolean {
+  if (!Object.hasOwn(OPTIONS_POUR_SOI, methode) || videJson(kwargs)) return true;
+  const permises = OPTIONS_POUR_SOI[methode];
   const o = lu(kwargs);
-  return o !== undefined && typeof o.v === "object" && o.v !== null && !Array.isArray(o.v) && Object.keys(o.v).every((k) => k === "subtype_ids");
+  return o !== undefined && objet(o.v) && Object.keys(o.v).every((k) => permises.includes(k));
 }
 
 /**
  * Une méthode sans preuve : un modèle de la liste fermée (ECRITURES_LIBRES) et l'une de ses méthodes libres, les deux noms
- * tels quels ; message_subscribe, seulement pour soi (abonnementPourSoi). La même règle pour odoo_call_method et pour
- * odoo_mark_lead_won et odoo_mark_lead_lost.
+ * tels quels ; un suivi, seulement pour soi (pourSoi). La même règle pour odoo_call_method et pour les actions qui gagnent
+ * ou perdent une piste (PISTES).
  */
 function methodeLibreOdoo(modele: unknown, methode: unknown, kwargs?: unknown): boolean {
   if (typeof modele !== "string" || !Object.hasOwn(ECRITURES_LIBRES, modele) || typeof methode !== "string") return false;
   const permises = Object.hasOwn(METHODES_LIBRES_DU_MODELE, modele) ? METHODES_LIBRES_DU_MODELE[modele] : METHODES_LIBRES;
-  return permises.includes(methode) && (methode !== "message_subscribe" || abonnementPourSoi(kwargs));
+  return permises.includes(methode) && pourSoi(methode, kwargs);
 }
 
-/** Un argument que l'action n'écrit pas : absent, null, ou un texte blanc (comme l'intégration le lit). */
-const absent = (v: unknown) => v === undefined || v === null || (typeof v === "string" && v.trim() === "");
-/** Un identifiant comme l'intégration le lit : un nombre, ou son texte ; NaN sinon, qui n'est pas libre. */
-const idLu = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" ? Number(v.trim()) : NaN);
-/** Une liste d'identifiants écrite par l'action en remplacement : [[6, 0, ids]] ; d'une autre forme, NaN, pas libre. */
-const remplacement = (v: unknown) => (Array.isArray(v) ? (v.length ? [[6, 0, v.map(idLu)]] : undefined) : NaN);
+// Les arguments d'une action dédiée, lus exactement comme l'intégration les lit avant d'écrire (version épinglée, INTEGRATION_ODOO).
+// Quand elle refuse un argument, elle lève et n'écrit rien : la lecture rend alors NaN, qui n'est jamais libre (dans le doute,
+// au plancher).
 
-/** Comment un argument d'une action dédiée devient une valeur écrite : texte, nombre, identifiant, liste, ou un autre champ. */
-type Lecture = "texte" | "nombre" | "id" | "ids" | "oui" | "booleen" | ((v: unknown) => Record<string, unknown>);
-const ecrit = (lecture: Lecture, champ: string, v: unknown): Record<string, unknown> => {
-  if (typeof lecture === "function") return lecture(v);
-  if (lecture === "oui") return v === true ? { [champ]: true } : {};
-  if (lecture === "booleen") return typeof v === "boolean" ? { [champ]: v } : {};
-  if (absent(v)) return {};
-  if (lecture === "texte") return { [champ]: typeof v === "object" ? v : String(v) };
-  if (lecture === "nombre") return { [champ]: typeof v === "number" ? v : typeof v === "string" ? Number(v.trim()) : NaN };
-  if (lecture === "id") return { [champ]: idLu(v) };
-  const r = remplacement(v);
-  return r === undefined ? {} : { [champ]: r };
+/** Un texte facultatif (optionalText) : absent pour undefined, null ou un texte blanc ; sinon son texte, tel quel. */
+const texteLu = (v: unknown) => (v === undefined || v === null || String(v).trim() === "" ? undefined : String(v));
+/** Un nombre facultatif (toOptionalNumber) : absent pour undefined, null ou "" ; sinon le nombre, ou du texte sans les blancs autour (un texte blanc vaut 0). */
+const nombreLu = (v: unknown) => {
+  if (v === undefined || v === null || v === "") return undefined;
+  const n = typeof v === "number" ? v : Number(String(v).trim());
+  return Number.isFinite(n) ? n : NaN;
 };
+/** Un identifiant obligatoire (toId) : un nombre, ou du texte sans les blancs autour, entier et positif ; NaN sinon. */
+const idLu = (v: unknown) => {
+  const n = typeof v === "number" ? v : Number(String(v ?? "").trim());
+  return Number.isInteger(n) && n > 0 ? n : NaN;
+};
+/** Un identifiant facultatif (optionalId) : absent pour undefined, null ou "" ; sinon lu comme idLu. */
+const idFacultatif = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : idLu(v));
+/**
+ * Une liste d'identifiants (toIdList, vide permise) : une liste, un texte JSON qui commence par « [ », ou un texte séparé par
+ * des virgules ; chaque élément lu comme idLu, sans doublon. Écrite en remplacement [[6, 0, ids]] ; vide, absente ; un texte
+ * JSON illisible ou un élément refusé, NaN.
+ */
+const idsLus = (v: unknown) => {
+  let l: unknown[];
+  if (v === undefined || v === null || v === "") l = [];
+  else if (Array.isArray(v)) l = v;
+  else if (typeof v === "string") {
+    const t = v.trim();
+    if (t.startsWith("[")) {
+      const x = lu(t);
+      if (!x) return NaN;
+      l = Array.isArray(x.v) ? x.v : [x.v];
+    } else l = t.split(",").map((x) => x.trim()).filter((x) => x.length > 0);
+  } else l = [v];
+  const ids = l.map(idLu);
+  if (ids.some((n) => Number.isNaN(n))) return NaN;
+  return ids.length ? [[6, 0, [...new Set(ids)]]] : undefined;
+};
+/** Une date (inputToOdooDate) : absente pour undefined, null ou "" ; sinon ses dix premiers signes « AAAA-MM-JJ », ou NaN. */
+const dateLue = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : (/^(\d{4}-\d{2}-\d{2})/.exec(String(v).trim())?.[1] ?? NaN));
 
 /**
- * Les actions d'écriture dédiées d'Odoo, ramenées au modèle et aux champs qu'elles écrivent (l'intégration d'Odoo, version 0.3.5,
- * lue le 14.12.2026) : chaque argument, le champ qu'il devient et comment ; `toujours`, ce que l'action écrit quels que
- * soient les arguments. Un argument hors de la liste : l'action ne se ramène pas, au plancher.
+ * Comment l'intégration lit un argument d'une action dédiée avant de l'écrire : tel quel (« brut », le nom), texte,
+ * nombre, identifiant, liste d'identifiants, date, vrai seulement (« oui »), booléen seulement ; ou une fonction qui rend
+ * les champs écrits.
+ */
+type Lecture = "brut" | "texte" | "nombre" | "id" | "ids" | "date" | "oui" | "booleen" | ((v: unknown) => Record<string, unknown>);
+function valeurLue(lecture: Exclude<Lecture, (v: unknown) => Record<string, unknown>>, v: unknown): unknown {
+  switch (lecture) {
+    case "brut":
+      return v;
+    case "texte":
+      return texteLu(v);
+    case "nombre":
+      return nombreLu(v);
+    case "id":
+      return idFacultatif(v);
+    case "ids":
+      return idsLus(v);
+    case "date":
+      return dateLue(v);
+    case "oui":
+      return v === true ? true : undefined;
+    case "booleen":
+      return typeof v === "boolean" ? v : undefined;
+  }
+}
+/** Les champs qu'un argument devient ; aucun quand l'intégration ne l'écrit pas (une valeur absente). */
+const ecrit = (lecture: Lecture, champ: string, v: unknown): Record<string, unknown> => {
+  if (typeof lecture === "function") return lecture(v);
+  const x = valeurLue(lecture, v);
+  return x === undefined ? {} : { [champ]: x };
+};
+
+/** La version de l'intégration d'Odoo dont ACTIONS_DEDIEES et PISTES reproduisent la lecture ; un essai la compare au paquet installé. */
+export const INTEGRATION_ODOO = "0.3.5";
+
+/**
+ * Les actions d'écriture dédiées d'Odoo, ramenées au modèle et aux champs qu'elles écrivent (l'intégration d'Odoo,
+ * INTEGRATION_ODOO, lue le 14.12.2026) : chaque argument, le champ qu'il devient et comment ; `toujours`, ce que l'action
+ * écrit quels que soient les arguments. Un argument hors de la liste : l'action ne se ramène pas, au plancher. Un essai
+ * compare les arguments aux propriétés déclarées de chaque action (test/c4-plancher.test.ts).
  */
 const ACTIONS_DEDIEES: Readonly<Record<string, { modele: string; args: Readonly<Record<string, readonly [Lecture, string]>>; toujours: (args: Readonly<Record<string, unknown>>) => Record<string, unknown> }>> =
   Object.freeze({
     odoo_create_partner: {
       modele: "res.partner",
       args: {
-        name: ["texte", "name"], is_company: ["oui", "is_company"], parent_id: ["id", "parent_id"], email: ["texte", "email"], phone: ["texte", "phone"],
+        name: ["brut", "name"], is_company: ["oui", "is_company"], parent_id: ["id", "parent_id"], email: ["texte", "email"], phone: ["texte", "phone"],
         function: ["texte", "function"], website: ["texte", "website"], vat: ["texte", "vat"], ref: ["texte", "ref"], street: ["texte", "street"],
         street2: ["texte", "street2"], city: ["texte", "city"], zip: ["texte", "zip"], customer_rank: ["nombre", "customer_rank"], supplier_rank: ["nombre", "supplier_rank"],
         // Le pays par son code : l'action cherche le pays et écrit son identifiant.
-        country_code: [(v) => (absent(v) ? {} : { country_id: 1 }), "country_id"],
+        country_code: [(v) => (texteLu(v) === undefined ? {} : { country_id: 1 }), "country_id"],
       },
       toujours: () => ({}),
     },
     odoo_create_lead: {
       modele: "crm.lead",
       args: {
-        name: ["texte", "name"], type: [() => ({}), "type"], partner_id: ["id", "partner_id"], contact_name: ["texte", "contact_name"], partner_name: ["texte", "partner_name"],
+        name: ["brut", "name"], type: [() => ({}), "type"], partner_id: ["id", "partner_id"], contact_name: ["texte", "contact_name"], partner_name: ["texte", "partner_name"],
         email_from: ["texte", "email_from"], phone: ["texte", "phone"], expected_revenue: ["nombre", "expected_revenue"], probability: ["nombre", "probability"],
         stage_id: ["id", "stage_id"], user_id: ["id", "user_id"], team_id: ["id", "team_id"], tag_ids: ["ids", "tag_ids"], priority: ["texte", "priority"],
-        date_deadline: ["texte", "date_deadline"], description: ["texte", "description"],
+        date_deadline: ["date", "date_deadline"], description: ["texte", "description"],
       },
       // Le genre de la piste, toujours écrit : « lead » ou « opportunity ».
-      toujours: () => ({ type: "opportunity" }),
+      toujours: (a) => ({ type: a.type === "lead" ? "lead" : "opportunity" }),
     },
     odoo_create_task: {
       modele: "project.task",
       args: {
-        project_id: ["id", "project_id"], name: ["texte", "name"], description: ["texte", "description"], user_ids: ["ids", "user_ids"], date_deadline: ["texte", "date_deadline"],
+        project_id: [() => ({}), "project_id"], name: ["brut", "name"], description: ["texte", "description"], user_ids: ["ids", "user_ids"], date_deadline: ["date", "date_deadline"],
         tag_ids: ["ids", "tag_ids"], priority: ["texte", "priority"], partner_id: ["id", "partner_id"], parent_id: ["id", "parent_id"],
       },
       // Le projet, toujours écrit (obligatoire) : la tâche prend une étape du projet, qui peut écrire au client.
@@ -489,7 +570,7 @@ const ACTIONS_DEDIEES: Readonly<Record<string, { modele: string; args: Readonly<
     odoo_create_product: {
       modele: "product.template",
       args: {
-        name: ["texte", "name"], kind: [() => ({}), "type"], list_price: ["nombre", "list_price"], standard_price: ["nombre", "standard_price"],
+        name: ["brut", "name"], kind: [() => ({}), "type"], list_price: ["nombre", "list_price"], standard_price: ["nombre", "standard_price"],
         default_code: ["texte", "default_code"], barcode: ["texte", "barcode"], sale_ok: ["booleen", "sale_ok"], purchase_ok: ["booleen", "purchase_ok"],
       },
       // Le genre du produit, toujours écrit (type, detailed_type ou is_storable selon la version d'Odoo).
@@ -513,10 +594,23 @@ function ecritureDediee(action: string, args: Readonly<Record<string, unknown>>)
   return { modele: a.modele, valeurs };
 }
 
-/** Une piste gagnée ou perdue par son action dédiée : la méthode qu'elle appelle sur crm.lead. */
+/**
+ * Une piste gagnée ou perdue par son action dédiée (INTEGRATION_ODOO) : la méthode qu'elle appelle sur crm.lead, jugée par
+ * methodeLibreOdoo, et ses arguments : la piste (lead_id, lue comme idLu) et, pour la perdre, la raison (lost_reason_id,
+ * facultative, lue comme idFacultatif).
+ */
 const PISTES: Readonly<Record<string, { methode: string; args: readonly string[] }>> = Object.freeze({
   odoo_mark_lead_won: { methode: "action_set_won", args: ["lead_id"] },
   odoo_mark_lead_lost: { methode: "action_set_lost", args: ["lead_id", "lost_reason_id"] },
+});
+
+/**
+ * Les arguments que ce fichier sait lire, par action dédiée (ACTIONS_DEDIEES, PISTES) : l'essai les compare aux propriétés
+ * que l'intégration installée déclare pour chaque action.
+ */
+export const ARGUMENTS_DEDIES: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  ...Object.fromEntries(Object.entries(ACTIONS_DEDIEES).map(([k, a]) => [k, Object.keys(a.args)])),
+  ...Object.fromEntries(Object.entries(PISTES).map(([k, p]) => [k, p.args])),
 });
 
 /**
@@ -536,7 +630,8 @@ export const ecritureOdoo = (action: string): boolean => !LECTURES_ODOO.has(acti
 /**
  * Une écriture d'Odoo sans preuve, par ses arguments (choix de Julien du 14.12.2026) : une création ou une mise à jour libre
  * (ecritureLibreOdoo) ; une méthode libre (methodeLibreOdoo) ; une action dédiée ramenée à une création libre
- * (ecritureDediee) ; une piste gagnée ou perdue par son identifiant. Toute autre écriture, ou sans arguments : non.
+ * (ecritureDediee) ; une piste gagnée ou perdue par son action (PISTES), sa méthode jugée comme une méthode libre.
+ * Toute autre écriture, ou sans arguments : non.
  */
 function ecritureOdooLibre(action: string, args: Readonly<Record<string, unknown>> | undefined): boolean {
   if (!args) return false;
@@ -545,7 +640,8 @@ function ecritureOdooLibre(action: string, args: Readonly<Record<string, unknown
   if (operation) return ecritureLibreOdoo(args.model, args.values, operation);
   if (Object.hasOwn(PISTES, action)) {
     const p = PISTES[action];
-    return Object.keys(args).every((k) => p.args.includes(k)) && identifiant(idLu(args.lead_id)) && (absent(args.lost_reason_id) || identifiant(idLu(args.lost_reason_id)));
+    const raison = idFacultatif(args.lost_reason_id);
+    return methodeLibreOdoo("crm.lead", p.methode) && Object.keys(args).every((k) => p.args.includes(k)) && identifiant(idLu(args.lead_id)) && (raison === undefined || identifiant(raison));
   }
   const d = ecritureDediee(action, args);
   return d !== undefined && ecritureLibreOdoo(d.modele, d.valeurs, "creation");

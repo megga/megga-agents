@@ -12,7 +12,7 @@ import { signer } from "../src/porte/session";
 import type { Magasin } from "../src/titulaire/magasin";
 import { auPlancher, auPlancherModele, genreTiers, lectureComposio, seulementPlusStricte, type OutilGarde } from "../src/titulaire/tiers";
 import { auPlancherDeclare, type ApplicationsRpc } from "../commun/applications";
-import { auPlancherOdoo, ecritureOdoo } from "../commun/odoo";
+import { ARGUMENTS_DEDIES, auPlancherOdoo, ecritureOdoo, INTEGRATION_ODOO } from "../commun/odoo";
 
 type Json = Record<string, any>;
 
@@ -210,33 +210,33 @@ describe("Odoo : le plancher lu dans les arguments", () => {
   // champs qu'une écriture pose sans preuve. Tout le reste est au plancher.
   const ecrire = (model: unknown, values: unknown) => [auPlancherOdoo("odoo", "odoo_create_record", { model, values }), auPlancherOdoo("odoo", "odoo_update_records", { model, ids: [1], values })];
   const LIBRES_CREATION: [string, Json][] = [
-    ["res.partner", { name: "Ada", email: "ada@exemple.ch", phone: "+41 21 000 00 00", mobile: "+41 79 000 00 00", function: "Acheteuse", title: 3, street: "Rue 1", street2: "Case 4", city: "Lausanne", zip: "1000", country_id: 43, state_id: 12, website: "https://exemple.ch", comment: "<p>Note</p>", category_id: [[6, 0, [1, 2]]], is_company: false, lang: "fr_CH", user_id: 2 }],
+    ["res.partner", { name: "Ada", email: "ada@exemple.ch", phone: "+41 21 000 00 00", mobile: "+41 79 000 00 00", function: "Acheteuse", title: 3, street: "Rue 1", street2: "Case 4", city: "Lausanne", zip: "1000", country_id: 43, state_id: 12, website: "https://exemple.ch", comment: "<p>Note</p>", category_id: [[6, 0, [1, 2]]], is_company: false, lang: "fr_CH" }],
     ["res.partner", { name: "Ada", parent_id: 7, email: "ada@exemple.ch", function: "Acheteuse" }],
     ["res.partner.category", { name: "Fournisseur", color: 3, parent_id: 1 }],
     ["crm.tag", { name: "Salon", color: 2 }],
     ["project.tags", { name: "Urgent", color: 1 }],
     ["helpdesk.tag", { name: "Facturation", color: 4 }],
-    ["crm.lead", { name: "Piste", type: "opportunity", contact_name: "Ada", partner_name: "Essai SA", email_from: "ada@exemple.ch", phone: "+41 21 000 00 00", description: "Salon", expected_revenue: 5000, probability: 20, priority: "1", tag_ids: [[4, 3]], user_id: 2, stage_id: 1, date_deadline: "2026-12-31" }],
+    ["crm.lead", { name: "Piste", type: "opportunity", contact_name: "Ada", partner_name: "Essai SA", email_from: "ada@exemple.ch", phone: "+41 21 000 00 00", description: "Salon", expected_revenue: 5000, probability: 20, priority: "1", tag_ids: [[4, 3]], stage_id: 1, date_deadline: "2026-12-31" }],
     ["crm.lead", { name: "Piste", partner_id: 7, tag_ids: [[0, 0, { name: "Nouveau salon", color: 2 }]] }],
-    ["project.task", { name: "Relance", description: "Appeler", user_ids: [[6, 0, [2]]], date_deadline: "2026-12-20 17:00:00", priority: "0", tag_ids: [[4, 1]], allocated_hours: 2 }],
-    ["helpdesk.ticket", { name: "Panne", description: "Écran noir", priority: "2", tag_ids: [[6, 0, [1]]], user_id: 2 }],
+    ["project.task", { name: "Relance", description: "Appeler", date_deadline: "2026-12-20 17:00:00", priority: "0", tag_ids: [[4, 1]], allocated_hours: 2 }],
+    ["helpdesk.ticket", { name: "Panne", description: "Écran noir", priority: "2", tag_ids: [[6, 0, [1]]] }],
     ["calendar.event", { name: "Pour soi", description: "Préparer", location: "Bureau", start: "2026-12-15 09:00:00", stop: "2026-12-15 10:00:00", allday: false, duration: 1 }],
     ["account.analytic.line", { name: "Réunion", date: "2026-12-14", unit_amount: 1.5, project_id: 3, task_id: 8 }],
     ["product.template", { name: "Bureau", description: "Chêne", description_sale: "Bureau en chêne", default_code: "B-1", barcode: "7610000000001", list_price: 120, sale_ok: true, purchase_ok: false, type: "consu" }],
     ["product.product", { name: "Bureau", list_price: 120, is_storable: true }],
   ];
   const LIBRES_MISE_A_JOUR: [string, Json][] = [
-    ["res.partner", { function: "Directrice", title: 2, comment: "<p>Vue au salon</p>", category_id: [[4, 1], [3, 2]], user_id: 2 }],
+    ["res.partner", { function: "Directrice", title: 2, comment: "<p>Vue au salon</p>", category_id: [[4, 1], [3, 2]] }],
     ["res.partner.category", { name: "Client fidèle", color: 5 }],
-    ["crm.lead", { name: "Piste", contact_name: "Ada", partner_name: "Essai SA", description: "x", expected_revenue: 1, probability: 50, priority: "2", partner_id: 7, tag_ids: [[1, 3, { name: "Salon 2027" }]], user_id: false, stage_id: 4, date_deadline: "2027-01-15" }],
-    ["project.task", { name: "Relance", user_ids: [[4, 3]], tag_ids: [[3, 1]], allocated_hours: 4, date_deadline: false }],
-    ["helpdesk.ticket", { name: "Panne", priority: "0", user_id: 3 }],
-    ["calendar.event", { name: "Réunion", description: "Ordre du jour", location: "Salle 2" }],
-    ["account.analytic.line", { unit_amount: 2, name: "Réunion" }],
-    ["product.template", { name: "Bureau", list_price: 130, sale_ok: false }],
+    ["crm.lead", { name: "Piste", contact_name: "Ada", partner_name: "Essai SA", description: "x", expected_revenue: 1, probability: 50, priority: "2", partner_id: 7, tag_ids: [[1, 3, { name: "Salon 2027" }]], stage_id: 4, date_deadline: "2027-01-15" }],
+    ["project.task", { name: "Relance", tag_ids: [[3, 1]], allocated_hours: 4, date_deadline: false }],
+    ["helpdesk.ticket", { name: "Panne", priority: "0" }],
+    ["product.template", { name: "Bureau", description_sale: "Bureau en chêne", purchase_ok: false }],
     ["product.product", { default_code: "B-2", barcode: "7610000000002" }],
   ];
   const MODELES_LIBRES = ["res.partner", "res.partner.category", "crm.tag", "project.tags", "helpdesk.tag", "crm.lead", "project.task", "helpdesk.ticket", "calendar.event", "account.analytic.line", "product.template", "product.product"];
+  // Les modèles libres à la création seulement : un événement d'agenda, une feuille de temps.
+  const CREATION_SEULEMENT = ["calendar.event", "account.analytic.line"];
 
   it("la liste fermée : ses écritures courantes, sans preuve ; vides, sur un modèle de la liste", () => {
     for (const [model, values] of LIBRES_CREATION) {
@@ -247,7 +247,8 @@ describe("Odoo : le plancher lu dans les arguments", () => {
       expect(auPlancherOdoo("odoo", "odoo_update_records", { model, ids: [1], values }), `${model} ${JSON.stringify(values)}`).toBe(false);
       expect(auPlancherOdoo("odoo", "odoo_update_records", { model, ids: [1], values: JSON.stringify(values) }), model).toBe(false);
     }
-    for (const model of MODELES_LIBRES) for (const values of ["{}", {}, "", null, undefined]) expect(ecrire(model, values), `${model} ${JSON.stringify(values)}`).toEqual([false, false]);
+    for (const model of MODELES_LIBRES)
+      for (const values of ["{}", {}, "", null, undefined]) expect(ecrire(model, values), `${model} ${JSON.stringify(values)}`).toEqual([false, CREATION_SEULEMENT.includes(model)]);
   });
 
   it("hors de la liste fermée : un modèle, un champ, une opération, une forme ; au plancher", () => {
@@ -308,6 +309,15 @@ describe("Odoo : le plancher lu dans les arguments", () => {
       ["product.product", { product_tmpl_id: 2 }],
       ["res.partner.category", { partner_ids: [[4, 7]] }],
       ["crm.tag", { parent_id: 1 }],
+      // Les assignations : Odoo écrit à la personne choisie (choix de Julien du 14.12.2026), même pour retirer l'assignation.
+      ["res.partner", { user_id: 2 }],
+      ["res.partner", { user_id: false }],
+      ["crm.lead", { name: "Piste", user_id: 2 }],
+      ["crm.lead", { user_id: null }],
+      ["helpdesk.ticket", { name: "Panne", user_id: 3 }],
+      ["project.task", { name: "Relance", user_ids: [[6, 0, [2]]] }],
+      ["project.task", { user_ids: [[4, 3]] }],
+      ["project.task", { user_ids: [[3, 3]] }],
     ];
     for (const [model, values] of HORS_LISTE) expect(ecrire(model, values), `${model} ${JSON.stringify(values)}`).toEqual([true, true]);
     // Ce qui ne se pose qu'à la création : l'e-mail, le téléphone, l'adresse d'un nouveau contact ; l'heure d'un événement ;
@@ -326,6 +336,15 @@ describe("Odoo : le plancher lu dans les arguments", () => {
       ["product.template", { type: "service" }],
       ["product.product", { is_storable: true }],
       ["product.template", { detailed_type: "product" }],
+      // Un événement existant (un agenda externe synchronisé peut prévenir ses participants), une feuille de temps existante
+      // (des identifiants quelconques peuvent viser une ligne analytique d'une pièce comptable) : au plancher, quel que soit
+      // le champ.
+      ...["name", "description", "location"].map((k): [string, Json] => ["calendar.event", { [k]: "x" }]),
+      ["account.analytic.line", { name: "Réunion" }],
+      ["account.analytic.line", { unit_amount: 2 }],
+      ["account.analytic.line", { project_id: 3 }],
+      // Le prix de vente et la mise en vente d'un produit existant.
+      ...["product.template", "product.product"].flatMap((m): [string, Json][] => [[m, { list_price: 130 }], [m, { sale_ok: false }], [m, { name: "Bureau", list_price: 120 }]]),
     ];
     for (const [model, values] of CREATION_SEULE) expect(ecrire(model, values), `${model} ${JSON.stringify(values)}`).toEqual([false, true]);
     // Les conditions entre champs : un contact créé sous une société sans adresse ; une piste créée avec un contact, sans
@@ -386,21 +405,27 @@ describe("Odoo : le plancher lu dans les arguments", () => {
 
   it("odoo_call_method : la liste fermée, sur un modèle de la liste seulement ; les noms tels quels", () => {
     const au = (args: Json) => auPlancherOdoo("odoo", "odoo_call_method", args);
-    const SANS_AGENDA = MODELES_LIBRES.filter((m) => m !== "calendar.event");
-    for (const model of SANS_AGENDA) for (const method of ["action_archive", "action_unarchive", "toggle_active", "message_subscribe", "message_unsubscribe"]) expect(au({ model, method }), `${model} ${method}`).toBe(false);
+    const AVEC_METHODES = MODELES_LIBRES.filter((m) => !CREATION_SEULEMENT.includes(m));
+    for (const model of AVEC_METHODES) for (const method of ["action_archive", "action_unarchive", "toggle_active", "message_subscribe", "message_unsubscribe"]) expect(au({ model, method }), `${model} ${method}`).toBe(false);
     // Un événement d'agenda : suivre ou ne plus suivre ; l'archiver, au plancher.
     for (const method of ["message_subscribe", "message_unsubscribe"]) expect(au({ model: "calendar.event", method }), method).toBe(false);
     for (const method of ["action_archive", "action_unarchive", "toggle_active"]) expect(au({ model: "calendar.event", method }), method).toBe(true);
+    // Une feuille de temps : aucune méthode libre.
+    for (const method of ["action_archive", "action_unarchive", "toggle_active", "message_subscribe", "message_unsubscribe", "action_set_won"]) expect(au({ model: "account.analytic.line", method }), method).toBe(true);
     // Hors de la liste, l'archivage aussi : un employé, une liste de prix, un utilisateur, une commande, un projet.
     for (const model of ["hr.employee", "product.pricelist", "res.users", "sale.order", "account.move", "project.project", "loyalty.program", "sign.request", "res.company", "crm.stage"])
       for (const method of ["action_archive", "action_unarchive", "toggle_active", "message_subscribe", "message_unsubscribe"]) expect(au({ model, method }), `${model} ${method}`).toBe(true);
     // Suivre : pour soi seulement.
     const POUR_SOI: unknown[] = [undefined, null, "", "{}", {}, "[]", { subtype_ids: [1] }, '{"subtype_ids": [1, 2]}', { subtype_ids: [] }];
     const POUR_D_AUTRES: unknown[] = [{ partner_ids: [7] }, '{"partner_ids": [7]}', { partner_ids: [] }, { partner_ids: null }, { partner_ids: [7], subtype_ids: [1] }, '{"partner_ids": []}', "{pas du JSON", "[1]", "5", { "partner_ids ": [7] }, { channel_ids: [2] }];
-    for (const model of MODELES_LIBRES) {
+    // Ne plus suivre : pour soi seulement, sans aucun argument nommé.
+    const SANS_ARGUMENT: unknown[] = [undefined, null, "", "{}", {}, "[]"];
+    const DESABONNER_D_AUTRES: unknown[] = [{ partner_ids: [7] }, '{"partner_ids": [7]}', { partner_ids: [] }, { partner_ids: null }, { subtype_ids: [1] }, "{pas du JSON", "[1]", { "partner_ids ": [7] }];
+    for (const model of MODELES_LIBRES.filter((m) => m !== "account.analytic.line")) {
       for (const kwargs of POUR_SOI) expect(au({ model, method: "message_subscribe", kwargs }), `${model} ${JSON.stringify(kwargs)}`).toBe(false);
       for (const kwargs of POUR_D_AUTRES) expect(au({ model, method: "message_subscribe", kwargs }), `${model} ${JSON.stringify(kwargs)}`).toBe(true);
-      expect(au({ model, method: "message_unsubscribe", kwargs: { partner_ids: [7] } }), model).toBe(false);
+      for (const kwargs of SANS_ARGUMENT) expect(au({ model, method: "message_unsubscribe", kwargs }), `${model} ${JSON.stringify(kwargs)}`).toBe(false);
+      for (const kwargs of DESABONNER_D_AUTRES) expect(au({ model, method: "message_unsubscribe", kwargs }), `${model} ${JSON.stringify(kwargs)}`).toBe(true);
     }
     // Une piste gagnée ou perdue ; ailleurs, au plancher.
     for (const method of ["action_set_won", "action_set_lost"]) {
@@ -424,6 +449,8 @@ describe("Odoo : le plancher lu dans les arguments", () => {
       { name: "Ada", parent_id: 7, email: "ada@exemple.ch", function: "Acheteuse" },
       { name: "Ada", parent_id: "7" },
       { name: "Ada", vat: "", ref: null, customer_rank: "", is_company: false },
+      // Un texte blanc n'est pas écrit : ni la TVA, ni le pays.
+      { name: "Ada", vat: "   ", country_code: " ", parent_id: "" },
     ])
       expect(au("odoo_create_partner", args), JSON.stringify(args)).toBe(false);
     for (const args of [
@@ -436,36 +463,60 @@ describe("Odoo : le plancher lu dans les arguments", () => {
       { name: "Ada", parent_id: "sept" },
       { name: "Ada", inconnu: "x" },
       { name: { fr: "Ada" } },
+      // Un nombre fait de blancs, l'intégration l'écrit 0 : un rang écrit.
+      { name: "Ada", customer_rank: "  " },
+      { name: "Ada", parent_id: " " },
     ])
       expect(au("odoo_create_partner", args), JSON.stringify(args)).toBe(true);
     // Une piste : libre sans équipe ; avec un contact, sans e-mail ni téléphone.
     for (const args of [
       { name: "Piste" },
-      { name: "Piste", type: "lead", contact_name: "Ada", email_from: "ada@exemple.ch", phone: "+41 21 000 00 00", expected_revenue: 5000, probability: 20, stage_id: 1, user_id: 2, tag_ids: [1, 2], priority: "1", date_deadline: "2026-12-31", description: "Salon" },
+      { name: "Piste", type: "lead", contact_name: "Ada", email_from: "ada@exemple.ch", phone: "+41 21 000 00 00", expected_revenue: 5000, probability: 20, stage_id: 1, tag_ids: [1, 2], priority: "1", date_deadline: "2026-12-31", description: "Salon" },
       { name: "Piste", partner_id: 7, partner_name: "Essai SA" },
       { name: "Piste", tag_ids: [] },
+      // Sans commercial : l'argument vide n'est pas écrit.
+      { name: "Piste", user_id: "" },
+      { name: "Piste", user_id: null },
+      // Les étiquettes comme l'intégration les lit : un texte séparé par des virgules, ou une liste en JSON.
+      { name: "Piste", tag_ids: "1,2" },
+      { name: "Piste", tag_ids: "[1, 2]" },
+      { name: "Piste", date_deadline: "2026-12-31 17:00:00" },
     ])
       expect(au("odoo_create_lead", args), JSON.stringify(args)).toBe(false);
     for (const args of [
       { name: "Piste", team_id: 2 },
       { name: "Piste", partner_id: 7, email_from: "ada@exemple.ch" },
       { name: "Piste", partner_id: 7, phone: "+41 21 000 00 00" },
-      { name: "Piste", tag_ids: "1,2" },
+      // Un commercial : Odoo lui écrit qu'il a été assigné.
+      { name: "Piste", user_id: 2 },
+      { name: "Piste", user_id: "2" },
       { name: "Piste", tag_ids: [1, "x"] },
+      { name: "Piste", tag_ids: "[1, 2" },
       { name: "Piste", probability: "beaucoup" },
+      { name: "Piste", date_deadline: "31.12.2026" },
       { name: "Piste", inconnu: 1 },
     ])
       expect(au("odoo_create_lead", args), JSON.stringify(args)).toBe(true);
     // Une tâche : toujours dans un projet, au plancher.
     for (const args of [{ project_id: 3, name: "Relance" }, { name: "Relance" }, { project_id: 3, name: "Relance", user_ids: [2], tag_ids: [1] }]) expect(au("odoo_create_task", args), JSON.stringify(args)).toBe(true);
     // Un produit : libre sans prix de revient, quel que soit son genre.
-    for (const args of [{ name: "Bureau" }, { name: "Bureau", kind: "storable", list_price: 120, default_code: "B-1", barcode: "7610000000001", sale_ok: true, purchase_ok: false }, { name: "Conseil", kind: "service" }, { name: "Bureau", standard_price: "" }])
+    for (const args of [{ name: "Bureau" }, { name: "Bureau", kind: "storable", list_price: 120, default_code: "B-1", barcode: "7610000000001", sale_ok: true, purchase_ok: false }, { name: "Conseil", kind: "service" }, { name: "Bureau", standard_price: "" }, { name: "Bureau", standard_price: null }, { name: "Bureau", list_price: " 120 " }])
       expect(au("odoo_create_product", args), JSON.stringify(args)).toBe(false);
-    for (const args of [{ name: "Bureau", standard_price: 80 }, { name: "Bureau", standard_price: 0 }, { name: "Bureau", categ_id: 4 }, { name: "Bureau", list_price: "cher" }]) expect(au("odoo_create_product", args), JSON.stringify(args)).toBe(true);
+    // Un prix de revient fait de blancs : l'intégration l'écrit 0.
+    for (const args of [{ name: "Bureau", standard_price: 80 }, { name: "Bureau", standard_price: 0 }, { name: "Bureau", standard_price: "  " }, { name: "Bureau", standard_price: "\t" }, { name: "Bureau", categ_id: 4 }, { name: "Bureau", list_price: "cher" }])
+      expect(au("odoo_create_product", args), JSON.stringify(args)).toBe(true);
     // Une piste gagnée ou perdue par son action : libre, avec son identifiant.
     for (const [action, args] of [["odoo_mark_lead_won", { lead_id: 3 }], ["odoo_mark_lead_lost", { lead_id: 3 }], ["odoo_mark_lead_lost", { lead_id: "3", lost_reason_id: 2 }]] as [string, Json][])
       expect(au(action, args), `${action} ${JSON.stringify(args)}`).toBe(false);
-    for (const [action, args] of [["odoo_mark_lead_won", {}], ["odoo_mark_lead_won", { lead_id: 0 }], ["odoo_mark_lead_won", { lead_id: 3, lost_reason_id: 2 }], ["odoo_mark_lead_lost", { lead_id: 3, lost_reason_id: "x" }], ["odoo_mark_lead_lost", { lead_id: 3, model: "sale.order" }]] as [string, Json][])
+    for (const [action, args] of [
+      ["odoo_mark_lead_won", {}],
+      ["odoo_mark_lead_won", { lead_id: 0 }],
+      ["odoo_mark_lead_won", { lead_id: " " }],
+      ["odoo_mark_lead_won", { lead_id: 3, lost_reason_id: 2 }],
+      ["odoo_mark_lead_lost", { lead_id: 3, lost_reason_id: "x" }],
+      ["odoo_mark_lead_lost", { lead_id: 3, lost_reason_id: " " }],
+      ["odoo_mark_lead_lost", { lead_id: 3, model: "sale.order" }],
+    ] as [string, Json][])
       expect(au(action, args), `${action} ${JSON.stringify(args)}`).toBe(true);
     // Toute autre écriture d'Odoo, quels que soient ses arguments, une action que l'intégration ajouterait comprise.
     for (const action of ["odoo_delete_records", "odoo_create_invoice", "odoo_post_invoice", "odoo_create_sale_order", "odoo_confirm_sale_order", "odoo_post_message", "odoo_attach_file", "odoo_api_call", "odoo_nouvelle_action"])
@@ -478,6 +529,25 @@ describe("Odoo : le plancher lu dans les arguments", () => {
       expect(au(action, { model: "account.move", method: "action_post", values: { partner_ids: [[4, 7]] } }), action).toBe(false);
     expect(auPlancherOdoo("invoiceninja", "odoo_call_method", { model: "account.move", method: "action_post" })).toBe(false);
     expect(auPlancherOdoo("invoiceninja", "odoo_delete_records", { model: "res.partner", ids: [1] })).toBe(false);
+  });
+
+  it("les actions dédiées : leurs arguments sont exactement les propriétés que l'intégration installée déclare, dans sa version épinglée", async () => {
+    // Le paquet installé, tel que le Worker d'applications l'embarque (applications/familles/b.ts).
+    const paquet = (await import("@activepieces/piece-odoo/package.json")) as { version: string };
+    expect(paquet.version).toBe(INTEGRATION_ODOO);
+    // @ts-expect-error : le paquet publié n'a pas de types.
+    const integration = (await import("@activepieces/piece-odoo")).odoo as unknown as { actions(): Record<string, { name: string; classification?: string; props?: Record<string, unknown> }> };
+    const actions = integration.actions();
+    expect(Object.keys(ARGUMENTS_DEDIES).sort()).toEqual(["odoo_create_lead", "odoo_create_partner", "odoo_create_product", "odoo_create_task", "odoo_mark_lead_lost", "odoo_mark_lead_won"]);
+    for (const [nom, args] of Object.entries(ARGUMENTS_DEDIES)) {
+      const a = Object.values(actions).find((x) => x.name === nom);
+      expect(a, nom).toBeDefined();
+      expect(a?.classification, nom).toBe("WRITE");
+      expect(Object.keys(a?.props ?? {}).sort(), nom).toEqual([...args].sort());
+    }
+    // Les mêmes, comme le Worker les offre au clone.
+    const { outils } = await workerB().outils({ application: "odoo" });
+    for (const [nom, args] of Object.entries(ARGUMENTS_DEDIES)) expect(Object.keys((outils.find((o) => o.nom === nom)?.schema.properties ?? {}) as Json).sort(), nom).toEqual([...args].sort());
   });
 
   it("les lectures d'Odoo sont exactement les actions que l'intégration classe en lecture ou en recherche", async () => {
@@ -593,11 +663,12 @@ describe("Odoo : le plancher lu dans les arguments", () => {
       ["odoo_create_record", { model: "res.partner.bank", values: '{"acc_number": "Compte essai", "partner_id": 7}' }],
       ["odoo_update_records", { model: "res.partner.bank", ids: [3], values: '{"acc_number": "Compte essai"}' }],
       ["odoo_call_method", { model: "res.partner", method: "message_subscribe", ids: [1], kwargs: { partner_ids: [7] } }],
+      ["odoo_call_method", { model: "res.partner", method: "message_unsubscribe", ids: [1], kwargs: { partner_ids: [7] } }],
     ];
     const libres: [string, Json][] = [
       ["odoo_call_method", { model: "res.partner", method: "message_subscribe", ids: [1], kwargs: { subtype_ids: [1] } }],
       ["odoo_call_method", { model: "res.partner", method: "message_subscribe", ids: [1] }],
-      ["odoo_call_method", { model: "res.partner", method: "message_unsubscribe", ids: [1], kwargs: { partner_ids: [7] } }],
+      ["odoo_call_method", { model: "res.partner", method: "message_unsubscribe", ids: [1] }],
     ];
     const ids: number[] = [];
     for (const [action, args] of [...auPlancher, ...libres]) {
@@ -666,21 +737,20 @@ describe("Odoo : le plancher lu dans les arguments", () => {
     [
       "les contacts, les pistes, les tâches, les tickets",
       [
-        ["odoo_create_record", { model: "res.partner", values: '{"name": "Ada", "email": "ada@exemple.ch", "function": "Acheteuse", "street": "Rue 1", "city": "Lausanne", "zip": "1000", "country_id": 43, "category_id": [[6, 0, [1]]], "user_id": 2, "comment": "Salon"}' }, "res.partner create"],
+        ["odoo_create_record", { model: "res.partner", values: '{"name": "Ada", "email": "ada@exemple.ch", "function": "Acheteuse", "street": "Rue 1", "city": "Lausanne", "zip": "1000", "country_id": 43, "category_id": [[6, 0, [1]]], "comment": "Salon"}' }, "res.partner create"],
         ["odoo_update_records", { model: "res.partner", ids: [1], values: '{"function": "Directrice", "title": 2, "category_id": [[4, 1], [0, 0, {"name": "Salon 2027", "color": 3}]]}' }, "res.partner write"],
         ["odoo_create_record", { model: "crm.lead", values: '{"name": "Piste", "email_from": "ada@exemple.ch", "stage_id": 1, "tag_ids": [[0, 0, {"name": "Salon"}]]}' }, "crm.lead create"],
-        ["odoo_update_records", { model: "crm.lead", ids: [3], values: '{"probability": 50, "partner_id": 7, "user_id": 2}' }, "crm.lead write"],
-        ["odoo_create_record", { model: "project.task", values: '{"name": "Relance", "user_ids": [[6, 0, [2]]], "tag_ids": [[4, 1]], "allocated_hours": 2}' }, "project.task create"],
-        ["odoo_update_records", { model: "helpdesk.ticket", ids: [4], values: '{"priority": "2", "user_id": 3}' }, "helpdesk.ticket write"],
+        ["odoo_update_records", { model: "crm.lead", ids: [3], values: '{"probability": 50, "partner_id": 7}' }, "crm.lead write"],
+        ["odoo_create_record", { model: "project.task", values: '{"name": "Relance", "tag_ids": [[4, 1]], "allocated_hours": 2}' }, "project.task create"],
+        ["odoo_update_records", { model: "helpdesk.ticket", ids: [4], values: '{"priority": "2"}' }, "helpdesk.ticket write"],
       ],
     ],
     [
       "l'agenda, les feuilles de temps, les produits",
       [
         ["odoo_create_record", { model: "calendar.event", values: '{"name": "Pour soi", "start": "2026-12-15 09:00:00", "stop": "2026-12-15 10:00:00", "location": "Bureau"}' }, "calendar.event create"],
-        ["odoo_update_records", { model: "calendar.event", ids: [5], values: '{"location": "Salle 2", "description": "Ordre du jour"}' }, "calendar.event write"],
         ["odoo_create_record", { model: "account.analytic.line", values: '{"name": "Réunion", "date": "2026-12-14", "unit_amount": 1.5, "project_id": 3, "task_id": 8}' }, "account.analytic.line create"],
-        ["odoo_update_records", { model: "product.product", ids: [6], values: '{"list_price": 130}' }, "product.product write"],
+        ["odoo_update_records", { model: "product.product", ids: [6], values: '{"name": "Bureau chêne"}' }, "product.product write"],
         ["odoo_create_record", { model: "product.template", values: '{"name": "Bureau", "list_price": 120, "sale_ok": true, "default_code": "B-1"}' }, "product.template create"],
       ],
     ],
@@ -688,11 +758,12 @@ describe("Odoo : le plancher lu dans les arguments", () => {
       "les actions dédiées et les méthodes",
       [
         ["odoo_create_partner", { name: "Ada", email: "ada@exemple.ch", function: "Acheteuse" }, "res.partner create"],
-        ["odoo_create_lead", { name: "Piste", email_from: "ada@exemple.ch", tag_ids: [1] }, "crm.lead create"],
+        ["odoo_create_lead", { name: "Piste", email_from: "ada@exemple.ch", tag_ids: [1], user_id: "" }, "crm.lead create"],
         ["odoo_create_product", { name: "Bureau", kind: "service", list_price: 120, default_code: "B-1" }, "product.template create"],
         ["odoo_mark_lead_won", { lead_id: 3 }, "crm.lead action_set_won"],
         ["odoo_call_method", { model: "crm.lead", method: "action_set_lost", ids: [3] }, "crm.lead action_set_lost"],
         ["odoo_call_method", { model: "res.partner", method: "action_archive", ids: [1] }, "res.partner action_archive"],
+        ["odoo_call_method", { model: "res.partner", method: "message_unsubscribe", ids: [1] }, "res.partner message_unsubscribe"],
       ],
     ],
   ];
@@ -748,7 +819,24 @@ describe("Odoo : le plancher lu dans les arguments", () => {
         ["odoo_delete_records", { model: "res.partner", ids: [1] }],
       ],
     ],
+    [
+      "les assignations, un événement ou une feuille de temps existants, le prix de vente d'un produit existant",
+      [
+        ["odoo_update_records", { model: "crm.lead", ids: [3], values: '{"user_id": 2}' }],
+        ["odoo_create_record", { model: "res.partner", values: '{"name": "Ada", "user_id": 2}' }],
+        ["odoo_create_record", { model: "project.task", values: '{"name": "Relance", "user_ids": [[6, 0, [2]]]}' }],
+        ["odoo_update_records", { model: "helpdesk.ticket", ids: [4], values: '{"user_id": 3}' }],
+        ["odoo_update_records", { model: "calendar.event", ids: [5], values: '{"location": "Salle 2"}' }],
+        ["odoo_update_records", { model: "account.analytic.line", ids: [9], values: '{"unit_amount": 2}' }],
+        ["odoo_update_records", { model: "product.template", ids: [6], values: '{"list_price": 130}' }],
+        ["odoo_create_lead", { name: "Piste", user_id: 2 }],
+        ["odoo_create_product", { name: "Bureau", standard_price: "  " }],
+        ["odoo_call_method", { model: "account.analytic.line", method: "action_archive", ids: [9] }],
+      ],
+    ],
   ];
+  // La première écriture de chaque lot, arrivée chez Odoo avec la preuve.
+  const PREMIERES = ["res.partner write", "project.task write", "crm.lead write"];
   for (const [i, [titre, auPlancher]] of LOTS_PLANCHER.entries())
     it(`hors de la liste fermée par la vraie porte (${titre}) : la carte le dit, le « oui » demande une preuve récente`, async () => {
       const { jeton, titulaire } = await inscrire(`plancher-odoo-ferme-${i}@exemple.fr`);
@@ -772,7 +860,7 @@ describe("Odoo : le plancher lu dans les arguments", () => {
       // Avec la preuve, la première part : le Worker la relit avec ses contrôles d'avant.
       const fort = await signer(env.CLE_SESSION, titulaire, "europe", Date.now(), { f: Date.now() - 60_000 });
       expect((await appel(`/a-valider/${ids[0]}`, fort, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
-      expect(await appelsOdoo()).toContain(i === 0 ? "res.partner write" : "project.task write");
+      expect(await appelsOdoo()).toContain(PREMIERES[i]);
     });
 
   // Chaque lot dans une instance à lui : une instance prend 30 messages par minute.

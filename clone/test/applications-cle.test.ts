@@ -2013,10 +2013,10 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
     // Les écritures courantes : relues avec les champs d'Odoo, elles partent ; une variante écrit le prix de son modèle par un
     // champ lié.
     const libres: [string, string, Json][] = [
-      ["creation", "res.partner", { name: "Ada", country_id: 43, user_id: 2, category_id: [[0, 0, { name: "Salon", color: 2 }], [4, 1]] }],
+      ["creation", "res.partner", { name: "Ada", country_id: 43, category_id: [[0, 0, { name: "Salon", color: 2 }], [4, 1]] }],
       ["miseAJour", "res.partner", { function: "Directrice", category_id: [[1, 3, { name: "Salon 2027" }], [3, 1]] }],
       ["creation", "crm.lead", { name: "Piste", email_from: "ada@exemple.ch", tag_ids: [[0, 0, { name: "Salon" }]] }],
-      ["miseAJour", "product.product", { list_price: 130 }],
+      ["creation", "product.product", { name: "Bureau", list_price: 130 }],
       ["creation", "account.analytic.line", { name: "Réunion", unit_amount: 1, project_id: 3, task_id: 8 }],
     ];
     for (const [op, model, values] of libres) {
@@ -2044,6 +2044,9 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
     for (const [op, model, values] of [
       ["creation", "helpdesk.tag", { name: "Facturation", color: 3, active: true }],
       ["miseAJour", "product.product", { description_sale: "Bureau en chêne", standard_price: 3 }],
+      // Hors de la liste depuis le 14.12.2026 : une assignation, le prix de vente d'un produit existant.
+      ["creation", "res.partner", { name: "Ada", user_id: 2 }],
+      ["miseAJour", "product.product", { list_price: 130 }],
     ] as [string, string, Json][]) {
       expect(ecritureLibreOdoo(model, values, op as OperationOdoo), `${model} ${JSON.stringify(values)}`).toBe(false);
       await viderJournal();
