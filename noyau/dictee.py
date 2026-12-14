@@ -1,0 +1,164 @@
+"""La dictée en direct de la gestion du site (étape 6 des notes, 14.12.2026) : le jeton d'une session de Scribe Realtime
+d'ElevenLabs, pris avec la clé du conteneur, et la remise au propre d'un texte dicté par le modèle principal.
+
+La clé d'ElevenLabs ne quitte jamais le socle : la gestion reçoit un jeton à usage unique, valable 15 minutes, et l'adresse
+WebSocket qui le porte. Ni la clé ni le jeton ne vont au journal.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from urllib.parse import urlencode
+
+import httpx
+
+from .garde import Debit
+from .tour import en_echec
+
+log = logging.getLogger("megga")
+
+# Une session de dictée : 5 minutes au plus (contrat de l'étape 6, choix 4).
+DUREE_S = 300
+# Le jeton : la réponse d'ElevenLabs en 10 secondes au plus.
+JETON_DELAI_S = 10.0
+# Les mots-clés du temps réel : 100 au plus, 1 000 caractères en tout ; 50 caractères et 5 mots par terme.
+MOTS_MAX = 100
+CARACTERES_MAX = 1000
+TERME_MAX = 50
+TERME_MOTS_MAX = 5
+INTERDITS = re.compile(r"[<>{}\[\]\\]")
+# Le texte dicté à remettre au propre, et le corps qui le porte : 10 000 caractères de 4 octets au plus, et les mots-clés.
+TEXTE_MAX = 10_000
+CORPS_MAX = 64 * 1024
+# Le jeton rendu par ElevenLabs : sa forme, vérifiée avant d'entrer dans l'adresse.
+FORME_JETON = re.compile(r"[A-Za-z0-9_-]{8,200}")
+# Le compte de la gestion qui dicte (en-tête X-Gestion-Compte), comme COMPTE_FICHE de la porte.
+FORME_COMPTE = re.compile(r"[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{1,63}")
+# Les débits, pour le client entier et pour chaque compte : la clé ElevenLabs sert aussi les vocaux d'Alix, et le modèle
+# principal ses réponses. Le jeton : 4 par minute, 30 par heure, 3 émis sur 5 minutes ; la remise au propre : 10 par
+# minute, 60 par heure.
+DEBITS_JETON = ((4, 60), (30, 3600), (3, 300))
+DEBITS_PROPRE = ((10, 60), (60, 3600))
+
+
+class Bornes:
+    """Plusieurs débits (noyau/garde.py, Debit) tenus ensemble : une demande passe si chacun la permet, pour chacun de
+    ceux qu'elle engage (le client, le compte). `rendus` : les débits qui ne comptent que ce qui a abouti."""
+
+    def __init__(self, limites, rendus: tuple[int, ...] = ()):
+        self._debits = [Debit(m, f) for m, f in limites]
+        self._rendus = rendus
+
+    def prendre(self, qui: list[str]) -> int:
+        """0 si la demande est comptée ; sinon les secondes à attendre (Retry-After), rien n'est compté."""
+        pleins = [(d, q) for d in self._debits for q in qui if not d.libre(q)]
+        if pleins:
+            return max(d.attente(q) for d, q in pleins)
+        for d in self._debits:
+            for q in qui:
+                d.permis(q)
+        return 0
+
+    def rendre(self, qui: list[str]) -> None:
+        """La demande n'a pas abouti : les débits de `rendus` la rendent."""
+        for i in self._rendus:
+            for q in qui:
+                self._debits[i].rendre(q)
+
+
+class JetonRefuse(Exception):
+    """ElevenLabs n'a pas rendu de jeton (refus, panne, réponse illisible). Le message ne porte ni clé ni jeton."""
+
+
+def mots_retenus(brut) -> list[str]:
+    """Les mots-clés nettoyés et bornés : les termes illisibles, trop longs ou porteurs de <>{}[]\\ sont écartés, les
+    doublons retirés sans tenir compte de la casse, l'ordre gardé ; ce qui dépasse 100 termes ou 1 000 caractères est
+    coupé. Jamais d'erreur."""
+    retenus: list[str] = []
+    vus: set[str] = set()
+    total = 0
+    for terme in brut if isinstance(brut, list) else []:
+        if not isinstance(terme, str):
+            continue
+        terme = " ".join(terme.split())
+        if not terme or len(terme) > TERME_MAX or len(terme.split()) > TERME_MOTS_MAX or INTERDITS.search(terme):
+            continue
+        cle = terme.casefold()
+        if cle in vus:
+            continue
+        if len(retenus) >= MOTS_MAX or total + len(terme) > CARACTERES_MAX:
+            break
+        vus.add(cle)
+        retenus.append(terme)
+        total += len(terme)
+    return retenus
+
+
+async def jeton(voie, duree: int = DUREE_S) -> str:
+    """Un jeton à usage unique de Scribe Realtime, pris avec la clé de la voie (Voie, noyau/voix.py) et son client."""
+    try:
+        r = await voie._client.post(f"{voie.reglages.serveur}/v1/single-use-token/realtime_scribe",
+                                    params={"max_session_duration_seconds": str(duree)},
+                                    headers={"xi-api-key": voie._cle}, timeout=JETON_DELAI_S)
+    except httpx.HTTPError as e:
+        raise JetonRefuse(f"ElevenLabs injoignable ({type(e).__name__})") from None
+    if r.status_code >= 400:
+        raise JetonRefuse(f"ElevenLabs {r.status_code}")
+    try:
+        donne = r.json().get("token")
+    except (ValueError, AttributeError):
+        donne = None
+    if not isinstance(donne, str) or not FORME_JETON.fullmatch(donne):
+        raise JetonRefuse("ElevenLabs : réponse sans jeton de la forme attendue")
+    return donne
+
+
+def adresse(serveur: str, jeton_: str) -> str:
+    """L'adresse WebSocket de la session, jeton compris (encodé). `serveur` : https://<hôte> (Voix.serveur)."""
+    hote = serveur.removeprefix("https://")
+    requete = urlencode({"model_id": "scribe_v2_realtime", "audio_format": "pcm_16000", "commit_strategy": "vad", "token": jeton_})
+    return f"wss://{hote}/v1/speech-to-text/realtime?{requete}"
+
+
+def plafond(texte: str) -> int:
+    """La longueur au-delà de laquelle un texte remis au propre est invraisemblable."""
+    return int(len(texte) * 1.5 + 200)
+
+
+# Les séparateurs d'un nombre (1 200 000, 1'200'000, 3,5) : retirés des deux côtés avant de comparer.
+_SEPARATEUR = re.compile(r"(?<=\d)[\s\u00a0\u202f'’.,](?=\d)")
+
+
+def nombres(texte: str) -> set[str]:
+    """Les nombres d'un texte (des suites de chiffres), séparateurs retirés."""
+    return set(re.findall(r"\d+", _SEPARATEUR.sub("", texte)))
+
+
+def remise(redactrice):
+    """La remise au propre : `redactrice()` rend l'agent qui écrit (un agno Agent à part, sans outils, base, mémoire ni
+    historique ; jamais l'agent d'Alix), fait à chaque appel pour suivre le modèle principal en service. Rend async
+    f(texte, mots) -> le texte seul, ou None quand le modèle échoue, ne rend rien, rend un texte bien plus long que le texte
+    dicté ou un nombre qui n'y est pas. Ni le texte ni la sortie ne vont au journal."""
+
+    async def remettre(texte: str, mots: list[str]) -> str | None:
+        from .dictee_consigne import demande
+
+        try:
+            sortie = await redactrice().arun(demande(texte, mots))
+        except Exception as e:
+            log.error("dictée : remise au propre en échec (%s)", type(e).__name__)
+            return None
+        if en_echec(sortie):
+            log.error("dictée : remise au propre en échec")
+            return None
+        propre = str(getattr(sortie, "content", "") or "").strip()
+        if not propre or len(propre) > plafond(texte):
+            log.warning("dictée : texte remis au propre refusé (%d caractères pour %d dictés)", len(propre), len(texte))
+            return None
+        if not nombres(propre) <= nombres(" ".join([texte, *mots])):
+            log.warning("dictée : texte remis au propre refusé (un nombre qui n'est pas dans la dictée)")
+            return None
+        return propre
+
+    return remettre
