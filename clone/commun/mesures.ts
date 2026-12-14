@@ -52,10 +52,12 @@ export const MESSAGES_REFUS: readonly string[] = [
   "serveur d'outils : accès interdit", "serveur d'outils : redirection refusée", "adresse du serveur invalide", "application inconnue",
   "outil tiers inconnu", "service inconnu", "application : fermée", "application : connexion à refaire", "application : connexion refusée",
   "application : connexion non prise en charge", "application : accès refusé", "application : compte étranger", "application : compte introuvable",
-  "adresse adoptée refusée", "accord indisponible", "accès refusé par Google", "accès refusé par Microsoft",
-  // Une demande du titulaire que l'agenda ou la boîte refusent, et un code de connexion faux : jamais une panne.
+  "adresse adoptée refusée", "accord indisponible",
+  // Une demande du titulaire que l'agenda ou la boîte refusent, et un état de connexion qui ne correspond pas. Les codes de
+  // connexion refusés et les accès refusés par Google ou Microsoft restent hors d'ici : ils couvrent aussi une panne chez eux
+  // (un 5xx, un quota) ou un secret faux chez MEGGA, et comptent comme pannes.
   "demande refusée : vous organisez cet événement", "demande refusée : le titulaire n'est pas invité", "demande refusée : l'événement est organisé par un autre",
-  "demande refusée : étiquette du système", "état ou défi invalide", "code invalide", "code invalide ou expiré",
+  "demande refusée : étiquette du système", "état ou défi invalide",
 ];
 /** Les messages d'une réponse reçue qui n'a pas la forme attendue : jamais lue. */
 export const MESSAGES_HORS_FORME: readonly string[] = [

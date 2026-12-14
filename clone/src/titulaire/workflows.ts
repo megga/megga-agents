@@ -2506,7 +2506,13 @@ export function gesteDeLaProposition(m: Magasin, tache: string, outil: string): 
  * ce workflow n'est plus offert. null pour une tâche qui n'est pas un workflow ouvert, pour un workflow lancé sans droits gardés
  * (par le titulaire ou par le clone), et quand tout est en règle. Un état illisible lève son erreur.
  */
-export async function droitsAuOui(m: Magasin, tache: string, outil: string, entree: Record<string, unknown> = {}): Promise<"droits" | "specialite_changee" | null> {
+export async function droitsAuOui(
+  m: Magasin,
+  tache: string,
+  outil: string,
+  entree: Record<string, unknown>,
+  genrePropose: string,
+): Promise<"droits" | "specialite_changee" | null> {
   const l = m.sql<{ etat_c: string }>("SELECT etat_c FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", tache)[0];
   if (!l?.etat_c) return null;
   const gardes = (JSON.parse(await m.d(l.etat_c, ctx(tache))) as Etat).droits;
@@ -2514,10 +2520,15 @@ export async function droitsAuOui(m: Magasin, tache: string, outil: string, entr
   const actuels = await droitsDeLAgent(m, agentDe(m, tache));
   if (!actuels) return "droits";
   if (await specialiteChangee(m, tache, gardes)) return "specialite_changee";
-  // Un agent qui ne fait que lire (au lancement ou maintenant) : seulement une lecture, selon le genre du sas, comme pont.
+  // Un agent qui ne fait que lire (au lancement ou maintenant) : seulement une lecture. Le genre du sas (pour un outil tiers,
+  // celui de sa liste gardée, quel que soit l'état de son serveur : à rebrancher ou en pause, la proposition suit le sort
+  // de celle d'un autre agent) et le genre écrit dans la proposition, les deux. Un outil inconnu : refusé.
   if (gardes.lecture || actuels.lecture) {
-    const def = estTiers(outil) ? outilTiers(m, outil)[0] : OUTILS_CLONE.find((o) => o.nom === outil);
-    if (!def || genreDe(def, entree) !== "lire") return "droits";
+    const sas = estTiers(outil) ? gardeDe(m, outil)?.genre : (() => {
+      const def = OUTILS_CLONE.find((o) => o.nom === outil);
+      return def ? genreDe(def, entree) : undefined;
+    })();
+    if (sas !== "lire" || genrePropose !== "lire") return "droits";
   }
   if (estTiers(outil)) {
     const applications = gardes.applications.filter((a) => actuels.applications.includes(a));

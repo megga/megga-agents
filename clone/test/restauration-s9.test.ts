@@ -124,7 +124,7 @@ describe("après un retour à un instant donné appliqué", () => {
 describe("les routines après un retour (avancerApresRestauration)", () => {
   it("chaque routine active recalée sur sa prochaine occurrence, sans être lancée, quelle que soit sa marque ; la « une fois » passée désactivée", async () => {
     const { jeton, titulaire } = await inscrire("s9-restauration-routines@exemple.fr");
-    const cas = ["coupee", "attente", "heure", "sans", "passee", "une_fois", "juste", "inactive"];
+    const cas = ["illisible", "coupee", "attente", "heure", "sans", "passee", "une_fois", "juste", "inactive"];
     const ids: Record<string, number> = {};
     for (const [i, c] of cas.entries()) {
       const r = await appel("/routines", jeton, { agent: 1, consigne: `Fais le point ${i}.`, frequence: { jour: "07:30" } });
@@ -146,6 +146,8 @@ describe("les routines après un retour (avancerApresRestauration)", () => {
     await lignes(titulaire, "UPDATE routines SET frequence = ? WHERE id = ?", JSON.stringify({ une_fois: passee }), ids.une_fois);
     await ech("une_fois", passee, { prevue: passee });
     await lignes(titulaire, "UPDATE routines SET active = 0 WHERE id = ?", ids.inactive);
+    // Une routine illisible, la première : comptée, elle ne bloque pas les suivantes.
+    await lignes(titulaire, "UPDATE routines SET frequence = '{' WHERE id = ?", ids.illisible);
     await lignes(titulaire, "DELETE FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') = ?", ids.inactive);
     const [juste] = await lignes(titulaire, "SELECT quand, donnees FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') = ?", ids.juste);
 
@@ -157,6 +159,7 @@ describe("les routines après un retour (avancerApresRestauration)", () => {
     const prochaine = juste.quand as number;
     expect(prochaine).toBeGreaterThan(maintenant);
     for (const c of ["coupee", "attente", "heure", "sans", "passee"]) {
+      // Recalées alors que la première routine était illisible.
       const e = await echeances(c);
       // Une seule échéance, sans marque, sur la même prochaine occurrence que la routine témoin (même heure, même fuseau).
       expect(e, c).toHaveLength(1);
@@ -166,6 +169,12 @@ describe("les routines après un retour (avancerApresRestauration)", () => {
     }
     expect(await echeances("une_fois")).toEqual([]);
     expect(await routine("une_fois")).toMatchObject({ active: 0, prochaine: null, derniere_tache: null });
+    // Notée comme executer note une occurrence manquée : sa date, en retard, comptée parmi les occurrences sautées.
+    expect(await lignes(titulaire, "SELECT derniere, dernier_etat FROM routines WHERE id = ?", ids.une_fois)).toEqual([{ derniere: passee, dernier_etat: "en_retard" }]);
+    expect(await lignes(titulaire, "SELECT nom, valeur FROM compteurs WHERE nom IN ('routines_sautees', 'routines_restauration_illisibles') ORDER BY nom")).toEqual([
+      { nom: "routines_restauration_illisibles", valeur: 1 },
+      { nom: "routines_sautees", valeur: 1 },
+    ]);
     expect(await echeances("juste")).toEqual([juste]);
     expect(await echeances("inactive")).toEqual([]);
     expect(await routine("inactive")).toMatchObject({ active: 0 });

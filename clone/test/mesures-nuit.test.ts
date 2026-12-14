@@ -3,7 +3,7 @@
 // Puis l'alerte à MEGGA seule : plus de 25 % d'échecs techniques sur 20 appels au moins, une seule par jour, zone et
 // application, quelle que soit l'instance qui la voit la première.
 
-import { env, runDurableObjectAlarm } from "cloudflare:test";
+import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { JOUR_MS, jourDe } from "../commun/mesures";
 import { instanceDe } from "../src/porte/instances";
@@ -103,6 +103,40 @@ describe("la poussée vers l'annuaire", () => {
     const suite = await lignes(titulaire, "SELECT quand FROM echeances WHERE genre = 'mesures'");
     expect(suite).toHaveLength(1);
     expect(suite[0].quand).toBeGreaterThan(Date.now());
+  });
+
+  it("pendant une coupure générale (COUPURE_GENERALE) : la nuit passe, poussée et purges comprises ; le reste attend une heure", async () => {
+    const { titulaire } = await inscrire("s9-nuit-coupure-generale@exemple.fr");
+    const objet = await instanceDe(env, titulaire, "europe");
+    const ancien = jourDe(Date.now() - 401 * JOUR_MS);
+    await poser(titulaire, ancien, [["mailchimp", "ok", 1]]);
+    await poser(titulaire, VEILLE, [["mailchimp", "ok", 2]]);
+    await dans(titulaire, async (m) => mesures.assurerNuit(m as unknown as VraiMagasin));
+    const maintenant = Date.now();
+    await lignes(titulaire, "UPDATE echeances SET quand = ? WHERE genre = 'mesures'", maintenant - 1);
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM echeances WHERE genre = 'mesures' AND quand < ?", maintenant)).toEqual([{ n: 1 }]);
+    // Une autre échéance due, qui doit, elle, attendre la fin de la coupure.
+    await lignes(titulaire, "INSERT INTO echeances (genre, quand, donnees) VALUES ('point_du_jour', ?, '{}')", maintenant - 1);
+    await runInDurableObject(objet, async (o) => {
+      (o as unknown as { env: Record<string, unknown> }).env.COUPURE_GENERALE = "1";
+    });
+    try {
+      await runDurableObjectAlarm(objet);
+    } finally {
+      await runInDurableObject(objet, async (o) => {
+        (o as unknown as { env: Record<string, unknown> }).env.COUPURE_GENERALE = undefined;
+      });
+    }
+    // Poussée : les deux jours clos dans l'annuaire, la marque à la veille.
+    expect(await annuaire("SELECT SUM(n) AS n FROM mesures_gestes")).toEqual([{ n: 3 }]);
+    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'mesures_poussees'")).toEqual([{ valeur: String(VEILLE) }]);
+    // Purgée : la mesure de plus de 400 jours, déjà poussée ; celle de la veille reste.
+    expect(await lignes(titulaire, "SELECT jour, n FROM mesures_gestes ORDER BY jour")).toEqual([{ jour: VEILLE, n: 2 }]);
+    // La nuit suivante reposée ; le point du jour repoussé d'une heure.
+    const [suite] = await lignes(titulaire, "SELECT quand FROM echeances WHERE genre = 'mesures'");
+    expect(suite.quand).toBeGreaterThan(Date.now());
+    const [point] = await lignes(titulaire, "SELECT quand FROM echeances WHERE genre = 'point_du_jour' ORDER BY quand LIMIT 1");
+    expect(point.quand).toBeGreaterThanOrEqual(maintenant + 3600_000 - 5000);
   });
 
   it("après un retour à un instant donné, la marque va au moins jusqu'à la veille et ne recule jamais", async () => {

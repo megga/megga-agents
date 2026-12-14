@@ -9,7 +9,7 @@ import { reponseBornee, valeurJson } from "./borne";
 import { controlerEmpreinte } from "./coupe";
 import { coupeReponseCle, couperReponse, textesLus } from "../../commun/coupes";
 import { contientSecretEnLigne } from "../../commun/secrets";
-import { NON_CONFIGURE } from "../../commun/mesures";
+import { type LieuNonConfigure, nonConfigure } from "./journal";
 
 /**
  * Un Worker d'applications par famille de FAMILLES (applications/<famille>.jsonc), lié sous APPLICATIONS_<FAMILLE>. Sans
@@ -28,19 +28,19 @@ export interface EnvApplications extends LiaisonsApplications {
 
 const NOM_ACTION = /^[A-Za-z0-9_-]{1,100}$/;
 
-function workerDe(env: EnvApplications, application: string) {
+function workerDe(env: EnvApplications, application: string, lieu: LieuNonConfigure) {
   const a = applicationCle(application);
   if (!a) throw new Error("application inconnue");
   const w = env[liaisonApplications(a.famille)];
   // Une liaison absente du relais : une panne de MEGGA, jamais un refus (plan 29, lot S9, commun/mesures.ts).
-  if (!w) throw new Error(NON_CONFIGURE);
+  if (!w) throw nonConfigure(lieu);
   return { a, w };
 }
 
 const noter = (application: string, appel: string, issue: string) => console.log(JSON.stringify({ relais: "application", application, appel, issue }));
 
 export async function outilsApplication(env: EnvApplications, d: { application: string }): Promise<{ outils: OutilTiers[] }> {
-  const { w } = workerDe(env, d.application);
+  const { w } = workerDe(env, d.application, "outilsApplication");
   const r = await w.outils({ application: d.application });
   noter(d.application, "outils", String(r.outils.length));
   return { outils: r.outils };
@@ -56,7 +56,7 @@ const connu = (m: string) => m.startsWith("incertain") || CONNUS.includes(m);
  * (adressesJumelles) : rien d'autre ne passe.
  */
 export async function verifierCle(env: EnvApplications, d: { application: string; cle: Cle }): Promise<{ valide: boolean; adresse?: string }> {
-  const { a, w } = workerDe(env, d.application);
+  const { a, w } = workerDe(env, d.application, "verifierCle");
   if (!cleValide(a, d.cle)) return { valide: false };
   let valide: boolean;
   let adresse: string | undefined;
@@ -79,7 +79,7 @@ export async function verifierCle(env: EnvApplications, d: { application: string
 }
 
 export async function appelerApplication(env: EnvApplications, d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown>; coupeReponse?: string; empreinteCoupe?: string }): Promise<ReponseTiers> {
-  const { a, w } = workerDe(env, d.application);
+  const { a, w } = workerDe(env, d.application, "appelerApplication");
   if (!NOM_ACTION.test(d.action) || !cleValide(a, d.cle) || !d.arguments || typeof d.arguments !== "object" || Array.isArray(d.arguments)) throw new Error("demande invalide");
   if (JSON.stringify(d.arguments).length > ARGUMENTS_MAX) throw new Error("demande invalide");
   // La coupe fermée de la réponse (lot N1 du plan 29) : une coupe d'application à clé, écrite pour exactement cette application
@@ -132,9 +132,9 @@ const ETAT = /^[A-Za-z0-9_-]{32,128}$/;
  * titulaire à ACCORD_RETOUR avec « success=1 » ou « success=0 » ; l'état y est aussi le user_id que WooCommerce rend.
  */
 export async function accordApplication(env: EnvApplications, d: { application: string; adresse: string; etat: string }): Promise<{ url: string; adresse?: string }> {
-  const { a, w } = workerDe(env, d.application);
+  const { a, w } = workerDe(env, d.application, "accordApplication");
   if (!a.accord || adresseSure(d.adresse) !== d.adresse || !ETAT.test(d.etat)) throw new Error("demande invalide");
-  if (!env.ACCORD_RETOUR || !env.ACCORD_RAPPEL) throw new Error(NON_CONFIGURE);
+  if (!env.ACCORD_RETOUR || !env.ACCORD_RAPPEL) throw nonConfigure("accordApplication");
   let point: string | null;
   // Le site : l'adresse demandée, ou celle que le Worker a adoptée après une redirection à « www. » près, jumelle de la
   // demandée (adressesJumelles) ; rien d'autre.

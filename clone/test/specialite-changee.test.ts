@@ -159,7 +159,7 @@ describe("la spécialité de l'agent changée pendant la pause d'un workflow (dr
       const w = (await dans(titulaire, async (m) => workflows.lancer(vrai(m), ESSAI, { ...ENTREE, courriel: "s9-specialite-clone@exemple.fr" }, { parLeTitulaire: true }))) as Json;
       expect(w.etat).toBe("en_pause");
       await changerSpecialite(jeton, AUTRE);
-      expect(await dans(titulaire, async (m) => workflows.droitsAuOui(vrai(m), w.id, "creer_evenement"))).toBeNull();
+      expect(await dans(titulaire, async (m) => workflows.droitsAuOui(vrai(m), w.id, "creer_evenement", {}, "agir"))).toBeNull();
       const [rappel] = await propositions(titulaire, w.id);
       expect((await oui(jeton, rappel.id)).statut).toBe(200);
       expect(await compteur(titulaire, "workflows_echecs_specialite_changee")).toBe(0);
@@ -198,7 +198,9 @@ async function avecNinja<T>(f: () => Promise<T>): Promise<T> {
     famille.splice(famille.indexOf("invoiceninja"), 1);
   }
 }
-const auOui = (titulaire: string, id: string, outil: string) => dans(titulaire, async (m) => workflows.droitsAuOui(vrai(m), id, outil));
+/** droitsAuOui pour une proposition de cet outil ; son genre écrit, sauf mention, celui de la liste gardée (ou « agir »). */
+const auOui = (titulaire: string, id: string, outil: string, genre?: string) =>
+  dans(titulaire, async (m) => workflows.droitsAuOui(vrai(m), id, outil, {}, genre ?? tiers.gardeDe(vrai(m), outil)?.genre ?? "agir"));
 const TOUS = ["chercher_mails", "envoyer_mail", "creer_evenement"];
 
 describe("au « oui », les droits de l'agent relus (droitsAuOui)", () => {
@@ -227,8 +229,42 @@ describe("au « oui », les droits de l'agent relus (droitsAuOui)", () => {
       expect((await appel("/agents/2", jeton, { outils: ["chercher_mails"] }, "PUT")).statut).toBe(200);
       expect(await auOui(titulaire, id, ecriture)).toBe("droits");
       expect(await auOui(titulaire, id, lecture)).toBeNull();
-      // Un outil tiers que le sas ne connaît pas (plus offert) : jamais pris pour une lecture.
-      expect(await auOui(titulaire, id, "t_k-invoiceninja__inconnu")).toBe("droits");
+      // Les deux genres sont lus : une lecture du sas écrite autrement dans la proposition est refusée.
+      expect(await auOui(titulaire, id, lecture, "agir")).toBe("droits");
+      // Un outil tiers que la liste gardée ne connaît pas : jamais pris pour une lecture, même écrit « lire ».
+      expect(await auOui(titulaire, id, "t_k-invoiceninja__inconnu", "lire")).toBe("droits");
+    })));
+
+  it("lecture seule, une lecture tierce proposée, le serveur passé à rebrancher avant le « oui » : pas de motif droits, comme un agent qui écrit", () =>
+    injecte(() => avecNinja(async () => {
+      const issue = async (courriel: string, lectureSeule: boolean) => {
+        const { jeton, titulaire, id } = await lanceParPaul(courriel);
+        const { lecture } = await brancheNinja(jeton, titulaire);
+        await garderDroits(titulaire, id, { outils: TOUS, applications: ["invoiceninja"], lecture: lectureSeule });
+        const p = await dans(titulaire, async (m) => {
+          m.sql(
+            "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le, motif) VALUES (?, 'administratif', 'lire', ?, ?, '', ?, ?, 'reglage')",
+            id, lecture, await m.c("{}", "a_valider:entree"), Date.now(), Date.now() + 86_400_000,
+          );
+          const n = (m.sql("SELECT last_insert_rowid() AS n") as { n: number }[])[0].n;
+          m.sql("UPDATE serveurs SET etat = 'a_rebrancher' WHERE id = 'k-invoiceninja'");
+          return n;
+        });
+        expect(await auOui(titulaire, id, lecture, "lire")).toBeNull();
+        const r = await oui(jeton, p);
+        return {
+          statut: r.statut,
+          corps: r.corps,
+          proposition: (await lignes(titulaire, "SELECT etat FROM a_valider WHERE id = ?", p))[0].etat,
+          workflow: await etatDe(titulaire, id),
+          droits: await compteur(titulaire, "workflows_echecs_droits"),
+        };
+      };
+      const seule = await issue("s9-droits-rebrancher-lecture@exemple.fr", true);
+      const temoin = await issue("s9-droits-rebrancher-temoin@exemple.fr", false);
+      expect(seule).toEqual(temoin);
+      expect(seule.droits).toBe(0);
+      expect(seule.workflow).not.toBe("echec");
     })));
 
   it("l'application de l'outil tiers hors des droits gardés : refusé ; dans les droits gardés et actuels : permis", () =>
