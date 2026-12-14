@@ -39,8 +39,8 @@ import {
   precedente,
   purgerPerimees,
   OUTILS_DEFAUT,
-  EXEMPLE_DEFAUT,
   estExempleDefaut,
+  PHRASES_EXEMPLE,
   question,
   REGLES,
   suivante,
@@ -67,7 +67,7 @@ describe("les réponses gardées", () => {
       outils: ["gmail", "googlecalendar", "notion", "stripe"],
       longueur: "courts",
       adresse: "selon",
-      exemple: "Bonjour Julie,\nAvec plaisir\u00A0! Je vous envoie le devis d'ici demain. Fin juin, c'est jouable.\nBelle journée,\nCamille",
+      exemple: null,
       regles: ["envoyer_message", "payer", "supprimer"],
       regleAutre: "",
       passees: [],
@@ -121,10 +121,11 @@ describe("les réponses gardées", () => {
     expect(r.corveeAutre).toHaveLength(500);
     expect(r.passees).toEqual([2, 6]);
     expect(r.outils).toEqual(["gmail"]);
-    expect([r.longueur, r.adresse, r.exemple]).toEqual(["courts", "selon", EXEMPLE_DEFAUT]);
-    // Un message effacé reste un choix : l'exemple de la toile ne revient pas.
+    expect([r.longueur, r.adresse, r.exemple]).toEqual(["courts", "selon", null]);
+    // Un message effacé reste un choix : l'exemple de la toile ne revient pas. Sans texte gardé, le champ n'a pas été touché.
     expect(lireReponses(JSON.stringify({ exemple: "" })).exemple).toBe("");
-    expect(lireReponses(JSON.stringify({ etape: "5" })).exemple).toBe(EXEMPLE_DEFAUT);
+    expect(lireReponses(JSON.stringify({ etape: "5" })).exemple).toBeNull();
+    expect(lireReponses(JSON.stringify(vides())).exemple).toBeNull();
     expect(r.regles).toEqual(["payer"]);
     // Aucun outil coché reste un choix : les outils de la toile ne reviennent pas.
     expect(lireReponses(JSON.stringify({ outils: [] })).outils).toEqual([]);
@@ -373,20 +374,33 @@ describe("la porte du clone (contrat du 30.11.2026)", () => {
     expect(p.regleAutre).toBe("Jamais après 20 heures");
   });
 
-  it("ne reçoit jamais l'exemple de la toile laissé tel quel, et reçoit le message dès qu'il change", () => {
-    const tel = pourLaPorte({ ...r, exemple: EXEMPLE_DEFAUT });
-    expect(tel.ecriture).toEqual({ longueur: "courts", adresse: "selon", exemple: undefined });
-    // Retouché aux bords ou par les fins de ligne d'un autre système : toujours l'exemple.
-    for (const t of [`  ${EXEMPLE_DEFAUT}\n`, EXEMPLE_DEFAUT.replace(/\n/g, "\r\n")]) {
-      expect(estExempleDefaut(t), JSON.stringify(t)).toBe(true);
-      expect(pourLaPorte({ ...r, exemple: t }).ecriture?.exemple).toBeUndefined();
-    }
-    // Un mot changé, le prénom retiré : c'est le message du titulaire.
-    const signe = EXEMPLE_DEFAUT.replace("Camille", "Lou");
-    expect(pourLaPorte({ ...r, exemple: signe }).ecriture?.exemple).toBe(signe);
-    expect(pourLaPorte({ ...r, exemple: EXEMPLE_DEFAUT.replace(/\nCamille$/, "") }).ecriture?.exemple).toBe(EXEMPLE_DEFAUT.replace(/\nCamille$/, ""));
-    // Les réponses de départ, envoyées sans rien toucher, n'ont aucun exemple.
+  it("ne reçoit jamais l'exemple de la toile, même retouché, et reçoit le message du titulaire", () => {
+    const EX = TC.premiersPas.exempleEcriture;
+    // Les phrases cherchées sont bien dans l'exemple affiché.
+    for (const p of PHRASES_EXEMPLE) expect(estExempleDefaut(p), p).toBe(true);
+    expect(estExempleDefaut(EX)).toBe(true);
+    // Le champ jamais touché : rien ne part.
+    expect(pourLaPorte({ ...r, exemple: null }).ecriture).toEqual({ longueur: "courts", adresse: "selon", exemple: undefined });
     expect(pourLaPorte(vides()).ecriture?.exemple).toBeUndefined();
+    // L'exemple recopié, retouché aux bords, aux fins de ligne, aux espaces, aux apostrophes, signé d'un autre prénom, une faute
+    // corrigée dans une phrase, ou un message ajouté dessous : rien ne part.
+    for (const t of [
+      `  ${EX}\n`,
+      EX.replace(/\n/g, "\r\n"),
+      EX.replace("\u00A0", " ").replace(/'/g, "’"),
+      EX.replace("Camille", "Lou"),
+      EX.replace("jouable", "jouabel"),
+      `${EX}\n\nBonjour Paul, merci pour votre retour.`,
+      EX.toUpperCase(),
+    ]) {
+      expect(estExempleDefaut(t), JSON.stringify(t)).toBe(true);
+      expect(pourLaPorte({ ...r, exemple: t }).ecriture?.exemple, JSON.stringify(t)).toBeUndefined();
+    }
+    // Un vrai message du titulaire part, même s'il parle d'un devis.
+    for (const t of ["Bonjour Paul,\nJe vous envoie le devis lundi.\nLou", "Salut ! Fin juin ça me va."]) {
+      expect(estExempleDefaut(t), t).toBe(false);
+      expect(pourLaPorte({ ...r, exemple: t }).ecriture?.exemple).toBe(t);
+    }
   });
 
   it("dit sa construction avec les seules étapes que l'écran connaît", () => {
