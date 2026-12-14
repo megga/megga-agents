@@ -7,11 +7,13 @@ import { eclater, viser } from "@/lib/clone-cible";
 import { dateDe } from "@/lib/clone-fil";
 import { PREMIER, specialiteDe } from "@/lib/clone-agents";
 import { couleurDomaine, domaineDe, FICHES, nomDomaine } from "@/lib/clone-marketplace";
+import { serveur } from "@/lib/clone-outils";
 import { type Paiement, sansForfait } from "@/lib/clone-paiement";
 import {
   cheminReglages,
   cleRecentes,
   garderRecente,
+  lignesApplications,
   lignesPortrait,
   lignesReglages,
   lireRecentes,
@@ -22,6 +24,7 @@ import {
   ranger,
   retirerRecente,
   vueSection,
+  type LigneApplication,
   type LignePortrait,
   type Morceau,
 } from "@/lib/clone-recherche";
@@ -44,10 +47,11 @@ import { useProfilClone, VisageClone } from "./mascotte";
 // Les sortes portées : les conversations (le clone et ses agents ; un agent ouvre sa fiche, faute de conversation par agent),
 // À valider (la carte choisie s'ouvre et ressort), le Journal (une ligne de « Fait » ou une routine de « Prévu » s'ouvre et
 // ressort), les Réglages (la section, et la ligne cherchée qui ressort une fois posée ; avec eux, ce que le clone sait du
-// titulaire, chaque ligne de son portrait) et la Marketplace (la fiche du spécialiste). À valider, « Fait », « Prévu », le
-// portrait et l'abonnement (Forfait et crédits n'est cherché que s'il est au menu des Réglages) sont lus à la première recherche
-// de chaque ouverture ; une panne tait leur part, les autres restent. Les messages et les documents (une route du clone à
-// écrire) et les Applications viendront chacun avec sa pièce. La tâche en cours, que la planche met en tête de
+// titulaire, chaque ligne de son portrait), les Applications (celles de la section Applications des Réglages, qui s'ouvre) et la
+// Marketplace (la fiche du spécialiste). À valider, « Fait », « Prévu », le portrait, les comptes, les outils tiers et
+// l'abonnement (Forfait et crédits n'est cherché que s'il est au menu des Réglages) sont lus à la première recherche de chaque
+// ouverture ; une panne tait leur part, les autres restent. Les messages et les documents (une route du clone à écrire)
+// viendront avec leur pièce. La tâche en cours, que la planche met en tête de
 // « Fait », n'y est pas : elle se lit à part et change à chaque instant.
 
 const T = TC.recherche;
@@ -79,6 +83,8 @@ type Donnees = {
   routines: Routine[] | null;
   /** Les lignes du portrait qu'on cherche ; vide en panne. */
   portrait: LignePortrait[];
+  /** Les applications de la section Applications : les comptes sans réponse de l'accueil, les outils tiers sans la leur. */
+  applications: LigneApplication[];
   comptes: string[];
   forfait: boolean;
   fuseau: string;
@@ -95,7 +101,7 @@ async function lireDonnees(): Promise<Donnees> {
   };
   // Les comptes branchés disent le service d'un mail ou d'un événement, comme dans les deux écrans ; une panne les tait.
   // L'abonnement dit si Forfait et crédits est au menu des Réglages ; sans réponse, il n'y est pas (reglages/contenu.tsx).
-  const [v, j, r, e, p, o] = await Promise.all([
+  const [v, j, r, e, p, o, s] = await Promise.all([
     lire("/api/clone/a-valider"),
     lire("/api/clone/journal"),
     lire("/api/clone/routines"),
@@ -104,6 +110,8 @@ async function lireDonnees(): Promise<Donnees> {
     borne(lire("/api/clone/paiement")),
     // Le portrait aussi : il ne fait que s'ajouter aux Réglages, qui se cherchent sans lui.
     borne(lire("/api/clone/portrait")),
+    // Les outils tiers aussi : les boîtes mail et les agendas se cherchent sans eux.
+    borne(lire("/api/clone/outils/liste")),
   ]);
   const c = (e as { comptes?: unknown } | null)?.comptes;
   const comptes = Array.isArray(c) ? c.map((x) => (x as { service?: unknown } | null)?.service).filter((x): x is string => typeof x === "string") : [];
@@ -118,6 +126,10 @@ async function lireDonnees(): Promise<Donnees> {
     journal: Array.isArray(j) ? (j as LigneJournal[]) : null,
     routines: Array.isArray(r) ? routinesVues(r) : null,
     portrait: o && typeof o === "object" ? lignesPortrait(o) : [],
+    applications: lignesApplications(
+      Array.isArray(c) ? c.filter((x): x is Record<string, unknown> => !!x && typeof x === "object") : null,
+      Array.isArray(s) ? s.map(serveur) : null,
+    ),
     comptes,
     forfait: !!p && typeof p === "object" && !sansForfait(p as Paiement),
     fuseau,
@@ -451,6 +463,24 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
             aller: { vers: "reglages" as const, chemin: cheminReglages({ section: "portrait", page: "" }), ligne: `@portrait:${l.cible}`, repli: "" },
           })),
         ),
+        3,
+      );
+      // Applications : celles de la section Applications des Réglages, qui s'ouvre (la planche n'y fait rien ressortir) ; celles
+      // qui sont connectées le disent, et passent devant à note égale.
+      ajouter(
+        "apps",
+        TC.sectionsReglages.applications ?? "",
+        (donnees?.applications ?? []).map((x) => {
+          const note = noter(mots, x.nom, "");
+          return {
+            cle: `apps-${x.cle}`,
+            note: note >= 0 && x.connectee ? note + 0.5 : note,
+            titre: morceaux(mots, x.nom),
+            sous: brut(x.connectee ? TC.connectee : ""),
+            vis: <Tuile service={{ nom: x.nom, logo: x.logo }} />,
+            aller: { vers: "reglages" as const, chemin: cheminReglages({ section: "applications", page: "" }), ligne: "", repli: "" },
+          };
+        }),
         3,
       );
       // Marketplace : les spécialistes qu'on peut ajouter ; « Voir plus » s'arrête à 60.

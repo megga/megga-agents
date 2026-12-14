@@ -1,3 +1,6 @@
+import { fournisseurDe, SERVICES } from "@/lib/clone-accueil";
+import { applicationDe } from "@/lib/clone-cle";
+import { ID_OUTIL, logoAdmis, type ServeurOutils, slugComposio } from "@/lib/clone-outils";
 import { TC } from "@/lib/textes-clone";
 
 // La recherche du logiciel (toile « Logiciel du clone », planche Recherche) : ce qui se calcule sans écran, recopié du script de
@@ -271,5 +274,45 @@ export function lignesPortrait(p: PortraitLu | null): LignePortrait[] {
     ajouter("personne", ident(x.id), nom && texte(x.lien) ? `${nom}, ${texte(x.lien)}` : nom, TC.sections.personnes);
   }
   for (const r of tableau(p.regles)) if (r.active === true) ajouter("regle", ident(r.id), texte(r.texte), TC.sections.regles);
+  return out;
+}
+
+// ---------- les Applications ----------
+
+/**
+ * Une application qu'on cherche (la planche, `IX.apps`) : seulement celles que la section Applications des Réglages montre, là où
+ * la ligne mène ; la planche cherche tout un catalogue, que la console n'a pas à cet endroit (celui des premiers pas ne fait que
+ * demander quels outils on utilise). D'abord les boîtes mail et les agendas, comme `EcranComptes` : une boîte branchée ne laisse
+ * que les services de son fournisseur ; ensuite les outils tiers de `GET /outils`, comme `SectionOutils`. « connectee » : la
+ * ligne dit « Connectée » et passe devant à note égale (la planche, `lie`). Le logo : la copie sur notre domaine
+ * (`public/logos/`), sinon l'initiale.
+ */
+export type LigneApplication = { cle: string; nom: string; logo: string | null; connectee: boolean };
+
+/** Le logo de chaque boîte mail et de chaque agenda (l'agenda d'Outlook n'a que celui d'Outlook). */
+const LOGO_SERVICE: Record<string, string> = { gmail: "gmail", google_agenda: "googlecalendar", outlook: "outlook", outlook_agenda: "outlook" };
+
+/** Le logo d'un serveur d'outils, par son identifiant : une application à clé (« k-… ») ou de Composio (« c-… »), ou son nom seul. */
+function logoServeur(id: string): string | null {
+  const nom = applicationDe(id) ?? slugComposio(id) ?? id;
+  return logoAdmis(`/logos/${nom}.svg`);
+}
+
+export function lignesApplications(comptes: readonly { service?: unknown; etat?: unknown }[] | null, serveurs: readonly ServeurOutils[] | null): LigneApplication[] {
+  const out: LigneApplication[] = [];
+  if (comptes) {
+    const est = (s: string): s is (typeof SERVICES)[number] => (SERVICES as readonly string[]).includes(s);
+    const branches = comptes.filter((c) => typeof c.service === "string" && est(c.service) && (c.etat === "branche" || c.etat === "a_rebrancher"));
+    const fournisseur = branches.length ? fournisseurDe(branches[0]!.service as string) : null;
+    for (const s of SERVICES) {
+      const c = branches.find((x) => x.service === s);
+      if (!c && fournisseur && fournisseurDe(s) !== fournisseur) continue;
+      out.push({ cle: `service-${s}`, nom: TC.services[s] ?? s, logo: logoAdmis(`/logos/${LOGO_SERVICE[s]}.svg`), connectee: c?.etat === "branche" });
+    }
+  }
+  for (const s of serveurs ?? []) {
+    if (!ID_OUTIL.test(s.id) || !s.nom.trim() || out.some((x) => x.cle === `outil-${s.id}`)) continue;
+    out.push({ cle: `outil-${s.id}`, nom: s.nom, logo: logoServeur(s.id), connectee: s.etat === "actif" });
+  }
   return out;
 }

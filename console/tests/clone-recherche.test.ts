@@ -5,6 +5,7 @@ import {
   cleRecentes,
   debutMot,
   garderRecente,
+  lignesApplications,
   lignesPortrait,
   lignesReglages,
   lireRecentes,
@@ -312,5 +313,58 @@ describe("les lignes du portrait", () => {
 
   it("se dit avec la section, sans point médian", () => {
     expect(TC.recherche.dans(TC.sectionsReglages.portrait!, "Vos proches")).toBe("Portrait, Vos proches");
+  });
+});
+
+describe("les Applications cherchées", () => {
+  const serveurs = [
+    { id: "notion", nom: "Notion", etat: "actif", outils: 12 },
+    { id: "k-brevo", nom: "Brevo", etat: "non_branche", outils: 0 },
+    { id: "c-google_sheets", nom: "Google Sheets", etat: "pause", outils: 3 },
+    { id: "Mal Formé", nom: "Faux", etat: "actif", outils: 1 },
+    { id: "vide", nom: "  ", etat: "actif", outils: 1 },
+    { id: "notion", nom: "Notion bis", etat: "actif", outils: 1 },
+  ];
+
+  it("sans boîte branchée : les quatre services, puis les outils tiers, comme la section Applications", () => {
+    expect(lignesApplications([], serveurs)).toEqual([
+      { cle: "service-gmail", nom: "Gmail", logo: "/logos/gmail.svg", connectee: false },
+      { cle: "service-google_agenda", nom: "Agenda Google", logo: "/logos/googlecalendar.svg", connectee: false },
+      { cle: "service-outlook", nom: "Outlook", logo: "/logos/outlook.svg", connectee: false },
+      { cle: "service-outlook_agenda", nom: "Agenda Outlook", logo: "/logos/outlook.svg", connectee: false },
+      { cle: "outil-notion", nom: "Notion", logo: "/logos/notion.svg", connectee: true },
+      { cle: "outil-k-brevo", nom: "Brevo", logo: "/logos/brevo.svg", connectee: false },
+      { cle: "outil-c-google_sheets", nom: "Google Sheets", logo: "/logos/google_sheets.svg", connectee: false },
+    ]);
+  });
+
+  it("une boîte branchée ne laisse que les services de son fournisseur ; seul un compte branché se dit connecté", () => {
+    const l = lignesApplications(
+      [
+        { service: "outlook", etat: "branche" },
+        { service: "outlook_agenda", etat: "a_rebrancher" },
+        { service: "gmail", etat: "debranche" },
+        { service: "drive", etat: "branche" },
+      ],
+      null,
+    );
+    expect(l.map((x) => [x.cle, x.connectee])).toEqual([
+      ["service-outlook", true],
+      ["service-outlook_agenda", false],
+    ]);
+  });
+
+  it("sans réponse de l'accueil, aucun service ; sans outils tiers, les services seuls", () => {
+    expect(lignesApplications(null, serveurs).every((x) => x.cle.startsWith("outil-"))).toBe(true);
+    expect(lignesApplications([], null)).toHaveLength(4);
+  });
+
+  it("se trouve par son nom ; connectée, elle passe devant à note égale", () => {
+    const l = lignesApplications([{ service: "gmail", etat: "branche" }], serveurs);
+    const gmail = l.find((x) => x.cle === "service-gmail")!;
+    expect(gmail.connectee).toBe(true);
+    expect(noter(motsDe("gm"), gmail.nom, "")).toBe(3);
+    expect(noter(motsDe("sheets"), "Google Sheets", "")).toBe(2);
+    expect(noter(motsDe("calendrier"), "Agenda Google", "")).toBe(-1);
   });
 });
