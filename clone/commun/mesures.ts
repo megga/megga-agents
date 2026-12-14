@@ -1,5 +1,7 @@
 // Les mesures des workflows et des gestes (plan 29, lot S9, section 4 « L'observabilité » et section 5) : les listes fermées
-// que l'instance, le relais et l'annuaire partagent. Sans import : l'instance, le relais et les essais la lisent tels quels.
+// que l'instance, le relais et l'annuaire partagent. Un seul import, sans cycle : le message de la table changée (empreinte.ts).
+
+import { TABLES_CHANGEES } from "./empreinte";
 
 /**
  * L'issue d'un appel de geste, une ligne de journal et une mesure par appel. Les trois premières sont des échecs techniques,
@@ -50,14 +52,22 @@ export const MESSAGES_REFUS: readonly string[] = [
   "serveur d'outils : accès interdit", "serveur d'outils : redirection refusée", "adresse du serveur invalide", "application inconnue",
   "outil tiers inconnu", "service inconnu", "application : fermée", "application : connexion à refaire", "application : connexion refusée",
   "application : connexion non prise en charge", "application : accès refusé", "application : compte étranger", "application : compte introuvable",
-  "adresse adoptée refusée",
+  "adresse adoptée refusée", "accord indisponible", "accès refusé par Google", "accès refusé par Microsoft",
+  // Une demande du titulaire que l'agenda ou la boîte refusent, et un code de connexion faux : jamais une panne.
+  "demande refusée : vous organisez cet événement", "demande refusée : le titulaire n'est pas invité", "demande refusée : l'événement est organisé par un autre",
+  "demande refusée : étiquette du système", "état ou défi invalide", "code invalide", "code invalide ou expiré",
 ];
 /** Les messages d'une réponse reçue qui n'a pas la forme attendue : jamais lue. */
 export const MESSAGES_HORS_FORME: readonly string[] = [
   "application : réponse hors de sa forme", "application : réponse non coupée", "réponse du serveur trop grande", "réponse du serveur illisible",
 ];
-/** Le message du relais quand sa table de coupes n'est plus celle de l'instance (commun/empreinte.ts, TABLES_CHANGEES). */
-const TABLES_CHANGEES = "tables changées";
+/**
+ * Le message du relais quand il lui manque un secret ou une liaison (la voie du fournisseur de connexions, applications.ts) : une panne de
+ * MEGGA, hors des refus, donc comptée par l'alerte. Il ne correspond à aucun genre de refus de la console (clone-cle.ts) : le
+ * titulaire y lit le même avis qu'avant, celui d'un service indisponible.
+ */
+export const NON_CONFIGURE = "application : service non configuré";
+
 
 /**
  * L'issue d'un appel d'outil tiers d'après le message de son erreur : un délai (« incertain… »), la table changée, une réponse

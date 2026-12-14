@@ -1647,7 +1647,11 @@ export async function appeler(m: Magasin, modele: string, e: Record<string, unkn
   // La liste entière relue (jusqu'à 1 000 outils) et comparée par son empreinte : un seul outil changé met le serveur en
   // pause. L'appel part à la version de cette liste (sous-lot 26.0b), celle que le sas vient de juger, jamais à une plus
   // récente arrivée entre-temps : passée telle quelle, rien n'est gardé, chaque appel relit la liste.
-  const lue = await listeDe(m, s, c);
+  // Ce que lève la relecture de la liste (le relais, le service qui joint l'application) est marqué comme un appel parti : une
+  // panne y est une panne, jamais un refus (plan 29, lot S9, issueDAppel).
+  const lue = await listeDe(m, s, c).catch((x: unknown) => {
+    throw marquerAppel(x);
+  });
   const { gardes } = garder(id, c, lue);
   const importants = importantsDe(lue.outils, gardes);
   const e2 = await empreinte(gardes);

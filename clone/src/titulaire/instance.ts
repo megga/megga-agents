@@ -560,9 +560,14 @@ export class Titulaire extends DurableObject<Env> {
     m.poser("restauration_vers", trace.vers);
     m.poser("restauration_annuler", trace.annuler);
     m.poser("restauration_annuler_le", Date.now());
-    // La coupure d'abord : aucune alarme intercalée pendant les fermetures n'envoie un mail ni ne reprend un workflow.
-    await this.couperParMegga(true);
-    const fermes = await this.fermerApresRestauration();
+    // La coupure d'abord : aucune alarme intercalée pendant les fermetures n'envoie un mail ni ne reprend un workflow. Si elle
+    // lève (une clé de zone retirée), les fermetures passent quand même, puis l'erreur remonte.
+    let fermes: Record<string, number> = {};
+    try {
+      await this.couperParMegga(true);
+    } finally {
+      fermes = await this.fermerApresRestauration();
+    }
     return { applique: true, argent: this.argentDuRetour(), fermes };
   }
 
@@ -2300,7 +2305,7 @@ export class Titulaire extends DurableObject<Env> {
     // supprimé, passé en spécialité libre, son spécialiste sorti du catalogue, l'outil ou l'application retirés (droits) ; ou
     // une autre spécialité du catalogue, à qui le workflow n'est plus offert (specialite_changee). Clos en échec, ses autres
     // propositions échues, celle-ci aussi ; rien ne part.
-    const refusDroits = decision !== "non" ? await workflows.droitsAuOui(m, v.tache, v.outil) : null;
+    const refusDroits = decision !== "non" ? await workflows.droitsAuOui(m, v.tache, v.outil, entree) : null;
     if (refusDroits) {
       await workflows.echouerGestesChanges(m, v.tache, refusDroits);
       await validation.expirer(m, id);
@@ -2546,10 +2551,11 @@ export class Titulaire extends DurableObject<Env> {
       );
     }
     // La coupure générale : les mêmes échéances attendent une heure, sans marque ; elles reprennent seules quand MEGGA la lève.
+    // La nuit des mesures passe, comme pour la coupure d'un titulaire.
     else if (m.reglage("coupe_megga") === "1") {
       reprise.abandonnerDues(m, "coupure");
       routines.mettreDeCote(m, "coupee", Date.now() + 3600_000);
-      m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord')", Date.now() + 3600_000, Date.now());
+      m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'mesures')", Date.now() + 3600_000, Date.now());
     }
     // Le clone qui attend (lot 3 de l'audit) : les mêmes échéances attendent un jour, marquées ; elles reprennent tout de suite
     // quand l'attente finit par un paiement (abonnement.synchroniser), sinon le lendemain (des crédits revenus). La nuit des

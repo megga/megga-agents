@@ -10,6 +10,7 @@ import { nommeFournisseur } from "../../commun/fournisseur";
 import { reponseBornee } from "./borne";
 import { controlerEmpreinte } from "./coupe";
 import { lireBorne } from "./mcp";
+import { NON_CONFIGURE } from "../../commun/mesures";
 
 export interface EnvComposio {
   /** La clé du projet Composio de MEGGA (secret) ; sans elle, Composio est fermé. */
@@ -47,7 +48,8 @@ type Corps = Record<string, unknown>;
  * (sous-lot 26.1) : elles vont jusqu'au modèle et à l'écran.
  */
 async function composio(env: EnvComposio, methode: string, chemin: string, corps?: Corps, delai = DELAI): Promise<{ statut: number; c: Corps; illisible?: true }> {
-  if (!env.COMPOSIO_API_KEY || !env.COMPOSIO_URL) throw new Error("application : fermée");
+  // Un secret absent du relais : une panne de MEGGA, jamais un refus (plan 29, lot S9, commun/mesures.ts).
+  if (!env.COMPOSIO_API_KEY || !env.COMPOSIO_URL) throw new Error(NON_CONFIGURE);
   const r = await fetch(`${env.COMPOSIO_URL}${chemin}`, {
     method: methode,
     redirect: "manual",

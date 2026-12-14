@@ -10,6 +10,7 @@ import { PARTAGES } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Titulaire } from "../src/titulaire/instance";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
+import * as routines from "../src/titulaire/routines";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
@@ -117,5 +118,83 @@ describe("après un retour à un instant donné appliqué", () => {
     expect(await lignes(titulaire, "SELECT etat FROM a_valider WHERE tache = ?", id)).toEqual([{ etat: "en_attente" }]);
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM sorties WHERE etat = 'en_attente'")).toEqual([{ n: 2 }]);
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM reprises WHERE etat = 'en_cours'")).toEqual([{ n: 1 }]);
+  });
+});
+
+describe("les routines après un retour (avancerApresRestauration)", () => {
+  it("chaque routine active recalée sur sa prochaine occurrence, sans être lancée, quelle que soit sa marque ; la « une fois » passée désactivée", async () => {
+    const { jeton, titulaire } = await inscrire("s9-restauration-routines@exemple.fr");
+    const cas = ["coupee", "attente", "heure", "sans", "passee", "une_fois", "juste", "inactive"];
+    const ids: Record<string, number> = {};
+    for (const [i, c] of cas.entries()) {
+      const r = await appel("/routines", jeton, { agent: 1, consigne: `Fais le point ${i}.`, frequence: { jour: "07:30" } });
+      expect(r.statut, c).toBe(201);
+      ids[c] = r.corps.id as number;
+    }
+    const maintenant = Date.now();
+    const passee = maintenant - 3600_000;
+    const ech = (c: string, quand: number, donnees: Json) =>
+      lignes(titulaire, "UPDATE echeances SET quand = ?, donnees = ? WHERE genre = 'routine' AND json_extract(donnees, '$.id') = ?", quand, JSON.stringify({ id: ids[c], ...donnees }), ids[c]);
+    // Coupée par MEGGA (repoussée d'un an, marquée), le clone qui attend (un jour, marquée), la coupure générale (une heure, sans
+    // marque), sans échéance du tout, une échéance passée sans marque.
+    await ech("coupee", maintenant + 365 * 86_400_000, { prevue: passee, coupee: 1 });
+    await ech("attente", maintenant + 86_400_000, { prevue: passee, attente: 1 });
+    await ech("heure", maintenant + 3600_000, { prevue: passee });
+    await lignes(titulaire, "DELETE FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') = ?", ids.sans);
+    await ech("passee", passee, { prevue: passee });
+    // Une « une fois » dont la date est passée dans l'état rendu.
+    await lignes(titulaire, "UPDATE routines SET frequence = ? WHERE id = ?", JSON.stringify({ une_fois: passee }), ids.une_fois);
+    await ech("une_fois", passee, { prevue: passee });
+    await lignes(titulaire, "UPDATE routines SET active = 0 WHERE id = ?", ids.inactive);
+    await lignes(titulaire, "DELETE FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') = ?", ids.inactive);
+    const [juste] = await lignes(titulaire, "SELECT quand, donnees FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') = ?", ids.juste);
+
+    const n = await dans(titulaire, async (m) => routines.avancerApresRestauration(m as unknown as VraiMagasin, maintenant));
+    expect(n).toBe(6);
+
+    const echeances = async (c: string) => lignes(titulaire, "SELECT quand, donnees FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') = ?", ids[c]);
+    const routine = async (c: string) => (await lignes(titulaire, "SELECT active, prochaine, derniere, derniere_tache FROM routines WHERE id = ?", ids[c]))[0];
+    const prochaine = juste.quand as number;
+    expect(prochaine).toBeGreaterThan(maintenant);
+    for (const c of ["coupee", "attente", "heure", "sans", "passee"]) {
+      const e = await echeances(c);
+      // Une seule échéance, sans marque, sur la même prochaine occurrence que la routine témoin (même heure, même fuseau).
+      expect(e, c).toHaveLength(1);
+      expect(e[0].quand, c).toBe(prochaine);
+      expect(JSON.parse(e[0].donnees), c).toEqual({ id: ids[c], prevue: prochaine });
+      expect(await routine(c), c).toMatchObject({ active: 1, prochaine, derniere_tache: null });
+    }
+    expect(await echeances("une_fois")).toEqual([]);
+    expect(await routine("une_fois")).toMatchObject({ active: 0, prochaine: null, derniere_tache: null });
+    expect(await echeances("juste")).toEqual([juste]);
+    expect(await echeances("inactive")).toEqual([]);
+    expect(await routine("inactive")).toMatchObject({ active: 0 });
+    // Rien n'a été lancé : aucune tâche de routine.
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM routines_taches")).toEqual([{ n: 0 }]);
+    // Rien de dû, même à la relance par MEGGA (elle ne reprend que les échéances marquées).
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM echeances WHERE genre = 'routine' AND (quand <= ? OR json_extract(donnees, '$.coupee') = 1)", Date.now())).toEqual([{ n: 0 }]);
+  });
+
+  it("la coupure qui lève : les fermetures passent quand même, puis l'erreur remonte", async () => {
+    const { titulaire, id } = await avecDuEnCours("s9-restauration-coupure-leve@exemple.fr");
+    const r = await dansObjet(titulaire, async (o, m) => {
+      m.poser("restauration_temoin", "temoin-1");
+      const couper = o.couperParMegga;
+      (o as unknown as { couperParMegga: unknown }).couperParMegga = async () => {
+        throw new Error("coupure en panne");
+      };
+      try {
+        await o.apresRestauration({ temoin: "temoin-2", vers: "2026-12-09T00:00:00.000Z", annuler: SIGNET });
+        return "passe";
+      } catch (x) {
+        return (x as Error).message;
+      } finally {
+        (o as unknown as { couperParMegga: unknown }).couperParMegga = couper;
+      }
+    });
+    expect(r).toBe("coupure en panne");
+    expect(await lignes(titulaire, "SELECT etat FROM workflows WHERE id = ?", id)).toEqual([{ etat: "abandonnee" }]);
+    expect(await lignes(titulaire, "SELECT etat FROM a_valider WHERE tache = ?", id)).toEqual([{ etat: "expire" }]);
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM sorties WHERE etat = 'annule'")).toEqual([{ n: 1 }]);
   });
 });

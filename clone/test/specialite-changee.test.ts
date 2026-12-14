@@ -6,9 +6,11 @@
 // lancé par le titulaire, sans droits gardés, n'est jamais recoupé.
 
 import { beforeEach, describe, expect, it } from "vitest";
+import { definition } from "../commun/specialistes";
 import { verifier, WORKFLOWS } from "../commun/workflows";
 import * as agents from "../src/titulaire/agents";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
+import * as tiers from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, viderJournaux } from "./c3-outils";
 
@@ -162,5 +164,113 @@ describe("la spécialité de l'agent changée pendant la pause d'un workflow (dr
       expect((await oui(jeton, rappel.id)).statut).toBe(200);
       expect(await compteur(titulaire, "workflows_echecs_specialite_changee")).toBe(0);
       expect(await compteur(titulaire, "workflows_echecs_droits")).toBe(0);
+    }));
+});
+
+/** Les droits gardés au lancement, réécrits dans l'état chiffré du workflow (ce que lancer aurait gardé pour un autre agent). */
+const garderDroits = (titulaire: string, id: string, droits: { outils: string[]; applications: string[]; lecture: boolean }) =>
+  dans(titulaire, async (m) => {
+    const contexte = `workflows:etat:${id}`;
+    const [l] = m.sql("SELECT etat_c FROM workflows WHERE id = ?", id) as { etat_c: string }[];
+    const etat = JSON.parse(await m.d(l.etat_c, contexte)) as Json;
+    etat.droits = droits;
+    m.sql("UPDATE workflows SET etat_c = ? WHERE id = ?", await m.c(JSON.stringify(etat), contexte), id);
+  });
+
+/**
+ * Invoice Ninja branché par sa clé (le faux éditeur, comme mesures-messages.test.ts), ajouté le temps de l'essai aux applications
+ * du comptable : une de ses lectures et une de ses écritures, selon le sas.
+ */
+async function brancheNinja(jeton: string, titulaire: string) {
+  const b = await appel("/applications/cle", jeton, { application: "invoiceninja", cle: { base_url: "https://canari.exemple-client.ch", access_token: "Qz7Kp2Wm9Xc4Rt8Ln3Vb6Hj" } });
+  expect(b.statut, JSON.stringify(b.corps)).toBe(201);
+  const outils = await dans(titulaire, async (m) => tiers.outilsTiers(vrai(m)).filter((o) => o.nom.startsWith("t_k-invoiceninja__")));
+  const lecture = outils.find((o) => o.genre === "lire")!.nom;
+  const ecriture = outils.find((o) => typeof o.genre === "string" && o.genre !== "lire")!.nom;
+  return { lecture, ecriture };
+}
+async function avecNinja<T>(f: () => Promise<T>): Promise<T> {
+  const famille = definition().familles.facturation_paiement;
+  famille.push("invoiceninja");
+  try {
+    return await f();
+  } finally {
+    famille.splice(famille.indexOf("invoiceninja"), 1);
+  }
+}
+const auOui = (titulaire: string, id: string, outil: string) => dans(titulaire, async (m) => workflows.droitsAuOui(vrai(m), id, outil));
+const TOUS = ["chercher_mails", "envoyer_mail", "creer_evenement"];
+
+describe("au « oui », les droits de l'agent relus (droitsAuOui)", () => {
+  it("un agent qui ne faisait que lire au lancement : le « oui » à une écriture du clone est refusé, rien ne part", () =>
+    injecte(async () => {
+      const { jeton, titulaire, id, rappel } = await lanceParPaul("s9-droits-lecture-oui@exemple.fr");
+      await garderDroits(titulaire, id, { outils: TOUS, applications: [], lecture: true });
+      expect((await oui(jeton, rappel)).corps).toEqual({ erreur: "proposition déjà expirée" });
+      expect(await etatDe(titulaire, id)).toBe("echec");
+      expect(await evenements(titulaire)).toBe(0);
+      expect(await lignes(titulaire, "SELECT issue, motif FROM mesures_workflows")).toEqual([{ issue: "echec", motif: "droits" }]);
+    }));
+
+  it("lecture seule, gardée ou actuelle : une écriture tierce refusée, une lecture tierce permise", () =>
+    injecte(() => avecNinja(async () => {
+      const { jeton, titulaire, id } = await lanceParPaul("s9-droits-lecture-tiers@exemple.fr");
+      const { lecture, ecriture } = await brancheNinja(jeton, titulaire);
+      // Gardée : l'agent ne faisait que lire au lancement.
+      await garderDroits(titulaire, id, { outils: TOUS, applications: ["invoiceninja"], lecture: true });
+      expect(await auOui(titulaire, id, ecriture)).toBe("droits");
+      expect(await auOui(titulaire, id, lecture)).toBeNull();
+      // Témoin : les mêmes droits sans lecture seule laissent passer l'écriture.
+      await garderDroits(titulaire, id, { outils: TOUS, applications: ["invoiceninja"], lecture: false });
+      expect(await auOui(titulaire, id, ecriture)).toBeNull();
+      // Actuelle : l'agent ne garde plus que des outils qui lisent.
+      expect((await appel("/agents/2", jeton, { outils: ["chercher_mails"] }, "PUT")).statut).toBe(200);
+      expect(await auOui(titulaire, id, ecriture)).toBe("droits");
+      expect(await auOui(titulaire, id, lecture)).toBeNull();
+      // Un outil tiers que le sas ne connaît pas (plus offert) : jamais pris pour une lecture.
+      expect(await auOui(titulaire, id, "t_k-invoiceninja__inconnu")).toBe("droits");
+    })));
+
+  it("l'application de l'outil tiers hors des droits gardés : refusé ; dans les droits gardés et actuels : permis", () =>
+    injecte(() => avecNinja(async () => {
+      const { jeton, titulaire, id } = await lanceParPaul("s9-droits-application@exemple.fr");
+      const { ecriture } = await brancheNinja(jeton, titulaire);
+      await garderDroits(titulaire, id, { outils: TOUS, applications: ["quickbooks"], lecture: false });
+      expect(await auOui(titulaire, id, ecriture)).toBe("droits");
+      await garderDroits(titulaire, id, { outils: TOUS, applications: ["invoiceninja", "quickbooks"], lecture: false });
+      expect(await auOui(titulaire, id, ecriture)).toBeNull();
+    })));
+
+  it("l'agent supprimé : ses propositions closes, droitsAuOui rend droits, la reprise échoue droits", () =>
+    injecte(async () => {
+      const { jeton, titulaire, id, rappel } = await lanceParPaul("s9-droits-supprime@exemple.fr");
+      const r = await appel("/agents/2", jeton, undefined, "DELETE");
+      expect(r.statut, JSON.stringify(r.corps)).toBe(200);
+      // La suppression clôt déjà ses propositions : aucun « oui » ne peut plus passer.
+      expect(await propositions(titulaire, id)).toEqual([{ id: rappel, outil: "creer_evenement", etat: "expire" }]);
+      expect((await oui(jeton, rappel)).statut).not.toBe(200);
+      expect(await auOui(titulaire, id, "creer_evenement")).toBe("droits");
+      await lignes(titulaire, "DELETE FROM echeances WHERE genre = 'workflow'");
+      expect(await dans(titulaire, async (m) => workflows.reprendre(vrai(m), id))).toBe("echec");
+      expect(await evenements(titulaire)).toBe(0);
+      expect(await envoyes(titulaire)).toBe(0);
+      expect(await compteur(titulaire, "workflows_echecs_droits")).toBe(1);
+    }));
+
+  it("le spécialiste de l'agent sorti du catalogue : le « oui » refusé, échec droits", () =>
+    injecte(async () => {
+      const { jeton, titulaire, id, rappel } = await lanceParPaul("s9-droits-catalogue@exemple.fr");
+      const liste = definition().specialistes;
+      const i = liste.findIndex((x) => x.id === COMPTABLE);
+      const [sorti] = liste.splice(i, 1);
+      try {
+        expect(await auOui(titulaire, id, "creer_evenement")).toBe("droits");
+        expect((await oui(jeton, rappel)).corps).toEqual({ erreur: "proposition déjà expirée" });
+      } finally {
+        liste.splice(i, 0, sorti);
+      }
+      expect(await etatDe(titulaire, id)).toBe("echec");
+      expect(await evenements(titulaire)).toBe(0);
+      expect(await compteur(titulaire, "workflows_echecs_droits")).toBe(1);
     }));
 });

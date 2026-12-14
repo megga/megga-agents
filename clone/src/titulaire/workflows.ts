@@ -88,7 +88,7 @@ import { court } from "./extraction";
 import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, executerOutil, executerTache, LECTURES_EXTERNES, type Lu, RAISON_PIECES, MESSAGE_MAX, type ResultatTache, texteDe, textesDe } from "./moteur";
 import { neutraliserMegga } from "./neutraliser";
 import { depuisEtat, type NomsFiges, versEtat } from "./noms-vus";
-import { type DefOutil, OUTILS_CLONE } from "./outils";
+import { type DefOutil, genreDe, OUTILS_CLONE } from "./outils";
 import { liens, liensNonEcrits } from "./bornes";
 import { arret } from "./reprise";
 import { RAISON_ROUTINE } from "./routines";
@@ -2501,11 +2501,12 @@ export function gesteDeLaProposition(m: Magasin, tache: string, outil: string): 
  * Le « oui » d'une proposition de ce workflow (instance.trancherUn), comme gestesChanges (plan 29, lot S9) : les droits du
  * lancement recoupés avec ceux que l'agent a encore, comme droitsActuels, pour l'outil de la proposition. « droits » : l'agent
  * supprimé, passé en spécialité libre ou son spécialiste sorti du catalogue (droitsDeLAgent vide), ou l'outil, ou l'application
- * de l'outil tiers, plus dans les droits gardés et actuels ; « specialite_changee » : une autre spécialité du catalogue, à qui
+ * de l'outil tiers, plus dans les droits gardés et actuels, ou une écriture pour un agent qui ne fait que lire (le genre du
+ * sas, comme pont) ; « specialite_changee » : une autre spécialité du catalogue, à qui
  * ce workflow n'est plus offert. null pour une tâche qui n'est pas un workflow ouvert, pour un workflow lancé sans droits gardés
  * (par le titulaire ou par le clone), et quand tout est en règle. Un état illisible lève son erreur.
  */
-export async function droitsAuOui(m: Magasin, tache: string, outil: string): Promise<"droits" | "specialite_changee" | null> {
+export async function droitsAuOui(m: Magasin, tache: string, outil: string, entree: Record<string, unknown> = {}): Promise<"droits" | "specialite_changee" | null> {
   const l = m.sql<{ etat_c: string }>("SELECT etat_c FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", tache)[0];
   if (!l?.etat_c) return null;
   const gardes = (JSON.parse(await m.d(l.etat_c, ctx(tache))) as Etat).droits;
@@ -2513,6 +2514,11 @@ export async function droitsAuOui(m: Magasin, tache: string, outil: string): Pro
   const actuels = await droitsDeLAgent(m, agentDe(m, tache));
   if (!actuels) return "droits";
   if (await specialiteChangee(m, tache, gardes)) return "specialite_changee";
+  // Un agent qui ne fait que lire (au lancement ou maintenant) : seulement une lecture, selon le genre du sas, comme pont.
+  if (gardes.lecture || actuels.lecture) {
+    const def = estTiers(outil) ? outilTiers(m, outil)[0] : OUTILS_CLONE.find((o) => o.nom === outil);
+    if (!def || genreDe(def, entree) !== "lire") return "droits";
+  }
   if (estTiers(outil)) {
     const applications = gardes.applications.filter((a) => actuels.applications.includes(a));
     return servicePermis(outil.slice(2, outil.indexOf("__")), applications) ? null : "droits";

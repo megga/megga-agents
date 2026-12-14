@@ -353,20 +353,29 @@ export function mettreDeCote(m: Magasin, etat: "coupee" | "attente", quand: numb
 }
 
 /**
- * Après un retour à un instant donné (plan 29, lot S9, instance.apresRestauration) : chaque routine dont l'échéance est passée
- * dans l'état rendu, ou mise de côté par une coupure, passe à sa prochaine occurrence après maintenant, sans être lancée ; un
- * « Lancer maintenant » en attente est retiré. Rien de ce qui attendait avant l'instant rendu ne repart, pas même à la relance
- * (instance.couperParMegga, qui ne reprend que les échéances marquées). Rend le nombre de routines avancées.
+ * Après un retour à un instant donné (plan 29, lot S9, instance.apresRestauration) : chaque routine active est recalée sur sa
+ * prochaine occurrence après maintenant, sans être lancée, qu'elle ait une échéance ou non, que celle-ci soit marquée (coupée,
+ * le clone qui attend), repoussée d'une heure par la coupure générale ou sans marque. Une occurrence encore à venir reste
+ * celle qu'elle était. Une routine « une fois » dont la date est passée est désactivée, comme executer le fait ; jamais une
+ * routine active sans prochaine. Un « Lancer maintenant » en attente est retiré. Rien de ce qui attendait avant l'instant
+ * rendu ne repart, pas même à la relance (instance.couperParMegga, qui ne reprend que les échéances marquées). Rend le nombre
+ * de routines recalées ou désactivées.
  */
 export async function avancerApresRestauration(m: Magasin, maintenant = Date.now()): Promise<number> {
   m.sql("DELETE FROM echeances WHERE genre = ?", LANCEE);
-  const ids = new Set<number>();
-  for (const e of m.sql<{ donnees: string }>("SELECT donnees FROM echeances WHERE genre = 'routine' AND (quand <= ? OR json_extract(donnees, '$.coupee') = 1)", maintenant)) {
-    const id = (JSON.parse(e.donnees) as { id?: unknown }).id;
-    if (Number.isSafeInteger(id)) ids.add(id as number);
+  let n = 0;
+  for (const r of m.sql<{ id: number; frequence: string }>("SELECT id, frequence FROM routines WHERE active = 1 ORDER BY id")) {
+    const e = m.sql<{ quand: number; donnees: string }>("SELECT quand, donnees FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') = ?", r.id);
+    const f = JSON.parse(r.frequence) as Frequence;
+    const prochaine = prochainInstant(f, m.config().fuseau, maintenant);
+    const d = e.length === 1 ? (JSON.parse(e[0].donnees) as { prevue?: unknown; coupee?: unknown; attente?: unknown }) : null;
+    // Déjà juste : une seule échéance, sans marque, à l'heure et sur l'occurrence qui vient.
+    if (prochaine !== null && d && e[0].quand === prochaine && d.prevue === prochaine && d.coupee === undefined && d.attente === undefined) continue;
+    if (prochaine === null && "une_fois" in f) m.sql("UPDATE routines SET active = 0 WHERE id = ?", r.id);
+    await replanifier(m, r.id, maintenant);
+    n++;
   }
-  for (const id of ids) await replanifier(m, id, maintenant);
-  return ids.size;
+  return n;
 }
 
 /**

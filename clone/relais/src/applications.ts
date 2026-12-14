@@ -9,6 +9,7 @@ import { reponseBornee, valeurJson } from "./borne";
 import { controlerEmpreinte } from "./coupe";
 import { coupeReponseCle, couperReponse, textesLus } from "../../commun/coupes";
 import { contientSecretEnLigne } from "../../commun/secrets";
+import { NON_CONFIGURE } from "../../commun/mesures";
 
 /**
  * Un Worker d'applications par famille de FAMILLES (applications/<famille>.jsonc), lié sous APPLICATIONS_<FAMILLE>. Sans
@@ -31,7 +32,8 @@ function workerDe(env: EnvApplications, application: string) {
   const a = applicationCle(application);
   if (!a) throw new Error("application inconnue");
   const w = env[liaisonApplications(a.famille)];
-  if (!w) throw new Error("application : fermée");
+  // Une liaison absente du relais : une panne de MEGGA, jamais un refus (plan 29, lot S9, commun/mesures.ts).
+  if (!w) throw new Error(NON_CONFIGURE);
   return { a, w };
 }
 
@@ -132,7 +134,7 @@ const ETAT = /^[A-Za-z0-9_-]{32,128}$/;
 export async function accordApplication(env: EnvApplications, d: { application: string; adresse: string; etat: string }): Promise<{ url: string; adresse?: string }> {
   const { a, w } = workerDe(env, d.application);
   if (!a.accord || adresseSure(d.adresse) !== d.adresse || !ETAT.test(d.etat)) throw new Error("demande invalide");
-  if (!env.ACCORD_RETOUR || !env.ACCORD_RAPPEL) throw new Error("application : fermée");
+  if (!env.ACCORD_RETOUR || !env.ACCORD_RAPPEL) throw new Error(NON_CONFIGURE);
   let point: string | null;
   // Le site : l'adresse demandée, ou celle que le Worker a adoptée après une redirection à « www. » près, jumelle de la
   // demandée (adressesJumelles) ; rien d'autre.
