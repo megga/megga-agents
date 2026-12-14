@@ -15,24 +15,60 @@
         "hubspot": { "outil": "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "version": "20261116_01", "champs": { "courriel": "query" } },
         "pipedrive": { "outil": "search_persons", "champs": { "courriel": "email" } },
         "close": { "outil": "search_contacts", "champs": { "courriel": "text" }, "constantes": { "limit": 5, "exactPhrase": true }, "coupe": "close_contacts" },
-        "folk": { "outil": "search_people", "champs": { "courriel": "email" }, "constantes": { "limit": 5 }, "coupe": "folk_personnes" }
+        "folk": { "outil": "search_people", "champs": { "courriel": "email" }, "constantes": { "limit": 5 }, "coupe": "folk_personnes" },
+        "salesforce": {
+          "outil": "SALESFORCE_SEARCH_CONTACTS",
+          "version": "20261211_00",
+          "champs": { "courriel": "email" },
+          "constantes": { "limit": 5, "fields": "Name,FirstName,LastName,Email,Title,Department,Account.Name,CreatedDate,LastModifiedDate" },
+          "coupe": "salesforce_contacts"
+        },
+        "zoho": {
+          "outil": "ZOHO_SEARCH_CONTACTS",
+          "version": "20261214_00",
+          "champs": { "courriel": "email" },
+          "constantes": { "per_page": 5, "fields": "Full_Name,First_Name,Last_Name,Email,Title,Department,Account_Name,Created_Time,Modified_Time" },
+          "coupe": "zoho_contacts"
+        },
+        "attio": { "outil": "ATTIO_PEOPLE_LIST_PERSONS", "version": "20261211_00", "champs": { "courriel": "filter.email_addresses" }, "constantes": { "limit": 5 }, "coupe": "attio_personnes" },
+        "capsule_crm": { "outil": "CAPSULE_CRM_SEARCH_PARTIES", "version": "20261113_00", "champs": { "courriel": "q" }, "constantes": { "perPage": 5 }, "coupe": "capsule_parties" }
       }
     },
     "crm__creer_contact": {
       "genre": "engager",
       "entree": {
         "type": "object",
-        "properties": { "courriel": { "type": "string" }, "prenom": { "type": "string" }, "nom": { "type": "string" } },
+        "properties": {
+          "courriel": { "type": "string" },
+          "prenom": { "type": "string" },
+          "nom": { "type": "string" },
+          "nom_complet": { "type": "string" }
+        },
         "required": ["courriel"]
       },
-      "lus": ["prenom", "nom"],
+      "lus": ["prenom", "nom", "nom_complet"],
       "applications": {
         "hubspot": {
           "outil": "HUBSPOT_CREATE_CONTACT",
           "version": "20261116_01",
           "champs": { "courriel": "email", "prenom": "firstname", "nom": "lastname" }
         },
-        "pipedrive": { "outil": "create_person", "champs": { "courriel": "email", "prenom": "first_name", "nom": "last_name" } }
+        "pipedrive": { "outil": "create_person", "champs": { "courriel": "email", "prenom": "first_name", "nom": "last_name" } },
+        "close": { "outil": "create_contact_ai", "champs": { "courriel": "email", "nom_complet": "name" } },
+        "folk": { "outil": "create_person_ai", "champs": { "courriel": "emails.0", "prenom": "firstName", "nom": "lastName" } },
+        "salesforce": { "outil": "SALESFORCE_CREATE_CONTACT", "version": "20261211_00", "champs": { "courriel": "email", "prenom": "first_name", "nom": "last_name" } },
+        "zoho": { "outil": "ZOHO_CREATE_CONTACT", "version": "20261214_00", "champs": { "courriel": "email", "prenom": "first_name", "nom": "last_name" } },
+        "capsule_crm": {
+          "outil": "CAPSULE_CRM_CREATE_PARTY",
+          "version": "20261113_00",
+          "champs": { "courriel": "emailAddresses.0.address", "prenom": "firstName", "nom": "lastName" },
+          "constantes": { "type": "person" }
+        },
+        "dynamics365": {
+          "outil": "DYNAMICS365_DYNAMICSCRM_CREATE_CONTACT",
+          "version": "20261210_00",
+          "champs": { "courriel": "emailaddress1", "prenom": "firstname", "nom": "lastname" }
+        }
       }
     },
     "crm__creer_tache": {
@@ -54,6 +90,19 @@
           "outil": "create_activity",
           "champs": { "sujet": "subject", "corps": "note", "echeance": "due_date" },
           "libres": ["subject", "note"]
+        },
+        "attio": { "outil": "ATTIO_CREATE_TASK", "version": "20261211_00", "champs": { "sujet": "content", "echeance": "deadline_at" }, "libres": ["content"] },
+        "capsule_crm": {
+          "outil": "CAPSULE_CRM_CREATE_TASK",
+          "version": "20261113_00",
+          "champs": { "sujet": "description", "corps": "detail", "echeance": "dueOn" },
+          "libres": ["description", "detail"]
+        },
+        "dynamics365": {
+          "outil": "DYNAMICS365_CREATE_TASK",
+          "version": "20261210_00",
+          "champs": { "sujet": "subject", "corps": "description", "echeance": "scheduled_end" },
+          "libres": ["subject", "description"]
         }
       }
     },
@@ -151,13 +200,22 @@
     },
     "facturation_paiement__factures_ouvertes": {
       "genre": "lire",
-      "entree": { "type": "object", "properties": {} },
+      "entree": { "type": "object", "properties": { "organisation": { "type": "string" } } },
       "applications": {
         "stripe": {
           "outil": "STRIPE_LIST_INVOICES",
           "version": "20261210_00",
           "champs": {},
           "constantes": { "status": "open", "limit": 20 }
+        },
+        "invoiceninja": { "outil": "list_invoices", "champs": {}, "constantes": { "payment_state": "unpaid", "per_page": 20 }, "coupe": "invoiceninja_factures" },
+        "zoho_invoice": {
+          "outil": "ZOHO_INVOICE_LIST_INVOICES",
+          "version": "20261119_00",
+          "champs": { "organisation": "organization_id" },
+          "constantes": { "status": "unpaid", "per_page": 20 },
+          "organisations_zoho": ["organization_id"],
+          "coupe": "zoho_invoice_factures"
         }
       }
     },
@@ -184,7 +242,35 @@
           "constantes": { "limit": 20, "properties.0": "dealname", "properties.1": "amount", "properties.2": "dealstage", "properties.3": "closedate", "properties.4": "pipeline", "properties.5": "hs_lastmodifieddate" }
         },
         "pipedrive": { "outil": "list_deals", "champs": {} },
-        "close": { "outil": "list_opportunities", "champs": {}, "constantes": { "statusType": "active", "limit": 20 }, "coupe": "close_affaires" }
+        "close": { "outil": "list_opportunities", "champs": {}, "constantes": { "statusType": "active", "limit": 20 }, "coupe": "close_affaires" },
+        "salesforce": {
+          "outil": "SALESFORCE_LIST_OPPORTUNITIES",
+          "version": "20261211_00",
+          "champs": {},
+          "constantes": { "query": "SELECT Name, StageName, Amount, CloseDate, Probability, ForecastCategoryName, LastActivityDate, LastModifiedDate, Account.Name FROM Opportunity WHERE IsClosed = false ORDER BY LastModifiedDate DESC LIMIT 20" },
+          "coupe": "salesforce_affaires"
+        },
+        "zoho": {
+          "outil": "ZOHO_LIST_DEALS",
+          "version": "20261214_00",
+          "champs": {},
+          "constantes": { "per_page": 20, "fields": "Deal_Name,Stage,Amount,Closing_Date,Probability,Account_Name,Modified_Time", "sort_by": "Modified_Time", "sort_order": "desc" },
+          "coupe": "zoho_affaires"
+        },
+        "attio": {
+          "outil": "ATTIO_LIST_DEAL_RECORDS",
+          "version": "20261211_00",
+          "champs": {},
+          "constantes": { "limit": 20, "sorts.0.attribute": "created_at", "sorts.0.direction": "desc" },
+          "coupe": "attio_affaires"
+        },
+        "dynamics365": {
+          "outil": "DYNAMICS365_QUERY_OPPORTUNITIES",
+          "version": "20261210_00",
+          "champs": {},
+          "constantes": { "top": 20, "filter": "statecode eq 0", "select": "name,estimatedvalue,estimatedclosedate,closeprobability,stepname,modifiedon", "orderby": "modifiedon desc" },
+          "coupe": "dynamics_affaires"
+        }
       }
     },
     "support_client__demandes_semaine": {
@@ -233,7 +319,7 @@
     },
     "comptabilite__factures_en_retard": {
       "genre": "lire",
-      "entree": { "type": "object", "properties": {} },
+      "entree": { "type": "object", "properties": { "organisation": { "type": "string" } } },
       "applications": {
         "quickbooks": {
           "outil": "QUICKBOOKS_QUERY_INVOICES",
@@ -247,6 +333,15 @@
           "constantes": { "move_types.0": "out_invoice", "state": "posted", "payment_states.0": "not_paid", "payment_states.1": "partial", "limit": 20 },
           "dates": { "due_date_to": "hier" },
           "coupe": "odoo_factures"
+        },
+        "freeagent": { "outil": "FREEAGENT_LIST_INVOICES", "version": "20261123_00", "champs": {}, "constantes": { "view": "overdue", "per_page": 20 }, "coupe": "freeagent_factures" },
+        "zoho_books": {
+          "outil": "ZOHO_BOOKS_LIST_INVOICES",
+          "version": "20261211_00",
+          "champs": { "organisation": "organization_id" },
+          "constantes": { "status": "overdue", "per_page": 20, "sort_column": "due_date", "sort_order": "A" },
+          "organisations_zoho": ["organization_id"],
+          "coupe": "zoho_books_factures"
         }
       }
     },
@@ -294,6 +389,49 @@
           "champs": { "titre": "title", "description": "description", "equipe": "team_id" },
           "libres": ["title", "description"],
           "uuids": ["team_id"]
+        },
+        "trello": {
+          "outil": "TRELLO_ADD_CARDS",
+          "version": "20261211_00",
+          "champs": { "titre": "name", "description": "desc", "equipe": "idList" },
+          "libres": ["name", "desc"],
+          "listes_trello": ["idList"]
+        },
+        "asana": {
+          "outil": "ASANA_CREATE_A_TASK",
+          "version": "20261116_01",
+          "champs": { "titre": "data.name", "description": "data.notes", "equipe": "data.projects.0" },
+          "libres": ["data.name", "data.notes"],
+          "projets_asana": ["data.projects.0"]
+        },
+        "clickup": {
+          "outil": "CLICKUP_CREATE_TASK",
+          "version": "20261211_00",
+          "champs": { "titre": "name", "description": "description", "equipe": "list_id" },
+          "libres": ["name", "description"],
+          "listes_clickup": ["list_id"]
+        },
+        "jira": {
+          "outil": "JIRA_CREATE_ISSUE",
+          "version": "20261207_00",
+          "champs": { "titre": "summary", "description": "description", "equipe": "project_key" },
+          "libres": ["summary", "description"],
+          "projets_jira": ["project_key"],
+          "constantes": { "issue_type": "Task" }
+        },
+        "monday": {
+          "outil": "MONDAY_CREATE_ITEM",
+          "version": "20261203_00",
+          "champs": { "titre": "item_name", "equipe": "board_id" },
+          "libres": ["item_name"],
+          "tableaux_monday": ["board_id"]
+        },
+        "microsoft_planner": {
+          "outil": "MICROSOFT_PLANNER_CREATE_TASK",
+          "version": "00000000_00",
+          "champs": { "titre": "title", "equipe": "plan_id" },
+          "libres": ["title"],
+          "plans_planner": ["plan_id"]
         }
       }
     },
@@ -301,7 +439,7 @@
       "genre": "engager",
       "entree": {
         "type": "object",
-        "properties": { "page": { "type": "string" }, "titre": { "type": "string" }, "corps": { "type": "string" } },
+        "properties": { "document": { "type": "string" }, "page": { "type": "string" }, "titre": { "type": "string" }, "corps": { "type": "string" } },
         "required": ["page", "titre"]
       },
       "applications": {
@@ -311,6 +449,14 @@
           "champs": { "page": "parent_id", "titre": "title", "corps": "markdown" },
           "libres": ["title", "markdown"],
           "uuids": ["parent_id"]
+        },
+        "coda": {
+          "outil": "create_page",
+          "champs": { "document": "docId", "page": "parentPageId", "titre": "name", "corps": "content" },
+          "libres": ["name", "content"],
+          "constantes": { "contentFormat": "markdown" },
+          "documents_coda": ["docId"],
+          "pages_coda": ["parentPageId"]
         }
       }
     },
@@ -371,6 +517,27 @@
           "version": "20261208_00",
           "champs": {},
           "constantes": { "first": 25, "include_transitions": false }
+        },
+        "trello": {
+          "outil": "TRELLO_GET_MEMBERS_CARDS_BY_ID_MEMBER",
+          "version": "20261211_00",
+          "champs": {},
+          "constantes": { "idMember": "me", "filter": "open", "limit": "25", "fields": "idShort,name,closed,due,dueComplete,start,dateLastActivity,labels" },
+          "coupe": "trello_cartes"
+        },
+        "jira": {
+          "outil": "JIRA_SEARCH_FOR_ISSUES_USING_JQL_GET",
+          "version": "20261207_00",
+          "champs": {},
+          "constantes": { "jql": "updated >= -30d ORDER BY updated DESC", "max_results": 25, "fields.0": "summary", "fields.1": "status", "fields.2": "priority", "fields.3": "issuetype", "fields.4": "duedate", "fields.5": "created", "fields.6": "updated", "fields.7": "labels", "fields.8": "project" },
+          "coupe": "jira_tickets"
+        },
+        "microsoft_planner": {
+          "outil": "MICROSOFT_PLANNER_LIST_MY_ASSIGNED_TASKS",
+          "version": "00000000_00",
+          "champs": {},
+          "constantes": { "page_size": 25 },
+          "coupe": "planner_taches"
         }
       }
     },
@@ -408,7 +575,16 @@
       "genre": "engager",
       "entree": {
         "type": "object",
-        "properties": { "audience": { "type": "string" }, "sujet": { "type": "string" }, "description": { "type": "string" }, "titre": { "type": "string" } },
+        "properties": {
+          "audience": { "type": "string" },
+          "sujet": { "type": "string" },
+          "description": { "type": "string" },
+          "titre": { "type": "string" },
+          "expediteur": { "type": "string" },
+          "nom_expediteur": { "type": "string" },
+          "expediteur_id": { "type": "string" },
+          "modele": { "type": "string" }
+        },
         "required": ["audience", "sujet", "titre"]
       },
       "applications": {
@@ -419,6 +595,21 @@
           "libres": ["settings__subject__line", "settings__preview__text", "settings__title"],
           "constantes": { "type": "regular" },
           "audiences_mailchimp": ["recipients__list__id"]
+        },
+        "mailerlite": {
+          "outil": "create_campaign_draft",
+          "champs": { "audience": "group_ids.0", "sujet": "subject", "titre": "name", "expediteur": "from", "nom_expediteur": "from_name" },
+          "libres": ["subject", "name"],
+          "groupes_mailerlite": ["group_ids.0"],
+          "expediteurs_mailerlite": ["from"],
+          "noms_expediteur_mailerlite": ["from_name"]
+        },
+        "brevo": {
+          "outil": "create_email_campaign",
+          "champs": { "audience": "list_ids.0", "sujet": "subject", "description": "preview_text", "titre": "name", "expediteur_id": "sender_id", "modele": "template_id" },
+          "libres": ["subject", "preview_text", "name"],
+          "entiers": ["sender_id", "template_id"],
+          "listes_brevo": ["list_ids.0"]
         }
       }
     },
@@ -559,7 +750,7 @@
       "genre": "lire",
       "entree": {
         "type": "object",
-        "properties": { "page": { "type": "string" } },
+        "properties": { "document": { "type": "string" }, "page": { "type": "string" } },
         "required": ["page"]
       },
       "applications": {
@@ -570,6 +761,21 @@
           "uuids": ["block_id"],
           "constantes": { "page_size": 100 },
           "coupe": "notion_blocs"
+        },
+        "confluence": {
+          "outil": "CONFLUENCE_GET_PAGE_BY_ID",
+          "version": "20261208_00",
+          "champs": { "page": "id" },
+          "pages_confluence": ["id"],
+          "coupe": "confluence_page"
+        },
+        "coda": {
+          "outil": "get_page_content",
+          "champs": { "document": "docId", "page": "pageIdOrName" },
+          "constantes": { "outputFormat": "markdown" },
+          "documents_coda": ["docId"],
+          "pages_coda": ["pageIdOrName"],
+          "coupe": "coda_page"
         }
       }
     },

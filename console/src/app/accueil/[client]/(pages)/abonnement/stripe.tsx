@@ -28,7 +28,7 @@ export function GesteStripe({ client, quoi }: { client: string; quoi: "lien" | "
   return (
     <div className="flex flex-wrap items-center gap-3">
       <button type="button" onClick={ouvrir} disabled={occupe}
-        className="rounded-full bg-marque px-5 py-2.5 text-[14.5px] font-bold text-on-marque disabled:opacity-50">
+        className="rounded-full bg-marque px-5 py-2.5 text-[14.5px] font-bold text-on-marque disabled:bg-eteint-fond disabled:text-eteint-texte">
         {occupe ? T.ouvertureStripe : quoi === "lien" ? T.payerCarte : T.gererPaiement}
       </button>
       {quoi === "portail" && <span className="text-[13.5px] text-muted-ink">{T.gererPaiementDetail}</span>}

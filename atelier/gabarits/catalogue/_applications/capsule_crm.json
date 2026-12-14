@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "application": "capsule_crm",
+  "textes_libres": ["description", "detail"],
+  "coupes": {
+    "capsule_parties": {
+      "outil": "CAPSULE_CRM_SEARCH_PARTIES",
+      "chemins": ["parties[].type", "parties[].name", "parties[].firstName", "parties[].lastName", "parties[].jobTitle", "parties[].emailAddresses[].address", "parties[].organisation.name", "parties[].createdAt", "parties[].updatedAt"],
+      "plafond": 20,
+      "exiges": ["parties"]
+    }
+  },
+  "champs_fermes": {
+    "CAPSULE_CRM_CREATE_TASK": { "dueOn": "jour" }
+  },
+  "ecritures_controlees": {
+    "CAPSULE_CRM_CREATE_PARTY": { "firstName": "ligne", "lastName": "ligne" },
+    "CAPSULE_CRM_CREATE_TASK": { "description": "ligne", "detail": "texte" }
+  },
+  "jours": { "CAPSULE_CRM_CREATE_TASK": ["dueOn"] },
+  "lus_controles": { "CAPSULE_CRM_CREATE_PARTY": ["firstName", "lastName"] },
+  "requis": {
+    "CAPSULE_CRM_CREATE_TASK": ["description", "dueOn"]
+  },
+  "sens": {
+    "firstName": "The first name.",
+    "lastName": "The last name.",
+    "description": "What needs doing.",
+    "detail": "Task details."
+  }
+}

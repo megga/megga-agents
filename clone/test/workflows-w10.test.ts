@@ -480,10 +480,11 @@ describe("la table de W10 : relue au chargement", () => {
     });
     expect(g.get("documents_notes__lire_page")).toEqual({
       genre: "lire",
-      entree: { type: "object", properties: { page: { type: "string" } }, required: ["page"] },
-      applications: {
+      // Le lot A1 y ajoute « document », Confluence et Coda (test/workflows-a1-documents.test.ts).
+      entree: { type: "object", properties: { document: { type: "string" }, page: { type: "string" } }, required: ["page"] },
+      applications: expect.objectContaining({
         notion: { outil: "NOTION_FETCH_BLOCK_CONTENTS", version: VERSION, champs: { page: "block_id" }, uuids: ["block_id"], constantes: { page_size: 100 }, coupe: "notion_blocs" },
-      },
+      }),
     });
     // La taille de page posée par la table tient dans le plafond de la coupe.
     expect(COUPES_REPONSE.notion_blocs.plafond).toBeGreaterThanOrEqual(GESTES.get("documents_notes__lire_page")!.applications.notion.constantes!.page_size as number);
@@ -741,7 +742,7 @@ describe("le résumé d'une page", () => {
     expect(redaction).toContain('\\"checked\\":true');
     expect(redaction).toContain('\\"type\\":\\"child_page\\",\\"has_children\\":true');
     for (const x of ["X-Amz", "0b5e7c1a", "7d1e2f3a", "https://exemple.ch", "next_cursor", "Annexe : fournisseurs"]) expect(redaction, x).not.toContain(x);
-    expect(redaction).toContain("not what is inside a block that has blocks of its own (has_children is true)");
+    expect(redaction).toContain("you do not see what is inside a block that has blocks of its own (has_children is true)");
     await resultatAuTitulaire(jeton, titulaire, "w10-page@exemple.fr", r.id);
   });
 
@@ -900,16 +901,17 @@ describe("les workflows de W10 : relus au chargement", () => {
     }
     // Les champs de l'entrée.
     expect(Object.keys(partage("resume-pr").workflow.inputSchema.properties)).toEqual(["proprietaire", "depot", "numero", "sujet", "application"]);
-    expect(Object.keys(partage("resume-page").workflow.inputSchema.properties)).toEqual(["page", "sujet", "application"]);
-    expect(Object.keys(partage("rediger-document").workflow.inputSchema.properties)).toEqual(["sujet", "elements", "page", "titre"]);
+    expect(Object.keys(partage("resume-page").workflow.inputSchema.properties)).toEqual(["document", "page", "sujet", "application"]);
+    expect(Object.keys(partage("rediger-document").workflow.inputSchema.properties)).toEqual(["sujet", "elements", "document", "page", "titre"]);
     // Les consignes disent ce que la rédaction ne voit pas ; seule celle de la page parle de la coupe de MEGGA : une demande de
     // fusion coupée par la borne échoue toujours avant (refuserCles).
     const pr = JSON.stringify(partage("resume-pr").workflow);
     expect(pr).toContain("Say that you see neither its code nor its files.");
     expect(pr).not.toContain("note from MEGGA");
     const pg = JSON.stringify(partage("resume-page").workflow);
-    expect(pg).toContain("no images or files, and not what is inside a block that has blocks of its own (has_children is true)");
-    expect(pg).toContain("If has_more is true, say that the rest of the page was not read.");
+    expect(pg).toContain("no images or files. The page comes in the shape its tool gives.");
+    expect(pg).toContain("you do not see what is inside a block that has blocks of its own (has_children is true)");
+    expect(pg).toContain("if has_more is true, say that the rest of the page was not read;");
     expect(pg).toContain("If a note from MEGGA after the data says it was cut, say that only part of the page was read.");
     for (const nom of W10) expect(JSON.stringify(partage(nom).workflow), nom).not.toContain("Ne pas envoyer");
   });

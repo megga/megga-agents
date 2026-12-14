@@ -3,8 +3,8 @@
 // avec la clé que le relais lui passe pour un seul appel. Il ne garde rien : ni la clé, ni ce que l'application rend. Il ne
 // connaît aucun titulaire.
 
-import { actionPermise, champsExclusDe, descriptionDe, modelePermis, relusDe, type ApplicationCle, type Cle } from "../../commun/applications";
-import { champRefuse, sansChampsSecrets, texteSansSecret } from "../../commun/odoo";
+import { actionPermise, champsExclusDe, descriptionDe, listeOuverte, modelePermis, relusDe, type ApplicationCle, type Cle } from "../../commun/applications";
+import { champRefuse, operationOdoo, sansChampsSecrets, texteSansSecret } from "../../commun/odoo";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
 import { descriptionControlee, ecritureSure } from "../../commun/ecritures";
 import { champsLus, lectureDesChamps, valeursRefusees, type ChampsModele } from "./valeurs";
@@ -175,6 +175,12 @@ export function outils(i: Integration, app: ApplicationCle): OutilTiers[] {
     const schema = schemaObjet(exclus.length ? Object.fromEntries(Object.entries(props).filter(([k]) => !exclus.includes(k))) : props);
     if (!schema) continue;
     const proprietes = schema.properties as Record<string, Record<string, unknown>>;
+    // Une liste lue chez l'éditeur, ouverte par sa déclaration (lot N2, listeOuverte : Brevo, list_ids) : une liste de son
+    // type, jamais une autre forme. Toujours facultative ici : requise, schemaObjet n'aurait pas offert l'action.
+    for (const [k, p] of Object.entries(props)) {
+      const type = p?.type === "MULTI_SELECT_DROPDOWN" && !exclus.includes(k) ? listeOuverte(app, a.name, k) : undefined;
+      if (type) proprietes[k] = { type: "array", items: { type }, ...(texte(p.description || p.displayName, 300) ? { description: texte(p.description || p.displayName, 300) } : {}) };
+    }
     for (const k of Object.keys(proprietes)) {
       const description = descriptionControlee(app.id, a.name, k) ?? descriptionDe(app, a.name, k);
       if (description) proprietes[k] = { ...proprietes[k], description };
@@ -374,12 +380,7 @@ export const IDENTIFIANTS_HORS_CHEMIN: Readonly<Record<string, Readonly<Record<s
         raison: "Paquet 0.6.2 : GET /smtp/statistics/events, un chemin fixe. La valeur part en paramètre de requête messageId, encodé (URLSearchParams.append), et n'est pas gardée.",
       }),
     }),
-    update_contact: Object.freeze({
-      ext_id: Object.freeze({
-        forme: REFERENCE,
-        raison: "Paquet 0.6.2 : dans le corps JSON (ext_id). Le chemin, PUT /contacts/<identifier>, ne prend que identifier, encodé (encodeURIComponent).",
-      }),
-    }),
+    // update_contact (ext_id) n'est plus offerte depuis N2 : Brevo n'offre que ses lectures et ses écritures contrôlées.
   }),
   klaviyo: Object.freeze({
     createProfile: Object.freeze({
@@ -506,7 +507,7 @@ async function valeursSures(i: Integration, a: ApplicationCle, nom: string, cle:
   for (const [k] of champs) {
     let refus: string | undefined;
     try {
-      refus = await valeursRefusees(a, modele, props[k], lire);
+      refus = await valeursRefusees(a, modele, props[k], lire, operationOdoo(nom));
     } catch {
       return "values not checked: model fields not readable";
     }

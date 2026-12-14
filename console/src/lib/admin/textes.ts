@@ -290,6 +290,7 @@ export const TA = {
     "comptes.suspendu": "Suspendre un compte",
     "comptes.reactive": "Réactiver un compte",
     "comptes.deconnecte": "Déconnecter partout",
+    "comptes.supprime": "Supprimer un compte", // nouveau, à valider par Julien
     "clones.coupe": "Couper un clone",
     "clones.relance": "Relancer un clone",
     "parrainage.regler": "Régler le parrainage des entreprises",
@@ -944,10 +945,17 @@ export const TA = {
   deconnecterTitre: (nom: string) => `Déconnecter partout le compte ${nom} ?`,
   effetDeconnecter: "Toutes ses sessions se ferment tout de suite. Il peut se reconnecter.",
   sessionsFermees: "Sessions fermées.",
+  // Supprimer le compte d'un client, pour qu'il se réinscrive avec la même adresse : nouveaux, à valider par Julien.
+  supprimerCompte: "Supprimer le compte",
+  supprimerCompteTitre: (nom: string) => `Supprimer le compte ${nom} ?`,
+  effetSupprimerCompte: "Le compte et son clone sont effacés tout de suite, sans retour. L'e-mail redevient libre.",
+  compteSupprime: "Compte supprimé.",
+  compteSansClone: "Un compte sans clone a cet e-mail.",
   inscriptions: "Inscriptions",
   barre: (jour: string, n: number) => `${jour} : ${NOMBRE.format(n)}`,
   compteInconnu: "Compte inconnu.",
   motifManquant: "Donnez un motif, en 200 caractères au plus.",
+  suppressionInterdite: "Vous ne pouvez pas supprimer ce compte.", // nouveau, à valider par Julien
   suspensionInterdite: "Vous ne pouvez pas agir sur ce compte : ni le vôtre, ni celui d'un superadmin ; celui d'un membre de l'admin, un superadmin seulement.",
 
   // Mon compte (la photo, le nom, le mot de passe, les appareils connectés)

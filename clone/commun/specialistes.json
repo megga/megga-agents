@@ -12,22 +12,27 @@
       "freshbooks",
       "zoho_books",
       "sage",
-      "odoo"
+      "odoo",
+      "freeagent"
     ],
     "facturation_paiement": [
       "stripe",
       "paypal",
       "square",
-      "chargebee"
+      "chargebee",
+      "invoiceninja",
+      "zoho_invoice"
     ],
     "crm": [
       "hubspot",
       "salesforce",
       "pipedrive",
-      "zoho_crm",
+      "zoho",
       "attio",
       "close",
-      "folk"
+      "folk",
+      "capsule_crm",
+      "dynamics365"
     ],
     "gestion_projet": [
       "linear",
@@ -35,14 +40,18 @@
       "atlassian",
       "asana",
       "trello",
-      "monday"
+      "monday",
+      "jira",
+      "microsoft_planner"
     ],
     "documents_notes": [
       "notion",
       "atlassian",
       "googledocs",
       "google_docs",
-      "coda"
+      "coda",
+      "confluence",
+      "onenote"
     ],
     "tableurs_bases": [
       "airtable",

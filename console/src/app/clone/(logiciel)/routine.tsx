@@ -24,7 +24,7 @@ import {
   zoneDeLaCarte,
 } from "@/lib/clone-routines";
 import { TC } from "@/lib/textes-clone";
-import { OCCUPE, poster } from "./gestes";
+import { OCCUPE, OCCUPE_LIEN, poster } from "./gestes";
 
 // La routine proposée dans la conversation (la routine dite, 06.12.2026), comme la toile (Main : .ro-carte, roCarte) : la
 // tuile du calendrier, le titre, l'état ; « Qui » (la tête et le nom de l'agent), « Quand » (la phrase de l'horaire) et
@@ -248,7 +248,7 @@ export function CarteRoutine({ carte, remplacer }: { carte: Carte; remplacer: (c
       )}
       {attente && (
         <div className="mt-2 flex w-full items-center justify-between gap-0.5">
-          <button type="button" className={`${REFUSER} ${OCCUPE}`} aria-disabled={occupe} onClick={() => void trancher("refuser")}>
+          <button type="button" className={`${REFUSER} ${OCCUPE_LIEN}`} aria-disabled={occupe} onClick={() => void trancher("refuser")}>
             {TC.refuser}
           </button>
           <button type="button" className={`${BOUTON} ${OCCUPE}`} aria-disabled={occupe} onClick={() => void trancher("accepter")}>

@@ -20,6 +20,7 @@ export const Applications = creerApplications("a", {
   folk: async () => piece((await import("@activepieces/piece-folk")).folk),
   pipedrive: async () => (await import("../sources/pipedrive/src/index")).pipedrive,
   clockify: async () => piece((await import("@activepieces/piece-clockify")).clockify),
+  coda: async () => piece((await import("@activepieces/piece-coda")).coda),
   deepl: async () => avecSonde(piece((await import("@activepieces/piece-deepl")).deepl), "CUSTOM_AUTH", sondeDeepL),
   pandadoc: async () => avecSonde(piece((await import("@activepieces/piece-pandadoc")).pandadoc), "SECRET_TEXT", sondePandaDoc, { remplacer: true, injoignable: injoignablePandaDoc }),
 });

@@ -33,6 +33,15 @@ const OUTILS_MAX = 1000;
 const objet = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 
 /**
+ * La règle du clone (commun/fournisseur.ts) : une clé du schéma d'entrée qui nomme le fournisseur, à tout niveau, et
+ * l'instance n'offre pas l'outil (src/titulaire/tiers.ts, cleNommee). Le script copié sans le dossier (releve-structures.mjs
+ * n'en prend que VERSION) prend le nom dans l'adresse de l'API.
+ */
+const REGLE = new URL("../commun/fournisseur.ts", import.meta.url);
+const nommeFournisseur = existsSync(REGLE) ? (await import(REGLE.href)).nommeFournisseur : (t) => t.toLowerCase().includes(new URL(URL_API).hostname.split(".").at(-2));
+export const cleNommee = (v) => !!v && typeof v === "object" && Object.entries(v).some(([k, w]) => nommeFournisseur(k) || cleNommee(w));
+
+/**
  * Les fichiers des applications (atelier/gabarits/catalogue/_applications/<application>.json, lot S2a), lus tels quels :
  * par nom de fichier, son contenu. Le clone les relit à son chargement (commun/tables-applications.ts) ; la garde n'y lit
  * que les cellules et les noms des formes d'identifiants.
@@ -134,6 +143,7 @@ export function comparer(table, listes, cellules = {}, vues = {}) {
       else if (Array.isArray(vues?.[application]) && vivantsDe(items).length > OUTILS_MAX && !vues[application].includes(c.outil))
         r.problemes.push(`outil hors des ${OUTILS_MAX} que lit le relais`);
       const schema = objet(x.input_parameters) ? x.input_parameters : {};
+      if (cleNommee(schema)) r.problemes.push("schéma d'entrée avec une clé qui nomme le fournisseur : l'instance n'offre pas l'outil");
       const proprietes = new Set(Object.keys(objet(schema.properties) ? schema.properties : {}));
       const chemins = cheminsDe(c, cellule);
       const inconnus = new Map();

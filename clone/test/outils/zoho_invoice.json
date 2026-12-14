@@ -1,0 +1,32 @@
+{
+  "application": "zoho_invoice",
+  "version": "20261119_00",
+  "outils": [
+    {
+      "slug": "ZOHO_INVOICE_LIST_INVOICES",
+      "name": "List Invoices",
+      "description": "Tool to list invoices. Use after obtaining the organization ID to retrieve invoices with optional filters and pagination.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "per_page": {
+            "type": "integer"
+          },
+          "organization_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "organization_id"
+        ]
+      },
+      "tags": [
+        "important",
+        "readOnlyHint"
+      ]
+    }
+  ]
+}

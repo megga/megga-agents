@@ -44,9 +44,11 @@ export function useRelecture<T>(chemin: string, appliquer: (v: T) => void): () =
 }
 
 /** Un bouton occupé par son geste : aria-disabled, pas disabled, pour que le focus y reste pendant l'attente et après un refus. */
-export const OCCUPE = "aria-disabled:cursor-default aria-disabled:opacity-60";
+export const OCCUPE = "aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte";
+/** Un lien occupé par son geste : le texte éteint, sans fond. */
+export const OCCUPE_LIEN = "aria-disabled:cursor-default aria-disabled:text-eteint-texte";
 /** Un bouton éteint parce que le geste n'est pas permis (le clone attend) : plus pâle qu'un bouton occupé (la toile, .eteint). */
-export const ETEINT = "pointer-events-none cursor-default opacity-40";
+export const ETEINT = "pointer-events-none cursor-default bg-eteint-fond! text-eteint-texte!";
 
 /**
  * Une confirmation avant un geste qui retire, déconnecte, connecte, annule ou engage : la question, Annuler (ou un autre mot
@@ -84,7 +86,7 @@ export function Confirmer({
       {accord && (
         <label className="flex cursor-pointer items-center gap-2.5 text-[14px] leading-5 text-c-texte">
           <input type="checkbox" checked={coche} disabled={occupe} onChange={(e) => setCoche(e.target.checked)} className="peer sr-only" />
-          <span className="grid size-5 flex-none place-items-center rounded-[6px] bg-c-champ peer-checked:bg-c-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-c-texte [&>svg]:hidden peer-checked:[&>svg]:block">
+          <span className="grid size-5 flex-none place-items-center rounded-[6px] bg-c-champ peer-checked:bg-c-accent peer-focus-visible:outline-1 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-c-texte [&>svg]:hidden peer-checked:[&>svg]:block">
             <CheckIcon className="size-3 text-white" strokeWidth={3} aria-hidden />
           </span>
           <span>{accord}</span>
@@ -195,7 +197,7 @@ function GesteMission({ mission, relire }: { mission: Portrait["missions"][numbe
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap-reverse items-center justify-end gap-2.5">
-        <button type="button" aria-disabled={occupe} className={`mr-auto text-[14px] font-medium text-c-texte-2 hover:text-c-texte ${OCCUPE}`} onClick={() => void decider("refusee")}>
+        <button type="button" aria-disabled={occupe} className={`mr-auto text-[14px] font-medium text-c-texte-2 hover:text-c-texte ${OCCUPE_LIEN}`} onClick={() => void decider("refusee")}>
           {TC.refuser}
         </button>
         <button type="button" aria-disabled={occupe} className={`${PLEIN} ${OCCUPE}`} onClick={() => void decider("acceptee")}>

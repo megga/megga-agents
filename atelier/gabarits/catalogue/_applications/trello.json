@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "application": "trello",
+  "identifiants": {
+    "listes_trello": { "genre": "signes", "alphabet": ["hexadecimal_minuscule"], "longueur": [24, 24] }
+  },
+  "textes_libres": ["name", "desc"],
+  "coupes": {
+    "trello_cartes": {
+      "outil": "TRELLO_GET_MEMBERS_CARDS_BY_ID_MEMBER",
+      "chemins": ["cards[].idShort", "cards[].name", "cards[].closed", "cards[].due", "cards[].dueComplete", "cards[].start", "cards[].dateLastActivity", "cards[].labels[].name"],
+      "plafond": 25,
+      "exiges": ["cards"]
+    }
+  }
+}

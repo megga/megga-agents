@@ -28,12 +28,12 @@ const CONNEXIONS = [
   "https://mcp.atlassian.com",
 ];
 
-/** L'écran de connexion de Composio (lot C4.6c du clone), seul admis pour une application de Composio. */
+/** L'écran de connexion du catalogue de connexions (lot C4.6c du clone), seul admis pour une application du catalogue de connexions. */
 const COMPOSIO = "https://connect.composio.dev";
 
 /**
- * Un lien vers l'écran de connexion d'un éditeur du catalogue, ou, pour une application de Composio, vers celui de
- * Composio ; et rien d'autre : la même origine exacte, en HTTPS.
+ * Un lien vers l'écran de connexion d'un éditeur du catalogue, ou, pour une application du catalogue de connexions, vers celui du
+ * catalogue de connexions ; et rien d'autre : la même origine exacte, en HTTPS.
  */
 export function connexionAdmise(u: unknown, composio = false): string | null {
   if (typeof u !== "string" || u.length > 4000) return null;
@@ -46,7 +46,7 @@ export function connexionAdmise(u: unknown, composio = false): string | null {
   }
 }
 
-/** Une application de Composio, telle que le clone la nomme : « c- » puis son nom court chez Composio. */
+/** Une application du catalogue de connexions, telle que le clone la nomme : « c- » puis son nom court dans le catalogue de connexions. */
 export const slugComposio = (id: string): string | null => {
   const s = id.startsWith("c-") ? id.slice(2) : "";
   return /^(?=.{1,40}$)[a-z0-9]+(?:_[a-z0-9]+)*$/.test(s) ? s : null;
@@ -54,7 +54,7 @@ export const slugComposio = (id: string): string | null => {
 
 /**
  * Les boîtes mail et les agendas : connectés directement par le titulaire, dans Applications, avec l'accord exprès d'une
- * boîte (lot 1 de l'audit), jamais par une application de Composio (la même liste que la porte, clone/src/titulaire/tiers.ts).
+ * boîte (lot 1 de l'audit), jamais par une application du catalogue de connexions (la même liste que la porte, clone/src/titulaire/tiers.ts).
  */
 export const COMPTES_DIRECTS: readonly string[] = ["gmail", "googlecalendar", "google_calendar", "outlook", "microsoft_outlook", "outlook_calendar"];
 

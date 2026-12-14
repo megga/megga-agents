@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "application": "dynamics365",
+  "textes_libres": ["description"],
+  "coupes": {
+    "dynamics_affaires": {
+      "outil": "DYNAMICS365_QUERY_OPPORTUNITIES",
+      "chemins": ["value[].name", "value[].estimatedvalue", "value[].estimatedclosedate", "value[].closeprobability", "value[].stepname", "value[].modifiedon"],
+      "plafond": 20,
+      "exiges": ["value"]
+    }
+  },
+  "ecritures_controlees": {
+    "DYNAMICS365_DYNAMICSCRM_CREATE_CONTACT": { "firstname": "ligne", "lastname": "ligne" },
+    "DYNAMICS365_CREATE_TASK": { "subject": "ligne", "description": "texte" }
+  },
+  "lus_controles": { "DYNAMICS365_DYNAMICSCRM_CREATE_CONTACT": ["firstname", "lastname"] },
+  "requis": {
+    "DYNAMICS365_DYNAMICSCRM_CREATE_CONTACT": ["lastname"],
+    "DYNAMICS365_CREATE_TASK": ["subject"]
+  },
+  "sens": {
+    "firstname": "The first name.",
+    "lastname": "The last name.",
+    "subject": "The task subject.",
+    "description": "Task details."
+  }
+}

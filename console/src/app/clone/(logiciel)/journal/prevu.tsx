@@ -13,7 +13,7 @@ import { instantEnMots, quandEnMots, type Routine, ROUTINES_MAX, routinesVues, r
 import { TC } from "@/lib/textes-clone";
 import { BTN, BTN2 } from "../a-valider/styles";
 import { lireFuseau, rien } from "../argent-commun";
-import { Confirmer, OCCUPE } from "../gestes";
+import { Confirmer, OCCUPE, OCCUPE_LIEN } from "../gestes";
 import { CIBLE_MS, JournalCible } from "./cible";
 import { FenetreRoutine, PUCE } from "./fenetre-routine";
 
@@ -259,7 +259,7 @@ export function EcranPrevu() {
             setNote(null);
             setFenetre({ routine: null });
           }}
-          className="grid size-9 flex-none cursor-pointer place-items-center rounded-full border-0 bg-c-carte text-c-texte hover:bg-c-champ aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-c-carte"
+          className="grid size-9 flex-none cursor-pointer place-items-center rounded-full border-0 bg-c-carte text-c-texte hover:bg-c-champ aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte aria-disabled:hover:bg-eteint-fond"
         >
           <svg width="20" height="20" viewBox="-96 -64 640 640" aria-hidden="true">
             <path
@@ -502,7 +502,7 @@ function LigneRoutine({
               aria-label={`${TC.supprimer} : ${r.titre}`}
               aria-disabled={occupee}
               onClick={() => !occupee && supprimer()}
-              className={`mr-auto h-9 cursor-pointer border-0 bg-transparent p-0 text-[14px] font-medium text-c-rouge hover:underline ${OCCUPE}`}
+              className={`mr-auto h-9 cursor-pointer border-0 bg-transparent p-0 text-[14px] font-medium text-c-rouge hover:underline ${OCCUPE_LIEN}`}
             >
               {TC.supprimer}
             </button>
@@ -520,7 +520,7 @@ function LigneRoutine({
                 type="button"
                 aria-disabled={occupee || lancee}
                 onClick={() => !occupee && !lancee && lancer()}
-                className={`${BTN} ${lancee ? "aria-disabled:cursor-default aria-disabled:opacity-50" : OCCUPE} cursor-pointer @max-[700px]:flex-auto`}
+                className={`${BTN} ${lancee ? "aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte" : OCCUPE} cursor-pointer @max-[700px]:flex-auto`}
               >
                 {lancee ? TC.prevu.lancee : TC.prevu.lancer}
               </button>

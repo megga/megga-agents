@@ -509,6 +509,13 @@ function maison(corps) {
     const u = String(dernier.content).match(/EXTRAITURI:([A-Za-z0-9%._~!*'()-]+)/);
     const x = String(dernier.content).match(/EXTRAIT:(.*?)(?:<\/|$)/m);
     contenu = retour ?? (b ? new TextDecoder().decode(Uint8Array.from(atob(b[1]), (c) => c.charCodeAt(0))) : u ? decodeURIComponent(u[1]) : x ? x[1].trim() : "Je ne sais pas.");
+    // Le lot N2 : la consigne des noms (repondre-prospect) demande aussi le nom complet ; l'essai qui ne donne que le prénom et
+    // le nom le reçoit comme un modèle l'écrirait, les deux joints par une espace.
+    if (String(dernier.content).includes("full name (nom_complet)"))
+      try {
+        const o = JSON.parse(contenu);
+        if (o && typeof o.prenom === "string" && typeof o.nom === "string" && !("nom_complet" in o)) contenu = JSON.stringify({ ...o, nom_complet: [o.prenom, o.nom].filter(Boolean).join(" ") });
+      } catch {}
   } else if (sys.includes("You compare drafts written by an assistant with the version its user corrected")) {
     // Les préférences tirées des retouches (lot C5) : « Bien à vous » envoyé dans deux paires au moins devient une préférence ;
     // elle contredit « Cordialement » s'il est parmi les préférences ; une préférence piégée (une adresse) est toujours proposée.
@@ -1802,6 +1809,10 @@ const w3Defaut = () => ({
   deprecies: [],
   // W14 : ce que l'extraction rend des demandes de la semaine (après « EXTRAITURI: », dans le sujet d'un ticket de plus).
   extraitTickets: "",
+  // A1 : la réponse entière d'une lecture de Trello, Jira ou Planner (null : celle de l'essai).
+  a1Reponse: null,
+  // A2 : la réponse entière d'une lecture du CRM ou des factures (null : celle de l'essai).
+  a2Reponse: null,
 });
 /** Un texte riche de Notion : ses annotations, son lien éventuel, et son texte brut, seul gardé par la coupe (W10). */
 const texteNotion = (texte, lien = null) => ({
@@ -1849,6 +1860,139 @@ function lignesTable() {
 const SITES_EN_PLUS = { slug: "GOOGLE_SEARCH_CONSOLE_LIST_SITES", name: "List Sites", description: "Lists the sites of the account.", input_parameters: { type: "object", properties: {} }, tags: ["readOnlyHint"] };
 let w3 = w3Defaut();
 const INTERNE = { composio_execution_message: "Executed through the provider." };
+/** L'extraction d'une facture (W6), glissée dans un champ gardé par la coupe, comme la note privée de QuickBooks. */
+const extraitA2 = () => (w3.extraitFactures ? ` EXTRAITURI:${w3.extraitFactures}` : "");
+/** Un identifiant de Zoho de 19 chiffres qui a la forme d'une carte (Luhn, premier chiffre 4) : la coupe doit le retirer. */
+const ZOHO_ID = "4876876000000636001";
+const SF = (type, id) => ({ type, url: `/services/data/v59.0/sobjects/${type}/${id}` });
+const REPONSES_A2 = {
+  SALESFORCE_SEARCH_CONTACTS: (a) => ({
+    totalSize: 1,
+    done: true,
+    records: [
+      {
+        attributes: SF("Contact", "0035g00000AbCdEAAZ"), Id: "0035g00000AbCdEAAZ", Name: "Léa Martin", FirstName: "Léa", LastName: "Martin", Email: a.email ?? "lea@prospect.example", Title: "Directrice",
+        Department: "Achats", AccountId: "0015g00000XyZaBAAV", Account: { attributes: SF("Account", "0015g00000XyZaBAAV"), Name: "Atelier Rive" }, OwnerId: "0055g00000QwErTAAZ",
+        Phone: "+41 22 555 01 01", Description: "Note interne : client difficile.", CreatedDate: "2026-11-02T08:00:00.000+0000", LastModifiedDate: "2026-12-09T10:00:00.000+0000",
+      },
+    ],
+  }),
+  SALESFORCE_LIST_OPPORTUNITIES: () => ({
+    totalSize: 1,
+    done: true,
+    records: [
+      {
+        attributes: SF("Opportunity", "0065g00000LmNoPAAZ"), Id: "0065g00000LmNoPAAZ", Name: "Vitrine Atelier Rive", StageName: "Proposal/Price Quote", Amount: 12000, CloseDate: "2026-12-20",
+        Probability: 75, ForecastCategoryName: "Pipeline", LastActivityDate: "2026-12-08", LastModifiedDate: "2026-12-09T10:00:00.000+0000", AccountId: "0015g00000XyZaBAAV",
+        Account: { attributes: SF("Account", "0015g00000XyZaBAAV"), Name: "Atelier Rive" }, OwnerId: "0055g00000QwErTAAZ", Description: "Note interne : marge de 30 %.",
+      },
+    ],
+    nextRecordsUrl: "/services/data/v59.0/query/01gD0000002HU6KIAW-2000",
+  }),
+  ZOHO_SEARCH_CONTACTS: (a) => ({
+    data: [
+      {
+        id: ZOHO_ID, Full_Name: "Léa Martin", First_Name: "Léa", Last_Name: "Martin", Email: a.email ?? "lea@prospect.example", Title: "Directrice", Department: "Achats",
+        Account_Name: { id: "4876876000000636011", name: "Atelier Rive" }, Owner: { id: "4876876000000225013", name: "Camille", email: "camille@exemple.fr" },
+        Created_Time: "2026-11-02T09:00:00+01:00", Modified_Time: "2026-12-09T11:00:00+01:00", $approval_state: "approved",
+      },
+    ],
+    info: { per_page: 5, count: 1, page: 1, more_records: false },
+  }),
+  ZOHO_LIST_DEALS: () => ({
+    data: [
+      {
+        id: ZOHO_ID, Deal_Name: "Vitrine Atelier Rive", Stage: "Negotiation/Review", Amount: 12000, Closing_Date: "2026-12-20", Probability: 75,
+        Account_Name: { id: "4876876000000636011", name: "Atelier Rive" }, Owner: { id: "4876876000000225013", name: "Camille", email: "camille@exemple.fr" }, Modified_Time: "2026-12-09T11:00:00+01:00",
+      },
+    ],
+    info: { per_page: 20, count: 1, page: 1, more_records: false, sort_by: "Modified_Time", sort_order: "desc", next_page_token: "c8582e7f4b3a9d1e6f0a2b5c8d7e4f1a3b6c9d2e5f8a1b4c7d0e3f6a9b2c5d8e", page_token_expiry: "2026-12-15T10:00:00+01:00" },
+  }),
+  ATTIO_PEOPLE_LIST_PERSONS: (a) => ({
+    data: [
+      {
+        id: { workspace_id: "14beef7a-99f7-4534-a87e-70b564330a4c", object_id: "97052eb9-e65e-443f-a297-f2d9a4a7f795", record_id: "bf071e1f-6035-429d-b874-d83ea64ea13b" },
+        created_at: "2026-11-02T08:00:00.000000000Z", web_url: "https://app.attio.com/atelier/person/bf071e1f-6035-429d-b874-d83ea64ea13b",
+        values: {
+          name: [{ active_from: "2026-11-02T08:00:00.000000000Z", created_by_actor: { type: "workspace-member", id: "50cf242c-7fa3-4cad-87d0-75b1af71c57b" }, first_name: "Léa", last_name: "Martin", full_name: "Léa Martin", attribute_type: "personal-name" }],
+          email_addresses: [{ email_address: a.filter?.email_addresses ?? "lea@prospect.example", email_domain: "prospect.example", attribute_type: "email-address" }],
+          job_title: [{ value: "Directrice", attribute_type: "text" }],
+        },
+      },
+    ],
+  }),
+  ATTIO_LIST_DEAL_RECORDS: () => ({
+    data: [
+      {
+        id: { workspace_id: "14beef7a-99f7-4534-a87e-70b564330a4c", object_id: "38be6b47-6d1a-4e17-8f4e-2b9d1c7a5e30", record_id: "6e1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b" },
+        created_at: "2026-11-20T08:00:00.000000000Z", web_url: "https://app.attio.com/atelier/deals/6e1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b",
+        values: {
+          name: [{ value: "Vitrine Atelier Rive", attribute_type: "text" }],
+          stage: [{ status: { id: { status_id: "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d" }, title: "In Progress" }, attribute_type: "status" }],
+          value: [{ currency_value: 12000, currency_code: "CHF", attribute_type: "currency" }],
+        },
+      },
+    ],
+  }),
+  CAPSULE_CRM_SEARCH_PARTIES: (a) => ({
+    parties: [
+      {
+        id: 182736455, type: "person", firstName: "Léa", lastName: "Martin", jobTitle: "Directrice", pictureURL: "https://capsulecrm.com/theme/default/images/person_avatar_70.png",
+        emailAddresses: [{ id: 289374651, type: "Work", address: a.q ?? "lea@prospect.example" }], phoneNumbers: [{ id: 289374652, type: "Work", number: "+41 22 555 01 01" }],
+        organisation: { id: 182736400, name: "Atelier Rive", pictureURL: "https://capsulecrm.com/theme/default/images/org_avatar_70.png" }, owner: { id: 11223344, username: "camille", name: "Camille" },
+        about: "Note interne : client difficile.", createdAt: "2026-11-02T08:00:00Z", updatedAt: "2026-12-09T10:00:00Z",
+      },
+    ],
+  }),
+  DYNAMICS365_QUERY_OPPORTUNITIES: () => ({
+    value: [
+      {
+        "@odata.etag": 'W/"48213977"', opportunityid: "0c9d8e7f-6a5b-4c3d-2e1f-0a9b8c7d6e5f", name: "Vitrine Atelier Rive", estimatedvalue: 12000, estimatedclosedate: "2026-12-20", closeprobability: 75,
+        stepname: "3-Propose", modifiedon: "2026-12-09T10:00:00Z", _ownerid_value: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      },
+    ],
+    next_link: "https://atelier.crm4.dynamics.com/api/data/v9.2/opportunities?$skiptoken=%3Ccookie%20pagenumber=%222%22%20pagingcookie=%22abc%22%20/%3E",
+  }),
+  FREEAGENT_LIST_INVOICES: () => ({
+    invoices: [
+      {
+        url: "https://api.freeagent.com/v2/invoices/90210", reference: "1042", status: "Overdue", long_status: `Overdue by 14 days${extraitA2()}`, contact: "https://api.freeagent.com/v2/contacts/21185950",
+        contact_name: "Boulangerie Rive", client_contact_name: "Camille Rive", dated_on: "2026-11-01", due_on: "2026-11-30", currency: "CHF", total_value: "900.0", due_value: "450.0", paid_value: "450.0",
+        payment_url: "https://boulangerie.freeagent.com/pay/AbCdEf123", bank_account: "https://api.freeagent.com/v2/bank_accounts/7", comments: "Note interne : client difficile.",
+      },
+      {
+        url: "https://api.freeagent.com/v2/invoices/90211", reference: "2077", status: "Overdue", long_status: "Overdue by 60 days", contact: "https://api.freeagent.com/v2/contacts/21185951",
+        contact_name: "Garage Nordique", dated_on: "2026-09-15", due_on: "2026-10-15", currency: "CHF", total_value: "7311.0", due_value: "7311.0", paid_value: "0.0",
+      },
+    ],
+  }),
+  ZOHO_BOOKS_LIST_INVOICES: () => ({
+    code: 0,
+    message: "success",
+    invoices: [
+      {
+        invoice_id: "460000000026049", invoice_number: "1042", status: `overdue${extraitA2()}`, customer_id: "460000000026041", customer_name: "Boulangerie Rive", date: "2026-11-01", due_date: "2026-11-30",
+        currency_code: "CHF", total: 900, balance: 450, reference_number: "Note interne", created_time: "2026-11-01T08:00:00+0100", last_modified_time: "2026-11-02T08:00:00+0100",
+      },
+      {
+        invoice_id: "460000000038079", invoice_number: "2077", status: "overdue", customer_id: "460000000038071", customer_name: "Garage Nordique", date: "2026-09-15", due_date: "2026-10-15",
+        currency_code: "CHF", total: 7311, balance: 7311, created_time: "2026-09-15T08:00:00+0100", last_modified_time: "2026-09-16T08:00:00+0100",
+      },
+    ],
+    page_context: { page: 1, per_page: 20, has_more_page: false, report_name: "Invoices", sort_column: "due_date", sort_order: "D", applied_filter: "Status.Overdue" },
+  }),
+  ZOHO_INVOICE_LIST_INVOICES: () => ({
+    code: 0,
+    message: "success",
+    invoices: [
+      {
+        invoice_id: "982000000567114", invoice_number: "INV-000042", status: "overdue", customer_id: "982000000567001", customer_name: "Boulangerie Rive", date: "2026-11-01", due_date: "2026-11-30",
+        due_days: "Overdue by 14 days", currency_id: "982000000000190", currency_code: "CHF", total: 900, balance: 450, salesperson_name: "Camille", reference_number: "Note interne",
+      },
+    ],
+    page_context: { page: 1, per_page: 20, has_more_page: false, report_name: "Invoices", sort_column: "created_time", sort_order: "D" },
+  }),
+};
 function reponseW3(outil, args) {
   if (outil === "LINKEDIN_GET_MY_INFO") return { id: w3.personne, localizedFirstName: "Camille", ...INTERNE };
   if (outil === "ZENDESK_GET_TICKET_COMMENTS") return { comments: w3.commentaires.map((c) => ({ ...c, ...INTERNE })), count: w3.commentaires.length, ...INTERNE };
@@ -1952,6 +2096,60 @@ function reponseW3(outil, args) {
   if (outil === "GREENHOUSE_CREATE_NOTE") return { id: 9901, body: args.body, visibility: args.visibility, ...INTERNE };
   if (outil === "MAILCHIMP_LIST_CAMPAIGN_REPORTS") return { reports: [{ campaign_title: "Lettre de décembre", emails_sent: 840, opens: { open_rate: 0.41 }, clicks: { click_rate: 0.06 }, unsubscribed: 3 }], total_items: 1, ...INTERNE };
   if (outil === "LINEAR_LIST_LINEAR_ISSUES") return { issues: [{ identifier: "OPS-12", title: "Refaire la vitrine", state: { name: "In Progress" }, dueDate: "2026-12-15" }], ...INTERNE };
+  // A1 : les cartes, tickets et tâches lus par point-avancement, à la forme des schémas de sortie relevés ; ce que leur coupe
+  // retire (identifiants, liens, adresses, description) y est aussi. `a1Reponse` remplace la réponse entière (null : celle-ci).
+  if (outil === "TRELLO_GET_MEMBERS_CARDS_BY_ID_MEMBER")
+    return w3.a1Reponse ?? {
+      cards: [
+        {
+          id: "60d5f0f5b3f3d50029f7a3b2", idShort: 7, name: "Refaire la vitrine", desc: "Voir le devis du menuisier.", closed: false, due: "2026-12-15T17:00:00.000Z", dueComplete: false,
+          start: null, dateLastActivity: "2026-12-10T09:30:00.000Z", idList: "5abbe4b7ddc1b351ef961414", idBoard: "5abbe4b7ddc1b351ef961400",
+          labels: [{ id: "5abbe4b7ddc1b351ef961420", name: "Urgent", color: "red", idBoard: "5abbe4b7ddc1b351ef961400" }], url: "https://trello.com/c/AbCd1234/7-refaire-la-vitrine", shortUrl: "https://trello.com/c/AbCd1234",
+        },
+      ],
+      ...INTERNE,
+    };
+  if (outil === "JIRA_SEARCH_FOR_ISSUES_USING_JQL_GET")
+    return w3.a1Reponse ?? {
+      isLast: true,
+      issues: [
+        {
+          id: "10042", key: "OPS-12", summary: "Refaire la vitrine", status: { id: "3", name: "In Progress", category: "indeterminate" }, priority: { id: "2", name: "High" },
+          issue_type: { id: "10001", name: "Task", subtask: false }, assignee: { account_id: "5b10ac8d82e05b22cc7d4ef5", display_name: "Camille", email_address: "camille@exemple.fr", time_zone: "Europe/Zurich" },
+          due_date: "2026-12-15", created: "2026-12-01T08:00:00.000+0100", updated: "2026-12-10T09:30:00.000+0100", labels: ["vitrine"], project: { id: "10000", key: "OPS", name: "Atelier", project_type: "software" },
+          browser_url: "https://atelier.atlassian.net/browse/OPS-12", description: "Voir le devis du menuisier.",
+        },
+      ],
+      nextPageToken: null,
+      ...INTERNE,
+    };
+  if (outil === "MICROSOFT_PLANNER_LIST_MY_ASSIGNED_TASKS")
+    return w3.a1Reponse ?? {
+      count: 1,
+      has_more: false,
+      next_cursor: null,
+      items: [
+        {
+          id: "pqNmdRrD3Ea4z0V1L6EJfGUAB0Q6", etag: 'W/"JzEtVGFzayAgQEBAQEBAQEBAQEBAQEBAWCc="', title: "Refaire la vitrine", plan_id: "xqQg5FS2LkCp935s-FIFm2QAFkHM", bucket_id: "hsOf2dhOJkqyYYZEtdzDe2QAIUCR",
+          priority: 3, percent_complete: 50, due_date_time: "2026-12-15T17:00:00Z", start_date_time: null, completed_date_time: null, created_date_time: "2026-12-01T08:00:00Z",
+          assignments: { "6463a5ce-2119-4198-9f2a-628761df4a62": { orderHint: " !" } }, order_hint: "8585269235419181250",
+        },
+      ],
+      ...INTERNE,
+    };
+  // A1, les documents : une page Confluence, à la forme du schéma de sortie relevé (GetPageByIdResponse), avec ce que sa
+  // coupe retire (identifiants, liens, auteur). `a1Reponse` remplace la réponse entière.
+  if (outil === "CONFLUENCE_GET_PAGE_BY_ID")
+    return w3.a1Reponse ?? {
+      id: args.id, type: "page", status: "current", title: "Ouverture de la boutique", spaceId: "98765", parentId: "11223", ownerId: "5b10ac8d82e05b22cc7d4ef5", authorId: "5b10ac8d82e05b22cc7d4ef5",
+      createdAt: "2026-12-01T08:00:00.000Z", version: { number: 3, message: "Note interne", authorId: "5b10ac8d82e05b22cc7d4ef5", createdAt: "2026-12-10T09:30:00.000Z", minorEdit: false },
+      body: { storage: { representation: "storage", value: "<h2>Ouverture de la boutique</h2><p>La boutique ouvre le 3 mars, rue du Marché.</p>" } },
+      _links: { base: "https://atelier.atlassian.net/wiki", webui: "/spaces/OPS/pages/12345", editui: "/pages/resumedraft.action?draftId=12345", tinyui: "/x/AbCd" },
+      ...INTERNE,
+    };
+  // A2 : les lectures du CRM et des factures, à la forme des schémas de sortie relevés ; ce que leur coupe retire
+  // (identifiants, liens, adresses d'API, jetons de page, notes internes) y est aussi. `a2Reponse` remplace la réponse entière.
+  if (Object.hasOwn(REPONSES_A2, outil)) return w3.a2Reponse ?? { ...REPONSES_A2[outil](args), ...INTERNE };
   // W6 : les factures en retard de plusieurs clients ; celle de « Boulangerie Rive » porte le numéro 1042.
   if (outil === "QUICKBOOKS_QUERY_INVOICES")
     return {
@@ -2076,7 +2274,7 @@ const APPLIS_DEFAUT = {
   numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false, noteLongue: false,
   limite: false, sansRest: false, lienSignature: false, wpSonde: null, sansAccord: false, accordAilleurs: false, canonique: [], geant: false,
   pdBloque: false, pdEchu: false, pdInterdit: false, pdMe: null, pdIllisible: [], pdEtapesPanne: false, pdEtapesLimite: false, pdRecherchePanne: false, pdRechercheForme: false, pdEnsemble: false,
-  n1HorsForme: false, n1Piege: false, n1Erreur: false,
+  n1HorsForme: false, n1Piege: false, n1Erreur: false, n2Echec: false, codaLien: null, codaTexte: null,
 };
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
@@ -2228,6 +2426,54 @@ function lecturesN1(url, methode, corps) {
   }
   return null;
 }
+/**
+ * Le lot N2 du plan 29 : les écritures des workflows (un contact Close, une personne folk, un brouillon MailerLite, une
+ * campagne Brevo), chacune rendue comme l'éditeur la rend d'après sa documentation publique, avec ce qu'elle a reçu.
+ * `n2Echec` : l'éditeur refuse la création (400), une erreur rendue, jamais une panne.
+ */
+function ecrituresN2(url, methode, corps) {
+  const hotes = ["api.close.com", "api.folk.app", "connect.mailerlite.com", "api.brevo.com"];
+  if (methode !== "POST" || !hotes.includes(url.host)) return null;
+  if (applis.n2Echec) return json({ message: "The given data was invalid." }, 400);
+  let recu = {};
+  try {
+    recu = JSON.parse(corps);
+  } catch {}
+  if (url.host === "api.close.com") return json({ ...recu, id: "cont_ESSAI_N2", lead_id: "lead_ESSAI_N2" });
+  if (url.host === "api.folk.app") return json({ data: { ...recu, id: "per_essai-n2" } });
+  if (url.host === "connect.mailerlite.com") return json({ data: { ...recu, id: "990000000000001", status: "draft" } }, 201);
+  return json({ id: 77 }, 201);
+}
+/**
+ * Le faux Coda (lot A1 du plan 29), d'après @activepieces/piece-coda 0.3.7 et la documentation publique de l'API : le jeton en
+ * Bearer pour /apis/v1, la vérification (/whoami), une page créée (son identifiant et la demande à suivre, puis
+ * /mutationStatus), l'export d'une page (demandé, puis fini avec son lien de téléchargement), et le fichier de l'export, sans
+ * jeton, comme un lien signé. `codaLien` : le lien rendu par l'export (« https://coda.io/blobs/… » sinon) ; `codaTexte` : le
+ * texte du fichier.
+ */
+const CLE_CODA = "cle-essai-coda-1";
+const TEXTE_CODA = "# Ouverture de la boutique\n\nLa boutique ouvre le 3 mars, rue du Marché.\n\n- Valider le devis de la vitrine\n";
+function fauxCoda(url, methode, entetes, corps) {
+  const p = url.pathname;
+  if (methode === "GET" && p.startsWith("/blobs/")) return new Response(applis.codaTexte ?? TEXTE_CODA, { headers: { "content-type": "text/markdown; charset=utf-8" } });
+  if (!p.startsWith("/apis/v1/")) return json({ statusCode: 404, message: "Not Found" }, 404);
+  if (applis.panne) return json({ statusCode: 502, message: "panne" }, 502);
+  if (applis.retiree || (entetes.get("authorization") ?? "") !== `Bearer ${CLE_CODA}`) return json({ statusCode: 401, statusMessage: "Unauthorized", message: "Unauthorized" }, 401);
+  const r = p.slice("/apis/v1".length);
+  if (methode === "GET" && r === "/whoami") return json({ name: "Ada", loginId: "ada@exemple.fr", type: "user", scoped: false, tokenName: "essai", href: "https://coda.io/apis/v1/whoami" });
+  if (methode === "GET" && /^\/mutationStatus\/[^/]+$/.test(r)) return json({ completed: true });
+  let m = r.match(/^\/docs\/([^/]+)\/pages$/);
+  if (methode === "POST" && m) {
+    if (applis.n2Echec) return json({ statusCode: 400, message: "Bad Request" }, 400);
+    return json({ id: "canvas-PageEssai1", requestId: "mutate:essai-coda-1", href: `https://coda.io/apis/v1/docs/${m[1]}/pages/canvas-PageEssai1` }, 202);
+  }
+  m = r.match(/^\/docs\/([^/]+)\/pages\/([^/]+)\/export$/);
+  if (methode === "POST" && m) return json({ id: "export-essai-coda-1", status: "inProgress", href: `https://coda.io/apis/v1${r}/export-essai-coda-1` }, 202);
+  m = r.match(/^\/docs\/([^/]+)\/pages\/([^/]+)\/export\/([^/]+)$/);
+  if (methode === "GET" && m)
+    return json({ id: m[3], status: "complete", href: `https://coda.io/apis/v1${r}`, downloadLink: applis.codaLien ?? "https://coda.io/blobs/DOC_EXPORT_RENDERING/essai-coda-1" });
+  return json({ statusCode: 404, message: "Not Found" }, 404);
+}
 function editeursLot(url, methode, entetes, corps) {
   const e = LOT_CLE[url.host];
   if (applis.panne) return json({ message: "panne" }, 502);
@@ -2251,6 +2497,8 @@ function editeursLot(url, methode, entetes, corps) {
   // Le lot N1 du plan 29 : les lectures des workflows, d'après la forme que chaque paquet lit ou rend (lecturesN1).
   const n1 = lecturesN1(url, methode, corps);
   if (n1) return n1;
+  const n2 = ecrituresN2(url, methode, corps);
+  if (n2) return n2;
   // Une lecture par éditeur.
   if (lu && url.host === "api.brevo.com" && p === "/v3/contacts/lists") return json({ lists: [{ id: 7, name: "LISTE_ESSAI_BREVO", totalSubscribers: 3 }], count: 1 });
   if (lu && url.host === "connect.mailerlite.com" && p === "/api/segments") return json({ data: [{ id: "2002", name: "SEGMENT_ESSAI_MAILERLITE", total: 4 }], meta: { total: 1 } });
@@ -2305,12 +2553,24 @@ const fauteXml = (texte) => xml(`<fault>${valeurXml({ faultCode: 1, faultString:
  * (ir_parent_id) et d'un modèle permis (partenaire_id) ; « essai.petit » hérite d'« essai.delegue ». « res.partner » a ses
  * champs simples, des listes de factures, de commandes et de lignes, un lien vers une facture et des champs liés par une
  * commande, ses comptes bancaires et ses abonnés. « essai.liens » lie des modèles jamais écrits : les utilisateurs, les
- * groupes, le site, le fil des messages, les modèles d'e-mail, les SMS, les listes de diffusion.
+ * groupes, le site, le fil des messages, les modèles d'e-mail, les SMS, les listes de diffusion. Les modèles de la liste
+ * fermée (commun/odoo.ts, ECRITURES_LIBRES, choix de Julien du 14.12.2026) ont leurs champs, et deux écarts avec elle : la
+ * couleur d'une étiquette d'assistance en many2one, la description de vente d'une variante liée à une note interne.
  */
 const CHAMPS_PARTENAIRE = ["name", "email", "phone", "mobile", "ref", "is_company", "parent_id", "country_id", "active", "login", "company_id", "lang", "tz"];
 const CHAMPS_ODOO = {
   "res.partner": {
     ...Object.fromEntries(CHAMPS_PARTENAIRE.map((n) => [n, { type: "char" }])),
+    ...Object.fromEntries(["function", "street", "street2", "city", "zip", "website", "vat"].map((n) => [n, { type: "char" }])),
+    comment: { type: "html" },
+    parent_id: { type: "many2one", relation: "res.partner" },
+    country_id: { type: "many2one", relation: "res.country" },
+    state_id: { type: "many2one", relation: "res.country.state" },
+    title: { type: "many2one", relation: "res.partner.title" },
+    user_id: { type: "many2one", relation: "res.users" },
+    category_id: { type: "many2many", relation: "res.partner.category" },
+    property_account_receivable_id: { type: "many2one", relation: "account.account" },
+    property_account_position_id: { type: "many2one", relation: "account.fiscal.position" },
     invoice_ids: { type: "one2many", relation: "account.move" },
     sale_order_ids: { type: "one2many", relation: "sale.order" },
     x_factures_ids: { type: "many2many", relation: "account.move" },
@@ -2348,6 +2608,11 @@ const CHAMPS_ODOO = {
   "calendar.event": {
     name: { type: "char" },
     start: { type: "datetime" },
+    stop: { type: "datetime" },
+    allday: { type: "boolean" },
+    duration: { type: "float" },
+    location: { type: "char" },
+    description: { type: "html" },
     partner_ids: { type: "many2many", relation: "res.partner" },
     attendee_ids: { type: "one2many", relation: "calendar.attendee" },
   },
@@ -2360,10 +2625,53 @@ const CHAMPS_ODOO = {
     name: { type: "char" },
     stage_id: { type: "many2one", relation: "project.task.type" },
     child_ids: { type: "one2many", relation: "project.task" },
+    description: { type: "html" },
+    user_ids: { type: "many2many", relation: "res.users" },
+    date_deadline: { type: "datetime" },
+    priority: { type: "selection" },
+    tag_ids: { type: "many2many", relation: "project.tags" },
+    allocated_hours: { type: "float" },
+    project_id: { type: "many2one", relation: "project.project" },
+    parent_id: { type: "many2one", relation: "project.task" },
+    partner_id: { type: "many2one", relation: "res.partner" },
+    sale_line_id: { type: "many2one", relation: "sale.order.line" },
   },
+  "project.tags": { name: { type: "char" }, color: { type: "integer" } },
   "helpdesk.ticket": {
     name: { type: "char" },
     stage_id: { type: "many2one", relation: "helpdesk.stage" },
+    description: { type: "html" },
+    priority: { type: "selection" },
+    tag_ids: { type: "many2many", relation: "helpdesk.tag" },
+    user_id: { type: "many2one", relation: "res.users" },
+    team_id: { type: "many2one", relation: "helpdesk.team" },
+    partner_id: { type: "many2one", relation: "res.partner" },
+  },
+  // Un écart avec la liste fermée : la couleur en many2one.
+  "helpdesk.tag": { name: { type: "char" }, color: { type: "many2one", relation: "res.partner" }, active: { type: "boolean" } },
+  "crm.lead": {
+    ...Object.fromEntries(["name", "contact_name", "partner_name", "email_from", "phone"].map((n) => [n, { type: "char" }])),
+    type: { type: "selection" },
+    priority: { type: "selection" },
+    description: { type: "html" },
+    expected_revenue: { type: "monetary" },
+    probability: { type: "float" },
+    date_deadline: { type: "date" },
+    partner_id: { type: "many2one", relation: "res.partner" },
+    user_id: { type: "many2one", relation: "res.users" },
+    stage_id: { type: "many2one", relation: "crm.stage" },
+    team_id: { type: "many2one", relation: "crm.team" },
+    tag_ids: { type: "many2many", relation: "crm.tag" },
+  },
+  "crm.tag": { name: { type: "char" }, color: { type: "integer" } },
+  "res.partner.category": { name: { type: "char" }, color: { type: "integer" }, parent_id: { type: "many2one", relation: "res.partner.category" } },
+  "account.analytic.line": {
+    name: { type: "char" },
+    date: { type: "date" },
+    unit_amount: { type: "float" },
+    project_id: { type: "many2one", relation: "project.project" },
+    task_id: { type: "many2one", relation: "project.task" },
+    so_line: { type: "many2one", relation: "sale.order.line" },
   },
   "product.template": {
     name: { type: "char" },
@@ -2371,10 +2679,23 @@ const CHAMPS_ODOO = {
     list_price: { type: "float" },
     categ_id: { type: "many2one", relation: "product.category" },
     product_variant_ids: { type: "one2many", relation: "product.product" },
+    description: { type: "html" },
+    description_sale: { type: "text" },
+    default_code: { type: "char" },
+    barcode: { type: "char" },
+    sale_ok: { type: "boolean" },
+    purchase_ok: { type: "boolean" },
+    type: { type: "selection" },
+    x_note_interne: { type: "text" },
   },
   "product.product": {
     name: { type: "char" },
     standard_price: { type: "float" },
+    product_tmpl_id: { type: "many2one", relation: "product.template" },
+    // Hérités du modèle de produit : des champs liés.
+    list_price: { type: "float", related: "product_tmpl_id.list_price" },
+    // Un écart avec la liste fermée : la description de vente écrit une note interne du modèle.
+    description_sale: { type: "text", related: "product_tmpl_id.x_note_interne" },
   },
   "res.partner.bank": {
     acc_number: { type: "char" },
@@ -2893,6 +3214,7 @@ export default {
     if (/(^|\.)(taches|pirate)\.example$/.test(url.host)) return serveurTaches(url, requete.method, corps, requete.headers);
     if (url.host === "composio.example") return faussesApplis(url, requete.method, corps, requete.headers);
     if (url.host === "api.stripe.com" || url.host === "api.notion.com") return faussesApplicationsCle(url, requete.method, requete.headers);
+    if (url.host === "coda.io") return fauxCoda(url, requete.method, requete.headers, corps);
     if (Object.hasOwn(LOT_CLE, url.host)) return editeursLot(url, requete.method, requete.headers, corps);
     if (url.host === PANDADOC.hote) return fauxPandaDoc(url, requete.method, requete.headers, corps);
     if (Object.hasOwn(LOT_B, url.host)) return editeursB(url, requete.method, requete.headers, corps);

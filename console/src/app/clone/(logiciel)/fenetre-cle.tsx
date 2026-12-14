@@ -284,7 +284,7 @@ export function FenetreCle({
             {/* En attente, le bouton seul (la toile, .btn.attend) : estompé, sans clic ; les champs et « Annuler » restent. */}
             <button
               type="submit"
-              className={`${BOUTON}${attente ? " pointer-events-none opacity-60" : ""}`}
+              className={`${BOUTON}${attente ? " pointer-events-none bg-eteint-fond! text-eteint-texte!" : ""}`}
               aria-disabled={attente || undefined}
               disabled={!champs.length}
             >

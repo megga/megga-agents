@@ -28,7 +28,7 @@ import {
 } from "@/lib/clone-validation";
 import { type Facteurs, PREUVE_MS } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
-import { Confirmer, ETEINT, lireJson, OCCUPE, PLEIN, poster, useRelecture } from "../gestes";
+import { Confirmer, ETEINT, lireJson, OCCUPE, OCCUPE_LIEN, PLEIN, poster, useRelecture } from "../gestes";
 import { CarteBrouillon, PreparerBrouillons } from "./brouillons";
 import { BTN, BTN2, TITRE_A_VALIDER } from "./styles";
 
@@ -209,7 +209,7 @@ export function EcranAValider({
         <button
           type="button"
           aria-disabled={mailEnRoute}
-          className={`text-[14px] font-medium text-c-texte hover:underline ${OCCUPE}`}
+          className={`text-[14px] font-medium text-c-texte hover:underline ${OCCUPE_LIEN}`}
           onClick={() => !mailEnRoute && setAnnuler(envoi.id)}
           data-testid="annuler-envoi"
         >
@@ -690,7 +690,7 @@ function DetailAValider({
         type="button"
         aria-disabled={attend || undefined}
         onClick={() => !attend && fermer()}
-        className={`${OCCUPE} -ml-1.5 mb-2 hidden h-10 items-center gap-1.5 self-start rounded-[20px] border-0 bg-transparent px-2 text-[15px] font-medium text-c-texte @max-[700px]:flex`}
+        className={`${OCCUPE_LIEN} -ml-1.5 mb-2 hidden h-10 items-center gap-1.5 self-start rounded-[20px] border-0 bg-transparent px-2 text-[15px] font-medium text-c-texte @max-[700px]:flex`}
       >
         <IconeClone nom="chevronGauche" className="size-[18px]" />
         {TC.aValider}

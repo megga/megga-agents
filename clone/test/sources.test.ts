@@ -9,7 +9,7 @@ import { faire } from "../src/titulaire/faire";
 import { SCHEMA, VERSION_SCHEMA } from "../src/titulaire/schema";
 import { duClone } from "../src/titulaire/mains";
 import { brancherBoite } from "./c3-outils";
-import { dossier, PERSONNES_DEDUITES, sansCitations } from "../src/titulaire/lectures";
+import { dossier, exemple, PERSONNES_DEDUITES, sansCitations } from "../src/titulaire/lectures";
 import { adressesConfirmees } from "../src/titulaire/moteur";
 import { consolider } from "../src/titulaire/consolidation";
 
@@ -259,6 +259,17 @@ describe("les sources de l'ingestion", () => {
     for (const entete of ["De\u00a0: Inconnu <pirate@exemple.fr>", "Von\u202f: Inconnu", "Da\u00a0: Inconnu"]) expect(sansCitations(`Merci.\n\n${entete}\nAltro`)).toBe("Merci.");
     const ordinaire = "Da domani lavoro a Roma.\nIl cliente ha scritto che arriva.\nAm Montag schrieb er uns: alles gut.\nVon heute an.";
     expect(sansCitations(ordinaire)).toBe(ordinaire);
+  });
+
+  it("un exemple d'écriture : les retours en « / », sans « / » ni blanc à la fin, vite même sur une entrée piégée", () => {
+    expect(exemple("Bonjour Marc,\n\nÀ demain.\n")).toBe("Bonjour Marc, / / À demain.");
+    expect(exemple("Merci\n/\n \t")).toBe("Merci");
+    expect(exemple("voir www.x.ch/ /  ")).toBe("voir www.x.ch");
+    expect(exemple("Prix : 1/2")).toBe("Prix : 1/2");
+    expect(exemple("a /\u200b")).toBe("a /");
+    const debut = performance.now();
+    expect(exemple("a" + "/\t".repeat(22) + "/x")).toBe("a" + "/ ".repeat(22) + "/x");
+    expect(performance.now() - debut).toBeLessThan(100);
   });
 
   it("noter_personne refuse plusieurs adresses, sans rien noter ; une adresse seule est notée, normalisée", async () => {

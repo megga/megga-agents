@@ -141,7 +141,7 @@ export const Saisie = forwardRef<
             type="submit"
             aria-label={TC.envoyer}
             disabled={!peutEnvoyer}
-            className="grid size-10 flex-none place-items-center rounded-full bg-c-texte text-c-fond transition-opacity disabled:opacity-40"
+            className="grid size-10 flex-none place-items-center rounded-full bg-c-texte text-c-fond transition-opacity disabled:bg-eteint-fond disabled:text-eteint-texte"
           >
             <IconeClone nom="envoyer" className="size-5" />
           </button>

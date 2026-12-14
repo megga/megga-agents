@@ -131,12 +131,22 @@ describe("la table de W8 : relue au chargement", () => {
     const attendus: Record<string, [string, string[], Json]> = {
       emailing__brouillon_campagne: [
         "engager",
-        ["audience", "sujet", "description", "titre"],
+        // L'expéditeur et le modèle : le lot N2, pour MailerLite et Brevo (test/workflows-n2.test.ts).
+        ["audience", "sujet", "description", "titre", "expediteur", "nom_expediteur", "expediteur_id", "modele"],
         {
           mailchimp: {
             outil: "MAILCHIMP_ADD_CAMPAIGN", version: "20261129_00",
             champs: { audience: "recipients__list__id", sujet: "settings__subject__line", description: "settings__preview__text", titre: "settings__title" },
             libres: ["settings__subject__line", "settings__preview__text", "settings__title"], constantes: { type: "regular" }, audiences_mailchimp: ["recipients__list__id"],
+          },
+          mailerlite: {
+            outil: "create_campaign_draft", champs: { audience: "group_ids.0", sujet: "subject", titre: "name", expediteur: "from", nom_expediteur: "from_name" },
+            libres: ["subject", "name"], groupes_mailerlite: ["group_ids.0"], expediteurs_mailerlite: ["from"], noms_expediteur_mailerlite: ["from_name"],
+          },
+          brevo: {
+            outil: "create_email_campaign",
+            champs: { audience: "list_ids.0", sujet: "subject", description: "preview_text", titre: "name", expediteur_id: "sender_id", modele: "template_id" },
+            libres: ["subject", "preview_text", "name"], entiers: ["sender_id", "template_id"], listes_brevo: ["list_ids.0"],
           },
         },
       ],
@@ -180,7 +190,8 @@ describe("la table de W8 : relue au chargement", () => {
       expect(x.applications, n).toEqual(applications);
     }
     const w8 = JSON.stringify(Object.keys(attendus).map((n) => (table as Json).gestes[n]));
-    expect(w8).not.toMatch(/SEND|SCHEDULE|REFUND|REJECT|MOVE|HIRE|send|schedule|refund|update_order|delete/);
+    // « sender_id » de Brevo (N2) : l'expéditeur d'un brouillon, jamais un envoi.
+    expect(w8).not.toMatch(/SEND|SCHEDULE|REFUND|REJECT|MOVE|HIRE|send(?!er_id)|schedule|refund|update_order|delete/);
   });
 
   it("l'audience Mailchimp : dix chiffres hexadécimaux en minuscules, la valeur entière, rien d'autre", () => {
@@ -874,7 +885,7 @@ describe("le pont reste le dernier contrôle : un identifiant qui ne vient pas d
 
   it("une valeur tapée, dans les champs exacts, mal formée pour l'application qui servira : refusée dès le lancement", async () => {
     // Un geste d'essai à deux applications : l'audience va vers une forme fermée chez Mailchimp, vers un champ libre de forme
-    // chez Brevo. Mailchimp est seule branchée : c'est elle qui servira. Avant le point 1 de la note du 13.12.2026, le
+    // chez Klaviyo (Brevo avant N2). Mailchimp est seule branchée : c'est elle qui servira. Avant le point 1 de la note du 13.12.2026, le
     // lancement laissait passer la valeur (Brevo l'accepte) et seul le pont la refusait ; le lancement juge maintenant
     // l'application qui servira, et la refuse avant toute étape. Le contrôle de forme du pont reste, derrière lui.
     const nom = "emailing__brouillon_deux_w8";
@@ -883,7 +894,8 @@ describe("le pont reste le dernier contrôle : un identifiant qui ne vient pas d
       entree: { type: "object", properties: { audience: { type: "string" } }, required: ["audience"] },
       applications: {
         mailchimp: { outil: "MAILCHIMP_ADD_CAMPAIGN", champs: { audience: "recipients__list__id" }, audiences_mailchimp: ["recipients__list__id"] },
-        brevo: { outil: "BREVO_CREATE_EMAIL_CAMPAIGN", champs: { audience: "recipients__listIds" } },
+        // Brevo est fermé depuis N2 (ses écritures contrôlées seules) : Klaviyo, hors de la table, sert de seconde application.
+        klaviyo: { outil: "KLAVIYO_CREATE_CAMPAIGN", champs: { audience: "recipients__listIds" } },
       },
     };
     GESTES.set(nom, lireGeste(nom, def));

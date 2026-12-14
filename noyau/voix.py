@@ -16,8 +16,8 @@ from .config import Voix
 FORMAT = "opus_48000_64"
 MAX_DIT = 1200  # au-delà, une réponse se lit mieux qu'elle ne s'écoute
 
-_LIEN = re.compile(r"https?://\S+|www\.\S+|\b[a-z0-9-]+\.(?:ch|com|fr|es|ae|net|org)/\S*", re.I)
-_COURRIEL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+_LIEN = re.compile(r"https?://\S+|www\.\S+|(?<![a-z0-9-])(?P<avant>(?>[a-z0-9-]*?\b))[a-z0-9-]+\.(?:ch|com|fr|es|ae|net|org)/\S*", re.I)
+_COURRIEL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+\.[\w.-]+")
 # Un téléphone commence par + ou 0 : un prix (« 4 200 000 CHF ») se dit.
 _NUMERO = re.compile(r"(?:\+|\b0)\d[\d .-]{7,}\d")
 _EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿️]")
@@ -67,19 +67,19 @@ def balises_permises(texte: str, permises) -> str:
 
 def a_dire(texte: str) -> str:
     """Le texte prononcé : sans liens, sans mise en forme, sans émojis."""
-    t = _LIEN.sub("", str(texte or ""))
+    t = _LIEN.sub(lambda m: m["avant"] or "", str(texte or ""))
     t = re.sub(r"[*_~`#>]", "", t)
     t = _EMOJI.sub("", t)
     t = re.sub(r"[ \t]+", " ", t)
-    return re.sub(r"\s*\n\s*", "\n", t).strip()
+    return "\n".join(l.strip() for l in t.split("\n") if l.strip())
 
 
 def d_un_tenant(texte: str) -> str:
     """D'un seul souffle : un retour à la ligne ou des points de suspension font hacher la voix."""
-    t = re.sub(r"\s*(?:\.{3}|\u2026)\s*$", ".", str(texte or ""))
-    t = re.sub(r"\s*(?:\.{3}|\u2026)\s*", " ", t)
-    t = re.sub(r"\s+[-\u2013\u2014]\s+", ", ", t)
-    t = re.sub(r"\s*\n+\s*", " ", t)
+    t = re.sub(r"(?:(?<!\s)\s+)?(?:\.{3}|\u2026)\s*$", ".", str(texte or ""))
+    t = re.sub(r"(?:(?<!\s)\s+)?(?:\.{3}|\u2026)\s*", " ", t)
+    t = re.sub(r"(?<!\s)\s+[-\u2013\u2014]\s+", ", ", t)
+    t = re.sub(r"(?<!\s)\s*\n+\s*", " ", t)
     t = re.sub(r",\s*([.!?])", r"\1", t)
     t = re.sub(r",\s*,", ",", t)
     return re.sub(r"[ \t]{2,}", " ", t).strip()

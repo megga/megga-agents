@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "application": "monday",
+  "identifiants": {
+    "tableaux_monday": { "genre": "signes", "alphabet": ["chiffres"], "longueur": [1, 20] }
+  },
+  "textes_libres": ["item_name"]
+}

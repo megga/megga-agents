@@ -34,7 +34,7 @@ const RETOUCHES_GARDEES = 20;
 const PREFERENCE_MAX = 200;
 
 const S = (v: unknown) => (typeof v === "string" ? v : "");
-const adresse = (v: unknown) => (S(v).match(/[\w.+-]+@[\w.-]+\.\w+/)?.[0] ?? "").toLowerCase();
+export const adresse = (v: unknown) => (S(v).match(/(?<![\w.+-])[\w.+-]+@[\w.-]+\.\w+/)?.[0] ?? "").toLowerCase();
 
 /** La situation d'une action, en mots, et sa clé : ce qu'on compare d'une décision à l'autre. */
 async function situationDe(m: Magasin, outil: string, e: Record<string, unknown>): Promise<{ cle: string; texte: string; personne: string }> {
