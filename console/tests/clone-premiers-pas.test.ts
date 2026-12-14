@@ -39,6 +39,8 @@ import {
   precedente,
   purgerPerimees,
   OUTILS_DEFAUT,
+  EXEMPLE_DEFAUT,
+  estExempleDefaut,
   question,
   REGLES,
   suivante,
@@ -54,7 +56,7 @@ import { TC } from "@/lib/textes-clone";
 const INTERDITS = new Set(["0bb9de1b4e0c41ad", "10246bec2acecc72", "1482ed8cb020657c", "1addfc7201a8cb5d", "20d03b49f4243f7e", "2afda9d3420b7d7c", "2e3feb56f9c44125", "31d1b3d540ecf852", "36559dbb5a19a736", "3aa96e1e7c0afce9", "51ffdbdfb1f47f09", "59de2fe6bbcefc57", "5d72436256ada538", "64c1d2e9654377e5", "6f7ac1823da81d2e", "71e6d3836a653d5b", "72e8088a05b38ae3", "76e3c7bfe641ea12", "7d3194f79e645c42", "7f871cbf905f6e0c", "86b3f5bfc9b5d3f7", "98e3aa01fc64e00f", "9e365138bc2227d9", "add92b9cde2bdbf3", "ae679821f0649c15", "b207a34b47f7e932", "b23b068c8142639b", "b93006774cbdd4b2", "bbbb6b746b182bdf", "c92b65b13278b26f", "cdfddae0790110a0", "d1e75aca758154ee", "d44dcb440c54129b", "d53f78debfae1a1e", "e1517be14d06cdb7", "e26253ee9ba2b3be", "e5f29dca60cd4157", "e853b4e183ed0870", "ea3a5cbfec3a098b", "ebf5bcd5ff74022c", "f8849d864257947c", "f9afaef173eda770", "ff1028b517da85bd"]);
 
 describe("les réponses gardées", () => {
-  it("partent de la toile : Nilo coché d'avance, quatre outils, la question 1", () => {
+  it("partent de la toile : Nilo coché d'avance, quatre outils, l'exemple de message, la question 1", () => {
     expect(vides()).toEqual({
       etape: "1",
       clone: { mascotte: "Nilo" },
@@ -65,7 +67,7 @@ describe("les réponses gardées", () => {
       outils: ["gmail", "googlecalendar", "notion", "stripe"],
       longueur: "courts",
       adresse: "selon",
-      exemple: "",
+      exemple: "Bonjour Julie,\nAvec plaisir\u00A0! Je vous envoie le devis d'ici demain. Fin juin, c'est jouable.\nBelle journée,\nCamille",
       regles: ["envoyer_message", "payer", "supprimer"],
       regleAutre: "",
       passees: [],
@@ -119,7 +121,10 @@ describe("les réponses gardées", () => {
     expect(r.corveeAutre).toHaveLength(500);
     expect(r.passees).toEqual([2, 6]);
     expect(r.outils).toEqual(["gmail"]);
-    expect([r.longueur, r.adresse, r.exemple]).toEqual(["courts", "selon", ""]);
+    expect([r.longueur, r.adresse, r.exemple]).toEqual(["courts", "selon", EXEMPLE_DEFAUT]);
+    // Un message effacé reste un choix : l'exemple de la toile ne revient pas.
+    expect(lireReponses(JSON.stringify({ exemple: "" })).exemple).toBe("");
+    expect(lireReponses(JSON.stringify({ etape: "5" })).exemple).toBe(EXEMPLE_DEFAUT);
     expect(r.regles).toEqual(["payer"]);
     // Aucun outil coché reste un choix : les outils de la toile ne reviennent pas.
     expect(lireReponses(JSON.stringify({ outils: [] })).outils).toEqual([]);
@@ -366,6 +371,22 @@ describe("la porte du clone (contrat du 30.11.2026)", () => {
     for (const k of ["travail", "corvees", "corveeAutre", "outils", "ecriture"] as const) expect(p[k], k).toBeUndefined();
     // La règle écrite part toujours : passer la question 6 ne la retire pas.
     expect(p.regleAutre).toBe("Jamais après 20 heures");
+  });
+
+  it("ne reçoit jamais l'exemple de la toile laissé tel quel, et reçoit le message dès qu'il change", () => {
+    const tel = pourLaPorte({ ...r, exemple: EXEMPLE_DEFAUT });
+    expect(tel.ecriture).toEqual({ longueur: "courts", adresse: "selon", exemple: undefined });
+    // Retouché aux bords ou par les fins de ligne d'un autre système : toujours l'exemple.
+    for (const t of [`  ${EXEMPLE_DEFAUT}\n`, EXEMPLE_DEFAUT.replace(/\n/g, "\r\n")]) {
+      expect(estExempleDefaut(t), JSON.stringify(t)).toBe(true);
+      expect(pourLaPorte({ ...r, exemple: t }).ecriture?.exemple).toBeUndefined();
+    }
+    // Un mot changé, le prénom retiré : c'est le message du titulaire.
+    const signe = EXEMPLE_DEFAUT.replace("Camille", "Lou");
+    expect(pourLaPorte({ ...r, exemple: signe }).ecriture?.exemple).toBe(signe);
+    expect(pourLaPorte({ ...r, exemple: EXEMPLE_DEFAUT.replace(/\nCamille$/, "") }).ecriture?.exemple).toBe(EXEMPLE_DEFAUT.replace(/\nCamille$/, ""));
+    // Les réponses de départ, envoyées sans rien toucher, n'ont aucun exemple.
+    expect(pourLaPorte(vides()).ecriture?.exemple).toBeUndefined();
   });
 
   it("dit sa construction avec les seules étapes que l'écran connaît", () => {

@@ -179,6 +179,9 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   await expect(page.getByRole("radio", { name: "Courts" })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("radio", { name: "Selon la personne" })).toHaveAttribute("aria-checked", "true");
   await page.getByRole("radio", { name: "Vous", exact: true }).click();
+  // L'exemple de la toile, écrit d'avance dans le champ.
+  await expect(page.getByLabel("Un message que vous avez envoyé")).toHaveValue("Bonjour Julie,\nAvec plaisir\u00A0! Je vous envoie le devis d'ici demain. Fin juin, c'est jouable.\nBelle journée,\nCamille");
+  await capture(page, "premiers-pas-5-exemple");
   await page.getByLabel("Un message que vous avez envoyé").fill("Bonjour Julie,\nAvec plaisir !\nCamille");
   await capture(page, "premiers-pas-5");
   await page.getByRole("button", { name: "Continuer" }).click();

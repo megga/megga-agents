@@ -117,6 +117,8 @@ describe("l'envoi des réponses (« Créer mon clone »)", () => {
     porte.appels.length = 0;
     expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }))).status).toBe(200);
     expect(porte.appels.find((a) => a.chemin === "/accueil/reponses")!.corps).toMatchObject({ outils: ["gmail", "googlecalendar", "notion", "stripe"] });
+    // L'exemple de la toile, laissé tel quel, ne part pas au clone.
+    expect((porte.appels.find((a) => a.chemin === "/accueil/reponses")!.corps as { ecriture: unknown }).ecriture).toEqual({ longueur: "courts", adresse: "selon" });
   });
 
   it("envoie l'avatar avant les réponses, et le refuse s'il manque", async () => {

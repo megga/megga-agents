@@ -2,6 +2,8 @@
 // écran avant le logiciel, et les réponses gardées dans le navigateur jusqu'à « Créer mon clone » (décision C de Julien du
 // 30.11.2026), puis envoyées au clone en une fois. Des fonctions pures, sans React : l'écran les suit, les essais les vérifient.
 
+import { TC } from "./textes-clone";
+
 /** Les huit mascottes de la toile, dans l'ordre de l'écran 1 ; le nom du clone est celui de sa mascotte. */
 export const MASCOTTES = ["Nilo", "Mimo", "Lumo", "Brio", "Kumo", "Tilo", "Ouma", "Zephi"] as const;
 export type Mascotte = (typeof MASCOTTES)[number];
@@ -65,6 +67,15 @@ export const FAMILLES = {
  * de nouveau.
  */
 export const OUTILS_DEFAUT: readonly string[] = Object.freeze(["gmail", "googlecalendar", "notion", "stripe"]);
+
+/**
+ * Le message écrit d'avance à la question 5, celui de la toile (O5-Ecriture, T5-Ecriture ; Julien, issue #457). C'est un
+ * exemple : laissé tel quel, il ne part pas au clone (pourLaPorte), qui apprendrait sinon la façon d'écrire de quelqu'un
+ * d'autre, signée d'un autre prénom.
+ */
+export const EXEMPLE_DEFAUT: string = TC.premiersPas.exempleEcriture;
+/** L'exemple de la toile laissé tel quel, aux fins de ligne et aux blancs des bords près. */
+export const estExempleDefaut = (t: string) => t.replace(/\r\n?/g, "\n").trim() === EXEMPLE_DEFAUT;
 
 const POUR_VOUS_TOILE = ["gmail", "googlecalendar", "notion", "stripe", "figma", "googledrive", "whatsapp", "instagram", "linkedin", "canva", "dropbox", "trello", "calendly", "zoom", "quickbooks", "docusign"];
 const OUTILS_DES_CORVEES: Record<Corvee, string[]> = {
@@ -149,7 +160,10 @@ export const LIMITES = { nom: 40, travail: 2000, autre: 500, exemple: 4000, outi
 export const PRENOM_CLONE = /^[\p{L}][\p{L}\p{M}' -]{0,39}$/u;
 export const prenomNormal = (t: string) => t.normalize("NFC").replace(/[’‘ʼ]/g, "'").trim();
 
-/** Les réponses de départ : Nilo à l'écran 1, les outils de la toile à l'écran 4, Courts et Selon la personne à l'écran 5, les limites sûres à l'écran 6. */
+/**
+ * Les réponses de départ : Nilo à l'écran 1, les outils de la toile à l'écran 4, Courts, Selon la personne et l'exemple de la
+ * toile à l'écran 5, les limites sûres à l'écran 6.
+ */
 export function vides(): Reponses {
   return {
     etape: "1",
@@ -161,7 +175,7 @@ export function vides(): Reponses {
     outils: [...OUTILS_DEFAUT],
     longueur: "courts",
     adresse: "selon",
-    exemple: "",
+    exemple: EXEMPLE_DEFAUT,
     regles: [...LIMITES_SURES],
     regleAutre: "",
     passees: [],
@@ -208,7 +222,8 @@ export function lireReponses(brut: string | null | undefined): Reponses {
   if (Array.isArray(o.outils)) r.outils = [...new Set((o.outils as unknown[]).filter((x): x is string => typeof x === "string" && ID_OUTIL.test(x)))].slice(0, LIMITES.outils);
   if ((LONGUEURS as readonly unknown[]).includes(o.longueur)) r.longueur = o.longueur as Longueur;
   if ((ADRESSES as readonly unknown[]).includes(o.adresse)) r.adresse = o.adresse as Adresse;
-  r.exemple = texte(o.exemple, LIMITES.exemple);
+  // Un message gardé, même vide, reste tel quel ; sans le champ, l'exemple de la toile revient.
+  if (typeof o.exemple === "string") r.exemple = texte(o.exemple, LIMITES.exemple);
   if (Array.isArray(o.regles)) r.regles = REGLES.filter((x) => (o.regles as unknown[]).includes(x));
   r.regleAutre = texte(o.regleAutre, LIMITES.autre);
   r.envoye = o.envoye === true;
@@ -343,7 +358,8 @@ export function pourLaPorte(r: Reponses) {
     corvees: si(3, r.corvees),
     corveeAutre: si(3, sansVide(r.corveeAutre)),
     outils: si(4, r.outils),
-    ecriture: si(5, { longueur: r.longueur, adresse: r.adresse, exemple: sansVide(r.exemple) }),
+    // L'exemple de la toile laissé tel quel n'est pas un message du titulaire : il ne part pas.
+    ecriture: si(5, { longueur: r.longueur, adresse: r.adresse, exemple: estExempleDefaut(r.exemple) ? undefined : sansVide(r.exemple) }),
     // Les limites partent toujours : passer la question 6 garde les trois limites sûres (passerRegles) et la règle écrite.
     regles: r.regles,
     regleAutre: sansVide(r.regleAutre),
