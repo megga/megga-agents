@@ -2238,6 +2238,15 @@ export class Titulaire extends DurableObject<Env> {
       await validation.expirer(m, id);
       throw new Error("proposition déjà expirée");
     }
+    // Une proposition d'un workflow en pause dont un geste a changé depuis le lancement (plan 29, S2d : sa correspondance, ou le
+    // fichier de son application) : l'appel figé ne part pas contre une règle changée. Le workflow est clos en échec
+    // (gestes_changes), ses autres propositions échues, et celle-ci close comme une proposition échue : rien ne part.
+    // Une proposition qui n'est pas d'un workflow : rien ne change.
+    if (decision !== "non" && (await workflows.gestesChanges(m, v.tache))) {
+      await workflows.echouerGestesChanges(m, v.tache);
+      await validation.expirer(m, id);
+      throw new Error("proposition déjà expirée");
+    }
     // Un clone coupé par MEGGA n'agit plus, même validé : seul « non » passe.
     if (decision !== "non" && m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
     // Le clone qui attend (lot 3 de l'audit) : un abonnement, un paiement ou ses crédits ; seul « non » passe.
