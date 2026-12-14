@@ -122,6 +122,16 @@ describe("les erreurs de connexion", () => {
     expect(T.afficherMotDePasse).toBe("Afficher le mot de passe");
   });
 
+  it("la création du compte du clone a l'œil, le titre au milieu et la phrase de la toile pour un mot de passe court (M16)", () => {
+    const code = readFileSync(join(__dirname, "../src/app/clone/inscription/formulaire.tsx"), "utf8");
+    expect(code).toMatch(/<ChampMotDePasse\s+id="mot-de-passe"/);
+    expect(code).not.toContain('type="password"');
+    expect(code).not.toContain("minLength={");
+    expect(code).toMatch(/scene="creation"\s+titre=\{TC\.titre\}\s+titreCentre/);
+    expect(code).toContain("if (motDePasse.length < 8) {");
+    expect(code).toContain("return setErreur(TC.erreurMotDePasseCourt);");
+  });
+
   it("le champ du mot de passe se rend masqué, avec un seul champ et l'œil à part (M13)", () => {
     const html = renderToStaticMarkup(createElement(ChampMotDePasse, { id: "mot-de-passe", autoComplete: "current-password" }));
     expect(html.match(/<input/g)).toHaveLength(1);
