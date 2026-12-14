@@ -129,7 +129,7 @@ export function BentoReglages({
               onClick={fermer}
               className="absolute top-[34px] right-4 z-[5] grid size-10 place-items-center rounded-[12px] text-c-texte-3 hover:bg-c-champ hover:text-c-texte @max-[700px]:top-2.5 @max-[700px]:right-2.5"
             >
-              <IconeClone nom="fermer" className="size-[22px]" />
+              <IconeClone nom="retirer" className="size-[22px]" />
             </button>
             <div className="grid min-h-0 flex-1 grid-cols-[260px_minmax(0,1fr)] gap-8 pt-9 pr-[72px] pb-8 pl-8 @max-[700px]:flex @max-[700px]:flex-col @max-[700px]:gap-0 @max-[700px]:px-4 @max-[700px]:pt-9 @max-[700px]:pb-0">
               <nav aria-label={TC.reglages} className={`flex min-h-0 flex-col gap-0.5 overflow-y-auto [scrollbar-width:none] ${ouverte ? "@max-[700px]:hidden" : ""}`}>

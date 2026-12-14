@@ -133,7 +133,7 @@ export function SessionExpiree() {
         <Dialog.Backdrop data-slot="dialog-overlay" className="fixed inset-0 z-[60]" />
         <Dialog.Popup
           data-slot="dialog-content"
-          className="fixed top-1/2 left-1/2 z-[60] flex w-[min(380px,calc(100%-32px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-[22px] rounded-3xl bg-c-fenetre p-7 outline-none"
+          className="fixed top-1/2 left-1/2 z-[60] flex w-[min(380px,calc(100%-48px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-[22px] rounded-3xl bg-c-fenetre p-7 outline-none max-[700px]:w-[min(380px,calc(100%-24px))]"
         >
           <Dialog.Title className="m-0 text-[22px] leading-7 font-medium tracking-[-0.5px] text-c-texte">{TC.sessionExpiree}</Dialog.Title>
           <div className="flex justify-end">

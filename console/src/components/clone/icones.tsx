@@ -31,7 +31,6 @@ export type NomIconeClone =
   | "coche"
   | "copier"
   | "avis"
-  | "fermer"
   | "trombone"
   | "retirer"
   | "calendrier"
@@ -110,7 +109,6 @@ const TRACES: Record<NomIconeClone, ReactNode> = {
     </>
   ),
   coche: <path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke={C} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />,
-  fermer: <path d="M6 6l12 12M18 6L6 18" fill="none" stroke={C} strokeWidth="1.6" strokeLinecap="round" />,
   avis: (
     <g>
       <path
