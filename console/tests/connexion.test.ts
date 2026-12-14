@@ -1,10 +1,12 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { ReactElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Connexion, messageErreur, retourSur } from "@/app/connexion/connexion";
 import PageConnexion from "@/app/connexion/page";
 import { ENTETE_INVITATION, fournisseurs } from "@/lib/auth";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ChampMotDePasse } from "@/components/clone/champ-mot-de-passe";
 import { T } from "@/lib/textes";
 
 // La page de connexion appelée comme Next.js la rend, sans session.
@@ -94,6 +96,40 @@ describe("les erreurs de connexion", () => {
     expect(code).toContain('const RETOUR_ERREUR = "/connexion";');
     const boutons = readFileSync(join(__dirname, "../src/components/connexion/fournisseurs.tsx"), "utf8");
     expect(boutons).toMatch(/signIn\s*\.social\(\{[^}]*newUserCallbackURL: "\/clone\/inscription"[^}]*errorCallbackURL: retour[^}]*requestSignUp: true[^}]*\}\)/);
+  });
+
+  it("les boutons des fournisseurs sont blancs comme la toile, et le mot de passe a l'œil de la toile (M13)", () => {
+    const boutons = readFileSync(join(__dirname, "../src/components/connexion/fournisseurs.tsx"), "utf8");
+    expect(boutons).toContain("bg-[#FFFFFF]");
+    expect(boutons).toContain("text-[#1F1F1F]");
+    expect(boutons).toContain("enabled:hover:bg-[#F2F2F2]");
+    expect(boutons).not.toMatch(/BOUTON_FOURNISSEUR =\s*"[^"]*bg-champ/);
+    const code = readFileSync(join(__dirname, "../src/app/connexion/connexion.tsx"), "utf8");
+    expect(code).toMatch(/<ChampMotDePasse\s+id="mot-de-passe"/);
+    expect(code).not.toContain('type="password"');
+    const champ = readFileSync(join(__dirname, "../src/components/clone/champ-mot-de-passe.tsx"), "utf8");
+    expect(champ).toContain("aria-label={T.afficherMotDePasse}");
+    expect(champ).toContain("aria-pressed={affiche}");
+    expect(champ).toContain("const affiche = visible && !oeilEteint;");
+    expect(champ).toContain("if (oeilEteint && visible) setVisible(false);");
+    expect(champ).toContain('type="button"');
+    expect(champ).toContain("spellCheck={false}");
+    expect(champ).toContain('autoCorrect="off"');
+    expect(champ).toContain('autoCapitalize="none"');
+    expect(champ).toMatch(/addEventListener\("submit", masquer, true\)/);
+    expect(champ).toMatch(/addEventListener\("pagehide", masquer\)/);
+    expect(code).toContain('oeilEteint={etape !== "repos"}');
+    expect(T.afficherMotDePasse).toBe("Afficher le mot de passe");
+  });
+
+  it("le champ du mot de passe se rend masqué, avec un seul champ et l'œil à part (M13)", () => {
+    const html = renderToStaticMarkup(createElement(ChampMotDePasse, { id: "mot-de-passe", autoComplete: "current-password" }));
+    expect(html.match(/<input/g)).toHaveLength(1);
+    expect(html).toMatch(/<input[^>]*type="password"/);
+    expect(html).toMatch(/<input[^>]*id="mot-de-passe"/);
+    expect(html).toMatch(/<input[^>]*autoComplete="current-password"/i);
+    expect(html).toMatch(/<input[^>]*spellCheck="false"/i);
+    expect(html).toMatch(/<button[^>]*type="button"[^>]*aria-label="Afficher le mot de passe"[^>]*aria-pressed="false"/);
   });
 });
 
