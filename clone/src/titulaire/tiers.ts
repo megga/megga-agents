@@ -11,7 +11,7 @@ import { cheminControle, descriptionControlee, destinatairesDe, ECRITURES_CONTRO
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
 import { CATALOGUE, CATALOGUE_ESSAI, LOGO_DE, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
 import { actionPermise, adressesJumelles, adresseSure, APPLICATIONS_CLE, applicationCle, auPlancherDeclare, cleNormalisee, cleValide, modelePermis, type ApplicationCle, type ChampCle, type Cle } from "../../commun/applications";
-import { auPlancherOdoo, champRefuse } from "../../commun/odoo";
+import { auPlancherOdoo, champRefuse, ecritureOdoo } from "../../commun/odoo";
 import type { DeclarationForme } from "../../commun/formes";
 import { APPLICATIONS_BOUTON, chercherApplication, demande, texteDeRecherche } from "../../commun/recherche-applications";
 import { auHasard, defiDe, egales } from "./comptes";
@@ -250,8 +250,9 @@ export function auPlancher(o: { nom: string; description?: string }, lecture: bo
 /**
  * Un outil tiers gardé, par son nom de modèle, est-il au plancher ? Un outil inconnu l'est (dans le doute, le plus sûr) ;
  * une action qu'une application à clé déclare au plancher aussi (W11, actionsAuPlancher), quelle que soit sa description.
- * `entree` : les arguments de l'appel proposé ; une action d'Odoo y est au plancher selon son modèle et sa méthode
- * (commun/odoo.ts, auPlancherOdoo).
+ * `entree` : les arguments de l'appel proposé. Une écriture d'Odoo n'est jugée que par la liste fermée, sur ses arguments
+ * (commun/odoo.ts, auPlancherOdoo, choix de Julien du 14.12.2026), jamais par les mots de sa description ; une lecture
+ * d'Odoo, comme tout autre outil, par ces mots.
  */
 export function auPlancherModele(m: Magasin, modele: string, entree?: Readonly<Record<string, unknown>>): boolean {
   if (!estTiers(modele)) return true;
@@ -259,6 +260,7 @@ export function auPlancherModele(m: Magasin, modele: string, entree?: Readonly<R
   if (!o) return true;
   const id = modele.slice(PREFIXE.length, modele.indexOf("__"));
   const application = estCle(id) ? id.slice(CLE.length) : undefined;
+  if (application === "odoo" && ecritureOdoo(o.nom)) return auPlancherDeclare(application, o.nom) || auPlancherOdoo(application, o.nom, entree);
   return (application !== undefined && (auPlancherDeclare(application, o.nom) || auPlancherOdoo(application, o.nom, entree))) || auPlancher(o);
 }
 

@@ -4,7 +4,7 @@
 // connaît aucun titulaire.
 
 import { actionPermise, champsExclusDe, descriptionDe, modelePermis, relusDe, type ApplicationCle, type Cle } from "../../commun/applications";
-import { champRefuse, sansChampsSecrets, texteSansSecret } from "../../commun/odoo";
+import { champRefuse, operationOdoo, sansChampsSecrets, texteSansSecret } from "../../commun/odoo";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
 import { descriptionControlee, ecritureSure } from "../../commun/ecritures";
 import { champsLus, lectureDesChamps, valeursRefusees, type ChampsModele } from "./valeurs";
@@ -506,7 +506,7 @@ async function valeursSures(i: Integration, a: ApplicationCle, nom: string, cle:
   for (const [k] of champs) {
     let refus: string | undefined;
     try {
-      refus = await valeursRefusees(a, modele, props[k], lire);
+      refus = await valeursRefusees(a, modele, props[k], lire, operationOdoo(nom));
     } catch {
       return "values not checked: model fields not readable";
     }
