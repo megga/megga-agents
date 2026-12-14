@@ -64,8 +64,9 @@
 //                                  passe une cellule neuve à l'option B : c'est ainsi que naissent tout client et l'atelier
 //                                  (Neon est retiré depuis le 14.12.2026 ; une cellule ne tourne que sur l'option B) ;
 //                                  refusé sous le gel, et pour une cellule qui garde l'adresse d'une base Neon jamais migrée,
-//                                  sauf avec base_vide (une personne confirme qu'elle part d'une base vide : les adresses sont
-//                                  retirées, l'export final de Neon reste sous neon/ du seau des exports) ; au journal
+//                                  sauf avec base_vide (une personne nommée par X-Megga-Qui, 400 sans elle, confirme qu'elle
+//                                  part d'une base vide : les adresses sont retirées, l'export final de Neon reste sous neon/
+//                                  du seau des exports) ; au journal
 //   POST /admin/clients/:id/base/restaurer {quand} | {export, cle_donnees}
 //                                  une restauration à un instant donné (ISO 8601, UTC) ou depuis un export (sa clé de données,
 //                                  ouverte hors de la plateforme : noyau/sauvegarde.py cle-donnees), sur une lignée neuve,
@@ -602,7 +603,12 @@ async function baseCellule(requete, env, id, action, suite = "") {
     }
   };
   if (action === "activer") {
-    // Un refus entre au journal aussi : une cellule qui garde une adresse Neon, une cellule gelée.
+    // Un refus entre au journal aussi : une cellule qui garde une adresse Neon, une cellule gelée, base_vide sans personne
+    // nommée (X-Megga-Qui).
+    if (corps.base_vide === true && !qui) {
+      await auditer("activer", "refusé : base_vide sans X-Megga-Qui");
+      return json({ erreur: "base_vide : nommer qui confirme (X-Megga-Qui)" }, 400);
+    }
     return essayer(async () => {
       try {
         return await agent.activerOptionB(qui, { base_vide: corps.base_vide === true });

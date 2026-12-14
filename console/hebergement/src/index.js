@@ -19,6 +19,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { Conteneur, emprunterOutilsDeLaBase, exporterDUneCellule } from "../../../porte/src/agent.js";
 import { VIDER_MS } from "../../../porte/src/arret.js";
 import { EFFACEMENTS_ALERTE } from "../../../porte/src/effacements.js";
+import { quiValide } from "../../../porte/src/journal.js";
 import { egal } from "../../../porte/src/meta.js";
 import { LIAISONS, dossierDe } from "../../../porte/src/recopie.js";
 
@@ -796,7 +797,8 @@ const autorise = (requete, env) => Boolean(env.ADMIN_TOKEN) && egal((requete.hea
  *   POST /admin/console/base/geler {raison}     le gel puis l'arrêt doux : la page d'attente pour tous
  *   POST /admin/console/base/degeler | acquitter
  *   POST /admin/console/base/activer [{base_vide}]   la naissance de la console sur l'option B (Conteneur.activerOptionB) :
- *                                               refusée sous le gel, ou avec une adresse Neon gardée sans base_vide
+ *                                               refusée sous le gel, ou avec une adresse Neon gardée sans base_vide ;
+ *                                               base_vide sans X-Megga-Qui : 400
  *   POST /admin/console/base/restaurer {quand} | {export, cle_donnees}
  *   POST /admin/console/base/exporter {genre}
  *   GET  /admin/console/base/exports[/<genre>/<nom>]   la liste des exports, ou l'en-tête d'un export (jamais son contenu)
@@ -876,7 +878,15 @@ async function baseConsole(requete, env, objet, action, suite) {
   } catch {
     // un gel sans raison écrite
   }
-  if (action === "activer") return essayer("activer", () => objet.activerOptionB(null, { base_vide: corps.base_vide === true }));
+  if (action === "activer") {
+    // base_vide : une personne nommée confirme (X-Megga-Qui), comme à la porte ; sinon refusé, au journal.
+    const qui = quiValide(requete.headers.get("x-megga-qui"));
+    if (corps.base_vide === true && !qui) {
+      await auditer("activer", "refusé : base_vide sans X-Megga-Qui");
+      return json({ erreur: "base_vide : nommer qui confirme (X-Megga-Qui)" }, 400);
+    }
+    return essayer("activer", () => objet.activerOptionB(qui, { base_vide: corps.base_vide === true }));
+  }
   if (action === "restaurer") {
     if (corps.quand !== undefined) {
       const quand = typeof corps.quand === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/.test(corps.quand) ? Date.parse(corps.quand) : NaN;

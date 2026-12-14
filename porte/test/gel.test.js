@@ -848,7 +848,7 @@ test("hors de l'option B : un webhook gardé lève l'alerte à acquitter ; activ
   const alertes = () => (o.stock.get("alertes") ?? []).filter((a) => a.quoi === "hors_option_b");
   assert.equal(alertes().length, 1);
   assert.equal(alertes()[0].resolue, null);
-  assert.match(alertes()[0].message, /des webhooks gardés perdus 24 heures après leur arrivée/);
+  assert.match(alertes()[0].message, /aucune base où tourner/);
   await o.a.alarm();
   assert.equal(alertes().length, 1, "une seule alerte, qui compte ses passages");
   assert.equal(alertes()[0].fois, 2);
@@ -859,7 +859,7 @@ test("hors de l'option B : un webhook gardé lève l'alerte à acquitter ; activ
   o.a.demarrer = async () => {
     await o.a.lancerConteneur(o.c);
   };
-  assert.deepEqual(await o.a.activerOptionB("julien"), { active: true, deja: false, base_vide: false });
+  assert.deepEqual(await o.a.activerOptionB("julien"), { active: true, deja: false, base_vide: false, neon_effacees: [] });
   assert.ok(o.alarme() <= Date.now(), "l'alarme est posée pour maintenant");
   await o.a.alarm();
   assert.ok(o.journal.some((j) => j[0] === "start"));
@@ -877,16 +877,64 @@ test("activer une cellule qui garde une adresse Neon : refusé par défaut, sans
   // Le démarrage la refuse toujours : la garde par défaut ne bouge pas.
   await assert.rejects(() => o.a.lancerConteneur(o.c), /pas sur l'option B/);
   // Une personne confirme qu'elle part d'une base vide.
-  assert.deepEqual(await o.a.activerOptionB("julien", { base_vide: true }), { active: true, deja: false, base_vide: true });
+  assert.deepEqual(await o.a.activerOptionB("julien", { base_vide: true }), { active: true, deja: false, base_vide: true, neon_effacees: ["DATABASE_URL"] });
   assert.deepEqual(o.stock.get("secrets"), { GESTION_CLE: "g" });
   const audit = o.stock.get("audit").map((a) => [a.action, a.resultat]);
-  assert.deepEqual(audit.filter(([a]) => a === "activer"), [["activer", "activée sur une base vide, confirmée (écartées : DATABASE_URL)"]]);
+  assert.deepEqual(audit.filter(([a]) => a === "activer"), [["activer", "activée sur une base vide, confirmée (écartées : DATABASE_URL), alerte hors_option_b levée"]]);
   assert.ok(audit.some(([a]) => a === "oublier Neon"));
   // Sous le gel, rien ne s'active.
   const g = objet({ running: false, optionB: false, env: { RECOPIES_EU: {} } });
   g.stock.set("gel", { depuis: Date.now(), raison: "essai" });
   await assert.rejects(g.a.activerOptionB(), /gelée/);
   assert.equal(await g.a.recopie().active(), false);
+});
+
+// Les relectures de la PR 523, suite : l'alerte levée par l'activation, un seul texte, l'alarme immédiate gardée, les noms
+// des adresses effacées dans la réponse.
+test("activer lève l'alerte hors de l'option B encore ouverte, au journal ; déjà active, de même", async () => {
+  const o = objet({ running: false, optionB: false, env: { RECOPIES_EU: {} } });
+  await o.a.alarm();
+  const alertes = () => (o.stock.get("alertes") ?? []).filter((a) => a.quoi === "hors_option_b");
+  assert.equal(alertes()[0].resolue, null);
+  await o.a.activerOptionB("julien");
+  assert.ok(alertes()[0].resolue, "levée par l'activation");
+  const audit = () => o.stock.get("audit").filter((a) => a.action === "activer").map((a) => a.resultat);
+  assert.deepEqual(audit(), ["activée, alerte hors_option_b levée"]);
+  // Une alerte posée par une requête restée en vol, puis activer de nouveau : déjà active, l'alerte levée aussi.
+  await o.a.alerterHorsOptionB();
+  assert.equal(alertes().filter((a) => !a.resolue).length, 1);
+  await o.a.activerOptionB("julien");
+  assert.equal(alertes().filter((a) => !a.resolue).length, 0);
+  assert.equal(audit().at(-1), "déjà active, alerte hors_option_b levée");
+});
+
+test("hors de l'option B, l'alerte garde un seul texte, avec ou sans webhooks gardés : elle ne se dédouble pas", async () => {
+  const o = objet({ running: false, optionB: false, env: { RECOPIES_EU: {} } });
+  await o.a.alarm();
+  await o.a.fetch(new Request("http://agent/whatsapp", { method: "POST", body: '{"x":1}', headers: { "x-hub-signature-256": "sha256=ab" } }));
+  assert.equal(await o.a.webhooksGardes(), 1);
+  await o.a.alarm();
+  const alertes = (o.stock.get("alertes") ?? []).filter((a) => a.quoi === "hors_option_b");
+  assert.equal(alertes.length, 1);
+  assert.equal(alertes[0].fois, 2, "deux alarmes, la même alerte");
+});
+
+test("hors de l'option B, une activation pendant la suppression des lignées garde son alarme immédiate", async () => {
+  const o = objet({ running: false, optionB: false, env: { RECOPIES_EU: {} } });
+  o.stock.set("recopie", { active: false, incarnation: "a".repeat(32), lignee: 2, abandonnees: [{ lignee: 1, fermee: Date.now() }] });
+  o.a.purgerLignees = async () => {
+    await o.a.activerOptionB("julien");
+  };
+  await o.a.alarm();
+  assert.ok(o.alarme() <= Date.now(), "l'alarme de l'activation, pas la passe d'une heure");
+});
+
+test("activer, même déjà active, rend les noms des adresses Neon effacées, jamais leurs valeurs", async () => {
+  const o = objet({ running: false });
+  o.stock.set("secrets", { DATABASE_URL_NEON: "postgresql://neon-garde", GESTION_CLE: "g" });
+  const r = await o.a.activerOptionB("julien");
+  assert.deepEqual(r, { active: true, deja: true, neon_effacees: ["DATABASE_URL_NEON"] });
+  assert.deepEqual(await o.a.activerOptionB("julien"), { active: true, deja: true, neon_effacees: [] });
 });
 
 test("une cellule active qui ne redémarre pas oublie l'adresse Neon à son alarme, et une seule fois au journal", async () => {

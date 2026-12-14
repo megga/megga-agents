@@ -772,6 +772,8 @@ def test_l_atelier_de_bout_en_bout(banc_atelier):
     assert _rattrapage(b) == {"ouvert": True, "rattrape": True, "erreur": None, "lus": 3, "traites": 1}
     # 4. Un événement n'est acquitté qu'après sa recopie : R2 retenu au-delà du délai de la confirmation, 503 et aucun e-mail.
     paiement_f1 = {"id": "in_f1", "customer": "cus_1", "amount_paid": 29000, "subscription": "sub_1", "metadata": {}}
+    # Gardé chez Stripe comme les autres : le rattrapage d'après la restauration (7.) le relit, et ne renvoie aucun e-mail.
+    b.stripe.evenements.append({"id": "evt_paye_f1", "object": "event", "type": "invoice.paid", "created": int(time.time()), "data": {"object": paiement_f1}})
     b.harnais("retenir?ms=12000")
     assert _stripe(b, "invoice.paid", paiement_f1, "evt_paye_f1", delai=60) == 503
     assert FaussePorteHttp.courriels == [], "aucun e-mail du parrainage avant la recopie confirmée"
@@ -802,7 +804,8 @@ def test_l_atelier_de_bout_en_bout(banc_atelier):
     assert any(e["cle"].startswith("quotidien/atelier/megga/") for e in b.harnais("exports", "GET")), "rangé dans le dossier de l'atelier"
     # 7. Après l'export, une recharge payée, acquittée. Puis la restauration de l'atelier depuis cet export, par le service
     # des clients : la base revient à l'export, et la recharge d'après revient par le rattrapage au démarrage (Stripe la
-    # rend), sans aucun e-mail de nouveau.
+    # rend) ; le paiement qui a envoyé les e-mails du parrainage, relu par ce rattrapage, est déjà au registre de l'export :
+    # aucun e-mail de nouveau.
     r2 = recharge_payee("evt_r2", "in_r2", int(time.time()))
     b.stripe.evenements.append(r2)
     assert _stripe(b, "invoice.paid", r2["data"]["object"], "evt_r2", cree=r2["created"]) == 200
@@ -818,7 +821,7 @@ def test_l_atelier_de_bout_en_bout(banc_atelier):
     assert _local(b, "SELECT reference FROM megga_recharges WHERE source = 'stripe'") == [("in_r1",)], "l'état de l'export"
     FaussePorteHttp.courriels.clear()
     p = b.demarrer(**b.env_atelier)
-    assert _rattrapage(b) == {"ouvert": True, "rattrape": True, "erreur": None, "lus": 4, "traites": 1}
+    assert _rattrapage(b) == {"ouvert": True, "rattrape": True, "erreur": None, "lus": 5, "traites": 1}
     mesures["restauration_export_s"] = round(time.monotonic() - t, 2)
     assert sorted(_local(b, "SELECT reference FROM megga_recharges WHERE source = 'stripe'")) == [("in_r1",), ("in_r2",)]
     assert _statut(b) == "retard" and FaussePorteHttp.courriels == []

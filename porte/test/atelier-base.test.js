@@ -440,7 +440,7 @@ test("activer : l'atelier naît sur l'option B par la route de la porte, au jour
   assert.equal(await o.a.recopie().active(), false);
   const r = await appel("/admin/atelier/base/activer");
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { active: true, deja: false, base_vide: false });
+  assert.deepEqual(await r.json(), { active: true, deja: false, base_vide: false, neon_effacees: [] });
   assert.equal(await o.a.recopie().active(), true);
   assert.ok(o.alarme() <= Date.now(), "l'alarme tout de suite");
   const audit = (await o.a.base()).audit;
@@ -452,7 +452,7 @@ test("activer : l'atelier naît sur l'option B par la route de la porte, au jour
   assert.equal(start[1].env.DATABASE_URL, "sqlite:////data/base.db");
   // Déjà actif : rien ne redémarre.
   const deja = await appel("/admin/atelier/base/activer");
-  assert.deepEqual(await deja.json(), { active: true, deja: true });
+  assert.deepEqual(await deja.json(), { active: true, deja: true, neon_effacees: [] });
   assert.equal(o.signaux().length, 0);
 });
 
@@ -476,10 +476,31 @@ test("activer l'atelier : refusé sous le gel, et avec une adresse Neon jamais m
   await assert.rejects(o.a.lancerConteneur(o.c), /pas sur l'option B/);
   const oui = await appel("/admin/atelier/base/activer", { base_vide: true });
   assert.equal(oui.status, 200);
-  assert.deepEqual(await oui.json(), { active: true, deja: false, base_vide: true });
+  assert.deepEqual(await oui.json(), { active: true, deja: false, base_vide: true, neon_effacees: ["DATABASE_URL_NEON"] });
   assert.deepEqual(o.stock.m.get("secrets"), { STRIPE_CLE: "sk_essai" });
   const resultats = (await o.a.base()).audit.map((x) => x.resultat);
-  assert.ok(resultats.includes("activée sur une base vide, confirmée (écartées : DATABASE_URL_NEON)"), resultats.join(" | "));
+  assert.ok(resultats.includes("activée sur une base vide, confirmée (écartées : DATABASE_URL_NEON), alerte hors_option_b levée"), resultats.join(" | "));
+});
+
+test("activer avec base_vide sans personne nommée (X-Megga-Qui) : 400, rien ne change, le refus au journal", async () => {
+  const o = atelier({ secrets: { STRIPE_CLE: "sk_essai", DATABASE_URL_NEON: NEON } });
+  for (const entetes of [{}, { "x-megga-qui": "" }, { "x-megga-qui": "pas valide !" }]) {
+    const r = await recevoir(new Request("https://porte/admin/atelier/base/activer", { method: "POST", headers: { authorization: "Bearer admin", ...entetes }, body: JSON.stringify({ base_vide: true }) }), envAtelier(o));
+    assert.equal(r.status, 400, JSON.stringify(entetes));
+    assert.match((await r.json()).erreur, /X-Megga-Qui/);
+  }
+  assert.equal(await o.a.recopie().active(), false);
+  assert.deepEqual(o.stock.m.get("secrets"), { STRIPE_CLE: "sk_essai", DATABASE_URL_NEON: NEON });
+  assert.equal((await o.a.base()).audit.at(-1).resultat, "refusé : base_vide sans X-Megga-Qui");
+});
+
+test("l'atelier hors de l'option B : une activation pendant la suppression des lignées garde son alarme immédiate", async () => {
+  const n = horsOptionBAvecLignee();
+  n.a.purgerLignees = async () => {
+    await n.a.activerOptionB("julien");
+  };
+  await n.a.alarm();
+  assert.ok(n.alarme() <= Date.now(), "l'alarme de l'activation, pas la passe d'une heure");
 });
 
 test("hors de l'option B, l'atelier ne se tait pas : une requête ou une alarme lève l'alerte à acquitter", async () => {

@@ -315,8 +315,8 @@ test("Neon retiré : aucun secret ne se range dans l'objet de la console, une ad
 function workerAvec(o, env = {}) {
   return { ADMIN_TOKEN: ADMIN, EXPORTS_EU: o.env.EXPORTS_EU, CONSOLE: { jurisdiction: (j) => ({ getByName: (nom) => (assert.deepEqual([j, nom], ["eu", "console"]), o) }) }, ...env };
 }
-const admin = (chemin, { methode = "GET", corps, jeton = ADMIN } = {}) =>
-  new Request(`https://console.megga.ai/admin/console${chemin}`, { method: methode, headers: { authorization: `Bearer ${jeton}` }, ...(corps === undefined ? {} : { body: JSON.stringify(corps) }) });
+const admin = (chemin, { methode = "GET", corps, jeton = ADMIN, qui } = {}) =>
+  new Request(`https://console.megga.ai/admin/console${chemin}`, { method: methode, headers: { authorization: `Bearer ${jeton}`, ...(qui === undefined ? {} : { "x-megga-qui": qui }) }, ...(corps === undefined ? {} : { body: JSON.stringify(corps) }) });
 
 test("l'administration : un jeton à part, l'état de la base, le gel, le dégel, les refus nommés, la version de l'objet", async () => {
   const { o, journal } = objet();
@@ -431,7 +431,7 @@ test("activer : une console neuve naît sur l'option B, par le jeton de ce Worke
   assert.equal(await o.recopie().active(), false);
   const r = await muet(() => Worker.fetch(admin("/base/activer", { methode: "POST" }), env));
   assert.equal(r.r.status, 200);
-  assert.deepEqual(await r.r.json(), { active: true, deja: false, base_vide: false });
+  assert.deepEqual(await r.r.json(), { active: true, deja: false, base_vide: false, neon_effacees: [] });
   assert.equal(await o.recopie().active(), true);
   assert.ok((await o.ctx.storage.getAlarm()) <= Date.now(), "l'alarme tout de suite : la console n'attend pas une visite");
   assert.deepEqual((await o.base()).audit.map((a) => [a.action, a.resultat]), [["activer", "activée"]]);
@@ -440,7 +440,7 @@ test("activer : une console neuve naît sur l'option B, par le jeton de ce Worke
   assert.equal(journal.starts[0].env.DATABASE_URL, "sqlite:////data/base.db");
   // Déjà active : rien ne redémarre.
   const deja = await muet(() => Worker.fetch(admin("/base/activer", { methode: "POST" }), env));
-  assert.deepEqual(await deja.r.json(), { active: true, deja: true });
+  assert.deepEqual(await deja.r.json(), { active: true, deja: true, neon_effacees: [] });
   assert.equal(await o.ctx.storage.get("a_redemarrer"), undefined);
 });
 
@@ -463,9 +463,9 @@ test("activer : refusée sous le gel, et avec une adresse Neon gardée sans base
   assert.equal(await o.recopie().active(), false);
   assert.match((await o.base()).audit.at(-1).resultat, /^refusé : /);
   // base_vide : une personne confirme qu'elle part d'une base vide ; l'adresse de l'objet retirée, le journal le dit.
-  const oui = await muet(() => Worker.fetch(admin("/base/activer", { methode: "POST", corps: { base_vide: true } }), env));
+  const oui = await muet(() => Worker.fetch(admin("/base/activer", { methode: "POST", corps: { base_vide: true }, qui: "julien" }), env));
   assert.equal(oui.r.status, 200);
-  assert.deepEqual(await oui.r.json(), { active: true, deja: false, base_vide: true });
+  assert.deepEqual(await oui.r.json(), { active: true, deja: false, base_vide: true, neon_effacees: ["DATABASE_URL_NEON"] });
   assert.deepEqual(await o.ctx.storage.get("secrets"), {});
   const audit = (await o.base()).audit.map((a) => a.resultat);
   assert.ok(audit.some((x) => /^activée sur une base vide, confirmée \(écartées : DATABASE_URL_NEON, CONSOLE_BASE_URL\)$/.test(x)), audit.join(" | "));
@@ -473,9 +473,40 @@ test("activer : refusée sous le gel, et avec une adresse Neon gardée sans base
   // Seul true confirme : « oui », 1 ou une chaîne ne valent rien.
   const autre = objet({ optionB: false, secrets: { DATABASE_URL: NEON } });
   for (const base_vide of ["oui", 1, "true"]) {
-    assert.equal((await muet(() => Worker.fetch(admin("/base/activer", { methode: "POST", corps: { base_vide } }), workerAvec(autre.o)))).r.status, 409, String(base_vide));
+    assert.equal((await muet(() => Worker.fetch(admin("/base/activer", { methode: "POST", corps: { base_vide }, qui: "julien" }), workerAvec(autre.o)))).r.status, 409, String(base_vide));
   }
   assert.equal(await autre.o.recopie().active(), false);
+});
+
+test("activer avec base_vide sans personne nommée (X-Megga-Qui) : 400, rien ne change, le refus au journal", async () => {
+  const { o } = objet({ optionB: false, secrets: { DATABASE_URL_NEON: NEON } });
+  const env = workerAvec(o);
+  for (const qui of [undefined, "", "pas valide !"]) {
+    const r = await muet(() => Worker.fetch(admin("/base/activer", { methode: "POST", corps: { base_vide: true }, qui }), env));
+    assert.equal(r.r.status, 400, String(qui));
+    assert.match((await r.r.json()).erreur, /X-Megga-Qui/);
+  }
+  assert.equal(await o.recopie().active(), false);
+  assert.deepEqual(await o.ctx.storage.get("secrets"), { DATABASE_URL_NEON: NEON });
+  assert.equal((await o.base()).audit.at(-1).resultat, "refusé : base_vide sans X-Megga-Qui");
+});
+
+test("activer la console lève l'alerte hors de l'option B encore ouverte, au journal ; déjà active, de même, avec les adresses effacées", async () => {
+  const { o } = objet({ optionB: false });
+  const env = workerAvec(o);
+  await muet(() => o.fetch(new Request("https://console.megga.ai/")));
+  const ouvertes = async () => ((await o.ctx.storage.get("alertes")) ?? []).filter((a) => a.quoi === "hors_option_b" && !a.resolue);
+  assert.equal((await ouvertes()).length, 1);
+  await muet(() => Worker.fetch(admin("/base/activer", { methode: "POST" }), env));
+  assert.equal((await ouvertes()).length, 0, "levée par l'activation");
+  assert.equal((await o.base()).audit.at(-1).resultat, "activée, alerte hors_option_b levée");
+  // Déjà active : l'alerte d'une visite restée en vol levée aussi, et l'adresse Neon effacée nommée dans la réponse.
+  await o.alerterHorsOptionB();
+  await o.ctx.storage.put("secrets", { DATABASE_URL_NEON: NEON });
+  const deja = await muet(() => Worker.fetch(admin("/base/activer", { methode: "POST" }), env));
+  assert.deepEqual(await deja.r.json(), { active: true, deja: true, neon_effacees: ["DATABASE_URL_NEON"] });
+  assert.equal((await ouvertes()).length, 0);
+  assert.equal((await o.base()).audit.at(-1).resultat, "déjà active, alerte hors_option_b levée");
 });
 
 test("hors de l'option B, une visite ou une alarme lève l'alerte à acquitter : la console ne se tait pas", async () => {

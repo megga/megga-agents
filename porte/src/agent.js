@@ -320,12 +320,13 @@ export class Conteneur extends DurableObject {
     return { gel, arret };
   }
 
-  /** Les alertes de la base, acquittées par une personne (route d'administration). */
-  async acquitter() {
+  /** Les alertes de la base, acquittées par une personne (route d'administration) ; `quoi` : celles de ce genre seulement. */
+  async acquitter(quoi = null) {
     const alertes = (await this.ctx.storage.get("alertes")) ?? [];
     const maintenant = Date.now();
-    await this.ctx.storage.put("alertes", alertes.map((a) => (a.resolue ? a : { ...a, resolue: maintenant, acquittee: true })));
-    return { acquittees: alertes.filter((a) => !a.resolue).length };
+    const visee = (a) => !a.resolue && (quoi === null || a.quoi === quoi);
+    await this.ctx.storage.put("alertes", alertes.map((a) => (visee(a) ? { ...a, resolue: maintenant, acquittee: true } : a)));
+    return { acquittees: alertes.filter(visee).length };
   }
 
   /** Une restauration lancée ou à lancer (étape « service ») : la cellule doit rester gelée jusqu'à sa fin. */
@@ -644,7 +645,7 @@ export class Conteneur extends DurableObject {
    * DATABASE_URL restée), et les empreintes de la migration : effacées de son stockage sur l'option B (plan, 6.6, étape 4),
    * au démarrage de son service, à l'activation et à chaque alarme d'une cellule active (une cellule qui ne redémarre pas
    * est purgée aussi), l'audit une seule fois. La cellule est sur l'option B : rien de sa base n'est perdu. Rien n'est
-   * écrit quand il n'y a rien à effacer.
+   * écrit quand il n'y a rien à effacer. Rend les noms des adresses effacées.
    */
   async oublierNeon() {
     const secrets = (await this.ctx.storage.get("secrets")) ?? {};
@@ -654,6 +655,7 @@ export class Conteneur extends DurableObject {
       await this.auditer("oublier Neon", `retirés du stockage : ${vues.join(", ")}`).catch(() => {});
     }
     for (const k of CLES_DE_LA_MIGRATION) if ((await this.ctx.storage.get(k)) !== undefined) await this.ctx.storage.delete(k);
+    return vues;
   }
 
   /** Les noms des adresses Neon que la cellule garde (jamais leurs valeurs) : celles de son stockage. */
@@ -663,13 +665,11 @@ export class Conteneur extends DurableObject {
   }
 
   /**
-   * L'alerte d'une cellule hors de l'option B qui reçoit une requête ou une alarme (HORS_OPTION_B), à acquitter. Son texte
-   * ne change pas d'un passage à l'autre : elle compte ses passages (noterAlerte), elle ne se multiplie pas. `gardes` : des
-   * webhooks attendent, perdus 24 heures après leur arrivée.
+   * L'alerte d'une cellule hors de l'option B qui reçoit une requête ou une alarme (HORS_OPTION_B), à acquitter, levée par
+   * l'activation. Un seul texte, fixe : elle compte ses passages (noterAlerte), elle ne se multiplie pas.
    */
-  async alerterHorsOptionB(gardes = false) {
-    const suite = gardes ? ", des webhooks gardés perdus 24 heures après leur arrivée" : "";
-    await this.noterAlerte(HORS_OPTION_B, `hors de l'option B : aucune base où tourner${suite} ; l'activer (POST …/base/activer)`);
+  async alerterHorsOptionB() {
+    await this.noterAlerte(HORS_OPTION_B, "hors de l'option B : aucune base où tourner ; l'activer (POST …/base/activer)");
   }
 
   /**
@@ -684,9 +684,10 @@ export class Conteneur extends DurableObject {
     if (await this.gel()) throw new Error("cellule gelée : la dégeler d'abord");
     const r = this.recopie();
     if (await r.active()) {
-      await this.oublierNeon();
-      await this.auditer("activer", "déjà active", { qui, detail: { deja: true } });
-      return { active: true, deja: true };
+      const effacees = await this.oublierNeon();
+      const { acquittees } = await this.acquitter(HORS_OPTION_B);
+      await this.auditer("activer", `déjà active${acquittees ? `, alerte ${HORS_OPTION_B} levée` : ""}`, { qui, detail: { deja: true, alertes_levees: acquittees } });
+      return { active: true, deja: true, neon_effacees: effacees };
     }
     const neon = await this.adressesNeonGardees();
     if (neon.length && base_vide !== true) {
@@ -696,11 +697,13 @@ export class Conteneur extends DurableObject {
     await r.activer(true);
     const exports = (await this.ctx.storage.get("exports")) ?? {};
     await this.ctx.storage.put("exports", { ...exports, depuis: exports.depuis ?? Date.now() });
-    await this.oublierNeon();
+    const effacees = await this.oublierNeon();
+    const { acquittees } = await this.acquitter(HORS_OPTION_B);
     if (!(await this.redemarrer())) await this.ctx.storage.setAlarm(Date.now());
-    await this.auditer("activer", neon.length ? `activée sur une base vide, confirmée (écartées : ${neon.join(", ")})` : "activée",
-      { qui, detail: { deja: false, base_vide: neon.length > 0 } });
-    return { active: true, deja: false, base_vide: neon.length > 0 };
+    const levee = acquittees ? `, alerte ${HORS_OPTION_B} levée` : "";
+    await this.auditer("activer", neon.length ? `activée sur une base vide, confirmée (écartées : ${neon.join(", ")})${levee}` : `activée${levee}`,
+      { qui, detail: { deja: false, base_vide: neon.length > 0, alertes_levees: acquittees } });
+    return { active: true, deja: false, base_vide: neon.length > 0, neon_effacees: effacees };
   }
 
   /** L'incarnation de l'annuaire (les clients), ou undefined (l'atelier n'y est pas). */
@@ -1594,14 +1597,15 @@ class AgentClient extends Conteneur {
       await this.ctx.storage.setAlarm(Date.now() + VEILLE_MS);
       return;
     }
-    // Hors de l'option B, aucun service ne tourne (Neon est retiré) : une alerte à acquitter, qui dit si des webhooks sont
-    // gardés (activerOptionB les fait rejouer tout de suite). L'alarme supprime aussi, à la fin de la fenêtre, les lignées
-    // abandonnées qu'une copie ratée ou un retour arrière ont laissées, une fois par heure.
+    // Hors de l'option B, aucun service ne tourne (Neon est retiré) : une alerte à acquitter (activerOptionB fait rejouer
+    // les webhooks gardés tout de suite). L'alarme supprime aussi, à la fin de la fenêtre, les lignées abandonnées qu'une
+    // copie ratée ou un retour arrière ont laissées, une fois par heure ; une activation pendant la suppression garde son
+    // alarme immédiate.
     if (!(await this.recopie().active())) {
-      await this.alerterHorsOptionB((await this.webhooksGardes().catch(() => 0)) > 0);
+      await this.alerterHorsOptionB();
       if ((await this.recopie().charger()).abandonnees?.length) {
         await this.purgerLignees().catch(() => null);
-        await this.ctx.storage.setAlarm(Date.now() + PASSE_LIGNEES_MS);
+        if (!(await this.recopie().active())) await this.ctx.storage.setAlarm(Date.now() + PASSE_LIGNEES_MS);
       }
       return;
     }
@@ -1909,10 +1913,11 @@ export class Atelier extends Conteneur {
       await this.ctx.storage.setAlarm(Date.now() + VEILLE_MS);
     } else {
       await this.alerterHorsOptionB();
-      // Une lignée abandonnée attend sa suppression (192 heures) : une passe par heure suffit (relecture).
+      // Une lignée abandonnée attend sa suppression (192 heures) : une passe par heure suffit (relecture). Une activation
+      // pendant la suppression garde son alarme immédiate.
       if ((await r.charger()).abandonnees?.length) {
         await this.purgerLignees().catch(() => null);
-        await this.ctx.storage.setAlarm(Date.now() + PASSE_LIGNEES_MS);
+        if (!(await r.active())) await this.ctx.storage.setAlarm(Date.now() + PASSE_LIGNEES_MS);
       }
     }
     // Une restauration demandée pendant ce passage : elle n'attend pas la veille.
