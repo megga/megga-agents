@@ -204,9 +204,10 @@ const ACTIONS_AU_PLANCHER = new Set(["odoo_call_method", "odoo_create_record", "
 /**
  * Les modèles au plancher, pour toute création, mise à jour ou méthode (choix de Julien du 13.12.2026) : la comptabilité, les
  * commandes de vente et d'achat, les transferts et les mouvements de stock, avec leurs lignes et leurs assistants, et les
- * comptes bancaires des contacts (choix de Julien du 14.12.2026). Une entrée finie par « * » vaut un préfixe.
+ * comptes bancaires des contacts, le point de vente (ventes en caisse, paiements, sessions) et la valorisation du stock (choix
+ * de Julien du 14.12.2026). Une entrée finie par « * » vaut un préfixe.
  */
-const MODELES_AU_PLANCHER = ["account.*", "sale.order*", "purchase.order*", "stock.picking*", "stock.move*", "stock.return.picking*", "res.partner.bank*"];
+const MODELES_AU_PLANCHER = ["account.*", "sale.order*", "purchase.order*", "stock.picking*", "stock.move*", "stock.return.picking*", "res.partner.bank*", "pos.*", "stock.valuation.layer*"];
 /**
  * Les modèles qu'un préfixe de MODELES_AU_PLANCHER couvre et qui en sortent : les feuilles de temps (les lignes
  * analytiques), saisies au quotidien sans pièce ni argent (choix de Julien du 14.12.2026). Leurs méthodes restent au
