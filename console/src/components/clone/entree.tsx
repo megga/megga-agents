@@ -25,13 +25,15 @@ import verificationZephi from "./mascottes/verification-zephi.webp";
 
 export type Scene = "connexion" | "code" | "oubli" | "creation" | "presque" | "verification" | "securite" | "succes";
 
-type Haut = { image: StaticImageData; largeur: number; haut: number; droite: number; marge: number };
+/** Les mesures propres d'une planche du téléphone, quand elle ne prend pas 62 % de l'ordinateur (T-Creation) ; `bas` est le bas de page. */
+type Tel = { largeur: number; haut: number; droite: number; marge: number; bas: number };
+type Haut = { image: StaticImageData; largeur: number; haut: number; droite: number; marge: number; tel?: Tel };
 /** Les mesures de la toile (ordinateur) : la mascotte sur la carte, et le compagnon à gauche. */
 const SCENES: Record<Scene, { haut?: Haut; compagnon?: { image: StaticImageData; largeur: number } }> = {
   connexion: { haut: { image: connexionNilo, largeur: 200, haut: -165, droite: 12, marge: 150 }, compagnon: { image: connexionBrio, largeur: 270 } },
   code: { haut: { image: codeMimo, largeur: 270, haut: -226, droite: 6, marge: 250 }, compagnon: { image: codeLumo, largeur: 270 } },
   oubli: { haut: { image: oubliKumo, largeur: 300, haut: -197, droite: 0, marge: 250 }, compagnon: { image: oubliBrio, largeur: 300 } },
-  creation: { haut: { image: creationLumo, largeur: 170, haut: -213, droite: 22, marge: 160 } },
+  creation: { haut: { image: creationLumo, largeur: 170, haut: -213, droite: 22, marge: 160, tel: { largeur: 112, haut: -140, droite: 26, marge: 156, bas: 64 } } },
   presque: {},
   verification: { haut: { image: verificationZephi, largeur: 330, haut: -186, droite: -36, marge: 250 }, compagnon: { image: verificationOuma, largeur: 290 } },
   securite: { haut: { image: securiteLumo, largeur: 250, haut: -216, droite: 8, marge: 250 }, compagnon: { image: securiteNilo, largeur: 245 } },
@@ -55,9 +57,11 @@ export function EntreeClone({ scene, titre, titreCentre = false, bas, serre = fa
 }) {
   const s = SCENES[scene];
   const h = s.haut;
+  const t = h?.tel;
   const mesures = {
     "--marge": `${h?.marge ?? 0}px`,
-    "--marge-tel": `${Math.round((h?.marge ?? 0) * TEL)}px`,
+    "--marge-tel": `${t?.marge ?? Math.round((h?.marge ?? 0) * TEL)}px`,
+    "--bas-tel": `${t?.bas ?? 48}px`,
   } as React.CSSProperties;
   return (
     <div className={`entree-clone ${poppins.variable} relative flex min-h-dvh flex-col overflow-x-clip bg-bg text-ink`} style={mesures}>
@@ -65,7 +69,7 @@ export function EntreeClone({ scene, titre, titreCentre = false, bas, serre = fa
       <header className="flex h-[88px] flex-none items-center px-10 max-[700px]:h-[78px] max-[700px]:px-6">
         <LogoMegga className="h-[26px] w-auto text-ink max-[700px]:h-[22px]" />
       </header>
-      <main className="flex flex-1 flex-col px-4 pt-6 pb-12">
+      <main className="flex flex-1 flex-col px-4 pt-6 pb-12 max-[700px]:pb-(--bas-tel)">
         <div className="m-auto w-full max-w-[440px]">
           <div className="relative mt-(--marge) max-[700px]:mt-(--marge-tel)">
             {h && (
@@ -76,8 +80,8 @@ export function EntreeClone({ scene, titre, titreCentre = false, bas, serre = fa
                 aria-hidden
                 width={h.largeur}
                 height={Math.round((h.largeur * h.image.height) / h.image.width)}
-                style={{ "--l": `${h.largeur}px`, "--t": `${h.haut}px`, "--d": `${h.droite}px`, "--lt": `${Math.round(h.largeur * TEL)}px`, "--tt": `${Math.round(h.haut * TEL)}px` } as React.CSSProperties}
-                className="pointer-events-none absolute top-(--t) right-(--d) z-[2] h-auto w-(--l) select-none max-[700px]:top-(--tt) max-[700px]:right-2 max-[700px]:w-(--lt)"
+                style={{ "--l": `${h.largeur}px`, "--t": `${h.haut}px`, "--d": `${h.droite}px`, "--lt": `${t?.largeur ?? Math.round(h.largeur * TEL)}px`, "--tt": `${t?.haut ?? Math.round(h.haut * TEL)}px`, "--dt": `${t?.droite ?? 8}px` } as React.CSSProperties}
+                className="pointer-events-none absolute top-(--t) right-(--d) z-[2] h-auto w-(--l) select-none max-[700px]:top-(--tt) max-[700px]:right-(--dt) max-[700px]:w-(--lt)"
               />
             )}
             <div className={`relative z-[1] flex flex-col rounded-[16px] bg-eleve ${serre ? "gap-3.5 p-9 max-[480px]:p-7" : "gap-5 px-10 pt-11 pb-9 max-[480px]:px-7 max-[480px]:pt-9 max-[480px]:pb-7"}`}>
