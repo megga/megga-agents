@@ -18,6 +18,7 @@ import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { cellulesJointes } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
+import { litUneTableCommeW13, verifierChacun, verifierOrdre } from "./invariants";
 import { commeLInstance } from "./coupe-comme-instance";
 
 type Json = Record<string, any>;
@@ -515,7 +516,8 @@ describe("le rapport d'une table", () => {
 
 describe("le workflow de W13 : relu au chargement", () => {
   it("en dernier, recopié sous ses spécialistes, une seule lecture en premier, pour le titulaire seul", () => {
-    expect((PARTAGES_PAR_FAMILLE.tableurs_bases as Json[]).map((y) => y.nom).indexOf(NOM)).toBe(1);
+    // S3 : juste après l'ajout d'une ligne (W12) ; d'autres peuvent suivre.
+    expect(() => verifierOrdre((PARTAGES_PAR_FAMILLE.tableurs_bases as Json[]).map((y) => y.nom), ["ajouter-ligne", NOM], { suivis: true })).not.toThrow();
     const x = partage(NOM);
     expect(x.specialistes).toEqual(LECTEURS);
     expect(x.workflow.metadata).toEqual({ version: 1, source: "MEGGA", parLeTitulaire: true });
@@ -531,8 +533,10 @@ describe("le workflow de W13 : relu au chargement", () => {
       expect(reserveAuTitulaire(g), g.id).toBe(true);
       expect(toutesLesEtapes(g).some((e) => e.type === "agent" && e.arret), g.id).toBe(false);
     }
-    // Aucun autre workflow livré ne lit une table, sauf les échéances d'une table (W14).
-    expect((PARTAGES as Json[]).filter((y) => JSON.stringify(y.workflow.graph).includes("geste_tableurs_bases__lire_table")).map((y) => y.nom)).toEqual([NOM, "echeances-table"]);
+    // Un autre workflow livré peut lire une table (les échéances d'une table, W14) : S3, chacun est au titulaire seul et la lit
+    // en premier (test/invariants.ts, litUneTableCommeW13).
+    expect((PARTAGES as Json[]).filter((y) => JSON.stringify(y.workflow.graph).includes("geste_tableurs_bases__lire_table")).map((y) => y.nom)[0]).toBe(NOM);
+    expect(() => verifierChacun(WORKFLOWS.values(), "lecture d'une table comme W13", litUneTableCommeW13)).not.toThrow();
     // La consigne, en anglais, dit ce que la synthèse ne voit pas, sans nom de fichier ni domaine.
     const w = JSON.stringify(x.workflow.graph);
     expect(w).toContain("no attachments, people, linked records or lists");

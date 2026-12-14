@@ -7,13 +7,12 @@
 // variables du shell, comme il le fait d'un fichier .env). Toujours `-c` : sans lui, wrangler vise wrangler.jsonc, la production.
 // Sur un Mac, l'image se construit par une copie de ce fichier qui nomme un Dockerfile d'essai (l'étage de construction en
 // arm64 natif ; phase-6-lot-7.md, section 5). Aucune donnée réelle : des comptes
-// fabriqués ; pour la migration et le retour, une base fabriquée sur une branche Neon d'essai, jamais une base de production.
+// fabriqués, jamais une base de production.
 // Sans APP_URL, une seule adresse (src/lib/hotes.ts) ; sans COURRIEL_EXPEDITEUR, aucun e-mail ne part.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "megga-console-banc",
-  // L'entrée du banc : le Worker de la console tel quel, plus les routes « activer » et « repartir-sur-neon » (src/banc.js),
-  // jamais en production.
+  // L'entrée du banc : le Worker de la console tel quel (src/banc.js), sous un « main » à part de la production.
   "main": "src/banc.js",
   "compatibility_date": "2026-11-01",
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },

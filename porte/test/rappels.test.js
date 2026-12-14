@@ -5,7 +5,7 @@ import { AgentEurope, jetonInterne } from "../src/agent.js";
 // Un faux objet : stockage avec alarme, conteneur qui répond aux routes internes.
 function objet(reponse = { prochain: null }) {
   const journal = [];
-  const stock = new Map();
+  const stock = new Map([["recopie", { active: true }]]); // une cellule sur l'option B (Neon est retiré)
   let alarme = null;
   const ctx = {
     id: { name: "essai" },

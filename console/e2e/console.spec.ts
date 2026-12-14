@@ -21,7 +21,7 @@ test("de l'inscription à la première réponse d'un agent", async ({ page }) =>
   await page.getByRole("button", { name: "Créer un compte" }).click();
   await page.getByLabel("Nom de votre entreprise").fill(COMPTE_ESSAI.entreprise);
   await page.getByLabel("E-mail").fill(COMPTE_ESSAI.courriel);
-  await page.getByLabel("Mot de passe").fill(COMPTE_ESSAI.motDePasse);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(COMPTE_ESSAI.motDePasse);
   await page.getByRole("button", { name: "Créer mon compte" }).click();
   await expect(page).toHaveURL(/\/$/);
 
@@ -91,10 +91,10 @@ test("de l'inscription à la première réponse d'un agent", async ({ page }) =>
   await page.getByRole("dialog").getByRole("button", { name: "Se déconnecter", exact: true }).click(); // chaque geste se confirme
   await expect(page).toHaveURL(/\/connexion$/);
   await page.getByLabel("E-mail").fill(COMPTE_ESSAI.courriel);
-  await page.getByLabel("Mot de passe").fill("pas-le-bon-mot");
+  await page.getByLabel("Mot de passe", { exact: true }).fill("pas-le-bon-mot");
   await page.getByRole("button", { name: "Se connecter", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "E-mail" })).toHaveText("E-mail ou mot de passe incorrect.");
-  await page.getByLabel("Mot de passe").fill(COMPTE_ESSAI.motDePasse);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(COMPTE_ESSAI.motDePasse);
   await page.getByRole("button", { name: "Se connecter", exact: true }).click();
   await expect(page.getByRole("navigation", { name: "Vos agents" }).getByText("Léa", { exact: true })).toBeVisible();
   expect(ailleurs).toEqual([]);
@@ -103,7 +103,7 @@ test("de l'inscription à la première réponse d'un agent", async ({ page }) =>
 test("sur téléphone, un agent épinglé reste dans la liste", async ({ page }) => {
   await page.goto("/connexion");
   await page.getByLabel("E-mail").fill(COMPTE_ESSAI.courriel);
-  await page.getByLabel("Mot de passe").fill(COMPTE_ESSAI.motDePasse);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(COMPTE_ESSAI.motDePasse);
   await page.getByRole("button", { name: "Se connecter", exact: true }).click();
   const rail = page.getByRole("navigation", { name: "Vos agents" });
   await expect(rail.getByRole("button", { name: /Léa/ })).toHaveCount(1);

@@ -42,7 +42,6 @@ async function conteneur(t, { etat = BON, env = {}, argv, reponses = {} } = {}) 
     "/_effacements": { corps: { cle: null, entrees: [] } },
     "/_bail": { corps: { valide: true } },
     "/_restauration": { corps: { ok: true } },
-    "/_migration": { corps: { ok: true } },
     ...reponses,
   });
   const port = await portLibre();
@@ -75,7 +74,7 @@ it("sans MEGGA_RECOPIE, la console par console.mjs : le même processus, le mêm
   const fin = await p.fini;
   assert.equal(fin.code, 7, p.journal());
   const vu = JSON.parse(p.journal().trim().split("\n").at(-1));
-  // console.mjs d'abord (ses routes internes, sur Neon aussi), puis la console, importée dans le même processus.
+  // console.mjs d'abord (ses routes internes, hors de l'option B aussi), puis la console, importée dans le même processus.
   assert.deepEqual(vu, { pid: p.pid, argv: [join(AMORCE, "..", "console.mjs"), serveur], marque: "gardée" });
 });
 
@@ -190,10 +189,9 @@ process.exitCode = await principal();`,
   assert.match(c.p.journal(), /SIGTERM avant le service/);
 });
 
-// Les services à part : le point d'accroche (les services eux-mêmes sont aux lots 3, 5 et 6).
-describe("les services « restauration » et « migration »", () => {
+// Les services à part : le point d'accroche (le service lui-même est aux lots 3 et 5). La migration est retirée avec Neon.
+describe("le service « restauration »", () => {
   const RESTAURATION = { ...BON, service: "restauration", lignee: 2, source: 1, temoin_source: 5, restauration: { quand: "2026-11-28T10:00:00Z", export: null, proprietaire: "console" } };
-  const MIGRATION = { ...BON, service: "migration", lignee: 2, migration: { id: "0123456789abcdef", etape: "copie", proprietaire: "console" } };
   const NEON = "postgresql://role:secret@ep-essai.example.invalid/essai";
   // Une fausse commande de service : elle lit l'état sur son entrée, note ce qu'elle a reçu, attend un SIGTERM si demandé.
   const SERVICE = (sortie) => `
@@ -209,7 +207,6 @@ if (process.env.ESSAI_ATTENDRE) {
 
   for (const [service, etat, compteRendu] of [
     ["restauration", RESTAURATION, "/_restauration"],
-    ["migration", MIGRATION, "/_migration"],
   ]) {
     it(`« ${service} » absent de l'image : le refus est rendu à l'objet, le conteneur sort en échec`, async (t) => {
       const c = await conteneur(t, { etat });
@@ -217,7 +214,7 @@ if (process.env.ESSAI_ATTENDRE) {
       const rapport = c.reserve.vus.find((v) => v.chemin === compteRendu);
       assert.ok(rapport, "aucun compte rendu");
       assert.equal(rapport.entetes["x-megga-secret"], SECRET);
-      assert.deepEqual(JSON.parse(rapport.corps), { ok: false, ...(service === "migration" ? { etape: "copie" } : {}), raison: `service « ${service} » absent de cette image` });
+      assert.deepEqual(JSON.parse(rapport.corps), { ok: false, raison: `service « ${service} » absent de cette image` });
       assert.deepEqual(c.lancements(), [], "ni restauration ni Litestream");
     });
   }
@@ -226,7 +223,6 @@ if (process.env.ESSAI_ATTENDRE) {
     for (const [service, etat, code] of [
       ["restauration", RESTAURATION, 0],
       ["restauration", RESTAURATION, 5],
-      ["migration", MIGRATION, 0],
     ]) {
       const d = dossierEssai(t);
       const sortie = join(d, "vu.json");
@@ -237,7 +233,8 @@ if (process.env.ESSAI_ATTENDRE) {
       assert.equal(fin.code, code, c.p.journal());
       assert.deepEqual(c.lancements(), [], "le service mène lui-même Litestream");
       const vu = JSON.parse(readFileSync(sortie, "utf8"));
-      assert.deepEqual(vu, { args: [join(c.donnees, "base.db")], service, secret: true, neon: service === "migration", console_base: join(c.donnees, "base.db"), signaux: 0 });
+      // Une adresse Neon restée dans l'environnement ne passe jamais au service (Neon est retiré).
+      assert.deepEqual(vu, { args: [join(c.donnees, "base.db")], service, secret: true, neon: false, console_base: join(c.donnees, "base.db"), signaux: 0 });
     }
   });
 

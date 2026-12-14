@@ -28,6 +28,7 @@ export const T = {
   // Microsoft ou Apple sur une adresse qui a déjà un compte (décision de Julien du 29.11.2026) : la phrase de la toile, au signe près (Connexion, A bis)
   adresseDejaInscrite: "Cette adresse a déjà un compte.",
   avecCle: "Se connecter avec une clé d'accès", // nouveau
+  afficherMotDePasse: "Afficher le mot de passe", // l'œil des champs de mot de passe (toile, .oeil), au signe près
   erreurCle: "Clé d'accès refusée.", // nouveau
   preuveAttendue: "Confirmez d'abord votre identité, avec votre clé d'accès ou votre code.", // nouveau
   inscriptionSurInvitation: "Un compte se crée depuis un lien d'invitation.", // nouveau

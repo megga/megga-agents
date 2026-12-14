@@ -38,7 +38,8 @@ export class RefusAnnuaire extends Error {
  */
 export async function inscrire(db, id, { version, config } = {}) {
   if (!ID.test(String(id))) throw new RefusAnnuaire(400, "identifiant");
-  // megga, atelier, console et neon nomment les autres propriétaires de bases (plan de la base chez Cloudflare, 5.2).
+  // megga, atelier et console nomment les autres propriétaires de bases (plan de la base chez Cloudflare, 5.2) ; neon,
+  // le dossier des exports finaux de Neon (retiré le 14.12.2026 ; plan, 6.6).
   if (identifiantReserve(id)) throw new RefusAnnuaire(400, "identifiant réservé");
   if (!config || typeof config !== "object" || Array.isArray(config)) throw new RefusAnnuaire(400, "configuration : un objet");
   if (config.id !== id) throw new RefusAnnuaire(400, "configuration d'un autre client");
@@ -62,8 +63,8 @@ export async function inscrire(db, id, { version, config } = {}) {
 }
 
 /**
- * L'incarnation de la cellule d'un client (migrations/0005_incarnation.sql), lue au démarrage d'une cellule passée à
- * l'option B seulement : une cellule sur Neon ne lit jamais cette colonne. Rend la valeur, ou null.
+ * L'incarnation de la cellule d'un client (migrations/0005_incarnation.sql), lue au démarrage de la cellule sur l'option
+ * B. Rend la valeur, ou null.
  */
 export async function incarnationDe(db, id) {
   if (!ID.test(String(id ?? ""))) throw new Error("identifiant");

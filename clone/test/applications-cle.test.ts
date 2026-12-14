@@ -14,7 +14,7 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { actionPermise, adresseSure, APPLICATIONS_CLE, applicationCle, champsExclusDe, cleNormalisee, cleValide, descriptionDe, hotesDeLaCle, modelePermis, relusDe, type ApplicationsRpc } from "../commun/applications";
-import { argumentsSurs, champRefuse, champsDemandesSurs, champSecret, domaineSur, methodeSure, optionsSures, sansChampsSecrets, triSur, valeursSansSecret } from "../commun/odoo";
+import { argumentsSurs, champRefuse, champsDemandesSurs, champSecret, domaineSur, ecritureLibreOdoo, methodeSure, optionsSures, sansChampsSecrets, triSur, valeursSansSecret, type OperationOdoo } from "../commun/odoo";
 import { champsControles, descriptionControlee, ECRITURES_CONTROLEES } from "../commun/ecritures";
 import { IDENTIFIANTS_HORS_CHEMIN, outils as outilsDuMoteur } from "../applications/src/moteur";
 import { champsLus, PROFONDEUR_VALEURS, SAUTS_LIES } from "../applications/src/valeurs";
@@ -2006,6 +2006,53 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
         expect(await odoo(action, { model, ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(values) }), `${model} ${action}`).toMatchObject({ erreur: false });
         expect(await ecritures()).toEqual([`${model} ${action === "odoo_create_record" ? "create" : "write"}`]);
       }
+  });
+
+  it("une écriture que la liste fermée dit sans preuve : relue avec elle par le Worker, au bout d'un champ lié compris ; un écart avec Odoo est refusé, rien ne part ; au plancher, la même valeur passe les contrôles d'avant", async () => {
+    const action = (op: string) => (op === "creation" ? "odoo_create_record" : "odoo_update_records");
+    // Les écritures courantes : relues avec les champs d'Odoo, elles partent ; une variante écrit le prix de son modèle par un
+    // champ lié.
+    const libres: [string, string, Json][] = [
+      ["creation", "res.partner", { name: "Ada", country_id: 43, category_id: [[0, 0, { name: "Salon", color: 2 }], [4, 1]] }],
+      ["miseAJour", "res.partner", { function: "Directrice", category_id: [[1, 3, { name: "Salon 2027" }], [3, 1]] }],
+      ["creation", "crm.lead", { name: "Piste", email_from: "ada@exemple.ch", tag_ids: [[0, 0, { name: "Salon" }]] }],
+      ["creation", "product.product", { name: "Bureau", list_price: 130 }],
+      ["creation", "account.analytic.line", { name: "Réunion", unit_amount: 1, project_id: 3, task_id: 8 }],
+    ];
+    for (const [op, model, values] of libres) {
+      expect(ecritureLibreOdoo(model, values, op as OperationOdoo), `${model} ${JSON.stringify(values)}`).toBe(true);
+      await viderJournal();
+      expect(await odoo(action(op), { model, ids: op === "miseAJour" ? [1] : undefined, values: JSON.stringify(values) }), `${model} ${JSON.stringify(values)}`).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual([`${model} ${op === "creation" ? "create" : "write"}`]);
+    }
+    // Un écart entre la liste et les champs d'Odoo : un type ou une relation qui ne sont pas ceux de la liste, un champ lié
+    // qui écrit un champ hors de la liste, une ligne de même. Refusé, rien n'est écrit.
+    const ecarts: [string, string, Json, string][] = [
+      ["creation", "helpdesk.tag", { name: "Facturation", color: 3 }, "field color not allowed"],
+      ["miseAJour", "helpdesk.tag", { color: 3 }, "field color not allowed"],
+      ["creation", "helpdesk.ticket", { name: "Panne", tag_ids: [[0, 0, { name: "x", color: 3 }]] }, "field tag_ids[0].color not allowed"],
+      ["miseAJour", "product.product", { description_sale: "Bureau en chêne" }, "field description_sale not allowed"],
+    ];
+    for (const [op, model, values, raison] of ecarts) {
+      expect(ecritureLibreOdoo(model, values, op as OperationOdoo), `${model} ${JSON.stringify(values)}`).toBe(true);
+      await viderJournal();
+      expect(await odoo(action(op), { model, ids: op === "miseAJour" ? [1] : undefined, values: JSON.stringify(values) }), `${model} ${JSON.stringify(values)}`).toEqual({ texte: `values not allowed: ${raison}`, erreur: true });
+      expect(await ecritures()).toEqual([]);
+    }
+    // Les mêmes champs dans une écriture au plancher (un champ hors de la liste en plus) : la preuve est demandée par
+    // l'instance, le Worker les relit avec ses contrôles d'avant, et ils partent.
+    for (const [op, model, values] of [
+      ["creation", "helpdesk.tag", { name: "Facturation", color: 3, active: true }],
+      ["miseAJour", "product.product", { description_sale: "Bureau en chêne", standard_price: 3 }],
+      // Hors de la liste depuis le 14.12.2026 : une assignation, le prix de vente d'un produit existant.
+      ["creation", "res.partner", { name: "Ada", user_id: 2 }],
+      ["miseAJour", "product.product", { list_price: 130 }],
+    ] as [string, string, Json][]) {
+      expect(ecritureLibreOdoo(model, values, op as OperationOdoo), `${model} ${JSON.stringify(values)}`).toBe(false);
+      await viderJournal();
+      expect(await odoo(action(op), { model, ids: op === "miseAJour" ? [1] : undefined, values: JSON.stringify(values) }), `${model} ${JSON.stringify(values)}`).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual([`${model} ${op === "creation" ? "create" : "write"}`]);
+    }
   });
 
   const OPERATEURS_PERMIS = ["=", "!=", "<", "<=", ">", ">=", "=?", "=like", "=ilike", "like", "not like", "ilike", "not ilike", "in", "not in", "not =like", "not =ilike"];

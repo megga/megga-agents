@@ -6,11 +6,11 @@ import type { Fournisseur } from "@/lib/fournisseurs";
 import { T } from "@/lib/textes";
 
 // Google, Microsoft et Apple sur l'espace client (décisions de Julien du 29.11.2026 ; toile Connexion) : trois boutons en
-// pilule de 36 px, le gris des boutons secondaires de l'entrée (plus de tuile blanche, Julien, 29.11.2026), avec les logos
-// officiels en couleurs ; la pomme d'Apple prend la couleur du texte. « Continuer avec … » sert à se connecter comme à créer son
-// clone : un nouveau compte passe par « Presque fini ».
+// pilule de 36 px, en fond blanc comme la toile (.fz-btn : #FFFFFF, texte #1F1F1F, #F2F2F2 au survol ; le style clair des trois
+// marques, celui qu'Apple demande sur fond sombre ; issue #457, Julien, 13.12.2026), avec les logos officiels en couleurs et la
+// pomme noire. « Continuer avec … » sert à se connecter comme à créer son clone : un nouveau compte passe par « Presque fini ».
 
-/** Les logos officiels : le G de Google en quatre couleurs, les quatre carrés de Microsoft, la pomme d'Apple à la couleur du texte. */
+/** Les logos officiels : le G de Google en quatre couleurs, les quatre carrés de Microsoft, la pomme d'Apple à la couleur du texte (noire sur les boutons blancs). */
 export function LogoFournisseur({ fournisseur, className = "size-[18px]" }: { fournisseur: Fournisseur; className?: string }) {
   if (fournisseur === "google")
     return (
@@ -42,9 +42,12 @@ export function LogoFournisseur({ fournisseur, className = "size-[18px]" }: { fo
 
 const TEXTE: Record<Fournisseur, string> = { google: T.avecGoogle, microsoft: T.avecMicrosoft, apple: T.avecApple };
 
-/** Le bouton d'un fournisseur, gris comme les boutons secondaires ; aux mesures des boutons MEGGA (36 px, Poppins 500 en 14 px). */
+/**
+ * Le bouton d'un fournisseur, blanc comme la toile (.fz-btn) ; aux mesures des boutons MEGGA (36 px, Poppins 500 en 14 px) ;
+ * au clavier, le contour clair de la toile (2 px, à 2 px).
+ */
 export const BOUTON_FOURNISSEUR =
-  "flex h-9 w-full items-center justify-center gap-2.5 rounded-full bg-champ px-3 text-[14px] font-medium whitespace-nowrap text-ink hover:bg-hover disabled:opacity-60";
+  "flex h-9 w-full cursor-pointer items-center justify-center gap-2.5 rounded-full border-0 bg-[#FFFFFF] px-3 text-[14px] leading-[17.5px] font-medium whitespace-nowrap text-[#1F1F1F] enabled:hover:bg-[#F2F2F2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink disabled:cursor-default disabled:opacity-60";
 
 /**
  * Les boutons des fournisseurs allumés. Un départ à la fois : les boutons restent pris le temps que la page parte. `retour` :
@@ -65,7 +68,8 @@ export function BoutonsFournisseurs({ fournisseurs, retour, desactive = false }:
     <div className="flex flex-col gap-2">
       {fournisseurs.map((f) => (
         <button key={f} type="button" disabled={desactive || part} className={BOUTON_FOURNISSEUR} onClick={() => partir(f)}>
-          <LogoFournisseur fournisseur={f} />
+          {/* La pomme noire de la toile (fill #000) ; ailleurs (Comptes liés), elle garde la couleur du texte. */}
+          <LogoFournisseur fournisseur={f} className={f === "apple" ? "size-[18px] text-[#000000]" : undefined} />
           {TEXTE[f]}
         </button>
       ))}

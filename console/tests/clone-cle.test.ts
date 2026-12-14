@@ -92,8 +92,8 @@ const appel = (q: string, corps: unknown, entetes: Record<string, string> = {}) 
 };
 
 /**
- * La base du moteur des essais à la place de celle en mémoire : SQLite, ou Postgres au second passage de l'intégration
- * continue (CONSOLE_ESSAI_MOTEUR), où des transactions simultanées passent par des connexions différentes.
+ * La base du moteur des essais à la place de celle en mémoire (tests/moteurs.ts : SQLite ; Postgres est retiré avec
+ * Neon le 14.12.2026).
  */
 async function surLeMoteur(): Promise<Base> {
   await etat.db.fermer();

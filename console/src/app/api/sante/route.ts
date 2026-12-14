@@ -4,7 +4,7 @@ import { jetonInterneValide } from "@/lib/interne";
 
 // La santé de la console, sans session : ce que le Worker megga-console attend avant de transmettre (console/hebergement).
 // Elle dit que la console tourne et de quel commit vient l'image. Elle ne touche pas à la base : le Worker n'a pas besoin
-// de réveiller Neon pour savoir que le conteneur est prêt.
+// de l'ouvrir pour savoir que le conteneur est prêt.
 // - La garde de la base refuse (src/lib/donnees/recopie.ts) : 503, état « refus » et la raison, le format que lit la
 //   porte (porte/src/agent.js, Conteneur.demarrer) ; la console ne sert pas sans une base qui survive à son arrêt.
 // - Sous l'option B seulement (MEGGA_RECOPIE=1), l'écart de recopie lu sur la socket de contrôle de Litestream. S'il se lit

@@ -247,6 +247,9 @@ export const TC = {
   nonEnvoye: "Non envoyé",
   sessionExpiree: "Session expirée",
   seReconnecter: "Se reconnecter",
+  // « À bientôt », après la déconnexion (toile, Pièces : Deconnexion)
+  aBientotTitre: "À bientôt",
+  aBientot: (prenom: string) => `À bientôt, ${prenom}`,
   // Les Réglages en bento (toile, Reglages ; lot 5 de l'audit) : une seule place pour chaque réglage
   sectionsReglages: {
     general: "Général",
@@ -771,7 +774,7 @@ export const TC = {
   votreCode: (code: string) => `Votre code : ${code}`,
   copierLien: "Copier le lien",
   lienCopie: "Lien copié",
-  copierALaMain: "La copie n'a pas marché. Sélectionnez le lien pour le copier.",
+  copierALaMain: "La copie n’a pas marché. Sélectionnez le lien pour le copier.",
   partager: "Partager",
   partageTexte: "Créez votre clone MEGGA avec mon lien : des crédits offerts à votre premier abonnement.",
   parrainageInscrits: "Inscrits",
@@ -904,6 +907,8 @@ export const TC = {
     avecVosClients: "Avec vos clients",
     adresse: { tu: "Tu", vous: "Vous", selon: "Selon la personne" },
     unMessage: "Un message que vous avez envoyé",
+    /** L'exemple de la toile (O5-Ecriture, T5-Ecriture), écrit d'avance dans le champ : il ne part jamais tel quel. */
+    exempleEcriture: "Bonjour Julie,\nAvec plaisir\u00A0! Je vous envoie le devis d'ici demain. Fin juin, c'est jouable.\nBelle journée,\nCamille",
     reglesTitre: "Que ne doit-il jamais faire seul ?",
     regles: {
       envoyer_message: "Envoyer un message",
@@ -1032,5 +1037,17 @@ export const TC = {
     aujourdhui: "Aujourd’hui",
     puisChaqueMois: "Puis chaque mois",
     puisChaqueAnnee: "Puis chaque année",
+    /** Le parrainage (la toile, Reglages, .pp-carte) : la carte cadeau, ce qu'il a rapporté, la fenêtre qui invite. */
+    parrainage: "Parrainage",
+    parrainageTitre: (offert: string, recu: string) => `Offrez ${offert} crédits, recevez-en ${recu}`,
+    parrainageQuand: "Dès que la personne invitée s’abonne",
+    inviter: "Inviter quelqu’un",
+    creditsOfferts: "Crédits offerts",
+    /**
+     * Sous « Crédits offerts » : la toile sépare les deux nombres d'un point médian, que la console n'écrit pas (une virgule).
+     * Les nombres arrivent écrits (milliers groupés), avec leur valeur pour l'accord.
+     */
+    parrainageNombres: (inscrits: string, nInscrits: number, abonnements: string, nAbonnements: number) =>
+      `${inscrits} ${nInscrits > 1 ? "inscriptions" : "inscription"}, ${abonnements} ${nAbonnements > 1 ? "abonnements" : "abonnement"}`,
   },
 } as const;

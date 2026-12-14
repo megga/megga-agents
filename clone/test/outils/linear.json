@@ -1,0 +1,65 @@
+{
+  "application": "linear",
+  "version": "20261208_00",
+  "outils": [
+    {
+      "slug": "LINEAR_LIST_LINEAR_ISSUES",
+      "name": "List issues",
+      "description": "List issues.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "first": {
+            "type": "integer"
+          },
+          "include_transitions": {
+            "type": "boolean"
+          },
+          "project_id": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "readOnlyHint",
+        "openWorldHint"
+      ]
+    },
+    {
+      "slug": "LINEAR_CREATE_LINEAR_ISSUE",
+      "name": "Create linear issue",
+      "description": "Creates an issue in a specified Linear team with a title and optional project, description, assignee, state, priority, cycle, due date, and other properties. Returns the created issue's ID and URL.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "team_id": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "parent_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "assignee_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "team_id",
+          "title"
+        ]
+      },
+      "tags": [
+        "openWorldHint",
+        "createHint"
+      ]
+    }
+  ]
+}

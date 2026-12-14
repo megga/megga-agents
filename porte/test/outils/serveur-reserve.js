@@ -23,11 +23,6 @@
 //   POST /_harnais/retirer                   retire le bail courant (un conteneur arrêté)
 //   POST /_harnais/effacer?personne=…        inscrit une personne au registre d'effacements
 //   GET  /_harnais/exports                   les clés du seau des exports simulé
-// Et pour la phase 4 (la migration depuis Neon et son retour ; docs/base-cloudflare/phase-4.md) :
-//   POST /_harnais/migrer?genre=aller|retour ouvre une migration (la copie) ou un retour arrière
-//   POST /_harnais/demarrer?service=migration le bail du service « migration » pour l'étape en cours
-//   POST /_harnais/terminer_migration         le service arrêté : son bail retiré, l'étape conclue
-//   GET  /_harnais/migration                  l'état de la migration (sans empreinte)
 // Chaque démarrage a aussi son entrée des exports (src/exports.js) sur un second port : { port_exports }.
 import { createServer } from "node:http";
 import { appendFileSync } from "node:fs";
@@ -50,10 +45,7 @@ const stock = {
   delete: async (k) => stockage.delete(k),
   list: async ({ prefix = "" } = {}) => new Map([...stockage].filter(([k]) => k.startsWith(prefix))),
 };
-// RESERVE_TABLES : les tables qu'un compte rendu de migration peut nommer, séparées par des virgules (la console de MEGGA,
-// phase 6, lot 3) ; sans elle, celles du noyau.
-const TABLES = process.env.RESERVE_TABLES ? process.env.RESERVE_TABLES.split(",") : null;
-const etat = new EtatRecopie(stock, { attendre: (ms) => new Promise((r) => setTimeout(r, ms)), alerter: async (quoi, m) => console.error(`ALERTE ${quoi} : ${m}`), tables: TABLES });
+const etat = new EtatRecopie(stock, { attendre: (ms) => new Promise((r) => setTimeout(r, ms)), alerter: async (quoi, m) => console.error(`ALERTE ${quoi} : ${m}`) });
 const registre = new Registre(stock);
 const r2 = new R2Simule();
 const r2Exports = new R2Simule();
@@ -76,10 +68,9 @@ const objet = {
     return r.ok ? { ok: true, ...(await registre.tout()) } : r;
   },
   reserveRestauration: (a) => etat.compteRenduRestauration(a),
-  reserveMigration: (a) => etat.compteRenduMigration(a),
 };
 // Le propriétaire des essais : un client (par défaut), ou l'atelier (phase 5 de la base) : RESERVE_FAMILLE=atelier,
-// RESERVE_IDENTIFIANT=megga, RESERVE_PROPRIETAIRE=megga (celui que la migration et la restauration annoncent au service).
+// RESERVE_IDENTIFIANT=megga, RESERVE_PROPRIETAIRE=megga (celui que la restauration annonce au service).
 const IDENTITE = { famille: process.env.RESERVE_FAMILLE ?? "clients", identifiant: process.env.RESERVE_IDENTIFIANT ?? "essai-local", juridiction: "eu", objet: "0".repeat(64) };
 const PROPRIETAIRE = process.env.RESERVE_PROPRIETAIRE ?? "essai-recopie";
 
@@ -198,21 +189,6 @@ async function harnais(url, methode) {
     return etat.terminerRestauration();
   }
   if (action === "retirer" && methode === "POST") return { retire: await etat.retirerBail() };
-  if (action === "migrer" && methode === "POST") {
-    await etat.incarnation(undefined);
-    return url.searchParams.get("genre") === "retour" ? etat.ouvrirRetour({ proprietaire: PROPRIETAIRE }) : etat.ouvrirMigration({ proprietaire: PROPRIETAIRE });
-  }
-  if (action === "terminer_migration" && methode === "POST") {
-    await etat.retirerBail();
-    const fin = await etat.terminerMigration();
-    // L'objet conclut ensuite (les secrets, l'historique : finirMigration) ; le harnais n'a que l'état de la recopie.
-    if (etat.migrationAFinir()) {
-      etat.etat.migration.historise = true;
-      await etat.enregistrer();
-    }
-    return fin;
-  }
-  if (action === "migration") return (await etat.resume()).migration;
   if (action === "effacer" && methode === "POST") {
     const r = await registre.inscrire(url.searchParams.get("personne") ?? "");
     return { nouvelle: r.nouvelle };

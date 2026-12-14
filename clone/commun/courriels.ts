@@ -551,6 +551,10 @@ function modele(d: DonneesCourriel, images: string): Modele {
         apercu: `Offre ${d.offre}, ${d.prix}`,
         titre: `Votre abonnement se renouvelle dans ${pluriel(d.jours, "jour")}`,
         details: [["Offre", d.offre], [`Le ${d.date}`, d.prix]],
+        // Absente de v55, reprise de la toile (Mail-Renouvellement), dont la note la rattache à l'avis de non-reconduction
+        // (loi Chatel, conditions, § 9). Le reste suit v55, mise en page comprise : la phrase vient sous le récapitulatif,
+        // comme a-usage. Le délai du rappel (30 jours, abonnement.ts) et la forme de l'avis ne sont pas jugés ici.
+        corps: ["Vous pouvez résilier avant cette date."],
         bouton: b("Gérer mon abonnement", d.lien),
         aide: true,
       };

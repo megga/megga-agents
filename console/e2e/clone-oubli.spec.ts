@@ -40,7 +40,7 @@ test("mot de passe oublié : un code par courriel, le nouveau mot de passe, tous
   // L'inscription, dans un premier navigateur qui reste connecté.
   await page.goto(`${APP}/clone/inscription`);
   await page.getByLabel("E-mail").fill(COURRIEL);
-  await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
   // Deux temps (29.11.2026) : l'e-mail et le mot de passe, puis « Presque fini ».
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Votre prénom").fill("Camille");

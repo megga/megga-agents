@@ -201,6 +201,16 @@ async function prete(m: Magasin, tache: string, declencheur: "validation" | "con
   m.compter(`reprises_${declencheur}`);
 }
 
+/**
+ * Après un retour à un instant donné (plan 29, lot S9) : chaque reprise qui attend, est prête ou tournait dans l'état rendu,
+ * abandonnée. Rend leur nombre.
+ */
+export function abandonnerPourRestauration(m: Magasin): number {
+  const n = m.sql("UPDATE reprises SET etat = 'abandonnee' WHERE etat IN ('attend', 'prete', 'en_cours') RETURNING tache").length;
+  if (n) m.compter("reprises_abandonnees_restauration", n);
+  return n;
+}
+
 export function abandonner(m: Magasin, tache: string, raison: string): void {
   m.sql("UPDATE reprises SET etat = 'abandonnee' WHERE tache = ?", tache);
   m.compter(`reprises_abandonnees_${raison}`);

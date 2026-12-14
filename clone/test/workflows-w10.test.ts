@@ -19,6 +19,7 @@ import { appeler } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
 import { commeLInstance } from "./coupe-comme-instance";
+import { outilsDe as outilsDuGraphe, verifierCoupes, verifierOrdre } from "./invariants";
 
 type Json = Record<string, any>;
 
@@ -152,9 +153,10 @@ beforeEach(async () => {
 
 describe("la coupe fermée des réponses (COUPES_REPONSE)", () => {
   it("deux coupes écrites dans le code, chacune pour un seul outil relevé ; aucune clé du prototype", () => {
-    // W13 ajoute la sienne, en dernier (test/workflows-w13.test.ts).
-    // Les coupes des applications à clé (lot N1, `cle`) suivent : test/workflows-n1.test.ts.
-    expect(Object.keys(COUPES_REPONSE).filter((n) => (COUPES_REPONSE as Readonly<Record<string, CoupeReponseDef>>)[n].cle !== true)).toEqual(["github_pr", "notion_blocs", "airtable_lignes"]);
+    // W13 ajoute la sienne (test/workflows-w13.test.ts), les applications à clé les leurs (lot N1, `cle` :
+    // test/workflows-n1.test.ts). S3 : les deux de W10 dans cet ordre, et chaque coupe sert à une lecture de son outil.
+    expect(() => verifierOrdre(Object.keys(COUPES_REPONSE), ["github_pr", "notion_blocs"])).not.toThrow();
+    expect(() => verifierCoupes(GESTES, COUPES_REPONSE)).not.toThrow();
     expect(Object.isFrozen(COUPES_REPONSE) && Object.isFrozen(COUPES_REPONSE.github_pr) && Object.isFrozen(COUPES_REPONSE.github_pr.chemins)).toBe(true);
     expect(COUPES_REPONSE.github_pr).toMatchObject({ application: "github", outil: "GITHUB_GET_A_PULL_REQUEST", exiges: ["html_url"] });
     expect(COUPES_REPONSE.notion_blocs).toMatchObject({ application: "notion", outil: "NOTION_FETCH_BLOCK_CONTENTS", plafond: 100, exiges: ["results", "has_more"] });
@@ -485,9 +487,9 @@ describe("la table de W10 : relue au chargement", () => {
     });
     // La taille de page posée par la table tient dans le plafond de la coupe.
     expect(COUPES_REPONSE.notion_blocs.plafond).toBeGreaterThanOrEqual(GESTES.get("documents_notes__lire_page")!.applications.notion.constantes!.page_size as number);
-    // Aucun autre geste ne nomme de coupe, sauf la lecture d'une table de W13 (test/workflows-w13.test.ts).
-    // Les coupes des applications à clé (lot N1) : test/workflows-n1.test.ts.
-    expect([...GESTES].flatMap(([n, x]) => Object.values(x.applications).filter((c) => c.coupe && (COUPES_REPONSE as Readonly<Record<string, CoupeReponseDef>>)[c.coupe!].cle !== true).map(() => n))).toEqual(["tableurs_bases__lire_table", "developpement__lire_pr", "documents_notes__lire_page"]);
+    // D'autres gestes nomment une coupe, la lecture d'une table de W13 (test/workflows-w13.test.ts) et les applications à clé
+    // (lot N1, test/workflows-n1.test.ts). S3 : chacune est celle de son application et de son outil, sur une lecture.
+    expect(() => verifierCoupes(GESTES, COUPES_REPONSE)).not.toThrow();
   });
 
   it("le chargeur refuse une coupe d'un autre outil, d'une autre application, inconnue, sur une écriture ou qui n'est pas un nom", () => {
@@ -865,12 +867,15 @@ describe("les workflows de W10 : relus au chargement", () => {
     // Les trois de W10, dans cet ordre, chacun dans le fichier de sa famille (S4) : le résumé d'une PR après les tickets du
     // développement, puis les deux autres, qui se suivent, dans celui des documents.
     const noms = (f: string) => (PARTAGES_PAR_FAMILLE[f] as Json[]).map((x) => x.nom as string);
-    expect(noms("developpement").slice(-1)).toEqual([W10[0]]);
+    expect(() => verifierOrdre(noms("developpement"), ["trier-ticket", "commenter-ticket", W10[0]])).not.toThrow();
     const docs = noms("documents_notes");
     expect(docs.slice(docs.indexOf(W10[1]), docs.indexOf(W10[1]) + 2)).toEqual(W10.slice(1));
     expect(partage("resume-pr").specialistes).toEqual(partage("trier-ticket").specialistes);
-    expect(partage("resume-page").specialistes).toEqual([...DOCUMENTS, ...RATTACHES]);
-    expect(partage("rediger-document").specialistes).toEqual([...DOCUMENTS, ...RATTACHES, "sales-proposal-strategist"]);
+    // S3 : ceux-là en tête et à la suite ; un rattachement plus tardif vient après eux.
+    expect(partage("resume-page").specialistes[0]).toBe(DOCUMENTS[0]);
+    expect(() => verifierOrdre(partage("resume-page").specialistes, [...DOCUMENTS, ...RATTACHES], { suivis: true })).not.toThrow();
+    expect(partage("rediger-document").specialistes[0]).toBe(DOCUMENTS[0]);
+    expect(() => verifierOrdre(partage("rediger-document").specialistes, [...DOCUMENTS, ...RATTACHES, "sales-proposal-strategist"], { suivis: true })).not.toThrow();
     // Chacun a l'outil de notes parmi ses applications.
     for (const s of partage("rediger-document").specialistes as string[]) expect(applicationsDe(definition(), s), s).toContain("notion");
     const outils: Record<string, string[]> = {
@@ -911,8 +916,11 @@ describe("les workflows de W10 : relus au chargement", () => {
 
   it("la rédaction d'un document ne refait aucun workflow livré : seul le compte rendu crée aussi une page, après l'agenda", () => {
     const creent = (PARTAGES as Json[]).filter((x) => JSON.stringify(x.workflow.graph).includes("geste_documents_notes__creer_page")).map((x) => x.nom);
-    expect(creent).toEqual(["compte-rendu-document", "rediger-document"]);
+    expect(() => verifierOrdre(creent, ["compte-rendu-document", "rediger-document"])).not.toThrow();
     expect(outilsDe(copie("compte-rendu-document"))).toEqual(["clone_voir_agenda", "geste_documents_notes__creer_page"]);
+    // S3 : aucun autre workflow livré n'a la même suite d'outils que la rédaction d'un document.
+    const seule = JSON.stringify(outilsDe(copie("rediger-document")));
+    for (const g of WORKFLOWS.values()) if (copieDuClone(g) && !g.id.endsWith(".rediger-document")) expect(JSON.stringify(outilsDuGraphe(g)), g.id).not.toBe(seule);
   });
 
   it("les deux résumés : jamais offerts à un agent ni à une routine ; la rédaction d'un document offerte aux agents qui écrivent dans l'outil de notes", async () => {

@@ -1,9 +1,9 @@
 // L'effacement d'un compte de la console, en un seul endroit (phase 6 de la base chez Cloudflare, lot 4 ; D6 ; relecture de
-// la phase 6, point 5 : un seul contrat pour le rejeu). Du JavaScript sans dépendance, hors de Next : trois appelants le
+// la phase 6, point 5 : un seul contrat pour le rejeu). Du JavaScript sans dépendance, hors de Next : deux appelants le
 // partagent, chacun avec sa base, toujours dans une transaction ouverte par lui :
 //  - la suppression d'un compte en ligne (console/src/lib/clone.ts, effacerCompte), sur la base de la console ;
-//  - le rejeu du registre d'effacements par l'amorce, après chaque restauration (amorce/effacements.mjs, node:sqlite) ;
-//  - le rejeu par l'outil de la migration, sur la copie SQLite et sur Neon au retour (console/migration, pg).
+//  - le rejeu du registre d'effacements par l'amorce, après chaque restauration (amorce/effacements.mjs, node:sqlite).
+// Le rejeu par l'outil de la migration, sur Neon, est retiré avec Neon le 14.12.2026.
 // La base reçue a les méthodes de la console (console/src/lib/donnees/base.ts) : tous(sql, ...params) et
 // ecrire(sql, ...params) qui rend { changements } ; le SQL s'écrit une fois, avec des « ? », pour les deux moteurs.
 //
