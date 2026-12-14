@@ -1973,6 +1973,17 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
         });
         expect(await ecritures(), `${action} ${JSON.stringify(values)}`).toEqual([]);
       }
+    // Le prix de revient d'une variante, écrit depuis son modèle de produit sans y être au plancher : refusé ; écrit avec le
+    // prix du modèle, l'écriture est au plancher et part.
+    for (const action of ["odoo_create_record", "odoo_update_records"]) {
+      await viderJournal();
+      expect(await odoo(action, { model: "product.template", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify({ name: "Bureau", product_variant_ids: [[1, 4, { standard_price: 0.01 }]] }) }), action).toEqual({
+        texte: "values not allowed: field product_variant_ids[0].standard_price not allowed: write on product.product directly",
+        erreur: true,
+      });
+      expect(await ecritures()).toEqual([]);
+      expect(await odoo(action, { model: "product.template", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify({ standard_price: 12, product_variant_ids: [[1, 4, { standard_price: 12 }]] }) }), action).toMatchObject({ erreur: false });
+    }
     // Un many2one vers un événement, un participant ou une tâche : il pointe, il part.
     for (const values of [{ x_evenement_id: 4 }, { x_participant_id: 5 }, { x_tache_id: 6 }, { x_taches_ids: [[0, 0, { name: "Sans étape" }]] }]) {
       await viderJournal();
