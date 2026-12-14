@@ -1,0 +1,138 @@
+{
+  "application": "quickbooks",
+  "version": "20261207_00",
+  "outils": [
+    {
+      "slug": "QUICKBOOKS_GET_PROFIT_AND_LOSS_REPORT",
+      "name": "Profit and loss",
+      "description": "Get the profit and loss report.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "date_macro": {
+            "type": "string",
+            "enum": [
+              "Today",
+              "This Month",
+              "Last Month"
+            ]
+          },
+          "start_date": {
+            "type": "string"
+          },
+          "end_date": {
+            "type": "string"
+          },
+          "summarize_column_by": {
+            "type": "string",
+            "enum": [
+              "Total",
+              "Month",
+              "Week"
+            ]
+          }
+        }
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "readOnlyHint",
+        "Reports"
+      ]
+    },
+    {
+      "slug": "QUICKBOOKS_GET_AGED_RECEIVABLES_REPORT",
+      "name": "Aged receivables",
+      "description": "Get the aged receivables report.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "date_macro": {
+            "type": "string"
+          },
+          "report_date": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "readOnlyHint",
+        "Reports"
+      ]
+    },
+    {
+      "slug": "QUICKBOOKS_QUERY_INVOICES",
+      "name": "Query Invoices",
+      "description": "Query QuickBooks invoices with custom SQL-like filters or customer, transaction-date and payment-status filters, with pagination. A custom query replaces the convenience filters; the overdue status filter checks only for a positive balance, so add a due-date condition to identify overdue invoices.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "start_date": {
+            "type": "string"
+          },
+          "end_date": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string"
+          },
+          "max_results": {
+            "type": "integer"
+          },
+          "start_position": {
+            "type": "integer"
+          }
+        }
+      },
+      "tags": [
+        "important",
+        "readOnlyHint",
+        "openWorldHint",
+        "Sales"
+      ]
+    },
+    {
+      "slug": "QUICKBOOKS_CREATE_BILL",
+      "name": "Create bill",
+      "description": "Create a bill.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "VendorRef": {
+            "type": "object"
+          },
+          "Line": {
+            "type": "array"
+          },
+          "TxnDate": {
+            "type": "string"
+          },
+          "DueDate": {
+            "type": "string"
+          },
+          "DocNumber": {
+            "type": "string"
+          },
+          "PrivateNote": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "VendorRef",
+          "Line"
+        ]
+      },
+      "tags": [
+        "createHint"
+      ]
+    }
+  ]
+}

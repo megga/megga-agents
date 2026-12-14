@@ -2,9 +2,21 @@
 // la passerelle des modèles (construite d'avance dans .essai/), le faux fournisseur de modèles, et une garde qui
 // reçoit toute sortie réseau de la porte et des instances (il ne doit y en avoir aucune).
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
+import { readdirSync, readFileSync } from "node:fs";
 import { configDefaults, defineConfig } from "vitest/config";
 import { FAMILLES, liaisonApplications, workerApplications, type FamilleApplications } from "./commun/familles-applications.ts";
 
+// Les outils épinglés des applications du fournisseur de connexions, un fichier par application (test/outils/, lot S3), que
+// le faux fournisseur liste et exécute : test/outils-epingles.test.ts les contrôle contre la table des gestes.
+const OUTILS_EPINGLES = Object.fromEntries(
+  readdirSync(new URL("./test/outils/", import.meta.url))
+    .filter((f) => f.endsWith(".json"))
+    .sort()
+    .map((f) => {
+      const x = JSON.parse(readFileSync(new URL(`./test/outils/${f}`, import.meta.url), "utf8"));
+      return [x.application, { version: x.version, outils: x.outils }];
+    }),
+);
 const COMPAT = { compatibilityDate: "2026-11-01", compatibilityFlags: ["nodejs_compat"] };
 // L'essai de charge (charge/, `npm run charge`) : à part, hors de la CI, sans valve du gratuit.
 const CHARGE = process.env.CHARGE === "1";
@@ -164,8 +176,8 @@ export default defineConfig(async () => ({
             ...COMPAT,
             outboundService: "faux-modeles",
           },
-          { name: "faux-modeles", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "faux-modeles" } },
-          { name: "garde-sortie", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "garde-sortie" } },
+          { name: "faux-modeles", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "faux-modeles", OUTILS_EPINGLES } },
+          { name: "garde-sortie", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "garde-sortie", OUTILS_EPINGLES } },
           { name: "faux-stripe", modules: true, scriptPath: "./test/faux-stripe.js", ...COMPAT },
         ],
       },

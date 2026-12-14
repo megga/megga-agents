@@ -1,0 +1,135 @@
+{
+  "application": "hubspot",
+  "version": "20261116_01",
+  "outils": [
+    {
+      "slug": "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA",
+      "name": "Search contacts",
+      "description": "Search contacts by criteria.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        }
+      },
+      "tags": [
+        "readOnlyHint"
+      ]
+    },
+    {
+      "slug": "HUBSPOT_CREATE_CONTACT",
+      "name": "Create contact",
+      "description": "Create a contact.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "firstname": {
+            "type": "string"
+          },
+          "lastname": {
+            "type": "string"
+          },
+          "company": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "createHint"
+      ]
+    },
+    {
+      "slug": "HUBSPOT_LIST_DEALS",
+      "name": "List deals",
+      "description": "List deals.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "properties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "after": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "Basic",
+        "openWorldHint",
+        "readOnlyHint"
+      ]
+    },
+    {
+      "slug": "HUBSPOT_RETRIEVE_PIPELINE_STAGES",
+      "name": "Retrieve pipeline stages",
+      "description": "Retrieve the stages of a pipeline.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "objectType": {
+            "type": "string"
+          },
+          "pipelineId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "objectType",
+          "pipelineId"
+        ]
+      },
+      "tags": [
+        "Pipeline Stages",
+        "openWorldHint",
+        "readOnlyHint"
+      ]
+    },
+    {
+      "slug": "HUBSPOT_CREATE_TASK",
+      "name": "Create task",
+      "description": "Create a task.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "hs_timestamp": {
+            "type": "string"
+          },
+          "hs_task_subject": {
+            "type": "string"
+          },
+          "hs_task_body": {
+            "type": "string"
+          },
+          "hs_task_type": {
+            "type": "string",
+            "enum": [
+              "CALL",
+              "EMAIL",
+              "TODO"
+            ]
+          }
+        },
+        "required": [
+          "hs_timestamp"
+        ]
+      },
+      "tags": [
+        "createHint"
+      ]
+    }
+  ]
+}
