@@ -71,7 +71,7 @@ def a_dire(texte: str) -> str:
     t = re.sub(r"[*_~`#>]", "", t)
     t = _EMOJI.sub("", t)
     t = re.sub(r"[ \t]+", " ", t)
-    return re.sub(r"\s*\n\s*", "\n", t).strip()
+    return "\n".join(l.strip() for l in t.split("\n") if l.strip())
 
 
 def d_un_tenant(texte: str) -> str:

@@ -306,6 +306,16 @@ def test_l_accueil():
     assert accueil.apres_accueil(reponse, fr) == "Nous avons deux villas à Cologny."
 
 
+def test_salutation_sans_lenteur():
+    for oui in ("Hello", "  hey !!! 👋", "Buenas noches Alix 😊", "Bonjour Alix" + "!" * 88):
+        assert accueil.est_salutation(oui), oui
+    for non in ("Hello Marc Dupont", "Salut, dispo demain ?"):
+        assert not accueil.est_salutation(non), non
+    debut = time.perf_counter()
+    assert not accueil.est_salutation("hi " + "_" * 3994 + " a b")
+    assert time.perf_counter() - debut < 0.1
+
+
 # Les partenaires
 
 

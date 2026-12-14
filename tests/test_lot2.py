@@ -213,6 +213,14 @@ def test_outils_de_voix():
     assert voix_pour(v, "Hello, thanks for your message") == VOIX_EN and voix_pour(v, "Bonjour") == VOIX_FR
 
 
+def test_a_dire_sans_lenteur():
+    assert a_dire(" Bonjour  \n\n  Marc\r\n à \tdemain \n") == "Bonjour\nMarc\nà demain"
+    assert a_dire("a\rb   c") == "a\rb   c"
+    debut = time.perf_counter()
+    assert a_dire("x" + " " * 16000 + "y") == "x" + " " * 16000 + "y"
+    assert time.perf_counter() - debut < 0.1
+
+
 def test_reglages_de_voix_valides():
     with pytest.raises(ValidationError):
         configuration.Voix(voix="pas une voix!")
