@@ -16,7 +16,8 @@ import { BOUTON, BOUTON2 } from "./styles";
 // spécialistes, ou ses mots, « Autre »), son image (une mascotte, ou une photo de votre galerie recadrée dans le visage).
 // « Générer » attend sa route : l'onglet n'est pas là. Créer ferme la fenêtre ; l'agent arrive dans la barre et sa fiche
 // s'ouvre (la toile ouvre sa conversation, qui n'existe pas encore par agent). Sur un téléphone, plein écran. Chargée
-// seulement quand on l'ouvre (le catalogue et ses icônes avec elle). Les icônes sont celles de la toile, Font Awesome 6 Solid.
+// seulement quand on l'ouvre (le catalogue et ses icônes avec elle). Les icônes de l'interface (croix, crayon, image) sont
+// celles de la toile, Font Awesome 6 Solid.
 
 const A = TC.agents;
 /** Le côté du visage, en tête de la fenêtre. */
