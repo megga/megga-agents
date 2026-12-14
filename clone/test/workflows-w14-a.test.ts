@@ -706,7 +706,7 @@ describe("echeances-table", () => {
     // Sans nom, une seule branchée : le défaut posé au branchement.
     expect(await lancer(titulaire, ID, ENTREE)).toMatchObject({ etat: "en_pause" });
     expect((await executions()).map((x) => x.outil)).toEqual(["AIRTABLE_LIST_RECORDS"]);
-    // Une seconde application de la famille ne se branche pas chez le faux fournisseur, qui n'en connaît qu'une (OUTILS_W3) :
+    // Une seconde application de la famille ne se branche pas chez le faux fournisseur, qui n'en connaît qu'une (test/outils/) :
     // le défaut ne peut pas nommer une autre application, le choix entre deux n'est pas joué ici.
     expect((await appel("/applications", jeton, { slug: "googlesheets" })).statut).toBe(400);
     expect((await appel("/applications/defaut", jeton, { famille: "tableurs_bases", application: "googlesheets" }, "PUT")).statut).toBe(400);

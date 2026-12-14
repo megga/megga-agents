@@ -1,0 +1,43 @@
+{
+  "application": "typeform",
+  "version": "20261201_00",
+  "outils": [
+    {
+      "slug": "TYPEFORM_GET_FORM_RESPONSES",
+      "name": "Get Form Responses",
+      "description": "Tool to retrieve form responses from Typeform with filtering by date, pagination, search, and response type.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "form_id": {
+            "type": "string"
+          },
+          "page_size": {
+            "type": "integer"
+          },
+          "response_type": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "since": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "form_id"
+        ]
+      },
+      "tags": [
+        "important",
+        "readOnlyHint",
+        "openWorldHint",
+        "responses"
+      ]
+    }
+  ]
+}

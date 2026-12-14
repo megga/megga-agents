@@ -3,7 +3,7 @@
 // d'outils vivantes du fournisseur, avant un déploiement du clone qui touche les gestes. Le relais écarte les outils dépréciés
 // et refuse une liste de versions mêlées (relais/src, la lecture des outils) ; le pont refuse un outil absent et un chemin
 // dont le premier nom n'est pas déclaré par l'outil (src/titulaire/workflows.ts, pont). Les essais tournent sur des listes
-// écrites à la main (test/faux-modeles.js) : seule la liste vivante montre la dérive.
+// écrites à la main (test/outils/<application>.json, plan 29 S3) : seule la liste vivante montre la dérive.
 //
 // À lancer à la main depuis clone/, avec la clé d'essai du projet de MEGGA chez le fournisseur, dans CLE_ESSAI ou dans
 // ~/.config/megga/fournisseur-essai.env (une ligne CLE_ESSAI=…), jamais écrite ni affichée :
