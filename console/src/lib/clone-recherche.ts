@@ -299,7 +299,7 @@ const MAX_SERVEURS = 500;
 /** Le logo de chaque boîte mail et de chaque agenda (l'agenda d'Outlook n'a que celui d'Outlook). */
 const LOGO_SERVICE: Record<string, string> = { gmail: "gmail", google_agenda: "googlecalendar", outlook: "outlook", outlook_agenda: "outlook" };
 
-/** Le logo d'un serveur d'outils, par son identifiant : une application à clé (« k-… ») ou de Composio (« c-… »), ou son nom seul. */
+/** Le logo d'un serveur d'outils, par son identifiant : une application à clé (« k-… ») ou du catalogue de connexions (« c-… »), ou son nom seul. */
 const slugServeur = (id: string): string => applicationDe(id) ?? slugComposio(id) ?? id;
 
 export function lignesApplications(comptes: readonly { service?: unknown; etat?: unknown }[] | null, serveurs: readonly ServeurOutils[] | null): LigneApplication[] {
