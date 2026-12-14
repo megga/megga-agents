@@ -774,7 +774,7 @@ export const TC = {
   votreCode: (code: string) => `Votre code : ${code}`,
   copierLien: "Copier le lien",
   lienCopie: "Lien copié",
-  copierALaMain: "La copie n'a pas marché. Sélectionnez le lien pour le copier.",
+  copierALaMain: "La copie n’a pas marché. Sélectionnez le lien pour le copier.",
   partager: "Partager",
   partageTexte: "Créez votre clone MEGGA avec mon lien : des crédits offerts à votre premier abonnement.",
   parrainageInscrits: "Inscrits",
@@ -1035,5 +1035,17 @@ export const TC = {
     aujourdhui: "Aujourd’hui",
     puisChaqueMois: "Puis chaque mois",
     puisChaqueAnnee: "Puis chaque année",
+    /** Le parrainage (la toile, Reglages, .pp-carte) : la carte cadeau, ce qu'il a rapporté, la fenêtre qui invite. */
+    parrainage: "Parrainage",
+    parrainageTitre: (offert: string, recu: string) => `Offrez ${offert} crédits, recevez-en ${recu}`,
+    parrainageQuand: "Dès que la personne invitée s’abonne",
+    inviter: "Inviter quelqu’un",
+    creditsOfferts: "Crédits offerts",
+    /**
+     * Sous « Crédits offerts » : la toile sépare les deux nombres d'un point médian, que la console n'écrit pas (une virgule).
+     * Les nombres arrivent écrits (milliers groupés), avec leur valeur pour l'accord.
+     */
+    parrainageNombres: (inscrits: string, nInscrits: number, abonnements: string, nAbonnements: number) =>
+      `${inscrits} ${nInscrits > 1 ? "inscriptions" : "inscription"}, ${abonnements} ${nAbonnements > 1 ? "abonnements" : "abonnement"}`,
   },
 } as const;
