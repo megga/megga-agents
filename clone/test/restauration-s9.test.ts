@@ -1,0 +1,103 @@
+// Le lot S9 du plan 29, ce que ferme un retour à un instant donné appliqué (choix de Julien du 14.12.2026) : les propositions
+// en attente closes comme échues, les workflows en pause, prêts ou en cours abandonnés (motif restauration), les reprises qui
+// attendent ou sont prêtes abandonnées, les mails encore dans leur fenêtre annulés ; aucun texte visible nouveau. Un retour
+// pas encore appliqué ne ferme rien.
+
+import { env, runInDurableObject } from "cloudflare:test";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { JOUR_MS, jourDe } from "../commun/mesures";
+import { PARTAGES } from "../commun/workflows";
+import { instanceDe } from "../src/porte/instances";
+import type { Titulaire } from "../src/titulaire/instance";
+import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
+import * as workflows from "../src/titulaire/workflows";
+import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
+
+type Json = Record<string, any>;
+
+const SIGNET = "0000000a-0000000b-00000000-0123456789abcdef0123456789abcdef";
+const reglerApplis = (d: Json) => env.FAUX.fetch("https://x/__applications", { method: "POST", body: JSON.stringify(d) });
+const lignes = (titulaire: string, q: string, ...p: unknown[]) => dans(titulaire, async (m) => m.sql(q, ...p) as Json[]);
+const extraitUri = (o: unknown) => `EXTRAITURI:${encodeURIComponent(JSON.stringify(o))}`;
+const ID = `${(PARTAGES as Json[]).find((y) => y.nom === "brouillon-campagne")!.specialistes[0]}.brouillon-campagne`;
+const ENTREE = { audience: "a1b2c3d4e5", campagne: `Nos pains de fête arrivent le 15.\n${extraitUri({ objet: "Noël", apercu: "Pains", titre: "Noël 2026" })}`, sujet: "Campagne de Noël" };
+
+async function brancher(jeton: string, slug: string) {
+  const r = await appel("/applications", jeton, { slug });
+  expect(r.statut, slug).toBe(200);
+  const compte = new URL(r.corps.url).pathname.split("ln_")[1];
+  const lien = (await journal()).filter((x) => x.chemin.endsWith("/connected_accounts/link")).at(-1)!;
+  const etatLien = new URLSearchParams(JSON.parse(lien.corps).callback_url.split("?")[1]).get("application")!;
+  expect((await appel("/applications/retour", jeton, { etat: etatLien, compte, statut: "success" })).statut, slug).toBe(201);
+  await viderJournaux();
+}
+
+/** Un titulaire avec un workflow en pause sur son brouillon, une reprise qui attend, un mail dans sa fenêtre, un mail déjà tenté. */
+async function avecDuEnCours(courriel: string) {
+  const t = await inscrire(courriel);
+  await brancher(t.jeton, "mailchimp");
+  const w = (await dans(t.titulaire, async (m) => {
+    const cles = Object.keys(ENTREE);
+    return workflows.lancer(m as unknown as VraiMagasin, ID, ENTREE, { parLeTitulaire: true, tapes: cles, exacts: cles });
+  })) as Json;
+  expect(w).toMatchObject({ etat: "en_pause" });
+  await dans(t.titulaire, async (m) => {
+    m.sql("INSERT INTO reprises (tache, attend_c, etat_c, etat, cree_le, expire_le) VALUES ('t-reprise', '', '', 'attend', ?, ?)", Date.now(), Date.now() + JOUR_MS);
+    m.sql("INSERT INTO reprises (tache, attend_c, etat_c, etat, cree_le, expire_le) VALUES ('t-faite', '', '', 'faite', ?, ?)", Date.now(), Date.now() + JOUR_MS);
+    const ep = await m.c("envoyer_mail julie@exemple.fr Bonjour", "episodes:resume");
+    m.sql("INSERT INTO episodes (domaine, genre, resume_c, resultat, le) VALUES ('mails', 'envoyer', ?, 'valide', ?)", ep, Date.now());
+    const e = (m.sql("SELECT last_insert_rowid() AS id") as { id: number }[])[0].id;
+    m.sql("INSERT INTO sorties (episode, genre, entree_c, part_le, etat, essais, cree_le) VALUES (?, 'mail', 'x', ?, 'en_attente', 0, ?)", e, Date.now() + 60_000, Date.now());
+    m.sql("INSERT INTO sorties (episode, genre, entree_c, part_le, etat, essais, cree_le) VALUES (NULL, 'mail', 'x', ?, 'en_attente', 1, ?)", Date.now() + 60_000, Date.now());
+  });
+  return { ...t, id: w.id as string };
+}
+const dansObjet = async <T>(titulaire: string, f: (o: Titulaire, m: VraiMagasin) => Promise<T>) =>
+  runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) => f(o as unknown as Titulaire, (o as unknown as { m: VraiMagasin }).m));
+
+beforeEach(async () => {
+  await viderJournaux();
+  await reglerApplis({ defaut: true });
+});
+afterEach(async () => {
+  await reglerApplis({ defaut: true });
+});
+
+describe("après un retour à un instant donné appliqué", () => {
+  it("tout ce qui attendait est fermé, compté, mesuré ; la marque des mesures va jusqu'à la veille", async () => {
+    const { titulaire, id } = await avecDuEnCours("s9-restauration@exemple.fr");
+    const r = await dansObjet(titulaire, async (o, m) => {
+      m.poser("restauration_temoin", "temoin-1");
+      return o.apresRestauration({ temoin: "temoin-2", vers: "2026-12-09T00:00:00.000Z", annuler: SIGNET });
+    });
+    expect(r).toMatchObject({ applique: true, fermes: { workflows: 1, reprises: 1, propositions: 1, mails: 1 } });
+    expect(await lignes(titulaire, "SELECT etat FROM workflows WHERE id = ?", id)).toEqual([{ etat: "abandonnee" }]);
+    expect(await lignes(titulaire, "SELECT etat FROM a_valider WHERE tache = ?", id)).toEqual([{ etat: "expire" }]);
+    expect(await lignes(titulaire, "SELECT tache, etat FROM reprises ORDER BY tache")).toEqual([
+      { tache: "t-faite", etat: "faite" },
+      { tache: "t-reprise", etat: "abandonnee" },
+    ]);
+    expect(await lignes(titulaire, "SELECT etat, essais, entree_c IS NULL AS vide FROM sorties ORDER BY id")).toEqual([
+      { etat: "annule", essais: 0, vide: 1 },
+      // Déjà tenté : il a pu partir, il reste tel quel.
+      { etat: "en_attente", essais: 1, vide: 0 },
+    ]);
+    expect(await lignes(titulaire, "SELECT issue, motif FROM mesures_workflows")).toEqual([{ issue: "abandonnee", motif: "restauration" }]);
+    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'mesures_poussees'")).toEqual([{ valeur: String(jourDe(Date.now()) - JOUR_MS) }]);
+    // Le clone reste coupé, comme avant S9.
+    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'coupe_megga'")).toHaveLength(1);
+  });
+
+  it("le retour pas encore appliqué (le témoin encore là) : rien n'est fermé", async () => {
+    const { titulaire, id } = await avecDuEnCours("s9-restauration-pas@exemple.fr");
+    const r = await dansObjet(titulaire, async (o, m) => {
+      m.poser("restauration_temoin", "temoin-1");
+      return o.apresRestauration({ temoin: "temoin-1", vers: "2026-12-09T00:00:00.000Z", annuler: SIGNET });
+    });
+    expect(r.applique).toBe(false);
+    expect(r).not.toHaveProperty("fermes");
+    expect(await lignes(titulaire, "SELECT etat FROM workflows WHERE id = ?", id)).toEqual([{ etat: "en_pause" }]);
+    expect(await lignes(titulaire, "SELECT etat FROM a_valider WHERE tache = ?", id)).toEqual([{ etat: "en_attente" }]);
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM sorties WHERE etat = 'en_attente'")).toEqual([{ n: 2 }]);
+  });
+});

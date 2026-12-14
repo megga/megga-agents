@@ -1,0 +1,63 @@
+// Les mesures des workflows et des gestes (plan 29, lot S9, section 4 « L'observabilité » et section 5) : les listes fermées
+// que l'instance, le relais et l'annuaire partagent. Sans import : l'instance, le relais et les essais la lisent tels quels.
+
+/**
+ * L'issue d'un appel de geste, une ligne de journal et une mesure par appel. Les trois premières sont des échecs techniques,
+ * les seules que compte l'alerte (ECHECS_TECHNIQUES) ; les autres sont un succès, une attente ou un refus :
+ * - ok : l'appel est parti et l'application a répondu ;
+ * - propose : l'action attend le « oui » du titulaire, rien n'est parti ;
+ * - erreur_application : l'application, ou le service qui la joint, a répondu par une erreur ou une panne ;
+ * - delai : parti sans réponse, l'appel a pu se faire ;
+ * - hors_forme : une réponse qui n'a pas la forme attendue (la coupe, un filtre, une conversion), jamais lue ;
+ * - refus : refusé avant l'application (le sas, une connexion à refaire, un plafond, une entrée invalide) ;
+ * - gestes_changes : la correspondance ou la table du relais a changé depuis le lancement ;
+ * - droits : hors des droits de l'agent, ou sa spécialité a changé ;
+ * - pont : l'appel n'a pas pu être préparé (aucune application branchée, plusieurs, une entrée incomplète).
+ */
+export const ISSUES_GESTE = ["ok", "propose", "erreur_application", "delai", "hors_forme", "refus", "gestes_changes", "droits", "pont"] as const;
+export type IssueGeste = (typeof ISSUES_GESTE)[number];
+
+/** Les échecs techniques : ceux que compte l'alerte. Un refus (sas, gestes_changes, droits) n'en est jamais un. */
+export const ECHECS_TECHNIQUES: readonly IssueGeste[] = ["erreur_application", "delai", "hors_forme"];
+
+/** L'alerte à MEGGA : plus de 25 % d'échecs techniques, sur 20 appels au moins, pour une application, un jour, une zone. */
+export const SEUIL_ALERTE = { part: 0.25, appels: 20 } as const;
+
+/** Un jour de mesure : minuit UTC, en ms. */
+export const JOUR_MS = 86_400_000;
+export const jourDe = (t: number): number => Math.floor(t / JOUR_MS) * JOUR_MS;
+
+/** Un identifiant du catalogue tel que les tables de mesures l'acceptent (schema.ts, IDENTIFIANT ; 0007_mesures.sql). */
+export const identifiantMesure = (x: unknown, vide = false): x is string =>
+  typeof x === "string" && x.length <= 120 && (vide || x.length > 0) && !/[^a-z0-9._:-]/.test(x);
+
+/** La version d'une correspondance (« 20261208_00 ») en entier (2026120800) ; absente ou illisible : 0. */
+export function versionMesure(v: unknown): number {
+  if (typeof v === "number") return Number.isSafeInteger(v) && v >= 0 ? v : 0;
+  if (typeof v !== "string") return 0;
+  const n = Number(v.replace(/\D/g, "").slice(0, 15));
+  return Number.isSafeInteger(n) ? n : 0;
+}
+
+/** Un nom d'outil pour une ligne de journal du relais : tel quel s'il n'a que des signes sûrs, sinon null. */
+export const outilJournal = (x: unknown): string | null => (typeof x === "string" && /^[A-Za-z0-9_.:-]{1,100}$/.test(x) ? x : null);
+
+/**
+ * Les motifs d'une clôture de workflow, une liste fermée (src/titulaire/workflows.ts) : ceux de ses échecs (Echec), de ses
+ * abandons (arret, Abandon) et de ses fins déclarées (Fin). Un motif hors de la liste n'entre dans aucune mesure ('' à sa place).
+ */
+export const MOTIFS_WORKFLOW = [
+  // Les échecs d'une étape.
+  "adresse", "adresse_titulaire", "calcul", "chemin_absent", "commentaire_commande", "commentaire_mention", "commentaire_reference",
+  "contenu_efface", "contenu_recu", "creneau_pris", "devises", "droits", "entree_effacee", "filtre", "gestes_changes", "identite",
+  "liste_trop_longue", "micros", "montant", "pieces_invalides", "pieces_recues", "pieces_sans_outil", "pont_aucune",
+  "pont_choix_invalide", "pont_choix_recu", "pont_date", "pont_entree", "pont_lus_lecture", "pont_non_connectee",
+  "pont_outil_absent", "pont_plusieurs", "pont_sensible", "reponse_refusee", "sans_correspondance", "specialite_changee",
+  // Les abandons : le clone arrêté (reprise.arret, Abandon), le titulaire qui l'arrête, une pause trop longue, un retour à un
+  // instant donné ; et l'échec d'un workflow perdu en pleine étape.
+  "coupure", "pause", "attente", "jour", "abonnement", "credits", "arret", "pause_max", "restauration", "perdu",
+  // Les fins déclarées d'une rédaction (ARRETS_REDACTION).
+  "ne_pas_envoyer",
+] as const;
+export type MotifWorkflow = (typeof MOTIFS_WORKFLOW)[number];
+export const motifWorkflow = (x: unknown): MotifWorkflow | "" => (typeof x === "string" && (MOTIFS_WORKFLOW as readonly string[]).includes(x) ? (x as MotifWorkflow) : "");
