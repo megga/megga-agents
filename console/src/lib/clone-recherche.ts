@@ -289,6 +289,9 @@ export function lignesPortrait(p: PortraitLu | null): LignePortrait[] {
  */
 export type LigneApplication = { cle: string; nom: string; logo: string | null; connectee: boolean };
 
+/** Les outils tiers lus au plus (une liste énorme ne fige pas la fenêtre). */
+const MAX_SERVEURS = 500;
+
 /** Le logo de chaque boîte mail et de chaque agenda (l'agenda d'Outlook n'a que celui d'Outlook). */
 const LOGO_SERVICE: Record<string, string> = { gmail: "gmail", google_agenda: "googlecalendar", outlook: "outlook", outlook_agenda: "outlook" };
 
@@ -310,9 +313,18 @@ export function lignesApplications(comptes: readonly { service?: unknown; etat?:
       out.push({ cle: `service-${s}`, nom: TC.services[s] ?? s, logo: logoAdmis(`/logos/${LOGO_SERVICE[s]}.svg`), connectee: c?.etat === "branche" });
     }
   }
-  for (const s of serveurs ?? []) {
-    if (!ID_OUTIL.test(s.id) || !s.nom.trim() || out.some((x) => x.cle === `outil-${s.id}`)) continue;
+  // Connectée : un outil actif seulement ; en pause (sa liste a changé), le clone ne s'en sert pas tant qu'elle n'est pas acceptée.
+  const vus = new Set<string>();
+  for (const s of (serveurs ?? []).slice(0, MAX_SERVEURS)) {
+    if (!ID_OUTIL.test(s.id) || !s.nom.trim() || vus.has(s.id)) continue;
+    vus.add(s.id);
     out.push({ cle: `outil-${s.id}`, nom: s.nom, logo: logoServeur(s.id), connectee: s.etat === "actif" });
   }
   return out;
+}
+
+/** La note d'une application (la planche) : celle de son nom, et une demi de plus connectée, pour passer devant à note égale. */
+export function noteApplication(mots: string[], a: Pick<LigneApplication, "nom" | "connectee">): number {
+  const note = noter(mots, a.nom, "");
+  return note >= 0 && a.connectee ? note + 0.5 : note;
 }

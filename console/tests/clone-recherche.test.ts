@@ -11,6 +11,7 @@ import {
   lireRecentes,
   morceaux,
   motsDe,
+  noteApplication,
   noter,
   oublierRecentes,
   plat,
@@ -320,7 +321,7 @@ describe("les Applications cherchées", () => {
   const serveurs = [
     { id: "notion", nom: "Notion", etat: "actif", outils: 12 },
     { id: "k-brevo", nom: "Brevo", etat: "non_branche", outils: 0 },
-    { id: "c-google_sheets", nom: "Google Sheets", etat: "pause", outils: 3 },
+    { id: "c-googlesheets", nom: "Google Sheets", etat: "pause", outils: 3 },
     { id: "Mal Formé", nom: "Faux", etat: "actif", outils: 1 },
     { id: "vide", nom: "  ", etat: "actif", outils: 1 },
     { id: "notion", nom: "Notion bis", etat: "actif", outils: 1 },
@@ -334,7 +335,7 @@ describe("les Applications cherchées", () => {
       { cle: "service-outlook_agenda", nom: "Agenda Outlook", logo: "/logos/outlook.svg", connectee: false },
       { cle: "outil-notion", nom: "Notion", logo: "/logos/notion.svg", connectee: true },
       { cle: "outil-k-brevo", nom: "Brevo", logo: "/logos/brevo.svg", connectee: false },
-      { cle: "outil-c-google_sheets", nom: "Google Sheets", logo: "/logos/google_sheets.svg", connectee: false },
+      { cle: "outil-c-googlesheets", nom: "Google Sheets", logo: "/logos/googlesheets.svg", connectee: false },
     ]);
   });
 
@@ -366,5 +367,20 @@ describe("les Applications cherchées", () => {
     expect(noter(motsDe("gm"), gmail.nom, "")).toBe(3);
     expect(noter(motsDe("sheets"), "Google Sheets", "")).toBe(2);
     expect(noter(motsDe("calendrier"), "Agenda Google", "")).toBe(-1);
+  });
+
+  it("une application connectée passe devant une autre de même note, jamais devant une mieux notée", () => {
+    const m = motsDe("agenda");
+    const google = { nom: "Agenda Google", connectee: false };
+    const outlook = { nom: "Agenda Outlook", connectee: true };
+    expect(ranger([google, outlook].map((x) => ({ ...x, note: noteApplication(m, x) }))).map((x) => x.nom)).toEqual(["Agenda Outlook", "Agenda Google"]);
+    expect(noteApplication(motsDe("google"), { nom: "Agenda Google", connectee: true })).toBe(2.5);
+    expect(noteApplication(motsDe("google"), { nom: "Google Sheets", connectee: false })).toBe(3);
+    expect(noteApplication(motsDe("zzz"), outlook)).toBe(-1);
+  });
+
+  it("lit au plus 500 outils tiers", () => {
+    const l = Array.from({ length: 800 }, (_, i) => ({ id: `o${i}`, nom: `Outil ${i}`, etat: "non_branche", outils: 0 }));
+    expect(lignesApplications(null, l)).toHaveLength(500);
   });
 });

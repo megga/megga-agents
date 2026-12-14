@@ -19,6 +19,7 @@ import {
   lireRecentes,
   morceaux,
   motsDe,
+  noteApplication,
   noter,
   plat,
   ranger,
@@ -471,10 +472,9 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
         "apps",
         TC.sectionsReglages.applications ?? "",
         (donnees?.applications ?? []).map((x) => {
-          const note = noter(mots, x.nom, "");
           return {
             cle: `apps-${x.cle}`,
-            note: note >= 0 && x.connectee ? note + 0.5 : note,
+            note: noteApplication(mots, x),
             titre: morceaux(mots, x.nom),
             sous: brut(x.connectee ? TC.connectee : ""),
             vis: <Tuile service={{ nom: x.nom, logo: x.logo }} />,
