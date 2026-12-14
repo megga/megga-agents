@@ -26,6 +26,9 @@ import { servicePermis } from "../src/titulaire/agents";
 import type { Magasin } from "../src/titulaire/magasin";
 import { clesPermises, ecritureDuSas, gardesDe } from "../src/titulaire/tiers";
 
+/** La déclaration de la forme d'un champ, rendue avec lui depuis le lot S2e (choix de Julien du 14.12.2026). */
+const formeDe = (application: string, nom: string) => ({ forme: applicationCle(application)!.champs.find((c) => c.nom === nom)!.declaration! });
+
 type Json = Record<string, any>;
 
 const STRIPE = { secret_text: "rk_test_CleEssaiStripe1" };
@@ -83,7 +86,7 @@ describe("brancher une application à clé (26.4)", () => {
   it("Stripe : la clé vérifiée chez Stripe, gardée chiffrée, jamais rendue ; seulement les lectures", async () => {
     const { jeton, titulaire } = await inscrire("cle-stripe@exemple.fr");
     const avant = ((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "k-stripe");
-    expect(avant).toEqual({ id: "k-stripe", nom: "Stripe", etat: "non_branche", outils: 0, champs: [{ nom: "secret_text", secret: true }] });
+    expect(avant).toEqual({ id: "k-stripe", nom: "Stripe", etat: "non_branche", outils: 0, champs: [{ nom: "secret_text", secret: true, ...formeDe("stripe", "secret_text") }] });
     const r = await appel("/applications/cle", jeton, { application: "stripe", cle: STRIPE });
     expect(r.statut).toBe(201);
     expect(r.corps.outils).toBeGreaterThan(20);

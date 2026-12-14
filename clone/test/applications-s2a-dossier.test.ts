@@ -24,7 +24,7 @@ const refuse = (f: () => unknown, motif: string) => expect(f).toThrow(new Applic
 describe("le dossier des applications", () => {
   it("lu en entier, il est la liste importée, fichier pour fichier", () => {
     const lus = Object.keys(DOSSIER).map(NOM).sort();
-    expect(lus.length).toBe(26);
+    expect(lus.length).toBe(29);
     expect([...FICHIERS.keys()].sort()).toEqual(lus);
     for (const [chemin, x] of Object.entries(DOSSIER)) expect(FICHIERS.get(NOM(chemin)), chemin).toEqual(x);
     expect(APPLICATIONS.map((f) => f.application)).toEqual(FICHIERS_APPLICATIONS.map(([n]) => n));
@@ -35,9 +35,10 @@ describe("le dossier des applications", () => {
     expect(applis.has("essai")).toBe(true);
     applis.delete("essai");
     for (const a of applis) expect(FICHIERS.has(a), a).toBe(true);
-    // Invoice Ninja n'a pas de geste : son fichier porte sa coupe.
-    expect([...FICHIERS.keys()].filter((a) => !applis.has(a))).toEqual(["invoiceninja"]);
-    expect(Object.keys(copie("invoiceninja"))).toEqual(["version", "application", "coupes"]);
+    // Invoice Ninja n'a pas de geste : son fichier porte sa coupe. Klaviyo, Clockify et DeepL non plus : leur fichier ne porte
+    // que leur application à clé (lot S2e, section « cle »).
+    expect([...FICHIERS.keys()].filter((a) => !applis.has(a))).toEqual(["invoiceninja", "klaviyo", "clockify", "deepl"]);
+    expect(Object.keys(copie("invoiceninja"))).toEqual(["version", "application", "coupes", "cle"]);
   });
 
   it("les tables rebâties sont gelées jusqu'au bout", () => {

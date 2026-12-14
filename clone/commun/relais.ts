@@ -208,8 +208,8 @@ export interface RelaisRpc {
    * inconnue ou qui vise un autre outil : « demande invalide », avant tout appel ; une réponse hors de sa forme :
    * « application : réponse hors de sa forme ». `empreinteCoupe` (lot S2d du plan 29) : l'empreinte de cette coupe dans la table
    * de l'instance (empreinteCoupe, commun/coupes.ts) ; sans `coupeReponse` ou hors de sa forme : « demande invalide » ; différente
-   * de celle du relais, ou pour une coupe qu'il n'a pas : l'erreur TABLES_CHANGEES (commun/empreinte.ts), avant tout appel. Une
-   * coupe sans empreinte passe encore (les instances d'avant S2d), jusqu'au lot S2e.
+   * de celle du relais, pour une coupe qu'il n'a pas, ou absente avec une coupe de sa table (lot S2e) : l'erreur TABLES_CHANGEES
+   * (commun/empreinte.ts), avant tout appel.
    */
   appelerComposio(d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown>; version?: string; coupeReponse?: string; empreinteCoupe?: string }): Promise<ReponseTiers>;
   /** Les actions d'une application à clé (sous-lot 26.4), lues dans son Worker d'applications. */

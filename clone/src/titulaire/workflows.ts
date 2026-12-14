@@ -228,8 +228,8 @@ interface Etat {
    * L'empreinte de chaque geste du graphe au lancement, par son nom (plan 29, lot S2d ; commun/empreintes-gestes.ts) : sa
    * correspondance et le fichier de son application, ou de toutes les siennes (empreintesDe). Une empreinte différente à la
    * reprise, ou au « oui » d'une proposition du workflow, le fait échouer (motif `gestes_changes`).
-   * Absente d'un état écrit avant S2d : la pause reprend comme avant. Tolérance pour les pauses en cours au déploiement de
-   * S2d (sept jours au plus, PAUSE_MAX_MS), retirée au lot S2e.
+   * Absente quand le graphe n'a aucun geste. Absente d'un état écrit avant S2d alors que son graphe en a : la reprise et le
+   * « oui » le refusent comme une empreinte changée (lot S2e, qui retire la tolérance de S2d).
    */
   empreintes?: Record<string, string>;
 }
@@ -494,12 +494,12 @@ export async function empreintesDe(g: Graphe, etat: { applications?: Record<stri
 }
 
 /**
- * Les gestes ont-ils changé depuis le lancement (S2d) ? Comparés à ceux que l'état a gardés. Un état sans empreintes (écrit
- * avant S2d) : non, il reprend comme avant ; tolérance retirée au lot S2e.
+ * Les gestes ont-ils changé depuis le lancement (S2d) ? Comparés à ceux que l'état a gardés. Un état sans empreintes vaut
+ * aucune empreinte (S2e) : il reprend si son graphe n'a aucun geste (le lancement n'en écrit alors pas), il échoue sinon (un
+ * état écrit avant S2d).
  */
 async function gestesDifferents(g: Graphe, etat: Etat): Promise<boolean> {
-  if (etat.empreintes === undefined) return false;
-  return jsonCanonique(etat.empreintes) !== jsonCanonique(await empreintesDe(g, etat));
+  return jsonCanonique(etat.empreintes ?? {}) !== jsonCanonique(await empreintesDe(g, etat));
 }
 
 /**
@@ -2336,8 +2336,9 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
  * Le « oui » d'une proposition de ce workflow (instance.trancherUn) : ses gestes ont-ils changé depuis le lancement (S2d) ? Le
  * même contrôle que la reprise, sur l'état gardé. En pause ou prêt, et en cours aussi : une boucle pose ses propositions en
  * cours, et un déploiement au milieu la laisse perdue, en cours ; son « oui » partirait sinon avec l'ancienne correspondance.
- * Non pour une tâche qui n'est pas un workflow ouvert, pour un graphe absent ou d'une autre version (la reprise le refuse pour cela), et pour un état vide ou sans empreintes
- * (écrit avant S2d ; tolérance retirée au lot S2e). Un état illisible lève son erreur : le « oui » ne part pas.
+ * Non pour une tâche qui n'est pas un workflow ouvert, pour un graphe absent ou d'une autre version (la reprise le refuse pour
+ * cela), et pour un état vide. Un état sans empreintes dont le graphe a des gestes (écrit avant S2d) : oui (S2e). Un état
+ * illisible lève son erreur : le « oui » ne part pas.
  */
 export async function gestesChanges(m: Magasin, tache: string): Promise<boolean> {
   const l = m.sql<{ workflow: string; etat_c: string }>("SELECT workflow, etat_c FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", tache)[0];

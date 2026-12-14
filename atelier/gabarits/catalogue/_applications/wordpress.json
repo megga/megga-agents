@@ -54,5 +54,79 @@
     "title": "The title.",
     "content": "The body.",
     "excerpt": "The excerpt."
+  },
+  "cle": {
+    "rang": 15,
+    "nom": "WordPress",
+    "famille": "b",
+    "genreCle": "CUSTOM_AUTH",
+    "champs": [
+      {
+        "nom": "website_url",
+        "secret": false,
+        "sorte": "adresse"
+      },
+      {
+        "nom": "username",
+        "secret": false,
+        "sorte": "identifiant",
+        "espaces": true
+      },
+      {
+        "nom": "password",
+        "secret": true,
+        "forme": {
+          "genre": "signes",
+          "alphabet": [
+            "majuscules",
+            "minuscules",
+            "chiffres"
+          ],
+          "longueur": [
+            24,
+            24
+          ]
+        },
+        "sansEspaces": true
+      }
+    ],
+    "sujet": "website: posts, pages, categories, tags, comments, media, users",
+    "logo": "wordpress",
+    "hotes": [],
+    "hoteDe": "website_url",
+    "basic": {
+      "utilisateur": "username",
+      "motDePasse": "password"
+    },
+    "actionsExclues": [
+      "create_comment",
+      "create_category",
+      "create_tag",
+      "update_media_details",
+      "update_blog_post",
+      "update_page",
+      "moderate_comment"
+    ],
+    "actionsSansTexte": [
+      "delete_category",
+      "delete_comment",
+      "delete_media",
+      "delete_post_permanently",
+      "delete_tag",
+      "trash_page",
+      "trash_post",
+      "list_pages",
+      "list_posts"
+    ],
+    "actionsAuPlancher": [
+      "trash_post",
+      "trash_page",
+      "delete_post_permanently",
+      "delete_category",
+      "delete_comment",
+      "delete_media",
+      "delete_tag"
+    ],
+    "accord": true
   }
 }

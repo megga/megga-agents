@@ -27,5 +27,22 @@
       "plafond": 100,
       "exiges": ["results", "has_more"]
     }
+  },
+  "cle": {
+    "rang": 2,
+    "nom": "Notion",
+    "famille": "a",
+    "genreCle": "CUSTOM_AUTH",
+    "champs": [
+      {
+        "nom": "accessToken",
+        "secret": true
+      }
+    ],
+    "sujet": "pages, databases, comments",
+    "logo": "notion",
+    "hotes": [
+      "api.notion.com"
+    ]
   }
 }

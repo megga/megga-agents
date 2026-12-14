@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "application": "clockify",
+  "cle": {
+    "rang": 9,
+    "nom": "Clockify",
+    "famille": "a",
+    "genreCle": "SECRET_TEXT",
+    "champs": [
+      {
+        "nom": "secret_text",
+        "secret": true
+      }
+    ],
+    "sujet": "time tracking, projects, clients, tasks, reports",
+    "logo": "clockify",
+    "hotes": [
+      "api.clockify.me",
+      "reports.api.clockify.me"
+    ]
+  }
+}

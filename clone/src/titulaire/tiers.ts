@@ -12,6 +12,7 @@ import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
 import { CATALOGUE, CATALOGUE_ESSAI, LOGO_DE, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
 import { actionPermise, adressesJumelles, adresseSure, APPLICATIONS_CLE, applicationCle, auPlancherDeclare, cleNormalisee, cleValide, modelePermis, type ApplicationCle, type ChampCle, type Cle } from "../../commun/applications";
 import { auPlancherOdoo, champRefuse } from "../../commun/odoo";
+import type { DeclarationForme } from "../../commun/formes";
 import { APPLICATIONS_BOUTON, chercherApplication, demande, texteDeRecherche } from "../../commun/recherche-applications";
 import { auHasard, defiDe, egales } from "./comptes";
 import { GENRES, type Genre } from "./autonomie";
@@ -615,9 +616,11 @@ type Changements = { empreinte: string; ajoutes: OutilVu[]; retires: string[]; m
 
 /**
  * Un champ de la fenêtre d'une application à clé (26.8) : son nom chez l'intégration, s'il se masque, sa sorte, si les espaces
- * y sont ôtées, la valeur proposée d'avance. Ni sa forme ni ses valeurs : l'instance en reste seule juge.
+ * y sont ôtées, la valeur proposée d'avance, et la déclaration de sa forme quand il en a une (lot S2e, choix de Julien du
+ * 14.12.2026) : du JSON, jamais une expression, dont la console bâtit la même expression pour éviter un aller-retour. Ni ses
+ * valeurs : l'instance en reste seule juge.
  */
-export type ChampVu = { nom: string; secret: boolean; sorte?: "adresse" | "identifiant"; sansEspaces?: boolean; espaces?: boolean; defaut?: string };
+export type ChampVu = { nom: string; secret: boolean; sorte?: "adresse" | "identifiant"; sansEspaces?: boolean; espaces?: boolean; defaut?: string; forme?: DeclarationForme };
 const champVu = (x: ChampCle): ChampVu => ({
   nom: x.nom,
   secret: x.secret,
@@ -625,6 +628,7 @@ const champVu = (x: ChampCle): ChampVu => ({
   ...(x.sansEspaces ? { sansEspaces: true } : {}),
   ...(x.espaces ? { espaces: true } : {}),
   ...(x.defaut ? { defaut: x.defaut } : {}),
+  ...(x.declaration ? { forme: x.declaration } : {}),
 });
 
 /**

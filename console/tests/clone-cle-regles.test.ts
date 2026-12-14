@@ -118,7 +118,7 @@ const VALEURS = [
   "paid",
 ];
 
-/** Le champ tel que le clone le montre à la console (GET /outils) : jamais sa forme, ni un champ déduit. */
+/** Le champ tel que le clone le montre à la console (GET /outils) : la déclaration de sa forme (lot S2e), jamais un champ déduit. */
 function vu(x: ChampDuMoteur): ChampCle {
   return {
     nom: x.nom,
@@ -128,6 +128,7 @@ function vu(x: ChampDuMoteur): ChampCle {
     // L'identifiant à espaces (celui de WordPress), lu tel que le moteur le pose.
     ...((x as { espaces?: unknown }).espaces === true ? { espaces: true as const } : {}),
     ...(x.defaut ? { defaut: x.defaut } : {}),
+    ...(x.declaration ? { forme: x.declaration } : {}),
   };
 }
 
