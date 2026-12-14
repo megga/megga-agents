@@ -207,7 +207,9 @@ describe("la ressemblance, en nombres (C5)", () => {
 });
 
 describe("l'adresse d'une situation", () => {
-  it("la première adresse, en minuscules, vite même sur une entrée piégée", () => {
+  // Le temps sur une entrée piégée ne se mesure pas ici : workerd passe une expression trop lente sur son moteur
+  // linéaire, l'ancienne expression y était déjà rapide. Ces entrées gardent seulement leur résultat.
+  it("la première adresse, en minuscules, et rien sur une entrée piégée", () => {
     const cas: [unknown, string][] = [
       ["Marc <Marc.Dupont@Agence.CH>", "marc.dupont@agence.ch"],
       ["a+b@c.d.ch, x@y.fr", "a+b@c.d.ch"],
@@ -220,10 +222,6 @@ describe("l'adresse d'une situation", () => {
       [42, ""],
     ];
     for (const [v, a] of cas) expect(adresse(v)).toBe(a);
-    for (const piege of ["a".repeat(30000), "a-".repeat(20000), "+".repeat(30000)]) {
-      const debut = performance.now();
-      expect(adresse(piege)).toBe("");
-      expect(performance.now() - debut).toBeLessThan(100);
-    }
+    for (const piege of ["a".repeat(30000), "a-".repeat(20000), "+".repeat(30000)]) expect(adresse(piege)).toBe("");
   });
 });
