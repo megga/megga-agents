@@ -24,8 +24,8 @@ const refuse = (f: () => unknown, motif: string) => expect(f).toThrow(new Applic
 describe("le dossier des applications", () => {
   it("lu en entier, il est la liste importée, fichier pour fichier", () => {
     const lus = Object.keys(DOSSIER).map(NOM).sort();
-    // 35 depuis le lot A1 (Trello, Asana, ClickUp, Jira, monday et Microsoft Planner).
-    expect(lus.length).toBe(35);
+    // 35 depuis le lot A1 (Trello, Asana, ClickUp, Jira, monday et Microsoft Planner), 37 avec ses documents (Confluence et Coda).
+    expect(lus.length).toBe(37);
     expect([...FICHIERS.keys()].sort()).toEqual(lus);
     for (const [chemin, x] of Object.entries(DOSSIER)) expect(FICHIERS.get(NOM(chemin)), chemin).toEqual(x);
     expect(APPLICATIONS.map((f) => f.application)).toEqual(FICHIERS_APPLICATIONS.map(([n]) => n));

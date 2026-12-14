@@ -144,6 +144,12 @@ export const NOM_EXPEDITEUR_MAILERLITE = /^(?=.{1,100}$)(?!.*[\p{L}\p{N}]\.[\p{L
 const NOM_EXPEDITEUR: Forme = (v) => typeof v === "string" && NOM_EXPEDITEUR_MAILERLITE.test(v);
 const LEAD_CLOSE: Forme = (v) => typeof v === "string" && /^lead_[A-Za-z0-9]{1,100}$/.test(v);
 const FICHE_FOLK: Forme = (v) => typeof v === "string" && /^(?:per|com|obj)_[A-Za-z0-9-]{1,100}$/.test(v);
+/**
+ * Les formes du lot A1 du plan 29, relevées dans @activepieces/piece-coda 0.3.7 (un document : /^[A-Za-z0-9_-]+$/) et dans
+ * la documentation publique de l'API de Coda (une page : « canvas- » puis son identifiant) : un document Coda, une page Coda.
+ */
+const DOC_CODA: Forme = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(v);
+const PAGE_CODA: Forme = (v) => typeof v === "string" && /^canvas-[A-Za-z0-9_-]{1,64}$/.test(v);
 
 /**
  * Les formes qu'un fichier d'application peut nommer (« champs_fermes ») ; une liste de valeurs s'y écrit
@@ -168,6 +174,8 @@ export const FORMES = Object.freeze({
   nom_expediteur: NOM_EXPEDITEUR,
   lead_close: LEAD_CLOSE,
   fiche_folk: FICHE_FOLK,
+  doc_coda: DOC_CODA,
+  page_coda: PAGE_CODA,
 });
 /**
  * Les formes d'une liste (lot N2) : un champ fermé de l'une d'elles se remplit, dans la table des gestes, par son premier
@@ -849,6 +857,9 @@ export function ecrituresValides(applications: readonly FichierApplication[]): v
       for (const c of l) if (ecr[o][c] !== "ligne") refus("lus_controles", "champ contrôlé en « ligne » attendu", o, c);
     }
     for (const [o, l] of Object.entries(f.requis ?? {})) {
+      // Une lecture d'application à clé, coupée par son fichier (lot A1 : get_page_content de Coda), peut avoir ses requis :
+      // seulement contrôlés au lancement (src/titulaire/workflows.ts, requisPresents), jamais au sas, qui ne lit que les écritures.
+      if (!Object.hasOwn(ecr, o) && Object.values(f.coupes ?? {}).some((x) => x.outil === o && x.cle === true)) continue;
       outilVu("requis", o);
       for (const c of l) if (!Object.hasOwn(ecr[o], c) && !(Object.hasOwn(fermes, o) && Object.hasOwn(fermes[o], c))) refus("requis", "champ ni contrôlé ni fermé", o, c);
     }

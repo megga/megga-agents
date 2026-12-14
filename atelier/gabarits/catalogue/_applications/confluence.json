@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "application": "confluence",
+  "identifiants": {
+    "pages_confluence": { "genre": "signes", "alphabet": ["chiffres"], "longueur": [1, 20] }
+  },
+  "coupes": {
+    "confluence_page": {
+      "outil": "CONFLUENCE_GET_PAGE_BY_ID",
+      "chemins": ["title", "status", "body.storage.value", "version.number", "version.createdAt", "createdAt"],
+      "exiges": ["title", "body"]
+    }
+  }
+}

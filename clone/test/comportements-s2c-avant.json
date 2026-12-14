@@ -1648,8 +1648,8 @@
    }
   },
   "triplets": {
-   "essayes": 190350,
-   "empreinte": "30c126a767fc464165106cbff45155f2f2e1ff04dc0094e9e03b7de9f08d7dd1",
+   "essayes": 206388,
+   "empreinte": "dc1524c325ac1be133bf0014367672f5a360f96a5d1d00163093067bba227a02",
    "trouves": [
     [
      "developpement__commenter_ticket",
@@ -2790,7 +2790,7 @@
    }
   },
   "paires": {
-   "essayees": 3525,
+   "essayees": 3822,
    "trouvees": [
     [
      "googleads",
@@ -2835,7 +2835,7 @@
    ]
   ],
   "triplets": {
-   "essayes": 190350,
+   "essayes": 206388,
    "depassementDe": [
     [
      "publicite__budget",

@@ -437,6 +437,8 @@ describe("la couture des écritures contrôlées", () => {
       folk: { create_person_ai: { firstName: "ligne", lastName: "ligne" }, create_task: { title: "ligne", description: "texte" } },
       mailerlite: { create_campaign_draft: { name: "ligne", subject: "ligne" } },
       brevo: { create_email_campaign: { name: "ligne", subject: "ligne", preview_text: "ligne" } },
+      // Le lot A1 : la page créée dans Coda (test/workflows-a1-documents.test.ts).
+      coda: { create_page: { name: "ligne", content: "texte" } },
     });
     expect(Object.isFrozen(ECRITURES_CONTROLEES) && Object.isFrozen(ECRITURES_CONTROLEES.wordpress) && Object.isFrozen(ECRITURES_CONTROLEES.wordpress.create_blog_post)).toBe(true);
     expect(Object.isFrozen(ECRITURES_CONTROLEES.pipedrive) && Object.isFrozen(ECRITURES_CONTROLEES.pipedrive.create_activity) && Object.isFrozen(CHAMPS_FERMES.pipedrive.create_activity)).toBe(true);
@@ -474,7 +476,7 @@ describe("la couture des écritures contrôlées", () => {
 
   it("le reste d'une écriture WordPress est fermé : un champ hors de la liste, ou une valeur hors de sa forme, refusés", () => {
     // Brevo, MailerLite, Close et folk : le lot N2, dans l'ordre des fichiers (le rang de leur clé).
-    expect(Object.keys(CHAMPS_FERMES)).toEqual(["brevo", "mailerlite", "close", "folk", "wordpress", "pandadoc", "pipedrive"]);
+    expect(Object.keys(CHAMPS_FERMES)).toEqual(["brevo", "mailerlite", "close", "folk", "wordpress", "pandadoc", "pipedrive", "coda"]);
     for (const a of ["wordpress", "pandadoc", "pipedrive"]) expect(Object.keys(CHAMPS_FERMES[a]), a).toEqual(Object.keys(ECRITURES_CONTROLEES[a]));
     // La tâche Pipedrive : sa date seule, en plus de ses deux textes ; ni son type ni une heure (posés par l'action, ou jamais).
     expect(Object.keys(champsFermes("pipedrive", "create_activity")!)).toEqual(["due_date"]);

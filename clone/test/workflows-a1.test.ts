@@ -139,13 +139,15 @@ describe("la table du lot A1 : relue au chargement", () => {
       const { outil, version, coupe, args } = LIRE[a];
       expect(tickets.applications[a], a).toEqual({ outil, version, champs: {}, constantes: args, coupe });
     }
-    // Asana, ClickUp et monday ne lisent pas les tickets ; Confluence, OneNote et Coda n'ont aucun geste.
+    // Asana, ClickUp et monday ne lisent pas les tickets ; OneNote n'a aucun geste. Confluence et Coda ont les leurs
+    // (test/workflows-a1-documents.test.ts).
     for (const a of ["asana", "clickup", "monday"]) expect(tickets.applications[a], a).toBeUndefined();
-    for (const x of GESTES.values()) for (const a of ["confluence", "onenote", "coda"]) expect(x.applications[a]).toBeUndefined();
+    for (const x of GESTES.values()) expect(x.applications.onenote).toBeUndefined();
   });
 
   it("chaque application a son fichier, à la fin de la liste importée, et ses outils épinglés à la version de la table", () => {
-    expect(FICHIERS_APPLICATIONS.slice(-A1.length).map(([n]) => n)).toEqual([...A1]);
+    // Confluence et Coda les suivent (test/workflows-a1-documents.test.ts).
+    expect(FICHIERS_APPLICATIONS.slice(-A1.length - 2, -2).map(([n]) => n)).toEqual([...A1]);
     for (const a of A1) {
       const f = outilsDe(a);
       const slugs = [CREER[a].outil, ...(a in LIRE ? [LIRE[a as L].outil] : [])];

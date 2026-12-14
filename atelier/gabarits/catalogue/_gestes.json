@@ -352,7 +352,7 @@
       "genre": "engager",
       "entree": {
         "type": "object",
-        "properties": { "page": { "type": "string" }, "titre": { "type": "string" }, "corps": { "type": "string" } },
+        "properties": { "document": { "type": "string" }, "page": { "type": "string" }, "titre": { "type": "string" }, "corps": { "type": "string" } },
         "required": ["page", "titre"]
       },
       "applications": {
@@ -362,6 +362,14 @@
           "champs": { "page": "parent_id", "titre": "title", "corps": "markdown" },
           "libres": ["title", "markdown"],
           "uuids": ["parent_id"]
+        },
+        "coda": {
+          "outil": "create_page",
+          "champs": { "document": "docId", "page": "parentPageId", "titre": "name", "corps": "content" },
+          "libres": ["name", "content"],
+          "constantes": { "contentFormat": "markdown" },
+          "documents_coda": ["docId"],
+          "pages_coda": ["parentPageId"]
         }
       }
     },
@@ -655,7 +663,7 @@
       "genre": "lire",
       "entree": {
         "type": "object",
-        "properties": { "page": { "type": "string" } },
+        "properties": { "document": { "type": "string" }, "page": { "type": "string" } },
         "required": ["page"]
       },
       "applications": {
@@ -666,6 +674,21 @@
           "uuids": ["block_id"],
           "constantes": { "page_size": 100 },
           "coupe": "notion_blocs"
+        },
+        "confluence": {
+          "outil": "CONFLUENCE_GET_PAGE_BY_ID",
+          "version": "20261208_00",
+          "champs": { "page": "id" },
+          "pages_confluence": ["id"],
+          "coupe": "confluence_page"
+        },
+        "coda": {
+          "outil": "get_page_content",
+          "champs": { "document": "docId", "page": "pageIdOrName" },
+          "constantes": { "outputFormat": "markdown" },
+          "documents_coda": ["docId"],
+          "pages_coda": ["pageIdOrName"],
+          "coupe": "coda_page"
         }
       }
     },

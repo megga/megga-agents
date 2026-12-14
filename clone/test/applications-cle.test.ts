@@ -555,11 +555,15 @@ describe("le Worker d'applications", () => {
       woocommerce: { cle: WOO, autres: { id: 501 } },
       // N2 : le brouillon Brevo, par un modèle, jamais du HTML libre ni programmé.
       brevo: { cle: { secret_text: "xkeysib-cle-essai-brevo1" }, autres: { name: "Noël", subject: "Nos pains de fête", sender_id: 1, template_id: 7, list_ids: [3] } },
+      // A1 : la page créée dans Coda, sans sous-titre ni icône.
+      coda: { cle: { secret_text: "cle-essai-coda-1" }, autres: { docId: "AbCDeFGH", name: "Plan d'ouverture", content: "Texte.", contentFormat: "markdown" } },
     };
     const entrees = APPLICATIONS_CLE.flatMap((a) => Object.entries(a.champsExclus ?? {}).flatMap(([action, champs]) => champs.map((champ) => ({ a, action, champ }))));
     expect(entrees.map((e) => `${e.a.id} ${e.action} ${e.champ}`)).toEqual([
       ...["html_content", "html_url", "header", "footer", "params", "scheduled_at"].map((c) => `brevo create_email_campaign ${c}`),
       "woocommerce update_order transaction_id",
+      "coda create_page subtitle",
+      "coda create_page iconName",
     ]);
     for (const { a, action, champ } of entrees) {
       const nom = `${a.id} ${action} ${champ}`;
@@ -2957,8 +2961,10 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
     // N2 : Brevo, MailerLite, Close et folk, dans l'ordre des fichiers, parcourus aussi.
     for (const c of LOT.filter((x) => ["brevo", "mailerlite", "close", "folk"].includes(x.id)))
       expect((await appel("/applications/cle", jeton, { application: c.id, cle: c.cle })).statut).toBe(201);
-    expect(Object.keys(ECRITURES_CONTROLEES)).toEqual(["brevo", "mailerlite", "close", "folk", "wordpress", "pandadoc", "pipedrive", "hubspot"]);
-    const n2 = (["brevo", "mailerlite", "close", "folk"] as const).map((a) => [a, worker(), `k-${a}`] as const);
+    // A1 : Coda, parcourue aussi.
+    expect((await appel("/applications/cle", jeton, { application: "coda", cle: { secret_text: "cle-essai-coda-1" } })).statut).toBe(201);
+    expect(Object.keys(ECRITURES_CONTROLEES)).toEqual(["brevo", "mailerlite", "close", "folk", "wordpress", "pandadoc", "pipedrive", "hubspot", "coda"]);
+    const n2 = (["brevo", "mailerlite", "close", "folk", "coda"] as const).map((a) => [a, worker(), `k-${a}`] as const);
     for (const [app, w, serveur] of [["pandadoc", worker(), "k-pandadoc"], ["wordpress", workerB(), "k-wordpress"], ["pipedrive", worker(), "k-pipedrive"], ...n2] as const) {
       const offerts = (await w.outils({ application: app })).outils;
       const gardes = await outilsDe(titulaire, serveur);

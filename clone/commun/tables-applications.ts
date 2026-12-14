@@ -51,6 +51,8 @@ import clickup from "../../atelier/gabarits/catalogue/_applications/clickup.json
 import jira from "../../atelier/gabarits/catalogue/_applications/jira.json";
 import monday from "../../atelier/gabarits/catalogue/_applications/monday.json";
 import microsoft_planner from "../../atelier/gabarits/catalogue/_applications/microsoft_planner.json";
+import confluence from "../../atelier/gabarits/catalogue/_applications/confluence.json";
+import coda from "../../atelier/gabarits/catalogue/_applications/coda.json";
 import type { DeclarationForme } from "./formes";
 
 /** Chaque fichier livré, par son nom (sans « .json »), dans l'ordre des tables (plus haut). */
@@ -92,6 +94,9 @@ export const FICHIERS_APPLICATIONS: readonly (readonly [string, unknown])[] = Ob
   ["jira", jira],
   ["monday", monday],
   ["microsoft_planner", microsoft_planner],
+  // Le lot A1, les documents : Confluence sur la voie du fournisseur de connexions, Coda par sa clé.
+  ["confluence", confluence],
+  ["coda", coda],
 ] as const);
 
 export const VERSION_APPLICATIONS = 1;

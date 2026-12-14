@@ -2002,6 +2002,16 @@ function reponseW3(outil, args) {
       ],
       ...INTERNE,
     };
+  // A1, les documents : une page Confluence, à la forme du schéma de sortie relevé (GetPageByIdResponse), avec ce que sa
+  // coupe retire (identifiants, liens, auteur). `a1Reponse` remplace la réponse entière.
+  if (outil === "CONFLUENCE_GET_PAGE_BY_ID")
+    return w3.a1Reponse ?? {
+      id: args.id, type: "page", status: "current", title: "Ouverture de la boutique", spaceId: "98765", parentId: "11223", ownerId: "5b10ac8d82e05b22cc7d4ef5", authorId: "5b10ac8d82e05b22cc7d4ef5",
+      createdAt: "2026-12-01T08:00:00.000Z", version: { number: 3, message: "Note interne", authorId: "5b10ac8d82e05b22cc7d4ef5", createdAt: "2026-12-10T09:30:00.000Z", minorEdit: false },
+      body: { storage: { representation: "storage", value: "<h2>Ouverture de la boutique</h2><p>La boutique ouvre le 3 mars, rue du Marché.</p>" } },
+      _links: { base: "https://atelier.atlassian.net/wiki", webui: "/spaces/OPS/pages/12345", editui: "/pages/resumedraft.action?draftId=12345", tinyui: "/x/AbCd" },
+      ...INTERNE,
+    };
   // W6 : les factures en retard de plusieurs clients ; celle de « Boulangerie Rive » porte le numéro 1042.
   if (outil === "QUICKBOOKS_QUERY_INVOICES")
     return {
@@ -2126,7 +2136,7 @@ const APPLIS_DEFAUT = {
   numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false, noteLongue: false,
   limite: false, sansRest: false, lienSignature: false, wpSonde: null, sansAccord: false, accordAilleurs: false, canonique: [], geant: false,
   pdBloque: false, pdEchu: false, pdInterdit: false, pdMe: null, pdIllisible: [], pdEtapesPanne: false, pdEtapesLimite: false, pdRecherchePanne: false, pdRechercheForme: false, pdEnsemble: false,
-  n1HorsForme: false, n1Piege: false, n1Erreur: false, n2Echec: false,
+  n1HorsForme: false, n1Piege: false, n1Erreur: false, n2Echec: false, codaLien: null, codaTexte: null,
 };
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
@@ -2295,6 +2305,36 @@ function ecrituresN2(url, methode, corps) {
   if (url.host === "api.folk.app") return json({ data: { ...recu, id: "per_essai-n2" } });
   if (url.host === "connect.mailerlite.com") return json({ data: { ...recu, id: "990000000000001", status: "draft" } }, 201);
   return json({ id: 77 }, 201);
+}
+/**
+ * Le faux Coda (lot A1 du plan 29), d'après @activepieces/piece-coda 0.3.7 et la documentation publique de l'API : le jeton en
+ * Bearer pour /apis/v1, la vérification (/whoami), une page créée (son identifiant et la demande à suivre, puis
+ * /mutationStatus), l'export d'une page (demandé, puis fini avec son lien de téléchargement), et le fichier de l'export, sans
+ * jeton, comme un lien signé. `codaLien` : le lien rendu par l'export (« https://coda.io/blobs/… » sinon) ; `codaTexte` : le
+ * texte du fichier.
+ */
+const CLE_CODA = "cle-essai-coda-1";
+const TEXTE_CODA = "# Ouverture de la boutique\n\nLa boutique ouvre le 3 mars, rue du Marché.\n\n- Valider le devis de la vitrine\n";
+function fauxCoda(url, methode, entetes, corps) {
+  const p = url.pathname;
+  if (methode === "GET" && p.startsWith("/blobs/")) return new Response(applis.codaTexte ?? TEXTE_CODA, { headers: { "content-type": "text/markdown; charset=utf-8" } });
+  if (!p.startsWith("/apis/v1/")) return json({ statusCode: 404, message: "Not Found" }, 404);
+  if (applis.panne) return json({ statusCode: 502, message: "panne" }, 502);
+  if (applis.retiree || (entetes.get("authorization") ?? "") !== `Bearer ${CLE_CODA}`) return json({ statusCode: 401, statusMessage: "Unauthorized", message: "Unauthorized" }, 401);
+  const r = p.slice("/apis/v1".length);
+  if (methode === "GET" && r === "/whoami") return json({ name: "Ada", loginId: "ada@exemple.fr", type: "user", scoped: false, tokenName: "essai", href: "https://coda.io/apis/v1/whoami" });
+  if (methode === "GET" && /^\/mutationStatus\/[^/]+$/.test(r)) return json({ completed: true });
+  let m = r.match(/^\/docs\/([^/]+)\/pages$/);
+  if (methode === "POST" && m) {
+    if (applis.n2Echec) return json({ statusCode: 400, message: "Bad Request" }, 400);
+    return json({ id: "canvas-PageEssai1", requestId: "mutate:essai-coda-1", href: `https://coda.io/apis/v1/docs/${m[1]}/pages/canvas-PageEssai1` }, 202);
+  }
+  m = r.match(/^\/docs\/([^/]+)\/pages\/([^/]+)\/export$/);
+  if (methode === "POST" && m) return json({ id: "export-essai-coda-1", status: "inProgress", href: `https://coda.io/apis/v1${r}/export-essai-coda-1` }, 202);
+  m = r.match(/^\/docs\/([^/]+)\/pages\/([^/]+)\/export\/([^/]+)$/);
+  if (methode === "GET" && m)
+    return json({ id: m[3], status: "complete", href: `https://coda.io/apis/v1${r}`, downloadLink: applis.codaLien ?? "https://coda.io/blobs/DOC_EXPORT_RENDERING/essai-coda-1" });
+  return json({ statusCode: 404, message: "Not Found" }, 404);
 }
 function editeursLot(url, methode, entetes, corps) {
   const e = LOT_CLE[url.host];
@@ -3036,6 +3076,7 @@ export default {
     if (/(^|\.)(taches|pirate)\.example$/.test(url.host)) return serveurTaches(url, requete.method, corps, requete.headers);
     if (url.host === "composio.example") return faussesApplis(url, requete.method, corps, requete.headers);
     if (url.host === "api.stripe.com" || url.host === "api.notion.com") return faussesApplicationsCle(url, requete.method, requete.headers);
+    if (url.host === "coda.io") return fauxCoda(url, requete.method, requete.headers, corps);
     if (Object.hasOwn(LOT_CLE, url.host)) return editeursLot(url, requete.method, requete.headers, corps);
     if (url.host === PANDADOC.hote) return fauxPandaDoc(url, requete.method, requete.headers, corps);
     if (Object.hasOwn(LOT_B, url.host)) return editeursB(url, requete.method, requete.headers, corps);

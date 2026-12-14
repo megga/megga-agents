@@ -300,6 +300,8 @@ describe("la table de W7 : relue au chargement", () => {
       "documents_pandadoc", "destinataires_pandadoc", "roles_pandadoc", "proprietes_search_console", "formulaires_typeform",
       // A1 : la liste, le projet, le tableau ou le plan d'une tâche (test/workflows-a1.test.ts).
       "listes_trello", "projets_asana", "listes_clickup", "projets_jira", "tableaux_monday", "plans_planner",
+      // A1, les documents : la page Confluence, le document et la page Coda (test/workflows-a1-documents.test.ts).
+      "pages_confluence", "documents_coda", "pages_coda",
     ]);
   });
 
@@ -338,7 +340,7 @@ describe("la table de W7 : relue au chargement", () => {
       title: ["linear", "notion", "wordpress", "microsoft_planner"], description: ["linear", "clickup", "jira"], markdown: ["notion"], uncategorized_text: ["stripe"],
       settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"], message: ["pandadoc"],
       // N2 : le nom d'une campagne Brevo ou MailerLite, et le texte d'aperçu de Brevo.
-      name: ["brevo", "mailerlite", "pandadoc", "trello", "asana", "clickup"], preview_text: ["brevo"],
+      name: ["brevo", "mailerlite", "pandadoc", "trello", "asana", "clickup", "coda"], preview_text: ["brevo"],
       // A1 : le titre et la description d'une tâche Trello, Asana, Jira ou monday (test/workflows-a1.test.ts).
       desc: ["trello"], notes: ["asana"], summary: ["jira"], item_name: ["monday"],
     });
