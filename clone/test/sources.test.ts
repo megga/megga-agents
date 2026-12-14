@@ -266,7 +266,7 @@ describe("les sources de l'ingestion", () => {
     expect(exemple("Merci\n/\n \t")).toBe("Merci");
     expect(exemple("voir www.x.ch/ /  ")).toBe("voir www.x.ch");
     expect(exemple("Prix : 1/2")).toBe("Prix : 1/2");
-    expect(exemple("a /​")).toBe("a /");
+    expect(exemple("a /\u200b")).toBe("a /");
     const debut = performance.now();
     expect(exemple("a" + "/\t".repeat(22) + "/x")).toBe("a" + "/ ".repeat(22) + "/x");
     expect(performance.now() - debut).toBeLessThan(100);

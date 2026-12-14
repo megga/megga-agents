@@ -6,7 +6,7 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
-import { SEUIL_AUTONOMIE } from "../src/titulaire/apprendre";
+import { adresse, SEUIL_AUTONOMIE } from "../src/titulaire/apprendre";
 import type { Magasin } from "../src/titulaire/magasin";
 import { dejaFait } from "./deja-fait";
 
@@ -203,5 +203,27 @@ describe("la ressemblance, en nombres (C5)", () => {
       ressemblance_sans_retouche_7j_avant: 25,
       ressemblance_distance_7j_avant: 60,
     });
+  });
+});
+
+describe("l'adresse d'une situation", () => {
+  it("la première adresse, en minuscules, vite même sur une entrée piégée", () => {
+    const cas: [unknown, string][] = [
+      ["Marc <Marc.Dupont@Agence.CH>", "marc.dupont@agence.ch"],
+      ["a+b@c.d.ch, x@y.fr", "a+b@c.d.ch"],
+      ["-x@y.zz", "-x@y.zz"],
+      ["é-marc@x.ch", "-marc@x.ch"],
+      ["(anne@y.ch)", "anne@y.ch"],
+      ["marc@x.ch+anne@y.ch", "marc@x.ch"],
+      ["a@b@c.de", "b@c.de"],
+      ["rien", ""],
+      [42, ""],
+    ];
+    for (const [v, a] of cas) expect(adresse(v)).toBe(a);
+    for (const piege of ["a".repeat(30000), "a-".repeat(20000), "+".repeat(30000)]) {
+      const debut = performance.now();
+      expect(adresse(piege)).toBe("");
+      expect(performance.now() - debut).toBeLessThan(100);
+    }
   });
 });
