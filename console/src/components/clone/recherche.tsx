@@ -59,8 +59,9 @@ import { useProfilClone, VisageClone } from "./mascotte";
 // Marketplace (la fiche du spécialiste). À valider, « Fait », « Prévu », le portrait, les comptes, les outils tiers et
 // l'abonnement (Forfait et crédits n'est cherché que s'il est au menu des Réglages) sont lus à la première recherche de chaque
 // ouverture ; une panne tait leur part, les autres restent. Les messages et les documents sont ceux de la conversation avec le
-// clone, telle que son écran la lit en arrivant (ses 50 derniers messages, sans route nouvelle) : la bulle choisie y ressort ;
-// un message plus ancien n'est pas cherché. La tâche en cours, que la planche met en tête de
+// clone, telle que son écran la lit en arrivant (ses 50 derniers messages, sans route nouvelle), lue à la première recherche
+// d'au moins deux lettres : la bulle choisie y ressort ; un message plus ancien n'est pas cherché, et une recherche choisie
+// parmi eux n'est pas gardée dans les recherches récentes. La tâche en cours, que la planche met en tête de
 // « Fait », n'y est pas : elle se lit à part et change à chaque instant.
 
 const T = TC.recherche;
@@ -94,9 +95,6 @@ type Donnees = {
   portrait: LignePortrait[];
   /** Les applications de la section Applications : les comptes sans réponse de l'accueil, les outils tiers sans la leur. */
   applications: LigneApplication[];
-  /** Les messages et les pièces jointes de la dernière page de la conversation ; vides en panne. */
-  messages: LigneMessage[];
-  documents: LigneDocument[];
   comptes: string[];
   forfait: boolean;
   fuseau: string;
@@ -113,7 +111,7 @@ async function lireDonnees(): Promise<Donnees> {
   };
   // Les comptes branchés disent le service d'un mail ou d'un événement, comme dans les deux écrans ; une panne les tait.
   // L'abonnement dit si Forfait et crédits est au menu des Réglages ; sans réponse, il n'y est pas (reglages/contenu.tsx).
-  const [v, j, r, e, p, o, s, c0] = await Promise.all([
+  const [v, j, r, e, p, o, s] = await Promise.all([
     lire("/api/clone/a-valider"),
     lire("/api/clone/journal"),
     lire("/api/clone/routines"),
@@ -124,10 +122,7 @@ async function lireDonnees(): Promise<Donnees> {
     borne(lire("/api/clone/portrait")),
     // Les outils tiers aussi : les boîtes mail et les agendas se cherchent sans eux.
     borne(lire("/api/clone/outils/liste")),
-    // La conversation telle que son écran la lit en arrivant (la même route, la même page) : la bulle trouvée y sera.
-    lire("/api/clone/conversation"),
   ]);
-  const conv = lignesConversation((c0 as { echanges?: unknown } | null)?.echanges);
   const c = (e as { comptes?: unknown } | null)?.comptes;
   const comptes = Array.isArray(c) ? c.map((x) => (x as { service?: unknown } | null)?.service).filter((x): x is string => typeof x === "string") : [];
   let fuseau = "UTC";
@@ -145,13 +140,26 @@ async function lireDonnees(): Promise<Donnees> {
       Array.isArray(c) ? c.filter((x): x is Record<string, unknown> => !!x && typeof x === "object") : null,
       Array.isArray(s) ? s.map(serveur) : null,
     ),
-    messages: conv.messages,
-    documents: conv.documents,
     comptes,
     forfait: !!p && typeof p === "object" && !sansForfait(p as Paiement),
     fuseau,
     le: Date.now(),
   };
+}
+
+/** Ce que la recherche lit de la conversation : null, une panne (ses deux sections se taisent). */
+type Conversation = { messages: LigneMessage[]; documents: LigneDocument[] } | null;
+
+/**
+ * La conversation telle que son écran la lit en arrivant (la même route, la même page) : la bulle trouvée y sera. Lue à part,
+ * et seulement pour une recherche d'au moins deux lettres : la plus lourde des lectures ne retient pas les autres sections,
+ * et une recherche d'une lettre ne fait pas déchiffrer cinquante messages.
+ */
+async function lireConversation(): Promise<Conversation> {
+  const r = await fetch("/api/clone/conversation", { cache: "no-store", headers: enteteCompte() }).catch(() => null);
+  const j: unknown = r?.ok ? await r.json().catch(() => null) : null;
+  const e = (j as { echanges?: unknown } | null)?.echanges;
+  return Array.isArray(e) ? lignesConversation(e) : null;
 }
 
 /** Chaque élément mis en ligne, sans ceux dont la forme est inattendue (une ligne de moins plutôt qu'un écran qui casse). */
@@ -300,6 +308,9 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
   // À valider, « Fait » et « Prévu », lus une fois par ouverture, à la première recherche ; une réponse arrivée après une
   // autre ouverture est oubliée.
   const [donnees, setDonnees] = useState<Donnees | null>(null);
+  // La conversation, lue à la première recherche d'au moins deux lettres de chaque ouverture ; undefined : pas encore lue.
+  const [conversation, setConversation] = useState<Conversation | undefined>(undefined);
+  const conversationLue = useRef(0);
   const [ouvertures, setOuvertures] = useState(0);
   const lue = useRef(0);
   const courante = useRef(0);
@@ -307,6 +318,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
     setOuverteVue(ouverte);
     // Fermée, rien de ce qui a été lu ne reste en mémoire.
     setDonnees(null);
+    setConversation(undefined);
     if (ouverte) {
       setQ("");
       setActif(null);
@@ -318,6 +330,14 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
   useEffect(() => {
     if (ouverte) versResultat.current = false;
   }, [ouverte]);
+  // Un autre compte dans l'onglet, la fenêtre ouverte : rien de ce qui a été lu pour le premier ne reste, tout se relit.
+  const [compteVu, setCompteVu] = useState(compte);
+  if (compte !== compteVu) {
+    setCompteVu(compte);
+    setDonnees(null);
+    setConversation(undefined);
+    setOuvertures((x) => x + 1);
+  }
 
   useEffect(() => {
     if (ouverte && agents === null) void relire();
@@ -345,6 +365,15 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
       if (courante.current === n) setDonnees(d);
     });
   }, [ouverte, chercher, ouvertures]);
+  const longue = chercher && !estCourte(mots);
+  useEffect(() => {
+    if (!ouverte || !longue || conversationLue.current === ouvertures) return;
+    conversationLue.current = ouvertures;
+    const n = ouvertures;
+    void lireConversation().then((c) => {
+      if (courante.current === n) setConversation(c);
+    });
+  }, [ouverte, longue, ouvertures]);
 
   const sections = useMemo<Section[]>(() => {
     const out: Section[] = [];
@@ -396,7 +425,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
         T.messages,
         estCourte(mots)
           ? []
-          : (donnees?.messages ?? [])
+          : (conversation?.messages ?? [])
               .map((m) => ({
                 cle: m.cle,
                 note: noter(mots, m.texte, ""),
@@ -408,14 +437,15 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
               .reverse(),
         3,
       );
-      // Documents : ceux que le titulaire a donnés au clone, dans la conversation ; leur miniature dessinée d'après le nom,
-      // comme dans le fil. Le genre, qui les a donnés, puis le jour (la planche).
-      if (donnees) {
+      // Documents : ceux que le titulaire a donnés au clone, dans la conversation, les plus récents d'abord (la planche) ; leur
+      // miniature dessinée d'après le nom, comme dans le fil. Le genre, qui les a donnés, puis le jour (la planche). Une
+      // recherche d'une lettre les trouve quand la conversation a déjà été lue dans cette ouverture.
+      if (donnees && conversation) {
         const { fuseau, le } = donnees;
         ajouter(
           "docs",
           T.documents,
-          donnees.documents.map((d) => {
+          [...conversation.documents].reverse().map((d) => {
             const quand = dateDe(d.le);
             return {
               cle: d.cle,
@@ -599,7 +629,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
       });
     }
     return out;
-  }, [mots, agents, versions, profil.nom, prenom, recentes, donnees]);
+  }, [mots, agents, versions, profil.nom, prenom, recentes, donnees, conversation]);
 
   // Les lignes montrées, numérotées dans l'ordre de l'écran (les flèches les parcourent toutes, d'une section à l'autre).
   const vues = sections.map((s) => {
@@ -609,8 +639,8 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
   const toutes = vues.flatMap((s) => s.vus);
   const n = toutes.length;
   const a = Math.max(0, toutes.findIndex((l) => l.cle === actif));
-  // Rien n'est dit tant qu'À valider et le Journal sont en route : ils peuvent encore trouver quelque chose.
-  const aucun = mots.length > 0 && n === 0 && donnees !== null;
+  // Rien n'est dit tant qu'À valider, le Journal ou la conversation sont en route : ils peuvent encore trouver quelque chose.
+  const aucun = mots.length > 0 && n === 0 && donnees !== null && (!longue || conversation !== undefined);
 
   useEffect(() => {
     if (!defiler.current) return;
@@ -632,7 +662,9 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
       reprendre();
       return;
     }
-    garderRecente(stockage(), cleRecentes(compte), q);
+    // Une recherche dans les messages tape souvent un bout de leur contenu (un numéro, un code) : elle n'est pas gardée sur
+    // l'appareil (constat de sécurité).
+    if (!(x.vers === "ecran" && x.ecran === "conversation")) garderRecente(stockage(), cleRecentes(compte), q);
     versResultat.current = true;
     fermer();
     if (x.vers === "clone") router.push("/clone");

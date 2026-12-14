@@ -78,6 +78,24 @@ export function eclater(trouver: () => HTMLElement | null | undefined, attente =
     t = setTimeout(() => {
       const accent = getComputedStyle(document.documentElement).getPropertyValue("--c-accent").trim() || "#05379A";
       const teinte = `color-mix(in srgb, ${accent} 18%, transparent)`;
+      // Une bulle de la conversation (la planche, `.bulle, .msg-moi`) se soulève un instant dans un halo de l'accent : une
+      // teinte de fond s'y verrait à peine, la bulle ayant déjà le sien. Sans mouvement, le halo seul.
+      if (el.matches(".bulle, .msg-moi")) {
+        const halo = `color-mix(in srgb, ${accent} 34%, transparent)`;
+        const rien = `color-mix(in srgb, ${accent} 0%, transparent)`;
+        anim = el.animate?.(
+          calme
+            ? [{ boxShadow: `0 0 0 0 ${rien}` }, { boxShadow: `0 8px 30px 2px ${halo}`, offset: 0.3 }, { boxShadow: `0 0 0 0 ${rien}` }]
+            : [
+                { transform: "scale(1)", boxShadow: `0 0 0 0 ${rien}` },
+                { transform: "scale(1.035)", boxShadow: `0 8px 30px 2px ${halo}`, offset: 0.22 },
+                { transform: "scale(1)", boxShadow: `0 4px 22px 0 ${halo}`, offset: 0.5 },
+                { transform: "scale(1)", boxShadow: `0 0 0 0 ${rien}` },
+              ],
+          { duration: 1500, easing: "cubic-bezier(.22,1,.36,1)" },
+        );
+        return;
+      }
       const fond = getComputedStyle(el).backgroundColor || "transparent";
       anim = el.animate?.(
         [{ backgroundColor: fond }, { backgroundColor: teinte, offset: 0.18 }, { backgroundColor: teinte, offset: 0.6 }, { backgroundColor: fond }],

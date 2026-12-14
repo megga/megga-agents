@@ -2,6 +2,8 @@ import { fournisseurDe, SERVICES } from "@/lib/clone-accueil";
 import { applicationDe } from "@/lib/clone-cle";
 import { ID_OUTIL, logoAdmis, type ServeurOutils, slugComposio } from "@/lib/clone-outils";
 import { piecesDe } from "@/lib/clone-pieces";
+
+export { sansExtension } from "@/lib/clone-pieces";
 import { TC } from "@/lib/textes-clone";
 
 // La recherche du logiciel (toile « Logiciel du clone », planche Recherche) : ce qui se calcule sans écran, recopié du script de
@@ -340,6 +342,10 @@ export function noteApplication(mots: string[], a: Pick<LigneApplication, "nom" 
 export type LigneMessage = { cle: string; texte: string; moi: boolean; le: string | null; cible: string };
 export type LigneDocument = { cle: string; nom: string; le: string | null; cible: string };
 
+/** Le `data-cible` d'une bulle de la conversation : celle d'un message, celle de la n-ième pièce d'un message du titulaire. */
+export const cibleMessage = (id: number): string => `msg-${id}`;
+export const cibleDocument = (id: number, n: number): string => `doc-${id}-${n}`;
+
 export function lignesConversation(echanges: unknown): { messages: LigneMessage[]; documents: LigneDocument[] } {
   const messages: LigneMessage[] = [];
   const documents: LigneDocument[] = [];
@@ -350,12 +356,9 @@ export function lignesConversation(echanges: unknown): { messages: LigneMessage[
     if (id === null || (!moi && e.auteur !== "clone")) continue;
     const le = typeof e.le === "string" ? e.le : null;
     const pieces = moi ? piecesDe(e.pieces) : [];
-    pieces.forEach((p, n) => documents.push({ cle: `doc-${id}-${n}`, nom: p.nom, le, cible: `doc-${id}-${n}` }));
+    pieces.forEach((p, n) => documents.push({ cle: cibleDocument(id, n), nom: p.nom, le, cible: cibleDocument(id, n) }));
     const t = texte(e.texte);
-    if (t.trim()) messages.push({ cle: `msg-${id}`, texte: t, moi, le, cible: `msg-${id}` });
+    if (t.trim()) messages.push({ cle: cibleMessage(id), texte: t, moi, le, cible: cibleMessage(id) });
   }
   return { messages, documents };
 }
-
-/** Le nom d'un document sans son extension (la planche, `sansExt`) : c'est lui qu'on cherche en premier, et qu'on montre. */
-export const sansExtension = (nom: string): string => nom.replace(/\.[^.]+$/, "");

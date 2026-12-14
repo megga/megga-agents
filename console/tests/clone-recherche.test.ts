@@ -6,6 +6,8 @@ import {
   debutMot,
   garderRecente,
   lignesApplications,
+  cibleDocument,
+  cibleMessage,
   lignesConversation,
   lignesPortrait,
   lignesReglages,
@@ -416,6 +418,11 @@ describe("les messages et les documents cherchés", () => {
     ]);
     expect(messages.map((m) => m.cle)).toEqual(["msg-7"]);
     expect(documents.map((d) => d.cle)).toEqual(["doc-8-0"]);
+  });
+
+  it("vise les bulles que l'écran de la conversation marque", () => {
+    expect(cibleMessage(12)).toBe("msg-12");
+    expect(cibleDocument(12, 1)).toBe("doc-12-1");
   });
 
   it("rend des listes vides pour une réponse illisible", () => {
