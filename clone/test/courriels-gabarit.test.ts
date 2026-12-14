@@ -189,6 +189,24 @@ describe("gabarit des e-mails, maquette v55", () => {
     expect(tilo.apercu).toBe(francais("Votre agent Tilo, essai jusqu'au 15 déc."));
   });
 
+  it("renouvellement de l'annuel : la phrase de la toile sur la résiliation, sous le récapitulatif, aussi en texte", () => {
+    // Absente de v55 : elle tient l'avis de non-reconduction (loi Chatel, conditions, § 9). Le reste est celui de v55.
+    const renouv = EXEMPLES.find((e) => e.id === "a-renouvellement") as DonneesCourriel;
+    const phrase = "Vous pouvez résilier avant cette date.";
+    for (const theme of THEMES) {
+      const r = rendreCourriel(renouv, { theme });
+      const h = r.html;
+      expect(h).toContain(`>${T(phrase)}<`);
+      expect(h.indexOf(`>${T(phrase)}<`)).toBeGreaterThan(h.indexOf(`>${T("Le 31 déc. 2026")}<`));
+      expect(h.indexOf(`>${T(phrase)}<`)).toBeLessThan(h.indexOf(`>${T("Gérer mon abonnement")}<`));
+      const lignes = r.texte.split("\n");
+      expect(lignes.indexOf(francais(phrase))).toBeGreaterThan(lignes.indexOf(francais("Le 31 déc. 2026 : 9 900 CHF")));
+    }
+    // L'essai, rappel voisin, n'a pas la phrase : v55 ne la lui donne pas, et la toile non plus (Mail-Essai).
+    const essai = EXEMPLES.find((e) => e.id === "a-essai") as DonneesCourriel;
+    expect(rendreCourriel(essai).texte).not.toContain(francais(phrase));
+  });
+
   it("« Compte modifié » prend le geste, les alertes de règle prennent l'état", () => {
     const modif = EXEMPLES.find((e) => e.id === "s-modif") as Extract<DonneesCourriel, { id: "s-modif" }>;
     const r = rendreCourriel({ ...modif, geste: "Clé d'accès ajoutée" });
