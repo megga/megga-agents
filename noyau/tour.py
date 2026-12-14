@@ -77,6 +77,7 @@ class _Boite:
     messages: list[Entrant] = field(default_factory=list)
     tache: asyncio.Task | None = None
     role: str = "public"
+    dernier: float = 0.0  # time.monotonic() du dernier message rangé
 
 
 class Conversations(Envois, Autour):
@@ -86,7 +87,8 @@ class Conversations(Envois, Autour):
                  attente: float = 2.5, seuil_regard: float = 8.0, rappels=None, debit: Debit | None = None,
                  journal=None, fil=None, delai_api: float = DELAI_TOUR, agents: dict | None = None, medias=None,
                  differes=None, choix: dict | None = None, echeances: list | None = None, fil_tenu=None, etats=None,
-                 juger=None, decrire=None, role_de=None, memoire=None, seconde_passe=None):
+                 juger=None, decrire=None, role_de=None, memoire=None, seconde_passe=None,
+                 calme_photos: float = 15.0, plafond_photos: float = 90.0):
         self.conf = conf
         # L'agent de tous (sans rôles), ou un agent par rôle (noyau/roles.py) : {rôle: agent}.
         self.agent = agent
@@ -100,6 +102,9 @@ class Conversations(Envois, Autour):
         self.contacts = contacts
         self.reecrire = reecrire
         self.attente = attente
+        # Des photos envoyées d'un coup arrivent une à une : le tour attend 15 s sans message, 90 s au plus.
+        self.calme_photos = calme_photos
+        self.plafond_photos = plafond_photos
         self.seuil_regard = seuil_regard
         self.rappels = rappels
         self.debit = debit or Debit()
@@ -208,15 +213,23 @@ class Conversations(Envois, Autour):
         personne (noyau/roles.py), qui choisit l'agent qui lui répond."""
         b = self._boites.setdefault(m.de, _Boite(role=role))
         b.messages.append(m)
+        b.dernier = time.monotonic()
         if b.tache is None:
             b.tache = self._lancer(self._attendre(m.de))
 
     async def _attendre(self, personne: str) -> None:
+        debut = time.monotonic()
         # Ce qui doit être à jour avant de répondre (les réglages que le client change lui-même, packs) : pendant l'attente.
         if self.avant_le_tour is not None:
             await asyncio.gather(asyncio.sleep(self.attente), self._sans_echec(self.avant_le_tour()))
         else:
             await asyncio.sleep(self.attente)
+        b = self._boites[personne]
+        while b.messages[-1].media is not None and b.messages[-1].media.genre == "image":
+            reste = min(b.dernier + self.calme_photos, debut + self.plafond_photos) - time.monotonic()
+            if reste <= 0:
+                break
+            await asyncio.sleep(reste)
         b = self._boites.pop(personne)
         await self._tour(personne, b.messages, b.role)
 

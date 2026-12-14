@@ -115,7 +115,7 @@ def test_le_tour_attend_les_reglages_pendant_son_attente():
         vus.append(c.conf.reactions)
 
     c.avant_le_tour, c._tour = avant, tour
-    c._boites["+41790000001"] = type("B", (), {"messages": [object()], "role": "gestionnaire"})()
+    c._boites["+41790000001"] = type("B", (), {"messages": [type("M", (), {"media": None})()], "role": "gestionnaire"})()
     run(c._attendre("+41790000001"))
     assert vus == [True, False]
 
