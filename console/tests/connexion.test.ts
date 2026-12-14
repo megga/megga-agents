@@ -7,6 +7,7 @@ import PageConnexion from "@/app/connexion/page";
 import { ENTETE_INVITATION, fournisseurs } from "@/lib/auth";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ChampMotDePasse } from "@/components/clone/champ-mot-de-passe";
+import { EntreeClone } from "@/components/clone/entree";
 import { T } from "@/lib/textes";
 
 // La page de connexion appelée comme Next.js la rend, sans session.
@@ -130,6 +131,20 @@ describe("les erreurs de connexion", () => {
     expect(code).toMatch(/scene="creation"\s+titre=\{TC\.titre\}\s+titreCentre/);
     expect(code).toContain("if (motDePasse.length < 8) {");
     expect(code).toContain("return setErreur(TC.erreurMotDePasseCourt);");
+  });
+
+  it("au téléphone, la création du compte prend les mesures de T-Creation, les autres scènes gardent 62 % (M21)", () => {
+    const rendre = (scene: "creation" | "connexion") => renderToStaticMarkup(createElement(EntreeClone, { scene, titre: "Titre" } as Parameters<typeof EntreeClone>[0], "contenu"));
+    const creation = rendre("creation");
+    expect(creation).toContain("--marge-tel:156px");
+    expect(creation).toContain("--bas-tel:64px");
+    expect(creation).toMatch(/--lt:112px;--tt:-140px;--dt:26px/);
+    expect(creation).toContain("max-[700px]:pb-(--bas-tel)");
+    expect(creation).toContain("max-[700px]:right-(--dt)");
+    const connexion = rendre("connexion");
+    expect(connexion).toContain("--marge-tel:93px");
+    expect(connexion).toContain("--bas-tel:48px");
+    expect(connexion).toMatch(/--lt:124px;--tt:-102px;--dt:8px/);
   });
 
   it("le champ du mot de passe se rend masqué, avec un seul champ et l'œil à part (M13)", () => {
