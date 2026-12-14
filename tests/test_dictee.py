@@ -238,7 +238,8 @@ def test_un_nombre_absent_de_la_dictee_est_refuse(tmp_path):
     for i, (sortie, statut) in enumerate([
         ("Visite le 12 à 14 h 30, prix 1 200 000 francs, 3,5 pièces.", 200),
         ("Visite le 12 à 14 h 30, prix 1\u202f200\u202f000 francs, 3,5 pièces.", 200),  # insécables : même nombre
-        ("Visite le 12 à 14 h 30, prix 1 200 000 francs.", 200),  # un nombre retiré : la consigne le juge, pas ce contrôle
+        ("Visite le 12 à 14 h 30, prix 1 200 000 francs.", 502),  # un nombre retiré
+        ("Visite le 12 à 14 h 30, prix 1 200 000 francs, 35 pièces.", 502),  # la virgule décimale perdue
         ("Visite le 13 à 14 h 30, prix 1 200 000 francs, 3,5 pièces.", 502),
         ("Visite le 12 à 14 h 30, prix 1 250 000 francs, 3,5 pièces.", 502),
         ("Visite le 12 à 14 h 30, prix 1 200 000 francs, 3,5 pièces, 2 parkings.", 502),
@@ -247,11 +248,20 @@ def test_un_nombre_absent_de_la_dictee_est_refuse(tmp_path):
         t, *_ = monter(tmp_path / str(i), redacteur=FauxAgent(sortie))
         with t:
             assert t.post("/site/dictee/propre", json={"texte": texte}, headers=CLE).status_code == statut, sortie
-    # Un nombre d'un mot-clé (une adresse, un nom de résidence) compte comme dicté
+    for i, (dicte, sortie, statut) in enumerate([
+        ("Prix 1,25 million.", "Prix 125 millions.", 502),
+        ("Prix 125 millions.", "Prix 1,25 million.", 502),
+        ("Cherche 2 3 chambres.", "Cherche 2 ou 3 chambres.", 200),
+    ]):
+        (tmp_path / f"d{i}").mkdir()
+        t, *_ = monter(tmp_path / f"d{i}", redacteur=FauxAgent(sortie))
+        with t:
+            assert t.post("/site/dictee/propre", json={"texte": dicte}, headers=CLE).status_code == statut, sortie
+    # Un nombre d'un mot-clé (une adresse, un nom de résidence) compte comme dicté ; absent de la sortie, il ne manque pas
     (tmp_path / "mots").mkdir()
     t, *_ = monter(tmp_path / "mots", redacteur=FauxAgent("Rendez-vous au Parc 2000."))
     with t:
-        assert t.post("/site/dictee/propre", json={"texte": "Rendez-vous au parc deux mille.", "mots": ["Parc 2000"]},
+        assert t.post("/site/dictee/propre", json={"texte": "Rendez-vous au parc deux mille.", "mots": ["Parc 2000", "Tour 44"]},
                       headers=CLE).status_code == 200
 
 

@@ -126,20 +126,22 @@ def plafond(texte: str) -> int:
     return int(len(texte) * 1.5 + 200)
 
 
-# Les séparateurs d'un nombre (1 200 000, 1'200'000, 3,5) : retirés des deux côtés avant de comparer.
-_SEPARATEUR = re.compile(r"(?<=\d)[\s\u00a0\u202f'’.,](?=\d)")
+# Un nombre : ses milliers (1 200 000, 1'200'000, 1.200.000 : un séparateur suivi d'exactement trois chiffres), puis une
+# virgule décimale gardée (3,5 n'est pas 35). « 2 3 chambres » reste deux nombres.
+_NOMBRE = re.compile(r"\d+(?:[ \u00a0\u202f'’.]\d{3}(?!\d))*(?:,\d+)?")
+_MILLIERS = re.compile(r"[ \u00a0\u202f'’.]")
 
 
 def nombres(texte: str) -> set[str]:
-    """Les nombres d'un texte (des suites de chiffres), séparateurs retirés."""
-    return set(re.findall(r"\d+", _SEPARATEUR.sub("", texte)))
+    """Les nombres d'un texte, séparateurs des milliers retirés, virgule décimale gardée."""
+    return {_MILLIERS.sub("", n) for n in _NOMBRE.findall(texte)}
 
 
 def remise(redactrice):
     """La remise au propre : `redactrice()` rend l'agent qui écrit (un agno Agent à part, sans outils, base, mémoire ni
     historique ; jamais l'agent d'Alix), fait à chaque appel pour suivre le modèle principal en service. Rend async
     f(texte, mots) -> le texte seul, ou None quand le modèle échoue, ne rend rien, rend un texte bien plus long que le texte
-    dicté ou un nombre qui n'y est pas. Ni le texte ni la sortie ne vont au journal."""
+    dicté, ou des nombres autres que ceux du texte dicté (et des mots-clés). Ni le texte ni la sortie ne vont au journal."""
 
     async def remettre(texte: str, mots: list[str]) -> str | None:
         from .dictee_consigne import demande
@@ -156,8 +158,9 @@ def remise(redactrice):
         if not propre or len(propre) > plafond(texte):
             log.warning("dictée : texte remis au propre refusé (%d caractères pour %d dictés)", len(propre), len(texte))
             return None
-        if not nombres(propre) <= nombres(" ".join([texte, *mots])):
-            log.warning("dictée : texte remis au propre refusé (un nombre qui n'est pas dans la dictée)")
+        sortis, dictes = nombres(propre), nombres(texte)
+        if not (dictes <= sortis <= dictes | nombres(" ".join(mots))):
+            log.warning("dictée : texte remis au propre refusé (un nombre ajouté ou retiré)")
             return None
         return propre
 

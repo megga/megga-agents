@@ -250,6 +250,7 @@ async function messageSite(requete, env, id, chemin, { taille = TAILLE_API, sans
     );
     const entetes = { "content-type": r.headers.get("content-type") ?? "application/json" };
     if (sansGarde) entetes["cache-control"] = "no-store";
+    if (sansGarde && r.headers.get("retry-after")) entetes["retry-after"] = r.headers.get("retry-after");
     return new Response(r.body, { status: r.status, headers: entetes });
   } catch (e) {
     console.error("message du site en échec", id, String(e?.message ?? e).slice(0, 200));

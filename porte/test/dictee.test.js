@@ -78,6 +78,7 @@ test("la dictée : le jeton et la remise au propre transmis tels quels, la répo
   const trop = await dicter(e, "dictee", {});
   assert.equal(trop.status, 429);
   assert.equal(trop.headers.get("cache-control"), "no-store");
+  assert.equal(trop.headers.get("retry-after"), "60");
   // 10 000 caractères de plusieurs octets tiennent (64 Kio), au-delà 413.
   reponse = () => Response.json({ texte: "ok" });
   assert.equal((await dicter(e, "dictee/propre", { texte: "’".repeat(10_000) })).status, 200);
