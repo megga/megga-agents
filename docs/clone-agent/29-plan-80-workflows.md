@@ -662,11 +662,11 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 
 **W16**
 
-- [x] noter-echange
-- [x] creer-affaire
-- [x] affaires-dormantes
-- [x] taches-du-jour
-- [ ] avancer-affaire
+- [x] noter-echange (PR 558)
+- [x] creer-affaire (PR 558)
+- [x] affaires-dormantes (PR 558)
+- [x] taches-du-jour (PR 558)
+- [ ] avancer-affaire (sorti de W16, attend Julien : PR 558)
 
 **W17**
 
