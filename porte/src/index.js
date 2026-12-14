@@ -19,6 +19,11 @@
 //                                  la fiche PDF d'une annonce, pour le bouton « Télécharger le PDF » de la gestion du site
 //                                  (10.12.2026) ; même clé ; paramètres vérifiés ici, PDF rendu tel quel en pièce jointe,
 //                                  jamais gardé (no-store) ; 504 au-delà de 3 minutes de composition
+//   POST /site/:client/dictee, POST /site/:client/dictee/propre
+//                                  la dictée en direct des notes de la gestion du site (14.12.2026) : le jeton d'une session
+//                                  de transcription, puis le texte dicté remis au propre ; même clé, vérifiée par le
+//                                  conteneur ; en-tête X-Gestion-Compte facultatif (une adresse), pour le débit par compte ;
+//                                  transmis tel quel, la réponse jamais gardée (no-store) ; 64 Kio au plus
 //   POST /vocal/:client             un vocal que l'agent dit de lui-même à un gestionnaire, à la demande de l'équipe
 //                                  (ancienne route /vocal d'Alix FSP) ; transmis tel quel, la clé (VOCAL_CLE) vérifiée par le conteneur
 //   GET|POST /admin/clients/:id/cles, DELETE /admin/clients/:id/cles/:cle
@@ -117,6 +122,8 @@ const TAILLE_API = 16 * 1024;
 const HOTE_API = "api.megga.ai";
 // Le site d'un client (lot 7.4) : une clé d'au moins 32 caractères, un corps de 16 Kio au plus.
 const CLE_SITE = /^Bearer [\x21-\x7e]{32,200}$/;
+// La dictée de la gestion : un texte de 10 000 caractères et ses mots-clés, 64 Kio au plus (noyau/dictee.py).
+const TAILLE_DICTEE = 64 * 1024;
 // La taille d'un envoi à l'atelier : l'historique d'une conversation d'accueil y tient largement (atelier/routes_accueil.py).
 const ATELIER_CORPS_MAX = 10_000_000;
 // L'atelier est unique, en zone Europe.
@@ -146,6 +153,8 @@ export async function recevoir(requete, env, ctx) {
   if (journalSite) return lireJournal(requete, env, journalSite[1], url);
   const fichePdf = url.pathname.match(/^\/site\/([^/]+)\/fiche-pdf$/);
   if (fichePdf) return lireFichePdf(requete, env, fichePdf[1], url);
+  const dictee = url.pathname.match(/^\/site\/([^/]+)\/(dictee|dictee\/propre)$/);
+  if (dictee) return messageSite(requete, env, dictee[1], `/site/${dictee[2]}`, { taille: TAILLE_DICTEE, sansGarde: true, compte: true });
   const cles = url.pathname.match(/^\/admin\/clients\/([^/]+)\/cles(\/[^/]+)?$/);
   if (cles) return clesApi(requete, env, cles[1], cles[2] ?? "");
   const admin = url.pathname.match(/^\/admin\/clients\/([^/]+)\/(secrets|config)$/);
@@ -219,12 +228,15 @@ async function pilote(requete, env) {
  * Le site d'un client : un bien entré en ligne, une demande d'information, un avis sur ses accès. La porte ne connaît
  * pas la clé du site : le conteneur la vérifie ; sans clé bien formée, rien ne réveille le conteneur.
  */
-async function messageSite(requete, env, id, chemin) {
+async function messageSite(requete, env, id, chemin, { taille = TAILLE_API, sansGarde = false, compte = false } = {}) {
   if (requete.method !== "POST") return json({ erreur: "méthode : POST" }, 405);
   if (!CLE_SITE.test(requete.headers.get("authorization") ?? "")) return json({ erreur: "clé refusée" }, 401);
+  // La dictée : le compte de la gestion qui dicte (facultatif), pour le débit par compte du conteneur.
+  const quiDicte = compte ? requete.headers.get("x-gestion-compte") ?? "" : "";
+  if (quiDicte && !COMPTE_FICHE.test(quiDicte)) return json({ erreur: "en-tête X-Gestion-Compte : une adresse e-mail ou rien" }, 400);
   const longueur = requete.headers.get("content-length") ?? "";
   if (!/^[0-9]{1,9}$/.test(longueur)) return json({ erreur: "longueur attendue" }, 411);
-  if (Number(longueur) > TAILLE_API) return json({ erreur: "requête trop grosse" }, 413);
+  if (Number(longueur) > taille) return json({ erreur: "requête trop grosse" }, 413);
   const client = idValide(id) ? await clientParId(env.ANNUAIRE, id) : null;
   const agent = client && agentDe(env, client);
   if (!agent) return json({ erreur: "agent inconnu" }, 404);
@@ -233,10 +245,13 @@ async function messageSite(requete, env, id, chemin) {
       new Request(`http://agent${chemin}`, {
         method: "POST",
         body: await requete.arrayBuffer(),
-        headers: { authorization: requete.headers.get("authorization"), "content-type": "application/json" },
+        headers: { authorization: requete.headers.get("authorization"), "content-type": "application/json", ...(quiDicte ? { "x-gestion-compte": quiDicte } : {}) },
       }),
     );
-    return new Response(r.body, { status: r.status, headers: { "content-type": r.headers.get("content-type") ?? "application/json" } });
+    const entetes = { "content-type": r.headers.get("content-type") ?? "application/json" };
+    if (sansGarde) entetes["cache-control"] = "no-store";
+    if (sansGarde && r.headers.get("retry-after")) entetes["retry-after"] = r.headers.get("retry-after");
+    return new Response(r.body, { status: r.status, headers: entetes });
   } catch (e) {
     console.error("message du site en échec", id, String(e?.message ?? e).slice(0, 200));
     return json({ erreur: "agent injoignable" }, 503);
