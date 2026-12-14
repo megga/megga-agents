@@ -15,12 +15,16 @@ export const dansReglages = (chemin: string) => chemin === RACINE_REGLAGES || ch
 /** Un clic resté sans fenêtre (un lien sans suite, une navigation coupée) ne sert plus après ce délai. */
 const VALIDITE_MS = 15_000;
 
+export type Ouverture = { depart: string | null; reprise: boolean };
+
 let clic: { depart: string; t: number } | null = null;
 let courant: string | null = null;
 /** La fenêtre retirée dans le passage de React en cours : effacée dès la fin de ce passage. */
 let retiree: object | null = null;
 /** La dernière fenêtre ouverte : le mode strict de React la retire et la repose aussitôt, sans nouveau clic. */
 let ouverte: object | null = null;
+/** Ce que chaque fenêtre a reçu à sa dernière ouverture. */
+const rendues = new WeakMap<object, Ouverture>();
 
 function noterClic(ev: MouseEvent) {
   // Un clic qui ouvre un autre onglet n'ouvre pas la fenêtre ici.
@@ -42,14 +46,15 @@ export function useEcouterDepartReglages() {
   }, []);
 }
 
-export type Ouverture = { depart: string | null; reprise: boolean };
-
 /**
  * La fenêtre posée ou montrée de nouveau (dans un effet de mise en page : il passe après le retrait de l'ancienne) : l'écart du
  * lien cliqué (null : sans lien, elle monte d'un peu plus bas), et si elle reprend une fenêtre retirée à l'instant pour une
  * autre section. Ouverts par leur adresse, les Réglages rechargent la page à chaque section : la page d'avant dit la reprise.
  */
 export function ouvrirReglages(fenetre: object, pleinePage: boolean): Ouverture {
+  // Retirée puis reposée dans le même passage : le mode strict de React, rien n'a changé.
+  const deja = rendues.get(fenetre);
+  if (retiree === fenetre && deja) return deja;
   let reprise = !pleinePage && retiree !== null && retiree !== fenetre;
   if (pleinePage) {
     try {
@@ -65,10 +70,12 @@ export function ouvrirReglages(fenetre: object, pleinePage: boolean): Ouverture 
     clic = null;
   }
   ouverte = fenetre;
-  return { depart: courant, reprise };
+  const o = { depart: courant, reprise };
+  rendues.set(fenetre, o);
+  return o;
 }
 
-/** La fenêtre retirée ou cachée : une autre, posée dans le même passage, la reprend. */
+/** La fenêtre montrée, retirée ou cachée : une autre, posée dans le même passage, la reprend. */
 export function retirerReglages(fenetre: object) {
   retiree = fenetre;
   queueMicrotask(() => {

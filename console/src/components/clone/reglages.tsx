@@ -89,14 +89,23 @@ export function BentoReglages({
   // À l'ouverture, avant le premier affichage de la fenêtre : le lien d'où elle grandit, et si elle reprend la section d'avant
   // sans rejouer son entrée. Next peut garder une fenêtre quittée, cachée, et la montrer de nouveau : elle repart alors ouverte.
   const [ouverture, setOuverture] = useState<Ouverture | null>(null);
+  // Une fenêtre gardée par Next et rouverte par l'adresse repasse ici (ici redevient vrai) ; seule une fenêtre montrée, en se
+  // retirant, fait une reprise de la suivante (une fenêtre déjà fermée, gardée, ne compte pas).
   const fenetre = useRef({});
+  const montree = useRef(false);
   useLayoutEffect(() => {
+    if (!ici) return;
     const f = fenetre.current;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- lu une fois posée, après le retrait de l'ancienne fenêtre
     setSortant(false);
     setOuverture(ouvrirReglages(f, pleinePage));
-    return () => retirerReglages(f);
-  }, [pleinePage]);
+    return () => {
+      if (montree.current) retirerReglages(f);
+    };
+  }, [ici, pleinePage]);
+  useLayoutEffect(() => {
+    montree.current = !sortant && ici;
+  });
   const { depart, reprise } = ouverture ?? { depart: null, reprise: false };
   const nom = TC.sectionsReglages[section] ?? "";
   const [conteneur, setConteneur] = useState<HTMLDivElement | null>(null);
