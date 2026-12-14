@@ -14,6 +14,7 @@ import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { appeler } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
+import { commeLInstance } from "./coupe-comme-instance";
 
 type Json = Record<string, any>;
 
@@ -249,7 +250,7 @@ describe("deux applications branchées dans la famille : le défaut sert", () =>
 
 describe("la coupe sur la voie à clé : le relais et l'instance", () => {
   const relais = (titulaire: string, d: Json): Promise<Json> =>
-    dans(titulaire, async (m) => (m as unknown as VraiMagasin).env.RELAIS.appelerApplication(d as never).then((r) => r as Json, (e: Error) => ({ erreur: e.message }) as Json));
+    dans(titulaire, async (m) => (m as unknown as VraiMagasin).env.RELAIS.appelerApplication((await commeLInstance(d)) as never).then((r) => r as Json, (e: Error) => ({ erreur: e.message }) as Json));
   const BREVO = { application: "brevo", action: "list_email_campaigns", cle: CLES.brevo, arguments: { status: "sent", limit: 5 } };
 
   it("le relais : la coupe rendue avec la réponse coupée ; une coupe d'une autre application, d'une autre action ou d'une autre voie, refusée avant tout appel", async () => {
@@ -266,7 +267,7 @@ describe("la coupe sur la voie à clé : le relais et l'instance", () => {
     expect(await vers("api.brevo.com")).toEqual([]);
     // Sur la voie du fournisseur de connexions, une coupe d'application à clé est refusée de même.
     const autreVoie = await dans(titulaire, async (m) =>
-      (m as unknown as VraiMagasin).env.RELAIS.appelerComposio({ outil: "list_email_campaigns", utilisateur: "u", compte: "ca_essai", arguments: {}, coupeReponse: "brevo_campagnes" }).then(() => "", (e: Error) => e.message),
+      (m as unknown as VraiMagasin).env.RELAIS.appelerComposio(await commeLInstance({ outil: "list_email_campaigns", utilisateur: "u", compte: "ca_essai", arguments: {}, coupeReponse: "brevo_campagnes" })).then(() => "", (e: Error) => e.message),
     );
     expect(autreVoie).toBe("demande invalide");
   });
@@ -291,7 +292,7 @@ describe("la coupe sur la voie à clé : le relais et l'instance", () => {
     const e = await dans(titulaire, async (m) => {
       const v = m as unknown as VraiMagasin;
       // Un relais d'avant N1 : il ignore la coupe demandée.
-      const ancien = { ...v.env, RELAIS: new Proxy(v.env.RELAIS, { get: (t, k) => (k === "appelerApplication" ? (d: Json) => t.appelerApplication({ ...d, coupeReponse: undefined } as never) : Reflect.get(t, k)) }) };
+      const ancien = { ...v.env, RELAIS: new Proxy(v.env.RELAIS, { get: (t, k) => (k === "appelerApplication" ? (d: Json) => t.appelerApplication({ ...d, coupeReponse: undefined, empreinteCoupe: undefined } as never) : Reflect.get(t, k)) }) };
       const vm = new Proxy(v, { get: (t, k) => (k === "env" ? ancien : Reflect.get(t, k)) });
       return appeler(vm, nom, { status: "sent" }, undefined, "brevo_campagnes").then(() => "", (x: Error) => x.message);
     });

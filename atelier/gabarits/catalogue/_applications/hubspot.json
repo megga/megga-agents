@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "application": "hubspot",
+  "ecritures_controlees": {
+    "HUBSPOT_CREATE_TASK": {
+      "hs_task_subject": "ligne",
+      "hs_task_body": "texte"
+    },
+    "HUBSPOT_CREATE_CONTACT": {
+      "firstname": "ligne",
+      "lastname": "ligne"
+    }
+  },
+  "lus_controles": {
+    "HUBSPOT_CREATE_CONTACT": ["firstname", "lastname"]
+  },
+  "sens": {
+    "hs_task_subject": "The task subject.",
+    "hs_task_body": "The task body.",
+    "firstname": "The first name.",
+    "lastname": "The last name."
+  }
+}

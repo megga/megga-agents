@@ -58,7 +58,7 @@ test("sans clé ni application : le refus faute de preuve ouvre la fenêtre, le 
   // L'inscription, la double authentification passée : un compte sans clé ni application.
   await page.goto(`${APP}/clone/inscription`);
   await page.getByLabel("E-mail").fill(COURRIEL);
-  await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();

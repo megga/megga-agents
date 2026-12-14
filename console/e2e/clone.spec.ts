@@ -58,7 +58,7 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   // L'inscription : le compte, le code reçu par courriel, puis la double authentification, passée.
   await page.goto(`${APP}/clone/inscription`);
   await page.getByLabel("E-mail").fill(COURRIEL);
-  await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
   // Deux temps (29.11.2026) : l'e-mail et le mot de passe, puis « Presque fini ».
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Votre prénom").fill("Camille");
@@ -87,6 +87,10 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   await page.getByRole("button", { name: "Relancer les factures" }).click();
   await page.getByRole("button", { name: "Continuer" }).click();
   await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=4`);
+  // Les quatre outils de la toile cochés d'avance ; Stripe décoché avant l'abandon.
+  await expect(page.getByText(/^4\s+choisis$/)).toBeVisible();
+  await page.getByRole("button", { name: "Stripe", exact: true }).click();
+  await expect(page.getByText(/^3\s+choisis$/)).toBeVisible();
 
   // Abandon et reprise : l'onglet fermé puis rouvert sur le logiciel, l'onboarding reprend à la même question, rien d'oublié.
   await page.close();
@@ -104,8 +108,10 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   await reprise.getByRole("button", { name: "Retour" }).click();
   await expect(reprise.getByRole("button", { name: "Relancer les factures" })).toHaveAttribute("aria-pressed", "true");
   await reprise.getByRole("button", { name: "Continuer" }).click();
-  await reprise.getByLabel("Chercher une intégration").fill("gmail");
-  await reprise.getByRole("button", { name: "Gmail", exact: true }).click();
+  // À la reprise, Stripe reste décoché : un choix gardé n'est jamais rempli de nouveau.
+  await expect(reprise.getByText(/^3\s+choisis$/)).toBeVisible();
+  await expect(reprise.getByRole("button", { name: "Stripe", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await expect(reprise.getByRole("button", { name: "Gmail", exact: true })).toHaveAttribute("aria-pressed", "true");
   await reprise.getByRole("button", { name: "Continuer" }).click();
   await reprise.getByRole("button", { name: "Continuer" }).click();
   await reprise.getByLabel("Autre règle").fill("Jamais après 20 heures");

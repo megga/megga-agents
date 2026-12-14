@@ -14,6 +14,7 @@ import * as agents from "../src/titulaire/agents";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, brancherBoite, dans, inscrire, jouer, journal, viderJournaux } from "./c3-outils";
+import { outilsDe, routineSansApplication, verifierChacun, verifierOrdre } from "./invariants";
 
 type Json = Record<string, any>;
 
@@ -136,7 +137,9 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
   it("la copie lancée par le clone est celle du premier spécialiste de chaque entrée, et elle ne change pas", () => {
     // Fixée : le clone lance cette copie. La déplacer ne change que ses nouveaux lancements ; retirer un spécialiste d'une entrée
     // fait échouer les workflows en pause de sa copie (commun/workflows.ts, entreesPartagees).
-    expect(Object.fromEntries((PARTAGES as Json[]).map((x) => [x.nom, x.specialistes[0]]))).toEqual({
+    // S3 : chaque workflow de la table garde son premier spécialiste ; un workflow nouveau n'a pas à y entrer.
+    const premiers = Object.fromEntries((PARTAGES as Json[]).map((x) => [x.nom, x.specialistes[0]]));
+    const PREMIERS: Record<string, string> = {
       [FIXER]: "specialized-chief-of-staff",
       [PREPARER]: "specialized-chief-of-staff",
       // W3.
@@ -202,7 +205,8 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
       "ordre-du-jour": "project-management-project-shepherd",
       "retours-vers-backlog": "engineering-it-service-manager",
       "budget-reel": "finance-fpa-analyst",
-    });
+    };
+    for (const [nom, s] of Object.entries(PREMIERS)) expect(premiers[nom], nom).toBe(s);
     for (const nom of [FIXER, PREPARER])
       for (const [i, s] of specialistesDe(nom).entries()) expect(copieDuClone(WORKFLOWS.get(`${s}.${nom}`)!), `${s}.${nom}`).toBe(i === 0);
     // Un workflow d'un fichier de spécialiste est toujours vu par le clone.
@@ -685,17 +689,21 @@ describe("lancé par le clone (lancer_workflow)", () => {
       agent: workflows.lanceur(vrai(m), "specialized-chief-of-staff", tous, { sansLeTitulaire: true }),
       demande: !!workflows.lanceur(vrai(m)),
     }));
-    // Les workflows livrés sont réservés au titulaire (ils ont besoin de lui, ou publient : W3), sauf deux de W14 : seuls
-    // ceux-là sont offerts à une routine ; le chef de cabinet n'en porte aucun, son outil est absent.
-    expect([...new Set([...WORKFLOWS.values()].filter((g) => !reserveAuTitulaire(g)).map((g) => g.id.split(".")[1]))]).toEqual(SANS_LE_TITULAIRE);
-    expect((r.clone?.outil.schema as Json).properties.workflow.enum).toEqual(PREMIERS_SANS_LE_TITULAIRE);
-    expect(r.agent).toBeUndefined();
+    // Les workflows livrés sont réservés au titulaire (ils ont besoin de lui, ou publient : W3), sauf deux de W14 au moins :
+    // seuls ceux qui ne le sont pas sont offerts à une routine, la copie de leur premier spécialiste (S3 : lus dans les
+    // fichiers). Le chef de cabinet n'a que ceux de ses copies qui tiennent dans ses quatre outils, sans application.
+    for (const n of SANS_LE_TITULAIRE) expect(sansLeTitulaire().map((id) => id.split(".")[1]), n).toContain(n);
+    // Une règle indépendante du lanceur : un workflow qu'une routine reçoit n'appelle que des outils du clone.
+    expect(() => verifierChacun(sansLeTitulaire().map((id) => WORKFLOWS.get(id)!), "routine sans application", routineSansApplication)).not.toThrow();
+    expect((r.clone?.outil.schema as Json).properties.workflow.enum).toEqual(sansLeTitulaire());
+    const duChef = sansLeTitulaire("specialized-chief-of-staff").filter((id) => outilsDe(WORKFLOWS.get(id)!).every((o) => tous.outils.some((x) => o === `clone_${x}`)));
+    expect((r.agent?.outil.schema as Json | undefined)?.properties.workflow.enum ?? []).toEqual(duChef);
     expect(r.demande).toBe(true);
     // Un workflow qui n'a pas besoin du titulaire lui est offert, avec eux.
     const ok = await avecGraphe(ADRESSE_SEULE, async (id) =>
       dans(titulaire, async (m) => (workflows.lanceur(vrai(m), undefined, undefined, { sansLeTitulaire: true })?.outil.schema as Json | undefined)?.properties.workflow.enum),
     );
-    expect(ok).toEqual([...PREMIERS_SANS_LE_TITULAIRE, ESSAI]);
+    expect(ok).toEqual([...sansLeTitulaire(), ESSAI]);
   });
 
   it("sans le titulaire, une adresse de l'entrée inconnue est refusée avant le tour et le compte ; confirmée, le workflow part et l'envoi est proposé", async () => {
@@ -722,9 +730,14 @@ describe("lancé par le clone (lancer_workflow)", () => {
   });
 });
 
-/** Les workflows livrés qu'une routine peut lancer (W14) : aucun n'a besoin du titulaire ; la copie de leur premier spécialiste. */
+/** Les deux premiers workflows livrés qu'une routine peut lancer (W14) : aucun n'a besoin du titulaire. */
 const SANS_LE_TITULAIRE = ["decliner-contenu", "rediger-annonces"];
-const PREMIERS_SANS_LE_TITULAIRE = ["marketing-content-creator.decliner-contenu", "paid-media-creative-strategist.rediger-annonces"];
+/**
+ * Les workflows livrés qu'une routine peut lancer, lus dans les fichiers (S3) : ceux qui ne sont pas réservés au titulaire,
+ * dans l'ordre du catalogue ; pour le clone, la copie qu'il voit (copieDuClone) ; pour un spécialiste, ses copies.
+ */
+const sansLeTitulaire = (specialiste?: string): string[] =>
+  [...WORKFLOWS.values()].filter((g) => !reserveAuTitulaire(g) && (specialiste ? g.metadata.specialiste === specialiste : copieDuClone(g))).map((g) => g.id);
 
 /** Un graphe d'essai, ajouté le temps de la fonction aux workflows livrés (le lanceur et l'interprète le voient). */
 const ESSAI = "specialized-chief-of-staff.essai-w2";
@@ -967,7 +980,7 @@ describe("l'adresse du titulaire, l'entrée contrôlée, la reprise après une p
 
   it("la vraie tâche d'une routine, du clone ou d'un agent du catalogue : lancer_workflow n'est offert que si un workflow n'a pas besoin du titulaire", async () => {
     const { jeton, titulaire } = await inscrire("w2-routine-tache@exemple.fr");
-    expect([...WORKFLOWS.values()].filter((g) => !reserveAuTitulaire(g)).every((g) => SANS_LE_TITULAIRE.includes(g.id.split(".")[1]))).toBe(true);
+    for (const n of SANS_LE_TITULAIRE) expect(sansLeTitulaire().map((id) => id.split(".")[1]), n).toContain(n);
     // Un agent du chef de cabinet, avec tous les outils de F9 et F5 : seuls ses besoins du titulaire les écartent.
     const cree = await appel("/agents", jeton, { prenom: "Margaux", specialite: { catalogue: "specialized-chief-of-staff" }, outils: ["chercher_mails", "voir_agenda", "envoyer_mail", "creer_evenement"] });
     expect(cree.statut).toBe(201);
@@ -977,7 +990,11 @@ describe("l'adresse du titulaire, l'entrée contrôlée, la reprise après une p
     // d'une page et le point d'avancement, rattachés le même jour, sont au titulaire seul). Dans l'ordre des fichiers de famille
     // (S4) : ceux du clone, puis la gestion de projet, puis les documents.
     const direct = await dans(titulaire, async (m) => (await agents.tacheDe(vrai(m), agent, "Bonjour")).workflow?.outil.schema as Json | undefined);
-    expect(direct?.properties.workflow.enum).toEqual([F9, F5, ...["compte-rendu", "taches-compte-rendu", "compte-rendu-document", "rediger-document"].map((n) => `specialized-chief-of-staff.${n}`)]);
+    // S3 : ces six, dans cet ordre ; un workflow de plus du chef de cabinet peut s'y glisser, s'il n'est pas au titulaire seul.
+    const offertsDirect = direct?.properties.workflow.enum as string[];
+    expect(() => verifierOrdre(offertsDirect, [F9, F5, ...["compte-rendu", "taches-compte-rendu", "compte-rendu-document", "rediger-document"].map((n) => `specialized-chief-of-staff.${n}`)])).not.toThrow();
+    for (const id of offertsDirect) expect(WORKFLOWS.get(id)?.metadata, id).toMatchObject({ specialiste: "specialized-chief-of-staff" });
+    for (const id of offertsDirect) expect(WORKFLOWS.get(id)!.metadata.parLeTitulaire, id).toBeUndefined();
     for (const qui of [1, agent]) {
       viderJournaux();
       const r = await appel("/routines", jeton, { agent: qui, consigne: "Fais le point du jour.", frequence: { jour: "07:30" } });
@@ -992,9 +1009,11 @@ describe("l'adresse du titulaire, l'entrée contrôlée, la reprise après une p
       expect(appels.length, `agent ${qui}`).toBeGreaterThan(0);
       const offerts = appels.flatMap((c) => ((c.tools ?? []) as Json[]).map((o) => o.name as string));
       expect(offerts.length, `agent ${qui}`).toBeGreaterThan(0);
-      // La routine du clone a les deux workflows de W14 qui se passent du titulaire ; celle du chef de cabinet, aucun.
-      if (qui === 1) expect(offerts).toContain("lancer_workflow");
-      else expect(offerts, `agent ${qui}`).not.toContain("lancer_workflow");
+      // La routine du clone a les workflows qui se passent du titulaire (deux de W14 au moins) ; celle du chef de cabinet, ceux
+      // de ses copies qui s'en passent (aucun aujourd'hui).
+      const quatre = ["chercher_mails", "voir_agenda", "envoyer_mail", "creer_evenement"];
+      const routine = qui === 1 ? sansLeTitulaire() : sansLeTitulaire("specialized-chief-of-staff").filter((id) => outilsDe(WORKFLOWS.get(id)!).every((o) => quatre.some((x) => o === `clone_${x}`)));
+      expect(offerts.includes("lancer_workflow"), `agent ${qui}`).toBe(routine.length > 0);
     }
     // La demande du titulaire, elle, offre l'outil au clone.
     viderJournaux();

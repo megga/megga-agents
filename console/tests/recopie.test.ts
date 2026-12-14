@@ -41,10 +41,9 @@ async function fausseSocket(reponses: Reponses): Promise<string> {
 }
 
 describe("la garde de la base", () => {
-  it("hors de l'option B : dans l'image, Postgres ou un fichier nommé exprès ; ailleurs, rien ne change", () => {
+  it("hors de l'option B : dans l'image, un fichier nommé exprès ; ailleurs, rien ne change", () => {
     const image = { NODE_ENV: "production", CONSOLE_IMAGE: "1" };
     expect(refusBase(image)).toMatch(/SQLite en production sans recopie/);
-    expect(refusBase({ ...image, CONSOLE_BASE_URL: "postgres://hote.invalid/console" })).toBeNull();
     expect(refusBase({ ...image, CONSOLE_BASE: "/console/.donnees/console.sqlite" })).toBeNull();
     // Hors de l'image : le poste (next dev, next start), les essais, et next build, qui ouvre la base pour pré-rendre
     // des routes (mesuré : la garde fondée sur NODE_ENV faisait échouer la construction de l'image).
@@ -59,7 +58,12 @@ describe("la garde de la base", () => {
     expect(refusBase({ CONSOLE_IMAGE: "1", MEGGA_RECOPIE: "1", CONSOLE_BASE: "/data/base.db" })).toBeNull();
     expect(refusBase({ CONSOLE_IMAGE: "1", MEGGA_RECOPIE: "1" })).toMatch(/aucune base nommée/);
     expect(refusBase({ MEGGA_RECOPIE: "1" })).toMatch(/aucune base nommée/);
-    expect(refusBase({ MEGGA_RECOPIE: "1", CONSOLE_BASE: "/data/base.db", CONSOLE_BASE_URL: "postgres://hote.invalid/console" })).toMatch(/CONSOLE_BASE_URL posée sous l'option B/);
+  });
+
+  it("Neon retiré : une adresse Postgres est refusée partout, dans l'image ou non, sous l'option B ou non", () => {
+    const url = "postgres://hote.invalid/console";
+    for (const env of [{}, { NODE_ENV: "production", CONSOLE_IMAGE: "1" }, { CONSOLE_BASE: "/x.sqlite" }, { MEGGA_RECOPIE: "1", CONSOLE_BASE: "/data/base.db" }])
+      expect(refusBase({ ...env, CONSOLE_BASE_URL: url }), JSON.stringify(env)).toMatch(/CONSOLE_BASE_URL posée : Neon est retiré/);
   });
 
   it("ouvrirBase refuse avant d'ouvrir quoi que ce soit, et ouvre le fichier nommé", async () => {

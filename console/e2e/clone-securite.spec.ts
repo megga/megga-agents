@@ -71,6 +71,10 @@ async function seDeconnecter(page: Page) {
   await page.getByRole("link", { name: "Réglages" }).click();
   await page.getByRole("dialog", { name: "Réglages" }).getByRole("button", { name: "Se déconnecter" }).click();
   await confirmer(page, "Se déconnecter");
+  // « À bientôt » (la toile), puis « Se reconnecter » mène à la connexion.
+  await expect(page).toHaveURL(/\/clone\/a-bientot$/);
+  await expect(page.getByRole("heading", { level: 1, name: /^À bientôt, / })).toBeVisible();
+  await page.getByRole("link", { name: "Se reconnecter" }).click();
   await expect(page).toHaveURL(/\/connexion$/);
 }
 
@@ -84,7 +88,7 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   // L'inscription, puis la sécurité : la clé d'accès d'abord.
   await page.goto(`${APP}/clone/inscription`);
   await page.getByLabel("E-mail").fill(COURRIEL);
-  await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
   // Deux temps (29.11.2026) : l'e-mail et le mot de passe, puis « Presque fini ».
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Votre prénom").fill("Camille");

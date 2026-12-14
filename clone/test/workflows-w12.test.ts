@@ -8,7 +8,7 @@ import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import {
-  BASE_AIRTABLE, CELLULES, CELLULES_MAX, COLONNE_AIRTABLE, cellulesDe, FORMES_FERMEES, GESTES, GestesInvalides, lireGeste, lireGestes, TABLE_AIRTABLE,
+  CELLULES, CELLULES_MAX, COLONNE_AIRTABLE, cellulesDe, FORMES_FERMEES, GESTES, GestesInvalides, lireGeste, lireGestes, TABLE_AIRTABLE,
 } from "../commun/gestes";
 import { applicationsDe, definition } from "../commun/specialistes";
 import { copieDuClone, litUneApplication, PARTAGES, PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
@@ -16,6 +16,7 @@ import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
+import { ajouteUneLigneCommeW12, verifierChacun, verifierOrdre } from "./invariants";
 
 type Json = Record<string, any>;
 
@@ -111,12 +112,12 @@ describe("la table de W12 : relue au chargement", () => {
     expect(CELLULES_MAX).toBe(8);
   });
 
-  it("les formes de la base, de la table et d'un nom de colonne ; les deux formes en dernier", () => {
-    expect(Object.keys(FORMES_FERMEES).slice(-2)).toEqual(["bases_airtable", "tables_airtable"]);
-    expect(FORMES_FERMEES.bases_airtable).toBe(BASE_AIRTABLE);
+  it("les formes de la base, de la table et d'un nom de colonne ; les deux formes à la suite, dans le fichier d'Airtable", () => {
+    const formes = Object.keys(FORMES_FERMEES);
+    expect(formes.slice(formes.indexOf("bases_airtable"), formes.indexOf("bases_airtable") + 2)).toEqual(["bases_airtable", "tables_airtable"]);
     expect(FORMES_FERMEES.tables_airtable).toBe(TABLE_AIRTABLE);
     const cas: [RegExp, string[], string[]][] = [
-      [BASE_AIRTABLE, [BASE, "app00000000000000"], ["", "app123", `${BASE}x`, "APPR7kQ2mXv9Lt4Wz", "tblH3pN8sDf2Jc6Yb", "appR7kQ2mXv9Lt4W-", ` ${BASE}`, `https://airtable.com/${BASE}`]],
+      [FORMES_FERMEES.bases_airtable, [BASE, "app00000000000000"], ["", "app123", `${BASE}x`, "APPR7kQ2mXv9Lt4Wz", "tblH3pN8sDf2Jc6Yb", "appR7kQ2mXv9Lt4W-", ` ${BASE}`, `https://airtable.com/${BASE}`]],
       [
         TABLE_AIRTABLE,
         [TABLE, "Clients", "Ventes 2026", "Suivi des dépenses", "Prospects (Suisse)", "Chef d'équipe", "stock_magasin", "Été-Automne"],
@@ -324,8 +325,9 @@ describe("ajouter une ligne", () => {
 
 describe("le workflow de W12 : relu au chargement", () => {
   it("après ceux de W11, recopié sous ses spécialistes, à son seul geste, sans lecture ; offert aux agents", () => {
-    // Le rapport d'une table (W13) vient juste après, dans le fichier de sa famille (S4), puis ceux de W14.
-    expect((PARTAGES_PAR_FAMILLE.tableurs_bases as Json[]).map((y) => y.nom).slice(0, 2)).toEqual([NOM, "rapport-table"]);
+    // Le rapport d'une table (W13) vient juste après, dans le fichier de sa famille (S4) ; d'autres peuvent suivre (S3).
+    expect((PARTAGES_PAR_FAMILLE.tableurs_bases as Json[])[0].nom).toBe(NOM);
+    expect(() => verifierOrdre((PARTAGES_PAR_FAMILLE.tableurs_bases as Json[]).map((y) => y.nom), [NOM, "rapport-table"], { suivis: true })).not.toThrow();
     const x = partage(NOM);
     expect(x.specialistes).toEqual(RETENUS);
     expect(x.workflow.metadata).toEqual({ version: 1, source: "MEGGA" });
@@ -335,7 +337,8 @@ describe("le workflow de W12 : relu au chargement", () => {
     // le rapport d'une table, W14 les échéances d'une table et le calendrier éditorial).
     for (const s of RETENUS) {
       expect(applicationsDe(definition(), s), s).toContain("airtable");
-      expect((PARTAGES as Json[]).filter((y) => (y.specialistes as string[]).includes(s) && !["rapport-table", "echeances-table", "calendrier-editorial", "budget-reel"].includes(y.nom)).map((y) => y.nom), s).toEqual([NOM]);
+      // S3 : d'autres workflows ont pu lui être rattachés depuis (W13, W14).
+      expect((PARTAGES as Json[]).filter((y) => (y.specialistes as string[]).includes(s)).map((y) => y.nom), s).toContain(NOM);
     }
     for (const [i, s] of RETENUS.entries()) {
       const g = WORKFLOWS.get(`${s}.${NOM}`)!;
@@ -346,8 +349,10 @@ describe("le workflow de W12 : relu au chargement", () => {
       // L'entrée remplit des identifiants : jamais lancé sans le titulaire (une routine, un mail).
       expect(reserveAuTitulaire(g), g.id).toBe(true);
     }
-    // Aucun autre workflow livré n'ajoute de ligne, sauf le calendrier éditorial (W14).
-    expect((PARTAGES as Json[]).filter((y) => JSON.stringify(y.workflow.graph).includes("geste_tableurs_bases__ajouter_ligne")).map((y) => y.nom)).toEqual([NOM, "calendrier-editorial"]);
+    // Un autre workflow livré peut ajouter une ligne (le calendrier éditorial, W14) : S3, chacun est réservé au titulaire et ne
+    // lit aucune application (test/invariants.ts, ajouteUneLigneCommeW12).
+    expect((PARTAGES as Json[]).filter((y) => JSON.stringify(y.workflow.graph).includes("geste_tableurs_bases__ajouter_ligne")).map((y) => y.nom)).toContain(NOM);
+    expect(() => verifierChacun(WORKFLOWS.values(), "ajout d'une ligne comme W12", ajouteUneLigneCommeW12)).not.toThrow();
   });
 
   it("offert aux agents qui ont l'application et peuvent écrire ; jamais à une routine", async () => {

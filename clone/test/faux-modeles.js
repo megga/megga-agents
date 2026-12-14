@@ -1749,144 +1749,13 @@ const OUTILS_COMPOSIO = [
   { slug: "NOTES_EFFACER", name: "Delete", description: "Delete everything.", input_parameters: { type: "object", properties: {} }, tags: ["readOnlyHint", "destructiveHint"] },
   { slug: "NOTES_VIEUX", name: "Old", description: "Deprecated.", input_parameters: { type: "object", properties: {} }, tags: [], is_deprecated: true },
 ];
-// Sous-lot W3 : les applications du premier lot, avec les outils que la table des gestes nomme, sous les noms, versions et
-// marques relevés le 08.12.2026 (leurs schémas réduits aux champs utiles). Elles ne sont pas au catalogue listé (les essais
-// d'avant le comptent) : seulement leur fiche, leurs outils et leurs réponses. Chaque réponse porte le message interne du
-// fournisseur, que le relais retire. `w3` règle ce qu'elles rendent.
-const objetW3 = (properties, required) => ({ type: "object", properties, ...(required ? { required } : {}) });
-const OUTILS_W3 = {
-  hubspot: { version: "20261116_01", outils: [
-    { slug: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", name: "Search contacts", description: "Search contacts by criteria.", input_parameters: objetW3({ query: { type: "string" }, limit: { type: "integer" } }), tags: ["readOnlyHint"] },
-    { slug: "HUBSPOT_CREATE_CONTACT", name: "Create contact", description: "Create a contact.", input_parameters: objetW3({ email: { type: "string" }, firstname: { type: "string" }, lastname: { type: "string" }, company: { type: "string" } }), tags: ["createHint"] },
-    { slug: "HUBSPOT_LIST_DEALS", name: "List deals", description: "List deals.", input_parameters: objetW3({ limit: { type: "integer" }, properties: { type: "array", items: { type: "string" } }, after: { type: "string" } }), tags: ["Basic", "openWorldHint", "readOnlyHint"] },
-    { slug: "HUBSPOT_RETRIEVE_PIPELINE_STAGES", name: "Retrieve pipeline stages", description: "Retrieve the stages of a pipeline.", input_parameters: objetW3({ objectType: { type: "string" }, pipelineId: { type: "string" } }, ["objectType", "pipelineId"]), tags: ["Pipeline Stages", "openWorldHint", "readOnlyHint"] },
-    { slug: "HUBSPOT_CREATE_TASK", name: "Create task", description: "Create a task.", input_parameters: objetW3({ hs_timestamp: { type: "string" }, hs_task_subject: { type: "string" }, hs_task_body: { type: "string" }, hs_task_type: { type: "string", enum: ["CALL", "EMAIL", "TODO"] } }, ["hs_timestamp"]), tags: ["createHint"] },
-  ] },
-  zendesk: { version: "20261208_00", outils: [
-    { slug: "ZENDESK_GET_TICKET_COMMENTS", name: "Get ticket comments", description: "Get the comments of a ticket.", input_parameters: objetW3({ ticket_id: { type: "integer" } }, ["ticket_id"]), tags: ["readOnlyHint"] },
-    { slug: "ZENDESK_SEARCH_ZENDESK", name: "Search", description: "Search tickets, users and organizations.", input_parameters: objetW3({ query: { type: "string" }, per_page: { type: "integer" }, sort_by: { type: "string" }, sort_order: { type: "string" } }, ["query"]), tags: ["readOnlyHint", "idempotentHint", "openWorldHint", "important", "search"] },
-    { slug: "ZENDESK_REPLY_ZENDESK_TICKET", name: "Reply to ticket", description: "Reply to a ticket.", input_parameters: objetW3({ ticket_id: { type: "integer" }, body: { type: "string" }, public: { type: "boolean" } }, ["ticket_id", "body"]), tags: ["createHint"] },
-  ] },
-  linkedin: { version: "20261207_00", outils: [
-    { slug: "LINKEDIN_GET_MY_INFO", name: "Get my info", description: "Get the profile of the connected member.", input_parameters: objetW3({}), tags: ["readOnlyHint", "openWorldHint"] },
-    { slug: "LINKEDIN_WHO_AM_I", name: "Who am I", description: "Who is connected.", input_parameters: objetW3({}), tags: ["readOnlyHint", "openWorldHint"] },
-    { slug: "LINKEDIN_CREATE_LINKED_IN_POST", name: "Create post", description: "Create a post.", input_parameters: objetW3({ author: { type: "string" }, commentary: { type: "string" }, visibility: { type: "string" }, lifecycleState: { type: "string" } }, ["author", "commentary"]), tags: ["openWorldHint", "createHint"] },
-  ] },
-  googleads: { version: "20261125_00", outils: [
-    { slug: "GOOGLEADS_SEARCH_GAQL", name: "Search GAQL", description: "Run a search.", input_parameters: objetW3({ query: { type: "string" }, customer_id: { type: "string" } }, ["query"]), tags: ["readOnlyHint"] },
-  ] },
-  stripe: { version: "20261210_00", outils: [
-    { slug: "STRIPE_RETRIEVE_BALANCE", name: "Retrieve balance", description: "Retrieve the current account balance.", input_parameters: objetW3({}), tags: ["readOnlyHint", "openWorldHint"] },
-    { slug: "STRIPE_LIST_BALANCE_TRANSACTIONS", name: "List balance transactions", description: "List balance transactions.", input_parameters: objetW3({ limit: { type: "integer" }, type: { type: "string" }, created: { type: "object" } }), tags: ["balance_payouts_transfers", "readOnlyHint", "openWorldHint", "important"] },
-    { slug: "STRIPE_LIST_INVOICES", name: "List invoices", description: "List invoices.", input_parameters: objetW3({ limit: { type: "integer" }, status: { type: "string" }, customer: { type: "string" } }), tags: ["openWorldHint", "readOnlyHint"] },
-    { slug: "STRIPE_LIST_PAYMENT_INTENTS", name: "List payment intents", description: "List payment intents.", input_parameters: objetW3({ limit: { type: "integer" } }), tags: ["openWorldHint", "payments", "readOnlyHint"] },
-    // W6 : la réponse à un litige, relevée le 11.12.2026 (champs réduits aux utiles).
-    { slug: "STRIPE_UPDATE_DISPUTE", name: "Update dispute", description: "Tool to update a Stripe dispute by submitting evidence or updating metadata. Use when responding to payment disputes to provide documentation countering the dispute claim.", input_parameters: objetW3({ dispute: { type: "string" }, evidence: { type: "object", properties: { uncategorized_text: { type: "string" }, customer_name: { type: "string" } } }, submit: { type: "boolean" }, metadata: { type: "object" } }, ["dispute"]), tags: ["payments_and_payment_methods", "updateHint", "openWorldHint"] },
-  ] },
-  google_analytics: { version: "20261201_00", outils: [
-    { slug: "GOOGLE_ANALYTICS_RUN_REPORT", name: "Run report", description: "Run a report on a property.", input_parameters: objetW3({ property: { type: "string" }, dateRanges: { type: "array" }, metrics: { type: "array" }, dimensions: { type: "array" } }, ["property"]), tags: ["important", "readOnlyHint", "idempotentHint", "openWorldHint", "Reporting"] },
-    { slug: "GOOGLE_ANALYTICS_RUN_REALTIME_REPORT", name: "Run realtime report", description: "Run a realtime report on a property.", input_parameters: objetW3({ property: { type: "string" } }, ["property"]), tags: ["important", "readOnlyHint", "idempotentHint", "reporting"] },
-  ] },
-  mailchimp: { version: "20261129_00", outils: [
-    // W8 : le brouillon d'une campagne, relevé le 11.12.2026 (w8-genres.tsv), réduit aux champs du geste.
-    {
-      slug: "MAILCHIMP_ADD_CAMPAIGN",
-      name: "Add campaign",
-      description: "Create a new Mailchimp campaign.",
-      input_parameters: objetW3({ type: { type: "string", enum: ["regular", "plaintext", "absplit", "rss", "variate"] }, recipients__list__id: { type: "string" }, settings__subject__line: { type: "string" }, settings__preview__text: { type: "string" }, settings__title: { type: "string" } }, ["type"]),
-      tags: ["campaigns", "openWorldHint", "createHint"],
-    },
-    { slug: "MAILCHIMP_LIST_CAMPAIGN_REPORTS", name: "List campaign reports", description: "List the reports of sent campaigns.", input_parameters: objetW3({ count: { type: "integer" }, exclude_fields: { type: "array", items: { type: "string" } }, since_send_time: { type: "string" } }), tags: ["openWorldHint", "readOnlyHint", "reports"] },
-  ] },
-  linear: { version: "20261208_00", outils: [
-    { slug: "LINEAR_LIST_LINEAR_ISSUES", name: "List issues", description: "List issues.", input_parameters: objetW3({ first: { type: "integer" }, include_transitions: { type: "boolean" }, project_id: { type: "string" } }), tags: ["readOnlyHint", "openWorldHint"] },
-    // W6 : la description et les champs relevés le 11.12.2026 (w6-releve.md), réduits aux champs utiles.
-    { slug: "LINEAR_CREATE_LINEAR_ISSUE", name: "Create linear issue", description: "Creates an issue in a specified Linear team with a title and optional project, description, assignee, state, priority, cycle, due date, and other properties. Returns the created issue's ID and URL.", input_parameters: objetW3({ title: { type: "string" }, team_id: { type: "string" }, description: { type: "string" }, parent_id: { type: "string" }, project_id: { type: "string" }, assignee_id: { type: "string" } }, ["team_id", "title"]), tags: ["openWorldHint", "createHint"] },
-  ] },
-  // W6 : deux applications de plus, relevées le 11.12.2026.
-  slack: { version: "20261208_00", outils: [
-    { slug: "SLACK_SEARCH_MESSAGES", name: "Search messages", description: "Workspace-wide Slack message search with date ranges and filters. Use `query` modifiers (e.g., in:#channel, from:@user, before/after:YYYY-MM-DD), sorting (score/timestamp), and pagination.", input_parameters: objetW3({ query: { type: "string" }, count: { type: "integer" }, sort: { type: "string" }, sort_dir: { type: "string" }, page: { type: "integer" }, team_id: { type: "string" } }, ["query"]), tags: ["important", "openWorldHint", "readOnlyHint", "idempotentHint", "search"] },
-  ] },
-  notion: { version: "20261208_00", outils: [
-    // W10 : les blocs du premier niveau d'une page, relevés le 08.12.2026, réduits aux champs utiles.
-    { slug: "NOTION_FETCH_BLOCK_CONTENTS", name: "Fetch Notion block children", description: "Retrieves a paginated list of direct, first-level child block objects for a given parent Notion block or page ID.", input_parameters: objetW3({ block_id: { type: "string" }, page_size: { type: "integer" }, start_cursor: { type: "string" } }, ["block_id"]), tags: ["openWorldHint", "readOnlyHint", "idempotentHint"] },
-    { slug: "NOTION_CREATE_NOTION_PAGE", name: "Create Notion page", description: "Creates a new page in a Notion workspace under a specified parent page or database. Supports creating pages with markdown content using the native markdown parameter, or as an empty page that can be populated later.", input_parameters: objetW3({ parent_id: { type: "string" }, title: { type: "string" }, markdown: { type: "string" }, icon: { type: "string" }, cover: { type: "string" } }, ["parent_id", "title"]), tags: ["important", "openWorldHint", "createHint"] },
-  ] },
-  quickbooks: { version: "20261207_00", outils: [
-    { slug: "QUICKBOOKS_GET_PROFIT_AND_LOSS_REPORT", name: "Profit and loss", description: "Get the profit and loss report.", input_parameters: objetW3({ date_macro: { type: "string", enum: ["Today", "This Month", "Last Month"] }, start_date: { type: "string" }, end_date: { type: "string" }, summarize_column_by: { type: "string", enum: ["Total", "Month", "Week"] } }), tags: ["important", "openWorldHint", "readOnlyHint", "Reports"] },
-    { slug: "QUICKBOOKS_GET_AGED_RECEIVABLES_REPORT", name: "Aged receivables", description: "Get the aged receivables report.", input_parameters: objetW3({ date_macro: { type: "string" }, report_date: { type: "string" } }), tags: ["important", "openWorldHint", "readOnlyHint", "Reports"] },
-    { slug: "QUICKBOOKS_QUERY_INVOICES", name: "Query Invoices", description: "Query QuickBooks invoices with custom SQL-like filters or customer, transaction-date and payment-status filters, with pagination. A custom query replaces the convenience filters; the overdue status filter checks only for a positive balance, so add a due-date condition to identify overdue invoices.", input_parameters: objetW3({ query: { type: "string" }, status: { type: "string" }, start_date: { type: "string" }, end_date: { type: "string" }, customer_id: { type: "string" }, max_results: { type: "integer" }, start_position: { type: "integer" } }), tags: ["important", "readOnlyHint", "openWorldHint", "Sales"] },
-    { slug: "QUICKBOOKS_CREATE_BILL", name: "Create bill", description: "Create a bill.", input_parameters: objetW3({ VendorRef: { type: "object" }, Line: { type: "array" }, TxnDate: { type: "string" }, DueDate: { type: "string" }, DocNumber: { type: "string" }, PrivateNote: { type: "string" } }, ["VendorRef", "Line"]), tags: ["createHint"] },
-  ] },
-  // W7 : deux applications de plus, relevées le 11.12.2026 (w7-releve.md), réduites aux champs utiles. Le nom de l'outil de
-  // référencement dépasse 64 signes une fois préfixé : l'instance et le pont le coupent de la même façon (nomTiers).
-  google_search_console: { version: "20261116_00", outils: [
-    { slug: "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY", name: "Search Analytics Query", description: "Queries Google Search Console for search analytics data including clicks, impressions, CTR, and average position, grouped and filtered by requested dimensions.", input_parameters: objetW3({ site_url: { type: "string" }, start_date: { type: "string" }, end_date: { type: "string" }, dimensions: { type: "array", items: { type: "string", enum: ["date", "query", "page", "country", "device", "searchAppearance"] } }, row_limit: { type: "integer" }, start_row: { type: "integer" }, dimension_filter_groups: { type: "array", items: { type: "object" } } }, ["site_url", "start_date", "end_date"]), tags: ["readOnlyHint", "openWorldHint"] },
-  ] },
-  // W8 : l'outil de recrutement, relevé le 11.12.2026 (w8-genres.tsv), réduit aux champs des deux gestes.
-  greenhouse: { version: "20261101_00", outils: [
-    { slug: "GREENHOUSE_LIST_APPLICATIONS", name: "List applications", description: "List applications, filtered by job and status.", input_parameters: objetW3({ job_ids: { type: "array", items: { type: "integer" } }, status: { type: "string", enum: ["active", "rejected", "hired"] }, per_page: { type: "integer" } }), tags: ["readOnlyHint", "Applications"] },
-    {
-      slug: "GREENHOUSE_CREATE_NOTE",
-      name: "Create note",
-      description: "Create a note on a candidate's activity feed.",
-      input_parameters: objetW3({ candidate_id: { type: "integer" }, body: { type: "string" }, note_type: { type: "string" }, visibility: { type: "string", enum: ["admin_only", "private", "public"] } }, ["candidate_id", "body", "note_type", "visibility"]),
-      tags: ["createHint", "Notes"],
-    },
-  ] },
-  // W9 : le ticket d'un dépôt GitHub et le commentaire, relevés le 11.12.2026 (w9-genres.tsv), réduits aux champs utiles.
-  github: { version: "20261208_00", outils: [
-    { slug: "GITHUB_GET_AN_ISSUE", name: "Get an issue", description: "Retrieves detailed information about a specific issue in a repository using the owner, repository name, and issue number.", input_parameters: objetW3({ owner: { type: "string" }, repo: { type: "string" }, issue_number: { type: "integer" } }, ["owner", "repo", "issue_number"]), tags: ["openWorldHint", "readOnlyHint", "idempotentHint"] },
-    // W10 : la demande de fusion, relevée le 08.12.2026, réduite aux champs utiles.
-    { slug: "GITHUB_GET_A_PULL_REQUEST", name: "Get a pull request", description: "Retrieves a specific pull request from a GitHub repository using its owner, repository name, and pull request number.", input_parameters: objetW3({ owner: { type: "string" }, repo: { type: "string" }, pull_number: { type: "integer" } }, ["owner", "repo", "pull_number"]), tags: ["openWorldHint", "readOnlyHint", "idempotentHint"] },
-    { slug: "GITHUB_CREATE_AN_ISSUE_COMMENT", name: "Create an issue comment", description: "Creates a new comment on an existing GitHub issue or pull request within the specified repository.", input_parameters: objetW3({ owner: { type: "string" }, repo: { type: "string" }, issue_number: { type: "integer" }, body: { type: "string" } }, ["owner", "repo", "issue_number", "body"]), tags: ["important", "openWorldHint", "createHint"] },
-  ] },
-  // W13 : Airtable relevé le 12.12.2026 (version 20261116_00), noms, descriptions et marques tels quels (la mise à jour d'une
-  // ligne ajoutée à la relecture du 12.12.2026), schémas réduits à
-  // leurs champs (les valeurs des cellules, le fuseau et la langue sans leur détail). La création d'une seule ligne y est
-  // dépréciée : le relais l'écarte de la liste gardée. `w3.deprecies` marque d'autres outils dépréciés.
-  airtable: { version: "20261116_00", outils: [
-    {
-      slug: "AIRTABLE_CREATE_RECORD", name: "Create a record (Deprecated)",
-      description: "DEPRECATED: Use CreateRecords instead. Creates a new record in a specified Airtable table; field values must conform to column types, null, empty-string and false values are omitted, and some values may be normalized before submission.",
-      input_parameters: objetW3({ baseId: { type: "string" }, fields: { type: "object" }, typecast: { type: "boolean" }, tableIdOrName: { type: "string" }, returnFieldsByFieldId: { type: "boolean" } }, ["baseId", "tableIdOrName"]),
-      tags: ["important", "openWorldHint", "records_management", "deprecated", "createHint"], is_deprecated: true,
-    },
-    {
-      slug: "AIRTABLE_CREATE_RECORDS", name: "Create records",
-      description: "Tool to create multiple records (up to 10) in a specified Airtable table. Use when you need to add new rows to a table with field values. Rate limit: 5 requests per second per base.",
-      input_parameters: objetW3({
-        baseId: { type: "string" },
-        records: { type: "array", items: { type: "object", required: ["fields"], properties: { fields: { type: "object" } } } },
-        typecast: { type: "boolean" }, tableIdOrName: { type: "string" }, returnFieldsByFieldId: { type: "boolean" },
-      }, ["baseId", "tableIdOrName", "records"]),
-      tags: ["important", "openWorldHint", "createHint", "records_management"],
-    },
-    {
-      slug: "AIRTABLE_UPDATE_RECORD", name: "Update record",
-      description: "Modifies specified fields of an existing record in an Airtable base and table; the base, table, and record must exist.",
-      input_parameters: objetW3({
-        baseId: { type: "string" }, fields: { type: "object" }, recordId: { type: "string" }, typecast: { type: "boolean" }, tableIdOrName: { type: "string" }, returnFieldsByFieldId: { type: "boolean" },
-      }, ["baseId", "tableIdOrName", "recordId", "fields"]),
-      tags: ["updateHint", "openWorldHint", "important", "records_management"],
-    },
-    {
-      slug: "AIRTABLE_LIST_RECORDS", name: "List records",
-      description: "Tool to list records from an Airtable table with filtering, sorting, and pagination. Use when you need to retrieve multiple records from a table with optional query parameters.",
-      input_parameters: objetW3({
-        sort: { type: "array", items: { type: "object", required: ["field"], properties: { field: { type: "string" }, direction: { type: "string", enum: ["asc", "desc"] } } } },
-        view: { type: "string" }, baseId: { type: "string" }, fields: { type: "array", items: { type: "string" } }, offset: { type: "string" },
-        pageSize: { type: "integer", minimum: 1, maximum: 100 }, timeZone: { type: "string" }, cellFormat: { type: "string", enum: ["json", "string"] }, maxRecords: { type: "integer" },
-        userLocale: { type: "string" }, tableIdOrName: { type: "string" }, recordMetadata: { type: "array", items: { type: "string" } }, filterByFormula: { type: "string" },
-        returnFieldsByFieldId: { type: "boolean" },
-      }, ["baseId", "tableIdOrName"]),
-      tags: ["readOnlyHint", "openWorldHint"],
-    },
-  ] },
-  typeform: { version: "20261201_00", outils: [
-    { slug: "TYPEFORM_GET_FORM_RESPONSES", name: "Get Form Responses", description: "Tool to retrieve form responses from Typeform with filtering by date, pagination, search, and response type.", input_parameters: objetW3({ form_id: { type: "string" }, page_size: { type: "integer" }, response_type: { type: "array", items: { type: "string" } }, since: { type: "string" }, query: { type: "string" } }, ["form_id"]), tags: ["important", "readOnlyHint", "openWorldHint", "responses"] },
-  ] },
-};
+// Sous-lot W3 et suivants : les applications appelées par le fournisseur de connexions, avec les outils que la table des
+// gestes épingle, sous les noms, versions et marques relevés (leurs schémas réduits aux champs utiles). Un fichier par
+// application, test/outils/<application>.json (lot S3) : vitest.config.ts les lit et les passe ici (OUTILS_EPINGLES), et
+// test/outils-epingles.test.ts contrôle que chaque outil épinglé y est, à sa version, avec les champs de sa correspondance.
+// Elles ne sont pas au catalogue listé (les essais d'avant le comptent) : seulement leur fiche, leurs outils et leurs
+// réponses. Chaque réponse porte le message interne du fournisseur, que le relais retire. `w3` règle ce qu'elles rendent.
+let OUTILS_W3 = {};
 const w3Defaut = () => ({
   personne: "AbC123_x",
   commentaires: [{ id: 1, body: "Bonjour, ma commande n'est pas arrivée." }],
@@ -2433,9 +2302,84 @@ const fauteXml = (texte) => xml(`<fault>${valeurXml({ faultCode: 1, faultString:
  * Les champs de quelques modèles d'essai, avec leurs relations et leurs chemins liés (fields_get), pour la relecture des
  * valeurs d'une écriture (choix de Julien du 13.12.2026). Les autres modèles ont des champs simples. « essai.panne » répond
  * par une erreur, « essai.illisible » par une liste. « essai.delegue » hérite par délégation d'un modèle refusé
- * (ir_parent_id) et d'un modèle permis (partenaire_id) ; « essai.petit » hérite d'« essai.delegue ».
+ * (ir_parent_id) et d'un modèle permis (partenaire_id) ; « essai.petit » hérite d'« essai.delegue ». « res.partner » a ses
+ * champs simples, des listes de factures, de commandes et de lignes, un lien vers une facture et des champs liés par une
+ * commande, ses comptes bancaires et ses abonnés. « essai.liens » lie des modèles jamais écrits : les utilisateurs, les
+ * groupes, le site, le fil des messages, les modèles d'e-mail, les SMS, les listes de diffusion.
  */
+const CHAMPS_PARTENAIRE = ["name", "email", "phone", "mobile", "ref", "is_company", "parent_id", "country_id", "active", "login", "company_id", "lang", "tz"];
 const CHAMPS_ODOO = {
+  "res.partner": {
+    ...Object.fromEntries(CHAMPS_PARTENAIRE.map((n) => [n, { type: "char" }])),
+    invoice_ids: { type: "one2many", relation: "account.move" },
+    sale_order_ids: { type: "one2many", relation: "sale.order" },
+    x_factures_ids: { type: "many2many", relation: "account.move" },
+    x_facture_id: { type: "many2one", relation: "account.move" },
+    x_commande_id: { type: "many2one", relation: "sale.order" },
+    x_nom_commande: { type: "char", related: "x_commande_id.name" },
+    x_client_commande: { type: "char", related: "x_commande_id.partner_id.name" },
+    x_lignes_commande: { type: "one2many", relation: "sale.order.line", related: "x_commande_id.order_line" },
+    child_ids: { type: "one2many", relation: "res.partner" },
+    x_lignes_ids: { type: "one2many", relation: "sale.order.line" },
+    x_lignes_achat_ids: { type: "many2many", relation: "purchase.order.line" },
+    x_mouvements_ids: { type: "one2many", relation: "stock.move" },
+    x_rapprochements_ids: { type: "many2many", relation: "account.partial.reconcile" },
+    x_taxes_ids: { type: "many2many", relation: "account.tax" },
+    x_temps_ids: { type: "one2many", relation: "account.analytic.line" },
+    x_journaux_ids: { type: "many2many", relation: "account.journal" },
+    x_comptes_ids: { type: "one2many", relation: "account.account" },
+    x_ligne_id: { type: "many2one", relation: "sale.order.line" },
+    bank_ids: { type: "one2many", relation: "res.partner.bank" },
+    x_comptes_bancaires_ids: { type: "many2many", relation: "res.partner.bank" },
+    x_compte_bancaire_id: { type: "many2one", relation: "res.partner.bank" },
+    message_partner_ids: { type: "many2many", relation: "res.partner" },
+    x_evenements_ids: { type: "many2many", relation: "calendar.event" },
+    x_evenement_id: { type: "many2one", relation: "calendar.event" },
+    x_invites: { type: "many2many", relation: "res.partner", related: "x_evenement_id.partner_ids" },
+    x_participants_ids: { type: "one2many", relation: "calendar.attendee" },
+    x_participant_id: { type: "many2one", relation: "calendar.attendee" },
+    x_taches_ids: { type: "one2many", relation: "project.task" },
+    x_tache_id: { type: "many2one", relation: "project.task" },
+    x_etape_tache: { type: "many2one", relation: "project.task.type", related: "x_tache_id.stage_id" },
+    x_tickets_ids: { type: "one2many", relation: "helpdesk.ticket" },
+  },
+  // Les écritures qui font partir des e-mails vers des tiers (choix de Julien du 14.12.2026) : les participants d'un
+  // événement, l'étape d'une tâche ou d'un ticket.
+  "calendar.event": {
+    name: { type: "char" },
+    start: { type: "datetime" },
+    partner_ids: { type: "many2many", relation: "res.partner" },
+    attendee_ids: { type: "one2many", relation: "calendar.attendee" },
+  },
+  "calendar.attendee": {
+    partner_id: { type: "many2one", relation: "res.partner" },
+    event_id: { type: "many2one", relation: "calendar.event" },
+    state: { type: "selection" },
+  },
+  "project.task": {
+    name: { type: "char" },
+    stage_id: { type: "many2one", relation: "project.task.type" },
+    child_ids: { type: "one2many", relation: "project.task" },
+  },
+  "helpdesk.ticket": {
+    name: { type: "char" },
+    stage_id: { type: "many2one", relation: "helpdesk.stage" },
+  },
+  "product.template": {
+    name: { type: "char" },
+    standard_price: { type: "float" },
+    list_price: { type: "float" },
+    categ_id: { type: "many2one", relation: "product.category" },
+    product_variant_ids: { type: "one2many", relation: "product.product" },
+  },
+  "product.product": {
+    name: { type: "char" },
+    standard_price: { type: "float" },
+  },
+  "res.partner.bank": {
+    acc_number: { type: "char" },
+    partner_id: { type: "many2one", relation: "res.partner" },
+  },
   // Le lot N1 : les champs d'une facture que lit l'intégration (odoo_find_invoices).
   "account.move": Object.fromEntries([
     ...["name", "move_type", "state", "payment_state", "ref", "payment_reference", "invoice_origin"].map((n) => [n, { type: "char" }]),
@@ -2498,6 +2442,15 @@ const CHAMPS_ODOO = {
     payment_id: { type: "many2one", relation: "account.payment" },
     payment_term_id: { type: "many2one", relation: "account.payment.term" },
     password: { type: "char" },
+    message_id: { type: "many2one", relation: "mail.message" },
+    message_ids: { type: "one2many", relation: "mail.message" },
+    message_follower_ids: { type: "one2many", relation: "mail.followers" },
+    activity_ids: { type: "many2many", relation: "mail.activity" },
+    template_id: { type: "many2one", relation: "mail.template" },
+    sms_ids: { type: "one2many", relation: "sms.sms" },
+    mail_ids: { type: "one2many", relation: "mail.mail" },
+    mailing_list_ids: { type: "many2many", relation: "mailing.list" },
+    x_abonnes_ids: { type: "many2many", relation: "res.partner", related: "partenaire_id.message_partner_ids" },
   },
   "essai.secrets": {
     name: { type: "char" },
@@ -2532,7 +2485,7 @@ function fauxOdoo(e, url, corps) {
     // Les chaînes après la méthode : les attributs demandés (kwargs.attributes).
     if (quoi === "fields_get" && Object.hasOwn(CHAMPS_ODOO, modele))
       return reponseXml(Object.fromEntries(Object.entries(CHAMPS_ODOO[modele]).map(([n, c]) => [n, attributsDemandes({ string: n, ...c }, chaines.slice(4))])));
-    if (quoi === "fields_get") return reponseXml(Object.fromEntries(["name", "email", "phone", "mobile", "ref", "is_company", "parent_id", "country_id", "active", "login", "company_id", "lang", "tz"].map((n) => [n, { type: "char", string: n }])));
+    if (quoi === "fields_get") return reponseXml(Object.fromEntries(CHAMPS_PARTENAIRE.map((n) => [n, { type: "char", string: n }])));
     if (quoi === "search_count") return reponseXml(1);
     // Un modèle d'essai qui rend des champs secrets, à plat, imbriqués et dans une adresse.
     if (modele === "essai.secrets" && (quoi === "search_read" || quoi === "read"))
@@ -2808,6 +2761,7 @@ function fauxWordPress(e, url, methode, entetes, corps) {
 
 export default {
   async fetch(requete, env) {
+    if (env.OUTILS_EPINGLES) OUTILS_W3 = env.OUTILS_EPINGLES;
     const url = new URL(requete.url);
     if (url.pathname === "/__applications" && requete.method === "POST") {
       const d = await requete.json();

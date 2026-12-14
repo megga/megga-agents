@@ -35,6 +35,7 @@
 // (ecritureSure).
 
 import { articleEnHtml, htmlDeLArticle, ligneSimple, porteUnCodeCourt, sansInvisibles, surUneLigne, texteSimple, texteSimpleSur, titreEnHtml } from "./html-restreint";
+import { APPLICATIONS, ApplicationsInvalides, lieu, parApplication, parOutil, type FichierApplication, type FormeNommee } from "./tables-applications";
 
 /**
  * La conversion d'un champ : un titre ou un article en HTML ; un texte simple contrôlé (« texte »), ou sur une seule ligne
@@ -44,6 +45,8 @@ import { articleEnHtml, htmlDeLArticle, ligneSimple, porteUnCodeCourt, sansInvis
  * la sous-table DESTINATAIRE (« destinataires »).
  */
 export type Conversion = "titre" | "article" | "texte" | "ligne" | "textes" | "donnees" | "variables" | "destinataires";
+/** Les conversions qu'un fichier d'application peut nommer (« ecritures_controlees »). */
+export const CONVERSIONS: readonly Conversion[] = Object.freeze(["titre", "article", "texte", "ligne", "textes", "donnees", "variables", "destinataires"]);
 
 /**
  * Les arguments d'un appel à une application à clé, en signes de JSON, au plus : au-delà, le relais (relais/src/applications.ts)
@@ -104,7 +107,7 @@ const BOOLEEN: Forme = (v) => typeof v === "boolean";
 
 /**
  * Les identifiants d'un document à signer PandaDoc (W11, choix de Julien du 12.12.2026), écrits ici, jamais dans la table des
- * gestes, qui les reprend comme formes fermées (commun/gestes.ts, FORMES_FERMEES) :
+ * gestes ; le fichier de PandaDoc les nomme comme formes fermées (commun/identifiants.ts, FORMES_NOMMEES) :
  * - un modèle, un document, un dossier, un contact ou un destinataire : 16 à 32 lettres ou chiffres ; un lien collé par le
  *   titulaire porte l'identifiant tel quel, que le contrôle des valeurs tapées y reconnaît ;
  * - l'adresse d'un destinataire ou d'un contact : une adresse e-mail simple ;
@@ -124,54 +127,55 @@ const TELEPHONE: Forme = (v) => typeof v === "string" && /^(?=(?:\D*\d){3})\+?[0
 /** L'ordre de signature d'un destinataire : un entier de 1 à 1 000. */
 const ORDRE: Forme = (v) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 1000;
 
-/** Les champs communs d'un article et d'une page créés (la piece, contentProps), hors des textes convertis. */
-const FERMES_CONTENU = {
-  // Une création seulement : un brouillon ou un article en attente de relecture, jamais publié ni planifié par un appel
-  // (choix de Julien du 12.12.2026) ; ni un auteur choisi par le modèle. Aucune modification n'est offerte : sur un article
-  // déjà publié, elle mettrait le nouveau texte en ligne, quel que soit son statut.
-  status: CHOIX("draft", "pending"),
+/**
+ * Les formes qu'un fichier d'application peut nommer (« champs_fermes ») ; une liste de valeurs s'y écrit
+ * `{ "choix": [...] }` (CHOIX).
+ */
+export const FORMES = Object.freeze({
+  identifiant: IDENTIFIANT,
+  rang: RANG,
+  identifiants: IDENTIFIANTS,
   date: DATE,
+  jour: JOUR,
   slug: SLUG,
-  featured_media: IDENTIFIANT,
-  comment_status: CHOIX("open", "closed"),
-  ping_status: CHOIX("open", "closed"),
-};
-/** Ceux d'un article seul (la piece, postOnlyProps), sans « acf ». */
-const FERMES_ARTICLE = Object.freeze({
-  ...FERMES_CONTENU,
-  categories: IDENTIFIANTS,
-  tags: IDENTIFIANTS,
-  sticky: CHOIX("true", "false"),
-  format: CHOIX("standard", "aside", "chat", "gallery", "link", "image", "quote", "status", "video", "audio"),
+  booleen: BOOLEEN,
+  id_pandadoc: ID_PANDADOC,
+  ids_pandadoc: IDS_PANDADOC,
+  courriel: COURRIEL,
+  role: ROLE,
+  telephone: TELEPHONE,
+  ordre: ORDRE,
 });
-/** Ceux d'une page seule (la piece, pageOnlyProps). */
-const FERMES_PAGE = Object.freeze({ ...FERMES_CONTENU, parent: IDENTIFIANT, menu_order: RANG });
-/** Le téléphone d'un contact PandaDoc ; son adresse e-mail, avec sa forme. */
-const FERMES_CONTACT = Object.freeze({ email: COURRIEL, phone: TELEPHONE });
+/** La forme nommée par un fichier, ou le refus à son lieu. */
+function formeNommee(f: FormeNommee, ...ou: Parameters<typeof lieu>): Forme {
+  if (typeof f !== "string") return CHOIX(...f.choix);
+  if (!Object.hasOwn(FORMES, f)) throw new ApplicationsInvalides(`${lieu(...ou)} : forme « ${f} » inconnue`);
+  return FORMES[f as keyof typeof FORMES];
+}
 
 /**
  * Les champs qui partent sans conversion, par outil (W11) : relevés dans les pieces (@activepieces/piece-wordpress 0.9.6,
  * contentProps, postOnlyProps, pageOnlyProps, buildContentBody ; @activepieces/piece-pandadoc 0.3.6, create_document_from_template,
  * send_document, send_document_reminder, create_contact, update_contact) et, pour WordPress, dans le schéma de son API REST,
  * qui relit chacun (« enum », « integer », « date-time », sanitize_title pour le slug). Chaque outil de la table y est. Ni
- * l'auteur d'un article, ni l'expéditeur d'un document (`sender_email`) : refusés.
+ * l'auteur d'un article, ni l'expéditeur d'un document (`sender_email`) : refusés. Écrits dans le fichier de leur application
+ * (S2a, atelier/gabarits/catalogue/_applications/<application>.json, « champs_fermes »), chacun par le nom de sa forme
+ * (FORMES).
+ *
+ * Un article et une page WordPress créés ont leurs champs communs (la piece, contentProps), hors des textes convertis : une
+ * création seulement, un brouillon ou un article en attente de relecture (« status »), jamais publié ni planifié par un appel
+ * (choix de Julien du 12.12.2026) ; ni un auteur choisi par le modèle. Aucune modification n'est offerte : sur un article
+ * déjà publié, elle mettrait le nouveau texte en ligne, quel que soit son statut. Un article seul (la piece, postOnlyProps)
+ * n'a pas « acf » ; une page seule a les siens (pageOnlyProps). Un contact PandaDoc : son téléphone, et son adresse e-mail
+ * avec sa forme. Une tâche Pipedrive (applications/sources/pipedrive/src/actions.ts) : sa date d'échéance seule ; son type
+ * est posé par l'action, et aucune heure ne part. Une personne créée : son adresse e-mail, à sa forme.
  */
-export const CHAMPS_FERMES: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, Forme>>>>>> = Object.freeze({
-  wordpress: Object.freeze({
-    create_blog_post: FERMES_ARTICLE,
-    create_site_page: FERMES_PAGE,
-  }),
-  pandadoc: Object.freeze({
-    create_document_from_template: Object.freeze({ template_id: ID_PANDADOC, folder_id: ID_PANDADOC, wait_until_ready: BOOLEEN }),
-    send_document: Object.freeze({ document_id: ID_PANDADOC, silent: BOOLEEN }),
-    send_document_reminder: Object.freeze({ document_id: ID_PANDADOC, recipient_ids: IDS_PANDADOC }),
-    create_contact: FERMES_CONTACT,
-    update_contact: Object.freeze({ ...FERMES_CONTACT, contact_id: ID_PANDADOC }),
-  }),
-  // Une tâche Pipedrive (applications/sources/pipedrive/src/actions.ts) : sa date d'échéance seule ; son type est posé par
-  // l'action, et aucune heure ne part. Une personne créée : son adresse e-mail, à sa forme.
-  pipedrive: Object.freeze({ create_activity: Object.freeze({ due_date: JOUR }), create_person: Object.freeze({ email: COURRIEL }) }),
-});
+export function tableChampsFermes(applications: readonly FichierApplication[]): Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, Forme>>>>>> {
+  return parApplication(applications, "champs_fermes", (o, app) =>
+    parOutil(o, (champs, outil) => Object.freeze(Object.fromEntries(Object.entries(champs).map(([c, f]) => [c, formeNommee(f, app, "champs_fermes", outil, c)])))),
+  );
+}
+export const CHAMPS_FERMES: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, Forme>>>>>> = tableChampsFermes(APPLICATIONS);
 
 /** Les champs fermés d'un outil, ou undefined s'il n'est pas fermé. */
 export function champsFermes(application: string, outil: string): Readonly<Record<string, Forme>> | undefined {
@@ -186,49 +190,31 @@ export function valeurFermee(application: string, outil: string, champ: string, 
   return !!f && Object.hasOwn(f, champ) && (v === null || v === "" || f[champ](v));
 }
 
-/** Les champs d'un titre, d'un article ou d'une page WordPress : le titre, le corps et l'extrait. */
-const CONTENU_WORDPRESS = Object.freeze({ title: "titre", content: "article", excerpt: "article" } as const);
-/** L'objet de l'e-mail qu'envoie PandaDoc, sur une ligne ; son message, qui garde les siennes. */
-const COURRIEL_PANDADOC = Object.freeze({ subject: "ligne", message: "texte" } as const);
-/** Les textes d'un contact PandaDoc (la piece : contactFields). */
-const CONTACT_PANDADOC = Object.freeze({
-  first_name: "texte", last_name: "texte", company: "texte", job_title: "texte", street_address: "texte", city: "texte", state: "texte", postal_code: "texte", country: "texte",
-} as const);
-
-export const ECRITURES_CONTROLEES: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, Conversion>>>>>> = Object.freeze({
-  wordpress: Object.freeze({
-    create_blog_post: CONTENU_WORDPRESS,
-    create_site_page: CONTENU_WORDPRESS,
-  }),
-  pandadoc: Object.freeze({
-    create_document_from_template: Object.freeze({ name: "ligne", recipients: "destinataires", fields: "donnees", tokens: "variables", metadata: "donnees", tags: "textes" } as const),
-    send_document: COURRIEL_PANDADOC,
-    send_document_reminder: COURRIEL_PANDADOC,
-    create_contact: CONTACT_PANDADOC,
-    update_contact: CONTACT_PANDADOC,
-  }),
-  // Le sujet d'une tâche Pipedrive, sur une ligne ; sa note, qui garde les siennes. Le prénom et le nom d'une personne créée,
-  // chacun sur une ligne.
-  pipedrive: Object.freeze({
-    create_activity: Object.freeze({ subject: "ligne", note: "texte" } as const),
-    create_person: Object.freeze({ first_name: "ligne", last_name: "ligne" } as const),
-  }),
-  // HubSpot, par le fournisseur de connexions : les mêmes textes, convertis par le sas seul. Le sujet d'une tâche sur une
-  // ligne, son corps ; le prénom et le nom d'un contact créé, chacun sur une ligne. Ses autres champs ne sont pas fermés.
-  hubspot: Object.freeze({
-    HUBSPOT_CREATE_TASK: Object.freeze({ hs_task_subject: "ligne", hs_task_body: "texte" } as const),
-    HUBSPOT_CREATE_CONTACT: Object.freeze({ firstname: "ligne", lastname: "ligne" } as const),
-  }),
-});
+/**
+ * Les écritures contrôlées de chaque application, écrites dans son fichier (S2a, « ecritures_controlees ») : par outil, chaque
+ * champ de texte et sa conversion (CONVERSIONS). Un titre, un article ou une page WordPress : le titre, le corps et l'extrait.
+ * L'objet de l'e-mail qu'envoie PandaDoc, sur une ligne ; son message, qui garde les siennes ; les textes d'un contact
+ * PandaDoc (la piece : contactFields). Le sujet d'une tâche Pipedrive, sur une ligne ; sa note, qui garde les siennes ; le
+ * prénom et le nom d'une personne créée, chacun sur une ligne. HubSpot, par le fournisseur de connexions : les mêmes textes,
+ * convertis par le sas seul ; le sujet d'une tâche sur une ligne, son corps ; le prénom et le nom d'un contact créé, chacun
+ * sur une ligne. Ses autres champs ne sont pas fermés.
+ */
+export function tableEcritures(applications: readonly FichierApplication[]): Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, Conversion>>>>>> {
+  return parApplication(applications, "ecritures_controlees", (o, app) =>
+    parOutil(o, (champs, outil) => {
+      for (const [c, v] of Object.entries(champs)) if (!CONVERSIONS.includes(v as Conversion)) throw new ApplicationsInvalides(`${lieu(app, "ecritures_controlees", outil, c)} : conversion « ${v} » inconnue`);
+      return champs as Readonly<Record<string, Conversion>>;
+    }),
+  );
+}
+export const ECRITURES_CONTROLEES: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, Conversion>>>>>> = tableEcritures(APPLICATIONS);
 
 /**
  * Les champs fermés qui portent un jour (JOUR) : un instant y devient, au sas, le jour qu'il est chez le titulaire
  * (jourDuTitulaire), avant toute proposition. La proposition montre ce jour, et c'est lui qui part : l'intégration ne lit
  * jamais une heure en UTC.
  */
-const JOURS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = Object.freeze({
-  pipedrive: Object.freeze({ create_activity: Object.freeze(["due_date"]) }),
-});
+const JOURS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = parApplication(APPLICATIONS, "jours", (o) => o);
 const jours = (application: string, outil: string): readonly string[] =>
   Object.hasOwn(JOURS, application) && Object.hasOwn(JOURS[application], outil) ? JOURS[application][outil] : [];
 
@@ -253,7 +239,7 @@ export function champsControles(application: string, outil: string): Readonly<Re
  * Les écritures qui modifient (W11) : un champ contrôlé laissé vide n'y change rien, l'intégration le dit (« Leave empty to
  * keep the current value ») ; sa description le dit aussi au modèle (descriptionControlee).
  */
-const MODIFICATIONS: Readonly<Record<string, readonly string[]>> = Object.freeze({ pandadoc: ["update_contact"] });
+const MODIFICATIONS: Readonly<Record<string, readonly string[]>> = parApplication(APPLICATIONS, "modifications", (l) => l);
 const modifie = (application: string, outil: string) => Object.hasOwn(MODIFICATIONS, application) && MODIFICATIONS[application].includes(outil);
 
 /**
@@ -261,10 +247,7 @@ const modifie = (application: string, outil: string) => Object.hasOwn(MODIFICATI
  * le nom d'une personne créée, tirés du mail d'un prospect (P1, décision de Julien du 13.12.2026), chacun en « ligne ». Une
  * liste fermée : ni un titre, ni un article, ni un message, ni le texte d'une autre application.
  */
-const LUS_CONTROLES: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = Object.freeze({
-  pipedrive: Object.freeze({ create_person: Object.freeze(["first_name", "last_name"]) }),
-  hubspot: Object.freeze({ HUBSPOT_CREATE_CONTACT: Object.freeze(["firstname", "lastname"]) }),
-});
+const LUS_CONTROLES: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = parApplication(APPLICATIONS, "lus_controles", (o) => o);
 /** Une valeur lue peut-elle remplir ce champ contrôlé (LUS_CONTROLES, converti en « ligne ») ? */
 export function luControlePermis(application: string, outil: string, champ: string): boolean {
   const l = Object.hasOwn(LUS_CONTROLES, application) && Object.hasOwn(LUS_CONTROLES[application], outil) ? LUS_CONTROLES[application][outil] : [];
@@ -283,14 +266,10 @@ const nomBlanc = (application: string, outil: string, champ: string, v: unknown)
  * de Pipedrive. Un champ contrôlé requis laissé vide (« » ou null) fait refuser l'appel (« vide ») ; un autre champ contrôlé
  * vide est retiré avant la conversion : la piece le laisserait de côté, et une modification n'y change rien. Un champ
  * contrôlé absent reste absent. Un champ fermé requis (la date d'échéance d'une tâche Pipedrive) fait refuser l'appel vide
- * comme absent : l'action échouerait après le « oui ».
+ * comme absent : l'action échouerait après le « oui ». Le sujet et la date d'échéance d'une tâche Pipedrive (`required` dans
+ * l'action).
  */
-const REQUIS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = Object.freeze({
-  wordpress: Object.freeze({ create_blog_post: ["title", "content"], create_site_page: ["title", "content"] }),
-  pandadoc: Object.freeze({ create_document_from_template: ["name", "recipients"] }),
-  // Le sujet et la date d'échéance d'une tâche Pipedrive (`required` dans l'action).
-  pipedrive: Object.freeze({ create_activity: ["subject", "due_date"] }),
-});
+const REQUIS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = parApplication(APPLICATIONS, "requis", (o) => o);
 const requisDe = (application: string, outil: string): readonly string[] =>
   Object.hasOwn(REQUIS, application) && Object.hasOwn(REQUIS[application], outil) ? REQUIS[application][outil] : [];
 const requis = (application: string, outil: string, champ: string) => requisDe(application, outil).includes(champ);
@@ -305,9 +284,7 @@ const fermeRequisAbsent = (application: string, outil: string, args: Record<stri
  * WordPress, un brouillon. Sans lui, WordPress ou une extension choisirait ; posé avant la proposition, la carte montre ce
  * qui part. Le Worker d'applications refuse un appel qui ne le porte pas (ecritureSure).
  */
-const POSES: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, unknown>>>>>> = Object.freeze({
-  wordpress: Object.freeze({ create_blog_post: Object.freeze({ status: "draft" }), create_site_page: Object.freeze({ status: "draft" }) }),
-});
+const POSES: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, unknown>>>>>> = parApplication(APPLICATIONS, "poses", (o) => o);
 const poses = (application: string, outil: string): Readonly<Record<string, unknown>> =>
   Object.hasOwn(POSES, application) && Object.hasOwn(POSES[application], outil) ? POSES[application][outil] : {};
 /** Un champ fermé absent, ou qui ne porte rien (null, « ») : la piece le laisse de côté. */
@@ -736,9 +713,7 @@ export function texteControle(application: string, outil: string, chemin: string
  * Les champs fermés d'une écriture de la table qui portent l'adresse d'un destinataire (W11) : l'adresse e-mail d'un contact
  * PandaDoc, créé ou modifié, à qui PandaDoc écrira.
  */
-const ADRESSES_DESTINATAIRES: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = Object.freeze({
-  pandadoc: Object.freeze({ create_contact: Object.freeze(["email"]), update_contact: Object.freeze(["email"]) }),
-});
+const ADRESSES_DESTINATAIRES: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = parApplication(APPLICATIONS, "adresses_destinataires", (o) => o);
 
 /**
  * Les adresses des destinataires d'une écriture de la table (W11), que le sas lit comme celles d'un e-mail
@@ -777,22 +752,8 @@ const REGLES: Readonly<Record<Conversion, string>> = {
   destinataires:
     "Each with an email and a role from the template, an optional phone and signing_order, optional first_name and last_name in plain text: no HTML tag, an address only if the user wrote it, copied exactly.",
 };
-/** Le sens d'un champ, quand son nom ne le dit pas. */
-const SENS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  wordpress: { title: "The title.", content: "The body.", excerpt: "The excerpt." },
-  pandadoc: {
-    name: "The document name.",
-    recipients: "People who receive the document.",
-    fields: 'Template field values, keyed by merge field name, for example {"client_name": "Jane Doe"}.',
-    tokens: 'Template variables, for example {"Client.Company": "Acme"}.',
-    metadata: "Key-value pairs stored on the document.",
-    tags: "Tags.",
-    subject: "The email subject.",
-    message: "The email message.",
-  },
-  pipedrive: { subject: "The task subject.", note: "A note on the task.", first_name: "The first name.", last_name: "The last name." },
-  hubspot: { hs_task_subject: "The task subject.", hs_task_body: "The task body.", firstname: "The first name.", lastname: "The last name." },
-};
+/** Le sens d'un champ, quand son nom ne le dit pas : écrit dans le fichier de son application (S2a, « sens »). */
+const SENS: Readonly<Record<string, Readonly<Record<string, string>>>> = parApplication(APPLICATIONS, "sens", (o) => o);
 
 /**
  * La description d'un champ contrôlé (W11), en anglais, 300 signes au plus : elle remplace celle de l'intégration, qui dirait
@@ -806,3 +767,54 @@ export function descriptionControlee(application: string, outil: string, champ: 
   const sens = Object.hasOwn(SENS, application) && Object.hasOwn(SENS[application], champ) ? SENS[application][champ] : "";
   return [sens, REGLES[champs[champ]], modifie(application, outil) ? "Leave empty to keep the current value." : ""].filter(Boolean).join(" ");
 }
+
+/**
+ * Les sections d'écriture d'un fichier d'application se tiennent (S2a) : chaque outil des champs fermés, des jours, des
+ * valeurs lues, des requis, des champs posés, des adresses et des modifications est une écriture contrôlée de la même
+ * application ; un jour est un champ fermé de forme « jour », une adresse un champ fermé de forme « courriel », un champ posé
+ * un champ fermé dont la forme accepte la valeur ; une valeur lue ne remplit qu'un champ contrôlé en « ligne », un requis est
+ * un champ contrôlé ou fermé de l'outil, et chaque sens décrit un champ contrôlé de l'application. Sinon le clone, le relais
+ * et le Worker d'applications ne démarrent pas.
+ */
+export function ecrituresValides(applications: readonly FichierApplication[]): void {
+  for (const f of applications) {
+    const app = f.application;
+    const ecr = f.ecritures_controlees ?? {};
+    const fermes = f.champs_fermes ?? {};
+    const refus = (section: string, motif: string, ...cles: string[]): never => {
+      throw new ApplicationsInvalides(`${lieu(app, section, ...cles)} : ${motif}`);
+    };
+    const outilVu = (section: string, outil: string) => {
+      if (!Object.hasOwn(ecr, outil)) refus(section, "outil sans écriture contrôlée", outil);
+    };
+    for (const o of Object.keys(fermes)) outilVu("champs_fermes", o);
+    for (const o of f.modifications ?? []) outilVu("modifications", o);
+    const forme = (section: string, outil: string, champ: string, attendue?: string) => {
+      const x = Object.hasOwn(fermes, outil) && Object.hasOwn(fermes[outil], champ) ? fermes[outil][champ] : undefined;
+      if (x === undefined || (attendue !== undefined && x !== attendue)) refus(section, attendue ? `champ fermé de forme « ${attendue} » attendu` : "champ fermé attendu", outil, champ);
+      return x!;
+    };
+    for (const [o, l] of Object.entries(f.jours ?? {})) {
+      outilVu("jours", o);
+      for (const c of l) forme("jours", o, c, "jour");
+    }
+    for (const [o, l] of Object.entries(f.adresses_destinataires ?? {})) {
+      outilVu("adresses_destinataires", o);
+      for (const c of l) forme("adresses_destinataires", o, c, "courriel");
+    }
+    for (const [o, p] of Object.entries(f.poses ?? {})) {
+      outilVu("poses", o);
+      for (const [c, v] of Object.entries(p)) if (!formeNommee(forme("poses", o, c), app, "poses", o, c)(v)) refus("poses", "valeur hors de sa forme", o, c);
+    }
+    for (const [o, l] of Object.entries(f.lus_controles ?? {})) {
+      outilVu("lus_controles", o);
+      for (const c of l) if (ecr[o][c] !== "ligne") refus("lus_controles", "champ contrôlé en « ligne » attendu", o, c);
+    }
+    for (const [o, l] of Object.entries(f.requis ?? {})) {
+      outilVu("requis", o);
+      for (const c of l) if (!Object.hasOwn(ecr[o], c) && !(Object.hasOwn(fermes, o) && Object.hasOwn(fermes[o], c))) refus("requis", "champ ni contrôlé ni fermé", o, c);
+    }
+    for (const c of Object.keys(f.sens ?? {})) if (!Object.values(ecr).some((champs) => Object.hasOwn(champs, c))) refus("sens", "champ contrôlé attendu", c);
+  }
+}
+ecrituresValides(APPLICATIONS);

@@ -6,6 +6,7 @@ import { adressesJumelles, adresseSure, applicationCle, cleValide, liaisonApplic
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
 import { ARGUMENTS_MAX } from "../../commun/ecritures";
 import { reponseBornee, valeurJson } from "./borne";
+import { controlerEmpreinte } from "./coupe";
 import { coupeReponseCle, couperReponse, textesLus } from "../../commun/coupes";
 import { contientSecretEnLigne } from "../../commun/secrets";
 
@@ -75,12 +76,13 @@ export async function verifierCle(env: EnvApplications, d: { application: string
   return adresse ? { valide, adresse } : { valide };
 }
 
-export async function appelerApplication(env: EnvApplications, d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown>; coupeReponse?: string }): Promise<ReponseTiers> {
+export async function appelerApplication(env: EnvApplications, d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown>; coupeReponse?: string; empreinteCoupe?: string }): Promise<ReponseTiers> {
   const { a, w } = workerDe(env, d.application);
   if (!NOM_ACTION.test(d.action) || !cleValide(a, d.cle) || !d.arguments || typeof d.arguments !== "object" || Array.isArray(d.arguments)) throw new Error("demande invalide");
   if (JSON.stringify(d.arguments).length > ARGUMENTS_MAX) throw new Error("demande invalide");
   // La coupe fermée de la réponse (lot N1 du plan 29) : une coupe d'application à clé, écrite pour exactement cette application
-  // et cette action, contrôlée avant tout appel.
+  // et cette action, contrôlée avant tout appel, après son empreinte (S2d, coupe.ts).
+  await controlerEmpreinte(d);
   if (d.coupeReponse !== undefined && !coupeReponseCle(d.coupeReponse, a.id, d.action)) throw new Error("demande invalide");
   let r: ReponseTiers;
   try {

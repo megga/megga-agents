@@ -9,13 +9,14 @@
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
-import { gesteDe, GestesInvalides, LITIGE, lireGeste, lireGestes, TEXTE_LIBRE_OUTIL, TEXTE_LIBRE_PAR_APPLICATION, UUID, uuidAvecTirets } from "../commun/gestes";
+import { FORMES_FERMEES, gesteDe, GestesInvalides, lireGeste, lireGestes, TEXTE_LIBRE_OUTIL, TEXTE_LIBRE_PAR_APPLICATION, uuidAvecTirets } from "../commun/gestes";
 import { definition, specialiste } from "../commun/specialistes";
 import { copieDuClone, litUneApplication, PARTAGES, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
+import { marqueDesLisants, verifierChacun } from "./invariants";
 
 type Json = Record<string, any>;
 
@@ -121,9 +122,10 @@ describe("la table de W6 : relue au chargement", () => {
       const x = g.get(n)!;
       expect(x.genre, n).toBe("lire");
       expect(Object.keys(x.entree.properties), n).toEqual([]);
-      // Odoo, ajouté aux factures en retard par le lot N1 (test/workflows-n1.test.ts).
-      expect(Object.keys(x.applications).filter((a) => !(n === "comptabilite__factures_en_retard" && a === "odoo")), n).toEqual([app]);
-      expect(x.applications[app].champs, n).toEqual({});
+      // L'application de W6 en tête ; une autre peut s'y ajouter, comme Odoo aux factures en retard au lot N1
+      // (test/workflows-n1.test.ts). S3 : chacune lit sans aucun champ de l'entrée.
+      expect(Object.keys(x.applications)[0], n).toBe(app);
+      for (const [a, c] of Object.entries(x.applications)) expect(c.champs, `${n}/${a}`).toEqual({});
       expect(x.applications[app].constantes, n).toEqual(constantes);
       expect(x.applications[app].version, n).toMatch(/^\d{8}_\d{2}$/);
     }
@@ -185,9 +187,9 @@ describe("la table de W6 : relue au chargement", () => {
   });
 
   it("la forme d'un litige : « du_ » ou « dp_ » puis 8 à 64 lettres ou chiffres, rien d'autre", () => {
-    for (const v of [LITIGE_TAPE, "du_12345678", `dp_${"a".repeat(64)}`]) expect(LITIGE.test(v), v).toBe(true);
+    for (const v of [LITIGE_TAPE, "du_12345678", `dp_${"a".repeat(64)}`]) expect(FORMES_FERMEES.litiges.test(v), v).toBe(true);
     for (const v of ["", "dp_1234567", `dp_${"a".repeat(65)}`, "ch_1QaZ2wSx3EdC", "DP_1QaZ2wSx3EdC", ` ${LITIGE_TAPE}`, `${LITIGE_TAPE}/close`, "dp_1QaZ2wSx-3EdC", "dp_../../x", "dp_1QaZ2wSx3EdＣ"])
-      expect(LITIGE.test(v), v).toBe(false);
+      expect(FORMES_FERMEES.litiges.test(v), v).toBe(false);
   });
 
   it("« litiges » : comme « uuids », sur le chemin d'une chaîne tapée du geste, et jamais les deux formes sur le même chemin", () => {
@@ -204,9 +206,9 @@ describe("la table de W6 : relue au chargement", () => {
   });
 
   it("la forme d'un UUID : 36 signes avec ses tirets, ou 32 chiffres hexadécimaux ; rendue avec ses tirets", () => {
-    for (const v of [UUID_EQUIPE, UUID_EQUIPE.toUpperCase(), UUID_EQUIPE.replaceAll("-", "")]) expect(UUID.test(v), v).toBe(true);
+    for (const v of [UUID_EQUIPE, UUID_EQUIPE.toUpperCase(), UUID_EQUIPE.replaceAll("-", "")]) expect(FORMES_FERMEES.uuids.test(v), v).toBe(true);
     for (const v of ["", "pas-un-uuid", `${UUID_EQUIPE}x`, ` ${UUID_EQUIPE}`, UUID_EQUIPE.slice(1), "0b5c3f7e-1d2a-4c6b-9e8f-1a2b3c4d5e6g", "0b5c3f7e1d2a-4c6b-9e8f-1a2b3c4d5e6f", "../../teams", "０b5c3f7e-1d2a-4c6b-9e8f-1a2b3c4d5e6f"])
-      expect(UUID.test(v), v).toBe(false);
+      expect(FORMES_FERMEES.uuids.test(v), v).toBe(false);
     expect(uuidAvecTirets(UUID_EQUIPE.replaceAll("-", ""))).toBe(UUID_EQUIPE);
     expect(uuidAvecTirets(UUID_EQUIPE)).toBe(UUID_EQUIPE);
   });
@@ -344,36 +346,34 @@ describe("les quatre workflows qui lisent une application en premier : lancés p
     expect(Object.keys(offres.parAgent).length).toBe(SEULS.reduce((n, x) => n + (partage(x).specialistes as string[]).length, 0));
   });
 
-  it("tout workflow livré qui lit une application porte la marque, et aucun autre : vingt-cinq depuis W10, chacun lit en premier", () => {
+  it("tout workflow livré qui lit une application porte la marque, et chacun lit en premier ; un workflow marqué lit d'abord une application, la boîte ou l'agenda du clone", () => {
     const lisants = [...WORKFLOWS.values()].filter((g) => litUneApplication(g));
-    for (const g of lisants) expect(g.metadata.parLeTitulaire, g.id).toBe(true);
-    // Trois exceptions depuis W14, au titulaire seul sans lire d'application d'abord : le rappel et le suivi des rendez-vous
-    // lisent l'agenda du clone (le suivi propose ensuite une tâche du CRM), les pièces manquantes la boîte du clone.
-    const sansLecture = [".rappel-rendez-vous", ".suivi-apres-rendez-vous", ".pieces-manquantes"];
-    for (const g of WORKFLOWS.values()) if (g.metadata.parLeTitulaire) expect(litUneApplication(g), g.id).toBe(!sansLecture.some((s) => g.id.endsWith(s)));
-    // Le premier outil de chacun : le geste qui lit.
-    for (const g of lisants) {
-      const premier = toutesLesEtapes(g).find((e) => e.type === "tool")!;
-      expect(gesteDe((premier as { toolId: string }).toolId)?.geste.genre, g.id).toBe("lire");
+    // S3 : la règle sur chaque workflow (test/invariants.ts, marqueDesLisants). Depuis W14, trois workflows au titulaire seul
+    // ne lisent pas d'application d'abord : le rappel et le suivi des rendez-vous lisent l'agenda du clone (le suivi propose
+    // ensuite une tâche du CRM), les pièces manquantes la boîte du clone.
+    expect(() => verifierChacun(WORKFLOWS.values(), "marque des lisants", marqueDesLisants)).not.toThrow();
+    for (const n of ["rappel-rendez-vous", "suivi-apres-rendez-vous", "pieces-manquantes"]) {
+      const g = [...WORKFLOWS.values()].find((y) => y.id.endsWith(`.${n}`))!;
+      expect([g.metadata.parLeTitulaire, litUneApplication(g)], n).toEqual([true, false]);
     }
     const noms = new Set(lisants.map((g) => g.id.slice(g.metadata.specialiste.length + 1)));
-    expect([...noms].sort()).toEqual(
-      [
-        ...SEULS, "synthese-demandes", "repondre-ticket", "relancer-prospect", "point-paiements", "point-mensuel", "revue-pipeline", "tableau-publicite-semaine", "tableau-visites-semaine", "resultats-campagnes", "point-avancement",
-        // W7.
-        "rapport-positions", "synthese-enquete",
-        // W8.
-        "candidatures-poste", "retour-commande", "point-ventes", "ruptures-stock",
-        // W9.
-        "alerte-budget-publicite", "trier-ticket", "commenter-ticket",
-        // W10.
-        "resume-pr", "resume-page",
-        // W13.
-        "rapport-table",
-        // W14.
-        "echeances-table", "ordre-du-jour", "retours-vers-backlog", "budget-reel",
-      ].sort(),
-    );
+    // Ceux d'avant S3, tous encore lisants ; un workflow nouveau qui lit une application tient la même règle.
+    for (const n of [
+      ...SEULS, "synthese-demandes", "repondre-ticket", "relancer-prospect", "point-paiements", "point-mensuel", "revue-pipeline", "tableau-publicite-semaine", "tableau-visites-semaine", "resultats-campagnes", "point-avancement",
+      // W7.
+      "rapport-positions", "synthese-enquete",
+      // W8.
+      "candidatures-poste", "retour-commande", "point-ventes", "ruptures-stock",
+      // W9.
+      "alerte-budget-publicite", "trier-ticket", "commenter-ticket",
+      // W10.
+      "resume-pr", "resume-page",
+      // W13.
+      "rapport-table",
+      // W14.
+      "echeances-table", "ordre-du-jour", "retours-vers-backlog", "budget-reel",
+    ])
+      expect(noms, n).toContain(n);
   });
 
   it("la marque se relit au chargement : vraie ou absente, rien d'autre", () => {

@@ -12,6 +12,7 @@ import { BORNE_SECRETS, LECTURE_MAX, trouveCle } from "../passerelle/src/classes
 import { reponseBornee, valeurJson } from "../relais/src/borne";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
+import { commeLInstance } from "./coupe-comme-instance";
 
 type Json = Record<string, any>;
 
@@ -534,13 +535,13 @@ describe("une réponse glissée en chaîne dans une autre", () => {
     rendues(ordinaires_);
   });
 
-  it("une valeur glissée plus profonde que PROFONDEUR_REPONSE compte comme un secret ; la valeur reçue lève toujours", () => {
+  it("une valeur glissée plus profonde que PROFONDEUR_REPONSE compte comme un secret ; un message aussi ; la réponse reçue au relais lève toujours", () => {
     const profonde = "[".repeat(PROFONDEUR_REPONSE + 8) + "]".repeat(PROFONDEUR_REPONSE + 8);
     const cas = [J({ a: profonde }), "Réponse : " + profonde];
     trouves(cas);
     videes(cas);
     expect(contientSecretLu({ a: profonde })).toBe(true);
-    expect(() => contientSecret(profonde)).toThrow("incertain : réponse trop profonde");
+    expect(contientSecret(profonde)).toBe(true);
     expect(() => reponseBornee(profonde, false)).toThrow("incertain : réponse trop profonde");
   });
 
@@ -566,7 +567,7 @@ describe("les trois voies du relais", () => {
   const relais = (titulaire: string, f: (r: Json) => Promise<unknown>) =>
     dans(titulaire, async (m) => f((m as unknown as VraiMagasin).env.RELAIS as unknown as Json).then((r) => r as Json, (e: Error) => ({ erreur: e.message }) as Json));
   /** Un appel d'outil par le fournisseur de connexions, au relais. */
-  const fournisseur = (titulaire: string, d: Json) => relais(titulaire, (r) => r.appelerComposio(d));
+  const fournisseur = (titulaire: string, d: Json) => relais(titulaire, async (r) => r.appelerComposio(await commeLInstance(d)));
   /** Brancher une application du faux fournisseur ; rend le compte et l'utilisateur opaque du branchement. */
   async function brancher(jeton: string, slug: string): Promise<{ compte: string; utilisateur: string }> {
     const r = await appel("/applications", jeton, { slug });

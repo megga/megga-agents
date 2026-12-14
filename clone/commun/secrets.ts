@@ -164,17 +164,24 @@ const PUCE = /^([^\S\n]*)\*(?=[^\S\n])/gm;
  * lectures du texte (lectures, relevé du 11.12.2026), lue de même : elles aussi ne font qu'ajouter. Un message en JSON est lu
  * aussi pour ce qu'il donne à lire, comme une réponse au relais (secretLu) : ses chaînes décodées, chacune sur sa ligne. Un
  * message en cellules entre guillemets (tableauCsv) qui ne se lit pas lui-même en JSON est lu de même, comme une liste de
- * listes.
+ * listes. Un message que la recherche ne peut pas lire jusqu'au bout (trop profond) compte comme un secret ; elle ne lève
+ * jamais.
  */
 export function contientSecret(brut: string): boolean {
-  const deja = new DejaLus();
-  if (chercher(brut, deja)) return true;
-  const relus = new Relus();
-  const json = jsonDans(brut);
-  if (json !== undefined && json !== RELUS_DEPASSE && secretLu(json.valeur, deja, relus, 0, json.tranche)) return true;
-  if (json !== undefined && json !== RELUS_DEPASSE && !json.tranche) return false;
-  const csv = tableauCsv(brut);
-  return csv !== undefined && secretLu(csv, deja, relus);
+  try {
+    const deja = new DejaLus();
+    if (chercher(brut, deja)) return true;
+    const relus = new Relus();
+    const json = jsonDans(brut);
+    // Un message en JSON plus profond que PROFONDEUR_REPONSE compte comme un secret, entier ou glissé dans un texte (secretLu).
+    if (json !== undefined && json !== RELUS_DEPASSE && secretLu(json.valeur, deja, relus, 0, true)) return true;
+    if (json !== undefined && json !== RELUS_DEPASSE && !json.tranche) return false;
+    const csv = tableauCsv(brut);
+    return csv !== undefined && secretLu(csv, deja, relus);
+  } catch {
+    // Un message illisible compte comme un secret : la recherche ne lève jamais, il n'est ni gardé ni relu.
+    return true;
+  }
 }
 
 /** Les signes qui séparent deux cellules (tableauCsv). */

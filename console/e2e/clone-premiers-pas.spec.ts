@@ -44,7 +44,7 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   await page.goto(`${APP}/clone/inscription`);
   await expect(page.getByRole("heading", { name: "Créer mon compte" })).toBeVisible();
   await page.getByLabel("E-mail").fill(COURRIEL);
-  await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();
@@ -144,16 +144,21 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
 
   await page.getByRole("button", { name: "Continuer" }).click();
 
-  // 4. Les outils : tout le catalogue, une recherche, des familles ; « Pour vous » part des corvées (les devis : QuickBooks).
+  // 4. Les outils : tout le catalogue, une recherche, des familles ; « Pour vous » part des corvées (les devis : QuickBooks) ;
+  // les quatre outils de la toile cochés d'avance.
   await expect(titre(page)).toHaveText(/Quels outils utilisez-vous/);
+  await expect(page.getByText(/^4\s+choisis$/)).toBeVisible();
+  for (const nom of ["Gmail", "Google Calendar", "Notion", "Stripe"]) await expect(page.getByRole("button", { name: nom, exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(barre(page)).toHaveAccessibleName("Question 4 sur 6");
   await expect(page.getByRole("radio", { name: "Pour vous" })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("button", { name: "QuickBooks" })).toBeVisible();
   await expect(page.getByPlaceholder(/Chercher parmi 1\u00a0739 intégrations/)).toBeVisible();
   await page.getByLabel("Chercher une intégration").fill("quick books");
   await expect(page.getByRole("button", { name: "QuickBooks", exact: true })).toBeVisible();
-  await page.getByLabel("Chercher une intégration").fill("notion");
-  await page.getByRole("button", { name: "Notion", exact: true }).click();
+  await page.getByLabel("Chercher une intégration").fill("gmail");
+  await page.getByRole("button", { name: "Gmail", exact: true }).click();
+  await page.getByLabel("Chercher une intégration").fill("google calendar");
+  await page.getByRole("button", { name: "Google Calendar", exact: true }).click();
   await page.getByLabel("Chercher une intégration").fill("zzzz introuvable");
   await expect(page.getByText("Aucune intégration à ce nom.")).toBeVisible();
   await page.getByRole("radio", { name: "Compta" }).click();
@@ -165,7 +170,6 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("button", { name: "QuickBooks", exact: true })).toBeFocused();
   await expect(page.getByRole("button", { name: "QuickBooks", exact: true })).toHaveAttribute("tabindex", "0");
-  await page.getByRole("button", { name: "Stripe", exact: true }).click();
   await expect(page.getByText(/^2\s+choisis$/)).toBeVisible();
   await capture(page, "premiers-pas-4");
   await page.getByRole("button", { name: "Continuer" }).click();
@@ -175,6 +179,9 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   await expect(page.getByRole("radio", { name: "Courts" })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("radio", { name: "Selon la personne" })).toHaveAttribute("aria-checked", "true");
   await page.getByRole("radio", { name: "Vous", exact: true }).click();
+  // L'exemple de la toile, écrit d'avance dans le champ.
+  await expect(page.getByLabel("Un message que vous avez envoyé")).toHaveValue("Bonjour Julie,\nAvec plaisir\u00A0! Je vous envoie le devis d'ici demain. Fin juin, c'est jouable.\nBelle journée,\nCamille");
+  await capture(page, "premiers-pas-5-exemple");
   await page.getByLabel("Un message que vous avez envoyé").fill("Bonjour Julie,\nAvec plaisir !\nCamille");
   await capture(page, "premiers-pas-5");
   await page.getByRole("button", { name: "Continuer" }).click();

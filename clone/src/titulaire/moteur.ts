@@ -16,7 +16,7 @@ import { controler, RAISONS } from "./coherence";
 import { hoteEcrit, liensInconnus } from "./bornes";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { adresseDuSite, aEnvoyer, BORNES_OUTILS, cellulesJointes, CHERCHER, chercherOutils, chercheur, choixDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, PROPOSER, proposeur, RefusTiers, ReponseRefusee, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
+import { adresseDuSite, aEnvoyer, BORNES_OUTILS, cellulesJointes, CHERCHER, chercherOutils, chercheur, choixDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, PROPOSER, proposeur, RefusTiers, ReponseRefusee, TablesChangees, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
 import { PROPRIETE_SEARCH_CONSOLE } from "../../commun/gestes";
 import { sansFournisseur } from "../../commun/fournisseur";
 import { neutraliserMegga } from "./neutraliser";
@@ -784,7 +784,7 @@ export async function executerOutil(
   filtrer?: (contenu: string, brut: string | undefined) => string,
   coupeReponse?: string,
   liensDuTitulaire?: readonly string[],
-): Promise<{ contenu: string; erreur?: boolean; lu?: boolean; action: ActionMenee }> {
+): Promise<{ contenu: string; erreur?: boolean; lu?: boolean; changees?: true; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
   if (!def) {
     // Un contenu lu qui pousse le modèle vers un outil qu'il n'a pas (écrire, envoyer) : une injection probable.
@@ -818,6 +818,8 @@ export async function executerOutil(
             : // Le message d'une erreur ne nomme jamais le fournisseur de connexions (sous-lot 26.1) : le modèle le redirait.
               `Failed: ${sansFournisseur((x as Error).message)}. Nothing was done.`,
           erreur: true,
+          // Le relais a refusé la coupe, sa table changée (S2d) : l'interprète d'un workflow en fait l'échec `gestes_changes`.
+          ...(x instanceof TablesChangees ? { changees: true as const } : {}),
           action: { outil: a.nom, decision: "refuser" as const, raison: "échec" },
         };
   // Une écriture restée sans réponse a pu se faire : elle est au journal, « incertaine », jamais passée sous silence. Un

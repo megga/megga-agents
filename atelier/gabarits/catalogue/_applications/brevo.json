@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "application": "brevo",
+  "coupes": {
+    "brevo_campagnes": {
+      "outil": "list_email_campaigns",
+      "cle": true,
+      "chemins": [
+        "count",
+        "campaigns[].name",
+        "campaigns[].subject",
+        "campaigns[].status",
+        "campaigns[].sentDate",
+        "campaigns[].statistics.globalStats.sent",
+        "campaigns[].statistics.globalStats.delivered",
+        "campaigns[].statistics.globalStats.uniqueViews",
+        "campaigns[].statistics.globalStats.viewed",
+        "campaigns[].statistics.globalStats.uniqueClicks",
+        "campaigns[].statistics.globalStats.clickers",
+        "campaigns[].statistics.globalStats.unsubscriptions",
+        "campaigns[].statistics.globalStats.hardBounces",
+        "campaigns[].statistics.globalStats.softBounces",
+        "campaigns[].statistics.globalStats.complaints"
+      ],
+      "plafond": 5,
+      "exiges": ["campaigns"]
+    }
+  },
+  "cle": {
+    "rang": 3,
+    "nom": "Brevo",
+    "famille": "a",
+    "genreCle": "SECRET_TEXT",
+    "champs": [
+      {
+        "nom": "secret_text",
+        "secret": true
+      }
+    ],
+    "sujet": "email and SMS campaigns, contacts, lists, transactional emails",
+    "logo": "brevo",
+    "hotes": [
+      "api.brevo.com"
+    ]
+  }
+}

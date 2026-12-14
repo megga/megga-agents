@@ -41,7 +41,9 @@ jobs:
       # Le service de fiche PDF (fiche/), que les essais du lot 7.3 appellent.
       - run: cd fiche && npm ci && npm test
       # Litestream, vérifié par son empreinte publiée (la même que socle/Dockerfile) : l'aller et retour réel de la recopie
-      # à travers la réserve (tests/test_amorce.py ; plan de la base chez Cloudflare, ADR-006).
+      # à travers la réserve (tests/test_amorce.py ; plan de la base chez Cloudflare, ADR-006), et l'atelier de bout en
+      # bout, né sur l'option B (tests/test_atelier_base.py::test_l_atelier_de_bout_en_bout) : sans ce binaire, l'un et
+      # l'autre sont sautés.
       - name: Litestream 0.5.18
         run: |
           curl -sSfL -o "$RUNNER_TEMP/litestream.tar.gz" https://github.com/benbjohnson/litestream/releases/download/v0.5.18/litestream-0.5.18-linux-x86_64.tar.gz

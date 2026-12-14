@@ -42,7 +42,7 @@ export type Trouvee =
 export interface Sources {
   catalogue: ServeurCatalogue[];
   /** Les applications à clé offertes à ce titulaire (vide si la voie lui est fermée). */
-  cles: ApplicationCle[];
+  cles: readonly ApplicationCle[];
   /** Les applications à bouton, ou null quand la voie est fermée à ce titulaire. */
   bouton: ApplicationBouton[] | null;
 }

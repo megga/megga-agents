@@ -107,11 +107,18 @@ const recu = (titulaire: string, de: string, sujet: string, corps: string) =>
       await m.c(de, "mails:de"), await m.c("titulaire@exemple.fr", "mails:a"), await m.c(sujet, "mails:sujet"), await m.c(corps, "mails:corps"), Date.now(),
     );
   });
-/** Un événement de l'agenda d'exemple, demain à la même heure qu'aujourd'hui (dans la fenêtre que le rappel lit). */
+/**
+ * Un événement de l'agenda d'exemple, demain à 09:00 dans le fuseau du titulaire, plus `decalage` ms. Le rappel lit demain de
+ * 00:00 à 00:00 dans ce fuseau (calculs « demain » et « instant ») : une heure fixe garde l'essai dans la fenêtre à toute heure.
+ */
 const demain = (titulaire: string, titre: string, decalage = 0) =>
   dans(titulaire, async (m) => {
-    const debut = new Date(Date.now() + 86_400_000 + decalage).toISOString();
-    const fin = new Date(Date.now() + 86_400_000 + decalage + 1_800_000).toISOString();
+    const { fuseau } = vrai(m).config();
+    const aujourdhui = new Intl.DateTimeFormat("en-CA", { timeZone: fuseau, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    const lendemain = new Date(Date.parse(`${aujourdhui}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    const neufHeures = workflows.instantLocal(lendemain, "09:00", fuseau)!;
+    const debut = new Date(neufHeures + decalage).toISOString();
+    const fin = new Date(neufHeures + decalage + 1_800_000).toISOString();
     m.sql("INSERT INTO evenements (titre_c, debut, fin, cree_le, externe) VALUES (?, ?, ?, 1, ?)", await m.c(titre, "evenements:titre"), debut, fin, `essai-${crypto.randomUUID()}`);
   });
 /** Brancher une application du faux fournisseur (test/workflows-w13.test.ts, brancher). */
@@ -699,7 +706,7 @@ describe("echeances-table", () => {
     // Sans nom, une seule branchée : le défaut posé au branchement.
     expect(await lancer(titulaire, ID, ENTREE)).toMatchObject({ etat: "en_pause" });
     expect((await executions()).map((x) => x.outil)).toEqual(["AIRTABLE_LIST_RECORDS"]);
-    // Une seconde application de la famille ne se branche pas chez le faux fournisseur, qui n'en connaît qu'une (OUTILS_W3) :
+    // Une seconde application de la famille ne se branche pas chez le faux fournisseur, qui n'en connaît qu'une (test/outils/) :
     // le défaut ne peut pas nommer une autre application, le choix entre deux n'est pas joué ici.
     expect((await appel("/applications", jeton, { slug: "googlesheets" })).statut).toBe(400);
     expect((await appel("/applications/defaut", jeton, { famille: "tableurs_bases", application: "googlesheets" }, "PUT")).statut).toBe(400);

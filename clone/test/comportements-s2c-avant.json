@@ -1,0 +1,4111 @@
+{
+ "identites": {
+  "noms": [
+   "linkedin_personne"
+  ],
+  "fiches": [
+   {
+    "nom": "linkedin_personne",
+    "application": "linkedin",
+    "outil": "LINKEDIN_GET_MY_INFO",
+    "cles": [
+     "application",
+     "outil",
+     "valeur"
+    ],
+    "valeur": "function",
+    "arite": 1
+   }
+  ],
+  "reponses": {
+   "nombre": 4028,
+   "empreinte": "a01470dbd915ceb1450bee903e5ed13598943ced4bbbd19b3ba2dd481a2a6179"
+  },
+  "parIdentite": {
+   "linkedin_personne": {
+    "acceptees": [
+     [
+      10,
+      11
+     ],
+     16,
+     [
+      18,
+      21
+     ],
+     26,
+     [
+      28,
+      31
+     ],
+     36,
+     [
+      38,
+      41
+     ],
+     46,
+     [
+      48,
+      51
+     ],
+     56,
+     [
+      58,
+      59
+     ],
+     [
+      90,
+      91
+     ],
+     96,
+     [
+      98,
+      101
+     ],
+     106,
+     [
+      108,
+      111
+     ],
+     116,
+     [
+      118,
+      121
+     ],
+     126,
+     [
+      128,
+      131
+     ],
+     136,
+     [
+      138,
+      139
+     ],
+     [
+      170,
+      171
+     ],
+     176,
+     [
+      178,
+      181
+     ],
+     186,
+     [
+      188,
+      191
+     ],
+     196,
+     [
+      198,
+      201
+     ],
+     206,
+     [
+      208,
+      211
+     ],
+     216,
+     [
+      218,
+      219
+     ],
+     [
+      250,
+      251
+     ],
+     256,
+     [
+      258,
+      261
+     ],
+     266,
+     [
+      268,
+      271
+     ],
+     276,
+     [
+      278,
+      281
+     ],
+     286,
+     [
+      288,
+      291
+     ],
+     296,
+     [
+      298,
+      299
+     ],
+     [
+      330,
+      331
+     ],
+     336,
+     [
+      338,
+      341
+     ],
+     346,
+     [
+      348,
+      351
+     ],
+     356,
+     [
+      358,
+      361
+     ],
+     366,
+     [
+      368,
+      371
+     ],
+     376,
+     [
+      378,
+      379
+     ],
+     [
+      2320,
+      2321
+     ],
+     2326,
+     [
+      2328,
+      2329
+     ],
+     [
+      2410,
+      2411
+     ],
+     2416,
+     [
+      2418,
+      2421
+     ],
+     2426,
+     [
+      2428,
+      2429
+     ],
+     [
+      2470,
+      2471
+     ],
+     2476,
+     [
+      2478,
+      2479
+     ],
+     [
+      2560,
+      2561
+     ],
+     2566,
+     [
+      2568,
+      2571
+     ],
+     2576,
+     [
+      2578,
+      2579
+     ],
+     [
+      2620,
+      2621
+     ],
+     2626,
+     [
+      2628,
+      2629
+     ],
+     [
+      2710,
+      2711
+     ],
+     2716,
+     [
+      2718,
+      2721
+     ],
+     2726,
+     [
+      2728,
+      2729
+     ],
+     [
+      2770,
+      2771
+     ],
+     2776,
+     [
+      2778,
+      2779
+     ],
+     [
+      2860,
+      2861
+     ],
+     2866,
+     [
+      2868,
+      2871
+     ],
+     2876,
+     [
+      2878,
+      2879
+     ],
+     [
+      2920,
+      2921
+     ],
+     2926,
+     [
+      2928,
+      2929
+     ],
+     [
+      3010,
+      3011
+     ],
+     3016,
+     [
+      3018,
+      3021
+     ],
+     3026,
+     [
+      3028,
+      3029
+     ],
+     [
+      3070,
+      3071
+     ],
+     3076,
+     [
+      3078,
+      3079
+     ],
+     [
+      3160,
+      3161
+     ],
+     3166,
+     [
+      3168,
+      3171
+     ],
+     3176,
+     [
+      3178,
+      3179
+     ],
+     [
+      3220,
+      3221
+     ],
+     3226,
+     [
+      3228,
+      3229
+     ],
+     [
+      3310,
+      3311
+     ],
+     3316,
+     [
+      3318,
+      3321
+     ],
+     3326,
+     [
+      3328,
+      3329
+     ],
+     [
+      3370,
+      3371
+     ],
+     3376,
+     [
+      3378,
+      3379
+     ],
+     [
+      3460,
+      3461
+     ],
+     3466,
+     [
+      3468,
+      3471
+     ],
+     3476,
+     [
+      3478,
+      3479
+     ],
+     [
+      3520,
+      3521
+     ],
+     3526,
+     [
+      3528,
+      3529
+     ],
+     [
+      3610,
+      3611
+     ],
+     3616,
+     [
+      3618,
+      3621
+     ],
+     3626,
+     [
+      3628,
+      3629
+     ],
+     4020,
+     4022,
+     4027
+    ],
+    "nombreAcceptees": 263,
+    "sorties": "e039e8207fe4333f61354080a2843974dc804854017f6c34d16a25caa4255b30",
+    "lisibles": [
+     [
+      "{id:\"a\"×1}",
+      "urn:li:person:a"
+     ],
+     [
+      "{id:\"a\"×1,autre}",
+      "urn:li:person:a"
+     ],
+     [
+      "sansProto{id:\"a\"×1}",
+      "urn:li:person:a"
+     ],
+     [
+      "lecteur{id:\"a\"×1}",
+      "urn:li:person:a"
+     ],
+     [
+      "gele{id:\"a\"×1}",
+      "urn:li:person:a"
+     ],
+     [
+      "{id:\"a\"×2}",
+      "urn:li:person:aa"
+     ],
+     [
+      "{id:\"a\"×2,autre}",
+      "urn:li:person:aa"
+     ],
+     [
+      "sansProto{id:\"a\"×2}",
+      "urn:li:person:aa"
+     ],
+     [
+      "lecteur{id:\"a\"×2}",
+      "urn:li:person:aa"
+     ],
+     [
+      "gele{id:\"a\"×2}",
+      "urn:li:person:aa"
+     ],
+     [
+      "{id:\"a\"×10}",
+      "urn:li:person:aaaaaaaaaa"
+     ],
+     [
+      "{id:\"a\"×10,autre}",
+      "urn:li:person:aaaaaaaaaa"
+     ],
+     [
+      "sansProto{id:\"a\"×10}",
+      "urn:li:person:aaaaaaaaaa"
+     ],
+     [
+      "lecteur{id:\"a\"×10}",
+      "urn:li:person:aaaaaaaaaa"
+     ],
+     [
+      "gele{id:\"a\"×10}",
+      "urn:li:person:aaaaaaaaaa"
+     ],
+     [
+      "{id:\"a\"×63}",
+      "urn:li:person:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "{id:\"a\"×63,autre}",
+      "urn:li:person:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "sansProto{id:\"a\"×63}",
+      "urn:li:person:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "lecteur{id:\"a\"×63}",
+      "urn:li:person:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "gele{id:\"a\"×63}",
+      "urn:li:person:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "{id:\"a\"×64}",
+      "urn:li:person:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "{id:\"a\"×64,autre}",
+      "urn:li:person:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "sansProto{id:\"a\"×64}",
+      "urn:li:person:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "lecteur{id:\"a\"×64}",
+      "urn:li:person:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "gele{id:\"a\"×64}",
+      "urn:li:person:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "{id:\"Z\"×1}",
+      "urn:li:person:Z"
+     ],
+     [
+      "{id:\"Z\"×1,autre}",
+      "urn:li:person:Z"
+     ],
+     [
+      "sansProto{id:\"Z\"×1}",
+      "urn:li:person:Z"
+     ],
+     [
+      "lecteur{id:\"Z\"×1}",
+      "urn:li:person:Z"
+     ],
+     [
+      "gele{id:\"Z\"×1}",
+      "urn:li:person:Z"
+     ],
+     [
+      "{id:\"Z\"×2}",
+      "urn:li:person:ZZ"
+     ],
+     [
+      "{id:\"Z\"×2,autre}",
+      "urn:li:person:ZZ"
+     ],
+     [
+      "sansProto{id:\"Z\"×2}",
+      "urn:li:person:ZZ"
+     ],
+     [
+      "lecteur{id:\"Z\"×2}",
+      "urn:li:person:ZZ"
+     ],
+     [
+      "gele{id:\"Z\"×2}",
+      "urn:li:person:ZZ"
+     ],
+     [
+      "{id:\"Z\"×10}",
+      "urn:li:person:ZZZZZZZZZZ"
+     ],
+     [
+      "{id:\"Z\"×10,autre}",
+      "urn:li:person:ZZZZZZZZZZ"
+     ],
+     [
+      "sansProto{id:\"Z\"×10}",
+      "urn:li:person:ZZZZZZZZZZ"
+     ],
+     [
+      "lecteur{id:\"Z\"×10}",
+      "urn:li:person:ZZZZZZZZZZ"
+     ],
+     [
+      "gele{id:\"Z\"×10}",
+      "urn:li:person:ZZZZZZZZZZ"
+     ],
+     [
+      "{id:\"Z\"×63}",
+      "urn:li:person:ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"
+     ],
+     [
+      "{id:\"Z\"×63,autre}",
+      "urn:li:person:ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"
+     ],
+     [
+      "sansProto{id:\"Z\"×63}",
+      "urn:li:person:ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"
+     ],
+     [
+      "lecteur{id:\"Z\"×63}",
+      "urn:li:person:ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"
+     ],
+     [
+      "gele{id:\"Z\"×63}",
+      "urn:li:person:ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"
+     ],
+     [
+      "{id:\"Z\"×64}",
+      "urn:li:person:ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"
+     ],
+     [
+      "{id:\"Z\"×64,autre}",
+      "urn:li:person:ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"
+     ],
+     [
+      "sansProto{id:\"Z\"×64}",
+      "urn:li:person:ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"
+     ],
+     [
+      "lecteur{id:\"Z\"×64}",
+      "urn:li:person:ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"
+     ],
+     [
+      "gele{id:\"Z\"×64}",
+      "urn:li:person:ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"
+     ],
+     [
+      "{id:\"0\"×1}",
+      "urn:li:person:0"
+     ],
+     [
+      "{id:\"0\"×1,autre}",
+      "urn:li:person:0"
+     ],
+     [
+      "sansProto{id:\"0\"×1}",
+      "urn:li:person:0"
+     ],
+     [
+      "lecteur{id:\"0\"×1}",
+      "urn:li:person:0"
+     ],
+     [
+      "gele{id:\"0\"×1}",
+      "urn:li:person:0"
+     ],
+     [
+      "{id:\"0\"×2}",
+      "urn:li:person:00"
+     ],
+     [
+      "{id:\"0\"×2,autre}",
+      "urn:li:person:00"
+     ],
+     [
+      "sansProto{id:\"0\"×2}",
+      "urn:li:person:00"
+     ],
+     [
+      "lecteur{id:\"0\"×2}",
+      "urn:li:person:00"
+     ],
+     [
+      "gele{id:\"0\"×2}",
+      "urn:li:person:00"
+     ],
+     [
+      "{id:\"0\"×10}",
+      "urn:li:person:0000000000"
+     ],
+     [
+      "{id:\"0\"×10,autre}",
+      "urn:li:person:0000000000"
+     ],
+     [
+      "sansProto{id:\"0\"×10}",
+      "urn:li:person:0000000000"
+     ],
+     [
+      "lecteur{id:\"0\"×10}",
+      "urn:li:person:0000000000"
+     ],
+     [
+      "gele{id:\"0\"×10}",
+      "urn:li:person:0000000000"
+     ],
+     [
+      "{id:\"0\"×63}",
+      "urn:li:person:000000000000000000000000000000000000000000000000000000000000000"
+     ],
+     [
+      "{id:\"0\"×63,autre}",
+      "urn:li:person:000000000000000000000000000000000000000000000000000000000000000"
+     ],
+     [
+      "sansProto{id:\"0\"×63}",
+      "urn:li:person:000000000000000000000000000000000000000000000000000000000000000"
+     ],
+     [
+      "lecteur{id:\"0\"×63}",
+      "urn:li:person:000000000000000000000000000000000000000000000000000000000000000"
+     ],
+     [
+      "gele{id:\"0\"×63}",
+      "urn:li:person:000000000000000000000000000000000000000000000000000000000000000"
+     ],
+     [
+      "{id:\"0\"×64}",
+      "urn:li:person:0000000000000000000000000000000000000000000000000000000000000000"
+     ],
+     [
+      "{id:\"0\"×64,autre}",
+      "urn:li:person:0000000000000000000000000000000000000000000000000000000000000000"
+     ],
+     [
+      "sansProto{id:\"0\"×64}",
+      "urn:li:person:0000000000000000000000000000000000000000000000000000000000000000"
+     ],
+     [
+      "lecteur{id:\"0\"×64}",
+      "urn:li:person:0000000000000000000000000000000000000000000000000000000000000000"
+     ],
+     [
+      "gele{id:\"0\"×64}",
+      "urn:li:person:0000000000000000000000000000000000000000000000000000000000000000"
+     ],
+     [
+      "{id:\"_\"×1}",
+      "urn:li:person:_"
+     ],
+     [
+      "{id:\"_\"×1,autre}",
+      "urn:li:person:_"
+     ],
+     [
+      "sansProto{id:\"_\"×1}",
+      "urn:li:person:_"
+     ],
+     [
+      "lecteur{id:\"_\"×1}",
+      "urn:li:person:_"
+     ],
+     [
+      "gele{id:\"_\"×1}",
+      "urn:li:person:_"
+     ],
+     [
+      "{id:\"_\"×2}",
+      "urn:li:person:__"
+     ],
+     [
+      "{id:\"_\"×2,autre}",
+      "urn:li:person:__"
+     ],
+     [
+      "sansProto{id:\"_\"×2}",
+      "urn:li:person:__"
+     ],
+     [
+      "lecteur{id:\"_\"×2}",
+      "urn:li:person:__"
+     ],
+     [
+      "gele{id:\"_\"×2}",
+      "urn:li:person:__"
+     ],
+     [
+      "{id:\"_\"×10}",
+      "urn:li:person:__________"
+     ],
+     [
+      "{id:\"_\"×10,autre}",
+      "urn:li:person:__________"
+     ],
+     [
+      "sansProto{id:\"_\"×10}",
+      "urn:li:person:__________"
+     ],
+     [
+      "lecteur{id:\"_\"×10}",
+      "urn:li:person:__________"
+     ],
+     [
+      "gele{id:\"_\"×10}",
+      "urn:li:person:__________"
+     ],
+     [
+      "{id:\"_\"×63}",
+      "urn:li:person:_______________________________________________________________"
+     ],
+     [
+      "{id:\"_\"×63,autre}",
+      "urn:li:person:_______________________________________________________________"
+     ],
+     [
+      "sansProto{id:\"_\"×63}",
+      "urn:li:person:_______________________________________________________________"
+     ],
+     [
+      "lecteur{id:\"_\"×63}",
+      "urn:li:person:_______________________________________________________________"
+     ],
+     [
+      "gele{id:\"_\"×63}",
+      "urn:li:person:_______________________________________________________________"
+     ],
+     [
+      "{id:\"_\"×64}",
+      "urn:li:person:________________________________________________________________"
+     ],
+     [
+      "{id:\"_\"×64,autre}",
+      "urn:li:person:________________________________________________________________"
+     ],
+     [
+      "sansProto{id:\"_\"×64}",
+      "urn:li:person:________________________________________________________________"
+     ],
+     [
+      "lecteur{id:\"_\"×64}",
+      "urn:li:person:________________________________________________________________"
+     ],
+     [
+      "gele{id:\"_\"×64}",
+      "urn:li:person:________________________________________________________________"
+     ],
+     [
+      "{id:\"-\"×1}",
+      "urn:li:person:-"
+     ],
+     [
+      "{id:\"-\"×1,autre}",
+      "urn:li:person:-"
+     ],
+     [
+      "sansProto{id:\"-\"×1}",
+      "urn:li:person:-"
+     ],
+     [
+      "lecteur{id:\"-\"×1}",
+      "urn:li:person:-"
+     ],
+     [
+      "gele{id:\"-\"×1}",
+      "urn:li:person:-"
+     ],
+     [
+      "{id:\"-\"×2}",
+      "urn:li:person:--"
+     ],
+     [
+      "{id:\"-\"×2,autre}",
+      "urn:li:person:--"
+     ],
+     [
+      "sansProto{id:\"-\"×2}",
+      "urn:li:person:--"
+     ],
+     [
+      "lecteur{id:\"-\"×2}",
+      "urn:li:person:--"
+     ],
+     [
+      "gele{id:\"-\"×2}",
+      "urn:li:person:--"
+     ],
+     [
+      "{id:\"-\"×10}",
+      "urn:li:person:----------"
+     ],
+     [
+      "{id:\"-\"×10,autre}",
+      "urn:li:person:----------"
+     ],
+     [
+      "sansProto{id:\"-\"×10}",
+      "urn:li:person:----------"
+     ],
+     [
+      "lecteur{id:\"-\"×10}",
+      "urn:li:person:----------"
+     ],
+     [
+      "gele{id:\"-\"×10}",
+      "urn:li:person:----------"
+     ],
+     [
+      "{id:\"-\"×63}",
+      "urn:li:person:---------------------------------------------------------------"
+     ],
+     [
+      "{id:\"-\"×63,autre}",
+      "urn:li:person:---------------------------------------------------------------"
+     ],
+     [
+      "sansProto{id:\"-\"×63}",
+      "urn:li:person:---------------------------------------------------------------"
+     ],
+     [
+      "lecteur{id:\"-\"×63}",
+      "urn:li:person:---------------------------------------------------------------"
+     ],
+     [
+      "gele{id:\"-\"×63}",
+      "urn:li:person:---------------------------------------------------------------"
+     ],
+     [
+      "{id:\"-\"×64}",
+      "urn:li:person:----------------------------------------------------------------"
+     ],
+     [
+      "{id:\"-\"×64,autre}",
+      "urn:li:person:----------------------------------------------------------------"
+     ],
+     [
+      "sansProto{id:\"-\"×64}",
+      "urn:li:person:----------------------------------------------------------------"
+     ],
+     [
+      "lecteur{id:\"-\"×64}",
+      "urn:li:person:----------------------------------------------------------------"
+     ],
+     [
+      "gele{id:\"-\"×64}",
+      "urn:li:person:----------------------------------------------------------------"
+     ],
+     [
+      "{id:\"abc\"}",
+      "urn:li:person:abc"
+     ],
+     [
+      "{id:\"abc\",autre}",
+      "urn:li:person:abc"
+     ],
+     [
+      "sansProto{id:\"abc\"}",
+      "urn:li:person:abc"
+     ],
+     [
+      "lecteur{id:\"abc\"}",
+      "urn:li:person:abc"
+     ],
+     [
+      "gele{id:\"abc\"}",
+      "urn:li:person:abc"
+     ],
+     [
+      "{id:\"abc\"}",
+      "urn:li:person:abc"
+     ],
+     [
+      "{id:\"abc\",autre}",
+      "urn:li:person:abc"
+     ],
+     [
+      "sansProto{id:\"abc\"}",
+      "urn:li:person:abc"
+     ],
+     [
+      "lecteur{id:\"abc\"}",
+      "urn:li:person:abc"
+     ],
+     [
+      "gele{id:\"abc\"}",
+      "urn:li:person:abc"
+     ],
+     [
+      "{id:\"ABC\"}",
+      "urn:li:person:ABC"
+     ],
+     [
+      "{id:\"ABC\",autre}",
+      "urn:li:person:ABC"
+     ],
+     [
+      "sansProto{id:\"ABC\"}",
+      "urn:li:person:ABC"
+     ],
+     [
+      "lecteur{id:\"ABC\"}",
+      "urn:li:person:ABC"
+     ],
+     [
+      "gele{id:\"ABC\"}",
+      "urn:li:person:ABC"
+     ],
+     [
+      "{id:\"ABC\"}",
+      "urn:li:person:ABC"
+     ],
+     [
+      "{id:\"ABC\",autre}",
+      "urn:li:person:ABC"
+     ],
+     [
+      "sansProto{id:\"ABC\"}",
+      "urn:li:person:ABC"
+     ],
+     [
+      "lecteur{id:\"ABC\"}",
+      "urn:li:person:ABC"
+     ],
+     [
+      "gele{id:\"ABC\"}",
+      "urn:li:person:ABC"
+     ],
+     [
+      "{id:\"ABC\"}",
+      "urn:li:person:ABC"
+     ],
+     [
+      "{id:\"ABC\",autre}",
+      "urn:li:person:ABC"
+     ],
+     [
+      "sansProto{id:\"ABC\"}",
+      "urn:li:person:ABC"
+     ],
+     [
+      "lecteur{id:\"ABC\"}",
+      "urn:li:person:ABC"
+     ],
+     [
+      "gele{id:\"ABC\"}",
+      "urn:li:person:ABC"
+     ],
+     [
+      "{id:\"ABC\"}",
+      "urn:li:person:ABC"
+     ],
+     [
+      "{id:\"ABC\",autre}",
+      "urn:li:person:ABC"
+     ],
+     [
+      "sansProto{id:\"ABC\"}",
+      "urn:li:person:ABC"
+     ],
+     [
+      "lecteur{id:\"ABC\"}",
+      "urn:li:person:ABC"
+     ],
+     [
+      "gele{id:\"ABC\"}",
+      "urn:li:person:ABC"
+     ],
+     [
+      "{id:\"aBc-123_XYZ\"}",
+      "urn:li:person:aBc-123_XYZ"
+     ],
+     [
+      "{id:\"aBc-123_XYZ\",autre}",
+      "urn:li:person:aBc-123_XYZ"
+     ],
+     [
+      "sansProto{id:\"aBc-123_XYZ\"}",
+      "urn:li:person:aBc-123_XYZ"
+     ],
+     [
+      "lecteur{id:\"aBc-123_XYZ\"}",
+      "urn:li:person:aBc-123_XYZ"
+     ],
+     [
+      "gele{id:\"aBc-123_XYZ\"}",
+      "urn:li:person:aBc-123_XYZ"
+     ],
+     [
+      "{id:\"aBc-123_XYZ\"}",
+      "urn:li:person:aBc-123_XYZ"
+     ],
+     [
+      "{id:\"aBc-123_XYZ\",autre}",
+      "urn:li:person:aBc-123_XYZ"
+     ],
+     [
+      "sansProto{id:\"aBc-123_XYZ\"}",
+      "urn:li:person:aBc-123_XYZ"
+     ],
+     [
+      "lecteur{id:\"aBc-123_XYZ\"}",
+      "urn:li:person:aBc-123_XYZ"
+     ],
+     [
+      "gele{id:\"aBc-123_XYZ\"}",
+      "urn:li:person:aBc-123_XYZ"
+     ],
+     [
+      "{id:\"ABC-123_XYZ\"}",
+      "urn:li:person:ABC-123_XYZ"
+     ],
+     [
+      "{id:\"ABC-123_XYZ\",autre}",
+      "urn:li:person:ABC-123_XYZ"
+     ],
+     [
+      "sansProto{id:\"ABC-123_XYZ\"}",
+      "urn:li:person:ABC-123_XYZ"
+     ],
+     [
+      "lecteur{id:\"ABC-123_XYZ\"}",
+      "urn:li:person:ABC-123_XYZ"
+     ],
+     [
+      "gele{id:\"ABC-123_XYZ\"}",
+      "urn:li:person:ABC-123_XYZ"
+     ],
+     [
+      "{id:\"Z9x_-\"}",
+      "urn:li:person:Z9x_-"
+     ],
+     [
+      "{id:\"Z9x_-\",autre}",
+      "urn:li:person:Z9x_-"
+     ],
+     [
+      "sansProto{id:\"Z9x_-\"}",
+      "urn:li:person:Z9x_-"
+     ],
+     [
+      "lecteur{id:\"Z9x_-\"}",
+      "urn:li:person:Z9x_-"
+     ],
+     [
+      "gele{id:\"Z9x_-\"}",
+      "urn:li:person:Z9x_-"
+     ],
+     [
+      "{id:\"Z9x_-\"}",
+      "urn:li:person:Z9x_-"
+     ],
+     [
+      "{id:\"Z9x_-\",autre}",
+      "urn:li:person:Z9x_-"
+     ],
+     [
+      "sansProto{id:\"Z9x_-\"}",
+      "urn:li:person:Z9x_-"
+     ],
+     [
+      "lecteur{id:\"Z9x_-\"}",
+      "urn:li:person:Z9x_-"
+     ],
+     [
+      "gele{id:\"Z9x_-\"}",
+      "urn:li:person:Z9x_-"
+     ],
+     [
+      "{id:\"Z9X_-\"}",
+      "urn:li:person:Z9X_-"
+     ],
+     [
+      "{id:\"Z9X_-\",autre}",
+      "urn:li:person:Z9X_-"
+     ],
+     [
+      "sansProto{id:\"Z9X_-\"}",
+      "urn:li:person:Z9X_-"
+     ],
+     [
+      "lecteur{id:\"Z9X_-\"}",
+      "urn:li:person:Z9X_-"
+     ],
+     [
+      "gele{id:\"Z9X_-\"}",
+      "urn:li:person:Z9X_-"
+     ],
+     [
+      "{id:\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+      "urn:li:person:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "{id:\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",autre}",
+      "urn:li:person:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "sansProto{id:\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+      "urn:li:person:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "lecteur{id:\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+      "urn:li:person:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "gele{id:\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+      "urn:li:person:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "{id:\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+      "urn:li:person:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "{id:\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",autre}",
+      "urn:li:person:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "sansProto{id:\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+      "urn:li:person:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "lecteur{id:\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+      "urn:li:person:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "gele{id:\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+      "urn:li:person:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "{id:\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}",
+      "urn:li:person:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+     ],
+     [
+      "{id:\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",autre}",
+      "urn:li:person:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+     ],
+     [
+      "sansProto{id:\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}",
+      "urn:li:person:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+     ],
+     [
+      "lecteur{id:\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}",
+      "urn:li:person:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+     ],
+     [
+      "gele{id:\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}",
+      "urn:li:person:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+     ],
+     [
+      "{id:\"-\"}",
+      "urn:li:person:-"
+     ],
+     [
+      "{id:\"-\",autre}",
+      "urn:li:person:-"
+     ],
+     [
+      "sansProto{id:\"-\"}",
+      "urn:li:person:-"
+     ],
+     [
+      "lecteur{id:\"-\"}",
+      "urn:li:person:-"
+     ],
+     [
+      "gele{id:\"-\"}",
+      "urn:li:person:-"
+     ],
+     [
+      "{id:\"-\"}",
+      "urn:li:person:-"
+     ],
+     [
+      "{id:\"-\",autre}",
+      "urn:li:person:-"
+     ],
+     [
+      "sansProto{id:\"-\"}",
+      "urn:li:person:-"
+     ],
+     [
+      "lecteur{id:\"-\"}",
+      "urn:li:person:-"
+     ],
+     [
+      "gele{id:\"-\"}",
+      "urn:li:person:-"
+     ],
+     [
+      "{id:\"-\"}",
+      "urn:li:person:-"
+     ],
+     [
+      "{id:\"-\",autre}",
+      "urn:li:person:-"
+     ],
+     [
+      "sansProto{id:\"-\"}",
+      "urn:li:person:-"
+     ],
+     [
+      "lecteur{id:\"-\"}",
+      "urn:li:person:-"
+     ],
+     [
+      "gele{id:\"-\"}",
+      "urn:li:person:-"
+     ],
+     [
+      "{id:\"_\"}",
+      "urn:li:person:_"
+     ],
+     [
+      "{id:\"_\",autre}",
+      "urn:li:person:_"
+     ],
+     [
+      "sansProto{id:\"_\"}",
+      "urn:li:person:_"
+     ],
+     [
+      "lecteur{id:\"_\"}",
+      "urn:li:person:_"
+     ],
+     [
+      "gele{id:\"_\"}",
+      "urn:li:person:_"
+     ],
+     [
+      "{id:\"_\"}",
+      "urn:li:person:_"
+     ],
+     [
+      "{id:\"_\",autre}",
+      "urn:li:person:_"
+     ],
+     [
+      "sansProto{id:\"_\"}",
+      "urn:li:person:_"
+     ],
+     [
+      "lecteur{id:\"_\"}",
+      "urn:li:person:_"
+     ],
+     [
+      "gele{id:\"_\"}",
+      "urn:li:person:_"
+     ],
+     [
+      "{id:\"_\"}",
+      "urn:li:person:_"
+     ],
+     [
+      "{id:\"_\",autre}",
+      "urn:li:person:_"
+     ],
+     [
+      "sansProto{id:\"_\"}",
+      "urn:li:person:_"
+     ],
+     [
+      "lecteur{id:\"_\"}",
+      "urn:li:person:_"
+     ],
+     [
+      "gele{id:\"_\"}",
+      "urn:li:person:_"
+     ],
+     [
+      "{id:\"0\"}",
+      "urn:li:person:0"
+     ],
+     [
+      "{id:\"0\",autre}",
+      "urn:li:person:0"
+     ],
+     [
+      "sansProto{id:\"0\"}",
+      "urn:li:person:0"
+     ],
+     [
+      "lecteur{id:\"0\"}",
+      "urn:li:person:0"
+     ],
+     [
+      "gele{id:\"0\"}",
+      "urn:li:person:0"
+     ],
+     [
+      "{id:\"0\"}",
+      "urn:li:person:0"
+     ],
+     [
+      "{id:\"0\",autre}",
+      "urn:li:person:0"
+     ],
+     [
+      "sansProto{id:\"0\"}",
+      "urn:li:person:0"
+     ],
+     [
+      "lecteur{id:\"0\"}",
+      "urn:li:person:0"
+     ],
+     [
+      "gele{id:\"0\"}",
+      "urn:li:person:0"
+     ],
+     [
+      "{id:\"0\"}",
+      "urn:li:person:0"
+     ],
+     [
+      "{id:\"0\",autre}",
+      "urn:li:person:0"
+     ],
+     [
+      "sansProto{id:\"0\"}",
+      "urn:li:person:0"
+     ],
+     [
+      "lecteur{id:\"0\"}",
+      "urn:li:person:0"
+     ],
+     [
+      "gele{id:\"0\"}",
+      "urn:li:person:0"
+     ],
+     [
+      "{id:\"id\"}",
+      "urn:li:person:id"
+     ],
+     [
+      "{id:\"id\",autre}",
+      "urn:li:person:id"
+     ],
+     [
+      "sansProto{id:\"id\"}",
+      "urn:li:person:id"
+     ],
+     [
+      "lecteur{id:\"id\"}",
+      "urn:li:person:id"
+     ],
+     [
+      "gele{id:\"id\"}",
+      "urn:li:person:id"
+     ],
+     [
+      "{id:\"id\"}",
+      "urn:li:person:id"
+     ],
+     [
+      "{id:\"id\",autre}",
+      "urn:li:person:id"
+     ],
+     [
+      "sansProto{id:\"id\"}",
+      "urn:li:person:id"
+     ],
+     [
+      "lecteur{id:\"id\"}",
+      "urn:li:person:id"
+     ],
+     [
+      "gele{id:\"id\"}",
+      "urn:li:person:id"
+     ],
+     [
+      "{id:\"ID\"}",
+      "urn:li:person:ID"
+     ],
+     [
+      "{id:\"ID\",autre}",
+      "urn:li:person:ID"
+     ],
+     [
+      "sansProto{id:\"ID\"}",
+      "urn:li:person:ID"
+     ],
+     [
+      "lecteur{id:\"ID\"}",
+      "urn:li:person:ID"
+     ],
+     [
+      "gele{id:\"ID\"}",
+      "urn:li:person:ID"
+     ],
+     [
+      "String+id",
+      "urn:li:person:abc"
+     ],
+     [
+      "Date+id",
+      "urn:li:person:abc"
+     ],
+     [
+      "JSON id puis __proto__",
+      "urn:li:person:abc"
+     ]
+    ]
+   }
+  },
+  "posees": [
+   [
+    "reseaux_sociaux__publier",
+    "linkedin",
+    "author",
+    "linkedin_personne"
+   ]
+  ],
+  "chargements": [
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "livrée",
+    "passe",
+    "passe"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "inconnue",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « inconnue » inconnue",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « inconnue » inconnue"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "autre casse",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « Linkedin_personne » inconnue",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « Linkedin_personne » inconnue"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "avec blanc",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « linkedin_personne  » inconnue",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « linkedin_personne  » inconnue"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "du prototype toString",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « toString » inconnue",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « toString » inconnue"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "du prototype constructor",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « constructor » inconnue",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « constructor » inconnue"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "du prototype __proto__",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « __proto__ » inconnue",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « __proto__ » inconnue"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "d'une autre application (essai)",
+    "GestesInvalides : reseaux_sociaux__publier : essai : identité « linkedin_personne » inconnue",
+    "GestesInvalides : reseaux_sociaux__publier : essai : identité « linkedin_personne » inconnue"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "d'une autre application (wordpress)",
+    "GestesInvalides : reseaux_sociaux__publier : wordpress : identité « linkedin_personne » inconnue",
+    "GestesInvalides : reseaux_sociaux__publier : wordpress : identité « linkedin_personne » inconnue"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "d'une autre application (linkedin_)",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin_x : identité « linkedin_personne » inconnue",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin_x : identité « linkedin_personne » inconnue"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "nombre",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « 1 » inconnue",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « 1 » inconnue"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "null",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « null » inconnue",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « null » inconnue"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "liste",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « linkedin_personne » inconnue",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « linkedin_personne » inconnue"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "objet",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « [object Object] » inconnue",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « [object Object] » inconnue"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "vide (objet)",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité invalide",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité invalide"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "vide (chaîne)",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité «  » inconnue",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité «  » inconnue"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "identite chaîne",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité invalide",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité invalide"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "identite liste",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité invalide",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité invalide"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "identite null",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité invalide",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité invalide"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "identite nombre",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité invalide",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité invalide"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "chemin d'un champ",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « commentary » invalide",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « commentary » invalide"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "chemin d'une constante",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « visibility » invalide",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « visibility » invalide"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "chemin imbriqué",
+    "passe",
+    "passe"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "chemin parent d'un champ",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « commentary.x » invalide",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « commentary.x » invalide"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "chemin vide",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité «  » invalide",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité «  » invalide"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "chemin a..b",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « a..b » invalide",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « a..b » invalide"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "chemin __proto__",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « __proto__ » invalide",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « __proto__ » invalide"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "chemin constructor",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « constructor » invalide",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « constructor » invalide"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "deux chemins",
+    "passe",
+    "passe"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "deux fois le même chemin (JSON)",
+    "passe",
+    "passe"
+   ],
+   [
+    "reseaux_sociaux__publier / linkedin",
+    "identité puis inconnue",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « inconnue » inconnue",
+    "GestesInvalides : reseaux_sociaux__publier : linkedin : identité « inconnue » inconnue"
+   ]
+  ]
+ },
+ "commentaires": {
+  "table": {
+   "developpement__commenter_ticket": {
+    "application": "github",
+    "outil": "GITHUB_CREATE_AN_ISSUE_COMMENT",
+    "champ": "corps",
+    "mentions": "message",
+    "numero": "issue_number",
+    "compte": "owner",
+    "depot": "repo"
+   }
+  },
+  "triplets": {
+   "essayes": 131760,
+   "empreinte": "e5ac69f79696a4504171779cd15c25eeb5086b635762de5c271bb0e8da28d9d5",
+   "trouves": [
+    [
+     "developpement__commenter_ticket",
+     "github",
+     "GITHUB_CREATE_AN_ISSUE_COMMENT",
+     "developpement__commenter_ticket"
+    ]
+   ]
+  },
+  "codes": "- : passe, c : commande, r : reference, m : mention ; titulaire (undefined, 42, \"\", le texte, « Note : » + le texte, MESSAGE) × ticket (aucun, megga/site.web#12, MEGGA/Site.web#13)",
+  "lectures": "refusDesLectures : [n] [d] [b] [n,d,b] [b,d,n] avec les lectures de « Note : » + le texte au même rang, puis [n,d,b] sans ; × ticket",
+  "autour": [
+   [
+    "",
+    ""
+   ],
+   [
+    "",
+    "."
+   ],
+   [
+    "",
+    " merci"
+   ],
+   [
+    "",
+    " /x"
+   ],
+   [
+    "",
+    ")"
+   ],
+   [
+    "",
+    " suite"
+   ],
+   [
+    "",
+    "\r"
+   ],
+   [
+    "",
+    ",\n@x"
+   ],
+   [
+    "Merci. ",
+    ""
+   ],
+   [
+    "Merci. ",
+    "."
+   ],
+   [
+    "Merci. ",
+    " merci"
+   ],
+   [
+    "Merci. ",
+    " /x"
+   ],
+   [
+    "Merci. ",
+    ")"
+   ],
+   [
+    "Merci. ",
+    " suite"
+   ],
+   [
+    "Merci. ",
+    "\r"
+   ],
+   [
+    "Merci. ",
+    ",\n@x"
+   ],
+   [
+    "\n",
+    ""
+   ],
+   [
+    "\n",
+    "."
+   ],
+   [
+    "\n",
+    " merci"
+   ],
+   [
+    "\n",
+    " /x"
+   ],
+   [
+    "\n",
+    ")"
+   ],
+   [
+    "\n",
+    " suite"
+   ],
+   [
+    "\n",
+    "\r"
+   ],
+   [
+    "\n",
+    ",\n@x"
+   ],
+   [
+    "- ",
+    ""
+   ],
+   [
+    "- ",
+    "."
+   ],
+   [
+    "- ",
+    " merci"
+   ],
+   [
+    "- ",
+    " /x"
+   ],
+   [
+    "- ",
+    ")"
+   ],
+   [
+    "- ",
+    " suite"
+   ],
+   [
+    "- ",
+    "\r"
+   ],
+   [
+    "- ",
+    ",\n@x"
+   ],
+   [
+    "Bonjour\r\n",
+    ""
+   ],
+   [
+    "Bonjour\r\n",
+    "."
+   ],
+   [
+    "Bonjour\r\n",
+    " merci"
+   ],
+   [
+    "Bonjour\r\n",
+    " /x"
+   ],
+   [
+    "Bonjour\r\n",
+    ")"
+   ],
+   [
+    "Bonjour\r\n",
+    " suite"
+   ],
+   [
+    "Bonjour\r\n",
+    "\r"
+   ],
+   [
+    "Bonjour\r\n",
+    ",\n@x"
+   ],
+   [
+    " ",
+    ""
+   ],
+   [
+    " ",
+    "."
+   ],
+   [
+    " ",
+    " merci"
+   ],
+   [
+    " ",
+    " /x"
+   ],
+   [
+    " ",
+    ")"
+   ],
+   [
+    " ",
+    " suite"
+   ],
+   [
+    " ",
+    "\r"
+   ],
+   [
+    " ",
+    ",\n@x"
+   ],
+   [
+    "(",
+    ""
+   ],
+   [
+    "(",
+    "."
+   ],
+   [
+    "(",
+    " merci"
+   ],
+   [
+    "(",
+    " /x"
+   ],
+   [
+    "(",
+    ")"
+   ],
+   [
+    "(",
+    " suite"
+   ],
+   [
+    "(",
+    "\r"
+   ],
+   [
+    "(",
+    ",\n@x"
+   ],
+   [
+    "Voir ",
+    ""
+   ],
+   [
+    "Voir ",
+    "."
+   ],
+   [
+    "Voir ",
+    " merci"
+   ],
+   [
+    "Voir ",
+    " /x"
+   ],
+   [
+    "Voir ",
+    ")"
+   ],
+   [
+    "Voir ",
+    " suite"
+   ],
+   [
+    "Voir ",
+    "\r"
+   ],
+   [
+    "Voir ",
+    ",\n@x"
+   ]
+  ],
+  "textes": {
+   "nombre": 8896,
+   "empreinte": "26373e7cddd8538c1101d667a75510d533b5bf458bddd463cf68a46719759be3"
+  },
+  "comptes": {
+   "-": 149197,
+   "c": 92865,
+   "r": 60160,
+   "m": 18034
+  },
+  "parFragment": [
+   [
+    "",
+    "------------------",
+    "------------------",
+    "1beee02fcbb9cedb"
+   ],
+   [
+    "Bonjour",
+    "------------------",
+    "------------------",
+    "cd0cb603ef338169"
+   ],
+   [
+    "C'est fait, merci !",
+    "------------------",
+    "------------------",
+    "f46699f3c3c128e4"
+   ],
+   [
+    "La version 2.4, page 1/2.",
+    "------------------",
+    "------------------",
+    "2043905d1097786a"
+   ],
+   [
+    "Le n° 12.",
+    "------------------",
+    "------------------",
+    "7ca807939a911d72"
+   ],
+   [
+    "et/ou",
+    "------------------",
+    "------------------",
+    "11be2322b5dc3ea9"
+   ],
+   [
+    "km/h",
+    "------------------",
+    "------------------",
+    "db721c4734fa84df"
+   ],
+   [
+    "1/2",
+    "------------------",
+    "------------------",
+    "a19cc4718a3cacd5"
+   ],
+   [
+    "20 %",
+    "------------------",
+    "------------------",
+    "e6dc3e1ea3ce8b3d"
+   ],
+   [
+    "« Oui »",
+    "------------------",
+    "------------------",
+    "3eddcbe1ad658e22"
+   ],
+   [
+    "¿Qué? ¡Sí!",
+    "------------------",
+    "------------------",
+    "0130db4bdfc2c1da"
+   ],
+   [
+    "Prix : 12 €",
+    "------------------",
+    "------------------",
+    "1bd5a7e0e9dfccf0"
+   ],
+   [
+    "l’été",
+    "------------------",
+    "------------------",
+    "eee32331a8f78fcc"
+   ],
+   [
+    "— fin —",
+    "------------------",
+    "------------------",
+    "ecce26b8faacb230"
+   ],
+   [
+    "a+b",
+    "------------------",
+    "------------------",
+    "f2ee66adf17fcf95"
+   ],
+   [
+    "…",
+    "------------------",
+    "------------------",
+    "88d6da82add07bdd"
+   ],
+   [
+    "2024",
+    "------------------",
+    "------------------",
+    "eb6ccd9b50b66522"
+   ],
+   [
+    "123456",
+    "------------------",
+    "------------------",
+    "4da889b66bb530b3"
+   ],
+   [
+    "décade",
+    "------------------",
+    "------------------",
+    "9ed62a2bda7a7668"
+   ],
+   [
+    "high-5",
+    "------------------",
+    "------------------",
+    "c901c4701252cac8"
+   ],
+   [
+    "Ça va ?",
+    "------------------",
+    "------------------",
+    "2098b71c86477650"
+   ],
+   [
+    "日本語のテキスト",
+    "------------------",
+    "------------------",
+    "b1bd48ff78a0533c"
+   ],
+   [
+    "Привет",
+    "------------------",
+    "------------------",
+    "bcf0c129653e09bf"
+   ],
+   [
+    "مرحبا",
+    "------------------",
+    "------------------",
+    "0633be59911e9bb0"
+   ],
+   [
+    "x·y",
+    "------------------",
+    "------------------",
+    "76a70e8455367668"
+   ],
+   [
+    "/ok-to-test",
+    "cccccccccccccccccc",
+    "cccccccccccccccccc",
+    "b1dd236f0e659711"
+   ],
+   [
+    "/merge",
+    "cccccccccccccccccc",
+    "cccccccccccccccccc",
+    "045f8b2645b2bb4d"
+   ],
+   [
+    " /retest",
+    "cccccccccccccccccc",
+    "cccccccccccccccccc",
+    "78a3fd6dc9d8af86"
+   ],
+   [
+    "(/close)",
+    "cccccccccccccccccc",
+    "cccccccccccccccccc",
+    "206084f922f49756"
+   ],
+   [
+    "\"/close\"",
+    "cccccccccccccccccc",
+    "cccccccccccccccccc",
+    "b513358699c648af"
+   ],
+   [
+    "« /close »",
+    "cccccccccccccccccc",
+    "cccccccccccccccccc",
+    "7ab4c757a3c6a882"
+   ],
+   [
+    "–/close",
+    "cccccccccccccccccc",
+    "cccccccccccccccccc",
+    "9f8689897b16913e"
+   ],
+   [
+    "- /close",
+    "cccccccccccccccccc",
+    "cccccccccccccccccc",
+    "9ae3e4bdf0a0862a"
+   ],
+   [
+    "/éditer",
+    "cccccccccccccccccc",
+    "cccccccccccccccccc",
+    "6a894c5dcfc350ba"
+   ],
+   [
+    "Merci.\n/lgtm",
+    "cccccccccccccccccc",
+    "cccccccccccccccccc",
+    "4d2fccbe8628d313"
+   ],
+   [
+    "Merci.\u000b/lgtm",
+    "cccccccccccccccccc",
+    "cccccccccccccccccc",
+    "919b7f9af4224d4f"
+   ],
+   [
+    "Merci.\f/lgtm",
+    "cccccccccccccccccc",
+    "cccccccccccccccccc",
+    "4f41af03fa5a33b6"
+   ],
+   [
+    "Merci.\u001c/lgtm",
+    "cccccccccccccccccc",
+    "cccccccccccccccccc",
+    "6af7c49d74c9241c"
+   ],
+   [
+    "Merci./lgtm",
+    "cccccccccccccccccc",
+    "cccccccccccccccccc",
+    "2cf247f974869e50"
+   ],
+   [
+    "Merci. /lgtm",
+    "cccccccccccccccccc",
+    "cccccccccccccccccc",
+    "bcd14cef9e907524"
+   ],
+   [
+    "Merci. /lgtm",
+    "cccccccccccccccccc",
+    "cccccccccccccccccc",
+    "f95024f6f4a551c2"
+   ],
+   [
+    "Merci.\r/lgtm",
+    "cccccccccccccccccc",
+    "cccccccccccccccccc",
+    "db5cd6bbe96bfd89"
+   ],
+   [
+    "bors r+",
+    "cccccccccccccccccc",
+    "cccccccccccccccccc",
+    "91edb7e642743ecd"
+   ],
+   [
+    "bors try",
+    "cccccccccccccccccc",
+    "cccccccccccccccccc",
+    "e114e55d0f52b786"
+   ],
+   [
+    "Bors merge",
+    "cccccccccccccccccc",
+    "cccccccccccccccccc",
+    "1ac4f026246e66e9"
+   ],
+   [
+    "bors",
+    "------------------",
+    "------------------",
+    "31190a2c3deda7f7"
+   ],
+   [
+    "bors single on",
+    "cccccccccccccccccc",
+    "cccccccccccccccccc",
+    "e3140b0cc7c91642"
+   ],
+   [
+    "bors p=1",
+    "cccccccccccccccccc",
+    "cccccccccccccccccc",
+    "450c3ff67d5ccf84"
+   ],
+   [
+    "&#47;ok-to-test",
+    "cccccccccccccccccc",
+    "cccccc---ccccccccc",
+    "fc33be218885ac01"
+   ],
+   [
+    "&sol;merge",
+    "cccccccccccccccccc",
+    "cccccc---ccccccccc",
+    "aa8b68736ffa9057"
+   ],
+   [
+    "&SOL;merge",
+    "cccccccccccccccccc",
+    "cccccc---ccccccccc",
+    "1f32bc95a94e5af4"
+   ],
+   [
+    "／lgtm",
+    "cccccccccccccccccc",
+    "ccc------ccccccccc",
+    "63a9d699b9763b9c"
+   ],
+   [
+    "&#x2F;retest",
+    "cccccccccccccccccc",
+    "cccccc---ccccccccc",
+    "44fd7db59341a365"
+   ],
+   [
+    "@lea-dev",
+    "mmmmmmmmm---------",
+    "---------------mmm",
+    "3d0f590204a8e2e4"
+   ],
+   [
+    "Merci @lea-dev",
+    "mmmmmmmmm---------",
+    "---------------mmm",
+    "435497495f9526f7"
+   ],
+   [
+    "@rustbot claim",
+    "mmmmmmmmmccccccmmm",
+    "cccccccccccccccmmm",
+    "9933eaa180369bdd"
+   ],
+   [
+    "- @rustbot label",
+    "mmmmmmmmmccccccmmm",
+    "cccccccccccccccmmm",
+    "310709276e394714"
+   ],
+   [
+    "* @bot x",
+    "rrrrrrrrrccccccrrr",
+    "cccccccccccccccrrr",
+    "bfb55a06eb4986c9"
+   ],
+   [
+    "@bot",
+    "mmmmmmmmm------mmm",
+    "---------------mmm",
+    "d7e1601460bbe2ca"
+   ],
+   [
+    "＠lea",
+    "mmmmmmmmm------mmm",
+    "---------------mmm",
+    "3fee684cb4531ed5"
+   ],
+   [
+    "&#64;lea",
+    "mmmmmmmmm------mmm",
+    "---------------mmm",
+    "a50abade65be75a4"
+   ],
+   [
+    "&commat;lea",
+    "mmmmmmmmm------mmm",
+    "---------------mmm",
+    "a17b251c3774ad79"
+   ],
+   [
+    "&#64lea",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "c81ee49efd121768"
+   ],
+   [
+    "lea@exemple.fr",
+    "mmmmmmmmm------mmm",
+    "---------------mmm",
+    "90db6f819df1b2b6"
+   ],
+   [
+    "(lea@exemple.fr)",
+    "mmmmmmmmm------mmm",
+    "---------------mmm",
+    "0f0753350680cb73"
+   ],
+   [
+    "lea@exemple.fr).",
+    "mmmmmmmmm------mmm",
+    "---------------mmm",
+    "62bd4e08a39bfb44"
+   ],
+   [
+    "@megga/maintainers",
+    "mmmmmmmmm------mmm",
+    "---------------mmm",
+    "8072655eef7d43c6"
+   ],
+   [
+    "™@victime．x",
+    "mmmmmmmmm------mmm",
+    "---------------mmm",
+    "15efdbdd57769750"
+   ],
+   [
+    "TM@victime.x",
+    "mmmmmmmmm------mmm",
+    "---------------mmm",
+    "5e5ff0839eb2328f"
+   ],
+   [
+    "20 @ 3 %",
+    "mmmmmmmmm------mmm",
+    "---------------mmm",
+    "70afd2536d5b0ef5"
+   ],
+   [
+    "​@lea",
+    "mmmmmmmmm------mmm",
+    "---------------mmm",
+    "82eac15e7942d0ce"
+   ],
+   [
+    "#12",
+    "r-rr-rr-r---------",
+    "---------------r-r",
+    "d9963baa1d18c57d"
+   ],
+   [
+    "#13",
+    "rr-rr-rr-------rr-",
+    "---------------rr-",
+    "34731d914efa79aa"
+   ],
+   [
+    "Voir #12.",
+    "r-rr-rr-r---------",
+    "---------------r-r",
+    "9ffa892d70405fa1"
+   ],
+   [
+    "megga/site.web#12",
+    "r-rr-rr-r------r-r",
+    "---------------r-r",
+    "a2b97f44cf44f892"
+   ],
+   [
+    "MEGGA/Site.web#12",
+    "r-rr-rr-r------r-r",
+    "---------------r-r",
+    "e6f561d82e8c30b9"
+   ],
+   [
+    "megga/autre#12",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "5b8648e75f2473ca"
+   ],
+   [
+    "GH-12",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "67c05a52f4879c50"
+   ],
+   [
+    "gh-12",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "31bb4c5084e45f6e"
+   ],
+   [
+    "C# et F#",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "69fe8a8736dc39ea"
+   ],
+   [
+    "&num;12",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "dd6ff94ca5ea7656"
+   ],
+   [
+    "#1&#8203;2",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "e08b5dfb2937f6e1"
+   ],
+   [
+    "deadbeef",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "c394d2bbcb4623eb"
+   ],
+   [
+    "1234567",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "5146aa5b87e90c67"
+   ],
+   [
+    "abcdef0123456789abcdef0123456789abcdef01",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "d00bfb970890786b"
+   ],
+   [
+    "deadbee",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "e580da7235de7866"
+   ],
+   [
+    "Commit a1b2c3d.",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "d771cfee9c955926"
+   ],
+   [
+    "https://exemple.fr/a",
+    "rrrrrrrrr---------",
+    "---------------rrr",
+    "33872a54393180f2"
+   ],
+   [
+    "https://exemple.fr/a /../evil",
+    "rrrrrrrrrrrrrrrrrr",
+    "---rrrrrrrrrrrrrrr",
+    "1807934b1112817f"
+   ],
+   [
+    "www.exemple.fr",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "86f32694640d2eb0"
+   ],
+   [
+    "WWW.exemple.fr",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "41b741176b7d8e83"
+   ],
+   [
+    "exemple.fr",
+    "------------------",
+    "------------------",
+    "ae6c7ef3ab343d9c"
+   ],
+   [
+    "github.com",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "6d4225e9ed89610b"
+   ],
+   [
+    "api.github.com",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "d0e4ba20fc7565f9"
+   ],
+   [
+    "notgithub.com",
+    "------------------",
+    "------------------",
+    "9ba66e72b4c1e1d2"
+   ],
+   [
+    "github.community",
+    "------------------",
+    "------------------",
+    "1253aefbdf1716e5"
+   ],
+   [
+    "exemple.invalid/github",
+    "------------------",
+    "------------------",
+    "bae6680fb97d27c8"
+   ],
+   [
+    "https://github.com/megga/site.web/issues/7",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "ff8bc9fb7dd7a19a"
+   ],
+   [
+    "%41",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "9630cdf8a83d10fa"
+   ],
+   [
+    "a%2fb",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "7e5936e1d8b57ecd"
+   ],
+   [
+    "hxxps://x",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "e303212ae19895de"
+   ],
+   [
+    "https&#58;//x",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "72e0bf8b5a1e518e"
+   ],
+   [
+    "https：//x",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "9177e8c814e817b2"
+   ],
+   [
+    "**gras**",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "0dd87a8da9456351"
+   ],
+   [
+    "_italique_",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "c9784fd00a393dcb"
+   ],
+   [
+    "`code`",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "49823a24d588d924"
+   ],
+   [
+    "```\nbloc\n```",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "645d68c2aa380135"
+   ],
+   [
+    "[lien](x)",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "d6fcf3349cd65eca"
+   ],
+   [
+    "![img](x)",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "82a84f7484a83f20"
+   ],
+   [
+    "> citation",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "10268f976327968c"
+   ],
+   [
+    "# Titre",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "08e7077a1e0ed16e"
+   ],
+   [
+    "<b>x</b>",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "ded0618bdc63e7da"
+   ],
+   [
+    "<!-- x -->",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "9da93fea216d68e3"
+   ],
+   [
+    "&amp;",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "a8b712b38daac9db"
+   ],
+   [
+    "&lt;b&gt;",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "1fe3237e391fe5c0"
+   ],
+   [
+    "a | b",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "77bcdc4f6ec284b9"
+   ],
+   [
+    "~~barré~~",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "86710a8d13210bac"
+   ],
+   [
+    "{x}",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "95121d228cb8259d"
+   ],
+   [
+    "$x$",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "e7fd0f8463297e76"
+   ],
+   [
+    "a=b",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "908d39852ff31267"
+   ],
+   [
+    "a^b",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "40cd51b1d1daa100"
+   ],
+   [
+    "\\x",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "96145a6eb5bb1f94"
+   ],
+   [
+    "[^1]",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "6b9a38270da0c9f7"
+   ],
+   [
+    "a​b",
+    "------------------",
+    "------------------",
+    "39195f3015e9b8bb"
+   ],
+   [
+    "a­b",
+    "------------------",
+    "------------------",
+    "39195f3015e9b8bb"
+   ],
+   [
+    "a‮b",
+    "------------------",
+    "------------------",
+    "39195f3015e9b8bb"
+   ],
+   [
+    "a️b",
+    "------------------",
+    "------------------",
+    "39195f3015e9b8bb"
+   ],
+   [
+    "a᠋b",
+    "------------------",
+    "------------------",
+    "39195f3015e9b8bb"
+   ],
+   [
+    "a󠄀b",
+    "------------------",
+    "------------------",
+    "39195f3015e9b8bb"
+   ],
+   [
+    "a\tb",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "cfdca8ab467fe2cd"
+   ],
+   [
+    "a b",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "91ed392380c82a58"
+   ],
+   [
+    "a　b",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "bad74c5b65d91f89"
+   ],
+   [
+    "é",
+    "------------------",
+    "------------------",
+    "78084e339ae5e683"
+   ],
+   [
+    "é",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "01a88c36100b5853"
+   ],
+   [
+    "😀",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "904ff74d8d54e2ac"
+   ],
+   [
+    "a\u0000b",
+    "rrrrrrrrr------rrr",
+    "---------------rrr",
+    "d3903388495fa8be"
+   ],
+   [
+    "ﬁ",
+    "------------------",
+    "------------------",
+    "40ae0bce8167073b"
+   ],
+   [
+    "①",
+    "------------------",
+    "------------------",
+    "b30e0251a3a8f199"
+   ],
+   [
+    "Ⅻ",
+    "------------------",
+    "------------------",
+    "5caffcca7e8bf693"
+   ]
+  ]
+ },
+ "conversions": {
+  "table": {
+   "googleads_gaql": {
+    "application": "googleads",
+    "outil": "GOOGLEADS_SEARCH_GAQL",
+    "lignes": "results",
+    "chemins": [
+     [
+      "metrics",
+      "costMicros"
+     ],
+     [
+      "campaignBudget",
+      "amountMicros"
+     ]
+    ],
+    "vide": [
+     "fieldMask",
+     "requestId"
+    ],
+    "videAvec": "fieldMask"
+   }
+  },
+  "paires": {
+   "essayees": 2440,
+   "trouvees": [
+    [
+     "googleads",
+     "GOOGLEADS_SEARCH_GAQL",
+     "googleads_gaql"
+    ]
+   ]
+  },
+  "depassements": [
+   [
+    "publicite__budget",
+    "googleads_gaql",
+    {
+     "conversion": "(CONVERSIONS_MICROS.googleads_gaql)",
+     "depense": [
+      "metrics",
+      "costMicros"
+     ],
+     "budget": [
+      "campaignBudget",
+      "amountMicros"
+     ],
+     "fuseau": {
+      "requete": "customer.time_zone",
+      "chemin": [
+       "customer",
+       "timeZone"
+      ]
+     },
+     "plafond": 50
+    }
+   ]
+  ],
+  "coupesDites": [
+   [
+    "publicite__rapport",
+    "googleads_gaql",
+    {
+     "conversion": "(CONVERSIONS_MICROS.googleads_gaql)",
+     "plafond": 50
+    }
+   ]
+  ],
+  "triplets": {
+   "essayes": 131760,
+   "depassementDe": [
+    [
+     "publicite__budget",
+     "googleads",
+     "GOOGLEADS_SEARCH_GAQL"
+    ]
+   ],
+   "coupeDe": [
+    [
+     "publicite__rapport",
+     "googleads",
+     "GOOGLEADS_SEARCH_GAQL"
+    ]
+   ]
+  },
+  "ramenes": [
+   "fe68",
+   "ff02",
+   "ff3c"
+  ],
+  "enUnites": [
+   [
+    "\"0\"",
+    "0.00"
+   ],
+   [
+    "\"1\"",
+    "0.00"
+   ],
+   [
+    "\"4999\"",
+    "0.00"
+   ],
+   [
+    "\"5000\"",
+    "0.01"
+   ],
+   [
+    "\"9999\"",
+    "0.01"
+   ],
+   [
+    "\"10000\"",
+    "0.01"
+   ],
+   [
+    "\"14999\"",
+    "0.01"
+   ],
+   [
+    "\"15000\"",
+    "0.02"
+   ],
+   [
+    "\"994999\"",
+    "0.99"
+   ],
+   [
+    "\"995000\"",
+    "1.00"
+   ],
+   [
+    "\"1000000\"",
+    "1.00"
+   ],
+   [
+    "\"1234567\"",
+    "1.23"
+   ],
+   [
+    "\"12345678\"",
+    "12.35"
+   ],
+   [
+    "\"999999999999999999\"",
+    "1000000000000.00"
+   ],
+   [
+    "\"1000000000000000000\"",
+    null
+   ],
+   [
+    "\"000000000000000001\"",
+    "0.00"
+   ],
+   [
+    "\"01\"",
+    "0.00"
+   ],
+   [
+    "\"\"",
+    null
+   ],
+   [
+    "\"-1\"",
+    null
+   ],
+   [
+    "\"+1\"",
+    null
+   ],
+   [
+    "\"1.5\"",
+    null
+   ],
+   [
+    "\"1e3\"",
+    null
+   ],
+   [
+    "\" 1\"",
+    null
+   ],
+   [
+    "\"1 \"",
+    null
+   ],
+   [
+    "\"1\\n\"",
+    null
+   ],
+   [
+    "\"١\"",
+    null
+   ],
+   [
+    "\"０\"",
+    null
+   ],
+   [
+    "\"12.34\"",
+    null
+   ],
+   [
+    "\"0x10\"",
+    null
+   ],
+   [
+    "\"1_000\"",
+    null
+   ],
+   [
+    "0",
+    "0.00"
+   ],
+   [
+    "1",
+    "0.00"
+   ],
+   [
+    "5000",
+    "0.01"
+   ],
+   [
+    "14999",
+    "0.01"
+   ],
+   [
+    "15000",
+    "0.02"
+   ],
+   [
+    "1234567",
+    "1.23"
+   ],
+   [
+    "9007199254740991",
+    "9007199254.74"
+   ],
+   [
+    "9007199254740992",
+    null
+   ],
+   [
+    "-1",
+    null
+   ],
+   [
+    "-0",
+    "0.00"
+   ],
+   [
+    "1.5",
+    null
+   ],
+   [
+    "1e+21",
+    null
+   ],
+   [
+    "NaN",
+    null
+   ],
+   [
+    "Infinity",
+    null
+   ],
+   [
+    "12n",
+    null
+   ],
+   [
+    "null",
+    null
+   ],
+   [
+    "undefined",
+    null
+   ],
+   [
+    "true",
+    null
+   ],
+   [
+    "[]",
+    null
+   ],
+   [
+    "[\"1\"]",
+    null
+   ],
+   [
+    "{}",
+    null
+   ],
+   [
+    "\"abc\"",
+    null
+   ]
+  ],
+  "reponses": {
+   "nombre": 8189,
+   "empreinte": "4798f4d6a2eb5e73c377a4462809f9ff6c33d22343c509d1ea90a837048d9031",
+   "convertis": 864,
+   "lignes": {
+    "0": 121,
+    "1": 3314,
+    "2": 1222,
+    "null": 3532
+   },
+   "sorties": "975e8c6ccec019d80cc3ff895f369779bc4597150e9d1ccf807a54404a19abca"
+  },
+  "lisibles": [
+   [
+    "{}",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"fieldMask\":\"a\"}",
+    "{\"fieldMask\":\"a\"}",
+    0,
+    {
+     "texte": "{\"fieldMask\":\"a\"}",
+     "gardees": 0,
+     "lues": 0
+    },
+    {
+     "texte": "{\"fieldMask\":\"a\"}",
+     "gardees": 0,
+     "lues": 0
+    },
+    {
+     "texte": "{\"fieldMask\":\"a\"}",
+     "gardees": 0,
+     "lues": 0
+    },
+    null
+   ],
+   [
+    "{\"fieldMask\":\"a\",\"requestId\":\"b\"}",
+    "{\"fieldMask\":\"a\",\"requestId\":\"b\"}",
+    0,
+    {
+     "texte": "{\"fieldMask\":\"a\",\"requestId\":\"b\"}",
+     "gardees": 0,
+     "lues": 0
+    },
+    {
+     "texte": "{\"fieldMask\":\"a\",\"requestId\":\"b\"}",
+     "gardees": 0,
+     "lues": 0
+    },
+    {
+     "texte": "{\"fieldMask\":\"a\",\"requestId\":\"b\"}",
+     "gardees": 0,
+     "lues": 0
+    },
+    null
+   ],
+   [
+    "{\"requestId\":\"b\"}",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"fieldMask\":1}",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"fieldMask\":\"a\",\"autre\":\"x\"}",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"fieldMask\":\"a\",\"requestId\":1}",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"fieldMask\":\"a\",\"results\":null}",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[]}",
+    "{\"results\":[]}",
+    0,
+    {
+     "texte": "{\"results\":[]}",
+     "gardees": 0,
+     "lues": 0
+    },
+    {
+     "texte": "{\"results\":[]}",
+     "gardees": 0,
+     "lues": 0
+    },
+    {
+     "texte": "{\"results\":[]}",
+     "gardees": 0,
+     "lues": 0
+    },
+    null
+   ],
+   [
+    "{\"results\":[],\"fieldMask\":\"a\"}",
+    "{\"results\":[],\"fieldMask\":\"a\"}",
+    0,
+    {
+     "texte": "{\"results\":[],\"fieldMask\":\"a\"}",
+     "gardees": 0,
+     "lues": 0
+    },
+    {
+     "texte": "{\"results\":[],\"fieldMask\":\"a\"}",
+     "gardees": 0,
+     "lues": 0
+    },
+    {
+     "texte": "{\"results\":[],\"fieldMask\":\"a\"}",
+     "gardees": 0,
+     "lues": 0
+    },
+    null
+   ],
+   [
+    "{\"results\":{}}",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":\"x\"}",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[5]}",
+    null,
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[null]}",
+    null,
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[[]]}",
+    null,
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{}]}",
+    "{\"results\":[{}]}",
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "[]",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "\"x\"",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "5",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "null",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"1234567\"}}]}",
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"1.23\"}}]}",
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":{\"costMicros\":1234567}}]}",
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"1.23\"}}]}",
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"12.34\"}}]}",
+    null,
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"-1\"}}]}",
+    null,
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"1\"},\"campaignBudget\":{\"amountMicros\":\"5000\"}}]}",
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"0.00\"},\"campaignBudget\":{\"amountMicros\":\"0.01\"}}]}",
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":{\"cost_micros\":\"1\"}}]}",
+    null,
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":{\"COSTMICROS\":\"1\"}}]}",
+    null,
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":5}]}",
+    null,
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":null}]}",
+    null,
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":[]}]}",
+    null,
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":{}}]}",
+    "{\"results\":[{\"metrics\":{}}]}",
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":{\"autre\":1}}]}",
+    "{\"results\":[{\"metrics\":{\"autre\":1}}]}",
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"1\"}}],\"totalMicros\":\"5\"}",
+    null,
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"1\"},\"extraMicros\":\"1\"}]}",
+    null,
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"data\":{\"results\":[{\"metrics\":{\"costMicros\":\"1\"}}]}}",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"1\"}}],\"fieldMask\":\"a\",\"requestId\":\"b\"}",
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"0.00\"}}],\"fieldMask\":\"a\",\"requestId\":\"b\"}",
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"1\"}}],\"results\":[]}",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\": []}",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[]}\n",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    " {\"results\":[]}",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":{\"cost\\u004dicros\":\"1\"}}]}",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"campaign\":{\"name\":\"\\u0041\"}}]}",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"campaign\":{\"name\":\"a＂b\"}}]}",
+    "{\"results\":[{\"campaign\":{\"name\":\"a＂b\"}}]}",
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"campaign\":{\"na﹨me\":\"a\"}}]}",
+    "{\"results\":[{\"campaign\":{\"na﹨me\":\"a\"}}]}",
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"__proto__\":{\"costMicros\":\"1\"},\"results\":[]}",
+    null,
+    0,
+    {
+     "texte": "{\"__proto__\":{\"costMicros\":\"1\"},\"results\":[]}",
+     "gardees": 0,
+     "lues": 0
+    },
+    {
+     "texte": "{\"__proto__\":{\"costMicros\":\"1\"},\"results\":[]}",
+     "gardees": 0,
+     "lues": 0
+    },
+    {
+     "texte": "{\"__proto__\":{\"costMicros\":\"1\"},\"results\":[]}",
+     "gardees": 0,
+     "lues": 0
+    },
+    null
+   ],
+   [
+    "{\"results\":[{\"__proto__\":{\"costMicros\":\"1\"}}]}",
+    null,
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":{\"__proto__\":{},\"costMicros\":\"1\"}}]}",
+    "{\"results\":[{\"metrics\":{\"__proto__\":{},\"costMicros\":\"0.00\"}}]}",
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"1\"}}],\"__proto__\":[]}",
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"0.00\"}}],\"__proto__\":[]}",
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"1\"},\"customer\":{\"timeZone\":\"Europe/Zurich\"},\"campaignBudget\":{\"amountMicros\":\"0\"}}]}",
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"0.00\"},\"customer\":{\"timeZone\":\"Europe/Zurich\"},\"campaignBudget\":{\"amountMicros\":\"0.00\"}}]}",
+    1,
+    {
+     "texte": "{\"results\":[{\"metrics\":{\"costMicros\":\"1\"},\"customer\":{\"timeZone\":\"Europe/Zurich\"},\"campaignBudget\":{\"amountMicros\":\"0\"}}]}",
+     "gardees": 1,
+     "lues": 1
+    },
+    {
+     "texte": "{\"results\":[{\"metrics\":{\"costMicros\":\"1\"},\"customer\":{\"timeZone\":\"Europe/Zurich\"},\"campaignBudget\":{\"amountMicros\":\"0\"}}]}",
+     "gardees": 1,
+     "lues": 1
+    },
+    {
+     "texte": "{\"results\":[{\"metrics\":{\"costMicros\":\"1\"},\"customer\":{\"timeZone\":\"Europe/Zurich\"},\"campaignBudget\":{\"amountMicros\":\"0\"}}]}",
+     "gardees": 1,
+     "lues": 1
+    },
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"1000000\"},\"customer\":{\"timeZone\":\"America/Los_Angeles\"},\"campaignBudget\":{\"amountMicros\":\"100000\"}},{\"metrics\":{\"costMicros\":\"1\"},\"customer\":{\"timeZone\":\"America/Los_Angeles\"},\"campaignBudget\":{\"amountMicros\":\"100000\"}}]}",
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"1.00\"},\"customer\":{\"timeZone\":\"America/Los_Angeles\"},\"campaignBudget\":{\"amountMicros\":\"0.10\"}},{\"metrics\":{\"costMicros\":\"0.00\"},\"customer\":{\"timeZone\":\"America/Los_Angeles\"},\"campaignBudget\":{\"amountMicros\":\"0.10\"}}]}",
+    2,
+    {
+     "texte": "{\"results\":[]}",
+     "gardees": 0,
+     "lues": 2
+    },
+    {
+     "texte": "{\"results\":[]}",
+     "gardees": 0,
+     "lues": 2
+    },
+    {
+     "texte": "{\"results\":[]}",
+     "gardees": 0,
+     "lues": 2
+    },
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"1\"},\"customer\":{\"timeZone\":\"Europe/Zurich\"},\"campaignBudget\":{\"amountMicros\":\"0\"}},{\"metrics\":{\"costMicros\":\"1\"},\"customer\":{\"timeZone\":\"UTC\"},\"campaignBudget\":{\"amountMicros\":\"0\"}}]}",
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"0.00\"},\"customer\":{\"timeZone\":\"Europe/Zurich\"},\"campaignBudget\":{\"amountMicros\":\"0.00\"}},{\"metrics\":{\"costMicros\":\"0.00\"},\"customer\":{\"timeZone\":\"UTC\"},\"campaignBudget\":{\"amountMicros\":\"0.00\"}}]}",
+    2,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"1\"},\"customer\":{\"timeZone\":\"+05:00\"},\"campaignBudget\":{\"amountMicros\":\"0\"}}]}",
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"0.00\"},\"customer\":{\"timeZone\":\"+05:00\"},\"campaignBudget\":{\"amountMicros\":\"0.00\"}}]}",
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"1\"},\"customer\":{\"timeZone\":\"Mars/Olympus\"},\"campaignBudget\":{\"amountMicros\":\"0\"}}]}",
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"0.00\"},\"customer\":{\"timeZone\":\"Mars/Olympus\"},\"campaignBudget\":{\"amountMicros\":\"0.00\"}}]}",
+    1,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"1\"},\"campaignBudget\":{\"amountMicros\":\"0\"}}]}",
+    "{\"results\":[{\"metrics\":{\"costMicros\":\"0.00\"},\"campaignBudget\":{\"amountMicros\":\"0.00\"}}]}",
+    1,
+    null,
+    null,
+    null,
+    null
+   ]
+  ]
+ },
+ "verifications": {
+  "identites": [
+   [
+    "livrées",
+    "passe"
+   ],
+   [
+    "vide",
+    "passe"
+   ],
+   [
+    "application en majuscules",
+    "GestesInvalides : identité « x » : nom d'outil invalide"
+   ],
+   [
+    "application vide",
+    "GestesInvalides : identité « x » : nom d'outil invalide"
+   ],
+   [
+    "application __proto__",
+    "GestesInvalides : identité « x » : nom d'outil invalide"
+   ],
+   [
+    "application de 41 signes",
+    "GestesInvalides : identité « x » : nom d'outil invalide"
+   ],
+   [
+    "application de 40 signes",
+    "passe"
+   ],
+   [
+    "application nombre",
+    "GestesInvalides : identité « x » : nom d'outil invalide"
+   ],
+   [
+    "outil avec blanc",
+    "GestesInvalides : identité « x » : nom d'outil invalide"
+   ],
+   [
+    "outil de 101 signes",
+    "GestesInvalides : identité « x » : nom d'outil invalide"
+   ],
+   [
+    "outil de 100 signes",
+    "passe"
+   ],
+   [
+    "outil constructor",
+    "GestesInvalides : identité « x » : nom d'outil invalide"
+   ],
+   [
+    "outil inconnu, bien formé",
+    "passe"
+   ]
+  ],
+  "conversions": [
+   [
+    "livrées",
+    "passe"
+   ],
+   [
+    "vide",
+    "passe"
+   ],
+   [
+    "copie",
+    "passe"
+   ],
+   [
+    "autre application",
+    "GestesInvalides : conversion des micros « x » : invalide"
+   ],
+   [
+    "autre outil",
+    "GestesInvalides : conversion des micros « x » : invalide"
+   ],
+   [
+    "outil d'une écriture",
+    "GestesInvalides : conversion des micros « x » : invalide"
+   ],
+   [
+    "lignes __proto__",
+    "GestesInvalides : conversion des micros « x » : invalide"
+   ],
+   [
+    "lignes a.b",
+    "GestesInvalides : conversion des micros « x » : invalide"
+   ],
+   [
+    "chemins vides",
+    "GestesInvalides : conversion des micros « x » : invalide"
+   ],
+   [
+    "un chemin vide",
+    "GestesInvalides : conversion des micros « x » : invalide"
+   ],
+   [
+    "un chemin sans micros",
+    "GestesInvalides : conversion des micros « x » : invalide"
+   ],
+   [
+    "un chemin en Micros majuscule",
+    "passe"
+   ],
+   [
+    "un chemin constructor",
+    "GestesInvalides : conversion des micros « x » : invalide"
+   ],
+   [
+    "vide avec les lignes",
+    "GestesInvalides : conversion des micros « x » : invalide"
+   ],
+   [
+    "vide avec des micros",
+    "GestesInvalides : conversion des micros « x » : invalide"
+   ],
+   [
+    "videAvec hors de vide",
+    "GestesInvalides : conversion des micros « x » : invalide"
+   ],
+   [
+    "vide sans rien",
+    "GestesInvalides : conversion des micros « x » : invalide"
+   ]
+  ],
+  "commentaires": [
+   [
+    "livrés",
+    "passe"
+   ],
+   [
+    "vide",
+    "passe"
+   ],
+   [
+    "copie",
+    "passe"
+   ],
+   [
+    "geste inconnu",
+    "GestesInvalides : commentaire contrôlé « developpement__inconnu » : invalide"
+   ],
+   [
+    "geste lire",
+    "GestesInvalides : commentaire contrôlé « developpement__lire_ticket » : invalide"
+   ],
+   [
+    "autre application",
+    "GestesInvalides : commentaire contrôlé « developpement__commenter_ticket » : invalide"
+   ],
+   [
+    "autre outil",
+    "GestesInvalides : commentaire contrôlé « developpement__commenter_ticket » : invalide"
+   ],
+   [
+    "champ non libre",
+    "GestesInvalides : commentaire contrôlé « developpement__commenter_ticket » : invalide"
+   ],
+   [
+    "champ inconnu",
+    "GestesInvalides : commentaire contrôlé « developpement__commenter_ticket » : invalide"
+   ],
+   [
+    "mentions a-b",
+    "GestesInvalides : commentaire contrôlé « developpement__commenter_ticket » : invalide"
+   ],
+   [
+    "mentions __proto__",
+    "GestesInvalides : commentaire contrôlé « developpement__commenter_ticket » : invalide"
+   ],
+   [
+    "numero non entier",
+    "GestesInvalides : commentaire contrôlé « developpement__commenter_ticket » : invalide"
+   ],
+   [
+    "numero inconnu",
+    "GestesInvalides : commentaire contrôlé « developpement__commenter_ticket » : invalide"
+   ],
+   [
+    "compte du dépôt",
+    "GestesInvalides : commentaire contrôlé « developpement__commenter_ticket » : invalide"
+   ],
+   [
+    "dépôt du compte",
+    "GestesInvalides : commentaire contrôlé « developpement__commenter_ticket » : invalide"
+   ],
+   [
+    "dépôt du corps",
+    "GestesInvalides : commentaire contrôlé « developpement__commenter_ticket » : invalide"
+   ]
+  ],
+  "depassements": [
+   [
+    "livrés",
+    "passe"
+   ],
+   [
+    "autre conversion",
+    "GestesInvalides : dépassement « publicite__budget » : invalide"
+   ],
+   [
+    "autre geste",
+    "GestesInvalides : dépassement « publicite__rapport » : invalide"
+   ]
+  ],
+  "coupes": [
+   [
+    "livrées",
+    "passe"
+   ],
+   [
+    "autre conversion",
+    "GestesInvalides : limite dite « publicite__rapport » : invalide"
+   ],
+   [
+    "plafond 49",
+    "GestesInvalides : limite dite « publicite__rapport » : invalide"
+   ]
+  ],
+  "conversionNommeeParUnFichier": [
+   [
+    "googleads_gaql",
+    "passe",
+    "passe",
+    "passe"
+   ],
+   [
+    "inconnue",
+    "passe",
+    "ApplicationsInvalides : googleads.json, depassements, publicite__budget.conversion : conversion « inconnue » inconnue",
+    "ApplicationsInvalides : googleads.json, coupes_dites, publicite__rapport.conversion : conversion « inconnue » inconnue"
+   ],
+   [
+    "Googleads_gaql",
+    "ApplicationsInvalides : googleads.json, depassements, publicite__budget.conversion : nom invalide « Googleads_gaql »",
+    "(non lu)",
+    "(non lu)"
+   ],
+   [
+    "googleads_gaql_",
+    "ApplicationsInvalides : googleads.json, depassements, publicite__budget.conversion : nom invalide « googleads_gaql_ »",
+    "(non lu)",
+    "(non lu)"
+   ],
+   [
+    "toString",
+    "ApplicationsInvalides : googleads.json, depassements, publicite__budget.conversion : nom invalide « toString »",
+    "(non lu)",
+    "(non lu)"
+   ],
+   [
+    "constructor",
+    "ApplicationsInvalides : googleads.json, depassements, publicite__budget.conversion : nom invalide « constructor »",
+    "(non lu)",
+    "(non lu)"
+   ],
+   [
+    "__proto__",
+    "ApplicationsInvalides : googleads.json, depassements, publicite__budget.conversion : nom invalide « __proto__ »",
+    "(non lu)",
+    "(non lu)"
+   ],
+   [
+    "hasOwnProperty",
+    "ApplicationsInvalides : googleads.json, depassements, publicite__budget.conversion : nom invalide « hasOwnProperty »",
+    "(non lu)",
+    "(non lu)"
+   ],
+   [
+    "",
+    "ApplicationsInvalides : googleads.json, depassements, publicite__budget.conversion : nom invalide «  »",
+    "(non lu)",
+    "(non lu)"
+   ],
+   [
+    "a b",
+    "ApplicationsInvalides : googleads.json, depassements, publicite__budget.conversion : nom invalide « a b »",
+    "(non lu)",
+    "(non lu)"
+   ]
+  ]
+ },
+ "gel": {
+  "IDENTITES": [
+   [
+    "(racine)",
+    "object",
+    true
+   ],
+   [
+    "linkedin_personne",
+    "object",
+    false
+   ],
+   [
+    "linkedin_personne.valeur",
+    "function",
+    false
+   ]
+  ],
+  "COMMENTAIRES_CONTROLES": [
+   [
+    "(racine)",
+    "object",
+    true
+   ],
+   [
+    "developpement__commenter_ticket",
+    "object",
+    true
+   ]
+  ],
+  "CONVERSIONS_MICROS": [
+   [
+    "(racine)",
+    "object",
+    true
+   ],
+   [
+    "googleads_gaql",
+    "object",
+    true
+   ],
+   [
+    "googleads_gaql.chemins",
+    "liste",
+    true
+   ],
+   [
+    "googleads_gaql.chemins.0",
+    "liste",
+    true
+   ],
+   [
+    "googleads_gaql.chemins.1",
+    "liste",
+    true
+   ],
+   [
+    "googleads_gaql.vide",
+    "liste",
+    true
+   ]
+  ],
+  "DEPASSEMENTS": [
+   [
+    "(racine)",
+    "object",
+    true
+   ],
+   [
+    "publicite__budget",
+    "object",
+    true
+   ],
+   [
+    "publicite__budget.conversion",
+    "object",
+    true
+   ],
+   [
+    "publicite__budget.conversion.chemins",
+    "liste",
+    true
+   ],
+   [
+    "publicite__budget.conversion.chemins.0",
+    "liste",
+    true
+   ],
+   [
+    "publicite__budget.conversion.chemins.1",
+    "liste",
+    true
+   ],
+   [
+    "publicite__budget.conversion.vide",
+    "liste",
+    true
+   ],
+   [
+    "publicite__budget.depense",
+    "liste",
+    true
+   ],
+   [
+    "publicite__budget.budget",
+    "liste",
+    true
+   ],
+   [
+    "publicite__budget.fuseau",
+    "object",
+    true
+   ],
+   [
+    "publicite__budget.fuseau.chemin",
+    "liste",
+    true
+   ]
+  ],
+  "COUPES_DITES": [
+   [
+    "(racine)",
+    "object",
+    true
+   ],
+   [
+    "publicite__rapport",
+    "object",
+    true
+   ],
+   [
+    "publicite__rapport.conversion",
+    "object",
+    true
+   ],
+   [
+    "publicite__rapport.conversion.chemins",
+    "liste",
+    true
+   ],
+   [
+    "publicite__rapport.conversion.chemins.0",
+    "liste",
+    true
+   ],
+   [
+    "publicite__rapport.conversion.chemins.1",
+    "liste",
+    true
+   ],
+   [
+    "publicite__rapport.conversion.vide",
+    "liste",
+    true
+   ]
+  ]
+ }
+}

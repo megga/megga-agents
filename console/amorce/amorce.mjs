@@ -5,8 +5,8 @@
 // ses essais, tests/test_amorce.py. Le compte rendu : docs/base-cloudflare/phase-6-lot-2.md.
 //
 // Sans MEGGA_RECOPIE=1, que seul l'objet de la porte pose, elle se remplace par la console (process.execve : le même
-// processus, le même environnement), par console.mjs comme sous l'option B : la console sur Neon, les essais,
-// l'intégration continue. Ses routes internes servent ainsi sur Neon aussi : la porte vide la console avant chaque gel.
+// processus, le même environnement), par console.mjs comme sous l'option B : les essais, l'intégration continue. Neon est
+// retiré depuis le 14.12.2026 (docs/base-cloudflare/README.md, 6.6) : en production, la console est toujours sous l'option B.
 //
 // Avec MEGGA_RECOPIE=1 (la console passée à l'option B), dans l'ordre :
 // 1. la santé répond 503 (« restauration ») pendant toute la préparation, à toute adresse du port de la console ;
@@ -25,9 +25,9 @@
 //    bail (vérifié toutes les 10 secondes, et tout de suite quand un journal en parle) ; si Litestream meurt seul, elle
 //    arrête la console, qui n'écrirait plus dans la recopie, et sort en échec.
 //
-// Les services « restauration » et « migration » (sous le gel, avec un bail sur une lignée neuve) : des commandes lancées
-// à la place de la console, que d'autres lots écrivent (les points d'accroche, plus bas). Absentes de l'image : un refus,
-// rendu à l'objet tout de suite.
+// Le service « restauration » (sous le gel, avec un bail sur une lignée neuve) : une commande lancée à la place de la
+// console, qu'un autre lot écrit (les points d'accroche, plus bas). Absente de l'image : un refus, rendu à l'objet tout de
+// suite. Le service « migration » (depuis Neon, et le retour vers Neon) est retiré avec Neon : l'amorce le refuse.
 //
 // Le secret n'est jamais écrit sur le disque ni dans un environnement : la configuration passe à Litestream par un tube
 // anonyme (-config /dev/fd/3, -no-expand-env). Les journaux ne portent ni contenu ni secret : des durées, des TXID, des
@@ -73,29 +73,20 @@ export const reglages = {
 //    standard ({cle, entrees : [{e, quand}]}) ; il efface dans la base SQLite de la console, avant Litestream, ce que le
 //    registre désigne, et sa dernière ligne de sortie est un résumé JSON ({effacees}) ; un code non nul est un refus.
 //    Sur une lignée jamais écrite, la base n'existe pas encore : rien à effacer.
-//  - restauration.mjs et migration.mjs (lot 3, avec les lots 5 et 6) : « node <service>.mjs <base> », lancés à la place
-//    de la console sous le service du même nom ; l'état rendu par la réserve (le secret du bail compris) en JSON sur
-//    l'entrée standard ; leur code de sortie est celui du conteneur. La migration seule reçoit l'adresse Neon
-//    (DATABASE_URL_NEON, jamais CONSOLE_BASE_URL). Les étapes, celles du noyau (noyau/amorce.py, service_restauration
-//    et service_migration), dans cet ordre, sans en sauter une :
-//    restauration : l'état local effacé ; la base rendue (à un instant, depuis la lignée source ; ou depuis un export,
-//      la clé de données reçue avec le secret) ; le registre d'effacements rejoué ; la base recopiée dans la lignée
-//      neuve jusqu'à ce que le TXID recopié atteigne le TXID local, Litestream arrêté en douceur ; enfin le compte
-//      rendu à /_restauration, avec ce TXID. Sans compte rendu, l'objet ne bascule jamais ;
-//    migration, copie : l'état local effacé ; la copie depuis Neon (le registre rejoué par l'outil) ; la recopie
-//      jusqu'au TXID ; le compte rendu à /_migration, avec le TXID et les empreintes de Neon et de la copie ;
-//    migration, vérification : une vraie restauration de la lignée, vérifiée contre le témoin ; la comparaison à Neon
-//      et aux empreintes de la copie ; le compte rendu ;
-//    migration, retour : la restauration de la lignée courante ; le registre rejoué ; la base ramenée dans Neon (le
-//      registre rejoué de nouveau, les empreintes de Neon relevées à la copie passées à l'outil) ; le compte rendu.
+//  - restauration.mjs (lot 3, avec le lot 5) : « node restauration.mjs <base> », lancé à la place de la console sous le
+//    service « restauration » ; l'état rendu par la réserve (le secret du bail compris) en JSON sur l'entrée standard ;
+//    son code de sortie est celui du conteneur. Les étapes, celles du noyau (noyau/amorce.py, service_restauration),
+//    dans cet ordre, sans en sauter une : l'état local effacé ; la base rendue (à un instant, depuis la lignée source ;
+//    ou depuis un export, la clé de données reçue avec le secret) ; le registre d'effacements rejoué ; la base recopiée
+//    dans la lignée neuve jusqu'à ce que le TXID recopié atteigne le TXID local, Litestream arrêté en douceur ; enfin le
+//    compte rendu à /_restauration, avec ce TXID. Sans compte rendu, l'objet ne bascule jamais.
 //    Un refus est rendu à l'objet avec sa raison, le conteneur sort en échec (3) ; un SIGTERM sort sans rien rendre.
-export const ACCROCHES = { effacements: "effacements.mjs", restauration: "restauration.mjs", migration: "migration.mjs" };
+export const ACCROCHES = { effacements: "effacements.mjs", restauration: "restauration.mjs" };
 const accroche = (nom) => join(reglages.accroches, ACCROCHES[nom]);
 
 // Les versions de l'échange que cette amorce lit (porte/src/recopie.js, PROTOCOLE) : 1 et 2 (le registre d'effacements,
-// le compte rendu du service « restauration »). 3 annonce qu'elle sait servir la migration : seulement quand l'image a
-// la commande de la migration, sinon l'objet refuse ce service tout de suite, avec la raison.
-export const protocoles = () => [1, 2, ...(existsSync(accroche("migration")) ? [3] : [])];
+// le compte rendu du service « restauration »). La 3 (la migration depuis Neon) est retirée avec Neon.
+export const protocoles = () => [1, 2];
 
 // Une partie de 16 Mio, deux à la fois : une requête à la réserve en porte au plus 32 Mio (porte/src/reserve.js,
 // CORPS_MAX), comme pour le noyau.
@@ -112,12 +103,11 @@ const DELAI_ORPHELINS_MS = 2000;
 export const ECHEC_LITESTREAM = 1;
 // Le code de sortie d'un service qui n'a pas pu être servi (comme le noyau).
 export const ECHEC_SERVICE = 3;
-const ETAPES_MIGRATION = ["copie", "verification", "retour"];
-const IDENTIFIANT = /^[a-z0-9][a-z0-9-]{1,62}$/;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
 const CLE_DONNEES = /^[0-9a-f]{64}$/;
-// Les services que l'objet demande (porte/src/recopie.js, SERVICES) ; sans service nommé, le service normal.
-const SERVICES = [undefined, null, "normal", "restauration", "migration"];
+// Les services que l'objet demande (porte/src/recopie.js, SERVICES) ; sans service nommé, le service normal. Une demande
+// de « migration » (Neon est retiré) est un service inconnu : un refus.
+const SERVICES = [undefined, null, "normal", "restauration"];
 // Le rejeu du registre d'effacements : le temps qu'on lui laisse (comme le noyau).
 const DELAI_REJEU_MS = 600_000;
 
@@ -291,14 +281,6 @@ export async function etatReserve(arret = null) {
     if (r.quand && (!INSTANT.test(String(r.quand)) || !e.source || !e.temoin_source)) throw new Refus("restauration : instant ou source invalide");
     if (r.export && !CLE_DONNEES.test(String(r.cle_donnees ?? ""))) throw new Refus("restauration : la clé de données de l'export manque");
   }
-  if (e.service === "migration") {
-    const m = e.migration;
-    if (e.v < 2 || !estObjet(m) || !ETAPES_MIGRATION.includes(m.etape)) throw new Refus("migration : demande invalide");
-    if (!IDENTIFIANT.test(String(m.proprietaire ?? ""))) throw new Refus("migration : propriétaire invalide");
-    if (m.etape === "verification" && (!estObjet(m.neon) || !estObjet(m.attendu))) throw new Refus("migration : les empreintes de la copie manquent");
-    if (m.etape === "copie" && (e.temoin || e.source)) throw new Refus("migration : la lignée de la copie n'est pas neuve");
-    if (m.etape !== "copie" && !e.temoin) throw new Refus("migration : la lignée à restaurer est vide");
-  }
   return e;
 }
 
@@ -320,13 +302,11 @@ export async function lireEffacements(secret) {
 
 const sans = (env, noms) => Object.fromEntries(Object.entries(env).filter(([k]) => !noms.includes(k)));
 
-/** L'environnement des travaux sur la base avant Litestream (le rejeu, l'outil de migration) : sans MEGGA_RECOPIE, SQLite
- * garde ses points de contrôle, Litestream ne tournant pas encore. Jamais une adresse Neon, sauf `neon` : l'adresse que
- * l'objet donne au service « migration » (DATABASE_URL_NEON), pour l'outil de la migration seul (lot 6). */
-export const sansRecopie = (env = process.env, { neon = false } = {}) =>
-  sans(env, ["MEGGA_RECOPIE", "CONSOLE_BASE_URL", ...(neon ? [] : ["DATABASE_URL_NEON"])]);
+/** L'environnement des travaux sur la base avant Litestream (le rejeu) : sans MEGGA_RECOPIE, SQLite garde ses points de
+ * contrôle, Litestream ne tournant pas encore. Jamais une adresse Neon (Neon est retiré : un reste ne passe pas). */
+export const sansRecopie = (env = process.env) => sans(env, ["MEGGA_RECOPIE", "CONSOLE_BASE_URL", "DATABASE_URL_NEON"]);
 
-/** L'environnement de Litestream, et de la console qu'il lance : jamais une adresse Neon. */
+/** L'environnement de Litestream, de la console qu'il lance et des services : jamais une adresse Neon. */
 export const sansNeon = (env = process.env) => sans(env, ["DATABASE_URL_NEON", "CONSOLE_BASE_URL"]);
 
 /** Un sous-processus mené jusqu'au bout : sa sortie lue en texte sans jamais lever (un octet hors UTF-8 devient U+FFFD). */
@@ -503,7 +483,7 @@ export async function restaurer(base, lecture, temoin, secret, arret = null, qua
   return { ...resume, txid };
 }
 
-/** Le compte rendu d'un service à l'objet (POST /_restauration ou /_migration) : sans lui, l'objet ne bascule jamais. */
+/** Le compte rendu d'un service à l'objet (POST /_restauration) : sans lui, l'objet ne bascule jamais. */
 export async function rapporter(secret, compteRendu, chemin = "/_restauration") {
   try {
     await lireJson(chemin, { delaiMs: 15_000, secret, corps: compteRendu });
@@ -728,18 +708,17 @@ export async function servir(base, etat, restaurationS = null, arret = null, pre
 }
 
 /**
- * Un service à part (« restauration », « migration ») : sa commande, lancée à la place de la console (le point
+ * Un service à part (« restauration ») : sa commande, lancée à la place de la console (le point
  * d'accroche) ; l'état rendu par la réserve lui passe par l'entrée standard. Absente de l'image : le refus, rendu à
  * l'objet tout de suite. Rend le code de sortie du conteneur.
  */
 export async function servirAPart(service, base, etat, arret, preparation = null) {
   const commande = accroche(service);
-  const compteRendu = service === "migration" ? "/_migration" : "/_restauration";
   if (!existsSync(commande)) {
     const raison = `service « ${service} » absent de cette image`;
     journal("refus", { raison });
     try {
-      await rapporter(etat.secret, { ok: false, ...(service === "migration" ? { etape: etat.migration.etape } : {}), raison }, compteRendu);
+      await rapporter(etat.secret, { ok: false, raison });
     } catch (e) {
       if (!(e instanceof Refus)) throw e;
     }
@@ -756,10 +735,7 @@ export async function servirAPart(service, base, etat, arret, preparation = null
     journal("arret", { raison: `SIGTERM avant le service « ${service} »` });
     return 0;
   }
-  // La migration seule reçoit l'adresse Neon (DATABASE_URL_NEON, posée par l'objet pour ce service) ; jamais l'adresse de
-  // la console d'avant (CONSOLE_BASE_URL, refusée plus haut).
-  const env = { ...(service === "migration" ? process.env : sansNeon()), CONSOLE_BASE: base };
-  delete env.CONSOLE_BASE_URL;
+  const env = { ...sansNeon(), CONSOLE_BASE: base };
   p = spawn(process.execPath, [commande, base], { env, stdio: ["pipe", "pipe", "pipe"] });
   const fin = new Promise((ok) => {
     p.on("error", () => ok({ code: null, signal: "SIGKILL" }));
@@ -776,8 +752,8 @@ export async function servirAPart(service, base, etat, arret, preparation = null
 
 /**
  * Hors de l'option B : la console dans ce même processus (aucun retour), par console.mjs comme sous l'option B. Sans lui,
- * /interne/vider répondait 404 sur Neon : les flux longs restaient ouverts au premier gel, et la porte faisait destroy()
- * à 60 s (relecture de la PR 301, point 5).
+ * /interne/vider répondait 404 hors de l'option B : les flux longs restaient ouverts au premier gel, et la porte faisait
+ * destroy() à 60 s (relecture de la PR 301, point 5).
  */
 export function lancerTelQuel(execve = process.execve) {
   execve(process.execPath, [process.execPath, join(ICI, "console.mjs"), reglages.serveur], process.env);
@@ -798,7 +774,7 @@ export async function principal() {
     const debut = performance.now();
     base = cheminBase();
     etat = await etatReserve(arret);
-    if (etat.service === "restauration" || etat.service === "migration") {
+    if (etat.service === "restauration") {
       const code = await servirAPart(etat.service, base, etat, arret, preparation);
       if (code) sante.etat = { ok: false, etat: "refus", raison: `${etat.service} en échec` };
       await sante.fermer();

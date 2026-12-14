@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "application": "google_search_console",
+  "identifiants": {
+    "proprietes_search_console": { "genre": "nommee", "nom": "propriete_search_console" }
+  }
+}

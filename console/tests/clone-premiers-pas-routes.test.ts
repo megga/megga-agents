@@ -107,6 +107,26 @@ describe("l'envoi des réponses (« Créer mon clone »)", () => {
     expect(porte.appels.some((a) => a.chemin === "/profil/avatar")).toBe(false);
   });
 
+  it("n'ajoute pas les outils cochés d'avance à des réponses qui n'en portent pas", async () => {
+    porte.reponses["GET /accueil"] = accueil({ construction: null });
+    porte.reponses["POST /accueil/reponses"] = () => Response.json({ construction: null }, { status: 202 });
+    const sansOutils: Partial<ReturnType<typeof vides>> = vides();
+    delete sansOutils.outils;
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: sansOutils }))).status).toBe(200);
+    expect(porte.appels.find((a) => a.chemin === "/accueil/reponses")!.corps).toMatchObject({ outils: [] });
+    porte.appels.length = 0;
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }))).status).toBe(200);
+    expect(porte.appels.find((a) => a.chemin === "/accueil/reponses")!.corps).toMatchObject({ outils: ["gmail", "googlecalendar", "notion", "stripe"] });
+    // L'exemple de la toile, laissé tel quel, ne part pas au clone.
+    expect((porte.appels.find((a) => a.chemin === "/accueil/reponses")!.corps as { ecriture: unknown }).ecriture).toEqual({ longueur: "courts", adresse: "selon" });
+    // Un message du titulaire part ; l'exemple de la toile recopié dans le corps, non.
+    for (const [exemple, attendu] of [["Bonjour Paul,\nÀ lundi.\nLou", { exemple: "Bonjour Paul,\nÀ lundi.\nLou" }], [TC.premiersPas.exempleEcriture, {}]] as const) {
+      porte.appels.length = 0;
+      expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: { ...vides(), exemple } }))).status).toBe(200);
+      expect((porte.appels.find((a) => a.chemin === "/accueil/reponses")!.corps as { ecriture: unknown }).ecriture).toStrictEqual({ longueur: "courts", adresse: "selon", ...attendu });
+    }
+  });
+
   it("envoie l'avatar avant les réponses, et le refuse s'il manque", async () => {
     porte.reponses["GET /accueil"] = accueil({ construction: null });
     porte.reponses["PUT /profil/avatar"] = () => Response.json({ ok: true });

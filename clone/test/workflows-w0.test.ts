@@ -5,7 +5,7 @@
 
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { charger, ETAPES_MAX, FICHIERS, LECTURES_WORKFLOW, lireFichier, OUTILS_WORKFLOW, verifier, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
+import { charger, ETAPES_MAX, FICHIERS, LECTURES_WORKFLOW, lireFichier, OUTILS_WORKFLOW, PARTAGES, verifier, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
 import { POIDS } from "../commun/offres";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
@@ -13,6 +13,7 @@ import { LECTURES_EXTERNES } from "../src/titulaire/moteur";
 import { OUTILS_CLONE } from "../src/titulaire/outils";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, brancherBoite, dans, inscrire, jouer, journal, toutDechiffre, viderJournaux } from "./c3-outils";
+import { copiesAttendues, copiesDe, verifierCopies } from "./invariants";
 
 type Json = Record<string, any>;
 
@@ -77,15 +78,13 @@ describe("le format : de la donnée relue par MEGGA, refusée plutôt que répar
     expect(noms.sort()).toEqual(Object.keys(FICHIERS).sort());
     for (const [chemin, contenu] of fichiers) expect(lireFichier(chemin.split("/").at(-1)!.replace(/\.json$/, ""), contenu).length).toBeGreaterThan(0);
     // Ses copies des workflows partagés (W5 : les points des paiements et du mois ; W6 : la relance d'un impayé, la réponse à
-    // un litige ; puis la saisie d'une facture fournisseur, rattachée le 13.12.2026) viennent de _workflows/_partages/.
-    expect([...WORKFLOWS.keys()].filter((k) => k.startsWith("finance-bookkeeper-controller.")).sort()).toEqual(
-      [
-        ID, "finance-bookkeeper-controller.point-paiements", "finance-bookkeeper-controller.point-mensuel", "finance-bookkeeper-controller.relancer-impaye",
-        "finance-bookkeeper-controller.repondre-litige", "finance-bookkeeper-controller.saisir-facture-fournisseur",
-        // W14 : le budget et le réel.
-        "finance-bookkeeper-controller.budget-reel",
-      ].sort(),
-    );
+    // un litige ; puis la saisie d'une facture fournisseur, rattachée le 13.12.2026) viennent de _workflows/_partages/. S3 :
+    // celles que les fichiers lui donnent, ni plus ni moins, dont celles-là.
+    const COMPTABLE = "finance-bookkeeper-controller";
+    const siennes = copiesDe(COMPTABLE, copiesAttendues(FICHIERS, PARTAGES as Record<string, any>[]));
+    expect(() => verifierCopies(siennes, [...WORKFLOWS.keys()].filter((k) => k.startsWith(`${COMPTABLE}.`)))).not.toThrow();
+    const avant = ["point-paiements", "point-mensuel", "relancer-impaye", "repondre-litige", "saisir-facture-fournisseur"].map((n) => `${COMPTABLE}.${n}`);
+    for (const id of [ID, ...avant]) expect(siennes, id).toContain(id);
   });
 
   it("un outil hors de la liste, un agent inconnu, une entrée non permise, un champ de plus ou une source autre que MEGGA sont refusés", () => {

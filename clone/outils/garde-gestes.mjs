@@ -3,7 +3,7 @@
 // d'outils vivantes du fournisseur, avant un déploiement du clone qui touche les gestes. Le relais écarte les outils dépréciés
 // et refuse une liste de versions mêlées (relais/src, la lecture des outils) ; le pont refuse un outil absent et un chemin
 // dont le premier nom n'est pas déclaré par l'outil (src/titulaire/workflows.ts, pont). Les essais tournent sur des listes
-// écrites à la main (test/faux-modeles.js) : seule la liste vivante montre la dérive.
+// écrites à la main (test/outils/<application>.json, plan 29 S3) : seule la liste vivante montre la dérive.
 //
 // À lancer à la main depuis clone/, avec la clé d'essai du projet de MEGGA chez le fournisseur, dans CLE_ESSAI ou dans
 // ~/.config/megga/fournisseur-essai.env (une ligne CLE_ESSAI=…), jamais écrite ni affichée :
@@ -14,13 +14,13 @@
 // Sortie 0 : rien de bloquant ; 1 : au moins un problème bloquant ; 2 : la garde n'a pas pu lire (clé absente ou refusée,
 // réseau, réponse illisible).
 
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
 export const URL_API = "https://backend.composio.dev/api/v3.1";
 const TABLE = new URL("../../atelier/gabarits/catalogue/_gestes.json", import.meta.url);
-const GESTES_TS = new URL("../commun/gestes.ts", import.meta.url);
+export const DOSSIER_APPLICATIONS = new URL("../../atelier/gabarits/catalogue/_applications/", import.meta.url);
 export const FICHIER_CLE = join(homedir(), ".config", "megga", "fournisseur-essai.env");
 export const SLUG = /^(?=.{1,40}$)[a-z0-9]+(?:_[a-z0-9]+)*$/;
 const CURSEUR = /^[A-Za-z0-9+/=_-]{1,500}$/;
@@ -30,37 +30,43 @@ export const OUTIL = /^[A-Za-z0-9_]{1,100}$/;
 export const VERSION = /^[A-Za-z0-9._-]{1,40}$/;
 const OUTILS_MAX = 1000;
 
+const objet = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * Les fichiers des applications (atelier/gabarits/catalogue/_applications/<application>.json, lot S2a), lus tels quels :
+ * par nom de fichier, son contenu. Le clone les relit à son chargement (commun/tables-applications.ts) ; la garde n'y lit
+ * que les cellules et les noms des formes d'identifiants.
+ */
+export function lireApplications(dossier = DOSSIER_APPLICATIONS) {
+  const applications = {};
+  for (const f of readdirSync(dossier).filter((n) => n.endsWith(".json")).sort())
+    applications[f.slice(0, -".json".length)] = JSON.parse(readFileSync(new URL(f, dossier), "utf8"));
+  return applications;
+}
+
 // Les clés d'une correspondance (commun/gestes.ts, Correspondance), rangées par ce qu'elles portent. Une clé que la garde ne
 // connaît pas est un problème bloquant : la garde est à compléter avant de conclure.
 
-/** Des listes de chemins de l'outil. */
-export const LISTES_CHEMINS = Object.freeze([
-  "libres",
-  "entiers",
-  "uuids",
-  "litiges",
-  "fichiers_google",
-  "formulaires_typeform",
-  "pages_facebook",
-  "proprietes_search_console",
-  "audiences_mailchimp",
-  "proprietaires_github",
-  "depots_github",
-  "documents_pandadoc",
-  "destinataires_pandadoc",
-  "roles_pandadoc",
-  "bases_airtable",
-  "tables_airtable",
-]);
+/**
+ * Les noms des formes d'identifiants (« identifiants ») des fichiers des applications, sans doublon, dans l'ordre des noms
+ * de fichiers puis de leurs clés : chacun, une clé de correspondance qui porte une liste de chemins.
+ */
+export const nomsDesFormes = (applications) => [...new Set(Object.values(applications).flatMap((f) => (objet(f?.identifiants) ? Object.keys(f.identifiants) : [])))];
+
+/**
+ * Des listes de chemins de l'outil : les textes libres, les entiers, et chaque forme d'identifiant des fichiers. Un script
+ * copié sans le dossier (releve-structures.mjs n'en prend que VERSION) n'a aucune forme : chaque clé de forme lui est alors
+ * inconnue, donc bloquante.
+ */
+export const LISTES_CHEMINS = Object.freeze(["libres", "entiers", ...(existsSync(DOSSIER_APPLICATIONS) ? nomsDesFormes(lireApplications()) : [])]);
 /** Des objets dont les clés sont des chemins de l'outil. */
 export const OBJETS_CHEMINS = Object.freeze(["constantes", "dates", "prefixes", "identite"]);
 /**
- * Le reste : « champs » (ses valeurs sont des chemins) ; « cellules » (des champs du geste, le chemin est écrit dans
- * commun/gestes.ts, CELLULES) ; « filtres » (des champs du geste) ; « coupe » et « version » (aucun chemin).
+ * Le reste : « champs » (ses valeurs sont des chemins) ; « cellules » (des champs du geste, le chemin est écrit dans le
+ * fichier de l'application, atelier/gabarits/catalogue/_applications/<application>.json, « cellules ») ; « filtres » (des champs du geste) ; « coupe » et « version » (aucun chemin).
  */
 export const CLES_CONNUES = Object.freeze(["outil", "version", "champs", "cellules", "filtres", "coupe", ...LISTES_CHEMINS, ...OBJETS_CHEMINS]);
 
-const objet = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 const premier = (chemin) => chemin.split(".")[0];
 
 /** Un outil déprécié : le booléen de l'outil, celui de son bloc « deprecated », ou la marque dans ses étiquettes ou son nom. */
@@ -70,18 +76,11 @@ export const deprecie = (x) =>
   (Array.isArray(x?.tags) && x.tags.some((t) => typeof t === "string" && t.toLowerCase() === "deprecated")) ||
   (typeof x?.name === "string" && /\(deprecated\)/i.test(x.name));
 
-/**
- * Les cellules écrites dans commun/gestes.ts (CELLULES), lues dans le texte : le module TypeScript ne se charge pas sans
- * construction. Par application, l'outil d'écriture et le chemin de l'objet de la ligne.
- */
-export function extraireCellules(texte) {
-  const debut = texte.indexOf("export const CELLULES = Object.freeze({");
-  const fin = debut < 0 ? -1 : texte.indexOf("}) satisfies", debut);
-  if (debut < 0 || fin < 0) return {};
-  const bloc = texte.slice(debut, fin);
+/** Les cellules des fichiers des applications (« cellules ») : par application, l'outil d'écriture et le chemin de l'objet de la ligne. */
+export function extraireCellules(applications) {
   const cellules = {};
-  for (const m of bloc.matchAll(/\n {2}([a-z0-9_]+): Object\.freeze\(\{\s*outil: "([A-Za-z0-9_]+)",\s*chemin: "([A-Za-z0-9_.]+)"/g))
-    cellules[m[1]] = { outil: m[2], chemin: m[3] };
+  for (const [a, f] of Object.entries(applications))
+    if (f?.cellules && typeof f.cellules.outil === "string" && typeof f.cellules.chemin === "string") cellules[a] = { outil: f.cellules.outil, chemin: f.cellules.chemin };
   return cellules;
 }
 
@@ -100,7 +99,7 @@ export const vivantsDe = (items) => items.filter((x) => typeof x?.slug === "stri
 
 /**
  * La comparaison, sans réseau. `table` : le contenu de _gestes.json ; `listes` : par application, les outils tels que la liste
- * du fournisseur les rend, dépréciés compris ; `cellules` : extraireCellules(commun/gestes.ts) ; `vues` : pour une application
+ * du fournisseur les rend, dépréciés compris ; `cellules` : extraireCellules(lireApplications()) ; `vues` : pour une application
  * de plus de OUTILS_MAX outils vivants, les noms que le relais lit (ses cinq pages). Rend, par correspondance, ses problèmes
  * (bloquants) et ses informations ; par application, les siens ; et les applications laissées faute de version.
  */
@@ -121,7 +120,7 @@ export function comparer(table, listes, cellules = {}, vues = {}) {
       const inconnues = Object.keys(c).filter((k) => !CLES_CONNUES.includes(k));
       if (inconnues.length) r.problemes.push(`clé de correspondance que la garde ne lit pas : ${inconnues.join(", ")}`);
       const cellule = Object.hasOwn(cellules, application) ? cellules[application] : undefined;
-      if (c.cellules !== undefined && !cellule) r.problemes.push("cellules sans chemin trouvé dans commun/gestes.ts (CELLULES)");
+      if (c.cellules !== undefined && !cellule) r.problemes.push("cellules sans chemin trouvé dans le fichier de l'application (_applications, « cellules »)");
       if (c.cellules !== undefined && cellule && cellule.outil !== c.outil) r.problemes.push(`cellules écrites pour ${cellule.outil}, pas pour cet outil`);
       const items = Array.isArray(listes?.[application]) ? listes[application] : [];
       // Un même nom deux fois : la version vivante l'emporte sur la dépréciée.
@@ -252,7 +251,7 @@ async function principal() {
     process.exit(2);
   }
   const table = JSON.parse(readFileSync(TABLE, "utf8"));
-  const cellules = extraireCellules(readFileSync(GESTES_TS, "utf8"));
+  const cellules = extraireCellules(lireApplications());
   const applications = new Set();
   for (const g of Object.values(table.gestes ?? {})) for (const [a, c] of Object.entries(g?.applications ?? {})) if (typeof c?.version === "string") applications.add(a);
   const listes = {};

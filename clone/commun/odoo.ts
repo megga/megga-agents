@@ -198,3 +198,141 @@ export function champRefuse(a: ApplicationCle, action: string, args: Readonly<Re
   const methode = champMethode !== undefined && Object.hasOwn(args, champMethode) ? args[champMethode] : undefined;
   return relus.find(([k, regle]) => Object.hasOwn(args, k) && !reluSur(regle, args[k], methode))?.[0];
 }
+
+/** Les actions d'Odoo dont le plancher se lit dans les arguments (auPlancherOdoo). */
+const ACTIONS_AU_PLANCHER = new Set(["odoo_call_method", "odoo_create_record", "odoo_update_records"]);
+/**
+ * Les modèles au plancher, pour toute création, mise à jour ou méthode (choix de Julien du 13.12.2026) : la comptabilité, les
+ * commandes de vente et d'achat, les transferts et les mouvements de stock, avec leurs lignes et leurs assistants, et les
+ * comptes bancaires des contacts, le point de vente (ventes en caisse, paiements, sessions), la valorisation du stock, les
+ * devises et leurs taux de change, et la fiche de l'entreprise (choix de Julien du 14.12.2026). Une entrée finie par « * »
+ * vaut un préfixe.
+ */
+const MODELES_AU_PLANCHER = ["account.*", "sale.order*", "purchase.order*", "stock.picking*", "stock.move*", "stock.return.picking*", "res.partner.bank*", "pos.*", "stock.valuation.layer*", "res.currency*", "res.company*"];
+/**
+ * Les modèles qu'un préfixe de MODELES_AU_PLANCHER couvre et qui en sortent : les feuilles de temps (les lignes
+ * analytiques), saisies au quotidien sans pièce ni argent (choix de Julien du 14.12.2026). Leurs méthodes restent au
+ * plancher, comme sur tout modèle.
+ */
+const HORS_DU_PLANCHER = ["account.analytic.line"];
+/**
+ * Les seules méthodes d'odoo_call_method hors du plancher, sans effet comptable ni commercial, et seulement hors des modèles
+ * au plancher : archiver, désarchiver, suivre ou ne plus suivre, sur tout modèle (choix de Julien du 13.12.2026). Suivre ne
+ * l'est que pour soi : message_subscribe sans autre argument nommé que subtype_ids (choix de Julien du 14.12.2026,
+ * abonnementPourSoi).
+ */
+const METHODES_HORS_PLANCHER = ["action_archive", "action_unarchive", "toggle_active", "message_subscribe", "message_unsubscribe"];
+/** Les méthodes hors du plancher sur un seul modèle : une piste gagnée ou perdue. */
+const METHODES_HORS_PLANCHER_DU_MODELE: Readonly<Record<string, readonly string[]>> = Object.freeze({ "crm.lead": ["action_set_won", "action_set_lost"] });
+
+/** Un nom de modèle ou de méthode lu comme Odoo le lit : en minuscules, sans aucun blanc ; un autre type, rien. */
+const nomLu = (v: unknown): string => (typeof v === "string" ? v.replace(/\s+/g, "").toLowerCase() : "");
+/** Un nom dans une liste : exact, ou par le début pour une entrée finie par « * ». */
+const nomDans = (liste: readonly string[], n: string) => n !== "" && liste.some((r) => (r.endsWith("*") ? n.startsWith(r.slice(0, -1)) : n === r));
+
+/**
+ * Un modèle au plancher (MODELES_AU_PLANCHER), son nom lu comme Odoo le lit : la même règle pour le modèle d'un appel
+ * (auPlancherOdoo) et pour les modèles qu'une écriture touche par ses valeurs (applications/src/valeurs.ts).
+ */
+export const modeleAuPlancherOdoo = (modele: unknown): boolean => {
+  const n = nomLu(modele);
+  return nomDans(MODELES_AU_PLANCHER, n) && !nomDans(HORS_DU_PLANCHER, n);
+};
+
+/**
+ * Les champs d'une écriture qui font partir des e-mails vers des tiers ou passent une écriture comptable, par modèle (choix
+ * de Julien du 14.12.2026) : les participants d'un événement d'agenda (des invitations), l'étape d'une tâche ou d'un ticket
+ * (un e-mail ou une demande d'évaluation au client), le prix de revient et la catégorie d'un produit, la méthode de coût et
+ * la valorisation d'une catégorie de produits. « * » : tout champ du modèle, ici un participant d'agenda. La même liste pour l'instance
+ * (ecritureAuPlancherOdoo) et pour le Worker (applications/src/valeurs.ts, champAuPlancherOdoo).
+ */
+const CHAMPS_AU_PLANCHER: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  "calendar.event": ["partner_ids", "attendee_ids"],
+  "calendar.attendee": ["*"],
+  "project.task": ["stage_id"],
+  "helpdesk.ticket": ["stage_id"],
+  // Le prix de revient et la valorisation du stock (choix de Julien du 14.12.2026) : en valorisation permanente, Odoo passe
+  // une écriture comptable quand ils changent.
+  "product.template": ["standard_price", "categ_id"],
+  "product.product": ["standard_price", "categ_id"],
+  "product.category": ["property_cost_method", "property_valuation"],
+});
+/** Les champs au plancher du modèle (CHAMPS_AU_PLANCHER), son nom lu comme Odoo le lit ; aucun pour un autre modèle. */
+const champsAuPlancherDe = (modele: unknown): readonly string[] => {
+  const m = nomLu(modele);
+  return Object.hasOwn(CHAMPS_AU_PLANCHER, m) ? CHAMPS_AU_PLANCHER[m] : [];
+};
+/**
+ * Les modèles qu'un many2many venu d'un autre modèle n'atteint pas hors d'une écriture au plancher : un événement d'agenda,
+ * dont la table de liaison avec les contacts est celle de ses participants (choix de Julien du 14.12.2026).
+ */
+const MANY2MANY_AU_PLANCHER = ["calendar.event"];
+/** Un modèle qu'un many2many venu d'ailleurs n'atteint qu'au plancher (MANY2MANY_AU_PLANCHER). */
+export const many2manyAuPlancherOdoo = (modele: unknown): boolean => nomDans(MANY2MANY_AU_PLANCHER, nomLu(modele));
+/** Un modèle dont tout champ est au plancher (CHAMPS_AU_PLANCHER, « * »). */
+export const toutChampAuPlancherOdoo = (modele: unknown): boolean => champsAuPlancherDe(modele).includes("*");
+/** Un champ au plancher sur son modèle (CHAMPS_AU_PLANCHER) ; les deux noms lus comme Odoo les lit. */
+export const champAuPlancherOdoo = (modele: unknown, champ: unknown): boolean => {
+  const l = champsAuPlancherDe(modele);
+  return l.includes("*") || (nomLu(champ) !== "" && l.includes(nomLu(champ)));
+};
+
+/**
+ * Une création ou une mise à jour au plancher : sur un modèle au plancher (modeleAuPlancherOdoo), ou dont les valeurs, en
+ * texte JSON ou telles quelles, portent un champ au plancher du modèle (champAuPlancherOdoo) ; sur un modèle dont tout champ
+ * est au plancher, toujours. Sur un modèle qui a des champs au plancher, des valeurs illisibles ou d'une autre forme qu'un
+ * objet y sont ; vides, non. Le même jugement pour l'instance (auPlancherOdoo) et pour le Worker (applications/src/valeurs.ts).
+ */
+export function ecritureAuPlancherOdoo(modele: unknown, valeurs: unknown): boolean {
+  if (modeleAuPlancherOdoo(modele)) return true;
+  if (champsAuPlancherDe(modele).length === 0) return false;
+  if (toutChampAuPlancherOdoo(modele)) return true;
+  if (vide(valeurs)) return false;
+  const x = lu(valeurs);
+  if (!x || typeof x.v !== "object" || x.v === null || Array.isArray(x.v)) return true;
+  return Object.keys(x.v).some((k) => champAuPlancherOdoo(modele, k));
+}
+
+/**
+ * Les réglages comptables qu'un autre modèle lie par un many2many sans toucher une pièce ni de l'argent : les taxes, les
+ * comptes, les journaux, l'analytique (choix de Julien du 13.12.2026). Une écriture sur eux reste au plancher.
+ */
+const REGLAGES_LIABLES = ["account.tax", "account.account", "account.journal", "account.analytic*"];
+/** Un réglage comptable qu'un many2many lie depuis un modèle hors du plancher (REGLAGES_LIABLES). */
+export const reglageLiableOdoo = (modele: unknown): boolean => nomDans(REGLAGES_LIABLES, nomLu(modele));
+
+/**
+ * Les arguments nommés d'un message_subscribe hors du plancher : vides (videJson), ou un objet, en texte JSON ou tel quel,
+ * dont la seule clé est subtype_ids. Toute autre clé, partner_ids compris même vide, ou une forme illisible : au plancher.
+ */
+function abonnementPourSoi(kwargs: unknown): boolean {
+  if (videJson(kwargs)) return true;
+  const o = lu(kwargs);
+  return o !== undefined && typeof o.v === "object" && o.v !== null && !Array.isArray(o.v) && Object.keys(o.v).every((k) => k === "subtype_ids");
+}
+
+/**
+ * Une méthode d'odoo_call_method hors du plancher : un modèle nommé, hors des modèles au plancher, et une méthode de
+ * METHODES_HORS_PLANCHER, ou de METHODES_HORS_PLANCHER_DU_MODELE pour ce modèle ; les deux noms lus comme Odoo les lit.
+ * message_subscribe, seulement avec les arguments nommés d'abonnementPourSoi.
+ */
+function methodeHorsPlancher(modele: unknown, methode: unknown, kwargs: unknown): boolean {
+  const m = nomLu(modele);
+  if (m === "" || modeleAuPlancherOdoo(m)) return false;
+  const propres = Object.hasOwn(METHODES_HORS_PLANCHER_DU_MODELE, m) ? METHODES_HORS_PLANCHER_DU_MODELE[m] : [];
+  const n = nomLu(methode);
+  return nomDans([...METHODES_HORS_PLANCHER, ...propres], n) && (n !== "message_subscribe" || abonnementPourSoi(kwargs));
+}
+
+/**
+ * Un appel d'Odoo au plancher par ses arguments (choix de Julien du 13.12.2026) : une création ou une mise à jour sur un
+ * modèle au plancher (MODELES_AU_PLANCHER) ou qui écrit un champ au plancher (CHAMPS_AU_PLANCHER, ecritureAuPlancherOdoo) ; toute méthode (odoo_call_method), quel que soit le modèle, sauf celles de la
+ * liste fermée hors des modèles au plancher (methodeHorsPlancher) ; une méthode sans arguments lus y est. Le même jugement
+ * pour la carte d'À valider et pour la preuve d'un « oui » (src/titulaire/tiers.ts, auPlancherModele). Une lecture n'y est
+ * jamais. `application` : l'application à clé, sans préfixe ; une autre qu'Odoo, jamais.
+ */
+export function auPlancherOdoo(application: string, action: string, args: Readonly<Record<string, unknown>> | undefined): boolean {
+  if (application !== "odoo" || !ACTIONS_AU_PLANCHER.has(action)) return false;
+  if (action === "odoo_call_method") return !args || !methodeHorsPlancher(args.model, args.method, args.kwargs);
+  return args !== undefined && ecritureAuPlancherOdoo(args.model, args.values);
+}

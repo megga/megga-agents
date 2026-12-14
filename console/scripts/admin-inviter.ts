@@ -4,8 +4,8 @@
 //  - En ligne (CONSOLE_ADMIN_URL, https://console.megga.ai) : la base est dans le conteneur de la console (phase 6, lot 3) ;
 //    la commande demande l'invitation au Worker (POST /admin/console/inviter), avec son jeton d'administration
 //    (CONSOLE_ADMIN_JETON, tapé en masqué), et la console la crée elle-même.
-//  - Sur un poste ou dans les essais : la base nommée exprès (CONSOLE_BASE, un fichier SQLite ; CONSOLE_BASE_URL, Postgres).
-//    Sans l'une ni l'autre, rien : une invitation écrite dans un fichier local par erreur ne vaudrait rien en ligne (R61).
+//  - Sur un poste ou dans les essais : la base nommée exprès (CONSOLE_BASE, un fichier SQLite ; Postgres est retiré avec
+//    Neon). Sans elle, rien : une invitation écrite dans un fichier local par erreur ne vaudrait rien en ligne (R61).
 import { inviterParLaCommande } from "@/lib/admin/commande";
 import { TA } from "@/lib/admin/textes";
 import { Refus } from "@/lib/agents";
@@ -51,11 +51,11 @@ if (enLigne) {
     console.error(typeof d.erreur === "string" ? d.erreur : r ? `invitation refusée (${r.status})` : "console injoignable");
     process.exitCode = 1;
   }
-} else if (!process.env.CONSOLE_BASE && !process.env.CONSOLE_BASE_URL) {
-  console.error("Aucune base nommée : CONSOLE_ADMIN_URL en ligne, CONSOLE_BASE ou CONSOLE_BASE_URL sur un poste.");
+} else if (!process.env.CONSOLE_BASE) {
+  console.error("Aucune base nommée : CONSOLE_ADMIN_URL en ligne, CONSOLE_BASE sur un poste.");
   process.exitCode = 1;
 } else {
-  // La base de la console nommée : Postgres si CONSOLE_BASE_URL est posée, sinon le fichier SQLite (pret, src/lib/base.ts).
+  // La base de la console nommée : le fichier SQLite (pret, src/lib/base.ts ; une adresse CONSOLE_BASE_URL y est refusée).
   const b = await pret();
   try {
     console.log(await inviterParLaCommande(b, courriel, process.env.BETTER_AUTH_URL || "http://localhost:3000"));

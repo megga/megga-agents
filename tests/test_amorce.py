@@ -243,7 +243,6 @@ class Banc:
         if service != "normal":
             # Le service « restauration » reçoit de l'objet MEGGA_RECOPIE et DATABASE_URL seulement (porte/src/agent.js) :
             # ici de même, plus l'adresse locale de la réserve, de l'entrée des exports et du binaire (relecture de la phase 3).
-            # Le service « migration » (phase 4) reçoit en plus DATABASE_URL_NEON, passée ici dans env_en_plus.
             garder = ("PATH", "HOME", "MEGGA_RECOPIE", "MEGGA_RESERVE_URL", "MEGGA_EXPORTS_URL", "MEGGA_LITESTREAM", "MEGGA_DOSSIER_BASE",
                       "DATABASE_URL", "PORT", *env_en_plus)
             env = {k: v for k, v in env.items() if k in garder}
@@ -497,7 +496,7 @@ def test_l_amorce_annonce_ses_versions_et_lit_une_reserve_de_la_version_1(monkey
         ReserveEnregistree.reponse = {"ok": True, "v": 1, "lignee": 1, "temoin": 0, "source": None, "temoin_source": None, "service": "normal", "secret": "a" * 32}
         e = amorce.etat_reserve()
         assert e["v"] == 1
-        assert ReserveEnregistree.vus[-1][1].get("x-megga-protocoles") == "1,2,3"
+        assert ReserveEnregistree.vus[-1][1].get("x-megga-protocoles") == "1,2"
         # Le service « restauration » face à une réserve en version 1 : refus, jamais une restauration à moitié comprise.
         ReserveEnregistree.reponse = {**ReserveEnregistree.reponse, "service": "restauration", "restauration": {"quand": "2026-11-28T10:00:00Z"}, "source": 1, "temoin_source": 3}
         with pytest.raises(amorce.Refus, match="trop ancienne"):
@@ -673,7 +672,7 @@ socketserver.UnixStreamServer(config.split("socket:")[1].split("path: ")[1].spli
 
 
 def test_un_octet_hors_utf8_ne_bloque_pas_la_recopie_du_service(tmp_path, monkeypatch, capsys):
-    """Le même défaut dans les services « restauration » et « migration » : le fil qui relaie les journaux de Litestream
+    """Le même défaut dans le service « restauration » : le fil qui relaie les journaux de Litestream
     mourait en silence, et Litestream restait bloqué sur son tube plein, sans jamais finir sa recopie."""
     faux = tmp_path / "litestream"
     faux.write_text(LITESTREAM_BAVARD.format(python=sys.executable))
@@ -699,8 +698,8 @@ sys.stdout.buffer.write(b"journal \\xff\\n" + b'{{"effacees": 2, "lignes": 3, "o
 
 
 def test_la_sortie_illisible_d_un_sous_processus_de_l_amorce_se_lit_quand_meme(tmp_path, monkeypatch):
-    """Le rejeu du registre, l'import d'un export et une étape de la migration passent par un sous-processus dont
-    l'amorce lit la sortie : un octet hors UTF-8 y levait, sans refus ni compte rendu."""
+    """Le rejeu du registre et l'import d'un export passent par un sous-processus dont l'amorce lit la sortie : un octet
+    hors UTF-8 y levait, sans refus ni compte rendu."""
     faux = tmp_path / "python"
     faux.write_text(FAUX_PYTHON.format(python=sys.executable))
     faux.chmod(0o755)
@@ -708,17 +707,17 @@ def test_la_sortie_illisible_d_un_sous_processus_de_l_amorce_se_lit_quand_meme(t
     base = str(tmp_path / "base.db")
     assert amorce.rejouer_effacements(base, {"cle": "ab" * 32, "entrees": [{"e": "cd" * 32, "quand": 1}]})["effacees"] == 2
     assert amorce.importer_export(base, {"export": "quotidien/x", "cle_donnees": "ef" * 32})["lignes"] == 3
-    assert amorce.migrer("copier", base, "essai-recopie", {})["octets"] == 4
 
 
 def test_un_service_inconnu_est_refuse(fausse_reserve):
     """Toute valeur de « service » autre que celles de l'objet tombait dans le chemin normal : la base restaurée, le noyau
     lancé. C'est un refus. Sans service nommé, le service normal, comme avant."""
-    bon = {"ok": True, "v": 3, "lignee": 1, "temoin": 0, "source": None, "temoin_source": None, "secret": "a" * 32}
+    bon = {"ok": True, "v": 2, "lignee": 1, "temoin": 0, "source": None, "temoin_source": None, "secret": "a" * 32}
     for etat in (bon, {**bon, "service": None}, {**bon, "service": "normal"}):
         fausse_reserve.reponse = etat
         assert amorce.etat_reserve()["lignee"] == 1
-    for service in ("sauvegarde", "", "Normal", "normal ", 1, True, ["normal"], {"nom": "normal"}):
+    # « migration » : le service est retiré avec Neon (14.12.2026).
+    for service in ("migration", "sauvegarde", "", "Normal", "normal ", 1, True, ["normal"], {"nom": "normal"}):
         fausse_reserve.reponse = {**bon, "service": service}
         with pytest.raises(amorce.Refus, match="service inconnu"):
             amorce.etat_reserve()
@@ -728,7 +727,7 @@ def test_un_service_inconnu_n_ouvre_rien(tmp_path):
     """Par l'amorce entière : devant un service inconnu, /sante dit le refus, la base locale reste telle qu'elle était
     (rien d'effacé, rien de restauré) et Litestream n'est jamais lancé."""
     temoin = tmp_path / "temoin"
-    p, port, donnees, reserve = amorce_seule(tmp_path, LITESTREAM_TEMOIN, {"v": 3, "service": "sauvegarde"}, base="la base d'avant",
+    p, port, donnees, reserve = amorce_seule(tmp_path, LITESTREAM_TEMOIN, {"v": 2, "service": "sauvegarde"}, base="la base d'avant",
                                              TEMOIN=str(temoin))
     try:
         statut, s = 0, {}
@@ -750,40 +749,22 @@ def test_un_service_inconnu_n_ouvre_rien(tmp_path):
         reserve.shutdown()
 
 
-# La relecture de la phase 4 (I4) : des gardes du service « migration » sans essai rouge.
-
 SECRET_ESSAI = "a" * 32
 
 
-def _etat_migration(etape: str, **m) -> dict:
-    return {"ok": True, "v": 2, "service": "migration", "lignee": 2, "temoin": 0 if etape == "copie" else 5, "source": None, "secret": SECRET_ESSAI,
-            "migration": {"id": "0123456789abcdef", "etape": etape, "proprietaire": "essai-recopie", **m}}
-
-
-@pytest.mark.parametrize("etat, raison", [
-    ({**_etat_migration("copie"), "v": 1}, "demande invalide"),
-    (_etat_migration("bascule"), "demande invalide"),
-    (_etat_migration("copie", proprietaire="../autre"), "propriétaire invalide"),
-    (_etat_migration("verification"), "empreintes de la copie manquent"),
-    ({**_etat_migration("copie"), "temoin": 3}, "pas neuve"),
-    ({**_etat_migration("copie"), "source": 1, "temoin_source": 4}, "pas neuve"),
-    ({**_etat_migration("retour"), "temoin": 0}, "lignée à restaurer est vide"),
-])
-def test_une_demande_de_migration_invalide_est_refusee(monkeypatch, etat, raison):
-    """L'amorce refuse une demande de migration mal formée, une copie dans une lignée déjà écrite (jamais une lignée d'une
-    autre copie), une vérification sans empreintes et une restauration d'une lignée vide."""
-    monkeypatch.setattr(amorce, "lire_json", lambda *_, **__: etat)
-    with pytest.raises(amorce.Refus, match=raison):
+def test_une_reserve_en_version_3_est_refusee(monkeypatch):
+    """La version 3 de l'échange (la migration depuis Neon) est retirée avec Neon : une réserve qui la parle est inconnue."""
+    monkeypatch.setattr(amorce, "lire_json", lambda *_, **__: {"ok": True, "v": 3, "lignee": 1, "temoin": 0, "source": None, "secret": SECRET_ESSAI})
+    with pytest.raises(amorce.Refus, match="version d'échange inconnue"):
         amorce.etat_reserve()
 
 
-def test_l_adresse_neon_n_est_remise_qu_a_noyau_migration(monkeypatch):
-    """L'adresse Neon du service « migration » : jamais à Litestream, ni au rejeu du registre, ni à l'import d'un export."""
+def test_une_adresse_neon_n_est_remise_a_personne(monkeypatch):
+    """Neon est retiré : une adresse Neon restée dans l'environnement ne va jamais à Litestream, au rejeu ni à l'import."""
     monkeypatch.setenv("DATABASE_URL_NEON", "postgresql://role:secret@ep-essai.example.invalid/essai")
     monkeypatch.setenv("MEGGA_RECOPIE", "1")
     assert "DATABASE_URL_NEON" not in amorce._sans_neon() and "MEGGA_RECOPIE" in amorce._sans_neon()
     assert "DATABASE_URL_NEON" not in amorce._sans_recopie() and "MEGGA_RECOPIE" not in amorce._sans_recopie()
-    assert amorce._sans_recopie(neon=True)["DATABASE_URL_NEON"].startswith("postgresql://")
     vus: list = []
 
     def faux_run(args, **k):
@@ -792,40 +773,12 @@ def test_l_adresse_neon_n_est_remise_qu_a_noyau_migration(monkeypatch):
 
     monkeypatch.setattr(amorce.subprocess, "run", faux_run)
     amorce.rejouer_effacements("/tmp/base.db", {"cle": "c" * 64, "entrees": [{"e": "d" * 64}]})
-    amorce.migrer("verifier", "/tmp/base.db", None, {})
-    assert vus == [("noyau.effacement", False), ("noyau.migration", True)], vus
-
-
-@pytest.mark.parametrize("etape, action", [("verification", "verifier"), ("retour", "revenir")])
-def test_le_service_migration_rend_les_ecarts_a_l_objet(tmp_path, monkeypatch, etape, action):
-    """Le compte rendu porte les écarts que noyau.migration a trouvés : c'est le seul champ que l'objet lit pour basculer ou
-    revenir. Au retour, le registre est rejoué sur la base restaurée avant le retour, puis remis à noyau.migration."""
-    base = tmp_path / "base.db"
-    base.write_text("ancienne")
-    registre = {"cle": "c" * 64, "entrees": [{"e": "d" * 64, "quand": 1}]}
-    appels: list = []
-    monkeypatch.setattr(amorce, "restaurer", lambda b, *_, **__: (appels.append(("restaurer", os.path.exists(b))), {"txid": 5, "octets": 1, "duree_s": 0.1})[1])
-    monkeypatch.setattr(amorce, "lire_effacements", lambda s: (appels.append(("registre", s)), registre)[1])
-    monkeypatch.setattr(amorce, "rejouer_effacements", lambda b, r: (appels.append(("rejeu", r)), {"effacees": 1})[1])
-
-    def faux_migrer(a, b, proprietaire, entree):
-        appels.append((a, entree.get("registre")))
-        return {"ok": True, "ecarts": ["megga_regles"], "lignes": 3, "tables": 2, "comparees": 1}
-
-    monkeypatch.setattr(amorce, "migrer", faux_migrer)
-    rapports: list = []
-    monkeypatch.setattr(amorce, "rapporter", lambda s, c, chemin="/_restauration": rapports.append((chemin, c)))
-    etat = _etat_migration(etape, **({"neon": {}, "attendu": {}} if etape == "verification" else {}))
-    assert amorce.service_migration(str(base), etat, threading.Event()) == 0
-    assert appels[0] == ("restaurer", False), "la base locale effacée avant une vraie restauration"
-    assert rapports == [("/_migration", rapports[0][1])] and rapports[0][1]["ecarts"] == ["megga_regles"], rapports
-    if etape == "retour":
-        assert appels[1:] == [("registre", SECRET_ESSAI), ("rejeu", registre), ("revenir", registre)], appels
+    assert vus == [("noyau.effacement", False)], vus
 
 
 def test_litestream_est_lance_sans_l_adresse_neon(monkeypatch, tmp_path):
     """La garde de l'adresse Neon, à son emploi (relecture des corrections de la phase 4) : la restauration et la recopie
-    du service « migration » lancent Litestream sans DATABASE_URL_NEON."""
+    lancent Litestream sans DATABASE_URL_NEON, même restée dans l'environnement."""
     monkeypatch.setenv("DATABASE_URL_NEON", "postgresql://role:secret@ep-essai.example.invalid/essai")
     vus: list = []
 

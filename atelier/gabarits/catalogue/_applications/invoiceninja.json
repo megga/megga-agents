@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "application": "invoiceninja",
+  "coupes": {
+    "invoiceninja_factures": {
+      "outil": "list_invoices",
+      "cle": true,
+      "chemins": [
+        "total",
+        "hasMore",
+        "items[].number",
+        "items[].status_id",
+        "items[].date",
+        "items[].due_date",
+        "items[].amount",
+        "items[].balance",
+        "items[].paid_to_date",
+        "items[].partial"
+      ],
+      "plafond": 20,
+      "exiges": ["items"]
+    }
+  },
+  "cle": {
+    "rang": 12,
+    "nom": "Invoice Ninja",
+    "famille": "b",
+    "genreCle": "CUSTOM_AUTH",
+    "champs": [
+      {
+        "nom": "base_url",
+        "secret": false,
+        "sorte": "adresse",
+        "defaut": "https://invoicing.co"
+      },
+      {
+        "nom": "access_token",
+        "secret": true
+      }
+    ],
+    "sujet": "invoices, quotes, recurring invoices, payments, credits, clients, products, expenses, tasks, projects, vendors",
+    "logo": "invoiceninja",
+    "hotes": [],
+    "hoteDe": "base_url"
+  }
+}

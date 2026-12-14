@@ -26,6 +26,9 @@ import { servicePermis } from "../src/titulaire/agents";
 import type { Magasin } from "../src/titulaire/magasin";
 import { clesPermises, ecritureDuSas, gardesDe } from "../src/titulaire/tiers";
 
+/** La déclaration de la forme d'un champ, rendue avec lui depuis le lot S2e (choix de Julien du 14.12.2026). */
+const formeDe = (application: string, nom: string) => ({ forme: applicationCle(application)!.champs.find((c) => c.nom === nom)!.declaration! });
+
 type Json = Record<string, any>;
 
 const STRIPE = { secret_text: "rk_test_CleEssaiStripe1" };
@@ -83,7 +86,7 @@ describe("brancher une application à clé (26.4)", () => {
   it("Stripe : la clé vérifiée chez Stripe, gardée chiffrée, jamais rendue ; seulement les lectures", async () => {
     const { jeton, titulaire } = await inscrire("cle-stripe@exemple.fr");
     const avant = ((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "k-stripe");
-    expect(avant).toEqual({ id: "k-stripe", nom: "Stripe", etat: "non_branche", outils: 0, champs: [{ nom: "secret_text", secret: true }] });
+    expect(avant).toEqual({ id: "k-stripe", nom: "Stripe", etat: "non_branche", outils: 0, champs: [{ nom: "secret_text", secret: true, ...formeDe("stripe", "secret_text") }] });
     const r = await appel("/applications/cle", jeton, { application: "stripe", cle: STRIPE });
     expect(r.statut).toBe(201);
     expect(r.corps.outils).toBeGreaterThan(20);
@@ -1812,15 +1815,16 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
       ["essai.delegue", { titre: "x" }, "field titre not allowed"],
       ["essai.delegue", { name: "a", titre: false }, "field titre not allowed"],
       ["essai.petit", { titre: "x" }, "field titre not allowed"],
-      ["essai.delegue", { piece_id: 5 }, "field piece_id not allowed"],
+      ["essai.delegue", { piece_id: 5 }, "field piece_id not allowed: write on sale.order directly"],
       ["essai.delegue", { x_inconnu: "a" }, "field x_inconnu not allowed"],
       ["essai.delegue", { x_plat: "a" }, "field x_plat not allowed"],
       ["essai.delegue", { x_bout: "a" }, "field x_bout not allowed"],
       ["essai.delegue", { x_points: "a" }, "field x_points not allowed"],
       ["essai.delegue", { x_fin_inconnue: "a" }, "field x_fin_inconnue not allowed"],
       ["essai.delegue", { x_boucle: "a" }, "field x_boucle not allowed"],
-      ["essai.delegue", { client_id: "7" }, "field client_id takes a record ID"],
-      ["essai.delegue", { lignes_ids: [[0, 0, { inconnu: 1 }]] }, "unknown field lignes_ids[0].inconnu"],
+      // Un chemin par une commande de vente, depuis un modèle hors du plancher : à écrire sur la commande elle-même.
+      ["essai.delegue", { client_id: 7 }, "field client_id not allowed: write on sale.order directly"],
+      ["essai.delegue", { lignes_ids: [[0, 0, { name: "x" }]] }, "field lignes_ids not allowed: write on sale.order directly"],
     ];
     await viderJournal();
     for (const [model, values, raison] of cas)
@@ -1834,18 +1838,174 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
     expect(lus.every((x) => / fields_get$/.test(x))).toBe(true);
     expect(lus.filter((x) => /^ir\./.test(x))).toEqual([]);
     // Vers des modèles permis : il part, chaque modèle lu une fois.
-    const permises = { name: "a", courriel: "a@exemple.ch", client_id: 7, x_ordinaire: "b", x_vide: "c", lignes_ids: [[0, 0, { name: "x" }]] };
+    const permises = { name: "a", courriel: "a@exemple.ch", x_ordinaire: "b", x_vide: "c" };
     for (const action of ["odoo_create_record", "odoo_update_records"]) {
       await viderJournal();
       expect(await odoo(action, { model: "essai.delegue", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(permises) }), action).toMatchObject({ erreur: false });
       const appels = await appelsOdoo();
-      for (const m of ["sale.order", "res.partner", "sale.order.line"]) expect(appels.filter((x) => x === `${m} fields_get`), `${action} ${m}`).toHaveLength(1);
+      expect(appels.filter((x) => x === "res.partner fields_get"), action).toHaveLength(1);
       expect(await ecritures()).toEqual([`essai.delegue ${action === "odoo_create_record" ? "create" : "write"}`]);
     }
     await viderJournal();
     expect(await odoo("odoo_create_record", { model: "essai.petit", values: '{"courriel": "a@exemple.ch"}' })).toMatchObject({ erreur: false });
     expect(await ecritures()).toEqual(["essai.petit create"]);
     expect(SAUTS_LIES).toBe(8);
+  });
+
+  it("une écriture hors du plancher ne touche un modèle au plancher que par un many2one ; la même écriture sur le modèle au plancher passe la relecture", async () => {
+    const COMMANDES: Json[] = [[0, 0, { name: "x" }], [1, 5, { name: "x" }], [2, 5], [4, 5], [6, 0, [5]], [3, 5], [5]];
+    const cas: [Json, string][] = [
+      ...COMMANDES.flatMap((c): [Json, string][] => [
+        [{ invoice_ids: [c] }, "field invoice_ids not allowed: write on account.move directly"],
+        [{ sale_order_ids: [c] }, "field sale_order_ids not allowed: write on sale.order directly"],
+        [{ x_factures_ids: [c] }, "field x_factures_ids not allowed: write on account.move directly"],
+      ]),
+      [{ invoice_ids: false }, "field invoice_ids not allowed: write on account.move directly"],
+      [{ x_factures_ids: [] }, "field x_factures_ids not allowed: write on account.move directly"],
+      [{ x_nom_commande: "x" }, "field x_nom_commande not allowed: write on sale.order directly"],
+      [{ x_client_commande: "x" }, "field x_client_commande not allowed: write on sale.order directly"],
+      [{ x_lignes_commande: [[0, 0, { name: "x" }]] }, "field x_lignes_commande not allowed: write on sale.order directly"],
+      // Dans les lignes d'un modèle hors du plancher : la même règle.
+      [{ child_ids: [[0, 0, { name: "y", sale_order_ids: [[4, 5]] }]] }, "field child_ids[0].sale_order_ids not allowed: write on sale.order directly"],
+    ];
+    for (const [values, raison] of cas)
+      for (const action of ["odoo_create_record", "odoo_update_records"])
+        expect(await odoo(action, { model: "res.partner", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(values) }), `${action} ${JSON.stringify(values)}`).toEqual({
+          texte: `values not allowed: ${raison}`,
+          erreur: true,
+        });
+    // Rien n'est parti chez Odoo qu'une lecture des champs ; aucune facture, aucune commande lue.
+    const lus = await appelsOdoo();
+    expect(lus.every((x) => / fields_get$/.test(x))).toBe(true);
+    expect(lus.filter((x) => /^(account\.move|sale\.order) /.test(x))).toEqual([]);
+    // Un many2one vers une facture ou une commande : il ne fait que pointer, il part.
+    for (const values of [{ x_facture_id: 88 }, { x_commande_id: 7, name: "a" }, { x_facture_id: false }]) {
+      await viderJournal();
+      expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: JSON.stringify(values) }), JSON.stringify(values)).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual(["res.partner write"]);
+    }
+    // Les mêmes lignes écrites sur la commande ou la facture elle-même : relues comme avant, elles partent.
+    for (const [model, values] of [
+      ["sale.order", { order_line: [[0, 0, { name: "x" }], [1, 5, { name: "x" }], [2, 5], [4, 5], [6, 0, [5]]] }],
+      ["sale.order", { name: "a", partner_id: 7 }],
+      ["account.move", { ref: "a", partner_id: 7 }],
+    ] as [string, Json][]) {
+      await viderJournal();
+      expect(await odoo("odoo_update_records", { model, ids: [1], values: JSON.stringify(values) }), `${model} ${JSON.stringify(values)}`).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual([`${model} write`]);
+    }
+  });
+
+  it("les lignes de commande et d'achat, les mouvements de stock, les rapprochements : au plancher ; depuis un contact, seulement par un many2one ; écrits sur eux-mêmes, ils passent la relecture", async () => {
+    const cas: [Json, string][] = [
+      [{ x_lignes_ids: [[0, 0, { name: "x" }]] }, "field x_lignes_ids not allowed: write on sale.order.line directly"],
+      [{ x_lignes_ids: [[4, 5]] }, "field x_lignes_ids not allowed: write on sale.order.line directly"],
+      [{ x_lignes_achat_ids: [[6, 0, [5]]] }, "field x_lignes_achat_ids not allowed: write on purchase.order.line directly"],
+      [{ x_mouvements_ids: false }, "field x_mouvements_ids not allowed: write on stock.move directly"],
+      [{ x_rapprochements_ids: [[4, 5]] }, "field x_rapprochements_ids not allowed: write on account.partial.reconcile directly"],
+    ];
+    for (const [values, raison] of cas)
+      for (const action of ["odoo_create_record", "odoo_update_records"])
+        expect(await odoo(action, { model: "res.partner", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(values) }), `${action} ${JSON.stringify(values)}`).toEqual({
+          texte: `values not allowed: ${raison}`,
+          erreur: true,
+        });
+    expect(await ecritures()).toEqual([]);
+    // Un many2one vers une ligne : il pointe, il part.
+    await viderJournal();
+    expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: '{"x_ligne_id": 5}' })).toMatchObject({ erreur: false });
+    expect(await ecritures()).toEqual(["res.partner write"]);
+    // Les réglages comptables (taxes, journaux) : un many2many depuis un contact les lie, les détache, les vide ou les
+    // remplace ; il n'y crée ni n'y modifie rien. Un one2many vers eux reste refusé.
+    for (const [values, raison] of [
+      [{ x_taxes_ids: [[0, 0, { name: "x" }]] }, "field x_taxes_ids[0] not allowed: write on account.tax directly"],
+      [{ x_taxes_ids: [[1, 2, { amount: 0 }]] }, "field x_taxes_ids[0] not allowed: write on account.tax directly"],
+      [{ x_journaux_ids: [[2, 2]] }, "field x_journaux_ids[0] not allowed: write on account.journal directly"],
+      [{ x_comptes_ids: [[4, 2]] }, "field x_comptes_ids not allowed: write on account.account directly"],
+    ] as [Json, string][])
+      expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: JSON.stringify(values) }), JSON.stringify(values)).toEqual({ texte: `values not allowed: ${raison}`, erreur: true });
+    // Les feuilles de temps (account.analytic.line) sont hors du plancher : une ligne se crée, se modifie ou se retire depuis
+    // un autre modèle.
+    for (const values of [{ x_temps_ids: [[0, 0, { name: "Réunion" }]] }, { x_temps_ids: [[1, 4, { name: "Réunion" }]] }, { x_temps_ids: [[2, 4]] }]) {
+      await viderJournal();
+      expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: JSON.stringify(values) }), JSON.stringify(values)).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual(["res.partner write"]);
+    }
+    for (const values of [{ x_taxes_ids: [[6, 0, [1, 2]]] }, { x_taxes_ids: [[4, 3], [3, 1]] }, { x_journaux_ids: [[5]] }, { x_taxes_ids: false }]) {
+      await viderJournal();
+      expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: JSON.stringify(values) }), JSON.stringify(values)).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual(["res.partner write"]);
+    }
+    // Sur la ligne elle-même, ses taxes et ses sous-lignes passent la relecture.
+    for (const action of ["odoo_create_record", "odoo_update_records"]) {
+      await viderJournal();
+      const values = { name: "Bureau", order_id: 7, tax_id: [[6, 0, [1, 2]]], x_sous_lignes: [[0, 0, { name: "Pied" }]] };
+      expect(await odoo(action, { model: "sale.order.line", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(values) }), action).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual([`sale.order.line ${action === "odoo_create_record" ? "create" : "write"}`]);
+    }
+  });
+
+  it("les participants d'un événement, l'étape d'une tâche ou d'un ticket : écrits sur leur modèle, ils passent la relecture ; depuis un autre modèle, refusés sans écriture", async () => {
+    const cas: [string, Json, string][] = [
+      // Un many2many vers un événement en fait un participant : refusé quelle que soit sa valeur.
+      ...([[0, 0, { name: "Réunion", partner_ids: [[4, 7]] }], [1, 5, { attendee_ids: [[0, 0, { partner_id: 7 }]] }], [0, 0, { name: "Pour soi" }], [4, 5], [6, 0, [5]], [3, 5]] as Json[]).map((c): [string, Json, string] => [
+        "res.partner",
+        { x_evenements_ids: [c] },
+        "field x_evenements_ids not allowed: write on calendar.event directly",
+      ]),
+      ["res.partner", { x_invites: [[4, 7]] }, "field x_invites not allowed: write on calendar.event directly"],
+      ...([[0, 0, { partner_id: 7 }], [1, 5, { state: "accepted" }], [4, 5], [6, 0, [5]], [2, 5], [5]] as Json[]).map((c): [string, Json, string] => [
+        "res.partner",
+        { x_participants_ids: [c] },
+        "field x_participants_ids not allowed: write on calendar.attendee directly",
+      ]),
+      ["res.partner", { x_participants_ids: false }, "field x_participants_ids not allowed: write on calendar.attendee directly"],
+      ["res.partner", { x_taches_ids: [[0, 0, { name: "Relance", stage_id: 3 }]] }, "field x_taches_ids[0].stage_id not allowed: write on project.task directly"],
+      ["res.partner", { x_taches_ids: [[1, 5, { stage_id: 3 }]] }, "field x_taches_ids[0].stage_id not allowed: write on project.task directly"],
+      ["res.partner", { x_etape_tache: 3 }, "field x_etape_tache not allowed: write on project.task directly"],
+      ["res.partner", { x_tickets_ids: [[1, 5, { stage_id: 2 }]] }, "field x_tickets_ids[0].stage_id not allowed: write on helpdesk.ticket directly"],
+      // Dans les lignes d'une tâche sans étape : la sous-tâche suit la même règle.
+      ["project.task", { name: "Parent", child_ids: [[0, 0, { name: "Enfant", stage_id: 3 }]] }, "field child_ids[0].stage_id not allowed: write on project.task directly"],
+    ];
+    for (const [model, values, raison] of cas)
+      for (const action of ["odoo_create_record", "odoo_update_records"]) {
+        await viderJournal();
+        expect(await odoo(action, { model, ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(values) }), `${action} ${JSON.stringify(values)}`).toEqual({
+          texte: `values not allowed: ${raison}`,
+          erreur: true,
+        });
+        expect(await ecritures(), `${action} ${JSON.stringify(values)}`).toEqual([]);
+      }
+    // Le prix de revient d'une variante, écrit depuis son modèle de produit sans y être au plancher : refusé ; écrit avec le
+    // prix du modèle, l'écriture est au plancher et part.
+    for (const action of ["odoo_create_record", "odoo_update_records"]) {
+      await viderJournal();
+      expect(await odoo(action, { model: "product.template", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify({ name: "Bureau", product_variant_ids: [[1, 4, { standard_price: 0.01 }]] }) }), action).toEqual({
+        texte: "values not allowed: field product_variant_ids[0].standard_price not allowed: write on product.product directly",
+        erreur: true,
+      });
+      expect(await ecritures()).toEqual([]);
+      expect(await odoo(action, { model: "product.template", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify({ standard_price: 12, product_variant_ids: [[1, 4, { standard_price: 12 }]] }) }), action).toMatchObject({ erreur: false });
+    }
+    // Un many2one vers un événement, un participant ou une tâche : il pointe, il part.
+    for (const values of [{ x_evenement_id: 4 }, { x_participant_id: 5 }, { x_tache_id: 6 }, { x_taches_ids: [[0, 0, { name: "Sans étape" }]] }]) {
+      await viderJournal();
+      expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: JSON.stringify(values) }), JSON.stringify(values)).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual(["res.partner write"]);
+    }
+    // Écrits sur leur modèle, ils passent la relecture : l'instance met l'écriture au plancher.
+    for (const [model, values] of [
+      ["calendar.event", { name: "Réunion", partner_ids: [[6, 0, [7, 8]]], attendee_ids: [[0, 0, { partner_id: 7 }]] }],
+      ["calendar.event", { name: "Pour soi", start: "2026-12-15 09:00:00" }],
+      ["calendar.attendee", { state: "accepted" }],
+      ["project.task", { name: "Relance", stage_id: 3, child_ids: [[0, 0, { name: "Enfant", stage_id: 3 }]] }],
+      ["helpdesk.ticket", { stage_id: 2 }],
+    ] as [string, Json][])
+      for (const action of ["odoo_create_record", "odoo_update_records"]) {
+        await viderJournal();
+        expect(await odoo(action, { model, ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(values) }), `${model} ${action}`).toMatchObject({ erreur: false });
+        expect(await ecritures()).toEqual([`${model} ${action === "odoo_create_record" ? "create" : "write"}`]);
+      }
   });
 
   const OPERATEURS_PERMIS = ["=", "!=", "<", "<=", ">", ">=", "=?", "=like", "=ilike", "like", "not like", "ilike", "not ilike", "in", "not in", "not =like", "not =ilike"];
@@ -1892,15 +2052,30 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
   });
 
   it("modèles jamais écrits : refusés comme cible d'une écriture, lus ; un many2one et les commandes 3 à 6 d'un many2many vers eux permis, 0 à 2 et un one2many refusés", async () => {
-    for (const model of ["res.users", "res.users.log", "res.groups", "website", "portal.wizard", "portal.wizard.user", "change.password.wizard"]) {
+    const JAMAIS: string[] = [
+      "res.users", "res.users.log", "res.groups", "website", "portal.wizard", "portal.wizard.user", "change.password.wizard", "mail.message", "mail.followers", "mail.activity",
+      "mail.notification", "mail.template", "mail.scheduled.message", "sms.sms", "mailing.mailing", "snailmail.letter", "whatsapp.message",
+    ];
+    for (const model of JAMAIS) {
       expect(await odoo("odoo_update_records", { model, ids: [1], values: '{"name": "x"}' }), model).toEqual({ texte: "model not allowed", erreur: true });
       expect(await odoo("odoo_create_record", { model, values: '{"name": "x"}' }), model).toEqual({ texte: "model not allowed", erreur: true });
       expect(await odoo("odoo_call_method", { model, method: "action_archive", ids: [1] }), model).toEqual({ texte: "model not allowed", erreur: true });
       expect(await odoo("odoo_delete_records", { model, ids: [1] }), model).toEqual({ texte: "model not allowed", erreur: true });
     }
     expect(await horsModeles()).toEqual([]);
-    expect(await odoo("odoo_search_records", { model: "res.users" })).toMatchObject({ erreur: false });
+    for (const model of ["res.users", "mail.message", "mail.followers", "mail.template", "sms.sms", "mailing.mailing", "snailmail.letter", "whatsapp.message"])
+      expect(await odoo("odoo_search_records", { model }), model).toMatchObject({ erreur: false });
     const refuses: [Json, string][] = [
+      [{ message_ids: [[4, 2]] }, "field message_ids not allowed"],
+      [{ sms_ids: [[0, 0, { body: "x" }]] }, "field sms_ids not allowed"],
+      [{ sms_ids: [[4, 2]] }, "field sms_ids not allowed"],
+      [{ mail_ids: [[0, 0, { subject: "x" }]] }, "field mail_ids not allowed"],
+      [{ mail_ids: false }, "field mail_ids not allowed"],
+      [{ mailing_list_ids: [[0, 0, { name: "Clients" }]] }, "field mailing_list_ids[0] not allowed"],
+      [{ message_ids: [[0, 0, { body: "x" }]] }, "field message_ids not allowed"],
+      [{ message_follower_ids: [[0, 0, { partner_id: 7 }]] }, "field message_follower_ids not allowed"],
+      [{ activity_ids: [[0, 0, { summary: "x" }]] }, "field activity_ids[0] not allowed"],
+      [{ activity_ids: [[1, 2, { summary: "x" }]] }, "field activity_ids[0] not allowed"],
       [{ group_ids: [[0, 0, { name: "Admins" }]] }, "field group_ids[0] not allowed"],
       [{ group_ids: [[1, 2, { name: "x" }]] }, "field group_ids[0] not allowed"],
       [{ group_ids: [[2, 2]] }, "field group_ids[0] not allowed"],
@@ -1918,13 +2093,63 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
           erreur: true,
         });
     expect(await ecritures()).toEqual([]);
-    const permises = { name: "a", user_id: 2, website_id: 1, group_ids: [[6, 0, [1, 2]], [4, 3], [3, 4], [5]] };
+    const permises = { name: "a", user_id: 2, website_id: 1, group_ids: [[6, 0, [1, 2]], [4, 3], [3, 4], [5]], message_id: 9, activity_ids: [[4, 3]], template_id: 4, mailing_list_ids: [[4, 2]] };
     for (const action of ["odoo_create_record", "odoo_update_records"]) {
       await viderJournal();
       expect(await odoo(action, { model: "essai.liens", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(permises) }), action).toMatchObject({ erreur: false });
       expect(await ecritures()).toEqual([`essai.liens ${action === "odoo_create_record" ? "create" : "write"}`]);
-      expect((await appelsOdoo()).filter((x) => /^(res\.users|res\.groups|website) /.test(x))).toEqual([]);
+      expect((await appelsOdoo()).filter((x) => /^(res\.users|res\.groups|website|mail\.|mailing\.) /.test(x))).toEqual([]);
     }
+  });
+
+  it("les comptes bancaires des contacts : depuis un contact, seulement par un many2one ; écrits sur eux-mêmes, ils passent la relecture", async () => {
+    const COMMANDES: Json[] = [[0, 0, { acc_number: "x" }], [1, 5, { acc_number: "x" }], [2, 5], [3, 5], [4, 5], [5], [6, 0, [5]]];
+    const cas: [Json, string][] = [
+      ...COMMANDES.flatMap((c): [Json, string][] => [
+        [{ bank_ids: [c] }, "field bank_ids not allowed: write on res.partner.bank directly"],
+        [{ x_comptes_bancaires_ids: [c] }, "field x_comptes_bancaires_ids not allowed: write on res.partner.bank directly"],
+      ]),
+      [{ bank_ids: false }, "field bank_ids not allowed: write on res.partner.bank directly"],
+      [{ bank_ids: [] }, "field bank_ids not allowed: write on res.partner.bank directly"],
+      [{ child_ids: [[0, 0, { name: "y", bank_ids: [[0, 0, { acc_number: "x" }]] }]] }, "field child_ids[0].bank_ids not allowed: write on res.partner.bank directly"],
+    ];
+    for (const [values, raison] of cas)
+      for (const action of ["odoo_create_record", "odoo_update_records"])
+        expect(await odoo(action, { model: "res.partner", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(values) }), `${action} ${JSON.stringify(values)}`).toEqual({
+          texte: `values not allowed: ${raison}`,
+          erreur: true,
+        });
+    // Rien n'est parti chez Odoo qu'une lecture des champs, et aucune de celles d'un compte bancaire.
+    const lus = await appelsOdoo();
+    expect(lus.every((x) => / fields_get$/.test(x))).toBe(true);
+    expect(lus.filter((x) => x.startsWith("res.partner.bank "))).toEqual([]);
+    for (const values of [{ x_compte_bancaire_id: 5 }, { x_compte_bancaire_id: false, name: "a" }]) {
+      await viderJournal();
+      expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: JSON.stringify(values) }), JSON.stringify(values)).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual(["res.partner write"]);
+    }
+    for (const action of ["odoo_create_record", "odoo_update_records"]) {
+      await viderJournal();
+      expect(await odoo(action, { model: "res.partner.bank", ids: action === "odoo_update_records" ? [1] : undefined, values: '{"acc_number": "x", "partner_id": 7}' }), action).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual([`res.partner.bank ${action === "odoo_create_record" ? "create" : "write"}`]);
+    }
+  });
+
+  it("les abonnés d'un enregistrement (message_partner_ids) : refusés à l'écriture sur tout modèle, quelle que soit la valeur, dans les lignes et par un champ lié", async () => {
+    const cas: [string, Json, string][] = [
+      ...[[[4, 7]], [[6, 0, [7]]], [[3, 7]], [[5]], [], false, null, 7, "x"].map((v): [string, Json, string] => ["res.partner", { message_partner_ids: v }, "field message_partner_ids not allowed"]),
+      ["res.partner", { name: "a", child_ids: [[0, 0, { name: "b", message_partner_ids: [[4, 7]] }]] }, "field child_ids[0].message_partner_ids not allowed"],
+      ["sale.order", { message_partner_ids: [[4, 7]] }, "field message_partner_ids not allowed"],
+      ["res.partner.bank", { message_partner_ids: [[4, 7]] }, "field message_partner_ids not allowed"],
+      ["essai.liens", { x_abonnes_ids: [[4, 7]] }, "field x_abonnes_ids not allowed"],
+    ];
+    for (const [model, values, raison] of cas)
+      for (const action of ["odoo_create_record", "odoo_update_records"])
+        expect(await odoo(action, { model, ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(values) }), `${action} ${model} ${JSON.stringify(values)}`).toEqual({
+          texte: `values not allowed: ${raison}`,
+          erreur: true,
+        });
+    expect(await ecritures()).toEqual([]);
   });
 
   it("champs secrets : refusés dans les valeurs, le domaine, le tri et les champs demandés ; retirés de toute réponse ; certificate.* et les méthodes d'inscription refusés", async () => {

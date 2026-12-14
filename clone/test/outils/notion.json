@@ -1,0 +1,67 @@
+{
+  "application": "notion",
+  "version": "20261208_00",
+  "outils": [
+    {
+      "slug": "NOTION_FETCH_BLOCK_CONTENTS",
+      "name": "Fetch Notion block children",
+      "description": "Retrieves a paginated list of direct, first-level child block objects for a given parent Notion block or page ID.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "block_id": {
+            "type": "string"
+          },
+          "page_size": {
+            "type": "integer"
+          },
+          "start_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "block_id"
+        ]
+      },
+      "tags": [
+        "openWorldHint",
+        "readOnlyHint",
+        "idempotentHint"
+      ]
+    },
+    {
+      "slug": "NOTION_CREATE_NOTION_PAGE",
+      "name": "Create Notion page",
+      "description": "Creates a new page in a Notion workspace under a specified parent page or database. Supports creating pages with markdown content using the native markdown parameter, or as an empty page that can be populated later.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "parent_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "markdown": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "cover": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "parent_id",
+          "title"
+        ]
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "createHint"
+      ]
+    }
+  ]
+}

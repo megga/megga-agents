@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { enteteCompte } from "@/components/clone/compte-onglet";
 import { Erreur } from "@/components/clone/erreur";
+import { partirVersABientot } from "@/components/clone/a-bientot";
 import { oublierSaisie } from "@/components/clone/etats";
 import { ActionsFenetre, BOUTON, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
 import { flechesRadio } from "@/components/clone/glisse";
@@ -85,9 +86,11 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs, arrete = 
     setEnvoi(false);
     // Le plancher : la clé d'accès ou le code de l'application, puis la suppression reprend d'elle-même.
     if (!r?.ok) return refuse(r, "effacer");
-    // Une vraie navigation : rien du compte effacé ne reste caché dans la page (cacheComponents).
+    // « À bientôt », comme la toile (Réglages, supprimer), par une vraie navigation : rien du compte effacé ne reste caché
+    // dans la page (cacheComponents).
     oublierSaisie();
-    window.location.replace("/connexion");
+    fermer();
+    await partirVersABientot();
   }
 
   return (

@@ -1,8 +1,8 @@
 // Les coupes fermées des réponses lues (W10, plan 26.9, choix de Julien du 11.12.2026) : pour un seul outil d'une application
 // du fournisseur de connexions, ou (lot N1 du plan 29, `cle`) une seule action d'une application à clé, la liste des chemins
-// gardés de sa réponse. Écrites ici, jamais dans la table JSON des gestes,
-// qui ne fait que les nommer (commun/gestes.ts, « coupe » d'une correspondance, contrôlée au chargement). Un fichier à part :
-// le relais l'importe sans la table des gestes ni le catalogue des spécialistes.
+// gardés de sa réponse. Écrites dans le fichier de leur application (atelier/gabarits/catalogue/_applications/, S2a), jamais
+// dans la table JSON des gestes, qui ne fait que les nommer (commun/gestes.ts, « coupe » d'une correspondance, contrôlée au
+// chargement). Un fichier à part : le relais l'importe sans la table des gestes ni le catalogue des spécialistes.
 //
 // Le besoin. La demande de fusion GitHub rend des empreintes de commit de 40 signes (head.sha, base.sha, merge_commit_sha),
 // que la recherche des secrets prend pour des jetons ; les blocs d'une page Notion portent, dans un bloc d'image ou de fichier,
@@ -28,7 +28,10 @@
 // les autres. Les textes lus d'un tel objet comptent aussi chaque colonne avec sa valeur (« Mot de passe : tournesol »), comme
 // le modèle les lit : textesLus les tire de l'arbre de la coupe, jamais de l'identité d'un objet.
 
-/** Une erreur dans une coupe écrite ici : le clone et le relais ne démarrent pas, jamais en silence. */
+import { empreinte } from "./empreinte";
+import { APPLICATIONS, parCle } from "./tables-applications";
+
+/** Une erreur dans une coupe : le clone et le relais ne démarrent pas, jamais en silence. */
 export class CoupeInvalide extends Error {}
 
 /**
@@ -74,187 +77,94 @@ export const TEXTES_NOTION = Object.freeze([
   "paragraph", "heading_1", "heading_2", "heading_3", "bulleted_list_item", "numbered_list_item", "to_do", "quote", "callout", "toggle",
 ] as const);
 
-export const COUPES_REPONSE = Object.freeze({
-  /**
-   * Une demande de fusion GitHub (« GITHUB_GET_A_PULL_REQUEST », relevé du 08.12.2026, version 20261208_00) : son numéro, son
-   * titre, sa description, son état, son auteur, ses branches, ses compteurs et son lien. Ni empreinte de commit, ni nom de
-   * fichier, ni dépôt d'origine.
-   */
-  github_pr: Object.freeze({
-    application: "github",
-    outil: "GITHUB_GET_A_PULL_REQUEST",
-    chemins: Object.freeze([
-      "number", "title", "body", "state", "draft", "merged", "user.login", "base.ref", "head.ref", "commits", "additions", "deletions", "changed_files", "comments",
-      "review_comments", "html_url",
-    ]),
-    exiges: Object.freeze(["html_url"]),
-  }),
-  /**
-   * Les blocs du premier niveau d'une page Notion (« NOTION_FETCH_BLOCK_CONTENTS », relevé du 08.12.2026, version
-   * 20261208_00), à la racine de la réponse d'après le schéma de sortie relevé : « has_more », et pour chaque bloc son type,
-   * s'il a des blocs sous lui, et pour un bloc de texte son texte brut. Aucun « id », aucun « href », aucune adresse, aucun
-   * « next_cursor ». Cent blocs au plus : la taille de page que la table pose (« page_size »), et la longueur la plus grande
-   * d'un texte riche chez Notion.
-   */
-  notion_blocs: Object.freeze({
-    application: "notion",
-    outil: "NOTION_FETCH_BLOCK_CONTENTS",
-    chemins: Object.freeze([
-      "has_more",
-      "results[].type",
-      "results[].has_children",
-      ...TEXTES_NOTION.map((t) => `results[type=${t}].${t}.rich_text[].plain_text`),
-      "results[type=to_do].to_do.checked",
-    ]),
-    plafond: 100,
-    exiges: Object.freeze(["results", "has_more"]),
-  }),
-  /**
-   * Les lignes d'une table Airtable (« AIRTABLE_LIST_RECORDS », relevé du 12.12.2026, version 20261116_00), à la racine de la
-   * réponse d'après le schéma de sortie relevé (W13) : pour chaque ligne, sa date de création et ses valeurs simples, sous le
-   * nom de leur colonne. Ni « id » de ligne, ni « offset » (le curseur de la page suivante), ni « commentCount » ; aucune
-   * pièce jointe, aucun collaborateur, aucune ligne liée, aucun choix multiple, aucun calcul en erreur (des objets ou des
-   * listes). Cent lignes au plus : la taille de page et le nombre de lignes que la table pose (« pageSize », « maxRecords »).
-   */
-  airtable_lignes: Object.freeze({
-    application: "airtable",
-    outil: "AIRTABLE_LIST_RECORDS",
-    chemins: Object.freeze(["records[].createdTime", "records[].fields.*"]),
-    plafond: 100,
-    exiges: Object.freeze(["records"]),
-  }),
-  // ---------- Les lectures des applications à clé (lot N1 du plan 29) ----------
-  // Aucune n'est confrontée à une vraie réponse (aucun compte d'essai) : chaque chemin vient du code de l'action dans le
-  // paquet installé, quand elle remodèle la réponse, sinon de la documentation publique de l'éditeur. Ni identifiant, ni
-  // adresse, ni contenu HTML, ni texte libre écrit par d'autres (notes, descriptions) : les noms, sujets, dates, montants,
-  // statuts et compteurs que le texte du workflow demande.
-  /**
-   * Les dernières campagnes envoyées de Brevo (« list_email_campaigns », @activepieces/piece-sendinblue 0.6.2, qui rend le
-   * corps de GET /v3/emailCampaigns tel quel ; sa forme d'après la documentation de Brevo) : nom, sujet, statut, date d'envoi
-   * et les compteurs de « statistics.globalStats ». Ni contenu HTML, ni lien de partage, ni expéditeur, ni listes.
-   */
-  brevo_campagnes: Object.freeze({
-    application: "brevo",
-    outil: "list_email_campaigns",
-    cle: true as const,
-    chemins: Object.freeze([
-      "count",
-      "campaigns[].name",
-      "campaigns[].subject",
-      "campaigns[].status",
-      "campaigns[].sentDate",
-      ...["sent", "delivered", "uniqueViews", "viewed", "uniqueClicks", "clickers", "unsubscriptions", "hardBounces", "softBounces", "complaints"].map((k) => `campaigns[].statistics.globalStats.${k}`),
-    ]),
-    plafond: 5,
-    exiges: Object.freeze(["campaigns"]),
-  }),
-  /**
-   * Les dernières campagnes envoyées de MailerLite (« list_campaigns », @activepieces/piece-mailer-lite 0.10.4, qui rend le
-   * corps de GET /api/campaigns tel quel ; sa forme d'après la documentation de MailerLite, où chaque taux est un objet
-   * { float, string }) : nom, statut, type, fin de l'envoi, sujet de chaque e-mail, compteurs et taux en nombre ; le total de
-   * « meta ». Ni adresse d'aperçu ou de capture, ni expéditeur, ni texte de l'e-mail.
-   */
-  mailerlite_campagnes: Object.freeze({
-    application: "mailerlite",
-    outil: "list_campaigns",
-    cle: true as const,
-    chemins: Object.freeze([
-      "meta.total",
-      "data[].name",
-      "data[].status",
-      "data[].type",
-      "data[].finished_at",
-      "data[].emails[].subject",
-      ...["sent", "opens_count", "unique_opens_count", "clicks_count", "unique_clicks_count", "unsubscribes_count"].map((k) => `data[].stats.${k}`),
-      ...["open_rate", "click_rate", "unsubscribe_rate"].map((k) => `data[].stats.${k}.float`),
-    ]),
-    plafond: 10,
-    exiges: Object.freeze(["data"]),
-  }),
-  /**
-   * Les contacts trouvés dans Close (« search_contacts », @activepieces/piece-close 0.3.3, dont le code remodèle la réponse :
-   * { items, count, hasMore, nextCursor }, chaque contact par sa fonction « contact ») : nom, fonction, e-mail principal, dates.
-   * Ni identifiant (« cont_… », « lead_… », plus de 40 signes), ni curseur, ni téléphone, ni champ personnalisé.
-   */
-  close_contacts: Object.freeze({
-    application: "close",
-    outil: "search_contacts",
-    cle: true as const,
-    chemins: Object.freeze(["count", "hasMore", "items[].name", "items[].title", "items[].primaryEmail", "items[].dateCreated", "items[].dateUpdated"]),
-    plafond: 5,
-    exiges: Object.freeze(["items"]),
-  }),
-  /**
-   * Les affaires en cours de Close (« list_opportunities », même paquet, réponse remodelée : { items, count, hasMore,
-   * nextSkip }, chaque affaire par sa fonction « opportunity ») : le nom du prospect, le responsable, l'étape, le pipeline, le
-   * montant en centimes, sa devise et sa période, la confiance, les dates. Ni identifiant, ni note, ni champ personnalisé.
-   */
-  close_affaires: Object.freeze({
-    application: "close",
-    outil: "list_opportunities",
-    cle: true as const,
-    chemins: Object.freeze([
-      "count", "hasMore",
-      ...["leadName", "userName", "statusLabel", "statusType", "pipelineName", "valueCents", "valueCurrency", "valueFormatted", "valuePeriod", "confidence", "dateWon", "dateCreated", "dateUpdated"].map((k) => `items[].${k}`),
-    ]),
-    plafond: 20,
-    exiges: Object.freeze(["items"]),
-  }),
-  /**
-   * Les personnes trouvées dans folk (« search_people », @activepieces/piece-folk 0.2.2, dont le code rend { items, count,
-   * hasMore, nextCursor }, les personnes telles que GET /v1/people les rend ; leurs champs d'après la description de sortie du
-   * paquet) : nom, fonction, e-mails (des chaînes), noms des entreprises, date de création. Ni identifiant (« per_… »), ni
-   * curseur, ni description, ni champ personnalisé.
-   */
-  folk_personnes: Object.freeze({
-    application: "folk",
-    outil: "search_people",
-    cle: true as const,
-    chemins: Object.freeze(["count", "hasMore", "items[].fullName", "items[].jobTitle", "items[].emails[]", "items[].companies[].name", "items[].createdAt"]),
-    // Le plafond vaut pour chaque liste : la recherche en demande 5 (sa constante « limit »), une personne peut porter plus
-    // d'e-mails ou d'entreprises.
-    plafond: 20,
-    exiges: Object.freeze(["items"]),
-  }),
-  /**
-   * Les factures impayées d'Invoice Ninja (« list_invoices », @activepieces/piece-invoiceninja 0.5.4, dont le code remodèle
-   * la réponse : { items, page, perPage, total, hasMore }, chaque facture telle que l'API la rend ; ses champs d'après le
-   * transformateur public d'Invoice Ninja, InvoiceTransformer) : numéro, statut, dates, montant, solde, payé, acompte. Ni
-   * identifiant, ni invitation (son lien porte une clé), ni note, ni ligne. L'API ne rend pas la devise sur la facture.
-   * Aucune correspondance ne la nomme encore (choix de Julien du 13.12.2026) : le texte de point-paiements parle de
-   * centimes, Invoice Ninja rend des unités ; elle revient avec le texte revu.
-   */
-  invoiceninja_factures: Object.freeze({
-    application: "invoiceninja",
-    outil: "list_invoices",
-    cle: true as const,
-    chemins: Object.freeze([
-      "total", "hasMore",
-      ...["number", "status_id", "date", "due_date", "amount", "balance", "paid_to_date", "partial"].map((k) => `items[].${k}`),
-    ]),
-    plafond: 20,
-    exiges: Object.freeze(["items"]),
-  }),
-  /**
-   * Les factures d'Odoo (« odoo_find_invoices », @activepieces/piece-odoo 0.3.5, dont le code rend { model, count, offset,
-   * limit, has_more, next_offset, records }, chaque facture réduite aux champs de son modèle, une relation en « <champ> » et
-   * « <champ>_name ») : numéro, état, état du paiement, nom du client, dates, total, reste dû, nom de la devise. Ni
-   * identifiant, ni référence de paiement, ni document d'origine. Les champs secrets sont déjà retirés par le Worker
-   * (commun/odoo.ts, sansChampsSecrets), avant la coupe.
-   */
-  odoo_factures: Object.freeze({
-    application: "odoo",
-    outil: "odoo_find_invoices",
-    cle: true as const,
-    chemins: Object.freeze([
-      "count", "has_more",
-      ...["name", "state", "payment_state", "partner_id_name", "invoice_date", "invoice_date_due", "amount_total", "amount_residual", "currency_id_name"].map((k) => `records[].${k}`),
-    ]),
-    plafond: 20,
-    exiges: Object.freeze(["records"]),
-  }),
-}) satisfies Readonly<Record<string, CoupeReponseDef>>;
-export type CoupeReponse = keyof typeof COUPES_REPONSE;
+/**
+ * Les coupes, écrites dans le fichier de leur application (S2a, atelier/gabarits/catalogue/_applications/<application>.json,
+ * « coupes »), jamais dans la table des gestes ; rebâties ici dans l'ordre des fichiers (commun/tables-applications.ts),
+ * chacune lue par lireCoupe au chargement. Chaque chemin y est écrit en entier (les dix textes de TEXTES_NOTION pour
+ * « notion_blocs »).
+ *
+ * « github_pr » : une demande de fusion GitHub (« GITHUB_GET_A_PULL_REQUEST », relevé du 08.12.2026, version 20261208_00) : son
+ * numéro, son titre, sa description, son état, son auteur, ses branches, ses compteurs et son lien. Ni empreinte de commit, ni
+ * nom de fichier, ni dépôt d'origine.
+ *
+ * « notion_blocs » : les blocs du premier niveau d'une page Notion (« NOTION_FETCH_BLOCK_CONTENTS », relevé du 08.12.2026,
+ * version 20261208_00), à la racine de la réponse d'après le schéma de sortie relevé : « has_more », et pour chaque bloc son
+ * type, s'il a des blocs sous lui, et pour un bloc de texte son texte brut. Aucun « id », aucun « href », aucune adresse, aucun
+ * « next_cursor ». Cent blocs au plus : la taille de page que la table pose (« page_size »), et la longueur la plus grande d'un
+ * texte riche chez Notion.
+ *
+ * « airtable_lignes » : les lignes d'une table Airtable (« AIRTABLE_LIST_RECORDS », relevé du 12.12.2026, version 20261116_00),
+ * à la racine de la réponse d'après le schéma de sortie relevé (W13) : pour chaque ligne, sa date de création et ses valeurs
+ * simples, sous le nom de leur colonne. Ni « id » de ligne, ni « offset » (le curseur de la page suivante), ni
+ * « commentCount » ; aucune pièce jointe, aucun collaborateur, aucune ligne liée, aucun choix multiple, aucun calcul en erreur
+ * (des objets ou des listes). Cent lignes au plus : la taille de page et le nombre de lignes que la table pose (« pageSize »,
+ * « maxRecords »).
+ *
+ * Les lectures des applications à clé (lot N1 du plan 29) : aucune n'est confrontée à une vraie réponse (aucun compte
+ * d'essai) : chaque chemin vient du code de l'action dans le paquet installé, quand elle remodèle la réponse, sinon de la
+ * documentation publique de l'éditeur. Ni identifiant, ni adresse, ni contenu HTML, ni texte libre écrit par d'autres (notes,
+ * descriptions) : les noms, sujets, dates, montants, statuts et compteurs que le texte du workflow demande.
+ *
+ * « brevo_campagnes » : les dernières campagnes envoyées de Brevo (« list_email_campaigns », @activepieces/piece-sendinblue
+ * 0.6.2, qui rend le corps de GET /v3/emailCampaigns tel quel ; sa forme d'après la documentation de Brevo) : nom, sujet,
+ * statut, date d'envoi et les compteurs de « statistics.globalStats ». Ni contenu HTML, ni lien de partage, ni expéditeur, ni
+ * listes.
+ *
+ * « mailerlite_campagnes » : les dernières campagnes envoyées de MailerLite (« list_campaigns »,
+ * @activepieces/piece-mailer-lite 0.10.4, qui rend le corps de GET /api/campaigns tel quel ; sa forme d'après la documentation
+ * de MailerLite, où chaque taux est un objet { float, string }) : nom, statut, type, fin de l'envoi, sujet de chaque e-mail,
+ * compteurs et taux en nombre ; le total de « meta ». Ni adresse d'aperçu ou de capture, ni expéditeur, ni texte de l'e-mail.
+ *
+ * « close_contacts » : les contacts trouvés dans Close (« search_contacts », @activepieces/piece-close 0.3.3, dont le code
+ * remodèle la réponse : { items, count, hasMore, nextCursor }, chaque contact par sa fonction « contact ») : nom, fonction,
+ * e-mail principal, dates. Ni identifiant (« cont_… », « lead_… », plus de 40 signes), ni curseur, ni téléphone, ni champ
+ * personnalisé.
+ *
+ * « close_affaires » : les affaires en cours de Close (« list_opportunities », même paquet, réponse remodelée : { items, count,
+ * hasMore, nextSkip }, chaque affaire par sa fonction « opportunity ») : le nom du prospect, le responsable, l'étape, le
+ * pipeline, le montant en centimes, sa devise et sa période, la confiance, les dates. Ni identifiant, ni note, ni champ
+ * personnalisé.
+ *
+ * « folk_personnes » : les personnes trouvées dans folk (« search_people », @activepieces/piece-folk 0.2.2, dont le code rend {
+ * items, count, hasMore, nextCursor }, les personnes telles que GET /v1/people les rend ; leurs champs d'après la description
+ * de sortie du paquet) : nom, fonction, e-mails (des chaînes), noms des entreprises, date de création. Ni identifiant
+ * (« per_… »), ni curseur, ni description, ni champ personnalisé. Le plafond vaut pour chaque liste : la recherche en demande 5
+ * (sa constante « limit »), une personne peut porter plus d'e-mails ou d'entreprises.
+ *
+ * « invoiceninja_factures » : les factures impayées d'Invoice Ninja (« list_invoices », @activepieces/piece-invoiceninja 0.5.4,
+ * dont le code remodèle la réponse : { items, page, perPage, total, hasMore }, chaque facture telle que l'API la rend ; ses
+ * champs d'après le transformateur public d'Invoice Ninja, InvoiceTransformer) : numéro, statut, dates, montant, solde, payé,
+ * acompte. Ni identifiant, ni invitation (son lien porte une clé), ni note, ni ligne. L'API ne rend pas la devise sur la
+ * facture. Aucune correspondance ne la nomme encore (choix de Julien du 13.12.2026) : le texte de point-paiements parle de
+ * centimes, Invoice Ninja rend des unités ; elle revient avec le texte revu.
+ *
+ * « odoo_factures » : les factures d'Odoo (« odoo_find_invoices », @activepieces/piece-odoo 0.3.5, dont le code rend { model,
+ * count, offset, limit, has_more, next_offset, records }, chaque facture réduite aux champs de son modèle, une relation en
+ * « <champ> » et « <champ>_name ») : numéro, état, état du paiement, nom du client, dates, total, reste dû, nom de la devise.
+ * Ni identifiant, ni référence de paiement, ni document d'origine. Les champs secrets sont déjà retirés par le Worker
+ * (commun/odoo.ts, sansChampsSecrets), avant la coupe.
+ */
+export const COUPES_REPONSE: Readonly<Record<string, CoupeReponseDef>> = parCle(APPLICATIONS, "coupes", (d, application) => ({ application, ...d }));
+export type CoupeReponse = string;
+
+/** Les empreintes déjà calculées : la table est figée au chargement, chaque définition n'est hachée qu'une fois. */
+const EMPREINTES_COUPES = new Map<string, Promise<string>>();
+
+/**
+ * L'empreinte d'une coupe (plan 29, lot S2d, commun/empreinte.ts) : celle de sa définition entière (application, outil,
+ * chemins, plafond, exiges, cle) ; undefined si la table n'a pas de coupe de ce nom (une clé propre, jamais une du prototype).
+ * L'instance l'envoie avec la coupe qu'elle demande ; le relais la compare à la sienne avant tout appel.
+ */
+export function empreinteCoupe(nom: string): Promise<string | undefined> {
+  if (typeof nom !== "string" || !Object.hasOwn(COUPES_REPONSE, nom)) return Promise.resolve(undefined);
+  let e = EMPREINTES_COUPES.get(nom);
+  if (!e) {
+    EMPREINTES_COUPES.set(nom, (e = empreinte(COUPES_REPONSE[nom])));
+    // Un calcul en échec ne reste pas en cache : le suivant le refait.
+    e.catch(() => EMPREINTES_COUPES.delete(nom));
+  }
+  return e;
+}
 
 /**
  * La coupe de ce nom, si elle vise exactement cet outil, sur la voie du fournisseur de connexions : une clé propre de la table,
@@ -262,7 +172,7 @@ export type CoupeReponse = keyof typeof COUPES_REPONSE;
  */
 export function coupeReponseDe(nom: unknown, outil: unknown): CoupeReponseDef | undefined {
   if (typeof nom !== "string" || !Object.hasOwn(COUPES_REPONSE, nom)) return undefined;
-  const d = (COUPES_REPONSE as Readonly<Record<string, CoupeReponseDef>>)[nom];
+  const d = COUPES_REPONSE[nom];
   return d.outil === outil && d.cle !== true ? d : undefined;
 }
 
@@ -272,7 +182,7 @@ export function coupeReponseDe(nom: unknown, outil: unknown): CoupeReponseDef | 
  */
 export function coupeReponseCle(nom: unknown, application: unknown, outil: unknown): CoupeReponseDef | undefined {
   if (typeof nom !== "string" || !Object.hasOwn(COUPES_REPONSE, nom)) return undefined;
-  const d = (COUPES_REPONSE as Readonly<Record<string, CoupeReponseDef>>)[nom];
+  const d = COUPES_REPONSE[nom];
   return d.cle === true && d.application === application && d.outil === outil ? d : undefined;
 }
 
@@ -398,7 +308,7 @@ export function lireCoupe(nom: string, d: CoupeReponseDef): { racine: Objet; pla
 
 /** Les coupes livrées, lues au chargement : une coupe invalide empêche le clone et le relais de démarrer. */
 const LUES: ReadonlyMap<string, { racine: Objet; plafond: number }> = new Map(
-  Object.entries(COUPES_REPONSE as Readonly<Record<string, CoupeReponseDef>>).map(([n, d]): [string, { racine: Objet; plafond: number }] => [n, lireCoupe(n, d)]),
+  Object.entries(COUPES_REPONSE).map(([n, d]): [string, { racine: Objet; plafond: number }] => [n, lireCoupe(n, d)]),
 );
 
 // ---------- La coupe d'une réponse ----------
@@ -451,7 +361,7 @@ export function couperReponse(data: unknown, nom: string): Record<string, unknow
     if (x === HORS_FORME) return null;
     throw x;
   }
-  const d = (COUPES_REPONSE as Readonly<Record<string, CoupeReponseDef>>)[nom];
+  const d = COUPES_REPONSE[nom];
   return d.exiges.every((k) => Object.hasOwn(v, k) && v[k] !== null) ? v : null;
 }
 

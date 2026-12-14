@@ -192,7 +192,7 @@ export function AvisArgent({ avis, paiement, nom }: { avis: Avis; paiement: Paie
                     // le stockage refusé : fermé pour cette page
                   }
                 }}
-                className="-ml-1.5 grid size-8 flex-none place-items-center rounded-[10px] text-c-texte-2 hover:bg-[color-mix(in_srgb,var(--c-texte)_7%,transparent)] hover:text-c-texte"
+                className="-ml-1.5 grid size-8 flex-none place-items-center rounded-[10px] text-c-texte-2 hover:bg-[color-mix(in_srgb,var(--c-texte)_7%,var(--c-souci))] hover:text-c-texte"
               >
                 <svg viewBox="0 0 24 24" aria-hidden className="size-4">
                   <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />

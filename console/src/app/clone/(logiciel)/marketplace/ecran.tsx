@@ -75,7 +75,8 @@ function Tuile({ id, grande = false, fiche = false }: { id: string; grande?: boo
   return (
     <span
       className={`relative grid flex-none place-items-center ${taille}`}
-      style={{ background: grande ? "var(--c-tuile-grande)" : `color-mix(in srgb, ${c} 22%, var(--c-eleve))` }}
+      // Grande, la tuile est pleine : son encre mêlée à la teinte de sa carte (celle de « Pour vous », plus bas).
+      style={{ background: grande ? `color-mix(in srgb, var(--c-tuile-grande) var(--c-mix-tuile-grande), color-mix(in srgb, ${c} var(--c-mix-fort), var(--c-carte)))` : `color-mix(in srgb, ${c} 22%, var(--c-eleve))` }}
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- une image fixe, petite, déjà à sa taille */}
       {src && <img src={src} alt="" loading="lazy" decoding="async" draggable={false} className="h-[74%] w-[74%] object-contain select-none" />}
@@ -223,7 +224,7 @@ export function EcranMarketplace() {
           <h1 className={`m-0 text-[28px] leading-[35px] font-medium tracking-[-0.84px] text-c-texte @max-[700px]:text-[24px] @max-[700px]:leading-[30px]`}>{T.titre}</h1>
           <span className="text-[14px] text-c-texte-3">{T.compte(FICHES.length)}</span>
           <label
-            className={`ml-auto flex h-11 w-[320px] items-center gap-2.5 rounded-full bg-c-carte px-4 text-c-texte-2 outline-offset-2 outline-c-texte has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-solid @min-[1100px]:group-data-[avec-fiche]/page:ml-0 @min-[1100px]:group-data-[avec-fiche]/page:w-full @min-[700px]:-my-[4.5px] @max-[700px]:m-0 @max-[700px]:w-full`}
+            className={`ml-auto flex h-11 w-[320px] items-center gap-2.5 rounded-full bg-c-carte px-4 text-c-texte-2 [html:not(.souris)_&:has(input:focus-visible)]:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)] @min-[1100px]:group-data-[avec-fiche]/page:ml-0 @min-[1100px]:group-data-[avec-fiche]/page:w-full @min-[700px]:-my-[4.5px] @max-[700px]:m-0 @max-[700px]:w-full`}
           >
             <svg width="18" height="18" viewBox="-64 -64 640 640" aria-hidden="true" className="block flex-none">
               <path

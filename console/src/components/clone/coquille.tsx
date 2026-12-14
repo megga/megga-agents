@@ -8,10 +8,12 @@ import { oublierPremiersPas, type Profil } from "@/lib/clone-premiers-pas";
 import { PREMIER, specialiteDe } from "@/lib/clone-agents";
 import { cleRecentes, oublierRecentes } from "@/lib/clone-recherche";
 import { TC } from "@/lib/textes-clone";
+import { retenirPrenom } from "./a-bientot";
 import { FournirAgents, useAgents, VisageAgent } from "./agents";
 import { enteteCompte, retenirCompteOnglet } from "./compte-onglet";
 import { FicheAgent } from "./fiche-agent";
 import { CompterFournisseur, NombreFournisseur } from "./pastille-conv";
+import { useEcouterDepartReglages } from "./depart-reglages";
 import { AvisHorsLigne, SessionExpiree } from "./etats";
 import { IconeClone, type NomIconeClone } from "./icones";
 import { FournirProfil, VisageClone } from "./mascotte";
@@ -76,9 +78,10 @@ function useRecherche() {
         e.preventDefault();
         return;
       }
-      // Base UI ne pose pas aria-modal : toute fenêtre ouverte compte, sauf la recherche et une fenêtre qui se referme.
-      const autre = document.querySelector('[role="dialog"]:not([data-recherche]):not([data-ending-style]), [role="alertdialog"]:not([data-ending-style])');
-      if (autre) return;
+      // Base UI ne pose pas aria-modal : toute fenêtre ouverte compte, sauf la recherche, une fenêtre qui se referme et une
+      // fenêtre cachée (les Réglages fermés, que Next garde dans la page sans les montrer).
+      const autres = document.querySelectorAll('[role="dialog"]:not([data-recherche]):not([data-ending-style]), [role="alertdialog"]:not([data-ending-style])');
+      if ([...autres].some((el) => el.getClientRects().length > 0)) return;
       e.preventDefault();
       ouvrir();
     };
@@ -167,6 +170,8 @@ export function Coquille({
   children: React.ReactNode;
 }) {
   const chemin = usePathname();
+  // Le prénom de « À bientôt », l'écran qui suit la déconnexion ou la suppression du compte.
+  useEffect(() => retenirPrenom(prenom), [prenom]);
   // Un autre compte connecté avant sur ce navigateur : rien de ses réponses d'onboarding ne reste (lot 6), même si celui-ci
   // n'ouvre jamais l'onboarding.
   useEffect(() => {
@@ -181,6 +186,8 @@ export function Coquille({
   useEffect(() => retenirCompteOnglet(utilisateur), [utilisateur]);
   // Le thème choisi sur cet appareil avant que le compte le garde passe au compte, une fois (les e-mails le suivent).
   useEffect(() => void reprendreThemeAuCompte(utilisateur), [utilisateur]);
+  // Les Réglages grandissent depuis le lien cliqué (depart-reglages.ts).
+  useEcouterDepartReglages();
   // Les Réglages ouverts par leur adresse sont l'écran lui-même ; ouverts par-dessus un écran, ils sont dans leur case.
   const reglagesEnPage = useSelectedLayoutSegment() === "reglages";
   const router = useRouter();
@@ -329,7 +336,7 @@ export function Coquille({
           <FenetreNouvelAgent />
           {recherche.montee && (
             <Suspense fallback={null}>
-              <Recherche ouverte={recherche.ouverte} fermer={recherche.fermer} appel={recherche.appel} compte={utilisateur} />
+              <Recherche ouverte={recherche.ouverte} fermer={recherche.fermer} appel={recherche.appel} compte={utilisateur} prenom={prenom} />
             </Suspense>
           )}
         </div>

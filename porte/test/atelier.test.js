@@ -156,8 +156,10 @@ test("l'atelier derrière la porte : transmis tel quel, jeton compris", async ()
 
 // Les objets eux-mêmes
 
-function ctx({ running = false, secrets = {} } = {}) {
-  const stock = new Map([["secrets", secrets]]);
+function ctx({ running = false, secrets = {}, optionB = true } = {}) {
+  // Une cellule sur l'option B (Neon est retiré) ; son démarrage propre (la réserve, l'incarnation) est essayé dans
+  // atelier-base.test.js : ici, demarrerRecopie est remplacé par un simple start.
+  const stock = new Map([["secrets", secrets], ...(optionB ? [["recopie", { active: true }]] : [])]);
   const journal = [];
   const attentes = [];
   const c = {
@@ -193,18 +195,23 @@ test("l'atelier redémarre tout de suite, en douceur, seulement s'il tourne", as
 });
 
 test("l'atelier démarre en service « atelier », avec sa base et sans les secrets de Meta", async () => {
-  const a = ctx({ secrets: { DATABASE_URL: "postgresql://atelier" } });
+  // Une adresse Neon restée dans l'objet d'avant le retrait : jamais remise, effacée au démarrage.
+  const a = ctx({ secrets: { DATABASE_URL_NEON: "postgresql://atelier" } });
   const envW = { ADMIN_TOKEN: "admin", PORTE_URL: "https://porte", ANTHROPIC_API_KEY: "a", DEEPSEEK_API_KEY: "d", ELEVENLABS_API_KEY: "e",
     TELNYX_API_KEY: "t", META_TOKEN: "m", META_APP_SECRET: "s" };
   const atelier = new Atelier(a.ctx, envW);
+  atelier.demarrerRecopie = async (c, env) => c.start({ env });
   await atelier.demarrer();
   const [[quoi, o]] = a.journal;
   assert.equal(quoi, "start");
   // Le jeton interne de l'atelier (sa demande d'export, phase 5 de la base) : celui de son nom d'objet.
-  assert.deepEqual(o.env, { MEGGA_SERVICE: "atelier", DATABASE_URL: "postgresql://atelier", ADMIN_TOKEN: "admin", PORTE_URL: "https://porte", ANTHROPIC_API_KEY: "a", DEEPSEEK_API_KEY: "d",
+  assert.deepEqual(o.env, { MEGGA_SERVICE: "atelier", ADMIN_TOKEN: "admin", PORTE_URL: "https://porte", ANTHROPIC_API_KEY: "a", DEEPSEEK_API_KEY: "d",
     ELEVENLABS_API_KEY: "e", TELNYX_API_KEY: "t", INTERNE_TOKEN: await jetonInterne("admin", "megga") });
-  const sans = new Atelier(ctx().ctx, envW);
-  await assert.rejects(sans.demarrer(), /DATABASE_URL/);
+  assert.deepEqual(a.stock.get("secrets"), {});
+  // Hors de l'option B, l'atelier n'a aucune base où tourner : il ne démarre pas.
+  const hors = ctx({ optionB: false });
+  await assert.rejects(new Atelier(hors.ctx, envW).demarrer(), /pas sur l'option B/);
+  assert.deepEqual(hors.journal, []);
 });
 
 test("le suivi d'un client : réservé à MEGGA, transmis à son conteneur, paramètres filtrés", async () => {
@@ -276,16 +283,17 @@ test("les pannes d'un conteneur sont gardées, puis marquées résolues quand il
   a.ctx.container.getTcpPort = () => ({ fetch: async () => new Response("ok") });
   const agent = new AgentEurope(a.ctx, { ADMIN_TOKEN: "admin" });
   agent.demarrer = async () => {
-    throw new Error("secret du client manquant : DATABASE_URL");
+    throw new Error("secret du client manquant : GESTION_CLE");
   };
   await assert.rejects(agent.suivre(""));
   await assert.rejects(agent.fetch(new Request("http://agent/interne/autre")));
   let { alertes } = await agent.etat();
   assert.deepEqual(alertes.map((x) => [x.quoi, x.resolue]), [["demarrage", null], ["transmission", null]]);
-  assert.match(alertes[0].message, /DATABASE_URL/);
+  assert.match(alertes[0].message, /GESTION_CLE/);
   // le secret est posé : le conteneur démarre et répond à /sante
   delete agent.demarrer;
   agent.environnement = async () => ({});
+  agent.demarrerRecopie = async (c, env) => c.start({ env });
   a.ctx.container.running = false;
   await agent.fetch(new Request("http://agent/interne/autre"));
   ({ alertes } = await agent.etat());
@@ -335,11 +343,16 @@ test("l'atelier ne s'arrête qu'entre deux requêtes : une mise en service en co
 });
 
 test("le commit déployé (wrangler deploy --tag) est remis au conteneur", async () => {
-  const a = ctx({ secrets: { DATABASE_URL: "postgresql://atelier" } });
+  const lancer = (o, envW) => {
+    const at = new Atelier(o.ctx, envW);
+    at.demarrerRecopie = async (c, env) => c.start({ env });
+    return at.demarrer();
+  };
+  const a = ctx();
   const envW = { ADMIN_TOKEN: "admin", PORTE_URL: "https://porte", VERSION_PORTE: { id: "v1", tag: "abc123def456" } };
-  await new Atelier(a.ctx, envW).demarrer();
+  await lancer(a, envW);
   assert.equal(a.journal[0][1].env.MEGGA_REVISION, "abc123def456");
-  const b = ctx({ secrets: { DATABASE_URL: "postgresql://atelier" } });
-  await new Atelier(b.ctx, { ...envW, VERSION_PORTE: { id: "v2", tag: "" } }).demarrer();
+  const b = ctx();
+  await lancer(b, { ...envW, VERSION_PORTE: { id: "v2", tag: "" } });
   assert.equal("MEGGA_REVISION" in b.journal[0][1].env, false); // sans étiquette, l'image garde la sienne
 });

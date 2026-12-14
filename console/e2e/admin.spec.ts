@@ -102,7 +102,7 @@ async function rejoindre(page: Page, lien: string, compte: { nom: string; courri
   await expect(page.getByRole("heading", { name: TA.invitationTitre })).toBeVisible();
   await expect(page.getByText(TA.invitationPour(compte.courriel))).toBeVisible();
   await page.getByLabel(TA.votreNom).fill(compte.nom);
-  await page.getByLabel(TA.motDePasse).fill(compte.motDePasse);
+  await page.getByLabel(TA.motDePasse, { exact: true }).fill(compte.motDePasse);
   await page.getByRole("button", { name: TA.creerEtRejoindre }).click();
   await expect(page).toHaveURL(arrivee);
 }
@@ -392,7 +392,7 @@ test("un compte ordinaire reçoit la page introuvable sur /admin", async ({ page
   await page.getByRole("button", { name: T.inscriptionTitre }).click();
   await page.getByLabel(T.entreprise).fill(ORDINAIRE_ESSAI.entreprise);
   await page.getByLabel(T.courriel).fill(ORDINAIRE_ESSAI.courriel);
-  await page.getByLabel(T.motDePasse).fill(ORDINAIRE_ESSAI.motDePasse);
+  await page.getByLabel(T.motDePasse, { exact: true }).fill(ORDINAIRE_ESSAI.motDePasse);
   await page.getByRole("button", { name: T.creerCompte }).click();
   await expect(page).toHaveURL(/\/$/);
 
@@ -419,7 +419,7 @@ test("le compte d'un client, suspendu depuis l'onglet Accès, ne se connecte plu
   const seConnecter = async () => {
     await externe.goto(`${APP}/connexion`);
     await externe.getByLabel(T.courriel).fill(EXTERNE_ESSAI.courriel);
-    await externe.getByLabel(T.motDePasse).fill(EXTERNE_ESSAI.motDePasse);
+    await externe.getByLabel(T.motDePasse, { exact: true }).fill(EXTERNE_ESSAI.motDePasse);
     await externe.getByRole("button", { name: T.seConnecter, exact: true }).click();
   };
   const session = async () => (await externe.request.get(`${APP}/api/auth/get-session`)).json();

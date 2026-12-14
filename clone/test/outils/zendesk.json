@@ -1,0 +1,83 @@
+{
+  "application": "zendesk",
+  "version": "20261208_00",
+  "outils": [
+    {
+      "slug": "ZENDESK_GET_TICKET_COMMENTS",
+      "name": "Get ticket comments",
+      "description": "Get the comments of a ticket.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "ticket_id": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ticket_id"
+        ]
+      },
+      "tags": [
+        "readOnlyHint"
+      ]
+    },
+    {
+      "slug": "ZENDESK_SEARCH_ZENDESK",
+      "name": "Search",
+      "description": "Search tickets, users and organizations.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "per_page": {
+            "type": "integer"
+          },
+          "sort_by": {
+            "type": "string"
+          },
+          "sort_order": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "tags": [
+        "readOnlyHint",
+        "idempotentHint",
+        "openWorldHint",
+        "important",
+        "search"
+      ]
+    },
+    {
+      "slug": "ZENDESK_REPLY_ZENDESK_TICKET",
+      "name": "Reply to ticket",
+      "description": "Reply to a ticket.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "ticket_id": {
+            "type": "integer"
+          },
+          "body": {
+            "type": "string"
+          },
+          "public": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ticket_id",
+          "body"
+        ]
+      },
+      "tags": [
+        "createHint"
+      ]
+    }
+  ]
+}

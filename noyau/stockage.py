@@ -137,10 +137,10 @@ def moteur(url: str) -> Engine:
     with _VERROU:
         if url not in _MOTEURS:
             # hide_parameters : une erreur de la base ne cite jamais ses paramètres (des numéros, du texte de conversation).
-            # Une session en lecture seule (la copie depuis Neon, noyau/migration.py) n'a jamais de pool : SQLAlchemy remet
-            # read_only à False sur une connexion rendue au pool après un instantané en lecture seule (postgresql_readonly),
-            # et la transaction suivante, « BEGIN READ WRITE », passerait outre l'option de la session (trouvé par l'essai
-            # de la phase 4 ; tests/test_migration.py).
+            # Une session en lecture seule (les outils de mesure du banc) n'a jamais de pool : SQLAlchemy remet read_only à
+            # False sur une connexion rendue au pool après un instantané en lecture seule (postgresql_readonly), et la
+            # transaction suivante, « BEGIN READ WRITE », passerait outre l'option de la session (trouvé par l'essai de la
+            # phase 4).
             seule = {"poolclass": NullPool} if "default_transaction_read_only" in url else {}
             e = create_engine(url, pool_pre_ping=True, hide_parameters=True, **seule)
             if e.dialect.name == "sqlite":
@@ -344,7 +344,7 @@ JSON_NUL = object()
 # texte ou dans un JSON, un substitut Unicode seul (une moitié de paire, qui ne s'écrit pas en UTF-8), NaN et l'infini
 # dans un JSON. Une seule règle, la même sur les deux moteurs (assainir) : le NUL est retiré (ce qu'Agno fait déjà sous
 # Postgres), un substitut seul devient U+FFFD, NaN et l'infini dans un JSON deviennent null. L'export, lui, reste fidèle.
-# L'import applique la règle et compte ; les empreintes et la comparaison ligne à ligne (noyau/migration.py) se font sur
+# L'import applique la règle et compte ; les empreintes se font sur
 # cette forme : un aller et retour fidèle ne montre pas d'écart. Le compromis : deux valeurs qui ne diffèrent que par
 # ces caractères ont la même empreinte. Une clé primaire qui en porte un peut changer de valeur ou de rang à l'import :
 # l'écart est alors signalé (une clé en double, une empreinte différente), jamais caché.

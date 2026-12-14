@@ -4,7 +4,7 @@
 
 ## Où en est la console
 
-Elle est en ligne sur console.megga.ai, déployée depuis la branche `megga/console-vitesse`. Elle a été pensée pour des dizaines, puis des centaines d'agents d'entreprise.
+Elle est en ligne sur console.megga.ai, déployée depuis `main` (depuis le 01.12.2026 ; avant, depuis la branche `megga/console-vitesse`). Elle a été pensée pour des dizaines, puis des centaines d'agents d'entreprise.
 
 | Écran | Ce qu'il montre aujourd'hui |
 |---|---|

@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "application": "mailerlite",
+  "coupes": {
+    "mailerlite_campagnes": {
+      "outil": "list_campaigns",
+      "cle": true,
+      "chemins": [
+        "meta.total",
+        "data[].name",
+        "data[].status",
+        "data[].type",
+        "data[].finished_at",
+        "data[].emails[].subject",
+        "data[].stats.sent",
+        "data[].stats.opens_count",
+        "data[].stats.unique_opens_count",
+        "data[].stats.clicks_count",
+        "data[].stats.unique_clicks_count",
+        "data[].stats.unsubscribes_count",
+        "data[].stats.open_rate.float",
+        "data[].stats.click_rate.float",
+        "data[].stats.unsubscribe_rate.float"
+      ],
+      "plafond": 10,
+      "exiges": ["data"]
+    }
+  },
+  "cle": {
+    "rang": 4,
+    "nom": "MailerLite",
+    "famille": "a",
+    "genreCle": "SECRET_TEXT",
+    "champs": [
+      {
+        "nom": "secret_text",
+        "secret": true,
+        "forme": {
+          "genre": "signes",
+          "alphabet": [
+            "majuscules",
+            "minuscules",
+            "chiffres"
+          ],
+          "signes": [
+            "_",
+            "-"
+          ],
+          "longueur": [
+            1,
+            2000
+          ],
+          "morceaux": {
+            "separateur": ".",
+            "nombre": [
+              1,
+              3
+            ]
+          },
+          "total": [
+            8,
+            2000
+          ]
+        }
+      }
+    ],
+    "sujet": "email campaigns, subscribers, groups, segments, automations, forms",
+    "logo": "mailerlite",
+    "hotes": [
+      "connect.mailerlite.com"
+    ]
+  }
+}

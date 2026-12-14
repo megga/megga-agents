@@ -953,24 +953,24 @@ test("relecture des phases 1 à 3 : l'objet garde l'alerte d'un TXID refusé sou
 
 // Les mineurs de la relecture des phases 1 à 3 : les gardes qu'aucun essai ne tenait, et leurs corrections.
 
-test("la purge épargne chaque lignée tenue : la courante, sa source, celles du bail, d'une restauration et d'une migration en cours", async () => {
+test("la purge épargne chaque lignée tenue : la courante, sa source, celles du bail et d'une restauration en cours", async () => {
   const { etat, h } = etatRecopie();
   await etat.incarnation(undefined);
   const e = await etat.charger();
-  // Huit lignées portées abandonnées, toutes sorties de la fenêtre ; sept sont encore tenues par quelque chose.
+  // Sept lignées portées abandonnées, toutes sorties de la fenêtre ; six sont encore tenues par quelque chose. Une
+  // migration restée dans l'état d'une cellule basculée avant le retrait de Neon ne tient plus rien.
   Object.assign(e, {
     lignee: 2, source: 1, bail: { id: "b", lignee: 3, source: 4 },
-    restauration: { etape: "service", cible: 5, source: 6 }, migration: { etape: "copie", lignee: 7 },
-    abandonnees: [1, 2, 3, 4, 5, 6, 7, 8].map((lignee) => ({ lignee, fermee: h.t - RETENTION_LIGNEE_MS - 1 })),
+    restauration: { etape: "service", cible: 5, source: 6 }, migration: { etape: "basculee", lignee: 7 },
+    abandonnees: [1, 2, 3, 4, 5, 6, 7].map((lignee) => ({ lignee, fermee: h.t - RETENTION_LIGNEE_MS - 1 })),
   });
-  assert.deepEqual(await etat.ligneesASupprimer(), [8]);
-  // La restauration et la migration finies : leurs lignées ne sont plus tenues.
+  assert.deepEqual(await etat.ligneesASupprimer(), [7]);
+  // La restauration finie : ses lignées ne sont plus tenues.
   e.restauration.etape = "echec";
-  e.migration.etape = "echec";
-  assert.deepEqual(await etat.ligneesASupprimer(), [5, 6, 7, 8]);
+  assert.deepEqual(await etat.ligneesASupprimer(), [5, 6, 7]);
   // Le bail retiré : les siennes non plus.
   e.bail = null;
-  assert.deepEqual(await etat.ligneesASupprimer(), [3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(await etat.ligneesASupprimer(), [3, 4, 5, 6, 7]);
 });
 
 test("un instant ne se cherche jamais dans une lignée dont les fichiers sont supprimés", async () => {

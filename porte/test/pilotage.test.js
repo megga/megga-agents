@@ -97,14 +97,15 @@ function ctx({ running = false, secrets = {} } = {}) {
 }
 
 test("l'atelier range sa clé de pilotage, sans la rendre, et la remet à son conteneur", async () => {
-  const a = ctx({ secrets: { DATABASE_URL: "postgresql://atelier" } });
+  const a = ctx({ secrets: { STRIPE_CLE: "sk_essai" } });
   const atelier = new Atelier(a.ctx, { ADMIN_TOKEN: "admin", PORTE_URL: "https://porte" });
   assert.deepEqual(await atelier.poserSecrets({ PILOTAGE_CLE: "cle-privee", META_TOKEN: "non" }), ["PILOTAGE_CLE"]);
-  assert.deepEqual(a.stock.get("secrets"), { DATABASE_URL: "postgresql://atelier", PILOTAGE_CLE: "cle-privee" });
-  await atelier.demarrer();
-  const [[, o]] = a.journal;
-  assert.equal(o.env.PILOTAGE_CLE, "cle-privee");
-  assert.equal(o.env.META_TOKEN, undefined);
+  assert.deepEqual(a.stock.get("secrets"), { STRIPE_CLE: "sk_essai", PILOTAGE_CLE: "cle-privee" });
+  // L'environnement remis au conteneur (demarrerRecopie y ajoute la base locale).
+  const e = await atelier.environnement();
+  assert.equal(e.PILOTAGE_CLE, "cle-privee");
+  assert.equal(e.META_TOKEN, undefined);
+  assert.equal(e.DATABASE_URL, undefined);
   // la route d'administration ne rend que les noms
   const r = await recevoir(
     new Request("https://porte/admin/atelier/secrets", { method: "PUT", body: JSON.stringify({ PILOTAGE_CLE: "cle-privee" }), headers: { authorization: "Bearer admin" } }),
