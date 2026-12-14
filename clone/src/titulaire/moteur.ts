@@ -785,6 +785,7 @@ export async function executerOutil(
   filtrer?: (contenu: string, brut: string | undefined) => string,
   coupeReponse?: string,
   liensDuTitulaire?: readonly string[],
+  corpsPremier = false,
 ): Promise<{ contenu: string; erreur?: boolean; lu?: boolean; changees?: true; issue?: IssueGeste; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
   if (!def) {
@@ -943,10 +944,12 @@ export async function executerOutil(
     if (site && liensDuTitulaire && hoteEcrit(site, liensDuTitulaire)) e.adresse = site;
     else delete e.adresse;
   }
+  // Le corps du premier mail trouvé (`corpsPremier`, lot du corps du 14.12.2026) : demandé par l'interprète des workflows
+  // seul (workflows.ts, simpleSuivi), pour chercher_mails ; jamais par une clé de l'entrée, que le modèle ou un contenu écrit.
   // Un outil tiers passe toujours par la décision (la pause, les règles dures, le curseur), même pour lire.
   if ((genre === "lire" && !tiers) || def.domaine === "memoire") {
     try {
-      const contenu = await faire(m, a.nom, e);
+      const contenu = await faire(m, a.nom, e, undefined, undefined, undefined, corpsPremier && a.nom === "chercher_mails");
       servi();
       return { contenu, action: { outil: a.nom, decision: "lu" } };
     } catch (x) {

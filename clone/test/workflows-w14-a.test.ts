@@ -448,7 +448,9 @@ describe("pieces-manquantes", () => {
     expect(v.demande).toContain('start your answer with \\"Ne pas envoyer :\\"');
   });
 
-  it("une vraie boîte : les mails cherchés n'ont que l'expéditeur, les destinataires, l'objet et la date, jamais leurs premières lignes", async () => {
+  // Depuis le lot du corps (14.12.2026), une étape de workflow rend le corps du premier mail trouvé, coupé à 4 000 signes : les
+  // autres gardent leurs seuls en-têtes. La consigne de pieces-manquantes, qui dit n'en voir que les en-têtes, n'a pas changé.
+  it("une vraie boîte : le premier mail cherché porte son corps ; les autres, l'expéditeur, les destinataires, l'objet et la date seuls", async () => {
     const { jeton, titulaire } = await inscrire("w14-pieces-boite@exemple.fr");
     await brancherBoite(jeton, "camille");
     await personne(titulaire, "paul@durand-btp.example", 1);
@@ -459,9 +461,11 @@ describe("pieces-manquantes", () => {
     const emails = v.demande.match(/<emails>(.*)<\/emails>/)![1];
     expect(emails).toContain('\\"sujet\\"');
     expect(emails).toContain("durand-btp");
-    for (const cle of ["debut", "corps"]) expect(emails, cle).not.toContain(`\\"${cle}\\"`);
-    // Les phrases du corps des mails de Paul ne sont jamais passées.
-    expect(emails).not.toContain("pouvez-vous m'envoyer le devis");
+    expect(emails).not.toContain('\\"debut\\"');
+    // Le corps du premier seul : une fois, dans le premier mail de la liste.
+    expect(emails.split('\\"corps\\"').length).toBe(2);
+    expect(emails.indexOf('\\"corps\\"')).toBeLessThan(emails.indexOf('},{'));
+    expect(emails.split("pouvez-vous m'envoyer le devis").length).toBe(2);
     const [p] = await enAttente(titulaire, r.id);
     expect((await entreeProposee(titulaire, p.id as number)).a).toBe("paul@durand-btp.example");
   });

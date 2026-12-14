@@ -159,7 +159,8 @@ afterEach(async () => {
 
 describe("W15 (tâches et notes) : les quatre graphes, relus au chargement", () => {
   it("chacun à la suite de son fichier, version 1, de MEGGA, recopié sous chacun de ses spécialistes ; le clone ne voit que la copie du premier", () => {
-    expect((PARTAGES_PAR_FAMILLE.gestion_projet as Json[]).slice(-2).map((x) => x.nom)).toEqual([CREER, RETARD]);
+    // Le lot du corps ajoute tache-depuis-mail après eux (test/workflows-corps-mail.test.ts).
+    expect((PARTAGES_PAR_FAMILLE.gestion_projet as Json[]).slice(-3, -1).map((x) => x.nom)).toEqual([CREER, RETARD]);
     expect((PARTAGES_PAR_FAMILLE.documents_notes as Json[]).slice(-2).map((x) => x.nom)).toEqual([RETROUVER, COMPLETER]);
     for (const nom of [CREER, RETARD, RETROUVER, COMPLETER]) {
       const x = partage(nom);

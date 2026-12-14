@@ -183,15 +183,31 @@ async function retenir(m: Magasin, x: MailLu): Promise<number> {
 /** Un terme de recherche : sans guillemets ni parenthèses, qui changeraient la recherche. */
 const terme = (v: unknown) => String(v ?? "").replace(/["()\r\n{}]/g, " ").trim().slice(0, 100);
 
-export async function chercherMails(m: Magasin, e: Record<string, unknown>): Promise<string> {
+/** Le corps du premier mail trouvé, rendu à une étape de workflow (lot du corps, choix de Julien du 14.12.2026) : 4 000 signes. */
+export const CORPS_PREMIER_MAX = 4000;
+
+/**
+ * Les mails trouvés, par leurs en-têtes. `corpsPremier` (lot du corps, choix de Julien du 14.12.2026) : posé par l'interprète
+ * des workflows seul (workflows.ts, simpleSuivi, par executerOutil et faire), jamais par une clé de l'entrée ni du schéma de
+ * l'outil ; le premier mail porte alors son corps, coupé à CORPS_PREMIER_MAX. Il est relu à part (boite.mail, la lecture de
+ * lire_mail) plutôt que par un lot avec corps : chez Gmail, un lot avec corps lirait les vingt mails en entier ; chez
+ * Microsoft, il ferait venir les vingt corps dans la même réponse. Une lecture de plus, d'un seul mail. Le corps n'est
+ * jamais gardé (retenir n'écrit que les en-têtes) ; le mail disparu entre la recherche et sa lecture : rendu sans corps.
+ */
+export async function chercherMails(m: Magasin, e: Record<string, unknown>, corpsPremier = false): Promise<string> {
+  const acces = await accesPour(m, "mail", false);
   const r = await boite.lot(
     m,
-    await accesPour(m, "mail", false),
+    acces,
     { dossier: e.non_lus ? "reception" : "tous", ...(terme(e.de) ? { de: terme(e.de) } : {}), ...(terme(e.requete) ? { mots: terme(e.requete) } : {}), ...(e.non_lus ? { nonLus: true } : {}) },
     { nombre: 20, corps: false },
   );
-  const l = [];
+  const l: Record<string, unknown>[] = [];
   for (const x of r.mails) l.push({ id: await retenir(m, x), sens: x.sens, de: x.de, a: x.a, sujet: x.sujet, date: new Date(x.date).toISOString() });
+  if (corpsPremier && r.mails.length) {
+    const lu = await boite.mail(m, acces, r.mails[0].id);
+    if (lu) l[0].corps = lu.corps.slice(0, CORPS_PREMIER_MAX);
+  }
   return JSON.stringify(l);
 }
 

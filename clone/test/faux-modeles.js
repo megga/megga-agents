@@ -1148,6 +1148,8 @@ function apiGoogle(url, autorisation, methode = "GET", corps = "") {
     if (!m) return json({ error: { code: 404 } }, 404);
     // Les en-têtes seulement : ni corps ni parties.
     if (q.get("format") === "metadata") return json({ ...m, payload: { mimeType: m.payload.mimeType, headers: enTetesDemandes(m.payload.headers, q) } });
+    // Le corps du premier reçu, au choix de l'essai (le lot du corps, 14.12.2026) : en texte, à la place du sien.
+    if (w3.corpsGmail !== null && m.id === "recu-0") return json({ ...m, payload: { ...m.payload, mimeType: "text/plain", body: { data: b64(w3.corpsGmail) } } });
     return json(m);
   }
   if (url.pathname === "/gmail/v1/users/me/messages") {
@@ -1770,6 +1772,8 @@ const OUTILS_COMPOSIO = [
 let OUTILS_W3 = {};
 const w3Defaut = () => ({
   personne: "AbC123_x",
+  // Le lot du corps (14.12.2026) : le corps du premier reçu du Gmail d'essai, en texte ; null, le sien.
+  corpsGmail: null,
   commentaires: [{ id: 1, body: "Bonjour, ma commande n'est pas arrivée." }],
   // W5 : une facture qui porterait un secret de paiement.
   secretFacture: false,

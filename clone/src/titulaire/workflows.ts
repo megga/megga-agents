@@ -31,6 +31,9 @@
 // au plus `tachesSimultanees` workflows qui tournent par titulaire (commun/offres.ts). Le corps d'un mail de Gmail ne reste
 // jamais dans l'instance (choix de Julien du 22.11.2026) : ce qui vient d'une lecture faite dans une vraie boîte n'est jamais
 // écrit dans l'état, même si la boîte est retirée entre-temps, et une étape d'après la pause qui en aurait besoin échoue.
+// Une étape « clone_chercher_mails » rend le corps du premier mail trouvé, coupé à 4 000 signes (lot du corps, choix de Julien
+// du 14.12.2026), demandé par un paramètre de l'interprète passé à executerOutil, jamais par une clé de l'entrée : souillé et
+// marqué comme toute lecture de la boîte, il suit ces mêmes règles.
 //
 // Le lancement par le modèle (sous-lot W1) : l'outil `lancer_workflow` (lanceur), branché comme la délégation. Le clone a tous
 // les workflows livrés, un agent du catalogue ceux de son spécialiste qui tiennent dans ses droits (les outils de sa liste,
@@ -1617,10 +1620,12 @@ async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, p
   const graphe = etat.parLeTitulaire && !etat.entreeEffacee ? workflowDe(etat.workflow) : undefined;
   const github = graphe ? champsGithub(graphe) : new Set<string>();
   const exacts = graphe ? (etat.exacts ?? []).filter((k) => !github.has(k)).map((k) => etat.entree[k]).filter((v): v is string => typeof v === "string") : [];
+  // La recherche de mails du clone rend ici le corps du premier mail trouvé (lot du corps, choix de Julien du 14.12.2026) : un
+  // paramètre de l'interprète, jamais une clé de l'entrée ; la conversation n'en voit que les en-têtes.
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], apresLu, !!etat.luTiers,
     avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus, lectureSure, liensDonnes,
-    reecrireReponse(m, appel, debut), appel.coupeReponse, exacts,
+    reecrireReponse(m, appel, debut), appel.coupeReponse, exacts, !g && nom === "chercher_mails",
   );
   // L'issue de l'appel, pour sa mesure : un refus du relais sur sa table, une erreur classée par le sas (tiers.issueDAppel), une
   // proposition, une lecture ou une action faites ; tout autre refus du sas, avant l'application.
