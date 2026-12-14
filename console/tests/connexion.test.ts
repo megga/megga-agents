@@ -95,6 +95,22 @@ describe("les erreurs de connexion", () => {
     const boutons = readFileSync(join(__dirname, "../src/components/connexion/fournisseurs.tsx"), "utf8");
     expect(boutons).toMatch(/signIn\s*\.social\(\{[^}]*newUserCallbackURL: "\/clone\/inscription"[^}]*errorCallbackURL: retour[^}]*requestSignUp: true[^}]*\}\)/);
   });
+
+  it("les boutons des fournisseurs sont blancs comme la toile, et le mot de passe a l'œil de la toile (M13)", () => {
+    const boutons = readFileSync(join(__dirname, "../src/components/connexion/fournisseurs.tsx"), "utf8");
+    expect(boutons).toContain("bg-[#FFFFFF]");
+    expect(boutons).toContain("text-[#1F1F1F]");
+    expect(boutons).toContain("hover:bg-[#F2F2F2]");
+    expect(boutons).not.toMatch(/BOUTON_FOURNISSEUR =\s*"[^"]*bg-champ/);
+    const code = readFileSync(join(__dirname, "../src/app/connexion/connexion.tsx"), "utf8");
+    expect(code).toMatch(/<ChampMotDePasse\s+id="mot-de-passe"/);
+    expect(code).not.toContain('type="password"');
+    const champ = readFileSync(join(__dirname, "../src/components/clone/champ-mot-de-passe.tsx"), "utf8");
+    expect(champ).toContain("aria-label={T.afficherMotDePasse}");
+    expect(champ).toContain("aria-pressed={visible}");
+    expect(champ).toContain('type="button"');
+    expect(T.afficherMotDePasse).toBe("Afficher le mot de passe");
+  });
 });
 
 describe("le retour après la connexion", () => {
