@@ -9,10 +9,14 @@
 // modeleAuPlancherOdoo) que si elle vise elle-même un modèle au plancher : depuis un autre modèle, un one2many ou un
 // many2many vers un modèle au plancher est refusé, quelle que soit sa valeur, comme un champ lié dont le chemin passe par un
 // modèle au plancher ou y arrive ; un many2one vers lui se lie. Les abonnés d'un enregistrement (message_partner_ids) ne
-// s'écrivent jamais, sur aucun modèle, quelle que soit la valeur (choix de Julien du 14.12.2026). Dans le doute, refuser.
+// s'écrivent jamais, sur aucun modèle, quelle que soit la valeur (choix de Julien du 14.12.2026). Les champs qui font partir
+// des e-mails vers des tiers (commun/odoo.ts, champAuPlancherOdoo : les participants d'un événement, l'étape d'une tâche ou
+// d'un ticket) ne s'écrivent que dans une écriture que l'instance met elle-même au plancher (ecritureAuPlancherOdoo) ;
+// ailleurs, refusés dans une ligne comme au bout d'un champ lié, et un one2many ou un many2many vers un modèle dont tout
+// champ est au plancher l'est quelle que soit sa valeur (choix de Julien du 14.12.2026). Dans le doute, refuser.
 
 import { modeleLiable, modelePermis, type ApplicationCle } from "../../commun/applications";
-import { champSecret, modeleAuPlancherOdoo, reglageLiableOdoo } from "../../commun/odoo";
+import { champAuPlancherOdoo, champSecret, ecritureAuPlancherOdoo, many2manyAuPlancherOdoo, modeleAuPlancherOdoo, reglageLiableOdoo, toutChampAuPlancherOdoo } from "../../commun/odoo";
 
 /**
  * Un champ d'un modèle tel que l'éditeur le décrit : son type, le modèle lié d'un champ relationnel, et le chemin d'un champ
@@ -46,6 +50,13 @@ const objet = (v: unknown): v is Record<string, unknown> => typeof v === "object
 type Refus = string;
 /** Le refus d'un champ qui toucherait le modèle au plancher `m` : l'écriture se fait sur lui directement. */
 const surLeModele = (ici: string, m: string): Refus => `field ${ici} not allowed: write on ${m} directly`;
+
+/**
+ * Les gardes d'une écriture, dites par le modèle de départ et ses valeurs. `modeles` : l'écriture ne vise pas un modèle au
+ * plancher ; elle ne touche alors un modèle au plancher que par un many2one. `champs` : l'instance ne la met pas au plancher
+ * (ecritureAuPlancherOdoo) ; elle n'écrit alors aucun champ au plancher (champAuPlancherOdoo).
+ */
+type Gardes = Readonly<{ modeles: boolean; champs: boolean }>;
 
 /**
  * Les champs d'un modèle, lus chez l'éditeur ; une erreur, un délai ou une réponse illisible lèvent : l'appel est refusé,
@@ -84,13 +95,14 @@ export function champsLus(r: unknown): ChampsModele {
 /**
  * Le champ que la valeur écrit vraiment : `nom` sur `modele`, ou, pour un champ lié, le dernier champ de son chemin sur le
  * modèle d'arrivée, suivi de même s'il est lié à son tour. Chaque champ du chemin avant le dernier est relationnel et vise
- * un modèle permis en écriture ; `garde` (une écriture qui ne vise pas un modèle au plancher), aucun n'est au plancher. Un
- * champ inconnu, un chemin illisible, un champ du chemin inconnu, non relationnel, au nom secret ou jamais écrit
- * (JAMAIS_ECRITS) : la raison du refus.
+ * un modèle permis en écriture ; `gardes.modeles`, aucun n'est au plancher. `gardes.champs`, le champ écrit n'est pas au
+ * plancher sur son modèle. Un champ inconnu, un chemin illisible, un champ du chemin inconnu, non relationnel, au nom
+ * secret ou jamais écrit (JAMAIS_ECRITS) : la raison du refus.
  */
-async function champEcrit(app: ApplicationCle, modele: string, nom: string, ici: string, garde: boolean, lire: LireChamps): Promise<ChampModele | Refus> {
+async function champEcrit(app: ApplicationCle, modele: string, nom: string, ici: string, gardes: Gardes, lire: LireChamps): Promise<ChampModele | Refus> {
   let m = modele;
-  let c = (await lire(m)).get(nom);
+  let n = nom;
+  let c = (await lire(m)).get(n);
   if (!c) return `unknown field ${ici}`;
   for (let sauts = 0; c.lie !== null; sauts++) {
     if (sauts >= SAUTS_LIES) return `field ${ici} not allowed`;
@@ -99,12 +111,14 @@ async function champEcrit(app: ApplicationCle, modele: string, nom: string, ici:
     for (const segment of chemin.slice(0, -1)) {
       const d = (await lire(m)).get(segment);
       if (!d || !RELATIONNELS.has(d.type) || d.relation === null || !modelePermis(app, d.relation, false)) return `field ${ici} not allowed`;
-      if (garde && modeleAuPlancherOdoo(d.relation)) return surLeModele(ici, d.relation);
+      if (gardes.modeles && modeleAuPlancherOdoo(d.relation)) return surLeModele(ici, d.relation);
       m = d.relation;
     }
-    c = (await lire(m)).get(chemin[chemin.length - 1]);
+    n = chemin[chemin.length - 1];
+    c = (await lire(m)).get(n);
     if (!c) return `field ${ici} not allowed`;
   }
+  if (gardes.champs && champAuPlancherOdoo(m, n)) return surLeModele(ici, m);
   return c;
 }
 
@@ -115,17 +129,18 @@ async function champEcrit(app: ApplicationCle, modele: string, nom: string, ici:
  */
 export async function valeursRefusees(app: ApplicationCle, modele: string, valeurs: unknown, lire: LireChamps): Promise<Refus | undefined> {
   if (!objet(valeurs)) return "a JSON object is expected";
-  return relire(app, modele, valeurs, "", 0, !modeleAuPlancherOdoo(modele), lire);
+  return relire(app, modele, valeurs, "", 0, { modeles: !modeleAuPlancherOdoo(modele), champs: !ecritureAuPlancherOdoo(modele, valeurs) }, lire);
 }
 
-async function relire(app: ApplicationCle, modele: string, valeurs: Record<string, unknown>, chemin: string, profondeur: number, garde: boolean, lire: LireChamps): Promise<Refus | undefined> {
+async function relire(app: ApplicationCle, modele: string, valeurs: Record<string, unknown>, chemin: string, profondeur: number, gardes: Gardes, lire: LireChamps): Promise<Refus | undefined> {
+  const garde = gardes.modeles;
   if (profondeur > PROFONDEUR_VALEURS) return "lines too deep";
   // Les champs du modèle se lisent d'abord : un modèle illisible fait refuser l'écriture, même sans valeur.
   await lire(modele);
   for (const [k, v] of Object.entries(valeurs)) {
     const ici = chemin ? `${chemin}.${k}` : k;
     if (champSecret(k) || JAMAIS_ECRITS.has(k)) return `field ${ici} not allowed`;
-    const c = await champEcrit(app, modele, k, ici, garde, lire);
+    const c = await champEcrit(app, modele, k, ici, gardes, lire);
     if (typeof c === "string") return c;
     if (!RELATIONNELS.has(c.type)) {
       if (!SIMPLES.has(c.type)) return `field ${ici} not allowed`;
@@ -137,6 +152,11 @@ async function relire(app: ApplicationCle, modele: string, valeurs: Record<strin
     // réglage comptable (reglageLiableOdoo), un many2many ne fait que lier, détacher, vider ou remplacer : 3, 4, 5, 6.
     const reglage = garde && c.type === "many2many" && reglageLiableOdoo(c.relation);
     if (garde && c.type !== "many2one" && !reglage && modeleAuPlancherOdoo(c.relation)) return surLeModele(ici, c.relation);
+    // Hors d'une écriture au plancher, un one2many ou un many2many vers un modèle dont tout champ est au plancher : refusé,
+    // quelle que soit sa valeur.
+    if (gardes.champs && c.type !== "many2one" && toutChampAuPlancherOdoo(c.relation)) return surLeModele(ici, c.relation);
+    // De même, un many2many vers un événement d'agenda (many2manyAuPlancherOdoo) : il en ferait un participant.
+    if (gardes.champs && c.type === "many2many" && many2manyAuPlancherOdoo(c.relation)) return surLeModele(ici, c.relation);
     // Vers un modèle jamais écrit : un one2many écrirait ses lignes, refusé quelle que soit sa valeur.
     const ecrit = modelePermis(app, c.relation, false);
     if (!ecrit && c.type === "one2many") return `field ${ici} not allowed`;
@@ -150,7 +170,7 @@ async function relire(app: ApplicationCle, modele: string, valeurs: Record<strin
       // Vers un modèle jamais écrit, un many2many ne fait que lier, détacher, vider ou remplacer : 3, 4, 5, 6.
       if (!ecrit && !(Array.isArray(x) && [3, 4, 5, 6].includes(x[0]))) return `field ${ici}[${i}] not allowed`;
       if (reglage && !(Array.isArray(x) && [3, 4, 5, 6].includes(x[0]))) return surLeModele(`${ici}[${i}]`, c.relation);
-      const r = await commande(app, c.relation, x, `${ici}[${i}]`, profondeur, garde, lire);
+      const r = await commande(app, c.relation, x, `${ici}[${i}]`, profondeur, gardes, lire);
       if (r !== undefined) return r;
     }
   }
@@ -163,7 +183,7 @@ async function relire(app: ApplicationCle, modele: string, valeurs: Record<strin
  * identifiant ; une troisième place vide, permise à 2, 3, 4 et 5. Les valeurs d'une ligne se relisent avec les champs du
  * modèle lié. Toute autre forme est refusée.
  */
-async function commande(app: ApplicationCle, relation: string, x: unknown, ici: string, profondeur: number, garde: boolean, lire: LireChamps): Promise<Refus | undefined> {
+async function commande(app: ApplicationCle, relation: string, x: unknown, ici: string, profondeur: number, gardes: Gardes, lire: LireChamps): Promise<Refus | undefined> {
   const mal = `field ${ici} is not an Odoo command`;
   if (!Array.isArray(x) || x.length < 1 || x.length > 3) return mal;
   const [genre, a, b] = x;
@@ -171,7 +191,7 @@ async function commande(app: ApplicationCle, relation: string, x: unknown, ici: 
     case 0:
     case 1:
       if (x.length !== 3 || !objet(b) || !(genre === 0 ? zero(a) || id(a) : id(a))) return mal;
-      return relire(app, relation, b, ici, profondeur + 1, garde, lire);
+      return relire(app, relation, b, ici, profondeur + 1, gardes, lire);
     case 2:
     case 3:
     case 4:

@@ -238,6 +238,54 @@ export const modeleAuPlancherOdoo = (modele: unknown): boolean => {
 };
 
 /**
+ * Les champs d'une écriture qui font partir des e-mails vers des tiers, par modèle (choix de Julien du 14.12.2026) : les
+ * participants d'un événement d'agenda (des invitations), l'étape d'une tâche ou d'un ticket (un e-mail ou une demande
+ * d'évaluation au client). « * » : tout champ du modèle, ici un participant d'agenda. La même liste pour l'instance
+ * (ecritureAuPlancherOdoo) et pour le Worker (applications/src/valeurs.ts, champAuPlancherOdoo).
+ */
+const CHAMPS_AU_PLANCHER: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  "calendar.event": ["partner_ids", "attendee_ids"],
+  "calendar.attendee": ["*"],
+  "project.task": ["stage_id"],
+  "helpdesk.ticket": ["stage_id"],
+});
+/** Les champs au plancher du modèle (CHAMPS_AU_PLANCHER), son nom lu comme Odoo le lit ; aucun pour un autre modèle. */
+const champsAuPlancherDe = (modele: unknown): readonly string[] => {
+  const m = nomLu(modele);
+  return Object.hasOwn(CHAMPS_AU_PLANCHER, m) ? CHAMPS_AU_PLANCHER[m] : [];
+};
+/**
+ * Les modèles qu'un many2many venu d'un autre modèle n'atteint pas hors d'une écriture au plancher : un événement d'agenda,
+ * dont la table de liaison avec les contacts est celle de ses participants (choix de Julien du 14.12.2026).
+ */
+const MANY2MANY_AU_PLANCHER = ["calendar.event"];
+/** Un modèle qu'un many2many venu d'ailleurs n'atteint qu'au plancher (MANY2MANY_AU_PLANCHER). */
+export const many2manyAuPlancherOdoo = (modele: unknown): boolean => nomDans(MANY2MANY_AU_PLANCHER, nomLu(modele));
+/** Un modèle dont tout champ est au plancher (CHAMPS_AU_PLANCHER, « * »). */
+export const toutChampAuPlancherOdoo = (modele: unknown): boolean => champsAuPlancherDe(modele).includes("*");
+/** Un champ au plancher sur son modèle (CHAMPS_AU_PLANCHER) ; les deux noms lus comme Odoo les lit. */
+export const champAuPlancherOdoo = (modele: unknown, champ: unknown): boolean => {
+  const l = champsAuPlancherDe(modele);
+  return l.includes("*") || (nomLu(champ) !== "" && l.includes(nomLu(champ)));
+};
+
+/**
+ * Une création ou une mise à jour au plancher : sur un modèle au plancher (modeleAuPlancherOdoo), ou dont les valeurs, en
+ * texte JSON ou telles quelles, portent un champ au plancher du modèle (champAuPlancherOdoo) ; sur un modèle dont tout champ
+ * est au plancher, toujours. Sur un modèle qui a des champs au plancher, des valeurs illisibles ou d'une autre forme qu'un
+ * objet y sont ; vides, non. Le même jugement pour l'instance (auPlancherOdoo) et pour le Worker (applications/src/valeurs.ts).
+ */
+export function ecritureAuPlancherOdoo(modele: unknown, valeurs: unknown): boolean {
+  if (modeleAuPlancherOdoo(modele)) return true;
+  if (champsAuPlancherDe(modele).length === 0) return false;
+  if (toutChampAuPlancherOdoo(modele)) return true;
+  if (vide(valeurs)) return false;
+  const x = lu(valeurs);
+  if (!x || typeof x.v !== "object" || x.v === null || Array.isArray(x.v)) return true;
+  return Object.keys(x.v).some((k) => champAuPlancherOdoo(modele, k));
+}
+
+/**
  * Les réglages comptables qu'un autre modèle lie par un many2many sans toucher une pièce ni de l'argent : les taxes, les
  * comptes, les journaux, l'analytique (choix de Julien du 13.12.2026). Une écriture sur eux reste au plancher.
  */
@@ -270,7 +318,7 @@ function methodeHorsPlancher(modele: unknown, methode: unknown, kwargs: unknown)
 
 /**
  * Un appel d'Odoo au plancher par ses arguments (choix de Julien du 13.12.2026) : une création ou une mise à jour sur un
- * modèle au plancher (MODELES_AU_PLANCHER) ; toute méthode (odoo_call_method), quel que soit le modèle, sauf celles de la
+ * modèle au plancher (MODELES_AU_PLANCHER) ou qui écrit un champ au plancher (CHAMPS_AU_PLANCHER, ecritureAuPlancherOdoo) ; toute méthode (odoo_call_method), quel que soit le modèle, sauf celles de la
  * liste fermée hors des modèles au plancher (methodeHorsPlancher) ; une méthode sans arguments lus y est. Le même jugement
  * pour la carte d'À valider et pour la preuve d'un « oui » (src/titulaire/tiers.ts, auPlancherModele). Une lecture n'y est
  * jamais. `application` : l'application à clé, sans préfixe ; une autre qu'Odoo, jamais.
@@ -278,5 +326,5 @@ function methodeHorsPlancher(modele: unknown, methode: unknown, kwargs: unknown)
 export function auPlancherOdoo(application: string, action: string, args: Readonly<Record<string, unknown>> | undefined): boolean {
   if (application !== "odoo" || !ACTIONS_AU_PLANCHER.has(action)) return false;
   if (action === "odoo_call_method") return !args || !methodeHorsPlancher(args.model, args.method, args.kwargs);
-  return args !== undefined && modeleAuPlancherOdoo(args.model);
+  return args !== undefined && ecritureAuPlancherOdoo(args.model, args.values);
 }
