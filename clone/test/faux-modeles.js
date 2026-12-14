@@ -2059,6 +2059,8 @@ function reponseW3(outil, args) {
     return { records: w3.tableLignes ?? lignesTable(), ...(w3.tableSuite ? { offset: "itrQ7w8E9r0T1y2U3/recA7kQ2mXv9Lt4Wz" } : {}), ...INTERNE };
   }
   if (outil === "AIRTABLE_CREATE_RECORDS") return { records: (args.records ?? []).map((r, i) => ligneAirtable(i, r.fields)), ...INTERNE };
+  // W15 : la ligne modifiée, sous son identifiant.
+  if (outil === "AIRTABLE_UPDATE_RECORD") return { id: args.recordId, createdTime: "2026-12-01T08:00:00.000Z", fields: args.fields ?? {}, ...INTERNE };
   // W7 : les lectures des deux workflows.
   if (outil === "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY") return { rows: [{ keys: ["boulangerie lausanne"], clicks: 42, impressions: 910, ctr: 0.046, position: 4.2 }], responseAggregationType: "byProperty", ...INTERNE };
   if (outil === "TYPEFORM_GET_FORM_RESPONSES") return { total_items: 1, page_count: 1, items: [{ response_id: "r1x9", submitted_at: "2026-12-10T09:00:00Z", answers: [{ field: { id: "f1", ref: "avis", type: "long_text" }, type: "text", text: "Livraison trop lente, merci de me rappeler." }] }], ...INTERNE };
@@ -2333,7 +2335,7 @@ const APPLIS_DEFAUT = {
   numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false, noteLongue: false,
   limite: false, sansRest: false, lienSignature: false, wpSonde: null, sansAccord: false, accordAilleurs: false, canonique: [], geant: false,
   pdBloque: false, pdEchu: false, pdInterdit: false, pdMe: null, pdIllisible: [], pdEtapesPanne: false, pdEtapesLimite: false, pdRecherchePanne: false, pdRechercheForme: false, pdEnsemble: false,
-  n1HorsForme: false, n1Piege: false, n1Erreur: false, n2Echec: false, codaLien: null, codaTexte: null, codaDocs: null, codaSuite: false,
+  n1HorsForme: false, n1Piege: false, n1Erreur: false, n2Echec: false, codaLien: null, codaTexte: null, codaDocs: null, codaLignes: null, codaSuite: false,
 };
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
@@ -2544,6 +2546,22 @@ function fauxCoda(url, methode, entetes, corps) {
   if (methode === "PUT" && m) {
     if (applis.n2Echec) return json({ statusCode: 400, message: "Bad Request" }, 400);
     return json({ id: m[2], requestId: "mutate:essai-coda-2", href: `https://coda.io/apis/v1/docs/${m[1]}/pages/${m[2]}` }, 202);
+  }
+  // W15 : les lignes d'une table (une page, `codaLignes` sinon deux clients ; `codaSuite` : une page de plus), et une ligne
+  // modifiée (son identifiant et la demande à suivre).
+  m = r.match(/^\/docs\/([^/]+)\/tables\/([^/]+)\/rows$/);
+  if (methode === "GET" && m) {
+    const ligne = (id, nom, values) => ({
+      id, type: "row", href: `https://coda.io/apis/v1/docs/${m[1]}/tables/${m[2]}/rows/${id}`, name: nom, index: 0, createdAt: "2026-12-01T08:00:00.000Z", updatedAt: "2026-12-02T08:00:00.000Z",
+      browserLink: `https://coda.io/d/_d${m[1]}#_tu${m[2]}/_ru${id}`, values,
+    });
+    const items = applis.codaLignes ?? [ligne("i-RiveEssai1", "Boulangerie Rive", { Nom: "Boulangerie Rive", Ville: "Genève", Montant: 1250.5, "Payé": true })];
+    return json({ items, href: `https://coda.io/apis/v1${r}`, ...(applis.codaSuite ? { nextPageToken: "eyJsaW1pdCI6MjB9" } : {}) });
+  }
+  m = r.match(/^\/docs\/([^/]+)\/tables\/([^/]+)\/rows\/([^/]+)$/);
+  if (methode === "PUT" && m) {
+    if (applis.n2Echec) return json({ statusCode: 400, message: "Bad Request" }, 400);
+    return json({ id: decodeURIComponent(m[3]), requestId: "mutate:essai-coda-2" }, 202);
   }
   m = r.match(/^\/docs\/([^/]+)\/pages\/([^/]+)\/export$/);
   if (methode === "POST" && m) return json({ id: "export-essai-coda-1", status: "inProgress", href: `https://coda.io/apis/v1${r}/export-essai-coda-1` }, 202);

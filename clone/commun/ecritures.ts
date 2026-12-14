@@ -42,11 +42,12 @@ import { APPLICATIONS, ApplicationsInvalides, lieu, parApplication, parOutil, ty
  * (« ligne ») ; une liste de textes simples (« textes ») ; des données dont chaque nom et chaque texte est un texte simple,
  * en texte JSON ou en objet (« donnees ») ; les variables d'un modèle, des données dont chaque valeur est un texte, un nombre,
  * un booléen ou null, jamais un objet ni une liste (« variables », VARIABLES) ; les destinataires d'un document, chacun de
- * la sous-table DESTINATAIRE (« destinataires »).
+ * la sous-table DESTINATAIRE (« destinataires ») ; les cellules d'une ligne (« cellules », W15, CELLULES_CONTROLEES) : un
+ * objet plat, chaque nom de colonne sur une ligne, chaque valeur un texte simple non vide, jamais un effacement.
  */
-export type Conversion = "titre" | "article" | "texte" | "ligne" | "textes" | "donnees" | "variables" | "destinataires";
+export type Conversion = "titre" | "article" | "texte" | "ligne" | "textes" | "donnees" | "variables" | "destinataires" | "cellules";
 /** Les conversions qu'un fichier d'application peut nommer (« ecritures_controlees »). */
-export const CONVERSIONS: readonly Conversion[] = Object.freeze(["titre", "article", "texte", "ligne", "textes", "donnees", "variables", "destinataires"]);
+export const CONVERSIONS: readonly Conversion[] = Object.freeze(["titre", "article", "texte", "ligne", "textes", "donnees", "variables", "destinataires", "cellules"]);
 
 /**
  * Les arguments d'un appel à une application à clé, en signes de JSON, au plus : au-delà, le relais (relais/src/applications.ts)
@@ -150,6 +151,9 @@ const FICHE_FOLK: Forme = (v) => typeof v === "string" && /^(?:per|com|obj)_[A-Z
  */
 const DOC_CODA: Forme = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{4,32}$/.test(v);
 const PAGE_CODA: Forme = (v) => typeof v === "string" && /^canvas-[A-Za-z0-9_-]{1,32}$/.test(v);
+/** Une table et une ligne de Coda (W15) : les bornes du lancement (tables_coda, lignes_coda, dans le fichier de Coda). */
+const TABLE_CODA: Forme = (v) => typeof v === "string" && /^(?:grid|table)-[A-Za-z0-9_-]{1,32}$/.test(v);
+const LIGNE_CODA: Forme = (v) => typeof v === "string" && /^i-[A-Za-z0-9_-]{1,32}$/.test(v);
 
 /**
  * Les formes qu'un fichier d'application peut nommer (« champs_fermes ») ; une liste de valeurs s'y écrit
@@ -176,6 +180,8 @@ export const FORMES = Object.freeze({
   fiche_folk: FICHE_FOLK,
   doc_coda: DOC_CODA,
   page_coda: PAGE_CODA,
+  table_coda: TABLE_CODA,
+  ligne_coda: LIGNE_CODA,
 });
 /**
  * Les formes d'une liste (lot N2) : un champ fermé de l'une d'elles se remplit, dans la table des gestes, par son premier
@@ -273,6 +279,11 @@ const DESTINATAIRE: Readonly<Record<string, "texte" | Forme>> = Object.freeze({
 });
 /** Au plus 50 destinataires ; au plus 100 étiquettes ; des données de quatre niveaux et 500 valeurs au plus. */
 const BORNES = { destinataires: 50, textes: 100, profondeur: 4, valeurs: 500 } as const;
+/**
+ * Les cellules d'une ligne au plus (« cellules », W15) : autant que les paires d'une correspondance (commun/gestes.ts,
+ * CELLULES_MAX), que ce module ne lit pas pour ne pas dépendre de la table des gestes.
+ */
+export const CELLULES_CONTROLEES = 8;
 
 /** Les champs contrôlés d'un outil, ou undefined si l'application ou l'outil n'est pas dans la table. */
 export function champsControles(application: string, outil: string): Readonly<Record<string, Conversion>> | undefined {
@@ -480,6 +491,66 @@ function textes(v: unknown, titulaire: unknown, champ: string): { v: unknown } |
   return { v: l };
 }
 
+/**
+ * Les cellules d'une ligne (« cellules », W15) : un objet, ou son texte JSON (le Worker d'applications décrit un champ JSON
+ * comme un texte), d'une à CELLULES_CONTROLEES entrées ; chaque nom de colonne un texte simple sur une ligne, chaque valeur une
+ * chaîne non vide convertie en texte simple. Ni null, ni « », ni nombre, ni objet, ni liste : rien n'est effacé, rien
+ * n'est imbriqué. Deux noms que la lecture confondrait (un invisible gardé de plus) sont refusés. Rendues dans la forme
+ * reçue : un texte JSON reste un texte JSON.
+ */
+function cellules(v: unknown, titulaire: unknown, champ: string): { v: unknown } | Refus {
+  let valeur = v;
+  if (typeof v === "string") {
+    try {
+      valeur = JSON.parse(v);
+    } catch {
+      return { refus: "forme", raison: "cellules illisibles", champ };
+    }
+  }
+  const forme = (chemin: string): Refus => ({ refus: "forme", raison: "cellules hors de leur forme", champ: chemin });
+  if (!objet(valeur)) return forme(champ);
+  const entrees = Object.entries(valeur);
+  if (!entrees.length || entrees.length > CELLULES_CONTROLEES) return forme(champ);
+  const o: [string, string][] = [];
+  const lus = new Set<string>();
+  for (const [k, x] of entrees) {
+    const chemin = `${champ}.${k}`;
+    if (typeof x !== "string" || x === "") return forme(chemin);
+    const nom = simple(k, titulaire, chemin, true);
+    if ("refus" in nom) return nom;
+    const lu = sansInvisibles(nom.v);
+    if (!lu || lus.has(lu)) return forme(chemin);
+    lus.add(lu);
+    const r = simple(x, titulaire, chemin);
+    if ("refus" in r) return r;
+    o.push([nom.v, r.v]);
+  }
+  const sortie = Object.fromEntries(o);
+  return { v: typeof v === "string" ? JSON.stringify(sortie) : sortie };
+}
+
+/** Des cellules (« cellules ») que le sas laisserait passer : le chemin de la première qui ne passe pas, ou undefined. */
+function cellulesSures(v: unknown, champ: string): string | undefined {
+  let valeur = v;
+  if (typeof v === "string") {
+    try {
+      valeur = JSON.parse(v);
+    } catch {
+      return champ;
+    }
+  }
+  if (!objet(valeur)) return champ;
+  const entrees = Object.entries(valeur);
+  if (!entrees.length || entrees.length > CELLULES_CONTROLEES) return champ;
+  const lus = new Set<string>();
+  for (const [k, x] of entrees) {
+    const lu = sansInvisibles(k);
+    if (!texteSimpleSur(k) || !surUneLigne(k) || !lu || lus.has(lu) || typeof x !== "string" || x === "" || !texteSimpleSur(x)) return `${champ}.${k}`;
+    lus.add(lu);
+  }
+  return undefined;
+}
+
 /** Un champ converti, ou son refus. */
 function convertir(conversion: Conversion, v: unknown, titulaire: unknown, champ: string): { v: unknown } | Refus {
   if (conversion === "texte") return simple(v, titulaire, champ);
@@ -487,6 +558,7 @@ function convertir(conversion: Conversion, v: unknown, titulaire: unknown, champ
   if (conversion === "textes") return textes(v, titulaire, champ);
   if (conversion === "donnees" || conversion === "variables") return donnees(v, titulaire, champ, conversion === "variables");
   if (conversion === "destinataires") return destinataires(v, titulaire, champ);
+  if (conversion === "cellules") return cellules(v, titulaire, champ);
   const r = conversion === "titre" ? titreEnHtml(v as string, titulaire) : articleEnHtml(v as string, titulaire);
   return "refus" in r ? { refus: r.refus, raison: r.raison, champ } : { v: r.html };
 }
@@ -582,7 +654,7 @@ export function ecritureLue(application: string, outil: string, args: Record<str
     if (!Object.hasOwn(lue, champ)) continue;
     let v = lue[champ];
     if (typeof v === "string" && (conversion === "titre" || conversion === "article")) v = v.replace(/<[^>]*>/g, " ").replace(/&(?:amp|lt|gt|quot|#39|#91|#93);/g, (x) => LUS[x]);
-    else if (typeof v === "string" && (conversion === "donnees" || conversion === "variables"))
+    else if (typeof v === "string" && (conversion === "donnees" || conversion === "variables" || conversion === "cellules"))
       try {
         v = JSON.parse(v);
       } catch {
@@ -627,7 +699,7 @@ export function textesControles(application: string, outil: string, args: Record
   const l: TexteControle[] = [];
   if (champs && lue)
     for (const [champ, conversion] of Object.entries(champs))
-      if (Object.hasOwn(lue, champ)) chaque(lue[champ], champ, l, conversion === "donnees" || conversion === "variables");
+      if (Object.hasOwn(lue, champ)) chaque(lue[champ], champ, l, conversion === "donnees" || conversion === "variables" || conversion === "cellules");
   return l;
 }
 
@@ -731,6 +803,11 @@ export function ecritureSure(application: string, outil: string, args: Record<st
       }
       continue;
     }
+    if (conversion === "cellules") {
+      const c = cellulesSures(v, champ);
+      if (c !== undefined) return c;
+      continue;
+    }
     const d = donneesSures(v, champ, conversion === "variables");
     if (d !== undefined) return d;
   }
@@ -797,6 +874,8 @@ const REGLES: Readonly<Record<Conversion, string>> = {
     "As a JSON object; each name in plain text, each value a plain text, a number or a boolean, never an object or a list: no HTML tag, an address only if the user wrote it, copied exactly.",
   destinataires:
     "Each with an email and a role from the template, an optional phone and signing_order, optional first_name and last_name in plain text: no HTML tag, an address only if the user wrote it, copied exactly.",
+  cellules:
+    "A JSON object of at most 8 cells: each column name on one line, each value a non-empty plain text: no HTML tag, an address only if the user wrote it, copied exactly.",
 };
 /** Le sens d'un champ, quand son nom ne le dit pas : écrit dans le fichier de son application (S2a, « sens »). */
 const SENS: Readonly<Record<string, Readonly<Record<string, string>>>> = parApplication(APPLICATIONS, "sens", (o) => o);

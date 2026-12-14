@@ -7,10 +7,12 @@ import { GESTES, type Geste } from "../commun/gestes";
 import { FICHIERS, type Graphe, PARTAGES, reserveAuTitulaire, WORKFLOWS } from "../commun/workflows";
 import {
   ajouteUneLigneCommeW12,
+  chercheUneLigneCommeW15,
   copiesAttendues,
   InvariantRompu,
   litUneTableCommeW13,
   marqueDesLisants,
+  modifieUneLigneCommeW15,
   routineSansApplication,
   verifierChacun,
   verifierCopies,
@@ -91,6 +93,8 @@ describe("les règles sur chaque workflow", () => {
     expect(() => verifierChacun(tous(), "marque des lisants", marqueDesLisants)).not.toThrow();
     expect(() => verifierChacun(tous(), "ajout d'une ligne comme W12", ajouteUneLigneCommeW12)).not.toThrow();
     expect(() => verifierChacun(tous(), "lecture d'une table comme W13", litUneTableCommeW13)).not.toThrow();
+    expect(() => verifierChacun(tous(), "recherche d'une ligne comme W15", chercheUneLigneCommeW15)).not.toThrow();
+    expect(() => verifierChacun(tous(), "modification d'une ligne comme W15", modifieUneLigneCommeW15)).not.toThrow();
     expect(() => verifierChacun(tous().filter((g) => !reserveAuTitulaire(g)), "routine sans application", routineSansApplication)).not.toThrow();
   });
 
@@ -125,6 +129,18 @@ describe("les règles sur chaque workflow", () => {
     const apres = copieDe("rapport-table");
     apres.graph.unshift(etape("clone_voir_agenda") as never);
     expect(() => verifierChacun([apres], "W13", litUneTableCommeW13)).toThrow(InvariantRompu);
+  });
+
+  it("W15 : une recherche de ligne sans la marque ou après un autre outil, une modification après une lecture, font échouer", () => {
+    const sansMarque = copieDe("chercher-ligne");
+    delete sansMarque.metadata.parLeTitulaire;
+    expect(() => verifierChacun([sansMarque], "W15", chercheUneLigneCommeW15)).toThrow(new InvariantRompu(`W15 : ${sansMarque.id}`));
+    const apres = copieDe("chercher-ligne");
+    apres.graph.unshift(etape("clone_voir_agenda") as never);
+    expect(() => verifierChacun([apres], "W15", chercheUneLigneCommeW15)).toThrow(InvariantRompu);
+    const lue = copieDe("mettre-a-jour-ligne");
+    lue.graph.unshift(etape("geste_crm__affaires") as never);
+    expect(() => verifierChacun([lue], "W15", modifieUneLigneCommeW15)).toThrow(new InvariantRompu(`W15 : ${lue.id}`));
   });
 });
 

@@ -296,12 +296,14 @@ describe("la table de W7 : relue au chargement", () => {
     // le fichier de son application, dans l'ordre des fichiers (FICHIERS_APPLICATIONS) puis de leurs clés.
     expect(Object.keys(FORMES_FERMEES)).toEqual([
       // N2 : la liste Brevo, le groupe, l'adresse et le nom d'expéditeur MailerLite d'un brouillon de campagne.
-      "proprietaires_github", "depots_github", "uuids", "bases_airtable", "tables_airtable", "listes_brevo", "groupes_mailerlite", "expediteurs_mailerlite", "noms_expediteur_mailerlite", "litiges", "audiences_mailchimp",
+      "proprietaires_github", "depots_github", "uuids", "bases_airtable", "tables_airtable", "lignes_airtable", "listes_brevo", "groupes_mailerlite", "expediteurs_mailerlite", "noms_expediteur_mailerlite", "litiges", "audiences_mailchimp",
       "documents_pandadoc", "destinataires_pandadoc", "roles_pandadoc", "proprietes_search_console", "formulaires_typeform",
       // A1 : la liste, le projet, le tableau ou le plan d'une tâche (test/workflows-a1.test.ts).
       "listes_trello", "projets_asana", "listes_clickup", "projets_jira", "tableaux_monday", "plans_planner",
       // A1, les documents : la page Confluence, le document et la page Coda (test/workflows-a1-documents.test.ts).
       "pages_confluence", "documents_coda", "pages_coda",
+      // W15 : la ligne Airtable modifiée ; la table et la ligne Coda (test/workflows-w15-tableurs.test.ts).
+      "tables_coda", "lignes_coda",
       // A2 : l'organisation de Zoho Books et de Zoho Invoice (test/workflows-a2.test.ts).
       "organisations_zoho",
     ]);

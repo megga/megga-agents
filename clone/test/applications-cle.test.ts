@@ -15,7 +15,7 @@ import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { actionPermise, adresseSure, APPLICATIONS_CLE, applicationCle, champsExclusDe, cleNormalisee, cleValide, descriptionDe, hotesDeLaCle, modelePermis, relusDe, type ApplicationsRpc } from "../commun/applications";
 import { argumentsSurs, champRefuse, champsDemandesSurs, champSecret, domaineSur, ecritureLibreOdoo, methodeSure, optionsSures, sansChampsSecrets, triSur, valeursSansSecret, type OperationOdoo } from "../commun/odoo";
-import { champsControles, descriptionControlee, ECRITURES_CONTROLEES } from "../commun/ecritures";
+import { champsControles, descriptionControlee, ECRITURES_CONTROLEES, requisDe } from "../commun/ecritures";
 import { IDENTIFIANTS_HORS_CHEMIN, outils as outilsDuMoteur } from "../applications/src/moteur";
 import { champsLus, PROFONDEUR_VALEURS, SAUTS_LIES } from "../applications/src/valeurs";
 import { sortieFiltree, type Appel } from "../applications/src/sortie";
@@ -559,6 +559,8 @@ describe("le Worker d'applications", () => {
       coda: { cle: { secret_text: "cle-essai-coda-1" }, autres: { docId: "AbCDeFGH", name: "Plan d'ouverture", content: "Texte.", contentFormat: "markdown" } },
       // W15 : le texte ajouté à la fin d'une page Coda, sans son nom.
       "coda update_page": { cle: { secret_text: "cle-essai-coda-1" }, autres: { docId: "AbCDeFGH", pageIdOrName: "canvas-AbCDeF", content: "Texte.", contentFormat: "markdown", insertionMode: "append" } },
+      // W15 : la ligne modifiée dans Coda, sans « disableParsing ».
+      "coda update_row_by_id": { cle: { secret_text: "cle-essai-coda-1" }, autres: { docId: "AbCDeFGH", tableIdOrName: "grid-Clients1", rowIdOrName: "i-Ab12Cd", cells: { Ville: "Genève" } } },
     };
     const entrees = APPLICATIONS_CLE.flatMap((a) => Object.entries(a.champsExclus ?? {}).flatMap(([action, champs]) => champs.map((champ) => ({ a, action, champ }))));
     expect(entrees.map((e) => `${e.a.id} ${e.action} ${e.champ}`)).toEqual([
@@ -568,6 +570,7 @@ describe("le Worker d'applications", () => {
       "coda create_page iconName",
       // W15 : la page complétée, sans nom, sous-titre, icône ni visibilité.
       ...["name", "subtitle", "iconName", "visibility"].map((c) => `coda update_page ${c}`),
+      "coda update_row_by_id disableParsing",
     ]);
     for (const { a, action, champ } of entrees) {
       const nom = `${a.id} ${action} ${champ}`;
@@ -2982,8 +2985,9 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
           expect(garde[champ].description, `${outil}.${champ}`).toBe(d);
           expect(d.length, `${outil}.${champ}`).toBeLessThanOrEqual(300);
           expect(d, `${outil}.${champ}`).toMatch(/^[\x20-\x7e]+$/);
-          // W15 : la page complétée de Coda ajoute son texte, requis, à la fin ; rien n'y garde la valeur d'avant.
-          expect(d.includes("Leave empty to keep the current value."), `${outil}.${champ}`).toBe(outil.startsWith("update_") && !(app === "coda" && outil === "update_page"));
+          // W15 : la page complétée de Coda ajoute son texte, requis, à la fin, et les cellules d'une ligne de Coda sont requises :
+          // rien n'y garde la valeur d'avant, jamais « Leave empty ».
+          expect(d.includes("Leave empty to keep the current value."), `${outil}.${champ}`).toBe(outil.startsWith("update_") && !(app === "coda" && outil === "update_page") && !requisDe(app, outil).includes(champ));
         }
       }
     }

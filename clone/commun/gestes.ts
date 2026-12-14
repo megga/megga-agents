@@ -189,6 +189,17 @@ export type CellulesDef = Readonly<{
   formes: Readonly<Record<string, FormeFermee>>;
   colonne: RegExp;
   lecture?: Readonly<{ outil: string; coupe: CoupeReponse; constantes: Readonly<Record<string, Scalaire>> }>;
+  /**
+   * W15 (choix de Julien du 14.12.2026) : la recherche d'une ligne, une colonne et sa valeur. La correspondance n'a qu'une paire
+   * de cellules ; le pont en bâtit seul la formule, `{<colonne>} = "<valeur>"`, posée à `formule` (formuleCellule). Aucune
+   * formule écrite dans un fichier, aucune tapée. Son outil, sa coupe et ses constantes exactes ; les mêmes `formes`.
+   */
+  recherche?: Readonly<{ outil: string; coupe: CoupeReponse; formule: string; constantes: Readonly<Record<string, Scalaire>> }>;
+  /**
+   * W15 : la modification d'une ligne, par son identifiant (une forme fermée de `formes`, tapée par le titulaire, jamais lue
+   * dans une réponse). L'objet des cellules est posé à `chemin` ; ses seuls autres chemins, chacun à sa forme.
+   */
+  modification?: Readonly<{ outil: string; chemin: string; formes: Readonly<Record<string, FormeFermee>> }>;
 }>;
 /**
  * Le nom d'une colonne Airtable : 1 à 100 lettres, chiffres ou espaces, et « _ ' ’ ( ) . , & % # ° / + - ? ! » et les
@@ -208,10 +219,14 @@ export function tableCellules(applications: readonly FichierApplication[]): Read
   return parApplication(applications, "cellules", (d, app) => {
     for (const [ch, f] of Object.entries(d.formes))
       if (!Object.hasOwn(FORMES_FERMEES, f)) throw new ApplicationsInvalides(`${lieu(app, "cellules", "formes", ch)} : forme « ${f} » inconnue`);
+    for (const [ch, f] of Object.entries(d.modification?.formes ?? {}))
+      if (!Object.hasOwn(FORMES_FERMEES, f)) throw new ApplicationsInvalides(`${lieu(app, "cellules", "modification", "formes", ch)} : forme « ${f} » inconnue`);
     if (!Object.hasOwn(COLONNES, d.colonne)) throw new ApplicationsInvalides(`${lieu(app, "cellules", "colonne")} : colonne « ${d.colonne} » inconnue`);
     return Object.freeze({
       outil: d.outil, chemin: d.chemin, liste: d.liste, ligne: d.ligne, formes: d.formes as Readonly<Record<string, FormeFermee>>, colonne: COLONNES[d.colonne as keyof typeof COLONNES],
       ...(d.lecture ? { lecture: d.lecture } : {}),
+      ...(d.recherche ? { recherche: d.recherche } : {}),
+      ...(d.modification ? { modification: d.modification as CellulesDef["modification"] } : {}),
     });
   });
 }
@@ -221,9 +236,42 @@ export const CELLULES_MAX = 8;
 /** Les cellules écrites pour cette application, ou rien. */
 export const cellulesDe = (application: string): CellulesDef | undefined => (Object.hasOwn(CELLULES, application) ? CELLULES[application] : undefined);
 /** Un nom de colonne reçu à la forme de son application, jamais un nom du prototype. */
-export const colonneValide = (d: CellulesDef, nom: unknown): nom is string => typeof nom === "string" && d.colonne.test(nom) && !INTERDITS.has(nom);
+export const colonneValide = (d: Readonly<{ colonne: RegExp }>, nom: unknown): nom is string => typeof nom === "string" && d.colonne.test(nom) && !INTERDITS.has(nom);
 /** La valeur d'une cellule : une chaîne non vide, sans aucun invisible (INVISIBLES_AIRTABLE). */
 export const valeurCelluleValide = (v: unknown): v is string => typeof v === "string" && v !== "" && !INVISIBLES_AIRTABLE.test(v);
+
+/**
+ * Où vont les cellules d'une correspondance (W15) : le chemin où le pont pose l'objet de la ligne (ou la formule d'une
+ * recherche), la forme d'un nom de colonne, et les formes exactes des autres chemins quand l'application est de CELLULES.
+ * Pour une application de CELLULES : son écriture (la ligne créée), sa modification, ou sa recherche (`formule`, reconnue
+ * à sa coupe : la lecture de la table a le même outil). Pour une application des écritures contrôlées (Coda) : le seul champ
+ * converti en « cellules » de l'outil, que le sas et le Worker relisent ; un nom de colonne à la forme d'Airtable, la plus
+ * étroite. undefined : l'outil ne reçoit pas de cellules.
+ */
+export type UsageCellules = Readonly<{ chemin: string; colonne: RegExp; formes?: Readonly<Record<string, FormeFermee>>; formule?: true }>;
+export function usageCellules(application: string, outil: string, coupe?: string): UsageCellules | undefined {
+  const d = cellulesDe(application);
+  if (d) {
+    if (outil === d.outil) return { chemin: d.chemin, colonne: d.colonne, formes: d.formes };
+    if (d.modification && outil === d.modification.outil) return { chemin: d.modification.chemin, colonne: d.colonne, formes: d.modification.formes };
+    if (d.recherche && outil === d.recherche.outil && coupe === d.recherche.coupe) return { chemin: d.recherche.formule, colonne: d.colonne, formes: d.formes, formule: true };
+    return undefined;
+  }
+  const champs = champsControles(application, outil);
+  const champ = champs ? Object.keys(champs).find((k) => champs[k] === "cellules") : undefined;
+  return champ !== undefined ? { chemin: champ, colonne: COLONNE_AIRTABLE } : undefined;
+}
+/** Une application dont une écriture reçoit des cellules : de CELLULES, ou une écriture contrôlée en « cellules » (Coda). */
+export const recoitDesCellules = (application: string): boolean =>
+  !!cellulesDe(application) ||
+  (Object.hasOwn(ECRITURES_CONTROLEES, application) && Object.values(ECRITURES_CONTROLEES[application]).some((champs) => Object.values(champs).includes("cellules")));
+/**
+ * La valeur d'une recherche (W15) : une valeur de cellule (valeurCelluleValide), sans guillemet droit, sans barre oblique
+ * inverse ni aucun signe de contrôle, que la formule ne pourrait pas tenir entre ses guillemets ; refusée, jamais échappée.
+ */
+export const valeurRechercheValide = (v: unknown): v is string => valeurCelluleValide(v) && !/["\\\p{Cc}]/u.test(v);
+/** La formule d'une recherche (W15), bâtie par le code seul, d'un nom de colonne et d'une valeur déjà contrôlés. */
+export const formuleCellule = (colonne: string, valeur: string): string => `{${colonne}} = "${valeur}"`;
 
 /**
  * Les filtres d'une réponse lue (relecture de W8, choix de Julien du 11.12.2026), écrits dans le fichier de leur application
@@ -1201,10 +1249,14 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
     }
     // Les cellules d'une ligne (W12, CELLULES) : pour une application de la liste seulement. Chaque paire, deux champs du geste
     // en chaîne, chacun une seule fois, ni repris par « champs », ni texte libre, ni valeur lue ; CELLULES_MAX paires au plus.
+    // W15 : aussi la modification et la recherche d'une application de CELLULES, et une écriture contrôlée en « cellules »
+    // (usageCellules) ; jamais une lecture hors de la recherche.
     const regle = cellulesDe(app);
+    const usage = typeof c.outil === "string" ? usageCellules(app, c.outil, typeof c.coupe === "string" ? c.coupe : undefined) : undefined;
     const cellules = vide<string>();
     if (c.cellules !== undefined) {
-      if (!regle || !objet(c.cellules) || !Object.keys(c.cellules).length || Object.keys(c.cellules).length > CELLULES_MAX) refus(`${app} : cellules invalides`);
+      if (!usage || (x.genre === "lire") !== !!usage.formule || !objet(c.cellules) || !Object.keys(c.cellules).length || Object.keys(c.cellules).length > CELLULES_MAX)
+        refus(`${app} : cellules invalides`);
       const pris = new Set<string>();
       for (const [colonne, valeur] of Object.entries(c.cellules as Record<string, unknown>)) {
         if (valeur === colonne) refus(`${app} : cellule « ${colonne} » invalide`);
@@ -1215,22 +1267,30 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
         pris.add(valeur as string);
         cellules[colonne] = valeur as string;
       }
-      poser(regle!.chemin, "cellules");
+      poser(usage!.chemin, "cellules");
     }
     // Une application de CELLULES est fermée. Une écriture : son seul outil, ses cellules, et ses seuls chemins, chacun à sa
     // forme fermée ; rien d'autre (ni constante, ni texte libre, ni entier, ni préfixe, ni identité, ni coupe). Une lecture
     // (W13) : la sienne seulement, si elle en a une ; son outil, sa coupe, les mêmes chemins à leurs formes, et exactement ses
     // constantes ; ni cellules, ni filtre, ni rien d'autre.
+    // W15 : sa modification (son outil, ses cellules, ses formes, l'identifiant de la ligne compris) est une écriture comme la
+    // création ; sa recherche, une lecture à une seule paire, avec sa coupe et ses constantes exactes, sans rien d'autre.
     if (regle) {
       const chemins = Object.values(vers);
-      const attendus = Object.keys(regle.formes);
-      const formesExactes = chemins.length === attendus.length && attendus.every((ch) => chemins.includes(ch) && formeDe(c as unknown as Correspondance, ch) === regle.formes[ch]);
+      const formesExactes = (formes: Readonly<Record<string, FormeFermee>>) => {
+        const attendus = Object.keys(formes);
+        return chemins.length === attendus.length && attendus.every((ch) => chemins.includes(ch) && formeDe(c as unknown as Correspondance, ch) === formes[ch]);
+      };
       const autres = !!libresOutil.length || entiers !== undefined || !!Object.keys(prefixes).length || !!Object.keys(identite).length || !!filtres.length || !!Object.keys(dates).length;
       const lecture = regle.lecture;
+      const recherche = regle.recherche;
       if (x.genre === "engager") {
-        if (c.outil !== regle.outil || !Object.keys(cellules).length || !formesExactes || autres || Object.keys(constantes).length || c.coupe !== undefined)
+        if (!usage || usage.formule || !Object.keys(cellules).length || !formesExactes(usage.formes!) || autres || Object.keys(constantes).length || c.coupe !== undefined)
           refus(`${app} : écriture hors des cellules`);
-      } else if (!lecture || c.outil !== lecture.outil || c.coupe !== lecture.coupe || Object.keys(cellules).length || !formesExactes || autres || !memesConstantes(constantes, lecture.constantes))
+      } else if (usage?.formule) {
+        if (!recherche || Object.keys(cellules).length !== 1 || !formesExactes(regle.formes) || autres || !memesConstantes(constantes, recherche.constantes))
+          refus(`${app} : recherche hors de la sienne`);
+      } else if (!lecture || c.outil !== lecture.outil || c.coupe !== lecture.coupe || Object.keys(cellules).length || !formesExactes(regle.formes) || autres || !memesConstantes(constantes, lecture.constantes))
         refus(`${app} : lecture hors de la sienne`);
     }
     const champsCellules = [...Object.keys(cellules), ...Object.values(cellules)];
@@ -1327,16 +1387,31 @@ export function cellulesDefValides(cellules: Readonly<Record<string, CellulesDef
   for (const [app, d] of Object.entries(cellules)) {
     const ok = SEGMENT.test(d.liste) && SEGMENT.test(d.ligne) && !INTERDITS.has(d.liste) && !INTERDITS.has(d.ligne) && d.chemin === `${d.liste}.0.${d.ligne}`;
     if (!ok) throw new GestesInvalides(`cellules ${app} : chemin invalide`);
-    const l = d.lecture;
-    if (!l) continue;
-    const coupe = Object.hasOwn(coupes, l.coupe) ? coupes[l.coupe] : undefined;
-    const taille = [l.constantes.pageSize, l.constantes.maxRecords];
+    // Une lecture et une recherche (W15) : chacune sa coupe, de la même forme ; la recherche, une coupe à elle, jamais celle
+    // de la lecture (la coupe dit au pont laquelle des deux part), et sa formule un champ qu'aucune constante ne pose.
+    const lue = (l: Readonly<{ outil: string; coupe: CoupeReponse; constantes: Readonly<Record<string, Scalaire>> }>): boolean => {
+      const coupe = Object.hasOwn(coupes, l.coupe) ? coupes[l.coupe] : undefined;
+      const taille = [l.constantes.pageSize, l.constantes.maxRecords];
+      return (
+        !!coupe && coupe.application === app && coupe.outil === l.outil && l.outil !== d.outil &&
+        JSON.stringify(coupe.chemins) === JSON.stringify([`${d.liste}[].createdTime`, `${d.liste}[].${d.ligne}.*`]) && JSON.stringify(coupe.exiges) === JSON.stringify([d.liste]) &&
+        taille.every((n) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= (coupe.plafond ?? 0))
+      );
+    };
+    if (d.lecture && !lue(d.lecture)) throw new GestesInvalides(`cellules ${app} : lecture invalide`);
+    const r = d.recherche;
     if (
-      !coupe || coupe.application !== app || coupe.outil !== l.outil || l.outil === d.outil ||
-      JSON.stringify(coupe.chemins) !== JSON.stringify([`${d.liste}[].createdTime`, `${d.liste}[].${d.ligne}.*`]) || JSON.stringify(coupe.exiges) !== JSON.stringify([d.liste]) ||
-      !taille.every((n) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= (coupe.plafond ?? 0))
+      r &&
+      (!lue(r) || r.coupe === d.lecture?.coupe || !SEGMENT.test(r.formule) || INTERDITS.has(r.formule) || Object.hasOwn(r.constantes, r.formule) || Object.hasOwn(d.formes, r.formule))
     )
-      throw new GestesInvalides(`cellules ${app} : lecture invalide`);
+      throw new GestesInvalides(`cellules ${app} : recherche invalide`);
+    const m = d.modification;
+    if (
+      m &&
+      (m.outil === d.outil || m.outil === d.lecture?.outil || m.outil === r?.outil || !SEGMENT.test(m.chemin) || INTERDITS.has(m.chemin) || Object.hasOwn(m.formes, m.chemin) ||
+        Object.entries(d.formes).some(([ch, f]) => m.formes[ch] !== f) || Object.keys(m.formes).length <= Object.keys(d.formes).length)
+    )
+      throw new GestesInvalides(`cellules ${app} : modification invalide`);
   }
 }
 cellulesDefValides(CELLULES);

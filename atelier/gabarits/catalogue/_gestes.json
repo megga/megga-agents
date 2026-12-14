@@ -528,6 +528,73 @@
         }
       }
     },
+    "tableurs_bases__chercher_ligne": {
+      "genre": "lire",
+      "entree": {
+        "type": "object",
+        "properties": { "base": { "type": "string" }, "table": { "type": "string" }, "colonne": { "type": "string" }, "valeur": { "type": "string" } },
+        "required": ["base", "table", "colonne", "valeur"]
+      },
+      "applications": {
+        "airtable": {
+          "outil": "AIRTABLE_LIST_RECORDS",
+          "version": "20261116_00",
+          "champs": { "base": "baseId", "table": "tableIdOrName" },
+          "bases_airtable": ["baseId"],
+          "tables_airtable": ["tableIdOrName"],
+          "cellules": { "colonne": "valeur" },
+          "constantes": { "pageSize": 20, "maxRecords": 20, "cellFormat": "json" },
+          "coupe": "airtable_trouvees"
+        },
+        "coda": {
+          "outil": "list_rows",
+          "champs": { "base": "docId", "table": "tableIdOrName", "colonne": "filterColumn", "valeur": "filterValue" },
+          "constantes": { "limit": 20, "useColumnNames": true, "valueFormat": "simple", "sortBy": "natural" },
+          "documents_coda": ["docId"],
+          "tables_coda": ["tableIdOrName"],
+          "coupe": "coda_lignes"
+        }
+      }
+    },
+    "tableurs_bases__modifier_ligne": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": {
+          "base": { "type": "string" },
+          "table": { "type": "string" },
+          "ligne": { "type": "string" },
+          "colonne_1": { "type": "string" }, "valeur_1": { "type": "string" },
+          "colonne_2": { "type": "string" }, "valeur_2": { "type": "string" },
+          "colonne_3": { "type": "string" }, "valeur_3": { "type": "string" },
+          "colonne_4": { "type": "string" }, "valeur_4": { "type": "string" },
+          "colonne_5": { "type": "string" }, "valeur_5": { "type": "string" },
+          "colonne_6": { "type": "string" }, "valeur_6": { "type": "string" },
+          "colonne_7": { "type": "string" }, "valeur_7": { "type": "string" },
+          "colonne_8": { "type": "string" }, "valeur_8": { "type": "string" }
+        },
+        "required": ["base", "table", "ligne", "colonne_1", "valeur_1"]
+      },
+      "applications": {
+        "airtable": {
+          "outil": "AIRTABLE_UPDATE_RECORD",
+          "version": "20261116_00",
+          "champs": { "base": "baseId", "table": "tableIdOrName", "ligne": "recordId" },
+          "bases_airtable": ["baseId"],
+          "tables_airtable": ["tableIdOrName"],
+          "lignes_airtable": ["recordId"],
+          "cellules": { "colonne_1": "valeur_1", "colonne_2": "valeur_2", "colonne_3": "valeur_3", "colonne_4": "valeur_4", "colonne_5": "valeur_5", "colonne_6": "valeur_6", "colonne_7": "valeur_7", "colonne_8": "valeur_8" }
+        },
+        "coda": {
+          "outil": "update_row_by_id",
+          "champs": { "base": "docId", "table": "tableIdOrName", "ligne": "rowIdOrName" },
+          "documents_coda": ["docId"],
+          "tables_coda": ["tableIdOrName"],
+          "lignes_coda": ["rowIdOrName"],
+          "cellules": { "colonne_1": "valeur_1", "colonne_2": "valeur_2", "colonne_3": "valeur_3", "colonne_4": "valeur_4", "colonne_5": "valeur_5", "colonne_6": "valeur_6", "colonne_7": "valeur_7", "colonne_8": "valeur_8" }
+        }
+      }
+    },
     "gestion_projet__tickets": {
       "genre": "lire",
       "entree": { "type": "object", "properties": {} },

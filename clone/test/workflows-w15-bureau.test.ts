@@ -352,7 +352,7 @@ describe("W15 : le genre du sas", () => {
     const page = outils.find((o) => o.nom === "update_page")!;
     expect(genreTiers(page as never, k)).toBe("engager");
     expect(Object.keys((page.schema as Json).properties).sort()).toEqual(["content", "contentFormat", "docId", "insertionMode", "pageIdOrName", "waitForCompletion"]);
-    expect(applicationCle("coda")!.champsExclus).toEqual({ create_page: ["subtitle", "iconName"], update_page: ["name", "subtitle", "iconName", "visibility"] });
+    expect(applicationCle("coda")!.champsExclus).toEqual({ create_page: ["subtitle", "iconName"], update_page: ["name", "subtitle", "iconName", "visibility"], update_row_by_id: ["disableParsing"] });
     expect(actionPermise(applicationCle("coda")!, "update_page", false)).toBe(true);
   });
 });

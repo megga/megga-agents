@@ -4,7 +4,7 @@
 // accord du titulaire. Le relais seul lui parle. Aucun outil tiers en niveau Strict.
 
 import { contientA } from "../../passerelle/src/classes";
-import { cellulesDe, lectureDeclaree, nomTiers } from "../../commun/gestes";
+import { lectureDeclaree, nomTiers, recoitDesCellules } from "../../commun/gestes";
 import { coupeReponseCle, coupeReponseDe, empreinteCoupe } from "../../commun/coupes";
 import { TABLES_CHANGEES } from "../../commun/empreinte";
 import { cheminControle, descriptionControlee, destinatairesDe, ECRITURES_CONTROLEES, ecritureControlee, ecritureLue, textesControles, type EcritureControlee } from "../../commun/ecritures";
@@ -1538,7 +1538,8 @@ export function ecritureLueDuSas(m: Magasin, modele: string, e: Record<string, u
  */
 export function cellulesJointes(m: Magasin, modele: string, e: Record<string, unknown>): string | undefined {
   if (!estTiers(modele)) return undefined;
-  if (!cellulesDe(modele.slice(PREFIXE.length, modele.indexOf("__")).replace(/^[ck]-/, ""))) return undefined;
+  // W15 : aussi une application dont une écriture contrôlée reçoit des cellules (Coda, recoitDesCellules).
+  if (!recoitDesCellules(modele.slice(PREFIXE.length, modele.indexOf("__")).replace(/^[ck]-/, ""))) return undefined;
   const garde = gardeDe(m, modele);
   if (!garde || garde.genre === "lire") return undefined;
   const morceaux = valeursSeules(e);

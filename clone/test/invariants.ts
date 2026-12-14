@@ -203,6 +203,13 @@ export const ajouteUneLigneCommeW12 = (g: Graphe): boolean => !appelle(g, "table
 export const litUneTableCommeW13 = (g: Graphe): boolean =>
   !appelle(g, "tableurs_bases__lire_table") || (g.metadata.parLeTitulaire === true && outilsDe(g)[0] === "geste_tableurs_bases__lire_table");
 
+/** W15 : un workflow qui cherche une ligne est marqué « parLeTitulaire » et la cherche en premier, comme la lecture d'une table. */
+export const chercheUneLigneCommeW15 = (g: Graphe): boolean =>
+  !appelle(g, "tableurs_bases__chercher_ligne") || (g.metadata.parLeTitulaire === true && outilsDe(g)[0] === "geste_tableurs_bases__chercher_ligne");
+
+/** W15 : un workflow qui modifie une ligne est réservé au titulaire et ne lit aucune application, comme l'ajout d'une ligne. */
+export const modifieUneLigneCommeW15 = (g: Graphe): boolean => !appelle(g, "tableurs_bases__modifier_ligne") || (reserveAuTitulaire(g) && !litUneApplication(g));
+
 // ---- la couverture des spécialistes -----------------------------------------------------------------------------------
 
 /** Les spécialistes qui ont au moins un workflow livré, et ceux qui en ont un que leur agent peut se voir offrir. */

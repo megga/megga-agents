@@ -3,7 +3,7 @@
 // avec la clé que le relais lui passe pour un seul appel. Il ne garde rien : ni la clé, ni ce que l'application rend. Il ne
 // connaît aucun titulaire.
 
-import { actionPermise, champsExclusDe, descriptionDe, listeOuverte, modelePermis, relusDe, type ApplicationCle, type Cle } from "../../commun/applications";
+import { actionPermise, champsExclusDe, descriptionDe, lectureDecrite, listeOuverte, modelePermis, relusDe, type ApplicationCle, type Cle } from "../../commun/applications";
 import { champRefuse, operationOdoo, sansChampsSecrets, texteSansSecret } from "../../commun/odoo";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
 import { descriptionControlee, ecritureSure } from "../../commun/ecritures";
@@ -186,9 +186,11 @@ export function outils(i: Integration, app: ApplicationCle): OutilTiers[] {
       if (description) proprietes[k] = { ...proprietes[k], description };
     }
     const c = a.classification;
+    // W15 : notre description d'une lecture (lecturesDecrites), jamais d'une écriture.
+    const decrite = c === "READ" || c === "SEARCH" ? lectureDecrite(app, a.name) : undefined;
     l.push({
       nom: a.name,
-      description: texte(a.aiMetadata?.description || a.description || a.displayName, 2000),
+      description: texte(decrite ?? (a.aiMetadata?.description || a.description || a.displayName), 2000),
       schema,
       annotations: { readOnlyHint: c === "READ" || c === "SEARCH", destructiveHint: c === "DESTRUCTIVE" },
     });

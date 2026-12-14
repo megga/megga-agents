@@ -61,8 +61,8 @@
 // ne viennent que de l'entrée du titulaire ou d'une constante du graphe.
 
 import {
-  cellulesDe, CHAMP_APPLICATION, clesRefuseesDe, dateDeMegga, colonneValide, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORME_COMPTE_GITHUB, FORME_DEPOT_GITHUB, FORMES_FERMEES, formeDe,
-  estGeste, familleDuGeste, garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PREFIXE_GESTE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, uuidAvecTirets, valeurCelluleValide,
+  CHAMP_APPLICATION, clesRefuseesDe, dateDeMegga, colonneValide, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORME_COMPTE_GITHUB, FORME_DEPOT_GITHUB, FORMES_FERMEES, formeDe,
+  estGeste, familleDuGeste, garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PREFIXE_GESTE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, usageCellules, uuidAvecTirets, valeurCelluleValide, valeurRechercheValide, formuleCellule,
 } from "../../commun/gestes";
 import { formeDeLien, formeUuid } from "../../commun/identifiants";
 import { contientA } from "../../passerelle/src/classes";
@@ -608,7 +608,9 @@ function cellulesValides(g: Graphe, e: Record<string, unknown>, connue: Connue):
         };
         const absente = (x: unknown) => x === undefined || x === null || x === "";
         const tient = (application: string, c: Geste["applications"][string]): boolean => {
-          const regle = cellulesDe(application);
+          // W15 : aussi la modification et la recherche d'une ligne, et les cellules d'une écriture contrôlée (usageCellules) ;
+          // la valeur d'une recherche sans guillemet ni barre oblique inverse (valeurRechercheValide), une seule paire.
+          const regle = c.cellules ? usageCellules(application, c.outil, c.coupe) : undefined;
           if (!regle || !c.cellules) return false;
           const noms = new Set<string>();
           let inconnue = false;
@@ -619,9 +621,10 @@ function cellulesValides(g: Graphe, e: Record<string, unknown>, connue: Connue):
               continue;
             }
             if (absente(nom) && absente(valeur)) continue;
-            if (!colonneValide(regle, nom) || noms.has(nom) || !valeurCelluleValide(valeur)) return false;
+            if (!colonneValide(regle, nom) || noms.has(nom) || !(regle.formule ? valeurRechercheValide(valeur) : valeurCelluleValide(valeur))) return false;
             noms.add(nom);
           }
+          if (regle.formule && noms.size > 1) return false;
           return inconnue || noms.size > 0;
         };
         const visees = Object.entries(geste.applications).filter(([a, c]) => (choisie === undefined || a === choisie) && c.cellules);
@@ -1843,8 +1846,14 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
   // liste de l'outil (W13, `regle.chemin`, « records.0.fields ») ; le sas juge ensuite la liste comme tout argument, et les
   // valeurs mises bout à bout dans l'ordre de l'objet (executerOutil, tiers.cellulesJointes) : rien ici ne le fait partir sans
   // demande.
+  //
+  // W15 (usageCellules) : la modification d'une ligne pose l'objet à son propre chemin (« fields ») ; une écriture contrôlée
+  // (Coda) le pose à son champ converti en « cellules », que le sas convertit et que le Worker relit. La recherche d'une ligne
+  // n'a qu'une paire : le pont en bâtit seul la formule (formuleCellule), la valeur sans guillemet, sans barre oblique inverse
+  // ni signe de contrôle (valeurRechercheValide), refusée sinon, jamais échappée ; le nom de la colonne à sa forme, qui
+  // n'admet ni accolade ni guillemet.
   if (c.cellules) {
-    const regle = cellulesDe(retenue.application);
+    const regle = usageCellules(retenue.application, c.outil, c.coupe);
     if (!regle) throw new Echec("cellules hors de leur application", "pont_entree");
     const ligne = vide<string>();
     const ordre: string[] = [];
@@ -1852,20 +1861,21 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
     for (const [col, val] of Object.entries(c.cellules)) {
       const [nomColonne, valeurColonne] = [Object.hasOwn(entree, col) ? entree[col] : undefined, Object.hasOwn(entree, val) ? entree[val] : undefined];
       if (absente(nomColonne) && absente(valeurColonne)) continue;
-      if (!colonneValide(regle, nomColonne) || Object.hasOwn(ligne, nomColonne) || !valeurCelluleValide(valeurColonne))
-        throw new Echec("entrée du geste invalide", "pont_entree");
+      const valeurValide = regle.formule ? valeurRechercheValide(valeurColonne) : valeurCelluleValide(valeurColonne);
+      if (!colonneValide(regle, nomColonne) || Object.hasOwn(ligne, nomColonne) || !valeurValide || typeof valeurColonne !== "string") throw new Echec("entrée du geste invalide", "pont_entree");
       ligne[nomColonne] = valeurColonne;
       ordre.push(nomColonne);
       envoyes.push(col, val);
     }
     if (!ordre.length) throw new Echec("entrée du geste incomplète", "pont_entree");
+    if (regle.formule && ordre.length !== 1) throw new Echec("entrée du geste invalide", "pont_entree");
     // Une colonne au nom d'un index (« 2026 ») passe en tête de l'objet, et le sas lit les valeurs dans cet ordre : lues ici
     // aussi dans l'ordre des paires, un numéro coupé entre deux cellules reste refusé.
     if (Object.keys(ligne).some((k, i) => k !== ordre[i])) {
       const jointes = ordre.map((k) => ligne[k]).join(" ");
       if (contientA(jointes) || contientSecret(jointes)) throw new Echec("donnée sensible vers un outil tiers", "pont_sensible");
     }
-    poser(regle.chemin, ligne);
+    poser(regle.chemin, regle.formule ? formuleCellule(ordre[0], ligne[ordre[0]]) : ligne);
     chemins.push(regle.chemin);
   }
   // Le contrôle du commentaire (commentaireRefuse), une fois posés le compte, le dépôt et le numéro du ticket qui partent :

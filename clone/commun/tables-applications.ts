@@ -175,6 +175,7 @@ export type DeclarationCle = Readonly<{
   modeles?: Readonly<{ champ: string; refuses: Liste; lectureSeule?: Liste; jamaisEcrits?: Liste; champsDe?: string }>;
   relus?: ParOutil<Readonly<Record<string, string>>>;
   descriptions?: ParOutil<Readonly<Record<string, string>>>;
+  lecturesDecrites?: ParOutil<string>;
   actionsAjoutees?: Liste;
   actionsExclues?: Liste;
   champsExclus?: ParOutil<Liste>;
@@ -215,6 +216,10 @@ export type FichierApplication = Readonly<{
     formes: Readonly<Record<string, string>>;
     colonne: string;
     lecture?: Readonly<{ outil: string; coupe: string; constantes: Readonly<Record<string, Scalaire>> }>;
+    /** W15 : la recherche d'une ligne par une colonne et sa valeur, la formule bâtie par le code seul (commun/gestes.ts). */
+    recherche?: Readonly<{ outil: string; coupe: string; formule: string; constantes: Readonly<Record<string, Scalaire>> }>;
+    /** W15 : la modification d'une ligne par son identifiant, l'objet des cellules à `chemin`. */
+    modification?: Readonly<{ outil: string; chemin: string; formes: Readonly<Record<string, string>> }>;
   }>;
   /**
    * Les conversions des montants en micros d'une lecture (S2c, CONVERSIONS_MICROS), par nom : la conversion choisie par son nom
@@ -508,8 +513,10 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
   );
   lu("cellules", (v) => {
     const s = "cellules";
-    const d = l.objet(v, s, [], ["outil", "chemin", "liste", "ligne", "formes", "colonne"], ["lecture"]);
+    const d = l.objet(v, s, [], ["outil", "chemin", "liste", "ligne", "formes", "colonne"], ["lecture", "recherche", "modification"]);
     const lecture = d.lecture === undefined ? undefined : l.objet(d.lecture, s, ["lecture"], ["outil", "coupe", "constantes"]);
+    const recherche = d.recherche === undefined ? undefined : l.objet(d.recherche, s, ["recherche"], ["outil", "coupe", "formule", "constantes"]);
+    const modification = d.modification === undefined ? undefined : l.objet(d.modification, s, ["modification"], ["outil", "chemin", "formes"]);
     return Object.freeze({
       outil: l.nom(d.outil, OUTIL, s, ["outil"]),
       chemin: l.chemin(d.chemin, s, ["chemin"]),
@@ -523,6 +530,25 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
               outil: l.nom(lecture.outil, OUTIL, s, ["lecture", "outil"]),
               coupe: l.nom(lecture.coupe, NOM, s, ["lecture", "coupe"]),
               constantes: l.dico(lecture.constantes, s, ["lecture", "constantes"], CHAMP, (x, c) => l.scalaire(x, s, c)),
+            }),
+          }
+        : {}),
+      ...(recherche
+        ? {
+            recherche: Object.freeze({
+              outil: l.nom(recherche.outil, OUTIL, s, ["recherche", "outil"]),
+              coupe: l.nom(recherche.coupe, NOM, s, ["recherche", "coupe"]),
+              formule: l.nom(recherche.formule, CHAMP, s, ["recherche", "formule"]),
+              constantes: l.dico(recherche.constantes, s, ["recherche", "constantes"], CHAMP, (x, c) => l.scalaire(x, s, c)),
+            }),
+          }
+        : {}),
+      ...(modification
+        ? {
+            modification: Object.freeze({
+              outil: l.nom(modification.outil, OUTIL, s, ["modification", "outil"]),
+              chemin: l.nom(modification.chemin, CHAMP, s, ["modification", "chemin"]),
+              formes: l.dico(modification.formes, s, ["modification", "formes"], CHAMP, (x, c) => l.nom(x, NOM, s, c)),
             }),
           }
         : {}),
@@ -620,7 +646,7 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
 function lireCle(l: Lecteur, v: unknown): DeclarationCle {
   const s = "cle";
   const d = l.objet(v, s, [], ["rang", "nom", "famille", "genreCle", "champs", "sujet", "logo", "hotes"], [
-    "lectureSeule", "hoteDe", "basic", "modeles", "relus", "descriptions", "actionsAjoutees", "actionsExclues", "champsExclus", "actionsSansTexte", "actionsAuPlancher", "accord",
+    "lectureSeule", "hoteDe", "basic", "modeles", "relus", "descriptions", "lecturesDecrites", "actionsAjoutees", "actionsExclues", "champsExclus", "actionsSansTexte", "actionsAuPlancher", "accord",
     "listesOuvertes",
   ]);
   const vrai = (k: string) => {
@@ -692,6 +718,8 @@ function lireCle(l: Lecteur, v: unknown): DeclarationCle {
     ...parAction("descriptions", (x, c) =>
       l.dico(x, s, c, CHAMP, (y, k) => (typeof y === "string" && y.length <= 100 ? l.texte(y, s, k) : l.refus(s, k, "texte invalide"))),
     ),
+    // W15 : la description d'une lecture, écrite par MEGGA, en 300 signes au plus (applications/src/moteur.ts, outils).
+    ...parAction("lecturesDecrites", (x, c) => (typeof x === "string" && x.length <= 300 ? l.texte(x, s, c) : l.refus(s, c, "texte invalide"))),
     ...actions("actionsAjoutees"),
     ...actions("actionsExclues"),
     ...parAction("champsExclus", (x, c) => l.liste(x, s, c, CHAMP)),

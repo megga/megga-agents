@@ -800,6 +800,7 @@
     "create_page",
     "get_page_content",
     "list_docs",
+    "list_rows",
     "update_page"
    ],
    "actionsExclues": null,
@@ -813,6 +814,9 @@
      "subtitle",
      "iconName",
      "visibility"
+    ],
+    "update_row_by_id": [
+     "disableParsing"
     ]
    },
    "actionsSansTexte": null,
@@ -50077,6 +50081,7 @@
   "list_pages",
   "list_posts",
   "list_posts ",
+  "list_rows",
   "moderate_comment",
   "odoo_attach_file",
   "odoo_call_method",
@@ -50102,7 +50107,8 @@
   "update_contact",
   "update_media_details",
   "update_order",
-  "update_page"
+  "update_page",
+  "update_row_by_id"
  ],
  "actionPermise": {
   "stripe": {
@@ -50150,6 +50156,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50175,7 +50182,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "",
@@ -50221,6 +50229,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50246,7 +50255,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ]
   },
   "notion": {
@@ -50294,6 +50304,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50319,7 +50330,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "",
@@ -50365,6 +50377,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50390,7 +50403,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ]
   },
   "brevo": {
@@ -50438,6 +50452,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50463,7 +50478,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "create_email_campaign"
@@ -50514,6 +50530,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50539,7 +50556,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "create_campaign_draft"
@@ -50590,6 +50608,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50615,7 +50634,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "",
@@ -50661,6 +50681,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50686,7 +50707,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ]
   },
   "close": {
@@ -50734,6 +50756,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50759,7 +50782,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "create_contact_ai",
@@ -50811,6 +50835,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50836,7 +50861,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "create_person_ai",
@@ -50888,6 +50914,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50913,7 +50940,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "create_activity",
@@ -50965,6 +50993,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50990,7 +51019,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "",
@@ -51036,6 +51066,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51061,7 +51092,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ]
   },
   "deepl": {
@@ -51109,6 +51141,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51134,7 +51167,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "",
@@ -51180,6 +51214,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51205,7 +51240,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ]
   },
   "pandadoc": {
@@ -51253,6 +51289,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51278,7 +51315,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "create_contact",
@@ -51333,6 +51371,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51358,7 +51397,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "",
@@ -51404,6 +51444,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51429,7 +51470,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ]
   },
   "odoo": {
@@ -51477,6 +51519,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51502,7 +51545,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "",
@@ -51548,6 +51592,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51573,7 +51618,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ]
   },
   "woocommerce": {
@@ -51621,6 +51667,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51646,7 +51693,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "",
@@ -51692,6 +51740,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51717,7 +51766,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ]
   },
   "wordpress": {
@@ -51765,6 +51815,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51790,7 +51841,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "create_blog_post",
@@ -51851,6 +51903,7 @@
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51876,11 +51929,13 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "create_page",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ]
   }
  },
@@ -51967,6 +52022,9 @@
     "subtitle",
     "iconName",
     "visibility"
+   ],
+   "update_row_by_id": [
+    "disableParsing"
    ]
   }
  },
