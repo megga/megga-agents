@@ -257,7 +257,7 @@ def test_le_dernier_message_est_retenu_pendant_le_tour(tmp_path):
     vu = {}
 
     class Agent(FauxAgent):
-        async def arun(self, texte, user_id=None, session_id=None):
+        async def arun(self, texte, user_id=None, session_id=None, metadata=None):
             vu["entendu"] = c.entendu(user_id)  # ce qu'un outil lit pendant le tour
             return await super().arun(texte, user_id, session_id)
 

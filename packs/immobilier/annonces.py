@@ -267,6 +267,27 @@ class Services:
     bonjour: str | None = None  # Config.bonjour : l'heure du mot du matin
 
 
+def tour_de(rc: RunContext) -> str:
+    """L'identifiant du tour d'Agno (run_id) : une action préparée ne se confirme pas dans le tour qui l'a préparée."""
+    return str(getattr(rc, "run_id", "") or "")
+
+
+def preparer_action(s: Services, personne: str, rc: RunContext, action: dict) -> None:
+    """Range l'action qui attend son oui (confirmer_action, au message suivant). Une seule à la fois : une autre préparée
+    dans le même tour se perdrait sans bruit (le oui ne lance que la dernière), elle est donc refusée ; la même, corrigée,
+    la remplace. Les outils d'un autre fichier (notes.py) préparent ici, pour n'avoir qu'un seul oui."""
+    deja = s.etats.lire(personne, "a_confirmer")
+    if (deja and deja.get("tour") == tour_de(rc) and time.time() - float(deja.get("quand") or 0) <= VALIDITE
+            and (deja.get("action"), deja.get("slug")) != (action.get("action"), action.get("slug"))):
+        raise ValueError(f"une autre action attend déjà son oui ({deja.get('action')}, {deja.get('slug')}) : fais confirmer "
+                         "celle-là d'abord, puis prépare celle-ci au message suivant ; dis-le simplement")
+    s.etats.ecrire(personne, "a_confirmer", {**action, "tour": tour_de(rc), "quand": time.time()})
+    # Un mot de passe dicté pour un accès, que cette action remplace : il ne se lira plus nulle part.
+    avant = ((deja or {}).get("acces") or {})
+    if avant.get("cible") == "personne" and avant.get("motDePasse") and avant["motDePasse"] != (action.get("acces") or {}).get("motDePasse"):
+        acces_mod.masquer_maintenant(s, personne, avant["motDePasse"])
+
+
 def prenom_du_courtier(s: Services) -> str:
     """Le prénom du courtier pour les textes que le code écrit aux visiteurs et aux partenaires (Config.gestion.courtier),
     ou « » : chaque texte a alors sa tournure neutre."""
@@ -603,8 +624,7 @@ def outils(s: Services) -> list:
             raise ValueError("cette personne n'a pas de compte dans la gestion du site : ces outils ne sont pas pour elle")
         return rc.user_id, compte
 
-    def tour(rc: RunContext) -> str:
-        return str(getattr(rc, "run_id", "") or "")
+    tour = tour_de
 
     async def g(compte: str, methode: str, chemin: str, **options) -> dict:
         try:
@@ -618,18 +638,7 @@ def outils(s: Services) -> list:
         return await g(compte, "GET", f"/annonces/{slug}")
 
     def preparer(personne: str, rc: RunContext, action: dict) -> None:
-        """Range l'action qui attend son oui. Une seule à la fois : une autre préparée dans le même tour se perdrait sans
-        bruit (le oui ne lance que la dernière), elle est donc refusée ; la même, corrigée, la remplace."""
-        deja = s.etats.lire(personne, "a_confirmer")
-        if (deja and deja.get("tour") == tour(rc) and time.time() - float(deja.get("quand") or 0) <= VALIDITE
-                and (deja.get("action"), deja.get("slug")) != (action.get("action"), action.get("slug"))):
-            raise ValueError(f"une autre action attend déjà son oui ({deja.get('action')}, {deja.get('slug')}) : fais confirmer "
-                             "celle-là d'abord, puis prépare celle-ci au message suivant ; dis-le simplement")
-        s.etats.ecrire(personne, "a_confirmer", {**action, "tour": tour(rc), "quand": time.time()})
-        # Un mot de passe dicté pour un accès, que cette action remplace : il ne se lira plus nulle part.
-        avant = ((deja or {}).get("acces") or {})
-        if avant.get("cible") == "personne" and avant.get("motDePasse") and avant["motDePasse"] != (action.get("acces") or {}).get("motDePasse"):
-            acces_mod.masquer_maintenant(s, personne, avant["motDePasse"])
+        preparer_action(s, personne, rc, action)
 
     # Les derniers PDF reçus, posés sur le disque (photos_pdf.PdfRecu) : PDFS_PAR_PERSONNE par personne, PDFS_GARDES en
     # tout, du plus ancien au plus récent servi (deux courtiers ne se chassent plus l'un l'autre). Un PDF qui sort d'ici
@@ -1144,13 +1153,13 @@ def outils(s: Services) -> list:
     async def confirmer_action(slug: str, run_context: RunContext) -> str:
         """Fait l'action préparée (modifier, retirer des photos ou un document, ajouter une vidéo, masquer, afficher, archiver,
         supprimer, réécrire, verrouiller, mot de passe, verrou d'un site, supprimer la recherche d'un client, créer, prolonger
-        ou révoquer l'accès d'une personne aux sites), à son oui
+        ou révoquer l'accès d'une personne aux sites, mettre plusieurs notes à la corbeille), à son oui
         explicite, au message suivant celui qui l'a préparée.
 
         Args:
             slug: l'identifiant de l'annonce de l'action préparée (ou « site », ou le nom d'un site, pour un mot de passe ou
                 le verrou de ses pages ; « recherche-<id> » pour la recherche d'un client ; « acces-nouveau » ou
-                « acces-<accès> » pour l'accès d'une personne aux sites).
+                « acces-<accès> » pour l'accès d'une personne aux sites ; « notes-corbeille » pour plusieurs notes).
         """
         personne, compte = qui(run_context)
         attente = s.etats.lire(personne, "a_confirmer")
@@ -1165,6 +1174,10 @@ def outils(s: Services) -> list:
             raise ValueError("cette action a été préparée il y a plus de 15 minutes et n'est plus valable : rien n'est fait. "
                              "Prépare-la de nouveau si la personne le veut toujours, et attends un nouveau oui")
         action = attente["action"]
+        if action == "mettre des notes à la corbeille":
+            from .notes import corbeille_confirmee
+
+            return await corbeille_confirmee(s, compte, attente["notes"])
         if attente.get("acces"):
             try:
                 return await faire_acces(personne, compte, slug, attente["acces"])

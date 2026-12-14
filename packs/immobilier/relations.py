@@ -1,5 +1,5 @@
 """Les relations d'une agence (lots 7.4 et 7.5) : ce que le noyau branche pour les groupes d'outils partenaires,
-visiteurs, vitrine, accueil et marche (noyau/app.py, noyau/agent.py). Les outils, les consignes et le Contexte de chaque tour, par
+visiteurs, vitrine, accueil, marche et notes (noyau/app.py, noyau/agent.py). Les outils, les consignes et le Contexte de chaque tour, par
 groupe ; les choix touchés traités sans le modèle ; ce qui se fait à l'heure dite."""
 
 from __future__ import annotations
@@ -8,6 +8,7 @@ from .acces import Acces
 from .annonces import CONSIGNES as CONSIGNES_ANNONCES
 from .annonces import Services, contexte_annonces, purger_transcriptions
 from .marche import CONSIGNES as CONSIGNES_MARCHE
+from .notes_consignes import CONSIGNES as CONSIGNES_NOTES
 from .marche import Marche
 from .bonjour import Bonjour
 from .recherches import SuiviRecherches
@@ -18,7 +19,8 @@ from .visiteurs import CONSIGNES_ACCUEIL, CONSIGNES_VISITEURS, Visiteurs
 
 GROUPES = ("partenaires", "visiteurs", "vitrine", "accueil", "marche", "travail")
 CONSIGNES = {"annonces": CONSIGNES_ANNONCES, "partenaires": CONSIGNES_PARTENAIRES, "visiteurs": CONSIGNES_VISITEURS,
-             "vitrine": CONSIGNES_VITRINE, "accueil": CONSIGNES_ACCUEIL, "marche": CONSIGNES_MARCHE, "travail": CONSIGNES_TRAVAIL}
+             "vitrine": CONSIGNES_VITRINE, "accueil": CONSIGNES_ACCUEIL, "marche": CONSIGNES_MARCHE, "travail": CONSIGNES_TRAVAIL,
+             "notes": CONSIGNES_NOTES}
 
 
 def consignes_des_groupes(groupes, conf=None, role=None) -> list[str]:
