@@ -2,7 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { ActionsFenetre, Fenetre } from "@/components/clone/fenetre";
-import { BOUTON, BOUTON2_FEN, GROUPE, GROUPE_TITRE, HABITS_COMPTE, R_LIGNE, R_TXT, R_VAL } from "@/components/clone/styles";
+import { BOUTON, BOUTON2_FEN, GROUPE, GROUPE_TITRE, R_LIGNE, R_TXT, R_VAL } from "@/components/clone/styles";
 import { lienParrainage, type VueParrainageClone } from "@/lib/parrainage";
 import { TC } from "@/lib/textes-clone";
 import { nombre, rien } from "../argent-commun";
@@ -10,7 +10,7 @@ import { nombre, rien } from "../argent-commun";
 // Réglages, Forfait et crédits, le parrainage (la toile, Reglages, .pp-carte ; docs/parrainage.md) : une carte cadeau qui dit
 // ce que chacun reçoit, au premier abonnement de la personne invitée ; « Inviter quelqu'un » ; ce que le parrainage a rapporté,
 // en nombres, jamais qui. La fenêtre de la toile a aussi une adresse e-mail et « Envoyer l'invitation » : le clone n'envoie
-// pas d'invitation (aucune route, aucun texte d'e-mail dans la toile), la fenêtre garde donc le lien à copier, seul.
+// pas d'invitation (aucune route, aucun texte d'e-mail dans la toile) : la fenêtre garde le lien à copier, devenu son geste.
 // Un code suspendu par MEGGA ne s'invite plus : la carte le dit à la place, sans bouton.
 
 const F = TC.forfait;
@@ -76,14 +76,17 @@ export function BlocParrainage({ vue, origine }: { vue: VueParrainageClone | nul
 
   function copier() {
     if (!lien) return;
-    navigator.clipboard.writeText(lien).then(
-      () => {
-        setCopie(true);
-        setALaMain(false);
-      },
-      // Sans presse-papiers (refusé, ou adresse non sécurisée), le lien se montre, à sélectionner à la main.
-      () => setALaMain(true),
-    );
+    // Sans presse-papiers (refusé, ou adresse non sécurisée : navigator.clipboard absent lève avant toute promesse), le lien se
+    // montre, à sélectionner à la main.
+    Promise.resolve()
+      .then(() => navigator.clipboard.writeText(lien))
+      .then(
+        () => {
+          setCopie(true);
+          setALaMain(false);
+        },
+        () => setALaMain(true),
+      );
   }
 
   return (
@@ -91,9 +94,12 @@ export function BlocParrainage({ vue, origine }: { vue: VueParrainageClone | nul
       <h3 id="f-parrainage" className={GROUPE_TITRE}>{F.parrainage}</h3>
       <div className="pp-carte relative flex flex-col rounded-[18px] bg-c-carte p-1.5 text-c-texte">
         <div className="flex min-h-[140px] flex-col items-start justify-center gap-1 pt-4 pr-[224px] pb-3.5 pl-3 @max-[700px]:min-h-[132px] @max-[700px]:pt-[18px] @max-[700px]:pr-[128px] @max-[700px]:pl-2.5">
-          <span className="text-[19px] leading-[26px] font-[600] tracking-[-0.4px] text-balance text-c-texte @max-[700px]:text-[17px] @max-[700px]:leading-[23px]">
-            {F.parrainageTitre(nombre(filleul), nombre(parrain))}
-          </span>
+          {/* Un code suspendu ne promet plus rien : la phrase de la suspension seule. */}
+          {!vue.suspendu && (
+            <span className="text-[19px] leading-[26px] font-[600] tracking-[-0.4px] text-balance text-c-texte @max-[700px]:text-[17px] @max-[700px]:leading-[23px]">
+              {F.parrainageTitre(nombre(filleul), nombre(parrain))}
+            </span>
+          )}
           <span className="text-[13.5px] leading-[19px] text-c-texte-2">{vue.suspendu ? TC.parrainageSuspendu : F.parrainageQuand}</span>
           {lien && (
             <button type="button" className={`${BOUTON} mt-3`} onClick={ouvrir}>
@@ -105,27 +111,26 @@ export function BlocParrainage({ vue, origine }: { vue: VueParrainageClone | nul
         <div className={R_LIGNE}>
           <span className={R_TXT}>
             {F.creditsOfferts}
-            {vue.inscrits !== null && vue.recompenses !== null && <span className={R_VAL}>{F.parrainageNombres(vue.inscrits, vue.recompenses)}</span>}
+            {vue.inscrits !== null && vue.recompenses !== null && <span className={R_VAL}>{F.parrainageNombres(nombre(vue.inscrits), vue.inscrits, nombre(vue.recompenses), vue.recompenses)}</span>}
           </span>
           <span className="flex-none pr-1 text-[15px] leading-5 font-medium text-c-texte tabular-nums">{offerts === null ? "-" : nombre(offerts)}</span>
         </div>
       </div>
 
       <Fenetre ouvert={ouvert && !!lien} fermer={() => setOuvert(false)} titre={F.inviter} large>
+        {/* Toujours là, vide d'abord : les lecteurs d'écran annoncent ce qui s'y écrit (lien copié, ou copie refusée). */}
+        <p role="status" className={aLaMain ? "m-0 -mb-2 text-[14px] leading-5 text-c-texte-2" : "sr-only"}>
+          {aLaMain ? TC.copierALaMain : copie ? TC.lienCopie : ""}
+        </p>
         {aLaMain && lien && (
-          <div className="flex flex-col gap-2">
-            <p role="status" className="m-0 text-[14px] leading-5 text-c-texte-2">{TC.copierALaMain}</p>
-            <p className="m-0 rounded-[10px] bg-c-fond px-3.5 py-2.5 text-[14.5px] leading-[21px] break-all text-c-texte select-all">{lien}</p>
-          </div>
+          <p className="m-0 rounded-[10px] bg-c-fond px-3.5 py-2.5 text-[14.5px] leading-[21px] break-all text-c-texte select-all">{lien}</p>
         )}
-        <ActionsFenetre
-          lien={
-            <button type="button" className={HABITS_COMPTE.autre} onClick={copier}>
-              {copie ? TC.lienCopie : TC.copierLien}
-            </button>
-          }
-        >
+        {/* Sans l'envoi par e-mail, « Copier le lien » prend la place du geste principal (« Envoyer l’invitation » dans la toile). */}
+        <ActionsFenetre>
           <button type="button" className={BOUTON2_FEN} onClick={() => setOuvert(false)}>{TC.annuler}</button>
+          <button type="button" className={BOUTON} onClick={copier}>
+            {copie ? TC.lienCopie : TC.copierLien}
+          </button>
         </ActionsFenetre>
       </Fenetre>
     </section>

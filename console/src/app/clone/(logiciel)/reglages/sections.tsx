@@ -10,7 +10,7 @@ import { appareilsDe } from "@/lib/admin/compte";
 import { TA } from "@/lib/admin/textes";
 import { clesDe, facteursDe, fournisseursActifs, session } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { auClone } from "@/lib/clone";
+import { auClone, RefusPorte } from "@/lib/clone";
 import { type EtatAccueil, type Ingestion, type Portrait, SERVICES } from "@/lib/clone-accueil";
 import { courrielDe, type gardeClone } from "@/lib/clone-garde";
 import { ID_OUTIL, serveur, type ServeurOutils } from "@/lib/clone-outils";
@@ -144,7 +144,15 @@ export async function sectionReglages(e: Titulaire, section: string, page: strin
         paiementDuClone(e.lien.titulaire),
         facteursDe(db, e.utilisateur),
         // Le parrainage (la toile le met ici) : une panne ou une lenteur le tait, le forfait reste.
-        borne(3_000, () => auClone<unknown>(e.lien.titulaire, "/parrainage").then(vueClone), null),
+        borne(
+          3_000,
+          () =>
+            auClone<unknown>(e.lien.titulaire, "/parrainage", undefined, process.env, 3_000).then(vueClone, (x: unknown) => {
+              console.error("parrainage dans Forfait :", x instanceof RefusPorte ? x.statut : "panne");
+              return null;
+            }),
+          null,
+        ),
       ]);
       // Paiement coupé : rien à payer, la section n'existe pas (reglages/contenu.tsx la retire du menu).
       if (sansForfait(p)) notFound();
