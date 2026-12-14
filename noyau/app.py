@@ -270,7 +270,7 @@ def _redactrice(conf, cles):
 
     from .dictee_consigne import CONSIGNE
 
-    return Agent(model=modele(conf.modeles.principal, cles), instructions=[CONSIGNE], telemetry=False, markdown=False)
+    return Agent(model=modele(conf.modeles.principal, cles, jetons=dictees.JETONS_SORTIE), instructions=[CONSIGNE], telemetry=False, markdown=False)
 
 
 def ensemble(*contextes):

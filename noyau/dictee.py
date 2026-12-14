@@ -137,6 +137,12 @@ def nombres(texte: str) -> set[str]:
     return {_MILLIERS.sub("", n) for n in _NOMBRE.findall(texte)}
 
 
+# Les jetons de sortie de la remise au propre (modele(), jetons=4096) : une sortie qui les atteint a été coupée. agno ne
+# garde pas la raison d'arrêt du modèle ; ses métriques donnent le compte, fiable pour Claude (sans réflexion). Une sortie
+# coupée de Gemini, dont la réflexion entre dans la limite sans y figurer, passerait encore (décision de Julien, 14.12.2026).
+JETONS_SORTIE = 4096
+
+
 def remise(redactrice):
     """La remise au propre : `redactrice()` rend l'agent qui écrit (un agno Agent à part, sans outils, base, mémoire ni
     historique ; jamais l'agent d'Alix), fait à chaque appel pour suivre le modèle principal en service. Rend async
@@ -153,6 +159,9 @@ def remise(redactrice):
             return None
         if en_echec(sortie):
             log.error("dictée : remise au propre en échec")
+            return None
+        if (getattr(getattr(sortie, "metrics", None), "output_tokens", 0) or 0) >= JETONS_SORTIE:
+            log.warning("dictée : texte remis au propre refusé (coupé à %d jetons)", JETONS_SORTIE)
             return None
         propre = str(getattr(sortie, "content", "") or "").strip()
         if not propre or len(propre) > plafond(texte):

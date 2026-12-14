@@ -331,3 +331,26 @@ def test_les_debits_de_la_remise_au_propre(tmp_path, monkeypatch):
         horloge[0] += 61
         assert t.post("/site/dictee/propre", json={"texte": "Bonjour."}, headers=CLE).status_code == 429  # 60 par heure
     assert len(redacteur.appels) == 60
+
+
+def test_une_sortie_coupee_a_la_limite_des_jetons_est_refusee(tmp_path):
+    """Une sortie qui atteint les jetons de sortie a été coupée par le modèle : 502, rien d'enregistré à moitié."""
+    from types import SimpleNamespace
+
+    class Coupe(FauxAgent):
+        def __init__(self, jetons):
+            super().__init__("Rappeler Mme Dupont demain.")
+            self.jetons = jetons
+
+        async def arun(self, texte, **_):
+            sortie = await super().arun(texte)
+            sortie.metrics = SimpleNamespace(output_tokens=self.jetons)
+            return sortie
+
+    t, _, _ = monter(tmp_path, redacteur=Coupe(dictee.JETONS_SORTIE))
+    with t:
+        assert t.post("/site/dictee/propre", json={"texte": "euh rappeler madame Dupont demain"}, headers=CLE).status_code == 502
+    t, _, _ = monter(tmp_path, redacteur=Coupe(dictee.JETONS_SORTIE - 1))
+    with t:
+        r = t.post("/site/dictee/propre", json={"texte": "euh rappeler madame Dupont demain"}, headers=CLE)
+        assert r.status_code == 200 and r.json() == {"texte": "Rappeler Mme Dupont demain."}
