@@ -109,6 +109,10 @@ describe("les erreurs de connexion", () => {
     expect(champ).toContain("aria-label={T.afficherMotDePasse}");
     expect(champ).toContain("aria-pressed={visible}");
     expect(champ).toContain('type="button"');
+    expect(champ).toContain("spellCheck={false}");
+    expect(champ).toContain('autoCorrect="off"');
+    expect(champ).toContain('autoCapitalize="none"');
+    expect(champ).toMatch(/addEventListener\("submit", masquer, true\)/);
     expect(T.afficherMotDePasse).toBe("Afficher le mot de passe");
   });
 });

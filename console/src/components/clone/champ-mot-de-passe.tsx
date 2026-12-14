@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { T } from "@/lib/textes";
 
@@ -23,9 +23,32 @@ function IconeOeil() {
  */
 export function ChampMotDePasse({ className = "", ...props }: Omit<React.ComponentProps<"input">, "type">) {
   const [visible, setVisible] = useState(false);
+  const champ = useRef<HTMLInputElement>(null);
+  // À l'envoi, le champ redevient un mot de passe avant que le navigateur ne le lise : jamais envoyé ni retenu en clair (ni
+  // dans l'historique de saisie, ni par le gestionnaire de mots de passe, ni au retour arrière). Le type est changé à la main,
+  // tout de suite, puis l'état suit.
+  useEffect(() => {
+    const formulaire = champ.current?.form;
+    if (!formulaire) return;
+    const masquer = () => {
+      if (champ.current) champ.current.type = "password";
+      setVisible(false);
+    };
+    formulaire.addEventListener("submit", masquer, true);
+    return () => formulaire.removeEventListener("submit", masquer, true);
+  }, []);
   return (
     <span className="relative block">
-      <Input {...props} type={visible ? "text" : "password"} className={`${className} pr-12`} />
+      {/* Affiché, le mot de passe n'est ni corrigé, ni complété, ni envoyé au correcteur du navigateur. */}
+      <Input
+        {...props}
+        ref={champ}
+        type={visible ? "text" : "password"}
+        spellCheck={false}
+        autoCorrect="off"
+        autoCapitalize="none"
+        className={`${className} pr-12`}
+      />
       <button
         type="button"
         aria-label={T.afficherMotDePasse}
