@@ -1,3 +1,9 @@
+import { fournisseurDe, SERVICES } from "@/lib/clone-accueil";
+import { applicationDe } from "@/lib/clone-cle";
+import { ID_OUTIL, logoAdmis, type ServeurOutils, slugComposio } from "@/lib/clone-outils";
+import { piecesDe } from "@/lib/clone-pieces";
+
+export { sansExtension } from "@/lib/clone-pieces";
 import { TC } from "@/lib/textes-clone";
 
 // La recherche du logiciel (toile « Logiciel du clone », planche Recherche) : ce qui se calcule sans écran, recopié du script de
@@ -236,3 +242,123 @@ export function lignesReglages(forfait: boolean): LigneReglages[] {
 
 /** L'adresse d'une ligne des Réglages. */
 export const cheminReglages = (l: Pick<LigneReglages, "section" | "page">): string => `/clone/reglages/${l.section}${l.page ? `/${l.page}` : ""}`;
+
+/**
+ * Ce que le clone sait du titulaire, qu'on cherche dans les Réglages (la planche, `IX.portrait`) : les lignes de la section
+ * Portrait, avec le texte qu'elle leur donne, pour que la ligne trouvée soit celle qui ressort. Seulement les faits, les
+ * proches et les règles actives : les missions (ce que le clone propose de faire, pas ce qu'il sait) n'y sont pas, ni un fait
+ * sensible, qui ne s'affiche pas dans une fenêtre ouverte au-dessus de n'importe quel écran (seul un fait qui se dit non
+ * sensible, `sensible: false`, y entre). « cible » : la ligne à faire ressortir (`data-portrait`). Une ligne dont la forme
+ * est inattendue est laissée.
+ */
+export type LignePortrait = { cle: string; titre: string; groupe: string; cible: string };
+
+type PortraitLu = {
+  faits?: unknown;
+  personnes?: unknown;
+  regles?: unknown;
+};
+
+const tableau = (x: unknown): Record<string, unknown>[] =>
+  Array.isArray(x) ? x.filter((y): y is Record<string, unknown> => !!y && typeof y === "object") : [];
+const texte = (x: unknown): string => (typeof x === "string" ? x : "");
+const ident = (x: unknown): number | null => (Number.isSafeInteger(x) && (x as number) > 0 ? (x as number) : null);
+
+export function lignesPortrait(p: PortraitLu | null): LignePortrait[] {
+  if (!p) return [];
+  const out: LignePortrait[] = [];
+  const ajouter = (genre: string, id: number | null, titre: string, groupe: string) => {
+    if (id === null || !titre.trim()) return;
+    out.push({ cle: `${genre}-${id}`, titre, groupe, cible: `${genre}-${id}` });
+  };
+  for (const f of tableau(p.faits)) if (f.sensible === false) ajouter("fait", ident(f.id), texte(f.attribut) && texte(f.valeur) ? `${texte(f.attribut)} : ${texte(f.valeur)}` : "", TC.sections.faits);
+  for (const x of tableau(p.personnes)) {
+    const nom = texte(x.nom);
+    ajouter("personne", ident(x.id), nom && texte(x.lien) ? `${nom}, ${texte(x.lien)}` : nom, TC.sections.personnes);
+  }
+  for (const r of tableau(p.regles)) if (r.active === true) ajouter("regle", ident(r.id), texte(r.texte), TC.sections.regles);
+  return out;
+}
+
+// ---------- les Applications ----------
+
+/**
+ * Une application qu'on cherche (la planche, `IX.apps`) : seulement celles que la section Applications des Réglages montre, là où
+ * la ligne mène ; la planche cherche tout un catalogue, que la console n'a pas à cet endroit (celui des premiers pas ne fait que
+ * demander quels outils on utilise). D'abord les boîtes mail et les agendas, comme `EcranComptes` : une boîte branchée ne laisse
+ * que les services de son fournisseur ; ensuite les outils tiers de `GET /outils`, comme `SectionOutils`. « connectee » : la
+ * ligne dit « Connectée » et passe devant à note égale (la planche, `lie`). Le logo : la copie sur notre domaine
+ * (`public/logos/`), sinon l'initiale.
+ */
+/** « slug » : le nom court qui la trouve aussi, comme la planche (`googlecalendar` pour l'agenda de Google). */
+export type LigneApplication = { cle: string; nom: string; slug: string; logo: string | null; connectee: boolean };
+
+/** Les outils tiers lus au plus (une liste énorme ne fige pas la fenêtre). */
+const MAX_SERVEURS = 500;
+
+/** Le logo de chaque boîte mail et de chaque agenda (l'agenda d'Outlook n'a que celui d'Outlook). */
+const LOGO_SERVICE: Record<string, string> = { gmail: "gmail", google_agenda: "googlecalendar", outlook: "outlook", outlook_agenda: "outlook" };
+
+/** Le logo d'un serveur d'outils, par son identifiant : une application à clé (« k-… ») ou de Composio (« c-… »), ou son nom seul. */
+const slugServeur = (id: string): string => applicationDe(id) ?? slugComposio(id) ?? id;
+
+export function lignesApplications(comptes: readonly { service?: unknown; etat?: unknown }[] | null, serveurs: readonly ServeurOutils[] | null): LigneApplication[] {
+  const out: LigneApplication[] = [];
+  if (comptes) {
+    const est = (s: string): s is (typeof SERVICES)[number] => (SERVICES as readonly string[]).includes(s);
+    const branches = comptes.filter((c) => typeof c.service === "string" && est(c.service) && (c.etat === "branche" || c.etat === "a_rebrancher"));
+    const fournisseur = branches.length ? fournisseurDe(branches[0]!.service as string) : null;
+    for (const s of SERVICES) {
+      const c = branches.find((x) => x.service === s);
+      if (!c && fournisseur && fournisseurDe(s) !== fournisseur) continue;
+      out.push({ cle: `service-${s}`, nom: TC.services[s] ?? s, slug: LOGO_SERVICE[s] ?? s, logo: logoAdmis(`/logos/${LOGO_SERVICE[s]}.svg`), connectee: c?.etat === "branche" });
+    }
+  }
+  // Connectée : un outil actif seulement ; en pause (sa liste a changé), le clone ne s'en sert pas tant qu'elle n'est pas acceptée.
+  const vus = new Set<string>();
+  for (const s of (serveurs ?? []).slice(0, MAX_SERVEURS)) {
+    if (!ID_OUTIL.test(s.id) || !s.nom.trim() || vus.has(s.id)) continue;
+    vus.add(s.id);
+    out.push({ cle: `outil-${s.id}`, nom: s.nom, slug: slugServeur(s.id), logo: logoAdmis(`/logos/${slugServeur(s.id)}.svg`), connectee: s.etat === "actif" });
+  }
+  return out;
+}
+
+/** La note d'une application (la planche) : celle de son nom et de son nom court, et une demi de plus connectée, pour passer devant à note égale. */
+export function noteApplication(mots: string[], a: Pick<LigneApplication, "nom" | "slug" | "connectee">): number {
+  const note = noter(mots, a.nom, a.slug);
+  return note >= 0 && a.connectee ? note + 0.5 : note;
+}
+
+// ---------- les messages et les documents ----------
+
+/**
+ * Un message de la conversation avec le clone qu'on cherche (la planche, `IX.messages`), et une pièce jointe d'un message du
+ * titulaire (la planche, `IX.documents`). Seulement ce que l'écran de la conversation montre à son arrivée : la dernière page
+ * que la porte rend (`GET /conversation`, ses 50 derniers messages), relue par la route de la console comme pour l'écran ; un
+ * message plus ancien n'est pas cherché, il ne serait pas à l'écran pour ressortir. « cible » : le `data-cible` de la bulle à
+ * faire ressortir dans la conversation. Un échange dont la forme est inattendue est laissé.
+ */
+export type LigneMessage = { cle: string; texte: string; moi: boolean; le: string | null; cible: string };
+export type LigneDocument = { cle: string; nom: string; le: string | null; cible: string };
+
+/** Le `data-cible` d'une bulle de la conversation : celle d'un message, celle de la n-ième pièce d'un message du titulaire. */
+export const cibleMessage = (id: number): string => `msg-${id}`;
+export const cibleDocument = (id: number, n: number): string => `doc-${id}-${n}`;
+
+export function lignesConversation(echanges: unknown): { messages: LigneMessage[]; documents: LigneDocument[] } {
+  const messages: LigneMessage[] = [];
+  const documents: LigneDocument[] = [];
+  for (const e of tableau(echanges)) {
+    // Les identifiants de la porte seulement : un entier positif.
+    const id = ident(e.id);
+    const moi = e.auteur === "titulaire";
+    if (id === null || (!moi && e.auteur !== "clone")) continue;
+    const le = typeof e.le === "string" ? e.le : null;
+    const pieces = moi ? piecesDe(e.pieces) : [];
+    pieces.forEach((p, n) => documents.push({ cle: cibleDocument(id, n), nom: p.nom, le, cible: cibleDocument(id, n) }));
+    const t = texte(e.texte);
+    if (t.trim()) messages.push({ cle: cibleMessage(id), texte: t, moi, le, cible: cibleMessage(id) });
+  }
+  return { messages, documents };
+}

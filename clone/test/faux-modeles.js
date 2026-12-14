@@ -2464,6 +2464,48 @@ const CHAMPS_ODOO = {
     x_comptes_bancaires_ids: { type: "many2many", relation: "res.partner.bank" },
     x_compte_bancaire_id: { type: "many2one", relation: "res.partner.bank" },
     message_partner_ids: { type: "many2many", relation: "res.partner" },
+    x_evenements_ids: { type: "many2many", relation: "calendar.event" },
+    x_evenement_id: { type: "many2one", relation: "calendar.event" },
+    x_invites: { type: "many2many", relation: "res.partner", related: "x_evenement_id.partner_ids" },
+    x_participants_ids: { type: "one2many", relation: "calendar.attendee" },
+    x_participant_id: { type: "many2one", relation: "calendar.attendee" },
+    x_taches_ids: { type: "one2many", relation: "project.task" },
+    x_tache_id: { type: "many2one", relation: "project.task" },
+    x_etape_tache: { type: "many2one", relation: "project.task.type", related: "x_tache_id.stage_id" },
+    x_tickets_ids: { type: "one2many", relation: "helpdesk.ticket" },
+  },
+  // Les écritures qui font partir des e-mails vers des tiers (choix de Julien du 14.12.2026) : les participants d'un
+  // événement, l'étape d'une tâche ou d'un ticket.
+  "calendar.event": {
+    name: { type: "char" },
+    start: { type: "datetime" },
+    partner_ids: { type: "many2many", relation: "res.partner" },
+    attendee_ids: { type: "one2many", relation: "calendar.attendee" },
+  },
+  "calendar.attendee": {
+    partner_id: { type: "many2one", relation: "res.partner" },
+    event_id: { type: "many2one", relation: "calendar.event" },
+    state: { type: "selection" },
+  },
+  "project.task": {
+    name: { type: "char" },
+    stage_id: { type: "many2one", relation: "project.task.type" },
+    child_ids: { type: "one2many", relation: "project.task" },
+  },
+  "helpdesk.ticket": {
+    name: { type: "char" },
+    stage_id: { type: "many2one", relation: "helpdesk.stage" },
+  },
+  "product.template": {
+    name: { type: "char" },
+    standard_price: { type: "float" },
+    list_price: { type: "float" },
+    categ_id: { type: "many2one", relation: "product.category" },
+    product_variant_ids: { type: "one2many", relation: "product.product" },
+  },
+  "product.product": {
+    name: { type: "char" },
+    standard_price: { type: "float" },
   },
   "res.partner.bank": {
     acc_number: { type: "char" },

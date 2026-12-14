@@ -1942,6 +1942,69 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
     }
   });
 
+  it("les participants d'un événement, l'étape d'une tâche ou d'un ticket : écrits sur leur modèle, ils passent la relecture ; depuis un autre modèle, refusés sans écriture", async () => {
+    const cas: [string, Json, string][] = [
+      // Un many2many vers un événement en fait un participant : refusé quelle que soit sa valeur.
+      ...([[0, 0, { name: "Réunion", partner_ids: [[4, 7]] }], [1, 5, { attendee_ids: [[0, 0, { partner_id: 7 }]] }], [0, 0, { name: "Pour soi" }], [4, 5], [6, 0, [5]], [3, 5]] as Json[]).map((c): [string, Json, string] => [
+        "res.partner",
+        { x_evenements_ids: [c] },
+        "field x_evenements_ids not allowed: write on calendar.event directly",
+      ]),
+      ["res.partner", { x_invites: [[4, 7]] }, "field x_invites not allowed: write on calendar.event directly"],
+      ...([[0, 0, { partner_id: 7 }], [1, 5, { state: "accepted" }], [4, 5], [6, 0, [5]], [2, 5], [5]] as Json[]).map((c): [string, Json, string] => [
+        "res.partner",
+        { x_participants_ids: [c] },
+        "field x_participants_ids not allowed: write on calendar.attendee directly",
+      ]),
+      ["res.partner", { x_participants_ids: false }, "field x_participants_ids not allowed: write on calendar.attendee directly"],
+      ["res.partner", { x_taches_ids: [[0, 0, { name: "Relance", stage_id: 3 }]] }, "field x_taches_ids[0].stage_id not allowed: write on project.task directly"],
+      ["res.partner", { x_taches_ids: [[1, 5, { stage_id: 3 }]] }, "field x_taches_ids[0].stage_id not allowed: write on project.task directly"],
+      ["res.partner", { x_etape_tache: 3 }, "field x_etape_tache not allowed: write on project.task directly"],
+      ["res.partner", { x_tickets_ids: [[1, 5, { stage_id: 2 }]] }, "field x_tickets_ids[0].stage_id not allowed: write on helpdesk.ticket directly"],
+      // Dans les lignes d'une tâche sans étape : la sous-tâche suit la même règle.
+      ["project.task", { name: "Parent", child_ids: [[0, 0, { name: "Enfant", stage_id: 3 }]] }, "field child_ids[0].stage_id not allowed: write on project.task directly"],
+    ];
+    for (const [model, values, raison] of cas)
+      for (const action of ["odoo_create_record", "odoo_update_records"]) {
+        await viderJournal();
+        expect(await odoo(action, { model, ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(values) }), `${action} ${JSON.stringify(values)}`).toEqual({
+          texte: `values not allowed: ${raison}`,
+          erreur: true,
+        });
+        expect(await ecritures(), `${action} ${JSON.stringify(values)}`).toEqual([]);
+      }
+    // Le prix de revient d'une variante, écrit depuis son modèle de produit sans y être au plancher : refusé ; écrit avec le
+    // prix du modèle, l'écriture est au plancher et part.
+    for (const action of ["odoo_create_record", "odoo_update_records"]) {
+      await viderJournal();
+      expect(await odoo(action, { model: "product.template", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify({ name: "Bureau", product_variant_ids: [[1, 4, { standard_price: 0.01 }]] }) }), action).toEqual({
+        texte: "values not allowed: field product_variant_ids[0].standard_price not allowed: write on product.product directly",
+        erreur: true,
+      });
+      expect(await ecritures()).toEqual([]);
+      expect(await odoo(action, { model: "product.template", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify({ standard_price: 12, product_variant_ids: [[1, 4, { standard_price: 12 }]] }) }), action).toMatchObject({ erreur: false });
+    }
+    // Un many2one vers un événement, un participant ou une tâche : il pointe, il part.
+    for (const values of [{ x_evenement_id: 4 }, { x_participant_id: 5 }, { x_tache_id: 6 }, { x_taches_ids: [[0, 0, { name: "Sans étape" }]] }]) {
+      await viderJournal();
+      expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: JSON.stringify(values) }), JSON.stringify(values)).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual(["res.partner write"]);
+    }
+    // Écrits sur leur modèle, ils passent la relecture : l'instance met l'écriture au plancher.
+    for (const [model, values] of [
+      ["calendar.event", { name: "Réunion", partner_ids: [[6, 0, [7, 8]]], attendee_ids: [[0, 0, { partner_id: 7 }]] }],
+      ["calendar.event", { name: "Pour soi", start: "2026-12-15 09:00:00" }],
+      ["calendar.attendee", { state: "accepted" }],
+      ["project.task", { name: "Relance", stage_id: 3, child_ids: [[0, 0, { name: "Enfant", stage_id: 3 }]] }],
+      ["helpdesk.ticket", { stage_id: 2 }],
+    ] as [string, Json][])
+      for (const action of ["odoo_create_record", "odoo_update_records"]) {
+        await viderJournal();
+        expect(await odoo(action, { model, ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(values) }), `${model} ${action}`).toMatchObject({ erreur: false });
+        expect(await ecritures()).toEqual([`${model} ${action === "odoo_create_record" ? "create" : "write"}`]);
+      }
+  });
+
   const OPERATEURS_PERMIS = ["=", "!=", "<", "<=", ">", ">=", "=?", "=like", "=ilike", "like", "not like", "ilike", "not ilike", "in", "not in", "not =like", "not =ilike"];
   const OPERATEURS_REFUSES = ["child_of", "parent_of", "<>", "LIKE", "ILIKE", "In", " in", "in ", "not  in", "=  like", "any", "not any", "any!", "==", "", "~"];
   const SECRETS = ["password", "new_password", "passwd", "client_secret", "api_key", "x_apikey", "private_key", "signup_token", "signup_url", "signup_type", "access_token", "oauth_access_token", "google_calendar_rtoken", "Access_Token", "SIGNUP_URL"];

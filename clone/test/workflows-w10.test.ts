@@ -697,7 +697,7 @@ describe("la coupe gardée par l'instance", () => {
     const e = await dans(titulaire, async (m) => {
       const v = m as unknown as VraiMagasin;
       // Le relais d'avant W10 : il ignore la coupe demandée.
-      const ancien = { ...v.env, RELAIS: new Proxy(v.env.RELAIS, { get: (t, k) => (k === "appelerComposio" ? (d: Json) => t.appelerComposio({ ...d, coupeReponse: undefined } as never) : Reflect.get(t, k)) }) };
+      const ancien = { ...v.env, RELAIS: new Proxy(v.env.RELAIS, { get: (t, k) => (k === "appelerComposio" ? (d: Json) => t.appelerComposio({ ...d, coupeReponse: undefined, empreinteCoupe: undefined } as never) : Reflect.get(t, k)) }) };
       const vm = new Proxy(v, { get: (t, k) => (k === "env" ? ancien : Reflect.get(t, k)) });
       return appeler(vm, nom, { owner: "megga", repo: "site.web", pull_number: 42 }, undefined, "github_pr").then(() => "", (x: Error) => x.message);
     });
@@ -711,7 +711,7 @@ describe("la coupe gardée par l'instance", () => {
     const entree = { proprietaire: "megga", depot: "site.web", numero: "42", sujet: "Résumé de la demande 42" };
     const r = (await dans(titulaire, async (m) => {
       const v = m as unknown as VraiMagasin;
-      const ancien = { ...v.env, RELAIS: new Proxy(v.env.RELAIS, { get: (t, k) => (k === "appelerComposio" ? (d: Json) => t.appelerComposio({ ...d, coupeReponse: undefined } as never) : Reflect.get(t, k)) }) };
+      const ancien = { ...v.env, RELAIS: new Proxy(v.env.RELAIS, { get: (t, k) => (k === "appelerComposio" ? (d: Json) => t.appelerComposio({ ...d, coupeReponse: undefined, empreinteCoupe: undefined } as never) : Reflect.get(t, k)) }) };
       const vm = new Proxy(v, { get: (t, k) => (k === "env" ? ancien : Reflect.get(t, k)) });
       const cles = Object.keys(entree);
       return workflows.lancer(vm, copie("resume-pr"), entree, { parLeTitulaire: true, tapes: cles, exacts: cles, paires: ["megga/site.web"] });

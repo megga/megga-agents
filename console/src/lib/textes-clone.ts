@@ -425,6 +425,13 @@ export const TC = {
     // Une routine trouvée (la planche Recherche) : « Prévu », puis quand. La planche les sépare par un point médian, que la
     // console n'écrit pas : une virgule, comme pour Utilisation.
     prevu: (quand: string) => `Prévu, ${quand.charAt(0).toLowerCase()}${quand.slice(1)}`,
+    // Une ligne du portrait trouvée (la planche Recherche) : la section des Réglages, puis son groupe (« Portrait, Vos proches ») ;
+    // une virgule pour le point médian de la planche, comme « Prévu ».
+    dans: (section: string, groupe: string) => `${section}, ${groupe}`,
+    // Messages et Documents (la planche Recherche, au signe près) ; le point médian de la planche devient une virgule.
+    messages: "Messages",
+    documents: "Documents",
+    vous: "Vous",
     // Les lignes des Réglages qu'on cherche (la planche Recherche, `IX.reglages`), au signe près, seulement celles qui ont une
     // place dans les Réglages de la console : [titre, mots qui la trouvent aussi].
     reglages: {

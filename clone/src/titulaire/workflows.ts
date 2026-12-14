@@ -62,12 +62,14 @@
 
 import {
   cellulesDe, CHAMP_APPLICATION, clesRefuseesDe, dateDeMegga, colonneValide, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORME_COMPTE_GITHUB, FORME_DEPOT_GITHUB, FORMES_FERMEES, formeDe,
-  familleDuGeste, garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, uuidAvecTirets, valeurCelluleValide,
+  estGeste, familleDuGeste, garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PREFIXE_GESTE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, uuidAvecTirets, valeurCelluleValide,
 } from "../../commun/gestes";
 import { formeDeLien, formeUuid } from "../../commun/identifiants";
 import { contientA } from "../../passerelle/src/classes";
 import { retenue as retenueParDefaut } from "./defauts";
 import { contientSecret } from "../../commun/secrets";
+import { jsonCanonique } from "../../commun/empreinte";
+import { empreinteGeste } from "../../commun/empreintes-gestes";
 import type { CoupeReponse } from "../../commun/coupes";
 import {
   adressesControlees, ARG_AGENDA, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, choixAuLancement, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
@@ -222,6 +224,14 @@ interface Etat {
    * lue (pont), plus jamais écrite.
    */
   application?: string;
+  /**
+   * L'empreinte de chaque geste du graphe au lancement, par son nom (plan 29, lot S2d ; commun/empreintes-gestes.ts) : sa
+   * correspondance et le fichier de son application, ou de toutes les siennes (empreintesDe). Une empreinte différente à la
+   * reprise, ou au « oui » d'une proposition du workflow, le fait échouer (motif `gestes_changes`).
+   * Absente d'un état écrit avant S2d : la pause reprend comme avant. Tolérance pour les pauses en cours au déploiement de
+   * S2d (sept jours au plus, PAUSE_MAX_MS), retirée au lot S2e.
+   */
+  empreintes?: Record<string, string>;
 }
 
 /**
@@ -413,6 +423,9 @@ export async function lancer(
     ...(o.droits ? { droits: o.droits } : {}), ...(racine !== undefined ? { racine } : {}), ...(o.strict ? { strict: true as const } : {}),
     ...(Object.keys(retenues).length ? { applications: retenues } : {}),
   };
+  // L'empreinte de chaque geste, sur les applications retenues (S2d) : recalculée de la même façon à la reprise.
+  const empreintes = await empreintesDe(g, etat);
+  if (Object.keys(empreintes).length) etat.empreintes = empreintes;
   // Chiffré d'abord : entre le compte des workflows qui tournent et l'écriture de la ligne, aucune attente.
   const chiffre = await m.c(await pourBase(m, etat), ctx(run));
   const maintenant = Date.now();
@@ -445,6 +458,49 @@ const choisieDe = (cfg: ReturnType<typeof correspondance>): string | undefined =
   const c = Object.hasOwn(cfg, CHAMP_APPLICATION) && "const" in cfg[CHAMP_APPLICATION] ? cfg[CHAMP_APPLICATION].const : undefined;
   return typeof c === "string" ? c : undefined;
 };
+
+/**
+ * L'empreinte de chaque geste d'un graphe (plan 29, lot S2d), par son nom : sur l'application que le pont prendra, celle de sa
+ * famille retenue au lancement (Etat.applications, ou Etat.application pour un état d'avant S1). Toutes celles du geste quand
+ * elle n'est pas connue : aucune retenue pour sa famille, ou une correspondance qui le précède pose « application » (une
+ * constante, ou une reprise, choisie étape par étape), comme le pont la lit dans l'entrée du geste. Un geste présent plusieurs
+ * fois prend toutes ses applications si l'une de ses étapes les prend. Le même graphe et les mêmes applications retenues
+ * donnent les mêmes empreintes : lancer les écrit, reprendre et le « oui » (gestesChanges) les recalculent.
+ */
+export async function empreintesDe(g: Graphe, etat: { applications?: Record<string, string>; application?: string }): Promise<Record<string, string>> {
+  // Par geste : les applications couvertes, ou null pour toutes.
+  const jeux = new Map<string, Set<string> | null>();
+  const suites: Entree[][] = [g.graph, ...g.graph.flatMap((x) => (x.type === "foreach" ? [x.steps as Entree[]] : []))];
+  for (const suite of suites)
+    for (const [i, s] of suite.entries()) {
+      const outils = s.type === "tool" ? [s] : s.type === "conditional" ? s.steps.filter((b) => b.type === "tool") : [];
+      for (const t of outils) {
+        const toolId = (t as EtapeOutil).toolId;
+        // Par son nom, même retiré de la table : son empreinte change alors.
+        if (!estGeste(toolId)) continue;
+        const nom = toolId.slice(PREFIXE_GESTE.length);
+        const p = suite[i - 1];
+        const parEtape = p?.type === "mapping" && Object.hasOwn(correspondance(p), CHAMP_APPLICATION);
+        const famille = familleDuGeste(nom);
+        const retenue = parEtape ? undefined : ((etat.applications && Object.hasOwn(etat.applications, famille) ? etat.applications[famille] : undefined) ?? etat.application);
+        const jeu = jeux.get(nom);
+        if (retenue === undefined || jeu === null) jeux.set(nom, null);
+        else jeux.set(nom, (jeu ?? new Set<string>()).add(retenue));
+      }
+    }
+  const empreintes = vide<string>();
+  for (const [nom, jeu] of jeux) empreintes[nom] = await empreinteGeste(nom, jeu === null ? undefined : [...jeu]);
+  return empreintes;
+}
+
+/**
+ * Les gestes ont-ils changé depuis le lancement (S2d) ? Comparés à ceux que l'état a gardés. Un état sans empreintes (écrit
+ * avant S2d) : non, il reprend comme avant ; tolérance retirée au lot S2e.
+ */
+async function gestesDifferents(g: Graphe, etat: Etat): Promise<boolean> {
+  if (etat.empreintes === undefined) return false;
+  return jsonCanonique(etat.empreintes) !== jsonCanonique(await empreintesDe(g, etat));
+}
 
 /**
  * Les identifiants de l'entrée, contrôlés au lancement par la règle du pont (relecture de W8, choix de Julien du 11.12.2026) :
@@ -748,11 +804,15 @@ async function mener(m: Magasin, id: string, f: () => Promise<Issue>, raison?: (
     }
     m.compter(x instanceof Echec ? "workflows_echecs" : "workflows_pannes");
     if (x instanceof Echec && x.motif) m.compter(`workflows_echecs_${x.motif}`);
-    console.log(JSON.stringify({ instance: "workflow-en-echec", genre: x instanceof Error ? x.name : "inconnue" }));
+    journalEchec(x);
     await oublier(m, clore(m, id, "echec"));
     return "echec";
   }
 }
+
+/** La ligne de journal d'un workflow en échec : le genre de l'erreur, et son motif s'il en a un. */
+const journalEchec = (x: unknown): void =>
+  console.log(JSON.stringify({ instance: "workflow-en-echec", genre: x instanceof Error ? x.name : "inconnue", ...(x instanceof Echec && x.motif ? { motif: x.motif } : {}) }));
 
 /**
  * Le workflow fini (ou en échec, ou abandonné) : son état effacé, sa tâche finie (ou arrêtée par le titulaire). En échec ou
@@ -1444,6 +1504,8 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
     etat.luTiers = true;
   }
   if (r.erreur && stoppe(m, id, etat)) throw new Arret();
+  // Le relais a refusé la coupe : sa table n'est plus celle de l'instance (S2d, tiers.TablesChangees), rien n'est parti.
+  if (r.erreur && r.changees) throw new Echec(`${trace} : tables changées`, "gestes_changes");
   // Un échec (une boîte pas branchée, une entrée refusée) arrête le workflow : la suite ne partirait pas sur du vide.
   if (r.erreur) throw new Echec(`${trace} : échec`);
   const d = r.action.decision;
@@ -2198,6 +2260,15 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
       await m.planifier("workflow", quandReprendre(sortie), { id, ...(ep === undefined || lot ? {} : { episode: ep }) });
       return "attend_envoi";
     }
+    // Un geste changé depuis le lancement (S2d : son en-tête, sa correspondance, ou le fichier de son application, par un
+    // déploiement pendant la pause) : rien ne repart contre une règle changée, juste avant le premier appel. Après l'arrêt de la
+    // demande (abandonné, jamais en échec) et après l'attente d'un mail dans sa fenêtre (un mail validé n'est pas annulé pour un
+    // geste d'une autre application) ; rien n'appelle un geste avant ce point.
+    if (await gestesDifferents(g, etat)) {
+      // Arrêté ou clos pendant le calcul (un vrai condensé, au premier appel après un déploiement) : sa clôture reste la sienne.
+      if (!m.compte("SELECT COUNT(*) AS n FROM workflows WHERE id = ? AND etat = 'prete'", id)) return "ignoree";
+      throw new Echec("gestes changés depuis le lancement", "gestes_changes");
+    }
     // Marqué en cours avant tout appel : une reprise en panne n'est jamais rejouée.
     if (!m.sql("UPDATE workflows SET etat = 'en_cours', maj_le = ? WHERE id = ? AND etat = 'prete' RETURNING id", Date.now(), id).length) return "ignoree";
     return await mener(m, id, async () => {
@@ -2249,11 +2320,49 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
       m.compter("workflows_repris");
       return avancer(m, id, g, etat);
     });
-  } catch {
-    m.compter("workflows_pannes");
+  } catch (x) {
+    // Un échec à motif, levé avant mener (gestes_changes) : compté comme ceux de mener ; le reste, comme une panne.
+    if (x instanceof Echec && x.motif) {
+      m.compter("workflows_echecs");
+      m.compter(`workflows_echecs_${x.motif}`);
+      journalEchec(x);
+    } else m.compter("workflows_pannes");
     await oublier(m, clore(m, id, "echec"));
     return "echec";
   }
+}
+
+/**
+ * Le « oui » d'une proposition de ce workflow (instance.trancherUn) : ses gestes ont-ils changé depuis le lancement (S2d) ? Le
+ * même contrôle que la reprise, sur l'état gardé. En pause ou prêt, et en cours aussi : une boucle pose ses propositions en
+ * cours, et un déploiement au milieu la laisse perdue, en cours ; son « oui » partirait sinon avec l'ancienne correspondance.
+ * Non pour une tâche qui n'est pas un workflow ouvert, pour un graphe absent ou d'une autre version (la reprise le refuse pour cela), et pour un état vide ou sans empreintes
+ * (écrit avant S2d ; tolérance retirée au lot S2e). Un état illisible lève son erreur : le « oui » ne part pas.
+ */
+export async function gestesChanges(m: Magasin, tache: string): Promise<boolean> {
+  const l = m.sql<{ workflow: string; etat_c: string }>("SELECT workflow, etat_c FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", tache)[0];
+  // Sans état gardé, rien à comparer : la reprise échouera de toute façon à le lire.
+  if (!l?.etat_c) return false;
+  const etat = JSON.parse(await m.d(l.etat_c, ctx(tache))) as Etat;
+  const g = workflowDe(l.workflow);
+  if (!g || g.metadata.version !== etat.version || etat.workflow !== l.workflow) return false;
+  return gestesDifferents(g, etat);
+}
+
+/**
+ * Le workflow dont un « oui » a trouvé les gestes changés (gestesChanges) : clos en échec, motif `gestes_changes`, comme une
+ * reprise qui le trouverait. Ses autres propositions deviennent échues (fermerAttentes) : aucune ne part plus. En cours (une
+ * boucle perdue, ou qui tourne encore : clos, elle s'arrête à son élément suivant, Clos). Sans effet s'il est déjà clos. Ses
+ * mails envoyés seuls et encore dans leur fenêtre partent (`envois` faux), comme à la reprise, qui attend leur départ avant
+ * d'échouer : un mail du clone ne dépend d'aucun geste.
+ */
+export async function echouerGestesChanges(m: Magasin, tache: string): Promise<void> {
+  if (!m.compte("SELECT COUNT(*) AS n FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", tache)) return;
+  const x = new Echec("gestes changés depuis le lancement", "gestes_changes");
+  m.compter("workflows_echecs");
+  m.compter(`workflows_echecs_${x.motif}`);
+  journalEchec(x);
+  await oublier(m, clore(m, tache, "echec", "finie", false));
 }
 
 /**

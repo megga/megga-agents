@@ -5,30 +5,43 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { eclater, viser } from "@/lib/clone-cible";
 import { dateDe } from "@/lib/clone-fil";
+import { genreDe } from "@/lib/clone-pieces";
 import { PREMIER, specialiteDe } from "@/lib/clone-agents";
 import { couleurDomaine, domaineDe, FICHES, nomDomaine } from "@/lib/clone-marketplace";
+import { serveur } from "@/lib/clone-outils";
 import { type Paiement, sansForfait } from "@/lib/clone-paiement";
 import {
   cheminReglages,
   cleRecentes,
+  estCourte,
   garderRecente,
+  lignesApplications,
+  lignesConversation,
+  lignesPortrait,
   lignesReglages,
   lireRecentes,
   morceaux,
   motsDe,
+  noteApplication,
   noter,
   plat,
   ranger,
   retirerRecente,
+  sansExtension,
   vueSection,
+  type LigneApplication,
+  type LigneDocument,
+  type LigneMessage,
+  type LignePortrait,
   type Morceau,
 } from "@/lib/clone-recherche";
-import { instantEnMots, quandEnMots, type Routine, routinesVues } from "@/lib/clone-routines";
+import { instantEnMots, jourEnMots, quandEnMots, type Routine, routinesVues } from "@/lib/clone-routines";
 import { specialiste } from "@/lib/clone-specialistes";
 import { type Carte, causeEnMots, estMail, type LigneJournal, phrase, serviceDe } from "@/lib/clone-validation";
+import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { useAgents, VisageAgent } from "./agents";
-import { enteteCompte } from "./compte-onglet";
+import { apercuDocument } from "./apercu-document";
 import { IconeClone } from "./icones";
 import { SECTIONS } from "./sections-reglages";
 import { ICONES_SPECIALISTES } from "./icones-specialistes";
@@ -41,11 +54,14 @@ import { useProfilClone, VisageClone } from "./mascotte";
 //
 // Les sortes portées : les conversations (le clone et ses agents ; un agent ouvre sa fiche, faute de conversation par agent),
 // À valider (la carte choisie s'ouvre et ressort), le Journal (une ligne de « Fait » ou une routine de « Prévu » s'ouvre et
-// ressort), les Réglages (la section, et la ligne cherchée qui ressort une fois posée) et la Marketplace (la fiche du
-// spécialiste). À valider, « Fait », « Prévu » et l'abonnement (Forfait et crédits n'est cherché que s'il est au menu des
-// Réglages) sont lus à la première recherche de chaque ouverture ; une panne tait leur section, les autres restent. Les messages
-// et les documents (une route du clone à écrire), ce que le clone sait du titulaire (son portrait, dans les Réglages de la
-// planche) et les Applications viendront chacun avec sa pièce. La tâche en cours, que la planche met en tête de
+// ressort), les Réglages (la section, et la ligne cherchée qui ressort une fois posée ; avec eux, ce que le clone sait du
+// titulaire, chaque ligne de son portrait), les Applications (celles de la section Applications des Réglages, qui s'ouvre) et la
+// Marketplace (la fiche du spécialiste). À valider, « Fait », « Prévu », le portrait, les comptes, les outils tiers et
+// l'abonnement (Forfait et crédits n'est cherché que s'il est au menu des Réglages) sont lus à la première recherche de chaque
+// ouverture ; une panne tait leur part, les autres restent. Les messages et les documents sont ceux de la conversation avec le
+// clone, telle que son écran la lit en arrivant (ses 50 derniers messages, sans route nouvelle), lue à la première recherche
+// d'au moins deux lettres : la bulle choisie y ressort ; un message plus ancien n'est pas cherché, et une recherche choisie
+// parmi eux n'est pas gardée dans les recherches récentes. La tâche en cours, que la planche met en tête de
 // « Fait », n'y est pas : elle se lit à part et change à chaque instant.
 
 const T = TC.recherche;
@@ -65,27 +81,53 @@ type Aller =
   | { vers: "clone" }
   | { vers: "agent"; id: number }
   | { vers: "marche"; id: string }
-  | { vers: "ecran"; ecran: "a-valider" | "journal"; id: string; chemin: string }
+  | { vers: "ecran"; ecran: "a-valider" | "journal" | "conversation"; id: string; chemin: string }
+  /** ligne : le texte de la ligne qui ressort, « @compte » pour celle du compte, « @portrait:<genre>-<id> » pour une du portrait. */
   | { vers: "reglages"; chemin: string; ligne: string; repli: string }
   | { vers: "recente"; r: string };
 type Service = { nom: string; logo: string | null } | null;
 /** Ce que la recherche lit chez le clone à sa première recherche ; null : une panne, la section se tait. */
-type Donnees = { valider: Carte[] | null; journal: LigneJournal[] | null; routines: Routine[] | null; comptes: string[]; forfait: boolean; fuseau: string; le: number };
+type Donnees = {
+  valider: Carte[] | null;
+  journal: LigneJournal[] | null;
+  routines: Routine[] | null;
+  /** Les lignes du portrait qu'on cherche ; vide en panne. */
+  portrait: LignePortrait[];
+  /** Les applications de la section Applications : les comptes sans réponse de l'accueil, les outils tiers sans la leur. */
+  applications: LigneApplication[];
+  comptes: string[];
+  forfait: boolean;
+  fuseau: string;
+  le: number;
+};
 
-async function lireDonnees(): Promise<Donnees> {
+/** Une lecture qui ne retient pas les autres plus d'une seconde et demie : passé ce temps, elle compte comme une panne. */
+const borne = (p: Promise<unknown>): Promise<unknown> => Promise.race([p, new Promise<null>((f) => setTimeout(() => f(null), 1_500))]);
+
+/**
+ * Les lectures portent le compte que la recherche montre, donné par la coquille : l'en-tête retenu pour l'onglet n'est posé
+ * qu'après les effets de la recherche quand le compte change, et la route refuserait la lecture.
+ */
+const entete = (compte: string): Record<string, string> => ({ [ENTETE_COMPTE]: compte });
+
+async function lireDonnees(compte: string): Promise<Donnees> {
   const lire = async (u: string): Promise<unknown> => {
-    const r = await fetch(u, { cache: "no-store", headers: enteteCompte() }).catch(() => null);
+    const r = await fetch(u, { cache: "no-store", headers: entete(compte) }).catch(() => null);
     return r?.ok ? r.json().catch(() => null) : null;
   };
   // Les comptes branchés disent le service d'un mail ou d'un événement, comme dans les deux écrans ; une panne les tait.
   // L'abonnement dit si Forfait et crédits est au menu des Réglages ; sans réponse, il n'y est pas (reglages/contenu.tsx).
-  const [v, j, r, e, p] = await Promise.all([
+  const [v, j, r, e, p, o, s] = await Promise.all([
     lire("/api/clone/a-valider"),
     lire("/api/clone/journal"),
     lire("/api/clone/routines"),
     lire("/api/clone/accueil"),
     // Borné comme dans les Réglages (une seconde et demie) : une porte lente sur l'abonnement ne retient pas le reste.
-    Promise.race([lire("/api/clone/paiement"), new Promise<null>((f) => setTimeout(() => f(null), 1_500))]),
+    borne(lire("/api/clone/paiement")),
+    // Le portrait aussi : il ne fait que s'ajouter aux Réglages, qui se cherchent sans lui.
+    borne(lire("/api/clone/portrait")),
+    // Les outils tiers aussi : les boîtes mail et les agendas se cherchent sans eux.
+    borne(lire("/api/clone/outils/liste")),
   ]);
   const c = (e as { comptes?: unknown } | null)?.comptes;
   const comptes = Array.isArray(c) ? c.map((x) => (x as { service?: unknown } | null)?.service).filter((x): x is string => typeof x === "string") : [];
@@ -99,11 +141,35 @@ async function lireDonnees(): Promise<Donnees> {
     valider: Array.isArray(v) ? (v as Carte[]) : null,
     journal: Array.isArray(j) ? (j as LigneJournal[]) : null,
     routines: Array.isArray(r) ? routinesVues(r) : null,
+    portrait: o && typeof o === "object" ? lignesPortrait(o) : [],
+    applications: lignesApplications(
+      Array.isArray(c) ? c.filter((x): x is Record<string, unknown> => !!x && typeof x === "object") : null,
+      Array.isArray(s) ? s.map(serveur) : null,
+    ),
     comptes,
     forfait: !!p && typeof p === "object" && !sansForfait(p as Paiement),
     fuseau,
     le: Date.now(),
   };
+}
+
+/** Ce que la recherche lit de la conversation : null, une panne (ses deux sections se taisent). */
+type Conversation = { messages: LigneMessage[]; documents: LigneDocument[] } | null;
+
+/**
+ * La conversation telle que son écran la lit en arrivant (la même route, la même page) : la bulle trouvée y sera. Lue à part,
+ * et seulement pour une recherche d'au moins deux lettres : la plus lourde des lectures ne retient pas les autres sections,
+ * et une recherche d'une lettre ne fait pas déchiffrer cinquante messages.
+ */
+async function lireConversation(compte: string): Promise<Conversation> {
+  const lire = async (): Promise<unknown> => {
+    const r = await fetch("/api/clone/conversation", { cache: "no-store", headers: entete(compte) }).catch(() => null);
+    return r?.ok ? r.json().catch(() => null) : null;
+  };
+  // Bornée à cinq secondes : passé ce temps, elle compte comme une panne et « Aucun résultat » peut se dire.
+  const j = await Promise.race([lire(), new Promise<null>((f) => setTimeout(() => f(null), 5_000))]);
+  const e = (j as { echanges?: unknown } | null)?.echanges;
+  return Array.isArray(e) ? lignesConversation(e) : null;
 }
 
 /** Chaque élément mis en ligne, sans ceux dont la forme est inattendue (une ligne de moins plutôt qu'un écran qui casse). */
@@ -150,6 +216,11 @@ function ligneReglages(ligne: string): HTMLElement | null {
   const zone = [...document.querySelectorAll<HTMLElement>("[data-reglages]")].find((z) => z.getClientRects().length > 0);
   if (!zone) return null;
   if (ligne === "@compte") return zone.querySelector<HTMLElement>('[aria-labelledby="g-compte"] .r-ligne');
+  // Une ligne du portrait, par son genre et son numéro (lignesPortrait les a vérifiés) : son texte peut en commencer une autre.
+  if (ligne.startsWith("@portrait:")) {
+    const cible = ligne.slice("@portrait:".length);
+    return /^[a-z]+-\d+$/.test(cible) ? zone.querySelector<HTMLElement>(`[data-portrait="${cible}"]`) : null;
+  }
   const cible = plat(ligne);
   const commence = (el: Element) => plat(el.textContent ?? "").trim().startsWith(cible);
   for (const el of zone.querySelectorAll<HTMLElement>(".r-ligne")) if (commence(el.querySelector(".r-txt") ?? el)) return el;
@@ -210,10 +281,12 @@ function Tuile({ service }: { service: Service }) {
   );
 }
 
-export default function Recherche({ ouverte, fermer, appel, compte }: {
+export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
   ouverte: boolean;
   /** Le compte du titulaire : ses recherches gardées sont rangées sous lui. */
   compte: string;
+  /** Le prénom du titulaire : son initiale devant ses messages, comme en bas de la barre. */
+  prenom: string;
   fermer: () => void;
   /** Change à chaque demande d'ouverture (⌘K une seconde fois) : le champ reprend le focus et sa recherche est choisie. */
   appel: number;
@@ -244,14 +317,21 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
   const [ouverteVue, setOuverteVue] = useState(false);
   // À valider, « Fait » et « Prévu », lus une fois par ouverture, à la première recherche ; une réponse arrivée après une
   // autre ouverture est oubliée.
-  const [donnees, setDonnees] = useState<Donnees | null>(null);
+  // Chaque lecture est rangée avec le numéro de l'ouverture (ou du compte) qui l'a demandée : une autre ouverture ne la voit pas.
+  const [lu, setDonnees] = useState<{ n: number; d: Donnees } | null>(null);
+  // La conversation, lue à la première recherche d'au moins deux lettres de chaque ouverture ; undefined : pas encore lue.
+  const [luConversation, setConversation] = useState<{ n: number; c: Conversation } | undefined>(undefined);
+  const conversationLue = useRef(0);
   const [ouvertures, setOuvertures] = useState(0);
+  const donnees = ouverte && lu?.n === ouvertures ? lu.d : null;
+  const conversation = ouverte && luConversation?.n === ouvertures ? luConversation.c : undefined;
   const lue = useRef(0);
   const courante = useRef(0);
   if (ouverte !== ouverteVue) {
     setOuverteVue(ouverte);
     // Fermée, rien de ce qui a été lu ne reste en mémoire.
     setDonnees(null);
+    setConversation(undefined);
     if (ouverte) {
       setQ("");
       setActif(null);
@@ -263,6 +343,18 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
   useEffect(() => {
     if (ouverte) versResultat.current = false;
   }, [ouverte]);
+  // Un autre compte dans l'onglet, la fenêtre ouverte : rien de ce qui a été lu pour le premier ne reste, tout se relit.
+  const [compteVu, setCompteVu] = useState(compte);
+  if (compte !== compteVu) {
+    setCompteVu(compte);
+    setDonnees(null);
+    setConversation(undefined);
+    setQ("");
+    setActif(null);
+    setVoir("");
+    setRecentes(lireRecentes(stockage(), cleRecentes(compte)));
+    setOuvertures((x) => x + 1);
+  }
 
   useEffect(() => {
     if (ouverte && agents === null) void relire();
@@ -286,10 +378,19 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
     if (!ouverte || !chercher || lue.current === ouvertures) return;
     lue.current = ouvertures;
     const n = ouvertures;
-    void lireDonnees().then((d) => {
-      if (courante.current === n) setDonnees(d);
+    void lireDonnees(compte).then((d) => {
+      if (courante.current === n) setDonnees({ n, d });
     });
-  }, [ouverte, chercher, ouvertures]);
+  }, [ouverte, chercher, ouvertures, compte]);
+  const longue = chercher && !estCourte(mots);
+  useEffect(() => {
+    if (!ouverte || !longue || conversationLue.current === ouvertures) return;
+    conversationLue.current = ouvertures;
+    const n = ouvertures;
+    void lireConversation(compte).then((c) => {
+      if (courante.current === n) setConversation({ n, c });
+    });
+  }, [ouverte, longue, ouvertures, compte]);
 
   const sections = useMemo<Section[]>(() => {
     const out: Section[] = [];
@@ -328,6 +429,58 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
         ],
         4,
       );
+      // Messages : ce qui s'est dit avec le clone, les plus récents d'abord ; pas pour une recherche d'une lettre (la planche,
+      // `court`). Un long message commence un peu avant le premier mot trouvé (54 signes, 26 au téléphone).
+      const tel = typeof window !== "undefined" && window.matchMedia("(max-width: 700px)").matches;
+      const moi = (
+        <span aria-hidden="true" className="grid size-9 flex-none place-items-center rounded-[11px] bg-c-texte text-[14px] font-[600] text-c-fond">
+          {(prenom.trim()[0] ?? "").toUpperCase()}
+        </span>
+      );
+      ajouter(
+        "msgs",
+        T.messages,
+        estCourte(mots)
+          ? []
+          : (conversation?.messages ?? [])
+              .map((m) => ({
+                cle: m.cle,
+                note: noter(mots, m.texte, ""),
+                titre: morceaux(mots, m.texte, tel ? 26 : 54),
+                sous: brut(m.moi ? T.dans(T.vous, nomClone) : nomClone),
+                vis: m.moi ? moi : <VisageClone className="size-9" />,
+                aller: { vers: "ecran" as const, ecran: "conversation" as const, id: m.cible, chemin: "/clone" },
+              }))
+              .reverse(),
+        3,
+      );
+      // Documents : ceux que le titulaire a donnés au clone, dans la conversation, les plus récents d'abord (la planche) ; leur
+      // miniature dessinée d'après le nom, comme dans le fil. Le genre, qui les a donnés, puis le jour (la planche). Une
+      // recherche d'une lettre les trouve quand la conversation a déjà été lue dans cette ouverture.
+      if (donnees && conversation) {
+        const { fuseau, le } = donnees;
+        ajouter(
+          "docs",
+          T.documents,
+          [...conversation.documents].reverse().map((d) => {
+            const quand = dateDe(d.le);
+            return {
+              cle: d.cle,
+              note: noter(mots, sansExtension(d.nom), d.nom),
+              titre: morceaux(mots, sansExtension(d.nom)),
+              sous: brut([genreDe(d.nom), T.vous, ...(quand ? [jourEnMots(quand.getTime(), fuseau, le)] : [])].join(", ")),
+              vis: (
+                <span aria-hidden="true" className="grid size-9 flex-none place-items-center rounded-[10px] bg-c-champ-5 group-data-[actif]/ligne:bg-c-trait">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- une image dessinée sur place, petite, déjà à sa taille */}
+                  <img src={apercuDocument({ nom: d.nom })} alt="" draggable={false} className="block size-[26px] rounded-[4px] object-cover shadow-[0_1px_3px_rgba(10,30,70,.14)]" />
+                </span>
+              ),
+              aller: { vers: "ecran" as const, ecran: "conversation" as const, id: d.cible, chemin: "/clone" },
+            };
+          }),
+          3,
+        );
+      }
       // À valider : ce que le clone a préparé et qui attend l'accord du titulaire, nommé comme dans la liste de l'écran.
       ajouter(
         "valider",
@@ -412,8 +565,40 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
             ),
             aller: { vers: "reglages" as const, chemin: cheminReglages(l), ligne: l.ligne, repli: l.repli },
           };
+        }).concat(
+          // Ce que le clone sait du titulaire : la section Portrait, où sa ligne ressort (sans focus : ses boutons sont des gestes).
+          (donnees?.portrait ?? []).map((l) => ({
+            cle: `portrait-${l.cle}`,
+            note: noter(mots, l.titre, l.groupe),
+            titre: morceaux(mots, l.titre),
+            sous: brut(T.dans(TC.sectionsReglages.portrait ?? "", l.groupe)),
+            vis: (
+              <span aria-hidden="true" className="grid size-9 flex-none place-items-center rounded-[10px] bg-c-champ-5 text-c-texte-2 group-data-[actif]/ligne:bg-c-trait">
+                <IconeClone nom={iconeSection("portrait")} className="size-[22px]" />
+              </span>
+            ),
+            aller: { vers: "reglages" as const, chemin: cheminReglages({ section: "portrait", page: "" }), ligne: `@portrait:${l.cible}`, repli: "" },
+          })),
+        ),
+        3,
+      );
+      // Applications : celles de la section Applications des Réglages, qui s'ouvre (la planche n'y fait rien ressortir) ; celles
+      // qui sont connectées le disent, et passent devant à note égale ; « Voir plus » s'arrête à 60, comme la planche.
+      ajouter(
+        "apps",
+        TC.sectionsReglages.applications ?? "",
+        (donnees?.applications ?? []).map((x) => {
+          return {
+            cle: `apps-${x.cle}`,
+            note: noteApplication(mots, x),
+            titre: morceaux(mots, x.nom),
+            sous: brut(x.connectee ? TC.connectee : ""),
+            vis: <Tuile service={{ nom: x.nom, logo: x.logo }} />,
+            aller: { vers: "reglages" as const, chemin: cheminReglages({ section: "applications", page: "" }), ligne: "", repli: "" },
+          };
         }),
         3,
+        60,
       );
       // Marketplace : les spécialistes qu'on peut ajouter ; « Voir plus » s'arrête à 60.
       ajouter(
@@ -461,7 +646,7 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
       });
     }
     return out;
-  }, [mots, agents, versions, profil.nom, recentes, donnees]);
+  }, [mots, agents, versions, profil.nom, prenom, recentes, donnees, conversation]);
 
   // Les lignes montrées, numérotées dans l'ordre de l'écran (les flèches les parcourent toutes, d'une section à l'autre).
   const vues = sections.map((s) => {
@@ -471,8 +656,8 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
   const toutes = vues.flatMap((s) => s.vus);
   const n = toutes.length;
   const a = Math.max(0, toutes.findIndex((l) => l.cle === actif));
-  // Rien n'est dit tant qu'À valider et le Journal sont en route : ils peuvent encore trouver quelque chose.
-  const aucun = mots.length > 0 && n === 0 && donnees !== null;
+  // Rien n'est dit tant qu'À valider, le Journal ou la conversation sont en route : ils peuvent encore trouver quelque chose.
+  const aucun = mots.length > 0 && n === 0 && donnees !== null && (!longue || conversation !== undefined);
 
   useEffect(() => {
     if (!defiler.current) return;
@@ -494,7 +679,9 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
       reprendre();
       return;
     }
-    garderRecente(stockage(), cleRecentes(compte), q);
+    // Une recherche dans les messages tape souvent un bout de leur contenu (un numéro, un code) : elle n'est pas gardée sur
+    // l'appareil (constat de sécurité).
+    if (!(x.vers === "ecran" && x.ecran === "conversation")) garderRecente(stockage(), cleRecentes(compte), q);
     versResultat.current = true;
     fermer();
     if (x.vers === "clone") router.push("/clone");
