@@ -484,7 +484,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] S2c, les comportements (PR 512 ; APPLICATIONS_CLE au lot S2e)
 - [x] S2d, l'empreinte des gestes (PR 515 ; tolérance des états et des appels sans empreinte à retirer en S2e)
 - [x] S2e, les applications à clé dans leur fichier (PR 524)
-- [ ] S3, les essais en invariants
+- [x] S3, les essais en invariants (PR 527)
 - [ ] S9, les mesures, les purges, la restauration (migrations 30 et 0007)
 - [ ] N2, les écritures des sept applications
 - [ ] G, Google par l'adresse
