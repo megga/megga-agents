@@ -2285,7 +2285,8 @@ export class Titulaire extends DurableObject<Env> {
     // dit (forte_le).
     // Par l'action elle-même, jamais par le motif : un engagement qui suit un mail lu ou vise un inconnu (motif « contenu »,
     // « inconnu ») est le plus risqué, et demande la preuve aussi.
-    // Une action d'Odoo y est aussi selon ses arguments (son modèle, sa méthode : commun/odoo.ts, auPlancherOdoo).
+    // Une écriture d'Odoo y est sauf si elle tient dans la liste fermée, par ses arguments (commun/odoo.ts, auPlancherOdoo,
+    // choix de Julien du 14.12.2026).
     const entree = JSON.parse(await m.d(v.entree_c, "a_valider:entree")) as Record<string, unknown>;
     if (decision !== "non" && this.env.PLANCHER_PREUVE === "1" && !preuve && v.genre === "engager" && tiers.auPlancherModele(m, v.outil, entree))
       throw new Error("preuve d'identité attendue : confirmez votre identité");
