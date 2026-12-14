@@ -1,7 +1,7 @@
 // Le lot S2d du plan 29, la part de l'état d'un workflow (décisions de Julien du 14.12.2026) : l'empreinte de chaque geste
 // (sa correspondance et le fichier de son application, commun/empreintes-gestes.ts) entre dans l'état au lancement ; une
 // empreinte différente à la reprise, ou au « oui » d'une de ses propositions, le fait échouer (motif gestes_changes), sans
-// appel. Un état sans empreintes (écrit avant S2d) reprend comme avant. Le changement d'un déploiement est simulé en
+// appel. Un état sans empreintes (écrit avant S2d) échoue de même depuis le lot S2e. Le changement d'un déploiement est simulé en
 // réécrivant l'état chiffré, comme les essais de reprise des lots W. Les applications sont celles des faux
 // (test/faux-modeles.js) : aucun compte réel.
 
@@ -209,16 +209,35 @@ describe("l'état d'un workflow en pause, contre un geste changé", () => {
     expect(await compteur(titulaire, "workflows_echecs")).toBe(1);
   });
 
-  it("un état sans empreintes (écrit avant S2d) reprend comme avant", async () => {
+  // Lot S2e : la tolérance de S2d pour un état sans empreintes est retirée, au « oui » comme à la reprise.
+  const sansEmpreintes = (e: Json) => {
+    expect(e.empreintes).toBeDefined();
+    delete e.empreintes;
+  };
+
+  it("un état sans empreintes (écrit avant S2d), au « oui » : rien ne part, la proposition échue, le workflow en échec", async () => {
     const { jeton, titulaire, id, brouillon } = await enPause("s2d-avant@exemple.fr");
-    await reecrire(titulaire, id, (e) => {
-      expect(e.empreintes).toBeDefined();
-      delete e.empreintes;
-    });
-    expect((await oui(jeton, brouillon)).statut).toBe(200);
+    await reecrire(titulaire, id, sansEmpreintes);
+    const r = await oui(jeton, brouillon);
+    expect(r.statut).not.toBe(200);
+    expect(r.corps).toEqual({ erreur: "proposition déjà expirée" });
     await alarme(titulaire);
+    expect(await executions()).toEqual([]);
+    expect(await etatDe(titulaire, id)).toBe("echec");
+    expect(await compteur(titulaire, "workflows_echecs_gestes_changes")).toBe(1);
+  });
+
+  it("un état sans empreintes (écrit avant S2d), à la reprise : échec gestes_changes, sans aucun appel de plus", async () => {
+    const { jeton, titulaire, id, brouillon } = await enPause("s2d-avant-reprise@exemple.fr");
+    expect((await oui(jeton, brouillon)).statut).toBe(200);
     expect(await executions()).toEqual(["MAILCHIMP_ADD_CAMPAIGN"]);
-    expect((await enAttente(titulaire, id)).map((x) => x.outil)).toEqual(["envoyer_mail"]);
+    await reecrire(titulaire, id, sansEmpreintes);
+    await viderJournaux();
+    await alarme(titulaire);
+    expect(await etatDe(titulaire, id)).toBe("echec");
+    expect(await executions()).toEqual([]);
+    expect(await enAttente(titulaire, id)).toEqual([]);
+    expect(await compteur(titulaire, "workflows_echecs_gestes_changes")).toBe(1);
   });
 
   it("un « oui » sur une proposition d'un workflow dont l'empreinte a changé : rien ne part, la proposition échue, le workflow en échec", async () => {

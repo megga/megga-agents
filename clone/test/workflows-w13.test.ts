@@ -18,6 +18,7 @@ import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { cellulesJointes } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
+import { commeLInstance } from "./coupe-comme-instance";
 
 type Json = Record<string, any>;
 
@@ -245,7 +246,7 @@ describe("la coupe des lignes d'une table (« records[].fields.* »)", () => {
 
 describe("la coupe par le relais", () => {
   const relais = (titulaire: string, d: Json): Promise<Json> =>
-    dans(titulaire, async (m) => (m as unknown as VraiMagasin).env.RELAIS.appelerComposio(d as never).then((r) => r as Json, (e: Error) => ({ erreur: e.message }) as Json));
+    dans(titulaire, async (m) => (m as unknown as VraiMagasin).env.RELAIS.appelerComposio((await commeLInstance(d)) as never).then((r) => r as Json, (e: Error) => ({ erreur: e.message }) as Json));
   const LISTE = (r: Json, x: Json = {}) => ({ outil: "AIRTABLE_LIST_RECORDS", utilisateur: r.utilisateur, compte: r.compte, arguments: LECTURE, version: VERSION, ...x });
 
   it("sans coupe, l'adresse signée d'une pièce jointe vide la réponse entière ; coupée, les valeurs simples passent", async () => {

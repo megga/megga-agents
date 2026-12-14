@@ -14,20 +14,17 @@
 // test/identifiants-s2b.test.ts le fige sur un jeu fixe de sondes.
 
 import { DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ROLE_PANDADOC } from "./ecritures";
+import { batirForme } from "./formes";
 import { APPLICATIONS, ApplicationsInvalides, lieu, type DeclarationIdentifiant, type FichierApplication } from "./tables-applications";
+
+// Les classes et les signes des genres, définis avec le constructeur des expressions (commun/formes.ts).
+export { CLASSES, SIGNES } from "./formes";
 
 /** Les clés qu'une correspondance porte toujours (commun/gestes.ts, lireGeste). */
 export const CLES_REQUISES = Object.freeze(["outil", "champs"]);
 /** Les autres clés d'une correspondance, hors des formes : un nom de forme n'en reprend aucune. */
 export const CLES_FACULTATIVES = Object.freeze(["version", "libres", "constantes", "entiers", "prefixes", "identite", "filtres", "coupe", "cellules", "dates"]);
 const CLES_PRISES: readonly string[] = [...CLES_REQUISES, ...CLES_FACULTATIVES];
-
-/**
- * L'identifiant reçu pour une forme du genre « uuid » (W6, choix de Julien du 11.12.2026) : un UUID écrit avec ses tirets
- * (8-4-4-4-12) ou ses 32 chiffres hexadécimaux sans tiret ; rien d'autre. Posé avec ses tirets (commun/gestes.ts,
- * uuidAvecTirets).
- */
-const UUID = /^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32})$/;
 
 /** Un domaine : des étiquettes de lettres minuscules, de chiffres et de « - » (jamais au bord), la dernière commençant par une lettre. */
 const DOMAINE = String.raw`(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){1,20}[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?`;
@@ -60,47 +57,21 @@ export const FORMES_NOMMEES = Object.freeze({
   destinataire_pandadoc: DESTINATAIRE_PANDADOC,
   role_pandadoc: ROLE_PANDADOC,
 });
-/** Les classes d'un alphabet (« alphabet », « debut ») : leur contenu dans une classe d'expression. */
-export const CLASSES = Object.freeze({ minuscules: "a-z", majuscules: "A-Z", chiffres: "0-9", hexadecimal_minuscule: "0-9a-f" });
-/** Les signes qu'un alphabet peut ajouter (« signes ») : chacun écrit pour une classe d'expression. */
-export const SIGNES = Object.freeze({ "-": "\\-", _: "_", ".": "\\.", "~": "~" });
-
 /** Une forme résolue : son genre, le nom de la forme du code pour « nommee », et l'expression qui juge la valeur reçue. */
 export type FormeIdentifiant = Readonly<{ genre: DeclarationIdentifiant["genre"]; nom?: keyof typeof FORMES_NOMMEES; re: RegExp }>;
-
-/** Un littéral dans une expression : chaque signe qui y dit autre chose, échappé. */
-const echappe = (t: string): string => t.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
 
 /** L'expression d'une déclaration résolue, ou le refus à son lieu. */
 function resoudre(d: DeclarationIdentifiant, app: string, nom: string): FormeIdentifiant {
   const refus = (motif: string, ...cles: string[]): never => {
     throw new ApplicationsInvalides(`${lieu(app, "identifiants", nom, ...cles)} : ${motif}`);
   };
-  if (d.genre === "uuid") return Object.freeze({ genre: d.genre, re: UUID });
   if (d.genre === "nommee") {
     if (!Object.hasOwn(FORMES_NOMMEES, d.nom)) refus(`forme « ${d.nom} » inconnue`, "nom");
     const n = d.nom as keyof typeof FORMES_NOMMEES;
     return Object.freeze({ genre: d.genre, nom: n, re: FORMES_NOMMEES[n] });
   }
-  const classe = (noms: readonly string[], k: string): string =>
-    noms.map((c, i) => (Object.hasOwn(CLASSES, c) ? CLASSES[c as keyof typeof CLASSES] : refus(`classe « ${c} » inconnue`, k, String(i)))).join("");
-  const signes = (d.signes ?? []).map((x, i) => (Object.hasOwn(SIGNES, x) ? SIGNES[x as keyof typeof SIGNES] : refus(`signe « ${x} » inconnu`, "signes", String(i)))).join("");
-  const alphabet = `[${classe(d.alphabet, "alphabet")}${signes}]`;
-  const [min, max] = d.longueur;
-  if (min > max) refus("longueur à l'envers", "longueur");
-  const corps = d.debut ? `[${classe(d.debut, "debut")}]${alphabet}{${min - 1},${max - 1}}` : `${alphabet}{${min},${max}}`;
-  // Chaque valeur refusée est une valeur que le corps prendrait : son premier signe compris, dans l'alphabet, dans la longueur.
-  const dansLeCorps = new RegExp(`^${corps}$`);
-  (d.refuses ?? []).forEach((r, i) => {
-    if (!dansLeCorps.test(r)) refus(`valeur « ${r} » hors de l'alphabet ou de la longueur`, "refuses", String(i));
-  });
-  // Un alphabet qui a le point refuse toujours « . » et « .. » (relecture de S2b, 13.12.2026) : une valeur qui part dans le
-  // chemin de l'adresse de l'appel n'y remonte jamais. Le fichier l'écrit ; il n'est jamais ajouté en silence.
-  if (d.signes?.includes(".") && !(d.refuses?.includes(".") && d.refuses.includes("..")))
-    refus("un alphabet avec « . » refuse « . » et « .. »", "refuses");
-  const prefixe = d.prefixes ? `(?:${d.prefixes.map(echappe).join("|")})` : "";
-  const refuses = d.refuses ? `(?!(?:${d.refuses.map(echappe).join("|")})$)` : "";
-  return Object.freeze({ genre: d.genre, re: new RegExp(`^${prefixe}${refuses}${corps}$`) });
+  // Les genres paramétrés, sans les paramètres des clés (commun/formes.ts) : la structure n'en laisse passer aucun.
+  return Object.freeze({ genre: d.genre, re: batirForme(d, false, refus) });
 }
 
 /** Une déclaration écrite de façon stable, ses clés triées : deux déclarations identiques clé à clé s'écrivent pareil. */

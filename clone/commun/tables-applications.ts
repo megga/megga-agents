@@ -5,7 +5,7 @@
 // contrôlées…), chacune dans sa section ; jamais une expression régulière, jamais une fonction. Un fichier invalide empêche
 // le clone, le relais et le Worker d'applications de démarrer, jamais en silence.
 //
-// Ce module n'importe que les fichiers JSON : il lit chacun, sur le modèle de lireGeste (commun/gestes.ts), clés exactes à
+// Ce module n'importe que les fichiers JSON (et un type, commun/formes.ts) : il lit chacun, sur le modèle de lireGeste (commun/gestes.ts), clés exactes à
 // chaque niveau, types, bornes, noms à leur forme, jamais « __proto__ », « constructor » ni « prototype » ; une même clé de
 // table (une coupe, un filtre, un geste) dans deux fichiers est refusée. Toute faute lève ApplicationsInvalides, avec le
 // fichier, la section et la clé : aucune réparation, aucun repli. Les noms fermés (une forme de commun/ecritures.ts, une
@@ -42,6 +42,10 @@ import typeform from "../../atelier/gabarits/catalogue/_applications/typeform.js
 import woocommerce from "../../atelier/gabarits/catalogue/_applications/woocommerce.json";
 import wordpress from "../../atelier/gabarits/catalogue/_applications/wordpress.json";
 import zendesk from "../../atelier/gabarits/catalogue/_applications/zendesk.json";
+import klaviyo from "../../atelier/gabarits/catalogue/_applications/klaviyo.json";
+import clockify from "../../atelier/gabarits/catalogue/_applications/clockify.json";
+import deepl from "../../atelier/gabarits/catalogue/_applications/deepl.json";
+import type { DeclarationForme } from "./formes";
 
 /** Chaque fichier livré, par son nom (sans « .json »), dans l'ordre des tables (plus haut). */
 export const FICHIERS_APPLICATIONS: readonly (readonly [string, unknown])[] = Object.freeze([
@@ -71,6 +75,10 @@ export const FICHIERS_APPLICATIONS: readonly (readonly [string, unknown])[] = Ob
   ["typeform", typeform],
   ["woocommerce", woocommerce],
   ["zendesk", zendesk],
+  // Les applications à clé sans autre part (S2e), à la fin, dans l'ordre d'APPLICATIONS_CLE.
+  ["klaviyo", klaviyo],
+  ["clockify", clockify],
+  ["deepl", deepl],
 ] as const);
 
 export const VERSION_APPLICATIONS = 1;
@@ -95,6 +103,49 @@ export type DeclarationIdentifiant =
   | Readonly<{ genre: "uuid" }>
   | Readonly<{ genre: "signes"; alphabet: Liste; longueur: readonly [number, number]; signes?: Liste; prefixes?: Liste; debut?: Liste; refuses?: Liste }>
   | Readonly<{ genre: "nommee"; nom: string }>;
+
+/**
+ * Un champ de la clé d'une application à clé (S2e, « cle ») : lu ici pour sa structure ; commun/applications.ts bâtit sa forme
+ * (commun/formes.ts), résout sa déduction et croise les règles d'un champ (ChampCle).
+ */
+export type ChampCleLu = Readonly<{
+  nom: string;
+  secret: boolean;
+  forme?: DeclarationForme;
+  valeurs?: Liste;
+  sorte?: "adresse" | "identifiant";
+  sansEspaces?: true;
+  espaces?: true;
+  defaut?: string;
+  deduit?: string;
+}>;
+
+/**
+ * Une application à clé (S2e, « cle ») : tout ce que commun/applications.ts tenait en code (ApplicationCle), et son rang dans
+ * APPLICATIONS_CLE. Ses noms fermés (la famille, une règle relue, une déduction) sont résolus par commun/applications.ts.
+ */
+export type DeclarationCle = Readonly<{
+  rang: number;
+  nom: string;
+  famille: string;
+  genreCle: "SECRET_TEXT" | "CUSTOM_AUTH";
+  champs: readonly ChampCleLu[];
+  sujet: string;
+  lectureSeule?: true;
+  logo: string;
+  hotes: Liste;
+  hoteDe?: string;
+  basic?: Readonly<{ utilisateur: string; motDePasse?: string }>;
+  modeles?: Readonly<{ champ: string; refuses: Liste; lectureSeule?: Liste; jamaisEcrits?: Liste; champsDe?: string }>;
+  relus?: ParOutil<Readonly<Record<string, string>>>;
+  descriptions?: ParOutil<Readonly<Record<string, string>>>;
+  actionsAjoutees?: Liste;
+  actionsExclues?: Liste;
+  champsExclus?: ParOutil<Liste>;
+  actionsSansTexte?: Liste;
+  actionsAuPlancher?: Liste;
+  accord?: true;
+}>;
 
 export type FichierApplication = Readonly<{
   application: string;
@@ -145,12 +196,14 @@ export type FichierApplication = Readonly<{
   poses?: ParOutil<Readonly<Record<string, Scalaire>>>;
   adresses_destinataires?: ParOutil<Liste>;
   sens?: Readonly<Record<string, string>>;
+  /** L'application à clé (S2e, APPLICATIONS_CLE), entière : jamais coupée en deux. */
+  cle?: DeclarationCle;
 }>;
 
 /** Les sections d'un fichier, dans l'ordre où elles s'écrivent. */
 export const SECTIONS = Object.freeze([
   "identifiants", "identites", "textes_libres", "etiquettes_lues", "lectures_declarees", "lectures_declarees_cle", "cles_refusees", "liens_exiges", "commentaires_controles",
-  "filtres", "cellules", "conversions_micros", "depassements", "coupes_dites", "coupes", "champs_fermes", "ecritures_controlees", "jours", "modifications", "lus_controles", "requis", "poses", "adresses_destinataires", "sens",
+  "filtres", "cellules", "conversions_micros", "depassements", "coupes_dites", "coupes", "champs_fermes", "ecritures_controlees", "jours", "modifications", "lus_controles", "requis", "poses", "adresses_destinataires", "sens", "cle",
 ] as const);
 export type Section = (typeof SECTIONS)[number];
 
@@ -179,6 +232,14 @@ const PREFIXE_IDENTIFIANT = /^[A-Za-z0-9_-]{1,16}$/;
 const SIGNE_IDENTIFIANT = /^[!-~]$/;
 /** Les bornes d'un genre « signes » : la longueur du corps, les préfixes, les valeurs refusées. */
 const BORNES_IDENTIFIANT = { longueur: 256, prefixes: 8, refuses: 8 };
+/** Les bornes d'une forme de clé (S2e, choix de Julien du 14.12.2026) : la longueur, le nombre de morceaux. */
+const BORNES_CLE = { longueur: 2000, morceaux: 8 };
+/** Un suffixe littéral d'un UUID de clé (« :fx »). */
+const SUFFIXE_CLE = /^[A-Za-z0-9_:.-]{1,16}$/;
+/** Le nom d'un hôte fixe d'une application à clé : un nom public, en minuscules. */
+const HOTE_CLE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+/** Un modèle d'une liste de « modeles » (Odoo) : un nom de modèle, fini au plus par « * » (tout ce qui commence par lui). */
+const MODELE_CLE = /^[a-z0-9_.]{1,128}\*?$/;
 const BORNES = { nom: 64, liste: 100, texte: 300, chemin: 5, section: 50 };
 
 const objet = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -259,21 +320,46 @@ class Lecteur {
  * classes de son premier signe et ses valeurs refusées ; « nommee » avec le nom d'une forme du code.
  */
 function lireIdentifiant(l: Lecteur, x: unknown, c: string[]): DeclarationIdentifiant {
-  const s = "identifiants";
+  return lireGenre(l, x, c, false) as DeclarationIdentifiant;
+}
+
+/**
+ * Une déclaration d'un genre, aux clés exactes de son genre ; `cle` : une forme d'un champ de clé (S2e, section « cle »), qui
+ * n'a pas de forme nommée, porte une longueur jusqu'à 2 000 et les paramètres des clés : pour « uuid », `tirets` (vrai) et
+ * `suffixes` ; pour « signes », `total` (la longueur, préfixe compris) et `morceaux` (le séparateur, un signe, et le nombre
+ * de morceaux, de 1 à 8). commun/formes.ts en juge le sens.
+ */
+function lireGenre(l: Lecteur, x: unknown, c: string[], cle: boolean): DeclarationIdentifiant | DeclarationForme {
+  const s = cle ? "cle" : "identifiants";
+  const borne = cle ? BORNES_CLE.longueur : BORNES_IDENTIFIANT.longueur;
+  const paire = (v: unknown, k: string[], haut: number): readonly [number, number] => {
+    if (!Array.isArray(v) || v.length !== 2) l.refus(s, k, "deux bornes attendues");
+    const [a, b] = (v as unknown[]).map((n, i) => l.entier(n, s, [...k, String(i)], 1, haut));
+    return Object.freeze([a, b] as const);
+  };
   const genre = objet(x) ? x.genre : undefined;
   if (genre === "uuid") {
-    l.objet(x, s, c, ["genre"]);
-    return Object.freeze({ genre });
+    if (!cle) {
+      l.objet(x, s, c, ["genre"]);
+      return Object.freeze({ genre });
+    }
+    const d = l.objet(x, s, c, ["genre"], ["tirets", "suffixes"]);
+    if (d.tirets !== undefined && d.tirets !== true) l.refus(s, [...c, "tirets"], "vrai attendu");
+    const suffixes = d.suffixes;
+    if (suffixes !== undefined && (!Array.isArray(suffixes) || !suffixes.length || suffixes.length > BORNES_IDENTIFIANT.prefixes)) l.refus(s, [...c, "suffixes"], "liste invalide");
+    return Object.freeze({
+      genre,
+      ...(d.tirets === true ? { tirets: true as const } : {}),
+      ...(suffixes !== undefined ? { suffixes: l.liste(suffixes, s, [...c, "suffixes"], SUFFIXE_CLE) } : {}),
+    });
   }
-  if (genre === "nommee") {
+  if (genre === "nommee" && !cle) {
     const d = l.objet(x, s, c, ["genre", "nom"]);
     return Object.freeze({ genre, nom: l.nom(d.nom, NOM, s, [...c, "nom"]) });
   }
   if (genre !== "signes") return l.refus(s, objet(x) ? [...c, "genre"] : c, objet(x) ? `genre inconnu « ${String(genre)} »` : "objet attendu");
-  const d = l.objet(x, s, c, ["genre", "alphabet", "longueur"], ["signes", "prefixes", "debut", "refuses"]);
-  const longueur = d.longueur;
-  if (!Array.isArray(longueur) || longueur.length !== 2) l.refus(s, [...c, "longueur"], "deux bornes attendues");
-  const [min, max] = (longueur as unknown[]).map((n, i) => l.entier(n, s, [...c, "longueur", String(i)], 1, BORNES_IDENTIFIANT.longueur));
+  const d = l.objet(x, s, c, ["genre", "alphabet", "longueur"], ["signes", "prefixes", "debut", "refuses", ...(cle ? ["total", "morceaux"] : [])]);
+  const [min, max] = paire(d.longueur, [...c, "longueur"], borne);
   /** Une liste de 1 à `n` chaînes, sans doublon, chacune à sa forme. */
   const chaines = (v: unknown, k: string, re: RegExp, n: number): Liste => {
     if (!Array.isArray(v) || !v.length || v.length > n) return l.refus(s, [...c, k], "liste invalide");
@@ -282,7 +368,7 @@ function lireIdentifiant(l: Lecteur, x: unknown, c: string[]): DeclarationIdenti
   const refuses = (v: unknown): Liste => {
     if (!Array.isArray(v) || !v.length || v.length > BORNES_IDENTIFIANT.refuses) return l.refus(s, [...c, "refuses"], "liste invalide");
     v.forEach((r, i) => {
-      if (typeof r !== "string" || !r.length || r.length > BORNES_IDENTIFIANT.longueur) l.refus(s, [...c, "refuses", String(i)], "valeur invalide");
+      if (typeof r !== "string" || !r.length || r.length > borne) l.refus(s, [...c, "refuses", String(i)], "valeur invalide");
     });
     if (new Set(v).size !== v.length) l.refus(s, [...c, "refuses"], "valeur reprise");
     return Object.freeze([...(v as string[])]);
@@ -295,7 +381,16 @@ function lireIdentifiant(l: Lecteur, x: unknown, c: string[]): DeclarationIdenti
     ...(d.prefixes !== undefined ? { prefixes: chaines(d.prefixes, "prefixes", PREFIXE_IDENTIFIANT, BORNES_IDENTIFIANT.prefixes) } : {}),
     ...(d.debut !== undefined ? { debut: l.liste(d.debut, s, [...c, "debut"], NOM) } : {}),
     ...(d.refuses !== undefined ? { refuses: refuses(d.refuses) } : {}),
+    ...(d.total !== undefined ? { total: paire(d.total, [...c, "total"], borne) } : {}),
+    ...(d.morceaux !== undefined ? { morceaux: morceaux(d.morceaux) } : {}),
   });
+  function morceaux(v: unknown): Readonly<{ separateur: string; nombre: readonly [number, number] }> {
+    const m = l.objet(v, s, [...c, "morceaux"], ["separateur", "nombre"]);
+    return Object.freeze({
+      separateur: l.nom(m.separateur, SIGNE_IDENTIFIANT, s, [...c, "morceaux", "separateur"]),
+      nombre: paire(m.nombre, [...c, "morceaux", "nombre"], BORNES_CLE.morceaux),
+    });
+  }
 }
 
 /** Un fichier, lu et gelé ; `nom` : le nom du fichier, sans « .json ». */
@@ -477,7 +572,95 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
   lu("poses", (v) => l.dico(v, "poses", [], OUTIL, (x, c) => l.dico(x, "poses", c, CHAMP, (y, k) => l.scalaire(y, "poses", k))));
   lu("adresses_destinataires", (v) => l.listesParOutil(v, "adresses_destinataires"));
   lu("sens", (v) => l.dico(v, "sens", [], CHAMP, (x, c) => l.texte(x, "sens", c)));
+  lu("cle", (v) => lireCle(l, v));
   return Object.freeze(o) as FichierApplication;
+}
+
+/**
+ * La section « cle » (S2e) : l'application à clé entière, clés exactes à chaque niveau. Les noms fermés (famille, règle
+ * relue, déduction) ne sont lus que pour leur forme ; commun/applications.ts les résout et croise les champs.
+ */
+function lireCle(l: Lecteur, v: unknown): DeclarationCle {
+  const s = "cle";
+  const d = l.objet(v, s, [], ["rang", "nom", "famille", "genreCle", "champs", "sujet", "logo", "hotes"], [
+    "lectureSeule", "hoteDe", "basic", "modeles", "relus", "descriptions", "actionsAjoutees", "actionsExclues", "champsExclus", "actionsSansTexte", "actionsAuPlancher", "accord",
+  ]);
+  const vrai = (k: string) => {
+    if (d[k] !== undefined && d[k] !== true) l.refus(s, [k], "vrai attendu");
+    return d[k] === true ? { [k]: true as const } : {};
+  };
+  if (d.genreCle !== "SECRET_TEXT" && d.genreCle !== "CUSTOM_AUTH") l.refus(s, ["genreCle"], "genre de clé inconnu");
+  const champs = d.champs;
+  if (!Array.isArray(champs) || !champs.length || champs.length > 10) l.refus(s, ["champs"], "liste invalide");
+  const lus = (champs as unknown[]).map((x, i): ChampCleLu => {
+    const c = ["champs", String(i)];
+    const ch = l.objet(x, s, c, ["nom", "secret"], ["forme", "valeurs", "sorte", "sansEspaces", "espaces", "defaut", "deduit"]);
+    if (typeof ch.secret !== "boolean") l.refus(s, [...c, "secret"], "booléen attendu");
+    if (ch.sorte !== undefined && ch.sorte !== "adresse" && ch.sorte !== "identifiant") l.refus(s, [...c, "sorte"], "sorte inconnue");
+    for (const k of ["sansEspaces", "espaces"]) if (ch[k] !== undefined && ch[k] !== true) l.refus(s, [...c, k], "vrai attendu");
+    const valeurs = ch.valeurs;
+    if (valeurs !== undefined && (!Array.isArray(valeurs) || !valeurs.length || valeurs.length > 20 || new Set(valeurs).size !== valeurs.length)) l.refus(s, [...c, "valeurs"], "liste invalide");
+    return Object.freeze({
+      nom: l.nom(ch.nom, CHAMP, s, [...c, "nom"]),
+      secret: ch.secret as boolean,
+      ...(ch.forme !== undefined ? { forme: lireGenre(l, ch.forme, [...c, "forme"], true) as DeclarationForme } : {}),
+      ...(valeurs !== undefined
+        ? { valeurs: Object.freeze((valeurs as unknown[]).map((w, j) => (typeof w === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(w) ? w : l.refus(s, [...c, "valeurs", String(j)], "valeur invalide")))) }
+        : {}),
+      ...(ch.sorte !== undefined ? { sorte: ch.sorte as "adresse" | "identifiant" } : {}),
+      ...(ch.sansEspaces === true ? { sansEspaces: true as const } : {}),
+      ...(ch.espaces === true ? { espaces: true as const } : {}),
+      ...(ch.defaut !== undefined ? { defaut: l.texte(ch.defaut, s, [...c, "defaut"]) } : {}),
+      ...(ch.deduit !== undefined ? { deduit: l.nom(ch.deduit, NOM, s, [...c, "deduit"]) } : {}),
+    });
+  });
+  if (new Set(lus.map((x) => x.nom)).size !== lus.length) l.refus(s, ["champs"], "nom repris");
+  const parAction = <T>(k: string, lire: (x: unknown, c: string[]) => T) => (d[k] !== undefined ? { [k]: l.dico(d[k], s, [k], OUTIL, lire) } : {});
+  const actions = (k: string, vide = false) => (d[k] !== undefined ? { [k]: l.liste(d[k], s, [k], OUTIL, vide) } : {});
+  const basic = d.basic === undefined ? undefined : l.objet(d.basic, s, ["basic"], ["utilisateur"], ["motDePasse"]);
+  const modeles = d.modeles === undefined ? undefined : l.objet(d.modeles, s, ["modeles"], ["champ", "refuses"], ["lectureSeule", "jamaisEcrits", "champsDe"]);
+  return Object.freeze({
+    rang: l.entier(d.rang, s, ["rang"], 1, 1000),
+    nom: l.texte(d.nom, s, ["nom"]),
+    famille: l.nom(d.famille, NOM, s, ["famille"]),
+    genreCle: d.genreCle as "SECRET_TEXT" | "CUSTOM_AUTH",
+    champs: Object.freeze(lus),
+    sujet: l.texte(d.sujet, s, ["sujet"]),
+    ...vrai("lectureSeule"),
+    logo: l.nom(d.logo, APPLICATION, s, ["logo"]),
+    hotes: l.liste(d.hotes, s, ["hotes"], HOTE_CLE, true),
+    ...(d.hoteDe !== undefined ? { hoteDe: l.nom(d.hoteDe, CHAMP, s, ["hoteDe"]) } : {}),
+    ...(basic
+      ? {
+          basic: Object.freeze({
+            utilisateur: l.nom(basic.utilisateur, CHAMP, s, ["basic", "utilisateur"]),
+            ...(basic.motDePasse !== undefined ? { motDePasse: l.nom(basic.motDePasse, CHAMP, s, ["basic", "motDePasse"]) } : {}),
+          }),
+        }
+      : {}),
+    ...(modeles
+      ? {
+          modeles: Object.freeze({
+            champ: l.nom(modeles.champ, CHAMP, s, ["modeles", "champ"]),
+            refuses: l.liste(modeles.refuses, s, ["modeles", "refuses"], MODELE_CLE),
+            ...(modeles.lectureSeule !== undefined ? { lectureSeule: l.liste(modeles.lectureSeule, s, ["modeles", "lectureSeule"], MODELE_CLE) } : {}),
+            ...(modeles.jamaisEcrits !== undefined ? { jamaisEcrits: l.liste(modeles.jamaisEcrits, s, ["modeles", "jamaisEcrits"], MODELE_CLE) } : {}),
+            ...(modeles.champsDe !== undefined ? { champsDe: l.nom(modeles.champsDe, OUTIL, s, ["modeles", "champsDe"]) } : {}),
+          }),
+        }
+      : {}),
+    ...parAction("relus", (x, c) => l.dico(x, s, c, CHAMP, (y, k) => l.nom(y, NOM, s, k))),
+    // Une description en cent signes au plus : l'instance n'en garde pas plus (src/titulaire/tiers.ts, schemaPropre).
+    ...parAction("descriptions", (x, c) =>
+      l.dico(x, s, c, CHAMP, (y, k) => (typeof y === "string" && y.length <= 100 ? l.texte(y, s, k) : l.refus(s, k, "texte invalide"))),
+    ),
+    ...actions("actionsAjoutees"),
+    ...actions("actionsExclues"),
+    ...parAction("champsExclus", (x, c) => l.liste(x, s, c, CHAMP)),
+    ...actions("actionsSansTexte", true),
+    ...actions("actionsAuPlancher"),
+    ...vrai("accord"),
+  }) as DeclarationCle;
 }
 
 /** Les sections dont chaque clé est une clé d'une table commune à toutes les applications : jamais dans deux fichiers. */

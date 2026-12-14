@@ -17,5 +17,22 @@
       "plafond": 20,
       "exiges": ["items"]
     }
+  },
+  "cle": {
+    "rang": 7,
+    "nom": "folk",
+    "famille": "a",
+    "genreCle": "SECRET_TEXT",
+    "champs": [
+      {
+        "nom": "secret_text",
+        "secret": true
+      }
+    ],
+    "sujet": "CRM people, companies, groups, notes, tasks",
+    "logo": "folk",
+    "hotes": [
+      "api.folk.app"
+    ]
   }
 }

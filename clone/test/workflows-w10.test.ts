@@ -18,6 +18,7 @@ import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { appeler } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
+import { commeLInstance } from "./coupe-comme-instance";
 
 type Json = Record<string, any>;
 
@@ -287,7 +288,7 @@ describe("la coupe fermée des réponses (COUPES_REPONSE)", () => {
 describe("la coupe par le relais", () => {
   const PR = (r: Json, x: Json = {}) => ({ outil: "GITHUB_GET_A_PULL_REQUEST", utilisateur: r.utilisateur, compte: r.compte, arguments: { owner: "megga", repo: "site.web", pull_number: 42 }, version: VERSION, ...x });
   const relais = (titulaire: string, d: Json): Promise<Json> =>
-    dans(titulaire, async (m) => (m as unknown as VraiMagasin).env.RELAIS.appelerComposio(d as never).then((r) => r as Json, (e: Error) => ({ erreur: e.message }) as Json));
+    dans(titulaire, async (m) => (m as unknown as VraiMagasin).env.RELAIS.appelerComposio((await commeLInstance(d)) as never).then((r) => r as Json, (e: Error) => ({ erreur: e.message }) as Json));
 
   it("sans coupe, l'appel ne change pas : la demande de fusion entière, vidée pour ses empreintes ; coupée, elle passe la recherche des secrets et la borne", async () => {
     const { titulaire, comptes } = await titulaireAvec("w10-relais@exemple.fr", "github");

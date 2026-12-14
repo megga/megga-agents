@@ -40,5 +40,51 @@
       "plafond": 20,
       "exiges": ["items"]
     }
+  },
+  "cle": {
+    "rang": 6,
+    "nom": "Close",
+    "famille": "a",
+    "genreCle": "SECRET_TEXT",
+    "champs": [
+      {
+        "nom": "secret_text",
+        "secret": true,
+        "forme": {
+          "genre": "signes",
+          "prefixes": [
+            "api_"
+          ],
+          "alphabet": [
+            "majuscules",
+            "minuscules",
+            "chiffres"
+          ],
+          "longueur": [
+            1,
+            500
+          ],
+          "morceaux": {
+            "separateur": ".",
+            "nombre": [
+              2,
+              2
+            ]
+          },
+          "total": [
+            8,
+            500
+          ]
+        }
+      }
+    ],
+    "sujet": "sales CRM leads, contacts, opportunities, tasks, calls, emails",
+    "logo": "close",
+    "hotes": [
+      "api.close.com"
+    ],
+    "basic": {
+      "utilisateur": "secret_text"
+    }
   }
 }

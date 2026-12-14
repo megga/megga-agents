@@ -21,5 +21,151 @@
       "plafond": 20,
       "exiges": ["records"]
     }
+  },
+  "cle": {
+    "rang": 13,
+    "nom": "Odoo",
+    "famille": "b",
+    "genreCle": "CUSTOM_AUTH",
+    "champs": [
+      {
+        "nom": "base_url",
+        "secret": false,
+        "sorte": "adresse"
+      },
+      {
+        "nom": "database",
+        "secret": false,
+        "forme": {
+          "genre": "signes",
+          "debut": [
+            "majuscules",
+            "minuscules",
+            "chiffres"
+          ],
+          "alphabet": [
+            "majuscules",
+            "minuscules",
+            "chiffres"
+          ],
+          "signes": [
+            "_",
+            ".",
+            "-"
+          ],
+          "longueur": [
+            1,
+            63
+          ]
+        }
+      },
+      {
+        "nom": "username",
+        "secret": false,
+        "sorte": "identifiant"
+      },
+      {
+        "nom": "api_key",
+        "secret": true
+      }
+    ],
+    "sujet": "ERP: contacts, CRM leads, sales orders, invoices, products, projects, tasks, any model",
+    "logo": "odoo",
+    "hotes": [],
+    "hoteDe": "base_url",
+    "modeles": {
+      "champ": "model",
+      "refuses": [
+        "ir.*",
+        "base.*",
+        "res.users.apikeys*",
+        "ir.mail_server",
+        "fetchmail.server",
+        "payment.provider",
+        "pos.payment.method",
+        "auth.oauth.provider",
+        "res.config.settings",
+        "bus.*",
+        "iap.*",
+        "certificate.*"
+      ],
+      "lectureSeule": [
+        "payment.*",
+        "account.payment",
+        "account.payment.register",
+        "account.batch.payment"
+      ],
+      "jamaisEcrits": [
+        "res.users*",
+        "res.groups*",
+        "website",
+        "portal.wizard*",
+        "change.password*",
+        "mail.*",
+        "sms.*",
+        "mailing.*",
+        "snailmail.*",
+        "whatsapp.*"
+      ],
+      "champsDe": "odoo_call_method"
+    },
+    "relus": {
+      "odoo_count_records": {
+        "domain": "domaine"
+      },
+      "odoo_search_records": {
+        "domain": "domaine",
+        "order": "tri",
+        "fields": "champs"
+      },
+      "odoo_get_records": {
+        "fields": "champs"
+      },
+      "odoo_get_model_fields": {
+        "field_names": "champs"
+      },
+      "odoo_name_search": {
+        "domain": "domaine"
+      },
+      "odoo_call_method": {
+        "method": "methode",
+        "args": "arguments",
+        "kwargs": "options"
+      },
+      "odoo_create_record": {
+        "values": "valeurs"
+      },
+      "odoo_update_records": {
+        "values": "valeurs"
+      }
+    },
+    "descriptions": {
+      "odoo_count_records": {
+        "domain": "JSON list of [field, op, value] on own fields only, no \".\" or any. Relation: [\"x_id\", \"in\", [ids]]"
+      },
+      "odoo_search_records": {
+        "domain": "JSON list of [field, op, value] on own fields only, no \".\" or any. Relation: [\"x_id\", \"in\", [ids]]"
+      },
+      "odoo_name_search": {
+        "domain": "JSON list of [field, op, value] on own fields only, no \".\" or any. Relation: [\"x_id\", \"in\", [ids]]"
+      },
+      "odoo_call_method": {
+        "method": "Method: action_* or button_*, message_subscribe, message_unsubscribe or toggle_active.",
+        "ids": "Record IDs to call the method on, for example [12].",
+        "args": "Leave empty.",
+        "kwargs": "JSON object: empty, except partner_ids for message_subscribe/unsubscribe, subtype_ids for subscribe."
+      }
+    },
+    "actionsExclues": [
+      "odoo_download_attachment"
+    ],
+    "actionsAuPlancher": [
+      "odoo_create_invoice",
+      "odoo_post_invoice",
+      "odoo_create_sale_order",
+      "odoo_confirm_sale_order",
+      "odoo_post_message",
+      "odoo_attach_file"
+    ]
   }
 }

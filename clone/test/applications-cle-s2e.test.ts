@@ -42,6 +42,7 @@ import {
   type ApplicationCle,
 } from "../commun/applications";
 import { ECRITURES_CONTROLEES } from "../commun/ecritures";
+import { batirForme } from "../commun/formes";
 import { fenetreCle } from "../src/titulaire/tiers";
 import { plages, sondesS2e, VALEURS } from "./applications-cle-s2e-sondes";
 
@@ -330,9 +331,34 @@ describe("S2e : APPLICATIONS_CLE figé avant le déplacement", () => {
       adresseJumelle: REDIRECTIONS.map(([a, d, l]) => [a, d, rendu(l), adresseJumelle(a, d, l)]),
       familles: Object.fromEntries(APPLICATIONS_CLE.map((a) => [a.id, [liaisonApplications(a.famille), workerApplications(a.famille)]])),
       fenetre: Object.fromEntries(
-        [...APPLICATIONS_CLE.map((a) => `k-${a.id}`), "stripe", "k-inconnue", "k-__proto__", "k-constructor", "k-"].map((s) => [s, rendu(fenetreCle(s))]),
+        // Lot S2e (choix de Julien du 14.12.2026) : la déclaration de la forme (« forme ») s'ajoute aux champs rendus ; la fenêtre d'avant se compare sans elle.
+        [...APPLICATIONS_CLE.map((a) => `k-${a.id}`), "stripe", "k-inconnue", "k-__proto__", "k-constructor", "k-"].map((s) => [s, rendu(JSON.parse(JSON.stringify(fenetreCle(s) ?? null, (k, v) => (k === "forme" ? undefined : v))))]),
       ),
     };
     await expect(`${JSON.stringify(o, null, 1)}\n`).toMatchFileSnapshot("./applications-cle-s2e-avant.json");
+  });
+
+  // Lot S2e : la déclaration rendue à la console (fenetreCle, « forme ») bâtit une expression qui accepte exactement les
+  // sondes que cleValide accepte pour ce champ, les autres champs bons ; un champ sans déclaration n'en rend aucune.
+  it("la forme bâtie depuis la déclaration rendue accepte les mêmes sondes que cleValide", () => {
+    const refus = (motif: string): never => {
+      throw new Error(motif);
+    };
+    let declarees = 0;
+    for (const a of APPLICATIONS_CLE) {
+      const vus = fenetreCle(`k-${a.id}`)!.champs;
+      for (const x of a.champs.filter((c) => !c.deduit)) {
+        const vu = vus.find((c) => c.nom === x.nom)!;
+        expect(vu.forme !== undefined, `${a.id}.${x.nom}`).toBe(x.forme !== undefined);
+        if (!vu.forme) continue;
+        declarees++;
+        expect(JSON.parse(JSON.stringify(vu.forme)), `${a.id}.${x.nom}`).toEqual(vu.forme);
+        const re = batirForme(vu.forme, true, refus);
+        const parForme = SONDES.flatMap((v, i) => (re.test(v) ? [i] : []));
+        const parCle = SONDES.flatMap((v, i) => (cleValide(a, { ...EXEMPLES[a.id], [x.nom]: v }) ? [i] : []));
+        expect(parForme, `${a.id}.${x.nom}`).toEqual(parCle);
+      }
+    }
+    expect(declarees).toBe(9);
   });
 });

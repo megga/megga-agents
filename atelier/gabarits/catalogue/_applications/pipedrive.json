@@ -33,5 +33,22 @@
     "note": "A note on the task.",
     "first_name": "The first name.",
     "last_name": "The last name."
+  },
+  "cle": {
+    "rang": 8,
+    "nom": "Pipedrive",
+    "famille": "a",
+    "genreCle": "SECRET_TEXT",
+    "champs": [
+      {
+        "nom": "secret_text",
+        "secret": true
+      }
+    ],
+    "sujet": "sales CRM persons, open deals, pipeline stages, tasks",
+    "logo": "pipedrive",
+    "hotes": [
+      "api.pipedrive.com"
+    ]
   }
 }

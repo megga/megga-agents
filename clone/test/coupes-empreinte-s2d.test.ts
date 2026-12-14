@@ -1,7 +1,7 @@
 // Le lot S2d du plan 29, entre l'instance et le relais (décision de Julien du 14.12.2026) : l'instance envoie l'empreinte de la
 // coupe de réponse qu'elle demande ; le relais la compare à celle de sa propre table et refuse l'appel si elle diffère
-// (TABLES_CHANGEES), avant tout appel vers l'application. Une coupe sans empreinte passe encore (les instances d'avant S2d),
-// jusqu'au lot S2e. Les deux voies : le fournisseur de connexions (GitHub, sa demande de fusion) et une application à clé
+// (TABLES_CHANGEES), avant tout appel vers l'application. Une coupe sans empreinte (une instance d'avant S2d) est refusée de
+// même depuis le lot S2e. Les deux voies : le fournisseur de connexions (GitHub, sa demande de fusion) et une application à clé
 // (Brevo, ses campagnes). Les éditeurs sont les faux de test/faux-modeles.js : aucun compte réel.
 
 import { env } from "cloudflare:test";
@@ -120,10 +120,10 @@ describe("le relais, sur la voie du fournisseur de connexions", () => {
     expect(await executions()).toEqual([]);
   });
 
-  it("sans empreinte, la coupe passe encore (les instances d'avant S2d)", async () => {
+  it("sans empreinte, la coupe est refusée (lot S2e) : tables changées, rien ne part", async () => {
     const g = await avecGithub("s2d-fournisseur-sans@exemple.fr");
-    expect(await relais(g.titulaire, PR(g, { coupeReponse: "github_pr" }))).toMatchObject({ erreur: false, coupeReponse: "github_pr" });
-    expect(await executions()).toHaveLength(1);
+    expect(await relais(g.titulaire, PR(g, { coupeReponse: "github_pr" }))).toEqual({ erreur: TABLES_CHANGEES });
+    expect(await executions()).toEqual([]);
   });
 
   it("une empreinte sans coupe, ou hors de sa forme : demande invalide, rien ne part", async () => {
@@ -159,10 +159,10 @@ describe("le relais, sur la voie des applications à clé", () => {
     expect(await vers("api.brevo.com")).toEqual([]);
   });
 
-  it("sans empreinte, la coupe passe encore ; une empreinte sans coupe ou hors de sa forme : demande invalide", async () => {
+  it("sans empreinte, la coupe est refusée (lot S2e) ; une empreinte sans coupe ou hors de sa forme : demande invalide", async () => {
     const { titulaire } = await avecBrevo("s2d-cle-sans@exemple.fr");
-    expect(await relais(titulaire, { ...BREVO, coupeReponse: "brevo_campagnes" })).toMatchObject({ erreur: false, coupeReponse: "brevo_campagnes" });
-    await viderJournaux();
+    expect(await relais(titulaire, { ...BREVO, coupeReponse: "brevo_campagnes" })).toEqual({ erreur: TABLES_CHANGEES });
+    expect(await vers("api.brevo.com")).toEqual([]);
     const bonne = await empreinteCoupe("brevo_campagnes");
     expect(await relais(titulaire, { ...BREVO, empreinteCoupe: bonne })).toEqual({ erreur: "demande invalide" });
     for (const e of [bonne!.toUpperCase(), bonne!.slice(2), "", 7, null])
