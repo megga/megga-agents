@@ -907,6 +907,8 @@ export const TC = {
     avecVosClients: "Avec vos clients",
     adresse: { tu: "Tu", vous: "Vous", selon: "Selon la personne" },
     unMessage: "Un message que vous avez envoyé",
+    /** L'exemple de la toile (O5-Ecriture, T5-Ecriture), écrit d'avance dans le champ : il ne part jamais tel quel. */
+    exempleEcriture: "Bonjour Julie,\nAvec plaisir\u00A0! Je vous envoie le devis d'ici demain. Fin juin, c'est jouable.\nBelle journée,\nCamille",
     reglesTitre: "Que ne doit-il jamais faire seul ?",
     regles: {
       envoyer_message: "Envoyer un message",

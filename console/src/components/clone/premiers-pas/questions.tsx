@@ -368,7 +368,8 @@ export function Ecriture({ scene, longueur, adresse, exemple, changer, retour, p
   scene?: Scene;
   longueur: Longueur;
   adresse: Adresse;
-  exemple: string;
+  /** null : le champ n'a pas été touché, il montre l'exemple de la toile (jamais gardé ni envoyé). */
+  exemple: string | null;
   changer: (c: { longueur?: Longueur; adresse?: Adresse; exemple?: string }) => void;
   retour: () => void;
   passer: () => void;
@@ -383,9 +384,9 @@ export function Ecriture({ scene, longueur, adresse, exemple, changer, retour, p
         <textarea
           id="premiers-pas-exemple"
           maxLength={LIMITES.exemple}
-          value={exemple}
+          value={exemple ?? P.exempleEcriture}
           onChange={(e) => changer({ exemple: e.target.value })}
-          className={`block h-[104px] w-full resize-none rounded-[16px] border-0 bg-champ px-4 py-3.5 text-[15px] leading-6 text-ink outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--muted)] max-[700px]:h-[96px] ${DEFILE}`}
+          className={`block h-[104px] w-full resize-none rounded-[16px] border-0 bg-champ py-3.5 pl-4 pr-[60px] text-[15px] leading-6 text-ink outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--muted)] max-[700px]:h-[96px] ${DEFILE}`}
         />
       </div>
       <Boutons avant={<button type="button" className={`${BOUTON2} ${CONTOUR}`} onClick={passer}>{TC.passer}</button>}>

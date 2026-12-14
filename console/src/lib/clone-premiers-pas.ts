@@ -66,6 +66,42 @@ export const FAMILLES = {
  */
 export const OUTILS_DEFAUT: readonly string[] = Object.freeze(["gmail", "googlecalendar", "notion", "stripe"]);
 
+/**
+ * Le message écrit d'avance à la question 5 est celui de la toile (O5-Ecriture, T5-Ecriture ; Julien, issue #457), affiché
+ * par l'écran (`TC.premiersPas.exempleEcriture`) tant que le champ n'a pas été touché (`exemple: null`) : il n'est jamais
+ * gardé tel quel, et ne part jamais au clone, qui apprendrait sinon la façon d'écrire de quelqu'un d'autre. Un texte qui le
+ * garde en bonne partie (prénoms ou dates changés, une faute corrigée, un message ajouté dessous) ne part pas non plus :
+ * plutôt aucun message qu'un message mêlé à celui de la toile. La mesure : la moitié au moins des paires de mots qui se
+ * suivent dans l'exemple se retrouvent dans le texte. Les mots isolés ne suffisent pas (une formule polie en partage
+ * beaucoup), les paires restent propres à l'exemple. Les exemples sont décrits ici par leurs mots, sans les textes de
+ * l'écran, que le proxy n'a pas à charger ; un essai vérifie que le dernier est bien celui qui s'affiche.
+ *
+ * La liste ne fait que grandir : un exemple remplacé reste, car un navigateur peut encore le garder (champ touché puis
+ * remis tel quel) et l'envoyer après la mise en ligne du suivant.
+ */
+export const EXEMPLES_TOILE: readonly (readonly string[])[] = Object.freeze([
+  ["bonjour", "julie", "avec", "plaisir", "je", "vous", "envoie", "le", "devis", "d", "ici", "demain", "fin", "juin", "c", "est", "jouable", "belle", "journee", "camille"],
+]);
+/** Les mots d'un texte, dans l'ordre : minuscules, sans accents, coupés à tout ce qui n'est ni lettre ni chiffre. */
+export const motsDe = (t: string) =>
+  t
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    // L'apostrophe lettre (U+02BC) compte pour une lettre : coupée à la main, comme les autres apostrophes.
+    .replace(/ʼ/g, " ")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+const paires = (mots: readonly string[]) => new Set(mots.slice(1).map((m, i) => `${mots[i]} ${m}`));
+/** Un texte qui porte encore, pour moitié au moins, un exemple de la toile. */
+export const estExempleDefaut = (t: string) => {
+  const dans = paires(motsDe(t));
+  return EXEMPLES_TOILE.some((e) => {
+    const p = [...paires(e)];
+    return p.length > 0 && p.filter((x) => dans.has(x)).length * 2 >= p.length;
+  });
+};
+
 const POUR_VOUS_TOILE = ["gmail", "googlecalendar", "notion", "stripe", "figma", "googledrive", "whatsapp", "instagram", "linkedin", "canva", "dropbox", "trello", "calendly", "zoom", "quickbooks", "docusign"];
 const OUTILS_DES_CORVEES: Record<Corvee, string[]> = {
   repondre_mails: ["gmail", "outlook"],
@@ -128,8 +164,8 @@ export type Reponses = {
   outils: string[];
   longueur: Longueur;
   adresse: Adresse;
-  /** Un message envoyé par le titulaire, pour sa façon d'écrire. */
-  exemple: string;
+  /** Un message envoyé par le titulaire, pour sa façon d'écrire ; null tant que le champ n'est pas touché (l'exemple de la toile s'affiche). */
+  exemple: string | null;
   regles: Regle[];
   regleAutre: string;
   /** Les questions passées (2 à 6) : l'écran 7 compte les réponses données. */
@@ -149,7 +185,10 @@ export const LIMITES = { nom: 40, travail: 2000, autre: 500, exemple: 4000, outi
 export const PRENOM_CLONE = /^[\p{L}][\p{L}\p{M}' -]{0,39}$/u;
 export const prenomNormal = (t: string) => t.normalize("NFC").replace(/[’‘ʼ]/g, "'").trim();
 
-/** Les réponses de départ : Nilo à l'écran 1, les outils de la toile à l'écran 4, Courts et Selon la personne à l'écran 5, les limites sûres à l'écran 6. */
+/**
+ * Les réponses de départ : Nilo à l'écran 1, les outils de la toile à l'écran 4, Courts, Selon la personne et l'exemple de la
+ * toile à l'écran 5, les limites sûres à l'écran 6.
+ */
 export function vides(): Reponses {
   return {
     etape: "1",
@@ -161,7 +200,7 @@ export function vides(): Reponses {
     outils: [...OUTILS_DEFAUT],
     longueur: "courts",
     adresse: "selon",
-    exemple: "",
+    exemple: null,
     regles: [...LIMITES_SURES],
     regleAutre: "",
     passees: [],
@@ -208,7 +247,8 @@ export function lireReponses(brut: string | null | undefined): Reponses {
   if (Array.isArray(o.outils)) r.outils = [...new Set((o.outils as unknown[]).filter((x): x is string => typeof x === "string" && ID_OUTIL.test(x)))].slice(0, LIMITES.outils);
   if ((LONGUEURS as readonly unknown[]).includes(o.longueur)) r.longueur = o.longueur as Longueur;
   if ((ADRESSES as readonly unknown[]).includes(o.adresse)) r.adresse = o.adresse as Adresse;
-  r.exemple = texte(o.exemple, LIMITES.exemple);
+  // Un message gardé, même vide, reste tel quel ; sans texte, le champ n'a pas été touché et l'exemple de la toile s'affiche.
+  if (typeof o.exemple === "string") r.exemple = texte(o.exemple, LIMITES.exemple);
   if (Array.isArray(o.regles)) r.regles = REGLES.filter((x) => (o.regles as unknown[]).includes(x));
   r.regleAutre = texte(o.regleAutre, LIMITES.autre);
   r.envoye = o.envoye === true;
@@ -343,7 +383,8 @@ export function pourLaPorte(r: Reponses) {
     corvees: si(3, r.corvees),
     corveeAutre: si(3, sansVide(r.corveeAutre)),
     outils: si(4, r.outils),
-    ecriture: si(5, { longueur: r.longueur, adresse: r.adresse, exemple: sansVide(r.exemple) }),
+    // L'exemple de la toile, même retouché, n'est pas un message du titulaire : il ne part pas.
+    ecriture: si(5, { longueur: r.longueur, adresse: r.adresse, exemple: r.exemple === null || estExempleDefaut(r.exemple) ? undefined : sansVide(r.exemple) }),
     // Les limites partent toujours : passer la question 6 garde les trois limites sûres (passerRegles) et la règle écrite.
     regles: r.regles,
     regleAutre: sansVide(r.regleAutre),
