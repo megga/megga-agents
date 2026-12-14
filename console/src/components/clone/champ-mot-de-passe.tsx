@@ -27,10 +27,13 @@ export function ChampMotDePasse({ className = "", oeilEteint = false, ...props }
 }) {
   const [visible, setVisible] = useState(false);
   const champ = useRef<HTMLInputElement>(null);
+  // L'œil éteint (un envoi en cours) cache le mot de passe, quoi qu'on ait choisi avant.
+  const affiche = visible && !oeilEteint;
   // À l'envoi, et quand la page part (un lien, un fournisseur), le champ redevient un mot de passe : il ne reste pas lisible
-  // à l'écran, ni au retour arrière depuis le cache du navigateur. Ce n'est pas ce qui l'écarte de l'historique de saisie :
-  // les navigateurs traitent toujours comme un mot de passe un champ qui l'a été. Le type est changé à la main, tout de suite,
-  // puis l'état suit.
+  // à l'écran, ni au retour arrière depuis le cache du navigateur. Pendant un envoi qui ne passe pas par le formulaire (la clé
+  // d'accès, puis sa navigation dans l'application), l'œil éteint masque aussi le champ. Ce code ne vise pas l'historique de
+  // saisie (Chromium retient de lui-même qu'un champ a été un mot de passe). Le type est changé à la main, tout de suite, puis
+  // l'état suit.
   useEffect(() => {
     const formulaire = champ.current?.form;
     const masquer = () => {
@@ -50,7 +53,7 @@ export function ChampMotDePasse({ className = "", oeilEteint = false, ...props }
       <Input
         {...props}
         ref={champ}
-        type={visible ? "text" : "password"}
+        type={affiche ? "text" : "password"}
         spellCheck={false}
         autoCorrect="off"
         autoCapitalize="none"
@@ -60,7 +63,7 @@ export function ChampMotDePasse({ className = "", oeilEteint = false, ...props }
       <button
         type="button"
         aria-label={T.afficherMotDePasse}
-        aria-pressed={visible}
+        aria-pressed={affiche}
         disabled={oeilEteint}
         onClick={() => setVisible((v) => !v)}
         className="absolute top-1/2 right-1.5 grid size-9 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-muted-ink enabled:hover:text-ink disabled:cursor-default disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-ink"
