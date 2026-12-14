@@ -238,9 +238,10 @@ export const modeleAuPlancherOdoo = (modele: unknown): boolean => {
 };
 
 /**
- * Les champs d'une écriture qui font partir des e-mails vers des tiers, par modèle (choix de Julien du 14.12.2026) : les
- * participants d'un événement d'agenda (des invitations), l'étape d'une tâche ou d'un ticket (un e-mail ou une demande
- * d'évaluation au client). « * » : tout champ du modèle, ici un participant d'agenda. La même liste pour l'instance
+ * Les champs d'une écriture qui font partir des e-mails vers des tiers ou passent une écriture comptable, par modèle (choix
+ * de Julien du 14.12.2026) : les participants d'un événement d'agenda (des invitations), l'étape d'une tâche ou d'un ticket
+ * (un e-mail ou une demande d'évaluation au client), le prix de revient et la catégorie d'un produit, la méthode de coût et
+ * la valorisation d'une catégorie de produits. « * » : tout champ du modèle, ici un participant d'agenda. La même liste pour l'instance
  * (ecritureAuPlancherOdoo) et pour le Worker (applications/src/valeurs.ts, champAuPlancherOdoo).
  */
 const CHAMPS_AU_PLANCHER: Readonly<Record<string, readonly string[]>> = Object.freeze({
@@ -248,6 +249,11 @@ const CHAMPS_AU_PLANCHER: Readonly<Record<string, readonly string[]>> = Object.f
   "calendar.attendee": ["*"],
   "project.task": ["stage_id"],
   "helpdesk.ticket": ["stage_id"],
+  // Le prix de revient et la valorisation du stock (choix de Julien du 14.12.2026) : en valorisation permanente, Odoo passe
+  // une écriture comptable quand ils changent.
+  "product.template": ["standard_price", "categ_id"],
+  "product.product": ["standard_price", "categ_id"],
+  "product.category": ["property_cost_method", "property_valuation"],
 });
 /** Les champs au plancher du modèle (CHAMPS_AU_PLANCHER), son nom lu comme Odoo le lit ; aucun pour un autre modèle. */
 const champsAuPlancherDe = (modele: unknown): readonly string[] => {

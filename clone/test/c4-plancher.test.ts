@@ -411,18 +411,26 @@ describe("Odoo : le plancher lu dans les arguments", () => {
       for (const values of ['{"stage_id": 3}', { name: "Relance", stage_id: 3 }, { stage_id: false }, { Stage_Id: 3 }, "{pas du JSON", "[]"]) expect(ecrire(model, values), `${model} ${JSON.stringify(values)}`).toEqual([true, true]);
       for (const values of ['{"name": "Relance"}', { name: "Relance", user_ids: [[4, 2]] }, "{}", "", undefined]) expect(ecrire(model, values), `${model} ${JSON.stringify(values)}`).toEqual([false, false]);
     }
+    // Le prix de revient, la catégorie d'un produit, la méthode de coût et la valorisation d'une catégorie.
+    for (const model of ["product.template", "Product.Product", " product.template "]) {
+      for (const values of ['{"standard_price": 0.01}', { name: "Bureau", categ_id: 4 }, { Standard_Price: 12 }, "{pas du JSON"]) expect(ecrire(model, values), `${model} ${JSON.stringify(values)}`).toEqual([true, true]);
+      for (const values of ['{"name": "Bureau", "list_price": 120}', { taxes_id: [[6, 0, [1]]] }, "{}", undefined]) expect(ecrire(model, values), `${model} ${JSON.stringify(values)}`).toEqual([false, false]);
+    }
+    for (const values of [{ property_cost_method: "fifo" }, '{"property_valuation": "real_time"}']) expect(ecrire("product.category", values), JSON.stringify(values)).toEqual([true, true]);
+    expect(ecrire("product.category", { name: "Mobilier" })).toEqual([false, false]);
     // Sur un autre modèle, ces champs ne disent rien ; une lecture n'est jamais au plancher.
-    for (const model of ["res.partner", "crm.lead", "project.project", "calendar.event.type", "helpdesk.stage"])
-      expect(ecrire(model, { stage_id: 3, partner_ids: [[4, 7]], attendee_ids: [] }), model).toEqual([false, false]);
+    for (const model of ["res.partner", "crm.lead", "project.project", "calendar.event.type", "helpdesk.stage", "product.pricelist"])
+      expect(ecrire(model, { stage_id: 3, partner_ids: [[4, 7]], attendee_ids: [], standard_price: 1, categ_id: 2, property_valuation: "real_time" }), model).toEqual([false, false]);
     expect(auPlancherOdoo("odoo", "odoo_search_records", { model: "calendar.event", values: '{"partner_ids": [[4, 7]]}' })).toBe(false);
   });
 
-  it("un événement avec participants, une tâche qui change d'étape : le « oui » demande une preuve récente ; un événement pour soi n'en demande pas", async () => {
+  it("un événement avec participants, une tâche qui change d'étape, un prix de revient changé : le « oui » demande une preuve récente ; un événement pour soi n'en demande pas", async () => {
     const { jeton, titulaire } = await inscrire("plancher-odoo-envois@exemple.fr");
     expect((await appel("/applications/cle", jeton, { application: "odoo", cle: ODOO })).statut).toBe(201);
     const auPlancher: [string, Json][] = [
       ["odoo_create_record", { model: "calendar.event", values: '{"name": "Réunion", "partner_ids": [[6, 0, [7]]]}' }],
       ["odoo_update_records", { model: "project.task", ids: [3], values: '{"stage_id": 4}' }],
+      ["odoo_update_records", { model: "product.template", ids: [5], values: '{"standard_price": 0.01}' }],
     ];
     const libres: [string, Json][] = [["odoo_create_record", { model: "calendar.event", values: '{"name": "Pour soi", "start": "2026-12-15 09:00:00"}' }]];
     const ids: number[] = [];
@@ -432,9 +440,9 @@ describe("Odoo : le plancher lu dans les arguments", () => {
       ids.push(a.aValider as number);
     }
     const n = auPlancher.length;
-    expect(await dans(titulaire, async (m) => [...auPlancher, ...libres].map(([action, args]) => auPlancherModele(m, modele(action), args)))).toEqual([true, true, false]);
+    expect(await dans(titulaire, async (m) => [...auPlancher, ...libres].map(([action, args]) => auPlancherModele(m, modele(action), args)))).toEqual([...auPlancher.map(() => true), false]);
     const cartes = (await appel("/a-valider", jeton)).corps as Json[];
-    expect(ids.map((id) => cartes.find((c) => c.id === id)?.plancher)).toEqual([true, true, false]);
+    expect(ids.map((id) => cartes.find((c) => c.id === id)?.plancher)).toEqual([...auPlancher.map(() => true), false]);
     const sans = await signer(env.CLE_SESSION, titulaire, "europe");
     for (const [i, id] of ids.slice(0, n).entries()) {
       const r = await appel(`/a-valider/${id}`, sans, { decision: "oui" });

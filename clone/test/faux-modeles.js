@@ -2496,6 +2496,17 @@ const CHAMPS_ODOO = {
     name: { type: "char" },
     stage_id: { type: "many2one", relation: "helpdesk.stage" },
   },
+  "product.template": {
+    name: { type: "char" },
+    standard_price: { type: "float" },
+    list_price: { type: "float" },
+    categ_id: { type: "many2one", relation: "product.category" },
+    product_variant_ids: { type: "one2many", relation: "product.product" },
+  },
+  "product.product": {
+    name: { type: "char" },
+    standard_price: { type: "float" },
+  },
   "res.partner.bank": {
     acc_number: { type: "char" },
     partner_id: { type: "many2one", relation: "res.partner" },
