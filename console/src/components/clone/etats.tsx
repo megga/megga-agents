@@ -110,7 +110,9 @@ export function SessionExpiree() {
     window.fetch = async (...a: Parameters<typeof fetch>) => {
       const r = await avant(...a);
       const cible = a[0] instanceof Request ? a[0].url : String(a[0]);
-      if (r.status === 401 && /^(https?:\/\/[^/]+)?\/api\/clone\//.test(cible)) setExpiree(true);
+      // Pendant l'effacement vers « À bientôt » (components/clone/a-bientot.ts), la session est fermée exprès : rien à dire.
+      const partant = document.documentElement.classList.contains("logiciel-sortie");
+      if (r.status === 401 && !partant && /^(https?:\/\/[^/]+)?\/api\/clone\//.test(cible)) setExpiree(true);
       return r;
     };
     // La fenêtre de la preuve, qui parle aussi à Better Auth (hors de /api/clone/), dit la session fermée : elle est dite ici,

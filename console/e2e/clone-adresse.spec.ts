@@ -98,6 +98,10 @@ test("changer de courriel : deux codes, la confirmation, puis la connexion avec 
   await page.getByRole("link", { name: "Réglages" }).click();
   await page.getByRole("dialog", { name: "Réglages" }).getByRole("button", { name: "Se déconnecter" }).click();
   await confirmer(page, "Se déconnecter");
+  // « À bientôt » (la toile), puis « Se reconnecter » mène à la connexion.
+  await expect(page).toHaveURL(/\/clone\/a-bientot$/);
+  await expect(page.getByRole("heading", { level: 1, name: /^À bientôt, / })).toBeVisible();
+  await page.getByRole("link", { name: "Se reconnecter" }).click();
   await expect(page).toHaveURL(/\/connexion$/);
   expect(await connexion(page, AVANT, MOT_DE_PASSE)).toBe(401);
   await expect(page.getByRole("main").getByRole("alert")).toBeVisible();

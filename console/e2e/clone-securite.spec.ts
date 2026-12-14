@@ -71,6 +71,10 @@ async function seDeconnecter(page: Page) {
   await page.getByRole("link", { name: "Réglages" }).click();
   await page.getByRole("dialog", { name: "Réglages" }).getByRole("button", { name: "Se déconnecter" }).click();
   await confirmer(page, "Se déconnecter");
+  // « À bientôt » (la toile), puis « Se reconnecter » mène à la connexion.
+  await expect(page).toHaveURL(/\/clone\/a-bientot$/);
+  await expect(page.getByRole("heading", { level: 1, name: /^À bientôt, / })).toBeVisible();
+  await page.getByRole("link", { name: "Se reconnecter" }).click();
   await expect(page).toHaveURL(/\/connexion$/);
 }
 

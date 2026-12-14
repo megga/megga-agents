@@ -8,6 +8,7 @@ import { oublierPremiersPas, type Profil } from "@/lib/clone-premiers-pas";
 import { PREMIER, specialiteDe } from "@/lib/clone-agents";
 import { cleRecentes, oublierRecentes } from "@/lib/clone-recherche";
 import { TC } from "@/lib/textes-clone";
+import { retenirPrenom } from "./a-bientot";
 import { FournirAgents, useAgents, VisageAgent } from "./agents";
 import { enteteCompte, retenirCompteOnglet } from "./compte-onglet";
 import { FicheAgent } from "./fiche-agent";
@@ -169,6 +170,8 @@ export function Coquille({
   children: React.ReactNode;
 }) {
   const chemin = usePathname();
+  // Le prénom de « À bientôt », l'écran qui suit la déconnexion ou la suppression du compte.
+  useEffect(() => retenirPrenom(prenom), [prenom]);
   // Un autre compte connecté avant sur ce navigateur : rien de ses réponses d'onboarding ne reste (lot 6), même si celui-ci
   // n'ouvre jamais l'onboarding.
   useEffect(() => {
