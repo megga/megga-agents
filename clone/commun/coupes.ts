@@ -28,6 +28,7 @@
 // les autres. Les textes lus d'un tel objet comptent aussi chaque colonne avec sa valeur (« Mot de passe : tournesol »), comme
 // le modèle les lit : textesLus les tire de l'arbre de la coupe, jamais de l'identité d'un objet.
 
+import { empreinte } from "./empreinte";
 import { APPLICATIONS, parCle } from "./tables-applications";
 
 /** Une erreur dans une coupe : le clone et le relais ne démarrent pas, jamais en silence. */
@@ -145,6 +146,25 @@ export const TEXTES_NOTION = Object.freeze([
  */
 export const COUPES_REPONSE: Readonly<Record<string, CoupeReponseDef>> = parCle(APPLICATIONS, "coupes", (d, application) => ({ application, ...d }));
 export type CoupeReponse = string;
+
+/** Les empreintes déjà calculées : la table est figée au chargement, chaque définition n'est hachée qu'une fois. */
+const EMPREINTES_COUPES = new Map<string, Promise<string>>();
+
+/**
+ * L'empreinte d'une coupe (plan 29, lot S2d, commun/empreinte.ts) : celle de sa définition entière (application, outil,
+ * chemins, plafond, exiges, cle) ; undefined si la table n'a pas de coupe de ce nom (une clé propre, jamais une du prototype).
+ * L'instance l'envoie avec la coupe qu'elle demande ; le relais la compare à la sienne avant tout appel.
+ */
+export function empreinteCoupe(nom: string): Promise<string | undefined> {
+  if (typeof nom !== "string" || !Object.hasOwn(COUPES_REPONSE, nom)) return Promise.resolve(undefined);
+  let e = EMPREINTES_COUPES.get(nom);
+  if (!e) {
+    EMPREINTES_COUPES.set(nom, (e = empreinte(COUPES_REPONSE[nom])));
+    // Un calcul en échec ne reste pas en cache : le suivant le refait.
+    e.catch(() => EMPREINTES_COUPES.delete(nom));
+  }
+  return e;
+}
 
 /**
  * La coupe de ce nom, si elle vise exactement cet outil, sur la voie du fournisseur de connexions : une clé propre de la table,

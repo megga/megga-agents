@@ -291,7 +291,7 @@ describe("la coupe sur la voie à clé : le relais et l'instance", () => {
     const e = await dans(titulaire, async (m) => {
       const v = m as unknown as VraiMagasin;
       // Un relais d'avant N1 : il ignore la coupe demandée.
-      const ancien = { ...v.env, RELAIS: new Proxy(v.env.RELAIS, { get: (t, k) => (k === "appelerApplication" ? (d: Json) => t.appelerApplication({ ...d, coupeReponse: undefined } as never) : Reflect.get(t, k)) }) };
+      const ancien = { ...v.env, RELAIS: new Proxy(v.env.RELAIS, { get: (t, k) => (k === "appelerApplication" ? (d: Json) => t.appelerApplication({ ...d, coupeReponse: undefined, empreinteCoupe: undefined } as never) : Reflect.get(t, k)) }) };
       const vm = new Proxy(v, { get: (t, k) => (k === "env" ? ancien : Reflect.get(t, k)) });
       return appeler(vm, nom, { status: "sent" }, undefined, "brevo_campagnes").then(() => "", (x: Error) => x.message);
     });
