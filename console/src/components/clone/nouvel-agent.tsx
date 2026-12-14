@@ -6,15 +6,17 @@ import { MASCOTTES, type Mascotte } from "@/lib/clone-premiers-pas";
 import { couleurCategorie, lignesSpecialite, type LigneSpecialite, type Specialiste, specialiste, specialisteExact } from "@/lib/clone-specialistes";
 import { TC } from "@/lib/textes-clone";
 import { useAgents } from "./agents";
+import { IconeClone } from "./icones";
 import { ICONES_SPECIALISTES } from "./icones-specialistes";
 import { useProfilClone, visageMascotte } from "./mascotte";
-import { BOUTON, BOUTON2_FEN } from "./styles";
+import { BOUTON, BOUTON2 } from "./styles";
 
-// « Nouvel agent » (toile « Logiciel du clone », Nouveau ; décisions de Julien du 03.12.2026) : le « + » de la barre ouvre une
-// seule fenêtre où l'agent prend forme : son visage en tête, son prénom, sa spécialité (le catalogue des spécialistes, ou ses
-// mots, « Autre »), son image (une mascotte, ou une photo de votre galerie recadrée dans le visage). « Générer » viendra plus
-// tard : l'onglet est masqué. Créer ferme la fenêtre ; l'agent arrive dans la barre et sa fiche s'ouvre. Sur un téléphone,
-// plein écran. Chargée seulement quand on l'ouvre (le catalogue et ses icônes avec elle).
+// « Nouvel agent » (toile « Logiciel du clone », Nouveau ; décisions de Julien du 03.12.2026 et du 13.12.2026) : le « + » de la
+// barre ouvre une seule fenêtre où l'agent prend forme : son visage en tête, son prénom, sa spécialité (le catalogue des
+// spécialistes, ou ses mots, « Autre »), son image (une mascotte, ou une photo de votre galerie recadrée dans le visage).
+// « Générer » attend sa route : l'onglet n'est pas là. Créer ferme la fenêtre ; l'agent arrive dans la barre et sa fiche
+// s'ouvre (la toile ouvre sa conversation, qui n'existe pas encore par agent). Sur un téléphone, plein écran. Chargée
+// seulement quand on l'ouvre (le catalogue et ses icônes avec elle). Les icônes sont celles de la toile, Font Awesome 6 Solid.
 
 const A = TC.agents;
 /** Le côté du visage, en tête de la fenêtre. */
@@ -109,11 +111,7 @@ function Pastille({ s }: { s: Specialiste | null }) {
   if (!s)
     return (
       <span className="nv-pastille libre" aria-hidden>
-        <svg width="16" height="16" viewBox="0 0 24 24">
-          <g transform="translate(3 3)">
-            <path d="M7.309.067l5.4,4.36a.31.31,0,0,1,.051.429l-6.4,8.335a2.1,2.1,0,0,1-1.63.817l-3.492.043a.4.4,0,0,1-.392-.312L.052,10.289a2.137,2.137,0,0,1,.4-1.8L6.883.118A.3.3,0,0,1,7.309.067" transform="translate(0 3.837)" fill="currentColor" />
-          </g>
-        </svg>
+        <IconeClone nom="crayon" className="size-4" />
       </span>
     );
   const ico = ICONES_SPECIALISTES[s.icone];
@@ -124,12 +122,6 @@ function Pastille({ s }: { s: Specialiste | null }) {
     </span>
   );
 }
-
-const CROIX = (taille: number, epais: number) => (
-  <svg width={taille} height={taille} viewBox="0 0 24 24" aria-hidden>
-    <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" strokeWidth={epais} strokeLinecap="round" />
-  </svg>
-);
 
 export default function NouvelAgent() {
   const { agents, fermerCreation, creer, ouvrirFiche, creationSpecialite } = useAgents();
@@ -345,7 +337,7 @@ export default function NouvelAgent() {
           aria-label={A.nouvelAgent}
         >
           <button className="nv-x" type="button" aria-label={A.fermer} onClick={() => fermer(true)}>
-            {CROIX(22, 1.6)}
+            <IconeClone nom="retirer" className="size-[22px]" />
           </button>
           <div className="nv-corps">
             {image === "photo" && ph && g ? (
@@ -413,7 +405,7 @@ export default function NouvelAgent() {
                       setTimeout(() => champSpec.current?.focus({ preventScroll: true }), 0);
                     }}
                   >
-                    {CROIX(14, 1.8)}
+                    <IconeClone nom="retirer" className="size-3.5" />
                   </button>
                 </div>
               ) : (
@@ -569,13 +561,7 @@ export default function NouvelAgent() {
                   }}
                 >
                   <button className="nv-choisir" type="button" onClick={() => champFichier.current?.click()}>
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-                      <g transform="translate(2 2)">
-                        <path d="M14.333,20H5.666C2.277,20,0,17.623,0,14.084V5.917C0,2.378,2.277,0,5.666,0h8.668C17.723,0,20,2.378,20,5.917v8.168C20,17.623,17.723,20,14.333,20" opacity="0.4" />
-                        <path d="M2.515,13.567a4.184,4.184,0,0,1-2.177-.558.736.736,0,0,1-.165-1.1c.47-.57.934-1.142,1.4-1.719.892-1.1,1.492-1.424,2.161-1.143a5.581,5.581,0,0,1,.823.475,2.807,2.807,0,0,0,3.149.436A5.617,5.617,0,0,0,9.664,7.8c.194-.311.378-.621.592-.9a1.585,1.585,0,0,1,2.111-.5,3.948,3.948,0,0,1,1.183.817l3.115,2.854a.68.68,0,0,1,.181.311,3.869,3.869,0,0,1-1.2,3.162,5.2,5.2,0,0,1-3.62,1.5" transform="translate(1.807 5.016)" />
-                        <path d="M3.906,2a1.953,1.953,0,1,1-1.953-2A1.976,1.976,0,0,1,3.906,2Z" transform="translate(4.064 4.231)" />
-                      </g>
-                    </svg>
+                    <IconeClone nom="image" className="size-5" />
                     {A.choisirPhoto}
                   </button>
                 </div>
@@ -643,7 +629,7 @@ export default function NouvelAgent() {
             </p>
           </div>
           <div className="nv-pied">
-            <button className={BOUTON2_FEN} type="button" onClick={() => fermer(true)}>
+            <button className={BOUTON2} type="button" onClick={() => fermer(true)}>
               {TC.annuler}
             </button>
             <button className={`${BOUTON} disabled:bg-c-champ-5 disabled:text-c-texte-3 disabled:opacity-100`} type="button" disabled={!pret} aria-busy={envoi || undefined} onClick={() => void creerAgent()}>
