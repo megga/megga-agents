@@ -16,7 +16,7 @@ reçu 503). Elles n'entrent pas dans le centile (la décision 3 ne nomme que les
 sortie peut se verser dans `docs/base-cloudflare/mesures/`, jamais l'export brut (le dépôt est public).
 
 Il lit aussi l'état de la console, `GET /admin/console/base` enregistré tel quel (`console "$CONSOLE/admin/console/base" >
-etat.json`) : le cumul du relevé des confirmations (`sli.confirmations.cumul`, que la veille de l'objet tient, le journal
+etat-console.json`) : le cumul du relevé des confirmations (`sli.confirmations.cumul`, que la veille de l'objet tient, le journal
 des conteneurs n'arrivant pas chez Cloudflare). Son 95e centile est lu à la borne haute de son seau (une borne tombe juste
 sur 1000 ms) : la conclusion au seuil est la même qu'avec chaque mesure.
 

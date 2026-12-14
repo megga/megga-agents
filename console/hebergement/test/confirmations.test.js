@@ -164,6 +164,9 @@ test("une confirmation ratée lève une alerte à chaque hausse du compte du jou
   assert.equal(a.length, 1, "une hausse, une alerte, pas une de plus à la veille suivante");
   assert.equal(a[0].fois ?? 1, 1);
   assert.match(a[0].message, /^2 confirmation\(s\) ratée\(s\) le \d{4}-\d{2}-\d{2} \(2 de plus\)$/);
+  // Un démarrage réussi de la console (resoudreAlertes) ne la lève pas : seule une personne l'acquitte.
+  await o.resoudreAlertes();
+  assert.equal((await alertes()).filter((x) => !x.resolue).length, 1, "toujours en cours après un démarrage réussi");
   ratees = 3;
   await o.veiller(MIDI + 720_000);
   a = await alertes();
@@ -191,6 +194,7 @@ test("un arrêt doux (le gel) : les confirmations relevées juste avant SIGTERM,
   assert.ok(journal.signaux.length >= 1, "la console s'est arrêtée");
   assert.equal(journal.santes, santes + 1, "un relevé, avant SIGTERM");
   assert.equal((await o.ctx.storage.get("base_confirmations"))[j].instances.avant.n, 2, "la confirmation d'après la veille n'est pas perdue");
+  assert.equal((await o.base()).sli.confirmations.cumul.n, 2, "GET …/base la montre pendant le gel, sans attendre une veille");
 });
 
 test("un redémarrage : les confirmations relevées dans l'arrêt doux, l'écart relevé une seule fois pour la veille", async () => {

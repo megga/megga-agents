@@ -500,8 +500,8 @@ export class ConsoleConteneur extends Conteneur {
 
   /**
    * Le dernier relevé des confirmations, juste avant SIGTERM : le compte vit dans le processus de la console, et les
-   * requêtes en cours viennent de finir. Tout arrêt doux passe ici (le gel, une restauration, un retour arrière, un
-   * redémarrage). Seulement le service normal de l'option B ; le temps qu'il prend est borné par SANTE_MS.
+   * requêtes en cours viennent de finir. Tout arrêt doux dont la console a répondu à /interne/vider passe ici (le gel, une
+   * restauration, un retour arrière, un redémarrage) ; un vidage en échec saute ce relevé. Seulement le service normal de l'option B ; le temps qu'il prend est borné par SANTE_MS.
    */
   async releverAvantArret() {
     const r = this.recopie();
@@ -700,9 +700,15 @@ export class ConsoleConteneur extends Conteneur {
     return { lien: d.lien };
   }
 
-  /** L'état de la base, et l'heure de la prochaine alarme : la veille est-elle posée ? */
+  /**
+   * L'état de la base, et l'heure de la prochaine alarme : la veille est-elle posée ? Les confirmations se relisent au
+   * cumul gardé, pas à la photo de la dernière veille : le relevé d'avant un arrêt doux s'y voit aussi pendant un gel.
+   */
   async base() {
-    return { ...(await super.base()), alarme: (await this.ctx.storage.getAlarm()) ?? null };
+    const etat = await super.base();
+    const garde = await this.ctx.storage.get("base_confirmations");
+    if (garde) etat.sli = { ...(etat.sli ?? {}), confirmations: resumerConfirmations(garde) };
+    return { ...etat, alarme: (await this.ctx.storage.getAlarm()) ?? null };
   }
 }
 emprunterOutilsDeLaBase(ConsoleConteneur);
