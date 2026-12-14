@@ -1745,7 +1745,8 @@ def outils(s: Services) -> list:
 
     def noter_dicte(personne: str, rc: RunContext) -> None:
         try:
-            acces_mod.noter_dicte(s, personne, tour(rc))
+            # Le run d'Agno, pas le tour du noyau (tour_de) : le masquage retrouve le run rangé par son run_id (acces.py).
+            acces_mod.noter_dicte(s, personne, str(getattr(rc, "run_id", "") or ""))
         except Exception as e:
             logging.getLogger("megga").error("dictée d'un mot de passe non notée : %s", type(e).__name__)
 
