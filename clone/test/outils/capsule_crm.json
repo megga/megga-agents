@@ -1,0 +1,90 @@
+{
+  "application": "capsule_crm",
+  "version": "20261113_00",
+  "outils": [
+    {
+      "slug": "CAPSULE_CRM_SEARCH_PARTIES",
+      "name": "Search Parties",
+      "description": "Tool to search for parties (contacts/organisations) in Capsule CRM by query string. Use when you need to find specific parties by searching their names, contact info, or tags.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "perPage": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "q"
+        ]
+      },
+      "tags": [
+        "important",
+        "readOnlyHint",
+        "search"
+      ]
+    },
+    {
+      "slug": "CAPSULE_CRM_CREATE_PARTY",
+      "name": "Create Capsule CRM Party",
+      "description": "Tool to create a Party in Capsule CRM. Use when you have collected a person's or organisation's details and need to add a new record.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "lastName": {
+            "type": "string"
+          },
+          "firstName": {
+            "type": "string"
+          },
+          "emailAddresses": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "tags": [
+        "parties",
+        "important",
+        "openWorldHint",
+        "idempotentHint",
+        "createHint"
+      ]
+    },
+    {
+      "slug": "CAPSULE_CRM_CREATE_TASK",
+      "name": "Create Task",
+      "description": "Tool to create a new task in Capsule CRM. Use when you need to add a task with a description and due date, optionally linking it to parties, opportunities, or projects.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "dueOn": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "dueOn"
+        ]
+      },
+      "tags": [
+        "important",
+        "tasks",
+        "createHint"
+      ]
+    }
+  ]
+}

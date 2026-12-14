@@ -1,0 +1,81 @@
+{
+  "application": "dynamics365",
+  "version": "20261210_00",
+  "outils": [
+    {
+      "slug": "DYNAMICS365_DYNAMICSCRM_CREATE_CONTACT",
+      "name": "Create Contact",
+      "description": "Creates a new contact entity record in Dynamics CRM using the Web API.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "lastname": {
+            "type": "string"
+          },
+          "firstname": {
+            "type": "string"
+          },
+          "emailaddress1": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "openWorldHint",
+        "createHint"
+      ]
+    },
+    {
+      "slug": "DYNAMICS365_CREATE_TASK",
+      "name": "Create Task",
+      "description": "Create a Dataverse task activity and return its selected representation.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "scheduled_end": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject"
+        ]
+      },
+      "tags": [
+        "openWorldHint",
+        "createHint"
+      ]
+    },
+    {
+      "slug": "DYNAMICS365_QUERY_OPPORTUNITIES",
+      "name": "Query opportunities",
+      "description": "Return one bounded page of opportunities; pass next_link back to fetch the next page.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "top": {
+            "type": "integer"
+          },
+          "filter": {
+            "type": "string"
+          },
+          "select": {
+            "type": "string"
+          },
+          "orderby": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "readOnlyHint",
+        "openWorldHint"
+      ]
+    }
+  ]
+}

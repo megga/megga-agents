@@ -104,7 +104,16 @@ function ancien(nom: string): Json {
   const x = (GELES as unknown as { nom: string; specialistes: string[]; workflow: Json }[]).find((y) => y.nom === nom);
   expect(x, nom).toBeDefined();
   expect(x!.specialistes, nom).toEqual(partage(nom).specialistes);
-  return structuredClone({ ...x!.workflow, id: copie(nom), metadata: { specialiste: x!.specialistes[0], ...x!.workflow.metadata } });
+  const g: Json = structuredClone({ ...x!.workflow, id: copie(nom), metadata: { specialiste: x!.specialistes[0], ...x!.workflow.metadata } });
+  // Depuis le lot A2 du plan 29, la lecture des factures en retard a une entrée (l'organisation de Zoho Books, facultative) :
+  // une correspondance vide n'est plus permise devant elle. L'ancien graphe la prend comme le nouveau, dans son entrée et dans
+  // sa correspondance (test/workflows-a2.test.ts) ; ni le nombre ni le rang des étapes ne changent.
+  if (nom === "relancer-impaye") {
+    const nouveau = partage(nom).workflow as Json;
+    g.inputSchema.properties.organisation = nouveau.inputSchema.properties.organisation;
+    (g.graph as Json[]).find((e) => e.id === "retard-prepare")!.mapConfig = (nouveau.graph as Json[]).find((e) => e.id === "retard-prepare")!.mapConfig;
+  }
+  return g;
 }
 /** Lancer sous le graphe d'avant (vérifié par le chargeur), puis remettre le nouveau avant toute reprise. */
 async function sousLAncien<T>(nom: string, f: () => Promise<T>): Promise<T> {

@@ -53,6 +53,14 @@ import monday from "../../atelier/gabarits/catalogue/_applications/monday.json";
 import microsoft_planner from "../../atelier/gabarits/catalogue/_applications/microsoft_planner.json";
 import confluence from "../../atelier/gabarits/catalogue/_applications/confluence.json";
 import coda from "../../atelier/gabarits/catalogue/_applications/coda.json";
+import salesforce from "../../atelier/gabarits/catalogue/_applications/salesforce.json";
+import zoho from "../../atelier/gabarits/catalogue/_applications/zoho.json";
+import attio from "../../atelier/gabarits/catalogue/_applications/attio.json";
+import capsule_crm from "../../atelier/gabarits/catalogue/_applications/capsule_crm.json";
+import dynamics365 from "../../atelier/gabarits/catalogue/_applications/dynamics365.json";
+import freeagent from "../../atelier/gabarits/catalogue/_applications/freeagent.json";
+import zoho_books from "../../atelier/gabarits/catalogue/_applications/zoho_books.json";
+import zoho_invoice from "../../atelier/gabarits/catalogue/_applications/zoho_invoice.json";
 import type { DeclarationForme } from "./formes";
 
 /** Chaque fichier livré, par son nom (sans « .json »), dans l'ordre des tables (plus haut). */
@@ -97,6 +105,16 @@ export const FICHIERS_APPLICATIONS: readonly (readonly [string, unknown])[] = Ob
   // Le lot A1, les documents : Confluence sur la voie du fournisseur de connexions, Coda par sa clé.
   ["confluence", confluence],
   ["coda", coda],
+  // Le lot A2 du plan 29 : le CRM, sur la voie du fournisseur de connexions.
+  ["salesforce", salesforce],
+  ["zoho", zoho],
+  ["attio", attio],
+  ["capsule_crm", capsule_crm],
+  ["dynamics365", dynamics365],
+  // Le lot A2, la comptabilité et la facturation, sur la même voie.
+  ["freeagent", freeagent],
+  ["zoho_books", zoho_books],
+  ["zoho_invoice", zoho_invoice],
 ] as const);
 
 export const VERSION_APPLICATIONS = 1;

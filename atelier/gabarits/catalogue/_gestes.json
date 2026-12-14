@@ -15,7 +15,23 @@
         "hubspot": { "outil": "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "version": "20261116_01", "champs": { "courriel": "query" } },
         "pipedrive": { "outil": "search_persons", "champs": { "courriel": "email" } },
         "close": { "outil": "search_contacts", "champs": { "courriel": "text" }, "constantes": { "limit": 5, "exactPhrase": true }, "coupe": "close_contacts" },
-        "folk": { "outil": "search_people", "champs": { "courriel": "email" }, "constantes": { "limit": 5 }, "coupe": "folk_personnes" }
+        "folk": { "outil": "search_people", "champs": { "courriel": "email" }, "constantes": { "limit": 5 }, "coupe": "folk_personnes" },
+        "salesforce": {
+          "outil": "SALESFORCE_SEARCH_CONTACTS",
+          "version": "20261211_00",
+          "champs": { "courriel": "email" },
+          "constantes": { "limit": 5, "fields": "Name,FirstName,LastName,Email,Title,Department,Account.Name,CreatedDate,LastModifiedDate" },
+          "coupe": "salesforce_contacts"
+        },
+        "zoho": {
+          "outil": "ZOHO_SEARCH_CONTACTS",
+          "version": "20261214_00",
+          "champs": { "courriel": "email" },
+          "constantes": { "per_page": 5, "fields": "Full_Name,First_Name,Last_Name,Email,Title,Department,Account_Name,Created_Time,Modified_Time" },
+          "coupe": "zoho_contacts"
+        },
+        "attio": { "outil": "ATTIO_PEOPLE_LIST_PERSONS", "version": "20261211_00", "champs": { "courriel": "filter.email_addresses" }, "constantes": { "limit": 5 }, "coupe": "attio_personnes" },
+        "capsule_crm": { "outil": "CAPSULE_CRM_SEARCH_PARTIES", "version": "20261113_00", "champs": { "courriel": "q" }, "constantes": { "perPage": 5 }, "coupe": "capsule_parties" }
       }
     },
     "crm__creer_contact": {
@@ -39,7 +55,20 @@
         },
         "pipedrive": { "outil": "create_person", "champs": { "courriel": "email", "prenom": "first_name", "nom": "last_name" } },
         "close": { "outil": "create_contact_ai", "champs": { "courriel": "email", "nom_complet": "name" } },
-        "folk": { "outil": "create_person_ai", "champs": { "courriel": "emails.0", "prenom": "firstName", "nom": "lastName" } }
+        "folk": { "outil": "create_person_ai", "champs": { "courriel": "emails.0", "prenom": "firstName", "nom": "lastName" } },
+        "salesforce": { "outil": "SALESFORCE_CREATE_CONTACT", "version": "20261211_00", "champs": { "courriel": "email", "prenom": "first_name", "nom": "last_name" } },
+        "zoho": { "outil": "ZOHO_CREATE_CONTACT", "version": "20261214_00", "champs": { "courriel": "email", "prenom": "first_name", "nom": "last_name" } },
+        "capsule_crm": {
+          "outil": "CAPSULE_CRM_CREATE_PARTY",
+          "version": "20261113_00",
+          "champs": { "courriel": "emailAddresses.0.address", "prenom": "firstName", "nom": "lastName" },
+          "constantes": { "type": "person" }
+        },
+        "dynamics365": {
+          "outil": "DYNAMICS365_DYNAMICSCRM_CREATE_CONTACT",
+          "version": "20261210_00",
+          "champs": { "courriel": "emailaddress1", "prenom": "firstname", "nom": "lastname" }
+        }
       }
     },
     "crm__creer_tache": {
@@ -61,6 +90,19 @@
           "outil": "create_activity",
           "champs": { "sujet": "subject", "corps": "note", "echeance": "due_date" },
           "libres": ["subject", "note"]
+        },
+        "attio": { "outil": "ATTIO_CREATE_TASK", "version": "20261211_00", "champs": { "sujet": "content", "echeance": "deadline_at" }, "libres": ["content"] },
+        "capsule_crm": {
+          "outil": "CAPSULE_CRM_CREATE_TASK",
+          "version": "20261113_00",
+          "champs": { "sujet": "description", "corps": "detail", "echeance": "dueOn" },
+          "libres": ["description", "detail"]
+        },
+        "dynamics365": {
+          "outil": "DYNAMICS365_CREATE_TASK",
+          "version": "20261210_00",
+          "champs": { "sujet": "subject", "corps": "description", "echeance": "scheduled_end" },
+          "libres": ["subject", "description"]
         }
       }
     },
@@ -158,7 +200,7 @@
     },
     "facturation_paiement__factures_ouvertes": {
       "genre": "lire",
-      "entree": { "type": "object", "properties": {} },
+      "entree": { "type": "object", "properties": { "organisation": { "type": "string" } } },
       "applications": {
         "stripe": {
           "outil": "STRIPE_LIST_INVOICES",
@@ -166,7 +208,15 @@
           "champs": {},
           "constantes": { "status": "open", "limit": 20 }
         },
-        "invoiceninja": { "outil": "list_invoices", "champs": {}, "constantes": { "payment_state": "unpaid", "per_page": 20 }, "coupe": "invoiceninja_factures" }
+        "invoiceninja": { "outil": "list_invoices", "champs": {}, "constantes": { "payment_state": "unpaid", "per_page": 20 }, "coupe": "invoiceninja_factures" },
+        "zoho_invoice": {
+          "outil": "ZOHO_INVOICE_LIST_INVOICES",
+          "version": "20261119_00",
+          "champs": { "organisation": "organization_id" },
+          "constantes": { "status": "unpaid", "per_page": 20 },
+          "organisations_zoho": ["organization_id"],
+          "coupe": "zoho_invoice_factures"
+        }
       }
     },
     "comptabilite__compte_resultat": {
@@ -192,7 +242,35 @@
           "constantes": { "limit": 20, "properties.0": "dealname", "properties.1": "amount", "properties.2": "dealstage", "properties.3": "closedate", "properties.4": "pipeline", "properties.5": "hs_lastmodifieddate" }
         },
         "pipedrive": { "outil": "list_deals", "champs": {} },
-        "close": { "outil": "list_opportunities", "champs": {}, "constantes": { "statusType": "active", "limit": 20 }, "coupe": "close_affaires" }
+        "close": { "outil": "list_opportunities", "champs": {}, "constantes": { "statusType": "active", "limit": 20 }, "coupe": "close_affaires" },
+        "salesforce": {
+          "outil": "SALESFORCE_LIST_OPPORTUNITIES",
+          "version": "20261211_00",
+          "champs": {},
+          "constantes": { "query": "SELECT Name, StageName, Amount, CloseDate, Probability, ForecastCategoryName, LastActivityDate, LastModifiedDate, Account.Name FROM Opportunity WHERE IsClosed = false ORDER BY LastModifiedDate DESC LIMIT 20" },
+          "coupe": "salesforce_affaires"
+        },
+        "zoho": {
+          "outil": "ZOHO_LIST_DEALS",
+          "version": "20261214_00",
+          "champs": {},
+          "constantes": { "per_page": 20, "fields": "Deal_Name,Stage,Amount,Closing_Date,Probability,Account_Name,Modified_Time", "sort_by": "Modified_Time", "sort_order": "desc" },
+          "coupe": "zoho_affaires"
+        },
+        "attio": {
+          "outil": "ATTIO_LIST_DEAL_RECORDS",
+          "version": "20261211_00",
+          "champs": {},
+          "constantes": { "limit": 20, "sorts.0.attribute": "created_at", "sorts.0.direction": "desc" },
+          "coupe": "attio_affaires"
+        },
+        "dynamics365": {
+          "outil": "DYNAMICS365_QUERY_OPPORTUNITIES",
+          "version": "20261210_00",
+          "champs": {},
+          "constantes": { "top": 20, "filter": "statecode eq 0", "select": "name,estimatedvalue,estimatedclosedate,closeprobability,stepname,modifiedon", "orderby": "modifiedon desc" },
+          "coupe": "dynamics_affaires"
+        }
       }
     },
     "support_client__demandes_semaine": {
@@ -241,7 +319,7 @@
     },
     "comptabilite__factures_en_retard": {
       "genre": "lire",
-      "entree": { "type": "object", "properties": {} },
+      "entree": { "type": "object", "properties": { "organisation": { "type": "string" } } },
       "applications": {
         "quickbooks": {
           "outil": "QUICKBOOKS_QUERY_INVOICES",
@@ -255,6 +333,15 @@
           "constantes": { "move_types.0": "out_invoice", "state": "posted", "payment_states.0": "not_paid", "payment_states.1": "partial", "limit": 20 },
           "dates": { "due_date_to": "hier" },
           "coupe": "odoo_factures"
+        },
+        "freeagent": { "outil": "FREEAGENT_LIST_INVOICES", "version": "20261123_00", "champs": {}, "constantes": { "view": "overdue", "per_page": 20 }, "coupe": "freeagent_factures" },
+        "zoho_books": {
+          "outil": "ZOHO_BOOKS_LIST_INVOICES",
+          "version": "20261211_00",
+          "champs": { "organisation": "organization_id" },
+          "constantes": { "status": "overdue", "per_page": 20, "sort_column": "due_date", "sort_order": "A" },
+          "organisations_zoho": ["organization_id"],
+          "coupe": "zoho_books_factures"
         }
       }
     },

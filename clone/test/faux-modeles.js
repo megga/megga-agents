@@ -1811,6 +1811,8 @@ const w3Defaut = () => ({
   extraitTickets: "",
   // A1 : la réponse entière d'une lecture de Trello, Jira ou Planner (null : celle de l'essai).
   a1Reponse: null,
+  // A2 : la réponse entière d'une lecture du CRM ou des factures (null : celle de l'essai).
+  a2Reponse: null,
 });
 /** Un texte riche de Notion : ses annotations, son lien éventuel, et son texte brut, seul gardé par la coupe (W10). */
 const texteNotion = (texte, lien = null) => ({
@@ -1858,6 +1860,139 @@ function lignesTable() {
 const SITES_EN_PLUS = { slug: "GOOGLE_SEARCH_CONSOLE_LIST_SITES", name: "List Sites", description: "Lists the sites of the account.", input_parameters: { type: "object", properties: {} }, tags: ["readOnlyHint"] };
 let w3 = w3Defaut();
 const INTERNE = { composio_execution_message: "Executed through the provider." };
+/** L'extraction d'une facture (W6), glissée dans un champ gardé par la coupe, comme la note privée de QuickBooks. */
+const extraitA2 = () => (w3.extraitFactures ? ` EXTRAITURI:${w3.extraitFactures}` : "");
+/** Un identifiant de Zoho de 19 chiffres qui a la forme d'une carte (Luhn, premier chiffre 4) : la coupe doit le retirer. */
+const ZOHO_ID = "4876876000000636001";
+const SF = (type, id) => ({ type, url: `/services/data/v59.0/sobjects/${type}/${id}` });
+const REPONSES_A2 = {
+  SALESFORCE_SEARCH_CONTACTS: (a) => ({
+    totalSize: 1,
+    done: true,
+    records: [
+      {
+        attributes: SF("Contact", "0035g00000AbCdEAAZ"), Id: "0035g00000AbCdEAAZ", Name: "Léa Martin", FirstName: "Léa", LastName: "Martin", Email: a.email ?? "lea@prospect.example", Title: "Directrice",
+        Department: "Achats", AccountId: "0015g00000XyZaBAAV", Account: { attributes: SF("Account", "0015g00000XyZaBAAV"), Name: "Atelier Rive" }, OwnerId: "0055g00000QwErTAAZ",
+        Phone: "+41 22 555 01 01", Description: "Note interne : client difficile.", CreatedDate: "2026-11-02T08:00:00.000+0000", LastModifiedDate: "2026-12-09T10:00:00.000+0000",
+      },
+    ],
+  }),
+  SALESFORCE_LIST_OPPORTUNITIES: () => ({
+    totalSize: 1,
+    done: true,
+    records: [
+      {
+        attributes: SF("Opportunity", "0065g00000LmNoPAAZ"), Id: "0065g00000LmNoPAAZ", Name: "Vitrine Atelier Rive", StageName: "Proposal/Price Quote", Amount: 12000, CloseDate: "2026-12-20",
+        Probability: 75, ForecastCategoryName: "Pipeline", LastActivityDate: "2026-12-08", LastModifiedDate: "2026-12-09T10:00:00.000+0000", AccountId: "0015g00000XyZaBAAV",
+        Account: { attributes: SF("Account", "0015g00000XyZaBAAV"), Name: "Atelier Rive" }, OwnerId: "0055g00000QwErTAAZ", Description: "Note interne : marge de 30 %.",
+      },
+    ],
+    nextRecordsUrl: "/services/data/v59.0/query/01gD0000002HU6KIAW-2000",
+  }),
+  ZOHO_SEARCH_CONTACTS: (a) => ({
+    data: [
+      {
+        id: ZOHO_ID, Full_Name: "Léa Martin", First_Name: "Léa", Last_Name: "Martin", Email: a.email ?? "lea@prospect.example", Title: "Directrice", Department: "Achats",
+        Account_Name: { id: "4876876000000636011", name: "Atelier Rive" }, Owner: { id: "4876876000000225013", name: "Camille", email: "camille@exemple.fr" },
+        Created_Time: "2026-11-02T09:00:00+01:00", Modified_Time: "2026-12-09T11:00:00+01:00", $approval_state: "approved",
+      },
+    ],
+    info: { per_page: 5, count: 1, page: 1, more_records: false },
+  }),
+  ZOHO_LIST_DEALS: () => ({
+    data: [
+      {
+        id: ZOHO_ID, Deal_Name: "Vitrine Atelier Rive", Stage: "Negotiation/Review", Amount: 12000, Closing_Date: "2026-12-20", Probability: 75,
+        Account_Name: { id: "4876876000000636011", name: "Atelier Rive" }, Owner: { id: "4876876000000225013", name: "Camille", email: "camille@exemple.fr" }, Modified_Time: "2026-12-09T11:00:00+01:00",
+      },
+    ],
+    info: { per_page: 20, count: 1, page: 1, more_records: false, sort_by: "Modified_Time", sort_order: "desc", next_page_token: "c8582e7f4b3a9d1e6f0a2b5c8d7e4f1a3b6c9d2e5f8a1b4c7d0e3f6a9b2c5d8e", page_token_expiry: "2026-12-15T10:00:00+01:00" },
+  }),
+  ATTIO_PEOPLE_LIST_PERSONS: (a) => ({
+    data: [
+      {
+        id: { workspace_id: "14beef7a-99f7-4534-a87e-70b564330a4c", object_id: "97052eb9-e65e-443f-a297-f2d9a4a7f795", record_id: "bf071e1f-6035-429d-b874-d83ea64ea13b" },
+        created_at: "2026-11-02T08:00:00.000000000Z", web_url: "https://app.attio.com/atelier/person/bf071e1f-6035-429d-b874-d83ea64ea13b",
+        values: {
+          name: [{ active_from: "2026-11-02T08:00:00.000000000Z", created_by_actor: { type: "workspace-member", id: "50cf242c-7fa3-4cad-87d0-75b1af71c57b" }, first_name: "Léa", last_name: "Martin", full_name: "Léa Martin", attribute_type: "personal-name" }],
+          email_addresses: [{ email_address: a.filter?.email_addresses ?? "lea@prospect.example", email_domain: "prospect.example", attribute_type: "email-address" }],
+          job_title: [{ value: "Directrice", attribute_type: "text" }],
+        },
+      },
+    ],
+  }),
+  ATTIO_LIST_DEAL_RECORDS: () => ({
+    data: [
+      {
+        id: { workspace_id: "14beef7a-99f7-4534-a87e-70b564330a4c", object_id: "38be6b47-6d1a-4e17-8f4e-2b9d1c7a5e30", record_id: "6e1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b" },
+        created_at: "2026-11-20T08:00:00.000000000Z", web_url: "https://app.attio.com/atelier/deals/6e1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b",
+        values: {
+          name: [{ value: "Vitrine Atelier Rive", attribute_type: "text" }],
+          stage: [{ status: { id: { status_id: "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d" }, title: "In Progress" }, attribute_type: "status" }],
+          value: [{ currency_value: 12000, currency_code: "CHF", attribute_type: "currency" }],
+        },
+      },
+    ],
+  }),
+  CAPSULE_CRM_SEARCH_PARTIES: (a) => ({
+    parties: [
+      {
+        id: 182736455, type: "person", firstName: "Léa", lastName: "Martin", jobTitle: "Directrice", pictureURL: "https://capsulecrm.com/theme/default/images/person_avatar_70.png",
+        emailAddresses: [{ id: 289374651, type: "Work", address: a.q ?? "lea@prospect.example" }], phoneNumbers: [{ id: 289374652, type: "Work", number: "+41 22 555 01 01" }],
+        organisation: { id: 182736400, name: "Atelier Rive", pictureURL: "https://capsulecrm.com/theme/default/images/org_avatar_70.png" }, owner: { id: 11223344, username: "camille", name: "Camille" },
+        about: "Note interne : client difficile.", createdAt: "2026-11-02T08:00:00Z", updatedAt: "2026-12-09T10:00:00Z",
+      },
+    ],
+  }),
+  DYNAMICS365_QUERY_OPPORTUNITIES: () => ({
+    value: [
+      {
+        "@odata.etag": 'W/"48213977"', opportunityid: "0c9d8e7f-6a5b-4c3d-2e1f-0a9b8c7d6e5f", name: "Vitrine Atelier Rive", estimatedvalue: 12000, estimatedclosedate: "2026-12-20", closeprobability: 75,
+        stepname: "3-Propose", modifiedon: "2026-12-09T10:00:00Z", _ownerid_value: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      },
+    ],
+    next_link: "https://atelier.crm4.dynamics.com/api/data/v9.2/opportunities?$skiptoken=%3Ccookie%20pagenumber=%222%22%20pagingcookie=%22abc%22%20/%3E",
+  }),
+  FREEAGENT_LIST_INVOICES: () => ({
+    invoices: [
+      {
+        url: "https://api.freeagent.com/v2/invoices/90210", reference: "1042", status: "Overdue", long_status: `Overdue by 14 days${extraitA2()}`, contact: "https://api.freeagent.com/v2/contacts/21185950",
+        contact_name: "Boulangerie Rive", client_contact_name: "Camille Rive", dated_on: "2026-11-01", due_on: "2026-11-30", currency: "CHF", total_value: "900.0", due_value: "450.0", paid_value: "450.0",
+        payment_url: "https://boulangerie.freeagent.com/pay/AbCdEf123", bank_account: "https://api.freeagent.com/v2/bank_accounts/7", comments: "Note interne : client difficile.",
+      },
+      {
+        url: "https://api.freeagent.com/v2/invoices/90211", reference: "2077", status: "Overdue", long_status: "Overdue by 60 days", contact: "https://api.freeagent.com/v2/contacts/21185951",
+        contact_name: "Garage Nordique", dated_on: "2026-09-15", due_on: "2026-10-15", currency: "CHF", total_value: "7311.0", due_value: "7311.0", paid_value: "0.0",
+      },
+    ],
+  }),
+  ZOHO_BOOKS_LIST_INVOICES: () => ({
+    code: 0,
+    message: "success",
+    invoices: [
+      {
+        invoice_id: "460000000026049", invoice_number: "1042", status: `overdue${extraitA2()}`, customer_id: "460000000026041", customer_name: "Boulangerie Rive", date: "2026-11-01", due_date: "2026-11-30",
+        currency_code: "CHF", total: 900, balance: 450, reference_number: "Note interne", created_time: "2026-11-01T08:00:00+0100", last_modified_time: "2026-11-02T08:00:00+0100",
+      },
+      {
+        invoice_id: "460000000038079", invoice_number: "2077", status: "overdue", customer_id: "460000000038071", customer_name: "Garage Nordique", date: "2026-09-15", due_date: "2026-10-15",
+        currency_code: "CHF", total: 7311, balance: 7311, created_time: "2026-09-15T08:00:00+0100", last_modified_time: "2026-09-16T08:00:00+0100",
+      },
+    ],
+    page_context: { page: 1, per_page: 20, has_more_page: false, report_name: "Invoices", sort_column: "due_date", sort_order: "D", applied_filter: "Status.Overdue" },
+  }),
+  ZOHO_INVOICE_LIST_INVOICES: () => ({
+    code: 0,
+    message: "success",
+    invoices: [
+      {
+        invoice_id: "982000000567114", invoice_number: "INV-000042", status: "overdue", customer_id: "982000000567001", customer_name: "Boulangerie Rive", date: "2026-11-01", due_date: "2026-11-30",
+        due_days: "Overdue by 14 days", currency_id: "982000000000190", currency_code: "CHF", total: 900, balance: 450, salesperson_name: "Camille", reference_number: "Note interne",
+      },
+    ],
+    page_context: { page: 1, per_page: 20, has_more_page: false, report_name: "Invoices", sort_column: "created_time", sort_order: "D" },
+  }),
+};
 function reponseW3(outil, args) {
   if (outil === "LINKEDIN_GET_MY_INFO") return { id: w3.personne, localizedFirstName: "Camille", ...INTERNE };
   if (outil === "ZENDESK_GET_TICKET_COMMENTS") return { comments: w3.commentaires.map((c) => ({ ...c, ...INTERNE })), count: w3.commentaires.length, ...INTERNE };
@@ -2012,6 +2147,9 @@ function reponseW3(outil, args) {
       _links: { base: "https://atelier.atlassian.net/wiki", webui: "/spaces/OPS/pages/12345", editui: "/pages/resumedraft.action?draftId=12345", tinyui: "/x/AbCd" },
       ...INTERNE,
     };
+  // A2 : les lectures du CRM et des factures, à la forme des schémas de sortie relevés ; ce que leur coupe retire
+  // (identifiants, liens, adresses d'API, jetons de page, notes internes) y est aussi. `a2Reponse` remplace la réponse entière.
+  if (Object.hasOwn(REPONSES_A2, outil)) return w3.a2Reponse ?? { ...REPONSES_A2[outil](args), ...INTERNE };
   // W6 : les factures en retard de plusieurs clients ; celle de « Boulangerie Rive » porte le numéro 1042.
   if (outil === "QUICKBOOKS_QUERY_INVOICES")
     return {

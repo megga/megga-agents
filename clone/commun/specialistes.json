@@ -12,23 +12,27 @@
       "freshbooks",
       "zoho_books",
       "sage",
-      "odoo"
+      "odoo",
+      "freeagent"
     ],
     "facturation_paiement": [
       "stripe",
       "paypal",
       "square",
       "chargebee",
-      "invoiceninja"
+      "invoiceninja",
+      "zoho_invoice"
     ],
     "crm": [
       "hubspot",
       "salesforce",
       "pipedrive",
-      "zoho_crm",
+      "zoho",
       "attio",
       "close",
-      "folk"
+      "folk",
+      "capsule_crm",
+      "dynamics365"
     ],
     "gestion_projet": [
       "linear",

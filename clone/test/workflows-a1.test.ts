@@ -149,8 +149,8 @@ describe("la table du lot A1 : relue au chargement", () => {
   });
 
   it("chaque application a son fichier, à la fin de la liste importée, et ses outils épinglés à la version de la table", () => {
-    // Confluence et Coda les suivent (test/workflows-a1-documents.test.ts).
-    expect(FICHIERS_APPLICATIONS.slice(-A1.length - 2, -2).map(([n]) => n)).toEqual([...A1]);
+    // Confluence et Coda les suivent (test/workflows-a1-documents.test.ts), puis les huit du lot A2 (test/workflows-a2.test.ts).
+    expect(FICHIERS_APPLICATIONS.slice(-A1.length - 10, -10).map(([n]) => n)).toEqual([...A1]);
     for (const a of A1) {
       const f = outilsDe(a);
       const slugs = [CREER[a].outil, ...(a in LIRE ? [LIRE[a as L].outil] : [])];

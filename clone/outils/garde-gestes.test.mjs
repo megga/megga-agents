@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { CLES_CONNUES, comparer, deprecie, extraireCellules, lireApplications, nomsDesFormes, rendre } from "./garde-gestes.mjs";
+import { CLES_CONNUES, comparer, deprecie, extraireCellules, lireApplications, nomsDesFormes, rendre, URL_API } from "./garde-gestes.mjs";
 
 const V = "20261211_00";
 /** Un outil tel que la liste le rend. */
@@ -77,6 +77,19 @@ test("un champ inconnu de l'outil, par le premier nom de chaque chemin, quelle q
     "champ inconnu de l'outil : date_absente (dates)",
     "champ inconnu de l'outil : auteur (identite)",
   ]);
+});
+
+test("un schéma d'entrée dont une clé nomme le fournisseur, à tout niveau : bloquant ; le même nom dans une valeur ne compte pas", () => {
+  // Le nom pris dans l'adresse de l'API, sans être écrit ici.
+  const nom = new URL(URL_API).hostname.split(".").at(-2);
+  const c = { outil: "APP_X", version: V, champs: { a: "x" } };
+  const nommee = outil("APP_X", ["x"], [], { input_parameters: { type: "object", properties: { x: { type: "string" }, options: { type: "object", properties: { [`${nom}_message`]: { type: "string" } } } } } });
+  const res = comparer(table({ g: geste({ app: c }) }), { app: [nommee] });
+  assert.deepEqual(seul(res).problemes, ["schéma d'entrée avec une clé qui nomme le fournisseur : l'instance n'offre pas l'outil"]);
+  assert.equal(res.bloquants, 1);
+  assert.doesNotMatch(rendre(res), new RegExp(nom, "i"));
+  const saine = outil("APP_X", ["x"], [], { input_parameters: { type: "object", properties: { x: { type: "string", description: `Sent by ${nom}.` } } } });
+  assert.deepEqual(seul(comparer(table({ g: geste({ app: c }) }), { app: [saine] })).problemes, []);
 });
 
 test("un champ requis par l'outil que rien ne pose ; posé par un champ facultatif du geste : une information", () => {

@@ -5,6 +5,18 @@
  },
  "chemins": [
   [
+   "facturation_paiement__factures_ouvertes",
+   "zoho_invoice",
+   "organization_id",
+   "organisations_zoho"
+  ],
+  [
+   "comptabilite__factures_en_retard",
+   "zoho_books",
+   "organization_id",
+   "organisations_zoho"
+  ],
+  [
    "facturation_paiement__repondre_litige",
    "stripe",
    "dispute",
@@ -6892,6 +6904,31 @@
    ],
    32804,
    32807
+  ],
+  "organisations_zoho": [
+   [
+    789,
+    803
+   ],
+   30896,
+   [
+    30901,
+    30905
+   ],
+   30930,
+   [
+    30932,
+    30935
+   ],
+   31044,
+   [
+    31049,
+    31053
+   ],
+   [
+    31199,
+    31200
+   ]
   ],
   "pages_coda": [
    31932,
