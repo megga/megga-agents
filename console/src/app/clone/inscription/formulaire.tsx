@@ -109,7 +109,11 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
   function suite(e: React.FormEvent) {
     e.preventDefault();
     setErreur(null);
-    if (motDePasse.length < 8) return setErreur(TC.erreurMotDePasseCourt);
+    if (motDePasse.length < 8) {
+      // Comme le faisait la bulle du navigateur : le curseur revient dans le champ à reprendre.
+      document.getElementById("mot-de-passe")?.focus();
+      return setErreur(TC.erreurMotDePasseCourt);
+    }
     setEtape("presque");
   }
 
@@ -235,9 +239,9 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
     );
 
   // Le premier temps, aux mesures de la toile (O4-Creation, T-Creation) : le titre au milieu, les étiquettes et les champs de
-  // la connexion (15 px, sans liseré), l'œil du mot de passe, et le bleu de « Continuer » sur ses 36 px. Le mot de passe n'a pas
-  // de longueur minimale du navigateur : sa bulle, dans la langue du navigateur, passait avant la phrase de la toile (O4-Etats),
-  // que `suite` dit.
+  // la connexion (15 px, sans liseré), l'œil du mot de passe, et le bleu de « Continuer » sur ses 36 px. La longueur du mot de
+  // passe n'est plus vérifiée par le navigateur (minLength) : sa bulle, dans la langue du navigateur, passait avant la phrase de
+  // la toile (O4-Etats), que `suite` dit. Un champ vide ou une adresse mal formée gardent la bulle (la toile n'a pas ces états).
   if (etape === "identifiants")
     return (
       <EntreeClone
@@ -248,7 +252,8 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
         bas={
           <>
             {TC.dejaUnCompte}{" "}
-            <a href="/connexion" className={`font-medium text-ink no-underline hover:underline ${CONTOUR}`}>{TC.seConnecter}</a>
+            {/* Comme la toile (.lien) : rien ne change au survol. */}
+            <a href="/connexion" className={`font-medium text-ink no-underline ${CONTOUR}`}>{TC.seConnecter}</a>
           </>
         }
       >
