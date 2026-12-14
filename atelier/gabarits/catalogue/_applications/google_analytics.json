@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "application": "google_analytics",
+  "lectures_declarees": ["GOOGLE_ANALYTICS_RUN_REPORT"]
+}

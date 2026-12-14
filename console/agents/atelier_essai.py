@@ -165,6 +165,18 @@ def conteneur(ident: str, maintenant: float) -> dict:
     return {"demarre": all(p["resolue"] for p in pannes), "alertes": pannes}
 
 
+# Le journal central de la porte (porte/src/journal.js) : quelques gestes sur la base et envois refusés par Meta, en heures
+# avant maintenant : (heures, client, genre, action, resultat, raison, detail).
+JOURNAL_PORTE = (
+    (0.5, "boulangerie-essai", "envois", "envoi_refuse", "refuse", "Re-engagement message",
+     {"code": "131047", "message": "Re-engagement message"}),
+    (3, "garage-essai", "base", "geler", "ok", None, {"raison": "maintenance"}),
+    (3.5, "agence-essai", "base", "geler", "refuse", "Code pas encore à jour.", None),
+    (26, "chalet-essai", "envois", "envoi_refuse", "refuse", "Generic user error", {"code": "135000", "message": "Generic user error"}),
+    (27, "boulangerie-essai", "base", "exporter", "ok", None, {"genre": "quotidien", "octets": 1_200_000}),
+)
+
+
 class PorteEssai:
     """La porte simulée : l'annuaire et ses mises en service (FaussePorte), le suivi des conteneurs (PorteSuivie),
     les clés des logiciels gardées en empreinte (PorteAuxCles)."""
@@ -230,6 +242,21 @@ class PorteEssai:
                             "etat": {"demarre": etat["demarre"], "pannes_en_cours": en_cours}, "jours": par_jour})
         return {"depuis": time.strftime("%Y-%m-%d", time.gmtime(debut - (jours - 1) * JOUR)), "jours": jours, "clients": clients,
                 "suivant": None}
+
+    async def journal(self, params: dict[str, str]) -> dict:
+        """GET /admin/journal (porte/src/journal.js, lireJournal) : les `limite` lignes les plus récentes de la sélection, leur
+        nombre, et le nombre entre chaque paire de bornes (en millisecondes)."""
+        ms = time.time() * 1000
+        lignes = [{"id": i + 1, "quand": int(ms - h * 3_600_000), "client": c, "genre": g, "action": a, "resultat": r, "raison": x,
+                   "qui": None, "detail": d} for i, (h, c, g, a, r, x, d) in enumerate(JOURNAL_PORTE)]
+        dans = lambda cle, v: params.get(cle) is None or v in params[cle].split(",")  # noqa: E731
+        lignes = [l for l in lignes if dans("genres", l["genre"]) and dans("resultats", l["resultat"]) and dans("clients", l["client"])
+                  and dans("perimetre", l["client"]) and l["quand"] >= int(params.get("depuis") or 0)
+                  and l["quand"] < int(params.get("jusqua") or 2**62)]
+        lignes.sort(key=lambda l: (l["quand"], l["id"]), reverse=True)
+        bornes = [int(b) for b in params["bornes"].split(",")] if params.get("bornes") else []
+        return {"total": len(lignes), "lignes": lignes[: int(params.get("limite") or 50)],
+                "tranches": [sum(1 for l in lignes if a <= l["quand"] < b) for a, b in zip(bornes, bornes[1:])]}
 
     async def cles(self, ident, methode="GET", chemin="", corps=None):
         liste = self.gardees.setdefault(ident, [])
@@ -383,6 +410,9 @@ def creer_app() -> FastAPI:
         return await suite(requete)
 
     t = TestClient(app, headers={"authorization": f"Bearer {jeton}"})
+    if os.environ.get("ATELIER_VIDE") == "1":
+        # Un atelier sans aucun client ni tarif, comme MEGGA avant son premier client : chaque écran doit le dire.
+        return app
     if not attendu(t.get("/atelier/clients"))["clients"]:
         peupler(t, porte)
     brancher(t, pilote)

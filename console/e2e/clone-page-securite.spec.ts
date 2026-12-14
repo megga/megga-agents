@@ -98,11 +98,11 @@ test("la page Sécurité : prénom, mot de passe, appareils, clé renommée, cod
   await expect(preuve).toContainText("Confirmez votre identité");
   // Le code part dès l'ouverture (la toile), l'adresse masquée.
   await expect(preuve).toContainText("Code envoyé à");
-  await preuve.getByLabel("Code reçu").fill((await recu((t) => t.includes("confirmer votre identité"))).match(/\d{6}/)![0]);
+  await preuve.getByLabel("Code reçu").fill((await recu((t) => t.includes("Confirmer votre identité"))).match(/\d{6}/)![0]);
   await capture(page, "page-securite-preuve");
   await preuve.getByRole("button", { name: "Valider" }).click();
   await expect(prenom.getByText("Prénom changé.")).toBeVisible();
-  expect(await recu((t) => t.includes("Prénom changé"))).toContain("Si c'est vous, rien à faire.");
+  expect(await recu((t) => t.includes("Prénom changé"))).toContain("Ce n'était pas moi");
 
   // Un second navigateur, connecté.
   const autre = await (await browser.newContext({

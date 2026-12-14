@@ -38,7 +38,14 @@ const CONSOLE = {
   ligne: "trait flex flex-wrap items-center justify-between gap-3 rounded-xl px-3.5 py-2.5",
 };
 
-export function ClesAcces({ cles, facteurs, sansFacteur, parCourriel = false }: { cles: Cle[]; facteurs: Facteurs; sansFacteur?: React.ReactNode; parCourriel?: boolean }) {
+export function ClesAcces({ cles, facteurs, sansFacteur, parCourriel = false, routePreuve }: {
+  cles: Cle[];
+  facteurs: Facteurs;
+  sansFacteur?: React.ReactNode;
+  parCourriel?: boolean;
+  /** La route du code par e-mail : celle du clone par défaut, celle de l'équipe pour un membre interne (Mon compte). */
+  routePreuve?: string;
+}) {
   const router = useRouter();
   const h = useHabitsCompte(CONSOLE);
   const { demander, fenetre } = useDemande();
@@ -189,6 +196,7 @@ export function ClesAcces({ cles, facteurs, sansFacteur, parCourriel = false }: 
         facteurs={facteurs}
         sansFacteur={sansFacteur}
         parCourriel={parCourriel}
+        route={routePreuve}
         ouvert={apresPreuve !== null}
         fermer={() => setApresPreuve(null)}
         fait={async () => {

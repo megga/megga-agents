@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "application": "woocommerce",
+  "lectures_declarees_cle": ["get_sales_report"],
+  "filtres": {
+    "email_facturation": {
+      "outil": "list_orders",
+      "chemin": ["billing", "email"],
+      "comparaison": "adresse"
+    },
+    "id_commande": {
+      "outil": "list_orders",
+      "chemin": ["id"],
+      "comparaison": "entier"
+    }
+  }
+}

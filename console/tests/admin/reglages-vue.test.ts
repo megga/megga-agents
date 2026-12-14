@@ -49,10 +49,10 @@ describe("une règle d'alerte en mots", () => {
   });
 
   it("son état : le pire de ses clients, en pause d'abord ; un mot de couleur", () => {
-    expect(etatRegle(regle(), [])).toEqual({ texte: TA.etatsAlerte.ok, classe: "text-ok" });
-    expect(etatRegle(regle(), [etat("echecs", "ok"), etat("echecs", "avertissement", "b"), etat("autre", "alerte")])).toEqual({ texte: TA.etatsAlerte.avertissement, classe: "text-warn" });
-    expect(etatRegle(regle(), [etat("echecs", "sans_donnees"), etat("echecs", "alerte", "b")])).toEqual({ texte: TA.etatsAlerte.alerte, classe: "text-rouge" });
-    expect(etatRegle(regle({ en_pause: true }), [etat("echecs", "alerte")])).toEqual({ texte: TA.enPause, classe: "text-faint" });
+    expect(etatRegle(regle(), [])).toEqual({ texte: TA.etatsAlerte.ok, classe: "text-ok", ton: "bon" });
+    expect(etatRegle(regle(), [etat("echecs", "ok"), etat("echecs", "avertissement", "b"), etat("autre", "alerte")])).toEqual({ texte: TA.etatsAlerte.avertissement, classe: "text-warn", ton: "souci" });
+    expect(etatRegle(regle(), [etat("echecs", "sans_donnees"), etat("echecs", "alerte", "b")])).toEqual({ texte: TA.etatsAlerte.alerte, classe: "text-rouge", ton: "panne" });
+    expect(etatRegle(regle({ en_pause: true }), [etat("echecs", "alerte")])).toEqual({ texte: TA.enPause, classe: "text-faint", ton: "silence" });
   });
 });
 

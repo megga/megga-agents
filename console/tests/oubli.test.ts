@@ -6,10 +6,11 @@ import { POST as route } from "@/app/api/clone/mot-de-passe-oublie/route";
 import { TA } from "@/lib/admin/textes";
 import { optionsAuth } from "@/lib/auth";
 import { oublierSessions } from "@/lib/clone";
-import { nouveauCode } from "@/lib/clone-code";
+import { cleDeCode, nouveauCode } from "@/lib/clone-code";
 import type { Base } from "@/lib/donnees/base";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai } from "./admin/aides";
+import { codeAffiche, sujetDe, themeDe } from "./courriels-aides";
 
 // Le mot de passe oublié d'un clone (docs/clone-agent/24, étape 4) : un code par courriel, puis le nouveau mot de passe.
 // Toutes les sessions se ferment, celles de la porte aussi ; l'activité le note, un courriel prévient ; la connexion suivante
@@ -21,7 +22,7 @@ const MOT_DE_PASSE = "un-bon-mot-de-passe";
 const NOUVEAU = "le-nouveau-mot-de-passe";
 type A = ReturnType<typeof betterAuth>;
 type Courriel = { a: string; sujet: string; texte: string; html: string };
-const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, auth: undefined as unknown, courriels: [] as Courriel[] }));
+const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, auth: undefined as unknown, courriels: [] as Courriel[], panne: false }));
 vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => etat.db, donnees: () => etat.db }));
 vi.mock("@/lib/auth", async (original) => {
   const o = await original<typeof import("@/lib/auth")>();
@@ -29,15 +30,21 @@ vi.mock("@/lib/auth", async (original) => {
 });
 vi.mock("@/lib/courriel", async (original) => ({
   ...(await original<typeof import("@/lib/courriel")>()),
-  envoyer: async (m: Courriel) => void etat.courriels.push(m),
+  envoyer: async (m: Courriel) => {
+    if (etat.panne) throw new Error("envoi refusé : 502");
+    etat.courriels.push(m);
+  },
 }));
 
-const porte = { appels: [] as { chemin: string; corps: Record<string, unknown> }[] };
+const porte = { appels: [] as { chemin: string; corps: Record<string, unknown> }[], theme: "clair" };
 
 beforeEach(async () => {
   oublierSessions();
   porte.appels.length = 0;
+  porte.theme = "clair";
+  lus.clear();
   etat.courriels.length = 0;
+  etat.panne = false;
   vi.stubEnv("BETTER_AUTH_SECRET", SECRET);
   vi.stubEnv("CLONE_URL", "http://porte.test");
   vi.stubEnv("CLONE_JETON", "jeton-de-la-console-des-essais-32-caracteres-au-moins");
@@ -45,6 +52,7 @@ beforeEach(async () => {
     "fetch",
     vi.fn(async (url: string, init: RequestInit = {}) => {
       porte.appels.push({ chemin: new URL(url).pathname, corps: init.body ? JSON.parse(String(init.body)) : {} });
+      if (new URL(url).pathname === "/interne/theme") return Response.json({ theme: porte.theme });
       return Response.json({ ok: true });
     }),
   );
@@ -89,10 +97,14 @@ const geste = (corps: Record<string, unknown>, origine = "http://localhost") =>
   );
 const demander = (courriel = COURRIEL) => geste({ geste: "demander", courriel });
 const changer = (code: string, nouveau = NOUVEAU, courriel = COURRIEL) => geste({ geste: "changer", courriel, code, nouveau });
-/** Le code du dernier courriel reçu à cette adresse. */
+/** Les codes déjà lus à chaque adresse : codeRecu attend le suivant (les e-mails partent sans retarder la réponse). */
+const lus = new Map<string, number>();
+/** Le code du prochain e-mail « Changer de mot de passe » (c-oubli) reçu à cette adresse ; les alertes n'en ont pas. */
 async function codeRecu(courriel = COURRIEL): Promise<string> {
-  await vi.waitFor(() => expect(etat.courriels.filter((c) => c.a === courriel).length).toBeGreaterThan(0));
-  return etat.courriels.filter((c) => c.a === courriel).at(-1)!.texte.match(/\d{6}/)![0];
+  const codes = () => etat.courriels.filter((c) => c.a === courriel && c.sujet === sujetDe("c-oubli"));
+  await vi.waitFor(() => expect(codes().length).toBeGreaterThan(lus.get(courriel) ?? 0));
+  lus.set(courriel, codes().length);
+  return codes().at(-1)!.texte.match(/\d{6}/)![0];
 }
 const vivante = async (cookie: string) => !!(await api().getSession({ headers: new Headers({ cookie }) }));
 
@@ -101,7 +113,8 @@ describe("demander un code", () => {
     await inscrire();
     await inscrire("sans-clone@exemple.fr", false);
     expect((await demander()).status).toBe(204);
-    expect(etat.courriels).toEqual([{ a: COURRIEL, sujet: TC.codeCourrielSujet, texte: expect.stringContaining("changer le mot de passe"), html: expect.any(String) }]);
+    await vi.waitFor(() => expect(etat.courriels).toHaveLength(1));
+    expect(etat.courriels).toEqual([{ a: COURRIEL, sujet: sujetDe("c-oubli"), texte: expect.stringContaining("Changer de mot de passe"), html: expect.any(String) }]);
     expect((await demander("personne@exemple.fr")).status).toBe(204);
     expect((await demander("sans-clone@exemple.fr")).status).toBe(204);
     await new Promise((f) => setTimeout(f, 20));
@@ -117,6 +130,51 @@ describe("demander un code", () => {
   });
 });
 
+describe("les e-mails du mot de passe oublié", () => {
+  it("le code (c-oubli) et l'alerte (s-mdp) partent dans le thème du compte ; le code, dans le HTML comme dans le texte", async () => {
+    porte.theme = "sombre";
+    await inscrire();
+    await demander();
+    const code = await codeRecu();
+    const [m] = etat.courriels;
+    expect(m.sujet).toBe(sujetDe("c-oubli"));
+    expect(themeDe(m.html)).toBe("sombre");
+    expect(m.html).toContain(codeAffiche(code));
+    expect(porte.appels.find((a) => a.chemin === "/interne/theme")?.corps).toEqual({ titulaire: "t1" });
+    expect((await changer(code)).status).toBe(204);
+    await vi.waitFor(() => expect(etat.courriels.at(-1)?.sujet).toBe(sujetDe("s-mdp")));
+    expect(themeDe(etat.courriels.at(-1)!.html)).toBe("sombre");
+  });
+
+  it("une porte qui ne dit rien : clair", async () => {
+    await inscrire();
+    await demander();
+    await codeRecu();
+    expect(themeDe(etat.courriels[0].html)).toBe("clair");
+  });
+
+  it("un envoi en panne : le journal ne dit ni l'adresse ni le code", async () => {
+    const journal: unknown[][] = [];
+    for (const niveau of ["log", "info", "warn", "error"] as const) vi.spyOn(console, niveau).mockImplementation((...a: unknown[]) => void journal.push(a));
+    try {
+      await inscrire();
+      etat.panne = true;
+      expect((await demander()).status).toBe(204);
+      await vi.waitFor(() => expect(journal.length).toBeGreaterThan(0));
+      // Le code du moment, posé à la main pour savoir lequel chercher.
+      const { id } = (await etat.db.un<{ id: string }>('SELECT id FROM "user" WHERE email = ?', COURRIEL))!;
+      const code = await nouveauCode(etat.db, cleDeCode("oubli", id, COURRIEL));
+      journal.length = 0;
+      expect((await changer(code)).status).toBe(204);
+      await vi.waitFor(() => expect(JSON.stringify(journal)).toContain("alerte du mot de passe oublié"));
+      expect(JSON.stringify(journal)).not.toContain("ondine");
+      expect(JSON.stringify(journal)).not.toContain(code);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+});
+
 describe("changer le mot de passe", () => {
   it("le bon code : le nouveau mot de passe, toutes les sessions fermées, la porte aussi, l'activité et l'alerte", async () => {
     const { cookie } = await inscrire();
@@ -129,20 +187,20 @@ describe("changer le mot de passe", () => {
     expect(await vivante(autre)).toBe(false);
     expect(porte.appels.map((a) => a.chemin)).toContain("/interne/revoquer");
     expect(porte.appels.find((a) => a.chemin === "/interne/activite")?.corps).toEqual({ titulaire: "t1", genre: "mot_de_passe_oublie", le: expect.any(Number), appareil: "Firefox sur Windows" });
-    await vi.waitFor(() => expect(etat.courriels.at(-1)).toMatchObject({ a: COURRIEL, sujet: TC.oubliAlerteSujet, texte: TC.oubliAlerteTexte() }));
+    await vi.waitFor(() => expect(etat.courriels.at(-1)).toMatchObject({ a: COURRIEL, sujet: sujetDe("s-mdp"), texte: expect.stringContaining("Tous vos appareils sont déconnectés") }));
     expect((await seConnecter(MOT_DE_PASSE)).status).toBe(401);
     expect((await seConnecter(NOUVEAU)).status).toBe(200);
     // Le code est consommé : il ne resert pas.
     expect((await changer(code, "encore-un-autre-mot-de-passe")).status).toBe(400);
   });
 
-  it("l'alerte donne l'adresse de contact de MEGGA, si elle est posée", async () => {
-    vi.stubEnv("CONTACT_SECURITE", "securite@megga.ai");
+  it("l'alerte mène au support du gabarit : « Contacter le support », support@megga.ai", async () => {
     await inscrire();
     await demander();
     expect((await changer(await codeRecu())).status).toBe(204);
-    await vi.waitFor(() => expect(etat.courriels.at(-1)).toMatchObject({ sujet: TC.oubliAlerteSujet, texte: TC.oubliAlerteTexte("securite@megga.ai") }));
-    expect(etat.courriels.at(-1)!.texte).toContain("sans attendre\u00a0: securite@megga.ai.");
+    await vi.waitFor(() => expect(etat.courriels.at(-1)).toMatchObject({ sujet: sujetDe("s-mdp") }));
+    expect(etat.courriels.at(-1)!.texte).toContain("Contacter le support\u00a0: support@megga.ai");
+    expect(etat.courriels.at(-1)!.html).toContain('href="mailto:support@megga.ai"');
   });
 
   it("un mot de passe trop court ou trop long ne consomme pas le code ; un mauvais code, 5 essais au plus", async () => {

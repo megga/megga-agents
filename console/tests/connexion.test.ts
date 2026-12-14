@@ -78,6 +78,8 @@ describe("les erreurs de connexion", () => {
     }
     // Microsoft ou Apple sur une adresse déjà inscrite ; l'équipe par un fournisseur.
     expect((await page({ error: "account_not_linked" })).props.erreur).toBe(T.adresseDejaInscrite);
+    // La phrase de la toile (Connexion, A bis), au signe près.
+    expect(T.adresseDejaInscrite).toBe("Cette adresse a déjà un compte.");
     expect((await page({ error: "connexion_equipe" })).props.erreur).toBe(T.connexionParMotDePasse);
     // Annulée chez Google, Microsoft (access_denied) ou Apple (user_cancelled_authorize) : rien à dire.
     expect((await page({ error: "access_denied" })).props.erreur).toBeNull();

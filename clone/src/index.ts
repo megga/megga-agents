@@ -9,6 +9,7 @@ import { preuveRecente, signer, verifier } from "./porte/session";
 import { parAdresse, parTitulaire } from "./porte/debit";
 import * as admin from "./porte/admin";
 import * as argent from "./porte/argent";
+import * as restauration from "./porte/restauration";
 import * as parrainage from "./porte/parrainage";
 import * as paiement from "./porte/paiement";
 import { modePaiement, modeVoulu, PanneStripe } from "./porte/stripe";
@@ -16,6 +17,12 @@ import { instanceDe } from "./porte/instances";
 import { zoneDe } from "./porte/zones";
 import type { Domaine, Genre, NiveauAutonomie } from "./titulaire/autonomie";
 import { egal, hmac } from "./titulaire/chiffrement";
+import { BORNES_DOCUMENTS } from "./titulaire/documents";
+import { BORNES_PIECES, type RefusPiece, refusPiece } from "../commun/pieces";
+import { estMultipart, lireMultipart, MARGE_MULTIPART, reserverEnVol } from "./porte/pieces";
+import type { Titulaire } from "./titulaire/instance";
+import { estTheme } from "./titulaire/theme";
+import { sansFournisseur } from "../commun/fournisseur";
 
 export { Titulaire } from "./titulaire/instance";
 
@@ -36,6 +43,12 @@ class Refus extends Error {
   ) {
     super(message);
   }
+}
+
+/** L'identifiant d'une tâche, lu dans un corps (lot G) : la même forme que pour GET /trace. */
+function idTache(v: unknown): string {
+  if (typeof v !== "string" || !/^[\w-]{1,100}$/.test(v)) throw new Refus("tache invalide");
+  return v;
 }
 
 /** Le corps d'une requête, lu morceau par morceau : au-delà de `max` octets, la lecture s'arrête (même sans content-length). */
@@ -83,6 +96,121 @@ const texte = (v: unknown, nom: string, max = 4000): string => {
 };
 
 const instance = instanceDe;
+
+/**
+ * L'entrée d'un tour en AG-UI (CopilotKit renvoie toute la conversation, 80 messages d'accueil au plus, cartes comprises) :
+ * le texte du dernier message, qui doit être du titulaire (un tour relancé sans message neuf ne rejoue jamais l'ancien), et
+ * les identifiants du fil et du tour.
+ */
+async function entreeAgui(r: Request): Promise<{ brut: string; ids: { threadId: string; runId: string } }> {
+  const c = await lireCorps(r, 1024 * 1024);
+  const dernier = Array.isArray(c.messages) ? (c.messages as { role?: unknown; content?: unknown }[]).at(-1) : undefined;
+  if (dernier?.role !== "user") throw new Refus("message attendu");
+  const contenu = dernier.content;
+  const brut = typeof contenu === "string" ? contenu : Array.isArray(contenu) ? contenu.map((p) => (p && typeof p === "object" && (p as { type?: unknown }).type === "text" ? String((p as { text?: unknown }).text ?? "") : "")).join("") : "";
+  const id = (v: unknown) => (typeof v === "string" && /^[\w-]{1,100}$/.test(v) ? v : crypto.randomUUID());
+  return { brut: brut.trim(), ids: { threadId: id(c.threadId), runId: id(c.runId) } };
+}
+
+/**
+ * Le corps brut d'une requête, lu une fois : null au-delà de `max` octets, annoncés (content-length) ou reçus (la lecture
+ * s'arrête au premier morceau de trop).
+ */
+async function lireOctets(r: Request, max: number): Promise<Uint8Array | null> {
+  const annonce = Number(r.headers.get("content-length") ?? NaN);
+  if (annonce > max) return null;
+  if (!r.body) return new Uint8Array(0);
+  const lecteur = r.body.getReader();
+  // La taille annoncée n'est pas crue (elle ne sert qu'à refuser d'emblée) : le tampon part de 64 Kio et grandit par
+  // doublement jusqu'à `max`, au fil de ce qui arrive vraiment.
+  let tampon = new Uint8Array(Math.min(max, 64 * 1024));
+  let taille = 0;
+  for (;;) {
+    const { done, value } = await lecteur.read();
+    if (done) break;
+    if (taille + value.byteLength > max) {
+      await lecteur.cancel().catch(() => undefined);
+      return null;
+    }
+    if (taille + value.byteLength > tampon.length) {
+      const plus = new Uint8Array(Math.min(max, Math.max(tampon.length * 2, taille + value.byteLength)));
+      plus.set(tampon.subarray(0, taille));
+      tampon = plus;
+    }
+    tampon.set(value, taille);
+    taille += value.byteLength;
+  }
+  return taille === tampon.length ? tampon : tampon.slice(0, taille);
+}
+
+/**
+ * Les dépôts de documents en cours, par titulaire, dans cet isolat de la porte (partagé entre titulaires) : chacun garde
+ * jusqu'à 10 Mio en mémoire le temps d'être lu ; au-delà de ENVOIS_SIMULTANES, refusé (429).
+ */
+const envoisEnCours = new Map<string, number>();
+const ENVOIS_SIMULTANES = 2;
+
+/** Le nom d'un fichier dans l'en-tête x-nom, encodé en URI : null s'il manque, s'il est trop long ou mal encodé. */
+function nomEnTete(r: Request, max: number): string | null {
+  const brut = r.headers.get("x-nom");
+  // Un caractère encodé tient en douze signes au plus (quatre octets en %XX).
+  if (!brut || brut.length > max * 12) return null;
+  try {
+    return decodeURIComponent(brut);
+  } catch {
+    return null;
+  }
+}
+
+/** Le refus d'une pièce jointe (lot H, commun/pieces.ts) : son code, le champ, et la place de la pièce quand il la vise. */
+const refusDePiece = (x: RefusPiece) => reponse({ erreur: x.erreur, champ: x.champ, ...(x.rang === undefined ? {} : { rang: x.rang }) }, x.statut);
+
+/**
+ * Une demande avec des pièces jointes (lot H, commun/pieces.ts), au clone (l'agent 1) ou à l'un de ses agents : le corps
+ * multipart lu et borné avant d'être découpé, puis passé tel quel à l'instance, qui seule en tire le texte et les dépose. Le texte suit les
+ * règles du JSON ; vide, il faut au moins une pièce. Comme un dépôt de document, il compte dans les envois en cours.
+ */
+async function demandeAvecPieces(r: Request, moi: DurableObjectStub<Titulaire>, titulaire: string, agent: number): Promise<Response> {
+  const enCours = envoisEnCours.get(titulaire) ?? 0;
+  if (enCours >= ENVOIS_SIMULTANES) return erreur("trop de messages : réessayez dans une minute", 429);
+  // Le budget de l'isolat (porte/pieces.ts, PIECES_EN_VOL) : la taille annoncée, ou la plus grande permise sans annonce.
+  const max = BORNES_PIECES.total + MARGE_MULTIPART;
+  const annonce = Number(r.headers.get("content-length") ?? NaN);
+  const rendre = reserverEnVol(Number.isFinite(annonce) && annonce >= 0 ? Math.min(annonce, max) : max);
+  if (!rendre) return erreur("trop de messages : réessayez dans une minute", 429);
+  envoisEnCours.set(titulaire, enCours + 1);
+  try {
+    // Le corps dans une boîte que lireMultipart vide dès qu'il est découpé.
+    const corps = { octets: await lireOctets(r, max) };
+    if (!corps.octets) return refusDePiece(refusPiece("pieces_trop_lourdes"));
+    const lu = await lireMultipart(corps, r.headers.get("content-type") ?? "");
+    if ("erreur" in lu) return refusDePiece(lu);
+    if (!lu.pieces.length) {
+      rendre();
+      const t = texte(lu.texte, "texte");
+      if (agent === 1) return reponse(await moi.message(t));
+      const x = await moi.messageAgent(agent, t);
+      return "statut" in x ? erreur(x.erreur, x.statut) : reponse(x);
+    }
+    const brut = typeof lu.texte === "string" ? lu.texte : "";
+    if (brut.length > 4000) throw new Refus("texte trop long");
+    // Les pièces partent avec l'appel (sérialisées à l'envoi) : la porte n'en garde plus rien pendant la tâche.
+    const appel = moi.messagePieces(agent, brut.trim(), lu.pieces);
+    lu.pieces = [];
+    rendre();
+    const x = await appel;
+    if ("statut" in x) return "champ" in x ? refusDePiece(x) : erreur(x.erreur, x.statut);
+    return reponse(x);
+  } finally {
+    rendre();
+    const reste = (envoisEnCours.get(titulaire) ?? 1) - 1;
+    if (reste > 0) envoisEnCours.set(titulaire, reste);
+    else envoisEnCours.delete(titulaire);
+  }
+}
+
+/** Un nom de fichier pour filename* (RFC 8187) : encodeURIComponent laisse ' ( ) *, qui n'y sont pas permis. */
+const nomRfc8187 = (nom: string) => encodeURIComponent(nom).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
 /**
  * La naissance d'un titulaire : son clone, sa zone, sa place dans l'annuaire. Appelée par la console (/interne/titulaires),
@@ -233,6 +361,19 @@ async function changerPrenom(env: Env, r: Request): Promise<Response> {
   return reponse({ change: true });
 }
 
+/**
+ * Le thème des e-mails d'un titulaire, lu par la console quand elle lui écrit (un code, une alerte de sécurité) : clair,
+ * sombre ou systeme (titulaire/theme.ts, themeCourriel). Une lecture seule : le titulaire le change dans l'app, par sa
+ * session (PUT /reglages/theme).
+ */
+async function themeDesCourriels(env: Env, r: Request): Promise<Response> {
+  const titulaire = texte((await lireCorps(r)).titulaire, "titulaire", 64);
+  const ligne = await ligneActive(env, titulaire);
+  if (!ligne) return erreur("titulaire introuvable", 404);
+  const t = await (await instance(env, ligne.id, ligne.zone)).theme();
+  return reponse({ theme: estTheme(t) ? t : "clair" });
+}
+
 /** Les genres d'événement que la console dit (docs/clone-agent/24) : des mots courts, jamais un texte libre. */
 const GENRE_ACTIVITE = /^[a-z][a-z_]{1,39}$/;
 /** Un événement rejoué par la console arrive au plus 7 jours après : au-delà, il est refusé. */
@@ -374,6 +515,16 @@ async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Respons
     const f = await admin.fiche(env, (new URL(r.url).searchParams.get("id") ?? "").slice(0, 64));
     return f ? reponse(f) : erreur("titulaire introuvable", 404);
   }
+  // La grille de la console (décision de Julien du 06.12.2026) : en POST, pour que les identifiants trouvés par une
+  // recherche d'e-mail ne passent jamais dans une adresse.
+  if (r.method === "POST" && chemin === "/interne/admin/titulaires") {
+    try {
+      return reponse(await admin.pageTitulaires(env, await lireCorps(r)));
+    } catch (e) {
+      if (e instanceof admin.RefusPage) return erreur(e.message, 400);
+      throw e;
+    }
+  }
   if (r.method === "POST" && (chemin === "/interne/admin/couper" || chemin === "/interne/admin/relancer")) {
     const titulaire = texte((await lireCorps(r)).titulaire, "titulaire", 64);
     return (await admin.couper(env, titulaire, chemin.endsWith("couper"))) ? reponse({ coupe: chemin.endsWith("couper") }) : erreur("titulaire introuvable", 404);
@@ -401,6 +552,11 @@ async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Respons
   if (r.method === "POST" && chemin === "/interne/admin/rembourser") return reponse(await argent.rembourser(env, await lireCorps(r)));
   if (r.method === "POST" && chemin === "/interne/admin/credits") return reponse(await argent.offrir(env, await lireCorps(r)));
   if (r.method === "POST" && chemin === "/interne/admin/portail") return reponse(await argent.portail(env, texte((await lireCorps(r)).titulaire, "titulaire", 64)));
+  // Le retour d'une instance à un instant donné (plan F2) : fermé par défaut, sur un clone déjà coupé.
+  if (r.method === "POST" && chemin === "/interne/admin/restaurer") {
+    const x = await restauration.restaurer(env, await lireCorps(r));
+    return reponse(x.corps, x.statut);
+  }
   if (r.method === "POST" && chemin === "/interne/admin/reenvelopper") {
     const apres = (await lireCorps(r)).apres;
     return reponse(await admin.reenvelopper(env, typeof apres === "string" ? apres.slice(0, 64) : ""));
@@ -470,11 +626,12 @@ async function route(env: Env, r: Request): Promise<Response> {
   if (r.method === "POST" && chemin === "/inscription") return env.MODE === "essai" ? naissance(env, await lireCorps(r), true) : erreur("introuvable", 404);
   // Les routes des essais (docs/clone-agent/17-essais-c3.md) : en ligne, elles n'existent pas, avant même la session.
   if (chemin.startsWith("/essais/") && env.MODE !== "essai") return erreur("introuvable", 404);
-  if (r.method === "POST" && ["/interne/titulaires", "/interne/session", "/interne/revoquer", "/interne/effacer", "/interne/courriel", "/interne/prenom", "/interne/activite"].includes(chemin)) {
+  if (r.method === "POST" && ["/interne/titulaires", "/interne/session", "/interne/revoquer", "/interne/effacer", "/interne/courriel", "/interne/prenom", "/interne/activite", "/interne/theme"].includes(chemin)) {
     if (!(await consoleAutorisee(env, r))) return erreur("non autorisé", 401);
     if (chemin === "/interne/courriel") return changerCourriel(env, r);
     if (chemin === "/interne/prenom") return changerPrenom(env, r);
     if (chemin === "/interne/activite") return noterActivite(env, r);
+    if (chemin === "/interne/theme") return themeDesCourriels(env, r);
     if (chemin !== "/interne/titulaires") return gesteDeLaConsole(env, r, chemin.slice("/interne/".length) as "session" | "revoquer" | "effacer");
     // Les naissances ont leur propre débit : une console en boucle ne vide pas les places gratuites du mois d'un coup.
     // En essai, les parcours font naître bien plus de 5 titulaires par minute : la limite n'y joue pas.
@@ -514,14 +671,8 @@ async function route(env: Env, r: Request): Promise<Response> {
       // L'accueil en AG-UI (lot C2.3) : la console y branche CopilotKit, avec la session du titulaire. Seul le dernier
       // message du titulaire compte ; le reste de la conversation est gardé ici, jamais repris de la console.
       // CopilotKit renvoie toute la conversation à chaque tour : 80 messages d'accueil au plus, cartes comprises.
-      const c = await lireCorps(r, 1024 * 1024);
-      // Le dernier message doit être du titulaire : un tour relancé sans message neuf (régénérer) ne rejoue jamais l'ancien.
-      const dernier = Array.isArray(c.messages) ? (c.messages as { role?: unknown; content?: unknown }[]).at(-1) : undefined;
-      if (dernier?.role !== "user") throw new Refus("message attendu");
-      const contenu = dernier.content;
-      const brut = typeof contenu === "string" ? contenu : Array.isArray(contenu) ? contenu.map((p) => (p && typeof p === "object" && (p as { type?: unknown }).type === "text" ? String((p as { text?: unknown }).text ?? "") : "")).join("") : "";
-      const id = (v: unknown) => (typeof v === "string" && /^[\w-]{1,100}$/.test(v) ? v : crypto.randomUUID());
-      const flux = await moi.accueilFlux(texte(brut.trim(), "message"), { threadId: id(c.threadId), runId: id(c.runId) });
+      const a = await entreeAgui(r);
+      const flux = await moi.accueilFlux(texte(a.brut, "message"), a.ids);
       return new Response(flux, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" } });
     }
     case "GET /accueil":
@@ -663,10 +814,47 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "POST /applications":
       return reponse(await moi.brancherApplication(texte((await lireCorps(r)).slug, "slug", 60)));
+    case "POST /applications/cle": {
+      // La clé d'une application (sous-lot 26.4) : collée dans la fenêtre de l'app, jamais dans la conversation. Elle passe
+      // à l'instance telle quelle, qui la vérifie, la chiffre et ne la rend jamais.
+      const c = await lireCorps(r);
+      return reponse(await moi.brancherCle(texte(c.application, "application", 60), c.cle), 201);
+    }
+    case "POST /applications/accord": {
+      // La page d'accord de l'éditeur (26.8, WordPress et WooCommerce) : le titulaire ne donne que l'adresse de son site.
+      const c = await lireCorps(r);
+      return reponse(await moi.accordApplication(texte(c.application, "application", 60), texte(c.adresse, "adresse", 300)), 201);
+    }
+    case "POST /applications/accord/retour": {
+      // Ce que l'éditeur a rendu (le mot de passe de WordPress, la clé de WooCommerce), relayé par la console : passé tel quel
+      // à l'instance, qui le vérifie et le chiffre ; jamais écrit ni rendu. Une valeur trop longue n'est pas lue. WooCommerce
+      // en deux temps : le rappel de la boutique (201 { attente: true }), puis la confirmation du titulaire (confirme).
+      const c = await lireCorps(r);
+      const lu = (v: unknown, max: number) => (typeof v === "string" && v.length <= max ? v : undefined);
+      const x = await moi.retourAccord({
+        etat: texte(c.etat, "etat", 200),
+        ...(c.refus === true ? { refus: true } : {}),
+        ...(c.confirme === true ? { confirme: true } : {}),
+        site_url: lu(c.site_url, 300),
+        user_login: lu(c.user_login, 254),
+        password: lu(c.password, 200),
+        consumer_key: lu(c.consumer_key, 200),
+        consumer_secret: lu(c.consumer_secret, 200),
+      });
+      return reponse(x, "refus" in x ? 200 : 201);
+    }
     case "POST /applications/retour": {
       const c = await lireCorps(r);
       // Un échec chez Composio peut revenir sans compte : l'essai est quand même clos (et son compte retiré).
       return reponse(await moi.retourApplication(texte(c.etat, "etat", 200), typeof c.compte === "string" ? c.compte.slice(0, 120) : "", texte(c.statut, "statut", 20)), 201);
+    }
+    // L'application par défaut de chaque famille (plan 29, lot S1) : celle qui sert quand deux applications d'une famille sont
+    // branchées. Le réglage est un choix du titulaire, sans preuve récente ; un nom tapé dans une demande passe toujours devant.
+    case "GET /applications/defaut":
+      return reponse(await moi.applicationsParDefaut());
+    case "PUT /applications/defaut": {
+      const c = await lireCorps(r);
+      return reponse(await moi.choisirApplicationParDefaut(texte(c.famille, "famille", 60), texte(c.application, "application", 60)));
     }
     case "POST /outils/retour": {
       const c = await lireCorps(r);
@@ -706,7 +894,156 @@ async function route(env: Env, r: Request): Promise<Response> {
       );
     }
     case "POST /messages":
+      // Avec des pièces jointes (lot H) : un corps multipart ; sinon le JSON { texte } d'avant.
+      if (estMultipart(r)) return demandeAvecPieces(r, moi, ligne.id, 1);
       return reponse(await moi.message(texte((await lireCorps(r)).texte, "texte")));
+    // La même demande en AG-UI (lot C du multi-agents) : qui travaille, outil par outil, puis la réponse ; seul le dernier
+    // message du titulaire compte, comme pour l'accueil.
+    case "POST /messages/agui": {
+      const a = await entreeAgui(r);
+      const flux = await moi.messageFlux(texte(a.brut, "texte"), a.ids);
+      return new Response(flux, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" } });
+    }
+    // Arrêter une demande, choisir une option d'une question (lot G du multi-agents) : hors du débit des messages, et hors de
+    // la file de l'instance (elles n'attendent pas la tâche qui tourne). L'identifiant d'une tâche va dans le corps.
+    case "GET /taches/en-cours": {
+      const t = await moi.tacheEnCours();
+      return t ? reponse(t) : new Response(null, { status: 204 });
+    }
+    case "POST /taches/arreter": {
+      const x = await moi.arreterTache(idTache((await lireCorps(r)).tache));
+      return x ? reponse(x) : erreur("introuvable", 404);
+    }
+    case "POST /taches/choisir": {
+      const c = await lireCorps(r);
+      if (!Number.isInteger(c.option)) throw new Refus("option invalide");
+      // La question visée par son rang dans la demande (la carte le porte) : une ancienne carte ne répond jamais à la suivante.
+      if (!Number.isInteger(c.rang) || (c.rang as number) < 0) throw new Refus("rang invalide");
+      const x = await moi.choisirOption(idTache(c.tache), c.rang as number, c.option as number);
+      return "ok" in x ? reponse({ ok: true }) : erreur(x.erreur, x.statut);
+    }
+    // La trace d'une tâche (lot C) : ses étapes, la structure seule, pour le titulaire.
+    case "GET /trace": {
+      const tache = url.searchParams.get("tache") ?? "";
+      if (!/^[\w-]{1,100}$/.test(tache)) throw new Refus("tache invalide");
+      const t = await moi.etapes(tache);
+      return t ? reponse(t) : erreur("introuvable", 404);
+    }
+    // Les agents du titulaire (lot A du multi-agents) : le clone d'abord, puis ceux qu'il crée.
+    case "GET /agents":
+      return reponse(await moi.agents());
+    case "POST /agents":
+    case "PUT /agents/:id": {
+      // Une image importée de 400 Ko au plus, en base64 (un tiers de plus), dans un petit JSON.
+      const c = await lireCorps(r, 600 * 1024);
+      const x = cle === "POST /agents" ? await moi.creerAgent(c) : await moi.modifierAgent(id, c);
+      return "agent" in x ? reponse(x.agent, cle === "POST /agents" ? 201 : 200) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+    }
+    case "DELETE /agents/:id": {
+      const x = await moi.supprimerAgent(id);
+      return "supprime" in x ? reponse({ ok: true }) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+    }
+    case "GET /agents/:id/image": {
+      const a = await moi.imageAgent(id);
+      if (!a) return erreur("introuvable", 404);
+      const octets = Uint8Array.from(atob(a.image), (x) => x.charCodeAt(0));
+      return new Response(octets, {
+        headers: { "content-type": a.type, "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox" },
+      });
+    }
+    // Les documents d'un agent (lot D du multi-agents) : le fichier brut dans le corps, son type en content-type, son nom
+    // encodé en URI dans x-nom ; 10 Mio au plus, refusé avant d'être lu en entier.
+    case "POST /agents/:id/documents": {
+      const nom = nomEnTete(r, BORNES_DOCUMENTS.nom);
+      if (nom === null) return reponse({ erreur: "nom invalide", champ: "nom" }, 400);
+      const enCours = envoisEnCours.get(ligne.id) ?? 0;
+      if (enCours >= ENVOIS_SIMULTANES) return erreur("trop de messages : réessayez dans une minute", 429);
+      envoisEnCours.set(ligne.id, enCours + 1);
+      try {
+        const octets = await lireOctets(r, BORNES_DOCUMENTS.fichier);
+        if (!octets) return reponse({ erreur: "fichier trop grand", champ: "fichier" }, 413);
+        const x = await moi.deposerDocument(id, { nom, type: r.headers.get("content-type") ?? "", octets });
+        return "document" in x ? reponse(x.document, 201) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+      } finally {
+        const reste = (envoisEnCours.get(ligne.id) ?? 1) - 1;
+        if (reste > 0) envoisEnCours.set(ligne.id, reste);
+        else envoisEnCours.delete(ligne.id);
+      }
+    }
+    case "GET /agents/:id/documents": {
+      const l = await moi.documentsAgent(id);
+      return l ? reponse(l) : erreur("agent introuvable", 404);
+    }
+    case "GET /documents/:id": {
+      const f = await moi.document(id);
+      if (!f) return erreur("introuvable", 404);
+      // Le fichier en flux, un morceau déchiffré à la fois (1 Mio), jamais en entier dans la porte.
+      let rang = 0;
+      const corps = new ReadableStream<Uint8Array>(
+        {
+          async pull(c) {
+            if (rang >= f.parts) return c.close();
+            const o = await moi.morceauDocument(id, rang++);
+            // Un morceau illisible, ou le document supprimé entre-temps : le téléchargement s'arrête là, en erreur.
+            if (!o) return c.error(new Error("document illisible"));
+            c.enqueue(o);
+            if (rang >= f.parts) c.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      return new Response(corps, {
+        headers: {
+          "content-type": f.type,
+          "content-disposition": `attachment; filename*=UTF-8''${nomRfc8187(f.nom)}`,
+          "cache-control": "private, no-store",
+          "x-content-type-options": "nosniff",
+          "content-security-policy": "default-src 'none'; sandbox",
+        },
+      });
+    }
+    case "DELETE /documents/:id":
+      return (await moi.supprimerDocument(id)) ? reponse({ ok: true }) : erreur("introuvable", 404);
+    // La conversation d'un agent (lot F) : la sienne seulement ; celle du premier est celle du clone.
+    case "GET /agents/:id/conversation": {
+      const avant = Number(url.searchParams.get("avant"));
+      const l = await moi.conversationAgent(id, Number.isInteger(avant) && avant > 0 ? avant : undefined);
+      return l ? reponse(l) : erreur("agent introuvable", 404);
+    }
+    case "POST /agents/:id/messages": {
+      if (estMultipart(r)) return demandeAvecPieces(r, moi, ligne.id, id);
+      const x = await moi.messageAgent(id, texte((await lireCorps(r)).texte, "texte"));
+      return "statut" in x ? erreur(x.erreur, x.statut) : reponse(x);
+    }
+    // Les routines (lot E du multi-agents) : une consigne qu'un agent mène seul, à heure dite.
+    case "GET /routines": {
+      const agent = url.searchParams.get("agent");
+      if (agent !== null && !/^\d{1,9}$/.test(agent)) throw new Refus("agent invalide");
+      return reponse(await moi.routines(agent === null ? undefined : Number(agent)));
+    }
+    case "POST /routines":
+    case "PUT /routines/:id": {
+      const c = await lireCorps(r);
+      const x = cle === "POST /routines" ? await moi.creerRoutine(c) : await moi.modifierRoutine(id, c);
+      return "routine" in x ? reponse(x.routine, cle === "POST /routines" ? 201 : 200) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+    }
+    // La routine dite : accepter (telle quelle, ou avec un autre agent ou une autre fréquence) ou refuser la carte. Sans
+    // preuve récente, comme POST /routines ; seuls ces trois champs passent.
+    case "POST /routines/proposees/:id": {
+      const c = await lireCorps(r);
+      const x = await moi.trancherRoutine(id, { decision: c.decision, agent: c.agent, frequence: c.frequence });
+      return "carte" in x ? reponse({ etat: x.etat, carte: x.carte }, x.statut) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+    }
+    // « Lancer maintenant » (le Journal, « Prévu ») : une occurrence de plus, tout de suite, sans corps ; sans preuve récente,
+    // comme POST /routines (tout ce qui n'est pas une lecture attend l'accord du titulaire).
+    case "POST /routines/:id/lancer": {
+      const x = await moi.lancerRoutine(id);
+      return "lancee" in x ? reponse({ lancee: true }, 202) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+    }
+    case "DELETE /routines/:id": {
+      const x = await moi.supprimerRoutine(id);
+      return "supprime" in x ? reponse({ ok: true }) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+    }
     case "GET /a-valider":
       return reponse(await moi.aValider());
     case "POST /a-valider/lot": {
@@ -715,6 +1052,15 @@ async function route(env: Env, r: Request): Promise<Response> {
       if (!Array.isArray(c.ids) || !c.ids.length || c.ids.length > 200 || !c.ids.every((x) => Number.isInteger(x) && (x as number) > 0))
         throw new Refus("ids : la liste des propositions vues");
       return reponse(await moi.validerLot(c.domaine, c.genre, c.ids as number[]));
+    }
+    // « Tout valider pour ce workflow » (plan 26, sous-lot W4) : les propositions vues (ids) d'une même exécution de workflow,
+    // chacune gardée comme un « oui » seul ; rien ne s'apprend. L'identifiant du workflow va dans le corps.
+    case "POST /a-valider/workflow": {
+      const c = await lireCorps(r);
+      if (!Array.isArray(c.ids) || !c.ids.length || c.ids.length > 200 || !c.ids.every((x) => Number.isInteger(x) && (x as number) > 0))
+        throw new Refus("ids : la liste des propositions vues");
+      const x = await moi.validerWorkflow(idTache(c.workflow), c.ids as number[], preuveRecente(session));
+      return x ? reponse(x) : erreur("introuvable", 404);
     }
     case "POST /a-valider/:id": {
       const c = await lireCorps(r);
@@ -765,6 +1111,14 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "POST /pause":
       await moi.regler({ pause: (await lireCorps(r)).pause === true });
       return reponse(await moi.etat());
+    // Le thème choisi dans l'app (Réglages, Général), que les e-mails suivent : clair, sombre ou systeme.
+    case "GET /reglages/theme":
+      return reponse({ theme: await moi.theme() });
+    case "PUT /reglages/theme": {
+      const t = (await lireCorps(r)).theme;
+      if (!estTheme(t)) throw new Refus("thème : clair, sombre ou systeme");
+      return reponse({ theme: await moi.poserTheme(t) });
+    }
     case "GET /confidentialite":
       return reponse(await moi.confidentialite());
     case "POST /confidentialite": {
@@ -800,14 +1154,19 @@ export default {
       if (e instanceof paiement.RefusPaiement) return reponse({ erreur: e.message, ...e.extra }, e.statut);
       // Stripe en panne ou qui refuse : la faute n'est pas au titulaire (502), et rien de Stripe n'est montré.
       if (e instanceof PanneStripe) return erreur("paiement indisponible", 502);
-      const m = e instanceof Error ? e.message : String(e);
+      // Jamais le nom du fournisseur de connexions ni celui des intégrations dans une réponse (sous-lot 26.1).
+      const m = sansFournisseur(e instanceof Error ? e.message : String(e));
       // Les erreurs venues de l'instance (réglage inconnu, proposition déjà traitée…) sont des refus lisibles ; le
       // reste ne montre aucun détail.
       // Trop de messages en une minute (instance.ts, debit) : 429, comme le débit de la porte.
       if (m.startsWith("trop de messages")) return erreur(m, 429);
       if (m.startsWith("plafond d'outils tiers")) return erreur(m, 429);
-      // Composio en panne, ou la clé de MEGGA refusée : la faute n'est pas au titulaire (502).
-      if (/^application : (Composio indisponible|Composio injoignable|clé de MEGGA refusée)/.test(m)) return erreur(m, 502);
+      // Trop de clés refusées en 24 h (sous-lot 26.4, tiers.ts, brancherCle) : 429.
+      if (m.startsWith("trop d'essais")) return erreur(m, 429);
+      // Le site n'offre pas la page d'accord de l'éditeur (26.8) : la console passe aux champs de la clé.
+      if (m === "accord indisponible") return erreur(m, 409);
+      // Composio en panne, la clé de MEGGA refusée, ou une application à clé injoignable : la faute n'est pas au titulaire (502).
+      if (/^application : (service indisponible|service injoignable$|clé de MEGGA refusée|injoignable$)/.test(m)) return erreur(m, 502);
       if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA|pas encore sûr|interdit par une règle|non autorisées|à rebrancher|déjà parti|non branché|refusé|en attente|n'a pas confirmé|en pause|débranché|incertain|délai|événement introuvable|niveau strict|a changé|injoignable|indisponible|pas de réponse|illisible|redirection|connexion refusée|plafond|accès interdit|^application :|application inconnue/.test(m)) return erreur(m);
       console.log(JSON.stringify({ porte: "erreur", genre: e instanceof Error ? e.name : "inconnue" }));
       return erreur("erreur interne", 500);

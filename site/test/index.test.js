@@ -1,10 +1,10 @@
 // Le Worker de megga.ai, sans Cloudflare : un faux ASSETS qui lit public/, une fausse liaison d'envoi, une fausse limite.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { defautsDe, empreintesDe, FICHIERS } from "../reprendre-maquette.mjs";
+import { defautsDe, empreintesDe, FICHIERS, GARDES } from "../reprendre-maquette.mjs";
 import Worker, { cleVisiteur, entetesSecurite, lireMessage, Plafond, securityTxt } from "../src/index.js";
 
 const PUBLIC = fileURLToPath(new URL("../public/", import.meta.url));
@@ -286,6 +286,30 @@ test("public/ est la copie de la maquette : tous les fichiers, chaque script aut
   assert.deepEqual([...vues].sort(), [...EMPREINTES].sort(), "une empreinte ne sert plus");
 });
 
+test("les images et la police des e-mails sont servies par megga.ai/courriels/, gardées à la reprise de la maquette", async () => {
+  assert.ok(GARDES.includes("courriels"));
+  const fichiers = readdirSync(join(PUBLIC, "courriels"));
+  assert.ok(fichiers.length > 0);
+  for (const f of fichiers) {
+    if (f === "LICENCE-Figtree.txt") continue;
+    const octets = readFileSync(join(PUBLIC, "courriels", f));
+    if (f.endsWith(".woff2")) {
+      assert.match(f, /^figtree-[a-z-]+\.woff2$/, f);
+      assert.equal(octets.subarray(0, 4).toString("latin1"), "wOF2", `${f} : pas une police woff2`);
+      continue;
+    }
+    assert.match(f, /^[a-z0-9-]+\.png$/, f);
+    assert.deepEqual([...octets.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47], `${f} : pas un PNG`);
+  }
+  const r = await Worker.fetch(new Request("https://megga.ai/courriels/logo-clair.png"), environnement().env);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("access-control-allow-origin"), "*");
+  const police = await Worker.fetch(new Request("https://megga.ai/polices/poppins-500.woff2"), environnement().env);
+  assert.equal(police.headers.get("access-control-allow-origin"), "*");
+  const page = await Worker.fetch(new Request("https://megga.ai/contact/"), environnement().env);
+  assert.equal(page.headers.get("access-control-allow-origin"), null);
+});
+
 test("les liens des pages restent sur megga.ai, app.megga.ai ou des adresses e-mail", () => {
   for (const f of FICHIERS.filter((x) => x.endsWith(".html"))) {
     const html = readFileSync(join(PUBLIC, f), "utf8");
@@ -371,4 +395,52 @@ test("la reprise refuse ce que la politique de sécurité bloquerait en ligne", 
   assert.deepEqual(defautsDe("p", '<button onclick="x()">'), ["p : un gestionnaire d'événement dans une balise (on…=)"]);
   assert.deepEqual(defautsDe("p", '<a href="javascript:x()">'), ["p : un lien javascript:"]);
   assert.equal(empreintesDe('<script src="/a.js"></script><script>b()</script>').length, 1);
+});
+
+// Adresse provisoire (02.12.2026) : le site répond à SITE_HOTE, jamais à megga.ai, sans renvoi vers l'application.
+const PROVISOIRE = "megga-ai.api-963.workers.dev";
+
+test("adresse provisoire : les pages se servent, la racine n'est rien, rien pour les moteurs de recherche", async () => {
+  const { env } = environnement();
+  const e = { ...env, SITE_HOTE: PROVISOIRE };
+  const page = await Worker.fetch(new Request(`https://${PROVISOIRE}/conditions/`), e);
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get("x-robots-tag"), "noindex, nofollow, noarchive");
+  const racine = await Worker.fetch(new Request(`https://${PROVISOIRE}/`), e);
+  assert.equal(racine.status, 404);
+  assert.equal(racine.headers.get("location"), null);
+  assert.equal(racine.headers.get("x-robots-tag"), "noindex, nofollow, noarchive");
+  const robots = await Worker.fetch(new Request(`https://${PROVISOIRE}/robots.txt`), e);
+  assert.equal(robots.status, 200);
+  assert.equal(await robots.text(), "User-agent: *\nDisallow: /\n");
+});
+
+test("adresse provisoire : http et toute autre adresse renvoient vers elle, jamais vers megga.ai", async () => {
+  const { env } = environnement();
+  const e = { ...env, SITE_HOTE: PROVISOIRE };
+  for (const depart of [`http://${PROVISOIRE}/conditions/?a=1`, "https://megga.ai/conditions/?a=1"]) {
+    const r = await Worker.fetch(new Request(depart), e);
+    assert.equal(r.status, 301, depart);
+    assert.equal(r.headers.get("location"), `https://${PROVISOIRE}/conditions/?a=1`);
+  }
+});
+
+test("adresse provisoire : security.txt et le formulaire de contact suivent l'adresse", async () => {
+  const { env, envois } = environnement();
+  const e = { ...env, SITE_HOTE: PROVISOIRE };
+  const txt = await (await Worker.fetch(new Request(`https://${PROVISOIRE}/.well-known/security.txt`), e)).text();
+  assert.match(txt, new RegExp(`Policy: https://${PROVISOIRE.replaceAll(".", "\\.")}/mentions-legales/`));
+  assert.match(txt, new RegExp(`Canonical: https://${PROVISOIRE.replaceAll(".", "\\.")}/\\.well-known/security\\.txt`));
+  const ancienne = new Request(`https://${PROVISOIRE}/contact/envoyer`, { method: "POST", headers: { origin: "https://megga.ai", "content-type": "application/json", "cf-connecting-ip": "1.2.3.4" }, body: JSON.stringify(MESSAGE) });
+  assert.equal((await Worker.fetch(ancienne, e)).status, 403);
+  const bonne = new Request(`https://${PROVISOIRE}/contact/envoyer`, { method: "POST", headers: { origin: `https://${PROVISOIRE}`, "content-type": "application/json", "cf-connecting-ip": "1.2.3.4" }, body: JSON.stringify(MESSAGE) });
+  assert.equal((await Worker.fetch(bonne, e)).status, 204);
+  assert.equal(envois.length, 1);
+});
+
+test("sans SITE_HOTE, le Worker sert megga.ai comme avant, sans noindex", async () => {
+  const { env } = environnement();
+  const r = await Worker.fetch(new Request("https://megga.ai/conditions/"), env);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("x-robots-tag"), null);
 });

@@ -32,7 +32,7 @@ async function codeRecu(): Promise<string> {
 }
 
 async function dire(page: Page, texte: string) {
-  const champ = page.getByRole("textbox", { name: "Écrire à votre clone" });
+  const champ = page.getByRole("textbox", { name: "Votre message" });
   await champ.fill(texte);
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 30_000 });
   await champ.press("Enter");
@@ -151,7 +151,7 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   await page.goto(`${APP}/clone`);
   await dire(page, `OUTIL envoyer_mail ${JSON.stringify({ a: "julie.martin@atelier-martin.fr", sujet: "Le devis", corps: "Bonjour Julie,\n\nC'est signé.\n\nBelle journée" })}`);
   await page.goto(`${APP}/clone/a-valider`);
-  const carte = page.locator('[data-testid^="carte-"]');
+  const carte = page.locator('[data-testid^="carte-"]:visible');
   await expect(carte).toHaveCount(1);
 
   // Le plancher, simulé à l'écran la première fois : la porte attend une preuve d'identité récente.

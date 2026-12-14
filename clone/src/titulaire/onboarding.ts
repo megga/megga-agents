@@ -56,9 +56,9 @@ export const ADRESSES = { tu: "Tutoyer les clients", vous: "Vouvoyer les clients
 export const LIMITES = { nom: 40, travail: 2000, autre: 500, exemple: 4000, outils: 100 } as const;
 const ID_OUTIL = /^[a-z0-9_]{1,60}$/;
 /** Le prénom d'un avatar, devenu le nom sous lequel le clone se présente : la règle du prénom du titulaire (index.ts). */
-const PRENOM = /^[\p{L}][\p{L}\p{M}' -]{0,39}$/u;
+export const PRENOM = /^[\p{L}][\p{L}\p{M}' -]{0,39}$/u;
 /** Un prénom tapé sur un téléphone : les lettres composées, l'apostrophe typographique (« N’Golo ») ramenée à la droite. */
-const prenomNormal = (t: string) => t.normalize("NFC").replace(/[’‘ʼ]/g, "'");
+export const prenomNormal = (t: string) => t.normalize("NFC").replace(/[’‘ʼ]/g, "'");
 
 export type ReponsesAccueil = {
   clone: { mascotte: Mascotte } | { avatar: true; nom: string };
@@ -75,7 +75,7 @@ export type ReponsesAccueil = {
 export type RefusChamp = { erreur: string; champ: string };
 
 const longueur = (t: string) => [...t].length;
-const SECRET = "texte invalide : un secret n'est jamais retenu";
+export const SECRET = "texte invalide : un secret n'est jamais retenu";
 
 /** Les réponses relues sans confiance : seulement des valeurs permises, sinon le premier champ refusé. */
 export function lireReponsesAccueil(c: Record<string, unknown>): ReponsesAccueil | RefusChamp {

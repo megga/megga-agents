@@ -12,12 +12,18 @@ import { messageErreur } from "@/app/connexion/erreurs";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai, membre } from "./admin/aides";
+import { sujetDe, themeDe } from "./courriels-aides";
 
 // Mes données d'un clone (lot C1.4c) : l'export et l'effacement, au titulaire seul ; et la double authentification des
 // entreprises, qui ferme la porte de Google et Microsoft et se note au journal. La porte est simulée.
 
 const SECRET = "secret-des-essais-de-la-console-assez-long";
-const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, auth: undefined as unknown }));
+type Courriel = { a: string; sujet: string; texte: string; html: string };
+const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, auth: undefined as unknown, courriels: [] as Courriel[] }));
+vi.mock("@/lib/courriel", async (original) => ({
+  ...(await original<typeof import("@/lib/courriel")>()),
+  envoyer: async (m: Courriel) => void etat.courriels.push(m),
+}));
 vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => etat.db, donnees: () => etat.db }));
 vi.mock("@/lib/auth", async (original) => {
   const o = await original<typeof import("@/lib/auth")>();
@@ -25,13 +31,15 @@ vi.mock("@/lib/auth", async (original) => {
   return { ...o, auth: () => etat.auth, sessionDe: (r: Request) => (etat.auth as A).api.getSession({ headers: r.headers }) };
 });
 
-const porte = { effacer: 200, message: "titulaire introuvable", messages: 200, cartes: null as unknown, conversation: 200, appels: [] as { chemin: string; entete: string; corps?: string }[] };
+const porte = { theme: "clair", effacer: 200, message: "titulaire introuvable", messages: 200, cartes: null as unknown, conversation: 200, appels: [] as { chemin: string; entete: string; corps?: string }[] };
 let cookie = "";
 let id = "";
 const MOT_DE_PASSE = "un-bon-mot-de-passe";
 
 beforeEach(async () => {
   oublierSessions();
+  porte.theme = "clair";
+  etat.courriels.length = 0;
   porte.effacer = 200;
   porte.messages = 200;
   porte.cartes = null;
@@ -45,13 +53,14 @@ beforeEach(async () => {
     const chemin = new URL(url).pathname;
     porte.appels.push({ chemin: chemin + new URL(url).search, entete: String((init.headers as Record<string, string>)?.authorization ?? ""), ...(init.body ? { corps: String(init.body) } : {}) });
     if (chemin === "/conversation" && porte.conversation !== 200) return Response.json({ erreur: "x" }, { status: porte.conversation });
-    if (chemin === "/conversation") return Response.json([{ id: 1, auteur: "titulaire", canal: "app", texte: "Bonjour", le: "x" }]);
+    if (chemin === "/conversation") return Response.json([{ id: 1, auteur: "titulaire", canal: "app", texte: "Bonjour", le: "x" }, ...(porte.cartes ? [{ id: 2, auteur: "clone", canal: "app", texte: "", le: "x", cartes: porte.cartes }] : [])]);
     if (chemin === "/messages")
       return porte.messages === 200
         ? Response.json({ reponse: "Bonjour Ondine.", actions: [{ outil: "x" }], route: "exterieur", credits: 1, ...(porte.cartes ? { cartes: porte.cartes } : {}) })
         : Response.json({ erreur: "x" }, { status: porte.messages });
     if (chemin === "/interne/session") return Response.json({ jeton: "jeton-court" });
     if (chemin === "/export") return Response.json({ portrait: { faits: ["aime le thé"] } });
+    if (chemin === "/interne/theme") return Response.json({ theme: porte.theme });
     if (chemin === "/interne/effacer") return Response.json(porte.effacer === 200 ? { efface: true } : { erreur: porte.message }, { status: porte.effacer });
     return Response.json({ revoque: true });
   }));
@@ -135,13 +144,48 @@ describe("Mes données", () => {
     porte.appels.length = 0;
     const r = await appel(effacer, "/api/clone/effacer", { raison: "cher" });
     expect(r.status).toBe(204);
-    expect(porte.appels[0].chemin).toBe("/interne/effacer");
+    // Le thème des e-mails, lu tant que le clone existe ; puis la porte efface.
+    expect(porte.appels.slice(0, 2).map((a) => a.chemin)).toEqual(["/interne/theme", "/interne/effacer"]);
     expect(r.headers.getSetCookie().some((c) => c.includes("session_token=;") || /session_token=[^;]*;.*Max-Age=0/i.test(c))).toBe(true);
     expect(await compteExiste()).toBe(false);
     for (const t of ["session", "account", "clone_compte"]) {
       const col = t === "clone_compte" ? "utilisateur" : '"userId"';
       expect(await etat.db.un(`SELECT 1 AS n FROM ${t} WHERE ${col} = ?`, id), t).toBeUndefined();
     }
+  });
+
+  it("« Votre compte est supprimé » (n-suppression) : une fois, à l'adresse du compte, dans son thème, et seulement après la suppression", async () => {
+    porte.theme = "sombre";
+    await prouver("courrielLe");
+    porte.effacer = 503;
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(503);
+    await new Promise((f) => setTimeout(f, 20));
+    expect(etat.courriels).toEqual([]);
+    porte.effacer = 200;
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(204);
+    await vi.waitFor(() => expect(etat.courriels).toHaveLength(1));
+    const [m] = etat.courriels;
+    expect(m).toMatchObject({ a: "ondine@exemple.fr", sujet: sujetDe("n-suppression") });
+    expect(themeDe(m.html)).toBe("sombre");
+    expect(m.html).toContain('href="mailto:support@megga.ai"');
+    // La session est fermée : un second appel ne trouve plus personne, et rien ne repart.
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(401);
+    await new Promise((f) => setTimeout(f, 20));
+    expect(etat.courriels).toHaveLength(1);
+  });
+
+  it("deux demandes de suppression en même temps (double clic, deux onglets) : un seul e-mail « Votre compte est supprimé », un seul départ noté", async () => {
+    await prouver("courrielLe");
+    porte.effacer = 200;
+    const departs = async () => ((await etat.db.un("SELECT COUNT(*) AS n FROM clone_depart")) as { n: number | string }).n;
+    const avant = Number(await departs());
+    const reponses = await Promise.all([appel(effacer, "/api/clone/effacer", { raison: "cher" }), appel(effacer, "/api/clone/effacer", { raison: "cher" })]);
+    expect(reponses.some((r) => r.status === 204)).toBe(true);
+    expect(await compteExiste()).toBe(false);
+    await vi.waitFor(() => expect(etat.courriels).toHaveLength(1));
+    await new Promise((f) => setTimeout(f, 30));
+    expect(etat.courriels).toHaveLength(1);
+    expect(Number(await departs())).toBe(avant + 1);
   });
 
   it("un clone déjà effacé à la porte laisse supprimer le compte ; un autre 404 (une adresse mal posée) non", async () => {
@@ -306,9 +350,26 @@ describe("la conversation dans l'app", () => {
     expect([panne.status, ((await panne.json()) as { erreur: string }).erreur]).toEqual([503, TC.erreurGenerale]);
   });
 
-  it("un message : ses cartes d'applications à connecter reviennent avec la réponse, relues ; aucune autre", async () => {
+  // Sous-lot 26.1 : une carte gardée avant portait le logo du fournisseur de connexions ; relue ici, jamais au navigateur.
+  it("la conversation relue : les cartes gardées passent par le même tri que celles d'un message, logo compris", async () => {
     porte.cartes = [
       { genre: "connexion", service: "notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion", chezApplication: true },
+      { genre: "connexion", service: "c-hubspot", nom: "HubSpot", logo: "/logos/hubspot.svg" },
+      { genre: "choix", tache: "t", question: "?" },
+    ];
+    const r = await lireConversation(new Request("http://localhost/api/clone/conversation", { headers: { cookie } }));
+    const { echanges } = (await r.json()) as { echanges: Record<string, unknown>[] };
+    expect(echanges[1].cartes).toEqual([
+      { genre: "connexion", service: "notion", nom: "Notion", chezApplication: true },
+      { genre: "connexion", service: "c-hubspot", nom: "HubSpot", logo: "/logos/hubspot.svg" },
+    ]);
+    expect(JSON.stringify(echanges)).not.toMatch(/composio/i);
+    expect(echanges[0]).not.toHaveProperty("cartes");
+  });
+
+  it("un message : ses cartes d'applications à connecter reviennent avec la réponse, relues ; aucune autre", async () => {
+    porte.cartes = [
+      { genre: "connexion", service: "notion", nom: "Notion", logo: "/logos/notion.svg", chezApplication: true },
       { genre: "connexion", service: "c-x", nom: "X", logo: "https://pirate.example/x.png" },
       { genre: "compte", service: "gmail" },
       { genre: "connexion", service: "../y", nom: "Y" },
@@ -317,7 +378,7 @@ describe("la conversation dans l'app", () => {
     expect(await r.json()).toEqual({
       reponse: "Bonjour Ondine.",
       cartes: [
-        { genre: "connexion", service: "notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion", chezApplication: true },
+        { genre: "connexion", service: "notion", nom: "Notion", logo: "/logos/notion.svg", chezApplication: true },
         { genre: "connexion", service: "c-x", nom: "X" },
       ],
     });

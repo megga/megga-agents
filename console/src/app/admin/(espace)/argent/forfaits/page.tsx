@@ -1,77 +1,95 @@
 import { Bandeau } from "@/components/admin/erreurs";
-import { filtrerClients, peut, peutReglerForfaits } from "@/lib/admin/acces";
+import { filtrerClients, peut, peutReglerForfaits, type Acces } from "@/lib/admin/acces";
+import { PART_RECHARGE, rechargeCommune, remiseCommune, type Qui, type VueArgent } from "@/lib/admin/argent-ecran";
 import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
-import { gardePage } from "@/lib/admin/garde";
 import { bornerPayants } from "@/lib/admin/payants";
 import { TA } from "@/lib/admin/textes";
+import { TAC } from "@/lib/admin/textes-argent-clones";
+import { TAG } from "@/lib/admin/textes-argent";
 import { FormAbonnement, FormRecharge } from "../../payants/forfaits/abonnement";
-import { FormCatalogue } from "../../payants/forfaits/catalogue";
-import { DossierArgent } from "../cadre";
-import { ForfaitsClones } from "../clones";
+import { EcranArgent } from "../cadre";
+import { lireGrille, OffresClones } from "../clones";
+import { entreeArgent } from "../commun";
+import { ecrire, prixDe, type Devise } from "@/lib/admin/argent-devises";
+import { ForfaitsEntreprises } from "./entreprises";
 
-// Le dossier des forfaits (couts.voir pour le lire, toile Console MEGGA, C-Argent) : chaque forfait, son prix, ses
-// conversations, ses abonnés, sa recharge. Le catalogue se règle avec tarifs.regler sur un périmètre complet ; l'abonnement
-// d'un client et ses recharges hors Stripe, avec tarifs.regler, pour les clients du périmètre.
+// Les forfaits (toile Console MEGGA, Argent.dc.html, état Forfaits ; couts.voir pour les lire). Entreprises : la carte de
+// tête et le tableau (forfaits/entreprises.tsx) ; avec tarifs.regler, sous le tableau, l'abonnement d'un client et sa
+// recharge hors Stripe (gestes d'avant, que la toile ne dessine pas). Clones : l'essai en tête, puis les offres et les
+// crédits en plus (clones.tsx).
 
-const BLOC = "flex min-w-0 flex-col gap-1 rounded-[18px] bg-bg px-5 py-[18px] @max-[700px]:p-4";
-const LIGNE = "grid min-h-11 grid-cols-[minmax(0,1fr)_120px_130px_80px] items-center gap-3 text-[14px] @max-[700px]:grid-cols-[minmax(0,1fr)_78px_92px_52px] @max-[700px]:gap-2 @max-[700px]:text-[13px]";
+type Entree = { a: Acces; qui: Qui; vues: VueArgent[]; bascule: { qui: Qui; href: string }[]; devise: Devise | null };
 
-export default async function PageForfaits() {
-  const a = await gardePage("couts.voir");
+async function Entreprises({ a, qui, vues, bascule, devise }: Entree) {
   const [lu, liste] = await Promise.all([ouRefus(atelier.payants()), ouRefus(atelier.clients())]);
-  // L'atelier muet : la liste le dit (et ce dossier, sur un cadre étroit) ; les offres des clones, qui n'en dépendent pas, restent.
-  if (lu instanceof RefusChamps)
-    return (
-      <DossierArgent icone="forfait" nom={TA.forfaits} sous="" niveau="h1">
-        <div className="hidden @max-[1000px]:block">
-          <Bandeau>{lu.message}</Bandeau>
-        </div>
-        <ForfaitsClones a={a} />
-      </DossierArgent>
-    );
+  if (lu instanceof RefusChamps) {
+    return <EcranArgent key={qui} qui={qui} vue="forfaits" bascule={bascule} vues={vues} devise={devise}><Bandeau>{lu.message}</Bandeau></EcranArgent>;
+  }
   const v = bornerPayants(a, lu);
   const c = v.catalogue;
   const regle = peut(a, "tarifs.regler");
-  const abonnements = new Map(lu.clients.map((l) => [l.client, l]));
-  const abonnes = (id: string) => v.clients.filter((l) => l.abonnement.forfait === id && l.abonnement.statut !== "parti").length;
+  const abonnes = Object.fromEntries(c.forfaits.map((f) => [f.id, v.clients.filter((l) => l.abonnement.forfait === f.id && l.abonnement.statut !== "parti").length]));
+  const remise = remiseCommune(c.forfaits);
+  const recharge = rechargeCommune(c.forfaits);
+  const lesAbonnements = new Map(lu.clients.map((l) => [l.client, l]));
   const clients = liste instanceof RefusChamps ? [] : filtrerClients(a, liste.clients).map((x) => ({
-    id: x.id, nom: x.entreprise || x.id, abonnement: abonnements.get(x.id)?.abonnement ?? null, stripeRelie: !!abonnements.get(x.id)?.stripe?.relie,
+    id: x.id, nom: x.entreprise || x.id, abonnement: lesAbonnements.get(x.id)?.abonnement ?? null, stripeRelie: !!lesAbonnements.get(x.id)?.stripe?.relie,
+    devise: x.devise ?? lesAbonnements.get(x.id)?.devise,
   }));
   return (
-    <DossierArgent icone="forfait" nom={TA.forfaits} sous={TA.multipleVise(c.multiplicateur)} niveau="h1">
-      {peutReglerForfaits(a) ? (
-        <FormCatalogue catalogue={c} />
-      ) : (
-        <section aria-label={TA.forfaits} className={BLOC}>
-          <div className={LIGNE + " min-h-[22px]! text-[12px]! text-faint"}>
-            <span>{TA.forfait}</span>
-            <span className="text-right">{TA.prixMensuel}</span>
-            <span className="text-right">{TA.conversations}</span>
-            <span className="text-right">{TA.clients}</span>
-          </div>
-          {c.forfaits.length ? c.forfaits.map((f) => (
-            <div key={f.id} className={LIGNE}>
-              <span className="flex min-w-0 flex-col">
-                <b className="truncate font-[500]">{f.nom}</b>
-                {f.recharge && <span className="truncate text-[12.5px] text-muted-ink">{TA.rechargeDe(f.recharge.conversations, TA.montantEn(f.recharge.prix, c.devise))}</span>}
-              </span>
-              <span className="text-right text-muted-ink tabular-nums">{TA.montantEn(f.prix_mensuel, c.devise)}</span>
-              <span className="text-right text-muted-ink tabular-nums">{TA.nombre(f.conversations)}</span>
-              <span className="text-right text-muted-ink tabular-nums">{TA.nombre(abonnes(f.id))}</span>
-            </div>
-          )) : <span className="text-[13px] text-muted-ink">{TA.aucunForfait}</span>}
-        </section>
-      )}
+    <EcranArgent key={qui} qui={qui} vue="forfaits" bascule={bascule} vues={vues} devise={devise}>
+      <ForfaitsEntreprises
+        catalogue={c}
+        abonnes={abonnes}
+        regler={peutReglerForfaits(a)}
+        resume={{
+          lib: remise === null ? TA.multipleVise(c.multiplicateur) : TAG.multipleEtRemise(c.multiplicateur, remise),
+          recharge: recharge ? {
+            conversations: TA.nombre(recharge.conversations),
+            prix: Object.fromEntries(Object.entries(prixDe(recharge, recharge.prix, c.devise)).map(([d, p]) => [d, ecrire(p, Number.isInteger(p) ? 0 : 2)])),
+            sous: TAG.sousPart(PART_RECHARGE),
+          } : null,
+        }}
+      />
       {regle && liste instanceof RefusChamps && <Bandeau etat="warn">{liste.message}</Bandeau>}
       {regle && c.forfaits.length > 0 && clients.length > 0 && (
-        <>
+        <section className="ag-carte ag-gestes">
           <FormAbonnement clients={clients} forfaits={c.forfaits} />
           <FormRecharge clients={clients} />
+        </section>
+      )}
+    </EcranArgent>
+  );
+}
+
+async function Clones({ a, qui, vues, bascule, devise }: Entree) {
+  const g = await lireGrille(a);
+  return (
+    <EcranArgent key={qui} qui={qui} vue="forfaits" bascule={bascule} vues={vues} devise={devise}>
+      {"erreur" in g ? (
+        <Bandeau etat="warn">{g.erreur}</Bandeau>
+      ) : (
+        <>
+          <section className="ag-hero" aria-label={TA.forfaits}>
+            <div className="ag-ht"><h2>{TA.forfaits}</h2></div>
+            <div className="ag-kp">
+              <div className="ag-k"><span className="lib">{TAC.essai}</span><b>{TAC.jours(g.grille.essai.jours)}</b></div>
+              <div className="ag-k"><span className="lib">{TAG.creditsEssai}</span><b>{TA.nombre(g.grille.essai.credits)}</b></div>
+              <div className="ag-k"><span className="lib">{TAG.parPersonne}</span><b>{TAG.uneFois}</b></div>
+            </div>
+          </section>
+          <section className="ag-carte ag-remplit" aria-label={TAC.clones}>
+            <OffresClones grille={g.grille} titulaires={g.titulaires} />
+          </section>
         </>
       )}
-      <ForfaitsClones a={a} />
-    </DossierArgent>
+    </EcranArgent>
   );
+}
+
+export default async function PageForfaits({ searchParams }: PageProps<"/admin/argent/forfaits">) {
+  const e = await entreeArgent("forfaits", searchParams);
+  return e.qui === "clones" ? <Clones {...e} /> : <Entreprises {...e} />;
 }
 
 export const instant = false;

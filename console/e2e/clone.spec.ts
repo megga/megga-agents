@@ -32,7 +32,7 @@ async function codeRecu(): Promise<string> {
 
 /** Écrire un message, comme une personne : une fois le tour précédent fini (le bouton d'envoi redevient actif). */
 async function dire(page: Page, texte: string) {
-  const champ = page.getByRole("textbox", { name: "Écrire à votre clone" });
+  const champ = page.getByRole("textbox", { name: "Votre message" });
   await champ.fill(texte);
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 30_000 });
   await champ.press("Enter");
@@ -97,7 +97,7 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   const corps = await entree.text();
   expect(entree.status() === 307 || corps.includes("NEXT_REDIRECT;replace;/clone/premiers-pas;")).toBe(true);
   expect(corps).not.toContain('aria-label="Vos agents"');
-  expect(corps).not.toContain("Écrire à votre clone");
+  expect(corps).not.toContain('aria-label="Votre message"');
   await reprise.goto(`${APP}/clone`);
   await expect(reprise).toHaveURL(`${APP}/clone/premiers-pas?etape=4`);
   await expect(titre(reprise)).toHaveText(/Quels outils utilisez-vous/);

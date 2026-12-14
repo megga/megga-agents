@@ -49,8 +49,8 @@ export function configurationPortail(produits) {
   const c = {
     "metadata[usage]": "clone",
     default_return_url: `${CONSOLE}/clone/reglages/forfait`,
-    "business_profile[privacy_policy_url]": "https://megga.ai/confidentialite/",
-    "business_profile[terms_of_service_url]": "https://megga.ai/conditions/",
+    "business_profile[privacy_policy_url]": "https://megga-ai.api-963.workers.dev/confidentialite/",
+    "business_profile[terms_of_service_url]": "https://megga-ai.api-963.workers.dev/conditions/",
     "features[customer_update][enabled]": "false",
     "features[invoice_history][enabled]": "true",
     "features[payment_method_update][enabled]": "true",

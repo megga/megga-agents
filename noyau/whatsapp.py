@@ -13,6 +13,7 @@ import json
 import re
 import time
 from dataclasses import asdict, dataclass
+from pathlib import Path
 
 import httpx
 
@@ -384,6 +385,31 @@ class Expediteur:
             raise RuntimeError(f"Meta fichier {f.status_code}")
         return f.content[:maximum]
 
+    async def telecharger_vers(self, media_id: str, chemin, maximum: int = MEDIA_MAX) -> int:
+        """Un média reçu écrit dans `chemin` au fil du téléchargement, jamais entier en mémoire (un PDF de 100 Mo) ; sa
+        taille. Au-delà de `maximum` octets, annoncés ou reçus : erreur, et rien ne reste sur le disque."""
+        r = await self._client.get(f"{self._graph}/{media_id}", headers=self._auth)
+        if r.status_code >= 400:
+            raise RuntimeError(f"Meta média {r.status_code}")
+        info = r.json()
+        if not info.get("url") or int(info.get("file_size") or 0) > maximum:
+            raise RuntimeError("média absent ou trop lourd")
+        n = 0
+        try:
+            async with self._client.stream("GET", info["url"], headers=self._auth) as f:
+                if f.status_code >= 400:
+                    raise RuntimeError(f"Meta fichier {f.status_code}")
+                with open(chemin, "wb") as sortie:
+                    async for morceau in f.aiter_bytes():
+                        n += len(morceau)
+                        if n > maximum:
+                            raise RuntimeError("média absent ou trop lourd")
+                        sortie.write(morceau)
+        except BaseException:
+            Path(chemin).unlink(missing_ok=True)
+            raise
+        return n
+
 
 class SansWhatsApp:
     """L'expéditeur d'un agent branché seulement par API : rien ne part sur WhatsApp."""
@@ -408,6 +434,9 @@ class SansWhatsApp:
         self._refus()
 
     async def telecharger(self, media_id: str, maximum: int = MEDIA_MAX) -> bytes:
+        self._refus()
+
+    async def telecharger_vers(self, media_id: str, chemin, maximum: int = MEDIA_MAX) -> int:
         self._refus()
 
     async def televerser(self, octets: bytes, type_: str, nom: str) -> str:

@@ -2,21 +2,23 @@
 
 import { useState } from "react";
 import { useDemande } from "@/components/admin/demande";
-import { CaseLigne, LigneBloc } from "@/components/admin/dossiers";
+import { CaseLigne, EtatPlein, LigneBloc } from "@/components/admin/dossiers";
 import { envoyer, refusDe } from "@/components/admin/envoyer";
 import { ErreursChamps } from "@/components/admin/erreurs";
-import { Bas, Case, CHAMP, Fenetre, PLEIN, useGeste } from "@/components/admin/gestes-dossier";
+import { Bas, Case, CHAMP, ETIQUETTE, Fenetre, LIEN, PLEIN, useGeste } from "@/components/admin/gestes-dossier";
 import { Liste } from "@/components/admin/liste";
+import { useNote } from "@/components/admin/note";
 import type { Destination, RegleAlerte } from "@/lib/admin/atelier";
 import type { ChampErreur } from "@/lib/admin/champs";
 import { genreDestination, idLibre, type EtatVu, type Mesures } from "@/lib/admin/reglages-vue";
 import { TA } from "@/lib/admin/textes";
 import { GenreEtAdresse } from "./destinations";
 
-// Les règles des alertes envoyées dans les Réglages (toile Console MEGGA, C-Reglages, lot D5) : une ligne par règle, son état
-// en un mot de couleur ; avec alertes.regler sur un périmètre complet, un clic ouvre la règle dans une fenêtre, « Ajouter une
-// règle » en ouvre une neuve. L'atelier reçoit toujours la liste entière et la valide champ par champ ; une règle se supprime
-// dans sa fenêtre. Les clients visés d'une règle ne se changent pas ici : gardés tels quels (tous, par défaut). La mesure, la
+// Les règles des alertes envoyées dans les Réglages (toile Console MEGGA, Reglages.dc.html, R-Regle, R-Regle-Nouvelle,
+// R-Regle-Supprimer) : une ligne par règle, son état en un mot de couleur ; avec alertes.regler sur un périmètre complet, un
+// clic ouvre la règle dans une fenêtre, « Ajouter une règle » en ouvre une neuve. Enregistrer part sans question et se dit dans
+// un toast ; l'atelier reçoit toujours la liste entière et la valide champ par champ. « Supprimer la règle », tout à gauche du
+// bas de sa fenêtre, se confirme. Les clients visés d'une règle ne se changent pas ici : gardés tels quels (tous, par défaut). La mesure, la
 // comparaison et le cas sans données se choisissent dans nos listes dessinées (lot D6).
 
 type Ligne = Omit<RegleAlerte, "alerte" | "avertissement" | "fenetre_jours" | "rappel_heures"> & {
@@ -73,7 +75,7 @@ export function listeAEnvoyer(regles: readonly RegleAlerte[], ouverte: RegleAler
 function Champ({ titre, children }: { titre: string; children: React.ReactNode }) {
   return (
     <label className="flex min-w-0 flex-col gap-1.5">
-      <span className="text-[13px] font-[500] text-muted-ink">{titre}</span>
+      <span className={ETIQUETTE}>{titre}</span>
       {children}
     </label>
   );
@@ -83,7 +85,7 @@ function Champ({ titre, children }: { titre: string; children: React.ReactNode }
 function ChampListe<T extends string>({ titre, valeur, choix, onChoix }: { titre: string; valeur: T; choix: { valeur: T; nom: string }[]; onChoix: (v: T) => void }) {
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <span aria-hidden className="text-[13px] font-[500] text-muted-ink">{titre}</span>
+      <span aria-hidden className={ETIQUETTE}>{titre}</span>
       <Liste nom={titre} valeur={valeur} choix={choix} onChoix={onChoix} />
     </div>
   );
@@ -92,18 +94,20 @@ function ChampListe<T extends string>({ titre, valeur, choix, onChoix }: { titre
 /** Une règle dans sa fenêtre : la changer, ou la supprimer ; neuve (regle null), l'ajouter. */
 function FenetreRegle({ ctx, regle, ouvert, fermer }: { ctx: Contexte; regle: RegleAlerte | null; ouvert: boolean; fermer: () => void }) {
   const { router } = useGeste();
-  const { avant, demander, fenetre } = useDemande();
+  const { demander, fenetre } = useDemande();
+  const dire = useNote();
   const [l, setL] = useState<Ligne>(() => (regle ? ligneDe(regle) : neuve(ctx.mesures)));
   const [refus, setRefus] = useState<{ erreur: string; champs: ChampErreur[] } | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const changer = (v: Partial<Ligne>) => setL((x) => ({ ...x, ...v }));
 
-  async function envoyerListe(liste: unknown[]) {
+  async function envoyerListe(liste: unknown[], fait: string) {
     setEnvoi(true);
     setRefus(null);
     try {
       await envoyer("/api/admin/alertes/regles", "PUT", liste);
       fermer();
+      dire(fait);
       router.refresh();
     } catch (e) {
       setRefus(refusDe(e));
@@ -112,20 +116,29 @@ function FenetreRegle({ ctx, regle, ouvert, fermer }: { ctx: Contexte; regle: Re
     }
   }
 
-  const enregistrer = () => envoyerListe(listeAEnvoyer(ctx.regles, regle, l));
-  const supprimer = () => envoyerListe(ctx.regles.filter((r) => r.id !== regle?.id));
+  const enregistrer = () => envoyerListe(listeAEnvoyer(ctx.regles, regle, l), TA.reglesEnregistrees);
+  const supprimer = () => envoyerListe(ctx.regles.filter((r) => r.id !== regle?.id), TA.regleSupprimee);
 
   return (
     <Fenetre ouvert={ouvert} onFermer={fermer} titre={regle ? regle.nom : TA.nouvelleRegle} large>
-      <form noValidate onSubmit={avant(TA.enregistrerRegleQuestion(l.nom.trim() || TA.nouvelleRegle), TA.enregistrer, () => void enregistrer())} className="flex flex-col gap-[22px]">
+      <form
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (l.nom.trim() && !envoi) void enregistrer();
+        }}
+        className="flex flex-col gap-5"
+      >
         <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
           <div className="col-span-full">
             <Champ titre={TA.nomRegle}>
               <input value={l.nom} maxLength={80} onChange={(e) => changer({ nom: e.target.value })} className={CHAMP} />
             </Champ>
           </div>
-          <ChampListe titre={TA.mesure} valeur={l.mesure} onChoix={(mesure) => changer({ mesure })}
-            choix={Object.entries(ctx.mesures).map(([k, m]) => ({ valeur: k, nom: m.libelle }))} />
+          <div className="col-span-full">
+            <ChampListe titre={TA.mesure} valeur={l.mesure} onChoix={(mesure) => changer({ mesure })}
+              choix={Object.entries(ctx.mesures).map(([k, m]) => ({ valeur: k, nom: m.libelle }))} />
+          </div>
           <ChampListe titre={TA.comparaison} valeur={l.comparaison} onChoix={(comparaison) => changer({ comparaison })}
             choix={COMPARAISONS.map((c) => ({ valeur: c, nom: TA.comparaisons[c] }))} />
           <Champ titre={TA.seuilAlerte}>
@@ -142,13 +155,13 @@ function FenetreRegle({ ctx, regle, ouvert, fermer }: { ctx: Contexte; regle: Re
           </Champ>
           <ChampListe titre={TA.sansDonnees} valeur={l.sans_donnees} onChoix={(sans_donnees) => changer({ sans_donnees })}
             choix={(Object.keys(TA.sansDonneesChoix) as Ligne["sans_donnees"][]).map((k) => ({ valeur: k, nom: TA.sansDonneesChoix[k] }))} />
-          <div className="flex items-end pb-3">
+          <div className="flex items-end pb-[9px] max-sm:pb-0">
             <Case coche={l.en_pause} onChange={(v) => changer({ en_pause: v })}>{TA.enPause}</Case>
           </div>
         </div>
         {ctx.destinations.length > 0 && (
           <div role="group" aria-label={TA.destinations} className="flex flex-col gap-2.5">
-            <span className="text-[13px] font-[500] text-muted-ink">{TA.destinations}</span>
+            <span className={ETIQUETTE}>{TA.destinations}</span>
             {ctx.destinations.map((d) => (
               <Case key={d.id} coche={l.destinations.includes(d.id)} onChange={(v) => changer({ destinations: v ? [...l.destinations, d.id] : l.destinations.filter((x) => x !== d.id) })}>
                 <span className="min-w-0">
@@ -158,13 +171,14 @@ function FenetreRegle({ ctx, regle, ouvert, fermer }: { ctx: Contexte; regle: Re
             ))}
           </div>
         )}
-        <ErreursChamps erreur={refus?.erreur ?? null} champs={refus?.champs} />
+        <ErreursChamps erreur={refus?.erreur ?? null} champs={refus?.champs} fenetre />
         <Bas
           onAnnuler={fermer}
           bouton={TA.enregistrer}
+          pret={!!l.nom.trim()}
           envoi={envoi}
           gauche={regle ? (
-            <button type="button" onClick={() => demander(TA.supprimerRegleQuestion(regle.nom), TA.supprimer, () => void supprimer())} className="text-[14px] font-[500] text-rouge hover:underline">
+            <button type="button" onClick={() => demander(TA.supprimerRegleQuestion(regle.nom), TA.supprimer, () => void supprimer())} className={LIEN}>
               {TA.supprimerRegle}
             </button>
           ) : undefined}
@@ -196,7 +210,7 @@ export function LignesRegles({ ctx, vues, modifiable }: { ctx: Contexte; vues: {
       gauche={<CaseLigne nom="activite" />}
       nom={v.regle.nom}
       sous={v.sous}
-      droite={<span className={"font-[500] " + v.etat.classe}>{v.etat.texte}</span>}
+      droite={<EtatPlein ton={v.etat.ton}>{v.etat.texte}</EtatPlein>}
     />
   );
   if (!vues.length) return <p className="m-0 py-2 text-[14px] text-faint">{TA.videRegles}</p>;

@@ -1,0 +1,194 @@
+{
+ "hote_regroupe": false,
+ "session_lecture_seule": true,
+ "version_serveur": "18.7 (3190d2f)",
+ "base_lecture_seule_par_defaut": false,
+ "taille_mo": 9.04,
+ "sessions_du_role": 0,
+ "tables": 25,
+ "lignes_estimees": 44,
+ "toutes": [
+  [
+   "public.compte_photo",
+   1,
+   0.082
+  ],
+  [
+   "public.session",
+   3,
+   0.066
+  ],
+  [
+   "public.twoFactor",
+   1,
+   0.066
+  ],
+  [
+   "public.admin_membre",
+   3,
+   0.049
+  ],
+  [
+   "public.verification",
+   4,
+   0.049
+  ],
+  [
+   "public.admin_invitation",
+   3,
+   0.049
+  ],
+  [
+   "public.clone_compte",
+   1,
+   0.049
+  ],
+  [
+   "public.user",
+   4,
+   0.049
+  ],
+  [
+   "public.admin_role",
+   5,
+   0.049
+  ],
+  [
+   "public.admin_journal",
+   7,
+   0.049
+  ],
+  [
+   "public.account",
+   4,
+   0.049
+  ],
+  [
+   "public.admin_semis",
+   1,
+   0.033
+  ],
+  [
+   "public.passkey",
+   0,
+   0.033
+  ],
+  [
+   "public.clone_demande",
+   2,
+   0.033
+  ],
+  [
+   "public.clone_code",
+   1,
+   0.033
+  ],
+  [
+   "public.compte_connexion",
+   4,
+   0.033
+  ],
+  [
+   "public.agent",
+   0,
+   0.025
+  ],
+  [
+   "public.clone_activite_attente",
+   0,
+   0.025
+  ],
+  [
+   "public.clone_support",
+   0,
+   0.025
+  ],
+  [
+   "public.clone_adresse",
+   0,
+   0.016
+  ],
+  [
+   "public.usage_agent",
+   0,
+   0.016
+  ],
+  [
+   "public.compte_fournisseur",
+   0,
+   0.016
+  ],
+  [
+   "public.clone_depart",
+   0,
+   0.016
+  ],
+  [
+   "public.clone_appareil",
+   0,
+   0.016
+  ],
+  [
+   "public.admin_clone_relance",
+   0,
+   0.016
+  ]
+ ],
+ "types": [
+  [
+   "text",
+   119
+  ],
+  [
+   "timestamp with time zone",
+   17
+  ],
+  [
+   "integer",
+   12
+  ],
+  [
+   "boolean",
+   6
+  ],
+  [
+   "bigint",
+   1
+  ]
+ ],
+ "identites": [
+  [
+   "admin_journal",
+   "id",
+   "ALWAYS"
+  ]
+ ],
+ "sequences": 1,
+ "colonnes_par_table": {
+  "clone_support": 3,
+  "agent": 8,
+  "clone_appareil": 3,
+  "admin_journal": 8,
+  "usage_agent": 3,
+  "passkey": 11,
+  "clone_compte": 4,
+  "compte_photo": 5,
+  "admin_clone_relance": 3,
+  "clone_code": 4,
+  "account": 13,
+  "clone_adresse": 6,
+  "user": 12,
+  "twoFactor": 7,
+  "compte_connexion": 2,
+  "admin_semis": 1,
+  "admin_membre": 7,
+  "compte_fournisseur": 5,
+  "clone_activite_attente": 4,
+  "verification": 6,
+  "session": 14,
+  "admin_invitation": 13,
+  "clone_depart": 4,
+  "admin_role": 7,
+  "clone_demande": 2
+ }
+}

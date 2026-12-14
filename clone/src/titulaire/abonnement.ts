@@ -24,7 +24,8 @@ import {
 } from "../../commun/offres";
 import { facturer, type Genre, PaiementRefuse, PanneSansPrelevement } from "../porte/achats";
 import { type Abonnement, modePaiement, moisApres, PanneStripe, relireAbonnement } from "../porte/stripe";
-import { type Courriel, envoyerService } from "./courriels";
+import { nombre as nombreFr } from "../../commun/courriels";
+import { agentCourriel, dateCourriel, envoyerService, lienConsole } from "./courriels";
 import type { Magasin } from "./magasin";
 
 const JOUR = 86_400_000;
@@ -419,10 +420,17 @@ export async function synchroniser(m: Magasin, a: Abonnement, p: Precisions = {}
       m.poser("abo_refus", p.facture ? somme(p.facture.montant, p.facture.devise) : offreEtPrix(m).prix);
       if (m.reglage("abo_paye") === "1") {
         await planifierUneFois(m, le + IMPAYE_JOURS * JOUR, { quoi: "pause", le });
-        await envoyerService(m, courrielRefus(m, le));
-      } else await envoyerService(m, courrielPause(m, le));
+        await envoyerService(m, () => courrielRefus(m, le));
+      } else await envoyerService(m, () => courrielPause(m, le));
     }
   } else m.poser("abo_impaye_le", 0);
+
+  // La bienvenue, au premier essai du titulaire (une seule fois, quel que soit le mode : un essai de test ne la redonne pas).
+  if (a.etat === "essai" && courant !== a.id && m.reglage("bienvenue_envoyee") !== "1") {
+    m.poser("bienvenue_envoyee", 1);
+    const fin = a.finEssai ?? a.fin;
+    await envoyerService(m, async () => ({ id: "n-bienvenue", prenom: (await m.prenom()) || undefined, agent: await agentCourriel(m), finEssai: dateCourriel(m, fin, false), lien: lienConsole(m, "logiciel") }));
+  }
 
   // Les rappels : la fin de l'essai, 3 jours avant ; le renouvellement de l'annuel, 30 jours avant.
   if (a.etat === "essai" && !a.arret && a.finEssai && a.finEssai - 3 * JOUR > maintenant) await planifierUneFois(m, a.finEssai - 3 * JOUR, { quoi: "essai", fin: a.finEssai });
@@ -504,17 +512,17 @@ export async function alerter(m: Magasin, quoi?: "plafond" | "refus", montant = 
     m.poser(cle, periode);
     return true;
   };
-  const FORFAIT = "/clone/reglages/forfait";
+  const forfait = lienConsole(m, "forfait");
+  const devise = (m.reglage("abo_devise") as Devise | null) ?? "chf";
   if (quoi === "plafond") {
     const p = plafondUsage(m);
-    if (p !== null && une("alerte_plafond"))
-      await envoyerService(m, { sujet: "Plafond du mois atteint", titre: `Plafond du mois atteint : ${somme(p, (m.reglage("abo_devise") as Devise | null) ?? "chf")}`, lien: { texte: "Acheter des crédits", chemin: FORFAIT }, bouton: { texte: "Changer le plafond", chemin: FORFAIT } });
+    if (p !== null && une("alerte_plafond")) await envoyerService(m, { id: "a-plafond", plafond: somme(p, devise), lien: forfait, lienCredits: forfait });
     return;
   }
   if (quoi === "refus") {
-    // Les textes de l'e-mail du paiement refusé (toile, page « E-mails »), sans la pause, qui ne vient pas d'ici.
-    const s = somme(montant, (m.reglage("abo_devise") as Devise | null) ?? "chf");
-    if (une("alerte_refus_usage")) await envoyerService(m, { sujet: `Paiement de ${s} refusé`, titre: `Le paiement de ${s} du ${quand(m, Date.now())} a été refusé`, bouton: { texte: "Gérer mon abonnement", chemin: FORFAIT } });
+    // Le paiement d'une tranche de l'usage refusé, sans la pause, qui ne vient pas d'ici.
+    const le = Date.now();
+    if (une("alerte_refus_usage")) await envoyerService(m, () => ({ id: "a-usage", montant: somme(montant, devise), date: dateCourriel(m, le), lien: forfait }));
     return;
   }
   const j = m.jauge();
@@ -522,55 +530,42 @@ export async function alerter(m: Magasin, quoi?: "plafond" | "refus", montant = 
   if (!total) return;
   const usage = m.reglage("usage_actif") === "1";
   if (j.reste <= 0) {
-    if (!usage && une("alerte_epuises"))
-      await envoyerService(m, { sujet: "Vos crédits du mois sont épuisés", titre: `Crédits du mois épuisés jusqu'au ${quand(m, fin)}`, lien: { texte: "Continuer à l'usage", chemin: FORFAIT }, bouton: { texte: "Acheter des crédits", chemin: FORFAIT } });
+    if (!usage && une("alerte_epuises")) await envoyerService(m, () => ({ id: "a-epuises", fin: dateCourriel(m, fin, false), lien: forfait, lienUsage: forfait }));
     return;
   }
   // Le seuil sur tout ce qui reste (les achetés et les offerts compris) ; l'usage déjà allumé n'est pas reproposé.
   if (j.reste <= total * SEUIL_RESTE && une("alerte_20"))
-    await envoyerService(m, { sujet: "Il vous reste 20\u00A0% de vos crédits", titre: `Il reste ${j.reste} crédits jusqu'au ${quand(m, fin)}`, ...(usage ? {} : { lien: { texte: "Continuer à l'usage", chemin: FORFAIT } }), bouton: { texte: "Acheter des crédits", chemin: FORFAIT } });
+    await envoyerService(m, () => ({ id: "a-reste", reste: j.reste, total, fin: dateCourriel(m, fin, false), lien: forfait, ...(usage ? {} : { lienUsage: forfait }) }));
 }
 
-// ---------- Les e-mails de l'abonnement (toile, page « E-mails ») ----------
+// ---------- Les e-mails de l'abonnement (gabarit commun, maquette v55) ----------
 
-const FORFAIT = "/clone/reglages/forfait";
-
-function quand(m: Magasin, t: number, annee = false): string {
-  const fuseau = m.config().fuseau;
-  return new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", ...(annee ? { year: "numeric" } : {}), timeZone: fuseau }).format(t);
-}
-
+/** Un montant comme la maquette : « 199 CHF », « 9 900 CHF », « 0,60 CHF », « 42 € ». */
 export function somme(centimes: number, devise: Devise): string {
-  const n = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: centimes % 100 ? 2 : 0, maximumFractionDigits: 2 }).format(centimes / 100);
-  return devise === "chf" ? `${n} CHF` : `${n} €`;
+  const entier = Math.floor(Math.abs(centimes) / 100);
+  const reste = Math.abs(centimes) % 100;
+  const n = `${centimes < 0 ? "-" : ""}${nombreFr(entier)}${reste ? `,${String(reste).padStart(2, "0")}` : ""}`;
+  return devise === "chf" ? `${n} CHF` : `${n} €`;
 }
 
 const NOM_OFFRE: Record<Payante, string> = { plus: "Plus", pro: "Pro", ultra: "Ultra" };
 
-function offreEtPrix(m: Magasin): { libelle: string; prix: string } {
+function offreEtPrix(m: Magasin): { offre: string; prix: string } {
   const offre = m.reglage("abo_offre");
   const rythme = (m.reglage("abo_rythme") as Rythme | null) ?? "mois";
   const devise = (m.reglage("abo_devise") as Devise | null) ?? "chf";
-  if (!estPayante(offre)) return { libelle: "", prix: "" };
-  return { libelle: `${NOM_OFFRE[offre]}, ${rythme === "an" ? "à l'année" : "au mois"}`, prix: somme(PRIX[offre][rythme], devise) };
+  if (!estPayante(offre)) return { offre: "", prix: "" };
+  return { offre: NOM_OFFRE[offre], prix: somme(PRIX[offre][rythme], devise) };
 }
 
-function courrielRefus(m: Magasin, le: number): Courriel {
-  const montant = m.reglage("abo_refus") || offreEtPrix(m).prix;
-  const nom = m.config().nom_agent;
-  return {
-    sujet: `Paiement de ${montant} refusé`,
-    titre: `Le paiement de ${montant} du ${quand(m, le)} a été refusé`,
-    phrase: `Sans paiement, ${nom} se met en pause le ${quand(m, le + IMPAYE_JOURS * JOUR)}.`,
-    bouton: { texte: "Payer", chemin: FORFAIT },
-  };
-}
+/** Les jours qui restent jusqu'à `fin`, au jour près (le rappel part 3 ou 30 jours avant ; une alarme en retard le dit juste). */
+const joursAvant = (fin: number) => Math.max(1, Math.round((fin - Date.now()) / JOUR));
 
-function courrielPause(m: Magasin, le: number): Courriel {
-  const montant = m.reglage("abo_refus") || offreEtPrix(m).prix;
-  const nom = m.config().nom_agent;
-  return { sujet: `${nom} est en pause`, titre: `${nom} est en pause`, phrase: `Le paiement de ${montant} du ${quand(m, le)} n'a pas abouti.`, bouton: { texte: "Payer", chemin: FORFAIT } };
-}
+const courrielRefus = (m: Magasin, le: number) =>
+  ({ id: "a-refus", montant: m.reglage("abo_refus") || offreEtPrix(m).prix, date: dateCourriel(m, le), lien: lienConsole(m, "forfait") }) as const;
+
+const courrielPause = async (m: Magasin, le: number) =>
+  ({ id: "a-pause", agent: await agentCourriel(m), montant: m.reglage("abo_refus") || offreEtPrix(m).prix, date: dateCourriel(m, le, false), lien: lienConsole(m, "forfait") }) as const;
 
 /** Une échéance « abonnement » : chaque rappel vérifie qu'il vaut encore (un paiement, une résiliation, une autre date). */
 export async function echeance(m: Magasin, d: Record<string, unknown>): Promise<void> {
@@ -579,22 +574,14 @@ export async function echeance(m: Magasin, d: Record<string, unknown>): Promise<
     if (e !== "pause" || nombre(m, "abo_impaye_le") !== Number(d.le)) return;
     // L'annuaire de MEGGA voit la pause (la console de l'équipe) ; une panne n'empêche pas l'e-mail.
     await m.env.ANNUAIRE.prepare("UPDATE titulaires SET statut = 'pause' WHERE id = ?").bind(m.titulaire).run().catch(() => undefined);
-    await envoyerService(m, courrielPause(m, Number(d.le)));
+    await envoyerService(m, () => courrielPause(m, Number(d.le)));
   } else if (d.quoi === "essai") {
     const fin = Number(d.fin);
     if (e !== "essai" || nombre(m, "abo_fin_essai") !== fin || nombre(m, "abo_arret")) return;
-    const o = offreEtPrix(m);
-    await envoyerService(m, { sujet: `Votre essai se termine le ${quand(m, fin)}`, titre: "Votre essai se termine dans 3 jours", recap: [["Offre", o.libelle], [`Le ${quand(m, fin)}`, o.prix]], bouton: { texte: "Gérer mon abonnement", chemin: FORFAIT } });
+    await envoyerService(m, () => ({ id: "a-essai", ...offreEtPrix(m), date: dateCourriel(m, fin, false), jours: joursAvant(fin), lien: lienConsole(m, "forfait") }));
   } else if (d.quoi === "renouvellement") {
     const fin = Number(d.fin);
     if (e !== "actif" || m.reglage("abo_rythme") !== "an" || nombre(m, "abo_fin") !== fin || nombre(m, "abo_arret")) return;
-    const o = offreEtPrix(m);
-    await envoyerService(m, {
-      sujet: `Votre abonnement se renouvelle le ${quand(m, fin, true)}`,
-      titre: "Votre abonnement se renouvelle dans 30 jours",
-      phrase: "Vous pouvez résilier avant cette date.",
-      recap: [["Offre", o.libelle], [`Le ${quand(m, fin, true)}`, o.prix]],
-      bouton: { texte: "Gérer mon abonnement", chemin: FORFAIT },
-    });
+    await envoyerService(m, () => ({ id: "a-renouvellement", ...offreEtPrix(m), date: dateCourriel(m, fin), jours: joursAvant(fin), lien: lienConsole(m, "forfait") }));
   }
 }

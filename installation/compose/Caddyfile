@@ -1,5 +1,5 @@
 # L'entrée publique de l'installation, en HTTPS : le webhook de Meta, l'entrée par API des logiciels du
-# client (docs/api.md) et son site (/site/bien, /site/demande, lot 7.4, clé SITE_CLE). Le reste de l'agent
+# client (docs/api.md) et son site (/site/bien, /site/demande, lot 7.4, /site/acces, clé SITE_CLE). Le reste de l'agent
 # (/sante, routes internes) n'est jamais exposé.
 {$DOMAINE} {
 	handle /whatsapp {
@@ -11,7 +11,7 @@
 		}
 		reverse_proxy agent:8080
 	}
-	@site path /site/bien /site/demande
+	@site path /site/bien /site/demande /site/acces
 	handle @site {
 		request_body {
 			max_size 16KiB

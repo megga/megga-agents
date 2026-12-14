@@ -27,6 +27,7 @@ from packs.immobilier.relations import Relations
 from packs.immobilier.visiteurs import delai_suivi, lire_demande, slug_de_chemin
 from test_app import FauxAgent, attendre
 from test_lot6_api import base_neuve  # noqa: F401, F811 (la base d'essai, SQLite et Postgres)
+from attente import finir
 
 GREG = "+41790000001"
 JULIEN = "+41790000009"
@@ -195,8 +196,7 @@ def monde(tmp_path):
 
 
 async def fini(c: Conversations):
-    while c.taches:
-        await asyncio.gather(*list(c.taches), return_exceptions=True)
+    await finir(c.taches)
 
 
 # Le stockage, sous SQLite et sous Postgres
@@ -425,6 +425,36 @@ def test_le_choix_du_courtier_part_au_partenaire(monde, monkeypatch):
     assert "n'est plus dans tes partenaires" in run(toucher(ids[2]))
 
 
+
+def test_une_fiche_refusee_n_invite_pas_a_reessayer(monde, monkeypatch):
+    """Une fiche refusée par le contrôle du PDF (ou intenable, ou trop lourde) le serait à chaque essai : le courtier
+    lit ce qui la bloque, en entier, sans « Touche de nouveau ton choix » ; une panne passagère garde l'invitation."""
+    from packs.immobilier import fiche as fiches
+
+    monde.partenaires.inscrire(MARC, "Marc Dupont", GREG)
+    raison = ("le contrôle du PDF a échoué : 3 texte(s) absent(s) du PDF : « CHAMBRES 5 » ; « Piscine » ; "
+              "« Lac 200 mètres » ; 4 image(s) dans le PDF pour 5 photo(s) posée(s)")
+    erreurs = [fiches.FicheRefusee(f"la fiche n'est pas envoyée, {raison}. Dis-le au courtier, sans renvoyer la fiche.", raison),
+               RuntimeError("fiche non composée : panne")]
+
+    async def fiche(*a, **k):
+        raise erreurs.pop(0)
+
+    monkeypatch.setattr(reseau_mod, "fiche_du_site", fiche)
+
+    async def toucher():
+        await _partenaire_cherche(monde, reference="MBOL1E00")
+        _, _, _, ids = monde.exp.pour(GREG)[-1]
+        monde.ecrit(GREG, MARC)
+        return await monde.relations.reseau.choisir(GREG, "gestionnaire", next(i for i in ids if i.endswith(":0:partenaire")))
+
+    r = run(toucher())
+    assert r == f"L'envoi à Marc Dupont n'a pas pu partir ({raison})."
+    assert "réessayer" not in r and "Dis-le au courtier" not in r
+    r = run(toucher())
+    assert r.endswith("Touche de nouveau ton choix pour réessayer.") and "panne" in r
+
+
 def test_repondre_en_mots_et_la_regle(monde):
     monde.partenaires.inscrire(MARC, "Marc Dupont", GREG)
     run(_partenaire_cherche(monde, reference="G8LR2DW8"))
@@ -551,8 +581,11 @@ def test_le_visiteur_prevenu_apres_six_heures(monde):
     suivis = [e[2] for e in monde.exp.pour(VISITEUR, "texte")]
     # Le courtier par son prénom (Config.gestion.courtier), comme avant la bascule (visiteurs/suivi.js).
     assert suivis == ["Greg a bien reçu votre demande concernant la villa de Cologny et reviendra vers vous personnellement demain."]
-    # Plus de suivi en attente : seul reste le passage des recherches clients.
-    assert tard["prochain"] == encore["prochain"] == prochain_passage(q1["prevenir"] + 1, "Europe/Zurich") and monde.s.questions.lire(q1["id"])["prevenu"]
+    # Plus de suivi en attente : seuls restent le passage des recherches clients et la veille des accès. Cette gestion n'a
+    # pas d'accès nominatifs (404) : lue une fois au premier réveil, puis plus avant un jour, quels que soient les réveils.
+    assert sum(1 for a in monde.site.appels if a[:2] == ("GET", "/personnes")) == 1
+    assert tard["prochain"] == encore["prochain"] == min(prochain_passage(q1["prevenir"] + 1, "Europe/Zurich"), debut + 24 * 3600)
+    assert monde.s.questions.lire(q1["id"])["prevenu"]
 
 
 def test_un_visiteur_venu_par_api(monde):

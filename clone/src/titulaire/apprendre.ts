@@ -21,6 +21,8 @@ import { contientSecret } from "./secrets";
 import type { Magasin } from "./magasin";
 import { QUESTIONS_MAX } from "./consolidation";
 import { arrete } from "./abonnement";
+import { nomBrutVu, nomDuService } from "./tiers";
+import { NOM_TIERS_MAX } from "../../commun/gestes";
 
 /** Les « oui » sans retouche à la suite, pour un genre d'action, qui font proposer l'autonomie (docs/clone-agent/08, C5). */
 export const SEUIL_AUTONOMIE = 40;
@@ -50,7 +52,21 @@ async function situationDe(m: Magasin, outil: string, e: Record<string, unknown>
     const avec = Array.isArray(e.avec) ? e.avec.map(adresse).filter(Boolean).sort() : [];
     return { cle: `creer_evenement|${avec.join(",")}`, texte: avec.length ? `Un événement avec ${avec.join(", ")}` : "Un événement sans invité", personne: avec.join(",") };
   }
-  return { cle: outil, texte: outil.startsWith("t_") ? `L'outil ${outil.slice(outil.indexOf("__") + 2)}` : outil, personne: "" };
+  if (!outil.startsWith("t_")) return { cle: outil, texte: outil, personne: "" };
+  // Un outil tiers par son nom chez le serveur (tiers.nomBrutVu : les signes remplacés comme avant W7, sans le fournisseur,
+  // borné), jamais par un découpage de son nom pour le modèle : un nom coupé (W7, nomTiers) finit par une empreinte, qui ne
+  // se montre pas. Plus gardé : la fin de son nom pour le modèle s'il n'est pas coupé, comme avant W7 ; coupé, le nom du
+  // service branché, jamais son identifiant interne (deux textes provisoires, que Julien peut changer).
+  const brut = nomBrutVu(m, outil);
+  const service = () => nomDuService(m, outil.slice(2, outil.indexOf("__")));
+  const texte = brut
+    ? `L'outil ${brut}`
+    : outil.length < NOM_TIERS_MAX
+      ? `L'outil ${outil.slice(outil.indexOf("__") + 2)}`
+      : service()
+        ? `Un outil de ${service()}`
+        : "Un outil d'une application";
+  return { cle: outil, texte, personne: "" };
 }
 
 /** Une leçon : ce que le titulaire a fait d'une proposition. Appelée par la file « À valider », après son geste. */

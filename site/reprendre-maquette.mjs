@@ -5,9 +5,12 @@
 // empreintes.json l'empreinte de chaque script écrit dans une page : la politique de sécurité du Worker n'en accepte
 // aucun autre. Rien d'autre n'est changé : une page de la maquette part en ligne à l'octet près.
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+/** Les images des e-mails de MEGGA Agent (megga.ai/courriels/) : elles ne viennent pas de la maquette du site, la reprise les garde. */
+export const GARDES = ["courriels"];
 
 export const FICHIERS = [
   "conditions/index.html",
@@ -61,7 +64,8 @@ function principal() {
   const publie = join(ici, "public");
   const defauts = [];
   const empreintes = new Set();
-  rmSync(publie, { recursive: true, force: true });
+  mkdirSync(publie, { recursive: true });
+  for (const f of readdirSync(publie)) if (!GARDES.includes(f)) rmSync(join(publie, f), { recursive: true, force: true });
   for (const f of FICHIERS) {
     mkdirSync(dirname(join(publie, f)), { recursive: true });
     copyFileSync(join(source, f), join(publie, f));

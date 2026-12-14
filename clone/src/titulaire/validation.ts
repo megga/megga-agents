@@ -5,11 +5,14 @@
 
 import { decider, type Domaine, type Genre } from "./autonomie";
 import { ecritureBoite } from "./comptes";
+import { type Piece, piecesVues } from "./documents";
 import { signature } from "./mains";
 import type { Magasin } from "./magasin";
 import type { Cause, Motif } from "./moteur";
-import { adresseSeule, destinatairesInconnus, reglesDures, texteDe, textesDe } from "./moteur";
-import { aEnvoyer, estTiers } from "./tiers";
+import { adresseSeule, destinatairesInconnus, reglesDures, texteDe, textesPourRegles } from "./moteur";
+import { apresDecision } from "./reprise";
+import { aEnvoyer, ecritureLueDuSas, estTiers, nomBrutVu, outilVuDehors } from "./tiers";
+import { nommer, type Noms, pairesRelues, type Vu } from "./noms-vus";
 
 /** Le nombre de décisions du titulaire, toutes « oui » sans retouche, qui rendent un genre d'action sûr pour le lot. */
 export const LOT_APRES = 5;
@@ -19,13 +22,19 @@ export type MailVu = { de: Contact; sujet: string } | null;
 export type EvenementVu = { titre: string; debut: string; fin: string; avec: string[] } | null;
 
 export type Apercu =
-  | { outil: "envoyer_mail"; a: Contact; sujet: string; corps: string; reponseA: MailVu; signature?: string }
+  /** pieces (sous-lot W4) : les pièces jointes, chacune par son nom, son type et sa taille en octets. */
+  | { outil: "envoyer_mail"; a: Contact; sujet: string; corps: string; reponseA: MailVu; signature?: string; pieces?: Omit<Piece, "id">[] }
   | { outil: "archiver_mail"; mail: MailVu }
   | { outil: "creer_evenement"; titre: string; debut: string; fin: string; avec: Contact[] }
   | { outil: "etiqueter_mail"; mail: MailVu; etiquette: string }
   | { outil: "modifier_evenement"; evenement: EvenementVu; titre?: string; debut?: string; fin?: string }
   | { outil: "repondre_invitation"; evenement: EvenementVu; reponse: string }
-  | { outil: string; serveur: string; nom: string; arguments: Record<string, unknown> }
+  /**
+   * Un appel tiers : ses arguments exacts, ce qui partira ; noms (sous-lot 26.6, noms-vus.ts) : pour un argument dont la
+   * valeur est un identifiant lu dans le même service par la même tâche, le nom lu avec lui (pour un tableau, un nom par
+   * élément, null sans nom).
+   */
+  | { outil: string; serveur: string; nom: string; arguments: Record<string, unknown>; noms?: Noms }
   | { outil: string };
 
 export type CauseLisible =
@@ -33,6 +42,8 @@ export type CauseLisible =
   | { genre: "mail"; de: Contact; sujet: string }
   | { genre: "mail" }
   | { genre: "mission" }
+  /** Une routine (lot E) : son titre, s'il en a un (la routine dite, schéma 25), jamais sa consigne. */
+  | { genre: "routine"; titre?: string }
   | { genre: "regle" };
 
 /** Le nom de chaque adresse confirmée du portrait. */
@@ -102,10 +113,18 @@ export function sansTexte(e: Record<string, unknown>): Record<string, unknown> {
   return reste;
 }
 
-/** Ce qui partira, tel quel : pour un mail, l'adresse, le sujet et le texte entiers. */
-export async function apercu(m: Magasin, outil: string, e: Record<string, unknown>, annu: Map<string, string>): Promise<Apercu> {
+/** L'agent qui a mené une tâche (lot A du multi-agents) : le clone (1) pour une tâche sans agent ou introuvable. */
+export const agentDeTache = (m: Magasin, tache: string | null): number =>
+  (tache ? m.sql<{ agent: number | null }>("SELECT agent FROM taches WHERE id = ?", tache)[0]?.agent : null) ?? 1;
+
+/**
+ * Ce qui partira, tel quel : pour un mail, l'adresse, le sujet et le texte entiers, et ses pièces jointes (sous-lot W4) lues
+ * chez `agent`, celui qui envoie.
+ */
+export async function apercu(m: Magasin, outil: string, e: Record<string, unknown>, annu: Map<string, string>, agent = 1): Promise<Apercu> {
   switch (outil) {
-    case "envoyer_mail":
+    case "envoyer_mail": {
+      const pieces = Array.isArray(e.pieces) && e.pieces.length ? (await piecesVues(m, agent, e.pieces)).map(({ nom, type, taille }) => ({ nom, type, taille })) : [];
       return {
         outil,
         a: contact(s(e.a), annu),
@@ -114,7 +133,9 @@ export async function apercu(m: Magasin, outil: string, e: Record<string, unknow
         reponseA: e.en_reponse_a === undefined ? null : await mailVu(m, e.en_reponse_a, annu),
         // Chez Gmail (lot C4.2), la signature discrète part avec le texte : l'aperçu la montre.
         ...((await ecritureBoite(m, "mail")) ? { signature: signature(m) } : {}),
+        ...(pieces.length ? { pieces } : {}),
       };
+    }
     case "archiver_mail":
       return { outil, mail: await mailVu(m, e.id, annu) };
     case "etiqueter_mail":
@@ -155,6 +176,13 @@ async function causeDe(m: Magasin, tache: string | null, annu: Map<string, strin
     const v = await mailVu(m, c.ref, annu);
     return v ? { genre: "mail", ...v } : { genre: "mail" };
   }
+  // Une routine (lot E) : sa cause propre, jamais le texte de sa consigne ; son titre, lu dans la routine de la tâche
+  // (routines_taches), tant qu'elle existe et qu'il se lit.
+  if (c?.genre === "routine") {
+    const r = m.sql<{ titre_c: string | null }>("SELECT r.titre_c FROM routines_taches rt JOIN routines r ON r.id = rt.routine WHERE rt.tache = ? LIMIT 1", tache)[0];
+    const titre = r?.titre_c ? await m.d(r.titre_c, "routines:titre").catch(() => "") : "";
+    return titre ? { genre: "routine", titre } : { genre: "routine" };
+  }
   if (t.origine === "mission" || c?.genre === "mission") return { genre: "mission" };
   if (t.origine === "contenu") return { genre: "mail" };
   return null;
@@ -191,31 +219,53 @@ export async function revoir(m: Magasin, tache: string, domaine: string, genre: 
     // Illisible : aucune adresse nommée.
   }
   const inconnus = await destinatairesInconnus(m, outil, e, demande ? [texteDe(demande)] : []);
+  // Une écriture contrôlée, gardée convertie (W11) : ses règles se cherchent aussi dans sa lecture, comme à la proposition.
+  const tiers = estTiers(outil);
+  const lue = tiers ? ecritureLueDuSas(m, outil, e) : undefined;
   const d = decider(
-    { domaine: domaine as Domaine, genre: genre as Genre, origine: "titulaire", inconnus, dejaFait: true, texte: textesDe(e) },
+    { domaine: domaine as Domaine, genre: genre as Genre, origine: "titulaire", inconnus, dejaFait: true, texte: textesPourRegles(e, tiers) + (lue ? `\n${textesPourRegles(lue, tiers)}` : "") },
     m.config().clone.autonomie,
     await reglesDures(m),
     m.reglage("pause") === "1",
   );
-  return { decision: d.decision, raison: d.raison, inconnus };
+  // provisoire : une règle dite en mots, pas encore confirmée, la toucherait (« Tout valider pour ce workflow » l'écarte).
+  return { decision: d.decision, raison: d.raison, inconnus, provisoire: d.decision === "proposer" && !!d.provisoire };
 }
 
 /** Une proposition peut-elle partir en lot : son motif est un réglage du titulaire, et son genre est sûr. */
 export const enLot = (m: Magasin, v: { domaine: string; genre: string; motif: string | null }) => v.motif === ("reglage" satisfies Motif) && sur(m, v.domaine, v.genre);
+
+/** Les paires gardées avec une proposition (sous-lot 26.6) ; aucune si elles ne se lisent pas. */
+async function nomsDe(m: Magasin, c: string | null): Promise<Vu[]> {
+  if (!c) return [];
+  try {
+    return pairesRelues(JSON.parse(await m.d(c, "a_valider:noms")));
+  } catch {
+    return [];
+  }
+}
+
+/** L'aperçu d'un appel tiers, avec les noms de ses arguments tels qu'ils sont (le titulaire voit ce qui partira). */
+function avecNoms(m: Magasin, a: Apercu, paires: Vu[]): Apercu {
+  if (!paires.length || !("arguments" in a)) return a;
+  // Le même nom qu'à la création (moteur.ts, pairesPour) : la sorte d'un objet se lit dans le nom chez le serveur.
+  const noms = nommer(paires, a.arguments, nomBrutVu(m, a.outil) ?? a.outil);
+  return noms ? { ...a, noms } : a;
+}
 
 /** La file : les propositions qui attendent encore (une proposition échue n'y est plus, même avant son alarme). */
 export async function attente(m: Magasin) {
   const annu = await annuaire(m);
   const surs = new Map<string, boolean>();
   const l = [];
-  for (const v of m.sql<{ id: number; tache: string; domaine: string; genre: string; outil: string; entree_c: string; raison: string; motif: string | null; cree_le: number; expire_le: number }>(
+  for (const v of m.sql<{ id: number; tache: string; domaine: string; genre: string; outil: string; entree_c: string; raison: string; motif: string | null; cree_le: number; expire_le: number; noms_c: string | null }>(
     "SELECT * FROM a_valider WHERE etat = 'en_attente' AND expire_le > ? ORDER BY id",
     Date.now(),
   )) {
     const entree = objet(await m.d(v.entree_c, "a_valider:entree").catch(() => ""));
     const g = groupe(v.domaine, v.genre);
     if (!surs.has(g)) surs.set(g, sur(m, v.domaine, v.genre));
-    const apercuLu = await apercu(m, v.outil, entree, annu).catch((): Apercu => ({ outil: v.outil }));
+    const apercuLu = avecNoms(m, await apercu(m, v.outil, entree, annu, agentDeTache(m, v.tache)).catch((): Apercu => ({ outil: v.outil })), await nomsDe(m, v.noms_c));
     l.push({
       id: v.id,
       domaine: v.domaine,
@@ -251,8 +301,8 @@ async function sortieDe(m: Magasin, episode: number) {
 }
 
 /** L'aperçu d'une ligne du journal : la signature est celle partie avec le mail, ou aucune. */
-async function apercuJournal(m: Magasin, outil: string, e: Record<string, unknown>, annu: Map<string, string>, signe: string | null): Promise<Apercu> {
-  const a = await apercu(m, outil, e, annu).catch((): Apercu => ({ outil }));
+async function apercuJournal(m: Magasin, outil: string, e: Record<string, unknown>, annu: Map<string, string>, signe: string | null, agent: number): Promise<Apercu> {
+  const a = await apercu(m, outil, e, annu, agent).catch((): Apercu => ({ outil }));
   if (a.outil !== "envoyer_mail") return a;
   const { signature: _actuelle, ...reste } = a as Extract<Apercu, { outil: "envoyer_mail" }>;
   return signe ? { ...reste, signature: signe } : reste;
@@ -280,11 +330,16 @@ export async function journal(m: Magasin, limite = 100) {
     const sortie = await sortieDe(m, e.id);
     const parti = PARTIES.has(e.resultat) && (!sortie || sortie.etat === "parti");
     if (!parti) delete entree.corps;
+    // Un outil tiers par son service et son genre, comme dans « À valider » (V2) : jamais son nom brut.
+    const apercuLu = await apercuJournal(m, outil, entree, annu, parti ? (sortie?.signature ?? null) : null, agentDeTache(m, e.tache));
     l.push({
       id: e.id,
+      // La tâche qui l'a faite (P4, le Journal) : la ligne qu'ouvre « Voir » d'une routine (sa derniere_tache). Un identifiant,
+      // que le titulaire lit déjà dans ses routines ; null pour une ligne d'avant les tâches.
+      tache: e.tache,
       domaine: e.domaine,
       genre: e.genre,
-      apercu: await apercuJournal(m, outil, entree, annu, parti ? (sortie?.signature ?? null) : null),
+      apercu: { ...apercuLu, outil: outilVuDehors(apercuLu.outil, e.genre) },
       cause: await causeDe(m, e.tache, annu).catch(() => null),
       resultat: e.resultat,
       // Ce que Google en dit (lot C4.2) : en_attente (annulable), parti, annule, echec ; et le lien vers l'objet.
@@ -303,9 +358,9 @@ export async function expirerEchues(m: Magasin): Promise<number> {
   return n;
 }
 
-/** Close une proposition : son état, et son entrée vidée (ce qui est parti reste au journal, chiffré). */
+/** Close une proposition : son état, son entrée et ses noms vidés (ce qui est parti reste au journal, chiffré). */
 export function clore(m: Magasin, id: number, etat: string): void {
-  m.sql("UPDATE a_valider SET etat = ?, entree_c = '' WHERE id = ?", etat, id);
+  m.sql("UPDATE a_valider SET etat = ?, entree_c = '', noms_c = NULL WHERE id = ?", etat, id);
 }
 
 /** Une proposition échue : rien ne part ; elle est écrite au journal, puis close. Sans effet si elle n'attend plus. */
@@ -323,5 +378,7 @@ export async function expirer(m: Magasin, id: number): Promise<boolean> {
   );
   clore(m, id, "expire");
   m.compter("propositions_expirees");
+  // La demande reprend peut-être (lot C, reprise.ts) : sa dernière proposition close, s'il y a eu un oui.
+  await apresDecision(m, v.tache);
   return true;
 }

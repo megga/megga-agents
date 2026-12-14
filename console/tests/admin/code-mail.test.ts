@@ -7,7 +7,9 @@ import { gardePage } from "@/lib/admin/garde";
 import { TA } from "@/lib/admin/textes";
 import { CODE_MAIL_ATTENDU, codeMailAttendu, optionsAuth, PAGE_CODE_MAIL } from "@/lib/auth";
 import type { Base } from "@/lib/donnees/base";
+import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
+import { codeAffiche, sujetDe, themeDe } from "../courriels-aides";
 import { baseEssai, membre } from "./aides";
 
 // Un membre de l'équipe entré par son mot de passe seul donne ensuite un code reçu par e-mail (décision de Julien du
@@ -21,7 +23,7 @@ const etat = vi.hoisted(() => ({
   db: undefined as unknown as Base,
   auth: undefined as unknown as { api: { getSession: (o: { headers: Headers }) => Promise<unknown> } },
   courante: null as unknown,
-  mails: [] as { a: string; texte: string }[],
+  mails: [] as { a: string; sujet: string; texte: string; html: string }[],
 }));
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
 vi.mock("next/navigation", () => ({
@@ -40,7 +42,7 @@ vi.mock("@/lib/auth", async (original) => ({
   session: async () => etat.courante,
 }));
 vi.mock("@/lib/courriel", () => ({
-  envoyer: async (m: { a: string; texte: string }) => {
+  envoyer: async (m: { a: string; sujet: string; texte: string; html: string }) => {
     etat.mails.push(m);
   },
 }));
@@ -94,6 +96,10 @@ describe("le code reçu par e-mail de l'équipe", () => {
     expect((await appel(cookie, { geste: "envoyer" })).status).toBe(204);
     expect(etat.mails.map((m) => m.a)).toEqual(["chef@megga.test"]);
     const code = /(\d{6})/.exec(etat.mails[0].texte)![1];
+    // « Connexion à la console » (c-equipe), en clair, le code dans le HTML comme dans le texte.
+    expect(etat.mails[0].sujet).toBe(sujetDe("c-equipe"));
+    expect(themeDe(etat.mails[0].html)).toBe("clair");
+    expect(etat.mails[0].html).toContain(codeAffiche(code));
     const faux = code === "000000" ? "111111" : "000000";
     const r1 = await appel(cookie, { geste: "verifier", code: faux });
     expect(r1.status).toBe(400);
@@ -105,8 +111,12 @@ describe("le code reçu par e-mail de l'équipe", () => {
       ["compte.connexion", "ok", JSON.stringify({ moyen: TA.moyensConnexion.codeMail })],
     ]);
 
-    // L'admin s'ouvre ; le code ne vaut plus une seconde fois, la session ne l'attend plus.
-    expect((await nom(cookie)).status).toBe(200);
+    // L'admin s'ouvre ; le code de la connexion ne vaut jamais preuve d'identité (api/admin/compte/preuve la donne) ; il ne
+    // vaut plus une seconde fois, la session ne l'attend plus.
+    const sansPreuve = await nom(cookie);
+    expect(sansPreuve.status).toBe(403);
+    expect(await sansPreuve.json()).toEqual({ erreur: T.preuveAttendue, preuve: true });
+    expect((await lireSession(cookie))?.session).not.toHaveProperty("preuveLe", expect.any(Date));
     expect((await appel(cookie, { geste: "verifier", code })).status).toBe(409);
   });
 

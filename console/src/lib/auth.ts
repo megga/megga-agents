@@ -194,6 +194,58 @@ const CHEMINS_CODE = [CODE_APPLI, CODE_SECOURS];
  * connexion, et un bon code y vaut maintenant une preuve d'identité.
  */
 export const ECHECS_PREUVE_MAX = 5;
+
+/**
+ * Un essai de code de plus dans une session ouverte, réservé avant sa vérification, en une seule écriture (SQLite et
+ * Postgres) : false au-delà de ECHECS_PREUVE_MAX, ou sans la session. La seule règle des trois codes donnés dans une session
+ * ouverte (l'application, un code de secours : le crochet before ; le code reçu par e-mail : lib/preuve-courriel.ts). Des
+ * codes envoyés ensemble ne sont donc jamais plus de cinq à être vérifiés ; un bon code remet le compte à zéro. Un essai
+ * réservé dont la requête meurt reste compté : il compte comme un mauvais code.
+ */
+export async function reserverEssai(b: Base, jeton: string): Promise<boolean> {
+  const l = await b.un<{ n: unknown }>(
+    'UPDATE session SET "echecsPreuve" = COALESCE("echecsPreuve", 0) + 1 WHERE token = ? AND COALESCE("echecsPreuve", 0) < ? RETURNING "echecsPreuve" AS n',
+    jeton,
+    ECHECS_PREUVE_MAX,
+  );
+  return !!l;
+}
+
+/** La session qui a donné un code, et de quoi noter sa fermeture. */
+export type SessionDuCode = { user: { id: string; email: string }; session: { token: string; ville?: unknown } };
+
+/**
+ * Ferme la session dont les essais sont épuisés (ECHECS_PREUVE_MAX ou plus, en cours ou passés), quel que soit le code qui
+ * la ferme : après un mauvais code, ou à un code refusé sans être vérifié (reserverEssai). La ligne s'efface en une seule
+ * écriture, sous condition (DELETE … RETURNING, SQLite et Postgres) : seule la requête qui l'efface révoque les sessions de
+ * la porte du clone et note la fermeture (codes_faux à l'activité du clone ; compte.preuveFermee au journal, pour un membre),
+ * une fois en tout, même quand plusieurs codes finissent ensemble ou qu'une requête est morte avant. true quand la session
+ * est fermée (par cette requête ou une autre), false quand il lui reste des essais.
+ */
+export async function fermerSiEpuisee(b: Base, s: SessionDuCode, entetes: Headers | undefined): Promise<boolean> {
+  const effacee = await b.un('DELETE FROM session WHERE token = ? AND COALESCE("echecsPreuve", 0) >= ? RETURNING token', s.session.token, ECHECS_PREUVE_MAX);
+  if (!effacee) return !(await b.un("SELECT token FROM session WHERE token = ?", s.session.token));
+  await revoquerClone(b, s.user.id);
+  await noterActivite(b, s.user.id, "codes_faux", contexteDe(entetes));
+  await noterPreuveFermee(b, s.user, s.session.ville);
+  return true;
+}
+
+/**
+ * Le refus d'un code de l'application ou de secours quand la session a déjà ses cinq essais en cours ou passés : il n'est pas
+ * vérifié, et la session est fermée avant le refus (fermerSiEpuisee, dans le crochet before : Better Auth 1.7.25 ne lance
+ * pas les crochets after quand un before lève une erreur).
+ */
+export const ESSAIS_EPUISES = "ESSAIS_EPUISES";
+
+/**
+ * L'appareil de confiance de Better Auth (trustDevice, 30 jours) : jamais. Il ouvrirait ensuite la session par le mot de
+ * passe seul, sans code et sans que la connexion soit notée.
+ */
+export const APPAREIL_DE_CONFIANCE = "APPAREIL_DE_CONFIANCE";
+/** Le témoin de l'appareil de confiance, sous son nom avec ou sans préfixe. */
+const TEMOIN_CONFIANCE = /(^|;\s*)(__Secure-)?[\w.-]*trust_device=/;
+
 /** Poser une clé d'accès. */
 const CHEMINS_NOUVELLE_CLE = ["/passkey/generate-register-options", "/passkey/verify-registration"];
 
@@ -220,6 +272,14 @@ export const CHEMINS_FACTEURS = [
  */
 export const CHEMINS_PREUVE_CLONE = [...CHEMINS_FACTEURS, "/change-password", "/passkey/update-passkey"];
 
+/**
+ * Pour un membre de l'équipe de MEGGA (interne, sans clone), toute modification du compte attend sa preuve de moins de 10
+ * minutes, sans exception (décisions de Julien du 26.11.2026) : les facteurs forts, même le premier ; le mot de passe (l'actuel
+ * en plus) ; le nom et la photo (/update-user, que les routes de Mon compte appellent aussi) ; le nom d'une clé ; l'adresse
+ * (/change-email reste fermé par Better Auth : l'adresse change par api/admin/compte/courriel). Se déconnecter n'en demande pas.
+ */
+export const CHEMINS_PREUVE_EQUIPE = [...CHEMINS_PREUVE_CLONE, "/update-user", "/change-email"];
+
 /** Ce qu'un compte a comme facteurs forts : au moins une clé d'accès, la double authentification posée. */
 export async function facteursDe(b: Base, utilisateur: string): Promise<Facteurs> {
   const cle = !!(await b.un('SELECT id FROM passkey WHERE "userId" = ?', utilisateur));
@@ -239,16 +299,49 @@ export async function clesDe(b: Base, utilisateur: string): Promise<{ id: string
 type Preuves = { preuveLe?: unknown; forteLe?: unknown; createdAt?: unknown };
 
 /**
- * La preuve qu'attend un geste sur les facteurs forts (CHEMINS_FACTEURS), ou le refus PREUVE_ATTENDUE. Un compte de clone sans
- * clé ni application la donne par un code reçu à son courriel (api/clone/preuve, décision de Julien du 26.11.2026), ou par le
- * code de son inscription, juste vérifié ; un compte d'entreprise sans facteur fort n'en a pas besoin, sauf pour poser une clé
+ * À qui s'applique quelle règle de la preuve : un compte de clone, un membre de l'équipe de MEGGA (interne, sans clone), ou un
+ * autre compte (une entreprise, un externe de l'admin).
+ */
+export type ReglePreuve = "clone" | "equipe" | "autre";
+
+/** La règle de la preuve d'un compte (ReglePreuve) : le clone d'abord, puis l'équipe. */
+export async function reglePreuveDe(b: Base, utilisateur: string): Promise<ReglePreuve> {
+  if (await cloneDe(b, utilisateur)) return "clone";
+  return (await estMembreEquipe(b, utilisateur)) ? "equipe" : "autre";
+}
+
+/**
+ * La preuve qu'attend un geste sur le compte, ou le refus PREUVE_ATTENDUE. Un compte de clone sans clé ni application la donne
+ * par un code reçu à son courriel (api/clone/preuve, décision de Julien du 26.11.2026), ou par le code de son inscription,
+ * juste vérifié ; un membre de l'équipe sans clé ni application, par un code reçu à son adresse (api/admin/compte/preuve), et
+ * sans aucune exception (CHEMINS_PREUVE_EQUIPE) ; un autre compte sans facteur fort n'en a pas besoin, sauf pour poser une clé
  * plus de 10 minutes après sa connexion.
  */
-export async function exigerPreuve(b: Base, s: { user: { id: string }; session: Preuves }, chemin: string, maintenant = Date.now(), clone = false): Promise<void> {
+export async function exigerPreuve(b: Base, s: { user: { id: string }; session: Preuves }, chemin: string, maintenant = Date.now(), regle: ReglePreuve = "autre"): Promise<void> {
   if (recente(s.session.preuveLe, maintenant) || recente(s.session.forteLe, maintenant)) return;
-  const f = await facteursDe(b, s.user.id);
-  if (!clone && !f.cle && !f.code && (!CHEMINS_NOUVELLE_CLE.includes(chemin) || recente(s.session.createdAt, maintenant))) return;
+  if (regle === "autre") {
+    const f = await facteursDe(b, s.user.id);
+    if (!f.cle && !f.code && (!CHEMINS_NOUVELLE_CLE.includes(chemin) || recente(s.session.createdAt, maintenant))) return;
+  }
   throw new APIError("FORBIDDEN", { code: PREUVE_ATTENDUE, message: T.preuveAttendue });
+}
+
+/**
+ * Une session de ce compte déjà ouverte dans ce navigateur (le témoin de session de la requête, une session qui vit et
+ * n'attend pas le code reçu par e-mail) : une clé d'accès ou un code donnés là sont une preuve, pas une connexion. Lu dans la
+ * table, sans toucher au contexte de Better Auth.
+ */
+async function sessionOuverteDe(b: Base, utilisateur: string, ctx: { getSignedCookie?: unknown; context?: unknown } | null | undefined): Promise<boolean> {
+  try {
+    const c = ctx as { getSignedCookie: (nom: string, secret: string) => Promise<string | null | false>; context: { secret: string; authCookies: { sessionToken: { name: string } } } };
+    if (typeof c?.getSignedCookie !== "function" || !c.context?.authCookies) return false;
+    const jeton = await c.getSignedCookie(c.context.authCookies.sessionToken.name, c.context.secret);
+    if (!jeton) return false;
+    const l = await b.un<{ userId: string; expiresAt: unknown; codeAttendu: unknown }>('SELECT "userId", "expiresAt", "codeAttendu" FROM session WHERE token = ?', jeton);
+    return !!l && l.userId === utilisateur && (enMs(l.expiresAt) ?? 0) > Date.now() && !l.codeAttendu;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -303,6 +396,19 @@ async function noterDoubleAuthentification(b: Base, u: { id: string; email: stri
   if (!action) return;
   try {
     if (await b.un("SELECT utilisateur FROM admin_membre WHERE utilisateur = ?", u.id)) await noter(b, { qui: u.id, courriel: u.email, action, cible: null, resultat: "ok", detail: null });
+  } catch (e) {
+    console.error("journal de l'admin :", e);
+  }
+}
+
+/**
+ * Au journal de l'admin, pour un membre seulement : sa session fermée après cinq mauvais codes, de l'application, de secours
+ * ou reçus par e-mail (fermerSiEpuisee). Ne change jamais la réponse.
+ */
+async function noterPreuveFermee(b: Base, u: { id: string; email: string }, ville: unknown): Promise<void> {
+  try {
+    if (!(await b.un("SELECT utilisateur FROM admin_membre WHERE utilisateur = ?", u.id))) return;
+    await noter(b, { qui: u.id, courriel: u.email, action: "compte.preuveFermee", cible: null, resultat: "refuse code", detail: typeof ville === "string" && ville ? { ville } : null });
   } catch (e) {
     console.error("journal de l'admin :", e);
   }
@@ -600,7 +706,11 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
             // Les marques de la preuve, la ville de l'appareil ; jamais l'adresse IP (la limite de débit la lit dans la requête).
             const { ville } = contexteDe(ctx.headers ?? ctx.request?.headers);
             const attente = (await attendCodeMail(b, s.userId, ctx)) ? { codeAttendu: true } : {};
-            return { data: { ...s, ...marquesDeSession(ctx.path), ipAddress: null, ...(ville ? { ville } : {}), ...attente } };
+            // Pour un membre de l'équipe, la preuve de la connexion ne compte pas : une clé ou un code ne marquent la session
+            // neuve que donnés dans une session déjà ouverte (la fenêtre de la preuve), jamais à l'entrée.
+            const equipe = (await estMembreEquipe(b, s.userId)) && !(await cloneDe(b, s.userId));
+            const marques = equipe && !(await sessionOuverteDe(b, s.userId, ctx)) ? {} : marquesDeSession(ctx.path);
+            return { data: { ...s, ...marques, ipAddress: null, ...(ville ? { ville } : {}), ...attente } };
           },
           after: async (s) => noterSansBloquer(b, s.userId),
         },
@@ -625,6 +735,25 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
           const attente = await getSessionFromCtx(ctx).catch(() => null);
           if (codeMailAttendu(attente)) throw new APIError("FORBIDDEN", { code: CODE_MAIL_ATTENDU, message: TA.codeMailAttendu });
         }
+        // Un code de l'application ou de secours ne pose jamais l'appareil de confiance (APPAREIL_DE_CONFIANCE), refusé avant
+        // tout essai. Dans une session ouverte, son essai est réservé avant la vérification (reserverEssai) ; au-delà de cinq, il
+        // est refusé sans être vérifié, et la session se ferme ici (fermerSiEpuisee), confirmée par la recopie (sinon 503).
+        // Sans session ouverte (une connexion en cours), Better Auth compte lui-même.
+        if (CHEMINS_CODE.includes(ctx.path)) {
+          if ((ctx.body as { trustDevice?: unknown } | undefined)?.trustDevice) throw new APIError("BAD_REQUEST", { code: APPAREIL_DE_CONFIANCE, message: TC.erreurGenerale });
+          const s = (await getSessionFromCtx(ctx).catch(() => null)) as SessionDuCode | null;
+          if (s && !(await reserverEssai(b, s.session.token))) {
+            if (await fermerSiEpuisee(b, s, ctx.headers)) {
+              const refus = await fermetureConfirmee(ctx.path);
+              if (refus) return refus;
+            }
+            throw new APIError("UNAUTHORIZED", { code: ESSAIS_EPUISES, message: TC.erreurCode });
+          }
+          return;
+        }
+        // Un témoin d'appareil de confiance posé avant qu'il soit refusé : ce qui le rend valable s'efface, et le mot de passe
+        // seul redemande le code (Better Auth le cherche dans verification).
+        if (ctx.path === "/sign-in/email" && TEMOIN_CONFIANCE.test(ctx.headers?.get("cookie") ?? "")) await b.ecrire("DELETE FROM verification WHERE identifier LIKE 'trust-device-%'");
         // Lier Google, Microsoft ou Apple (Comptes liés) : un clone fini seulement, jamais un membre de l'équipe ni un compte
         // qui attend « Presque fini » ; la preuve d'identité de moins de 10 minutes, toujours ; puis la liaison voulue est
         // inscrite dans l'état du parcours, côté serveur : la seule qui ouvre Microsoft et Apple sur ce compte (politiqueFournisseur).
@@ -633,21 +762,22 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
           if (!s) return;
           if (await estMembreEquipe(b, s.user.id)) throw new APIError("FORBIDDEN", { code: EQUIPE_SANS_FOURNISSEUR, message: T.connexionParMotDePasse });
           if (!(await cloneDe(b, s.user.id))) throw new APIError("FORBIDDEN", { code: ADRESSE_DEJA_INSCRITE, message: TC.erreurGenerale });
-          await exigerPreuve(b, s as { user: { id: string }; session: Preuves }, ctx.path, Date.now(), true);
+          await exigerPreuve(b, s as { user: { id: string }; session: Preuves }, ctx.path, Date.now(), "clone");
           await addOAuthServerContext({ [LIEN_VOULU]: s.user.id });
           return;
         }
-        if (CHEMINS_PREUVE_CLONE.includes(ctx.path) || ctx.path === "/update-user") {
+        if (CHEMINS_PREUVE_EQUIPE.includes(ctx.path)) {
           const s = await getSessionFromCtx(ctx).catch(() => null);
           // Sans session, l'extension refuse d'elle-même.
           if (!s) return;
-          const clone = !!(await cloneDe(b, s.user.id));
+          const regle = await reglePreuveDe(b, s.user.id);
+          const preuves = s as { user: { id: string }; session: Preuves };
           // Le prénom d'un clone change aussi dans son instance : seulement par la console (api/clone/nom).
-          if (ctx.path === "/update-user") {
-            if (clone) throw new APIError("FORBIDDEN", { code: "PAR_LA_CONSOLE", message: TC.nomParSecurite });
-            return;
-          }
-          if (clone || CHEMINS_FACTEURS.includes(ctx.path)) await exigerPreuve(b, s as { user: { id: string }; session: Preuves }, ctx.path, Date.now(), clone);
+          if (ctx.path === "/update-user" && regle === "clone") throw new APIError("FORBIDDEN", { code: "PAR_LA_CONSOLE", message: TC.nomParSecurite });
+          // Un membre de l'équipe : toujours sa preuve, même appelé directement (sans les routes de Mon compte).
+          if (regle === "equipe") return exigerPreuve(b, preuves, ctx.path, Date.now(), regle);
+          if (!CHEMINS_PREUVE_CLONE.includes(ctx.path)) return;
+          if (regle === "clone" || CHEMINS_FACTEURS.includes(ctx.path)) await exigerPreuve(b, preuves, ctx.path, Date.now(), regle);
           return;
         }
         if (ctx.path !== "/sign-out") return;
@@ -661,23 +791,21 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
         await noterConnexionRefusee(b, ctx);
         if (CHEMINS_CODE.includes(ctx.path)) {
           // Sans session ouverte (une connexion en cours), Better Auth compte lui-même les mauvais codes.
-          const s = (await getSessionFromCtx(ctx).catch(() => null)) as { user: { id: string }; session: { token: string; echecsPreuve?: unknown } } | null;
+          const s = (await getSessionFromCtx(ctx).catch(() => null)) as SessionDuCode | null;
           if (!s) return;
           if (!(ctx.context.returned instanceof Error)) {
             await ctx.context.internalAdapter.updateSession(s.session.token, { ...marquesDeSession(ctx.path), echecsPreuve: 0 });
+            // Le premier code après /two-factor/enable ouvre une session neuve, copiée de celle-ci avec son essai réservé
+            // (Better Auth 1.7.25, totp, createSession(…, activeSession)) : son compte repart de zéro aussi.
+            const neuve = ctx.context.newSession?.session.token;
+            if (neuve && neuve !== s.session.token) await b.ecrire('UPDATE session SET "echecsPreuve" = 0 WHERE token = ?', neuve);
             return;
           }
-          const echecs = (Number(s.session.echecsPreuve) || 0) + 1;
-          if (echecs < ECHECS_PREUVE_MAX) {
-            await ctx.context.internalAdapter.updateSession(s.session.token, { echecsPreuve: echecs });
-            return;
-          }
-          // Trop de mauvais codes : la session se ferme, et celles de la porte du clone avec elle. Puis, après la dernière
-          // écriture, la fermeture confirmée par la recopie (D3 ; lot 4, section 7, point 7) : sinon 503, jamais acquittée.
-          await ctx.context.internalAdapter.deleteSession(s.session.token);
-          await revoquerClone(b, s.user.id);
-          await noterActivite(b, s.user.id, "codes_faux", contexteDe(ctx.headers));
-          return fermetureConfirmee(ctx.path);
+          // Le mauvais code est déjà compté (reserverEssai, avant sa vérification). Ses essais épuisés (en cours ou passés), la
+          // session se ferme, avec celles de la porte du clone, révoquées et notées une fois en tout (fermerSiEpuisee). Puis,
+          // après la dernière écriture, la fermeture confirmée par la recopie (D3 ; lot 4, section 7, point 7) : sinon 503.
+          if (await fermerSiEpuisee(b, s, ctx.headers)) return fermetureConfirmee(ctx.path);
+          return;
         }
         if (!CHEMINS_REVOCATION.includes(ctx.path)) return;
         const id = ctx.context.session?.user.id ?? ctx.context.newSession?.user.id;

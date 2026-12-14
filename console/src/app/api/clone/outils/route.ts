@@ -1,7 +1,7 @@
 import { retourOutils } from "@/lib/clone-retour";
 
 // Le retour de l'écran de connexion d'un éditeur du catalogue (lot C4.6b du clone) : l'adresse que le clone déclare en
-// s'enregistrant chez lui. Composio (lot C4.6c) y revient aussi, avec « composio » ; lib/clone-retour.ts.
+// s'enregistrant chez lui. Composio (lot C4.6c) y revient aussi, avec « application » ; lib/clone-retour.ts.
 export function GET(requete: Request): Promise<Response> {
   return retourOutils(requete);
 }

@@ -28,11 +28,13 @@ La console (`megga-console`, branche `megga/console-vitesse`) parle à la porte 
    - l'export, puis l'effacement ;
    - dans l'admin, l'écran Clones : les totaux, la fiche par identifiant, couper puis relancer à deux.
 
-Le schéma des instances a des titulaires en ligne depuis le 22.11.2026 : tout changement passe par `VERSION_SCHEMA` et une migration (`MIGRATIONS` dans `clone/src/titulaire/schema.ts`), appliquée d'un bloc par chaque instance à son réveil. La version 2 (lot C2.1) ajoute les colonnes des missions et des cartes de l'accueil.
+Le schéma des instances a des titulaires en ligne depuis le 22.11.2026 : tout changement passe par `VERSION_SCHEMA` et une migration (`MIGRATIONS` dans `clone/src/titulaire/schema.ts`), appliquée d'un bloc par chaque instance à son réveil. La version 2 (lot C2.1) ajoute les colonnes des missions et des cartes de l'accueil. La version 29 (plan 29, lot S1) ajoute `applications_defaut`, une table neuve que le schéma pose au réveil : aucune colonne d'une table d'avant, aucune ligne copiée ; une famille sans ligne prend sa première application branchée jusqu'à son premier branchement ou retrait, ou jusqu'à la première lecture de `GET /applications/defaut`.
 
 ## Ensuite, à chaque version
 
 Le workflow « déployer le clone », depuis `main`. Il relance les essais, applique les migrations de l'annuaire avant le code, puis déploie la passerelle, le relais et la porte. Toujours le clone avant la console : la console nouvelle appelle des routes que l'ancienne porte n'a pas ; pour revenir en arrière, la console d'abord.
+
+Avant une version qui touche les gestes des workflows (`atelier/gabarits/catalogue/_gestes.json`, `clone/commun/gestes.ts`), lancer `node outils/garde-gestes.mjs` depuis `clone/` : il compare la table aux listes d'outils vivantes du fournisseur (outil absent ou déprécié, champ inconnu, requis jamais posé, versions mêlées) et sort en 1 au moindre problème bloquant. Il lit la clé d'essai dans `CLE_ESSAI` ou dans `~/.config/megga/fournisseur-essai.env`. Depuis le lot S5 du plan 29, il tourne aussi en CI (`.github/workflows/garde-gestes.yml`) : chaque jour, et avant chaque déploiement, où un code autre que 0 arrête `deployer-clone.yml`. La clé y vient du secret `CLE_ESSAI_CONNEXIONS` de l'environnement GitHub `garde`, ouvert à la seule branche `main`. Le déploiement la passe à la garde par son nom, et elle seule : un workflow appelé reçoit vide un secret d'environnement que l'appelant ne passe pas. Le dépôt est public, donc le journal de GitHub ne montre que le code de retour : 1, un problème bloquant, dont le détail se lit en relançant la garde sur le Mac ; 2, une lecture impossible deux fois de suite à une minute d'écart (la clé absente ou refusée, le réseau, ou la table illisible). Le même déploiement vérifie que `commun/specialistes.json` suit `atelier/gabarits/catalogue/_familles.yaml` (`python -m noyau.specialistes`, comparé au fichier).
 
 ## Changer la clé de zone
 
@@ -48,6 +50,7 @@ En cas de fuite, ou par prudence :
 - Pour changer le courriel d'un titulaire (docs/clone-agent/24), la console appelle `POST /interne/courriel` avec `titulaire` et `courriel`, après avoir vérifié l'adresse actuelle et la nouvelle par un code. L'annuaire change d'abord : une adresse déjà prise y est refusée (409) et rien ne change. Puis l'instance ; si elle échoue, l'annuaire reprend l'ancienne empreinte. La console révoque ensuite les sessions.
 - Pour changer le prénom d'un titulaire (docs/clone-agent/24, étape 1), la console appelle `POST /interne/prenom` avec `titulaire` et `prenom`, après la preuve d'identité. Seule l'instance le garde ; le clone l'emploie dès le message suivant.
 - L'activité de sécurité du compte (docs/clone-agent/24, étape 3) : la console dit chaque connexion de la personne et chaque modification du compte (`POST /interne/activite` avec `titulaire`, `genre`, `le`, `appareil`, `ville`). L'instance les garde chiffrés (les 1 000 derniers), le titulaire les lit (`GET /activite`, l'export). Un événement rejoué (même heure, même genre) ne compte qu'une fois ; au-delà de 7 jours, il est refusé. Jamais d'adresse IP.
+- Le thème des e-mails : la console le lit avant d'écrire à un titulaire (`POST /interne/theme` avec `titulaire`, réponse `clair` ou `sombre`). Le titulaire le change dans l'app, par sa session (`PUT /reglages/theme`).
 - La porte ne compte que 5 naissances par minute pour toute la console : la console filtre elle-même les inscriptions en rafale.
 
 ## Le client Google (lot C2.2)

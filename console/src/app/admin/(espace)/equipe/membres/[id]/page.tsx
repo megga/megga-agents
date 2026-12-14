@@ -1,10 +1,10 @@
 import { gardePage } from "@/lib/admin/garde";
-import { DossierMembre } from "../../dossiers";
+import { FicheMembre } from "../../dossiers";
 
-// Le dossier d'un membre, choisi dans la liste de l'Équipe.
+// La fiche d'un membre, glissée à droite du tableau de l'Équipe.
 export default async function PageMembre({ params }: PageProps<"/admin/equipe/membres/[id]">) {
   const a = await gardePage("equipe.gerer");
-  return <DossierMembre a={a} id={(await params).id} niveau="h1" />;
+  return <FicheMembre a={a} id={(await params).id} />;
 }
 
 export const instant = false;

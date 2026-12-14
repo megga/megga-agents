@@ -26,7 +26,7 @@ async function codeRecu(): Promise<string> {
 }
 
 async function dire(page: Page, texte: string) {
-  const champ = page.getByRole("textbox", { name: "Écrire à votre clone" });
+  const champ = page.getByRole("textbox", { name: "Votre message" });
   await champ.fill(texte);
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 30_000 });
   await champ.press("Enter");

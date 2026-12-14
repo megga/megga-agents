@@ -71,7 +71,7 @@ type Etape = "choix" | "cle" | "appli" | "secours" | "mail" | "aucun";
 /** Le code par courriel parti : à quelle adresse (la porte la dit), et s'il en remplaçait un autre. */
 type Envoi = { courriel: string; renvoye: boolean };
 
-export function FenetrePreuve({ facteurs, ouvert, fermer, fait, sansFacteur = TS.sansFacteur, secours = true, parCourriel = false, sous }: {
+export function FenetrePreuve({ facteurs, ouvert, fermer, fait, sansFacteur = TS.sansFacteur, secours = true, parCourriel = false, route = "/api/clone/preuve", sous }: {
   facteurs: Facteurs;
   ouvert: boolean;
   fermer: () => void;
@@ -80,8 +80,10 @@ export function FenetrePreuve({ facteurs, ouvert, fermer, fait, sansFacteur = TS
   sansFacteur?: React.ReactNode;
   /** Un code de secours vaut-il ici ? Pas au plancher : il ne pose jamais l'authentification forte. */
   secours?: boolean;
-  /** Un compte de clone sans clé ni application : un code reçu à son courriel. */
+  /** Un compte sans clé ni application : un code reçu à son courriel. */
   parCourriel?: boolean;
+  /** La route du code par courriel : celle du clone, ou celle de l'équipe (/api/admin/compte/preuve), au même contrat. */
+  route?: string;
   /** Ce que la preuve permet (le nom de l'action), sous le titre du choix. */
   sous?: string;
 }) {
@@ -99,6 +101,7 @@ export function FenetrePreuve({ facteurs, ouvert, fermer, fait, sansFacteur = TS
           facteurs={facteurs}
           secoursPermis={secours}
           parCourriel={parCourriel}
+          route={route}
           sansFacteur={sansFacteur}
           sous={sous}
           occupe={occupe}
@@ -114,11 +117,12 @@ export function FenetrePreuve({ facteurs, ouvert, fermer, fait, sansFacteur = TS
   );
 }
 
-function Corps({ h, facteurs, secoursPermis, parCourriel, sansFacteur, sous, occupe, setOccupe, fermer, reussie }: {
+function Corps({ h, facteurs, secoursPermis, parCourriel, route, sansFacteur, sous, occupe, setOccupe, fermer, reussie }: {
   h: Habit;
   facteurs: Facteurs;
   secoursPermis: boolean;
   parCourriel: boolean;
+  route: string;
   sansFacteur: React.ReactNode;
   sous?: string;
   occupe: boolean;
@@ -209,7 +213,7 @@ function Corps({ h, facteurs, secoursPermis, parCourriel, sansFacteur, sous, occ
     if (motif === "renvoi") setRaison(null);
     setEnvoiEnRoute(true);
     try {
-      const r = await fetch("/api/clone/preuve", {
+      const r = await fetch(route, {
         method: "POST",
         headers: { "content-type": "application/json", ...enteteCompte() },
         body: JSON.stringify({ geste: "envoyer", ...(motif === "ouverture" ? {} : { renvoyer: true }) }),
@@ -275,7 +279,7 @@ function Corps({ h, facteurs, secoursPermis, parCourriel, sansFacteur, sous, occ
     let texte: string | null = null;
     try {
       if (etape === "mail") {
-        const r = await fetch("/api/clone/preuve", {
+        const r = await fetch(route, {
           method: "POST",
           headers: { "content-type": "application/json", ...enteteCompte() },
           body: JSON.stringify({ geste: "verifier", code: v }),

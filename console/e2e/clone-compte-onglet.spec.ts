@@ -103,7 +103,7 @@ test("les onglets restés sur Ondine, Camille connectée et prouvée ailleurs : 
   await expect(autre).toHaveURL(`${APP}/clone`);
   const envoi = await autre.request.post(`${APP}/api/clone/preuve`, { headers: { origin: APP }, data: { geste: "envoyer" } });
   expect(envoi.status()).toBe(200);
-  const code = await codeRecu(CAMILLE, (t) => /confirmer votre identité/.test(t));
+  const code = await codeRecu(CAMILLE, (t) => /Confirmer votre identité/.test(t));
   expect((await autre.request.post(`${APP}/api/clone/preuve`, { headers: { origin: APP }, data: { geste: "verifier", code } })).status()).toBe(204);
   const avant = await dernier(CAMILLE);
 

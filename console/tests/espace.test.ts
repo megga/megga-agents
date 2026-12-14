@@ -51,7 +51,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/components/console/accueil", () => ({ Accueil: () => null }));
 vi.mock("next/link", async () => {
   const { createElement } = await import("react");
-  return { default: (p: { href: string; className?: string; "aria-current"?: string; children?: ReactNode }) =>
+  return { useLinkStatus: () => ({ pending: false }), default: (p: { href: string; className?: string; "aria-current"?: string; children?: ReactNode }) =>
     createElement("a", { href: p.href, className: p.className, "aria-current": p["aria-current"] }, p.children) };
 });
 

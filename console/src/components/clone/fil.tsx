@@ -3,9 +3,13 @@
 import { forwardRef } from "react";
 import { TC } from "@/lib/textes-clone";
 import { useOuvrirListe } from "./coquille";
+import { useDirePastille } from "./pastille-conv";
 import { useOrthographe } from "./preferences";
 import { IconeClone } from "./icones";
-import { COULEUR_CLONE, useProfilClone, VisageClone } from "./mascotte";
+import { BoutonJoindre } from "./pieces";
+import { PREMIER } from "@/lib/clone-agents";
+import { useAgents, useCouleurClone } from "./agents";
+import { useProfilClone, VisageClone } from "./mascotte";
 
 export { COLONNE, FIL } from "./styles";
 
@@ -14,26 +18,45 @@ export { COLONNE, FIL } from "./styles";
 // sur la carte, le bouton d'envoi plein. Aucun liseré dans le fil (règle de Julien du 17.11.2026).
 
 
-const STYLE_CLONE = { "--b": COULEUR_CLONE } as React.CSSProperties;
-
 /** Le clone parle : son visage, puis sa bulle (ou ses cartes, en dessous). */
 export function MessageClone({ children, cartes }: { children?: React.ReactNode; cartes?: React.ReactNode }) {
+  // La couleur du clone, choisie dans sa fiche (le bleu de la toile sinon).
+  const couleur = useCouleurClone();
   return (
-    <div className="flex max-w-[88%] items-start gap-2.5 @max-[700px]:max-w-[94%]" style={STYLE_CLONE}>
+    <div className="flex max-w-[88%] items-start gap-2.5 @max-[700px]:max-w-[94%]" style={{ "--b": couleur } as React.CSSProperties}>
       <VisageClone className="mt-1.5 size-8" />
       <div className="flex min-w-0 flex-col items-start gap-2 text-c-texte">
-        {children && (
-          <div className="max-w-full rounded-[6px_20px_20px_20px] bg-[color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-fond))] px-4 py-2.5 whitespace-pre-wrap text-c-texte">{children}</div>
+        {/*
+          Les cartes vivent DANS la bulle, comme la toile (`.bulle` contient `.cx-carte` et `.ro-carte` ; décision de
+          Julien du 13.12.2026, issue 457). Elles débordent du rembourrage de la bulle par leurs marges négatives, et
+          c'est pour cela qu'elles s'y posent : hors d'elle, le fond `--c-pastille` n'aurait rien sur quoi se poser.
+          Une réponse faite d'une seule carte garde donc sa bulle.
+        */}
+        {(children || cartes) && (
+          <div className="max-w-full rounded-[6px_20px_20px_20px] bg-[color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-fond))] px-4 py-2.5 text-c-texte">
+            {children && <p className="m-0 whitespace-pre-wrap">{children}</p>}
+            {cartes}
+          </div>
         )}
-        {cartes}
       </div>
     </div>
   );
 }
 
-/** Vous parlez : votre bulle, à droite. */
-export function MessageMoi({ children }: { children: React.ReactNode }) {
-  return <div className="max-w-[75%] self-end rounded-[20px_6px_20px_20px] bg-[var(--bulle-moi,var(--c-champ))] px-4 py-2.5 whitespace-pre-wrap text-c-texte @max-[700px]:max-w-[85%]">{children}</div>;
+/** Vous parlez : votre bulle, à droite ; ou une pièce jointe, dans sa propre bulle (la toile, .msg-moi .doc-msg). */
+export function MessageMoi({ children, pieces }: { children: React.ReactNode; pieces?: React.ReactNode }) {
+  return (
+    <div className="msg-moi max-w-[75%] self-end rounded-[20px_6px_20px_20px] bg-[var(--bulle-moi,var(--c-champ))] px-4 py-2.5 whitespace-pre-wrap text-c-texte @max-[700px]:max-w-[85%]">
+      {pieces ? (
+        <>
+          {children ? <p className="m-0">{children}</p> : null}
+          {pieces}
+        </>
+      ) : (
+        children
+      )}
+    </div>
+  );
 }
 
 /** Le clone écrit : ses trois points, dans sa bulle. */
@@ -49,14 +72,42 @@ export function CloneEcrit() {
   );
 }
 
-/** La barre de saisie : le champ sur la carte, et le bouton d'envoi plein (l'encre de la toile, .rond.plein). */
+/**
+ * Y a-t-il quelque chose à envoyer (la toile, `aTexte`) : du texte qui n'est pas que des espaces, ou une pièce sans refus.
+ * Seul ce cas montre le bouton d'envoi ; une pièce seule le montre aussi.
+ */
+export function aEnvoyerDe(texte: string, codes: readonly unknown[]): boolean {
+  return !!texte.trim() || codes.some((c) => !c);
+}
+
+/**
+ * La barre de saisie : le champ sur la carte, et le bouton d'envoi plein (l'encre de la toile, .rond.plein). joindre : le
+ * trombone à gauche (lot H) ; plateau : les pièces qui attendent, au-dessus du champ.
+ *
+ * Comme la toile (Main : `aTexte`, `sansTexte`), le bouton d'envoi ne vient qu'avec quelque chose à envoyer (aEnvoyer : du
+ * texte, ou une pièce sans refus). Sans rien, la toile met à sa place « Dicter » et « Appeler » ; ni la dictée ni l'appel
+ * n'ont de moteur dans la console, et ces deux boutons attendent le leur, comme « Générer » sur Nouvel agent. Le champ n'a
+ * pas de texte d'attente : la toile ne lui donne que son étiquette, « Votre message », lue par les lecteurs d'écran.
+ *
+ * La toile écrit un champ d'une ligne ; la console garde la zone qui grandit avec le texte (Maj + Entrée passe à la ligne,
+ * un texte collé garde ses lignes) : sur une ligne, les deux ont la même mesure (40 px, 15 px, au milieu de la barre).
+ */
 export const Saisie = forwardRef<
   HTMLTextAreaElement,
-  { texte: string; ecrire: (t: string) => void; envoyer: () => void; peutEnvoyer: boolean }
->(function Saisie({ texte, ecrire, envoyer, peutEnvoyer }, zone) {
+  {
+    texte: string;
+    ecrire: (t: string) => void;
+    envoyer: () => void;
+    aEnvoyer: boolean;
+    peutEnvoyer: boolean;
+    joindre?: (fichiers: File[]) => void;
+    plateau?: React.ReactNode;
+  }
+>(function Saisie({ texte, ecrire, envoyer, aEnvoyer, peutEnvoyer, joindre, plateau }, zone) {
   const orthographe = useOrthographe();
   return (
     <div className="flex-none px-6 pt-2 pb-6 @max-[700px]:px-3 @max-[700px]:pt-1 @max-[700px]:pb-3">
+      {plateau}
       <form
         className="mx-auto flex min-h-14 max-w-[720px] items-end gap-1.5 rounded-[28px] bg-c-carte py-2 pr-2 pl-5"
         onSubmit={(ev) => {
@@ -64,15 +115,15 @@ export const Saisie = forwardRef<
           envoyer();
         }}
       >
+        {joindre && <BoutonJoindre choisir={joindre} />}
         <textarea
           ref={zone}
           rows={1}
           value={texte}
           maxLength={4000}
-          placeholder={TC.ecrire}
           aria-label={TC.ecrire}
           spellCheck={orthographe}
-          className="min-h-10 flex-1 resize-none self-center border-0 bg-transparent px-0.5 py-2 text-[15px] leading-6 text-c-texte outline-none placeholder:text-c-texte-3 focus-visible:outline-none"
+          className="min-h-10 flex-1 resize-none self-center border-0 bg-transparent px-0.5 py-2 text-[15px] leading-6 text-c-texte outline-none focus-visible:outline-none"
           onChange={(ev) => {
             ecrire(ev.target.value);
             ev.target.style.height = "auto";
@@ -85,15 +136,16 @@ export const Saisie = forwardRef<
             }
           }}
         />
-        <button
-          type="submit"
-          aria-label={TC.envoyer}
-          title={TC.envoyer}
-          disabled={!peutEnvoyer}
-          className="grid size-10 flex-none place-items-center rounded-full bg-c-texte text-c-fond transition-opacity disabled:opacity-40"
-        >
-          <IconeClone nom="envoyer" className="size-5" />
-        </button>
+        {aEnvoyer && (
+          <button
+            type="submit"
+            aria-label={TC.envoyer}
+            disabled={!peutEnvoyer}
+            className="grid size-10 flex-none place-items-center rounded-full bg-c-texte text-c-fond transition-opacity disabled:opacity-40"
+          >
+            <IconeClone nom="envoyer" className="size-5" />
+          </button>
+        )}
       </form>
     </div>
   );
@@ -102,12 +154,29 @@ export const Saisie = forwardRef<
 /**
  * Le haut de la conversation (la toile, .tete-conv) : le clone dans sa pastille, au milieu, sur l'axe de la saisie ; sur un
  * téléphone, le retour vers la liste à gauche.
+ *
+ * Le `gap-2` est le `gap:8px` de la toile. Il ne sépare rien aujourd'hui, ni là ni ici : les deux autres enfants sont
+ * hors du flux (le retour vers la liste est en absolu, le titre est `sr-only`). Il est gardé pour le jour où un second
+ * élément viendrait dans le flux, pas parce qu'il fait quelque chose.
+ *
+ * La toile pose `z-index:7; pointer-events:none` sur l'en-tête et `pointer-events:auto` sur ses enfants, pour que la
+ * pastille flotte au-dessus de la fiche (z-index 6) dans la bande que celle-ci réserve en haut (`calc(--bh + 12px)`), et
+ * que le reste de l'en-tête laisse passer les clics. Là, la fiche est toujours celle de la conversation, donc la règle est
+ * sans condition. Ici elle peut être celle d'un agent ouverte depuis la barre, sans changer de conversation : la pastille
+ * du clone se poserait alors sur le nom de l'agent. La règle ne vaut donc que quand la fiche est celle de la conversation,
+ * le seul cas que la toile décrit ; dans l'autre, la fiche garde son propre nom en tête (`.ag-qui`) et couvre la pastille.
  */
 export function EnTeteConversation() {
+  // Tant que cet en-tête est là, la fiche du clone n'écrit pas son nom : c'est la pastille qui le porte.
+  useDirePastille();
   const ouvrirListe = useOuvrirListe();
   const { nom } = useProfilClone();
+  const { agents, fiche, ouvrirFiche, fermerFiche } = useAgents();
+  const sienne = fiche?.id === PREMIER;
   return (
-    <header className="relative flex h-[72px] flex-none items-center justify-center px-6 pt-3 @max-[700px]:h-16 @max-[700px]:px-14 @max-[700px]:pt-2">
+    <header
+      className={`relative flex h-[72px] flex-none items-center justify-center gap-2 px-6 pt-3 @max-[700px]:h-16 @max-[700px]:px-14 @max-[700px]:pt-2 ${sienne ? "z-[7] pointer-events-none *:pointer-events-auto" : ""}`}
+    >
       <button
         type="button"
         aria-label={TC.toutesConversations}
@@ -116,13 +185,26 @@ export function EnTeteConversation() {
       >
         <IconeClone nom="chevronGauche" className="size-5" />
       </button>
-      <div className="flex h-12 max-w-full items-center gap-2.5 rounded-[28px] bg-c-carte pr-[18px] pl-1.5 text-c-texte">
+      {/* Le titre de l'écran, lu par les lecteurs d'écran ; la pastille du clone, qui l'affiche, ouvre sa fiche (la toile, .qui-conv). */}
+      <h1 className="sr-only">{nom}</h1>
+      <button
+        type="button"
+        aria-expanded={agents ? fiche?.id === PREMIER : undefined}
+        onClick={(e) => {
+          if (fiche?.id === PREMIER) return fermerFiche(fiche.n);
+          const b = e.currentTarget.getBoundingClientRect();
+          // Le cadre où la fiche est placée (coquille) : le même repère pour la mesure et pour le placement.
+          const z = e.currentTarget.closest("[data-zone-ecran]")?.getBoundingClientRect();
+          ouvrirFiche(PREMIER, { bw: Math.round(b.width), bh: Math.round(b.height), by: Math.round(b.top - (z?.top ?? 0)) });
+        }}
+        className="flex h-12 max-w-full items-center gap-2.5 rounded-[28px] border-0 bg-c-carte pr-[18px] pl-1.5 text-left text-c-texte hover:bg-c-champ"
+      >
         <VisageClone className="size-9" />
         <span className="min-w-0">
-          <h1 className="m-0 truncate text-[15px] leading-5 font-semibold">{nom}</h1>
+          <span className="block truncate text-[15px] leading-5 font-[600]">{nom}</span>
           <span className="block text-[12.5px] leading-4 text-c-texte-2">{TC.votreClone}</span>
         </span>
-      </div>
+      </button>
     </header>
   );
 }

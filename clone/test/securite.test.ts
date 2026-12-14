@@ -257,3 +257,18 @@ describe("une porte sans ses secrets (C1.7c)", () => {
     expect(r.status).toBe(404);
   });
 });
+
+describe("un message en JSON très imbriqué (contientSecret)", () => {
+  it("au-delà de la profondeur lue, il compte comme un secret, sans lever, entier ou précédé d'un mot", async () => {
+    const { contientSecret, sansSecret } = await import("../commun/secrets");
+    const profond = `${"[".repeat(40)}"bonjour"${"]".repeat(40)}`;
+    const objets = `${'{"a":'.repeat(40)}"bonjour"${"}".repeat(40)}`;
+    for (const t of [profond, objets, `Voici ${profond}`, `Voici ${objets}`]) {
+      expect(() => contientSecret(t)).not.toThrow();
+      expect(contientSecret(t)).toBe(true);
+      expect(sansSecret(t).retire).toBe(true);
+    }
+    // Sous la profondeur lue, rien ne change : un JSON sans secret reste lu tel quel.
+    expect(contientSecret(`${"[".repeat(10)}"bonjour"${"]".repeat(10)}`)).toBe(false);
+  });
+});

@@ -160,6 +160,43 @@ describe("l'accueil", () => {
     expect(sansSecret("password: hunter2", "en").texte).toBe(RETIRE.en);
   });
 
+  it("lit comme une seule une phrase coupée par des retours à la ligne", () => {
+    const secrets = [
+      "Mon mot de passe Gmail est Tournesol-8841\nFais-moi le point.",
+      "Mon mot de passe Gmail est Tournesol-8841\n\n\nFais-moi le point.",
+      "Mon mot de passe Gmail est Tournesol-8841\r\nFais-moi le point.",
+      "Mon mot de passe Gmail est\nTournesol-8841",
+      "mot de\npasse : Tournesol-8841",
+      "mot de passe\nGmail\nest Tournesol-8841",
+      "mot de passe\r\n\r\nGmail\r\nest\r\nTournesol-8841\r\nMerci",
+      "mon\tmot de passe :\tTournesol-8841",
+      "mon mot  de passe  est  Tournesol-8841",
+      "mon mot de passe c'est tournesol\nFais-moi le point.",
+      "Voilà mon code\nPIN 4821\nMerci",
+      "le code d'accès\nest 4821",
+      "Mot de passe :\n\nTournesol-8841",
+      "Identifiant\njdupont\nMot de passe\nTournesol-8841\nMerci",
+    ];
+    for (const t of secrets) expect(contientSecret(t), JSON.stringify(t)).toBe(true);
+    const phrases = [
+      "Change ton mot de passe demain.\nRéunion 4821 à 14h",
+      "Change ton mot de passe demain\nRéunion 4821 à 14h",
+      "À faire : changer le mot de passe\n- acheter du pain",
+      "À faire : changer le mot de passe\n- réunion : 14h30",
+      "Changer le mot de passe\n• appeler Marc : 0612345678",
+      "J'ai changé mon mot de passe Netflix\nRéunion demain",
+      "Penser au mot de passe\nAppeler",
+      "Le mot de passe\nest-il obligatoire ?",
+      "Je déteste réinitialiser mes mots de passe\ntous les mois.",
+      "Les mots de passe :\nje les oublie tout le temps",
+      "RDV avec le Dr\nPin 14h30",
+      "Le mot de passe est long\net compliqué",
+      "Mon code postal\r\nest 69001",
+    ];
+    for (const t of phrases) expect(contientSecret(t), JSON.stringify(t)).toBe(false);
+    expect(sansSecret("Mon mot de passe Gmail est Tournesol-8841\nFais-moi le point.").retire).toBe(true);
+  });
+
   it("reprend là où le titulaire s'est arrêté, sans rien perdre ni répéter", async () => {
     const { jeton } = await inscrire("accueil3@exemple.fr");
     // Deux lectures simultanées n'écrivent qu'une ouverture.

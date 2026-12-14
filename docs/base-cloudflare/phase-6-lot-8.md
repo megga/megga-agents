@@ -1,6 +1,6 @@
 # Phase 6, lot 8 : le déroulé 13 de la bascule de la console, et ses essais sur le banc
 
-Le 01.12.2026. Branche `megga/base-phase-6-lot-8`, partie de `main` à `e2c9cf42`, PR 334. Le plan : [phase-6.md](https://github.com/megga/megga-agents/blob/megga/base-phase-6-console-plan/docs/base-cloudflare/phase-6.md) (branche `megga/base-phase-6-console-plan`, PR 291), sections 8, 9 et 10 ; les comptes rendus des lots 1 à 7, surtout [phase-6-lot-4.md](phase-6-lot-4.md) (sections 5 et 7) et [phase-6-lot-7.md](phase-6-lot-7.md) (sections 5 et 8) ; les règles : [prompt.md](prompt.md).
+Le 01.12.2026. Branche `megga/base-phase-6-lot-8`, partie de `main` à `e2c9cf42`, PR 334. Le plan : [phase-6.md](phase-6.md) (PR 291), sections 8, 9 et 10 ; les comptes rendus des lots 1 à 7, surtout [phase-6-lot-4.md](phase-6-lot-4.md) (sections 5 et 7) et [phase-6-lot-7.md](phase-6-lot-7.md) (sections 5 et 8) ; les règles : [prompt.md](prompt.md).
 
 **Rien n'est basculé ni déployé en production.** Aucun secret posé, aucune écriture ni lecture chez Neon. La production a seulement été lue (section 2.1).
 

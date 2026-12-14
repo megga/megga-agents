@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { atelier, atelierBranche, ATTENTE_ACTIVER_MS, ATTENTE_ESSAI_MS, ATTENTE_MS, GARDE_MS, lireErreur, oublier, ouRefus, RefusChamps, tailleGarde }
+import { AGE_MAX_MS, AGE_MAX_SANTE_MS, atelier, atelierBranche, ATTENTE_ACTIVER_MS, ATTENTE_ESSAI_MS, ATTENTE_MS, GARDE_MS, lireErreur, oublier, ouRefus, RefusChamps, tailleGarde }
   from "@/lib/admin/atelier";
 import { TA } from "@/lib/admin/textes";
 import { refusAsync } from "./aides";
@@ -191,26 +191,84 @@ describe("les appels", () => {
 });
 
 describe("la garde en mémoire", () => {
-  it("garde une lecture GARDE_MS ; une écriture ou le temps l'oublient", async () => {
+  /** Une liste de clients reconnaissable à son identifiant. */
+  const liste = (id: string) => reponse({ clients: [{ id }], porte: true });
+  const ids = async () => (await atelier.clients()).clients.map((c) => c.id);
+
+  it("sous GARDE_MS, une lecture est servie telle quelle ; une écriture l'oublie", async () => {
     vi.useFakeTimers();
     await atelier.clients();
+    await vi.advanceTimersByTimeAsync(GARDE_MS - 1);
     await atelier.clients();
     expect(fetchSimule).toHaveBeenCalledTimes(1);
     fetchSimule.mockResolvedValueOnce(reponse({ client: "garage-essai", jeton: "j" }, 201));
     await atelier.creerJeton("garage-essai");
     await atelier.clients();
     expect(fetchSimule).toHaveBeenCalledTimes(3);
-    await vi.advanceTimersByTimeAsync(GARDE_MS);
-    await atelier.clients();
-    expect(fetchSimule).toHaveBeenCalledTimes(4);
   });
 
-  it("se vide de ses lectures périmées à chaque lecture", async () => {
+  it("passé GARDE_MS, l'ancienne valeur tout de suite et une seule relecture derrière, qui prend sa place", async () => {
+    vi.useFakeTimers();
+    fetchSimule.mockResolvedValueOnce(liste("ancienne"));
+    expect(await ids()).toEqual(["ancienne"]);
+    await vi.advanceTimersByTimeAsync(GARDE_MS);
+    let rendre: (r: Response) => void = () => {};
+    fetchSimule.mockImplementationOnce(() => new Promise((ok) => (rendre = ok)));
+    // Trois rendus pendant que l'atelier relit : servis sans attendre, une seule relecture.
+    expect(await Promise.all([ids(), ids(), ids()])).toEqual([["ancienne"], ["ancienne"], ["ancienne"]]);
+    expect(fetchSimule).toHaveBeenCalledTimes(2);
+    rendre(liste("nouvelle"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await ids()).toEqual(["nouvelle"]);
+    expect(fetchSimule).toHaveBeenCalledTimes(2);
+  });
+
+  it("une relecture en échec garde l'ancienne valeur jusqu'à son âge maximal ; au-delà, la lecture est attendue", async () => {
+    vi.useFakeTimers();
+    expect([GARDE_MS, AGE_MAX_SANTE_MS, AGE_MAX_MS]).toEqual([20_000, 60_000, 300_000]);
+    fetchSimule.mockResolvedValueOnce(liste("bonne"));
+    await ids();
+    await vi.advanceTimersByTimeAsync(GARDE_MS);
+    fetchSimule.mockImplementation(async () => reponse({ erreur: "x" }, 500)); // l'atelier ne répond plus que des refus
+    expect(await ids()).toEqual(["bonne"]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await ids()).toEqual(["bonne"]); // l'échec n'a rien remplacé ; une nouvelle relecture part
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchSimule).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(AGE_MAX_SANTE_MS - GARDE_MS - 1); // la liste porte l'état : une minute au plus
+    expect(await ids()).toEqual(["bonne"]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await refusAsync(() => atelier.clients())).toMatchObject({ statut: 500 });
+    fetchSimule.mockResolvedValueOnce(liste("fraiche"));
+    expect(await ids()).toEqual(["fraiche"]);
+  });
+
+  it("une écriture pendant la relecture écarte ce qu'elle rapporte", async () => {
+    vi.useFakeTimers();
+    fetchSimule.mockResolvedValueOnce(liste("avant"));
+    await ids();
+    await vi.advanceTimersByTimeAsync(GARDE_MS);
+    let rendre: (r: Response) => void = () => {};
+    fetchSimule.mockImplementationOnce(() => new Promise((ok) => (rendre = ok)));
+    expect(await ids()).toEqual(["avant"]);
+    fetchSimule.mockResolvedValueOnce(reponse({ client: "garage-essai", jeton: "j" }, 201));
+    await atelier.creerJeton("garage-essai");
+    rendre(liste("relue-avant-l-ecriture"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(tailleGarde()).toBe(0);
+    fetchSimule.mockResolvedValueOnce(liste("apres"));
+    expect(await ids()).toEqual(["apres"]);
+  });
+
+  it("se vide de ses lectures périmées à chaque lecture : la santé après une minute, le catalogue après cinq", async () => {
     vi.useFakeTimers();
     await atelier.clients();
     await atelier.catalogue();
     expect(tailleGarde()).toBe(2);
-    await vi.advanceTimersByTimeAsync(GARDE_MS);
+    await vi.advanceTimersByTimeAsync(AGE_MAX_SANTE_MS);
+    await atelier.tarifs();
+    expect(tailleGarde()).toBe(2); // le catalogue et les tarifs ; la liste est partie
+    await vi.advanceTimersByTimeAsync(AGE_MAX_MS - AGE_MAX_SANTE_MS);
     await atelier.tarifs();
     expect(tailleGarde()).toBe(1);
   });

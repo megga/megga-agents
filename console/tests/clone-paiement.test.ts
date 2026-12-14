@@ -77,7 +77,7 @@ describe("l'écran « Votre essai »", () => {
   it("le premier essai : son titre, 0 CHF pendant 14 jours, trois offres « Essayer », Plus en bouton plein", () => {
     const h = ecran({});
     expect(h).toContain(TC.essai.titre);
-    expect(h).toContain("0 CHF pendant 14 jours");
+    expect(h).toContain("0 CHF pendant 14\u00A0jours");
     for (const n of ["Plus", "Pro", "Ultra"]) expect(h).toContain(TC.essai.essayer(n));
     expect(h).toContain("20 CHF");
     expect(h).not.toContain(TC.essai.toutDeSuite);
@@ -91,14 +91,14 @@ describe("l'écran « Votre essai »", () => {
     expect(h).toContain(TC.essai.choisir("Pro"));
     expect(h).toContain(TC.essai.toutDeSuite);
     expect(h).toContain("100 €");
-    expect(h).not.toContain("pendant 14 jours");
+    expect(h).not.toContain("pendant 14\u00A0jours");
     // La demande pas encore cochée : les boutons sont dits éteints.
     expect(h).toContain('aria-disabled="true"');
   });
 
   it("l'offre venue du site dès le rendu du serveur : Pro à l'année, son prix par mois, le rythme pris au clavier", () => {
     const h = ecran({}, { offre: "pro", rythme: "an" });
-    expect(h).toMatch(/aria-checked="true" tabindex="0"[^>]*>À l&#x27;année/);
+    expect(h).toMatch(/aria-checked="true" tabindex="0"[^>]*>À l’année/);
     expect(h).toMatch(/aria-label="Pro"[^]*?bg-bleu[^]*?Essayer Pro/);
     expect(h).toContain(TC.essai.parAn(prix(99_000, "chf")));
     // Un seul arrêt de tabulation dans le choix du rythme.

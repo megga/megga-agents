@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "application": "wordpress",
+  "textes_libres": ["title"],
+  "champs_fermes": {
+    "create_blog_post": {
+      "status": { "choix": ["draft", "pending"] },
+      "date": "date",
+      "slug": "slug",
+      "featured_media": "identifiant",
+      "comment_status": { "choix": ["open", "closed"] },
+      "ping_status": { "choix": ["open", "closed"] },
+      "categories": "identifiants",
+      "tags": "identifiants",
+      "sticky": { "choix": ["true", "false"] },
+      "format": { "choix": ["standard", "aside", "chat", "gallery", "link", "image", "quote", "status", "video", "audio"] }
+    },
+    "create_site_page": {
+      "status": { "choix": ["draft", "pending"] },
+      "date": "date",
+      "slug": "slug",
+      "featured_media": "identifiant",
+      "comment_status": { "choix": ["open", "closed"] },
+      "ping_status": { "choix": ["open", "closed"] },
+      "parent": "identifiant",
+      "menu_order": "rang"
+    }
+  },
+  "ecritures_controlees": {
+    "create_blog_post": {
+      "title": "titre",
+      "content": "article",
+      "excerpt": "article"
+    },
+    "create_site_page": {
+      "title": "titre",
+      "content": "article",
+      "excerpt": "article"
+    }
+  },
+  "requis": {
+    "create_blog_post": ["title", "content"],
+    "create_site_page": ["title", "content"]
+  },
+  "poses": {
+    "create_blog_post": {
+      "status": "draft"
+    },
+    "create_site_page": {
+      "status": "draft"
+    }
+  },
+  "sens": {
+    "title": "The title.",
+    "content": "The body.",
+    "excerpt": "The excerpt."
+  }
+}

@@ -1,6 +1,6 @@
 # Phase 6, lot 7 : les essais 1 à 6, et l'essai 7 joué en partie sur le banc
 
-Le 01.12.2026. Branche `megga/base-phase-6-lot-7`, partie de `main` à `2c07f9c2` (la PR 316 comprise). Le plan : [phase-6.md](https://github.com/megga/megga-agents/blob/megga/base-phase-6-console-plan/docs/base-cloudflare/phase-6.md) (branche `megga/base-phase-6-console-plan`), sections 7, 8, 10, 12 et 14.4. Les comptes rendus des lots 1 à 6, surtout [phase-6-lot-4.md](phase-6-lot-4.md) (sections 3, 5, 6 bis, 7). Les règles : [prompt.md](prompt.md).
+Le 01.12.2026. Branche `megga/base-phase-6-lot-7`, partie de `main` à `2c07f9c2` (la PR 316 comprise). Le plan : [phase-6.md](phase-6.md), sections 7, 8, 10, 12 et 14.4. Les comptes rendus des lots 1 à 6, surtout [phase-6-lot-4.md](phase-6-lot-4.md) (sections 3, 5, 6 bis, 7). Les règles : [prompt.md](prompt.md).
 
 Rien n'est fusionné, rien de la production n'est déployé. Pour les essais 1 à 6, aucun accès à Neon : Neon est joué par un Postgres jetable de ce poste (`pg-lot7-essai`, `postgres:17`). Pour M6 seulement (décision 1 de Julien), une branche d'essai du projet Neon de la console, le schéma seul, sans aucune donnée de la production (section 5). **Le banc** : sur l'accord écrit de Julien (« Oui, le banc », le 01.12.2026), la console du banc `megga-console-banc` a été déployée, ses deux secrets d'essai posés, et l'essai 7 joué (section 5), M6 compris ; elle est laissée gelée, sans conteneur.
 

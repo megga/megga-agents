@@ -28,6 +28,18 @@ def entree_hors_cache(m: dict) -> int:
     return max(0, entree - int(m.get("cache_read_tokens") or 0))
 
 
+def sortie_payee(m: dict) -> int:
+    """Les jetons de sortie payés, la réflexion comprise, quel que soit le fournisseur.
+
+    Chez Anthropic et DeepSeek, les jetons de sortie comprennent déjà la réflexion ; chez Google (Gemini), Agno range
+    la réflexion à part (reasoning_tokens, models/google/gemini.py), et Google la facture comme une sortie.
+    """
+    sortie = int(m.get("output_tokens") or 0)
+    if str(m.get("id") or "").lower().startswith("gemini") or "google" in str(m.get("provider") or "").lower():
+        sortie += int(m.get("reasoning_tokens") or 0)
+    return sortie
+
+
 DELAIS = ("delai_lecture", "delai_reponse")
 
 
@@ -77,7 +89,7 @@ def resumer(conf: Config, tours: list[dict], journal: dict[str, dict], rappels_e
             e = modeles.setdefault(ident, {"fournisseur": m.get("provider"), "tours": 0, "entree": 0, "sortie": 0,
                                            "cache_lecture": 0, "cache_ecriture": 0})
             e["entree"] += entree_hors_cache(m)
-            e["sortie"] += int(m.get("output_tokens") or 0)
+            e["sortie"] += sortie_payee(m)
             e["cache_lecture"] += int(m.get("cache_read_tokens") or 0)
             e["cache_ecriture"] += int(m.get("cache_write_tokens") or 0)
             vus.add(ident)
@@ -139,6 +151,16 @@ def releve(conf: Config, tours: list[dict], journaux: dict[str, dict], jours: li
     return {"forme": 1, "image": {"version": image.get("version"), "revision": image.get("revision")},
             "rappels_en_attente": rappels_en_attente,
             "derniere_activite": max((t["quand"] for t in tours if t["quand"]), default=None), "jours": par_jour}
+
+
+def envois_refuses(entrees: list[dict]) -> list[dict]:
+    """Les envois que Meta a refusés (journal, genre envoi_refuse ; detail « <code> <titre> », noyau/whatsapp.py, lire_echecs) :
+    la clé de l'entrée, l'heure, le code de Meta et son titre, séparés. Jamais un numéro : lire_echecs les a déjà retirés."""
+    sortie = []
+    for e in entrees:
+        code, _, titre = str(e.get("detail") or "").partition(" ")
+        sortie.append({"ref": e["id"], "quand": e["quand"], "code": code if code.isdigit() else None, "message": titre.strip() or None})
+    return sortie
 
 
 def message_lisible(m: dict) -> dict:

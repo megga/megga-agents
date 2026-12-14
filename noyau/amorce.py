@@ -58,6 +58,8 @@ import time
 import urllib.error
 import urllib.request
 
+from .processus import non_dumpable
+
 # La version de l'échange avec la réserve (porte/src/recopie.js, PROTOCOLE) : 2 depuis la phase 3 (le registre
 # d'effacements, le service « restauration »). Une réserve en version 1 (un objet qui garde un moment l'ancien code après
 # un déploiement) n'a pas de registre : rien à rejouer.
@@ -702,6 +704,7 @@ def servir(base: str, etat: dict, restauration_s: float | None = None, arret: th
 def principal() -> None:
     if os.environ.get("MEGGA_RECOPIE") != "1":
         os.execv(sys.executable, [sys.executable, "-m", "noyau"])
+    non_dumpable()  # l'amorce garde l'environnement entier et le secret de la réserve (noyau/processus.py)
     sante = Sante(int(os.environ.get("PORT", "8080")))
     arret = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: arret.set())

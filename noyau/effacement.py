@@ -148,6 +148,19 @@ def _voiler_vus(c, vus, personne: str, avant: float | None) -> int:
     return len(siens)
 
 
+def _de_la_personne(t, personne: str) -> list:
+    """Les conditions « ligne de la personne » d'une table d'Agno : son user_id, ou une session à elle."""
+    conditions = []
+    if "user_id" in t.c:
+        conditions.append(t.c.user_id == personne)
+    if "session_id" in t.c:
+        # Les sessions d'Agno s'appellent « <personne> » ou « <personne>:<heure> » (noyau/autour.py) ; substr
+        # plutôt que LIKE, où « _ » et « % » d'un identifiant d'API seraient des jokers.
+        prefixe = personne + ":"
+        conditions.append(or_(t.c.session_id == personne, func.substr(t.c.session_id, 1, len(prefixe)) == prefixe))
+    return conditions
+
+
 def effacer(url: str, personne: str, avant: float | None = None, rejeu: bool = False) -> dict[str, int]:
     """Efface une personne de toutes les tables, en une transaction. Rend, par table, le nombre de lignes effacées,
     vidées ou voilées (des comptes, jamais une valeur). `avant` (secondes) : seulement les lignes d'avant cette heure.
@@ -183,17 +196,31 @@ def effacer(url: str, personne: str, avant: float | None = None, rejeu: bool = F
             if (borne := _avant(d, avant)) is not None:
                 q = q.where(borne)
             compter(p.name, c.execute(delete(p).where(p.c.demande.in_(q))).rowcount)
+        # Les traces de la personne (noyau/traces.py) : agno_traces ne la garde plus, son run_id mène à agno_runs ; une
+        # trace d'avant la garde la porte encore en user_id ou session_id. Leurs spans partent d'abord (clé étrangère).
+        if "agno_traces" in tables:
+            tr = tables["agno_traces"]
+            siennes = _de_la_personne(tr, personne)
+            runs = tables.get("agno_runs")
+            if runs is not None and "run_id" in runs.c and "run_id" in tr.c:
+                q = select(runs.c.run_id).where(or_(*_de_la_personne(runs, personne)))
+                if (borne := _avant(runs, avant)) is not None:
+                    q = q.where(borne)
+                siennes.append(tr.c.run_id.in_(q))
+            if siennes:
+                ids = select(tr.c.trace_id).where(or_(*siennes))
+                if (borne := _avant(tr, avant)) is not None:
+                    ids = ids.where(borne)
+                # En sous-requête, pour les deux : les spans d'abord, tant que leurs traces sont là pour les désigner.
+                if "agno_spans" in tables:
+                    sp = tables["agno_spans"]
+                    compter(sp.name, c.execute(delete(sp).where(sp.c.trace_id.in_(ids))).rowcount)
+                compter(tr.name, c.execute(delete(tr).where(tr.c.trace_id.in_(ids))).rowcount)
         # Dans l'ordre des clés étrangères (agno_runs avant agno_sessions) : les tables qui en référencent d'autres d'abord.
         for t in reversed(meta.sorted_tables):
             conditions = [t.c[col] == personne for col in A_EFFACER.get(t.name, ()) if col in t.c]
             if t.name.startswith("agno_"):
-                if "user_id" in t.c:
-                    conditions.append(t.c.user_id == personne)
-                if "session_id" in t.c:
-                    # Les sessions d'Agno s'appellent « <personne> » ou « <personne>:<heure> » (noyau/autour.py) ; substr
-                    # plutôt que LIKE, où « _ » et « % » d'un identifiant d'API seraient des jokers.
-                    prefixe = personne + ":"
-                    conditions.append(or_(t.c.session_id == personne, func.substr(t.c.session_id, 1, len(prefixe)) == prefixe))
+                conditions += _de_la_personne(t, personne)
             if conditions:
                 q = delete(t).where(or_(*conditions))
                 if (borne := _avant(t, avant)) is not None:

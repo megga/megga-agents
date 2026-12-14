@@ -10,12 +10,16 @@ import { TA } from "@/lib/admin/textes";
 import { clesDe, facteursDe, session } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { navigateurDe } from "@/lib/navigateur";
+import { prouveJusquaDe } from "@/components/admin/preuve-session";
+import { cloneDe } from "@/lib/clone";
 import { AjouterRegle, LignesRegles } from "./alertes";
 import { ChoixTheme } from "./apparence";
 import { AutresAppareils, ClesLigne, DoubleAuthentificationLigne, MotDePasse, Profil } from "./compte";
 import { AjouterDestination, LignesDestinations } from "./destinations";
+import { PreuveCompte } from "@/components/admin/preuve-compte";
 
-// Les dossiers des Réglages (toile Console MEGGA, C-Reglages, lot D5) : Mon compte, Apparence, Alertes, Destinations. Chacun
+// Les dossiers des Réglages (toile Console MEGGA, C-Reglages, lot D5 ; sans sous-titre en tête, Julien 06.12.2026) : Mon
+// compte, Apparence, Alertes, Destinations. Chacun
 // relit ce qu'il montre côté serveur ; le navigateur ne reçoit que ce que l'écran dit (jamais un jeton, une adresse IP, ni
 // l'adresse complète d'un webhook, que l'atelier masque).
 
@@ -31,25 +35,29 @@ export async function DossierCompte({ a, niveau }: { a: Acces; niveau: "h1" | "h
   );
   const courriel = u?.email ?? a.courriel;
   const nom = u?.name || a.nom || courriel;
-  const [mdp, appareils, facteurs, cles] = await Promise.all([
+  const [mdp, appareils, facteurs, cles, clone] = await Promise.all([
     motDePasseDe(db, a.utilisateur),
     appareilsDe(db, a.utilisateur, s?.session.id ?? null),
     facteursDe(db, a.utilisateur),
     clesDe(db, a.utilisateur),
+    cloneDe(db, a.utilisateur),
   ]);
   const maintenant = new Date();
+  const prouveJusqua = prouveJusquaDe(s?.session, maintenant.getTime());
   return (
-    <Dossier retour={RETOUR} retourTexte={TA.retourReglages} visuel={<Visage nom={nom} image={u?.image} grand />} nom={nom} sous={a.role.nom} niveau={niveau}>
+    <Dossier retour={RETOUR} retourTexte={TA.retourReglages} visuel={<Visage nom={nom} image={u?.image} grand />} nom={nom} sous="" niveau={niveau}>
+      <PreuveCompte facteurs={facteurs} prouveJusqua={prouveJusqua}>
       <Bloc>
         <HautBloc titre={TA.profil} />
-        <Profil nom={nom} image={u?.image ?? null} courriel={courriel} />
+        {/* Un membre qui a aussi un clone change son adresse dans l'espace du clone : la route la refuse ici (409). */}
+        <Profil nom={nom} image={u?.image ?? null} courriel={courriel} courrielModifiable={!clone} />
       </Bloc>
       <Bloc>
         <HautBloc titre={TA.securite} />
         {/* Sans mot de passe (Google, Microsoft), ni mot de passe à changer ni double authentification, comme avant. */}
         {mdp && <MotDePasse sous={dateMotDePasse(mdp.creeLe, mdp.majLe)} />}
-        {mdp && <DoubleAuthentificationLigne active={!!u?.twoFactorEnabled} facteurs={facteurs} />}
-        <ClesLigne cles={cles} facteurs={facteurs} />
+        {mdp && <DoubleAuthentificationLigne active={!!u?.twoFactorEnabled} />}
+        <ClesLigne cles={cles} />
       </Bloc>
       <Bloc>
         <HautBloc titre={TA.appareils}>{appareils.some((x) => !x.courant) && <AutresAppareils />}</HautBloc>
@@ -62,6 +70,7 @@ export async function DossierCompte({ a, niveau }: { a: Acces; niveau: "h1" | "h
           />
         ))}
       </Bloc>
+      </PreuveCompte>
     </Dossier>
   );
 }
@@ -94,12 +103,11 @@ export async function DossierAlertes({ a }: { a: Acces }) {
       retourTexte={TA.retourReglages}
       visuel={<CaseIcone nom="alerte" grand />}
       nom={TA.alertes}
-      sous={lu ? TA.nombreRegles(lu.regles.length) : ""}
+      sous=""
       niveau="h1"
       actions={ctx && regler ? <AjouterRegle ctx={ctx} /> : undefined}
     >
       {d instanceof RefusChamps && <Bandeau>{d.message}</Bandeau>}
-      {lu?.proposees && <Bandeau etat="faint">{TA.reglesProposees}</Bandeau>}
       {lu && ctx && (
         <Bloc>
           <LignesRegles
@@ -124,14 +132,14 @@ export async function DossierDestinations({ a }: { a: Acces }) {
       retourTexte={TA.retourReglages}
       visuel={<CaseIcone nom="envoyer" grand />}
       nom={TA.destinations}
-      sous={lu ? TA.nombreDestinations(lu.destinations.length) : ""}
+      sous=""
       niveau="h1"
       actions={lu && regler ? <AjouterDestination pris={lu.destinations.map((x) => x.id)} /> : undefined}
     >
       {d instanceof RefusChamps && <Bandeau>{d.message}</Bandeau>}
       {lu && (
         <Bloc>
-          <LignesDestinations modifiable={regler} vues={lu.destinations.map((x) => ({ id: x.id, nom: nomDestination(x), genre: genreDestination(x), adresse: x.adresse, sous: reglesVers(x.id, lu.regles) }))} />
+          <LignesDestinations modifiable={regler} vues={lu.destinations.map((x) => ({ id: x.id, type: x.genre, nom: nomDestination(x), genre: genreDestination(x), adresse: x.adresse, sous: reglesVers(x.id, lu.regles) }))} />
         </Bloc>
       )}
     </Dossier>

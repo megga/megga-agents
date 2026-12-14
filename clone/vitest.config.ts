@@ -3,6 +3,7 @@
 // reçoit toute sortie réseau de la porte et des instances (il ne doit y en avoir aucune).
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { configDefaults, defineConfig } from "vitest/config";
+import { FAMILLES, liaisonApplications, workerApplications, type FamilleApplications } from "./commun/familles-applications.ts";
 
 const COMPAT = { compatibilityDate: "2026-11-01", compatibilityFlags: ["nodejs_compat"] };
 // L'essai de charge (charge/, `npm run charge`) : à part, hors de la CI, sans valve du gratuit.
@@ -10,6 +11,12 @@ const CHARGE = process.env.CHARGE === "1";
 // Les essais du paiement (lot 3 de l'audit, test/paiement/) : la porte en paiement ouvert, face à un faux Stripe
 // (test/faux-stripe.js). Ils tournent à part (`PAIEMENT_ESSAI=1 vitest run`), le reste garde le paiement coupé d'avant.
 const PAIEMENT = process.env.PAIEMENT_ESSAI === "1";
+// Les Workers d'applications à clé, un par famille de FAMILLES (commun/familles-applications.ts), construits d'avance par
+// wrangler dans .essai/applications-<famille>/ (`npm run construire-applications`). Les essais les joignent aussi en direct
+// (leurs avis de licence), sous APPLICATIONS_ESSAI pour la famille « a » et APPLICATIONS_ESSAI_<FAMILLE> pour les autres.
+const liaisonEssai = (f: FamilleApplications) => (f === "a" ? "APPLICATIONS_ESSAI" : `APPLICATIONS_ESSAI_${f.toUpperCase()}`);
+const versFamilles = (liaison: (f: FamilleApplications) => string) =>
+  Object.fromEntries(FAMILLES.map((f) => [liaison(f), { name: workerApplications(f), entrypoint: "Applications" }]));
 
 export default defineConfig(async () => ({
   plugins: [
@@ -19,6 +26,11 @@ export default defineConfig(async () => ({
         bindings: {
           MODE: "essai",
           COMPOSIO: "ouvert",
+          APPLICATIONS_CLE: "ouvert",
+          // Rien de fermé : les essais de l'interrupteur par application (applications-fermees.test.ts) la posent eux-mêmes.
+          APPLICATIONS_FERMEES: "",
+          // Rien en essai : applications-en-essai.test.ts la pose lui-même.
+          APPLICATIONS_EN_ESSAI: "",
           PLACES_GRATUITES: CHARGE ? "10000000" : "50",
           CLE_SESSION: "cle-de-session-essai",
           // Le plancher exige une preuve d'identité récente au « oui » d'un engagement (l'inscription d'essai en vaut une).
@@ -47,6 +59,12 @@ export default defineConfig(async () => ({
           FAUX: "faux-modeles",
           GARDE: "garde-sortie",
           COURRIEL: { name: "faux-modeles", entrypoint: "FauxCourriel" },
+          // Pour les essais seulement : les Workers d'applications à clé, joints en direct (liaisonEssai).
+          ...versFamilles(liaisonEssai),
+          // Un Worker bâti comme la famille « b », avec une fausse intégration qui tente de sortir hors du filtre (test/applications-sortie.ts).
+          APPLICATIONS_ESSAI_SORTIE: { name: "megga-clone-applications-sortie", entrypoint: "Applications" },
+          // Le même, bâti comme la famille « a », avec la fausse intégration à la place de Notion.
+          APPLICATIONS_ESSAI_SORTIE_A: { name: "megga-clone-applications-sortie", entrypoint: "ApplicationsA" },
           ...(PAIEMENT ? { STRIPE_API: "faux-stripe" } : {}),
         },
         // La liaison send_email de wrangler.jsonc est remplacée par le faux envoi ci-dessus, qui note ce qui partirait.
@@ -65,16 +83,34 @@ export default defineConfig(async () => ({
               MODELE_LEGER: "claude-haiku-5-5",
               MODELE_STANDARD: "claude-sonnet-5-5",
               MODELE_DIFFICILE: "claude-opus-5-5",
+              GOOGLE_API_KEY: "cle-google-essai",
+              MODELE_GOOGLE_LEGER: "gemini-3.5-flash-lite",
+              MODELE_GOOGLE_STANDARD: "gemini-4-hydrogen",
+              MODELE_GOOGLE_DIFFICILE: "gemini-4-carbon",
+              FOURNISSEUR: "anthropic",
+              REFLEXION: "moyen,moyen,moyen",
+              // Les titulaires d'essai passés chez Google, ou à une autre réflexion (test/google.test.ts).
+              MOTEURS_TITULAIRES: JSON.stringify({
+                t_essai_google: { fournisseur: "google" },
+                t_essai_google_reflexion: { fournisseur: "google", reflexion: "bas,haut,haut" },
+                t_essai_claude_reflexion: { reflexion: "haut" },
+              }),
               MAISON_URL: "https://maison.exemple/maison/v1",
               MAISON_MODELE_PETIT: "petit",
               MAISON_MODELE_GRAND: "grand",
+              MAISON_MODELE_VISION: "vision",
+              PRIX_MAISON_VISION: "0.45,3.2,0.05",
               PRIX_LEGER: "0.1,0.5,0.01",
               PRIX_LEGER_LONG: "0.5,2.5,0.05",
               PRIX_STANDARD: "2,10,0.1",
               PRIX_DIFFICILE: "4,20,0.2",
+              PRIX_GOOGLE_LEGER: "0.3,2.5,0.03",
+              PRIX_GOOGLE_STANDARD: "1.5,7.5,0.075",
+              PRIX_GOOGLE_DIFFICILE: "4,20,0.2",
               PRIX_MAISON_PETIT: "0.2,0.3,0",
               PRIX_MAISON_GRAND: "0.35,0.75,0",
               PLAFOND_JOUR_ANTHROPIC: "50",
+              PLAFOND_JOUR_GOOGLE: "50",
               PLAFOND_JOUR_MAISON: "20",
             },
             durableObjects: { TRESORERIE: "Tresorerie" },
@@ -91,6 +127,8 @@ export default defineConfig(async () => ({
               GOOGLE_CLIENT_SECRET: "secret-client-essai",
               GOOGLE_RETOUR: "https://app.megga.ai/api/clone/google",
               OUTILS_RETOUR: "https://app.megga.ai/api/clone/outils",
+              ACCORD_RETOUR: "https://app.megga.ai/clone/accord",
+              ACCORD_RAPPEL: "https://app.megga.ai/api/clone/accord",
               COMPOSIO_API_KEY: "cle-composio-essai",
               COMPOSIO_URL: "https://composio.example/api/v3.1",
               GOOGLE_COMPTES_URL: "https://accounts.google.example/o/oauth2/v2/auth",
@@ -104,6 +142,26 @@ export default defineConfig(async () => ({
               MICROSOFT_JETONS_URL: "https://login.microsoft.example/common/oauth2/v2.0/token",
               MICROSOFT_GRAPH_URL: "https://graph.microsoft.example",
             },
+            // Les applications à clé (sous-lot 26.4) : le Worker de chaque famille, joint par le relais seul (APPLICATIONS_<FAMILLE>).
+            serviceBindings: versFamilles(liaisonApplications),
+            outboundService: "faux-modeles",
+          },
+          // Le Worker d'applications à clé de chaque famille (wrangler nomme le fichier construit d'après familles/<famille>.ts).
+          // Les éditeurs de la famille « a » (Stripe, Notion et les autres) et les serveurs des titulaires d'essai de la famille
+          // « b » sont le faux fournisseur.
+          ...FAMILLES.map((f) => ({
+            name: workerApplications(f),
+            modules: true,
+            scriptPath: `./.essai/applications-${f}/${f}.js`,
+            ...COMPAT,
+            outboundService: "faux-modeles",
+          })),
+          {
+            // Le même filtre de sortie que la famille « b », face à une fausse intégration (test/applications-sortie.ts).
+            name: "megga-clone-applications-sortie",
+            modules: true,
+            scriptPath: "./.essai/applications-sortie/index.js",
+            ...COMPAT,
             outboundService: "faux-modeles",
           },
           { name: "faux-modeles", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "faux-modeles" } },

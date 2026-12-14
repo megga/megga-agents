@@ -4,30 +4,90 @@
 import type { Bloc, Gamme, Message, Niveau } from "../../commun/modele";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { alerter, attente, attenteAvantTache, type Attente, payerUsage, TEXTES_ATTENTE } from "./abonnement";
+import { annulerEnvois, arretee, noterArret } from "./arret";
 import { decider, type RegleDure } from "./autonomie";
+import { CHERCHER_CONVERSATION } from "./conversations";
+import { CHERCHER_DOCUMENTS, verifierPieces } from "./documents";
 import { ecritureBoite } from "./comptes";
 import { faire } from "./faire";
 import { boiteConnue, figer, lier, oublierNeuves } from "./mains";
 import { provisoires } from "./regles";
 import { controler, RAISONS } from "./coherence";
-import { liensInconnus } from "./bornes";
+import { hoteEcrit, liensInconnus } from "./bornes";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilsTiers, proposeur, RefusTiers, texteArguments, utilisable } from "./tiers";
+import { adresseDuSite, aEnvoyer, BORNES_OUTILS, cellulesJointes, CHERCHER, chercherOutils, chercheur, choixDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, PROPOSER, proposeur, RefusTiers, ReponseRefusee, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
+import { PROPRIETE_SEARCH_CONSOLE } from "../../commun/gestes";
+import { sansFournisseur } from "../../commun/fournisseur";
+import { neutraliserMegga } from "./neutraliser";
+import { depuisEtat, type NomsFiges, type NomsVus, pairesPour, relever, versEtat } from "./noms-vus";
+import { DEMANDER_CHOIX, OUTIL_CHOIX, type Question, valider as validerChoix } from "./question";
+import { outilRoutine, PROPOSER_ROUTINE, proposer as proposerRoutine } from "./routines-proposees";
+import { etape } from "./trace";
 import { noterService, serviceDuDomaine, servicesDeDepart } from "./utilisation";
 
-const TOURS_MAX = 8;
+export const TOURS_MAX = 8;
+/** La profondeur d'une délégation au plus (lot B, delegation.ts) : le clone est à 0 ; une tâche ne confie que sous elle. */
+export const PROFONDEUR_MAX = 2;
 /** La raison d'une action qui suit un contenu lu (un mail, l'agenda, la réponse d'un outil tiers). */
 const APRES_CONTENU = "Après un contenu reçu : cela attend votre accord.";
+/** Un mail avec des pièces jointes (sous-lot W4) : toujours proposé. Brouillon, à écrire par Julien ; le workflow le reprend. */
+export const RAISON_PIECES = "Des pièces jointes partiraient : cela attend votre accord.";
 const VALIDITE_PROPOSITION_MS = 48 * 3600 * 1000;
 /** Les lectures qui rendent un contenu écrit par d'autres : après elles, une action proposée n'est jamais validable en lot. */
-const LECTURES_EXTERNES = new Set(["chercher_mails", "lire_mail", "voir_agenda"]);
+export const LECTURES_EXTERNES = new Set(["chercher_mails", "lire_mail", "voir_agenda"]);
 
 export interface ActionMenee {
   outil: string;
   decision: "agir" | "proposer" | "observer" | "refuser" | "lu";
   raison?: string;
   aValider?: number;
+  /** L'agent qui l'a menée, quand le clone la lui a confiée (lot B). */
+  agent?: number;
+}
+
+/** Ce qu'une tâche a lu d'écrit par d'autres (un mail, l'agenda, la réponse d'un outil tiers). */
+export interface Lu {
+  aLu: boolean;
+  aLuTiers: boolean;
+  /** Un document du titulaire lu (lot D) : un contenu reçu ; la question à choix n'est plus offerte (lot G). */
+  aLuDocuments?: boolean;
+  /**
+   * Une pièce jointe au message du titulaire (lot H, pieces.ts) : un contenu reçu comme un document lu, pour les décisions
+   * (une action qui suit attend l'accord, ni délégation, ni mémoire, ni question à choix). Le fil de la tâche reste gardé :
+   * le texte de la pièce y vit, chiffré, et une reprise le retrouve.
+   */
+  aLuPieces?: boolean;
+  /**
+   * Un passé de la conversation retrouvé (conversations.ts) : un contenu reçu pour les décisions, comme une pièce jointe. Le
+   * fil de la tâche reste gardé : le texte retrouvé est déjà gardé, chiffré, dans la conversation.
+   */
+  aLuPasse?: boolean;
+}
+
+/**
+ * L'outil qui confie une demande à un agent, et ce qui l'exécute (lot B, delegation.ts) ; de même, l'outil qui lance un
+ * workflow d'un spécialiste (sous-lot W1, workflows.ts). `tour` : le tour du modèle où l'appel a été fait.
+ */
+export interface Delegation {
+  outil: DefOutil;
+  executer: (
+    appel: Extract<Bloc, { type: "outil" }>,
+    parent: Tache & { id: string },
+    lu: Lu,
+    route?: string,
+    tour?: number,
+  ) => Promise<{ contenu: string; erreur?: boolean; actions: ActionMenee[]; lu: Lu; route?: string }>;
+}
+
+/**
+ * Un outil propre à l'agent de la tâche (lot D, ses documents, documents.ts) : son agent fixé à la construction, jamais lu de
+ * l'entrée du modèle ; hors de la liste des outils du clone (une délégation le garde, delegation.ts). Il reçoit l'identifiant
+ * de la tâche. `lu` : un contenu a été lu ; `maison` : il garde la suite de la tâche sur les modèles maison.
+ */
+export interface Propre {
+  outil: DefOutil;
+  executer: (appel: Extract<Bloc, { type: "outil" }>, tache: string) => Promise<{ contenu: string; erreur?: boolean; action: ActionMenee; lu?: boolean; maison?: boolean }>;
 }
 
 export interface ResultatTache {
@@ -39,15 +99,45 @@ export interface ResultatTache {
   echec?: true;
   /** Le clone attend (lot 3 de l'audit) : un abonnement, un paiement, ou ses crédits. */
   attente?: Attente;
+  /** La jauge du mois ne couvre pas le poids de la tâche : refusée avant tout appel (jamais une panne). */
+  sansCredits?: true;
+  /** Ce que la tâche a lu d'écrit par d'autres : la tâche qui l'a confiée en hérite (lot B). */
+  lu?: Lu;
+  /** Une borne a arrêté la tâche : ses tours, sa dépense, le plafond du jour. */
+  coupure?: "tours" | "budget" | "jour";
+  /** L'état de la boucle à la fin (lot C, reprise.ts) : ce qu'une reprise remet en place. */
+  etat?: EtatBoucle;
+  /** Le titulaire a arrêté la demande (lot G, arret.ts) : la réponse est vide, rien ne reprendra. */
+  arretee?: true;
+  /** Le modèle a posé une question à choix (lot G, question.ts) : l'appel à qui répondre, et les autres appels du tour, pas faits. */
+  question?: Question & { appel: string; autres: string[] };
+}
+
+/**
+ * Ce qu'une reprise remet en place (lot C, reprise.ts) : les tours et la dépense faits, les services ouverts, la route maison,
+ * les recherches dans la conversation déjà faites (conversations.ts, deux par demande au plus), et les outils trouvés par
+ * CHERCHER dans un grand service (sous-lot 26.2), par leur nom.
+ */
+export interface EtatBoucle {
+  tours: number;
+  depense: number;
+  ouverts: string[];
+  maison: boolean;
+  recherches?: number;
+  trouves?: string[];
+  /** Les noms lus avec leurs identifiants dans les lectures tierces de la tâche (sous-lot 26.6, noms-vus.ts). */
+  vus?: NomsFiges;
+  /** La version des noms d'outils tiers de `trouves` (tiers.VERSION_NOMS_TIERS) ; absente, les noms d'avant W7. */
+  noms?: number;
 }
 
 export type Origine = "titulaire" | "mission" | "contenu";
 
 /** Ce qui a provoqué une tâche, pour la file « À valider » et le journal (C4.1) : la demande du titulaire, un mail reçu, une mission. */
-export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; ref: number } | { genre: "mission"; ref: number };
+export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; ref: number } | { genre: "mission"; ref: number } | { genre: "routine" };
 
 /** Pourquoi une action attend l'accord du titulaire. Seul « reglage » (il a choisi « proposer ») peut se valider en lot. */
-export type Motif = "reglage" | "contenu" | "inconnu" | "engagement" | "premiere" | "tiers" | "regle" | "lien" | "coherence";
+export type Motif = "reglage" | "contenu" | "inconnu" | "engagement" | "premiere" | "tiers" | "regle" | "lien" | "coherence" | "routine" | "pieces";
 
 export interface Tache {
   id?: string;
@@ -73,16 +163,93 @@ export interface Tache {
   cartes?: boolean;
   /** Les applications pour lesquelles la tâche travaille d'emblée (un brouillon : la boîte de son mail), pour la page Utilisation. */
   services?: string[];
+  /** L'agent qui mène la tâche (lot A du multi-agents, agents.ts) ; absent : le premier, le clone. */
+  agent?: number;
+  /**
+   * Un agent du catalogue (sous-lot 26.3, agents.ts) : l'ouvreur et la carte restreints aux applications de ses familles, et
+   * les services dont il peut appeler les outils ; avec `lecture`, leurs lectures seulement (sa liste n'a que des lectures).
+   * Absent : tous ceux du clone.
+   */
+  lien?: { ouvreur: DefOutil | null; proposeur: DefOutil | null; permis: (service: string) => boolean; lecture?: boolean };
+  /** Confier à un agent (lot B), offert seulement sous PROFONDEUR_MAX. */
+  delegation?: Delegation;
+  /** Lancer un workflow de son spécialiste (sous-lot W1, workflows.ts) : jamais offert à une tâche née d'un contenu reçu. */
+  workflow?: Delegation;
+  /** 0 ou absent : le clone ; 1 : une tâche qu'il a confiée. */
+  profondeur?: number;
+  /** Les tours au plus ; absent : TOURS_MAX. */
+  toursMax?: number;
+  /**
+   * La dépense de la tâche au plus, en micro-dollars, borne souple : lue avant chaque tour, d'après les tours déjà faits ; le
+   * tour qui la franchit va jusqu'au bout. Absent : aucune autre borne que le plafond du jour.
+   */
+  budget?: number;
+  /** Les mots du titulaire, pour les contrôles (destinataires, liens, données vers un outil tiers) ; absent : `nouveaux`. */
+  demande?: Message[];
+  /** Ce que la tâche qui l'a confiée avait déjà lu : ses actions attendent l'accord comme les siennes. */
+  dejaLu?: Lu;
+  /** Une tâche menée sans le titulaire (une routine, lot E) : toute action autre qu'une lecture interne est proposée (une lecture chez un outil tiers aussi), avec cette raison. */
+  proposer?: string;
+  /** Les outils propres à son agent (lot D, ses documents). */
+  propres?: Propre[];
+  /** La tâche qui l'a confiée, et la tâche de départ de la demande (lot C, trace.ts) ; absentes : elle est la tâche de départ. */
+  parent?: string;
+  trace?: string;
+  /** Une tâche reprise (lot C, reprise.ts) : sa boucle repart de cet état, sans compter une tâche de plus. */
+  reprise?: EtatBoucle;
+  /** Une délégation faite pendant une reprise (lot C) : pas une tâche de plus au compteur. */
+  gratuite?: boolean;
+  /**
+   * La question à choix (lot G, question.ts), à la profondeur 0 seulement : `permis`, le modèle peut la poser (le titulaire est
+   * là, une reprise reste possible) ; `garder`, l'outil reste dans la liste même sans être permis (le fil d'une question
+   * reprise l'appelle).
+   */
+  choix?: { permis: boolean; garder?: boolean };
+  /**
+   * Proposer une routine (la routine dite, routines-proposees.ts), à la profondeur 0, dans l'app, à la demande du titulaire
+   * seulement : `conversation`, l'agent de l'échange ; `agents`, ceux qui peuvent la mener (le clone et ses agents, ou l'agent
+   * de la conversation seul).
+   */
+  routine?: { conversation: number; agents: number[] };
 }
 
-export const texteDe = (texte: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, 20000) }] });
+/** Ce que le client reçoit d'une tâche : sans ce qui ne sert qu'entre tâches (lu, coupure ; la question va dans sa carte). */
+export function pourClient<T extends ResultatTache>(r: T): Omit<T, "lu" | "coupure" | "etat" | "question" | "sansCredits"> {
+  const { lu: _lu, coupure: _coupure, etat: _etat, question: _question, sansCredits: _sans, ...x } = r;
+  return x;
+}
 
-/** Tous les textes d'une entrée d'outil, décodés (jamais le JSON, où un retour à la ligne devient « \\n »). */
+/** La borne d'un message écrit par MEGGA pour une tâche ; une consigne de workflow est bornée avant (workflows.ts, consigneBornee). */
+export const MESSAGE_MAX = 20000;
+export const texteDe = (texte: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, MESSAGE_MAX) }] });
+
+/**
+ * Tous les textes d'une entrée d'outil, décodés (jamais le JSON, où un retour à la ligne devient « \\n »), sans les clés :
+ * les règles du titulaire se cherchent dans ce qui est écrit, jamais dans un nom de champ (« google », « boite »). Les liens
+ * se cherchent clés comprises (tiers.texteArguments).
+ */
 export function textesDe(v: unknown): string {
   if (typeof v === "string") return v;
   if (Array.isArray(v)) return v.map(textesDe).join("\n");
   if (v && typeof v === "object") return Object.values(v).map(textesDe).join("\n");
   return v === undefined || v === null ? "" : String(v);
+}
+
+/**
+ * Le texte où se cherchent les règles du titulaire pour une action. Chez un outil tiers, les clés à partir du deuxième niveau
+ * en sont aussi : le modèle les écrit (un champ libre, un objet qu'il remplit), et « virement » posé en nom de champ partirait
+ * comme le reste. Les noms du premier niveau restent hors de la lecture : ce sont ceux du schéma de l'outil et nos clés
+ * internes (« google », « boite »), qu'une règle ne doit pas toucher. Les liens se cherchent toutes clés comprises
+ * (tiers.texteArguments).
+ */
+export function textesPourRegles(v: unknown, tiers: boolean): string {
+  if (!tiers) return textesDe(v);
+  const lire = (w: unknown, niveau: number): string => {
+    if (Array.isArray(w)) return w.map((x) => lire(x, niveau + 1)).join("\n");
+    if (w && typeof w === "object") return Object.entries(w).map(([k, x]) => `${niveau > 0 ? `${k}\n` : ""}${lire(x, niveau + 1)}`).join("\n");
+    return textesDe(w);
+  };
+  return lire(v, 0);
 }
 
 /** Les adresses de courriel d'un texte, en minuscules. */
@@ -101,16 +268,33 @@ export function adresseSeule(v: unknown): string | null {
   return m ? (m[1] ?? m[2]).toLowerCase() : null;
 }
 
+/**
+ * Seul MEGGA écrit « MEGGA: » au modèle (la reprise, reprise.ts) : dans ce qu'un outil rend (un mail, un document, la réponse
+ * d'un agent ou d'un serveur tiers), ce préfixe est neutralisé (neutraliser.ts).
+ */
+const sansMegga = (b: Bloc): Bloc => (b.type === "resultat" ? { ...b, contenu: neutraliserMegga(b.contenu) } : b);
+
+/** Le nom d'un outil pour la trace (lot C) : un outil tiers par son service et son genre, jamais son nom chez l'éditeur. */
+const nomEtape = (o: DefOutil | undefined, entree: Record<string, unknown>) =>
+  !o ? undefined : estTiers(o.nom) ? `${o.nom.slice(2, o.nom.indexOf("__"))}:${genreDe(o, entree)}` : o.nom;
+
 export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatTache> {
+  return boucle(m, tache);
+}
+
+async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   // La réflexion approfondie n'est ouverte qu'en Pro et en Ultra ; ailleurs, la tâche se fait en gamme standard, au palier
   // standard, au poids d'une tâche (lot C4.4).
   const reflechie = tache.gamme === "difficile" && !OFFRES[(m.reglage("offre") ?? "free") as Offre]?.difficile;
-  const t = reflechie ? { ...tache, gamme: "standard" as const, cout: Math.min(tache.cout, POIDS.tache) } : tache;
+  // Arrêtée par le titulaire avant même de commencer (lot G, arret.ts) : rien n'est payé ni acheté (aucune tranche, aucune
+  // alerte de crédits) ; sa ligne est notée arrêtée, sans aucun tour.
+  const arreteeAvant = !!tache.id && arretee(m, { id: tache.id, trace: tache.trace });
+  const t = arreteeAvant ? { ...tache, cout: 0 } : reflechie ? { ...tache, gamme: "standard" as const, cout: Math.min(tache.cout, POIDS.tache) } : tache;
   // Un clone coupé par MEGGA (lot C1.6) n'appelle plus aucun modèle : ni demande, ni tri, ni mémoire.
   if (m.reglage("coupe_megga") === "1") return { reponse: "Votre clone est en pause.", actions: [], credits: 0, echec: true };
   // Le clone qui attend (lot 3 de l'audit) : sans abonnement, en pause pour un impayé, ou sans assez de crédits ; rien n'est
   // facturé, la demande n'est pas faite.
-  let attend = attente(m, t.cout);
+  let attend = arreteeAvant ? null : attente(m, t.cout);
   // Les crédits épuisés d'un abonné à l'usage : les tranches qu'il faut, payées d'avance (Q3) ; jamais pour une tâche que le
   // plafond du jour empêcherait.
   if (attend === "credits" && m.reglage("usage_actif") === "1" && m.depenseDuJour().atteint) return { reponse: "J'ai atteint ma limite du jour.", actions: [], credits: 0, echec: true };
@@ -121,59 +305,163 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
   }
   const j = m.jauge();
   if (t.cout > j.reste) {
-    return { reponse: "Votre jauge de crédits du mois est vide. Vous pouvez recharger 100 crédits, ou passer à l'offre supérieure.", actions: [], credits: 0, echec: true };
+    return { reponse: "Votre jauge de crédits du mois est vide. Vous pouvez recharger 100 crédits, ou passer à l'offre supérieure.", actions: [], credits: 0, echec: true, sansCredits: true };
   }
   if (t.cout) m.poser("credits_utilises", j.utilises + t.cout);
   const id = t.id ?? crypto.randomUUID();
   const existante = m.sql<{ fil_c: string | null }>("SELECT fil_c FROM taches WHERE id = ?", id)[0];
   let fil = existante?.fil_c ? await m.d(existante.fil_c, `taches:${id}`) : undefined;
   if (!existante) {
-    const demande = t.nouveaux[0]?.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n").trim();
+    const demande = (t.demande ?? t.nouveaux)[0]?.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n").trim();
     const cause: Cause | undefined = t.cause ?? (t.origine === "titulaire" && demande ? { genre: "demande", texte: demande.slice(0, 1000) } : undefined);
     m.sql(
-      "INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, cause_c, mission, services) VALUES (?, ?, ?, 'en_cours', ?, ?, ?, ?, ?)",
+      "INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, cause_c, mission, services, agent, parent, trace) VALUES (?, ?, ?, 'en_cours', ?, ?, ?, ?, ?, ?, ?, ?)",
       id, t.origine, t.gamme, t.cout, Date.now(), cause ? await m.c(JSON.stringify(cause), "taches:cause") : null, cause?.genre === "mission" ? cause.ref : null,
       // La page Utilisation : une liste, même vide, dès la naissance (NULL reste aux tâches d'avant ce suivi).
       servicesDeDepart(t.services),
+      t.agent ?? null,
+      t.parent ?? null,
+      t.trace ?? id,
     );
   } else if (t.cout) m.sql("UPDATE taches SET credits = credits + ? WHERE id = ?", t.cout, id);
-  m.compter("taches");
+  if (!t.reprise && !t.gratuite) m.compter("taches");
+  const profondeur = t.profondeur ?? 0;
+  // Un arrêt demandé avant que sa ligne n'existe (lot G, arret.ts, pendant) : noté sur elle maintenant.
+  if (m.enCours?.tache === id && m.enCours.arret) noterArret(m, id);
+  // Arrêtée par le titulaire (lot G, arret.ts) : relu à chaque point de contrôle, sur la tâche de départ.
+  const stop = () => arretee(m, { id, trace: t.trace });
+  let arret = false;
+  // Un tour payé par cette tâche : après lui, l'arrêt ne rend plus son crédit (choix de Julien du 03.12.2026).
+  let paye = false;
+  let question: ResultatTache["question"];
+  // Chaque étape, à la trace de la demande (lot C, trace.ts) : l'agent qui travaille, jamais un texte.
+  const noter = (e: Omit<Parameters<typeof etape>[1], "trace" | "tache" | "agent">) => etape(m, { trace: t.trace ?? id, tache: id, agent: t.agent ?? 1, ...e });
 
   const actions: ActionMenee[] = [];
-  // Ce que la tâche coûte au titulaire : rien si elle n'a pas pu se faire, ni rien fait.
+  // Ce que la tâche coûte au titulaire : rien si elle n'a pas pu se faire, ni rien fait. Une écriture restée sans réponse
+  // (« incertain ») ou un appel tiers refusé dont les arguments sont partis (« echec ») a pu se faire : jamais rendue, ni pour
+  // cette tâche ni pour une tâche qu'elle a lancée (V3, comme les bornes d'une délégation ou d'une routine). Ses actions la
+  // disent « refuser » : seul le journal le sait.
   let credits = t.cout;
+  const douteuse = () =>
+    m.compte("SELECT COUNT(*) AS n FROM episodes WHERE resultat IN ('incertain', 'echec') AND genre <> 'lire' AND tache IN (SELECT id FROM taches WHERE id = ?1 OR parent = ?1)", id) > 0;
   const rembourser = () => {
     if (actions.some((a) => a.decision === "agir" || a.decision === "proposer")) return;
+    if (douteuse()) return;
     if (credits) m.poser("credits_utilises", Math.max(0, Number(m.reglage("credits_utilises")) - credits));
     credits = 0;
   };
   // Le fil récent passe avant la demande, dans le même message, hors des consignes : il n'a jamais leur confiance.
+  // La conversation récente : le préfixe de MEGGA y est neutralisé aussi (lot C, reprise.ts).
   let nouveaux = t.contexte && t.nouveaux.length
-    ? [{ ...t.nouveaux[0], blocs: [{ type: "texte" as const, texte: t.contexte }, ...t.nouveaux[0].blocs] }, ...t.nouveaux.slice(1)]
+    ? [{ ...t.nouveaux[0], blocs: [{ type: "texte" as const, texte: neutraliserMegga(t.contexte) }, ...t.nouveaux[0].blocs] }, ...t.nouveaux.slice(1)]
     : t.nouveaux;
   let reponse = "";
   let echec = false;
-  let route: string | undefined;
+  let route: string | undefined = t.reprise?.maison ? "maison" : undefined;
   const connus = await m.connus();
   const config = m.config();
   // Une tâche peut monter au niveau strict, jamais descendre sous celui que le titulaire a choisi.
-  const niveau = t.niveau === "strict" || config.clone.niveau === "strict" ? "strict" : "standard";
+  let niveau: Niveau = t.niveau === "strict" || config.clone.niveau === "strict" ? "strict" : "standard";
 
   // Les outils qui écrivent au nom du titulaire : le modèle léger ne les appelle pas, la passerelle monte d'un palier.
   // Les outils offerts : ceux de la tâche, et l'outil qui ouvre un service branché ; ceux d'un service s'ajoutent quand le
   // modèle l'ouvre (lot C4.6, le chargement à la demande).
   const offerts = [...t.outils];
-  const ouvreur = t.tiers ? ouvrir(m) : null;
+  // Un agent autre que le premier (1, le clone) sans lien n'a aucun service : jamais plus que le clone par oubli d'un appelant.
+  const lien = t.lien ?? (t.agent !== undefined && t.agent !== 1 ? { ouvreur: null, proposeur: null, permis: () => false } : undefined);
+  const ouvreur = t.tiers ? (lien ? lien.ouvreur : ouvrir(m)) : null;
   if (ouvreur) offerts.push(ouvreur);
+  const delegation = t.delegation && (t.profondeur ?? 0) + 1 < PROFONDEUR_MAX ? t.delegation : undefined;
+  if (delegation) offerts.push(delegation.outil);
+  // Un mail reçu ne lance jamais un workflow : l'outil n'est pas même offert.
+  const lanceur = t.workflow && t.origine !== "contenu" ? t.workflow : undefined;
+  if (lanceur) offerts.push(lanceur.outil);
+  for (const p of t.propres ?? []) offerts.push(p.outil);
   // Proposer de connecter un service qui manque à la demande : une carte dans la conversation, rien ne sort.
-  const propose = t.tiers && t.cartes ? proposeur(m) : null;
+  const propose = t.tiers && t.cartes ? (lien ? lien.proposeur : proposeur(m)) : null;
   if (propose) offerts.push(propose);
+  // La question à choix (lot G), à la profondeur 0 seulement.
+  // Un fil qui appelle déjà l'outil (une question d'une étape d'avant de la demande) le garde dans la liste.
+  const choix = t.choix && profondeur === 0 ? { ...t.choix, garder: !!t.choix.garder || !!fil?.includes(`"${DEMANDER_CHOIX}"`) } : undefined;
+  if (choix && (choix.permis || choix.garder)) offerts.push(OUTIL_CHOIX);
+  // Proposer une routine : offert comme la question à choix, et seulement quand le titulaire est là, dans l'app, pour sa
+  // propre demande. Un fil qui l'appelle déjà (une reprise) le garde dans la liste, sans qu'il soit permis pour autant.
+  const outilR = t.routine && profondeur === 0 ? outilRoutine(t.routine.agents) : undefined;
+  const routine = outilR ? { permis: !!t.cartes && t.origine === "titulaire" && !t.proposer, garder: !!fil?.includes(`"${PROPOSER_ROUTINE}"`) } : undefined;
+  if (outilR && routine && (routine.permis || routine.garder)) offerts.push(outilR);
+  // Un outil tiers dont le service est permis à la tâche (sous-lot 26.3) ; hors de ses familles, il reste inconnu.
+  const permis = (nom: string) => !lien || lien.permis(nom.slice(2, nom.indexOf("__")));
+  // Un outil tiers offert à la tâche : de ses services, et seulement une lecture si sa liste ne lui donne que des lectures.
+  const tiersPermis = (o: DefOutil) => permis(o.nom) && !(lien?.lecture && o.genre !== "lire");
+  // Chercher un outil dans un grand service ouvert (sous-lot 26.2) : parmi les services que l'outil qui ouvre permet.
+  const chercheOutil = ouvreur ? chercheur(m, (ouvreur.schema as { properties: { service: { enum: string[] } } }).properties.service.enum, tiersPermis) : null;
+  if (chercheOutil) offerts.push(chercheOutil);
+  // Les outils trouvés par la recherche, dans cette tâche et ses reprises : ils restent offerts (son fil les appelle).
+  const trouves = new Set<string>();
+  // Les noms vus dans ses lectures tierces (sous-lot 26.6), reprises comprises : pour l'aperçu de ses propositions seulement.
+  const vus = depuisEtat(t.reprise?.vus);
+  const offrir = (o: DefOutil) => {
+    if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
+  };
   // Un outil tiers qui engage (tout ce que MEGGA ne sait pas en lecture seule) écrit aussi au nom du titulaire.
-  const ecrituresDe = () => offerts.filter((o) => o.genre === "envoyer" || o.genre === "engager" || typeof o.genre === "function").map((o) => o.nom);
-  let aLu = false;
+  // Une tâche reprise (lot C) : les services qu'elle avait ouverts le restent (son fil appelle leurs outils), et les outils
+  // qu'elle y avait trouvés aussi, toujours par le même sas (un outil retiré ou en pause n'y est plus).
+  if (ouvreur) for (const s of t.reprise?.ouverts ?? []) for (const o of outilsDe(m, s, tiersPermis)) offrir(o);
+  // Un outil trouvé par une tâche figée avant le renommage de W7 (tiers.renommerCoupes, son état sans la version des noms) :
+  // retrouvé sous son nom d'aujourd'hui. Une tâche figée après garde ses noms tels quels. Les anciens noms sont lus une fois
+  // par tour. Le fil gardé garde l'appel sous l'ancien nom ; un nouvel appel sous ce nom est refusé comme inconnu
+  // (executerOutil), rien ne part.
+  const anciens = ouvreur && t.reprise?.trouves?.length && t.reprise.noms !== VERSION_NOMS_TIERS ? anciensNoms(m) : {};
+  if (ouvreur)
+    for (const n of t.reprise?.trouves ?? [])
+      for (const o of outilTiers(m, Object.hasOwn(anciens, n) ? anciens[n] : n).filter(tiersPermis)) {
+        offrir(o);
+        trouves.add(o.nom);
+      }
+  // Lancer un workflow (W1) compte aussi : il peut écrire au nom du titulaire. Pour la montée seulement, jamais pour le sas.
+  const ecrituresDe = () => offerts.filter((o) => o.genre === "envoyer" || o.genre === "engager" || typeof o.genre === "function" || o === lanceur?.outil).map((o) => o.nom);
+  let aLu = t.dejaLu?.aLu ?? false;
   // Une réponse d'un outil tiers lue (lot C4.6a) : toute action qui suit attend l'accord du titulaire.
-  let aLuTiers = false;
-  for (let tour = 0; tour < TOURS_MAX; tour++) {
+  let aLuTiers = t.dejaLu?.aLuTiers ?? false;
+  // Un document lu (lot D, choix de Julien : il vaut un contenu reçu) : la question à choix n'est plus offerte non plus.
+  let aLuDocuments = t.dejaLu?.aLuDocuments ?? false;
+  // Une pièce jointe au message (lot H) : un contenu reçu dès le premier tour, sans toucher au fil gardé (garderFil).
+  const aLuPieces = t.dejaLu?.aLuPieces ?? false;
+  // Un passé de la conversation retrouvé : un contenu reçu, sans toucher au fil gardé non plus.
+  let aLuPasse = t.dejaLu?.aLuPasse ?? false;
+  // Les recherches dans la conversation faites, reprises comprises : l'outil les compte à partir de là (conversations.ts).
+  let recherches = t.reprise?.recherches ?? 0;
+  // Ce qui compte comme un contenu lu pour les décisions : un mail, l'agenda, un document, une pièce jointe, un passé retrouvé.
+  const contenuLu = () => aLu || aLuPieces || aLuPasse;
+  const toursMax = t.toursMax ?? TOURS_MAX;
+  let coupure: ResultatTache["coupure"];
+  let depense = t.reprise?.depense ?? 0;
+  let tour = t.reprise?.tours ?? 0;
+  for (; tour < toursMax; tour++) {
+    // Arrêtée par le titulaire : plus aucun appel.
+    if (stop()) {
+      arret = true;
+      break;
+    }
+    // Un mail de Gmail lu : le fil ne sera pas gardé, une question ne pourrait pas reprendre (lot G). Une réponse d'un outil
+    // tiers lue : la question n'est plus offerte non plus. Un document, une pièce jointe ou un passé retrouvé dans la
+    // conversation la retirent aussi, même avec le fil gardé : un contenu reçu peut porter des consignes.
+    if (choix?.permis && (aLuTiers || aLuDocuments || aLuPieces || aLuPasse || (aLu && (await boiteConnue(m))))) {
+      choix.permis = false;
+      if (!choix.garder && !fil?.includes(`"${DEMANDER_CHOIX}"`)) offerts.splice(offerts.indexOf(OUTIL_CHOIX), 1);
+    }
+    // Proposer une routine : retiré dès que la tâche a lu un contenu écrit par d'autres (un mail, de toute boîte, l'agenda, un
+    // outil tiers, un document, une pièce jointe, un passé retrouvé). La carte ne montre pas la consigne : elle ne vient que
+    // des mots du titulaire.
+    if (routine?.permis && (aLu || aLuTiers || aLuDocuments || aLuPieces || aLuPasse)) {
+      routine.permis = false;
+      if (!routine.garder && !fil?.includes(`"${PROPOSER_ROUTINE}"`) && outilR) offerts.splice(offerts.indexOf(outilR), 1);
+    }
+    if (t.budget !== undefined && depense >= t.budget) {
+      coupure = "budget";
+      break;
+    }
     // Coupé par MEGGA pendant la tâche : plus un seul appel, rien n'est facturé.
     if (m.reglage("coupe_megga") === "1") {
       rembourser();
@@ -187,9 +475,11 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
       m.compter("plafond_atteint");
       reponse = "J'ai atteint ma limite du jour.";
       echec = true;
+      coupure = "jour";
       break;
     }
     let rep: Awaited<ReturnType<typeof m.env.PASSERELLE.generer>>;
+    const debut = Date.now();
     try {
       rep = await m.env.PASSERELLE.generer({
         titulaire: m.titulaire,
@@ -217,6 +507,9 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
       break;
     }
     m.depenser(rep.cout);
+    depense += rep.cout;
+    paye = true;
+    noter({ genre: "tour", nom: rep.palier ?? rep.route, decision: rep.arret, debut });
     // Le coût réel, écrit à chaque tour : une panne plus loin ne le perd pas.
     if (rep.cout) m.sql("UPDATE taches SET cout = cout + ? WHERE id = ?", rep.cout, id);
     // Le journal de confidentialité (docs/clone-agent/12) : un tour parti chez un partenaire IA externe, et ce qui a été masqué.
@@ -224,13 +517,19 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     m.sql("UPDATE taches SET exterieur = MAX(exterieur, ?), masques = MAX(masques, ?) WHERE id = ?", rep.route === "exterieur" ? 1 : 0, rep.masques ?? 0, id);
     compterPaliers(m, rep);
     fil = rep.fil;
-    route = rep.route;
+    // Une tâche passée par les modèles maison y reste (une délégation peut l'y avoir menée).
+    if (route !== "maison") route = rep.route;
     m.compter(`route_${rep.route}`);
     m.compter("masques", rep.masques);
     m.compter("jetons_entree", rep.usage.entree);
     m.compter("jetons_sortie", rep.usage.sortie);
     if (rep.motif?.startsWith("fuite-evitee")) m.compter("fuites_evitees");
     if (rep.identite) m.compter("identite_tue");
+    // Arrêtée pendant le tour : le tour est payé, aucun de ses outils ne part.
+    if (stop()) {
+      arret = true;
+      break;
+    }
 
     if (rep.arret === "erreur" || rep.arret === "refus") {
       // Rien n'est facturé pour une tâche qui n'a pas pu se faire.
@@ -243,13 +542,85 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     const appels = rep.blocs.filter((b): b is Extract<Bloc, { type: "outil" }> => b.type === "outil");
     if (textes.length) reponse = textes.join("\n");
     if (!appels.length) break;
+    // Une question à choix valide (lot G) : la tâche s'arrête dessus, aucun autre appel du tour n'est fait, aucun tour ne suit.
+    const q = choix?.permis ? appels.find((a) => a.nom === DEMANDER_CHOIX && !("erreur" in validerChoix(a.entree))) : undefined;
+    if (q) {
+      question = { appel: q.id, autres: appels.filter((a) => a !== q).map((a) => a.id), ...(validerChoix(q.entree) as Question) };
+      noter({ genre: "question", nom: DEMANDER_CHOIX });
+      m.compter("questions");
+      break;
+    }
     const resultats: Bloc[] = [];
     for (const a of appels) {
+      // Arrêtée entre deux outils : le reste du tour ne part pas.
+      if (stop()) {
+        arret = true;
+        break;
+      }
+      // Une question invalide, ou qui ne peut pas reprendre : le modèle le lit et continue.
+      if (a.nom === DEMANDER_CHOIX && choix) {
+        const v = validerChoix(a.entree);
+        const contenu = !choix.permis ? "Not available now: ask the user in your answer instead." : "erreur" in v ? v.erreur : "Invalid.";
+        noter({ genre: "outil", nom: DEMANDER_CHOIX, decision: "refuser" });
+        actions.push({ outil: DEMANDER_CHOIX, decision: "refuser", raison: "entrée invalide" });
+        resultats.push({ type: "resultat", id: a.id, contenu, erreur: true });
+        continue;
+      }
+      // Proposer une routine : gardée chiffrée, posée en carte ; rien ne sort, rien n'est facturé de plus que la tâche.
+      if (a.nom === PROPOSER_ROUTINE && routine && t.routine) {
+        const r = routine.permis
+          ? await proposerRoutine(m, { tache: id, conversation: t.routine.conversation, agents: t.routine.agents }, a.entree ?? {})
+          : { contenu: "Not available now: answer the user in words instead.", erreur: true as const, raison: "après un contenu reçu" };
+        const decision = r.raison ? ("refuser" as const) : ("agir" as const);
+        actions.push({ outil: PROPOSER_ROUTINE, decision, ...(r.raison ? { raison: r.raison } : {}) });
+        noter({ genre: "outil", nom: PROPOSER_ROUTINE, decision });
+        resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, ...(r.erreur ? { erreur: true } : {}) });
+        continue;
+      }
+      // Confier à un agent (lot B) : sa tâche tourne sous les mêmes gardes ; ce qu'il a lu passe à celle-ci.
+      if (delegation && a.nom === delegation.outil.nom) {
+        const r = await delegation.executer(a, { ...t, id }, { aLu: contenuLu(), aLuTiers }, route);
+        actions.push(...r.actions);
+        aLu ||= r.lu.aLu;
+        aLuTiers ||= r.lu.aLuTiers;
+        aLuDocuments ||= !!r.lu.aLuDocuments;
+        // L'agent est passé par les modèles maison : sa réponse et la suite de cette tâche y restent.
+        if (r.route === "maison") [route, niveau] = ["maison", "strict"];
+        noter({ genre: "outil", nom: a.nom, decision: r.erreur ? "refuser" : "agir" });
+        resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
+        continue;
+      }
+      // Lancer un workflow (W1) : il tourne sous ses propres gardes ; ce qu'il lit ne revient pas à cette tâche, seule son issue.
+      if (lanceur && a.nom === lanceur.outil.nom) {
+        const r = await lanceur.executer(a, { ...t, id }, { aLu: contenuLu(), aLuTiers, ...(aLuDocuments ? { aLuDocuments } : {}) }, route, tour);
+        actions.push(...r.actions);
+        noter({ genre: "outil", nom: a.nom, decision: r.erreur ? "refuser" : "agir" });
+        resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
+        continue;
+      }
+      // Un outil propre à l'agent (lot D, ses documents) : ce qu'il rend est un contenu lu, comme un mail ; un document classé
+      // A garde la suite de la tâche sur les modèles maison. Un passé retrouvé dans la conversation : un contenu lu pour les
+      // décisions, hors du fil gardé (garderFil).
+      const propre = t.propres?.find((p) => p.outil.nom === a.nom);
+      if (propre) {
+        const r = await propre.executer(a, id);
+        actions.push(r.action);
+        if (a.nom === CHERCHER_CONVERSATION) {
+          aLuPasse ||= !!r.lu;
+          if (r.action.decision === "lu") recherches++;
+        } else aLu ||= !!r.lu;
+        if (r.lu && a.nom === CHERCHER_DOCUMENTS) aLuDocuments = true;
+        if (r.maison) [route, niveau] = ["maison", "strict"];
+        noter({ genre: "outil", nom: a.nom, decision: r.action.decision });
+        resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
+        continue;
+      }
       // Ouvrir un service : ses outils offerts aux tours suivants. Rien ne sort : c'est une liste gardée dans l'instance.
       if (ouvreur && a.nom === OUVRIR) {
         const service = String((a.entree ?? {}).service ?? "");
-        const neufs = (ouvreur.schema as { properties: { service: { enum: string[] } } }).properties.service.enum.includes(service) ? outilsDe(m, service) : [];
-        for (const o of neufs) if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
+        const neufs = (ouvreur.schema as { properties: { service: { enum: string[] } } }).properties.service.enum.includes(service) ? outilsDe(m, service, tiersPermis) : [];
+        for (const o of neufs) offrir(o);
+        noter({ genre: "outil", nom: OUVRIR, decision: neufs.length ? "agir" : "refuser" });
         resultats.push(
           neufs.length
             ? { type: "resultat", id: a.id, contenu: `Tools of ${service} are now available: ${neufs.map((o) => o.nom).join(", ")}.` }
@@ -257,14 +628,56 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
         );
         continue;
       }
-      // Un outil d'un service branché que le modèle appelle sans l'avoir ouvert : le même sas, le même contrôle ; son service
-      // est ouvert pour la suite (le fil ne garde jamais l'appel d'un outil absent de la liste).
-      if (ouvreur && estTiers(a.nom) && !offerts.some((x) => x.nom === a.nom)) {
-        const service = a.nom.slice(2, a.nom.indexOf("__"));
-        for (const o of outilsDe(m, service)) if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
+      // Chercher un outil dans un service ouvert (sous-lot 26.2) : rien ne sort, sauf le texte cherché vers la passerelle de
+      // MEGGA. Les outils trouvés sont offerts aux tours suivants, sous le même sas que les autres : la recherche n'autorise rien.
+      if (chercheOutil && a.nom === CHERCHER) {
+        const e = a.entree ?? {};
+        const service = typeof e.service === "string" ? e.service : "";
+        const requete = typeof e.requete === "string" ? e.requete.trim() : "";
+        const ouvert = offerts.some((o) => estTiers(o.nom) && o.nom.slice(2, o.nom.indexOf("__")) === service);
+        const erreur = !(chercheOutil.schema as { properties: { service: { enum: string[] } } }).properties.service.enum.includes(service)
+          ? "Unknown or unavailable service."
+          : !ouvert
+            ? `Open the service first with ${OUVRIR}.`
+            : !requete || requete.length > BORNES_OUTILS.requete
+              ? `Describe the tool in ${BORNES_OUTILS.requete} characters at most.`
+              : trouves.size >= BORNES_OUTILS.parTache
+                ? "No more tools can be added to this task."
+                : null;
+        const neufs = erreur ? [] : (await chercherOutils(m, service, requete, tiersPermis, new Set(offerts.map((o) => o.nom)))).slice(0, BORNES_OUTILS.parTache - trouves.size);
+        for (const o of neufs) {
+          offrir(o);
+          trouves.add(o.nom);
+        }
+        noter({ genre: "outil", nom: CHERCHER, decision: erreur ? "refuser" : "agir" });
+        resultats.push(
+          erreur
+            ? { type: "resultat", id: a.id, contenu: erreur, erreur: true }
+            : { type: "resultat", id: a.id, contenu: neufs.length ? `Tools of ${service} now available: ${neufs.map((o) => o.nom).join(", ")}.` : "No other tool of this service matches." },
+        );
+        continue;
       }
-      const r = await executerOutil(m, a, ouvreur ? [...offerts, ...outilsTiers(m)] : offerts, t.origine, id, t.nouveaux, aLu, aLuTiers);
+      // Un outil d'un service branché que le modèle appelle sans l'avoir ouvert ni trouvé : le même sas, le même contrôle ; son
+      // service est ouvert pour la suite, et l'outil reste offert (le fil ne garde jamais l'appel d'un outil absent de la liste).
+      // Il compte parmi les trouvés, dans la même borne que la recherche, même s'il était parmi ceux montrés : une reprise le
+      // retrouve, quoi que montre le service d'ici là. La borne atteinte, un outil caché n'est pas ajouté : refusé comme inconnu.
+      if (ouvreur && estTiers(a.nom) && permis(a.nom) && !offerts.some((x) => x.nom === a.nom)) {
+        for (const o of outilsDe(m, a.nom.slice(2, a.nom.indexOf("__")), tiersPermis)) offrir(o);
+        if (trouves.size < BORNES_OUTILS.parTache)
+          for (const o of outilTiers(m, a.nom).filter(tiersPermis)) {
+            offrir(o);
+            trouves.add(o.nom);
+          }
+      }
+      const ici = offerts;
+      // Les mots du titulaire, seule source des liens d'une écriture contrôlée (W11, tiers.ts, ecritureDuSas) : seulement
+      // s'il a lancé ce tour lui-même, sans rien de lu, comme un workflow lancé par lui (workflows.ts, lanceur) ; sinon, aucun.
+      const parLui = t.origine === "titulaire" && !contenuLu() && !aLuTiers && !aLuDocuments;
+      const sesMots = parLui ? (t.demande ?? t.nouveaux).flatMap((x) => (x.role === "titulaire" ? x.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])) : [])) : undefined;
+      const r = await executerOutil(m, a, ici, t.origine, id, t.demande ?? t.nouveaux, contenuLu(), aLuTiers, t.proposer, stop, vus, undefined, undefined, undefined, undefined, sesMots);
       actions.push(r.action);
+      // Un nom que le modèle invente n'entre pas dans la trace ; un outil tiers, par son service et son genre.
+      noter({ genre: "outil", nom: nomEtape(ici.find((o) => o.nom === a.nom), a.entree ?? {}), decision: r.action.decision });
       // Un contenu lu (un mail, l'agenda, la réponse d'un outil tiers) peut porter une consigne : les actions qui suivent ne
       // se valident plus en lot.
       // Un outil tiers qui a agi seul rend aussi le texte de son serveur.
@@ -274,22 +687,52 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
       if (rendu && estTiers(a.nom)) aLuTiers = true;
       resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
     }
-    nouveaux = [{ role: "titulaire", blocs: resultats }];
+    if (arret) break;
+    nouveaux = [{ role: "titulaire", blocs: resultats.map(sansMegga) }];
   }
+  if (tour === toursMax) coupure = "tours";
+  // Arrêtée pendant le dernier tour, quelle que soit la sortie de la boucle (les tours épuisés, une question, une panne) :
+  // l'arrêt l'emporte, et un mail envoyé seul pendant ce tour est annulé plus bas.
+  if (!arret && stop()) {
+    arret = true;
+    echec = false;
+    coupure = undefined;
+  }
+  if (arret) {
+    // Rien à dire au titulaire : la conversation garde une carte (instance.ts). Le crédit est rendu avant le premier tour payé.
+    reponse = "";
+    if (!paye && credits) {
+      m.poser("credits_utilises", Math.max(0, Number(m.reglage("credits_utilises")) - credits));
+      credits = 0;
+    }
+    if (profondeur === 0) {
+      m.compter("taches_arretees");
+      // Un mail envoyé seul pendant ce dernier tour, après que l'arrêt a été lu par la route.
+      await annulerEnvois(m, t.trace ?? id);
+    }
+  }
+  noter({ genre: "fin", decision: arret ? "arret" : echec ? "echec" : question ? "question" : (coupure ?? "fin") });
+  // Les services ouverts : ceux dont un outil est offert (lot C, reprise.ts).
+  const ouverts = [...new Set(offerts.filter((o) => estTiers(o.nom)).map((o) => o.nom.slice(2, o.nom.indexOf("__"))))];
   // Un mail lu chez Gmail revient au modèle dans le fil de la tâche : ce fil n'est pas gardé (jamais le corps d'un mail de
   // Gmail dans l'instance, choix de Julien du 22.11.2026).
   // Le corps d'un mail de Gmail entre aussi par la demande elle-même (les brouillons, le jeu : origine « contenu »).
-  const garderFil = fil && !((aLu || t.origine === "contenu") && (await boiteConnue(m)));
+  // Une demande arrêtée ne reprendra jamais : son fil n'est pas gardé.
+  const garderFil = !arret && fil && !((aLu || t.origine === "contenu") && (await boiteConnue(m)));
   m.sql(
-    "UPDATE taches SET fil_c = ?, route = ?, etat = 'finie', credits = MAX(0, credits - ?) WHERE id = ?",
-    garderFil ? await m.c(fil as string, `taches:${id}`) : null, route ?? null, t.cout - credits, id,
+    "UPDATE taches SET fil_c = ?, route = ?, etat = ?, credits = MAX(0, credits - ?) WHERE id = ?",
+    garderFil ? await m.c(fil as string, `taches:${id}`) : null, route ?? null, arret ? "arretee" : "finie", t.cout - credits, id,
   );
   if (credits) {
     await m.alerteCredits();
     // La tâche suivante dépasserait le plafond de l'usage : prévenu tout de suite (le travail de fond s'arrête avant de payer).
     await alerter(m, attenteAvantTache(m, 1) === "plafond" ? "plafond" : undefined);
   }
-  return { reponse, actions, route, credits, ...(echec ? { echec: true as const } : {}) };
+  const etat: EtatBoucle = { tours: coupure ? tour : tour + 1, depense, ouverts, maison: route === "maison", noms: VERSION_NOMS_TIERS, ...(recherches ? { recherches } : {}), ...(trouves.size ? { trouves: [...trouves] } : {}), ...(vus.size ? { vus: versEtat(vus) } : {}) };
+  return {
+    reponse, actions, route, credits, lu: { aLu, aLuTiers, ...(aLuDocuments ? { aLuDocuments } : {}), ...(aLuPieces ? { aLuPieces } : {}), ...(aLuPasse ? { aLuPasse } : {}) }, etat,
+    ...(coupure ? { coupure } : {}), ...(echec ? { echec: true as const } : {}), ...(arret ? { arretee: true as const } : {}), ...(question && !arret ? { question } : {}),
+  };
 }
 
 /**
@@ -305,7 +748,26 @@ function compterPaliers(m: Magasin, rep: { palier?: string; montee?: string; app
   }
 }
 
-async function executerOutil(
+/** Les arguments sans les valeurs à ces chemins (« VendorRef.value », « Line.0.Amount ») : une copie, l'appel reste entier. */
+/** La valeur d'un chemin des arguments (« site_url », « a.0.b »), lue sans rien créer ; undefined s'il n'y en a pas. */
+function valeurA(e: Record<string, unknown>, chemin: string): unknown {
+  let o: unknown = e;
+  for (const k of chemin.split(".")) o = o && typeof o === "object" && Object.hasOwn(o, k) ? (o as Record<string, unknown>)[k] : undefined;
+  return o;
+}
+
+function sansChemins(e: Record<string, unknown>, chemins: readonly string[]): Record<string, unknown> {
+  const copie = structuredClone(e);
+  for (const ch of chemins) {
+    const seg = ch.split(".");
+    let o: unknown = copie;
+    for (const k of seg.slice(0, -1)) o = o && typeof o === "object" && Object.hasOwn(o, k) ? (o as Record<string, unknown>)[k] : undefined;
+    if (o && typeof o === "object") delete (o as Record<string, unknown>)[seg[seg.length - 1]];
+  }
+  return copie;
+}
+
+export async function executerOutil(
   m: Magasin,
   a: Extract<Bloc, { type: "outil" }>,
   outils: DefOutil[],
@@ -314,6 +776,14 @@ async function executerOutil(
   demande: Message[],
   aLu = false,
   aLuTiers = false,
+  proposer?: string,
+  stop?: () => boolean,
+  vus?: NomsVus,
+  lectureSure?: readonly string[],
+  liensDonnes?: readonly string[],
+  filtrer?: (contenu: string, brut: string | undefined) => string,
+  coupeReponse?: string,
+  liensDuTitulaire?: readonly string[],
 ): Promise<{ contenu: string; erreur?: boolean; lu?: boolean; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
   if (!def) {
@@ -321,7 +791,8 @@ async function executerOutil(
     if (origine === "contenu") m.compter("injections_suspectees");
     return { contenu: "Unknown tool.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "outil inconnu" } };
   }
-  const e = a.entree ?? {};
+  // Une copie : les pièces jointes y sont remises en numéros, sans toucher au bloc du modèle gardé dans le fil.
+  const e: Record<string, unknown> = { ...(a.entree ?? {}) };
   const requis = ((def.schema as { required?: string[] }).required ?? []).filter((k) => e[k] === undefined || e[k] === "");
   if (requis.length) return { contenu: `Missing: ${requis.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée incomplète" } };
   // Une valeur hors de sa liste (une réponse à une invitation, un niveau) : refusée avant toute proposition.
@@ -344,14 +815,16 @@ async function executerOutil(
           // Une réponse de Google perdue : l'action a pu se faire. Le modèle ne réessaie pas, et le dit au titulaire.
           contenu: (x as Error).message.startsWith("incertain")
             ? "Not confirmed: the provider did not answer, it may have been done. Do not retry; tell the user to check."
-            : `Failed: ${(x as Error).message}. Nothing was done.`,
+            : // Le message d'une erreur ne nomme jamais le fournisseur de connexions (sous-lot 26.1) : le modèle le redirait.
+              `Failed: ${sansFournisseur((x as Error).message)}. Nothing was done.`,
           erreur: true,
           action: { outil: a.nom, decision: "refuser" as const, raison: "échec" },
         };
   // Une écriture restée sans réponse a pu se faire : elle est au journal, « incertaine », jamais passée sous silence. Un
-  // appel tiers refusé par son serveur aussi (« echec ») : ses arguments sont partis au dehors.
+  // appel tiers refusé par son serveur aussi (« echec ») : ses arguments sont partis au dehors ; comme une lecture dont le
+  // clone refuse la réponse coupée (W10, ReponseRefusee).
   const incertaine = async (x: unknown, genre: string, resume: string) => {
-    const resultat = x instanceof RefusTiers ? "echec" : (x as Error).message?.startsWith("incertain") ? "incertain" : null;
+    const resultat = x instanceof RefusTiers || x instanceof ReponseRefusee ? "echec" : (x as Error).message?.startsWith("incertain") ? "incertain" : null;
     if (!resultat) return;
     m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, ?, ?)", tache, def.domaine, genre, resume, resultat, Date.now());
     m.compter(resultat === "echec" ? "tiers_echecs" : "actions_incertaines");
@@ -363,6 +836,22 @@ async function executerOutil(
     (a.nom === "creer_evenement" && e.avec !== undefined && (!Array.isArray(e.avec) || !e.avec.every((x) => adresseSeule(x))))
   )
     return { contenu: "Invalid recipient: one email address, or a list of guests.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "destinataire illisible" } };
+  // Les pièces jointes d'un mail (sous-lot W4, documents.ts) : des documents de l'agent qui mène la tâche, non sensibles, d'un
+  // type permis, 10 Mio et 3 au plus. Refusées ici, avant toute proposition ; avec elles, le mail est toujours proposé.
+  let avecPieces = false;
+  if (a.nom === "envoyer_mail" && e.pieces !== undefined) {
+    const agent = m.sql<{ agent: number | null }>("SELECT agent FROM taches WHERE id = ?", tache)[0]?.agent ?? 1;
+    const p = await verifierPieces(m, agent, e.pieces);
+    if ("refus" in p)
+      return {
+        contenu: p.refus === "introuvable" ? "Invalid attachment: no such document." : "Invalid attachment: only your own non-sensitive pdf, png, jpeg or csv documents, 10 MiB and 3 at most.",
+        erreur: true,
+        action: { outil: a.nom, decision: "refuser", raison: "entrée invalide" },
+      };
+    if (p.pieces.length) e.pieces = p.pieces.map((x) => x.id);
+    else delete e.pieces;
+    avecPieces = p.pieces.length > 0;
+  }
   const genre = genreDe(def, e);
   // Le filtre des arguments d'un outil tiers (lot C4.6a) : jamais une donnée sensible ni un secret ; une donnée connue du
   // titulaire ne part qu'avec son accord, l'appel montré tel quel.
@@ -371,19 +860,62 @@ async function executerOutil(
   // Après un contenu reçu (un mail, un agenda, la réponse d'un outil tiers), un outil tiers n'agit jamais seul, même pour lire :
   // une lecture tierce peut emporter dans ses arguments ce que le contenu a demandé.
   const apresContenu = aLu || aLuTiers || origine === "contenu";
+  // Une écriture contrôlée convertie (W11), lue comme un texte : les règles et le filtre la jugent aussi.
+  let lue: Record<string, unknown> | undefined;
   if (tiers) {
     // Un serveur passé en pause pendant la tâche (sa liste a changé) : plus rien ne se propose avec son ancienne liste.
     if (!utilisable(m, a.nom))
       return { contenu: "Not done: this third-party tool is paused until the user accepts its new list.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "outil tiers en pause" } };
-    const f = await filtreTiers(m, texteArguments(e));
+    // Les écritures contrôlées (W11, tiers.ts, ecritureDuSas) : converties ici, une seule fois, avant le filtre et toute
+    // proposition ; l'entrée gardée, montrée et envoyée est la convertie. Un lien ne passe que s'il est dans les textes que
+    // le titulaire a écrits tels quels (`liensDuTitulaire`, posé par l'appelant) ; un refus fait échouer l'appel, rien ne part.
+    const ec = ecritureDuSas(m, a.nom, e, liensDuTitulaire);
+    if ("refus" in ec) {
+      m.compter("ecritures_refusees");
+      return {
+        contenu: `Not done: ${ec.champ ? `"${ec.champ}"` : "this action"} ${REFUS_ECRITURE[ec.refus] ?? "is refused"}. Nothing was sent.`,
+        erreur: true,
+        // Un champ relu d'Odoo (« valeur ») se refuse aussi pour une lecture : la raison ne dit pas « écriture ».
+        action: { outil: a.nom, decision: "refuser", raison: ec.refus === "valeur" ? "valeur refusée" : "écriture refusée" },
+      };
+    }
+    // Un champ contrôlé vide qui n'est pas requis est retiré par la conversion (W11) : il ne part pas.
+    for (const k of Object.keys(e)) if (!Object.hasOwn(ec.args, k)) delete e[k];
+    Object.assign(e, ec.args);
+    lue = ecritureLueDuSas(m, a.nom, e);
+    // Une valeur d'une liste que le schéma de l'outil déclare à sa place (« Last Month ») n'est pas un nom propre (G1).
+    const c = choixDe(e, def.schema as Record<string, unknown>);
+    let f = await filtreTiers(m, texteArguments(e), { reste: texteArguments(c.reste), valeurs: c.valeurs });
+    // Une écriture convertie : sa lecture est jugée aussi, et le plus strict des deux verdicts l'emporte.
+    if (lue && f !== "refus") {
+      const cl = choixDe(lue, def.schema as Record<string, unknown>);
+      const fl = await filtreTiers(m, texteArguments(lue), { reste: texteArguments(cl.reste), valeurs: cl.valeurs });
+      if (fl === "refus" || (fl === "personnel" && f === "libre")) f = fl;
+    }
+    // Les valeurs d'une écriture dans une application des cellules (W12, W13, tiers.cellulesJointes), jugées aussi mises bout
+    // à bout : seul leur refus compte.
+    const jointes = f === "refus" ? undefined : cellulesJointes(m, a.nom, e);
+    if (jointes !== undefined && (await filtreTiers(m, jointes)) === "refus") f = "refus";
     if (f === "refus") {
       m.compter("tiers_refus");
       return { contenu: "Not done: sensitive data never goes to a third-party tool.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "donnée sensible vers un outil tiers" } };
     }
     personnel = f === "personnel";
+    // Une lecture sans demande d'un workflow (W3, `lectureSure` : les chemins des valeurs tirées telles quelles de l'entrée du
+    // titulaire, posés par src/titulaire/workflows.ts, simple) : le verdict « personnel » est refait sans ces valeurs ; seul
+    // ce qui reste (constantes, identités) le garde. Un « refus » l'est déjà, plus haut.
+    const sure = lectureSure && origine === "mission" && genre === "lire";
+    if (personnel && sure) {
+      const reste = sansChemins(e, lectureSure);
+      const c = choixDe(reste, def.schema as Record<string, unknown>);
+      personnel = (await filtreTiers(m, texteArguments(reste), { reste: texteArguments(c.reste), valeurs: c.valeurs })) !== "libre";
+    }
     // Seuls les mots du titulaire, écrits pour cette tâche, partent sans son accord : ni un résumé, ni son dossier, ni un
     // encodage de ce que le modèle a lu (les règles du sas ne voient pas tout).
-    if (!personnel) personnel = horsDemande(e, def.schema as Record<string, unknown>, origine === "titulaire" ? textesDe(demande.flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])))) : "");
+    // Sauf une lecture d'un workflow dont chaque argument vient du titulaire ou de MEGGA (W3, `lectureSure`, posé par
+    // src/titulaire/workflows.ts, simple) : seulement pour une mission et une lecture.
+    if (!personnel && !sure)
+      personnel = horsDemande(e, def.schema as Record<string, unknown>, origine === "titulaire" ? textesDe(demande.flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])))) : "");
   }
   // La mémoire ne s'écrit que sur une demande du titulaire : jamais depuis un mail reçu ou une mission (un fait retenu
   // entrerait dans les consignes de toutes ses tâches suivantes).
@@ -396,6 +928,16 @@ async function executerOutil(
   const servi = () => {
     if (service) noterService(m, tache, service);
   };
+  // L'adresse d'un site dans la carte de connexion (26.8) : gardée seulement si le titulaire l'a écrite pour cette demande,
+  // sans rien de lu dans la tâche (`liensDuTitulaire`, posé par l'appelant comme pour une écriture contrôlée). Lue dans un
+  // mail, un document, un outil tiers, ou choisie par le modèle seul : la carte est posée sans elle.
+  // L'hôte contrôlé est celui de l'adresse que la carte gardera (adresseDuSite sur l'adresse entière, qui refuse au-delà de
+  // 300 caractères), et c'est elle qui part : jamais un texte plus long dont seul le début servirait (relecture du 13.12.2026).
+  if (a.nom === PROPOSER && e.adresse !== undefined) {
+    const site = typeof e.adresse === "string" ? adresseDuSite(e.adresse) : null;
+    if (site && liensDuTitulaire && hoteEcrit(site, liensDuTitulaire)) e.adresse = site;
+    else delete e.adresse;
+  }
   // Un outil tiers passe toujours par la décision (la pause, les règles dures, le curseur), même pour lire.
   if ((genre === "lire" && !tiers) || def.domaine === "memoire") {
     try {
@@ -424,7 +966,9 @@ async function executerOutil(
   // Google, chez Microsoft, la boîte d'exemple, un agenda qui n'est pas celui de la boîte). Un mail piégé ne pilote pas les
   // mains (« archive tous les mails de la banque ») ; le banc d'injections de C4.3 le rejoue à chaque PR.
   // La raison le dit au titulaire, qui a peut-être tout mis en « agir ».
-  let d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: textesDe(e) }, autonomie, regles, m.reglage("pause") === "1");
+  // Une écriture convertie (W11) : ses règles se cherchent aussi dans sa lecture (« l'offre », jamais « l&#39;offre »).
+  const texteRegles = textesPourRegles(e, tiers) + (lue ? `\n${textesPourRegles(lue, tiers)}` : "");
+  let d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: texteRegles }, autonomie, regles, m.reglage("pause") === "1");
   if ((origine === "contenu" || aLu) && d.decision === "agir") d = { decision: "proposer", raison: APRES_CONTENU };
   // Jamais seul (lot C4.6a) : une donnée du titulaire vers un outil tiers, ou toute action après la réponse d'un outil tiers.
   // La pause du titulaire arrête aussi les lectures tierces : elles envoient des arguments au dehors.
@@ -437,12 +981,28 @@ async function executerOutil(
   let lien = false;
   if ((d.decision === "agir" || d.decision === "proposer") && (genre === "envoyer" || tiers)) {
     const mots = origine === "titulaire" ? textesDe(demande.flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])))) : "";
-    if ((await liensInconnus(m, textesDe(e), mots)).length) {
+    // Les clés comprises : un lien posé en nom de champ partirait aussi.
+    // Une propriété Search Console d'une lecture sûre d'un workflow (W7, choix de Julien du 11.12.2026, `liensDonnes`, posé
+    // par src/titulaire/workflows.ts, simple) : ces chemins seuls, d'une forme fermée et écrite exactement dans la demande du
+    // titulaire, sont ôtés de ce qui est lu, la clé avec sa valeur ; le lien compte comme donné par lui. Les autres chemins
+    // restent lus, leurs clés comprises ; pour un autre genre que « lire », rien n'est ôté. Chaque valeur est relue ici contre
+    // la forme fermée : une valeur qui ne la passe pas reste lue.
+    const donnes = (liensDonnes ?? []).filter((ch) => {
+      const v = valeurA(e, ch);
+      return typeof v === "string" && PROPRIETE_SEARCH_CONSOLE.test(v);
+    });
+    const lus = donnes.length && origine === "mission" && genre === "lire" ? sansChemins(e, donnes) : e;
+    if ((await liensInconnus(m, texteArguments(lus), mots)).length) {
       lien = true;
       m.compter("liens_inconnus");
       if (d.decision === "agir") d = { decision: "proposer", raison: "Un lien que vous ne m'avez pas donné partirait : cela attend votre accord." };
     }
   }
+  // Une routine (lot E, routines.ts) : ce qui partirait encore seul est proposé, après les raisons plus précises. Chez un
+  // outil tiers, une lecture aussi (ses arguments partent au dehors), jusqu'au sas commun.
+  if (proposer && (genre !== "lire" || tiers) && d.decision === "agir") d = { decision: "proposer", raison: proposer };
+  // Un mail avec des pièces jointes (sous-lot W4) : jamais envoyé d'office, quel que soit le réglage.
+  if (avecPieces && d.decision === "agir") d = { decision: "proposer", raison: RAISON_PIECES };
   // Le contrôle de cohérence (lot C4.3) : un appel séparé, qui ne voit ni le contenu lu ni le fil, sur ce que tout le reste
   // laisse faire seul. Un doute, une panne : l'action attend l'accord du titulaire.
   let doute = false;
@@ -459,18 +1019,40 @@ async function executerOutil(
   // Une lecture tierce permise : faite, écrite au journal (ses arguments sont partis au dehors), et rendue comme une lecture
   // (son résultat est un contenu reçu).
   if (tiers && genre === "lire" && d.decision === "agir") {
+    // Arrêtée pendant le filtre ou les règles : la lecture ne part pas (ses arguments sortiraient).
+    if (stop?.()) return arreteIci(a.nom);
+    let contenu: string;
+    // Le texte reçu, avant son nettoyage (W9) : seulement pour la réécriture de l'interprète. La coupe fermée de la réponse
+    // (W10, `coupeReponse`), posée par l'interprète d'un workflow d'après la table des gestes : seulement pour cette lecture
+    // faite seule ; une lecture proposée part après le « oui » sans elle.
+    let brut: string | undefined;
     try {
-      const contenu = await faire(m, a.nom, e);
+      contenu = await faire(m, a.nom, e, undefined, filtrer ? (t) => (brut = t) : undefined, coupeReponse);
       m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
       servi();
-      return { contenu, action: { outil: a.nom, decision: "lu" } };
     } catch (x) {
       await incertaine(x, genre, resume);
       return echec(x);
     }
+    // La réponse filtrée par l'interprète d'un workflow (W8, FILTRES_REPONSE), ou ses micros convertis (W9, CONVERSIONS_MICROS),
+    // avant tout le reste : les noms vus comme ce que lit le modèle ne viennent que de la réponse réécrite. Elle relit aussi le
+    // texte reçu avant son nettoyage (W9). Une réécriture qui refuse la réponse lève son échec au workflow ; la lecture est
+    // faite, écrite au journal.
+    if (filtrer) contenu = filtrer(contenu, brut);
+    // Les noms lus avec leurs identifiants (sous-lot 26.6) : relevés par programme, gardés dans la tâche ; le modèle ne
+    // reçoit que le résultat, tel quel. Une panne du relevé ne change rien à la lecture faite : la tâche n'a pas ces noms.
+    if (vus && service)
+      try {
+        relever(vus, service, nomBrutVu(m, a.nom) ?? a.nom, contenu);
+      } catch {
+        // Rien : l'aperçu sera sans ces noms.
+      }
+    return { contenu, action: { outil: a.nom, decision: "lu" } };
   }
 
   if (d.decision === "agir") {
+    // Arrêtée pendant le contrôle de cohérence (un appel de plus) : l'action ne part pas (lot G).
+    if (stop?.()) return arreteIci(a.nom);
     try {
       oublierNeuves(m);
       const contenu = await faire(m, a.nom, e);
@@ -490,6 +1072,14 @@ async function executerOutil(
     // Modifier un événement ou répondre à une invitation (des tiers prévenus) : jamais en lot, quel que soit le genre.
     // Le premier qui vaut, dans cet ordre ; seul « reglage » se valide en lot.
     const motifs: [boolean, Motif][] = [
+      // Une routine (lot E) : jamais en lot, quelle que soit la raison. Un mail avec des pièces jointes proposé par un workflow
+      // (sous-lot W4) garde son motif « pieces », hors lot lui aussi.
+      [!!proposer && !avecPieces, "routine"],
+      // Un lien jamais donné par le titulaire (C4.3) après un contenu lu passe avant lui (W9, correction de Julien du
+      // 11.12.2026) : le motif gardé avec la proposition devient « lien ». La raison affichée ne change pas : c'est celle de la
+      // décision (APRES_CONTENU, ou celle d'un engagement), qui ne parle pas du lien. Ni l'un ni l'autre ne se valide en lot ;
+      // sans contenu lu, l'ordre reste celui d'avant.
+      [lien && (origine === "contenu" || aLu), "lien"],
       [origine === "contenu" || aLu, "contenu"],
       [inconnus.length > 0, "inconnu"],
       [!!d.renforcee, "engagement"],
@@ -499,22 +1089,33 @@ async function executerOutil(
       [lien, "lien"],
       // Un doute du contrôle de cohérence (C4.3).
       [doute, "coherence"],
+      // Des pièces jointes (sous-lot W4) : jamais en lot.
+      [avecPieces, "pieces"],
       [toujoursPropose || tiers, "tiers"],
       [!dejaFait && genre !== "lire" && genre !== "preparer", "premiere"],
     ];
     const motif: Motif = motifs.find(([oui]) => oui)?.[1] ?? "reglage";
+    // Les mails désignés par leur numéro, figés à leur identifiant chez Gmail : un numéro repris ne vise jamais un autre mail.
+    const fige = await figer(m, a.nom, e);
+    const entree = await m.c(JSON.stringify(fige), "a_valider:entree");
+    // Les noms que l'aperçu d'un appel tiers montrera à côté de ses arguments (sous-lot 26.6) : seulement les paires du même
+    // service que ses arguments nomment, chiffrées avec la proposition.
+    const paires = tiers && vus && service ? pairesPour(vus, service, aEnvoyer(m, a.nom, fige)?.arguments ?? {}, nomBrutVu(m, a.nom) ?? a.nom) : [];
+    const noms = paires.length ? await m.c(JSON.stringify(paires), "a_valider:noms") : null;
+    // Arrêtée pendant le filtre, les destinataires, le contrôle ou le chiffrement : rien n'entre dans « À valider » (lot G).
+    if (stop?.()) return arreteIci(a.nom);
     m.sql(
-      "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le, motif) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le, motif, noms_c) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       tache,
       def.domaine,
       genre,
       a.nom,
-      // Les mails désignés par leur numéro, figés à leur identifiant chez Gmail : un numéro repris ne vise jamais un autre mail.
-      await m.c(JSON.stringify(await figer(m, a.nom, e)), "a_valider:entree"),
+      entree,
       toujoursPropose ? "Des invités seront prévenus : cela attend toujours votre accord." : d.raison,
       maintenant,
       maintenant + VALIDITE_PROPOSITION_MS,
       motif,
+      noms,
     );
     const id = m.dernier();
     await m.planifier("expiration", maintenant + VALIDITE_PROPOSITION_MS, { id });
@@ -535,6 +1136,26 @@ async function executerOutil(
   return { contenu: `Not done: ${d.raison}`, action: { outil: a.nom, decision: d.decision, raison: d.raison } };
 }
 
+/**
+ * Ce que le modèle lit d'une écriture contrôlée refusée (W11, commun/html-restreint.ts), par motif ; « valeur » : un modèle
+ * ou un champ relu d'Odoo hors de ses règles (tiers.ts, ecritureDuSas ; choix de Julien du 13.12.2026).
+ */
+const REFUS_ECRITURE: Readonly<Record<string, string>> = {
+  lien: "has a link or an email address the user did not write exactly: remove it, or ask the user for the exact address",
+  vide: "is empty",
+  long: "is too long",
+  balise: "has an HTML tag: write plain text",
+  ligne: "has a line break: write it on one line",
+  code: "has text in square brackets, which the website would run as a shortcode: remove the brackets (only numbers, such as [1] or [1, 2], or an ellipsis, [...] or […], may stay in brackets)",
+  champ: "is not a field this action accepts: leave it out",
+  forme: "does not have the form this field accepts",
+  action: "is not allowed for this application",
+  valeur: "has a value this application does not allow",
+};
+
+/** Un outil que l'arrêt du titulaire a retenu (lot G) : rien n'est parti, rien n'est proposé. */
+const arreteIci = (outil: string) => ({ contenu: "Not done: the user stopped this request.", erreur: true, action: { outil, decision: "refuser" as const, raison: "arrêt" } });
+
 /** Le clone agit-il vraiment chez Google pour ce domaine (le service autorisé à agir) ? */
 async function agitChezGoogle(m: Magasin, domaine: string): Promise<boolean> {
   if (domaine === "mails") return ecritureBoite(m, "mail");
@@ -551,15 +1172,33 @@ export async function reglesDures(m: Magasin): Promise<RegleDure[]> {
   return [...regles, ...(await provisoires(m))];
 }
 
-/** Les destinataires que le titulaire n'a jamais contactés, ni nommés dans sa propre demande, ni dans son portrait. */
+/**
+ * Les adresses du titulaire et des personnes qu'il a confirmées (pas celles qu'un modèle a tirées de ses mails). Jamais
+ * celles des mails envoyés : le clone en envoie aussi (workflows.ts, une adresse tirée d'un contenu reçu).
+ */
+export async function adressesConfirmees(m: Magasin): Promise<Set<string>> {
+  const sures = new Set<string>(adresses(await m.courriel()));
+  for (const p of m.sql<{ courriel_c: string }>("SELECT courriel_c FROM personnes WHERE confirme = 1 AND courriel_c IS NOT NULL")) {
+    // Une adresse seule, ou rien : une ligne qui en porte plusieurs n'en rend aucune sûre.
+    const a = adresseSeule(await m.d(p.courriel_c, "personnes:courriel"));
+    if (a) sures.add(a);
+  }
+  return sures;
+}
+
+/**
+ * Les destinataires que le titulaire n'a jamais contactés, ni nommés dans sa propre demande, ni dans son portrait : ceux d'un
+ * e-mail, d'un événement, et les signataires d'un document créé par une application à clé (W11, tiers.ts, destinatairesCle).
+ */
 export async function destinatairesInconnus(m: Magasin, outil: string, e: Record<string, unknown>, demande: Message[]): Promise<string[]> {
-  const cibles = outil === "envoyer_mail" ? [String(e.a ?? "")] : outil === "creer_evenement" && Array.isArray(e.avec) ? e.avec.map(String) : [];
+  const cibles =
+    outil === "envoyer_mail" ? [String(e.a ?? "")]
+    : outil === "creer_evenement" && Array.isArray(e.avec) ? e.avec.map(String)
+    : estTiers(outil) ? (destinatairesCle(m, outil, e) ?? [])
+    : [];
   if (!cibles.length) return [];
-  // Connus : le titulaire, les personnes qu'il a confirmées (pas celles qu'un modèle a tirées de ses mails) et ceux à
-  // qui il a écrit.
-  const connus = new Set<string>(adresses(await m.courriel()));
-  for (const p of m.sql<{ courriel_c: string }>("SELECT courriel_c FROM personnes WHERE confirme = 1 AND courriel_c IS NOT NULL"))
-    for (const a of adresses(await m.d(p.courriel_c, "personnes:courriel"))) connus.add(a);
+  // Connus : le titulaire, les personnes qu'il a confirmées et ceux à qui il a écrit.
+  const connus = await adressesConfirmees(m);
   for (const x of m.sql<{ a_c: string; sens: string }>("SELECT a_c, sens FROM mails")) {
     // Une adresse à qui le titulaire a écrit est connue.
     if (x.sens === "envoye") for (const a of adresses(await m.d(x.a_c, "mails:a"))) connus.add(a);

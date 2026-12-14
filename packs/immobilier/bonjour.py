@@ -17,6 +17,7 @@ import re
 import time
 from zoneinfo import ZoneInfo
 
+from noyau.rappels import MOIS
 from noyau.whatsapp import fenetre_ouverte
 
 from agno.run import RunContext
@@ -24,7 +25,6 @@ from agno.run import RunContext
 from .annonces import Services
 
 JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
-MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
 GARDES = 10  # les derniers mots gardés, pour ne pas se répéter
 
 CONSIGNE = """Tu es l'assistante d'un courtier en immobilier de prestige ({entreprise}). Chaque matin, tu lui

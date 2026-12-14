@@ -4,10 +4,10 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { TA } from "@/lib/admin/textes";
 import { auth } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { cloneBranche, cloneDe } from "@/lib/clone";
+import { cloneBranche, cloneDe, themeCourrielDuCompte } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { cleDeCode, demandePermise, nouveauCode, rendreCode, verifierCode } from "@/lib/clone-code";
-import { contactSecurite, envoyer } from "@/lib/courriel";
+import { envoyerCourriel, momentCourriel } from "@/lib/courriel-modele";
 import { TC } from "@/lib/textes-clone";
 
 // Le mot de passe oublié d'un clone (docs/clone-agent/24, étape 4), sans session :
@@ -27,9 +27,6 @@ const repondre = (statut: number, corps?: unknown) =>
   corps === undefined ? new Response(null, { status: statut, headers: { "cache-control": "no-store" } }) : Response.json(corps, { status: statut, headers: { "cache-control": "no-store" } });
 const refus = (statut: number, erreur: string) => repondre(statut, { erreur });
 
-const echapper = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const html = (texte: string) => `<p style="font:16px/1.5 system-ui,sans-serif">${texte}</p>`;
-
 export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
   if (!cloneBranche()) return refus(503, TC.erreurIndisponible);
@@ -47,10 +44,10 @@ export async function POST(requete: Request): Promise<Response> {
     if (!(await demandePermise(b, ip, courriel))) return refus(429, TC.erreurTropDeDemandes);
     if (compte) {
       const code = await nouveauCode(b, cleDeCode("oubli", compte.id, courriel));
-      const texte = TC.oubliCourrielTexte(code);
-      void envoyer({ a: courriel, sujet: TC.codeCourrielSujet, texte, html: html(TC.oubliCourrielTexte(`<strong style="font-size:22px;letter-spacing:2px">${code}</strong>`)) }).catch((e) =>
-        console.error("courriel du mot de passe oublié :", e instanceof Error ? e.message : "panne"),
-      );
+      // « Changer de mot de passe » (c-oubli), dans le thème du compte, sans retarder la réponse.
+      void themeCourrielDuCompte(b, compte.id)
+        .then((theme) => envoyerCourriel(courriel, { id: "c-oubli", code }, theme))
+        .catch((e) => console.error("courriel du mot de passe oublié :", e instanceof Error ? e.message : "panne"));
     }
     return repondre(204);
   }
@@ -77,10 +74,11 @@ export async function POST(requete: Request): Promise<Response> {
       return refus(503, TC.erreurGenerale);
     }
     await noterActivite(b, compte.id, "mot_de_passe_oublie", contexteDe(requete.headers));
-    const alerte = TC.oubliAlerteTexte(contactSecurite());
-    void envoyer({ a: courriel, sujet: TC.oubliAlerteSujet, texte: alerte, html: html(echapper(alerte)) }).catch((e) =>
-      console.error("alerte du mot de passe oublié :", e instanceof Error ? e.message : "panne"),
-    );
+    // « Votre mot de passe a changé » (s-mdp), dans le thème du compte ; « Contacter le support » mène au support du gabarit.
+    const quand = momentCourriel();
+    void themeCourrielDuCompte(b, compte.id)
+      .then((theme) => envoyerCourriel(courriel, { id: "s-mdp", ...quand }, theme))
+      .catch((e) => console.error("alerte du mot de passe oublié :", e instanceof Error ? e.message : "panne"));
     return repondre(204);
   }
 

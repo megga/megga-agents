@@ -59,6 +59,9 @@ describe("les textes visibles", () => {
   it("sont en français dans tout le code de l'écran (ni point médian ni tiret long nulle part)", () => {
     for (const f of fichiers(join(__dirname, "../src"))) {
       if (f.includes("tete-source")) continue;
+      // Le gabarit des e-mails, copie à l'octet près de clone/commun/courriels.ts : sa table des chasses de Poppins mesure
+      // ces signes, sans les écrire ; ses textes sont vérifiés par les essais du clone.
+      if (f.endsWith("courriels-gabarit.ts")) continue;
       expect(readFileSync(f, "utf8"), f).not.toMatch(/[·–—]/);
     }
   });

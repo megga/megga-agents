@@ -478,7 +478,7 @@ Comme au déroulé 11 : `GET /admin/atelier/base`, champ `surveillance` ; un exp
 
 ## 13. Migrer la console de Neon vers l'option B, et le retour arrière
 
-Plan : [phase-6.md](https://github.com/megga/megga-agents/blob/megga/base-phase-6-console-plan/docs/base-cloudflare/phase-6.md) (branche `megga/base-phase-6-console-plan`), sections 4, 6, 8 et 9 ; les comptes rendus de la phase 6, surtout [phase-6-lot-7.md](phase-6-lot-7.md) (le banc, les décisions de Julien) et [phase-6-lot-8.md](phase-6-lot-8.md) (ce déroulé, ses essais). Le même protocole que les déroulés 11 et 12 (ADR-017, ADR-018), avec les outils de la console : son propre Worker (`megga-console`), son propre jeton d'administration, l'outil de la migration en Node (`console/migration`) et `scripts/droits_neon_console.py`. La console a son registre d'effacements (D6), rempli par la suppression d'un compte ; ni l'effacement d'une personne par la porte, ni l'exercice.
+Plan : [phase-6.md](phase-6.md), sections 4, 6, 8 et 9 ; les comptes rendus de la phase 6, surtout [phase-6-lot-7.md](phase-6-lot-7.md) (le banc, les décisions de Julien) et [phase-6-lot-8.md](phase-6-lot-8.md) (ce déroulé, ses essais). Le même protocole que les déroulés 11 et 12 (ADR-017, ADR-018), avec les outils de la console : son propre Worker (`megga-console`), son propre jeton d'administration, l'outil de la migration en Node (`console/migration`) et `scripts/droits_neon_console.py`. La console a son registre d'effacements (D6), rempli par la suppression d'un compte ; ni l'effacement d'une personne par la porte, ni l'exercice.
 
 **Qui fait quoi.**
 

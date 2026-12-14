@@ -103,7 +103,7 @@ test("activité, alerte de nouvel appareil, « Ce n'était pas moi » puis le mo
   await expect(preuve).toContainText("Confirmez votre identité");
   // Le code part dès l'ouverture (la toile), l'adresse masquée.
   await expect(preuve).toContainText("Code envoyé à");
-  await preuve.getByLabel("Code reçu").fill((await recu((t) => t.includes("confirmer votre identité"))).match(/\d{6}/)![0]);
+  await preuve.getByLabel("Code reçu").fill((await recu((t) => t.includes("Confirmer votre identité"))).match(/\d{6}/)![0]);
   await preuve.getByRole("button", { name: "Valider" }).click();
   await expect(page.getByText("Mot de passe changé. Vos autres appareils sont déconnectés.")).toBeVisible();
   await expect(page.getByTestId("activite-recente").getByText("Mot de passe changé")).toBeVisible();

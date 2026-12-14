@@ -4,19 +4,20 @@ import { useSyncExternalStore } from "react";
 import { T } from "@/lib/textes";
 
 // Le thème de l'admin, gardé dans ce navigateur (localStorage « theme », comme le menu du compte d'avant) : clair, sombre, ou
-// comme l'appareil. Le script du thème de la page (window.__theme) l'applique ; la liste des Réglages et le dossier Apparence
-// le lisent ici, et se relisent à chaque choix.
+// comme l'appareil (« appareil »). Rien de choisi : clair (toile Console MEGGA, Reglages.dc.html ; app/layout.tsx). Le script
+// du thème de la page (window.__theme) l'applique ; la liste des Réglages et le dossier Apparence le lisent ici, et se relisent
+// à chaque choix.
 
-export type Theme = "clair" | "sombre" | null;
+export type Theme = "clair" | "sombre" | "appareil";
 
 const EVENEMENT = "megga-theme";
 
 function lire(): Theme {
   try {
     const t = localStorage.getItem("theme");
-    return t === "clair" || t === "sombre" ? t : null;
+    return t === "sombre" || t === "appareil" ? t : "clair";
   } catch {
-    return null;
+    return "clair";
   }
 }
 
@@ -37,8 +38,7 @@ export function useTheme(): Theme | undefined {
 /** Choisir un thème : gardé, appliqué tout de suite à la page. */
 export function choisirTheme(t: Theme): void {
   try {
-    if (t) localStorage.setItem("theme", t);
-    else localStorage.removeItem("theme");
+    localStorage.setItem("theme", t);
   } catch {}
   (window as unknown as { __theme?: () => void }).__theme?.();
   window.dispatchEvent(new Event(EVENEMENT));
@@ -47,8 +47,8 @@ export function choisirTheme(t: Theme): void {
 export const THEMES: { id: Theme; texte: string }[] = [
   { id: "clair", texte: T.themeClair },
   { id: "sombre", texte: T.themeSombre },
-  { id: null, texte: T.themeAppareil },
+  { id: "appareil", texte: T.themeAppareil },
 ];
 
 /** Le nom d'un thème, tel que la liste des Réglages le dit. */
-export const nomTheme = (t: Theme | undefined) => (t === undefined ? "" : (THEMES.find((x) => x.id === t)?.texte ?? T.themeAppareil));
+export const nomTheme = (t: Theme | undefined) => (t === undefined ? "" : (THEMES.find((x) => x.id === t)?.texte ?? T.themeClair));

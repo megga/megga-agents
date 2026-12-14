@@ -511,11 +511,11 @@ test("les routes de la base : restaurer, effacer, exporter, les exports et leur 
     recevoir(new Request(`https://porte${chemin}`, { method: methode, headers: { authorization: "Bearer admin" }, body: corps === undefined ? undefined : JSON.stringify(corps) }), env);
   assert.equal((await appel("/admin/clients/exercices/base/restaurer", "POST", { quand: "hier" })).status, 400);
   assert.equal((await appel("/admin/clients/exercices/base/restaurer", "POST", { quand: "2026-11-28T10:00:00Z" })).status, 200);
-  assert.deepEqual(appels.at(-1), ["restaurer", { quand: Date.parse("2026-11-28T10:00:00Z") }]);
+  assert.deepEqual(appels.at(-1), ["restaurer", { quand: Date.parse("2026-11-28T10:00:00Z") }, null]);
   await appel("/admin/clients/exercices/base/restaurer", "POST", { export: EXPORT, cle_donnees: CLE_DONNEES });
-  assert.deepEqual(appels.at(-1), ["restaurer", { export: EXPORT, cle_donnees: CLE_DONNEES }]);
+  assert.deepEqual(appels.at(-1), ["restaurer", { export: EXPORT, cle_donnees: CLE_DONNEES }, null]);
   await appel("/admin/clients/exercices/base/effacer", "POST", { personne: "+41790000001" });
-  assert.deepEqual(appels.at(-1), ["effacerPersonne", "+41790000001"]);
+  assert.deepEqual(appels.at(-1), ["effacerPersonne", "+41790000001", null]);
   await appel("/admin/clients/exercices/base/exporter", "POST", { genre: "mensuel" });
   assert.deepEqual(appels.at(-1), ["exporter", "mensuel"]);
   const liste = await (await appel("/admin/clients/exercices/base/exports", "GET")).json();

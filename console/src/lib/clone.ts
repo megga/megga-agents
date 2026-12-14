@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { effacerUnCompte } from "../../amorce/compte.mjs";
+import type { ThemeCourriel } from "./clone-theme";
 import type { Base } from "./donnees/base";
 import { confirmer, inscrireEffacement } from "./donnees/recopie";
 import { issueParrainage, type IssueParrainage } from "./parrainage";
@@ -73,22 +74,30 @@ export class RefusPorte extends Error {
   readonly champ?: string;
   /** Un achat de crédits en panne, dont la porte sait que rien n'a été prélevé (une autre clé peut repartir). */
   readonly rienPreleve: boolean;
-  constructor(statut: number, message: string, champ?: string, rienPreleve = false) {
+  /**
+   * Le code du refus, quand la porte en donne un : une pièce jointe refusée (lot H) rend { erreur: <code>, champ: "pieces",
+   * rang } (clone/commun/pieces.ts) ; et le rang de la pièce en cause.
+   */
+  readonly code?: string;
+  readonly piece?: number;
+  constructor(statut: number, message: string, champ?: string, rienPreleve = false, detail: { code?: string; piece?: number } = {}) {
     super(message);
     this.statut = statut;
     this.champ = champ;
     this.rienPreleve = rienPreleve;
+    this.code = detail.code;
+    this.piece = detail.piece;
   }
 }
 
-/** Un appel à la porte, borné à 10 secondes ; son statut et son corps JSON, ou RefusPorte. */
-export async function porte<T>(chemin: string, corps: unknown, env: Env = process.env): Promise<{ statut: number; corps: T }> {
+/** Un appel à la porte, borné à 10 secondes (ou `delaiMs`) ; son statut et son corps JSON, ou RefusPorte. */
+export async function porte<T>(chemin: string, corps: unknown, env: Env = process.env, delaiMs = 10_000): Promise<{ statut: number; corps: T }> {
   if (!cloneBranche(env)) throw new RefusPorte(503, "porte non branchée");
   const r = await fetch(`${env.CLONE_URL!.replace(/\/+$/, "")}${chemin}`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${env.CLONE_JETON}` },
     body: JSON.stringify(corps),
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(delaiMs),
   });
   const c = (await r.json().catch(() => ({}))) as T & { erreur?: string };
   if (!r.ok) throw new RefusPorte(r.status, c.erreur ?? `porte ${r.status}`);
@@ -209,6 +218,14 @@ export function auClone<T>(titulaire: string, chemin: string, corps?: unknown, e
 }
 
 /**
+ * Une lecture au clone qui peut ne rien rendre : son corps JSON, ou null quand le clone répond 204 (la tâche en cours, quand
+ * rien ne tourne). Les autres appels gardent leur règle : un corps vide y reste une panne.
+ */
+export function auCloneOuRien<T>(titulaire: string, chemin: string, env: Env = process.env, delaiMs = 20_000): Promise<T | null> {
+  return appel<T | null>(titulaire, chemin, undefined, { env, delaiMs, vide: true });
+}
+
+/**
  * Un appel au clone avec la preuve de la session de la console (lib/preuve.ts) : `forte`, l'heure en millisecondes de la
  * preuve qui vaut au plancher (lib/clone-session.ts, preuvePlancher : sa dernière authentification forte, clé d'accès ou code
  * de l'application ; pour un compte qui n'a ni l'une ni l'autre, le code reçu par e-mail), déjà bornée à 12 heures. La porte
@@ -231,12 +248,27 @@ async function avecPreuve(titulaire: string, base: string, forte: number | undef
   return s.jeton;
 }
 
-async function appel<T>(titulaire: string, chemin: string, corps: unknown, o: { env: Env; delaiMs: number; methode?: "PUT" | "DELETE"; forte?: number }): Promise<T> {
+/**
+ * Un formulaire au clone d'un titulaire (multipart/form-data : un message et ses pièces jointes, lot H), au nom du titulaire,
+ * avec la même session et la même preuve qu'auClone : seul le corps change, que fetch écrit avec sa frontière. Son corps JSON,
+ * ou RefusPorte.
+ */
+export function auCloneFormulaire<T>(titulaire: string, chemin: string, formulaire: FormData, env: Env = process.env, delaiMs = 20_000): Promise<T> {
+  return appel<T>(titulaire, chemin, formulaire, { env, delaiMs });
+}
+
+async function appel<T>(titulaire: string, chemin: string, corps: unknown, o: { env: Env; delaiMs: number; methode?: "PUT" | "DELETE"; forte?: number; vide?: true }): Promise<T> {
   const r = await reponseDuClone(titulaire, chemin, corps, o);
+  if (o.vide && r.status === 204) return null as T;
   // Le refus garde le texte de la porte (jamais montré tel quel : les routes choisissent le leur), pour en reconnaître le genre.
   if (!r.ok) {
-    const c = (await r.json().catch(() => ({}))) as { erreur?: unknown; champ?: unknown; rien_preleve?: unknown };
-    throw new RefusPorte(r.status, typeof c.erreur === "string" ? c.erreur : `porte ${r.status}`, typeof c.champ === "string" ? c.champ : undefined, c.rien_preleve === true);
+    const c = (await r.json().catch(() => ({}))) as { erreur?: unknown; champ?: unknown; rien_preleve?: unknown; code?: unknown; rang?: unknown };
+    const code = c.code ?? (c.champ === "pieces" ? c.erreur : undefined);
+    const detail = {
+      ...(typeof code === "string" && /^[a-z_]{1,64}$/.test(code) ? { code } : {}),
+      ...(Number.isInteger(c.rang) && (c.rang as number) >= 0 && (c.rang as number) < 100 ? { piece: c.rang as number } : {}),
+    };
+    throw new RefusPorte(r.status, typeof c.erreur === "string" ? c.erreur : `porte ${r.status}`, typeof c.champ === "string" ? c.champ : undefined, c.rien_preleve === true, detail);
   }
   return r.json() as Promise<T>;
 }
@@ -244,11 +276,13 @@ async function appel<T>(titulaire: string, chemin: string, corps: unknown, o: { 
 /** La réponse brute du clone à un appel au nom du titulaire, sa session redemandée une fois si elle est refusée. */
 async function reponseDuClone(titulaire: string, chemin: string, corps: unknown, o: { env: Env; delaiMs: number; methode?: "PUT" | "DELETE"; forte?: number }): Promise<Response> {
   const { env, delaiMs, methode, forte } = o;
+  // Un formulaire part tel quel : fetch pose son type, avec sa frontière ; il se relit à l'identique si la session est redemandée.
+  const formulaire = corps instanceof FormData;
   const appeler = (jeton: string) =>
     fetch(`${env.CLONE_URL!.replace(/\/+$/, "")}${chemin}`, {
       method: methode ?? (corps === undefined ? "GET" : "POST"),
-      headers: { authorization: `Bearer ${jeton}`, ...(corps === undefined ? {} : { "content-type": "application/json" }) },
-      body: corps === undefined ? undefined : JSON.stringify(corps),
+      headers: { authorization: `Bearer ${jeton}`, ...(corps === undefined || formulaire ? {} : { "content-type": "application/json" }) },
+      body: corps === undefined ? undefined : formulaire ? corps : JSON.stringify(corps),
       signal: AbortSignal.timeout(delaiMs),
     });
   const jeton = await sessionDe(titulaire, env);
@@ -284,6 +318,35 @@ export async function imageDuClone(titulaire: string, chemin: string, env: Env =
   return octets.byteLength > 0 && octets.byteLength <= 400_000 ? { type, octets } : null;
 }
 
+/**
+ * Un document que le clone garde pour son titulaire (une pièce jointe, lot H : GET /documents/:id de la porte), en flux : ni
+ * gardé ni lu en entier ici. Son type et sa taille annoncés, avec le flux ; null s'il n'existe pas. RefusPorte sur un autre
+ * refus. Le délai couvre la lecture du flux entier, au pas du navigateur qui le reçoit (2 minutes).
+ */
+export async function documentDuClone(
+  titulaire: string,
+  chemin: string,
+  env: Env = process.env,
+  delaiMs = 120_000,
+): Promise<{ type: string; taille: number | null; disposition: string | null; flux: ReadableStream<Uint8Array> } | null> {
+  const r = await reponseDuClone(titulaire, chemin, undefined, { env, delaiMs });
+  if (r.status === 404) {
+    await r.body?.cancel();
+    return null;
+  }
+  if (!r.ok || !r.body) {
+    await r.body?.cancel();
+    throw new RefusPorte(r.status, `porte ${r.status}`);
+  }
+  const taille = Number(r.headers.get("content-length"));
+  return {
+    type: (r.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase(),
+    taille: Number.isSafeInteger(taille) && taille >= 0 ? taille : null,
+    disposition: r.headers.get("content-disposition"),
+    flux: r.body,
+  };
+}
+
 /** Tout ce que le clone garde de son titulaire, lisible (GET /export de la porte). */
 export function exporterALaPorte(titulaire: string, env: Env = process.env): Promise<unknown> {
   return auClone(titulaire, "/export", undefined, env);
@@ -301,11 +364,13 @@ export function exporterALaPorte(titulaire: string, env: Env = process.env): Pro
  *
  * `purge` : la purge des comptes pas finis, au passage d'une page d'entrée (lib/fournisseurs.ts). Le registre seul, avec un
  * délai court ; pas de confirmation : le registre suffit à rendre l'effacement durable, et une page n'attend jamais R2.
+ * Rend le nombre de lignes effacées : 0 quand une autre demande a déjà tout effacé.
  */
-export async function effacerCompte(b: Base, utilisateur: string, o: { purge?: boolean } = {}): Promise<void> {
+export async function effacerCompte(b: Base, utilisateur: string, o: { purge?: boolean } = {}): Promise<number> {
   await inscrireEffacement(utilisateur, process.env, o.purge ? PURGE_REGISTRE_MS : undefined);
-  await b.transaction((tx) => effacerUnCompte(tx, utilisateur));
+  const lignes = await b.transaction((tx) => effacerUnCompte(tx, utilisateur));
   if (!o.purge) await confirmer();
+  return lignes;
 }
 
 /** Le délai du registre pour la purge : une page d'entrée ne l'attend pas plus. */
@@ -323,6 +388,32 @@ export async function changerCourrielALaPorte(titulaire: string, courriel: strin
 /** Le nouveau prénom du titulaire, à la porte (docs/clone-agent/24, étape 1) : celui que son clone emploie. Rejouable. */
 export async function changerPrenomALaPorte(titulaire: string, prenom: string, env: Env = process.env): Promise<void> {
   await porte("/interne/prenom", { titulaire, prenom }, env);
+}
+
+/** Une lecture du thème ne fait jamais attendre un e-mail de sécurité plus de 2 secondes. */
+const DELAI_THEME_MS = 2_000;
+
+/**
+ * Le thème des e-mails d'un titulaire (POST /interne/theme de la porte), celui qu'il a choisi dans le logiciel : clair,
+ * sombre ou systeme (l'e-mail suit alors l'appareil). Clair si la porte n'est pas branchée, ne répond pas à temps ou
+ * refuse : un e-mail part toujours.
+ */
+export async function themeCourrielDuTitulaire(titulaire: string, env: Env = process.env): Promise<ThemeCourriel> {
+  try {
+    const { corps } = await porte<{ theme?: unknown }>("/interne/theme", { titulaire }, env, DELAI_THEME_MS);
+    return corps.theme === "sombre" || corps.theme === "systeme" ? corps.theme : "clair";
+  } catch {
+    return "clair";
+  }
+}
+
+/**
+ * Le thème des e-mails d'un compte de la console : celui de son clone, ou clair pour un compte sans clone (le code de
+ * l'inscription part avant que le clone existe) et sur toute panne.
+ */
+export async function themeCourrielDuCompte(b: Base, utilisateur: string, env: Env = process.env): Promise<ThemeCourriel> {
+  const lien = await cloneDe(b, utilisateur).catch(() => undefined);
+  return lien ? themeCourrielDuTitulaire(lien.titulaire, env) : "clair";
 }
 
 export async function effacerALaPorte(titulaire: string, env: Env = process.env): Promise<void> {

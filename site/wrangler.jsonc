@@ -7,14 +7,14 @@
   "compatibility_date": "2026-11-01",
   // Les journaux d'invocation sont coupés : ils garderaient 7 jours l'adresse IP et les en-têtes de chaque visite.
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
-  "workers_dev": false,
+  // Adresse provisoire (décision de Julien du 02.12.2026) : megga.ai ne doit pas se voir tant que la vitrine n'est pas prête.
+  // Le Worker répond à megga-ai.api-963.workers.dev, aucune route sur la zone megga.ai. Pour remettre megga.ai en ligne :
+  // les routes ci-dessous, workers_dev à false, SITE_HOTE retiré, et les liens légaux du logiciel remis (README.md).
+  "workers_dev": true,
   "preview_urls": false,
   // Des routes et non des domaines personnalisés : les enregistrements DNS de megga.ai et www.megga.ai restent tels quels.
-  // Tant que la règle de la zone qui renvoie megga.ai vers megga.ch existe, elle passe avant le Worker (README.md).
-  "routes": [
-    { "pattern": "megga.ai/*", "zone_name": "megga.ai" },
-    { "pattern": "www.megga.ai/*", "zone_name": "megga.ai" }
-  ],
+  // Avant le 02.12.2026 : { "pattern": "megga.ai/*", "zone_name": "megga.ai" } et { "pattern": "www.megga.ai/*", "zone_name": "megga.ai" }.
+  "routes": [],
   // Le Worker passe d'abord (en-têtes, renvois, formulaire), puis sert les fichiers de public/.
   "assets": {
     "directory": "./public",
@@ -39,6 +39,8 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Plafond"] }],
   "vars": {
     "APP_URL": "https://app.megga.ai",
+    // L'adresse où le site répond tant qu'il est provisoire : sans elle, le Worker sert megga.ai.
+    "SITE_HOTE": "megga-ai.api-963.workers.dev",
     // L'adresse du support et de la sécurité (Q5 de l'audit) : le seul destinataire du formulaire, le contact de security.txt.
     "CONTACT": "support@megga.ai",
     "EXPEDITEUR": "contact@notifications.megga.ai",

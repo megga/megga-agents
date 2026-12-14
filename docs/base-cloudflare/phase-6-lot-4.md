@@ -1,6 +1,6 @@
 # Phase 6, lot 4 : les écritures de sécurité confirmées et le registre d'effacements
 
-Le 01.12.2026. Branche `megga/base-phase-6-lot-4`, partie de `main` (`e1b0aad8`, la PR 301 comprise). Le plan : [phase-6.md](phase-6.md) (branche `megga/base-phase-6-console-plan`), sections 2.3, 6, 7 (essai 4), 9 (D3 et D6), 12 et 14.4. Les deux décisions de Julien du 30.11.2026 : D3, la recopie confirmée ; D6, le registre d'effacements pour la console.
+Le 01.12.2026. Branche `megga/base-phase-6-lot-4`, partie de `main` (`e1b0aad8`, la PR 301 comprise). Le plan : [phase-6.md](phase-6.md), sections 2.3, 6, 7 (essai 4), 9 (D3 et D6), 12 et 14.4. Les deux décisions de Julien du 30.11.2026 : D3, la recopie confirmée ; D6, le registre d'effacements pour la console.
 
 Les commits : `922760a1` (le code, les essais, le flux), `79c6bab8` (ce document), puis les corrections de la relecture de la PR 315 (section 6 bis).
 

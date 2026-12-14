@@ -6,6 +6,7 @@ import { EcranAide } from "@/app/clone/(logiciel)/aide/ecran";
 import { messageErreur } from "@/app/connexion/erreurs";
 import { FormulaireClone } from "@/app/clone/inscription/formulaire";
 import { Erreur } from "@/components/clone/entree-styles";
+import { R_VAL } from "@/components/clone/styles";
 import { accordsDe, noterAccords, retirerAccord, VERSIONS } from "@/lib/accords";
 import { effacerCompte } from "@/lib/clone";
 import type { Base } from "@/lib/donnees/base";
@@ -77,8 +78,8 @@ describe("les accords d'un compte", () => {
 });
 
 describe("les liens légaux mènent au site, jamais au logiciel", () => {
-  it("megga.ai, en https, une page par texte", () => {
-    expect(LIENS_LEGAUX).toEqual({ conditions: "https://megga.ai/conditions/", confidentialite: "https://megga.ai/confidentialite/" });
+  it("l'adresse provisoire du site, en https, une page par texte", () => {
+    expect(LIENS_LEGAUX).toEqual({ conditions: "https://megga-ai.api-963.workers.dev/conditions/", confidentialite: "https://megga-ai.api-963.workers.dev/confidentialite/" });
   });
 
   it("« Presque fini » : deux cases, chacune avec son lien, et le bouton éteint tant qu'elles ne sont pas cochées", () => {
@@ -95,12 +96,15 @@ describe("les liens légaux mènent au site, jamais au logiciel", () => {
     expect(html).not.toMatch(/<button[^>]*type="submit"[^>]*\sdisabled=""/);
   });
 
-  it("Réglages › Aide : « Conditions d'utilisation » et « Politique de confidentialité », « Lire » dans un nouvel onglet", () => {
+  it("Réglages › Aide : « Conditions d’utilisation » et « Politique de confidentialité », « Lire » dans un nouvel onglet", () => {
     const html = renderToStaticMarkup(createElement(EcranAide, { identifiant: "MG-7Q4K-2PXD", contact: "support@megga.ai" }));
     expect(html).toContain('href="mailto:support@megga.ai"');
     for (const href of Object.values(LIENS_LEGAUX)) expect(html).toContain(`href="${href}" target="_blank" rel="noopener noreferrer"`);
-    expect(html).toContain(TC.conditionsUtilisation.replaceAll("'", "&#x27;"));
+    // Les textes de la toile, au signe près : l'apostrophe courbe, l'identifiant dans la police du logiciel, le signe de sortie.
+    expect(html).toContain("Conditions d’utilisation");
     expect(html).toContain(TC.politiqueConfidentialite);
+    expect(html).toContain(`<span class="${R_VAL} select-all">MG-7Q4K-2PXD</span>`);
+    expect((html.match(/viewBox="-64 -64 640 640" aria-hidden="true"[^>]*><path fill="currentColor" d="M320 0c-17\.7/g) ?? []).length).toBe(2);
     expect(html).not.toContain("app.megga.ai/conditions");
   });
 });
@@ -125,7 +129,7 @@ describe("le contact", () => {
       expect(r.headers.get("content-type")).toMatch(/^text\/plain/);
       const t = await r.text();
       expect(t).toMatch(/^Contact: mailto:support@megga\.ai$/m);
-      expect(t).toMatch(/^Policy: https:\/\/megga\.ai\/mentions-legales\/#4-signaler-une-faille$/m);
+      expect(t).toMatch(/^Policy: https:\/\/megga-ai\.api-963\.workers\.dev\/mentions-legales\/#4-signaler-une-faille$/m);
       expect(t).toContain(`Canonical: https://${hote}/.well-known/security.txt`);
       const expire = Date.parse(t.match(/^Expires: (.+)$/m)![1]);
       expect(expire).toBeGreaterThan(Date.now() + 170 * 86_400_000);

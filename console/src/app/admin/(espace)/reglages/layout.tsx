@@ -1,27 +1,28 @@
 import { voitReglesAlertes } from "@/lib/admin/acces";
-import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { gardePage } from "@/lib/admin/garde";
 import { imageDe } from "@/lib/admin/photo";
-import { genresDe } from "@/lib/admin/reglages-vue";
-import { TA } from "@/lib/admin/textes";
 import { pret } from "@/lib/base";
-import { CadreReglages } from "./cadre";
+import { CadreReglages, PrechargeReglages } from "./cadre";
 
 // Les Réglages en Dossiers (toile Console MEGGA, C-Reglages, lot D5), ouverts à tout membre : la liste (Mon compte, Apparence,
 // Alertes, Destinations, Se déconnecter) et le dossier choisi (/admin/reglages/compte, /apparence, /alertes, /destinations).
-// Les alertes et leurs destinations valent pour tous les clients : seul un périmètre complet les voit (voitReglesAlertes).
-export default async function ListeReglages({ children }: LayoutProps<"/admin/reglages">) {
-  const a = await gardePage();
-  const nom = a.nom || a.courriel;
-  const alertes = voitReglesAlertes(a) ? await ouRefus(atelier.alertesEnvoyees()) : null;
-  // L'atelier muet : les lignes restent, sans précision ; leur dossier dit pourquoi.
-  const lu = alertes && !(alertes instanceof RefusChamps) ? alertes : null;
+// Les alertes et leurs destinations valent pour tous les clients : seul un périmètre complet les voit (voitReglesAlertes). Les
+// lignes n'ont pas de sous-titre (Julien, 06.12.2026) : la liste ne lit rien à l'atelier ; chaque dossier lit le sien.
+// Le préchargement de la barre ne voit que ce qui se rend avant la garde : PrechargeReglages y fait venir le code de l'écran, rien d'autre.
+// La garde et les données restent dans ReglagesGardes, rendu à chaque requête (gardePage revérifie la session et le droit).
+export default function ListeReglages({ children }: LayoutProps<"/admin/reglages">) {
   return (
-    <CadreReglages
-      compte={{ nom, sous: TA.nomEtRole(nom, a.role.nom), image: await imageDe(await pret(), a.utilisateur) }}
-      alertes={alertes ? { sous: lu ? TA.nombreRegles(lu.regles.length) : "" } : null}
-      destinations={alertes ? { sous: lu ? genresDe(lu.destinations) : "" } : null}
-    >
+    <>
+      <PrechargeReglages />
+      <ReglagesGardes>{children}</ReglagesGardes>
+    </>
+  );
+}
+
+async function ReglagesGardes({ children }: { children: React.ReactNode }) {
+  const a = await gardePage();
+  return (
+    <CadreReglages compte={{ nom: a.nom || a.courriel, image: await imageDe(await pret(), a.utilisateur) }} alertes={voitReglesAlertes(a)}>
       {children}
     </CadreReglages>
   );

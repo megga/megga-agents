@@ -47,6 +47,9 @@ WORKDIR /console
 COPY --from=litestream /usr/local/bin/litestream /usr/local/bin/litestream
 COPY --from=construction /console/.next/standalone ./
 COPY --from=construction /console/.next/static ./.next/static
+# Les fichiers publics (les logos des applications, copiés sur notre domaine, sous-lot 26.1 du plan 26) : la sortie
+# autonome de Next ne les porte pas.
+COPY --from=construction /console/public ./public
 # L'amorce (amorce/amorce.mjs, sans dépendance, hors de Next) et ses services à part (restauration.mjs, migration.mjs,
 # lot 3) ; ses essais n'entrent pas dans l'image. Les sauvegardes chiffrées (sauvegarde/, lot 5, sans dépendance) : l'export
 # (/interne/exporter) et la restauration depuis un export. L'outil de la migration, construit plus haut. La présence de

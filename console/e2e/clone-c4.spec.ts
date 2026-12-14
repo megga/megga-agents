@@ -28,12 +28,12 @@ async function codeRecu(): Promise<string> {
 }
 
 async function dire(page: Page, texte: string) {
-  const champ = page.getByRole("textbox", { name: "Écrire à votre clone" });
+  const champ = page.getByRole("textbox", { name: "Votre message" });
   await champ.fill(texte);
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 30_000 });
   await champ.press("Enter");
   await expect(champ).toHaveValue("");
-  // La réponse arrivée, le bouton revient (le champ vide le grise : un signe y est posé le temps de le voir).
+  // La réponse arrivée, le bouton revient (le champ vide le retire : un signe y est posé le temps de le voir).
   await champ.fill(".");
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 60_000 });
   await champ.fill("");
@@ -73,7 +73,7 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
 
   // Rien à valider encore ; puis les mails en « Proposer ».
   await page.goto(`${APP}/clone/a-valider`);
-  await expect(page.getByText("Rien à valider.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Rien à valider" })).toBeVisible();
   await page.goto(`${APP}/clone/autonomie`);
   await reglerJauge(page, "mails", "Proposer");
 
@@ -87,65 +87,107 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   // La barre mène à la file (son raccourci).
   await page.getByRole("navigation", { name: "Vos agents" }).getByRole("link", { name: "À valider" }).click();
   await expect(page).toHaveURL(`${APP}/clone/a-valider`);
-  const cartes = page.locator('[data-testid^="carte-"]');
-  await expect(cartes).toHaveCount(2);
+  // La toile : la liste des cartes à gauche, le détail de la carte choisie à droite (la première, à l'arrivée).
+  const file = page.locator('[data-testid^="ligne-"]');
+  const detail = page.locator('[data-testid^="carte-"]');
+  await expect(file).toHaveCount(2);
+  await expect(detail).toHaveCount(1);
   // Chaque carte : l'action en mots (l'adresse : le nom écrit dans le champ n'est jamais repris), ce qui l'a provoquée,
-  // l'aperçu exact ; aucun délai.
-  const mail = cartes.nth(0);
-  await expect(mail.getByText("Écrire à julie.martin@atelier-martin.fr")).toBeVisible();
-  await expect(mail.getByTestId("cause")).toContainText("Votre demande");
+  // l'aperçu exact ; aucun délai (la carte a plus de 12 heures devant elle).
+  await expect(file.nth(0)).toContainText("Écrire à julie.martin@atelier-martin.fr");
+  await expect(file.nth(0)).toHaveAttribute("aria-pressed", "true");
+  await expect(detail).toHaveAttribute("aria-label", "Écrire à julie.martin@atelier-martin.fr");
+  await expect(detail.getByTestId("cause")).toContainText("Votre demande");
   // L'adresse une seule fois : dans l'action, sans ligne « À » (pas de nom confirmé).
-  await expect(mail.getByText("julie.martin@atelier-martin.fr", { exact: true })).toHaveCount(0);
-  await expect(mail.getByText("À", { exact: true })).toHaveCount(0);
-  await expect(mail.getByText("Re: Rendez-vous de jeudi", { exact: true })).toBeVisible();
-  await expect(mail.getByRole("textbox")).toHaveValue(corps);
-  await expect(page.getByText(/Expire/)).toHaveCount(0);
-  const evenement = cartes.nth(1);
-  await expect(evenement.getByText("Créer « Point budget »")).toBeVisible();
-  await expect(evenement.getByText("paul@cabinet-exemple.fr", { exact: true })).toBeVisible();
-  await expect(evenement.getByRole("button", { name: "Inviter" })).toBeVisible();
+  await expect(detail.getByText("julie.martin@atelier-martin.fr", { exact: true })).toHaveCount(0);
+  await expect(detail.getByText("À", { exact: true })).toHaveCount(0);
+  await expect(detail.getByText("Re: Rendez-vous de jeudi", { exact: true })).toBeVisible();
+  // Le texte se lit d'abord ; « Modifier » ouvre l'édition.
+  await expect(detail.locator("p").first()).toHaveText(corps);
+  await expect(detail.getByRole("textbox")).toHaveCount(0);
+  await expect(page.getByText(/Expire|Plus que/)).toHaveCount(0);
+  await file.nth(1).click();
+  await expect(file.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(detail).toHaveAttribute("aria-label", /^Créer .*Point budget/);
+  await expect(detail.getByText("paul@cabinet-exemple.fr", { exact: true })).toBeVisible();
+  // Rien à modifier dans une invitation : Écarter et Inviter.
+  await expect(detail.getByRole("button", { name: "Modifier" })).toHaveCount(0);
+  await expect(detail.getByRole("button", { name: "Inviter" })).toBeVisible();
   await expect(page.locator('[data-testid^="lot-"]')).toHaveCount(0);
   await capture(page, "c4-1-a-valider");
 
   // Modifier : le texte corrigé sur place, envoyé au clic (le bouton poussé est la réponse : aucune fenêtre).
-  await mail.getByRole("textbox").fill("Bonjour Julie,\n\nParfait pour jeudi à 10 h.\n\nBelle journée");
-  await mail.getByRole("button", { name: "Envoyer" }).click();
-  await expect(cartes).toHaveCount(1);
+  await file.nth(0).click();
+  await detail.getByRole("button", { name: "Modifier" }).click();
+  await expect(detail.getByRole("textbox", { name: "Le texte" })).toHaveValue(corps);
+  const corrige = "Bonjour Julie,\n\nParfait pour jeudi à 10 h.\n\nBelle journée";
+  await detail.getByRole("textbox").fill(corrige);
+  // Le texte corrigé reste à la carte quand une autre est regardée.
+  await file.nth(1).click();
+  await file.nth(0).click();
+  await expect(detail.getByRole("textbox", { name: "Le texte" })).toHaveValue(corrige);
+  await detail.getByRole("button", { name: "Envoyer" }).click();
+  await expect(file).toHaveCount(1);
   await expect(fenetre(page)).toHaveCount(0);
 
-  // Non : l'invitation est écartée, au clic aussi.
-  await cartes.nth(0).getByRole("button", { name: "Écarter" }).click();
-  await expect(page.getByText("Rien à valider.")).toBeVisible();
+  // Non : l'invitation est écartée, au clic aussi (après l'instant où la carte venue à la place de l'autre attend).
+  await page.waitForTimeout(700);
+  await detail.getByRole("button", { name: "Écarter" }).click();
+  await expect(page.getByRole("heading", { name: "Rien à valider" })).toBeVisible();
   await expect(fenetre(page)).toHaveCount(0);
 
   // Huit autres mails à Julie : un refusé, puis cinq « oui » un à un rendent l'envoi sûr, les deux derniers se valident en lot.
   await page.goto(`${APP}/clone`);
   for (let i = 0; i <= 7; i++) await outil(page, "envoyer_mail", { a: julie, sujet: `Point ${i}`, corps: `Bonjour Julie,\n\nVoici le point ${i}.\n\nBelle journée` });
   await page.goto(`${APP}/clone/a-valider`);
-  await expect(cartes).toHaveCount(8);
-  await cartes.nth(0).getByRole("button", { name: "Écarter" }).click();
-  await expect(cartes).toHaveCount(7);
+  await expect(file).toHaveCount(8);
+  await detail.getByRole("button", { name: "Écarter" }).click();
+  await expect(file).toHaveCount(7);
   for (let i = 0; i < 5; i++) {
     await expect(page.locator('[data-testid^="lot-"]')).toHaveCount(0);
-    await cartes.nth(0).getByRole("button", { name: "Envoyer" }).click();
-    await expect(cartes).toHaveCount(6 - i);
+    // La carte qui vient de prendre la place de la précédente attend un instant avant d'accepter un clic.
+    await page.waitForTimeout(700);
+    await detail.getByRole("button", { name: "Envoyer" }).click();
+    await expect(file).toHaveCount(6 - i);
   }
   const lot = page.getByTestId("lot-mails:envoyer");
   await expect(lot).toContainText("Mails à envoyer");
-  // Une correction en cours bloque le lot : elle ne serait pas envoyée.
-  const derniere = cartes.nth(0).getByRole("textbox");
+  // Le lot attend que chaque carte ait été montrée : la seconde n'a pas encore été ouverte.
+  await expect(lot.getByRole("button", { name: "Tout valider (2)" })).toBeDisabled();
+  await file.nth(1).click();
+  await expect(lot.getByRole("button", { name: "Tout valider (2)" })).toBeEnabled();
+  // Une correction en cours bloque le lot (elle ne serait pas envoyée), même quand une autre carte est regardée.
+  await file.nth(0).click();
+  await detail.getByRole("button", { name: "Modifier" }).click();
+  const derniere = detail.getByRole("textbox");
   const avant = await derniere.inputValue();
   await derniere.fill(`${avant}\n`);
   await expect(lot.getByRole("button", { name: "Tout valider (2)" })).toBeDisabled();
+  await file.nth(1).click();
+  await expect(lot.getByRole("button", { name: "Tout valider (2)" })).toBeDisabled();
+  await file.nth(0).click();
   await derniere.fill(avant);
   await expect(lot.getByRole("button", { name: "Tout valider (2)" })).toBeEnabled();
+  // « Annuler » rend la lecture, et le lot reste libre.
+  await detail.getByRole("button", { name: "Annuler" }).click();
+  await expect(detail.getByRole("textbox")).toHaveCount(0);
   await capture(page, "c4-2-lot");
-  // Sur un téléphone.
+  // Sur un téléphone : le détail ouvert reste ouvert, à la place de la liste ; son retour ramène la liste.
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(detail).toBeVisible();
+  await expect(file.nth(0)).toBeHidden();
+  await detail.getByRole("button", { name: "À valider" }).click();
+  await expect(detail).toBeHidden();
+  await expect(file.nth(0)).toBeVisible();
+  await expect(file.nth(0)).toBeFocused();
   await capture(page, "c4-5-a-valider-telephone");
+  await file.nth(0).click();
+  await expect(detail).toBeVisible();
+  await expect(detail).toBeFocused();
+  await detail.getByRole("button", { name: "À valider" }).click();
   await page.setViewportSize({ width: 1280, height: 720 });
   await lot.getByRole("button", { name: "Tout valider (2)" }).click();
-  await expect(page.getByText("Rien à valider.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Rien à valider" })).toBeVisible();
   await expect(fenetre(page)).toHaveCount(0);
   await expect(lot).toHaveCount(0);
 

@@ -1,20 +1,21 @@
-import { Bloc, CaseLigne, HautBloc, LigneBloc } from "@/components/admin/dossiers";
-import { Bandeau } from "@/components/admin/erreurs";
+import { Icone } from "@/components/admin/icones";
 import type { Acces } from "@/lib/admin/acces";
 import { argentClone, demandesOuvertes, peutGererArgent } from "@/lib/admin/argent-clones";
-import { abonnement, credits, ligneDemande, ligneFacture, nombre, type Demande, type LigneFacture } from "@/lib/admin/argent-clones-vue";
+import { credits, ligneDemande, ligneFacture, nombre, type Demande, type LigneFacture } from "@/lib/admin/argent-clones-vue";
+import { panneauForfait } from "@/lib/admin/clones-ecran";
+import { TA } from "@/lib/admin/textes";
 import { TAC } from "@/lib/admin/textes-argent-clones";
 import { TCA } from "@/lib/admin/textes-clones";
+import { TKE } from "@/lib/admin/textes-clones-ecran";
 import { Refus } from "@/lib/agents";
 import { pret } from "@/lib/base";
 import { MenuFacture, OffrirCredits, PortailClone } from "./gestes-argent";
 
-// L'onglet Argent de la fiche d'un titulaire (lot 3 de l'audit, 3.6 ; toile v282, C-Clients, onglet Argent ; placé dans la
-// fiche de l'écran Clones, choix de Julien du 01.12.2026) : les crédits du mois et les crédits en plus (« Offrir des
-// crédits ») ; l'abonnement (« Ouvrir le portail ») ; les factures de Stripe, en lecture, et leur « … » (« Voir la facture »,
-// « Rembourser »). Les gestes : tarifs.regler sur un périmètre complet ; l'accord d'un remboursement au-delà de 50, un
-// superadmin autre que celui qui l'a demandé. Paiement coupé pour ce titulaire : ni abonnement ni facture, les crédits seuls.
-// Le titulaire garde son identifiant opaque pour nom (règle C1.6, comme toute la fiche).
+// L'onglet Forfait du dossier d'un clone (toile, K-Argent ; lot 3 de l'audit, 3.6) : les crédits du mois (« 140 sur 400 », la
+// jauge, les crédits en plus, « Offrir des crédits ») ; le forfait (le paiement, le renouvellement, « Ouvrir le portail ») ; les
+// factures de Stripe et leur « … » (« Voir la facture », « Rembourser », et pour un remboursement ouvert l'accorder, le reprendre,
+// le refuser ou le clore). Les gestes : tarifs.regler sur un périmètre complet ; l'accord d'un remboursement au-delà de 50, un
+// superadmin autre que celui qui l'a demandé. Paiement coupé pour ce titulaire : ni forfait ni facture, les crédits seuls.
 
 /**
  * Qui peut quoi sur un remboursement ouvert : l'accorder, le reprendre (la même règle s'il a eu besoin d'un accord), le refuser ;
@@ -30,18 +31,18 @@ function droits(d: Demande | null, a: Acces, gerer: boolean) {
   };
 }
 
-export async function ArgentDuTitulaire({ titulaire, a }: { titulaire: string; a: Acces }) {
+export async function ArgentDuTitulaire({ titulaire, nom, a }: { titulaire: string; nom: string; a: Acces }) {
   let argent;
   try {
     argent = await argentClone(titulaire);
   } catch (e) {
-    return <Bandeau>{e instanceof Refus ? e.message : TCA.porteMuette}</Bandeau>;
+    return <p className="ko-texte-2">{e instanceof Refus ? e.message : TCA.porteMuette}</p>;
   }
-  if (!argent) return <Bandeau etat="faint">{TCA.introuvable}</Bandeau>;
+  if (!argent) return <p className="ko-texte-2">{TCA.introuvable}</p>;
   const demandes = await demandesOuvertes(await pret(), titulaire);
   const gerer = peutGererArgent(a);
   const c = credits(argent.abonnement.credits);
-  const ab = abonnement(argent.abonnement);
+  const forfait = panneauForfait(argent.abonnement);
   const ouvert = argent.paiement !== "coupe";
   const factures = argent.factures ?? [];
   const lignes: LigneFacture[] = [
@@ -50,43 +51,76 @@ export async function ArgentDuTitulaire({ titulaire, a }: { titulaire: string; a
     ...demandes.filter((d) => !factures.some((f) => f.id === d.facture)).map((d) => ligneDemande(d, argent.paiement)),
   ];
   return (
-    <div className="flex min-w-0 flex-col gap-3.5 rounded-3xl bg-carte p-2 text-ink @min-[700px]:p-5">
-      <Bloc>
-        <HautBloc titre={TAC.creditsDuMois}>
-          <span className="text-[13px] text-muted-ink tabular-nums">{TAC.sur(nombre(c.utilises), nombre(c.total))}</span>
-        </HautBloc>
-        <span className="relative h-3 overflow-hidden rounded-full bg-jauge-fond" role="meter" aria-label={TAC.creditsDuMois} aria-valuemin={0} aria-valuemax={c.total} aria-valuenow={c.utilises}>
-          <i className={"absolute inset-y-0 left-0 rounded-full " + (c.limite ? "bg-avis" : "bg-bleu")} style={{ width: `${c.part}%` }} />
+    <div className="ko-pile ko-entre kk-fo">
+      <div className="ko-panneau">
+        <span className="ko-et kk-ei">
+          <Icone nom="argent" className="ko-ic" />
+          {TAC.creditsDuMois}
         </span>
-        <LigneBloc gauche={<CaseLigne nom="plus" />} nom={TAC.creditsEnPlus} sous={c.enPlus ? TAC.nCredits(nombre(c.enPlus)) : TAC.aucun}>
-          {gerer && <OffrirCredits titulaire={titulaire} nom={titulaire} />}
-        </LigneBloc>
-      </Bloc>
+        <div className="kk-gros">
+          <b>{nombre(c.utilises)}</b>
+          <span>{TKE.surN(nombre(c.total))}</span>
+        </div>
+        <div className={"ko-jauge" + (c.limite ? " limite" : "")} role="meter" aria-label={TAC.creditsDuMois} aria-valuemin={0} aria-valuemax={c.total} aria-valuenow={c.utilises}>
+          <i style={{ width: `${c.part}%` }} />
+        </div>
+        <div className="ko-kv kk-kv">
+          <span>{TAC.creditsEnPlus}</span>
+          <b>{c.enPlus ? TAC.nCredits(nombre(c.enPlus)) : TAC.aucun}</b>
+        </div>
+        {gerer && (
+          <div className="kk-pied">
+            <OffrirCredits titulaire={titulaire} nom={nom} />
+          </div>
+        )}
+      </div>
       {ouvert && (
-        <Bloc>
-          <HautBloc titre={TAC.abonnement} />
-          <LigneBloc gauche={<CaseLigne nom="argent" />} nom={ab.nom} sous={ab.sous ?? undefined} sousClasse={ab.souci ? "text-warn" : "text-muted-ink"}>
-            {gerer && argent.stripe && <PortailClone titulaire={titulaire} nom={titulaire} />}
-          </LigneBloc>
-        </Bloc>
+        <div className="ko-panneau">
+          <span className="ko-et kk-ei">
+            <Icone nom="forfait" className="ko-ic" />
+            {TA.forfait}
+          </span>
+          <div className="ko-kv kk-kv">
+            <span>{TA.paiement}</span>
+            <b>{forfait.paiement}</b>
+            {forfait.renouvellement && (
+              <>
+                <span>{TKE.renouvellement}</span>
+                <b>{forfait.renouvellement}</b>
+              </>
+            )}
+          </div>
+          {forfait.sous && <p className={"ko-texte-2" + (forfait.souci ? " kk-erreur" : "")}>{forfait.sous}</p>}
+          {gerer && argent.stripe && (
+            <div className="kk-pied">
+              <PortailClone titulaire={titulaire} nom={nom} />
+            </div>
+          )}
+        </div>
       )}
       {(ouvert || lignes.length > 0) && (
-        <Bloc>
-          <HautBloc titre={TAC.factures} />
-          {argent.factures === null && <Bandeau etat="warn">{TAC.facturesIllisibles}</Bandeau>}
-          {lignes.map((f) => (
-            <LigneBloc
-              key={f.id}
-              gauche={<CaseLigne nom="document" />}
-              nom={f.montant}
-              sous={f.sous}
-              sousClasse={f.classe === "souci" ? "text-warn" : f.classe === "ecart" ? "text-bleu-texte" : "text-muted-ink"}
-            >
-              <MenuFacture titulaire={titulaire} f={f} rembourser={gerer} {...droits(f.demande, a, gerer)} />
-            </LigneBloc>
-          ))}
-          {argent.factures !== null && lignes.length === 0 && <p className="m-0 text-[14px] text-muted-ink">{TAC.aucuneFacture}</p>}
-        </Bloc>
+        <div className="ko-panneau kk-large">
+          <div className="ko-ph">
+            <span className="ko-et kk-ei">
+              <Icone nom="facture" className="ko-ic" />
+              {TAC.factures}
+            </span>
+            {lignes.length > 0 && <span>{nombre(lignes.length)}</span>}
+          </div>
+          {argent.factures === null && <p className="ko-texte-2 kk-erreur">{TAC.facturesIllisibles}</p>}
+          <div>
+            {lignes.map((f) => (
+              <div key={f.id} className="ko-l">
+                <span className="txt">
+                  <b>{f.montant}</b>
+                  <span className={f.classe}>{f.sous}</span>
+                </span>
+                <MenuFacture titulaire={titulaire} f={f} rembourser={gerer} {...droits(f.demande, a, gerer)} />
+              </div>
+            ))}
+          </div>
+          {argent.factures !== null && lignes.length === 0 && <p className="ko-texte-2">{TAC.aucuneFacture}</p>}
+        </div>
       )}
     </div>
   );

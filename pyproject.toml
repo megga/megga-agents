@@ -1,16 +1,22 @@
 [project]
 name = "megga-agents"
-version = "0.3.0"
+version = "0.4.1"
 description = "Le noyau des agents MEGGA, sur Agno."
 requires-python = ">=3.12"
 dependencies = [
   "agno==3.2.0",
   "anthropic==2.8.0",
+  # Gemini, pour un client passé chez Google (Modeles.principal) : Agno 3.2.0 demande google-genai>=1.52.0.
+  "google-genai==3.7.0",
   "openai==3.51.0",
   "fastapi==0.163.1",
   # Pour l'API d'AgentOS (JWT_VERIFICATION_KEY) : sa garde par jeton et ses formulaires.
   "pyjwt==2.15.1",
   "python-multipart==0.0.33",
+  # Les traces d'Agno (noyau/traces.py) : OpenTelemetry et l'instrumentation d'Agno, celles qu'Agno 3.2.0 demande.
+  "opentelemetry-api==1.45.2",
+  "opentelemetry-sdk==1.45.2",
+  "openinference-instrumentation-agno==1.2.5",
   "uvicorn==0.54.0",
   "sqlalchemy[asyncio]==2.1.8",
   # Des versions exactes : l'image signée ne dépend pas du jour où elle est construite.
@@ -18,6 +24,11 @@ dependencies = [
   "pyyaml==6.0.3",
   "httpx==0.28.1",
   "cryptography==50.0.2",
+  # Les photos d'une plaquette PDF reçue et sa copie allégée (packs/immobilier/photos_pdf.py, vocal de Greg du
+  # 06.12.2026) : pypdf lit la structure du PDF (flux d'objets, chiffrement, filtres), Pillow décode et réencode les
+  # images (CMJN, JPEG 2000, couleurs indexées, 16 bits).
+  "pypdf==7.2.0",
+  "pillow==13.0.0",
   # L'agent d'accueil des entreprises parle à la console en AG-UI (atelier/routes_accueil.py).
   "ag-ui-protocol==1.0.0",
   # L'état partagé d'AG-UI (les écarts d'un tour à l'autre) : sans lui, Agno le dit à chaque tour.

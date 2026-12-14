@@ -61,7 +61,7 @@ test("supprimer son compte : la preuve par e-mail, la suppression définitive, p
   const envoi = await page.request.post(`${APP}/api/clone/preuve`, { headers: { origin: APP }, data: { geste: "envoyer" } });
   expect(envoi.status()).toBe(200);
   expect(((await envoi.json()) as { deja?: unknown }).deja).toBeUndefined();
-  const code = await codeRecu(inscription, /confirmer votre identité/);
+  const code = await codeRecu(inscription, /Confirmer votre identité/);
   expect((await page.request.post(`${APP}/api/clone/preuve`, { headers: { origin: APP }, data: { geste: "verifier", code } })).status()).toBe(204);
 
   // Supprimer : une raison, puis la confirmation.
@@ -79,5 +79,7 @@ test("supprimer son compte : la preuve par e-mail, la suppression définitive, p
   // La page part d'elle-même vers la connexion (le 204 a fermé la session) ; puis le mot de passe ne connecte personne.
   await page.waitForURL(`${APP}/connexion`);
   expect(await connexion(page, COURRIEL, MOT_DE_PASSE)).toBe(401);
+  // « Votre compte est supprimé » est arrivé à l'adresse du compte.
+  await expect.poll(async () => ((await (await fetch(`${FAUX}/courriel/dernier?a=${encodeURIComponent(COURRIEL)}`)).json()) as { texte: string | null }).texte).toContain("Votre compte est supprimé");
   expect(erreurs).toEqual([]);
 });

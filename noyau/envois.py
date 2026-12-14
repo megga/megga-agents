@@ -28,9 +28,30 @@ VOCAL_RETENU = 24 * 3600  # le vocal envoyé de soi-même reste dans le Contexte
 # « reprogrammé » à 13 h, sans qu'on le lui demande).
 ENVOI_RETENU = 48 * 3600
 ENVOIS_RETENUS = 8
+# Les messages d'un même « groupe » (les avis d'accès aux sites, packs/immobilier/acces.py) tiennent une place à part,
+# en plus des huit : le dernier et leur nombre, et les A_SUIVRE derniers de ceux qui proposent une action (« a_suivre » :
+# la veille d'une fin, des mots de passe refusés), auxquels la personne peut répondre. Une rafale ne chasse pas les
+# autres envois du Contexte.
+A_SUIVRE = 4
 GENRES_DE_SOI = {"rappel": "le rappel", "modele": "un modèle WhatsApp", "bonjour": "le mot du matin", "differe": "un message gardé",
                  "document": "un document"}
 CHARGE_VOCAL = "vocal"  # ce que rend le bouton du modèle Meta « vocal » (« Écouter le message »)
+GROUPE_MAX = 3500  # un message regroupé reste sous la limite d'un texte WhatsApp (4 096 caractères)
+
+
+def _regrouper(messages: list[dict]) -> list[list[dict]]:
+    """Des messages gardés d'un même groupe, en aussi peu de paquets que possible : chacun tient en un texte, un message
+    par ligne, sous GROUPE_MAX."""
+    paquets: list[list[dict]] = []
+    taille = 0
+    for m in messages:
+        if paquets and taille + 1 + len(m["texte"]) <= GROUPE_MAX:
+            paquets[-1].append(m)
+            taille += 1 + len(m["texte"])
+        else:
+            paquets.append([m])
+            taille = len(m["texte"])
+    return paquets
 
 
 class Envois:
@@ -123,8 +144,10 @@ class Envois:
             await self.envoyer_de_soi_meme(personne, [{"vocal": texte}], "vocal", [self.conf.nom_agent])
             return "attente"
 
-    async def _retenir_envoi(self, personne: str, genre: str, texte: str) -> None:
-        """Ce que l'agent vient d'envoyer de lui-même, gardé deux jours pour le Contexte (ENVOI_RETENU)."""
+    async def _retenir_envoi(self, personne: str, genre: str, texte: str, groupe: str | None = None, a_suivre: bool = False) -> None:
+        """Ce que l'agent vient d'envoyer de lui-même, gardé deux jours pour le Contexte (ENVOI_RETENU). Les messages d'un
+        `groupe` tiennent une place à part, en plus des ENVOIS_RETENUS autres : le dernier (avec leur nombre) et les
+        A_SUIVRE derniers de ceux qui proposent une action (`a_suivre`)."""
         if self.etats is None or not personne or personne.startswith("api:"):
             return
 
@@ -132,8 +155,18 @@ class Envois:
             maintenant = time.time()
             avant = await asyncio.to_thread(self.etats.lire, personne, "de_soi") or []
             gardes = [e for e in avant if isinstance(e, dict) and maintenant - float(e.get("quand") or 0) < ENVOI_RETENU]
-            gardes.append({"quand": maintenant, "genre": genre, "texte": " ".join(str(texte or "").split())[:300]})
-            await asyncio.to_thread(self.etats.ecrire, personne, "de_soi", gardes[-ENVOIS_RETENUS:])
+            entree = {"quand": maintenant, "genre": genre, "texte": " ".join(str(texte or "").split())[:300]}
+            if groupe:
+                siens = [e for e in gardes if e.get("groupe") == groupe]
+                entree.update(groupe=groupe, n=int((siens[-1] if siens else {}).get("n") or len(siens)) + 1,
+                              **({"a_suivre": True} if a_suivre else {}))
+            gardes.append(entree)
+            if groupe:
+                suivis = [e for e in gardes if e.get("groupe") == groupe and e.get("a_suivre")][-A_SUIVRE:]
+                gardes = [e for e in gardes if e.get("groupe") != groupe or e is entree or any(e is x for x in suivis)]
+            seuls = [e for e in gardes if not e.get("groupe")][-ENVOIS_RETENUS:]
+            gardes = [e for e in gardes if e.get("groupe") or any(e is x for x in seuls)]
+            await asyncio.to_thread(self.etats.ecrire, personne, "de_soi", gardes)
 
         await self._sans_echec(garder())
 
@@ -149,8 +182,13 @@ class Envois:
         from .rappels import date_longue
 
         maintenant = time.time()
-        lignes = [f"{date_longue(float(e['quand']), self.conf.fuseau)}, {GENRES_DE_SOI.get(e.get('genre'), 'un message')} : « {e['texte']} »"
-                  for e in gardes if isinstance(e, dict) and e.get("texte") and maintenant - float(e.get("quand") or 0) < ENVOI_RETENU]
+        gardes = [e for e in gardes if isinstance(e, dict) and e.get("texte") and maintenant - float(e.get("quand") or 0) < ENVOI_RETENU]
+        derniers = {e["groupe"]: id(e) for e in gardes if e.get("groupe")}  # le dernier de chaque groupe porte leur nombre
+        lignes = [f"{date_longue(float(e['quand']), self.conf.fuseau)}, "
+                  + (f"le dernier de {e['n']} messages du même genre : « {e['texte']} »"
+                     if int(e.get("n") or 1) > 1 and derniers.get(e.get("groupe")) == id(e)
+                     else f"{GENRES_DE_SOI.get(e.get('genre'), 'un message')} : « {e['texte']} »")
+                  for e in gardes]
         if not lignes:
             return ""
         return ("Ce que tu as envoyé de toi-même à cette personne ces deux derniers jours, hors de ta conversation : "
@@ -235,17 +273,58 @@ class Envois:
                     await self.exp.texte(personne, texte)
                 # Un mot de passe ne se range jamais dans le fil (relu par la console et par le résumé du fil).
                 self._noter_fil(personne, "envoye", usage, "(mot de passe envoyé)" if m.get("secret") else texte)
-                await self._retenir_envoi(personne, usage, "(mot de passe envoyé)" if m.get("secret") else texte)
+                if m.get("secret"):
+                    await self._retenir_envoi(personne, usage, "(mot de passe envoyé)")
+                else:
+                    # Des messages regroupés en un texte : chacun retenu à part, pour qu'aucun ne se coupe dans le Contexte
+                    # (ceux d'un groupe dans sa place à part, _retenir_envoi).
+                    retenus = m.get("retenir") or [{"texte": m["texte"], "a_suivre": m.get("a_suivre")}]
+                    for r in retenus:
+                        await self._retenir_envoi(personne, usage, self.remplaceur.texte(nettoyer(r["texte"])), m.get("groupe"),
+                                                  bool(r.get("a_suivre")))
+
+    async def _envoyer_groupe(self, personne: str, messages: list[dict], partis: set[int], livres: dict) -> None:
+        """Les messages gardés d'un groupe, paquet par paquet ; au premier paquet en échec, lui et les suivants restent
+        gardés (ceux déjà partis ne repartent pas). Chaque message reste un envoi à part dans le Contexte."""
+        for paquet in _regrouper(messages):
+            envoi = {"texte": "\n".join(m["texte"] for m in paquet), "groupe": paquet[0]["groupe"],
+                     "retenir": [{"texte": m["texte"], "a_suivre": m.get("a_suivre")} for m in paquet]}
+            try:
+                await self._envoyer_messages(personne, [envoi], "differe")
+            except Exception as e:
+                log.error("messages gardés non envoyés (%s) : %s", self.conf.id, _message(e))
+                self.noter_journal("envoi_echec", detail="differe")
+                return
+            partis.update(id(m) for m in paquet)
+            livres["n"] += len(paquet)  # des messages partis, pas des paquets
 
     async def _rappels_differes(self, personne: str, livres: dict | None = None, role: str | None = None) -> None:
         """Les rappels échus hors des 24 heures, sans modèle Meta, et les messages gardés : ils partent maintenant.
         `livres["n"]` : combien sont partis."""
         livres = {"n": 0} if livres is None else livres
         if self.differes is not None:
+            lignes = await asyncio.to_thread(self.differes.a_envoyer, personne)
+            # Les textes d'un même « groupe » (les avis d'accès d'un site, packs/immobilier/acces.py) partent ensemble, en
+            # un message (quelques-uns si le texte dépasse GROUPE_MAX), à la place du premier d'entre eux.
+            groupes: dict[str, list[dict]] = {}
+            for ligne in lignes:
+                for m in ligne["messages"]:
+                    if m.get("groupe") and m.get("texte"):
+                        groupes.setdefault(m["groupe"], []).append(m)
+            traites: set[str] = set()
+            partis: set[int] = set()  # les messages d'un groupe partis dans un paquet (id de leur dict)
             # Chaque ligne gardée se retire une fois envoyée : un conteneur qui tombe en route ne perd rien.
-            for ligne in await asyncio.to_thread(self.differes.a_envoyer, personne):
+            for ligne in lignes:
                 rates = []
                 for m in ligne["messages"]:
+                    groupe = m.get("groupe") if m.get("texte") else None
+                    if groupe:
+                        if groupe not in traites:
+                            traites.add(groupe)
+                            await self._envoyer_groupe(personne, groupes[groupe], partis, livres)
+                        if id(m) not in partis:  # seul ce qui n'est pas parti reste gardé
+                            rates.append(m)
+                        continue
                     try:
                         await self._envoyer_messages(personne, [m], "differe")
                         livres["n"] += 1

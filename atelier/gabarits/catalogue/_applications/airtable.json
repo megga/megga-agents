@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "application": "airtable",
+  "identifiants": {
+    "bases_airtable": { "genre": "signes", "prefixes": ["app"], "alphabet": ["majuscules", "minuscules", "chiffres"], "longueur": [14, 14] },
+    "tables_airtable": { "genre": "nommee", "nom": "table_airtable" }
+  },
+  "cellules": {
+    "outil": "AIRTABLE_CREATE_RECORDS",
+    "chemin": "records.0.fields",
+    "liste": "records",
+    "ligne": "fields",
+    "formes": {
+      "baseId": "bases_airtable",
+      "tableIdOrName": "tables_airtable"
+    },
+    "colonne": "airtable",
+    "lecture": {
+      "outil": "AIRTABLE_LIST_RECORDS",
+      "coupe": "airtable_lignes",
+      "constantes": { "pageSize": 100, "maxRecords": 100, "cellFormat": "json" }
+    }
+  },
+  "coupes": {
+    "airtable_lignes": {
+      "outil": "AIRTABLE_LIST_RECORDS",
+      "chemins": ["records[].createdTime", "records[].fields.*"],
+      "plafond": 100,
+      "exiges": ["records"]
+    }
+  }
+}

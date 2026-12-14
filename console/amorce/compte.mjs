@@ -58,7 +58,7 @@ const contient = (texte) => `%${String(texte).replace(/[\\%_]/g, (c) => `\\${c}`
 
 /**
  * Les lignes que le compte laisse ailleurs, par ses propres lignes ou à l'intérieur d'une valeur : effacées avant celles de
- * LIGNES_DU_COMPTE (usage_agent passe par ses agents, admin_clone_relance par son lien au clone), jamais lues par le rejeu
+ * LIGNES_DU_COMPTE (usage_agent passe par ses agents, admin_clone_relance et clone_accord_cle par son lien au clone), jamais lues par le rejeu
  * pour trouver un compte. `tables` : celles dont l'effacement a besoin (une base d'un export ancien peut ne pas les avoir).
  * Chaque `effacer(tx, utilisateur)` rend le nombre de lignes effacées. Un LIKE ne sert qu'à trier sur le moteur (il ignore
  * la casse sous SQLite, pas sous Postgres) : la décision se prend ici, au caractère près, sur les deux moteurs.
@@ -75,6 +75,13 @@ export const LIGNES_PAR_LE_COMPTE = Object.freeze([
     tables: ["admin_clone_relance", "clone_compte"],
     effacer: async (tx, u) =>
       (await tx.ecrire(`DELETE FROM "admin_clone_relance" WHERE "titulaire" IN (SELECT "titulaire" FROM "clone_compte" WHERE "utilisateur" = ?)`, u)).changements,
+  },
+  {
+    // Une page d'accord de WooCommerce en cours (lib/clone-accord.ts, sous-lot 26.8) : l'empreinte de son état et le
+    // titulaire, que son lien seul relie à lui.
+    tables: ["clone_accord_cle", "clone_compte"],
+    effacer: async (tx, u) =>
+      (await tx.ecrire(`DELETE FROM "clone_accord_cle" WHERE "titulaire" IN (SELECT "titulaire" FROM "clone_compte" WHERE "utilisateur" = ?)`, u)).changements,
   },
   {
     // Les jetons en cours de Better Auth qui le nomment (lu dans Better Auth 1.7.25) : son identifiant pour valeur (un appareil
