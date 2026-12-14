@@ -94,7 +94,8 @@ const VERSIONS: Record<string, number> = { "relancer-impaye": 2, "rediger-post":
 const NOUVEAUX: Record<string, string[]> = {
   "relancer-impaye": ["niveau", "rappel_debut", "rappel_fin"],
   "rediger-post": ["elements", "ton", "langue"],
-  "brouillon-campagne": ["elements", "ton", "langue"],
+  // Et ceux du lot N2 (l'expéditeur et le modèle de MailerLite et de Brevo), facultatifs, sans étape de plus.
+  "brouillon-campagne": ["elements", "ton", "langue", "expediteur", "nom_expediteur", "expediteur_id", "modele"],
   "taches-compte-rendu": [],
 };
 

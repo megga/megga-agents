@@ -26,6 +26,32 @@
       "exiges": ["data"]
     }
   },
+  "identifiants": {
+    "groupes_mailerlite": { "genre": "signes", "debut": ["chiffres_sans_zero"], "alphabet": ["chiffres"], "longueur": [1, 20] },
+    "expediteurs_mailerlite": { "genre": "nommee", "nom": "destinataire_pandadoc" },
+    "noms_expediteur_mailerlite": { "genre": "nommee", "nom": "nom_expediteur_mailerlite" }
+  },
+  "textes_libres": ["name"],
+  "champs_fermes": {
+    "create_campaign_draft": {
+      "from_name": "nom_expediteur",
+      "from": "courriel",
+      "group_ids": "identifiants_chiffres"
+    }
+  },
+  "ecritures_controlees": {
+    "create_campaign_draft": {
+      "name": "ligne",
+      "subject": "ligne"
+    }
+  },
+  "requis": {
+    "create_campaign_draft": ["name", "subject", "from_name", "from"]
+  },
+  "sens": {
+    "name": "The internal campaign name.",
+    "subject": "The email subject line."
+  },
   "cle": {
     "rang": 4,
     "nom": "MailerLite",

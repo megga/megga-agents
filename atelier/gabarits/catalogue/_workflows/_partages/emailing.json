@@ -40,7 +40,11 @@
           "elements": { "type": "string", "description": "Only when the user gave points the campaign must contain: as the user wrote them." },
           "ton": { "type": "string", "description": "Only when the user asked for a tone: in the user's words." },
           "langue": { "type": "string", "description": "Only when the user asked for a language other than their own: its name." },
-          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." },
+          "expediteur": { "type": "string", "format": "email", "description": "Only when the user gave the sender email: as the user wrote it." },
+          "nom_expediteur": { "type": "string", "description": "Only when the user gave the sender name shown to recipients: as the user wrote it." },
+          "expediteur_id": { "type": "string", "description": "Only when the user gave the sender id of the application: as the user wrote it." },
+          "modele": { "type": "string", "description": "Only when the user gave the template id of the application: as the user wrote it." }
         },
         "required": ["audience", "campagne", "sujet"]
       },
@@ -66,7 +70,7 @@
         {
           "type": "mapping",
           "id": "campagne-prepare",
-          "mapConfig": "{\"audience\":{\"initData\":true,\"path\":\"audience\"},\"sujet\":{\"step\":\"entetes\",\"path\":\"objet\"},\"description\":{\"step\":\"entetes\",\"path\":\"apercu\"},\"titre\":{\"step\":\"entetes\",\"path\":\"titre\"}}"
+          "mapConfig": "{\"audience\":{\"initData\":true,\"path\":\"audience\"},\"sujet\":{\"step\":\"entetes\",\"path\":\"objet\"},\"description\":{\"step\":\"entetes\",\"path\":\"apercu\"},\"titre\":{\"step\":\"entetes\",\"path\":\"titre\"},\"expediteur\":{\"initData\":true,\"path\":\"expediteur\"},\"nom_expediteur\":{\"initData\":true,\"path\":\"nom_expediteur\"},\"expediteur_id\":{\"initData\":true,\"path\":\"expediteur_id\"},\"modele\":{\"initData\":true,\"path\":\"modele\"}}"
         },
         { "type": "tool", "id": "creation", "toolId": "geste_emailing__brouillon_campagne" },
         {

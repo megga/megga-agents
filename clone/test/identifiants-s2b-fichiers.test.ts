@@ -43,7 +43,8 @@ describe("les formes des fichiers des applications", () => {
 
   it("chaque expression bâtie est ancrée, bornée, sans drapeau ni quantificateur ouvert", () => {
     const baties = Object.entries(FORMES_IDENTIFIANTS).filter(([, d]) => d.genre !== "nommee");
-    expect(baties.map(([f]) => f).sort()).toEqual(["audiences_mailchimp", "bases_airtable", "depots_github", "formulaires_typeform", "litiges", "proprietaires_github", "uuids"]);
+    // groupes_mailerlite et listes_brevo : le lot N2.
+    expect(baties.map(([f]) => f).sort()).toEqual(["audiences_mailchimp", "bases_airtable", "depots_github", "formulaires_typeform", "groupes_mailerlite", "listes_brevo", "litiges", "proprietaires_github", "uuids"]);
     for (const [f, { re }] of baties) {
       const s = re.source;
       expect(re.flags, f).toBe("");

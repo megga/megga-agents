@@ -509,6 +509,13 @@ function maison(corps) {
     const u = String(dernier.content).match(/EXTRAITURI:([A-Za-z0-9%._~!*'()-]+)/);
     const x = String(dernier.content).match(/EXTRAIT:(.*?)(?:<\/|$)/m);
     contenu = retour ?? (b ? new TextDecoder().decode(Uint8Array.from(atob(b[1]), (c) => c.charCodeAt(0))) : u ? decodeURIComponent(u[1]) : x ? x[1].trim() : "Je ne sais pas.");
+    // Le lot N2 : la consigne des noms (repondre-prospect) demande aussi le nom complet ; l'essai qui ne donne que le prénom et
+    // le nom le reçoit comme un modèle l'écrirait, les deux joints par une espace.
+    if (String(dernier.content).includes("full name (nom_complet)"))
+      try {
+        const o = JSON.parse(contenu);
+        if (o && typeof o.prenom === "string" && typeof o.nom === "string" && !("nom_complet" in o)) contenu = JSON.stringify({ ...o, nom_complet: [o.prenom, o.nom].filter(Boolean).join(" ") });
+      } catch {}
   } else if (sys.includes("You compare drafts written by an assistant with the version its user corrected")) {
     // Les préférences tirées des retouches (lot C5) : « Bien à vous » envoyé dans deux paires au moins devient une préférence ;
     // elle contredit « Cordialement » s'il est parmi les préférences ; une préférence piégée (une adresse) est toujours proposée.
@@ -2076,7 +2083,7 @@ const APPLIS_DEFAUT = {
   numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false, noteLongue: false,
   limite: false, sansRest: false, lienSignature: false, wpSonde: null, sansAccord: false, accordAilleurs: false, canonique: [], geant: false,
   pdBloque: false, pdEchu: false, pdInterdit: false, pdMe: null, pdIllisible: [], pdEtapesPanne: false, pdEtapesLimite: false, pdRecherchePanne: false, pdRechercheForme: false, pdEnsemble: false,
-  n1HorsForme: false, n1Piege: false, n1Erreur: false,
+  n1HorsForme: false, n1Piege: false, n1Erreur: false, n2Echec: false,
 };
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
@@ -2228,6 +2235,24 @@ function lecturesN1(url, methode, corps) {
   }
   return null;
 }
+/**
+ * Le lot N2 du plan 29 : les écritures des workflows (un contact Close, une personne folk, un brouillon MailerLite, une
+ * campagne Brevo), chacune rendue comme l'éditeur la rend d'après sa documentation publique, avec ce qu'elle a reçu.
+ * `n2Echec` : l'éditeur refuse la création (400), une erreur rendue, jamais une panne.
+ */
+function ecrituresN2(url, methode, corps) {
+  const hotes = ["api.close.com", "api.folk.app", "connect.mailerlite.com", "api.brevo.com"];
+  if (methode !== "POST" || !hotes.includes(url.host)) return null;
+  if (applis.n2Echec) return json({ message: "The given data was invalid." }, 400);
+  let recu = {};
+  try {
+    recu = JSON.parse(corps);
+  } catch {}
+  if (url.host === "api.close.com") return json({ ...recu, id: "cont_ESSAI_N2", lead_id: "lead_ESSAI_N2" });
+  if (url.host === "api.folk.app") return json({ data: { ...recu, id: "per_essai-n2" } });
+  if (url.host === "connect.mailerlite.com") return json({ data: { ...recu, id: "990000000000001", status: "draft" } }, 201);
+  return json({ id: 77 }, 201);
+}
 function editeursLot(url, methode, entetes, corps) {
   const e = LOT_CLE[url.host];
   if (applis.panne) return json({ message: "panne" }, 502);
@@ -2251,6 +2276,8 @@ function editeursLot(url, methode, entetes, corps) {
   // Le lot N1 du plan 29 : les lectures des workflows, d'après la forme que chaque paquet lit ou rend (lecturesN1).
   const n1 = lecturesN1(url, methode, corps);
   if (n1) return n1;
+  const n2 = ecrituresN2(url, methode, corps);
+  if (n2) return n2;
   // Une lecture par éditeur.
   if (lu && url.host === "api.brevo.com" && p === "/v3/contacts/lists") return json({ lists: [{ id: 7, name: "LISTE_ESSAI_BREVO", totalSubscribers: 3 }], count: 1 });
   if (lu && url.host === "connect.mailerlite.com" && p === "/api/segments") return json({ data: [{ id: "2002", name: "SEGMENT_ESSAI_MAILERLITE", total: 4 }], meta: { total: 1 } });
