@@ -38,7 +38,7 @@
           "id": "demande-prepare",
           "mapConfig": "{\"requete\":{\"template\":\"${initData.objet}\"},\"de\":{\"initData\":true,\"path\":\"courriel\"}}"
         },
-        { "type": "tool", "id": "demande", "toolId": "clone_chercher_mails" },
+        { "type": "tool", "id": "demande", "toolId": "clone_chercher_mails", "corps": true },
         {
           "type": "calcul",
           "id": "fenetre",
@@ -143,7 +143,7 @@
           "id": "echanges-prepare",
           "mapConfig": "{\"de\":{\"initData\":true,\"path\":\"courriel\"}}"
         },
-        { "type": "tool", "id": "echanges", "toolId": "clone_chercher_mails" },
+        { "type": "tool", "id": "echanges", "toolId": "clone_chercher_mails", "corps": true },
         {
           "type": "mapping",
           "id": "consigne",
