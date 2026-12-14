@@ -139,6 +139,8 @@ describe("les erreurs de connexion", () => {
     expect(creation).toContain("--marge-tel:156px");
     expect(creation).toContain("--bas-tel:64px");
     expect(creation).toMatch(/--lt:112px;--tt:-140px;--dt:26px/);
+    expect(creation).toContain("max-[700px]:pb-(--bas-tel)");
+    expect(creation).toContain("max-[700px]:right-(--dt)");
     const connexion = rendre("connexion");
     expect(connexion).toContain("--marge-tel:93px");
     expect(connexion).toContain("--bas-tel:48px");
