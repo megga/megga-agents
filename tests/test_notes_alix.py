@@ -140,14 +140,16 @@ class FausseGestion:
                 if genre in p:
                     notes = [n for n in notes if any(l["genre"] == genre and l["cible"] == p[genre] for l in n["liens"])]
             return httpx.Response(200, json={"rev": self.seq, "notes": notes, "groupes": self.actifs(), "disposition": "pleine"})
-        if chemin == "/notes/groupes" and r.method == "POST":
-            ids = corps.get("notes") or []
-            if not 1 <= len(ids) <= 100 or "id" in corps:
-                return httpx.Response(400 if "id" not in corps else 409, json={"erreur": "Requête illisible."})
+        if chemin == "/notes/groupes" and r.method == "POST":  # dans l'ordre de gestion/notes.mjs
+            ids = list(dict.fromkeys(corps.get("notes") or []))
+            if not 1 <= len(ids) <= 100:
+                return httpx.Response(400, json={"erreur": "Requête illisible."})
+            if "id" in corps and not (corps["id"] in self.groupes and self.groupes[corps["id"]]["defait_le"]):
+                return httpx.Response(409, json={"erreur": "Le groupe n'est pas défait."})
             if any(i not in self.notes for i in ids):
                 return httpx.Response(404, json={"erreur": "Note introuvable."})
             if any(self.notes[i]["supprimee_le"] for i in ids):
-                return httpx.Response(409, json={"erreur": "Une note est à la corbeille."})
+                return httpx.Response(409, json={"erreur": "La note est à la corbeille."})
             gid = self.grouper(corps.get("nom") or "", ids)
             return httpx.Response(201, json={"groupe": self.groupes[gid], "notes": [self.notes[i] for i in ids]})
         if chemin == "/notes" and r.method == "POST":
@@ -170,12 +172,14 @@ class FausseGestion:
         n = self.notes[id]
         if not suite and r.method == "GET":
             return httpx.Response(200, json={"note": n})
-        if suite == "/groupe" and r.method == "PUT":
-            g = corps.get("groupe")
+        if suite == "/groupe" and r.method == "PUT":  # dans l'ordre de gestion/notes.mjs : la corbeille avant le groupe
+            if "groupe" not in corps or not (corps["groupe"] is None or re.fullmatch(r"g[0-9a-f]{12}", str(corps["groupe"]))):
+                return httpx.Response(400, json={"erreur": "Requête illisible."})
+            g = corps["groupe"]
+            if n["supprimee_le"]:
+                return httpx.Response(409, json={"erreur": "La note a changé entre-temps.", "note": n})
             if g is not None and (g not in self.groupes or self.groupes[g]["defait_le"]):
                 return httpx.Response(404, json={"erreur": "Groupe introuvable."})
-            if n["supprimee_le"]:
-                return httpx.Response(409, json={"erreur": "La note est à la corbeille.", "note": n})
             quitte = n["groupe"]
             n["groupe"] = g
             self.avancer(id)
@@ -818,10 +822,11 @@ def test_lire_notes_dit_le_groupe_de_chaque_note_et_ses_groupes(decor):
     decor.gestion.grouper("Affaires", [N1], gid=G1)
     decor.gestion.grouper("", [N3], gid=G2)
     sortie = run(decor.o["lire_notes"](contexte()))
-    assert f"- {N1}, 14.12.2026 à 10:05 : « Le notaire veut l'acte avant le 20. » ; groupe « Affaires » ; liée à « Villa de Conches »" in sortie
+    assert (f"- {N1}, 14.12.2026 à 10:05 : « Le notaire veut l'acte avant le 20. » ; groupe « Affaires » ({G1}) ; "
+            "liée à « Villa de Conches »") in sortie
     assert [l for l in sortie.splitlines() if l.startswith(f"- {N2}")][0].count("groupe") == 0
-    assert "groupe « Sans titre »" in sortie
-    assert sortie.splitlines()[-1] == "Ses groupes : « Affaires » (1 note(s)), « Sans titre » (1 note(s))."
+    assert f"groupe « Sans titre » ({G2})" in sortie
+    assert sortie.splitlines()[-1] == f"Ses groupes : « Affaires » ({G1}, 1 note(s)), « Sans titre » ({G2}, 1 note(s))."
     assert "·" not in sortie and "[" not in sortie
     # Filtrée, la liste ne redit pas les groupes.
     assert "Ses groupes" not in run(decor.o["lire_notes"](contexte(), bien="villa-conches"))
@@ -848,7 +853,8 @@ def test_un_nom_de_groupe_ambigu_ou_inconnu_fait_demander(decor):
     assert G1 in str(e.value) and G2 in str(e.value) and "Le notaire veut" in str(e.value) and "Demande au courtier lequel" in str(e.value)
     with pytest.raises(ValueError, match="aucun groupe ne s'appelle « Conches »") as e:
         run(decor.o["lire_notes"](contexte(), groupe="Conches"))
-    assert "s'il faut le créer" in str(e.value)
+    # Lire n'est pas créer : le groupe n'existe pas, et voici ceux qui existent.
+    assert "créer" not in str(e.value) and f"(ses groupes : « Affaires » ({G1}), « affaires » ({G2}))" in str(e.value)
     with pytest.raises(ValueError, match="aucun groupe g0000000000ff"):
         run(decor.o["lire_notes"](contexte(), groupe="g0000000000ff"))
 
@@ -867,7 +873,7 @@ def test_ranger_note_d_un_groupe_a_l_autre_puis_dehors(decor):
     decor.gestion.grouper("Conches", [N2], gid=G2)
     sortie = run(decor.o["ranger_note"](N1, G2, contexte()))
     assert "rangée dans le groupe « Conches », sortie du groupe « Affaires »." in sortie
-    assert "Le groupe « Affaires » n'a plus de note : la gestion ne le montre plus." in sortie
+    assert "Le groupe « Affaires » n'a plus de note hors de la corbeille : la gestion ne le montre plus." in sortie
     assert decor.gestion.groupes[G1]["defait_le"]
     sortie = run(decor.o["ranger_note"](N1, "", contexte()))
     assert decor.gestion.appels[-1][:3] == ("PUT", f"/notes/{N1}/groupe", {"groupe": None})
@@ -896,7 +902,7 @@ def test_ranger_note_dans_un_groupe_inconnu_ou_ambigu_n_ecrit_rien(decor):
 def test_ranger_une_note_a_la_corbeille_ou_dans_un_groupe_disparu(decor):
     decor.gestion.grouper("Affaires", [N1], gid=G1)
     decor.gestion.notes[N2]["supprimee_le"] = "2026-12-14T11:00:00.000Z"
-    with pytest.raises(ValueError, match="corbeille.*Rien n'est écrit"):
+    with pytest.raises(ValueError, match="La note a changé entre-temps. Rien n'est écrit"):
         run(decor.o["ranger_note"](N2, "Affaires", contexte()))
     decor.gestion.force[("PUT", f"/notes/{N3}/groupe")] = (404, "Groupe introuvable.")  # défait dans la gestion entre-temps
     with pytest.raises(ValueError, match="cette note ou ce groupe n'existe plus"):
@@ -943,7 +949,7 @@ def test_creer_groupe_rejoue_ne_cree_pas_un_second_groupe(decor):
 
 def test_creer_groupe_avec_une_note_a_la_corbeille_n_ecrit_rien(decor):
     decor.gestion.notes[N2]["supprimee_le"] = "2026-12-14T11:00:00.000Z"
-    with pytest.raises(ValueError, match="Une note est à la corbeille.*Rien n'est écrit"):
+    with pytest.raises(ValueError, match="La note est à la corbeille. Rien n'est écrit"):
         run(decor.o["creer_groupe"]("Affaires", [N1, N2], contexte()))
     assert decor.gestion.groupes == {} and decor.gestion.notes[N1]["groupe"] is None
     decor.gestion.force[("POST", "/notes/groupes")] = (0, "")
@@ -958,3 +964,53 @@ def test_les_consignes_des_groupes():
         assert mot in CONSIGNES, mot
     assert "·" not in CONSIGNES and "[" not in CONSIGNES and "]" not in CONSIGNES
     assert "Renommer un groupe" in CONSIGNES and "tu ne le fais jamais" in CONSIGNES
+
+
+def test_un_groupe_dont_les_notes_sont_a_la_corbeille_est_cache_comme_a_l_ecran(decor):
+    decor.gestion.grouper("Affaires", [N1], gid=G1)
+    decor.gestion.grouper("Conches", [N2], gid=G2)
+    decor.gestion.notes[N1]["supprimee_le"] = "2026-12-14T11:00:00.000Z"  # G1 reste actif dans la gestion
+    assert not decor.gestion.groupes[G1]["defait_le"]
+    sortie = run(decor.o["lire_notes"](contexte()))
+    assert sortie.splitlines()[-1] == f"Ses groupes : « Conches » ({G2}, 1 note(s))."
+    with pytest.raises(ValueError, match="aucun groupe ne s'appelle « Affaires »"):
+        run(decor.o["lire_notes"](contexte(), groupe="Affaires"))
+    with pytest.raises(ValueError, match="aucun groupe ne s'appelle « Affaires ».*s'il faut le créer"):
+        run(decor.o["ranger_note"](N3, "Affaires", contexte()))
+    # Avec un bien en plus, les groupes se lisent sur toute la liste, et G2 se trouve toujours.
+    assert N2 in run(decor.o["lire_notes"](contexte(), groupe="conches", bien="villa-conches"))
+    # La corbeille nomme encore le groupe de sa note.
+    assert f"groupe « Affaires » ({G1})" in run(decor.o["lire_notes"](contexte(), corbeille=True))
+    # Créer un groupe de ce nom en fait un neuf, au lieu de le refuser.
+    sortie = run(decor.o["creer_groupe"]("Affaires", [N3], contexte()))
+    assert sortie.startswith("Groupe « Affaires » créé") and decor.gestion.notes[N3]["groupe"] not in (G1, None)
+    # Sortir la dernière note visible : le message reste juste, le groupe a encore une note à la corbeille.
+    decor.gestion.ajouter("n0000000000a9", "Une autre note.", [])
+    run(decor.o["ranger_note"]("n0000000000a9", "Conches", contexte()))
+    decor.gestion.notes["n0000000000a9"]["supprimee_le"] = "2026-12-14T11:00:00.000Z"
+    sortie = run(decor.o["ranger_note"](N2, "", contexte()))
+    assert "n'a plus de note hors de la corbeille : la gestion ne le montre plus." in sortie and not decor.gestion.groupes[G2]["defait_le"]
+
+
+def test_le_refus_409_d_un_groupe_est_neutre(decor):
+    decor.gestion.grouper("Affaires", [N1], gid=G1)
+    decor.gestion.force[("PUT", f"/notes/{N2}/groupe")] = (409, "La note a changé entre-temps.")  # un groupe défait en route
+    with pytest.raises(ValueError) as e:
+        run(decor.o["ranger_note"](N2, "Affaires", contexte()))
+    assert str(e.value) == ("la gestion refuse : La note a changé entre-temps. Rien n'est écrit. Relis avec lire_notes avant de "
+                            "refaire ; si la note est à la corbeille, restaurer_note la remet, si le courtier le veut")
+    decor.gestion.force[("PUT", f"/notes/{N2}/groupe")] = (409, "Conflit")
+    with pytest.raises(ValueError, match="la gestion refuse : Conflit. Rien"):
+        run(decor.o["ranger_note"](N2, "Affaires", contexte()))
+
+
+def test_les_guillemets_autour_d_un_nom_de_groupe_ne_comptent_pas(decor):
+    decor.gestion.grouper("Affaires", [N1], gid=G1)
+    assert N1 in run(decor.o["lire_notes"](contexte(), groupe="« Affaires »"))
+    assert "rangée dans le groupe « Affaires »" in run(decor.o["ranger_note"](N2, '"affaires"', contexte()))
+    run(decor.o["creer_groupe"]("« Succession »", [N3], contexte()))
+    assert [a[2]["nom"] for a in decor.gestion.appels if a[:2] == ("POST", "/notes/groupes")] == ["Succession"]
+    with pytest.raises(ValueError, match="un groupe s'appelle déjà « Affaires »"):
+        run(decor.o["creer_groupe"]("'Affaires'", [N3], contexte()))
+    with pytest.raises(ValueError, match="le nom du groupe manque"):
+        run(decor.o["creer_groupe"]("« »", [N3], contexte()))
