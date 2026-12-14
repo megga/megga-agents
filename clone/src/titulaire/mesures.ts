@@ -58,11 +58,11 @@ export function mesurerWorkflow(
 export function mesurerGeste(m: Magasin, x: { geste: string; application: string; version: number; issue: IssueGeste; motif?: string; duree_ms: number }, maintenant = Date.now()): void {
   try {
     const duree_ms = entier(x.duree_ms);
-    console.log(JSON.stringify({ instance: "geste", geste: x.geste, application: x.application, version: x.version, issue: x.issue, duree_ms }));
     if (!identifiantMesure(x.geste) || !identifiantMesure(x.application) || !Number.isSafeInteger(x.version) || x.version < 0) {
       m.compter("mesures_refusees");
       return;
     }
+    console.log(JSON.stringify({ instance: "geste", geste: x.geste, application: x.application, version: x.version, issue: x.issue, duree_ms }));
     m.sql(AJOUT_GESTE, jourDe(maintenant), x.geste, x.application, x.version, x.issue, motifWorkflow(x.motif), duree_ms);
     assurerNuit(m);
   } catch {
@@ -219,11 +219,16 @@ export function apresRestauration(m: Magasin, maintenant = Date.now()): void {
   m.poser(POUSSEES, Math.max(Number(m.reglage(POUSSEES) ?? -1), jourDe(maintenant) - JOUR_MS));
 }
 
-/** Pour l'export du titulaire : ses mesures, telles quelles (des identifiants du catalogue et des nombres). */
+/**
+ * Pour l'export du titulaire : ses mesures (des identifiants du catalogue et des nombres), sans le coût, une donnée de MEGGA
+ * (l'export des tâches ne rend que les crédits, lectures.ts).
+ */
 export function exporter(m: Magasin) {
   const jour = (t: number) => new Date(t).toISOString().slice(0, 10);
   return {
-    workflows: m.sql<LigneW>("SELECT * FROM mesures_workflows ORDER BY jour, workflow, specialiste, lanceur, issue, motif").map((x) => ({ ...x, jour: jour(x.jour) })),
+    workflows: m
+      .sql<Omit<LigneW, "cout">>("SELECT jour, workflow, specialiste, lanceur, issue, motif, n, credits, duree_ms FROM mesures_workflows ORDER BY jour, workflow, specialiste, lanceur, issue, motif")
+      .map((x) => ({ ...x, jour: jour(x.jour) })),
     gestes: m.sql<LigneG>("SELECT * FROM mesures_gestes ORDER BY jour, geste, application, version, issue, motif").map((x) => ({ ...x, jour: jour(x.jour) })),
   };
 }

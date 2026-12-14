@@ -11,7 +11,8 @@ import { PARTAGES, WORKFLOWS } from "../commun/workflows";
 import { issueRelais, journalAppel } from "../relais/src/journal";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as mesures from "../src/titulaire/mesures";
-import { issueDAppel, RefusTiers, ReponseRefusee, TablesChangees } from "../src/titulaire/tiers";
+import { issueDAppel, marquerAppel, RefusTiers, ReponseRefusee, TablesChangees } from "../src/titulaire/tiers";
+import { MESSAGES_REFUS } from "../commun/mesures";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
@@ -106,6 +107,10 @@ describe("les mesures d'un workflow et de ses gestes", () => {
     expect(e.statut).toBe(200);
     expect(e.corps.mesures.gestes).toHaveLength(2);
     expect(e.corps.mesures.workflows).toEqual([expect.objectContaining({ workflow: ID, issue: "abandonnee", motif: "arret", jour: new Date().toISOString().slice(0, 10) })]);
+    // Sans le coût, une donnée de MEGGA : les crédits seulement, comme l'export des tâches.
+    expect(e.corps.mesures.workflows[0]).not.toHaveProperty("cout");
+    expect(e.corps.mesures.workflows[0]).toHaveProperty("credits");
+    expect(JSON.stringify(e.corps.mesures)).not.toContain('"cout"');
   });
 
   it("une mesure en panne ne casse rien : comptée, jamais relancée ; un identifiant hors de la forme n'est pas écrit", async () => {
@@ -169,5 +174,19 @@ describe("les issues fermées", () => {
     ]);
     expect(brut.join("\n")).not.toMatch(/Julie|invalid audience/);
     expect(issueRelais(new Error("demande invalide"))).toBe("refus");
+  });
+
+  it("un même message d'erreur d'un appel parti est classé pareil par l'instance et par le relais", () => {
+    // La table changée : le message de commun/empreinte.ts, que commun/mesures.ts recopie.
+    expect(issueRelais(new Error(TABLES_CHANGEES))).toBe("gestes_changes");
+    const messages = [
+      ...MESSAGES_REFUS, "serveur d'outils : accès interdit", "application : connexion refusée", "application inconnue", "outil tiers inconnu",
+      "adresse du serveur invalide", "serveur d'outils : redirection refusée", "incertain : le serveur d'outils n'a pas répondu",
+      "réponse du serveur trop grande", "application : service indisponible (503)", "serveur d'outils injoignable", TABLES_CHANGEES,
+    ];
+    for (const m of messages) expect(issueDAppel(marquerAppel(new Error(m))), m).toBe(issueRelais(new Error(m)));
+    for (const m of ["serveur d'outils : accès interdit", "application : connexion refusée", "application inconnue", "outil tiers inconnu", "adresse du serveur invalide", "serveur d'outils : redirection refusée"])
+      expect(issueRelais(new Error(m)), m).toBe("refus");
+    expect(issueRelais(new Error("serveur d'outils injoignable"))).toBe("erreur_application");
   });
 });

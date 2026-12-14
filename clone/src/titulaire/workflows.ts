@@ -2460,9 +2460,10 @@ export async function gestesChanges(m: Magasin, tache: string): Promise<boolean>
  * mails envoyés seuls et encore dans leur fenêtre partent (`envois` faux), comme à la reprise, qui attend leur départ avant
  * d'échouer : un mail du clone ne dépend d'aucun geste.
  */
-export async function echouerGestesChanges(m: Magasin, tache: string, motif: "gestes_changes" | "specialite_changee" = "gestes_changes"): Promise<void> {
+export async function echouerGestesChanges(m: Magasin, tache: string, motif: "gestes_changes" | "specialite_changee" | "droits" = "gestes_changes"): Promise<void> {
   if (!m.compte("SELECT COUNT(*) AS n FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", tache)) return;
-  const x = new Echec(motif === "gestes_changes" ? "gestes changés depuis le lancement" : "spécialité de l'agent changée depuis le lancement", motif);
+  const message = { gestes_changes: "gestes changés depuis le lancement", specialite_changee: "spécialité de l'agent changée depuis le lancement", droits: "hors des droits de l'agent" }[motif];
+  const x = new Echec(message, motif);
   m.compter("workflows_echecs");
   m.compter(`workflows_echecs_${x.motif}`);
   journalEchec(x);
@@ -2497,14 +2498,26 @@ export function gesteDeLaProposition(m: Magasin, tache: string, outil: string): 
 }
 
 /**
- * Le « oui » d'une proposition de ce workflow (instance.trancherUn), comme gestesChanges (plan 29, lot S9, droitsActuels) :
- * l'agent qui l'a lancé n'a-t-il plus une spécialité à qui ce workflow est offert ? Non pour une tâche qui n'est pas un workflow
- * ouvert, pour un workflow lancé par le titulaire ou par le clone, et pour un état vide. Un état illisible lève son erreur.
+ * Le « oui » d'une proposition de ce workflow (instance.trancherUn), comme gestesChanges (plan 29, lot S9) : les droits du
+ * lancement recoupés avec ceux que l'agent a encore, comme droitsActuels, pour l'outil de la proposition. « droits » : l'agent
+ * supprimé, passé en spécialité libre ou son spécialiste sorti du catalogue (droitsDeLAgent vide), ou l'outil, ou l'application
+ * de l'outil tiers, plus dans les droits gardés et actuels ; « specialite_changee » : une autre spécialité du catalogue, à qui
+ * ce workflow n'est plus offert. null pour une tâche qui n'est pas un workflow ouvert, pour un workflow lancé sans droits gardés
+ * (par le titulaire ou par le clone), et quand tout est en règle. Un état illisible lève son erreur.
  */
-export async function specialiteChangeeAuOui(m: Magasin, tache: string): Promise<boolean> {
+export async function droitsAuOui(m: Magasin, tache: string, outil: string): Promise<"droits" | "specialite_changee" | null> {
   const l = m.sql<{ etat_c: string }>("SELECT etat_c FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", tache)[0];
-  if (!l?.etat_c) return false;
-  return specialiteChangee(m, tache, (JSON.parse(await m.d(l.etat_c, ctx(tache))) as Etat).droits);
+  if (!l?.etat_c) return null;
+  const gardes = (JSON.parse(await m.d(l.etat_c, ctx(tache))) as Etat).droits;
+  if (!gardes) return null;
+  const actuels = await droitsDeLAgent(m, agentDe(m, tache));
+  if (!actuels) return "droits";
+  if (await specialiteChangee(m, tache, gardes)) return "specialite_changee";
+  if (estTiers(outil)) {
+    const applications = gardes.applications.filter((a) => actuels.applications.includes(a));
+    return servicePermis(outil.slice(2, outil.indexOf("__")), applications) ? null : "droits";
+  }
+  return gardes.outils.includes(outil) && actuels.outils.includes(outil) ? null : "droits";
 }
 
 /**

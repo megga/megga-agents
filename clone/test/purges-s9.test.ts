@@ -62,6 +62,8 @@ describe("les purges de nuit", () => {
     const epPartage = await episode(titulaire, VIEUX, "valide");
     const partieDuPartage = await sortie(titulaire, epPartage, "annule", VIEUX);
     await sortie(titulaire, epPartage, "en_attente", VIEUX);
+    // Les identifiants croissent avec le temps : la vieille incertaine avant la récente.
+    const incertaine = await sortie(titulaire, null, "incertain", VIEUX);
     await sortie(titulaire, null, "echec", RECENT);
     // Les propositions : une close de 91 jours, une close dont l'échéance est récente, une qu'un workflow attend, une en attente.
     const close = await proposition(titulaire, "t-libre", "valide", MAINTENANT - 91 * JOUR_MS);
@@ -69,6 +71,10 @@ describe("les purges de nuit", () => {
     const attendue = await proposition(titulaire, "wf-attend", "valide", MAINTENANT - 200 * JOUR_MS);
     await workflowOuvert(titulaire, "wf-attend", attendue);
     await proposition(titulaire, "t-autre", "en_attente", MAINTENANT - 200 * JOUR_MS);
+    // Une close d'une tâche fille, dont la tâche de départ a une reprise qui attend : tenue.
+    await lignes(titulaire, "INSERT INTO taches (id, origine, gamme, etat, cree_le, trace, parent) VALUES ('t-fille', 'delegation', 'standard', 'finie', ?, 't-racine', 't-racine')", VIEUX);
+    await lignes(titulaire, "INSERT INTO reprises (tache, attend_c, etat_c, etat, cree_le, expire_le) VALUES ('t-racine', '', '', 'attend', ?, ?)", VIEUX, MAINTENANT + JOUR_MS);
+    const tenueParSaRacine = await proposition(titulaire, "t-fille", "valide", MAINTENANT - 200 * JOUR_MS);
     // Une close d'une tâche dont une autre proposition attend encore : tenue.
     const tenueParSaTache = await proposition(titulaire, "t-autre", "refuse", MAINTENANT - 200 * JOUR_MS);
     // Les mesures : une vieille poussée, une vieille pas encore poussée, une récente.
@@ -80,7 +86,7 @@ describe("les purges de nuit", () => {
     const avant = await score(titulaire);
     const n = await purger(titulaire);
     expect(await score(titulaire)).toEqual(avant);
-    expect(n).toMatchObject({ mesures_gestes: 1, mesures_workflows: 1, a_valider: 1, sorties: 2, episodes_des_sorties: 1, episodes: 2 });
+    expect(n).toMatchObject({ mesures_gestes: 1, mesures_workflows: 1, a_valider: 1, sorties: 3, episodes_des_sorties: 1, episodes: 2 });
 
     const episodes = (await lignes(titulaire, "SELECT id FROM episodes ORDER BY id")).map((x) => x.id);
     expect(episodes).not.toContain(vieuxValide);
@@ -90,13 +96,15 @@ describe("les purges de nuit", () => {
     const sorties = (await lignes(titulaire, "SELECT id, etat FROM sorties ORDER BY id")).map((x) => x.id);
     expect(sorties).not.toContain(partie);
     expect(sorties).not.toContain(partieDuPartage);
+    expect(sorties).not.toContain(incertaine);
     expect(await nombre(titulaire, "sorties", "etat = 'en_attente'")).toBe(1);
     expect(await nombre(titulaire, "sorties", "etat = 'echec'")).toBe(1);
     const props = (await lignes(titulaire, "SELECT id FROM a_valider")).map((x) => x.id);
     expect(props).not.toContain(close);
     expect(props).toContain(attendue);
     expect(props).toContain(tenueParSaTache);
-    expect(props).toHaveLength(4);
+    expect(props).toContain(tenueParSaRacine);
+    expect(props).toHaveLength(5);
     expect(await lignes(titulaire, "SELECT jour FROM mesures_gestes")).toEqual([{ jour: jourDe(RECENT) }]);
     expect(await lignes(titulaire, "SELECT jour FROM mesures_workflows")).toEqual([{ jour: ancien + JOUR_MS }]);
     // Une seconde nuit n'efface plus rien.

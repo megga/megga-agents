@@ -1,7 +1,9 @@
 // Le lot S9 du plan 29, droitsActuels (choix de Julien du 14.12.2026) : un workflow lancé par un agent du catalogue, en pause,
 // dont l'agent change de spécialité pour une autre à qui ce workflow n'est plus offert. À la reprise comme au « oui » d'une de
 // ses propositions : échec, motif specialite_changee, rien ne part, ses propositions closes comme pour des gestes changés. Le
-// même changement vers une spécialité qui offre encore le workflow, ou un simple changement de prénom, ne l'arrête pas.
+// même changement vers une spécialité qui offre encore le workflow, ou un simple changement de prénom, ne l'arrête pas. Au
+// « oui », l'agent passé en spécialité libre ou l'outil de la proposition retiré de sa liste : échec, motif droits. Un workflow
+// lancé par le titulaire, sans droits gardés, n'est jamais recoupé.
 
 import { beforeEach, describe, expect, it } from "vitest";
 import { verifier, WORKFLOWS } from "../commun/workflows";
@@ -47,8 +49,11 @@ async function injecte<T>(f: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Paul, comptable avec les outils du workflow, le lance depuis sa demande ; le workflow attend le « oui » sur le rappel. */
-async function lanceParPaul(courriel: string) {
+/**
+ * Paul, comptable avec les outils du workflow, le lance depuis sa demande (ou depuis l'une de ses routines) ; le workflow attend
+ * le « oui » sur le rappel.
+ */
+async function lanceParPaul(courriel: string, routine = false) {
   const { jeton, titulaire } = await inscrire(courriel);
   await appel("/autonomie", jeton, { domaine: "mails", genre: "envoyer", niveau: "agir" }, "PUT");
   await dans(titulaire, async (m) => {
@@ -57,6 +62,7 @@ async function lanceParPaul(courriel: string) {
   expect((await appel("/agents", jeton, { prenom: "Paul", specialite: { catalogue: COMPTABLE }, outils: ["chercher_mails", "envoyer_mail", "creer_evenement"] })).statut).toBe(201);
   const appelLancer = { type: "outil" as const, id: "x", nom: "lancer_workflow", entree: { workflow: ESSAI, entree: { ...ENTREE, courriel } } };
   const mere = { origine: "titulaire" as const, gamme: "standard" as const, cout: 0, systeme: "", outils: [], nouveaux: [], id: crypto.randomUUID(), agent: 2 };
+  if (routine) await lignes(titulaire, "INSERT INTO routines_taches (routine, tache) VALUES (1, ?)", mere.id);
   const r = await dans(titulaire, async (m) => (await agents.tacheDe(vrai(m), 2, "Bonjour.")).workflow!.executer(appelLancer, mere, { aLu: false, aLuTiers: false }));
   expect(JSON.parse(r.contenu)).toMatchObject({ status: "started" });
   const [w] = await lignes(titulaire, "SELECT id FROM workflows");
@@ -111,5 +117,50 @@ describe("la spécialité de l'agent changée pendant la pause d'un workflow (dr
       expect(await envoyes(titulaire)).toBe(1);
       expect(await compteur(titulaire, "workflows_echecs_specialite_changee")).toBe(0);
       expect(await lignes(titulaire, "SELECT lanceur, issue, motif FROM mesures_workflows")).toEqual([{ lanceur: "agent", issue: "finie", motif: "" }]);
+    }));
+
+  it("lancé par une routine de l'agent : la spécialité changée au « oui » l'arrête de même, mesuré comme lancé par une routine", () =>
+    injecte(async () => {
+      const { jeton, titulaire, id, rappel } = await lanceParPaul("s9-specialite-routine@exemple.fr", true);
+      await changerSpecialite(jeton, AUTRE);
+      expect((await oui(jeton, rappel)).corps).toEqual({ erreur: "proposition déjà expirée" });
+      expect(await etatDe(titulaire, id)).toBe("echec");
+      expect(await lignes(titulaire, "SELECT lanceur, issue, motif FROM mesures_workflows")).toEqual([{ lanceur: "routine", issue: "echec", motif: "specialite_changee" }]);
+    }));
+
+  it("l'agent passé en spécialité libre au « oui » : échec droits, rien ne part", () =>
+    injecte(async () => {
+      const { jeton, titulaire, id, rappel } = await lanceParPaul("s9-specialite-libre@exemple.fr");
+      expect((await appel("/agents/2", jeton, { specialite: { libre: "Tenir la caisse" } }, "PUT")).statut).toBe(200);
+      expect((await oui(jeton, rappel)).corps).toEqual({ erreur: "proposition déjà expirée" });
+      expect(await propositions(titulaire, id)).toEqual([{ id: rappel, outil: "creer_evenement", etat: "expire" }]);
+      expect(await etatDe(titulaire, id)).toBe("echec");
+      expect(await evenements(titulaire)).toBe(0);
+      expect(await compteur(titulaire, "workflows_echecs_droits")).toBe(1);
+      expect(await compteur(titulaire, "workflows_echecs_specialite_changee")).toBe(0);
+    }));
+
+  it("l'outil de la proposition retiré de la liste de l'agent au « oui » : échec droits, rien ne part", () =>
+    injecte(async () => {
+      const { jeton, titulaire, id, rappel } = await lanceParPaul("s9-specialite-outil@exemple.fr");
+      expect((await appel("/agents/2", jeton, { outils: ["chercher_mails", "envoyer_mail"] }, "PUT")).statut).toBe(200);
+      expect((await oui(jeton, rappel)).corps).toEqual({ erreur: "proposition déjà expirée" });
+      expect(await etatDe(titulaire, id)).toBe("echec");
+      expect(await evenements(titulaire)).toBe(0);
+      expect(await lignes(titulaire, "SELECT issue, motif FROM mesures_workflows")).toEqual([{ issue: "echec", motif: "droits" }]);
+    }));
+
+  it("lancé par le titulaire (le clone, sans droits gardés) : un agent changé ne l'arrête pas, le « oui » passe", () =>
+    injecte(async () => {
+      const { jeton, titulaire } = await inscrire("s9-specialite-clone@exemple.fr");
+      expect((await appel("/agents", jeton, { prenom: "Paul", specialite: { catalogue: COMPTABLE }, outils: ["creer_evenement"] })).statut).toBe(201);
+      const w = (await dans(titulaire, async (m) => workflows.lancer(vrai(m), ESSAI, { ...ENTREE, courriel: "s9-specialite-clone@exemple.fr" }, { parLeTitulaire: true }))) as Json;
+      expect(w.etat).toBe("en_pause");
+      await changerSpecialite(jeton, AUTRE);
+      expect(await dans(titulaire, async (m) => workflows.droitsAuOui(vrai(m), w.id, "creer_evenement"))).toBeNull();
+      const [rappel] = await propositions(titulaire, w.id);
+      expect((await oui(jeton, rappel.id)).statut).toBe(200);
+      expect(await compteur(titulaire, "workflows_echecs_specialite_changee")).toBe(0);
+      expect(await compteur(titulaire, "workflows_echecs_droits")).toBe(0);
     }));
 });

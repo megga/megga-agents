@@ -14,13 +14,17 @@ export const GARDE = { mesures: 400 * JOUR, sorties: 400 * JOUR, episodes: 400 *
 /** Les comptes du score d'apprentissage des épisodes effacés (apprentissage.ts, acquis), pour que le score ne bouge pas. */
 export const SCORE_PURGE = { validations: "apprentissage_validations_purgees", sansRetouche: "apprentissage_sans_retouche_purgees" } as const;
 
-const SORTIES_CLOSES = "('parti', 'annule', 'echec')";
+const SORTIES_CLOSES = "('parti', 'annule', 'echec', 'incertain')";
 
-/** La tâche `t` d'une ligne n'est tenue par rien d'ouvert : ni workflow, ni reprise, ni proposition qui attend. */
-const tacheLibre = (t: string) => `(${t} IS NULL OR (
-  NOT EXISTS (SELECT 1 FROM workflows w WHERE w.id = ${t} AND w.etat IN ('en_cours', 'en_pause', 'prete'))
-  AND NOT EXISTS (SELECT 1 FROM reprises r WHERE r.tache = ${t} AND r.etat IN ('attend', 'prete', 'en_cours'))
-  AND NOT EXISTS (SELECT 1 FROM a_valider a WHERE a.tache = ${t} AND a.etat = 'en_attente')))`;
+/**
+ * La tâche `t` d'une ligne n'est tenue par rien d'ouvert, ni elle ni sa tâche de départ (taches.trace, arret.racineDe : la
+ * demande qui a confié une tâche fille) : ni workflow, ni reprise, ni proposition qui attend.
+ */
+const tacheLibre = (t: string) => `(${t} IS NULL OR NOT EXISTS (
+  SELECT 1 FROM (SELECT ${t} AS x UNION SELECT trace FROM taches WHERE id = ${t} AND trace IS NOT NULL) l
+  WHERE EXISTS (SELECT 1 FROM workflows w WHERE w.id = l.x AND w.etat IN ('en_cours', 'en_pause', 'prete'))
+  OR EXISTS (SELECT 1 FROM reprises r WHERE r.tache = l.x AND r.etat IN ('attend', 'prete', 'en_cours'))
+  OR EXISTS (SELECT 1 FROM a_valider a WHERE a.tache = l.x AND a.etat = 'en_attente')))`;
 
 /** La borne d'une table : l'id de sa première ligne d'après `avant` ; sans elle, toutes les lignes sont plus anciennes. */
 const borne = (m: Magasin, table: string, colonne: string, avant: number): number =>

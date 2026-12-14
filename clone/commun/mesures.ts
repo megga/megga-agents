@@ -39,6 +39,38 @@ export function versionMesure(v: unknown): number {
   return Number.isSafeInteger(n) ? n : 0;
 }
 
+/**
+ * Les messages d'erreur d'un appel d'outil tiers qui sont un refus avant l'application (une demande hors de sa forme, une
+ * connexion à refaire ou refusée, un accès que le compte n'a pas, une application ou un outil inconnus, une adresse refusée) :
+ * ceux que le relais lève (relais/src) et celui de l'instance pour un serveur à rebrancher. Une seule liste, lue par les deux
+ * journaux (issueDuMessage), pour qu'un même appel y soit classé pareil.
+ */
+export const MESSAGES_REFUS: readonly string[] = [
+  "demande invalide", "serveur d'outils : à rebrancher", "serveur d'outils : connexion refusée", "serveur d'outils : accès refusé",
+  "serveur d'outils : accès interdit", "serveur d'outils : redirection refusée", "adresse du serveur invalide", "application inconnue",
+  "outil tiers inconnu", "service inconnu", "application : fermée", "application : connexion à refaire", "application : connexion refusée",
+  "application : connexion non prise en charge", "application : accès refusé", "application : compte étranger", "application : compte introuvable",
+  "adresse adoptée refusée",
+];
+/** Les messages d'une réponse reçue qui n'a pas la forme attendue : jamais lue. */
+export const MESSAGES_HORS_FORME: readonly string[] = [
+  "application : réponse hors de sa forme", "application : réponse non coupée", "réponse du serveur trop grande", "réponse du serveur illisible",
+];
+/** Le message du relais quand sa table de coupes n'est plus celle de l'instance (commun/empreinte.ts, TABLES_CHANGEES). */
+const TABLES_CHANGEES = "tables changées";
+
+/**
+ * L'issue d'un appel d'outil tiers d'après le message de son erreur : un délai (« incertain… »), la table changée, une réponse
+ * hors de sa forme, un refus de la liste ; null pour tout autre message (une panne, à classer par l'appelant).
+ */
+export function issueDuMessage(message: string): IssueGeste | null {
+  if (message.startsWith("incertain")) return "delai";
+  if (message === TABLES_CHANGEES) return "gestes_changes";
+  if (MESSAGES_HORS_FORME.includes(message)) return "hors_forme";
+  if (MESSAGES_REFUS.includes(message)) return "refus";
+  return null;
+}
+
 /** Un nom d'outil pour une ligne de journal du relais : tel quel s'il n'a que des signes sûrs, sinon null. */
 export const outilJournal = (x: unknown): string | null => (typeof x === "string" && /^[A-Za-z0-9_.:-]{1,100}$/.test(x) ? x : null);
 

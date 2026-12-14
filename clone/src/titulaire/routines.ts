@@ -353,6 +353,23 @@ export function mettreDeCote(m: Magasin, etat: "coupee" | "attente", quand: numb
 }
 
 /**
+ * Après un retour à un instant donné (plan 29, lot S9, instance.apresRestauration) : chaque routine dont l'échéance est passée
+ * dans l'état rendu, ou mise de côté par une coupure, passe à sa prochaine occurrence après maintenant, sans être lancée ; un
+ * « Lancer maintenant » en attente est retiré. Rien de ce qui attendait avant l'instant rendu ne repart, pas même à la relance
+ * (instance.couperParMegga, qui ne reprend que les échéances marquées). Rend le nombre de routines avancées.
+ */
+export async function avancerApresRestauration(m: Magasin, maintenant = Date.now()): Promise<number> {
+  m.sql("DELETE FROM echeances WHERE genre = ?", LANCEE);
+  const ids = new Set<number>();
+  for (const e of m.sql<{ donnees: string }>("SELECT donnees FROM echeances WHERE genre = 'routine' AND (quand <= ? OR json_extract(donnees, '$.coupee') = 1)", maintenant)) {
+    const id = (JSON.parse(e.donnees) as { id?: unknown }).id;
+    if (Number.isSafeInteger(id)) ids.add(id as number);
+  }
+  for (const id of ids) await replanifier(m, id, maintenant);
+  return ids.size;
+}
+
+/**
  * Après une panne de `executer` remontée jusqu'à l'alarme : l'occurrence prévue est notée « panne » ; si la routine active n'a plus d'échéance, la suivante est
  * planifiée, toujours après l'occurrence prévue (jamais deux fois la même).
  */

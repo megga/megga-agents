@@ -44,13 +44,20 @@ async function avecDuEnCours(courriel: string) {
   await dans(t.titulaire, async (m) => {
     m.sql("INSERT INTO reprises (tache, attend_c, etat_c, etat, cree_le, expire_le) VALUES ('t-reprise', '', '', 'attend', ?, ?)", Date.now(), Date.now() + JOUR_MS);
     m.sql("INSERT INTO reprises (tache, attend_c, etat_c, etat, cree_le, expire_le) VALUES ('t-faite', '', '', 'faite', ?, ?)", Date.now(), Date.now() + JOUR_MS);
+    m.sql("INSERT INTO reprises (tache, attend_c, etat_c, etat, cree_le, expire_le) VALUES ('t-tournait', '', '', 'en_cours', ?, ?)", Date.now(), Date.now() + JOUR_MS);
     const ep = await m.c("envoyer_mail julie@exemple.fr Bonjour", "episodes:resume");
     m.sql("INSERT INTO episodes (domaine, genre, resume_c, resultat, le) VALUES ('mails', 'envoyer', ?, 'valide', ?)", ep, Date.now());
     const e = (m.sql("SELECT last_insert_rowid() AS id") as { id: number }[])[0].id;
     m.sql("INSERT INTO sorties (episode, genre, entree_c, part_le, etat, essais, cree_le) VALUES (?, 'mail', 'x', ?, 'en_attente', 0, ?)", e, Date.now() + 60_000, Date.now());
     m.sql("INSERT INTO sorties (episode, genre, entree_c, part_le, etat, essais, cree_le) VALUES (NULL, 'mail', 'x', ?, 'en_attente', 1, ?)", Date.now() + 60_000, Date.now());
   });
-  return { ...t, id: w.id as string };
+  // Une routine du clone dont l'échéance est passée dans l'état rendu, et un « Lancer maintenant » en attente.
+  const r = await appel("/routines", t.jeton, { agent: 1, consigne: "Fais le point.", frequence: { jour: "07:30" } });
+  expect(r.statut).toBe(201);
+  const routine = r.corps.id as number;
+  await lignes(t.titulaire, "UPDATE echeances SET quand = ? WHERE genre = 'routine'", Date.now() - 3600_000);
+  await lignes(t.titulaire, "INSERT INTO echeances (genre, quand, donnees) VALUES ('routine_lancee', ?, ?)", Date.now() - 1000, JSON.stringify({ id: routine }));
+  return { ...t, id: w.id as string, routine };
 }
 const dansObjet = async <T>(titulaire: string, f: (o: Titulaire, m: VraiMagasin) => Promise<T>) =>
   runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) => f(o as unknown as Titulaire, (o as unknown as { m: VraiMagasin }).m));
@@ -70,13 +77,23 @@ describe("après un retour à un instant donné appliqué", () => {
       m.poser("restauration_temoin", "temoin-1");
       return o.apresRestauration({ temoin: "temoin-2", vers: "2026-12-09T00:00:00.000Z", annuler: SIGNET });
     });
-    expect(r).toMatchObject({ applique: true, fermes: { workflows: 1, reprises: 1, propositions: 1, mails: 1 } });
+    expect(r).toMatchObject({ applique: true, fermes: { workflows: 1, reprises: 2, propositions: 1, mails: 1, routines: 1 } });
     expect(await lignes(titulaire, "SELECT etat FROM workflows WHERE id = ?", id)).toEqual([{ etat: "abandonnee" }]);
     expect(await lignes(titulaire, "SELECT etat FROM a_valider WHERE tache = ?", id)).toEqual([{ etat: "expire" }]);
     expect(await lignes(titulaire, "SELECT tache, etat FROM reprises ORDER BY tache")).toEqual([
       { tache: "t-faite", etat: "faite" },
       { tache: "t-reprise", etat: "abandonnee" },
+      { tache: "t-tournait", etat: "abandonnee" },
     ]);
+    // La routine due passe à sa prochaine occurrence, sans être lancée ; le « Lancer maintenant » est retiré. À la relance par
+    // MEGGA, rien ne part tout de suite.
+    const [e] = await lignes(titulaire, "SELECT quand, donnees FROM echeances WHERE genre = 'routine'");
+    expect(e.quand).toBeGreaterThan(Date.now());
+    expect(JSON.parse(e.donnees).coupee).toBeUndefined();
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM echeances WHERE genre = 'routine_lancee'")).toEqual([{ n: 0 }]);
+    expect(await lignes(titulaire, "SELECT derniere, derniere_tache FROM routines")).toEqual([{ derniere: null, derniere_tache: null }]);
+    await dansObjet(titulaire, (o) => o.couperParMegga(false));
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM echeances WHERE genre = 'routine' AND quand <= ?", Date.now())).toEqual([{ n: 0 }]);
     expect(await lignes(titulaire, "SELECT etat, essais, entree_c IS NULL AS vide FROM sorties ORDER BY id")).toEqual([
       { etat: "annule", essais: 0, vide: 1 },
       // Déjà tenté : il a pu partir, il reste tel quel.
@@ -84,7 +101,7 @@ describe("après un retour à un instant donné appliqué", () => {
     ]);
     expect(await lignes(titulaire, "SELECT issue, motif FROM mesures_workflows")).toEqual([{ issue: "abandonnee", motif: "restauration" }]);
     expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'mesures_poussees'")).toEqual([{ valeur: String(jourDe(Date.now()) - JOUR_MS) }]);
-    // Le clone reste coupé, comme avant S9.
+    // Le clone reste coupé, comme avant S9, et la coupure a précédé les fermetures.
     expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'coupe_megga'")).toHaveLength(1);
   });
 
@@ -99,5 +116,6 @@ describe("après un retour à un instant donné appliqué", () => {
     expect(await lignes(titulaire, "SELECT etat FROM workflows WHERE id = ?", id)).toEqual([{ etat: "en_pause" }]);
     expect(await lignes(titulaire, "SELECT etat FROM a_valider WHERE tache = ?", id)).toEqual([{ etat: "en_attente" }]);
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM sorties WHERE etat = 'en_attente'")).toEqual([{ n: 2 }]);
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM reprises WHERE etat = 'en_cours'")).toEqual([{ n: 1 }]);
   });
 });
