@@ -2264,7 +2264,11 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
     // déploiement pendant la pause) : rien ne repart contre une règle changée, juste avant le premier appel. Après l'arrêt de la
     // demande (abandonné, jamais en échec) et après l'attente d'un mail dans sa fenêtre (un mail validé n'est pas annulé pour un
     // geste d'une autre application) ; rien n'appelle un geste avant ce point.
-    if (await gestesDifferents(g, etat)) throw new Echec("gestes changés depuis le lancement", "gestes_changes");
+    if (await gestesDifferents(g, etat)) {
+      // Arrêté ou clos pendant le calcul (un vrai condensé, au premier appel après un déploiement) : sa clôture reste la sienne.
+      if (!m.compte("SELECT COUNT(*) AS n FROM workflows WHERE id = ? AND etat = 'prete'", id)) return "ignoree";
+      throw new Echec("gestes changés depuis le lancement", "gestes_changes");
+    }
     // Marqué en cours avant tout appel : une reprise en panne n'est jamais rejouée.
     if (!m.sql("UPDATE workflows SET etat = 'en_cours', maj_le = ? WHERE id = ? AND etat = 'prete' RETURNING id", Date.now(), id).length) return "ignoree";
     return await mener(m, id, async () => {
@@ -2332,8 +2336,7 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
  * Le « oui » d'une proposition de ce workflow (instance.trancherUn) : ses gestes ont-ils changé depuis le lancement (S2d) ? Le
  * même contrôle que la reprise, sur l'état gardé. En pause ou prêt, et en cours aussi : une boucle pose ses propositions en
  * cours, et un déploiement au milieu la laisse perdue, en cours ; son « oui » partirait sinon avec l'ancienne correspondance.
- * Non pour une tâche qui n'est pas un workflow ouvert,
- * pour un graphe absent ou d'une autre version (la reprise le refuse pour cela), et pour un état vide ou sans empreintes
+ * Non pour une tâche qui n'est pas un workflow ouvert, pour un graphe absent ou d'une autre version (la reprise le refuse pour cela), et pour un état vide ou sans empreintes
  * (écrit avant S2d ; tolérance retirée au lot S2e). Un état illisible lève son erreur : le « oui » ne part pas.
  */
 export async function gestesChanges(m: Magasin, tache: string): Promise<boolean> {
@@ -2349,7 +2352,9 @@ export async function gestesChanges(m: Magasin, tache: string): Promise<boolean>
 /**
  * Le workflow dont un « oui » a trouvé les gestes changés (gestesChanges) : clos en échec, motif `gestes_changes`, comme une
  * reprise qui le trouverait. Ses autres propositions deviennent échues (fermerAttentes) : aucune ne part plus. En cours (une
- * boucle perdue, ou qui tourne encore : clos, elle s'arrête à son élément suivant, Clos). Sans effet s'il est déjà clos.
+ * boucle perdue, ou qui tourne encore : clos, elle s'arrête à son élément suivant, Clos). Sans effet s'il est déjà clos. Ses
+ * mails envoyés seuls et encore dans leur fenêtre partent (`envois` faux), comme à la reprise, qui attend leur départ avant
+ * d'échouer : un mail du clone ne dépend d'aucun geste.
  */
 export async function echouerGestesChanges(m: Magasin, tache: string): Promise<void> {
   if (!m.compte("SELECT COUNT(*) AS n FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", tache)) return;
@@ -2357,7 +2362,7 @@ export async function echouerGestesChanges(m: Magasin, tache: string): Promise<v
   m.compter("workflows_echecs");
   m.compter(`workflows_echecs_${x.motif}`);
   journalEchec(x);
-  await oublier(m, clore(m, tache, "echec"));
+  await oublier(m, clore(m, tache, "echec", "finie", false));
 }
 
 /**
