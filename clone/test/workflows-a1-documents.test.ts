@@ -158,7 +158,9 @@ describe("la table du lot A1, les documents", () => {
     }
     const consigne = JSON.parse((partage("resume-page").workflow.graph as Json[]).find((e) => e.id === "consigne")!.mapConfig).prompt.template as string;
     expect(consigne).toContain("A Confluence page has its text in body.storage.value, with markup: read the text, not the tags");
-    expect(consigne).toContain("A Coda page has its text in content: if truncated is true, say that the rest of the page was not read; if completed is false, say that the page could not be read yet");
+    expect(consigne).toContain("A Coda page has its text in content: if completed is false, say that the page could not be read yet");
+    // Une page Coda assez longue pour être coupée par le paquet échoue avant, au Worker (5 000 000 octets) : la consigne n'en parle pas.
+    expect(consigne).not.toContain("truncated");
     expect(consigne.endsWith("\n<page>${stepResults.lecture.contenu}</page>")).toBe(true);
   });
 });
