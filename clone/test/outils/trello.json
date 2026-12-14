@@ -65,6 +65,54 @@
         "openWorldHint",
         "readOnlyHint"
       ]
+    },
+    {
+      "slug": "TRELLO_GET_SEARCH",
+      "name": "Search Trello",
+      "description": "Searches Trello content (e.g., boards, cards, members) within specified organizations using a query and customizable result fields.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "modelTypes": {
+            "type": "string"
+          },
+          "idBoards": {
+            "type": "string"
+          },
+          "cards_limit": {
+            "type": "string"
+          },
+          "partial": {
+            "type": "string"
+          },
+          "card_fields": {
+            "type": "string"
+          },
+          "card_board": {
+            "type": "string"
+          },
+          "card_list": {
+            "type": "string"
+          },
+          "card_members": {
+            "type": "string"
+          },
+          "card_attachments": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "tags": [
+        "openWorldHint",
+        "readOnlyHint",
+        "search"
+      ]
     }
   ]
 }

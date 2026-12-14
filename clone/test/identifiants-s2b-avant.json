@@ -209,6 +209,24 @@
    "pages_coda"
   ],
   [
+   "documents_notes__completer_page",
+   "notion",
+   "parent_block_id",
+   "uuids"
+  ],
+  [
+   "documents_notes__completer_page",
+   "coda",
+   "docId",
+   "documents_coda"
+  ],
+  [
+   "documents_notes__completer_page",
+   "coda",
+   "pageIdOrName",
+   "pages_coda"
+  ],
+  [
    "signature_contrats__preparer",
    "pandadoc",
    "recipients.0.email",

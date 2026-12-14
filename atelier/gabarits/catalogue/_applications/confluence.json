@@ -9,6 +9,12 @@
       "outil": "CONFLUENCE_GET_PAGE_BY_ID",
       "chemins": ["title", "status", "body.storage.value", "version.number", "version.createdAt", "createdAt"],
       "exiges": ["title", "body"]
+    },
+    "confluence_recherche": {
+      "outil": "CONFLUENCE_SEARCH_CONTENT",
+      "chemins": ["size", "results[].title", "results[].excerpt", "results[].lastModified", "results[].content.id", "results[].resultGlobalContainer.title"],
+      "plafond": 20,
+      "exiges": ["results"]
     }
   }
 }

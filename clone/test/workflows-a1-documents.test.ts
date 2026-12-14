@@ -137,14 +137,15 @@ describe("la table du lot A1, les documents", () => {
 
   it("Coda est la seizième application à clé, de la famille « a », jointe à coda.io seul ; les deux fichiers ferment la liste", () => {
     const coda = applicationCle("coda")!;
-    expect(coda).toMatchObject({ id: "coda", nom: "Coda", famille: "a", genreCle: "SECRET_TEXT", hotes: ["coda.io"], actionsAjoutees: ["create_page", "get_page_content"] });
+    expect(coda).toMatchObject({ id: "coda", nom: "Coda", famille: "a", genreCle: "SECRET_TEXT", hotes: ["coda.io"], actionsAjoutees: ["create_page", "get_page_content", "list_docs", "update_page"] });
     expect(APPLICATIONS_CLE.map((a) => a.id).at(-1)).toBe("coda");
     expect(APPLICATIONS_CLE.length).toBe(16);
     // Les huit du lot A2 les suivent (test/workflows-a2.test.ts).
     expect(FICHIERS_APPLICATIONS.slice(-10, -8).map(([n]) => n)).toEqual(["confluence", "coda"]);
     // Confluence n'est pas une application à clé ; ses outils épinglés sont à la version de la table.
     expect(applicationCle("confluence")).toBeUndefined();
-    expect(outilsDe("confluence").outils.map((o) => o.slug)).toEqual(["CONFLUENCE_GET_PAGE_BY_ID"]);
+    // W15 : la recherche s'y ajoute.
+    expect(outilsDe("confluence").outils.map((o) => o.slug)).toEqual(["CONFLUENCE_GET_PAGE_BY_ID", "CONFLUENCE_SEARCH_CONTENT"]);
     expect(outilsDe("confluence").version).toBe("20261208_00");
   });
 
@@ -247,15 +248,18 @@ describe("les coupes des deux lectures", () => {
 describe("Coda fermée", () => {
   it("le Worker n'offre que ses quatre lectures pour un agent, la page lue et la page créée ; ni sous-titre ni icône", async () => {
     const { outils } = await worker().outils({ application: "coda" });
-    expect(outils.map((o) => o.nom)).toEqual(["create_page", "get_page_content", "get_row_by_id", "get_table_by_id", "list_doc_tables", "resolve_browser_link"]);
+    // W15 : la liste des documents et la page complétée s'y ajoutent (test/workflows-w15-bureau.test.ts).
+    expect(outils.map((o) => o.nom)).toEqual(["create_page", "get_page_content", "get_row_by_id", "get_table_by_id", "list_doc_tables", "list_docs", "resolve_browser_link", "update_page"]);
     const creer = outils.find((o) => o.nom === "create_page")!;
     expect(Object.keys((creer.schema as Json).properties).sort()).toEqual(["content", "contentFormat", "docId", "name", "parentPageId", "waitForCompletion"]);
     expect(creer.annotations).toMatchObject({ readOnlyHint: false });
     expect(outils.find((o) => o.nom === "get_page_content")!.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     // Ses écritures marquées « ai » (update_doc, update_row_by_id) tombent avec la fermeture.
     const coda = applicationCle("coda")!;
-    for (const e of ["update_doc", "update_row_by_id", "update_page", "delete_page", "create_rows", "push_button"]) expect(actionPermise(coda, e, false), e).toBe(false);
+    for (const e of ["update_doc", "update_row_by_id", "delete_page", "create_rows", "push_button"]) expect(actionPermise(coda, e, false), e).toBe(false);
     expect(actionPermise(coda, "create_page", false)).toBe(true);
+    // W15 : la page complétée, contrôlée comme la page créée.
+    expect(actionPermise(coda, "update_page", false)).toBe(true);
   });
 
   it("le genre du sas : la page lue « lire », la page créée « engager » ; Confluence « lire » par son outil épinglé", async () => {

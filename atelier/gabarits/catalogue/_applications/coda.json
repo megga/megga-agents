@@ -12,6 +12,13 @@
       "cle": true,
       "chemins": ["content", "truncated", "completed"],
       "exiges": ["completed"]
+    },
+    "coda_documents": {
+      "outil": "list_docs",
+      "cle": true,
+      "chemins": ["hasMore", "items[].name", "items[].updatedAt"],
+      "plafond": 20,
+      "exiges": ["items", "hasMore"]
     }
   },
   "champs_fermes": {
@@ -20,20 +27,32 @@
       "parentPageId": "page_coda",
       "contentFormat": { "choix": ["markdown"] },
       "waitForCompletion": "booleen"
+    },
+    "update_page": {
+      "docId": "doc_coda",
+      "pageIdOrName": "page_coda",
+      "contentFormat": { "choix": ["markdown"] },
+      "insertionMode": { "choix": ["append"] },
+      "waitForCompletion": "booleen"
     }
   },
   "ecritures_controlees": {
     "create_page": {
       "name": "ligne",
       "content": "texte"
+    },
+    "update_page": {
+      "content": "texte"
     }
   },
   "requis": {
     "create_page": ["docId", "name"],
-    "get_page_content": ["docId"]
+    "get_page_content": ["docId"],
+    "update_page": ["docId", "pageIdOrName", "content"]
   },
   "poses": {
-    "create_page": { "contentFormat": "markdown" }
+    "create_page": { "contentFormat": "markdown" },
+    "update_page": { "contentFormat": "markdown", "insertionMode": "append" }
   },
   "sens": {
     "name": "The page title.",
@@ -55,9 +74,10 @@
     "hotes": [
       "coda.io"
     ],
-    "actionsAjoutees": ["create_page", "get_page_content"],
+    "actionsAjoutees": ["create_page", "get_page_content", "list_docs", "update_page"],
     "champsExclus": {
-      "create_page": ["subtitle", "iconName"]
+      "create_page": ["subtitle", "iconName"],
+      "update_page": ["name", "subtitle", "iconName", "visibility"]
     }
   }
 }

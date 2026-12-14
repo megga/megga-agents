@@ -798,13 +798,21 @@
    "descriptions": null,
    "actionsAjoutees": [
     "create_page",
-    "get_page_content"
+    "get_page_content",
+    "list_docs",
+    "update_page"
    ],
    "actionsExclues": null,
    "champsExclus": {
     "create_page": [
      "subtitle",
      "iconName"
+    ],
+    "update_page": [
+     "name",
+     "subtitle",
+     "iconName",
+     "visibility"
     ]
    },
    "actionsSansTexte": null,
@@ -50065,6 +50073,7 @@
   "get_page_content",
   "hasOwnProperty",
   "inconnue",
+  "list_docs",
   "list_pages",
   "list_posts",
   "list_posts ",
@@ -50137,6 +50146,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -50207,6 +50217,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -50279,6 +50290,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -50349,6 +50361,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -50421,6 +50434,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -50496,6 +50510,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -50571,6 +50586,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -50641,6 +50657,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -50713,6 +50730,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -50789,6 +50807,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -50865,6 +50884,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -50941,6 +50961,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -51011,6 +51032,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -51083,6 +51105,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -51153,6 +51176,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -51225,6 +51249,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -51304,6 +51329,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -51374,6 +51400,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -51446,6 +51473,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -51516,6 +51544,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -51588,6 +51617,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -51658,6 +51688,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -51730,6 +51761,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -51815,6 +51847,7 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
@@ -51846,7 +51879,8 @@
     "update_page"
    ],
    "ecriture": [
-    "create_page"
+    "create_page",
+    "update_page"
    ]
   }
  },
@@ -51927,6 +51961,12 @@
    "create_page": [
     "subtitle",
     "iconName"
+   ],
+   "update_page": [
+    "name",
+    "subtitle",
+    "iconName",
+    "visibility"
    ]
   }
  },

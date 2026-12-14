@@ -1,11 +1,11 @@
 {
   "application": "linear",
-  "version": "20261208_00",
+  "version": "20261211_01",
   "outils": [
     {
       "slug": "LINEAR_LIST_LINEAR_ISSUES",
-      "name": "List issues",
-      "description": "List issues.",
+      "name": "List Linear issues",
+      "description": "Lists non-archived Linear issues with optional project and assignee filters, returning a paginated issues array and page_info.",
       "input_parameters": {
         "type": "object",
         "properties": {
@@ -28,7 +28,7 @@
     {
       "slug": "LINEAR_CREATE_LINEAR_ISSUE",
       "name": "Create linear issue",
-      "description": "Creates an issue in a specified Linear team with a title and optional project, description, assignee, state, priority, cycle, due date, and other properties. Returns the created issue's ID and URL.",
+      "description": "Creates an issue in a specified Linear team with a title and optional project, description, assignee, state, priority, cycle, due date, and other properties.",
       "input_parameters": {
         "type": "object",
         "properties": {
@@ -48,6 +48,9 @@
             "type": "string"
           },
           "assignee_id": {
+            "type": "string"
+          },
+          "due_date": {
             "type": "string"
           }
         },

@@ -557,6 +557,8 @@ describe("le Worker d'applications", () => {
       brevo: { cle: { secret_text: "xkeysib-cle-essai-brevo1" }, autres: { name: "Noël", subject: "Nos pains de fête", sender_id: 1, template_id: 7, list_ids: [3] } },
       // A1 : la page créée dans Coda, sans sous-titre ni icône.
       coda: { cle: { secret_text: "cle-essai-coda-1" }, autres: { docId: "AbCDeFGH", name: "Plan d'ouverture", content: "Texte.", contentFormat: "markdown" } },
+      // W15 : le texte ajouté à la fin d'une page Coda, sans son nom.
+      "coda update_page": { cle: { secret_text: "cle-essai-coda-1" }, autres: { docId: "AbCDeFGH", pageIdOrName: "canvas-AbCDeF", content: "Texte.", contentFormat: "markdown", insertionMode: "append" } },
     };
     const entrees = APPLICATIONS_CLE.flatMap((a) => Object.entries(a.champsExclus ?? {}).flatMap(([action, champs]) => champs.map((champ) => ({ a, action, champ }))));
     expect(entrees.map((e) => `${e.a.id} ${e.action} ${e.champ}`)).toEqual([
@@ -564,6 +566,8 @@ describe("le Worker d'applications", () => {
       "woocommerce update_order transaction_id",
       "coda create_page subtitle",
       "coda create_page iconName",
+      // W15 : la page complétée, sans nom, sous-titre, icône ni visibilité.
+      ...["name", "subtitle", "iconName", "visibility"].map((c) => `coda update_page ${c}`),
     ]);
     for (const { a, action, champ } of entrees) {
       const nom = `${a.id} ${action} ${champ}`;
@@ -572,7 +576,7 @@ describe("le Worker d'applications", () => {
       expect(o, nom).toBeDefined();
       expect(Object.keys((o!.schema as Json).properties), nom).not.toContain(champ);
       // Refusé, donc encore déclaré par l'intégration : un champ qu'elle ne déclare plus ne serait pas lu, et l'appel partirait.
-      const { cle, autres } = essais[a.id];
+      const { cle, autres } = essais[`${a.id} ${action}`] ?? essais[a.id];
       await viderJournal();
       expect(await w.executer({ application: a.id, action, cle, arguments: { ...autres, [champ]: "x" } }), nom).toEqual({ texte: `champ ${champ} : non offert`, erreur: true });
       const hotes = hotesDeLaCle(a, cle)!;
@@ -2978,7 +2982,8 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
           expect(garde[champ].description, `${outil}.${champ}`).toBe(d);
           expect(d.length, `${outil}.${champ}`).toBeLessThanOrEqual(300);
           expect(d, `${outil}.${champ}`).toMatch(/^[\x20-\x7e]+$/);
-          expect(d.includes("Leave empty to keep the current value."), `${outil}.${champ}`).toBe(outil.startsWith("update_"));
+          // W15 : la page complétée de Coda ajoute son texte, requis, à la fin ; rien n'y garde la valeur d'avant.
+          expect(d.includes("Leave empty to keep the current value."), `${outil}.${champ}`).toBe(outil.startsWith("update_") && !(app === "coda" && outil === "update_page"));
         }
       }
     }

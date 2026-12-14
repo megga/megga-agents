@@ -384,7 +384,9 @@ describe("les trois workflows à une seule lecture : relus au chargement", () =>
   ];
   it("chacun en dernier dans le fichier de son premier geste, version 1, pour le titulaire seul, une seule lecture d'application, en premier", () => {
     for (const [nom, famille, specialistes, outils, agents, entree] of ATTENDUS) {
-      expect((PARTAGES_PAR_FAMILLE as Record<string, Json[]>)[famille].at(-1)!.nom, nom).toBe(nom);
+      // W15 ajoute creer-tache et taches-en-retard après ordre-du-jour (test/workflows-w15-bureau.test.ts).
+      const suivants = famille === "gestion_projet" ? 2 : 0;
+      expect((PARTAGES_PAR_FAMILLE as Record<string, Json[]>)[famille].at(-1 - suivants)!.nom, nom).toBe(nom);
       const x = partage(nom);
       expect(x.specialistes, nom).toEqual(specialistes);
       expect(x.workflow.metadata, nom).toEqual({ version: 1, source: "MEGGA", parLeTitulaire: true });

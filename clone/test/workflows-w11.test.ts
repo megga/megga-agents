@@ -437,8 +437,8 @@ describe("la couture des écritures contrôlées", () => {
       folk: { create_person_ai: { firstName: "ligne", lastName: "ligne" }, create_task: { title: "ligne", description: "texte" } },
       mailerlite: { create_campaign_draft: { name: "ligne", subject: "ligne" } },
       brevo: { create_email_campaign: { name: "ligne", subject: "ligne", preview_text: "ligne" } },
-      // Le lot A1 : la page créée dans Coda (test/workflows-a1-documents.test.ts).
-      coda: { create_page: { name: "ligne", content: "texte" } },
+      // Le lot A1 : la page créée dans Coda (test/workflows-a1-documents.test.ts) ; W15 : le texte ajouté à la fin d'une page Coda.
+      coda: { create_page: { name: "ligne", content: "texte" }, update_page: { content: "texte" } },
       // Le lot A2 : le contact et la tâche des cinq CRM portés (test/workflows-a2.test.ts).
       salesforce: { SALESFORCE_CREATE_CONTACT: { first_name: "ligne", last_name: "ligne" } },
       zoho: { ZOHO_CREATE_CONTACT: { first_name: "ligne", last_name: "ligne" } },
