@@ -467,6 +467,18 @@ def test_filtre_de_noms_partout_sauf_liens_et_identifiants():
         conf(remplacements=[{"motif": "x*"}])
 
 
+def test_adresses_intouchables_sans_lenteur():
+    r = Remplaceur(conf(remplacements=FILTRE).remplacements)
+    a = "gregory.lyonnet@agence.ch"
+    for texte, attendu in ((a, a), (f"({a})", f"({a})"), (f"«{a}»", f"«{a}»"), (f"mail:{a},", f"mail:{a},"),
+                           (f"Lyonnet\n{a}.", f"Greg\n{a}."), (f"Grégory <{a}>", f"Greg <{a}>"), (f"x {a} Lyonnet", f"x {a} Greg"),
+                           ("gregory+lyonnet@agence.ch", "gregory+lyonnet@agence.ch")):
+        assert r.texte(texte) == attendu, texte
+    debut = time.perf_counter()
+    assert r.texte("+" * 65536) == "+" * 65536
+    assert time.perf_counter() - debut < 0.1
+
+
 # Le vocal envoyé de soi-même, à la demande de l'équipe
 
 
