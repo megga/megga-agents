@@ -1,5 +1,5 @@
 """Les relations d'une agence (lots 7.4 et 7.5) : ce que le noyau branche pour les groupes d'outils partenaires,
-visiteurs, vitrine, accueil et marche (noyau/app.py, noyau/agent.py). Les outils, les consignes et le Contexte de chaque tour, par
+visiteurs, vitrine, accueil, marche et notes (noyau/app.py, noyau/agent.py). Les outils, les consignes et le Contexte de chaque tour, par
 groupe ; les choix touchés traités sans le modèle ; ce qui se fait à l'heure dite."""
 
 from __future__ import annotations
@@ -8,8 +8,10 @@ from .acces import Acces
 from .annonces import CONSIGNES as CONSIGNES_ANNONCES
 from .annonces import Services, contexte_annonces, purger_transcriptions
 from .marche import CONSIGNES as CONSIGNES_MARCHE
+from .notes_consignes import CONSIGNES as CONSIGNES_NOTES
 from .marche import Marche
 from .bonjour import Bonjour
+from .rappels_notes import RappelsNotes
 from .recherches import SuiviRecherches
 from .reseau import CONSIGNES_PARTENAIRES, CONSIGNES_VITRINE, PREFIXE_CHOIX, Reseau
 from .travail import CONSIGNES as CONSIGNES_TRAVAIL
@@ -18,7 +20,8 @@ from .visiteurs import CONSIGNES_ACCUEIL, CONSIGNES_VISITEURS, Visiteurs
 
 GROUPES = ("partenaires", "visiteurs", "vitrine", "accueil", "marche", "travail")
 CONSIGNES = {"annonces": CONSIGNES_ANNONCES, "partenaires": CONSIGNES_PARTENAIRES, "visiteurs": CONSIGNES_VISITEURS,
-             "vitrine": CONSIGNES_VITRINE, "accueil": CONSIGNES_ACCUEIL, "marche": CONSIGNES_MARCHE, "travail": CONSIGNES_TRAVAIL}
+             "vitrine": CONSIGNES_VITRINE, "accueil": CONSIGNES_ACCUEIL, "marche": CONSIGNES_MARCHE, "travail": CONSIGNES_TRAVAIL,
+             "notes": CONSIGNES_NOTES}
 
 
 def consignes_des_groupes(groupes, conf=None, role=None) -> list[str]:
@@ -45,9 +48,13 @@ class Relations:
         self.recherches = SuiviRecherches(s)
         # Le mot du matin, si l'agence l'a (Config.bonjour) ; il passe avant les recherches de 8 h.
         self.bonjour = Bonjour(s)
+        # Les rappels des notes du courtier, jusqu'à WhatsApp (étape 4 de l'espace Notes) : la route /site/notes du noyau les
+        # signale, les outils de notes les relisent après un rappel posé.
+        self.rappels_notes = RappelsNotes(s)
+        s.rappels_notes = self.rappels_notes
         # Les transcriptions des PDF reçus de plus de 30 jours, effacées même pour qui ne revient pas (relecture du 10.12.2026).
         self.echeances = [self.visiteurs.suivre_questions, *([self.marche.echeance] if self.marche else []), self.bonjour.echeance,
-                          self.recherches.echeance, self.acces.echeance, self.purger_transcriptions]
+                          self.recherches.echeance, self.acces.echeance, self.rappels_notes.echeance, self.purger_transcriptions]
 
     async def purger_transcriptions(self, maintenant: float) -> float:
         """Chaque jour au moins (Conversations.echeances) : les transcriptions des PDF de plus de 30 jours, effacées."""
@@ -80,7 +87,7 @@ class Relations:
         s = self.reseau.s
         par_groupe = {"partenaires": self.reseau.contexte_gestionnaire, "visiteurs": self.visiteurs.contexte_gestionnaire,
                       "vitrine": self.reseau.contexte_partenaire, "accueil": self.visiteurs.contexte_visiteur,
-                      "annonces": lambda personne: contexte_annonces(s, personne)}
+                      "annonces": lambda personne: contexte_annonces(s, personne), "notes": self.rappels_notes.contexte}
         if self.marche is not None:
             par_groupe["marche"] = self.marche.contexte
         if self.travail is not None:

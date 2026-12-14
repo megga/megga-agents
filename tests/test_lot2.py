@@ -34,7 +34,7 @@ class Agent:
     def __init__(self, reponse="Bien reçu.", delai=0.0):
         self.appels, self.reponse, self.delai = [], reponse, delai
 
-    async def arun(self, texte, user_id=None, session_id=None):
+    async def arun(self, texte, user_id=None, session_id=None, metadata=None):
         self.appels.append(texte)
         await asyncio.sleep(self.delai)
         return Sortie(self.reponse)

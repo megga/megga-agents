@@ -261,15 +261,22 @@ export function usageCellules(application: string, outil: string, coupe?: string
   const champ = champs ? Object.keys(champs).find((k) => champs[k] === "cellules") : undefined;
   return champ !== undefined ? { chemin: champ, colonne: COLONNE_AIRTABLE } : undefined;
 }
-/** Une application dont une écriture reçoit des cellules : de CELLULES, ou une écriture contrôlée en « cellules » (Coda). */
-export const recoitDesCellules = (application: string): boolean =>
-  !!cellulesDe(application) ||
-  (Object.hasOwn(ECRITURES_CONTROLEES, application) && Object.values(ECRITURES_CONTROLEES[application]).some((champs) => Object.values(champs).includes("cellules")));
 /**
- * La valeur d'une recherche (W15) : une valeur de cellule (valeurCelluleValide), sans guillemet droit, sans barre oblique
- * inverse ni aucun signe de contrôle, que la formule ne pourrait pas tenir entre ses guillemets ; refusée, jamais échappée.
+ * Un outil qui reçoit des cellules : tout outil d'une application de CELLULES (Airtable, dont le serveur officiel a des outils
+ * aux noms inconnus d'avance), ou, ailleurs, une écriture contrôlée dont un champ est en « cellules » (update_row_by_id de
+ * Coda), jamais les autres outils de l'application (create_page, update_page).
  */
-export const valeurRechercheValide = (v: unknown): v is string => valeurCelluleValide(v) && !/["\\\p{Cc}]/u.test(v);
+export const recoitDesCellules = (application: string, outil: string): boolean =>
+  !!cellulesDe(application) || Object.values(champsControles(application, outil) ?? {}).includes("cellules");
+/**
+ * La valeur d'une recherche (W15) : une valeur de cellule (valeurCelluleValide), sans guillemet double, ni droit, ni
+ * typographique (« “ ” „ ‟ », les chevrons, « ″ », « ‶ », le guillemet pleine chasse), au cas où l'analyseur de formules en
+ * prendrait un pour le sien, sans barre oblique inverse ni aucun signe de contrôle, que la formule ne pourrait pas tenir
+ * entre ses guillemets ; refusée, jamais échappée. L'apostrophe typographique (« L’atelier ») reste permise : la formule tient
+ * entre guillemets doubles.
+ */
+export const valeurRechercheValide = (v: unknown): v is string =>
+  valeurCelluleValide(v) && !/["\\\p{Cc}\u00AB\u00BB\u201C-\u201F\u2039\u203A\u2033\u2036\uFF02]/u.test(v);
 /** La formule d'une recherche (W15), bâtie par le code seul, d'un nom de colonne et d'une valeur déjà contrôlés. */
 export const formuleCellule = (colonne: string, valeur: string): string => `{${colonne}} = "${valeur}"`;
 

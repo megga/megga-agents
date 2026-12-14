@@ -41,7 +41,7 @@ class Suite(Agent):
         super().__init__(reponses[0])
         self.reponses = list(reponses)
 
-    async def arun(self, texte, user_id=None, session_id=None, images=None):
+    async def arun(self, texte, user_id=None, session_id=None, metadata=None, images=None):
         self.appels.append(texte)
         self.sessions = [*getattr(self, "sessions", []), session_id]
         self.images = [*getattr(self, "images", []), images]

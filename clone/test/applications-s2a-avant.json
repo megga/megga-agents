@@ -3968,7 +3968,7 @@
         "[\"notion_recherche\",\"JIRA_SEARCH_FOR_ISSUES_USING_JQL_GET\"]": "<indéfini>",
         "[\"notion_recherche\",\"MICROSOFT_PLANNER_LIST_MY_ASSIGNED_TASKS\"]": "<indéfini>",
         "[\"notion_recherche\",\"NOTION_FETCH_BLOCK_CONTENTS\"]": "<indéfini>",
-        "[\"notion_recherche\",\"NOTION_SEARCH_NOTION_PAGE\"]": {"application":"notion","chemins":["has_more","results[].object","results[].last_edited_time","results[].properties.title.title[].plain_text"],"exiges":["results","has_more"],"outil":"NOTION_SEARCH_NOTION_PAGE","plafond":20},
+        "[\"notion_recherche\",\"NOTION_SEARCH_NOTION_PAGE\"]": {"application":"notion","chemins":["has_more","results[].object","results[].last_edited_time","results[].properties.*[type=title].title[].plain_text"],"exiges":["results","has_more"],"outil":"NOTION_SEARCH_NOTION_PAGE","plafond":20},
         "[\"notion_recherche\",\"OUTIL_INCONNU\"]": "<indéfini>",
         "[\"notion_recherche\",\"SALESFORCE_LIST_OPPORTUNITIES\"]": "<indéfini>",
         "[\"notion_recherche\",\"SALESFORCE_SEARCH_CONTACTS\"]": "<indéfini>",
@@ -4558,7 +4558,7 @@
         "[\"notion_blocs\",\"sans results\"]": null,
         "[\"notion_blocs\",\"trop longue\"]": null,
         "[\"notion_blocs\",\"vide\"]": null,
-        "[\"notion_recherche\",\"exemple\"]": {"has_more":"v","results":[{"last_edited_time":"v","object":"v","properties":{"title":{"title":[{"plain_text":"v"}]}}}]},
+        "[\"notion_recherche\",\"exemple\"]": {"has_more":"v","results":[{"last_edited_time":"v","object":"v","properties":{"Nom":{"title":[{"plain_text":"v"}]}}}]},
         "[\"notion_recherche\",\"has_more nul\"]": null,
         "[\"notion_recherche\",\"has_more objet\"]": null,
         "[\"notion_recherche\",\"liste à la racine\"]": null,
@@ -10431,7 +10431,7 @@
       },
       "notion_recherche": {
         "application": "notion",
-        "chemins": ["has_more","results[].object","results[].last_edited_time","results[].properties.title.title[].plain_text"],
+        "chemins": ["has_more","results[].object","results[].last_edited_time","results[].properties.*[type=title].title[].plain_text"],
         "exiges": ["results","has_more"],
         "outil": "NOTION_SEARCH_NOTION_PAGE",
         "plafond": 20

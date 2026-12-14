@@ -31,11 +31,12 @@ ZONES = ("suisse", "europe", "etats-unis", "client")
 METIERS: dict[str, tuple[str, ...]] = {"general": ("connecteurs",), "immobilier": ("immobilier", "connecteurs"), "clone": ()}
 # Les groupes d'outils qu'un rôle peut recevoir, par métier (en plus des rappels).
 OUTILS_DES_ROLES: dict[str, tuple[str, ...]] = {"general": ("connecteurs",), "immobilier": ("immobilier", "annonces", "partenaires",
-                                                 "visiteurs", "vitrine", "accueil", "marche", "travail", "connecteurs"), "clone": ()}
+                                                 "visiteurs", "vitrine", "accueil", "marche", "travail", "notes", "connecteurs"),
+                                                 "clone": ()}
 # Les groupes d'outils qui agissent au nom du compte d'un gestionnaire : seulement pour le rôle gestionnaire.
-OUTILS_GESTIONNAIRE = ("annonces", "partenaires", "visiteurs", "marche", "travail")
+OUTILS_GESTIONNAIRE = ("annonces", "partenaires", "visiteurs", "marche", "travail", "notes")
 # Les groupes qui lisent la gestion du site (packs/immobilier/gestion.py).
-OUTILS_GESTION = ("annonces", "partenaires", "visiteurs", "vitrine", "accueil", "marche", "travail")
+OUTILS_GESTION = ("annonces", "partenaires", "visiteurs", "vitrine", "accueil", "marche", "travail", "notes")
 
 
 class Strict(BaseModel):
@@ -156,7 +157,10 @@ class WhatsApp(Strict):
 #   accueil      chercher les biens publics, transmettre un contact, poser une question au courtier : ceux d'un visiteur
 #   marche       les portails, la veille, le carnet des prix au m², le suivi des zones (lot 7.5), pour un gestionnaire
 #   travail      les règles apprises en le corrigeant, le point, ses capacités (lot 7.6), pour un gestionnaire
-GROUPES_OUTILS = ("rappels", "immobilier", "annonces", "partenaires", "visiteurs", "vitrine", "accueil", "marche", "travail", "connecteurs")
+#   notes        les notes du courtier dans la gestion : lire, ajouter, compléter, corbeille (14.12.2026), pour un
+#                gestionnaire qui a aussi les annonces (plusieurs notes d'un coup passent par confirmer_action)
+GROUPES_OUTILS = ("rappels", "immobilier", "annonces", "partenaires", "visiteurs", "vitrine", "accueil", "marche", "travail", "notes",
+                  "connecteurs")
 
 
 class Role(Strict):
@@ -166,7 +170,8 @@ class Role(Strict):
     envoyé par le noyau (noyau/accueil.py), seule retouche permise : son prénom après le premier mot."""
 
     consignes: str = Field(default="", max_length=12000)
-    outils: tuple[Literal["rappels", "memoire", "immobilier", "annonces", "partenaires", "visiteurs", "vitrine", "accueil", "marche", "travail", "connecteurs"], ...] = ("rappels",)
+    outils: tuple[Literal["rappels", "memoire", "immobilier", "annonces", "partenaires", "visiteurs", "vitrine", "accueil", "marche", "travail",
+                          "notes", "connecteurs"], ...] = ("rappels",)
     accueil: dict[str, str] = {}
     # Les phrases fixes du noyau (excuse, vocal non compris, trop de messages, rappel) au tutoiement (M4).
     tutoiement: bool = False
@@ -436,6 +441,9 @@ class Config(Strict):
         for nom, r in self.les_roles().items():
             if nom != "gestionnaire" and (pris := [o for o in r.outils if o in OUTILS_GESTIONNAIRE]):
                 raise ValueError(f"Ces outils sont ceux des gestionnaires, pas du rôle {nom} : {', '.join(pris)}.")
+            # Plusieurs notes à la corbeille se confirment par confirmer_action, un outil d'annonces.
+            if "notes" in r.outils and "annonces" not in r.outils:
+                raise ValueError("Les outils de notes vont avec ceux d'annonces (la confirmation de plusieurs notes à la corbeille).")
         return self
 
     def les_roles(self) -> dict[str, Role]:

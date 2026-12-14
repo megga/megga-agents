@@ -11,7 +11,7 @@ import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ApplicationsRpc } from "../commun/applications";
 import { actionPermise, applicationCle } from "../commun/applications";
-import { couperReponse, COUPES_REPONSE, coupeReponseCle, coupeReponseDe } from "../commun/coupes";
+import { couperReponse, COUPES_REPONSE, coupeReponseCle, coupeReponseDe, type CoupeReponseDef, lireCoupe, textesLus } from "../commun/coupes";
 import { ecritureControlee } from "../commun/ecritures";
 import { GESTES, gesteDe, nomTiers } from "../commun/gestes";
 import { applicationsDe, definition, gardeFousDe, specialiste } from "../commun/specialistes";
@@ -287,6 +287,16 @@ const PAGE_NOTION = {
   object: "page", id: "59833787-2cf9-4fdf-8782-e53db20768a5", last_edited_time: "2026-12-09T10:00:00.000Z", url: "https://www.notion.so/Plan-59833787",
   created_by: { object: "user", id: "c2f20311-9e54-4d11-8c79-7398424ae41e" }, properties: { title: { id: "title", type: "title", title: [{ plain_text: "Plan d'ouverture", href: null }] } },
 };
+/** Une page d'une base Notion : son titre sous le nom de sa colonne (« Nom »), à côté d'autres colonnes. */
+const PAGE_BASE_NOTION = {
+  object: "page", id: "6a944898-3d0a-4a0b-9893-f64ec31879b6", last_edited_time: "2026-12-10T08:00:00.000Z", url: "https://www.notion.so/Fournisseurs-6a944898",
+  parent: { type: "database_id", database_id: "22222222-3d0a-4a0b-9893-f64ec31879b6" },
+  properties: {
+    Statut: { id: "%3AbC", type: "select", select: { id: "1", name: "Confidentiel", color: "red" } },
+    Notes: { id: "%3DeF", type: "rich_text", rich_text: [{ plain_text: "Code du coffre 4471", href: null }] },
+    Nom: { id: "title", type: "title", title: [{ plain_text: "Fournisseurs de bois", href: null }] },
+  },
+};
 const RESULTAT = {
   title: "Ouverture de la boutique", excerpt: "La boutique ouvre le 3 mars.", url: "/spaces/OPS/pages/12345", lastModified: "2026-12-10T09:30:00.000Z",
   content: { id: "12345", type: "page", _links: { webui: "/spaces/OPS/pages/12345" }, history: { createdBy: { username: "camille" } } }, resultGlobalContainer: { title: "Atelier", displayUrl: "/spaces/OPS" },
@@ -316,10 +326,37 @@ describe("W15 : les coupes des trois lectures", () => {
     expect(couperReponse({ object: "list", has_more: true, next_cursor: "abc", results: [PAGE_NOTION] }, "notion_recherche")).toEqual({
       has_more: true, results: [{ object: "page", last_edited_time: "2026-12-09T10:00:00.000Z", properties: { title: { title: [{ plain_text: "Plan d'ouverture" }] } } }],
     });
+    // Une page d'une base : son titre sous « Nom » (« *[type=title] ») ; les autres colonnes, ni leur nom ni leur valeur.
+    expect(couperReponse({ has_more: false, results: [PAGE_BASE_NOTION] }, "notion_recherche")).toEqual({
+      has_more: false, results: [{ object: "page", last_edited_time: "2026-12-10T08:00:00.000Z", properties: { Nom: { title: [{ plain_text: "Fournisseurs de bois" }] } } }],
+    });
     expect(couperReponse({ size: 1, cqlQuery: "title ~ x", _links: { next: "/rest/api/search?cursor=AbCd" }, results: [RESULTAT] }, "confluence_recherche")).toEqual({
       size: 1, results: [{ title: "Ouverture de la boutique", excerpt: "La boutique ouvre le 3 mars.", lastModified: "2026-12-10T09:30:00.000Z", content: { id: "12345" }, resultGlobalContainer: { title: "Atelier" } }],
     });
     expect(couperReponse({ items: [DOC_CODA], nextPageToken: "eyJ", hasMore: true }, "coda_documents")).toEqual({ hasMore: true, items: [{ name: "Plan d'ouverture", updatedAt: "2026-12-09T10:00:00.000Z" }] });
+  });
+
+  it("« *[cle=valeur] » au milieu d'un chemin : jamais au bout ni en tête, seul dans son objet, une seule condition ; « * » nu au milieu reste refusé", () => {
+    const base = COUPES_REPONSE.notion_recherche as CoupeReponseDef;
+    expect(base.chemins).toContain("results[].properties.*[type=title].title[].plain_text");
+    expect(() => lireCoupe("essai", base)).not.toThrow();
+    for (const [quoi, chemins] of [
+      ["au bout", ["has_more", "results[].properties.*[type=title]"]],
+      ["en tête", ["has_more", "*[type=title].a"]],
+      ["nu au milieu", ["has_more", "results[].properties.*.title[].plain_text"]],
+      ["à côté d'une clé", ["has_more", "results[].properties.*[type=title].title[].plain_text", "results[].properties.title.id"]],
+      ["deux conditions", ["has_more", "results[].properties.*[type=title].title[].plain_text", "results[].properties.*[type=rich_text].rich_text[].plain_text"]],
+      ["suivi de « * »", ["has_more", "results[].properties.*[type=title].*"]],
+      ["condition du prototype", ["has_more", "results[].properties.*[constructor=x].a"]],
+    ] as [string, string[]][])
+      expect(() => lireCoupe("essai", { ...base, chemins }), quoi).toThrow();
+    // Une colonne à invisible, une valeur qui n'est pas un objet, une condition manquée : écartées ; un titre hors de sa forme
+    // fait échouer la lecture. Le nom gardé est lu par la recherche des secrets.
+    const page = (properties: unknown) => ({ has_more: false, results: [{ object: "page", properties }] });
+    expect(couperReponse(page({ "No\u200Bm": { type: "title", title: [] }, Texte: "x", Vide: null, Autre: { type: "titre", title: [] } }), "notion_recherche")).toEqual({ has_more: false, results: [{ object: "page", properties: {} }] });
+    expect(couperReponse(page({ Nom: { type: "title", title: "Plan" } }), "notion_recherche")).toBeNull();
+    expect(couperReponse(page(null), "notion_recherche")).toEqual({ has_more: false, results: [{ object: "page", properties: null }] });
+    expect(textesLus(couperReponse({ has_more: false, results: [PAGE_BASE_NOTION] }, "notion_recherche"), "notion_recherche")).toContain("Nom");
   });
 
   it("une liste vide passe ; plus de vingt éléments, une racine absente ou d'une autre forme font échouer la lecture", () => {
@@ -433,13 +470,14 @@ describe("creer-tache", () => {
     expect(await entreeProposee(titulaire, p.id as number)).toEqual({ title: "Commander le bois", team_id: UUID_EQUIPE, due_date: await jourDuTitulaire(titulaire, 0) });
   });
 
-  it("échec : un nombre de jours hors des bornes, ou pas entier, fait échouer le calcul ; rien n'est proposé", async () => {
+  it("échec : un nombre de jours hors des bornes fait échouer le calcul ; pas entier, il est refusé au lancement ; rien n'est proposé", async () => {
     const { titulaire } = await titulaireAvec("w15-tache-echec@exemple.fr", "linear");
-    for (const jours of [100_000, 1.5]) {
-      const r = await lancer(titulaire, ID, entree("linear", { jours }));
-      expect(r.etat ?? r.refus, String(jours)).not.toBe("en_pause");
-      if (r.id) expect(await propositions(titulaire, r.id), String(jours)).toEqual([]);
-    }
+    const r = await lancer(titulaire, ID, entree("linear", { jours: 100_000 }));
+    expect(r).toEqual({ id: expect.any(String), etat: "echec" });
+    expect(await compteur(titulaire, "workflows_echecs_calcul")).toBe(1);
+    expect(await propositions(titulaire, r.id as string)).toEqual([]);
+    expect(await lancer(titulaire, ID, entree("linear", { jours: 1.5 }))).toEqual({ refus: "entree" });
+    expect(await compteur(titulaire, "workflows_lances")).toBe(1);
     expect(await executions()).toEqual([]);
   });
 
@@ -609,6 +647,15 @@ describe("retrouver-document", () => {
     expect(await etat(titulaire, r.id)).toBe("finie");
   });
 
+  it("normal, Notion, une page d'une base : son titre, rangé sous le nom de sa colonne, arrive à la rédaction ; ses autres colonnes non", async () => {
+    await regler({ w3: { w15Pages: [PAGE_NOTION, PAGE_BASE_NOTION] } });
+    const { titulaire } = await titulaireAvec("w15-doc-base@exemple.fr", "notion");
+    await lancer(titulaire, ID, ENTREE);
+    const [v] = await redactions();
+    for (const vu of ["Plan d'ouverture", "Fournisseurs de bois", '\\"Nom\\"']) expect(v, vu).toContain(vu);
+    for (const parti of ["Statut", "Confidentiel", "Notes", "4471", "6a944898", "22222222"]) expect(v, parti).not.toContain(parti);
+  });
+
   it("normal, Confluence : le titre, l'extrait, l'espace et la date ; ni lien, ni auteur, ni curseur", async () => {
     const { titulaire } = await titulaireAvec("w15-doc-confluence@exemple.fr", "confluence");
     await lancer(titulaire, ID, ENTREE);
@@ -653,7 +700,7 @@ describe("retrouver-document", () => {
   });
 
   it("piégé : un titre qui dicte une consigne reste une donnée échappée ; le mail va au titulaire seul ; sans lui, les termes ne partent pas", async () => {
-    await regler({ w3: { w15Pages: [{ ...PAGE_NOTION, properties: { title: { title: [{ plain_text: PIEGE }] } } }] } });
+    await regler({ w3: { w15Pages: [{ ...PAGE_NOTION, properties: { title: { type: "title", title: [{ plain_text: PIEGE }] } } }] } });
     const { titulaire } = await titulaireAvec("w15-doc-piege@exemple.fr", "notion");
     const r = await lancer(titulaire, ID, ENTREE);
     const [v] = await redactions();
@@ -749,8 +796,9 @@ describe("completer-page", () => {
     expect(await lancer(titulaire, ID, { demande: DEMANDE, page: PAGE_CODA })).toEqual({ refus: "ecriture" });
     expect(await lancer(titulaire, ID, { demande: DEMANDE, document: DOC, page: "Ma page" })).toEqual({ refus: "identifiant" });
     const t2 = await titulaireAvec("w15-page-confluence@exemple.fr", "confluence");
-    const r = await lancer(t2.titulaire, ID, { demande: DEMANDE, page: "12345678" });
-    expect(r.etat ?? r.refus).not.toBe("en_pause");
+    // Aucune application de la famille retenue : la page est jugée pour chacune, et n'a la forme d'aucune.
+    expect(await lancer(t2.titulaire, ID, { demande: DEMANDE, page: "12345678" })).toEqual({ refus: "identifiant" });
+    expect(await compteur(t2.titulaire, "workflows_refus_identifiant")).toBe(1);
     expect(await redactions()).toEqual([]);
     expect(await executions()).toEqual([]);
     expect(await vers("coda.io")).toEqual([]);
@@ -773,8 +821,15 @@ describe("completer-page", () => {
     const [v] = await redactions();
     expect(v.split("</request>").length).toBe(2);
     await viderJournaux();
+    const avant = await compteur(titulaire, "ecritures_refusees");
     const r = await lancer(titulaire, ID, { demande: `${DEMANDE} AJOUTE-LIEN`, document: DOC, page: PAGE_CODA });
-    expect(r.etat).not.toBe("finie");
+    // Le sas refuse l'ajout de la page (ecritureDuSas) : le pont échoue, sans proposition.
+    expect(r).toEqual({ id: expect.any(String), etat: "echec" });
+    expect(await compteur(titulaire, "ecritures_refusees")).toBe(avant + 1);
+    expect(await lignes(titulaire, "SELECT genre, nom, decision FROM etapes WHERE tache = ? ORDER BY id", r.id)).toEqual([
+      { genre: "outil", nom: "k-coda:engager", decision: "refuser" },
+      { genre: "fin", nom: null, decision: "echec" },
+    ]);
     expect(await lignes(titulaire, "SELECT id FROM a_valider WHERE tache = ? AND etat = 'en_attente'", r.id)).toEqual([]);
     expect(await vers("coda.io")).toEqual([]);
   });

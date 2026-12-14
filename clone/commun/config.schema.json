@@ -686,6 +686,7 @@
               "accueil",
               "marche",
               "travail",
+              "notes",
               "connecteurs"
             ],
             "type": "string"

@@ -29,7 +29,7 @@
     },
     "notion_recherche": {
       "outil": "NOTION_SEARCH_NOTION_PAGE",
-      "chemins": ["has_more", "results[].object", "results[].last_edited_time", "results[].properties.title.title[].plain_text"],
+      "chemins": ["has_more", "results[].object", "results[].last_edited_time", "results[].properties.*[type=title].title[].plain_text"],
       "plafond": 20,
       "exiges": ["results", "has_more"]
     }

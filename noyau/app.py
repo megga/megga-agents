@@ -37,9 +37,15 @@ Routes :
   POST /site/demande   une demande d'information laissée sur une fiche du site (clé SITE_CLE)
   POST /site/acces     un avis du site sur ses accès nominatifs : une entrée, la veille d'une fin, des mots de passe
                        refusés {evenement, id, site, t, echeance?, echecs?} ; le courtier prévenu (clé SITE_CLE)
+  POST /site/notes     le rappel d'une note posé, changé ou retiré dans la gestion {note} : la prochaine échéance relit
+                       les rappels (clé SITE_CLE, 202 {signale: true})
   GET  /site/journal   qui a écrit à l'agent, pour la page « Alix » de la gestion ([?jours=], clé SITE_CLE)
   GET  /site/fiche-pdf la fiche PDF d'une annonce, pour la gestion du site (?slug=&version=marque|anonyme&langue=fr|en,
                        en-tête X-Gestion-Compte, clé SITE_CLE) : composée comme fiche_pdf, rendue en pièce jointe, rien sur WhatsApp
+  POST /site/dictee    {mots?} une session de dictée en direct pour la gestion (noyau/dictee.py) : {jeton, adresse, mots, duree},
+                       le jeton d'ElevenLabs à usage unique (clé SITE_CLE ; sans ELEVENLABS_API_KEY, 404)
+  POST /site/dictee/propre {texte, mots?} le texte dicté remis au propre par le modèle principal : {texte} (clé SITE_CLE)
+                       Les deux : en-tête X-Gestion-Compte facultatif, débit par client et par compte (429, Retry-After)
   POST /vocal          {numero, texte} un vocal que l'agent dit de lui-même à un gestionnaire (clé VOCAL_CLE)
   GET  /interne/cles             les clés des logiciels, sans empreinte (jeton INTERNE_TOKEN)
   POST /interne/cles             {id, logiciel, empreinte, par_minute} une clé créée par l'atelier
@@ -78,6 +84,7 @@ from sqlalchemy import text
 from .stockage import message as _message  # le texte d'une erreur, sans données de la base
 from . import api as entree_api
 from . import base_locale
+from . import dictee as dictees
 from . import config as configuration
 from . import licence as licences
 from . import pilotage as pilotages
@@ -172,6 +179,12 @@ def outils_du_client(conf, rappels, groupes: tuple[str, ...] | None = None, serv
         from packs.immobilier.annonces import outils as outils_annonces
 
         liste += outils_annonces(services)
+    if "notes" in groupes:
+        if services is None:
+            raise RuntimeError("outils de notes sans gestion du site (Config.gestion et GESTION_CLE)")
+        from packs.immobilier.notes import outils as outils_notes
+
+        liste += outils_notes(services)
     if set(groupes) & {"partenaires", "visiteurs", "vitrine", "accueil", "marche", "travail"}:
         if relations is None:
             raise RuntimeError("outils de partenaires et de visiteurs sans gestion du site (Config.gestion et GESTION_CLE)")
@@ -258,6 +271,16 @@ def _descripteur(conf, cles):
     return decrire
 
 
+def _redactrice(conf, cles):
+    """L'agent de la remise au propre d'une dictée (noyau/dictee.py) : le modèle principal, un agent à part, sans outils,
+    base, mémoire ni historique (jamais l'agent d'Alix)."""
+    from agno.agent import Agent
+
+    from .dictee_consigne import CONSIGNE
+
+    return Agent(model=modele(conf.modeles.principal, cles, jetons=dictees.JETONS_SORTIE), instructions=[CONSIGNE], telemetry=False, markdown=False)
+
+
 def ensemble(*contextes):
     """Plusieurs Contextes d'un tour (async f(personne) -> texte) en un seul ; None s'il n'y en a aucun."""
     fonctions = [f for f in contextes if f is not None]
@@ -274,7 +297,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
           reecrire=None, attente: float = 2.5, seuil_regard: float = 8.0, rappels=None,
           delai_vider: float = 100.0, journal=None, lecture=None, fil=None, cle_licence=None, cle_pilotage=None,
           quitter=None, cles_api=None, agents=None, personnes=None, medias=None, relations=None, differes=None,
-          fil_tenu=None, juger=None, decrire=None, memoire=None, connecteurs=None) -> FastAPI:
+          fil_tenu=None, juger=None, decrire=None, memoire=None, connecteurs=None, remettre=None) -> FastAPI:
     """Les arguments nommés remplacent les vrais services (essais) ; `cle_licence` et `cle_pilotage`, les clés
     publiques des licences et des ordres de MEGGA ; `quitter`, l'arrêt de l'agent pour relire sa configuration."""
     env = charger(dict(os.environ if env is None else env))
@@ -754,9 +777,10 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(503, "l'agent n'a pas pu répondre", reponse=reponse)
         return {"reponse": reponse}
 
-    async def site(requete: Request):
-        """Une requête du site du client (lot 7.4) : sa clé, puis son corps JSON borné ; sinon la réponse de refus."""
-        if relations is None or len(cle_site) < 32:
+    async def site(requete: Request, relations_requises: bool = True, corps_max: int = entree_api.CORPS_MAX):
+        """Une requête du site du client (lot 7.4) : sa clé, puis son corps JSON borné ; sinon la réponse de refus. Sans
+        `relations_requises` (la dictée), la route sert même sans le pack de la gestion."""
+        if (relations_requises and relations is None) or len(cle_site) < 32:
             return None, erreur(404, "introuvable")
         jeton = (requete.headers.get("authorization") or "").removeprefix("Bearer ").strip()
         if not hmac.compare_digest(jeton.encode(), cle_site.encode()):
@@ -764,7 +788,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         corps = bytearray()
         async for morceau in requete.stream():
             corps += morceau
-            if len(corps) > entree_api.CORPS_MAX:
+            if len(corps) > corps_max:
                 return None, erreur(413, "requête trop grosse")
         try:
             donnees = json.loads(bytes(corps))
@@ -825,6 +849,19 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(502, "avis non transmis")
         return JSONResponse({"prevenu": n}, status_code=202)
 
+    @app.post("/site/notes")
+    async def site_notes(requete: Request):
+        """Le rappel d'une note posé, changé ou retiré dans la gestion (gestion/notes.mjs du site, étape 4 des notes) :
+        marqué seulement, la prochaine échéance relit les rappels. Ni appel réseau ni écriture ici."""
+        donnees, refus = await site(requete)
+        if refus is not None:
+            return refus
+        rappels_notes = getattr(relations, "rappels_notes", None)
+        if rappels_notes is None:
+            return erreur(404, "introuvable")
+        rappels_notes.signaler()
+        return JSONResponse({"signale": True}, status_code=202)
+
     @app.get("/site/journal")
     async def site_journal(requete: Request, jours: int = 1):
         """Le journal des conversations, pour la page « Alix » de la gestion du site (16.11.2026) : qui a écrit, son nom
@@ -876,6 +913,75 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(502, "fiche non composée")
         return Response(bytes(pdf), media_type="application/pdf",
                         headers={"content-disposition": f'attachment; filename="{nom}"', "cache-control": "no-store"})
+
+    # La remise au propre d'un texte dicté : le modèle principal en service, une consigne à part (noyau/dictee_consigne.py).
+    remettre = remettre or dictees.remise(lambda: _redactrice(conversations.conf, cles))
+    sans_garde = {"cache-control": "no-store"}
+    bornes_jeton = dictees.Bornes(dictees.DEBITS_JETON, rendus=(2,))
+    bornes_propre = dictees.Bornes(dictees.DEBITS_PROPRE)
+
+    def qui_dicte(requete: Request) -> tuple[list[str], str] | None:
+        """Ce que la demande engage : le client, et le compte de la gestion (X-Gestion-Compte, facultatif) ; None s'il est
+        mal formé. Le compte va au journal condensé (8 caractères), jamais son adresse ni le texte."""
+        compte = (requete.headers.get("x-gestion-compte") or "").strip()
+        if compte and not dictees.FORME_COMPTE.fullmatch(compte):
+            return None
+        return ["client", *([f"compte:{compte}"] if compte else [])], dictees.condense(compte)
+
+    def trop_de_dictees(attente: int, route: str, compte: str) -> JSONResponse:
+        log.warning("dictée : débit atteint (%s, %s, compte %s)", conf.id, route, compte)
+        return erreur(429, "trop de demandes", attente=attente, entetes={**sans_garde, "retry-after": str(attente)})
+
+    def mots_du_corps(donnees: dict) -> list[str] | None:
+        brut = donnees.get("mots")
+        return None if brut is not None and not isinstance(brut, list) else dictees.mots_retenus(brut)
+
+    @app.post("/site/dictee")
+    async def site_dictee(requete: Request):
+        """Une session de dictée en direct pour l'éditeur des notes de la gestion (étape 6, 14.12.2026) : un jeton à usage
+        unique de Scribe Realtime, pris avec la clé ElevenLabs du conteneur (jamais donnée à la gestion), l'adresse
+        WebSocket qui le porte et les mots-clés retenus, que la page envoie à l'ouverture (update_keyterms)."""
+        donnees, refus = await site(requete, relations_requises=False)
+        if refus is not None:
+            return refus
+        if conversations.voie is None:
+            return erreur(404, "introuvable")
+        mots, engage = mots_du_corps(donnees), qui_dicte(requete)
+        if mots is None or engage is None:
+            return erreur(400, "mots : une liste de textes ; X-Gestion-Compte : une adresse e-mail ou rien")
+        qui, compte = engage
+        if attente := bornes_jeton.prendre(qui):
+            return trop_de_dictees(attente, "jeton", compte)
+        try:
+            j = await dictees.jeton(conversations.voie, dictees.DUREE_S)
+        except dictees.JetonRefuse as e:  # le statut d'ElevenLabs seul, jamais sa réponse
+            bornes_jeton.rendre(qui)
+            log.error("dictée : pas de jeton (%s, compte %s) : %s", conf.id, compte, e)
+            return erreur(502, "dictée indisponible", entetes=sans_garde)
+        return JSONResponse({"jeton": j, "adresse": dictees.adresse(conversations.voie.reglages.serveur, j), "mots": mots,
+                             "duree": dictees.DUREE_S}, headers=sans_garde)
+
+    @app.post("/site/dictee/propre")
+    async def site_dictee_propre(requete: Request):
+        """Un texte dicté remis au propre (étape 6) : rendu seul, ou 502 quand le modèle échoue ou rend un texte vide ou
+        bien plus long que le texte dicté ; rien n'est gardé."""
+        donnees, refus = await site(requete, relations_requises=False, corps_max=dictees.CORPS_MAX)
+        if refus is not None:
+            return refus
+        texte, mots = donnees.get("texte"), mots_du_corps(donnees)
+        if not isinstance(texte, str) or not texte.strip() or len(texte) > dictees.TEXTE_MAX:
+            return erreur(400, f"texte : de 1 à {dictees.TEXTE_MAX} caractères")
+        engage = qui_dicte(requete)
+        if mots is None or engage is None:
+            return erreur(400, "mots : une liste de textes ; X-Gestion-Compte : une adresse e-mail ou rien")
+        qui, compte = engage
+        if attente := bornes_propre.prendre(qui):
+            return trop_de_dictees(attente, "propre", compte)
+        propre = await remettre(texte.strip(), mots)
+        if propre is None:
+            log.warning("dictée : texte non remis au propre (%s, compte %s)", conf.id, compte)
+            return erreur(502, "texte non remis au propre", entetes=sans_garde)
+        return JSONResponse({"texte": propre}, headers=sans_garde)
 
     cle_vocal = env.get("VOCAL_CLE", "")
 
