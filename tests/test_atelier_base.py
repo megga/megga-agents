@@ -27,7 +27,7 @@ from noyau import stockage
 from test_alertes import PorteAlertes
 from test_forfaits import CATALOGUE
 from test_lot5 import ADMIN, MEGGA, nouveau_client
-from test_parrainage import abonner, code_de, creer_filleul, offertes, payer, sujets
+from test_parrainage import abonner, code_de, creer_filleul, offertes, payer, resume, sujets
 from test_releve import AUJOURDHUI
 from test_stripe import SECRET, FauxStripe, evenement
 from test_migration import neon  # noqa: F401 (la fixture : une base et un rôle neufs, comme une base de Neon)
@@ -305,8 +305,8 @@ def test_les_courriels_du_parrainage_attendent_la_recopie_confirmee(parrainage, 
     monkeypatch.setattr(base_locale, "confirmer", lambda *_a, **_k: None)
     r = evenement(t, "invoice.paid", paye, ident="evt_paye")
     assert r.status_code == 200 and r.json() == {"recu": True}
-    prevenus = [("filleul@f1.ch", "100 conversations offertes pour votre premier abonnement"),
-                ("parrain@exemple.ch", "Votre parrainage vous rapporte 100 conversations")]
+    prevenus = [("filleul@f1.ch", "e-filleul 100"),
+                ("parrain@exemple.ch", "e-parrain 100")]
     assert offertes(t) == attendues and sujets(t) == prevenus
     # La fin de session du même paiement, puis une autre facture : rien de plus.
     payer(t, "f1", "cus_1", "sub_1", courriel="filleul@f1.ch")
@@ -337,8 +337,8 @@ def test_une_remise_arretee_a_mi_chemin_previent_les_deux(parrainage, monkeypatc
     assert t.porte.courriels == []
     payer(t, "f1", "cus_1", "sub_1", courriel="filleul@f1.ch")
     assert offertes(t) == {"f1": ["parrainage:f1:filleul"], "exemple": ["parrainage:f1:parrain"]}
-    assert sorted(sujets(t)) == [("filleul@f1.ch", "100 conversations offertes pour votre premier abonnement"),
-                                 ("parrain@exemple.ch", "Votre parrainage vous rapporte 100 conversations")]
+    assert sorted(sujets(t)) == [("filleul@f1.ch", "e-filleul 100"),
+                                 ("parrain@exemple.ch", "e-parrain 100")]
 
 
 def test_une_autre_confirmation_n_envoie_pas_les_courriels_d_une_recompense_ecrite_apres_elle(parrainage, monkeypatch):
@@ -364,8 +364,8 @@ def test_une_autre_confirmation_n_envoie_pas_les_courriels_d_une_recompense_ecri
     assert r.status_code == 200
     assert t.porte.courriels == [], "pas avant la confirmation qui couvre la récompense"
     evenement(t, "invoice.paid", {"id": "in_1", "customer": "cus_1", "amount_paid": 29000, "subscription": "sub_1", "metadata": {}})
-    assert sujets(t) == [("filleul@f1.ch", "100 conversations offertes pour votre premier abonnement"),
-                         ("parrain@exemple.ch", "Votre parrainage vous rapporte 100 conversations")]
+    assert sujets(t) == [("filleul@f1.ch", "e-filleul 100"),
+                         ("parrain@exemple.ch", "e-parrain 100")]
 
 
 # Le rattrapage au démarrage (GET /v1/events).
@@ -587,7 +587,7 @@ class FauxStripeHttp(__import__("http.server").server.BaseHTTPRequestHandler):
 
 
 class FaussePorteHttp(__import__("http.server").server.BaseHTTPRequestHandler):
-    """La porte, réduite à l'envoi d'un e-mail (POST /admin/courriel) : l'adresse et le sujet notés."""
+    """La porte, réduite à l'envoi d'un e-mail (POST /admin/courriel) : l'adresse et l'e-mail (résumé) notés."""
 
     courriels: list = []
 
@@ -599,7 +599,7 @@ class FaussePorteHttp(__import__("http.server").server.BaseHTTPRequestHandler):
             self.send_response(404)
             self.end_headers()
             return
-        FaussePorteHttp.courriels.append((corps.get("a"), corps.get("sujet")))
+        FaussePorteHttp.courriels.append((corps.get("a"), resume(corps["donnees"])))
         reponse = b'{"envoye": true}'
         self.send_response(200)
         self.send_header("content-type", "application/json")
@@ -841,8 +841,8 @@ def test_l_atelier_de_bout_en_bout(banc_atelier, neon, monkeypatch):
         relivraisons += 1
         time.sleep(2)
     mesures["recopie_revenue_s"], mesures["relivraisons"] = round(time.monotonic() - t, 1), relivraisons
-    assert sorted(FaussePorteHttp.courriels) == [("filleul@f1.ch", "100 conversations offertes pour votre premier abonnement"),
-                                                 ("parrain@exemple.ch", "Votre parrainage vous rapporte 100 conversations")]
+    assert sorted(FaussePorteHttp.courriels) == [("filleul@f1.ch", "e-filleul 100"),
+                                                 ("parrain@exemple.ch", "e-parrain 100")]
     # Acquitté, puis une panne brutale tout de suite : rien de ce qui a été acquitté ne se perd (le RPO nul de 2.2).
     assert _stripe(b, "invoice.payment_failed", {"customer": "cus_p", "subscription": "sub_p", "metadata": {}}, "evt_echec", cree=t0 + 2) == 200
     b.tuer(p)
@@ -884,10 +884,21 @@ def test_l_atelier_de_bout_en_bout(banc_atelier, neon, monkeypatch):
     assert code == 3
     assert "encore en lecture seule" in b.harnais("terminer_migration")["raison"]
     neon.droit_ecriture(True)
-    b.harnais("migrer?genre=retour")
+    # Le retour ramène la lignée en vigueur, celle que porte la base restaurée : elle est lue dans la réserve, jamais écrite
+    # en dur. Un bail tiré pendant une écriture encore en cours ouvre légitimement une lignée neuve de plus
+    # (porte/src/recopie.js, nouveauBail), et le numéro attendu glissait d'un (relecture du 08.12.2026). Que le scénario
+    # entier ne brûle que trois lignées n'est plus dit ici : porte/test/recopie.test.js le tient (lignee_neuve est faux sans
+    # écriture en cours), avec porte/test/migration.test.js et porte/test/restauration.test.js.
+    courante = b.harnais("etat", "GET")["lignee"]
+    # Au moins la lignée ouverte par la restauration : le retour ne repart jamais d'une lignée d'avant elle.
+    assert courante >= ouverte["cible"], (courante, ouverte)
+    ouvert =b.harnais("migrer?genre=retour")
+    assert ouvert.get("lignee") == courante, ouvert  # ouvert sur la lignée en vigueur, jamais refusé en silence
     code, retour_s = b.service_migration(neon.url)
     assert code == 0
-    assert b.harnais("terminer_migration") == {"retour": True, "lignee": 3}  # la lignée de la restauration
+    assert b.harnais("terminer_migration") == {"retour": True, "lignee": courante}
+    quitte = b.harnais("etat", "GET")
+    assert quitte["active"] is False and courante in [a["lignee"] for a in quitte["abandonnees"]], quitte
     retour = b.harnais("migration", "GET")["retour"]
     assert retour["ecarts"] == [] and retour["comparees"] > 0, retour
     # 6. De nouveau sur « Neon » : la recharge rattrapée, la récompense, l'échec, le registre ; un événement relivré n'est
@@ -974,23 +985,26 @@ def test_un_evenement_que_l_atelier_ne_sait_pas_appliquer_ne_bloque_pas_le_rattr
 
 
 class PorteEnPanne(PorteAlertes):
-    """La porte : en panne pour les e-mails tant que `panne`, ou lente (`delai` secondes par e-mail)."""
+    """La porte : en panne pour les e-mails tant que `panne`, ou lente (`delai` secondes par e-mail). `entres` note chaque
+    envoi dès qu'il lui arrive, avant son délai et son issue : ce qu'une requête lui a confié avant de répondre (confies)."""
 
     def __init__(self, **k):
         super().__init__(**k)
         self.panne, self.delai = False, 0.0
+        self.entres: list = []
 
-    async def courriel(self, a, sujet, texte):
+    async def courriel_gabarit(self, a, donnees, theme="clair"):
         import asyncio
 
+        self.entres.append((a, donnees))
         await asyncio.sleep(self.delai)
         if self.panne:
             raise RuntimeError("porte injoignable")
-        return await super().courriel(a, sujet, texte)
+        return await super().courriel_gabarit(a, donnees, theme)
 
 
-PREVENUS = [("filleul@f1.ch", "100 conversations offertes pour votre premier abonnement"),
-            ("parrain@exemple.ch", "Votre parrainage vous rapporte 100 conversations")]
+PREVENUS = [("filleul@f1.ch", "e-filleul 100"),
+            ("parrain@exemple.ch", "e-parrain 100")]
 
 
 def parrainage_avec(url, porte):
@@ -1002,7 +1016,14 @@ def parrainage_avec(url, porte):
     creer_filleul(t, "f1", "100000000000011", parrain=code_de(t))
     payer(t, "f1", "cus_1", "sub_1", statut="unpaid", courriel="filleul@f1.ch")
     porte.courriels.clear()
+    getattr(porte, "entres", []).clear()
     return t
+
+
+def confies(porte) -> list:
+    """Ce qu'une requête a confié à la porte avant de répondre : (adresse, résumé), comme `sujets`, mais noté à l'entrée de
+    la porte, avant son délai et son issue."""
+    return [(a, resume(d)) for a, d in porte.entres]
 
 
 def test_un_courriel_dont_l_envoi_echoue_reste_du(url, monkeypatch):
@@ -1073,7 +1094,7 @@ def test_le_code_annonce_au_filleul_est_ecrit_avant_la_confirmation(parrainage, 
     assert Parrainages(t.url, stockage.Reglages(t.url), Abonnements(t.url)).dus() == []
     evenement(t, "invoice.paid", {"id": "in_1", "customer": "cus_1", "amount_paid": 29000, "subscription": "sub_1", "metadata": {}})
     assert vus and vus[-1], "le code existe déjà quand la confirmation part"
-    assert vus[-1][0] in t.porte.courriels[0][2]
+    assert t.porte.courriels[0][2]["code"] == vus[-1][0]
 
 
 def test_les_courriels_annoncent_le_credit_donne(parrainage, monkeypatch):
@@ -1138,9 +1159,9 @@ def test_l_e_mail_d_inscription_attend_la_recopie_confirmee(parrainage, monkeypa
     assert t.porte.courriels == []
     monkeypatch.setattr(base_locale, "confirmer", lambda *_a, **_k: None)
     creer_filleul(t, "f2", "100000000000012", parrain=code_de(t))
-    assert [s for _, s, _ in t.porte.courriels] == ["Quelqu'un a rejoint MEGGA grâce à vous"], "le sien seulement"
+    assert [s for _, s, _ in t.porte.courriels] == ["e-inscrit"], "le sien seulement"
     assert evenement(t, "invoice.payment_failed", ECHEC_P).status_code == 200  # la confirmation suivante
-    assert [s for _, s, _ in t.porte.courriels] == ["Quelqu'un a rejoint MEGGA grâce à vous"] * 2
+    assert [s for _, s, _ in t.porte.courriels] == ["e-inscrit"] * 2
     assert dus(t) == []
 
 
@@ -1303,10 +1324,10 @@ def filleul_qui_attend(t) -> None:
 class PorteSansReponse(PorteAlertes):
     """La porte envoie l'e-mail, puis sa réponse se perd (un délai dépassé, la connexion coupée après l'envoi)."""
 
-    async def courriel(self, a, sujet, texte):
+    async def courriel_gabarit(self, a, donnees, theme="clair"):
         from atelier.porte import PorteErreur
 
-        await super().courriel(a, sujet, texte)
+        await super().courriel_gabarit(a, donnees, theme)
         raise PorteErreur(0, "sans réponse (ReadTimeout)")
 
 
@@ -1317,13 +1338,13 @@ class PorteQuiRefuse(PorteAlertes):
         super().__init__(**k)
         self.essais, self.statut = 0, statut
 
-    async def courriel(self, a, sujet, texte):
+    async def courriel_gabarit(self, a, donnees, theme="clair"):
         from atelier.porte import PorteErreur
 
         if a == "filleul@f1.ch":
             self.essais += 1
             raise PorteErreur(self.statut, "refusé")
-        return await super().courriel(a, sujet, texte)
+        return await super().courriel_gabarit(a, donnees, theme)
 
 
 def test_une_erreur_passagere_au_rattrapage_ne_saute_pas_l_evenement(atelier, tmp_path, monkeypatch):
@@ -1350,11 +1371,11 @@ def test_une_erreur_passagere_au_rattrapage_ne_saute_pas_l_evenement(atelier, tm
     assert recharges(t) == []
     vrai, pannes = Abonnements.recharger, {"n": 1}
 
-    def recharger(self, client, conversations, prix, source, quand=None, reference=None, avec=None):
+    def recharger(self, client, conversations, prix, source, quand=None, reference=None, avec=None, devise=None):
         if reference == "in_r2" and pannes["n"]:
             pannes["n"] -= 1
             raise OperationalError("INSERT INTO megga_recharges", {}, Exception("database is locked"))
-        return vrai(self, client, conversations, prix, source, quand, reference, avec)
+        return vrai(self, client, conversations, prix, source, quand, reference, avec, devise)
 
     monkeypatch.setattr(Abonnements, "recharger", recharger)
     with relancer(t) as t2:
@@ -1488,11 +1509,11 @@ def test_le_rattrapage_coupe_pendant_l_envoi_n_envoie_chaque_e_mail_qu_une_fois(
     class PorteLente(PorteAlertes):
         delai = 0.0
 
-        async def courriel(self, a, sujet, texte):
+        async def courriel_gabarit(self, a, donnees, theme="clair"):
             import asyncio
 
             await asyncio.sleep(self.delai)
-            return await super().courriel(a, sujet, texte)
+            return await super().courriel_gabarit(a, donnees, theme)
 
     porte = PorteLente()
     t = parrainage_avec(url, porte)
@@ -1531,7 +1552,7 @@ def test_un_refus_definitif_de_la_porte_ne_se_retente_pas(url):
     for _ in range(5):
         assert evenement(t, "invoice.payment_failed", ECHEC_P).status_code == 200
     assert porte.essais == 1 and dus(t) == []
-    assert sujets(t) == [("parrain@exemple.ch", "Votre parrainage vous rapporte 100 conversations")]
+    assert sujets(t) == [("parrain@exemple.ch", "e-parrain 100")]
 
 
 def test_une_panne_passagere_de_la_porte_se_retente_trois_fois_au_plus(url, monkeypatch):
@@ -1561,7 +1582,7 @@ def test_la_porte_dit_si_un_appel_sans_reponse_a_pu_agir():
 
         p = Porte("https://porte.exemple", "jeton", transport=httpx.MockTransport(transport))
         try:
-            asyncio.run(p.courriel("a@exemple.ch", "sujet", "texte"))
+            asyncio.run(p.courriel_gabarit("a@exemple.ch", {"id": "e-plafond", "plafond": 10, "lien": "https://app.megga.ai"}))
         except PorteErreur as e:
             return e.statut, e.sans_effet
         return None
@@ -1591,7 +1612,7 @@ def test_l_e_mail_d_inscription_part_a_la_confirmation_suivante(parrainage, monk
     assert [(p["filleul"], p["parrain"], p["etat"]) for p in vue] == [("f1", "exemple", "inscrit")]
     for _ in range(2):  # d'autres confirmations
         assert evenement(t, "invoice.payment_failed", ECHEC_P).status_code == 200
-    assert sujets(t) == [("parrain@exemple.ch", "Quelqu'un a rejoint MEGGA grâce à vous")] and dus(t) == []
+    assert sujets(t) == [("parrain@exemple.ch", "e-inscrit 100")] and dus(t) == []
 
 
 def test_un_reglage_du_parrainage_illisible_ne_ferme_pas_la_route_de_stripe(atelier):
@@ -1658,7 +1679,7 @@ def test_seul_un_e_mail_que_la_porte_refuse_lui_meme_est_abandonne():
 # rejugement sans abonnement vivant, un retrait en échec, l'e-mail d'inscription d'un parrainage refusé, une réponse 200
 # illisible, la saisie d'un code qui attend les e-mails des autres.
 
-INSCRIPTION = "Quelqu'un a rejoint MEGGA grâce à vous"
+INSCRIPTION = "e-inscrit"
 
 
 def sans_espacement(monkeypatch) -> None:
@@ -1673,10 +1694,10 @@ class PorteQuiEnvoiePuisTarde(PorteAlertes):
 
     delai = 0.0
 
-    async def courriel(self, a, sujet, texte):
+    async def courriel_gabarit(self, a, donnees, theme="clair"):
         import asyncio
 
-        r = await super().courriel(a, sujet, texte)
+        r = await super().courriel_gabarit(a, donnees, theme)
         await asyncio.sleep(self.delai)
         return r
 
@@ -1757,13 +1778,13 @@ class PorteIndisponible(PorteAlertes):
         super().__init__(**k)
         self.statut, self.jusqua, self.essais = statut, 0.0, []
 
-    async def courriel(self, a, sujet, texte):
+    async def courriel_gabarit(self, a, donnees, theme="clair"):
         from atelier.porte import PorteErreur
 
         self.essais.append(time.monotonic())
         if time.monotonic() < self.jusqua:
             raise PorteErreur(self.statut, "indisponible")
-        return await super().courriel(a, sujet, texte)
+        return await super().courriel_gabarit(a, donnees, theme)
 
 
 @pytest.mark.parametrize("statut", [503, 502])
@@ -1844,15 +1865,15 @@ def test_l_e_mail_d_inscription_d_un_parrainage_deja_recompense_ne_part_plus(par
 
     sans_espacement(monkeypatch)
     t = parrainage
-    vrai, pannes = t.porte.courriel, {"n": 1}
+    vrai, pannes = t.porte.courriel_gabarit, {"n": 1}
 
-    async def courriel(a, sujet, texte):
-        if sujet == INSCRIPTION and pannes["n"]:
+    async def courriel_gabarit(a, donnees, theme="clair"):
+        if donnees["id"] == INSCRIPTION and pannes["n"]:
             pannes["n"] -= 1
             raise PorteErreur(502, "envoi refusé")
-        return await vrai(a, sujet, texte)
+        return await vrai(a, donnees, theme)
 
-    t.porte.courriel = courriel
+    t.porte.courriel_gabarit = courriel_gabarit
     creer_filleul(t, "f1", "100000000000011", parrain=code_de(t))
     assert t.porte.courriels == [] and dus(t) == [("f1", 8)]
     payer(t, "f1", "cus_1", "sub_1", courriel="filleul@f1.ch")
@@ -1933,7 +1954,7 @@ def test_une_reponse_200_illisible_de_la_porte_compte_l_e_mail_comme_parti():
 
     p = Porte("https://porte.exemple", "jeton", transport=httpx.MockTransport(lambda r: httpx.Response(200, text="envoyé")))
     with pytest.raises(PorteErreur) as e:
-        asyncio.run(p.courriel("a@exemple.ch", "sujet", "texte"))
+        asyncio.run(p.courriel_gabarit("a@exemple.ch", {"id": "e-plafond", "plafond": 10, "lien": "https://app.megga.ai"}))
     assert issue_de(e.value) == "parti"
 
 
@@ -1986,10 +2007,13 @@ def test_un_rattachement_n_attend_que_son_propre_e_mail(url):
     assert evenement(t, "invoice.paid", PAYE_F1).status_code == 200
     porte.panne, porte.delai = False, 1.0
     creer_filleul(t, "f2", "100000000000012")  # sans code : aucun rattachement
-    debut = time.monotonic()
+    porte.entres.clear()
     r = t.put("/atelier/clients/f2/parrain", headers=MEGGA, json={"code": code_de(t)})
-    assert r.status_code == 200 and time.monotonic() - debut < 1.8
-    assert sujets(t) == [("parrain@exemple.ch", INSCRIPTION)]
+    # L'effet, jamais la durée mesurée à l'horloge (un poste chargé la dépassait) : avant de répondre, la requête n'a confié
+    # à la porte que son propre e-mail. Les deux de f1 y seraient si elle les envoyait, l'un après l'autre, avant de
+    # répondre, et la porte les note dès qu'ils lui arrivent (relecture du 08.12.2026).
+    assert r.status_code == 200 and confies(porte) == [("parrain@exemple.ch", f"{INSCRIPTION} 100")]
+    assert sujets(t) == [("parrain@exemple.ch", f"{INSCRIPTION} 100")]
 
 
 def test_une_erreur_en_relevant_les_e_mails_ne_fait_echouer_ni_l_evenement_ni_le_rattachement(parrainage, monkeypatch):
@@ -2013,7 +2037,7 @@ def test_une_erreur_en_relevant_les_e_mails_ne_fait_echouer_ni_l_evenement_ni_le
     assert evenement(t, "invoice.payment_failed", ECHEC_P).status_code == 200
     assert t.porte.courriels == []
     assert evenement(t, "invoice.payment_failed", ECHEC_P).status_code == 200
-    assert sujets(t) == [("parrain@exemple.ch", INSCRIPTION)]
+    assert sujets(t) == [("parrain@exemple.ch", f"{INSCRIPTION} 100")]
 
 
 def test_sans_e_mail_du_la_preparation_ne_lit_rien(url, monkeypatch):
@@ -2222,11 +2246,11 @@ class PorteQuiTardePuisEnvoie(PorteAlertes):
 
     delai = 0.0
 
-    async def courriel(self, a, sujet, texte):
+    async def courriel_gabarit(self, a, donnees, theme="clair"):
         import asyncio
 
         await asyncio.sleep(self.delai)
-        return await super().courriel(a, sujet, texte)
+        return await super().courriel_gabarit(a, donnees, theme)
 
 
 def dus_puis_confirmes(t, monkeypatch) -> None:
@@ -2285,10 +2309,10 @@ def test_un_rattachement_n_envoie_pas_les_e_mails_des_autres_meme_hors_delai(url
     assert evenement(t, "invoice.paid", PAYE_F1).status_code == 200
     porte.panne, porte.delai = False, 1.0
     creer_filleul(t, "f2", "100000000000012")
-    debut = time.monotonic()
+    porte.entres.clear()
     r = t.put("/atelier/clients/f2/parrain", headers=MEGGA, json={"code": code_de(t)})
-    assert r.status_code == 200 and time.monotonic() - debut < 1.8
-    assert sujets(t) == [("parrain@exemple.ch", INSCRIPTION)]
+    assert r.status_code == 200 and confies(porte) == [("parrain@exemple.ch", f"{INSCRIPTION} 100")]
+    assert sujets(t) == [("parrain@exemple.ch", f"{INSCRIPTION} 100")]
 
 
 def test_l_arret_de_l_atelier_est_borne_sous_litestream(monkeypatch):
@@ -2466,6 +2490,33 @@ def test_un_retrait_en_echec_trois_fois_puis_un_arret_ordinaire_ne_renvoie_pas_l
     assert sorted(sujets(t2)) == PREVENUS, "chaque e-mail une fois"
 
 
+def attendre_que(condition, raison: str, borne: float = 30.0) -> None:
+    """Attend que `condition()` soit vraie, au plus `borne` secondes. Une condition, jamais un délai écrit en dur : sur un
+    poste chargé, un délai fixe fait échouer un essai sain (relecture du 08.12.2026). `condition` rend vrai ou faux ; pour
+    en rapporter une valeur, la garder dans une fermeture."""
+    debut = time.monotonic()
+    while not condition():
+        assert time.monotonic() - debut < borne, raison
+        time.sleep(0.05)
+
+
+def test_l_aide_d_attente_attend_sa_condition_et_echoue_dans_sa_borne():
+    """L'aide de l'essai d'en dessous, vérifiée : elle attend une condition qui tarde, et elle échoue dans sa borne au lieu
+    d'attendre sans fin (sa borne est mesurée ici, car c'est elle que l'aide promet)."""
+    regards = {"n": 0}
+
+    def au_troisieme_regard() -> bool:
+        regards["n"] += 1
+        return regards["n"] >= 3
+
+    attendre_que(au_troisieme_regard, "jamais vrai trois fois")
+    assert regards["n"] == 3
+    debut = time.monotonic()
+    with pytest.raises(AssertionError, match="jamais vrai"):
+        attendre_que(lambda: False, "jamais vrai", borne=0.2)
+    assert time.monotonic() - debut < 10, "la borne passée est bien celle qui s'applique"
+
+
 def test_la_conclusion_en_echec_d_un_envoi_coupe_est_lue_et_journalisee(url, monkeypatch, caplog):
     """La conclusion « parti » d'un envoi coupé à l'arrêt échoue (trois essais) : elle est lue et journalisée, jamais
     « Future exception was never retrieved » (un mutant que la suite laissait vivre)."""
@@ -2492,13 +2543,22 @@ def test_la_conclusion_en_echec_d_un_envoi_coupe_est_lue_et_journalisee(url, mon
         return vrai(self, filleul, bit)
 
     monkeypatch.setattr(Parrainages, "_retirer", retirer)
-    porte.delai = 3.0
+    porte.delai = 10.0  # bien au-delà de l'attente de l'arrêt (0,3 s) : l'envoi est coupé, sa conclusion est lue
+    assert porte.courriels == [], "les deux e-mails de f1 sont dus, aucun n'est encore parti"
+    caplog.clear()
     with caplog.at_level(logging.WARNING):
+        # L'arrêt doit tomber pendant que la porte tarde : on attend que l'e-mail lui soit parvenu (la porte le note avant
+        # de tarder), au lieu d'un délai fixe que le démarrage d'un poste chargé dépasse (relecture du 08.12.2026).
+        # Aucune requête ici : la porte tarde plus longtemps que le délai de la route (8 s) et que l'attente de l'arrêt en
+        # production (5 s), et seule l'attente raccourcie ci-dessus (0,3 s) rend l'essai bref.
         with relancer(t):
-            time.sleep(0.5)
+            attendre_que(lambda: porte.courriels, "la porte n'a reçu aucun e-mail du parrainage")
         gc.collect()
         tout = [r.getMessage() for r in caplog.records]
-    assert "courriel de parrainage : conclusion en échec (OperationalError)" in tout, tout
+    # `_fini` journalise la même phrase pour un envoi abouti : l'essai nomme le chemin de l'envoi coupé (`_lire`), sinon il
+    # passerait sans l'éprouver le jour où l'arrêt tomberait après la réponse de la porte.
+    lues = [r for r in caplog.records if "conclusion en échec (OperationalError)" in r.getMessage()]
+    assert [r.funcName for r in lues] == ["_lire"], (tout, [r.funcName for r in lues])
     assert not any("never retrieved" in m for m in tout), tout
 
 

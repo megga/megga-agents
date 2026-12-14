@@ -39,12 +39,12 @@ async function capture(page: Page, nom: string) {
 }
 
 async function dire(page: Page, texte: string) {
-  const champ = page.getByRole("textbox", { name: "Écrire à votre clone" });
+  const champ = page.getByRole("textbox", { name: "Votre message" });
   await champ.fill(texte);
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 30_000 });
   await champ.press("Enter");
   await expect(champ).toHaveValue("");
-  // La réponse arrivée, le bouton revient (le champ vide le grise : un signe y est posé le temps de le voir).
+  // La réponse arrivée, le bouton revient (le champ vide le retire : un signe y est posé le temps de le voir).
   await champ.fill(".");
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 60_000 });
   await champ.fill("");
@@ -63,9 +63,9 @@ test("sans clé ni application : le refus faute de preuve ouvre la fenêtre, le 
   await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();
   await page.getByRole("menuitem", { name: "France" }).click();
-  await page.getByText("J'ai 18 ans ou plus").click();
-  await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
-  await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
+  // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
+  await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
+  await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   const inscription = await codeRecu();
   await page.getByLabel("Code reçu par e-mail").fill(inscription);
@@ -79,7 +79,7 @@ test("sans clé ni application : le refus faute de preuve ouvre la fenêtre, le 
   await page.goto(`${APP}/clone`);
   await dire(page, `OUTIL envoyer_mail ${JSON.stringify({ a: "julie.martin@atelier-martin.fr", sujet: "Le devis", corps: "Bonjour Julie,\n\nC'est signé.\n\nBelle journée" })}`);
   await page.goto(`${APP}/clone/a-valider`);
-  const carte = page.locator('[data-testid^="carte-"]');
+  const carte = page.locator('[data-testid^="carte-"]:visible');
   await expect(carte).toHaveCount(1);
 
   // Le plancher, simulé à l'écran la première fois : la porte attend une preuve, et dit les facteurs du compte.
@@ -123,11 +123,10 @@ test("sans clé ni application : le refus faute de preuve ouvre la fenêtre, le 
   for (const sujet of ["Le planning", "La facture", "Le contrat"])
     await dire(page, `OUTIL envoyer_mail ${JSON.stringify({ a: "julie.martin@atelier-martin.fr", sujet, corps: "Bonjour Julie,\n\nVoici.\n\nBelle journée" })}`);
   await page.goto(`${APP}/clone/a-valider`);
-  const cartes = page.locator('[data-testid^="carte-"]');
-  await expect(cartes).toHaveCount(3);
-  const planning = cartes.filter({ hasText: "Le planning" });
-  const facture = cartes.filter({ hasText: "La facture" });
-  const contrat = cartes.filter({ hasText: "Le contrat" });
+  // La liste, dans l'ordre où le clone les a préparées ; le détail de la carte choisie (la première, à l'arrivée).
+  const lignes = page.locator('[data-testid^="ligne-"]:visible');
+  const detail = page.locator('[data-testid^="carte-"]:visible');
+  await expect(lignes).toHaveCount(3);
   // Les cartes relues sont au plancher (simulé) ; les « oui » sont comptés.
   const oui: string[] = [];
   await page.route("**/api/clone/a-valider", async (route) => {
@@ -138,15 +137,18 @@ test("sans clé ni application : le refus faute de preuve ouvre la fenêtre, le 
     if ((JSON.parse(route.request().postData() ?? "{}") as { geste?: string }).geste === "oui") oui.push("oui");
     return route.fallback();
   });
-  // Écarter une carte relit la file : les deux autres prennent le cadenas.
-  await contrat.getByRole("button", { name: "Écarter" }).click();
-  await expect(contrat).toHaveCount(0);
-  await expect(planning.getByRole("button", { name: "Envoyer" }).locator("svg")).toHaveCount(1);
+  // Écarter une carte relit la file : les deux autres prennent le cadenas, celle qui prend sa place (la dernière qui reste) est choisie.
+  await lignes.nth(2).click();
+  await expect(detail).toContainText("Le contrat");
+  await detail.getByRole("button", { name: "Écarter" }).click();
+  await expect(lignes).toHaveCount(2);
+  await expect(detail).toContainText("La facture");
+  await expect(detail.getByRole("button", { name: "Envoyer" }).locator("svg")).toHaveCount(1);
   // Une carte qui vient de prendre la place d'une autre attend un instant avant d'accepter un clic.
   await page.waitForTimeout(700);
 
   // Au plancher, le clic ouvre la fenêtre avant tout envoi : la preuve tient lieu de confirmation.
-  await planning.getByRole("button", { name: "Envoyer" }).click();
+  await detail.getByRole("button", { name: "Envoyer" }).click();
   const fenetrePlancher = fenetre(page);
   await expect(fenetrePlancher).toContainText("Confirmez votre identité");
   await expect(fenetrePlancher).toContainText("Code envoyé à");
@@ -155,13 +157,14 @@ test("sans clé ni application : le refus faute de preuve ouvre la fenêtre, le 
   await fenetrePlancher.getByLabel("Code reçu").fill(await codeRecu(premierCode));
   await fenetrePlancher.getByRole("button", { name: "Valider" }).click();
   await expect(fenetrePlancher).toHaveCount(0);
-  await expect(planning).toHaveCount(0);
+  await expect(lignes).toHaveCount(1);
   expect(oui).toEqual(["oui"]);
 
   // Pendant 10 minutes, la carte suivante au plancher part au clic, sans fenêtre (la toile).
   await page.waitForTimeout(700);
-  await facture.getByRole("button", { name: "Envoyer" }).click();
-  await expect(facture).toHaveCount(0);
+  await expect(detail).toContainText("Le planning");
+  await detail.getByRole("button", { name: "Envoyer" }).click();
+  await expect(lignes).toHaveCount(0);
   await expect(fenetre(page)).toHaveCount(0);
   expect(oui).toEqual(["oui", "oui"]);
   expect(erreurs).toEqual([]);

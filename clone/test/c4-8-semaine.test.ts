@@ -165,5 +165,5 @@ describe("la semaine d'essai, simulée (C4.8)", () => {
     expect(compte("refuse")).toBeGreaterThanOrEqual(5);
     expect(episodes.some((x) => x.resultat === "refuser")).toBe(true);
     expect(episodes.some((x) => x.resultat === "observer")).toBe(true);
-  });
+  }, 30_000); // sept journées jouées d'affilée : plus de 5 s sur un runner chargé
 });

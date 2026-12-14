@@ -10,12 +10,30 @@ import { TP } from "./textes-parrainage";
 const STATUTS: readonly StatutAbonnement[] = ["essai", "actif", "retard", "parti"];
 const arrondi = (n: number) => Math.round(n * 100) / 100;
 
-export function totauxDe(lignes: readonly LignePayant[], margeConnue: boolean): TotauxPayants {
+/**
+ * Les totaux, comme l'atelier (atelier/forfaits.py, vue) : le revenu par devise, jamais deux devises additionnées ; le revenu
+ * d'une seule devise, celle du catalogue, se donne aussi en un nombre (sinon null), et la marge seulement si les coûts sont
+ * dans cette devise.
+ */
+export function totauxDe(lignes: readonly LignePayant[], devise: string, deviseCouts: string | null): TotauxPayants {
   const compte = Object.fromEntries(STATUTS.map((s) => [s, lignes.filter((l) => l.abonnement.statut === s).length])) as Record<StatutAbonnement, number>;
-  const revenu = arrondi(lignes.reduce((n, l) => n + l.revenu, 0));
+  const parDevise: Record<string, number> = {};
+  for (const l of lignes) {
+    // Un atelier d'avant le 07.12.2026 : le revenu seul, dans la devise du client (sinon celle du catalogue).
+    const siens = l.revenu_par_devise ?? (l.revenu ? { [l.devise ?? devise]: l.revenu } : {});
+    for (const [d, x] of Object.entries(siens)) parDevise[d] = arrondi((parDevise[d] ?? 0) + x);
+  }
+  const revenu = Object.keys(parDevise).every((d) => d === devise) ? (parDevise[devise] ?? 0) : null;
   // Le coût de tous les abonnés, essais compris, comme l'atelier : un essai coûte sans rapporter.
   const cout = arrondi(lignes.reduce((n, l) => n + l.cout, 0));
-  return { ...compte, revenu, cout, marge: margeConnue ? arrondi(revenu - cout) : null, proches: lignes.filter((l) => l.proche).length };
+  return {
+    ...compte,
+    revenu,
+    revenu_par_devise: parDevise,
+    cout,
+    marge: revenu !== null && devise === deviseCouts ? arrondi(revenu - cout) : null,
+    proches: lignes.filter((l) => l.proche).length,
+  };
 }
 
 /** La vue du membre : ses clients seulement, les plus proches de l'enveloppe vide d'abord, puis par revenu. */
@@ -23,7 +41,7 @@ export function bornerPayants(a: Acces, v: VuePayants): VuePayants {
   const clients = v.clients
     .filter((l) => voitClient(a, l.client))
     .sort((x, y) => Number(y.proche) - Number(x.proche) || y.revenu - x.revenu || x.client.localeCompare(y.client));
-  return { ...v, clients, totaux: totauxDe(clients, v.devise === v.devise_couts) };
+  return { ...v, clients, totaux: totauxDe(clients, v.devise, v.devise_couts) };
 }
 
 /** La part consommée de l'enveloppe, en % arrondi ; null sans enveloppe. */

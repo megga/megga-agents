@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "application": "stripe",
+  "identifiants": {
+    "litiges": { "genre": "signes", "prefixes": ["du_", "dp_"], "alphabet": ["majuscules", "minuscules", "chiffres"], "longueur": [8, 64] }
+  },
+  "textes_libres": ["uncategorized_text"]
+}

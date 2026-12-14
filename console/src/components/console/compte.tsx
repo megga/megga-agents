@@ -1,6 +1,5 @@
 "use client";
 
-import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useDemande } from "@/components/admin/demande";
@@ -17,11 +16,7 @@ import { Avatar } from "./avatar";
 import { HautBas } from "./icones";
 
 // Le menu du compte, en bas du rail : la photo ou l'initiale, le thème, un lien facultatif (l'admin depuis la console, la
-// console depuis l'admin), Mon compte (dans l'admin seulement), le retour au site public (dans un nouvel onglet), se
-// déconnecter. Il sert aux deux rails.
-
-/** Le site public de MEGGA. */
-export const SITE = "https://megga.ai";
+// console depuis l'admin), Mon compte (dans l'admin seulement), se déconnecter. Il sert aux deux rails.
 
 const entree = "rounded-[10px] px-2.5 py-2 text-[14px]";
 
@@ -33,18 +28,18 @@ export function Compte({ entreprise, lien, image, monCompte }: {
 }) {
   const router = useRouter();
   const { demander, fenetre } = useDemande();
+  // Rien de choisi : clair (app/layout.tsx) ; « appareil » suit celui de l'appareil.
   const [theme, setTheme] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
     try {
-      return localStorage.getItem("theme");
+      return localStorage.getItem("theme") ?? "clair";
     } catch {
-      return null;
+      return "clair";
     }
   });
-  function choisirTheme(t: "clair" | "sombre" | null) {
+  function choisirTheme(t: "clair" | "sombre" | "appareil") {
     try {
-      if (t) localStorage.setItem("theme", t);
-      else localStorage.removeItem("theme");
+      localStorage.setItem("theme", t);
     } catch {}
     setTheme(t);
     (window as unknown as { __theme?: () => void }).__theme?.();
@@ -55,7 +50,7 @@ export function Compte({ entreprise, lien, image, monCompte }: {
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.assign("/connexion");
   }
-  const choix: [string | null, string][] = [["clair", T.themeClair], ["sombre", T.themeSombre], [null, T.themeAppareil]];
+  const choix: [string, string][] = [["clair", T.themeClair], ["sombre", T.themeSombre], ["appareil", T.themeAppareil]];
   return (
     <div className="sticky bottom-0 mt-auto w-full bg-side px-2.5 pt-2 pb-3 before:pointer-events-none before:absolute before:inset-x-0 before:-top-[18px] before:h-[18px] before:bg-linear-to-b before:from-transparent before:to-side">
       <DropdownMenu>
@@ -79,7 +74,7 @@ export function Compte({ entreprise, lien, image, monCompte }: {
                 key={nom}
                 type="button"
                 aria-pressed={theme === v}
-                onClick={() => choisirTheme(v as "clair" | "sombre" | null)}
+                onClick={() => choisirTheme(v as "clair" | "sombre" | "appareil")}
                 className="rounded-full px-2.5 py-1 text-[12.5px] font-semibold text-ink hover:bg-hover aria-pressed:bg-ink aria-pressed:text-bg"
               >
                 {nom}
@@ -92,14 +87,7 @@ export function Compte({ entreprise, lien, image, monCompte }: {
               {lien.texte}
             </DropdownMenuItem>
           )}
-          <MenuPrimitive.LinkItem
-            href={SITE}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={"flex cursor-default items-center text-ink outline-hidden select-none focus:bg-hover " + entree}
-          >
-            {T.retourSite}
-          </MenuPrimitive.LinkItem>
+          {/* « Retour au site » (T.retourSite) revient avec la vitrine : megga.ai ne se voit pas d'ici là (02.12.2026). */}
           {monCompte && (
             <DropdownMenuItem onClick={() => router.push(monCompte)} className={entree}>
               {T.monCompte}

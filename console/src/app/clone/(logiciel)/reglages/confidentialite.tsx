@@ -2,13 +2,24 @@
 
 import { useState } from "react";
 import { R_CARTE, R_LIGNE, R_PETIT, R_PETIT_ROUGE, R_TXT } from "@/components/clone/styles";
+import type { EtatAbonnement, Offre } from "@/lib/clone-paiement";
 import type { Facteurs } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { FenetresDonnees, type GesteDonnees } from "../donnees";
 
+/**
+ * Ce qui s'arrête avec le compte, sous sa confirmation (la toile) : l'essai, ou l'abonnement d'un abonné (même impayé ou en
+ * pause) ; rien sans abonnement, paiement coupé, ni pour un accès offert par l'équipe.
+ */
+export function ceQuiSArrete(a: { etat: EtatAbonnement; offre: Offre | null } | null): string | null {
+  if (a?.etat === "essai") return TC.essaiArrete;
+  if (a && a.offre && (a.etat === "actif" || a.etat === "impaye" || a.etat === "pause")) return TC.abonnementArrete(TC.essai.noms[a.offre]);
+  return null;
+}
+
 // Réglages, Confidentialité (la toile) : télécharger toutes vos données, ou supprimer le compte (la raison, la confirmation,
 // puis l'identité au plancher). « Garder vos conversations » attend que le moteur sache les garder une durée choisie (Q10).
-export function ReglagesConfidentialite({ facteurs }: { facteurs: Facteurs }) {
+export function ReglagesConfidentialite({ facteurs, abonnement = null }: { facteurs: Facteurs; abonnement?: { etat: EtatAbonnement; offre: Offre | null } | null }) {
   const [geste, setGeste] = useState<GesteDonnees | null>(null);
   return (
     <>
@@ -22,7 +33,7 @@ export function ReglagesConfidentialite({ facteurs }: { facteurs: Facteurs }) {
           <button type="button" className={R_PETIT_ROUGE} onClick={() => setGeste("effacer")}>{TC.supprimer}</button>
         </div>
       </div>
-      <FenetresDonnees geste={geste} fermer={() => setGeste(null)} facteurs={facteurs} />
+      <FenetresDonnees geste={geste} fermer={() => setGeste(null)} facteurs={facteurs} arrete={ceQuiSArrete(abonnement)} />
     </>
   );
 }

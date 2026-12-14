@@ -59,17 +59,18 @@ export function descriptionRegle(r: RegleAlerte, mesures: Mesures, devise: strin
   return parties.join(", ");
 }
 
-/** L'état d'une ligne, en un mot de couleur (jamais un point) : sa classe de texte. */
-export type EtatVu = { texte: string; classe: string };
+/** L'état d'une ligne, en un mot de couleur (jamais un point) : sa classe de texte, et le ton de son badge plein. */
+export type EtatVu = { texte: string; classe: string; ton: "bon" | "souci" | "panne" | "silence" };
 
 const RANG: Record<EtatAlerte["etat"], number> = { ok: 0, sans_donnees: 1, avertissement: 2, alerte: 3 };
 const CLASSE: Record<EtatAlerte["etat"], string> = { ok: "text-ok", sans_donnees: "text-faint", avertissement: "text-warn", alerte: "text-rouge" };
+const TON: Record<EtatAlerte["etat"], EtatVu["ton"]> = { ok: "bon", sans_donnees: "silence", avertissement: "souci", alerte: "panne" };
 
 /** L'état d'une règle : en pause, ou le pire de ses états client par client (Alerte, Avertissement, Sans données, Bon). */
 export function etatRegle(r: RegleAlerte, etats: readonly EtatAlerte[]): EtatVu {
-  if (r.en_pause) return { texte: TA.enPause, classe: "text-faint" };
+  if (r.en_pause) return { texte: TA.enPause, classe: "text-faint", ton: "silence" };
   const pire = etats.filter((e) => e.regle === r.id).reduce<EtatAlerte["etat"]>((p, e) => (RANG[e.etat] > RANG[p] ? e.etat : p), "ok");
-  return { texte: TA.etatsAlerte[pire] ?? pire, classe: CLASSE[pire] };
+  return { texte: TA.etatsAlerte[pire] ?? pire, classe: CLASSE[pire], ton: TON[pire] };
 }
 
 /** Les règles qui envoient à une destination : toutes, leurs noms, ou aucune. */

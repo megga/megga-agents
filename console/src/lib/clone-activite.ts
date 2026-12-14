@@ -1,7 +1,8 @@
 import "server-only";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
-import { cloneDe, porte, RefusPorte } from "./clone";
-import { contactSecurite, envoyer } from "./courriel";
+import { cloneDe, porte, RefusPorte, themeCourrielDuTitulaire } from "./clone";
+import { envoyerCourriel, lienActivite, lienEspace, momentCourriel } from "./courriel-modele";
+import type { Geste } from "./courriels-gabarit";
 import type { Base } from "./donnees/base";
 import { navigateurDe } from "./navigateur";
 import { TC } from "./textes-clone";
@@ -48,7 +49,30 @@ export type GenreActivite =
  * s'écrit dans l'activité et part en alerte). Pas la connexion (l'alerte de nouvel appareil s'en charge), ni le courriel et le
  * mot de passe oublié, qui ont la leur.
  */
-const SANS_ALERTE: GenreActivite[] = ["connexion", "courriel", "mot_de_passe_oublie"];
+const SANS_ALERTE = ["connexion", "courriel", "mot_de_passe_oublie"] as const satisfies readonly GenreActivite[];
+
+/** Le geste de « Compte modifié » (s-modif) de chaque modification ; « Ce n'était pas moi » a son e-mail (s-pasmoi). */
+const GESTE: Record<Exclude<GenreActivite, (typeof SANS_ALERTE)[number] | "pas_moi">, Geste> = {
+  mot_de_passe: "Mot de passe changé",
+  double_authentification: "Double authentification activée",
+  double_authentification_retiree: "Double authentification retirée",
+  cle_ajoutee: "Clé d'accès ajoutée",
+  cle_retiree: "Clé d'accès retirée",
+  cle_renommee: "Clé d'accès renommée",
+  codes_secours: "Nouveaux codes de secours",
+  codes_secours_vus: "Codes de secours affichés",
+  nom: "Prénom changé",
+  sessions_fermees: "Autres appareils déconnectés",
+  appareil_deconnecte: "Appareil déconnecté",
+  codes_faux: "Cinq codes faux, session fermée",
+  mot_de_passe_cree: "Mot de passe créé",
+  google_lie: "Google lié",
+  microsoft_lie: "Microsoft lié",
+  apple_lie: "Apple lié",
+  google_delie: "Google délié",
+  microsoft_delie: "Microsoft délié",
+  apple_delie: "Apple délié",
+};
 
 /** Ce que la console sait de l'appareil d'une requête : son navigateur et la ville que Cloudflare a vue. */
 export type Contexte = { appareil?: string; ville?: string };
@@ -98,8 +122,8 @@ export async function noterActivite(b: Base, utilisateur: string, genre: GenreAc
     const lien = await cloneDe(b, utilisateur);
     if (!lien) return;
     const corps = { titulaire: lien.titulaire, genre, le: maintenant.getTime(), ...contexte };
-    // « Ce n'était pas moi » note l'appareil déconnecté, pas celui du geste : l'alerte ne le nomme pas.
-    if (!SANS_ALERTE.includes(genre)) void alerter(b, utilisateur, genre, genre === "pas_moi" ? {} : contexte, env);
+    // « Ce n'était pas moi » note l'appareil déconnecté, pas celui du geste : c'est lui que son e-mail nomme.
+    if (!(SANS_ALERTE as readonly GenreActivite[]).includes(genre)) void alerter(b, utilisateur, lien.titulaire, genre, contexte, env, maintenant);
     if (!(await rejouer(b, utilisateur, env, maintenant))) return mettreEnAttente(b, utilisateur, corps, maintenant);
     await porte("/interne/activite", corps, env).catch(async (e) => {
       if (perdu(e)) return console.error("activité refusée par la porte :", e instanceof RefusPorte ? e.statut : "panne");
@@ -110,19 +134,27 @@ export async function noterActivite(b: Base, utilisateur: string, genre: GenreAc
   }
 }
 
-/** Le courriel d'alerte d'une modification, à l'adresse du compte ; une panne se dit au journal, sans l'adresse. */
-async function alerter(b: Base, utilisateur: string, genre: GenreActivite, contexte: Contexte, env: Env): Promise<void> {
+/**
+ * L'e-mail d'alerte d'une modification, à l'adresse du compte, dans son thème : « Compte modifié » (s-modif), ou « Appareil
+ * déconnecté » (s-pasmoi) pour « Ce n'était pas moi ». Une panne se dit au journal, sans l'adresse.
+ */
+async function alerter(b: Base, utilisateur: string, titulaire: string, genre: GenreActivite, contexte: Contexte, env: Env, maintenant: Date): Promise<void> {
   try {
     const u = await b.un<{ email: string }>('SELECT email FROM "user" WHERE id = ?', utilisateur);
     if (!u) return;
-    const texte = TC.alerteModificationTexte(TC.activiteGenres[genre] ?? TC.activiteAutre, contexte.appareil ?? null, contexte.ville ?? null, lienActivite(env), contactSecurite(env));
-    await envoyer({ a: u.email, sujet: TC.alerteModificationSujet, texte, html: `<p style="font:16px/1.5 system-ui,sans-serif">${echapper(texte)}</p>` }, env);
+    const theme = await themeCourrielDuTitulaire(titulaire, env);
+    const quand = momentCourriel(maintenant);
+    if (genre === "pas_moi") {
+      await envoyerCourriel(u.email, { id: "s-pasmoi", appareil: contexte.appareil ?? TC.appareilInconnu, ...quand, lien: lienEspace("/clone/securite", env) }, theme, env);
+      return;
+    }
+    const geste = GESTE[genre as keyof typeof GESTE];
+    if (!geste) return;
+    await envoyerCourriel(u.email, { id: "s-modif", geste, appareil: contexte.appareil, ville: contexte.ville, ...quand, lien: lienActivite(env) }, theme, env);
   } catch (e) {
     console.error("alerte de modification :", e instanceof Error ? e.message : "panne");
   }
 }
-
-const lienActivite = (env: Env) => (env.APP_URL ? `${env.APP_URL.replace(/\/+$/, "")}/clone/securite/activite` : null);
 
 /** Un refus qu'aucun rejeu ne changera (événement invalide, titulaire effacé) : l'événement est abandonné. */
 const perdu = (e: unknown) => e instanceof RefusPorte && (e.statut === 400 || e.statut === 404);
@@ -175,18 +207,20 @@ export async function appareilALaConnexion(
 ): Promise<{ temoin: string; nouveau: boolean }> {
   const jeton = temoin ?? nouveauTemoin();
   try {
-    if (!(await cloneDe(b, u.id))) return { temoin: jeton, nouveau: false };
+    const lien = await cloneDe(b, u.id);
+    if (!lien) return { temoin: jeton, nouveau: false };
     const empreinte = empreinteAppareil(jeton, env);
     const vu = await b.ecrire("UPDATE clone_appareil SET vu_le = ? WHERE utilisateur = ? AND empreinte = ?", maintenant.toISOString(), u.id, empreinte);
     if (vu.changements) return { temoin: jeton, nouveau: false };
     const connus = Number((await b.un<{ n: number }>("SELECT COUNT(*) AS n FROM clone_appareil WHERE utilisateur = ?", u.id))?.n ?? 0);
     await b.ecrire("INSERT INTO clone_appareil (utilisateur, empreinte, vu_le) VALUES (?, ?, ?) ON CONFLICT (utilisateur, empreinte) DO NOTHING", u.id, empreinte, maintenant.toISOString());
     if (!connus) return { temoin: jeton, nouveau: false };
-    const texte = TC.alerteAppareilTexte(contexte.appareil ?? TC.appareilInconnu, contexte.ville ?? null, lienActivite(env), contactSecurite(env));
-    // L'envoi ne retarde pas la connexion ; une panne se dit au journal, sans l'adresse.
-    void envoyer({ a: u.email, sujet: TC.alerteAppareilSujet, texte, html: `<p style="font:16px/1.5 system-ui,sans-serif">${echapper(texte)}</p>` }, env).catch((e) =>
-      console.error("alerte de nouvel appareil :", e instanceof Error ? e.message : "panne"),
-    );
+    // « Nouvelle connexion » (s-connexion), dans le thème du compte. L'envoi ne retarde pas la connexion ; une panne se dit au
+    // journal, sans l'adresse.
+    const donnees = { id: "s-connexion", appareil: contexte.appareil ?? TC.appareilInconnu, ville: contexte.ville, ...momentCourriel(maintenant), lien: lienActivite(env) } as const;
+    void themeCourrielDuTitulaire(lien.titulaire, env)
+      .then((theme) => envoyerCourriel(u.email, donnees, theme, env))
+      .catch((e) => console.error("alerte de nouvel appareil :", e instanceof Error ? e.message : "panne"));
     return { temoin: jeton, nouveau: true };
   } catch (e) {
     console.error("appareil à la connexion :", e instanceof Error ? e.message : "panne");
@@ -194,4 +228,3 @@ export async function appareilALaConnexion(
   }
 }
 
-const echapper = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

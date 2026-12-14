@@ -3,13 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as route } from "@/app/api/clone/adresse/route";
 import { optionsAuth } from "@/lib/auth";
 import { oublierSessions } from "@/lib/clone";
-import { CHANGEMENT_MS, masquer } from "@/lib/clone-adresse";
+import { actuelleVerifiee, CHANGEMENT_MS, commencer, masquer, poserNouvelle } from "@/lib/clone-adresse";
 import { nouveauCode } from "@/lib/clone-code";
-import type { Base } from "@/lib/donnees/base";
+import type { Base, Valeur } from "@/lib/donnees/base";
 import { PREUVE_MS } from "@/lib/preuve";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai } from "./admin/aides";
+import { sujetDe } from "./courriels-aides";
+import { sousOptionB } from "./recopie-aides";
 
 // Changer le courriel d'un clone (docs/clone-agent/24) : un code à l'adresse actuelle, un code à la nouvelle, la confirmation ;
 // la porte d'abord, puis le compte ; les autres sessions fermées ; l'ancienne adresse prévenue. La porte et l'envoi des
@@ -92,11 +94,11 @@ describe("changer de courriel", () => {
     const { cookie, id } = await inscrire();
     const autre = cookieDe(await api().signInEmail({ body: { email: "ondine@exemple.fr", password: MOT_DE_PASSE }, asResponse: true }));
     expect((await geste(cookie, { geste: "actuelle" })).status).toBe(204);
-    expect(etat.courriels.at(-1)).toMatchObject({ a: "ondine@exemple.fr", sujet: TC.codeCourrielSujet });
+    expect(etat.courriels.at(-1)).toMatchObject({ a: "ondine@exemple.fr", sujet: sujetDe("c-adresse") });
     expect((await geste(cookie, { geste: "verifier-actuelle", code: "000000" })).status).toBe(400);
     expect((await geste(cookie, { geste: "verifier-actuelle", code: codeA("ondine@exemple.fr") })).status).toBe(204);
     expect((await geste(cookie, { geste: "nouvelle", courriel: "Camille.Martin@Exemple.ch" })).status).toBe(204);
-    expect(etat.courriels.at(-1)!.a).toBe("camille.martin@exemple.ch");
+    expect(etat.courriels.at(-1)).toMatchObject({ a: "camille.martin@exemple.ch", sujet: sujetDe("c-nouvelle") });
     const v = await geste(cookie, { geste: "verifier-nouvelle", code: codeA("camille.martin@exemple.ch") });
     expect(await v.json()).toEqual({ actuelle: "ondine@exemple.fr", nouvelle: "camille.martin@exemple.ch" });
 
@@ -109,11 +111,27 @@ describe("changer de courriel", () => {
     expect(await api().getSession({ headers: new Headers({ cookie }) })).not.toBeNull();
     expect(await api().getSession({ headers: new Headers({ cookie: autre }) })).toBeNull();
     expect(porte.appels.map((a) => a.chemin)).toContain("/interne/revoquer");
-    // L'ancienne adresse est prévenue, la nouvelle à demi cachée.
-    expect(etat.courriels.at(-1)).toMatchObject({ a: "ondine@exemple.fr", sujet: TC.adresseAlerteSujet, texte: TC.adresseAlerteTexte("c***@exemple.ch") });
+    // L'ancienne adresse est prévenue, la nouvelle à demi cachée ; la nouvelle adresse reçoit le sien.
+    const fin = etat.courriels.slice(-2);
+    expect(fin.find((m) => m.a === "ondine@exemple.fr")).toMatchObject({ sujet: sujetDe("s-adresse"), texte: expect.stringContaining("c***@exemple.ch") });
+    expect(fin.find((m) => m.a === "ondine@exemple.fr")!.texte).not.toContain("camille.martin");
+    expect(fin.find((m) => m.a === "camille.martin@exemple.ch")).toMatchObject({ sujet: sujetDe("s-nouvelle") });
     // La connexion se fait avec la nouvelle adresse, plus avec l'ancienne.
     await expect(api().signInEmail({ body: { email: "camille.martin@exemple.ch", password: MOT_DE_PASSE } })).resolves.toBeTruthy();
     await expect(api().signInEmail({ body: { email: "ondine@exemple.fr", password: MOT_DE_PASSE } })).rejects.toThrow();
+  });
+
+  // D3 (phase 6 de la base, lot 4) : sous l'option B, l'adresse changée n'est acquittée que recopiée.
+  it("sous l'option B, la recopie en retard : 503 ; l'adresse est changée ici, pas acquittée", async () => {
+    const { cookie, id } = await inscrire();
+    expect((await geste(cookie, { geste: "actuelle" })).status).toBe(204);
+    expect((await geste(cookie, { geste: "verifier-actuelle", code: codeA("ondine@exemple.fr") })).status).toBe(204);
+    expect((await geste(cookie, { geste: "nouvelle", courriel: "camille.martin@exemple.ch" })).status).toBe(204);
+    expect((await geste(cookie, { geste: "verifier-nouvelle", code: codeA("camille.martin@exemple.ch") })).status).toBe(200);
+    const b = await sousOptionB(6);
+    expect((await geste(cookie, { geste: "confirmer" })).status).toBe(503);
+    expect(b.demandes()).toBe(1);
+    expect(await courrielDuCompte(id)).toBe("camille.martin@exemple.ch");
   });
 
   it("les étapes se suivent dans l'ordre, dans la même session", async () => {
@@ -129,6 +147,70 @@ describe("changer de courriel", () => {
     const autre = cookieDe(await api().signInEmail({ body: { email: "ondine@exemple.fr", password: MOT_DE_PASSE }, asResponse: true }));
     expect((await geste(autre, { geste: "verifier-nouvelle", code: codeA("x@exemple.fr") })).status).toBe(409);
     expect(appelsCourriel()).toHaveLength(0);
+  });
+
+  it("une nouvelle adresse posée pendant que le code de la précédente se vérifie n'est jamais marquée vérifiée", async () => {
+    const { cookie, id } = await inscrire();
+    expect((await geste(cookie, { geste: "actuelle" })).status).toBe(204);
+    expect((await geste(cookie, { geste: "verifier-actuelle", code: codeA("ondine@exemple.fr") })).status).toBe(204);
+    expect((await geste(cookie, { geste: "nouvelle", courriel: "a@exemple.fr" })).status).toBe(204);
+    // La course : le code de a@ vient d'être consommé quand une requête « nouvelle » pose b@, avant que a@ soit marquée.
+    const ecrire = etat.db.ecrire;
+    let course = true;
+    etat.db.ecrire = async (sql: string, ...p: Valeur[]) => {
+      const r = await ecrire(sql, ...p);
+      if (course && sql.startsWith("DELETE FROM clone_code")) {
+        course = false;
+        expect((await geste(cookie, { geste: "nouvelle", courriel: "b@exemple.fr" })).status).toBe(204);
+      }
+      return r;
+    };
+    const v = await geste(cookie, { geste: "verifier-nouvelle", code: codeA("a@exemple.fr") });
+    etat.db.ecrire = ecrire;
+    expect(course).toBe(false);
+    expect([v.status, await v.json()]).toEqual([409, { erreur: TC.adresseExpiree }]);
+    // b@, dont aucun code n'a été donné, ne se confirme pas.
+    expect(await (await geste(cookie, { geste: "confirmer" })).json()).toEqual({ erreur: TC.adresseExpiree });
+    expect(await courrielDuCompte(id)).toBe("ondine@exemple.fr");
+    expect(appelsCourriel()).toHaveLength(0);
+  });
+
+  it("un changement recommencé par une autre session pendant que le code de l'actuelle se vérifie n'en hérite pas", async () => {
+    const { cookie, id } = await inscrire();
+    const autre = cookieDe(await api().signInEmail({ body: { email: "ondine@exemple.fr", password: MOT_DE_PASSE }, asResponse: true }));
+    expect((await geste(cookie, { geste: "actuelle" })).status).toBe(204);
+    const code = codeA("ondine@exemple.fr");
+    // La course : le code de cette session vient d'être consommé quand l'autre session recommence le changement.
+    const ecrire = etat.db.ecrire;
+    let course = true;
+    etat.db.ecrire = async (sql: string, ...p: Valeur[]) => {
+      const r = await ecrire(sql, ...p);
+      if (course && sql.startsWith("DELETE FROM clone_code")) {
+        course = false;
+        expect((await geste(autre, { geste: "actuelle" })).status).toBe(204);
+      }
+      return r;
+    };
+    const v = await geste(cookie, { geste: "verifier-actuelle", code });
+    etat.db.ecrire = ecrire;
+    expect(course).toBe(false);
+    expect([v.status, await v.json()]).toEqual([409, { erreur: TC.adresseExpiree }]);
+    // L'autre session n'a donné aucun code : son adresse actuelle n'est pas vérifiée.
+    expect((await geste(autre, { geste: "nouvelle", courriel: "x@exemple.fr" })).status).toBe(409);
+    expect((await etat.db.un<{ v: unknown }>("SELECT actuelle_le AS v FROM clone_adresse WHERE utilisateur = ?", id))?.v).toBeNull();
+    expect(etat.courriels.some((m) => m.a === "x@exemple.fr")).toBe(false);
+  });
+
+  it("une nouvelle adresse ne se pose que dans le changement de sa session, l'actuelle vérifiée", async () => {
+    const { id } = await inscrire();
+    await commencer(etat.db, id, "s1");
+    expect(await poserNouvelle(etat.db, id, "s1", "a@exemple.fr")).toBe(false);
+    expect(await actuelleVerifiee(etat.db, id, "s1")).toBe(true);
+    // Une autre session recommence : la première n'écrit plus rien dans son changement.
+    await commencer(etat.db, id, "s2");
+    expect(await actuelleVerifiee(etat.db, id, "s1")).toBe(false);
+    expect(await poserNouvelle(etat.db, id, "s1", "a@exemple.fr")).toBe(false);
+    expect(await etat.db.un("SELECT session, actuelle_le, nouvelle FROM clone_adresse WHERE utilisateur = ?", id)).toEqual({ session: "s2", actuelle_le: null, nouvelle: null });
   });
 
   it("après 15 minutes, tout est à recommencer", async () => {

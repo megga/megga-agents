@@ -26,7 +26,13 @@ export type GesteDonnees = "telecharger" | "effacer";
 type Raison = keyof typeof TC.raisonsDepart;
 const RAISONS = Object.entries(TC.raisonsDepart) as [Raison, string][];
 
-export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs }: { geste: GesteDonnees | null; fermer: () => void; facteurs: Facteurs }) {
+export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs, arrete = null }: {
+  geste: GesteDonnees | null;
+  fermer: () => void;
+  facteurs: Facteurs;
+  /** Ce qui s'arrête avec le compte (lot 3 de l'audit) : l'essai ou l'abonnement, sous la confirmation ; rien sans abonnement. */
+  arrete?: string | null;
+}) {
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
   // Supprimer le compte : l'étape, la raison choisie, les précisions.
@@ -144,7 +150,7 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs }: { geste
         </form>
       </Fenetre>
 
-      <Fenetre ouvert={geste === "effacer" && etape === "confirmer" && preuve === null} fermer={fermer} titre={TC.supprimerConfirmer}>
+      <Fenetre ouvert={geste === "effacer" && etape === "confirmer" && preuve === null} fermer={fermer} titre={TC.supprimerConfirmer} sous={arrete}>
         <form onSubmit={supprimer} className="flex flex-col gap-[22px]">
           <Erreur texte={erreur} />
           <ActionsFenetre>

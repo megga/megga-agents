@@ -12,13 +12,10 @@ import visageTilo from "./mascottes/visage-tilo.webp";
 import visageZephi from "./mascottes/visage-zephi.webp";
 
 // Le clone du titulaire, tel que la toile le montre : sa mascotte, son nom et sa couleur. La mascotte (ou l'avatar et son
-// prénom) est celle choisie à l'onboarding (lot 6), que la porte garde (GET /profil) ; Zephi à défaut, comme la toile, avec la
-// couleur des bulles du clone (#3B82F6). Le visage (192 px, détouré ; la toile, Rail, table des visages) remplace la tête GG
-// de l'ancienne DA, dans la barre, l'en-tête de la conversation et chaque bulle du clone. Une image décorative : le nom est
-// toujours écrit à côté.
-
-/** La couleur des bulles du clone (toile, Main : COULEUR_DEFAUT.clone). */
-export const COULEUR_CLONE = "#3B82F6";
+// prénom) est celle choisie à l'onboarding (lot 6), que la porte garde (GET /profil) ; Zephi à défaut, comme la toile. Sa
+// couleur est celle de sa fiche (components/clone/agents.tsx, useCouleurClone). Le visage (192 px, détouré ; la toile, Rail,
+// table des visages) remplace la tête GG de l'ancienne DA, dans la barre, l'en-tête de la conversation et chaque bulle du
+// clone. Une image décorative : le nom est toujours écrit à côté.
 
 const VISAGES: Record<Mascotte, { src: string; width: number; height: number }> = {
   Nilo: visageNilo,
@@ -30,6 +27,9 @@ const VISAGES: Record<Mascotte, { src: string; width: number; height: number }> 
   Ouma: visageOuma,
   Zephi: visageZephi,
 };
+
+/** Le visage d'une mascotte (192 px, détouré). */
+export const visageMascotte = (m: Mascotte) => VISAGES[m];
 
 const ProfilContexte = createContext<Profil>(PROFIL_DEFAUT);
 

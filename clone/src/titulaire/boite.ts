@@ -1,7 +1,7 @@
 // La boîte du titulaire, chez Google ou chez Microsoft (lot C4.5) : chaque lecture et chaque action, par le relais, chez le
 // fournisseur de la boîte branchée. Le reste de l'instance ne parle qu'ici, jamais au relais d'un fournisseur en direct.
 
-import type { EvenementCree, EvenementLu, Fournisseur, MailLu, MailParti, RechercheMail } from "../../commun/relais";
+import type { EvenementCree, EvenementLu, Fournisseur, MailLu, MailParti, PieceJointe, RechercheMail } from "../../commun/relais";
 import { accesBoite, brancheDe, type Domaine, jetonsBoite } from "./comptes";
 import type { Magasin } from "./magasin";
 
@@ -49,7 +49,7 @@ export const fil = (m: Magasin, a: Acces, f: string): Promise<MailLu[]> =>
 export const agenda = (m: Magasin, a: Acces, d: { depuis: string; jusqua: string; page?: string }): Promise<{ evenements: EvenementLu[]; suivante: string | null }> =>
   a.fournisseur === "microsoft" ? m.env.RELAIS.lotAgendaMicrosoft({ acces: a.acces, ...d, moi: a.courriel }) : m.env.RELAIS.lotAgenda({ acces: a.acces, ...d });
 
-export const envoyer = (m: Magasin, a: Acces, d: { a: string; sujet: string; corps: string; messageId: string; enReponseA?: string }): Promise<MailParti> =>
+export const envoyer = (m: Magasin, a: Acces, d: { a: string; sujet: string; corps: string; messageId: string; enReponseA?: string; pieces?: PieceJointe[] }): Promise<MailParti> =>
   a.fournisseur === "microsoft" ? m.env.RELAIS.envoyerOutlook({ acces: a.acces, ...d }) : m.env.RELAIS.envoyerGmail({ acces: a.acces, ...d });
 
 export const archiver = (m: Magasin, a: Acces, id: string): Promise<boolean> =>

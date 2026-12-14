@@ -1,6 +1,6 @@
 # Phase 6, lot 2 : l'image de la console prête pour l'option B
 
-Fait le 30.11.2026, sur `megga/base-phase-6-lot-2-63cda9`, parti de `main` (`ea005c0d`). Le plan : [phase-6.md](https://github.com/megga/megga-agents/blob/megga/base-phase-6-console-plan/docs/base-cloudflare/phase-6.md) (PR 291), sections 3.3, 7 et 10. Les règles : [prompt.md](prompt.md). Rien n'est déployé, aucun secret posé, aucune ressource Cloudflare créée, aucun accès à Neon.
+Fait le 30.11.2026, sur `megga/base-phase-6-lot-2-63cda9`, parti de `main` (`ea005c0d`). Le plan : [phase-6.md](phase-6.md) (PR 291), sections 3.3, 7 et 10. Les règles : [prompt.md](prompt.md). Rien n'est déployé, aucun secret posé, aucune ressource Cloudflare créée, aucun accès à Neon.
 
 Chaque fait porte sa source : **lu** (le fichier et sa version), **mesuré** (la commande, le lieu, la date), **estimé**, **à vérifier**.
 

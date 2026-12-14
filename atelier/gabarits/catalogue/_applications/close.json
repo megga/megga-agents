@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "application": "close",
+  "coupes": {
+    "close_contacts": {
+      "outil": "search_contacts",
+      "cle": true,
+      "chemins": [
+        "count",
+        "hasMore",
+        "items[].name",
+        "items[].title",
+        "items[].primaryEmail",
+        "items[].dateCreated",
+        "items[].dateUpdated"
+      ],
+      "plafond": 5,
+      "exiges": ["items"]
+    },
+    "close_affaires": {
+      "outil": "list_opportunities",
+      "cle": true,
+      "chemins": [
+        "count",
+        "hasMore",
+        "items[].leadName",
+        "items[].userName",
+        "items[].statusLabel",
+        "items[].statusType",
+        "items[].pipelineName",
+        "items[].valueCents",
+        "items[].valueCurrency",
+        "items[].valueFormatted",
+        "items[].valuePeriod",
+        "items[].confidence",
+        "items[].dateWon",
+        "items[].dateCreated",
+        "items[].dateUpdated"
+      ],
+      "plafond": 20,
+      "exiges": ["items"]
+    }
+  }
+}

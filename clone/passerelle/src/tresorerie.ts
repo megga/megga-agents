@@ -1,6 +1,6 @@
 // La trésorerie de la passerelle (docs/clone-agent/13, « La trésorerie ») : le coût de chaque appel, et un plafond de
-// dépense par fournisseur et par jour. Au-delà, la passerelle échoue fermée : Claude plafonné, la tâche passe aux
-// modèles maison ; les modèles maison plafonnés, rien ne part.
+// dépense par fournisseur et par jour. Au-delà, la passerelle échoue fermée : un fournisseur extérieur plafonné (Claude
+// ou Google), la tâche passe aux modèles maison ; les modèles maison plafonnés, rien ne part.
 //
 // Chaque appel réserve d'abord son coût le plus haut possible, dans le Durable Object du fournisseur (qui ne traite
 // qu'une requête à la fois) : des appels simultanés ne peuvent pas dépasser le plafond ensemble. Après l'appel, la
@@ -13,7 +13,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 
-export type Fournisseur = "anthropic" | "maison";
+export type Fournisseur = "anthropic" | "google" | "maison";
 
 export interface EnvTresorerie {
   TRESORERIE: DurableObjectNamespace<Tresorerie>;
@@ -23,10 +23,15 @@ export interface EnvTresorerie {
   PRIX_LEGER_LONG: string;
   PRIX_STANDARD: string;
   PRIX_DIFFICILE: string;
+  /** Les paliers chez Google (moteurs.ts) : pas de prix long. */
+  PRIX_GOOGLE_LEGER: string;
+  PRIX_GOOGLE_STANDARD: string;
+  PRIX_GOOGLE_DIFFICILE: string;
   PRIX_MAISON_PETIT: string;
   PRIX_MAISON_GRAND: string;
   /** Plafonds du jour, en dollars, par fournisseur. */
   PLAFOND_JOUR_ANTHROPIC: string;
+  PLAFOND_JOUR_GOOGLE: string;
   PLAFOND_JOUR_MAISON: string;
   /** La part du plafond de chaque fournisseur que les titulaires gratuits peuvent prendre à eux tous (0,3 par défaut). */
   PART_GRATUIT?: string;
@@ -87,6 +92,11 @@ export class Tresorerie extends DurableObject {
 
   /** Réserver `estimation` si la dépense, les réservations et elle restent sous le plafond : l'identifiant de la réservation, ou null. */
   async reserver(estimation: number, plafond: number): Promise<string | null> {
+    // Une estimation qui n'est pas un nombre fini ne réserve rien : NaN passerait toutes les comparaisons au plafond.
+    if (!Number.isFinite(estimation) || estimation < 0 || !Number.isFinite(plafond)) {
+      console.log(JSON.stringify({ passerelle: "tresorerie-montant-illisible", temps: "reservation" }));
+      return null;
+    }
     const c = await this.compte();
     if (c.depense + reserve(c) + estimation > plafond) return null;
     const id = crypto.randomUUID();
@@ -99,7 +109,9 @@ export class Tresorerie extends DurableObject {
     const c = await this.compte();
     const i = id ? c.reservations.findIndex((r) => r.id === id) : -1;
     const reservations = i >= 0 ? [...c.reservations.slice(0, i), ...c.reservations.slice(i + 1)] : c.reservations;
-    const n = { ...c, reservations, depense: c.depense + Math.max(0, Math.round(reel)) };
+    // Un coût qui n'est pas un nombre fini compte zéro, et laisse une ligne au journal : jamais NaN dans la dépense du jour.
+    if (!Number.isFinite(reel)) console.log(JSON.stringify({ passerelle: "tresorerie-montant-illisible", temps: "reglement" }));
+    const n = { ...c, reservations, depense: c.depense + (Number.isFinite(reel) ? Math.max(0, Math.round(reel)) : 0) };
     await this.ctx.storage.put("compte", n);
     return n.depense;
   }
@@ -132,7 +144,7 @@ const partGratuit = (env: EnvTresorerie) => {
 
 /** Réserver sans jamais lever : une trésorerie injoignable vaut un plafond atteint. */
 export async function reserverSur(env: EnvTresorerie, f: Fournisseur, estimation: number, gratuit = false): Promise<Reservation> {
-  const plafond = plafondMicro(f === "anthropic" ? env.PLAFOND_JOUR_ANTHROPIC : env.PLAFOND_JOUR_MAISON);
+  const plafond = plafondMicro(f === "anthropic" ? env.PLAFOND_JOUR_ANTHROPIC : f === "google" ? env.PLAFOND_JOUR_GOOGLE : env.PLAFOND_JOUR_MAISON);
   let part: string | null = null;
   try {
     if (gratuit) {

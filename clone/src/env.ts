@@ -21,9 +21,44 @@ export interface Env {
   COURRIEL?: SendEmail;
   /** L'expéditeur des courriels, sur notifications.megga.ai. */
   COURRIEL_DE?: string;
+  /** L'expéditeur des courriels de l'abonnement (lot 3 de l'audit, décision G) : compte@notifications.megga.ai, nom « MEGGA ». */
+  COURRIEL_COMPTE_DE?: string;
+  /**
+   * Le paiement du clone (lot 3 de l'audit) : « coupe » (par défaut : la naissance en gratuit d'avant, aucun appel à Stripe),
+   * « test » (la clé de test de Stripe) ou « reel » (la clé réelle, seulement avec l'accord de Julien). La clé doit être du même
+   * mode, sinon le paiement reste coupé.
+   */
+  PAIEMENT?: string;
+  /** En « test » : les seuls titulaires qui passent par le paiement de test (identifiants opaques, séparés par des virgules). */
+  PAIEMENT_TEST_TITULAIRES?: string;
+  /** L'adresse de l'espace client, où Stripe ramène le titulaire (https://app.megga.ai). */
+  ADRESSE_CONSOLE?: string;
   /** Composio (lot C4.6c) : « ferme » (par défaut), « essai » (les seuls titulaires de COMPOSIO_TITULAIRES) ou « ouvert ». */
   COMPOSIO?: string;
   COMPOSIO_TITULAIRES?: string;
+  /**
+   * Les applications à clé d'API (sous-lot 26.4) : « ferme » (par défaut), « essai » (les seuls titulaires de
+   * APPLICATIONS_CLE_TITULAIRES) ou « ouvert ».
+   */
+  APPLICATIONS_CLE?: string;
+  APPLICATIONS_CLE_TITULAIRES?: string;
+  /**
+   * Les applications fermées à tous les titulaires (sous-lot 26.0b) : des ids séparés par des virgules, en minuscules. Un id
+   * ferme l'application chez le fournisseur de connexions (« c-<id> ») et à clé (« k-<id> ») ; vide, rien n'est fermé.
+   */
+  APPLICATIONS_FERMEES?: string;
+  /**
+   * Les applications en essai (sous-lot S6 du plan 29) : même format qu'APPLICATIONS_FERMEES. Ouvertes aux seuls titulaires
+   * d'essai de leur voie (COMPOSIO_TITULAIRES pour « c-<id> », APPLICATIONS_CLE_TITULAIRES pour « k-<id> »), fermées aux
+   * autres ; un id aussi dans APPLICATIONS_FERMEES est fermé à tous. Vide, rien n'est en essai.
+   */
+  APPLICATIONS_EN_ESSAI?: string;
+  /**
+   * Le retour d'une instance à un instant donné (plan F2, src/porte/restauration.ts) : « fermee » (par défaut) ou « essai »
+   * (les seuls titulaires de RESTAURATION_TITULAIRES, identifiants opaques séparés par des virgules). Pas de mode ouvert.
+   */
+  RESTAURATION?: string;
+  RESTAURATION_TITULAIRES?: string;
   // Secrets.
   CLE_SESSION: string;
   /**
@@ -41,6 +76,10 @@ export interface Env {
   CLE_ZONE_EUROPE: string;
   CLE_ZONE_ETATS_UNIS?: string;
   STRIPE_SIGNATURE: string;
+  /** La clé restreinte de Stripe, réduite aux gestes du clone (décision B du lot 3) : rk_test_… en essai, rk_live_… en réel. */
+  STRIPE_CLE?: string;
+  /** Pour les essais seulement : le faux Stripe (test/faux-stripe.js). En ligne, absent : la porte parle à api.stripe.com. */
+  STRIPE_API?: Fetcher;
   CLE_ADMIN: string;
   /** Le jeton de la console (app.megga.ai), seule à faire naître un titulaire et à lui ouvrir une session. */
   CLE_CONSOLE?: string;

@@ -15,7 +15,7 @@ import { TA } from "@/lib/admin/textes";
 export type Choix<T> = { valeur: T; nom: string };
 
 /** Le bouton d'une liste dans une fenêtre (.fen) : comme ses champs (CHAMP), la flèche fine à droite. */
-export const BOUTON_LISTE = "h-[46px] w-full min-w-0 rounded-full bg-champ-5 pr-4 pl-[18px] text-[15px] text-ink";
+export const BOUTON_LISTE = "h-10 w-full min-w-0 rounded-xl bg-champ-5 pr-3 pl-3.5 text-[14px] text-ink";
 
 /** « Changer » au bout d'une ligne d'un dossier (.kd-choix) : la valeur est écrite sur la ligne, la liste s'ouvre dessous. */
 const CHANGER = "flex h-9 flex-none items-center gap-1.5 rounded-full bg-carte pr-2.5 pl-3.5 text-[13px] font-[500] text-ink hover:bg-champ data-popup-open:bg-champ";

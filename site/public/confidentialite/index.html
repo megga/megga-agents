@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Confidentialité · MEGGA</title>
+<script>try{var h=location.hash.slice(1),t=localStorage.getItem('clone-theme');if(h==='clair'||h==='sombre'){t=h;localStorage.setItem('clone-theme',h)}if(t==='clair'||t==='sombre')document.documentElement.setAttribute('data-theme-site',t)}catch(e){}</script>
+<link rel="stylesheet" href="../polices/poppins.css">
+<style>
+/* Une page de texte du site : la colonne de lecture (720 px), les onglets des quatre pages légales, les couleurs du site
+   (clair par défaut, Graphite en sombre, choix du site gardé dans le navigateur). */
+:root{
+  color-scheme:light;
+  --fond:#F7FAFE; --carte:#EBF1F8; --blanc:#FFFFFF; --encre:#010714; --texte:#5E636C; --bord:#E1E7EF;
+  --lien:#05379A; --ac-fond:#FFF1CC; --ac-texte:#6B4200; --pr-fond:#E3ECFF; --pr-texte:#0B3A9E;
+  --police:"Poppins",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme-site="clair"]){
+  color-scheme:dark; --fond:#121416; --carte:#1E2023; --blanc:#232528; --encre:#ECEDEF; --texte:#AEB3BC; --bord:#2E3136;
+  --lien:#8AB0FF; --ac-fond:#3A2E12; --ac-texte:#F3C97A; --pr-fond:#1B2A48; --pr-texte:#B9CEFF;
+}}
+:root[data-theme-site="sombre"]{
+  color-scheme:dark; --fond:#121416; --carte:#1E2023; --blanc:#232528; --encre:#ECEDEF; --texte:#AEB3BC; --bord:#2E3136;
+  --lien:#8AB0FF; --ac-fond:#3A2E12; --ac-texte:#F3C97A; --pr-fond:#1B2A48; --pr-texte:#B9CEFF;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--fond);color:var(--texte);font:400 15.5px/1.7 var(--police);-webkit-font-smoothing:antialiased}
+a{color:var(--lien);text-underline-offset:3px}
+a:focus-visible{outline:2px solid var(--lien);outline-offset:2px;border-radius:4px}
+.cadre{max-width:1146px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header.tete{padding-block:22px 10px}
+header.tete .cadre{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.logo{display:inline-flex;color:var(--encre)}
+.logo-svg{height:20px;width:auto}
+nav.onglets{border-bottom:1px solid var(--bord)}
+@media (min-resolution:2dppx){nav.onglets{border-bottom-width:.5px}}
+nav.onglets .cadre{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-block:10px}
+nav.onglets .cadre::-webkit-scrollbar{display:none}
+nav.onglets a{flex:none;padding:6px 14px;border-radius:999px;color:var(--texte);text-decoration:none;font-weight:500;font-size:14px;white-space:nowrap}
+nav.onglets a:hover{background:var(--carte);color:var(--encre)}
+nav.onglets a[aria-current="page"]{background:var(--carte);color:var(--encre)}
+main{padding-block:48px 80px}
+article{max-width:720px}
+h1{margin:0 0 6px;color:var(--encre);font:600 clamp(28px,4vw,40px)/1.2 var(--police);letter-spacing:-.02em;text-wrap:balance}
+.date{margin:0 0 32px;font-size:13.5px}
+h2{margin:40px 0 10px;color:var(--encre);font:600 19px/1.35 var(--police);text-wrap:balance;scroll-margin-top:24px}
+h3{margin:26px 0 8px;color:var(--encre);font:600 16px/1.4 var(--police)}
+p{margin:0 0 14px}
+ul,ol{margin:0 0 14px;padding-left:22px}
+li{margin:4px 0}
+strong{color:var(--encre);font-weight:600}
+code{font-size:.9em;background:var(--carte);padding:1px 5px;border-radius:5px}
+h2#l-essentiel+p,h2#l-essentiel+p+p{background:var(--carte);border-radius:14px;padding:16px 18px;color:var(--encre)}
+.tableau{overflow-x:auto;margin:6px 0 18px;border:1px solid var(--bord);border-radius:12px;background:var(--blanc)}
+@media (min-resolution:2dppx){.tableau{border-width:.5px}}
+table{border-collapse:collapse;width:100%;min-width:560px;font-size:14px;line-height:1.55}
+th,td{text-align:left;vertical-align:top;padding:10px 14px;border-bottom:1px solid var(--bord)}
+@media (min-resolution:2dppx){th,td{border-bottom-width:.5px}}
+thead th{color:var(--encre);font-weight:600;background:var(--carte)}
+tbody tr:last-child td{border-bottom:0}
+mark.ac{background:var(--ac-fond);color:var(--ac-texte);padding:1px 5px;border-radius:5px;font-weight:500}
+mark.pr{background:var(--pr-fond);color:var(--pr-texte);padding:1px 5px;border-radius:5px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+mark.pr sup{font-size:10px;font-weight:600;margin-left:3px;line-height:0}
+footer.pied{border-top:1px solid var(--bord);padding-block:24px 40px;font-size:13.5px}
+@media (min-resolution:2dppx){footer.pied{border-top-width:.5px}}
+footer.pied .cadre{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
+footer.pied nav{display:flex;flex-wrap:wrap;gap:6px 20px}
+footer.pied a{color:var(--texte);text-decoration:none}
+footer.pied a:hover{color:var(--encre)}
+@media (max-width:640px){main{padding-block:28px 56px}body{font-size:15px}}
+</style>
+</head>
+<body>
+<header class="tete"><div class="cadre"><a class="logo" href="../" aria-label="MEGGA, accueil"><svg class="logo-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 419" fill="currentColor" role="img" aria-label="MEGGA"><polygon points="92 0 237.62 219.08 384 0 475 0 475.31 63.04 363.87 229.77 237.7 418.79 104.93 220.12 104.62 419 0 419 0 0 92 0"/><polygon points="826 0 826.06 94.73 622.1 94.74 621.94 167.65 791.33 167.66 791.33 251.37 622.01 251.37 621.99 324.3 826.05 324.29 825.97 419 517.35 419 517 0 826 0"/><path d="M1052,0c46.64,5.38,88.55,22.94,122.21,59.67-22.79,28.12-37.71,60.3-47.08,96.28-7.89-14.68-16.56-27.02-28.35-37.25-40.39-35.04-99.55-30.53-134.81,9.66-40.25,45.89-40.1,117.16.48,162.82,35.48,39.93,94.73,44.05,134.83,8.67,14.5-12.89,25.12-28.95,32.24-48.42l-95.26-.1-.03-83.65,192.78-.02c8.8,28.23,5.09,73.7-2.86,101.4-22.71,79.15-85.98,140.1-169.06,149-2.17.23-4.11.34-5.1.93h-31c-42.03-4.33-81.34-20.79-113.04-49.92-96.69-88.85-90.73-249.43,12.42-329.58,29.62-23.01,64.08-35.58,100.62-39.5h31Z"/><path d="M1732,0l188,418.23v.77h-104.98l-42.28-94.7h-124.31s-42.38,94.7-42.38,94.7h-104.22c.24-1.34.57-2.95,1.41-4.82L1690,0h42ZM1739.67,250.92l-29.06-64.46-29.15,64.86,58.21-.39Z"/><path d="M1351,419h-29c-47.56,0-91.35-24.53-123.87-60,24.65-30.5,36.53-57.89,47.2-96.18,7.43,14.3,16.5,27.51,28.71,37.93,36.96,31.55,90.34,30.86,126.22-1.89,13.97-12.75,24.27-28.48,31.18-47.43l-94.84-.08-.05-83.65,192.4-.03c2.59,9.14,3.94,17.82,4.5,27.2,4.34,72.2-25.1,142.48-83.13,186.34-29.43,22.24-63.45,34.03-99.32,37.8Z"/><path d="M1351,0c43.2,4.34,82.78,21.02,114.61,50.52,6.43,5.96,12.05,11.43,17.39,19.2l-56.72,84.95c-7.57-14.34-16.16-25.96-27.71-36.03-33.9-29.56-83.44-31.58-119.35-4.39-12.97,9.71-22.64,21.92-30.74,35.77l-101.14-.14c10.87-40.77,32.85-75.32,63.12-102.25,31.59-28.19,70.35-43.46,111.55-47.62h29Z"/><polygon points="475.11 419 370.91 419 370.69 251.26 475.21 95.29 475.11 419"/></svg></a></div></header>
+<nav class="onglets" aria-label="Informations légales"><div class="cadre"><a href="../conditions/">Conditions d'utilisation</a><a href="../confidentialite/" aria-current="page">Confidentialité</a><a href="../cookies/">Cookies</a><a href="../mentions-legales/">Mentions légales</a></div></nav>
+<main><div class="cadre"><article>
+<h1>Politique de confidentialité du clone MEGGA</h1>
+<p class="date">Dernière mise à jour : 1er décembre 2026</p>
+<h2 id="l-essentiel">L'essentiel</h2>
+<p>Le clone lit vos e-mails et votre agenda pour travailler pour vous, et pour rien d'autre : vos données ne servent jamais à entraîner des modèles d'IA, ni à la publicité, et nous ne les vendons pas. Le texte de vos e-mails est effacé dès que le clone en a tiré ce qui lui sert. Ce que nous reconnaissons comme sensible reste chez nous et notre hébergeur ; un fournisseur d'IA extérieur ne reçoit que du texte où les noms, adresses et numéros détectés ont été masqués. Vos données sont stockées dans la zone Europe de notre hébergeur, et vous pouvez tout voir, tout télécharger et tout supprimer depuis les Réglages.</p>
+<h2 id="1-qui-est-responsable">1. Qui est responsable</h2>
+<p>Le responsable du traitement est MEGGA Inc., société du Delaware, 584 Castro St, Ste 4108, San Francisco, CA 94114, États-Unis. Pour toute question sur vos données : <a href="mailto:support@megga.ai">support@megga.ai</a>.</p>
+<p>MEGGA est établie aux États-Unis. Le règlement général sur la protection des données (RGPD) s'applique parce que nous proposons le clone à des personnes qui se trouvent dans l'Union européenne (art. 3, par. 2). La loi fédérale suisse sur la protection des données (nLPD) s'applique parce que nous le proposons en Suisse.</p>
+<ul><li>Représentant en Suisse (art. 14 nLPD) : Julien Gauthier, Rue du Rhône 84, 1204 Genève, Suisse.</li></ul>
+<p>Cette politique couvre le clone, l'application app.megga.ai et le site megga.ai. Elle ne couvre pas les services que vous connectez (Google, Microsoft, applications tierces), qui ont leurs propres règles.</p>
+<h2 id="2-les-donnees-que-nous-traitons">2. Les données que nous traitons</h2>
+<div class="tableau"><table><thead><tr><th scope="col">Source</th><th scope="col">Données</th></tr></thead><tbody><tr><td>Votre compte</td><td>e-mail, prénom, pays, mot de passe (sous forme d'empreinte), clés d'accès et double authentification si vous les activez, accords donnés, offre choisie. Si vous entrez par Google ou Microsoft : votre nom, votre e-mail et un identifiant de compte</td></tr><tr><td>La sécurité</td><td>appareils connectés et leur ville (jamais l'adresse IP), activité du compte (connexions, modifications), codes envoyés par e-mail (empreinte seulement)</td></tr><tr><td>Votre boîte mail et votre agenda</td><td>voir la section 4</td></tr><tr><td>Vos échanges avec le clone</td><td>vos messages, ses réponses, vos corrections, vos réponses à ses questions, vos règles et vos réglages d'autonomie</td></tr><tr><td>Le portrait</td><td>ce que le clone retient de vous : faits, proches et contacts, habitudes, préférences, exemples de votre style, chacun avec sa source</td></tr><tr><td>Le journal</td><td>ce que le clone a proposé et fait, ce qui l'a décidé, et le résultat</td></tr><tr><td>Les applications connectées</td><td>ce que le clone y lit ou y écrit pour la tâche que vous lui confiez</td></tr><tr><td>Le paiement</td><td>traité par Stripe : nom, e-mail, pays, carte (nous n'en voyons que la marque et les derniers chiffres), factures</td></tr><tr><td>L'assistance</td><td>vos messages au support, dans le chat ou par e-mail</td></tr><tr><td>L'utilisation</td><td>crédits consommés par jour et par application ; nombres techniques sans contenu (tâches, éléments masqués, refus)</td></tr><tr><td>Le départ</td><td>la raison donnée en supprimant votre compte, gardée sans lien avec vous</td></tr></tbody></table></div>
+<p><strong>Les personnes de vos e-mails.</strong> Vos e-mails et votre agenda parlent d'autres personnes. Le clone traite leurs données seulement pour vous rendre le service, jamais pour un autre utilisateur ni pour MEGGA (voir la section 11).</p>
+<p><strong>Les données sensibles.</strong> Vos e-mails peuvent contenir des données de santé, des numéros de compte, des pièces d'identité ou des opinions. Le clone les repère, les marque comme sensibles et ne les envoie jamais à un fournisseur extérieur (section 5). Il ne retient jamais un mot de passe, un code ou un numéro de carte.</p>
+<h2 id="3-pourquoi-et-sur-quelle-base">3. Pourquoi, et sur quelle base</h2>
+<div class="tableau"><table><thead><tr><th scope="col">Finalité</th><th scope="col">Base légale (RGPD)</th></tr></thead><tbody><tr><td>Créer et gérer votre compte ; faire fonctionner le clone ; lire les comptes que vous connectez ; préparer et faire les actions que vous permettez</td><td>exécution du contrat (art. 6, par. 1, let. b)</td></tr><tr><td>Traiter les données sensibles présentes dans vos e-mails</td><td>votre consentement exprès, donné en connectant votre boîte (art. 9, par. 2, let. a) ; vous le retirez en déconnectant la boîte</td></tr><tr><td>Traiter les données des personnes qui figurent dans vos e-mails et votre agenda</td><td>intérêt légitime, le vôtre et le nôtre, à vous rendre le service demandé (art. 6, par. 1, let. f)</td></tr><tr><td>Sécuriser le service : codes, alertes, détection des abus et des intrusions</td><td>intérêt légitime</td></tr><tr><td>Facturer, tenir la comptabilité, répondre aux autorités</td><td>obligation légale (art. 6, par. 1, let. c)</td></tr><tr><td>Répondre à vos demandes d'assistance</td><td>exécution du contrat</td></tr><tr><td>Vous écrire au sujet du service : codes, alertes, renouvellement, changements</td><td>exécution du contrat et obligation légale</td></tr><tr><td>Comprendre pourquoi vous partez</td><td>intérêt légitime ; la réponse est gardée sans lien avec vous</td></tr></tbody></table></div>
+<p>Nous ne vous envoyons aucun message publicitaire : nos e-mails ne concernent que votre compte, sa sécurité, sa facturation, et le point du jour si vous l'avez choisi.</p>
+<p>Le clone ne prend aucune décision qui produit des effets juridiques sur vous à votre place : vous réglez ce qu'il fait seul, et vous validez le reste.</p>
+<h2 id="4-google-et-microsoft-ce-que-le-clone-lit">4. Google et Microsoft : ce que le clone lit</h2>
+<p>Vous connectez une seule boîte à la fois : Gmail et Google Agenda, ou Outlook, sa messagerie et son calendrier.</p>
+<p><strong>Ce que le clone lit et fait</strong>, avec l'accord que vous donnez sur la page de Google ou de Microsoft :</p>
+<ul><li>vos e-mails (expéditeur, destinataires, date, objet, texte), pour apprendre votre style, savoir qui vous écrit et ce qui attend une réponse, et préparer vos réponses ; les pièces jointes ne sont pas lues pour apprendre, et le clone n'en ouvre une que pour une tâche que vous lui confiez ;</li><li>votre agenda (événements, horaires, lieux, participants), pour connaître votre rythme et préparer ou déplacer des rendez-vous ;</li><li>envoyer un e-mail, ranger ou étiqueter un message, créer ou modifier un événement : seulement dans les limites de vos réglages d'autonomie.</li></ul>
+<p><strong>Ce qui est lu au départ.</strong> Selon votre offre : vos e-mails des 12 derniers mois (Plus) ou tout votre historique (Pro et Ultra), et votre agenda des 6 derniers mois et tout son futur. Vous pouvez arrêter la lecture ou tout effacer, source par source, dans le logiciel. Ensuite, le clone lit vos nouveaux messages et événements au fil de l'eau pour travailler.</p>
+<p><strong>Ce que nous gardons.</strong> Le texte d'un e-mail est effacé dès que le clone en a tiré ce qui lui sert. Il ne reste que ce qu'il en a appris (des faits, des contacts, vos habitudes), quelques extraits de vos e-mails envoyés choisis comme exemples de votre style, et l'identifiant du message chez Google ou Microsoft. Vos originaux restent dans votre boîte. Les accès à votre boîte sont chiffrés, et effacés quand vous la déconnectez.</p>
+<p><strong>Retirer l'accès.</strong> Dans le logiciel, sur la page de votre boîte : « Déconnecter ». Chez Google : myaccount.google.com/connections. Chez Microsoft : account.live.com/consent/Manage pour un compte personnel, myapps.microsoft.com pour un compte professionnel (ou demandez à votre administrateur). La déconnexion arrête toute lecture. Pour effacer aussi ce que le clone a appris d'une source, utilisez « Effacer » sur cette source, ou supprimez votre compte.</p>
+<p><strong>Utilisation limitée des données Google.</strong> L'utilisation par MEGGA des informations reçues des API de Google, et leur transfert à toute autre application, respectent la Google API Services User Data Policy, y compris ses exigences d'utilisation limitée (« Limited Use »). En anglais, comme Google le demande : « MEGGA's use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements. » Concrètement :</p>
+<ul><li>nous n'utilisons ces données que pour les fonctions du clone que vous voyez et utilisez ;</li><li>nous ne les transférons à personne, sauf aux sous-traitants qui font fonctionner ces fonctions (section 6), pour la sécurité, ou si la loi l'exige ;</li><li>nous ne les utilisons jamais pour la publicité, et nous ne les vendons pas ;</li><li>aucun humain ne les lit, sauf avec votre accord exprès pour des messages précis, pour enquêter sur un abus ou une faille, ou si la loi l'exige ;</li><li>nous ne les utilisons pas pour développer, améliorer ou entraîner des modèles d'IA ou d'apprentissage automatique généraux.</li></ul>
+<p>Nous appliquons les mêmes engagements aux données reçues de Microsoft.</p>
+<h2 id="5-le-clone-et-l-ia">5. Le clone et l'IA</h2>
+<ul><li><strong>Aucun entraînement.</strong> Vos e-mails, vos documents et vos conversations ne servent jamais à entraîner un modèle d'IA, ni chez nous ni chez nos fournisseurs. Le clone apprend votre style en gardant des exemples dans votre espace, pas en modifiant un modèle.</li><li><strong>Nos modèles internes.</strong> La plupart des tâches, et tout ce qui touche à vos données brutes, sont traitées par des modèles d'IA ouverts que nous faisons tourner chez notre hébergeur, sous contrat, sans conservation ni entraînement.</li><li><strong>Un fournisseur extérieur, sur du texte masqué seulement.</strong> Pour certaines tâches, comme rédiger dans votre style, le clone fait appel à un fournisseur de modèles d'IA, aux États-Unis. Avant tout envoi, les noms, adresses, numéros et autres éléments détectés sont remplacés par des repères neutres (« personne 1 »), différents à chaque tâche. La correspondance reste chez nous, chiffrée, et s'efface à la fin de la tâche. Ce que nous reconnaissons comme sensible n'est jamais envoyé, même masqué ; dans le doute, la tâche reste chez nous. Ce fournisseur n'a pas le droit d'utiliser ces textes pour entraîner ses modèles.</li><li><strong>Les limites, sans détour.</strong> Masquer n'est pas anonymiser : nous gardons la correspondance le temps de la tâche, donc ces textes restent des données personnelles, protégées comme telles. Et aucune détection n'est parfaite : un surnom ou un détail très particulier peut passer.</li><li><strong>Ce que vous voyez.</strong> Le Journal indique, tâche par tâche, si elle est restée chez MEGGA (notre hébergeur compris) ou si un partenaire IA externe en a vu une version masquée.</li></ul>
+<h2 id="6-qui-a-acces-a-vos-donnees">6. Qui a accès à vos données</h2>
+<p><strong>Chez MEGGA.</strong> Personne ne lit vos e-mails ni vos conversations, sauf dans trois cas : le support, sur votre demande écrite et pour le temps nécessaire ; un accès d'urgence pour la sécurité, qui demande deux personnes, est enregistré, et dont vous êtes averti ; une obligation légale. Le reste du temps, notre équipe ne voit que des nombres, sans contenu.</p>
+<p><strong>Nos sous-traitants.</strong> Ils traitent vos données pour nous, sous contrat, et seulement pour leur rôle. Nous vous donnons le nom de chacun sur simple demande à <a href="mailto:support@megga.ai">support@megga.ai</a>.</p>
+<div class="tableau"><table><thead><tr><th scope="col">Rôle</th><th scope="col">Pays</th></tr></thead><tbody><tr><td>Cloudflare, notre hébergeur : hébergement, stockage, réseau, e-mails du service, calcul de nos modèles d'IA internes</td><td>données stockées dans l'Union européenne ; réseau mondial ; le calcul des modèles n'a pas de lieu garanti</td></tr><tr><td>Un fournisseur de modèles d'IA, sur du texte masqué seulement</td><td>États-Unis</td></tr><tr><td>Un service de connexion d'applications, pour les applications du catalogue sans connexion directe</td><td>États-Unis</td></tr><tr><td>Stripe : paiements et factures</td><td>Irlande et États-Unis</td></tr><tr><td>Intercom : chat et e-mails d'assistance</td><td>Union européenne (Irlande) ; accès possible depuis les États-Unis</td></tr></tbody></table></div>
+<p>Stripe est aussi responsable de certains traitements, comme la lutte contre la fraude : voir stripe.com/privacy. Le chat d'assistance peut vous répondre d'abord par un assistant d'IA ; il vous le dit, et une personne prend le relais quand vous le demandez.</p>
+<p><strong>Les applications que vous connectez.</strong> Quand vous demandez au clone d'agir dans une application, il lui transmet ce qu'il faut pour la tâche, et son éditeur le traite selon ses propres règles. Le clone n'envoie pas à une application tierce une donnée qu'il reconnaît comme sensible.</p>
+<p><strong>Les destinataires de vos messages</strong>, quand le clone envoie pour vous un e-mail ou une invitation.</p>
+<p><strong>Les autorités</strong>, seulement si la loi nous y oblige. MEGGA étant une société américaine, une autorité américaine peut lui adresser une demande. Nous n'y répondons que si elle est juridiquement contraignante, nous la contestons si elle est excessive, et nous vous prévenons quand la loi le permet.</p>
+<p><strong>Un nouveau propriétaire</strong>, si MEGGA ou le clone change de mains : nous vous prévenons avant, et vous pouvez supprimer votre compte avant le transfert.</p>
+<h2 id="7-transferts-hors-de-suisse-et-de-l-union-europeenne">7. Transferts hors de Suisse et de l'Union européenne</h2>
+<p>Vos données sont stockées dans la zone Europe de notre hébergeur. Si vous résidez en Suisse, elles sont stockées dans l'Union européenne, ce que vous acceptez à l'inscription ; la Suisse reconnaît à l'Union une protection adéquate.</p>
+<p>Vos données peuvent cependant être traitées ailleurs :</p>
+<ul><li>par MEGGA elle-même : notre équipe peut accéder au service depuis la Suisse, l'Union européenne et les États-Unis pour le faire fonctionner et le sécuriser, dans les limites de la section 6 ;</li><li>par les sous-traitants établis ou actifs aux États-Unis (section 6).</li></ul>
+<p>Ces transferts reposent sur les clauses contractuelles types de la Commission européenne, adaptées au droit suisse ; Cloudflare, Stripe et Intercom sont aussi certifiés au Data Privacy Framework entre l'Union européenne, la Suisse et les États-Unis. S'y ajoutent le chiffrement, une clé propre à chaque utilisateur et des accès restreints et enregistrés. Une copie des garanties vous est remise sur demande.</p>
+<h2 id="8-combien-de-temps-nous-gardons-vos-donnees">8. Combien de temps nous gardons vos données</h2>
+<div class="tableau"><table><thead><tr><th scope="col">Donnée</th><th scope="col">Durée</th></tr></thead><tbody><tr><td>Texte des e-mails lus</td><td>effacé dès que le clone en a tiré ce qui lui sert</td></tr><tr><td>Ce que le clone en a appris, exemples de style, portrait</td><td>jusqu'à ce que vous l'effaciez, ou supprimiez votre compte</td></tr><tr><td>Conversation avec le clone</td><td>selon votre réglage : 30 jours, 1 an (au départ) ou toujours</td></tr><tr><td>Correspondance des éléments masqués</td><td>effacée à la fin de chaque tâche</td></tr><tr><td>Action proposée et non validée</td><td>abandonnée après 48 heures, sans rien envoyer</td></tr><tr><td>Journal des actions, activité du compte</td><td>12 mois</td></tr><tr><td>Ville d'un appareil connecté</td><td>effacée avec la session</td></tr><tr><td>Empreinte d'un appareil déjà connu</td><td>13 mois, et effacée avec le compte</td></tr><tr><td>Code envoyé par e-mail</td><td>valable 10 minutes ; seule son empreinte est gardée</td></tr><tr><td>Accès à vos comptes connectés</td><td>jusqu'à leur déconnexion</td></tr><tr><td>Inscription non terminée par Google ou Microsoft</td><td>effacée après 24 heures</td></tr><tr><td>Compte sans abonnement (essai fini, résiliation)</td><td>mis en veille après 30 jours sans visite ; e-mail au bout de 11 mois ; effacé au bout de 12 mois</td></tr><tr><td>Nombres techniques sans contenu</td><td>13 mois</td></tr><tr><td>Échanges avec le support</td><td>2 ans après le dernier échange</td></tr><tr><td>Factures et paiements</td><td>la durée légale de conservation des pièces comptables, 10 ans</td></tr><tr><td>Raison d'un départ</td><td>sans lien avec vous</td></tr></tbody></table></div>
+<p><strong>Supprimer votre compte</strong> efface votre clone tout de suite et coupe ses accès : nous révoquons nos accès chez Google et Apple, effaçons nos jetons Microsoft et déconnectons vos applications. Les copies de récupération de notre hébergeur s'effacent ensuite : tout a disparu sous 30 jours, sauf les factures, gardées le temps que la loi l'exige.</p>
+<h2 id="9-la-securite">9. La sécurité</h2>
+<ul><li>Chaque utilisateur a son propre espace, isolé de celui des autres, chiffré avec sa propre clé.</li><li>Les données sont chiffrées pendant leurs transferts et là où elles sont stockées.</li><li>La double authentification par une application d'authentification et les clés d'accès sont proposées dès l'inscription. Toute modification sensible du compte demande une preuve d'identité, et une alerte part par e-mail à chaque modification et à chaque connexion depuis un nouvel appareil.</li><li>En cas de violation de données, nous prévenons l'autorité compétente, dans les 72 heures quand le RGPD l'exige, et nous vous prévenons si le risque pour vous est élevé.</li></ul>
+<p>Pour signaler une faille : <a href="mailto:support@megga.ai">support@megga.ai</a>.</p>
+<h2 id="10-vos-droits">10. Vos droits</h2>
+<p>Vous pouvez à tout moment :</p>
+<ul><li><strong>voir</strong> vos données : le Portrait, le Journal, l'activité du compte ;</li><li><strong>les télécharger</strong> dans un format lisible par une machine : Réglages, Confidentialité, « Télécharger vos données » ;</li><li><strong>corriger</strong> ou <strong>faire oublier</strong> un fait, une personne ou une source ;</li><li><strong>tout supprimer</strong> : Réglages, Confidentialité ;</li><li><strong>vous opposer</strong> à un traitement fondé sur l'intérêt légitime, ou en demander la limitation ;</li><li><strong>retirer un accord</strong>, pour l'avenir, en déconnectant une boîte ou une application ;</li><li><strong>connaître le nom</strong> de nos sous-traitants.</li></ul>
+<p>Pour le reste, écrivez à <a href="mailto:support@megga.ai">support@megga.ai</a>. Nous répondons dans les 30 jours, et pouvons vous demander de prouver votre identité.</p>
+<p>Vous pouvez aussi vous plaindre auprès d'une autorité : en Suisse, le Préposé fédéral à la protection des données et à la transparence (PFPDT, edoeb.admin.ch) ; dans l'Union européenne, l'autorité de protection des données de votre pays.</p>
+<h2 id="11-si-vous-figurez-dans-les-e-mails-d-un-utilisateur">11. Si vous figurez dans les e-mails d'un utilisateur</h2>
+<p>Si vous écrivez à une personne qui utilise un clone MEGGA, ou si vous figurez dans son agenda, le clone traite vos données pour elle seule : il lit vos messages pour l'aider à y répondre, et peut retenir votre nom, votre lien avec elle et la façon dont elle vous écrit. Il ne s'en sert jamais pour quelqu'un d'autre, ni pour entraîner un modèle. Les e-mails qu'il envoie le signalent.</p>
+<p>Nous ne pouvons pas prévenir chacune de ces personnes individuellement : cela demanderait des efforts disproportionnés (art. 14, par. 5, let. b RGPD ; art. 20 nLPD). Vous gardez vos droits : écrivez à <a href="mailto:support@megga.ai">support@megga.ai</a>.</p>
+<h2 id="12-les-cookies">12. Les cookies</h2>
+<p>Nous n'utilisons que les traceurs nécessaires à la connexion et à la sécurité, la mémoire de votre thème, et ceux du chat d'assistance quand il est présent. Aucune publicité, aucune mesure d'audience. Le détail : <a href="../cookies/">megga.ai/cookies</a>.</p>
+<h2 id="13-les-changements-de-cette-politique">13. Les changements de cette politique</h2>
+<p>Pour un changement important, nous vous prévenons par e-mail au moins 30 jours avant son entrée en vigueur. La date en tête de cette page indique la version en vigueur.</p>
+<h2 id="14-contact">14. Contact</h2>
+<p>MEGGA Inc., 584 Castro St, Ste 4108, San Francisco, CA 94114, États-Unis.<br>E-mail : <a href="mailto:support@megga.ai">support@megga.ai</a></p>
+</article></div></main>
+<footer class="pied"><div class="cadre"><span>© 2026 MEGGA Inc.</span><nav aria-label="Pages légales"><a href="../conditions/">Conditions d'utilisation</a><a href="../confidentialite/" aria-current="page">Confidentialité</a><a href="../cookies/">Cookies</a><a href="../mentions-legales/">Mentions légales</a><a href="../contact/">Contact</a></nav></div></footer>
+</body>
+</html>

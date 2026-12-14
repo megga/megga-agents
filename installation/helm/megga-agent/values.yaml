@@ -10,7 +10,7 @@ image:
 
 # Les secrets du client, au choix :
 # - existingSecret : un Secret avec ces clés, remises en variables : DATABASE_URL, MEGGA_LICENCE,
-#   META_TOKEN, META_APP_SECRET, META_VERIFY_TOKEN, ANTHROPIC_API_KEY, DEEPSEEK_API_KEY,
+#   META_TOKEN, META_APP_SECRET, META_VERIFY_TOKEN, ANTHROPIC_API_KEY, GOOGLE_API_KEY, DEEPSEEK_API_KEY,
 #   et ELEVENLABS_API_KEY (facultative) ;
 # - des fichiers montés par son coffre (pilote CSI de Vault, Key Vault...) : le volume dans
 #   extraVolumes et extraVolumeMounts, et chaque secret dans extraEnv sous la forme <NOM>_FILE.

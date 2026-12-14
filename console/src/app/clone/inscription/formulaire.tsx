@@ -4,7 +4,7 @@ import { CheckIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { EntreeClone } from "@/components/clone/entree";
-import { Actions, BOUTON, CHAMP, CODE, ETIQUETTE, Erreur, LIEN } from "@/components/clone/entree-styles";
+import { Actions, BOUTON, BOUTON_ETEINT, CHAMP, CODE_TOILE, CONTOUR, CONTOUR_BOUTON, ETIQUETTE, Erreur, LIEN } from "@/components/clone/entree-styles";
 import { BoutonsFournisseurs, LogoFournisseur, Ou } from "@/components/connexion/fournisseurs";
 import { HautBas } from "@/components/console/icones";
 import { Button } from "@/components/ui/button";
@@ -12,12 +12,15 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Fournisseur } from "@/lib/fournisseurs";
+import { LIENS_LEGAUX } from "@/lib/liens-legaux";
 import { LONGUEUR_CODE, normaliserCode } from "@/lib/parrainage";
+import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
 
 // L'inscription d'un clone (lot C1.4b ; toile Connexion du 29.11.2026), en deux temps :
 // 1. Google, Microsoft, Apple, ou l'e-mail et le mot de passe ;
-// 2. « Presque fini » : le prénom, le pays, la majorité et les accords ; puis, sans fenêtre de confirmation (toile v272), le code
+// 2. « Presque fini » : le prénom, le pays et les deux accords (lot 1 de l'audit : les conditions acceptées, la politique lue,
+//    chacune avec le lien vers son texte sur megga.ai ; le bouton éteint tant qu'elles ne sont pas cochées) ; puis, sans fenêtre de confirmation (toile v272), le code
 //    reçu à l'adresse quand elle n'est pas garantie (l'e-mail, Microsoft, un compte Google hors Gmail et Workspace), et la
 //    naissance du clone.
 // Un compte né d'un fournisseur (compte) commence au deuxième temps, avec son adresse et son prénom ; « Changer de compte »
@@ -32,12 +35,15 @@ type Pays = { code: string; nom: string };
 /** Un compte né de Google, Microsoft ou Apple, qui attend « Presque fini ». */
 export type CompteEnAttente = { courriel: string; fournisseur: Fournisseur | null; prenom: string; garantie: boolean };
 
-/** Une case à cocher de la toile : un carré gris, bleu une fois cochée, avec sa coche ; la case et son libellé ensemble. */
-function Case({ id, coche, onChange, children }: { id: string; coche: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) {
+/**
+ * Une case à cocher de la toile : un carré gris, bleu une fois cochée, avec sa coche, centrée sur sa ligne (toile v252) ; la
+ * case et son libellé ensemble. Un lien du libellé s'ouvre sans cocher la case.
+ */
+function Case({ id, coche, onChange, occupe = false, children }: { id: string; coche: boolean; onChange: (v: boolean) => void; occupe?: boolean; children: React.ReactNode }) {
   return (
-    <label htmlFor={id} className="flex cursor-pointer items-start gap-2.5 text-[14px] leading-5 text-ink">
-      <input id={id} type="checkbox" checked={coche} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
-      <span className="mt-px grid size-[18px] flex-none place-items-center rounded-md bg-champ peer-checked:bg-bleu peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink [&>svg]:hidden peer-checked:[&>svg]:block">
+    <label htmlFor={id} className="flex cursor-pointer items-center gap-2.5 text-[14px] leading-5 text-ink">
+      <input id={id} type="checkbox" checked={coche} disabled={occupe} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
+      <span className="grid size-[18px] flex-none place-items-center rounded-[6px] bg-champ peer-checked:bg-bleu peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink [&>svg]:hidden peer-checked:[&>svg]:block">
         <CheckIcon className="size-[11px] text-white" strokeWidth={3} aria-hidden />
       </span>
       <span>{children}</span>
@@ -45,8 +51,19 @@ function Case({ id, coche, onChange, children }: { id: string; coche: boolean; o
   );
 }
 
-export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur: erreurInitiale = null, parrain: depuisLien = "" }: {
+/** Le lien vers un texte légal, sur le site (jamais une page du logiciel) : un nouvel onglet, souligné comme la toile. */
+function LienLegal({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="text-ink underline underline-offset-[3px] hover:text-white">
+      {children}
+    </a>
+  );
+}
+
+export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur: erreurInitiale = null, parrain: depuisLien = "", contact = "" }: {
   pays: Pays[];
+  /** L'adresse du support, pour le lien d'un compte suspendu au retour d'un fournisseur. */
+  contact?: string;
   /** Le code de parrainage venu du lien, déjà normalisé. */
   parrain?: string;
   fournisseurs?: Fournisseur[];
@@ -59,19 +76,20 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
   const [parrain, setParrain] = useState(depuisLien);
   const [motDePasse, setMotDePasse] = useState("");
   const [choix, setChoix] = useState<Pays | null>(null);
-  const [majeur, setMajeur] = useState(false);
-  const [traitement, setTraitement] = useState(false);
-  const [comptes, setComptes] = useState(false);
-  const [ue, setUe] = useState(false);
+  const [conditions, setConditions] = useState(false);
+  const [confidentialite, setConfidentialite] = useState(false);
   const [erreur, setErreur] = useState<string | null>(erreurInitiale);
   const [envoi, setEnvoi] = useState(false);
-  const [attente, setAttente] = useState(false);
+  // La création seule change le libellé du bouton ; envoi éteint les boutons pendant toute requête.
+  const [creation, setCreation] = useState(false);
   // identifiants, puis presque (« Presque fini »), puis le code reçu par e-mail.
   const [etape, setEtape] = useState<"identifiants" | "presque" | "code">(compte ? "presque" : "identifiants");
   const [code, setCode] = useState("");
   const router = useRouter();
   // Le code MEGGA : toujours par e-mail ; après un fournisseur, seulement si l'adresse n'est pas garantie.
   const avecCode = !compte || !compte.garantie;
+  // « Presque fini » : prêt quand le pays est choisi et les deux cases cochées.
+  const pret = choix !== null && conditions && confidentialite;
 
   // Le code du lien survit au départ chez Google, Microsoft ou Apple : gardé dans l'onglet, repris au retour (« Presque fini »).
   useEffect(() => {
@@ -96,10 +114,9 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
 
   async function valider(e: React.FormEvent) {
     e.preventDefault();
+    // Le bouton éteint ne soumet rien (son clic est annulé, Entrée dans un champ aussi) ; ce garde le double.
+    if (!pret) return;
     setErreur(null);
-    if (!choix) return setErreur(TC.erreurChamps);
-    if (!majeur) return setErreur(TC.erreurMajeur);
-    if (!traitement || !comptes) return setErreur(TC.erreurAccords);
     // Un simple choix ne se confirme pas (règle de Julien) : « Créer mon compte » envoie le code, ou crée le compte.
     if (!avecCode) return creer();
     if (await demanderCode()) setEtape("code");
@@ -122,21 +139,18 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
     if (!choix) return;
     setErreur(null);
     setEnvoi(true);
-    const accords = { pays: choix.code, majeur, accordTraitement: traitement, accordComptes: comptes, accordUe: ue, ...(parrain ? { parrain } : {}) };
+    setCreation(true);
+    const accords = { pays: choix.code, accordConditions: conditions, accordConfidentialite: confidentialite, ...(parrain ? { parrain } : {}) };
     const r = await fetch(compte ? "/api/clone/inscription/fournisseur" : "/api/clone/inscription", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(compte ? { prenom, code, ...accords } : { prenom, courriel, motDePasse, code, ...accords }),
     }).catch(() => null);
-    const corps = (await r?.json().catch(() => ({}))) as { suite?: string; erreur?: string; attente?: boolean };
-    if (r?.status === 202 && corps.attente) {
-      setAttente(true);
-      setEnvoi(false);
-      return;
-    }
+    const corps = (await r?.json().catch(() => ({}))) as { suite?: string; erreur?: string };
     if (!r?.ok || !corps.suite) {
       setErreur(corps.erreur ?? TC.erreurGenerale);
       setEnvoi(false);
+      setCreation(false);
       return;
     }
     try {
@@ -151,40 +165,69 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
   /** « Changer de compte » : un compte né d'un fournisseur est effacé (aucun accord donné) ; sinon, retour à l'e-mail. */
   async function changerDeCompte() {
     if (!compte) return (setErreur(null), setEtape("identifiants"));
+    setErreur(null);
     setEnvoi(true);
-    await fetch("/api/clone/inscription/fournisseur", { method: "DELETE" }).catch(() => null);
+    const r = await fetch("/api/clone/inscription/fournisseur", { method: "DELETE" }).catch(() => null);
+    // Un refus ou une panne (hors 409, un compte qui n'attend plus : la page le mène ailleurs) : on le dit et on reste, les
+    // boutons rallumés. La page est relue : si le compte est encore là elle revient la même, avec l'erreur ; s'il est parti
+    // malgré la réponse (l'effacement fait, sa recopie non confirmée), elle repart à neuf.
+    if (!r || (r.status !== 204 && r.status !== 409)) {
+      setErreur(TC.erreurGenerale);
+      setEnvoi(false);
+      router.refresh();
+      return;
+    }
     // La session vient de se fermer : la page se refait à neuf, sans compte.
     router.replace("/clone/inscription");
     router.refresh();
   }
 
-  if (attente)
-    return (
-      <EntreeClone scene="presque">
-        <p className="m-0 text-center text-[15px] font-medium text-ink">{TC.listeAttente}</p>
-      </EntreeClone>
-    );
+  /**
+   * Le lien sous la carte du code : le chemin de « Changer de compte ». Par e-mail, le code saisi est oublié et les deux
+   * accords sont à redonner (ils valaient pour l'adresse d'avant).
+   */
+  async function changerDAdresse() {
+    if (!compte) {
+      setCode("");
+      setConditions(false);
+      setConfidentialite(false);
+    }
+    await changerDeCompte();
+  }
 
+  // Le code de l'inscription, aux mesures de la toile (D. Code d'inscription : Zephi et Ouma) : le titre et l'adresse au
+  // milieu, le bleu du bouton sur ses 36 px, et « Changer d'adresse » sous la carte, qui ramène au premier temps.
   if (etape === "code")
     return (
-      <EntreeClone scene="verification" titre={TC.verificationTitre}>
+      <EntreeClone
+        scene="verification"
+        titre={TC.verificationTitre}
+        titreCentre
+        bas={
+          // Comme la toile (.lien) : rien ne change au survol.
+          // Un compte né d'un fournisseur n'a pas d'adresse à changer : le geste efface ce compte, il garde son nom.
+          <button type="button" disabled={envoi} className={`${LIEN} ${CONTOUR} hover:no-underline! disabled:cursor-default`} onClick={() => void changerDAdresse()}>
+            {compte ? TC.changerDeCompte : TC.changerAdresse}
+          </button>
+        }
+      >
         <form onSubmit={creer} className="flex flex-col gap-5">
-          <p className="m-0 text-[15px] leading-6 text-muted-ink">
+          <p className="m-0 text-center text-[15px] leading-6 text-muted-ink">
             {TC.codeEnvoyeA} <b className="font-medium break-all text-ink">{courriel}</b>
           </p>
           <div className="flex flex-col gap-2">
             <Label htmlFor="code-courriel" className="sr-only">{TC.codeCourrielTitre}</Label>
-            <Input id="code-courriel" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} className={CODE} />
+            <Input id="code-courriel" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} className={CODE_TOILE} />
           </div>
           <Erreur texte={erreur} />
           <Actions
             lien={
-              <button type="button" disabled={envoi} className={LIEN} onClick={() => void demanderCode()}>
+              <button type="button" disabled={envoi} className={`${LIEN} ${CONTOUR} hover:no-underline!`} onClick={() => void demanderCode()}>
                 {TC.renvoyer}
               </button>
             }
           >
-            <Button type="submit" disabled={envoi} aria-live="polite" className={BOUTON}>{envoi ? TC.creation : TC.creer}</Button>
+            <Button type="submit" disabled={envoi} aria-live="polite" className={`${BOUTON} ${CONTOUR_BOUTON} border-0!`}>{creation ? TC.creation : TC.creer}</Button>
           </Actions>
         </form>
       </EntreeClone>
@@ -218,7 +261,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
             <Label htmlFor="mot-de-passe" className={ETIQUETTE}>{TC.motDePasse}</Label>
             <Input id="mot-de-passe" type="password" required minLength={8} autoComplete="new-password" placeholder={TC.huitCaracteres} value={motDePasse} onChange={(e) => setMotDePasse(e.target.value)} className={CHAMP} />
           </div>
-          <Erreur texte={erreur} />
+          <Erreur texte={erreur} lien={erreur === T.compteSuspendu && contact ? { mot: T.leSupport, href: `mailto:${contact}` } : null} />
           <Actions>
             <Button type="submit" className={BOUTON}>{TC.continuer}</Button>
           </Actions>
@@ -278,10 +321,14 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
           />
         </div>
         <div className="mt-1 flex flex-col gap-3">
-          {choix?.code === "CH" && <Case id="ue" coche={ue} onChange={setUe}>{TC.accordUe}</Case>}
-          <Case id="majeur" coche={majeur} onChange={setMajeur}>{TC.majeur}</Case>
-          <Case id="traitement" coche={traitement} onChange={setTraitement}>{TC.accordTraitement}</Case>
-          <Case id="comptes" coche={comptes} onChange={setComptes}>{TC.accordComptes}</Case>
+          <Case id="conditions" coche={conditions} onChange={setConditions} occupe={envoi}>
+            {TC.accordConditions.avant}
+            <LienLegal href={LIENS_LEGAUX.conditions}>{TC.accordConditions.lien}</LienLegal>
+          </Case>
+          <Case id="confidentialite" coche={confidentialite} onChange={setConfidentialite} occupe={envoi}>
+            {TC.accordConfidentialite.avant}
+            <LienLegal href={LIENS_LEGAUX.confidentialite}>{TC.accordConfidentialite.lien}</LienLegal>
+          </Case>
         </div>
         <Erreur texte={erreur} />
         <Actions
@@ -291,7 +338,18 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
             </button>
           }
         >
-          <Button type="submit" disabled={envoi} className={BOUTON}>{avecCode ? TC.continuer : TC.creer}</Button>
+          {/* Éteint, et non désactivé (toile, .btn.off) : atteignable au clavier, son clic ne fait rien, ni Entrée dans un champ. */}
+          <Button
+            type="submit"
+            disabled={envoi}
+            aria-disabled={!pret}
+            onClick={(e) => {
+              if (!pret) e.preventDefault();
+            }}
+            className={pret ? BOUTON : BOUTON_ETEINT}
+          >
+            {avecCode ? TC.continuer : TC.creer}
+          </Button>
         </Actions>
       </form>
     </EntreeClone>

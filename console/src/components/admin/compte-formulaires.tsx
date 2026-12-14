@@ -4,9 +4,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Confirmation } from "@/components/admin/confirmation";
 import { useDemande } from "@/components/admin/demande";
-import { envoyer, refusDe } from "@/components/admin/envoyer";
+import { envoyer, refusDe, refusPreuve } from "@/components/admin/envoyer";
 import { ErreursChamps, Fait } from "@/components/admin/erreurs";
 import { cadre, champ, etiquette, titreBloc } from "@/components/admin/formulaire";
+import { useStyleDossiers } from "@/components/admin/gestes-dossier";
+import { usePreuveCompte } from "@/components/admin/preuve-compte";
 import { Avatar } from "@/components/console/avatar";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,10 +16,17 @@ import { TA } from "@/lib/admin/textes";
 
 // Les formulaires de Mon compte : la photo (choisie, recadrée en carré au centre et réduite à 256 px ici, dans le navigateur,
 // puis envoyée en base64), le nom, le mot de passe, les autres appareils. Après chaque geste, la page se relit
-// (router.refresh) : le menu du compte montre aussitôt le nouveau nom ou la nouvelle photo.
+// (router.refresh) : le menu du compte montre aussitôt le nouveau nom ou la nouvelle photo. Pour un membre interne, la route
+// demande la preuve d'identité (403 { preuve: true }) : « Confirmez votre identité » s'ouvre (components/admin/preuve-compte.tsx),
+// puis le geste repart.
 
 const COTE = 256;
-const bouton = "rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque disabled:opacity-60";
+/**
+ * Le bouton plein : bleu dans l'admin (règle de Julien du 29.11.2026) ; l'espace des entreprises garde le sien tant qu'il ne
+ * reçoit que des corrections de sécurité (Q13 de l'audit).
+ */
+const BOUTON = "rounded-full px-4 py-2 text-[14px] font-bold disabled:opacity-60 ";
+const useBouton = () => BOUTON + (useStyleDossiers() ? "bg-bleu text-on-bleu" : "bg-marque text-on-marque");
 const boutonDiscret = "trait rounded-full bg-bg px-3.5 py-1.5 text-[13.5px] font-semibold text-ink hover:bg-hover disabled:opacity-60";
 
 /** L'image choisie, lue par le navigateur ; refusée si elle ne se lit pas. */
@@ -69,9 +78,11 @@ export function base64(blob: Blob): Promise<string> {
 }
 
 export function PhotoCompte({ nom, image }: { nom: string; image: string | null }) {
+  const bouton = useBouton();
   const router = useRouter();
   const choix = useRef<HTMLInputElement>(null);
   const { demander, fenetre } = useDemande();
+  const preuve = usePreuveCompte();
   const [apercu, setApercu] = useState<{ blob: Blob; url: string } | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [fait, setFait] = useState<string | null>(null);
@@ -95,7 +106,7 @@ export function PhotoCompte({ nom, image }: { nom: string; image: string | null 
     }
   }
 
-  async function agir(geste: () => Promise<unknown>, texte: string) {
+  async function agir(geste: () => Promise<unknown>, texte: string): Promise<void> {
     setEnvoi(true);
     setErreur(null);
     try {
@@ -104,6 +115,7 @@ export function PhotoCompte({ nom, image }: { nom: string; image: string | null 
       setFait(texte);
       router.refresh();
     } catch (e) {
+      if (preuve.actif && refusPreuve(e)) return preuve.apresRefus(() => agir(geste, texte));
       setErreur(refusDe(e).erreur);
     } finally {
       setEnvoi(false);
@@ -162,15 +174,16 @@ export function PhotoCompte({ nom, image }: { nom: string; image: string | null 
 }
 
 export function NomCompte({ nom: initial, courriel }: { nom: string; courriel: string }) {
+  const bouton = useBouton();
   const router = useRouter();
   const [nom, setNom] = useState(initial);
   const { avant, fenetre } = useDemande();
+  const preuve = usePreuveCompte();
   const [erreur, setErreur] = useState<string | null>(null);
   const [fait, setFait] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
 
-  async function enregistrer(e: React.FormEvent) {
-    e.preventDefault();
+  async function enregistrer(): Promise<void> {
     setEnvoi(true);
     setErreur(null);
     setFait(null);
@@ -180,6 +193,7 @@ export function NomCompte({ nom: initial, courriel }: { nom: string; courriel: s
       setFait(TA.nomEnregistre);
       router.refresh();
     } catch (x) {
+      if (preuve.actif && refusPreuve(x)) return preuve.apresRefus(enregistrer);
       setErreur(refusDe(x).erreur);
     } finally {
       setEnvoi(false);
@@ -187,7 +201,7 @@ export function NomCompte({ nom: initial, courriel }: { nom: string; courriel: s
   }
 
   return (
-    <form onSubmit={avant(TA.confirmerNom, TA.enregistrer, enregistrer)} className={cadre}>
+    <form onSubmit={avant(TA.confirmerNom, TA.enregistrer, () => enregistrer())} className={cadre}>
       {fenetre}
       <h2 className={titreBloc}>{TA.nomAffiche}</h2>
       <div className="flex flex-col gap-1.5">
@@ -211,16 +225,18 @@ export function NomCompte({ nom: initial, courriel }: { nom: string; courriel: s
 }
 
 export function MotDePasseCompte() {
+  const bouton = useBouton();
   const [actuel, setActuel] = useState("");
   const { avant, fenetre } = useDemande();
   const [nouveau, setNouveau] = useState("");
   const [confirmation, setConfirmation] = useState("");
+  const preuve = usePreuveCompte();
   const [erreur, setErreur] = useState<string | null>(null);
   const [fait, setFait] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
 
-  async function changer(e: React.FormEvent) {
-    e.preventDefault();
+  async function changer(e?: React.FormEvent): Promise<void> {
+    e?.preventDefault();
     setErreur(null);
     setFait(null);
     if (nouveau !== confirmation) {
@@ -235,6 +251,7 @@ export function MotDePasseCompte() {
       setConfirmation("");
       setFait(TA.motDePasseChange);
     } catch (x) {
+      if (preuve.actif && refusPreuve(x)) return preuve.apresRefus(() => changer());
       setErreur(refusDe(x).erreur);
     } finally {
       setEnvoi(false);

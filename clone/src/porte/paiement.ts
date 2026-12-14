@@ -1,0 +1,576 @@
+// Le paiement du clone, côté porte (lot 3 de l'audit, B2) : l'essai et l'abonnement par Stripe Checkout, le portail de Stripe
+// pour la carte, les factures, le changement d'offre et la résiliation, la facture à payer d'un impayé, et les événements de
+// Stripe, relus puis appliqués à l'instance du titulaire.
+//
+// La porte tient seule la clé de Stripe (décision B), avec les instances des titulaires, du même Worker (les tranches de
+// l'usage) ; la console n'a aucun secret de plus. Payer avec la carte enregistrée
+// (« Commencer maintenant ») et ouvrir le portail (qui donne la main sur la carte) demandent une preuve d'identité récente,
+// comme au plancher (Q6 de l'audit) ; Checkout et la facture à payer se règlent sur la page de Stripe, carte en main.
+//
+// Un titulaire n'a qu'un abonnement vivant : la page de paiement n'en ouvre pas un second, l'instance n'en prend qu'un, et un
+// doublon né malgré tout (deux pages payées) est arrêté et remboursé. Chaque identifiant de Stripe est noté avec son mode
+// (test ou réel) : un identifiant de test ne vaut jamais en réel.
+
+import { cleDePrix, deviseDuPays, ESSAI, estPaquet, estPayante, estRythme, PAQUETS, PLAFONDS_USAGE, PRIX, prixDesCredits, type Payante, type Rythme } from "../../commun/offres";
+import { facturer, PaiementRefuse, PanneSansPrelevement } from "./achats";
+import type { Env } from "../env";
+import type { Titulaire } from "../titulaire/instance";
+import type { Precisions, Resultat } from "../titulaire/abonnement";
+import { hmac } from "../titulaire/chiffrement";
+import { instanceDe } from "./instances";
+import * as parrainage from "./parrainage";
+import { type Session, preuveRecente } from "./session";
+import {
+  type Abonnement,
+  abonnementsDu,
+  cleEnOrdre,
+  configurationPortail,
+  lireAbonnement,
+  modePaiement,
+  modeVoulu,
+  moisApres,
+  type ObjetAbonnement,
+  ouAbsent,
+  PanneStripe,
+  prixDe,
+  relireAbonnement,
+  resteAnnuel,
+  stripe,
+  VIVANTS,
+} from "./stripe";
+
+const JOUR = 86_400_000;
+
+/** Un refus lisible, avec son statut. */
+export class RefusPaiement extends Error {
+  constructor(
+    message: string,
+    readonly statut = 400,
+    readonly extra: Record<string, unknown> = {},
+  ) {
+    super(message);
+  }
+}
+
+type Fiche = { id: string; zone: string; pays: string; empreinte_courriel: string; stripe_client: string | null; stripe_mode: string | null; abonnement: string | null };
+const COLONNES = "id, zone, pays, empreinte_courriel, stripe_client, stripe_mode, abonnement";
+
+export const fiche = (env: Env, titulaire: string) => env.ANNUAIRE.prepare(`SELECT ${COLONNES} FROM titulaires WHERE id = ? AND etat = 'actif'`).bind(titulaire).first<Fiche>();
+
+const ficheDuClient = (env: Env, client: string) => env.ANNUAIRE.prepare(`SELECT ${COLONNES} FROM titulaires WHERE stripe_client = ? AND etat = 'actif'`).bind(client).first<Fiche>();
+
+/** Le client et l'abonnement de Stripe du titulaire, seulement s'ils sont du mode de paiement qui vaut pour lui. */
+export function idsDe(env: Env, f: Fiche): { client: string | null; abonnement: string | null } {
+  const mode = modePaiement(env, f.id);
+  return mode !== "coupe" && f.stripe_mode === mode ? { client: f.stripe_client, abonnement: f.abonnement } : { client: null, abonnement: null };
+}
+
+function ouvert(env: Env, titulaire: string): "test" | "reel" {
+  const m = modePaiement(env, titulaire);
+  if (m === "coupe") throw new RefusPaiement("paiement fermé", 409);
+  return m;
+}
+
+export const console_ = (env: Env) => (env.ADRESSE_CONSOLE ?? "https://app.megga.ai").replace(/\/+$/, "");
+const debutDuMois = () => Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1);
+const ms = (x: number | null | undefined) => (typeof x === "number" && x > 0 ? x * 1000 : null);
+
+/**
+ * L'essai encore possible pour cette personne : jamais pris sur cette instance, ni par cette adresse ailleurs (dans ce mode) ;
+ * et les essais du mois sous PLACES_GRATUITES (décision D). Au-delà, l'offre reste possible, sans essai.
+ */
+async function essaiPossible(env: Env, f: Fiche, essaiPris: boolean, mode: "test" | "reel"): Promise<boolean> {
+  if (essaiPris) return false;
+  if (await env.ANNUAIRE.prepare("SELECT 1 FROM essais WHERE empreinte = ? AND mode = ? AND titulaire != ?").bind(f.empreinte_courriel, mode, f.id).first()) return false;
+  const n = await env.ANNUAIRE.prepare("SELECT COUNT(*) AS n FROM essais WHERE mode = ? AND genre = 'courriel' AND le >= ?").bind(mode, debutDuMois()).first<{ n: number }>();
+  return (n?.n ?? 0) < Number(env.PLACES_GRATUITES);
+}
+
+/**
+ * Ce que la console montre : l'état, les prix dans la devise du titulaire, l'essai encore possible. Un abonnement dont la
+ * période est finie sans nouvelles de Stripe (un événement perdu) est relu au passage.
+ */
+export async function etat(env: Env, titulaire: string, moi: DurableObjectStub<Titulaire>) {
+  const f = await fiche(env, titulaire);
+  if (!f) throw new RefusPaiement("titulaire introuvable", 404);
+  const mode = modePaiement(env, titulaire);
+  let ab = await moi.abonnement();
+  const ids = idsDe(env, f);
+  if (mode !== "coupe" && ids.abonnement && ab.aRelire) {
+    try {
+      const relu = await ouAbsent(() => relireAbonnement(env, ids.abonnement!));
+      if (relu?.a) {
+        await appliquer(env, f, relu.a, relu.brut, `relu:${crypto.randomUUID()}`);
+        ab = await moi.abonnement();
+      }
+    } catch {
+      console.log(JSON.stringify({ porte: "paiement-relecture-en-panne" }));
+    }
+  }
+  return {
+    paiement: mode,
+    ...ab,
+    devise: ab.devise ?? deviseDuPays(f.pays),
+    essaiPossible: mode !== "coupe" && (await essaiPossible(env, f, ab.essaiPris, mode)),
+    essai: { jours: ESSAI.jours, credits: ESSAI.credits },
+    // Le choix « je demande que le service commence tout de suite » (conditions § 10) : dans l'UE et l'EEE, sans essai.
+    renonciation: f.pays.toUpperCase() !== "CH",
+    prix: Object.fromEntries((Object.keys(PRIX) as Payante[]).map((o) => [o, PRIX[o]])),
+    paquets: PAQUETS,
+    plafonds: ab.offre ? PLAFONDS_USAGE[ab.offre] : [],
+  };
+}
+
+/**
+ * Acheter des crédits (Q3) : 100, 500 ou 1 000, au prix du crédit au-delà de l'offre, payés avec la carte de l'abonnement ; ils
+ * ne périment pas. Un abonné seulement (ni pendant l'essai, ni sans abonnement). Hors de Suisse, la demande de commencer tout
+ * de suite d'abord (conditions § 10). Preuve d'identité exigée : la carte enregistrée paie sans être redonnée.
+ */
+export async function acheter(env: Env, titulaire: string, moi: DurableObjectStub<Titulaire>, session: Session, c: Record<string, unknown>) {
+  ouvert(env, titulaire);
+  if (!preuveRecente(session)) throw new RefusPaiement("preuve d'identité attendue", 403, { preuve: true });
+  if (!estPaquet(c.credits)) throw new RefusPaiement("crédits : 100, 500 ou 1 000");
+  // La clé de cet achat, donnée par la console (une par fenêtre d'achat) : un double clic, ou un nouvel essai après une réponse
+  // perdue, retombe sur la même facture chez Stripe, prélevée et créditée une seule fois.
+  if (typeof c.cle !== "string" || !/^[\w-]{16,80}$/.test(c.cle)) throw new RefusPaiement("cle : la clé de l'achat", 400, { champ: "cle" });
+  const credits = c.credits;
+  const f = await fiche(env, titulaire);
+  const ids = f ? idsDe(env, f) : { client: null, abonnement: null };
+  if (!f || !ids.client || !ids.abonnement) throw new RefusPaiement("aucun abonnement", 409);
+  const ab = await moi.abonnement();
+  if (ab.etat !== "actif" || !ab.offre) throw new RefusPaiement("aucun abonnement", 409);
+  if (f.pays.toUpperCase() !== "CH" && c.tout_de_suite !== true) throw new RefusPaiement("accord attendu : commencer tout de suite", 400, { champ: "tout_de_suite" });
+  const { a } = await relireAbonnement(env, ids.abonnement);
+  try {
+    const facture = await facturer(env, {
+      client: ids.client,
+      moyen: a?.moyen ?? null,
+      montant: prixDesCredits(ab.offre, credits),
+      devise: ab.devise ?? deviseDuPays(f.pays),
+      credits,
+      genre: "achat",
+      titulaire,
+      cle: `clone-achat-${titulaire}-${c.cle}`,
+    });
+    return moi.crediterFacture(facture, credits, "achat");
+  } catch (e) {
+    if (e instanceof PaiementRefuse) throw new RefusPaiement("paiement refusé", 402);
+    // Rien de prélevé : la console peut réessayer avec une autre clé de l'achat.
+    if (e instanceof PanneSansPrelevement) throw new RefusPaiement("paiement indisponible", 502, { rien_preleve: true });
+    throw e;
+  }
+}
+
+/**
+ * Régler l'usage (Q3) : l'allumer, ou relever ou retirer son plafond, demande une preuve d'identité (des prélèvements
+ * suivront) ; l'éteindre ou baisser le plafond, non.
+ */
+export async function usage(env: Env, titulaire: string, moi: DurableObjectStub<Titulaire>, session: Session, c: Record<string, unknown>) {
+  ouvert(env, titulaire);
+  if (c.actif !== undefined && typeof c.actif !== "boolean") throw new RefusPaiement("actif : vrai ou faux");
+  if (c.plafond !== undefined && c.plafond !== null && typeof c.plafond !== "number") throw new RefusPaiement("plafond : un nombre ou null");
+  const ab = await moi.abonnement();
+  const avant = ab.usage.plafond;
+  const releve = c.plafond !== undefined && avant !== null && (c.plafond === null || (c.plafond as number) * 100 > avant);
+  if ((c.actif === true || releve) && !preuveRecente(session)) throw new RefusPaiement("preuve d'identité attendue", 403, { preuve: true });
+  if (!ab.offre || !["actif", "impaye", "pause"].includes(ab.etat)) throw new RefusPaiement("usage : seulement pour un abonné", 409);
+  if (c.plafond !== undefined && !PLAFONDS_USAGE[ab.offre].includes(c.plafond as number | null)) throw new RefusPaiement("plafond invalide", 409);
+  try {
+    return await moi.reglerUsage({ ...(c.actif !== undefined ? { actif: c.actif as boolean } : {}), ...(c.plafond !== undefined ? { plafond: c.plafond as number | null } : {}) });
+  } catch (e) {
+    throw new RefusPaiement(e instanceof Error && /plafond invalide/.test(e.message) ? "plafond invalide" : "usage : seulement pour un abonné", 409);
+  }
+}
+
+/** Le client du titulaire chez Stripe dans ce mode, créé une fois (avec son adresse : Stripe y envoie reçus et factures). */
+async function client(env: Env, f: Fiche, moi: DurableObjectStub<Titulaire>, mode: "test" | "reel"): Promise<string> {
+  const ids = idsDe(env, f);
+  if (ids.client) return ids.client;
+  const c = await stripe<{ id: string }>(env, "POST", "/v1/customers", { email: await moi.adressePaiement(), "metadata[titulaire]": f.id, "preferred_locales[0]": "fr" }, `clone-client-${mode}-${f.id}`);
+  await env.ANNUAIRE.prepare("UPDATE titulaires SET stripe_client = ?, stripe_mode = ?, abonnement = NULL WHERE id = ? AND (stripe_client IS NULL OR stripe_mode IS NULL OR stripe_mode != ?)")
+    .bind(c.id, mode, f.id, mode)
+    .run();
+  const relue = await fiche(env, f.id);
+  return relue && relue.stripe_mode === mode && relue.stripe_client ? relue.stripe_client : c.id;
+}
+
+/**
+ * Commencer : la page de paiement de Stripe, avec l'essai de 14 jours s'il est encore possible (rien n'est prélevé pendant
+ * l'essai), sinon l'abonnement tout de suite ; hors de Suisse, sans essai, la demande de commencer tout de suite est exigée.
+ * Un abonnement déjà vivant chez Stripe (une page payée dont le retour s'est perdu) est appliqué, et rien d'autre n'est ouvert ;
+ * les pages encore ouvertes du titulaire sont fermées : une seule peut aboutir.
+ */
+export async function commencer(env: Env, titulaire: string, moi: DurableObjectStub<Titulaire>, c: Record<string, unknown>): Promise<{ url: string; essai: boolean }> {
+  const mode = ouvert(env, titulaire);
+  if (!estPayante(c.offre)) throw new RefusPaiement("offre : plus, pro ou ultra");
+  if (!estRythme(c.rythme)) throw new RefusPaiement("rythme : mois ou an");
+  const offre: Payante = c.offre, rythme: Rythme = c.rythme;
+  const f = await fiche(env, titulaire);
+  if (!f) throw new RefusPaiement("titulaire introuvable", 404);
+  const ab = await moi.abonnement();
+  if (ab.etat !== "sans") throw new RefusPaiement("abonnement déjà en cours", 409);
+  const essai = await essaiPossible(env, f, ab.essaiPris, mode);
+  const renonciation = c.tout_de_suite === true;
+  if (!essai && f.pays.toUpperCase() !== "CH" && !renonciation) throw new RefusPaiement("accord attendu : commencer tout de suite", 400, { champ: "tout_de_suite" });
+  const cus = await client(env, f, moi, mode);
+  const vivant = (await abonnementsDu(env, cus)).find((s) => VIVANTS.has(s.status) && lireAbonnement(s));
+  if (vivant) {
+    await appliquer(env, (await fiche(env, f.id)) ?? f, lireAbonnement(vivant)!, vivant, `relu:${crypto.randomUUID()}`);
+    throw new RefusPaiement("abonnement déjà en cours", 409);
+  }
+  const ouvertes = await stripe<{ data: { id: string }[] }>(env, "GET", "/v1/checkout/sessions", { customer: cus, status: "open", limit: 10 });
+  for (const s of ouvertes.data) await ouAbsent(() => stripe(env, "POST", `/v1/checkout/sessions/${encodeURIComponent(s.id)}/expire`));
+  const depuis = c.depuis === "forfait" ? "/clone/reglages/forfait" : "/clone/essai";
+  const prix = await prixDe(env, cleDePrix(offre, rythme, deviseDuPays(f.pays)));
+  const s = await stripe<{ url: string }>(env, "POST", "/v1/checkout/sessions", {
+    mode: "subscription",
+    customer: cus,
+    client_reference_id: f.id,
+    locale: "fr",
+    // La carte seule : son empreinte borne l'essai (un essai par carte), et un prélèvement différé n'ouvre pas un impayé.
+    "payment_method_types[0]": "card",
+    "line_items[0][price]": prix.id,
+    "line_items[0][quantity]": 1,
+    success_url: `${console_(env)}${depuis}?session={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${console_(env)}${depuis}`,
+    "metadata[titulaire]": f.id,
+    "subscription_data[metadata][titulaire]": f.id,
+    ...(essai
+      ? {
+          payment_method_collection: "always",
+          "subscription_data[trial_period_days]": ESSAI.jours,
+          "subscription_data[trial_settings][end_behavior][missing_payment_method]": "cancel",
+        }
+      : {}),
+    ...(renonciation && !essai ? { "metadata[renonciation]": "1", "subscription_data[metadata][renonciation]": "1" } : {}),
+  });
+  return { url: s.url, essai };
+}
+
+/** Rembourser en entier les factures payées d'un abonnement (un doublon arrêté), une fois par facture. */
+async function rembourserTout(env: Env, abonnement: string, motif: string): Promise<void> {
+  const l = await stripe<{ data: { id: string; amount_paid: number; post_payment_credit_notes_amount?: number }[] }>(env, "GET", "/v1/invoices", { subscription: abonnement, status: "paid", limit: 100 });
+  for (const f of l.data) {
+    const reste = f.amount_paid - (f.post_payment_credit_notes_amount ?? 0);
+    if (reste > 0)
+      await stripe(
+        env,
+        "POST",
+        "/v1/credit_notes",
+        { invoice: f.id, "lines[0][type]": "custom_line_item", "lines[0][description]": motif, "lines[0][quantity]": 1, "lines[0][unit_amount]": reste, refund_amount: reste, "metadata[usage]": "clone-doublon" },
+        `clone-avoir-doublon-${f.id}`,
+      );
+  }
+}
+
+/**
+ * L'abonnement relu chez Stripe, appliqué à l'instance puis recopié dans l'annuaire (offre, statut, client, abonnement, mode).
+ * L'essai est noté (l'adresse et la carte) ; une carte qui a déjà servi à l'essai d'un autre titulaire arrête cet essai (rien
+ * n'a été prélevé) : le titulaire revient sur « Votre offre », sans essai, avec son accord à donner. Un second abonnement
+ * vivant, que l'instance ne prend pas, est arrêté et remboursé.
+ */
+async function appliquer(env: Env, f: Fiche, a: Abonnement, brut: ObjetAbonnement, evenement: string, facture?: Precisions["facture"]): Promise<Resultat | null> {
+  const mode = modePaiement(env, f.id);
+  if (mode === "coupe" || a.mode !== mode) return null;
+  const p: Precisions = facture ? { facture } : {};
+  const maintenant = Date.now();
+  if (a.etat === "essai") {
+    await env.ANNUAIRE.prepare("INSERT OR IGNORE INTO essais (empreinte, genre, titulaire, mode, le) VALUES (?, 'courriel', ?, ?, ?)").bind(f.empreinte_courriel, f.id, mode, maintenant).run();
+    if (a.moyen) {
+      const pm = await stripe<{ card?: { fingerprint?: string } }>(env, "GET", `/v1/payment_methods/${encodeURIComponent(a.moyen)}`);
+      const empreinte = pm.card?.fingerprint ? await hmac(env.CLE_ANNUAIRE, `carte:${pm.card.fingerprint}`) : null;
+      if (empreinte) {
+        await env.ANNUAIRE.prepare("INSERT OR IGNORE INTO essais (empreinte, genre, titulaire, mode, le) VALUES (?, 'carte', ?, ?, ?)").bind(empreinte, f.id, mode, maintenant).run();
+        const deja = await env.ANNUAIRE.prepare("SELECT titulaire FROM essais WHERE empreinte = ? AND mode = ?").bind(empreinte, mode).first<{ titulaire: string }>();
+        if (deja && deja.titulaire !== f.id) {
+          const arrete = await stripe<ObjetAbonnement>(env, "DELETE", `/v1/subscriptions/${encodeURIComponent(a.id)}`, { prorate: false, invoice_now: false });
+          a = lireAbonnement(arrete) ?? a;
+          p.essaiPris = true;
+        }
+      }
+    }
+  }
+  // Un impayé : le montant et la date de la facture refusée, pour les e-mails, quel que soit l'événement qui l'apprend.
+  if (a.etat === "impaye" && !p.facture) {
+    const id = typeof brut.latest_invoice === "string" ? brut.latest_invoice : brut.latest_invoice?.id;
+    const x = id ? await ouAbsent(() => stripe<{ amount_due: number; currency: string; created: number }>(env, "GET", `/v1/invoices/${encodeURIComponent(id)}`)) : null;
+    if (x) p.facture = { montant: x.amount_due, devise: x.currency === "chf" ? "chf" : "eur", le: x.created * 1000 };
+  }
+  const moi = await instanceDe(env, f.id, f.zone);
+  const r = await moi.synchroniserAbonnement(evenement, a, p);
+  if (!r.accepte && a.etat !== "sans" && r.id && r.id !== a.id) {
+    // Rembourser d'abord, arrêter ensuite : une panne entre les deux laisse le doublon vivant, repris à la relivraison.
+    console.log(JSON.stringify({ porte: "abonnement-en-double-arrete" }));
+    await rembourserTout(env, a.id, "Abonnement en double");
+    await stripe(env, "DELETE", `/v1/subscriptions/${encodeURIComponent(a.id)}`, { prorate: false, invoice_now: false });
+  }
+  await env.ANNUAIRE.prepare("UPDATE titulaires SET offre = ?, statut = ?, stripe_client = ?, stripe_mode = ?, abonnement = ? WHERE id = ?")
+    .bind(r.offre, r.etat, a.client, mode, r.id, f.id)
+    .run();
+  return r;
+}
+
+/** Le retour de la page de paiement : l'abonnement relu tout de suite, sans attendre l'événement de Stripe. */
+export async function retour(env: Env, titulaire: string, c: Record<string, unknown>) {
+  ouvert(env, titulaire);
+  const id = typeof c.session === "string" && /^cs_\w{1,200}$/.test(c.session) ? c.session : null;
+  if (!id) throw new RefusPaiement("session attendue");
+  const s = await ouAbsent(() => stripe<{ client_reference_id?: string | null; subscription?: string | { id: string } | null }>(env, "GET", `/v1/checkout/sessions/${id}`));
+  if (!s || s.client_reference_id !== titulaire) throw new RefusPaiement("session introuvable", 404);
+  const f = await fiche(env, titulaire);
+  if (!f) throw new RefusPaiement("titulaire introuvable", 404);
+  const sub = typeof s.subscription === "string" ? s.subscription : s.subscription?.id;
+  if (!sub) return { etat: "sans" };
+  const relu = await ouAbsent(() => relireAbonnement(env, sub));
+  if (!relu?.a) throw new RefusPaiement("abonnement introuvable", 404);
+  const r = await appliquer(env, f, relu.a, relu.brut, `relu:${crypto.randomUUID()}`);
+  return { etat: r?.etat ?? "sans", offre: r?.offre ?? null };
+}
+
+/** « Commencer maintenant » : l'essai finit, le premier mois se paie avec la carte enregistrée. Preuve d'identité exigée. */
+export async function maintenant(env: Env, titulaire: string, session: Session) {
+  ouvert(env, titulaire);
+  if (!preuveRecente(session)) throw new RefusPaiement("preuve d'identité attendue", 403, { preuve: true });
+  const f = await fiche(env, titulaire);
+  const id = f ? idsDe(env, f).abonnement : null;
+  if (!f || !id) throw new RefusPaiement("aucun essai en cours", 409);
+  const relu = await ouAbsent(() => relireAbonnement(env, id));
+  if (!relu?.a || relu.a.etat !== "essai") throw new RefusPaiement("aucun essai en cours", 409);
+  await stripe(env, "POST", `/v1/subscriptions/${encodeURIComponent(id)}`, { trial_end: "now", proration_behavior: "none" }, `clone-maintenant-${id}`);
+  const apres = await relireAbonnement(env, id);
+  if (!apres.a) throw new RefusPaiement("abonnement introuvable", 404);
+  const r = await appliquer(env, f, apres.a, apres.brut, `relu:${crypto.randomUUID()}`);
+  return { etat: r?.etat ?? "sans", offre: r?.offre ?? null };
+}
+
+/**
+ * Le portail de Stripe : la carte, les factures, le changement d'offre (une hausse au prorata tout de suite, une baisse et le
+ * passage au mensuel au renouvellement, l'essai gardé : réglés dans la configuration du portail) et la résiliation. Preuve
+ * d'identité exigée : le portail donne la main sur la carte.
+ */
+export async function portail(env: Env, titulaire: string, session: Session, c: Record<string, unknown>): Promise<{ url: string }> {
+  ouvert(env, titulaire);
+  if (!preuveRecente(session)) throw new RefusPaiement("preuve d'identité attendue", 403, { preuve: true });
+  const f = await fiche(env, titulaire);
+  const ids = f ? idsDe(env, f) : { client: null, abonnement: null };
+  if (!f || !ids.client) throw new RefusPaiement("aucun abonnement", 409);
+  const p: Record<string, string | number> = {
+    customer: ids.client,
+    configuration: await configurationPortail(env),
+    return_url: `${console_(env)}/clone/reglages/forfait`,
+    locale: "fr",
+  };
+  if (c.flux !== undefined) {
+    if (!ids.abonnement) throw new RefusPaiement("aucun abonnement", 409);
+    if (c.flux === "carte") p["flow_data[type]"] = "payment_method_update";
+    else if (c.flux === "resilier") {
+      p["flow_data[type]"] = "subscription_cancel";
+      p["flow_data[subscription_cancel][subscription]"] = ids.abonnement;
+    } else if (c.flux === "changer") {
+      if (!estPayante(c.offre) || !estRythme(c.rythme)) throw new RefusPaiement("offre et rythme attendus");
+      const { brut } = await relireAbonnement(env, ids.abonnement);
+      const ligne = brut.items?.data?.[0]?.id;
+      if (!ligne) throw new RefusPaiement("abonnement introuvable", 404);
+      const prix = await prixDe(env, cleDePrix(c.offre, c.rythme, deviseDuPays(f.pays)));
+      p["flow_data[type]"] = "subscription_update_confirm";
+      p["flow_data[subscription_update_confirm][subscription]"] = ids.abonnement;
+      p["flow_data[subscription_update_confirm][items][0][id]"] = ligne;
+      p["flow_data[subscription_update_confirm][items][0][price]"] = prix.id;
+      p["flow_data[subscription_update_confirm][items][0][quantity]"] = 1;
+    } else throw new RefusPaiement("flux : carte, resilier ou changer");
+  }
+  return { url: (await stripe<{ url: string }>(env, "POST", "/v1/billing_portal/sessions", p)).url };
+}
+
+/** La facture à payer d'un impayé, sur la page de Stripe. */
+export async function facture(env: Env, titulaire: string): Promise<{ url: string }> {
+  ouvert(env, titulaire);
+  const f = await fiche(env, titulaire);
+  const id = f ? idsDe(env, f).abonnement : null;
+  if (!id) throw new RefusPaiement("aucune facture à payer", 404);
+  const l = await stripe<{ data: { hosted_invoice_url?: string | null }[] }>(env, "GET", "/v1/invoices", { subscription: id, status: "open", limit: 1 });
+  const url = l.data[0]?.hosted_invoice_url;
+  if (!url) throw new RefusPaiement("aucune facture à payer", 404);
+  return { url };
+}
+
+type Facture = { id: string; amount_paid: number; post_payment_credit_notes_amount?: number; created: number };
+
+/**
+ * Le remboursement d'un abonnement annuel arrêté (conditions § 10, décision F) : ce qui a été payé pour l'année en cours (la
+ * facture de l'année et celles d'une montée au prorata), moins les mois commencés au prix mensuel, compté à la date de l'arrêt
+ * de Stripe (jamais à l'heure où l'événement arrive), moins ce qui a déjà été rendu (tout avoir sur ces factures). Un avoir
+ * par facture, du plus gros au plus petit.
+ */
+async function rembourserAnnuel(env: Env, a: Abonnement, brut: ObjetAbonnement): Promise<number> {
+  if (a.rythme !== "an" || !a.debut) return 0;
+  const arret = ms(brut.ended_at) ?? ms(brut.cancel_at);
+  if (!arret) return 0;
+  const l = await stripe<{ data: Facture[] }>(env, "GET", "/v1/invoices", { subscription: a.id, status: "paid", limit: 100 });
+  const factures = l.data.filter((f) => f.amount_paid > 0 && f.created * 1000 >= a.debut - 2 * JOUR).sort((x, y) => y.amount_paid - x.amount_paid);
+  if (!factures.length) return 0;
+  // Ce qui a déjà été rendu pour l'année : un avoir de l'annuel passé avant une panne, et tout remboursement de l'équipe
+  // (lot 3 de l'audit, 3.6) ; seul le reste est encore rendu : l'année ne rend jamais plus que les mois non commencés.
+  let deja = 0;
+  for (const f of factures) {
+    const notes = await stripe<{ data: { amount?: number; status?: string }[] }>(env, "GET", "/v1/credit_notes", { invoice: f.id, limit: 100 });
+    deja += notes.data.filter((n) => n.status !== "void").reduce((s, n) => s + (n.amount ?? 0), 0);
+  }
+  const libre = (f: Facture) => f.amount_paid - (f.post_payment_credit_notes_amount ?? 0);
+  let reste = Math.max(0, resteAnnuel(factures.reduce((s, f) => s + f.amount_paid, 0), PRIX[a.offre].mois, a.debut, arret) - deja);
+  const total = reste;
+  for (const f of factures) {
+    const part = Math.min(reste, libre(f));
+    if (part <= 0) continue;
+    await stripe(
+      env,
+      "POST",
+      "/v1/credit_notes",
+      {
+        invoice: f.id,
+        "lines[0][type]": "custom_line_item",
+        "lines[0][description]": "Mois non commencés",
+        "lines[0][quantity]": 1,
+        "lines[0][unit_amount]": part,
+        refund_amount: part,
+        "metadata[usage]": "clone-annuel",
+      },
+      `clone-avoir-annuel-${f.id}-${deja}`,
+    );
+    reste -= part;
+  }
+  return total;
+}
+
+/**
+ * Un annuel résilié à la fin de son année (cancel_at_period_end, ou une date d'arrêt à la fin de la période en facturation
+ * flexible) s'arrête à la fin du mois commencé ; le reste sera rendu à l'arrêt (décision F du lot 3). Vrai si l'arrêt a été avancé.
+ */
+async function arretAnnuel(env: Env, a: Abonnement, brut: ObjetAbonnement): Promise<boolean> {
+  if (a.rythme !== "an" || a.etat === "sans" || !a.debut) return false;
+  const finDePeriode = !!brut.cancel_at_period_end || (!!brut.cancel_at && brut.cancel_at * 1000 >= a.fin - JOUR);
+  if (!finDePeriode) return false;
+  const maintenant = Date.now();
+  let k = 1;
+  while (moisApres(a.debut, k) <= maintenant && k < 12) k++;
+  const fin = moisApres(a.debut, k);
+  if (fin >= a.fin) return false;
+  await stripe(env, "POST", `/v1/subscriptions/${encodeURIComponent(a.id)}`, { cancel_at: Math.floor(fin / 1000), proration_behavior: "none" }, `clone-arret-annuel-${a.id}-${fin}`);
+  return true;
+}
+
+type ObjetEvenement = {
+  id?: string;
+  object?: string;
+  customer?: string | null;
+  subscription?: string | null;
+  metadata?: Record<string, string>;
+  parent?: { subscription_details?: { subscription?: string; metadata?: Record<string, string> } };
+  subscription_details?: { metadata?: Record<string, string> };
+  amount_due?: number;
+  amount_paid?: number;
+  amount_total?: number;
+  payment_status?: string;
+  currency?: string;
+  created?: number;
+  billing_reason?: string;
+};
+
+const SUIVIS = new Set([
+  "checkout.session.completed",
+  "checkout.session.async_payment_succeeded",
+  "customer.subscription.created",
+  "customer.subscription.updated",
+  "customer.subscription.deleted",
+  "customer.subscription.paused",
+  "customer.subscription.resumed",
+  "invoice.paid",
+  "invoice.payment_failed",
+]);
+
+/**
+ * Un événement de Stripe, paiement ouvert. Le titulaire est trouvé par les métadonnées de l'objet ou de son abonnement, sinon
+ * par son client ; un client inconnu (les agences de l'atelier, sur le même compte), un événement d'un autre mode (test ou
+ * réel), ou un titulaire pour qui le paiement est coupé sont ignorés. L'abonnement est relu chez Stripe puis appliqué ; ensuite
+ * seulement, l'avoir d'un annuel arrêté (qui ne bloque donc jamais l'arrêt) ; un paiement réel récompense le parrainage. Une
+ * panne lève : Stripe relivre, et seul ce qui manque est refait.
+ */
+export async function evenement(env: Env, evt: { id: string; type: string; livemode?: boolean; data: { object: ObjetEvenement } }): Promise<{ ignore?: true; recu?: true }> {
+  if (!SUIVIS.has(evt.type)) return { ignore: true };
+  if (typeof evt.livemode === "boolean" && evt.livemode !== (modeVoulu(env) === "reel")) return { ignore: true };
+  const o = evt.data.object;
+  const t = o.metadata?.titulaire ?? o.parent?.subscription_details?.metadata?.titulaire ?? o.subscription_details?.metadata?.titulaire;
+  let f = t ? await fiche(env, t) : null;
+  if (!f && typeof o.customer === "string") f = await ficheDuClient(env, o.customer);
+  if (!f || modePaiement(env, f.id) === "coupe") return { ignore: true };
+  // Des crédits payés (un paquet, une tranche de l'usage) : donnés une fois, même si la réponse du paiement s'est perdue.
+  if (evt.type === "invoice.paid" && o.object === "invoice" && o.metadata?.usage === "clone-credits") {
+    const credits = Number(o.metadata.credits);
+    const genre = o.metadata.genre === "usage" ? "usage" : "achat";
+    if (typeof o.id === "string" && Number.isInteger(credits) && credits > 0) await (await instanceDe(env, f.id, f.zone)).crediterFacture(o.id, credits, genre, o.amount_paid ?? 0);
+    return { recu: true };
+  }
+  const sub = o.object === "subscription" ? o.id : (o.subscription ?? o.parent?.subscription_details?.subscription ?? null);
+  if (!sub) return { ignore: true };
+  let relu = await ouAbsent(() => relireAbonnement(env, sub));
+  if (!relu?.a) return { ignore: true };
+  if (await arretAnnuel(env, relu.a, relu.brut)) relu = await relireAbonnement(env, sub);
+  const a = relu.a;
+  if (!a) return { ignore: true };
+  const facture =
+    evt.type === "invoice.payment_failed" && typeof o.amount_due === "number"
+      ? { montant: o.amount_due, devise: (o.currency === "chf" ? "chf" : "eur") as "chf" | "eur", le: (o.created ?? Math.floor(Date.now() / 1000)) * 1000 }
+      : undefined;
+  const r = await appliquer(env, f, a, relu.brut, evt.id, facture);
+  if (a.etat === "sans") await rembourserAnnuel(env, a, relu.brut);
+  // Le parrainage (docs/parrainage.md) : au premier paiement réel de l'abonnement que tient l'instance, jamais pendant l'essai.
+  if (evt.type === "invoice.paid" && r?.accepte && r.id === a.id && r.etat === "actif" && parrainage.paiementReel(o)) await parrainage.recompenser(env, f.id);
+  return { recu: true };
+}
+
+/**
+ * L'effacement du compte (conditions § 10) : chaque abonnement vivant du titulaire est arrêté tout de suite, un annuel est
+ * remboursé des mois non commencés, les pages de paiement encore ouvertes sont fermées, puis le client est effacé chez Stripe
+ * (son adresse avec). Rejouable : un remboursement en panne se refait au nouvel essai. Une panne de Stripe empêche l'effacement
+ * (502) : un abonnement ne doit jamais survivre à son titulaire. Des identifiants d'un autre mode (de test, en réel) ne se
+ * touchent pas.
+ */
+export async function arreterPourEffacement(env0: Env, titulaire: string): Promise<void> {
+  const f = await fiche(env0, titulaire);
+  if (!f?.stripe_client || (f.stripe_mode !== "test" && f.stripe_mode !== "reel")) return;
+  // Le mode des identifiants, pas celui du moment : un abonnement réel s'arrête même si le paiement a été recoupé depuis.
+  const env = { ...env0, PAIEMENT: f.stripe_mode } as Env;
+  if (!cleEnOrdre(env)) {
+    // Un abonnement de test sans sa clé ne prélève rien : l'effacement passe. Un abonnement réel sans la clé réelle : jamais.
+    if (f.stripe_mode === "test") return;
+    console.log(JSON.stringify({ porte: "effacement-abonnement-reel-sans-cle" }));
+    throw new PanneStripe(503, "configuration");
+  }
+  const cus = f.stripe_client;
+  const tous = (await ouAbsent(() => abonnementsDu(env, cus))) ?? [];
+  const maintenant = Date.now();
+  for (const s of tous) {
+    let brut = s;
+    if (!["canceled", "incomplete_expired"].includes(s.status)) brut = (await ouAbsent(() => stripe<ObjetAbonnement>(env, "DELETE", `/v1/subscriptions/${encodeURIComponent(s.id)}`, { prorate: false, invoice_now: false }))) ?? s;
+    const a = lireAbonnement(brut);
+    const fin = ms(brut.ended_at);
+    if (a && fin && maintenant - fin < 30 * JOUR) await rembourserAnnuel(env, a, brut);
+  }
+  const ouvertes = (await ouAbsent(() => stripe<{ data: { id: string }[] }>(env, "GET", "/v1/checkout/sessions", { customer: cus, status: "open", limit: 10 })))?.data ?? [];
+  for (const s of ouvertes) await ouAbsent(() => stripe(env, "POST", `/v1/checkout/sessions/${encodeURIComponent(s.id)}/expire`));
+  await ouAbsent(() => stripe(env, "DELETE", `/v1/customers/${encodeURIComponent(cus)}`));
+}
+
+/** La nouvelle adresse du titulaire chez Stripe (ses reçus et ses factures) ; une panne ne fait pas échouer le changement. */
+export async function changerAdresse(env: Env, titulaire: string, courriel: string): Promise<void> {
+  const f = await fiche(env, titulaire);
+  const cus = f ? idsDe(env, f).client : null;
+  if (!cus) return;
+  try {
+    await ouAbsent(() => stripe(env, "POST", `/v1/customers/${encodeURIComponent(cus)}`, { email: courriel }));
+  } catch {
+    console.log(JSON.stringify({ porte: "stripe-adresse-non-changee" }));
+  }
+}
+
+export { PanneStripe };

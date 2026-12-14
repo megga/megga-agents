@@ -23,24 +23,31 @@ const SIGNATURES: Record<TypePhoto, (o: Uint8Array) => boolean> = {
 
 const estType = (t: string): t is TypePhoto => Object.hasOwn(SIGNATURES, t);
 
+/** Un type admis, et des octets qui commencent comme lui (la photo d'un compte, le logo d'une entreprise : lib/admin/fiche.ts). */
+export const imageReconnue = (octets: Uint8Array, typeAnnonce: string): typeAnnonce is TypePhoto =>
+  estType(typeAnnonce) && SIGNATURES[typeAnnonce](octets);
+
 /** Le type de l'image : 413 au-delà de la limite, 400 si le type n'est pas admis ou si les octets ne sont pas ceux qu'il annonce. */
 export function verifierImage(octets: Uint8Array, typeAnnonce: string): TypePhoto {
   if (octets.length > PHOTO_MAX_OCTETS) throw new Refus(413, TA.photoTropLourde);
-  if (!estType(typeAnnonce) || !SIGNATURES[typeAnnonce](octets)) throw new Refus(400, TA.photoInvalide);
+  if (!imageReconnue(octets, typeAnnonce)) throw new Refus(400, TA.photoInvalide);
   return typeAnnonce;
 }
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
-/** La longueur en base64 de PHOTO_MAX_OCTETS octets : au-delà, la photo est trop lourde sans même la décoder. */
-const BASE64_MAX = Math.ceil(PHOTO_MAX_OCTETS / 3) * 4;
 
-/** Le base64 strict (Buffer.from l'accepte trop largement) : sinon, 400 ; plus long que la limite ne le permet, 413 sans le décoder. */
-function decoder(donnees: unknown): Uint8Array {
-  if (typeof donnees !== "string" || !donnees) throw new Refus(400, TA.photoInvalide);
-  if (donnees.length > BASE64_MAX) throw new Refus(413, TA.photoTropLourde);
-  if (donnees.length % 4 !== 0 || !BASE64.test(donnees)) throw new Refus(400, TA.photoInvalide);
+/**
+ * Le base64 strict (Buffer.from l'accepte trop largement), d'au plus `max` octets : plus long que la limite ne le permet, 413
+ * (trop) sans le décoder ; mal formé, 400 (invalide).
+ */
+export function decoderBase64(donnees: unknown, max: number, trop: string, invalide: string): Uint8Array {
+  if (typeof donnees !== "string" || !donnees) throw new Refus(400, invalide);
+  if (donnees.length > Math.ceil(max / 3) * 4) throw new Refus(413, trop);
+  if (donnees.length % 4 !== 0 || !BASE64.test(donnees)) throw new Refus(400, invalide);
   return new Uint8Array(Buffer.from(donnees, "base64"));
 }
+
+const decoder = (donnees: unknown) => decoderBase64(donnees, PHOTO_MAX_OCTETS, TA.photoTropLourde, TA.photoInvalide);
 
 /** Décode, vérifie, range (remplace la précédente) ; rend l'adresse de la photo. */
 export async function poserPhoto(b: Base, utilisateur: string, donneesBase64: string, typeAnnonce: string, maintenant = new Date()): Promise<string> {

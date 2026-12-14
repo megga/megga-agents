@@ -58,6 +58,8 @@ export async function ingerer(jeton: string, titulaire: string, tours = 40) {
 }
 
 export const journal = async () => (await (await env.FAUX.fetch("https://x/__journal")).json()) as { par: string; methode: string; hote: string; chemin: string; q: string; corps: string }[];
+/** Régler le faux fournisseur de connexions (test/faux-modeles.js) : ses comptes, ses outils, les réponses de W3 et d'après. */
+export const reglerConnexions = (d: Json) => env.FAUX.fetch("https://x/__connexions", { method: "POST", body: JSON.stringify(d) });
 export const viderJournaux = async () => {
   await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
   await env.GARDE.fetch("https://x/__journal", { method: "DELETE" });
@@ -81,7 +83,10 @@ export async function toutDechiffre(titulaire: string): Promise<Record<string, s
           if (col.endsWith("_c") && typeof v === "string" && v) {
             try {
               // Le fil d'une tâche est scellé à son identifiant (moteur.ts), les jetons d'un compte à son fournisseur (comptes.ts).
-              parts.push(await m.d(v, t === "taches" && col === "fil_c" ? `taches:${ligne.id}` : t === "comptes" ? `comptes:${ligne.fournisseur}` : `${t}:${col.slice(0, -2)}`));
+              // Une reprise est scellée à sa tâche (reprise.ts), l'état d'un workflow à sa ligne (workflows.ts).
+              parts.push(
+                await m.d(v, t === "taches" && col === "fil_c" ? `taches:${ligne.id}` : t === "comptes" ? `comptes:${ligne.fournisseur}` : t === "reprises" ? `reprises:${col.slice(0, -2)}:${ligne.tache}` : t === "workflows" ? `workflows:etat:${ligne.id}` : `${t}:${col.slice(0, -2)}`),
+              );
             } catch {
               parts.push(`[illisible ${t}.${col}]`);
             }

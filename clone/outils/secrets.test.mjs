@@ -68,6 +68,16 @@ test("le client OAuth de Google, saisi pour le relais, jamais affiché ; vide, i
   assert.match(r.sortie, /GOOGLE_CLIENT_SECRET : rien posé, passé/);
 });
 
+test("la clé de Google, saisie en dernier pour la passerelle, jamais affichée ; vide, elle passe son tour", () => {
+  let r = lancer({ env: { ANTHROPIC_API_KEY: CLAUDE }, entree: "\n\n\n\n\ncle-google-des-essais\n" });
+  assert.equal(r.statut, 0, r.sortie);
+  assert.equal(r.poses["passerelle-GOOGLE_API_KEY"], "cle-google-des-essais");
+  assert.ok(!r.sortie.includes("cle-google-des-essais"));
+  r = lancer({ env: { ANTHROPIC_API_KEY: CLAUDE } });
+  assert.equal(r.poses["passerelle-GOOGLE_API_KEY"], undefined);
+  assert.match(r.sortie, /GOOGLE_API_KEY : rien posé, passé/);
+});
+
 test("déjà posées : rien n'est remplacé, surtout pas les clés des données", () => {
   const r = lancer({
     env: {

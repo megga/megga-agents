@@ -14,6 +14,7 @@
 
 import { DOMAINES, type Domaine, type RegleDure, termesDuMotif } from "./autonomie";
 import type { Magasin } from "./magasin";
+import { arrete } from "./abonnement";
 
 export type Traduction =
   | { etat: "a_traduire"; essais?: number }
@@ -127,7 +128,7 @@ export async function traduire(m: Magasin): Promise<number> {
     const t = await traductionDe(m, r.id);
     if (t?.etat !== "a_traduire") continue;
     // Coupé par MEGGA, ou le plafond du jour atteint : la traduction attend, et repasse dans une heure.
-    if (m.reglage("coupe_megga") === "1" || m.depenseDuJour().atteint) {
+    if (arrete(m) || m.depenseDuJour().atteint) {
       await planifier(m, Date.now() + 3600_000);
       return faites;
     }

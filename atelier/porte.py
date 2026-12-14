@@ -76,6 +76,11 @@ class Porte:
             if not apres:
                 return {**d, "clients": tous, "suivant": None}
 
+    async def journal(self, params: dict[str, str]) -> dict:
+        """Le journal central du moteur (porte/src/journal.js) : les gestes sur la base des cellules et les envois refusés,
+        lus dans l'annuaire seul ({lignes, total, tranches}) ; aucun conteneur n'est réveillé."""
+        return await self._appel("GET", "/admin/journal", params=params)
+
     async def etats(self, ident: str | None = None) -> dict[str, dict]:
         """L'état des clients dans l'annuaire (actif, version, conteneur) ; d'un seul si `ident`."""
         params = {"id": ident} if ident else None
@@ -87,5 +92,10 @@ class Porte:
         return await self._appel(methode, f"/admin/clients/{ident}/cles{chemin}", json=corps)
 
     async def courriel(self, a: str, sujet: str, texte: str) -> dict:
-        """Un courriel d'alerte, envoyé par la porte (Cloudflare Email Service)."""
+        """Un courriel en texte seul, envoyé par la porte (Cloudflare Email Service) : l'essai d'une destination."""
         return await self._appel("POST", "/admin/courriel", json={"a": a, "sujet": sujet, "texte": texte})
+
+    async def courriel_gabarit(self, a: str, donnees: dict, theme: str = "clair") -> dict:
+        """Un e-mail rendu par la porte avec le gabarit commun (clone/commun/courriels.ts) : l'atelier n'envoie que ses
+        valeurs (`donnees`, un e-mail de parrainage `e-*` ou l'alerte d'une règle `i-regle`), jamais de texte ni de HTML."""
+        return await self._appel("POST", "/admin/courriel", json={"a": a, "donnees": donnees, "theme": theme})

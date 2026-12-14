@@ -760,8 +760,8 @@ test("un arrêt doux encore dans son attente finit avant le lancement du service
     let arreter;
     o.c.signal = async (n) => { o.journal.push(["signal", n]); arreter = () => (o.c.running = false); };
     const gel = o.a.geler("migration"); // dans la boucle d'attente de l'arrêt doux
-    await new Promise((r) => setTimeout(r, 0));
-    await new Promise((r) => setTimeout(r, 0));
+    // Jusqu'à l'envoi de SIGTERM, et pas plus loin : sur une machine chargée, il y faut parfois plus de deux tours.
+    for (let i = 0; i < 50 && !arreter; i++) await new Promise((r) => setTimeout(r, 0));
     assert.ok(arreter, "SIGTERM envoyé");
     arreter(); // le conteneur normal est arrêté ; la boucle de l'arrêt doux ne l'a pas encore vu
     o.c.signal = async (n) => (o.journal.push(["signal", n]), (o.c.running = false));

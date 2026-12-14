@@ -3,6 +3,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { oublierRecentes } from "@/lib/clone-recherche";
 import { EVENEMENT_SESSION_EXPIREE } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { oublierGarde } from "./premiers-pas/garde";
@@ -40,15 +41,21 @@ export function Squelette({ conversation = false }: { conversation?: boolean }) 
 
 /**
  * Le message en cours d'écriture dans la conversation, gardé le temps de se reconnecter ou de recharger (sessionStorage, cet
- * onglet seulement), et les réponses de l'onboarding gardées dans ce navigateur (localStorage, lot 6) ; oubliés à la
+ * onglet seulement), les réponses de l'onboarding et les recherches récentes gardées dans ce navigateur (localStorage) ; oubliés à la
  * déconnexion et à la suppression du compte, pour ne jamais passer au compte suivant.
  */
 export const SAISIE_GARDEE = "clone-saisie";
 export function oublierSaisie() {
   try {
     sessionStorage.removeItem(SAISIE_GARDEE);
+    sessionStorage.removeItem("clone-cible");
   } catch {
     // le stockage refusé : rien n'y est gardé
+  }
+  try {
+    oublierRecentes(localStorage);
+  } catch {
+    // le stockage refusé
   }
   oublierGarde();
 }
@@ -84,7 +91,7 @@ export function AvisHorsLigne() {
   if (!horsLigne) return null;
   return (
     <div className="flex-none px-6 pt-3 @max-[700px]:px-3 @max-[700px]:pt-2">
-      <p role="status" className="m-0 mx-auto flex max-w-[720px] items-center gap-3.5 rounded-2xl bg-c-souci py-3 pr-3 pl-[18px] text-[14.5px] leading-[21px] text-c-texte">
+      <p role="status" className="m-0 mx-auto flex max-w-[720px] items-center gap-3.5 rounded-[16px] bg-c-souci py-3 pr-3 pl-[18px] text-[14.5px] leading-[21px] text-c-texte @max-[700px]:pr-2.5 @max-[700px]:pb-2.5 @max-[700px]:pl-3.5">
         <IconeClone nom="avis" className="size-[22px] text-c-avis" />
         {TC.horsLigne}
       </p>

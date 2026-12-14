@@ -20,7 +20,18 @@ export type LigneJournal = {
   image: string | null;
 };
 
-export type FiltresJournal = { membre?: string; action?: string; client?: string; depuis?: string; jusqua?: string; page: number };
+export type FiltresJournal = {
+  membre?: string;
+  action?: string;
+  client?: string;
+  /** Plusieurs cibles entières (« client:<id> », « compte:<utilisateur> » d'un clone) : le filtre Client de l'écran. */
+  cibles?: string[];
+  /** Réussi (ok), Refusé (refuse …) : le filtre Résultat de l'écran ; les deux, ou aucun, laissent tout passer. */
+  resultats?: ("ok" | "refuse")[];
+  depuis?: string;
+  jusqua?: string;
+  page: number;
+};
 
 /**
  * La recherche du journal en Dossiers (lot D4) : un texte cherché dans le courriel de qui a agi et dans la cible ; actions
@@ -115,6 +126,12 @@ function conditions(a: Acces, f: FiltresJournal, r?: RechercheJournal): { sql: s
   if (f.membre) et("qui = ?", f.membre);
   if (f.action) et("action = ?", f.action);
   if (f.client) et("cible = ?", `client:${f.client}`);
+  if (f.cibles) {
+    // Une liste vide ne laisse rien passer : aucun des clients choisis n'est plus de ceux que le membre voit.
+    if (f.cibles.length) et(`cible IN (${f.cibles.map(() => "?").join(", ")})`, ...f.cibles);
+    else et("1 = 0");
+  }
+  if (f.resultats?.length === 1) et(f.resultats[0] === "ok" ? "resultat = 'ok'" : "resultat LIKE 'refuse %'");
   // depuis et jusqua sont des jours de Zurich, inclus : un geste montré « 05.01 00:30 » est du 5 janvier.
   if (f.depuis) et("quand >= ?", debutJour(f.depuis));
   if (f.jusqua) et("quand < ?", debutJour(lendemain(f.jusqua)));
@@ -147,16 +164,55 @@ function detailLu(json: string | null): unknown {
 }
 
 /** Le plus récent d'abord, par pages de LIGNES_PAR_PAGE ; une page demandée trop loin est ramenée à la dernière (page). */
-export async function lireJournal(b: Base, a: Acces, f: FiltresJournal): Promise<{ lignes: LigneJournal[]; pages: number; page: number }> {
-  const { sql, valeurs } = conditions(a, f);
-  const total = (await b.un<{ n: number }>(`SELECT COUNT(*) AS n FROM admin_journal ${sql}`, ...valeurs))!.n;
+export async function lireJournal(b: Base, a: Acces, f: FiltresJournal, r?: RechercheJournal): Promise<{ lignes: LigneJournal[]; pages: number; page: number; total: number }> {
+  const { sql, valeurs } = conditions(a, f, r);
+  const total = Number((await b.un<{ n: number }>(`SELECT COUNT(*) AS n FROM admin_journal ${sql}`, ...valeurs))!.n);
   const pages = Math.max(1, Math.ceil(total / LIGNES_PAR_PAGE));
   const page = Math.min(f.page, pages);
   // Les conditions nomment des colonnes que la table user n'a pas (quand, qui, action, cible) : seul id se qualifie.
   const lignes = await b.tous<Ligne>(
     `SELECT j.*, u.image FROM admin_journal j LEFT JOIN "user" u ON u.id = j.qui ${sql} ORDER BY j.quand DESC, j.id DESC LIMIT ? OFFSET ?`,
     ...valeurs, LIGNES_PAR_PAGE, (page - 1) * LIGNES_PAR_PAGE);
-  return { lignes: lignes.map((l) => ({ ...l, detail: detailLu(l.detail), image: l.image ?? null })), pages, page };
+  return { lignes: lignes.map((l) => ({ ...l, detail: detailLu(l.detail), image: l.image ?? null })), pages, page, total };
+}
+
+/**
+ * Le nombre de gestes de chaque jour de Zurich (AAAA-MM-JJ) demandé, sur toute la sélection et pas seulement la page : celui
+ * que l'écran montre à droite du titre de chaque jour. Une seule lecture, quel que soit le nombre de jours.
+ */
+export async function nombresParJour(b: Base, a: Acces, f: FiltresJournal, r: RechercheJournal | undefined, jours: readonly string[]): Promise<Map<string, number>> {
+  const n = new Map<string, number>();
+  if (!jours.length) return n;
+  const bornes = jours.map((j) => [debutJour(j), debutJour(lendemain(j))]);
+  const { sql, valeurs } = conditions(a, f, r);
+  const sommes = bornes.map((_, i) => `SUM(CASE WHEN quand >= ? AND quand < ? THEN 1 ELSE 0 END) AS j${i}`).join(", ");
+  const l = await b.un<Record<string, number | null>>(`SELECT ${sommes} FROM admin_journal ${sql}`, ...bornes.flat(), ...valeurs);
+  jours.forEach((j, i) => n.set(j, Number(l?.[`j${i}`] ?? 0)));
+  return n;
+}
+
+/** Le jour de Zurich (AAAA-MM-JJ) d'un instant. */
+export function jourDeZurich(t: Date | string): string {
+  const p = Object.fromEntries(ZURICH.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
+/** Le premier jour (AAAA-MM-JJ, à Zurich) d'une période qui finit aujourd'hui : 1, aujourd'hui seul ; 7, aujourd'hui et les six d'avant. */
+export function debutPeriode(jours: number, maintenant = new Date()): string {
+  return new Date(Date.parse(`${jourDeZurich(maintenant)}T12:00:00Z`) - (jours - 1) * 24 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+/**
+ * Les clones que touchent les gestes que le membre voit (une cible « compte:<utilisateur> » d'un compte de clone) : leur
+ * titulaire opaque (t_…) et la cible, pour le filtre Client de l'écran. Jamais un nom ni un e-mail.
+ */
+export async function clonesDuJournal(b: Base, a: Acces): Promise<{ titulaire: string; cible: string }[]> {
+  const { sql, valeurs } = conditions(a, { page: 1 });
+  // Les conditions nomment les colonnes du journal, que clone_compte n'a pas : elles se lisent sans préfixe.
+  const l = await b.tous<{ titulaire: string; utilisateur: string }>(
+    `SELECT DISTINCT c.titulaire, c.utilisateur FROM admin_journal JOIN clone_compte c ON cible = 'compte:' || c.utilisateur ${sql} ORDER BY c.titulaire`,
+    ...valeurs);
+  return l.map((x) => ({ titulaire: x.titulaire, cible: `compte:${x.utilisateur}` }));
 }
 
 /**

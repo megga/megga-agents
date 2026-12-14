@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Conditions d&#x27;utilisation · MEGGA</title>
+<script>try{var h=location.hash.slice(1),t=localStorage.getItem('clone-theme');if(h==='clair'||h==='sombre'){t=h;localStorage.setItem('clone-theme',h)}if(t==='clair'||t==='sombre')document.documentElement.setAttribute('data-theme-site',t)}catch(e){}</script>
+<link rel="stylesheet" href="../polices/poppins.css">
+<style>
+/* Une page de texte du site : la colonne de lecture (720 px), les onglets des quatre pages légales, les couleurs du site
+   (clair par défaut, Graphite en sombre, choix du site gardé dans le navigateur). */
+:root{
+  color-scheme:light;
+  --fond:#F7FAFE; --carte:#EBF1F8; --blanc:#FFFFFF; --encre:#010714; --texte:#5E636C; --bord:#E1E7EF;
+  --lien:#05379A; --ac-fond:#FFF1CC; --ac-texte:#6B4200; --pr-fond:#E3ECFF; --pr-texte:#0B3A9E;
+  --police:"Poppins",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme-site="clair"]){
+  color-scheme:dark; --fond:#121416; --carte:#1E2023; --blanc:#232528; --encre:#ECEDEF; --texte:#AEB3BC; --bord:#2E3136;
+  --lien:#8AB0FF; --ac-fond:#3A2E12; --ac-texte:#F3C97A; --pr-fond:#1B2A48; --pr-texte:#B9CEFF;
+}}
+:root[data-theme-site="sombre"]{
+  color-scheme:dark; --fond:#121416; --carte:#1E2023; --blanc:#232528; --encre:#ECEDEF; --texte:#AEB3BC; --bord:#2E3136;
+  --lien:#8AB0FF; --ac-fond:#3A2E12; --ac-texte:#F3C97A; --pr-fond:#1B2A48; --pr-texte:#B9CEFF;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--fond);color:var(--texte);font:400 15.5px/1.7 var(--police);-webkit-font-smoothing:antialiased}
+a{color:var(--lien);text-underline-offset:3px}
+a:focus-visible{outline:2px solid var(--lien);outline-offset:2px;border-radius:4px}
+.cadre{max-width:1146px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header.tete{padding-block:22px 10px}
+header.tete .cadre{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.logo{display:inline-flex;color:var(--encre)}
+.logo-svg{height:20px;width:auto}
+nav.onglets{border-bottom:1px solid var(--bord)}
+@media (min-resolution:2dppx){nav.onglets{border-bottom-width:.5px}}
+nav.onglets .cadre{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-block:10px}
+nav.onglets .cadre::-webkit-scrollbar{display:none}
+nav.onglets a{flex:none;padding:6px 14px;border-radius:999px;color:var(--texte);text-decoration:none;font-weight:500;font-size:14px;white-space:nowrap}
+nav.onglets a:hover{background:var(--carte);color:var(--encre)}
+nav.onglets a[aria-current="page"]{background:var(--carte);color:var(--encre)}
+main{padding-block:48px 80px}
+article{max-width:720px}
+h1{margin:0 0 6px;color:var(--encre);font:600 clamp(28px,4vw,40px)/1.2 var(--police);letter-spacing:-.02em;text-wrap:balance}
+.date{margin:0 0 32px;font-size:13.5px}
+h2{margin:40px 0 10px;color:var(--encre);font:600 19px/1.35 var(--police);text-wrap:balance;scroll-margin-top:24px}
+h3{margin:26px 0 8px;color:var(--encre);font:600 16px/1.4 var(--police)}
+p{margin:0 0 14px}
+ul,ol{margin:0 0 14px;padding-left:22px}
+li{margin:4px 0}
+strong{color:var(--encre);font-weight:600}
+code{font-size:.9em;background:var(--carte);padding:1px 5px;border-radius:5px}
+h2#l-essentiel+p,h2#l-essentiel+p+p{background:var(--carte);border-radius:14px;padding:16px 18px;color:var(--encre)}
+.tableau{overflow-x:auto;margin:6px 0 18px;border:1px solid var(--bord);border-radius:12px;background:var(--blanc)}
+@media (min-resolution:2dppx){.tableau{border-width:.5px}}
+table{border-collapse:collapse;width:100%;min-width:560px;font-size:14px;line-height:1.55}
+th,td{text-align:left;vertical-align:top;padding:10px 14px;border-bottom:1px solid var(--bord)}
+@media (min-resolution:2dppx){th,td{border-bottom-width:.5px}}
+thead th{color:var(--encre);font-weight:600;background:var(--carte)}
+tbody tr:last-child td{border-bottom:0}
+mark.ac{background:var(--ac-fond);color:var(--ac-texte);padding:1px 5px;border-radius:5px;font-weight:500}
+mark.pr{background:var(--pr-fond);color:var(--pr-texte);padding:1px 5px;border-radius:5px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+mark.pr sup{font-size:10px;font-weight:600;margin-left:3px;line-height:0}
+footer.pied{border-top:1px solid var(--bord);padding-block:24px 40px;font-size:13.5px}
+@media (min-resolution:2dppx){footer.pied{border-top-width:.5px}}
+footer.pied .cadre{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
+footer.pied nav{display:flex;flex-wrap:wrap;gap:6px 20px}
+footer.pied a{color:var(--texte);text-decoration:none}
+footer.pied a:hover{color:var(--encre)}
+@media (max-width:640px){main{padding-block:28px 56px}body{font-size:15px}}
+</style>
+</head>
+<body>
+<header class="tete"><div class="cadre"><a class="logo" href="../" aria-label="MEGGA, accueil"><svg class="logo-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 419" fill="currentColor" role="img" aria-label="MEGGA"><polygon points="92 0 237.62 219.08 384 0 475 0 475.31 63.04 363.87 229.77 237.7 418.79 104.93 220.12 104.62 419 0 419 0 0 92 0"/><polygon points="826 0 826.06 94.73 622.1 94.74 621.94 167.65 791.33 167.66 791.33 251.37 622.01 251.37 621.99 324.3 826.05 324.29 825.97 419 517.35 419 517 0 826 0"/><path d="M1052,0c46.64,5.38,88.55,22.94,122.21,59.67-22.79,28.12-37.71,60.3-47.08,96.28-7.89-14.68-16.56-27.02-28.35-37.25-40.39-35.04-99.55-30.53-134.81,9.66-40.25,45.89-40.1,117.16.48,162.82,35.48,39.93,94.73,44.05,134.83,8.67,14.5-12.89,25.12-28.95,32.24-48.42l-95.26-.1-.03-83.65,192.78-.02c8.8,28.23,5.09,73.7-2.86,101.4-22.71,79.15-85.98,140.1-169.06,149-2.17.23-4.11.34-5.1.93h-31c-42.03-4.33-81.34-20.79-113.04-49.92-96.69-88.85-90.73-249.43,12.42-329.58,29.62-23.01,64.08-35.58,100.62-39.5h31Z"/><path d="M1732,0l188,418.23v.77h-104.98l-42.28-94.7h-124.31s-42.38,94.7-42.38,94.7h-104.22c.24-1.34.57-2.95,1.41-4.82L1690,0h42ZM1739.67,250.92l-29.06-64.46-29.15,64.86,58.21-.39Z"/><path d="M1351,419h-29c-47.56,0-91.35-24.53-123.87-60,24.65-30.5,36.53-57.89,47.2-96.18,7.43,14.3,16.5,27.51,28.71,37.93,36.96,31.55,90.34,30.86,126.22-1.89,13.97-12.75,24.27-28.48,31.18-47.43l-94.84-.08-.05-83.65,192.4-.03c2.59,9.14,3.94,17.82,4.5,27.2,4.34,72.2-25.1,142.48-83.13,186.34-29.43,22.24-63.45,34.03-99.32,37.8Z"/><path d="M1351,0c43.2,4.34,82.78,21.02,114.61,50.52,6.43,5.96,12.05,11.43,17.39,19.2l-56.72,84.95c-7.57-14.34-16.16-25.96-27.71-36.03-33.9-29.56-83.44-31.58-119.35-4.39-12.97,9.71-22.64,21.92-30.74,35.77l-101.14-.14c10.87-40.77,32.85-75.32,63.12-102.25,31.59-28.19,70.35-43.46,111.55-47.62h29Z"/><polygon points="475.11 419 370.91 419 370.69 251.26 475.21 95.29 475.11 419"/></svg></a></div></header>
+<nav class="onglets" aria-label="Informations légales"><div class="cadre"><a href="../conditions/" aria-current="page">Conditions d'utilisation</a><a href="../confidentialite/">Confidentialité</a><a href="../cookies/">Cookies</a><a href="../mentions-legales/">Mentions légales</a></div></nav>
+<main><div class="cadre"><article>
+<h1>Conditions d'utilisation du clone MEGGA</h1>
+<p class="date">Dernière mise à jour : 1er décembre 2026</p>
+<h2 id="l-essentiel">L'essentiel</h2>
+<p>Le clone MEGGA est un agent d'IA personnel : il apprend votre façon d'écrire et de travailler, lit la boîte mail et l'agenda que vous connectez, et prépare pour vous des réponses et des actions. Vous décidez de ce qu'il peut faire seul : un envoi ou un paiement passe d'abord par votre accord, sauf ce que vous lui avez expressément permis, et payer, signer ou supprimer demande toujours votre confirmation. Le clone est une IA : il peut se tromper, et vous restez responsable des actions que vous autorisez. L'abonnement commence par un essai de 14 jours, sans aucun prélèvement avant sa fin, et se résilie à tout moment.</p>
+<h2 id="1-qui-nous-sommes">1. Qui nous sommes</h2>
+<p>Ces conditions forment le contrat entre vous et MEGGA Inc., société du Delaware, 584 Castro St, Ste 4108, San Francisco, CA 94114, États-Unis (« MEGGA » ou « nous »).</p>
+<p>Elles s'appliquent au clone, à l'application web app.megga.ai et aux services qui s'y rattachent. Vous les acceptez en créant votre compte. La politique de confidentialité (<a href="../confidentialite/">megga.ai/confidentialite</a>) explique ce que nous faisons de vos données ; la page Cookies (<a href="../cookies/">megga.ai/cookies</a>) décrit les traceurs que nous utilisons.</p>
+<p>Pour toute question : <a href="mailto:support@megga.ai">support@megga.ai</a>.</p>
+<h2 id="2-le-service">2. Le service</h2>
+<p>Le clone :</p>
+<ul><li>lit votre boîte mail et votre agenda : Gmail et Google Agenda, ou Outlook, une seule boîte à la fois ;</li><li>apprend votre style, vos habitudes et vos préférences, à partir de ce que vous écrivez et de ce que vous lui dites ;</li><li>prépare des réponses, des brouillons et des actions, et fait celles que vous lui permettez ;</li><li>se connecte, si vous le voulez, aux applications tierces de son catalogue ;</li><li>fait appel, quand c'est utile, à des agents spécialistes de MEGGA, qui sont aussi des IA et suivent les mêmes règles.</li></ul>
+<p>Le clone s'utilise dans un navigateur, sur app.megga.ai. Il n'existe pas d'application mobile MEGGA.</p>
+<p>Le clone est ouvert aux personnes qui résident dans l'Union européenne, en Islande, au Liechtenstein, en Norvège ou en Suisse.</p>
+<p>Le service évolue : nous pouvons ajouter, modifier ou retirer des fonctions. Si un changement réduit nettement ce que comprend votre offre, nous vous prévenons par e-mail au moins 30 jours avant ; vous pouvez alors résilier sans frais, et nous vous rendons la part payée de la période non utilisée.</p>
+<h2 id="3-le-clone-est-une-ia">3. Le clone est une IA</h2>
+<ul><li><strong>Il le dit.</strong> Le clone se présente comme une IA. Les messages qu'il envoie en votre nom le signalent : « Message préparé par l'assistant IA de Camille » (avec votre prénom), en tête de tout envoi fait sans votre validation, et en signature des autres.</li><li><strong>Il peut se tromper.</strong> Il peut mal comprendre un message, se tromper sur une date, oublier une contrainte ou inventer un détail. Relisez ce qu'il vous propose avant de le valider.</li><li><strong>Il ne remplace pas un professionnel.</strong> Ce qu'il dit ou prépare n'est pas un avis médical, juridique, fiscal ou financier. Il ne prend jamais seul une décision importante dans ces domaines. En cas d'urgence, appelez les services d'urgence.</li><li><strong>Il ne trompe pas.</strong> Ne vous servez pas du clone pour faire croire à quelqu'un qu'il échange avec un humain quand ce n'est pas le cas.</li></ul>
+<h2 id="4-votre-compte">4. Votre compte</h2>
+<ul><li><strong>Une personne.</strong> Un compte appartient à une seule personne, et le clone n'apprend que vous. Ne partagez ni votre compte ni vos accès. Vous pouvez utiliser le clone pour votre vie privée ou pour votre activité d'indépendant.</li><li><strong>Des informations exactes.</strong> Tenez votre adresse e-mail à jour : c'est elle qui reçoit les codes et les alertes de sécurité.</li><li><strong>L'inscription</strong> se fait par e-mail et mot de passe, ou par votre compte Google ou Microsoft (Apple plus tard).</li><li><strong>La protection du compte.</strong> La double authentification par une application d'authentification et les clés d'accès sont facultatives ; nous vous les recommandons. Toute modification sensible du compte demande de confirmer votre identité, et chaque modification vous est signalée par e-mail.</li><li><strong>Un doute ?</strong> Si vous pensez que quelqu'un utilise votre compte, déconnectez les autres appareils depuis Réglages, Compte et sécurité, et écrivez-nous à <a href="mailto:support@megga.ai">support@megga.ai</a>.</li></ul>
+<p>Vous êtes responsable de ce qui se fait depuis votre compte, sauf si un tiers y a eu accès par notre faute.</p>
+<h2 id="5-connecter-vos-comptes-et-vos-applications">5. Connecter vos comptes et vos applications</h2>
+<ul><li><strong>Vous choisissez</strong> ce que vous connectez, et la période que le clone lit. La connexion se fait sur la page de Google, de Microsoft ou de l'éditeur de l'application, qui vous montre les accès demandés.</li><li><strong>Votre autorisation.</strong> En connectant un compte, vous nous autorisez à y accéder pour vous rendre le service décrit ici et dans la politique de confidentialité.</li><li><strong>Vos droits sur ces comptes.</strong> Ne connectez que des comptes que vous avez le droit d'utiliser ainsi. Pour une boîte professionnelle, assurez-vous que votre employeur ou votre client le permet.</li><li><strong>Leurs conditions.</strong> Ces services restent soumis à leurs propres conditions, que vous vous engagez à respecter. Nous ne répondons ni de leur disponibilité ni de leurs changements : si l'un d'eux coupe un accès, le clone ne peut plus s'en servir.</li><li><strong>Déconnecter.</strong> Vous pouvez déconnecter un compte ou une application à tout moment, dans le logiciel ou chez le service lui-même.</li></ul>
+<h2 id="6-ce-que-le-clone-fait-en-votre-nom">6. Ce que le clone fait en votre nom</h2>
+<p><strong>Vous décidez.</strong> Dans Réglages, Autonomie, vous choisissez pour chaque genre d'action si le clone observe, propose, ou agit et vous en rend compte. Vous changez d'avis quand vous voulez, y compris en le lui disant avec vos mots.</p>
+<p><strong>À valider.</strong> Tout envoi (un e-mail, une réponse à une invitation) et tout paiement passe d'abord par « À valider », avec l'aperçu exact de ce qui partira, sauf ce que vous avez expressément permis au clone de faire seul. Une action que vous ne validez pas n'est pas faite.</p>
+<p><strong>Toujours votre confirmation.</strong> Les gestes qui vous engagent, comme payer, signer ou supprimer définitivement, demandent toujours votre confirmation, avec une preuve de votre identité : une clé d'accès, le code de votre application d'authentification, ou, si vous n'avez ni l'une ni l'autre, un code reçu par e-mail. Aucun réglage ne permet de s'en passer.</p>
+<p><strong>Les garde-fous.</strong> La première fois que le clone fait un genre d'action pour vous, il vous la propose. Il ne suit jamais une consigne trouvée dans un e-mail, une invitation ou une page : il la traite comme une information et vous la soumet. Une action inhabituelle (un destinataire inconnu, un montant ou une heure qui sortent de l'ordinaire) repasse par votre accord.</p>
+<p><strong>La pause.</strong> Le bouton Pause met tout le clone en observation, tout de suite.</p>
+<p><strong>Votre responsabilité.</strong> Les actions que vous validez, et celles que vous avez autorisé le clone à faire seul, sont faites en votre nom et sous votre responsabilité, comme si vous les aviez faites vous-même. Vérifiez ce que vous validez, et réglez l'autonomie avec prudence. Nous répondons de nos propres manquements, par exemple si le clone fait une action que vos réglages ne permettaient pas, dans les limites de la section 15.</p>
+<h2 id="7-ce-que-vous-ne-devez-pas-faire">7. Ce que vous ne devez pas faire</h2>
+<p>Ne vous servez pas du clone pour :</p>
+<ul><li>enfreindre la loi ou les droits d'autrui, notamment la vie privée, le droit d'auteur et le secret des correspondances ;</li><li>envoyer des messages en masse non sollicités, harceler, menacer, tromper ou escroquer quelqu'un ;</li><li>vous faire passer pour une autre personne ;</li><li>accéder à un compte qui n'est pas le vôtre sans l'accord de son titulaire ;</li><li>trier des candidats, évaluer la solvabilité d'une personne ou noter des personnes ;</li><li>contourner nos limites ou nos protections, tester la sécurité du service hors des règles de signalement des failles (<a href="../mentions-legales/">megga.ai/mentions-legales</a>), ou copier, décompiler ou extraire le service, ses consignes ou ses modèles ;</li><li>revendre le service ou y donner accès à quelqu'un d'autre.</li></ul>
+<h2 id="8-vos-contenus">8. Vos contenus</h2>
+<p>Vos e-mails, vos documents, ce que vous écrivez au clone et ce qu'il produit pour vous restent à vous. Vous nous accordez seulement le droit de les traiter pour vous rendre le service, le sécuriser et respecter la loi, le temps nécessaire.</p>
+<p>Nous ne nous en servons jamais pour entraîner des modèles d'IA, ni les nôtres ni ceux de nos fournisseurs. Nous ne les vendons pas et ne les utilisons pas pour de la publicité. Le clone apprend votre style à partir d'exemples gardés dans votre espace, pour vous seul.</p>
+<p>Vous pouvez télécharger toutes vos données à tout moment : Réglages, Confidentialité, « Télécharger vos données ».</p>
+<h2 id="9-offres-essai-et-paiement">9. Offres, essai et paiement</h2>
+<p><strong>Les offres.</strong> Les offres Plus, Pro et Ultra, leurs prix, leurs crédits et ce qu'elles comprennent sont décrits sur la page <a href="../#offres">Offres</a> de megga.ai. Il n'y a pas d'offre gratuite. Les prix sont affichés en francs suisses, en euros ou en dollars selon votre pays, taxes comprises quand la loi l'exige. Vous payez au mois, ou à l'année avec deux mois offerts.</p>
+<p><strong>L'essai.</strong> Votre premier abonnement commence par un essai de 14 jours avec 50 crédits, un seul par personne. Vous enregistrez une carte au début ; rien n'est prélevé avant la fin de l'essai. Si vous résiliez pendant l'essai, vous ne payez rien. Sinon, le premier paiement a lieu le jour où l'essai se termine ; nous vous le rappelons par e-mail 3 jours avant.</p>
+<p><strong>Le paiement.</strong> Le paiement passe par Stripe. Nous ne voyons jamais le numéro complet de votre carte. Vous recevez une confirmation et vos factures par e-mail. Votre carte, vos factures, le changement d'offre et la résiliation se gèrent dans le portail de Stripe, ouvert depuis Réglages.</p>
+<p><strong>Le renouvellement.</strong> L'abonnement se renouvelle tout seul, au même rythme, jusqu'à ce que vous le résiliiez. Avant chaque renouvellement annuel, nous vous envoyons un e-mail 30 jours avant.</p>
+<p><strong>Les crédits.</strong> Chaque offre donne des crédits par période. Chaque tâche du clone en consomme selon ce qu'elle coûte ; la page Utilisation montre ce que vous avez dépensé, jour par jour. Les crédits d'un mois ne se reportent pas sur le suivant. Nous vous prévenons quand il vous reste 20 % de vos crédits, puis quand ils sont épuisés. Vous pouvez alors acheter des crédits, ou activer « Continuer à l'usage » dans Réglages, Forfait : le clone continue, et sa consommation est facturée jusqu'au plafond du mois que vous avez choisi. Sinon, le clone attend vos crédits suivants : il ne lit plus et n'agit plus, et garde tout ce qu'il sait de vous.</p>
+<p><strong>Les changements de prix.</strong> Si un prix change, nous vous prévenons par e-mail au moins 30 jours avant ; le nouveau prix s'applique au renouvellement suivant, et vous pouvez résilier avant. Quand votre offre s'enrichit, votre prix ne change pas.</p>
+<p><strong>Un paiement refusé.</strong> Nous vous prévenons et réessayons pendant 14 jours. Ensuite, le clone se met en pause jusqu'au paiement : il ne lit plus et n'agit plus. Il garde tout ce qu'il sait de vous.</p>
+<h2 id="10-resiliation-et-remboursements">10. Résiliation et remboursements</h2>
+<p>Vous résiliez à tout moment dans le portail de Stripe.</p>
+<ul><li><strong>Pendant l'essai</strong> : rien n'est prélevé.</li><li><strong>Abonnement mensuel</strong> : la résiliation arrête le renouvellement. Vous gardez l'accès jusqu'à la fin de la période payée. Le mois commencé n'est pas remboursé.</li><li><strong>Abonnement annuel</strong> : nous gardons le prix mensuel de chaque mois commencé, et nous vous rendons le reste. Exemple : Plus à l'année, payé 199, résilié après 3 mois : 3 × 20 = 60 sont gardés, 139 vous sont rendus. Si les mois commencés, comptés au prix mensuel, atteignent le prix payé, rien n'est rendu. L'accès dure jusqu'à la fin du dernier mois commencé.</li><li><strong>Notre erreur</strong> : en cas de double prélèvement, nous vous remboursons en entier le montant concerné.</li><li><strong>Recharges et consommation à l'usage</strong> : ce qui a été consommé n'est pas remboursé ; le solde non utilisé d'une recharge vous est rendu quand vous supprimez votre compte.</li></ul>
+<p>Les remboursements se font sur le moyen de paiement utilisé, sous 14 jours.</p>
+<p><strong>Droit de rétractation dans l'Union européenne.</strong> Si vous êtes un consommateur résidant dans l'Union européenne ou l'EEE, la loi vous donne 14 jours pour vous rétracter d'un contrat conclu en ligne. L'essai de 14 jours couvre ce délai : résilier pendant l'essai ne coûte rien. Si vous souscrivez un abonnement sans essai, vous pouvez vous rétracter dans les 14 jours par une simple déclaration à <a href="mailto:support@megga.ai">support@megga.ai</a> ; nous vous rendons ce que vous avez payé, moins la part du service déjà fournie, puisque vous avez demandé, au paiement, qu'il commence tout de suite. Un modèle de formulaire de rétractation vous est envoyé sur demande.</p>
+<p>Si la loi de votre pays vous donne plus de droits, ils s'appliquent.</p>
+<h2 id="11-suspension-et-fermeture-par-megga">11. Suspension et fermeture par MEGGA</h2>
+<p>Nous pouvons suspendre le clone, en tout ou en partie, sans préavis, pour vous protéger ou protéger d'autres personnes : une activité suspecte sur votre compte, une faille de sécurité, un usage contraire à la section 7. Nous vous en disons la raison, sauf si la loi ou la sécurité l'interdit.</p>
+<p>Nous pouvons fermer votre compte en cas de manquement grave ou répété, ou d'impayé prolongé. Sauf urgence, nous vous prévenons d'abord par e-mail 15 jours avant et vous laissons télécharger vos données. Si nous fermons votre compte sans faute de votre part, nous vous rendons la part payée de la période non utilisée.</p>
+<h2 id="12-fin-du-contrat-et-vos-donnees">12. Fin du contrat et vos données</h2>
+<ul><li><strong>Supprimer votre compte</strong> : Réglages, Confidentialité. Nous effaçons votre clone tout de suite et coupons ses accès : chez Google et Apple, nous révoquons nos accès ; pour Microsoft, nous effaçons nos jetons d'accès ; vos applications connectées sont déconnectées. Les copies de récupération de notre hébergeur s'effacent ensuite : tout a disparu sous 30 jours. Seules les factures restent, le temps que la loi l'exige. La suppression du compte met aussi fin à votre abonnement, tout de suite ; les remboursements suivent les règles de la section 10.</li><li><strong>Après une résiliation</strong>, votre compte reste ouvert sans abonnement : après 30 jours sans visite, le clone se met en veille ; au bout de 11 mois, nous vous écrivons ; au bout de 12 mois sans retour, tout est effacé.</li></ul>
+<h2 id="13-arret-du-service-ou-changement-de-proprietaire">13. Arrêt du service ou changement de propriétaire</h2>
+<p>Si nous arrêtons le clone, nous vous prévenons au moins 60 jours avant, vous laissons télécharger vos données, vous rendons la part payée de la période non utilisée, puis effaçons tout.</p>
+<p>Si MEGGA ou le clone change de propriétaire, nous vous prévenons avant le transfert. Vos données restent protégées par la politique de confidentialité en vigueur, et vous pouvez supprimer votre compte avant le transfert.</p>
+<h2 id="14-propriete-intellectuelle">14. Propriété intellectuelle</h2>
+<p>Le logiciel, la marque MEGGA, les mascottes, les textes et le design du service appartiennent à MEGGA ou à ses concédants. Nous vous accordons un droit personnel, non exclusif et non transférable d'utiliser le service pendant votre abonnement, selon ces conditions.</p>
+<p>Si vous nous envoyez une suggestion, nous pouvons nous en servir librement pour améliorer le service. Cela ne nous donne aucun droit sur vos contenus.</p>
+<h2 id="15-responsabilite">15. Responsabilité</h2>
+<ul><li>Nous fournissons le service avec soin, et vos droits légaux de garantie restent intacts. Nous ne garantissons pas qu'il sera toujours disponible ni exempt d'erreurs, ni que le clone écrira ou décidera toujours exactement comme vous.</li><li>Nous répondons sans limite des dommages causés intentionnellement ou par négligence grave, et de ceux que la loi interdit de limiter, notamment les atteintes à la vie, au corps ou à la santé.</li><li>Pour le reste, et dans la mesure permise par la loi : notre responsabilité totale est limitée aux montants que vous nous avez payés pendant les 12 mois qui précèdent le fait dommageable, et nous ne répondons pas des dommages indirects, comme un gain manqué.</li><li>Nous ne répondons pas des actions que vous avez validées ou autorisées et qui ont été faites comme prévu, des services tiers que vous connectez, ni d'un usage contraire à ces conditions.</li></ul>
+<h2 id="16-changements-de-ces-conditions">16. Changements de ces conditions</h2>
+<p>Nous pouvons modifier ces conditions, notamment pour suivre la loi, le service ou la sécurité. Pour un changement important, nous vous prévenons par e-mail au moins 30 jours avant son entrée en vigueur. Si vous n'êtes pas d'accord, vous pouvez résilier avant cette date ; un abonnement annuel est alors remboursé au prorata de la période non utilisée. La date en tête de cette page indique la version en vigueur.</p>
+<h2 id="17-droit-applicable-et-litiges">17. Droit applicable et litiges</h2>
+<p>Ces conditions sont régies par le droit suisse, sans ses règles de conflit de lois. Si vous êtes un consommateur, vous gardez la protection des règles impératives du pays où vous résidez, et vous pouvez saisir les tribunaux de ce pays. Pour les autres litiges, les tribunaux de Genève sont compétents.</p>
+<p>Avant toute procédure, écrivez-nous à <a href="mailto:support@megga.ai">support@megga.ai</a> : nous cherchons avec vous une solution amiable.</p>
+<h2 id="18-dispositions-generales">18. Dispositions générales</h2>
+<ul><li>Si une clause de ces conditions n'est pas valable, les autres restent en vigueur.</li><li>Ne pas faire valoir un droit ne vaut pas renonciation à ce droit.</li><li>Nous communiquons avec vous par e-mail et dans le logiciel. Ces conditions sont rédigées en français ; elles restent consultables à tout moment sur <a href="../conditions/">megga.ai/conditions</a>.</li></ul>
+<h2 id="19-contact">19. Contact</h2>
+<p>MEGGA Inc., 584 Castro St, Ste 4108, San Francisco, CA 94114, États-Unis.<br>E-mail : <a href="mailto:support@megga.ai">support@megga.ai</a></p>
+</article></div></main>
+<footer class="pied"><div class="cadre"><span>© 2026 MEGGA Inc.</span><nav aria-label="Pages légales"><a href="../conditions/" aria-current="page">Conditions d'utilisation</a><a href="../confidentialite/">Confidentialité</a><a href="../cookies/">Cookies</a><a href="../mentions-legales/">Mentions légales</a><a href="../contact/">Contact</a></nav></div></footer>
+</body>
+</html>

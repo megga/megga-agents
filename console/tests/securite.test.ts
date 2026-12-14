@@ -15,7 +15,9 @@ import type { Base } from "@/lib/donnees/base";
 import { PREUVE_ATTENDUE, PREUVE_MS } from "@/lib/preuve";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
+import { estModif, sujetDe } from "./courriels-aides";
 import { baseEssai } from "./admin/aides";
+import { sousOptionB } from "./recopie-aides";
 
 // La page Sécurité d'un clone (docs/clone-agent/24, étape 1) : toute modification du compte attend la preuve d'identité, et
 // un compte sans clé ni application la donne par un code reçu à son courriel ; le prénom change dans le compte et à la
@@ -99,7 +101,7 @@ const genres = () => porte.appels.filter((a) => a.chemin === "/interne/activite"
 /** La preuve par un code reçu au courriel, par la route : le code envoyé, puis vérifié. */
 async function prouverParCourriel(cookie: string): Promise<void> {
   expect(await (await poster(routePreuve, "/api/clone/preuve", cookie, { geste: "envoyer" })).json()).toEqual({ courriel: COURRIEL });
-  const code = etat.courriels.at(-1)!.texte.match(/\d{6}/)![0];
+  const code = etat.courriels.filter((c) => c.sujet === sujetDe("c-preuve")).at(-1)!.texte.match(/\d{6}/)![0];
   expect((await poster(routePreuve, "/api/clone/preuve", cookie, { geste: "verifier", code })).status).toBe(204);
 }
 const sansPreuve = () => etat.db.ecrire('UPDATE session SET "preuveLe" = NULL, "forteLe" = NULL');
@@ -119,7 +121,7 @@ describe("la preuve d'identité d'un clone sans clé ni application : un code re
     await expect(api().changePassword({ body: { currentPassword: MOT_DE_PASSE, newPassword: "un-autre-mot-de-passe" }, headers: entetes(cookie) })).rejects.toMatchObject(refusSansPreuve);
     // Un mauvais code ne prouve rien.
     await poster(routePreuve, "/api/clone/preuve", cookie, { geste: "envoyer" });
-    expect(etat.courriels.at(-1)).toMatchObject({ a: COURRIEL, sujet: TC.codeCourrielSujet, texte: expect.stringContaining("confirmer votre identité") });
+    expect(etat.courriels.at(-1)).toMatchObject({ a: COURRIEL, sujet: sujetDe("c-preuve"), texte: expect.stringContaining("Confirmer votre identité") });
     const code = etat.courriels.at(-1)!.texte.match(/\d{6}/)![0];
     expect(await (await poster(routePreuve, "/api/clone/preuve", cookie, { geste: "verifier", code: code === "000000" ? "000001" : "000000" })).json()).toEqual({ erreur: TC.erreurCode });
     await expect(api().generatePasskeyRegistrationOptions({ headers: entetes(cookie) })).rejects.toMatchObject(refusSansPreuve);
@@ -178,6 +180,28 @@ describe("la preuve d'identité d'un clone sans clé ni application : un code re
     expect(genres()).toContain("codes_faux");
   });
 
+  // D3, point 7 de la section 7 du lot 4 (décidé par Julien le 01.12.2026) : la session que la console ferme après cinq
+  // mauvais codes est confirmée par la recopie, après la fermeture ; en retard, 503, jamais le 401 « session fermée ».
+  async function cinqMauvaisSousOptionB(recopie: number): Promise<{ statut: number; demandes: number; ouverteALaConfirmation: boolean | undefined; ouverte: boolean }> {
+    const { cookie } = await inscrire();
+    await poster(routePreuve, "/api/clone/preuve", cookie, { geste: "envoyer" });
+    const faux = etat.courriels.at(-1)!.texte.match(/\d{6}/)![0] === "000000" ? "000001" : "000000";
+    let ouverteALaConfirmation: boolean | undefined;
+    const b = await sousOptionB(recopie, async () => void (ouverteALaConfirmation = await vivante(cookie)));
+    for (let i = 0; i < 4; i++) expect((await poster(routePreuve, "/api/clone/preuve", cookie, { geste: "verifier", code: faux })).status).toBe(400);
+    expect(b.demandes()).toBe(0); // un mauvais code n'est jamais confirmé
+    const statut = (await poster(routePreuve, "/api/clone/preuve", cookie, { geste: "verifier", code: faux })).status;
+    return { statut, demandes: b.demandes(), ouverteALaConfirmation, ouverte: await vivante(cookie) };
+  }
+
+  it("sous l'option B, la session fermée après cinq mauvais codes par e-mail est confirmée, après la fermeture", async () => {
+    expect(await cinqMauvaisSousOptionB(7)).toEqual({ statut: 401, demandes: 1, ouverteALaConfirmation: false, ouverte: false });
+  });
+
+  it("sous l'option B, la recopie en retard : 503, jamais le 401 que la fenêtre lit « session fermée » ; la session fermée quand même", async () => {
+    expect(await cinqMauvaisSousOptionB(6)).toEqual({ statut: 503, demandes: 1, ouverteALaConfirmation: false, ouverte: false });
+  });
+
   it("ce que le compte peut donner comme preuve, lu à l'instant", async () => {
     const lire = (cookie: string) => routePreuveFacteurs(new Request("http://localhost/api/clone/preuve", { headers: { cookie } }));
     const { cookie } = await inscrire();
@@ -232,7 +256,7 @@ describe("le prénom", () => {
     expect(await prenomDe(id)).toBe("Marie-Ève");
     expect(porte.appels.find((a) => a.chemin === "/interne/prenom")?.corps).toEqual({ titulaire: "t1", prenom: "Marie-Ève" });
     expect(genres()).toEqual(["nom"]);
-    await vi.waitFor(() => expect(etat.courriels.at(-1)).toMatchObject({ a: COURRIEL, sujet: TC.alerteModificationSujet, texte: expect.stringContaining("Prénom changé, depuis Chrome sur macOS") }));
+    await vi.waitFor(() => expect(etat.courriels.at(-1)).toMatchObject({ a: COURRIEL, sujet: sujetDe("s-modif", "Prénom changé"), texte: expect.stringContaining("Chrome sur macOS") }));
   });
 
   it("un prénom invalide ou une porte absente : rien ne change", async () => {
@@ -263,7 +287,7 @@ describe("le mot de passe", () => {
     expect(await vivante(autre)).toBe(false);
     expect(await vivante(cookieDe(change))).toBe(true);
     expect(genres()).toEqual(["mot_de_passe", "mot_de_passe"]);
-    await vi.waitFor(() => expect(etat.courriels.filter((c) => c.sujet === TC.alerteModificationSujet)).toHaveLength(2));
+    await vi.waitFor(() => expect(etat.courriels.filter((c) => estModif(c.sujet))).toHaveLength(2));
   });
 });
 
@@ -282,6 +306,18 @@ describe("créer un mot de passe (un compte né de Google, Microsoft ou Apple)",
     expect((await creer()).status).toBe(204);
     expect([await vivante(autre), await vivante(cookie)]).toEqual([false, true]);
     expect(porte.appels.map((a) => a.chemin)).toContain("/interne/revoquer");
+  });
+
+  // D3 (phase 6 de la base, lot 4) : sous l'option B, le mot de passe créé n'est acquitté que recopié.
+  it("sous l'option B, la recopie en retard : 503 ; le mot de passe créé et l'autre appareil fermé ici, pas acquittés", async () => {
+    const { cookie, id } = await inscrire();
+    const autre = await seConnecter();
+    await etat.db.ecrire(`DELETE FROM account WHERE "userId" = ? AND "providerId" = 'credential'`, id);
+    await prouverParCourriel(cookie);
+    const b = await sousOptionB(6);
+    expect((await poster(routeMotDePasse, "/api/clone/mot-de-passe", cookie, { creer: true, nouveau: "un-mot-de-passe-tout-neuf" })).status).toBe(503);
+    expect(b.demandes()).toBe(1);
+    expect(await vivante(autre)).toBe(false);
   });
 });
 
@@ -304,6 +340,19 @@ describe("les codes de secours", () => {
   });
 
   const renouveler = (cookie: string) => poster(routeSecours, "/api/clone/codes-secours", cookie, { geste: "renouveler" });
+
+  // D3 (phase 6 de la base, lot 4) : sous l'option B, de nouveaux codes ne se montrent qu'une fois recopiés.
+  it("de nouveaux codes sous l'option B, la recopie en retard : 503, aucun code montré", async () => {
+    const { cookie } = await inscrire();
+    await prouverParCourriel(cookie);
+    const { cookie: double, uri } = await poserDouble(cookie);
+    await sansPreuve();
+    await api().verifyTOTP({ body: { code: await codeDe(uri) }, headers: entetes(double) });
+    const b = await sousOptionB(6);
+    const refuse = await renouveler(double);
+    expect([refuse.status, b.demandes()]).toEqual([503, 1]);
+    expect(await refuse.json()).not.toHaveProperty("codes");
+  });
 
   it("de nouveaux codes : la preuve, jamais le mot de passe ; les anciens ne valent plus, les nouveaux oui ; l'activité et l'alerte", async () => {
     const { cookie } = await inscrire();
@@ -333,7 +382,7 @@ describe("les codes de secours", () => {
     await expect(api().verifyBackupCode({ body: { code: secours[1] }, headers: entetes(double) })).rejects.toBeTruthy();
     await expect(api().verifyBackupCode({ body: { code: codes[0] }, headers: entetes(double) })).resolves.toBeTruthy();
     expect(genres()).toEqual(["codes_secours", "codes_secours_vus"]);
-    await vi.waitFor(() => expect(etat.courriels.filter((c) => c.sujet === TC.alerteModificationSujet)).toHaveLength(2));
+    await vi.waitFor(() => expect(etat.courriels.filter((c) => estModif(c.sujet))).toHaveLength(2));
     // 5 renouvellements par heure : chacun part en alerte par e-mail.
     for (let i = 0; i < 4; i++) expect((await renouveler(double)).status).toBe(200);
     expect([(await renouveler(double)).status]).toEqual([429]);
@@ -391,7 +440,7 @@ describe("les appareils connectés", () => {
     expect((await geste(cookie, { geste: "deconnecter-autres" })).status).toBe(204);
     expect([await vivante(b), await vivante(c), await vivante(cookie)]).toEqual([false, false, true]);
     expect(genres()).toEqual(["appareil_deconnecte", "sessions_fermees"]);
-    await vi.waitFor(() => expect(etat.courriels.filter((x) => x.sujet === TC.alerteModificationSujet)).toHaveLength(2));
+    await vi.waitFor(() => expect(etat.courriels.filter((x) => estModif(x.sujet))).toHaveLength(2));
   });
 
   it("ni la session d'un autre compte", async () => {
@@ -403,20 +452,17 @@ describe("les appareils connectés", () => {
 });
 
 describe("les alertes", () => {
-  it("l'adresse de contact de MEGGA, si elle est posée et bien formée ; sinon, rien de plus", async () => {
+  it("l'adresse de contact de MEGGA, si elle est posée et bien formée ; les e-mails, eux, mènent au support du gabarit", async () => {
     expect(contactSecurite({ CONTACT_SECURITE: " securite@megga.ai " })).toBe("securite@megga.ai");
     for (const v of [undefined, "", "pas une adresse", "securite@megga.ai\nPolicy: https://pirate.test", "<b>@megga.ai"]) expect(contactSecurite({ CONTACT_SECURITE: v })).toBeNull();
     vi.stubEnv("CONTACT_SECURITE", "securite@megga.ai");
     const { cookie } = await inscrire();
     await prouverParCourriel(cookie);
     await poster(routeNom, "/api/clone/nom", cookie, { prenom: "Marie" });
-    await vi.waitFor(() => expect(etat.courriels.at(-1)?.sujet).toBe(TC.alerteModificationSujet));
-    expect(etat.courriels.at(-1)!.texte).toMatch(/En cas de doute, écrivez à securite@megga\.ai\.$/);
-    expect(etat.courriels.at(-1)!.html).toContain("securite@megga.ai");
-    vi.stubEnv("CONTACT_SECURITE", "pas une adresse");
-    await poster(routeNom, "/api/clone/nom", cookie, { prenom: "Marine" });
-    await vi.waitFor(() => expect(etat.courriels.filter((c) => c.sujet === TC.alerteModificationSujet)).toHaveLength(2));
-    expect(etat.courriels.at(-1)!.texte).not.toContain("En cas de doute");
+    await vi.waitFor(() => expect(etat.courriels.at(-1)?.sujet).toBe(sujetDe("s-modif", "Prénom changé")));
+    expect(etat.courriels.at(-1)!.texte).toContain("Besoin d'aide ? support@megga.ai");
+    expect(etat.courriels.at(-1)!.html).toContain("mailto:support@megga.ai");
+    expect(etat.courriels.at(-1)!.texte + etat.courriels.at(-1)!.html).not.toContain("securite@megga.ai");
   });
 
   it("chaque modification part en courriel ; pas la connexion, qui a la sienne", async () => {
@@ -426,7 +472,7 @@ describe("les alertes", () => {
     expect(etat.courriels).toEqual([]);
     await poserDouble(cookie);
     await vi.waitFor(() =>
-      expect(etat.courriels.filter((c) => c.sujet === TC.alerteModificationSujet).map((c) => c.texte)).toEqual([expect.stringContaining("Double authentification activée")]),
+      expect(etat.courriels.filter((c) => estModif(c.sujet)).map((c) => c.texte)).toEqual([expect.stringContaining("Double authentification activée")]),
     );
   });
 });

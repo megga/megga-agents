@@ -55,9 +55,9 @@ test("changer de courriel : deux codes, la confirmation, puis la connexion avec 
   await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();
   await page.getByRole("menuitem", { name: "France" }).click();
-  await page.getByText("J'ai 18 ans ou plus").click();
-  await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
-  await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
+  // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
+  await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
+  await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   const codeInscription = await codeA(AVANT);
   await page.getByLabel("Code reçu par e-mail").fill(codeInscription);
@@ -87,7 +87,7 @@ test("changer de courriel : deux codes, la confirmation, puis la connexion avec 
   await capture(page, "adresse-faite");
 
   // L'ancienne adresse est prévenue.
-  expect(await recu(AVANT, (t) => t.includes("utilise maintenant"))).toContain("n***@exemple.ch");
+  expect(await recu(AVANT, (t) => t.includes("Votre e-mail a changé"))).toContain("n***@exemple.ch");
 
   // Sécurité montre la nouvelle adresse ; la connexion se fait avec elle, plus avec l'ancienne.
   await page.getByRole("region", { name: "Changer d'e-mail" }).getByRole("link", { name: "Compte et sécurité" }).click();
@@ -104,7 +104,7 @@ test("changer de courriel : deux codes, la confirmation, puis la connexion avec 
   expect(await connexion(page, APRES, MOT_DE_PASSE)).toBe(200);
   await expect(page).toHaveURL(`${APP}/clone`);
   // Le clone répond toujours : la porte a gardé le titulaire.
-  await expect(page.getByRole("textbox", { name: "Écrire à votre clone" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("textbox", { name: "Votre message" })).toBeVisible({ timeout: 30_000 });
 
   expect(erreurs).toEqual([]);
 });

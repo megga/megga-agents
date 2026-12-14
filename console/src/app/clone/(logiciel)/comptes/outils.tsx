@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { OutilVu, ServeurOutils } from "@/lib/clone-outils";
+import { type AvisCle, applicationDe } from "@/lib/clone-cle";
+import { logoAdmis, type OutilVu, type ServeurOutils } from "@/lib/clone-outils";
 import { TC } from "@/lib/textes-clone";
+import { Tuile } from "../connexion";
+import { avisRetour, FenetreCle } from "../fenetre-cle";
 import { cadre, Confirmer, CONTOUR, lireJson, PLEIN, PLEIN_BLEU, poster } from "../gestes";
 
 // Les outils tiers dans Mes comptes (lots C4.6a et C4.6b du clone) : les serveurs du catalogue de MEGGA, à brancher en se
@@ -29,6 +32,9 @@ const ACTIONS: Record<Geste["g"], (nom: string) => string> = {
  * Rebrancher, Accepter).
  */
 function etat(s: ServeurOutils): string | null {
+  // Une application à clé (sous-lot 26.8) : « Connectée », jamais rien de sa clé ; après un refus de la clé, « Accès expiré ».
+  if (s.champs && s.etat === "actif" && !s.changements) return TC.connectee;
+  if (s.champs && s.etat === "a_rebrancher") return TC.accesExpire;
   if (s.etat === "actif") return TC.nOutils(s.outils);
   if (s.etat === "pause" && !s.changements) return TC.outilAChange;
   if (s.etat === "hors_catalogue") return TC.horsCatalogue;
@@ -55,13 +61,25 @@ function Outils({ titre, outils }: { titre: string; outils: OutilVu[] }) {
   );
 }
 
-export function SectionOutils({ initial, retour }: { initial: ServeurOutils[]; retour: "branche" | "refuse" | "erreur" | null }) {
+export function SectionOutils({
+  initial,
+  retour,
+  service = null,
+}: {
+  initial: ServeurOutils[];
+  retour: "branche" | "refuse" | "erreur" | null;
+  /** L'application du retour, quand l'adresse la nomme. */
+  service?: string | null;
+}) {
   const [liste, setListe] = useState(initial);
   const [geste, setGeste] = useState<Geste | null>(null);
   // La fenêtre garde son texte le temps de se fermer.
   const [dernier, setDernier] = useState<Geste | null>(null);
-  // Branché : la ligne le dit déjà ; seul un souci s'écrit.
-  const [note, setNote] = useState<string | null>(retour === "refuse" ? TC.outilRefuse : retour === "erreur" ? TC.erreurGenerale : null);
+  // Branché : la ligne le dit déjà ; seul un souci s'écrit. Le retour d'une application à clé se dit dans sa fenêtre, rouverte :
+  // aucune note, même le temps d'un rendu.
+  const [note, setNote] = useState<string | null>(() =>
+    initial.some((x) => x.id === service && x.champs) ? null : retour === "refuse" ? TC.outilRefuse : retour === "erreur" ? TC.erreurGenerale : null,
+  );
   // Le retour de l'éditeur lu une fois : l'adresse redevient celle de l'écran.
   useEffect(() => {
     if (retour) window.history.replaceState(null, "", "/clone/reglages/applications");
@@ -70,8 +88,27 @@ export function SectionOutils({ initial, retour }: { initial: ServeurOutils[]; r
     const l = await lireJson<ServeurOutils[]>("/api/clone/outils/liste");
     if (l) setListe(l);
   };
+  // Une application à clé : sa fenêtre (sous-lot 26.8), la même que dans la conversation, qui vaut confirmation. Elle garde son
+  // serveur le temps de se fermer ; au retour d'une page d'accord, elle se rouvre avec son avis.
+  const [cle, setCle] = useState<{ s: ServeurOutils; avis: AvisCle | null } | null>(null);
+  const [cleOuverte, setCleOuverte] = useState(false);
+  useEffect(() => {
+    // Une application déjà connectée (en pause comprise) ne rouvre pas sa fenêtre.
+    const s = initial.find((x) => x.id === service && x.champs && x.etat !== "actif" && x.etat !== "pause");
+    const a = s ? avisRetour(s.id, retour === "branche" ? null : retour) : null;
+    if (!a || !s) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- lu une fois monté : au rendu du serveur, aucun stockage
+    setCle({ s, avis: a.avis });
+    setCleOuverte(true);
+  }, [initial, retour, service]);
   const ouvrir = (g: Geste) => {
     setNote(null);
+    // Connecter ou reconnecter une application à clé : sa fenêtre, pas la confirmation.
+    if (g.s.champs && (g.g === "brancher" || g.g === "rebrancher")) {
+      setCle({ s: g.s, avis: null });
+      setCleOuverte(true);
+      return;
+    }
     setDernier(g);
     setGeste(g);
   };
@@ -110,15 +147,17 @@ export function SectionOutils({ initial, retour }: { initial: ServeurOutils[]; r
                     {TC.reconnecter}
                   </button>
                 )}
-                {s.etat === "pause" && s.changements && (
+                {(s.etat === "pause" || s.etat === "actif") && s.changements && (
                   <button type="button" className={PLEIN} onClick={() => ouvrir({ g: "accepter", s })}>
                     {TC.accepter}
                   </button>
                 )}
               </div>
             </div>
-            {s.etat === "pause" && s.changements && (
-              <div className="flex flex-col gap-3" data-testid={`changements-${s.id}`}>
+            {/* En pause, ou actif avec des outils ajoutés qui attendent l'accord (sous-lot 26.2). Écran fixe : la liste a sa
+                hauteur et défile dedans, jusqu'aux 1 000 outils d'un service. */}
+            {(s.etat === "pause" || s.etat === "actif") && s.changements && (
+              <div className="flex max-h-[420px] flex-col gap-3 overflow-y-auto [scrollbar-width:thin]" data-testid={`changements-${s.id}`}>
                 <Outils titre={TC.outilsAjoutes} outils={s.changements.ajoutes} />
                 <Outils titre={TC.outilsModifies} outils={s.changements.modifies} />
                 {s.changements.retires.length > 0 && (
@@ -136,6 +175,20 @@ export function SectionOutils({ initial, retour }: { initial: ServeurOutils[]; r
         <p role="status" className="text-[14px] text-muted-ink">
           {note}
         </p>
+      )}
+      {cle && (
+        <FenetreCle
+          ouvert={cleOuverte}
+          fermer={() => setCleOuverte(false)}
+          service={cle.s.id}
+          nom={cle.s.nom}
+          tuile={<Tuile carte={{ service: cle.s.id, nom: cle.s.nom, ...(logoAdmis(`/logos/${applicationDe(cle.s.id)}.svg`) ? { logo: `/logos/${applicationDe(cle.s.id)}.svg` } : {}) }} grande />}
+          champs={cle.s.champs}
+          accord={!!cle.s.accord}
+          depuis="reglages"
+          avisInitial={cle.avis}
+          apres={relire}
+        />
       )}
       <Confirmer
         question={dernier ? QUESTIONS[dernier.g](dernier.s.nom) : ""}

@@ -185,6 +185,9 @@ modeles_meta:
   ouverture_en: {nom: fsp_agent_ouverture, langue: en}
   # Le mot du matin (16.11.2026), déclaré marketing : il ne part hors des 24 heures que par lui.
   bonjour: {nom: fsp_agent_bonjour}
+  # Les avis des accès nominatifs aux sites (06.12.2026), hors des 24 heures : un seul jusqu'à la réponse de Greg.
+  acces: {nom: fsp_agent_greg_acces}
+  acces_en: {nom: fsp_agent_greg_acces, langue: en}
   # Le vocal qu'Alix envoie d'elle-même, hors des 24 heures (le modèle de l'ancienne Alix, bouton « Écouter le message »).
   vocal: {nom: fsp_vocal_alix}
 

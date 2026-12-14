@@ -15,6 +15,7 @@
 
 import type { Message } from "../../commun/modele";
 import type { Magasin } from "./magasin";
+import { arrete } from "./abonnement";
 
 /** Pourquoi le contrôle fait attendre l'accord : une raison d'une liste fermée, jamais un texte écrit par le modèle. */
 export const RAISONS = {
@@ -121,7 +122,7 @@ export async function controler(m: Magasin, a: ActionAControler): Promise<Verdic
     m.compter("coherence_volume");
     return { coherent: false, raison: "volume" };
   }
-  if (m.reglage("coupe_megga") === "1" || m.depenseDuJour().atteint) {
+  if (arrete(m) || m.depenseDuJour().atteint) {
     m.compter("coherence_pannes");
     return { coherent: false, raison: "panne" };
   }

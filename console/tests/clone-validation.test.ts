@@ -3,13 +3,16 @@ import { GET as lireFile, POST as file } from "@/app/api/clone/a-valider/route";
 import { POST as lienCompte } from "@/app/api/clone/comptes/lien/route";
 import { GET as lireJournal, POST as journal } from "@/app/api/clone/journal/route";
 import { oublierSessions } from "@/lib/clone";
-import { type Apercu, causeEnMots, etatLigne, type LigneJournal, lienSur, phrase, plage, textePartie, texteParti, verbe } from "@/lib/clone-validation";
+import { type Apercu, causeEnMots, etatLigne, heuresRestantes, type LigneJournal, lienSur, phrase, plage, serviceDe, textePartie, texteParti, verbe } from "@/lib/clone-validation";
 import { TC } from "@/lib/textes-clone";
 
 // La file « À valider » et le journal (lot C4.1) : des routes qui parlent à la porte au nom du titulaire seul, depuis la
 // console seule, avec des gestes connus ; la phrase de chaque action. La porte est simulée.
 
 const etat = vi.hoisted(() => ({ titulaire: "t_essai" as string | null }));
+// La connexion d'une boîte note son accord (lib/accords.ts) : la base n'est pas ouverte ici.
+vi.mock("@/lib/base", () => ({ pret: async () => ({}) }));
+vi.mock("@/lib/accords", () => ({ noterAccords: async () => undefined, retirerAccord: async () => undefined }));
 vi.mock("@/lib/clone-session", () => ({
   titulaireDe: async () => (etat.titulaire ? { utilisateur: "u1", lien: { titulaire: etat.titulaire, zone: "europe" } } : null),
   preuvePlancher: async (t: { forte?: number }) => t.forte,
@@ -106,6 +109,16 @@ describe("les routes de la file et du journal", () => {
     expect((await file(ecrit({ geste: "oui", id: 1 }))).status).toBe(503);
   });
 
+  it("le clone qui attend (lot 3 de l'audit, 3.5) : 409, l'écran se relit ; rien d'autre ne passe pour lui", async () => {
+    porte.statut = 400;
+    porte.reponse = { erreur: "clone en attente : rien ne part" };
+    const r = await file(ecrit({ geste: "oui", id: 1 }));
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ erreur: TC.erreurGenerale, attente: true });
+    porte.reponse = { erreur: "clone en pause : rien ne part" };
+    expect(await (await file(ecrit({ geste: "oui", id: 1 }))).json()).toEqual({ erreur: TC.enPause });
+  });
+
   it("le lot : les ids vus, un genre ; seulement le nombre fait et écarté en retour", async () => {
     porte.reponse = { valides: [1, 2], ecartes: [3] };
     const r = await file(ecrit({ geste: "lot", domaine: "mails", genre: "agir", ids: [1, 2, 3] }));
@@ -163,9 +176,10 @@ describe("les mains Google, côté console (C4.2)", () => {
     porte.reponse = { url: "https://accounts.google.com/o/oauth2/v2/auth?x=1" };
     const lien = (corps: unknown) =>
       new Request("https://app.megga.ai/api/clone/comptes/lien", { method: "POST", headers: { "content-type": "application/json", origin: "https://app.megga.ai" }, body: JSON.stringify(corps) });
-    await lienCompte(lien({ service: "gmail", ecriture: true }));
-    await lienCompte(lien({ service: "gmail", ecriture: "oui" }));
-    await lienCompte(lien({ service: "gmail" }));
+    // L'autorisation d'agir rouvre la boîte : l'accord exprès aussi (lot 1 de l'audit).
+    await lienCompte(lien({ service: "gmail", ecriture: true, accord: true }));
+    await lienCompte(lien({ service: "gmail", ecriture: "oui", accord: true }));
+    await lienCompte(lien({ service: "gmail", accord: true }));
     expect(porte.appels.map((a) => a.corps)).toEqual([{ service: "gmail", ecriture: true }, { service: "gmail" }, { service: "gmail" }]);
   });
 
@@ -246,5 +260,35 @@ describe("l'action en mots", () => {
     // Étiqueter le mail qui l'a provoqué : la cause redirait l'expéditeur et l'objet.
     expect(causeEnMots({ genre: "mail", de: julie, sujet: "jeudi" }, { outil: "etiqueter_mail", mail: { de: julie, sujet: "jeudi" }, etiquette: "x" })).toBeNull();
     expect(causeEnMots(null, archive)).toBeNull();
+  });
+});
+
+describe("la ligne d'une carte (la toile, À valider)", () => {
+  const mail: Apercu = { outil: "envoyer_mail", a: { adresse: "julie@exemple.ch", nom: "Julie" }, sujet: "Devis", corps: "Bonjour", reponseA: null };
+  it("le service : le compte direct branché du domaine s'il est seul, le serveur d'un appel tiers", () => {
+    expect(serviceDe({ domaine: "mails", apercu: mail }, ["gmail", "google_agenda"])).toEqual({ nom: "Gmail", logo: "/logos/gmail.svg" });
+    expect(serviceDe({ domaine: "agenda", apercu: { outil: "creer_evenement" } }, ["gmail", "outlook_agenda"])).toEqual({ nom: "Agenda Outlook", logo: "/logos/outlook.svg" });
+    // Deux boîtes branchées : la carte ne dit pas laquelle, rien plutôt qu'un service faux.
+    expect(serviceDe({ domaine: "mails", apercu: mail }, ["gmail", "outlook"])).toBeNull();
+    expect(serviceDe({ domaine: "mails", apercu: mail }, [])).toBeNull();
+    // Un domaine inconnu, même nommé comme une propriété d'objet, ne rend rien.
+    expect(serviceDe({ domaine: "constructor", apercu: mail }, ["gmail"])).toBeNull();
+    const tiers: Apercu = { outil: "k-stripe:engager", serveur: "k-stripe", nom: "payer", arguments: {} } as Apercu;
+    expect(serviceDe({ domaine: "k-stripe", apercu: tiers }, [])).toEqual({ nom: "k-stripe", logo: "/logos/stripe.svg" });
+    // Un serveur qui n'est pas une application à clé : son nom, sans logo.
+    const autre: Apercu = { outil: "x:agir", serveur: "https://outil.exemple/mcp", nom: "agir", arguments: {} } as Apercu;
+    expect(serviceDe({ domaine: "x", apercu: autre }, [])).toEqual({ nom: "https://outil.exemple/mcp", logo: null });
+  });
+  it("« Plus que 3 h » : seulement dans les 12 dernières heures, arrondi à l'heure du dessus", () => {
+    const t0 = Date.parse("2026-12-13T10:00:00Z");
+    const dans = (ms: number) => new Date(t0 + ms).toISOString();
+    expect(heuresRestantes(dans(46 * 3_600_000), t0)).toBeNull();
+    expect(heuresRestantes(dans(12 * 3_600_000 + 1), t0)).toBeNull();
+    expect(heuresRestantes(dans(12 * 3_600_000), t0)).toBe(12);
+    expect(heuresRestantes(dans(2 * 3_600_000 + 60_000), t0)).toBe(3);
+    expect(heuresRestantes(dans(60_000), t0)).toBe(1);
+    expect(heuresRestantes(dans(0), t0)).toBeNull();
+    expect(heuresRestantes("pas une date", t0)).toBeNull();
+    expect(TC.plusQue(3)).toBe("Plus que 3 h");
   });
 });

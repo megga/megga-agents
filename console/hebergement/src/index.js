@@ -18,6 +18,7 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { Conteneur, emprunterOutilsDeLaBase, exporterDUneCellule } from "../../../porte/src/agent.js";
 import { VIDER_MS } from "../../../porte/src/arret.js";
+import { EFFACEMENTS_ALERTE } from "../../../porte/src/effacements.js";
 import { egal } from "../../../porte/src/meta.js";
 import { EtatRecopie, LIAISONS, dossierDe } from "../../../porte/src/recopie.js";
 import { TABLES } from "../../migration/liste.ts";
@@ -54,11 +55,19 @@ const VARIABLES = ["BETTER_AUTH_URL", "APP_URL", "ATELIER_URL", "CLONE_URL", "CO
 // Ceux qu'on range dans l'objet (PUT /admin/console/secrets, décision D9) : l'adresse Neon de la console, sous DATABASE_URL
 // tant qu'elle vit sur Neon ; la bascule la déplace sous DATABASE_URL_NEON, gardée pour le retour arrière.
 const SECRETS_POSES = ["DATABASE_URL", "DATABASE_URL_NEON"];
-// Les 25 tables de la console (console/migration/liste.ts) : les seules qu'un compte rendu de migration peut nommer.
+// Les tables de la console (console/migration/liste.ts) : les seules qu'un compte rendu de migration peut nommer.
 const TABLES_DE_LA_CONSOLE = Object.freeze(TABLES.map((t) => t.nom));
 
 /** L'adresse que le conteneur appelle pour envoyer un e-mail : elle n'existe que pour lui (interceptOutboundHttp). */
 export const HOTE_COURRIEL = "courriel.interne";
+
+/**
+ * L'adresse que le conteneur appelle pour inscrire un effacement au registre de l'objet (D6, phase 6, lot 4) : elle
+ * n'existe que pour lui (interceptOutboundHttp), avec le bail de son démarrage.
+ */
+export const HOTE_EFFACEMENTS = "effacements.megga.internal";
+/** Ce qui identifie un compte au registre : « compte: » et l'identifiant que Better Auth lui donne (console/amorce/compte.mjs). */
+const PERSONNE_COMPTE = /^compte:[A-Za-z0-9_-]{1,128}$/;
 
 export const PAGE_ATTENTE = `<!doctype html>
 <html lang="fr">
@@ -111,9 +120,10 @@ export function environnementConsole(env, { courriel = false, neon = null, inter
   if (neon) e.CONSOLE_BASE_URL = neon;
   if (interne) e.INTERNE_TOKEN = interne;
   if (courriel && env.COURRIEL_EXPEDITEUR) e.COURRIEL_URL = `http://${HOTE_COURRIEL}/envoyer`;
-  // Le commit déployé (wrangler deploy --tag) : l'image construite par Cloudflare ne le connaît pas. Après « garder »
-  // (deployer-console.yml), c'est celui du Worker ; l'image reste celle du dernier « remplacer » (relecture de la PR 301,
-  // point 10 ; docs/console-en-ligne.md).
+  // Le commit déployé (wrangler deploy --tag) : l'image construite par Cloudflare ne le connaît pas. Remis au démarrage du
+  // conteneur seulement : après « garder » (deployer-console.yml), le conteneur en marche garde celui de son démarrage
+  // jusqu'au prochain (un gel puis un dégel, ou un « remplacer » ; vu au banc au lot 8) ; l'image reste celle du dernier
+  // « remplacer » (relecture de la PR 301, point 10 ; docs/console-en-ligne.md).
   if (env.VERSION_PORTE?.tag) e.CONSOLE_REVISION = env.VERSION_PORTE.tag;
   return e;
 }
@@ -173,7 +183,7 @@ export class ConsoleConteneur extends Conteneur {
   attenteMs = ATTENTE_VISITE_MS;
 
   /**
-   * L'état de la recopie (porte/src/recopie.js), comme celui de Conteneur, avec la liste fermée des 25 tables de la console :
+   * L'état de la recopie (porte/src/recopie.js), comme celui de Conteneur, avec la liste fermée des tables de la console :
    * les seules qu'un compte rendu de sa migration peut nommer (celles du noyau, megga_* et agno_*, y sont refusées).
    */
   recopie() {
@@ -250,6 +260,43 @@ export class ConsoleConteneur extends Conteneur {
       () => true,
       (e) => (console.error("courriels : interception impossible :", String(e?.name ?? "erreur")), false),
     );
+  }
+
+  /**
+   * Le démarrage de l'option B (Conteneur.demarrerRecopie : le bail, la réserve, les exports), puis le chemin du registre
+   * d'effacements (D6, phase 6, lot 4) : http://effacements.megga.internal, que la console appelle avant d'effacer un compte
+   * (src/lib/donnees/recopie.ts, inscrireEffacement). Ses props ne portent que le bail de ce démarrage, posé par l'objet,
+   * jamais le secret. Sans ce chemin, la console tourne, mais refuse toute suppression de compte (503) : l'alerte le dit.
+   */
+  async demarrerRecopie(c, env) {
+    await super.demarrerRecopie(c, env);
+    const bail = (await this.recopie().charger()).bail?.id;
+    const sortant = this.ctx.exports?.EffacementsSortant;
+    try {
+      if (!sortant || !bail) throw new Error(sortant ? "aucun bail" : "l'entrée EffacementsSortant manque");
+      await c.interceptOutboundHttp(HOTE_EFFACEMENTS, sortant({ props: { bail } }));
+    } catch (e) {
+      await this.noterAlerte("recopie_effacements", `registre d'effacements injoignable du conteneur : ${String(e?.message ?? e?.name ?? "erreur").slice(0, 120)}`);
+    }
+  }
+
+  /**
+   * D6 : une demande d'effacement d'un compte, venue du conteneur (EffacementsSortant), inscrite au registre de l'objet
+   * (porte/src/effacements.js : une empreinte HMAC à clé, jamais l'identifiant) avant l'effacement dans la base, comme
+   * AgentClient.effacerPersonne. Seulement pour le bail en service du service normal : un conteneur périmé, ou un service à
+   * part, n'inscrit rien. Rend { ok, nouvelle } ou { ok: false, code }.
+   */
+  async inscrireEffacement({ bail, personne } = {}) {
+    if (typeof personne !== "string" || !PERSONNE_COMPTE.test(personne)) return { ok: false, code: "forme" };
+    const r = this.recopie();
+    const e = await r.charger();
+    if (!r.bailValide(bail) || e.bail?.service !== "normal") return { ok: false, code: "bail" };
+    const { nouvelle } = await this.registre().inscrire(personne);
+    const n = await this.registre().nombre();
+    if (n >= EFFACEMENTS_ALERTE && n % 1000 === 0) await this.noterAlerte("base_effacements", `${n} comptes au registre d'effacements`);
+    // Jamais la personne ni son empreinte au journal : un compte, et la taille du registre.
+    console.log(JSON.stringify({ evt: "console_effacement", nouvelle, registre: n }));
+    return { ok: true, nouvelle };
   }
 
   /**
@@ -528,6 +575,31 @@ export async function envoyerCourriel(requete, env) {
   return statut(204);
 }
 
+/**
+ * Ce que le conteneur appelle à http://effacements.megga.internal (et lui seul, avec le bail de son démarrage dans les
+ * props) : POST /inscrire { personne }, une demande d'effacement d'un compte, au registre de l'objet avant l'effacement (D6).
+ * 200 inscrite ; 400 mal formée ; 403 un autre bail ou un autre service ; 503 l'objet injoignable.
+ */
+export async function inscrireAuRegistre(requete, objet, props) {
+  if (requete.method !== "POST" || new URL(requete.url).pathname !== "/inscrire") return statut(404);
+  const corps = await requete.json().catch(() => null);
+  let r;
+  try {
+    r = await objet.inscrireEffacement({ bail: props?.bail, personne: corps?.personne });
+  } catch (e) {
+    console.error("registre d'effacements : objet injoignable :", String(e?.name ?? "erreur"));
+    return statut(503);
+  }
+  if (!r?.ok) return statut(r?.code === "forme" ? 400 : 403);
+  return Response.json({ nouvelle: Boolean(r.nouvelle) });
+}
+
+export class EffacementsSortant extends WorkerEntrypoint {
+  fetch(requete) {
+    return inscrireAuRegistre(requete, objetConsole(this.env), this.ctx.props);
+  }
+}
+
 /** Ce que le conteneur appelle à http://courriel.interne (et lui seul : l'adresse n'existe que pour lui). */
 export class CourrielSortant extends WorkerEntrypoint {
   fetch(requete) {
@@ -586,11 +658,29 @@ export function cheminInterne(chemin) {
   return formes.some((c) => /^\/+interne(\/|$)/i.test(c.replace(/\\/g, "/")));
 }
 
+/**
+ * La politique d'une image SVG ou d'un document XML, quel que soit son chemin (sous-lot 26.1 du plan 26) : ni script, ni
+ * cadre, ni requête, même ouverte à part. Next sert un fichier de public/ d'après son chemin décodé, quand sa propre règle
+ * (next.config.ts, « /logos/:fichier ») compare le chemin encodé : « /logos%2Fx.svg » lui échappe, pas à ce Worker, qui
+ * juge sur le type que le navigateur lira.
+ */
+export const POLITIQUE_SVG = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; sandbox";
+/** Une image SVG ou un XML (« application/xml », « text/xml », « …+xml ») ; jamais un document Word (« …wordprocessingml… »). */
+export const TYPE_SVG_XML = /^image\/svg\+xml\b|^(?:application|text)\/(?:[\w.+-]+\+)?xml\b/i;
+export function avecPolitiqueSvg(r) {
+  if (!TYPE_SVG_XML.test(r.headers.get("content-type") ?? "")) return r;
+  const entetes = new Headers(r.headers);
+  // Une politique propre à la route, déjà en bac à sable, reste la sienne.
+  if (!/sandbox/i.test(r.headers.get("content-security-policy") ?? "")) entetes.set("content-security-policy", POLITIQUE_SVG);
+  entetes.set("x-content-type-options", "nosniff");
+  return new Response(r.body, { status: r.status, statusText: r.statusText, headers: entetes });
+}
+
 const objetConsole = (env) => env.CONSOLE.jurisdiction("eu").getByName(NOM);
 
 async function versObjet(requete, env) {
   try {
-    return await objetConsole(env).fetch(requete);
+    return avecPolitiqueSvg(await objetConsole(env).fetch(requete));
   } catch (e) {
     console.error("objet de la console injoignable :", String(e?.message ?? e).slice(0, 200));
     return pageAttente();
@@ -635,7 +725,7 @@ async function administrer(requete, env, url) {
 async function codeDeCeDeploiement(env, objet) {
   const versions = await objet.versions();
   const ici = env.VERSION_PORTE?.id ?? null;
-  if (ici && versions.porte !== ici) return json({ erreur: "l'objet n'a pas encore le code de ce déploiement : réessayer dans une à deux minutes", objet: versions.porte, worker: ici }, 409);
+  if (ici && versions.porte !== ici) return json({ erreur: "l'objet n'a pas encore le code de ce déploiement : réessayer (jusqu'à cinq minutes)", objet: versions.porte, worker: ici }, 409);
   return null;
 }
 
@@ -772,7 +862,7 @@ const worker = {
     const cache = globalThis.caches?.default;
     if (!cache || !estStatique(requete)) return versObjet(requete, env);
     const garde = await cache.match(requete);
-    if (garde) return garde;
+    if (garde) return avecPolitiqueSvg(garde);
     const r = await versObjet(requete, env);
     if (r.status === 200 && /immutable/.test(r.headers.get("cache-control") ?? "")) ctx?.waitUntil(cache.put(requete, r.clone()));
     return r;

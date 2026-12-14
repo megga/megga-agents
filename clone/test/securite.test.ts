@@ -190,7 +190,8 @@ describe("la valve et les propositions expirées (revue de C1.7b)", () => {
       ),
     );
     expect(statuts.filter((s) => s === 201)).toHaveLength(3);
-    expect(statuts.filter((s) => s === 202)).toHaveLength(7);
+    // Au-delà des places : un refus (403), plus de liste d'attente (Julien, 01.12.2026).
+    expect(statuts.filter((s) => s === 403)).toHaveLength(7);
   });
 
   it("une proposition expirée ne se valide plus, même avant l'alarme", async () => {
@@ -254,5 +255,20 @@ describe("une porte sans ses secrets (C1.7c)", () => {
       { ...env, STRIPE_SIGNATURE: undefined } as never,
     );
     expect(r.status).toBe(404);
+  });
+});
+
+describe("un message en JSON très imbriqué (contientSecret)", () => {
+  it("au-delà de la profondeur lue, il compte comme un secret, sans lever, entier ou précédé d'un mot", async () => {
+    const { contientSecret, sansSecret } = await import("../commun/secrets");
+    const profond = `${"[".repeat(40)}"bonjour"${"]".repeat(40)}`;
+    const objets = `${'{"a":'.repeat(40)}"bonjour"${"}".repeat(40)}`;
+    for (const t of [profond, objets, `Voici ${profond}`, `Voici ${objets}`]) {
+      expect(() => contientSecret(t)).not.toThrow();
+      expect(contientSecret(t)).toBe(true);
+      expect(sansSecret(t).retire).toBe(true);
+    }
+    // Sous la profondeur lue, rien ne change : un JSON sans secret reste lu tel quel.
+    expect(contientSecret(`${"[".repeat(10)}"bonjour"${"]".repeat(10)}`)).toBe(false);
   });
 });

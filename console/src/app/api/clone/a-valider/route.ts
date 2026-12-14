@@ -68,6 +68,8 @@ export async function POST(requete: Request): Promise<Response> {
     if (statut === 400 && e instanceof RefusPorte && /secret/.test(e.message)) return refus(400, TC.erreurSecret);
     if (statut === 400 && e instanceof RefusPorte && /expirée/.test(e.message)) return refus(409, TC.expiree);
     if (statut === 400 && e instanceof RefusPorte && /coupé par MEGGA/.test(e.message)) return refus(409, TC.cloneCoupe);
+    // Le clone qui attend (lot 3 de l'audit, 3.5 ; « clone en attente : rien ne part ») : l'écran se relit, « Valider » éteint.
+    if (statut === 400 && e instanceof RefusPorte && /clone en attente/.test(e.message)) return Response.json({ erreur: TC.erreurGenerale, attente: true }, { status: 409, headers: { "cache-control": "no-store" } });
     if (statut === 400 && e instanceof RefusPorte && /interdit par une règle/.test(e.message)) return refus(409, TC.regleInterdit);
     if (statut === 400 && e instanceof RefusPorte && /non autorisées/.test(e.message)) return refus(409, TC.actionsNonAutorisees);
     if (statut === 400 && e instanceof RefusPorte && /à rebrancher/.test(e.message)) return refus(409, TC.aRebrancher);

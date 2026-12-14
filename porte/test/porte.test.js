@@ -214,3 +214,97 @@ test("l'objet du client transmet l'entretien au conteneur, avec le jeton interne
   ]);
   assert.ok(vus.every((v) => /^[0-9a-f]{64}$/.test(v.jeton)) && alarme !== null);
 });
+
+test("un webhook refusé « à réessayer » (l'objet réinitialisé par un déploiement) est relancé une fois, sur une liaison neuve", async () => {
+  const { transmettreWebhook, RELANCE_WEBHOOK_MS } = await import("../src/webhook.js");
+  const c = corps();
+  const attentes = [];
+  const attendre = async (ms) => attentes.push(ms);
+  const erreur = (proprietes) => Object.assign(new Error("Durable Object reset because its code was updated."), proprietes);
+  // Une fausse liaison qui, comme celles de Cloudflare, reste cassée après sa première exception ; `lier` en rend une
+  // neuve à chaque appel. Les échecs prévus passent d'une liaison à la suivante.
+  const objet = (echecs) => {
+    const recus = [];
+    let liaisons = 0;
+    const lier = () => {
+      liaisons++;
+      let cassee = null;
+      return {
+        fetch: async (r) => {
+          if (cassee) throw cassee;
+          recus.push({ signature: r.headers.get("x-hub-signature-256"), corps: await r.text() });
+          if (echecs.length) throw (cassee = echecs.shift());
+          return new Response("reçu 1");
+        },
+      };
+    };
+    return { recus, lier, liaisons: () => liaisons };
+  };
+  // Réinitialisé une fois : relancé une seconde plus tard, sur une liaison neuve, le même corps et la même signature.
+  const a = objet([erreur({ retryable: true })]);
+  await transmettreWebhook(a.lier, new TextEncoder().encode(c), signe(c), attendre);
+  assert.equal(a.recus.length, 2);
+  assert.equal(a.liaisons(), 2);
+  assert.deepEqual(a.recus[1], { signature: signe(c), corps: c });
+  assert.deepEqual(attentes, [RELANCE_WEBHOOK_MS]);
+  // Une seule relance : un second refus remonte.
+  const b = objet([erreur({ retryable: true }), erreur({ retryable: true })]);
+  await assert.rejects(transmettreWebhook(b.lier, new TextEncoder().encode(c), signe(c), attendre));
+  assert.equal(b.recus.length, 2);
+  // L'objet réinitialisé, reconnu sans `retryable` (non documenté) : par la propriété du runtime, ou par le message.
+  for (const e of [erreur({ durableObjectReset: true }), erreur({})]) {
+    const f = objet([e]);
+    await transmettreWebhook(f.lier, new TextEncoder().encode(c), signe(c), attendre);
+    assert.equal(f.recus.length, 2);
+  }
+  // Chaque signe seul, sur un message neutre : la propriété du runtime, puis l'erreur « à réessayer ».
+  for (const e of [Object.assign(new Error("x"), { durableObjectReset: true }), Object.assign(new Error("x"), { retryable: true })]) {
+    const f = objet([e]);
+    await transmettreWebhook(f.lier, new TextEncoder().encode(c), signe(c), attendre);
+    assert.equal(f.recus.length, 2);
+  }
+  // Une erreur de l'objet lui-même (il a gardé le webhook) ou une surcharge, même après une réinitialisation : pas de relance.
+  for (const e of [new Error("le conteneur ne répond pas"), erreur({ retryable: true, overloaded: true }), erreur({ durableObjectReset: true, overloaded: true })]) {
+    const d = objet([e]);
+    await assert.rejects(transmettreWebhook(d.lier, new TextEncoder().encode(c), signe(c), attendre));
+    assert.equal(d.recus.length, 1);
+  }
+});
+
+test("la porte relance le webhook d'un objet réinitialisé, depuis la route de Meta, sur une liaison neuve", async () => {
+  const journal = [];
+  const c = corps();
+  let liaisons = 0;
+  let premier = true;
+  const cassante = {
+    jurisdiction: (j) => ({
+      getByName: (nom) => {
+        liaisons++;
+        let cassee = null;
+        return {
+          fetch: async (r) => {
+            if (cassee) throw cassee;
+            journal.push({ j, nom, corps: await r.text() });
+            if (premier) {
+              premier = false;
+              throw (cassee = Object.assign(new Error("Durable Object reset because its code was updated."), { retryable: true }));
+            }
+            return new Response("reçu 1");
+          },
+        };
+      },
+    }),
+  };
+  const e = { ...env([]), AGENTS_EUROPE: cassante };
+  const r = await recevoir(new Request("https://porte/meta", { method: "POST", body: c, headers: { "x-hub-signature-256": signe(c) } }), e);
+  assert.equal(await r.text(), "reçu 1");
+  assert.deepEqual(journal, [{ j: "eu", nom: "essai-eu", corps: c }, { j: "eu", nom: "essai-eu", corps: c }]);
+  // Une liaison pour savoir si le client est servi ici, puis une neuve à chaque essai.
+  assert.equal(liaisons, 3);
+});
+
+test("le module d'entrée du Worker n'exporte que des fonctions et des classes (sinon le runtime refuse de démarrer)", async () => {
+  const module = await import("../src/index.js");
+  const autres = Object.entries(module).filter(([nom, v]) => nom !== "default" && typeof v !== "function").map(([nom]) => nom);
+  assert.deepEqual(autres, []);
+});

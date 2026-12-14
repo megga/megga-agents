@@ -12,8 +12,8 @@ import { SECTIONS, sectionDe } from "./sections-reglages";
 // cours, le menu des sections à gauche, la section à droite, qui défile dans sa hauteur. Sur un téléphone, elle prend l'écran :
 // le menu d'abord, puis la section, avec son retour. Une route (/clone/reglages/…) : ouverte depuis le logiciel, elle passe
 // devant l'écran (route interceptée) et se ferme en revenant en arrière ; ouverte par son adresse, elle se ferme vers la
-// conversation. Base UI garde le focus dedans et la ferme à Échap. Chaque réglage n'a qu'une place ; Point du jour et
-// Forfait et crédits viendront avec leur moteur (Q10). La fenêtre est portée dans un conteneur à elle, dans la page : quand
+// conversation. Base UI garde le focus dedans et la ferme à Échap. Chaque réglage n'a qu'une place ; Point du jour
+// viendra avec son moteur (Q10). La fenêtre est portée dans un conteneur à elle, dans la page : quand
 // Next garde une section quittée en arrière-plan (cacheComponents), il la cache avec elle, au lieu de la laisser devant.
 
 /**
@@ -47,6 +47,7 @@ export function BentoReglages({
   ouverte,
   sousPage,
   pleinePage,
+  cachees = [],
   children,
 }: {
   /** La section montrée. */
@@ -57,6 +58,8 @@ export function BentoReglages({
   sousPage?: string;
   /** Ouverte par son adresse : elle se ferme vers la conversation, pas en arrière. */
   pleinePage: boolean;
+  /** Les sections qui n'ont rien à montrer à ce titulaire (Forfait et crédits, paiement coupé) : absentes du menu. */
+  cachees?: readonly string[];
   children: React.ReactNode;
 }) {
   const router = useRouter();
@@ -71,7 +74,8 @@ export function BentoReglages({
           <Dialog.Backdrop data-slot="dialog-overlay" className="fixed inset-0 isolate z-50 duration-100 data-closed:animate-out data-closed:fade-out-0 data-open:animate-in data-open:fade-in-0" />
           <Dialog.Popup
             data-slot="dialog-content"
-            className="@container fixed top-1/2 left-1/2 z-50 flex h-[min(860px,calc(100dvh-64px))] w-[min(1240px,calc(100%-64px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[26px] bg-c-fond text-c-texte-2 outline-none data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 max-[700px]:h-dvh max-[700px]:w-full max-[700px]:rounded-none"
+            data-reglages=""
+            className="@container fixed top-1/2 left-1/2 z-50 flex h-[min(860px,calc(100dvh-64px))] w-[min(1240px,calc(100%-64px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[26px] bg-c-fond! text-c-texte-2 outline-none data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 max-[700px]:h-dvh max-[700px]:w-full max-[700px]:rounded-none"
           >
           <button
             type="button"
@@ -86,7 +90,7 @@ export function BentoReglages({
               <Dialog.Title className="m-0 mb-4 ml-3 text-[28px] leading-[35px] font-medium tracking-[-0.84px] text-c-texte @max-[700px]:mt-1 @max-[700px]:mb-3 @max-[700px]:ml-1 @max-[700px]:text-[24px] @max-[700px]:leading-[30px]">
                 {TC.reglages}
               </Dialog.Title>
-              {SECTIONS.map((s) => {
+              {SECTIONS.filter((s) => !cachees.includes(s.id)).map((s) => {
                 const actif = s.id === section;
                 return (
                   <LienReglages
@@ -142,11 +146,14 @@ export function BentoReglages({
 export const OuReglages = createContext<"case" | "page" | null>(null);
 export const useOuReglages = () => useContext(OuReglages);
 
-/** Un état des Réglages (une panne, une page introuvable) : dans le bento de la section, qui se ferme comme les Réglages. */
+/**
+ * Un état des Réglages (une panne, une page introuvable) : dans le bento de la section, qui se ferme comme les Réglages.
+ * L'abonnement n'y est pas lu : Forfait et crédits n'est pas au menu (paiement coupé, son adresse est introuvable).
+ */
 export function EtatReglages({ chemin, ou, children }: { chemin: string; ou: "case" | "page"; children: React.ReactNode }) {
   const section = sectionDe(chemin.split("/").slice(3)) ?? "general";
   return (
-    <BentoReglages section={section} ouverte pleinePage={ou === "page"}>
+    <BentoReglages section={section} ouverte pleinePage={ou === "page"} cachees={["forfait"]}>
       {children}
     </BentoReglages>
   );

@@ -142,7 +142,8 @@ describe("l'onglet resté sur Ondine n'agit jamais sur le compte de Camille", ()
     expect(porte).toEqual([]);
     const r = await exporter(requete("/api/clone/export", camille.id, {}));
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ portrait: { faits: ["aime le thé"] } });
+    // Avec les accords que garde la console (aucun : ce compte d'essai n'est pas passé par l'inscription).
+    expect(await r.json()).toEqual({ portrait: { faits: ["aime le thé"] }, accords: [] });
   });
 
   it("le mot de passe : celui de Camille ne change pas ; avec son en-tête, il change", async () => {
@@ -195,6 +196,8 @@ describe("l'onglet resté sur Ondine n'agit jamais sur le compte de Camille", ()
     const envoi = await preuve(requete("/api/clone/preuve", camille.id, { geste: "envoyer" }));
     expect([envoi.status, await envoi.json()]).toEqual([200, { courriel: camille.courriel }]);
     const code = etat.courriels.at(-1)!.texte.match(/\d{6}/)![0];
+    // L'envoi de Camille a lu son thème à la porte : seul ce qui suit compte.
+    porte.length = 0;
     // La vérification : le bon code, donné dans l'onglet d'Ondine, ne prouve pas la session de Camille ; cinq mauvais codes ne
     // la ferment pas.
     await refuse(await preuve(requete("/api/clone/preuve", ondine.id, { geste: "verifier", code })));

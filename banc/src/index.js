@@ -14,7 +14,8 @@ import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import PROGRAMME from "../conteneur/banc.py";
 import AMORCE from "../conteneur/amorce.py";
 import PROGRAMME_B from "../conteneur/b.py";
-import { espaceAtelier, espaceB1, essaisR2 } from "./phase1.js";
+import { espaceAtelier, espaceB1, essaisR2, webhookDuBanc } from "./phase1.js";
+import { transmettreWebhook } from "../../porte/src/webhook.js";
 
 // La phase 1 (docs/base-cloudflare/phase-1.md) : le vrai code de la porte et l'image de production.
 // La phase 3 : l'entrée des exports (le vrai servirExports de la porte, sur le seau du banc).
@@ -623,6 +624,78 @@ export default {
   },
 };
 
+/**
+ * La forme d'une erreur levée par l'appel d'un objet (l'essai du « remplacer », docs/base-cloudflare/banc-remplacer.md) :
+ * son nom, le début de son message (celui de la plateforme, jamais un contenu du banc), ses drapeaux et le nom de ses
+ * propriétés propres. Écrite aussi dans le journal (wrangler tail), sous « banc_erreur_objet », quand c'est l'erreur
+ * d'un appel d'objet (elle porte au moins un drapeau de la plateforme) ou quand l'appelant l'affirme.
+ */
+function formeErreur(e, quoi, appelObjet = false) {
+  const f = {
+    nom: String(e?.name ?? typeof e).slice(0, 40),
+    message: String(e?.message ?? e).slice(0, 200),
+    retryable: e?.retryable ?? null,
+    overloaded: e?.overloaded ?? null,
+    remote: e?.remote ?? null,
+    durableObjectReset: e?.durableObjectReset ?? null,
+    proprietes: e && typeof e === "object" ? Object.keys(e).slice(0, 12) : [],
+    quand: Date.now(),
+  };
+  const plateforme = ["retryable", "overloaded", "remote", "durableObjectReset"].some((k) => e?.[k] !== undefined);
+  if (appelObjet || plateforme) console.warn(JSON.stringify({ evt: "banc_erreur_objet", quoi, ...f }));
+  return f;
+}
+
+/** Une requête tenue dans la cellule (/banc/tenir), par une liaison neuve : sa durée, ou l'erreur de la plateforme. */
+async function tenir(env, nom, ms) {
+  const espace = espaceB1(env);
+  const debut = Date.now();
+  try {
+    const r = await espace.get(espace.idFromName(nom)).fetch(new Request(`http://agent/banc/tenir?ms=${ms}`));
+    return { statut: r.status, debut, fin: Date.now(), corps: await r.json().catch(() => null) };
+  } catch (e) {
+    return { statut: "erreur", debut, fin: Date.now(), erreur: formeErreur(e, "tenir", true) };
+  }
+}
+
+/**
+ * Un webhook du banc par le vrai chemin de la porte (transmettreWebhook, porte/src/webhook.js) : une liaison neuve à
+ * chaque essai, la relance d'une erreur de réinitialisation et sa ligne « webhook_relance ». Chaque réponse et chaque
+ * erreur vues sont rendues. « livre » : la dernière réponse de l'objet est en 2xx (servi, ou gardé en 202). « perdu » :
+ * transmettreWebhook a levé (la porte l'aurait abandonné, son journal « transmission en échec »), ou la dernière réponse
+ * n'est pas en 2xx : transmettreWebhook ne lit pas le statut, et la porte a déjà répondu à Meta, qui ne renvoie rien.
+ */
+async function webhookPorte(env, nom) {
+  const espace = espaceB1(env);
+  const { corps, signature } = await webhookDuBanc();
+  const statuts = [];
+  const erreurs = [];
+  const lier = () => {
+    const objet = espace.get(espace.idFromName(nom));
+    return {
+      fetch: async (r) => {
+        try {
+          const x = await objet.fetch(r);
+          statuts.push(x.status);
+          return x;
+        } catch (e) {
+          erreurs.push(formeErreur(e, "webhook", true));
+          throw e;
+        }
+      },
+    };
+  };
+  const debut = Date.now();
+  try {
+    await transmettreWebhook(lier, corps, signature, undefined, nom);
+  } catch {
+    return { perdu: true, leve: true, debut, fin: Date.now(), statuts, erreurs };
+  }
+  const dernier = statuts.at(-1);
+  const livre = typeof dernier === "number" && dernier >= 200 && dernier < 300;
+  return { perdu: !livre, leve: false, debut, fin: Date.now(), statuts, erreurs };
+}
+
 /** Les commandes du banc de la phase 1 : /p1/<action>?cellule=<nom>, derrière le jeton du banc. */
 async function phase1(url, requete, env) {
   const action = url.pathname.slice(4);
@@ -664,11 +737,15 @@ async function phase1(url, requete, env) {
       secrets: () => c.poserSecrets({ DATABASE_URL: String(corps.DATABASE_URL ?? "") }),
       migrer: () => c.migrer(),
       revenir: () => c.revenir(),
+      // L'essai du « remplacer » (docs/base-cloudflare/banc-remplacer.md).
+      tenir: () => tenir(env, nom, Number(corps.ms) || 20_000),
+      webhook: () => webhookPorte(env, nom),
     };
     if (!actions[action]) return new Response("action inconnue", { status: 404 });
     return Response.json(await actions[action]());
   } catch (e) {
-    return Response.json({ ok: false, erreur: String(e?.message ?? e).slice(0, 300) }, { status: 500 });
+    // La forme de l'erreur, pour l'essai du « remplacer » : un appel de l'objet arrêté par sa réinitialisation.
+    return Response.json({ ok: false, erreur: String(e?.message ?? e).slice(0, 300), forme: formeErreur(e, action) }, { status: 500 });
   }
 }
 

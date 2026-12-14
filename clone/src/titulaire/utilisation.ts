@@ -7,7 +7,10 @@
 // (services à NULL) compte dans les crédits de son jour, sans application.
 
 import { AGENDA, type Fournisseur, MAIL } from "../../commun/relais";
+import { applicationCle } from "../../commun/applications";
 import { CATALOGUE, LOGO_DE, logoDe } from "../../commun/tiers";
+import { logoCopie } from "../../commun/logos";
+import { sansFournisseur } from "../../commun/fournisseur";
 import { NOMS } from "./comptes";
 import type { Magasin } from "./magasin";
 
@@ -15,8 +18,12 @@ import type { Magasin } from "./magasin";
 export const CONVERSATION = "conversation";
 /** La boîte d'exemple (le connecteur « demo » du prototype), pour les mails comme pour l'agenda. */
 export const DEMO = "demo";
-/** Le seul agent d'aujourd'hui : le clone. */
+/** Le premier agent, le clone : ses tâches n'ont pas d'agent noté (taches.agent à NULL), ou le sien (1). */
 export const CLONE = "clone";
+/** Un agent créé par le titulaire (lot A du multi-agents), par son numéro. */
+const idAgent = (n: number) => `agent-${n}`;
+/** Les agents supprimés depuis : leurs crédits restent comptés, ensemble, sans leur prénom (effacé avec eux). */
+export const SUPPRIMES = "agents-supprimes";
 /** Au plus dix applications gardées par tâche. */
 const MAX_SERVICES = 10;
 const ID = /^[\w-]{1,80}$/;
@@ -67,7 +74,7 @@ export interface Utilisation {
   jours: { jour: string; credits: number; services: Record<string, number>; agents: Record<string, number> }[];
   /** Les applications de la période, de la plus dépensière à la moins. */
   services: { id: string; nom: string; credits: number; logo?: string }[];
-  /** Les agents : aujourd'hui, le clone seul. */
+  /** Les agents de la période, du plus dépensier au moins : le clone, ceux du titulaire, et ensemble ceux supprimés depuis. */
   agents: { id: string; nom: string; credits: number }[];
 }
 
@@ -103,15 +110,22 @@ function nomDe(id: string, tiers: Map<string, string>): string {
   if (id === CONVERSATION) return "Conversations";
   if (id === DEMO) return "Boîte d'exemple";
   if (Object.hasOwn(NOMS, id)) return NOMS[id as keyof typeof NOMS];
-  // Un service tiers branché : son nom ; retiré depuis, celui du catalogue, ou son identifiant chez Composio, lisible.
-  const n = tiers.get(id) ?? CATALOGUE.find((s) => s.id === id)?.nom;
-  if (n) return n;
-  return id.replace(/^c-/, "").replace(/_/g, " ").replace(/(^|\s)\p{Ll}/gu, (c) => c.toUpperCase());
+  // Un service tiers branché : son nom ; retiré depuis, celui du catalogue ou des applications à clé (« k-<nom> »), ou son
+  // identifiant chez le fournisseur de connexions, lisible.
+  const n = tiers.get(id) ?? CATALOGUE.find((s) => s.id === id)?.nom ?? (id.startsWith("k-") ? applicationCle(id.slice(2))?.nom : undefined);
+  // Jamais le nom du fournisseur de connexions, même gardé avant le sous-lot 26.1.
+  if (n) return sansFournisseur(n, 80);
+  return sansFournisseur(id.replace(/^[ck]-/, "").replace(/_/g, " ").replace(/(^|\s)\p{Ll}/gu, (c) => c.toUpperCase()));
 }
 
-/** Le logo officiel d'un service tiers : celui du catalogue, ou celui de Composio pour une application de Composio. */
-function logoTiers(id: string): string | undefined {
-  if (id.startsWith("c-")) return `https://logos.composio.dev/api/${id.slice(2)}`;
+/**
+ * Le logo officiel d'un service tiers : celui du catalogue, celui du fournisseur de connexions pour une de ses applications,
+ * ou celui d'une application à clé (au même endroit).
+ */
+export function logoTiers(id: string): string | undefined {
+  // Les copies sur notre domaine (commun/logos.ts, sous-lot 26.1) : jamais une adresse du fournisseur.
+  if (id.startsWith("c-")) return logoCopie(id.slice(2));
+  if (id.startsWith("k-")) return logoCopie(applicationCle(id.slice(2))?.logo);
   return Object.hasOwn(LOGO_DE, id) ? logoDe(id) : undefined;
 }
 
@@ -144,10 +158,15 @@ export function partager(total: number, parts: Map<string, number>, graine = "")
   return Object.fromEntries(entiers.filter((x) => x.n > 0).map((x) => [x.id, x.n]));
 }
 
-export function utilisation(m: Magasin, maintenant = Date.now()): Utilisation {
-  const jauge = m.jauge();
+export async function utilisation(m: Magasin, maintenant = Date.now()): Promise<Utilisation> {
+  const j = m.jauge();
+  // Les crédits en plus (achetés, à l'usage, lot 3 de l'audit) comptent avec les recharges : la page montre une seule jauge.
+  const jauge = { inclus: j.inclus, recharges: j.recharges + j.achetes + j.usage, offerts: j.offerts, utilises: j.utilises, reste: j.reste };
+  // La période d'un abonné (lot 3 de l'audit, clé « p:… ») : son début et sa fin, tels que le magasin les a notés.
+  const debut = Number(m.reglage("periode_debut") ?? 0), fin = Number(m.reglage("periode_fin") ?? 0);
   const p =
-    bornes(m.reglage("periode") ?? "", Number(m.reglage("periode_debut") ?? 0)) ??
+    ((m.reglage("periode") ?? "").startsWith("p:") && debut > 0 && fin > debut ? { debut, fin } : null) ??
+    bornes(m.reglage("periode") ?? "", debut) ??
     (bornes(new Date(maintenant).toISOString().slice(0, 7)) as { debut: number; fin: number });
   const jourDe = lecteurDeJour(m.config().fuseau);
   // Les jours de la période sont ceux de la jauge ; une tâche au bord (un autre jour dans le fuseau) compte au jour le plus
@@ -156,15 +175,20 @@ export function utilisation(m: Magasin, maintenant = Date.now()): Utilisation {
   const dernier = new Date(p.fin - 1).toISOString().slice(0, 10);
   const dans = (j: string) => (j < premier ? premier : j > dernier ? dernier : j);
 
-  const parJour = new Map<string, { credits: number; suivis: number; parts: Map<string, number> }>();
-  for (const t of m.sql<{ credits: number; cree_le: number; services: string | null }>(
-    "SELECT credits, cree_le, services FROM taches WHERE cree_le >= ? AND cree_le < ? AND credits > 0",
+  // Les agents encore là : une tâche d'un agent supprimé depuis compte avec les autres supprimés.
+  const vivants = new Set(m.sql<{ id: number }>("SELECT id FROM agents").map((a) => a.id));
+  const agentDe = (n: number | null) => (n === null || n === 1 ? CLONE : vivants.has(n) ? idAgent(n) : SUPPRIMES);
+  const parJour = new Map<string, { credits: number; suivis: number; parts: Map<string, number>; agents: Map<string, number> }>();
+  for (const t of m.sql<{ credits: number; cree_le: number; services: string | null; agent: number | null }>(
+    "SELECT credits, cree_le, services, agent FROM taches WHERE cree_le >= ? AND cree_le < ? AND credits > 0",
     p.debut,
     p.fin,
   )) {
     const jour = dans(jourDe(t.cree_le));
-    const j = parJour.get(jour) ?? { credits: 0, suivis: 0, parts: new Map<string, number>() };
+    const j = parJour.get(jour) ?? { credits: 0, suivis: 0, parts: new Map<string, number>(), agents: new Map<string, number>() };
     j.credits += t.credits;
+    // Les crédits d'une tâche sont entiers et vont à un seul agent : rien à partager.
+    j.agents.set(agentDe(t.agent), (j.agents.get(agentDe(t.agent)) ?? 0) + t.credits);
     if (t.services !== null) {
       const services = lireServices(t.services);
       const qui = services.length ? services : [CONVERSATION];
@@ -176,7 +200,7 @@ export function utilisation(m: Magasin, maintenant = Date.now()): Utilisation {
 
   const jours = [...parJour]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([jour, j]) => ({ jour, credits: j.credits, services: partager(j.suivis, j.parts, jour), agents: { [CLONE]: j.credits } }));
+    .map(([jour, j]) => ({ jour, credits: j.credits, services: partager(j.suivis, j.parts, jour), agents: Object.fromEntries(j.agents) }));
   const totaux = new Map<string, number>();
   for (const j of jours) for (const [s, n] of Object.entries(j.services)) totaux.set(s, (totaux.get(s) ?? 0) + n);
   const tiers = new Map(m.sql<{ id: string; nom: string }>("SELECT id, nom FROM serveurs").map((s) => [s.id, s.nom]));
@@ -186,13 +210,21 @@ export function utilisation(m: Magasin, maintenant = Date.now()): Utilisation {
       return { id, nom: nomDe(id, tiers), credits, ...(logo ? { logo } : {}) };
     })
     .sort((a, b) => b.credits - a.credits || a.nom.localeCompare(b.nom));
-  const total = jours.reduce((a, j) => a + j.credits, 0);
+  const parAgent = new Map<string, number>();
+  for (const j of jours) for (const [a, n] of Object.entries(j.agents)) parAgent.set(a, (parAgent.get(a) ?? 0) + n);
+  // Le prénom de chaque agent, déchiffré ; le clone garde le nom sous lequel il se présente.
+  const noms = new Map<string, string>([[CLONE, m.config().nom_agent], [SUPPRIMES, "Agents supprimés"]]);
+  for (const a of m.sql<{ id: number; prenom_c: string | null }>("SELECT id, prenom_c FROM agents WHERE id <> 1"))
+    if (parAgent.has(idAgent(a.id))) noms.set(idAgent(a.id), await m.d(a.prenom_c, "agents:prenom"));
+  const agents = [...parAgent]
+    .map(([id, credits]) => ({ id, nom: noms.get(id) ?? id, credits }))
+    .sort((a, b) => b.credits - a.credits || a.nom.localeCompare(b.nom));
 
   return {
     periode: { debut: premier, fin: dernier, renouvellement: new Date(p.fin).toISOString().slice(0, 10), aujourdhui: dans(jourDe(maintenant)) },
     jauge,
     jours,
     services,
-    agents: total ? [{ id: CLONE, nom: m.config().nom_agent, credits: total }] : [],
+    agents,
   };
 }

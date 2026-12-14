@@ -4,7 +4,9 @@
 
 import { env, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { classer } from "../passerelle/src/classes";
 import { reponseNeutre, seNomme } from "../passerelle/src/identite";
+import { ECRITURE, SOCLE, consignesClone, type Dossier } from "../src/titulaire/identite";
 
 type Json = Record<string, any>;
 
@@ -146,5 +148,28 @@ describe("l'identité unique", () => {
     expect(seNomme("Je suis l'assistant Claude.", connus, true)).toBe(true);
     expect(seNomme("Je suis Claude, un assistant IA.", connus, true)).toBe(true);
     expect(seNomme("Je suis Claude, ton bot préféré.", connus, true)).toBe(true);
+  });
+
+  it("l'écriture au nom du titulaire : la même consigne pour tout titulaire, une fois, sans rien qui la fasse classer", () => {
+    const camille: Dossier = { nomAgent: "Iris", prenom: "Camille", aujourdhui: "2026-12-02", faits: ["métier: graphiste"], regles: [], style: ["pro: court, poli"], autonomie: "propose only" };
+    const tom: Dossier = { nomAgent: "Sam", prenom: "Tom", aujourdhui: "2026-12-02", faits: [], regles: ["Never offer a refund"], style: [], autonomie: "propose only" };
+    for (const d of [camille, tom]) {
+      const c = consignesClone(d);
+      expect(c.split(ECRITURE)).toHaveLength(2);
+      // Après ce qui le concerne, juste avant les règles d'identité : un texte fixe, que le cache des consignes garde.
+      expect(c.endsWith(`${ECRITURE}\n${SOCLE}`)).toBe(true);
+    }
+    expect(ECRITURE.split("\n").length).toBeLessThanOrEqual(15);
+    expect(ECRITURE).not.toMatch(/[\u2014\u2013\u00b7]|\$\{/);
+    expect(ECRITURE).not.toMatch(TECHNIQUE);
+    // Pour les textes écrits au nom du titulaire, sa façon d'écrire avant le reste de la liste (jamais avant SOCLE).
+    expect(ECRITURE.startsWith("When you write on their behalf (emails, messages, drafts), in any language:")).toBe(true);
+    expect(ECRITURE).toContain("win over the rest of this list");
+    expect(ECRITURE).toContain("unless the person writes that way");
+    expect(ECRITURE).toContain("In other languages");
+    for (const tic of ["n'hésitez pas", "également", "notamment", "ce n'est pas X, c'est Y", "don't hesitate", "it's not X, it's Y"]) expect(ECRITURE, tic).toContain(tic);
+    // Rien d'un métier ni d'une marque.
+    expect(ECRITURE).not.toMatch(/\b(megga|client|invoice|facture|gym|mairie|model)\b/i);
+    expect(classer([ECRITURE], false).classe).toBe("C");
   });
 });

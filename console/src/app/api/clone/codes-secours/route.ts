@@ -4,6 +4,7 @@ import { auth, facteursDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneDe } from "@/lib/clone";
 import type { Base } from "@/lib/donnees/base";
+import { confirmer } from "@/lib/donnees/recopie";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { renouvellementPermis } from "@/lib/clone-code";
 import { sessionDuCompte } from "@/lib/clone-session";
@@ -68,6 +69,8 @@ export async function POST(requete: Request): Promise<Response> {
     try {
       const codes = await renouveler(b, s.user.id);
       await noterActivite(b, s.user.id, "codes_secours", contexteDe(requete.headers));
+      // D3 (phase 6 de la base, lot 4) : les anciens codes ne valent plus ; les nouveaux ne sont montrés que recopiés.
+      await confirmer();
       return repondre(200, { codes });
     } catch (e) {
       console.error("codes de secours renouvelés :", e instanceof Error ? e.message : "panne");

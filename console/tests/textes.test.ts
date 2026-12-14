@@ -2,7 +2,9 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { TA } from "@/lib/admin/textes";
+import { TCA } from "@/lib/admin/textes-clones";
 import { TP } from "@/lib/admin/textes-parrainage";
+import { TS } from "@/lib/admin/textes-securite";
 import { METIERS } from "@/lib/metiers";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
@@ -50,9 +52,16 @@ describe("les textes visibles", () => {
     }
   });
 
+  it("disent « e-mail », jamais « courriel » (vocabulaire de Julien)", () => {
+    for (const t of [...tousLesTextes(), ...textesDe(TCA), ...textesDe(TS)]) expect(t, t).not.toMatch(/courriel/i);
+  });
+
   it("sont en français dans tout le code de l'écran (ni point médian ni tiret long nulle part)", () => {
     for (const f of fichiers(join(__dirname, "../src"))) {
       if (f.includes("tete-source")) continue;
+      // Le gabarit des e-mails, copie à l'octet près de clone/commun/courriels.ts : sa table des chasses de Poppins mesure
+      // ces signes, sans les écrire ; ses textes sont vérifiés par les essais du clone.
+      if (f.endsWith("courriels-gabarit.ts")) continue;
       expect(readFileSync(f, "utf8"), f).not.toMatch(/[·–—]/);
     }
   });

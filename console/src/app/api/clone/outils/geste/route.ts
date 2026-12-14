@@ -1,6 +1,6 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, RefusPorte } from "@/lib/clone";
-import { connexionAdmise, slugComposio, temoinOutils } from "@/lib/clone-outils";
+import { COMPTES_DIRECTS, connexionAdmise, slugComposio, temoinOutils } from "@/lib/clone-outils";
 import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 
@@ -24,6 +24,8 @@ export async function POST(requete: Request): Promise<Response> {
   // Une application de Composio : seulement la brancher (retirer passe par le même geste que les autres).
   const slug = slugComposio(serveur);
   if (serveur.startsWith("c-") && c.geste === "brancher" && !slug) return refus(400, TC.erreurChamps);
+  // Une boîte mail ou un agenda ne passe jamais par Composio : sa connexion directe demande l'accord exprès de la boîte.
+  if (c.geste === "brancher" && slug && COMPTES_DIRECTS.includes(slug)) return refus(400, TC.erreurChamps);
   try {
     if (c.geste === "brancher") {
       const r = slug

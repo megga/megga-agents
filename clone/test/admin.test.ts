@@ -133,3 +133,71 @@ describe("la console de MEGGA côté Clones", () => {
     expect(repris.filter((e) => e.quand > Date.now() + 1000_000)).toHaveLength(1);
   });
 });
+
+describe("l'argent d'un titulaire pour l'équipe, paiement coupé (lot 3 de l'audit, 3.6)", () => {
+  it("à la clé d'administration seule ; la jauge se lit, sans facture ni Stripe ; rembourser et le portail sont fermés", async () => {
+    const a = await inscrire("adm-argent1@exemple.fr");
+    for (const jeton of [undefined, "jeton-de-la-console-des-essais-32-caracteres-au-moins"]) {
+      expect((await appel(`/interne/admin/argent?id=${a.titulaire}`, { jeton })).statut).toBe(401);
+      expect((await appel("/interne/admin/credits", { jeton, corps: { titulaire: a.titulaire, credits: 50, cle: `don-${crypto.randomUUID()}` } })).statut).toBe(401);
+    }
+    const r = (await appel(`/interne/admin/argent?id=${a.titulaire}`, { jeton: ADMIN })).corps;
+    expect(r).toMatchObject({ titulaire: a.titulaire, paiement: "coupe", stripe: false, factures: [], abonnement: { etat: "ancien" } });
+    expect(r.abonnement.credits).toMatchObject({ offerts: 0, utilises: 0 });
+    expect(JSON.stringify(r)).not.toMatch(/Camille|@/);
+    expect((await appel("/interne/admin/argent?id=t_inconnu", { jeton: ADMIN })).statut).toBe(404);
+    const remb = await appel("/interne/admin/rembourser", { jeton: ADMIN, corps: { titulaire: a.titulaire, facture: "in_x", montant: 100, motif: "Rétractation", cle: `remb-${crypto.randomUUID()}` } });
+    expect(remb.statut).toBe(409);
+    expect((await appel("/interne/admin/portail", { jeton: ADMIN, corps: { titulaire: a.titulaire } })).statut).toBe(409);
+  });
+
+  it("la grille des clones, de commun/offres.ts", async () => {
+    expect((await appel("/interne/admin/grille")).statut).toBe(401);
+    expect((await appel("/interne/admin/grille", { jeton: ADMIN })).corps).toEqual({
+      prix: { plus: { mois: 2000, an: 19900 }, pro: { mois: 10000, an: 99000 }, ultra: { mois: 20000, an: 199000 } },
+      credits: { plus: 400, pro: 2000, ultra: 4500 },
+      essai: { jours: 14, credits: 50 },
+      prixCredit: { plus: 60, pro: 55, ultra: 50 },
+      paquets: [100, 500, 1000],
+    });
+  });
+
+  it("une offre « aucune » (née en paiement ouvert, le paiement recoupé) : la clôture compte ses 25 crédits gratuits, les offerts restent", async () => {
+    const a = await inscrire("adm-argent3@exemple.fr");
+    const stub = await instanceDe(env, a.titulaire, "europe");
+    await runInDurableObject(stub, async (_i, etat) => {
+      etat.storage.sql.exec("UPDATE reglages SET valeur = 'aucune' WHERE cle = 'offre'");
+    });
+    await appel("/interne/admin/credits", { jeton: ADMIN, corps: { titulaire: a.titulaire, credits: 100, cle: `don-${crypto.randomUUID()}` } });
+    await runInDurableObject(stub, async (_i, etat) => {
+      etat.storage.sql.exec("INSERT INTO reglages (cle, valeur) VALUES ('credits_utilises', '25') ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur");
+      etat.storage.sql.exec("UPDATE reglages SET valeur = '2000-01' WHERE cle = 'periode'");
+    });
+    expect((await appel(`/interne/admin/argent?id=${a.titulaire}`, { jeton: ADMIN })).corps.abonnement.credits.offerts).toBe(100);
+  });
+
+  it("offrir des crédits : 50, 100 ou 500, une fois par clé, qui ne périment pas ; un clone à court reprend", async () => {
+    const a = await inscrire("adm-argent2@exemple.fr");
+    const cle = `don-${crypto.randomUUID()}`;
+    expect((await appel("/interne/admin/credits", { jeton: ADMIN, corps: { titulaire: a.titulaire, credits: 70, cle } })).statut).toBe(400);
+    expect((await appel("/interne/admin/credits", { jeton: ADMIN, corps: { titulaire: a.titulaire, credits: 100 } })).corps).toMatchObject({ champ: "cle" });
+    expect((await appel("/interne/admin/credits", { jeton: ADMIN, corps: { titulaire: "t_inconnu", credits: 100, cle } })).statut).toBe(404);
+    const avant = (await appel(`/interne/admin/argent?id=${a.titulaire}`, { jeton: ADMIN })).corps.abonnement.credits;
+    const r = await appel("/interne/admin/credits", { jeton: ADMIN, corps: { titulaire: a.titulaire, credits: 100, cle } });
+    expect(r.statut).toBe(200);
+    expect(r.corps).toMatchObject({ nouveau: true, credits: { offerts: 100, reste: avant.reste + 100 } });
+    // Rejoué (un double clic, une réponse perdue) : rien de plus.
+    const encore = await appel("/interne/admin/credits", { jeton: ADMIN, corps: { titulaire: a.titulaire, credits: 100, cle } });
+    expect(encore.corps).toMatchObject({ nouveau: false, credits: { offerts: 100 } });
+    // Une autre fenêtre, une autre clé : un autre don.
+    await appel("/interne/admin/credits", { jeton: ADMIN, corps: { titulaire: a.titulaire, credits: 50, cle: `don-${crypto.randomUUID()}` } });
+    const releve = (await appel(`/interne/admin/titulaire?id=${a.titulaire}`, { jeton: ADMIN })).corps.releve;
+    expect(releve).toMatchObject({ offerts: 150, credits_offerts_equipe: 150 });
+    // La nouvelle période (le mois suivant, paiement coupé) garde les offerts qui n'ont pas été pris.
+    await runInDurableObject(await instanceDe(env, a.titulaire, "europe"), async (_i, etat) => {
+      etat.storage.sql.exec("UPDATE reglages SET valeur = '2000-01' WHERE cle = 'periode'");
+    });
+    expect((await appel(`/interne/admin/argent?id=${a.titulaire}`, { jeton: ADMIN })).corps.abonnement.credits.offerts).toBe(150);
+  });
+});
+

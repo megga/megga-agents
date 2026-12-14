@@ -71,6 +71,14 @@ export function masquerAdresse(courriel: string): string {
 export const EVENEMENT_SESSION_EXPIREE = "megga:session-expiree";
 
 /**
+ * Un 401 d'une route du clone reçu hors de fetch (l'envoi des pièces jointes passe par XHR pour sa progression) : la même
+ * fenêtre « Session expirée » que pour fetch, par l'événement. Rien hors du navigateur, rien pour un autre statut.
+ */
+export function direSessionExpiree(statut: number): void {
+  if (statut === 401 && typeof window !== "undefined") window.dispatchEvent(new Event(EVENEMENT_SESSION_EXPIREE, { cancelable: true }));
+}
+
+/**
  * Un code de secours tel que Better Auth le garde et le compare à l'identique (dix signes : cinq, un tiret, cinq) : sans
  * espaces, le tiret remis s'il manque. Partout où il se tape : la fenêtre de la preuve, la connexion du clone et de l'équipe.
  */
@@ -81,3 +89,6 @@ export function codeSecours(saisi: string): string {
 
 /** Ce qu'un compte peut donner comme preuve : une clé d'accès, le code de sa double authentification. */
 export type Facteurs = { cle: boolean; code: boolean };
+
+/** La route du code par e-mail de l'équipe (api/admin/compte/preuve), au contrat de celle du clone. */
+export const ROUTE_PREUVE_EQUIPE = "/api/admin/compte/preuve";

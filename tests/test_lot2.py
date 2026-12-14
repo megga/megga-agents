@@ -13,6 +13,7 @@ from noyau.oral import consignes, pour_la_voix
 from noyau.tour import NON_COMPRIS, REGARD, Conversations
 from noyau.voix import Voie, a_dire, a_ecrire, d_un_tenant, langue, voix_pour
 from noyau.whatsapp import Entrant, Expediteur, fenetre_ouverte
+from attente import finir
 
 VOIX_FR = "VoixFrancaise01"
 VOIX_EN = "VoixAnglaise001"
@@ -97,8 +98,7 @@ def entrant(ident="w1", texte="Bonjour", vocal=""):
 async def tourner(c: Conversations, *messages):
     for m in messages:
         c.recevoir(m)
-    while c.taches:
-        await asyncio.gather(*list(c.taches), return_exceptions=True)
+    await finir(c.taches)
 
 
 def conversations(agent=None, voie=None, contacts=None, reecrire=None, **autres):

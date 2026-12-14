@@ -13,9 +13,11 @@ import * as boite from "./boite";
 import { brancheDe, jetonsBoite } from "./comptes";
 import { sansCitations } from "./lectures";
 import type { Magasin } from "./magasin";
+import { duClone } from "./mains";
 import { rediger } from "./premier";
 import { contientSecret } from "./secrets";
 import { ADRESSE_OU_LIEN, injonction, normal } from "./extraction";
+import { arrete } from "./abonnement";
 
 export const TOURS = 5;
 /** Les parties qu'on peut commencer par jour (chacune fait écrire cinq réponses au clone, offertes). */
@@ -90,7 +92,7 @@ async function moi(m: Magasin): Promise<Set<string>> {
  * garder que leur identifiant. Une partie en cours est close.
  */
 export async function commencer(m: Magasin): Promise<{ tours: number; raison?: Raison }> {
-  if (m.reglage("coupe_megga") === "1") return { tours: 0, raison: "pause" };
+  if (arrete(m)) return { tours: 0, raison: "pause" };
   if (m.depenseDuJour().atteint) return { tours: 0, raison: "plafond" };
   expirer(m);
   const [jourParties, n, r] = (m.reglage("jeu_parties_jour") ?? "").split(":");
@@ -140,6 +142,8 @@ export async function paire(m: Magasin, acces: boite.Acces, fil: string, envoye:
   const mails = await boite.fil(m, acces, fil);
   const i = mails.findIndex((x) => x.id === envoye);
   if (i <= 0) return null;
+  // Un mail envoyé par le clone n'est jamais sa réponse, ni un exemple de son style.
+  if (duClone(mails[i].messageId) || m.sql("SELECT 1 FROM sorties WHERE genre = 'mail' AND externe = ?", envoye).length) return null;
   const nous = await moi(m);
   const de = (t: string) => (t.match(/<([^>]+)>/)?.[1] ?? t).trim().toLowerCase();
   // Le mail reçu : d'un autre que le titulaire (ni ses adresses, ni celle d'où part sa réponse, un alias compris).
@@ -171,7 +175,7 @@ export async function tourSuivant(m: Magasin): Promise<{ tour: TourMontre | null
   if (!partie) return { tour: null, raison: "aucun" };
   const pret = m.sql<{ id: number }>("SELECT id FROM jeu_tours WHERE partie = ? AND etat = 'pret' ORDER BY rang LIMIT 1", partie.id)[0];
   if (pret) return { tour: await montrer(m, pret.id) };
-  if (m.reglage("coupe_megga") === "1") return { tour: null, raison: "pause" };
+  if (arrete(m)) return { tour: null, raison: "pause" };
   if (m.depenseDuJour().atteint) return { tour: null, raison: "plafond" };
   let acces: boite.Acces | null;
   try {
@@ -197,7 +201,7 @@ export async function tourSuivant(m: Magasin): Promise<{ tour: TourMontre | null
     );
     const clone = await rediger(m, p.recu, 0, exclure);
     if (!clone) {
-      if (m.reglage("coupe_megga") === "1") return { tour: null, raison: "pause" };
+      if (arrete(m)) return { tour: null, raison: "pause" };
       if (m.depenseDuJour().atteint) return { tour: null, raison: "plafond" };
       // Un mail que le clone n'arrive pas à traiter (un refus, une panne qui dure) : passé au bout de deux essais.
       m.sql("UPDATE jeu_tours SET essais = essais + 1, etat = CASE WHEN essais + 1 >= ? THEN 'passe' ELSE etat END WHERE id = ?", ESSAIS, t.id);

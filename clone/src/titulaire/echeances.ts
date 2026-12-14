@@ -4,7 +4,9 @@ import * as boite from "./boite";
 import { accesBoite, brancheDe, jetonsBoite } from "./comptes";
 import { extraireLot, type MailBrut } from "./extraction";
 import type { Magasin } from "./magasin";
+import { duClone } from "./mains";
 import { vectoriser } from "./sens";
+import { arrete } from "./abonnement";
 
 const LOT_INGESTION = 20;
 
@@ -95,6 +97,11 @@ export async function lotSource(m: Magasin, genre: GenreSource): Promise<void> {
     await effacerEnAttente(m);
     return plus_tard(365 * 86_400_000, true);
   }
+  // Le clone qui attend (lot 3 de l'audit) : rien d'attendu ne garde son corps ; la source reprend avec l'abonnement.
+  if (arrete(m)) {
+    await effacerEnAttente(m);
+    return m.planifier("source", Date.now() + 86_400_000, { genre, attente: 1 });
+  }
   // L'extraction des mails coûte (envoyés et reçus) : l'agenda ne passe par aucun modèle.
   const payante = genre !== "agenda";
   const recus = genre === "gmail_recus";
@@ -179,6 +186,10 @@ export async function lotSource(m: Magasin, genre: GenreSource): Promise<void> {
     const depuis = Date.parse(new Date(s.depuis).toISOString().slice(0, 10));
     const r = await boite.lot(m, acces, { dossier: recus ? "recus" : "envoyes", depuis }, { nombre: Math.min(LOT_INGESTION, max - s.lus), ...(s.page ? { page: s.page } : {}) });
     for (const x of r.mails) {
+      // Un mail envoyé par le clone (son identifiant de message, ou ses sorties) : jamais extrait comme si le titulaire
+      // l'avait écrit. Un relais d'avant ne rend pas l'identifiant de message : restent les sorties. Dans les reçus,
+      // l'identifiant ne compte pas : le clone d'un autre client, ou un expéditeur qui l'imite, n'en sort pas.
+      if ((!recus && duClone(x.messageId)) || m.sql("SELECT 1 FROM sorties WHERE genre = 'mail' AND externe = ?", x.id).length) continue;
       const deja = m.sql<{ id: number; source: string | null }>("SELECT id, source FROM mails WHERE externe = ?", x.id)[0];
       // Un mail vu par le premier service (sans rien en tirer) : la source le reprend, et il s'extrait comme les autres.
       // Et un mail vu par les outils du clone (lot C4.2, ses en-têtes seulement) : de même.

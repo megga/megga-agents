@@ -1,0 +1,79 @@
+// Les données de la maquette des e-mails (version 55), une entrée par e-mail : les essais du gabarit et l'aperçu
+// (outils/apercu-courriels.mjs) les rendent. Seul un import de type : Node le retire, le fichier se lit sans compilation.
+import type { DonneesCourriel } from "../commun/courriels";
+
+const APP = "https://app.megga.ai";
+const ACTIVITE = `${APP}/clone/securite/activite`;
+const ABONNEMENT = `${APP}/clone/abonnement`;
+const CREDITS = `${APP}/clone/credits`;
+const PARRAINAGE = `${APP}/clone/parrainage`;
+const MOMENT = { date: "1 déc. 2026", heure: "22:41" };
+const VISA = { marque: "Visa", fin: "4242" };
+
+export const EXEMPLES: DonneesCourriel[] = [
+  { id: "c-inscription", code: "482 913" },
+  { id: "c-oubli", code: "731 058" },
+  { id: "c-adresse", code: "219 664" },
+  { id: "c-nouvelle", code: "905 377" },
+  { id: "c-preuve", code: "648 120" },
+  { id: "c-equipe", code: "377 402" },
+  { id: "s-connexion", appareil: "Safari sur Mac", ville: "Lausanne", ...MOMENT, lien: ACTIVITE },
+  { id: "s-modif", geste: "Double authentification activée", appareil: "Chrome sur Windows", ville: "Genève", ...MOMENT, lien: ACTIVITE },
+  { id: "s-pasmoi", appareil: "Safari sur Mac", ...MOMENT, lien: `${APP}/clone/securite/mot-de-passe` },
+  { id: "s-mdp", ...MOMENT },
+  { id: "s-adresse", adresse: "j•••@exemple.ch", ...MOMENT },
+  { id: "s-nouvelle", ...MOMENT, lien: APP },
+  {
+    id: "reponse",
+    agent: { prenom: "Nilo", mascotte: "nilo", couleur: "#2F6FDE" },
+    message: "J'ai trouvé trois créneaux pour le rendez-vous avec Hélène : mardi à 10 h, mercredi à 14 h ou jeudi à 9 h. Lequel je lui propose ?",
+    lien: `${APP}/clone`,
+  },
+  {
+    id: "valider",
+    agent: { prenom: "Brio", mascotte: "brio", couleur: "#F08A24" },
+    action: "Envoyer une facture",
+    lignes: [["À", "Atelier Morel"], ["Facture", "F-2026-114"], ["Montant", "1 280 CHF"]],
+    apercu: "Envoyer une facture à Atelier Morel, 1 280 CHF",
+    lien: `${APP}/clone/a-valider`,
+  },
+  { id: "a-refus", montant: "199 CHF", date: "1 déc. 2026", lien: ABONNEMENT },
+  { id: "a-pause", agent: { prenom: "Nilo", mascotte: "nilo" }, montant: "199 CHF", date: "1 déc.", lien: ABONNEMENT },
+  { id: "a-essai", offre: "Plus", date: "4 déc.", prix: "199 CHF", jours: 3, lien: ABONNEMENT },
+  { id: "a-renouvellement", offre: "Pro", date: "31 déc. 2026", prix: "9 900 CHF", jours: 30, lien: ABONNEMENT },
+  { id: "a-plafond", plafond: "300 CHF", lien: ABONNEMENT, lienCredits: CREDITS },
+  { id: "a-usage", montant: "42 CHF", date: "1 déc. 2026", lien: ABONNEMENT },
+  { id: "a-epuises", fin: "1 janv.", lien: CREDITS, lienUsage: ABONNEMENT },
+  { id: "a-reste", reste: 1200, total: 6000, fin: "1 janv.", lien: CREDITS, lienUsage: ABONNEMENT },
+  { id: "p-inscrit", credits: 100, lien: PARRAINAGE },
+  { id: "p-filleul", credits: 100, lien: CREDITS, lienParrainer: PARRAINAGE },
+  { id: "p-parrain", credits: 100, recompenses: 3, plafond: 10, lien: CREDITS },
+  { id: "p-plafond", plafond: 10, lien: PARRAINAGE },
+  { id: "e-inscrit", conversations: 200, lien: APP },
+  { id: "e-filleul", conversations: 200, code: "MEGGA-4F2K", lien: APP },
+  { id: "e-parrain", conversations: 200, recompenses: 6, plafond: 10, lien: APP },
+  { id: "e-plafond", plafond: 10, lien: APP },
+  {
+    id: "i-regle",
+    etat: "Alerte",
+    regle: "Coût du jour",
+    entreprise: "Atelier Morel",
+    mesure: "Coût",
+    valeur: "84 CHF",
+    seuil: "Plus de 50 CHF",
+    periode: "Le jour en cours",
+    apercu: "Coût 84 CHF, seuil plus de 50 CHF, jour en cours",
+    lien: "https://console.megga.ai/alertes",
+  },
+  {
+    id: "i-relais",
+    lignes: [["Recopie", "12 minutes de retard, 21 h 40 UTC"], ["Sauvegarde", "Celle de 21 h n'est pas arrivée"]],
+    apercu: "Recopie : 12 minutes de retard. Sauvegarde de 21 h manquante",
+    lien: "https://console.megga.ai/atelier/base",
+  },
+  { id: "n-bienvenue", prenom: "Julie", agent: { prenom: "Nilo", mascotte: "nilo" }, finEssai: "15 déc.", lien: `${APP}/clone` },
+  { id: "n-achat", credits: 2000, montant: "60 CHF", date: "1 déc. 2026", carte: VISA, lien: CREDITS, lienRecu: `${CREDITS}/recus` },
+  { id: "n-offerts", credits: 500, lien: CREDITS },
+  { id: "n-remboursement", montant: "199 CHF", date: "1 déc. 2026", carte: VISA, lien: ABONNEMENT },
+  { id: "n-suppression", ...MOMENT },
+];

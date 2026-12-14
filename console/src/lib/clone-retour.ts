@@ -47,6 +47,12 @@ export async function retourCompte(requete: Request, f: Fournisseur): Promise<Re
   }
 }
 
+/**
+ * Le paramètre de l'état dans l'adresse de retour : « application » (sous-lot 26.1, un nom neutre, que le relais écrit seul
+ * désormais) ; « composio », l'ancien, lu encore pour les liens ouverts avant le changement. À retirer une fois ces liens
+ * échus (un essai vit 10 minutes chez le clone).
+ */
+const PARAMETRES_ETAT = ["application", "composio"] as const;
 /** L'état d'un essai de connexion par Composio, tel que le clone le tire (32 à 128 caractères), et un compte de Composio. */
 const ETAT_COMPOSIO = /^[A-Za-z0-9_-]{32,128}$/;
 const COMPTE_COMPOSIO = /^ca_[A-Za-z0-9_-]{1,100}$/;
@@ -56,7 +62,7 @@ const COMPTE_COMPOSIO = /^ca_[A-Za-z0-9_-]{1,100}$/;
  * nom du titulaire de la session ; puis retour aux Applications des Réglages, qui disent seulement si c'est branché, ou à la conversation si
  * la connexion est partie de sa carte (le témoin posé par le geste, qui s'efface).
  *
- * Composio (lot C4.6c) revient à la même adresse, autrement : l'état du clone dans « composio » (posé par le relais dans
+ * Composio (lot C4.6c) revient à la même adresse, autrement : l'état du clone dans « application » (posé par le relais dans
  * l'adresse de retour, que Composio garde), puis ce que Composio ajoute, « status » (success ou failed) et
  * « connected_account_id ». Ni code ni « state » : tout va à la porte, qui ne croit pas l'adresse et relit le compte chez
  * Composio. Un échec y va aussi : l'essai y est clos, et le compte ouvert par ce lien retiré chez Composio.
@@ -74,8 +80,9 @@ export async function retourOutils(requete: Request): Promise<Response> {
   const t = await titulaireDe(requete);
   if (!t) return new Response(null, { status: 303, headers: { location: new URL("/connexion", espace(requete)).toString(), "set-cookie": effacer } });
   const q = new URL(requete.url).searchParams;
-  if (q.has("composio")) {
-    const etat = q.get("composio") ?? "";
+  const parametre = PARAMETRES_ETAT.find((p) => q.has(p));
+  if (parametre) {
+    const etat = q.get(parametre) ?? "";
     // Un état qui n'en est pas un : aucun essai à clore à la porte.
     if (!ETAT_COMPOSIO.test(etat)) return vers("refuse");
     const compte = q.get("connected_account_id") ?? "";
@@ -90,7 +97,7 @@ export async function retourOutils(requete: Request): Promise<Response> {
       );
       return vers("branche");
     } catch (e) {
-      console.error("retour de Composio :", e instanceof RefusPorte ? e.statut : "panne");
+      console.error("retour d'une application :", e instanceof RefusPorte ? e.statut : "panne");
       return vers(e instanceof RefusPorte && e.statut === 400 ? "refuse" : "erreur");
     }
   }

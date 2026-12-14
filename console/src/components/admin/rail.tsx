@@ -14,7 +14,7 @@ import { TA } from "@/lib/admin/textes";
 const ICONES: Record<string, LucideIcon> = {
   "/admin": LayoutGrid,
   "/admin/analyses": ChartColumn,
-  "/admin/clients": Store,
+  "/admin/entreprises": Store,
   "/admin/alertes": Bell,
   "/admin/installations": Server,
   "/admin/comptes": Users,

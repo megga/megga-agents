@@ -8,6 +8,7 @@ import { enCours, listerMembres, membreEnCours } from "./membres";
 import { TA } from "./textes";
 import { jourZurich, joursZurich, messagesDepuis, messagesParJour } from "./usage";
 import { cloneDe, revoquerClone } from "@/lib/clone";
+import { exigerRecopie } from "./recopie";
 
 // Les comptes de la console (la table user de Better Auth et leurs agents), leur fiche, les totaux de la vue d'ensemble ;
 // suspendre, réactiver, déconnecter partout. Le bannissement est celui de l'extension admin de Better Auth (auth.ts), ses routes
@@ -210,16 +211,16 @@ export async function comptesDuClient(b: Base, a: Acces, client: string, mainten
 
 /**
  * Où vit un compte depuis que l'écran Comptes est fondu (lot D5) : l'onglet Accès du premier de ses clients que le membre voit
- * (un externe), le dossier Équipe (un membre de l'équipe), la fiche de son clone ; sinon la liste des clients, ou la vue
+ * (un externe), le dossier Équipe (un membre de l'équipe), la fiche de son clone ; sinon la liste des entreprises, ou la vue
  * d'ensemble à qui ne voit pas les clients (ni leur liste ni leurs dossiers ne lui sont ouverts).
  */
 export async function maisonDuCompte(b: Base, a: Acces, id: string, maintenant = new Date()): Promise<string> {
   const clients = peut(a, "clients.voir");
-  const repli = clients ? "/admin/clients" : "/admin";
+  const repli = clients ? "/admin/entreprises" : "/admin";
   const m = await membreEnCours(b, id, maintenant);
   if (m && !m.externe) return peut(a, "equipe.gerer") ? `/admin/equipe/membres/${encodeURIComponent(id)}` : repli;
   const client = clients && m && m.perimetre !== "tous" ? m.perimetre.find((c) => voitClient(a, c)) : undefined;
-  if (client) return `/admin/clients/${encodeURIComponent(client)}/acces`;
+  if (client) return `/admin/entreprises/${encodeURIComponent(client)}/acces`;
   const clone = await cloneDe(b, id);
   if (clone && peut(a, "clones.voir")) return `/admin/clones?id=${encodeURIComponent(clone.titulaire)}`;
   return repli;
@@ -290,6 +291,8 @@ export async function suspendre(b: Base, a: Acces, id: string, corps: unknown, m
     await tx.ecrire('DELETE FROM session WHERE "userId" = ?', id);
   });
   await revoquerClone(b, id); // les sessions de la porte de son clone aussi, après la transaction
+  // D3 (phase 6 de la base, lot 4) : une suspension n'est acquittée que recopiée.
+  await exigerRecopie();
 }
 
 export async function reactiver(b: Base, a: Acces, id: string, ad: AdaptateurComptes): Promise<void> {
@@ -302,6 +305,8 @@ export async function deconnecter(b: Base, a: Acces, id: string, ad: AdaptateurC
   await exigerCompte(b, a, id);
   await ad.deleteUserSessions(id);
   await revoquerClone(b, id);
+  // D3 (phase 6 de la base, lot 4) : des sessions fermées ne sont acquittées que recopiées.
+  await exigerRecopie();
 }
 
 /**
@@ -317,6 +322,8 @@ export async function retirerDoubleAuthentification(b: Base, a: Acces, id: strin
     await tx.ecrire('DELETE FROM session WHERE "userId" = ?', id);
   });
   await revoquerClone(b, id);
+  // D3 (phase 6 de la base, lot 4) : la double authentification retirée n'est acquittée que recopiée.
+  await exigerRecopie();
 }
 
 /**

@@ -18,6 +18,7 @@
     "MODELE_DIFFICILE": "claude-opus-5-5",
     "MAISON_MODELE_PETIT": "petit",
     "MAISON_MODELE_GRAND": "grand",
+    "MAISON_MODELE_VISION": "vision",
     "PRIX_LEGER": "0.1,0.5,0.01",
     "PRIX_LEGER_LONG": "0.5,2.5,0.05",
     "PRIX_STANDARD": "2,10,0.1",

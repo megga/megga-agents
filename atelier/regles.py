@@ -20,7 +20,8 @@ from noyau.config import METIERS, ZONES, Config, manques  # noqa: F401 (manques 
 CHAMPS_CLIENT = ("metier", "nom_agent", "voix", "ton", "outils", "presentation")
 # Les zones que la porte Cloudflare sert ; les autres passent par le pilotage (lot 6).
 ZONES_PORTE = ("europe", "etats-unis")
-MODELES = ("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "deepseek-v4-pro")
+MODELES = ("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "gemini-4-carbon", "gemini-4-hydrogen",
+           "gemini-3.5-flash-lite", "deepseek-v4-pro")
 
 
 class Refus(Exception):

@@ -41,6 +41,25 @@ async function ouvrirAvec(cle: CryptoKey, scelle: string, aad: string): Promise<
   return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: tout.slice(0, 12), additionalData: enc.encode(aad) }, cle, tout.slice(12)));
 }
 
+/**
+ * La variante binaire (lot D, les fichiers des documents) : l'octet de version 1, le vecteur d'initialisation, puis le
+ * chiffré ; les mêmes données associées que le texte, sans passer par le base64 (un tiers de place en moins).
+ */
+async function scellerOctets(cle: CryptoKey, clair: Uint8Array<ArrayBuffer>, aad: string): Promise<Uint8Array<ArrayBuffer>> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode(aad) }, cle, clair));
+  const tout = new Uint8Array(13 + ct.length);
+  tout[0] = 1;
+  tout.set(iv, 1);
+  tout.set(ct, 13);
+  return tout;
+}
+
+async function ouvrirOctets(cle: CryptoKey, scelle: Uint8Array, aad: string): Promise<Uint8Array<ArrayBuffer>> {
+  if (scelle[0] !== 1 || scelle.length < 13) throw new Error("format chiffré inconnu");
+  return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: scelle.slice(1, 13), additionalData: enc.encode(aad) }, cle, scelle.slice(13)));
+}
+
 /** Une nouvelle clé de données, enveloppée par la clé de la zone (base64url de 32 octets). */
 export async function nouvelleCleEnveloppee(cleZone: string, titulaire: string): Promise<string> {
   const dek = crypto.getRandomValues(new Uint8Array(32));
@@ -105,6 +124,14 @@ export class Coffre {
 
   async dechiffrer(scelle: string, ou: string): Promise<string> {
     return dec.decode(await ouvrirAvec(this.cle, scelle, `${this.titulaire}|${ou}`));
+  }
+
+  chiffrerOctets(clair: Uint8Array<ArrayBuffer>, ou: string): Promise<Uint8Array<ArrayBuffer>> {
+    return scellerOctets(this.cle, clair, `${this.titulaire}|${ou}`);
+  }
+
+  dechiffrerOctets(scelle: Uint8Array, ou: string): Promise<Uint8Array<ArrayBuffer>> {
+    return ouvrirOctets(this.cle, scelle, `${this.titulaire}|${ou}`);
   }
 }
 

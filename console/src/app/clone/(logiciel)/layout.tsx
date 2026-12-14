@@ -4,7 +4,8 @@ import { poppins } from "@/app/admin/police";
 import { Coquille } from "@/components/clone/coquille";
 import { gardeClone } from "@/lib/clone-garde";
 import { ENTETE_CONVERSATION } from "@/lib/clone-premiers-pas";
-import { etatDuClone, profilDuClone } from "@/lib/clone-profil";
+import { doitChoisir } from "@/lib/clone-paiement";
+import { etatDuClone, paiementDuClone, profilDuClone } from "@/lib/clone-profil";
 
 // La coquille du logiciel du titulaire (toile « Logiciel du clone », lot 5 de l'audit) : la barre à gauche (en bas sur un
 // téléphone), l'écran à droite, aux couleurs de la toile (.logiciel-clone dans globals.css). Elle vérifie le titulaire pour
@@ -16,7 +17,13 @@ export default async function CoquilleLogiciel({ children, reglages }: LayoutPro
   // du logiciel ne s'affiche avant lui (lot 6) ; la page le redit pour une navigation dans l'app. Le profil et l'état se lisent
   // en même temps, chacun borné dans le temps.
   const conversation = (await headers()).get(ENTETE_CONVERSATION) === "1";
-  const [profil, etat] = await Promise.all([profilDuClone(e.lien.titulaire), conversation ? etatDuClone(e.lien.titulaire) : null]);
+  const [profil, etat, paiement] = await Promise.all([
+    profilDuClone(e.lien.titulaire),
+    conversation ? etatDuClone(e.lien.titulaire) : null,
+    conversation ? paiementDuClone(e.lien.titulaire) : null,
+  ]);
+  // « Votre essai » passe avant tout (lot 3 de l'audit) : paiement ouvert, ni essai ni abonnement.
+  if (doitChoisir(paiement)) redirect("/clone/essai");
   if (etat && etat.termine !== true) redirect("/clone/premiers-pas");
   return (
     <Coquille prenom={e.prenom} utilisateur={e.utilisateur} profil={profil} police={poppins.variable} reglages={reglages}>

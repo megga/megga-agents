@@ -1,0 +1,52 @@
+name: déployer le site
+
+# Le site public megga.ai (site/README.md). Seulement à la main, depuis main, et seulement si l'on écrit « Fusionne et déploie ».
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Écrire : Fusionne et déploie"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deployer-site
+  cancel-in-progress: false
+
+jobs:
+  # Les essais, sur une machine qui ne voit aucun secret.
+  essais:
+    if: ${{ github.event.inputs.confirmation == 'Fusionne et déploie' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm test
+
+  # Le déploiement, sur une autre machine : les dépendances installées sans exécuter aucun de leurs scripts, pour
+  # qu'aucune ne puisse capter le jeton de l'étape de wrangler.
+  deployer:
+    needs: essais
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - name: Le site
+        run: npx wrangler deploy --tag "${GITHUB_SHA::12}"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

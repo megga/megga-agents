@@ -4,6 +4,7 @@ import type { Base } from "@/lib/donnees/base";
 import { peutEcrireRole, type Acces } from "./acces";
 import { DROITS, estDroit, type Droit } from "./droits";
 import { TA } from "./textes";
+import { exigerRecopie } from "./recopie";
 
 // Les rôles de l'équipe : un nom, une description, des droits cochés parmi les quinze.
 // Le superadmin (systeme) est fixe ; un rôle encore porté par un membre ne se retire pas. Chaque écriture lit puis écrit
@@ -104,9 +105,9 @@ export function creerRole(b: Base, a: Acces, corps: unknown, maintenant = new Da
 }
 
 /** Corps : { nom?, description?, droits? } ; ce qui manque reste tel quel. */
-export function modifierRole(b: Base, a: Acces, id: string, corps: unknown, maintenant = new Date()): Promise<Role> {
+export async function modifierRole(b: Base, a: Acces, id: string, corps: unknown, maintenant = new Date()): Promise<Role> {
   const c = objet(corps);
-  return b.transaction(async (tx) => {
+  const role = await b.transaction(async (tx) => {
     const role = await roleAEcrire(tx, a, id, maintenant);
     const nom = c.nom === undefined ? role.nom : lireNom(c.nom);
     const description = c.description === undefined ? role.description : lireDescription(c.description);
@@ -117,6 +118,9 @@ export function modifierRole(b: Base, a: Acces, id: string, corps: unknown, main
       nom, description, JSON.stringify(droits), maintenant.toISOString(), id);
     return (await lireRole(tx, id))!;
   });
+  // D3 (phase 6 de la base, lot 4) : des droits retirés à un rôle ne sont acquittés que recopiés.
+  await exigerRecopie();
+  return role;
 }
 
 /** Un rôle porté par un membre, ou nommé par une invitation en attente (ni acceptée, ni retirée, ni expirée), reste. */

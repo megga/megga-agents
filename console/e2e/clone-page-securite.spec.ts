@@ -69,9 +69,9 @@ test("la page Sécurité : prénom, mot de passe, appareils, clé renommée, cod
   await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();
   await page.getByRole("menuitem", { name: "France" }).click();
-  await page.getByText("J'ai 18 ans ou plus").click();
-  await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
-  await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
+  // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
+  await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
+  await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Code reçu par e-mail").fill((await recu((t) => /\d{6}/.test(t))).match(/\d{6}/)![0]);
   await page.getByRole("button", { name: "Créer mon compte" }).click();
@@ -98,11 +98,11 @@ test("la page Sécurité : prénom, mot de passe, appareils, clé renommée, cod
   await expect(preuve).toContainText("Confirmez votre identité");
   // Le code part dès l'ouverture (la toile), l'adresse masquée.
   await expect(preuve).toContainText("Code envoyé à");
-  await preuve.getByLabel("Code reçu").fill((await recu((t) => t.includes("confirmer votre identité"))).match(/\d{6}/)![0]);
+  await preuve.getByLabel("Code reçu").fill((await recu((t) => t.includes("Confirmer votre identité"))).match(/\d{6}/)![0]);
   await capture(page, "page-securite-preuve");
   await preuve.getByRole("button", { name: "Valider" }).click();
   await expect(prenom.getByText("Prénom changé.")).toBeVisible();
-  expect(await recu((t) => t.includes("Prénom changé"))).toContain("Si c'est vous, rien à faire.");
+  expect(await recu((t) => t.includes("Prénom changé"))).toContain("Ce n'était pas moi");
 
   // Un second navigateur, connecté.
   const autre = await (await browser.newContext({

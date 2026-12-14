@@ -3,6 +3,7 @@ import { cache } from "react";
 import { auClone } from "./clone";
 import type { EtatAccueil } from "./clone-accueil";
 import { lireProfilOuNull, PROFIL_DEFAUT, type Profil } from "./clone-premiers-pas";
+import { type Paiement, paiementDe } from "./clone-paiement";
 
 /**
  * Une lecture de la porte bornée dans le temps, la session de la porte comprise (elle peut attendre plus que l'appel) : passé
@@ -32,6 +33,14 @@ export const profilDeLaPorte = cache(
  * encore, ou lente, ou en panne, laisse Zephi, la mascotte par défaut de la toile : le logiciel s'ouvre toujours.
  */
 export const profilDuClone = cache(async (titulaire: string): Promise<Profil> => (await profilDeLaPorte(titulaire)) ?? PROFIL_DEFAUT);
+
+/**
+ * L'abonnement du titulaire (GET /paiement, lot 3 de l'audit), relu champ par champ ; null quand la porte ne répond pas dans
+ * les 5 secondes ou rend autre chose (rien n'est alors imposé). Une seule lecture par requête.
+ */
+export const paiementDuClone = cache(
+  async (titulaire: string): Promise<Paiement | null> => paiementDe(await borne(5_000, () => auClone<unknown>(titulaire, "/paiement", undefined, process.env, 5_000), null)),
+);
 
 /**
  * Où en est le clone (GET /accueil) : l'onboarding fini (termine), ses comptes, ses curseurs, sa construction. null quand la

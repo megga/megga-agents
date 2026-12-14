@@ -138,7 +138,38 @@ export class Mesure extends WorkerEntrypoint {
   }
 }
 
+/**
+ * L'essai du « remplacer » (docs/base-cloudflare/banc-remplacer.md) : le corps et la signature d'un webhook du banc, pour un
+ * autre numéro que celui de la cellule (le noyau l'ignore, sans appeler Meta), comme webhooks() ci-dessous.
+ */
+export async function webhookDuBanc() {
+  const corps = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: "199999999999999" }, messages: [] } }] }] });
+  return { corps, signature: `sha256=${await hmac("essai", corps)}` };
+}
+
+// La plus longue requête tenue (banc-remplacer.md) : sous le délai que le scénario donne à la commande tenir (60 s).
+const TENIR_MAX_MS = 25_000;
+
 export class CelluleB1 extends AgentEurope {
+  /**
+   * L'essai du « remplacer » : /banc/tenir garde la requête ouverte en lisant le stockage toutes les 50 ms. Une
+   * réinitialisation de l'objet pendant ce temps l'arrête à coup sûr (selon la documentation, une requête qui accède au
+   * stockage) : l'appelant voit alors l'erreur de la plateforme, telle quelle. Le reste va au vrai fetch de la porte.
+   */
+  async fetch(requete) {
+    const url = new URL(requete.url);
+    if (url.pathname !== "/banc/tenir") return super.fetch(requete);
+    const ms = Math.min(Math.max(Number(url.searchParams.get("ms")) || 0, 0), TENIR_MAX_MS);
+    const debut = Date.now();
+    let lectures = 0;
+    while (Date.now() - debut < ms) {
+      await this.ctx.storage.get("banc");
+      lectures += 1;
+      await scheduler.wait(50);
+    }
+    return Response.json({ tenu_ms: Date.now() - debut, lectures, porte: this.env.VERSION_PORTE?.tag ?? null, version: this.env.VERSION_PORTE?.id ?? null });
+  }
+
   // Un banc sans client : la configuration fabriquée, sans annuaire ni secret de MEGGA.
   async environnement() {
     const env = { CLIENT_CONFIG: JSON.stringify({ ...CLIENT, id: await this.nom() }), ANTHROPIC_API_KEY: "essai", ANTHROPIC_BASE_URL: "http://faux-claude.banc", AGNO_TELEMETRY: "false", INTERNE_TOKEN: await this.jeton(), META_APP_SECRET: "essai" };

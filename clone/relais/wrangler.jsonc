@@ -10,11 +10,20 @@
   "preview_urls": false,
   // Les journaux d'invocation sont coupés, comme pour la passerelle et la porte.
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  // Les Workers d'applications à clé (sous-lot 26.4, applications/) : un par famille, joints par le relais seul.
+  "services": [
+    { "binding": "APPLICATIONS_A", "service": "megga-clone-applications-a", "entrypoint": "Applications" },
+    { "binding": "APPLICATIONS_B", "service": "megga-clone-applications-b", "entrypoint": "Applications" }
+  ],
   "vars": {
     // Le retour du consentement de Google : la console, qui remet le code et l'état à la porte, au nom du titulaire.
     // L'adresse est déclarée telle quelle dans le client OAuth de MEGGA, chez Google.
     "GOOGLE_RETOUR": "https://app.megga.ai/api/clone/google",
     "OUTILS_RETOUR": "https://app.megga.ai/api/clone/outils",
+    // La page d'accord de WordPress et de WooCommerce (26.8) : la page de la console où l'éditeur ramène le titulaire, et la
+    // route de la console où WooCommerce envoie la clé, de serveur à serveur.
+    "ACCORD_RETOUR": "https://app.megga.ai/clone/accord",
+    "ACCORD_RAPPEL": "https://app.megga.ai/api/clone/accord",
     // Composio (lot C4.6c) : l'API v3.1 ; la clé du projet est le secret COMPOSIO_API_KEY (sans elle, Composio est fermé).
     "COMPOSIO_URL": "https://backend.composio.dev/api/v3.1",
     "GOOGLE_COMPTES_URL": "https://accounts.google.com/o/oauth2/v2/auth",

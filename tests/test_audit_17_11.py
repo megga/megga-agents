@@ -17,6 +17,7 @@ from noyau.tour import Conversations
 from packs.immobilier.travail import capacites
 from test_lot2 import Agent, Exp, FauxContacts, conf, entrant, tourner
 from test_lot7_1 import GREG
+from attente import finir
 
 MOI = "+41790000000"
 NOMS = {"greg": "Greg", "gregory": "Greg", "julien": "Julien"}
@@ -100,8 +101,7 @@ def test_les_envois_des_outils_dans_le_fil(tmp_path):
 
     async def f():
         c.noter_envoi(MOI, "document", "villa-cologny-anonyme.pdf")
-        while c.taches:
-            await asyncio.gather(*list(c.taches), return_exceptions=True)
+        await finir(c.taches)
 
     asyncio.run(f())
     assert [(m["sens"], m["genre"], m["texte"]) for m in fil.messages(MOI)] == [("envoye", "document", "villa-cologny-anonyme.pdf")]

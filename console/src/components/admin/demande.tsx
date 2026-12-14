@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { FENETRE, GRIS, PLEIN, RANGEE_BAS, TITRE, useStyleDossiers } from "@/components/admin/gestes-dossier";
+import { FENETRE, LIEN, PLEIN, RANGEE_BAS, TITRE, useStyleDossiers } from "@/components/admin/gestes-dossier";
 import { useHabitsCompte } from "@/components/compte/habits";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { TA } from "@/lib/admin/textes";
@@ -17,8 +17,8 @@ const ANCIEN = {
   // Le bouton plein en bleu, jamais le rouge d'avant (règle de Julien du 29.11.2026).
   bouton: "rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu",
 };
-/** Dans l'admin, celui de la toile (.fen) : le titre en 22, Annuler et le geste à droite (lot D6). */
-const TOILE = { fenetre: FENETRE, titreFenetre: TITRE, bas: RANGEE_BAS, bouton2: GRIS, bouton: PLEIN };
+/** Dans l'admin, celui de la toile (.ko-fen) : le titre au milieu, Annuler en mot gris et le geste à droite. */
+const TOILE = { fenetre: FENETRE, titreFenetre: TITRE, bas: RANGEE_BAS, bouton2: LIEN, bouton: PLEIN };
 
 /**
  * Chaque geste se confirme (règle de Julien du 19.11.2026). Pour un geste qui part d'un formulaire ou d'un menu, là où

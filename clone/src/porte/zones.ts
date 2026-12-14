@@ -14,11 +14,11 @@ export const ZONES: Record<Zone["nom"], Zone> = {
   "etats-unis": { nom: "etats-unis", juridiction: "us" },
 };
 
-export type Choix = { zone: Zone } | { attente: string };
+export type Choix = { zone: Zone } | { refus: string };
 
 /**
- * La zone d'un pays, si elle est ouverte. La Suisse n'a pas encore sa zone : ses titulaires vont en Europe s'ils
- * l'acceptent (la Suisse reconnaît la protection de l'UE), sinon en liste d'attente.
+ * La zone d'un pays, si elle est ouverte ; sinon un refus, jamais une liste d'attente (Julien, 01.12.2026). La Suisse n'a
+ * pas encore sa zone : ses titulaires vont en Europe s'ils l'acceptent (la Suisse reconnaît la protection de l'UE).
  */
 export function zoneDe(pays: string, ouvertes: string[], accordUe = false): Choix {
   const p = pays.toUpperCase();
@@ -26,10 +26,9 @@ export function zoneDe(pays: string, ouvertes: string[], accordUe = false): Choi
   if (UE_EEE.has(p)) nom = "europe";
   else if (p === "US") nom = "etats-unis";
   else if (p === "CH") {
-    if (!accordUe) return { attente: "La zone Suisse n'est pas encore ouverte. Vos données peuvent rester dans l'Union européenne si vous l'acceptez." };
+    if (!accordUe) return { refus: "pays non ouvert : la Suisse demande l'accord pour l'Union européenne" };
     nom = "europe";
   }
-  if (!nom) return { attente: "Clone Agent n'est pas encore ouvert dans votre pays." };
-  if (!ouvertes.includes(nom)) return { attente: "Clone Agent n'est pas encore ouvert dans votre région." };
+  if (!nom || !ouvertes.includes(nom)) return { refus: "pays non ouvert" };
   return { zone: ZONES[nom] };
 }

@@ -191,6 +191,10 @@ def test_l_heure_d_une_nouvelle_demande_et_les_colonnes_d_heure(tmp_path):
     with sqlite3.connect(f"{tmp_path}/b.db") as c:
         assert dict(c.execute("SELECT lien, par FROM megga_releves")) == {"https://x/1": "", "https://x/2": P2}
         # Une table d'Agno dont l'heure est un texte : effacée sans limite.
+        # preparer crée les vraies tables des traces (noyau/traces.py) ; l'essai les remplace par la plus petite qui garde
+        # une heure en texte.
+        c.execute("DROP TABLE agno_spans")
+        c.execute("DROP TABLE agno_traces")
         c.execute("CREATE TABLE agno_traces (trace_id TEXT PRIMARY KEY, user_id TEXT, created_at TEXT)")
         c.execute("INSERT INTO agno_traces VALUES ('t1', ?, '2099-01-01T00:00:00Z')", (P1,))
     assert effacement.effacer(url, P1, avant=t0).get("agno_traces") == 1

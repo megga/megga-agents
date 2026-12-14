@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "application": "odoo",
+  "coupes": {
+    "odoo_factures": {
+      "outil": "odoo_find_invoices",
+      "cle": true,
+      "chemins": [
+        "count",
+        "has_more",
+        "records[].name",
+        "records[].state",
+        "records[].payment_state",
+        "records[].partner_id_name",
+        "records[].invoice_date",
+        "records[].invoice_date_due",
+        "records[].amount_total",
+        "records[].amount_residual",
+        "records[].currency_id_name"
+      ],
+      "plafond": 20,
+      "exiges": ["records"]
+    }
+  }
+}

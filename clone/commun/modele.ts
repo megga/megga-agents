@@ -126,4 +126,24 @@ export interface PasserelleRpc {
    * l'instance, parmi les vecteurs du seul titulaire. Le coût en millionièmes de dollar.
    */
   vecteurs(d: { titulaire: string; textes: string[]; gratuit?: boolean }): Promise<{ vecteurs: number[][]; cout: number }>;
+  /**
+   * La description d'une image jointe à un message (lot H), sur le modèle de vision maison seulement : l'image ne prend jamais
+   * une autre route, et rien n'en est gardé ; seul le texte revient, dans la langue du titulaire (son code à deux lettres). Le
+   * coût en millionièmes de dollar. Au plafond des modèles maison ou en panne, un refus lisible, jamais une exception.
+   * Facultative : une passerelle d'avant ne l'a pas, et l'instance refuse alors l'image (« image_indisponible »). À mettre en
+   * ligne avant le clone.
+   */
+  decrire?(d: DemandeDescription): Promise<{ texte: string; cout: number } | { refus: "plafond" | "panne"; cout: number }>;
+}
+
+/** Les types d'image que le modèle de vision maison lit. */
+export type TypeImage = "image/png" | "image/jpeg" | "image/webp";
+
+export interface DemandeDescription {
+  titulaire: string;
+  /** Les octets de l'image, tels quels (la liaison RPC les passe sans base64). */
+  image: Uint8Array;
+  type: TypeImage;
+  langue?: string;
+  gratuit?: boolean;
 }

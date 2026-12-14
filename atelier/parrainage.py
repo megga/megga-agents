@@ -8,6 +8,8 @@ une référence unique (`parrainage:<filleul>:parrain`, `parrainage:<filleul>:fi
 en double : un événement de Stripe relivré ne donne rien de plus, et reprend une remise arrêtée à mi-chemin.
 
 Les courriels partent par la porte, à l'adresse que l'entreprise a donnée à Stripe en payant ; jamais le nom d'un filleul.
+L'atelier n'en écrit aucun texte : il envoie leurs valeurs (`donnees`, les e-mails `e-*` de la maquette des e-mails), que
+la porte rend avec le gabarit commun (clone/commun/courriels.ts), en clair (le thème d'une entreprise n'est pas connu).
 
 Ils ne partent qu'une fois recopié ce qu'ils annoncent (phase 5 de la base chez Cloudflare) : chaque crédit marque son
 e-mail dû (a_prevenir) dans la même transaction que lui, le rattachement de même pour le sien ; ils partent après une
@@ -61,6 +63,8 @@ NOMS_DES_BITS = {AU_FILLEUL: "au filleul", AU_PARRAIN: "au parrain", PLAFOND_ATT
 # seconde ronde).
 ESPACEMENTS = (60, 600)
 ESSAIS = len(ESPACEMENTS) + 1
+# Le bouton « Ouvrir MEGGA » des e-mails : l'espace des clients (l'atelier n'en connaît pas d'adresse plus précise).
+ESPACE_CLIENT = "https://app.megga.ai"
 
 
 class Reglage(BaseModel):
@@ -290,14 +294,14 @@ class Parrainages:
             return [(l.filleul, int(l.a_prevenir)) for l in c.execute(select(p.c.filleul, p.c.a_prevenir).where(p.c.a_prevenir != 0))]
 
     def a_envoyer(self, dus: list[tuple[str, int]]) -> list[dict]:
-        """Les e-mails de ces bits, relevés avant une recopie confirmée (dus), prêts à partir ({a, sujet, texte}).
+        """Les e-mails de ces bits, relevés avant une recopie confirmée (dus), prêts à partir ({a, donnees}).
         Chacun est retenu dans ce processus le temps de son envoi (un autre envoi au même instant ne le reprend pas), puis
         conclu (conclure). Pas avant son délai s'il a échoué ; jamais de nouveau s'il est parti et que seul son retrait a
         échoué (le retrait se reprend ici). Sans personne à prévenir (sans adresse, le parrain effacé) ou dépassé (l'e-mail
         d'inscription d'un parrainage qui n'est plus inscrit), son bit est retiré tout de suite. Une erreur ici rend tout
         ce qui a été pris (relecture de la ronde).
         Un arrêt brutal entre l'envoi et la recopie de son retrait le renvoie une fois (le RPO de la base) ; jamais un crédit
-        annoncé avant sa recopie. Le texte annonce le crédit donné, pas le réglage du moment."""
+        annoncé avant sa recopie. L'e-mail annonce le crédit donné, pas le réglage du moment."""
         if not dus:
             return []
         p = self._p
@@ -345,22 +349,21 @@ class Parrainages:
     def _message(self, filleul: str, parrain: str | None, bit: int, r: Reglage, etat: str = "inscrit") -> dict | None:
         if bit == AU_FILLEUL:
             credit = self._abonnements.recharge(f"parrainage:{filleul}:filleul")
-            liste = [(filleul, *texte_filleul(r, self.code(filleul)["code"], credit["conversations"] if credit else None))]
+            client, donnees = filleul, donnees_filleul(r, self.code(filleul)["code"], credit["conversations"] if credit else None)
         elif bit == AU_PARRAIN and parrain:
             credit = self._abonnements.recharge(f"parrainage:{filleul}:parrain")
             with self._e.connect() as c:
-                restants = max(0, r.plafond_annuel - self._recompenses_de_l_annee(c, parrain, time.time()))
-            liste = [(parrain, *texte_parrain(r, restants, credit["conversations"] if credit else None))]
+                recompenses = self._recompenses_de_l_annee(c, parrain, time.time())
+            client, donnees = parrain, donnees_parrain(r, recompenses, credit["conversations"] if credit else None)
         elif bit == PLAFOND_ATTEINT and parrain:
-            liste = [(parrain, *texte_plafond(r))]
+            client, donnees = parrain, donnees_plafond(r)
         elif bit == A_L_INSCRIPTION and parrain and etat == "inscrit" and r.actif:
             # Seulement pour un parrainage encore inscrit et ouvert : il promet des conversations « quand elle s'abonnera »
             # (refusé, récompensé ou fermé, il est dépassé ; relecture de la seconde ronde).
-            liste = [(parrain, *texte_inscription(r))]
+            client, donnees = parrain, donnees_inscription(r)
         else:
             return None
-        courriels = self._courriels(liste)
-        return courriels[0] if courriels else None
+        return self._courriel(client, donnees)
 
     def _retirer(self, filleul: str, bit: int) -> None:
         p = self._p
@@ -431,14 +434,10 @@ class Parrainages:
         if cle:
             self._liberer(cle)
 
-    def _courriels(self, liste: list[tuple[str, str, str]]) -> list[dict]:
-        """À chaque client, son adresse donnée à Stripe ; sans adresse, pas de courriel."""
-        sortie = []
-        for client, sujet, texte in liste:
-            a = self._abonnements.stripe(client).get("courriel")
-            if a:
-                sortie.append({"a": a, "sujet": sujet, "texte": texte})
-        return sortie
+    def _courriel(self, client: str, donnees: dict) -> dict | None:
+        """Au client, son adresse donnée à Stripe ; sans adresse, pas de courriel."""
+        a = self._abonnements.stripe(client).get("courriel")
+        return {"a": a, "donnees": donnees} if a else None
 
     # Les gestes de MEGGA
 
@@ -512,42 +511,35 @@ def message_a_envoyer(r: Reglage, code: str) -> str:
             f"Vous recevrez {r.conversations_filleul} conversations offertes à votre premier paiement.")
 
 
-def texte_inscription(r: Reglage) -> tuple[str, str]:
-    return ("Quelqu'un a rejoint MEGGA grâce à vous",
-            f"Bonjour,\n\nUne entreprise que vous avez invitée s'est inscrite chez MEGGA avec votre code de parrainage. "
-            f"Vous recevrez {r.conversations_parrain} conversations quand elle s'abonnera.\n\nMerci de votre confiance,\nMEGGA")
+# Les e-mails : leurs valeurs seulement, rendues par la porte avec le gabarit commun (e-inscrit, e-filleul, e-parrain,
+# e-plafond de la maquette des e-mails, version 55).
+
+def donnees_inscription(r: Reglage) -> dict:
+    return {"id": "e-inscrit", "conversations": r.conversations_parrain, "lien": ESPACE_CLIENT}
 
 
-def texte_filleul(r: Reglage, code: str, offertes: int | None = None) -> tuple[str, str]:
+def donnees_filleul(r: Reglage, code: str, offertes: int | None = None) -> dict:
     """`offertes` : les conversations vraiment créditées (le réglage a pu changer depuis) ; à défaut, celles du réglage."""
     n = r.conversations_filleul if offertes is None else offertes
-    return (f"{n} conversations offertes pour votre premier abonnement",
-            f"Bonjour,\n\nMerci pour votre premier abonnement. {n} conversations s'ajoutent à votre "
-            f"enveloppe de ce mois-ci.\n\nÀ votre tour, recommandez MEGGA : donnez votre code {code} à une entreprise. "
-            f"À son premier abonnement, vous recevrez {r.conversations_parrain} conversations, et elle "
-            f"{r.conversations_filleul}.\n\nMEGGA")
+    return {"id": "e-filleul", "conversations": n, "code": code, "lien": ESPACE_CLIENT}
 
 
-def texte_parrain(r: Reglage, restants: int, gagnees: int | None = None) -> tuple[str, str]:
-    """`gagnees` : les conversations vraiment créditées au parrain ; à défaut, celles du réglage."""
+def donnees_parrain(r: Reglage, recompenses: int, gagnees: int | None = None) -> dict:
+    """`recompenses` : les parrainages récompensés du parrain cette année, celui-ci compris ; `gagnees` : les conversations
+    vraiment créditées au parrain ; à défaut, celles du réglage."""
     n = r.conversations_parrain if gagnees is None else gagnees
-    return (f"Votre parrainage vous rapporte {n} conversations",
-            f"Bonjour,\n\nL'entreprise que vous avez invitée s'est abonnée : {n} conversations "
-            f"s'ajoutent à votre enveloppe de ce mois-ci. Il vous reste {restants} parrainage{'s' if restants > 1 else ''} "
-            f"récompensé{'s' if restants > 1 else ''} cette année.\n\nMerci,\nMEGGA")
+    return {"id": "e-parrain", "conversations": n, "recompenses": recompenses, "plafond": r.plafond_annuel, "lien": ESPACE_CLIENT}
 
 
-def texte_plafond(r: Reglage) -> tuple[str, str]:
-    return ("Votre parrainage a bien compté",
-            f"Bonjour,\n\nL'entreprise que vous avez invitée s'est abonnée, merci. Vous avez atteint le plafond de "
-            f"{r.plafond_annuel} parrainages récompensés cette année : il revient le 1er janvier.\n\nMEGGA")
+def donnees_plafond(r: Reglage) -> dict:
+    return {"id": "e-plafond", "plafond": r.plafond_annuel, "lien": ESPACE_CLIENT}
 
 
 def issue_de(erreur: BaseException | None) -> str:
     """L'issue d'un envoi par la porte (route /admin/courriel) :
     - « parti » : envoyé ; ou une réponse perdue après la demande, ou illisible (200) : la porte a pu l'envoyer, et la
       renvoyer à chaque événement de Stripe la doublerait sans borne ; au plus une fois (relecture de la ronde) ;
-    - « refuse » : la porte refuse cet e-mail lui-même (son adresse, son sujet, son texte : 400), pour de bon ;
+    - « refuse » : la porte refuse cet e-mail lui-même (son adresse, ses valeurs : 400), pour de bon ;
     - « en_attente » : la porte injoignable (aucune connexion établie) ou mal réglée (401, 403, 404, 429, 503) ; l'e-mail
       n'y est pour rien, ses essais ne s'usent pas (relecture de la seconde ronde) ;
     - « a_reprendre » : le reste (le service d'e-mail qui refuse, 502 ; une erreur de la porte) ; ses essais s'usent."""
@@ -576,7 +568,7 @@ async def _envoyer_un(porte, m: dict, parrainages: Parrainages | None) -> None:
     serveur au-delà de son attente), il est compté comme parti, comme une réponse perdue."""
     boucle = asyncio.get_running_loop()
     try:
-        await porte.courriel(m["a"], m["sujet"], m["texte"])
+        await porte.courriel_gabarit(m["a"], m["donnees"])
         issue = issue_de(None)
     except asyncio.CancelledError:
         if parrainages is not None:

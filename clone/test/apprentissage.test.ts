@@ -292,7 +292,8 @@ describe("la banque qui se renouvelle", () => {
     expect((await repondre(jeton, qui.id, "Ma cliente principale, je la vouvoie.")).statut).toBe(200);
     expect((await repondre(jeton, agenda[0].id, "La réunion du lundi, jamais déplaçable.")).statut).toBe(200);
     await dans(titulaire, async (m) => {
-      expect(m.sql("SELECT confirme, certitude FROM personnes WHERE id = ?", personne)[0]).toEqual({ confirme: 1, certitude: 1 });
+      // La réponse devient un fait ; la personne n'est pas confirmée pour autant (seul le « oui » du point du jour la confirme).
+      expect(m.sql("SELECT confirme, certitude FROM personnes WHERE id = ?", personne)[0]).toEqual({ confirme: 0, certitude: 0.6 });
       const attributs = await Promise.all(m.sql("SELECT attribut_c FROM faits ORDER BY id").map((f) => m.d(f.attribut_c, "faits:attribut")));
       expect(attributs).toEqual(["à propos de Julie Bernard", "rendez-vous récurrent : Point équipe"]);
     });
@@ -310,6 +311,73 @@ describe("la banque qui se renouvelle", () => {
     // Le rendez-vous expliqué ne revient pas, même sous une autre ligne.
     expect(apres.filter((q) => q.id.startsWith("a:"))).toHaveLength(0);
     expect(apres.filter((q) => q.id.startsWith(`w:${personne}:`))).toHaveLength(3);
+  });
+
+  it("une personne lue seulement dans des reçus n'ouvre aucune question ; une réponse sur une personne ne rend pas son adresse sûre", async () => {
+    const { jeton, titulaire } = await inscrire("banque5@exemple.fr");
+    // Un tiers qui signe du nom d'un vrai contact, lu dans cinq reçus ; un contact à qui le titulaire écrit.
+    const { tiers, contact } = await dans(titulaire, async (m: any) => {
+      const personne = async (nom: string, courriel: string, source: string, vu: number) => {
+        m.sql(
+          "INSERT INTO personnes (nom_c, courriel_c, source, confirme, cree_le, vu, certitude) VALUES (?, ?, ?, 0, ?, ?, 0.6)",
+          await m.c(nom, "personnes:nom"),
+          await m.c(courriel, "personnes:courriel"),
+          source,
+          Date.now(),
+          vu,
+        );
+        return m.dernier() as number;
+      };
+      return { tiers: await personne("Paul Durand", "paul.durand@example.org", "gmail_recus", 5), contact: await personne("Julie Bernard", "julie@example.com", "gmail_envoyes", 4) };
+    });
+    const ouvertes = async () =>
+      ((await dans(titulaire, async (m) => {
+        const { ouvertes } = await import("../src/titulaire/banque");
+        return ouvertes(m as any, JSON.parse(m.reglage("apprentissage") ?? '{"repondues":{},"lignes":{}}'));
+      })) as any[]).map((q) => q.id as string);
+    const avant = await ouvertes();
+    expect(avant.filter((id) => id === `p:${tiers}` || id.startsWith(`w:${tiers}:`))).toEqual([]);
+    expect(avant).toContain(`p:${contact}`);
+
+    expect((await repondre(jeton, `p:${contact}`, "Mon associée.")).statut).toBe(200);
+    const sures = await dans(titulaire, async (m) => {
+      expect(m.sql("SELECT confirme FROM personnes WHERE id = ?", contact)[0].confirme).toBe(0);
+      const { adressesConfirmees } = await import("../src/titulaire/moteur");
+      return [...(await adressesConfirmees(m as any))];
+    });
+    expect(sures).not.toContain("julie@example.com");
+    // Répondue, sans être confirmée : la question ne revient pas.
+    expect(await ouvertes()).not.toContain(`p:${contact}`);
+  });
+
+  it("corriger le lien d'une personne dans le Portrait ne rend pas son adresse sûre ; une personne sans adresse est confirmée", async () => {
+    const { jeton, titulaire } = await inscrire("banque6@exemple.fr");
+    const { tiers, sansAdresse } = await dans(titulaire, async (m: any) => {
+      const personne = async (nom: string, courriel: string | null) => {
+        m.sql(
+          "INSERT INTO personnes (nom_c, courriel_c, source, confirme, cree_le, vu, certitude) VALUES (?, ?, 'gmail_recus', 0, ?, 5, 0.6)",
+          await m.c(nom, "personnes:nom"),
+          courriel ? await m.c(courriel, "personnes:courriel") : null,
+          Date.now(),
+        );
+        return m.dernier() as number;
+      };
+      return { tiers: await personne("Paul Durand", "paul.durand@example.org"), sansAdresse: await personne("Léa Martin", null) };
+    });
+    for (const id of [tiers, sansAdresse]) expect((await appel("/portrait/corriger", jeton, { genre: "personne", id, valeur: "client" })).statut).toBe(200);
+    const r = await dans(titulaire, async (m) => {
+      const { adressesConfirmees } = await import("../src/titulaire/moteur");
+      return {
+        personnes: await Promise.all(m.sql("SELECT id, lien_c, confirme FROM personnes WHERE id IN (?, ?) ORDER BY id", tiers, sansAdresse).map(async (p) => ({ id: p.id, lien: await m.d(p.lien_c, "personnes:lien"), confirme: p.confirme }))),
+        sures: [...(await adressesConfirmees(m as any))],
+      };
+    });
+    // Le lien s'écrit toujours ; seule la personne sans adresse est confirmée.
+    expect(r.personnes).toEqual([
+      { id: tiers, lien: "client", confirme: 0 },
+      { id: sansAdresse, lien: "client", confirme: 1 },
+    ]);
+    expect(r.sures).not.toContain("paul.durand@example.org");
   });
 });
 

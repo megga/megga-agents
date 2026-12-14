@@ -9,16 +9,24 @@ import { ETAPES, SERVICES } from "./outils";
 import { oublierQuestions } from "./consolidation";
 import { oublierVecteur, oublierVecteurs } from "./sens";
 import { contientSecret } from "./secrets";
+import { adresseSeule } from "./moteur";
 import * as mains from "./mains";
 import * as tiers from "./tiers";
+import { fichiersPieces, numerosPieces, verifierPieces } from "./documents";
 import { aTraduire, oublier as oublierTraduction, texteChange } from "./regles";
 import { oublierPersonne, oublierPreference } from "./apprendre";
 
-export async function faire(m: Magasin, outil: string, e: Record<string, unknown>): Promise<string> {
+/**
+ * `accord` : l'action suit un « oui » du titulaire (instance.ts, trancherUn), menée par cet agent. Un mail avec des pièces
+ * jointes (sous-lot W4) ne part qu'ainsi, ses pièces relues pour cet agent ; jamais d'office. `voirBrut` (W9) : pour un outil
+ * tiers, le texte reçu avant son nettoyage (tiers.appeler). `coupeReponse` (W10) : pour la lecture d'un workflow, la coupe
+ * fermée de sa réponse, faite par le relais (tiers.appeler).
+ */
+export async function faire(m: Magasin, outil: string, e: Record<string, unknown>, accord?: { agent: number }, voirBrut?: (brut: string) => void, coupeReponse?: string): Promise<string> {
   // Un outil tiers (lot C4.6a) : par son serveur, jamais la boîte.
-  if (tiers.estTiers(outil)) return tiers.appeler(m, outil, e);
+  if (tiers.estTiers(outil)) return tiers.appeler(m, outil, e, voirBrut, coupeReponse);
   // Proposer de connecter un service : une carte dans la conversation, que le titulaire suit lui-même.
-  if (outil === tiers.PROPOSER) return tiers.proposerConnexion(m, String(e.service ?? "").slice(0, 60));
+  if (outil === tiers.PROPOSER) return tiers.proposerConnexion(m, String(e.service ?? "").slice(0, 60), typeof e.adresse === "string" ? e.adresse.slice(0, 300) : undefined);
   // Une proposition faite avec une boîte (Google ou Microsoft), validée après son débranchement, ou après le branchement
   // d'une autre boîte : rien ne part, jamais la boîte d'exemple, jamais l'autre boîte.
   if (e.google === true) {
@@ -61,18 +69,35 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
         corps: await m.d(x.corps_c, "mails:corps"),
       });
     }
-    case "envoyer_mail":
+    case "envoyer_mail": {
+      // Les pièces jointes, relues au « oui » : le document a pu être supprimé ou changer depuis la proposition.
+      const pieces = numerosPieces(e.pieces);
+      if (pieces === null || (pieces.length && !accord)) throw new Error("pièce jointe refusée");
+      if (pieces.length && accord) {
+        const p = await verifierPieces(m, accord.agent, pieces);
+        if ("refus" in p) throw new Error(p.refus === "introuvable" ? "pièce jointe introuvable" : "pièce jointe refusée");
+      }
       // Une boîte (même à rebrancher) : chez elle, ou rien ; jamais la boîte d'exemple.
-      if (await mains.boiteConnue(m)) return mains.prevoirEnvoi(m, e);
+      if (await mains.boiteConnue(m)) return mains.prevoirEnvoi(m, e, pieces.length && accord ? { pieces, agent: accord.agent } : undefined);
+      // La boîte d'exemple relit les pièces comme au départ d'un vrai mail (règles et fichiers), et garde leurs noms avec le
+      // mail : jamais dit envoyé ce qui ne serait pas parti.
+      const noms: string[] = [];
+      if (pieces.length && accord) {
+        const f = await fichiersPieces(m, accord.agent, pieces);
+        if ("refus" in f) throw new Error(f.refus === "introuvable" ? "pièce jointe introuvable" : "pièce jointe refusée");
+        noms.push(...f.fichiers.map((x) => x.nom));
+      }
       m.sql(
-        "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu) VALUES ('envoye', ?, ?, ?, ?, ?, 1)",
+        // Écrit par le clone : jamais repris par l'ingestion de la boîte d'exemple (lu_par_ingestion = 1).
+        "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu, lu_par_ingestion) VALUES ('envoye', ?, ?, ?, ?, ?, 1, 1)",
         await m.c(await m.courriel(), "mails:de"),
         await m.c(s("a"), "mails:a"),
         await m.c(s("sujet"), "mails:sujet"),
-        await m.c(s("corps"), "mails:corps"),
+        await m.c(noms.length ? `${s("corps")}\n\n${noms.map((n) => `[${n}]`).join("\n")}` : s("corps"), "mails:corps"),
         maintenant,
       );
-      return "Sent.";
+      return noms.length ? `Sent with ${noms.length} attachment${noms.length > 1 ? "s" : ""}: ${noms.join(", ")}.` : "Sent.";
+    }
     case "archiver_mail": {
       if (await mains.boiteConnue(m)) return mains.archiver(m, e);
       m.sql("UPDATE mails SET archive = 1 WHERE id = ? AND source IS NULL", Number(e.id));
@@ -198,16 +223,20 @@ async function noter(m: Magasin, outil: string, e: Record<string, unknown>, s: (
         maintenant,
       );
       return "Noted.";
-    case "noter_personne":
+    case "noter_personne": {
+      // Une seule adresse, ou rien : une personne confirmée rend son adresse sûre (adressesConfirmees).
+      const courriel = e.courriel ? adresseSeule(s("courriel")) : null;
+      if (e.courriel && !courriel) throw new Error("invalid email address: give exactly one valid address, or leave it out");
       m.sql(
         "INSERT INTO personnes (nom_c, courriel_c, lien_c, tutoiement, source, confirme, cree_le) VALUES (?, ?, ?, ?, 'accueil', 1, ?)",
         await m.c(s("nom"), "personnes:nom"),
-        e.courriel ? await m.c(s("courriel"), "personnes:courriel") : null,
+        courriel ? await m.c(courriel, "personnes:courriel") : null,
         e.lien ? await m.c(s("lien").slice(0, 80), "personnes:lien") : null,
         e.tutoiement ? 1 : 0,
         maintenant,
       );
       return "Noted.";
+    }
     case "noter_corvee": {
       const domaine = DOMAINES_CURSEUR.includes(s("domaine") as "mails") ? s("domaine") : "mails";
       const corvee = await m.c(s("description").slice(0, 500), "missions:corvee");
@@ -245,7 +274,10 @@ async function noter(m: Magasin, outil: string, e: Record<string, unknown>, s: (
 /** Les états d'une mission que le titulaire peut poser. */
 export const ETATS_MISSION = ["proposee", "acceptee", "refusee"] as const;
 
-/** Corriger ou oublier un élément du portrait, d'un geste dans l'app ou en le disant à l'agent d'accueil : c'est confirmé. */
+/**
+ * Corriger ou oublier un élément du portrait, d'un geste dans l'app ou en le disant à l'agent d'accueil : c'est confirmé, sauf
+ * une personne qui a une adresse (le Portrait ne la montre pas).
+ */
 export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personne" | "regle" | "mission"; id: number; valeur?: string; supprimer?: boolean }): Promise<void> {
   const table = ({ fait: "faits", personne: "personnes", regle: "regles", mission: "missions" } as const)[c.genre];
   if (!table) throw new Error("genre inconnu");
@@ -274,7 +306,9 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
     oublierQuestions(m, "fait", c.id);
     oublierVecteur(m, "fait", c.id);
   }
-  else if (c.genre === "personne") m.sql("UPDATE personnes SET lien_c = ?, confirme = 1 WHERE id = ?", await m.c(c.valeur.slice(0, 80), "personnes:lien"), c.id);
+  // Le Portrait ne montre que le nom et le lien : corriger le lien ne confirme pas une adresse lue dans un mail (moteur.ts).
+  else if (c.genre === "personne")
+    m.sql("UPDATE personnes SET lien_c = ?, confirme = CASE WHEN courriel_c IS NULL THEN 1 ELSE confirme END WHERE id = ?", await m.c(c.valeur.slice(0, 80), "personnes:lien"), c.id);
   else if (c.genre === "regle") {
     m.sql("UPDATE regles SET texte_c = ? WHERE id = ?", await m.c(c.valeur, "regles:texte"), c.id);
     // Dite autrement : sa traduction d'avant ne vaut plus (lot C4.3), même confirmée.

@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 from agno.run import RunContext
 
 from noyau import accueil as accueils
+from noyau.rappels import MOIS as MOIS_FR
 from noyau.whatsapp import chiffres
 
 from .annonces import Services, court, prenom_du_courtier
@@ -105,7 +106,6 @@ def jour(t: float, fuseau: str) -> str:
 
 
 JOURS_FR = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
-MOIS_FR = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
 
 
 def date_longue(t: float, fuseau: str) -> str:
