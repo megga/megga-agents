@@ -268,8 +268,9 @@ class Services:
 
 
 def tour_de(rc: RunContext) -> str:
-    """L'identifiant du tour d'Agno (run_id) : une action préparée ne se confirme pas dans le tour qui l'a préparée."""
-    return str(getattr(rc, "run_id", "") or "")
+    """Le tour du noyau (metadata["tour"], le même pour les relances du modèle dans un message), sinon celui d'Agno
+    (run_id) : une action préparée ne se confirme pas dans le tour qui l'a préparée."""
+    return str((getattr(rc, "metadata", None) or {}).get("tour") or getattr(rc, "run_id", "") or "")
 
 
 def preparer_action(s: Services, personne: str, rc: RunContext, action: dict) -> None:

@@ -294,6 +294,14 @@ def test_les_refus_de_la_gestion_deviennent_une_phrase(decor):
     assert len(decor.gestion.appels) == n
 
 
+def test_une_ecriture_refusee_rend_son_numero(decor):
+    rc = contexte(wamid="wamid.R", tour="tour-r")
+    with pytest.raises(ValueError, match="n'existe pas dans la gestion"):
+        run(decor.o["completer_note"]("n0000000000ff", "Avant le 18.", rc))
+    run(decor.o["completer_note"](N1, "Avant le 18.", rc))
+    assert [e[2]["cle"] for e in decor.gestion.ecritures()] == ["wamid.R#1", "wamid.R#1"]
+
+
 def test_la_gestion_muette_ne_fait_pas_croire_que_c_est_fait(decor):
     def muette(r):
         raise httpx.ConnectError("coupé")
@@ -328,6 +336,15 @@ def test_plusieurs_notes_a_la_corbeille_attendent_le_oui_par_confirmer_action(de
     assert [a[1] for a in decor.gestion.ecritures()] == [f"/notes/{N1}/corbeille", f"/notes/{N2}/corbeille"]
     assert sortie.startswith("2 note(s) mise(s) à la corbeille : ") and "30 jours" in sortie
     assert decor.s.etats.lire(GREG, "a_confirmer") is None
+
+
+def test_une_relance_du_modele_dans_le_meme_message_ne_confirme_pas(decor):
+    """_conclure (noyau/tour.py) relance le modèle avec un run_id neuf, mais le même tour du noyau."""
+    run(decor.o["preparer_corbeille_notes"]([N1, N2], contexte(run_id="agno-1", tour="tour-1")))
+    with pytest.raises(ValueError, match="pas encore répondu"):
+        run(decor.a["confirmer_action"]("notes-corbeille", contexte(run_id="agno-2", tour="tour-1")))
+    sortie = run(decor.a["confirmer_action"]("notes-corbeille", contexte(run_id="agno-3", tour="tour-2")))
+    assert sortie.startswith("2 note(s) mise(s) à la corbeille : ")
 
 
 def test_la_corbeille_de_plusieurs_notes_dit_celles_qui_ne_sont_pas_parties(decor):
@@ -367,12 +384,12 @@ class AgentQuiNote(FauxAgent):
         return await super().arun(texte, user_id, session_id)
 
 
-def test_le_tour_donne_au_modele_le_dernier_message_et_le_vocal():
+def test_le_tour_donne_au_modele_le_premier_message_et_le_vocal():
     agent = AgentQuiNote()
     c = Conversations(CONF_WA, agent, FauxExp())
     run(c._repondre(GREG, [entrant("wamid.1", "Note que"), entrant("wamid.2", "le notaire attend")], "gestionnaire"))
     md = agent.metadata[-1]
-    assert md["wamid"] == "wamid.2" and md["vocal"] is False and md["tour"]
+    assert md["wamid"] == "wamid.1" and md["vocal"] is False and md["tour"]
 
     async def ecouter(media_id):
         return "le jardinier passe jeudi"
@@ -387,7 +404,7 @@ def test_le_tour_donne_au_modele_le_dernier_message_et_le_vocal():
 
     c._ecouter = sourd  # un vocal qui ne se transcrit pas, suivi d'un texte : le tour ne vient pas d'un vocal transcrit
     run(c._repondre(GREG, [entrant("wamid.4", vocal="media-2"), entrant("wamid.5", "note que Marbella est vendue")], "gestionnaire"))
-    assert agent.metadata[-1]["wamid"] == "wamid.5" and agent.metadata[-1]["vocal"] is False
+    assert agent.metadata[-1]["wamid"] == "wamid.4" and agent.metadata[-1]["vocal"] is False
 
 
 def test_un_tour_par_api_n_a_pas_de_wamid_et_ses_relances_gardent_le_tour():

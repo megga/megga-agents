@@ -452,9 +452,9 @@ class Conversations(Envois, Autour):
         if sans_cartes is not None:
             sans_cartes.add(personne)
         try:
-            # Le message que les outils citent (la clé d'une note, notes.py) : le dernier du tour, celui que le noyau marque
-            # lu ; un tour repris de la boîte durable regroupe les mêmes messages, et retrouve donc le même.
-            wamid = next((m.id for m in reversed(messages) if m.id), "")
+            # Le message que les outils citent (la clé d'une note, notes.py) : le premier du tour ; un tour repris de la boîte
+            # durable commence par le même message, même s'il en regroupe d'autres arrivés ensuite, et retrouve donc le même.
+            wamid = next((m.id for m in messages if m.id), "")
             reponse, echec = await self._executer(personne, "\n".join([entendu, *consignes]), role, images, brut=brut or entendu,
                                                   wamid=wamid, vocal=transcrit)
         finally:

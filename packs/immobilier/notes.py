@@ -199,8 +199,18 @@ def outils(s: Services) -> list:
         while len(cles) > TOURS_GARDES:
             cles.popitem(last=False)
         if ecriture not in du:
-            du[ecriture] = f"{wamid}#{len(du) + 1}"
+            pris = set(du.values())
+            du[ecriture] = next(k for n in range(1, len(du) + 2) if (k := f"{wamid}#{n}") not in pris)
         return du[ecriture]
+
+    async def ecrire(rc: RunContext, compte: str, ecriture: tuple, chemin: str, corps: dict) -> dict:
+        """L'écriture à la gestion ; refusée (4xx), elle rend son numéro à la suivante. Muette (statut 0), elle le garde."""
+        try:
+            return await s.gestion.appel(compte, "POST", chemin, corps=corps)
+        except GestionErreur as e:
+            if 400 <= e.statut < 500:
+                cles.get(du_tour(rc)[2], {}).pop(ecriture, None)
+            raise _refus(e) from e
 
     async def lire_notes(run_context: RunContext, bien: str = "", client: str = "", corbeille: bool = False) -> str:
         """Les notes du courtier dans la gestion, la plus récente d'abord (20 au plus) : une ligne par note.
@@ -285,9 +295,10 @@ def outils(s: Services) -> list:
             raise ValueError(f"{len(liens)} liens : la gestion en prend {LIENS_MAX} au plus")
         _, vocal, _ = du_tour(run_context)
         corps = {"texte": texte, "liens": liens, "origine": "whatsapp_vocal" if vocal else "whatsapp_texte"}
-        if (k := cle(run_context, ("note", texte, tuple(biens), tuple(clients)), toujours=False)) is not None:
+        ecriture = ("note", texte, tuple(biens), tuple(clients))
+        if (k := cle(run_context, ecriture, toujours=False)) is not None:
             corps["cle"] = k
-        r = await _appel(s, compte, "POST", "/notes", corps=corps)
+        r = await ecrire(run_context, compte, ecriture, "/notes", corps)
         n = r.get("note") or {}
         if r.get("deja"):
             return (f"Cette note était déjà dans ses notes (le même message reçu deux fois) : rien de nouveau n'est écrit. "
@@ -304,8 +315,9 @@ def outils(s: Services) -> list:
         """
         _, compte = qui(run_context)
         id, texte = _id(id), _texte(texte)
-        r = await _appel(s, compte, "POST", f"/notes/{id}/ajouts",
-                         corps={"texte": texte, "cle": cle(run_context, ("ajout", id, texte), toujours=True)})
+        ecriture = ("ajout", id, texte)
+        r = await ecrire(run_context, compte, ecriture, f"/notes/{id}/ajouts",
+                         {"texte": texte, "cle": cle(run_context, ecriture, toujours=True)})
         n = r.get("note") or {}
         if r.get("deja"):
             return f"Cet ajout était déjà fait (le même message reçu deux fois) : rien de nouveau n'est écrit. Note {_resume(n)}."
