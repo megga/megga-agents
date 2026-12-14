@@ -947,7 +947,7 @@
    depart-reglages.ts ; sans lien, d'un peu plus bas) et repartent en se resserrant vers lui. Un changement de section refait la
    fenêtre (data-reprise) : elle reste en place, sans rejouer son entrée. */
 :root.logiciel-actif [data-reglages-voile][data-open] { animation: lg-flou 0.45s ease both; }
-:root.logiciel-actif [data-reglages-voile][data-closed] { animation: lg-flou-sort 0.4s ease both; pointer-events: none; }
+:root.logiciel-actif [data-reglages-voile][data-closed] { animation: lg-flou-sort 0.4s ease both; }
 :root.logiciel-actif [data-reglages][data-open] { animation: lg-bento 0.62s cubic-bezier(0.22, 1, 0.36, 1) both; }
 :root.logiciel-actif [data-reglages][data-closed] { animation: lg-bento-sort 0.4s cubic-bezier(0.5, 0, 0.75, 0.2) both; }
 :root.logiciel-actif :is([data-reglages-voile], [data-reglages])[data-open][data-reprise] { animation: none; }

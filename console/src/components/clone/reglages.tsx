@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Dialog } from "@base-ui/react/dialog";
 import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import { TC } from "@/lib/textes-clone";
-import { type Ouverture, ouvrirReglages, quitterReglages } from "./depart-reglages";
+import { type Ouverture, ouvrirReglages } from "./depart-reglages";
 import { IconeClone } from "./icones";
 import { SECTIONS, sectionDe } from "./sections-reglages";
 
@@ -66,23 +66,27 @@ export function BentoReglages({
   const router = useRouter();
   // Ils repartent comme ils sont venus (la toile, .lg-voile.sort) : la fenêtre se resserre vers le lien d'où elle est sortie,
   // puis la navigation part, une fois l'animation finie (Base UI l'attend avant onOpenChangeComplete).
+  // L'adresse au moment de fermer : si une autre navigation est partie pendant la sortie, la fenêtre ne la défait pas.
   const [sortant, setSortant] = useState(false);
-  const fermee = useRef(false);
+  const fermeeSur = useRef<string | null>(null);
   const fermer = () => {
-    fermee.current = true;
+    fermeeSur.current ??= window.location.pathname;
     setSortant(true);
   };
-  const partir = () => (pleinePage ? router.push("/clone") : router.back());
+  const partir = () => {
+    if (window.location.pathname !== fermeeSur.current) return;
+    if (pleinePage) router.push("/clone");
+    else router.back();
+  };
   // À l'ouverture, avant le premier affichage de la fenêtre : le lien d'où elle grandit, et si elle reprend la section d'avant
   // sans rejouer son entrée. Next peut garder une fenêtre quittée, cachée, et la montrer de nouveau : elle repart alors ouverte.
   const [ouverture, setOuverture] = useState<Ouverture | null>(null);
   useLayoutEffect(() => {
-    fermee.current = false;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- lu une fois posée, après le retrait de l'ancienne fenêtre
+    fermeeSur.current = null;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- lu une fois posée, avant l'effet de la coquille (depart-reglages.ts)
     setSortant(false);
-    setOuverture(ouvrirReglages());
-    return () => quitterReglages(fermee.current);
-  }, []);
+    setOuverture(ouvrirReglages(pleinePage));
+  }, [pleinePage]);
   const { depart, reprise } = ouverture ?? { depart: null, reprise: false };
   const nom = TC.sectionsReglages[section] ?? "";
   const [conteneur, setConteneur] = useState<HTMLDivElement | null>(null);
@@ -104,7 +108,7 @@ export function BentoReglages({
               type="button"
               aria-label={TC.fermerReglages}
               onClick={fermer}
-              className="absolute top-[34px] right-4 z-[5] grid size-10 place-items-center rounded-xl text-c-texte-3 hover:bg-c-champ hover:text-c-texte @max-[700px]:top-2.5 @max-[700px]:right-2.5"
+              className="absolute top-[34px] right-4 z-[5] grid size-10 place-items-center rounded-[12px] text-c-texte-3 hover:bg-c-champ hover:text-c-texte @max-[700px]:top-2.5 @max-[700px]:right-2.5"
             >
               <IconeClone nom="fermer" className="size-[22px]" />
             </button>
