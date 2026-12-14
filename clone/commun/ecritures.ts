@@ -148,8 +148,8 @@ const FICHE_FOLK: Forme = (v) => typeof v === "string" && /^(?:per|com|obj)_[A-Z
  * Les formes du lot A1 du plan 29, relevées dans @activepieces/piece-coda 0.3.7 (un document : /^[A-Za-z0-9_-]+$/) et dans
  * la documentation publique de l'API de Coda (une page : « canvas- » puis son identifiant) : un document Coda, une page Coda.
  */
-const DOC_CODA: Forme = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(v);
-const PAGE_CODA: Forme = (v) => typeof v === "string" && /^canvas-[A-Za-z0-9_-]{1,64}$/.test(v);
+const DOC_CODA: Forme = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{4,32}$/.test(v);
+const PAGE_CODA: Forme = (v) => typeof v === "string" && /^canvas-[A-Za-z0-9_-]{1,32}$/.test(v);
 
 /**
  * Les formes qu'un fichier d'application peut nommer (« champs_fermes ») ; une liste de valeurs s'y écrit
@@ -859,6 +859,8 @@ export function ecrituresValides(applications: readonly FichierApplication[]): v
     for (const [o, l] of Object.entries(f.requis ?? {})) {
       // Une lecture d'application à clé, coupée par son fichier (lot A1 : get_page_content de Coda), peut avoir ses requis :
       // seulement contrôlés au lancement (src/titulaire/workflows.ts, requisPresents), jamais au sas, qui ne lit que les écritures.
+      // Un outil fermé ou posé sans écriture contrôlée est refusé plus haut ; les noms de ses requis, eux, ne se lisent qu'à
+      // l'essai (test/workflows-a1-documents.test.ts : chacun est un champ de la correspondance).
       if (!Object.hasOwn(ecr, o) && Object.values(f.coupes ?? {}).some((x) => x.outil === o && x.cle === true)) continue;
       outilVu("requis", o);
       for (const c of l) if (!Object.hasOwn(ecr[o], c) && !(Object.hasOwn(fermes, o) && Object.hasOwn(fermes[o], c))) refus("requis", "champ ni contrôlé ni fermé", o, c);

@@ -96,12 +96,14 @@ const CREER: Record<A, Json> = {
   microsoft_planner: { outil: "MICROSOFT_PLANNER_CREATE_TASK", version: "00000000_00", champs: { titre: "title", equipe: "plan_id" }, libres: ["title"], plans_planner: ["plan_id"] },
 };
 /** Les lectures des tickets : l'outil, ses arguments (des constantes seules) et sa coupe. */
+/** Les champs que la liste Jira demande : sans eux, la recherche peut ne rendre que la clé des tickets. */
+const JIRA_CHAMPS = ["summary", "status", "priority", "issuetype", "assignee", "duedate", "created", "updated", "labels", "project"];
 const LIRE = {
   trello: {
     outil: "TRELLO_GET_MEMBERS_CARDS_BY_ID_MEMBER", version: "20261211_00", coupe: "trello_cartes",
     args: { idMember: "me", filter: "open", limit: "25", fields: "idShort,name,closed,due,dueComplete,start,dateLastActivity,labels" },
   },
-  jira: { outil: "JIRA_SEARCH_FOR_ISSUES_USING_JQL_GET", version: "20261207_00", coupe: "jira_tickets", args: { jql: "updated >= -30d ORDER BY updated DESC", max_results: 25 } },
+  jira: { outil: "JIRA_SEARCH_FOR_ISSUES_USING_JQL_GET", version: "20261207_00", coupe: "jira_tickets", args: { jql: "updated >= -30d ORDER BY updated DESC", max_results: 25, fields: JIRA_CHAMPS }, constantes: { jql: "updated >= -30d ORDER BY updated DESC", max_results: 25, ...Object.fromEntries(JIRA_CHAMPS.map((c, i) => [`fields.${i}`, c])) } },
   microsoft_planner: { outil: "MICROSOFT_PLANNER_LIST_MY_ASSIGNED_TASKS", version: "00000000_00", coupe: "planner_taches", args: { page_size: 25 } },
 } as const;
 type L = keyof typeof LIRE;
@@ -137,7 +139,8 @@ describe("la table du lot A1 : relue au chargement", () => {
     expect(Object.keys(tickets.applications)).toEqual(["linear", ...LECTEURS]);
     for (const a of LECTEURS) {
       const { outil, version, coupe, args } = LIRE[a];
-      expect(tickets.applications[a], a).toEqual({ outil, version, champs: {}, constantes: args, coupe });
+      const constantes = "constantes" in LIRE[a] ? (LIRE[a] as { constantes: unknown }).constantes : args;
+      expect(tickets.applications[a], a).toEqual({ outil, version, champs: {}, constantes, coupe });
     }
     // Asana, ClickUp et monday ne lisent pas les tickets ; OneNote n'a aucun geste. Confluence et Coda ont les leurs
     // (test/workflows-a1-documents.test.ts).

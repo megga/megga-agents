@@ -442,7 +442,7 @@
           "outil": "JIRA_SEARCH_FOR_ISSUES_USING_JQL_GET",
           "version": "20261207_00",
           "champs": {},
-          "constantes": { "jql": "updated >= -30d ORDER BY updated DESC", "max_results": 25 },
+          "constantes": { "jql": "updated >= -30d ORDER BY updated DESC", "max_results": 25, "fields.0": "summary", "fields.1": "status", "fields.2": "priority", "fields.3": "issuetype", "fields.4": "assignee", "fields.5": "duedate", "fields.6": "created", "fields.7": "updated", "fields.8": "labels", "fields.9": "project" },
           "coupe": "jira_tickets"
         },
         "microsoft_planner": {

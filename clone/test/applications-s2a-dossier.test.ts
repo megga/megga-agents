@@ -147,6 +147,12 @@ describe("un fichier faux fait échouer le chargement", () => {
     const q = copie("pipedrive");
     q.requis = { create_deal: ["title"] };
     refuse(() => ecrituresValides(sans("pipedrive", q)), "pipedrive.json, requis, create_deal : outil sans écriture contrôlée");
+    // Lot A1 : une lecture à clé coupée par son fichier garde ses requis pour le lancement ; sans coupe à clé, ils sont
+    // refusés ici.
+    expect(() => ecrituresValides(APPLICATIONS)).not.toThrow();
+    const d = copie("coda");
+    delete d.coupes.coda_page.cle;
+    refuse(() => ecrituresValides(sans("coda", d)), "coda.json, requis, get_page_content : outil sans écriture contrôlée");
     const w = copie("wordpress");
     w.poses.create_blog_post.status = "publish";
     refuse(() => ecrituresValides(sans("wordpress", w)), "wordpress.json, poses, create_blog_post.status : valeur hors de sa forme");

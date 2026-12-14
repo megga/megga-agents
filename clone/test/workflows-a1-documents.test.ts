@@ -130,6 +130,9 @@ describe("la table du lot A1, les documents", () => {
     expect(requisDe("coda", "get_page_content")).toEqual(["docId"]);
     expect(requisDe("coda", "create_page")).toEqual(["docId", "name"]);
     expect(requisDe("confluence", "CONFLUENCE_GET_PAGE_BY_ID")).toEqual([]);
+    // Les requis d'une lecture à clé ne se relisent pas au chargement : chacun doit être un champ qu'un geste envoie à l'outil.
+    for (const [g, x] of [["lire_page", lire.applications.coda], ["creer_page", creer.applications.coda]] as const)
+      for (const c of requisDe("coda", x.outil)) expect(Object.values(x.champs), `${g}.${c}`).toContain(c);
   });
 
   it("Coda est la seizième application à clé, de la famille « a », jointe à coda.io seul ; les deux fichiers ferment la liste", () => {
@@ -182,6 +185,9 @@ describe("les formes des identifiants tapés", () => {
     expect(FORMES.page_coda(PAGE_CODA)).toBe(true);
     for (const v of ["https://coda.io/d/_dAbCDeFGH", "AbCD eFGH", "", 3, null]) expect(FORMES.doc_coda(v), String(v)).toBe(false);
     for (const v of ["IjkLmnO", "Ma page", "canvas-", "canvas-a/b", 3]) expect(FORMES.page_coda(v), String(v)).toBe(false);
+    // Les mêmes bornes qu'au lancement (coda.json, identifiants) : 4 à 32 signes, « canvas- » puis 1 à 32.
+    for (const v of ["AbC", "A".repeat(33)]) expect(FORMES.doc_coda(v), v).toBe(false);
+    expect(FORMES.page_coda(`canvas-${"a".repeat(33)}`)).toBe(false);
   });
 });
 
