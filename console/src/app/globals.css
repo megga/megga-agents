@@ -942,6 +942,30 @@
 @media (prefers-reduced-motion: reduce) {
   :root.logiciel-actif :is([data-slot="dialog-overlay"], [data-slot="dialog-content"]) { animation: none; }
 }
+
+/* Les Réglages (la toile, Logiciel : .lg-voile et .lg-bento) : ils grandissent depuis le lien cliqué (--depart, posé par
+   depart-reglages.ts ; sans lien, d'un peu plus bas) et repartent en se resserrant vers lui. Un changement de section refait la
+   fenêtre (data-reprise) : elle reste en place, sans rejouer son entrée. */
+:root.logiciel-actif [data-reglages-voile][data-open] { animation: lg-flou 0.45s ease both; }
+:root.logiciel-actif [data-reglages-voile][data-closed] { animation: lg-flou-sort 0.4s ease both; pointer-events: none; }
+:root.logiciel-actif [data-reglages][data-open] { animation: lg-bento 0.62s cubic-bezier(0.22, 1, 0.36, 1) both; }
+:root.logiciel-actif [data-reglages][data-closed] { animation: lg-bento-sort 0.4s cubic-bezier(0.5, 0, 0.75, 0.2) both; }
+:root.logiciel-actif :is([data-reglages-voile], [data-reglages])[data-open][data-reprise] { animation: none; }
+@keyframes lg-flou { from { background: rgba(8, 9, 11, 0); } to { background: var(--c-voile); } }
+@keyframes lg-flou-sort { from { background: var(--c-voile); } to { background: rgba(8, 9, 11, 0); } }
+@keyframes lg-bento {
+  from { opacity: 0; transform: var(--depart, translateY(18px)) scale(0.35); }
+  60% { opacity: 1; }
+  to { opacity: 1; transform: none; }
+}
+@keyframes lg-bento-sort {
+  from { opacity: 1; transform: none; }
+  45% { opacity: 1; }
+  to { opacity: 0; transform: var(--depart, translateY(18px)) scale(0.35); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root.logiciel-actif :is([data-reglages-voile], [data-reglages]):is([data-open], [data-closed]) { animation: none; }
+}
 @theme inline {
   --color-c-fond: var(--c-fond);
   --color-c-barre: var(--c-barre);

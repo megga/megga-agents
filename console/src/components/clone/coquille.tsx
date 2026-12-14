@@ -12,6 +12,7 @@ import { FournirAgents, useAgents, VisageAgent } from "./agents";
 import { enteteCompte, retenirCompteOnglet } from "./compte-onglet";
 import { FicheAgent } from "./fiche-agent";
 import { CompterFournisseur, NombreFournisseur } from "./pastille-conv";
+import { useEcouterDepartReglages } from "./depart-reglages";
 import { AvisHorsLigne, SessionExpiree } from "./etats";
 import { IconeClone, type NomIconeClone } from "./icones";
 import { FournirProfil, VisageClone } from "./mascotte";
@@ -182,6 +183,8 @@ export function Coquille({
   useEffect(() => retenirCompteOnglet(utilisateur), [utilisateur]);
   // Le thème choisi sur cet appareil avant que le compte le garde passe au compte, une fois (les e-mails le suivent).
   useEffect(() => void reprendreThemeAuCompte(utilisateur), [utilisateur]);
+  // Les Réglages grandissent depuis le lien cliqué (depart-reglages.ts).
+  useEcouterDepartReglages();
   // Les Réglages ouverts par leur adresse sont l'écran lui-même ; ouverts par-dessus un écran, ils sont dans leur case.
   const reglagesEnPage = useSelectedLayoutSegment() === "reglages";
   const router = useRouter();
