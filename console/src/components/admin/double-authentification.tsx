@@ -26,7 +26,7 @@ const CONSOLE = {
   titre: titreBloc,
   etiquette,
   champ,
-  bouton: "rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:opacity-60",
+  bouton: "rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:bg-eteint-fond disabled:text-eteint-texte",
   bouton2: "rounded-full px-4 py-2 text-[14px] font-semibold text-ink hover:bg-hover",
   codes: "trait m-0 grid max-w-[360px] list-none grid-cols-2 gap-x-4 gap-y-1.5 rounded-2xl p-4 font-mono text-[14px] text-ink select-all",
 };

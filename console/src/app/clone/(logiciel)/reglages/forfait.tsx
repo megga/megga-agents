@@ -118,7 +118,7 @@ function CaseToutDeSuite({ coche, basculer }: { coche: boolean; basculer: () => 
 }
 
 /** Le geste principal d'une fenêtre qui attend un accord : dit éteint, il ne part pas. */
-const PRINCIPAL = `${BOUTON} aria-disabled:cursor-default aria-disabled:opacity-45`;
+const PRINCIPAL = `${BOUTON} aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte`;
 
 /** Une ligne de l'abonnement : son nom, où il en est, et son geste (plein pour payer, la flèche quand il ouvre Stripe). */
 type GesteLigne = { libelle: string; plein?: boolean; externe?: boolean; agir: () => void };
@@ -596,7 +596,7 @@ export function EcranForfait({ initial, facteurs, acheterDAbord = false, parrain
                     tabIndex={choisi ? 0 : -1}
                     aria-disabled={achat.fige && !choisi}
                     onClick={() => choisirPaquet(achat, k)}
-                    className={`flex min-h-[52px] w-full items-center gap-3 rounded-[14px] bg-c-champ px-4 text-left text-[15px] leading-5 text-c-texte transition-colors duration-200 hover:bg-c-champ-survol focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-c-texte motion-reduce:transition-none ${choisi ? "font-semibold" : ""}`}
+                    className={`flex min-h-[52px] w-full items-center gap-3 rounded-[14px] bg-c-champ px-4 text-left text-[15px] leading-5 text-c-texte transition-colors duration-200 hover:bg-c-champ-survol focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-texte motion-reduce:transition-none ${choisi ? "font-semibold" : ""}`}
                   >
                     <span className="min-w-0 flex-1">{F.paquet(nombre(n))}</span>
                     <b className={`tabular-nums ${choisi ? "font-semibold" : "font-medium"}`}>{prix(prixDuPaquet(n, prixCredit), p.devise)}</b>
