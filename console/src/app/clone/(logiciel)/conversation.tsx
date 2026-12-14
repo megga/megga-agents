@@ -476,7 +476,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
                     <button
                       type="button"
                       disabled={!charge || attend || synchro}
-                      className="text-c-texte hover:underline disabled:opacity-40 disabled:hover:no-underline"
+                      className="text-c-texte hover:underline disabled:text-eteint-texte disabled:hover:no-underline"
                       onClick={() => {
                         const jointes = fichiers.current.get(String(m.id)) ?? [];
                         fichiers.current.delete(String(m.id));

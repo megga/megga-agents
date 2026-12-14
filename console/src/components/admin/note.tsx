@@ -51,7 +51,7 @@ export function NotesDossier({ children }: { children: React.ReactNode }) {
                   setNote(null);
                   defaire?.();
                 }}
-                className="ml-2 h-8 flex-none rounded-[40px] px-3 text-[13.5px] leading-none font-[600] text-sur-note hover:bg-[color-mix(in_srgb,var(--sur-note)_12%,var(--note))] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sur-note"
+                className="ml-2 h-8 flex-none rounded-[40px] px-3 text-[13.5px] leading-none font-[600] text-sur-note hover:bg-[color-mix(in_srgb,var(--sur-note)_12%,var(--note))] focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-sur-note"
               >
                 {TA.annuler}
               </button>

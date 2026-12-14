@@ -15,7 +15,7 @@ import { poster } from "./gestes";
 // Une application à connecter, proposée par le clone dans la conversation (sa carte, gardée avec sa réponse), comme sur la
 // maquette du logiciel (cx-carte, cx-fen) : son logo officiel, son nom, son état relu dans la liste des outils
 // (/api/clone/outils/liste). « Connecter » ouvre la fenêtre « Se connecter à … », qui grandit depuis le bouton et y repart ;
-// puis l'écran de l'éditeur ou de Composio, et le retour sur cette carte.
+// puis l'écran de l'éditeur ou du catalogue de connexions, et le retour sur cette carte.
 
 /** La tuile d'une application : son logo officiel, ou son initiale quand il n'y en a pas (jamais une icône à la place). */
 export function Tuile({ carte, grande = false }: { carte: CarteConnexion; grande?: boolean }) {
@@ -99,7 +99,7 @@ export function CarteApp({
   async function continuer() {
     setAttente(true);
     const r = await poster("/api/clone/outils/geste", { geste: "brancher", id: carte.service, depuis: "conversation" });
-    // L'écran de l'éditeur (ou de Composio) : la fenêtre reste en attente jusqu'au départ.
+    // L'écran de l'éditeur (ou du catalogue de connexions) : la fenêtre reste en attente jusqu'au départ.
     if (r.ok && typeof r.corps.url === "string") return window.location.assign(r.corps.url);
     setAttente(false);
     setOuvert(false);

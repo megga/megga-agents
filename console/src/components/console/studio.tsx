@@ -76,7 +76,7 @@ export function Studio({ ouvert, onFermer, onCree, onErreur }: {
           <button type="button" onClick={onFermer} aria-label={T.fermer} className="grid size-10 place-items-center rounded-full bg-side text-[20px] leading-none text-muted-ink hover:text-ink">
             ×
           </button>
-          <button type="button" onClick={creer} disabled={envoi} className="ml-auto rounded-full bg-marque px-[22px] py-2.5 text-[14.5px] font-bold text-on-marque disabled:opacity-60">
+          <button type="button" onClick={creer} disabled={envoi} className="ml-auto rounded-full bg-marque px-[22px] py-2.5 text-[14.5px] font-bold text-on-marque disabled:bg-eteint-fond disabled:text-eteint-texte">
             {T.creer}
           </button>
         </div>

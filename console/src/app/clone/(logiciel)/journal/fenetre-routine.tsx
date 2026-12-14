@@ -340,7 +340,7 @@ export function FenetreRoutine({
         <button type="button" className={`${BOUTON2_FEN} max-[700px]:flex-1`} disabled={occupe} onClick={fermer}>
           {TC.annuler}
         </button>
-        <button type="button" aria-disabled={!ok || occupe} onClick={() => void valider()} className={`${BOUTON} aria-disabled:cursor-default aria-disabled:opacity-50 max-[700px]:flex-1`}>
+        <button type="button" aria-disabled={!ok || occupe} onClick={() => void valider()} className={`${BOUTON} aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte max-[700px]:flex-1`}>
           {routine ? TC.enregistrer : TC.prevu.creer}
         </button>
       </ActionsFenetre>

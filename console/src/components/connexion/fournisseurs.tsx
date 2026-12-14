@@ -47,7 +47,7 @@ const TEXTE: Record<Fournisseur, string> = { google: T.avecGoogle, microsoft: T.
  * au clavier, le contour clair de la toile (2 px, à 2 px).
  */
 export const BOUTON_FOURNISSEUR =
-  "flex h-9 w-full cursor-pointer items-center justify-center gap-2.5 rounded-full border-0 bg-[#FFFFFF] px-3 text-[14px] leading-[17.5px] font-medium whitespace-nowrap text-[#1F1F1F] enabled:hover:bg-[#F2F2F2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink disabled:cursor-default disabled:opacity-60";
+  "flex h-9 w-full cursor-pointer items-center justify-center gap-2.5 rounded-full border-0 bg-[#FFFFFF] px-3 text-[14px] leading-[17.5px] font-medium whitespace-nowrap text-[#1F1F1F] enabled:hover:bg-[#F2F2F2] focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink disabled:cursor-default disabled:bg-eteint-fond disabled:text-eteint-texte";
 
 /**
  * Les boutons des fournisseurs allumés. Un départ à la fois : les boutons restent pris le temps que la page parte. `retour` :

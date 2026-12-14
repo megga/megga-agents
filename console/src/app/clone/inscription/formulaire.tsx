@@ -44,7 +44,7 @@ function Case({ id, coche, onChange, occupe = false, children }: { id: string; c
   return (
     <label htmlFor={id} className="flex cursor-pointer items-center gap-2.5 text-[14px] leading-5 text-ink">
       <input id={id} type="checkbox" checked={coche} disabled={occupe} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
-      <span className="grid size-[18px] flex-none place-items-center rounded-[6px] bg-champ peer-checked:bg-bleu peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink [&>svg]:hidden peer-checked:[&>svg]:block">
+      <span className="grid size-[18px] flex-none place-items-center rounded-[6px] bg-champ peer-checked:bg-bleu peer-focus-visible:outline-1 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink [&>svg]:hidden peer-checked:[&>svg]:block">
         <CheckIcon className="size-[11px] text-white" strokeWidth={3} aria-hidden />
       </span>
       <span>{children}</span>

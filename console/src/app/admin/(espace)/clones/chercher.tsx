@@ -48,7 +48,7 @@ export function ChercherTitulaire({ initial }: { initial: string }) {
           spellCheck={false}
           className={champ + " max-w-[360px]"}
         />
-        <button type="submit" disabled={envoi || !q.trim()} className="rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:opacity-60">
+        <button type="submit" disabled={envoi || !q.trim()} className="rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:bg-eteint-fond disabled:text-eteint-texte">
           {TCA.chercherBouton}
         </button>
       </form>
