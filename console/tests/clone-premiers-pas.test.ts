@@ -377,8 +377,9 @@ describe("la porte du clone (contrat du 30.11.2026)", () => {
 
   it("ne reçoit jamais l'exemple de la toile, même retouché, et reçoit le message du titulaire", () => {
     const EX = TC.premiersPas.exempleEcriture;
-    // Le dernier exemple décrit est celui qui s'affiche, mot pour mot.
+    // Le dernier exemple décrit est celui qui s'affiche, mot pour mot ; chacun a des paires de mots à chercher.
     expect(motsDe(EX)).toEqual([...EXEMPLES_TOILE.at(-1)!]);
+    for (const e of EXEMPLES_TOILE) expect(e.length).toBeGreaterThan(5);
     expect(estExempleDefaut(EX)).toBe(true);
     // L'exemple d'aujourd'hui reste reconnu, même quand il sera remplacé (la liste ne fait que grandir).
     expect(estExempleDefaut("Bonjour Julie,\nAvec plaisir ! Je vous envoie le devis d'ici demain. Fin juin, c'est jouable.\nBelle journée,\nCamille")).toBe(true);
@@ -395,6 +396,7 @@ describe("la porte du clone (contrat du 30.11.2026)", () => {
       EX.replace("jouable", "jouabel"),
       `${EX}\n\nBonjour Paul, merci pour votre retour.`,
       EX.toUpperCase(),
+      EX.replace(/'/g, "\u02BC"),
       // Les deux phrases touchées : prénoms, jour et mois changés ; le devis devenu facture ; deux fautes.
       "Bonjour Marc,\nAvec plaisir ! Je vous envoie le devis d'ici lundi. Fin juillet, c'est jouable.\nBelle journée,\nLou",
       "Bonjour Julie,\nAvec plaisir ! Je vous envoie la facture d'ici demain. Fin juin c'est jouable.\nBelle journée,\nCamille",
@@ -403,7 +405,6 @@ describe("la porte du clone (contrat du 30.11.2026)", () => {
       expect(estExempleDefaut(t), JSON.stringify(t)).toBe(true);
       expect(pourLaPorte({ ...r, exemple: t }).ecriture?.exemple, JSON.stringify(t)).toBeUndefined();
     }
-    // Un vrai message du titulaire part, même s'il parle d'un devis.
     // Un vrai message du titulaire part, même poli, même long, même avec une phrase de l'exemple.
     const long = `${"Voici le point sur le chantier de la semaine, pièce par pièce, avec les retards et les commandes. ".repeat(30)}Avec plaisir pour demain. Belle journée, Thomas`;
     for (const t of [

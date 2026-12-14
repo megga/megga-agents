@@ -88,6 +88,8 @@ export const motsDe = (t: string) =>
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()
+    // L'apostrophe lettre (U+02BC) compte pour une lettre : coupée à la main, comme les autres apostrophes.
+    .replace(/ʼ/g, " ")
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
 const paires = (mots: readonly string[]) => new Set(mots.slice(1).map((m, i) => `${mots[i]} ${m}`));
@@ -96,7 +98,7 @@ export const estExempleDefaut = (t: string) => {
   const dans = paires(motsDe(t));
   return EXEMPLES_TOILE.some((e) => {
     const p = [...paires(e)];
-    return p.filter((x) => dans.has(x)).length * 2 >= p.length;
+    return p.length > 0 && p.filter((x) => dans.has(x)).length * 2 >= p.length;
   });
 };
 
