@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "application": "freeagent",
+  "coupes": {
+    "freeagent_factures": {
+      "outil": "FREEAGENT_LIST_INVOICES",
+      "chemins": [
+        "invoices[].reference", "invoices[].status", "invoices[].long_status", "invoices[].contact_name", "invoices[].dated_on", "invoices[].due_on",
+        "invoices[].currency", "invoices[].total_value", "invoices[].due_value", "invoices[].paid_value"
+      ],
+      "plafond": 20,
+      "exiges": ["invoices"]
+    }
+  }
+}

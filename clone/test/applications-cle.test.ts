@@ -2963,7 +2963,8 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
       expect((await appel("/applications/cle", jeton, { application: c.id, cle: c.cle })).statut).toBe(201);
     // A1 : Coda, parcourue aussi.
     expect((await appel("/applications/cle", jeton, { application: "coda", cle: { secret_text: "cle-essai-coda-1" } })).statut).toBe(201);
-    expect(Object.keys(ECRITURES_CONTROLEES)).toEqual(["brevo", "mailerlite", "close", "folk", "wordpress", "pandadoc", "pipedrive", "hubspot", "coda"]);
+    // A2 : Salesforce, Zoho CRM, Attio, Capsule et Dynamics 365 passent, comme HubSpot, par le fournisseur de connexions.
+    expect(Object.keys(ECRITURES_CONTROLEES)).toEqual(["brevo", "mailerlite", "close", "folk", "wordpress", "pandadoc", "pipedrive", "hubspot", "coda", "salesforce", "zoho", "attio", "capsule_crm", "dynamics365"]);
     const n2 = (["brevo", "mailerlite", "close", "folk", "coda"] as const).map((a) => [a, worker(), `k-${a}`] as const);
     for (const [app, w, serveur] of [["pandadoc", worker(), "k-pandadoc"], ["wordpress", workerB(), "k-wordpress"], ["pipedrive", worker(), "k-pipedrive"], ...n2] as const) {
       const offerts = (await w.outils({ application: app })).outils;

@@ -161,9 +161,13 @@ describe("la table et les workflows de W5 : relus au chargement", () => {
         expect(c.identite, n).toBeUndefined();
       }
     }
+    // Depuis le lot A2, les factures ouvertes prennent l'organisation, facultative, que seul Zoho Invoice lit
+    // (test/workflows-a2.test.ts).
     for (const n of noms.filter((x) => x !== "analytique__rapport_semaine")) {
-      expect(Object.keys(g.get(n)!.entree.properties), n).toEqual([]);
-      for (const c of Object.values(g.get(n)!.applications)) expect(c.champs, n).toEqual({});
+      const zoho = n === "facturation_paiement__factures_ouvertes";
+      expect(Object.keys(g.get(n)!.entree.properties), n).toEqual(zoho ? ["organisation"] : []);
+      expect(g.get(n)!.entree.required, n).toBeUndefined();
+      for (const [a, c] of Object.entries(g.get(n)!.applications)) expect(c.champs, `${n} ${a}`).toEqual(zoho && a === "zoho_invoice" ? { organisation: "organization_id" } : {});
     }
     // L'ancienne règle (« une application à clé ») laissait passer Stripe sans version ; la nouvelle, non.
     expect(applicationCle("stripe")).toBeDefined();

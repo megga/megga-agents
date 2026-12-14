@@ -140,7 +140,8 @@ describe("la table du lot A1, les documents", () => {
     expect(coda).toMatchObject({ id: "coda", nom: "Coda", famille: "a", genreCle: "SECRET_TEXT", hotes: ["coda.io"], actionsAjoutees: ["create_page", "get_page_content"] });
     expect(APPLICATIONS_CLE.map((a) => a.id).at(-1)).toBe("coda");
     expect(APPLICATIONS_CLE.length).toBe(16);
-    expect(FICHIERS_APPLICATIONS.slice(-2).map(([n]) => n)).toEqual(["confluence", "coda"]);
+    // Les huit du lot A2 les suivent (test/workflows-a2.test.ts).
+    expect(FICHIERS_APPLICATIONS.slice(-10, -8).map(([n]) => n)).toEqual(["confluence", "coda"]);
     // Confluence n'est pas une application à clé ; ses outils épinglés sont à la version de la table.
     expect(applicationCle("confluence")).toBeUndefined();
     expect(outilsDe("confluence").outils.map((o) => o.slug)).toEqual(["CONFLUENCE_GET_PAGE_BY_ID"]);

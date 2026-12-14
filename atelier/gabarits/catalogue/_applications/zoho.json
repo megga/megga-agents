@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "application": "zoho",
+  "coupes": {
+    "zoho_contacts": {
+      "outil": "ZOHO_SEARCH_CONTACTS",
+      "chemins": ["info.count", "info.more_records", "data[].Full_Name", "data[].First_Name", "data[].Last_Name", "data[].Email", "data[].Title", "data[].Department", "data[].Account_Name.name", "data[].Created_Time", "data[].Modified_Time"],
+      "plafond": 5,
+      "exiges": ["data"]
+    },
+    "zoho_affaires": {
+      "outil": "ZOHO_LIST_DEALS",
+      "chemins": ["info.count", "info.more_records", "data[].Deal_Name", "data[].Stage", "data[].Amount", "data[].Closing_Date", "data[].Probability", "data[].Account_Name.name", "data[].Modified_Time"],
+      "plafond": 20,
+      "exiges": ["data"]
+    }
+  },
+  "ecritures_controlees": {
+    "ZOHO_CREATE_CONTACT": { "first_name": "ligne", "last_name": "ligne" }
+  },
+  "lus_controles": { "ZOHO_CREATE_CONTACT": ["first_name", "last_name"] },
+  "requis": { "ZOHO_CREATE_CONTACT": ["last_name"] },
+  "sens": {
+    "first_name": "The first name.",
+    "last_name": "The last name."
+  }
+}

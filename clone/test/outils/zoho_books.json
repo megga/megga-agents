@@ -1,0 +1,41 @@
+{
+  "application": "zoho_books",
+  "version": "20261211_00",
+  "outils": [
+    {
+      "slug": "ZOHO_BOOKS_LIST_INVOICES",
+      "name": "List Invoices",
+      "description": "Tool to retrieve a paginated list of invoices with filters and search. Use when you need to fetch and filter invoices before processing.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "per_page": {
+            "type": "integer"
+          },
+          "sort_order": {
+            "type": "string"
+          },
+          "sort_column": {
+            "type": "string"
+          },
+          "organization_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "organization_id"
+        ]
+      },
+      "tags": [
+        "readOnlyHint",
+        "idempotentHint",
+        "openWorldHint",
+        "important",
+        "Invoices"
+      ]
+    }
+  ]
+}
