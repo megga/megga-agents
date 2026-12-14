@@ -27,7 +27,9 @@ export function ChampMotDePasse({ className = "", oeilEteint = false, ...props }
 }) {
   const [visible, setVisible] = useState(false);
   const champ = useRef<HTMLInputElement>(null);
-  // L'œil éteint (un envoi en cours) cache le mot de passe, quoi qu'on ait choisi avant.
+  // L'œil éteint (un envoi en cours) cache le mot de passe et oublie le choix d'avant : après l'envoi, par le formulaire comme
+  // par la clé d'accès, le champ reste masqué. L'état se remet pendant le rendu (sans effet), `affiche` couvre ce rendu-là.
+  if (oeilEteint && visible) setVisible(false);
   const affiche = visible && !oeilEteint;
   // À l'envoi, et quand la page part (un lien, un fournisseur), le champ redevient un mot de passe : il ne reste pas lisible
   // à l'écran, ni au retour arrière depuis le cache du navigateur. Pendant un envoi qui ne passe pas par le formulaire (la clé
