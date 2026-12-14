@@ -17,7 +17,9 @@ permissions:
 
 jobs:
   # Chaque paquet npm du dépôt qui a son verrou. Les outils aussi (wrangler déploie) : une faille haute ou critique
-  # arrête tout. La liste suit les verrous suivis par git : un paquet ajouté sans sa ligne ici fait échouer la première étape.
+  # arrête tout, sauf un avis sous exception datée (.github/securite/exceptions-audit.json) ; une exception échue ou
+  # devenue inutile arrête tout aussi (.github/securite/audit-npm.mjs).
+  # La liste suit les verrous suivis par git : un paquet ajouté sans sa ligne ici fait échouer la première étape.
   dependances-npm:
     name: dépendances npm (${{ matrix.paquet }})
     runs-on: ubuntu-latest
@@ -40,8 +42,23 @@ jobs:
         run: |
           test "$(git ls-files 'package-lock.json' '*/package-lock.json' | wc -l)" -eq "$PAQUETS" \
             || { echo "::error::Un package-lock.json du dépôt manque à la liste de dependances-npm (.github/workflows/securite.yml), ou y est en trop."; git ls-files 'package-lock.json' '*/package-lock.json'; exit 1; }
-      - run: npm audit --audit-level=high
-        working-directory: ${{ matrix.paquet }}
+      - run: node .github/securite/audit-npm.mjs "$PAQUET"
+        env:
+          PAQUET: ${{ matrix.paquet }}
+
+  # Les essais du filtre : un avis hors liste, une exception échue, une exception inutile, et la liste du dépôt bien écrite.
+  filtre-audit:
+    name: filtre de l'audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: node --test .github/securite/
 
   # Les dépendances Python, installées comme dans tests.yml (pyproject.toml, sans verrou) : l'audit porte sur les versions
   # que cette installation résout aujourd'hui, celles des essais et de l'image. pip-audit n'a pas de seuil de gravité :

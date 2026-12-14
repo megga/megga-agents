@@ -1,0 +1,60 @@
+{
+  "console": [
+    {
+      "avis": "GHSA-mrhx-c7xc-m3w5",
+      "paquet": "zod",
+      "raison": "zod 3.25.76 vient de @copilotkit/runtime, @copilotkit/core, @copilotkit/shared, @copilotkit/a2ui-renderer, @a2ui/web_core, @ag-ui/client et @ag-ui/proto (qui demandent zod 3) ; le correctif n'existe qu'en 4.6.6, une version majeure ; zod 3 est dans les lots du serveur, derrière des routes qui exigent une session ; atteinte du code vulnérable non vérifiée.",
+      "pose": "2026-12-14",
+      "echeance": "2027-01-14"
+    },
+    {
+      "avis": "GHSA-vrm6-8vpv-qv8q",
+      "paquet": "undici",
+      "raison": "undici 5.29.0 vient de @ai-sdk/provider-utils 3.0.46 (qui demande ^5.29.0), sous @copilotkit/runtime ; le correctif est en 6.x, une version majeure ; undici n'est ni dans les lots du serveur ni dans la sortie autonome de la console construite.",
+      "pose": "2026-12-14",
+      "echeance": "2027-01-14"
+    },
+    {
+      "avis": "GHSA-v9p9-hfj2-hcw8",
+      "paquet": "undici",
+      "raison": "undici 5.29.0 vient de @ai-sdk/provider-utils 3.0.46 (qui demande ^5.29.0), sous @copilotkit/runtime ; le correctif est en 6.x, une version majeure ; undici n'est ni dans les lots du serveur ni dans la sortie autonome de la console construite.",
+      "pose": "2026-12-14",
+      "echeance": "2027-01-14"
+    },
+    {
+      "avis": "GHSA-2m5v-pch6-74hx",
+      "paquet": "undici",
+      "raison": "undici 5.29.0 vient de @ai-sdk/provider-utils 3.0.46 (qui demande ^5.29.0), sous @copilotkit/runtime ; le correctif est en 6.x, une version majeure ; undici n'est ni dans les lots du serveur ni dans la sortie autonome de la console construite.",
+      "pose": "2026-12-14",
+      "echeance": "2027-01-14"
+    },
+    {
+      "avis": "GHSA-qrxm-fqhp-jwvm",
+      "paquet": "undici",
+      "raison": "undici 5.29.0 vient de @ai-sdk/provider-utils 3.0.46 (qui demande ^5.29.0), sous @copilotkit/runtime ; le correctif est en 6.x, une version majeure ; undici n'est ni dans les lots du serveur ni dans la sortie autonome de la console construite.",
+      "pose": "2026-12-14",
+      "echeance": "2027-01-14"
+    },
+    {
+      "avis": "GHSA-vxpw-j846-p89q",
+      "paquet": "undici",
+      "raison": "undici 5.29.0 vient de @ai-sdk/provider-utils 3.0.46 (qui demande ^5.29.0), sous @copilotkit/runtime ; le correctif est en 6.x, une version majeure ; undici n'est ni dans les lots du serveur ni dans la sortie autonome de la console construite.",
+      "pose": "2026-12-14",
+      "echeance": "2027-01-14"
+    },
+    {
+      "avis": "GHSA-x8mw-p69m-v3mx",
+      "paquet": "@fastify/busboy",
+      "raison": "@fastify/busboy 2.1.1 vient de undici 5.29.0 (qui demande ^2.0.0), sous @ai-sdk/provider-utils 3.0.46 ; le correctif est en 3.2.1, une version majeure ; il n'est ni dans les lots du serveur ni dans la sortie autonome de la console construite.",
+      "pose": "2026-12-14",
+      "echeance": "2027-01-14"
+    },
+    {
+      "avis": "GHSA-x8rm-f576-gq67",
+      "paquet": "graphql-scalars",
+      "raison": "graphql-scalars 1.26.0 vient de @copilotkit/runtime et de type-graphql (qui demandent une 1.x) ; le correctif est en 2.0.1, une version majeure ; il n'est pas dans la console construite, et @copilotkit/runtime n'en importe que GraphQLJSON et GraphQLJSONObject, pas le scalaire PhoneNumber de l'avis.",
+      "pose": "2026-12-14",
+      "echeance": "2027-01-14"
+    }
+  ]
+}
