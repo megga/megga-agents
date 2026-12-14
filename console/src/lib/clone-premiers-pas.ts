@@ -140,7 +140,14 @@ export const LIMITES = { nom: 40, travail: 2000, autre: 500, exemple: 4000, outi
 export const PRENOM_CLONE = /^[\p{L}][\p{L}\p{M}' -]{0,39}$/u;
 export const prenomNormal = (t: string) => t.normalize("NFC").replace(/[’‘ʼ]/g, "'").trim();
 
-/** Les réponses de départ : rien de prérempli, chaque client est unique (Julien, 30.11.2026). */
+/**
+ * Les outils cochés d'avance à la question 4, ceux de la toile (O4-Outils, T4-Outils) : Julien a fait passer la toile avant
+ * sa décision du 30.11.2026 (« rien de prérempli »), issue #457 du 13.12.2026. Un choix gardé, même vide, n'est jamais rempli
+ * de nouveau.
+ */
+export const OUTILS_DEFAUT: readonly string[] = ["gmail", "googlecalendar", "notion", "stripe"];
+
+/** Les réponses de départ : Nilo à l'écran 1, les outils de la toile à l'écran 4, Courts et Selon la personne à l'écran 5, les limites sûres à l'écran 6. */
 export function vides(): Reponses {
   return {
     etape: "1",
@@ -149,7 +156,7 @@ export function vides(): Reponses {
     travail: "",
     corvees: [],
     corveeAutre: "",
-    outils: [],
+    outils: [...OUTILS_DEFAUT],
     longueur: "courts",
     adresse: "selon",
     exemple: "",

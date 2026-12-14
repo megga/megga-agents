@@ -104,8 +104,9 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   await reprise.getByRole("button", { name: "Retour" }).click();
   await expect(reprise.getByRole("button", { name: "Relancer les factures" })).toHaveAttribute("aria-pressed", "true");
   await reprise.getByRole("button", { name: "Continuer" }).click();
+  // Gmail, coché d'avance comme la toile, l'est encore à la reprise.
   await reprise.getByLabel("Chercher une intégration").fill("gmail");
-  await reprise.getByRole("button", { name: "Gmail", exact: true }).click();
+  await expect(reprise.getByRole("button", { name: "Gmail", exact: true })).toHaveAttribute("aria-pressed", "true");
   await reprise.getByRole("button", { name: "Continuer" }).click();
   await reprise.getByRole("button", { name: "Continuer" }).click();
   await reprise.getByLabel("Autre règle").fill("Jamais après 20 heures");
