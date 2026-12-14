@@ -55,6 +55,24 @@ export function useCible(ecran: string, recevoir: (id: string) => void): void {
   }, [ecran]);
 }
 
+/** Une couleur calculée sans rien à l'écran : « transparent », ou une transparence nulle (rgba(…, 0), color(… / 0)). */
+function vide(c: string): boolean {
+  const v = c.trim().replace(/\s+/g, " ");
+  return v === "" || v === "transparent" || /^rgba\((?:[^,]+,){3} ?0(\.0+)?\)$/.test(v) || /\/ ?0(\.0+)?\)$/.test(v);
+}
+
+/**
+ * Le fond plein qu'on voit sous l'élément : le sien, ou celui du premier parent qui en a un ; à défaut, le fond du logiciel
+ * (`--c-fond`).
+ */
+function fondPlein(el: HTMLElement): string {
+  for (let n: HTMLElement | null = el; n; n = n.parentElement) {
+    const c = getComputedStyle(n).backgroundColor;
+    if (c && !vide(c)) return c;
+  }
+  return getComputedStyle(el).getPropertyValue("--c-fond").trim() || "#F7FAFE";
+}
+
 /**
  * Le résultat choisi ressort un instant à l'écran où il mène (la planche Recherche, `eclater`) : la ligne vient au milieu de la
  * vue, puis prend une teinte de l'accent qui s'efface. L'élément est cherché par `trouver` toutes les 60 ms, `essais` fois au
@@ -76,8 +94,7 @@ export function eclater(trouver: () => HTMLElement | null | undefined, attente =
     const calme = matchMedia("(prefers-reduced-motion: reduce)").matches;
     el.scrollIntoView({ block: "center", behavior: calme ? "auto" : "smooth" });
     t = setTimeout(() => {
-      const accent = getComputedStyle(document.documentElement).getPropertyValue("--c-accent").trim() || "#05379A";
-      const teinte = `color-mix(in srgb, ${accent} 18%, transparent)`;
+      const accent = getComputedStyle(el).getPropertyValue("--c-accent").trim() || getComputedStyle(document.documentElement).getPropertyValue("--c-accent").trim() || "#05379A";
       // Une bulle de la conversation (la planche, `.bulle, .msg-moi`) se soulève un instant dans un halo de l'accent : une
       // teinte de fond s'y verrait à peine, la bulle ayant déjà le sien. Sans mouvement, le halo seul.
       if (el.matches(".bulle, .msg-moi")) {
@@ -96,7 +113,10 @@ export function eclater(trouver: () => HTMLElement | null | undefined, attente =
         );
         return;
       }
-      const fond = getComputedStyle(el).backgroundColor || "transparent";
+      // Des couleurs pleines d'un bout à l'autre (règle n° 1 de Julien) : le fond de l'élément, ou celui du premier parent qui
+      // en a un quand le sien est vide, et l'accent mêlé à ce fond.
+      const fond = fondPlein(el);
+      const teinte = `color-mix(in srgb, ${accent} 18%, ${fond})`;
       anim = el.animate?.(
         [{ backgroundColor: fond }, { backgroundColor: teinte, offset: 0.18 }, { backgroundColor: teinte, offset: 0.6 }, { backgroundColor: fond }],
         { duration: 1800, easing: "ease-in-out" },

@@ -24,6 +24,13 @@ export const CHAMP =
 /** L'étiquette d'un champ. */
 export const ETIQUETTE = "text-[13px] leading-[18px] font-medium text-c-texte-2";
 
+/**
+ * La pastille d'une carte posée dans une bulle du clone (la toile, .cx-carte et .ro-carte) : pleine, son encre mêlée à la bulle
+ * pleine sous elle (`--c-bulle`, posée par MessageClone). `--c-pastille-pleine` reste lisible dans la carte, pour ses survols.
+ */
+export const PASTILLE =
+  "[--c-pastille-pleine:color-mix(in_srgb,var(--c-pastille)_var(--c-mix-pastille),var(--c-bulle,var(--c-fond)))] bg-[var(--c-pastille-pleine)]";
+
 /** Le fil de la conversation qui défile, et sa colonne. */
 export const FIL =
   "min-h-0 flex-1 overflow-y-auto px-6 pt-10 pb-4 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] @max-[700px]:px-4 @max-[700px]:pt-2 @max-[700px]:pb-3";
