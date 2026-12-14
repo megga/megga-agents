@@ -295,8 +295,9 @@ describe("la table de W7 : relue au chargement", () => {
     // PandaDoc (test/workflows-w11.test.ts), W12 la base et la table Airtable (test/workflows-w12.test.ts). S2b : chacune dans
     // le fichier de son application, dans l'ordre des fichiers (FICHIERS_APPLICATIONS) puis de leurs clés.
     expect(Object.keys(FORMES_FERMEES)).toEqual([
-      "proprietaires_github", "depots_github", "uuids", "bases_airtable", "tables_airtable", "litiges", "audiences_mailchimp", "documents_pandadoc", "destinataires_pandadoc",
-      "roles_pandadoc", "proprietes_search_console", "formulaires_typeform",
+      // N2 : la liste Brevo et le groupe MailerLite d'un brouillon de campagne.
+      "proprietaires_github", "depots_github", "uuids", "bases_airtable", "tables_airtable", "listes_brevo", "groupes_mailerlite", "litiges", "audiences_mailchimp",
+      "documents_pandadoc", "destinataires_pandadoc", "roles_pandadoc", "proprietes_search_console", "formulaires_typeform",
     ]);
   });
 
@@ -333,7 +334,9 @@ describe("la table de W7 : relue au chargement", () => {
   it("les textes libres de W6 (et de W8, pour Mailchimp ; de W11, pour WordPress et PandaDoc) restent les seuls : un titre ou un corps de document Google, refusé", () => {
     expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({
       title: ["linear", "notion", "wordpress"], description: ["linear"], markdown: ["notion"], uncategorized_text: ["stripe"],
-      settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"], message: ["pandadoc"], name: ["pandadoc"],
+      settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"], message: ["pandadoc"],
+      // N2 : le nom d'une campagne Brevo ou MailerLite, et le texte d'aperçu de Brevo.
+      name: ["brevo", "mailerlite", "pandadoc"], preview_text: ["brevo"],
     });
     const geste = (libre: string) => () =>
       lireGeste("documents_notes__essai", {

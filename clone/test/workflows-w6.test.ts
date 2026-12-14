@@ -157,13 +157,15 @@ describe("la table de W6 : relue au chargement", () => {
     // titre d'un article WordPress, le nom et le message d'un document à signer PandaDoc.
     expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({
       title: ["linear", "notion", "wordpress"], description: ["linear"], markdown: ["notion"], uncategorized_text: ["stripe"],
-      settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"], message: ["pandadoc"], name: ["pandadoc"],
+      settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"], message: ["pandadoc"],
+      // N2 : le nom d'une campagne Brevo ou MailerLite, et le texte d'aperçu de Brevo.
+      name: ["brevo", "mailerlite", "pandadoc"], preview_text: ["brevo"],
     });
     for (const c of Object.keys(TEXTE_LIBRE_PAR_APPLICATION)) expect(TEXTE_LIBRE_OUTIL, c).not.toContain(c);
     // Un geste qui écrit un titre et un corps : chaque champ libre accepté pour son application, refusé pour toute autre. Une
     // application des écritures contrôlées (W11, commun/ecritures.ts) est fermée : son texte libre va à un outil de la table,
     // jamais au bout d'un chemin.
-    const FERMEES: Record<string, string> = { wordpress: "create_blog_post", pandadoc: "send_document" };
+    const FERMEES: Record<string, string> = { wordpress: "create_blog_post", pandadoc: "send_document", brevo: "create_email_campaign", mailerlite: "create_campaign_draft" };
     // Le nom d'un document PandaDoc n'est un texte contrôlé que pour sa création.
     const outilDe = (app: string, libre: string) => (app === "pandadoc" && libre.endsWith("name") ? "create_document_from_template" : (FERMEES[app] ?? "OUTIL_ESSAI"));
     const geste = (app: string, libre: string) => () =>

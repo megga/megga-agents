@@ -145,6 +145,7 @@ export type DeclarationCle = Readonly<{
   actionsSansTexte?: Liste;
   actionsAuPlancher?: Liste;
   accord?: true;
+  listesOuvertes?: ParOutil<Liste>;
 }>;
 
 export type FichierApplication = Readonly<{
@@ -584,6 +585,7 @@ function lireCle(l: Lecteur, v: unknown): DeclarationCle {
   const s = "cle";
   const d = l.objet(v, s, [], ["rang", "nom", "famille", "genreCle", "champs", "sujet", "logo", "hotes"], [
     "lectureSeule", "hoteDe", "basic", "modeles", "relus", "descriptions", "actionsAjoutees", "actionsExclues", "champsExclus", "actionsSansTexte", "actionsAuPlancher", "accord",
+    "listesOuvertes",
   ]);
   const vrai = (k: string) => {
     if (d[k] !== undefined && d[k] !== true) l.refus(s, [k], "vrai attendu");
@@ -660,6 +662,7 @@ function lireCle(l: Lecteur, v: unknown): DeclarationCle {
     ...actions("actionsSansTexte", true),
     ...actions("actionsAuPlancher"),
     ...vrai("accord"),
+    ...parAction("listesOuvertes", (x, c) => l.liste(x, s, c, CHAMP)),
   }) as DeclarationCle;
 }
 

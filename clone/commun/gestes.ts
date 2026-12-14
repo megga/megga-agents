@@ -41,7 +41,7 @@
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { COUPES_REPONSE, type CoupeReponse, type CoupeReponseDef } from "./coupes";
 import { applicationCle, champsExclusDe } from "./applications";
-import { champsControles, champsFermes, cheminControle, DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ECRITURES_CONTROLEES, luControlePermis, ROLE_PANDADOC, valeurFermee } from "./ecritures";
+import { champsControles, champsFermes, cheminControle, cheminFermeListe, DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ECRITURES_CONTROLEES, luControlePermis, ROLE_PANDADOC, valeurFermee } from "./ecritures";
 import { definition } from "./specialistes";
 import { CLES_FACULTATIVES, CLES_REQUISES, FORMES_IDENTIFIANTS, formeDeLien, PROPRIETE_SEARCH_CONSOLE, TABLE_AIRTABLE } from "./identifiants";
 import { APPLICATIONS, ApplicationsInvalides, lieu, parApplication, parCle, type FichierApplication } from "./tables-applications";
@@ -1269,11 +1269,14 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
         if (g?.genre === "hors" || (g?.genre === "texte" && !libresOutil.includes(ch) && !lusVers.includes(ch))) refus(`${app} : champ contrôlé « ${ch} » hors d'un texte libre`);
       }
       // Un outil fermé (CHAMPS_FERMES) : un champ n'y est que contrôlé ou fermé, jamais au bout d'un chemin, et une constante
-      // fermée a sa forme. Le sas refuserait l'appel ; la table l'est avant.
+      // fermée a sa forme. Le sas refuserait l'appel ; la table l'est avant. Seule exception (lot N2) : le premier élément
+      // d'un champ fermé d'une liste (cheminFermeListe, « emails.0 »), par un champ du geste, jamais par une constante.
       const fermes = champsFermes(app, outil);
-      if (fermes)
-        for (const ch of [...Object.values(vers), ...Object.keys(constantes)])
-          if (!cheminControle(app, outil, ch) && !Object.hasOwn(fermes, ch)) refus(`${app} : champ « ${ch} » hors de la liste fermée`);
+      if (fermes) {
+        for (const ch of Object.values(vers))
+          if (!cheminControle(app, outil, ch) && !Object.hasOwn(fermes, ch) && !cheminFermeListe(app, outil, ch)) refus(`${app} : champ « ${ch} » hors de la liste fermée`);
+        for (const ch of Object.keys(constantes)) if (!cheminControle(app, outil, ch) && !Object.hasOwn(fermes, ch)) refus(`${app} : champ « ${ch} » hors de la liste fermée`);
+      }
       for (const [ch, v] of Object.entries(constantes)) {
         const g = cheminControle(app, outil, ch);
         if ((g?.genre === "forme" && !(v === null || v === "" || g.forme(v))) || (fermes && Object.hasOwn(fermes, ch) && !valeurFermee(app, outil, ch, v)))

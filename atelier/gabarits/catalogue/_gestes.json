@@ -22,17 +22,24 @@
       "genre": "engager",
       "entree": {
         "type": "object",
-        "properties": { "courriel": { "type": "string" }, "prenom": { "type": "string" }, "nom": { "type": "string" } },
+        "properties": {
+          "courriel": { "type": "string" },
+          "prenom": { "type": "string" },
+          "nom": { "type": "string" },
+          "nom_complet": { "type": "string" }
+        },
         "required": ["courriel"]
       },
-      "lus": ["prenom", "nom"],
+      "lus": ["prenom", "nom", "nom_complet"],
       "applications": {
         "hubspot": {
           "outil": "HUBSPOT_CREATE_CONTACT",
           "version": "20261116_01",
           "champs": { "courriel": "email", "prenom": "firstname", "nom": "lastname" }
         },
-        "pipedrive": { "outil": "create_person", "champs": { "courriel": "email", "prenom": "first_name", "nom": "last_name" } }
+        "pipedrive": { "outil": "create_person", "champs": { "courriel": "email", "prenom": "first_name", "nom": "last_name" } },
+        "close": { "outil": "create_contact_ai", "champs": { "courriel": "email", "nom_complet": "name" } },
+        "folk": { "outil": "create_person_ai", "champs": { "courriel": "emails.0", "prenom": "firstName", "nom": "lastName" } }
       }
     },
     "crm__creer_tache": {
@@ -409,7 +416,16 @@
       "genre": "engager",
       "entree": {
         "type": "object",
-        "properties": { "audience": { "type": "string" }, "sujet": { "type": "string" }, "description": { "type": "string" }, "titre": { "type": "string" } },
+        "properties": {
+          "audience": { "type": "string" },
+          "sujet": { "type": "string" },
+          "description": { "type": "string" },
+          "titre": { "type": "string" },
+          "expediteur": { "type": "string" },
+          "nom_expediteur": { "type": "string" },
+          "expediteur_id": { "type": "string" },
+          "modele": { "type": "string" }
+        },
         "required": ["audience", "sujet", "titre"]
       },
       "applications": {
@@ -420,6 +436,19 @@
           "libres": ["settings__subject__line", "settings__preview__text", "settings__title"],
           "constantes": { "type": "regular" },
           "audiences_mailchimp": ["recipients__list__id"]
+        },
+        "mailerlite": {
+          "outil": "create_campaign_draft",
+          "champs": { "audience": "group_ids.0", "sujet": "subject", "titre": "name", "expediteur": "from", "nom_expediteur": "from_name" },
+          "libres": ["subject", "name"],
+          "groupes_mailerlite": ["group_ids.0"]
+        },
+        "brevo": {
+          "outil": "create_email_campaign",
+          "champs": { "audience": "list_ids.0", "sujet": "subject", "description": "preview_text", "titre": "name", "expediteur_id": "sender_id", "modele": "template_id" },
+          "libres": ["subject", "preview_text", "name"],
+          "entiers": ["sender_id", "template_id"],
+          "listes_brevo": ["list_ids.0"]
         }
       }
     },

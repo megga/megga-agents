@@ -126,6 +126,22 @@ const ROLE: Forme = (v) => typeof v === "string" && ROLE_PANDADOC.test(v);
 const TELEPHONE: Forme = (v) => typeof v === "string" && /^(?=(?:\D*\d){3})\+?[0-9 ().\/-]{3,32}$/.test(v);
 /** L'ordre de signature d'un destinataire : un entier de 1 à 1 000. */
 const ORDRE: Forme = (v) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 1000;
+/**
+ * Les formes du lot N2 du plan 29 (décisions de Julien du 14.12.2026), relevées dans les paquets installés :
+ * - des adresses e-mail, une à vingt (folk, create_person_ai : « emails », 20 au plus, la première principale) ;
+ * - des identifiants écrits en chiffres, un à cent, chacun de 1 à 20 chiffres sans zéro en tête (MailerLite,
+ *   create_campaign_draft : « group_ids », que le paquet passe en texte, String().trim()) ;
+ * - le nom d'expéditeur montré aux destinataires : 1 à 100 lettres, chiffres, espaces ou « . _ ' ’ - & , », une lettre ou un
+ *   chiffre à chaque bout (MailerLite, create_campaign_draft : « from_name ») ; jamais une balise, un lien, une adresse ni un
+ *   nom de domaine (« exemple.ch ») ;
+ * - un lead Close : « lead_ » puis des lettres et des chiffres (le paquet, closeId : lead_ et /^[A-Za-z0-9_-]+$/) ;
+ * - une fiche folk : « per_ », « com_ » ou « obj_ », puis des lettres, des chiffres et « - » (le paquet : /^(per|com|obj)_/).
+ */
+const COURRIELS: Forme = (v) => Array.isArray(v) && v.length >= 1 && v.length <= 20 && v.every(COURRIEL);
+const IDENTIFIANTS_CHIFFRES: Forme = (v) => Array.isArray(v) && v.length >= 1 && v.length <= 100 && v.every((x) => typeof x === "string" && /^[1-9][0-9]{0,19}$/.test(x));
+const NOM_EXPEDITEUR: Forme = (v) => typeof v === "string" && /^(?=.{1,100}$)(?!.*[\p{L}\p{N}]\.\p{L}{2})[\p{L}\p{N}](?:[\p{L}\p{N} ._'’&,-]*[\p{L}\p{N}.])?$/u.test(v);
+const LEAD_CLOSE: Forme = (v) => typeof v === "string" && /^lead_[A-Za-z0-9]{1,100}$/.test(v);
+const FICHE_FOLK: Forme = (v) => typeof v === "string" && /^(?:per|com|obj)_[A-Za-z0-9-]{1,100}$/.test(v);
 
 /**
  * Les formes qu'un fichier d'application peut nommer (« champs_fermes ») ; une liste de valeurs s'y écrit
@@ -145,7 +161,17 @@ export const FORMES = Object.freeze({
   role: ROLE,
   telephone: TELEPHONE,
   ordre: ORDRE,
+  courriels: COURRIELS,
+  identifiants_chiffres: IDENTIFIANTS_CHIFFRES,
+  nom_expediteur: NOM_EXPEDITEUR,
+  lead_close: LEAD_CLOSE,
+  fiche_folk: FICHE_FOLK,
 });
+/**
+ * Les formes d'une liste (lot N2) : un champ fermé de l'une d'elles se remplit, dans la table des gestes, par son premier
+ * élément (« emails.0 »), que le pont pose dans une liste à un élément. Une liste fermée : jamais une autre forme.
+ */
+const LISTES: ReadonlySet<Forme> = new Set([IDENTIFIANTS, IDS_PANDADOC, COURRIELS, IDENTIFIANTS_CHIFFRES]);
 /** La forme nommée par un fichier, ou le refus à son lieu. */
 function formeNommee(f: FormeNommee, ...ou: Parameters<typeof lieu>): Forme {
   if (typeof f !== "string") return CHOIX(...f.choix);
@@ -182,6 +208,16 @@ export function champsFermes(application: string, outil: string): Readonly<Recor
   if (!Object.hasOwn(CHAMPS_FERMES, application)) return undefined;
   const a = CHAMPS_FERMES[application];
   return Object.hasOwn(a, outil) ? a[outil] : undefined;
+}
+
+/**
+ * Le premier élément d'un champ fermé d'une liste (LISTES), écrit « champ.0 » : vrai seulement pour un tel champ de cet outil.
+ * Pour la table des gestes (commun/gestes.ts, lireGeste), qui refuse tout autre chemin profond vers un outil fermé.
+ */
+export function cheminFermeListe(application: string, outil: string, chemin: string): boolean {
+  const m = /^([A-Za-z0-9_]+)\.0$/.exec(chemin);
+  const f = champsFermes(application, outil);
+  return !!m && !!f && Object.hasOwn(f, m[1]) && LISTES.has(f[m[1]]);
 }
 
 /** Une valeur fermée bien formée ; null et « » ne portent rien (les pieces les laissent de côté). */

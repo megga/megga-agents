@@ -41,7 +41,7 @@
         {
           "type": "mapping",
           "id": "contact-prepare",
-          "mapConfig": "{\"courriel\":{\"initData\":true,\"path\":\"courriel\"},\"prenom\":{\"step\":\"noms\",\"path\":\"prenom\"},\"nom\":{\"step\":\"noms\",\"path\":\"nom\"}}"
+          "mapConfig": "{\"courriel\":{\"initData\":true,\"path\":\"courriel\"},\"prenom\":{\"step\":\"noms\",\"path\":\"prenom\"},\"nom\":{\"step\":\"noms\",\"path\":\"nom\"},\"nom_complet\":{\"template\":\"${stepResults.noms.prenom} ${stepResults.noms.nom}\"}}"
         },
         { "type": "tool", "id": "contact", "toolId": "geste_crm__creer_contact" },
         {

@@ -26,6 +26,32 @@
       "exiges": ["campaigns"]
     }
   },
+  "identifiants": {
+    "listes_brevo": { "genre": "signes", "alphabet": ["chiffres"], "longueur": [1, 10] }
+  },
+  "textes_libres": ["name", "preview_text"],
+  "champs_fermes": {
+    "create_email_campaign": {
+      "sender_id": "identifiant",
+      "template_id": "identifiant",
+      "list_ids": "identifiants"
+    }
+  },
+  "ecritures_controlees": {
+    "create_email_campaign": {
+      "name": "ligne",
+      "subject": "ligne",
+      "preview_text": "ligne"
+    }
+  },
+  "requis": {
+    "create_email_campaign": ["name", "subject", "sender_id", "template_id", "list_ids"]
+  },
+  "sens": {
+    "name": "The internal campaign name.",
+    "subject": "The email subject line.",
+    "preview_text": "The preview text shown after the subject."
+  },
   "cle": {
     "rang": 3,
     "nom": "Brevo",
@@ -41,6 +67,12 @@
     "logo": "brevo",
     "hotes": [
       "api.brevo.com"
-    ]
+    ],
+    "champsExclus": {
+      "create_email_campaign": ["html_content", "html_url", "header", "footer", "params", "scheduled_at"]
+    },
+    "listesOuvertes": {
+      "create_email_campaign": ["list_ids"]
+    }
   }
 }

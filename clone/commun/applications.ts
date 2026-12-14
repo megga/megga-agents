@@ -143,6 +143,33 @@ export interface ApplicationCle {
    * restent le secours, quand le site n'offre pas cette page.
    */
   accord?: boolean;
+  /**
+   * Les listes lues chez l'éditeur que le modèle remplit lui-même, par action (lot N2, décision 3 de Julien du 14.12.2026 :
+   * `list_ids` de `create_email_campaign` chez Brevo). Seulement une entrée de LISTES_OUVERTES, qu'il faut aussi déclarer ici.
+   */
+  listesOuvertes?: Readonly<Record<string, readonly string[]>>;
+}
+
+/**
+ * Les seules listes lues chez l'éditeur (MULTI_SELECT_DROPDOWN) qu'un fichier d'application peut ouvrir au modèle, par
+ * application, action et champ, avec le type de leurs éléments (lot N2, décision 3 de Julien du 14.12.2026). Brevo,
+ * create_email_campaign, list_ids : les listes de contacts d'une campagne, des nombres (le paquet 0.6.2 les relit par
+ * `.map(Number)`). Chacune est un champ fermé de son action (commun/ecritures.ts) et doit être déclarée par le fichier de son
+ * application (« cle », « listesOuvertes ») : une entrée qu'il ne déclare pas, ou une déclaration hors de cette liste, est
+ * refusée au chargement (tableCle). Le Worker d'applications ne l'ouvre que si l'intégration la déclare en
+ * MULTI_SELECT_DROPDOWN (applications/src/moteur.ts, outils).
+ */
+export const LISTES_OUVERTES: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, "number">>>>>> = Object.freeze({
+  brevo: Object.freeze({ create_email_campaign: Object.freeze({ list_ids: "number" as const }) }),
+});
+
+/** Le type des éléments d'une liste ouverte (LISTES_OUVERTES et le fichier de l'application), ou undefined. Des clés propres seulement. */
+export function listeOuverte(a: ApplicationCle, action: string, champ: string): "number" | undefined {
+  const declares = a.listesOuvertes && Object.hasOwn(a.listesOuvertes, action) ? a.listesOuvertes[action] : [];
+  if (!declares.includes(champ) || !Object.hasOwn(LISTES_OUVERTES, a.id)) return undefined;
+  const parAction = LISTES_OUVERTES[a.id];
+  if (!Object.hasOwn(parAction, action) || !Object.hasOwn(parAction[action], champ)) return undefined;
+  return parAction[action][champ];
 }
 
 /**
@@ -260,6 +287,19 @@ export function tableCle(applications: readonly FichierApplication[]): readonly 
     });
     if (d.hoteDe !== undefined && champs.find((c) => c.nom === d.hoteDe)?.sorte !== "adresse") refus("champ d'adresse absent", "hoteDe");
     if (d.basic) for (const [k, v] of Object.entries(d.basic)) if (!noms.includes(v)) refus("champ absent", "basic", k);
+    // Les listes ouvertes (lot N2) : chacune de LISTES_OUVERTES et champ fermé de son action ; chaque entrée de LISTES_OUVERTES
+    // pour cette application, déclarée ici.
+    const ouvertes = Object.hasOwn(LISTES_OUVERTES, f.application) ? LISTES_OUVERTES[f.application] : {};
+    for (const [action, l] of Object.entries(d.listesOuvertes ?? {}))
+      for (const champ of l) {
+        if (!Object.hasOwn(ouvertes, action) || !Object.hasOwn(ouvertes[action], champ)) refus("liste hors de LISTES_OUVERTES", "listesOuvertes", action, champ);
+        const fermes = f.champs_fermes ?? {};
+        if (!Object.hasOwn(fermes, action) || !Object.hasOwn(fermes[action], champ))
+          refus("liste ouverte hors des champs fermés", "listesOuvertes", action, champ);
+      }
+    for (const [action, champs] of Object.entries(ouvertes))
+      for (const champ of Object.keys(champs))
+        if (!(d.listesOuvertes && Object.hasOwn(d.listesOuvertes, action) && d.listesOuvertes[action].includes(champ))) refus("liste de LISTES_OUVERTES non déclarée", "listesOuvertes", action, champ);
     for (const [action, r] of Object.entries(d.relus ?? {})) for (const [champ, v] of Object.entries(r)) if (!(RELUS as readonly string[]).includes(v)) refus(`règle « ${v} » inconnue`, "relus", action, champ);
     l.push(
       Object.freeze({
@@ -283,6 +323,7 @@ export function tableCle(applications: readonly FichierApplication[]): readonly 
         ...(d.actionsSansTexte ? { actionsSansTexte: d.actionsSansTexte } : {}),
         ...(d.actionsAuPlancher ? { actionsAuPlancher: d.actionsAuPlancher } : {}),
         ...(d.accord ? { accord: true } : {}),
+        ...(d.listesOuvertes ? { listesOuvertes: d.listesOuvertes } : {}),
       }),
     );
   }
