@@ -25,6 +25,7 @@ import { MARGE, nommeFournisseur, sansFournisseur } from "../../commun/fournisse
 import { motsDe } from "./documents";
 import { decoder, encoder } from "./sens";
 import { apresBranchement, apresRetrait, avantRetrait } from "./defauts";
+import { type IssueGeste, issueDuMessage, MESSAGES_HORS_FORME } from "../../commun/mesures";
 
 /** Le nom d'un outil tiers, tel que le modèle le voit : « t_<serveur>__<outil> », coupé par nomTiers (commun/gestes.ts). */
 const PREFIXE = "t_";
@@ -1648,7 +1649,11 @@ export async function appeler(m: Magasin, modele: string, e: Record<string, unkn
   // La liste entière relue (jusqu'à 1 000 outils) et comparée par son empreinte : un seul outil changé met le serveur en
   // pause. L'appel part à la version de cette liste (sous-lot 26.0b), celle que le sas vient de juger, jamais à une plus
   // récente arrivée entre-temps : passée telle quelle, rien n'est gardé, chaque appel relit la liste.
-  const lue = await listeDe(m, s, c);
+  // Ce que lève la relecture de la liste (le relais, le service qui joint l'application) est marqué comme un appel parti : une
+  // panne y est une panne, jamais un refus (plan 29, lot S9, issueDAppel).
+  const lue = await listeDe(m, s, c).catch((x: unknown) => {
+    throw marquerAppel(x);
+  });
   const { gardes } = garder(id, c, lue);
   const importants = importantsDe(lue.outils, gardes);
   const e2 = await empreinte(gardes);
@@ -1676,7 +1681,7 @@ export async function appeler(m: Magasin, modele: string, e: Record<string, unkn
       throw new ReponseRefusee(HORS_FORME);
     }
     if ((x as Error).message.startsWith("incertain")) m.poser(mois, faits + 1);
-    throw x;
+    throw marquerAppel(x);
   }
   m.poser(mois, faits + 1);
   m.compter("tiers_appels");
@@ -1771,6 +1776,34 @@ export class RefusTiers extends Error {
   constructor(readonly contenu: string) {
     super("refusé par l'outil tiers");
   }
+}
+
+/**
+ * Les erreurs levées par un appel parti vers l'application (executer), marquées sans changer leur classe ni leur message, pour
+ * la mesure du geste (issueDAppel) : leur message est classé par la liste commune au relais (commun/mesures.ts), et tout autre
+ * est une panne de l'application ou du service qui la joint.
+ */
+const PANNES = new WeakSet<object>();
+/** Une erreur levée par l'appel parti (executer), marquée pour issueDAppel. Rend l'erreur. */
+export function marquerAppel<T>(x: T): T {
+  if (x && typeof x === "object") PANNES.add(x);
+  return x;
+}
+
+/**
+ * L'issue d'un appel d'outil tiers qui a échoué, pour la mesure d'un geste (commun/mesures.ts) : la table du relais changée ;
+ * l'application qui répond par une erreur ; une réponse hors de sa forme ou pas coupée ; une erreur levée par l'appel, classée
+ * comme le relais la classe (issueDuMessage), une panne sinon ; avant l'appel, un délai ou un refus (le plafond, une pause, une
+ * réponse vidée pour un secret).
+ */
+export function issueDAppel(x: unknown): IssueGeste {
+  if (x instanceof TablesChangees) return "gestes_changes";
+  if (x instanceof RefusTiers) return "erreur_application";
+  const message = x instanceof Error ? x.message : "";
+  if (x instanceof ReponseRefusee) return MESSAGES_HORS_FORME.includes(message) ? "hors_forme" : "refus";
+  const lue = issueDuMessage(message);
+  if (x && typeof x === "object" && PANNES.has(x)) return lue ?? "erreur_application";
+  return lue === "delai" ? "delai" : "refus";
 }
 
 // ---------- Composio (lot C4.6c) : les applications branchées par Composio, dans le même sas ----------

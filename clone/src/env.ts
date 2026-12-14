@@ -21,6 +21,11 @@ export interface Env {
   COURRIEL?: SendEmail;
   /** L'expéditeur des courriels, sur notifications.megga.ai. */
   COURRIEL_DE?: string;
+  /**
+   * L'adresse interne de MEGGA où partent les alertes des mesures de nuit (plan 29, lot S9, src/titulaire/mesures.ts) : une
+   * application au-delà du seuil d'échecs techniques dans une zone. Absente, la ligne de journal « alerte » seule.
+   */
+  ALERTES_A?: string;
   /** L'expéditeur des courriels de l'abonnement (lot 3 de l'audit, décision G) : compte@notifications.megga.ai, nom « MEGGA ». */
   COURRIEL_COMPTE_DE?: string;
   /**
