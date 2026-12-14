@@ -236,3 +236,40 @@ export function lignesReglages(forfait: boolean): LigneReglages[] {
 
 /** L'adresse d'une ligne des Réglages. */
 export const cheminReglages = (l: Pick<LigneReglages, "section" | "page">): string => `/clone/reglages/${l.section}${l.page ? `/${l.page}` : ""}`;
+
+/**
+ * Ce que le clone sait du titulaire, qu'on cherche dans les Réglages (la planche, `IX.portrait`) : les lignes de la section
+ * Portrait, avec le texte qu'elle leur donne, pour que la ligne trouvée soit celle qui ressort. Seulement les faits, les
+ * proches et les règles actives : les missions (ce que le clone propose de faire, pas ce qu'il sait) n'y sont pas, ni un fait
+ * sensible, qui ne s'affiche pas dans une fenêtre ouverte au-dessus de n'importe quel écran (seul un fait qui se dit non
+ * sensible, `sensible: false`, y entre). « cible » : la ligne à faire ressortir (`data-portrait`). Une ligne dont la forme
+ * est inattendue est laissée.
+ */
+export type LignePortrait = { cle: string; titre: string; groupe: string; cible: string };
+
+type PortraitLu = {
+  faits?: unknown;
+  personnes?: unknown;
+  regles?: unknown;
+};
+
+const tableau = (x: unknown): Record<string, unknown>[] =>
+  Array.isArray(x) ? x.filter((y): y is Record<string, unknown> => !!y && typeof y === "object") : [];
+const texte = (x: unknown): string => (typeof x === "string" ? x : "");
+const ident = (x: unknown): number | null => (Number.isSafeInteger(x) && (x as number) > 0 ? (x as number) : null);
+
+export function lignesPortrait(p: PortraitLu | null): LignePortrait[] {
+  if (!p) return [];
+  const out: LignePortrait[] = [];
+  const ajouter = (genre: string, id: number | null, titre: string, groupe: string) => {
+    if (id === null || !titre.trim()) return;
+    out.push({ cle: `${genre}-${id}`, titre, groupe, cible: `${genre}-${id}` });
+  };
+  for (const f of tableau(p.faits)) if (f.sensible === false) ajouter("fait", ident(f.id), texte(f.attribut) && texte(f.valeur) ? `${texte(f.attribut)} : ${texte(f.valeur)}` : "", TC.sections.faits);
+  for (const x of tableau(p.personnes)) {
+    const nom = texte(x.nom);
+    ajouter("personne", ident(x.id), nom && texte(x.lien) ? `${nom}, ${texte(x.lien)}` : nom, TC.sections.personnes);
+  }
+  for (const r of tableau(p.regles)) if (r.active === true) ajouter("regle", ident(r.id), texte(r.texte), TC.sections.regles);
+  return out;
+}

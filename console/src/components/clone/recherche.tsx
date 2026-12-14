@@ -12,6 +12,7 @@ import {
   cheminReglages,
   cleRecentes,
   garderRecente,
+  lignesPortrait,
   lignesReglages,
   lireRecentes,
   morceaux,
@@ -21,6 +22,7 @@ import {
   ranger,
   retirerRecente,
   vueSection,
+  type LignePortrait,
   type Morceau,
 } from "@/lib/clone-recherche";
 import { instantEnMots, quandEnMots, type Routine, routinesVues } from "@/lib/clone-routines";
@@ -41,11 +43,11 @@ import { useProfilClone, VisageClone } from "./mascotte";
 //
 // Les sortes portées : les conversations (le clone et ses agents ; un agent ouvre sa fiche, faute de conversation par agent),
 // À valider (la carte choisie s'ouvre et ressort), le Journal (une ligne de « Fait » ou une routine de « Prévu » s'ouvre et
-// ressort), les Réglages (la section, et la ligne cherchée qui ressort une fois posée) et la Marketplace (la fiche du
-// spécialiste). À valider, « Fait », « Prévu » et l'abonnement (Forfait et crédits n'est cherché que s'il est au menu des
-// Réglages) sont lus à la première recherche de chaque ouverture ; une panne tait leur section, les autres restent. Les messages
-// et les documents (une route du clone à écrire), ce que le clone sait du titulaire (son portrait, dans les Réglages de la
-// planche) et les Applications viendront chacun avec sa pièce. La tâche en cours, que la planche met en tête de
+// ressort), les Réglages (la section, et la ligne cherchée qui ressort une fois posée ; avec eux, ce que le clone sait du
+// titulaire, chaque ligne de son portrait) et la Marketplace (la fiche du spécialiste). À valider, « Fait », « Prévu », le
+// portrait et l'abonnement (Forfait et crédits n'est cherché que s'il est au menu des Réglages) sont lus à la première recherche
+// de chaque ouverture ; une panne tait leur part, les autres restent. Les messages et les documents (une route du clone à
+// écrire) et les Applications viendront chacun avec sa pièce. La tâche en cours, que la planche met en tête de
 // « Fait », n'y est pas : elle se lit à part et change à chaque instant.
 
 const T = TC.recherche;
@@ -66,11 +68,25 @@ type Aller =
   | { vers: "agent"; id: number }
   | { vers: "marche"; id: string }
   | { vers: "ecran"; ecran: "a-valider" | "journal"; id: string; chemin: string }
+  /** ligne : le texte de la ligne qui ressort, « @compte » pour celle du compte, « @portrait:<genre>-<id> » pour une du portrait. */
   | { vers: "reglages"; chemin: string; ligne: string; repli: string }
   | { vers: "recente"; r: string };
 type Service = { nom: string; logo: string | null } | null;
 /** Ce que la recherche lit chez le clone à sa première recherche ; null : une panne, la section se tait. */
-type Donnees = { valider: Carte[] | null; journal: LigneJournal[] | null; routines: Routine[] | null; comptes: string[]; forfait: boolean; fuseau: string; le: number };
+type Donnees = {
+  valider: Carte[] | null;
+  journal: LigneJournal[] | null;
+  routines: Routine[] | null;
+  /** Les lignes du portrait qu'on cherche ; vide en panne. */
+  portrait: LignePortrait[];
+  comptes: string[];
+  forfait: boolean;
+  fuseau: string;
+  le: number;
+};
+
+/** Une lecture qui ne retient pas les autres plus d'une seconde et demie : passé ce temps, elle compte comme une panne. */
+const borne = (p: Promise<unknown>): Promise<unknown> => Promise.race([p, new Promise<null>((f) => setTimeout(() => f(null), 1_500))]);
 
 async function lireDonnees(): Promise<Donnees> {
   const lire = async (u: string): Promise<unknown> => {
@@ -79,13 +95,15 @@ async function lireDonnees(): Promise<Donnees> {
   };
   // Les comptes branchés disent le service d'un mail ou d'un événement, comme dans les deux écrans ; une panne les tait.
   // L'abonnement dit si Forfait et crédits est au menu des Réglages ; sans réponse, il n'y est pas (reglages/contenu.tsx).
-  const [v, j, r, e, p] = await Promise.all([
+  const [v, j, r, e, p, o] = await Promise.all([
     lire("/api/clone/a-valider"),
     lire("/api/clone/journal"),
     lire("/api/clone/routines"),
     lire("/api/clone/accueil"),
     // Borné comme dans les Réglages (une seconde et demie) : une porte lente sur l'abonnement ne retient pas le reste.
-    Promise.race([lire("/api/clone/paiement"), new Promise<null>((f) => setTimeout(() => f(null), 1_500))]),
+    borne(lire("/api/clone/paiement")),
+    // Le portrait aussi : il ne fait que s'ajouter aux Réglages, qui se cherchent sans lui.
+    borne(lire("/api/clone/portrait")),
   ]);
   const c = (e as { comptes?: unknown } | null)?.comptes;
   const comptes = Array.isArray(c) ? c.map((x) => (x as { service?: unknown } | null)?.service).filter((x): x is string => typeof x === "string") : [];
@@ -99,6 +117,7 @@ async function lireDonnees(): Promise<Donnees> {
     valider: Array.isArray(v) ? (v as Carte[]) : null,
     journal: Array.isArray(j) ? (j as LigneJournal[]) : null,
     routines: Array.isArray(r) ? routinesVues(r) : null,
+    portrait: o && typeof o === "object" ? lignesPortrait(o) : [],
     comptes,
     forfait: !!p && typeof p === "object" && !sansForfait(p as Paiement),
     fuseau,
@@ -150,6 +169,11 @@ function ligneReglages(ligne: string): HTMLElement | null {
   const zone = [...document.querySelectorAll<HTMLElement>("[data-reglages]")].find((z) => z.getClientRects().length > 0);
   if (!zone) return null;
   if (ligne === "@compte") return zone.querySelector<HTMLElement>('[aria-labelledby="g-compte"] .r-ligne');
+  // Une ligne du portrait, par son genre et son numéro (lignesPortrait les a vérifiés) : son texte peut en commencer une autre.
+  if (ligne.startsWith("@portrait:")) {
+    const cible = ligne.slice("@portrait:".length);
+    return /^[a-z]+-\d+$/.test(cible) ? zone.querySelector<HTMLElement>(`[data-portrait="${cible}"]`) : null;
+  }
   const cible = plat(ligne);
   const commence = (el: Element) => plat(el.textContent ?? "").trim().startsWith(cible);
   for (const el of zone.querySelectorAll<HTMLElement>(".r-ligne")) if (commence(el.querySelector(".r-txt") ?? el)) return el;
@@ -412,7 +436,21 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
             ),
             aller: { vers: "reglages" as const, chemin: cheminReglages(l), ligne: l.ligne, repli: l.repli },
           };
-        }),
+        }).concat(
+          // Ce que le clone sait du titulaire : la section Portrait, où sa ligne ressort (sans focus : ses boutons sont des gestes).
+          (donnees?.portrait ?? []).map((l) => ({
+            cle: `portrait-${l.cle}`,
+            note: noter(mots, l.titre, l.groupe),
+            titre: morceaux(mots, l.titre),
+            sous: brut(T.dans(TC.sectionsReglages.portrait ?? "", l.groupe)),
+            vis: (
+              <span aria-hidden="true" className="grid size-9 flex-none place-items-center rounded-[10px] bg-c-champ-5 text-c-texte-2 group-data-[actif]/ligne:bg-c-trait">
+                <IconeClone nom={iconeSection("portrait")} className="size-[22px]" />
+              </span>
+            ),
+            aller: { vers: "reglages" as const, chemin: cheminReglages({ section: "portrait", page: "" }), ligne: `@portrait:${l.cible}`, repli: "" },
+          })),
+        ),
         3,
       );
       // Marketplace : les spécialistes qu'on peut ajouter ; « Voir plus » s'arrête à 60.
