@@ -56,12 +56,13 @@
 //   POST /admin/clients/:id/base/acquitter
 //                                  les alertes de la base (arrêt de dernier recours, refus, lignée neuve, témoin,
 //                                  plafonds, webhooks), qu'un /sante sain ne résout pas, acquittées par une personne
-//   GET|POST /admin/atelier/base[/geler|/degeler|/acquitter|/migrer|/revenir|/restaurer|/exporter]
+//   GET|POST /admin/atelier/base[/geler|/degeler|/acquitter|/restaurer|/exporter]
 //   GET  /admin/atelier/base/exports[/<genre>/<nom>]
-//                                  la même chose pour l'atelier (phase 5 de la base) ; ni activer (il a sa base Neon), ni
-//                                  effacer (il ne garde aucune personne), ni l'exercice (le client des exercices seul)
+//                                  la même chose pour l'atelier (phase 5 de la base) ; ni activer (il est déjà sur l'option
+//                                  B), ni effacer (il ne garde aucune personne), ni l'exercice (le client des exercices seul)
 //   POST /admin/clients/:id/base/activer
-//                                  passe une cellule sans base Neon à l'option B (le client des exercices, phase 3)
+//                                  passe une cellule neuve à l'option B : c'est ainsi que naît tout nouveau client (Neon est
+//                                  retiré depuis le 14.12.2026 ; une cellule ne tourne que sur l'option B)
 //   POST /admin/clients/:id/base/restaurer {quand} | {export, cle_donnees}
 //                                  une restauration à un instant donné (ISO 8601, UTC) ou depuis un export (sa clé de données,
 //                                  ouverte hors de la plateforme : noyau/sauvegarde.py cle-donnees), sur une lignée neuve,
@@ -73,13 +74,6 @@
 //                                  l'effacement d'une personne : le registre d'effacements (une empreinte), puis la base
 //   POST /admin/clients/:id/base/exporter {genre}
 //                                  un export chiffré tout de suite (quotidien ou mensuel), comme celui de chaque nuit
-//   POST /admin/clients/:id/base/migrer
-//                                  la migration d'une cellule de Neon vers l'option B (phase 4) : la cellule gelée et le
-//                                  droit d'écriture du rôle Neon retiré ; copie, vérification après une vraie restauration,
-//                                  bascule sans aucun écart ; la cellule reste gelée, GET …/base en montre l'avancement
-//   POST /admin/clients/:id/base/revenir
-//                                  le retour arrière d'une cellule basculée : la cellule gelée et le droit d'écriture du rôle
-//                                  Neon rendu ; la base de l'option B ramenée dans Neon, comparée, puis la cellule sur Neon
 //   GET  /admin/clients/:id/base/exports[/<genre>/<nom>]
 //                                  la liste des exports de la cellule, ou l'en-tête d'un export (jamais son contenu)
 //   POST /admin/redemarrer         après un déploiement : chaque conteneur allumé finit ses tours,
@@ -165,7 +159,7 @@ export async function recevoir(requete, env, ctx) {
   if (url.pathname === "/admin/atelier/secrets" && requete.method === "PUT") return secretsAtelier(requete, env);
   if (url.pathname === "/admin/atelier/relais" && requete.method === "PUT") return relaisAtelier(requete, env);
   if (url.pathname === "/admin/atelier/relais/essai" && requete.method === "POST") return essaiRelais(requete, env);
-  const base = url.pathname.match(/^\/admin\/(?:clients\/([^/]+)|atelier)\/base(?:\/(geler|degeler|acquitter|activer|restaurer|effacer|exporter|exports|exercice|migrer|revenir)(\/.*)?)?$/);
+  const base = url.pathname.match(/^\/admin\/(?:clients\/([^/]+)|atelier)\/base(?:\/(geler|degeler|acquitter|activer|restaurer|effacer|exporter|exports|exercice)(\/.*)?)?$/);
   if (base) return baseCellule(requete, env, base[1] ?? null, base[2] ?? "", base[3] ?? "");
   if (url.pathname === "/admin/redemarrer" && requete.method === "POST") return redemarrerTout(requete, env);
   if (url.pathname === "/pilotage" || url.pathname.startsWith("/pilotage/")) return pilote(requete, env);
@@ -552,9 +546,9 @@ async function baseCellule(requete, env, id, action, suite = "") {
     agent = client && agentDe(env, client);
   }
   if (!agent) return texte(id === null ? "atelier absent" : "client inconnu", 404);
-  // L'atelier a les outils des cellules depuis la phase 5 (plan, 6.4) : la migration, le retour arrière, la restauration,
-  // les exports. Pas l'activation (il naît de sa base Neon, il se migre), ni l'effacement d'une personne (il n'en garde
-  // aucune), ni l'exercice (le client des exercices seul).
+  // L'atelier a les outils des cellules depuis la phase 5 (plan, 6.4) : la restauration, les exports. Pas l'activation (il
+  // est déjà sur l'option B), ni l'effacement d'une personne (il n'en garde aucune), ni l'exercice (le client des exercices
+  // seul).
   if (["activer", "effacer", "exercice"].includes(action) && id === null) return texte("pas pour l'atelier", 404);
   if (action !== "exports" && suite) return texte("introuvable", 404);
   if (!action) return requete.method === "GET" ? json(await agent.base()) : texte("méthode", 405);
@@ -597,7 +591,7 @@ async function baseCellule(requete, env, id, action, suite = "") {
   } catch {
     // un gel sans raison écrite
   }
-  // Les refus de la demande (instant hors de la fenêtre, export mal formé, cellule sur Neon) : 409, avec la raison.
+  // Les refus de la demande (instant hors de la fenêtre, export mal formé, cellule hors de l'option B) : 409, avec la raison.
   const essayer = async (f) => {
     try {
       return json(await f());
@@ -606,18 +600,6 @@ async function baseCellule(requete, env, id, action, suite = "") {
     }
   };
   if (action === "activer") return essayer(() => agent.activerOptionB(qui));
-  // La migration depuis Neon et son retour arrière (phase 4 ; plan, 6.2) : la cellule gelée d'abord, par une personne. Un
-  // refus entre aussi au journal de la cellule (seconde relecture de la phase 4).
-  if (action === "migrer" || action === "revenir") {
-    return essayer(async () => {
-      try {
-        return await (action === "migrer" ? agent.migrer(qui) : agent.revenir(qui));
-      } catch (e) {
-        await auditer(action, `refusé : ${String(e?.message ?? e)}`);
-        throw e;
-      }
-    });
-  }
   if (action === "restaurer") {
     if (corps.quand !== undefined) {
       const quand = typeof corps.quand === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/.test(corps.quand) ? Date.parse(corps.quand) : NaN;

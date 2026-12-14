@@ -41,7 +41,7 @@ describe("GET /api/sante", () => {
     expect(await (await GET()).json()).toEqual({ ok: true, revision: null });
   });
 
-  it("la console d'aujourd'hui, sur Postgres en production : la même réponse", async () => {
+  it("Neon retiré : une adresse Postgres restée posée en production est un refus, au format que lit la porte", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("CONSOLE_IMAGE", "1");
     vi.stubEnv("CONSOLE_BASE_URL", "postgres://role@hote.invalid/console");
@@ -49,8 +49,11 @@ describe("GET /api/sante", () => {
     vi.stubEnv("CONSOLE_REVISION", "abc");
     const { GET } = await import("@/app/api/sante/route");
     const r = await GET();
-    expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ ok: true, revision: "abc" });
+    expect(r.status).toBe(503);
+    const corps = await r.json();
+    expect(corps).toMatchObject({ ok: false, etat: "refus", revision: "abc" });
+    expect(corps.raison).toMatch(/Neon est retiré/);
+    expect(JSON.stringify(corps)).not.toMatch(/hote\.invalid/);
   });
 
   it("refuse, au format que lit la porte, une production sur un SQLite que rien ne recopie", async () => {

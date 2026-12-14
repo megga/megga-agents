@@ -21,8 +21,8 @@ Proposé le 27.11.2026 par Thomas, réécrit le 28.11.2026 pour l'option B, puis
 - **La cible, l'option B** : chaque base est un fichier SQLite sur le disque du conteneur de son propriétaire. Litestream la recopie en continu vers R2, dans la juridiction du propriétaire, et la restaure à chaque démarrage. La recopie passe par **la réserve**, une interception sortante servie par l'objet : le conteneur n'a aucune clé, ne voit que son dossier, et seul le titulaire du bail peut écrire.
 - **Pourquoi** : chaque instruction est locale, les vraies transactions de SQLite restent, la résidence est garantie par les juridictions du conteneur et du seau, aucune base n'est plus à créer à la main, le coût est faible, et le format (un fichier SQLite, des fichiers LTX) part n'importe où ([phase-0.md](phase-0.md), sections 7 et 8).
 - **Le prix, accepté par Julien le 28.11.2026** : une panne brutale d'un conteneur peut faire perdre environ la dernière seconde d'écritures (2.2). Un arrêt doux ne perd rien.
-- **La migration** : client par client, avec une bascule hors ligne de quelques minutes (gel, webhooks gardés par la porte), une réconciliation par empreintes faite après une vraie restauration depuis R2, et un retour arrière par la copie inverse. Four Seasons Properties passe en dernier, sur l'accord de Julien.
-- **Ce qui ne change pas** : l'installation chez le client et la zone suisse restent sur Postgres ; le code reste bi-moteur.
+- **La migration** : client par client, avec une bascule hors ligne de quelques minutes (gel, webhooks gardés par la porte), une réconciliation par empreintes faite après une vraie restauration depuis R2, et un retour arrière par la copie inverse. Four Seasons Properties passe en dernier, sur l'accord de Julien. Faite pour tous ; Neon et le retour arrière sont retirés du code le 14.12.2026 (6.6).
+- **Ce qui ne change pas** : l'installation chez le client et la zone suisse restent sur Postgres ; le noyau reste bi-moteur (la console, elle, est SQLite seule depuis le 14.12.2026).
 
 ## 1. Le point de départ
 
@@ -477,6 +477,15 @@ Elle passe en dernier, après l'atelier, quand ses lots sont dans `main` et que 
 3. La révocation des rôles, puis la suppression des branches, du projet `calm-king-39242423` et de la base de la console : **irréversible**, seulement sur l'accord écrit de Julien.
 4. Le retrait de `neon.ts`, de `@neon/config` et `@neon/env`, du pilote `pg` de la console, des mentions de Neon dans `docs/plan.md` et `docs/deploiement.md`, et de `DATABASE_URL_NEON` dans le stockage de chaque objet.
 
+**Fait dans le code le 14.12.2026, sur la décision de Julien.** Neon est retiré du code vivant, et le retour vers Neon n'existe plus : aucune cellule, ni l'atelier, ni la console ne peut revenir sur une base Neon. Ce qui part :
+- la porte : les routes `migrer` et `revenir`, le service `migration` de la réserve (`/_migration`), la version 3 de l'échange ; une adresse de base (`DATABASE_URL`, `DATABASE_URL_NEON`) est refusée pour une cellule, et une cellule hors de l'option B ne démarre plus ;
+- au premier démarrage de chaque objet sur ce code, l'adresse Neon gardée et les empreintes de la migration sont effacées de son stockage, avec une ligne « oublier Neon » au journal ;
+- la console : le moteur Postgres et `pg`, l'outil de la migration (`console/migration`), le service `migration` de son amorce, la route `PUT /admin/console/secrets` et le secret `CONSOLE_BASE_URL`, refusé partout s'il reste posé ;
+- le noyau : `noyau/migration.py` et le service `migration` de `noyau/amorce.py` ; les outils `scripts/droits_neon.py`, `scripts/droits_neon_console.py`, `scripts/suivre_migration.py`, `scripts/secrets_client.sh` et `scripts/secrets_console.sh` ;
+- la racine : `neon.ts` et `@neon/config`, `@neon/env`.
+
+Ce qui reste : l'option B entière (la recopie, le bail, l'incarnation, les lignées, la restauration, les exports chiffrés, le registre d'effacements), et le moteur Postgres du noyau, qui sert l'installation chez le client (5.2, « Ce qui ne change pas »). Les points 1 à 3 restent à faire ou à vérifier : le délai de 30 jours n'était pas atteint le 14.12.2026 (l'atelier et les clients sont passés le 30.11.2026, la console le 02.12.2026), et les exports finaux comme la suppression du projet attendent l'accord de Julien.
+
 ## 7. Les phases
 
 Chaque phase se termine par un compte rendu (`docs/base-cloudflare/phase-N.md`) et un point d'arrêt de Julien.
@@ -490,7 +499,7 @@ Chaque phase se termine par un compte rendu (`docs/base-cloudflare/phase-N.md`) 
 | **4. Migration du plan de données** | 6.2, 6.3 | la route de migration et le service `migration` ; le canari ; un compte rendu de réconciliation par client | le retour arrière joué sur le canari ; tous les clients sur l'option B ; 0 écart de réconciliation ; 14 jours sans incident |
 | **5. Atelier** | 6.4 | l'atelier sur l'option B, avec Stripe confirmé et rattrapé | 14 jours sans incident ; pilotage et abonnements inchangés |
 | **6. Console** | 6.5 | la console sur l'option B | 14 jours sans incident ; connexion, double authentification et administration inchangées |
-| **7. Retrait de Neon** | 6.6 | les exports finaux archivés ; le projet supprimé sur accord | plus aucune dépendance à Neon dans le dépôt |
+| **7. Retrait de Neon** | 6.6 | les exports finaux archivés ; le projet supprimé sur accord | plus aucune dépendance à Neon dans le dépôt (fait dans le code le 14.12.2026 ; les exports finaux et la suppression du projet restent à faire) |
 
 ## 8. Les décisions (ADR)
 
@@ -905,3 +914,4 @@ Consultées les 27 et 28.11.2026 ; « Rollouts », « Placement », « Schedulin
 - **30.11.2026, l'essai de l'atelier sur le banc** (question 21, sur l'accord de Julien) : l'atelier du banc (la classe `Atelier` de la porte, l'image de production) sur une base fabriquée d'une branche Neon d'essai ; la migration en 47,0 s, 58,6 s de gel en tout, la restauration depuis un export en 15,4 s, le retour arrière en 47,1 s, chacun sans écart ; l'écriture faite sur l'option B revenue chez Neon. Compte rendu : [phase-5.md](phase-5.md), 5.13.
 - **30.11.2026, la clé de Stripe corrigée** (question 23, sur l'ordre de Julien) : la clé restreinte de l'atelier reçoit le droit de lire les événements ; la version d'API du compte relevée (`2026-05-27.dahlia`) ; l'atelier relancé (une vingtaine de secondes), son rattrapage fait sur Neon contre le vrai Stripe. R49 levé. Compte rendu : [phase-5.md](phase-5.md), 5.14.
 - **30.11.2026, la relecture de la PR 284** (le relais des alertes ; indépendante, chaque constat revérifié, corrigé sur l'accord de Julien) : un constat important (l'alerte `injoignable` poussée hors de la liste derrière dix alertes à acquitter), dix mineurs, cinq mutants qui passaient ; tout corrigé, essais compris. La seconde relecture des corrections : deux constats importants (la dernière alerte en cours d'un genre, comme `base_export`, poussée hors de la liste, pour les clients aussi ; un genre levé resté signalé pour toujours) et des mineurs, corrigés ; trente-sept mutants tués. La troisième relecture : aucun constat important ; ses mineurs corrigés (la règle de la borne de 30, une levée sortie de la liste dite levée, la pose comptée) ; la porte, 282 sur 282. Compte rendu : [phase-5.md](phase-5.md), 5.12.
+- **14.12.2026, le retrait de Neon dans le code** (phase 7, sur la décision de Julien) : la migration depuis Neon et le retour vers Neon retirés de la porte, de la console et du noyau ; une adresse de base refusée pour une cellule, `CONSOLE_BASE_URL` refusée par la console ; l'adresse Neon effacée du stockage de chaque objet à son démarrage. Le retour arrière vers Neon n'existe plus (6.6).

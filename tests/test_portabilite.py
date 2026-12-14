@@ -672,9 +672,7 @@ def test_l_export_et_les_empreintes_ne_levent_pas_sur_ce_que_postgres_refuse(nou
 @pytest.mark.parametrize("cible", MOTEURS)
 def test_aller_et_retour_avec_ce_que_postgres_refuse(nouvelle, tmp_path, caplog, cible):
     """SQLite, la cible, puis SQLite : l'import assainit et compte (des tables et des nombres, jamais une valeur), les
-    empreintes et la comparaison ligne à ligne se font sur la forme assainie et ne montrent aucun écart."""
-    from noyau import migration
-
+    empreintes se font sur la forme assainie et ne montrent aucun écart."""
     a = nouvelle("sqlite")
     remplir(a)
     semer_ce_que_postgres_refuse(a)
@@ -689,8 +687,6 @@ def test_aller_et_retour_avec_ce_que_postgres_refuse(nouvelle, tmp_path, caplog,
     assert "agno_sessions 1" in journal and "megga_fil 1" in journal and "bonjour" not in journal and "coup" not in journal
     assert lire_ce_qui_etait_refuse(b) == (ASSAINIE, "bonjourfin")
     assert stockage.comparer(avant, stockage.empreintes(b)) == []
-    for nom in ("agno_sessions", "megga_fil"):
-        assert migration.lignes_au_hasard(a, b, nom)["ecarts"] == 0 and migration.lignes_au_hasard(b, a, nom)["ecarts"] == 0
     stockage.exporter(b, tmp_path / "retour.jsonl")
     c = cibler(nouvelle("sqlite"))
     assainies = {}
@@ -701,7 +697,6 @@ def test_aller_et_retour_avec_ce_que_postgres_refuse(nouvelle, tmp_path, caplog,
     with stockage.ecriture(stockage.moteur(c)) as x:
         x.execute(text("UPDATE megga_fil SET texte = 'bonjour fin' WHERE id = 'f-refus'"))
     assert stockage.comparer(avant, stockage.empreintes(c)) == ["megga_fil"]
-    assert migration.lignes_au_hasard(a, c, "megga_fil")["ecarts"] == 1
 
 
 @pytest.mark.parametrize("genre", MOTEURS)
@@ -767,10 +762,9 @@ def test_un_grand_reel_vaut_l_entier_de_son_ecriture_la_plus_courte():
 
 @PG
 def test_un_grand_reel_dans_un_json_passe_de_sqlite_a_postgres_et_retour_sans_ecart(nouvelle, tmp_path):
-    """Le retour arrière d'une bascule : une base SQLite ramenée dans Postgres, puis de nouveau dans SQLite. Un réel d'au
-    moins 1e16 dans un JSON d'Agno y change de forme (un entier sous JSONB) : ni les empreintes ni la comparaison ligne à
-    ligne n'y voient un écart."""
-    from noyau import migration
+    """Une base SQLite exportée dans Postgres, puis de nouveau dans SQLite (l'installation chez le client reste sur
+    Postgres). Un réel d'au moins 1e16 dans un JSON d'Agno y change de forme (un entier sous JSONB) : les empreintes n'y
+    voient pas d'écart."""
 
     def semer(url):
         stockage.preparer(url)
@@ -796,12 +790,10 @@ def test_un_grand_reel_dans_un_json_passe_de_sqlite_a_postgres_et_retour_sans_ec
     assert lue(b)["dix_seize"] == 10**16 and isinstance(lue(b)["dix_seize"], int) and lue(b)["puissance"] == 1152921504606847000
     assert isinstance(lue(b)["limite"], float) and lue(b)["exact"] == 2**60 and lue(b)["voisin"] == 2**60 + 1
     assert stockage.comparer(avant, stockage.empreintes(b)) == []
-    assert migration.lignes_au_hasard(a, b, "agno_sessions")["ecarts"] == 0 and migration.lignes_au_hasard(b, a, "agno_sessions")["ecarts"] == 0
     stockage.exporter(b, tmp_path / "retour.jsonl")
     c = nouvelle("sqlite")
     stockage.importer(tmp_path / "retour.jsonl", c)
     assert stockage.comparer(avant, stockage.empreintes(c)) == []
-    assert migration.lignes_au_hasard(a, c, "agno_sessions")["ecarts"] == 0
     # Deux entiers exacts différents, eux, font toujours un écart.
     d = nouvelle("postgres")
     stockage.importer(tmp_path / "aller.jsonl", d)
@@ -809,7 +801,6 @@ def test_un_grand_reel_dans_un_json_passe_de_sqlite_a_postgres_et_retour_sans_ec
     with stockage.ecriture(ed) as x:
         x.execute(text("""UPDATE ai.agno_sessions SET session_data = jsonb_set(session_data, '{exact}', '1152921504606846977')"""))
     assert stockage.comparer(avant, stockage.empreintes(d)) == ["agno_sessions"]
-    assert migration.lignes_au_hasard(a, d, "agno_sessions")["ecarts"] == 1
 
 
 @pytest.mark.parametrize("genre", MOTEURS)

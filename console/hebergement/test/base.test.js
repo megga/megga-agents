@@ -5,9 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Atelier, Conteneur, OUTILS_DE_LA_BASE, exporterDUneCellule, jetonInterne } from "../../../porte/src/agent.js";
-import { CLE_EMPREINTES, CLE_NEON_COPIE } from "../../../porte/src/recopie.js";
-import { TABLES } from "../../migration/liste.ts";
-import Worker, { ConsoleConteneur, VEILLE_MS, adresseNeonDirecte, cheminInterne } from "../src/index.js";
+import Worker, { ConsoleConteneur, VEILLE_MS, cheminInterne } from "../src/index.js";
 import { ADMIN, CLE_PUBLIQUE, NEON, estPageAttente, horlogeEssai, muet, objet } from "./outils.js";
 
 const SANTE = "/api/sante";
@@ -32,8 +30,8 @@ test("chaque outil emprunté lit ce qui existe dans ConsoleConteneur ; ses propr
   const sources = [agent.slice(debut, fin), readFileSync(new URL("../src/index.js", import.meta.url), "utf8"), ...outils.map(([, corps]) => corps)];
   const champs = new Set(sources.flatMap((s) => [...s.matchAll(/this\.([A-Za-z_$][\w$]*)\s*(\?\?=|=(?!=)|-=|\+=)/g)].map((x) => x[1])));
   champs.add("attenteMs"); // un champ de classe (attenteMs = …), sans « this. »
-  // Lu seulement par « ?. », donc sans effet ici : le cache du suivi des clients (AgentClient), vidé après une restauration
-  // ou une migration ; la console ne l'a jamais.
+  // Lu seulement par « ?. », donc sans effet ici : le cache du suivi des clients (AgentClient), vidé après une
+  // restauration ; la console ne l'a jamais.
   const sansEffet = new Set(["cacheSuivi"]);
   for (const [nom, corps] of outils)
     for (const x of sansEffet) assert.equal(corps.split(`this.${x}`).length, corps.split(`this.${x}?.`).length, `${nom} : this.${x} hors de « ?. »`);
@@ -49,27 +47,20 @@ test("chaque outil emprunté lit ce qui existe dans ConsoleConteneur ; ses propr
   assert.deepEqual([ConsoleConteneur.port, ConsoleConteneur.cheminSante, ConsoleConteneur.famille, ConsoleConteneur.juridiction], [3000, SANTE, "console", "eu"]);
 });
 
-test("l'état de la recopie de la console : ses 29 tables, rien du noyau ; ses alertes nommées comme celles de Conteneur", async () => {
+test("l'état de la recopie de la console : un seul par objet ; ses alertes nommées comme celles de Conteneur", async () => {
   const { o } = objet();
   const r = o.recopie();
   assert.equal(r, o.recopie(), "un seul état par objet");
-  // Plus compte_accord (lot 1 de l'audit), clone_inscription_defaite (relecture de la PR 329) et admin_clone_remboursement
-  // (lot 3 de l'audit, 3.6), puis clone_accord_cle (sous-lot 26.8).
-  assert.equal(TABLES.length, 25 + 4);
-  for (const t of TABLES) assert.equal(r.tableValide(t.nom), true, t.nom);
-  for (const nom of ["megga_fil", "agno_sessions", "inconnue", "__proto__", "constructor", "USER"]) assert.equal(r.tableValide(nom), false, nom);
   // Les alertes de la recopie : le même nom que sous Conteneur (recopie_…, et celles déjà nommées gardent leur nom).
   await r.alerter("temoin", "essai");
   await r.alerter("exports_plafond", "essai");
   assert.deepEqual((await o.etat()).alertes.map((a) => a.quoi), ["recopie_temoin", "exports_plafond"]);
-  const conteneur = new Conteneur({ storage: o.ctx.storage, container: o.ctx.container, blockConcurrencyWhile: (f) => f() }, {});
-  assert.equal(conteneur.recopie().tableValide("megga_fil"), true, "la porte garde les tables du noyau");
-  assert.equal(conteneur.recopie().tableValide("user"), false);
 });
 
 test("sous l'option B : la base locale, sans adresse Neon d'aucune source, le jeton interne, la clé publique, quatre interceptions", async () => {
-  const { o, journal } = objet({ secrets: { DATABASE_URL_NEON: NEON }, env: { COURRIEL: { send: async () => {} }, COURRIEL_EXPEDITEUR: "code@notifications.megga.ai" } });
-  await o.recopie().activer(true);
+  // La console basculée le 02.12.2026 garde DATABASE_URL_NEON dans son objet, et peut-être CONSOLE_BASE_URL sur le Worker.
+  const { o, journal } = objet({ secrets: { DATABASE_URL_NEON: NEON }, env: { CONSOLE_BASE_URL: NEON, COURRIEL: { send: async () => {} }, COURRIEL_EXPEDITEUR: "code@notifications.megga.ai" } });
+  await o.ctx.storage.put("migration_neon_copie", { neon: {} });
   const r = await o.fetch(new Request("https://console.megga.ai/admin"));
   assert.equal(r.status, 200);
   const env = journal.starts[0].env;
@@ -78,6 +69,10 @@ test("sous l'option B : la base locale, sans adresse Neon d'aucune source, le je
   // Ni le secret du Worker (CONSOLE_BASE_URL), ni l'adresse gardée pour le retour arrière : l'amorce les refuserait.
   assert.ok(!("CONSOLE_BASE_URL" in env) && !("DATABASE_URL_NEON" in env));
   assert.doesNotMatch(JSON.stringify(env), /neon|mdp|postgres/i);
+  // Neon retiré : l'adresse gardée et l'empreinte de la copie sont effacées de l'objet à ce démarrage, au journal par leur nom.
+  assert.deepEqual(await o.ctx.storage.get("secrets"), {});
+  assert.equal(await o.ctx.storage.get("migration_neon_copie"), undefined);
+  assert.ok((await o.base()).audit.some((a) => a.action === "oublier Neon" && a.resultat === "retirés du stockage : DATABASE_URL_NEON"));
   assert.equal(env.INTERNE_TOKEN, await jetonInterne(ADMIN, "console"));
   assert.equal(env.MEGGA_SAUVEGARDES_CLE, CLE_PUBLIQUE);
   assert.equal(env.BETTER_AUTH_SECRET, "secret-auth");
@@ -90,7 +85,6 @@ test("sous l'option B : la base locale, sans adresse Neon d'aucune source, le je
   assert.match(props.dossier, /^console\/console\/[0-9a-f]{32}$/);
   // Sous l'option B, sans ADMIN_TOKEN, la console ne démarre pas : ni export ni arrêt doux sans jeton interne.
   const sans = objet({ env: { ADMIN_TOKEN: undefined } });
-  await sans.o.recopie().activer(true);
   await muet(async () => estPageAttente(await sans.o.fetch(new Request("https://console.megga.ai/"))));
   assert.equal(sans.journal.starts.length, 0);
 });
@@ -255,11 +249,12 @@ test("la veille sous l'option B : l'écart de recopie lu sur /api/sante, l'expor
   ecart = 0;
   await o.veiller(deux + 180_000);
   assert.ok(!(await o.etat()).alertes.some((a) => a.quoi === "base_ecart" && !a.resolue));
-  // Sur Neon : ni relevé, ni export.
-  const neon = objet();
-  await neon.o.veiller(deux);
-  assert.equal(await neon.o.ctx.storage.get("base_sli"), undefined);
-  assert.equal(neon.journal.requetes.filter((r) => r.chemin === "/interne/exporter").length, 0);
+  // Hors de l'option B : la console ne démarre pas (Neon est retiré) ; ni relevé, ni export.
+  const hors = objet({ optionB: false });
+  await muet(() => assert.rejects(hors.o.veiller(deux), /pas sur l'option B/));
+  assert.equal(await hors.o.ctx.storage.get("base_sli"), undefined);
+  assert.equal(hors.journal.starts.length, 0);
+  assert.equal(hors.journal.requetes.filter((r) => r.chemin === "/interne/exporter").length, 0);
 });
 
 test("la veille revérifie une console qui ne répond plus : relancée avec le même bail, son amorce refuse, et elle est arrêtée pour un bail neuf", async () => {
@@ -289,7 +284,7 @@ test("la veille revérifie une console qui ne répond plus : relancée avec le m
   }
 });
 
-test("un redémarrage demandé (de nouveaux secrets) se fait à l'alarme, en douceur ; jamais sous le gel ni pendant une migration", async () => {
+test("un redémarrage demandé se fait à l'alarme, en douceur ; jamais sous le gel ni pendant une restauration", async () => {
   const { o, journal } = objet();
   await o.fetch(new Request("https://console.megga.ai/"));
   assert.equal(await o.redemarrer(), true);
@@ -299,112 +294,21 @@ test("un redémarrage demandé (de nouveaux secrets) se fait à l'alarme, en dou
   assert.equal(journal.starts.length, 2);
   assert.equal(await o.ctx.storage.get("a_redemarrer"), undefined);
   // Sous le gel : ce qui tourne est peut-être un service de la base ; rien n'est demandé.
-  const gelee = objet({ secrets: { DATABASE_URL: NEON } });
+  const gelee = objet();
   await gelee.o.fetch(new Request("https://console.megga.ai/"));
-  await gelee.ctx.storage.put("gel", { depuis: Date.now(), raison: "migration", restauration: false });
+  await gelee.ctx.storage.put("gel", { depuis: Date.now(), raison: "restauration", restauration: false });
   assert.equal(await gelee.o.redemarrer(), false);
   assert.equal(await gelee.ctx.storage.get("a_redemarrer"), undefined);
 });
 
-test("D9 : l'adresse Neon rangée dans l'objet, jamais rendue ; directe seulement ; sur Neon, un redémarrage, sous l'option B, aucun", async () => {
-  assert.equal(adresseNeonDirecte(NEON), true);
-  for (const mauvaise of ["postgresql://r:x@ep-essai-pooler.eu-central-1.aws.neon.tech/neondb", "postgresql://r:x@EP-ESSAI-POOLER.eu-central-1.aws.neon.tech/neondb", "postgresql://r:x@ep-essai.neon.tech/", "https://ep-essai.neon.tech/db", "pas une adresse", ""])
-    assert.equal(adresseNeonDirecte(mauvaise), false, mauvaise);
+test("Neon retiré : aucun secret ne se range dans l'objet de la console, une adresse de base moins que tout", async () => {
   const { o } = objet();
   await o.fetch(new Request("https://console.megga.ai/"));
-  await assert.rejects(o.poserSecrets({ DATABASE_URL: "postgresql://r:x@ep-essai-pooler.eu-central-1.aws.neon.tech/neondb" }), /directe est attendue/);
-  await assert.rejects(o.poserSecrets({ AUTRE: "x" }), /aucun secret reconnu/);
-  assert.deepEqual(await o.poserSecrets({ DATABASE_URL: NEON, AUTRE: "x" }), ["DATABASE_URL"]);
-  assert.deepEqual(await o.ctx.storage.get("secrets"), { DATABASE_URL: NEON });
-  assert.equal(await o.ctx.storage.get("a_redemarrer"), true, "sur Neon, la console relira son adresse");
-  // Jamais l'adresse (son mot de passe, son hôte) ; le journal de la console dit seulement les noms rangés et les refus.
-  assert.doesNotMatch(JSON.stringify(await o.base()), /neon\.tech|role:secret|:secret@/);
-  // Sous l'option B : l'adresse gardée pour le retour arrière se repose sans rien redémarrer.
-  const b = objet();
-  await b.o.recopie().activer(true);
-  await b.o.fetch(new Request("https://console.megga.ai/"));
-  assert.deepEqual(await b.o.poserSecrets({ DATABASE_URL_NEON: NEON }), ["DATABASE_URL_NEON"]);
-  assert.equal(await b.ctx.storage.get("a_redemarrer"), undefined);
-});
-
-test("le compte rendu d'une migration de la console nomme ses tables ; un nom hors de la liste est refusé", async () => {
-  const { o } = objet({ secrets: { DATABASE_URL: NEON } });
-  await o.ctx.storage.put("gel", { depuis: Date.now(), raison: "migration", restauration: false });
-  await muet(() => o.migrer());
-  const r = o.recopie();
-  const bail = await r.nouveauBail("migration");
-  const e = await r.charger();
-  const empreintes = Object.fromEntries(TABLES.map((t) => [t.nom, { lignes: 1, sha256: "a".repeat(64) }]));
-  const base = { ok: true, etape: "copie", txid: 3, neon: empreintes, attendu: empreintes, touchees: [], ecarts: [], lignes: 25, tables: 25, duree_s: 1, effacees: 0, comparees: 25 };
-  // Un nom du noyau, une table inconnue : mal formé.
-  for (const mauvais of [{ ...base, ecarts: ["megga_fil"] }, { ...base, neon: { ...empreintes, inconnue: { lignes: 1, sha256: "a".repeat(64) } } }]) {
-    assert.deepEqual(await o.reserveMigration({ bail: bail.bail, secret: e.bail.secret, compte_rendu: mauvais }), { ok: false, code: "forme" });
-  }
-  assert.deepEqual(await o.reserveMigration({ bail: bail.bail, secret: e.bail.secret, compte_rendu: base }), { ok: true });
-  assert.deepEqual((await r.charger()).migration.rapport.ecarts, []);
-});
-
-test("après la bascule, les empreintes de Neon de la copie sont gardées et rendues au retour ; un retour qui a écrit puis échoué les remplace", async () => {
-  const horloge = horlogeEssai();
-  try {
-    const { o } = objet({ secrets: { DATABASE_URL: NEON } });
-    const r = o.recopie();
-    const empreintes = (sha) => Object.fromEntries(TABLES.map((t) => [t.nom, { lignes: 1, sha256: sha.repeat(64) }]));
-    const neonCopie = empreintes("a");
-    // Un passage du service « migration » : un bail, ce que la réserve lui rend, son compte rendu, puis l'arrêt.
-    const passage = async (compteRendu) => {
-      const b = await r.nouveauBail("migration");
-      const etat = await r.pourReserve({ bail: b.bail, remettre: true, protocoles: [1, 2, 3] });
-      assert.deepEqual(await o.reserveMigration({ bail: b.bail, secret: etat.secret, compte_rendu: { ok: true, ecarts: [], touchees: [], lignes: 25, tables: 25, duree_s: 1, comparees: 25, ...compteRendu } }), { ok: true });
-      await r.retirerBail();
-      return { etat, fin: await r.terminerMigration() };
-    };
-    await o.ctx.storage.put("gel", { depuis: Date.now(), raison: "migration", restauration: false });
-    await muet(() => o.migrer());
-    const e = await r.charger();
-    e.temoins[e.migration.lignee] = 3; // la copie recopiée jusqu'au TXID 3
-    await r.enregistrer();
-    assert.deepEqual((await passage({ etape: "copie", txid: 3, neon: neonCopie, attendu: empreintes("b") })).fin, { suite: "verification" });
-    const verif = await passage({ etape: "verification" });
-    assert.deepEqual(verif.etat.migration.neon, neonCopie, "la vérification reçoit les empreintes de la copie");
-    assert.equal(verif.fin.bascule, true);
-    // Basculée : les empreintes de la copie oubliées, celles de Neon gardées à part.
-    assert.equal(await o.ctx.storage.get(CLE_EMPREINTES), undefined);
-    assert.deepEqual((await o.ctx.storage.get(CLE_NEON_COPIE)).neon, neonCopie);
-    // La fin de la bascule, comme l'alarme la fait : l'adresse rangée sous DATABASE_URL_NEON, l'étape close.
-    await muet(() => o.finirMigration());
-    assert.deepEqual(await o.ctx.storage.get("secrets"), { DATABASE_URL_NEON: NEON });
-    // Le retour arrière : la cellule gelée par une personne, puis le service reçoit les empreintes de Neon à la copie.
-    await muet(() => o.revenir());
-    let b = await r.nouveauBail("migration");
-    let etat = await r.pourReserve({ bail: b.bail, remettre: true, protocoles: [1, 2, 3] });
-    assert.deepEqual([etat.migration.etape, etat.migration.neon], ["retour", neonCopie]);
-    // Une seule fois, avec le secret : un second appel ne les rend plus.
-    assert.equal((await r.pourReserve({ bail: b.bail, protocoles: [1, 2, 3] })).migration.neon, undefined);
-    // Ce retour écrit chez Neon, puis trouve un écart : il échoue, et Neon porte son écriture. Les empreintes d'après
-    // l'écriture, mal formées (une table hors de la liste), sont refusées ; bien formées, elles remplacent celles de la copie.
-    const neonApres = empreintes("c");
-    const retour = (compteRendu) => ({ ok: true, etape: "retour", ecarts: [], touchees: [], lignes: 25, tables: 25, duree_s: 1, comparees: 25, ...compteRendu });
-    assert.deepEqual(await o.reserveMigration({ bail: b.bail, secret: etat.secret, compte_rendu: retour({ ecarts: ["user"], neon: { ...neonApres, inconnue: neonApres.user } }) }), { ok: false, code: "forme" });
-    assert.deepEqual((await o.ctx.storage.get(CLE_NEON_COPIE)).neon, neonCopie);
-    assert.deepEqual(await o.reserveMigration({ bail: b.bail, secret: etat.secret, compte_rendu: retour({ ecarts: ["user"], neon: neonApres }) }), { ok: true });
-    await r.retirerBail();
-    assert.match((await r.terminerMigration()).raison, /écarts dans 1 table/);
-    await muet(() => o.finirMigration());
-    assert.deepEqual((await o.ctx.storage.get(CLE_NEON_COPIE)).neon, neonApres);
-    // Le retour suivant reçoit ce que Neon porte vraiment : les empreintes d'après l'écriture.
-    await muet(() => o.revenir());
-    b = await r.nouveauBail("migration");
-    etat = await r.pourReserve({ bail: b.bail, remettre: true, protocoles: [1, 2, 3] });
-    assert.deepEqual([etat.migration.etape, etat.migration.neon], ["retour", neonApres]);
-    assert.deepEqual(await o.reserveMigration({ bail: b.bail, secret: etat.secret, compte_rendu: retour({ neon: empreintes("d") }) }), { ok: true });
-    await r.retirerBail();
-    assert.equal((await r.terminerMigration()).retour, true);
-    // Revenue sur Neon : les empreintes gardées ne disent plus rien.
-    assert.equal(await o.ctx.storage.get(CLE_NEON_COPIE), undefined);
-  } finally {
-    horloge.remettre();
-  }
+  await assert.rejects(o.poserSecrets({ DATABASE_URL: NEON }), /DATABASE_URL refusé/);
+  await assert.rejects(o.poserSecrets({ DATABASE_URL_NEON: NEON }), /DATABASE_URL_NEON refusé/);
+  await assert.rejects(o.poserSecrets({ GESTIONNAIRES: "x" }), /aucun secret reconnu/);
+  assert.equal(await o.ctx.storage.get("secrets"), undefined);
+  assert.equal(await o.ctx.storage.get("a_redemarrer"), undefined);
 });
 
 /** Le Worker avec l'objet de la console derrière CONSOLE, comme getByName le rendrait (RPC : ses méthodes, en direct). */
@@ -431,24 +335,22 @@ test("l'administration : un jeton à part, l'état de la base, le gel, le dégel
   assert.equal(gel.r.status, 200);
   assert.equal((await gel.r.json()).gel.raison, "essai du lot 3");
   assert.deepEqual(journal.signaux, [15]);
-  // Migrer sans adresse Neon rangée : refusé et nommé, au journal aussi.
-  const migrer = await muet(() => Worker.fetch(admin("/base/migrer", { methode: "POST" }), env));
-  assert.equal(migrer.r.status, 409);
-  assert.match((await migrer.r.json()).erreur, /aucune base Neon/);
-  // Restaurer : un instant mal écrit, 400 ; la cellule sur Neon, 409.
+  // Neon retiré : ni migrer ni revenir.
+  for (const action of ["migrer", "revenir"]) assert.equal((await Worker.fetch(admin(`/base/${action}`, { methode: "POST" }), env)).status, 404, action);
+  // Restaurer : un instant mal écrit, 400 ; un instant que la console n'a pas, 409.
   assert.equal((await Worker.fetch(admin("/base/restaurer", { methode: "POST", corps: { quand: "hier" } }), env)).status, 400);
   assert.equal((await muet(() => Worker.fetch(admin("/base/restaurer", { methode: "POST", corps: { quand: "2026-11-30T10:00:00Z" } }), env))).r.status, 409);
   const degel = await muet(() => Worker.fetch(admin("/base/degeler", { methode: "POST" }), env));
   assert.deepEqual(await degel.r.json(), { degele: true });
   const actions = (await o.base()).audit.map((a) => a.action);
-  assert.deepEqual(actions, ["geler", "migrer", "restaurer", "dégeler"]);
+  assert.deepEqual(actions, ["geler", "restaurer", "dégeler"]);
   // Un objet qui tourne encore l'ancien code : 409, rien n'est fait.
   const ancien = await Worker.fetch(admin("/base/geler", { methode: "POST" }), { ...env, VERSION_PORTE: { id: "nouvelle", tag: "n" } });
   assert.equal(ancien.status, 409);
   assert.equal((await o.gel()), null);
 });
 
-test("l'administration : les exports listés et lus par leur en-tête, l'export à la demande, l'adresse Neon posée (D9)", async () => {
+test("l'administration : les exports listés et lus par leur en-tête, l'export à la demande ; plus de route pour une adresse Neon", async () => {
   const { o, journal } = objet();
   const env = workerAvec(o);
   assert.deepEqual(await (await Worker.fetch(admin("/base/exports"), env)).json(), { exports: [] });
@@ -475,29 +377,11 @@ test("l'administration : les exports listés et lus par leur en-tête, l'export 
   assert.match((await sousGel.r.json()).erreur, /gelée/);
   assert.equal(journal.requetes.filter((x) => x.chemin === "/interne/exporter").length, avantGel);
   await o.ctx.storage.delete("gel");
-  // D9 : PUT seulement ; une adresse par le regroupement refusée ; rendue par son nom seul.
-  assert.equal((await Worker.fetch(admin("/secrets", { methode: "POST", corps: { DATABASE_URL: NEON } }), env)).status, 405);
-  const pooler = await Worker.fetch(admin("/secrets", { methode: "PUT", corps: { DATABASE_URL_NEON: "postgresql://r:x@ep-a-pooler.eu-central-1.aws.neon.tech/neondb" } }), env);
-  assert.equal(pooler.status, 400);
-  // L'hôte d'une adresse postgres: garde sa casse : « -POOLER » est aussi le regroupement.
-  const majuscules = await Worker.fetch(admin("/secrets", { methode: "PUT", corps: { DATABASE_URL_NEON: "postgresql://r:x@EP-A-POOLER.eu-central-1.aws.neon.tech/neondb" } }), env);
-  assert.equal(majuscules.status, 400);
-  const pose = await Worker.fetch(admin("/secrets", { methode: "PUT", corps: { DATABASE_URL_NEON: NEON } }), env);
-  assert.equal(await pose.text(), "rangés : DATABASE_URL_NEON");
-  assert.equal(pose.headers.get("cache-control"), "no-store");
-  // D9 au journal de la console : les refus et les noms rangés, jamais une adresse.
-  const d9 = (await o.base()).audit.filter((a) => a.action === "secrets");
-  assert.deepEqual(d9.map((a) => a.resultat), [
-    "refusé : DATABASE_URL_NEON : une adresse postgres:// directe est attendue (pas « -pooler »)",
-    "refusé : DATABASE_URL_NEON : une adresse postgres:// directe est attendue (pas « -pooler »)",
-    "rangés : DATABASE_URL_NEON",
-  ]);
-  assert.doesNotMatch(JSON.stringify((await o.base()).audit), /role:secret|ep-essai|ep-a-pooler|neon\.tech/i);
-  // Un objet qui tourne encore l'ancien code : D9 et l'invitation attendent aussi (409), rien n'est rangé ni créé.
+  // Neon retiré : la route qui rangeait l'adresse Neon de la console (D9) n'existe plus.
+  for (const methode of ["PUT", "POST"]) assert.equal((await Worker.fetch(admin("/secrets", { methode, corps: { DATABASE_URL_NEON: NEON } }), env)).status, 404, methode);
+  assert.equal(await o.ctx.storage.get("secrets"), undefined);
+  // Un objet qui tourne encore l'ancien code : l'invitation attend (409), rien n'est créé.
   const ancien = { ...env, VERSION_PORTE: { id: "nouvelle", tag: "n" } };
-  const secretsAncien = await Worker.fetch(admin("/secrets", { methode: "PUT", corps: { DATABASE_URL_NEON: NEON.replace("neondb", "autre") } }), ancien);
-  assert.equal(secretsAncien.status, 409);
-  assert.equal((await o.ctx.storage.get("secrets")).DATABASE_URL_NEON, NEON);
   assert.equal((await Worker.fetch(admin("/inviter", { methode: "POST", corps: { courriel: "chef@megga.test" } }), ancien)).status, 409);
   assert.equal(journal.requetes.filter((r) => r.chemin === "/interne/inviter").length, 0);
 });

@@ -185,12 +185,9 @@ describe("ce qu'un compte supprimé laisse : rien", () => {
     await ecrire("INSERT INTO clone_code (courriel, empreinte, expire_le, essais) VALUES (?, 'e', ?, 0)", `nouvelle:${id}:${marque}.nouvelle@exemple.fr`, QUAND);
   }
 
-  /** Toutes les tables de la base, sous chaque moteur. */
+  /** Toutes les tables de la base. */
   const toutesLesTables = async (b: Base) =>
-    (b.dialecte === "postgres"
-      ? await b.tous<{ name: string }>("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'")
-      : await b.tous<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%'")
-    ).map((t) => t.name);
+    (await b.tous<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%'")).map((t) => t.name);
 
   /** Les lignes de toute la base où `texte` paraît, sans tenir compte de la casse : « table : ligne ». */
   async function ouParait(b: Base, texte: string): Promise<string[]> {

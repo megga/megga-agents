@@ -7,7 +7,7 @@ import { creerRole, lireRole, modifierRole, retirerRole } from "@/lib/admin/role
 import { TA } from "@/lib/admin/textes";
 import { Refus } from "@/lib/agents";
 import type { Base } from "@/lib/donnees/base";
-import { moteursEssai } from "../moteurs";
+import { type Moteur, moteursEssai } from "../moteurs";
 import { baseEssai, compte, membre, roleVide, T0 } from "./aides";
 
 // Les cinq règles qui tenaient à ce que SQLite fait une chose à la fois : chaque essai lance deux opérations ensemble
@@ -28,11 +28,8 @@ function bouchon(b: Base): { ouvrir: () => void; fin: Promise<void> } {
 
 const attendre = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/**
- * Une base d'essai dont le pool Postgres a déjà plusieurs connexions ouvertes : les deux opérations partent chacune sur la
- * sienne, tout de suite, et se croisent vraiment (sans cela, la seconde attendrait l'ouverture d'une connexion).
- */
-async function base(moteur: "sqlite" | "postgres"): Promise<Base> {
+/** Une base d'essai, déjà interrogée quatre fois avant les deux opérations qui se croisent. */
+async function base(moteur: Moteur): Promise<Base> {
   const b = await baseEssai(moteur);
   await Promise.all(Array.from({ length: 4 }, () => b.un("SELECT 1 AS n")));
   return b;
