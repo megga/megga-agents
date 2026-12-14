@@ -19,7 +19,7 @@ export { COLONNE, FIL } from "./styles";
 
 
 /** Le clone parle : son visage, puis sa bulle (ou ses cartes, en dessous). */
-export function MessageClone({ children, cartes }: { children?: React.ReactNode; cartes?: React.ReactNode }) {
+export function MessageClone({ children, cartes, cible }: { children?: React.ReactNode; cartes?: React.ReactNode; cible?: string }) {
   // La couleur du clone, choisie dans sa fiche (le bleu de la toile sinon).
   const couleur = useCouleurClone();
   return (
@@ -33,7 +33,7 @@ export function MessageClone({ children, cartes }: { children?: React.ReactNode;
           Une réponse faite d'une seule carte garde donc sa bulle.
         */}
         {(children || cartes) && (
-          <div className="max-w-full rounded-[6px_20px_20px_20px] bg-[color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-fond))] px-4 py-2.5 text-c-texte">
+          <div data-cible={cible} className="bulle max-w-full rounded-[6px_20px_20px_20px] bg-[color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-fond))] px-4 py-2.5 text-c-texte">
             {children && <p className="m-0 whitespace-pre-wrap">{children}</p>}
             {cartes}
           </div>
@@ -44,9 +44,9 @@ export function MessageClone({ children, cartes }: { children?: React.ReactNode;
 }
 
 /** Vous parlez : votre bulle, à droite ; ou une pièce jointe, dans sa propre bulle (la toile, .msg-moi .doc-msg). */
-export function MessageMoi({ children, pieces }: { children: React.ReactNode; pieces?: React.ReactNode }) {
+export function MessageMoi({ children, pieces, cible }: { children: React.ReactNode; pieces?: React.ReactNode; cible?: string }) {
   return (
-    <div className="msg-moi max-w-[75%] self-end rounded-[20px_6px_20px_20px] bg-[var(--bulle-moi,var(--c-champ))] px-4 py-2.5 whitespace-pre-wrap text-c-texte @max-[700px]:max-w-[85%]">
+    <div data-cible={cible} className="msg-moi max-w-[75%] self-end rounded-[20px_6px_20px_20px] bg-[var(--bulle-moi,var(--c-champ))] px-4 py-2.5 whitespace-pre-wrap text-c-texte @max-[700px]:max-w-[85%]">
       {pieces ? (
         <>
           {children ? <p className="m-0">{children}</p> : null}

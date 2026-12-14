@@ -330,7 +330,7 @@ export function Coquille({
           <FenetreNouvelAgent />
           {recherche.montee && (
             <Suspense fallback={null}>
-              <Recherche ouverte={recherche.ouverte} fermer={recherche.fermer} appel={recherche.appel} compte={utilisateur} />
+              <Recherche ouverte={recherche.ouverte} fermer={recherche.fermer} appel={recherche.appel} compte={utilisateur} prenom={prenom} />
             </Suspense>
           )}
         </div>

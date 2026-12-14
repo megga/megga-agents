@@ -6,6 +6,9 @@ import {
   debutMot,
   garderRecente,
   lignesApplications,
+  cibleDocument,
+  cibleMessage,
+  lignesConversation,
   lignesPortrait,
   lignesReglages,
   lireRecentes,
@@ -17,6 +20,7 @@ import {
   plat,
   ranger,
   retirerRecente,
+  sansExtension,
   vueSection,
 } from "@/lib/clone-recherche";
 import { TS } from "@/lib/admin/textes-securite";
@@ -385,5 +389,50 @@ describe("les Applications cherchées", () => {
   it("lit au plus 500 outils tiers", () => {
     const l = Array.from({ length: 800 }, (_, i) => ({ id: `o${i}`, nom: `Outil ${i}`, etat: "non_branche", outils: 0 }));
     expect(lignesApplications(null, l)).toHaveLength(500);
+  });
+});
+
+describe("les messages et les documents cherchés", () => {
+  it("prend les messages des deux côtés et les pièces du titulaire, ciblés par l'identifiant de la porte", () => {
+    const { messages, documents } = lignesConversation([
+      { id: 3, auteur: "titulaire", canal: "app", texte: "Voici la facture", le: "2026-12-14T08:00:00.000Z", pieces: [{ id: 9, nom: "Facture EDF.pdf", taille: 1200, type: "application/pdf" }] },
+      { id: 4, auteur: "clone", canal: "app", texte: "Bien reçue, je la range." },
+    ]);
+    expect(messages).toEqual([
+      { cle: "msg-3", texte: "Voici la facture", moi: true, le: "2026-12-14T08:00:00.000Z", cible: "msg-3" },
+      { cle: "msg-4", texte: "Bien reçue, je la range.", moi: false, le: null, cible: "msg-4" },
+    ]);
+    expect(documents).toEqual([{ cle: "doc-3-0", nom: "Facture EDF.pdf", le: "2026-12-14T08:00:00.000Z", cible: "doc-3-0" }]);
+  });
+
+  it("laisse un échange sans identifiant de la porte, d'un autre auteur, sans texte, et les pièces d'une réponse du clone", () => {
+    const { messages, documents } = lignesConversation([
+      { id: "local-1", auteur: "titulaire", texte: "en route" },
+      { id: 0, auteur: "titulaire", texte: "zéro" },
+      { id: 5, auteur: "systeme", texte: "autre" },
+      { id: 6, auteur: "clone", texte: "   " },
+      { id: 7, auteur: "clone", texte: "avec pièce", pieces: [{ nom: "a.pdf", taille: 1, type: "application/pdf" }] },
+      { id: 8, auteur: "titulaire", texte: "", pieces: [{ nom: "Photo.jpg", taille: 10, type: "image/jpeg" }, { nom: "", taille: 1 }] },
+      null,
+      "texte",
+    ]);
+    expect(messages.map((m) => m.cle)).toEqual(["msg-7"]);
+    expect(documents.map((d) => d.cle)).toEqual(["doc-8-0"]);
+  });
+
+  it("vise les bulles que l'écran de la conversation marque", () => {
+    expect(cibleMessage(12)).toBe("msg-12");
+    expect(cibleDocument(12, 1)).toBe("doc-12-1");
+  });
+
+  it("rend des listes vides pour une réponse illisible", () => {
+    expect(lignesConversation(null)).toEqual({ messages: [], documents: [] });
+    expect(lignesConversation({ echanges: [] })).toEqual({ messages: [], documents: [] });
+  });
+
+  it("cherche un document par son nom sans extension", () => {
+    expect(sansExtension("Déclaration d'impôts 2024.pdf")).toBe("Déclaration d'impôts 2024");
+    expect(sansExtension("sans-extension")).toBe("sans-extension");
+    expect(noter(motsDe("impots"), sansExtension("Déclaration d'impôts 2024.pdf"), "Déclaration d'impôts 2024.pdf")).toBe(2);
   });
 });
