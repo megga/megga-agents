@@ -50,7 +50,7 @@ export async function FicheClone({ id, a, onglet }: { id: string; a: Acces; ongl
         etat={f ? etatDuClone(f.coupe, f.vu_le) : null}
         relance={d ? { qui: d.par === a.utilisateur ? TCA.vous : qui?.name || qui?.email || d.par, parMoi: d.par === a.utilisateur } : null}
         gerer={gerer}
-        compte={compte && { id: compte.id, suspendu: compte.suspendu, sessions: compte.sessions, deuxFacteurs: compte.deuxFacteurs, main: compte.main }}
+        compte={compte && { id: compte.id, suspendu: compte.suspendu, sessions: compte.sessions, deuxFacteurs: compte.deuxFacteurs, main: compte.main, supprimer: compte.supprimer }}
       />
       {f && argent && (
         <div className="kk-onglets">
