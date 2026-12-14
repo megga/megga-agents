@@ -135,13 +135,14 @@ describe("la table du lot A1, les documents", () => {
       for (const c of requisDe("coda", x.outil)) expect(Object.values(x.champs), `${g}.${c}`).toContain(c);
   });
 
-  it("Coda est la seizième application à clé, de la famille « a », jointe à coda.io seul ; les deux fichiers ferment la liste", () => {
+  it("Coda est la seizième application à clé, de la famille « a », jointe à coda.io seul ; les deux fichiers précèdent ceux des lots A2 et A3", () => {
     const coda = applicationCle("coda")!;
     expect(coda).toMatchObject({ id: "coda", nom: "Coda", famille: "a", genreCle: "SECRET_TEXT", hotes: ["coda.io"], actionsAjoutees: ["create_page", "get_page_content", "list_docs", "list_rows", "update_page"] });
-    expect(APPLICATIONS_CLE.map((a) => a.id).at(-1)).toBe("coda");
-    expect(APPLICATIONS_CLE.length).toBe(16);
-    // Les huit du lot A2 les suivent (test/workflows-a2.test.ts).
-    expect(FICHIERS_APPLICATIONS.slice(-10, -8).map(([n]) => n)).toEqual(["confluence", "coda"]);
+    // A3 : Freshservice la suit, dix-septième (test/workflows-a3.test.ts).
+    expect(APPLICATIONS_CLE.map((a) => a.id).slice(-2)).toEqual(["coda", "freshservice"]);
+    expect(APPLICATIONS_CLE.length).toBe(17);
+    // Les huit du lot A2 les suivent (test/workflows-a2.test.ts), puis les deux du lot A3.
+    expect(FICHIERS_APPLICATIONS.slice(-12, -10).map(([n]) => n)).toEqual(["confluence", "coda"]);
     // Confluence n'est pas une application à clé ; ses outils épinglés sont à la version de la table.
     expect(applicationCle("confluence")).toBeUndefined();
     // W15 : la recherche s'y ajoute.

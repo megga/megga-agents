@@ -26,7 +26,7 @@ familles:
   publicite: [googleads, metaads]
   analytique: [google_analytics, mixpanel, amplitude, posthog]
   referencement: [semrush, ahrefs, google_search_console]
-  support_client: [zendesk, intercom, freshdesk, gorgias]
+  support_client: [zendesk, intercom, freshdesk, gorgias, freshservice]
   developpement: [github, gitlab, bitbucket, sentry, vercel, supabase]
   ecommerce: [shopify, woocommerce, bigcommerce]
   design: [figma, canva, miro]

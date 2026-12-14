@@ -24,6 +24,7 @@
     "@activepieces/piece-coda": "0.3.7",
     "@activepieces/piece-deepl": "0.3.1",
     "@activepieces/piece-folk": "0.2.2",
+    "@activepieces/piece-freshservice": "0.3.3",
     "@activepieces/piece-invoiceninja": "0.5.4",
     "@activepieces/piece-klaviyo": "0.2.4",
     "@activepieces/piece-mailer-lite": "0.10.4",

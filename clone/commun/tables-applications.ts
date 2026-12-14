@@ -61,6 +61,8 @@ import dynamics365 from "../../atelier/gabarits/catalogue/_applications/dynamics
 import freeagent from "../../atelier/gabarits/catalogue/_applications/freeagent.json";
 import zoho_books from "../../atelier/gabarits/catalogue/_applications/zoho_books.json";
 import zoho_invoice from "../../atelier/gabarits/catalogue/_applications/zoho_invoice.json";
+import microsoft_teams from "../../atelier/gabarits/catalogue/_applications/microsoft_teams.json";
+import freshservice from "../../atelier/gabarits/catalogue/_applications/freshservice.json";
 import type { DeclarationForme } from "./formes";
 
 /** Chaque fichier livré, par son nom (sans « .json »), dans l'ordre des tables (plus haut). */
@@ -115,6 +117,9 @@ export const FICHIERS_APPLICATIONS: readonly (readonly [string, unknown])[] = Ob
   ["freeagent", freeagent],
   ["zoho_books", zoho_books],
   ["zoho_invoice", zoho_invoice],
+  // Le lot A3 du plan 29 : Microsoft Teams sur la voie du fournisseur de connexions, Freshservice par sa clé.
+  ["microsoft_teams", microsoft_teams],
+  ["freshservice", freshservice],
 ] as const);
 
 export const VERSION_APPLICATIONS = 1;
@@ -171,7 +176,7 @@ export type DeclarationCle = Readonly<{
   logo: string;
   hotes: Liste;
   hoteDe?: string;
-  basic?: Readonly<{ utilisateur: string; motDePasse?: string }>;
+  basic?: Readonly<{ utilisateur: string; motDePasse?: string; motDePasseLitteral?: string }>;
   modeles?: Readonly<{ champ: string; refuses: Liste; lectureSeule?: Liste; jamaisEcrits?: Liste; champsDe?: string }>;
   relus?: ParOutil<Readonly<Record<string, string>>>;
   descriptions?: ParOutil<Readonly<Record<string, string>>>;
@@ -300,6 +305,11 @@ const BORNES_IDENTIFIANT = { longueur: 256, prefixes: 8, refuses: 8 };
 const BORNES_CLE = { longueur: 2000, morceaux: 8 };
 /** Un suffixe littéral d'un UUID de clé (« :fx »). */
 const SUFFIXE_CLE = /^[A-Za-z0-9_:.-]{1,16}$/;
+/**
+ * Le mot de passe écrit tel quel d'une clé envoyée en Basic (lot A3, ApplicationCle.basic) : des lettres et des chiffres, un à
+ * huit ; jamais un secret, que le fichier ne porte pas.
+ */
+const LITTERAL_BASIC = /^[A-Za-z0-9]{1,8}$/;
 /** Le nom d'un hôte fixe d'une application à clé : un nom public, en minuscules. */
 const HOTE_CLE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 /** Un modèle d'une liste de « modeles » (Odoo) : un nom de modèle, fini au plus par « * » (tout ce qui commence par lui). */
@@ -730,7 +740,9 @@ function lireCle(l: Lecteur, v: unknown): DeclarationCle {
   if (new Set(lus.map((x) => x.nom)).size !== lus.length) l.refus(s, ["champs"], "nom repris");
   const parAction = <T>(k: string, lire: (x: unknown, c: string[]) => T) => (d[k] !== undefined ? { [k]: l.dico(d[k], s, [k], OUTIL, lire) } : {});
   const actions = (k: string, vide = false) => (d[k] !== undefined ? { [k]: l.liste(d[k], s, [k], OUTIL, vide) } : {});
-  const basic = d.basic === undefined ? undefined : l.objet(d.basic, s, ["basic"], ["utilisateur"], ["motDePasse"]);
+  const basic = d.basic === undefined ? undefined : l.objet(d.basic, s, ["basic"], ["utilisateur"], ["motDePasse", "motDePasseLitteral"]);
+  // Le lot A3 : un mot de passe écrit tel quel (Freshservice : « X »), jamais avec un champ de la clé à sa place.
+  if (basic && basic.motDePasse !== undefined && basic.motDePasseLitteral !== undefined) l.refus(s, ["basic"], "un mot de passe seulement");
   const modeles = d.modeles === undefined ? undefined : l.objet(d.modeles, s, ["modeles"], ["champ", "refuses"], ["lectureSeule", "jamaisEcrits", "champsDe"]);
   return Object.freeze({
     rang: l.entier(d.rang, s, ["rang"], 1, 1000),
@@ -748,6 +760,7 @@ function lireCle(l: Lecteur, v: unknown): DeclarationCle {
           basic: Object.freeze({
             utilisateur: l.nom(basic.utilisateur, CHAMP, s, ["basic", "utilisateur"]),
             ...(basic.motDePasse !== undefined ? { motDePasse: l.nom(basic.motDePasse, CHAMP, s, ["basic", "motDePasse"]) } : {}),
+            ...(basic.motDePasseLitteral !== undefined ? { motDePasseLitteral: l.nom(basic.motDePasseLitteral, LITTERAL_BASIC, s, ["basic", "motDePasseLitteral"]) } : {}),
           }),
         }
       : {}),

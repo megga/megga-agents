@@ -145,7 +145,14 @@
       "genre": "lire",
       "entree": { "type": "object", "properties": { "ticket": { "type": "string" } }, "required": ["ticket"] },
       "applications": {
-        "zendesk": { "outil": "ZENDESK_GET_TICKET_COMMENTS", "version": "20261208_00", "champs": { "ticket": "ticket_id" }, "entiers": ["ticket_id"] }
+        "zendesk": { "outil": "ZENDESK_GET_TICKET_COMMENTS", "version": "20261208_00", "champs": { "ticket": "ticket_id" }, "entiers": ["ticket_id"] },
+        "freshservice": {
+          "outil": "ai_get_ticket",
+          "champs": { "ticket": "ticket_id" },
+          "entiers": ["ticket_id"],
+          "constantes": { "include_conversations": "yes" },
+          "coupe": "freshservice_ticket"
+        }
       }
     },
     "support_client__repondre": {
@@ -159,6 +166,12 @@
           "libres": ["body"],
           "entiers": ["ticket_id"],
           "constantes": { "public": true }
+        },
+        "freshservice": {
+          "outil": "ai_reply_to_ticket",
+          "champs": { "ticket": "ticket_id", "corps": "body" },
+          "libres": ["body"],
+          "entiers": ["ticket_id"]
         }
       }
     },
@@ -495,6 +508,13 @@
           "version": "20261208_00",
           "champs": {},
           "constantes": { "query": "type:ticket created>7days", "per_page": 25, "sort_by": "created_at" }
+        },
+        "freshservice": {
+          "outil": "ai_search_tickets",
+          "champs": {},
+          "constantes": { "per_page": 25 },
+          "dates": { "updated_since": "il_y_a_7_jours" },
+          "coupe": "freshservice_tickets"
         }
       }
     },
@@ -567,6 +587,13 @@
           "version": "20261208_00",
           "champs": {},
           "constantes": { "query": "during:yesterday", "count": 25, "sort": "timestamp", "sort_dir": "desc" }
+        },
+        "microsoft_teams": {
+          "outil": "MICROSOFT_TEAMS_SEARCH_MESSAGES",
+          "version": "20261211_00",
+          "champs": {},
+          "constantes": { "query": "sent>=today-1 AND sent<today", "size": 25, "enable_top_results": false },
+          "coupe": "teams_messages_veille"
         }
       }
     },

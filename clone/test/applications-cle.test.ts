@@ -561,6 +561,8 @@ describe("le Worker d'applications", () => {
       "coda update_page": { cle: { secret_text: "cle-essai-coda-1" }, autres: { docId: "AbCDeFGH", pageIdOrName: "canvas-AbCDeF", content: "Texte.", contentFormat: "markdown", insertionMode: "append" } },
       // W15 : la ligne modifiée dans Coda, sans « disableParsing ».
       "coda update_row_by_id": { cle: { secret_text: "cle-essai-coda-1" }, autres: { docId: "AbCDeFGH", tableIdOrName: "grid-Clients1", rowIdOrName: "i-Ab12Cd", cells: { Ville: "Genève" } } },
+      // A3 : la réponse publique à un ticket Freshservice, sans copie ni copie cachée.
+      freshservice: { cle: { domain: "https://atelier.freshservice.com", api_key: "CleEssaiFreshservice01" }, autres: { ticket_id: 4521, body: "Texte." } },
     };
     const entrees = APPLICATIONS_CLE.flatMap((a) => Object.entries(a.champsExclus ?? {}).flatMap(([action, champs]) => champs.map((champ) => ({ a, action, champ }))));
     expect(entrees.map((e) => `${e.a.id} ${e.action} ${e.champ}`)).toEqual([
@@ -571,6 +573,9 @@ describe("le Worker d'applications", () => {
       // W15 : la page complétée, sans nom, sous-titre, icône ni visibilité.
       ...["name", "subtitle", "iconName", "visibility"].map((c) => `coda update_page ${c}`),
       "coda update_row_by_id disableParsing",
+      // A3 : la réponse à un ticket Freshservice ne part qu'au demandeur.
+      "freshservice ai_reply_to_ticket cc_emails",
+      "freshservice ai_reply_to_ticket bcc_emails",
     ]);
     for (const { a, action, champ } of entrees) {
       const nom = `${a.id} ${action} ${champ}`;
@@ -2971,7 +2976,8 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
     // A1 : Coda, parcourue aussi.
     expect((await appel("/applications/cle", jeton, { application: "coda", cle: { secret_text: "cle-essai-coda-1" } })).statut).toBe(201);
     // A2 : Salesforce, Zoho CRM, Attio, Capsule et Dynamics 365 passent, comme HubSpot, par le fournisseur de connexions.
-    expect(Object.keys(ECRITURES_CONTROLEES)).toEqual(["brevo", "mailerlite", "close", "folk", "wordpress", "pandadoc", "pipedrive", "hubspot", "coda", "salesforce", "zoho", "attio", "capsule_crm", "dynamics365"]);
+    // A3 : Freshservice, à clé, a sa description, relue par test/workflows-a3.test.ts.
+    expect(Object.keys(ECRITURES_CONTROLEES)).toEqual(["brevo", "mailerlite", "close", "folk", "wordpress", "pandadoc", "pipedrive", "hubspot", "coda", "salesforce", "zoho", "attio", "capsule_crm", "dynamics365", "freshservice"]);
     const n2 = (["brevo", "mailerlite", "close", "folk", "coda"] as const).map((a) => [a, worker(), `k-${a}`] as const);
     for (const [app, w, serveur] of [["pandadoc", worker(), "k-pandadoc"], ["wordpress", workerB(), "k-wordpress"], ["pipedrive", worker(), "k-pipedrive"], ...n2] as const) {
       const offerts = (await w.outils({ application: app })).outils;

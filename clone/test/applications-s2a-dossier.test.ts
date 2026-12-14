@@ -25,8 +25,8 @@ describe("le dossier des applications", () => {
   it("lu en entier, il est la liste importée, fichier pour fichier", () => {
     const lus = Object.keys(DOSSIER).map(NOM).sort();
     // 35 depuis le lot A1 (Trello, Asana, ClickUp, Jira, monday et Microsoft Planner), 37 avec ses documents (Confluence et Coda),
-    // 45 avec le lot A2 (cinq CRM, FreeAgent, Zoho Books et Zoho Invoice).
-    expect(lus.length).toBe(45);
+    // 45 avec le lot A2 (cinq CRM, FreeAgent, Zoho Books et Zoho Invoice), 47 avec le lot A3 (Microsoft Teams et Freshservice).
+    expect(lus.length).toBe(47);
     expect([...FICHIERS.keys()].sort()).toEqual(lus);
     for (const [chemin, x] of Object.entries(DOSSIER)) expect(FICHIERS.get(NOM(chemin)), chemin).toEqual(x);
     expect(APPLICATIONS.map((f) => f.application)).toEqual(FICHIERS_APPLICATIONS.map(([n]) => n));

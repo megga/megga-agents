@@ -77,9 +77,11 @@ export interface ApplicationCle {
   hoteDe?: string;
   /**
    * La clé part aussi en « Basic » (base64 de « utilisateur:mot de passe ») : les deux champs que l'intégration y met, le mot
-   * de passe absent quand elle envoie « clé: » (Close). sansCle (applications/src/moteur.ts) masque aussi cette forme.
+   * de passe absent quand elle envoie « clé: » (Close). sansCle (applications/src/moteur.ts) masque aussi cette forme. Un mot
+   * de passe que l'intégration écrit tel quel, au lieu d'un champ (lot A3, Freshservice : « clé:X ») : `motDePasseLitteral`,
+   * jamais avec `motDePasse`.
    */
-  basic?: { utilisateur: string; motDePasse?: string };
+  basic?: { utilisateur: string; motDePasse?: string; motDePasseLitteral?: string };
   /**
    * Les actions qui prennent un nom de modèle libre (Odoo : `model`) : le champ, les modèles jamais permis, quelle que soit
    * l'action (« ir.* » : tout ce qui commence par « ir. »), et ceux permis seulement à une action marquée lecture ou
@@ -298,7 +300,9 @@ export function tableCle(applications: readonly FichierApplication[]): readonly 
       if (adresseSure(`https://${h}`) !== `https://${h}`) refus(`hôte « ${h} » refusé`, "hotes", String(i));
     });
     if (d.hoteDe !== undefined && champs.find((c) => c.nom === d.hoteDe)?.sorte !== "adresse") refus("champ d'adresse absent", "hoteDe");
-    if (d.basic) for (const [k, v] of Object.entries(d.basic)) if (!noms.includes(v)) refus("champ absent", "basic", k);
+    if (d.basic) for (const [k, v] of Object.entries(d.basic)) if (k !== "motDePasseLitteral" && !noms.includes(v)) refus("champ absent", "basic", k);
+    // Le mot de passe écrit tel quel (lot A3) : jamais le nom d'un champ de la clé, que le masque prendrait pour la valeur.
+    if (d.basic?.motDePasseLitteral !== undefined && noms.includes(d.basic.motDePasseLitteral)) refus("mot de passe pris pour un champ", "basic", "motDePasseLitteral");
     // Les listes ouvertes (lot N2) : chacune de LISTES_OUVERTES et champ fermé de son action ; chaque entrée de LISTES_OUVERTES
     // pour cette application, déclarée ici.
     const ouvertes = Object.hasOwn(LISTES_OUVERTES, f.application) ? LISTES_OUVERTES[f.application] : {};

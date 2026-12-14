@@ -77,6 +77,8 @@ const EXEMPLES: Record<string, Record<string, string>> = {
   wordpress: { website_url: "https://site.ch", username: "Jean Dupont", password: "abcd1234efgh5678ijkl9012" },
   // Le lot A1 : Coda, après le déplacement.
   coda: { secret_text: "abcdefgh12345678" },
+  // Le lot A3 : Freshservice, son adresse et sa clé.
+  freshservice: { domain: "https://atelier.freshservice.com", api_key: "abcdefgh12345678" },
 };
 
 /** Ce que le code lit d'une application, en valeurs : une liste absente reste distincte d'une liste vide. */
@@ -255,7 +257,7 @@ describe("S2e : APPLICATIONS_CLE figé avant le déplacement", () => {
       expect(cleValide(a, cleNormalisee(a, EXEMPLES[a.id])), a.id).toBe(true);
     }
     // Seize depuis le lot A1 (Coda).
-    expect(APPLICATIONS_CLE.length).toBe(16);
+    expect(APPLICATIONS_CLE.length).toBe(17);
 
     const formes: Record<string, Record<string, { brute: (number | [number, number])[]; normalisee: (number | [number, number])[] }>> = {};
     for (const a of APPLICATIONS_CLE) {
