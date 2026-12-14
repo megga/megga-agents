@@ -11,6 +11,12 @@
       "chemins": ["cards[].idShort", "cards[].name", "cards[].closed", "cards[].due", "cards[].dueComplete", "cards[].start", "cards[].dateLastActivity", "cards[].labels[].name"],
       "plafond": 25,
       "exiges": ["cards"]
+    },
+    "trello_retard": {
+      "outil": "TRELLO_GET_SEARCH",
+      "chemins": ["cards[].idShort", "cards[].name", "cards[].closed", "cards[].due", "cards[].dueComplete", "cards[].start", "cards[].dateLastActivity", "cards[].labels[].name"],
+      "plafond": 20,
+      "exiges": ["cards"]
     }
   }
 }

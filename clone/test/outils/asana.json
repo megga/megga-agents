@@ -26,6 +26,9 @@
               },
               "workspace": {
                 "type": "string"
+              },
+              "due_on": {
+                "type": "string"
               }
             },
             "required": [

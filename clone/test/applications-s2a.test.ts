@@ -238,12 +238,25 @@ function argumentsEssayes(app: string, outil: string): { nom: string; args: Reco
 
 // ---------- Les réponses d'exemple des coupes ----------
 
-type Noeud = { genre: "feuille" } | { genre: "etoile" } | { genre: "objet"; cles: ReadonlyMap<string, Noeud> } | { genre: "liste"; element: Noeud; selon?: { cle: string; cas: ReadonlyMap<string, Noeud> } };
+type Noeud =
+  | { genre: "feuille" }
+  | { genre: "etoile" }
+  | { genre: "objet"; cles: ReadonlyMap<string, Noeud> }
+  | { genre: "liste"; element: Noeud; selon?: { cle: string; cas: ReadonlyMap<string, Noeud> } }
+  | { genre: "chaque"; si: { cle: string; valeur: string }; element: Noeud };
 /** Une réponse de la forme de la coupe : chaque chemin gardé porte une valeur, chaque objet une clé de plus, hors de la coupe. */
 function reponseDe(n: Noeud, longueur: number): unknown {
   if (n.genre === "feuille") return "v";
   if (n.genre === "etoile") return { Nom: "Jane", Montant: 12.5, Payé: true, Objet: { x: 1 }, Liste: [1], Vide: null, "": "vide", "Nom​": "invisible", __proto__x: "x" };
   if (n.genre === "objet") return { ...Object.fromEntries([...n.cles].map(([k, e]) => [k, reponseDe(e, longueur)])), hors_coupe: "secret" };
+  // « *[cle=valeur] » (W15) : une clé à la condition, une à une autre valeur, une à invisible, une qui n'est pas un objet.
+  if (n.genre === "chaque")
+    return {
+      Nom: { ...(reponseDe(n.element, longueur) as object), [n.si.cle]: n.si.valeur },
+      Autre: { ...(reponseDe(n.element, longueur) as object), [n.si.cle]: "autre" },
+      "Nom​": { ...(reponseDe(n.element, longueur) as object), [n.si.cle]: n.si.valeur },
+      Texte: "secret",
+    };
   const elements: unknown[] = [];
   for (let i = 0; i < longueur; i++) elements.push(reponseDe(n.element, 1));
   if (n.selon) for (const [valeur, cas] of n.selon.cas) elements.push({ ...(reponseDe(cas, 1) as object), [n.selon.cle]: valeur });

@@ -55,6 +55,9 @@ const VALEURS = [
   "1", "12", "1234567890", "9".repeat(20), "9".repeat(21), "-1", "1.5", "1e3", "١٢٣",
   // Coda (lot A1), à la fin : les rangs des sondes d'avant ne bougent pas.
   "canvas-IjkLmnO", "canvas-a", "canvas-", "Canvas-IjkLmnO", "canvas-Ijk_Lm-nO", "AbCDeFGH",
+  // W15, à la fin : une ligne d'Airtable, une table et une ligne de Coda.
+  "recAbCdEfGh123456", "recAbCdEfGh12345", "recAbCdEfGh1234567", "RECAbCdEfGh123456", "recAbCdEfGh12345_",
+  "grid-Clients1", "table-a", "grid-", "Grid-Clients1", "grid-Cli_ents-1", "i-Ab12Cd", "i-", "I-Ab12Cd", "i-Ab_12-Cd",
 ];
 
 /** Les sondes, toujours dans le même ordre : chaque signe répété, chaque début devant chaque corps, chaque valeur abîmée. */

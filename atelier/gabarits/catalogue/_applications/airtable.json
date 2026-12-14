@@ -3,7 +3,8 @@
   "application": "airtable",
   "identifiants": {
     "bases_airtable": { "genre": "signes", "prefixes": ["app"], "alphabet": ["majuscules", "minuscules", "chiffres"], "longueur": [14, 14] },
-    "tables_airtable": { "genre": "nommee", "nom": "table_airtable" }
+    "tables_airtable": { "genre": "nommee", "nom": "table_airtable" },
+    "lignes_airtable": { "genre": "signes", "prefixes": ["rec"], "alphabet": ["majuscules", "minuscules", "chiffres"], "longueur": [14, 14] }
   },
   "cellules": {
     "outil": "AIRTABLE_CREATE_RECORDS",
@@ -19,6 +20,21 @@
       "outil": "AIRTABLE_LIST_RECORDS",
       "coupe": "airtable_lignes",
       "constantes": { "pageSize": 100, "maxRecords": 100, "cellFormat": "json" }
+    },
+    "recherche": {
+      "outil": "AIRTABLE_LIST_RECORDS",
+      "coupe": "airtable_trouvees",
+      "formule": "filterByFormula",
+      "constantes": { "pageSize": 20, "maxRecords": 20, "cellFormat": "json" }
+    },
+    "modification": {
+      "outil": "AIRTABLE_UPDATE_RECORD",
+      "chemin": "fields",
+      "formes": {
+        "baseId": "bases_airtable",
+        "tableIdOrName": "tables_airtable",
+        "recordId": "lignes_airtable"
+      }
     }
   },
   "coupes": {
@@ -26,6 +42,12 @@
       "outil": "AIRTABLE_LIST_RECORDS",
       "chemins": ["records[].createdTime", "records[].fields.*"],
       "plafond": 100,
+      "exiges": ["records"]
+    },
+    "airtable_trouvees": {
+      "outil": "AIRTABLE_LIST_RECORDS",
+      "chemins": ["records[].createdTime", "records[].fields.*"],
+      "plafond": 20,
       "exiges": ["records"]
     }
   }

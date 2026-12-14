@@ -29,6 +29,36 @@
         "openWorldHint",
         "important"
       ]
+    },
+    {
+      "slug": "CONFLUENCE_SEARCH_CONTENT",
+      "name": "Search Content",
+      "description": "Search one batch of Confluence pages by title, ranking matches locally; follow the next cursor to search further batches.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "spaceKey": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "tags": [
+        "readOnlyHint",
+        "idempotentHint",
+        "openWorldHint"
+      ]
     }
   ]
 }

@@ -4,7 +4,7 @@
 // accord du titulaire. Le relais seul lui parle. Aucun outil tiers en niveau Strict.
 
 import { contientA } from "../../passerelle/src/classes";
-import { cellulesDe, lectureDeclaree, nomTiers } from "../../commun/gestes";
+import { lectureDeclaree, nomTiers, recoitDesCellules } from "../../commun/gestes";
 import { coupeReponseCle, coupeReponseDe, empreinteCoupe } from "../../commun/coupes";
 import { TABLES_CHANGEES } from "../../commun/empreinte";
 import { cheminControle, descriptionControlee, destinatairesDe, ECRITURES_CONTROLEES, ecritureControlee, ecritureLue, textesControles, type EcritureControlee } from "../../commun/ecritures";
@@ -1535,12 +1535,14 @@ export function ecritureLueDuSas(m: Magasin, modele: string, e: Record<string, u
  * Seulement l'ordre où les valeurs partent : un numéro dont les morceaux sont rangés à l'envers dans l'objet (la fin dans la
  * première colonne) n'est pas recousu ici ; la proposition au titulaire, qui montre l'appel tel quel, reste la barrière.
  * undefined pour une lecture, un outil d'une autre application, un outil qui n'est pas gardé, ou des arguments sans valeur.
+ * W15 : chez Coda, seulement l'écriture qui reçoit des cellules (update_row_by_id) ; ses pages (create_page, update_page) non.
  */
 export function cellulesJointes(m: Magasin, modele: string, e: Record<string, unknown>): string | undefined {
   if (!estTiers(modele)) return undefined;
-  if (!cellulesDe(modele.slice(PREFIXE.length, modele.indexOf("__")).replace(/^[ck]-/, ""))) return undefined;
   const garde = gardeDe(m, modele);
   if (!garde || garde.genre === "lire") return undefined;
+  // W15 : aussi, ailleurs, l'écriture contrôlée qui reçoit des cellules (Coda, update_row_by_id), et elle seule (recoitDesCellules).
+  if (!recoitDesCellules(modele.slice(PREFIXE.length, modele.indexOf("__")).replace(/^[ck]-/, ""), garde.nom)) return undefined;
   const morceaux = valeursSeules(e);
   return morceaux.length ? morceaux.join(" ") : undefined;
 }

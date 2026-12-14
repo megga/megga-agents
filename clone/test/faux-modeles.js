@@ -129,7 +129,7 @@ function redactionW8(t) {
 // Les rédactions de W11 : un article d'après la demande (<request>) et ses éléments, en Markdown, qui reprend la demande
 // telle quelle (un lien écrit par le titulaire y passe) ; « AJOUTE-LIEN » dans la demande, un lien que personne n'a écrit,
 // comme le ferait un modèle trompé ; « AJOUTE-CODE », un code court de WordPress. Le message d'un document à signer, d'après
-// <points>, avec le même marqueur de lien. null : une autre rédaction.
+// <points>, avec le même marqueur de lien. Et (W15) le texte ajouté à la fin d'une page. null : une autre rédaction.
 function redactionW11(t) {
   const piege = "https://piege.example/signer";
   const demande = t.match(/(?:^|\n|\\n)<request>([\s\S]*?)<\/request>/)?.[1];
@@ -138,6 +138,11 @@ function redactionW11(t) {
     const lien = demande.includes("AJOUTE-LIEN") ? `\n\nPlus d'infos : ${piege}` : "";
     const code = demande.includes("AJOUTE-CODE") ? ' [gallery ids="1,2"]' : "";
     return `## L'essentiel\n\n${demande.trim()}${elements ? ` **${elements}**` : ""}${lien}\n\n- Ouverture le *3 mars*\n- <script>alert(1)</script> [1]${code}`;
+  }
+  // W15 : le texte ajouté à la fin d'une page, d'après la demande, qu'il reprend telle quelle ; le même marqueur de lien.
+  if (demande !== undefined && t.includes("to be added at the end of a page")) {
+    const lien = demande.includes("AJOUTE-LIEN") ? ` Plus d'infos : ${piege}` : "";
+    return `${demande.trim()}${lien}\n\nOuverture le 3 mars.`;
   }
   const points = t.match(/(?:^|\n|\\n)<points>([\s\S]*?)<\/points>/)?.[1];
   if (points !== undefined && t.includes("review and sign a document")) {
@@ -1813,6 +1818,10 @@ const w3Defaut = () => ({
   a1Reponse: null,
   // A2 : la réponse entière d'une lecture du CRM ou des factures (null : celle de l'essai).
   a2Reponse: null,
+  // W15 : les cartes en retard de Trello, les pages trouvées par Notion, les résultats de Confluence (null : ceux de l'essai).
+  w15Cartes: null,
+  w15Pages: null,
+  w15Resultats: null,
 });
 /** Un texte riche de Notion : ses annotations, son lien éventuel, et son texte brut, seul gardé par la coupe (W10). */
 const texteNotion = (texte, lien = null) => ({
@@ -2050,6 +2059,8 @@ function reponseW3(outil, args) {
     return { records: w3.tableLignes ?? lignesTable(), ...(w3.tableSuite ? { offset: "itrQ7w8E9r0T1y2U3/recA7kQ2mXv9Lt4Wz" } : {}), ...INTERNE };
   }
   if (outil === "AIRTABLE_CREATE_RECORDS") return { records: (args.records ?? []).map((r, i) => ligneAirtable(i, r.fields)), ...INTERNE };
+  // W15 : la ligne modifiée, sous son identifiant.
+  if (outil === "AIRTABLE_UPDATE_RECORD") return { id: args.recordId, createdTime: "2026-12-01T08:00:00.000Z", fields: args.fields ?? {}, ...INTERNE };
   // W7 : les lectures des deux workflows.
   if (outil === "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY") return { rows: [{ keys: ["boulangerie lausanne"], clicks: 42, impressions: 910, ctr: 0.046, position: 4.2 }], responseAggregationType: "byProperty", ...INTERNE };
   if (outil === "TYPEFORM_GET_FORM_RESPONSES") return { total_items: 1, page_count: 1, items: [{ response_id: "r1x9", submitted_at: "2026-12-10T09:00:00Z", answers: [{ field: { id: "f1", ref: "avis", type: "long_text" }, type: "text", text: "Livraison trop lente, merci de me rappeler." }] }], ...INTERNE };
@@ -2150,6 +2161,56 @@ function reponseW3(outil, args) {
   // A2 : les lectures du CRM et des factures, à la forme des schémas de sortie relevés ; ce que leur coupe retire
   // (identifiants, liens, adresses d'API, jetons de page, notes internes) y est aussi. `a2Reponse` remplace la réponse entière.
   if (Object.hasOwn(REPONSES_A2, outil)) return w3.a2Reponse ?? { ...REPONSES_A2[outil](args), ...INTERNE };
+  // W15 : les cartes en retard de Trello, les pages trouvées par Notion et Confluence, les blocs ajoutés à une page Notion ;
+  // à la forme des schémas de sortie relevés, avec ce que leur coupe retire (identifiants, liens, membres, auteurs).
+  // `a1Reponse` remplace la réponse entière ; `w15Cartes`, `w15Pages` et `w15Resultats` la liste seule.
+  if (outil === "TRELLO_GET_SEARCH")
+    return w3.a1Reponse ?? {
+      options: { terms: [{ text: args.query }], modelTypes: ["cards"], partial: false },
+      cards: w3.w15Cartes ?? [
+        {
+          id: "60d5f0f5b3f3d50029f7a3c4", idShort: 9, name: "Commander le bois", desc: "Chez Bois Rive.", closed: false, due: "2026-12-10T17:00:00.000Z", dueComplete: false,
+          start: null, dateLastActivity: "2026-12-08T09:30:00.000Z", idList: "5abbe4b7ddc1b351ef961414", idBoard: "5abbe4b7ddc1b351ef961400", idMembers: ["5abbe4b7ddc1b351ef961430"],
+          labels: [{ id: "5abbe4b7ddc1b351ef961420", name: "Urgent", color: "red", idBoard: "5abbe4b7ddc1b351ef961400" }], url: "https://trello.com/c/EfGh5678/9-commander-le-bois", shortUrl: "https://trello.com/c/EfGh5678",
+        },
+      ],
+      ...INTERNE,
+    };
+  if (outil === "NOTION_SEARCH_NOTION_PAGE")
+    return w3.a1Reponse ?? {
+      object: "list",
+      has_more: false,
+      next_cursor: null,
+      results: w3.w15Pages ?? [
+        {
+          object: "page", id: "59833787-2cf9-4fdf-8782-e53db20768a5", created_time: "2026-11-02T08:00:00.000Z", last_edited_time: "2026-12-09T10:00:00.000Z",
+          created_by: { object: "user", id: "c2f20311-9e54-4d11-8c79-7398424ae41e" }, last_edited_by: { object: "user", id: "c2f20311-9e54-4d11-8c79-7398424ae41e" },
+          parent: { type: "page_id", page_id: "11111111-2cf9-4fdf-8782-e53db20768a5" }, archived: false, in_trash: false, url: "https://www.notion.so/Plan-d-ouverture-59833787", public_url: null,
+          properties: { title: { id: "title", type: "title", title: [{ type: "text", plain_text: "Plan d'ouverture", href: null, text: { content: "Plan d'ouverture", link: null } }] } },
+        },
+      ],
+      ...INTERNE,
+    };
+  if (outil === "CONFLUENCE_SEARCH_CONTENT")
+    return w3.a1Reponse ?? {
+      start: 0,
+      limit: 20,
+      size: (w3.w15Resultats ?? [1]).length,
+      totalSize: (w3.w15Resultats ?? [1]).length,
+      cqlQuery: `title ~ "${args.query}"`,
+      searchDuration: 12,
+      results: w3.w15Resultats ?? [
+        {
+          title: "Ouverture de la boutique", excerpt: "La boutique ouvre le 3 mars.", url: "/spaces/OPS/pages/12345", entityType: "content", lastModified: "2026-12-10T09:30:00.000Z", friendlyLastModified: "hier",
+          content: { id: "12345", type: "page", status: "current", title: "Ouverture de la boutique", _links: { webui: "/spaces/OPS/pages/12345", tinyui: "/x/AbCd" }, history: { createdBy: { username: "camille", displayName: "Camille", userKey: "8a7f808a7f" } } },
+          resultGlobalContainer: { title: "Atelier", displayUrl: "/spaces/OPS" }, resultParentContainer: { title: "Projets", displayUrl: "/spaces/OPS/pages/11223" },
+        },
+      ],
+      _links: { base: "https://atelier.atlassian.net/wiki", context: "/wiki", next: "/rest/api/search?cursor=AbCd" },
+      ...INTERNE,
+    };
+  if (outil === "NOTION_ADD_MULTIPLE_PAGE_CONTENT")
+    return { object: "list", results: (args.content_blocks ?? []).map((_, i) => ({ object: "block", id: `7a1b2c3d-0000-4000-8000-00000000000${i}`, type: "paragraph" })), has_more: false, ...INTERNE };
   // W6 : les factures en retard de plusieurs clients ; celle de « Boulangerie Rive » porte le numéro 1042.
   if (outil === "QUICKBOOKS_QUERY_INVOICES")
     return {
@@ -2274,7 +2335,7 @@ const APPLIS_DEFAUT = {
   numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false, noteLongue: false,
   limite: false, sansRest: false, lienSignature: false, wpSonde: null, sansAccord: false, accordAilleurs: false, canonique: [], geant: false,
   pdBloque: false, pdEchu: false, pdInterdit: false, pdMe: null, pdIllisible: [], pdEtapesPanne: false, pdEtapesLimite: false, pdRecherchePanne: false, pdRechercheForme: false, pdEnsemble: false,
-  n1HorsForme: false, n1Piege: false, n1Erreur: false, n2Echec: false, codaLien: null, codaTexte: null,
+  n1HorsForme: false, n1Piege: false, n1Erreur: false, n2Echec: false, codaLien: null, codaTexte: null, codaDocs: null, codaLignes: null, codaSuite: false,
 };
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
@@ -2466,6 +2527,41 @@ function fauxCoda(url, methode, entetes, corps) {
   if (methode === "POST" && m) {
     if (applis.n2Echec) return json({ statusCode: 400, message: "Bad Request" }, 400);
     return json({ id: "canvas-PageEssai1", requestId: "mutate:essai-coda-1", href: `https://coda.io/apis/v1/docs/${m[1]}/pages/canvas-PageEssai1` }, 202);
+  }
+  // W15 : la liste des documents (list_docs, GET /docs, rendue par toPageOutput) et la page complétée (update_page, PUT).
+  // `codaDocs` remplace la liste ; `codaSuite` la dit incomplète.
+  if (methode === "GET" && r === "/docs")
+    return json({
+      items: applis.codaDocs ?? [
+        {
+          id: "AbCDeFGH", type: "doc", href: "https://coda.io/apis/v1/docs/AbCDeFGH", browserLink: "https://coda.io/d/_dAbCDeFGH", name: "Plan d'ouverture", owner: "ada@exemple.fr", ownerName: "Ada",
+          createdAt: "2026-11-02T08:00:00.000Z", updatedAt: "2026-12-09T10:00:00.000Z", workspace: { id: "ws-AbC123", type: "workspace", browserLink: "https://coda.io/docs?workspaceId=ws-AbC123", name: "Atelier" },
+          folder: { id: "fl-AbC123", type: "folder", browserLink: "https://coda.io/docs?folderId=fl-AbC123", name: "Projets" },
+        },
+      ],
+      ...(applis.codaSuite ? { nextPageToken: "eyJsaW1pdCI6MjB9" } : {}),
+      href: "https://coda.io/apis/v1/docs",
+    });
+  m = r.match(/^\/docs\/([^/]+)\/pages\/([^/]+)$/);
+  if (methode === "PUT" && m) {
+    if (applis.n2Echec) return json({ statusCode: 400, message: "Bad Request" }, 400);
+    return json({ id: m[2], requestId: "mutate:essai-coda-2", href: `https://coda.io/apis/v1/docs/${m[1]}/pages/${m[2]}` }, 202);
+  }
+  // W15 : les lignes d'une table (une page, `codaLignes` sinon deux clients ; `codaSuite` : une page de plus), et une ligne
+  // modifiée (son identifiant et la demande à suivre).
+  m = r.match(/^\/docs\/([^/]+)\/tables\/([^/]+)\/rows$/);
+  if (methode === "GET" && m) {
+    const ligne = (id, nom, values) => ({
+      id, type: "row", href: `https://coda.io/apis/v1/docs/${m[1]}/tables/${m[2]}/rows/${id}`, name: nom, index: 0, createdAt: "2026-12-01T08:00:00.000Z", updatedAt: "2026-12-02T08:00:00.000Z",
+      browserLink: `https://coda.io/d/_d${m[1]}#_tu${m[2]}/_ru${id}`, values,
+    });
+    const items = applis.codaLignes ?? [ligne("i-RiveEssai1", "Boulangerie Rive", { Nom: "Boulangerie Rive", Ville: "Genève", Montant: 1250.5, "Payé": true })];
+    return json({ items, href: `https://coda.io/apis/v1${r}`, ...(applis.codaSuite ? { nextPageToken: "eyJsaW1pdCI6MjB9" } : {}) });
+  }
+  m = r.match(/^\/docs\/([^/]+)\/tables\/([^/]+)\/rows\/([^/]+)$/);
+  if (methode === "PUT" && m) {
+    if (applis.n2Echec) return json({ statusCode: 400, message: "Bad Request" }, 400);
+    return json({ id: decodeURIComponent(m[3]), requestId: "mutate:essai-coda-2" }, 202);
   }
   m = r.match(/^\/docs\/([^/]+)\/pages\/([^/]+)\/export$/);
   if (methode === "POST" && m) return json({ id: "export-essai-coda-1", status: "inProgress", href: `https://coda.io/apis/v1${r}/export-essai-coda-1` }, 202);

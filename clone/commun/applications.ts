@@ -102,6 +102,13 @@ export interface ApplicationCle {
    */
   descriptions?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   /**
+   * La description d'une action de lecture vue par le modèle et par le sas à la place de celle de l'intégration, par action
+   * (W15, en anglais) : Coda, `list_rows`, dont la description du paquet renvoie vers « Delete Rows » et ferait d'une
+   * recherche une action au plancher (src/titulaire/tiers.ts, genreTiers). Le Worker ne la prend que pour une action que
+   * l'intégration classe en lecture ou en recherche : une écriture garde toujours la sienne.
+   */
+  lecturesDecrites?: Readonly<Record<string, string>>;
+  /**
    * Une liste fermée d'actions que l'intégration marque `audience: "both"` (pour un écran et pour un agent), offertes en plus
    * de celles marquées « ai » (PandaDoc : l'envoi d'un document et son rappel). Une action de la liste qui ne serait plus
    * marquée « both » n'est plus offerte. Le Worker d'applications (applications/src/moteur.ts, outils) tient cette liste pour
@@ -203,6 +210,11 @@ export type Relu = "domaine" | "tri" | "methode" | "arguments" | "options" | "ch
 /** Les champs relus d'une action et leur règle (relus) ; aucun hors de la liste. Seulement des clés propres. */
 export function relusDe(a: ApplicationCle, action: string): Readonly<Record<string, Relu>> {
   return a.relus && Object.hasOwn(a.relus, action) ? a.relus[action] : {};
+}
+
+/** Notre description d'une lecture (lecturesDecrites), ou undefined. Seulement une clé propre. */
+export function lectureDecrite(a: ApplicationCle, action: string): string | undefined {
+  return a.lecturesDecrites && Object.hasOwn(a.lecturesDecrites, action) ? a.lecturesDecrites[action] : undefined;
 }
 
 /** Notre description d'un champ (descriptions), ou undefined : celle de l'intégration reste. Seulement des clés propres. */
@@ -317,6 +329,7 @@ export function tableCle(applications: readonly FichierApplication[]): readonly 
         ...(d.modeles ? { modeles: d.modeles } : {}),
         ...(d.relus ? { relus: d.relus as Readonly<Record<string, Readonly<Record<string, Relu>>>> } : {}),
         ...(d.descriptions ? { descriptions: d.descriptions } : {}),
+        ...(d.lecturesDecrites ? { lecturesDecrites: d.lecturesDecrites } : {}),
         ...(d.actionsAjoutees ? { actionsAjoutees: d.actionsAjoutees } : {}),
         ...(d.actionsExclues ? { actionsExclues: d.actionsExclues } : {}),
         ...(d.champsExclus ? { champsExclus: d.champsExclus } : {}),

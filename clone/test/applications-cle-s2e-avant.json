@@ -798,13 +798,25 @@
    "descriptions": null,
    "actionsAjoutees": [
     "create_page",
-    "get_page_content"
+    "get_page_content",
+    "list_docs",
+    "list_rows",
+    "update_page"
    ],
    "actionsExclues": null,
    "champsExclus": {
     "create_page": [
      "subtitle",
      "iconName"
+    ],
+    "update_page": [
+     "name",
+     "subtitle",
+     "iconName",
+     "visibility"
+    ],
+    "update_row_by_id": [
+     "disableParsing"
     ]
    },
    "actionsSansTexte": null,
@@ -50065,9 +50077,11 @@
   "get_page_content",
   "hasOwnProperty",
   "inconnue",
+  "list_docs",
   "list_pages",
   "list_posts",
   "list_posts ",
+  "list_rows",
   "moderate_comment",
   "odoo_attach_file",
   "odoo_call_method",
@@ -50093,7 +50107,8 @@
   "update_contact",
   "update_media_details",
   "update_order",
-  "update_page"
+  "update_page",
+  "update_row_by_id"
  ],
  "actionPermise": {
   "stripe": {
@@ -50137,9 +50152,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50165,7 +50182,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "",
@@ -50207,9 +50225,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50235,7 +50255,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ]
   },
   "notion": {
@@ -50279,9 +50300,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50307,7 +50330,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "",
@@ -50349,9 +50373,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50377,7 +50403,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ]
   },
   "brevo": {
@@ -50421,9 +50448,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50449,7 +50478,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "create_email_campaign"
@@ -50496,9 +50526,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50524,7 +50556,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "create_campaign_draft"
@@ -50571,9 +50604,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50599,7 +50634,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "",
@@ -50641,9 +50677,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50669,7 +50707,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ]
   },
   "close": {
@@ -50713,9 +50752,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50741,7 +50782,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "create_contact_ai",
@@ -50789,9 +50831,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50817,7 +50861,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "create_person_ai",
@@ -50865,9 +50910,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50893,7 +50940,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "create_activity",
@@ -50941,9 +50989,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -50969,7 +51019,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "",
@@ -51011,9 +51062,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51039,7 +51092,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ]
   },
   "deepl": {
@@ -51083,9 +51137,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51111,7 +51167,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "",
@@ -51153,9 +51210,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51181,7 +51240,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ]
   },
   "pandadoc": {
@@ -51225,9 +51285,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51253,7 +51315,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "create_contact",
@@ -51304,9 +51367,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51332,7 +51397,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "",
@@ -51374,9 +51440,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51402,7 +51470,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ]
   },
   "odoo": {
@@ -51446,9 +51515,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51474,7 +51545,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "",
@@ -51516,9 +51588,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51544,7 +51618,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ]
   },
   "woocommerce": {
@@ -51588,9 +51663,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51616,7 +51693,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "",
@@ -51658,9 +51736,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51686,7 +51766,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ]
   },
   "wordpress": {
@@ -51730,9 +51811,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51758,7 +51841,8 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
     "create_blog_post",
@@ -51815,9 +51899,11 @@
     "get_page_content",
     "hasOwnProperty",
     "inconnue",
+    "list_docs",
     "list_pages",
     "list_posts",
     "list_posts ",
+    "list_rows",
     "moderate_comment",
     "odoo_attach_file",
     "odoo_call_method",
@@ -51843,10 +51929,13 @@
     "update_contact",
     "update_media_details",
     "update_order",
-    "update_page"
+    "update_page",
+    "update_row_by_id"
    ],
    "ecriture": [
-    "create_page"
+    "create_page",
+    "update_page",
+    "update_row_by_id"
    ]
   }
  },
@@ -51927,6 +52016,15 @@
    "create_page": [
     "subtitle",
     "iconName"
+   ],
+   "update_page": [
+    "name",
+    "subtitle",
+    "iconName",
+    "visibility"
+   ],
+   "update_row_by_id": [
+    "disableParsing"
    ]
   }
  },

@@ -83,13 +83,13 @@ const FORMES: Record<A, { nom: string; vrais: string[]; faux: string[] }> = {
     faux: ["short", "xqQg5FS2LkCp935s-FIFm2QAFkH", "xqQg5FS2LkCp935s-FIFm2QAFkHMx", "xqQg5FS2LkCp935s.FIFm2QAFkHM"],
   },
 };
-/** La correspondance de la tâche créée, par application. */
+/** La correspondance de la tâche créée, par application ; l'échéance vers Trello, Asana et Jira depuis W15. */
 const CREER: Record<A, Json> = {
-  trello: { outil: "TRELLO_ADD_CARDS", version: "20261211_00", champs: { titre: "name", description: "desc", equipe: "idList" }, libres: ["name", "desc"], listes_trello: ["idList"] },
-  asana: { outil: "ASANA_CREATE_A_TASK", version: "20261116_01", champs: { titre: "data.name", description: "data.notes", equipe: "data.projects.0" }, libres: ["data.name", "data.notes"], projets_asana: ["data.projects.0"] },
+  trello: { outil: "TRELLO_ADD_CARDS", version: "20261211_00", champs: { titre: "name", description: "desc", equipe: "idList", echeance: "due" }, libres: ["name", "desc"], listes_trello: ["idList"] },
+  asana: { outil: "ASANA_CREATE_A_TASK", version: "20261116_01", champs: { titre: "data.name", description: "data.notes", equipe: "data.projects.0", echeance: "data.due_on" }, libres: ["data.name", "data.notes"], projets_asana: ["data.projects.0"] },
   clickup: { outil: "CLICKUP_CREATE_TASK", version: "20261211_00", champs: { titre: "name", description: "description", equipe: "list_id" }, libres: ["name", "description"], listes_clickup: ["list_id"] },
   jira: {
-    outil: "JIRA_CREATE_ISSUE", version: "20261207_00", champs: { titre: "summary", description: "description", equipe: "project_key" }, libres: ["summary", "description"], projets_jira: ["project_key"],
+    outil: "JIRA_CREATE_ISSUE", version: "20261207_00", champs: { titre: "summary", description: "description", equipe: "project_key", echeance: "due_date" }, libres: ["summary", "description"], projets_jira: ["project_key"],
     constantes: { issue_type: "Task" },
   },
   monday: { outil: "MONDAY_CREATE_ITEM", version: "20261203_00", champs: { titre: "item_name", equipe: "board_id" }, libres: ["item_name"], tableaux_monday: ["board_id"] },
@@ -153,7 +153,8 @@ describe("la table du lot A1 : relue au chargement", () => {
     expect(FICHIERS_APPLICATIONS.slice(-A1.length - 10, -10).map(([n]) => n)).toEqual([...A1]);
     for (const a of A1) {
       const f = outilsDe(a);
-      const slugs = [CREER[a].outil, ...(a in LIRE ? [LIRE[a as L].outil] : [])];
+      // W15 : la recherche des cartes en retard, chez Trello (Jira la fait par l'outil des tickets).
+      const slugs = [CREER[a].outil, ...(a in LIRE ? [LIRE[a as L].outil] : []), ...(a === "trello" ? ["TRELLO_GET_SEARCH"] : [])];
       expect(f.outils.map((o) => o.slug).sort(), a).toEqual(slugs.sort());
       expect(f.version, a).toBe(CREER[a].version);
     }

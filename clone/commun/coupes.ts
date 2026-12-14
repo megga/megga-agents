@@ -50,6 +50,12 @@ export class CoupeInvalide extends Error {}
  * son objet (« fields.* » et « fields.Nom » ensemble sont refusés) ; à sa place, un objet est attendu, null reste null, toute
  * autre valeur fait échouer la coupe.
  *
+ * Au milieu d'un chemin, « *[cle=valeur] » (W15, Notion) : chaque clé de l'objet à ce chemin dont la valeur est un objet qui
+ * porte `cle` égale à la chaîne `valeur` ; le reste du chemin se lit dans cet objet. Les autres clés sont écartées avec leur
+ * valeur, jamais copiées, comme une clé que cleEtoile refuse ; la clé gardée est un nom écrit par le titulaire (la colonne
+ * titre d'une base Notion, « Nom »), lue par la recherche des secrets (textesLus). Un « * » au milieu sans condition reste
+ * refusé ; le segment n'est jamais le premier ni le dernier, et il est le seul de son objet, avec une seule condition.
+ *
  * `plafond` : le nombre d'éléments au plus de chaque liste traversée, présent si et seulement si un chemin traverse une liste.
  * Une liste plus longue fait échouer l'appel, jamais coupée en silence. `exiges` : des clés de la racine, gardées par un chemin,
  * que la réponse porte toujours, non nulles ; sans l'une d'elles, l'appel échoue (`{}` n'est jamais une réponse lue).
@@ -193,11 +199,15 @@ type Objet = { readonly genre: "objet"; readonly cles: ReadonlyMap<string, Noeud
 type Liste = { readonly genre: "liste"; readonly element: Noeud; readonly selon?: Readonly<{ cle: string; cas: ReadonlyMap<string, Objet> }> };
 /** Un objet lu par « * » (W13) : chacune de ses clés, sa valeur simple seulement. */
 type Etoile = { readonly genre: "etoile" };
-type Noeud = Feuille | Objet | Liste | Etoile;
-type Segment = { cle: string; liste: boolean; etoile?: true; si?: { cle: string; valeur: string } };
+/** Un objet lu par « *[cle=valeur] » au milieu d'un chemin (W15) : chacune de ses clés dont l'objet porte la condition, lu par `element`. */
+type Chaque = { readonly genre: "chaque"; readonly si: Readonly<{ cle: string; valeur: string }>; readonly element: Objet };
+type Noeud = Feuille | Objet | Liste | Etoile | Chaque;
+type Segment = { cle: string; liste: boolean; etoile?: true; chaque?: true; si?: { cle: string; valeur: string } };
 
 const NOM = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const SEGMENT = /^([A-Za-z_][A-Za-z0-9_]{0,63})(?:\[(?:([A-Za-z_][A-Za-z0-9_]{0,63})=([A-Za-z0-9_]{1,64}))?\])?$/;
+/** « *[cle=valeur] », au milieu d'un chemin (W15). */
+const CHAQUE = /^\*\[([A-Za-z_][A-Za-z0-9_]{0,63})=([A-Za-z0-9_]{1,64})\]$/;
 const INTERDITS = new Set(["__proto__", "prototype", "constructor"]);
 const APPLICATION = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
 const OUTIL = /^[A-Za-z0-9_]{1,100}$/;
@@ -227,6 +237,12 @@ function segments(nom: string, chemin: unknown): Segment[] {
       if (i === 0 || i !== s.length - 1) throw new CoupeInvalide(`${nom} : chemin « ${chemin} » invalide`);
       return { cle: x, liste: false, etoile: true };
     }
+    // « *[cle=valeur] » (W15) : ni le premier, ni le dernier.
+    const c = CHAQUE.exec(x);
+    if (c) {
+      if (i === 0 || i === s.length - 1 || INTERDITS.has(c[1])) throw new CoupeInvalide(`${nom} : chemin « ${chemin} » invalide`);
+      return { cle: "*", liste: false, chaque: true, si: { cle: c[1], valeur: c[2] } };
+    }
     const m = SEGMENT.exec(x);
     if (!m || INTERDITS.has(m[1]) || (m[2] !== undefined && INTERDITS.has(m[2]))) throw new CoupeInvalide(`${nom} : chemin « ${chemin} » invalide`);
     return { cle: m[1], liste: x.endsWith("]"), ...(m[2] !== undefined ? { si: { cle: m[2], valeur: m[3] } } : {}) };
@@ -238,10 +254,18 @@ function segments(nom: string, chemin: unknown): Segment[] {
  * chemin repris est refusé ; une liste lue selon une clé ne l'est que selon celle-là, et chaque cas y garde aussi les chemins
  * « [] » de cette liste. `listes` compte les listes traversées. Un objet lu par « * » (W13) n'a que ce chemin.
  */
-function objetDe(nom: string, chemins: Segment[][], listes: { n: number }): Objet | Etoile {
+function objetDe(nom: string, chemins: Segment[][], listes: { n: number }): Objet | Etoile | Chaque {
   if (chemins.some((c) => c[0]?.etoile)) {
     if (chemins.length !== 1 || chemins[0].length !== 1) throw new CoupeInvalide(`${nom} : « * » repris ou à côté d'une autre clé`);
     return ETOILE;
+  }
+  if (chemins.some((c) => c[0]?.chaque)) {
+    const si = chemins[0][0].si;
+    if (!si || chemins.some((c) => !c[0].chaque || c[0].si?.cle !== si.cle || c[0].si?.valeur !== si.valeur))
+      throw new CoupeInvalide(`${nom} : « *[…] » à côté d'une autre clé ou d'une autre condition`);
+    const element = objetDe(nom, chemins.map((c) => c.slice(1)), listes);
+    if (element.genre !== "objet") throw new CoupeInvalide(`${nom} : « *[…] » suivi d'un autre « * »`);
+    return { genre: "chaque", si: { cle: si.cle, valeur: si.valeur }, element };
   }
   const parCle = new Map<string, Segment[][]>();
   for (const c of chemins) {
@@ -331,6 +355,12 @@ function garder(v: unknown, n: Noeud, plafond: number): unknown {
     for (const [k, w] of Object.entries(v)) if (cleEtoile(k) && simpleEtoile(w)) o[k] = w;
     return o;
   }
+  if (n.genre === "chaque") {
+    if (!objet(v)) throw HORS_FORME;
+    const o = Object.create(null) as Record<string, unknown>;
+    for (const [k, w] of Object.entries(v)) if (cleEtoile(k) && objet(w) && w[n.si.cle] === n.si.valeur) o[k] = garder(w, n.element, plafond);
+    return o;
+  }
   if (n.genre === "objet") {
     if (!objet(v)) throw HORS_FORME;
     const o = Object.create(null) as Record<string, unknown>;
@@ -369,7 +399,8 @@ export function couperReponse(data: unknown, nom: string): Record<string, unknow
 /**
  * Les paires « clé : valeur » des objets « * » d'une réponse coupée, trouvés en suivant l'arbre de la coupe (W13) : pour
  * chacun, ses paires jointes une par ligne, puis chaque paire seule. Seules les valeurs simples comptent ; une valeur absente
- * ou d'une autre forme que l'arbre n'est pas suivie (couperReponse l'a déjà refusée).
+ * ou d'une autre forme que l'arbre n'est pas suivie (couperReponse l'a déjà refusée). Sous « *[cle=valeur] » (W15), chaque
+ * clé gardée, seule.
  */
 function pairesEtoiles(v: unknown, n: Noeud, sortie: string[]): void {
   if (n.genre === "feuille" || v === null || v === undefined) return;
@@ -377,6 +408,15 @@ function pairesEtoiles(v: unknown, n: Noeud, sortie: string[]): void {
     if (!objet(v)) return;
     const l = Object.entries(v).flatMap(([k, w]) => (simpleEtoile(w) ? [`${k} : ${String(w)}`] : []));
     if (l.length) sortie.push(l.join("\n"), ...(l.length > 1 ? l : []));
+    return;
+  }
+  if (n.genre === "chaque") {
+    // Chaque clé gardée (W15) : un nom écrit par le titulaire, lu comme un texte.
+    if (!objet(v)) return;
+    for (const [k, w] of Object.entries(v)) {
+      sortie.push(k);
+      pairesEtoiles(w, n.element, sortie);
+    }
     return;
   }
   if (n.genre === "objet") {

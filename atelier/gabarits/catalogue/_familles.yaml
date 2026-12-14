@@ -17,7 +17,7 @@ familles:
   crm: [hubspot, salesforce, pipedrive, zoho, attio, close, folk, capsule_crm, dynamics365]
   gestion_projet: [linear, clickup, atlassian, asana, trello, monday, jira, microsoft_planner]
   documents_notes: [notion, atlassian, googledocs, google_docs, coda, confluence, onenote]
-  tableurs_bases: [airtable, googlesheets, google_sheets, excel]
+  tableurs_bases: [airtable, googlesheets, google_sheets, excel, coda]
   stockage_fichiers: [googledrive, google_drive, dropbox, box, one_drive]
   agenda_rendezvous: [calcom, calendly, zoom]
   messagerie_equipe: [slack, microsoft_teams, discord]

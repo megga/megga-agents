@@ -560,6 +560,8 @@ describe("une réponse glissée en chaîne dans une autre", () => {
 
 describe("les trois voies du relais", () => {
   const VERSION = "20261208_00";
+  // Notion relevé de nouveau le 11.12.2026 (W15).
+  const VERSION_NOTION = "20261211_00";
   const UUID_PAGE = "9f8e7d6c-5b4a-4321-8fed-cba987654321";
   const WOO = { baseUrl: "https://boutique.exemple-client.ch", consumerKey: `ck_${"a1".repeat(20)}`, consumerSecret: `cs_${"b2".repeat(20)}` };
   const vide = { texte: "", erreur: false, secret: true };
@@ -609,7 +611,7 @@ describe("les trois voies du relais", () => {
   it("le fournisseur, avec la coupe d'une page : un morceau « Mot de passe : tournesol » suivi d'un autre vide la réponse coupée", async () => {
     const t = await inscrire("lectures-coupe@exemple.fr");
     const { compte, utilisateur } = await brancher(t.jeton, "notion");
-    const d = { outil: "NOTION_FETCH_BLOCK_CONTENTS", utilisateur, compte, arguments: { block_id: UUID_PAGE, page_size: 100 }, version: VERSION, coupeReponse: "notion_blocs" };
+    const d = { outil: "NOTION_FETCH_BLOCK_CONTENTS", utilisateur, compte, arguments: { block_id: UUID_PAGE, page_size: 100 }, version: VERSION_NOTION, coupeReponse: "notion_blocs" };
     await regler({ w3: { pageBlocs: [paragraphe("Mot de passe : tournesol", " et le badge à l'accueil")] } });
     expect(await fournisseur(t.titulaire, d)).toEqual({ ...vide, coupeReponse: "notion_blocs" });
     await regler({ w3: { pageBlocs: [paragraphe("Code PIN des badges : ", "à renouveler en janvier")] } });

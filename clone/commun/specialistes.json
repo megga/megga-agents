@@ -57,7 +57,8 @@
       "airtable",
       "googlesheets",
       "google_sheets",
-      "excel"
+      "excel",
+      "coda"
     ],
     "stockage_fichiers": [
       "googledrive",
