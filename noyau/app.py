@@ -901,11 +901,11 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
 
     def qui_dicte(requete: Request) -> tuple[list[str], str] | None:
         """Ce que la demande engage : le client, et le compte de la gestion (X-Gestion-Compte, facultatif) ; None s'il est
-        mal formé. Le compte va au journal, jamais le texte."""
+        mal formé. Le compte va au journal condensé (8 caractères), jamais son adresse ni le texte."""
         compte = (requete.headers.get("x-gestion-compte") or "").strip()
         if compte and not dictees.FORME_COMPTE.fullmatch(compte):
             return None
-        return ["client", *([f"compte:{compte}"] if compte else [])], compte or "-"
+        return ["client", *([f"compte:{compte}"] if compte else [])], dictees.condense(compte)
 
     def trop_de_dictees(attente: int, route: str, compte: str) -> JSONResponse:
         log.warning("dictée : débit atteint (%s, %s, compte %s)", conf.id, route, compte)

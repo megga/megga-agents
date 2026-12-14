@@ -7,6 +7,7 @@ WebSocket qui le porte. Ni la clé ni le jeton ne vont au journal.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 from urllib.parse import urlencode
@@ -36,10 +37,16 @@ FORME_JETON = re.compile(r"[A-Za-z0-9_-]{8,200}")
 # Le compte de la gestion qui dicte (en-tête X-Gestion-Compte), comme COMPTE_FICHE de la porte.
 FORME_COMPTE = re.compile(r"[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{1,63}")
 # Les débits, pour le client entier et pour chaque compte : la clé ElevenLabs sert aussi les vocaux d'Alix, et le modèle
-# principal ses réponses. Le jeton : 4 par minute, 30 par heure, 3 émis sur 5 minutes ; la remise au propre : 10 par
-# minute, 60 par heure.
-DEBITS_JETON = ((4, 60), (30, 3600), (3, 300))
-DEBITS_PROPRE = ((10, 60), (60, 3600))
+# principal ses réponses. Le jeton (Julien, 14.12.2026) : 6 émis sur 5 minutes par compte et 12 pour le client, pour qu'un
+# courtier ne bloque pas les autres ; 4 par minute et 30 par heure par compte, le double pour le client. La remise au
+# propre : 10 par minute, 60 par heure. Le même ordre dans chaque liste : `rendus` désigne la même borne.
+DEBITS_JETON = {"compte": ((4, 60), (30, 3600), (6, 300)), "client": ((8, 60), (60, 3600), (12, 300))}
+DEBITS_PROPRE = {"compte": ((10, 60), (60, 3600)), "client": ((10, 60), (60, 3600))}
+
+
+def condense(compte: str) -> str:
+    """Le compte au journal : 8 caractères tirés de l'adresse, jamais l'adresse (Julien, 14.12.2026)."""
+    return hashlib.sha256(compte.encode()).hexdigest()[:8] if compte else "-"
 
 
 class Bornes:
@@ -47,24 +54,32 @@ class Bornes:
     ceux qu'elle engage (le client, le compte). `rendus` : les débits qui ne comptent que ce qui a abouti."""
 
     def __init__(self, limites, rendus: tuple[int, ...] = ()):
-        self._debits = [Debit(m, f) for m, f in limites]
+        # Des limites seules valent pour tout ce qu'engage la demande ; un dict les donne par genre (« client »,
+        # « compte » : ce qui précède le deux-points dans `qui`).
+        genres = limites if isinstance(limites, dict) else {None: limites}
+        self._debits = {g: [Debit(m, f) for m, f in l] for g, l in genres.items()}
         self._rendus = rendus
+
+    def _de(self, q: str) -> list:
+        return self._debits.get(q.split(":", 1)[0]) or self._debits.get(None) or []
 
     def prendre(self, qui: list[str]) -> int:
         """0 si la demande est comptée ; sinon les secondes à attendre (Retry-After), rien n'est compté."""
-        pleins = [(d, q) for d in self._debits for q in qui if not d.libre(q)]
+        pleins = [(d, q) for q in qui for d in self._de(q) if not d.libre(q)]
         if pleins:
             return max(d.attente(q) for d, q in pleins)
-        for d in self._debits:
-            for q in qui:
+        for q in qui:
+            for d in self._de(q):
                 d.permis(q)
         return 0
 
     def rendre(self, qui: list[str]) -> None:
         """La demande n'a pas abouti : les débits de `rendus` la rendent."""
-        for i in self._rendus:
-            for q in qui:
-                self._debits[i].rendre(q)
+        for q in qui:
+            debits = self._de(q)
+            for i in self._rendus:
+                if i < len(debits):
+                    debits[i].rendre(q)
 
 
 class JetonRefuse(Exception):

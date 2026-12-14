@@ -266,41 +266,67 @@ def test_un_nombre_absent_de_la_dictee_est_refuse(tmp_path):
 
 
 def test_les_debits_du_jeton(tmp_path, monkeypatch):
+    """6 jetons sur 5 minutes par compte, 12 pour le client ; 4 par minute et 30 par heure par compte (Julien, 14.12.2026)."""
     horloge = [1000.0]
     monkeypatch.setattr("noyau.garde.time.monotonic", lambda: horloge[0])
     t, eleven, _ = monter(tmp_path)
     greg, julien = {**CLE, "x-gestion-compte": "greg@agence.ch"}, {**CLE, "x-gestion-compte": "julien@agence.ch"}
     with t:
-        # 3 jetons émis sur 5 minutes, pour le client entier ; le quatrième : 429 et Retry-After
-        for _ in range(3):
+        # 4 par minute par compte ; l'autre courtier n'est pas bloqué
+        for _ in range(4):
             assert t.post("/site/dictee", json={}, headers=greg).status_code == 200
-        r = t.post("/site/dictee", json={}, headers=julien)
-        assert r.status_code == 429 and r.headers["cache-control"] == "no-store" and int(r.headers["retry-after"]) == 300
-        assert len(eleven.requetes) == 3
-        # Un jeton refusé par ElevenLabs ne compte pas parmi les émis, mais compte dans la minute
+        r = t.post("/site/dictee", json={}, headers=greg)
+        assert r.status_code == 429 and r.headers["cache-control"] == "no-store" and 0 < int(r.headers["retry-after"]) <= 60
+        assert t.post("/site/dictee", json={}, headers=julien).status_code == 200
+        # 6 émis sur 5 minutes par compte : Greg dicte encore deux notes, puis attend
+        horloge[0] += 61
+        for _ in range(2):
+            assert t.post("/site/dictee", json={}, headers=greg).status_code == 200
+        r = t.post("/site/dictee", json={}, headers=greg)
+        assert r.status_code == 429 and int(r.headers["retry-after"]) > 60
+        # 12 émis sur 5 minutes pour le client : Julien en a 1, il en prend 5 ; le treizième est refusé à tous
+        for _ in range(4):
+            assert t.post("/site/dictee", json={}, headers=julien).status_code == 200
+        horloge[0] += 61
+        assert t.post("/site/dictee", json={}, headers=julien).status_code == 200
+        r = t.post("/site/dictee", json={}, headers=CLE)
+        assert r.status_code == 429 and int(r.headers["retry-after"]) > 60
+        assert len(eleven.requetes) == 12
+        # Un jeton refusé par ElevenLabs ne compte pas parmi les émis
         horloge[0] += 301
         eleven.reponse = lambda r: httpx.Response(503)
         assert t.post("/site/dictee", json={}, headers=greg).status_code == 502
         eleven.reponse = lambda r: httpx.Response(200, json={"token": JETON})
         for _ in range(3):
             assert t.post("/site/dictee", json={}, headers=greg).status_code == 200
-        r = t.post("/site/dictee", json={}, headers=greg)
-        assert r.status_code == 429  # 4 par minute (et 3 émis)
-        # 30 par heure
-        for _ in range(6):
-            horloge[0] += 301
-            for _ in range(3):
-                assert t.post("/site/dictee", json={}, headers=julien).status_code == 200
-        horloge[0] += 301
+        horloge[0] += 61
         for _ in range(3):
-            assert t.post("/site/dictee", json={}, headers=CLE).status_code == 200
-        horloge[0] += 301
-        for _ in range(2):  # 30 dans l'heure, le jeton refusé compris
-            assert t.post("/site/dictee", json={}, headers=CLE).status_code == 200
-        r = t.post("/site/dictee", json={}, headers=CLE)
+            assert t.post("/site/dictee", json={}, headers=greg).status_code == 200
+        assert t.post("/site/dictee", json={}, headers=greg).status_code == 429  # 6 émis, le refusé rendu
+        # 30 par heure par compte, le jeton refusé compris
+        for _ in range(4):
+            horloge[0] += 301
+            for _ in range(4):
+                assert t.post("/site/dictee", json={}, headers=greg).status_code == 200
+        horloge[0] += 301  # 29 dans l'heure : un de plus, puis 429
+        assert t.post("/site/dictee", json={}, headers=greg).status_code == 200
+        r = t.post("/site/dictee", json={}, headers=greg)
         assert r.status_code == 429 and int(r.headers["retry-after"]) > 300
+        assert t.post("/site/dictee", json={}, headers=julien).status_code == 200  # Julien n'est pas bloqué
         # Un compte mal formé : 400, rien de compté
         assert t.post("/site/dictee", json={}, headers={**CLE, "x-gestion-compte": "pas une adresse"}).status_code == 400
+
+
+def test_le_compte_va_au_journal_condense(tmp_path, monkeypatch, caplog):
+    horloge = [1000.0]
+    monkeypatch.setattr("noyau.garde.time.monotonic", lambda: horloge[0])
+    t, _, _ = monter(tmp_path)
+    greg = {**CLE, "x-gestion-compte": "greg@agence.ch"}
+    with t:
+        for _ in range(5):
+            t.post("/site/dictee", json={}, headers=greg)
+    assert "greg@agence.ch" not in caplog.text and dictee.condense("greg@agence.ch") in caplog.text
+    assert len(dictee.condense("greg@agence.ch")) == 8 and dictee.condense("") == "-"
 
 
 def test_les_debits_par_compte(tmp_path):
