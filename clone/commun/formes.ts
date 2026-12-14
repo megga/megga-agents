@@ -6,7 +6,7 @@
 // signe, les tirets obligatoires et les suffixes d'un UUID ; et la règle du point s'y lève quand le premier signe est d'une
 // classe, donc jamais un point. Les identifiants gardent leurs règles et leurs bornes d'avant (256).
 //
-// Un module sans import : la console en garde une copie conforme (console/src/lib/clone-cle.ts), qu'un essai compare à
+// Un module sans import : la console en garde une copie conforme (console/src/lib/clone-formes.ts), qu'un essai compare à
 // celui-ci sur les mêmes sondes. La structure (clés exactes, types, bornes) est lue par commun/tables-applications.ts ; ici,
 // une classe ou un signe hors de sa liste, une longueur à l'envers, une valeur refusée hors du corps, un séparateur dans
 // l'alphabet font appeler `refus`, avec les clés du lieu.

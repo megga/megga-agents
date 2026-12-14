@@ -131,3 +131,14 @@ describe("la section « cle » des fichiers livrés", () => {
     expect(() => batirForme({ genre: "signes", alphabet: ["minuscules"], longueur: [1, 8], total: [1, 8] }, false, refus)).toThrow("paramètre réservé aux clés");
   });
 });
+
+describe("la relecture de sécurité de S2e", () => {
+  it("refuse un hôte fixe que adresseSure refuserait", () => {
+    for (const h of ["metadata.google.internal", "x.workers.dev", "api.megga.ai", "xn--bcher-kva.com", "localhost.localdomain"])
+      refuseBati("stripe", (c) => (c.hotes = [...c.hotes, h]), `stripe.json, cle, hotes.2 : hôte « ${h} » refusé`);
+  });
+  it("refuse une clé sans champ secret, et une clé SECRET_TEXT qui n'a pas un seul champ, secret", () => {
+    refuseBati("notion", (c) => (c.champs[0].secret = false), "notion.json, cle, champs : aucun champ secret");
+    refuseBati("brevo", (c) => c.champs.push({ nom: "autre", secret: true }), "brevo.json, cle, champs : une clé SECRET_TEXT a un seul champ, secret");
+  });
+});

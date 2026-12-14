@@ -205,8 +205,12 @@ const RELUS: readonly Relu[] = ["domaine", "tri", "methode", "arguments", "optio
  * forme garde FORME_COMMUNE), les déductions résolues dans DEDUCTIONS. Toute faute lève ApplicationsInvalides à son lieu :
  * une famille inconnue, une règle relue ou une déduction hors de sa liste, une déduction qu'aucun fichier ne choisit, un rang
  * repris, un champ qui croise mal ses règles (une adresse secrète ou à forme, un choix secret, des espaces hors d'un
- * identifiant, une valeur proposée hors d'une adresse sûre, une déduction sans liste de valeurs), un hôte de la clé, un
- * « Basic » ou une liste d'actions qui nomment un champ ou une action absents.
+ * identifiant, une valeur proposée hors d'une adresse sûre, une déduction sans liste de valeurs), un hôte de la clé ou un
+ * « Basic » qui nomment un champ absent, un hôte fixe que adresseSure refuserait (relecture de sécurité de S2e : un nom non
+ * public, un domaine de MEGGA, une étiquette punycode), une clé sans champ secret, une clé SECRET_TEXT qui n'a pas un seul
+ * champ, secret. Les noms des actions (listes d'actions, champsExclus, relus, descriptions, modeles.champsDe) ne sont pas
+ * croisés avec celles de l'intégration, que le chargement ne connaît pas : l'essai figé (test/applications-cle-s2e.test.ts)
+ * les garde.
  */
 export function tableCle(applications: readonly FichierApplication[]): readonly ApplicationCle[] {
   const l: ApplicationCle[] = [];
@@ -249,6 +253,11 @@ export function tableCle(applications: readonly FichierApplication[]): readonly 
       });
     });
     const noms = champs.map((c) => c.nom);
+    if (!champs.some((c) => c.secret)) refus("aucun champ secret", "champs");
+    if (d.genreCle === "SECRET_TEXT" && (champs.length !== 1 || !champs[0].secret)) refus("une clé SECRET_TEXT a un seul champ, secret", "champs");
+    d.hotes.forEach((h, i) => {
+      if (adresseSure(`https://${h}`) !== `https://${h}`) refus(`hôte « ${h} » refusé`, "hotes", String(i));
+    });
     if (d.hoteDe !== undefined && champs.find((c) => c.nom === d.hoteDe)?.sorte !== "adresse") refus("champ d'adresse absent", "hoteDe");
     if (d.basic) for (const [k, v] of Object.entries(d.basic)) if (!noms.includes(v)) refus("champ absent", "basic", k);
     for (const [action, r] of Object.entries(d.relus ?? {})) for (const [champ, v] of Object.entries(r)) if (!(RELUS as readonly string[]).includes(v)) refus(`règle « ${v} » inconnue`, "relus", action, champ);
