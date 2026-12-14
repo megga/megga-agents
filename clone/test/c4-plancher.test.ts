@@ -213,7 +213,7 @@ describe("Odoo : le plancher lu dans les arguments", () => {
       "sale.order", "sale.order.line", "sale.order.cancel", "sale.order.template", "purchase.order", "purchase.order.line",
       "stock.picking", "stock.picking.type", "stock.move", "stock.move.line", "stock.return.picking", "stock.return.picking.line",
       "res.partner.bank", "Res.Partner.Bank ",
-      "pos.order", "pos.order.line", "pos.payment", "pos.session", "POS.Order ", "stock.valuation.layer", "stock.valuation.layer.revaluation",
+      "pos.order", "pos.order.line", "pos.payment", "pos.session", "POS.Order ", "stock.valuation.layer", "stock.valuation.layer.revaluation", "res.currency", "res.currency.rate", "Res.Currency.Rate ", "res.company", " RES.COMPANY",
       " Account.Move ", "SALE.ORDER", "account. move", "Sale.Order.Line",
     ];
     for (const model of AU_PLANCHER) {
@@ -222,7 +222,7 @@ describe("Odoo : le plancher lu dans les arguments", () => {
       for (const method of ["action_archive", "toggle_active", "message_subscribe", "action_set_won"]) expect(au("odoo_call_method", { model, method }), `${model} ${method}`).toBe(true);
     }
     // Hors des modèles au plancher : les contacts, le CRM, les projets, les produits s'écrivent sans preuve.
-    const LIBRES = ["res.partner", "crm.lead", "project.project", "project.task", "product.template", "product.product", "sale.report", "stock.quant", "stock.valuation", "post.office", "position.x", "accounting.note", "purchase.requisition", "account.analytic.line", " Account.Analytic.Line"];
+    const LIBRES = ["res.partner", "crm.lead", "project.project", "project.task", "product.template", "product.product", "sale.report", "stock.quant", "stock.valuation", "post.office", "position.x", "res.country", "res.partner.industry", "accounting.note", "purchase.requisition", "account.analytic.line", " Account.Analytic.Line"];
     for (const model of LIBRES) {
       expect(au("odoo_create_record", { model, values: "{}" }), model).toBe(false);
       expect(au("odoo_update_records", { model, ids: [1], values: "{}" }), model).toBe(false);
