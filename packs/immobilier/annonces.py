@@ -269,6 +269,9 @@ class Services:
     # compte, attente) -> texte}, posés par les outils qui les font (visiteurs.py, reseau.py, transmettre_demande ici),
     # lancés par confirmer_action au oui.
     executants: dict = field(default_factory=dict)
+    # Les rappels des notes (rappels_notes.py), posés par les relations : leur relecture après un rappel posé par Alix, et
+    # qui reçoit les rappels d'un compte.
+    rappels_notes: object | None = None
 
 
 def tour_de(rc: RunContext) -> str:

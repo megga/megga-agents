@@ -1451,8 +1451,9 @@ class AgentClient extends Conteneur {
     if (restants) throw new Error(`${restants} webhook(s) gardé(s) pas encore rejoué(s)`);
   }
 
+  // Un message, ou le rappel d'une note changé dans la gestion (/site/notes) : les rappels se vérifient sous peu.
   async apres(chemin) {
-    if (chemin === "/whatsapp") await this.verifierBientot();
+    if (chemin === "/whatsapp" || chemin === "/site/notes") await this.verifierBientot();
   }
 
   /** La veille : une alarme est toujours posée, au plus tard dans 4 minutes (VEILLE_MS). */
