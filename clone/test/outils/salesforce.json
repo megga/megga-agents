@@ -55,33 +55,6 @@
       ]
     },
     {
-      "slug": "SALESFORCE_CREATE_TASK",
-      "name": "Create task",
-      "description": "Creates a new task in Salesforce to track activities, to-dos, and follow-ups related to contacts, leads, or other records. Ensure who_id, what_id, and owner_id reference existing records before calling; invalid IDs cause silent linkage failures or validation errors.",
-      "input_parameters": {
-        "type": "object",
-        "properties": {
-          "subject": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "activity_date": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "subject"
-        ]
-      },
-      "tags": [
-        "openWorldHint",
-        "sobjects_crud_and_collections",
-        "createHint"
-      ]
-    },
-    {
       "slug": "SALESFORCE_LIST_OPPORTUNITIES",
       "name": "List opportunities",
       "description": "Object-specific Opportunity listing. The outer SOQL FROM object must be Opportunity. Prefer this action for Opportunity records; use SALESFORCE_RUN_SOQL_QUERY for arbitrary SOQL or other objects.",

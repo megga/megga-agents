@@ -158,13 +158,13 @@ describe("la table de W6 : relue au chargement", () => {
     // Le titre sert à Linear (une tâche) et à Notion (une page). W8 ajoute les trois champs d'un brouillon Mailchimp ; W11, le
     // titre d'un article WordPress, le nom et le message d'un document à signer PandaDoc.
     expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({
-      title: ["linear", "notion", "wordpress", "microsoft_planner"], description: ["linear", "clickup", "jira", "salesforce", "capsule_crm", "dynamics365"], markdown: ["notion"], uncategorized_text: ["stripe"],
+      title: ["linear", "notion", "wordpress", "microsoft_planner"], description: ["linear", "clickup", "jira", "capsule_crm", "dynamics365"], markdown: ["notion"], uncategorized_text: ["stripe"],
       settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"], message: ["pandadoc"],
       // N2 : le nom d'une campagne Brevo ou MailerLite, et le texte d'aperçu de Brevo.
       name: ["brevo", "mailerlite", "pandadoc", "trello", "asana", "clickup", "coda"], preview_text: ["brevo"],
       // A1 : le titre et la description d'une tâche Trello, Asana, Jira ou monday (test/workflows-a1.test.ts).
       desc: ["trello"], notes: ["asana"], summary: ["jira"], item_name: ["monday"],
-      // A2 : la tâche de Salesforce, de Capsule et de Dynamics 365 ; chez Capsule, le sujet est « description », le corps « detail »
+      // A2 : la tâche de Capsule et de Dynamics 365 ; chez Capsule, le sujet est « description », le corps « detail »
       // (test/workflows-a2.test.ts).
       detail: ["capsule_crm"],
     });
@@ -174,7 +174,7 @@ describe("la table de W6 : relue au chargement", () => {
     // jamais au bout d'un chemin.
     const FERMEES: Record<string, string> = { wordpress: "create_blog_post", pandadoc: "send_document", brevo: "create_email_campaign", mailerlite: "create_campaign_draft", coda: "create_page",
       // A2 : la tâche des CRM portés.
-      salesforce: "SALESFORCE_CREATE_TASK", capsule_crm: "CAPSULE_CRM_CREATE_TASK", dynamics365: "DYNAMICS365_CREATE_TASK",
+      capsule_crm: "CAPSULE_CRM_CREATE_TASK", dynamics365: "DYNAMICS365_CREATE_TASK",
     };
     // Le nom d'un document PandaDoc n'est un texte contrôlé que pour sa création.
     const outilDe = (app: string, libre: string) => (app === "pandadoc" && libre.endsWith("name") ? "create_document_from_template" : (FERMEES[app] ?? "OUTIL_ESSAI"));

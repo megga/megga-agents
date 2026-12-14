@@ -339,13 +339,13 @@ describe("la table de W7 : relue au chargement", () => {
 
   it("les textes libres de W6 (et de W8, pour Mailchimp ; de W11, pour WordPress et PandaDoc) restent les seuls : un titre ou un corps de document Google, refusé", () => {
     expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({
-      title: ["linear", "notion", "wordpress", "microsoft_planner"], description: ["linear", "clickup", "jira", "salesforce", "capsule_crm", "dynamics365"], markdown: ["notion"], uncategorized_text: ["stripe"],
+      title: ["linear", "notion", "wordpress", "microsoft_planner"], description: ["linear", "clickup", "jira", "capsule_crm", "dynamics365"], markdown: ["notion"], uncategorized_text: ["stripe"],
       settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"], message: ["pandadoc"],
       // N2 : le nom d'une campagne Brevo ou MailerLite, et le texte d'aperçu de Brevo.
       name: ["brevo", "mailerlite", "pandadoc", "trello", "asana", "clickup", "coda"], preview_text: ["brevo"],
       // A1 : le titre et la description d'une tâche Trello, Asana, Jira ou monday (test/workflows-a1.test.ts).
       desc: ["trello"], notes: ["asana"], summary: ["jira"], item_name: ["monday"],
-      // A2 : la tâche de Salesforce, de Capsule et de Dynamics 365 ; chez Capsule, le sujet est « description », le corps « detail »
+      // A2 : la tâche de Capsule et de Dynamics 365 ; chez Capsule, le sujet est « description », le corps « detail »
       // (test/workflows-a2.test.ts).
       detail: ["capsule_crm"],
     });

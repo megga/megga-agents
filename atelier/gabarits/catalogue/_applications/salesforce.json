@@ -1,7 +1,6 @@
 {
   "version": 1,
   "application": "salesforce",
-  "textes_libres": ["description"],
   "coupes": {
     "salesforce_contacts": {
       "outil": "SALESFORCE_SEARCH_CONTACTS",
@@ -16,23 +15,15 @@
       "exiges": ["records"]
     }
   },
-  "champs_fermes": {
-    "SALESFORCE_CREATE_TASK": { "activity_date": "jour" }
-  },
   "ecritures_controlees": {
-    "SALESFORCE_CREATE_CONTACT": { "first_name": "ligne", "last_name": "ligne" },
-    "SALESFORCE_CREATE_TASK": { "subject": "ligne", "description": "texte" }
+    "SALESFORCE_CREATE_CONTACT": { "first_name": "ligne", "last_name": "ligne" }
   },
-  "jours": { "SALESFORCE_CREATE_TASK": ["activity_date"] },
   "lus_controles": { "SALESFORCE_CREATE_CONTACT": ["first_name", "last_name"] },
   "requis": {
-    "SALESFORCE_CREATE_CONTACT": ["last_name"],
-    "SALESFORCE_CREATE_TASK": ["subject", "activity_date"]
+    "SALESFORCE_CREATE_CONTACT": ["last_name"]
   },
   "sens": {
     "first_name": "The first name.",
-    "last_name": "The last name.",
-    "subject": "The task subject.",
-    "description": "Task details."
+    "last_name": "The last name."
   }
 }

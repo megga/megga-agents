@@ -20,7 +20,6 @@
   "jours": { "CAPSULE_CRM_CREATE_TASK": ["dueOn"] },
   "lus_controles": { "CAPSULE_CRM_CREATE_PARTY": ["firstName", "lastName"] },
   "requis": {
-    "CAPSULE_CRM_CREATE_PARTY": ["lastName"],
     "CAPSULE_CRM_CREATE_TASK": ["description", "dueOn"]
   },
   "sens": {

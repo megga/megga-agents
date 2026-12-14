@@ -91,12 +91,6 @@
           "champs": { "sujet": "subject", "corps": "note", "echeance": "due_date" },
           "libres": ["subject", "note"]
         },
-        "salesforce": {
-          "outil": "SALESFORCE_CREATE_TASK",
-          "version": "20261211_00",
-          "champs": { "sujet": "subject", "corps": "description", "echeance": "activity_date" },
-          "libres": ["subject", "description"]
-        },
         "attio": { "outil": "ATTIO_CREATE_TASK", "version": "20261211_00", "champs": { "sujet": "content", "echeance": "deadline_at" }, "libres": ["content"] },
         "capsule_crm": {
           "outil": "CAPSULE_CRM_CREATE_TASK",
@@ -345,7 +339,7 @@
           "outil": "ZOHO_BOOKS_LIST_INVOICES",
           "version": "20261211_00",
           "champs": { "organisation": "organization_id" },
-          "constantes": { "status": "overdue", "per_page": 20, "sort_column": "due_date", "sort_order": "D" },
+          "constantes": { "status": "overdue", "per_page": 20, "sort_column": "due_date", "sort_order": "A" },
           "organisations_zoho": ["organization_id"],
           "coupe": "zoho_books_factures"
         }

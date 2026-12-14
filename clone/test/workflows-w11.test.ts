@@ -440,7 +440,7 @@ describe("la couture des écritures contrôlées", () => {
       // Le lot A1 : la page créée dans Coda (test/workflows-a1-documents.test.ts).
       coda: { create_page: { name: "ligne", content: "texte" } },
       // Le lot A2 : le contact et la tâche des cinq CRM portés (test/workflows-a2.test.ts).
-      salesforce: { SALESFORCE_CREATE_CONTACT: { first_name: "ligne", last_name: "ligne" }, SALESFORCE_CREATE_TASK: { subject: "ligne", description: "texte" } },
+      salesforce: { SALESFORCE_CREATE_CONTACT: { first_name: "ligne", last_name: "ligne" } },
       zoho: { ZOHO_CREATE_CONTACT: { first_name: "ligne", last_name: "ligne" } },
       attio: { ATTIO_CREATE_TASK: { content: "ligne" } },
       capsule_crm: { CAPSULE_CRM_CREATE_PARTY: { firstName: "ligne", lastName: "ligne" }, CAPSULE_CRM_CREATE_TASK: { description: "ligne", detail: "texte" } },
@@ -482,8 +482,8 @@ describe("la couture des écritures contrôlées", () => {
 
   it("le reste d'une écriture WordPress est fermé : un champ hors de la liste, ou une valeur hors de sa forme, refusés", () => {
     // Brevo, MailerLite, Close et folk : le lot N2, dans l'ordre des fichiers (le rang de leur clé).
-    // Salesforce et Capsule : le lot A2, la date seule de leur tâche.
-    expect(Object.keys(CHAMPS_FERMES)).toEqual(["brevo", "mailerlite", "close", "folk", "wordpress", "pandadoc", "pipedrive", "coda", "salesforce", "capsule_crm"]);
+    // Capsule : le lot A2, la date seule de sa tâche.
+    expect(Object.keys(CHAMPS_FERMES)).toEqual(["brevo", "mailerlite", "close", "folk", "wordpress", "pandadoc", "pipedrive", "coda", "capsule_crm"]);
     for (const a of ["wordpress", "pandadoc", "pipedrive"]) expect(Object.keys(CHAMPS_FERMES[a]), a).toEqual(Object.keys(ECRITURES_CONTROLEES[a]));
     // La tâche Pipedrive : sa date seule, en plus de ses deux textes ; ni son type ni une heure (posés par l'action, ou jamais).
     expect(Object.keys(champsFermes("pipedrive", "create_activity")!)).toEqual(["due_date"]);

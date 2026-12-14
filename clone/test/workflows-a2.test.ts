@@ -1,9 +1,9 @@
 // Le lot A2 du plan 29 (docs/clone-agent/29-plan-80-workflows.md, bloc A) : les gestes du CRM portés vers Salesforce, Zoho CRM,
 // Attio, Capsule et Dynamics 365, ceux de la comptabilité et de la facturation vers FreeAgent, Zoho Books et Zoho Invoice, sur
 // la voie du fournisseur de connexions. Chaque lecture a sa coupe ; les écritures du CRM sont contrôlées comme HubSpot et
-// Pipedrive (commun/ecritures.ts), avec le jour seul pour l'échéance de Salesforce et de Capsule. Zoho Books et Zoho Invoice
+// Pipedrive (commun/ecritures.ts), avec le jour seul pour l'échéance de Capsule. Zoho Books et Zoho Invoice
 // lisent avec l'organisation tapée par le titulaire, de la forme fermée « organisations_zoho ». Ce qui n'est pas porté (la
-// tâche de Zoho, le contact d'Attio, les affaires de Capsule, la recherche de Dynamics, Square, FreshBooks) est absent de la
+// tâche de Zoho et de Salesforce, le contact d'Attio, les affaires de Capsule, la recherche de Dynamics, Square, FreshBooks) est absent de la
 // table. Les outils sont ceux du faux fournisseur (test/faux-modeles.js, test/outils/<application>.json), sous les noms et
 // versions relevés : aucun compte réel.
 
@@ -110,7 +110,6 @@ const PORTES: Record<string, Partial<Record<A, Json>>> = {
     dynamics365: { outil: "DYNAMICS365_DYNAMICSCRM_CREATE_CONTACT", version: "20261210_00", champs: { courriel: "emailaddress1", prenom: "firstname", nom: "lastname" } },
   },
   crm__creer_tache: {
-    salesforce: { outil: "SALESFORCE_CREATE_TASK", version: "20261211_00", champs: { sujet: "subject", corps: "description", echeance: "activity_date" }, libres: ["subject", "description"] },
     attio: { outil: "ATTIO_CREATE_TASK", version: "20261211_00", champs: { sujet: "content", echeance: "deadline_at" }, libres: ["content"] },
     capsule_crm: { outil: "CAPSULE_CRM_CREATE_TASK", version: "20261113_00", champs: { sujet: "description", corps: "detail", echeance: "dueOn" }, libres: ["description", "detail"] },
     dynamics365: { outil: "DYNAMICS365_CREATE_TASK", version: "20261210_00", champs: { sujet: "subject", corps: "description", echeance: "scheduled_end" }, libres: ["subject", "description"] },
@@ -134,7 +133,7 @@ const PORTES: Record<string, Partial<Record<A, Json>>> = {
   comptabilite__factures_en_retard: {
     freeagent: { outil: "FREEAGENT_LIST_INVOICES", version: "20261123_00", champs: {}, constantes: { view: "overdue", per_page: 20 }, coupe: "freeagent_factures" },
     zoho_books: {
-      outil: "ZOHO_BOOKS_LIST_INVOICES", version: "20261211_00", champs: { organisation: "organization_id" }, constantes: { status: "overdue", per_page: 20, sort_column: "due_date", sort_order: "D" },
+      outil: "ZOHO_BOOKS_LIST_INVOICES", version: "20261211_00", champs: { organisation: "organization_id" }, constantes: { status: "overdue", per_page: 20, sort_column: "due_date", sort_order: "A" },
       organisations_zoho: ["organization_id"], coupe: "zoho_books_factures",
     },
   },
@@ -156,7 +155,7 @@ const AVANT: Record<string, string[]> = {
 };
 /** Les gestes de la famille qu'une application ne porte pas (consigne du lot A2 : pourquoi, dans le plan). */
 const NON_PORTES: [A, string][] = [
-  ["zoho", "crm__creer_tache"], ["attio", "crm__creer_contact"], ["capsule_crm", "crm__affaires"], ["dynamics365", "crm__chercher_contact"],
+  ["zoho", "crm__creer_tache"], ["salesforce", "crm__creer_tache"], ["attio", "crm__creer_contact"], ["capsule_crm", "crm__affaires"], ["dynamics365", "crm__chercher_contact"],
   ["freeagent", "comptabilite__compte_resultat"], ["freeagent", "comptabilite__saisir_facture_fournisseur"],
   ["zoho_books", "comptabilite__compte_resultat"], ["zoho_books", "comptabilite__saisir_facture_fournisseur"], ["zoho_invoice", "facturation_paiement__repondre_litige"],
 ];
@@ -235,7 +234,7 @@ describe("le genre du sas et les écritures contrôlées", () => {
   });
 
   it("les écritures du CRM sont dans la table des écritures contrôlées : prénom, nom et sujet sur une ligne, corps en texte", () => {
-    expect(ECRITURES_CONTROLEES.salesforce).toEqual({ SALESFORCE_CREATE_CONTACT: { first_name: "ligne", last_name: "ligne" }, SALESFORCE_CREATE_TASK: { subject: "ligne", description: "texte" } });
+    expect(ECRITURES_CONTROLEES.salesforce).toEqual({ SALESFORCE_CREATE_CONTACT: { first_name: "ligne", last_name: "ligne" } });
     expect(ECRITURES_CONTROLEES.zoho).toEqual({ ZOHO_CREATE_CONTACT: { first_name: "ligne", last_name: "ligne" } });
     expect(ECRITURES_CONTROLEES.attio).toEqual({ ATTIO_CREATE_TASK: { content: "ligne" } });
     expect(ECRITURES_CONTROLEES.capsule_crm).toEqual({ CAPSULE_CRM_CREATE_PARTY: { firstName: "ligne", lastName: "ligne" }, CAPSULE_CRM_CREATE_TASK: { description: "ligne", detail: "texte" } });
@@ -243,11 +242,10 @@ describe("le genre du sas et les écritures contrôlées", () => {
     for (const a of COMPTA) expect(Object.hasOwn(ECRITURES_CONTROLEES, a), a).toBe(false);
   });
 
-  it("un champ contrôlé sur deux lignes est refusé ; l'échéance de Salesforce et de Capsule est ramenée au jour du titulaire", () => {
+  it("un champ contrôlé sur deux lignes est refusé ; l'échéance de Capsule est ramenée au jour du titulaire", () => {
     const deux = "Relancer\nLéa";
     const cas: [string, string, Json, string][] = [
       ["salesforce", "SALESFORCE_CREATE_CONTACT", { email: "lea@prospect.example", first_name: deux, last_name: "Martin" }, "first_name"],
-      ["salesforce", "SALESFORCE_CREATE_TASK", { subject: deux, activity_date: "2026-12-21T08:00:00Z" }, "subject"],
       ["zoho", "ZOHO_CREATE_CONTACT", { email: "lea@prospect.example", first_name: "Léa", last_name: deux }, "last_name"],
       ["attio", "ATTIO_CREATE_TASK", { content: deux, deadline_at: "2026-12-21T08:00:00Z" }, "content"],
       ["capsule_crm", "CAPSULE_CRM_CREATE_PARTY", { type: "person", firstName: deux, lastName: "Martin" }, "firstName"],
@@ -261,16 +259,17 @@ describe("le genre du sas et les écritures contrôlées", () => {
       expect(ecritureControlee(a, o, { ...args, [champ]: "Relancer Léa" }, [], "Europe/Zurich"), `${a} ${o}`).toHaveProperty("args");
     }
     // Le corps d'une tâche peut avoir plusieurs lignes.
-    expect(ecritureControlee("salesforce", "SALESFORCE_CREATE_TASK", { subject: "Relancer", description: "Ligne 1\nLigne 2", activity_date: "2026-12-21T08:00:00Z" }, [], "Europe/Zurich")).toEqual({
-      args: { subject: "Relancer", description: "Ligne 1\nLigne 2", activity_date: "2026-12-21" },
+    expect(ecritureControlee("capsule_crm", "CAPSULE_CRM_CREATE_TASK", { description: "Relancer", detail: "Ligne 1\nLigne 2", dueOn: "2026-12-21T08:00:00Z" }, [], "Europe/Zurich")).toEqual({
+      args: { description: "Relancer", detail: "Ligne 1\nLigne 2", dueOn: "2026-12-21" },
     });
+    // Capsule accepte un prénom seul : le nom n'est pas requis.
+    expect(ecritureControlee("capsule_crm", "CAPSULE_CRM_CREATE_PARTY", { type: "person", firstName: "Léa" }, [], "Europe/Zurich")).toEqual({ args: { type: "person", firstName: "Léa" } });
     expect(ecritureControlee("capsule_crm", "CAPSULE_CRM_CREATE_TASK", { description: "Relancer", dueOn: "2026-12-20T23:30:00Z" }, [], "Europe/Zurich")).toEqual({
       args: { description: "Relancer", dueOn: "2026-12-21" },
     });
     // Attio et Dynamics prennent un instant : il part tel quel.
     expect(ecritureControlee("attio", "ATTIO_CREATE_TASK", { content: "Relancer", deadline_at: "2026-12-21T08:00:00Z" }, [], "Europe/Zurich")).toEqual({ args: { content: "Relancer", deadline_at: "2026-12-21T08:00:00Z" } });
-    // L'outil de tâche de Salesforce et de Capsule est fermé : une tâche rattachée à une fiche est refusée.
-    expect(ecritureControlee("salesforce", "SALESFORCE_CREATE_TASK", { subject: "Relancer", activity_date: "2026-12-21", who_id: "0035g00000AbCdEAAZ" }, [], "Europe/Zurich")).toMatchObject({ refus: "champ", champ: "who_id" });
+    // L'outil de tâche de Capsule est fermé : une tâche rattachée à une fiche est refusée.
     expect(ecritureControlee("capsule_crm", "CAPSULE_CRM_CREATE_TASK", { description: "Relancer", dueOn: "2026-12-21", party: { id: 1 } }, [], "Europe/Zurich")).toMatchObject({ refus: "champ", champ: "party" });
   });
 });
@@ -577,17 +576,16 @@ describe("le CRM : les écritures proposées, puis parties au « oui »", () => 
     expect(await executions()).toEqual([]);
   });
 
-  /** La tâche de suivi attendue, au jour de Zurich pour Salesforce et Capsule, à l'instant de 09:00 pour Attio. */
+  /** La tâche de suivi attendue, au jour de Zurich pour Capsule, à l'instant de 09:00 pour Attio. */
   const tacheAttendue = (a: A, e: Json): Json => {
     const jour = dansSeptJours();
-    if (a === "salesforce") return { subject: "Notre échange", activity_date: jour };
     if (a === "capsule_crm") return { description: "Notre échange", dueOn: jour };
     expect(String(e.deadline_at)).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
     expect(new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich", year: "numeric", month: "2-digit", day: "2-digit" }).format(Date.parse(e.deadline_at))).toBe(jour);
     return { content: "Notre échange", deadline_at: e.deadline_at };
   };
 
-  for (const a of ["salesforce", "attio", "capsule_crm"] as A[])
+  for (const a of ["attio", "capsule_crm"] as A[])
     it(`${a} : relancer-prospect, la fiche lue, le mail validé, puis la tâche de suivi proposée et partie au « oui »`, async () => {
       const { jeton, titulaire } = await titulaireAvec(`a2-relance-${a}@exemple.fr`, a);
       const r = await lancer(titulaire, RELANCE, { courriel: "lea@prospect.example", objet: "offre", sujet: "Notre échange" });
@@ -664,7 +662,7 @@ describe("les factures : FreeAgent, Zoho Books et Zoho Invoice", () => {
 
   for (const [a, entree, args] of [
     ["freeagent", ENTREE, { view: "overdue", per_page: 20 }],
-    ["zoho_books", { ...ENTREE, organisation: ORG }, { organization_id: ORG, status: "overdue", per_page: 20, sort_column: "due_date", sort_order: "D" }],
+    ["zoho_books", { ...ENTREE, organisation: ORG }, { organization_id: ORG, status: "overdue", per_page: 20, sort_column: "due_date", sort_order: "A" }],
   ] as const)
     it(`${a} : relancer-impaye, la liste des factures en retard part seule, coupée ; la relance est proposée puis part au « oui »`, async () => {
       await regler({ w3: { extraitFactures: EXTRAIT } });
