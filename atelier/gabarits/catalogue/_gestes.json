@@ -158,7 +158,8 @@
           "version": "20261210_00",
           "champs": {},
           "constantes": { "status": "open", "limit": 20 }
-        }
+        },
+        "invoiceninja": { "outil": "list_invoices", "champs": {}, "constantes": { "payment_state": "unpaid", "per_page": 20 }, "coupe": "invoiceninja_factures" }
       }
     },
     "comptabilite__compte_resultat": {

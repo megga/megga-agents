@@ -35,9 +35,9 @@ describe("le dossier des applications", () => {
     expect(applis.has("essai")).toBe(true);
     applis.delete("essai");
     for (const a of applis) expect(FICHIERS.has(a), a).toBe(true);
-    // Invoice Ninja n'a pas de geste : son fichier porte sa coupe. Klaviyo, Clockify et DeepL non plus : leur fichier ne porte
-    // que leur application à clé (lot S2e, section « cle »).
-    expect([...FICHIERS.keys()].filter((a) => !applis.has(a))).toEqual(["invoiceninja", "klaviyo", "clockify", "deepl"]);
+    // Invoice Ninja a son geste (rétabli le 13.12.2026). Klaviyo, Clockify et DeepL n'en ont pas : leur fichier ne porte que
+    // leur application à clé (lot S2e, section « cle »).
+    expect([...FICHIERS.keys()].filter((a) => !applis.has(a))).toEqual(["klaviyo", "clockify", "deepl"]);
     expect(Object.keys(copie("invoiceninja"))).toEqual(["version", "application", "coupes", "cle"]);
   });
 
