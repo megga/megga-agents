@@ -25,7 +25,7 @@ type Json = Record<string, any>;
  * Un geste sans version (point 8 de la note du 13.12.2026) : seulement une application à clé dont le Worker d'applications
  * offre cet outil, l'intégration chargée ou écrite ici. Stripe est à clé, mais ses gestes passent par le fournisseur de
  * connexions (STRIPE_…) : sans sa version, son outil ne serait pas une action du Worker, et l'essai le verrait. Le Worker est
- * celui de la famille de l'application (A3 : Freshservice, la première de la famille « b » à porter un geste).
+ * celui de la famille de l'application (A3 : Freshservice, la première application de la famille « b » parmi les gestes de cet essai).
  */
 const workerDe = (application: string) => {
   const e = env as unknown as { APPLICATIONS_ESSAI: ApplicationsRpc; APPLICATIONS_ESSAI_B: ApplicationsRpc };
