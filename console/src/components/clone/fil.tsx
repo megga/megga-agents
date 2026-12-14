@@ -29,11 +29,11 @@ export function MessageClone({ children, cartes }: { children?: React.ReactNode;
         {/*
           Les cartes vivent DANS la bulle, comme la toile (`.bulle` contient `.cx-carte` et `.ro-carte` ; décision de
           Julien du 13.12.2026, issue 457). Elles débordent du rembourrage de la bulle par leurs marges négatives, et
-          c'est pour cela qu'elles s'y posent : hors d'elle, le fond `--c-pastille` n'aurait rien sur quoi se poser.
+          c'est pour cela qu'elles s'y posent : leur pastille pleine se mêle à `--c-bulle`, la couleur pleine de la bulle.
           Une réponse faite d'une seule carte garde donc sa bulle.
         */}
         {(children || cartes) && (
-          <div className="max-w-full rounded-[6px_20px_20px_20px] bg-[color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-fond))] px-4 py-2.5 text-c-texte">
+          <div className="max-w-full rounded-[6px_20px_20px_20px] [--c-bulle:color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-fond))] bg-[var(--c-bulle)] px-4 py-2.5 text-c-texte">
             {children && <p className="m-0 whitespace-pre-wrap">{children}</p>}
             {cartes}
           </div>

@@ -75,7 +75,8 @@ function Tuile({ id, grande = false, fiche = false }: { id: string; grande?: boo
   return (
     <span
       className={`relative grid flex-none place-items-center ${taille}`}
-      style={{ background: grande ? "var(--c-tuile-grande)" : `color-mix(in srgb, ${c} 22%, var(--c-eleve))` }}
+      // Grande, la tuile est pleine : son encre mêlée à la teinte de sa carte (celle de « Pour vous », plus bas).
+      style={{ background: grande ? `color-mix(in srgb, var(--c-tuile-grande) var(--c-mix-tuile-grande), color-mix(in srgb, ${c} var(--c-mix-fort), var(--c-carte)))` : `color-mix(in srgb, ${c} 22%, var(--c-eleve))` }}
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- une image fixe, petite, déjà à sa taille */}
       {src && <img src={src} alt="" loading="lazy" decoding="async" draggable={false} className="h-[74%] w-[74%] object-contain select-none" />}

@@ -695,7 +695,9 @@
   --c-texte-2: #5e636c;
   --c-texte-15: #3a3f48;
   --c-mix-fort: 20%;
-  --c-tuile-grande: rgba(255, 255, 255, 0.6);
+  /* La tuile d'une grande carte de la Marketplace : cette encre mêlée, à cette part, à la teinte pleine de sa carte. */
+  --c-tuile-grande: #ffffff;
+  --c-mix-tuile-grande: 60%;
   --c-texte: #010714;
   --c-souci: #fcefe3;
   --c-accent: #05379a;
@@ -710,8 +712,11 @@
   --c-ombre-2: rgba(10, 30, 70, 0.16);
   --c-accent-doux: rgba(5, 55, 154, 0.12);
   --c-mix-bulle: 16%;
+  /* La pastille d'une carte dans une bulle (routine, application) : cette encre mêlée, à cette part, à la bulle pleine. */
   --c-pastille: #ffffff;
+  --c-mix-pastille: 100%;
   --c-pastille-survol: #eef1f5;
+  --c-mix-pastille-survol: 100%;
   --c-jauge: #05379a;
   --c-flottant: #ffffff;
   --c-fenetre: #ffffff;
@@ -792,7 +797,8 @@
   --c-texte-2: #a0a3aa;
   --c-texte-15: #c9cbd1;
   --c-mix-fort: 38%;
-  --c-tuile-grande: rgba(0, 0, 0, 0.18);
+  --c-tuile-grande: #000000;
+  --c-mix-tuile-grande: 18%;
   --c-texte: #ecedef;
   --c-souci: #2b2321;
   --c-accent: #0866ff;
@@ -807,8 +813,10 @@
   --c-ombre-2: rgba(0, 0, 0, 0.45);
   --c-accent-doux: rgba(8, 102, 255, 0.14);
   --c-mix-bulle: 24%;
-  --c-pastille: rgba(255, 255, 255, 0.09);
-  --c-pastille-survol: rgba(255, 255, 255, 0.15);
+  --c-pastille: #ffffff;
+  --c-mix-pastille: 9%;
+  --c-pastille-survol: #ffffff;
+  --c-mix-pastille-survol: 15%;
   --c-jauge: #ecedef;
   --c-flottant: #27292d;
   --c-fenetre: #1e2023;
@@ -837,7 +845,8 @@
     --c-texte-2: #a0a3aa;
     --c-texte-15: #c9cbd1;
   --c-mix-fort: 38%;
-  --c-tuile-grande: rgba(0, 0, 0, 0.18);
+  --c-tuile-grande: #000000;
+  --c-mix-tuile-grande: 18%;
     --c-texte: #ecedef;
     --c-souci: #2b2321;
     --c-accent: #0866ff;
@@ -852,8 +861,10 @@
     --c-ombre-2: rgba(0, 0, 0, 0.45);
     --c-accent-doux: rgba(8, 102, 255, 0.14);
     --c-mix-bulle: 24%;
-    --c-pastille: rgba(255, 255, 255, 0.09);
-    --c-pastille-survol: rgba(255, 255, 255, 0.15);
+    --c-pastille: #ffffff;
+    --c-mix-pastille: 9%;
+    --c-pastille-survol: #ffffff;
+    --c-mix-pastille-survol: 15%;
     --c-jauge: #ecedef;
     --c-flottant: #27292d;
     --c-fenetre: #1e2023;
@@ -953,8 +964,6 @@
   --color-c-souci: var(--c-souci);
   --color-c-fenetre: var(--c-fenetre);
   --color-c-flottant: var(--c-flottant);
-  --color-c-pastille: var(--c-pastille);
-  --color-c-pastille-survol: var(--c-pastille-survol);
   --color-c-jauge: var(--c-jauge);
   --color-c-jauge-fond: var(--c-jauge-fond);
 }
@@ -1173,7 +1182,7 @@
 /* La tâche en cours dans « Fait » du Journal (la toile, app.css .ondes et Journal .fait-ligne .heure .ondes) : trois barres qui
    respirent à côté de « En cours », immobiles quand le mouvement est réduit. */
 .jr-ondes { display: flex; align-items: center; gap: 3px; height: 14px; flex: none; }
-.jr-ondes i { width: 3px; border-radius: 3px; background: var(--c-texte); opacity: 0.85; }
+.jr-ondes i { width: 3px; border-radius: 3px; background: color-mix(in srgb, var(--c-texte) 85%, var(--jr-sous, var(--c-fond))); }
 @media (prefers-reduced-motion: no-preference) {
   .jr-ondes i { animation: jr-onde 1.2s ease-in-out infinite; }
   .jr-ondes i:nth-child(2n) { animation-delay: 0.15s; }

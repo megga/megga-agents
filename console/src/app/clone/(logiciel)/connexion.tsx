@@ -4,6 +4,7 @@ import Link from "next/link";
 import { type CSSProperties, useEffect, useState } from "react";
 import { ActionsFenetre, BOUTON, BOUTON2_FEN } from "@/components/clone/fenetre";
 import { VisageClone } from "@/components/clone/mascotte";
+import { PASTILLE } from "@/components/clone/styles";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import type { CarteConnexion } from "@/lib/clone-outils";
 import type { AvisCle } from "@/lib/clone-cle";
@@ -112,7 +113,7 @@ export function CarteApp({
       {/* La toile, `.cx-carte` : dans la bulle, sur la pastille, débordant de 10 px de chaque côté de son rembourrage ;
           10 px de plus sous le texte quand elle en suit un. */}
       <div
-        className="-mx-2.5 mt-1 -mb-1 box-border flex max-w-[calc(100%+20px)] min-w-[340px] flex-wrap items-center gap-x-3 gap-y-2.5 rounded-[16px] bg-c-pastille py-2.5 pr-2.5 pl-3 text-c-texte [p+&]:mt-2.5 @max-[700px]:w-[calc(100%+20px)] @max-[700px]:min-w-0"
+        className={`-mx-2.5 mt-1 -mb-1 box-border flex max-w-[calc(100%+20px)] min-w-[340px] flex-wrap items-center gap-x-3 gap-y-2.5 rounded-[16px] ${PASTILLE} py-2.5 pr-2.5 pl-3 text-c-texte [p+&]:mt-2.5 @max-[700px]:w-[calc(100%+20px)] @max-[700px]:min-w-0`}
         data-testid={`carte-${carte.service}`}
       >
         <Tuile carte={carte} />

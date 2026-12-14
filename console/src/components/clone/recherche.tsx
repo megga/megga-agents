@@ -640,12 +640,12 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
                           onPointerMove={() => {
                             if (!on) setActif(l.cle);
                           }}
-                          className={`group/ligne flex cursor-pointer items-center gap-3 rounded-[14px] px-3 text-c-texte [-webkit-tap-highlight-color:transparent] pr-12 data-actif:bg-c-champ-5 max-[700px]:min-h-[60px] ${l.recente ? "min-h-11 py-1.5" : "min-h-14 py-2"}`}
+                          className={`group/ligne flex cursor-pointer items-center gap-3 rounded-[14px] px-3 text-c-texte [-webkit-tap-highlight-color:transparent] pr-12 [--rc-sous:var(--c-fenetre)] data-actif:bg-c-champ-5 data-actif:[--rc-sous:var(--c-champ-5)] max-[700px]:min-h-[60px] max-[700px]:[--rc-sous:var(--c-fond)] ${l.recente ? "min-h-11 py-1.5" : "min-h-14 py-2"}`}
                         >
                           {l.vis}
                           <span className="flex min-w-0 flex-1 flex-col">
                             <span className={`truncate text-[14.5px] leading-5 text-c-texte ${l.recente ? "font-normal" : "font-medium"}`}>
-                              <Texte morceaux={l.titre} gras="rounded-[4px] bg-[color-mix(in_srgb,var(--c-accent)_12%,transparent)] font-[600] text-c-texte [box-decoration-break:clone]" />
+                              <Texte morceaux={l.titre} gras="rounded-[4px] bg-[color-mix(in_srgb,var(--c-accent)_12%,var(--rc-sous))] font-[600] text-c-texte [box-decoration-break:clone]" />
                             </span>
                             {l.sous.some((p) => p.t) && (
                               <span className="truncate text-[12.5px] leading-[18px] text-c-texte-2">
