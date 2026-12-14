@@ -49,7 +49,7 @@ const suiteDeRefus = (juge) => juge.suite >= REFUS_SUITE_MAX;
 const REESSAIS_REFUS_MS = [60_000, 120_000, 300_000, 600_000, 900_000];
 // Les alertes qu'une personne doit acquitter : jamais résolues par un /sante sain (constat 8).
 const ALERTES_A_ACQUITTER = new Set(["arret", "refus", "webhooks", "recopie_bail", "recopie_temoin", "recopie_plafond", "exports_plafond", "recopie_incarnation",
-  "recopie_effacements", "recopie_restauration", "recopie_migration", "base_effacements", "base_purge"]);
+  "recopie_effacements", "recopie_confirmations", "recopie_restauration", "recopie_migration", "base_effacements", "base_purge"]);
 // La surveillance d'une bascule depuis Neon (plan, 6.2, étape 7) : 24 heures depuis le premier dégel après la bascule
 // (le service ne repart qu'alors), un export juste après ce dégel puis chaque heure ; un export en échec se réessaie
 // 5 minutes plus tard.
