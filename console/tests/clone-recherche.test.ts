@@ -5,11 +5,13 @@ import {
   cleRecentes,
   debutMot,
   garderRecente,
+  lignesApplications,
   lignesPortrait,
   lignesReglages,
   lireRecentes,
   morceaux,
   motsDe,
+  noteApplication,
   noter,
   oublierRecentes,
   plat,
@@ -312,5 +314,76 @@ describe("les lignes du portrait", () => {
 
   it("se dit avec la section, sans point médian", () => {
     expect(TC.recherche.dans(TC.sectionsReglages.portrait!, "Vos proches")).toBe("Portrait, Vos proches");
+  });
+});
+
+describe("les Applications cherchées", () => {
+  const serveurs = [
+    { id: "notion", nom: "Notion", etat: "actif", outils: 12 },
+    { id: "k-brevo", nom: "Brevo", etat: "non_branche", outils: 0 },
+    { id: "c-googlesheets", nom: "Google Sheets", etat: "pause", outils: 3 },
+    { id: "Mal Formé", nom: "Faux", etat: "actif", outils: 1 },
+    { id: "vide", nom: "  ", etat: "actif", outils: 1 },
+    { id: "notion", nom: "Notion bis", etat: "actif", outils: 1 },
+  ];
+
+  it("sans boîte branchée : les quatre services, puis les outils tiers, comme la section Applications", () => {
+    expect(lignesApplications([], serveurs)).toEqual([
+      { cle: "service-gmail", nom: "Gmail", slug: "gmail", logo: "/logos/gmail.svg", connectee: false },
+      { cle: "service-google_agenda", nom: "Agenda Google", slug: "googlecalendar", logo: "/logos/googlecalendar.svg", connectee: false },
+      { cle: "service-outlook", nom: "Outlook", slug: "outlook", logo: "/logos/outlook.svg", connectee: false },
+      { cle: "service-outlook_agenda", nom: "Agenda Outlook", slug: "outlook", logo: "/logos/outlook.svg", connectee: false },
+      { cle: "outil-notion", nom: "Notion", slug: "notion", logo: "/logos/notion.svg", connectee: true },
+      { cle: "outil-k-brevo", nom: "Brevo", slug: "brevo", logo: "/logos/brevo.svg", connectee: false },
+      { cle: "outil-c-googlesheets", nom: "Google Sheets", slug: "googlesheets", logo: "/logos/googlesheets.svg", connectee: false },
+    ]);
+  });
+
+  it("une boîte branchée ne laisse que les services de son fournisseur ; seul un compte branché se dit connecté", () => {
+    const l = lignesApplications(
+      [
+        { service: "outlook", etat: "branche" },
+        { service: "outlook_agenda", etat: "a_rebrancher" },
+        { service: "gmail", etat: "debranche" },
+        { service: "drive", etat: "branche" },
+      ],
+      null,
+    );
+    expect(l.map((x) => [x.cle, x.connectee])).toEqual([
+      ["service-outlook", true],
+      ["service-outlook_agenda", false],
+    ]);
+  });
+
+  it("sans réponse de l'accueil, aucun service ; sans outils tiers, les services seuls", () => {
+    expect(lignesApplications(null, serveurs).every((x) => x.cle.startsWith("outil-"))).toBe(true);
+    expect(lignesApplications([], null)).toHaveLength(4);
+  });
+
+  it("se trouve par son nom ; connectée, elle passe devant à note égale", () => {
+    const l = lignesApplications([{ service: "gmail", etat: "branche" }], serveurs);
+    const gmail = l.find((x) => x.cle === "service-gmail")!;
+    expect(gmail.connectee).toBe(true);
+    expect(noter(motsDe("gm"), gmail.nom, "")).toBe(3);
+    expect(noter(motsDe("sheets"), "Google Sheets", "")).toBe(2);
+    expect(noter(motsDe("calendrier"), "Agenda Google", "")).toBe(-1);
+  });
+
+  it("une application connectée passe devant une autre de même note, jamais devant une mieux notée", () => {
+    const m = motsDe("agenda");
+    const google = { nom: "Agenda Google", slug: "googlecalendar", connectee: false };
+    const outlook = { nom: "Agenda Outlook", slug: "outlook", connectee: true };
+    expect(ranger([google, outlook].map((x) => ({ ...x, note: noteApplication(m, x) }))).map((x) => x.nom)).toEqual(["Agenda Outlook", "Agenda Google"]);
+    expect(noteApplication(motsDe("google"), { nom: "Agenda Google", slug: "googlecalendar", connectee: true })).toBe(2.5);
+    expect(noteApplication(motsDe("google"), { nom: "Google Sheets", slug: "googlesheets", connectee: false })).toBe(3);
+    expect(noteApplication(motsDe("zzz"), outlook)).toBe(-1);
+    // Par son nom court, comme la planche : il doit commencer un mot (« calendar » ne trouve pas « googlecalendar »).
+    expect(noteApplication(motsDe("calendar"), google)).toBe(-1);
+    expect(noteApplication(motsDe("googlecalendar"), google)).toBe(0);
+  });
+
+  it("lit au plus 500 outils tiers", () => {
+    const l = Array.from({ length: 800 }, (_, i) => ({ id: `o${i}`, nom: `Outil ${i}`, etat: "non_branche", outils: 0 }));
+    expect(lignesApplications(null, l)).toHaveLength(500);
   });
 });
