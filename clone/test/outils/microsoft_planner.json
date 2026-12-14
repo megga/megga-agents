@@ -1,0 +1,55 @@
+{
+  "application": "microsoft_planner",
+  "version": "00000000_00",
+  "outils": [
+    {
+      "slug": "MICROSOFT_PLANNER_CREATE_TASK",
+      "name": "Create Task",
+      "description": "Create a Planner task with optional bucket placement, assignments, categories, dates, progress, and priority.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "plan_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "bucket_id": {
+            "type": "string"
+          },
+          "due_date_time": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan_id"
+        ]
+      },
+      "tags": [
+        "createHint",
+        "planner",
+        "tasks"
+      ]
+    },
+    {
+      "slug": "MICROSOFT_PLANNER_LIST_MY_ASSIGNED_TASKS",
+      "name": "List My Assigned Tasks",
+      "description": "List one page of Planner tasks assigned to the connected work or school user.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "page_size": {
+            "type": "integer"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "readOnlyHint"
+      ]
+    }
+  ]
+}

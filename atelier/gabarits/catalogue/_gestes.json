@@ -302,6 +302,49 @@
           "champs": { "titre": "title", "description": "description", "equipe": "team_id" },
           "libres": ["title", "description"],
           "uuids": ["team_id"]
+        },
+        "trello": {
+          "outil": "TRELLO_ADD_CARDS",
+          "version": "20261211_00",
+          "champs": { "titre": "name", "description": "desc", "equipe": "idList" },
+          "libres": ["name", "desc"],
+          "listes_trello": ["idList"]
+        },
+        "asana": {
+          "outil": "ASANA_CREATE_A_TASK",
+          "version": "20261116_01",
+          "champs": { "titre": "data.name", "description": "data.notes", "equipe": "data.projects.0" },
+          "libres": ["data.name", "data.notes"],
+          "projets_asana": ["data.projects.0"]
+        },
+        "clickup": {
+          "outil": "CLICKUP_CREATE_TASK",
+          "version": "20261211_00",
+          "champs": { "titre": "name", "description": "description", "equipe": "list_id" },
+          "libres": ["name", "description"],
+          "listes_clickup": ["list_id"]
+        },
+        "jira": {
+          "outil": "JIRA_CREATE_ISSUE",
+          "version": "20261207_00",
+          "champs": { "titre": "summary", "description": "description", "equipe": "project_key" },
+          "libres": ["summary", "description"],
+          "projets_jira": ["project_key"],
+          "constantes": { "issue_type": "Task" }
+        },
+        "monday": {
+          "outil": "MONDAY_CREATE_ITEM",
+          "version": "20261203_00",
+          "champs": { "titre": "item_name", "equipe": "board_id" },
+          "libres": ["item_name"],
+          "tableaux_monday": ["board_id"]
+        },
+        "microsoft_planner": {
+          "outil": "MICROSOFT_PLANNER_CREATE_TASK",
+          "version": "00000000_00",
+          "champs": { "titre": "title", "equipe": "plan_id" },
+          "libres": ["title"],
+          "plans_planner": ["plan_id"]
         }
       }
     },
@@ -309,7 +352,7 @@
       "genre": "engager",
       "entree": {
         "type": "object",
-        "properties": { "page": { "type": "string" }, "titre": { "type": "string" }, "corps": { "type": "string" } },
+        "properties": { "document": { "type": "string" }, "page": { "type": "string" }, "titre": { "type": "string" }, "corps": { "type": "string" } },
         "required": ["page", "titre"]
       },
       "applications": {
@@ -319,6 +362,14 @@
           "champs": { "page": "parent_id", "titre": "title", "corps": "markdown" },
           "libres": ["title", "markdown"],
           "uuids": ["parent_id"]
+        },
+        "coda": {
+          "outil": "create_page",
+          "champs": { "document": "docId", "page": "parentPageId", "titre": "name", "corps": "content" },
+          "libres": ["name", "content"],
+          "constantes": { "contentFormat": "markdown" },
+          "documents_coda": ["docId"],
+          "pages_coda": ["parentPageId"]
         }
       }
     },
@@ -379,6 +430,27 @@
           "version": "20261208_00",
           "champs": {},
           "constantes": { "first": 25, "include_transitions": false }
+        },
+        "trello": {
+          "outil": "TRELLO_GET_MEMBERS_CARDS_BY_ID_MEMBER",
+          "version": "20261211_00",
+          "champs": {},
+          "constantes": { "idMember": "me", "filter": "open", "limit": "25", "fields": "idShort,name,closed,due,dueComplete,start,dateLastActivity,labels" },
+          "coupe": "trello_cartes"
+        },
+        "jira": {
+          "outil": "JIRA_SEARCH_FOR_ISSUES_USING_JQL_GET",
+          "version": "20261207_00",
+          "champs": {},
+          "constantes": { "jql": "updated >= -30d ORDER BY updated DESC", "max_results": 25, "fields.0": "summary", "fields.1": "status", "fields.2": "priority", "fields.3": "issuetype", "fields.4": "duedate", "fields.5": "created", "fields.6": "updated", "fields.7": "labels", "fields.8": "project" },
+          "coupe": "jira_tickets"
+        },
+        "microsoft_planner": {
+          "outil": "MICROSOFT_PLANNER_LIST_MY_ASSIGNED_TASKS",
+          "version": "00000000_00",
+          "champs": {},
+          "constantes": { "page_size": 25 },
+          "coupe": "planner_taches"
         }
       }
     },
@@ -591,7 +663,7 @@
       "genre": "lire",
       "entree": {
         "type": "object",
-        "properties": { "page": { "type": "string" } },
+        "properties": { "document": { "type": "string" }, "page": { "type": "string" } },
         "required": ["page"]
       },
       "applications": {
@@ -602,6 +674,21 @@
           "uuids": ["block_id"],
           "constantes": { "page_size": 100 },
           "coupe": "notion_blocs"
+        },
+        "confluence": {
+          "outil": "CONFLUENCE_GET_PAGE_BY_ID",
+          "version": "20261208_00",
+          "champs": { "page": "id" },
+          "pages_confluence": ["id"],
+          "coupe": "confluence_page"
+        },
+        "coda": {
+          "outil": "get_page_content",
+          "champs": { "document": "docId", "page": "pageIdOrName" },
+          "constantes": { "outputFormat": "markdown" },
+          "documents_coda": ["docId"],
+          "pages_coda": ["pageIdOrName"],
+          "coupe": "coda_page"
         }
       }
     },

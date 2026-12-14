@@ -114,7 +114,7 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
     }
   });
 
-  it("la table des gestes ne porte aucune application de rendez-vous, ni de notes ou de projets hors Notion et Linear, en mot entier ou en préfixe", () => {
+  it("la table des gestes ne porte aucune application de rendez-vous, en mot entier ou en préfixe", () => {
     const gestes = (table as Json).gestes as Record<string, Json>;
     // Les clés des gestes, les noms des applications et leurs outils : chacun cherché en sous-chaîne, en minuscules.
     const noms = [
@@ -126,10 +126,11 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
     // Stripe et Linear sont entrés en W5 (choix de Julien du 08.12.2026, w5-releve.md) : leurs lectures sont dans
     // workflows-w5.test.ts, sans aucune intention de paiement. Notion est entré en W6 (choix de Julien du 11.12.2026) pour
     // une seule écriture, toujours proposée : workflows-w6.test.ts.
-    const interdits = ["calcom", "cal_com", "cal.com", "clickup"];
+    // ClickUp est entré au lot A1 du plan 29, pour la seule tâche créée, toujours proposée : workflows-a1.test.ts.
+    const interdits = ["calcom", "cal_com", "cal.com"];
     const vise = (interdit: string) => new RegExp(`(?:^|[^a-z0-9])${interdit.replaceAll(".", "\\.")}(?:$|[^a-z0-9])`);
     // Le motif attrape les vrais noms, et laisse les noms voisins.
-    for (const x of ["clickup_tasks", "cal.com", "cal_com_events", "t_x__clickup_task", "calcom"]) expect(interdits.some((i) => vise(i).test(x)), x).toBe(true);
+    for (const x of ["cal.com", "cal_com_events", "t_x__cal_com_event", "calcom"]) expect(interdits.some((i) => vise(i).test(x)), x).toBe(true);
     for (const x of ["google_calendar", "nonlinear", "calendrier", "notionnel"]) expect(interdits.some((i) => vise(i).test(x)), x).toBe(false);
     for (const interdit of interdits) expect(noms.filter((x) => vise(interdit).test(x)), interdit).toEqual([]);
   });

@@ -1,5 +1,5 @@
 {
-  "mis_a_jour": "2026-12-13",
+  "mis_a_jour": "2026-12-14",
   "logos": {
     "aircall": "aircall.svg",
     "airtable": "airtable.svg",
@@ -20,6 +20,7 @@
     "clickup": "clickup.svg",
     "clockify": "clockify.svg",
     "close": "close.svg",
+    "coda": "coda.svg",
     "confluence": "confluence.svg",
     "contentful": "contentful.svg",
     "crowdin": "crowdin.svg",

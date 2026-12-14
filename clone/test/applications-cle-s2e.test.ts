@@ -75,6 +75,8 @@ const EXEMPLES: Record<string, Record<string, string>> = {
   odoo: { base_url: "https://erp.exemple-sa.ch", database: "ma_base", username: "admin@exemple-sa.ch", api_key: "abcdefgh12345678" },
   woocommerce: { baseUrl: "https://boutique.ch", consumerKey: `ck_${HEX40}`, consumerSecret: `cs_${HEX40}` },
   wordpress: { website_url: "https://site.ch", username: "Jean Dupont", password: "abcd1234efgh5678ijkl9012" },
+  // Le lot A1 : Coda, après le déplacement.
+  coda: { secret_text: "abcdefgh12345678" },
 };
 
 /** Ce que le code lit d'une application, en valeurs : une liste absente reste distincte d'une liste vide. */
@@ -252,7 +254,8 @@ describe("S2e : APPLICATIONS_CLE figé avant le déplacement", () => {
       expect(cleValide(a, EXEMPLES[a.id]), a.id).toBe(true);
       expect(cleValide(a, cleNormalisee(a, EXEMPLES[a.id])), a.id).toBe(true);
     }
-    expect(APPLICATIONS_CLE.length).toBe(15);
+    // Seize depuis le lot A1 (Coda).
+    expect(APPLICATIONS_CLE.length).toBe(16);
 
     const formes: Record<string, Record<string, { brute: (number | [number, number])[]; normalisee: (number | [number, number])[] }>> = {};
     for (const a of APPLICATIONS_CLE) {

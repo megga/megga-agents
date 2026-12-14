@@ -12,8 +12,8 @@ Il est tiré de cinq études du même jour, en lecture seule, sur `main` (e5754b
 | Spécialistes avec un workflow | 194 sur 283 ; 210 après le bloc R | environ 235 ; 47 restent des conseillers |
 | Spécialistes avec un workflow offert aux agents | 87 ; 90 après le bloc R | à recompter au rattachement final |
 | Gestes | 41, sur 19 familles | environ 70, sur 21 familles ; 90 sur 24 avec la réserve |
-| Applications qui portent un geste | 20 | 100 à 120 |
-| Gestes portés par une seule application | 37 sur 41 | aucun |
+| Applications qui portent un geste | 34 après A1 (20 au départ, 26 après le bloc N) | 100 à 120 |
+| Gestes portés par une seule application | 29 sur 41 après A1 (37 au départ) | aucun |
 
 Les deux voies de connexion sont fermées en production (leurs deux interrupteurs sont à `ferme` dans `clone/wrangler.jsonc`). Aucun geste n'a encore tourné pour un vrai titulaire, et W11, W12 et W13 sont déployés sans un seul appel réel.
 
@@ -229,6 +229,8 @@ Deux limites restent dans `relancer-impaye`. Un début de rappel qui n'est pas u
 
 Docs, Sheets et Drive sont sortis parce que leur identifiant de 44 signes est pris pour un secret. La piste : le titulaire donne l'adresse du fichier, jamais l'identifiant nu. Le détecteur retire déjà les adresses avant de chercher un jeton (`clone/commun/secrets.ts:361`), et le pont laisse déjà passer un lien de forme fermée tapé par le titulaire (`liensDonnes`, écrit pour Search Console). Il faut une forme nommée « adresse d'un fichier Google », l'extraction de l'identifiant dans le relais après le sas, et une coupe par outil qui retire l'identifiant répété dans la réponse.
 
+OneNote y entre depuis A1 : l'identifiant d'une page porte un « ! » qu'aucune forme n'accepte, et dès que son nombre du milieu atteint 100, le détecteur prend le message du titulaire pour un secret.
+
 Le parcours n'est pas prouvé de bout en bout. Le lot commence par une étude écrite et une relecture de sécurité ; le code ne suit que si elle tient. Il croise le détecteur de secrets que la boucle de Thomas déplace (G2 de son plan) : à faire après sa fusion. 8 à 12 heures. C'est le lot qui rapporte le plus : Sheets et Docs sont dans presque toutes les petites entreprises.
 
 ### Bloc A, les applications, par vagues
@@ -237,7 +239,7 @@ Chaque vague porte des gestes existants vers huit à onze applications, par le r
 
 | Vague | Applications | Voie |
 |---|---|---|
-| A1, gestion de projet et notes | Trello, Asana, ClickUp, Jira, monday, Microsoft Planner, Confluence, OneNote, Coda | bouton, sauf Coda |
+| A1, gestion de projet et notes | Trello, Asana, ClickUp, Jira, monday, Microsoft Planner, Confluence, Coda ; OneNote passée au bloc G | bouton, sauf Coda |
 | A2, ventes | Salesforce, Zoho CRM, Attio, Capsule, Dynamics 365, Zoho Books, FreshBooks, Square, Zoho Invoice | bouton |
 | A3, support et équipe | Intercom, Zoho Desk, Gorgias, Freshdesk, Help Scout, Microsoft Teams, Discord, Webex | bouton, sauf Freshdesk et Help Scout |
 | A4, marketing | Facebook, Instagram, YouTube, Pinterest, Reddit, Google Business Profile, Meta Ads, TikTok Ads, Kit, Omnisend, ActiveCampaign | bouton, sauf ActiveCampaign |
@@ -250,6 +252,8 @@ Chaque vague porte des gestes existants vers huit à onze applications, par le r
 Cela fait 81 applications nouvelles, plus les 20 branchées et les 7 du bloc N : 108 candidates, dont une trentaine par paquet à clé. Le mode de connexion de ces paquets reste à vérifier, et une partie tombera (OAuth seul, connexion absente) : c'est arrivé à Pipedrive, Xero et DocuSign. Les trente applications de l'annexe A comblent cette perte et mènent la cible entre 100 et 120.
 
 Chaque vague : 10 à 15 heures après le socle. Facebook attend la correction du numéro de page pris pour un numéro de sécurité sociale (W7), Instagram et Pinterest le dépôt d'une image, qui n'existe pas (une pièce ne part que dans un mail).
+
+Ce que A1 a fait (14.12.2026). Les choix de Julien du 14.12.2026 : Asana, ClickUp et monday créent des tâches sans les lire ; Coda reçoit une entrée « document » ; la consigne de `resume-page` est proposée par la session et relue par Julien ; OneNote passe au bloc G. Aucun geste nouveau, aucune table, aucune migration, aucun champ d'état, aucune variable, aucun Worker, aucune liaison. Les huit applications à bouton ont une connexion gérée par le fournisseur (Trello en OAuth 1, les autres en OAuth 2, toutes de type « api ») : aucune ne sort de la vague pour sa connexion, et aucune remplaçante de l'annexe A n'entre. Le relevé de S7 a tourné à blanc sur chacune (la liste de ses outils, rien d'appelé) ; le relevé des réponses attend les comptes d'essai (décision 6). `gestion_projet__creer_tache` part vers Trello (`TRELLO_ADD_CARDS`, une liste de 24 signes hexadécimaux), Asana (`ASANA_CREATE_A_TASK`, un projet en chiffres, `data.projects.0`), ClickUp (`CLICKUP_CREATE_TASK`, une liste en chiffres), Jira (`JIRA_CREATE_ISSUE`, la clé du projet, le type « Task » en constante), monday (`MONDAY_CREATE_ITEM`, un tableau en chiffres) et Microsoft Planner (`MICROSOFT_PLANNER_CREATE_TASK`, un plan de 28 signes) ; monday et Planner n'ont pas de champ de description, la description d'une tâche s'y perd. `gestion_projet__tickets` part vers Trello (les cartes ouvertes du titulaire, `idMember` « me »), Jira (une JQL constante, `updated >= -30d`) et Planner (les tâches assignées au titulaire), 25 au plus, chacune avec sa coupe (`trello_cartes`, `jira_tickets`, `planner_taches`) qui ne garde ni identifiant, ni lien, ni adresse, ni jeton de page. Asana, ClickUp et monday ne listent rien sans un identifiant d'espace ou de tableau, que l'entrée vide de `tickets` n'a pas. Coda entre par sa clé, dans le Worker « a » (`@activepieces/piece-coda` 0.3.7, MIT, hôte fixe `coda.io`, rang 16), fermée comme Pipedrive : six actions offertes aux agents, dont `create_page` en écriture contrôlée (le titre en ligne, le contenu en texte converti, `contentFormat` posé à « markdown », sous-titre et icône exclus) et `get_page_content`, coupée (`coda_page` : le texte, `truncated`, `completed`). `documents_notes__creer_page` et `documents_notes__lire_page` gagnent une entrée facultative `document`, exigée par Coda seul (`requis`, contrôlé au lancement), et `compte-rendu-document`, `rediger-document` et `resume-page` la prennent. Confluence lit une page (`CONFLUENCE_GET_PAGE_BY_ID`, coupe `confluence_page`, le titre et le corps de stockage) ; elle ne crée pas de page, parce que l'outil exige un espace (`spaceId`) que le geste n'a pas, et un corps en XHTML de stockage. La consigne de `resume-page` dit désormais la forme de chacune des trois applications ; sa version reste 1, comme au bloc E. Une première rédaction (« From Notion… ») était masquée par la passerelle en noms de personnes : la consigne retenue passe intacte. Les inventaires figés de S2a à S2e sont régénérés pour les seuls ajouts, et un essai de W2 qui interdisait ClickUp dans la table des gestes le laisse entrer. Essais : `clone/test/workflows-a1.test.ts` et `workflows-a1-documents.test.ts`. Avant A1 : 2 608 essais vitest et 122 node ; après : 2 655 et 122. Ce qui corrige le plan : `atlassian`, dans `_familles.yaml`, est le serveur du catalogue de MEGGA et n'a aucun outil chez le fournisseur, où Jira et Confluence sont deux applications ; elles sont ajoutées à côté, avec Planner et OneNote. Au déploiement, l'en-tête de `creer_page` et de `lire_page` change : une pause de ces trois workflows échoue en `gestes_changes` ; ajouter une application à un geste ne touche aucune autre pause. Restent ouverts : aucun compte d'essai, donc aucune forme de réponse confrontée ; Planner n'a qu'une version, `00000000_00` ; Trello pourrait ignorer `limit` (au-delà de 25 cartes, la coupe échoue, fermée) ; l'identifiant d'une liste Trello ne se voit pas dans l'interface ; un projet Asana sur dix environ a une clé de Luhn valable et fait passer la demande en classe A ; Jira doit avoir le type « Task » dans le projet ; le lien de téléchargement de l'export de Coda peut viser un autre hôte que `coda.io`, et la lecture échoue alors, fermée ; l'export de Coda peut attendre plus longtemps que le délai d'une action ; le corps de Confluence est souvent coupé à 20 000 signes ; les descriptions des trois workflows de notes ne nomment pas le document de Coda (texte de Julien). La lecture de Linear (`tickets`) n'a toujours pas de coupe, hors de A1. Après les deux relectures du 14.12.2026 : la liste Jira demande ses neuf champs (`fields`), sans quoi la recherche peut ne rendre que la clé des tickets ; les formes `doc_coda` et `page_coda` du sas ont les bornes du lancement (4 à 32 signes, « canvas- » puis 1 à 32) ; un essai vérifie que chaque requis d'une lecture à clé est un champ que le geste envoie. La coupe Jira ne garde plus le nom de la personne assignée (choix de Julien du 14.12.2026), comme Trello et Planner. Restent, sans réponse réelle : l'outil de Confluence n'a pas de paramètre de format du corps, et une page rendue sans `body.storage` se lirait « sans texte » ; une redirection de `coda.io/blobs/…` vers un autre hôte ferait échouer toute lecture Coda ; une page Coda de plus de 5 000 000 octets échoue au Worker avant que le paquet ne la coupe, donc `truncated` n'arrive jamais. Hors de A1, pour toutes les applications à clé : un identifiant lu dans un contenu peut être proposé par l'agent hors workflow (seul le « oui » du titulaire l'arrête), et le détecteur de secrets ne voit pas une clé en forme d'UUID annoncée par « clé », « token » ou « api key ».
 
 ### Bloc W, les workflows nouveaux
 
@@ -493,6 +497,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] S3, les essais en invariants (PR 527)
 - [x] S9, les mesures, les purges, la restauration (migrations 30 et 0007)
 - [x] N2, les écritures des applications à clé (PR à venir ; contact Close et folk, brouillon MailerLite et Brevo ; reste : la tâche après G2, Odoo, comptes d'essai)
+- [x] A1, gestion de projet et notes (PR 550 ; OneNote au bloc G ; reste : comptes d'essai, relevés, ouverture en essai)
 - [ ] G, Google par l'adresse
 - [ ] RF, le rattachement final
 
@@ -510,15 +515,15 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 
 **A1**
 
-- [ ] Trello
-- [ ] Asana
-- [ ] ClickUp
-- [ ] Jira
-- [ ] monday
-- [ ] Microsoft Planner
-- [ ] Confluence
-- [ ] OneNote
-- [ ] Coda
+- [x] Trello (PR 550 ; la tâche et la liste ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Asana (PR 550 ; la tâche seule ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] ClickUp (PR 550 ; la tâche seule ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Jira (PR 550 ; la tâche et la liste ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] monday (PR 550 ; la tâche seule, sans description ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Microsoft Planner (PR 550 ; la tâche, sans description, et la liste ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Confluence (PR 550 ; la lecture d'une page ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [ ] OneNote (passée au bloc G : aucun geste)
+- [x] Coda (PR 550 ; la page créée et lue, par sa clé ; reste : compte d'essai, relevé, ouverture en essai, mesures)
 
 **A2**
 

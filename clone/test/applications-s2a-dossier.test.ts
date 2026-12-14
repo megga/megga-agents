@@ -24,7 +24,8 @@ const refuse = (f: () => unknown, motif: string) => expect(f).toThrow(new Applic
 describe("le dossier des applications", () => {
   it("lu en entier, il est la liste importée, fichier pour fichier", () => {
     const lus = Object.keys(DOSSIER).map(NOM).sort();
-    expect(lus.length).toBe(29);
+    // 35 depuis le lot A1 (Trello, Asana, ClickUp, Jira, monday et Microsoft Planner), 37 avec ses documents (Confluence et Coda).
+    expect(lus.length).toBe(37);
     expect([...FICHIERS.keys()].sort()).toEqual(lus);
     for (const [chemin, x] of Object.entries(DOSSIER)) expect(FICHIERS.get(NOM(chemin)), chemin).toEqual(x);
     expect(APPLICATIONS.map((f) => f.application)).toEqual(FICHIERS_APPLICATIONS.map(([n]) => n));
@@ -146,6 +147,12 @@ describe("un fichier faux fait échouer le chargement", () => {
     const q = copie("pipedrive");
     q.requis = { create_deal: ["title"] };
     refuse(() => ecrituresValides(sans("pipedrive", q)), "pipedrive.json, requis, create_deal : outil sans écriture contrôlée");
+    // Lot A1 : une lecture à clé coupée par son fichier garde ses requis pour le lancement ; sans coupe à clé, ils sont
+    // refusés ici.
+    expect(() => ecrituresValides(APPLICATIONS)).not.toThrow();
+    const d = copie("coda");
+    delete d.coupes.coda_page.cle;
+    refuse(() => ecrituresValides(sans("coda", d)), "coda.json, requis, get_page_content : outil sans écriture contrôlée");
     const w = copie("wordpress");
     w.poses.create_blog_post.status = "publish";
     refuse(() => ecrituresValides(sans("wordpress", w)), "wordpress.json, poses, create_blog_post.status : valeur hors de sa forme");

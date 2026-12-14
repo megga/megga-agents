@@ -53,6 +53,8 @@ const VALEURS = [
   "a".repeat(64) + "@b.co", "a".repeat(65) + "@b.co", "Signataire", "Client 1", "client.1", "l'acheteur", "a ", " a", "a  b", "Rôle", "a​",
   // Chiffres
   "1", "12", "1234567890", "9".repeat(20), "9".repeat(21), "-1", "1.5", "1e3", "١٢٣",
+  // Coda (lot A1), à la fin : les rangs des sondes d'avant ne bougent pas.
+  "canvas-IjkLmnO", "canvas-a", "canvas-", "Canvas-IjkLmnO", "canvas-Ijk_Lm-nO", "AbCDeFGH",
 ];
 
 /** Les sondes, toujours dans le même ordre : chaque signe répété, chaque début devant chaque corps, chaque valeur abîmée. */

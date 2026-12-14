@@ -1809,6 +1809,8 @@ const w3Defaut = () => ({
   deprecies: [],
   // W14 : ce que l'extraction rend des demandes de la semaine (après « EXTRAITURI: », dans le sujet d'un ticket de plus).
   extraitTickets: "",
+  // A1 : la réponse entière d'une lecture de Trello, Jira ou Planner (null : celle de l'essai).
+  a1Reponse: null,
 });
 /** Un texte riche de Notion : ses annotations, son lien éventuel, et son texte brut, seul gardé par la coupe (W10). */
 const texteNotion = (texte, lien = null) => ({
@@ -1959,6 +1961,57 @@ function reponseW3(outil, args) {
   if (outil === "GREENHOUSE_CREATE_NOTE") return { id: 9901, body: args.body, visibility: args.visibility, ...INTERNE };
   if (outil === "MAILCHIMP_LIST_CAMPAIGN_REPORTS") return { reports: [{ campaign_title: "Lettre de décembre", emails_sent: 840, opens: { open_rate: 0.41 }, clicks: { click_rate: 0.06 }, unsubscribed: 3 }], total_items: 1, ...INTERNE };
   if (outil === "LINEAR_LIST_LINEAR_ISSUES") return { issues: [{ identifier: "OPS-12", title: "Refaire la vitrine", state: { name: "In Progress" }, dueDate: "2026-12-15" }], ...INTERNE };
+  // A1 : les cartes, tickets et tâches lus par point-avancement, à la forme des schémas de sortie relevés ; ce que leur coupe
+  // retire (identifiants, liens, adresses, description) y est aussi. `a1Reponse` remplace la réponse entière (null : celle-ci).
+  if (outil === "TRELLO_GET_MEMBERS_CARDS_BY_ID_MEMBER")
+    return w3.a1Reponse ?? {
+      cards: [
+        {
+          id: "60d5f0f5b3f3d50029f7a3b2", idShort: 7, name: "Refaire la vitrine", desc: "Voir le devis du menuisier.", closed: false, due: "2026-12-15T17:00:00.000Z", dueComplete: false,
+          start: null, dateLastActivity: "2026-12-10T09:30:00.000Z", idList: "5abbe4b7ddc1b351ef961414", idBoard: "5abbe4b7ddc1b351ef961400",
+          labels: [{ id: "5abbe4b7ddc1b351ef961420", name: "Urgent", color: "red", idBoard: "5abbe4b7ddc1b351ef961400" }], url: "https://trello.com/c/AbCd1234/7-refaire-la-vitrine", shortUrl: "https://trello.com/c/AbCd1234",
+        },
+      ],
+      ...INTERNE,
+    };
+  if (outil === "JIRA_SEARCH_FOR_ISSUES_USING_JQL_GET")
+    return w3.a1Reponse ?? {
+      isLast: true,
+      issues: [
+        {
+          id: "10042", key: "OPS-12", summary: "Refaire la vitrine", status: { id: "3", name: "In Progress", category: "indeterminate" }, priority: { id: "2", name: "High" },
+          issue_type: { id: "10001", name: "Task", subtask: false }, assignee: { account_id: "5b10ac8d82e05b22cc7d4ef5", display_name: "Camille", email_address: "camille@exemple.fr", time_zone: "Europe/Zurich" },
+          due_date: "2026-12-15", created: "2026-12-01T08:00:00.000+0100", updated: "2026-12-10T09:30:00.000+0100", labels: ["vitrine"], project: { id: "10000", key: "OPS", name: "Atelier", project_type: "software" },
+          browser_url: "https://atelier.atlassian.net/browse/OPS-12", description: "Voir le devis du menuisier.",
+        },
+      ],
+      nextPageToken: null,
+      ...INTERNE,
+    };
+  if (outil === "MICROSOFT_PLANNER_LIST_MY_ASSIGNED_TASKS")
+    return w3.a1Reponse ?? {
+      count: 1,
+      has_more: false,
+      next_cursor: null,
+      items: [
+        {
+          id: "pqNmdRrD3Ea4z0V1L6EJfGUAB0Q6", etag: 'W/"JzEtVGFzayAgQEBAQEBAQEBAQEBAQEBAWCc="', title: "Refaire la vitrine", plan_id: "xqQg5FS2LkCp935s-FIFm2QAFkHM", bucket_id: "hsOf2dhOJkqyYYZEtdzDe2QAIUCR",
+          priority: 3, percent_complete: 50, due_date_time: "2026-12-15T17:00:00Z", start_date_time: null, completed_date_time: null, created_date_time: "2026-12-01T08:00:00Z",
+          assignments: { "6463a5ce-2119-4198-9f2a-628761df4a62": { orderHint: " !" } }, order_hint: "8585269235419181250",
+        },
+      ],
+      ...INTERNE,
+    };
+  // A1, les documents : une page Confluence, à la forme du schéma de sortie relevé (GetPageByIdResponse), avec ce que sa
+  // coupe retire (identifiants, liens, auteur). `a1Reponse` remplace la réponse entière.
+  if (outil === "CONFLUENCE_GET_PAGE_BY_ID")
+    return w3.a1Reponse ?? {
+      id: args.id, type: "page", status: "current", title: "Ouverture de la boutique", spaceId: "98765", parentId: "11223", ownerId: "5b10ac8d82e05b22cc7d4ef5", authorId: "5b10ac8d82e05b22cc7d4ef5",
+      createdAt: "2026-12-01T08:00:00.000Z", version: { number: 3, message: "Note interne", authorId: "5b10ac8d82e05b22cc7d4ef5", createdAt: "2026-12-10T09:30:00.000Z", minorEdit: false },
+      body: { storage: { representation: "storage", value: "<h2>Ouverture de la boutique</h2><p>La boutique ouvre le 3 mars, rue du Marché.</p>" } },
+      _links: { base: "https://atelier.atlassian.net/wiki", webui: "/spaces/OPS/pages/12345", editui: "/pages/resumedraft.action?draftId=12345", tinyui: "/x/AbCd" },
+      ...INTERNE,
+    };
   // W6 : les factures en retard de plusieurs clients ; celle de « Boulangerie Rive » porte le numéro 1042.
   if (outil === "QUICKBOOKS_QUERY_INVOICES")
     return {
@@ -2083,7 +2136,7 @@ const APPLIS_DEFAUT = {
   numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false, noteLongue: false,
   limite: false, sansRest: false, lienSignature: false, wpSonde: null, sansAccord: false, accordAilleurs: false, canonique: [], geant: false,
   pdBloque: false, pdEchu: false, pdInterdit: false, pdMe: null, pdIllisible: [], pdEtapesPanne: false, pdEtapesLimite: false, pdRecherchePanne: false, pdRechercheForme: false, pdEnsemble: false,
-  n1HorsForme: false, n1Piege: false, n1Erreur: false, n2Echec: false,
+  n1HorsForme: false, n1Piege: false, n1Erreur: false, n2Echec: false, codaLien: null, codaTexte: null,
 };
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
@@ -2252,6 +2305,36 @@ function ecrituresN2(url, methode, corps) {
   if (url.host === "api.folk.app") return json({ data: { ...recu, id: "per_essai-n2" } });
   if (url.host === "connect.mailerlite.com") return json({ data: { ...recu, id: "990000000000001", status: "draft" } }, 201);
   return json({ id: 77 }, 201);
+}
+/**
+ * Le faux Coda (lot A1 du plan 29), d'après @activepieces/piece-coda 0.3.7 et la documentation publique de l'API : le jeton en
+ * Bearer pour /apis/v1, la vérification (/whoami), une page créée (son identifiant et la demande à suivre, puis
+ * /mutationStatus), l'export d'une page (demandé, puis fini avec son lien de téléchargement), et le fichier de l'export, sans
+ * jeton, comme un lien signé. `codaLien` : le lien rendu par l'export (« https://coda.io/blobs/… » sinon) ; `codaTexte` : le
+ * texte du fichier.
+ */
+const CLE_CODA = "cle-essai-coda-1";
+const TEXTE_CODA = "# Ouverture de la boutique\n\nLa boutique ouvre le 3 mars, rue du Marché.\n\n- Valider le devis de la vitrine\n";
+function fauxCoda(url, methode, entetes, corps) {
+  const p = url.pathname;
+  if (methode === "GET" && p.startsWith("/blobs/")) return new Response(applis.codaTexte ?? TEXTE_CODA, { headers: { "content-type": "text/markdown; charset=utf-8" } });
+  if (!p.startsWith("/apis/v1/")) return json({ statusCode: 404, message: "Not Found" }, 404);
+  if (applis.panne) return json({ statusCode: 502, message: "panne" }, 502);
+  if (applis.retiree || (entetes.get("authorization") ?? "") !== `Bearer ${CLE_CODA}`) return json({ statusCode: 401, statusMessage: "Unauthorized", message: "Unauthorized" }, 401);
+  const r = p.slice("/apis/v1".length);
+  if (methode === "GET" && r === "/whoami") return json({ name: "Ada", loginId: "ada@exemple.fr", type: "user", scoped: false, tokenName: "essai", href: "https://coda.io/apis/v1/whoami" });
+  if (methode === "GET" && /^\/mutationStatus\/[^/]+$/.test(r)) return json({ completed: true });
+  let m = r.match(/^\/docs\/([^/]+)\/pages$/);
+  if (methode === "POST" && m) {
+    if (applis.n2Echec) return json({ statusCode: 400, message: "Bad Request" }, 400);
+    return json({ id: "canvas-PageEssai1", requestId: "mutate:essai-coda-1", href: `https://coda.io/apis/v1/docs/${m[1]}/pages/canvas-PageEssai1` }, 202);
+  }
+  m = r.match(/^\/docs\/([^/]+)\/pages\/([^/]+)\/export$/);
+  if (methode === "POST" && m) return json({ id: "export-essai-coda-1", status: "inProgress", href: `https://coda.io/apis/v1${r}/export-essai-coda-1` }, 202);
+  m = r.match(/^\/docs\/([^/]+)\/pages\/([^/]+)\/export\/([^/]+)$/);
+  if (methode === "GET" && m)
+    return json({ id: m[3], status: "complete", href: `https://coda.io/apis/v1${r}`, downloadLink: applis.codaLien ?? "https://coda.io/blobs/DOC_EXPORT_RENDERING/essai-coda-1" });
+  return json({ statusCode: 404, message: "Not Found" }, 404);
 }
 function editeursLot(url, methode, entetes, corps) {
   const e = LOT_CLE[url.host];
@@ -2993,6 +3076,7 @@ export default {
     if (/(^|\.)(taches|pirate)\.example$/.test(url.host)) return serveurTaches(url, requete.method, corps, requete.headers);
     if (url.host === "composio.example") return faussesApplis(url, requete.method, corps, requete.headers);
     if (url.host === "api.stripe.com" || url.host === "api.notion.com") return faussesApplicationsCle(url, requete.method, requete.headers);
+    if (url.host === "coda.io") return fauxCoda(url, requete.method, requete.headers, corps);
     if (Object.hasOwn(LOT_CLE, url.host)) return editeursLot(url, requete.method, requete.headers, corps);
     if (url.host === PANDADOC.hote) return fauxPandaDoc(url, requete.method, requete.headers, corps);
     if (Object.hasOwn(LOT_B, url.host)) return editeursB(url, requete.method, requete.headers, corps);
