@@ -111,6 +111,7 @@ describe("les erreurs de connexion", () => {
     expect(champ).toContain("aria-label={T.afficherMotDePasse}");
     expect(champ).toContain("aria-pressed={affiche}");
     expect(champ).toContain("const affiche = visible && !oeilEteint;");
+    expect(champ).toContain("if (oeilEteint && visible) setVisible(false);");
     expect(champ).toContain('type="button"');
     expect(champ).toContain("spellCheck={false}");
     expect(champ).toContain('autoCorrect="off"');
