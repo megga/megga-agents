@@ -31,6 +31,10 @@
 // au plus `tachesSimultanees` workflows qui tournent par titulaire (commun/offres.ts). Le corps d'un mail de Gmail ne reste
 // jamais dans l'instance (choix de Julien du 22.11.2026) : ce qui vient d'une lecture faite dans une vraie boîte n'est jamais
 // écrit dans l'état, même si la boîte est retirée entre-temps, et une étape d'après la pause qui en aurait besoin échoue.
+// Une étape « clone_chercher_mails » qui le déclare (« corps », lot du corps, choix de Julien du 14.12.2026) rend le corps du
+// premier mail trouvé, coupé à 4 000 signes, demandé par un paramètre de l'interprète passé à executerOutil, jamais par une
+// clé de l'entrée ; pas pour un agent sans lire_mail ; non obtenu, l'étape échoue (corps_absent). Souillé et marqué comme toute
+// lecture de la boîte, il suit ces mêmes règles.
 //
 // Le lancement par le modèle (sous-lot W1) : l'outil `lancer_workflow` (lanceur), branché comme la délégation. Le clone a tous
 // les workflows livrés, un agent du catalogue ceux de son spécialiste qui tiennent dans ses droits (les outils de sa liste,
@@ -1617,10 +1621,14 @@ async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, p
   const graphe = etat.parLeTitulaire && !etat.entreeEffacee ? workflowDe(etat.workflow) : undefined;
   const github = graphe ? champsGithub(graphe) : new Set<string>();
   const exacts = graphe ? (etat.exacts ?? []).filter((k) => !github.has(k)).map((k) => etat.entree[k]).filter((v): v is string => typeof v === "string") : [];
+  // La recherche de mails du clone rend ici le corps du premier mail trouvé (lot du corps, choix de Julien du 14.12.2026),
+  // seulement si son étape le déclare (« corps », relu au chargement) : un paramètre de l'interprète, jamais une clé de l'entrée ;
+  // la conversation n'en voit que les en-têtes. Un agent qui n'a pas lire_mail dans ses droits ne le reçoit pas.
+  const avecCorps = !g && nom === "chercher_mails" && e.corps === true && (!droits || droits.outils.includes("lire_mail"));
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], apresLu, !!etat.luTiers,
     avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus, lectureSure, liensDonnes,
-    reecrireReponse(m, appel, debut), appel.coupeReponse, exacts,
+    reecrireReponse(m, appel, debut), appel.coupeReponse, exacts, avecCorps,
   );
   // L'issue de l'appel, pour sa mesure : un refus du relais sur sa table, une erreur classée par le sas (tiers.issueDAppel), une
   // proposition, une lecture ou une action faites ; tout autre refus du sas, avant l'application.
@@ -1644,6 +1652,15 @@ async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, p
     return null;
   }
   if (d === "lu" && tiers) return { v: vide({ issue: "lu", contenu: neutraliserMegga(r.contenu) }), t: true };
+  // Le corps déclaré, et pas obtenu (le mail disparu, la relecture en panne) : l'étape échoue ; jamais la suite sur les seuls
+  // en-têtes. Aucun mail trouvé reste une liste vide ; une réponse qui n'est pas une liste échoue de même.
+  if (d === "lu" && avecCorps) {
+    let l: unknown = null;
+    try {
+      l = JSON.parse(r.contenu);
+    } catch {}
+    if (!Array.isArray(l) || (l.length && typeof (l[0] as { corps?: unknown } | null)?.corps !== "string")) throw new Echec("corps du premier mail absent", "corps_absent");
+  }
   if (d === "lu") {
     // Un contenu écrit par d'autres : plus rien ne part seul ; ce qu'il rend est souillé, et « MEGGA: » y est neutralisé. Lu
     // dans une vraie boîte, il est marqué tout de suite : jamais écrit dans l'état, même si la boîte est retirée ensuite.

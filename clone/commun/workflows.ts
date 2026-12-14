@@ -181,7 +181,11 @@ export type Predicat =
   | { op: "exists"; value: { path: string } };
 
 export type Correspondance = { type: "mapping"; id: string; mapConfig: string };
-export type EtapeOutil = { type: "tool"; id: string; toolId: string };
+/**
+ * `corps` (lot du corps, choix de Julien du 14.12.2026) : la recherche de mails du clone, et elle seule, rend alors le corps du
+ * premier mail trouvé (4 000 signes) ; un booléen, déclaré par MEGGA dans le graphe, jamais tiré de l'entrée.
+ */
+export type EtapeOutil = { type: "tool"; id: string; toolId: string; corps?: boolean };
 /** Un champ plat d'une extraction : un texte borné, un nombre, oui/non, une date (AAAA-MM-JJ) ou une adresse. */
 export type ChampPlat = { type: "string"; maxLength: number } | { type: "string"; format: "date" | "email" } | { type: "number" } | { type: "boolean" };
 /** Un élément de liste (W4) : un objet plat, ELEMENT_CLES_MAX champs au plus. */
@@ -462,7 +466,9 @@ export function verifier(g: unknown): Graphe {
   const avant = (etape: unknown) => typeof etape === "string" && vus.has(etape);
   const simple = (e: Record<string, unknown>, dedans: string) => {
     if (e.type === "tool") {
-      if (!clesExactes(e, ["type", "id", "toolId"])) refus(`${id} : étape outil invalide`);
+      if (!clesExactes(e, ["type", "id", "toolId"], ["corps"])) refus(`${id} : étape outil invalide`);
+      // Le corps du premier mail trouvé (lot du corps) : un booléen, sur la recherche de mails du clone seulement.
+      if (e.corps !== undefined && (typeof e.corps !== "boolean" || e.toolId !== "clone_chercher_mails")) refus(`${id} : « corps » ne se déclare que sur clone_chercher_mails, en booléen`);
       // Un outil du clone de la liste, ou un geste de la table des gestes (W1) : rien d'autre.
       if (!OUTILS_WORKFLOW.some((o) => e.toolId === `clone_${o}`) && !gesteDe(e.toolId)) refus(`${id} : outil « ${String(e.toolId)} » non permis`);
       // Une seule porte : un outil reçoit toujours une correspondance (correspondre contrôle chaque clé), jamais l'entrée brute

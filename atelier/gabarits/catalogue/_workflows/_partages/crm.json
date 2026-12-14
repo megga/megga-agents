@@ -22,7 +22,7 @@
           "id": "demande-prepare",
           "mapConfig": "{\"requete\":{\"template\":\"${initData.objet}\"},\"de\":{\"initData\":true,\"path\":\"courriel\"}}"
         },
-        { "type": "tool", "id": "demande", "toolId": "clone_chercher_mails" },
+        { "type": "tool", "id": "demande", "toolId": "clone_chercher_mails", "corps": true },
         {
           "type": "mapping",
           "id": "noms-consigne",
@@ -49,7 +49,7 @@
           "id": "relecture-prepare",
           "mapConfig": "{\"requete\":{\"template\":\"${initData.objet}\"},\"de\":{\"initData\":true,\"path\":\"courriel\"}}"
         },
-        { "type": "tool", "id": "relecture", "toolId": "clone_chercher_mails" },
+        { "type": "tool", "id": "relecture", "toolId": "clone_chercher_mails", "corps": true },
         {
           "type": "mapping",
           "id": "consigne",
@@ -90,7 +90,7 @@
           "id": "echange-prepare",
           "mapConfig": "{\"requete\":{\"template\":\"${initData.objet}\"},\"de\":{\"initData\":true,\"path\":\"courriel\"}}"
         },
-        { "type": "tool", "id": "echange", "toolId": "clone_chercher_mails" },
+        { "type": "tool", "id": "echange", "toolId": "clone_chercher_mails", "corps": true },
         {
           "type": "mapping",
           "id": "consigne",
@@ -192,7 +192,7 @@
           "id": "echanges-prepare",
           "mapConfig": "{\"de\":{\"initData\":true,\"path\":\"courriel\"}}"
         },
-        { "type": "tool", "id": "echanges", "toolId": "clone_chercher_mails" },
+        { "type": "tool", "id": "echanges", "toolId": "clone_chercher_mails", "corps": true },
         {
           "type": "mapping",
           "id": "consigne",
