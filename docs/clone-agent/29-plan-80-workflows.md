@@ -502,9 +502,9 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] S2e, les applications à clé dans leur fichier (PR 524)
 - [x] S3, les essais en invariants (PR 527)
 - [x] S9, les mesures, les purges, la restauration (migrations 30 et 0007)
-- [x] N2, les écritures des applications à clé (PR à venir ; contact Close et folk, brouillon MailerLite et Brevo ; reste : la tâche après G2, Odoo, comptes d'essai)
+- [x] N2, les écritures des applications à clé (PR 553 ; contact Close et folk, brouillon MailerLite et Brevo ; reste : la tâche après G2, Odoo, comptes d'essai)
 - [x] A1, gestion de projet et notes (PR 550 ; OneNote au bloc G ; reste : comptes d'essai, relevés, ouverture en essai)
-- [x] A2, ventes (PR à venir ; FreshBooks remplacée par FreeAgent, Square sortie ; reste : comptes d'essai, relevés, ouverture en essai)
+- [x] A2, ventes (PR 553 ; FreshBooks remplacée par FreeAgent, Square sortie ; reste : comptes d'essai, relevés, ouverture en essai)
 - [ ] G, Google par l'adresse
 - [ ] RF, le rattachement final
 
@@ -534,16 +534,16 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 
 **A2**
 
-- [x] Salesforce (PR à venir ; le contact cherché et créé, les affaires, la tâche ; reste : compte d'essai, relevé, ouverture en essai, mesures)
-- [x] Zoho CRM (PR à venir ; le contact cherché et créé, les affaires ; sans tâche ; reste : compte d'essai, relevé, ouverture en essai, mesures)
-- [x] Attio (PR à venir ; le contact cherché, les affaires, la tâche sans corps ; sans contact créé ; reste : compte d'essai, relevé, ouverture en essai, mesures)
-- [x] Capsule (PR à venir ; le contact cherché et créé, la tâche ; sans affaires ; reste : compte d'essai, relevé, ouverture en essai, mesures)
-- [x] Dynamics 365 (PR à venir ; les affaires, le contact créé, la tâche ; sans recherche ; reste : compte d'essai, relevé, ouverture en essai, mesures)
-- [x] Zoho Books (PR à venir ; les factures en retard, avec l'organisation ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Salesforce (PR 553 ; le contact cherché et créé, les affaires, la tâche ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Zoho CRM (PR 553 ; le contact cherché et créé, les affaires ; sans tâche ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Attio (PR 553 ; le contact cherché, les affaires, la tâche sans corps ; sans contact créé ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Capsule (PR 553 ; le contact cherché et créé, la tâche ; sans affaires ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Dynamics 365 (PR 553 ; les affaires, le contact créé, la tâche ; sans recherche ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Zoho Books (PR 553 ; les factures en retard, avec l'organisation ; reste : compte d'essai, relevé, ouverture en essai, mesures)
 - [ ] FreshBooks (sortie de la vague : aucun geste)
-- [x] FreeAgent (PR à venir ; remplace FreshBooks ; les factures en retard ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] FreeAgent (PR 553 ; remplace FreshBooks ; les factures en retard ; reste : compte d'essai, relevé, ouverture en essai, mesures)
 - [ ] Square (sortie de la vague : aucun geste, sans remplaçante)
-- [x] Zoho Invoice (PR à venir ; les factures ouvertes, avec l'organisation, sans la devise ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Zoho Invoice (PR 553 ; les factures ouvertes, avec l'organisation, sans la devise ; reste : compte d'essai, relevé, ouverture en essai, mesures)
 
 **A3**
 
