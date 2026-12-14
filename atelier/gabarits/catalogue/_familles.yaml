@@ -12,11 +12,11 @@
 # graphies sont gardées pour les applications Google tant qu'il n'a pas tranché.
 
 familles:
-  comptabilite: [quickbooks, xero, freshbooks, zoho_books, sage, odoo]
-  facturation_paiement: [stripe, paypal, square, chargebee]
-  crm: [hubspot, salesforce, pipedrive, zoho_crm, attio, close, folk]
-  gestion_projet: [linear, clickup, atlassian, asana, trello, monday]
-  documents_notes: [notion, atlassian, googledocs, google_docs, coda]
+  comptabilite: [quickbooks, xero, freshbooks, zoho_books, sage, odoo, freeagent]
+  facturation_paiement: [stripe, paypal, square, chargebee, invoiceninja, zoho_invoice]
+  crm: [hubspot, salesforce, pipedrive, zoho, attio, close, folk, capsule_crm, dynamics365]
+  gestion_projet: [linear, clickup, atlassian, asana, trello, monday, jira, microsoft_planner]
+  documents_notes: [notion, atlassian, googledocs, google_docs, coda, confluence, onenote]
   tableurs_bases: [airtable, googlesheets, google_sheets, excel]
   stockage_fichiers: [googledrive, google_drive, dropbox, box, one_drive]
   agenda_rendezvous: [calcom, calendly, zoom]

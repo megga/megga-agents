@@ -786,7 +786,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
                     ecrire("");
                     reprendre();
                   }}
-                  className="absolute top-1/2 right-2.5 -mt-4 grid size-8 place-items-center rounded-full border-0 bg-transparent p-0 text-c-texte-3 hover:bg-c-trait hover:text-c-texte focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-c-texte focus-visible:outline-solid"
+                  className="absolute top-1/2 right-2.5 -mt-4 grid size-8 place-items-center rounded-full border-0 bg-transparent p-0 text-c-texte-3 hover:bg-c-trait hover:text-c-texte focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-texte focus-visible:outline-solid"
                 >
                   <IconeClone nom="retirer" className="size-4" />
                 </button>
@@ -795,7 +795,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
             <button
               type="button"
               onClick={fermer}
-              className="hidden h-11 flex-none border-0 bg-transparent px-1.5 text-[15px] font-medium text-c-texte focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-c-texte focus-visible:outline-solid max-[700px]:block"
+              className="hidden h-11 flex-none border-0 bg-transparent px-1.5 text-[15px] font-medium text-c-texte focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-texte focus-visible:outline-solid max-[700px]:block"
             >
               {T.annuler}
             </button>
@@ -852,7 +852,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
                               setActif(null);
                               reprendre();
                             }}
-                            className="absolute top-1/2 right-3 -mt-[15px] grid size-[30px] place-items-center rounded-full border-0 bg-transparent p-0 text-c-texte-3 opacity-0 transition-opacity duration-150 ease-[ease] group-hover/el:opacity-100 hover:bg-c-trait [@media(hover:none)]:opacity-100 hover:text-c-texte focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-c-texte focus-visible:outline-solid"
+                            className="absolute top-1/2 right-3 -mt-[15px] grid size-[30px] place-items-center rounded-full border-0 bg-transparent p-0 text-c-texte-3 opacity-0 transition-opacity duration-150 ease-[ease] group-hover/el:opacity-100 hover:bg-c-trait [@media(hover:none)]:opacity-100 hover:text-c-texte focus-visible:opacity-100 focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-texte focus-visible:outline-solid"
                           >
                             <IconeClone nom="retirer" className="size-3.5" />
                           </button>
@@ -867,7 +867,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
                         setVoir(s.cle);
                         reprendre();
                       }}
-                      className="mb-0.5 ml-1.5 inline-flex h-[34px] items-center gap-0.5 self-start rounded-[40px] border-0 bg-transparent pr-2 pl-2.5 text-[13px] font-medium text-c-texte-2 hover:bg-c-champ-5 hover:text-c-texte focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-c-texte focus-visible:outline-solid"
+                      className="mb-0.5 ml-1.5 inline-flex h-[34px] items-center gap-0.5 self-start rounded-[40px] border-0 bg-transparent pr-2 pl-2.5 text-[13px] font-medium text-c-texte-2 hover:bg-c-champ-5 hover:text-c-texte focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-texte focus-visible:outline-solid"
                     >
                       {s.voirN === "plus" ? T.voirPlus : T.voirLes(s.voirN)}
                       <IconeClone nom="chevronDroite" className="size-3.5" />

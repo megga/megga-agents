@@ -41,6 +41,37 @@
       "exiges": ["items"]
     }
   },
+  "champs_fermes": {
+    "create_contact_ai": {
+      "email": "courriel"
+    },
+    "create_task": {
+      "leadId": "lead_close",
+      "date": "jour"
+    }
+  },
+  "ecritures_controlees": {
+    "create_contact_ai": {
+      "name": "ligne"
+    },
+    "create_task": {
+      "text": "texte"
+    }
+  },
+  "jours": {
+    "create_task": ["date"]
+  },
+  "lus_controles": {
+    "create_contact_ai": ["name"]
+  },
+  "requis": {
+    "create_contact_ai": ["name"],
+    "create_task": ["leadId", "text"]
+  },
+  "sens": {
+    "name": "The contact's full name.",
+    "text": "What the task is about."
+  },
   "cle": {
     "rang": 6,
     "nom": "Close",

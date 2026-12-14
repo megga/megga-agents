@@ -18,6 +18,40 @@
       "exiges": ["items"]
     }
   },
+  "champs_fermes": {
+    "create_person_ai": {
+      "emails": "courriels"
+    },
+    "create_task": {
+      "entityId": "fiche_folk",
+      "dueAt": "jour"
+    }
+  },
+  "ecritures_controlees": {
+    "create_person_ai": {
+      "firstName": "ligne",
+      "lastName": "ligne"
+    },
+    "create_task": {
+      "title": "ligne",
+      "description": "texte"
+    }
+  },
+  "jours": {
+    "create_task": ["dueAt"]
+  },
+  "lus_controles": {
+    "create_person_ai": ["firstName", "lastName"]
+  },
+  "requis": {
+    "create_task": ["entityId", "title", "dueAt"]
+  },
+  "sens": {
+    "firstName": "The first name.",
+    "lastName": "The last name.",
+    "title": "What needs doing.",
+    "description": "Task details."
+  },
   "cle": {
     "rang": 7,
     "nom": "folk",

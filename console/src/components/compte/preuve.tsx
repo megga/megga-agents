@@ -65,7 +65,9 @@ const ANCIEN: Habit = {
 };
 
 /** Un bouton qui attend son geste : grisé, et le focus y reste (aria-disabled, jamais disabled). */
-const OCCUPE = "aria-disabled:cursor-default aria-disabled:opacity-60";
+const OCCUPE = "aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte";
+/** Un lien qui attend son geste : le texte éteint, sans fond. */
+const OCCUPE_LIEN = "aria-disabled:cursor-default aria-disabled:text-eteint-texte";
 
 type Etape = "choix" | "cle" | "appli" | "secours" | "mail" | "aucun";
 /** Le code par courriel parti : à quelle adresse (la porte la dit), et s'il en remplaçait un autre. */
@@ -409,7 +411,7 @@ function Corps({ h, facteurs, secoursPermis, parCourriel, route, sansFacteur, so
           </button>
         )}
         {etape === "mail" && (
-          <button type="button" className={`${h.autre} ${OCCUPE}`} aria-disabled={envoiEnRoute || occupe} onClick={() => !occupe && void envoyerCode("renvoi")}>
+          <button type="button" className={`${h.autre} ${OCCUPE_LIEN}`} aria-disabled={envoiEnRoute || occupe} onClick={() => !occupe && void envoyerCode("renvoi")}>
             {TC.renvoyer}
           </button>
         )}

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "application": "attio",
+  "coupes": {
+    "attio_personnes": {
+      "outil": "ATTIO_PEOPLE_LIST_PERSONS",
+      "chemins": ["data[].values.name[].full_name", "data[].values.email_addresses[].email_address", "data[].values.job_title[].value", "data[].created_at"],
+      "plafond": 20,
+      "exiges": ["data"]
+    },
+    "attio_affaires": {
+      "outil": "ATTIO_LIST_DEAL_RECORDS",
+      "chemins": ["data[].values.name[].value", "data[].values.stage[].status.title", "data[].values.value[].currency_value", "data[].values.value[].currency_code", "data[].created_at"],
+      "plafond": 20,
+      "exiges": ["data"]
+    }
+  },
+  "ecritures_controlees": {
+    "ATTIO_CREATE_TASK": { "content": "ligne" }
+  },
+  "requis": { "ATTIO_CREATE_TASK": ["content"] },
+  "sens": {
+    "content": "The task subject."
+  }
+}

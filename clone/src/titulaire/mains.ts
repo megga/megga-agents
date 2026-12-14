@@ -413,6 +413,23 @@ export async function annulerTout(m: Magasin): Promise<number> {
   return l.length;
 }
 
+/**
+ * Après un retour à un instant donné (plan 29, lot S9, instance.apresRestauration) : chaque mail encore dans sa fenêtre
+ * d'annulation et jamais tenté est annulé, son texte retiré du journal. Un mail déjà tenté (essais) reste tel quel : il a pu
+ * partir. Rend leur nombre.
+ */
+export async function annulerAvantEnvoi(m: Magasin): Promise<number> {
+  let n = 0;
+  for (const { id } of m.sql<{ id: number }>("SELECT id FROM sorties WHERE genre = 'mail' AND etat = 'en_attente' AND essais = 0")) {
+    if (enVol.get(m)?.has(id)) continue;
+    m.sql("UPDATE sorties SET etat = 'annule', entree_c = NULL WHERE id = ?", id);
+    await effacerTexte(m, id);
+    n++;
+  }
+  if (n) m.compter("mails_annules", n);
+  return n;
+}
+
 /** Le texte d'un mail annulé, retiré de sa ligne du journal (après annuler). */
 export const oublierTexte = (m: Magasin, episode: number) => {
   const s = m.sql<{ id: number }>("SELECT id FROM sorties WHERE episode = ? AND genre = 'mail' AND etat = 'annule'", episode)[0];

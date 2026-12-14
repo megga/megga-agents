@@ -135,8 +135,7 @@ export const TEXTES_NOTION = Object.freeze([
  * dont le code remodèle la réponse : { items, page, perPage, total, hasMore }, chaque facture telle que l'API la rend ; ses
  * champs d'après le transformateur public d'Invoice Ninja, InvoiceTransformer) : numéro, statut, dates, montant, solde, payé,
  * acompte. Ni identifiant, ni invitation (son lien porte une clé), ni note, ni ligne. L'API ne rend pas la devise sur la
- * facture. Aucune correspondance ne la nomme encore (choix de Julien du 13.12.2026) : le texte de point-paiements parle de
- * centimes, Invoice Ninja rend des unités ; elle revient avec le texte revu.
+ * facture. Des montants en unités, sans devise : le texte de point-paiements le dit (13.12.2026).
  *
  * « odoo_factures » : les factures d'Odoo (« odoo_find_invoices », @activepieces/piece-odoo 0.3.5, dont le code rend { model,
  * count, offset, limit, has_more, next_offset, records }, chaque facture réduite aux champs de son modèle, une relation en

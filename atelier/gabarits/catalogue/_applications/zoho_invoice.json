@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "application": "zoho_invoice",
+  "identifiants": {
+    "organisations_zoho": { "genre": "signes", "alphabet": ["chiffres"], "debut": ["chiffres_sans_zero"], "longueur": [6, 20] }
+  },
+  "coupes": {
+    "zoho_invoice_factures": {
+      "outil": "ZOHO_INVOICE_LIST_INVOICES",
+      "chemins": [
+        "page_context.has_more_page", "invoices[].invoice_number", "invoices[].status", "invoices[].date", "invoices[].due_date", "invoices[].due_days",
+        "invoices[].total", "invoices[].balance"
+      ],
+      "plafond": 20,
+      "exiges": ["invoices"]
+    }
+  }
+}

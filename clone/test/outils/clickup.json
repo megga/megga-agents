@@ -1,0 +1,38 @@
+{
+  "application": "clickup",
+  "version": "20261211_00",
+  "outils": [
+    {
+      "slug": "CLICKUP_CREATE_TASK",
+      "name": "Create a task",
+      "description": "Creates a new ClickUp task in a specific list, optionally as a subtask if a `parent` task ID (which cannot be a subtask itself and must be in the same list) is provided.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "list_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "due_date": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "list_id",
+          "name"
+        ]
+      },
+      "tags": [
+        "Tasks",
+        "important",
+        "openWorldHint",
+        "createHint"
+      ]
+    }
+  ]
+}

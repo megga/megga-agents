@@ -304,10 +304,11 @@ describe("dans le sas des outils tiers : un numéro coupé est refusé, jamais p
     for (const [nom, texte] of ENVOIS) await jamaisPropose(jeton, "t_essai__creer_note", { texte }, nom);
   });
 
-  it("une application à clé hors des écritures contrôlées (t_k-close__create_note)", async () => {
+  // Close est fermé depuis N2 (ses écritures contrôlées seules) : Klaviyo, hors des écritures contrôlées, sert de témoin.
+  it("une application à clé hors des écritures contrôlées (t_k-klaviyo__createList)", async () => {
     const { jeton } = await inscrire("w12-cle@exemple.fr");
-    expect((await appel("/applications/cle", jeton, { application: "close", cle: { secret_text: "api_EssaiId1.CleEssaiClose1" } })).statut).toBe(201);
-    for (const [nom, texte] of ENVOIS) await jamaisPropose(jeton, "t_k-close__create_note", { leadId: "lead_EssaiW12", note: texte }, nom);
+    expect((await appel("/applications/cle", jeton, { application: "klaviyo", cle: { secret_text: "pk_CleEssaiKlaviyo1" } })).statut).toBe(201);
+    for (const [nom, texte] of ENVOIS) await jamaisPropose(jeton, "t_k-klaviyo__createList", { name: texte }, nom);
   });
 
   it("une ligne Airtable en direct (t_c-airtable__AIRTABLE_CREATE_RECORDS, W13) : ses valeurs jugées aussi bout à bout", async () => {

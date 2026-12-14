@@ -353,6 +353,52 @@ export function mettreDeCote(m: Magasin, etat: "coupee" | "attente", quand: numb
 }
 
 /**
+ * Après un retour à un instant donné (plan 29, lot S9, instance.apresRestauration) : chaque routine active est recalée sur sa
+ * prochaine occurrence après maintenant, sans être lancée, qu'elle ait une échéance ou non, que celle-ci soit marquée (coupée,
+ * le clone qui attend), repoussée d'une heure par la coupure générale ou sans marque. Une occurrence encore à venir reste
+ * celle qu'elle était. Une routine « une fois » dont la date est passée est désactivée, comme executer le fait ; jamais une
+ * routine active sans prochaine. Un « Lancer maintenant » en attente est retiré. Rien de ce qui attendait avant l'instant
+ * rendu ne repart, pas même à la relance (instance.couperParMegga, qui ne reprend que les échéances marquées). Rend le nombre
+ * de routines recalées ou désactivées.
+ */
+export async function avancerApresRestauration(m: Magasin, maintenant = Date.now()): Promise<number> {
+  m.sql("DELETE FROM echeances WHERE genre = ?", LANCEE);
+  let n = 0;
+  for (const { id } of m.sql<{ id: number }>("SELECT id FROM routines WHERE active = 1 ORDER BY id")) {
+    // Une par une : une routine illisible est comptée, les suivantes passent quand même.
+    try {
+      if (await recalerApresRestauration(m, id, maintenant)) n++;
+    } catch {
+      m.compter("routines_restauration_illisibles");
+    }
+  }
+  return n;
+}
+
+/** Une routine active recalée après un retour (avancerApresRestauration) : vrai si elle a changé. */
+async function recalerApresRestauration(m: Magasin, id: number, maintenant: number): Promise<boolean> {
+  const r = ligne(m, id);
+  if (!r || r.active !== 1) return false;
+  const e = m.sql<{ quand: number; donnees: string }>("SELECT quand, donnees FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') = ?", id);
+  const f = JSON.parse(r.frequence) as Frequence;
+  const prochaine = prochainInstant(f, m.config().fuseau, maintenant);
+  const d = e.length === 1 ? (JSON.parse(e[0].donnees) as { prevue?: unknown; coupee?: unknown; attente?: unknown }) : null;
+  // Déjà juste : une seule échéance, sans marque, à l'heure et sur l'occurrence qui vient.
+  if (prochaine !== null && d && e[0].quand === prochaine && d.prevue === prochaine && d.coupee === undefined && d.attente === undefined) return false;
+  if (prochaine === null && "une_fois" in f) {
+    // Comme executer pour une occurrence manquée : désactivée, notée (sa cause : mise de côté, sinon en retard) et comptée.
+    m.sql("UPDATE routines SET active = 0 WHERE id = ?", id);
+    await replanifier(m, id, maintenant);
+    const cause = r.derniere === f.une_fois && (r.dernier_etat === "coupee" || r.dernier_etat === "attente") ? r.dernier_etat : "en_retard";
+    await noter(m, id, f.une_fois, cause);
+    m.compter("routines_sautees");
+    return true;
+  }
+  await replanifier(m, id, maintenant);
+  return true;
+}
+
+/**
  * Après une panne de `executer` remontée jusqu'à l'alarme : l'occurrence prévue est notée « panne » ; si la routine active n'a plus d'échéance, la suivante est
  * planifiée, toujours après l'occurrence prévue (jamais deux fois la même).
  */

@@ -23,7 +23,7 @@ export type DeclarationForme =
     }>;
 
 /** Les classes d'un alphabet (« alphabet », « debut ») : leur contenu dans une classe d'expression. */
-export const CLASSES = Object.freeze({ minuscules: "a-z", majuscules: "A-Z", chiffres: "0-9", hexadecimal_minuscule: "0-9a-f" });
+export const CLASSES = Object.freeze({ minuscules: "a-z", majuscules: "A-Z", chiffres: "0-9", hexadecimal_minuscule: "0-9a-f", chiffres_sans_zero: "1-9" });
 /** Les classes d'une forme de clé : celles des identifiants, et l'hexadécimal des deux casses. */
 export const CLASSES_CLE = Object.freeze({ ...CLASSES, hexadecimal: "0-9A-Fa-f" });
 /** Les signes qu'un alphabet peut ajouter (« signes »), ou qui séparent des morceaux : chacun écrit pour une expression. */

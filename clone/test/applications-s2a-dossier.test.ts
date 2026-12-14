@@ -24,7 +24,9 @@ const refuse = (f: () => unknown, motif: string) => expect(f).toThrow(new Applic
 describe("le dossier des applications", () => {
   it("lu en entier, il est la liste importée, fichier pour fichier", () => {
     const lus = Object.keys(DOSSIER).map(NOM).sort();
-    expect(lus.length).toBe(29);
+    // 35 depuis le lot A1 (Trello, Asana, ClickUp, Jira, monday et Microsoft Planner), 37 avec ses documents (Confluence et Coda),
+    // 45 avec le lot A2 (cinq CRM, FreeAgent, Zoho Books et Zoho Invoice).
+    expect(lus.length).toBe(45);
     expect([...FICHIERS.keys()].sort()).toEqual(lus);
     for (const [chemin, x] of Object.entries(DOSSIER)) expect(FICHIERS.get(NOM(chemin)), chemin).toEqual(x);
     expect(APPLICATIONS.map((f) => f.application)).toEqual(FICHIERS_APPLICATIONS.map(([n]) => n));
@@ -35,9 +37,9 @@ describe("le dossier des applications", () => {
     expect(applis.has("essai")).toBe(true);
     applis.delete("essai");
     for (const a of applis) expect(FICHIERS.has(a), a).toBe(true);
-    // Invoice Ninja n'a pas de geste : son fichier porte sa coupe. Klaviyo, Clockify et DeepL non plus : leur fichier ne porte
-    // que leur application à clé (lot S2e, section « cle »).
-    expect([...FICHIERS.keys()].filter((a) => !applis.has(a))).toEqual(["invoiceninja", "klaviyo", "clockify", "deepl"]);
+    // Invoice Ninja a son geste (rétabli le 13.12.2026). Klaviyo, Clockify et DeepL n'en ont pas : leur fichier ne porte que
+    // leur application à clé (lot S2e, section « cle »).
+    expect([...FICHIERS.keys()].filter((a) => !applis.has(a))).toEqual(["klaviyo", "clockify", "deepl"]);
     expect(Object.keys(copie("invoiceninja"))).toEqual(["version", "application", "coupes", "cle"]);
   });
 
@@ -146,6 +148,12 @@ describe("un fichier faux fait échouer le chargement", () => {
     const q = copie("pipedrive");
     q.requis = { create_deal: ["title"] };
     refuse(() => ecrituresValides(sans("pipedrive", q)), "pipedrive.json, requis, create_deal : outil sans écriture contrôlée");
+    // Lot A1 : une lecture à clé coupée par son fichier garde ses requis pour le lancement ; sans coupe à clé, ils sont
+    // refusés ici.
+    expect(() => ecrituresValides(APPLICATIONS)).not.toThrow();
+    const d = copie("coda");
+    delete d.coupes.coda_page.cle;
+    refuse(() => ecrituresValides(sans("coda", d)), "coda.json, requis, get_page_content : outil sans écriture contrôlée");
     const w = copie("wordpress");
     w.poses.create_blog_post.status = "publish";
     refuse(() => ecrituresValides(sans("wordpress", w)), "wordpress.json, poses, create_blog_post.status : valeur hors de sa forme");

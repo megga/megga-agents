@@ -1,0 +1,75 @@
+{
+  "application": "attio",
+  "version": "20261211_00",
+  "outils": [
+    {
+      "slug": "ATTIO_PEOPLE_LIST_PERSONS",
+      "name": "List Person Records",
+      "description": "Tool to list person records from Attio with optional filtering and sorting. Use when you need to retrieve people based on specific criteria or get a paginated list of all people.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "filter": {
+            "type": "object"
+          }
+        }
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "readOnlyHint",
+        "people"
+      ]
+    },
+    {
+      "slug": "ATTIO_CREATE_TASK",
+      "name": "Create Task",
+      "description": "Tool to create a new task in Attio. Use when you need to add a task with content and optional deadline, assignees, or linked records. Note: Tasks can only be created from plaintext without record reference formatting.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "deadline_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ]
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "tasks",
+        "createHint"
+      ]
+    },
+    {
+      "slug": "ATTIO_LIST_DEAL_RECORDS",
+      "name": "List Deal Records",
+      "description": "Tool to list deal records in Attio with the option to filter and sort results. Use when you need to retrieve deal records based on filter criteria or sorting requirements.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "sorts": {
+            "type": "array"
+          }
+        }
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "readOnlyHint",
+        "deals"
+      ]
+    }
+  ]
+}

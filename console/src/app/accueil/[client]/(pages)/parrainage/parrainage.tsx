@@ -105,7 +105,7 @@ export function EcranParrainage({ client, initial }: { client: string; initial: 
             </div>
             <ErreursChamps erreur={refus?.erreur ?? null} champs={refus?.champs} />
             <div>
-              <button type="submit" disabled={!codeValable(saisi)} className="rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque disabled:opacity-60">
+              <button type="submit" disabled={!codeValable(saisi)} className="rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque disabled:bg-eteint-fond disabled:text-eteint-texte">
                 {T.enregistrerCode}
               </button>
             </div>

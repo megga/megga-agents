@@ -6,13 +6,13 @@ import type { HabitsCompte } from "@/components/compte/habits";
 
 /** Le bouton plein, aux mesures communes (36 px, 12 px de côté, Poppins 500 en 14 px) : toujours au bleu de la toile (Q15). */
 export const BOUTON =
-  "inline-flex h-9 flex-none items-center justify-center gap-1.5 rounded-full border-0 bg-c-accent px-3 text-[14px] font-medium whitespace-nowrap text-white no-underline transition-colors hover:bg-[color-mix(in_srgb,var(--c-accent)_86%,#000)] disabled:opacity-40";
+  "inline-flex h-9 flex-none items-center justify-center gap-1.5 rounded-full border-0 bg-c-accent px-3 text-[14px] font-medium whitespace-nowrap text-white no-underline transition-colors hover:bg-[color-mix(in_srgb,var(--c-accent)_86%,#000)] disabled:bg-eteint-fond disabled:text-eteint-texte";
 /** Le bouton second : le gris des champs, sans liseré. */
 export const BOUTON2 =
-  "inline-flex h-9 flex-none items-center justify-center gap-1.5 rounded-full border-0 bg-c-champ px-3 text-[14px] font-medium whitespace-nowrap text-c-texte no-underline transition-colors hover:bg-c-champ-survol disabled:opacity-40";
+  "inline-flex h-9 flex-none items-center justify-center gap-1.5 rounded-full border-0 bg-c-champ px-3 text-[14px] font-medium whitespace-nowrap text-c-texte no-underline transition-colors hover:bg-c-champ-survol disabled:bg-eteint-fond disabled:text-eteint-texte";
 /** Le bouton second dans une fenêtre ou une carte (« Annuler », « Copier ») : un gris d'un ton plus clair que son fond. */
 export const BOUTON2_FEN =
-  "inline-flex h-9 flex-none items-center justify-center rounded-full border-0 bg-c-champ-5 px-3 text-[14px] font-medium whitespace-nowrap text-c-texte no-underline transition-colors hover:bg-c-trait disabled:opacity-40";
+  "inline-flex h-9 flex-none items-center justify-center rounded-full border-0 bg-c-champ-5 px-3 text-[14px] font-medium whitespace-nowrap text-c-texte no-underline transition-colors hover:bg-c-trait disabled:bg-eteint-fond disabled:text-eteint-texte";
 
 /** Une carte d'écran (la toile, .r-carte : un aplat, sans liseré). */
 export const CARTE = "flex flex-col gap-3 rounded-[18px] bg-c-carte p-4 text-c-texte @max-[700px]:p-3.5";
@@ -47,7 +47,7 @@ export const R_LIGNE = "r-ligne flex min-h-14 flex-wrap items-center gap-x-3.5 g
 export const R_TXT = "r-txt flex min-w-0 flex-1 flex-col text-[14.5px] leading-[21px] text-c-texte";
 export const R_VAL = "text-[13px] leading-[19px] text-c-texte-2";
 /** Le petit bouton d'une ligne : gris ; plein (le bleu) ; rouge (le texte d'un geste qui détruit). */
-const PETIT = "inline-flex h-9 flex-none items-center justify-center gap-1.5 rounded-full border-0 bg-c-champ-5 px-3 text-[14px] font-medium whitespace-nowrap no-underline hover:bg-c-trait disabled:opacity-40";
+const PETIT = "inline-flex h-9 flex-none items-center justify-center gap-1.5 rounded-full border-0 bg-c-champ-5 px-3 text-[14px] font-medium whitespace-nowrap no-underline hover:bg-c-trait disabled:bg-eteint-fond disabled:text-eteint-texte";
 export const R_PETIT = `${PETIT} text-c-texte`;
 export const R_PETIT_ROUGE = `${PETIT} text-c-rouge`;
 

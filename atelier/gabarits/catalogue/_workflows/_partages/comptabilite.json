@@ -84,13 +84,14 @@
           "niveau": { "type": "integer", "description": "Only when the user said which reminder this is (1 for the first, 2 for the second, 3 for the last): that number." },
           "rappel_debut": { "type": "string", "description": "Only when the user asked for a reminder in their calendar: its start, as an ISO date-time." },
           "rappel_fin": { "type": "string", "description": "Only when the user asked for a reminder in their calendar: its end, as an ISO date-time." },
+          "organisation": { "type": "string", "description": "Only when the user gave the organization id of the application: as the user wrote it." },
           "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
         "required": ["facture", "client", "courriel", "sujet"]
       },
       "outputSchema": { "type": "object" },
       "graph": [
-        { "type": "mapping", "id": "retard-prepare", "mapConfig": "{}" },
+        { "type": "mapping", "id": "retard-prepare", "mapConfig": "{\"organisation\":{\"initData\":true,\"path\":\"organisation\"}}" },
         { "type": "tool", "id": "retard", "toolId": "geste_comptabilite__factures_en_retard" },
         {
           "type": "mapping",

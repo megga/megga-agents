@@ -233,7 +233,7 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
             type="button"
             aria-label={TC.retour}
             onClick={() => revenir(refus.etape)}
-            className="absolute top-[71px] left-[22px] grid size-9 place-items-center rounded-full text-ink outline-none hover:bg-champ focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink max-[700px]:top-[43px] max-[700px]:left-2"
+            className="absolute top-[71px] left-[22px] grid size-9 place-items-center rounded-full text-ink outline-none hover:bg-champ focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink max-[700px]:top-[43px] max-[700px]:left-2"
           >
             <IconeClone nom="chevronGauche" className="size-[18px]" />
           </button>
@@ -275,7 +275,7 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
         {echoue && (
           <div className="flex justify-end">
             {/* aria-disabled, pas disabled : le focus reste sur le bouton pendant l'essai, et après un échec. */}
-            <button type="button" aria-disabled={occupe} className={`${BOUTON} ${CONTOUR} aria-disabled:opacity-60`} onClick={() => void reessayer()}>
+            <button type="button" aria-disabled={occupe} className={`${BOUTON} ${CONTOUR} aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte`} onClick={() => void reessayer()}>
               {TC.reessayer}
             </button>
           </div>

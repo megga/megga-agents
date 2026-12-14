@@ -6,8 +6,8 @@ import { TC } from "@/lib/textes-clone";
 
 // Brancher, accepter la nouvelle liste, retirer un serveur d'outils (lots C4.6a et C4.6b du clone). Le titulaire confirme
 // chaque geste à l'écran avant cet appel. Brancher un serveur où il se connecte rend le lien de l'écran de l'éditeur, et
-// seulement s'il mène chez un éditeur du catalogue. Une application de Composio (« c-<nom court> », lot C4.6c), proposée par
-// le clone dans la conversation, rend le lien de l'écran de Composio, et seulement lui. Parti de la conversation (sa carte),
+// seulement s'il mène chez un éditeur du catalogue. Une application du catalogue de connexions (« c-<nom court> », lot C4.6c), proposée par
+// le clone dans la conversation, rend le lien de l'écran du catalogue de connexions, et seulement lui. Parti de la conversation (sa carte),
 // le retour y ramène (témoin posé ici) ; sinon, à Mes comptes.
 
 const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
@@ -21,10 +21,10 @@ export async function POST(requete: Request): Promise<Response> {
   const serveur = id(c?.id);
   if (!c || !serveur || !["brancher", "accepter", "retirer"].includes(c.geste as string)) return refus(400, TC.erreurChamps);
   if (c.geste === "accepter" && !(typeof c.empreinte === "string" && /^[a-f0-9]{64}$/.test(c.empreinte))) return refus(400, TC.erreurChamps);
-  // Une application de Composio : seulement la brancher (retirer passe par le même geste que les autres).
+  // Une application du catalogue de connexions : seulement la brancher (retirer passe par le même geste que les autres).
   const slug = slugComposio(serveur);
   if (serveur.startsWith("c-") && c.geste === "brancher" && !slug) return refus(400, TC.erreurChamps);
-  // Une boîte mail ou un agenda ne passe jamais par Composio : sa connexion directe demande l'accord exprès de la boîte.
+  // Une boîte mail ou un agenda ne passe jamais par le catalogue de connexions : sa connexion directe demande l'accord exprès de la boîte.
   if (c.geste === "brancher" && slug && COMPTES_DIRECTS.includes(slug)) return refus(400, TC.erreurChamps);
   try {
     if (c.geste === "brancher") {

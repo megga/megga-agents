@@ -61,7 +61,7 @@ function Ligne({ titre, valeur, long, max, onEnregistrer }: {
             <input value={texte} onChange={(e) => setTexte(e.target.value)} maxLength={max} aria-label={titre} className={classeChamp} />
           )}
           <div className="flex gap-2">
-            <button type="submit" disabled={occupe} className="rounded-full bg-marque px-4 py-1.5 text-[14px] font-bold text-on-marque disabled:opacity-50">{T.enregistrer}</button>
+            <button type="submit" disabled={occupe} className="rounded-full bg-marque px-4 py-1.5 text-[14px] font-bold text-on-marque disabled:bg-eteint-fond disabled:text-eteint-texte">{T.enregistrer}</button>
             <button type="button" onClick={() => setOuvert(false)} className="rounded-full px-4 py-1.5 text-[14px] font-semibold text-ink hover:bg-hover">{T.annuler}</button>
           </div>
         </form>
@@ -115,7 +115,7 @@ export function Reglages({ client, etatInitial }: { client: string; etatInitial:
           parMegga={pret.parMegga} active />
       ) : (
         <div className="flex flex-wrap items-center gap-3">
-          <button type="button" onClick={preparer} disabled={occupe} className="rounded-full bg-marque px-5 py-2.5 text-[14.5px] font-bold text-on-marque disabled:opacity-50">
+          <button type="button" onClick={preparer} disabled={occupe} className="rounded-full bg-marque px-5 py-2.5 text-[14.5px] font-bold text-on-marque disabled:bg-eteint-fond disabled:text-eteint-texte">
             {occupe ? T.preparationEnCours : T.preparerReglages}
           </button>
           {souci && <span role="alert" className="text-[14px] text-muted-ink">{souci}</span>}

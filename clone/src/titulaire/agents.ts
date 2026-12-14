@@ -517,6 +517,17 @@ export async function droitsDeLAgent(m: Magasin, id: number): Promise<Droits | n
 }
 
 /**
+ * La spécialité du catalogue d'un agent, telle qu'elle est aujourd'hui (plan 29, lot S9 : un workflow en pause recoupe celle
+ * de l'agent qui l'a lancé, workflows.ts). null : l'agent n'existe plus, est le clone, ou a une spécialité libre.
+ */
+export async function specialiteDuCatalogue(m: Magasin, id: number): Promise<string | null> {
+  const l = ligne(m, id);
+  if (!l || id === PREMIER) return null;
+  const s = await specialiteDe(m, l);
+  return "catalogue" in s ? s.catalogue : null;
+}
+
+/**
  * Une demande du titulaire à l'un de ses agents (pas le premier : le clone garde sa conversation, instance.ts). Les mêmes
  * gardes que pour le clone : un secret n'est jamais lu, un clone qui attend ne lance rien, la tâche coûte le même poids.
  * L'échange est gardé dans la conversation de l'agent (lot F, conversations.ts), aux mêmes règles que celle du clone : redonné

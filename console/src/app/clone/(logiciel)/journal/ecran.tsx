@@ -317,7 +317,7 @@ function LigneEnCours({ tache, agent, arretee, occupe, arreter }: { tache: Tache
           type="button"
           aria-label={`${TC.arreter} : ${tache.quoi}`}
           aria-disabled={occupe}
-          className={`${BTN2} mb-4 ml-[62px] px-3.5! text-[13px]! aria-disabled:cursor-default aria-disabled:opacity-60 @max-[700px]:ml-4`}
+          className={`${BTN2} mb-4 ml-[62px] px-3.5! text-[13px]! aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte @max-[700px]:ml-4`}
           onClick={arreter}
         >
           {TC.arreter}

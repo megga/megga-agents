@@ -1,0 +1,28 @@
+{
+  "application": "freeagent",
+  "version": "20261123_00",
+  "outils": [
+    {
+      "slug": "FREEAGENT_LIST_INVOICES",
+      "name": "List Invoices",
+      "description": "List ordinary FreeAgent invoices with filters and optional nested line items.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "view": {
+            "type": "string"
+          },
+          "per_page": {
+            "type": "integer"
+          }
+        }
+      },
+      "tags": [
+        "readOnlyHint",
+        "openWorldHint",
+        "Invoices",
+        "list"
+      ]
+    }
+  ]
+}
