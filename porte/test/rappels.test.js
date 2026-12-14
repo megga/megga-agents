@@ -51,6 +51,27 @@ test("après un message, une vérification des rappels est posée", async () => 
   assert.ok(alarme() >= avant + 80_000 && alarme() <= Date.now() + 100_000);
 });
 
+test("après le rappel d'une note changé dans la gestion (/site/notes), une vérification des rappels est posée", async () => {
+  const { a, alarme } = objet();
+  const avant = Date.now();
+  await a.fetch(new Request("http://agent/site/notes", { method: "POST", body: '{"note":"n0123456789ab"}' }));
+  assert.ok(alarme() >= avant + 80_000 && alarme() <= Date.now() + 100_000);
+});
+
+test("un /site/notes refusé par le conteneur (401) n'avance pas l'alarme", async () => {
+  const { a, alarme, ctx } = objet();
+  ctx.container.getTcpPort = () => ({ fetch: async () => new Response("clé", { status: 401 }) });
+  const r = await a.fetch(new Request("http://agent/site/notes", { method: "POST", body: '{"note":"n0123456789ab"}' }));
+  assert.equal(r.status, 401);
+  assert.equal(alarme(), null);
+});
+
+test("les autres routes du site n'avancent pas l'alarme", async () => {
+  const { a, alarme } = objet();
+  for (const route of ["bien", "demande", "acces"]) await a.fetch(new Request(`http://agent/site/${route}`, { method: "POST", body: "{}" }));
+  assert.equal(alarme(), null);
+});
+
 test("une alarme plus proche n'est pas repoussée", async () => {
   const { a, alarme } = objet();
   const proche = Date.now() + 10_000;

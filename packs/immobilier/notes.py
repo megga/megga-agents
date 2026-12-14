@@ -15,7 +15,10 @@ l'autre : la gestion rend la note déjà écrite (`deja`), rien n'est écrit deu
 Une note écrite d'après le message d'un visiteur (auteur « visiteur », visiteurs.py) se lit comme une donnée venue de
 dehors. Dans un tour où une note a été lue, rien ne part tout de suite à un tiers (notes_lues, annonces.py).
 
-Pas de rappel ni d'effacement pour de bon ici : les rappels viennent à l'étape 4, la gestion refuse l'effacement à Alix.
+Le rappel d'une note (étape 4) : posé, changé ou retiré ici, à l'heure de l'agence, rangé par la gestion en UTC à la
+minute ; il part dans WhatsApp par rappels_notes.py. Seul le courtier qui reçoit les rappels de son compte en pose
+(RappelsNotes.est_le_courtier) : les rappels des autres restent ceux du noyau (rappeler). Pas d'effacement pour de bon ici :
+la gestion le refuse à Alix.
 """
 
 from __future__ import annotations
@@ -29,6 +32,8 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from agno.run import RunContext
+
+from noyau.rappels import lire_quand
 
 from .annonces import Services, marquer_notes_lues, preparer_action
 from .gestion import GestionErreur
@@ -59,6 +64,32 @@ def cibles_de(wamid: str, biens, clients) -> str:
     if len(f"{wamid}#n:{liste}#99") <= CLE_MAX:
         return liste
     return "h" + hashlib.sha256(liste.encode()).hexdigest()[:12]
+
+
+DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def en_utc_minute(t: float) -> str:
+    """Une heure en UTC à la minute, comme la gestion la veut : « 2026-12-15T08:00Z »."""
+    return datetime.fromtimestamp(t, ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%MZ")
+
+
+def heure_du_rappel(quand, fuseau: str, avant: str | None = None) -> str:
+    """L'heure d'un rappel dite par le courtier (« AAAA-MM-JJTHH:MM », à l'heure de l'agence), en UTC à la minute. Une date
+    seule (« reporte à demain ») garde l'heure locale du rappel d'avant (`avant`, en UTC) ; sans rappel d'avant, refusée."""
+    texte = str(quand or "").strip()
+    if DATE.fullmatch(texte):
+        if not avant:
+            raise ValueError("quand : cette note n'a pas encore de rappel, donne aussi l'heure (AAAA-MM-JJTHH:MM)")
+        try:
+            d = datetime.fromisoformat(str(avant).replace("Z", "+00:00")).astimezone(ZoneInfo(fuseau))
+        except ValueError:
+            raise ValueError("quand : donne aussi l'heure (AAAA-MM-JJTHH:MM)") from None
+        texte = f"{texte}T{d:%H:%M}"
+    try:
+        return en_utc_minute(lire_quand(texte, fuseau))
+    except ValueError as e:
+        raise ValueError(f"quand : {e}") from None
 
 
 def _date(iso, fuseau: str) -> str:
@@ -328,16 +359,21 @@ def outils(s: Services) -> list:
         return "\n".join(sortie)
 
     async def ajouter_note(texte: str, run_context: RunContext, biens: list[str] | None = None,
-                           clients: list[str] | None = None) -> str:
+                           clients: list[str] | None = None, rappel: str = "") -> str:
         """Ajoute une note dans la gestion, tout de suite, sans confirmation.
 
         Args:
             texte: la note, remise au propre (jamais la transcription brute).
             biens: les slugs des biens qu'elle concerne (lister_annonces).
             clients: les identifiants des clients qu'elle concerne (lister_recherches_clients).
+            rappel: l'heure de son rappel dans WhatsApp, AAAA-MM-JJTHH:MM à l'heure locale ; vide sans rappel.
         """
         personne, compte = qui(run_context)
         texte = _texte(texte)
+        quand = ""
+        if str(rappel or "").strip():
+            await rappels_permis(personne)
+            quand = heure_du_rappel(rappel, s.fuseau)
         biens = [str(b).strip() for b in biens or [] if str(b).strip()]
         clients = [str(c).strip() for c in clients or [] if str(c).strip()]
         if faux := [b for b in biens if not BIEN.fullmatch(b)]:
@@ -348,19 +384,24 @@ def outils(s: Services) -> list:
         if len(liens) > LIENS_MAX:
             raise ValueError(f"{len(liens)} liens : la gestion en prend {LIENS_MAX} au plus")
         _, vocal, _ = du_tour(run_context)
-        corps = {"texte": texte, "liens": liens, "origine": "whatsapp_vocal" if vocal else "whatsapp_texte"}
-        ecriture = ("note", texte, tuple(biens), tuple(clients))
+        corps = {"texte": texte, "liens": liens, "origine": "whatsapp_vocal" if vocal else "whatsapp_texte",
+                 **({"rappel": quand} if quand else {})}
+        ecriture = ("note", texte, tuple(biens), tuple(clients), quand)
         if (k := cle(run_context, ecriture, f"n:{cibles_de(du_tour(run_context)[0], biens, clients)}", toujours=False)) is not None:
             corps["cle"] = k
         r = await ecrire(run_context, compte, ecriture, "/notes", corps)
         n = r.get("note") or {}
+        if quand:
+            relire_les_rappels()
         if r.get("deja") or _liens(n):  # le texte rangé, ou le nom d'un bien ou d'un client lié, revient au modèle
             marquer_notes_lues(s, personne, run_context)
         if r.get("deja"):
             return (f"Cette note était déjà dans ses notes (le même message reçu deux fois) : rien de nouveau n'est écrit. "
                     f"Note {_resume(n)}.")
         liee = _liens(n)
-        return f"Note ajoutée dans la gestion : {n.get('id')}" + (f", liée à {liee}." if liee else ", sans lien vers un bien ni un client.")
+        rappel_dit = f" Rappel le {_date(quand, s.fuseau)}." if quand else ""
+        return (f"Note ajoutée dans la gestion : {n.get('id')}" + (f", liée à {liee}." if liee else ", sans lien vers un bien ni un client.")
+                + rappel_dit)
 
     async def completer_note(id: str, texte: str, run_context: RunContext) -> str:
         """Complète une note : l'ajout se garde à part, marqué « Alix » dans la gestion ; le texte déjà écrit ne change pas.
@@ -388,6 +429,8 @@ def outils(s: Services) -> list:
         """
         personne, compte = qui(run_context)
         n = (await _appel(s, compte, "POST", f"/notes/{_id(id)}/corbeille")).get("note") or {}
+        if n.get("rappel"):
+            relire_les_rappels()  # un rappel jeté avec sa note ne part plus ; remise, il repart
         marquer_notes_lues(s, personne, run_context)
         return f"Note mise à la corbeille : {_resume(n)}. restaurer_note la remet."
 
@@ -399,8 +442,61 @@ def outils(s: Services) -> list:
         """
         personne, compte = qui(run_context)
         n = (await _appel(s, compte, "POST", f"/notes/{_id(id)}/restaurer")).get("note") or {}
+        if n.get("rappel"):
+            relire_les_rappels()  # un rappel jeté avec sa note ne part plus ; remise, il repart
         marquer_notes_lues(s, personne, run_context)
         return f"Note remise dans ses notes : {_resume(n)}."
+
+    async def rappels_permis(personne: str) -> None:
+        """Les rappels de notes sont au courtier qui les reçoit (plan, section 10, point 5) ; ceux des autres restent ceux
+        du noyau (rappeler)."""
+        rn = s.rappels_notes
+        if rn is None:
+            raise ValueError("les rappels de notes ne partent pas dans cette conversation : rappeler fait le rappel")
+        try:
+            permis = await rn.est_le_courtier(personne)
+        except GestionErreur as e:
+            raise _refus(e) from e
+        if not permis:
+            raise ValueError("les rappels de cette personne ne vont pas dans les notes : rappeler fait le rappel")
+
+    def relire_les_rappels() -> None:
+        if s.rappels_notes is not None:
+            s.rappels_notes.signaler()
+
+    async def poser_rappel_note(id: str, quand: str, run_context: RunContext) -> str:
+        """Pose, change ou reporte le rappel d'une note : il part dans WhatsApp à l'heure dite. Un seul rappel par note.
+
+        Args:
+            id: l'identifiant exact de la note (lire_notes, ou le Contexte pour un rappel envoyé).
+            quand: AAAA-MM-JJTHH:MM à l'heure locale ; une date seule, AAAA-MM-JJ, garde l'heure du rappel d'avant.
+        """
+        personne, compte = qui(run_context)
+        id = _id(id)
+        await rappels_permis(personne)
+        avant = None
+        if DATE.fullmatch(str(quand or "").strip()):
+            avant = ((await _appel(s, compte, "GET", f"/notes/{id}")).get("note") or {}).get("rappel") or {}
+            avant = avant.get("le")
+        utc = heure_du_rappel(quand, s.fuseau, avant)
+        n = (await _appel(s, compte, "PUT", f"/notes/{id}/rappel", corps={"quand": utc})).get("note") or {}
+        relire_les_rappels()
+        marquer_notes_lues(s, personne, run_context)  # le début de la note revient au modèle
+        return f"Rappel posé le {_date(utc, s.fuseau)} sur la note {_resume(n)}."
+
+    async def retirer_rappel_note(id: str, run_context: RunContext) -> str:
+        """Retire le rappel d'une note (« fait », « c'est réglé ») ; la note reste.
+
+        Args:
+            id: l'identifiant exact de la note (lire_notes, ou le Contexte pour un rappel envoyé).
+        """
+        personne, compte = qui(run_context)
+        id = _id(id)
+        await rappels_permis(personne)
+        n = (await _appel(s, compte, "DELETE", f"/notes/{id}/rappel")).get("note") or {}
+        relire_les_rappels()
+        marquer_notes_lues(s, personne, run_context)
+        return f"Rappel retiré de la note {_resume(n)} ; la note reste dans ses notes."
 
     async def preparer_corbeille_notes(ids: list[str], run_context: RunContext) -> str:
         """Prépare de mettre plusieurs notes à la corbeille d'un coup (« supprime toutes les notes de Conches ») ; rien ne
@@ -430,4 +526,5 @@ def outils(s: Services) -> list:
         return (f"À confirmer : mettre {len(notes)} notes à la corbeille : " + " ; ".join(_resume(n) for n in notes) + ". "
                 f"Dis combien, demande un oui explicite, puis confirmer_action (slug « {CONFIRMER} ») au message suivant.")
 
-    return [lire_notes, voir_note, ajouter_note, completer_note, mettre_note_a_la_corbeille, restaurer_note, preparer_corbeille_notes]
+    return [lire_notes, voir_note, ajouter_note, completer_note, mettre_note_a_la_corbeille, restaurer_note, preparer_corbeille_notes,
+            poser_rappel_note, retirer_rappel_note]

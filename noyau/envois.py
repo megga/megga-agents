@@ -57,9 +57,10 @@ def _regrouper(messages: list[dict]) -> list[list[dict]]:
 class Envois:
     """Mélangé aux Conversations : il en utilise conf, exp, contacts, differes, rappels, etats, voie, journal, fil."""
 
-    async def ecrire_de_soi_meme(self, personne: str, texte: str, usage: str, variable: str | None = None) -> str:
+    async def ecrire_de_soi_meme(self, personne: str, texte: str, usage: str, variable: str | None = None, retenir: bool = True) -> str:
         """Un message que l'agent envoie sans qu'on vienne de lui écrire (rappel, relance). Hors des 24 heures, le modèle
-        Meta de cet usage reçoit `variable` (le texte lui-même, sans elle).
+        Meta de cet usage reçoit `variable` (le texte lui-même, sans elle). `retenir` faux : l'appelant le tient lui-même
+        pour le Contexte (les rappels des notes), il n'entre pas dans les envois retenus.
 
         Rend « libre » (dans les 24 heures), « modele » (par le modèle Meta de cet
         usage) ou « attente » (ni l'un ni l'autre : à remettre au prochain message).
@@ -69,14 +70,16 @@ class Envois:
         if fenetre_ouverte(dernier):
             await self.exp.texte(personne, texte)
             self._noter_fil(personne, "envoye", usage, texte)
-            await self._retenir_envoi(personne, usage, texte)
+            if retenir:
+                await self._retenir_envoi(personne, usage, texte)
             return "libre"
         modele = self.conf.modeles_meta.get(usage)
         if modele:
             try:
                 await self.exp.modele(personne, modele.nom, modele.langue, [nettoyer(variable or texte)[:1000]])
                 self._noter_fil(personne, "envoye", "modele", texte[:1000])
-                await self._retenir_envoi(personne, usage, texte)
+                if retenir:
+                    await self._retenir_envoi(personne, usage, texte)
                 return "modele"
             except Exception as e:
                 # Un modèle suspendu, reclassé ou refusé : le rappel attend le prochain message, sans boucler toutes les

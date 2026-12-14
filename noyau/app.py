@@ -37,6 +37,8 @@ Routes :
   POST /site/demande   une demande d'information laissée sur une fiche du site (clé SITE_CLE)
   POST /site/acces     un avis du site sur ses accès nominatifs : une entrée, la veille d'une fin, des mots de passe
                        refusés {evenement, id, site, t, echeance?, echecs?} ; le courtier prévenu (clé SITE_CLE)
+  POST /site/notes     le rappel d'une note posé, changé ou retiré dans la gestion {note} : la prochaine échéance relit
+                       les rappels (clé SITE_CLE, 202 {signale: true})
   GET  /site/journal   qui a écrit à l'agent, pour la page « Alix » de la gestion ([?jours=], clé SITE_CLE)
   GET  /site/fiche-pdf la fiche PDF d'une annonce, pour la gestion du site (?slug=&version=marque|anonyme&langue=fr|en,
                        en-tête X-Gestion-Compte, clé SITE_CLE) : composée comme fiche_pdf, rendue en pièce jointe, rien sur WhatsApp
@@ -846,6 +848,19 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             log.error("avis d'accès non transmis (%s) : %s", conf.id, _message(e.__cause__ or e))
             return erreur(502, "avis non transmis")
         return JSONResponse({"prevenu": n}, status_code=202)
+
+    @app.post("/site/notes")
+    async def site_notes(requete: Request):
+        """Le rappel d'une note posé, changé ou retiré dans la gestion (gestion/notes.mjs du site, étape 4 des notes) :
+        marqué seulement, la prochaine échéance relit les rappels. Ni appel réseau ni écriture ici."""
+        donnees, refus = await site(requete)
+        if refus is not None:
+            return refus
+        rappels_notes = getattr(relations, "rappels_notes", None)
+        if rappels_notes is None:
+            return erreur(404, "introuvable")
+        rappels_notes.signaler()
+        return JSONResponse({"signale": True}, status_code=202)
 
     @app.get("/site/journal")
     async def site_journal(requete: Request, jours: int = 1):

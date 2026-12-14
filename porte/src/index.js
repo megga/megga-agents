@@ -7,11 +7,12 @@
 //                                  par le conteneur) : transmis tel quel, réponse rendue telle quelle.
 //                                  Adresse publique : https://api.megga.ai (API_HOTE), qui ne sert que
 //                                  cette route ; workers.dev la sert aussi, en secours
-//   POST /site/:client/(bien|demande|acces)
+//   POST /site/:client/(bien|demande|acces|notes)
 //                                  le site d'un client (lot 7.4) : un bien entré en ligne, une demande d'information
 //                                  d'une fiche, un avis sur ses accès nominatifs (une entrée, la fin d'un accès, des
-//                                  mots de passe refusés) ; transmis tel quel, la clé du site (SITE_CLE) vérifiée par le
-//                                  conteneur
+//                                  mots de passe refusés), le rappel d'une note posé, changé ou retiré (l'alarme de
+//                                  l'objet avancée ensuite, comme après /whatsapp) ; transmis tel quel, la clé du site
+//                                  (SITE_CLE) vérifiée par le conteneur
 //   GET  /site/:client/journal[?jours=]
 //                                  le journal des conversations, pour la page « Alix » de la gestion du site
 //                                  (16.11.2026) ; même clé, vérifiée par le conteneur ; la réponse n'est gardée nulle part
@@ -145,7 +146,7 @@ export async function recevoir(requete, env, ctx) {
   }
   if (url.pathname === "/meta" && requete.method === "POST") return webhook(requete, env, ctx);
   if (api) return messageApi(requete, env, api[1]);
-  const site = url.pathname.match(/^\/site\/([^/]+)\/(bien|demande|acces)$/);
+  const site = url.pathname.match(/^\/site\/([^/]+)\/(bien|demande|acces|notes)$/);
   if (site) return messageSite(requete, env, site[1], `/site/${site[2]}`);
   const vocal = url.pathname.match(/^\/vocal\/([^/]+)$/);
   if (vocal) return messageSite(requete, env, vocal[1], "/vocal");
