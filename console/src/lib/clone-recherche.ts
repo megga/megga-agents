@@ -1,6 +1,7 @@
 import { fournisseurDe, SERVICES } from "@/lib/clone-accueil";
 import { applicationDe } from "@/lib/clone-cle";
 import { ID_OUTIL, logoAdmis, type ServeurOutils, slugComposio } from "@/lib/clone-outils";
+import { piecesDe } from "@/lib/clone-pieces";
 import { TC } from "@/lib/textes-clone";
 
 // La recherche du logiciel (toile « Logiciel du clone », planche Recherche) : ce qui se calcule sans écran, recopié du script de
@@ -326,3 +327,35 @@ export function noteApplication(mots: string[], a: Pick<LigneApplication, "nom" 
   const note = noter(mots, a.nom, a.slug);
   return note >= 0 && a.connectee ? note + 0.5 : note;
 }
+
+// ---------- les messages et les documents ----------
+
+/**
+ * Un message de la conversation avec le clone qu'on cherche (la planche, `IX.messages`), et une pièce jointe d'un message du
+ * titulaire (la planche, `IX.documents`). Seulement ce que l'écran de la conversation montre à son arrivée : la dernière page
+ * que la porte rend (`GET /conversation`, ses 50 derniers messages), relue par la route de la console comme pour l'écran ; un
+ * message plus ancien n'est pas cherché, il ne serait pas à l'écran pour ressortir. « cible » : le `data-cible` de la bulle à
+ * faire ressortir dans la conversation. Un échange dont la forme est inattendue est laissé.
+ */
+export type LigneMessage = { cle: string; texte: string; moi: boolean; le: string | null; cible: string };
+export type LigneDocument = { cle: string; nom: string; le: string | null; cible: string };
+
+export function lignesConversation(echanges: unknown): { messages: LigneMessage[]; documents: LigneDocument[] } {
+  const messages: LigneMessage[] = [];
+  const documents: LigneDocument[] = [];
+  for (const e of tableau(echanges)) {
+    // Les identifiants de la porte seulement : un entier positif.
+    const id = ident(e.id);
+    const moi = e.auteur === "titulaire";
+    if (id === null || (!moi && e.auteur !== "clone")) continue;
+    const le = typeof e.le === "string" ? e.le : null;
+    const pieces = moi ? piecesDe(e.pieces) : [];
+    pieces.forEach((p, n) => documents.push({ cle: `doc-${id}-${n}`, nom: p.nom, le, cible: `doc-${id}-${n}` }));
+    const t = texte(e.texte);
+    if (t.trim()) messages.push({ cle: `msg-${id}`, texte: t, moi, le, cible: `msg-${id}` });
+  }
+  return { messages, documents };
+}
+
+/** Le nom d'un document sans son extension (la planche, `sansExt`) : c'est lui qu'on cherche en premier, et qu'on montre. */
+export const sansExtension = (nom: string): string => nom.replace(/\.[^.]+$/, "");

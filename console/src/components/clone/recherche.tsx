@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { eclater, viser } from "@/lib/clone-cible";
 import { dateDe } from "@/lib/clone-fil";
+import { genreDe } from "@/lib/clone-pieces";
 import { PREMIER, specialiteDe } from "@/lib/clone-agents";
 import { couleurDomaine, domaineDe, FICHES, nomDomaine } from "@/lib/clone-marketplace";
 import { serveur } from "@/lib/clone-outils";
@@ -12,8 +13,10 @@ import { type Paiement, sansForfait } from "@/lib/clone-paiement";
 import {
   cheminReglages,
   cleRecentes,
+  estCourte,
   garderRecente,
   lignesApplications,
+  lignesConversation,
   lignesPortrait,
   lignesReglages,
   lireRecentes,
@@ -24,16 +27,20 @@ import {
   plat,
   ranger,
   retirerRecente,
+  sansExtension,
   vueSection,
   type LigneApplication,
+  type LigneDocument,
+  type LigneMessage,
   type LignePortrait,
   type Morceau,
 } from "@/lib/clone-recherche";
-import { instantEnMots, quandEnMots, type Routine, routinesVues } from "@/lib/clone-routines";
+import { instantEnMots, jourEnMots, quandEnMots, type Routine, routinesVues } from "@/lib/clone-routines";
 import { specialiste } from "@/lib/clone-specialistes";
 import { type Carte, causeEnMots, estMail, type LigneJournal, phrase, serviceDe } from "@/lib/clone-validation";
 import { TC } from "@/lib/textes-clone";
 import { useAgents, VisageAgent } from "./agents";
+import { apercuDocument } from "./apercu-document";
 import { enteteCompte } from "./compte-onglet";
 import { IconeClone } from "./icones";
 import { SECTIONS } from "./sections-reglages";
@@ -51,8 +58,9 @@ import { useProfilClone, VisageClone } from "./mascotte";
 // titulaire, chaque ligne de son portrait), les Applications (celles de la section Applications des Réglages, qui s'ouvre) et la
 // Marketplace (la fiche du spécialiste). À valider, « Fait », « Prévu », le portrait, les comptes, les outils tiers et
 // l'abonnement (Forfait et crédits n'est cherché que s'il est au menu des Réglages) sont lus à la première recherche de chaque
-// ouverture ; une panne tait leur part, les autres restent. Les messages et les documents (une route du clone à écrire)
-// viendront avec leur pièce. La tâche en cours, que la planche met en tête de
+// ouverture ; une panne tait leur part, les autres restent. Les messages et les documents sont ceux de la conversation avec le
+// clone, telle que son écran la lit en arrivant (ses 50 derniers messages, sans route nouvelle) : la bulle choisie y ressort ;
+// un message plus ancien n'est pas cherché. La tâche en cours, que la planche met en tête de
 // « Fait », n'y est pas : elle se lit à part et change à chaque instant.
 
 const T = TC.recherche;
@@ -72,7 +80,7 @@ type Aller =
   | { vers: "clone" }
   | { vers: "agent"; id: number }
   | { vers: "marche"; id: string }
-  | { vers: "ecran"; ecran: "a-valider" | "journal"; id: string; chemin: string }
+  | { vers: "ecran"; ecran: "a-valider" | "journal" | "conversation"; id: string; chemin: string }
   /** ligne : le texte de la ligne qui ressort, « @compte » pour celle du compte, « @portrait:<genre>-<id> » pour une du portrait. */
   | { vers: "reglages"; chemin: string; ligne: string; repli: string }
   | { vers: "recente"; r: string };
@@ -86,6 +94,9 @@ type Donnees = {
   portrait: LignePortrait[];
   /** Les applications de la section Applications : les comptes sans réponse de l'accueil, les outils tiers sans la leur. */
   applications: LigneApplication[];
+  /** Les messages et les pièces jointes de la dernière page de la conversation ; vides en panne. */
+  messages: LigneMessage[];
+  documents: LigneDocument[];
   comptes: string[];
   forfait: boolean;
   fuseau: string;
@@ -102,7 +113,7 @@ async function lireDonnees(): Promise<Donnees> {
   };
   // Les comptes branchés disent le service d'un mail ou d'un événement, comme dans les deux écrans ; une panne les tait.
   // L'abonnement dit si Forfait et crédits est au menu des Réglages ; sans réponse, il n'y est pas (reglages/contenu.tsx).
-  const [v, j, r, e, p, o, s] = await Promise.all([
+  const [v, j, r, e, p, o, s, c0] = await Promise.all([
     lire("/api/clone/a-valider"),
     lire("/api/clone/journal"),
     lire("/api/clone/routines"),
@@ -113,7 +124,10 @@ async function lireDonnees(): Promise<Donnees> {
     borne(lire("/api/clone/portrait")),
     // Les outils tiers aussi : les boîtes mail et les agendas se cherchent sans eux.
     borne(lire("/api/clone/outils/liste")),
+    // La conversation telle que son écran la lit en arrivant (la même route, la même page) : la bulle trouvée y sera.
+    lire("/api/clone/conversation"),
   ]);
+  const conv = lignesConversation((c0 as { echanges?: unknown } | null)?.echanges);
   const c = (e as { comptes?: unknown } | null)?.comptes;
   const comptes = Array.isArray(c) ? c.map((x) => (x as { service?: unknown } | null)?.service).filter((x): x is string => typeof x === "string") : [];
   let fuseau = "UTC";
@@ -131,6 +145,8 @@ async function lireDonnees(): Promise<Donnees> {
       Array.isArray(c) ? c.filter((x): x is Record<string, unknown> => !!x && typeof x === "object") : null,
       Array.isArray(s) ? s.map(serveur) : null,
     ),
+    messages: conv.messages,
+    documents: conv.documents,
     comptes,
     forfait: !!p && typeof p === "object" && !sansForfait(p as Paiement),
     fuseau,
@@ -247,10 +263,12 @@ function Tuile({ service }: { service: Service }) {
   );
 }
 
-export default function Recherche({ ouverte, fermer, appel, compte }: {
+export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
   ouverte: boolean;
   /** Le compte du titulaire : ses recherches gardées sont rangées sous lui. */
   compte: string;
+  /** Le prénom du titulaire : son initiale devant ses messages, comme en bas de la barre. */
+  prenom: string;
   fermer: () => void;
   /** Change à chaque demande d'ouverture (⌘K une seconde fois) : le champ reprend le focus et sa recherche est choisie. */
   appel: number;
@@ -365,6 +383,57 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
         ],
         4,
       );
+      // Messages : ce qui s'est dit avec le clone, les plus récents d'abord ; pas pour une recherche d'une lettre (la planche,
+      // `court`). Un long message commence un peu avant le premier mot trouvé (54 signes, 26 au téléphone).
+      const tel = typeof window !== "undefined" && window.matchMedia("(max-width: 700px)").matches;
+      const moi = (
+        <span aria-hidden="true" className="grid size-9 flex-none place-items-center rounded-[11px] bg-c-texte text-[14px] font-[600] text-c-fond">
+          {(prenom.trim()[0] ?? "").toUpperCase()}
+        </span>
+      );
+      ajouter(
+        "msgs",
+        T.messages,
+        estCourte(mots)
+          ? []
+          : (donnees?.messages ?? [])
+              .map((m) => ({
+                cle: m.cle,
+                note: noter(mots, m.texte, ""),
+                titre: morceaux(mots, m.texte, tel ? 26 : 54),
+                sous: brut(m.moi ? T.dans(T.vous, nomClone) : nomClone),
+                vis: m.moi ? moi : <VisageClone className="size-9" />,
+                aller: { vers: "ecran" as const, ecran: "conversation" as const, id: m.cible, chemin: "/clone" },
+              }))
+              .reverse(),
+        3,
+      );
+      // Documents : ceux que le titulaire a donnés au clone, dans la conversation ; leur miniature dessinée d'après le nom,
+      // comme dans le fil. Le genre, qui les a donnés, puis le jour (la planche).
+      if (donnees) {
+        const { fuseau, le } = donnees;
+        ajouter(
+          "docs",
+          T.documents,
+          donnees.documents.map((d) => {
+            const quand = dateDe(d.le);
+            return {
+              cle: d.cle,
+              note: noter(mots, sansExtension(d.nom), d.nom),
+              titre: morceaux(mots, sansExtension(d.nom)),
+              sous: brut([genreDe(d.nom), T.vous, ...(quand ? [jourEnMots(quand.getTime(), fuseau, le)] : [])].join(", ")),
+              vis: (
+                <span aria-hidden="true" className="grid size-9 flex-none place-items-center rounded-[10px] bg-c-champ-5 group-data-[actif]/ligne:bg-c-trait">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- une image dessinée sur place, petite, déjà à sa taille */}
+                  <img src={apercuDocument({ nom: d.nom })} alt="" draggable={false} className="block size-[26px] rounded-[4px] object-cover shadow-[0_1px_3px_rgba(10,30,70,.14)]" />
+                </span>
+              ),
+              aller: { vers: "ecran" as const, ecran: "conversation" as const, id: d.cible, chemin: "/clone" },
+            };
+          }),
+          3,
+        );
+      }
       // À valider : ce que le clone a préparé et qui attend l'accord du titulaire, nommé comme dans la liste de l'écran.
       ajouter(
         "valider",
@@ -530,7 +599,7 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
       });
     }
     return out;
-  }, [mots, agents, versions, profil.nom, recentes, donnees]);
+  }, [mots, agents, versions, profil.nom, prenom, recentes, donnees]);
 
   // Les lignes montrées, numérotées dans l'ordre de l'écran (les flèches les parcourent toutes, d'une section à l'autre).
   const vues = sections.map((s) => {
