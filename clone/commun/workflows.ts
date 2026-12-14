@@ -765,18 +765,40 @@ export function verifier(g: unknown): Graphe {
   // opérande, ni un gabarit, ni la liste d'une boucle, ni une autre clé. Il ne suit jamais une étape qui reprend son résultat.
   const fiches = [...parId.values()].filter((e) => e.type === "calcul" && e.op === "fiche_lue").map((e) => e.id as string);
   if (fiches.length) {
-    const ids = [...parId.keys()];
     for (const e of parId.values()) {
       const cfg = e.type === "mapping" ? (JSON.parse(e.mapConfig as string) as Record<string, unknown>) : undefined;
       if (cfg) delete cfg[CHAMP_FICHE];
       const texte = JSON.stringify({ ...e, ...(cfg ? { mapConfig: cfg } : {}), ...(Array.isArray(e.steps) ? { steps: [] } : {}) });
       if (fiches.some((f) => texte.includes(`"step":"${f}"`) || texte.includes(`stepResults.${f}.`))) refus(`${id} : le résultat d'une fiche lue ne va qu'au champ « ${CHAMP_FICHE} »`);
     }
-    // L'étape qui suit une fiche lue reçoit son résultat : seulement une correspondance, qui n'en reprend que le champ « fiche ».
-    for (const f of fiches) {
-      const suivante = parId.get(ids[ids.indexOf(f) + 1] ?? "");
-      if (suivante !== undefined && suivante.type !== "mapping") refus(`${id} : une fiche lue n'est suivie que d'une correspondance`);
+  }
+  // Les listes d'étapes où une correspondance et l'étape qui la suit se lisent ensemble : le graphe, le corps de chaque boucle
+  // et de chaque condition.
+  const listes = [g.graph as Record<string, unknown>[], ...(g.graph as Record<string, unknown>[]).flatMap((e) => (Array.isArray(e.steps) ? [e.steps as Record<string, unknown>[]] : []))];
+  const voisines = (sid: string): { avant?: Record<string, unknown>; apres?: Record<string, unknown> } => {
+    for (const l of listes) {
+      const i = l.findIndex((x) => x.id === sid);
+      if (i >= 0) return { avant: l[i - 1], apres: l[i + 1] };
     }
+    return {};
+  };
+  const cfgDe = (e: Record<string, unknown> | undefined) => (e?.type === "mapping" ? (JSON.parse(e.mapConfig as string) as Record<string, unknown>) : undefined);
+  for (const f of fiches) {
+    // L'étape qui suit une fiche lue reçoit son résultat : une correspondance, toujours, qui n'en reprend que le champ « fiche ».
+    if (voisines(f).apres?.type !== "mapping") refus(`${id} : une fiche lue n'est suivie que d'une correspondance`);
+    // La recherche relue : juste après une correspondance qui ne nomme pas d'application, pour que le calcul relise celle que
+    // le pont a prise (celle du lancement).
+    const calcul = parId.get(f)!;
+    const r = (calcul.args as Record<string, unknown>)[ARG_REPONSE_FICHE] as { step: string };
+    const prep = cfgDe(voisines(r.step).avant);
+    if (!prep || Object.hasOwn(prep, CHAMP_APPLICATION)) refus(`${id} : la recherche d'une fiche lue suit une correspondance sans application`);
+  }
+  // Une correspondance qui remplit « fiche » : suivie, dans la même liste, de l'outil du geste qui la reçoit.
+  for (const e of parId.values()) {
+    const cfg = cfgDe(e);
+    if (!cfg || !Object.hasOwn(cfg, CHAMP_FICHE)) continue;
+    const apres = voisines(e.id as string).apres;
+    if (apres?.type !== "tool" || !estGeste(apres.toolId)) refus(`${id} : « ${CHAMP_FICHE} » va à l'outil qui suit sa correspondance`);
   }
   return g as unknown as Graphe;
 }

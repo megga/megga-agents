@@ -599,3 +599,99 @@ describe("après les deux relectures du 14.12.2026", () => {
       }));
   });
 });
+
+describe("après la seconde relecture du 14.12.2026", () => {
+  it("les sosies qu'aplatit la NFKC (cerclées, pleine chasse, petites, carrées) : la recherche est refusée, aucune note", async () => {
+    for (const [i, [tapee, sosie]] of [
+      ["lea@prospect.example", "ⓛⓔⓐ@prospect.example"],
+      ["lea@prospect.example", "lea@prospect．example"],
+      ["lea@prospect.example", "lea@prospect﹒example"],
+      ["lea@prospect.example", "lea@prospect․example"],
+      ["jo@a.cc", "jo@a.㏄"],
+      ["l+a@p.example", "l＋a@p.example"],
+      ["l-a@p.example", "l－a@p.example"],
+      ["l_a@p.example", "l＿a@p.example"],
+    ].entries()) {
+      await viderJournaux();
+      const { titulaire } = await titulaireAvec(`w16-r2-sosie-${i}@exemple.fr`, "hubspot");
+      await repondre({ HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA: { total: 1, results: [ficheHubspot("501", sosie)] } });
+      const r = await lancer(titulaire, premier(NOTER), { courriel: tapee, sujet: "Rendez-vous du 12" });
+      expect(await etat(titulaire, r.id), sosie).toBe("echec");
+      expect(await compteur(titulaire, "workflows_echecs_reponse_refusee"), sosie).toBe(1);
+      expect(await propositions(titulaire, r.id), sosie).toEqual([]);
+    }
+  });
+
+  it("sans fiche lue dans le graphe, une adresse accentuée se lit comme avant W16 (fiche-avant-rendez-vous, relancer-prospect)", async () => {
+    const adresse = "lea@zürich.example";
+    for (const [i, [wf, entree]] of [
+      ["sales-account-strategist.fiche-avant-rendez-vous", { personne: "Léa", courriel: adresse, du: "2026-12-15T00:00:00Z", au: "2026-12-15T23:59:59Z", sujet: "Fiche : Léa" }],
+      ["sales-outbound-strategist.relancer-prospect", { courriel: adresse, objet: "offre", sujet: "Notre échange" }],
+    ].entries() as IterableIterator<[number, [string, Json]]>) {
+      await viderJournaux();
+      const { titulaire } = await titulaireAvec(`w16-r2-accent-${i}@exemple.fr`, "hubspot");
+      await repondre({ HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA: { total: 1, results: [ficheHubspot("501", adresse)] } });
+      const r = await lancer(titulaire, wf, entree);
+      expect(r, wf).toMatchObject({ etat: "en_pause" });
+      expect((await executions()).map((x) => x.outil), wf).toEqual(["HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA"]);
+      expect((await propositions(titulaire, r.id)).map((p) => p.outil), wf).toEqual(["envoyer_mail"]);
+    }
+  });
+
+  describe("au chargement", () => {
+    const base = () => structuredClone(WORKFLOWS.get(premier(NOTER))!) as Json;
+
+    it("une fiche lue en dernière étape : refusée", () => {
+      const g = base();
+      const i = g.graph.findIndex((x: Json) => x.id === "fiche-lue");
+      g.graph = g.graph.slice(0, i + 1);
+      expect(() => verifier(g)).toThrow("une fiche lue n'est suivie que d'une correspondance");
+    });
+
+    it("une application nommée sur la recherche relue : refusée", () => {
+      const g = base();
+      const prep = g.graph.find((x: Json) => x.id === "fiche-prepare");
+      prep.mapConfig = JSON.stringify({ ...JSON.parse(prep.mapConfig), application: { const: "capsule_crm" } });
+      expect(() => verifier(g)).toThrow("la recherche d'une fiche lue suit une correspondance sans application");
+    });
+
+    it("le champ « fiche » ailleurs que juste avant l'outil qui le reçoit : refusé", () => {
+      // La correspondance de la tâche, suivie d'une condition : la fiche n'y va pas.
+      const g = base();
+      const prep = g.graph.find((x: Json) => x.id === "tache-prepare");
+      prep.mapConfig = JSON.stringify({ ...JSON.parse(prep.mapConfig), fiche: { step: "fiche-lue", path: "valeur" } });
+      expect(() => verifier(g)).toThrow("« fiche » va à l'outil qui suit sa correspondance");
+    });
+  });
+
+  it("la fiche vient du calcul que nomme la correspondance, pas d'un autre résultat aux mêmes clés", async () => {
+    // Une recherche, deux fiches lues à deux adresses ; la note nomme la seconde : elle part sur la sienne, jamais sur l'autre.
+    const g = {
+      id: "sales-outreach.essai-deux-fiches",
+      metadata: { specialiste: "sales-outreach", version: 1, source: "MEGGA", parLeTitulaire: true },
+      inputSchema: { type: "object", properties: { courriel: { type: "string", format: "email" }, autre: { type: "string", format: "email" }, sujet: { type: "string" } }, required: ["courriel", "autre", "sujet"] },
+      outputSchema: { type: "object" },
+      graph: [
+        { type: "calcul", id: "maintenant", op: "instant_plus_minutes", args: { instant: { horloge: "maintenant" }, minutes: { const: 0 } } },
+        { type: "mapping", id: "p1", mapConfig: JSON.stringify({ courriel: { initData: true, path: "courriel" } }) },
+        { type: "tool", id: "f1", toolId: "geste_crm__chercher_contact" },
+        { type: "calcul", id: "l1", op: "fiche_lue", args: { reponse: { step: "f1", path: "contenu" }, courriel: { initData: true, path: "courriel" } } },
+        { type: "mapping", id: "p2", mapConfig: JSON.stringify({ sujet: { initData: true, path: "sujet" } }) },
+        { type: "calcul", id: "l2", op: "fiche_lue", args: { reponse: { step: "f1", path: "contenu" }, courriel: { initData: true, path: "autre" } } },
+        { type: "mapping", id: "note-prepare", mapConfig: JSON.stringify({ fiche: { step: "l2", path: "valeur" }, corps: { initData: true, path: "sujet" }, quand: { step: "maintenant", path: "valeur" } }) },
+        { type: "tool", id: "noter", toolId: "geste_crm__noter_contact" },
+      ],
+    };
+    WORKFLOWS.set(g.id, verifier(g));
+    try {
+      const { titulaire } = await titulaireAvec("w16-r2-deux@exemple.fr", "hubspot");
+      await repondre({ HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA: { total: 2, results: [ficheHubspot("501", ADR), ficheHubspot("777", "max@prospect.example")] } });
+      const r = await lancer(titulaire, g.id, { courriel: ADR, autre: "max@prospect.example", sujet: "Rendez-vous du 12" });
+      const [note] = await enAttente(titulaire, r.id);
+      expect(note.outil).toBe("t_c-hubspot__HUBSPOT_CREATE_NOTE");
+      expect((await entreeProposee(titulaire, note.id as number)).associations[0].to.id).toBe("777");
+    } finally {
+      WORKFLOWS.delete(g.id);
+    }
+  });
+});
