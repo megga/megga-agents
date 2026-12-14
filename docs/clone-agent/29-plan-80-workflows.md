@@ -523,7 +523,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] N2, les écritures des applications à clé (PR 544 ; contact Close et folk, brouillon MailerLite et Brevo ; reste : la tâche après G2, Odoo, comptes d'essai)
 - [x] A1, gestion de projet et notes (PR 550 ; OneNote au bloc G ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] A2, ventes (PR 553 ; FreshBooks remplacée par FreeAgent, Square sortie ; reste : comptes d'essai, relevés, ouverture en essai)
-- [x] A3, support et équipe (PR A3_PR ; Teams et Freshservice ; Gorgias, Help Scout, Webex et Discord sortis ; Intercom, Zoho Desk et Freshdesk attendent un lot de code ; reste : comptes d'essai, relevés, ouverture en essai)
+- [x] A3, support et équipe (PR 560 ; Teams et Freshservice ; Gorgias, Help Scout, Webex et Discord sortis ; Intercom, Zoho Desk et Freshdesk attendent un lot de code ; reste : comptes d'essai, relevés, ouverture en essai)
 - [ ] G, Google par l'adresse
 - [ ] RF, le rattachement final
 
@@ -571,8 +571,8 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [ ] Gorgias (sortie de la vague : la connexion exige un sous-domaine que le relais n'envoie pas)
 - [ ] Freshdesk (attend une intégration écrite par MEGGA : son paquet n'a ni réponse ni conversation)
 - [ ] Help Scout (sortie de la vague : OAuth2 seul, connexion impossible)
-- [x] Freshservice (PR A3_PR ; remplace Help Scout, par sa clé ; le ticket lu, la réponse, la semaine ; reste : compte d'essai, relevé, ouverture en essai, mesures)
-- [x] Microsoft Teams (PR A3_PR ; les messages de la veille, sans le nom du canal ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Freshservice (PR 560 ; remplace Help Scout, par sa clé ; le ticket lu, la réponse, la semaine ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Microsoft Teams (PR 560 ; les messages de la veille, sans le nom du canal ; reste : compte d'essai, relevé, ouverture en essai, mesures)
 - [ ] Discord (sortie de la vague : aucune lecture sans le serveur, ni borne à hier)
 - [ ] Webex (sortie de la vague : l'espace est pris pour un secret)
 
