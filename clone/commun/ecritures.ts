@@ -492,11 +492,17 @@ function textes(v: unknown, titulaire: unknown, champ: string): { v: unknown } |
 }
 
 /**
+ * Le nom d'une cellule tel que l'application le lit : sans invisible (sansInvisibles), sans les blancs qui l'entourent (Coda
+ * fait `column.trim()` avant de chercher la colonne). Deux noms qui donnent le même sont refusés : l'un écraserait l'autre.
+ */
+const nomDeCellule = (k: string): string => sansInvisibles(k).trim();
+
+/**
  * Les cellules d'une ligne (« cellules », W15) : un objet, ou son texte JSON (le Worker d'applications décrit un champ JSON
  * comme un texte), d'une à CELLULES_CONTROLEES entrées ; chaque nom de colonne un texte simple sur une ligne, chaque valeur une
  * chaîne non vide convertie en texte simple. Ni null, ni « », ni nombre, ni objet, ni liste : rien n'est effacé, rien
- * n'est imbriqué. Deux noms que la lecture confondrait (un invisible gardé de plus) sont refusés. Rendues dans la forme
- * reçue : un texte JSON reste un texte JSON.
+ * n'est imbriqué. Deux noms que l'application confondrait (nomDeCellule : un invisible ou un blanc autour de plus) sont
+ * refusés. Rendues dans la forme reçue : un texte JSON reste un texte JSON.
  */
 function cellules(v: unknown, titulaire: unknown, champ: string): { v: unknown } | Refus {
   let valeur = v;
@@ -518,7 +524,7 @@ function cellules(v: unknown, titulaire: unknown, champ: string): { v: unknown }
     if (typeof x !== "string" || x === "") return forme(chemin);
     const nom = simple(k, titulaire, chemin, true);
     if ("refus" in nom) return nom;
-    const lu = sansInvisibles(nom.v);
+    const lu = nomDeCellule(nom.v);
     if (!lu || lus.has(lu)) return forme(chemin);
     lus.add(lu);
     const r = simple(x, titulaire, chemin);
@@ -544,7 +550,7 @@ function cellulesSures(v: unknown, champ: string): string | undefined {
   if (!entrees.length || entrees.length > CELLULES_CONTROLEES) return champ;
   const lus = new Set<string>();
   for (const [k, x] of entrees) {
-    const lu = sansInvisibles(k);
+    const lu = nomDeCellule(k);
     if (!texteSimpleSur(k) || !surUneLigne(k) || !lu || lus.has(lu) || typeof x !== "string" || x === "" || !texteSimpleSur(x)) return `${champ}.${k}`;
     lus.add(lu);
   }

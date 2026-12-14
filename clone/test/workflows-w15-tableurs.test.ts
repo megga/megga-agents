@@ -22,7 +22,7 @@ import { applicationsDe, definition } from "../commun/specialistes";
 import { choixAuLancement, copieDuClone, litUneApplication, PARTAGES, PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
-import { auPlancher, cellulesJointes, lectureComposio } from "../src/titulaire/tiers";
+import { auPlancher, cellulesJointes, gardeDe, lectureComposio } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
 import { chercheUneLigneCommeW15, modifieUneLigneCommeW15, verifierChacun, verifierOrdre } from "./invariants";
@@ -174,7 +174,9 @@ describe("la table de W15 : relue au chargement", () => {
     expect(usageCellules("airtable", "AIRTABLE_LIST_RECORDS", "airtable_lignes")).toBeUndefined();
     expect(usageCellules("coda", "create_page")).toBeUndefined();
     expect(usageCellules("notion", "NOTION_CREATE_NOTION_PAGE")).toBeUndefined();
-    expect([recoitDesCellules("airtable"), recoitDesCellules("coda"), recoitDesCellules("notion"), recoitDesCellules("__proto__")]).toEqual([true, true, false, false]);
+    expect(
+      [["airtable", "inconnu"], ["coda", "update_row_by_id"], ["coda", "create_page"], ["coda", "update_page"], ["notion", "create_page"], ["__proto__", "x"], ["coda", "__proto__"]].map(([a, o]) => recoitDesCellules(a, o)),
+    ).toEqual([true, true, false, false, false, false, false]);
   });
 
   it("les formes de la ligne Airtable, de la table et de la ligne Coda ; les mêmes bornes au sas", () => {
@@ -193,8 +195,10 @@ describe("la table de W15 : relue au chargement", () => {
 
   it("la formule bâtie : une valeur à guillemet, à barre oblique inverse ou à signe de contrôle est refusée, jamais échappée", () => {
     expect(formuleCellule("Ville", "Genève")).toBe('{Ville} = "Genève"');
-    for (const v of ["Genève", "12 000,50", "Payé ?", "L'atelier", "Café du Lac (Lausanne)"]) expect(valeurRechercheValide(v), v).toBe(true);
+    for (const v of ["Genève", "12 000,50", "Payé ?", "L'atelier", "L’atelier", "‘Genève’", "Café du Lac (Lausanne)"]) expect(valeurRechercheValide(v), v).toBe(true);
     for (const v of ['Genève" OR TRUE()', 'a\\"', "a\\b", "a\nb", "a\tb", "\u0000", "", "Ge​nève", 12 as unknown as string, null as unknown as string]) expect(valeurRechercheValide(v), JSON.stringify(v)).toBe(false);
+    // Les guillemets doubles typographiques, les chevrons, les doubles primes, la pleine chasse : refusés aussi ; l'apostrophe typographique reste permise.
+    for (const v of ["“Genève”", "«Genève»", "‹a›", "„Genève“", "‟a", "a″", "a‶", "a＂ OR TRUE()"]) expect(valeurRechercheValide(v), v).toBe(false);
   });
 
   it("la recherche et la modification sont fermées : deux paires, une autre coupe, une autre constante, une ligne sans sa forme, des cellules vers Coda en lecture sont refusées", () => {
@@ -267,7 +271,7 @@ describe("la table de W15 : relue au chargement", () => {
     for (const [quoi, cells] of [
       ["une cellule effacée", { Ville: null }], ["une cellule vide", { Ville: "" }], ["un nombre", { Montant: 5 }], ["un objet", { Ville: { nom: "Genève" } }], ["une liste", { Tags: ["a"] }],
       ["aucune", {}], ["neuf", neuf], ["une liste de cellules", [["Ville", "Genève"]]], ["un nom sur deux lignes", { "Vil\nle": "x" }], ["une balise", { Ville: "<b>x</b>" }],
-      ["un lien non donné", { Site: "https://pirate.example/x" }], ["deux noms confondus", { Ville: "a", "Vil‍le": "b" }], ["illisible", "{Ville:"],
+      ["un lien non donné", { Site: "https://pirate.example/x" }], ["deux noms confondus", { Ville: "a", "Vil‍le": "b" }], ["deux noms égaux une fois rognés", { Statut: "a", "Statut ": "b" }], ["deux noms égaux une fois rognés, invisible compris", { " Statut": "a", "Sta‍tut": "b" }], ["illisible", "{Ville:"],
     ] as [string, unknown][]) {
       expect(ecritureControlee("coda", "update_row_by_id", { ...bon, cells }, []), quoi).toHaveProperty("refus");
       if (quoi !== "un lien non donné") expect(ecritureSure("coda", "update_row_by_id", { ...bon, cells }), quoi).toBeDefined();
@@ -545,8 +549,12 @@ describe("mettre-a-jour-ligne", () => {
     const jointes = await dans(titulaire, async (m) => ({
       maj: cellulesJointes(vrai(m), "t_k-coda__update_row_by_id", { docId: DOC, tableIdOrName: TABLE_CODA, rowIdOrName: LIGNE_CODA, cells: { A: "1", B: "2" } }),
       lecture: cellulesJointes(vrai(m), "t_k-coda__list_rows", { docId: DOC, tableIdOrName: TABLE_CODA, filterValue: "1" }),
+      // Les pages de Coda sont des écritures gardées, mais sans cellules : leurs valeurs ne sont pas jointes.
+      gardees: ["t_k-coda__create_page", "t_k-coda__update_page"].map((x) => gardeDe(vrai(m), x)?.genre),
+      page: cellulesJointes(vrai(m), "t_k-coda__create_page", { docId: DOC, name: "CH93 0076 2011", content: "6238 5295 7" }),
+      ajout: cellulesJointes(vrai(m), "t_k-coda__update_page", { docId: DOC, pageIdOrName: "canvas-a1", content: "6238 5295 7" }),
     }));
-    expect(jointes).toEqual({ maj: `${DOC} ${TABLE_CODA} ${LIGNE_CODA} 1 2`, lecture: undefined });
+    expect(jointes).toEqual({ maj: `${DOC} ${TABLE_CODA} ${LIGNE_CODA} 1 2`, lecture: undefined, gardees: ["engager", "engager"], page: undefined, ajout: undefined });
     expect(await executions()).toEqual([]);
     expect(await versCoda()).toEqual([]);
   });
