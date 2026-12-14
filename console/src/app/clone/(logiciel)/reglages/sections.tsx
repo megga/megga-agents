@@ -144,8 +144,9 @@ export async function sectionReglages(e: Titulaire, section: string, page: strin
         paiementDuClone(e.lien.titulaire),
         facteursDe(db, e.utilisateur),
         // Le parrainage (la toile le met ici) : une panne ou une lenteur le tait, le forfait reste.
+        // La borne laisse au délai de la lecture le temps de lever : une lenteur s'écrit au journal comme une panne.
         borne(
-          3_000,
+          3_500,
           () =>
             auClone<unknown>(e.lien.titulaire, "/parrainage", undefined, process.env, 3_000).then(vueClone, (x: unknown) => {
               console.error("parrainage dans Forfait :", x instanceof RefusPorte ? x.statut : "panne");

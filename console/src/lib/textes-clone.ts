@@ -1041,8 +1041,10 @@ export const TC = {
     parrainageQuand: "Dès que la personne invitée s’abonne",
     inviter: "Inviter quelqu’un",
     creditsOfferts: "Crédits offerts",
-    /** Sous « Crédits offerts » : la toile sépare les deux nombres d'un point médian, que la console n'écrit pas (une virgule). */
-    /** Les nombres arrivent écrits (milliers groupés), avec leur valeur pour l'accord. */
+    /**
+     * Sous « Crédits offerts » : la toile sépare les deux nombres d'un point médian, que la console n'écrit pas (une virgule).
+     * Les nombres arrivent écrits (milliers groupés), avec leur valeur pour l'accord.
+     */
     parrainageNombres: (inscrits: string, nInscrits: number, abonnements: string, nAbonnements: number) =>
       `${inscrits} ${nInscrits > 1 ? "inscriptions" : "inscription"}, ${abonnements} ${nAbonnements > 1 ? "abonnements" : "abonnement"}`,
   },

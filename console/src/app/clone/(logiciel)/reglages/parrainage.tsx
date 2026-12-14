@@ -77,16 +77,22 @@ export function BlocParrainage({ vue, origine }: { vue: VueParrainageClone | nul
   function copier() {
     if (!lien) return;
     // Sans presse-papiers (refusé, ou adresse non sécurisée : navigator.clipboard absent lève avant toute promesse), le lien se
-    // montre, à sélectionner à la main.
-    Promise.resolve()
-      .then(() => navigator.clipboard.writeText(lien))
-      .then(
-        () => {
-          setCopie(true);
-          setALaMain(false);
-        },
-        () => setALaMain(true),
-      );
+    // montre, à sélectionner à la main. L'appel part dans le clic même : Safari ne copie que pendant le geste.
+    const rate = () => {
+      setCopie(false);
+      setALaMain(true);
+    };
+    let ecrit: Promise<void>;
+    try {
+      ecrit = navigator.clipboard.writeText(lien);
+    } catch {
+      rate();
+      return;
+    }
+    ecrit.then(() => {
+      setCopie(true);
+      setALaMain(false);
+    }, rate);
   }
 
   return (
