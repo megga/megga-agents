@@ -467,7 +467,7 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
         3,
       );
       // Applications : celles de la section Applications des Réglages, qui s'ouvre (la planche n'y fait rien ressortir) ; celles
-      // qui sont connectées le disent, et passent devant à note égale.
+      // qui sont connectées le disent, et passent devant à note égale ; « Voir plus » s'arrête à 60, comme la planche.
       ajouter(
         "apps",
         TC.sectionsReglages.applications ?? "",
@@ -482,6 +482,7 @@ export default function Recherche({ ouverte, fermer, appel, compte }: {
           };
         }),
         3,
+        60,
       );
       // Marketplace : les spécialistes qu'on peut ajouter ; « Voir plus » s'arrête à 60.
       ajouter(

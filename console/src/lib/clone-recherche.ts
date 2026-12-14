@@ -287,7 +287,8 @@ export function lignesPortrait(p: PortraitLu | null): LignePortrait[] {
  * ligne dit « Connectée » et passe devant à note égale (la planche, `lie`). Le logo : la copie sur notre domaine
  * (`public/logos/`), sinon l'initiale.
  */
-export type LigneApplication = { cle: string; nom: string; logo: string | null; connectee: boolean };
+/** « slug » : le nom court qui la trouve aussi, comme la planche (`googlecalendar` pour l'agenda de Google). */
+export type LigneApplication = { cle: string; nom: string; slug: string; logo: string | null; connectee: boolean };
 
 /** Les outils tiers lus au plus (une liste énorme ne fige pas la fenêtre). */
 const MAX_SERVEURS = 500;
@@ -296,10 +297,7 @@ const MAX_SERVEURS = 500;
 const LOGO_SERVICE: Record<string, string> = { gmail: "gmail", google_agenda: "googlecalendar", outlook: "outlook", outlook_agenda: "outlook" };
 
 /** Le logo d'un serveur d'outils, par son identifiant : une application à clé (« k-… ») ou de Composio (« c-… »), ou son nom seul. */
-function logoServeur(id: string): string | null {
-  const nom = applicationDe(id) ?? slugComposio(id) ?? id;
-  return logoAdmis(`/logos/${nom}.svg`);
-}
+const slugServeur = (id: string): string => applicationDe(id) ?? slugComposio(id) ?? id;
 
 export function lignesApplications(comptes: readonly { service?: unknown; etat?: unknown }[] | null, serveurs: readonly ServeurOutils[] | null): LigneApplication[] {
   const out: LigneApplication[] = [];
@@ -310,7 +308,7 @@ export function lignesApplications(comptes: readonly { service?: unknown; etat?:
     for (const s of SERVICES) {
       const c = branches.find((x) => x.service === s);
       if (!c && fournisseur && fournisseurDe(s) !== fournisseur) continue;
-      out.push({ cle: `service-${s}`, nom: TC.services[s] ?? s, logo: logoAdmis(`/logos/${LOGO_SERVICE[s]}.svg`), connectee: c?.etat === "branche" });
+      out.push({ cle: `service-${s}`, nom: TC.services[s] ?? s, slug: LOGO_SERVICE[s] ?? s, logo: logoAdmis(`/logos/${LOGO_SERVICE[s]}.svg`), connectee: c?.etat === "branche" });
     }
   }
   // Connectée : un outil actif seulement ; en pause (sa liste a changé), le clone ne s'en sert pas tant qu'elle n'est pas acceptée.
@@ -318,13 +316,13 @@ export function lignesApplications(comptes: readonly { service?: unknown; etat?:
   for (const s of (serveurs ?? []).slice(0, MAX_SERVEURS)) {
     if (!ID_OUTIL.test(s.id) || !s.nom.trim() || vus.has(s.id)) continue;
     vus.add(s.id);
-    out.push({ cle: `outil-${s.id}`, nom: s.nom, logo: logoServeur(s.id), connectee: s.etat === "actif" });
+    out.push({ cle: `outil-${s.id}`, nom: s.nom, slug: slugServeur(s.id), logo: logoAdmis(`/logos/${slugServeur(s.id)}.svg`), connectee: s.etat === "actif" });
   }
   return out;
 }
 
-/** La note d'une application (la planche) : celle de son nom, et une demi de plus connectée, pour passer devant à note égale. */
-export function noteApplication(mots: string[], a: Pick<LigneApplication, "nom" | "connectee">): number {
-  const note = noter(mots, a.nom, "");
+/** La note d'une application (la planche) : celle de son nom et de son nom court, et une demi de plus connectée, pour passer devant à note égale. */
+export function noteApplication(mots: string[], a: Pick<LigneApplication, "nom" | "slug" | "connectee">): number {
+  const note = noter(mots, a.nom, a.slug);
   return note >= 0 && a.connectee ? note + 0.5 : note;
 }
