@@ -2305,12 +2305,24 @@ const fauteXml = (texte) => xml(`<fault>${valeurXml({ faultCode: 1, faultString:
  * (ir_parent_id) et d'un modèle permis (partenaire_id) ; « essai.petit » hérite d'« essai.delegue ». « res.partner » a ses
  * champs simples, des listes de factures, de commandes et de lignes, un lien vers une facture et des champs liés par une
  * commande, ses comptes bancaires et ses abonnés. « essai.liens » lie des modèles jamais écrits : les utilisateurs, les
- * groupes, le site, le fil des messages, les modèles d'e-mail, les SMS, les listes de diffusion.
+ * groupes, le site, le fil des messages, les modèles d'e-mail, les SMS, les listes de diffusion. Les modèles de la liste
+ * fermée (commun/odoo.ts, ECRITURES_LIBRES, choix de Julien du 14.12.2026) ont leurs champs, et deux écarts avec elle : la
+ * couleur d'une étiquette d'assistance en many2one, la description de vente d'une variante liée à une note interne.
  */
 const CHAMPS_PARTENAIRE = ["name", "email", "phone", "mobile", "ref", "is_company", "parent_id", "country_id", "active", "login", "company_id", "lang", "tz"];
 const CHAMPS_ODOO = {
   "res.partner": {
     ...Object.fromEntries(CHAMPS_PARTENAIRE.map((n) => [n, { type: "char" }])),
+    ...Object.fromEntries(["function", "street", "street2", "city", "zip", "website", "vat"].map((n) => [n, { type: "char" }])),
+    comment: { type: "html" },
+    parent_id: { type: "many2one", relation: "res.partner" },
+    country_id: { type: "many2one", relation: "res.country" },
+    state_id: { type: "many2one", relation: "res.country.state" },
+    title: { type: "many2one", relation: "res.partner.title" },
+    user_id: { type: "many2one", relation: "res.users" },
+    category_id: { type: "many2many", relation: "res.partner.category" },
+    property_account_receivable_id: { type: "many2one", relation: "account.account" },
+    property_account_position_id: { type: "many2one", relation: "account.fiscal.position" },
     invoice_ids: { type: "one2many", relation: "account.move" },
     sale_order_ids: { type: "one2many", relation: "sale.order" },
     x_factures_ids: { type: "many2many", relation: "account.move" },
@@ -2348,6 +2360,11 @@ const CHAMPS_ODOO = {
   "calendar.event": {
     name: { type: "char" },
     start: { type: "datetime" },
+    stop: { type: "datetime" },
+    allday: { type: "boolean" },
+    duration: { type: "float" },
+    location: { type: "char" },
+    description: { type: "html" },
     partner_ids: { type: "many2many", relation: "res.partner" },
     attendee_ids: { type: "one2many", relation: "calendar.attendee" },
   },
@@ -2360,10 +2377,53 @@ const CHAMPS_ODOO = {
     name: { type: "char" },
     stage_id: { type: "many2one", relation: "project.task.type" },
     child_ids: { type: "one2many", relation: "project.task" },
+    description: { type: "html" },
+    user_ids: { type: "many2many", relation: "res.users" },
+    date_deadline: { type: "datetime" },
+    priority: { type: "selection" },
+    tag_ids: { type: "many2many", relation: "project.tags" },
+    allocated_hours: { type: "float" },
+    project_id: { type: "many2one", relation: "project.project" },
+    parent_id: { type: "many2one", relation: "project.task" },
+    partner_id: { type: "many2one", relation: "res.partner" },
+    sale_line_id: { type: "many2one", relation: "sale.order.line" },
   },
+  "project.tags": { name: { type: "char" }, color: { type: "integer" } },
   "helpdesk.ticket": {
     name: { type: "char" },
     stage_id: { type: "many2one", relation: "helpdesk.stage" },
+    description: { type: "html" },
+    priority: { type: "selection" },
+    tag_ids: { type: "many2many", relation: "helpdesk.tag" },
+    user_id: { type: "many2one", relation: "res.users" },
+    team_id: { type: "many2one", relation: "helpdesk.team" },
+    partner_id: { type: "many2one", relation: "res.partner" },
+  },
+  // Un écart avec la liste fermée : la couleur en many2one.
+  "helpdesk.tag": { name: { type: "char" }, color: { type: "many2one", relation: "res.partner" }, active: { type: "boolean" } },
+  "crm.lead": {
+    ...Object.fromEntries(["name", "contact_name", "partner_name", "email_from", "phone"].map((n) => [n, { type: "char" }])),
+    type: { type: "selection" },
+    priority: { type: "selection" },
+    description: { type: "html" },
+    expected_revenue: { type: "monetary" },
+    probability: { type: "float" },
+    date_deadline: { type: "date" },
+    partner_id: { type: "many2one", relation: "res.partner" },
+    user_id: { type: "many2one", relation: "res.users" },
+    stage_id: { type: "many2one", relation: "crm.stage" },
+    team_id: { type: "many2one", relation: "crm.team" },
+    tag_ids: { type: "many2many", relation: "crm.tag" },
+  },
+  "crm.tag": { name: { type: "char" }, color: { type: "integer" } },
+  "res.partner.category": { name: { type: "char" }, color: { type: "integer" }, parent_id: { type: "many2one", relation: "res.partner.category" } },
+  "account.analytic.line": {
+    name: { type: "char" },
+    date: { type: "date" },
+    unit_amount: { type: "float" },
+    project_id: { type: "many2one", relation: "project.project" },
+    task_id: { type: "many2one", relation: "project.task" },
+    so_line: { type: "many2one", relation: "sale.order.line" },
   },
   "product.template": {
     name: { type: "char" },
@@ -2371,10 +2431,23 @@ const CHAMPS_ODOO = {
     list_price: { type: "float" },
     categ_id: { type: "many2one", relation: "product.category" },
     product_variant_ids: { type: "one2many", relation: "product.product" },
+    description: { type: "html" },
+    description_sale: { type: "text" },
+    default_code: { type: "char" },
+    barcode: { type: "char" },
+    sale_ok: { type: "boolean" },
+    purchase_ok: { type: "boolean" },
+    type: { type: "selection" },
+    x_note_interne: { type: "text" },
   },
   "product.product": {
     name: { type: "char" },
     standard_price: { type: "float" },
+    product_tmpl_id: { type: "many2one", relation: "product.template" },
+    // Hérités du modèle de produit : des champs liés.
+    list_price: { type: "float", related: "product_tmpl_id.list_price" },
+    // Un écart avec la liste fermée : la description de vente écrit une note interne du modèle.
+    description_sale: { type: "text", related: "product_tmpl_id.x_note_interne" },
   },
   "res.partner.bank": {
     acc_number: { type: "char" },
