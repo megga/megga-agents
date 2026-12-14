@@ -82,6 +82,31 @@
         "openWorldHint",
         "Deals"
       ]
+    },
+    {
+      "slug": "ZOHO_SEARCH_TASKS",
+      "name": "Search tasks",
+      "description": "Search for tasks in Zoho CRM using flexible criteria.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "criteria": {
+            "type": "string"
+          },
+          "per_page": {
+            "type": "integer"
+          },
+          "fields": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "important",
+        "readOnlyHint",
+        "openWorldHint",
+        "Search"
+      ]
     }
   ]
 }

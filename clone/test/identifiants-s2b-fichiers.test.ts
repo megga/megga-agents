@@ -45,9 +45,9 @@ describe("les formes des fichiers des applications", () => {
     const baties = Object.entries(FORMES_IDENTIFIANTS).filter(([, d]) => d.genre !== "nommee");
     // groupes_mailerlite et listes_brevo : le lot N2. listes_clickup, listes_trello, plans_planner, projets_asana, projets_jira et
     // tableaux_monday : le lot A1 ; documents_coda, pages_coda et pages_confluence : ses documents ; organisations_zoho : le lot A2 ;
-    // lignes_airtable, lignes_coda et tables_coda : W15.
+    // lignes_airtable, lignes_coda et tables_coda : W15 ; les fiches, les affaires et les étapes des CRM : W16.
     expect(baties.map(([f]) => f).sort()).toEqual([
-      "audiences_mailchimp", "bases_airtable", "depots_github", "documents_coda", "formulaires_typeform", "groupes_mailerlite", "lignes_airtable", "lignes_coda", "listes_brevo", "listes_clickup",
+      "affaires_dynamics", "affaires_hubspot", "affaires_salesforce", "audiences_mailchimp", "bases_airtable", "contacts_hubspot", "depots_github", "documents_coda", "etapes_hubspot", "fiches_capsule", "fiches_salesforce", "formulaires_typeform", "groupes_mailerlite", "lignes_airtable", "lignes_coda", "listes_brevo", "listes_clickup",
       "listes_trello", "litiges", "organisations_zoho", "pages_coda", "pages_confluence", "plans_planner", "projets_asana", "projets_jira", "proprietaires_github", "tableaux_monday", "tables_coda", "uuids",
     ]);
     for (const [f, { re }] of baties) {

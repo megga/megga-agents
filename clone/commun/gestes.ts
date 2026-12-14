@@ -44,7 +44,7 @@ import { applicationCle, champsExclusDe } from "./applications";
 import { champsControles, champsFermes, cheminControle, cheminFermeListe, DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ECRITURES_CONTROLEES, luControlePermis, ROLE_PANDADOC, valeurFermee } from "./ecritures";
 import { definition } from "./specialistes";
 import { CLES_FACULTATIVES, CLES_REQUISES, FORMES_IDENTIFIANTS, formeDeLien, PROPRIETE_SEARCH_CONSOLE, TABLE_AIRTABLE } from "./identifiants";
-import { APPLICATIONS, ApplicationsInvalides, lieu, parApplication, parCle, type FichierApplication } from "./tables-applications";
+import { APPLICATIONS, ApplicationsInvalides, lieu, parApplication, parCle, type DeclarationFicheLue, type FichierApplication } from "./tables-applications";
 
 export const VERSION_GESTES = 1;
 /** Le préfixe d'une étape qui vise un geste : « geste_<famille>__<geste> ». */
@@ -1576,6 +1576,51 @@ export function commentairesValides(gestes: ReadonlyMap<string, Geste>, controle
   }
 }
 commentairesValides(GESTES, COMMENTAIRES_CONTROLES);
+
+/**
+ * Les fiches lues (W16, choix de Julien du 14.12.2026), écrites dans le fichier de leur application (« fiches_lues ») : par
+ * application, puis par geste de recherche, la lecture dont la réponse coupée donne l'identifiant d'une fiche, relu par le
+ * calcul « fiche_lue » du moteur (src/titulaire/workflows.ts, ficheDeLaReponse). Close et folk s'y brancheront par leur seul
+ * fichier.
+ */
+export const FICHES_LUES: Readonly<Record<string, Readonly<Record<string, DeclarationFicheLue>>>> = parApplication(APPLICATIONS, "fiches_lues", (o) => o);
+/** Le champ d'un geste qui reçoit l'identifiant d'une fiche lue : il ne vient que du calcul « fiche_lue » (correspondre). */
+export const CHAMP_FICHE = "fiche";
+/** Les formes d'identifiants que nomme une fiche lue : une valeur à l'une d'elles n'arrive au pont que par « fiche ». */
+export const FORMES_FICHES: ReadonlySet<string> = new Set(Object.values(FICHES_LUES).flatMap((o) => Object.values(o).map((d) => d.forme)));
+/** La fiche lue de cette recherche chez cette application, ou rien. */
+export const ficheLue = (application: string, geste: string): DeclarationFicheLue | undefined =>
+  Object.hasOwn(FICHES_LUES, application) && Object.hasOwn(FICHES_LUES[application], geste) ? FICHES_LUES[application][geste] : undefined;
+/** Les gestes de recherche qui ont une fiche lue chez au moins une application. */
+export const GESTES_FICHES: ReadonlySet<string> = new Set(Object.values(FICHES_LUES).flatMap((o) => Object.keys(o)));
+
+/**
+ * Chaque fiche lue vise un geste « lire » de la table, chez la même application, au même outil et à la même coupe ; la coupe
+ * garde la liste à la racine, l'identifiant et les adresses de chaque fiche, et chaque chemin d'une preuve de réponse entière ;
+ * la forme est une forme fermée des fichiers. Un geste qui reçoit une fiche la reçoit par « fiche » seulement, à une forme de
+ * fiche lue, et une forme de fiche lue n'est posée par aucun autre champ : sinon le clone ne démarre pas.
+ */
+export function fichesLuesValides(gestes: ReadonlyMap<string, Geste>, fiches: typeof FICHES_LUES): void {
+  for (const [application, o] of Object.entries(fiches))
+    for (const [n, d] of Object.entries(o)) {
+      const g = gestes.get(n);
+      const c = g && g.genre === "lire" && Object.hasOwn(g.applications, application) ? g.applications[application] : undefined;
+      const coupe = c ? coupeDeLaCorrespondance(c) : undefined;
+      const garde = (ch: string) => !!coupe?.chemins.includes(ch);
+      const preuves = [d.entiere.total, d.entiere.fini, d.entiere.encore].filter((x): x is string => x !== undefined);
+      const page = d.entiere.page === undefined || Object.values(c?.constantes ?? {}).includes(d.entiere.page);
+      if (!c || c.outil !== d.outil || c.coupe !== d.coupe || coupe?.application !== application || !garde(`${d.liste}[].${d.identifiant}`) || !garde(`${d.liste}[].${d.adresses}`) ||
+        !preuves.every(garde) || !page || !Object.hasOwn(FORMES_FERMEES, d.forme))
+        throw new GestesInvalides(`fiche lue « ${application}.${n} » : invalide`);
+    }
+  for (const [n, g] of gestes)
+    for (const [application, c] of Object.entries(g.applications))
+      for (const [de, vers] of Object.entries(c.champs)) {
+        const f = formeDe(c, vers);
+        if ((f !== undefined && FORMES_FICHES.has(f)) !== (de === CHAMP_FICHE)) throw new GestesInvalides(`${n}.${application} : « ${de} » et la forme d'une fiche lue`);
+      }
+}
+fichesLuesValides(GESTES, FICHES_LUES);
 
 /** Le geste d'une étape « geste_<famille>__<geste> », ou null. */
 export function gesteDe(toolId: unknown): { nom: string; geste: Geste } | null {

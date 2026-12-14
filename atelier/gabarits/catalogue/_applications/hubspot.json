@@ -1,23 +1,51 @@
 {
   "version": 1,
   "application": "hubspot",
-  "ecritures_controlees": {
-    "HUBSPOT_CREATE_TASK": {
-      "hs_task_subject": "ligne",
-      "hs_task_body": "texte"
+  "identifiants": {
+    "contacts_hubspot": { "genre": "signes", "alphabet": ["chiffres"], "longueur": [1, 20] },
+    "affaires_hubspot": { "genre": "signes", "alphabet": ["chiffres"], "longueur": [1, 20] },
+    "etapes_hubspot": { "genre": "signes", "alphabet": ["minuscules", "chiffres"], "signes": ["_"], "longueur": [1, 64] }
+  },
+  "textes_libres": ["dealname"],
+  "coupes": {
+    "hubspot_contacts": {
+      "outil": "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA",
+      "chemins": ["total", "results[].id", "results[].properties.email", "results[].properties.firstname", "results[].properties.lastname", "results[].properties.jobtitle", "results[].properties.company", "results[].properties.createdate", "results[].properties.lastmodifieddate"],
+      "plafond": 5,
+      "exiges": ["results"]
     },
-    "HUBSPOT_CREATE_CONTACT": {
-      "firstname": "ligne",
-      "lastname": "ligne"
+    "hubspot_taches": {
+      "outil": "HUBSPOT_SEARCH_CRM_OBJECTS_BY_CRITERIA",
+      "chemins": ["total", "results[].properties.hs_task_subject", "results[].properties.hs_task_status", "results[].properties.hs_task_priority", "results[].properties.hs_timestamp"],
+      "plafond": 20,
+      "exiges": ["results"]
     }
   },
-  "lus_controles": {
-    "HUBSPOT_CREATE_CONTACT": ["firstname", "lastname"]
+  "fiches_lues": {
+    "crm__chercher_contact": {
+      "outil": "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA",
+      "coupe": "hubspot_contacts",
+      "liste": "results",
+      "identifiant": "id",
+      "adresses": "properties.email",
+      "forme": "contacts_hubspot",
+      "entiere": { "total": "total" }
+    }
   },
+  "ecritures_controlees": {
+    "HUBSPOT_CREATE_TASK": { "hs_task_subject": "ligne", "hs_task_body": "texte" },
+    "HUBSPOT_CREATE_CONTACT": { "firstname": "ligne", "lastname": "ligne" },
+    "HUBSPOT_CREATE_NOTE": { "hs_note_body": "texte" },
+    "HUBSPOT_CREATE_DEAL": { "dealname": "ligne" }
+  },
+  "lus_controles": { "HUBSPOT_CREATE_CONTACT": ["firstname", "lastname"], "HUBSPOT_CREATE_DEAL": ["dealname"] },
+  "requis": { "HUBSPOT_CREATE_NOTE": ["hs_note_body"], "HUBSPOT_CREATE_DEAL": ["dealname"] },
   "sens": {
     "hs_task_subject": "The task subject.",
     "hs_task_body": "The task body.",
     "firstname": "The first name.",
-    "lastname": "The last name."
+    "lastname": "The last name.",
+    "hs_note_body": "The note.",
+    "dealname": "The deal name."
   }
 }

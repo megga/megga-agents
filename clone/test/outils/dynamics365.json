@@ -76,6 +76,105 @@
         "readOnlyHint",
         "openWorldHint"
       ]
+    },
+    {
+      "slug": "DYNAMICS365_CREATE_ANNOTATION",
+      "name": "Create annotation",
+      "description": "Create a text or attachment note, optionally linked to a supported record.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string"
+          },
+          "note_text": {
+            "type": "string"
+          },
+          "parent_id": {
+            "type": "string"
+          },
+          "parent_type": {
+            "type": "string",
+            "enum": [
+              "account",
+              "contact",
+              "incident",
+              "lead",
+              "opportunity",
+              "product",
+              "invoice",
+              "salesorder",
+              "campaign",
+              "email",
+              "task",
+              "appointment",
+              "phonecall",
+              "knowledgearticle",
+              "workflow"
+            ]
+          }
+        },
+        "required": [
+          "subject"
+        ]
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "createHint"
+      ]
+    },
+    {
+      "slug": "DYNAMICS365_DYNAMICSCRM_CREATE_OPPORTUNITY",
+      "name": "Create opportunity",
+      "description": "Creates a new opportunity entity record in Dynamics CRM using the Web API.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "estimatedvalue": {
+            "type": "number"
+          },
+          "estimatedclosedate": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "tags": [
+        "openWorldHint",
+        "createHint"
+      ]
+    },
+    {
+      "slug": "DYNAMICS365_QUERY_TASKS",
+      "name": "Query tasks",
+      "description": "Return one bounded page of tasks; pass next_link back to fetch the next page.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "top": {
+            "type": "integer"
+          },
+          "filter": {
+            "type": "string"
+          },
+          "select": {
+            "type": "string"
+          },
+          "orderby": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "readOnlyHint",
+        "openWorldHint"
+      ]
     }
   ]
 }

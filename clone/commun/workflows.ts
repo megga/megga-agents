@@ -68,7 +68,7 @@ import signature_contrats from "../../atelier/gabarits/catalogue/_workflows/_par
 import site_web from "../../atelier/gabarits/catalogue/_workflows/_partages/site_web.json";
 import tableurs_bases from "../../atelier/gabarits/catalogue/_workflows/_partages/tableurs_bases.json";
 import { champsControles } from "./ecritures";
-import { CHAMP_APPLICATION, gesteDe, estGeste, GESTES_DU_TITULAIRE, PREFIXE_GESTE, TEXTE_LIBRE } from "./gestes";
+import { CHAMP_APPLICATION, CHAMP_FICHE, gesteDe, estGeste, GESTES_DU_TITULAIRE, GESTES_FICHES, PREFIXE_GESTE, TEXTE_LIBRE } from "./gestes";
 import { definition, specialiste } from "./specialistes";
 
 /**
@@ -151,12 +151,19 @@ export const OPERATIONS = {
   instant: ["date", "heure"],
   instant_plus_minutes: ["instant", "minutes"],
   chevauchement: ["debut", "fin", "agenda"],
+  fiche_lue: ["reponse", "courriel"],
 } as const satisfies Record<string, readonly string[]>;
 export type Operation = keyof typeof OPERATIONS;
 /** Les arguments qui sont des montants : une source qui rend « { centimes, devise } », ou la paire de leurs sources. */
 export const ARGS_MONTANT: Partial<Record<Operation, readonly string[]>> = { montant_addition: ["a", "b"], montant_soustraction: ["a", "b"], montant_fois: ["montant"] };
 /** L'argument du chevauchement qui lit l'agenda : il ne peut qu'arrêter le workflow, la valeur du calcul n'en garde rien. */
 export const ARG_AGENDA = "agenda";
+/**
+ * La fiche lue (W16) : l'argument qui relit la réponse coupée d'une recherche (« reponse ») ne souille pas l'identifiant que le
+ * calcul en tire : il n'en garde qu'un identifiant à sa forme fermée, choisi par l'adresse exacte que le titulaire a tapée
+ * (« courriel », de l'entrée seulement).
+ */
+export const ARG_REPONSE_FICHE = "reponse";
 
 export type Valeur = string | number | boolean | null;
 /**
@@ -522,6 +529,12 @@ export function verifier(g: unknown): Graphe {
         if (!deLEntree && !constante) refus(`${id} : « ${CLE_PIECES} » ne vient que de l'entrée ou du graphe`);
         continue;
       }
+      // L'identifiant d'une fiche (W16) : seulement le résultat d'un calcul « fiche_lue » d'avant, repris tel quel ; jamais
+      // l'entrée, un contenu lu, un modèle ni une constante.
+      if (cle === CHAMP_FICHE) {
+        const de = clesExactes(src, ["step", "path"]) && typeof src.step === "string" && avant(src.step) ? parId.get(src.step) : undefined;
+        if (!de || de.type !== "calcul" || de.op !== "fiche_lue" || src.path !== "valeur") refus(`${id} : « ${CHAMP_FICHE} » ne vient que d'une fiche lue`);
+      }
       // L'application d'un geste (P1, point 7 de la note du 13.12.2026, troisième relecture) : une constante du graphe, un nom
       // seulement. Jamais l'entrée ni un élément de boucle, une étape d'avant ni un gabarit, même sans référence. Le choix de
       // l'entrée passe par lancer (choixAuLancement), qui contrôle que le titulaire l'a tapé ; une correspondance qui la
@@ -614,7 +627,7 @@ export function verifier(g: unknown): Graphe {
       } else if (clesExactes(o, ["step", "path"])) {
         if (!avant(o.step)) refus(`${id} : étape « ${String(o.step)} » inconnue`);
         if (!cheminSur(o.path) || versLeTitulaire(o.step, o.path)) refus(`${id} : chemin invalide`);
-        if (souillees.has(o.step as string) && nom !== ARG_AGENDA) souille = true;
+        if (souillees.has(o.step as string) && nom !== ARG_AGENDA && !(op === "fiche_lue" && nom === ARG_REPONSE_FICHE)) souille = true;
       } else if (clesExactes(o, ["element", "path"])) {
         if (o.element !== true || !champElement(o.path)) refus(`${id} : élément « ${String(o.path)} » hors d'une boucle ou inconnu`);
         if (souillees.has(ELEMENT)) souille = true;
@@ -632,6 +645,18 @@ export function verifier(g: unknown): Graphe {
       const a = (e.args as Record<string, Record<string, unknown>>)[ARG_AGENDA];
       const lu = typeof a.step === "string" ? parId.get(a.step) : undefined;
       if (!lu || lu.type !== "tool" || lu.toolId !== "clone_voir_agenda" || a.path !== "contenu") refus(`${id} : l'agenda du chevauchement n'est pas une lecture de l'agenda`);
+    }
+    // La fiche lue (W16) : la réponse d'une recherche qui a une fiche lue, relue entière (« contenu ») ; l'adresse, un champ
+    // « format: email » de l'entrée, jamais une constante, un contenu lu ni l'élément d'une boucle.
+    if (op === "fiche_lue") {
+      const r = (e.args as Record<string, Record<string, unknown>>)[ARG_REPONSE_FICHE];
+      const lu = typeof r.step === "string" ? parId.get(r.step) : undefined;
+      const recherche = lu?.type === "tool" ? gesteDe(lu.toolId) : null;
+      if (!recherche || !GESTES_FICHES.has(recherche.nom) || r.path !== "contenu") refus(`${id} : la fiche lue ne relit pas une recherche de fiches`);
+      const c = (e.args as Record<string, Record<string, unknown>>).courriel;
+      const p = clesExactes(c, ["initData", "path"]) && typeof c.path === "string" && Object.hasOwn(props, c.path) ? props[c.path] : undefined;
+      if (p?.format !== "email")
+        refus(`${id} : l'adresse de la fiche lue ne vient pas de l'entrée`);
     }
     return souille;
   };

@@ -58,6 +58,9 @@ const VALEURS = [
   // W15, à la fin : une ligne d'Airtable, une table et une ligne de Coda.
   "recAbCdEfGh123456", "recAbCdEfGh12345", "recAbCdEfGh1234567", "RECAbCdEfGh123456", "recAbCdEfGh12345_",
   "grid-Clients1", "table-a", "grid-", "Grid-Clients1", "grid-Cli_ents-1", "i-Ab12Cd", "i-", "I-Ab12Cd", "i-Ab_12-Cd",
+  // W16, à la fin : une fiche et une affaire de Salesforce, une étape de HubSpot, une fiche de HubSpot et de Capsule.
+  "0035g00000AbCdE", "0065g00000AbCdE", "0035g00000AbCdEAAZ", "0035g00000Ab", "0035g00000A", "003", "0045g00000AbCdE", "0035g00000AbC-E",
+  "appointmentscheduled", "closedwon", "qualified_to_buy", "Closed Won", "closed-won", "12345678901", "123456789012345", "1234567890123456",
 ];
 
 /** Les sondes, toujours dans le même ordre : chaque signe répété, chaque début devant chaque corps, chaque valeur abîmée. */

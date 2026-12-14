@@ -1,6 +1,6 @@
 {
   "application": "hubspot",
-  "version": "20261116_01",
+  "version": "20261211_00",
   "outils": [
     {
       "slug": "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA",
@@ -14,6 +14,9 @@
           },
           "limit": {
             "type": "integer"
+          },
+          "properties": {
+            "type": "array"
           }
         }
       },
@@ -129,6 +132,167 @@
       },
       "tags": [
         "createHint"
+      ]
+    },
+    {
+      "slug": "HUBSPOT_CREATE_NOTE",
+      "name": "Create note",
+      "description": "Creates a new HubSpot CRM note.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "associations": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object"
+                },
+                {
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "hs_note_body": {
+            "type": "string"
+          },
+          "hs_timestamp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          }
+        },
+        "required": [
+          "hs_timestamp"
+        ]
+      },
+      "tags": [
+        "Basic",
+        "openWorldHint",
+        "createHint"
+      ]
+    },
+    {
+      "slug": "HUBSPOT_CREATE_DEAL",
+      "name": "Create deal",
+      "description": "Creates a new HubSpot deal.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "dealname": {
+            "type": "string"
+          },
+          "dealstage": {
+            "type": "string"
+          },
+          "pipeline": {
+            "type": "string"
+          },
+          "closedate": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "Basic",
+        "openWorldHint",
+        "createHint"
+      ]
+    },
+    {
+      "slug": "HUBSPOT_SEARCH_CRM_OBJECTS_BY_CRITERIA",
+      "name": "Search CRM objects",
+      "description": "Searches HubSpot CRM objects by object type using a text query or filter groups, with sorting and pagination.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "objectType": {
+            "type": "string"
+          },
+          "filterGroups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "filters": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "string"
+                      },
+                      "values": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "operator": {
+                        "type": "string",
+                        "enum": [
+                          "EQ",
+                          "NEQ",
+                          "LT",
+                          "LTE",
+                          "GT",
+                          "GTE",
+                          "BETWEEN",
+                          "IN",
+                          "NOT_IN",
+                          "HAS_PROPERTY",
+                          "NOT_HAS_PROPERTY",
+                          "CONTAINS_TOKEN",
+                          "NOT_CONTAINS_TOKEN"
+                        ]
+                      },
+                      "highValue": {
+                        "type": "string"
+                      },
+                      "propertyName": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "propertyName",
+                      "operator"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "filters"
+              ]
+            }
+          },
+          "properties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "objectType"
+        ]
+      },
+      "tags": [
+        "Search",
+        "openWorldHint",
+        "readOnlyHint",
+        "idempotentHint"
       ]
     }
   ]

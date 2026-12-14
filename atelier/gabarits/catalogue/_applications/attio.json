@@ -13,13 +13,15 @@
       "chemins": ["data[].values.name[].value", "data[].values.stage[].status.title", "data[].values.value[].currency_value", "data[].values.value[].currency_code", "data[].created_at"],
       "plafond": 20,
       "exiges": ["data"]
+    },
+    "attio_taches": {
+      "outil": "ATTIO_GET_V2_TASKS",
+      "chemins": ["data[].content_plaintext", "data[].deadline_at", "data[].is_completed", "data[].created_at"],
+      "plafond": 20,
+      "exiges": ["data"]
     }
   },
-  "ecritures_controlees": {
-    "ATTIO_CREATE_TASK": { "content": "ligne" }
-  },
+  "ecritures_controlees": { "ATTIO_CREATE_TASK": { "content": "ligne" } },
   "requis": { "ATTIO_CREATE_TASK": ["content"] },
-  "sens": {
-    "content": "The task subject."
-  }
+  "sens": { "content": "The task subject." }
 }

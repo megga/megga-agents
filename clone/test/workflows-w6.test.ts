@@ -18,6 +18,9 @@ import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 import { marqueDesLisants, verifierChacun } from "./invariants";
 
+/** W16 : la recherche HubSpot garde cinq fiches et ses champs nommés (coupe « hubspot_contacts »). */
+const RECHERCHE_HUBSPOT = { limit: 5, properties: ["email", "firstname", "lastname", "jobtitle", "company", "createdate", "lastmodifieddate"] };
+
 type Json = Record<string, any>;
 
 const lignes = (titulaire: string, q: string, ...p: unknown[]) => dans(titulaire, async (m) => m.sql(q, ...p));
@@ -158,15 +161,17 @@ describe("la table de W6 : relue au chargement", () => {
     // Le titre sert à Linear (une tâche) et à Notion (une page). W8 ajoute les trois champs d'un brouillon Mailchimp ; W11, le
     // titre d'un article WordPress, le nom et le message d'un document à signer PandaDoc.
     expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({
-      title: ["linear", "notion", "wordpress", "microsoft_planner"], description: ["linear", "clickup", "jira", "capsule_crm", "dynamics365"], markdown: ["notion"], uncategorized_text: ["stripe"],
+      title: ["linear", "notion", "wordpress", "microsoft_planner", "salesforce"], description: ["linear", "clickup", "jira", "capsule_crm", "dynamics365"], markdown: ["notion"], uncategorized_text: ["stripe"],
       settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"], message: ["pandadoc"],
       // N2 : le nom d'une campagne Brevo ou MailerLite, et le texte d'aperçu de Brevo.
-      name: ["brevo", "mailerlite", "pandadoc", "trello", "asana", "clickup", "coda"], preview_text: ["brevo"],
+      name: ["brevo", "mailerlite", "pandadoc", "trello", "asana", "clickup", "coda", "dynamics365"], preview_text: ["brevo"],
       // A1 : le titre et la description d'une tâche Trello, Asana, Jira ou monday (test/workflows-a1.test.ts).
       desc: ["trello"], notes: ["asana"], summary: ["jira"], item_name: ["monday"],
       // A2 : la tâche de Capsule et de Dynamics 365 ; chez Capsule, le sujet est « description », le corps « detail »
       // (test/workflows-a2.test.ts).
       detail: ["capsule_crm"],
+      // W16 : le titre d'une note Salesforce, le nom d'une affaire HubSpot et Dynamics 365, le texte d'une note Dynamics 365.
+      dealname: ["hubspot"], note_text: ["dynamics365"],
     });
     for (const c of Object.keys(TEXTE_LIBRE_PAR_APPLICATION)) expect(TEXTE_LIBRE_OUTIL, c).not.toContain(c);
     // Un geste qui écrit un titre et un corps : chaque champ libre accepté pour son application, refusé pour toute autre. Une
@@ -175,9 +180,14 @@ describe("la table de W6 : relue au chargement", () => {
     const FERMEES: Record<string, string> = { wordpress: "create_blog_post", pandadoc: "send_document", brevo: "create_email_campaign", mailerlite: "create_campaign_draft", coda: "create_page",
       // A2 : la tâche des CRM portés.
       capsule_crm: "CAPSULE_CRM_CREATE_TASK", dynamics365: "DYNAMICS365_CREATE_TASK",
+      // W16 : la note Salesforce, l'affaire HubSpot.
+      salesforce: "SALESFORCE_CREATE_NOTE", hubspot: "HUBSPOT_CREATE_DEAL",
     };
+    // W16 : chez Dynamics 365, le nom va à l'affaire, le texte à la note.
+    const DYNAMICS: Record<string, string> = { name: "DYNAMICS365_DYNAMICSCRM_CREATE_OPPORTUNITY", note_text: "DYNAMICS365_CREATE_ANNOTATION" };
     // Le nom d'un document PandaDoc n'est un texte contrôlé que pour sa création.
-    const outilDe = (app: string, libre: string) => (app === "pandadoc" && libre.endsWith("name") ? "create_document_from_template" : (FERMEES[app] ?? "OUTIL_ESSAI"));
+    const outilDe = (app: string, libre: string) =>
+      app === "pandadoc" && libre.endsWith("name") ? "create_document_from_template" : app === "dynamics365" && Object.hasOwn(DYNAMICS, libre) ? DYNAMICS[libre] : (FERMEES[app] ?? "OUTIL_ESSAI");
     const geste = (app: string, libre: string) => () =>
       lireGeste("documents_notes__essai", {
         genre: "engager",
@@ -779,7 +789,7 @@ describe("la fiche avant un rendez-vous", () => {
     await recu(titulaire, "Autre <autre@ailleurs.example>", "Sujet témoin", "Message témoin.");
     const r = await lancer(titulaire, FICHE, entree);
     expect(r).toMatchObject({ etat: "en_pause" });
-    expect(await executions()).toEqual([{ outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", args: { query: "julie@exemple.fr" } }]);
+    expect(await executions()).toEqual([{ outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", args: { query: "julie@exemple.fr", ...RECHERCHE_HUBSPOT } }]);
     const [redaction] = await redactions();
     expect(redaction).toMatch(/<contact>.+<\/contact>/);
     // Le rendez-vous lu dans l'agenda et le mail de Julie arrivent à la rédaction, dans leurs balises ; le mail d'un autre non.

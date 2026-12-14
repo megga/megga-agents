@@ -65,7 +65,7 @@
 // ne viennent que de l'entrée du titulaire ou d'une constante du graphe.
 
 import {
-  CHAMP_APPLICATION, clesRefuseesDe, dateDeMegga, colonneValide, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORME_COMPTE_GITHUB, FORME_DEPOT_GITHUB, FORMES_FERMEES, formeDe,
+  CHAMP_APPLICATION, CHAMP_FICHE, clesRefuseesDe, ficheLue, FORMES_FICHES, dateDeMegga, colonneValide, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORME_COMPTE_GITHUB, FORME_DEPOT_GITHUB, FORMES_FERMEES, formeDe,
   estGeste, familleDuGeste, garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PREFIXE_GESTE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, usageCellules, uuidAvecTirets, valeurCelluleValide, valeurRechercheValide, formuleCellule,
 } from "../../commun/gestes";
 import { formeDeLien, formeUuid } from "../../commun/identifiants";
@@ -75,8 +75,9 @@ import { contientSecret } from "../../commun/secrets";
 import { jsonCanonique } from "../../commun/empreinte";
 import { empreinteGeste } from "../../commun/empreintes-gestes";
 import type { CoupeReponse } from "../../commun/coupes";
+import type { DeclarationFicheLue } from "../../commun/tables-applications";
 import {
-  adressesControlees, ARG_AGENDA, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, choixAuLancement, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
+  adressesControlees, ARG_AGENDA, ARG_REPONSE_FICHE, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, choixAuLancement, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
   type Entree, type EtapeOutil, formatExtrait, type Graphe, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
   lusDe, publieAuNomDuTitulaire, reserveAuTitulaire, TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
@@ -1008,7 +1009,7 @@ async function avancer(m: Magasin, id: string, g: Graphe, etat: Etat): Promise<I
       // graphe qui ne passerait pas par verifier ne fait rien partir.
       const apresCorrespondance = i > 0 && g.graph[i - 1].type === "mapping";
       if (e.type === "mapping") etat.resultats[e.id] = await correspondre(m, g, e, etat, undefined, lusDe(g.graph[i + 1]));
-      else if (e.type === "calcul") etat.resultats[e.id] = calculer(m, e, etat);
+      else if (e.type === "calcul") etat.resultats[e.id] = calculer(m, g, e, etat);
       else if (e.type === "foreach") {
         if (await boucle(m, id, g, e, etat)) return pause(m, id, i, etat);
       } else if (e.type === "conditional") {
@@ -1099,7 +1100,7 @@ async function boucle(m: Magasin, id: string, g: Graphe, e: Boucle, etat: Etat):
     for (const [j, s] of e.steps.entries()) {
       let r: Resultat | null;
       if (s.type === "mapping") r = await correspondre(m, g, s, etat, el, lusDe(e.steps[j + 1]));
-      else if (s.type === "calcul") r = calculer(m, s, etat, el);
+      else if (s.type === "calcul") r = calculer(m, g, s, etat, el);
       else {
         if (s.type === "tool" && (j === 0 || e.steps[j - 1].type !== "mapping")) throw new Echec("outil sans correspondance", "sans_correspondance");
         r = await simple(m, id, s, precedent, etat);
@@ -1189,7 +1190,7 @@ export function instantLocal(date: string, heure: string, fuseau: string): numbe
  * souillée si l'un des arguments l'est ; l'agenda d'un chevauchement ne compte pas : il ne fait qu'arrêter le workflow quand
  * le créneau est pris (jamais une date choisie par un contenu lu).
  */
-function calculer(m: Magasin, e: EtapeCalcul, etat: Etat, el?: Element): Resultat {
+function calculer(m: Magasin, g: Graphe, e: EtapeCalcul, etat: Etat, el?: Element): Resultat {
   let t = false;
   let boite = false;
   const refus = (motif: MotifWorkflow = "calcul"): never => {
@@ -1212,7 +1213,7 @@ function calculer(m: Magasin, e: EtapeCalcul, etat: Etat, el?: Element): Resulta
       x = chemin(valeur(r), o.path);
     }
     if (x === undefined) throw new Echec(`chemin absent : ${nom}`, "chemin_absent");
-    if (r?.t && nom !== ARG_AGENDA) {
+    if (r?.t && nom !== ARG_AGENDA && !(e.op === "fiche_lue" && nom === ARG_REPONSE_FICHE)) {
       t = true;
       if (r.boite) boite = true;
     }
@@ -1298,10 +1299,91 @@ function calculer(m: Magasin, e: EtapeCalcul, etat: Etat, el?: Element): Resulta
       resultat = false;
       break;
     }
+    case "fiche_lue": {
+      // La fiche lue (W16) : seulement pour un workflow que le titulaire a lancé, l'adresse prise de son entrée, la réponse de
+      // la recherche relue dans l'état (jamais celle d'une autre application : celle que le pont retient pour son geste).
+      if (!etat.parLeTitulaire) refus("reponse_refusee");
+      const r = args[ARG_REPONSE_FICHE] as Operande;
+      const recherche = "step" in r ? toutesLesEtapes(g).find((x) => x.id === r.step) : undefined;
+      const x = recherche?.type === "tool" ? gesteDe(recherche.toolId) : null;
+      if (!x) return refus("reponse_refusee");
+      const application = applicationDuGeste(m, x, etat);
+      const d = application === undefined ? undefined : ficheLue(application, x.nom);
+      if (!d) return refus("reponse_refusee");
+      resultat = ficheDeLaReponse(lire(r, ARG_REPONSE_FICHE), lire(args.courriel as Operande, "courriel"), d);
+      break;
+    }
     default:
       refus();
   }
   return { v: vide({ valeur: resultat }), ...(t ? { t: true as const } : {}), ...(boite ? { boite: true as const } : {}) };
+}
+
+/** Le type qu'un schéma d'outil donne au bout d'un chemin (« party.id », « items.0.id ») ; undefined s'il ne le dit pas. */
+function typeAuChemin(schema: unknown, chemin: string): unknown {
+  let x: unknown = schema;
+  for (const seg of chemin.split(".")) {
+    const o = x && typeof x === "object" ? (x as Record<string, unknown>) : undefined;
+    if (!o) return undefined;
+    const props = o.properties as Record<string, unknown> | undefined;
+    x = /^\d+$/.test(seg) ? o.items : props && Object.hasOwn(props, seg) ? props[seg] : undefined;
+  }
+  return x && typeof x === "object" ? (x as Record<string, unknown>).type : undefined;
+}
+
+/**
+ * L'application que le pont retient pour un geste (pont, dans le même ordre) : celle de sa famille au lancement, sinon celle
+ * du workflow, sinon la seule branchée ; undefined si aucune ne l'est.
+ */
+function applicationDuGeste(m: Magasin, { nom, geste }: { nom: string; geste: Geste }, etat: Etat): string | undefined {
+  const famille = familleDuGeste(nom);
+  const choisie = (etat.applications && Object.hasOwn(etat.applications, famille) ? etat.applications[famille] : undefined) ?? etat.application;
+  const candidates = candidatesDe(m, geste, etat.droits);
+  const retenue = choisie !== undefined ? candidates.find((c) => c.application === choisie) : candidates.length === 1 ? candidates[0] : undefined;
+  return retenue?.application;
+}
+
+/**
+ * L'identifiant de la seule fiche d'une réponse de recherche dont une adresse est celle que le titulaire a tapée (W16,
+ * FICHES_LUES) : l'adresse entière, sans tenir compte des majuscules (comme les filtres, W8), jamais un morceau (« jojo@ » n'est
+ * pas « jo@ »). Fermée : une réponse coupée par le relais ou qui dit avoir d'autres pages (`entiere`), une réponse qui ne se
+ * relit pas en JSON compact identique (des clés en double ne choisissent jamais la fiche), sans liste, aucune fiche ou
+ * plusieurs, un identifiant hors de sa forme fermée : le workflow échoue avant toute écriture.
+ */
+export function ficheDeLaReponse(contenu: unknown, courriel: unknown, d: DeclarationFicheLue): string {
+  const refus = (): never => {
+    throw new Echec("fiche introuvable ou incertaine", "reponse_refusee");
+  };
+  if (typeof contenu !== "string" || typeof courriel !== "string" || !courriel || contenu.endsWith(COUPE)) return refus();
+  const texte = texteDuResultat(contenu);
+  let x: unknown;
+  try {
+    x = texte === null ? undefined : JSON.parse(texte);
+  } catch {
+    x = undefined;
+  }
+  if (!x || typeof x !== "object" || Array.isArray(x) || JSON.stringify(x) !== texte) return refus();
+  const lue = (o: unknown, ch: string): unknown =>
+    ch.split(".").reduce<unknown>((y, k) => (y && typeof y === "object" && !Array.isArray(y) && Object.hasOwn(y, k) ? (y as Record<string, unknown>)[k] : undefined), o);
+  const fiches = lue(x, d.liste);
+  if (!Array.isArray(fiches)) return refus();
+  const { total, fini, encore, page } = d.entiere;
+  if ((total !== undefined && lue(x, total) !== fiches.length) || (fini !== undefined && lue(x, fini) !== true) || (encore !== undefined && lue(x, encore) !== false) || (page !== undefined && fiches.length >= page))
+    return refus();
+  const pareil = (a: string) => a.normalize("NFKC").toLowerCase();
+  const cherchee = pareil(courriel);
+  // Les adresses d'une fiche : à leur chemin, qui traverse au plus une liste (« emailAddresses[].address »).
+  const adresses = (f: unknown): unknown[] => {
+    const [avant, apres] = d.adresses.split("[]");
+    if (apres === undefined) return [lue(f, avant)];
+    const l = lue(f, avant);
+    return Array.isArray(l) ? l.map((y) => (apres ? lue(y, apres.slice(1)) : y)) : [];
+  };
+  const trouvees = fiches.filter((f) => adresses(f).some((a) => typeof a === "string" && pareil(a) === cherchee));
+  if (trouvees.length !== 1) return refus();
+  const id = lue(trouvees[0], d.identifiant);
+  const v = typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? String(id) : id;
+  return typeof v === "string" && FORMES_FERMEES[d.forme].test(v) ? v : refus();
 }
 
 /**
@@ -1427,6 +1509,17 @@ async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat
   for (const [cle, s] of Object.entries(correspondance(e))) {
     if (cle === CLE_PIECES) {
       v[cle] = piecesDe(s, etat);
+      continue;
+    }
+    // L'identifiant d'une fiche (W16) : seulement le résultat d'un calcul « fiche_lue » d'avant, non souillé, repris tel quel ;
+    // il compte comme écrit exactement, pour sa forme fermée au pont. Jamais l'entrée, un contenu lu, un modèle ni une constante.
+    if (cle === CHAMP_FICHE) {
+      const de = "step" in s && s.path === "valeur" ? toutesLesEtapes(g).find((x) => x.id === s.step) : undefined;
+      const r = de?.type === "calcul" && de.op === "fiche_lue" && Object.hasOwn(etat.resultats, de.id) ? etat.resultats[de.id] : undefined;
+      const x = r && !r.t ? chemin(valeur(r), "valeur") : undefined;
+      if (typeof x !== "string") throw new Echec(`« ${CHAMP_FICHE} » hors d'une fiche lue`, "pont_entree");
+      v[cle] = x;
+      exacts.push(cle);
       continue;
     }
     const libre = TEXTE_LIBRE.includes(cle) || lus.includes(cle);
@@ -1739,6 +1832,11 @@ type Appel = {
    * jamais choisie par un modèle.
    */
   coupeReponse?: CoupeReponse;
+  /**
+   * Une recherche dont la réponse coupée donne une fiche lue (W16, FICHES_LUES) : son texte reçu doit être sûr (brutSur), sinon
+   * la lecture échoue ; la fiche se relit plus tard dans cette réponse, nettoyée (ficheDeLaReponse).
+   */
+  ficheLue?: true;
 };
 
 /** L'outil du clone d'une étape « clone_<nom> » : seules les clés de son schéma passent au sas ; dans la liste de l'agent. */
@@ -1848,7 +1946,13 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
     const f = formeDe(c, vers);
     if (f) {
       if (!precedent.exacts?.includes(de) || typeof v !== "string" || !FORMES_FERMEES[f].test(v)) throw new Echec("entrée du geste invalide", "pont_entree");
-      if (formeUuid(f)) v = uuidAvecTirets(v);
+      // Une forme de fiche lue (W16) : seulement par le champ « fiche », que seule une fiche lue remplit (correspondre).
+      if (FORMES_FICHES.has(f) !== (de === CHAMP_FICHE)) throw new Echec("entrée du geste invalide", "pont_entree");
+      // Un numéro de fiche (Capsule) que l'outil attend en entier, d'après son schéma : posé en nombre, sans rien arrondir.
+      if (FORMES_FICHES.has(f) && typeAuChemin(def.schema, vers) === "integer") {
+        if (!/^\d{1,15}$/.test(v)) throw new Echec("entrée du geste invalide", "pont_entree");
+        v = Number(v);
+      } else if (formeUuid(f)) v = uuidAvecTirets(v);
       if (formeDeLien(f)) liensDonnes.push(vers);
     }
     // Le commentaire rédigé d'un ticket (W9, COMMENTAIRES_CONTROLES) : ses invisibles retirés, contrôlé après la boucle.
@@ -1963,6 +2067,7 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
     ...(lien && morceaux ? { lienExige: { cle: lien.cle, morceaux } } : {}),
     // La coupe de la réponse (W10) : celle de la table, pour cette application et cet outil (contrôlée au chargement).
     ...(c.coupe ? { coupeReponse: c.coupe } : {}),
+    ...(c.coupe !== undefined && ficheLue(retenue.application, nomGeste)?.coupe === c.coupe ? { ficheLue: true as const } : {}),
     ...(c.identite ? { identites: Object.entries(c.identite).map(([ch, n]) => ({ chemin: ch, nom: n, serveur: retenue.serveur })) } : {}),
     poser,
   };
@@ -2016,9 +2121,12 @@ const brutSur = (brut: string | undefined): boolean => brut !== undefined && !RA
  * telle que le sas la rend.
  */
 function reecrireReponse(m: Magasin, appel: Appel, avant: number): ((contenu: string, brut: string | undefined) => string) | undefined {
-  const { filtres, micros, depassement, coupe, clesRefusees, lienExige } = appel;
-  if (!filtres && !micros && !clesRefusees && !lienExige) return undefined;
+  const { filtres, micros, depassement, coupe, clesRefusees, lienExige, ficheLue: fiche } = appel;
+  if (!filtres && !micros && !clesRefusees && !lienExige && !fiche) return undefined;
   return (c, brut) => {
+    // Une recherche d'une fiche lue (W16) : un texte reçu qui porte un signe que la NFKC ramène à « " » ou « \ » changerait,
+    // une fois nettoyé, la forme de la réponse relue ; la lecture échoue, aucun modèle ne la lit.
+    if (fiche && !brutSur(brut)) throw new Echec("réponse illisible", "reponse_refusee");
     if (clesRefusees || lienExige) refuserCles(c, clesRefusees ?? [], brut, lienExige);
     const filtree = filtres ? filtrerReponse(m, c, filtres, brut) : c;
     return micros ? convertirReponse(m, filtree, micros, brut, avant, depassement, coupe) : filtree;

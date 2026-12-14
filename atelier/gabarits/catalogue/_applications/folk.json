@@ -16,6 +16,13 @@
       ],
       "plafond": 20,
       "exiges": ["items"]
+    },
+    "folk_taches": {
+      "outil": "list_tasks",
+      "cle": true,
+      "chemins": ["count", "hasMore", "items[].title", "items[].dueAt", "items[].completedAt"],
+      "plafond": 20,
+      "exiges": ["items"]
     }
   },
   "champs_fermes": {

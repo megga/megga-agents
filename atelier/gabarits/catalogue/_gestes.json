@@ -32,7 +32,22 @@
       "genre": "lire",
       "entree": { "type": "object", "properties": { "courriel": { "type": "string" } }, "required": ["courriel"] },
       "applications": {
-        "hubspot": { "outil": "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "version": "20261116_01", "champs": { "courriel": "query" } },
+        "hubspot": {
+          "outil": "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA",
+          "version": "20261211_00",
+          "champs": { "courriel": "query" },
+          "constantes": {
+            "limit": 5,
+            "properties.0": "email",
+            "properties.1": "firstname",
+            "properties.2": "lastname",
+            "properties.3": "jobtitle",
+            "properties.4": "company",
+            "properties.5": "createdate",
+            "properties.6": "lastmodifieddate"
+          },
+          "coupe": "hubspot_contacts"
+        },
         "pipedrive": { "outil": "search_persons", "champs": { "courriel": "email" } },
         "close": { "outil": "search_contacts", "champs": { "courriel": "text" }, "constantes": { "limit": 5, "exactPhrase": true }, "coupe": "close_contacts" },
         "folk": { "outil": "search_people", "champs": { "courriel": "email" }, "constantes": { "limit": 5 }, "coupe": "folk_personnes" },
@@ -40,7 +55,7 @@
           "outil": "SALESFORCE_SEARCH_CONTACTS",
           "version": "20261211_00",
           "champs": { "courriel": "email" },
-          "constantes": { "limit": 5, "fields": "Name,FirstName,LastName,Email,Title,Department,Account.Name,CreatedDate,LastModifiedDate" },
+          "constantes": { "limit": 5, "fields": "Id,Name,FirstName,LastName,Email,Title,Department,Account.Name,CreatedDate,LastModifiedDate" },
           "coupe": "salesforce_contacts"
         },
         "zoho": {
@@ -70,7 +85,7 @@
       "applications": {
         "hubspot": {
           "outil": "HUBSPOT_CREATE_CONTACT",
-          "version": "20261116_01",
+          "version": "20261211_00",
           "champs": { "courriel": "email", "prenom": "firstname", "nom": "lastname" }
         },
         "pipedrive": { "outil": "create_person", "champs": { "courriel": "email", "prenom": "first_name", "nom": "last_name" } },
@@ -101,7 +116,7 @@
       "applications": {
         "hubspot": {
           "outil": "HUBSPOT_CREATE_TASK",
-          "version": "20261116_01",
+          "version": "20261211_00",
           "champs": { "sujet": "hs_task_subject", "corps": "hs_task_body", "echeance": "hs_timestamp" },
           "libres": ["hs_task_subject", "hs_task_body"],
           "constantes": { "hs_task_type": "EMAIL" }
@@ -257,7 +272,7 @@
       "applications": {
         "hubspot": {
           "outil": "HUBSPOT_LIST_DEALS",
-          "version": "20261116_01",
+          "version": "20261211_00",
           "champs": {},
           "constantes": { "limit": 20, "properties.0": "dealname", "properties.1": "amount", "properties.2": "dealstage", "properties.3": "closedate", "properties.4": "pipeline", "properties.5": "hs_lastmodifieddate" }
         },
@@ -290,6 +305,184 @@
           "champs": {},
           "constantes": { "top": 20, "filter": "statecode eq 0", "select": "name,estimatedvalue,estimatedclosedate,closeprobability,stepname,modifiedon", "orderby": "modifiedon desc" },
           "coupe": "dynamics_affaires"
+        }
+      }
+    },
+    "crm__noter_contact": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "fiche": { "type": "string" }, "corps": { "type": "string" }, "titre": { "type": "string" }, "quand": { "type": "string" } },
+        "required": ["fiche", "corps"]
+      },
+      "applications": {
+        "hubspot": {
+          "outil": "HUBSPOT_CREATE_NOTE",
+          "version": "20261211_00",
+          "champs": { "fiche": "associations.0.to.id", "corps": "hs_note_body", "quand": "hs_timestamp" },
+          "libres": ["hs_note_body"],
+          "constantes": { "associations.0.types.0.associationCategory": "HUBSPOT_DEFINED", "associations.0.types.0.associationTypeId": 202 },
+          "contacts_hubspot": ["associations.0.to.id"]
+        },
+        "salesforce": {
+          "outil": "SALESFORCE_CREATE_NOTE",
+          "version": "20261211_00",
+          "champs": { "fiche": "parent_id", "corps": "body", "titre": "title" },
+          "libres": ["body", "title"],
+          "fiches_salesforce": ["parent_id"]
+        },
+        "capsule_crm": {
+          "outil": "CAPSULE_CRM_CREATE_ENTRY",
+          "version": "20261113_00",
+          "champs": { "fiche": "party.id", "corps": "content" },
+          "libres": ["content"],
+          "constantes": { "type": "note" },
+          "fiches_capsule": ["party.id"]
+        }
+      }
+    },
+    "crm__noter_affaire": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "affaire": { "type": "string" }, "corps": { "type": "string" }, "titre": { "type": "string" }, "quand": { "type": "string" } },
+        "required": ["affaire", "corps"]
+      },
+      "applications": {
+        "hubspot": {
+          "outil": "HUBSPOT_CREATE_NOTE",
+          "version": "20261211_00",
+          "champs": { "affaire": "associations.0.to.id", "corps": "hs_note_body", "quand": "hs_timestamp" },
+          "libres": ["hs_note_body"],
+          "constantes": { "associations.0.types.0.associationCategory": "HUBSPOT_DEFINED", "associations.0.types.0.associationTypeId": 214 },
+          "affaires_hubspot": ["associations.0.to.id"]
+        },
+        "salesforce": {
+          "outil": "SALESFORCE_CREATE_NOTE",
+          "version": "20261211_00",
+          "champs": { "affaire": "parent_id", "corps": "body", "titre": "title" },
+          "libres": ["body", "title"],
+          "affaires_salesforce": ["parent_id"]
+        },
+        "capsule_crm": {
+          "outil": "CAPSULE_CRM_CREATE_ENTRY",
+          "version": "20261113_00",
+          "champs": { "affaire": "opportunity.id", "corps": "content" },
+          "libres": ["content"],
+          "constantes": { "type": "note" },
+          "entiers": ["opportunity.id"]
+        },
+        "dynamics365": {
+          "outil": "DYNAMICS365_CREATE_ANNOTATION",
+          "version": "20261210_00",
+          "champs": { "affaire": "parent_id", "corps": "note_text", "titre": "subject" },
+          "libres": ["note_text", "subject"],
+          "constantes": { "parent_type": "opportunity" },
+          "affaires_dynamics": ["parent_id"]
+        }
+      }
+    },
+    "crm__creer_affaire": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "titre": { "type": "string" }, "montant": { "type": "number" }, "etape": { "type": "string" }, "cloture": { "type": "string" } },
+        "required": ["titre"]
+      },
+      "lus": ["montant"],
+      "applications": {
+        "hubspot": {
+          "outil": "HUBSPOT_CREATE_DEAL",
+          "version": "20261211_00",
+          "champs": { "titre": "dealname", "montant": "amount", "etape": "dealstage", "cloture": "closedate" },
+          "libres": ["dealname"],
+          "constantes": { "pipeline": "default" },
+          "etapes_hubspot": ["dealstage"]
+        },
+        "dynamics365": {
+          "outil": "DYNAMICS365_DYNAMICSCRM_CREATE_OPPORTUNITY",
+          "version": "20261210_00",
+          "champs": { "titre": "name", "montant": "estimatedvalue", "cloture": "estimatedclosedate" },
+          "libres": ["name"]
+        }
+      }
+    },
+    "crm__taches_ouvertes": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "jusquau": { "type": "string" } } },
+      "applications": {
+        "hubspot": {
+          "outil": "HUBSPOT_SEARCH_CRM_OBJECTS_BY_CRITERIA",
+          "version": "20261211_00",
+          "champs": { "jusquau": "filterGroups.0.filters.1.value" },
+          "constantes": {
+            "objectType": "tasks",
+            "limit": 20,
+            "filterGroups.0.filters.0.propertyName": "hs_task_status",
+            "filterGroups.0.filters.0.operator": "NEQ",
+            "filterGroups.0.filters.0.value": "COMPLETED",
+            "filterGroups.0.filters.1.propertyName": "hs_timestamp",
+            "filterGroups.0.filters.1.operator": "LT",
+            "properties.0": "hs_task_subject",
+            "properties.1": "hs_task_status",
+            "properties.2": "hs_task_priority",
+            "properties.3": "hs_timestamp"
+          },
+          "coupe": "hubspot_taches"
+        },
+        "salesforce": {
+          "outil": "SALESFORCE_RUN_SOQL_QUERY",
+          "version": "20261211_00",
+          "champs": {},
+          "constantes": {
+            "query": "SELECT Subject, Status, Priority, ActivityDate, What.Name, Who.Name FROM Task USING SCOPE mine WHERE IsClosed = false AND ActivityDate <= TODAY ORDER BY ActivityDate LIMIT 20"
+          },
+          "coupe": "salesforce_taches"
+        },
+        "zoho": {
+          "outil": "ZOHO_SEARCH_TASKS",
+          "version": "20261214_00",
+          "champs": {},
+          "constantes": { "criteria": "(Status:not_equal:Completed)", "per_page": 20, "fields": "Subject,Status,Priority,Due_Date,What_Id,Who_Id" },
+          "coupe": "zoho_taches"
+        },
+        "dynamics365": {
+          "outil": "DYNAMICS365_QUERY_TASKS",
+          "version": "20261210_00",
+          "champs": {},
+          "constantes": {
+            "top": 20,
+            "filter": "statecode eq 0 and Microsoft.Dynamics.CRM.EqualUserId(PropertyName='ownerid')",
+            "select": "subject,scheduledend,prioritycode,statecode",
+            "orderby": "scheduledend asc"
+          },
+          "coupe": "dynamics_taches"
+        },
+        "capsule_crm": {
+          "outil": "CAPSULE_CRM_LIST_TASKS",
+          "version": "20261113_00",
+          "champs": {},
+          "constantes": { "status.0": "open", "perPage": 20 },
+          "coupe": "capsule_taches"
+        },
+        "attio": {
+          "outil": "ATTIO_GET_V2_TASKS",
+          "version": "20261211_00",
+          "champs": {},
+          "constantes": { "is_completed": false, "limit": 20, "sort": "created_at:desc" },
+          "coupe": "attio_taches"
+        },
+        "close": {
+          "outil": "list_tasks",
+          "champs": { "jusquau": "dueTo" },
+          "constantes": { "view": "inbox", "isComplete": "false", "limit": 20 },
+          "coupe": "close_taches"
+        },
+        "folk": {
+          "outil": "list_tasks",
+          "champs": { "jusquau": "dueBefore" },
+          "constantes": { "onlyMine": true, "status": "open", "limit": 20 },
+          "coupe": "folk_taches"
         }
       }
     },
