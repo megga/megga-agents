@@ -1617,6 +1617,9 @@ async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, p
   const graphe = etat.parLeTitulaire && !etat.entreeEffacee ? workflowDe(etat.workflow) : undefined;
   const github = graphe ? champsGithub(graphe) : new Set<string>();
   const exacts = graphe ? (etat.exacts ?? []).filter((k) => !github.has(k)).map((k) => etat.entree[k]).filter((v): v is string => typeof v === "string") : [];
+  // Une lecture de mails ou d'agenda part vers la vraie boîte si elle est branchée au moment de l'appel (faire.ts) : la marque
+  // se décide aussi d'après l'état d'avant, pour qu'un débranchement pendant l'appel ne la fasse pas tomber.
+  const boiteAvant = LECTURES_EXTERNES.has(nom) && (await boiteConnue(m));
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], apresLu, !!etat.luTiers,
     avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus, lectureSure, liensDonnes,
@@ -1646,10 +1649,11 @@ async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, p
   if (d === "lu" && tiers) return { v: vide({ issue: "lu", contenu: neutraliserMegga(r.contenu) }), t: true };
   if (d === "lu") {
     // Un contenu écrit par d'autres : plus rien ne part seul ; ce qu'il rend est souillé, et « MEGGA: » y est neutralisé. Lu
-    // dans une vraie boîte, il est marqué tout de suite : jamais écrit dans l'état, même si la boîte est retirée ensuite.
+    // dans une vraie boîte (branchée avant l'appel ou après), il est marqué tout de suite : jamais écrit dans l'état, même si la
+    // boîte est retirée pendant l'appel ou ensuite.
     const externe = LECTURES_EXTERNES.has(nom);
     if (externe) etat.lu = true;
-    const boite = externe && (await boiteConnue(m));
+    const boite = externe && (boiteAvant || (await boiteConnue(m)));
     return { v: vide({ issue: "lu", contenu: neutraliserMegga(r.contenu) }), ...(externe ? { t: true as const } : {}), ...(boite ? { boite: true as const } : {}) };
   }
   if (d === "agir" && nom === "envoyer_mail") {

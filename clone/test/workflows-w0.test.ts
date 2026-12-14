@@ -686,6 +686,24 @@ describe("la seconde relecture", () => {
     for (const e of ecrits) for (const res of Object.values(e.resultats as Record<string, Json>)) expect(res.t).toBeUndefined();
   });
 
+  it("la boîte retirée pendant la lecture elle-même : la lecture reste marquée et rien n'est écrit dans l'état", async () => {
+    const { jeton, titulaire } = await inscrire("wf-boite-pendant@exemple.fr");
+    await brancherBoite(jeton, "camille");
+    const lire = await capturer(titulaire);
+    // Le débranchement glissé dans l'appel à la boîte : les en-têtes tirés par l'outil (mains.ts, source « outil ») sont écrits
+    // pendant la lecture, après l'accès à Gmail et avant que l'interprète ne marque le résultat.
+    await lignes(titulaire, "CREATE TRIGGER retrait_pendant AFTER INSERT ON mails WHEN NEW.source = 'outil' BEGIN UPDATE comptes SET jetons_c = NULL; END");
+    const r = (await lancer(titulaire, { ...ENTREE, facture: "Projet" })) as Json;
+    expect(await lignes(titulaire, "SELECT jetons_c FROM comptes")).toEqual([{ jetons_c: null }]);
+    const ecrits = await lire();
+    expect(ecrits.some((e) => e.resultats.recherche)).toBe(true);
+    for (const e of ecrits) {
+      for (const res of Object.values(e.resultats as Record<string, Json>)) expect(res.t).toBeUndefined();
+      if (e.resultats.recherche) expect(e.resultats.recherche).toEqual({ v: null, efface: true });
+    }
+    expect(r.id).toBeTruthy();
+  });
+
   it("l'état chiffré d'une autre étape, ou d'un autre workflow, fait échouer la reprise", async () => {
     const { jeton, titulaire } = await preparer("wf-liaison@exemple.fr");
     const r = (await lancer(titulaire)) as Json;
