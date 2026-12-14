@@ -17,7 +17,7 @@ import { ouvrirBase, type Base } from "./donnees/base";
 export { cheminBase } from "./donnees/base";
 
 // La base de la console : les comptes de Better Auth, les agents de chaque compte et les tables de l'admin.
-// SQLite, intégré à Node, en local et dans les essais ; Postgres quand CONSOLE_BASE_URL est posée (src/lib/donnees).
+// SQLite, intégré à Node, partout (src/lib/donnees) : en production, le fichier que Litestream recopie (option B).
 
 const globale = globalThis as unknown as { baseConsole?: Base; baseConsolePrete?: Promise<Base> };
 

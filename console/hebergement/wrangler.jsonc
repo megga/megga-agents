@@ -72,8 +72,7 @@
     "SAUVEGARDES_CLE_PUBLIQUE": "NsdkshynuvZq+Se/dp/tdSDN4CF0DA6J3menUv7gglY="
   }
   // Secrets (secrets.sh, jamais dans ce fichier) : BETTER_AUTH_SECRET ; ADMIN_TOKEN, le jeton d'administration de la console
-  // (le sien, pas celui de la porte), qui donne aussi le jeton des routes internes du conteneur ; CONSOLE_BASE_URL, l'adresse
-  // Neon d'avant D9, lue seulement sur Neon et sans adresse rangée dans l'objet (retirée en phase 7) ; ATELIER_JETON
-  // (facultatif). Le clone (lot C1.4b), facultatifs tant qu'il n'est pas ouvert : CLONE_JETON (le CLE_CONSOLE de la porte du
+  // (le sien, pas celui de la porte), qui donne aussi le jeton des routes internes du conteneur ; ATELIER_JETON (facultatif).
+  // CONSOLE_BASE_URL, l'adresse Neon, n'est plus lue : Neon est retiré depuis le 14.12.2026 (le secret se supprime). Le clone (lot C1.4b), facultatifs tant qu'il n'est pas ouvert : CLONE_JETON (le CLE_CONSOLE de la porte du
   // clone), CLONE_ADMIN_JETON (son CLE_ADMIN, pour l'écran Clones de l'admin, lot C1.6), posés par clone/secrets.sh.
 }

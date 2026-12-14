@@ -25,7 +25,6 @@ def traces_remises_a_zero():
 # rend une tranche plus longue, jamais un essai sauté.
 DUREES = {
     "tests/test_atelier_base.py": 137,
-    "tests/test_migration.py": 102,
     "tests/test_amorce.py": 72,
     "tests/test_photos_pdf_greg_06_12.py": 65,
     "tests/test_portabilite.py": 61,

@@ -12,22 +12,23 @@ type Env = Record<string, string | undefined>;
 export const sousRecopie = (env: Env = process.env) => env.MEGGA_RECOPIE === "1";
 
 /**
- * La garde : jamais un fichier SQLite perdu. Rend la raison d'un refus, ou null.
- * - Hors de l'option B, dans l'image de la production (CONSOLE_IMAGE=1, posée par le Dockerfile), la base est Postgres
- *   (CONSOLE_BASE_URL). Sans elle, la console écrirait dans un fichier SQLite du conteneur, perdu au premier arrêt :
- *   refus. Aujourd'hui, le Worker refuse déjà de démarrer sans CONSOLE_BASE_URL ; la garde le dit aussi depuis la console.
- *   Un fichier nommé exprès (CONSOLE_BASE) reste permis : un essai de l'image. Hors de l'image (le poste, les essais, les
- *   parcours, et next build, qui ouvre la base pour pré-rendre des routes), rien ne change.
- * - Sous l'option B, la base est le fichier que Litestream recopie (CONSOLE_BASE, nommé par l'amorce) : une adresse
- *   Postgres, ou aucun fichier nommé, feraient écrire la console hors de la recopie : refus.
+ * La garde : jamais un fichier SQLite perdu, jamais une base hors de la console. Rend la raison d'un refus, ou null.
+ * - Neon est retiré depuis le 14.12.2026 (docs/base-cloudflare/README.md, 6.6) : la console n'a qu'un moteur, SQLite. Une
+ *   adresse Postgres (CONSOLE_BASE_URL), où qu'elle reste posée, est refusée : la console écrirait hors de sa base.
+ * - Sous l'option B, la base est le fichier que Litestream recopie (CONSOLE_BASE, nommé par l'amorce) : sans fichier
+ *   nommé, la console écrirait hors de la recopie : refus.
+ * - Hors de l'option B, dans l'image de la production (CONSOLE_IMAGE=1, posée par le Dockerfile), un fichier SQLite que
+ *   rien ne recopie serait perdu au premier arrêt : refus. Un fichier nommé exprès (CONSOLE_BASE) reste permis : un essai
+ *   de l'image. Hors de l'image (le poste, les essais, les parcours, et next build, qui ouvre la base pour pré-rendre des
+ *   routes), rien ne change.
  */
 export function refusBase(env: Env = process.env): string | null {
+  if (env.CONSOLE_BASE_URL) return "CONSOLE_BASE_URL posée : Neon est retiré, la base de la console est SQLite";
   if (sousRecopie(env)) {
-    if (env.CONSOLE_BASE_URL) return "CONSOLE_BASE_URL posée sous l'option B : la console écrirait hors de la recopie";
     if (!env.CONSOLE_BASE) return "sous l'option B, aucune base nommée (CONSOLE_BASE) : la console écrirait hors de la recopie";
     return null;
   }
-  if (env.CONSOLE_BASE_URL || env.CONSOLE_BASE || env.CONSOLE_IMAGE !== "1") return null;
+  if (env.CONSOLE_BASE || env.CONSOLE_IMAGE !== "1") return null;
   return "SQLite en production sans recopie (MEGGA_RECOPIE=1) : la base serait perdue au premier arrêt";
 }
 

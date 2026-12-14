@@ -85,16 +85,6 @@ function consoleFactice({ secrets = null, env = {}, repondre = null } = {}) {
   return { a, c, journal, stock, alarme: () => alarme, appels: () => journal.filter((j) => j[0] === "conteneur") };
 }
 
-const muet = async (f) => {
-  const log = console.log;
-  console.log = () => {};
-  try {
-    return await f();
-  } finally {
-    console.log = log;
-  }
-};
-
 test("un autre Worker importe Conteneur, les outils, la réserve et les exports sans rien de la porte, et pose les outils sur sa classe", () => {
   assert.equal(typeof Conteneur, "function");
   assert.equal(typeof Reserve, "function");
@@ -215,32 +205,30 @@ test("l'export de la console : demandé sur son port, à /interne/exporter, avec
   await assert.rejects(sans.a.jeton(), /ADMIN_TOKEN manquant/);
 });
 
-test("la migration de la console depuis Neon : gel, service « migration » avec l'adresse rangée dans l'objet, refus lu sur sa santé", async () => {
-  await muet(async () => {
-    const o = consoleFactice({ secrets: { DATABASE_URL: NEON } });
-    await assert.rejects(o.a.migrer(), /geler d'abord/);
-    await o.a.geler("migration de la console");
-    const ouverte = await o.a.migrer();
-    assert.equal(ouverte.etape, "copie");
-    assert.equal(await o.a.avancerMigration(), true);
-    const [, depart] = o.journal.findLast((j) => j[0] === "start");
-    // Le service « migration » : l'adresse Neon, la base locale, et rien du service normal de la console.
-    assert.deepEqual(depart.env, { MEGGA_RECOPIE: "1", DATABASE_URL: "sqlite:////data/base.db", DATABASE_URL_NEON: NEON });
-    const interceptions = o.journal.filter((j) => j[0] === "interception");
-    assert.deepEqual(interceptions.map((j) => j[1]), ["r2.megga.internal"], "jamais l'entrée des exports pour une migration");
-    assert.equal(interceptions[0][2].reserve.famille, "console");
-    assert.equal(interceptions[0][2].reserve.service, "migration");
-    // Le suivi lit la santé du service sur le port et le chemin de la console ; il travaille : pas de refus.
-    assert.equal(await o.a.refusDuService(o.c), null);
-    assert.deepEqual(o.appels().at(-1).slice(1, 3), [PORT_CONSOLE, SANTE_CONSOLE]);
-    // Une amorce qui refuse : la raison remonte.
-    const refuse = consoleFactice({ repondre: (chemin) => (chemin === SANTE_CONSOLE ? Response.json({ etat: "refus", raison: "le secret a déjà été remis" }, { status: 503 }) : null) });
-    assert.match(await refuse.a.refusDuService(refuse.c), /^le secret a déjà été remis \(le plus souvent/);
-    // Sans adresse rangée dans l'objet (le secret du Worker ne compte pas) : pas de migration.
-    const sans = consoleFactice({ env: { CONSOLE_BASE_URL: NEON } });
-    await sans.a.geler("essai");
-    await assert.rejects(sans.a.migrer(), /aucune base Neon pour cette cellule/);
-  });
+test("Neon retiré : la console hors de l'option B ne démarre pas ; sur l'option B, son adresse Neon et les restes de la migration sont effacés au démarrage", async () => {
+  const hors = consoleFactice({ secrets: { DATABASE_URL: NEON } });
+  await assert.rejects(hors.a.pret(), /pas sur l'option B/);
+  assert.ok(!hors.journal.some((j) => j[0] === "start"), "rien ne démarre");
+  // La console basculée le 02.12.2026 : l'adresse gardée pour le retour arrière et l'empreinte de la copie, rangées dans l'objet.
+  const o = consoleFactice({ secrets: { DATABASE_URL_NEON: NEON, AUTRE: "garde" } });
+  o.stock.m.set("migration_neon_copie", { lignee: 1 });
+  o.stock.m.set("migration_empreintes", { neon: {} });
+  await o.a.recopie().activer(true);
+  await o.a.pret();
+  assert.deepEqual(o.stock.m.get("secrets"), { AUTRE: "garde" });
+  assert.ok(!o.stock.m.has("migration_neon_copie") && !o.stock.m.has("migration_empreintes"));
+  assert.ok(!JSON.stringify(o.journal).includes(NEON), "jamais remise au conteneur");
+  const audit = (o.stock.m.get("audit") ?? []).find((x) => x.action === "oublier Neon");
+  assert.match(audit?.resultat ?? "", /DATABASE_URL_NEON/);
+  assert.ok(!JSON.stringify(o.stock.m.get("audit")).includes("secret@"), "l'audit ne garde que le nom");
+});
+
+test("le suivi d'un service de la console lit sa santé sur son port et son chemin ; un refus remonte avec sa raison", async () => {
+  const o = consoleFactice();
+  assert.equal(await o.a.refusDuService(o.c), null);
+  assert.deepEqual(o.appels().at(-1).slice(1, 3), [PORT_CONSOLE, SANTE_CONSOLE]);
+  const refuse = consoleFactice({ repondre: (chemin) => (chemin === SANTE_CONSOLE ? Response.json({ etat: "refus", raison: "le secret a déjà été remis" }, { status: 503 }) : null) });
+  assert.match(await refuse.a.refusDuService(refuse.c), /^le secret a déjà été remis \(le plus souvent/);
 });
 
 test("un chemin de santé écrit sans barre au début reste un chemin du conteneur", async () => {

@@ -9,7 +9,6 @@ import { createServer as serveurTcp, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { TABLES } from "../../migration/liste.ts";
 
 const ICI = dirname(fileURLToPath(import.meta.url));
 export const AMORCE = join(ICI, "..", "amorce.mjs");
@@ -186,8 +185,7 @@ export class Banc {
     b.portHarnais = await portLibre();
     b.reserve = spawn(process.execPath, ["--import", "./test/bouchons/enregistrer.js", "test/outils/serveur-reserve.js", String(b.portHarnais)], {
       cwd: PORTE,
-      // Les tables de la console : les seules qu'un compte rendu de migration peut nommer (porte/src/recopie.js, lot 3).
-      env: { ...process.env, RESERVE_FAMILLE: "console", RESERVE_IDENTIFIANT: "console", RESERVE_PROPRIETAIRE: "console", RESERVE_TABLES: TABLES.map((t) => t.nom).join(",") },
+      env: { ...process.env, RESERVE_FAMILLE: "console", RESERVE_IDENTIFIANT: "console", RESERVE_PROPRIETAIRE: "console" },
       stdio: ["ignore", "pipe", "pipe"],
     });
     b.alertes = [];
@@ -201,7 +199,7 @@ export class Banc {
 
   /**
    * Une action du harnais, sur une connexion neuve à chaque fois (agent: false). Avec fetch, une connexion gardée que le
-   * serveur fermait pendant un spawnSync (neon-essai) était reprise ensuite : « other side closed » sous l'émulation.
+   * serveur fermait pendant un spawnSync était reprise ensuite : « other side closed » sous l'émulation.
    */
   harnais(action, methode = "POST") {
     return new Promise((ok, echec) => {

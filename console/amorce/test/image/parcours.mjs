@@ -11,7 +11,7 @@
 // La suppression d'un compte demande un clone et sa porte : elle se joue dans les parcours de Thomas sous Litestream
 // (console-e2e.mjs), et par la fonction partagée dans amorce/test/effacements.test.mjs.
 
-import { nouvelleCle } from "../../../migration/essais/cle.ts";
+import { nouvelleCle } from "./cle.ts";
 import { tuer } from "../outils.mjs";
 import {
   Appareil,

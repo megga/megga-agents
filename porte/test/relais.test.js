@@ -296,7 +296,7 @@ test("à la borne de 30 : d'abord les doublons à acquitter, puis la plus ancien
   // Plus aucun doublon à acquitter : la plus ancienne alerte d'un genre qui se lève seul part, jamais injoignable.
   o.stock.m.set("alertes", [alerte("recopie_restauration", "restauration en échec"), alerte(INJOIGNABLE, "aucune réponse"),
     ...Array.from({ length: 12 }, (_, i) => alerte(["arret", "refus", "webhooks", "recopie_bail", "recopie_temoin", "recopie_plafond", "exports_plafond",
-      "recopie_incarnation", "recopie_effacements", "recopie_migration", "base_effacements", "base_purge"][i], `seule ${i}`)),
+      "recopie_incarnation", "recopie_effacements", "recopie_confirmations", "base_effacements", "base_purge"][i], `seule ${i}`)),
     ...["base_ecart", "base_taille", "base_disque", "base_verrou", "base_restauration", "base_export", "transmission", "demarrage", "rappels", "genre_a", "genre_b",
       "genre_c", "genre_d", "genre_e", "genre_f", "genre_g"].map((q) => alerte(q, "seule"))]);
   assert.equal(o.stock.m.get("alertes").length, 30);

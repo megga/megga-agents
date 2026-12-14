@@ -801,7 +801,7 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
     @app.post("/interne/exporter")
     async def interne_exporter(requete: Request):
         """Un export chiffré de la base de l'atelier vers le seau des exports (plan de la base, 5.11 et 6.4), demandé par la
-        porte (chaque nuit, pendant la surveillance d'une bascule, ou à la demande) : {genre, cle_publique, effacements} ;
+        porte (chaque nuit, ou à la demande) : {genre, cle_publique, effacements} ;
         rend {cle, octets, lignes, duree_s}. Sous l'option B seulement : la porte n'ouvre l'entrée des exports qu'alors."""
         recu = requete.headers.get("x-megga-interne", "")
         if not jeton_interne or not hmac.compare_digest(recu.encode(), jeton_interne.encode()):

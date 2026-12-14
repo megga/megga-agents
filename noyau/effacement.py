@@ -20,8 +20,8 @@ colonne, mais chacun porte le numéro de son expéditeur. À l'effacement et au 
 (stockage.Vus.voile) : son numéro n'y est plus, et un webhook renvoyé reste reconnu. Les retirer rouvrirait la porte à
 un doublon de son dernier message, qui la ferait revenir dans la base. Ceux qui ont passé leur délai de garde, les siens
 comme ceux des autres, s'en vont à l'effacement et à la fin du rejeu par la ligne de commande (la purge ordinaire ne
-passe qu'une insertion sur 200). Le rejeu lui-même (rejouer) ne dépend jamais de l'heure : la migration compare deux
-bases après deux rejeux du même registre (noyau/migration.py).
+passe qu'une insertion sur 200). Le rejeu lui-même (rejouer) ne dépend jamais de l'heure : deux rejeux du même registre
+donnent la même base.
 
 Limite écrite : une mention de la personne dans le texte d'un autre (un gestionnaire qui cite son numéro dans un
 message), ou une règle qui la nomme autrement (un surnom), n'est pas cherchée ; seules les colonnes qui la désignent

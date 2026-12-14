@@ -39,9 +39,34 @@ function conteneur({ running = true, sourd = false, refuseSignal = false } = {})
   return { c, journal };
 }
 
-function objet({ classe = AgentEurope, nom = "essai", env = {}, ...options } = {}) {
+/** Un annuaire D1 qui garde l'incarnation inscrite (migrations/0005_incarnation.sql). */
+function annuaireD1() {
+  const annuaire = { incarnation: null, ecrites: [] };
+  const D1 = {
+    prepare: (sql) => ({
+      bind: (...v) => ({
+        first: async () => (sql.includes("SELECT incarnation") ? { incarnation: annuaire.incarnation } : { id: "essai", zone: "europe", config: '{"id":"essai"}' }),
+        run: async () => {
+          if (!sql.includes("incarnation")) return { meta: { changes: 1 } };
+          annuaire.ecrites.push(v);
+          if (annuaire.incarnation === null || annuaire.incarnation === v[0]) {
+            annuaire.incarnation = v[0];
+            return { meta: { changes: 1 } };
+          }
+          return { meta: { changes: 0 } };
+        },
+      }),
+    }),
+  };
+  return { annuaire, D1 };
+}
+
+// Une cellule sur l'option B par défaut : Neon est retiré, une cellule hors de l'option B ne démarre pas. Le démarrage
+// propre à l'option B (l'incarnation, le bail, la réserve) n'est joué que sur demande (recopie) : sinon, un simple start
+// après la dernière lecture du gel, pour essayer ce qui l'entoure (le gel, l'arrêt doux, les relances).
+function objet({ classe = AgentEurope, nom = "essai", env = {}, optionB = true, recopie = false, ...options } = {}) {
   const { c, journal } = conteneur(options);
-  const stock = new Map();
+  const stock = new Map(optionB ? [["recopie", { active: true }]] : []);
   let alarme = null;
   const attentes = [];
   const ctx = {
@@ -62,7 +87,13 @@ function objet({ classe = AgentEurope, nom = "essai", env = {}, ...options } = {
   };
   // Le seau des recopies, vide : aucun dossier d'un propriétaire avant sa première incarnation.
   const seau = { cles: [], list: async ({ prefix }) => ({ objects: seau.cles.filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }) };
-  const a = new classe(ctx, { ADMIN_TOKEN: "admin", RECOPIES_EU: seau, ...env });
+  const a = new classe(ctx, { ADMIN_TOKEN: "admin", RECOPIES_EU: seau, ANNUAIRE: annuaireD1().D1, ...env });
+  if (!recopie) {
+    a.demarrerRecopie = async (conteneur, e) => {
+      if (await a.gel()) throw new Error("cellule gelée"); // posé pendant les attentes du démarrage
+      conteneur.start({ enableInternet: true, env: e });
+    };
+  }
   return { a, c, journal, stock, alarme: () => alarme, attentes, seau };
 }
 
@@ -99,7 +130,6 @@ test("l'arrêt doux : un conteneur qui ne s'arrête pas, ou qui refuse le signal
 
 test("le redémarrage d'un client à l'alarme : les tours vidés, SIGTERM, plus de destroy()", async () => {
   const o = objet();
-  o.stock.set("secrets", { DATABASE_URL: "postgresql://x" });
   o.a.demarrer = async () => {};
   assert.equal(await o.a.redemarrer(), true);
   await o.a.alarm();
@@ -117,7 +147,7 @@ test("le gel : webhooks gardés même conteneur allumé, autres routes en 503, a
   assert.equal(gel.raison, "bascule");
   assert.equal(arret.doux, true);
   assert.deepEqual(o.journal.slice(0, 2).map((j) => `${j[0]} ${j[1]}`), ["conteneur /interne/vider", "signal 15"]);
-  // Un webhook pendant le gel, alors qu'un conteneur (de migration, par exemple) tourne : gardé, jamais transmis.
+  // Un webhook pendant le gel, alors qu'un conteneur (de restauration, par exemple) tourne : gardé, jamais transmis.
   o.c.running = true;
   const n = o.journal.length;
   const r = await o.a.fetch(new Request("http://agent/whatsapp", { method: "POST", body: '{"x":1}', headers: { "x-hub-signature-256": "sha256=ab" } }));
@@ -143,39 +173,24 @@ test("le gel : webhooks gardés même conteneur allumé, autres routes en 503, a
   assert.equal(o.stock.has("gel_webhook_0"), false);
 });
 
-test("une cellule sur Neon démarre comme avant ; passée à l'option B, avec sa base locale et la réserve", async () => {
-  const annuaire = { incarnation: null, ecrites: [] };
-  const D1 = {
-    prepare: (sql) => ({
-      bind: (...v) => ({
-        first: async () => (sql.includes("SELECT incarnation") ? { incarnation: annuaire.incarnation } : { id: "essai", zone: "europe", config: '{"id":"essai"}' }),
-        run: async () => {
-          annuaire.ecrites.push(v);
-          if (annuaire.incarnation === null || annuaire.incarnation === v[0]) {
-            annuaire.incarnation = v[0];
-            return { meta: { changes: 1 } };
-          }
-          return { meta: { changes: 0 } };
-        },
-      }),
-    }),
-  };
-  const neon = objet({ env: { ANNUAIRE: D1 }, running: false });
-  neon.stock.set("secrets", { DATABASE_URL: "postgresql://neon" });
-  await neon.a.demarrer();
-  const [, o1] = neon.journal.find((j) => j[0] === "start");
-  assert.equal(o1.env.DATABASE_URL, "postgresql://neon");
-  assert.equal("MEGGA_RECOPIE" in o1.env, false);
-  assert.equal(neon.journal.some((j) => j[0] === "interception"), false);
+test("Neon retiré : une cellule hors de l'option B ne démarre pas ; sur l'option B, sa base locale et la réserve, son adresse Neon effacée", async () => {
+  const { annuaire, D1 } = annuaireD1();
+  const hors = objet({ running: false, optionB: false });
+  hors.stock.set("secrets", { DATABASE_URL: "postgresql://neon" });
+  await assert.rejects(() => hors.a.demarrer(), /pas sur l'option B : l'activer/);
+  assert.equal(hors.journal.some((j) => j[0] === "start" || j[0] === "interception"), false, "rien ne démarre");
+  assert.deepEqual(hors.stock.get("secrets"), { DATABASE_URL: "postgresql://neon" }, "une cellule jamais migrée garde son adresse : son export final reste à faire");
 
-  const b = objet({ env: { ANNUAIRE: D1 }, running: false });
-  b.stock.set("secrets", { DATABASE_URL_NEON: "postgresql://neon-garde" });
-  await b.a.recopie().activer();
+  const b = objet({ env: { ANNUAIRE: D1 }, running: false, recopie: true });
+  b.stock.set("secrets", { DATABASE_URL_NEON: "postgresql://neon-garde", GESTION_CLE: "g" });
+  b.stock.set("migration_neon_copie", { lignee: 1 });
   await b.a.demarrer();
   const [, o2] = b.journal.find((j) => j[0] === "start");
   assert.equal(o2.env.MEGGA_RECOPIE, "1");
   assert.equal(o2.env.DATABASE_URL, "sqlite:////data/base.db");
   assert.equal("DATABASE_URL_NEON" in o2.env, false, "l'adresse Neon n'est jamais remise au service normal");
+  assert.deepEqual(b.stock.get("secrets"), { GESTION_CLE: "g" }, "effacée du stockage au démarrage");
+  assert.equal(b.stock.has("migration_neon_copie"), false);
   const [, hote, cible] = b.journal.find((j) => j[0] === "interception");
   assert.equal(hote, "r2.megga.internal");
   const p = cible.reserve;
@@ -200,7 +215,7 @@ test("une cellule sur Neon démarre comme avant ; passée à l'option B, avec sa
 });
 
 test("l'atelier : famille « atelier », sans annuaire", async () => {
-  const o = objet({ classe: Atelier, nom: "megga", running: false, env: { PORTE_URL: "https://porte" } });
+  const o = objet({ classe: Atelier, nom: "megga", running: false, recopie: true, env: { PORTE_URL: "https://porte" } });
   await o.a.recopie().activer();
   await o.a.demarrer();
   const p = o.journal.find((j) => j[0] === "interception")[2].reserve;
@@ -257,7 +272,7 @@ test("le jeton interne de l'arrêt doux est celui du client", async () => {
 });
 
 test("un refus de l'amorce : alerté, le conteneur arrêté en douceur, un bail neuf au démarrage suivant", async () => {
-  const o = objet({ classe: Atelier, nom: "megga", running: false, env: { PORTE_URL: "https://porte" } });
+  const o = objet({ classe: Atelier, nom: "megga", running: false, recopie: true, env: { PORTE_URL: "https://porte" } });
   await o.a.recopie().activer();
   let sante = { status: 503, corps: { ok: false, etat: "refus", raison: "réserve muette (aucune réponse)" } };
   o.c.getTcpPort = () => ({
@@ -285,7 +300,7 @@ test("un refus de l'amorce : alerté, le conteneur arrêté en douceur, un bail 
 
 test("le gel ne rend jamais « fait » avec un conteneur qui démarre (revue, constat 2)", async () => {
   const o = objet({ running: false, env: { ANNUAIRE: { prepare: () => ({ bind: () => ({ first: async () => ({ id: "essai", zone: "europe", config: "{}" }) }) }) } } });
-  o.stock.set("secrets", { DATABASE_URL: "postgresql://neon" });
+  o.stock.set("secrets", { GESTION_CLE: "g" });
   // Le démarrage lit le gel une dernière fois (rien), puis il est retenu juste avant start() : le gel arrive à ce moment.
   let lacher;
   const retenue = new Promise((r) => (lacher = r));
@@ -318,7 +333,7 @@ test("le gel ne rend jamais « fait » avec un conteneur qui démarre (revue, co
 
 test("un démarrage qui attend encore l'annuaire quand le gel arrive échoue sur le gel : rien ne démarre", async () => {
   const o = objet({ running: false, env: { ANNUAIRE: { prepare: () => ({ bind: () => ({ first: async () => ({ id: "essai", zone: "europe", config: "{}" }) }) }) } } });
-  o.stock.set("secrets", { DATABASE_URL: "postgresql://neon" });
+  o.stock.set("secrets", { GESTION_CLE: "g" });
   let lacher;
   const retenue = new Promise((r) => (lacher = r));
   const environnement = o.a.environnement.bind(o.a);
@@ -354,7 +369,7 @@ test("le gel au plafond : l'objet refuse le webhook (503) sans le garder, et l'a
 });
 
 test("une recopie existe déjà alors que l'objet n'a pas d'incarnation : refus, jamais une base vide (revue, constat 4)", async () => {
-  const o = objet({ classe: Atelier, nom: "megga", running: false, env: { PORTE_URL: "https://porte" } });
+  const o = objet({ classe: Atelier, nom: "megga", running: false, recopie: true, env: { PORTE_URL: "https://porte" } });
   o.seau.cles.push(`atelier/megga/${"a".repeat(32)}/1/0000/${"0".repeat(15)}1-${"0".repeat(15)}1.ltx`);
   await o.a.recopie().activer();
   await assert.rejects(() => o.a.demarrer(), /intervention requise/);
@@ -467,7 +482,7 @@ test("une cellule gelée ne démarre pas, et son démarrage ne touche à rien : 
   const lus = [];
   const ligne = async (sql) => (lus.push(sql), { id: "essai", zone: "europe", config: '{"id":"essai"}', incarnation: null });
   const D1 = { prepare: (sql) => ({ bind: () => ({ first: () => ligne(sql), run: async () => (lus.push(sql), { meta: { changes: 1 } }) }) }) };
-  const o = objet({ env: { ANNUAIRE: D1 }, running: false });
+  const o = objet({ env: { ANNUAIRE: D1 }, running: false, recopie: true });
   await o.a.recopie().activer();
   o.stock.set("gel", { depuis: Date.now(), raison: "essai", restauration: false });
   await assert.rejects(() => o.a.demarrer(), /gelée/);
@@ -478,7 +493,7 @@ test("une cellule gelée ne démarre pas, et son démarrage ne touche à rien : 
 });
 
 test("sous l'option B, un gel arrivé pendant l'attente du bail : rien ne démarre, et le bail tiré est retiré", async () => {
-  const o = objet({ classe: Atelier, nom: "megga", running: false, env: { PORTE_URL: "https://porte" } });
+  const o = objet({ classe: Atelier, nom: "megga", running: false, recopie: true, env: { PORTE_URL: "https://porte" } });
   const r = o.a.recopie();
   await r.activer();
   const tirer = r.nouveauBail.bind(r);
@@ -496,7 +511,7 @@ test("sous l'option B, un gel arrivé pendant l'attente du bail : rien ne démar
 });
 
 test("sous l'option B, l'arrêt doux retire le bail une fois le conteneur arrêté, pas avant sa dernière recopie", async () => {
-  const o = objet({ classe: Atelier, nom: "megga", running: false, env: { PORTE_URL: "https://porte" } });
+  const o = objet({ classe: Atelier, nom: "megga", running: false, recopie: true, env: { PORTE_URL: "https://porte" } });
   const r = o.a.recopie();
   await r.activer();
   await o.a.demarrer();
@@ -516,7 +531,6 @@ test("sous l'option B, l'arrêt doux retire le bail une fois le conteneur arrêt
 
 test("un démarrage attend la fin d'un arrêt doux en cours, puis relance : jamais « prêt » sur un conteneur qui s'arrête", async () => {
   const o = objet({ classe: Atelier, nom: "megga", env: { PORTE_URL: "https://porte" } });
-  o.stock.set("secrets", { DATABASE_URL: "postgresql://x" });
   let lacher;
   const retenue = new Promise((f) => (lacher = f));
   o.c.signal = async (n) => {
@@ -656,19 +670,29 @@ function mourant(o, { sante = () => new Response("ok") } = {}) {
 }
 
 const D1_ESSAI = { prepare: () => ({ bind: () => ({ first: async () => ({ id: "essai", zone: "europe", config: "{}" }) }) }) };
-const surNeon = (options) => {
-  const o = objet({ env: { ANNUAIRE: D1_ESSAI }, ...options });
-  o.stock.set("secrets", { DATABASE_URL: "postgresql://neon" });
+// Les relances d'un conteneur qui meurt au démarrage ne valent que hors de l'option B (la règle du bail, R-i, n'est pas
+// écrite). Neon retiré, une cellule hors de l'option B ne démarre plus : cette branche de demarrer() est hors d'atteinte
+// en production depuis le 14.12.2026. Elle reste essayée ici, sur l'ancien lancement d'une cellule hors de l'option B,
+// tant qu'elle reste dans le code.
+const horsOptionB = (options) => {
+  const o = objet({ env: { ANNUAIRE: D1_ESSAI }, optionB: false, ...options });
+  o.a.lancerConteneur = async (c) => {
+    const refus = o.stock.get("refus");
+    if (refus && Date.now() < refus.jusqua) throw new Error(`refus de l'amorce, nouvel essai après ${new Date(refus.jusqua).toISOString()}`);
+    const env = await o.a.environnement();
+    if (await o.a.gel()) throw new Error("cellule gelée");
+    c.start({ enableInternet: true, env });
+  };
   return o;
 };
 const surB = async (options) => {
-  const o = objet({ classe: Atelier, nom: "megga", env: { PORTE_URL: "https://porte" }, ...options });
+  const o = objet({ classe: Atelier, nom: "megga", recopie: true, env: { PORTE_URL: "https://porte" }, ...options });
   await o.a.recopie().activer();
   return o;
 };
 test("un conteneur vu allumé à l'entrée qui meurt pendant l'attente est relancé, sans attendre 180 s ; la raison est gardée", () =>
   sousHorloge(async (lignes) => {
-    const o = surNeon({ running: true });
+    const o = horsOptionB({ running: true });
     let n = 0;
     const m = mourant(o, {
       sante: (tuer, perdu) => {
@@ -688,7 +712,7 @@ test("un conteneur vu allumé à l'entrée qui meurt pendant l'attente est relan
 
 test("un conteneur qui ne tient jamais : trois relances au plus, puis l'attente d'avant jusqu'aux 180 s", () =>
   sousHorloge(async (lignes) => {
-    const o = surNeon({ running: false });
+    const o = horsOptionB({ running: false });
     const m = mourant(o, { sante: (tuer, perdu) => (tuer(), perdu()) });
     const debut = Date.now();
     await assert.rejects(() => o.a.demarrer(), /le conteneur ne répond pas/);
@@ -699,7 +723,7 @@ test("un conteneur qui ne tient jamais : trois relances au plus, puis l'attente 
 
 test("la raison de chaque relance est celle de sa propre instance : remise à zéro, suivie après chaque relance", () =>
   sousHorloge(async (lignes) => {
-    const o = surNeon({ running: true });
+    const o = horsOptionB({ running: true });
     let n = 0;
     mourant(o, {
       sante: (tuer, perdu) => {
@@ -717,7 +741,7 @@ test("la raison de chaque relance est celle de sa propre instance : remise à z�
 
 test("la promesse d'une instance précédente qui se résout tard n'est pas prise pour la raison de la suivante", () =>
   sousHorloge(async (lignes) => {
-    const o = surNeon({ running: true });
+    const o = horsOptionB({ running: true });
     let n = 0;
     let vieille;
     mourant(o, {
@@ -736,7 +760,7 @@ test("la promesse d'une instance précédente qui se résout tard n'est pas pris
 
 test("un arrêt doux en cours va au bout avant la relance", () =>
   sousHorloge(async () => {
-    const o = surNeon({ running: true });
+    const o = horsOptionB({ running: true });
     let lacher;
     let n = 0;
     const m = mourant(o, {
@@ -756,7 +780,7 @@ test("un arrêt doux en cours va au bout avant la relance", () =>
 
 test("un conteneur reparti pendant la pause n'est pas relancé : jamais un second start()", () =>
   sousHorloge(async () => {
-    const o = surNeon({ running: true });
+    const o = horsOptionB({ running: true });
     const m = mourant(o, { sante: (tuer, perdu) => (o.c.running && o.journal.filter((j) => j[1] === "/sante").length === 1 ? (tuer(), perdu()) : new Response("ok")) });
     const attendre = globalThis.scheduler.wait;
     globalThis.scheduler.wait = async (ms) => {
@@ -769,7 +793,7 @@ test("un conteneur reparti pendant la pause n'est pas relancé : jamais un secon
 
 test("la relance respecte le gel posé pendant la pause et le délai d'un refus de l'amorce", () =>
   sousHorloge(async () => {
-    const o = surNeon({ running: true });
+    const o = horsOptionB({ running: true });
     const m = mourant(o, {
       sante: (tuer, perdu) => {
         tuer();
@@ -780,7 +804,7 @@ test("la relance respecte le gel posé pendant la pause et le délai d'un refus 
     await assert.rejects(() => o.a.demarrer(), /gelée/);
     assert.equal(m.lances.length, 0, "rien ne démarre");
 
-    const r = surNeon({ running: true });
+    const r = horsOptionB({ running: true });
     r.stock.set("refus", { n: 1, raison: "réserve muette", jusqua: Date.now() + 600_000 });
     const mr = mourant(r, { sante: (tuer, perdu) => (tuer(), perdu()) });
     await assert.rejects(() => r.a.demarrer(), /refus de l'amorce, nouvel essai après/);
@@ -809,4 +833,119 @@ test("un webhook auquel le noyau répond 5xx est gardé pour être rejoué ; une
     assert.equal(r.status, garde ? 202 : statut);
     assert.equal((o.stock.get("webhooks") ?? []).length, garde, `noyau en ${statut}`);
   }
+});
+
+// Le retrait de Neon, relu (PR 523) : une cellule hors de l'option B ne se tait plus, activer rejoue ce qui attend, et une
+// cellule qui garde une adresse Neon jamais migrée a une sortie, confirmée et au journal.
+test("hors de l'option B : un webhook gardé lève l'alerte à acquitter ; activer le rejoue tout de suite, sans attendre le message suivant", async () => {
+  const o = objet({ running: false, optionB: false, env: { RECOPIES_EU: {} } });
+  const r = await o.a.fetch(new Request("http://agent/whatsapp", { method: "POST", body: '{"x":1}', headers: { "x-hub-signature-256": "sha256=ab" } }));
+  assert.equal(r.status, 202);
+  assert.equal(await o.a.webhooksGardes(), 1);
+  // L'alarme passe : rien ne démarre, une alerte à acquitter qui dit que des webhooks attendent.
+  await o.a.alarm();
+  assert.equal(o.journal.some((j) => j[0] === "start"), false);
+  const alertes = () => (o.stock.get("alertes") ?? []).filter((a) => a.quoi === "hors_option_b");
+  assert.equal(alertes().length, 1);
+  assert.equal(alertes()[0].resolue, null);
+  assert.match(alertes()[0].message, /aucune base où tourner/);
+  await o.a.alarm();
+  assert.equal(alertes().length, 1, "une seule alerte, qui compte ses passages");
+  assert.equal(alertes()[0].fois, 2);
+  // Un /sante sain ne la lève pas : c'est une alerte à acquitter.
+  await o.a.resoudreAlertes();
+  assert.equal(alertes()[0].resolue, null);
+  // Activer : l'alarme tout de suite, qui démarre le service et rejoue le webhook gardé.
+  o.a.demarrer = async () => {
+    await o.a.lancerConteneur(o.c);
+  };
+  assert.deepEqual(await o.a.activerOptionB("julien"), { active: true, deja: false, base_vide: false, neon_effacees: [] });
+  assert.ok(o.alarme() <= Date.now(), "l'alarme est posée pour maintenant");
+  await o.a.alarm();
+  assert.ok(o.journal.some((j) => j[0] === "start"));
+  assert.ok(o.journal.some((j) => j[0] === "conteneur" && j[1] === "/whatsapp"), "le webhook gardé est rejoué");
+  assert.equal(await o.a.webhooksGardes(), 0);
+});
+
+test("activer une cellule qui garde une adresse Neon : refusé par défaut, sans rien changer ; base_vide la retire, au journal", async () => {
+  const o = objet({ running: false, optionB: false, env: { RECOPIES_EU: {} } });
+  o.stock.set("secrets", { DATABASE_URL: "postgresql://neon", GESTION_CLE: "g" });
+  await assert.rejects(o.a.activerOptionB("julien"), /DATABASE_URL : une base Neon jamais migrée, son export final est sous neon\/.*"base_vide": true/);
+  await assert.rejects(o.a.activerOptionB("julien", { base_vide: "oui" }), /jamais migrée/, "seul true confirme");
+  assert.equal(await o.a.recopie().active(), false);
+  assert.deepEqual(o.stock.get("secrets"), { DATABASE_URL: "postgresql://neon", GESTION_CLE: "g" });
+  // Le démarrage la refuse toujours : la garde par défaut ne bouge pas.
+  await assert.rejects(() => o.a.lancerConteneur(o.c), /pas sur l'option B/);
+  // Une personne confirme qu'elle part d'une base vide.
+  assert.deepEqual(await o.a.activerOptionB("julien", { base_vide: true }), { active: true, deja: false, base_vide: true, neon_effacees: ["DATABASE_URL"] });
+  assert.deepEqual(o.stock.get("secrets"), { GESTION_CLE: "g" });
+  const audit = o.stock.get("audit").map((a) => [a.action, a.resultat]);
+  assert.deepEqual(audit.filter(([a]) => a === "activer"), [["activer", "activée sur une base vide, confirmée (écartées : DATABASE_URL), alerte hors_option_b levée"]]);
+  assert.ok(audit.some(([a]) => a === "oublier Neon"));
+  // Sous le gel, rien ne s'active.
+  const g = objet({ running: false, optionB: false, env: { RECOPIES_EU: {} } });
+  g.stock.set("gel", { depuis: Date.now(), raison: "essai" });
+  await assert.rejects(g.a.activerOptionB(), /gelée/);
+  assert.equal(await g.a.recopie().active(), false);
+});
+
+// Les relectures de la PR 523, suite : l'alerte levée par l'activation, un seul texte, l'alarme immédiate gardée, les noms
+// des adresses effacées dans la réponse.
+test("activer lève l'alerte hors de l'option B encore ouverte, au journal ; déjà active, de même", async () => {
+  const o = objet({ running: false, optionB: false, env: { RECOPIES_EU: {} } });
+  await o.a.alarm();
+  const alertes = () => (o.stock.get("alertes") ?? []).filter((a) => a.quoi === "hors_option_b");
+  assert.equal(alertes()[0].resolue, null);
+  await o.a.activerOptionB("julien");
+  assert.ok(alertes()[0].resolue, "levée par l'activation");
+  const audit = () => o.stock.get("audit").filter((a) => a.action === "activer").map((a) => a.resultat);
+  assert.deepEqual(audit(), ["activée, alerte hors_option_b levée"]);
+  // Une alerte posée par une requête restée en vol, puis activer de nouveau : déjà active, l'alerte levée aussi.
+  await o.a.alerterHorsOptionB();
+  assert.equal(alertes().filter((a) => !a.resolue).length, 1);
+  await o.a.activerOptionB("julien");
+  assert.equal(alertes().filter((a) => !a.resolue).length, 0);
+  assert.equal(audit().at(-1), "déjà active, alerte hors_option_b levée");
+});
+
+test("hors de l'option B, l'alerte garde un seul texte, avec ou sans webhooks gardés : elle ne se dédouble pas", async () => {
+  const o = objet({ running: false, optionB: false, env: { RECOPIES_EU: {} } });
+  await o.a.alarm();
+  await o.a.fetch(new Request("http://agent/whatsapp", { method: "POST", body: '{"x":1}', headers: { "x-hub-signature-256": "sha256=ab" } }));
+  assert.equal(await o.a.webhooksGardes(), 1);
+  await o.a.alarm();
+  const alertes = (o.stock.get("alertes") ?? []).filter((a) => a.quoi === "hors_option_b");
+  assert.equal(alertes.length, 1);
+  assert.equal(alertes[0].fois, 2, "deux alarmes, la même alerte");
+});
+
+test("hors de l'option B, une activation pendant la suppression des lignées garde son alarme immédiate", async () => {
+  const o = objet({ running: false, optionB: false, env: { RECOPIES_EU: {} } });
+  o.stock.set("recopie", { active: false, incarnation: "a".repeat(32), lignee: 2, abandonnees: [{ lignee: 1, fermee: Date.now() }] });
+  o.a.purgerLignees = async () => {
+    await o.a.activerOptionB("julien");
+  };
+  await o.a.alarm();
+  assert.ok(o.alarme() <= Date.now(), "l'alarme de l'activation, pas la passe d'une heure");
+});
+
+test("activer, même déjà active, rend les noms des adresses Neon effacées, jamais leurs valeurs", async () => {
+  const o = objet({ running: false });
+  o.stock.set("secrets", { DATABASE_URL_NEON: "postgresql://neon-garde", GESTION_CLE: "g" });
+  const r = await o.a.activerOptionB("julien");
+  assert.deepEqual(r, { active: true, deja: true, neon_effacees: ["DATABASE_URL_NEON"] });
+  assert.deepEqual(await o.a.activerOptionB("julien"), { active: true, deja: true, neon_effacees: [] });
+});
+
+test("une cellule active qui ne redémarre pas oublie l'adresse Neon à son alarme, et une seule fois au journal", async () => {
+  const o = objet({ running: true });
+  o.a.demarrer = async () => {};
+  o.stock.set("secrets", { DATABASE_URL_NEON: "postgresql://neon-garde", GESTION_CLE: "g" });
+  o.stock.set("migration_empreintes", { x: 1 });
+  await o.a.alarm();
+  assert.equal(o.journal.some((j) => j[0] === "start"), false, "aucun démarrage");
+  assert.deepEqual(o.stock.get("secrets"), { GESTION_CLE: "g" });
+  assert.equal(o.stock.has("migration_empreintes"), false);
+  await o.a.alarm();
+  assert.equal(o.stock.get("audit").filter((a) => a.action === "oublier Neon").length, 1);
 });
