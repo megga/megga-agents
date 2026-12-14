@@ -377,10 +377,8 @@ describe("la porte du clone (contrat du 30.11.2026)", () => {
 
   it("ne reçoit jamais l'exemple de la toile, même retouché, et reçoit le message du titulaire", () => {
     const EX = TC.premiersPas.exempleEcriture;
-    // Le dernier exemple décrit est celui qui s'affiche : ses phrases y sont, ses mots sont les siens.
-    const dernier = EXEMPLES_TOILE.at(-1)!;
-    for (const p of dernier.phrases) expect(EX.toLowerCase(), p).toContain(p);
-    expect([...motsDe(EX)].sort()).toEqual([...dernier.mots].sort());
+    // Le dernier exemple décrit est celui qui s'affiche, mot pour mot.
+    expect(motsDe(EX)).toEqual([...EXEMPLES_TOILE.at(-1)!]);
     expect(estExempleDefaut(EX)).toBe(true);
     // L'exemple d'aujourd'hui reste reconnu, même quand il sera remplacé (la liste ne fait que grandir).
     expect(estExempleDefaut("Bonjour Julie,\nAvec plaisir ! Je vous envoie le devis d'ici demain. Fin juin, c'est jouable.\nBelle journée,\nCamille")).toBe(true);
@@ -406,9 +404,21 @@ describe("la porte du clone (contrat du 30.11.2026)", () => {
       expect(pourLaPorte({ ...r, exemple: t }).ecriture?.exemple, JSON.stringify(t)).toBeUndefined();
     }
     // Un vrai message du titulaire part, même s'il parle d'un devis.
-    for (const t of ["Bonjour Paul,\nJe vous envoie le devis lundi.\nLou", "Salut ! Fin juin ça me va.", "Bonjour Paul, je vous envoie le devis lundi. Belle journée, Lou", "Merci"]) {
-      expect(estExempleDefaut(t), t).toBe(false);
-      expect(pourLaPorte({ ...r, exemple: t }).ecriture?.exemple).toBe(t);
+    // Un vrai message du titulaire part, même poli, même long, même avec une phrase de l'exemple.
+    const long = `${"Voici le point sur le chantier de la semaine, pièce par pièce, avec les retards et les commandes. ".repeat(30)}Avec plaisir pour demain. Belle journée, Thomas`;
+    for (const t of [
+      "Bonjour Paul,\nJe vous envoie le devis lundi.\nLou",
+      "Salut ! Fin juin ça me va.",
+      "Bonjour Paul, je vous envoie le devis lundi. Belle journée, Lou",
+      "Bonjour Paul, avec plaisir. Je vous envoie ça demain. Belle journée !",
+      "Bonjour Marie, Avec plaisir pour demain ! Je vous envoie le planning ici dans la journée. Ce qui est sûr, c'est que tout sera prêt fin de semaine. Belle journée, Thomas",
+      "Bonjour, Je vous envoie le devis d'ici demain. Cordialement",
+      "Bonjour Julie, je vous envoie le devis lundi. Belle journée, Camille",
+      long,
+      "Merci",
+    ]) {
+      expect(estExempleDefaut(t), t.slice(0, 80)).toBe(false);
+      expect(pourLaPorte({ ...r, exemple: t }).ecriture?.exemple).toBe(t.slice(0, 4000));
     }
   });
 
