@@ -1378,6 +1378,8 @@ function adressesDe(f: unknown, d: DeclarationFicheLue): unknown[] {
  * des adresses et un identifiant en ASCII. La NFKC du nettoyage ramène à l'ASCII des lettres cerclées, pleine chasse, petites
  * ou carrées (« ⓙⓞ@ », « a．ch », « a.㏄ ») : relue après, une telle adresse passerait pour celle du titulaire.
  */
+// Sûre parce que le texte reçu d'une recherche relue est le JSON de sa coupe (commun/coupes.ts, couperReponse), aux clés
+// exactes : une clé sosie de la donnée brute (« ｅmail », « ａddress ») n'y arrive jamais, seules les valeurs restent à relire.
 function fichesBrutesAscii(brut: string, d: DeclarationFicheLue): boolean {
   let x: unknown;
   try {
@@ -1928,18 +1930,18 @@ function candidatesDe(m: Magasin, geste: Geste, droits?: Droits): { serveur: str
 }
 
 /**
+ * Ce que le graphe dit d'une étape d'outil pour la fiche lue (W16) : `relue`, un calcul « fiche_lue » relit sa réponse ;
+ * `source`, le calcul que nomme le champ « fiche » de la correspondance qui la précède.
+ */
+type FicheDeLEtape = { relue: boolean; source?: string };
+
+/**
  * Le pont d'un geste (W1) : parmi les applications branchées pour ce geste (candidatesDe), aucune : échec ; plusieurs : celle
  * que nomme le champ « application » de la correspondance, s'il en est, sinon celle que le titulaire a nommée au lancement
  * (Etat.applications, la famille du geste : le nom tapé, le défaut ou la seule branchée, retenue par lancer ; Etat.application pour un état d'avant le lot S1), sinon échec (rien n'est deviné). Seuls les champs de la correspondance passent, traduits, puis seuls ceux du schéma de l'outil ; l'outil est
  * la vraie définition gardée (outilTiers), dont le genre est celui du sas, jamais celui de la table. Lancé par un agent du
  * catalogue : seuls les serveurs de ses applications sont candidats, et sans outil qui écrit il n'y fait que lire.
  */
-/**
- * Ce que le graphe dit d'une étape d'outil pour la fiche lue (W16) : `relue`, un calcul « fiche_lue » relit sa réponse ;
- * `source`, le calcul que nomme le champ « fiche » de la correspondance qui la précède.
- */
-type FicheDeLEtape = { relue: boolean; source?: string; declaration?: DeclarationFicheLue };
-
 function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste }, entree: Record<string, unknown>, precedent: Resultat, etat: Etat, droits?: Droits, ficheEtape?: FicheDeLEtape): Appel {
   const paires = etat.paires ?? [];
   const nommee = entree[CHAMP_APPLICATION];

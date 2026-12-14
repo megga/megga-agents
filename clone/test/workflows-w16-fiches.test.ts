@@ -4,7 +4,7 @@
 // valeur de ce calcul ; un identifiant venu du modèle, d'un mail ou de l'entrée est refusé au chargement ou au pont.
 
 import { describe, expect, it } from "vitest";
-import { COUPES_REPONSE } from "../commun/coupes";
+import { COUPES_REPONSE, couperReponse } from "../commun/coupes";
 import { FICHES_LUES, FORMES_FERMEES, FORMES_FICHES, GESTES_FICHES } from "../commun/gestes";
 import { contientSecret, contientSecretEnLigne, sansSecret } from "../commun/secrets";
 import { verifier, WORKFLOWS } from "../commun/workflows";
@@ -183,5 +183,17 @@ describe("après les deux relectures du 14.12.2026", () => {
         g.graph.splice(i + 1, 0, { type: "calcul", id: "apres", op: "date_plus_jours", args: { date: { horloge: "aujourdhui" }, jours: { const: 1 } } });
       }),
     ).toThrow("une fiche lue n'est suivie que d'une correspondance");
+  });
+});
+
+describe("la coupe, avant la relecture du texte reçu", () => {
+  it("une clé sosie de la donnée brute disparaît à la coupe : seules les clés exactes y arrivent", () => {
+    const hs = couperReponse({ total: 1, results: [{ id: "501", properties: { "ｅmail": "jo@exemple.fr", email: "autre@exemple.fr" } }] }, HS.coupe)!;
+    expect(JSON.stringify(hs)).not.toContain("ｅmail");
+    expect(JSON.stringify(hs)).not.toContain("jo@exemple.fr");
+    expect((hs as Json).results[0].properties).toEqual({ email: "autre@exemple.fr" });
+    const cap = couperReponse({ parties: [{ id: 182736455, type: "person", emailAddresses: [{ "ａddress": "jo@exemple.fr" }] }] }, CAP.coupe)!;
+    expect(JSON.stringify(cap)).not.toContain("ａddress");
+    expect(JSON.stringify(cap)).not.toContain("jo@exemple.fr");
   });
 });

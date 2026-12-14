@@ -507,9 +507,8 @@ describe("après les deux relectures du 14.12.2026", () => {
   });
 
   it("une adresse sosie dans le CRM (lettres pleine chasse) : la recherche est refusée, aucune note", async () => {
-    for (const [i, sosie] of ["ｌｅａ@prospect.example", "lea＠prospect.example", "lea@ｐrospect.example"].entries()) {
-      await viderJournaux();
-      const { titulaire } = await titulaireAvec(`w16-r-sosie-${i}@exemple.fr`, "hubspot");
+    const { titulaire } = await titulaireAvec("w16-r-sosie@exemple.fr", "hubspot");
+    for (const sosie of ["ｌｅａ@prospect.example", "lea＠prospect.example", "lea@ｐrospect.example"]) {
       await repondre({ HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA: { total: 1, results: [ficheHubspot("501", sosie)] } });
       const r = await lancer(titulaire, ID, ENTREE);
       expect(await etat(titulaire, r.id), sosie).toBe("echec");
@@ -602,6 +601,8 @@ describe("après les deux relectures du 14.12.2026", () => {
 
 describe("après la seconde relecture du 14.12.2026", () => {
   it("les sosies qu'aplatit la NFKC (cerclées, pleine chasse, petites, carrées) : la recherche est refusée, aucune note", async () => {
+    // Un seul titulaire pour tous : un fichier d'essais n'a que 50 places (vitest.config.ts, PLACES_GRATUITES).
+    const { titulaire } = await titulaireAvec("w16-r2-sosie@exemple.fr", "hubspot");
     for (const [i, [tapee, sosie]] of [
       ["lea@prospect.example", "ⓛⓔⓐ@prospect.example"],
       ["lea@prospect.example", "lea@prospect．example"],
@@ -612,13 +613,27 @@ describe("après la seconde relecture du 14.12.2026", () => {
       ["l-a@p.example", "l－a@p.example"],
       ["l_a@p.example", "l＿a@p.example"],
     ].entries()) {
-      await viderJournaux();
-      const { titulaire } = await titulaireAvec(`w16-r2-sosie-${i}@exemple.fr`, "hubspot");
       await repondre({ HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA: { total: 1, results: [ficheHubspot("501", sosie)] } });
       const r = await lancer(titulaire, premier(NOTER), { courriel: tapee, sujet: "Rendez-vous du 12" });
       expect(await etat(titulaire, r.id), sosie).toBe("echec");
-      expect(await compteur(titulaire, "workflows_echecs_reponse_refusee"), sosie).toBe(1);
+      expect(await compteur(titulaire, "workflows_echecs_reponse_refusee"), sosie).toBe(i + 1);
       expect(await propositions(titulaire, r.id), sosie).toEqual([]);
+    }
+  });
+
+  it("les sosies chez Capsule (adresses en liste, identifiant numérique) et chez Salesforce : refusés", async () => {
+    const titulaires: Record<string, string> = {};
+    for (const [i, [app, outil, rep]] of ([
+      ["capsule_crm", "CAPSULE_CRM_SEARCH_PARTIES", (a: string) => ({ parties: [{ id: 182736455, type: "person", emailAddresses: [{ address: a }] }] })],
+      ["salesforce", "SALESFORCE_SEARCH_CONTACTS", (a: string) => ({ totalSize: 1, done: true, records: [{ Id: "0035g00000AbCdEAAZ", Email: a }] })],
+    ] as [string, string, (a: string) => Json][]).flatMap(([app, outil, f]) => ["ⓛⓔⓐ@prospect.example", "lea@prospect.exampl\u24d4"].map((x): [string, string, Json] => [app, outil, f(x)])).entries()) {
+      titulaires[app] ??= (await titulaireAvec(`w16-r3-sosie-${app}@exemple.fr`, app)).titulaire;
+      const titulaire = titulaires[app];
+      await repondre({ [outil]: rep });
+      const r = await lancer(titulaire, premier(NOTER), { courriel: ADR, sujet: "Rendez-vous du 12" });
+      expect(await etat(titulaire, r.id), `${app} ${JSON.stringify(rep)}`).toBe("echec");
+      expect(await compteur(titulaire, "workflows_echecs_reponse_refusee"), `${app}`).toBe((i % 2) + 1);
+      expect(await propositions(titulaire, r.id), `${app}`).toEqual([]);
     }
   });
 
@@ -652,7 +667,14 @@ describe("après la seconde relecture du 14.12.2026", () => {
       const g = base();
       const prep = g.graph.find((x: Json) => x.id === "fiche-prepare");
       prep.mapConfig = JSON.stringify({ ...JSON.parse(prep.mapConfig), application: { const: "capsule_crm" } });
-      expect(() => verifier(g)).toThrow("la recherche d'une fiche lue suit une correspondance sans application");
+      expect(() => verifier(g)).toThrow("la recherche d'une fiche lue ne nomme pas d'application");
+    });
+
+    it("une recherche relue dans une condition : refusée, avec son motif", () => {
+      const g = base();
+      const i = g.graph.findIndex((x: Json) => x.id === "fiche");
+      g.graph[i] = { type: "conditional", id: "si-courriel", steps: [{ type: "tool", id: "fiche", toolId: "geste_crm__chercher_contact" }], predicates: [{ op: "exists", value: { path: "inputData.courriel" } }] };
+      expect(() => verifier(g)).toThrow("la recherche d'une fiche lue suit directement sa correspondance, hors d'une condition");
     });
 
     it("le champ « fiche » ailleurs que juste avant l'outil qui le reçoit : refusé", () => {
@@ -664,7 +686,7 @@ describe("après la seconde relecture du 14.12.2026", () => {
     });
   });
 
-  it("la fiche vient du calcul que nomme la correspondance, pas d'un autre résultat aux mêmes clés", async () => {
+  it("deux fiches lues sur une recherche : la note part sur celle que nomme sa correspondance", async () => {
     // Une recherche, deux fiches lues à deux adresses ; la note nomme la seconde : elle part sur la sienne, jamais sur l'autre.
     const g = {
       id: "sales-outreach.essai-deux-fiches",

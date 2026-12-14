@@ -791,7 +791,8 @@ export function verifier(g: unknown): Graphe {
     const calcul = parId.get(f)!;
     const r = (calcul.args as Record<string, unknown>)[ARG_REPONSE_FICHE] as { step: string };
     const prep = cfgDe(voisines(r.step).avant);
-    if (!prep || Object.hasOwn(prep, CHAMP_APPLICATION)) refus(`${id} : la recherche d'une fiche lue suit une correspondance sans application`);
+    if (!prep) return refus(`${id} : la recherche d'une fiche lue suit directement sa correspondance, hors d'une condition`);
+    if (Object.hasOwn(prep, CHAMP_APPLICATION)) refus(`${id} : la recherche d'une fiche lue ne nomme pas d'application`);
   }
   // Une correspondance qui remplit « fiche » : suivie, dans la même liste, de l'outil du geste qui la reçoit.
   for (const e of parId.values()) {
