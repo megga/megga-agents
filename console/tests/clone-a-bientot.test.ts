@@ -92,4 +92,13 @@ describe("partir vers « À bientôt »", () => {
     expect(() => oublierPrenom()).not.toThrow();
     expect(replace).toHaveBeenCalledTimes(2);
   });
+
+  it("l'écran lit le prénom une fois : il quitte l'onglet et reste le temps de la page", async () => {
+    vi.resetModules();
+    const m = await import("@/components/clone/a-bientot");
+    await m.partirVersABientot("Camille");
+    expect(m.prenomDeLaPage()).toBe("Camille");
+    expect(m.prenomGarde()).toBeNull();
+    expect(m.prenomDeLaPage()).toBe("Camille");
+  });
 });

@@ -30,6 +30,7 @@ export function EcranEssai({ utilisateur, prenom, paiement, voulue: v }: { utili
   const [envoi, setEnvoi] = useState<Offre | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [deconnexion, setDeconnexion] = useState(false);
+  const [sortie, setSortie] = useState(false);
 
   const offres = useRef<HTMLDivElement>(null);
   // Jusqu'à quand un appui sur une offre ne compte pas (voir le glissement de l'ouverture).
@@ -186,7 +187,22 @@ export function EcranEssai({ utilisateur, prenom, paiement, voulue: v }: { utili
           <DialogTitle className="text-[22px] leading-[27.5px] font-medium tracking-[-0.66px]">{TC.seDeconnecterConfirmer}</DialogTitle>
           <Actions>
             <button type="button" className={BOUTON2_FEN} onClick={() => setDeconnexion(false)}>{TC.annuler}</button>
-            <button type="button" className={BOUTON} onClick={() => void seDeconnecter(prenom)}>{TC.seDeconnecter}</button>
+            <button
+              type="button"
+              className={BOUTON}
+              disabled={sortie}
+              onClick={async () => {
+                setSortie(true);
+                // La session pas fermée : la fenêtre se ferme et l'erreur se dit sous les offres.
+                if (!(await seDeconnecter(prenom))) {
+                  setSortie(false);
+                  setDeconnexion(false);
+                  setErreur(TC.erreurGenerale);
+                }
+              }}
+            >
+              {TC.seDeconnecter}
+            </button>
           </Actions>
         </DialogContent>
       </Dialog>

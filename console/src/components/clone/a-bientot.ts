@@ -24,7 +24,20 @@ export function prenomGarde(): string | null {
   }
 }
 
-/** « Se reconnecter » : le prénom n'a plus à rester dans l'onglet. */
+/**
+ * Le prénom de l'écran, lu une seule fois par page : il quitte aussitôt le stockage de l'onglet (une adresse rouverte, un
+ * onglet dupliqué ne le montrent plus) et reste en mémoire le temps de la page.
+ */
+let prenomLu: string | null | undefined;
+export function prenomDeLaPage(): string | null {
+  if (prenomLu === undefined) {
+    prenomLu = prenomGarde();
+    oublierPrenom();
+  }
+  return prenomLu;
+}
+
+/** Le prénom n'a plus à rester dans l'onglet. */
 export function oublierPrenom() {
   try {
     sessionStorage.removeItem(CLE);
