@@ -502,7 +502,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] S2e, les applications à clé dans leur fichier (PR 524)
 - [x] S3, les essais en invariants (PR 527)
 - [x] S9, les mesures, les purges, la restauration (migrations 30 et 0007)
-- [x] N2, les écritures des applications à clé (PR 553 ; contact Close et folk, brouillon MailerLite et Brevo ; reste : la tâche après G2, Odoo, comptes d'essai)
+- [x] N2, les écritures des applications à clé (PR 544 ; contact Close et folk, brouillon MailerLite et Brevo ; reste : la tâche après G2, Odoo, comptes d'essai)
 - [x] A1, gestion de projet et notes (PR 550 ; OneNote au bloc G ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] A2, ventes (PR 553 ; FreshBooks remplacée par FreeAgent, Square sortie ; reste : comptes d'essai, relevés, ouverture en essai)
 - [ ] G, Google par l'adresse
