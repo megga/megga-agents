@@ -497,7 +497,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] S3, les essais en invariants (PR 527)
 - [x] S9, les mesures, les purges, la restauration (migrations 30 et 0007)
 - [x] N2, les écritures des applications à clé (PR à venir ; contact Close et folk, brouillon MailerLite et Brevo ; reste : la tâche après G2, Odoo, comptes d'essai)
-- [x] A1, gestion de projet et notes (PR à venir ; OneNote au bloc G ; reste : comptes d'essai, relevés, ouverture en essai)
+- [x] A1, gestion de projet et notes (PR 550 ; OneNote au bloc G ; reste : comptes d'essai, relevés, ouverture en essai)
 - [ ] G, Google par l'adresse
 - [ ] RF, le rattachement final
 
@@ -515,15 +515,15 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 
 **A1**
 
-- [x] Trello (PR à venir ; la tâche et la liste ; reste : compte d'essai, relevé, ouverture en essai, mesures)
-- [x] Asana (PR à venir ; la tâche seule ; reste : compte d'essai, relevé, ouverture en essai, mesures)
-- [x] ClickUp (PR à venir ; la tâche seule ; reste : compte d'essai, relevé, ouverture en essai, mesures)
-- [x] Jira (PR à venir ; la tâche et la liste ; reste : compte d'essai, relevé, ouverture en essai, mesures)
-- [x] monday (PR à venir ; la tâche seule, sans description ; reste : compte d'essai, relevé, ouverture en essai, mesures)
-- [x] Microsoft Planner (PR à venir ; la tâche, sans description, et la liste ; reste : compte d'essai, relevé, ouverture en essai, mesures)
-- [x] Confluence (PR à venir ; la lecture d'une page ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Trello (PR 550 ; la tâche et la liste ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Asana (PR 550 ; la tâche seule ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] ClickUp (PR 550 ; la tâche seule ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Jira (PR 550 ; la tâche et la liste ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] monday (PR 550 ; la tâche seule, sans description ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Microsoft Planner (PR 550 ; la tâche, sans description, et la liste ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Confluence (PR 550 ; la lecture d'une page ; reste : compte d'essai, relevé, ouverture en essai, mesures)
 - [ ] OneNote (passée au bloc G : aucun geste)
-- [x] Coda (PR à venir ; la page créée et lue, par sa clé ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Coda (PR 550 ; la page créée et lue, par sa clé ; reste : compte d'essai, relevé, ouverture en essai, mesures)
 
 **A2**
 
