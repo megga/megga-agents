@@ -108,7 +108,7 @@ def etat(n, p95, maxi, ratees=0):
 def test_l_etat_de_la_console(tmp_path, capsys):
     f = tmp_path / "etat.json"
     # Le cumul que la veille de l'objet tient : le 95e centile à la borne de son seau, une seconde pile sous le seuil.
-    for donnees, code in [(etat(40, 1000, 4800), 0), (etat(40, 1250, 1300), 1), (etat(40, 300, 300, ratees=2), 3), (etat(19, 300, 300), 2), (etat(0, None, None, 3), 2)]:
+    for donnees, code in [(etat(40, 1000, 4800), 0), (etat(40, 1250, 1300), 1), (etat(40, 300, 300, ratees=2), 3), (etat(19, 300, 300), 2), (etat(0, None, None), 2)]:
         f.write_text(json.dumps(donnees), encoding="utf-8")
         assert s.principal(["x", str(f)]) == code, donnees
         sortie = json.loads(capsys.readouterr().out)
@@ -125,3 +125,20 @@ def test_l_etat_de_la_console(tmp_path, capsys):
     f.write_text(json.dumps(donnees), encoding="utf-8")
     assert s.principal(["x", str(f)]) == 0
     assert json.loads(capsys.readouterr().out)["depuis"] is None
+
+
+def test_des_ratees_sans_aucune_reussie(tmp_path, capsys):
+    # Des gestes qui ont tous reçu 503 : un signal à lire, jamais « pas de conclusion » comme un relevé vide.
+    f = tmp_path / "etat.json"
+    f.write_text(json.dumps(etat(0, None, None, 3)), encoding="utf-8")
+    assert s.principal(["x", str(f)]) == 4
+    sortie = json.loads(capsys.readouterr().out)
+    assert sortie["source"] == "etat" and sortie["n"] == 0 and sortie["ratees"] == 3 and "aucune réussie" in sortie["verdict"]
+    # De même dans un export du journal.
+    assert s.principal(["x", ecrire(tmp_path, [ratee()] * 2)]) == 4
+    sortie = json.loads(capsys.readouterr().out)
+    assert sortie["n"] == 0 and sortie["ratees"] == 2 and "aucune réussie" in sortie["verdict"]
+    # Ni ratée ni réussie : toujours pas de conclusion.
+    f.write_text(json.dumps(etat(0, None, None)), encoding="utf-8")
+    assert s.principal(["x", str(f)]) == 2
+    assert "aucune confirmation" in json.loads(capsys.readouterr().out)["verdict"]

@@ -136,7 +136,11 @@ export function cumulerConfirmations(etat, releve, maintenant = Date.now()) {
     for (const brut of releve.jours.slice(0, 4)) {
       const j = jourDeConfirmations(brut);
       if (!j || !permis.has(brut.jour)) continue;
-      const d = (e[brut.jour] ??= { instances: {}, anciens: null });
+      // Un jour gardé abîmé (sans `instances`, ou qui n'est pas un objet) est réparé : sinon chaque veille lèverait une
+      // erreur ici, et sli.confirmations resterait vide pour toujours.
+      let d = e[brut.jour];
+      if (!d || typeof d !== "object") d = e[brut.jour] = { instances: {}, anciens: null };
+      if (!d.instances || typeof d.instances !== "object") d.instances = {};
       const avant = d.instances[instance];
       if (avant && avant.n + avant.ratees > j.n + j.ratees) continue;
       d.instances[instance] = { ...j, vu: maintenant };
@@ -149,7 +153,7 @@ export function cumulerConfirmations(etat, releve, maintenant = Date.now()) {
   }
   for (const [jour, d] of Object.entries(e)) {
     if (jour < plusVieux) delete e[jour];
-    else if (jour < hier && Object.keys(d.instances ?? {}).length) {
+    else if (jour < hier && Object.keys(d?.instances ?? {}).length) {
       e[jour] = { instances: {}, anciens: Object.values(d.instances).reduce(additionner, d.anciens ?? null) };
     }
   }
@@ -170,6 +174,11 @@ function centile95(t) {
 
 const chiffresConfirmations = (t) => ({ n: t?.n ?? 0, p95_ms: centile95(t), max_ms: t?.max_ms ?? null, ratees: t?.ratees ?? 0 });
 const totalDuJour = (d) => Object.values(d?.instances ?? {}).reduce(additionner, d?.anciens ?? null);
+
+/** Les confirmations ratées de chaque jour gardé, { [jour]: nombre } : la veille compare deux relevés pour alerter. */
+export function rateesParJour(etat) {
+  return Object.fromEntries(Object.entries(etat ?? {}).map(([jour, d]) => [jour, totalDuJour(d)?.ratees ?? 0]));
+}
 
 /**
  * Ce que GET /admin/console/base montre (sli.confirmations) : chaque jour gardé, puis le cumul de tous (`depuis` : le
@@ -486,6 +495,18 @@ export class ConsoleConteneur extends Conteneur {
     });
     const d = await r.json().catch(() => null);
     if (d) console.log(JSON.stringify({ evt: "console_vider", statut: r.status, en_cours: d.en_cours ?? null, fermes: d.fermes ?? null, restants: d.restants ?? null, ms: d.ms ?? null }));
+    await this.releverAvantArret().catch(() => null);
+  }
+
+  /**
+   * Le dernier relevé des confirmations, juste avant SIGTERM : le compte vit dans le processus de la console, et les
+   * requêtes en cours viennent de finir. Tout arrêt doux passe ici (le gel, une restauration, un retour arrière, un
+   * redémarrage). Seulement le service normal de l'option B ; le temps qu'il prend est borné par SANTE_MS.
+   */
+  async releverAvantArret() {
+    const r = this.recopie();
+    if (!(await r.active()) || (await r.charger()).bail?.service !== "normal") return null;
+    return this.releverBase(Date.now(), { seulementConfirmations: true });
   }
 
   /** L'arrêt doux de Conteneur ; la prochaine requête revérifie la console. Chronométré dans le journal. */
@@ -572,8 +593,7 @@ export class ConsoleConteneur extends Conteneur {
    */
   async veiller(maintenant = Date.now()) {
     if (await this.ctx.storage.get("a_redemarrer")) {
-      // Le relevé d'abord : la console répond encore, ses confirmations depuis la dernière veille ne se perdent pas.
-      if (await this.recopie().active()) await this.releverBase(maintenant, { seulementConfirmations: true }).catch(() => null);
+      // Les confirmations depuis la dernière veille sont relevées dans l'arrêt doux, juste avant SIGTERM (vider).
       await this.arreterEnDouceur("redémarrage");
       await this.ctx.storage.delete("a_redemarrer");
     }
@@ -620,13 +640,21 @@ export class ConsoleConteneur extends Conteneur {
     // Le relevé des confirmations (D3), cumulé : une erreur ici ne coûte que ce relevé, jamais celui de l'écart.
     let confirmations = null;
     try {
-      const cumul = cumulerConfirmations(await this.ctx.storage.get("base_confirmations"), releve, maintenant);
+      const garde = await this.ctx.storage.get("base_confirmations");
+      const cumul = cumulerConfirmations(garde, releve, maintenant);
       confirmations = resumerConfirmations(cumul);
+      const avant = rateesParJour(garde);
       await this.ctx.storage.put("base_confirmations", cumul);
+      // Une confirmation ratée (un geste qui a reçu 503) : une alerte à chaque hausse du compte du jour, jamais à chaque
+      // veille. Notée après l'écriture du cumul : un cumul qui n'a pas pu s'écrire refera la même comparaison.
+      for (const [jour, n] of Object.entries(rateesParJour(cumul))) {
+        const hausse = n - (avant[jour] ?? 0);
+        if (hausse > 0) await this.noterAlerte("recopie_confirmations", `${n} confirmation(s) ratée(s) le ${jour} (${hausse} de plus)`);
+      }
     } catch (e) {
       console.error("relevé des confirmations :", String(e?.name ?? "erreur"));
     }
-    // Avant un redémarrage : les confirmations seulement ; l'écart sera relevé après, une seule fois pour cette veille.
+    // Avant un arrêt doux (releverAvantArret) : les confirmations seulement ; l'écart reste à la veille, une fois par passage.
     if (seulementConfirmations) return null;
     const jour = new Date(maintenant).toISOString().slice(0, 10);
     const avant = await this.ctx.storage.get("base_sli");

@@ -130,8 +130,73 @@ test("le cumul passe minuit, additionne les jours qui ne changent plus, oublie a
   assert.deepEqual(resumerConfirmations(f).cumul, { depuis: j0, n: 30, p95_ms: 300, max_ms: 300, ratees: 30 });
 });
 
-test("un redémarrage : les confirmations relevées avant l'arrêt, l'écart relevé une seule fois pour la veille", async () => {
+test("un jour gardé sans `instances` (ou qui n'est pas un objet) est réparé : le cumul repart", async () => {
   const j = jourDe(MIDI);
+  for (const abime of [{ anciens: null }, { instances: null, anciens: null }, null, 5]) {
+    const e = cumulerConfirmations({ [j]: abime }, releve("a", jourDuReleve(j, [40, 60], 1)), MIDI);
+    assert.deepEqual(resumerConfirmations(e).cumul, { depuis: j, n: 2, p95_ms: 60, max_ms: 60, ratees: 1 }, JSON.stringify(abime));
+  }
+  // Un jour d'avant-hier abîmé ne bloque pas non plus l'addition des jours qui ne changent plus.
+  assert.doesNotThrow(() => cumulerConfirmations({ [jourDe(MIDI - 3 * JOUR)]: null }, null, MIDI));
+  // Par la veille : le cumul gardé abîmé, sli.confirmations n'est plus vide.
+  const { o } = objet({ options: { sante: () => Response.json({ ok: true, revision: "x", base: { ecart_s: 0.1 }, confirmations: releve("a", jourDuReleve(j, [40], 0)) }) } });
+  await o.recopie().activer(true);
+  o.exporterSiDu = async () => null;
+  await o.ctx.storage.put("base_confirmations", { [j]: { anciens: null } });
+  await o.veiller(MIDI);
+  assert.equal((await o.ctx.storage.get("base_sli")).confirmations.cumul.n, 1);
+});
+
+test("une confirmation ratée lève une alerte à chaque hausse du compte du jour, jamais à chaque veille", async () => {
+  const j = jourDe(MIDI);
+  let ratees = 0;
+  const { o } = objet({ options: { sante: () => Response.json({ ok: true, revision: "x", base: { ecart_s: 0.1 }, confirmations: releve("a", jourDuReleve(j, [40], ratees)) }) } });
+  await o.recopie().activer(true);
+  o.exporterSiDu = async () => null;
+  const alertes = async () => (await o.etat()).alertes.filter((a) => a.quoi === "recopie_confirmations");
+  await o.veiller(MIDI);
+  assert.equal((await alertes()).length, 0, "aucune ratée, aucune alerte");
+  ratees = 2;
+  await o.veiller(MIDI + 240_000);
+  ratees = 2;
+  await o.veiller(MIDI + 480_000);
+  let a = await alertes();
+  assert.equal(a.length, 1, "une hausse, une alerte, pas une de plus à la veille suivante");
+  assert.equal(a[0].fois ?? 1, 1);
+  assert.match(a[0].message, /^2 confirmation\(s\) ratée\(s\) le \d{4}-\d{2}-\d{2} \(2 de plus\)$/);
+  ratees = 3;
+  await o.veiller(MIDI + 720_000);
+  a = await alertes();
+  assert.equal(a.length, 2, "une nouvelle hausse, une nouvelle alerte");
+  assert.match(a[1].message, /^3 confirmation\(s\) ratée\(s\) .* \(1 de plus\)$/);
+});
+
+test("un arrêt doux (le gel) : les confirmations relevées juste avant SIGTERM, jamais perdues", async () => {
+  // Le relevé d'avant l'arrêt lit l'heure réelle (vider ne reçoit pas d'heure) : l'essai aussi.
+  const t = Date.now();
+  const j = jourDe(t);
+  const temps = [40];
+  const { o, journal } = objet({
+    options: { sante: () => Response.json({ ok: true, revision: "x", base: { ecart_s: 0.1 }, confirmations: releve("avant", jourDuReleve(j, temps, 0)) }) },
+  });
+  await o.recopie().activer(true);
+  o.exporterSiDu = async () => null;
+  await o.fetch(new Request("https://console.megga.ai/"));
+  await o.veiller(t);
+  assert.equal((await o.ctx.storage.get("base_confirmations"))[j].instances.avant.n, 1);
+  // Une confirmation de plus après la dernière veille, puis le gel : relevée avant que le processus s'arrête.
+  temps.push(55);
+  const santes = journal.santes;
+  await muet(() => o.geler("essai"));
+  assert.ok(journal.signaux.length >= 1, "la console s'est arrêtée");
+  assert.equal(journal.santes, santes + 1, "un relevé, avant SIGTERM");
+  assert.equal((await o.ctx.storage.get("base_confirmations"))[j].instances.avant.n, 2, "la confirmation d'après la veille n'est pas perdue");
+});
+
+test("un redémarrage : les confirmations relevées dans l'arrêt doux, l'écart relevé une seule fois pour la veille", async () => {
+  // Le relevé d'avant l'arrêt lit l'heure réelle (vider ne reçoit pas d'heure) : l'essai aussi.
+  const t = Date.now();
+  const j = jourDe(t);
   let instance = "avant";
   const { o, journal } = objet({
     options: { sante: () => Response.json({ ok: true, revision: "x", base: { txid: 9, txid_recopie: 9, ecart_txid: 0, ecart_s: 0.1 }, confirmations: releve(instance, jourDuReleve(j, [40], 0)) }) },
@@ -146,7 +211,7 @@ test("un redémarrage : les confirmations relevées avant l'arrêt, l'écart rel
     instance = "apres"; // la console relancée compte depuis zéro, sous un identifiant neuf
     return r;
   };
-  await muet(() => o.veiller(MIDI));
+  await muet(() => o.veiller(t));
   assert.ok(journal.signaux.length >= 1, "la console s'est arrêtée");
   const sli = await o.ctx.storage.get("base_sli");
   assert.equal(sli.confirmations.cumul.n, 2, "la confirmation d'avant l'arrêt n'est pas perdue");

@@ -21,7 +21,8 @@ des conteneurs n'arrivant pas chez Cloudflare). Son 95e centile est lu à la bor
 sur 1000 ms) : la conclusion au seuil est la même qu'avec chaque mesure.
 
 Sort 0 sous le seuil ; 1 au-dessus ; 2 sans conclusion (un fichier illisible, aucune mesure, ou moins de 20 mesures) ;
-3 sous le seuil, mais avec des confirmations ratées à lire. Le 95e centile est le rang le plus proche (avec 20 mesures, la 19e).
+3 sous le seuil, mais avec des confirmations ratées à lire ; 4 des confirmations ratées sans aucune réussie (un signal, pas
+une absence de données : à lire avant tout). Le 95e centile est le rang le plus proche (avec 20 mesures, la 19e).
 """
 
 from __future__ import annotations
@@ -151,6 +152,9 @@ def verdict(sortie: dict, n: int, p95: float, ratees: int) -> int:
     return 0
 
 
+RATEES_SEULES = "des confirmations ratées, aucune réussie : à lire avant tout, le seuil ne se mesure pas"
+
+
 def mesures(texte: str) -> list[float]:
     return releve(texte)["ms"]
 
@@ -173,9 +177,9 @@ def principal(argv: list[str]) -> int:
     if etat is not None:
         sortie = {"source": "etat", "depuis": etat["depuis"], "n": etat["n"], "ratees": etat["ratees"], "seuil": SEUIL_MS}
         if not etat["n"]:
-            sortie["verdict"] = "aucune confirmation au relevé : pas de conclusion"
+            sortie["verdict"] = RATEES_SEULES if etat["ratees"] else "aucune confirmation au relevé : pas de conclusion"
             print(json.dumps(sortie, ensure_ascii=False))
-            return 2
+            return 4 if etat["ratees"] else 2
         sortie.update({"p95": etat["p95"], "max": etat["max"]})
         code = verdict(sortie, etat["n"], etat["p95"], etat["ratees"])
         print(json.dumps(sortie, ensure_ascii=False))
@@ -187,9 +191,9 @@ def principal(argv: list[str]) -> int:
     ms = r["ms"]
     sortie: dict = {"n": len(ms), "ratees": r["ratees"], "illisibles": r["illisibles"], "seuil": SEUIL_MS}
     if not ms:
-        sortie["verdict"] = "aucune ligne recopie_confirmee lisible : pas de conclusion"
+        sortie["verdict"] = RATEES_SEULES if r["ratees"] else "aucune ligne recopie_confirmee lisible : pas de conclusion"
         print(json.dumps(sortie, ensure_ascii=False))
-        return 2
+        return 4 if r["ratees"] else 2
     sortie.update({"min": min(ms), "mediane": centile(ms, 0.5), "p95": centile(ms, 0.95), "max": max(ms)})
     code = verdict(sortie, len(ms), sortie["p95"], r["ratees"])
     print(json.dumps(sortie, ensure_ascii=False))
