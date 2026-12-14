@@ -93,7 +93,7 @@ export const outilJournal = (x: unknown): string | null => (typeof x === "string
 export const MOTIFS_WORKFLOW = [
   // Les échecs d'une étape.
   "adresse", "adresse_titulaire", "calcul", "chemin_absent", "commentaire_commande", "commentaire_mention", "commentaire_reference",
-  "contenu_efface", "contenu_recu", "creneau_pris", "devises", "droits", "entree_effacee", "filtre", "gestes_changes", "identite",
+  "contenu_efface", "contenu_recu", "corps_absent", "creneau_pris", "devises", "droits", "entree_effacee", "filtre", "gestes_changes", "identite",
   "liste_trop_longue", "micros", "montant", "pieces_invalides", "pieces_recues", "pieces_sans_outil", "pont_aucune",
   "pont_choix_invalide", "pont_choix_recu", "pont_date", "pont_entree", "pont_lus_lecture", "pont_non_connectee",
   "pont_outil_absent", "pont_plusieurs", "pont_sensible", "reponse_refusee", "sans_correspondance", "specialite_changee",

@@ -192,7 +192,8 @@ export const CORPS_PREMIER_MAX = 4000;
  * l'outil ; le premier mail porte alors son corps, coupé à CORPS_PREMIER_MAX. Il est relu à part (boite.mail, la lecture de
  * lire_mail) plutôt que par un lot avec corps : chez Gmail, un lot avec corps lirait les vingt mails en entier ; chez
  * Microsoft, il ferait venir les vingt corps dans la même réponse. Une lecture de plus, d'un seul mail. Le corps n'est
- * jamais gardé (retenir n'écrit que les en-têtes) ; le mail disparu entre la recherche et sa lecture : rendu sans corps.
+ * jamais gardé (retenir n'écrit que les en-têtes). Le mail disparu entre la recherche et sa lecture, ou la relecture en panne :
+ * rendu sans corps, et l'étape qui l'a déclaré échoue (workflows.ts, simpleSuivi, `corps_absent`).
  */
 export async function chercherMails(m: Magasin, e: Record<string, unknown>, corpsPremier = false): Promise<string> {
   const acces = await accesPour(m, "mail", false);
@@ -205,7 +206,7 @@ export async function chercherMails(m: Magasin, e: Record<string, unknown>, corp
   const l: Record<string, unknown>[] = [];
   for (const x of r.mails) l.push({ id: await retenir(m, x), sens: x.sens, de: x.de, a: x.a, sujet: x.sujet, date: new Date(x.date).toISOString() });
   if (corpsPremier && r.mails.length) {
-    const lu = await boite.mail(m, acces, r.mails[0].id);
+    const lu = await boite.mail(m, acces, r.mails[0].id).catch(() => null);
     if (lu) l[0].corps = lu.corps.slice(0, CORPS_PREMIER_MAX);
   }
   return JSON.stringify(l);

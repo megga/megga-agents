@@ -227,7 +227,7 @@
       "outputSchema": { "type": "object" },
       "graph": [
         { "type": "mapping", "id": "mail-prepare", "mapConfig": "{\"requete\":{\"template\":\"${initData.objet}\"},\"de\":{\"initData\":true,\"path\":\"de\"}}" },
-        { "type": "tool", "id": "mail", "toolId": "clone_chercher_mails" },
+        { "type": "tool", "id": "mail", "toolId": "clone_chercher_mails", "corps": true },
         {
           "type": "mapping",
           "id": "taches-consigne",

@@ -1148,6 +1148,8 @@ function apiGoogle(url, autorisation, methode = "GET", corps = "") {
     if (!m) return json({ error: { code: 404 } }, 404);
     // Les en-têtes seulement : ni corps ni parties.
     if (q.get("format") === "metadata") return json({ ...m, payload: { mimeType: m.payload.mimeType, headers: enTetesDemandes(m.payload.headers, q) } });
+    // Sa relecture entière, au choix de l'essai (le lot du corps) : disparu (404) ou en panne (503).
+    if (w3.relectureGmail && m.id === "recu-0") return json({ error: { code: w3.relectureGmail } }, w3.relectureGmail);
     // Le corps du premier reçu, au choix de l'essai (le lot du corps, 14.12.2026) : en texte, à la place du sien.
     if (w3.corpsGmail !== null && m.id === "recu-0") return json({ ...m, payload: { ...m.payload, mimeType: "text/plain", body: { data: b64(w3.corpsGmail) } } });
     return json(m);
@@ -1155,6 +1157,8 @@ function apiGoogle(url, autorisation, methode = "GET", corps = "") {
   if (url.pathname === "/gmail/v1/users/me/messages") {
     // « in:sent », mais pas « -in:sent » (les reçus).
     const tous = /(^|\s)in:sent/.test(q.get("q") ?? "") ? ENVOYES : RECUS;
+    // Aucun mail trouvé, au choix de l'essai (le lot du corps) : la réponse de Gmail, sans liste.
+    if (w3.aucunTrouve) return json({ resultSizeEstimate: 0 });
     const debut = Number(q.get("pageToken") ?? 0);
     const max = Number(q.get("maxResults") ?? 20);
     const page = tous.slice(debut, debut + max);
@@ -1453,6 +1457,8 @@ function graphe(url, methode, corps, autorisation) {
     const x = msMessages.find((y) => y.id === id);
     if (methode === "GET" && !m[2]) {
       if (!lireMail) return msErreur(403);
+      // Le corps d'un mail relu, au choix de l'essai (le lot du corps, 14.12.2026), à la place du sien.
+      if (x && w3.corpsOutlook !== null) return json({ ...x, body: { contentType: "text", content: w3.corpsOutlook } });
       return x ? json(x) : msErreur(404);
     }
     if (!a("Mail.ReadWrite") && !(m[2] === "send" && a("Mail.Send"))) return msErreur(403);
@@ -1774,6 +1780,12 @@ const w3Defaut = () => ({
   personne: "AbC123_x",
   // Le lot du corps (14.12.2026) : le corps du premier reçu du Gmail d'essai, en texte ; null, le sien.
   corpsGmail: null,
+  // Sa relecture entière : 404 (le mail disparu) ou 503 (en panne) ; 0, lue.
+  relectureGmail: 0,
+  // Le corps d'un mail relu chez Outlook, en texte ; null, le sien.
+  corpsOutlook: null,
+  // Aucun mail trouvé par la recherche Gmail.
+  aucunTrouve: false,
   commentaires: [{ id: 1, body: "Bonjour, ma commande n'est pas arrivée." }],
   // W5 : une facture qui porterait un secret de paiement.
   secretFacture: false,

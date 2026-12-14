@@ -1,7 +1,8 @@
-// Le lot du corps (choix de Julien du 14.12.2026) : dans une étape « clone_chercher_mails » d'un workflow, et nulle part
-// ailleurs, le premier mail trouvé porte son corps, coupé à 4 000 signes ; la conversation garde les en-têtes. Le moyen : un
-// paramètre de l'interprète passé à executerOutil, puis à faire et à mains.chercherMails ; jamais une clé de l'entrée ni du
-// schéma de l'outil. La souillure ne change pas : le contenu reste souillé, marqué « boîte » avec une vraie boîte (jamais
+// Le lot du corps (choix de Julien du 14.12.2026) : dans une étape « clone_chercher_mails » d'un workflow qui le déclare
+// (« corps »: true, relu au chargement), et nulle part ailleurs, le premier mail trouvé porte son corps, coupé à 4 000 signes ;
+// la conversation garde les en-têtes. Pas pour un agent sans lire_mail ; déclaré et non obtenu, l'étape échoue (corps_absent).
+// Le moyen : un paramètre de l'interprète passé à executerOutil, puis à faire et à mains.chercherMails ; jamais une clé de
+// l'entrée ni du schéma de l'outil. La souillure ne change pas : le contenu reste souillé, marqué « boîte » avec une vraie boîte (jamais
 // écrit dans l'état, effacé à la pause), « MEGGA: » y est neutralisé, il arrive échappé dans un gabarit, et rien ne garde le
 // corps. Puis le workflow tache-depuis-mail (annexe C du plan 29), de bout en bout. Les boîtes et les éditeurs sont les faux
 // de test/faux-modeles.js, sous des comptes d'essai : aucun compte réel.
@@ -146,11 +147,13 @@ describe("le corps du premier mail, dans une étape de workflow seulement", () =
     expect(Object.values(await toutDechiffre(titulaire)).join("\n")).not.toContain(MARQUEUR);
   });
 
-  it("vraie boîte (Outlook) : le premier porte son corps ; la recherche ne demande aucun corps, le premier est relu seul", async () => {
+  it("vraie boîte (Outlook) : le premier porte son corps, coupé à 4 000 ; la recherche ne demande aucun corps, le premier est relu seul", async () => {
     const { titulaire } = await titulaireAvec("corps-outlook@exemple.fr", "outlook");
+    const long = `${MARQUEUR} ${"Une phrase du chantier. ".repeat(250)}`;
+    await regler({ w3: { corpsOutlook: long } });
     const l = await chercher(titulaire, {}, true);
-    expect(typeof l[0].corps).toBe("string");
-    expect(l[0].corps.length).toBeGreaterThan(0);
+    expect(long.length).toBeGreaterThan(4000);
+    expect(l[0].corps).toBe(long.slice(0, 4000));
     for (const x of l.slice(1)) expect(x).not.toHaveProperty("corps");
     const graph = (await journal()).filter((x) => x.hote === "graph.microsoft.example" && x.methode === "GET" && /\/me(\/mailFolders\/\w+)?\/messages/.test(x.chemin));
     const listes = graph.filter((x) => /\/messages$/.test(x.chemin));
@@ -218,7 +221,7 @@ describe("la souillure du corps, dans un workflow", () => {
     }
   }
   const correspondance = (id: string, cfg: Json) => ({ type: "mapping", id, mapConfig: JSON.stringify(cfg) });
-  const RECHERCHE = [correspondance("req", { requete: { template: "${initData.objet}" } }), { type: "tool", id: "mail", toolId: "clone_chercher_mails" }];
+  const RECHERCHE = [correspondance("req", { requete: { template: "${initData.objet}" } }), { type: "tool", id: "mail", toolId: "clone_chercher_mails", corps: true }];
   const ENVOI = (id: string, corps: Json) => [correspondance(`${id}-prep`, { a: { titulaire: "courriel" }, sujet: { template: "Suivi" }, corps }), { type: "tool", id, toolId: "clone_envoyer_mail" }];
 
   it("avec une vraie boîte : jamais écrit dans l'état ; après la pause, l'étape qui en a besoin échoue en contenu_efface", async () => {
@@ -264,6 +267,120 @@ describe("la souillure du corps, dans un workflow", () => {
     await corpsGmail(`${MARQUEUR} corps`);
     const r = await avecGraphe([...RECHERCHE, correspondance("issue", { issue: { step: "mail", path: "contenu" } })], (id) => lancer(titulaire, id, { objet: "Travaux" }), true);
     expect(r.etat).toBe("echec");
+    expect(await propositions(titulaire, r.id)).toEqual([]);
+  });
+});
+
+describe("la déclaration du corps, étape par étape", () => {
+  const ESSAI = "specialized-chief-of-staff.essai-declaration";
+  const correspondance = (id: string, cfg: Json) => ({ type: "mapping", id, mapConfig: JSON.stringify(cfg) });
+  const graphe = (outil: Json) => ({
+    id: ESSAI, metadata: { specialiste: "specialized-chief-of-staff", version: 1, source: "MEGGA" },
+    inputSchema: { type: "object", properties: { objet: { type: "string" } }, required: ["objet"] }, outputSchema: { type: "object" },
+    graph: [correspondance("req", { requete: { template: "${initData.objet}" } }), outil, correspondance("prep", { prompt: { template: "<email>${stepResults.mail.contenu}</email>" } }), { type: "agent", id: "fin", agentId: "redaction" }],
+  });
+  const recherche = (x: Json = {}) => ({ type: "tool", id: "mail", toolId: "clone_chercher_mails", ...x });
+  async function avec<T>(outil: Json, f: (id: string) => Promise<T>): Promise<T> {
+    WORKFLOWS.set(ESSAI, verifier(graphe(outil)));
+    try {
+      return await f(ESSAI);
+    } finally {
+      WORKFLOWS.delete(ESSAI);
+    }
+  }
+  /** Les consignes de rédaction parties vers le modèle. */
+  const redactions = async () => (await appelsModeles()).filter((c) => c.includes("&lt;email&gt;") || c.includes("<email>"));
+
+  it("au chargement : refusée sur tout autre outil, et hors booléen ; acceptée à true ou false sur la recherche de mails", () => {
+    for (const x of [{ type: "tool", id: "mail", toolId: "clone_lire_mail", corps: true }, recherche({ corps: "true" }), recherche({ corps: 1 }), recherche({ corps: null }), recherche({ corps: {} })])
+      expect(() => verifier(graphe(x)), JSON.stringify(x)).toThrow(WorkflowInvalide);
+    expect(() => verifier(graphe({ type: "tool", id: "mail", toolId: "clone_voir_agenda", corps: false }))).toThrow(/« corps »/);
+    for (const x of [recherche(), recherche({ corps: true }), recherche({ corps: false })]) expect(() => verifier(graphe(x)), JSON.stringify(x)).not.toThrow();
+  });
+
+  it("les workflows livrés : six la déclarent, sur leurs sept recherches ; les quatre autres recherches non", () => {
+    const declare: string[] = [];
+    const sans: string[] = [];
+    for (const g of WORKFLOWS.values())
+      if (copieDuClone(g))
+        for (const e of toutesLesEtapes(g))
+          if (e.type === "tool" && e.toolId === "clone_chercher_mails") (e.corps === true ? declare : sans).push(`${g.id.split(".")[1]}:${e.id}`);
+    expect(declare.sort()).toEqual([
+      "fiche-avant-rendez-vous:echanges", "fixer-rendez-vous:demande", "preparer-rendez-vous:echanges", "relancer-prospect:echange", "repondre-prospect:demande",
+      "repondre-prospect:relecture", "tache-depuis-mail:mail",
+    ]);
+    expect(sans.sort()).toEqual(["pieces-manquantes:recherche", "relance-facture:recherche", "repondre-litige:echanges", "saisir-facture-fournisseur:facture"]);
+  });
+
+  it("sans déclaration, ou à false, même sur la recherche de mails : aucun corps, aucune lecture entière", async () => {
+    for (const [i, outil] of [recherche(), recherche({ corps: false })].entries()) {
+      const { titulaire } = await titulaireAvec(`corps-sans-${i}@exemple.fr`, "gmail");
+      await corpsGmail(`${MARQUEUR} corps`);
+      const r = await avec(outil, (id) => lancer(titulaire, id, { objet: "Travaux" }));
+      expect(r.etat, JSON.stringify(outil)).toBe("finie");
+      expect((await lecturesGmail()).filter((x) => x.format !== "metadata")).toEqual([]);
+      // La rédaction, et la recherche des noms qui la précède : ni l'une ni l'autre ne voit le corps.
+      const c = await redactions();
+      expect(c.length).toBeGreaterThan(0);
+      for (const x of c) expect(x).not.toContain(MARQUEUR);
+      await viderJournaux();
+    }
+  });
+
+  it("un agent sans lire_mail dans ses droits : aucun corps ; avec lire_mail, il l'a", async () => {
+    const { jeton, titulaire } = await titulaireAvec("corps-agent@exemple.fr", "gmail");
+    await corpsGmail(`${MARQUEUR} corps`);
+    expect((await appel("/agents", jeton, { prenom: "Noé", specialite: { catalogue: "specialized-chief-of-staff" }, outils: ["chercher_mails"] })).statut).toBe(201);
+    expect((await appel("/agents", jeton, { prenom: "Lou", specialite: { catalogue: "specialized-chief-of-staff" }, outils: ["chercher_mails", "lire_mail"] })).statut).toBe(201);
+    await viderJournaux();
+    const parAgent = (agent: number, outils: string[]) =>
+      avec(recherche({ corps: true }), (id) =>
+        dans(titulaire, async (m) =>
+          workflows.lancer(vrai(m), id, { objet: "Travaux" }, { parLeTitulaire: true, agent, droits: { outils, applications: [], lecture: true }, tapes: ["objet"], exacts: ["objet"] }),
+        ),
+      ) as Promise<Json>;
+    const sans = await parAgent(2, ["chercher_mails"]);
+    expect(sans.etat, JSON.stringify(sans)).toBe("finie");
+    expect((await lecturesGmail()).filter((x) => x.format !== "metadata")).toEqual([]);
+    for (const c of await redactions()) expect(c).not.toContain(MARQUEUR);
+    await viderJournaux();
+    const avecLire = await parAgent(3, ["chercher_mails", "lire_mail"]);
+    expect(avecLire.etat, JSON.stringify(avecLire)).toBe("finie");
+    expect((await lecturesGmail()).filter((x) => x.format !== "metadata")).toEqual([{ id: "recu-0", format: "full" }]);
+    expect((await redactions()).some((c) => c.includes(MARQUEUR))).toBe(true);
+  });
+
+  it("déclaré et pas obtenu : le mail disparu (404) ou la relecture en panne, l'étape échoue en corps_absent ; rien n'est rédigé", async () => {
+    for (const code of [404, 503]) {
+      const { titulaire } = await titulaireAvec(`corps-absent-${code}@exemple.fr`, "gmail");
+      await regler({ w3: { corpsGmail: `${MARQUEUR} corps`, relectureGmail: code } });
+      const r = await avec(recherche({ corps: true }), (id) => lancer(titulaire, id, { objet: "Travaux" }));
+      expect(r.etat, String(code)).toBe("echec");
+      expect(await compteur(titulaire, "workflows_echecs_corps_absent"), String(code)).toBe(1);
+      expect(await redactions()).toEqual([]);
+      expect(Object.values(await toutDechiffre(titulaire)).join("\n")).not.toContain(MARQUEUR);
+      await viderJournaux();
+    }
+    // Sans la déclaration, la même panne ne change rien : la recherche ne relit pas le mail.
+    const { titulaire } = await titulaireAvec("corps-absent-sans@exemple.fr", "gmail");
+    await regler({ w3: { relectureGmail: 503 } });
+    expect((await avec(recherche(), (id) => lancer(titulaire, id, { objet: "Travaux" }))).etat).toBe("finie");
+  });
+
+  it("aucun mail trouvé : une liste vide, jamais un échec corps_absent ; tache-depuis-mail passe la liste vide à l'extraction", async () => {
+    const { titulaire } = await titulaireAvec("corps-aucun@exemple.fr", "gmail");
+    await regler({ w3: { aucunTrouve: true } });
+    expect(await chercher(titulaire, { requete: "devis" }, true)).toEqual([]);
+    expect((await avec(recherche({ corps: true }), (id) => lancer(titulaire, id, { objet: "Travaux" }))).etat).toBe("finie");
+    expect(await compteur(titulaire, "workflows_echecs_corps_absent")).toBe(0);
+    // L'extraction reçoit la liste vide. Le faux modèle d'extraction ne rend une liste que d'après un marqueur du texte, absent
+    // ici : il refuse, et le workflow échoue sur l'extraction, jamais sur le corps. Rien n'est proposé.
+    await viderJournaux();
+    const r = await lancer(titulaire, ID, { objet: "Travaux", equipe: EQUIPE });
+    const ext = await extractions();
+    expect(ext).toHaveLength(1);
+    expect(ext[0]).toContain("<email>[]</email>");
+    expect(await compteur(titulaire, "workflows_echecs_corps_absent")).toBe(0);
     expect(await propositions(titulaire, r.id)).toEqual([]);
   });
 });
