@@ -8,7 +8,7 @@ import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { GESTES, gesteDe } from "../commun/gestes";
 import { applicationsDe, definition, gardeFousDe, specialiste } from "../commun/specialistes";
-import { copieDuClone, PARTAGES, PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
+import { copieDuClone, PARTAGES, PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
@@ -317,7 +317,8 @@ describe("creer-affaire", () => {
     const [affaire] = await enAttente(titulaire, r.id);
     expect(affaire.outil).toBe("t_c-hubspot__HUBSPOT_CREATE_DEAL");
     const proposee = await entreeProposee(titulaire, affaire.id as number);
-    expect(proposee).toMatchObject({ dealname: "Vitrine Atelier Rive", amount: 12000, pipeline: "default" });
+    // Le montant en chaîne, comme le schéma de l'outil le dit (relecture du 14.12.2026).
+    expect(proposee).toMatchObject({ dealname: "Vitrine Atelier Rive", amount: "12000", pipeline: "default" });
     expect(proposee.dealstage).toBeUndefined();
     expect(await executions()).toEqual([]);
     await decider(jeton, titulaire, affaire.id as number, "oui");
@@ -479,5 +480,122 @@ describe("taches-du-jour", () => {
     const r = await lancer(titulaire, ID, { ...ENTREE, application: "attio" });
     expect(r).toMatchObject({ etat: "en_pause" });
     expect((await executions()).map((x) => x.outil)).toEqual(["ATTIO_GET_V2_TASKS"]);
+  });
+});
+
+describe("après les deux relectures du 14.12.2026", () => {
+  const ID = premier(NOTER);
+  const ENTREE = { courriel: ADR, sujet: "Rendez-vous du 12" };
+
+  it("l'adresse ni tapée ni écrite exactement : la fiche n'est pas lue, rien n'est proposé", async () => {
+    for (const [i, o] of [{ tapes: ["sujet"], exacts: [] }, { tapes: ["courriel", "sujet"], exacts: [] }].entries()) {
+      const { jeton, titulaire } = await titulaireAvec(`w16-r-exact-${i}@exemple.fr`, "hubspot");
+      const r = await lancer(titulaire, ID, ENTREE, o);
+      // L'adresse pas tapée : la recherche est proposée, et part au « oui ». Tapée sans être écrite exactement : elle part seule.
+      // Dans les deux cas, la fiche n'est pas lue ensuite.
+      const [recherche] = await enAttente(titulaire, r.id);
+      if (i === 0) {
+        expect(recherche.outil).toBe("t_c-hubspot__HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA");
+        await decider(jeton, titulaire, recherche.id as number, "oui");
+      } else expect(recherche).toBeUndefined();
+      expect((await executions()).map((x) => x.outil)).toEqual(["HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA"]);
+      expect(await etat(titulaire, r.id), JSON.stringify(o)).toBe("echec");
+      expect(await compteur(titulaire, "workflows_echecs_reponse_refusee")).toBe(1);
+      expect((await propositions(titulaire, r.id)).map((p) => p.outil)).toEqual(i === 0 ? ["t_c-hubspot__HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA"] : []);
+      await viderJournaux();
+    }
+  });
+
+  it("une adresse sosie dans le CRM (lettres pleine chasse) : la recherche est refusée, aucune note", async () => {
+    for (const [i, sosie] of ["ｌｅａ@prospect.example", "lea＠prospect.example", "lea@ｐrospect.example"].entries()) {
+      await viderJournaux();
+      const { titulaire } = await titulaireAvec(`w16-r-sosie-${i}@exemple.fr`, "hubspot");
+      await repondre({ HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA: { total: 1, results: [ficheHubspot("501", sosie)] } });
+      const r = await lancer(titulaire, ID, ENTREE);
+      expect(await etat(titulaire, r.id), sosie).toBe("echec");
+      expect(await propositions(titulaire, r.id), sosie).toEqual([]);
+    }
+  });
+
+  it("la fiche lue chez HubSpot ne part jamais vers Capsule, même à la forme des deux", async () => {
+    const g = {
+      id: "sales-outreach.essai-fiche-ailleurs",
+      metadata: { specialiste: "sales-outreach", version: 1, source: "MEGGA", parLeTitulaire: true },
+      inputSchema: { type: "object", properties: { courriel: { type: "string", format: "email" }, sujet: { type: "string" } }, required: ["courriel", "sujet"] },
+      outputSchema: { type: "object" },
+      graph: [
+        { type: "mapping", id: "fiche-prepare", mapConfig: JSON.stringify({ courriel: { initData: true, path: "courriel" } }) },
+        { type: "tool", id: "fiche", toolId: "geste_crm__chercher_contact" },
+        { type: "calcul", id: "fiche-lue", op: "fiche_lue", args: { reponse: { step: "fiche", path: "contenu" }, courriel: { initData: true, path: "courriel" } } },
+        { type: "mapping", id: "note-prepare", mapConfig: JSON.stringify({ fiche: { step: "fiche-lue", path: "valeur" }, corps: { initData: true, path: "sujet" }, application: { const: "capsule_crm" } }) },
+        { type: "tool", id: "noter", toolId: "geste_crm__noter_contact" },
+      ],
+    };
+    WORKFLOWS.set(g.id, verifier(g));
+    try {
+      const { titulaire } = await titulaireAvec("w16-r-ailleurs@exemple.fr", "hubspot", "capsule_crm");
+      const r = await lancer(titulaire, g.id, ENTREE);
+      expect((await executions()).map((x) => x.outil)).toEqual(["HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA"]);
+      expect(await etat(titulaire, r.id)).toBe("echec");
+      expect(await compteur(titulaire, "workflows_echecs_pont_entree")).toBe(1);
+      expect(await propositions(titulaire, r.id)).toEqual([]);
+    } finally {
+      WORKFLOWS.delete(g.id);
+    }
+  });
+
+  describe("crm__noter_affaire, au pont", () => {
+    const g = {
+      id: "sales-outreach.essai-noter-affaire",
+      metadata: { specialiste: "sales-outreach", version: 1, source: "MEGGA", parLeTitulaire: true },
+      inputSchema: { type: "object", properties: { affaire: { type: "string" }, corps: { type: "string" } }, required: ["affaire", "corps"] },
+      outputSchema: { type: "object" },
+      graph: [
+        { type: "calcul", id: "maintenant", op: "instant_plus_minutes", args: { instant: { horloge: "maintenant" }, minutes: { const: 0 } } },
+        {
+          type: "mapping",
+          id: "note-prepare",
+          mapConfig: JSON.stringify({ affaire: { initData: true, path: "affaire" }, corps: { initData: true, path: "corps" }, quand: { step: "maintenant", path: "valeur" } }),
+        },
+        { type: "tool", id: "noter", toolId: "geste_crm__noter_affaire" },
+      ],
+    };
+    const avec = async (f: () => Promise<void>) => {
+      WORKFLOWS.set(g.id, verifier(structuredClone(g)));
+      try {
+        await f();
+      } finally {
+        WORKFLOWS.delete(g.id);
+      }
+    };
+
+    it("HubSpot : la note associée à l'affaire tapée, l'association de type 214", () =>
+      avec(async () => {
+        const { titulaire } = await titulaireAvec("w16-r-affaire-hs@exemple.fr", "hubspot");
+        const r = await lancer(titulaire, g.id, { affaire: "9001", corps: "Signature prévue lundi." });
+        const [note] = await enAttente(titulaire, r.id);
+        expect(note.outil).toBe("t_c-hubspot__HUBSPOT_CREATE_NOTE");
+        const e = await entreeProposee(titulaire, note.id as number);
+        expect(e.associations).toEqual([{ to: { id: "9001" }, types: [{ associationCategory: "HUBSPOT_DEFINED", associationTypeId: 214 }] }]);
+        expect(e.hs_note_body).toBe("Signature prévue lundi.");
+        expect(await executions()).toEqual([]);
+      }));
+
+    it("Capsule : l'affaire en entier, jamais une chaîne", () =>
+      avec(async () => {
+        const { titulaire } = await titulaireAvec("w16-r-affaire-cap@exemple.fr", "capsule_crm");
+        const r = await lancer(titulaire, g.id, { affaire: "7001", corps: "Signature prévue lundi." });
+        const [note] = await enAttente(titulaire, r.id);
+        expect(note.outil).toBe("t_c-capsule_crm__CAPSULE_CRM_CREATE_ENTRY");
+        expect(await entreeProposee(titulaire, note.id as number)).toMatchObject({ type: "note", opportunity: { id: 7001 }, content: "Signature prévue lundi." });
+      }));
+
+    it("une affaire que le titulaire n'a pas écrite exactement : refusée au lancement", () =>
+      avec(async () => {
+        const { titulaire } = await titulaireAvec("w16-r-affaire-exact@exemple.fr", "hubspot");
+        const r = await lancer(titulaire, g.id, { affaire: "9001", corps: "x" }, { exacts: ["corps"] });
+        expect(r).toEqual({ refus: "identifiant" });
+        expect(await executions()).toEqual([]);
+      }));
   });
 });

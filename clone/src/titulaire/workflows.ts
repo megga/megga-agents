@@ -1302,7 +1302,11 @@ function calculer(m: Magasin, g: Graphe, e: EtapeCalcul, etat: Etat, el?: Elemen
     case "fiche_lue": {
       // La fiche lue (W16) : seulement pour un workflow que le titulaire a lancé, l'adresse prise de son entrée, la réponse de
       // la recherche relue dans l'état (jamais celle d'une autre application : celle que le pont retient pour son geste).
-      if (!etat.parLeTitulaire) refus("reponse_refusee");
+      // L'adresse : un champ de l'entrée que le titulaire a écrit exactement (Etat.exacts), jamais une valeur que le modèle a
+      // posée. Sans droits d'agent : l'application est alors celle que le pont prend (candidatesDe sans droits).
+      if (!etat.parLeTitulaire || etat.droits) refus("reponse_refusee");
+      const adresse = args.courriel as Operande;
+      if (!("initData" in adresse) || etat.entreeEffacee || !etat.exacts?.includes(adresse.path)) return refus("reponse_refusee");
       const r = args[ARG_REPONSE_FICHE] as Operande;
       const recherche = "step" in r ? toutesLesEtapes(g).find((x) => x.id === r.step) : undefined;
       const x = recherche?.type === "tool" ? gesteDe(recherche.toolId) : null;
@@ -1310,13 +1314,22 @@ function calculer(m: Magasin, g: Graphe, e: EtapeCalcul, etat: Etat, el?: Elemen
       const application = applicationDuGeste(m, x, etat);
       const d = application === undefined ? undefined : ficheLue(application, x.nom);
       if (!d) return refus("reponse_refusee");
-      resultat = ficheDeLaReponse(lire(r, ARG_REPONSE_FICHE), lire(args.courriel as Operande, "courriel"), d);
-      break;
+      // Le résultat garde l'application et la forme de la fiche : le pont les recoupe au champ « fiche » (FICHE_LUE_CLES).
+      const valeurFiche = ficheDeLaReponse(lire(r, ARG_REPONSE_FICHE), lire(adresse, "courriel"), d);
+      return { v: vide({ valeur: valeurFiche, application: application!, forme: d.forme }) };
     }
     default:
       refus();
   }
   return { v: vide({ valeur: resultat }), ...(t ? { t: true as const } : {}), ...(boite ? { boite: true as const } : {}) };
+}
+
+/** Le résultat r est-il celui d'un calcul « fiche_lue » qui a rendu cet identifiant, pour cette application et cette forme ? */
+function ficheDuCalcul(r: Resultat, id: unknown, application: string, forme: string): boolean {
+  const x = r.v;
+  if (r.t || !x || typeof x !== "object" || Array.isArray(x)) return false;
+  const o = x as Record<string, unknown>;
+  return Object.keys(o).sort().join() === FICHE_LUE_CLES.join() && o.valeur === id && o.application === application && o.forme === forme;
 }
 
 /** Le type qu'un schéma d'outil donne au bout d'un chemin (« party.id », « items.0.id ») ; undefined s'il ne le dit pas. */
@@ -1350,11 +1363,16 @@ function applicationDuGeste(m: Magasin, { nom, geste }: { nom: string; geste: Ge
  * relit pas en JSON compact identique (des clés en double ne choisissent jamais la fiche), sans liste, aucune fiche ou
  * plusieurs, un identifiant hors de sa forme fermée : le workflow échoue avant toute écriture.
  */
+/** Une adresse d'une fiche lue : des signes ASCII visibles, sans espace. */
+const ADRESSE_ASCII = /^[\x21-\x7e]+$/;
+/** Les clés du résultat d'un calcul « fiche_lue » : l'identifiant, l'application et la forme de la fiche. */
+const FICHE_LUE_CLES = ["application", "forme", "valeur"];
+
 export function ficheDeLaReponse(contenu: unknown, courriel: unknown, d: DeclarationFicheLue): string {
   const refus = (): never => {
     throw new Echec("fiche introuvable ou incertaine", "reponse_refusee");
   };
-  if (typeof contenu !== "string" || typeof courriel !== "string" || !courriel || contenu.endsWith(COUPE)) return refus();
+  if (typeof contenu !== "string" || typeof courriel !== "string" || !ADRESSE_ASCII.test(courriel) || contenu.endsWith(COUPE)) return refus();
   const texte = texteDuResultat(contenu);
   let x: unknown;
   try {
@@ -1370,7 +1388,9 @@ export function ficheDeLaReponse(contenu: unknown, courriel: unknown, d: Declara
   const { total, fini, encore, page } = d.entiere;
   if ((total !== undefined && lue(x, total) !== fiches.length) || (fini !== undefined && lue(x, fini) !== true) || (encore !== undefined && lue(x, encore) !== false) || (page !== undefined && fiches.length >= page))
     return refus();
-  const pareil = (a: string) => a.normalize("NFKC").toLowerCase();
+  // En ASCII seulement : la réponse est ramenée en NFKC en amont (« ｊｏ@ » y devient « jo@ »), une adresse sosie ne se
+  // reconnaît plus ici ; reecrireReponse refuse la recherche dont le texte reçu en porte une (adresseSosie).
+  const pareil = (a: string) => a.toLowerCase();
   const cherchee = pareil(courriel);
   // Les adresses d'une fiche : à leur chemin, qui traverse au plus une liste (« emailAddresses[].address »).
   const adresses = (f: unknown): unknown[] => {
@@ -1379,6 +1399,7 @@ export function ficheDeLaReponse(contenu: unknown, courriel: unknown, d: Declara
     const l = lue(f, avant);
     return Array.isArray(l) ? l.map((y) => (apres ? lue(y, apres.slice(1)) : y)) : [];
   };
+  if (fiches.some((f) => adresses(f).some((a) => typeof a === "string" && !ADRESSE_ASCII.test(a)))) return refus();
   const trouvees = fiches.filter((f) => adresses(f).some((a) => typeof a === "string" && pareil(a) === cherchee));
   if (trouvees.length !== 1) return refus();
   const id = lue(trouvees[0], d.identifiant);
@@ -1943,11 +1964,21 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
     // de sa forme ; une valeur que le modèle a prise ailleurs, raccourcie ou réécrite fait échouer l'étape. Une forme du genre
     // « uuid » est posée avec ses tirets ; les autres, telles quelles. Une propriété Search Console (formeDeLien) compte comme
     // un lien donné.
+    // Un champ « number » du geste vers un champ que le schéma de l'outil dit texte (le montant d'une affaire HubSpot, W16) :
+    // écrit en chiffres, jamais en notation exponentielle ; sinon l'étape échoue. Un identifiant converti (« entiers ») n'y
+    // passe pas : il part tel que sa table le veut.
+    if (t === "number" && typeof v === "number" && !c.entiers?.includes(vers) && typeAuChemin(def.schema, vers) === "string") {
+      if (!(Math.abs(v) < 1e15) || /e/i.test(String(v))) throw new Echec("entrée du geste invalide", "pont_entree");
+      v = String(v);
+    }
     const f = formeDe(c, vers);
     if (f) {
       if (!precedent.exacts?.includes(de) || typeof v !== "string" || !FORMES_FERMEES[f].test(v)) throw new Echec("entrée du geste invalide", "pont_entree");
       // Une forme de fiche lue (W16) : seulement par le champ « fiche », que seule une fiche lue remplit (correspondre).
       if (FORMES_FICHES.has(f) !== (de === CHAMP_FICHE)) throw new Echec("entrée du geste invalide", "pont_entree");
+      // La fiche lue pour cette application et cette forme (W16) : un calcul « fiche_lue » de ce workflow qui l'a rendue, non
+      // souillé. Une fiche lue chez HubSpot ne part jamais vers Capsule, même si l'identifiant a la forme des deux.
+      if (de === CHAMP_FICHE && !Object.values(etat.resultats).some((r) => ficheDuCalcul(r, v, retenue.application, f))) throw new Echec("fiche d'une autre application", "pont_entree");
       // Un numéro de fiche (Capsule) que l'outil attend en entier, d'après son schéma : posé en nombre, sans rien arrondir.
       if (FORMES_FICHES.has(f) && typeAuChemin(def.schema, vers) === "integer") {
         if (!/^\d{1,15}$/.test(v)) throw new Echec("entrée du geste invalide", "pont_entree");
@@ -2112,6 +2143,11 @@ function filtrerReponse(m: Magasin, contenu: string, filtres: readonly Filtre[],
  * texteNettoye) : un nom qui en porte fermerait sa chaîne et poserait d'autres éléments, sans clé en double, et le contrôle
  * du JSON compact identique ne le verrait pas. Absent (rien n'a été reçu du relais) : refusé aussi.
  */
+/**
+ * Le texte reçu d'une recherche de fiche lue porte-t-il une adresse hors de l'ASCII (« ｊｏ@ », « jo＠ », un domaine en
+ * lettres pleine chasse) ? Le nettoyage la ramènerait à une adresse ASCII qui passerait pour celle du titulaire (W16).
+ */
+const adresseSosie = (brut: string): boolean => [...brut.matchAll(/[\p{L}\p{N}\p{M}._%+\-]*[@\uFF20\uFE6B][\p{L}\p{N}\p{M}.\-]*/gu)].some((x) => /[^\x00-\x7f]/.test(x[0]));
 const brutSur = (brut: string | undefined): boolean => brut !== undefined && !RAMENES_A_GUILLEMET.test(brut);
 
 /**
@@ -2126,7 +2162,7 @@ function reecrireReponse(m: Magasin, appel: Appel, avant: number): ((contenu: st
   return (c, brut) => {
     // Une recherche d'une fiche lue (W16) : un texte reçu qui porte un signe que la NFKC ramène à « " » ou « \ » changerait,
     // une fois nettoyé, la forme de la réponse relue ; la lecture échoue, aucun modèle ne la lit.
-    if (fiche && !brutSur(brut)) throw new Echec("réponse illisible", "reponse_refusee");
+    if (fiche && (!brutSur(brut) || adresseSosie(brut!))) throw new Echec("réponse illisible", "reponse_refusee");
     if (clesRefusees || lienExige) refuserCles(c, clesRefusees ?? [], brut, lienExige);
     const filtree = filtres ? filtrerReponse(m, c, filtres, brut) : c;
     return micros ? convertirReponse(m, filtree, micros, brut, avant, depassement, coupe) : filtree;

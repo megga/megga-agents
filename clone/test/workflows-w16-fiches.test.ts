@@ -39,8 +39,9 @@ describe("les déclarations", () => {
       expect(c.chemins, app).toContain(`${d.liste}[].${d.identifiant}`);
       expect(c.chemins, app).toContain(`${d.liste}[].${d.adresses}`);
     }
-    expect(HS.entiere).toEqual({ total: "total" });
-    expect(SF.entiere).toEqual({ total: "totalSize", fini: "done" });
+    // Une page pleine n'est jamais entière : une SOQL à LIMIT 5 rend totalSize 5 et done vrai (relecture du 14.12.2026).
+    expect(HS.entiere).toEqual({ total: "total", page: 5 });
+    expect(SF.entiere).toEqual({ total: "totalSize", fini: "done", page: 5 });
     expect(CAP.entiere).toEqual({ page: 5 });
   });
 });
@@ -127,13 +128,60 @@ describe("le champ « fiche », au chargement", () => {
   it("le calcul relit la recherche de fiche seule, contre une adresse de l'entrée", () => {
     const g = structuredClone(WORKFLOWS.get("sales-outreach.noter-echange")!) as Json;
     const calcul = g.graph.find((e: Json) => e.id === "fiche-lue");
-    for (const args of [
-      { reponse: { step: "echange", path: "contenu" }, courriel: { initData: true, path: "courriel" } },
-      { reponse: { step: "fiche", path: "contenu" }, courriel: { initData: true, path: "sujet" } },
-      { reponse: { step: "fiche", path: "contenu" }, courriel: { const: "jo@exemple.fr" } },
-    ]) {
+    for (const [args, motif] of [
+      [{ reponse: { step: "fiche-prepare", path: "courriel" }, courriel: { initData: true, path: "courriel" } }, "la fiche lue ne relit pas une recherche de fiches"],
+      [{ reponse: { step: "fiche", path: "valeur" }, courriel: { initData: true, path: "courriel" } }, "la fiche lue ne relit pas une recherche de fiches"],
+      [{ reponse: { step: "fiche", path: "contenu" }, courriel: { initData: true, path: "sujet" } }, "l'adresse de la fiche lue ne vient pas de l'entrée"],
+      [{ reponse: { step: "fiche", path: "contenu" }, courriel: { const: "jo@exemple.fr" } }, "l'adresse de la fiche lue ne vient pas de l'entrée"],
+    ] as [Json, string][]) {
       calcul.args = args;
-      expect(() => verifier(structuredClone(g)), JSON.stringify(args)).toThrow();
+      expect(() => verifier(structuredClone(g)), JSON.stringify(args)).toThrow(motif);
     }
+  });
+});
+
+describe("après les deux relectures du 14.12.2026", () => {
+  it("cinq fiches rendues, une page pleine : refusé, même avec une seule adresse exacte", () => {
+    const sf = Array.from({ length: 5 }, (_, i) => ({ Id: `0035g00000AbCdE${"ABCDE"[i]}AZ`, Email: i ? `autre${i}@exemple.fr` : "jo@exemple.fr" }));
+    refuse(() => lire({ totalSize: 5, done: true, records: sf }, "jo@exemple.fr", SF));
+    expect(lire({ totalSize: 4, done: true, records: sf.slice(0, 4) }, "jo@exemple.fr", SF)).toBe(sf[0].Id);
+    const hs5 = hs(["501", "jo@exemple.fr"], ["502", "a@exemple.fr"], ["503", "b@exemple.fr"], ["504", "c@exemple.fr"], ["505", "d@exemple.fr"]);
+    refuse(() => lire(hs5, "jo@exemple.fr"));
+  });
+
+  it("une adresse tapée ou trouvée hors de l'ASCII : refusé", () => {
+    refuse(() => lire(hs(["501", "jo@exemple.fr"]), "ｊｏ@exemple.fr"));
+    refuse(() => lire(hs(["501", "jö@exemple.fr"]), "jö@exemple.fr"));
+    refuse(() => lire(hs(["501", "jo@exemple.fr"], ["502", "jö@exemple.fr"]), "jo@exemple.fr"));
+    refuse(() => lire(hs(["501", "jo @exemple.fr"]), "jo @exemple.fr"));
+  });
+
+  it("le résultat de la fiche lue ne se lit qu'au champ « fiche », et n'est suivi que d'une correspondance", () => {
+    const motif = "le résultat d'une fiche lue ne va qu'au champ « fiche »";
+    const avec = (f: (g: Json) => void) => {
+      const g = structuredClone(WORKFLOWS.get("sales-outreach.noter-echange")!) as Json;
+      f(g);
+      return () => verifier(g);
+    };
+    const prep = (g: Json, cle: string, de: unknown) => {
+      const e = g.graph.find((x: Json) => x.id === "note-prepare");
+      e.mapConfig = JSON.stringify({ ...JSON.parse(e.mapConfig), [cle]: de });
+    };
+    expect(avec(() => {})).not.toThrow();
+    expect(avec((g) => prep(g, "titre", { step: "fiche-lue", path: "valeur" }))).toThrow(motif);
+    expect(avec((g) => prep(g, "titre", { template: "${stepResults.fiche-lue.valeur}" }))).toThrow(motif);
+    expect(avec((g) => prep(g, "corps", { step: "fiche-lue", path: "application" }))).toThrow(motif);
+    expect(
+      avec((g) => {
+        const i = g.graph.findIndex((x: Json) => x.id === "jour");
+        g.graph[i].args.jours = { step: "fiche-lue", path: "valeur" };
+      }),
+    ).toThrow(motif);
+    expect(
+      avec((g) => {
+        const i = g.graph.findIndex((x: Json) => x.id === "fiche-lue");
+        g.graph.splice(i + 1, 0, { type: "calcul", id: "apres", op: "date_plus_jours", args: { date: { horloge: "aujourdhui" }, jours: { const: 1 } } });
+      }),
+    ).toThrow("une fiche lue n'est suivie que d'une correspondance");
   });
 });

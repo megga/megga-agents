@@ -761,6 +761,23 @@ export function verifier(g: unknown): Graphe {
     precedente = e.id as string;
     typePrecedent = e.type;
   }
+  // Le résultat d'une fiche lue (W16) ne se lit qu'au champ « fiche » d'une correspondance : aucune autre référence, ni une
+  // opérande, ni un gabarit, ni la liste d'une boucle, ni une autre clé. Il ne suit jamais une étape qui reprend son résultat.
+  const fiches = [...parId.values()].filter((e) => e.type === "calcul" && e.op === "fiche_lue").map((e) => e.id as string);
+  if (fiches.length) {
+    const ids = [...parId.keys()];
+    for (const e of parId.values()) {
+      const cfg = e.type === "mapping" ? (JSON.parse(e.mapConfig as string) as Record<string, unknown>) : undefined;
+      if (cfg) delete cfg[CHAMP_FICHE];
+      const texte = JSON.stringify({ ...e, ...(cfg ? { mapConfig: cfg } : {}), ...(Array.isArray(e.steps) ? { steps: [] } : {}) });
+      if (fiches.some((f) => texte.includes(`"step":"${f}"`) || texte.includes(`stepResults.${f}.`))) refus(`${id} : le résultat d'une fiche lue ne va qu'au champ « ${CHAMP_FICHE} »`);
+    }
+    // L'étape qui suit une fiche lue reçoit son résultat : seulement une correspondance, qui n'en reprend que le champ « fiche ».
+    for (const f of fiches) {
+      const suivante = parId.get(ids[ids.indexOf(f) + 1] ?? "");
+      if (suivante !== undefined && suivante.type !== "mapping") refus(`${id} : une fiche lue n'est suivie que d'une correspondance`);
+    }
+  }
   return g as unknown as Graphe;
 }
 

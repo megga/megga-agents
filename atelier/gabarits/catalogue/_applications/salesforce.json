@@ -45,7 +45,7 @@
       "identifiant": "Id",
       "adresses": "Email",
       "forme": "fiches_salesforce",
-      "entiere": { "total": "totalSize", "fini": "done" }
+      "entiere": { "total": "totalSize", "fini": "done", "page": 5 }
     }
   },
   "ecritures_controlees": {

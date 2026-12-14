@@ -29,7 +29,7 @@
       "identifiant": "id",
       "adresses": "properties.email",
       "forme": "contacts_hubspot",
-      "entiere": { "total": "total" }
+      "entiere": { "total": "total", "page": 5 }
     }
   },
   "ecritures_controlees": {
