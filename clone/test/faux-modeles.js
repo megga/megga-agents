@@ -2486,6 +2486,7 @@ const APPLIS_DEFAUT = {
   pdBloque: false, pdEchu: false, pdInterdit: false, pdMe: null, pdIllisible: [], pdEtapesPanne: false, pdEtapesLimite: false, pdRecherchePanne: false, pdRechercheForme: false, pdEnsemble: false,
   n1HorsForme: false, n1Piege: false, n1Erreur: false, n2Echec: false, codaLien: null, codaTexte: null, codaDocs: null, codaLignes: null, codaSuite: false,
   fsTicket: null, fsTickets: null, fsLimite: false,
+  cbFactures: null, cbTransactions: null, cbLimite: false,
   // W17 : les factures récurrentes d'Invoice Ninja (null : celle de l'essai ; [] : aucune).
   w17Recurrentes: null,
 };
@@ -2766,6 +2767,45 @@ function fauxFreshservice(url, methode, entetes, corps) {
     return json({ conversation: { id: 21000999010, body: recu.body, body_text: recu.body, ticket_id: Number(m[1]), user_id: 21000654321, from_email: "support@atelier-rive.example", incoming: false, private: false, created_at: "2026-12-15T08:00:00Z" } }, 201);
   }
   return json({ code: "not_found" }, 404);
+}
+/**
+ * Le faux Chargebee (lot A5 du plan 29), d'après @activepieces/piece-chargebee 0.1.9 : un site, la clé en Basic sans mot de
+ * passe (« clé: »), un client au plus (/customers?limit=1, la vérification), les factures et les transactions, chacune dans
+ * son enveloppe (« list », puis « invoice » ou « transaction »), comme l'API de Chargebee. `cbFactures` et `cbTransactions`
+ * remplacent le corps entier d'une liste ; `cbLimite` : un 429 ; `echo` : l'en-tête reçu recopié dans l'erreur.
+ */
+const CHARGEBEE = { hote: "atelier.chargebee.com", cle: "test_CleEssaiChargebee0123456789" };
+const CLIENT_CB = { id: "16BjiqU1ePZ9a2Xk", first_name: "Léa", last_name: "Rive", email: "lea@atelier-rive.example", company: "Atelier Rive", phone: "+41 22 555 01 02" };
+/** Une facture échue, avec ce que la coupe retire : le client, l'abonnement, l'adresse, les lignes, les notes. */
+const FACTURE_CB = (id, montant) => ({
+  id, customer_id: CLIENT_CB.id, subscription_id: "AzZTZgTQ9pXkG4kXa", recurring: true, status: "payment_due", dunning_status: "in_progress", price_type: "tax_exclusive",
+  date: 1764547200, due_date: 1765152000, net_term_days: 7, currency_code: "EUR", total: montant, amount_paid: 0, amount_adjusted: 0, write_off_amount: 0, credits_applied: 0,
+  amount_due: montant, sub_total: montant, tax: 0, first_invoice: false, has_advance_charges: false, deleted: false, object: "invoice",
+  billing_address: { first_name: "Léa", last_name: "Rive", email: "lea@atelier-rive.example", line1: "12 rue du Rhône", city: "Genève", zip: "1204", country: "CH" },
+  line_items: [{ id: "li_Azz1", description: "Abonnement Atelier", entity_id: "plan-atelier-EUR-Monthly", amount: montant, quantity: 1, customer_id: CLIENT_CB.id }],
+  notes: [{ note: "Note interne : relancer par téléphone.", entity_type: "customer" }],
+  dunning_attempts: [{ attempt: 1, transaction_id: "txn_AzZ9qQ1ePZ9b3Ym", dunning_type: "auto_collect", created_at: 1765152000, txn_status: "failure", txn_amount: montant }],
+});
+/** Une tentative de paiement échouée, avec ce que la coupe retire : le client, l'abonnement, la passerelle, la carte, le texte d'erreur. */
+const TRANSACTION_CB = (id, facture, montant) => ({
+  id, customer_id: CLIENT_CB.id, subscription_id: "AzZTZgTQ9pXkG4kXa", gateway_account_id: "gw_AzZ5nB2", payment_source_id: "pm_AzZ7cC3", payment_method: "card", gateway: "stripe",
+  type: "payment", date: 1765152000, settled_at: null, currency_code: "EUR", amount: montant, id_at_gateway: "ch_3Pq8xYz", status: "failure", error_code: "card_declined",
+  error_text: "Carte refusée pour lea@atelier-rive.example", masked_card_number: "************4242", reference_number: "ref-88412", deleted: false, object: "transaction",
+  linked_invoices: [{ invoice_id: facture, applied_amount: montant, applied_at: 1765152000, invoice_date: 1764547200, invoice_total: montant, invoice_status: "payment_due" }],
+});
+const enListe = (cle, l) => ({ list: l.map((x) => ({ [cle]: x, ...(cle === "invoice" ? { customer: CLIENT_CB } : {}) })), next_offset: l.length ? '["1765152000000","42"]' : null });
+function fauxChargebee(url, methode, entetes) {
+  const p = url.pathname;
+  if (!p.startsWith("/api/v2/")) return json({ api_error_code: "resource_not_found" }, 404);
+  if (applis.panne) return json({ message: "panne" }, 502);
+  if (applis.cbLimite) return json({ message: "Sorry, we couldn't process your request since too many requests", api_error_code: "api_request_limit_exceeded" }, 429);
+  if (applis.echo) return json({ message: `received Authorization: ${entetes.get("authorization")}`, api_error_code: "invalid_request" }, 400);
+  if (applis.retiree || (entetes.get("authorization") ?? "") !== `Basic ${btoa(`${CHARGEBEE.cle}:`)}`) return json({ message: "Sorry, authentication failed. Invalid api key", api_error_code: "api_authentication_failed", http_status_code: 401 }, 401);
+  const r = p.slice("/api/v2".length);
+  if (methode === "GET" && r === "/customers") return json({ list: [{ customer: CLIENT_CB }], next_offset: '["1765152000000","7"]' });
+  if (methode === "GET" && r === "/invoices") return json(applis.cbFactures ?? enListe("invoice", [FACTURE_CB("1042", 12900), FACTURE_CB("1043", 4500)]));
+  if (methode === "GET" && r === "/transactions") return json(applis.cbTransactions ?? enListe("transaction", [TRANSACTION_CB("txn_AzZ9qQ1ePZ9b3Ym", "1042", 12900), TRANSACTION_CB("txn_AzZ9qQ1ePZ9b3Yn", "1042", 12900)]));
+  return json({ api_error_code: "resource_not_found" }, 404);
 }
 function editeursLot(url, methode, entetes, corps) {
   const e = LOT_CLE[url.host];
@@ -3520,6 +3560,7 @@ export default {
     if (url.host === "api.stripe.com" || url.host === "api.notion.com") return faussesApplicationsCle(url, requete.method, requete.headers);
     if (url.host === "coda.io") return fauxCoda(url, requete.method, requete.headers, corps);
     if (url.host === FRESHSERVICE.hote) return fauxFreshservice(url, requete.method, requete.headers, corps);
+    if (url.host === CHARGEBEE.hote) return fauxChargebee(url, requete.method, requete.headers);
     if (Object.hasOwn(LOT_CLE, url.host)) return editeursLot(url, requete.method, requete.headers, corps);
     if (url.host === PANDADOC.hote) return fauxPandaDoc(url, requete.method, requete.headers, corps);
     if (Object.hasOwn(LOT_B, url.host)) return editeursB(url, requete.method, requete.headers, corps);

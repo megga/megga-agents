@@ -69,6 +69,7 @@ import metaads from "../../atelier/gabarits/catalogue/_applications/metaads.json
 import tiktok_ads from "../../atelier/gabarits/catalogue/_applications/tiktok_ads.json";
 import kit from "../../atelier/gabarits/catalogue/_applications/kit.json";
 import omnisend from "../../atelier/gabarits/catalogue/_applications/omnisend.json";
+import chargebee from "../../atelier/gabarits/catalogue/_applications/chargebee.json";
 import type { DeclarationForme } from "./formes";
 
 /** Chaque fichier livré, par son nom (sans « .json »), dans l'ordre des tables (plus haut). */
@@ -134,6 +135,8 @@ export const FICHIERS_APPLICATIONS: readonly (readonly [string, unknown])[] = Ob
   ["tiktok_ads", tiktok_ads],
   ["kit", kit],
   ["omnisend", omnisend],
+  // Le lot A5 du plan 29 : Chargebee par sa clé, en lecture seule.
+  ["chargebee", chargebee],
 ] as const);
 
 export const VERSION_APPLICATIONS = 1;

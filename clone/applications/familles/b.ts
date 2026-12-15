@@ -3,11 +3,11 @@
 // permet, à chaque appel, que l'hôte lu dans la clé de cet appel (src/creer.ts, commun/applications.ts, hotesDeLaCle). Des
 // paquets publiés, tels quels. WooCommerce reçoit notre vérification de la clé (src/sondes.ts) : la sienne accepte toute
 // clé sans requête. WordPress (W11) aussi : la sienne lit une route publique, qui répond sans la clé. Freshservice (lot A3 du
-// plan 29) aussi : la sienne prend un 429 ou une panne pour une clé refusée.
+// plan 29) aussi : la sienne prend un 429 ou une panne pour une clé refusée. Chargebee (lot A5) de même.
 
 import { creerApplications } from "../src/creer";
 import type { Integration } from "../src/moteur";
-import { avecSonde, injoignableFreshservice, jugerWordPress, sondeFreshservice, sondeWooCommerce, sondeWordPress } from "../src/sondes";
+import { avecSonde, injoignableChargebee, injoignableFreshservice, jugerWordPress, sondeChargebee, sondeFreshservice, sondeWooCommerce, sondeWordPress } from "../src/sondes";
 
 const piece = (x: unknown) => x as Integration;
 
@@ -17,6 +17,7 @@ export const Applications = creerApplications("b", {
   woocommerce: async () => avecSonde(piece((await import("@activepieces/piece-woocommerce")).woocommerce), "CUSTOM_AUTH", sondeWooCommerce, { remplacer: true }),
   wordpress: async () => avecSonde(piece((await import("@activepieces/piece-wordpress")).wordpress), "CUSTOM_AUTH", sondeWordPress, { remplacer: true, juger: jugerWordPress }),
   freshservice: async () => avecSonde(piece((await import("@activepieces/piece-freshservice")).freshservice), "CUSTOM_AUTH", sondeFreshservice, { remplacer: true, injoignable: injoignableFreshservice }),
+  chargebee: async () => avecSonde(piece((await import("@activepieces/piece-chargebee")).chargebee), "CUSTOM_AUTH", sondeChargebee, { remplacer: true, injoignable: injoignableChargebee }),
 });
 
 export default {
