@@ -157,6 +157,64 @@ describe("la veille, paiement réel simulé", () => {
     const avis = await runInDurableObject(await instanceDe(env, t.titulaire, "europe"), async (_i, etat) =>
       etat.storage.sql.exec("SELECT valeur FROM reglages WHERE cle = 'veille_avis'").toArray(),
     );
-    expect(avis).toHaveLength(1);
+    const l = await ligne(t.titulaire);
+    expect(avis).toEqual([{ valeur: `${l.sans_le}:${effacementLe({ sans_le: l.sans_le, vu_le: l.vu_le })}` }]);
+  });
+
+  it("l'envoi en panne : la veille retirée, l'avis oublié ; le passage suivant le renvoie", async () => {
+    const { t } = await resilie();
+    await reculer(t.titulaire, 40);
+    await env.FAUX.fetch("https://x/__courriels", { method: "POST", body: JSON.stringify({ panne: true }) });
+    try {
+      expect(await passage(env, Date.now(), "ouverte")).toMatchObject({ veilles: [], echecs: [t.titulaire] });
+    } finally {
+      await env.FAUX.fetch("https://x/__courriels", { method: "POST", body: JSON.stringify({ panne: false }) });
+    }
+    expect((await ligne(t.titulaire)).veille_le).toBeNull();
+    expect((await passage(env, Date.now(), "ouverte")).veilles).toEqual([t.titulaire]);
+    expect(await veilles()).toHaveLength(1);
+  });
+
+  it("une nouvelle résiliation après une veille : un nouvel avis, avec sa date", async () => {
+    const { t } = await resilie();
+    await reculer(t.titulaire, 100);
+    await passage(env, Date.now(), "ouverte");
+    expect(await veilles()).toHaveLength(1);
+    // Réabonné puis résilié de nouveau il y a 40 jours, sans visite depuis (la date posée comme le ferait l'annuaire).
+    // La première veille date de 70 jours, le temps mis en arrière comme le reste.
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET veille_le = ?, sans_le = ?, vu_le = ? WHERE id = ?")
+      .bind(Date.now() - 70 * JOUR, Date.now() - 40 * JOUR, debutDuJour(Date.now() - 50 * JOUR), t.titulaire)
+      .run();
+    expect((await passage(env, Date.now(), "ouverte")).veilles).toEqual([t.titulaire]);
+    expect(await veilles()).toHaveLength(2);
+  });
+
+  it("la file : chaque candidat vu une fois, quel que soit le départ, et pas plus de 200 par passage", async () => {
+    const ids: string[] = [];
+    const inserer = async (n: number) => {
+      for (let i = 0; i < n; i++) {
+        const id = `t_${crypto.randomUUID().replace(/-/g, "")}`;
+        ids.push(id);
+        // Des clients inconnus du faux Stripe (aucun abonnement) : listés à vide, jamais touchés.
+        await env.ANNUAIRE.prepare(
+          "INSERT INTO titulaires (id, empreinte_courriel, pays, zone, offre, etat, stripe_client, cree_le, statut, stripe_mode, sans_le, vu_le) VALUES (?, ?, 'CH', 'europe', 'aucune', 'actif', ?, 0, 'sans', 'reel', ?, NULL)",
+        )
+          .bind(id, `e-${id}`, `cus_${id}`, Date.now() - 60 * JOUR)
+          .run();
+      }
+    };
+    await inserer(120);
+    const tries = [...ids].sort();
+    for (const depart of ["", tries[0], tries[57], tries[119], "t_ffff"]) {
+      const r = await passage(env, Date.now(), "a-vide", depart);
+      expect(r.examines).toBe(120);
+      expect(r.lotPlein).toBe(false);
+      expect([...r.veilles].sort()).toEqual(tries);
+    }
+    await inserer(130);
+    const r = await passage(env, Date.now(), "a-vide", tries[57]);
+    expect(r).toMatchObject({ examines: 200, lotPlein: true });
+    expect(new Set(r.veilles).size).toBe(200);
+    expect(await veilles()).toHaveLength(0);
   });
 });

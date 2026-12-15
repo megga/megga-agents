@@ -18,19 +18,34 @@ import type { Env } from "../env";
 import { instanceDe } from "./instances";
 import { abonnementsDu, cleEnOrdre, modeVoulu, moisApres, ouAbsent, PanneStripe, VIVANTS } from "./stripe";
 
+/**
+ * Les abonnements qui empêchent la veille : les vivants, et ceux qui peuvent le redevenir sans nouvelle résiliation (un
+ * premier paiement en attente, une pause chez Stripe). Ensemble local : `VIVANTS` sert ailleurs, et n'est pas touché.
+ */
+const BLOQUANTS = new Set([...VIVANTS, "incomplete", "paused"]);
+
 const JOUR = 86_400_000;
 /** Trente jours sans visite après la fin de l'abonnement : la veille. */
 export const VEILLE_JOURS = 30;
 /** Douze mois sans retour : l'effacement (annoncé dans l'avis de la veille, fait par une pièce à venir). */
 export const EFFACEMENT_MOIS = 12;
-/** Les comptes examinés au plus par passage (chacun coûte une lecture chez Stripe) ; le reste attend le passage suivant. */
+/**
+ * Les comptes examinés au plus par passage (chacun coûte une lecture chez Stripe, et en tout trois à quatre sous-requêtes :
+ * ne pas l'agrandir sans compter la limite d'un Worker) ; le reste attend le passage suivant.
+ */
 export const LOT_VEILLE = 200;
 const PAGE = 50;
+/** Autant d'avis en échec dans un passage : l'envoi est en panne, le passage s'arrête. */
+const ECHECS_MAX = 5;
 
 export type ModeVeille = "fermee" | "a-vide" | "ouverte";
 /** « fermee » sauf « a-vide » ou « ouverte » écrits tels quels. */
 export const modeVeille = (env: Env): ModeVeille => (env.VEILLE === "a-vide" || env.VEILLE === "ouverte" ? env.VEILLE : "fermee");
 
+/**
+ * « En veille » se lit `statut = 'sans' AND veille_le >= sans_le` : une veille d'une résiliation passée (ou restée posée sur
+ * un compte qui s'est réabonné sans visite, `sans_le` alors NULL) ne compte pas.
+ */
 export type LigneVeille = {
   id: string;
   zone: string;
@@ -89,59 +104,68 @@ export type Rapport = {
 const COLONNES = "id, zone, etat, coupe, statut, stripe_mode, stripe_client, sans_le, vu_le, veille_le";
 
 /**
- * Un passage : les candidats de l'annuaire, du plus ancien au plus récent, relus chez Stripe un par un ; en « ouverte », la
- * veille posée puis l'avis demandé à l'instance. `mode` peut être forcé à « a-vide » (la route de l'administration).
+ * Un passage : les candidats de l'annuaire, parcourus par identifiant depuis un point tiré au hasard puis repris au début,
+ * pour qu'un compte laissé chaque jour (abonnement vivant, refus de l'instance) ne bouche jamais la file des autres ; chacun
+ * relu chez Stripe ; en « ouverte », la veille posée puis l'avis demandé à l'instance. `mode` peut être forcé à « a-vide »
+ * (la route de l'administration). `depart` : pour les essais.
  */
-export async function passage(env: Env, maintenant = Date.now(), mode: ModeVeille = modeVeille(env)): Promise<Rapport> {
+export async function passage(env: Env, maintenant = Date.now(), mode: ModeVeille = modeVeille(env), depart = departAuHasard()): Promise<Rapport> {
   const r: Rapport = { mode, examines: 0, veilles: [], vivants: [], refuses: [], echecs: [], lotPlein: false, panneStripe: false };
   // Seul le paiement réel compte (0008) ; sans sa clé, aucun appel à Stripe.
   if (mode === "fermee" || modeVoulu(env) !== "reel" || !cleEnOrdre(env)) return r;
   const seuilFin = maintenant - VEILLE_JOURS * JOUR;
   const seuilVu = seuilFin - JOUR;
-  let apres: [number, string] = [-1, ""];
-  while (r.examines < LOT_VEILLE) {
-    const { results } = await env.ANNUAIRE.prepare(
-      `SELECT ${COLONNES} FROM titulaires WHERE etat = 'actif' AND coupe = 0 AND statut = 'sans' AND stripe_mode = 'reel' ` +
-        "AND stripe_client IS NOT NULL AND sans_le IS NOT NULL AND sans_le <= ? AND (vu_le IS NULL OR vu_le <= ?) " +
-        "AND (veille_le IS NULL OR veille_le < sans_le) AND (sans_le > ? OR (sans_le = ? AND id > ?)) ORDER BY sans_le, id LIMIT ?",
-    )
-      .bind(seuilFin, seuilVu, apres[0], apres[0], apres[1], PAGE)
-      .all<LigneVeille>();
-    if (!results.length) return r;
-    for (const l of results) {
-      if (r.examines >= LOT_VEILLE) {
-        r.lotPlein = true;
-        return r;
+  // Deux tours : de `depart` à la fin, puis du début jusqu'à `depart` compris.
+  for (const tour of [0, 1] as const) {
+    let apres = tour === 0 ? depart : "";
+    for (;;) {
+      const { results } = await env.ANNUAIRE.prepare(
+        `SELECT ${COLONNES} FROM titulaires WHERE etat = 'actif' AND coupe = 0 AND statut = 'sans' AND stripe_mode = 'reel' ` +
+          "AND stripe_client IS NOT NULL AND sans_le IS NOT NULL AND sans_le <= ? AND (vu_le IS NULL OR vu_le <= ?) " +
+          `AND (veille_le IS NULL OR veille_le < sans_le) AND id > ?${tour === 1 ? " AND id <= ?" : ""} ORDER BY id LIMIT ?`,
+      )
+        .bind(seuilFin, seuilVu, apres, ...(tour === 1 ? [depart] : []), PAGE)
+        .all<LigneVeille>();
+      for (const l of results) {
+        if (r.examines >= LOT_VEILLE) {
+          r.lotPlein = true;
+          return r;
+        }
+        r.examines++;
+        apres = l.id;
+        if (!entreEnVeille(l, maintenant)) continue;
+        let tous;
+        try {
+          tous = await ouAbsent(() => abonnementsDu(env, l.stripe_client!));
+        } catch (e) {
+          if (!(e instanceof PanneStripe)) throw e;
+          r.panneStripe = true;
+          return r;
+        }
+        if (tous === null) {
+          r.refuses.push(l.id);
+          continue;
+        }
+        if (tous.some((s) => BLOQUANTS.has(s.status))) {
+          r.vivants.push(l.id);
+          continue;
+        }
+        if (mode === "a-vide") {
+          r.veilles.push(l.id);
+          continue;
+        }
+        await poser(env, l, maintenant, r);
+        if (r.echecs.length >= ECHECS_MAX) return r;
       }
-      r.examines++;
-      apres = [l.sans_le!, l.id];
-      if (!entreEnVeille(l, maintenant)) continue;
-      let tous;
-      try {
-        tous = await ouAbsent(() => abonnementsDu(env, l.stripe_client!));
-      } catch (e) {
-        if (!(e instanceof PanneStripe)) throw e;
-        r.panneStripe = true;
-        return r;
-      }
-      if (tous === null) {
-        r.refuses.push(l.id);
-        continue;
-      }
-      if (tous.some((s) => VIVANTS.has(s.status))) {
-        r.vivants.push(l.id);
-        continue;
-      }
-      if (mode === "a-vide") {
-        r.veilles.push(l.id);
-        continue;
-      }
-      await poser(env, l, maintenant, r);
+      if (results.length < PAGE) break;
     }
-    if (results.length < PAGE) return r;
   }
-  r.lotPlein = true;
   return r;
+}
+
+/** Un identifiant au hasard, de la forme de ceux des titulaires (« t_ » et 32 chiffres hexadécimaux). */
+function departAuHasard(): string {
+  return `t_${[...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
 }
 
 /** Poser la veille, relue au moment d'écrire, puis l'avis par l'instance ; un refus ou un échec retire la veille. */

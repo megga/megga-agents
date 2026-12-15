@@ -367,9 +367,13 @@ export class Titulaire extends DurableObject<Env> {
       m.titulaire;
       if (!Number.isInteger(p.sansLe) || !Number.isInteger(p.effacementLe) || p.effacementLe <= p.sansLe) throw new Error("veille : dates invalides");
       if (abonnement.etat(m) !== "sans") return "refuse";
-      const cle = String(p.sansLe);
-      if (m.reglage("veille_avis") === cle) return "deja";
-      m.poser("veille_avis", cle);
+      // L'avis retenu porte la fin d'abonnement et l'instant annoncé : l'effacement, quand il viendra, ne pourra jamais
+      // tomber avant la fin du jour annoncé, ni compter d'une autre date.
+      if ((m.reglage("veille_avis") ?? "").startsWith(`${p.sansLe}:`)) return "deja";
+      // Sans adresse ni expéditeur, rien ne partira jamais : un refus, pas un échec à reprendre chaque jour.
+      if (!m.env.COURRIEL || !m.env.COURRIEL_COMPTE_DE || !(await m.courriel())) return "refuse";
+      // Posé avant l'envoi : une instance arrêtée pendant l'envoi peut perdre l'avis, jamais l'envoyer deux fois.
+      m.poser("veille_avis", `${p.sansLe}:${p.effacementLe}`);
       const parti = await envoyerService(m, async () => ({ id: "a-veille", agent: await agentCourriel(m), date: dateCourriel(m, p.effacementLe), lien: lienConsole(m, "forfait") }));
       if (parti) return "envoye";
       m.poser("veille_avis", "");

@@ -6,5 +6,7 @@
 -- de côté, src/titulaire/abonnement.ts). Elle sert à n'écrire qu'une fois, et à savoir qui a été prévenu.
 --
 -- Elle tombe à la première visite (la même écriture que `vu_le`, src/index.ts), et une veille plus ancienne que la fin
--- d'abonnement en cours (`veille_le < sans_le`) appartient à une résiliation passée : elle ne compte plus.
+-- d'abonnement en cours (`veille_le < sans_le`) appartient à une résiliation passée : elle ne compte plus. « En veille » se lit
+-- donc `statut = 'sans' AND veille_le >= sans_le`, jamais `veille_le IS NOT NULL` seul : un réabonnement sans visite remet
+-- `sans_le` à NULL et laisse `veille_le`.
 ALTER TABLE titulaires ADD COLUMN veille_le INTEGER;
