@@ -606,7 +606,7 @@ def test_une_reponse_au_visiteur_attend_le_oui_apres_une_note_lue(monde):
         monde.conversations()
         monde.ecrit(GREG, VISITEUR)
         marquer_notes_lues(monde.s, GREG, Tour(GREG, "g1"))
-        retenue = await monde.o["repondre_visiteur"](Tour(GREG, "g1"), question=ident, message="Oui, samedi à 10 h.")
+        retenue = await monde.o["repondre_visiteur"](Tour(GREG, "g1"), question=ident, visiteur="Anna Keller", message="Oui, samedi à 10 h.")
         avant = list(monde.exp.pour(VISITEUR))
         slug = slug_de(retenue)
         assert slug.startswith("envoi-visiteur-")
@@ -625,9 +625,9 @@ def test_une_reponse_au_visiteur_attend_le_oui_apres_une_note_lue(monde):
         return retenue, avant, fait, directe
 
     retenue, avant, fait, directe = run(essai())
-    assert retenue.startswith("À confirmer (répondre à un visiteur) : à Anna Keller, ce message : « Oui, samedi à 10 h. ». Rien n'est parti")
+    assert retenue.startswith("À confirmer (répondre à un visiteur) : à Anna Keller, +41790000002, ce message : « Oui, samedi à 10 h. ». Rien n'est parti")
     assert avant == []
-    assert fait.startswith("Transmis à Anna Keller") and monde.exp.pour(VISITEUR, "texte")[0][2] == "Oui, samedi à 10 h."
+    assert fait.startswith("Transmis à Anna Keller, +41790000002.") and monde.exp.pour(VISITEUR, "texte")[0][2] == "Oui, samedi à 10 h."
     assert monde.s.questions.lire(ident)["prevenir"] is None  # la question est répondue au oui
     assert directe.startswith("Transmis à Anna Keller") and monde.exp.pour(VISITEUR, "texte")[-1][2] == "Je vous rappelle."
 

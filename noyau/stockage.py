@@ -1445,6 +1445,7 @@ class Reseau:
             Column("depuis", Float, nullable=True),  # sa dernière fois
             Column("cree", Float, nullable=False, index=True),
             Column("statut", String(12), nullable=False, default="nouvelle"),
+            Column("masques", Integer, nullable=False, default=0),  # les biens masqués du courtier qui répondent aussi
         )
         _, self._p = _table(
             url,
@@ -1470,8 +1471,9 @@ class Reseau:
         )
 
     def creer(self, partenaire: str, nom: str, gestionnaire: str, recherche: str, biens: list[dict], suite: dict | None = None,
-              maintenant: float | None = None) -> str:
-        """Une demande et ses biens (trois au plus) ; efface celles de plus d'un mois. Rend son identifiant."""
+              maintenant: float | None = None, masques: int = 0) -> str:
+        """Une demande et ses biens (trois au plus), avec le nombre de biens masqués du courtier qui répondent aussi ;
+        efface celles de plus d'un mois. Rend son identifiant."""
         maintenant = maintenant or time.time()
         d, p = self._d, self._p
         ident = _ident()
@@ -1481,7 +1483,7 @@ class Reseau:
             c.execute(delete(d).where(d.c.cree < maintenant - GARDE_DEMANDE))
             c.execute(insert(d).values(id=ident, partenaire=partenaire, nom=nom[:200], gestionnaire=gestionnaire, recherche=recherche[:400],
                                        suite=(suite or {}).get("recherche", ""), depuis=(suite or {}).get("depuis"), cree=maintenant,
-                                       statut="nouvelle"))
+                                       statut="nouvelle", masques=max(int(masques or 0), 0)))
             for rang, b in enumerate((biens or [])[:3]):
                 c.execute(insert(p).values(demande=ident, rang=rang, reference=str(b.get("reference") or "")[:40], bien=_json(b)))
         return ident
