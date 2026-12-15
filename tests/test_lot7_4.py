@@ -410,8 +410,8 @@ def test_le_partenaire_sait_combien_correspondent(monde, monkeypatch):
     monde.partenaires.inscrire(MARC, "Marc Dupont", GREG)
     _douze_a_cologny(monde, monkeypatch)
     r, _ = run(_partenaire_cherche(monde, type="maison", communes=["Cologny"]))
-    assert "12 biens correspondent plus ou moins ; voici les 3 plus proches (référence | bien) :" in r
-    assert "ne présente jamais ces 3 comme tout ce qu'elle a" in r and r.count("COLO") == 3
+    assert "12 biens correspondent plus ou moins ; en voici 3 (référence | bien) :" in r  # sans budget, rien n'est rangé
+    assert "Ne présente jamais les biens montrés comme tout ce que l'agence a" in r and r.count("COLO") == 3
 
 
 def test_le_partenaire_compte_les_biens_masques(monde, monkeypatch):
@@ -419,7 +419,7 @@ def test_le_partenaire_compte_les_biens_masques(monde, monkeypatch):
     _douze_a_cologny(monde, monkeypatch, masques=2)  # Cologny : 12 affichés et 2 masqués, Greg en voit 14
     r, _ = run(_partenaire_cherche(monde, type="maison", communes=["Cologny"]))
     assert ("14 biens correspondent plus ou moins, dont 2 que le courtier présente seul, de vive voix, sans rien en dire d'autre ; "
-            "voici les 3 plus proches (référence | bien) :") in r
+            "en voici 3 (référence | bien) :") in r
     assert "et propose de préciser un critère" in r and "sans dire s'ils sont dans le budget" in r
     assert r.count("COLO") == 3 and "12 bien" not in r
     # Leur compte ignore le budget : jamais dits dans le budget
@@ -645,26 +645,400 @@ def test_le_visiteur_voit_les_biens_publics(monde):
 def test_le_visiteur_sait_combien_correspondent(monde, monkeypatch):
     _douze_a_cologny(monde, monkeypatch)
     r = run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v1"), type="maison", communes=["Cologny"]))
-    assert "12 biens correspondent plus ou moins ; voici les 4 plus proches (référence | bien | prix | fiche) :" in r
-    assert "ne présente jamais ces 4 comme tout ce qu'elle a" in r and r.count("COLO-") == 4
+    assert "12 biens correspondent plus ou moins ; en voici 4 (référence | bien | prix | fiche) :" in r
+    assert "Ne présente jamais les biens montrés comme tout ce que l'agence a" in r and r.count("COLO-") == 4
 
 
-def test_le_visiteur_ne_voit_jamais_trace_des_biens_masques(monde, monkeypatch):
-    # Les masqués ne se comptent qu'aux partenaires (décision du 15.12.2026) : 12 à Cologny pour un visiteur, pas 14
+def _sans_trace_des_masques(r: str) -> bool:
+    """Rien, dans ce que l'outil rend à un visiteur, ne parle des biens masqués (décision du 15.12.2026)."""
+    return not any(x in r for x in ("masqu", "seul", "les présente", "le présente"))
+
+
+def test_le_visiteur_ne_compte_pas_les_biens_masques(monde, monkeypatch):
+    # Les masqués ne se comptent et ne se disent qu'aux partenaires inscrits : le visiteur entend les 12 affichés
     _douze_a_cologny(monde, monkeypatch, masques=2)
     r = run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v1"), type="maison", communes=["Cologny"]))
-    assert "12 biens correspondent plus ou moins ; voici les 4 plus proches (référence | bien | prix | fiche) :" in r
-    assert r.count("COLO-") == 4 and "14" not in r and "masqu" not in r and "seul" not in r
-    # Tous les biens affichés montrés, et un masqué : rien de plus à dire
-    _douze_a_cologny(monde, monkeypatch, total=3, rendus=3, masques=1)
-    r = run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v2"), type="maison", communes=["Cologny"]))
-    assert r.startswith("3 bien(s) correspondent plus ou moins (référence | bien | prix | fiche) :") and "seul" not in r
-    # Seulement des masqués : la réponse « aucun bien » habituelle
-    _douze_a_cologny(monde, monkeypatch, total=0, rendus=0, masques=2)
-    r = run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v3"), type="maison", communes=["Cologny"]))
-    assert r.startswith("Aucun bien ne correspond, même plus ou moins.") and "2" not in r and "seul" not in r
+    assert "12 biens correspondent plus ou moins ; en voici 4 (référence | bien | prix | fiche) :" in r
+    assert "14" not in r and _sans_trace_des_masques(r) and r.count("COLO-") == 4
     from packs.immobilier.visiteurs import CONSIGNES_ACCUEIL
     assert "présentés par le courtier seul" not in CONSIGNES_ACCUEIL and "Un bien off-market : dis seulement qu'il en existe" in CONSIGNES_ACCUEIL
+
+
+def test_le_visiteur_voit_tout_ce_qui_s_affiche_sans_le_masque(monde, monkeypatch):
+    # Les biens affichés sont tous montrés : préciser un critère n'en montrerait pas d'autre, et le masqué ne compte pas.
+    _douze_a_cologny(monde, monkeypatch, total=3, rendus=3, masques=1)
+    r = run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v1"), type="maison", communes=["Cologny"]))
+    assert "3 bien(s) correspondent plus ou moins (référence | bien | prix | fiche) :" in r and "préciser un critère" not in r
+    assert "4 bien" not in r and _sans_trace_des_masques(r)
+
+
+def test_le_visiteur_sans_bien_montre_mais_des_masques(monde, monkeypatch):
+    # Seulement des masqués : pour un visiteur, aucun bien ne correspond
+    _douze_a_cologny(monde, monkeypatch, total=0, rendus=0, masques=2)
+    r = run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v1"), type="maison", communes=["Cologny"]))
+    assert r.startswith("Aucun bien ne correspond") and _sans_trace_des_masques(r) and "2" not in r
+    _douze_a_cologny(monde, monkeypatch, total=0, rendus=0, masques=2, resume={"total": 0, "types": {}, "masques_types": {"maison": 2},
+                                                                               "prix": [], "sur_demande": 0, "chambres": None})
+    r = run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v2"), type="maison", communes=["Cologny"]))
+    assert r.startswith("Aucun bien ne correspond") and _sans_trace_des_masques(r) and "Résumé" not in r
+    # Une ancienne gestion, sans le champ, ou un champ illisible : pareil
+    _douze_a_cologny(monde, monkeypatch, total=0, rendus=0, masques="deux")
+    assert run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v3"))).startswith("Aucun bien ne correspond")
+
+
+# Le résumé de la vitrine : ce que Greg voit d'une recherche (décision du 15.12.2026). Cologny sur main du 15.12 :
+# 12 biens affichés (7 maisons et 5 appartements, tous à vendre) et une maison masquée, que seuls les partenaires
+# inscrits entendent. Chaque élément de `prix` dit les cases qu'il unit (communes et familles d'au moins 3 biens chiffrés).
+
+COLOGNY = {"total": 12, "types": {"maison": 7, "appartement": 5}, "masques_types": {"maison": 1},
+           "transactions": {"vente": 12, "location": 0}, "masques_transactions": {"vente": 1, "location": 0},
+           "prix": [{"devise": "CHF", "periode": None, "min": 2_100_000, "max": 48_000_000, "communes": ["Cologny"],
+                     "familles": ["appartement", "maison"]}],
+           "sur_demande": 0, "chambres": {"min": 3, "max": 8}}
+FOURCHETTE = "à Cologny, les appartements et maisons vont de CHF 2’100’000 à 48’000’000"
+
+# Une agence comme la vraie : (référence, famille, commune, montant ou None, off-market). Cologny : 7 maisons et 5
+# appartements chiffrés ; Vandœuvres : 2 maisons chiffrées (moins de 3 : pas de fourchette) et une sans prix.
+AGENCE = ([(f"COLM{i:04d}", "maison", "Cologny", m, False) for i, m in
+           enumerate([6_800_000, 7_200_000, 9_500_000, 12_000_000, 18_000_000, 25_000_000, 48_000_000])]
+          + [(f"COLA{i:04d}", "appartement", "Cologny", m, False) for i, m in enumerate([2_100_000, 3_400_000, 5_900_000, 7_500_000, 9_000_000])]
+          + [("VANM0001", "maison", "Vandœuvres", 5_000_000, False), ("VANM0002", "maison", "Vandœuvres", 12_000_000, False),
+             ("VANM0003", "maison", "Vandœuvres", None, False)])
+
+
+def _agence(monde, monkeypatch, en_plus=(), ancienne=False):
+    """La vitrine de la gestion, fidèle à vitrine.mjs : les biens qui répondent (70 à 110 % du budget, ceux sans prix
+    compris) ; `resume.prix`, la fourchette des cases (commune et famille) de ces biens, sur tous les biens de l'agence,
+    quels que soient le budget et les chambres, une case de moins de 3 biens chiffrés écartée (`prix_ecartes`).
+    `ancienne` : une gestion qui ne dit ni les cases unies ni les prix écartés."""
+    tous = [*AGENCE, *en_plus]
+    vus = []
+
+    def repond(x, c):
+        ref, famille, commune, montant, off = x
+        if c.get("type") and famille != c["type"]:
+            return False
+        if c.get("communes") and commune not in c["communes"]:
+            return False
+        return not c.get("budget") or montant is None or 0.7 * c["budget"] <= montant <= 1.1 * c["budget"]
+
+    async def vitrine(compte, c):
+        vus.append(dict(c))
+        trouves = [x for x in tous if repond(x, c)]
+        cases = {(f, co) for _, f, co, _, _ in trouves}
+        unies, ecartes = [], False
+        for case in sorted(cases):
+            chiffres = [m for _, f, co, m, _ in tous if (f, co) == case and m]
+            if len(chiffres) >= 3:
+                unies.append((case, chiffres))
+            elif chiffres:
+                ecartes = True
+        prix = []
+        if unies:
+            montants = [m for _, ch in unies for m in ch]
+            x = {"devise": "CHF", "periode": None, "min": min(montants), "max": max(montants)}
+            if not ancienne:
+                x |= {"communes": sorted({co for (_, co), _ in unies}), "familles": sorted({f for (f, _), _ in unies})}
+            prix.append(x)
+        types = {}
+        for _, f, _, _, _ in trouves:
+            types[f] = types.get(f, 0) + 1
+        resume = {"total": len(trouves), "types": types, "transactions": {"vente": len(trouves)}, "prix": prix,
+                  "sur_demande": sum(1 for x in trouves if x[3] is None), "chambres": {"min": 3, "max": 8},
+                  **({"prix_ecartes": True} if ecartes and not ancienne else {})}
+        biens = [{"reference": ref, "type": "Villa" if f == "maison" else "Appartement", "famille": f, "types": f, "transaction": "vente",
+                  "commune": co, "chambres": 5, "offMarket": off} for ref, f, co, _, off in trouves]
+        return {"communes": ["Cologny", "Vandœuvres"], "total": len(trouves), "biens": biens[:10], "resume": resume}
+
+    monkeypatch.setattr(monde.relations.reseau, "vitrine", vitrine)
+    # Le résumé des annonces, d'où Alix lit les montants (jamais dits pour un bien suisse)
+    monkeypatch.setitem(globals(), "ANNONCES", [{"slug": f"x-{ref.lower()}", "reference": ref, "localite": co, "courtier": "greg",
+                                                 "enLigne": True, "transaction": "vente", "prive": off,
+                                                 **({"montant": m, "devise": "CHF", "prix": f"CHF {m}"} if m else {})}
+                                                for ref, f, co, m, off in tous])
+    return vus
+
+
+def _sans_prix(r: str) -> bool:
+    """Rien, dans ce que l'outil rend à un partenaire, ne dit un prix (décision du 15.12.2026) : ni fourchette, ni montant,
+    ni prix sur demande."""
+    return re.search(r"\b(?:CHF|EUR|AED)\b|\d’\d{3}’\d{3}|vont de|sur demande|prix|fourchette", r) is None
+
+
+def _resume(r: str) -> str:
+    return next(l for l in r.splitlines() if l.startswith("Résumé"))
+
+
+def test_le_resume_de_cologny_cote_visiteur(monde, monkeypatch):
+    _douze_a_cologny(monde, monkeypatch, masques=1, resume=COLOGNY)
+    r = run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v1"), communes=["Cologny"]))
+    lignes = r.splitlines()
+    assert lignes[0] == f"Résumé : à Cologny, 12 biens à vendre ; 7 maisons et 5 appartements ; de 3 à 8 chambres ; {FOURCHETTE}."
+    # La précision sur la fourchette est une consigne au modèle, hors de la phrase pour le client
+    assert lignes[1] == reseau_mod.SUR_LA_FOURCHETTE and "quels que soient le budget et les chambres" not in lignes[0]
+    # Le nombre se dit une fois, dans le résumé ; sans budget, la vitrine ne range rien ; aucune trace du masqué
+    assert "En voici 4 (référence | bien | prix | fiche) :" in r and "plus proches" not in r and r.count("12 biens") == 1
+    assert "13" not in r and "8 maisons" not in r and _sans_trace_des_masques(r) and r.count("COLO-") == 4
+
+
+def test_la_fourchette_ne_nomme_que_les_cases_unies(monde, monkeypatch):
+    f = monde.accueil["chercher_biens"]
+    _agence(monde, monkeypatch)
+    # Cologny seule : ses maisons et ses appartements
+    assert _resume(run(f(Tour(VISITEUR, "v1"), communes=["Cologny"]))) == (
+        "Résumé : à Cologny, 12 biens à vendre ; 7 maisons et 5 appartements ; de 3 à 8 chambres ; à Cologny, les appartements "
+        "et maisons vont de CHF 2’100’000 à 48’000’000.")
+    # Un budget de 8 millions : quatre biens, des deux familles ; la fourchette reste celle de leurs cases
+    # (une autre visiteuse : le budget de 8 millions reste le sien)
+    r = run(f(Tour("+41790000022", "v2"), communes=["Cologny"], budget=8_000_000, devise="CHF"))
+    assert _resume(r) == ("Résumé : à Cologny, 4 biens à vendre ; 2 maisons et 2 appartements ; de 3 à 8 chambres ; à Cologny, les "
+                          "appartements et maisons vont de CHF 2’100’000 à 48’000’000.")
+    # Les maisons seules : la fourchette des maisons de Cologny, jamais celle des appartements
+    assert _resume(run(f(Tour(VISITEUR, "v3"), type="maison", communes=["Cologny"]))).endswith(
+        "à Cologny, les maisons vont de CHF 6’800’000 à 48’000’000.")
+    # Cologny et ses voisines : Vandœuvres n'a que deux maisons chiffrées, sa case est écartée et ne se nomme pas
+    r = _resume(run(f(Tour(VISITEUR, "v4"), communes=["Cologny", "Vandœuvres", "Collonge-Bellerive"])))
+    assert r == ("Résumé : à Cologny ou Vandœuvres ou Collonge-Bellerive, 15 biens à vendre ; 10 maisons et 5 appartements ; de 3 à 8 "
+                 "chambres ; à Cologny, les appartements et maisons vont de CHF 2’100’000 à 48’000’000 ; autres prix sur demande.")
+    # Vandœuvres seule : aucune case d'au moins trois biens chiffrés, rien que « prix sur demande »
+    r = run(f(Tour(VISITEUR, "v5"), communes=["Vandœuvres"]))
+    assert _resume(r) == "Résumé : à Vandœuvres, 3 biens à vendre ; 3 maisons ; de 3 à 8 chambres ; prix sur demande."
+    assert reseau_mod.SUR_LA_FOURCHETTE not in r and "vont de" not in r
+
+
+def test_la_fourchette_d_une_gestion_ancienne(monde, monkeypatch):
+    # Sans les cases unies : ni type ni commune nommés ; sans prix_ecartes, la case écartée n'est pas dite
+    _agence(monde, monkeypatch, ancienne=True)
+    r = _resume(run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v1"), communes=["Cologny", "Vandœuvres"])))
+    assert r == ("Résumé : à Cologny ou Vandœuvres, 15 biens à vendre ; 10 maisons et 5 appartements ; de 3 à 8 chambres ; fourchette de "
+                 "prix de ces biens dans l'agence : de CHF 2’100’000 à 48’000’000 ; 1 prix sur demande.")
+
+
+def test_au_dela_de_trois_communes(monde, monkeypatch):
+    _agence(monde, monkeypatch)
+    communes = ["Cologny", "Vandœuvres", "Collonge-Bellerive", "Anières"]
+    r = _resume(run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v1"), communes=communes)))
+    assert r.startswith("Résumé : dans ces communes, 15 biens à vendre ;")
+    x = {"devise": "CHF", "periode": "semaine", "min": 9_000, "max": 9_000, "communes": communes, "familles": ["maison"]}
+    assert reseau_mod.fourchette(x) == "dans ces communes, les maisons sont à CHF 9’000 par semaine"
+
+
+def test_le_resume_de_cologny_cote_partenaire(monde, monkeypatch):
+    monde.partenaires.inscrire(MARC, "Marc Dupont", GREG)
+    _douze_a_cologny(monde, monkeypatch, masques=1, resume=COLOGNY)
+    r, _ = run(_partenaire_cherche(monde, communes=["Cologny"]))
+    # Sans budget ni chambres, le masqué répond comme les autres : il est dans le total, sans aucun prix
+    assert r.splitlines()[0] == "Résumé : à Cologny, 13 biens à vendre ; 8 maisons et 5 appartements ; de 3 à 8 chambres."
+    assert "En voici 3 (référence | bien) :" in r and r.count("13") == 1 and "12 biens" not in r and _sans_prix(r)
+    assert "L'un des biens qui répondent, le courtier le présente seul, de vive voix : dis seulement qu'il en existe" in r
+
+
+def test_le_partenaire_avec_un_budget_entend_le_masque_a_part(monde, monkeypatch):
+    # Son compte ignore le budget : il ne se mêle pas aux biens qui y répondent, il se dit à part
+    monde.partenaires.inscrire(MARC, "Marc Dupont", GREG)
+    _douze_a_cologny(monde, monkeypatch, masques=1, resume=COLOGNY)
+    r, _ = run(_partenaire_cherche(monde, communes=["Cologny"], budget=10_000_000, devise="CHF"))
+    lignes = r.splitlines()
+    assert lignes[0] == "Résumé : à Cologny, 12 biens à vendre ; 7 maisons et 5 appartements ; de 3 à 8 chambres."
+    # Sa recherche n'a pas de type : jamais « de ce type »
+    assert lignes[1] == ("Et 1 bien à Cologny, sans tenir compte du budget, que le courtier présente seul, de vive voix : "
+                         "dis seulement qu'il en existe, sans dire s'il est dans le budget.")
+    assert "13" not in r and "8 maisons" not in r and "L'un des biens qui répondent" not in r and _sans_prix(r)
+    assert "Voici les 3 plus proches (référence | bien) :" in r and r.count("présente seul") == 1 and "de ce type" not in r
+    # Avec un type et des chambres, que leur compte ignore aussi
+    r, _ = run(_partenaire_cherche(monde, type="maison", communes=["Cologny"], budget=10_000_000, devise="CHF", chambres=5))
+    assert "Et 1 bien de ce type à Cologny, sans tenir compte du budget ni des chambres, que le courtier présente seul" in r
+    # Au-delà de trois communes
+    assert reseau_mod.masques_a_part(1, {"communes": ["Cologny", "Vandœuvres", "Anières", "Choulex"]}, ["du budget"]).startswith(
+        "Et 1 bien dans ces communes, sans tenir compte du budget,")
+    # Sans résumé (une gestion plus ancienne) : pareil, le total des biens affichés, et le masqué à part
+    _douze_a_cologny(monde, monkeypatch, masques=2)
+    r, _ = run(_partenaire_cherche(monde, type="maison", communes=["Cologny"], budget=12_000_000, devise="CHF"))
+    assert "12 biens correspondent plus ou moins ; voici les 3 plus proches (référence | bien) :" in r and "14" not in r
+    assert "Et 2 biens de ce type à Cologny, sans tenir compte du budget, que le courtier présente seul" in r
+    assert "sans dire s'ils sont dans le budget" in r and r.count("présente seul") == 1
+
+
+def test_le_partenaire_n_entend_aucun_prix(monde, monkeypatch):
+    monde.partenaires.inscrire(MARC, "Marc Dupont", GREG)
+    _agence(monde, monkeypatch)
+    for i, criteres in enumerate([dict(communes=["Cologny"]), dict(communes=["Cologny"], budget=8_000_000, devise="CHF"),
+                                  dict(communes=["Vandœuvres"])]):
+        r = run(monde.vitrine["chercher_biens"](Tour(MARC, f"p{i}"), **criteres))
+        assert r.startswith("Résumé : à ") and _sans_prix(r)
+
+
+def test_le_resume_d_une_location_et_des_prix_sur_demande(monde, monkeypatch):
+    resume = {"total": 4, "types": {"appartement": 1, "maison": 2, "villa": 1}, "transactions": {"location": 4},
+              "prix": [{"devise": "CHF", "periode": "mois", "min": 12_000, "max": 25_000, "communes": ["Cologny"], "familles": ["maison"]},
+                       {"devise": "EUR", "periode": "semaine", "min": 9_000, "max": 9_000, "communes": ["Cologny"],
+                        "familles": ["appartement"]}],
+              "sur_demande": 1, "chambres": {"min": 4, "max": 4}}
+    _douze_a_cologny(monde, monkeypatch, total=4, rendus=4, resume=resume)
+    r = run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v1"), transaction="location", communes=["Cologny"]))
+    # Le verbe suit chaque élément
+    assert r.splitlines()[0] == ("Résumé : à Cologny, 4 biens à louer ; 2 maisons, 1 appartement et 1 autre ; 4 chambres ; à Cologny, "
+                                 "les maisons vont de CHF 12’000 à 25’000 par mois ; à Cologny, les appartements sont à EUR 9’000 "
+                                 "par semaine ; 1 prix sur demande.")
+    assert r.splitlines()[2] == "Les voici (référence | bien | prix | fiche) :"
+    # Seulement des prix sur demande, et une gestion sans les transactions : ni fourchette, ni « à vendre »
+    _douze_a_cologny(monde, monkeypatch, total=2, rendus=2, resume={"total": 2, "types": {"maison": 2}, "prix": [],
+                                                                      "sur_demande": 2, "chambres": {"min": 1, "max": 5}})
+    assert run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v2"))).splitlines()[0] == (
+        "Résumé : 2 biens ; 2 maisons ; de 1 à 5 chambres ; 2 prix sur demande.")
+
+
+def test_le_resume_sans_prix_ni_chambres(monde, monkeypatch):
+    # Une référence, ou des biens sans prix : le nombre et les types seuls
+    _douze_a_cologny(monde, monkeypatch, total=1, rendus=1, resume={"total": 1, "types": {"maison": 1}, "prix": [], "sur_demande": 1,
+                                                                     "chambres": None})
+    r = run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v1"), reference="COLO0000"))
+    assert r.splitlines()[0] == "Résumé : 1 bien ; 1 maison ; 1 prix sur demande."
+    # Des biens chiffrés, mais aucune fourchette : « prix sur demande », jamais un silence qui laisse croire qu'il n'y a rien
+    _douze_a_cologny(monde, monkeypatch, total=1, rendus=1, resume={"total": 1, "types": {"maison": 1}, "prix": [], "sur_demande": 0,
+                                                                     "chambres": None})
+    assert run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v3"), reference="COLO0000")).splitlines()[0] == (
+        "Résumé : 1 bien ; 1 maison ; prix sur demande.")
+    # Un résumé illisible ne casse rien : le compte d'avant
+    _douze_a_cologny(monde, monkeypatch, resume={"total": "treize"})
+    r = run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v2"), communes=["Cologny"]))
+    assert "Résumé" not in r and "12 biens correspondent plus ou moins ; en voici 4" in r
+
+
+def test_le_resume_vente_et_location_melees_et_les_immeubles(monde, monkeypatch):
+    resume = {"total": 12, "types": {"immeuble": 2, "maison": 6, "appartement": 4}, "masques_types": {"immeuble": 1},
+              "transactions": {"vente": 10, "location": 2}, "masques_transactions": {"vente": 1},
+              "prix": [{"devise": "CHF", "periode": None, "min": 5_000_000, "max": 30_000_000, "communes": ["Cologny", "Vandœuvres"],
+                        "familles": ["immeuble", "maison"]},
+                       {"devise": "CHF", "periode": "mois", "min": 15_000, "max": 40_000, "communes": ["Cologny"], "familles": ["appartement"]}],
+              "sur_demande": 0, "chambres": {"min": 2, "max": 9}}
+    _douze_a_cologny(monde, monkeypatch, masques=1, resume=resume)
+    r = run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v1"), communes=["Cologny", "Vandœuvres"]))
+    assert r.splitlines()[0] == ("Résumé : à Cologny ou Vandœuvres, 12 biens, 10 à vendre et 2 à louer ; 6 maisons, 4 appartements et "
+                                 "2 immeubles ; de 2 à 9 chambres ; à Cologny et Vandœuvres, les immeubles et maisons vont de CHF "
+                                 "5’000’000 à 30’000’000 ; à Cologny, les appartements vont de CHF 15’000 à 40’000 par mois.")
+    monde.partenaires.inscrire(MARC, "Marc Dupont", GREG)
+    r, _ = run(_partenaire_cherche(monde, communes=["Cologny"]))
+    assert r.splitlines()[0] == ("Résumé : à Cologny, 13 biens, 11 à vendre et 2 à louer ; 6 maisons, 4 appartements et 3 immeubles ; "
+                                 "de 2 à 9 chambres.")
+    assert reseau_mod.FAMILLES["immeuble"] == ("immeuble", "immeubles")
+
+
+def test_sans_resume_le_compte_d_avant(monde, monkeypatch):
+    # Une gestion plus ancienne n'envoie pas le résumé : ni ligne de résumé ; le visiteur entend le total seul,
+    # le partenaire le total et les masqués
+    _douze_a_cologny(monde, monkeypatch, masques=1)
+    r = run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v1"), communes=["Cologny"]))
+    assert "Résumé" not in r and r.splitlines()[1] == "12 biens correspondent plus ou moins ; en voici 4 (référence | bien | prix | fiche) :"
+    assert "13" not in r and _sans_trace_des_masques(r)
+    monde.partenaires.inscrire(MARC, "Marc Dupont", GREG)
+    r, _ = run(_partenaire_cherche(monde, communes=["Cologny"]))
+    assert "Résumé" not in r and ("13 biens correspondent plus ou moins, dont 1 que le courtier présente seul, de vive voix, sans rien "
+                                  "en dire d'autre ; en voici 3 (référence | bien) :") in r
+    assert "sans dire s'ils sont dans le budget" in r and r.count("13") == 1
+
+
+def test_le_budget_garde_compte_les_biens_proches(monde, monkeypatch):
+    f = monde.accueil["chercher_biens"]
+    # Une maison off-market de 7,8 millions : la vitrine la compte à 8 millions, elle n'est jamais « proche »
+    vus = _agence(monde, monkeypatch, en_plus=[("COLM0099", "maison", "Cologny", 7_800_000, True)])
+    run(f(Tour(VISITEUR, "v1"), communes=["Cologny"], budget=8_000_000, devise="CHF"))
+    assert len(vus) == 1  # sa recherche a un budget : un seul appel
+    r = run(f(Tour(VISITEUR, "v2"), communes=["Cologny", "Vandœuvres"]))  # « et en tout, vous avez quoi ? »
+    assert [x["budget"] for x in vus[1:]] == [None, 8_000_000] and vus[2]["devise"] == "CHF"
+    # À 8 millions, la vitrine en compte 6 : 4 chiffrés, l'off-market et la maison sans prix de Vandœuvres ; 4 sont proches
+    assert _resume(r).startswith("Résumé : à Cologny ou Vandœuvres, 16 biens à vendre, dont 4 proches de son budget ; ")
+    # Un seul proche : au singulier ; aucun (seulement l'off-market et des biens sans prix) : rien n'en est dit
+    _agence(monde, monkeypatch, en_plus=[("VANM0099", "maison", "Vandœuvres", 1_000_000, True)])
+    run(f(Tour(VISITEUR, "v3"), communes=["Vandœuvres"], budget=1_000_000, devise="CHF"))
+    r = run(f(Tour(VISITEUR, "v4"), communes=["Vandœuvres"]))
+    assert "proche" not in r and "dont" not in r
+    run(f(Tour(VISITEUR, "v5"), communes=["Vandœuvres"], budget=5_000_000, devise="CHF"))
+    assert "dont 1 proche de son budget ;" in run(f(Tour(VISITEUR, "v6"), communes=["Vandœuvres"]))
+    # Plus de biens que la vitrine n'en rend (dix) : ils ne se comptent pas, rien n'est dit
+    _agence(monde, monkeypatch, en_plus=[(f"COLX{i:04d}", "maison", "Cologny", 8_000_000, False) for i in range(10)])
+    run(f(Tour(VISITEUR, "v7"), communes=["Cologny"], budget=8_000_000, devise="CHF"))
+    assert "proche" not in run(f(Tour(VISITEUR, "v8"), communes=["Cologny"]))
+
+
+def _cologny_selon_le_budget(monde, monkeypatch, a_son_budget, resume=True):
+    """Douze biens à Cologny ; avec un budget, la vitrine n'en compte que `a_son_budget` (70 à 110 % du budget)."""
+    appels = []
+    biens = [{**BIENS["G8LR2DW8"], "reference": f"COLO{i:04d}"} for i in range(10)]
+
+    async def vitrine(compte, c):
+        appels.append(dict(c))
+        n = a_son_budget if c.get("budget") else 12
+        au_budget = {**COLOGNY, "total": n, "types": {"maison": n}, "transactions": {"vente": n}}
+        return {"communes": ["Cologny"], "total": n, "biens": biens[:n],
+                **({"resume": au_budget if c.get("budget") else COLOGNY} if resume else {})}
+
+    monkeypatch.setattr(monde.relations.reseau, "vitrine", vitrine)
+    # Les montants que lit Alix : chacun chiffré
+    monkeypatch.setitem(globals(), "ANNONCES", [{"slug": f"x-colo{i:04d}", "reference": f"COLO{i:04d}", "enLigne": True, "courtier": "greg",
+                                                 "montant": 8_000_000, "devise": "CHF"} for i in range(10)])
+    return appels
+
+
+def test_le_budget_garde_et_les_recherches_par_message(monde, monkeypatch):
+    f = monde.accueil["chercher_biens"]
+    # Sans résumé : les biens rendus, chiffrés et en ligne
+    appels = _cologny_selon_le_budget(monde, monkeypatch, 3, resume=False)
+    run(f(Tour(VISITEUR, "v1"), communes=["Cologny"], budget=8_000_000, devise="CHF"))
+    r = run(f(Tour(VISITEUR, "v3"), communes=["Cologny"]))
+    assert "12 biens correspondent plus ou moins, dont 3 proches de son budget ; en voici 4 (référence | bien | prix | fiche) :" in r
+    # Le second appel à la vitrine ne compte pas comme une recherche de plus : trois par message
+    for _ in range(3):
+        run(f(Tour(VISITEUR, "v4"), communes=["Cologny"]))
+    with pytest.raises(ValueError, match="assez de recherches"):
+        run(f(Tour(VISITEUR, "v4"), communes=["Cologny"]))
+    assert len(appels) == 1 + 2 + 3 * 2  # v1, v3, puis trois recherches de v4 : deux appels à la vitrine chacune
+
+
+def test_le_budget_garde_sans_contradiction(monde, monkeypatch):
+    # Le bien montré est à 20 millions : nettement au-dessus d'un budget de 3 (le cas Tania lui-même : test_tania_20_11)
+    monkeypatch.setitem(globals(), "ANNONCES", [dict(a, montant=20_000_000, devise="CHF") for a in ANNONCES])
+    m = monde
+    biens = [{**BIENS["G8LR2DW8"], "reference": "G8LR2DW8"}, {**BIENS["MBOL1E00"], "reference": "MBOL1E00"}]
+
+    def vitrine_de(n):
+        async def vitrine(compte, c):
+            # Ce faux rend encore le bien au-dessus quand la vitrine n'en compte aucun (le cas Tania)
+            return {"communes": ["Cologny"], "total": n if c.get("budget") else 1, "biens": biens[:max(n, 1)] if c.get("budget") else biens[:1]}
+        return vitrine
+
+    f = m.accueil["chercher_biens"]
+    monkeypatch.setattr(m.relations.reseau, "vitrine", vitrine_de(0))
+    r = run(f(Tour(VISITEUR, "v1"), communes=["Cologny"], budget=3_000_000))
+    assert r.startswith("Aucun bien à son budget") and "dont" not in r
+    r = run(f(Tour(VISITEUR, "v2"), communes=["Cologny"]))
+    assert r.startswith("Aucun bien à son budget") and "dont" not in r
+    # Une question de stock, sans budget : la vitrine en compte de proches, ceux montrés sont tous au-dessus ; jamais
+    # « aucun à son budget », et rien à relancer
+    monkeypatch.setattr(m.relations.reseau, "vitrine", vitrine_de(2))
+    r = run(f(Tour(VISITEUR, "v3"), communes=["Cologny"]))
+    assert "Aucun bien à son budget" not in r and r.startswith("Ceux-ci sont tous nettement au-dessus de son budget, mais le Résumé")
+    assert "dont 2 proches de son budget" in r and "relance" not in r
+
+
+def test_les_consignes_du_resume():
+    from packs.immobilier import visiteurs
+    for c in (visiteurs.CONSIGNES_ACCUEIL, reseau_mod.CONSIGNES_VITRINE):
+        assert "réponds d'abord avec le Résumé de l'outil" in c and "quand il les donne" in c and "Suisse comprise" not in c
+        assert "la seule commune demandée" in c and "(« à Cologny, 12 biens… »)" in c
+    # Le partenaire : aucun prix, pas même une fourchette ; ses consignes « ni prix » restent vraies
+    v = reseau_mod.CONSIGNES_VITRINE
+    assert "fourchette" not in v and "- Ni prix, ni adresse" in v and "Ils n'ont jamais de prix" in reseau_mod.CONSIGNES_PARTENAIRES
+    # Le visiteur : la fourchette de la commune et du type, jamais le prix des biens trouvés ; une question de stock,
+    # sans budget et sans voisines
+    a = visiteurs.CONSIGNES_ACCUEIL
+    assert "jamais comme le prix des biens trouvés" in a and "« à Cologny, les maisons et appartements vont de … »" in a
+    assert "sauf à une question de nombre ou de stock, où chercher_biens part sans budget et sur la seule commune demandée, sans ses voisines" in a
+    assert "la fourchette du Résumé, elle, se dit" in a and "prix non public" not in a
+    # Les descriptions des deux outils de recherche le disent aussi
+    for outils in (visiteurs.Visiteurs.outils_visiteur, reseau_mod.Reseau.outils_partenaire):
+        import inspect
+        assert "question de nombre ou de stock, la seule commune demandée" in inspect.getsource(outils)
 
 
 def sans_code(texte: str, ident: str) -> bool:
