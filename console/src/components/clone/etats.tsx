@@ -3,6 +3,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { oublierRecentes } from "@/lib/clone-recherche";
 import { EVENEMENT_SESSION_EXPIREE } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { oublierGarde } from "./premiers-pas/garde";
@@ -40,15 +41,21 @@ export function Squelette({ conversation = false }: { conversation?: boolean }) 
 
 /**
  * Le message en cours d'écriture dans la conversation, gardé le temps de se reconnecter ou de recharger (sessionStorage, cet
- * onglet seulement), et les réponses de l'onboarding gardées dans ce navigateur (localStorage, lot 6) ; oubliés à la
+ * onglet seulement), les réponses de l'onboarding et les recherches récentes gardées dans ce navigateur (localStorage) ; oubliés à la
  * déconnexion et à la suppression du compte, pour ne jamais passer au compte suivant.
  */
 export const SAISIE_GARDEE = "clone-saisie";
 export function oublierSaisie() {
   try {
     sessionStorage.removeItem(SAISIE_GARDEE);
+    sessionStorage.removeItem("clone-cible");
   } catch {
     // le stockage refusé : rien n'y est gardé
+  }
+  try {
+    oublierRecentes(localStorage);
+  } catch {
+    // le stockage refusé
   }
   oublierGarde();
 }
@@ -103,7 +110,9 @@ export function SessionExpiree() {
     window.fetch = async (...a: Parameters<typeof fetch>) => {
       const r = await avant(...a);
       const cible = a[0] instanceof Request ? a[0].url : String(a[0]);
-      if (r.status === 401 && /^(https?:\/\/[^/]+)?\/api\/clone\//.test(cible)) setExpiree(true);
+      // Pendant l'effacement vers « À bientôt » (components/clone/a-bientot.ts), la session est fermée exprès : rien à dire.
+      const partant = document.documentElement.classList.contains("logiciel-sortie");
+      if (r.status === 401 && !partant && /^(https?:\/\/[^/]+)?\/api\/clone\//.test(cible)) setExpiree(true);
       return r;
     };
     // La fenêtre de la preuve, qui parle aussi à Better Auth (hors de /api/clone/), dit la session fermée : elle est dite ici,
@@ -124,7 +133,7 @@ export function SessionExpiree() {
         <Dialog.Backdrop data-slot="dialog-overlay" className="fixed inset-0 z-[60]" />
         <Dialog.Popup
           data-slot="dialog-content"
-          className="fixed top-1/2 left-1/2 z-[60] flex w-[min(380px,calc(100%-32px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-[22px] rounded-3xl bg-c-fenetre p-7 outline-none"
+          className="fixed top-1/2 left-1/2 z-[60] flex w-[min(380px,calc(100%-48px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-[22px] rounded-3xl bg-c-fenetre p-7 outline-none max-[700px]:w-[min(380px,calc(100%-24px))]"
         >
           <Dialog.Title className="m-0 text-[22px] leading-7 font-medium tracking-[-0.5px] text-c-texte">{TC.sessionExpiree}</Dialog.Title>
           <div className="flex justify-end">

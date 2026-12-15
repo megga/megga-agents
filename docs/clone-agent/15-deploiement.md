@@ -11,7 +11,7 @@
 | `megga-clone` | la porte (routes publiques et internes) et une instance par titulaire, en juridiction UE | `clone` |
 | `megga-clone-annuaire` | la base D1 de l'annuaire : identifiants opaques, pays, zone, offre ; jamais un nom ni un courriel en clair | `clone/migrations` |
 
-La console (`megga-console`, branche `megga/console-vitesse`) parle à la porte avec deux clés partagées : `CLONE_JETON` (inscriptions, sessions, effacement) et `CLONE_ADMIN_JETON` (l'écran Clones de l'admin).
+La console (`megga-console`, déployée depuis `main`) parle à la porte avec deux clés partagées : `CLONE_JETON` (inscriptions, sessions, effacement) et `CLONE_ADMIN_JETON` (l'écran Clones de l'admin).
 
 ## Une seule fois, dans cet ordre
 
@@ -21,20 +21,20 @@ La console (`megga-console`, branche `megga/console-vitesse`) parle à la porte 
    Le workflow déploie depuis `main` : l'identifiant de l'annuaire (étape 1) et l'adresse (cette étape) y sont fusionnés avant l'étape 4.
 4. **Le premier déploiement**, par le workflow « déployer le clone » (Actions, sur `main`, en écrivant « Fusionne et déploie ») : l'annuaire, la passerelle, le relais, puis la porte.
 5. **Les secrets**, depuis le Mac, wrangler connecté au compte de MEGGA Inc. : `clone/secrets.sh`. Il tire au hasard les clés de la porte (`CLE_SESSION`, `CLE_ANNUAIRE`, `CLE_ZONE_EUROPE`, `CLE_ADMIN`, `CLE_CONSOLE`) et pose la même paire sur la console (`CLONE_JETON`, `CLONE_ADMIN_JETON`), sans rien afficher. Seule la clé de Claude (`ANTHROPIC_API_KEY`) se saisit, en masqué. `CLE_ANNUAIRE` n'est jamais remplacée : la changer perdrait l'adresse de chaque instance. `CLE_ZONE_EUROPE` ne change que par une rotation (plus bas).
-6. **La console.** `CLONE_URL` (l'adresse de l'étape 3) dans les variables de `console/hebergement/wrangler.jsonc`, puis le déploiement de la console (« déployer la console », sur `megga/console-vitesse`).
+6. **La console.** `CLONE_URL` (l'adresse de l'étape 3) dans les variables de `console/hebergement/wrangler.jsonc`, puis le déploiement de la console (« déployer la console », sur `main`).
 7. **La vérification en ligne**, avec un vrai titulaire :
    - l'inscription sur app.megga.ai/clone/inscription, le code reçu par courriel, la double authentification ;
    - un message au clone, sa réponse, puis la conversation relue après un rechargement ;
    - l'export, puis l'effacement ;
    - dans l'admin, l'écran Clones : les totaux, la fiche par identifiant, couper puis relancer à deux.
 
-Le schéma des instances a des titulaires en ligne depuis le 22.11.2026 : tout changement passe par `VERSION_SCHEMA` et une migration (`MIGRATIONS` dans `clone/src/titulaire/schema.ts`), appliquée d'un bloc par chaque instance à son réveil. La version 2 (lot C2.1) ajoute les colonnes des missions et des cartes de l'accueil.
+Le schéma des instances a des titulaires en ligne depuis le 22.11.2026 : tout changement passe par `VERSION_SCHEMA` et une migration (`MIGRATIONS` dans `clone/src/titulaire/schema.ts`), appliquée d'un bloc par chaque instance à son réveil. La version 2 (lot C2.1) ajoute les colonnes des missions et des cartes de l'accueil. La version 29 (plan 29, lot S1) ajoute `applications_defaut`, une table neuve que le schéma pose au réveil : aucune colonne d'une table d'avant, aucune ligne copiée ; une famille sans ligne prend sa première application branchée jusqu'à son premier branchement ou retrait, ou jusqu'à la première lecture de `GET /applications/defaut`.
 
 ## Ensuite, à chaque version
 
 Le workflow « déployer le clone », depuis `main`. Il relance les essais, applique les migrations de l'annuaire avant le code, puis déploie la passerelle, le relais et la porte. Toujours le clone avant la console : la console nouvelle appelle des routes que l'ancienne porte n'a pas ; pour revenir en arrière, la console d'abord.
 
-Avant une version qui touche les gestes des workflows (`atelier/gabarits/catalogue/_gestes.json`, `clone/commun/gestes.ts`), lancer `node outils/garde-gestes.mjs` depuis `clone/` : il compare la table aux listes d'outils vivantes du fournisseur (outil absent ou déprécié, champ inconnu, requis jamais posé, versions mêlées) et sort en 1 au moindre problème bloquant. Il lit la clé d'essai dans `CLE_ESSAI` ou dans `~/.config/megga/fournisseur-essai.env` ; il ne tourne pas dans la CI.
+Avant une version qui touche les gestes des workflows (`atelier/gabarits/catalogue/_gestes.json`, `clone/commun/gestes.ts`), lancer `node outils/garde-gestes.mjs` depuis `clone/` : il compare la table aux listes d'outils vivantes du fournisseur (outil absent ou déprécié, champ inconnu, requis jamais posé, versions mêlées) et sort en 1 au moindre problème bloquant. Il lit la clé d'essai dans `CLE_ESSAI` ou dans `~/.config/megga/fournisseur-essai.env`. Depuis le lot S5 du plan 29, il tourne aussi en CI (`.github/workflows/garde-gestes.yml`) : chaque jour, et avant chaque déploiement, où un code autre que 0 arrête `deployer-clone.yml`. La clé y vient du secret `CLE_ESSAI_CONNEXIONS` de l'environnement GitHub `garde`, ouvert à la seule branche `main`. Le déploiement la passe à la garde par son nom, et elle seule : un workflow appelé reçoit vide un secret d'environnement que l'appelant ne passe pas. Le dépôt est public, donc le journal de GitHub ne montre que le code de retour : 1, un problème bloquant, dont le détail se lit en relançant la garde sur le Mac ; 2, une lecture impossible deux fois de suite à une minute d'écart (la clé absente ou refusée, le réseau, ou la table illisible). Le même déploiement vérifie que `commun/specialistes.json` suit `atelier/gabarits/catalogue/_familles.yaml` (`python -m noyau.specialistes`, comparé au fichier).
 
 ## Changer la clé de zone
 

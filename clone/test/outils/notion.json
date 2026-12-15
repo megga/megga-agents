@@ -1,0 +1,144 @@
+{
+  "application": "notion",
+  "version": "20261211_00",
+  "outils": [
+    {
+      "slug": "NOTION_FETCH_BLOCK_CONTENTS",
+      "name": "Fetch Notion Block Children",
+      "description": "Retrieves a paginated list of direct child blocks for a Notion block or page.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "block_id": {
+            "type": "string"
+          },
+          "page_size": {
+            "type": "integer"
+          },
+          "start_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "block_id"
+        ]
+      },
+      "tags": [
+        "readOnlyHint",
+        "openWorldHint",
+        "important"
+      ]
+    },
+    {
+      "slug": "NOTION_CREATE_NOTION_PAGE",
+      "name": "Create Notion page",
+      "description": "Creates a new page in a Notion workspace under a specified parent page or database.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "parent_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "markdown": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "cover": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "parent_id",
+          "title"
+        ]
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "createHint"
+      ]
+    },
+    {
+      "slug": "NOTION_SEARCH_NOTION_PAGE",
+      "name": "Search Notion pages and databases",
+      "description": "Search Notion pages and databases by title, with an object-type filter that defaults to pages.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "page_size": {
+            "type": "integer"
+          },
+          "filter_value": {
+            "type": "string"
+          },
+          "filter_property": {
+            "type": "string"
+          },
+          "start_cursor": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "readOnlyHint",
+        "openWorldHint",
+        "important"
+      ]
+    },
+    {
+      "slug": "NOTION_ADD_MULTIPLE_PAGE_CONTENT",
+      "name": "Add multiple content blocks (bulk, user-friendly)",
+      "description": "Bulk-add content blocks as children of a Notion page or supported parent block, optionally after an existing child.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "parent_block_id": {
+            "type": "string"
+          },
+          "content_blocks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "content_block": {
+                  "type": "object",
+                  "properties": {
+                    "content": {
+                      "type": "string"
+                    },
+                    "block_property": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "required": [
+                "content_block"
+              ]
+            }
+          },
+          "after": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "parent_block_id",
+          "content_blocks"
+        ]
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "createHint"
+      ]
+    }
+  ]
+}

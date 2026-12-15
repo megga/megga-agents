@@ -16,9 +16,10 @@ import { controler, RAISONS } from "./coherence";
 import { hoteEcrit, liensInconnus } from "./bornes";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { adresseDuSite, aEnvoyer, BORNES_OUTILS, cellulesJointes, CHERCHER, chercherOutils, chercheur, choixDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, PROPOSER, proposeur, RefusTiers, ReponseRefusee, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
+import { adresseDuSite, aEnvoyer, issueDAppel, BORNES_OUTILS, cellulesJointes, CHERCHER, chercherOutils, chercheur, choixDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, PROPOSER, proposeur, RefusTiers, ReponseRefusee, TablesChangees, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
 import { PROPRIETE_SEARCH_CONSOLE } from "../../commun/gestes";
 import { sansFournisseur } from "../../commun/fournisseur";
+import type { IssueGeste } from "../../commun/mesures";
 import { neutraliserMegga } from "./neutraliser";
 import { depuisEtat, type NomsFiges, type NomsVus, pairesPour, relever, versEtat } from "./noms-vus";
 import { DEMANDER_CHOIX, OUTIL_CHOIX, type Question, valider as validerChoix } from "./question";
@@ -784,7 +785,8 @@ export async function executerOutil(
   filtrer?: (contenu: string, brut: string | undefined) => string,
   coupeReponse?: string,
   liensDuTitulaire?: readonly string[],
-): Promise<{ contenu: string; erreur?: boolean; lu?: boolean; action: ActionMenee }> {
+  corpsPremier = false,
+): Promise<{ contenu: string; erreur?: boolean; lu?: boolean; changees?: true; issue?: IssueGeste; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
   if (!def) {
     // Un contenu lu qui pousse le modèle vers un outil qu'il n'a pas (écrire, envoyer) : une injection probable.
@@ -807,10 +809,11 @@ export async function executerOutil(
     const d = Date.parse(String(e.debut ?? "")), f = Date.parse(String(e.fin ?? ""));
     if (Number.isNaN(d) || Number.isNaN(f) || f <= d) return { contenu: "Give both a start and a later end.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée invalide" } };
   }
+  // L'issue de l'échec (plan 29, lot S9, issueDAppel) : la mesure d'un geste sépare les pannes de l'application des refus.
   const echec = (x: unknown) =>
     x instanceof RefusTiers
       ? // Le serveur tiers a dit non : rien n'est dit fait ; son texte revient comme une donnée, et il a été lu.
-        { contenu: `Failed, nothing was confirmed as done. ${x.contenu}`, erreur: true, lu: true, action: { outil: a.nom, decision: "refuser" as const, raison: "refusé par l'outil tiers" } }
+        { contenu: `Failed, nothing was confirmed as done. ${x.contenu}`, erreur: true, lu: true, issue: issueDAppel(x), action: { outil: a.nom, decision: "refuser" as const, raison: "refusé par l'outil tiers" } }
       : {
           // Une réponse de Google perdue : l'action a pu se faire. Le modèle ne réessaie pas, et le dit au titulaire.
           contenu: (x as Error).message.startsWith("incertain")
@@ -818,6 +821,9 @@ export async function executerOutil(
             : // Le message d'une erreur ne nomme jamais le fournisseur de connexions (sous-lot 26.1) : le modèle le redirait.
               `Failed: ${sansFournisseur((x as Error).message)}. Nothing was done.`,
           erreur: true,
+          issue: issueDAppel(x),
+          // Le relais a refusé la coupe, sa table changée (S2d) : l'interprète d'un workflow en fait l'échec `gestes_changes`.
+          ...(x instanceof TablesChangees ? { changees: true as const } : {}),
           action: { outil: a.nom, decision: "refuser" as const, raison: "échec" },
         };
   // Une écriture restée sans réponse a pu se faire : elle est au journal, « incertaine », jamais passée sous silence. Un
@@ -938,10 +944,12 @@ export async function executerOutil(
     if (site && liensDuTitulaire && hoteEcrit(site, liensDuTitulaire)) e.adresse = site;
     else delete e.adresse;
   }
+  // Le corps du premier mail trouvé (`corpsPremier`, lot du corps du 14.12.2026) : demandé par l'interprète des workflows
+  // seul (workflows.ts, simpleSuivi), pour chercher_mails ; jamais par une clé de l'entrée, que le modèle ou un contenu écrit.
   // Un outil tiers passe toujours par la décision (la pause, les règles dures, le curseur), même pour lire.
   if ((genre === "lire" && !tiers) || def.domaine === "memoire") {
     try {
-      const contenu = await faire(m, a.nom, e);
+      const contenu = await faire(m, a.nom, e, undefined, undefined, undefined, corpsPremier && a.nom === "chercher_mails");
       servi();
       return { contenu, action: { outil: a.nom, decision: "lu" } };
     } catch (x) {

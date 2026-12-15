@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "application": "woocommerce",
+  "lectures_declarees_cle": ["get_sales_report"],
+  "filtres": {
+    "email_facturation": {
+      "outil": "list_orders",
+      "chemin": ["billing", "email"],
+      "comparaison": "adresse"
+    },
+    "id_commande": {
+      "outil": "list_orders",
+      "chemin": ["id"],
+      "comparaison": "entier"
+    }
+  },
+  "cle": {
+    "rang": 14,
+    "nom": "WooCommerce",
+    "famille": "b",
+    "genreCle": "CUSTOM_AUTH",
+    "champs": [
+      {
+        "nom": "baseUrl",
+        "secret": false,
+        "sorte": "adresse"
+      },
+      {
+        "nom": "consumerKey",
+        "secret": true,
+        "forme": {
+          "genre": "signes",
+          "prefixes": [
+            "ck_"
+          ],
+          "alphabet": [
+            "hexadecimal"
+          ],
+          "longueur": [
+            40,
+            40
+          ]
+        }
+      },
+      {
+        "nom": "consumerSecret",
+        "secret": true,
+        "forme": {
+          "genre": "signes",
+          "prefixes": [
+            "cs_"
+          ],
+          "alphabet": [
+            "hexadecimal"
+          ],
+          "longueur": [
+            40,
+            40
+          ]
+        }
+      }
+    ],
+    "sujet": "online store: orders, refunds, products, customers, coupons, sales reports",
+    "logo": "woocommerce",
+    "hotes": [],
+    "hoteDe": "baseUrl",
+    "basic": {
+      "utilisateur": "consumerKey",
+      "motDePasse": "consumerSecret"
+    },
+    "champsExclus": {
+      "update_order": [
+        "transaction_id"
+      ]
+    },
+    "accord": true
+  }
+}

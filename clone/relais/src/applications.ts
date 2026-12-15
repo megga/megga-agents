@@ -2,15 +2,22 @@
 // au Worker d'applications de sa famille, pour un seul appel. Il ne la garde pas et ne l'écrit dans aucun journal : son
 // journal ne dit que l'application, le genre d'appel et l'issue.
 
-import { adressesJumelles, adresseSure, applicationCle, cleValide, type ApplicationsRpc, type Cle, type FamilleApplications } from "../../commun/applications";
+import { adressesJumelles, adresseSure, applicationCle, cleValide, liaisonApplications, type ApplicationsRpc, type Cle, type LiaisonApplications } from "../../commun/applications";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
 import { ARGUMENTS_MAX } from "../../commun/ecritures";
-import { reponseBornee } from "./borne";
+import { reponseBornee, valeurJson } from "./borne";
+import { controlerEmpreinte } from "./coupe";
+import { coupeReponseCle, couperReponse, textesLus } from "../../commun/coupes";
+import { contientSecretEnLigne } from "../../commun/secrets";
+import { type LieuNonConfigure, nonConfigure } from "./journal";
 
-export interface EnvApplications {
-  /** Un Worker d'applications par famille (applications/<famille>.jsonc). Sans lui, ses applications sont fermées. */
-  APPLICATIONS_A?: ApplicationsRpc;
-  APPLICATIONS_B?: ApplicationsRpc;
+/**
+ * Un Worker d'applications par famille de FAMILLES (applications/<famille>.jsonc), lié sous APPLICATIONS_<FAMILLE>. Sans
+ * lui, ses applications sont fermées.
+ */
+type LiaisonsApplications = { [L in LiaisonApplications]?: ApplicationsRpc };
+
+export interface EnvApplications extends LiaisonsApplications {
   /**
    * La page de la console où l'éditeur ramène le titulaire après sa page d'accord (26.8), et la route de la console où
    * WooCommerce envoie la clé, de serveur à serveur. Sans elles, la page d'accord est fermée.
@@ -21,19 +28,19 @@ export interface EnvApplications {
 
 const NOM_ACTION = /^[A-Za-z0-9_-]{1,100}$/;
 
-function workerDe(env: EnvApplications, application: string) {
+function workerDe(env: EnvApplications, application: string, lieu: LieuNonConfigure) {
   const a = applicationCle(application);
   if (!a) throw new Error("application inconnue");
-  const liaisons: Record<FamilleApplications, ApplicationsRpc | undefined> = { a: env.APPLICATIONS_A, b: env.APPLICATIONS_B };
-  const w = liaisons[a.famille];
-  if (!w) throw new Error("application : fermée");
+  const w = env[liaisonApplications(a.famille)];
+  // Une liaison absente du relais : une panne de MEGGA, jamais un refus (plan 29, lot S9, commun/mesures.ts).
+  if (!w) throw nonConfigure(lieu);
   return { a, w };
 }
 
 const noter = (application: string, appel: string, issue: string) => console.log(JSON.stringify({ relais: "application", application, appel, issue }));
 
 export async function outilsApplication(env: EnvApplications, d: { application: string }): Promise<{ outils: OutilTiers[] }> {
-  const { w } = workerDe(env, d.application);
+  const { w } = workerDe(env, d.application, "outilsApplication");
   const r = await w.outils({ application: d.application });
   noter(d.application, "outils", String(r.outils.length));
   return { outils: r.outils };
@@ -49,7 +56,7 @@ const connu = (m: string) => m.startsWith("incertain") || CONNUS.includes(m);
  * (adressesJumelles) : rien d'autre ne passe.
  */
 export async function verifierCle(env: EnvApplications, d: { application: string; cle: Cle }): Promise<{ valide: boolean; adresse?: string }> {
-  const { a, w } = workerDe(env, d.application);
+  const { a, w } = workerDe(env, d.application, "verifierCle");
   if (!cleValide(a, d.cle)) return { valide: false };
   let valide: boolean;
   let adresse: string | undefined;
@@ -71,18 +78,18 @@ export async function verifierCle(env: EnvApplications, d: { application: string
   return adresse ? { valide, adresse } : { valide };
 }
 
-export async function appelerApplication(env: EnvApplications, d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown> }): Promise<ReponseTiers> {
-  const { a, w } = workerDe(env, d.application);
+export async function appelerApplication(env: EnvApplications, d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown>; coupeReponse?: string; empreinteCoupe?: string }): Promise<ReponseTiers> {
+  const { a, w } = workerDe(env, d.application, "appelerApplication");
   if (!NOM_ACTION.test(d.action) || !cleValide(a, d.cle) || !d.arguments || typeof d.arguments !== "object" || Array.isArray(d.arguments)) throw new Error("demande invalide");
   if (JSON.stringify(d.arguments).length > ARGUMENTS_MAX) throw new Error("demande invalide");
+  // La coupe fermée de la réponse (lot N1 du plan 29) : une coupe d'application à clé, écrite pour exactement cette application
+  // et cette action, contrôlée avant tout appel, après son empreinte (S2d, coupe.ts).
+  await controlerEmpreinte(d);
+  if (d.coupeReponse !== undefined && !coupeReponseCle(d.coupeReponse, a.id, d.action)) throw new Error("demande invalide");
+  let r: ReponseTiers;
   try {
-    const r = await w.executer({ application: d.application, action: d.action, cle: d.cle, arguments: d.arguments });
+    r = await w.executer({ application: d.application, action: d.action, cle: d.cle, arguments: d.arguments });
     noter(d.application, "executer", r.erreur ? "erreur" : "ok");
-    // Les secrets cherchés sur le texte rendu entier (le Worker ne coupe jamais, et refuse au-delà d'un million d'octets), puis
-    // la borne, dite par un drapeau (borne.ts). Un Worker d'avant, encore en place pendant un déploiement, coupait et le
-    // disait : sa coupe est dite de même, jamais tue.
-    const b = reponseBornee(String(r.texte), r.erreur === true);
-    return r.tronque === true && b.secret !== true ? { ...b, tronque: true } : b;
   } catch (x) {
     const m = (x as Error).message;
     noter(d.application, "executer", m.startsWith("incertain") ? "incertain" : m.startsWith("application : ") ? m.slice(14) : "echec");
@@ -90,6 +97,27 @@ export async function appelerApplication(env: EnvApplications, d: { application:
     if (connu(m)) throw new Error(m);
     throw new Error("application : échec de l'appel");
   }
+  // Les secrets cherchés sur le texte rendu entier (le Worker ne coupe jamais, et refuse au-delà d'un million d'octets), puis
+  // la borne, dite par un drapeau (borne.ts). Un Worker d'avant, encore en place pendant un déploiement, coupait et le
+  // disait : sa coupe est dite de même, jamais tue. Une erreur n'est jamais coupée : l'instance en masque le texte.
+  if (d.coupeReponse === undefined || r.erreur === true) {
+    const b = reponseBornee(String(r.texte), r.erreur === true);
+    return r.tronque === true && b.secret !== true ? { ...b, tronque: true } : b;
+  }
+  // La coupe (sur le modèle de la voie du fournisseur de connexions) : une valeur neuve, faite des seuls chemins
+  // gardés. Un texte illisible ou coupé par un Worker d'avant, ou une réponse hors de sa forme, fait échouer l'appel ; le journal
+  // ne dit que le nom de la coupe. Odoo : les champs secrets sont déjà retirés par le Worker (commun/odoo.ts), avant la coupe.
+  const lue = r.tronque === true ? undefined : valeurJson(String(r.texte));
+  const coupee = lue === undefined ? null : couperReponse(lue, d.coupeReponse);
+  if (coupee === null) {
+    console.log(JSON.stringify({ relais: "coupe", nom: d.coupeReponse, resultat: "hors_forme" }));
+    throw new Error("application : réponse hors de sa forme");
+  }
+  // Les secrets cherchés sur les textes tels que le modèle les lit (textesLus), chacun comme une ligne d'un texte plus long, tel
+  // quel puis ramené à ses formes simples ; puis la borne, sur la réponse coupée en JSON et sur sa valeur. Un secret trouvé vide
+  // la réponse coupée.
+  if (textesLus(coupee, d.coupeReponse).some((t) => contientSecretEnLigne(t) || contientSecretEnLigne(t.normalize("NFKC")))) return { texte: "", erreur: false, secret: true, coupeReponse: d.coupeReponse };
+  return { ...reponseBornee(JSON.stringify(coupee), false, [coupee]), coupeReponse: d.coupeReponse };
 }
 
 /** L'identifiant de MEGGA auprès de WordPress (app_id, un UUID fixe) : WordPress le garde avec le mot de passe qu'il crée. */
@@ -104,9 +132,9 @@ const ETAT = /^[A-Za-z0-9_-]{32,128}$/;
  * titulaire à ACCORD_RETOUR avec « success=1 » ou « success=0 » ; l'état y est aussi le user_id que WooCommerce rend.
  */
 export async function accordApplication(env: EnvApplications, d: { application: string; adresse: string; etat: string }): Promise<{ url: string; adresse?: string }> {
-  const { a, w } = workerDe(env, d.application);
+  const { a, w } = workerDe(env, d.application, "accordApplication");
   if (!a.accord || adresseSure(d.adresse) !== d.adresse || !ETAT.test(d.etat)) throw new Error("demande invalide");
-  if (!env.ACCORD_RETOUR || !env.ACCORD_RAPPEL) throw new Error("application : fermée");
+  if (!env.ACCORD_RETOUR || !env.ACCORD_RAPPEL) throw nonConfigure("accordApplication");
   let point: string | null;
   // Le site : l'adresse demandée, ou celle que le Worker a adoptée après une redirection à « www. » près, jumelle de la
   // demandée (adressesJumelles) ; rien d'autre.

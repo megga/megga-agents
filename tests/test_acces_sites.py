@@ -966,3 +966,32 @@ def test_entrees_et_veilles_plafonnees_par_site_et_par_heure(decor):
               for i in ids]
     assert rendus == [1] * PAR_HEURE["veille"] + [1, 0]
     assert decor.exp.envois[-1][2] == f"{PAR_HEURE['veille'] + 1} accès se terminent dans les deux jours. Je peux te les lister si tu veux."
+
+
+def test_le_message_dicte_se_masque_aussi_avec_le_tour_du_noyau(tmp_path):
+    """En service, le contexte porte le tour du noyau (metadata["tour"]) : la dictée se range quand même sous le run
+    d'Agno, et le message dicté se masque en entier (relecture du 14.12.2026)."""
+    from dataclasses import dataclass, field
+
+    from agno.models.message import Message
+    from agno.run.agent import RunInput, RunOutput
+    from packs.immobilier.annonces import contexte_annonces
+
+    @dataclass
+    class TourNoyau:
+        user_id: str
+        run_id: str
+        metadata: dict = field(default_factory=dict)
+
+    d = Decor(f"sqlite:///{tmp_path}/acces.db", CONF_ACCES)
+    c, db = avec_fil_et_historique(tmp_path, d)
+    dit = "Crée un accès pour Anna sur Dubaï, mot de passe Voile Rive Ambre 48"
+    c.fil.noter(GREG, "recu", "vocal", dit)
+    run(d.o["creer_acces"]("Anna", ["dubai"], "24h", TourNoyau(GREG, "t9", {"wamid": "w", "vocal": True, "tour": "abc"}),
+                           mot_de_passe=DICTE))
+    sortie = RunOutput(run_id="t9", agent_id="alix", session_id="s1", user_id=GREG, content="À confirmer",
+                       input=RunInput(input_content="[Message vocal transcrit] " + dit),
+                       messages=[Message(role="user", content="[Message vocal transcrit] " + dit)])
+    db.upsert_run(sortie, session_id="s1", user_id=GREG, run_index=1)
+    run(contexte_annonces(d.s, GREG))
+    assert "Voile Rive Ambre 48" not in historique(db)

@@ -3,13 +3,16 @@
 // Le clone reste juge (clone/commun/applications.ts, cleValide et adresseSure) : ce contrôle évite seulement un aller-retour
 // pour une faute de frappe. Un module pur, lu par les routes comme par la fenêtre.
 
+import { batirForme, type DeclarationForme } from "./clone-formes";
 import { TC } from "./textes-clone";
 
 /**
  * Un champ de la clé : son nom chez l'intégration, masqué ou non, sa sorte, et sa valeur de départ (jamais pour un secret).
- * espaces : un identifiant qui admet des espaces intérieures (celui de WordPress, « Jean Dupont »).
+ * espaces : un identifiant qui admet des espaces intérieures (celui de WordPress, « Jean Dupont »). forme : la déclaration de
+ * sa forme rendue par le clone (lot S2e), du JSON dont champValide bâtit l'expression (clone-formes.ts) ; sans elle, un champ
+ * secret suit la forme commune.
  */
-export type ChampCle = { nom: string; secret: boolean; sorte?: "adresse" | "identifiant"; sansEspaces?: true; espaces?: true; defaut?: string };
+export type ChampCle = { nom: string; secret: boolean; sorte?: "adresse" | "identifiant"; sansEspaces?: true; espaces?: true; defaut?: string; forme?: DeclarationForme };
 
 /** Les applications qui passent par leur page d'accord (WordPress, WooCommerce) : la fenêtre ne demande que l'adresse. */
 export const APPLICATIONS_ACCORD: readonly string[] = ["wordpress", "woocommerce"];
@@ -45,10 +48,67 @@ export function champsVus(v: unknown): ChampCle[] | undefined {
       // Les espaces intérieures, pour un identifiant seulement.
       ...(c.espaces === true && sorte === "identifiant" ? { espaces: true as const } : {}),
       ...(defaut ? { defaut } : {}),
+      // La forme d'une clé seulement : une adresse et un identifiant ont leur règle à eux.
+      ...(!sorte && declarationLue(c.forme) ? { forme: declarationLue(c.forme) } : {}),
     });
   }
   return l.length ? l : undefined;
 }
+
+const refus = (motif: string): never => {
+  throw new Error(motif);
+};
+const objet = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const NOM_CLASSE = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
+const entier = (v: unknown, max: number) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= max;
+const paire = (v: unknown, max: number) => Array.isArray(v) && v.length === 2 && entier(v[0], max) && entier(v[1], max);
+const chaines = (v: unknown, n: number, re: RegExp) =>
+  Array.isArray(v) && v.length >= 1 && v.length <= n && v.every((x) => typeof x === "string" && re.test(x)) && new Set(v).size === v.length;
+const clesExactes = (v: Record<string, unknown>, requises: readonly string[], facultatives: readonly string[]) =>
+  requises.every((k) => Object.hasOwn(v, k)) && Object.keys(v).every((k) => requises.includes(k) || facultatives.includes(k));
+
+/**
+ * La déclaration d'une forme de clé rendue par le clone, contrôlée comme le clone la lit (clone/commun/tables-applications.ts,
+ * la section « cle ») : clés exactes de son genre, types et bornes (2 000 signes, 8 morceaux), puis bâtie par la copie du
+ * constructeur ; undefined si elle ne passe pas. Rendue telle quelle, en JSON.
+ */
+function declarationLue(v: unknown): DeclarationForme | undefined {
+  if (!objet(v)) return undefined;
+  let bonne = false;
+  if (v.genre === "uuid")
+    bonne = clesExactes(v, ["genre"], ["tirets", "suffixes"]) && (v.tirets === undefined || v.tirets === true) && (v.suffixes === undefined || chaines(v.suffixes, 8, /^[A-Za-z0-9_:.-]{1,16}$/));
+  else if (v.genre === "signes") {
+    const m = v.morceaux;
+    bonne =
+      clesExactes(v, ["genre", "alphabet", "longueur"], ["signes", "prefixes", "debut", "refuses", "total", "morceaux"]) &&
+      chaines(v.alphabet, 100, NOM_CLASSE) &&
+      paire(v.longueur, 2000) &&
+      (v.signes === undefined || chaines(v.signes, 100, /^[!-~]$/)) &&
+      (v.prefixes === undefined || chaines(v.prefixes, 8, /^[A-Za-z0-9_-]{1,16}$/)) &&
+      (v.debut === undefined || chaines(v.debut, 100, NOM_CLASSE)) &&
+      (v.refuses === undefined || chaines(v.refuses, 8, /^[^]{1,2000}$/)) &&
+      (v.total === undefined || paire(v.total, 2000)) &&
+      (m === undefined || (objet(m) && clesExactes(m, ["separateur", "nombre"], []) && typeof m.separateur === "string" && /^[!-~]$/.test(m.separateur) && paire(m.nombre, 8)));
+  }
+  if (!bonne) return undefined;
+  try {
+    batirForme(v as DeclarationForme, true, refus);
+    return v as DeclarationForme;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Les expressions déjà bâties, par déclaration écrite. */
+const BATIES = new Map<string, RegExp | null>();
+const expressionDe = (d: DeclarationForme): RegExp | null => {
+  const k = JSON.stringify(d);
+  if (!BATIES.has(k)) {
+    const lue = declarationLue(d);
+    BATIES.set(k, lue ? batirForme(lue, true, refus) : null);
+  }
+  return BATIES.get(k) ?? null;
+};
 
 /** Le nom d'un champ à l'écran (dans le champ, et pour les lecteurs d'écran). */
 const NOMS: Record<string, Record<string, string>> = {
@@ -93,18 +153,11 @@ const IDENTIFIANT = /^(?=.{1,254}$)[A-Za-z0-9._+-]+(@[A-Za-z0-9-]+(\.[A-Za-z0-9-
  * de la partie avant « @ », jamais au bord ; ni « : », ni caractère de contrôle ; 254 caractères au plus. La règle du clone.
  */
 const IDENTIFIANT_ESPACES = /^(?=.{1,254}$)[A-Za-z0-9._+-]+( +[A-Za-z0-9._+-]+)*(@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+)?$/;
-const FORME_COMMUNE = /^[A-Za-z0-9_-]{8,500}$/;
-/** Les formes publiées par les éditeurs, celles du clone ; un autre champ secret suit la forme commune. */
-const FORMES: Record<string, Record<string, RegExp>> = {
-  stripe: { secret_text: /^(?=.{8,500}$)rk_(test|live)_[A-Za-z0-9]+$/ },
-  klaviyo: { secret_text: /^pk_[A-Za-z0-9]{5,497}$/ },
-  close: { secret_text: /^(?=.{8,500}$)api_[A-Za-z0-9]+\.[A-Za-z0-9]+$/ },
-  mailerlite: { secret_text: /^(?=.{8,2000}$)[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+){0,2}$/ },
-  deepl: { key: /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(:fx)?$/ },
-  odoo: { database: /^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/ },
-  woocommerce: { consumerKey: /^ck_[0-9A-Fa-f]{40}$/, consumerSecret: /^cs_[0-9A-Fa-f]{40}$/ },
-  wordpress: { password: /^[A-Za-z0-9]{24}$/ },
-};
+/**
+ * La forme d'une clé dont l'éditeur ne publie pas la sienne (celle du clone, FORME_COMMUNE) : de 8 à 500 lettres, chiffres,
+ * « _ » ou « - », bâtie par la même copie du constructeur.
+ */
+const FORME_COMMUNE = batirForme({ genre: "signes", alphabet: ["majuscules", "minuscules", "chiffres"], signes: ["_", "-"], longueur: [8, 500] }, true, refus);
 
 /**
  * La valeur telle qu'elle part au clone : sans espaces au début ni à la fin ; sans aucune espace pour un champ qui le demande
@@ -121,7 +174,7 @@ export function champValide(application: string, c: ChampCle, brute: string): bo
   if (c.sorte === "adresse") return adresseSure(v) !== null;
   if (c.sorte === "identifiant") return (c.espaces ? IDENTIFIANT_ESPACES : IDENTIFIANT).test(v);
   if (!SURE.test(v) || (c.secret && v.length < 8)) return false;
-  return (FORMES[application]?.[c.nom] ?? FORME_COMMUNE).test(v);
+  return ((c.forme && expressionDe(c.forme)) || FORME_COMMUNE).test(v);
 }
 
 /**

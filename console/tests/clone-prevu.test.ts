@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST as lancer } from "@/app/api/clone/routines/[id]/lancer/route";
 import { DELETE as supprimer, PUT as modifier } from "@/app/api/clone/routines/[id]/route";
 import { POST as creer, GET as lire } from "@/app/api/clone/routines/route";
 import { oublierSessions } from "@/lib/clone";
@@ -54,12 +55,12 @@ const brute = {
   prochaine: 1_765_000_000_000,
   derniere: 1_764_900_000_000,
   dernier_etat: "a_valider",
-  derniere_tache: "tache-secrete",
+  derniere_tache: "tache-1",
   derniere_reponse: "8 réponses envoyées.",
 };
 
 describe("une routine relue", () => {
-  it("garde ses champs, sans la tâche ni rien d'inconnu ; le titre manquant vient de la consigne, coupé", () => {
+  it("garde ses champs et la tâche de la dernière fois, sans rien d'inconnu ; le titre manquant vient de la consigne, coupé", () => {
     const r = routineDe({ ...brute, inconnu: "x" });
     expect(r).toEqual({
       id: 3,
@@ -72,8 +73,15 @@ describe("une routine relue", () => {
       derniere: 1_764_900_000_000,
       etat: "a_valider",
       reponse: "8 réponses envoyées.",
+      tache: "tache-1",
+      lancee: false,
     });
+    // Lancée seulement si la porte le dit, par un vrai booléen.
+    expect(routineDe({ ...brute, lancee: true })?.lancee).toBe(true);
+    for (const faux of ["true", 1, null]) expect(routineDe({ ...brute, lancee: faux })?.lancee).toBe(false);
     expect(routineDe({ ...brute, titre: "Trier les mails" })?.titre).toBe("Trier les mails");
+    // La tâche à la forme que le clone accepte (GET /trace), sinon rien.
+    for (const faux of ["", "a b", "x".repeat(101), "../journal", 4, null]) expect(routineDe({ ...brute, derniere_tache: faux })?.tache).toBeNull();
   });
 
   it("refuse une routine illisible ; un état ou un instant inconnu devient null ; les caractères invisibles partent", () => {
@@ -117,7 +125,7 @@ describe("les routes des routines", () => {
     const r = await lire(new Request("https://app.megga.ai/api/clone/routines"));
     expect(r.status).toBe(200);
     expect(r.headers.get("cache-control")).toBe("no-store");
-    expect(((await r.json()) as { id: number; derniere_tache?: string }[]).map((x) => [x.id, x.derniere_tache])).toEqual([[3, undefined]]);
+    expect(((await r.json()) as { id: number; tache?: string; derniere_tache?: string }[]).map((x) => [x.id, x.tache, x.derniere_tache])).toEqual([[3, "tache-1", undefined]]);
     expect(porte.appels).toEqual([{ methode: "GET", chemin: "/routines", corps: undefined }]);
     porte.statut = 500;
     expect((await lire(new Request("https://app.megga.ai/api/clone/routines"))).status).toBe(503);
@@ -157,6 +165,38 @@ describe("les routes des routines", () => {
     expect(porte.appels).toEqual([]);
   });
 
+  it("lancer maintenant : un POST sans rien d'autre que le numéro ; relu avant la porte ; ses refus en mots", async () => {
+    porte.statut = 202;
+    porte.reponse = { lancee: true, secret: "x" };
+    const r = await lancer(ecrit("POST", "/api/clone/routines/3/lancer", { agent: 2, consigne: "autre" }), params("3"));
+    expect([r.status, await r.json(), r.headers.get("cache-control")]).toEqual([202, { lancee: true }, "no-store"]);
+    expect(porte.appels).toEqual([{ methode: "POST", chemin: "/routines/3/lancer", corps: {} }]);
+    porte.appels.length = 0;
+    for (const id of ["0", "03", "x", "99999999999"]) expect((await lancer(ecrit("POST", `/api/clone/routines/${id}/lancer`), params(id))).status, id).toBe(404);
+    expect((await lancer(ecrit("POST", "/api/clone/routines/3/lancer", undefined, "https://ailleurs.test"), params("3"))).status).toBe(403);
+    etat.titulaire = null;
+    expect((await lancer(ecrit("POST", "/api/clone/routines/3/lancer"), params("3"))).status).toBe(401);
+    expect(porte.appels).toEqual([]);
+    etat.titulaire = "t_essai";
+    const cas: [number, Record<string, string>, number, string][] = [
+      [409, { erreur: "clone indisponible : pause", champ: "etat" }, 409, TC.erreurGenerale],
+      [409, { erreur: "agent indisponible", champ: "agent" }, 409, TC.routine.agentIndisponible],
+      [404, { erreur: "routine introuvable", champ: "id" }, 404, TC.erreurGenerale],
+      [500, { erreur: "x" }, 503, TC.erreurGenerale],
+    ];
+    // Déjà lancée (un autre onglet) : ce que le titulaire demandait.
+    porte.statut = 409;
+    porte.reponse = { erreur: "routine déjà lancée", champ: "id" };
+    const deja = await lancer(ecrit("POST", "/api/clone/routines/3/lancer"), params("3"));
+    expect([deja.status, await deja.json()]).toEqual([202, { lancee: true }]);
+    for (const [statut, reponse, attendu, texte] of cas) {
+      porte.statut = statut;
+      porte.reponse = reponse;
+      const x = await lancer(ecrit("POST", "/api/clone/routines/3/lancer"), params("3"));
+      expect([x.status, ((await x.json()) as { erreur: string }).erreur], reponse.erreur).toEqual([attendu, texte]);
+    }
+  });
+
   it("les refus de la porte en mots, jamais les siens", async () => {
     const cas: [number, Record<string, string>, number, string][] = [
       [409, { erreur: "trop de routines", champ: "routines" }, 409, TC.routine.pleines],
@@ -179,6 +219,22 @@ describe("les routes des routines", () => {
     porte.statut = 200;
     porte.reponse = { id: 3 };
     expect((await creer(ecrit("POST", "/api/clone/routines", { agent: 1, consigne: "x", frequence: { jour: "09:00" } }))).status).toBe(502);
+  });
+});
+
+describe("« Voir » vers « Fait »", () => {
+  it("mène à « Fait » quand la dernière tâche y a des lignes, jamais pour une routine qui attend dans À valider", async () => {
+    const { versFait } = await import("@/lib/clone-routines");
+    const taches = new Set(["t-1"]);
+    expect(versFait({ etat: "faite", tache: "t-1" }, taches)).toBe(true);
+    // Une panne ou un arrêt après des actions parties : ce qui est parti se voit.
+    expect(versFait({ etat: "panne", tache: "t-1" }, taches)).toBe(true);
+    expect(versFait({ etat: "arretee", tache: "t-1" }, taches)).toBe(true);
+    // À valider : « Voir » y mène, comme la planche, même si « Fait » a déjà des lignes de la tâche.
+    expect(versFait({ etat: "a_valider", tache: "t-1" }, taches)).toBe(false);
+    expect(versFait({ etat: "faite", tache: "t-2" }, taches)).toBe(false);
+    expect(versFait({ etat: "faite", tache: null }, taches)).toBe(false);
+    expect(versFait({ etat: "faite", tache: "t-1" }, new Set())).toBe(false);
   });
 });
 

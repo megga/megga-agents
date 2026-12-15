@@ -274,7 +274,7 @@ export function Seance({ etat, depart, fermer, relire }: { etat: EtatApprentissa
                     {A.toujoursVrai}
                   </button>
                 )}
-                <button type="button" className={`${PLEIN} ${rep.trim().length >= q.minimum ? "" : "opacity-45"}`} onClick={envoyerReponse} disabled={occupe}>
+                <button type="button" className={`${PLEIN} ${rep.trim().length >= q.minimum ? "" : "bg-eteint-fond! text-eteint-texte!"}`} onClick={envoyerReponse} disabled={occupe}>
                   {A.envoyer}
                 </button>
               </div>

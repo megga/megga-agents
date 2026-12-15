@@ -30,7 +30,7 @@ function Visuel({ l, agent, rond }: { l: Ligne; agent?: AgentVu; rond: boolean }
   const [casse, setCasse] = useState(false);
   const { versions } = useAgents();
   return (
-    <span className={`grid size-7 flex-none place-items-center ${rond ? "rounded-full" : "rounded-[9px]"}`} style={{ background: `color-mix(in srgb, ${l.couleur} ${rond ? 22 : 16}%, transparent)` }}>
+    <span className={`grid size-7 flex-none place-items-center ${rond ? "rounded-full" : "rounded-[9px]"}`} style={{ background: `color-mix(in srgb, ${l.couleur} ${rond ? 22 : 16}%, var(--ut-sous))` }}>
       {agent ? (
         <VisageAgent agent={agent} className="size-[22px]" version={versions[agent.id] ?? 0} />
       ) : l.id === "conversation" && !rond ? (
@@ -199,7 +199,7 @@ export function EcranUtilisation({ u, essai = false, sansAbonnement = false, arr
           <div className="relative grid h-[120px] gap-[var(--g)] @max-[700px]:h-[96px]" style={{ gridTemplateColumns: `repeat(${jours.length}, minmax(0, 1fr))` }}>
             {jours.map((j, i) => {
               // Les jours à venir : une piste claire, rien à survoler.
-              if (auj >= 0 && i > auj) return <span key={j} aria-hidden="true" className="h-full rounded-[5px] bg-[color-mix(in_srgb,var(--c-texte)_2.5%,transparent)]" />;
+              if (auj >= 0 && i > auj) return <span key={j} aria-hidden="true" className="h-full rounded-[5px] bg-[color-mix(in_srgb,var(--c-texte)_2.5%,var(--c-carte))]" />;
               const morceaux = series.filter((s) => s.parJour[i] > 0).reverse();
               return (
                 <button
@@ -211,7 +211,7 @@ export function EcranUtilisation({ u, essai = false, sansAbonnement = false, arr
                   onFocus={(e) => auClavier(e.currentTarget) && setJourSurvol(i)}
                   onBlur={() => setJourSurvol(-1)}
                   onClick={() => setJourFixe(jourFixe === i ? -1 : i)}
-                  className={`flex h-full min-w-0 flex-col justify-end rounded-[5px] transition-colors ${i === jour ? "bg-[color-mix(in_srgb,var(--c-texte)_9%,transparent)]" : "bg-[color-mix(in_srgb,var(--c-texte)_4.5%,transparent)] hover:bg-[color-mix(in_srgb,var(--c-texte)_9%,transparent)]"}`}
+                  className={`flex h-full min-w-0 flex-col justify-end rounded-[5px] transition-colors bg-[var(--ut-jour)] ${i === jour ? "[--ut-jour:color-mix(in_srgb,var(--c-texte)_9%,var(--c-carte))]" : "[--ut-jour:color-mix(in_srgb,var(--c-texte)_4.5%,var(--c-carte))] hover:[--ut-jour:color-mix(in_srgb,var(--c-texte)_9%,var(--c-carte))]"}`}
                 >
                   {parJour[i] > 0 && (
                     <span
@@ -223,7 +223,7 @@ export function EcranUtilisation({ u, essai = false, sansAbonnement = false, arr
                         <i key={s.id} className={`block min-h-0 transition-opacity duration-300 ${pale(s.id)}`} style={{ flex: `${s.parJour[i]} 1 0`, background: s.couleur, order: serie === s.id ? 1 : 0 }} />
                       ))}
                       {/* Les crédits du jour qui ne sont à aucune application (les tâches d'avant leur suivi) : un gris neutre, au pied. */}
-                      {sansPart[i] > 0 && <i className={`block min-h-0 bg-faint/45 transition-opacity duration-300 ${serie ? "ut-pale" : ""}`} style={{ flex: `${sansPart[i]} 1 0`, order: 2 }} />}
+                      {sansPart[i] > 0 && <i className={`block min-h-0 bg-[color-mix(in_srgb,var(--faint)_45%,var(--ut-jour))] transition-opacity duration-300 ${serie ? "ut-pale" : ""}`} style={{ flex: `${sansPart[i]} 1 0`, order: 2 }} />}
                     </span>
                   )}
                 </button>
@@ -267,7 +267,7 @@ export function EcranUtilisation({ u, essai = false, sansAbonnement = false, arr
                     onPointerLeave={(e) => souris(e) && setSurvol("")}
                     onClick={() => setChoisi(choisi === l.id ? "" : l.id)}
                     className={`ut-ligne flex min-h-[34px] w-full items-center gap-2.5 rounded-[12px] py-[3px] pr-2.5 pl-[3px] text-left transition-[background-color,opacity] duration-[250ms] ${
-                      enAvant === l.id ? "bg-c-eleve" : "hover:bg-c-eleve"
+                      enAvant === l.id ? "bg-c-eleve [--ut-sous:var(--c-eleve)]" : "[--ut-sous:var(--c-carte)] hover:bg-c-eleve hover:[--ut-sous:var(--c-eleve)]"
                     } ${enAvant && enAvant !== l.id ? "opacity-[.42]" : ""}`}
                     // Les premières lignes arrivent l'une après l'autre ; au-delà de la huitième, toutes ensemble.
                     style={{ animationDelay: `${Math.min(k, 8) * 45}ms` }}

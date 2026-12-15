@@ -1,7 +1,8 @@
 // Les coupes fermées des réponses lues (W10, plan 26.9, choix de Julien du 11.12.2026) : pour un seul outil d'une application
-// du fournisseur de connexions, la liste des chemins gardés de sa réponse. Écrites ici, jamais dans la table JSON des gestes,
-// qui ne fait que les nommer (commun/gestes.ts, « coupe » d'une correspondance, contrôlée au chargement). Un fichier à part :
-// le relais l'importe sans la table des gestes ni le catalogue des spécialistes.
+// du fournisseur de connexions, ou (lot N1 du plan 29, `cle`) une seule action d'une application à clé, la liste des chemins
+// gardés de sa réponse. Écrites dans le fichier de leur application (atelier/gabarits/catalogue/_applications/, S2a), jamais
+// dans la table JSON des gestes, qui ne fait que les nommer (commun/gestes.ts, « coupe » d'une correspondance, contrôlée au
+// chargement). Un fichier à part : le relais l'importe sans la table des gestes ni le catalogue des spécialistes.
 //
 // Le besoin. La demande de fusion GitHub rend des empreintes de commit de 40 signes (head.sha, base.sha, merge_commit_sha),
 // que la recherche des secrets prend pour des jetons ; les blocs d'une page Notion portent, dans un bloc d'image ou de fichier,
@@ -27,7 +28,10 @@
 // les autres. Les textes lus d'un tel objet comptent aussi chaque colonne avec sa valeur (« Mot de passe : tournesol »), comme
 // le modèle les lit : textesLus les tire de l'arbre de la coupe, jamais de l'identité d'un objet.
 
-/** Une erreur dans une coupe écrite ici : le clone et le relais ne démarrent pas, jamais en silence. */
+import { empreinte } from "./empreinte";
+import { APPLICATIONS, parCle } from "./tables-applications";
+
+/** Une erreur dans une coupe : le clone et le relais ne démarrent pas, jamais en silence. */
 export class CoupeInvalide extends Error {}
 
 /**
@@ -36,7 +40,8 @@ export class CoupeInvalide extends Error {}
  *
  * Un chemin : des segments séparés par des points. Un segment est une clé (« login »), ou une clé suivie de « [] » (chaque
  * élément de la liste à cette clé), ou de « [cle=valeur] » (seulement les éléments de cette liste dont la clé `cle` vaut
- * exactement la chaîne `valeur` : « results[type=paragraph] »). Le dernier segment désigne une valeur simple : une chaîne, un
+ * exactement la chaîne `valeur`, ou le booléen qu'elle écrit, « true » ou « false » : « results[type=paragraph] »,
+ * « conversations[private=false] »). Le dernier segment désigne une valeur simple : une chaîne, un
  * nombre, un booléen ou null ; un objet ou une liste à sa place fait échouer la coupe, jamais une branche entière copiée. Une
  * clé absente de la réponse reste absente ; null, là où un objet ou une liste est attendu, reste null.
  *
@@ -45,6 +50,12 @@ export class CoupeInvalide extends Error {}
  * cleEtoile refuse l'est aussi, avec sa valeur. « * » n'est jamais le premier segment, ni suivi d'un autre, et il est le seul chemin de
  * son objet (« fields.* » et « fields.Nom » ensemble sont refusés) ; à sa place, un objet est attendu, null reste null, toute
  * autre valeur fait échouer la coupe.
+ *
+ * Au milieu d'un chemin, « *[cle=valeur] » (W15, Notion) : chaque clé de l'objet à ce chemin dont la valeur est un objet qui
+ * porte `cle` égale à la chaîne `valeur` ; le reste du chemin se lit dans cet objet. Les autres clés sont écartées avec leur
+ * valeur, jamais copiées, comme une clé que cleEtoile refuse ; la clé gardée est un nom écrit par le titulaire (la colonne
+ * titre d'une base Notion, « Nom »), lue par la recherche des secrets (textesLus). Un « * » au milieu sans condition reste
+ * refusé ; le segment n'est jamais le premier ni le dernier, et il est le seul de son objet, avec une seule condition.
  *
  * `plafond` : le nombre d'éléments au plus de chaque liste traversée, présent si et seulement si un chemin traverse une liste.
  * Une liste plus longue fait échouer l'appel, jamais coupée en silence. `exiges` : des clés de la racine, gardées par un chemin,
@@ -56,6 +67,12 @@ export type CoupeReponseDef = Readonly<{
   chemins: readonly string[];
   plafond?: number;
   exiges: readonly string[];
+  /**
+   * Une coupe d'une application à clé (lot N1 du plan 29) : faite par le relais sur la réponse du Worker d'applications
+   * (relais/src/applications.ts, appelerApplication), jamais sur la voie du fournisseur de connexions (coupeReponseDe la
+   * refuse), et l'inverse (coupeReponseCle). L'outil est le nom de l'action de l'intégration.
+   */
+  cle?: true;
 }>;
 
 /**
@@ -67,63 +84,112 @@ export const TEXTES_NOTION = Object.freeze([
   "paragraph", "heading_1", "heading_2", "heading_3", "bulleted_list_item", "numbered_list_item", "to_do", "quote", "callout", "toggle",
 ] as const);
 
-export const COUPES_REPONSE = Object.freeze({
-  /**
-   * Une demande de fusion GitHub (« GITHUB_GET_A_PULL_REQUEST », relevé du 08.12.2026, version 20261208_00) : son numéro, son
-   * titre, sa description, son état, son auteur, ses branches, ses compteurs et son lien. Ni empreinte de commit, ni nom de
-   * fichier, ni dépôt d'origine.
-   */
-  github_pr: Object.freeze({
-    application: "github",
-    outil: "GITHUB_GET_A_PULL_REQUEST",
-    chemins: Object.freeze([
-      "number", "title", "body", "state", "draft", "merged", "user.login", "base.ref", "head.ref", "commits", "additions", "deletions", "changed_files", "comments",
-      "review_comments", "html_url",
-    ]),
-    exiges: Object.freeze(["html_url"]),
-  }),
-  /**
-   * Les blocs du premier niveau d'une page Notion (« NOTION_FETCH_BLOCK_CONTENTS », relevé du 08.12.2026, version
-   * 20261208_00), à la racine de la réponse d'après le schéma de sortie relevé : « has_more », et pour chaque bloc son type,
-   * s'il a des blocs sous lui, et pour un bloc de texte son texte brut. Aucun « id », aucun « href », aucune adresse, aucun
-   * « next_cursor ». Cent blocs au plus : la taille de page que la table pose (« page_size »), et la longueur la plus grande
-   * d'un texte riche chez Notion.
-   */
-  notion_blocs: Object.freeze({
-    application: "notion",
-    outil: "NOTION_FETCH_BLOCK_CONTENTS",
-    chemins: Object.freeze([
-      "has_more",
-      "results[].type",
-      "results[].has_children",
-      ...TEXTES_NOTION.map((t) => `results[type=${t}].${t}.rich_text[].plain_text`),
-      "results[type=to_do].to_do.checked",
-    ]),
-    plafond: 100,
-    exiges: Object.freeze(["results", "has_more"]),
-  }),
-  /**
-   * Les lignes d'une table Airtable (« AIRTABLE_LIST_RECORDS », relevé du 12.12.2026, version 20261116_00), à la racine de la
-   * réponse d'après le schéma de sortie relevé (W13) : pour chaque ligne, sa date de création et ses valeurs simples, sous le
-   * nom de leur colonne. Ni « id » de ligne, ni « offset » (le curseur de la page suivante), ni « commentCount » ; aucune
-   * pièce jointe, aucun collaborateur, aucune ligne liée, aucun choix multiple, aucun calcul en erreur (des objets ou des
-   * listes). Cent lignes au plus : la taille de page et le nombre de lignes que la table pose (« pageSize », « maxRecords »).
-   */
-  airtable_lignes: Object.freeze({
-    application: "airtable",
-    outil: "AIRTABLE_LIST_RECORDS",
-    chemins: Object.freeze(["records[].createdTime", "records[].fields.*"]),
-    plafond: 100,
-    exiges: Object.freeze(["records"]),
-  }),
-}) satisfies Readonly<Record<string, CoupeReponseDef>>;
-export type CoupeReponse = keyof typeof COUPES_REPONSE;
+/**
+ * Les coupes, écrites dans le fichier de leur application (S2a, atelier/gabarits/catalogue/_applications/<application>.json,
+ * « coupes »), jamais dans la table des gestes ; rebâties ici dans l'ordre des fichiers (commun/tables-applications.ts),
+ * chacune lue par lireCoupe au chargement. Chaque chemin y est écrit en entier (les dix textes de TEXTES_NOTION pour
+ * « notion_blocs »).
+ *
+ * « github_pr » : une demande de fusion GitHub (« GITHUB_GET_A_PULL_REQUEST », relevé du 08.12.2026, version 20261208_00) : son
+ * numéro, son titre, sa description, son état, son auteur, ses branches, ses compteurs et son lien. Ni empreinte de commit, ni
+ * nom de fichier, ni dépôt d'origine.
+ *
+ * « notion_blocs » : les blocs du premier niveau d'une page Notion (« NOTION_FETCH_BLOCK_CONTENTS », relevé du 08.12.2026,
+ * version 20261208_00), à la racine de la réponse d'après le schéma de sortie relevé : « has_more », et pour chaque bloc son
+ * type, s'il a des blocs sous lui, et pour un bloc de texte son texte brut. Aucun « id », aucun « href », aucune adresse, aucun
+ * « next_cursor ». Cent blocs au plus : la taille de page que la table pose (« page_size »), et la longueur la plus grande d'un
+ * texte riche chez Notion.
+ *
+ * « airtable_lignes » : les lignes d'une table Airtable (« AIRTABLE_LIST_RECORDS », relevé du 12.12.2026, version 20261116_00),
+ * à la racine de la réponse d'après le schéma de sortie relevé (W13) : pour chaque ligne, sa date de création et ses valeurs
+ * simples, sous le nom de leur colonne. Ni « id » de ligne, ni « offset » (le curseur de la page suivante), ni
+ * « commentCount » ; aucune pièce jointe, aucun collaborateur, aucune ligne liée, aucun choix multiple, aucun calcul en erreur
+ * (des objets ou des listes). Cent lignes au plus : la taille de page et le nombre de lignes que la table pose (« pageSize »,
+ * « maxRecords »).
+ *
+ * Les lectures des applications à clé (lot N1 du plan 29) : aucune n'est confrontée à une vraie réponse (aucun compte
+ * d'essai) : chaque chemin vient du code de l'action dans le paquet installé, quand elle remodèle la réponse, sinon de la
+ * documentation publique de l'éditeur. Ni identifiant, ni adresse, ni contenu HTML, ni texte libre écrit par d'autres (notes,
+ * descriptions) : les noms, sujets, dates, montants, statuts et compteurs que le texte du workflow demande.
+ *
+ * « brevo_campagnes » : les dernières campagnes envoyées de Brevo (« list_email_campaigns », @activepieces/piece-sendinblue
+ * 0.6.2, qui rend le corps de GET /v3/emailCampaigns tel quel ; sa forme d'après la documentation de Brevo) : nom, sujet,
+ * statut, date d'envoi et les compteurs de « statistics.globalStats ». Ni contenu HTML, ni lien de partage, ni expéditeur, ni
+ * listes.
+ *
+ * « mailerlite_campagnes » : les dernières campagnes envoyées de MailerLite (« list_campaigns »,
+ * @activepieces/piece-mailer-lite 0.10.4, qui rend le corps de GET /api/campaigns tel quel ; sa forme d'après la documentation
+ * de MailerLite, où chaque taux est un objet { float, string }) : nom, statut, type, fin de l'envoi, sujet de chaque e-mail,
+ * compteurs et taux en nombre ; le total de « meta ». Ni adresse d'aperçu ou de capture, ni expéditeur, ni texte de l'e-mail.
+ *
+ * « close_contacts » : les contacts trouvés dans Close (« search_contacts », @activepieces/piece-close 0.3.3, dont le code
+ * remodèle la réponse : { items, count, hasMore, nextCursor }, chaque contact par sa fonction « contact ») : nom, fonction,
+ * e-mail principal, dates. Ni identifiant (« cont_… », « lead_… », plus de 40 signes), ni curseur, ni téléphone, ni champ
+ * personnalisé.
+ *
+ * « close_affaires » : les affaires en cours de Close (« list_opportunities », même paquet, réponse remodelée : { items, count,
+ * hasMore, nextSkip }, chaque affaire par sa fonction « opportunity ») : le nom du prospect, le responsable, l'étape, le
+ * pipeline, le montant en centimes, sa devise et sa période, la confiance, les dates. Ni identifiant, ni note, ni champ
+ * personnalisé.
+ *
+ * « folk_personnes » : les personnes trouvées dans folk (« search_people », @activepieces/piece-folk 0.2.2, dont le code rend {
+ * items, count, hasMore, nextCursor }, les personnes telles que GET /v1/people les rend ; leurs champs d'après la description
+ * de sortie du paquet) : nom, fonction, e-mails (des chaînes), noms des entreprises, date de création. Ni identifiant
+ * (« per_… »), ni curseur, ni description, ni champ personnalisé. Le plafond vaut pour chaque liste : la recherche en demande 5
+ * (sa constante « limit »), une personne peut porter plus d'e-mails ou d'entreprises.
+ *
+ * « invoiceninja_factures » : les factures impayées d'Invoice Ninja (« list_invoices », @activepieces/piece-invoiceninja 0.5.4,
+ * dont le code remodèle la réponse : { items, page, perPage, total, hasMore }, chaque facture telle que l'API la rend ; ses
+ * champs d'après le transformateur public d'Invoice Ninja, InvoiceTransformer) : numéro, statut, dates, montant, solde, payé,
+ * acompte. Ni identifiant, ni invitation (son lien porte une clé), ni note, ni ligne. L'API ne rend pas la devise sur la
+ * facture. Des montants en unités, sans devise : le texte de point-paiements le dit (13.12.2026).
+ *
+ * « odoo_factures » : les factures d'Odoo (« odoo_find_invoices », @activepieces/piece-odoo 0.3.5, dont le code rend { model,
+ * count, offset, limit, has_more, next_offset, records }, chaque facture réduite aux champs de son modèle, une relation en
+ * « <champ> » et « <champ>_name ») : numéro, état, état du paiement, nom du client, dates, total, reste dû, nom de la devise.
+ * Ni identifiant, ni référence de paiement, ni document d'origine. Les champs secrets sont déjà retirés par le Worker
+ * (commun/odoo.ts, sansChampsSecrets), avant la coupe.
+ */
+export const COUPES_REPONSE: Readonly<Record<string, CoupeReponseDef>> = parCle(APPLICATIONS, "coupes", (d, application) => ({ application, ...d }));
+export type CoupeReponse = string;
 
-/** La coupe de ce nom, si elle vise exactement cet outil : une clé propre de la table, jamais une du prototype. */
+/** Les empreintes déjà calculées : la table est figée au chargement, chaque définition n'est hachée qu'une fois. */
+const EMPREINTES_COUPES = new Map<string, Promise<string>>();
+
+/**
+ * L'empreinte d'une coupe (plan 29, lot S2d, commun/empreinte.ts) : celle de sa définition entière (application, outil,
+ * chemins, plafond, exiges, cle) ; undefined si la table n'a pas de coupe de ce nom (une clé propre, jamais une du prototype).
+ * L'instance l'envoie avec la coupe qu'elle demande ; le relais la compare à la sienne avant tout appel.
+ */
+export function empreinteCoupe(nom: string): Promise<string | undefined> {
+  if (typeof nom !== "string" || !Object.hasOwn(COUPES_REPONSE, nom)) return Promise.resolve(undefined);
+  let e = EMPREINTES_COUPES.get(nom);
+  if (!e) {
+    EMPREINTES_COUPES.set(nom, (e = empreinte(COUPES_REPONSE[nom])));
+    // Un calcul en échec ne reste pas en cache : le suivant le refait.
+    e.catch(() => EMPREINTES_COUPES.delete(nom));
+  }
+  return e;
+}
+
+/**
+ * La coupe de ce nom, si elle vise exactement cet outil, sur la voie du fournisseur de connexions : une clé propre de la table,
+ * jamais une du prototype, jamais une coupe d'application à clé (`cle`).
+ */
 export function coupeReponseDe(nom: unknown, outil: unknown): CoupeReponseDef | undefined {
   if (typeof nom !== "string" || !Object.hasOwn(COUPES_REPONSE, nom)) return undefined;
-  const d = (COUPES_REPONSE as Readonly<Record<string, CoupeReponseDef>>)[nom];
-  return d.outil === outil ? d : undefined;
+  const d = COUPES_REPONSE[nom];
+  return d.outil === outil && d.cle !== true ? d : undefined;
+}
+
+/**
+ * La coupe de ce nom pour une application à clé (lot N1) : une coupe marquée `cle`, écrite pour exactement cette application
+ * et cette action ; rien d'autre.
+ */
+export function coupeReponseCle(nom: unknown, application: unknown, outil: unknown): CoupeReponseDef | undefined {
+  if (typeof nom !== "string" || !Object.hasOwn(COUPES_REPONSE, nom)) return undefined;
+  const d = COUPES_REPONSE[nom];
+  return d.cle === true && d.application === application && d.outil === outil ? d : undefined;
 }
 
 // ---------- La lecture des chemins, une fois au chargement ----------
@@ -134,11 +200,15 @@ type Objet = { readonly genre: "objet"; readonly cles: ReadonlyMap<string, Noeud
 type Liste = { readonly genre: "liste"; readonly element: Noeud; readonly selon?: Readonly<{ cle: string; cas: ReadonlyMap<string, Objet> }> };
 /** Un objet lu par « * » (W13) : chacune de ses clés, sa valeur simple seulement. */
 type Etoile = { readonly genre: "etoile" };
-type Noeud = Feuille | Objet | Liste | Etoile;
-type Segment = { cle: string; liste: boolean; etoile?: true; si?: { cle: string; valeur: string } };
+/** Un objet lu par « *[cle=valeur] » au milieu d'un chemin (W15) : chacune de ses clés dont l'objet porte la condition, lu par `element`. */
+type Chaque = { readonly genre: "chaque"; readonly si: Readonly<{ cle: string; valeur: string }>; readonly element: Objet };
+type Noeud = Feuille | Objet | Liste | Etoile | Chaque;
+type Segment = { cle: string; liste: boolean; etoile?: true; chaque?: true; si?: { cle: string; valeur: string } };
 
 const NOM = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const SEGMENT = /^([A-Za-z_][A-Za-z0-9_]{0,63})(?:\[(?:([A-Za-z_][A-Za-z0-9_]{0,63})=([A-Za-z0-9_]{1,64}))?\])?$/;
+/** « *[cle=valeur] », au milieu d'un chemin (W15). */
+const CHAQUE = /^\*\[([A-Za-z_][A-Za-z0-9_]{0,63})=([A-Za-z0-9_]{1,64})\]$/;
 const INTERDITS = new Set(["__proto__", "prototype", "constructor"]);
 const APPLICATION = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
 const OUTIL = /^[A-Za-z0-9_]{1,100}$/;
@@ -168,6 +238,12 @@ function segments(nom: string, chemin: unknown): Segment[] {
       if (i === 0 || i !== s.length - 1) throw new CoupeInvalide(`${nom} : chemin « ${chemin} » invalide`);
       return { cle: x, liste: false, etoile: true };
     }
+    // « *[cle=valeur] » (W15) : ni le premier, ni le dernier.
+    const c = CHAQUE.exec(x);
+    if (c) {
+      if (i === 0 || i === s.length - 1 || INTERDITS.has(c[1])) throw new CoupeInvalide(`${nom} : chemin « ${chemin} » invalide`);
+      return { cle: "*", liste: false, chaque: true, si: { cle: c[1], valeur: c[2] } };
+    }
     const m = SEGMENT.exec(x);
     if (!m || INTERDITS.has(m[1]) || (m[2] !== undefined && INTERDITS.has(m[2]))) throw new CoupeInvalide(`${nom} : chemin « ${chemin} » invalide`);
     return { cle: m[1], liste: x.endsWith("]"), ...(m[2] !== undefined ? { si: { cle: m[2], valeur: m[3] } } : {}) };
@@ -179,10 +255,18 @@ function segments(nom: string, chemin: unknown): Segment[] {
  * chemin repris est refusé ; une liste lue selon une clé ne l'est que selon celle-là, et chaque cas y garde aussi les chemins
  * « [] » de cette liste. `listes` compte les listes traversées. Un objet lu par « * » (W13) n'a que ce chemin.
  */
-function objetDe(nom: string, chemins: Segment[][], listes: { n: number }): Objet | Etoile {
+function objetDe(nom: string, chemins: Segment[][], listes: { n: number }): Objet | Etoile | Chaque {
   if (chemins.some((c) => c[0]?.etoile)) {
     if (chemins.length !== 1 || chemins[0].length !== 1) throw new CoupeInvalide(`${nom} : « * » repris ou à côté d'une autre clé`);
     return ETOILE;
+  }
+  if (chemins.some((c) => c[0]?.chaque)) {
+    const si = chemins[0][0].si;
+    if (!si || chemins.some((c) => !c[0].chaque || c[0].si?.cle !== si.cle || c[0].si?.valeur !== si.valeur))
+      throw new CoupeInvalide(`${nom} : « *[…] » à côté d'une autre clé ou d'une autre condition`);
+    const element = objetDe(nom, chemins.map((c) => c.slice(1)), listes);
+    if (element.genre !== "objet") throw new CoupeInvalide(`${nom} : « *[…] » suivi d'un autre « * »`);
+    return { genre: "chaque", si: { cle: si.cle, valeur: si.valeur }, element };
   }
   const parCle = new Map<string, Segment[][]>();
   for (const c of chemins) {
@@ -235,6 +319,7 @@ function objetDe(nom: string, chemins: Segment[][], listes: { n: number }): Obje
  */
 export function lireCoupe(nom: string, d: CoupeReponseDef): { racine: Objet; plafond: number } {
   if (!d || typeof d !== "object" || !APPLICATION.test(String(d.application)) || !OUTIL.test(String(d.outil))) throw new CoupeInvalide(`${nom} : outil invalide`);
+  if (d.cle !== undefined && d.cle !== true) throw new CoupeInvalide(`${nom} : voie invalide`);
   if (!Array.isArray(d.chemins) || !d.chemins.length || d.chemins.length > CHEMINS_MAX) throw new CoupeInvalide(`${nom} : chemins invalides`);
   const listes = { n: 0 };
   const racine = objetDe(nom, d.chemins.map((c) => segments(nom, c)), listes);
@@ -247,7 +332,7 @@ export function lireCoupe(nom: string, d: CoupeReponseDef): { racine: Objet; pla
 
 /** Les coupes livrées, lues au chargement : une coupe invalide empêche le clone et le relais de démarrer. */
 const LUES: ReadonlyMap<string, { racine: Objet; plafond: number }> = new Map(
-  Object.entries(COUPES_REPONSE as Readonly<Record<string, CoupeReponseDef>>).map(([n, d]): [string, { racine: Objet; plafond: number }] => [n, lireCoupe(n, d)]),
+  Object.entries(COUPES_REPONSE).map(([n, d]): [string, { racine: Objet; plafond: number }] => [n, lireCoupe(n, d)]),
 );
 
 // ---------- La coupe d'une réponse ----------
@@ -271,6 +356,12 @@ function garder(v: unknown, n: Noeud, plafond: number): unknown {
     for (const [k, w] of Object.entries(v)) if (cleEtoile(k) && simpleEtoile(w)) o[k] = w;
     return o;
   }
+  if (n.genre === "chaque") {
+    if (!objet(v)) throw HORS_FORME;
+    const o = Object.create(null) as Record<string, unknown>;
+    for (const [k, w] of Object.entries(v)) if (cleEtoile(k) && objet(w) && w[n.si.cle] === n.si.valeur) o[k] = garder(w, n.element, plafond);
+    return o;
+  }
   if (n.genre === "objet") {
     if (!objet(v)) throw HORS_FORME;
     const o = Object.create(null) as Record<string, unknown>;
@@ -280,7 +371,7 @@ function garder(v: unknown, n: Noeud, plafond: number): unknown {
   if (!Array.isArray(v) || v.length > plafond) throw HORS_FORME;
   return v.map((x) => {
     const choix = n.selon && objet(x) && Object.hasOwn(x, n.selon.cle) ? x[n.selon.cle] : undefined;
-    const cas = typeof choix === "string" ? n.selon!.cas.get(choix) : undefined;
+    const cas = typeof choix === "string" || typeof choix === "boolean" ? n.selon!.cas.get(String(choix)) : undefined;
     return garder(x, cas ?? n.element, plafond);
   });
 }
@@ -300,7 +391,7 @@ export function couperReponse(data: unknown, nom: string): Record<string, unknow
     if (x === HORS_FORME) return null;
     throw x;
   }
-  const d = (COUPES_REPONSE as Readonly<Record<string, CoupeReponseDef>>)[nom];
+  const d = COUPES_REPONSE[nom];
   return d.exiges.every((k) => Object.hasOwn(v, k) && v[k] !== null) ? v : null;
 }
 
@@ -309,7 +400,8 @@ export function couperReponse(data: unknown, nom: string): Record<string, unknow
 /**
  * Les paires « clé : valeur » des objets « * » d'une réponse coupée, trouvés en suivant l'arbre de la coupe (W13) : pour
  * chacun, ses paires jointes une par ligne, puis chaque paire seule. Seules les valeurs simples comptent ; une valeur absente
- * ou d'une autre forme que l'arbre n'est pas suivie (couperReponse l'a déjà refusée).
+ * ou d'une autre forme que l'arbre n'est pas suivie (couperReponse l'a déjà refusée). Sous « *[cle=valeur] » (W15), chaque
+ * clé gardée, seule.
  */
 function pairesEtoiles(v: unknown, n: Noeud, sortie: string[]): void {
   if (n.genre === "feuille" || v === null || v === undefined) return;
@@ -319,6 +411,15 @@ function pairesEtoiles(v: unknown, n: Noeud, sortie: string[]): void {
     if (l.length) sortie.push(l.join("\n"), ...(l.length > 1 ? l : []));
     return;
   }
+  if (n.genre === "chaque") {
+    // Chaque clé gardée (W15) : un nom écrit par le titulaire, lu comme un texte.
+    if (!objet(v)) return;
+    for (const [k, w] of Object.entries(v)) {
+      sortie.push(k);
+      pairesEtoiles(w, n.element, sortie);
+    }
+    return;
+  }
   if (n.genre === "objet") {
     if (objet(v)) for (const [k, enfant] of n.cles) if (Object.hasOwn(v, k)) pairesEtoiles(v[k], enfant, sortie);
     return;
@@ -326,7 +427,7 @@ function pairesEtoiles(v: unknown, n: Noeud, sortie: string[]): void {
   if (!Array.isArray(v)) return;
   for (const x of v) {
     const choix = n.selon && objet(x) && Object.hasOwn(x, n.selon.cle) ? x[n.selon.cle] : undefined;
-    const cas = typeof choix === "string" ? n.selon!.cas.get(choix) : undefined;
+    const cas = typeof choix === "string" || typeof choix === "boolean" ? n.selon!.cas.get(String(choix)) : undefined;
     pairesEtoiles(x, cas ?? n.element, sortie);
   }
 }

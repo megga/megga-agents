@@ -12,6 +12,7 @@ import { BORNE_SECRETS, LECTURE_MAX, trouveCle } from "../passerelle/src/classes
 import { reponseBornee, valeurJson } from "../relais/src/borne";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
+import { commeLInstance } from "./coupe-comme-instance";
 
 type Json = Record<string, any>;
 
@@ -534,13 +535,13 @@ describe("une réponse glissée en chaîne dans une autre", () => {
     rendues(ordinaires_);
   });
 
-  it("une valeur glissée plus profonde que PROFONDEUR_REPONSE compte comme un secret ; la valeur reçue lève toujours", () => {
+  it("une valeur glissée plus profonde que PROFONDEUR_REPONSE compte comme un secret ; un message aussi ; la réponse reçue au relais lève toujours", () => {
     const profonde = "[".repeat(PROFONDEUR_REPONSE + 8) + "]".repeat(PROFONDEUR_REPONSE + 8);
     const cas = [J({ a: profonde }), "Réponse : " + profonde];
     trouves(cas);
     videes(cas);
     expect(contientSecretLu({ a: profonde })).toBe(true);
-    expect(() => contientSecret(profonde)).toThrow("incertain : réponse trop profonde");
+    expect(contientSecret(profonde)).toBe(true);
     expect(() => reponseBornee(profonde, false)).toThrow("incertain : réponse trop profonde");
   });
 
@@ -559,6 +560,8 @@ describe("une réponse glissée en chaîne dans une autre", () => {
 
 describe("les trois voies du relais", () => {
   const VERSION = "20261208_00";
+  // Notion relevé de nouveau le 11.12.2026 (W15).
+  const VERSION_NOTION = "20261211_00";
   const UUID_PAGE = "9f8e7d6c-5b4a-4321-8fed-cba987654321";
   const WOO = { baseUrl: "https://boutique.exemple-client.ch", consumerKey: `ck_${"a1".repeat(20)}`, consumerSecret: `cs_${"b2".repeat(20)}` };
   const vide = { texte: "", erreur: false, secret: true };
@@ -566,7 +569,7 @@ describe("les trois voies du relais", () => {
   const relais = (titulaire: string, f: (r: Json) => Promise<unknown>) =>
     dans(titulaire, async (m) => f((m as unknown as VraiMagasin).env.RELAIS as unknown as Json).then((r) => r as Json, (e: Error) => ({ erreur: e.message }) as Json));
   /** Un appel d'outil par le fournisseur de connexions, au relais. */
-  const fournisseur = (titulaire: string, d: Json) => relais(titulaire, (r) => r.appelerComposio(d));
+  const fournisseur = (titulaire: string, d: Json) => relais(titulaire, async (r) => r.appelerComposio(await commeLInstance(d)));
   /** Brancher une application du faux fournisseur ; rend le compte et l'utilisateur opaque du branchement. */
   async function brancher(jeton: string, slug: string): Promise<{ compte: string; utilisateur: string }> {
     const r = await appel("/applications", jeton, { slug });
@@ -608,7 +611,7 @@ describe("les trois voies du relais", () => {
   it("le fournisseur, avec la coupe d'une page : un morceau « Mot de passe : tournesol » suivi d'un autre vide la réponse coupée", async () => {
     const t = await inscrire("lectures-coupe@exemple.fr");
     const { compte, utilisateur } = await brancher(t.jeton, "notion");
-    const d = { outil: "NOTION_FETCH_BLOCK_CONTENTS", utilisateur, compte, arguments: { block_id: UUID_PAGE, page_size: 100 }, version: VERSION, coupeReponse: "notion_blocs" };
+    const d = { outil: "NOTION_FETCH_BLOCK_CONTENTS", utilisateur, compte, arguments: { block_id: UUID_PAGE, page_size: 100 }, version: VERSION_NOTION, coupeReponse: "notion_blocs" };
     await regler({ w3: { pageBlocs: [paragraphe("Mot de passe : tournesol", " et le badge à l'accueil")] } });
     expect(await fournisseur(t.titulaire, d)).toEqual({ ...vide, coupeReponse: "notion_blocs" });
     await regler({ w3: { pageBlocs: [paragraphe("Code PIN des badges : ", "à renouveler en janvier")] } });

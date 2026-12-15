@@ -1,0 +1,220 @@
+{
+  "application": "airtable",
+  "version": "20261116_00",
+  "outils": [
+    {
+      "slug": "AIRTABLE_CREATE_RECORD",
+      "name": "Create a record (Deprecated)",
+      "description": "DEPRECATED: Use CreateRecords instead. Creates a new record in a specified Airtable table; field values must conform to column types, null, empty-string and false values are omitted, and some values may be normalized before submission.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "baseId": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "object"
+          },
+          "typecast": {
+            "type": "boolean"
+          },
+          "tableIdOrName": {
+            "type": "string"
+          },
+          "returnFieldsByFieldId": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "baseId",
+          "tableIdOrName"
+        ]
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "records_management",
+        "deprecated",
+        "createHint"
+      ],
+      "is_deprecated": true
+    },
+    {
+      "slug": "AIRTABLE_CREATE_RECORDS",
+      "name": "Create records",
+      "description": "Tool to create multiple records (up to 10) in a specified Airtable table. Use when you need to add new rows to a table with field values. Rate limit: 5 requests per second per base.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "baseId": {
+            "type": "string"
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "fields"
+              ],
+              "properties": {
+                "fields": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "typecast": {
+            "type": "boolean"
+          },
+          "tableIdOrName": {
+            "type": "string"
+          },
+          "returnFieldsByFieldId": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "baseId",
+          "tableIdOrName",
+          "records"
+        ]
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "createHint",
+        "records_management"
+      ]
+    },
+    {
+      "slug": "AIRTABLE_UPDATE_RECORD",
+      "name": "Update record",
+      "description": "Modifies specified fields of an existing record in an Airtable base and table; the base, table, and record must exist.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "baseId": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "object"
+          },
+          "recordId": {
+            "type": "string"
+          },
+          "typecast": {
+            "type": "boolean"
+          },
+          "tableIdOrName": {
+            "type": "string"
+          },
+          "returnFieldsByFieldId": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "baseId",
+          "tableIdOrName",
+          "recordId",
+          "fields"
+        ]
+      },
+      "tags": [
+        "updateHint",
+        "openWorldHint",
+        "important",
+        "records_management"
+      ]
+    },
+    {
+      "slug": "AIRTABLE_LIST_RECORDS",
+      "name": "List records",
+      "description": "Tool to list records from an Airtable table with filtering, sorting, and pagination. Use when you need to retrieve multiple records from a table with optional query parameters.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "sort": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "field"
+              ],
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "direction": {
+                  "type": "string",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              }
+            }
+          },
+          "view": {
+            "type": "string"
+          },
+          "baseId": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "offset": {
+            "type": "string"
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "cellFormat": {
+            "type": "string",
+            "enum": [
+              "json",
+              "string"
+            ]
+          },
+          "maxRecords": {
+            "type": "integer"
+          },
+          "userLocale": {
+            "type": "string"
+          },
+          "tableIdOrName": {
+            "type": "string"
+          },
+          "recordMetadata": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "filterByFormula": {
+            "type": "string"
+          },
+          "returnFieldsByFieldId": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "baseId",
+          "tableIdOrName"
+        ]
+      },
+      "tags": [
+        "readOnlyHint",
+        "openWorldHint"
+      ]
+    }
+  ]
+}

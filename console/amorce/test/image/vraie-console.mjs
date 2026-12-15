@@ -6,7 +6,7 @@
 //     -e MEGGA_LITESTREAM_ESSAI=/usr/local/bin/litestream <image> amorce/test/image/<scénario>.mjs
 //
 // Rien ne sort du conteneur : la réserve, son R2 et le registre d'effacements sont simulés dans le conteneur, les données
-// sont fabriquées. Jamais Neon : un Postgres local seulement (CONSOLE_BASE_ESSAI_URL), pour l'essai 5.
+// sont fabriquées.
 
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
@@ -20,8 +20,8 @@ export const URL_PUBLIQUE = process.env.ESSAI_URL_PUBLIQUE || "http://localhost:
 export const SECRET = "secret-des-essais-du-lot-7-qui-ne-sert-qu-ici-0123456789";
 export const JETON_INTERNE = "jeton-interne-des-essais-du-lot-7-0123456789";
 /**
- * L'amorce de l'image, pas celle du dépôt monté : à côté d'elle, server.js, console.mjs, les services et l'outil de la
- * migration construit (amorce/outils/migration.mjs), tels que l'image les porte.
+ * L'amorce de l'image, pas celle du dépôt monté : à côté d'elle, server.js, console.mjs et les services, tels que l'image
+ * les porte.
  */
 export const AMORCE_IMAGE = process.env.ESSAI_AMORCE || "/console/amorce/amorce.mjs";
 

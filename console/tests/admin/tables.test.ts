@@ -4,7 +4,7 @@ import { creerTablesAdmin } from "@/lib/admin/tables";
 import { moteursEssai } from "../moteurs";
 import { baseEssai, T0 } from "./aides";
 
-// Les tables de l'admin, sous chaque moteur d'essai (Postgres seulement si CONSOLE_BASE_ESSAI_URL est posée).
+// Les tables de l'admin, sur le moteur des essais (SQLite ; Postgres est retiré avec Neon le 14.12.2026).
 
 const ROLE = "INSERT INTO admin_role (id, nom, description, droits, systeme, cree_le, modifie_le) VALUES (?, ?, '', '[]', 0, ?, ?)";
 

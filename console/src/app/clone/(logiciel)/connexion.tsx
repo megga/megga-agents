@@ -4,6 +4,7 @@ import Link from "next/link";
 import { type CSSProperties, useEffect, useState } from "react";
 import { ActionsFenetre, BOUTON, BOUTON2_FEN } from "@/components/clone/fenetre";
 import { VisageClone } from "@/components/clone/mascotte";
+import { PASTILLE } from "@/components/clone/styles";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import type { CarteConnexion } from "@/lib/clone-outils";
 import type { AvisCle } from "@/lib/clone-cle";
@@ -14,7 +15,7 @@ import { poster } from "./gestes";
 // Une application à connecter, proposée par le clone dans la conversation (sa carte, gardée avec sa réponse), comme sur la
 // maquette du logiciel (cx-carte, cx-fen) : son logo officiel, son nom, son état relu dans la liste des outils
 // (/api/clone/outils/liste). « Connecter » ouvre la fenêtre « Se connecter à … », qui grandit depuis le bouton et y repart ;
-// puis l'écran de l'éditeur ou de Composio, et le retour sur cette carte.
+// puis l'écran de l'éditeur ou du catalogue de connexions, et le retour sur cette carte.
 
 /** La tuile d'une application : son logo officiel, ou son initiale quand il n'y en a pas (jamais une icône à la place). */
 export function Tuile({ carte, grande = false }: { carte: CarteConnexion; grande?: boolean }) {
@@ -98,7 +99,7 @@ export function CarteApp({
   async function continuer() {
     setAttente(true);
     const r = await poster("/api/clone/outils/geste", { geste: "brancher", id: carte.service, depuis: "conversation" });
-    // L'écran de l'éditeur (ou de Composio) : la fenêtre reste en attente jusqu'au départ.
+    // L'écran de l'éditeur (ou du catalogue de connexions) : la fenêtre reste en attente jusqu'au départ.
     if (r.ok && typeof r.corps.url === "string") return window.location.assign(r.corps.url);
     setAttente(false);
     setOuvert(false);
@@ -112,7 +113,7 @@ export function CarteApp({
       {/* La toile, `.cx-carte` : dans la bulle, sur la pastille, débordant de 10 px de chaque côté de son rembourrage ;
           10 px de plus sous le texte quand elle en suit un. */}
       <div
-        className="-mx-2.5 mt-1 -mb-1 box-border flex max-w-[calc(100%+20px)] min-w-[340px] flex-wrap items-center gap-x-3 gap-y-2.5 rounded-[16px] bg-c-pastille py-2.5 pr-2.5 pl-3 text-c-texte [p+&]:mt-2.5 @max-[700px]:w-[calc(100%+20px)] @max-[700px]:min-w-0"
+        className={`-mx-2.5 mt-1 -mb-1 box-border flex max-w-[calc(100%+20px)] min-w-[340px] flex-wrap items-center gap-x-3 gap-y-2.5 rounded-[16px] ${PASTILLE} py-2.5 pr-2.5 pl-3 text-c-texte [p+&]:mt-2.5 @max-[700px]:w-[calc(100%+20px)] @max-[700px]:min-w-0`}
         data-testid={`carte-${carte.service}`}
       >
         <Tuile carte={carte} />

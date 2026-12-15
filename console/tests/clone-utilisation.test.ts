@@ -15,7 +15,7 @@ import { TC } from "@/lib/textes-clone";
 const U = TC.utilisation;
 /** Un contexte d'agents sans gestes, pour rendre l'écran avec sa liste. */
 const rien = async () => ({ ok: false as const, erreur: "" });
-const AGENTS_VIDE = { agents: null, relire: async () => {}, versions: {}, fiche: null, ouvrirFiche: () => {}, fermerFiche: () => {}, creation: false, ouvrirCreation: () => {}, fermerCreation: () => {}, creer: rien, modifier: rien, supprimer: rien };
+const AGENTS_VIDE = { agents: null, relire: async () => {}, versions: {}, fiche: null, ouvrirFiche: () => {}, fermerFiche: () => {}, creation: false, creationSpecialite: null, ouvrirCreation: () => {}, fermerCreation: () => {}, creer: rien, modifier: rien, supprimer: rien };
 
 /** Une utilisation telle que la porte la rend, avec des champs en trop et des valeurs à écarter. */
 const PORTE = {
@@ -272,9 +272,9 @@ describe("la vue des agents", () => {
     const h = renderToStaticMarkup(createElement(AgentsContexte.Provider, { value: { ...AGENTS_VIDE, agents } }, createElement(EcranUtilisation, { u })));
     expect(h).toContain(TC.votreClone);
     expect(h).toContain("Comptable");
-    expect(h).toContain(`color-mix(in srgb, ${COULEUR_CLONE} 22%, transparent)`);
-    expect(h).toContain("color-mix(in srgb, #22c55e 22%, transparent)");
-    expect(h).toContain(`color-mix(in srgb, ${GRIS_AUTRES} 22%, transparent)`);
+    expect(h).toContain(`color-mix(in srgb, ${COULEUR_CLONE} 22%, var(--ut-sous))`);
+    expect(h).toContain("color-mix(in srgb, #22c55e 22%, var(--ut-sous))");
+    expect(h).toContain(`color-mix(in srgb, ${GRIS_AUTRES} 22%, var(--ut-sous))`);
     // Deux visages (le clone, Mimo) ; les agents supprimés gardent leur initiale.
     expect(h.match(/<img /g) ?? []).toHaveLength(2);
     // Les onglets : chacun mène au panneau, qui porte le nom de l'onglet choisi.

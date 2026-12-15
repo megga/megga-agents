@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { BOUTON2_FEN } from "@/components/clone/styles";
 import { type Brouillon, nomDe } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
-import { cadre, ETEINT, OCCUPE, PLEIN, poster } from "../gestes";
+import { cadre, ETEINT, OCCUPE, OCCUPE_LIEN, PLEIN, poster } from "../gestes";
 
 // Les brouillons du premier service (lot C3.4, docs/clone-agent/03), dans À valider (Q12 de l'audit) : des réponses à des
 // mails qui attendent, écrites par le clone. Le texte se corrige sur place. Rien ne part : le titulaire copie le brouillon et
@@ -93,7 +93,7 @@ export function CarteBrouillon({ brouillon: b, relire }: { brouillon: Brouillon;
         {souci}
       </span>
       <div className="flex flex-wrap-reverse items-center justify-end gap-2.5">
-        <button type="button" aria-disabled={occupe} className={`mr-auto text-[14px] font-medium text-c-texte-2 hover:text-c-texte ${OCCUPE}`} onClick={() => void agir("ecarte")}>
+        <button type="button" aria-disabled={occupe} className={`mr-auto text-[14px] font-medium text-c-texte-2 hover:text-c-texte ${OCCUPE_LIEN}`} onClick={() => void agir("ecarte")}>
           {TC.ecarter}
         </button>
         <button

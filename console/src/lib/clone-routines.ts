@@ -299,8 +299,8 @@ const REPONSE_MAX = 4000;
 
 /**
  * Une routine telle que l'écran la lit (GET /routines de la porte). titre : celui de la porte, ou la consigne coupée (une
- * routine sans titre) ; prochaine et derniere : des instants en ms, ou null. Ni la tâche de la dernière occurrence ni aucun
- * autre champ ne sont gardés.
+ * routine sans titre) ; prochaine et derniere : des instants en ms, ou null ; tache : la tâche de la dernière occurrence (un identifiant, celui
+ * des lignes de « Fait » qu'ouvre « Voir »), ou null. Aucun autre champ n'est gardé.
  */
 export type Routine = {
   id: number;
@@ -313,6 +313,9 @@ export type Routine = {
   derniere: number | null;
   etat: EtatDerniere | null;
   reponse: string | null;
+  tache: string | null;
+  /** « Lancer maintenant » : une occurrence lancée attend ou tourne, pas encore notée par le clone. */
+  lancee: boolean;
 };
 
 /** Un texte sur plusieurs lignes, sans caractère invisible, borné ; vide s'il n'est pas un texte. */
@@ -322,6 +325,15 @@ function texteDe(v: unknown, max: number): string {
 }
 
 const instantDe = (v: unknown): number | null => (Number.isSafeInteger(v) && (v as number) > 0 ? (v as number) : null);
+
+/** L'identifiant d'une tâche, à la forme que GET /trace accepte dans le clone ; null sinon. */
+export const tacheDe = (v: unknown): string | null => (typeof v === "string" && /^[\w-]{1,100}$/.test(v) ? v : null);
+
+/**
+ * « Voir » d'une routine mène à « Fait » (le Journal) : sa dernière tâche y a des lignes, et la routine n'attend pas dans
+ * À valider (là, « Voir » mène à À valider, comme la planche). Une panne ou un arrêt après des actions parties y mène aussi.
+ */
+export const versFait = (r: Pick<Routine, "etat" | "tache">, taches: ReadonlySet<string>): boolean => r.etat !== "a_valider" && r.tache !== null && taches.has(r.tache);
 
 /** Une routine rendue par la porte, champ par champ ; null si elle n'est pas lisible. */
 export function routineDe(v: unknown): Routine | null {
@@ -343,6 +355,8 @@ export function routineDe(v: unknown): Routine | null {
     derniere: instantDe(r.derniere),
     etat: ETATS_DERNIERE.find((e) => e === r.dernier_etat) ?? null,
     reponse: reponse || null,
+    tache: tacheDe(r.derniere_tache),
+    lancee: r.lancee === true,
   };
 }
 
@@ -357,10 +371,10 @@ export function routinesDe(v: unknown): Routine[] {
   return l;
 }
 
-/** Une routine de la console reprise sous les noms de la porte (etat, reponse), pour la relire par routineDe. */
+/** Une routine de la console reprise sous les noms de la porte (etat, reponse, tache), pour la relire par routineDe. */
 function sousLesNomsDeLaPorte(v: unknown): unknown {
   const r = objet(v);
-  return r ? { ...r, dernier_etat: r.etat, derniere_reponse: r.reponse } : v;
+  return r ? { ...r, dernier_etat: r.etat, derniere_reponse: r.reponse, derniere_tache: r.tache } : v;
 }
 
 /**

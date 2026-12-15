@@ -7,27 +7,23 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TA } from "@/lib/admin/textes";
 import type { Base } from "@/lib/donnees/base";
-import { basePostgres } from "@/lib/donnees/postgres";
 import { baseSqlite } from "@/lib/donnees/sqlite";
-import { moteurParDefaut, nouvelleBasePostgres } from "../moteurs";
 
-// La commande telle que package.json la lance (npm run admin:inviter -- <courriel>), sous Node, sans compilation, sur le
-// moteur des essais : un fichier SQLite (CONSOLE_BASE), ou une base Postgres neuve du serveur d'essai (CONSOLE_BASE_URL).
+// La commande telle que package.json la lance (npm run admin:inviter -- <courriel>), sous Node, sans compilation, sur un
+// fichier SQLite (CONSOLE_BASE).
 const CONSOLE = join(__dirname, "../..");
 const script = (JSON.parse(readFileSync(join(CONSOLE, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts["admin:inviter"];
 const ARGUMENTS = script.split(" ").slice(1); // sans « node »
 
 let dossier: string;
-let postgres: string | null;
-beforeEach(async () => {
+beforeEach(() => {
   dossier = mkdtempSync(join(tmpdir(), "admin-inviter-"));
-  postgres = moteurParDefaut() === "postgres" ? (await nouvelleBasePostgres()).url : null; // supprimée après l'essai
 });
 afterEach(() => rmSync(dossier, { recursive: true, force: true }));
 
 /** La base que la commande a écrite. */
 async function lire<T>(f: (b: Base) => Promise<T>): Promise<T> {
-  const b = postgres ? basePostgres(postgres) : baseSqlite(join(dossier, "b.sqlite"));
+  const b = baseSqlite(join(dossier, "b.sqlite"));
   try {
     return await f(b);
   } finally {
@@ -59,8 +55,7 @@ function lancerAvec(env: NodeJS.ProcessEnv, ...args: string[]): { code: number; 
 
 function lancer(...args: string[]): { code: number; sortie: string; erreurs: string } {
   const env: NodeJS.ProcessEnv = { ...process.env, CONSOLE_BASE: join(dossier, "b.sqlite") };
-  if (postgres) env.CONSOLE_BASE_URL = postgres;
-  else delete env.CONSOLE_BASE_URL;
+  delete env.CONSOLE_BASE_URL;
   delete env.BETTER_AUTH_URL;
   try {
     const sortie = execFileSync(process.execPath, [...ARGUMENTS, ...args], { cwd: CONSOLE, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });

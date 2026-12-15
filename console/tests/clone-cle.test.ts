@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { format } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as accord } from "@/app/api/clone/outils/accord/route";
@@ -90,8 +92,8 @@ const appel = (q: string, corps: unknown, entetes: Record<string, string> = {}) 
 };
 
 /**
- * La base du moteur des essais à la place de celle en mémoire : SQLite, ou Postgres au second passage de l'intégration
- * continue (CONSOLE_ESSAI_MOTEUR), où des transactions simultanées passent par des connexions différentes.
+ * La base du moteur des essais à la place de celle en mémoire (tests/moteurs.ts : SQLite ; Postgres est retiré avec
+ * Neon le 14.12.2026).
  */
 async function surLeMoteur(): Promise<Base> {
   await etat.db.fermer();
@@ -100,15 +102,22 @@ async function surLeMoteur(): Promise<Base> {
   return etat.db;
 }
 
+/** La déclaration de la forme d'un champ, prise dans le fichier de son application comme le clone la rend (lot S2e). */
+const formeDe = (application: string, nom: string): ChampCle["forme"] =>
+  (
+    JSON.parse(readFileSync(fileURLToPath(new URL(`../../atelier/gabarits/catalogue/_applications/${application}.json`, import.meta.url)), "utf8")) as {
+      cle: { champs: { nom: string; forme?: ChampCle["forme"] }[] };
+    }
+  ).cle.champs.find((c) => c.nom === nom)!.forme;
 const WORDPRESS: ChampCle[] = [
   { nom: "website_url", secret: false, sorte: "adresse" },
   { nom: "username", secret: false, sorte: "identifiant" },
-  { nom: "password", secret: true, sansEspaces: true },
+  { nom: "password", secret: true, sansEspaces: true, forme: formeDe("wordpress", "password") },
 ];
 const WOOCOMMERCE: ChampCle[] = [
   { nom: "baseUrl", secret: false, sorte: "adresse" },
-  { nom: "consumerKey", secret: true },
-  { nom: "consumerSecret", secret: true },
+  { nom: "consumerKey", secret: true, forme: formeDe("woocommerce", "consumerKey") },
+  { nom: "consumerSecret", secret: true, forme: formeDe("woocommerce", "consumerSecret") },
 ];
 const HEX = "0123456789abcdef0123456789abcdef01234567";
 
@@ -231,8 +240,9 @@ describe("la forme des champs, avant l'envoi", () => {
   });
 
   it("DeepL : une clé seule, « :fx » permis ; une clé commune sinon", () => {
-    expect(champValide("deepl", { nom: "key", secret: true }, "0123abcd-0123-abcd-0123-0123456789ab:fx")).toBe(true);
-    expect(champValide("deepl", { nom: "key", secret: true }, "pas-une-cle")).toBe(false);
+    const deepl: ChampCle = { nom: "key", secret: true, forme: formeDe("deepl", "key") };
+    expect(champValide("deepl", deepl, "0123abcd-0123-abcd-0123-0123456789ab:fx")).toBe(true);
+    expect(champValide("deepl", deepl, "pas-une-cle")).toBe(false);
     expect(champValide("brevo", { nom: "secret_text", secret: true }, "court")).toBe(false);
     expect(champValide("brevo", { nom: "secret_text", secret: true }, "xkeysib-abcdef0123456789")).toBe(true);
   });

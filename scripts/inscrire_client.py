@@ -3,8 +3,8 @@
   .venv/bin/python scripts/inscrire_client.py clients/essai.yaml            # inscrit
   .venv/bin/python scripts/inscrire_client.py clients/essai.yaml --a-blanc  # montre seulement
 
-Seules les zones Europe et États-Unis passent par la porte. Aucun secret ici :
-l'adresse de la base se pose ensuite avec scripts/secrets_client.sh.
+Seules les zones Europe et États-Unis passent par la porte. Aucun secret ici, ni
+adresse de base : la base d'une cellule est locale (option B ; Neon est retiré).
 
 Depuis le lot 5, la voie normale est l'atelier (docs/atelier.md). Une inscription par
 ce script ne vient d'aucune version de l'atelier : la version de l'annuaire est vidée,

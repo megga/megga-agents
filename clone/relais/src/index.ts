@@ -15,6 +15,7 @@ import * as ms from "./microsoft";
 import * as applications from "./applications";
 import type { Cle } from "../../commun/applications";
 import type { ConfigOAuth } from "../../commun/tiers";
+import { journalAppel } from "./journal";
 
 export interface EnvRelais extends ms.EnvMicrosoft, oauth.EnvOutils, composio.EnvComposio, applications.EnvApplications {
   GOOGLE_CLIENT_ID?: string;
@@ -498,7 +499,7 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
     return mcp.listerOutilsTiers(d);
   }
   appelerOutilTiers(d: { url: string; jeton?: string; outil: string; arguments: Record<string, unknown> }) {
-    return mcp.appelerOutilTiers(d);
+    return journalAppel(null, d.outil, () => mcp.appelerOutilTiers(d));
   }
   preparerOutils(d: { url: string }) {
     return oauth.preparerOutils(this.env, d);
@@ -533,8 +534,8 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
   outilsComposio(d: { toolkit: string }) {
     return composio.outilsComposio(this.env, d);
   }
-  appelerComposio(d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown>; version?: string; coupeReponse?: string }) {
-    return composio.appelerComposio(this.env, d);
+  appelerComposio(d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown>; version?: string; coupeReponse?: string; empreinteCoupe?: string }) {
+    return journalAppel(null, d.outil, () => composio.appelerComposio(this.env, d));
   }
 
   // Les applications à clé (sous-lot 26.4) : applications.ts.
@@ -547,8 +548,8 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
   accordApplication(d: { application: string; adresse: string; etat: string }) {
     return applications.accordApplication(this.env, d);
   }
-  appelerApplication(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown> }) {
-    return applications.appelerApplication(this.env, d);
+  appelerApplication(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown>; coupeReponse?: string; empreinteCoupe?: string }) {
+    return journalAppel(d.application, d.action, () => applications.appelerApplication(this.env, d));
   }
 
   // Microsoft (lot C4.5) : microsoft.ts.

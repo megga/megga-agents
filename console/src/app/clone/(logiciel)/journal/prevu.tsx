@@ -1,27 +1,32 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useAgents, VisageAgent } from "@/components/clone/agents";
 import { enteteCompte } from "@/components/clone/compte-onglet";
 import { flechesRadio } from "@/components/clone/glisse";
 import { useProfilClone, VisageClone } from "@/components/clone/mascotte";
 import { BOUTON } from "@/components/clone/styles";
 import { type AgentVu, PREMIER } from "@/lib/clone-agents";
-import { instantEnMots, quandEnMots, type Routine, ROUTINES_MAX, routinesVues, routineVue } from "@/lib/clone-routines";
+import { eclater } from "@/lib/clone-cible";
+import { instantEnMots, quandEnMots, type Routine, ROUTINES_MAX, routinesVues, routineVue, versFait } from "@/lib/clone-routines";
 import { TC } from "@/lib/textes-clone";
-import { BTN2 } from "../a-valider/styles";
+import { BTN, BTN2 } from "../a-valider/styles";
 import { lireFuseau, rien } from "../argent-commun";
-import { Confirmer, OCCUPE } from "../gestes";
+import { Confirmer, OCCUPE, OCCUPE_LIEN } from "../gestes";
+import { CIBLE_MS, JournalCible } from "./cible";
 import { FenetreRoutine, PUCE } from "./fenetre-routine";
 
 // « Prévu », la seconde vue du Journal, selon la planche (toile « Logiciel du clone », Journal : .rt-haut, .rt-liste) : les
 // routines du titulaire, filtrées par agent, chacune sur une ligne (la tête de son agent, son titre et son état, quand elle
 // revient) ; ouverte, Qui, la consigne, la prochaine et la dernière fois, la dernière réponse, puis Supprimer (après une
-// confirmation), Mettre en pause ou Reprendre (au clic) et Modifier. Le « + » ouvre la fenêtre d'une nouvelle routine ; il
-// s'éteint à 20. « Lancer maintenant » attend sa route dans le clone (la troisième pièce du Journal), comme « Voir » vers une
-// ligne de « Fait », qui ne porte pas encore sa tâche : seul « Voir » vers À valider est là. Les routines viennent de la porte
-// (GET /routines), relues par la console ; les plus récentes en haut, comme une routine créée dans la planche.
+// confirmation), Mettre en pause ou Reprendre (au clic), Modifier et « Lancer maintenant ». Le « + » ouvre la fenêtre d'une
+// nouvelle routine ; il s'éteint à 20. « Lancer maintenant » demande au clone une occurrence de plus, tout de suite : tant que
+// le clone la dit lancée (`lancee`), le bouton est « Lancée », éteint, la ligne dit « En cours » et la dernière fois
+// « Maintenant » ; la liste est alors relue toutes les 15 secondes, dix minutes au plus. « Voir », à côté de la dernière fois, mène à À valider
+// pour une routine qui y attend (la planche), sinon aux lignes de « Fait » de la dernière tâche quand il y en a (versFait).
+// Les routines viennent de la porte (GET /routines), relues par la console ; les plus récentes en haut, comme une routine
+// créée dans la planche.
 
 /** Maintenant, pour « Aujourd’hui », « Demain » et la prochaine fois : lu dans le navigateur seulement, relu chaque minute. */
 let instant = 0;
@@ -49,6 +54,10 @@ const erreurDe = (c: Record<string, unknown>) => (typeof c.erreur === "string" ?
 
 const plusRecentes = (l: Routine[]) => [...l].sort((a, b) => b.id - a.id);
 
+/** La liste relue toutes les 15 s tant qu'une routine lancée n'est pas notée par le clone, 40 fois au plus (dix minutes). */
+const RELIRE_MS = 15_000;
+const RELECTURES = 40;
+
 type Etat = { genre: "chargement" } | { genre: "erreur" } | { genre: "pret"; routines: Routine[] };
 
 export function EcranPrevu() {
@@ -63,6 +72,7 @@ export function EcranPrevu() {
   const [note, setNote] = useState<string | null>(null);
   const [supprimer, setSupprimer] = useState<Routine | null>(null);
   const [fenetre, setFenetre] = useState<{ routine: Routine | null } | null>(null);
+  const { voir, taches, routine } = useContext(JournalCible);
 
   // silencieuse : une panne laisse la liste en place (une relecture après un geste refusé, la fenêtre encore ouverte).
   const lire = useCallback(async (silencieuse = false) => {
@@ -78,6 +88,21 @@ export function EcranPrevu() {
   }, [lire]);
 
   const liste = etat.genre === "pret" ? etat.routines : [];
+  // Les routines que le clone dit lancées : la liste est relue tant qu'il y en a une, le compteur repartant à chaque lancement.
+  const lancees = liste
+    .filter((r) => r.lancee)
+    .map((r) => r.id)
+    .join(",");
+  const [relance, setRelance] = useState(0);
+  useEffect(() => {
+    if (!lancees) return;
+    let n = 0;
+    const t = setInterval(() => {
+      if (++n > RELECTURES) clearInterval(t);
+      else void lire(true);
+    }, RELIRE_MS);
+    return () => clearInterval(t);
+  }, [lancees, relance, lire]);
   const agentDe = (id: number): AgentVu | null => agents?.find((a) => a.id === id) ?? null;
   const nomDe = (id: number) => (id === PREMIER ? profil.nom : (agentDe(id)?.prenom ?? ""));
   // Une réponse arrivée après une suppression ne ramène pas la routine (nouvelle : seulement à la création).
@@ -91,6 +116,37 @@ export function EcranPrevu() {
   const choisi = filtre;
   const vues = liste.filter((r) => choisi === "tous" || r.agent === choisi);
   const plein = liste.length >= ROUTINES_MAX;
+  // Une routine choisie dans la recherche (cible.ts) : une fois la liste lue, le filtre revient à « Tous », la routine
+  // s'ouvre, le focus va sur sa ligne et elle ressort ; une seule fois par demande. Absente (créée depuis la lecture), la liste
+  // est relue une fois. Une panne de la lecture, ou dix secondes passées, oublie la demande : elle ne s'ouvrira pas plus tard, sans qu'on l'ait demandée.
+  const racine = useRef<HTMLDivElement>(null);
+  const servie = useRef(0);
+  const relue = useRef(0);
+  const lu = etat.genre;
+  const viseeLa = routine !== null && liste.some((r) => r.id === routine.routine);
+  useEffect(() => {
+    if (!routine || lu === "chargement" || servie.current === routine.n) return;
+    if (lu === "erreur" || Date.now() - routine.t >= CIBLE_MS) {
+      servie.current = routine.n;
+      return;
+    }
+    if (!viseeLa) {
+      if (relue.current !== routine.n) {
+        relue.current = routine.n;
+        void lire(true);
+      } else servie.current = routine.n;
+      return;
+    }
+    servie.current = routine.n;
+    const id = routine.routine;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- une demande venue d'un autre écran, servie une fois la liste lue
+    setFiltre("tous");
+    setOuvert(id);
+    const ligne = () => [...(racine.current?.querySelectorAll<HTMLElement>("[data-testid]") ?? [])].find((el) => el.dataset.testid === `routine-${id}`);
+    // La ligne seule ressort, comme la planche (son bouton), pas le détail ouvert dessous.
+    const bouton = () => ligne()?.querySelector<HTMLElement>("button[aria-expanded]");
+    eclater(bouton, 160, (el) => el.focus({ preventScroll: true }));
+  }, [routine, lu, viseeLa, lire]);
   const valeursFiltre: (number | "tous")[] = ["tous", ...auteurs];
 
   const basculerPause = async (r: Routine) => {
@@ -101,6 +157,21 @@ export function EcranPrevu() {
     const lue = x.ok ? routineVue(x.corps) : null;
     if (lue) remplacer(lue);
     else {
+      setNote(erreurDe(x.corps));
+      await lire(true);
+    }
+    setOccupe(null);
+  };
+
+  const lancer = async (r: Routine) => {
+    if (occupe !== null || r.lancee) return;
+    setOccupe(r.id);
+    setNote(null);
+    const x = await envoyer("POST", `/api/clone/routines/${r.id}/lancer`);
+    if (x.ok) {
+      remplacer({ ...r, lancee: true });
+      setRelance((n) => n + 1);
+    } else {
       setNote(erreurDe(x.corps));
       await lire(true);
     }
@@ -140,7 +211,7 @@ export function EcranPrevu() {
     );
 
   return (
-    <>
+    <div ref={racine} className="contents">
       {zoneNote}
       {/* .rt-haut : les filtres, qui défilent de côté, puis le « + » ; 12 px de moins dessous (8 au téléphone). */}
       <div className="-mb-3 flex items-center gap-2 @max-[700px]:-mb-2">
@@ -188,7 +259,7 @@ export function EcranPrevu() {
             setNote(null);
             setFenetre({ routine: null });
           }}
-          className="grid size-9 flex-none cursor-pointer place-items-center rounded-full border-0 bg-c-carte text-c-texte hover:bg-c-champ aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-c-carte"
+          className="grid size-9 flex-none cursor-pointer place-items-center rounded-full border-0 bg-c-carte text-c-texte hover:bg-c-champ aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte aria-disabled:hover:bg-eteint-fond"
         >
           <svg width="20" height="20" viewBox="-96 -64 640 640" aria-hidden="true">
             <path
@@ -219,9 +290,12 @@ export function EcranPrevu() {
               fuseau={fuseau}
               maintenant={maintenant}
               ouverte={ouvert === r.id}
+              voirFait={versFait(r, taches) ? () => voir(r.tache!) : undefined}
               basculer={() => setOuvert(ouvert === r.id ? null : r.id)}
               occupee={occupe === r.id}
+              lancee={r.lancee && r.active}
               pause={() => void basculerPause(r)}
+              lancer={() => void lancer(r)}
               modifier={() => {
                 setNote(null);
                 setFenetre({ routine: r });
@@ -281,7 +355,7 @@ export function EcranPrevu() {
           }}
         />
       )}
-    </>
+    </div>
   );
 }
 
@@ -307,9 +381,12 @@ function LigneRoutine({
   fuseau,
   maintenant,
   ouverte,
+  voirFait,
   basculer,
   occupee,
+  lancee,
   pause,
+  lancer,
   modifier,
   supprimer,
 }: {
@@ -320,9 +397,14 @@ function LigneRoutine({
   fuseau: string;
   maintenant: number;
   ouverte: boolean;
+  /** « Voir » vers les lignes de « Fait » de la dernière tâche (versFait) ; absent sinon. */
+  voirFait?: () => void;
   basculer: () => void;
   occupee: boolean;
+  /** Lancée maintenant (le clone le dit), l'occurrence pas encore notée. */
+  lancee: boolean;
   pause: () => void;
+  lancer: () => void;
   modifier: () => void;
   supprimer: () => void;
 }) {
@@ -330,11 +412,12 @@ function LigneRoutine({
   const parti = r.etat === "indisponible" && !r.active;
   const fini = "une_fois" in r.frequence && r.derniere !== null && !r.active;
   const eteinte = parti || !r.active;
-  const etat = etatDeLaLigne(r, nomClone);
+  // Lancée : « En cours » sur la ligne, comme la toile ; la réponse d'avant n'est plus montrée.
+  const etat = lancee && !parti ? { texte: TC.prevu.enCours, rouge: false } : etatDeLaLigne(r, nomClone);
   const pret = maintenant > 0;
   const quand = pret ? quandEnMots(r.frequence, fuseau, maintenant) : "";
   const prochaine = r.active && !parti && r.prochaine !== null && pret ? instantEnMots(r.prochaine, fuseau, maintenant) : "";
-  const derniere = r.derniere !== null && pret ? instantEnMots(r.derniere, fuseau, maintenant) : "";
+  const derniere = lancee ? TC.prevu.maintenant : r.derniere !== null && pret ? instantEnMots(r.derniere, fuseau, maintenant) : "";
   const id = `routine-${r.id}`;
   return (
     <div className={`rounded-[14px] text-c-texte ${ouverte ? "bg-c-carte" : ""}`} data-testid={id}>
@@ -382,17 +465,30 @@ function LigneRoutine({
             {derniere && (
               <>
                 <dt className="text-c-texte-3">{TC.prevu.derniere}</dt>
-                <dd className={`m-0 ${r.etat === "panne" ? "text-c-rouge" : "text-c-texte"}`} suppressHydrationWarning>
-                  {r.etat && !(r.etat === "indisponible" && r.active) ? TC.prevu.derniereEtat(derniere, texteEtat(r.etat, nomClone)) : derniere}
-                  {r.etat === "a_valider" && (
-                    <Link href="/clone/a-valider" className="ml-2.5 leading-normal font-medium text-c-texte-2 no-underline hover:text-c-texte hover:underline">
+                <dd className={`m-0 ${r.etat === "panne" && !lancee ? "text-c-rouge" : "text-c-texte"}`} suppressHydrationWarning>
+                  {lancee
+                    ? TC.prevu.derniereEtat(derniere, TC.prevu.enCours)
+                    : r.etat && !(r.etat === "indisponible" && r.active)
+                      ? TC.prevu.derniereEtat(derniere, texteEtat(r.etat, nomClone))
+                      : derniere}
+                  {lancee ? null : voirFait ? (
+                    <button
+                      type="button"
+                      aria-label={`${TC.prevu.voir} : ${r.titre}`}
+                      onClick={voirFait}
+                      className="ml-2.5 cursor-pointer border-0 bg-transparent p-0 leading-normal font-medium text-c-texte-2 hover:text-c-texte hover:underline"
+                    >
+                      {TC.prevu.voir}
+                    </button>
+                  ) : r.etat === "a_valider" && (
+                    <Link href="/clone/a-valider" aria-label={`${TC.prevu.voir} : ${r.titre}`} className="ml-2.5 leading-normal font-medium text-c-texte-2 no-underline hover:text-c-texte hover:underline">
                       {TC.prevu.voir}
                     </Link>
                   )}
                 </dd>
               </>
             )}
-            {r.reponse && (
+            {r.reponse && !lancee && (
               <>
                 <dt className="text-c-texte-3">{TC.prevu.reponse}</dt>
                 <dd className="m-0 whitespace-pre-line text-c-texte [overflow-wrap:anywhere]">{r.reponse}</dd>
@@ -406,7 +502,7 @@ function LigneRoutine({
               aria-label={`${TC.supprimer} : ${r.titre}`}
               aria-disabled={occupee}
               onClick={() => !occupee && supprimer()}
-              className={`mr-auto h-9 cursor-pointer border-0 bg-transparent p-0 text-[14px] font-medium text-c-rouge hover:underline ${OCCUPE}`}
+              className={`mr-auto h-9 cursor-pointer border-0 bg-transparent p-0 text-[14px] font-medium text-c-rouge hover:underline ${OCCUPE_LIEN}`}
             >
               {TC.supprimer}
             </button>
@@ -418,6 +514,17 @@ function LigneRoutine({
             <button type="button" aria-disabled={occupee} onClick={() => !occupee && modifier()} className={`${BTN2} ${OCCUPE} @max-[700px]:flex-auto`}>
               {TC.modifier}
             </button>
+            {/* .rt-act .btn : seulement pour une routine qui tourne ; « Lancée », éteint à 0,5, une fois lancée. */}
+            {!parti && r.active && (
+              <button
+                type="button"
+                aria-disabled={occupee || lancee}
+                onClick={() => !occupee && !lancee && lancer()}
+                className={`${BTN} ${lancee ? "aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte" : OCCUPE} cursor-pointer @max-[700px]:flex-auto`}
+              >
+                {lancee ? TC.prevu.lancee : TC.prevu.lancer}
+              </button>
+            )}
           </div>
         </div>
       )}

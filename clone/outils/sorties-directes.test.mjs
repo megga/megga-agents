@@ -29,9 +29,9 @@ test("un WebSocket ou un EventSource est compté partout où son nom paraît ; s
   // Un nom qui ne fait que commencer ou finir pareil n'en est pas un.
   assert.equal(compte("WebSocket", "new WebSocketServer(o); new MonWebSocket(u)"), 0);
   assert.equal(compte("EventSource", "new EventSourcePolyfill(u); new MonEventSource(u)"), 0);
-  // Connus : seulement les trois paquets qui recopient undici, le même nombre chacun.
+  // Connus : seulement les quatre paquets qui recopient undici (Freshservice depuis le lot A3), le même nombre chacun.
   const avec = Object.entries(CONNUES).filter(([, m]) => m.WebSocket !== undefined || m.EventSource !== undefined);
-  assert.equal(avec.length, 3);
+  assert.equal(avec.length, 4);
   for (const [, m] of avec) assert.deepEqual([m.WebSocket, m.EventSource], [28, 10]);
   assert.deepEqual(nouvelles({ "paquet-nouveau@1.0.0": { WebSocket: 1, EventSource: 1 } }), ["paquet-nouveau@1.0.0 : WebSocket ×1", "paquet-nouveau@1.0.0 : EventSource ×1"]);
   const [copie] = avec[0];

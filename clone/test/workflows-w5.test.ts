@@ -26,7 +26,8 @@ type Json = Record<string, any>;
  */
 const sansVersionPermis = async (application: string, outil: string): Promise<boolean> =>
   applicationCle(application) !== undefined &&
-  (await (env as unknown as { APPLICATIONS_ESSAI: ApplicationsRpc }).APPLICATIONS_ESSAI.outils({ application })).outils.some((o) => o.nom === outil);
+  // Le Worker de sa famille (« a » ou « b », lot N1).
+  (await (env as unknown as Record<string, ApplicationsRpc>)[applicationCle(application)!.famille === "b" ? "APPLICATIONS_ESSAI_B" : "APPLICATIONS_ESSAI"].outils({ application })).outils.some((o) => o.nom === outil);
 
 const lignes = (titulaire: string, q: string, ...p: unknown[]) => dans(titulaire, async (m) => m.sql(q, ...p));
 const regler = (d: Json) => env.FAUX.fetch("https://x/__composio", { method: "POST", body: JSON.stringify(d) });
@@ -80,7 +81,7 @@ const POINTS: { nom: string; specialiste: string; slug: string; entree?: Json; l
     nom: "point-paiements",
     specialiste: "finance-bookkeeper-controller",
     slug: "stripe",
-    lecture: { outil: "STRIPE_LIST_INVOICES", args: { status: "open", limit: 25 } },
+    lecture: { outil: "STRIPE_LIST_INVOICES", args: { status: "open", limit: 20 } },
     lu: "F-0042",
   },
   {
@@ -94,7 +95,7 @@ const POINTS: { nom: string; specialiste: string; slug: string; entree?: Json; l
     nom: "revue-pipeline",
     specialiste: "sales-pipeline-analyst",
     slug: "hubspot",
-    lecture: { outil: "HUBSPOT_LIST_DEALS", args: { limit: 25, properties: ["dealname", "amount", "dealstage", "closedate", "pipeline", "hs_lastmodifieddate"] } },
+    lecture: { outil: "HUBSPOT_LIST_DEALS", args: { limit: 20, properties: ["dealname", "amount", "dealstage", "closedate", "pipeline", "hs_lastmodifieddate"] } },
     // Le nom de l'affaire arrive pseudonymisé ([PERSONNE_1]) dans la consigne, comme tout nom lu ; le montant, tel quel.
     lu: "12000",
   },
@@ -160,9 +161,13 @@ describe("la table et les workflows de W5 : relus au chargement", () => {
         expect(c.identite, n).toBeUndefined();
       }
     }
+    // Depuis le lot A2, les factures ouvertes prennent l'organisation, facultative, que seul Zoho Invoice lit
+    // (test/workflows-a2.test.ts).
     for (const n of noms.filter((x) => x !== "analytique__rapport_semaine")) {
-      expect(Object.keys(g.get(n)!.entree.properties), n).toEqual([]);
-      for (const c of Object.values(g.get(n)!.applications)) expect(c.champs, n).toEqual({});
+      const zoho = n === "facturation_paiement__factures_ouvertes";
+      expect(Object.keys(g.get(n)!.entree.properties), n).toEqual(zoho ? ["organisation"] : []);
+      expect(g.get(n)!.entree.required, n).toBeUndefined();
+      for (const [a, c] of Object.entries(g.get(n)!.applications)) expect(c.champs, `${n} ${a}`).toEqual(zoho && a === "zoho_invoice" ? { organisation: "organization_id" } : {});
     }
     // L'ancienne règle (« une application à clé ») laissait passer Stripe sans version ; la nouvelle, non.
     expect(applicationCle("stripe")).toBeDefined();
@@ -184,7 +189,9 @@ describe("la table et les workflows de W5 : relus au chargement", () => {
     const g = lireGestes(table);
     const vus = [...g.entries()].filter(([, x]) => Object.keys(x.applications).some((a) => /^(stripe|linear)(?:$|[^a-z0-9])/.test(a)));
     const ecritures = ["facturation_paiement__repondre_litige", "gestion_projet__creer_tache"];
-    expect(vus.map(([n]) => n).sort()).toEqual(["facturation_paiement__factures_ouvertes", ...ecritures, "gestion_projet__tickets"].sort());
+    // W17 : deux lectures de Stripe de plus, les paiements échoués et les abonnements.
+    const w17 = ["facturation_paiement__paiements_echoues", "facturation_paiement__abonnements"];
+    expect(vus.map(([n]) => n).sort()).toEqual(["facturation_paiement__factures_ouvertes", ...ecritures, "gestion_projet__tickets", ...w17].sort());
     for (const [n, x] of vus) expect(x.genre, n).toBe(ecritures.includes(n) ? "engager" : "lire");
   });
 
@@ -226,7 +233,8 @@ describe("la table et les workflows de W5 : relus au chargement", () => {
   });
 
   it("les lectures déclarées : l'outil d'un geste « lire » de la table, sinon le clone ne démarre pas", () => {
-    expect(LECTURES_DECLAREES).toEqual({ google_analytics: ["GOOGLE_ANALYTICS_RUN_REPORT"] });
+    // W16 : la requête SOQL des tâches ouvertes de Salesforce.
+    expect(LECTURES_DECLAREES).toEqual({ google_analytics: ["GOOGLE_ANALYTICS_RUN_REPORT"], salesforce: ["SALESFORCE_RUN_SOQL_QUERY"] });
     expect(() => lecturesDeclareesValides(GESTES, LECTURES_DECLAREES)).not.toThrow();
     // Un outil qu'aucun geste n'appelle, le même outil sous une autre application, un outil d'un geste « engager ».
     expect(() => lecturesDeclareesValides(GESTES, { google_analytics: ["GOOGLE_ANALYTICS_RUN_REALTIME_REPORT"] })).toThrow(GestesInvalides);

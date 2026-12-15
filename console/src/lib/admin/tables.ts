@@ -3,8 +3,8 @@ import { DROITS, ROLES_DE_DEPART, SUPERADMIN } from "./droits";
 import { TA } from "./textes";
 
 // Les tables de l'admin, dans la base de la console (approche A de la conception).
-// Dates en texte ISO UTC ; listes (droits, périmètre) en JSON ; un périmètre NULL vaut « tous ». Le même DDL sous SQLite et
-// sous Postgres, sauf la clé du journal. Le nom d'un rôle est unique sans tenir compte de la casse (admin_role_nom) ; une base
+// Dates en texte ISO UTC ; listes (droits, périmètre) en JSON ; un périmètre NULL vaut « tous ». Le DDL de SQLite (Postgres
+// est retiré avec Neon le 14.12.2026). Le nom d'un rôle est unique sans tenir compte de la casse (admin_role_nom) ; une base
 // SQLite créée avant garde aussi son ancienne contrainte UNIQUE COLLATE NOCASE, qui dit la même chose.
 
 export async function creerTablesAdmin(b: Base, maintenant = new Date()): Promise<void> {
@@ -42,7 +42,7 @@ export async function creerTablesAdmin(b: Base, maintenant = new Date()): Promis
     retiree_le TEXT
   )`);
   await b.executer(`CREATE TABLE IF NOT EXISTS admin_journal (
-    id ${b.dialecte === "postgres" ? "BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY" : "INTEGER PRIMARY KEY AUTOINCREMENT"},
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     quand TEXT NOT NULL,
     qui TEXT,
     courriel TEXT,

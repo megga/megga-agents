@@ -513,7 +513,7 @@ def test_le_conteneur_finit_ses_tours_avant_de_redemarrer():
         def __init__(self):
             self.appels = []
 
-        async def arun(self, texte, user_id=None, session_id=None):
+        async def arun(self, texte, user_id=None, session_id=None, metadata=None):
             await asyncio.sleep(0.3)
             self.appels.append(texte)
             return type("S", (), {"content": "Voilà.", "status": "COMPLETED"})()

@@ -21,6 +21,11 @@ export interface Env {
   COURRIEL?: SendEmail;
   /** L'expéditeur des courriels, sur notifications.megga.ai. */
   COURRIEL_DE?: string;
+  /**
+   * L'adresse interne de MEGGA où partent les alertes des mesures de nuit (plan 29, lot S9, src/titulaire/mesures.ts) : une
+   * application au-delà du seuil d'échecs techniques dans une zone. Absente, la ligne de journal « alerte » seule.
+   */
+  ALERTES_A?: string;
   /** L'expéditeur des courriels de l'abonnement (lot 3 de l'audit, décision G) : compte@notifications.megga.ai, nom « MEGGA ». */
   COURRIEL_COMPTE_DE?: string;
   /**
@@ -47,6 +52,12 @@ export interface Env {
    * ferme l'application chez le fournisseur de connexions (« c-<id> ») et à clé (« k-<id> ») ; vide, rien n'est fermé.
    */
   APPLICATIONS_FERMEES?: string;
+  /**
+   * Les applications en essai (sous-lot S6 du plan 29) : même format qu'APPLICATIONS_FERMEES. Ouvertes aux seuls titulaires
+   * d'essai de leur voie (COMPOSIO_TITULAIRES pour « c-<id> », APPLICATIONS_CLE_TITULAIRES pour « k-<id> »), fermées aux
+   * autres ; un id aussi dans APPLICATIONS_FERMEES est fermé à tous. Vide, rien n'est en essai.
+   */
+  APPLICATIONS_EN_ESSAI?: string;
   /**
    * Le retour d'une instance à un instant donné (plan F2, src/porte/restauration.ts) : « fermee » (par défaut) ou « essai »
    * (les seuls titulaires de RESTAURATION_TITULAIRES, identifiants opaques séparés par des virgules). Pas de mode ouvert.

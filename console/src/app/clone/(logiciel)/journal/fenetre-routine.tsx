@@ -223,7 +223,7 @@ export function FenetreRoutine({
           value={b.consigne}
           maxLength={CONSIGNE_MAX}
           onChange={(e) => maj({ consigne: e.target.value.slice(0, CONSIGNE_MAX) })}
-          className="box-border max-h-[180px] min-h-[88px] w-full resize-none rounded-[14px] border-0 bg-c-champ-5 px-3.5 py-2.5 text-[15px] leading-[22px] text-c-texte outline-none focus-visible:shadow-[0_0_0_2px_var(--c-texte)]"
+          className="box-border max-h-[180px] min-h-[88px] w-full resize-none rounded-[14px] border-0 bg-c-champ-5 px-3.5 py-2.5 text-[15px] leading-[22px] text-c-texte outline-none [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
         />
       </label>
 
@@ -340,7 +340,7 @@ export function FenetreRoutine({
         <button type="button" className={`${BOUTON2_FEN} max-[700px]:flex-1`} disabled={occupe} onClick={fermer}>
           {TC.annuler}
         </button>
-        <button type="button" aria-disabled={!ok || occupe} onClick={() => void valider()} className={`${BOUTON} aria-disabled:cursor-default aria-disabled:opacity-50 max-[700px]:flex-1`}>
+        <button type="button" aria-disabled={!ok || occupe} onClick={() => void valider()} className={`${BOUTON} aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte max-[700px]:flex-1`}>
           {routine ? TC.enregistrer : TC.prevu.creer}
         </button>
       </ActionsFenetre>

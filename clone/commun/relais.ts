@@ -206,9 +206,12 @@ export interface RelaisRpc {
    * `coupeReponse` (W10) : le nom d'une coupe fermée de la réponse (commun/coupes.ts), qui vise exactement cet outil ; la
    * réponse réussie est coupée avant la recherche des secrets et la borne, et `coupeReponse` revient avec elle. Une coupe
    * inconnue ou qui vise un autre outil : « demande invalide », avant tout appel ; une réponse hors de sa forme :
-   * « application : réponse hors de sa forme ».
+   * « application : réponse hors de sa forme ». `empreinteCoupe` (lot S2d du plan 29) : l'empreinte de cette coupe dans la table
+   * de l'instance (empreinteCoupe, commun/coupes.ts) ; sans `coupeReponse` ou hors de sa forme : « demande invalide » ; différente
+   * de celle du relais, pour une coupe qu'il n'a pas, ou absente avec une coupe de sa table (lot S2e) : l'erreur TABLES_CHANGEES
+   * (commun/empreinte.ts), avant tout appel.
    */
-  appelerComposio(d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown>; version?: string; coupeReponse?: string }): Promise<ReponseTiers>;
+  appelerComposio(d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown>; version?: string; coupeReponse?: string; empreinteCoupe?: string }): Promise<ReponseTiers>;
   /** Les actions d'une application à clé (sous-lot 26.4), lues dans son Worker d'applications. */
   outilsApplication(d: { application: string }): Promise<{ outils: OutilTiers[] }>;
   /**
@@ -222,8 +225,14 @@ export interface RelaisRpc {
    * adoptée après une redirection à « www. » près, que l'instance garde avec l'état.
    */
   accordApplication(d: { application: string; adresse: string; etat: string }): Promise<{ url: string; adresse?: string }>;
-  /** Faire une action d'une application à clé, avec la clé du titulaire, pour ce seul appel. */
-  appelerApplication(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown> }): Promise<ReponseTiers>;
+  /**
+   * Faire une action d'une application à clé, avec la clé du titulaire, pour ce seul appel. `coupeReponse` (lot N1 du plan 29) :
+   * le nom d'une coupe fermée d'application à clé (commun/coupes.ts, `cle`), qui vise exactement cette application et cette
+   * action ; la réponse réussie est coupée avant la recherche des secrets et la borne, et `coupeReponse` revient avec elle. Une
+   * coupe inconnue ou qui vise autre chose : « demande invalide », avant tout appel ; une réponse hors de sa forme :
+   * « application : réponse hors de sa forme ». `empreinteCoupe` (lot S2d) : comme pour appelerComposio.
+   */
+  appelerApplication(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown>; coupeReponse?: string; empreinteCoupe?: string }): Promise<ReponseTiers>;
   /** L'adresse de l'écran d'accord de Microsoft (lot C4.5), pour un service, avec l'état et le défi PKCE de l'instance. */
   lienMicrosoft(d: { service: ServiceMicrosoft; etat: string; defi: string; indice?: string; ecriture?: boolean }): Promise<string>;
   /** Le code rendu par Microsoft, échangé contre les jetons. */

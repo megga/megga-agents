@@ -1,7 +1,7 @@
 // Les rattachements du 13.12.2026 : des spécialistes du catalogue ajoutés aux workflows partagés déjà livrés
-// (_workflows/_partages.json), sans nouveau workflow ni changement d'un graphe. Chaque ajout est en fin de liste : la copie
+// (_workflows/_partages/<famille>.json), sans nouveau workflow ni changement d'un graphe. Chaque ajout est en fin de liste : la copie
 // que le clone lance (celle du premier spécialiste) ne change pas, et aucun spécialiste n'est retiré (commun/workflows.ts,
-// deplier). Chaque spécialiste rattaché a, pour chaque geste du workflow, une application du geste parmi celles de ses
+// entreesPartagees). Chaque spécialiste rattaché a, pour chaque geste du workflow, une application du geste parmi celles de ses
 // familles (_familles.yaml) : sans elle, son agent ne se verrait jamais offrir le workflow (workflows.ts, dansLesDroits).
 // Onze de ces liens seulement changent ce qu'un agent se voit offrir (rediger-document, repondre-prospect,
 // saisir-facture-fournisseur) : les 77 autres portent sur des workflows que le titulaire seul lance (parLeTitulaire), dont la
@@ -10,7 +10,8 @@
 import { describe, expect, it } from "vitest";
 import { gesteDe } from "../commun/gestes";
 import { applicationsDe, definition, specialiste } from "../commun/specialistes";
-import { copieDuClone, PARTAGES, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
+import { copieDuClone, FICHIERS, PARTAGES, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
+import { copiesAttendues, verifierCopies, verifierCouverture, verifierOrdre } from "./invariants";
 
 type Json = Record<string, any>;
 
@@ -56,24 +57,16 @@ const AJOUTS: Record<string, string[]> = {
   "rediger-document": [...DOCUMENTS, "sales-proposal-strategist"],
 };
 
-/** Les spécialistes qui ont au moins un workflow livré, et ceux qui en ont un que leur agent peut se voir offrir. */
-const couverts = () => {
-  const tous = new Set<string>();
-  const agents = new Set<string>();
-  for (const g of WORKFLOWS.values()) {
-    tous.add(g.metadata.specialiste);
-    if (!g.metadata.parLeTitulaire) agents.add(g.metadata.specialiste);
-  }
-  return { tous: tous.size, agents: agents.size };
-};
+/** Le plancher de la couverture, celle du 13.12.2026 après W14 (S3). */
+const PLANCHER = { tous: 214, agents: 94 };
 
 describe("les rattachements : des spécialistes ajoutés aux workflows partagés livrés", () => {
-  it("chaque ajout en fin de liste, sans doublon, recopié sous son spécialiste ; la copie du clone reste celle du premier", () => {
+  it("chaque ajout après les spécialistes d'avant, dans son ordre, sans doublon, recopié sous son spécialiste ; la copie du clone reste celle du premier", () => {
     for (const [nom, ajouts] of Object.entries(AJOUTS)) {
       const specs = partage(nom).specialistes as string[];
-      expect(specs.slice(-ajouts.length), nom).toEqual(ajouts);
+      // Ajoutés en fin de liste le 13.12.2026 : un rattachement plus tardif peut venir après eux (S3), jamais en tête.
+      expect(() => verifierOrdre(specs, ajouts, { pasEnTete: true }), nom).not.toThrow();
       expect(new Set(specs).size, nom).toBe(specs.length);
-      expect(ajouts, nom).not.toContain(specs[0]);
       for (const s of ajouts) {
         expect(specialiste(definition(), s), s).toBeTruthy();
         const g = WORKFLOWS.get(`${s}.${nom}`);
@@ -104,11 +97,11 @@ describe("les rattachements : des spécialistes ajoutés aux workflows partagés
     expect(gestes).toBeGreaterThanOrEqual(88);
   });
 
-  it("210 spécialistes sur 283 ont un workflow livré, 90 en ont un que leur agent peut se voir offrir", () => {
+  it("au moins 214 spécialistes sur 283 ont un workflow livré, au moins 94 en ont un que leur agent peut se voir offrir", () => {
     expect(definition().specialistes).toHaveLength(283);
-    expect(couverts()).toEqual({ tous: 210, agents: 90 });
-    // Les copies : 598 d'un workflow partagé, et le workflow propre au comptable.
-    expect((PARTAGES as Json[]).reduce((n, x) => n + (x.specialistes as string[]).length, 0)).toBe(598);
-    expect(WORKFLOWS.size).toBe(599);
+    // Un plancher (S3) : un workflow ou un rattachement de plus ne la baisse pas.
+    expect(() => verifierCouverture(WORKFLOWS.values(), PLANCHER)).not.toThrow();
+    // Les copies : une par spécialiste de chaque workflow partagé, et les workflows des fichiers de spécialistes (le comptable).
+    expect(() => verifierCopies(copiesAttendues(FICHIERS, PARTAGES as Json[]), WORKFLOWS.keys())).not.toThrow();
   });
 });

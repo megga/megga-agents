@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "application": "metaads",
+  "identifiants": {
+    "comptes_meta_ads": { "genre": "signes", "prefixes": ["act_"], "alphabet": ["chiffres"], "debut": ["chiffres_sans_zero"], "longueur": [1, 20] }
+  },
+  "coupes": {
+    "metaads_insights_semaine": {
+      "outil": "METAADS_GET_INSIGHTS",
+      "chemins": [
+        "data[].campaign_name", "data[].impressions", "data[].clicks", "data[].spend",
+        "data[].actions[].action_type", "data[].actions[].value", "data[].date_start", "data[].date_stop"
+      ],
+      "plafond": 100,
+      "exiges": ["data"]
+    }
+  }
+}

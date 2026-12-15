@@ -8,7 +8,9 @@ import { coupeReponseDe, couperReponse, PROFONDEUR_REPONSE, textesLus } from "..
 import { contientSecretEnLigne } from "../../commun/secrets";
 import { nommeFournisseur } from "../../commun/fournisseur";
 import { reponseBornee } from "./borne";
+import { controlerEmpreinte } from "./coupe";
 import { lireBorne } from "./mcp";
+import { nonConfigure } from "./journal";
 
 export interface EnvComposio {
   /** La clé du projet Composio de MEGGA (secret) ; sans elle, Composio est fermé. */
@@ -46,7 +48,8 @@ type Corps = Record<string, unknown>;
  * (sous-lot 26.1) : elles vont jusqu'au modèle et à l'écran.
  */
 async function composio(env: EnvComposio, methode: string, chemin: string, corps?: Corps, delai = DELAI): Promise<{ statut: number; c: Corps; illisible?: true }> {
-  if (!env.COMPOSIO_API_KEY || !env.COMPOSIO_URL) throw new Error("application : fermée");
+  // Un secret absent du relais : une panne de MEGGA, jamais un refus (plan 29, lot S9, commun/mesures.ts).
+  if (!env.COMPOSIO_API_KEY || !env.COMPOSIO_URL) throw nonConfigure("connexions");
   const r = await fetch(`${env.COMPOSIO_URL}${chemin}`, {
     method: methode,
     redirect: "manual",
@@ -219,14 +222,18 @@ export async function outilsComposio(env: EnvComposio, d: { toolkit: string }): 
  * Appeler un outil, au nom du titulaire opaque, par son compte branché ; le résultat en texte, borné. `coupeReponse` (W10) : le
  * nom d'une coupe fermée de la réponse (commun/coupes.ts), qui doit viser exactement cet outil, sinon « demande invalide » avant
  * tout appel ; la réponse réussie est alors coupée avant la recherche des secrets et la borne, et la coupe faite est rendue
- * avec elle. Sans coupe, rien ne change.
+ * avec elle. Sans coupe, rien ne change. `empreinteCoupe` (S2d) : l'empreinte de la coupe dans la table de l'instance,
+ * comparée à celle du relais avant tout appel (coupe.ts).
  */
 export async function appelerComposio(
   env: EnvComposio,
-  d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown>; version?: string; coupeReponse?: string },
+  d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown>; version?: string; coupeReponse?: string; empreinteCoupe?: string },
 ): Promise<ReponseTiers> {
   if (!OUTIL.test(d.outil) || !UTILISATEUR.test(d.utilisateur) || !COMPTE.test(d.compte) || !d.arguments || typeof d.arguments !== "object" || Array.isArray(d.arguments)) throw new Error("demande invalide");
   if (d.version !== undefined && !versionValide(d.version)) throw new Error("demande invalide");
+  // L'empreinte de la coupe (S2d) : contrôlée avant la coupe elle-même, une coupe que la table du relais n'a plus dit des tables
+  // changées, jamais une demande invalide.
+  await controlerEmpreinte(d);
   if (d.coupeReponse !== undefined && !coupeReponseDe(d.coupeReponse, d.outil)) throw new Error("demande invalide");
   if (JSON.stringify(d.arguments).length > 50_000) throw new Error("demande invalide");
   let r: { statut: number; c: Corps; illisible?: true };

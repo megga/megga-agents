@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "application": "clickup",
+  "identifiants": {
+    "listes_clickup": { "genre": "signes", "alphabet": ["chiffres"], "longueur": [1, 20] }
+  },
+  "textes_libres": ["name", "description"]
+}

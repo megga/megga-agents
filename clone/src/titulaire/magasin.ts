@@ -47,9 +47,11 @@ export class Magasin {
   /**
    * La tâche de départ qui tourne (lot G, arret.ts, pendant), posée de l'annonce de son identifiant à sa fin, pour une demande,
    * une reprise ou une routine : une seule à la fois (instance.ts, enSerie). Perdue avec l'instance, comme la tâche elle-même.
-   * `arret` : un arrêt demandé, même avant que sa ligne n'existe ; `annules` : les envois que cet arrêt a annulés.
+   * `arret` : un arrêt demandé, même avant que sa ligne n'existe ; `annules` : les envois que cet arrêt a annulés ; `quoi` : ce
+   * qu'elle fait, en clair, pour la ligne du Journal (la demande du titulaire, sans secret, ou le titre de la routine) ;
+   * `ligne` : ce texte tel que la ligne le montre, relu (vide s'il n'y a rien à montrer), gardé dès la première lecture.
    */
-  enCours?: { tache: string; agent: number; genre: "demande" | "reprise" | "routine"; arret?: true; annules?: number };
+  enCours?: { tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string; ligne?: string; arret?: true; annules?: number };
 
   /** Poser une carte pour ce tour : une seule fois chacune (même genre, même objet). */
   carte(c: Carte): void {

@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "application": "salesforce",
+  "identifiants": {
+    "fiches_salesforce": {
+      "genre": "signes",
+      "alphabet": ["majuscules", "minuscules", "chiffres"],
+      "prefixes": ["003"],
+      "longueur": [12, 15]
+    },
+    "affaires_salesforce": {
+      "genre": "signes",
+      "alphabet": ["majuscules", "minuscules", "chiffres"],
+      "prefixes": ["006"],
+      "longueur": [12, 15]
+    }
+  },
+  "textes_libres": ["title"],
+  "lectures_declarees": ["SALESFORCE_RUN_SOQL_QUERY"],
+  "coupes": {
+    "salesforce_contacts": {
+      "outil": "SALESFORCE_SEARCH_CONTACTS",
+      "chemins": ["totalSize", "done", "records[].Id", "records[].Name", "records[].FirstName", "records[].LastName", "records[].Email", "records[].Title", "records[].Department", "records[].Account.Name", "records[].CreatedDate", "records[].LastModifiedDate"],
+      "plafond": 5,
+      "exiges": ["totalSize"]
+    },
+    "salesforce_affaires": {
+      "outil": "SALESFORCE_LIST_OPPORTUNITIES",
+      "chemins": ["totalSize", "done", "records[].Name", "records[].StageName", "records[].Amount", "records[].CloseDate", "records[].Probability", "records[].ForecastCategoryName", "records[].LastActivityDate", "records[].LastModifiedDate", "records[].Account.Name"],
+      "plafond": 20,
+      "exiges": ["records"]
+    },
+    "salesforce_taches": {
+      "outil": "SALESFORCE_RUN_SOQL_QUERY",
+      "chemins": ["totalSize", "done", "records[].Subject", "records[].Status", "records[].Priority", "records[].ActivityDate", "records[].What.Name", "records[].Who.Name"],
+      "plafond": 20,
+      "exiges": ["records"]
+    }
+  },
+  "fiches_lues": {
+    "crm__chercher_contact": {
+      "outil": "SALESFORCE_SEARCH_CONTACTS",
+      "coupe": "salesforce_contacts",
+      "liste": "records",
+      "identifiant": "Id",
+      "adresses": "Email",
+      "forme": "fiches_salesforce",
+      "entiere": { "total": "totalSize", "fini": "done", "page": 5 }
+    }
+  },
+  "ecritures_controlees": {
+    "SALESFORCE_CREATE_CONTACT": { "first_name": "ligne", "last_name": "ligne" },
+    "SALESFORCE_CREATE_NOTE": { "title": "ligne", "body": "texte" }
+  },
+  "lus_controles": { "SALESFORCE_CREATE_CONTACT": ["first_name", "last_name"] },
+  "requis": { "SALESFORCE_CREATE_CONTACT": ["last_name"], "SALESFORCE_CREATE_NOTE": ["title", "body"] },
+  "sens": { "first_name": "The first name.", "last_name": "The last name.", "title": "The note title.", "body": "The note." }
+}

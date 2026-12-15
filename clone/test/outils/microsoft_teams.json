@@ -1,0 +1,36 @@
+{
+  "application": "microsoft_teams",
+  "version": "20261211_00",
+  "outils": [
+    {
+      "slug": "MICROSOFT_TEAMS_SEARCH_MESSAGES",
+      "name": "Search Teams messages",
+      "description": "Search Microsoft Teams messages using KQL syntax. Supports sender (from:), date filters (sent:), attachments, and boolean logic. Works across all Teams chats and channels the user has access to, including matching self-DM/personal-note messages whose resource chatId is `48:notes`. Examples: 'from:user@example.com AND sent>=2024-10-01', 'punchlist OR termination', 'sent>today-30 AND hasattachment:yes' NOTE: This action requires an organizational Microsoft 365 account (Azure AD/Entra ID). It does NOT work with personal Microsoft accounts (MSA) such as @outlook.com, @hotmail.com, or @live.com. If using a personal Microsoft account, this search will fail.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "from_index": {
+            "type": "integer"
+          },
+          "enable_top_results": {
+            "type": "boolean"
+          }
+        }
+      },
+      "tags": [
+        "important",
+        "readOnlyHint",
+        "idempotentHint",
+        "openWorldHint",
+        "search",
+        "teams"
+      ]
+    }
+  ]
+}

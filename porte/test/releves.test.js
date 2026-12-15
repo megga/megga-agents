@@ -113,7 +113,7 @@ test("ranger puis lire : un rang par jour, l'état, et les clients sans relevé"
 
 // Un faux objet de client : stockage, et le conteneur qui rend son relevé.
 function objet(env, reponse = () => Response.json(RELEVE)) {
-  const stock = new Map();
+  const stock = new Map([["recopie", { active: true }]]); // une cellule sur l'option B (Neon est retiré)
   const vus = [];
   const port = {
     fetch: async (u, o = {}) => {
@@ -303,10 +303,9 @@ test("le relevé de l'atelier ne réveille jamais son conteneur, ni un service q
   assert.equal(await gele.a.relever(), false);
   assert.deepEqual(gele.vus, []);
   assert.equal(gele.stock.get("releve_le"), undefined); // le quart d'heure n'est pas consommé
-  // Une restauration, une migration, un arrêt doux ou un démarrage en cours : pas de /sante, le quart d'heure gardé.
+  // Une restauration, un arrêt doux ou un démarrage en cours : pas de /sante, le quart d'heure gardé.
   for (const poser of [
     (o) => (o.a.restaurationEnCours = async () => true),
-    (o) => (o.a.migrationEnCours = async () => true),
     (o) => (o.a.arret = new Promise(() => {})),
     (o) => (o.a.demarrage = new Promise(() => {})),
   ]) {

@@ -10,7 +10,7 @@ import { appareilsDe } from "@/lib/admin/compte";
 import { TA } from "@/lib/admin/textes";
 import { clesDe, facteursDe, fournisseursActifs, session } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { auClone } from "@/lib/clone";
+import { auClone, RefusPorte } from "@/lib/clone";
 import { type EtatAccueil, type Ingestion, type Portrait, SERVICES } from "@/lib/clone-accueil";
 import { courrielDe, type gardeClone } from "@/lib/clone-garde";
 import { ID_OUTIL, serveur, type ServeurOutils } from "@/lib/clone-outils";
@@ -20,7 +20,9 @@ import { identifiantSupportDe } from "@/lib/clone-support";
 import { utilisationDe } from "@/lib/clone-utilisation";
 import { contactSecurite } from "@/lib/courriel";
 import { aUnMotDePasse, comptesLiesDe, estFournisseur, NOM_FOURNISSEUR } from "@/lib/fournisseurs";
+import { origineEspace } from "@/lib/hotes";
 import { navigateurDe } from "@/lib/navigateur";
+import { vueClone } from "@/lib/parrainage";
 import { TC } from "@/lib/textes-clone";
 import { EcranAide } from "../aide/ecran";
 import { EcranAutonomie } from "../autonomie/ecran";
@@ -138,11 +140,25 @@ export async function sectionReglages(e: Titulaire, section: string, page: strin
         if (!lu || lu.etat === "sans") await relire();
         redirect("/clone/reglages/forfait");
       }
-      const [p, facteurs] = await Promise.all([paiementDuClone(e.lien.titulaire), facteursDe(db, e.utilisateur)]);
+      const [p, facteurs, parrainage] = await Promise.all([
+        paiementDuClone(e.lien.titulaire),
+        facteursDe(db, e.utilisateur),
+        // Le parrainage (la toile le met ici) : une panne ou une lenteur le tait, le forfait reste.
+        // La borne laisse au délai de la lecture le temps de lever : une lenteur s'écrit au journal comme une panne.
+        borne(
+          3_500,
+          () =>
+            auClone<unknown>(e.lien.titulaire, "/parrainage", undefined, process.env, 3_000).then(vueClone, (x: unknown) => {
+              console.error("parrainage dans Forfait :", x instanceof RefusPorte ? x.statut : "panne");
+              return null;
+            }),
+          null,
+        ),
+      ]);
       // Paiement coupé : rien à payer, la section n'existe pas (reglages/contenu.tsx la retire du menu).
       if (sansForfait(p)) notFound();
       // ?acheter=1 : la fenêtre d'achat ouverte d'emblée (l'avis de l'argent de la conversation, « Acheter des crédits »).
-      return { contenu: p ? <EcranForfait initial={p} facteurs={facteurs} acheterDAbord={un(r.acheter) === "1"} /> : <Panne /> };
+      return { contenu: p ? <EcranForfait initial={p} facteurs={facteurs} acheterDAbord={un(r.acheter) === "1"} parrainage={parrainage} origine={origineEspace()} /> : <Panne /> };
     }
     case "aide":
       return { contenu: <EcranAide identifiant={await identifiantSupportDe(db, e.utilisateur)} contact={contactSecurite()} /> };

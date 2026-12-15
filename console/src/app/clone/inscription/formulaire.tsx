@@ -3,8 +3,9 @@
 import { CheckIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { ChampMotDePasse } from "@/components/clone/champ-mot-de-passe";
 import { EntreeClone } from "@/components/clone/entree";
-import { Actions, BOUTON, BOUTON_ETEINT, CHAMP, CODE_TOILE, CONTOUR, CONTOUR_BOUTON, ETIQUETTE, Erreur, LIEN } from "@/components/clone/entree-styles";
+import { Actions, BOUTON, BOUTON_ETEINT, CHAMP, CHAMP_15, CODE_TOILE, CONTOUR, CONTOUR_BOUTON, ETIQUETTE, ETIQUETTE_TOILE, Erreur, LIEN } from "@/components/clone/entree-styles";
 import { BoutonsFournisseurs, LogoFournisseur, Ou } from "@/components/connexion/fournisseurs";
 import { HautBas } from "@/components/console/icones";
 import { Button } from "@/components/ui/button";
@@ -43,7 +44,7 @@ function Case({ id, coche, onChange, occupe = false, children }: { id: string; c
   return (
     <label htmlFor={id} className="flex cursor-pointer items-center gap-2.5 text-[14px] leading-5 text-ink">
       <input id={id} type="checkbox" checked={coche} disabled={occupe} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
-      <span className="grid size-[18px] flex-none place-items-center rounded-[6px] bg-champ peer-checked:bg-bleu peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink [&>svg]:hidden peer-checked:[&>svg]:block">
+      <span className="grid size-[18px] flex-none place-items-center rounded-[6px] bg-champ peer-checked:bg-bleu peer-focus-visible:outline-1 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink [&>svg]:hidden peer-checked:[&>svg]:block">
         <CheckIcon className="size-[11px] text-white" strokeWidth={3} aria-hidden />
       </span>
       <span>{children}</span>
@@ -108,7 +109,11 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
   function suite(e: React.FormEvent) {
     e.preventDefault();
     setErreur(null);
-    if (motDePasse.length < 8) return setErreur(TC.erreurMotDePasseCourt);
+    if (motDePasse.length < 8) {
+      // Comme le faisait la bulle du navigateur : le curseur revient dans le champ à reprendre.
+      document.getElementById("mot-de-passe")?.focus();
+      return setErreur(TC.erreurMotDePasseCourt);
+    }
     setEtape("presque");
   }
 
@@ -233,16 +238,22 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
       </EntreeClone>
     );
 
+  // Le premier temps, aux mesures de la toile (O4-Creation, T-Creation) : le titre au milieu, les étiquettes et les champs de
+  // la connexion (15 px, sans liseré), l'œil du mot de passe, et le bleu de « Continuer » sur ses 36 px. La longueur du mot de
+  // passe n'est plus vérifiée par le navigateur (minLength) : sa bulle, dans la langue du navigateur, passait avant la phrase de
+  // la toile (O4-Etats), que `suite` dit. Un champ vide ou une adresse mal formée gardent la bulle (la toile n'a pas ces états).
   if (etape === "identifiants")
     return (
       <EntreeClone
         scene="creation"
         titre={TC.titre}
+        titreCentre
         serre
         bas={
           <>
             {TC.dejaUnCompte}{" "}
-            <a href="/connexion" className="font-medium text-ink no-underline hover:underline">{TC.seConnecter}</a>
+            {/* Comme la toile (.lien) : rien ne change au survol. */}
+            <a href="/connexion" className={`font-medium text-ink no-underline ${CONTOUR}`}>{TC.seConnecter}</a>
           </>
         }
       >
@@ -254,16 +265,24 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
         )}
         <form onSubmit={suite} className="flex flex-col gap-3.5">
           <div className="flex flex-col gap-2">
-            <Label htmlFor="courriel" className={ETIQUETTE}>{TC.courriel}</Label>
-            <Input id="courriel" type="email" required autoComplete="email" value={courriel} onChange={(e) => setCourriel(e.target.value)} className={CHAMP} />
+            <Label htmlFor="courriel" className={ETIQUETTE_TOILE}>{TC.courriel}</Label>
+            <Input id="courriel" type="email" required autoComplete="email" value={courriel} onChange={(e) => setCourriel(e.target.value)} className={CHAMP_15} />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="mot-de-passe" className={ETIQUETTE}>{TC.motDePasse}</Label>
-            <Input id="mot-de-passe" type="password" required minLength={8} autoComplete="new-password" placeholder={TC.huitCaracteres} value={motDePasse} onChange={(e) => setMotDePasse(e.target.value)} className={CHAMP} />
+            <Label htmlFor="mot-de-passe" className={ETIQUETTE_TOILE}>{TC.motDePasse}</Label>
+            <ChampMotDePasse
+              id="mot-de-passe"
+              required
+              autoComplete="new-password"
+              placeholder={TC.huitCaracteres}
+              value={motDePasse}
+              onChange={(e) => setMotDePasse(e.target.value)}
+              className={CHAMP_15}
+            />
           </div>
           <Erreur texte={erreur} lien={erreur === T.compteSuspendu && contact ? { mot: T.leSupport, href: `mailto:${contact}` } : null} />
           <Actions>
-            <Button type="submit" className={BOUTON}>{TC.continuer}</Button>
+            <Button type="submit" className={`${BOUTON} ${CONTOUR_BOUTON} border-0!`}>{TC.continuer}</Button>
           </Actions>
         </form>
       </EntreeClone>

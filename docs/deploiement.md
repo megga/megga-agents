@@ -12,7 +12,7 @@ Aucun secret ne passe par Claude ni par le dépôt : chacun se saisit en masqué
    - garder sa clé secrète (Paramètres, De base) ;
    - créer un jeton d'utilisateur système (MEGGA Agents) ; il doit avoir l'app, le compte WhatsApp ET le compte de messagerie « MEGGA » en accès total, sinon Meta ne transmet rien à l'agent (constaté le 15.11.2026) ;
    - ajouter un moyen de paiement au compte « MEGGA » (sans lui, les modèles Meta ne partent pas).
-2. **Neon** : fait le 15.11.2026. Le projet `calm-king-39242423` (AWS Francfort, Postgres 18) est lié au dépôt par `neon init`. Ses adresses sont dans `.env.local`, jamais suivi par git ; connexion vérifiée sans les afficher.
+2. **La base** : rien à créer. Chaque base est un fichier SQLite dans le conteneur de son propriétaire, recopié dans R2 (`docs/base-cloudflare/`). Neon, lié au dépôt le 15.11.2026, en est retiré le 14.12.2026.
 3. **Cloudflare** :
    - vérifier que le compte est en Workers Paid (obligatoire pour les conteneurs) ;
    - créer un jeton d'API (Workers, Containers, D1, Durable Objects en écriture) ;
@@ -34,14 +34,14 @@ Aucun secret ne passe par Claude ni par le dépôt : chacun se saisit en masqué
    - adresse : `https://megga-agents.<sous-domaine>.workers.dev/meta` ;
    - jeton : coller le presse-papiers ;
    - s'abonner au champ `messages`.
-8. **Claude** : inscrire l'agent d'essai dans l'annuaire. Puis **Julien** : poser l'adresse de sa base Neon (saisie masquée) :
+8. **Claude** : inscrire l'agent d'essai dans l'annuaire :
    ```bash
    .venv/bin/python scripts/inscrire_client.py clients/essai-megga.yaml
    ```
+   Puis l'option B, avant le premier message : sa base naît dans son conteneur, recopiée dans R2 (`docs/base-cloudflare/deroules.md`, déroulé 3, pour la commande). Aucune adresse de base ne se pose : la porte la refuse, et une cellule hors de l'option B ne démarre pas.
    ```bash
-   scripts/secrets_client.sh essai-megga https://megga-agents.<sous-domaine>.workers.dev .env.local
+   porte -X POST "$PORTE/admin/clients/essai-megga/base/activer"
    ```
-   L'adresse est lue dans `.env.local` (celle sans le regroupeur de connexions de Neon, mieux adaptée à un conteneur qui garde ses connexions), sans s'afficher.
 9. **Julien** : écrire au numéro, puis envoyer un vocal. Le premier message réveille le conteneur (quelques secondes).
 
 **L'entrée par API sur `api.megga.ai` (lot 6.6)** : la porte la sert comme domaine personnalisé (`routes` de `porte/wrangler.jsonc`), et n'y sert que `/api/<client>/messages` (404 pour tout le reste) ; `workers.dev` reste l'adresse de secours, et celle de Meta, de l'administration, de l'atelier et du pilotage. Prérequis : la zone `megga.ai` gérée par le compte Cloudflare de MEGGA (sinon `wrangler deploy` échoue), sans enregistrement `api` (Cloudflare crée lui-même l'enregistrement et le certificat). Vérifié le 16.11.2026 : zone active sur MEGGA Inc., aucun enregistrement ni domaine `api.megga.ai`, d'autres Workers y ont déjà leur domaine (`care`, `gyneco`, `unmark`). Le déploiement depuis le Mac (connexion OAuth de wrangler, droit `workers_routes`) suffit ; le workflow « déployer » demanderait un `CLOUDFLARE_API_TOKEN` avec le droit Workers Routes sur la zone, et ce secret n'est pas encore posé dans GitHub.

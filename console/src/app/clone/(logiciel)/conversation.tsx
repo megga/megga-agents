@@ -7,7 +7,9 @@ import { Panne, SAISIE_GARDEE } from "@/components/clone/etats";
 import { aEnvoyerDe, COLONNE, CloneEcrit, FIL, MessageClone, MessageMoi, Saisie } from "@/components/clone/fil";
 import { VisageClone } from "@/components/clone/mascotte";
 import { ApercuPiece, PieceMessage, type PieceChoisie, PlateauPieces } from "@/components/clone/pieces";
+import { eclater, useCible } from "@/lib/clone-cible";
 import { joursDuFil } from "@/lib/clone-fil";
+import { cibleDocument, cibleMessage } from "@/lib/clone-recherche";
 import { signalerReponse } from "@/lib/clone-onglet";
 import { type CarteConnexion, cartesConnexion, type ServeurOutils } from "@/lib/clone-outils";
 import { codesDuPlateau, estCodePiece, IMAGES_VUES, nomPiece, type PieceVue, piecesDe, verifierPiece } from "@/lib/clone-pieces";
@@ -165,6 +167,16 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
       l.clear();
     };
   }, []);
+
+  // Un message ou un document choisi dans la recherche (la planche Recherche, `versConv`) : sa bulle ressort une fois la
+  // conversation posée. La recherche ne cherche que la dernière page lue ici, la bulle y est donc ; sinon, rien ne ressort.
+  // La cible est gardée dans l'état (un numéro de plus à chaque choix) : un effet démonté puis remonté la reprend.
+  const [vise, setVise] = useState<{ id: string; n: number } | null>(null);
+  useCible("conversation", (id) => setVise((v) => ({ id, n: (v?.n ?? 0) + 1 })));
+  useEffect(() => {
+    if (!vise) return;
+    return eclater(() => defile.current?.querySelector<HTMLElement>(`[data-cible="${CSS.escape(vise.id)}"]`) ?? null, 140, undefined, 100);
+  }, [vise]);
 
   const relireEtats = useCallback(async () => {
     const e = await lireEtats();
@@ -452,11 +464,11 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
               <>
                 {/* Comme la toile : chaque pièce dans sa bulle, puis celle du texte. */}
                 {m.pieces?.map((p, n) => (
-                  <MessageMoi key={n} pieces={<PieceMessage piece={p} envoi={progres[String(m.id)]} ouvrir={() => setApercu({ piece: p, ouvert: true })} />}>
+                  <MessageMoi key={n} cible={typeof m.id === "number" ? cibleDocument(m.id, n) : undefined} pieces={<PieceMessage piece={p} envoi={progres[String(m.id)]} ouvrir={() => setApercu({ piece: p, ouvert: true })} />}>
                     {null}
                   </MessageMoi>
                 ))}
-                {(m.texte.trim() || !m.pieces?.length) && <MessageMoi>{m.texte}</MessageMoi>}
+                {(m.texte.trim() || !m.pieces?.length) && <MessageMoi cible={typeof m.id === "number" ? cibleMessage(m.id) : undefined}>{m.texte}</MessageMoi>}
                 {nonEnvoyes.has(String(m.id)) && (
                   <p className="-mt-1 mb-0 flex items-center justify-end gap-2.5 text-[13px] leading-[18px] font-medium text-c-rouge">
                     {TC.nonEnvoye}
@@ -464,7 +476,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
                     <button
                       type="button"
                       disabled={!charge || attend || synchro}
-                      className="text-c-texte hover:underline disabled:opacity-40 disabled:hover:no-underline"
+                      className="text-c-texte hover:underline disabled:text-eteint-texte disabled:hover:no-underline"
                       onClick={() => {
                         const jointes = fichiers.current.get(String(m.id)) ?? [];
                         fichiers.current.delete(String(m.id));
@@ -484,6 +496,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
               </>
             ) : (
               <MessageClone
+                cible={typeof m.id === "number" ? cibleMessage(m.id) : undefined}
                 cartes={
                   m.cartes?.length || m.routines?.length ? (
                     <>

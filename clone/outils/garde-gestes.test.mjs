@@ -1,10 +1,10 @@
 // La garde des gestes (outils/garde-gestes.mjs) : la comparaison de la table des gestes aux listes d'outils, sur des listes
-// écrites ici ; aucun appel au réseau. Et la garde tenue à jour de commun/gestes.ts : les clés d'une correspondance et les
-// cellules, lues dans son texte.
+// écrites ici ; aucun appel au réseau. Et la garde tenue à jour de commun/gestes.ts, les clés d'une correspondance lues dans
+// son texte, et des fichiers des applications (atelier/gabarits/catalogue/_applications), leurs cellules.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { CLES_CONNUES, comparer, deprecie, extraireCellules, rendre } from "./garde-gestes.mjs";
+import { CLES_CONNUES, comparer, deprecie, extraireCellules, lireApplications, nomsDesFormes, rendre, URL_API } from "./garde-gestes.mjs";
 
 const V = "20261211_00";
 /** Un outil tel que la liste le rend. */
@@ -61,6 +61,7 @@ test("un champ inconnu de l'outil, par le premier nom de chaque chemin, quelle q
     version: V,
     champs: { a: "Ligne.0.Montant", b: "connu" },
     constantes: { "absent.sous": "v" },
+    dates: { "date_absente": "hier" },
     prefixes: { connu: "p/" },
     identite: { auteur: "linkedin_personne" },
     libres: ["Ligne.0.Note"],
@@ -73,8 +74,22 @@ test("un champ inconnu de l'outil, par le premier nom de chaque chemin, quelle q
     "champ inconnu de l'outil : Ligne (champs, libres)",
     "champ inconnu de l'outil : equipe (uuids)",
     "champ inconnu de l'outil : absent (constantes)",
+    "champ inconnu de l'outil : date_absente (dates)",
     "champ inconnu de l'outil : auteur (identite)",
   ]);
+});
+
+test("un schéma d'entrée dont une clé nomme le fournisseur, à tout niveau : bloquant ; le même nom dans une valeur ne compte pas", () => {
+  // Le nom pris dans l'adresse de l'API, sans être écrit ici.
+  const nom = new URL(URL_API).hostname.split(".").at(-2);
+  const c = { outil: "APP_X", version: V, champs: { a: "x" } };
+  const nommee = outil("APP_X", ["x"], [], { input_parameters: { type: "object", properties: { x: { type: "string" }, options: { type: "object", properties: { [`${nom}_message`]: { type: "string" } } } } } });
+  const res = comparer(table({ g: geste({ app: c }) }), { app: [nommee] });
+  assert.deepEqual(seul(res).problemes, ["schéma d'entrée avec une clé qui nomme le fournisseur : l'instance n'offre pas l'outil"]);
+  assert.equal(res.bloquants, 1);
+  assert.doesNotMatch(rendre(res), new RegExp(nom, "i"));
+  const saine = outil("APP_X", ["x"], [], { input_parameters: { type: "object", properties: { x: { type: "string", description: `Sent by ${nom}.` } } } });
+  assert.deepEqual(seul(comparer(table({ g: geste({ app: c }) }), { app: [saine] })).problemes, []);
 });
 
 test("un champ requis par l'outil que rien ne pose ; posé par un champ facultatif du geste : une information", () => {
@@ -84,7 +99,7 @@ test("un champ requis par l'outil que rien ne pose ; posé par un champ facultat
   assert.deepEqual(r.infos, ["champ requis par l'outil, posé seulement si le geste reçoit b : y"]);
 });
 
-test("une identité, une constante ou les cellules posent un requis ; les cellules suivent commun/gestes.ts", () => {
+test("une identité, une constante ou les cellules posent un requis ; les cellules suivent le fichier de l'application", () => {
   const linkedin = { outil: "LI_POST", version: V, champs: { a: "commentary" }, identite: { author: "linkedin_personne" } };
   const r1 = seul(comparer(table({ g: geste({ linkedin }, ["a"]) }), { linkedin: [outil("LI_POST", ["commentary", "author"], ["commentary", "author"])] }));
   assert.deepEqual([r1.problemes, r1.infos], [[], []]);
@@ -93,9 +108,13 @@ test("une identité, une constante ou les cellules posent un requis ; les cellul
   const r2 = seul(comparer(table({ g: geste({ airtable }, ["a"]) }), liste, { airtable: { outil: "AT_CREATE", chemin: "records.0.fields" } }));
   assert.deepEqual(r2.problemes, []);
   const r3 = seul(comparer(table({ g: geste({ airtable }, ["a"]) }), liste, {}));
-  assert.deepEqual(r3.problemes, ["cellules sans chemin trouvé dans commun/gestes.ts (CELLULES)", "champ requis par l'outil, jamais posé : records"]);
+  assert.deepEqual(r3.problemes, ["cellules sans chemin trouvé dans le fichier de l'application (_applications, « cellules »)", "champ requis par l'outil, jamais posé : records"]);
   const r4 = seul(comparer(table({ g: geste({ airtable }, ["a"]) }), liste, { airtable: { outil: "AT_AUTRE", chemin: "records.0.fields" } }));
-  assert.deepEqual(r4.problemes, ["cellules écrites pour AT_AUTRE, pas pour cet outil"]);
+  // Écrites pour un autre outil, les cellules ne posent rien sur celui-ci (W15) : son requis manque aussi.
+  assert.deepEqual(r4.problemes, ["cellules écrites pour AT_AUTRE, pas pour cet outil", "champ requis par l'outil, jamais posé : records"]);
+  // W15 : la modification d'une ligne pose ses cellules sur son propre outil, à son chemin.
+  const r5 = seul(comparer(table({ g: geste({ airtable }, ["a"]) }), liste, { airtable: { outil: "AT_AUTRE", chemin: "x", autres: { AT_CREATE: "records.0.fields" } } }));
+  assert.deepEqual(r5.problemes, []);
 });
 
 test("des versions mêlées dans une liste vivante : bloquant ; un déprécié d'une autre version n'y compte pas", () => {
@@ -149,22 +168,32 @@ test("une clé de correspondance que la garde ne lit pas est bloquante", () => {
   assert.deepEqual(r.problemes, ["clé de correspondance que la garde ne lit pas : nouvelle"]);
 });
 
-test("la garde suit commun/gestes.ts : les mêmes clés de correspondance, les mêmes cellules", () => {
+test("la garde suit commun/gestes.ts et les fichiers des applications : les mêmes clés de correspondance, les mêmes cellules", () => {
+  // Les clés fixes d'une correspondance sont écrites dans commun/identifiants.ts, que lireGeste (commun/gestes.ts) reprend avec
+  // les noms des formes ; ces noms, dans les fichiers des applications (S2b, « identifiants »).
   const ts = readFileSync(new URL("../commun/gestes.ts", import.meta.url), "utf8");
-  const formes = ts.slice(ts.indexOf("export const FORMES_FERMEES = Object.freeze({"), ts.indexOf("} as const);", ts.indexOf("export const FORMES_FERMEES")));
-  const nomsFormes = [...formes.matchAll(/\n {2}([a-z_]+):/g)].map((m) => m[1]);
-  assert.ok(nomsFormes.length >= 14);
-  const ligne = ts.match(/clesExactes\(c, \["outil", "champs"\], \[([^\]]+)\]\)/);
-  assert.ok(ligne);
-  const facultatives = ligne[1].split(",").map((s) => s.trim());
-  const cles = ["outil", "champs", ...facultatives.flatMap((s) => (s === "...NOMS_FORMES" ? nomsFormes : [JSON.parse(s)]))];
+  assert.ok(ts.includes("clesExactes(c, CLES_REQUISES, [...CLES_FACULTATIVES, ...NOMS_FORMES])"));
+  const ids = readFileSync(new URL("../commun/identifiants.ts", import.meta.url), "utf8");
+  const liste = (nom) => {
+    const m = ids.match(new RegExp(`export const ${nom} = Object\\.freeze\\(\\[([^\\]]+)\\]\\);`));
+    assert.ok(m, nom);
+    return m[1].split(",").map((s) => JSON.parse(s.trim()));
+  };
+  const nomsFormes = nomsDesFormes(lireApplications());
+  assert.ok(nomsFormes.length >= 12);
+  const cles = [...liste("CLES_REQUISES"), ...liste("CLES_FACULTATIVES"), ...nomsFormes];
   assert.deepEqual([...cles].sort(), [...CLES_CONNUES].sort());
-  assert.deepEqual(extraireCellules(ts), { airtable: { outil: "AIRTABLE_CREATE_RECORDS", chemin: "records.0.fields" } });
+  assert.deepEqual(nomsDesFormes({ a: { identifiants: { x: {}, y: {} } }, b: {}, c: { identifiants: { y: {}, z: {} } } }), ["x", "y", "z"]);
+  assert.deepEqual(extraireCellules(lireApplications()), {
+    airtable: { outil: "AIRTABLE_CREATE_RECORDS", chemin: "records.0.fields", autres: { AIRTABLE_LIST_RECORDS: "filterByFormula", AIRTABLE_UPDATE_RECORD: "fields" } },
+    coda: { outil: "update_row_by_id", chemin: "cells" },
+  });
+  assert.deepEqual(extraireCellules({ a: { application: "a" }, b: { cellules: { outil: "B_X", chemin: "rows.0" } } }), { b: { outil: "B_X", chemin: "rows.0" } });
 });
 
 test("la table livrée : toutes ses correspondances lues sans clé inconnue, et ses cellules trouvées", () => {
   const t = JSON.parse(readFileSync(new URL("../../atelier/gabarits/catalogue/_gestes.json", import.meta.url), "utf8"));
-  const cellules = extraireCellules(readFileSync(new URL("../commun/gestes.ts", import.meta.url), "utf8"));
+  const cellules = extraireCellules(lireApplications());
   const res = comparer(t, {}, cellules);
   assert.ok(res.correspondances.length > 0);
   for (const r of res.correspondances) assert.deepEqual(r.problemes, ["outil absent de la liste"], `${r.geste} · ${r.application}`);

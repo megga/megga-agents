@@ -4,7 +4,7 @@
 #  - META_VERIFY_TOKEN : tiré au hasard, posé, et copié dans le presse-papiers
 #    pour le coller dans l'app Meta (Webhooks, « Jeton de vérification ») ;
 #  - ADMIN_TOKEN : tiré au hasard, posé, et rangé dans le trousseau macOS
-#    (service megga-agents-admin), où scripts/secrets_client.sh le reprend.
+#    (service megga-agents-admin), où les outils d'administration le reprennent.
 set -euo pipefail
 cd "$(dirname "$0")/../porte"
 

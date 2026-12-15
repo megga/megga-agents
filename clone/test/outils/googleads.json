@@ -1,0 +1,28 @@
+{
+  "application": "googleads",
+  "version": "20261125_00",
+  "outils": [
+    {
+      "slug": "GOOGLEADS_SEARCH_GAQL",
+      "name": "Search GAQL",
+      "description": "Run a search.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "tags": [
+        "readOnlyHint"
+      ]
+    }
+  ]
+}

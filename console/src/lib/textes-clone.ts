@@ -247,6 +247,9 @@ export const TC = {
   nonEnvoye: "Non envoyé",
   sessionExpiree: "Session expirée",
   seReconnecter: "Se reconnecter",
+  // « À bientôt », après la déconnexion (toile, Pièces : Deconnexion)
+  aBientotTitre: "À bientôt",
+  aBientot: (prenom: string) => `À bientôt, ${prenom}`,
   // Les Réglages en bento (toile, Reglages ; lot 5 de l'audit) : une seule place pour chaque réglage
   sectionsReglages: {
     general: "Général",
@@ -390,6 +393,75 @@ export const TC = {
   // La file « À valider » et le journal (lot C4.1)
   aValider: "À valider",
   journal: "Journal",
+  // La planche Marketplace (textes de la toile, au signe près).
+  marketplace: {
+    titre: "Marketplace",
+    compte: (n: number) => `${n} spécialistes`,
+    chercher: "Chercher un métier",
+    domaines: "Domaines",
+    tous: "Tous",
+    pourVous: "Pour vous",
+    tousSpecialistes: "Tous les spécialistes",
+    vide: "Aucun métier trouvé",
+    ajouter: "Ajouter",
+    ouvrir: "Ouvrir",
+    annuler: "Annuler",
+    fait: "Ce qu’il fait pour vous",
+    methode: "Sa méthode",
+    quand: "Quand l’appeler",
+    fermer: "Fermer",
+    // La planche écrit une espace simple avant les deux-points ; la console met l'insécable (textes.test.ts).
+    voir: (nom: string) => `Voir la fiche\u00A0: ${nom}`,
+  },
+  // La planche Recherche (textes de la toile, au signe près).
+  recherche: {
+    chercher: "Chercher",
+    champ: "Chercher dans le logiciel",
+    effacer: "Effacer",
+    annuler: "Annuler",
+    resultats: "Résultats",
+    recentes: "Recherches récentes",
+    voirLes: (n: number) => `Voir les ${n}`,
+    voirPlus: "Voir plus",
+    aucun: "Aucun résultat",
+    retirer: (r: string) => `Retirer « ${r} »`,
+    // Une routine trouvée (la planche Recherche) : « Prévu », puis quand. La planche les sépare par un point médian, que la
+    // console n'écrit pas : une virgule, comme pour Utilisation.
+    prevu: (quand: string) => `Prévu, ${quand.charAt(0).toLowerCase()}${quand.slice(1)}`,
+    // Une ligne du portrait trouvée (la planche Recherche) : la section des Réglages, puis son groupe (« Portrait, Vos proches ») ;
+    // une virgule pour le point médian de la planche, comme « Prévu ».
+    dans: (section: string, groupe: string) => `${section}, ${groupe}`,
+    // Messages et Documents (la planche Recherche, au signe près) ; le point médian de la planche devient une virgule.
+    messages: "Messages",
+    documents: "Documents",
+    vous: "Vous",
+    // Les lignes des Réglages qu'on cherche (la planche Recherche, `IX.reglages`), au signe près, seulement celles qui ont une
+    // place dans les Réglages de la console : [titre, mots qui la trouvent aussi].
+    reglages: {
+      theme: ["Thème", "clair sombre mode apparence couleurs"],
+      bulles: ["Vos bulles", "couleur messages apparence"],
+      orthographe: ["Vérifier l’orthographe pendant la saisie", "correcteur fautes"],
+      deconnexion: ["Se déconnecter", "déconnexion quitter sortir"],
+      portrait: ["Portrait", "ce qu’il sait souvenirs mémoire"],
+      autonomie: ["Autonomie", "accord seul demander permission"],
+      applications: ["Applications", "connecter intégrations outils comptes"],
+      donnees: ["Toutes vos données", "exporter télécharger copie"],
+      supprimer: ["Supprimer le compte", "fermer effacer mon compte"],
+      coordonnees: ["Nom et coordonnées", "nom e-mail mail téléphone"],
+      cles: ["Clés d’accès", "passkey empreinte face id"],
+      motDePasse: ["Mot de passe", "changer mot de passe"],
+      doubleAuthentification: ["Double authentification", "deux facteurs application d’authentification code"],
+      appareils: ["Appareils connectés", "ordinateur téléphone session"],
+      activite: ["Activité récente", "connexions alerte sécurité"],
+      utilisation: ["Utilisation", "consommation crédits jours agents applications"],
+      forfait: ["Forfait et crédits", "offre abonnement prix crédits"],
+      abonnement: ["Abonnement", "carte paiement essai résilier stripe"],
+      factures: ["Factures", "reçus paiements carte"],
+      acheter: ["Acheter des crédits", "crédits épuisés recharge achat"],
+      usage: ["Continuer à l’usage", "crédits épuisés dépassement"],
+      plafond: ["Plafond du mois", "limite dépenses"],
+    } satisfies Record<string, readonly [string, string]>,
+  },
   // La toile, À valider : le titre de l'écran vide, sans point.
   rienAValider: "Rien à valider",
   // Les dernières heures d'une carte (la toile, lot 2, choix de Julien du 29.11.2026).
@@ -398,6 +470,8 @@ export const TC = {
   leTexte: "Le texte",
   // La toile, Journal : `.vide-j`, sous la tête du clone.
   journalVide: "Rien pour l’instant",
+  // La tâche en cours dans « Fait » (la toile) : « En cours » sur sa ligne, « Arrêter » quand elle est ouverte, « Arrêtée » après.
+  journalArretee: "Arrêtée",
   // La toile, Journal : les deux vues (`.vues`), et « Prévu », les routines du titulaire.
   journalVue: "Vue",
   fait: "Fait",
@@ -445,6 +519,12 @@ export const TC = {
     },
     terminee: "Terminée",
     enPause: "En pause",
+    // « Lancer maintenant » (la toile, .rt-act) : le bouton, puis « Lancée » éteint ; la ligne dit « En cours » et la dernière
+    // fois « Maintenant », jusqu'à ce que le clone note l'occurrence.
+    lancer: "Lancer maintenant",
+    lancee: "Lancée",
+    enCours: "En cours",
+    maintenant: "Maintenant",
   },
   actions: {
     repondre: (x: string) => `Répondre à ${x}`,
@@ -694,7 +774,7 @@ export const TC = {
   votreCode: (code: string) => `Votre code : ${code}`,
   copierLien: "Copier le lien",
   lienCopie: "Lien copié",
-  copierALaMain: "La copie n'a pas marché. Sélectionnez le lien pour le copier.",
+  copierALaMain: "La copie n’a pas marché. Sélectionnez le lien pour le copier.",
   partager: "Partager",
   partageTexte: "Créez votre clone MEGGA avec mon lien : des crédits offerts à votre premier abonnement.",
   parrainageInscrits: "Inscrits",
@@ -827,6 +907,8 @@ export const TC = {
     avecVosClients: "Avec vos clients",
     adresse: { tu: "Tu", vous: "Vous", selon: "Selon la personne" },
     unMessage: "Un message que vous avez envoyé",
+    /** L'exemple de la toile (O5-Ecriture, T5-Ecriture), écrit d'avance dans le champ : il ne part jamais tel quel. */
+    exempleEcriture: "Bonjour Julie,\nAvec plaisir\u00A0! Je vous envoie le devis d'ici demain. Fin juin, c'est jouable.\nBelle journée,\nCamille",
     reglesTitre: "Que ne doit-il jamais faire seul ?",
     regles: {
       envoyer_message: "Envoyer un message",
@@ -955,5 +1037,17 @@ export const TC = {
     aujourdhui: "Aujourd’hui",
     puisChaqueMois: "Puis chaque mois",
     puisChaqueAnnee: "Puis chaque année",
+    /** Le parrainage (la toile, Reglages, .pp-carte) : la carte cadeau, ce qu'il a rapporté, la fenêtre qui invite. */
+    parrainage: "Parrainage",
+    parrainageTitre: (offert: string, recu: string) => `Offrez ${offert} crédits, recevez-en ${recu}`,
+    parrainageQuand: "Dès que la personne invitée s’abonne",
+    inviter: "Inviter quelqu’un",
+    creditsOfferts: "Crédits offerts",
+    /**
+     * Sous « Crédits offerts » : la toile sépare les deux nombres d'un point médian, que la console n'écrit pas (une virgule).
+     * Les nombres arrivent écrits (milliers groupés), avec leur valeur pour l'accord.
+     */
+    parrainageNombres: (inscrits: string, nInscrits: number, abonnements: string, nAbonnements: number) =>
+      `${inscrits} ${nInscrits > 1 ? "inscriptions" : "inscription"}, ${abonnements} ${nAbonnements > 1 ? "abonnements" : "abonnement"}`,
   },
 } as const;

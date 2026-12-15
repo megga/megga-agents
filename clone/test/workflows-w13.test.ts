@@ -12,12 +12,14 @@ import { cleEtoile, COUPES_REPONSE, CoupeInvalide, coupeReponseDe, couperReponse
 import { CELLULES, type CellulesDef, cellulesDefValides, GESTES, GestesInvalides, lireGeste, lireGestes } from "../commun/gestes";
 import { contientSecret, contientSecretEnLigne } from "../commun/secrets";
 import { applicationsDe, definition } from "../commun/specialistes";
-import { copieDuClone, litUneApplication, PARTAGES, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
+import { copieDuClone, litUneApplication, PARTAGES, PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { cellulesJointes } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
+import { litUneTableCommeW13, verifierChacun, verifierOrdre } from "./invariants";
+import { commeLInstance } from "./coupe-comme-instance";
 
 type Json = Record<string, any>;
 
@@ -245,7 +247,7 @@ describe("la coupe des lignes d'une table (« records[].fields.* »)", () => {
 
 describe("la coupe par le relais", () => {
   const relais = (titulaire: string, d: Json): Promise<Json> =>
-    dans(titulaire, async (m) => (m as unknown as VraiMagasin).env.RELAIS.appelerComposio(d as never).then((r) => r as Json, (e: Error) => ({ erreur: e.message }) as Json));
+    dans(titulaire, async (m) => (m as unknown as VraiMagasin).env.RELAIS.appelerComposio((await commeLInstance(d)) as never).then((r) => r as Json, (e: Error) => ({ erreur: e.message }) as Json));
   const LISTE = (r: Json, x: Json = {}) => ({ outil: "AIRTABLE_LIST_RECORDS", utilisateur: r.utilisateur, compte: r.compte, arguments: LECTURE, version: VERSION, ...x });
 
   it("sans coupe, l'adresse signée d'une pièce jointe vide la réponse entière ; coupée, les valeurs simples passent", async () => {
@@ -327,8 +329,8 @@ describe("la table de W13 : relue au chargement", () => {
     expect(g.get("tableurs_bases__ajouter_ligne")!.applications.airtable).toMatchObject({ outil: "AIRTABLE_CREATE_RECORDS", version: VERSION });
     // Les constantes de la lecture sont celles du code, et tiennent dans le plafond de la coupe.
     expect(CELLULES.airtable.lecture).toEqual({ outil: "AIRTABLE_LIST_RECORDS", coupe: "airtable_lignes", constantes: { pageSize: 100, maxRecords: 100, cellFormat: "json" } });
-    expect(Object.isFrozen(CELLULES.airtable.lecture) && Object.isFrozen(CELLULES.airtable.lecture.constantes)).toBe(true);
-    expect(COUPES_REPONSE.airtable_lignes.plafond).toBeGreaterThanOrEqual(CELLULES.airtable.lecture.constantes.maxRecords);
+    expect(Object.isFrozen(CELLULES.airtable.lecture) && Object.isFrozen(CELLULES.airtable.lecture!.constantes)).toBe(true);
+    expect(COUPES_REPONSE.airtable_lignes.plafond).toBeGreaterThanOrEqual(CELLULES.airtable.lecture!.constantes.maxRecords as number);
     // Ni curseur, ni filtre, ni colonnes choisies, ni vue, ni tri, ni format en texte : rien que le modèle remplirait.
     const texte = JSON.stringify(g.get("tableurs_bases__lire_table"));
     for (const x of ["offset", "filterByFormula", "\"fields\"", "view", "sort", "timeZone", "userLocale", "recordMetadata", "returnFieldsByFieldId"]) expect(texte, x).not.toContain(x);
@@ -514,11 +516,12 @@ describe("le rapport d'une table", () => {
 
 describe("le workflow de W13 : relu au chargement", () => {
   it("en dernier, recopié sous ses spécialistes, une seule lecture en premier, pour le titulaire seul", () => {
-    expect((PARTAGES as Json[]).at(-1)!.nom).toBe(NOM);
+    // S3 : juste après l'ajout d'une ligne (W12) ; d'autres peuvent suivre.
+    expect(() => verifierOrdre((PARTAGES_PAR_FAMILLE.tableurs_bases as Json[]).map((y) => y.nom), ["ajouter-ligne", NOM], { suivis: true })).not.toThrow();
     const x = partage(NOM);
     expect(x.specialistes).toEqual(LECTEURS);
     expect(x.workflow.metadata).toEqual({ version: 1, source: "MEGGA", parLeTitulaire: true });
-    expect(Object.keys(x.workflow.inputSchema.properties)).toEqual(["base", "table", "sujet"]);
+    expect(Object.keys(x.workflow.inputSchema.properties)).toEqual(["base", "table", "sujet", "application"]);
     expect(x.workflow.inputSchema.required).toEqual(["base", "table", "sujet"]);
     for (const s of LECTEURS) expect(applicationsDe(definition(), s), s).toContain("airtable");
     for (const [i, s] of LECTEURS.entries()) {
@@ -530,8 +533,10 @@ describe("le workflow de W13 : relu au chargement", () => {
       expect(reserveAuTitulaire(g), g.id).toBe(true);
       expect(toutesLesEtapes(g).some((e) => e.type === "agent" && e.arret), g.id).toBe(false);
     }
-    // Aucun autre workflow livré ne lit une table.
-    expect((PARTAGES as Json[]).filter((y) => JSON.stringify(y.workflow.graph).includes("geste_tableurs_bases__lire_table")).map((y) => y.nom)).toEqual([NOM]);
+    // Un autre workflow livré peut lire une table (les échéances d'une table, W14) : S3, chacun est au titulaire seul et la lit
+    // en premier (test/invariants.ts, litUneTableCommeW13).
+    expect((PARTAGES as Json[]).filter((y) => JSON.stringify(y.workflow.graph).includes("geste_tableurs_bases__lire_table")).map((y) => y.nom)[0]).toBe(NOM);
+    expect(() => verifierChacun(WORKFLOWS.values(), "lecture d'une table comme W13", litUneTableCommeW13)).not.toThrow();
     // La consigne, en anglais, dit ce que la synthèse ne voit pas, sans nom de fichier ni domaine.
     const w = JSON.stringify(x.workflow.graph);
     expect(w).toContain("no attachments, people, linked records or lists");

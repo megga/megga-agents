@@ -41,7 +41,9 @@ jobs:
       # Le service de fiche PDF (fiche/), que les essais du lot 7.3 appellent.
       - run: cd fiche && npm ci && npm test
       # Litestream, vérifié par son empreinte publiée (la même que socle/Dockerfile) : l'aller et retour réel de la recopie
-      # à travers la réserve (tests/test_amorce.py ; plan de la base chez Cloudflare, ADR-006).
+      # à travers la réserve (tests/test_amorce.py ; plan de la base chez Cloudflare, ADR-006), et l'atelier de bout en
+      # bout, né sur l'option B (tests/test_atelier_base.py::test_l_atelier_de_bout_en_bout) : sans ce binaire, l'un et
+      # l'autre sont sautés.
       - name: Litestream 0.5.18
         run: |
           curl -sSfL -o "$RUNNER_TEMP/litestream.tar.gz" https://github.com/benbjohnson/litestream/releases/download/v0.5.18/litestream-0.5.18-linux-x86_64.tar.gz
@@ -61,6 +63,23 @@ jobs:
       - env:
           RESULTAT: ${{ needs.noyau-tranche.result }}
         run: test "$RESULTAT" = success
+
+  # Les spécialistes que le clone embarque suivent le catalogue (_familles.yaml). Le même contrôle que
+  # test_l_export_partage_est_a_jour, sans Postgres ni la suite : son nom dit tout de suite quoi régénérer.
+  specialistes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - run: uv venv --python 3.12 && uv pip install -e .
+      - name: clone/commun/specialistes.json est à jour
+        run: |
+          .venv/bin/python -m noyau.specialistes > "$RUNNER_TEMP/specialistes.json"
+          cmp "$RUNNER_TEMP/specialistes.json" clone/commun/specialistes.json \
+            || { echo "::error::clone/commun/specialistes.json ne suit plus le catalogue. Le régénérer : python -m noyau.specialistes > clone/commun/specialistes.json"; exit 1; }
 
   porte:
     runs-on: ubuntu-latest
@@ -89,16 +108,14 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
-      # Les failles connues des dépendances qui partent en ligne (lot C1.7) : une faille haute ou critique arrête tout.
-      # Les outils aussi (wrangler déploie) : une faille haute connue arrête tout.
-      - run: npm audit --audit-level=high
+      # Les failles connues des dépendances (lot C1.7) : securite.yml, pour chaque paquet du dépôt.
       - run: npm run typecheck
       - run: npm test
       - run: npx wrangler deploy --dry-run --outdir /tmp/clone
       - run: npx wrangler deploy --dry-run -c passerelle/wrangler.jsonc --outdir /tmp/clone-passerelle
       - run: npx wrangler deploy --dry-run -c relais/wrangler.jsonc --outdir /tmp/clone-relais
-      - run: npx wrangler deploy --dry-run -c applications/a.jsonc --outdir /tmp/clone-applications-a
-      - run: npx wrangler deploy --dry-run -c applications/b.jsonc --outdir /tmp/clone-applications-b
+      # Un Worker d'applications à clé par famille : applications/<famille>.jsonc (test/familles-applications.test.ts).
+      - run: for c in applications/*.jsonc; do npx wrangler deploy --dry-run -c "$c" --outdir "/tmp/clone-applications-$(basename "$c" .jsonc)"; done
 
   image:
     runs-on: ubuntu-latest

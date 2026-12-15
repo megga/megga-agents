@@ -33,10 +33,36 @@ jobs:
       - run: npm ci
       - run: npm test
 
+  # Les spécialistes que le clone embarque suivent le catalogue (_familles.yaml) : un export oublié partirait en ligne.
+  specialistes:
+    if: ${{ github.event.inputs.confirmation == 'Fusionne et déploie' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - run: uv venv --python 3.12 && uv pip install -e .
+      - name: clone/commun/specialistes.json est à jour
+        run: |
+          .venv/bin/python -m noyau.specialistes > "$RUNNER_TEMP/specialistes.json"
+          cmp "$RUNNER_TEMP/specialistes.json" clone/commun/specialistes.json \
+            || { echo "::error::clone/commun/specialistes.json ne suit plus le catalogue. Le régénérer : python -m noyau.specialistes > clone/commun/specialistes.json"; exit 1; }
+
+  # Les gestes face aux outils vivants du fournisseur de connexions (garde-gestes.yml). Sa clé est dans l'environnement
+  # « garde » : elle lui est passée par son nom, et elle seule (sans quoi elle arrive vide). Aucun autre secret de ce
+  # workflow ne lui est passé.
+  garde-gestes:
+    if: ${{ github.event.inputs.confirmation == 'Fusionne et déploie' && github.ref == 'refs/heads/main' }}
+    uses: ./.github/workflows/garde-gestes.yml
+    secrets:
+      CLE_ESSAI_CONNEXIONS: ${{ secrets.CLE_ESSAI_CONNEXIONS }}
+
   # Le déploiement, sur une autre machine : les dépendances installées sans exécuter aucun de leurs scripts, pour
   # qu'aucune ne puisse laisser derrière elle de quoi capter le jeton des étapes de wrangler.
   deployer:
-    needs: essais
+    needs: [essais, specialistes, garde-gestes]
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -60,10 +86,12 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # Un Worker par famille : applications/<famille>.jsonc, un fichier par famille de FAMILLES (test/familles-applications.test.ts).
       - name: Les Workers d'applications à clé
         run: |
-          npx wrangler deploy -c applications/a.jsonc --tag "${GITHUB_SHA::12}"
-          npx wrangler deploy -c applications/b.jsonc --tag "${GITHUB_SHA::12}"
+          for c in applications/*.jsonc; do
+            npx wrangler deploy -c "$c" --tag "${GITHUB_SHA::12}"
+          done
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

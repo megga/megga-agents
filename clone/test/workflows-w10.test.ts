@@ -12,12 +12,14 @@ import { COUPES_REPONSE, CoupeInvalide, coupeReponseDe, couperReponse, lireCoupe
 import { clesRefuseesValides, GESTES, GestesInvalides, lienAttendu, lienExigeDe, LIENS_EXIGES, liensExigesValides, lireGestes, nomTiers } from "../commun/gestes";
 import { contientSecret, contientSecretEnLigne } from "../commun/secrets";
 import { applicationsDe, definition } from "../commun/specialistes";
-import { copieDuClone, PARTAGES, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
+import { copieDuClone, PARTAGES, PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { appeler } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
+import { commeLInstance } from "./coupe-comme-instance";
+import { outilsDe as outilsDuGraphe, verifierCoupes, verifierOrdre } from "./invariants";
 
 type Json = Record<string, any>;
 
@@ -105,6 +107,8 @@ const copie = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
 const outilsDe = (id: string) => toutesLesEtapes(WORKFLOWS.get(id)!).flatMap((e) => (e.type === "tool" ? [e.toolId as string] : []));
 const W10 = ["resume-pr", "resume-page", "rediger-document"];
 const VERSION = "20261208_00";
+/** Notion relevé de nouveau le 11.12.2026 (W15) : ses gestes à cette version. */
+const VERSION_NOTION = "20261211_00";
 /** Une empreinte de commit de 40 signes, comme la demande de fusion en rend. */
 const SHA = "6dcb09b5b57875f334f61aebed695e2e4193db5e";
 const UUID_PAGE = "9f8e7d6c-5b4a-4321-8fed-cba987654321";
@@ -151,8 +155,10 @@ beforeEach(async () => {
 
 describe("la coupe fermée des réponses (COUPES_REPONSE)", () => {
   it("deux coupes écrites dans le code, chacune pour un seul outil relevé ; aucune clé du prototype", () => {
-    // W13 ajoute la sienne, en dernier (test/workflows-w13.test.ts).
-    expect(Object.keys(COUPES_REPONSE)).toEqual(["github_pr", "notion_blocs", "airtable_lignes"]);
+    // W13 ajoute la sienne (test/workflows-w13.test.ts), les applications à clé les leurs (lot N1, `cle` :
+    // test/workflows-n1.test.ts). S3 : les deux de W10 dans cet ordre, et chaque coupe sert à une lecture de son outil.
+    expect(() => verifierOrdre(Object.keys(COUPES_REPONSE), ["github_pr", "notion_blocs"])).not.toThrow();
+    expect(() => verifierCoupes(GESTES, COUPES_REPONSE)).not.toThrow();
     expect(Object.isFrozen(COUPES_REPONSE) && Object.isFrozen(COUPES_REPONSE.github_pr) && Object.isFrozen(COUPES_REPONSE.github_pr.chemins)).toBe(true);
     expect(COUPES_REPONSE.github_pr).toMatchObject({ application: "github", outil: "GITHUB_GET_A_PULL_REQUEST", exiges: ["html_url"] });
     expect(COUPES_REPONSE.notion_blocs).toMatchObject({ application: "notion", outil: "NOTION_FETCH_BLOCK_CONTENTS", plafond: 100, exiges: ["results", "has_more"] });
@@ -286,7 +292,7 @@ describe("la coupe fermée des réponses (COUPES_REPONSE)", () => {
 describe("la coupe par le relais", () => {
   const PR = (r: Json, x: Json = {}) => ({ outil: "GITHUB_GET_A_PULL_REQUEST", utilisateur: r.utilisateur, compte: r.compte, arguments: { owner: "megga", repo: "site.web", pull_number: 42 }, version: VERSION, ...x });
   const relais = (titulaire: string, d: Json): Promise<Json> =>
-    dans(titulaire, async (m) => (m as unknown as VraiMagasin).env.RELAIS.appelerComposio(d as never).then((r) => r as Json, (e: Error) => ({ erreur: e.message }) as Json));
+    dans(titulaire, async (m) => (m as unknown as VraiMagasin).env.RELAIS.appelerComposio((await commeLInstance(d)) as never).then((r) => r as Json, (e: Error) => ({ erreur: e.message }) as Json));
 
   it("sans coupe, l'appel ne change pas : la demande de fusion entière, vidée pour ses empreintes ; coupée, elle passe la recherche des secrets et la borne", async () => {
     const { titulaire, comptes } = await titulaireAvec("w10-relais@exemple.fr", "github");
@@ -310,7 +316,7 @@ describe("la coupe par le relais", () => {
 
   it("un mot de passe que les textes lus font voir : en morceaux d'une page, en deux blocs, en Markdown d'une description ; la réponse coupée est vidée", async () => {
     const { titulaire, comptes } = await titulaireAvec("w10-relais-lu@exemple.fr", "github", "notion");
-    const d = { outil: "NOTION_FETCH_BLOCK_CONTENTS", utilisateur: comptes.notion.utilisateur, compte: comptes.notion.compte, arguments: { block_id: UUID_PAGE, page_size: 100 }, version: VERSION, coupeReponse: "notion_blocs" };
+    const d = { outil: "NOTION_FETCH_BLOCK_CONTENTS", utilisateur: comptes.notion.utilisateur, compte: comptes.notion.compte, arguments: { block_id: UUID_PAGE, page_size: 100 }, version: VERSION_NOTION, coupeReponse: "notion_blocs" };
     for (const pageBlocs of [
       [bloc("paragraph", { rich_text: [forme("Passwort", { bold: true }), riche(` : ${MOT_DE_PASSE}`)] })],
       [bloc("bulleted_list_item", { rich_text: [riche("Le "), forme("mot de passe", { code: true }), riche(` est ${MOT_DE_PASSE}`)] })],
@@ -341,7 +347,7 @@ describe("la coupe par le relais", () => {
 
   it("chaque texte lu cherché à part, comme une ligne : un dernier bloc « Mot de passe : tournesol » ou une carte vident la page ; des titres et des descriptions ordinaires passent", async () => {
     const { titulaire, comptes } = await titulaireAvec("w10-relais-textes@exemple.fr", "github", "notion");
-    const d = { outil: "NOTION_FETCH_BLOCK_CONTENTS", utilisateur: comptes.notion.utilisateur, compte: comptes.notion.compte, arguments: { block_id: UUID_PAGE, page_size: 100 }, version: VERSION, coupeReponse: "notion_blocs" };
+    const d = { outil: "NOTION_FETCH_BLOCK_CONTENTS", utilisateur: comptes.notion.utilisateur, compte: comptes.notion.compte, arguments: { block_id: UUID_PAGE, page_size: 100 }, version: VERSION_NOTION, coupeReponse: "notion_blocs" };
     const vide = { texte: "", erreur: false, secret: true, coupeReponse: "notion_blocs" };
     const acces = [bloc("heading_2", { rich_text: [riche("Accès")] }), bloc("paragraph", { rich_text: [riche("Mot de passe : tournesol")] })];
     for (const pageBlocs of [
@@ -375,7 +381,7 @@ describe("la coupe par le relais", () => {
 
   it("la page : sans coupe, l'adresse signée d'une image vide la réponse entière ; coupée, le texte passe", async () => {
     const { titulaire, comptes } = await titulaireAvec("w10-relais-page@exemple.fr", "notion");
-    const d = { outil: "NOTION_FETCH_BLOCK_CONTENTS", utilisateur: comptes.notion.utilisateur, compte: comptes.notion.compte, arguments: { block_id: UUID_PAGE, page_size: 100 }, version: VERSION };
+    const d = { outil: "NOTION_FETCH_BLOCK_CONTENTS", utilisateur: comptes.notion.utilisateur, compte: comptes.notion.compte, arguments: { block_id: UUID_PAGE, page_size: 100 }, version: VERSION_NOTION };
     expect(await relais(titulaire, d)).toEqual({ texte: "", erreur: false, secret: true });
     const r = await relais(titulaire, { ...d, coupeReponse: "notion_blocs" });
     expect(r).toMatchObject({ erreur: false, coupeReponse: "notion_blocs" });
@@ -476,15 +482,17 @@ describe("la table de W10 : relue au chargement", () => {
     });
     expect(g.get("documents_notes__lire_page")).toEqual({
       genre: "lire",
-      entree: { type: "object", properties: { page: { type: "string" } }, required: ["page"] },
-      applications: {
-        notion: { outil: "NOTION_FETCH_BLOCK_CONTENTS", version: VERSION, champs: { page: "block_id" }, uuids: ["block_id"], constantes: { page_size: 100 }, coupe: "notion_blocs" },
-      },
+      // Le lot A1 y ajoute « document », Confluence et Coda (test/workflows-a1-documents.test.ts).
+      entree: { type: "object", properties: { document: { type: "string" }, page: { type: "string" } }, required: ["page"] },
+      applications: expect.objectContaining({
+        notion: { outil: "NOTION_FETCH_BLOCK_CONTENTS", version: VERSION_NOTION, champs: { page: "block_id" }, uuids: ["block_id"], constantes: { page_size: 100 }, coupe: "notion_blocs" },
+      }),
     });
     // La taille de page posée par la table tient dans le plafond de la coupe.
     expect(COUPES_REPONSE.notion_blocs.plafond).toBeGreaterThanOrEqual(GESTES.get("documents_notes__lire_page")!.applications.notion.constantes!.page_size as number);
-    // Aucun autre geste ne nomme de coupe, sauf la lecture d'une table de W13 (test/workflows-w13.test.ts).
-    expect([...GESTES].flatMap(([n, x]) => Object.values(x.applications).filter((c) => c.coupe).map(() => n))).toEqual(["tableurs_bases__lire_table", "developpement__lire_pr", "documents_notes__lire_page"]);
+    // D'autres gestes nomment une coupe, la lecture d'une table de W13 (test/workflows-w13.test.ts) et les applications à clé
+    // (lot N1, test/workflows-n1.test.ts). S3 : chacune est celle de son application et de son outil, sur une lecture.
+    expect(() => verifierCoupes(GESTES, COUPES_REPONSE)).not.toThrow();
   });
 
   it("le chargeur refuse une coupe d'un autre outil, d'une autre application, inconnue, sur une écriture ou qui n'est pas un nom", () => {
@@ -695,7 +703,7 @@ describe("la coupe gardée par l'instance", () => {
     const e = await dans(titulaire, async (m) => {
       const v = m as unknown as VraiMagasin;
       // Le relais d'avant W10 : il ignore la coupe demandée.
-      const ancien = { ...v.env, RELAIS: new Proxy(v.env.RELAIS, { get: (t, k) => (k === "appelerComposio" ? (d: Json) => t.appelerComposio({ ...d, coupeReponse: undefined } as never) : Reflect.get(t, k)) }) };
+      const ancien = { ...v.env, RELAIS: new Proxy(v.env.RELAIS, { get: (t, k) => (k === "appelerComposio" ? (d: Json) => t.appelerComposio({ ...d, coupeReponse: undefined, empreinteCoupe: undefined } as never) : Reflect.get(t, k)) }) };
       const vm = new Proxy(v, { get: (t, k) => (k === "env" ? ancien : Reflect.get(t, k)) });
       return appeler(vm, nom, { owner: "megga", repo: "site.web", pull_number: 42 }, undefined, "github_pr").then(() => "", (x: Error) => x.message);
     });
@@ -709,7 +717,7 @@ describe("la coupe gardée par l'instance", () => {
     const entree = { proprietaire: "megga", depot: "site.web", numero: "42", sujet: "Résumé de la demande 42" };
     const r = (await dans(titulaire, async (m) => {
       const v = m as unknown as VraiMagasin;
-      const ancien = { ...v.env, RELAIS: new Proxy(v.env.RELAIS, { get: (t, k) => (k === "appelerComposio" ? (d: Json) => t.appelerComposio({ ...d, coupeReponse: undefined } as never) : Reflect.get(t, k)) }) };
+      const ancien = { ...v.env, RELAIS: new Proxy(v.env.RELAIS, { get: (t, k) => (k === "appelerComposio" ? (d: Json) => t.appelerComposio({ ...d, coupeReponse: undefined, empreinteCoupe: undefined } as never) : Reflect.get(t, k)) }) };
       const vm = new Proxy(v, { get: (t, k) => (k === "env" ? ancien : Reflect.get(t, k)) });
       const cles = Object.keys(entree);
       return workflows.lancer(vm, copie("resume-pr"), entree, { parLeTitulaire: true, tapes: cles, exacts: cles, paires: ["megga/site.web"] });
@@ -736,7 +744,7 @@ describe("le résumé d'une page", () => {
     expect(redaction).toContain('\\"checked\\":true');
     expect(redaction).toContain('\\"type\\":\\"child_page\\",\\"has_children\\":true');
     for (const x of ["X-Amz", "0b5e7c1a", "7d1e2f3a", "https://exemple.ch", "next_cursor", "Annexe : fournisseurs"]) expect(redaction, x).not.toContain(x);
-    expect(redaction).toContain("not what is inside a block that has blocks of its own (has_children is true)");
+    expect(redaction).toContain("you do not see what is inside a block that has blocks of its own (has_children is true)");
     await resultatAuTitulaire(jeton, titulaire, "w10-page@exemple.fr", r.id);
   });
 
@@ -859,12 +867,18 @@ describe("les workflows de W10 : relus au chargement", () => {
   ];
 
   it("chacun recopié sous ses spécialistes, dans l'ordre demandé ; les deux résumés lisent en premier une seule application, pour le titulaire seul", () => {
-    // Les trois de W10 se suivent, dans cet ordre ; ceux de W11 viennent après.
-    const noms = (PARTAGES as Json[]).map((x) => x.nom as string);
-    expect(noms.slice(noms.indexOf(W10[0]), noms.indexOf(W10[0]) + 3)).toEqual(W10);
+    // Les trois de W10, dans cet ordre, chacun dans le fichier de sa famille (S4) : le résumé d'une PR après les tickets du
+    // développement, puis les deux autres, qui se suivent, dans celui des documents.
+    const noms = (f: string) => (PARTAGES_PAR_FAMILLE[f] as Json[]).map((x) => x.nom as string);
+    expect(() => verifierOrdre(noms("developpement"), ["trier-ticket", "commenter-ticket", W10[0]])).not.toThrow();
+    const docs = noms("documents_notes");
+    expect(docs.slice(docs.indexOf(W10[1]), docs.indexOf(W10[1]) + 2)).toEqual(W10.slice(1));
     expect(partage("resume-pr").specialistes).toEqual(partage("trier-ticket").specialistes);
-    expect(partage("resume-page").specialistes).toEqual([...DOCUMENTS, ...RATTACHES]);
-    expect(partage("rediger-document").specialistes).toEqual([...DOCUMENTS, ...RATTACHES, "sales-proposal-strategist"]);
+    // S3 : ceux-là en tête et à la suite ; un rattachement plus tardif vient après eux.
+    expect(partage("resume-page").specialistes[0]).toBe(DOCUMENTS[0]);
+    expect(() => verifierOrdre(partage("resume-page").specialistes, [...DOCUMENTS, ...RATTACHES], { suivis: true })).not.toThrow();
+    expect(partage("rediger-document").specialistes[0]).toBe(DOCUMENTS[0]);
+    expect(() => verifierOrdre(partage("rediger-document").specialistes, [...DOCUMENTS, ...RATTACHES, "sales-proposal-strategist"], { suivis: true })).not.toThrow();
     // Chacun a l'outil de notes parmi ses applications.
     for (const s of partage("rediger-document").specialistes as string[]) expect(applicationsDe(definition(), s), s).toContain("notion");
     const outils: Record<string, string[]> = {
@@ -888,25 +902,29 @@ describe("les workflows de W10 : relus au chargement", () => {
       expect(toutesLesEtapes(WORKFLOWS.get(copie(nom))!).some((e) => e.type === "agent" && e.arret), nom).toBe(false);
     }
     // Les champs de l'entrée.
-    expect(Object.keys(partage("resume-pr").workflow.inputSchema.properties)).toEqual(["proprietaire", "depot", "numero", "sujet"]);
-    expect(Object.keys(partage("resume-page").workflow.inputSchema.properties)).toEqual(["page", "sujet"]);
-    expect(Object.keys(partage("rediger-document").workflow.inputSchema.properties)).toEqual(["sujet", "elements", "page", "titre"]);
+    expect(Object.keys(partage("resume-pr").workflow.inputSchema.properties)).toEqual(["proprietaire", "depot", "numero", "sujet", "application"]);
+    expect(Object.keys(partage("resume-page").workflow.inputSchema.properties)).toEqual(["document", "page", "sujet", "application"]);
+    expect(Object.keys(partage("rediger-document").workflow.inputSchema.properties)).toEqual(["sujet", "elements", "document", "page", "titre"]);
     // Les consignes disent ce que la rédaction ne voit pas ; seule celle de la page parle de la coupe de MEGGA : une demande de
     // fusion coupée par la borne échoue toujours avant (refuserCles).
     const pr = JSON.stringify(partage("resume-pr").workflow);
     expect(pr).toContain("Say that you see neither its code nor its files.");
     expect(pr).not.toContain("note from MEGGA");
     const pg = JSON.stringify(partage("resume-page").workflow);
-    expect(pg).toContain("no images or files, and not what is inside a block that has blocks of its own (has_children is true)");
-    expect(pg).toContain("If has_more is true, say that the rest of the page was not read.");
+    expect(pg).toContain("no images or files. The page comes in the shape its tool gives.");
+    expect(pg).toContain("you do not see what is inside a block that has blocks of its own (has_children is true)");
+    expect(pg).toContain("if has_more is true, say that the rest of the page was not read;");
     expect(pg).toContain("If a note from MEGGA after the data says it was cut, say that only part of the page was read.");
     for (const nom of W10) expect(JSON.stringify(partage(nom).workflow), nom).not.toContain("Ne pas envoyer");
   });
 
   it("la rédaction d'un document ne refait aucun workflow livré : seul le compte rendu crée aussi une page, après l'agenda", () => {
     const creent = (PARTAGES as Json[]).filter((x) => JSON.stringify(x.workflow.graph).includes("geste_documents_notes__creer_page")).map((x) => x.nom);
-    expect(creent).toEqual(["compte-rendu-document", "rediger-document"]);
+    expect(() => verifierOrdre(creent, ["compte-rendu-document", "rediger-document"])).not.toThrow();
     expect(outilsDe(copie("compte-rendu-document"))).toEqual(["clone_voir_agenda", "geste_documents_notes__creer_page"]);
+    // S3 : aucun autre workflow livré n'a la même suite d'outils que la rédaction d'un document.
+    const seule = JSON.stringify(outilsDe(copie("rediger-document")));
+    for (const g of WORKFLOWS.values()) if (copieDuClone(g) && !g.id.endsWith(".rediger-document")) expect(JSON.stringify(outilsDuGraphe(g)), g.id).not.toBe(seule);
   });
 
   it("les deux résumés : jamais offerts à un agent ni à une routine ; la rédaction d'un document offerte aux agents qui écrivent dans l'outil de notes", async () => {

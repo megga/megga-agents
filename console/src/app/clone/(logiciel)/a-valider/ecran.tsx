@@ -6,6 +6,7 @@ import { IconeClone } from "@/components/clone/icones";
 import { VisageClone } from "@/components/clone/mascotte";
 import { FenetrePreuve } from "@/components/compte/preuve";
 import type { Brouillon } from "@/lib/clone-accueil";
+import { eclater, useCible } from "@/lib/clone-cible";
 import {
   type Apercu,
   type Carte,
@@ -27,7 +28,7 @@ import {
 } from "@/lib/clone-validation";
 import { type Facteurs, PREUVE_MS } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
-import { Confirmer, ETEINT, lireJson, OCCUPE, PLEIN, poster, useRelecture } from "../gestes";
+import { Confirmer, ETEINT, lireJson, OCCUPE, OCCUPE_LIEN, PLEIN, poster, useRelecture } from "../gestes";
 import { CarteBrouillon, PreparerBrouillons } from "./brouillons";
 import { BTN, BTN2, TITRE_A_VALIDER } from "./styles";
 
@@ -208,7 +209,7 @@ export function EcranAValider({
         <button
           type="button"
           aria-disabled={mailEnRoute}
-          className={`text-[14px] font-medium text-c-texte hover:underline ${OCCUPE}`}
+          className={`text-[14px] font-medium text-c-texte hover:underline ${OCCUPE_LIEN}`}
           onClick={() => !mailEnRoute && setAnnuler(envoi.id)}
           data-testid="annuler-envoi"
         >
@@ -249,6 +250,46 @@ export function EcranAValider({
       {note}
     </p>
   );
+  // Une carte choisie dans la recherche (la planche Recherche, `versEcran('A-valider', { id })`) : elle devient la carte
+  // montrée, son détail ouvert, le focus sur sa ligne (sur le détail au téléphone, où il prend la place de la liste), et elle
+  // ressort. Venue sans clic sur sa ligne, même si elle était déjà montrée, elle attend un instant avant d'accepter un clic
+  // (departLe). Rien ne change pendant un geste en route. Une carte absente de la liste (arrivée depuis le chargement) la fait
+  // relire une fois ; elle est montrée si elle y est dans les dix secondes.
+  const arretEclat = useRef<(() => void) | null>(null);
+  useEffect(() => () => arretEclat.current?.(), []);
+  const pendante = useRef<{ id: number; t: number } | null>(null);
+  const ligneDe = (id: number) => [...(racine.current?.querySelectorAll<HTMLElement>("[data-ligne]") ?? [])].find((el) => el.dataset.testid === `ligne-${id}`);
+  const montrer = (id: number) => {
+    if (courant !== null && courant.id !== id && enRoute.has(courant.id)) return;
+    departLe.current = Date.now();
+    parClic.current = false;
+    setChoisi(id);
+    setOuvert(true);
+    const visible = () => {
+      const l = ligneDe(id);
+      if (!l) return null;
+      return l.getClientRects().length ? l : racine.current?.querySelector<HTMLElement>("[data-carte]");
+    };
+    arretEclat.current?.();
+    arretEclat.current = eclater(visible, 160, (el) => el.focus({ preventScroll: true }));
+  };
+  useCible("a-valider", (v) => {
+    // La dernière demande l'emporte : une carte encore attendue ne viendra plus prendre sa place.
+    pendante.current = null;
+    const id = Number(v);
+    if (!Number.isSafeInteger(id)) return;
+    if (liste.some((c) => c.id === id)) return montrer(id);
+    pendante.current = { id, t: Date.now() };
+    void relire();
+  });
+  useEffect(() => {
+    const p = pendante.current;
+    if (!p || !liste.some((c) => c.id === p.id)) return;
+    pendante.current = null;
+    if (Date.now() - p.t < 10_000) montrer(p.id);
+    // montrer lit l'état du rendu : seule l'arrivée de la liste compte ici.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liste]);
   // Rien à valider (la toile, .vide) : la tête du clone et le titre, au milieu ; les brouillons à la suite, en pleine
   // largeur, s'il y en a.
   if (!liste.length)
@@ -649,7 +690,7 @@ function DetailAValider({
         type="button"
         aria-disabled={attend || undefined}
         onClick={() => !attend && fermer()}
-        className={`${OCCUPE} -ml-1.5 mb-2 hidden h-10 items-center gap-1.5 self-start rounded-[20px] border-0 bg-transparent px-2 text-[15px] font-medium text-c-texte @max-[700px]:flex`}
+        className={`${OCCUPE_LIEN} -ml-1.5 mb-2 hidden h-10 items-center gap-1.5 self-start rounded-[20px] border-0 bg-transparent px-2 text-[15px] font-medium text-c-texte @max-[700px]:flex`}
       >
         <IconeClone nom="chevronGauche" className="size-[18px]" />
         {TC.aValider}

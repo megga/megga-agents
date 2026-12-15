@@ -26,7 +26,7 @@ import { CHOIX, type Scene } from "./scenes";
 
 // Les questions de l'onboarding, écran par écran (toile « Logiciel du clone », page Onboarding : O1-Clone, O1b-Photo,
 // O2-Travail, O3-Corvees, O5-Ecriture, O6-Regles ; la question 4, les outils, est dans outils.tsx). Chaque écran reçoit sa réponse et dit ce qui change ; le parcours (parcours.tsx) garde les réponses
-// et passe d'un écran à l'autre. Rien n'est prérempli (Julien, 30.11.2026), sauf la mascotte cochée d'avance à l'écran 1.
+// et passe d'un écran à l'autre. Les valeurs de départ sont dans `vides` (clone-premiers-pas.ts).
 
 const P = TC.premiersPas;
 
@@ -34,7 +34,7 @@ const P = TC.premiersPas;
 const ETEINT = "h-9 rounded-full bg-champ px-3 text-[14px] font-medium text-faint cursor-default";
 /** Une puce de la toile : grise, blanche une fois choisie. */
 const PUCE =
-  "h-9 flex-none rounded-full bg-champ px-3.5 text-[14px] font-medium whitespace-nowrap text-ink outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink aria-pressed:bg-ink aria-pressed:text-bg";
+  "h-9 flex-none rounded-full bg-champ px-3.5 text-[14px] font-medium whitespace-nowrap text-ink outline-none hover:bg-hover focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink aria-pressed:bg-ink aria-pressed:text-bg";
 /** Une liste qui défile dans sa hauteur, avec la barre fine de la toile. */
 const DEFILE = "overflow-y-auto [scrollbar-color:#37393E_transparent] [scrollbar-width:thin]";
 
@@ -76,7 +76,7 @@ export function ChoixClone({ prenom, choisi, choisir, versAvatar, continuer }: {
               data-mascotte={m}
               tabIndex={coche || (!choisi && i === 0) ? 0 : -1}
               onClick={() => choisir(m)}
-              className="flex flex-col items-center gap-2.5 rounded-[16px] bg-champ px-2 pt-4 pb-3 text-[14px] text-ink outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink aria-checked:bg-line aria-checked:font-[600] max-[700px]:gap-1.5 max-[700px]:px-1 max-[700px]:pt-2.5 max-[700px]:pb-2 max-[700px]:text-[13px]"
+              className="flex flex-col items-center gap-2.5 rounded-[16px] bg-champ px-2 pt-4 pb-3 text-[14px] text-ink outline-none hover:bg-hover focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink aria-checked:bg-line aria-checked:font-[600] max-[700px]:gap-1.5 max-[700px]:px-1 max-[700px]:pt-2.5 max-[700px]:pb-2 max-[700px]:text-[13px]"
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- une petite image fixe ; le nom est écrit dessous */}
               <img src={CHOIX[m].src} alt="" aria-hidden draggable={false} width={CHOIX[m].width} height={CHOIX[m].height} className="block h-[92px] w-auto max-w-full object-contain max-[700px]:h-[60px]" />
@@ -368,7 +368,8 @@ export function Ecriture({ scene, longueur, adresse, exemple, changer, retour, p
   scene?: Scene;
   longueur: Longueur;
   adresse: Adresse;
-  exemple: string;
+  /** null : le champ n'a pas été touché, il montre l'exemple de la toile (jamais gardé ni envoyé). */
+  exemple: string | null;
   changer: (c: { longueur?: Longueur; adresse?: Adresse; exemple?: string }) => void;
   retour: () => void;
   passer: () => void;
@@ -383,9 +384,9 @@ export function Ecriture({ scene, longueur, adresse, exemple, changer, retour, p
         <textarea
           id="premiers-pas-exemple"
           maxLength={LIMITES.exemple}
-          value={exemple}
+          value={exemple ?? P.exempleEcriture}
           onChange={(e) => changer({ exemple: e.target.value })}
-          className={`block h-[104px] w-full resize-none rounded-[16px] border-0 bg-champ px-4 py-3.5 text-[15px] leading-6 text-ink outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--muted)] max-[700px]:h-[96px] ${DEFILE}`}
+          className={`block h-[104px] w-full resize-none rounded-[16px] border-0 bg-champ py-3.5 pl-4 pr-[60px] text-[15px] leading-6 text-ink outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--muted)] max-[700px]:h-[96px] ${DEFILE}`}
         />
       </div>
       <Boutons avant={<button type="button" className={`${BOUTON2} ${CONTOUR}`} onClick={passer}>{TC.passer}</button>}>

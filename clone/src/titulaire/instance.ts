@@ -82,9 +82,11 @@ import * as parrainage from "./parrainage";
 import * as tiers from "./tiers";
 import * as validation from "./validation";
 import * as regles from "./regles";
+import * as defauts from "./defauts";
 import * as routines from "./routines";
 import * as routinesProposees from "./routines-proposees";
 import * as workflows from "./workflows";
+import * as mesures from "./mesures";
 import * as themes from "./theme";
 import * as apprendre from "./apprendre";
 import { type Utilisation, utilisation } from "./utilisation";
@@ -547,7 +549,7 @@ export class Titulaire extends DurableObject<Env> {
    * quoi, le signet pour annuler, seul accepté ensuite), puis la coupure, que l'état rendu peut ne pas avoir et qui peut
    * échouer (une clé de zone retirée) : la trace est alors déjà écrite. Rend l'argent de l'état rendu.
    */
-  async apresRestauration(trace: { temoin: string; vers: string; annuler: string }): Promise<{ applique: boolean; argent: Record<string, number | string> }> {
+  async apresRestauration(trace: { temoin: string; vers: string; annuler: string }): Promise<{ applique: boolean; argent: Record<string, number | string>; fermes?: Record<string, number> }> {
     const m = this.m;
     if (m.brut("restauration_temoin") === trace.temoin) {
       await this.couperParMegga(true);
@@ -558,8 +560,44 @@ export class Titulaire extends DurableObject<Env> {
     m.poser("restauration_vers", trace.vers);
     m.poser("restauration_annuler", trace.annuler);
     m.poser("restauration_annuler_le", Date.now());
-    await this.couperParMegga(true);
-    return { applique: true, argent: this.argentDuRetour() };
+    // La coupure d'abord : aucune alarme intercalée pendant les fermetures n'envoie un mail ni ne reprend un workflow. Si elle
+    // lève (une clé de zone retirée), les fermetures passent quand même, puis l'erreur remonte.
+    let fermes: Record<string, number> = {};
+    try {
+      await this.couperParMegga(true);
+    } finally {
+      fermes = await this.fermerApresRestauration();
+    }
+    return { applique: true, argent: this.argentDuRetour(), fermes };
+  }
+
+  /**
+   * Ce que l'état rendu laissait ouvert, fermé (plan 29, lot S9 ; doc 28) : rien de ce qui attendait avant l'instant rendu ne
+   * repart. Les workflows en cours, en pause ou prêts, abandonnés (motif restauration) ; les reprises qui attendent, sont
+   * prêtes ou tournaient, abandonnées ; les propositions en attente, closes comme échues ; les mails encore dans leur fenêtre,
+   * annulés ; les routines dues, avancées à leur prochaine occurrence sans être lancées. Faites après la coupure. Et
+   * la marque des mesures poussées va au moins jusqu'à la veille : l'annuaire n'est jamais rembobiné. Chaque fermeture est
+   * attrapée. Rend les nombres de ce qui a été fermé.
+   */
+  private async fermerApresRestauration(): Promise<Record<string, number>> {
+    const m = this.m;
+    const n = { workflows: 0, reprises: 0, propositions: 0, mails: 0, routines: 0 };
+    const essayer = async (f: () => Promise<void> | void) => {
+      try {
+        await f();
+      } catch {
+        m.compter("restauration_fermetures_en_panne");
+      }
+    };
+    await essayer(async () => void (n.workflows = await workflows.abandonnerPourRestauration(m)));
+    await essayer(() => void (n.reprises = reprise.abandonnerPourRestauration(m)));
+    await essayer(async () => {
+      for (const { id } of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' ORDER BY id")) if (await validation.expirer(m, id)) n.propositions++;
+    });
+    await essayer(async () => void (n.mails = await mains.annulerAvantEnvoi(m)));
+    await essayer(async () => void (n.routines = await routines.avancerApresRestauration(m)));
+    await essayer(() => mesures.apresRestauration(m));
+    return n;
   }
 
   async reglerAutonomie(domaine: Domaine, genre: Genre, niveau: NiveauAutonomie): Promise<Autonomie> {
@@ -1029,7 +1067,7 @@ export class Titulaire extends DurableObject<Env> {
       // un arrêt est relu de cette annonce jusqu'à la reprise figée (arret.pendant).
       const id = crypto.randomUUID();
       tache = id;
-      return arret.pendant(m, { tache: id, agent: agents.PREMIER, genre: "demande" }, async () => {
+      return arret.pendant(m, { tache: id, agent: agents.PREMIER, genre: "demande", quoi: texteDemande }, async () => {
         annoncer?.(id);
         let confier: Awaited<ReturnType<typeof delegation>>;
         if (signaler) m.signaler = (e) => e.trace === id && signaler(e);
@@ -1323,6 +1361,15 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /**
+   * « Lancer maintenant » une routine (routines.ts, lancer) : hors de la file, comme tacheEnCours, pour ne pas attendre la
+   * tâche qui tourne ; l'occurrence elle-même part par l'alarme, en série avec les autres tâches.
+   */
+  async lancerRoutine(id: number): Promise<routines.Lancement> {
+    this.m.titulaire;
+    return routines.lancer(this.m, id);
+  }
+
   /** Accepter ou refuser une routine proposée dans la conversation (routines-proposees.ts), en série avec les tâches. */
   async trancherRoutine(id: number, corps: Record<string, unknown>): Promise<routinesProposees.Tranchee> {
     return this.enSerie(async () => {
@@ -1335,13 +1382,44 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * La tâche qui tourne, ou null. Hors de la file : elle ne l'attend pas. Ce que la console en sait : son identifiant, son
-   * agent (1, le clone) et son genre (une demande, sa reprise, une routine) ; jamais les champs internes (l'arrêt noté, les
-   * envois annulés).
+   * agent (1, le clone), son genre (une demande, sa reprise, une routine) et ce qu'elle fait (`quoi`, la ligne du Journal) ;
+   * jamais les champs internes (l'arrêt noté, les envois annulés). `quoi` : la demande du titulaire, déjà sans secret (celle
+   * gardée dans la conversation, relue pour une reprise), ou le titre de la routine, sur une ligne et coupé comme le titre
+   * d'une routine ; absent si rien ne se lit.
    */
-  async tacheEnCours(): Promise<{ tache: string; agent: number; genre: "demande" | "reprise" | "routine" } | null> {
-    this.m.titulaire;
-    const e = this.m.enCours;
-    return e ? { tache: e.tache, agent: e.agent, genre: e.genre } : null;
+  async tacheEnCours(): Promise<{ tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string } | null> {
+    const m = this.m;
+    m.titulaire;
+    const e = m.enCours;
+    if (!e) return null;
+    if (e.ligne === undefined) {
+      // Une panne de lecture (undefined) n'est pas gardée : la lecture suivante réessaie ; rien à lire ("") l'est.
+      const brut = e.quoi ?? (await this.quoiDeLaReprise(e.tache).then((x) => x ?? "", () => undefined));
+      // Relu après la lecture : la tâche a pu finir, ou une autre prendre sa place, pendant qu'on déchiffrait.
+      if (m.enCours !== e) return this.tacheEnCours();
+      if (brut === undefined) return { tache: e.tache, agent: e.agent, genre: e.genre };
+      // Le texte tel que la ligne le montre (sur une ligne, coupé) : relu sous cette forme et sous sa forme entière d'une ligne,
+      // un secret qui ne se lirait qu'une fois les lignes jointes ou le texte coupé tait la ligne plutôt que de l'afficher.
+      // Gardé pour les lectures suivantes (la ligne est relue tant que la tâche tourne).
+      const ligne = brut ? routines.couperTitre(brut) : "";
+      e.ligne = ligne && !contientSecret(routines.nettoyer(brut, false).replace(/\s+/g, " ")) && !contientSecret(ligne) ? ligne : "";
+    }
+    return { tache: e.tache, agent: e.agent, genre: e.genre, ...(e.ligne ? { quoi: e.ligne } : {}) };
+  }
+
+  /**
+   * Ce que fait une reprise : la demande du titulaire qui l'a ouverte, telle que la conversation la garde (sans secret), ou le
+   * titre de sa routine ; null sinon.
+   */
+  private async quoiDeLaReprise(tache: string): Promise<string | null> {
+    const m = this.m;
+    const ech = m.sql<{ t: string }>("SELECT texte_c AS t FROM echanges WHERE tache = ? AND auteur = 'titulaire' ORDER BY id LIMIT 1", tache)[0];
+    if (ech) return m.d(ech.t, "echanges:texte");
+    const r = m.sql<{ titre_c: string | null; consigne_c: string }>(
+      "SELECT r.titre_c, r.consigne_c FROM routines_taches t JOIN routines r ON r.id = t.routine WHERE t.tache = ? LIMIT 1",
+      tache,
+    )[0];
+    return r ? routines.quoiDeLaRoutine(m, r.titre_c, await m.d(r.consigne_c, "routines:consigne")) : null;
   }
 
   /**
@@ -1929,6 +2007,22 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  // ---------- L'application par défaut d'une famille (plan 29, lot S1) ----------
+
+  /** Les familles dont une application est branchée, avec celle qui sert par défaut et celles entre lesquelles choisir. */
+  async applicationsParDefaut() {
+    this.m.titulaire;
+    return { familles: defauts.lire(this.m) };
+  }
+
+  /** Le titulaire choisit l'application qui servira par défaut dans une famille. Les workflows déjà lancés gardent la leur. */
+  async choisirApplicationParDefaut(famille: string, application: string) {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return { familles: defauts.choisir(this.m, famille, application) };
+    });
+  }
+
   /** Retirer un serveur ; ses propositions en attente expirent. */
   /** Débrancher un serveur d'outils ; « acces » dit si l'éditeur a confirmé le retrait de l'accès donné à MEGGA (RFC 7009). */
   async retirerOutils(id: string): Promise<{ retire: true; acces?: "retire" | "non_confirme" }> {
@@ -2022,7 +2116,7 @@ export class Titulaire extends DurableObject<Env> {
       ...v,
       outil: tiers.outilVuDehors(v.outil, v.genre),
       apercu: { ...v.apercu, outil: tiers.outilVuDehors(v.apercu.outil, v.genre) },
-      plancher: exige && v.genre === "engager" && tiers.auPlancherModele(m, v.outil),
+      plancher: exige && v.genre === "engager" && tiers.auPlancherModele(m, v.outil, v.entree),
     }));
   }
 
@@ -2191,11 +2285,33 @@ export class Titulaire extends DurableObject<Env> {
     // dit (forte_le).
     // Par l'action elle-même, jamais par le motif : un engagement qui suit un mail lu ou vise un inconnu (motif « contenu »,
     // « inconnu ») est le plus risqué, et demande la preuve aussi.
-    if (decision !== "non" && this.env.PLANCHER_PREUVE === "1" && !preuve && v.genre === "engager" && tiers.auPlancherModele(m, v.outil))
+    // Une écriture d'Odoo y est sauf si elle tient dans la liste fermée, par ses arguments (commun/odoo.ts, auPlancherOdoo,
+    // choix de Julien du 14.12.2026).
+    const entree = JSON.parse(await m.d(v.entree_c, "a_valider:entree")) as Record<string, unknown>;
+    if (decision !== "non" && this.env.PLANCHER_PREUVE === "1" && !preuve && v.genre === "engager" && tiers.auPlancherModele(m, v.outil, entree))
       throw new Error("preuve d'identité attendue : confirmez votre identité");
     // En pause, rien ne part, même validé (lot C4.2 : une invitation partirait tout de suite) ; seul « non » passe.
     if (decision !== "non" && m.reglage("pause") === "1") throw new Error("clone en pause : rien ne part");
-    const entree = JSON.parse(await m.d(v.entree_c, "a_valider:entree")) as Record<string, unknown>;
+    // Une proposition d'un workflow (en pause, ou une boucle en cours) dont un geste a changé depuis le lancement (plan 29,
+    // S2d : son en-tête, sa correspondance, ou le fichier de son application) : l'appel figé ne part pas contre une règle
+    // changée. Le workflow est clos en échec (gestes_changes), ses autres propositions échues, et celle-ci close comme une
+    // proposition échue : rien ne part. Une proposition qui n'est pas d'un workflow : rien ne change. Après les refus d'un
+    // clone coupé, qui attend ou en pause, et le plancher : leurs messages restent.
+    if (decision !== "non" && (await workflows.gestesChanges(m, v.tache))) {
+      await workflows.echouerGestesChanges(m, v.tache);
+      await validation.expirer(m, id);
+      throw new Error("proposition déjà expirée");
+    }
+    // De même quand l'agent qui a lancé le workflow n'a plus les droits de cette proposition (plan 29, lot S9, droitsActuels) :
+    // supprimé, passé en spécialité libre, son spécialiste sorti du catalogue, l'outil ou l'application retirés (droits) ; ou
+    // une autre spécialité du catalogue, à qui le workflow n'est plus offert (specialite_changee). Clos en échec, ses autres
+    // propositions échues, celle-ci aussi ; rien ne part.
+    const refusDroits = decision !== "non" ? await workflows.droitsAuOui(m, v.tache, v.outil, entree, v.genre) : null;
+    if (refusDroits) {
+      await workflows.echouerGestesChanges(m, v.tache, refusDroits);
+      await validation.expirer(m, id);
+      throw new Error("proposition déjà expirée");
+    }
     // Une règle dure ajoutée depuis la proposition l'emporte sur un « oui » (le texte corrigé compris).
     if (decision !== "non") {
       const r = await validation.revoir(m, v.tache, v.domaine, v.genre, v.outil, decision === "modifier" && corps ? { ...entree, corps } : entree);
@@ -2227,10 +2343,15 @@ export class Titulaire extends DurableObject<Env> {
       m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le) VALUES ('mail', ?, 'retouche', ?)", await m.c(corps, "exemples:texte"), Date.now());
     }
     mains.oublierNeuves(m);
+    // Le geste d'un workflow qui part après le « oui » : mesuré comme au pont (plan 29, lot S9), avec l'issue de son appel.
+    const geste = workflows.gesteDeLaProposition(m, v.tache, v.outil);
+    const debut = Date.now();
     try {
       // Après le « oui » : un mail avec des pièces jointes (sous-lot W4) part avec elles, relues pour l'agent de la tâche.
       await faire(m, v.outil, entree, { agent: validation.agentDeTache(m, v.tache) });
+      if (geste) mesures.mesurerGeste(m, { ...geste, issue: "ok", duree_ms: Date.now() - debut });
     } catch (x) {
+      if (geste) mesures.mesurerGeste(m, { ...geste, issue: tiers.issueDAppel(x), duree_ms: Date.now() - debut });
       // Sans réponse du service, l'action a pu se faire : la proposition est close, écrite au journal « incertaine ». Un
       // second « oui », ou le lot, ne la rejoue jamais.
       if ((x as Error).message?.startsWith("incertain")) {
@@ -2317,8 +2438,8 @@ export class Titulaire extends DurableObject<Env> {
     this.m.titulaire;
     // Les agents du titulaire (lot A du multi-agents) : ce qu'il en a écrit, et l'image importée de chacun.
     // Leurs documents (lot D) : chacun avec où le télécharger (documents.exporter), jamais le fichier lui-même.
-    // Ses workflows (plan 26, W0) : où ils en sont, jamais leur état chiffré.
-    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), routines: await routines.lister(this.m), routines_proposees: await routinesProposees.exporter(this.m), documents: await documents.exporter(this.m), reprises: reprise.exporter(this.m), workflows: workflows.exporter(this.m), etapes: trace.exporter(this.m) };
+    // Ses workflows (plan 26, W0) : où ils en sont, jamais leur état chiffré. Ses mesures (plan 29, lot S9) : par jour, telles quelles.
+    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), routines: await routines.lister(this.m), routines_proposees: await routinesProposees.exporter(this.m), documents: await documents.exporter(this.m), reprises: reprise.exporter(this.m), workflows: workflows.exporter(this.m), etapes: trace.exporter(this.m), applications_defaut: defauts.exporter(this.m), mesures: mesures.exporter(this.m) };
   }
 
   /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. Rejouable : une instance déjà vide l'est encore. */
@@ -2419,32 +2540,37 @@ export class Titulaire extends DurableObject<Env> {
     // Coupé par MEGGA : le point du jour et l'ingestion sont mis de côté (marqués, et repoussés loin : l'instance ne se
     // réveille plus pour eux), repris à la relance ; seules les propositions expirent.
     // Les routines mises de côté le notent (routines.ts) : à la relance, elles partent avec moins d'une heure de retard.
-    // Les reprises dues d'un clone arrêté sont abandonnées, jamais repoussées (lot C, choix de Julien du 03.12.2026).
+    // Les reprises dues d'un clone arrêté sont abandonnées, jamais repoussées (lot C, choix de Julien du 03.12.2026). La nuit
+    // des mesures (plan 29, lot S9) passe : elle ne parle qu'à l'annuaire de MEGGA, et ses purges ne doivent pas attendre un an.
     if (m.brut("coupe_megga") === "1") {
       reprise.abandonnerDues(m, "coupure");
       routines.mettreDeCote(m, "coupee", Date.now() + 365 * 86_400_000);
       m.sql(
-        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord')",
+        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'mesures')",
         Date.now() + 365 * 86_400_000,
         Date.now(),
       );
     }
     // La coupure générale : les mêmes échéances attendent une heure, sans marque ; elles reprennent seules quand MEGGA la lève.
+    // La nuit des mesures passe, comme pour la coupure d'un titulaire.
     else if (m.reglage("coupe_megga") === "1") {
       reprise.abandonnerDues(m, "coupure");
       routines.mettreDeCote(m, "coupee", Date.now() + 3600_000);
-      m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord')", Date.now() + 3600_000, Date.now());
+      m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'mesures')", Date.now() + 3600_000, Date.now());
     }
     // Le clone qui attend (lot 3 de l'audit) : les mêmes échéances attendent un jour, marquées ; elles reprennent tout de suite
-    // quand l'attente finit par un paiement (abonnement.synchroniser), sinon le lendemain (des crédits revenus).
+    // quand l'attente finit par un paiement (abonnement.synchroniser), sinon le lendemain (des crédits revenus). La nuit des
+    // mesures (plan 29, lot S9) passe quand même : elle ne coûte aucun crédit, et ses purges ne doivent pas attendre un paiement.
     else if (abonnement.arrete(m)) {
       reprise.abandonnerDues(m, "attente");
       routines.mettreDeCote(m, "attente", Date.now() + 86_400_000);
       m.sql(
-        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.attente', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'revocations', 'source')",
+        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.attente', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'revocations', 'source', 'mesures')",
         Date.now() + 86_400_000,
         Date.now(),
       );
+      // Le point du jour attend avec les autres : la nuit des mesures est posée ici si elle manque.
+      mesures.assurerNuit(m);
     }
     const dues = m.sql<{ id: number; genre: string; donnees: string }>("SELECT id, genre, donnees FROM echeances WHERE quand <= ? ORDER BY quand", Date.now());
     for (const e of dues) {
@@ -2454,7 +2580,11 @@ export class Titulaire extends DurableObject<Env> {
         await pointDuJour(m);
         // Les règles notées avant C4.3, sans motif : traduites à leur tour.
         await regles.rattraper(m);
+        // La nuit des mesures et des purges (plan 29, lot S9), posée si elle manque : chaque titulaire a son point du jour.
+        mesures.assurerNuit(m);
       }
+      // La nuit des mesures (plan 29, lot S9) : la poussée vers l'annuaire, l'alerte, les purges, puis la nuit suivante.
+      else if (e.genre === mesures.NUIT) await this.enSerie(() => mesures.nuit(m)).catch(() => this.reprendre(e.genre, donnees));
       else if (e.genre === "traduire_regles") await this.enSerie(() => regles.traduire(m));
       // Une panne imprévue (la passerelle redéployée pendant l'appel, par exemple) ne perd pas la suite : l'échéance déjà
       // retirée est replanifiée dans une heure, au même point.
@@ -2488,6 +2618,17 @@ export class Titulaire extends DurableObject<Env> {
           m.compter("routines_pannes");
           await routines.secours(m, Number(donnees.id), Number(donnees.prevue) || Date.now()).catch(() => undefined);
         });
+      // « Lancer maintenant » (routines.ts) : une occurrence de plus, jamais rejouée après une panne.
+      // En vol de la sortie de l'échéance jusqu'à sa note : un second clic est refusé pendant l'attente dans la file.
+      else if (e.genre === routines.LANCEE) {
+        const rendre = routines.prendreLancee(m, Number(donnees.id));
+        await this.enSerie(() => routines.lancerMaintenant(m, Number(donnees.id), Number(donnees.le), Number(donnees.maj)))
+          .catch(async () => {
+            m.compter("routines_pannes");
+            await routines.secours(m, Number(donnees.id), Number(donnees.le) || Date.now()).catch(() => undefined);
+          })
+          .finally(rendre);
+      }
       // La vectorisation des documents déposés (lot D), dans le plafond du jour.
       else if (e.genre === "documents") await this.enSerie(() => documents.vectoriser(m)).catch(() => this.reprendre(e.genre, donnees));
       // La vectorisation des échanges (la recherche dans la conversation), dans le plafond du jour.

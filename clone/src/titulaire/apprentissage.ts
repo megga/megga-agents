@@ -14,6 +14,7 @@ import { jourDe } from "./banque";
 import { prochainHoraire } from "./echeances";
 import { boiteJouable, PARTIES_PAR_JOUR, partiesRestantes } from "./jeu";
 import type { Magasin } from "./magasin";
+import { SCORE_PURGE } from "./purges";
 import { contientSecret } from "./secrets";
 import { oublierVecteurs } from "./sens";
 
@@ -81,6 +82,7 @@ const REPONSE_MAX = 1000;
 
 export function acquis(m: Magasin): Acquis {
   const n = (q: string, ...p: SqlStorageValue[]) => m.compte(q, ...p);
+  const purges = (cle: string) => Number(m.reglage(cle) ?? 0) || 0;
   const somme = (q: string) => m.sql<{ s: number | null }>(q)[0]?.s ?? 0;
   const jeu = m.sql<{ tours: number | null; trompes: number | null }>("SELECT SUM(tours) AS tours, SUM(trompes) AS trompes FROM jeu_parties")[0];
   return {
@@ -99,8 +101,10 @@ export function acquis(m: Magasin): Acquis {
     evenements: n("SELECT COUNT(*) AS n FROM evenements"),
     jeuTours: jeu?.tours ?? 0,
     jeuTrompes: jeu?.trompes ?? 0,
-    validations: n("SELECT COUNT(*) AS n FROM episodes WHERE resultat IN ('valide', 'valide_lot', 'retouche')"),
-    sansRetouche: n("SELECT COUNT(*) AS n FROM episodes WHERE resultat IN ('valide', 'valide_lot')"),
+    // Avec ceux des épisodes effacés par la purge de nuit (purges.ts, plan 29, lot S9) : le score ne bouge pas quand le journal
+    // s'allège.
+    validations: n("SELECT COUNT(*) AS n FROM episodes WHERE resultat IN ('valide', 'valide_lot', 'retouche')") + purges(SCORE_PURGE.validations),
+    sansRetouche: n("SELECT COUNT(*) AS n FROM episodes WHERE resultat IN ('valide', 'valide_lot')") + purges(SCORE_PURGE.sansRetouche),
   };
 }
 

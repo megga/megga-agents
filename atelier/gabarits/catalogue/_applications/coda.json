@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "application": "coda",
+  "identifiants": {
+    "documents_coda": { "genre": "signes", "alphabet": ["majuscules", "minuscules", "chiffres"], "signes": ["-", "_"], "longueur": [4, 32] },
+    "pages_coda": { "genre": "signes", "prefixes": ["canvas-"], "alphabet": ["majuscules", "minuscules", "chiffres"], "signes": ["-", "_"], "longueur": [1, 32] },
+    "tables_coda": { "genre": "signes", "prefixes": ["grid-", "table-"], "alphabet": ["majuscules", "minuscules", "chiffres"], "signes": ["-", "_"], "longueur": [1, 32] },
+    "lignes_coda": { "genre": "signes", "prefixes": ["i-"], "alphabet": ["majuscules", "minuscules", "chiffres"], "signes": ["-", "_"], "longueur": [1, 32] }
+  },
+  "textes_libres": ["name"],
+  "coupes": {
+    "coda_page": {
+      "outil": "get_page_content",
+      "cle": true,
+      "chemins": ["content", "truncated", "completed"],
+      "exiges": ["completed"]
+    },
+    "coda_documents": {
+      "outil": "list_docs",
+      "cle": true,
+      "chemins": ["hasMore", "items[].name", "items[].updatedAt"],
+      "plafond": 20,
+      "exiges": ["items", "hasMore"]
+    },
+    "coda_lignes": {
+      "outil": "list_rows",
+      "cle": true,
+      "chemins": ["hasMore", "items[].id", "items[].name", "items[].values.*", "items[].updatedAt"],
+      "plafond": 20,
+      "exiges": ["items"]
+    }
+  },
+  "champs_fermes": {
+    "create_page": {
+      "docId": "doc_coda",
+      "parentPageId": "page_coda",
+      "contentFormat": { "choix": ["markdown"] },
+      "waitForCompletion": "booleen"
+    },
+    "update_page": {
+      "docId": "doc_coda",
+      "pageIdOrName": "page_coda",
+      "contentFormat": { "choix": ["markdown"] },
+      "insertionMode": { "choix": ["append"] },
+      "waitForCompletion": "booleen"
+    },
+    "update_row_by_id": {
+      "docId": "doc_coda",
+      "tableIdOrName": "table_coda",
+      "rowIdOrName": "ligne_coda",
+      "waitForCompletion": "booleen"
+    }
+  },
+  "ecritures_controlees": {
+    "create_page": {
+      "name": "ligne",
+      "content": "texte"
+    },
+    "update_page": {
+      "content": "texte"
+    },
+    "update_row_by_id": {
+      "cells": "cellules"
+    }
+  },
+  "requis": {
+    "create_page": ["docId", "name"],
+    "get_page_content": ["docId"],
+    "list_rows": ["docId", "tableIdOrName", "filterColumn", "filterValue"],
+    "update_page": ["docId", "pageIdOrName", "content"],
+    "update_row_by_id": ["docId", "tableIdOrName", "rowIdOrName", "cells"]
+  },
+  "poses": {
+    "create_page": { "contentFormat": "markdown" },
+    "update_page": { "contentFormat": "markdown", "insertionMode": "append" }
+  },
+  "sens": {
+    "name": "The page title.",
+    "content": "The page text.",
+    "cells": "The cells to change, each column name with its new value."
+  },
+  "cle": {
+    "rang": 16,
+    "nom": "Coda",
+    "famille": "a",
+    "genreCle": "SECRET_TEXT",
+    "champs": [
+      {
+        "nom": "secret_text",
+        "secret": true
+      }
+    ],
+    "sujet": "docs, pages, tables, rows",
+    "logo": "coda",
+    "hotes": [
+      "coda.io"
+    ],
+    "actionsAjoutees": ["create_page", "get_page_content", "list_docs", "list_rows", "update_page"],
+    "lecturesDecrites": {
+      "list_rows": "Lists the rows of a Coda table, one page at a time, optionally only those whose column equals a value, with values keyed by column name. Read-only."
+    },
+    "champsExclus": {
+      "create_page": ["subtitle", "iconName"],
+      "update_page": ["name", "subtitle", "iconName", "visibility"],
+      "update_row_by_id": ["disableParsing"]
+    }
+  }
+}

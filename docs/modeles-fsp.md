@@ -5,7 +5,7 @@ Un modèle Meta est le seul message permis hors des 24 heures. Ceux-ci remplacen
 ## Les règles du jeu
 
 - Toujours « Bonjour, » (ou « Bonjour {{1}}, » quand on a le nom), puis une phrase qui dit le fait, puis une phrase qui dit quoi faire.
-- Le vouvoiement partout.
+- Le vouvoiement partout, sauf `fsp_agent_greg_rappel`, écrit pour Greg seul, qui le tutoie (approuvé par Meta en utilitaire, sans bouton, lu sur le compte « FSP » le 14.12.2026). Il porte aussi les rappels des notes de la gestion.
 - Pour un visiteur ou un partenaire, l'expéditeur se nomme « Four Seasons Properties ».
 - Un bouton seulement quand quelque chose attend : il s'appelle par ce qu'on reçoit (« Lire le message », « Voir la demande »). Sans rien qui attende, la dernière phrase invite à répondre ici.
 - Une variable ne porte jamais de retour à la ligne ; ni point médian, ni tiret long.
@@ -17,7 +17,7 @@ Un modèle Meta est le seul message permis hors des 24 heures. Ceux-ci remplacen
 |---|---|---|---|---|
 | `message` (le repli de tous) | `fsp_agent_attente` | tous | Bonjour, {{1}} a une mise à jour concernant votre échange en cours. Touchez le bouton pour l'afficher. | Afficher |
 | `message_en` | `fsp_agent_attente` (en) | tous | Hello, {{1}} has an update on your ongoing conversation. Tap the button to view it. | View |
-| `rappel` | `fsp_agent_rappel` | le gestionnaire | Bonjour, voici le rappel que vous avez programmé : {{1}}. Répondez ici pour le traiter. | |
+| `rappel` | `fsp_agent_greg_rappel` | le gestionnaire (Greg) | Bonjour Greg,<br><br>Voici le rappel que tu as programmé : {{1}}.<br><br>Réponds-moi ici pour t'en occuper. | |
 | `demande` | `fsp_agent_demande` | le gestionnaire | Bonjour, une demande d'information est arrivée pour votre agence.<br>Objet : {{1}}<br>De : {{2}}<br>Contact : {{3}}<br>Touchez le bouton pour la voir en entier. | Voir la demande |
 | `partenaire` | `fsp_agent_partenaire` | le gestionnaire | Bonjour, {{1}}, partenaire de votre réseau, vous adresse une demande pour un client ({{2}}). Touchez le bouton pour y répondre. | Répondre |
 | `veille`, `zone`, `rapprochement` | `fsp_agent_suivi_maj` | le gestionnaire | Bonjour, voici la mise à jour d'un de vos suivis : {{1}}. Touchez le bouton pour voir le détail. | Voir le détail |

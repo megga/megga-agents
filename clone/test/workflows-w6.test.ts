@@ -9,13 +9,17 @@
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
-import { gesteDe, GestesInvalides, LITIGE, lireGeste, lireGestes, TEXTE_LIBRE_OUTIL, TEXTE_LIBRE_PAR_APPLICATION, UUID, uuidAvecTirets } from "../commun/gestes";
+import { FORMES_FERMEES, gesteDe, GestesInvalides, lireGeste, lireGestes, TEXTE_LIBRE_OUTIL, TEXTE_LIBRE_PAR_APPLICATION, uuidAvecTirets } from "../commun/gestes";
 import { definition, specialiste } from "../commun/specialistes";
 import { copieDuClone, litUneApplication, PARTAGES, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
+import { marqueDesLisants, verifierChacun } from "./invariants";
+
+/** W16 : la recherche HubSpot garde cinq fiches et ses champs nommés (coupe « hubspot_contacts »). */
+const RECHERCHE_HUBSPOT = { limit: 5, properties: ["email", "firstname", "lastname", "jobtitle", "company", "createdate", "lastmodifieddate"] };
 
 type Json = Record<string, any>;
 
@@ -120,9 +124,13 @@ describe("la table de W6 : relue au chargement", () => {
     for (const [n, [app, constantes]] of Object.entries(lectures)) {
       const x = g.get(n)!;
       expect(x.genre, n).toBe("lire");
-      expect(Object.keys(x.entree.properties), n).toEqual([]);
-      expect(Object.keys(x.applications), n).toEqual([app]);
-      expect(x.applications[app].champs, n).toEqual({});
+      // Depuis le lot A2, les factures en retard prennent l'organisation, facultative, que seul Zoho Books lit
+      // (test/workflows-a2.test.ts).
+      expect(Object.keys(x.entree.properties), n).toEqual(n === "comptabilite__factures_en_retard" ? ["organisation"] : []);
+      // L'application de W6 en tête ; une autre peut s'y ajouter, comme Odoo aux factures en retard au lot N1
+      // (test/workflows-n1.test.ts). S3 : chacune lit sans aucun champ de l'entrée, Zoho Books mis à part.
+      expect(Object.keys(x.applications)[0], n).toBe(app);
+      for (const [a, c] of Object.entries(x.applications)) expect(c.champs, `${n}/${a}`).toEqual(a === "zoho_books" ? { organisation: "organization_id" } : {});
       expect(x.applications[app].constantes, n).toEqual(constantes);
       expect(x.applications[app].version, n).toMatch(/^\d{8}_\d{2}$/);
     }
@@ -153,16 +161,35 @@ describe("la table de W6 : relue au chargement", () => {
     // Le titre sert à Linear (une tâche) et à Notion (une page). W8 ajoute les trois champs d'un brouillon Mailchimp ; W11, le
     // titre d'un article WordPress, le nom et le message d'un document à signer PandaDoc.
     expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({
-      title: ["linear", "notion", "wordpress"], description: ["linear"], markdown: ["notion"], uncategorized_text: ["stripe"],
-      settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"], message: ["pandadoc"], name: ["pandadoc"],
+      title: ["linear", "notion", "wordpress", "microsoft_planner", "salesforce", "reddit", "pinterest"], description: ["linear", "clickup", "jira", "capsule_crm", "dynamics365", "pinterest"], markdown: ["notion"], uncategorized_text: ["stripe"],
+      settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"], message: ["pandadoc"],
+      // N2 : le nom d'une campagne Brevo ou MailerLite, et le texte d'aperçu de Brevo.
+      name: ["brevo", "mailerlite", "pandadoc", "trello", "asana", "clickup", "coda", "dynamics365"], preview_text: ["brevo"],
+      // A1 : le titre et la description d'une tâche Trello, Asana, Jira ou monday (test/workflows-a1.test.ts).
+      desc: ["trello"], notes: ["asana"], summary: ["jira"], item_name: ["monday"],
+      // A2 : la tâche de Capsule et de Dynamics 365 ; chez Capsule, le sujet est « description », le corps « detail »
+      // (test/workflows-a2.test.ts).
+      detail: ["capsule_crm"],
+      // W16 : le titre d'une note Salesforce, le nom d'une affaire HubSpot et Dynamics 365, le texte d'une note Dynamics 365.
+      dealname: ["hubspot"], note_text: ["dynamics365"],
+      // A4 : le texte et le titre d'un post Reddit, la description et le titre d'une épingle (test/workflows-a4.test.ts).
+      text: ["reddit"],
     });
     for (const c of Object.keys(TEXTE_LIBRE_PAR_APPLICATION)) expect(TEXTE_LIBRE_OUTIL, c).not.toContain(c);
     // Un geste qui écrit un titre et un corps : chaque champ libre accepté pour son application, refusé pour toute autre. Une
     // application des écritures contrôlées (W11, commun/ecritures.ts) est fermée : son texte libre va à un outil de la table,
     // jamais au bout d'un chemin.
-    const FERMEES: Record<string, string> = { wordpress: "create_blog_post", pandadoc: "send_document" };
+    const FERMEES: Record<string, string> = { wordpress: "create_blog_post", pandadoc: "send_document", brevo: "create_email_campaign", mailerlite: "create_campaign_draft", coda: "create_page",
+      // A2 : la tâche des CRM portés.
+      capsule_crm: "CAPSULE_CRM_CREATE_TASK", dynamics365: "DYNAMICS365_CREATE_TASK",
+      // W16 : la note Salesforce, l'affaire HubSpot.
+      salesforce: "SALESFORCE_CREATE_NOTE", hubspot: "HUBSPOT_CREATE_DEAL",
+    };
+    // W16 : chez Dynamics 365, le nom va à l'affaire, le texte à la note.
+    const DYNAMICS: Record<string, string> = { name: "DYNAMICS365_DYNAMICSCRM_CREATE_OPPORTUNITY", note_text: "DYNAMICS365_CREATE_ANNOTATION" };
     // Le nom d'un document PandaDoc n'est un texte contrôlé que pour sa création.
-    const outilDe = (app: string, libre: string) => (app === "pandadoc" && libre.endsWith("name") ? "create_document_from_template" : (FERMEES[app] ?? "OUTIL_ESSAI"));
+    const outilDe = (app: string, libre: string) =>
+      app === "pandadoc" && libre.endsWith("name") ? "create_document_from_template" : app === "dynamics365" && Object.hasOwn(DYNAMICS, libre) ? DYNAMICS[libre] : (FERMEES[app] ?? "OUTIL_ESSAI");
     const geste = (app: string, libre: string) => () =>
       lireGeste("documents_notes__essai", {
         genre: "engager",
@@ -184,9 +211,9 @@ describe("la table de W6 : relue au chargement", () => {
   });
 
   it("la forme d'un litige : « du_ » ou « dp_ » puis 8 à 64 lettres ou chiffres, rien d'autre", () => {
-    for (const v of [LITIGE_TAPE, "du_12345678", `dp_${"a".repeat(64)}`]) expect(LITIGE.test(v), v).toBe(true);
+    for (const v of [LITIGE_TAPE, "du_12345678", `dp_${"a".repeat(64)}`]) expect(FORMES_FERMEES.litiges.test(v), v).toBe(true);
     for (const v of ["", "dp_1234567", `dp_${"a".repeat(65)}`, "ch_1QaZ2wSx3EdC", "DP_1QaZ2wSx3EdC", ` ${LITIGE_TAPE}`, `${LITIGE_TAPE}/close`, "dp_1QaZ2wSx-3EdC", "dp_../../x", "dp_1QaZ2wSx3EdＣ"])
-      expect(LITIGE.test(v), v).toBe(false);
+      expect(FORMES_FERMEES.litiges.test(v), v).toBe(false);
   });
 
   it("« litiges » : comme « uuids », sur le chemin d'une chaîne tapée du geste, et jamais les deux formes sur le même chemin", () => {
@@ -203,9 +230,9 @@ describe("la table de W6 : relue au chargement", () => {
   });
 
   it("la forme d'un UUID : 36 signes avec ses tirets, ou 32 chiffres hexadécimaux ; rendue avec ses tirets", () => {
-    for (const v of [UUID_EQUIPE, UUID_EQUIPE.toUpperCase(), UUID_EQUIPE.replaceAll("-", "")]) expect(UUID.test(v), v).toBe(true);
+    for (const v of [UUID_EQUIPE, UUID_EQUIPE.toUpperCase(), UUID_EQUIPE.replaceAll("-", "")]) expect(FORMES_FERMEES.uuids.test(v), v).toBe(true);
     for (const v of ["", "pas-un-uuid", `${UUID_EQUIPE}x`, ` ${UUID_EQUIPE}`, UUID_EQUIPE.slice(1), "0b5c3f7e-1d2a-4c6b-9e8f-1a2b3c4d5e6g", "0b5c3f7e1d2a-4c6b-9e8f-1a2b3c4d5e6f", "../../teams", "０b5c3f7e-1d2a-4c6b-9e8f-1a2b3c4d5e6f"])
-      expect(UUID.test(v), v).toBe(false);
+      expect(FORMES_FERMEES.uuids.test(v), v).toBe(false);
     expect(uuidAvecTirets(UUID_EQUIPE.replaceAll("-", ""))).toBe(UUID_EQUIPE);
     expect(uuidAvecTirets(UUID_EQUIPE)).toBe(UUID_EQUIPE);
   });
@@ -256,7 +283,8 @@ describe("les workflows de W6 : relus au chargement", () => {
 
   it("une seule lecture d'application par workflow, en premier ; les outils de MEGGA après", () => {
     const attendus: Record<string, string[]> = {
-      "finance-bookkeeper-controller.relancer-impaye": ["geste_comptabilite__factures_en_retard", "clone_envoyer_mail"],
+      // Le lot E du plan 29 (version 2) : le rappel facultatif dans l'agenda, entre la relance rédigée et son mail (test/workflows-e.test.ts).
+      "finance-bookkeeper-controller.relancer-impaye": ["geste_comptabilite__factures_en_retard", "clone_creer_evenement", "clone_envoyer_mail"],
       "customer-service.relancer-ticket": ["geste_support_client__lire_ticket", "geste_support_client__repondre"],
       "specialized-chief-of-staff.resume-canaux": ["geste_messagerie_equipe__messages_veille", "clone_envoyer_mail"],
       "project-management-meeting-notes-specialist.taches-compte-rendu": ["geste_gestion_projet__creer_tache"],
@@ -280,9 +308,10 @@ describe("les workflows de W6 : relus au chargement", () => {
     const g = WORKFLOWS.get("finance-bookkeeper-controller.relancer-impaye")! as unknown as Json;
     const consigne = JSON.parse((g.graph as Json[]).find((e) => e.id === "consigne")!.mapConfig).prompt.template as string;
     expect(consigne).not.toContain("stepResults.retard");
-    // Chaque référence avec son champ : les cinq champs de l'extraction, la date calculée, deux champs tapés.
+    // Chaque référence avec son champ : les cinq champs de l'extraction, la date calculée, trois champs tapés (le niveau de la
+    // relance, facultatif, depuis le lot E du plan 29).
     expect([...consigne.matchAll(/\$\{([\w.-]+)\}/g)].map((x) => x[1]).sort()).toEqual(
-      ["initData.client", "initData.facture", "stepResults.jour.valeur", ...["devise", "echeance", "solde", "total", "trouvee"].map((c) => `stepResults.extrait.${c}`)].sort(),
+      ["initData.client", "initData.facture", "initData.niveau", "stepResults.jour.valeur", ...["devise", "echeance", "solde", "total", "trouvee"].map((c) => `stepResults.extrait.${c}`)].sort(),
     );
     expect((g.graph as Json[]).find((e) => e.id === "jour")).toEqual({ type: "calcul", id: "jour", op: "date_plus_jours", args: { date: { horloge: "aujourdhui" }, jours: { const: 0 } } });
     expect(consigne).toContain('starts exactly with "Ne pas envoyer : "');
@@ -301,12 +330,13 @@ describe("les workflows de W6 : relus au chargement", () => {
     for (const g of casses) expect(() => verifier(g as never), g.id).toThrow(/un contenu lu ne remplit pas/);
   });
 
-  it("la boucle des tâches : dix au plus, comme la liste extraite ; une boucle plus courte que la liste est refusée", () => {
+  // Vingt depuis le lot E du plan 29 (dix avant) : BOUCLE_MAX.
+  it("la boucle des tâches : vingt au plus, comme la liste extraite ; une boucle plus courte que la liste est refusée", () => {
     const g = structuredClone(WORKFLOWS.get("project-management-meeting-notes-specialist.taches-compte-rendu")!) as unknown as Json;
     const boucle = (g.graph as Json[]).find((e) => e.type === "foreach")!;
-    expect(boucle.max).toBe(10);
-    boucle.max = 9;
-    expect(() => verifier(g as never)).toThrow(/peut dépasser les 9 éléments/);
+    expect(boucle.max).toBe(20);
+    boucle.max = 19;
+    expect(() => verifier(g as never)).toThrow(/peut dépasser les 19 éléments/);
   });
 });
 
@@ -340,31 +370,34 @@ describe("les quatre workflows qui lisent une application en premier : lancés p
     expect(Object.keys(offres.parAgent).length).toBe(SEULS.reduce((n, x) => n + (partage(x).specialistes as string[]).length, 0));
   });
 
-  it("tout workflow livré qui lit une application porte la marque, et aucun autre : vingt-cinq depuis W10, chacun lit en premier", () => {
+  it("tout workflow livré qui lit une application porte la marque, et chacun lit en premier ; un workflow marqué lit d'abord une application, la boîte ou l'agenda du clone", () => {
     const lisants = [...WORKFLOWS.values()].filter((g) => litUneApplication(g));
-    for (const g of lisants) expect(g.metadata.parLeTitulaire, g.id).toBe(true);
-    for (const g of WORKFLOWS.values()) if (g.metadata.parLeTitulaire) expect(litUneApplication(g), g.id).toBe(true);
-    // Le premier outil de chacun : le geste qui lit.
-    for (const g of lisants) {
-      const premier = toutesLesEtapes(g).find((e) => e.type === "tool")!;
-      expect(gesteDe((premier as { toolId: string }).toolId)?.geste.genre, g.id).toBe("lire");
+    // S3 : la règle sur chaque workflow (test/invariants.ts, marqueDesLisants). Depuis W14, trois workflows au titulaire seul
+    // ne lisent pas d'application d'abord : le rappel et le suivi des rendez-vous lisent l'agenda du clone (le suivi propose
+    // ensuite une tâche du CRM), les pièces manquantes la boîte du clone.
+    expect(() => verifierChacun(WORKFLOWS.values(), "marque des lisants", marqueDesLisants)).not.toThrow();
+    for (const n of ["rappel-rendez-vous", "suivi-apres-rendez-vous", "pieces-manquantes"]) {
+      const g = [...WORKFLOWS.values()].find((y) => y.id.endsWith(`.${n}`))!;
+      expect([g.metadata.parLeTitulaire, litUneApplication(g)], n).toEqual([true, false]);
     }
     const noms = new Set(lisants.map((g) => g.id.slice(g.metadata.specialiste.length + 1)));
-    expect([...noms].sort()).toEqual(
-      [
-        ...SEULS, "synthese-demandes", "repondre-ticket", "relancer-prospect", "point-paiements", "point-mensuel", "revue-pipeline", "tableau-publicite-semaine", "tableau-visites-semaine", "resultats-campagnes", "point-avancement",
-        // W7.
-        "rapport-positions", "synthese-enquete",
-        // W8.
-        "candidatures-poste", "retour-commande", "point-ventes", "ruptures-stock",
-        // W9.
-        "alerte-budget-publicite", "trier-ticket", "commenter-ticket",
-        // W10.
-        "resume-pr", "resume-page",
-        // W13.
-        "rapport-table",
-      ].sort(),
-    );
+    // Ceux d'avant S3, tous encore lisants ; un workflow nouveau qui lit une application tient la même règle.
+    for (const n of [
+      ...SEULS, "synthese-demandes", "repondre-ticket", "relancer-prospect", "point-paiements", "point-mensuel", "revue-pipeline", "tableau-publicite-semaine", "tableau-visites-semaine", "resultats-campagnes", "point-avancement",
+      // W7.
+      "rapport-positions", "synthese-enquete",
+      // W8.
+      "candidatures-poste", "retour-commande", "point-ventes", "ruptures-stock",
+      // W9.
+      "alerte-budget-publicite", "trier-ticket", "commenter-ticket",
+      // W10.
+      "resume-pr", "resume-page",
+      // W13.
+      "rapport-table",
+      // W14.
+      "echeances-table", "ordre-du-jour", "retours-vers-backlog", "budget-reel",
+    ])
+      expect(noms, n).toContain(n);
   });
 
   it("la marque se relit au chargement : vraie ou absente, rien d'autre", () => {
@@ -686,13 +719,14 @@ describe("les tâches d'un compte rendu", () => {
     expect(await executions()).toEqual([]);
   });
 
-  it("dix tâches au plus : onze extraites font échouer le workflow, aucune n'est proposée ; dix passent", async () => {
+  // Vingt depuis le lot E du plan 29 (dix avant).
+  it("vingt tâches au plus : vingt et une extraites font échouer le workflow, aucune n'est proposée ; vingt passent", async () => {
     const { titulaire } = await titulaireAvec("w6-taches-onze@exemple.fr", "linear");
-    const r = await lancer(titulaire, ID, { compte_rendu: compteRendu(11), equipe: UUID_EQUIPE });
+    const r = await lancer(titulaire, ID, { compte_rendu: compteRendu(21), equipe: UUID_EQUIPE });
     expect(r.etat).toBe("echec");
     expect(await propositions(titulaire, r.id)).toEqual([]);
-    const r10 = await lancer(titulaire, ID, { compte_rendu: compteRendu(10), equipe: UUID_EQUIPE });
-    expect((await propositions(titulaire, r10.id)).length).toBe(10);
+    const r20 = await lancer(titulaire, ID, { compte_rendu: compteRendu(20), equipe: UUID_EQUIPE });
+    expect((await propositions(titulaire, r20.id)).length).toBe(20);
     expect(await executions()).toEqual([]);
   });
 });
@@ -757,7 +791,7 @@ describe("la fiche avant un rendez-vous", () => {
     await recu(titulaire, "Autre <autre@ailleurs.example>", "Sujet témoin", "Message témoin.");
     const r = await lancer(titulaire, FICHE, entree);
     expect(r).toMatchObject({ etat: "en_pause" });
-    expect(await executions()).toEqual([{ outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", args: { query: "julie@exemple.fr" } }]);
+    expect(await executions()).toEqual([{ outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", args: { query: "julie@exemple.fr", ...RECHERCHE_HUBSPOT } }]);
     const [redaction] = await redactions();
     expect(redaction).toMatch(/<contact>.+<\/contact>/);
     // Le rendez-vous lu dans l'agenda et le mail de Julie arrivent à la rédaction, dans leurs balises ; le mail d'un autre non.

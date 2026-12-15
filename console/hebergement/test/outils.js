@@ -16,7 +16,7 @@ export async function estPageAttente(r) {
   assert.doesNotMatch(texte, /error|erreur|exception|stack|conteneur|container|503|\bat\s/i);
 }
 
-export const SECRETS = { BETTER_AUTH_SECRET: "secret-auth", CONSOLE_BASE_URL: "postgres://u:mdp@neon.test/console" };
+export const SECRETS = { BETTER_AUTH_SECRET: "secret-auth" };
 export const VARS = { BETTER_AUTH_URL: "https://console.megga.ai", ATELIER_URL: "https://megga-agents.api-963.workers.dev" };
 export const ADMIN = "jeton-admin-console";
 export const NEON = "postgresql://role:secret@ep-essai.eu-central-1.aws.neon.tech/neondb";
@@ -95,11 +95,15 @@ export function conteneur({ sante = 200, demarre = null, repondre = null } = {})
   return { c, journal };
 }
 
-/** L'objet de la console avec un faux conteneur et un stockage en mémoire ; `env` s'ajoute aux liaisons de base. */
-export function objet({ env = {}, secrets = null, options = {}, sansNom = false } = {}) {
+/**
+ * L'objet de la console avec un faux conteneur et un stockage en mémoire ; `env` s'ajoute aux liaisons de base. Sur
+ * l'option B par défaut : Neon est retiré, une console hors de l'option B ne démarre pas (optionB: false).
+ */
+export function objet({ env = {}, secrets = null, options = {}, sansNom = false, optionB = true } = {}) {
   const { c, journal } = conteneur(options);
   const stock = stockageMemoire();
   if (secrets) stock.m.set("secrets", secrets);
+  if (optionB) stock.m.set("recopie", { active: true });
   const attentes = [];
   const ctx = {
     ...(sansNom ? {} : { id: { name: "console", toString: () => "c".repeat(64) } }),

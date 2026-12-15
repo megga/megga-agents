@@ -1,0 +1,122 @@
+{
+  "version": 1,
+  "application": "pandadoc",
+  "identifiants": {
+    "documents_pandadoc": { "genre": "nommee", "nom": "document_pandadoc" },
+    "destinataires_pandadoc": { "genre": "nommee", "nom": "destinataire_pandadoc" },
+    "roles_pandadoc": { "genre": "nommee", "nom": "role_pandadoc" }
+  },
+  "textes_libres": ["message", "name"],
+  "champs_fermes": {
+    "create_document_from_template": {
+      "template_id": "id_pandadoc",
+      "folder_id": "id_pandadoc",
+      "wait_until_ready": "booleen"
+    },
+    "send_document": {
+      "document_id": "id_pandadoc",
+      "silent": "booleen"
+    },
+    "send_document_reminder": {
+      "document_id": "id_pandadoc",
+      "recipient_ids": "ids_pandadoc"
+    },
+    "create_contact": {
+      "email": "courriel",
+      "phone": "telephone"
+    },
+    "update_contact": {
+      "email": "courriel",
+      "phone": "telephone",
+      "contact_id": "id_pandadoc"
+    }
+  },
+  "ecritures_controlees": {
+    "create_document_from_template": {
+      "name": "ligne",
+      "recipients": "destinataires",
+      "fields": "donnees",
+      "tokens": "variables",
+      "metadata": "donnees",
+      "tags": "textes"
+    },
+    "send_document": {
+      "subject": "ligne",
+      "message": "texte"
+    },
+    "send_document_reminder": {
+      "subject": "ligne",
+      "message": "texte"
+    },
+    "create_contact": {
+      "first_name": "texte",
+      "last_name": "texte",
+      "company": "texte",
+      "job_title": "texte",
+      "street_address": "texte",
+      "city": "texte",
+      "state": "texte",
+      "postal_code": "texte",
+      "country": "texte"
+    },
+    "update_contact": {
+      "first_name": "texte",
+      "last_name": "texte",
+      "company": "texte",
+      "job_title": "texte",
+      "street_address": "texte",
+      "city": "texte",
+      "state": "texte",
+      "postal_code": "texte",
+      "country": "texte"
+    }
+  },
+  "modifications": ["update_contact"],
+  "requis": {
+    "create_document_from_template": ["name", "recipients"]
+  },
+  "adresses_destinataires": {
+    "create_contact": ["email"],
+    "update_contact": ["email"]
+  },
+  "sens": {
+    "name": "The document name.",
+    "recipients": "People who receive the document.",
+    "fields": "Template field values, keyed by merge field name, for example {\"client_name\": \"Jane Doe\"}.",
+    "tokens": "Template variables, for example {\"Client.Company\": \"Acme\"}.",
+    "metadata": "Key-value pairs stored on the document.",
+    "tags": "Tags.",
+    "subject": "The email subject.",
+    "message": "The email message."
+  },
+  "cle": {
+    "rang": 11,
+    "nom": "PandaDoc",
+    "famille": "a",
+    "genreCle": "SECRET_TEXT",
+    "champs": [
+      {
+        "nom": "secret_text",
+        "secret": true
+      }
+    ],
+    "sujet": "documents and contracts sent for e-signature, templates, contacts",
+    "logo": "pandadoc",
+    "hotes": [
+      "api.pandadoc.com"
+    ],
+    "actionsAjoutees": [
+      "send_document",
+      "send_document_reminder"
+    ],
+    "actionsExclues": [
+      "download_document",
+      "add_document_attachment"
+    ],
+    "actionsSansTexte": [],
+    "actionsAuPlancher": [
+      "send_document",
+      "send_document_reminder"
+    ]
+  }
+}

@@ -14,8 +14,8 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { actionPermise, adresseSure, APPLICATIONS_CLE, applicationCle, champsExclusDe, cleNormalisee, cleValide, descriptionDe, hotesDeLaCle, modelePermis, relusDe, type ApplicationsRpc } from "../commun/applications";
-import { argumentsSurs, champRefuse, champsDemandesSurs, champSecret, domaineSur, methodeSure, optionsSures, sansChampsSecrets, triSur, valeursSansSecret } from "../commun/odoo";
-import { champsControles, descriptionControlee, ECRITURES_CONTROLEES } from "../commun/ecritures";
+import { argumentsSurs, champRefuse, champsDemandesSurs, champSecret, domaineSur, ecritureLibreOdoo, methodeSure, optionsSures, sansChampsSecrets, triSur, valeursSansSecret, type OperationOdoo } from "../commun/odoo";
+import { champsControles, descriptionControlee, ECRITURES_CONTROLEES, requisDe } from "../commun/ecritures";
 import { IDENTIFIANTS_HORS_CHEMIN, outils as outilsDuMoteur } from "../applications/src/moteur";
 import { champsLus, PROFONDEUR_VALEURS, SAUTS_LIES } from "../applications/src/valeurs";
 import { sortieFiltree, type Appel } from "../applications/src/sortie";
@@ -25,6 +25,9 @@ import { instanceDe } from "../src/porte/instances";
 import { servicePermis } from "../src/titulaire/agents";
 import type { Magasin } from "../src/titulaire/magasin";
 import { clesPermises, ecritureDuSas, gardesDe } from "../src/titulaire/tiers";
+
+/** La déclaration de la forme d'un champ, rendue avec lui depuis le lot S2e (choix de Julien du 14.12.2026). */
+const formeDe = (application: string, nom: string) => ({ forme: applicationCle(application)!.champs.find((c) => c.nom === nom)!.declaration! });
 
 type Json = Record<string, any>;
 
@@ -83,7 +86,7 @@ describe("brancher une application à clé (26.4)", () => {
   it("Stripe : la clé vérifiée chez Stripe, gardée chiffrée, jamais rendue ; seulement les lectures", async () => {
     const { jeton, titulaire } = await inscrire("cle-stripe@exemple.fr");
     const avant = ((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "k-stripe");
-    expect(avant).toEqual({ id: "k-stripe", nom: "Stripe", etat: "non_branche", outils: 0, champs: [{ nom: "secret_text", secret: true }] });
+    expect(avant).toEqual({ id: "k-stripe", nom: "Stripe", etat: "non_branche", outils: 0, champs: [{ nom: "secret_text", secret: true, ...formeDe("stripe", "secret_text") }] });
     const r = await appel("/applications/cle", jeton, { application: "stripe", cle: STRIPE });
     expect(r.statut).toBe(201);
     expect(r.corps.outils).toBeGreaterThan(20);
@@ -404,18 +407,19 @@ describe("le Worker d'applications", () => {
       expect(await clockify("clockify_get_time_entries_by_ids", { workspaceId: "ESPACE_ESSAI_CLOCKIFY", timeEntryIds: piege }), JSON.stringify(piege)).toEqual({ texte: "champ timeEntryIds : identifiant invalide", erreur: true });
     expect((await journal()).some((x) => x.hote === "api.clockify.me")).toBe(false);
 
-    // Brevo déclare template_id en nombre et le colle tel quel dans le chemin : en texte, « 1/../../../contacts/lists/5 »
-    // enverrait DELETE /v3/contacts/lists/5. Refusé, rien n'arrive chez l'éditeur.
+    // Brevo déclare campaign_id en nombre et le colle tel quel dans le chemin : en texte, « 1/../../contacts/lists/5 »
+    // lirait GET /v3/contacts/lists/5. Refusé, rien n'arrive chez l'éditeur. (delete_email_template, le cas d'avant, n'est
+    // plus offerte depuis N2 : Brevo n'offre que ses lectures et ses écritures contrôlées.)
     const BREVO = { secret_text: "xkeysib-cle-essai-brevo1" };
     const brevo = (action: string, args: Json) => worker().executer({ application: "brevo", action, cle: BREVO, arguments: args });
     // Un nombre n'est un identifiant qu'entier sûr, positif ou nul : « 1e-7 », « 5e-324 » et « -5 » ont aussi la forme
     // d'un identifiant une fois écrits, et 2^53 n'est plus exact en JSON (seconde relecture du 13.12.2026).
-    for (const template_id of ["1/../../../contacts/lists/5", 1.5, [42], 1e-7, 5e-324, -5, 2 ** 53])
-      expect(await brevo("delete_email_template", { template_id }), JSON.stringify(template_id)).toEqual({ texte: "champ template_id : identifiant invalide", erreur: true });
+    for (const campaign_id of ["1/../../contacts/lists/5", 1.5, [42], 1e-7, 5e-324, -5, 2 ** 53])
+      expect(await brevo("get_email_campaign", { campaign_id }), JSON.stringify(campaign_id)).toEqual({ texte: "champ campaign_id : identifiant invalide", erreur: true });
     expect((await journal()).some((x) => x.hote === "api.brevo.com")).toBe(false);
     // Un nombre ordinaire passe, au chemin attendu.
-    await brevo("delete_email_template", { template_id: 42 });
-    expect((await journal()).filter((x) => x.hote === "api.brevo.com").map((x) => `${x.methode} ${x.chemin}`)).toEqual(["DELETE /v3/smtp/templates/42"]);
+    await brevo("get_email_campaign", { campaign_id: 42 });
+    expect((await journal()).filter((x) => x.hote === "api.brevo.com").map((x) => `${x.methode} ${x.chemin}`)).toEqual(["GET /v3/emailCampaigns/42"]);
 
     // Close : un leadId vide veut dire « un nouveau lead ». Le champ facultatif vide ne part pas ; vide et requis, il est refusé.
     await viderJournal();
@@ -470,18 +474,7 @@ describe("le Worker d'applications", () => {
       envoi: { methode: "GET", chemin: "/v3/smtp/statistics/events", q: "?days=7&messageId=%3C201798300811.5787683%40relay.domain.com%3E" },
       lue: (l) => new URLSearchParams(l.q).get("messageId"),
     },
-    {
-      application: "brevo",
-      action: "update_contact",
-      champ: "ext_id",
-      cle: { secret_text: "xkeysib-cle-essai-brevo1" },
-      autres: { identifier: "ada@exemple.fr" },
-      valeur: "crm.contact-42@exemple.ch",
-      longue: (n) => `${"a".repeat(n - 11)}@exemple.ch`,
-      hote: "api.brevo.com",
-      envoi: { methode: "PUT", chemin: "/v3/contacts/ada%40exemple.fr", q: "" },
-      lue: (l) => JSON.parse(l.corps).ext_id,
-    },
+    // Brevo update_contact (ext_id) : plus offerte depuis N2 (Brevo fermé à ses écritures contrôlées), sortie de la liste.
     {
       application: "klaviyo",
       action: "createProfile",
@@ -558,9 +551,32 @@ describe("le Worker d'applications", () => {
 
   it("chaque entrée de champsExclus nomme une action offerte, sans ce champ dans son schéma, et que le Worker refuse quand il le porte", async () => {
     // Les arguments d'un appel qui partirait, par application : une entrée de plus demande la sienne.
-    const essais: Record<string, { cle: Record<string, string>; autres: Json }> = { woocommerce: { cle: WOO, autres: { id: 501 } } };
+    const essais: Record<string, { cle: Record<string, string>; autres: Json }> = {
+      woocommerce: { cle: WOO, autres: { id: 501 } },
+      // N2 : le brouillon Brevo, par un modèle, jamais du HTML libre ni programmé.
+      brevo: { cle: { secret_text: "xkeysib-cle-essai-brevo1" }, autres: { name: "Noël", subject: "Nos pains de fête", sender_id: 1, template_id: 7, list_ids: [3] } },
+      // A1 : la page créée dans Coda, sans sous-titre ni icône.
+      coda: { cle: { secret_text: "cle-essai-coda-1" }, autres: { docId: "AbCDeFGH", name: "Plan d'ouverture", content: "Texte.", contentFormat: "markdown" } },
+      // W15 : le texte ajouté à la fin d'une page Coda, sans son nom.
+      "coda update_page": { cle: { secret_text: "cle-essai-coda-1" }, autres: { docId: "AbCDeFGH", pageIdOrName: "canvas-AbCDeF", content: "Texte.", contentFormat: "markdown", insertionMode: "append" } },
+      // W15 : la ligne modifiée dans Coda, sans « disableParsing ».
+      "coda update_row_by_id": { cle: { secret_text: "cle-essai-coda-1" }, autres: { docId: "AbCDeFGH", tableIdOrName: "grid-Clients1", rowIdOrName: "i-Ab12Cd", cells: { Ville: "Genève" } } },
+      // A3 : la réponse publique à un ticket Freshservice, sans copie ni copie cachée.
+      freshservice: { cle: { domain: "https://atelier.freshservice.com", api_key: "CleEssaiFreshservice01" }, autres: { ticket_id: 4521, body: "Texte." } },
+    };
     const entrees = APPLICATIONS_CLE.flatMap((a) => Object.entries(a.champsExclus ?? {}).flatMap(([action, champs]) => champs.map((champ) => ({ a, action, champ }))));
-    expect(entrees.map((e) => `${e.a.id} ${e.action} ${e.champ}`)).toEqual(["woocommerce update_order transaction_id"]);
+    expect(entrees.map((e) => `${e.a.id} ${e.action} ${e.champ}`)).toEqual([
+      ...["html_content", "html_url", "header", "footer", "params", "scheduled_at"].map((c) => `brevo create_email_campaign ${c}`),
+      "woocommerce update_order transaction_id",
+      "coda create_page subtitle",
+      "coda create_page iconName",
+      // W15 : la page complétée, sans nom, sous-titre, icône ni visibilité.
+      ...["name", "subtitle", "iconName", "visibility"].map((c) => `coda update_page ${c}`),
+      "coda update_row_by_id disableParsing",
+      // A3 : la réponse à un ticket Freshservice ne part qu'au demandeur.
+      "freshservice ai_reply_to_ticket cc_emails",
+      "freshservice ai_reply_to_ticket bcc_emails",
+    ]);
     for (const { a, action, champ } of entrees) {
       const nom = `${a.id} ${action} ${champ}`;
       const w = a.famille === "b" ? workerB() : worker();
@@ -568,7 +584,7 @@ describe("le Worker d'applications", () => {
       expect(o, nom).toBeDefined();
       expect(Object.keys((o!.schema as Json).properties), nom).not.toContain(champ);
       // Refusé, donc encore déclaré par l'intégration : un champ qu'elle ne déclare plus ne serait pas lu, et l'appel partirait.
-      const { cle, autres } = essais[a.id];
+      const { cle, autres } = essais[`${a.id} ${action}`] ?? essais[a.id];
       await viderJournal();
       expect(await w.executer({ application: a.id, action, cle, arguments: { ...autres, [champ]: "x" } }), nom).toEqual({ texte: `champ ${champ} : non offert`, erreur: true });
       const hotes = hotesDeLaCle(a, cle)!;
@@ -587,7 +603,8 @@ describe("le Worker d'applications", () => {
         facultatif: action("facultatif", { id: { type: "SHORT_TEXT", required: true }, ref: { type: "SHORT_TEXT" } }),
       }),
     };
-    const app = { ...applicationCle("brevo")!, champsExclus: { requis: ["ref"], facultatif: ["ref"] } };
+    // Klaviyo, hors des écritures contrôlées : Brevo, fermé depuis N2, n'offrirait aucune de ces deux actions.
+    const app = { ...applicationCle("klaviyo")!, champsExclus: { requis: ["ref"], facultatif: ["ref"] } };
     const l = outilsDuMoteur(integration, app);
     expect(l.map((o) => o.nom)).toEqual(["facultatif"]);
     expect(l[0].schema).toMatchObject({ properties: { id: { type: "string" } }, required: ["id"] });
@@ -673,26 +690,26 @@ describe("le Worker d'applications", () => {
   });
 
   it("un texte « . » ou « .. », blancs ôtés, est refusé dans tout champ, liste comprise : encodé, il remonterait le chemin (seconde relecture du 13.12.2026)", async () => {
-    // folk colle objectType au chemin, blancs ôtés et encodé : « .. » y reste « .. », et DELETE /v1/groups/grp_x/../grp_victime
-    // effacerait le groupe grp_victime.
+    // folk colle objectType au chemin, blancs ôtés et encodé : « .. » y reste « .. », et GET /v1/groups/grp_x/.. lirait un
+    // autre chemin. (delete_group_object, le cas d'avant, n'est plus offerte depuis N2 : folk n'offre que ses lectures et ses
+    // écritures contrôlées.)
     const FOLK = { secret_text: "folk_cle-essai-1" };
     const folk = (action: string, args: Json) => worker().executer({ application: "folk", action, cle: FOLK, arguments: args });
     for (const objectType of ["..", " .. ", ".", "\t.\n"])
-      expect(await folk("delete_group_object", { groupId: "grp_x", objectType, objectId: "grp_victime" }), JSON.stringify(objectType)).toEqual({ texte: "champ objectType : valeur invalide", erreur: true });
+      expect(await folk("list_group_objects", { groupId: "grp_x", objectType }), JSON.stringify(objectType)).toEqual({ texte: "champ objectType : valeur invalide", erreur: true });
     expect(await folk("create_person_ai", { firstName: "Ada", companyNames: ["Atelier", ".."] })).toEqual({ texte: "champ companyNames : valeur invalide", erreur: true });
     expect((await journal()).some((x) => x.hote === "api.folk.app")).toBe(false);
 
     // Brevo colle identifier au chemin, encodé : « .. » enverrait DELETE /v3/, « . » DELETE /v3/contacts/.
     const BREVO = { secret_text: "xkeysib-cle-essai-brevo1" };
     const brevo = (action: string, args: Json) => worker().executer({ application: "brevo", action, cle: BREVO, arguments: args });
-    for (const identifier of [".", ".."]) {
-      expect(await brevo("delete_contact", { identifier }), identifier).toEqual({ texte: "champ identifier : valeur invalide", erreur: true });
+    // (delete_contact n'est plus offerte depuis N2 ; la lecture garde le même chemin.)
+    for (const identifier of [".", ".."])
       expect(await brevo("get_contact_campaign_stats", { identifier }), identifier).toEqual({ texte: "champ identifier : valeur invalide", erreur: true });
-    }
     expect((await journal()).some((x) => x.hote === "api.brevo.com")).toBe(false);
     // Une adresse e-mail ordinaire passe, au chemin attendu.
-    await brevo("delete_contact", { identifier: "ada@exemple.fr" });
-    expect((await journal()).filter((x) => x.hote === "api.brevo.com").map((x) => `${x.methode} ${x.chemin}`)).toEqual(["DELETE /v3/contacts/ada%40exemple.fr"]);
+    await brevo("get_contact_campaign_stats", { identifier: "ada@exemple.fr" });
+    expect((await journal()).filter((x) => x.hote === "api.brevo.com").map((x) => `${x.methode} ${x.chemin}`)).toEqual(["GET /v3/contacts/ada%40exemple.fr/campaignStats"]);
   });
 });
 
@@ -719,7 +736,7 @@ const LOT: CasLot[] = [
     malFormee: { secret_text: "xkeysib.cle.essai" },
     hote: "api.brevo.com",
     verification: "/v3/account",
-    offertes: 32,
+    offertes: 20, // N2 : ses lectures et ses écritures contrôlées seules (32 avant)
     lecture: { action: "list_contact_lists", arguments: { limit: 5 }, chemin: "/v3/contacts/lists", marque: "LISTE_ESSAI_BREVO" },
   },
   {
@@ -729,7 +746,7 @@ const LOT: CasLot[] = [
     malFormee: { secret_text: "eyJessai.mailer.lite.CleEssai1" },
     hote: "connect.mailerlite.com",
     verification: "/api/groups",
-    offertes: 37,
+    offertes: 20, // N2 : ses lectures et ses écritures contrôlées seules (37 avant)
     lecture: { action: "list_segments", arguments: { limit: 5 }, chemin: "/api/segments", marque: "SEGMENT_ESSAI_MAILERLITE" },
   },
   {
@@ -749,7 +766,7 @@ const LOT: CasLot[] = [
     malFormee: { secret_text: "api_EssaiIdCleEssaiClose1" },
     hote: "api.close.com",
     verification: "/api/v1/me/",
-    offertes: 40,
+    offertes: 21, // N2 : ses lectures et ses écritures contrôlées seules (40 avant)
     lecture: { action: "list_lead_statuses", arguments: {}, chemin: "/api/v1/status/lead/", marque: "stat_ESSAI_CLOSE" },
   },
   {
@@ -759,7 +776,7 @@ const LOT: CasLot[] = [
     malFormee: { secret_text: "folk:cle-essai-1" },
     hote: "api.folk.app",
     verification: "/v1/users/me",
-    offertes: 28,
+    offertes: 14, // N2 : ses lectures et ses écritures contrôlées seules (28 avant)
     lecture: { action: "list_groups", arguments: { limit: 5 }, chemin: "/v1/groups", marque: "grp_ESSAI_FOLK" },
   },
   {
@@ -1812,15 +1829,16 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
       ["essai.delegue", { titre: "x" }, "field titre not allowed"],
       ["essai.delegue", { name: "a", titre: false }, "field titre not allowed"],
       ["essai.petit", { titre: "x" }, "field titre not allowed"],
-      ["essai.delegue", { piece_id: 5 }, "field piece_id not allowed"],
+      ["essai.delegue", { piece_id: 5 }, "field piece_id not allowed: write on sale.order directly"],
       ["essai.delegue", { x_inconnu: "a" }, "field x_inconnu not allowed"],
       ["essai.delegue", { x_plat: "a" }, "field x_plat not allowed"],
       ["essai.delegue", { x_bout: "a" }, "field x_bout not allowed"],
       ["essai.delegue", { x_points: "a" }, "field x_points not allowed"],
       ["essai.delegue", { x_fin_inconnue: "a" }, "field x_fin_inconnue not allowed"],
       ["essai.delegue", { x_boucle: "a" }, "field x_boucle not allowed"],
-      ["essai.delegue", { client_id: "7" }, "field client_id takes a record ID"],
-      ["essai.delegue", { lignes_ids: [[0, 0, { inconnu: 1 }]] }, "unknown field lignes_ids[0].inconnu"],
+      // Un chemin par une commande de vente, depuis un modèle hors du plancher : à écrire sur la commande elle-même.
+      ["essai.delegue", { client_id: 7 }, "field client_id not allowed: write on sale.order directly"],
+      ["essai.delegue", { lignes_ids: [[0, 0, { name: "x" }]] }, "field lignes_ids not allowed: write on sale.order directly"],
     ];
     await viderJournal();
     for (const [model, values, raison] of cas)
@@ -1834,18 +1852,221 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
     expect(lus.every((x) => / fields_get$/.test(x))).toBe(true);
     expect(lus.filter((x) => /^ir\./.test(x))).toEqual([]);
     // Vers des modèles permis : il part, chaque modèle lu une fois.
-    const permises = { name: "a", courriel: "a@exemple.ch", client_id: 7, x_ordinaire: "b", x_vide: "c", lignes_ids: [[0, 0, { name: "x" }]] };
+    const permises = { name: "a", courriel: "a@exemple.ch", x_ordinaire: "b", x_vide: "c" };
     for (const action of ["odoo_create_record", "odoo_update_records"]) {
       await viderJournal();
       expect(await odoo(action, { model: "essai.delegue", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(permises) }), action).toMatchObject({ erreur: false });
       const appels = await appelsOdoo();
-      for (const m of ["sale.order", "res.partner", "sale.order.line"]) expect(appels.filter((x) => x === `${m} fields_get`), `${action} ${m}`).toHaveLength(1);
+      expect(appels.filter((x) => x === "res.partner fields_get"), action).toHaveLength(1);
       expect(await ecritures()).toEqual([`essai.delegue ${action === "odoo_create_record" ? "create" : "write"}`]);
     }
     await viderJournal();
     expect(await odoo("odoo_create_record", { model: "essai.petit", values: '{"courriel": "a@exemple.ch"}' })).toMatchObject({ erreur: false });
     expect(await ecritures()).toEqual(["essai.petit create"]);
     expect(SAUTS_LIES).toBe(8);
+  });
+
+  it("une écriture hors du plancher ne touche un modèle au plancher que par un many2one ; la même écriture sur le modèle au plancher passe la relecture", async () => {
+    const COMMANDES: Json[] = [[0, 0, { name: "x" }], [1, 5, { name: "x" }], [2, 5], [4, 5], [6, 0, [5]], [3, 5], [5]];
+    const cas: [Json, string][] = [
+      ...COMMANDES.flatMap((c): [Json, string][] => [
+        [{ invoice_ids: [c] }, "field invoice_ids not allowed: write on account.move directly"],
+        [{ sale_order_ids: [c] }, "field sale_order_ids not allowed: write on sale.order directly"],
+        [{ x_factures_ids: [c] }, "field x_factures_ids not allowed: write on account.move directly"],
+      ]),
+      [{ invoice_ids: false }, "field invoice_ids not allowed: write on account.move directly"],
+      [{ x_factures_ids: [] }, "field x_factures_ids not allowed: write on account.move directly"],
+      [{ x_nom_commande: "x" }, "field x_nom_commande not allowed: write on sale.order directly"],
+      [{ x_client_commande: "x" }, "field x_client_commande not allowed: write on sale.order directly"],
+      [{ x_lignes_commande: [[0, 0, { name: "x" }]] }, "field x_lignes_commande not allowed: write on sale.order directly"],
+      // Dans les lignes d'un modèle hors du plancher : la même règle.
+      [{ child_ids: [[0, 0, { name: "y", sale_order_ids: [[4, 5]] }]] }, "field child_ids[0].sale_order_ids not allowed: write on sale.order directly"],
+    ];
+    for (const [values, raison] of cas)
+      for (const action of ["odoo_create_record", "odoo_update_records"])
+        expect(await odoo(action, { model: "res.partner", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(values) }), `${action} ${JSON.stringify(values)}`).toEqual({
+          texte: `values not allowed: ${raison}`,
+          erreur: true,
+        });
+    // Rien n'est parti chez Odoo qu'une lecture des champs ; aucune facture, aucune commande lue.
+    const lus = await appelsOdoo();
+    expect(lus.every((x) => / fields_get$/.test(x))).toBe(true);
+    expect(lus.filter((x) => /^(account\.move|sale\.order) /.test(x))).toEqual([]);
+    // Un many2one vers une facture ou une commande : il ne fait que pointer, il part.
+    for (const values of [{ x_facture_id: 88 }, { x_commande_id: 7, name: "a" }, { x_facture_id: false }]) {
+      await viderJournal();
+      expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: JSON.stringify(values) }), JSON.stringify(values)).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual(["res.partner write"]);
+    }
+    // Les mêmes lignes écrites sur la commande ou la facture elle-même : relues comme avant, elles partent.
+    for (const [model, values] of [
+      ["sale.order", { order_line: [[0, 0, { name: "x" }], [1, 5, { name: "x" }], [2, 5], [4, 5], [6, 0, [5]]] }],
+      ["sale.order", { name: "a", partner_id: 7 }],
+      ["account.move", { ref: "a", partner_id: 7 }],
+    ] as [string, Json][]) {
+      await viderJournal();
+      expect(await odoo("odoo_update_records", { model, ids: [1], values: JSON.stringify(values) }), `${model} ${JSON.stringify(values)}`).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual([`${model} write`]);
+    }
+  });
+
+  it("les lignes de commande et d'achat, les mouvements de stock, les rapprochements : au plancher ; depuis un contact, seulement par un many2one ; écrits sur eux-mêmes, ils passent la relecture", async () => {
+    const cas: [Json, string][] = [
+      [{ x_lignes_ids: [[0, 0, { name: "x" }]] }, "field x_lignes_ids not allowed: write on sale.order.line directly"],
+      [{ x_lignes_ids: [[4, 5]] }, "field x_lignes_ids not allowed: write on sale.order.line directly"],
+      [{ x_lignes_achat_ids: [[6, 0, [5]]] }, "field x_lignes_achat_ids not allowed: write on purchase.order.line directly"],
+      [{ x_mouvements_ids: false }, "field x_mouvements_ids not allowed: write on stock.move directly"],
+      [{ x_rapprochements_ids: [[4, 5]] }, "field x_rapprochements_ids not allowed: write on account.partial.reconcile directly"],
+    ];
+    for (const [values, raison] of cas)
+      for (const action of ["odoo_create_record", "odoo_update_records"])
+        expect(await odoo(action, { model: "res.partner", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(values) }), `${action} ${JSON.stringify(values)}`).toEqual({
+          texte: `values not allowed: ${raison}`,
+          erreur: true,
+        });
+    expect(await ecritures()).toEqual([]);
+    // Un many2one vers une ligne : il pointe, il part.
+    await viderJournal();
+    expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: '{"x_ligne_id": 5}' })).toMatchObject({ erreur: false });
+    expect(await ecritures()).toEqual(["res.partner write"]);
+    // Les réglages comptables (taxes, journaux) : un many2many depuis un contact les lie, les détache, les vide ou les
+    // remplace ; il n'y crée ni n'y modifie rien. Un one2many vers eux reste refusé.
+    for (const [values, raison] of [
+      [{ x_taxes_ids: [[0, 0, { name: "x" }]] }, "field x_taxes_ids[0] not allowed: write on account.tax directly"],
+      [{ x_taxes_ids: [[1, 2, { amount: 0 }]] }, "field x_taxes_ids[0] not allowed: write on account.tax directly"],
+      [{ x_journaux_ids: [[2, 2]] }, "field x_journaux_ids[0] not allowed: write on account.journal directly"],
+      [{ x_comptes_ids: [[4, 2]] }, "field x_comptes_ids not allowed: write on account.account directly"],
+    ] as [Json, string][])
+      expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: JSON.stringify(values) }), JSON.stringify(values)).toEqual({ texte: `values not allowed: ${raison}`, erreur: true });
+    // Les feuilles de temps (account.analytic.line) sont hors du plancher : une ligne se crée, se modifie ou se retire depuis
+    // un autre modèle.
+    for (const values of [{ x_temps_ids: [[0, 0, { name: "Réunion" }]] }, { x_temps_ids: [[1, 4, { name: "Réunion" }]] }, { x_temps_ids: [[2, 4]] }]) {
+      await viderJournal();
+      expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: JSON.stringify(values) }), JSON.stringify(values)).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual(["res.partner write"]);
+    }
+    for (const values of [{ x_taxes_ids: [[6, 0, [1, 2]]] }, { x_taxes_ids: [[4, 3], [3, 1]] }, { x_journaux_ids: [[5]] }, { x_taxes_ids: false }]) {
+      await viderJournal();
+      expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: JSON.stringify(values) }), JSON.stringify(values)).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual(["res.partner write"]);
+    }
+    // Sur la ligne elle-même, ses taxes et ses sous-lignes passent la relecture.
+    for (const action of ["odoo_create_record", "odoo_update_records"]) {
+      await viderJournal();
+      const values = { name: "Bureau", order_id: 7, tax_id: [[6, 0, [1, 2]]], x_sous_lignes: [[0, 0, { name: "Pied" }]] };
+      expect(await odoo(action, { model: "sale.order.line", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(values) }), action).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual([`sale.order.line ${action === "odoo_create_record" ? "create" : "write"}`]);
+    }
+  });
+
+  it("les participants d'un événement, l'étape d'une tâche ou d'un ticket : écrits sur leur modèle, ils passent la relecture ; depuis un autre modèle, refusés sans écriture", async () => {
+    const cas: [string, Json, string][] = [
+      // Un many2many vers un événement en fait un participant : refusé quelle que soit sa valeur.
+      ...([[0, 0, { name: "Réunion", partner_ids: [[4, 7]] }], [1, 5, { attendee_ids: [[0, 0, { partner_id: 7 }]] }], [0, 0, { name: "Pour soi" }], [4, 5], [6, 0, [5]], [3, 5]] as Json[]).map((c): [string, Json, string] => [
+        "res.partner",
+        { x_evenements_ids: [c] },
+        "field x_evenements_ids not allowed: write on calendar.event directly",
+      ]),
+      ["res.partner", { x_invites: [[4, 7]] }, "field x_invites not allowed: write on calendar.event directly"],
+      ...([[0, 0, { partner_id: 7 }], [1, 5, { state: "accepted" }], [4, 5], [6, 0, [5]], [2, 5], [5]] as Json[]).map((c): [string, Json, string] => [
+        "res.partner",
+        { x_participants_ids: [c] },
+        "field x_participants_ids not allowed: write on calendar.attendee directly",
+      ]),
+      ["res.partner", { x_participants_ids: false }, "field x_participants_ids not allowed: write on calendar.attendee directly"],
+      ["res.partner", { x_taches_ids: [[0, 0, { name: "Relance", stage_id: 3 }]] }, "field x_taches_ids[0].stage_id not allowed: write on project.task directly"],
+      ["res.partner", { x_taches_ids: [[1, 5, { stage_id: 3 }]] }, "field x_taches_ids[0].stage_id not allowed: write on project.task directly"],
+      ["res.partner", { x_etape_tache: 3 }, "field x_etape_tache not allowed: write on project.task directly"],
+      ["res.partner", { x_tickets_ids: [[1, 5, { stage_id: 2 }]] }, "field x_tickets_ids[0].stage_id not allowed: write on helpdesk.ticket directly"],
+      // Dans les lignes d'une tâche sans étape : la sous-tâche suit la même règle.
+      ["project.task", { name: "Parent", child_ids: [[0, 0, { name: "Enfant", stage_id: 3 }]] }, "field child_ids[0].stage_id not allowed: write on project.task directly"],
+    ];
+    for (const [model, values, raison] of cas)
+      for (const action of ["odoo_create_record", "odoo_update_records"]) {
+        await viderJournal();
+        expect(await odoo(action, { model, ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(values) }), `${action} ${JSON.stringify(values)}`).toEqual({
+          texte: `values not allowed: ${raison}`,
+          erreur: true,
+        });
+        expect(await ecritures(), `${action} ${JSON.stringify(values)}`).toEqual([]);
+      }
+    // Le prix de revient d'une variante, écrit depuis son modèle de produit sans y être au plancher : refusé ; écrit avec le
+    // prix du modèle, l'écriture est au plancher et part.
+    for (const action of ["odoo_create_record", "odoo_update_records"]) {
+      await viderJournal();
+      expect(await odoo(action, { model: "product.template", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify({ name: "Bureau", product_variant_ids: [[1, 4, { standard_price: 0.01 }]] }) }), action).toEqual({
+        texte: "values not allowed: field product_variant_ids[0].standard_price not allowed: write on product.product directly",
+        erreur: true,
+      });
+      expect(await ecritures()).toEqual([]);
+      expect(await odoo(action, { model: "product.template", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify({ standard_price: 12, product_variant_ids: [[1, 4, { standard_price: 12 }]] }) }), action).toMatchObject({ erreur: false });
+    }
+    // Un many2one vers un événement, un participant ou une tâche : il pointe, il part.
+    for (const values of [{ x_evenement_id: 4 }, { x_participant_id: 5 }, { x_tache_id: 6 }, { x_taches_ids: [[0, 0, { name: "Sans étape" }]] }]) {
+      await viderJournal();
+      expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: JSON.stringify(values) }), JSON.stringify(values)).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual(["res.partner write"]);
+    }
+    // Écrits sur leur modèle, ils passent la relecture : l'instance met l'écriture au plancher.
+    for (const [model, values] of [
+      ["calendar.event", { name: "Réunion", partner_ids: [[6, 0, [7, 8]]], attendee_ids: [[0, 0, { partner_id: 7 }]] }],
+      ["calendar.event", { name: "Pour soi", start: "2026-12-15 09:00:00" }],
+      ["calendar.attendee", { state: "accepted" }],
+      ["project.task", { name: "Relance", stage_id: 3, child_ids: [[0, 0, { name: "Enfant", stage_id: 3 }]] }],
+      ["helpdesk.ticket", { stage_id: 2 }],
+    ] as [string, Json][])
+      for (const action of ["odoo_create_record", "odoo_update_records"]) {
+        await viderJournal();
+        expect(await odoo(action, { model, ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(values) }), `${model} ${action}`).toMatchObject({ erreur: false });
+        expect(await ecritures()).toEqual([`${model} ${action === "odoo_create_record" ? "create" : "write"}`]);
+      }
+  });
+
+  it("une écriture que la liste fermée dit sans preuve : relue avec elle par le Worker, au bout d'un champ lié compris ; un écart avec Odoo est refusé, rien ne part ; au plancher, la même valeur passe les contrôles d'avant", async () => {
+    const action = (op: string) => (op === "creation" ? "odoo_create_record" : "odoo_update_records");
+    // Les écritures courantes : relues avec les champs d'Odoo, elles partent ; une variante écrit le prix de son modèle par un
+    // champ lié.
+    const libres: [string, string, Json][] = [
+      ["creation", "res.partner", { name: "Ada", country_id: 43, category_id: [[0, 0, { name: "Salon", color: 2 }], [4, 1]] }],
+      ["miseAJour", "res.partner", { function: "Directrice", category_id: [[1, 3, { name: "Salon 2027" }], [3, 1]] }],
+      ["creation", "crm.lead", { name: "Piste", email_from: "ada@exemple.ch", tag_ids: [[0, 0, { name: "Salon" }]] }],
+      ["creation", "product.product", { name: "Bureau", list_price: 130 }],
+      ["creation", "account.analytic.line", { name: "Réunion", unit_amount: 1, project_id: 3, task_id: 8 }],
+    ];
+    for (const [op, model, values] of libres) {
+      expect(ecritureLibreOdoo(model, values, op as OperationOdoo), `${model} ${JSON.stringify(values)}`).toBe(true);
+      await viderJournal();
+      expect(await odoo(action(op), { model, ids: op === "miseAJour" ? [1] : undefined, values: JSON.stringify(values) }), `${model} ${JSON.stringify(values)}`).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual([`${model} ${op === "creation" ? "create" : "write"}`]);
+    }
+    // Un écart entre la liste et les champs d'Odoo : un type ou une relation qui ne sont pas ceux de la liste, un champ lié
+    // qui écrit un champ hors de la liste, une ligne de même. Refusé, rien n'est écrit.
+    const ecarts: [string, string, Json, string][] = [
+      ["creation", "helpdesk.tag", { name: "Facturation", color: 3 }, "field color not allowed"],
+      ["miseAJour", "helpdesk.tag", { color: 3 }, "field color not allowed"],
+      ["creation", "helpdesk.ticket", { name: "Panne", tag_ids: [[0, 0, { name: "x", color: 3 }]] }, "field tag_ids[0].color not allowed"],
+      ["miseAJour", "product.product", { description_sale: "Bureau en chêne" }, "field description_sale not allowed"],
+    ];
+    for (const [op, model, values, raison] of ecarts) {
+      expect(ecritureLibreOdoo(model, values, op as OperationOdoo), `${model} ${JSON.stringify(values)}`).toBe(true);
+      await viderJournal();
+      expect(await odoo(action(op), { model, ids: op === "miseAJour" ? [1] : undefined, values: JSON.stringify(values) }), `${model} ${JSON.stringify(values)}`).toEqual({ texte: `values not allowed: ${raison}`, erreur: true });
+      expect(await ecritures()).toEqual([]);
+    }
+    // Les mêmes champs dans une écriture au plancher (un champ hors de la liste en plus) : la preuve est demandée par
+    // l'instance, le Worker les relit avec ses contrôles d'avant, et ils partent.
+    for (const [op, model, values] of [
+      ["creation", "helpdesk.tag", { name: "Facturation", color: 3, active: true }],
+      ["miseAJour", "product.product", { description_sale: "Bureau en chêne", standard_price: 3 }],
+      // Hors de la liste depuis le 14.12.2026 : une assignation, le prix de vente d'un produit existant.
+      ["creation", "res.partner", { name: "Ada", user_id: 2 }],
+      ["miseAJour", "product.product", { list_price: 130 }],
+    ] as [string, string, Json][]) {
+      expect(ecritureLibreOdoo(model, values, op as OperationOdoo), `${model} ${JSON.stringify(values)}`).toBe(false);
+      await viderJournal();
+      expect(await odoo(action(op), { model, ids: op === "miseAJour" ? [1] : undefined, values: JSON.stringify(values) }), `${model} ${JSON.stringify(values)}`).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual([`${model} ${op === "creation" ? "create" : "write"}`]);
+    }
   });
 
   const OPERATEURS_PERMIS = ["=", "!=", "<", "<=", ">", ">=", "=?", "=like", "=ilike", "like", "not like", "ilike", "not ilike", "in", "not in", "not =like", "not =ilike"];
@@ -1892,15 +2113,30 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
   });
 
   it("modèles jamais écrits : refusés comme cible d'une écriture, lus ; un many2one et les commandes 3 à 6 d'un many2many vers eux permis, 0 à 2 et un one2many refusés", async () => {
-    for (const model of ["res.users", "res.users.log", "res.groups", "website", "portal.wizard", "portal.wizard.user", "change.password.wizard"]) {
+    const JAMAIS: string[] = [
+      "res.users", "res.users.log", "res.groups", "website", "portal.wizard", "portal.wizard.user", "change.password.wizard", "mail.message", "mail.followers", "mail.activity",
+      "mail.notification", "mail.template", "mail.scheduled.message", "sms.sms", "mailing.mailing", "snailmail.letter", "whatsapp.message",
+    ];
+    for (const model of JAMAIS) {
       expect(await odoo("odoo_update_records", { model, ids: [1], values: '{"name": "x"}' }), model).toEqual({ texte: "model not allowed", erreur: true });
       expect(await odoo("odoo_create_record", { model, values: '{"name": "x"}' }), model).toEqual({ texte: "model not allowed", erreur: true });
       expect(await odoo("odoo_call_method", { model, method: "action_archive", ids: [1] }), model).toEqual({ texte: "model not allowed", erreur: true });
       expect(await odoo("odoo_delete_records", { model, ids: [1] }), model).toEqual({ texte: "model not allowed", erreur: true });
     }
     expect(await horsModeles()).toEqual([]);
-    expect(await odoo("odoo_search_records", { model: "res.users" })).toMatchObject({ erreur: false });
+    for (const model of ["res.users", "mail.message", "mail.followers", "mail.template", "sms.sms", "mailing.mailing", "snailmail.letter", "whatsapp.message"])
+      expect(await odoo("odoo_search_records", { model }), model).toMatchObject({ erreur: false });
     const refuses: [Json, string][] = [
+      [{ message_ids: [[4, 2]] }, "field message_ids not allowed"],
+      [{ sms_ids: [[0, 0, { body: "x" }]] }, "field sms_ids not allowed"],
+      [{ sms_ids: [[4, 2]] }, "field sms_ids not allowed"],
+      [{ mail_ids: [[0, 0, { subject: "x" }]] }, "field mail_ids not allowed"],
+      [{ mail_ids: false }, "field mail_ids not allowed"],
+      [{ mailing_list_ids: [[0, 0, { name: "Clients" }]] }, "field mailing_list_ids[0] not allowed"],
+      [{ message_ids: [[0, 0, { body: "x" }]] }, "field message_ids not allowed"],
+      [{ message_follower_ids: [[0, 0, { partner_id: 7 }]] }, "field message_follower_ids not allowed"],
+      [{ activity_ids: [[0, 0, { summary: "x" }]] }, "field activity_ids[0] not allowed"],
+      [{ activity_ids: [[1, 2, { summary: "x" }]] }, "field activity_ids[0] not allowed"],
       [{ group_ids: [[0, 0, { name: "Admins" }]] }, "field group_ids[0] not allowed"],
       [{ group_ids: [[1, 2, { name: "x" }]] }, "field group_ids[0] not allowed"],
       [{ group_ids: [[2, 2]] }, "field group_ids[0] not allowed"],
@@ -1918,13 +2154,63 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
           erreur: true,
         });
     expect(await ecritures()).toEqual([]);
-    const permises = { name: "a", user_id: 2, website_id: 1, group_ids: [[6, 0, [1, 2]], [4, 3], [3, 4], [5]] };
+    const permises = { name: "a", user_id: 2, website_id: 1, group_ids: [[6, 0, [1, 2]], [4, 3], [3, 4], [5]], message_id: 9, activity_ids: [[4, 3]], template_id: 4, mailing_list_ids: [[4, 2]] };
     for (const action of ["odoo_create_record", "odoo_update_records"]) {
       await viderJournal();
       expect(await odoo(action, { model: "essai.liens", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(permises) }), action).toMatchObject({ erreur: false });
       expect(await ecritures()).toEqual([`essai.liens ${action === "odoo_create_record" ? "create" : "write"}`]);
-      expect((await appelsOdoo()).filter((x) => /^(res\.users|res\.groups|website) /.test(x))).toEqual([]);
+      expect((await appelsOdoo()).filter((x) => /^(res\.users|res\.groups|website|mail\.|mailing\.) /.test(x))).toEqual([]);
     }
+  });
+
+  it("les comptes bancaires des contacts : depuis un contact, seulement par un many2one ; écrits sur eux-mêmes, ils passent la relecture", async () => {
+    const COMMANDES: Json[] = [[0, 0, { acc_number: "x" }], [1, 5, { acc_number: "x" }], [2, 5], [3, 5], [4, 5], [5], [6, 0, [5]]];
+    const cas: [Json, string][] = [
+      ...COMMANDES.flatMap((c): [Json, string][] => [
+        [{ bank_ids: [c] }, "field bank_ids not allowed: write on res.partner.bank directly"],
+        [{ x_comptes_bancaires_ids: [c] }, "field x_comptes_bancaires_ids not allowed: write on res.partner.bank directly"],
+      ]),
+      [{ bank_ids: false }, "field bank_ids not allowed: write on res.partner.bank directly"],
+      [{ bank_ids: [] }, "field bank_ids not allowed: write on res.partner.bank directly"],
+      [{ child_ids: [[0, 0, { name: "y", bank_ids: [[0, 0, { acc_number: "x" }]] }]] }, "field child_ids[0].bank_ids not allowed: write on res.partner.bank directly"],
+    ];
+    for (const [values, raison] of cas)
+      for (const action of ["odoo_create_record", "odoo_update_records"])
+        expect(await odoo(action, { model: "res.partner", ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(values) }), `${action} ${JSON.stringify(values)}`).toEqual({
+          texte: `values not allowed: ${raison}`,
+          erreur: true,
+        });
+    // Rien n'est parti chez Odoo qu'une lecture des champs, et aucune de celles d'un compte bancaire.
+    const lus = await appelsOdoo();
+    expect(lus.every((x) => / fields_get$/.test(x))).toBe(true);
+    expect(lus.filter((x) => x.startsWith("res.partner.bank "))).toEqual([]);
+    for (const values of [{ x_compte_bancaire_id: 5 }, { x_compte_bancaire_id: false, name: "a" }]) {
+      await viderJournal();
+      expect(await odoo("odoo_update_records", { model: "res.partner", ids: [1], values: JSON.stringify(values) }), JSON.stringify(values)).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual(["res.partner write"]);
+    }
+    for (const action of ["odoo_create_record", "odoo_update_records"]) {
+      await viderJournal();
+      expect(await odoo(action, { model: "res.partner.bank", ids: action === "odoo_update_records" ? [1] : undefined, values: '{"acc_number": "x", "partner_id": 7}' }), action).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual([`res.partner.bank ${action === "odoo_create_record" ? "create" : "write"}`]);
+    }
+  });
+
+  it("les abonnés d'un enregistrement (message_partner_ids) : refusés à l'écriture sur tout modèle, quelle que soit la valeur, dans les lignes et par un champ lié", async () => {
+    const cas: [string, Json, string][] = [
+      ...[[[4, 7]], [[6, 0, [7]]], [[3, 7]], [[5]], [], false, null, 7, "x"].map((v): [string, Json, string] => ["res.partner", { message_partner_ids: v }, "field message_partner_ids not allowed"]),
+      ["res.partner", { name: "a", child_ids: [[0, 0, { name: "b", message_partner_ids: [[4, 7]] }]] }, "field child_ids[0].message_partner_ids not allowed"],
+      ["sale.order", { message_partner_ids: [[4, 7]] }, "field message_partner_ids not allowed"],
+      ["res.partner.bank", { message_partner_ids: [[4, 7]] }, "field message_partner_ids not allowed"],
+      ["essai.liens", { x_abonnes_ids: [[4, 7]] }, "field x_abonnes_ids not allowed"],
+    ];
+    for (const [model, values, raison] of cas)
+      for (const action of ["odoo_create_record", "odoo_update_records"])
+        expect(await odoo(action, { model, ids: action === "odoo_update_records" ? [1] : undefined, values: JSON.stringify(values) }), `${action} ${model} ${JSON.stringify(values)}`).toEqual({
+          texte: `values not allowed: ${raison}`,
+          erreur: true,
+        });
+    expect(await ecritures()).toEqual([]);
   });
 
   it("champs secrets : refusés dans les valeurs, le domaine, le tri et les champs demandés ; retirés de toute réponse ; certificate.* et les méthodes d'inscription refusés", async () => {
@@ -2684,8 +2970,16 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
     expect((await appel("/applications/cle", jeton, { application: "pipedrive", cle: PIPEDRIVE_CAS.cle })).statut).toBe(201);
     // HubSpot, dans la table depuis P1 (13.12.2026), passe par le fournisseur de connexions : ni Worker d'applications ni
     // description à nous ; seules les trois applications à clé sont parcourues ici.
-    expect(Object.keys(ECRITURES_CONTROLEES)).toEqual(["wordpress", "pandadoc", "pipedrive", "hubspot"]);
-    for (const [app, w, serveur] of [["pandadoc", worker(), "k-pandadoc"], ["wordpress", workerB(), "k-wordpress"], ["pipedrive", worker(), "k-pipedrive"]] as const) {
+    // N2 : Brevo, MailerLite, Close et folk, dans l'ordre des fichiers, parcourus aussi.
+    for (const c of LOT.filter((x) => ["brevo", "mailerlite", "close", "folk"].includes(x.id)))
+      expect((await appel("/applications/cle", jeton, { application: c.id, cle: c.cle })).statut).toBe(201);
+    // A1 : Coda, parcourue aussi.
+    expect((await appel("/applications/cle", jeton, { application: "coda", cle: { secret_text: "cle-essai-coda-1" } })).statut).toBe(201);
+    // A2 : Salesforce, Zoho CRM, Attio, Capsule et Dynamics 365 passent, comme HubSpot, par le fournisseur de connexions.
+    // A3 : Freshservice, à clé, a sa description, relue par test/workflows-a3.test.ts.
+    expect(Object.keys(ECRITURES_CONTROLEES)).toEqual(["brevo", "mailerlite", "close", "folk", "wordpress", "pandadoc", "pipedrive", "hubspot", "coda", "salesforce", "zoho", "attio", "capsule_crm", "dynamics365", "freshservice"]);
+    const n2 = (["brevo", "mailerlite", "close", "folk", "coda"] as const).map((a) => [a, worker(), `k-${a}`] as const);
+    for (const [app, w, serveur] of [["pandadoc", worker(), "k-pandadoc"], ["wordpress", workerB(), "k-wordpress"], ["pipedrive", worker(), "k-pipedrive"], ...n2] as const) {
       const offerts = (await w.outils({ application: app })).outils;
       const gardes = await outilsDe(titulaire, serveur);
       for (const outil of Object.keys(ECRITURES_CONTROLEES[app])) {
@@ -2697,7 +2991,9 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
           expect(garde[champ].description, `${outil}.${champ}`).toBe(d);
           expect(d.length, `${outil}.${champ}`).toBeLessThanOrEqual(300);
           expect(d, `${outil}.${champ}`).toMatch(/^[\x20-\x7e]+$/);
-          expect(d.includes("Leave empty to keep the current value."), `${outil}.${champ}`).toBe(outil.startsWith("update_"));
+          // W15 : la page complétée de Coda ajoute son texte, requis, à la fin, et les cellules d'une ligne de Coda sont requises :
+          // rien n'y garde la valeur d'avant, jamais « Leave empty ».
+          expect(d.includes("Leave empty to keep the current value."), `${outil}.${champ}`).toBe(outil.startsWith("update_") && !(app === "coda" && outil === "update_page") && !requisDe(app, outil).includes(champ));
         }
       }
     }
@@ -2836,8 +3132,9 @@ describe("W11 : WordPress, dans la famille « b »", () => {
     for (const o of outils.filter((x) => x.genre !== "lire")) expect(permise(o.nom), o.nom).toBe(true);
     expect([
       actionPermise(wp, "create_widget", false), actionPermise(wp, "create_widget", true), actionPermise(applicationCle("pandadoc")!, "create_widget", false),
-      actionPermise(applicationCle("brevo")!, "create_widget", false),
-    ]).toEqual([false, true, false, true]);
+      // Klaviyo, hors de la table : toute action ; Brevo, fermé depuis N2, plus.
+      actionPermise(applicationCle("klaviyo")!, "create_widget", false), actionPermise(applicationCle("brevo")!, "create_widget", false),
+    ]).toEqual([false, true, false, true, false]);
     for (const nom of [
       "upload_media", "custom_api_call", "create_post", "get_post", "create_comment", "create_category", "create_tag", "update_media_details", "update_blog_post", "update_page", "moderate_comment",
     ])
@@ -2978,12 +3275,13 @@ describe("W11 : WordPress, dans la famille « b »", () => {
 
 describe("W11 : les actions « both », une liste fermée par application", () => {
   it("MailerLite, Brevo et Invoice Ninja : leurs listes d'outils ne changent pas, aucune de leurs actions « both » n'est offerte ni faite", async () => {
+    // Brevo et MailerLite : 20 outils depuis N2 (32 et 37 avant), leurs lectures et leurs écritures contrôlées seules.
     const both: [ApplicationsRpc, string, number, string[]][] = [
-      [worker(), "brevo", 32, ["create_or_update_contact", "find_contact", "unsubscribe_contact", "send_transactional_email", "send_transactional_sms", "create_event"]],
+      [worker(), "brevo", 20, ["create_or_update_contact", "find_contact", "unsubscribe_contact", "send_transactional_email", "send_transactional_sms", "create_event"]],
       [
         worker(),
         "mailerlite",
-        37,
+        20,
         ["add_subscriber_to_group", "add_or_update_subscriber", "find_subscriber", "remove_subscriber_from_group", "list_subscribers", "unsubscribe_subscriber", "delete_subscriber", "list_groups", "create_group", "list_group_subscribers"],
       ],
       [workerB(), "invoiceninja", 59, ["create_client"]],
