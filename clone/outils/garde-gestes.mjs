@@ -33,6 +33,15 @@ const OUTILS_MAX = 1000;
 const objet = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 
 /**
+ * La règle du clone (commun/fournisseur.ts) : une clé du schéma d'entrée qui nomme le fournisseur, à tout niveau, et
+ * l'instance n'offre pas l'outil (src/titulaire/tiers.ts, cleNommee). Le script copié sans le dossier (releve-structures.mjs
+ * n'en prend que VERSION) prend le nom dans l'adresse de l'API.
+ */
+const REGLE = new URL("../commun/fournisseur.ts", import.meta.url);
+const nommeFournisseur = existsSync(REGLE) ? (await import(REGLE.href)).nommeFournisseur : (t) => t.toLowerCase().includes(new URL(URL_API).hostname.split(".").at(-2));
+export const cleNommee = (v) => !!v && typeof v === "object" && Object.entries(v).some(([k, w]) => nommeFournisseur(k) || cleNommee(w));
+
+/**
  * Les fichiers des applications (atelier/gabarits/catalogue/_applications/<application>.json, lot S2a), lus tels quels :
  * par nom de fichier, son contenu. Le clone les relit à son chargement (commun/tables-applications.ts) ; la garde n'y lit
  * que les cellules et les noms des formes d'identifiants.
@@ -80,9 +89,30 @@ export const deprecie = (x) =>
 export function extraireCellules(applications) {
   const cellules = {};
   for (const [a, f] of Object.entries(applications))
-    if (f?.cellules && typeof f.cellules.outil === "string" && typeof f.cellules.chemin === "string") cellules[a] = { outil: f.cellules.outil, chemin: f.cellules.chemin };
+    if (f?.cellules && typeof f.cellules.outil === "string" && typeof f.cellules.chemin === "string") {
+      // W15 : la recherche (la formule) et la modification d'une ligne posent aussi leurs cellules, chacune sur son outil.
+      const { recherche: r, modification: m } = f.cellules;
+      const autres = {
+        ...(typeof r?.outil === "string" && typeof r.formule === "string" ? { [r.outil]: r.formule } : {}),
+        ...(typeof m?.outil === "string" && typeof m.chemin === "string" ? { [m.outil]: m.chemin } : {}),
+      };
+      cellules[a] = { outil: f.cellules.outil, chemin: f.cellules.chemin, ...(Object.keys(autres).length ? { autres } : {}) };
+    } else {
+      // W15 : une écriture contrôlée en « cellules » (Coda, update_row_by_id) reçoit les cellules dans son champ.
+      const recues = Object.entries(objet(f?.ecritures_controlees) ? f.ecritures_controlees : {}).flatMap(([outil, champs]) =>
+        Object.entries(objet(champs) ? champs : {}).filter(([, v]) => v === "cellules").map(([champ]) => [outil, champ]),
+      );
+      if (recues.length) {
+        const [[outil, chemin], ...reste] = recues;
+        cellules[a] = { outil, chemin, ...(reste.length ? { autres: Object.fromEntries(reste) } : {}) };
+      }
+    }
   return cellules;
 }
+
+/** Où une correspondance pose ses cellules : le chemin de la création, ou celui de son outil (W15), ou undefined. */
+const cheminCellules = (c, cellule) =>
+  !cellule ? undefined : cellule.outil === c.outil ? cellule.chemin : objet(cellule.autres) && Object.hasOwn(cellule.autres, c.outil) ? cellule.autres[c.outil] : undefined;
 
 /** Les chemins que pose ou décrit une correspondance, chacun avec sa source ; les clés inconnues de la garde, à part. */
 export function cheminsDe(c, cellule) {
@@ -90,7 +120,8 @@ export function cheminsDe(c, cellule) {
   for (const [champ, ch] of Object.entries(objet(c.champs) ? c.champs : {})) if (typeof ch === "string") chemins.push({ chemin: ch, source: "champs", champ });
   for (const k of LISTES_CHEMINS) for (const ch of Array.isArray(c[k]) ? c[k] : []) if (typeof ch === "string") chemins.push({ chemin: ch, source: k });
   for (const k of OBJETS_CHEMINS) for (const ch of Object.keys(objet(c[k]) ? c[k] : {})) chemins.push({ chemin: ch, source: k });
-  if (c.cellules !== undefined && cellule) chemins.push({ chemin: cellule.chemin, source: "cellules" });
+  const chemin = cheminCellules(c, cellule);
+  if (c.cellules !== undefined && chemin) chemins.push({ chemin, source: "cellules" });
   return chemins;
 }
 
@@ -121,7 +152,7 @@ export function comparer(table, listes, cellules = {}, vues = {}) {
       if (inconnues.length) r.problemes.push(`clé de correspondance que la garde ne lit pas : ${inconnues.join(", ")}`);
       const cellule = Object.hasOwn(cellules, application) ? cellules[application] : undefined;
       if (c.cellules !== undefined && !cellule) r.problemes.push("cellules sans chemin trouvé dans le fichier de l'application (_applications, « cellules »)");
-      if (c.cellules !== undefined && cellule && cellule.outil !== c.outil) r.problemes.push(`cellules écrites pour ${cellule.outil}, pas pour cet outil`);
+      if (c.cellules !== undefined && cellule && !cheminCellules(c, cellule)) r.problemes.push(`cellules écrites pour ${cellule.outil}, pas pour cet outil`);
       const items = Array.isArray(listes?.[application]) ? listes[application] : [];
       // Un même nom deux fois : la version vivante l'emporte sur la dépréciée.
       const memes = items.filter((x) => x?.slug === c.outil);
@@ -134,6 +165,7 @@ export function comparer(table, listes, cellules = {}, vues = {}) {
       else if (Array.isArray(vues?.[application]) && vivantsDe(items).length > OUTILS_MAX && !vues[application].includes(c.outil))
         r.problemes.push(`outil hors des ${OUTILS_MAX} que lit le relais`);
       const schema = objet(x.input_parameters) ? x.input_parameters : {};
+      if (cleNommee(schema)) r.problemes.push("schéma d'entrée avec une clé qui nomme le fournisseur : l'instance n'offre pas l'outil");
       const proprietes = new Set(Object.keys(objet(schema.properties) ? schema.properties : {}));
       const chemins = cheminsDe(c, cellule);
       const inconnus = new Map();

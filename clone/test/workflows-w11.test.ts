@@ -431,7 +431,30 @@ describe("la couture des écritures contrôlées", () => {
       },
       // La personne créée de Pipedrive et le contact de HubSpot, la tâche de HubSpot : P1 (décision de Julien du 13.12.2026).
       pipedrive: { create_activity: { subject: "ligne", note: "texte" }, create_person: { first_name: "ligne", last_name: "ligne" } },
-      hubspot: { HUBSPOT_CREATE_TASK: { hs_task_subject: "ligne", hs_task_body: "texte" }, HUBSPOT_CREATE_CONTACT: { firstname: "ligne", lastname: "ligne" } },
+      // W16 : la note et l'affaire de HubSpot ; la note de Salesforce, de Capsule et de Dynamics 365, l'affaire de Dynamics 365.
+      hubspot: {
+        HUBSPOT_CREATE_TASK: { hs_task_subject: "ligne", hs_task_body: "texte" }, HUBSPOT_CREATE_CONTACT: { firstname: "ligne", lastname: "ligne" },
+        HUBSPOT_CREATE_NOTE: { hs_note_body: "texte" }, HUBSPOT_CREATE_DEAL: { dealname: "ligne" },
+      },
+      // Le lot N2 (décisions de Julien du 14.12.2026) : le contact et la tâche de Close et de folk, les brouillons de MailerLite et de Brevo.
+      close: { create_contact_ai: { name: "ligne" }, create_task: { text: "texte" } },
+      folk: { create_person_ai: { firstName: "ligne", lastName: "ligne" }, create_task: { title: "ligne", description: "texte" } },
+      mailerlite: { create_campaign_draft: { name: "ligne", subject: "ligne" } },
+      brevo: { create_email_campaign: { name: "ligne", subject: "ligne", preview_text: "ligne" } },
+      // Le lot A1 : la page créée dans Coda (test/workflows-a1-documents.test.ts) ; W15 : le texte ajouté à la fin d'une page Coda
+      // et les cellules d'une ligne modifiée (test/workflows-w15-*.test.ts).
+      coda: { create_page: { name: "ligne", content: "texte" }, update_page: { content: "texte" }, update_row_by_id: { cells: "cellules" } },
+      // Le lot A2 : le contact et la tâche des cinq CRM portés (test/workflows-a2.test.ts).
+      salesforce: { SALESFORCE_CREATE_CONTACT: { first_name: "ligne", last_name: "ligne" }, SALESFORCE_CREATE_NOTE: { title: "ligne", body: "texte" } },
+      zoho: { ZOHO_CREATE_CONTACT: { first_name: "ligne", last_name: "ligne" } },
+      attio: { ATTIO_CREATE_TASK: { content: "ligne" } },
+      capsule_crm: { CAPSULE_CRM_CREATE_PARTY: { firstName: "ligne", lastName: "ligne" }, CAPSULE_CRM_CREATE_TASK: { description: "ligne", detail: "texte" }, CAPSULE_CRM_CREATE_ENTRY: { content: "texte" } },
+      dynamics365: {
+        DYNAMICS365_DYNAMICSCRM_CREATE_CONTACT: { firstname: "ligne", lastname: "ligne" }, DYNAMICS365_CREATE_TASK: { subject: "ligne", description: "texte" },
+        DYNAMICS365_CREATE_ANNOTATION: { subject: "ligne", note_text: "texte" }, DYNAMICS365_DYNAMICSCRM_CREATE_OPPORTUNITY: { name: "ligne" },
+      },
+      // Le lot A3 : la réponse à un ticket Freshservice (test/workflows-a3.test.ts).
+      freshservice: { ai_reply_to_ticket: { body: "texte" } },
     });
     expect(Object.isFrozen(ECRITURES_CONTROLEES) && Object.isFrozen(ECRITURES_CONTROLEES.wordpress) && Object.isFrozen(ECRITURES_CONTROLEES.wordpress.create_blog_post)).toBe(true);
     expect(Object.isFrozen(ECRITURES_CONTROLEES.pipedrive) && Object.isFrozen(ECRITURES_CONTROLEES.pipedrive.create_activity) && Object.isFrozen(CHAMPS_FERMES.pipedrive.create_activity)).toBe(true);
@@ -468,7 +491,9 @@ describe("la couture des écritures contrôlées", () => {
   });
 
   it("le reste d'une écriture WordPress est fermé : un champ hors de la liste, ou une valeur hors de sa forme, refusés", () => {
-    expect(Object.keys(CHAMPS_FERMES)).toEqual(["wordpress", "pandadoc", "pipedrive"]);
+    // Brevo, MailerLite, Close et folk : le lot N2, dans l'ordre des fichiers (le rang de leur clé).
+    // Capsule : le lot A2, la date seule de sa tâche.
+    expect(Object.keys(CHAMPS_FERMES)).toEqual(["brevo", "mailerlite", "close", "folk", "wordpress", "pandadoc", "pipedrive", "coda", "capsule_crm", "freshservice"]);
     for (const a of ["wordpress", "pandadoc", "pipedrive"]) expect(Object.keys(CHAMPS_FERMES[a]), a).toEqual(Object.keys(ECRITURES_CONTROLEES[a]));
     // La tâche Pipedrive : sa date seule, en plus de ses deux textes ; ni son type ni une heure (posés par l'action, ou jamais).
     expect(Object.keys(champsFermes("pipedrive", "create_activity")!)).toEqual(["due_date"]);

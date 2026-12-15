@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "application": "zoho_books",
+  "identifiants": {
+    "organisations_zoho": { "genre": "signes", "alphabet": ["chiffres"], "debut": ["chiffres_sans_zero"], "longueur": [6, 20] }
+  },
+  "coupes": {
+    "zoho_books_factures": {
+      "outil": "ZOHO_BOOKS_LIST_INVOICES",
+      "chemins": [
+        "page_context.has_more_page", "invoices[].invoice_number", "invoices[].status", "invoices[].customer_name", "invoices[].date", "invoices[].due_date",
+        "invoices[].currency_code", "invoices[].total", "invoices[].balance"
+      ],
+      "plafond": 20,
+      "exiges": ["invoices"]
+    },
+    "zoho_books_factures_fournisseurs": {
+      "outil": "ZOHO_BOOKS_LIST_BILLS",
+      "chemins": [
+        "page_context.has_more_page", "bills[].bill_number", "bills[].vendor_name", "bills[].status", "bills[].date", "bills[].due_date", "bills[].currency_code",
+        "bills[].total", "bills[].balance"
+      ],
+      "plafond": 20,
+      "exiges": ["bills"]
+    }
+  }
+}

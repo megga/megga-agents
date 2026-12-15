@@ -119,8 +119,11 @@ export function sansCitations(t: string): string {
 }
 
 /** Un exemple d'écriture du titulaire : sans ce qu'il cite ; sur une ligne, les retours devenant « / », et borné. */
-function exemple(t: string): string {
-  return ligne(sansCitations(t).split("\n").join(" / ").replace(/(?:\s*\/\s*)+$/, ""));
+export function exemple(t: string): string {
+  const s = sansCitations(t).split("\n").join(" / ");
+  let fin = s.length;
+  while (fin > 0 && /[\s/]/.test(s[fin - 1])) fin--;
+  return ligne(s.slice(0, fin));
 }
 
 /** Les personnes non confirmées que le dossier d'une tâche nomme, au plus. */

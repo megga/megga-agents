@@ -19,10 +19,11 @@ import { FenetreQuestion, type Question } from "./question";
 // La tête du dossier d'un clone (toile, .ko-dtete.kk-fiche) : le visage (les initiales de l'adresse), l'e-mail en titre, ses
 // puces (le pays, le forfait, l'état : coupé par MEGGA, actif ou inactif ; la relance demandée), le « … » des gestes et la
 // croix qui ferme. Les gestes, chacun derrière sa question : relancer (à deux : demander, puis une autre personne confirme),
-// déconnecter partout, retirer la double authentification, suspendre (avec un motif) ou réactiver, couper. Chacun est borné
+// déconnecter partout, retirer la double authentification, suspendre (avec un motif) ou réactiver, couper, supprimer le compte
+// (la fiche se ferme ensuite : le clone n'est plus). Chacun est borné
 // par son droit côté serveur (clones.gerer, comptes.gerer) ; la page relue dit le nouvel état, le toast le geste fait.
 
-export type CompteDuClone = { id: string; suspendu: boolean; sessions: number; deuxFacteurs: boolean; main: boolean };
+export type CompteDuClone = { id: string; suspendu: boolean; sessions: number; deuxFacteurs: boolean; main: boolean; supprimer: boolean };
 
 export function TeteFiche({ titulaire, courriel, pays, forfait, etat, relance, gerer, compte }: {
   titulaire: string;
@@ -117,8 +118,9 @@ export function TeteFiche({ titulaire, courriel, pays, forfait, etat, relance, g
             },
       );
   }
+  // Les gestes rouges qui défont le clone (couper, supprimer le compte), après une séparation.
+  if (gestes.length && ((gerer && etat && etat !== "coupe") || compte?.supprimer)) gestes.push("separation");
   if (gerer && etat && etat !== "coupe") {
-    if (gestes.length) gestes.push("separation");
     gestes.push({
       texte: TCA.couper,
       icone: "alimentation",
@@ -135,6 +137,23 @@ export function TeteFiche({ titulaire, courriel, pays, forfait, etat, relance, g
         }),
     });
   }
+  if (compte?.supprimer)
+    gestes.push({
+      texte: TA.supprimerCompte,
+      icone: "corbeille",
+      rouge: true,
+      faire: () =>
+        setQuestion({
+          titre: TA.supprimerCompteTitre(nom),
+          apercu: TA.effetSupprimerCompte,
+          oui: TA.supprimer,
+          faire: async () => {
+            await envoyer(`${clone}/supprimer`, "POST", {});
+            fermerDossier();
+            fait(TA.compteSupprime);
+          },
+        }),
+    });
 
   return (
     <header className="kk-dtete">

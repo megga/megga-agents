@@ -77,9 +77,11 @@ export interface ApplicationCle {
   hoteDe?: string;
   /**
    * La clé part aussi en « Basic » (base64 de « utilisateur:mot de passe ») : les deux champs que l'intégration y met, le mot
-   * de passe absent quand elle envoie « clé: » (Close). sansCle (applications/src/moteur.ts) masque aussi cette forme.
+   * de passe absent quand elle envoie « clé: » (Close). sansCle (applications/src/moteur.ts) masque aussi cette forme. Un mot
+   * de passe que l'intégration écrit tel quel, au lieu d'un champ (lot A3, Freshservice : « clé:X ») : `motDePasseLitteral`,
+   * jamais avec `motDePasse`.
    */
-  basic?: { utilisateur: string; motDePasse?: string };
+  basic?: { utilisateur: string; motDePasse?: string; motDePasseLitteral?: string };
   /**
    * Les actions qui prennent un nom de modèle libre (Odoo : `model`) : le champ, les modèles jamais permis, quelle que soit
    * l'action (« ir.* » : tout ce qui commence par « ir. »), et ceux permis seulement à une action marquée lecture ou
@@ -101,6 +103,13 @@ export interface ApplicationCle {
    * en cent signes : l'instance n'en garde pas plus (src/titulaire/tiers.ts, schemaPropre).
    */
   descriptions?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  /**
+   * La description d'une action de lecture vue par le modèle et par le sas à la place de celle de l'intégration, par action
+   * (W15, en anglais) : Coda, `list_rows`, dont la description du paquet renvoie vers « Delete Rows » et ferait d'une
+   * recherche une action au plancher (src/titulaire/tiers.ts, genreTiers). Le Worker ne la prend que pour une action que
+   * l'intégration classe en lecture ou en recherche : une écriture garde toujours la sienne.
+   */
+  lecturesDecrites?: Readonly<Record<string, string>>;
   /**
    * Une liste fermée d'actions que l'intégration marque `audience: "both"` (pour un écran et pour un agent), offertes en plus
    * de celles marquées « ai » (PandaDoc : l'envoi d'un document et son rappel). Une action de la liste qui ne serait plus
@@ -143,6 +152,33 @@ export interface ApplicationCle {
    * restent le secours, quand le site n'offre pas cette page.
    */
   accord?: boolean;
+  /**
+   * Les listes lues chez l'éditeur que le modèle remplit lui-même, par action (lot N2, décision 3 de Julien du 14.12.2026 :
+   * `list_ids` de `create_email_campaign` chez Brevo). Seulement une entrée de LISTES_OUVERTES, qu'il faut aussi déclarer ici.
+   */
+  listesOuvertes?: Readonly<Record<string, readonly string[]>>;
+}
+
+/**
+ * Les seules listes lues chez l'éditeur (MULTI_SELECT_DROPDOWN) qu'un fichier d'application peut ouvrir au modèle, par
+ * application, action et champ, avec le type de leurs éléments (lot N2, décision 3 de Julien du 14.12.2026). Brevo,
+ * create_email_campaign, list_ids : les listes de contacts d'une campagne, des nombres (le paquet 0.6.2 les relit par
+ * `.map(Number)`). Chacune est un champ fermé de son action (commun/ecritures.ts) et doit être déclarée par le fichier de son
+ * application (« cle », « listesOuvertes ») : une entrée qu'il ne déclare pas, ou une déclaration hors de cette liste, est
+ * refusée au chargement (tableCle). Le Worker d'applications ne l'ouvre que si l'intégration la déclare en
+ * MULTI_SELECT_DROPDOWN (applications/src/moteur.ts, outils).
+ */
+export const LISTES_OUVERTES: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, "number">>>>>> = Object.freeze({
+  brevo: Object.freeze({ create_email_campaign: Object.freeze({ list_ids: "number" as const }) }),
+});
+
+/** Le type des éléments d'une liste ouverte (LISTES_OUVERTES et le fichier de l'application), ou undefined. Des clés propres seulement. */
+export function listeOuverte(a: ApplicationCle, action: string, champ: string): "number" | undefined {
+  const declares = a.listesOuvertes && Object.hasOwn(a.listesOuvertes, action) ? a.listesOuvertes[action] : [];
+  if (!declares.includes(champ) || !Object.hasOwn(LISTES_OUVERTES, a.id)) return undefined;
+  const parAction = LISTES_OUVERTES[a.id];
+  if (!Object.hasOwn(parAction, action) || !Object.hasOwn(parAction[action], champ)) return undefined;
+  return parAction[action][champ];
 }
 
 /**
@@ -176,6 +212,11 @@ export type Relu = "domaine" | "tri" | "methode" | "arguments" | "options" | "ch
 /** Les champs relus d'une action et leur règle (relus) ; aucun hors de la liste. Seulement des clés propres. */
 export function relusDe(a: ApplicationCle, action: string): Readonly<Record<string, Relu>> {
   return a.relus && Object.hasOwn(a.relus, action) ? a.relus[action] : {};
+}
+
+/** Notre description d'une lecture (lecturesDecrites), ou undefined. Seulement une clé propre. */
+export function lectureDecrite(a: ApplicationCle, action: string): string | undefined {
+  return a.lecturesDecrites && Object.hasOwn(a.lecturesDecrites, action) ? a.lecturesDecrites[action] : undefined;
 }
 
 /** Notre description d'un champ (descriptions), ou undefined : celle de l'intégration reste. Seulement des clés propres. */
@@ -259,7 +300,22 @@ export function tableCle(applications: readonly FichierApplication[]): readonly 
       if (adresseSure(`https://${h}`) !== `https://${h}`) refus(`hôte « ${h} » refusé`, "hotes", String(i));
     });
     if (d.hoteDe !== undefined && champs.find((c) => c.nom === d.hoteDe)?.sorte !== "adresse") refus("champ d'adresse absent", "hoteDe");
-    if (d.basic) for (const [k, v] of Object.entries(d.basic)) if (!noms.includes(v)) refus("champ absent", "basic", k);
+    if (d.basic) for (const [k, v] of Object.entries(d.basic)) if (k !== "motDePasseLitteral" && !noms.includes(v)) refus("champ absent", "basic", k);
+    // Le mot de passe écrit tel quel (lot A3) : jamais le nom d'un champ de la clé, que le masque prendrait pour la valeur.
+    if (d.basic?.motDePasseLitteral !== undefined && noms.includes(d.basic.motDePasseLitteral)) refus("mot de passe pris pour un champ", "basic", "motDePasseLitteral");
+    // Les listes ouvertes (lot N2) : chacune de LISTES_OUVERTES et champ fermé de son action ; chaque entrée de LISTES_OUVERTES
+    // pour cette application, déclarée ici.
+    const ouvertes = Object.hasOwn(LISTES_OUVERTES, f.application) ? LISTES_OUVERTES[f.application] : {};
+    for (const [action, l] of Object.entries(d.listesOuvertes ?? {}))
+      for (const champ of l) {
+        if (!Object.hasOwn(ouvertes, action) || !Object.hasOwn(ouvertes[action], champ)) refus("liste hors de LISTES_OUVERTES", "listesOuvertes", action, champ);
+        const fermes = f.champs_fermes ?? {};
+        if (!Object.hasOwn(fermes, action) || !Object.hasOwn(fermes[action], champ))
+          refus("liste ouverte hors des champs fermés", "listesOuvertes", action, champ);
+      }
+    for (const [action, champs] of Object.entries(ouvertes))
+      for (const champ of Object.keys(champs))
+        if (!(d.listesOuvertes && Object.hasOwn(d.listesOuvertes, action) && d.listesOuvertes[action].includes(champ))) refus("liste de LISTES_OUVERTES non déclarée", "listesOuvertes", action, champ);
     for (const [action, r] of Object.entries(d.relus ?? {})) for (const [champ, v] of Object.entries(r)) if (!(RELUS as readonly string[]).includes(v)) refus(`règle « ${v} » inconnue`, "relus", action, champ);
     l.push(
       Object.freeze({
@@ -277,12 +333,14 @@ export function tableCle(applications: readonly FichierApplication[]): readonly 
         ...(d.modeles ? { modeles: d.modeles } : {}),
         ...(d.relus ? { relus: d.relus as Readonly<Record<string, Readonly<Record<string, Relu>>>> } : {}),
         ...(d.descriptions ? { descriptions: d.descriptions } : {}),
+        ...(d.lecturesDecrites ? { lecturesDecrites: d.lecturesDecrites } : {}),
         ...(d.actionsAjoutees ? { actionsAjoutees: d.actionsAjoutees } : {}),
         ...(d.actionsExclues ? { actionsExclues: d.actionsExclues } : {}),
         ...(d.champsExclus ? { champsExclus: d.champsExclus } : {}),
         ...(d.actionsSansTexte ? { actionsSansTexte: d.actionsSansTexte } : {}),
         ...(d.actionsAuPlancher ? { actionsAuPlancher: d.actionsAuPlancher } : {}),
         ...(d.accord ? { accord: true } : {}),
+        ...(d.listesOuvertes ? { listesOuvertes: d.listesOuvertes } : {}),
       }),
     );
   }

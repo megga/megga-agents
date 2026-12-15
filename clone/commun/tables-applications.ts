@@ -45,6 +45,33 @@ import zendesk from "../../atelier/gabarits/catalogue/_applications/zendesk.json
 import klaviyo from "../../atelier/gabarits/catalogue/_applications/klaviyo.json";
 import clockify from "../../atelier/gabarits/catalogue/_applications/clockify.json";
 import deepl from "../../atelier/gabarits/catalogue/_applications/deepl.json";
+import trello from "../../atelier/gabarits/catalogue/_applications/trello.json";
+import asana from "../../atelier/gabarits/catalogue/_applications/asana.json";
+import clickup from "../../atelier/gabarits/catalogue/_applications/clickup.json";
+import jira from "../../atelier/gabarits/catalogue/_applications/jira.json";
+import monday from "../../atelier/gabarits/catalogue/_applications/monday.json";
+import microsoft_planner from "../../atelier/gabarits/catalogue/_applications/microsoft_planner.json";
+import confluence from "../../atelier/gabarits/catalogue/_applications/confluence.json";
+import coda from "../../atelier/gabarits/catalogue/_applications/coda.json";
+import salesforce from "../../atelier/gabarits/catalogue/_applications/salesforce.json";
+import zoho from "../../atelier/gabarits/catalogue/_applications/zoho.json";
+import attio from "../../atelier/gabarits/catalogue/_applications/attio.json";
+import capsule_crm from "../../atelier/gabarits/catalogue/_applications/capsule_crm.json";
+import dynamics365 from "../../atelier/gabarits/catalogue/_applications/dynamics365.json";
+import freeagent from "../../atelier/gabarits/catalogue/_applications/freeagent.json";
+import zoho_books from "../../atelier/gabarits/catalogue/_applications/zoho_books.json";
+import zoho_invoice from "../../atelier/gabarits/catalogue/_applications/zoho_invoice.json";
+import microsoft_teams from "../../atelier/gabarits/catalogue/_applications/microsoft_teams.json";
+import freshservice from "../../atelier/gabarits/catalogue/_applications/freshservice.json";
+import reddit from "../../atelier/gabarits/catalogue/_applications/reddit.json";
+import pinterest from "../../atelier/gabarits/catalogue/_applications/pinterest.json";
+import metaads from "../../atelier/gabarits/catalogue/_applications/metaads.json";
+import tiktok_ads from "../../atelier/gabarits/catalogue/_applications/tiktok_ads.json";
+import kit from "../../atelier/gabarits/catalogue/_applications/kit.json";
+import omnisend from "../../atelier/gabarits/catalogue/_applications/omnisend.json";
+import chargebee from "../../atelier/gabarits/catalogue/_applications/chargebee.json";
+import bitbucket from "../../atelier/gabarits/catalogue/_applications/bitbucket.json";
+import workable from "../../atelier/gabarits/catalogue/_applications/workable.json";
 import type { DeclarationForme } from "./formes";
 
 /** Chaque fichier livré, par son nom (sans « .json »), dans l'ordre des tables (plus haut). */
@@ -79,6 +106,43 @@ export const FICHIERS_APPLICATIONS: readonly (readonly [string, unknown])[] = Ob
   ["klaviyo", klaviyo],
   ["clockify", clockify],
   ["deepl", deepl],
+  // Le lot A1 du plan 29 : la gestion de projet, sur la voie du fournisseur de connexions.
+  ["trello", trello],
+  ["asana", asana],
+  ["clickup", clickup],
+  ["jira", jira],
+  ["monday", monday],
+  ["microsoft_planner", microsoft_planner],
+  // Le lot A1, les documents : Confluence sur la voie du fournisseur de connexions, Coda par sa clé.
+  ["confluence", confluence],
+  ["coda", coda],
+  // Le lot A2 du plan 29 : le CRM, sur la voie du fournisseur de connexions.
+  ["salesforce", salesforce],
+  ["zoho", zoho],
+  ["attio", attio],
+  ["capsule_crm", capsule_crm],
+  ["dynamics365", dynamics365],
+  // Le lot A2, la comptabilité et la facturation, sur la même voie.
+  ["freeagent", freeagent],
+  ["zoho_books", zoho_books],
+  ["zoho_invoice", zoho_invoice],
+  // Le lot A3 du plan 29 : Microsoft Teams sur la voie du fournisseur de connexions, Freshservice par sa clé.
+  ["microsoft_teams", microsoft_teams],
+  ["freshservice", freshservice],
+  // Le lot A4 du plan 29 : Reddit et Pinterest publient, Meta Ads et TikTok Ads rendent le rapport de la semaine, Kit et
+  // Omnisend les résultats des campagnes ; tous sur la voie du fournisseur de connexions.
+  ["reddit", reddit],
+  ["pinterest", pinterest],
+  ["metaads", metaads],
+  ["tiktok_ads", tiktok_ads],
+  ["kit", kit],
+  ["omnisend", omnisend],
+  // Le lot A5 du plan 29 : Chargebee par sa clé, en lecture seule.
+  ["chargebee", chargebee],
+  // Le lot A6 du plan 29 : Bitbucket lit une demande de fusion, sur la voie du fournisseur de connexions ; Workable lit les
+  // candidatures d'un poste, par sa clé.
+  ["bitbucket", bitbucket],
+  ["workable", workable],
 ] as const);
 
 export const VERSION_APPLICATIONS = 1;
@@ -135,16 +199,18 @@ export type DeclarationCle = Readonly<{
   logo: string;
   hotes: Liste;
   hoteDe?: string;
-  basic?: Readonly<{ utilisateur: string; motDePasse?: string }>;
+  basic?: Readonly<{ utilisateur: string; motDePasse?: string; motDePasseLitteral?: string }>;
   modeles?: Readonly<{ champ: string; refuses: Liste; lectureSeule?: Liste; jamaisEcrits?: Liste; champsDe?: string }>;
   relus?: ParOutil<Readonly<Record<string, string>>>;
   descriptions?: ParOutil<Readonly<Record<string, string>>>;
+  lecturesDecrites?: ParOutil<string>;
   actionsAjoutees?: Liste;
   actionsExclues?: Liste;
   champsExclus?: ParOutil<Liste>;
   actionsSansTexte?: Liste;
   actionsAuPlancher?: Liste;
   accord?: true;
+  listesOuvertes?: ParOutil<Liste>;
 }>;
 
 export type FichierApplication = Readonly<{
@@ -178,6 +244,10 @@ export type FichierApplication = Readonly<{
     formes: Readonly<Record<string, string>>;
     colonne: string;
     lecture?: Readonly<{ outil: string; coupe: string; constantes: Readonly<Record<string, Scalaire>> }>;
+    /** W15 : la recherche d'une ligne par une colonne et sa valeur, la formule bâtie par le code seul (commun/gestes.ts). */
+    recherche?: Readonly<{ outil: string; coupe: string; formule: string; constantes: Readonly<Record<string, Scalaire>> }>;
+    /** W15 : la modification d'une ligne par son identifiant, l'objet des cellules à `chemin`. */
+    modification?: Readonly<{ outil: string; chemin: string; formes: Readonly<Record<string, string>> }>;
   }>;
   /**
    * Les conversions des montants en micros d'une lecture (S2c, CONVERSIONS_MICROS), par nom : la conversion choisie par son nom
@@ -187,6 +257,12 @@ export type FichierApplication = Readonly<{
   depassements?: Readonly<Record<string, Readonly<{ conversion: string; depense: Liste; budget: Liste; fuseau: Readonly<{ requete: string; chemin: Liste }>; plafond: number }>>>;
   coupes_dites?: Readonly<Record<string, Readonly<{ conversion: string; plafond: number }>>>;
   coupes?: Readonly<Record<string, Readonly<{ outil: string; cle?: true; chemins: Liste; plafond?: number; exiges: Liste }>>>;
+  /**
+   * Les fiches lues (W16, FICHES_LUES) : par geste de recherche, la lecture dont la réponse coupée donne l'identifiant d'une
+   * fiche (commun/gestes.ts, ficheLue) : l'outil et sa coupe, la liste des fiches, le chemin de l'identifiant et celui de ses
+   * adresses dans chaque fiche, la forme fermée de l'identifiant, et ce qui dit la réponse entière.
+   */
+  fiches_lues?: Readonly<Record<string, DeclarationFicheLue>>;
   champs_fermes?: ParOutil<Readonly<Record<string, FormeNommee>>>;
   ecritures_controlees?: ParOutil<Readonly<Record<string, string>>>;
   jours?: ParOutil<Liste>;
@@ -200,10 +276,26 @@ export type FichierApplication = Readonly<{
   cle?: DeclarationCle;
 }>;
 
+/**
+ * Une fiche lue (W16) : `liste`, une clé de la racine de la réponse coupée ; `identifiant` et `adresses`, des chemins dans
+ * chaque fiche (`adresses` peut traverser une liste, « emailAddresses[].address ») ; `forme`, une forme des identifiants du
+ * même fichier ; `entiere`, au moins une des preuves que la réponse n'a pas d'autre page : un total égal au nombre de fiches
+ * (`total`), un drapeau vrai (`fini`) ou faux (`encore`), ou moins de fiches que la page demandée (`page`).
+ */
+export type DeclarationFicheLue = Readonly<{
+  outil: string;
+  coupe: string;
+  liste: string;
+  identifiant: string;
+  adresses: string;
+  forme: string;
+  entiere: Readonly<{ total?: string; fini?: string; encore?: string; page?: number }>;
+}>;
+
 /** Les sections d'un fichier, dans l'ordre où elles s'écrivent. */
 export const SECTIONS = Object.freeze([
   "identifiants", "identites", "textes_libres", "etiquettes_lues", "lectures_declarees", "lectures_declarees_cle", "cles_refusees", "liens_exiges", "commentaires_controles",
-  "filtres", "cellules", "conversions_micros", "depassements", "coupes_dites", "coupes", "champs_fermes", "ecritures_controlees", "jours", "modifications", "lus_controles", "requis", "poses", "adresses_destinataires", "sens", "cle",
+  "filtres", "cellules", "conversions_micros", "depassements", "coupes_dites", "coupes", "fiches_lues", "champs_fermes", "ecritures_controlees", "jours", "modifications", "lus_controles", "requis", "poses", "adresses_destinataires", "sens", "cle",
 ] as const);
 export type Section = (typeof SECTIONS)[number];
 
@@ -236,11 +328,18 @@ const BORNES_IDENTIFIANT = { longueur: 256, prefixes: 8, refuses: 8 };
 const BORNES_CLE = { longueur: 2000, morceaux: 8 };
 /** Un suffixe littéral d'un UUID de clé (« :fx »). */
 const SUFFIXE_CLE = /^[A-Za-z0-9_:.-]{1,16}$/;
+/**
+ * Le mot de passe écrit tel quel d'une clé envoyée en Basic (lot A3, ApplicationCle.basic) : des lettres et des chiffres, un à
+ * huit ; jamais un secret, que le fichier ne porte pas.
+ */
+const LITTERAL_BASIC = /^[A-Za-z0-9]{1,8}$/;
 /** Le nom d'un hôte fixe d'une application à clé : un nom public, en minuscules. */
 const HOTE_CLE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 /** Un modèle d'une liste de « modeles » (Odoo) : un nom de modèle, fini au plus par « * » (tout ce qui commence par lui). */
 const MODELE_CLE = /^[a-z0-9_.]{1,128}\*?$/;
 const BORNES = { nom: 64, liste: 100, texte: 300, chemin: 5, section: 50 };
+/** Le chemin des adresses d'une fiche lue (W16) : des champs séparés par des points, « [] » après l'un d'eux au plus. */
+const CHEMIN_ADRESSES = /^[A-Za-z_][A-Za-z0-9_]{0,99}(?:\[\])?(?:\.[A-Za-z_][A-Za-z0-9_]{0,99}(?:\[\])?){0,4}$/;
 
 const objet = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -471,8 +570,10 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
   );
   lu("cellules", (v) => {
     const s = "cellules";
-    const d = l.objet(v, s, [], ["outil", "chemin", "liste", "ligne", "formes", "colonne"], ["lecture"]);
+    const d = l.objet(v, s, [], ["outil", "chemin", "liste", "ligne", "formes", "colonne"], ["lecture", "recherche", "modification"]);
     const lecture = d.lecture === undefined ? undefined : l.objet(d.lecture, s, ["lecture"], ["outil", "coupe", "constantes"]);
+    const recherche = d.recherche === undefined ? undefined : l.objet(d.recherche, s, ["recherche"], ["outil", "coupe", "formule", "constantes"]);
+    const modification = d.modification === undefined ? undefined : l.objet(d.modification, s, ["modification"], ["outil", "chemin", "formes"]);
     return Object.freeze({
       outil: l.nom(d.outil, OUTIL, s, ["outil"]),
       chemin: l.chemin(d.chemin, s, ["chemin"]),
@@ -486,6 +587,25 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
               outil: l.nom(lecture.outil, OUTIL, s, ["lecture", "outil"]),
               coupe: l.nom(lecture.coupe, NOM, s, ["lecture", "coupe"]),
               constantes: l.dico(lecture.constantes, s, ["lecture", "constantes"], CHAMP, (x, c) => l.scalaire(x, s, c)),
+            }),
+          }
+        : {}),
+      ...(recherche
+        ? {
+            recherche: Object.freeze({
+              outil: l.nom(recherche.outil, OUTIL, s, ["recherche", "outil"]),
+              coupe: l.nom(recherche.coupe, NOM, s, ["recherche", "coupe"]),
+              formule: l.nom(recherche.formule, CHAMP, s, ["recherche", "formule"]),
+              constantes: l.dico(recherche.constantes, s, ["recherche", "constantes"], CHAMP, (x, c) => l.scalaire(x, s, c)),
+            }),
+          }
+        : {}),
+      ...(modification
+        ? {
+            modification: Object.freeze({
+              outil: l.nom(modification.outil, OUTIL, s, ["modification", "outil"]),
+              chemin: l.nom(modification.chemin, CHAMP, s, ["modification", "chemin"]),
+              formes: l.dico(modification.formes, s, ["modification", "formes"], CHAMP, (x, c) => l.nom(x, NOM, s, c)),
             }),
           }
         : {}),
@@ -553,6 +673,31 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
       });
     }),
   );
+  lu("fiches_lues", (v) =>
+    l.dico(v, "fiches_lues", [], GESTE, (x, c) => {
+      const s = "fiches_lues";
+      const d = l.objet(x, s, c, ["outil", "coupe", "liste", "identifiant", "adresses", "forme", "entiere"]);
+      const e = l.objet(d.entiere, s, [...c, "entiere"], [], ["total", "fini", "encore", "page"]);
+      if (!Object.keys(e).length) l.refus(s, [...c, "entiere"], "aucune preuve de réponse entière");
+      const adresses = typeof d.adresses === "string" ? d.adresses : "";
+      if (!CHEMIN_ADRESSES.test(adresses) || (adresses.match(/\[\]/g) ?? []).length > 1 || adresses.split(".").some((k) => INTERDITS.has(k.replace("[]", ""))))
+        l.refus(s, [...c, "adresses"], `chemin invalide « ${String(d.adresses)} »`);
+      return Object.freeze({
+        outil: l.nom(d.outil, OUTIL, s, [...c, "outil"]),
+        coupe: l.nom(d.coupe, NOM, s, [...c, "coupe"]),
+        liste: l.nom(d.liste, CHAMP, s, [...c, "liste"]),
+        identifiant: l.chemin(d.identifiant, s, [...c, "identifiant"]),
+        adresses,
+        forme: l.nom(d.forme, FORME_IDENTIFIANT, s, [...c, "forme"]),
+        entiere: Object.freeze({
+          ...(e.total !== undefined ? { total: l.chemin(e.total, s, [...c, "entiere", "total"]) } : {}),
+          ...(e.fini !== undefined ? { fini: l.chemin(e.fini, s, [...c, "entiere", "fini"]) } : {}),
+          ...(e.encore !== undefined ? { encore: l.chemin(e.encore, s, [...c, "entiere", "encore"]) } : {}),
+          ...(e.page !== undefined ? { page: l.entier(e.page, s, [...c, "entiere", "page"], 1, 100) } : {}),
+        }),
+      });
+    }),
+  );
   lu("champs_fermes", (v) =>
     l.dico(v, "champs_fermes", [], OUTIL, (x, c) =>
       l.dico(x, "champs_fermes", c, CHAMP, (y, k): FormeNommee => {
@@ -583,7 +728,8 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
 function lireCle(l: Lecteur, v: unknown): DeclarationCle {
   const s = "cle";
   const d = l.objet(v, s, [], ["rang", "nom", "famille", "genreCle", "champs", "sujet", "logo", "hotes"], [
-    "lectureSeule", "hoteDe", "basic", "modeles", "relus", "descriptions", "actionsAjoutees", "actionsExclues", "champsExclus", "actionsSansTexte", "actionsAuPlancher", "accord",
+    "lectureSeule", "hoteDe", "basic", "modeles", "relus", "descriptions", "lecturesDecrites", "actionsAjoutees", "actionsExclues", "champsExclus", "actionsSansTexte", "actionsAuPlancher", "accord",
+    "listesOuvertes",
   ]);
   const vrai = (k: string) => {
     if (d[k] !== undefined && d[k] !== true) l.refus(s, [k], "vrai attendu");
@@ -617,7 +763,9 @@ function lireCle(l: Lecteur, v: unknown): DeclarationCle {
   if (new Set(lus.map((x) => x.nom)).size !== lus.length) l.refus(s, ["champs"], "nom repris");
   const parAction = <T>(k: string, lire: (x: unknown, c: string[]) => T) => (d[k] !== undefined ? { [k]: l.dico(d[k], s, [k], OUTIL, lire) } : {});
   const actions = (k: string, vide = false) => (d[k] !== undefined ? { [k]: l.liste(d[k], s, [k], OUTIL, vide) } : {});
-  const basic = d.basic === undefined ? undefined : l.objet(d.basic, s, ["basic"], ["utilisateur"], ["motDePasse"]);
+  const basic = d.basic === undefined ? undefined : l.objet(d.basic, s, ["basic"], ["utilisateur"], ["motDePasse", "motDePasseLitteral"]);
+  // Le lot A3 : un mot de passe écrit tel quel (Freshservice : « X »), jamais avec un champ de la clé à sa place.
+  if (basic && basic.motDePasse !== undefined && basic.motDePasseLitteral !== undefined) l.refus(s, ["basic"], "un mot de passe seulement");
   const modeles = d.modeles === undefined ? undefined : l.objet(d.modeles, s, ["modeles"], ["champ", "refuses"], ["lectureSeule", "jamaisEcrits", "champsDe"]);
   return Object.freeze({
     rang: l.entier(d.rang, s, ["rang"], 1, 1000),
@@ -635,6 +783,7 @@ function lireCle(l: Lecteur, v: unknown): DeclarationCle {
           basic: Object.freeze({
             utilisateur: l.nom(basic.utilisateur, CHAMP, s, ["basic", "utilisateur"]),
             ...(basic.motDePasse !== undefined ? { motDePasse: l.nom(basic.motDePasse, CHAMP, s, ["basic", "motDePasse"]) } : {}),
+            ...(basic.motDePasseLitteral !== undefined ? { motDePasseLitteral: l.nom(basic.motDePasseLitteral, LITTERAL_BASIC, s, ["basic", "motDePasseLitteral"]) } : {}),
           }),
         }
       : {}),
@@ -654,12 +803,15 @@ function lireCle(l: Lecteur, v: unknown): DeclarationCle {
     ...parAction("descriptions", (x, c) =>
       l.dico(x, s, c, CHAMP, (y, k) => (typeof y === "string" && y.length <= 100 ? l.texte(y, s, k) : l.refus(s, k, "texte invalide"))),
     ),
+    // W15 : la description d'une lecture, écrite par MEGGA, en 300 signes au plus (applications/src/moteur.ts, outils).
+    ...parAction("lecturesDecrites", (x, c) => (typeof x === "string" && x.length <= 300 ? l.texte(x, s, c) : l.refus(s, c, "texte invalide"))),
     ...actions("actionsAjoutees"),
     ...actions("actionsExclues"),
     ...parAction("champsExclus", (x, c) => l.liste(x, s, c, CHAMP)),
     ...actions("actionsSansTexte", true),
     ...actions("actionsAuPlancher"),
     ...vrai("accord"),
+    ...parAction("listesOuvertes", (x, c) => l.liste(x, s, c, CHAMP)),
   }) as DeclarationCle;
 }
 

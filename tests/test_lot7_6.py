@@ -181,7 +181,7 @@ def test_le_point(monde, monkeypatch):
     p = run(monde.t["point"](Tour(GREG, "g1")))
     assert p.startswith("Le point (données à résumer")
     assert "Annonces sans photo : Villa contemporaine avec vue sur le lac (cologny-villa-lac)" in p
-    assert "Demandes d'information du site (7 jours) : Anna, « Villa », Cologny." in p and "(Paul) : La villa est-elle libre ?" in p
+    assert "Demandes d'information du site (7 jours) : Anna, « Villa », Cologny." in p and "Questions de visiteurs sans réponse : Paul : La villa est-elle libre ?" in p
     assert "1 rappel(s) prévu(s), le prochain : relancer M. X." in p
 
 
@@ -194,6 +194,10 @@ def test_les_capacites_et_l_affichage():
     assert c.startswith("Tes capacités, telles qu'elles sont en service :\n1. Les annonces du site")
     assert "ils pourront écrire quand le numéro WhatsApp de l'agence sera en service" in c and "même reprise des jours après" in c
     assert "ils pourront écrire" not in capacites(CONF_WA, roles["gestionnaire"])
+    # Les notes, en une ligne, pour un rôle qui en a les outils, et pour lui seul
+    assert "\n3. Tes notes de la gestion : en ajouter une, écrite ou dictée" in c
+    sans_notes = roles["gestionnaire"].model_copy(update={"outils": [o for o in roles["gestionnaire"].outils if o != "notes"]})
+    assert "Tes notes" not in capacites(CONF, sans_notes)
     for nom in ("gestionnaire", "partenaire", "visiteur"):
         assert any(x.startswith("Affichage, règle stricte") for x in consignes(CONF, roles[nom])), nom
     assert any(x.startswith("Tes capacités") for x in consignes(CONF, roles["gestionnaire"]))
@@ -257,7 +261,7 @@ def test_le_dernier_message_est_retenu_pendant_le_tour(tmp_path):
     vu = {}
 
     class Agent(FauxAgent):
-        async def arun(self, texte, user_id=None, session_id=None):
+        async def arun(self, texte, user_id=None, session_id=None, metadata=None):
             vu["entendu"] = c.entendu(user_id)  # ce qu'un outil lit pendant le tour
             return await super().arun(texte, user_id, session_id)
 

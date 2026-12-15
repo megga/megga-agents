@@ -48,7 +48,7 @@ export function PremiereFois({ motDePasse = true, note = null }: { motDePasse?: 
 
   if (appli) return <MiseEnPlace motDePasse={motDePasse} note={note} />;
   // Deux choix en lignes (la clé d'abord, recommandée), puis « Passer » : la toile, « Sécurisez votre compte ».
-  const choix = `flex w-full items-center justify-between gap-3 rounded-[16px] bg-champ p-4 text-left text-[15px] leading-5 font-medium text-ink hover:bg-hover disabled:opacity-60 ${CONTOUR}`;
+  const choix = `flex w-full items-center justify-between gap-3 rounded-[16px] bg-champ p-4 text-left text-[15px] leading-5 font-medium text-ink hover:bg-hover disabled:bg-eteint-fond disabled:text-eteint-texte ${CONTOUR}`;
   return (
     <>
       <h1 className={`${TITRE} text-center`}>{TC.premiereTitre}</h1>

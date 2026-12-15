@@ -7,7 +7,7 @@ import { T } from "@/lib/textes";
 // Les voix à écouter et les outils à brancher que l'agent d'accueil propose (lot E3). Le choix part comme un message à
 // l'agent d'accueil (onDire) : c'est lui qui le note, comme le reste de la conversation.
 
-const bouton = "flex-none rounded-full bg-side px-4 py-2 text-[14px] font-bold hover:bg-hover disabled:opacity-40";
+const bouton = "flex-none rounded-full bg-side px-4 py-2 text-[14px] font-bold hover:bg-hover disabled:bg-eteint-fond disabled:text-eteint-texte";
 // Un son muet, joué dans le clic : Safari (iPhone) n'autorise ensuite ce lecteur à jouer l'extrait reçu plus tard.
 const MUET = "data:audio/wav;base64,UklGRiUAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQEAAACA";
 
@@ -98,7 +98,7 @@ export function CarteVoix({ voix, client, prenom, active, onDire }: {
 }
 
 /**
- * Les outils : le client branche son compte sur la page du service (un lien de Composio, ouvert à côté), puis demande
+ * Les outils : le client branche son compte sur la page du service (un lien du catalogue de connexions, ouvert à côté), puis demande
  * l'outil. L'état « branché » se relit quand il revient sur la console.
  */
 export function CarteOutils({ outils, client, active, onDire }: { outils: OutilVu[]; client: string; active: boolean; onDire: (t: string) => void }) {

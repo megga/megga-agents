@@ -53,6 +53,16 @@ const VALEURS = [
   "a".repeat(64) + "@b.co", "a".repeat(65) + "@b.co", "Signataire", "Client 1", "client.1", "l'acheteur", "a ", " a", "a  b", "Rôle", "a​",
   // Chiffres
   "1", "12", "1234567890", "9".repeat(20), "9".repeat(21), "-1", "1.5", "1e3", "١٢٣",
+  // Coda (lot A1), à la fin : les rangs des sondes d'avant ne bougent pas.
+  "canvas-IjkLmnO", "canvas-a", "canvas-", "Canvas-IjkLmnO", "canvas-Ijk_Lm-nO", "AbCDeFGH",
+  // W15, à la fin : une ligne d'Airtable, une table et une ligne de Coda.
+  "recAbCdEfGh123456", "recAbCdEfGh12345", "recAbCdEfGh1234567", "RECAbCdEfGh123456", "recAbCdEfGh12345_",
+  "grid-Clients1", "table-a", "grid-", "Grid-Clients1", "grid-Cli_ents-1", "i-Ab12Cd", "i-", "I-Ab12Cd", "i-Ab_12-Cd",
+  // W16, à la fin : une fiche et une affaire de Salesforce, une étape de HubSpot, une fiche de HubSpot et de Capsule.
+  "0035g00000AbCdE", "0065g00000AbCdE", "0035g00000AbCdEAAZ", "0035g00000Ab", "0035g00000A", "003", "0045g00000AbCdE", "0035g00000AbC-E",
+  "appointmentscheduled", "closedwon", "qualified_to_buy", "Closed Won", "closed-won", "12345678901", "123456789012345", "1234567890123456",
+  // A4, à la fin : un compte Meta Ads, un annonceur TikTok Ads, une communauté Reddit.
+  "act_120210000000000001", "act_0120210000000001", "act_", "ACT_1202", "act_12021a", "7012345678901234567", "boulangerie_geneve", "r/boulangerie", "ab",
 ];
 
 /** Les sondes, toujours dans le même ordre : chaque signe répété, chaque début devant chaque corps, chaque valeur abîmée. */

@@ -31,7 +31,7 @@ const CONSOLE = {
   titre: titreBloc,
   etiquette,
   champ,
-  bouton: "rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:opacity-60",
+  bouton: "rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:bg-eteint-fond disabled:text-eteint-texte",
   bouton2: "rounded-full px-4 py-2 text-[14px] font-semibold text-ink hover:bg-hover",
   petit: "rounded-full px-3 py-1.5 text-[13.5px] font-semibold text-muted-ink hover:bg-hover hover:text-ink",
   lien: "font-bold text-ink hover:underline",

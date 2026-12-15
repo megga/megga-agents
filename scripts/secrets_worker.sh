@@ -13,6 +13,15 @@ for nom in META_APP_SECRET META_TOKEN ANTHROPIC_API_KEY GOOGLE_API_KEY DEEPSEEK_
   npx wrangler secret put "$nom"
 done
 
+# Facultatifs, ensemble : le rendu dans un navigateur d'une annonce lue d'après son lien (packs/immobilier/lien.py).
+read -r -p "→ Poser CLOUDFLARE_BROWSER_TOKEN et CLOUDFLARE_ACCOUNT_ID ? (o/N) " rendu
+if [ "$rendu" = "o" ]; then
+  for nom in CLOUDFLARE_BROWSER_TOKEN CLOUDFLARE_ACCOUNT_ID; do
+    echo "→ $nom"
+    npx wrangler secret put "$nom"
+  done
+fi
+
 jeton=$(openssl rand -hex 32)
 printf '%s' "$jeton" | npx wrangler secret put META_VERIFY_TOKEN >/dev/null
 printf '%s' "$jeton" | pbcopy

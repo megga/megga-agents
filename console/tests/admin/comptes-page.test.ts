@@ -153,7 +153,7 @@ describe("les gestes d'un compte, dans le dossier qui le tient", () => {
   it("un titulaire de clone : son identifiant opaque pour nom, jamais son nom ni son e-mail", async () => {
     await titulaireClone();
     expect(await gestesDuClone(etat.db, acces({ superadmin: true, utilisateur: "chef" }), "t_abc123")).toEqual({ id: "clone", nom: "t_abc123", suspendu: false, sessions: 0,
-      deuxFacteurs: false, main: true });
+      deuxFacteurs: false, main: true, supprimer: true });
     expect(await gestesDuClone(etat.db, acces({ superadmin: true, utilisateur: "chef" }), "t_inconnu")).toBeNull();
   });
 });

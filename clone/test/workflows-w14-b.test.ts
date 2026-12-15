@@ -111,8 +111,9 @@ beforeEach(async () => {
 });
 
 describe("le suivi des rendez-vous d'hier : relu au chargement", () => {
-  it("en dernier dans crm.json, version 1, pour le titulaire seul, recopié sous ses spécialistes ; le premier sans garde-fou", () => {
-    expect((PARTAGES_PAR_FAMILLE.crm as Json[]).at(-1)!.nom).toBe(NOM);
+  it("à la suite de crm.json avant W16, version 1, pour le titulaire seul, recopié sous ses spécialistes ; le premier sans garde-fou", () => {
+    // W16 ajoute ses quatre workflows après lui (test/workflows-w16-ventes.test.ts).
+    expect((PARTAGES_PAR_FAMILLE.crm as Json[]).at(-5)!.nom).toBe(NOM);
     const x = partage(NOM);
     expect(x.specialistes).toEqual(SPECIALISTES);
     expect(x.workflow.metadata).toEqual({ version: 1, source: "MEGGA", parLeTitulaire: true });
@@ -384,7 +385,11 @@ describe("les trois workflows à une seule lecture : relus au chargement", () =>
   ];
   it("chacun en dernier dans le fichier de son premier geste, version 1, pour le titulaire seul, une seule lecture d'application, en premier", () => {
     for (const [nom, famille, specialistes, outils, agents, entree] of ATTENDUS) {
-      expect((PARTAGES_PAR_FAMILLE as Record<string, Json[]>)[famille].at(-1)!.nom, nom).toBe(nom);
+      // W15 ajoute creer-tache et taches-en-retard après ordre-du-jour (test/workflows-w15-bureau.test.ts), puis le lot du corps
+      // tache-depuis-mail (test/workflows-corps-mail.test.ts).
+      // W17 ajoute echeancier-fournisseurs, point-creances et cloture-mois après budget-reel (test/workflows-w17-finance.test.ts).
+      const suivants = famille === "gestion_projet" ? 3 : famille === "comptabilite" ? 3 : 0;
+      expect((PARTAGES_PAR_FAMILLE as Record<string, Json[]>)[famille].at(-1 - suivants)!.nom, nom).toBe(nom);
       const x = partage(nom);
       expect(x.specialistes, nom).toEqual(specialistes);
       expect(x.workflow.metadata, nom).toEqual({ version: 1, source: "MEGGA", parLeTitulaire: true });

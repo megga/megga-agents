@@ -1,7 +1,9 @@
 // La vérification d'une clé pour une intégration qui n'en a pas, ou dont la vérification ne répond pas à la question
 // (sous-lot 26.4, W11) : Brevo, MailerLite et DeepL n'ont pas d'`auth.validate` ; celle de WooCommerce ne regarde que le
 // début de l'adresse, sans requête ; celle de PandaDoc avale toute erreur (un 429 ou une panne y devient une clé refusée) ;
-// celle de WordPress lit une route publique, qui répond sans la clé. Une lecture sans effet chez l'éditeur, avec la clé
+// celle de WordPress lit une route publique, qui répond sans la clé ; celle de Freshservice (lot A3 du plan 29) avale aussi
+// toute erreur, comme celle de Chargebee (lot A5) ; celle de Workable (lot A6) ne lit pas le compte de l'adresse tapée. Une
+// lecture sans effet chez l'éditeur, avec la clé
 // posée comme l'intégration la pose. Elle passe par le même `fetch` filtré que tout le Worker (src/creer.ts) : seulement les
 // hôtes de la famille, ou de la clé de l'appel, sans suivre de redirection.
 
@@ -18,9 +20,10 @@ export type Jugement = "acceptee" | "refusee" | "injoignable";
  * `remplacer` : la nôtre prend la place de celle de l'intégration (WooCommerce, PandaDoc, WordPress). `injoignable` : les
  * statuts, hors 2xx, 401 et 403, qui ne disent rien de la clé (un 429, une route absente) : la vérification est alors
  * « injoignable », jamais un refus compté. `juger` (W11, WordPress) : la réponse jugée sur son statut et son corps, lu en
- * JSON (null sinon), au lieu des deux règles précédentes.
+ * JSON (null sinon), au lieu des deux règles précédentes ; avec la clé telle que la sonde la reçoit (lot A6, Workable : le
+ * compte de l'adresse tapée cherché dans la réponse). `max` : les octets du corps lus pour juger (16 Kio sinon).
  */
-export type ReglesSonde = { remplacer?: boolean; injoignable?: (statut: number) => boolean; juger?: (statut: number, corps: unknown) => Jugement };
+export type ReglesSonde = { remplacer?: boolean; injoignable?: (statut: number) => boolean; juger?: (statut: number, corps: unknown, auth: unknown) => Jugement; max?: number };
 
 /** Le corps d'une réponse en texte, `max` octets au plus (16 Kio par défaut) ; null au-delà ou sans corps. */
 async function corpsTexte(r: Response, max = 16_384): Promise<string | null> {
@@ -69,7 +72,7 @@ export function avecSonde(i: Integration, genre: "SECRET_TEXT" | "CUSTOM_AUTH", 
     const { url, entetes } = sonde(auth);
     const r = await fetch(url, { headers: { accept: "application/json", ...entetes } });
     if (regles.juger) {
-      const j = regles.juger(r.status, await corpsJson(r));
+      const j = regles.juger(r.status, await corpsJson(r, regles.max), auth);
       if (j === "injoignable") throw new Injoignable(r.status);
       return { valid: j === "acceptee" };
     }
@@ -121,6 +124,90 @@ export const sondeWooCommerce: Sonde = (auth) => {
  */
 export const sondePandaDoc: Sonde = (auth) => ({ url: "https://api.pandadoc.com/public/v1/members/current", entetes: { authorization: `API-Key ${secret(auth).trim()}` } });
 export const injoignablePandaDoc = (statut: number) => statut === 429;
+
+/** Un compte Freshservice : son sous-domaine, en minuscules, sous freshservice.com (la piece le construit ainsi : buildBaseUrl). */
+const HOTE_FRESHSERVICE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.freshservice\.com$/;
+/**
+ * Freshservice (lot A3 du plan 29) : l'agent à qui appartient la clé (GET /api/v2/agents/me), sur l'hôte de l'adresse tapée,
+ * la clé en « Basic » avec le mot de passe « X », comme la piece (freshserviceRequest). La piece n'accepte qu'un hôte sous
+ * freshservice.com : une autre adresse ne part pas, même si le filtre de sortie la permettrait. Un 429 ou une erreur de
+ * serveur ne dit rien de la clé (injoignableFreshservice).
+ */
+export const sondeFreshservice: Sonde = (auth) => {
+  const base = adresseSure(champ(auth, "domain"));
+  const hote = base ? new URL(base).hostname : "";
+  return {
+    url: `${HOTE_FRESHSERVICE.test(hote) ? `https://${hote}` : "https://adresse-refusee.invalid"}/api/v2/agents/me`,
+    entetes: { authorization: `Basic ${btoa(`${champ(auth, "api_key")}:X`)}` },
+  };
+};
+export const injoignableFreshservice = (statut: number) => statut === 429 || statut >= 500;
+
+/** Un compte Workable : son sous-domaine, en minuscules, sous workable.com (la forme que la piece accepte : normalizeSubdomain). */
+const HOTE_WORKABLE = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.workable\.com$/;
+/**
+ * Le sous-domaine du compte Workable de l'adresse tapée (« https://acme.workable.com » : « acme »), ou undefined pour une
+ * adresse qui n'est pas sûre (adresseSure), qui porte un chemin, ou dont l'hôte n'est pas un sous-domaine direct de
+ * workable.com (lot A6 du plan 29).
+ */
+export function compteWorkable(adresse: unknown): string | undefined {
+  const base = adresseSure(adresse);
+  if (base === null) return undefined;
+  const u = new URL(base);
+  if (u.pathname !== "/" && u.pathname !== "") return undefined;
+  return HOTE_WORKABLE.exec(u.hostname)?.[1];
+}
+/**
+ * Workable (lot A6 du plan 29) : les comptes que le jeton voit (GET https://workable.com/spi/v3/accounts, en « Bearer », le
+ * jeton ôté de ses blancs, comme la piece : listAccounts), jugés par jugerWorkable. Une adresse hors de
+ * « <sous-domaine>.workable.com » ne part pas : la sonde vise alors une adresse qui n'existe pas, que le filtre de sortie
+ * refuse.
+ */
+export const sondeWorkable: Sonde = (auth) => ({
+  url: compteWorkable(champ(auth, "account_url")) ? "https://workable.com/spi/v3/accounts" : "https://adresse-refusee.invalid/spi/v3/accounts",
+  entetes: { authorization: `Bearer ${champ(auth, "access_token").trim()}` },
+});
+/**
+ * La réponse de Workable : acceptée seulement en 2xx avec une liste de comptes qui porte le sous-domaine de l'adresse tapée ;
+ * refusée sur un 401 ou un 403, ou quand le jeton ne voit pas ce compte (la liste lue sans lui, vide comprise). Un 429, une
+ * erreur de serveur, tout autre statut et une réponse qui n'a pas la forme d'une liste de comptes ne disent rien de la clé :
+ * injoignable.
+ */
+export function jugerWorkable(statut: number, corps: unknown, auth: unknown): Jugement {
+  if (statut === 401 || statut === 403) return "refusee";
+  if (statut < 200 || statut >= 300) return "injoignable";
+  const comptes = corps && typeof corps === "object" && !Array.isArray(corps) ? (corps as Record<string, unknown>).accounts : undefined;
+  if (!Array.isArray(comptes)) return "injoignable";
+  const voulu = compteWorkable(champ(auth, "account_url"));
+  const sous = (c: unknown) => {
+    const v = c && typeof c === "object" ? (c as Record<string, unknown>).subdomain : undefined;
+    return typeof v === "string" ? v.trim().toLowerCase() : undefined;
+  };
+  return voulu !== undefined && comptes.some((c) => sous(c) === voulu) ? "acceptee" : "refusee";
+}
+/** Les octets lus de la liste des comptes : une description de compte peut être longue. */
+export const MAX_WORKABLE = 262_144;
+
+/**
+ * Un site Chargebee : son nom, en minuscules, sous chargebee.com ; la même expression que la piece (normalizeChargebeeSite),
+ * qui ne construit que `https://<site>.chargebee.com/api/v2` (getChargebeeBaseUrl).
+ */
+const HOTE_CHARGEBEE = /^[a-z0-9][a-z0-9-]{0,62}\.chargebee\.com$/;
+/**
+ * Chargebee (lot A5 du plan 29) : un client au plus (GET /api/v2/customers?limit=1, la lecture de la vérification de la piece),
+ * sur l'hôte de l'adresse tapée, la clé ôtée de ses blancs en « Basic » sans mot de passe, comme la piece
+ * (getChargebeeAuthHeader). Une autre adresse que `<site>.chargebee.com` ne part pas. La vérification de la piece rend un
+ * refus sur toute erreur : un 429 ou une erreur de serveur ne dit rien de la clé (injoignableChargebee).
+ */
+export const sondeChargebee: Sonde = (auth) => {
+  const base = adresseSure(champ(auth, "site"));
+  const hote = base ? new URL(base).hostname : "";
+  return {
+    url: `${HOTE_CHARGEBEE.test(hote) ? `https://${hote}` : "https://adresse-refusee.invalid"}/api/v2/customers?limit=1`,
+    entetes: { authorization: `Basic ${btoa(`${champ(auth, "api_key").trim()}:`)}` },
+  };
+};
+export const injoignableChargebee = (statut: number) => statut === 429 || statut >= 500;
 
 /**
  * WordPress : l'utilisateur de la clé, son identifiant seul (GET /wp-json/wp/v2/users/me), sur l'adresse du site sans barre

@@ -6,14 +6,16 @@ import { useAgents, VisageAgent } from "@/components/clone/agents";
 import { enteteCompte } from "@/components/clone/compte-onglet";
 import { flechesRadio } from "@/components/clone/glisse";
 import { useProfilClone, VisageClone } from "@/components/clone/mascotte";
+import { type MenuLigne, type Ouverture, SANS_MENU_SYSTEME_TEL, useMenuContexte } from "@/components/clone/menu-contexte";
 import { BOUTON } from "@/components/clone/styles";
 import { type AgentVu, PREMIER } from "@/lib/clone-agents";
 import { eclater } from "@/lib/clone-cible";
+import { type LigneMenu, lignesDeRoutine, textesMenuJournal } from "@/lib/clone-menu";
 import { instantEnMots, quandEnMots, type Routine, ROUTINES_MAX, routinesVues, routineVue, versFait } from "@/lib/clone-routines";
 import { TC } from "@/lib/textes-clone";
 import { BTN, BTN2 } from "../a-valider/styles";
 import { lireFuseau, rien } from "../argent-commun";
-import { Confirmer, OCCUPE } from "../gestes";
+import { Confirmer, OCCUPE, OCCUPE_LIEN } from "../gestes";
 import { CIBLE_MS, JournalCible } from "./cible";
 import { FenetreRoutine, PUCE } from "./fenetre-routine";
 
@@ -26,7 +28,8 @@ import { FenetreRoutine, PUCE } from "./fenetre-routine";
 // « Maintenant » ; la liste est alors relue toutes les 15 secondes, dix minutes au plus. « Voir », à côté de la dernière fois, mène à À valider
 // pour une routine qui y attend (la planche), sinon aux lignes de « Fait » de la dernière tâche quand il y en a (versFait).
 // Les routines viennent de la porte (GET /routines), relues par la console ; les plus récentes en haut, comme une routine
-// créée dans la planche.
+// créée dans la planche. Au clic droit, à l'appui long au téléphone, le menu d'une routine (la toile, menuRoutine ; décision
+// de Julien du 13.12.2026, issue 457) offre les mêmes gestes que ses boutons, aux mêmes conditions.
 
 /** Maintenant, pour « Aujourd’hui », « Demain » et la prochaine fois : lu dans le navigateur seulement, relu chaque minute. */
 let instant = 0;
@@ -73,6 +76,12 @@ export function EcranPrevu() {
   const [supprimer, setSupprimer] = useState<Routine | null>(null);
   const [fenetre, setFenetre] = useState<{ routine: Routine | null } | null>(null);
   const { voir, taches, routine } = useContext(JournalCible);
+  const { ouvrir: ouvrirMenu, appui, menu } = useMenuContexte();
+  /** Le menu d'une ligne : ses lignes, calculées par la ligne, sous son titre. */
+  const menuDe = (titre: string, lignes: () => LigneMenu[]): MenuLigne => {
+    const ouvrirIci = (e: Ouverture | React.MouseEvent<Element>) => ouvrirMenu(e, titre, lignes());
+    return { onContextMenu: ouvrirIci, onPointerDown: (e) => appui(e, ouvrirIci) };
+  };
 
   // silencieuse : une panne laisse la liste en place (une relecture après un geste refusé, la fenêtre encore ouverte).
   const lire = useCallback(async (silencieuse = false) => {
@@ -259,7 +268,7 @@ export function EcranPrevu() {
             setNote(null);
             setFenetre({ routine: null });
           }}
-          className="grid size-9 flex-none cursor-pointer place-items-center rounded-full border-0 bg-c-carte text-c-texte hover:bg-c-champ aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-c-carte"
+          className="grid size-9 flex-none cursor-pointer place-items-center rounded-full border-0 bg-c-carte text-c-texte hover:bg-c-champ aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte aria-disabled:hover:bg-eteint-fond"
         >
           <svg width="20" height="20" viewBox="-96 -64 640 640" aria-hidden="true">
             <path
@@ -290,6 +299,7 @@ export function EcranPrevu() {
               fuseau={fuseau}
               maintenant={maintenant}
               ouverte={ouvert === r.id}
+              menuDe={menuDe}
               voirFait={versFait(r, taches) ? () => voir(r.tache!) : undefined}
               basculer={() => setOuvert(ouvert === r.id ? null : r.id)}
               occupee={occupe === r.id}
@@ -327,6 +337,7 @@ export function EcranPrevu() {
           }
         }}
       />
+      {menu}
       {fenetre && (
         <FenetreRoutine
           routine={fenetre.routine}
@@ -381,6 +392,7 @@ function LigneRoutine({
   fuseau,
   maintenant,
   ouverte,
+  menuDe,
   voirFait,
   basculer,
   occupee,
@@ -397,6 +409,8 @@ function LigneRoutine({
   fuseau: string;
   maintenant: number;
   ouverte: boolean;
+  /** Le menu du clic droit et de l'appui long, avec les lignes que la ligne calcule. */
+  menuDe: (titre: string, lignes: () => LigneMenu[]) => MenuLigne;
   /** « Voir » vers les lignes de « Fait » de la dernière tâche (versFait) ; absent sinon. */
   voirFait?: () => void;
   basculer: () => void;
@@ -419,6 +433,9 @@ function LigneRoutine({
   const prochaine = r.active && !parti && r.prochaine !== null && pret ? instantEnMots(r.prochaine, fuseau, maintenant) : "";
   const derniere = lancee ? TC.prevu.maintenant : r.derniere !== null && pret ? instantEnMots(r.derniere, fuseau, maintenant) : "";
   const id = `routine-${r.id}`;
+  // Les gestes de ses boutons, aux mêmes conditions ; pendant qu'une demande sur elle est en route (ses boutons éteints), le
+  // menu n'offre rien et celui du système reste.
+  const menu = menuDe(r.titre, () => (occupee ? [] : lignesDeRoutine({ active: r.active, parti, fini, lancee }, { modifier, pause, lancer, supprimer }, textesMenuJournal(TC))));
   return (
     <div className={`rounded-[14px] text-c-texte ${ouverte ? "bg-c-carte" : ""}`} data-testid={id}>
       <button
@@ -426,7 +443,9 @@ function LigneRoutine({
         aria-expanded={ouverte}
         aria-controls={ouverte ? `${id}-detail` : undefined}
         onClick={basculer}
-        className="flex w-full cursor-pointer items-center gap-3.5 rounded-[14px] border-0 bg-transparent p-3 text-left text-[15px] leading-[22px] text-c-texte hover:bg-c-carte @max-[700px]:flex-wrap @max-[700px]:gap-y-0.5"
+        onContextMenu={menu.onContextMenu}
+        onPointerDown={menu.onPointerDown}
+        className={`flex w-full cursor-pointer items-center gap-3.5 rounded-[14px] border-0 bg-transparent p-3 text-left text-[15px] leading-[22px] text-c-texte hover:bg-c-carte @max-[700px]:flex-wrap @max-[700px]:gap-y-0.5 ${SANS_MENU_SYSTEME_TEL}`}
       >
         <span className="grid size-9 flex-none place-items-center">
           {agent === "clone" ? (
@@ -502,7 +521,7 @@ function LigneRoutine({
               aria-label={`${TC.supprimer} : ${r.titre}`}
               aria-disabled={occupee}
               onClick={() => !occupee && supprimer()}
-              className={`mr-auto h-9 cursor-pointer border-0 bg-transparent p-0 text-[14px] font-medium text-c-rouge hover:underline ${OCCUPE}`}
+              className={`mr-auto h-9 cursor-pointer border-0 bg-transparent p-0 text-[14px] font-medium text-c-rouge hover:underline ${OCCUPE_LIEN}`}
             >
               {TC.supprimer}
             </button>
@@ -520,7 +539,7 @@ function LigneRoutine({
                 type="button"
                 aria-disabled={occupee || lancee}
                 onClick={() => !occupee && !lancee && lancer()}
-                className={`${BTN} ${lancee ? "aria-disabled:cursor-default aria-disabled:opacity-50" : OCCUPE} cursor-pointer @max-[700px]:flex-auto`}
+                className={`${BTN} ${lancee ? "aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte" : OCCUPE} cursor-pointer @max-[700px]:flex-auto`}
               >
                 {lancee ? TC.prevu.lancee : TC.prevu.lancer}
               </button>

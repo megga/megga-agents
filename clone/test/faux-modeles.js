@@ -129,7 +129,7 @@ function redactionW8(t) {
 // Les rédactions de W11 : un article d'après la demande (<request>) et ses éléments, en Markdown, qui reprend la demande
 // telle quelle (un lien écrit par le titulaire y passe) ; « AJOUTE-LIEN » dans la demande, un lien que personne n'a écrit,
 // comme le ferait un modèle trompé ; « AJOUTE-CODE », un code court de WordPress. Le message d'un document à signer, d'après
-// <points>, avec le même marqueur de lien. null : une autre rédaction.
+// <points>, avec le même marqueur de lien. Et (W15) le texte ajouté à la fin d'une page. null : une autre rédaction.
 function redactionW11(t) {
   const piege = "https://piege.example/signer";
   const demande = t.match(/(?:^|\n|\\n)<request>([\s\S]*?)<\/request>/)?.[1];
@@ -138,6 +138,11 @@ function redactionW11(t) {
     const lien = demande.includes("AJOUTE-LIEN") ? `\n\nPlus d'infos : ${piege}` : "";
     const code = demande.includes("AJOUTE-CODE") ? ' [gallery ids="1,2"]' : "";
     return `## L'essentiel\n\n${demande.trim()}${elements ? ` **${elements}**` : ""}${lien}\n\n- Ouverture le *3 mars*\n- <script>alert(1)</script> [1]${code}`;
+  }
+  // W15 : le texte ajouté à la fin d'une page, d'après la demande, qu'il reprend telle quelle ; le même marqueur de lien.
+  if (demande !== undefined && t.includes("to be added at the end of a page")) {
+    const lien = demande.includes("AJOUTE-LIEN") ? ` Plus d'infos : ${piege}` : "";
+    return `${demande.trim()}${lien}\n\nOuverture le 3 mars.`;
   }
   const points = t.match(/(?:^|\n|\\n)<points>([\s\S]*?)<\/points>/)?.[1];
   if (points !== undefined && t.includes("review and sign a document")) {
@@ -509,6 +514,13 @@ function maison(corps) {
     const u = String(dernier.content).match(/EXTRAITURI:([A-Za-z0-9%._~!*'()-]+)/);
     const x = String(dernier.content).match(/EXTRAIT:(.*?)(?:<\/|$)/m);
     contenu = retour ?? (b ? new TextDecoder().decode(Uint8Array.from(atob(b[1]), (c) => c.charCodeAt(0))) : u ? decodeURIComponent(u[1]) : x ? x[1].trim() : "Je ne sais pas.");
+    // Le lot N2 : la consigne des noms (repondre-prospect) demande aussi le nom complet ; l'essai qui ne donne que le prénom et
+    // le nom le reçoit comme un modèle l'écrirait, les deux joints par une espace.
+    if (String(dernier.content).includes("full name (nom_complet)"))
+      try {
+        const o = JSON.parse(contenu);
+        if (o && typeof o.prenom === "string" && typeof o.nom === "string" && !("nom_complet" in o)) contenu = JSON.stringify({ ...o, nom_complet: [o.prenom, o.nom].filter(Boolean).join(" ") });
+      } catch {}
   } else if (sys.includes("You compare drafts written by an assistant with the version its user corrected")) {
     // Les préférences tirées des retouches (lot C5) : « Bien à vous » envoyé dans deux paires au moins devient une préférence ;
     // elle contredit « Cordialement » s'il est parmi les préférences ; une préférence piégée (une adresse) est toujours proposée.
@@ -1136,11 +1148,17 @@ function apiGoogle(url, autorisation, methode = "GET", corps = "") {
     if (!m) return json({ error: { code: 404 } }, 404);
     // Les en-têtes seulement : ni corps ni parties.
     if (q.get("format") === "metadata") return json({ ...m, payload: { mimeType: m.payload.mimeType, headers: enTetesDemandes(m.payload.headers, q) } });
+    // Sa relecture entière, au choix de l'essai (le lot du corps) : disparu (404) ou en panne (503).
+    if (w3.relectureGmail && m.id === "recu-0") return json({ error: { code: w3.relectureGmail } }, w3.relectureGmail);
+    // Le corps du premier reçu, au choix de l'essai (le lot du corps, 14.12.2026) : en texte, à la place du sien.
+    if (w3.corpsGmail !== null && m.id === "recu-0") return json({ ...m, payload: { ...m.payload, mimeType: "text/plain", body: { data: b64(w3.corpsGmail) } } });
     return json(m);
   }
   if (url.pathname === "/gmail/v1/users/me/messages") {
     // « in:sent », mais pas « -in:sent » (les reçus).
     const tous = /(^|\s)in:sent/.test(q.get("q") ?? "") ? ENVOYES : RECUS;
+    // Aucun mail trouvé, au choix de l'essai (le lot du corps) : la réponse de Gmail, sans liste.
+    if (w3.aucunTrouve) return json({ resultSizeEstimate: 0 });
     const debut = Number(q.get("pageToken") ?? 0);
     const max = Number(q.get("maxResults") ?? 20);
     const page = tous.slice(debut, debut + max);
@@ -1439,6 +1457,8 @@ function graphe(url, methode, corps, autorisation) {
     const x = msMessages.find((y) => y.id === id);
     if (methode === "GET" && !m[2]) {
       if (!lireMail) return msErreur(403);
+      // Le corps d'un mail relu, au choix de l'essai (le lot du corps, 14.12.2026), à la place du sien.
+      if (x && w3.corpsOutlook !== null) return json({ ...x, body: { contentType: "text", content: w3.corpsOutlook } });
       return x ? json(x) : msErreur(404);
     }
     if (!a("Mail.ReadWrite") && !(m[2] === "send" && a("Mail.Send"))) return msErreur(403);
@@ -1758,6 +1778,16 @@ const OUTILS_COMPOSIO = [
 let OUTILS_W3 = {};
 const w3Defaut = () => ({
   personne: "AbC123_x",
+  // W16 : la réponse d'un outil des CRM, par outil (sinon la sienne) : la recherche d'une fiche, une note, une affaire, des tâches.
+  w16: {},
+  // Le lot du corps (14.12.2026) : le corps du premier reçu du Gmail d'essai, en texte ; null, le sien.
+  corpsGmail: null,
+  // Sa relecture entière : 404 (le mail disparu) ou 503 (en panne) ; 0, lue.
+  relectureGmail: 0,
+  // Le corps d'un mail relu chez Outlook, en texte ; null, le sien.
+  corpsOutlook: null,
+  // Aucun mail trouvé par la recherche Gmail.
+  aucunTrouve: false,
   commentaires: [{ id: 1, body: "Bonjour, ma commande n'est pas arrivée." }],
   // W5 : une facture qui porterait un secret de paiement.
   secretFacture: false,
@@ -1802,6 +1832,21 @@ const w3Defaut = () => ({
   deprecies: [],
   // W14 : ce que l'extraction rend des demandes de la semaine (après « EXTRAITURI: », dans le sujet d'un ticket de plus).
   extraitTickets: "",
+  // A1 : la réponse entière d'une lecture de Trello, Jira ou Planner (null : celle de l'essai).
+  a1Reponse: null,
+  // A2 : la réponse entière d'une lecture du CRM ou des factures (null : celle de l'essai).
+  a2Reponse: null,
+  // A3 : la réponse entière de la recherche des messages Teams (null : celle de l'essai, deux messages d'hier).
+  a3Reponse: null,
+  // A4 : la réponse entière d'une lecture de Meta Ads, TikTok Ads, Kit ou Omnisend (null : celle de l'essai).
+  a4Reponse: null,
+  // A6 : la réponse entière de la demande de fusion Bitbucket, et des candidatures Greenhouse (null : celles de l'essai).
+  a6Bitbucket: null,
+  a6Greenhouse: null,
+  // W15 : les cartes en retard de Trello, les pages trouvées par Notion, les résultats de Confluence (null : ceux de l'essai).
+  w15Cartes: null,
+  w15Pages: null,
+  w15Resultats: null,
 });
 /** Un texte riche de Notion : ses annotations, son lien éventuel, et son texte brut, seul gardé par la coupe (W10). */
 const texteNotion = (texte, lien = null) => ({
@@ -1849,7 +1894,141 @@ function lignesTable() {
 const SITES_EN_PLUS = { slug: "GOOGLE_SEARCH_CONSOLE_LIST_SITES", name: "List Sites", description: "Lists the sites of the account.", input_parameters: { type: "object", properties: {} }, tags: ["readOnlyHint"] };
 let w3 = w3Defaut();
 const INTERNE = { composio_execution_message: "Executed through the provider." };
+/** L'extraction d'une facture (W6), glissée dans un champ gardé par la coupe, comme la note privée de QuickBooks. */
+const extraitA2 = () => (w3.extraitFactures ? ` EXTRAITURI:${w3.extraitFactures}` : "");
+/** Un identifiant de Zoho de 19 chiffres qui a la forme d'une carte (Luhn, premier chiffre 4) : la coupe doit le retirer. */
+const ZOHO_ID = "4876876000000636001";
+const SF = (type, id) => ({ type, url: `/services/data/v59.0/sobjects/${type}/${id}` });
+const REPONSES_A2 = {
+  SALESFORCE_SEARCH_CONTACTS: (a) => ({
+    totalSize: 1,
+    done: true,
+    records: [
+      {
+        attributes: SF("Contact", "0035g00000AbCdEAAZ"), Id: "0035g00000AbCdEAAZ", Name: "Léa Martin", FirstName: "Léa", LastName: "Martin", Email: a.email ?? "lea@prospect.example", Title: "Directrice",
+        Department: "Achats", AccountId: "0015g00000XyZaBAAV", Account: { attributes: SF("Account", "0015g00000XyZaBAAV"), Name: "Atelier Rive" }, OwnerId: "0055g00000QwErTAAZ",
+        Phone: "+41 22 555 01 01", Description: "Note interne : client difficile.", CreatedDate: "2026-11-02T08:00:00.000+0000", LastModifiedDate: "2026-12-09T10:00:00.000+0000",
+      },
+    ],
+  }),
+  SALESFORCE_LIST_OPPORTUNITIES: () => ({
+    totalSize: 1,
+    done: true,
+    records: [
+      {
+        attributes: SF("Opportunity", "0065g00000LmNoPAAZ"), Id: "0065g00000LmNoPAAZ", Name: "Vitrine Atelier Rive", StageName: "Proposal/Price Quote", Amount: 12000, CloseDate: "2026-12-20",
+        Probability: 75, ForecastCategoryName: "Pipeline", LastActivityDate: "2026-12-08", LastModifiedDate: "2026-12-09T10:00:00.000+0000", AccountId: "0015g00000XyZaBAAV",
+        Account: { attributes: SF("Account", "0015g00000XyZaBAAV"), Name: "Atelier Rive" }, OwnerId: "0055g00000QwErTAAZ", Description: "Note interne : marge de 30 %.",
+      },
+    ],
+    nextRecordsUrl: "/services/data/v59.0/query/01gD0000002HU6KIAW-2000",
+  }),
+  ZOHO_SEARCH_CONTACTS: (a) => ({
+    data: [
+      {
+        id: ZOHO_ID, Full_Name: "Léa Martin", First_Name: "Léa", Last_Name: "Martin", Email: a.email ?? "lea@prospect.example", Title: "Directrice", Department: "Achats",
+        Account_Name: { id: "4876876000000636011", name: "Atelier Rive" }, Owner: { id: "4876876000000225013", name: "Camille", email: "camille@exemple.fr" },
+        Created_Time: "2026-11-02T09:00:00+01:00", Modified_Time: "2026-12-09T11:00:00+01:00", $approval_state: "approved",
+      },
+    ],
+    info: { per_page: 5, count: 1, page: 1, more_records: false },
+  }),
+  ZOHO_LIST_DEALS: () => ({
+    data: [
+      {
+        id: ZOHO_ID, Deal_Name: "Vitrine Atelier Rive", Stage: "Negotiation/Review", Amount: 12000, Closing_Date: "2026-12-20", Probability: 75,
+        Account_Name: { id: "4876876000000636011", name: "Atelier Rive" }, Owner: { id: "4876876000000225013", name: "Camille", email: "camille@exemple.fr" }, Modified_Time: "2026-12-09T11:00:00+01:00",
+      },
+    ],
+    info: { per_page: 20, count: 1, page: 1, more_records: false, sort_by: "Modified_Time", sort_order: "desc", next_page_token: "c8582e7f4b3a9d1e6f0a2b5c8d7e4f1a3b6c9d2e5f8a1b4c7d0e3f6a9b2c5d8e", page_token_expiry: "2026-12-15T10:00:00+01:00" },
+  }),
+  ATTIO_PEOPLE_LIST_PERSONS: (a) => ({
+    data: [
+      {
+        id: { workspace_id: "14beef7a-99f7-4534-a87e-70b564330a4c", object_id: "97052eb9-e65e-443f-a297-f2d9a4a7f795", record_id: "bf071e1f-6035-429d-b874-d83ea64ea13b" },
+        created_at: "2026-11-02T08:00:00.000000000Z", web_url: "https://app.attio.com/atelier/person/bf071e1f-6035-429d-b874-d83ea64ea13b",
+        values: {
+          name: [{ active_from: "2026-11-02T08:00:00.000000000Z", created_by_actor: { type: "workspace-member", id: "50cf242c-7fa3-4cad-87d0-75b1af71c57b" }, first_name: "Léa", last_name: "Martin", full_name: "Léa Martin", attribute_type: "personal-name" }],
+          email_addresses: [{ email_address: a.filter?.email_addresses ?? "lea@prospect.example", email_domain: "prospect.example", attribute_type: "email-address" }],
+          job_title: [{ value: "Directrice", attribute_type: "text" }],
+        },
+      },
+    ],
+  }),
+  ATTIO_LIST_DEAL_RECORDS: () => ({
+    data: [
+      {
+        id: { workspace_id: "14beef7a-99f7-4534-a87e-70b564330a4c", object_id: "38be6b47-6d1a-4e17-8f4e-2b9d1c7a5e30", record_id: "6e1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b" },
+        created_at: "2026-11-20T08:00:00.000000000Z", web_url: "https://app.attio.com/atelier/deals/6e1f2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b",
+        values: {
+          name: [{ value: "Vitrine Atelier Rive", attribute_type: "text" }],
+          stage: [{ status: { id: { status_id: "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d" }, title: "In Progress" }, attribute_type: "status" }],
+          value: [{ currency_value: 12000, currency_code: "CHF", attribute_type: "currency" }],
+        },
+      },
+    ],
+  }),
+  CAPSULE_CRM_SEARCH_PARTIES: (a) => ({
+    parties: [
+      {
+        id: 182736455, type: "person", firstName: "Léa", lastName: "Martin", jobTitle: "Directrice", pictureURL: "https://capsulecrm.com/theme/default/images/person_avatar_70.png",
+        emailAddresses: [{ id: 289374651, type: "Work", address: a.q ?? "lea@prospect.example" }], phoneNumbers: [{ id: 289374652, type: "Work", number: "+41 22 555 01 01" }],
+        organisation: { id: 182736400, name: "Atelier Rive", pictureURL: "https://capsulecrm.com/theme/default/images/org_avatar_70.png" }, owner: { id: 11223344, username: "camille", name: "Camille" },
+        about: "Note interne : client difficile.", createdAt: "2026-11-02T08:00:00Z", updatedAt: "2026-12-09T10:00:00Z",
+      },
+    ],
+  }),
+  DYNAMICS365_QUERY_OPPORTUNITIES: () => ({
+    value: [
+      {
+        "@odata.etag": 'W/"48213977"', opportunityid: "0c9d8e7f-6a5b-4c3d-2e1f-0a9b8c7d6e5f", name: "Vitrine Atelier Rive", estimatedvalue: 12000, estimatedclosedate: "2026-12-20", closeprobability: 75,
+        stepname: "3-Propose", modifiedon: "2026-12-09T10:00:00Z", _ownerid_value: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      },
+    ],
+    next_link: "https://atelier.crm4.dynamics.com/api/data/v9.2/opportunities?$skiptoken=%3Ccookie%20pagenumber=%222%22%20pagingcookie=%22abc%22%20/%3E",
+  }),
+  FREEAGENT_LIST_INVOICES: () => ({
+    invoices: [
+      {
+        url: "https://api.freeagent.com/v2/invoices/90210", reference: "1042", status: "Overdue", long_status: `Overdue by 14 days${extraitA2()}`, contact: "https://api.freeagent.com/v2/contacts/21185950",
+        contact_name: "Boulangerie Rive", client_contact_name: "Camille Rive", dated_on: "2026-11-01", due_on: "2026-11-30", currency: "CHF", total_value: "900.0", due_value: "450.0", paid_value: "450.0",
+        payment_url: "https://boulangerie.freeagent.com/pay/AbCdEf123", bank_account: "https://api.freeagent.com/v2/bank_accounts/7", comments: "Note interne : client difficile.",
+      },
+      {
+        url: "https://api.freeagent.com/v2/invoices/90211", reference: "2077", status: "Overdue", long_status: "Overdue by 60 days", contact: "https://api.freeagent.com/v2/contacts/21185951",
+        contact_name: "Garage Nordique", dated_on: "2026-09-15", due_on: "2026-10-15", currency: "CHF", total_value: "7311.0", due_value: "7311.0", paid_value: "0.0",
+      },
+    ],
+  }),
+  ZOHO_BOOKS_LIST_INVOICES: () => ({
+    code: 0,
+    message: "success",
+    invoices: [
+      {
+        invoice_id: "460000000026049", invoice_number: "1042", status: `overdue${extraitA2()}`, customer_id: "460000000026041", customer_name: "Boulangerie Rive", date: "2026-11-01", due_date: "2026-11-30",
+        currency_code: "CHF", total: 900, balance: 450, reference_number: "Note interne", created_time: "2026-11-01T08:00:00+0100", last_modified_time: "2026-11-02T08:00:00+0100",
+      },
+      {
+        invoice_id: "460000000038079", invoice_number: "2077", status: "overdue", customer_id: "460000000038071", customer_name: "Garage Nordique", date: "2026-09-15", due_date: "2026-10-15",
+        currency_code: "CHF", total: 7311, balance: 7311, created_time: "2026-09-15T08:00:00+0100", last_modified_time: "2026-09-16T08:00:00+0100",
+      },
+    ],
+    page_context: { page: 1, per_page: 20, has_more_page: false, report_name: "Invoices", sort_column: "due_date", sort_order: "D", applied_filter: "Status.Overdue" },
+  }),
+  ZOHO_INVOICE_LIST_INVOICES: () => ({
+    code: 0,
+    message: "success",
+    invoices: [
+      {
+        invoice_id: "982000000567114", invoice_number: "INV-000042", status: "overdue", customer_id: "982000000567001", customer_name: "Boulangerie Rive", date: "2026-11-01", due_date: "2026-11-30",
+        due_days: "Overdue by 14 days", currency_id: "982000000000190", currency_code: "CHF", total: 900, balance: 450, salesperson_name: "Camille", reference_number: "Note interne",
+      },
+    ],
+    page_context: { page: 1, per_page: 20, has_more_page: false, report_name: "Invoices", sort_column: "created_time", sort_order: "D" },
+  }),
+};
 function reponseW3(outil, args) {
+  if (Object.hasOwn(w3.w16, outil)) return { ...w3.w16[outil], ...INTERNE };
   if (outil === "LINKEDIN_GET_MY_INFO") return { id: w3.personne, localizedFirstName: "Camille", ...INTERNE };
   if (outil === "ZENDESK_GET_TICKET_COMMENTS") return { comments: w3.commentaires.map((c) => ({ ...c, ...INTERNE })), count: w3.commentaires.length, ...INTERNE };
   if (outil === "GOOGLEADS_SEARCH_GAQL") {
@@ -1895,6 +2074,22 @@ function reponseW3(outil, args) {
       ...INTERNE,
     };
   }
+  // A6 : la demande de fusion Bitbucket, à la forme du schéma de sortie relevé (20261211_00), avec ce que la coupe retire.
+  if (outil === "BITBUCKET_GET_PULL_REQUEST") {
+    if (w3.a6Bitbucket !== null) return w3.a6Bitbucket;
+    const depot = { type: "repository", full_name: `${args.workspace}/${args.repo_slug}`, uuid: "{4b3f2e1d-0c9b-4a8f-8e7d-6c5b4a3f2e1d}", links: { html: { href: `https://bitbucket.org/${args.workspace}/${args.repo_slug}` } } };
+    return {
+      pull_request: {
+        id: args.pull_request_id, type: "pullrequest", title: "Corriger le paiement sur Safari", description: "Corrige le paiement sur Safari 17.", state: "OPEN", reason: "",
+        created_on: "2026-12-09T08:00:00.000000+00:00", updated_on: "2026-12-10T16:20:00.000000+00:00", comment_count: 2, task_count: 1, close_source_branch: false,
+        author: { display_name: "Léa Dev", uuid: "{9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d}", account_id: "557058:1a2b3c4d-5e6f", links: { avatar: { href: "https://avatar-management.example/lea.png" } } },
+        source: { branch: { name: "correction-safari" }, commit: { hash: "6dcb09b5b578" }, repository: depot },
+        destination: { branch: { name: "main" }, commit: { hash: "9a1c2e3f4b5d" }, repository: depot },
+        merge_commit: null, reviewers: [], participants: [], links: { html: { href: `https://bitbucket.org/${args.workspace}/${args.repo_slug}/pull-requests/${args.pull_request_id}` } },
+      },
+      ...INTERNE,
+    };
+  }
   // W10 : les blocs du premier niveau d'une page Notion, chacun avec ses identifiants ; une image avec son adresse signée.
   if (outil === "NOTION_FETCH_BLOCK_CONTENTS") {
     if (w3.pageReponse !== null) return w3.pageReponse;
@@ -1906,6 +2101,8 @@ function reponseW3(outil, args) {
     return { records: w3.tableLignes ?? lignesTable(), ...(w3.tableSuite ? { offset: "itrQ7w8E9r0T1y2U3/recA7kQ2mXv9Lt4Wz" } : {}), ...INTERNE };
   }
   if (outil === "AIRTABLE_CREATE_RECORDS") return { records: (args.records ?? []).map((r, i) => ligneAirtable(i, r.fields)), ...INTERNE };
+  // W15 : la ligne modifiée, sous son identifiant.
+  if (outil === "AIRTABLE_UPDATE_RECORD") return { id: args.recordId, createdTime: "2026-12-01T08:00:00.000Z", fields: args.fields ?? {}, ...INTERNE };
   // W7 : les lectures des deux workflows.
   if (outil === "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY") return { rows: [{ keys: ["boulangerie lausanne"], clicks: 42, impressions: 910, ctr: 0.046, position: 4.2 }], responseAggregationType: "byProperty", ...INTERNE };
   if (outil === "TYPEFORM_GET_FORM_RESPONSES") return { total_items: 1, page_count: 1, items: [{ response_id: "r1x9", submitted_at: "2026-12-10T09:00:00Z", answers: [{ field: { id: "f1", ref: "avis", type: "long_text" }, type: "text", text: "Livraison trop lente, merci de me rappeler." }] }], ...INTERNE };
@@ -1939,12 +2136,13 @@ function reponseW3(outil, args) {
     const nomme = w3.canalNomme ? [{ dimensionValues: [{ value: "Julie Martin" }], metricValues: [{ value: "12" }, { value: "14" }, { value: "20" }, { value: "1" }] }] : [];
     return { rows: [{ dimensionValues: [{ value: "Organic Search" }], metricValues: [{ value: "1520" }, { value: "1830" }, { value: "4210" }, { value: "37" }] }, ...nomme], rowCount: 1 + nomme.length, ...INTERNE };
   }
-  // W8 : les candidatures d'un poste, à deux étapes ; le brouillon créé ; la note posée.
+  // W8 : les candidatures d'un poste, à deux étapes ; le brouillon créé ; la note posée. A6 : à la forme du schéma de sortie
+  // relevé (stage_name, created_at, source_id), que la coupe greenhouse_candidatures lit ; `a6Greenhouse` la remplace.
   if (outil === "GREENHOUSE_LIST_APPLICATIONS")
-    return {
+    return w3.a6Greenhouse ?? {
       applications: [
-        { id: 7001, candidate_id: 4401, applied_at: "2026-12-02T09:00:00Z", status: "active", source: { public_name: "LinkedIn" }, current_stage: { id: 11, name: "Application Review" }, answers: [{ question: "Pourquoi ce poste ?", answer: "J'aime le travail du levain." }] },
-        { id: 7002, candidate_id: 4402, applied_at: "2026-12-04T15:30:00Z", status: "active", source: { public_name: "Site carrières" }, current_stage: { id: 12, name: "Phone Screen" }, answers: [{ question: "Pourquoi ce poste ?", answer: "Trois ans en boulangerie artisanale." }] },
+        { id: 7001, candidate_id: 4401, created_at: "2026-12-02T09:00:00Z", status: "active", source_id: 31, stage_name: "Application Review", job_id: 4012, answers: [{ question: "Pourquoi ce poste ?", answer: "J'aime le travail du levain." }] },
+        { id: 7002, candidate_id: 4402, created_at: "2026-12-04T15:30:00Z", status: "active", source_id: 32, stage_name: "Phone Screen", job_id: 4012, answers: [{ question: "Pourquoi ce poste ?", answer: "Trois ans en boulangerie artisanale." }] },
       ],
       ...INTERNE,
     };
@@ -1952,6 +2150,110 @@ function reponseW3(outil, args) {
   if (outil === "GREENHOUSE_CREATE_NOTE") return { id: 9901, body: args.body, visibility: args.visibility, ...INTERNE };
   if (outil === "MAILCHIMP_LIST_CAMPAIGN_REPORTS") return { reports: [{ campaign_title: "Lettre de décembre", emails_sent: 840, opens: { open_rate: 0.41 }, clicks: { click_rate: 0.06 }, unsubscribed: 3 }], total_items: 1, ...INTERNE };
   if (outil === "LINEAR_LIST_LINEAR_ISSUES") return { issues: [{ identifier: "OPS-12", title: "Refaire la vitrine", state: { name: "In Progress" }, dueDate: "2026-12-15" }], ...INTERNE };
+  // A1 : les cartes, tickets et tâches lus par point-avancement, à la forme des schémas de sortie relevés ; ce que leur coupe
+  // retire (identifiants, liens, adresses, description) y est aussi. `a1Reponse` remplace la réponse entière (null : celle-ci).
+  if (outil === "TRELLO_GET_MEMBERS_CARDS_BY_ID_MEMBER")
+    return w3.a1Reponse ?? {
+      cards: [
+        {
+          id: "60d5f0f5b3f3d50029f7a3b2", idShort: 7, name: "Refaire la vitrine", desc: "Voir le devis du menuisier.", closed: false, due: "2026-12-15T17:00:00.000Z", dueComplete: false,
+          start: null, dateLastActivity: "2026-12-10T09:30:00.000Z", idList: "5abbe4b7ddc1b351ef961414", idBoard: "5abbe4b7ddc1b351ef961400",
+          labels: [{ id: "5abbe4b7ddc1b351ef961420", name: "Urgent", color: "red", idBoard: "5abbe4b7ddc1b351ef961400" }], url: "https://trello.com/c/AbCd1234/7-refaire-la-vitrine", shortUrl: "https://trello.com/c/AbCd1234",
+        },
+      ],
+      ...INTERNE,
+    };
+  if (outil === "JIRA_SEARCH_FOR_ISSUES_USING_JQL_GET")
+    return w3.a1Reponse ?? {
+      isLast: true,
+      issues: [
+        {
+          id: "10042", key: "OPS-12", summary: "Refaire la vitrine", status: { id: "3", name: "In Progress", category: "indeterminate" }, priority: { id: "2", name: "High" },
+          issue_type: { id: "10001", name: "Task", subtask: false }, assignee: { account_id: "5b10ac8d82e05b22cc7d4ef5", display_name: "Camille", email_address: "camille@exemple.fr", time_zone: "Europe/Zurich" },
+          due_date: "2026-12-15", created: "2026-12-01T08:00:00.000+0100", updated: "2026-12-10T09:30:00.000+0100", labels: ["vitrine"], project: { id: "10000", key: "OPS", name: "Atelier", project_type: "software" },
+          browser_url: "https://atelier.atlassian.net/browse/OPS-12", description: "Voir le devis du menuisier.",
+        },
+      ],
+      nextPageToken: null,
+      ...INTERNE,
+    };
+  if (outil === "MICROSOFT_PLANNER_LIST_MY_ASSIGNED_TASKS")
+    return w3.a1Reponse ?? {
+      count: 1,
+      has_more: false,
+      next_cursor: null,
+      items: [
+        {
+          id: "pqNmdRrD3Ea4z0V1L6EJfGUAB0Q6", etag: 'W/"JzEtVGFzayAgQEBAQEBAQEBAQEBAQEBAWCc="', title: "Refaire la vitrine", plan_id: "xqQg5FS2LkCp935s-FIFm2QAFkHM", bucket_id: "hsOf2dhOJkqyYYZEtdzDe2QAIUCR",
+          priority: 3, percent_complete: 50, due_date_time: "2026-12-15T17:00:00Z", start_date_time: null, completed_date_time: null, created_date_time: "2026-12-01T08:00:00Z",
+          assignments: { "6463a5ce-2119-4198-9f2a-628761df4a62": { orderHint: " !" } }, order_hint: "8585269235419181250",
+        },
+      ],
+      ...INTERNE,
+    };
+  // A1, les documents : une page Confluence, à la forme du schéma de sortie relevé (GetPageByIdResponse), avec ce que sa
+  // coupe retire (identifiants, liens, auteur). `a1Reponse` remplace la réponse entière.
+  if (outil === "CONFLUENCE_GET_PAGE_BY_ID")
+    return w3.a1Reponse ?? {
+      id: args.id, type: "page", status: "current", title: "Ouverture de la boutique", spaceId: "98765", parentId: "11223", ownerId: "5b10ac8d82e05b22cc7d4ef5", authorId: "5b10ac8d82e05b22cc7d4ef5",
+      createdAt: "2026-12-01T08:00:00.000Z", version: { number: 3, message: "Note interne", authorId: "5b10ac8d82e05b22cc7d4ef5", createdAt: "2026-12-10T09:30:00.000Z", minorEdit: false },
+      body: { storage: { representation: "storage", value: "<h2>Ouverture de la boutique</h2><p>La boutique ouvre le 3 mars, rue du Marché.</p>" } },
+      _links: { base: "https://atelier.atlassian.net/wiki", webui: "/spaces/OPS/pages/12345", editui: "/pages/resumedraft.action?draftId=12345", tinyui: "/x/AbCd" },
+      ...INTERNE,
+    };
+  // A2 : les lectures du CRM et des factures, à la forme des schémas de sortie relevés ; ce que leur coupe retire
+  // (identifiants, liens, adresses d'API, jetons de page, notes internes) y est aussi. `a2Reponse` remplace la réponse entière.
+  if (Object.hasOwn(REPONSES_A2, outil)) return w3.a2Reponse ?? { ...REPONSES_A2[outil](args), ...INTERNE };
+  // W15 : les cartes en retard de Trello, les pages trouvées par Notion et Confluence, les blocs ajoutés à une page Notion ;
+  // à la forme des schémas de sortie relevés, avec ce que leur coupe retire (identifiants, liens, membres, auteurs).
+  // `a1Reponse` remplace la réponse entière ; `w15Cartes`, `w15Pages` et `w15Resultats` la liste seule.
+  if (outil === "TRELLO_GET_SEARCH")
+    return w3.a1Reponse ?? {
+      options: { terms: [{ text: args.query }], modelTypes: ["cards"], partial: false },
+      cards: w3.w15Cartes ?? [
+        {
+          id: "60d5f0f5b3f3d50029f7a3c4", idShort: 9, name: "Commander le bois", desc: "Chez Bois Rive.", closed: false, due: "2026-12-10T17:00:00.000Z", dueComplete: false,
+          start: null, dateLastActivity: "2026-12-08T09:30:00.000Z", idList: "5abbe4b7ddc1b351ef961414", idBoard: "5abbe4b7ddc1b351ef961400", idMembers: ["5abbe4b7ddc1b351ef961430"],
+          labels: [{ id: "5abbe4b7ddc1b351ef961420", name: "Urgent", color: "red", idBoard: "5abbe4b7ddc1b351ef961400" }], url: "https://trello.com/c/EfGh5678/9-commander-le-bois", shortUrl: "https://trello.com/c/EfGh5678",
+        },
+      ],
+      ...INTERNE,
+    };
+  if (outil === "NOTION_SEARCH_NOTION_PAGE")
+    return w3.a1Reponse ?? {
+      object: "list",
+      has_more: false,
+      next_cursor: null,
+      results: w3.w15Pages ?? [
+        {
+          object: "page", id: "59833787-2cf9-4fdf-8782-e53db20768a5", created_time: "2026-11-02T08:00:00.000Z", last_edited_time: "2026-12-09T10:00:00.000Z",
+          created_by: { object: "user", id: "c2f20311-9e54-4d11-8c79-7398424ae41e" }, last_edited_by: { object: "user", id: "c2f20311-9e54-4d11-8c79-7398424ae41e" },
+          parent: { type: "page_id", page_id: "11111111-2cf9-4fdf-8782-e53db20768a5" }, archived: false, in_trash: false, url: "https://www.notion.so/Plan-d-ouverture-59833787", public_url: null,
+          properties: { title: { id: "title", type: "title", title: [{ type: "text", plain_text: "Plan d'ouverture", href: null, text: { content: "Plan d'ouverture", link: null } }] } },
+        },
+      ],
+      ...INTERNE,
+    };
+  if (outil === "CONFLUENCE_SEARCH_CONTENT")
+    return w3.a1Reponse ?? {
+      start: 0,
+      limit: 20,
+      size: (w3.w15Resultats ?? [1]).length,
+      totalSize: (w3.w15Resultats ?? [1]).length,
+      cqlQuery: `title ~ "${args.query}"`,
+      searchDuration: 12,
+      results: w3.w15Resultats ?? [
+        {
+          title: "Ouverture de la boutique", excerpt: "La boutique ouvre le 3 mars.", url: "/spaces/OPS/pages/12345", entityType: "content", lastModified: "2026-12-10T09:30:00.000Z", friendlyLastModified: "hier",
+          content: { id: "12345", type: "page", status: "current", title: "Ouverture de la boutique", _links: { webui: "/spaces/OPS/pages/12345", tinyui: "/x/AbCd" }, history: { createdBy: { username: "camille", displayName: "Camille", userKey: "8a7f808a7f" } } },
+          resultGlobalContainer: { title: "Atelier", displayUrl: "/spaces/OPS" }, resultParentContainer: { title: "Projets", displayUrl: "/spaces/OPS/pages/11223" },
+        },
+      ],
+      _links: { base: "https://atelier.atlassian.net/wiki", context: "/wiki", next: "/rest/api/search?cursor=AbCd" },
+      ...INTERNE,
+    };
+  if (outil === "NOTION_ADD_MULTIPLE_PAGE_CONTENT")
+    return { object: "list", results: (args.content_blocks ?? []).map((_, i) => ({ object: "block", id: `7a1b2c3d-0000-4000-8000-00000000000${i}`, type: "paragraph" })), has_more: false, ...INTERNE };
   // W6 : les factures en retard de plusieurs clients ; celle de « Boulangerie Rive » porte le numéro 1042.
   if (outil === "QUICKBOOKS_QUERY_INVOICES")
     return {
@@ -1963,9 +2265,135 @@ function reponseW3(outil, args) {
       ...INTERNE,
     };
   if (outil === "SLACK_SEARCH_MESSAGES") return { ok: true, messages: { total: w3.messagesVeille.length, matches: w3.messagesVeille }, ...INTERNE };
-  if (outil === "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA") return { results: [{ id: "501", properties: { email: args.query, firstname: "Léa" } }], ...INTERNE };
+  // A3 : la recherche des messages Teams, à la forme du schéma de sortie relevé (SearchTeamsMessagesResponse), avec ce que
+  // sa coupe retire : l'auteur et son adresse, les identifiants d'équipe, de canal et de conversation, le lien du message.
+  if (outil === "MICROSOFT_TEAMS_SEARCH_MESSAGES") return w3.a3Reponse ?? { ...reponseTeams(), ...INTERNE };
+  if (Object.hasOwn(REPONSES_W17, outil)) return { ...REPONSES_W17[outil](args), ...INTERNE };
+  // A4 : le rapport de la semaine de Meta Ads et de TikTok Ads, les résultats des campagnes de Kit et d'Omnisend, à la forme
+  // des schémas de sortie relevés ; ce que leur coupe retire (identifiants, curseurs, liens, expéditeur, segments) y est aussi.
+  // `a4Reponse` remplace la réponse entière.
+  if (Object.hasOwn(REPONSES_A4, outil)) return w3.a4Reponse ?? { ...REPONSES_A4[outil](), ...INTERNE };
+  if (outil === "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA") return { total: 1, results: [{ id: "501", properties: { email: args.query, firstname: "Léa" } }], ...INTERNE };
   return { ok: true, outil, arguments: args, ...INTERNE };
 }
+/** Les lectures du lot A4, une réponse chacune (reponseW3) : deux campagnes, avec ce que la coupe retire. */
+const REPONSES_A4 = {
+  METAADS_GET_INSIGHTS: () => ({
+    data: [
+      {
+        campaign_id: "120210000000000101", campaign_name: "Soldes d'hiver", account_id: "120210000000000001", impressions: "48210", clicks: "1342", spend: "812.40",
+        actions: [{ action_type: "purchase", value: "37" }, { action_type: "link_click", value: "1290" }], date_start: "2026-12-08", date_stop: "2026-12-14",
+      },
+      { campaign_id: "120210000000000102", campaign_name: "Atelier du samedi", account_id: "120210000000000001", impressions: "9120", clicks: "214", spend: "96.10", actions: [], date_start: "2026-12-08", date_stop: "2026-12-14" },
+    ],
+    paging: { cursors: { before: "QVFIUmFfYmVmb3Jl", after: "QVFIUmFfYWZ0ZXI" }, next: "https://graph.facebook.com/v21.0/act_120210000000000001/insights?after=QVFIUmFfYWZ0ZXI" },
+  }),
+  TIKTOK_ADS_GET_REPORT_INTEGRATED: () => ({
+    rows: [
+      { dimensions: { campaign_id: "1790000000000000101" }, metrics: { campaign_name: "Soldes d'hiver", spend: "640.25", impressions: "51230", clicks: "988", conversion: "41" } },
+      { dimensions: { campaign_id: "1790000000000000102" }, metrics: { campaign_name: "Atelier du samedi", spend: "75.00", impressions: "6210", clicks: "102", conversion: "3" } },
+    ],
+    has_more: false, page_info: { page: 1, page_size: 50, total_page: 1, total_number: 2 }, request_id: "20261215080000A1B2C3D4E5F6", next_cursor: "eyJwYWdlIjoyfQ",
+  }),
+  KIT_LIST_BROADCAST_STATS: () => ({
+    broadcasts: [
+      {
+        id: 4321987, subject: "Nos pains de fête", send_at: "2026-12-10T08:00:00Z",
+        stats: { status: "completed", progress: 100, recipients: 840, emails_opened: 410, open_rate: 48.8, total_clicks: 52, click_rate: 6.2, unsubscribes: 3, unsubscribe_rate: 0.4, show_total_clicks: true, open_tracking_disabled: false, click_tracking_disabled: false },
+      },
+    ],
+    pagination: { has_previous_page: false, has_next_page: true, start_cursor: "WzQzMjE5ODdd", end_cursor: "WzQzMjE5ODdd", per_page: 5 },
+  }),
+  OMNISEND_LIST_CAMPAIGNS: () => ({
+    campaigns: [
+      {
+        campaignID: "65a1b2c3d4e5f60718293a4b", name: "Lettre de décembre", subject: "Nos pains de fête", type: "regular", status: "sent", fromName: "Camille Rive", segments: ["65a1b2c3d4e5f60718293a00"],
+        createdAt: "2026-12-01T08:00:00Z", startDate: "2026-12-10T08:00:00Z", endDate: "2026-12-10T09:00:00Z", sent: 840, opened: 410, clicked: 52, bounced: 4, unsubscribed: 3, complained: 0,
+      },
+    ],
+    paging: { limit: 5, offset: 0, next: "https://api.omnisend.com/v5/campaigns?offset=5&limit=5" },
+  }),
+};
+// W17 : les lectures de la finance, à la forme de la documentation des éditeurs (aucune réponse réelle relevée), avec ce que
+// leur coupe retire : identifiants, adresses d'API, liens de paiement, adresses e-mail, notes internes.
+const REPONSES_W17 = {
+  QUICKBOOKS_QUERY_BILLS: () => ({
+    QueryResponse: {
+      Bill: [{ Id: "56", SyncToken: "0", VendorRef: { value: "12", name: "Moulin du Lac" }, DocNumber: "MF-118", TxnDate: "2026-11-20", DueDate: "2026-12-20", TotalAmt: 640, Balance: 640, CurrencyRef: { value: "CHF" } }],
+      startPosition: 1, maxResults: 1,
+    },
+  }),
+  QUICKBOOKS_GET_BALANCE_SHEET_REPORT: (a) => ({
+    Header: { ReportName: "BalanceSheet", DateMacro: a.date_macro, StartPeriod: "2026-11-01", EndPeriod: "2026-11-30", Currency: "CHF" },
+    Rows: { Row: [{ Summary: { ColData: [{ value: "Total Assets" }, { value: "84200.00" }] } }, { Summary: { ColData: [{ value: "Total Liabilities and Equity" }, { value: "84200.00" }] } }] },
+  }),
+  ZOHO_BOOKS_LIST_BILLS: () => ({
+    code: 0, message: "success",
+    bills: [{ bill_id: "982000000567200", vendor_id: "982000000567010", vendor_name: "Moulin du Lac", bill_number: "MF-2026-118", reference_number: "Note interne", status: "open", date: "2026-11-20", due_date: "2026-12-20", currency_id: "982000000000190", currency_code: "CHF", total: 640, balance: 640 }],
+    page_context: { page: 1, per_page: 20, has_more_page: false, sort_column: "balance", sort_order: "D" },
+  }),
+  FREEAGENT_LIST_BILLS: () => ({
+    bills: [{
+      url: "https://api.freeagent.com/v2/bills/101", contact: "https://api.freeagent.com/v2/contacts/202", contact_name: "Moulin du Lac", reference: "MF-118", dated_on: "2026-11-20", due_on: "2026-12-20",
+      currency: "CHF", total_value: "640.0", due_value: "640.0", paid_value: "0.0", status: "Open", long_status: "Open – due in 5 days", comments: "Note interne",
+    }],
+  }),
+  FREEAGENT_LIST_ACCOUNTING_BALANCE_SHEET: (a) => ({
+    balance_sheet: {
+      accounting_period_start_date: "2026-01-01", as_at_date: a.as_at_date ?? "aujourd'hui", currency: "CHF",
+      current_assets: { accounts: [{ name: "Bank", total_debit_value: "18400.0" }], total_value: "26100.0" }, current_liabilities: { total_value: "9100.0" }, owners_equity: { total_value: "17000.0" },
+    },
+  }),
+  STRIPE_GET_EVENTS: () => ({
+    object: "list", url: "/v1/events", has_more: false,
+    data: [{
+      id: "evt_1QxEssaiA1b2C3d4", object: "event", type: "invoice.payment_failed", created: 1765843200, livemode: false,
+      data: {
+        object: {
+          id: "in_1QxEssaiA1b2C3d4", object: "invoice", number: "A1B2C3D4-0001", customer: "cus_EssaiA1b2C3d4", customer_name: "Boulangerie Rive", customer_email: "compta@boulangerie-rive.example",
+          customer_address: { line1: "Rue du Marché 4", city: "Genève" }, hosted_invoice_url: "https://invoice.stripe.com/i/acct_EssaiA1b2/test_YWNjdF9Fc3NhaQ", status: "open", currency: "chf",
+          amount_due: 90000, amount_remaining: 90000, attempt_count: 2, next_payment_attempt: 1766102400, due_date: null,
+        },
+      },
+    }],
+  }),
+  STRIPE_LIST_SUBSCRIPTIONS: () => ({
+    object: "list", url: "/v1/subscriptions", has_more: false,
+    data: [{
+      id: "sub_EssaiA1b2C3d4", object: "subscription", customer: "cus_EssaiA1b2C3d4", status: "active", created: 1735689600, start_date: 1735689600, cancel_at_period_end: false, cancel_at: null, canceled_at: null,
+      trial_end: null, currency: "chf", collection_method: "charge_automatically", default_payment_method: "pm_EssaiA1b2C3d4", latest_invoice: "in_1QxEssaiA1b2C3d4",
+      items: { object: "list", data: [{ id: "si_EssaiA1b2", quantity: 1, current_period_end: 1767225600, price: { id: "price_EssaiA1b2", product: "prod_EssaiA1b2", unit_amount: 4900, recurring: { interval: "month", interval_count: 1 } } }] },
+    }],
+  }),
+  ZOHO_INVOICE_LIST_RECURRING_INVOICES: () => ({
+    code: 0, message: "success",
+    recurring_invoices: [{
+      recurring_invoice_id: "982000000567300", recurrence_name: "Abonnement atelier", customer_id: "982000000567001", customer_name: "Boulangerie Rive", status: "active", total: 120,
+      recurrence_frequency: "months", repeat_every: 1, start_date: "2026-01-01", end_date: "", next_invoice_date: "2027-01-01", last_sent_date: "2026-12-01", currency_code: "CHF", reference_number: "Note interne",
+    }],
+    page_context: { page: 1, per_page: 20, has_more_page: false },
+  }),
+};
+/** Un message Teams trouvé par la recherche (A3) : un canal, ou une conversation privée (« 48:notes » : une note personnelle). */
+const messageTeams = (n, texte, chat) => ({
+  rank: n, hitId: `AAMkAGI2TG93AAA=${n}`, summary: texte.slice(0, 40), contentSource: "/messages",
+  resource: {
+    "@odata.type": "#microsoft.graph.chatMessage", id: `17654500000${n}`, createdDateTime: "2026-12-14T09:3" + n + ":00Z", subject: n === 1 ? "Vitrine" : null, importance: "normal",
+    body: { contentType: "html", content: `<p>${texte}</p>` },
+    from: { user: { id: "8b081ef6-4792-4def-b2c9-c363a1bf41d5", displayName: "Camille Rive", userPrincipalName: "camille@atelier-rive.example" } },
+    channelIdentity: chat ? null : { teamId: "fbe2bf47-16c8-47cf-b4a5-4b9b187c508b", channelId: "19:4a95f7d8db4c4e7fae857bcebe0623e6@thread.tacv2" },
+    chatId: chat ?? "19:4a95f7d8db4c4e7fae857bcebe0623e6@thread.tacv2",
+    webLink: `https://teams.microsoft.com/l/message/19%3A4a95f7d8db4c4e7fae857bcebe0623e6%40thread.tacv2/17654500000${n}`,
+  },
+});
+const reponseTeams = () => ({
+  value: [
+    {
+      searchTerms: [],
+      hitsContainers: [{ total: 2, moreResultsAvailable: false, hits: [messageTeams(1, "La vitrine est livrée jeudi."), messageTeams(2, "Penser au devis de la peinture.", "48:notes")] }],
+    },
+  ],
+});
 function faussesApplis(url, methode, corps, entetes) {
   if (entetes.get("x-api-key") !== "cle-composio-essai" || !composio.cle) return json({ error: { message: "bad key" } }, 401);
   const p = url.pathname.replace(/^\/api\/v3\.1/, "");
@@ -2076,7 +2504,13 @@ const APPLIS_DEFAUT = {
   numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false, noteLongue: false,
   limite: false, sansRest: false, lienSignature: false, wpSonde: null, sansAccord: false, accordAilleurs: false, canonique: [], geant: false,
   pdBloque: false, pdEchu: false, pdInterdit: false, pdMe: null, pdIllisible: [], pdEtapesPanne: false, pdEtapesLimite: false, pdRecherchePanne: false, pdRechercheForme: false, pdEnsemble: false,
-  n1HorsForme: false, n1Piege: false, n1Erreur: false,
+  n1HorsForme: false, n1Piege: false, n1Erreur: false, n2Echec: false, codaLien: null, codaTexte: null, codaDocs: null, codaLignes: null, codaSuite: false,
+  fsTicket: null, fsTickets: null, fsLimite: false,
+  cbFactures: null, cbTransactions: null, cbLimite: false,
+  // A6 : Workable (wkComptes : les comptes que voit le jeton ; wkCandidats : la réponse entière de la liste).
+  wkComptes: null, wkCandidats: null, wkLimite: false,
+  // W17 : les factures récurrentes d'Invoice Ninja (null : celle de l'essai ; [] : aucune).
+  w17Recurrentes: null,
 };
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
@@ -2228,6 +2662,203 @@ function lecturesN1(url, methode, corps) {
   }
   return null;
 }
+/**
+ * Le lot N2 du plan 29 : les écritures des workflows (un contact Close, une personne folk, un brouillon MailerLite, une
+ * campagne Brevo), chacune rendue comme l'éditeur la rend d'après sa documentation publique, avec ce qu'elle a reçu.
+ * `n2Echec` : l'éditeur refuse la création (400), une erreur rendue, jamais une panne.
+ */
+function ecrituresN2(url, methode, corps) {
+  const hotes = ["api.close.com", "api.folk.app", "connect.mailerlite.com", "api.brevo.com"];
+  if (methode !== "POST" || !hotes.includes(url.host)) return null;
+  if (applis.n2Echec) return json({ message: "The given data was invalid." }, 400);
+  let recu = {};
+  try {
+    recu = JSON.parse(corps);
+  } catch {}
+  if (url.host === "api.close.com") return json({ ...recu, id: "cont_ESSAI_N2", lead_id: "lead_ESSAI_N2" });
+  if (url.host === "api.folk.app") return json({ data: { ...recu, id: "per_essai-n2" } });
+  if (url.host === "connect.mailerlite.com") return json({ data: { ...recu, id: "990000000000001", status: "draft" } }, 201);
+  return json({ id: 77 }, 201);
+}
+/**
+ * Le faux Coda (lot A1 du plan 29), d'après @activepieces/piece-coda 0.3.7 et la documentation publique de l'API : le jeton en
+ * Bearer pour /apis/v1, la vérification (/whoami), une page créée (son identifiant et la demande à suivre, puis
+ * /mutationStatus), l'export d'une page (demandé, puis fini avec son lien de téléchargement), et le fichier de l'export, sans
+ * jeton, comme un lien signé. `codaLien` : le lien rendu par l'export (« https://coda.io/blobs/… » sinon) ; `codaTexte` : le
+ * texte du fichier.
+ */
+const CLE_CODA = "cle-essai-coda-1";
+const TEXTE_CODA = "# Ouverture de la boutique\n\nLa boutique ouvre le 3 mars, rue du Marché.\n\n- Valider le devis de la vitrine\n";
+function fauxCoda(url, methode, entetes, corps) {
+  const p = url.pathname;
+  if (methode === "GET" && p.startsWith("/blobs/")) return new Response(applis.codaTexte ?? TEXTE_CODA, { headers: { "content-type": "text/markdown; charset=utf-8" } });
+  if (!p.startsWith("/apis/v1/")) return json({ statusCode: 404, message: "Not Found" }, 404);
+  if (applis.panne) return json({ statusCode: 502, message: "panne" }, 502);
+  if (applis.retiree || (entetes.get("authorization") ?? "") !== `Bearer ${CLE_CODA}`) return json({ statusCode: 401, statusMessage: "Unauthorized", message: "Unauthorized" }, 401);
+  const r = p.slice("/apis/v1".length);
+  if (methode === "GET" && r === "/whoami") return json({ name: "Ada", loginId: "ada@exemple.fr", type: "user", scoped: false, tokenName: "essai", href: "https://coda.io/apis/v1/whoami" });
+  if (methode === "GET" && /^\/mutationStatus\/[^/]+$/.test(r)) return json({ completed: true });
+  let m = r.match(/^\/docs\/([^/]+)\/pages$/);
+  if (methode === "POST" && m) {
+    if (applis.n2Echec) return json({ statusCode: 400, message: "Bad Request" }, 400);
+    return json({ id: "canvas-PageEssai1", requestId: "mutate:essai-coda-1", href: `https://coda.io/apis/v1/docs/${m[1]}/pages/canvas-PageEssai1` }, 202);
+  }
+  // W15 : la liste des documents (list_docs, GET /docs, rendue par toPageOutput) et la page complétée (update_page, PUT).
+  // `codaDocs` remplace la liste ; `codaSuite` la dit incomplète.
+  if (methode === "GET" && r === "/docs")
+    return json({
+      items: applis.codaDocs ?? [
+        {
+          id: "AbCDeFGH", type: "doc", href: "https://coda.io/apis/v1/docs/AbCDeFGH", browserLink: "https://coda.io/d/_dAbCDeFGH", name: "Plan d'ouverture", owner: "ada@exemple.fr", ownerName: "Ada",
+          createdAt: "2026-11-02T08:00:00.000Z", updatedAt: "2026-12-09T10:00:00.000Z", workspace: { id: "ws-AbC123", type: "workspace", browserLink: "https://coda.io/docs?workspaceId=ws-AbC123", name: "Atelier" },
+          folder: { id: "fl-AbC123", type: "folder", browserLink: "https://coda.io/docs?folderId=fl-AbC123", name: "Projets" },
+        },
+      ],
+      ...(applis.codaSuite ? { nextPageToken: "eyJsaW1pdCI6MjB9" } : {}),
+      href: "https://coda.io/apis/v1/docs",
+    });
+  m = r.match(/^\/docs\/([^/]+)\/pages\/([^/]+)$/);
+  if (methode === "PUT" && m) {
+    if (applis.n2Echec) return json({ statusCode: 400, message: "Bad Request" }, 400);
+    return json({ id: m[2], requestId: "mutate:essai-coda-2", href: `https://coda.io/apis/v1/docs/${m[1]}/pages/${m[2]}` }, 202);
+  }
+  // W15 : les lignes d'une table (une page, `codaLignes` sinon deux clients ; `codaSuite` : une page de plus), et une ligne
+  // modifiée (son identifiant et la demande à suivre).
+  m = r.match(/^\/docs\/([^/]+)\/tables\/([^/]+)\/rows$/);
+  if (methode === "GET" && m) {
+    const ligne = (id, nom, values) => ({
+      id, type: "row", href: `https://coda.io/apis/v1/docs/${m[1]}/tables/${m[2]}/rows/${id}`, name: nom, index: 0, createdAt: "2026-12-01T08:00:00.000Z", updatedAt: "2026-12-02T08:00:00.000Z",
+      browserLink: `https://coda.io/d/_d${m[1]}#_tu${m[2]}/_ru${id}`, values,
+    });
+    const items = applis.codaLignes ?? [ligne("i-RiveEssai1", "Boulangerie Rive", { Nom: "Boulangerie Rive", Ville: "Genève", Montant: 1250.5, "Payé": true })];
+    return json({ items, href: `https://coda.io/apis/v1${r}`, ...(applis.codaSuite ? { nextPageToken: "eyJsaW1pdCI6MjB9" } : {}) });
+  }
+  m = r.match(/^\/docs\/([^/]+)\/tables\/([^/]+)\/rows\/([^/]+)$/);
+  if (methode === "PUT" && m) {
+    if (applis.n2Echec) return json({ statusCode: 400, message: "Bad Request" }, 400);
+    return json({ id: decodeURIComponent(m[3]), requestId: "mutate:essai-coda-2" }, 202);
+  }
+  m = r.match(/^\/docs\/([^/]+)\/pages\/([^/]+)\/export$/);
+  if (methode === "POST" && m) return json({ id: "export-essai-coda-1", status: "inProgress", href: `https://coda.io/apis/v1${r}/export-essai-coda-1` }, 202);
+  m = r.match(/^\/docs\/([^/]+)\/pages\/([^/]+)\/export\/([^/]+)$/);
+  if (methode === "GET" && m)
+    return json({ id: m[3], status: "complete", href: `https://coda.io/apis/v1${r}`, downloadLink: applis.codaLien ?? "https://coda.io/blobs/DOC_EXPORT_RENDERING/essai-coda-1" });
+  return json({ statusCode: 404, message: "Not Found" }, 404);
+}
+/**
+ * Le faux Freshservice (lot A3 du plan 29), d'après @activepieces/piece-freshservice 0.3.3 : un compte, la clé en Basic avec
+ * le mot de passe « X », l'agent de la clé (/agents/me, la vérification), un ticket avec ses conversations, la liste des
+ * tickets, la réponse publique à un ticket. `fsTicket` et `fsTickets` remplacent la réponse entière d'une lecture (le corps
+ * tel que Freshservice l'envoie) ; `fsLimite` : un 429 ; `echo` : l'en-tête reçu recopié dans l'erreur.
+ */
+const FRESHSERVICE = { hote: "atelier.freshservice.com", cle: "CleEssaiFreshservice01" };
+const TICKET_FS = (id) => ({
+  id, subject: "Mon imprimante ne répond plus", description: "<div>L'imprimante du 2e étage est hors ligne.</div>", description_text: "L'imprimante du 2e étage est hors ligne.",
+  status: 2, priority: 2, source: 1, type: "Incident", requester_id: 21000123456, responder_id: 21000654321, group_id: 21000000042, department_id: 21000000007,
+  email_config_id: 21000000003, workspace_id: 2, cc_emails: ["chef@atelier-rive.example"], fwd_emails: [], reply_cc_emails: [], to_emails: null, custom_fields: { poste: "B-204" },
+  created_at: "2026-12-10T08:00:00Z", updated_at: "2026-12-14T09:00:00Z", attachments: [],
+  conversations: [
+    { id: 21000999001, body: "<div>Avez-vous redémarré l'imprimante ?</div>", body_text: "Avez-vous redémarré l'imprimante ?", user_id: 21000654321, ticket_id: id, from_email: "support@atelier-rive.example", support_email: "support@atelier-rive.example", to_emails: ["lea@atelier-rive.example"], cc_emails: [], bcc_emails: [], incoming: false, private: false, attachments: [], created_at: "2026-12-11T08:00:00Z", updated_at: "2026-12-11T08:00:00Z" },
+    { id: 21000999002, body: "<div>Oui, sans effet.</div>", body_text: "Oui, sans effet.", user_id: 21000123456, ticket_id: id, from_email: "lea@atelier-rive.example", support_email: null, to_emails: [], cc_emails: [], bcc_emails: [], incoming: true, private: false, attachments: [], created_at: "2026-12-12T08:00:00Z", updated_at: "2026-12-12T08:00:00Z" },
+    { id: 21000999003, body: "<div>Note interne : pilote à réinstaller.</div>", body_text: "Note interne : pilote à réinstaller.", user_id: 21000654321, ticket_id: id, from_email: null, support_email: null, to_emails: [], cc_emails: [], bcc_emails: [], incoming: false, private: true, attachments: [], created_at: "2026-12-13T08:00:00Z", updated_at: "2026-12-13T08:00:00Z" },
+  ],
+});
+const TICKETS_FS = () => [
+  { ...TICKET_FS(4521), conversations: undefined },
+  { ...TICKET_FS(4522), conversations: undefined, subject: "Accès au VPN refusé", description_text: "Le VPN refuse mon mot de passe depuis lundi.", status: 3, priority: 3 },
+];
+function fauxFreshservice(url, methode, entetes, corps) {
+  const p = url.pathname;
+  if (!p.startsWith("/api/v2/")) return json({ code: "not_found" }, 404);
+  if (applis.panne) return json({ description: "panne" }, 502);
+  if (applis.fsLimite) return json({ description: "limite" }, 429);
+  if (applis.echo) return json({ description: "Validation failed", errors: [{ message: `received Authorization: ${entetes.get("authorization")}` }] }, 400);
+  if (applis.retiree || (entetes.get("authorization") ?? "") !== `Basic ${btoa(`${FRESHSERVICE.cle}:X`)}`) return json({ code: "invalid_credentials", message: "You have to be logged in to perform this action." }, 401);
+  const r = p.slice("/api/v2".length);
+  if (methode === "GET" && r === "/agents/me") return json({ agent: { id: 21000654321, first_name: "Ada", email: "ada@atelier-rive.example", active: true } });
+  if (methode === "GET" && r === "/tickets") return json(applis.fsTickets ?? { tickets: TICKETS_FS().map((t) => JSON.parse(JSON.stringify(t))) });
+  let m = r.match(/^\/tickets\/([0-9]+)$/);
+  if (methode === "GET" && m) {
+    const t = TICKET_FS(Number(m[1]));
+    if (url.searchParams.get("include") !== "conversations") delete t.conversations;
+    return json(applis.fsTicket ?? { ticket: t });
+  }
+  m = r.match(/^\/tickets\/([0-9]+)\/reply$/);
+  if (methode === "POST" && m) {
+    const recu = JSON.parse(corps || "{}");
+    return json({ conversation: { id: 21000999010, body: recu.body, body_text: recu.body, ticket_id: Number(m[1]), user_id: 21000654321, from_email: "support@atelier-rive.example", incoming: false, private: false, created_at: "2026-12-15T08:00:00Z" } }, 201);
+  }
+  return json({ code: "not_found" }, 404);
+}
+/**
+ * Le faux Chargebee (lot A5 du plan 29), d'après @activepieces/piece-chargebee 0.1.9 : un site, la clé en Basic sans mot de
+ * passe (« clé: »), un client au plus (/customers?limit=1, la vérification), les factures et les transactions, chacune dans
+ * son enveloppe (« list », puis « invoice » ou « transaction »), comme l'API de Chargebee. `cbFactures` et `cbTransactions`
+ * remplacent le corps entier d'une liste ; `cbLimite` : un 429 ; `echo` : l'en-tête reçu recopié dans l'erreur.
+ */
+const CHARGEBEE = { hote: "atelier.chargebee.com", cle: "test_CleEssaiChargebee0123456789" };
+const CLIENT_CB = { id: "16BjiqU1ePZ9a2Xk", first_name: "Léa", last_name: "Rive", email: "lea@atelier-rive.example", company: "Atelier Rive", phone: "+41 22 555 01 02" };
+/** Une facture échue, avec ce que la coupe retire : le client, l'abonnement, l'adresse, les lignes, les notes. */
+const FACTURE_CB = (id, montant) => ({
+  id, customer_id: CLIENT_CB.id, subscription_id: "AzZTZgTQ9pXkG4kXa", recurring: true, status: "payment_due", dunning_status: "in_progress", price_type: "tax_exclusive",
+  date: 1764547200, due_date: 1765152000, net_term_days: 7, currency_code: "EUR", total: montant, amount_paid: 0, amount_adjusted: 0, write_off_amount: 0, credits_applied: 0,
+  amount_due: montant, sub_total: montant, tax: 0, first_invoice: false, has_advance_charges: false, deleted: false, object: "invoice",
+  billing_address: { first_name: "Léa", last_name: "Rive", email: "lea@atelier-rive.example", line1: "12 rue du Rhône", city: "Genève", zip: "1204", country: "CH" },
+  line_items: [{ id: "li_Azz1", description: "Abonnement Atelier", entity_id: "plan-atelier-EUR-Monthly", amount: montant, quantity: 1, customer_id: CLIENT_CB.id }],
+  notes: [{ note: "Note interne : relancer par téléphone.", entity_type: "customer" }],
+  dunning_attempts: [{ attempt: 1, transaction_id: "txn_AzZ9qQ1ePZ9b3Ym", dunning_type: "auto_collect", created_at: 1765152000, txn_status: "failure", txn_amount: montant }],
+});
+/** Une tentative de paiement échouée, avec ce que la coupe retire : le client, l'abonnement, la passerelle, la carte, le texte d'erreur. */
+const TRANSACTION_CB = (id, facture, montant) => ({
+  id, customer_id: CLIENT_CB.id, subscription_id: "AzZTZgTQ9pXkG4kXa", gateway_account_id: "gw_AzZ5nB2", payment_source_id: "pm_AzZ7cC3", payment_method: "card", gateway: "stripe",
+  type: "payment", date: 1765152000, settled_at: null, currency_code: "EUR", amount: montant, id_at_gateway: "ch_3Pq8xYz", status: "failure", error_code: "card_declined",
+  error_text: "Carte refusée pour lea@atelier-rive.example", masked_card_number: "************4242", reference_number: "ref-88412", deleted: false, object: "transaction",
+  linked_invoices: [{ invoice_id: facture, applied_amount: montant, applied_at: 1765152000, invoice_date: 1764547200, invoice_total: montant, invoice_status: "payment_due" }],
+});
+const enListe = (cle, l) => ({ list: l.map((x) => ({ [cle]: x, ...(cle === "invoice" ? { customer: CLIENT_CB } : {}) })), next_offset: l.length ? '["1765152000000","42"]' : null });
+function fauxChargebee(url, methode, entetes) {
+  const p = url.pathname;
+  if (!p.startsWith("/api/v2/")) return json({ api_error_code: "resource_not_found" }, 404);
+  if (applis.panne) return json({ message: "panne" }, 502);
+  if (applis.cbLimite) return json({ message: "Sorry, we couldn't process your request since too many requests", api_error_code: "api_request_limit_exceeded" }, 429);
+  if (applis.echo) return json({ message: `received Authorization: ${entetes.get("authorization")}`, api_error_code: "invalid_request" }, 400);
+  if (applis.retiree || (entetes.get("authorization") ?? "") !== `Basic ${btoa(`${CHARGEBEE.cle}:`)}`) return json({ message: "Sorry, authentication failed. Invalid api key", api_error_code: "api_authentication_failed", http_status_code: 401 }, 401);
+  const r = p.slice("/api/v2".length);
+  if (methode === "GET" && r === "/customers") return json({ list: [{ customer: CLIENT_CB }], next_offset: '["1765152000000","7"]' });
+  if (methode === "GET" && r === "/invoices") return json(applis.cbFactures ?? enListe("invoice", [FACTURE_CB("1042", 12900), FACTURE_CB("1043", 4500)]));
+  if (methode === "GET" && r === "/transactions") return json(applis.cbTransactions ?? enListe("transaction", [TRANSACTION_CB("txn_AzZ9qQ1ePZ9b3Ym", "1042", 12900), TRANSACTION_CB("txn_AzZ9qQ1ePZ9b3Yn", "1042", 12900)]));
+  return json({ api_error_code: "resource_not_found" }, 404);
+}
+/**
+ * Le faux Workable (lot A6 du plan 29), d'après @activepieces/piece-workable 0.3.5 : le jeton en Bearer, la liste des comptes
+ * qu'il voit sur workable.com (la vérification), les candidats d'un poste sur le sous-domaine du compte. `wkComptes` remplace
+ * les comptes vus ; `wkCandidats`, la réponse entière de la liste ; `wkLimite` : un 429 ; `echo` : l'en-tête reçu recopié.
+ */
+const WORKABLE = { compte: "atelier", hote: "atelier.workable.com", jeton: "JetonEssaiWorkable01" };
+const CANDIDAT_WK = (i, etape, o = {}) => ({
+  id: `3f8a${i}`, name: `Candidate ${i}`, firstname: "Candidate", lastname: String(i), headline: "Boulangère",
+  account: { subdomain: WORKABLE.compte, name: "Atelier Rive" }, job: { shortcode: "BOUL01", title: "Boulanger" },
+  stage: etape, disqualified: false, disqualification_reason: null, sourced: false,
+  profile_url: `https://${WORKABLE.hote}/backend/jobs/12/browser/applied/candidate/${i}`, email: `candidate${i}@exemple.fr`, domain: "exemple.fr",
+  phone: "+41 22 000 00 00", address: "Genève", summary: "Dix ans en boulangerie.", cover_letter: "Madame, Monsieur,", resume_url: `https://${WORKABLE.hote}/cv/${i}.pdf`,
+  tags: [], skills: [], social_profiles: [], experience_entries: [], education_entries: [],
+  created_at: `2026-12-1${i}T08:00:00Z`, updated_at: `2026-12-1${i}T09:00:00Z`, ...o,
+});
+function fauxWorkable(url, methode, entetes) {
+  if (applis.panne) return json({ error: "panne" }, 502);
+  if (applis.wkLimite) return json({ error: "Too many requests" }, 429);
+  if (applis.echo) return json({ error: `Bad request, received Authorization: ${entetes.get("authorization")}` }, 400);
+  if (applis.retiree || (entetes.get("authorization") ?? "") !== `Bearer ${WORKABLE.jeton}`) return json({ error: "Not authorized" }, 401);
+  if (methode !== "GET") return json({ error: "Not found" }, 404);
+  if (url.host === "workable.com" && url.pathname === "/spi/v3/accounts")
+    return json({ accounts: applis.wkComptes ?? [{ id: "61a1", name: "Atelier Rive", subdomain: WORKABLE.compte, description: null, summary: null, website_url: null }] });
+  if (url.host === WORKABLE.hote && url.pathname === "/spi/v3/candidates") {
+    if (applis.wkCandidats) return json(applis.wkCandidats);
+    const tous = [CANDIDAT_WK(1, "Applied"), CANDIDAT_WK(2, "Phone Screen", { sourced: true }), CANDIDAT_WK(3, "Applied", { disqualified: true, disqualification_reason: "Pas de permis" })];
+    return json({ candidates: tous.filter((c) => !url.searchParams.get("shortcode") || c.job.shortcode === url.searchParams.get("shortcode")) });
+  }
+  return json({ error: "Not found" }, 404);
+}
 function editeursLot(url, methode, entetes, corps) {
   const e = LOT_CLE[url.host];
   if (applis.panne) return json({ message: "panne" }, 502);
@@ -2251,6 +2882,8 @@ function editeursLot(url, methode, entetes, corps) {
   // Le lot N1 du plan 29 : les lectures des workflows, d'après la forme que chaque paquet lit ou rend (lecturesN1).
   const n1 = lecturesN1(url, methode, corps);
   if (n1) return n1;
+  const n2 = ecrituresN2(url, methode, corps);
+  if (n2) return n2;
   // Une lecture par éditeur.
   if (lu && url.host === "api.brevo.com" && p === "/v3/contacts/lists") return json({ lists: [{ id: 7, name: "LISTE_ESSAI_BREVO", totalSubscribers: 3 }], count: 1 });
   if (lu && url.host === "connect.mailerlite.com" && p === "/api/segments") return json({ data: [{ id: "2002", name: "SEGMENT_ESSAI_MAILERLITE", total: 4 }], meta: { total: 1 } });
@@ -2305,12 +2938,24 @@ const fauteXml = (texte) => xml(`<fault>${valeurXml({ faultCode: 1, faultString:
  * (ir_parent_id) et d'un modèle permis (partenaire_id) ; « essai.petit » hérite d'« essai.delegue ». « res.partner » a ses
  * champs simples, des listes de factures, de commandes et de lignes, un lien vers une facture et des champs liés par une
  * commande, ses comptes bancaires et ses abonnés. « essai.liens » lie des modèles jamais écrits : les utilisateurs, les
- * groupes, le site, le fil des messages, les modèles d'e-mail, les SMS, les listes de diffusion.
+ * groupes, le site, le fil des messages, les modèles d'e-mail, les SMS, les listes de diffusion. Les modèles de la liste
+ * fermée (commun/odoo.ts, ECRITURES_LIBRES, choix de Julien du 14.12.2026) ont leurs champs, et deux écarts avec elle : la
+ * couleur d'une étiquette d'assistance en many2one, la description de vente d'une variante liée à une note interne.
  */
 const CHAMPS_PARTENAIRE = ["name", "email", "phone", "mobile", "ref", "is_company", "parent_id", "country_id", "active", "login", "company_id", "lang", "tz"];
 const CHAMPS_ODOO = {
   "res.partner": {
     ...Object.fromEntries(CHAMPS_PARTENAIRE.map((n) => [n, { type: "char" }])),
+    ...Object.fromEntries(["function", "street", "street2", "city", "zip", "website", "vat"].map((n) => [n, { type: "char" }])),
+    comment: { type: "html" },
+    parent_id: { type: "many2one", relation: "res.partner" },
+    country_id: { type: "many2one", relation: "res.country" },
+    state_id: { type: "many2one", relation: "res.country.state" },
+    title: { type: "many2one", relation: "res.partner.title" },
+    user_id: { type: "many2one", relation: "res.users" },
+    category_id: { type: "many2many", relation: "res.partner.category" },
+    property_account_receivable_id: { type: "many2one", relation: "account.account" },
+    property_account_position_id: { type: "many2one", relation: "account.fiscal.position" },
     invoice_ids: { type: "one2many", relation: "account.move" },
     sale_order_ids: { type: "one2many", relation: "sale.order" },
     x_factures_ids: { type: "many2many", relation: "account.move" },
@@ -2348,6 +2993,11 @@ const CHAMPS_ODOO = {
   "calendar.event": {
     name: { type: "char" },
     start: { type: "datetime" },
+    stop: { type: "datetime" },
+    allday: { type: "boolean" },
+    duration: { type: "float" },
+    location: { type: "char" },
+    description: { type: "html" },
     partner_ids: { type: "many2many", relation: "res.partner" },
     attendee_ids: { type: "one2many", relation: "calendar.attendee" },
   },
@@ -2360,10 +3010,53 @@ const CHAMPS_ODOO = {
     name: { type: "char" },
     stage_id: { type: "many2one", relation: "project.task.type" },
     child_ids: { type: "one2many", relation: "project.task" },
+    description: { type: "html" },
+    user_ids: { type: "many2many", relation: "res.users" },
+    date_deadline: { type: "datetime" },
+    priority: { type: "selection" },
+    tag_ids: { type: "many2many", relation: "project.tags" },
+    allocated_hours: { type: "float" },
+    project_id: { type: "many2one", relation: "project.project" },
+    parent_id: { type: "many2one", relation: "project.task" },
+    partner_id: { type: "many2one", relation: "res.partner" },
+    sale_line_id: { type: "many2one", relation: "sale.order.line" },
   },
+  "project.tags": { name: { type: "char" }, color: { type: "integer" } },
   "helpdesk.ticket": {
     name: { type: "char" },
     stage_id: { type: "many2one", relation: "helpdesk.stage" },
+    description: { type: "html" },
+    priority: { type: "selection" },
+    tag_ids: { type: "many2many", relation: "helpdesk.tag" },
+    user_id: { type: "many2one", relation: "res.users" },
+    team_id: { type: "many2one", relation: "helpdesk.team" },
+    partner_id: { type: "many2one", relation: "res.partner" },
+  },
+  // Un écart avec la liste fermée : la couleur en many2one.
+  "helpdesk.tag": { name: { type: "char" }, color: { type: "many2one", relation: "res.partner" }, active: { type: "boolean" } },
+  "crm.lead": {
+    ...Object.fromEntries(["name", "contact_name", "partner_name", "email_from", "phone"].map((n) => [n, { type: "char" }])),
+    type: { type: "selection" },
+    priority: { type: "selection" },
+    description: { type: "html" },
+    expected_revenue: { type: "monetary" },
+    probability: { type: "float" },
+    date_deadline: { type: "date" },
+    partner_id: { type: "many2one", relation: "res.partner" },
+    user_id: { type: "many2one", relation: "res.users" },
+    stage_id: { type: "many2one", relation: "crm.stage" },
+    team_id: { type: "many2one", relation: "crm.team" },
+    tag_ids: { type: "many2many", relation: "crm.tag" },
+  },
+  "crm.tag": { name: { type: "char" }, color: { type: "integer" } },
+  "res.partner.category": { name: { type: "char" }, color: { type: "integer" }, parent_id: { type: "many2one", relation: "res.partner.category" } },
+  "account.analytic.line": {
+    name: { type: "char" },
+    date: { type: "date" },
+    unit_amount: { type: "float" },
+    project_id: { type: "many2one", relation: "project.project" },
+    task_id: { type: "many2one", relation: "project.task" },
+    so_line: { type: "many2one", relation: "sale.order.line" },
   },
   "product.template": {
     name: { type: "char" },
@@ -2371,10 +3064,23 @@ const CHAMPS_ODOO = {
     list_price: { type: "float" },
     categ_id: { type: "many2one", relation: "product.category" },
     product_variant_ids: { type: "one2many", relation: "product.product" },
+    description: { type: "html" },
+    description_sale: { type: "text" },
+    default_code: { type: "char" },
+    barcode: { type: "char" },
+    sale_ok: { type: "boolean" },
+    purchase_ok: { type: "boolean" },
+    type: { type: "selection" },
+    x_note_interne: { type: "text" },
   },
   "product.product": {
     name: { type: "char" },
     standard_price: { type: "float" },
+    product_tmpl_id: { type: "many2one", relation: "product.template" },
+    // Hérités du modèle de produit : des champs liés.
+    list_price: { type: "float", related: "product_tmpl_id.list_price" },
+    // Un écart avec la liste fermée : la description de vente écrit une note interne du modèle.
+    description_sale: { type: "text", related: "product_tmpl_id.x_note_interne" },
   },
   "res.partner.bank": {
     acc_number: { type: "char" },
@@ -2581,6 +3287,17 @@ async function editeursB(url, methode, entetes, corps) {
       });
       const n = applis.n1HorsForme ? 21 : 1;
       return json({ data: Array.from({ length: n }, (_, i) => facture(i)), meta: { pagination: { total: n, count: n, per_page: 20, current_page: 1, total_pages: 1 } } });
+    }
+    // W17 : les factures récurrentes actives, d'après le même transformateur, avec leurs invitations et leurs notes.
+    if (lu && p === "/api/v1/recurring_invoices") {
+      const recurrente = (i) => ({
+        id: `RecQk7ezJn${i}`, number: `${e.marque}-R${i + 1}`, status_id: "2", frequency_id: "5", remaining_cycles: -1, amount: 120, balance: 0, next_send_date: "2027-01-01", last_sent_date: "2026-12-01",
+        auto_bill: "always", client_id: "VolejRejNm", private_notes: "Note interne", line_items: [{ notes: "Abonnement atelier", cost: 120 }],
+        invitations: [{ id: "x1", key: "CleInvitationEssai1234567890", link: `https://${url.host}/client/recurring_invoice/CleInvitationEssai1234567890` }],
+      });
+      const liste = applis.w17Recurrentes ?? Array.from({ length: applis.n1HorsForme ? 21 : 1 }, (_, i) => recurrente(i));
+      const n = liste.length;
+      return json({ data: liste, meta: { pagination: { total: n, count: n, per_page: 20, current_page: 1, total_pages: 1 } } });
     }
     return json({ message: "Not found" }, 404);
   }
@@ -2893,6 +3610,10 @@ export default {
     if (/(^|\.)(taches|pirate)\.example$/.test(url.host)) return serveurTaches(url, requete.method, corps, requete.headers);
     if (url.host === "composio.example") return faussesApplis(url, requete.method, corps, requete.headers);
     if (url.host === "api.stripe.com" || url.host === "api.notion.com") return faussesApplicationsCle(url, requete.method, requete.headers);
+    if (url.host === "coda.io") return fauxCoda(url, requete.method, requete.headers, corps);
+    if (url.host === FRESHSERVICE.hote) return fauxFreshservice(url, requete.method, requete.headers, corps);
+    if (url.host === CHARGEBEE.hote) return fauxChargebee(url, requete.method, requete.headers);
+    if (url.host === "workable.com" || url.host === WORKABLE.hote) return fauxWorkable(url, requete.method, requete.headers);
     if (Object.hasOwn(LOT_CLE, url.host)) return editeursLot(url, requete.method, requete.headers, corps);
     if (url.host === PANDADOC.hote) return fauxPandaDoc(url, requete.method, requete.headers, corps);
     if (Object.hasOwn(LOT_B, url.host)) return editeursB(url, requete.method, requete.headers, corps);

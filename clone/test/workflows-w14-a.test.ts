@@ -159,7 +159,7 @@ beforeEach(async () => {
 describe("W14 (a) : les six graphes, relus au chargement", () => {
   it("chacun à la suite de son fichier, version 1, de MEGGA, recopié sous chacun de ses spécialistes ; le clone ne voit que la copie du premier", () => {
     expect((PARTAGES_PAR_FAMILLE.clone as Json[]).slice(4).map((x) => x.nom)).toEqual(DU_CLONE);
-    expect((PARTAGES_PAR_FAMILLE.tableurs_bases as Json[]).slice(2).map((x) => x.nom)).toEqual(DES_BASES);
+    expect((PARTAGES_PAR_FAMILLE.tableurs_bases as Json[]).slice(2, 4).map((x) => x.nom)).toEqual(DES_BASES);
     for (const nom of [...DU_CLONE, ...DES_BASES]) {
       const x = partage(nom);
       expect(x.specialistes, nom).toEqual(RATTACHES[nom]);
@@ -294,7 +294,8 @@ describe("rappel-rendez-vous", () => {
     const { jeton, titulaire } = await inscrire("w14-rappel@exemple.fr");
     for (const c of ["paul@exemple.fr", "lea@exemple.fr"]) await personne(titulaire, c, 1);
     await demain(titulaire, `${MOTIF} ${extraitUri({ rendez_vous: deux })}`);
-    await demain(titulaire, "Bilan de suivi, M. Rochat", 3_600_000);
+    // Une minute après le premier : une heure le poussait au surlendemain passé 23 h (heure du titulaire).
+    await demain(titulaire, "Bilan de suivi, M. Rochat", 60_000);
     // Un rendez-vous d'après-demain n'est pas lu.
     await demain(titulaire, "Après-demain", 86_400_000 * 1.5);
     const r = await lancer(titulaire, ID, ENTREE);

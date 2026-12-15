@@ -52,6 +52,14 @@
           },
           "report_date": {
             "type": "string"
+          },
+          "arpaid": {
+            "type": "string",
+            "enum": [
+              "All",
+              "Paid",
+              "Unpaid"
+            ]
           }
         }
       },
@@ -132,6 +140,99 @@
       },
       "tags": [
         "createHint"
+      ]
+    },
+    {
+      "slug": "QUICKBOOKS_QUERY_BILLS",
+      "name": "Query Bills",
+      "description": "Query Bill entities in QuickBooks using SQL-like syntax. Returns bills with vendor information, line items, amounts, due dates, and payment status.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "tags": [
+        "important",
+        "readOnlyHint",
+        "openWorldHint",
+        "Purchasing"
+      ]
+    },
+    {
+      "slug": "QUICKBOOKS_GET_BALANCE_SHEET_REPORT",
+      "name": "Get Balance Sheet Report",
+      "description": "Generate a Balance Sheet report showing company assets, liabilities, and equity at a point in time.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "date_macro": {
+            "type": "string",
+            "enum": [
+              "Today",
+              "Yesterday",
+              "This Week",
+              "Last Week",
+              "This Week-to-date",
+              "Last Week-to-date",
+              "Next Week",
+              "Next 4 Weeks",
+              "This Month",
+              "Last Month",
+              "This Month-to-date",
+              "Last Month-to-date",
+              "Next Month",
+              "This Fiscal Quarter",
+              "Last Fiscal Quarter",
+              "This Fiscal Quarter-to-date",
+              "Last Fiscal Quarter-to-date",
+              "Next Fiscal Quarter",
+              "This Fiscal Year",
+              "Last Fiscal Year",
+              "This Fiscal Year-to-date",
+              "Last Fiscal Year-to-date",
+              "Next Fiscal Year"
+            ]
+          },
+          "report_date": {
+            "type": "string"
+          },
+          "accounting_method": {
+            "type": "string",
+            "enum": [
+              "Cash",
+              "Accrual"
+            ]
+          },
+          "summarize_column_by": {
+            "type": "string",
+            "enum": [
+              "Total",
+              "Month",
+              "Week",
+              "Days",
+              "Quarter",
+              "Year",
+              "Customers",
+              "Vendors",
+              "Classes",
+              "Departments",
+              "Employees",
+              "ProductsAndServices"
+            ]
+          }
+        }
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "readOnlyHint",
+        "Reports"
       ]
     }
   ]

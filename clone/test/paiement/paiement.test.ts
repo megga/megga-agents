@@ -58,6 +58,8 @@ async function abonner(t: { jeton: string }, offre = "plus", rythme = "mois", o:
 const moi = async (jeton: string) => (await appel("/moi", { jeton })).corps;
 const paiement = async (jeton: string) => (await appel("/paiement", { jeton })).corps;
 const ligne = (t: string) => env.ANNUAIRE.prepare("SELECT offre, statut, stripe_client, abonnement FROM titulaires WHERE id = ?").bind(t).first<Json>();
+// La date de fin d'abonnement (migrations/0008_veille.sql), relue par les vrais chemins d'écriture et non par une copie de la requête.
+const sansLe = async (t: string) => (await env.ANNUAIRE.prepare("SELECT sans_le FROM titulaires WHERE id = ?").bind(t).first<{ sans_le: number | null }>())?.sans_le;
 const courriels = async (): Promise<Json[]> => (await (await env.FAUX.fetch("https://x/__courriels")).json()) as Json[];
 const COMPTE = "compte@notifications.megga.ai";
 const BIENVENUE = "Bienvenue chez MEGGA";
@@ -523,8 +525,12 @@ describe("l'abonnement", () => {
     expect(fin - Date.now()).toBeLessThan(32 * JOUR);
     expect((await paiement(t.jeton)).arret).toBe(fin);
     // L'arrêt, à la date de Stripe (l'événement arrive après) : 4 mois commencés à 20, 199 - 80 = 119 rendus.
+    expect(await sansLe(t.titulaire)).toBeNull();
     await changer(sub.id, { status: "canceled", ended_at: fin / 1000 });
+    const avant = Date.now();
     await evenement("customer.subscription.deleted", { id: sub.id, object: "subscription", customer: sub.customer });
+    const date = await sansLe(t.titulaire);
+    expect(date).toBeGreaterThanOrEqual(avant);
     const avoirs = (await etatStripe()).avoirs;
     expect(avoirs).toHaveLength(1);
     expect(avoirs[0]).toMatchObject({ refund_amount: "11900", "lines[0][unit_amount]": "11900", "metadata[usage]": "clone-annuel" });
@@ -533,6 +539,8 @@ describe("l'abonnement", () => {
     expect((await etatStripe()).avoirs).toHaveLength(1);
     expect(await moi(t.jeton)).toMatchObject({ abonnement: "sans", attente: "abonnement" });
     expect(await ligne(t.titulaire)).toMatchObject({ statut: "sans" });
+    // La relivraison ne déplace pas la date.
+    expect(await sansLe(t.titulaire)).toBe(date);
   });
 
   it("l'effacement du compte arrête chaque abonnement vivant, rembourse l'annuel, ferme les pages ouvertes et efface le client chez Stripe", async () => {
@@ -650,6 +658,20 @@ describe("l'abonnement", () => {
     expect((await moi(abonne.jeton)).abonnement).toBe("offert");
     await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: abonne.titulaire, offre: null } });
     expect(await moi(abonne.jeton)).toMatchObject({ abonnement: "essai", offre: "plus" });
+    expect(await sansLe(abonne.titulaire)).toBeNull();
+    // Une résiliation PENDANT l'accès offert : le statut reste `offert`, et c'est au retrait que la date se pose.
+    const fini = await inscrire();
+    const f = await abonner(fini);
+    await evenement("customer.subscription.created", { id: f.sub.id, object: "subscription", customer: f.sub.customer, metadata: { titulaire: fini.titulaire } });
+    await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: fini.titulaire, offre: "ultra" } });
+    await changer(f.sub.id, { status: "canceled", ended_at: Math.floor(Date.now() / 1000) });
+    await evenement("customer.subscription.deleted", { id: f.sub.id, object: "subscription", customer: f.sub.customer, metadata: { titulaire: fini.titulaire } });
+    expect(await ligne(fini.titulaire)).toMatchObject({ statut: "offert" });
+    expect(await sansLe(fini.titulaire)).toBeNull();
+    const retrait = Date.now();
+    await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: fini.titulaire, offre: null } });
+    expect(await ligne(fini.titulaire)).toMatchObject({ statut: "sans" });
+    expect(await sansLe(fini.titulaire)).toBeGreaterThanOrEqual(retrait);
     const t = await inscrire();
     const r = await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: t.titulaire, offre: "ultra" } });
     expect(r.corps).toEqual({ etat: "offert" });
@@ -658,6 +680,9 @@ describe("l'abonnement", () => {
     expect(await ligne(t.titulaire)).toMatchObject({ statut: "offert", offre: "ultra" });
     await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: t.titulaire, offre: null } });
     expect((await moi(t.jeton)).attente).toBe("abonnement");
+    // Retirer un accès offert à qui n'a jamais été abonné n'est pas une résiliation : pas de date.
+    expect(await ligne(t.titulaire)).toMatchObject({ statut: "sans" });
+    expect(await sansLe(t.titulaire)).toBeNull();
   });
 });
 

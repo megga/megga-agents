@@ -5,6 +5,28 @@
     "litiges": { "genre": "signes", "prefixes": ["du_", "dp_"], "alphabet": ["majuscules", "minuscules", "chiffres"], "longueur": [8, 64] }
   },
   "textes_libres": ["uncategorized_text"],
+  "coupes": {
+    "stripe_paiements_echoues": {
+      "outil": "STRIPE_GET_EVENTS",
+      "chemins": [
+        "has_more", "data[].created", "data[].data.object.number", "data[].data.object.customer_name", "data[].data.object.status", "data[].data.object.currency",
+        "data[].data.object.amount_due", "data[].data.object.amount_remaining", "data[].data.object.attempt_count", "data[].data.object.next_payment_attempt",
+        "data[].data.object.due_date"
+      ],
+      "plafond": 20,
+      "exiges": ["data"]
+    },
+    "stripe_abonnements": {
+      "outil": "STRIPE_LIST_SUBSCRIPTIONS",
+      "chemins": [
+        "has_more", "data[].status", "data[].created", "data[].start_date", "data[].cancel_at_period_end", "data[].cancel_at", "data[].canceled_at", "data[].trial_end",
+        "data[].currency", "data[].collection_method", "data[].items.data[].quantity", "data[].items.data[].current_period_end", "data[].items.data[].price.unit_amount",
+        "data[].items.data[].price.recurring.interval", "data[].items.data[].price.recurring.interval_count"
+      ],
+      "plafond": 20,
+      "exiges": ["data"]
+    }
+  },
   "cle": {
     "rang": 1,
     "nom": "Stripe",

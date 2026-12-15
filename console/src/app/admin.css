@@ -21,7 +21,7 @@
     --k-sur: var(--c-hb-carte);
   }
   .ko-coquille :is(button, a):focus-visible {
-    outline: 2px solid var(--bleu);
+    outline: 1px solid var(--bleu);
     outline-offset: 2px;
   }
   .ko-page {
@@ -412,7 +412,7 @@
     animation: ko-voile 0.2s ease both;
   }
   .ks-voile :is(button, a):focus-visible {
-    outline: 2px solid var(--bleu);
+    outline: 1px solid var(--bleu);
     outline-offset: 2px;
   }
   .ks-fond {
@@ -1351,7 +1351,7 @@ html.k-bascule *::after {
     outline: none;
   }
   .kk-ecran .ke-choisir:focus-visible::after {
-    outline: 2px solid var(--bleu);
+    outline: 1px solid var(--bleu);
     outline-offset: 2px;
   }
   .kk-ecran .kk-ava {
@@ -6103,7 +6103,7 @@ html.k-bascule *::after {
     outline: none;
   }
   .ken-nv-pil:focus-visible {
-    outline: 2px solid var(--bleu);
+    outline: 1px solid var(--bleu);
     outline-offset: 2px;
   }
   .ken-nv-corps {
@@ -6226,7 +6226,7 @@ html.k-bascule *::after {
     outline: none;
   }
   .kid-photo-bouton:focus-visible {
-    outline: 2px solid var(--bleu);
+    outline: 1px solid var(--bleu);
     outline-offset: 2px;
   }
   .kid-crayon {
@@ -6299,7 +6299,7 @@ html.k-bascule *::after {
     outline: none;
   }
   .kid-recadre:focus-visible {
-    outline: 2px solid var(--bleu);
+    outline: 1px solid var(--bleu);
     outline-offset: 2px;
   }
   .kid-recadre > img {

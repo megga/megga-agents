@@ -1,0 +1,118 @@
+{
+  "application": "trello",
+  "version": "20261211_00",
+  "outils": [
+    {
+      "slug": "TRELLO_ADD_CARDS",
+      "name": "Add card",
+      "description": "Creates a new card in a Trello list.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "desc": {
+            "type": "string"
+          },
+          "idList": {
+            "type": "string"
+          },
+          "idBoard": {
+            "type": "string"
+          },
+          "due": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "idList"
+        ]
+      },
+      "tags": [
+        "card",
+        "important",
+        "openWorldHint",
+        "createHint"
+      ]
+    },
+    {
+      "slug": "TRELLO_GET_MEMBERS_CARDS_BY_ID_MEMBER",
+      "name": "Get cards by member ID",
+      "description": "Retrieves cards for a Trello member, specified by ID or username, with options to filter cards and include related data like actions, attachments, and checklists.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "idMember": {
+            "type": "string"
+          },
+          "filter": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "idMember"
+        ]
+      },
+      "tags": [
+        "member",
+        "openWorldHint",
+        "readOnlyHint"
+      ]
+    },
+    {
+      "slug": "TRELLO_GET_SEARCH",
+      "name": "Search Trello",
+      "description": "Searches Trello content (e.g., boards, cards, members) within specified organizations using a query and customizable result fields.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "modelTypes": {
+            "type": "string"
+          },
+          "idBoards": {
+            "type": "string"
+          },
+          "cards_limit": {
+            "type": "string"
+          },
+          "partial": {
+            "type": "string"
+          },
+          "card_fields": {
+            "type": "string"
+          },
+          "card_board": {
+            "type": "string"
+          },
+          "card_list": {
+            "type": "string"
+          },
+          "card_members": {
+            "type": "string"
+          },
+          "card_attachments": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "tags": [
+        "openWorldHint",
+        "readOnlyHint",
+        "search"
+      ]
+    }
+  ]
+}

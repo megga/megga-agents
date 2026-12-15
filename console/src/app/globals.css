@@ -19,6 +19,9 @@
   --ink: #1b1b2f;
   --muted: #6a6a85;
   --faint: #a2a2b8;
+  /* Un bouton éteint : un fond et un texte pleins, jamais une opacité (Julien, 14.12.2026). */
+  --c-eteint-fond: #efeffa;
+  --c-eteint-texte: #a2a2b8;
   --accent: #e03e2a;
   --on-accent: #ffffff;
   /* Le bleu foncé des boutons de connexion (« Connecter », « Continuer »), celui du logiciel du clone (Julien, 27.11.2026). */
@@ -50,6 +53,8 @@
   --ink: #f2f3f5;
   --muted: #9aa0ab;
   --faint: #646b77;
+  --c-eteint-fond: #242833;
+  --c-eteint-texte: #646b77;
   --accent: #f0584a;
   --on-accent: #ffffff;
   --bleu: #0866ff;
@@ -112,6 +117,8 @@
   --color-ink: var(--ink);
   --color-muted-ink: var(--muted);
   --color-faint: var(--faint);
+  --color-eteint-fond: var(--c-eteint-fond);
+  --color-eteint-texte: var(--c-eteint-texte);
   --color-marque: var(--accent);
   --color-on-marque: var(--on-accent);
   --color-bleu: var(--bleu);
@@ -153,7 +160,7 @@
   }
   /* L'anneau de focus n'apparaît qu'au clavier ; jamais après un clic de souris. */
   :focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 1px solid var(--accent);
     outline-offset: 2px;
   }
   html.souris :focus-visible {
@@ -164,7 +171,7 @@
 /*
  * Les fenêtres et les listes de l'admin (lot D6), aux couleurs de la toile Console MEGGA (.fen, .voile, .kd-menu) : un champ
  * ou un bouton gris dans une fenêtre prend champ-5 (trait-plein au survol), un bouton gris ailleurs champ-survol, une liste
- * ouverte flottant ; le voile floute la page derrière, la fenêtre monte en grandissant un peu.
+ * ouverte flottant ; le voile assombrit la page derrière, sans flou, la fenêtre monte en grandissant un peu.
  */
 .dossiers,
 :root.dossiers-actif {
@@ -215,7 +222,7 @@
 .kr-zoom:active > i { transition: width 0.06s linear; }
 .kr-zoom > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
 .kr-zoom > input:disabled { cursor: default; }
-.kr-zoom:has(> input:focus-visible) { outline: 2px solid var(--bleu); outline-offset: 2px; }
+.kr-zoom:has(> input:focus-visible) { outline: 1px solid var(--bleu); outline-offset: 2px; }
 /* La photo dans son rond : elle suit le doigt sans retard, et revient en place avec un ressort après le zoom. */
 .kr-recadre > img { transition: transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1); }
 .kr-recadre.tire > img { transition: none; }
@@ -418,6 +425,9 @@
 @keyframes pp-pose { from { opacity: 0; transform: translateY(-18px) scale(0.9); } }
 @keyframes pp-secoue { 0%, 100% { transform: rotate(-5deg); } 25% { transform: rotate(-10deg); } 55% { transform: rotate(-1deg); } 80% { transform: rotate(-6deg); } }
 @keyframes pp-brille { 0%, 100% { transform: scale(0.6); opacity: 0.5; } 50% { transform: scale(1.15); opacity: 1; } }
+/* Le menu du clic droit d'un message et sa note « Copié » (toile, Main : .menu-ctx, .note-ctx ; components/clone/menu-contexte.tsx). */
+@keyframes menu-ctx { from { opacity: 0; transform: scale(0.96); } }
+@keyframes note-ctx { 0% { opacity: 0; transform: translate(-50%, 6px); } 12%, 82% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, 0); } }
 @container (max-width: 700px) {
   .pp-cadeau { width: 124px; right: 8px; top: -22px; }
 }
@@ -442,6 +452,8 @@
   --ink: #010714;
   --muted: #5e636c;
   --faint: #6b717c;
+  --c-eteint-fond: #e1eaf5;
+  --c-eteint-texte: #6b717c;
   /* Tout bouton plein au bleu de la toile, shadcn compris (--primary) : plus jamais le rouge d'avant (Julien, 29.11.2026). */
   --accent: #05379a;
   --on-accent: #ffffff;
@@ -489,6 +501,8 @@
   --ink: #ecedef;
   --muted: #a0a3aa;
   --faint: #7c7f87;
+  --c-eteint-fond: #27292d;
+  --c-eteint-texte: #7c7f87;
   --accent: #0866ff;
   --on-accent: #ffffff;
   --bleu: #0866ff;
@@ -657,6 +671,8 @@
   --ink: #ecedef;
   --muted: #a0a3aa;
   --faint: #7c7f87;
+  --c-eteint-fond: #27292d;
+  --c-eteint-texte: #7c7f87;
   --accent: #0866ff;
   --on-accent: #ffffff;
   --bleu: #0866ff;
@@ -718,6 +734,8 @@
   --c-trait: #c9d6e6;
   --c-gris-4: #9aa3b2;
   --c-texte-3: #6b717c;
+  --c-eteint-fond: #e1eaf5;
+  --c-eteint-texte: #6b717c;
   --c-texte-2: #5e636c;
   --c-texte-15: #3a3f48;
   --c-mix-fort: 20%;
@@ -732,7 +750,7 @@
   --c-rouge-texte: #c62e2e;
   --c-ambre: #b26a00;
   --c-avis: #d97a0b;
-  --c-voile: rgba(1, 7, 20, 0.48);
+  --c-voile: rgba(1, 7, 20, 0.36);
   --c-voile-fort: rgba(1, 7, 20, 0.36);
   --c-ombre: rgba(10, 30, 70, 0.18);
   --c-ombre-2: rgba(10, 30, 70, 0.16);
@@ -820,6 +838,8 @@
   --c-trait: #37393e;
   --c-gris-4: #5c5f66;
   --c-texte-3: #7c7f87;
+  --c-eteint-fond: #2f3135;
+  --c-eteint-texte: #7c7f87;
   --c-texte-2: #a0a3aa;
   --c-texte-15: #c9cbd1;
   --c-mix-fort: 38%;
@@ -833,7 +853,7 @@
   --c-rouge-texte: #ff6b6f;
   --c-ambre: #ffb224;
   --c-avis: #f2a33a;
-  --c-voile: rgba(8, 9, 11, 0.68);
+  --c-voile: rgba(8, 9, 11, 0.56);
   --c-voile-fort: rgba(8, 9, 11, 0.66);
   --c-ombre: rgba(0, 0, 0, 0.5);
   --c-ombre-2: rgba(0, 0, 0, 0.45);
@@ -868,6 +888,8 @@
     --c-trait: #37393e;
     --c-gris-4: #5c5f66;
     --c-texte-3: #7c7f87;
+    --c-eteint-fond: #2f3135;
+    --c-eteint-texte: #7c7f87;
     --c-texte-2: #a0a3aa;
     --c-texte-15: #c9cbd1;
   --c-mix-fort: 38%;
@@ -881,7 +903,7 @@
     --c-rouge-texte: #ff6b6f;
     --c-ambre: #ffb224;
     --c-avis: #f2a33a;
-    --c-voile: rgba(8, 9, 11, 0.68);
+    --c-voile: rgba(8, 9, 11, 0.56);
     --c-voile-fort: rgba(8, 9, 11, 0.66);
     --c-ombre: rgba(0, 0, 0, 0.5);
     --c-ombre-2: rgba(0, 0, 0, 0.45);
@@ -1068,8 +1090,10 @@
 .logiciel-clone .ag-qui .r { display: block; font: 400 12.5px/16px var(--font-poppins), sans-serif; color: var(--c-texte-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .logiciel-clone .ag-fermer { position: absolute; z-index: 1; right: 8px; top: calc((var(--bh, 48px) - 40px) / 2); display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--c-texte-2); cursor: pointer; }
 .logiciel-clone .ag-fermer:hover { background: var(--c-champ); color: var(--c-texte); }
-.logiciel-clone .ag-tete { align-self: center; width: 128px; height: 128px; margin: 8px 0 18px; }
-.logiciel-clone .ag-act { display: flex; flex-direction: column; gap: 2px; }
+/* display : .ag-tete d'Argent (admin.css) est cachée sous 1100 px de large, sans portée ; la planche la montre toujours. */
+.logiciel-clone .ag-tete { display: block; align-self: center; width: 128px; height: 128px; margin: 8px 0 18px; }
+/* align-items et min-height : .ag-act et .ag-liste d'Argent (admin.css, sans portée) ne débordent pas dans la fiche. */
+.logiciel-clone .ag-act { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
 .logiciel-clone .ag-act button { display: flex; align-items: center; gap: 12px; width: 100%; height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: none; color: var(--c-texte); font: 500 14px var(--font-poppins), sans-serif; cursor: pointer; text-align: left; }
 .logiciel-clone .ag-act button:hover { background: var(--c-eleve); }
 .logiciel-clone .ag-act svg { color: var(--c-texte-2); }
@@ -1078,7 +1102,7 @@
 .logiciel-clone .ag-act .fl { display: grid; place-items: center; color: var(--c-texte-3); }
 .logiciel-clone .ag-act button.rouge, .logiciel-clone .ag-act button.rouge svg { color: var(--c-rouge-texte); }
 .logiciel-clone .ag-pastille { display: block; width: 20px; height: 20px; flex: none; border-radius: 50%; background: var(--t); }
-.logiciel-clone .ag-liste { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 8px; padding: 6px; border-radius: 14px; background: var(--c-eleve); }
+.logiciel-clone .ag-liste { display: flex; flex-direction: column; gap: 2px; min-height: 0; margin: 2px 0 8px; padding: 6px; border-radius: 14px; background: var(--c-eleve); }
 .logiciel-clone .ag-liste button { height: 40px; padding: 0 10px; gap: 10px; font-weight: 400; }
 .logiciel-clone .ag-liste button:hover { background: var(--c-champ-5); }
 .logiciel-clone .ag-nouveau { display: flex; gap: 6px; align-items: center; padding-top: 4px; }
@@ -1096,7 +1120,7 @@
 .logiciel-clone .ag-act .ag-couleurs button svg { color: #ffffff; opacity: 0; }
 .logiciel-clone .ag-act .ag-couleurs button[aria-checked="true"] svg { opacity: 1; }
 .logiciel-clone .ag-souci { margin: 4px 12px 0; font-size: 13.5px; line-height: 20px; color: var(--c-rouge-texte); }
-.logiciel-clone .ag-fiche :is(button, input, label):focus-visible { outline: 2px solid var(--c-texte); outline-offset: 2px; }
+.logiciel-clone .ag-fiche :is(button, input, label):focus-visible { outline: 1px solid var(--c-texte); outline-offset: 2px; }
 .logiciel-clone .ag-fiche .ag-nouveau input:focus-visible { outline: none; }
 @container (width < 700px) {
   .logiciel-clone .ag-zone { width: calc(100% - 16px); bottom: 84px; }
@@ -1181,7 +1205,7 @@
 .logiciel-clone .nv-jauge .blanc span { color: #ffffff; }
 .logiciel-clone .nv-souci { margin: 0; font-size: 14px; line-height: 20px; color: var(--c-rouge-texte); text-align: center; }
 .logiciel-clone .nv-pied { flex: none; display: flex; justify-content: flex-end; gap: 10px; padding: 14px 20px 20px; }
-.logiciel-clone .nv-racine :is(button, textarea, [role="slider"]):focus-visible { outline: 2px solid var(--c-texte); outline-offset: 2px; }
+.logiciel-clone .nv-racine :is(button, textarea, [role="slider"]):focus-visible { outline: 1px solid var(--c-texte); outline-offset: 2px; }
 .logiciel-clone .nv-racine .nv-champ:focus-visible { outline: none; }
 @container (width < 700px) {
   .logiciel-clone .nv-voile { background: var(--c-fond); }

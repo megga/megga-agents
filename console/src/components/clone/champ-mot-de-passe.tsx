@@ -68,7 +68,7 @@ export function ChampMotDePasse({ className = "", oeilEteint = false, ...props }
         aria-pressed={affiche}
         disabled={oeilEteint}
         onClick={() => setVisible((v) => !v)}
-        className="absolute top-1/2 right-1.5 grid size-9 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-muted-ink enabled:hover:text-ink disabled:cursor-default disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-ink"
+        className="absolute top-1/2 right-1.5 grid size-9 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-muted-ink enabled:hover:text-ink disabled:cursor-default disabled:text-eteint-texte focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-ink"
       >
         <IconeOeil />
       </button>

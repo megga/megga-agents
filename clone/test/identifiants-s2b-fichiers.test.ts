@@ -43,7 +43,15 @@ describe("les formes des fichiers des applications", () => {
 
   it("chaque expression bâtie est ancrée, bornée, sans drapeau ni quantificateur ouvert", () => {
     const baties = Object.entries(FORMES_IDENTIFIANTS).filter(([, d]) => d.genre !== "nommee");
-    expect(baties.map(([f]) => f).sort()).toEqual(["audiences_mailchimp", "bases_airtable", "depots_github", "formulaires_typeform", "litiges", "proprietaires_github", "uuids"]);
+    // groupes_mailerlite et listes_brevo : le lot N2. listes_clickup, listes_trello, plans_planner, projets_asana, projets_jira et
+    // tableaux_monday : le lot A1 ; documents_coda, pages_coda et pages_confluence : ses documents ; organisations_zoho : le lot A2 ;
+    // lignes_airtable, lignes_coda et tables_coda : W15 ; les fiches, les affaires et les étapes des CRM : W16 ;
+    // annonceurs_tiktok, communautes_reddit, comptes_meta_ads et tableaux_pinterest : le lot A4 ; depots_bitbucket,
+    // espaces_bitbucket et shortcodes_workable : le lot A6.
+    expect(baties.map(([f]) => f).sort()).toEqual([
+      "affaires_dynamics", "affaires_hubspot", "affaires_salesforce", "annonceurs_tiktok", "audiences_mailchimp", "bases_airtable", "communautes_reddit", "comptes_meta_ads", "contacts_hubspot", "depots_bitbucket", "depots_github", "documents_coda", "espaces_bitbucket", "etapes_hubspot", "fiches_capsule", "fiches_salesforce", "formulaires_typeform", "groupes_mailerlite", "lignes_airtable", "lignes_coda", "listes_brevo", "listes_clickup",
+      "listes_trello", "litiges", "organisations_zoho", "pages_coda", "pages_confluence", "plans_planner", "projets_asana", "projets_jira", "proprietaires_github", "shortcodes_workable", "tableaux_monday", "tableaux_pinterest", "tables_coda", "uuids",
+    ]);
     for (const [f, { re }] of baties) {
       const s = re.source;
       expect(re.flags, f).toBe("");

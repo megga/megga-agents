@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "application": "freshservice",
+  "coupes": {
+    "freshservice_ticket": {
+      "outil": "ai_get_ticket",
+      "cle": true,
+      "chemins": [
+        "subject",
+        "description_text",
+        "status",
+        "priority",
+        "created_at",
+        "updated_at",
+        "conversations[private=false].body_text",
+        "conversations[].incoming",
+        "conversations[].private",
+        "conversations[].created_at"
+      ],
+      "plafond": 10,
+      "exiges": ["status"]
+    },
+    "freshservice_tickets": {
+      "outil": "ai_search_tickets",
+      "cle": true,
+      "chemins": [
+        "has_more",
+        "tickets[].id",
+        "tickets[].subject",
+        "tickets[].description_text",
+        "tickets[].status",
+        "tickets[].priority",
+        "tickets[].created_at",
+        "tickets[].updated_at"
+      ],
+      "plafond": 25,
+      "exiges": ["tickets"]
+    }
+  },
+  "champs_fermes": {
+    "ai_reply_to_ticket": {
+      "ticket_id": "identifiant"
+    }
+  },
+  "ecritures_controlees": {
+    "ai_reply_to_ticket": {
+      "body": "texte"
+    }
+  },
+  "requis": {
+    "ai_reply_to_ticket": ["ticket_id", "body"]
+  },
+  "sens": {
+    "body": "The public reply, emailed to the requester."
+  },
+  "cle": {
+    "rang": 17,
+    "nom": "Freshservice",
+    "famille": "b",
+    "genreCle": "CUSTOM_AUTH",
+    "champs": [
+      {
+        "nom": "domain",
+        "secret": false,
+        "sorte": "adresse"
+      },
+      {
+        "nom": "api_key",
+        "secret": true
+      }
+    ],
+    "sujet": "IT service desk: tickets and their conversations, requesters, changes, agents, groups, departments",
+    "logo": "freshservice",
+    "hotes": [],
+    "hoteDe": "domain",
+    "basic": {
+      "utilisateur": "api_key",
+      "motDePasseLitteral": "X"
+    },
+    "champsExclus": {
+      "ai_reply_to_ticket": ["cc_emails", "bcc_emails"]
+    }
+  }
+}

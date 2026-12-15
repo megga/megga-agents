@@ -1,5 +1,5 @@
 // Le lot N1 du plan 29 : des gestes de lecture déjà écrits portés vers des applications à clé déjà intégrées (Brevo,
-// MailerLite, Close, folk, Odoo), chacun avec sa coupe fermée de la réponse, faite par le relais sur la voie à
+// MailerLite, Close, folk, Invoice Ninja, Odoo), chacun avec sa coupe fermée de la réponse, faite par le relais sur la voie à
 // clé ; et la date « hier » qu'une lecture d'Odoo fait poser par MEGGA. Aucun workflow n'est réécrit : chaque geste est
 // appelé par un workflow de sa famille. Les éditeurs sont les faux de test/faux-modeles.js, sous des clés d'essai.
 
@@ -104,13 +104,19 @@ const CAS: Cas[] = [
     application: "close", geste: "crm__affaires", workflow: "revue-pipeline", entree: { sujet: "Le pipeline" }, coupe: "close_affaires", hote: "api.close.com",
     lecture: (x) => x.methode === "GET" && x.chemin === "/api/v1/opportunity/",
     envoi: async (x) => expect(q(x)).toMatchObject({ status_type: "active", _limit: "20" }),
-    garde: ["AFFAIRE_ESSAI_CLOSE", "CHF 1,200", "Proposition"], retire: ["oppo_", "lead_", "Note interne"],
+    garde: ["AFFAIRE_ESSAI_CLOSE", "CHF 1,200", "Proposition", "exactly 20 or exactly 25 deals", "hasMore"], retire: ["oppo_", "lead_", "Note interne"],
   },
   {
     application: "folk", geste: "crm__chercher_contact", workflow: "fiche-avant-rendez-vous", entree: FICHE, coupe: "folk_personnes", hote: "api.folk.app",
     lecture: (x) => x.methode === "GET" && x.chemin === "/v1/people",
     envoi: async (x) => expect(q(x)).toEqual({ "filter[emails][like]": "ada@exemple.fr", limit: "5" }),
     garde: ["Ada Essai", "Essai SA", "Directrice"], retire: ["per_", "com_", "curseur-essai-folk", "Note libre", "+41210000000"],
+  },
+  {
+    application: "invoiceninja", geste: "facturation_paiement__factures_ouvertes", workflow: "point-paiements", entree: { sujet: "Les paiements" }, coupe: "invoiceninja_factures", hote: "factures.exemple-client.ch",
+    lecture: (x) => x.methode === "GET" && x.chemin === "/api/v1/invoices",
+    envoi: async (x) => expect(q(x)).toMatchObject({ client_status: "unpaid", per_page: "20" }),
+    garde: ["CLIENT_ESSAI_NINJA_A-1", "1250.5", "2026-11-30", "in units of the business's own currency", "hasMore"], retire: ["CleInvitationEssai", "Note interne", "Wpmbk5ezJn", "VolejRejNm"],
   },
   {
     application: "odoo", geste: "comptabilite__factures_en_retard", workflow: "relancer-impaye", entree: RELANCE, coupe: "odoo_factures", hote: "odoo.exemple.ch",
@@ -154,8 +160,9 @@ describe("la table : les correspondances du lot N1", () => {
     expect(LECTURES_DECLAREES_CLE).toEqual({ woocommerce: ["get_sales_report"] });
   });
 
-  it("la date d'Odoo : « hier » seule, posée par MEGGA ; Klaviyo, Clockify et DeepL ne reçoivent rien", () => {
-    expect(DATES_DE_MEGGA).toEqual(["hier"]);
+  it("la date d'Odoo : « hier », posée par MEGGA ; Klaviyo, Clockify et DeepL ne reçoivent rien", () => {
+    // A3 : « il y a 7 jours » s'y ajoute, pour Freshservice (test/workflows-a3.test.ts) ; W17, « fin_du_mois_dernier ».
+    expect(DATES_DE_MEGGA).toEqual(["hier", "il_y_a_7_jours", "fin_du_mois_dernier"]);
     expect(GESTES.get("comptabilite__factures_en_retard")!.applications.odoo.dates).toEqual({ due_date_to: "hier" });
     for (const g of Object.values((table as Json).gestes) as Json[]) for (const a of ["klaviyo", "clockify", "deepl"]) expect(g.applications[a]).toBeUndefined();
     // Folk n'a pas de lecture des affaires : son action demande un groupe et un type d'objet tapés.

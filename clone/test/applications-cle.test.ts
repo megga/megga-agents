@@ -14,8 +14,8 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { actionPermise, adresseSure, APPLICATIONS_CLE, applicationCle, champsExclusDe, cleNormalisee, cleValide, descriptionDe, hotesDeLaCle, modelePermis, relusDe, type ApplicationsRpc } from "../commun/applications";
-import { argumentsSurs, champRefuse, champsDemandesSurs, champSecret, domaineSur, methodeSure, optionsSures, sansChampsSecrets, triSur, valeursSansSecret } from "../commun/odoo";
-import { champsControles, descriptionControlee, ECRITURES_CONTROLEES } from "../commun/ecritures";
+import { argumentsSurs, champRefuse, champsDemandesSurs, champSecret, domaineSur, ecritureLibreOdoo, methodeSure, optionsSures, sansChampsSecrets, triSur, valeursSansSecret, type OperationOdoo } from "../commun/odoo";
+import { champsControles, descriptionControlee, ECRITURES_CONTROLEES, requisDe } from "../commun/ecritures";
 import { IDENTIFIANTS_HORS_CHEMIN, outils as outilsDuMoteur } from "../applications/src/moteur";
 import { champsLus, PROFONDEUR_VALEURS, SAUTS_LIES } from "../applications/src/valeurs";
 import { sortieFiltree, type Appel } from "../applications/src/sortie";
@@ -407,18 +407,19 @@ describe("le Worker d'applications", () => {
       expect(await clockify("clockify_get_time_entries_by_ids", { workspaceId: "ESPACE_ESSAI_CLOCKIFY", timeEntryIds: piege }), JSON.stringify(piege)).toEqual({ texte: "champ timeEntryIds : identifiant invalide", erreur: true });
     expect((await journal()).some((x) => x.hote === "api.clockify.me")).toBe(false);
 
-    // Brevo déclare template_id en nombre et le colle tel quel dans le chemin : en texte, « 1/../../../contacts/lists/5 »
-    // enverrait DELETE /v3/contacts/lists/5. Refusé, rien n'arrive chez l'éditeur.
+    // Brevo déclare campaign_id en nombre et le colle tel quel dans le chemin : en texte, « 1/../../contacts/lists/5 »
+    // lirait GET /v3/contacts/lists/5. Refusé, rien n'arrive chez l'éditeur. (delete_email_template, le cas d'avant, n'est
+    // plus offerte depuis N2 : Brevo n'offre que ses lectures et ses écritures contrôlées.)
     const BREVO = { secret_text: "xkeysib-cle-essai-brevo1" };
     const brevo = (action: string, args: Json) => worker().executer({ application: "brevo", action, cle: BREVO, arguments: args });
     // Un nombre n'est un identifiant qu'entier sûr, positif ou nul : « 1e-7 », « 5e-324 » et « -5 » ont aussi la forme
     // d'un identifiant une fois écrits, et 2^53 n'est plus exact en JSON (seconde relecture du 13.12.2026).
-    for (const template_id of ["1/../../../contacts/lists/5", 1.5, [42], 1e-7, 5e-324, -5, 2 ** 53])
-      expect(await brevo("delete_email_template", { template_id }), JSON.stringify(template_id)).toEqual({ texte: "champ template_id : identifiant invalide", erreur: true });
+    for (const campaign_id of ["1/../../contacts/lists/5", 1.5, [42], 1e-7, 5e-324, -5, 2 ** 53])
+      expect(await brevo("get_email_campaign", { campaign_id }), JSON.stringify(campaign_id)).toEqual({ texte: "champ campaign_id : identifiant invalide", erreur: true });
     expect((await journal()).some((x) => x.hote === "api.brevo.com")).toBe(false);
     // Un nombre ordinaire passe, au chemin attendu.
-    await brevo("delete_email_template", { template_id: 42 });
-    expect((await journal()).filter((x) => x.hote === "api.brevo.com").map((x) => `${x.methode} ${x.chemin}`)).toEqual(["DELETE /v3/smtp/templates/42"]);
+    await brevo("get_email_campaign", { campaign_id: 42 });
+    expect((await journal()).filter((x) => x.hote === "api.brevo.com").map((x) => `${x.methode} ${x.chemin}`)).toEqual(["GET /v3/emailCampaigns/42"]);
 
     // Close : un leadId vide veut dire « un nouveau lead ». Le champ facultatif vide ne part pas ; vide et requis, il est refusé.
     await viderJournal();
@@ -473,18 +474,7 @@ describe("le Worker d'applications", () => {
       envoi: { methode: "GET", chemin: "/v3/smtp/statistics/events", q: "?days=7&messageId=%3C201798300811.5787683%40relay.domain.com%3E" },
       lue: (l) => new URLSearchParams(l.q).get("messageId"),
     },
-    {
-      application: "brevo",
-      action: "update_contact",
-      champ: "ext_id",
-      cle: { secret_text: "xkeysib-cle-essai-brevo1" },
-      autres: { identifier: "ada@exemple.fr" },
-      valeur: "crm.contact-42@exemple.ch",
-      longue: (n) => `${"a".repeat(n - 11)}@exemple.ch`,
-      hote: "api.brevo.com",
-      envoi: { methode: "PUT", chemin: "/v3/contacts/ada%40exemple.fr", q: "" },
-      lue: (l) => JSON.parse(l.corps).ext_id,
-    },
+    // Brevo update_contact (ext_id) : plus offerte depuis N2 (Brevo fermé à ses écritures contrôlées), sortie de la liste.
     {
       application: "klaviyo",
       action: "createProfile",
@@ -561,9 +551,40 @@ describe("le Worker d'applications", () => {
 
   it("chaque entrée de champsExclus nomme une action offerte, sans ce champ dans son schéma, et que le Worker refuse quand il le porte", async () => {
     // Les arguments d'un appel qui partirait, par application : une entrée de plus demande la sienne.
-    const essais: Record<string, { cle: Record<string, string>; autres: Json }> = { woocommerce: { cle: WOO, autres: { id: 501 } } };
+    const essais: Record<string, { cle: Record<string, string>; autres: Json }> = {
+      woocommerce: { cle: WOO, autres: { id: 501 } },
+      // N2 : le brouillon Brevo, par un modèle, jamais du HTML libre ni programmé.
+      brevo: { cle: { secret_text: "xkeysib-cle-essai-brevo1" }, autres: { name: "Noël", subject: "Nos pains de fête", sender_id: 1, template_id: 7, list_ids: [3] } },
+      // A1 : la page créée dans Coda, sans sous-titre ni icône.
+      coda: { cle: { secret_text: "cle-essai-coda-1" }, autres: { docId: "AbCDeFGH", name: "Plan d'ouverture", content: "Texte.", contentFormat: "markdown" } },
+      // W15 : le texte ajouté à la fin d'une page Coda, sans son nom.
+      "coda update_page": { cle: { secret_text: "cle-essai-coda-1" }, autres: { docId: "AbCDeFGH", pageIdOrName: "canvas-AbCDeF", content: "Texte.", contentFormat: "markdown", insertionMode: "append" } },
+      // W15 : la ligne modifiée dans Coda, sans « disableParsing ».
+      "coda update_row_by_id": { cle: { secret_text: "cle-essai-coda-1" }, autres: { docId: "AbCDeFGH", tableIdOrName: "grid-Clients1", rowIdOrName: "i-Ab12Cd", cells: { Ville: "Genève" } } },
+      // A3 : la réponse publique à un ticket Freshservice, sans copie ni copie cachée.
+      freshservice: { cle: { domain: "https://atelier.freshservice.com", api_key: "CleEssaiFreshservice01" }, autres: { ticket_id: 4521, body: "Texte." } },
+      // A6 : Workable, le compte tiré de l'adresse de la clé, jamais envoyé par le modèle.
+      workable: { cle: { account_url: "https://atelier.workable.com", access_token: "JetonEssaiWorkable01" }, autres: { shortcode: "BOUL01" } },
+    };
     const entrees = APPLICATIONS_CLE.flatMap((a) => Object.entries(a.champsExclus ?? {}).flatMap(([action, champs]) => champs.map((champ) => ({ a, action, champ }))));
-    expect(entrees.map((e) => `${e.a.id} ${e.action} ${e.champ}`)).toEqual(["woocommerce update_order transaction_id"]);
+    expect(entrees.map((e) => `${e.a.id} ${e.action} ${e.champ}`)).toEqual([
+      ...["html_content", "html_url", "header", "footer", "params", "scheduled_at"].map((c) => `brevo create_email_campaign ${c}`),
+      "woocommerce update_order transaction_id",
+      "coda create_page subtitle",
+      "coda create_page iconName",
+      // W15 : la page complétée, sans nom, sous-titre, icône ni visibilité.
+      ...["name", "subtitle", "iconName", "visibility"].map((c) => `coda update_page ${c}`),
+      "coda update_row_by_id disableParsing",
+      // A3 : la réponse à un ticket Freshservice ne part qu'au demandeur.
+      "freshservice ai_reply_to_ticket cc_emails",
+      "freshservice ai_reply_to_ticket bcc_emails",
+      // A6 : le compte Workable vient de l'adresse de la clé (applications/src/adaptateurs.ts).
+      "workable create_candidate_ai account_subdomain",
+      "workable create_candidate_ai resume_url",
+      "workable create_candidate_ai sourced",
+      "workable list_candidates account_subdomain",
+      "workable move_candidate_ai account_subdomain",
+    ]);
     for (const { a, action, champ } of entrees) {
       const nom = `${a.id} ${action} ${champ}`;
       const w = a.famille === "b" ? workerB() : worker();
@@ -571,7 +592,7 @@ describe("le Worker d'applications", () => {
       expect(o, nom).toBeDefined();
       expect(Object.keys((o!.schema as Json).properties), nom).not.toContain(champ);
       // Refusé, donc encore déclaré par l'intégration : un champ qu'elle ne déclare plus ne serait pas lu, et l'appel partirait.
-      const { cle, autres } = essais[a.id];
+      const { cle, autres } = essais[`${a.id} ${action}`] ?? essais[a.id];
       await viderJournal();
       expect(await w.executer({ application: a.id, action, cle, arguments: { ...autres, [champ]: "x" } }), nom).toEqual({ texte: `champ ${champ} : non offert`, erreur: true });
       const hotes = hotesDeLaCle(a, cle)!;
@@ -590,7 +611,8 @@ describe("le Worker d'applications", () => {
         facultatif: action("facultatif", { id: { type: "SHORT_TEXT", required: true }, ref: { type: "SHORT_TEXT" } }),
       }),
     };
-    const app = { ...applicationCle("brevo")!, champsExclus: { requis: ["ref"], facultatif: ["ref"] } };
+    // Klaviyo, hors des écritures contrôlées : Brevo, fermé depuis N2, n'offrirait aucune de ces deux actions.
+    const app = { ...applicationCle("klaviyo")!, champsExclus: { requis: ["ref"], facultatif: ["ref"] } };
     const l = outilsDuMoteur(integration, app);
     expect(l.map((o) => o.nom)).toEqual(["facultatif"]);
     expect(l[0].schema).toMatchObject({ properties: { id: { type: "string" } }, required: ["id"] });
@@ -676,26 +698,26 @@ describe("le Worker d'applications", () => {
   });
 
   it("un texte « . » ou « .. », blancs ôtés, est refusé dans tout champ, liste comprise : encodé, il remonterait le chemin (seconde relecture du 13.12.2026)", async () => {
-    // folk colle objectType au chemin, blancs ôtés et encodé : « .. » y reste « .. », et DELETE /v1/groups/grp_x/../grp_victime
-    // effacerait le groupe grp_victime.
+    // folk colle objectType au chemin, blancs ôtés et encodé : « .. » y reste « .. », et GET /v1/groups/grp_x/.. lirait un
+    // autre chemin. (delete_group_object, le cas d'avant, n'est plus offerte depuis N2 : folk n'offre que ses lectures et ses
+    // écritures contrôlées.)
     const FOLK = { secret_text: "folk_cle-essai-1" };
     const folk = (action: string, args: Json) => worker().executer({ application: "folk", action, cle: FOLK, arguments: args });
     for (const objectType of ["..", " .. ", ".", "\t.\n"])
-      expect(await folk("delete_group_object", { groupId: "grp_x", objectType, objectId: "grp_victime" }), JSON.stringify(objectType)).toEqual({ texte: "champ objectType : valeur invalide", erreur: true });
+      expect(await folk("list_group_objects", { groupId: "grp_x", objectType }), JSON.stringify(objectType)).toEqual({ texte: "champ objectType : valeur invalide", erreur: true });
     expect(await folk("create_person_ai", { firstName: "Ada", companyNames: ["Atelier", ".."] })).toEqual({ texte: "champ companyNames : valeur invalide", erreur: true });
     expect((await journal()).some((x) => x.hote === "api.folk.app")).toBe(false);
 
     // Brevo colle identifier au chemin, encodé : « .. » enverrait DELETE /v3/, « . » DELETE /v3/contacts/.
     const BREVO = { secret_text: "xkeysib-cle-essai-brevo1" };
     const brevo = (action: string, args: Json) => worker().executer({ application: "brevo", action, cle: BREVO, arguments: args });
-    for (const identifier of [".", ".."]) {
-      expect(await brevo("delete_contact", { identifier }), identifier).toEqual({ texte: "champ identifier : valeur invalide", erreur: true });
+    // (delete_contact n'est plus offerte depuis N2 ; la lecture garde le même chemin.)
+    for (const identifier of [".", ".."])
       expect(await brevo("get_contact_campaign_stats", { identifier }), identifier).toEqual({ texte: "champ identifier : valeur invalide", erreur: true });
-    }
     expect((await journal()).some((x) => x.hote === "api.brevo.com")).toBe(false);
     // Une adresse e-mail ordinaire passe, au chemin attendu.
-    await brevo("delete_contact", { identifier: "ada@exemple.fr" });
-    expect((await journal()).filter((x) => x.hote === "api.brevo.com").map((x) => `${x.methode} ${x.chemin}`)).toEqual(["DELETE /v3/contacts/ada%40exemple.fr"]);
+    await brevo("get_contact_campaign_stats", { identifier: "ada@exemple.fr" });
+    expect((await journal()).filter((x) => x.hote === "api.brevo.com").map((x) => `${x.methode} ${x.chemin}`)).toEqual(["GET /v3/contacts/ada%40exemple.fr/campaignStats"]);
   });
 });
 
@@ -722,7 +744,7 @@ const LOT: CasLot[] = [
     malFormee: { secret_text: "xkeysib.cle.essai" },
     hote: "api.brevo.com",
     verification: "/v3/account",
-    offertes: 32,
+    offertes: 20, // N2 : ses lectures et ses écritures contrôlées seules (32 avant)
     lecture: { action: "list_contact_lists", arguments: { limit: 5 }, chemin: "/v3/contacts/lists", marque: "LISTE_ESSAI_BREVO" },
   },
   {
@@ -732,7 +754,7 @@ const LOT: CasLot[] = [
     malFormee: { secret_text: "eyJessai.mailer.lite.CleEssai1" },
     hote: "connect.mailerlite.com",
     verification: "/api/groups",
-    offertes: 37,
+    offertes: 20, // N2 : ses lectures et ses écritures contrôlées seules (37 avant)
     lecture: { action: "list_segments", arguments: { limit: 5 }, chemin: "/api/segments", marque: "SEGMENT_ESSAI_MAILERLITE" },
   },
   {
@@ -752,7 +774,7 @@ const LOT: CasLot[] = [
     malFormee: { secret_text: "api_EssaiIdCleEssaiClose1" },
     hote: "api.close.com",
     verification: "/api/v1/me/",
-    offertes: 40,
+    offertes: 21, // N2 : ses lectures et ses écritures contrôlées seules (40 avant)
     lecture: { action: "list_lead_statuses", arguments: {}, chemin: "/api/v1/status/lead/", marque: "stat_ESSAI_CLOSE" },
   },
   {
@@ -762,7 +784,7 @@ const LOT: CasLot[] = [
     malFormee: { secret_text: "folk:cle-essai-1" },
     hote: "api.folk.app",
     verification: "/v1/users/me",
-    offertes: 28,
+    offertes: 14, // N2 : ses lectures et ses écritures contrôlées seules (28 avant)
     lecture: { action: "list_groups", arguments: { limit: 5 }, chemin: "/v1/groups", marque: "grp_ESSAI_FOLK" },
   },
   {
@@ -2008,6 +2030,53 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
       }
   });
 
+  it("une écriture que la liste fermée dit sans preuve : relue avec elle par le Worker, au bout d'un champ lié compris ; un écart avec Odoo est refusé, rien ne part ; au plancher, la même valeur passe les contrôles d'avant", async () => {
+    const action = (op: string) => (op === "creation" ? "odoo_create_record" : "odoo_update_records");
+    // Les écritures courantes : relues avec les champs d'Odoo, elles partent ; une variante écrit le prix de son modèle par un
+    // champ lié.
+    const libres: [string, string, Json][] = [
+      ["creation", "res.partner", { name: "Ada", country_id: 43, category_id: [[0, 0, { name: "Salon", color: 2 }], [4, 1]] }],
+      ["miseAJour", "res.partner", { function: "Directrice", category_id: [[1, 3, { name: "Salon 2027" }], [3, 1]] }],
+      ["creation", "crm.lead", { name: "Piste", email_from: "ada@exemple.ch", tag_ids: [[0, 0, { name: "Salon" }]] }],
+      ["creation", "product.product", { name: "Bureau", list_price: 130 }],
+      ["creation", "account.analytic.line", { name: "Réunion", unit_amount: 1, project_id: 3, task_id: 8 }],
+    ];
+    for (const [op, model, values] of libres) {
+      expect(ecritureLibreOdoo(model, values, op as OperationOdoo), `${model} ${JSON.stringify(values)}`).toBe(true);
+      await viderJournal();
+      expect(await odoo(action(op), { model, ids: op === "miseAJour" ? [1] : undefined, values: JSON.stringify(values) }), `${model} ${JSON.stringify(values)}`).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual([`${model} ${op === "creation" ? "create" : "write"}`]);
+    }
+    // Un écart entre la liste et les champs d'Odoo : un type ou une relation qui ne sont pas ceux de la liste, un champ lié
+    // qui écrit un champ hors de la liste, une ligne de même. Refusé, rien n'est écrit.
+    const ecarts: [string, string, Json, string][] = [
+      ["creation", "helpdesk.tag", { name: "Facturation", color: 3 }, "field color not allowed"],
+      ["miseAJour", "helpdesk.tag", { color: 3 }, "field color not allowed"],
+      ["creation", "helpdesk.ticket", { name: "Panne", tag_ids: [[0, 0, { name: "x", color: 3 }]] }, "field tag_ids[0].color not allowed"],
+      ["miseAJour", "product.product", { description_sale: "Bureau en chêne" }, "field description_sale not allowed"],
+    ];
+    for (const [op, model, values, raison] of ecarts) {
+      expect(ecritureLibreOdoo(model, values, op as OperationOdoo), `${model} ${JSON.stringify(values)}`).toBe(true);
+      await viderJournal();
+      expect(await odoo(action(op), { model, ids: op === "miseAJour" ? [1] : undefined, values: JSON.stringify(values) }), `${model} ${JSON.stringify(values)}`).toEqual({ texte: `values not allowed: ${raison}`, erreur: true });
+      expect(await ecritures()).toEqual([]);
+    }
+    // Les mêmes champs dans une écriture au plancher (un champ hors de la liste en plus) : la preuve est demandée par
+    // l'instance, le Worker les relit avec ses contrôles d'avant, et ils partent.
+    for (const [op, model, values] of [
+      ["creation", "helpdesk.tag", { name: "Facturation", color: 3, active: true }],
+      ["miseAJour", "product.product", { description_sale: "Bureau en chêne", standard_price: 3 }],
+      // Hors de la liste depuis le 14.12.2026 : une assignation, le prix de vente d'un produit existant.
+      ["creation", "res.partner", { name: "Ada", user_id: 2 }],
+      ["miseAJour", "product.product", { list_price: 130 }],
+    ] as [string, string, Json][]) {
+      expect(ecritureLibreOdoo(model, values, op as OperationOdoo), `${model} ${JSON.stringify(values)}`).toBe(false);
+      await viderJournal();
+      expect(await odoo(action(op), { model, ids: op === "miseAJour" ? [1] : undefined, values: JSON.stringify(values) }), `${model} ${JSON.stringify(values)}`).toMatchObject({ erreur: false });
+      expect(await ecritures()).toEqual([`${model} ${op === "creation" ? "create" : "write"}`]);
+    }
+  });
+
   const OPERATEURS_PERMIS = ["=", "!=", "<", "<=", ">", ">=", "=?", "=like", "=ilike", "like", "not like", "ilike", "not ilike", "in", "not in", "not =like", "not =ilike"];
   const OPERATEURS_REFUSES = ["child_of", "parent_of", "<>", "LIKE", "ILIKE", "In", " in", "in ", "not  in", "=  like", "any", "not any", "any!", "==", "", "~"];
   const SECRETS = ["password", "new_password", "passwd", "client_secret", "api_key", "x_apikey", "private_key", "signup_token", "signup_url", "signup_type", "access_token", "oauth_access_token", "google_calendar_rtoken", "Access_Token", "SIGNUP_URL"];
@@ -2909,8 +2978,16 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
     expect((await appel("/applications/cle", jeton, { application: "pipedrive", cle: PIPEDRIVE_CAS.cle })).statut).toBe(201);
     // HubSpot, dans la table depuis P1 (13.12.2026), passe par le fournisseur de connexions : ni Worker d'applications ni
     // description à nous ; seules les trois applications à clé sont parcourues ici.
-    expect(Object.keys(ECRITURES_CONTROLEES)).toEqual(["wordpress", "pandadoc", "pipedrive", "hubspot"]);
-    for (const [app, w, serveur] of [["pandadoc", worker(), "k-pandadoc"], ["wordpress", workerB(), "k-wordpress"], ["pipedrive", worker(), "k-pipedrive"]] as const) {
+    // N2 : Brevo, MailerLite, Close et folk, dans l'ordre des fichiers, parcourus aussi.
+    for (const c of LOT.filter((x) => ["brevo", "mailerlite", "close", "folk"].includes(x.id)))
+      expect((await appel("/applications/cle", jeton, { application: c.id, cle: c.cle })).statut).toBe(201);
+    // A1 : Coda, parcourue aussi.
+    expect((await appel("/applications/cle", jeton, { application: "coda", cle: { secret_text: "cle-essai-coda-1" } })).statut).toBe(201);
+    // A2 : Salesforce, Zoho CRM, Attio, Capsule et Dynamics 365 passent, comme HubSpot, par le fournisseur de connexions.
+    // A3 : Freshservice, à clé, a sa description, relue par test/workflows-a3.test.ts.
+    expect(Object.keys(ECRITURES_CONTROLEES)).toEqual(["brevo", "mailerlite", "close", "folk", "wordpress", "pandadoc", "pipedrive", "hubspot", "coda", "salesforce", "zoho", "attio", "capsule_crm", "dynamics365", "freshservice"]);
+    const n2 = (["brevo", "mailerlite", "close", "folk", "coda"] as const).map((a) => [a, worker(), `k-${a}`] as const);
+    for (const [app, w, serveur] of [["pandadoc", worker(), "k-pandadoc"], ["wordpress", workerB(), "k-wordpress"], ["pipedrive", worker(), "k-pipedrive"], ...n2] as const) {
       const offerts = (await w.outils({ application: app })).outils;
       const gardes = await outilsDe(titulaire, serveur);
       for (const outil of Object.keys(ECRITURES_CONTROLEES[app])) {
@@ -2922,7 +2999,9 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
           expect(garde[champ].description, `${outil}.${champ}`).toBe(d);
           expect(d.length, `${outil}.${champ}`).toBeLessThanOrEqual(300);
           expect(d, `${outil}.${champ}`).toMatch(/^[\x20-\x7e]+$/);
-          expect(d.includes("Leave empty to keep the current value."), `${outil}.${champ}`).toBe(outil.startsWith("update_"));
+          // W15 : la page complétée de Coda ajoute son texte, requis, à la fin, et les cellules d'une ligne de Coda sont requises :
+          // rien n'y garde la valeur d'avant, jamais « Leave empty ».
+          expect(d.includes("Leave empty to keep the current value."), `${outil}.${champ}`).toBe(outil.startsWith("update_") && !(app === "coda" && outil === "update_page") && !requisDe(app, outil).includes(champ));
         }
       }
     }
@@ -3061,8 +3140,9 @@ describe("W11 : WordPress, dans la famille « b »", () => {
     for (const o of outils.filter((x) => x.genre !== "lire")) expect(permise(o.nom), o.nom).toBe(true);
     expect([
       actionPermise(wp, "create_widget", false), actionPermise(wp, "create_widget", true), actionPermise(applicationCle("pandadoc")!, "create_widget", false),
-      actionPermise(applicationCle("brevo")!, "create_widget", false),
-    ]).toEqual([false, true, false, true]);
+      // Klaviyo, hors de la table : toute action ; Brevo, fermé depuis N2, plus.
+      actionPermise(applicationCle("klaviyo")!, "create_widget", false), actionPermise(applicationCle("brevo")!, "create_widget", false),
+    ]).toEqual([false, true, false, true, false]);
     for (const nom of [
       "upload_media", "custom_api_call", "create_post", "get_post", "create_comment", "create_category", "create_tag", "update_media_details", "update_blog_post", "update_page", "moderate_comment",
     ])
@@ -3203,12 +3283,13 @@ describe("W11 : WordPress, dans la famille « b »", () => {
 
 describe("W11 : les actions « both », une liste fermée par application", () => {
   it("MailerLite, Brevo et Invoice Ninja : leurs listes d'outils ne changent pas, aucune de leurs actions « both » n'est offerte ni faite", async () => {
+    // Brevo et MailerLite : 20 outils depuis N2 (32 et 37 avant), leurs lectures et leurs écritures contrôlées seules.
     const both: [ApplicationsRpc, string, number, string[]][] = [
-      [worker(), "brevo", 32, ["create_or_update_contact", "find_contact", "unsubscribe_contact", "send_transactional_email", "send_transactional_sms", "create_event"]],
+      [worker(), "brevo", 20, ["create_or_update_contact", "find_contact", "unsubscribe_contact", "send_transactional_email", "send_transactional_sms", "create_event"]],
       [
         worker(),
         "mailerlite",
-        37,
+        20,
         ["add_subscriber_to_group", "add_or_update_subscriber", "find_subscriber", "remove_subscriber_from_group", "list_subscribers", "unsubscribe_subscriber", "delete_subscriber", "list_groups", "create_group", "list_group_subscribers"],
       ],
       [workerB(), "invoiceninja", 59, ["create_client"]],

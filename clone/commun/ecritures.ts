@@ -42,11 +42,12 @@ import { APPLICATIONS, ApplicationsInvalides, lieu, parApplication, parOutil, ty
  * (« ligne ») ; une liste de textes simples (« textes ») ; des données dont chaque nom et chaque texte est un texte simple,
  * en texte JSON ou en objet (« donnees ») ; les variables d'un modèle, des données dont chaque valeur est un texte, un nombre,
  * un booléen ou null, jamais un objet ni une liste (« variables », VARIABLES) ; les destinataires d'un document, chacun de
- * la sous-table DESTINATAIRE (« destinataires »).
+ * la sous-table DESTINATAIRE (« destinataires ») ; les cellules d'une ligne (« cellules », W15, CELLULES_CONTROLEES) : un
+ * objet plat, chaque nom de colonne sur une ligne, chaque valeur un texte simple non vide, jamais un effacement.
  */
-export type Conversion = "titre" | "article" | "texte" | "ligne" | "textes" | "donnees" | "variables" | "destinataires";
+export type Conversion = "titre" | "article" | "texte" | "ligne" | "textes" | "donnees" | "variables" | "destinataires" | "cellules";
 /** Les conversions qu'un fichier d'application peut nommer (« ecritures_controlees »). */
-export const CONVERSIONS: readonly Conversion[] = Object.freeze(["titre", "article", "texte", "ligne", "textes", "donnees", "variables", "destinataires"]);
+export const CONVERSIONS: readonly Conversion[] = Object.freeze(["titre", "article", "texte", "ligne", "textes", "donnees", "variables", "destinataires", "cellules"]);
 
 /**
  * Les arguments d'un appel à une application à clé, en signes de JSON, au plus : au-delà, le relais (relais/src/applications.ts)
@@ -126,6 +127,33 @@ const ROLE: Forme = (v) => typeof v === "string" && ROLE_PANDADOC.test(v);
 const TELEPHONE: Forme = (v) => typeof v === "string" && /^(?=(?:\D*\d){3})\+?[0-9 ().\/-]{3,32}$/.test(v);
 /** L'ordre de signature d'un destinataire : un entier de 1 à 1 000. */
 const ORDRE: Forme = (v) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 1000;
+/**
+ * Les formes du lot N2 du plan 29 (décisions de Julien du 14.12.2026), relevées dans les paquets installés :
+ * - des adresses e-mail, une à vingt (folk, create_person_ai : « emails », 20 au plus, la première principale) ;
+ * - des identifiants écrits en chiffres, un à cent, chacun de 1 à 20 chiffres sans zéro en tête (MailerLite,
+ *   create_campaign_draft : « group_ids », que le paquet passe en texte, String().trim()) ;
+ * - le nom d'expéditeur montré aux destinataires : 1 à 100 lettres, chiffres, espaces ou « . _ ' ’ - & , », une lettre ou un
+ *   chiffre à chaque bout (MailerLite, create_campaign_draft : « from_name ») ; jamais une balise, un lien, une adresse ni un
+ *   nom de domaine : un point n'est jamais entre deux lettres ou chiffres (« exemple.ch », « 1.2.3.4 ») ; la même expression
+ *   juge l'entrée au lancement (NOM_EXPEDITEUR_MAILERLITE, forme nommée de commun/identifiants.ts) ;
+ * - un lead Close : « lead_ » puis des lettres et des chiffres (le paquet, closeId : lead_ et /^[A-Za-z0-9_-]+$/) ;
+ * - une fiche folk : « per_ », « com_ » ou « obj_ », puis des lettres, des chiffres et « - » (le paquet : /^(per|com|obj)_/).
+ */
+const COURRIELS: Forme = (v) => Array.isArray(v) && v.length >= 1 && v.length <= 20 && v.every(COURRIEL);
+const IDENTIFIANTS_CHIFFRES: Forme = (v) => Array.isArray(v) && v.length >= 1 && v.length <= 100 && v.every((x) => typeof x === "string" && /^[1-9][0-9]{0,19}$/.test(x));
+export const NOM_EXPEDITEUR_MAILERLITE = /^(?=.{1,100}$)(?!.*[\p{L}\p{N}]\.[\p{L}\p{N}])[\p{L}\p{N}](?:[\p{L}\p{N} ._'’&,-]*[\p{L}\p{N}])?$/u;
+const NOM_EXPEDITEUR: Forme = (v) => typeof v === "string" && NOM_EXPEDITEUR_MAILERLITE.test(v);
+const LEAD_CLOSE: Forme = (v) => typeof v === "string" && /^lead_[A-Za-z0-9]{1,100}$/.test(v);
+const FICHE_FOLK: Forme = (v) => typeof v === "string" && /^(?:per|com|obj)_[A-Za-z0-9-]{1,100}$/.test(v);
+/**
+ * Les formes du lot A1 du plan 29, relevées dans @activepieces/piece-coda 0.3.7 (un document : /^[A-Za-z0-9_-]+$/) et dans
+ * la documentation publique de l'API de Coda (une page : « canvas- » puis son identifiant) : un document Coda, une page Coda.
+ */
+const DOC_CODA: Forme = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{4,32}$/.test(v);
+const PAGE_CODA: Forme = (v) => typeof v === "string" && /^canvas-[A-Za-z0-9_-]{1,32}$/.test(v);
+/** Une table et une ligne de Coda (W15) : les bornes du lancement (tables_coda, lignes_coda, dans le fichier de Coda). */
+const TABLE_CODA: Forme = (v) => typeof v === "string" && /^(?:grid|table)-[A-Za-z0-9_-]{1,32}$/.test(v);
+const LIGNE_CODA: Forme = (v) => typeof v === "string" && /^i-[A-Za-z0-9_-]{1,32}$/.test(v);
 
 /**
  * Les formes qu'un fichier d'application peut nommer (« champs_fermes ») ; une liste de valeurs s'y écrit
@@ -145,7 +173,21 @@ export const FORMES = Object.freeze({
   role: ROLE,
   telephone: TELEPHONE,
   ordre: ORDRE,
+  courriels: COURRIELS,
+  identifiants_chiffres: IDENTIFIANTS_CHIFFRES,
+  nom_expediteur: NOM_EXPEDITEUR,
+  lead_close: LEAD_CLOSE,
+  fiche_folk: FICHE_FOLK,
+  doc_coda: DOC_CODA,
+  page_coda: PAGE_CODA,
+  table_coda: TABLE_CODA,
+  ligne_coda: LIGNE_CODA,
 });
+/**
+ * Les formes d'une liste (lot N2) : un champ fermé de l'une d'elles se remplit, dans la table des gestes, par son premier
+ * élément (« emails.0 »), que le pont pose dans une liste à un élément. Une liste fermée : jamais une autre forme.
+ */
+const LISTES: ReadonlySet<Forme> = new Set([IDENTIFIANTS, IDS_PANDADOC, COURRIELS, IDENTIFIANTS_CHIFFRES]);
 /** La forme nommée par un fichier, ou le refus à son lieu. */
 function formeNommee(f: FormeNommee, ...ou: Parameters<typeof lieu>): Forme {
   if (typeof f !== "string") return CHOIX(...f.choix);
@@ -182,6 +224,16 @@ export function champsFermes(application: string, outil: string): Readonly<Recor
   if (!Object.hasOwn(CHAMPS_FERMES, application)) return undefined;
   const a = CHAMPS_FERMES[application];
   return Object.hasOwn(a, outil) ? a[outil] : undefined;
+}
+
+/**
+ * Le premier élément d'un champ fermé d'une liste (LISTES), écrit « champ.0 » : vrai seulement pour un tel champ de cet outil.
+ * Pour la table des gestes (commun/gestes.ts, lireGeste), qui refuse tout autre chemin profond vers un outil fermé.
+ */
+export function cheminFermeListe(application: string, outil: string, chemin: string): boolean {
+  const m = /^([A-Za-z0-9_]+)\.0$/.exec(chemin);
+  const f = champsFermes(application, outil);
+  return !!m && !!f && Object.hasOwn(f, m[1]) && LISTES.has(f[m[1]]);
 }
 
 /** Une valeur fermée bien formée ; null et « » ne portent rien (les pieces les laissent de côté). */
@@ -227,6 +279,11 @@ const DESTINATAIRE: Readonly<Record<string, "texte" | Forme>> = Object.freeze({
 });
 /** Au plus 50 destinataires ; au plus 100 étiquettes ; des données de quatre niveaux et 500 valeurs au plus. */
 const BORNES = { destinataires: 50, textes: 100, profondeur: 4, valeurs: 500 } as const;
+/**
+ * Les cellules d'une ligne au plus (« cellules », W15) : autant que les paires d'une correspondance (commun/gestes.ts,
+ * CELLULES_MAX), que ce module ne lit pas pour ne pas dépendre de la table des gestes.
+ */
+export const CELLULES_CONTROLEES = 8;
 
 /** Les champs contrôlés d'un outil, ou undefined si l'application ou l'outil n'est pas dans la table. */
 export function champsControles(application: string, outil: string): Readonly<Record<string, Conversion>> | undefined {
@@ -270,13 +327,13 @@ const nomBlanc = (application: string, outil: string, champ: string, v: unknown)
  * l'action).
  */
 const REQUIS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = parApplication(APPLICATIONS, "requis", (o) => o);
-const requisDe = (application: string, outil: string): readonly string[] =>
+export const requisDe = (application: string, outil: string): readonly string[] =>
   Object.hasOwn(REQUIS, application) && Object.hasOwn(REQUIS[application], outil) ? REQUIS[application][outil] : [];
 const requis = (application: string, outil: string, champ: string) => requisDe(application, outil).includes(champ);
-/** Le premier champ fermé requis (REQUIS) absent ou vide, ou undefined. */
+/** Le premier champ fermé requis (REQUIS) absent ou vide, une liste vide comprise (Brevo, list_ids), ou undefined. */
 const fermeRequisAbsent = (application: string, outil: string, args: Record<string, unknown>): string | undefined => {
   const fermes = champsFermes(application, outil);
-  return fermes ? requisDe(application, outil).find((c) => Object.hasOwn(fermes, c) && absent(args, c)) : undefined;
+  return fermes ? requisDe(application, outil).find((c) => Object.hasOwn(fermes, c) && (absent(args, c) || (Array.isArray(args[c]) && !args[c].length))) : undefined;
 };
 
 /**
@@ -434,6 +491,72 @@ function textes(v: unknown, titulaire: unknown, champ: string): { v: unknown } |
   return { v: l };
 }
 
+/**
+ * Le nom d'une cellule tel que l'application le lit : sans invisible (sansInvisibles), sans les blancs qui l'entourent (Coda
+ * fait `column.trim()` avant de chercher la colonne). Deux noms qui donnent le même sont refusés : l'un écraserait l'autre.
+ */
+const nomDeCellule = (k: string): string => sansInvisibles(k).trim();
+
+/**
+ * Les cellules d'une ligne (« cellules », W15) : un objet, ou son texte JSON (le Worker d'applications décrit un champ JSON
+ * comme un texte), d'une à CELLULES_CONTROLEES entrées ; chaque nom de colonne un texte simple sur une ligne, chaque valeur une
+ * chaîne non vide convertie en texte simple. Ni null, ni « », ni nombre, ni objet, ni liste : rien n'est effacé, rien
+ * n'est imbriqué. Deux noms que l'application confondrait (nomDeCellule : un invisible ou un blanc autour de plus) sont
+ * refusés. Rendues dans la forme reçue : un texte JSON reste un texte JSON.
+ */
+function cellules(v: unknown, titulaire: unknown, champ: string): { v: unknown } | Refus {
+  let valeur = v;
+  if (typeof v === "string") {
+    try {
+      valeur = JSON.parse(v);
+    } catch {
+      return { refus: "forme", raison: "cellules illisibles", champ };
+    }
+  }
+  const forme = (chemin: string): Refus => ({ refus: "forme", raison: "cellules hors de leur forme", champ: chemin });
+  if (!objet(valeur)) return forme(champ);
+  const entrees = Object.entries(valeur);
+  if (!entrees.length || entrees.length > CELLULES_CONTROLEES) return forme(champ);
+  const o: [string, string][] = [];
+  const lus = new Set<string>();
+  for (const [k, x] of entrees) {
+    const chemin = `${champ}.${k}`;
+    if (typeof x !== "string" || x === "") return forme(chemin);
+    const nom = simple(k, titulaire, chemin, true);
+    if ("refus" in nom) return nom;
+    const lu = nomDeCellule(nom.v);
+    if (!lu || lus.has(lu)) return forme(chemin);
+    lus.add(lu);
+    const r = simple(x, titulaire, chemin);
+    if ("refus" in r) return r;
+    o.push([nom.v, r.v]);
+  }
+  const sortie = Object.fromEntries(o);
+  return { v: typeof v === "string" ? JSON.stringify(sortie) : sortie };
+}
+
+/** Des cellules (« cellules ») que le sas laisserait passer : le chemin de la première qui ne passe pas, ou undefined. */
+function cellulesSures(v: unknown, champ: string): string | undefined {
+  let valeur = v;
+  if (typeof v === "string") {
+    try {
+      valeur = JSON.parse(v);
+    } catch {
+      return champ;
+    }
+  }
+  if (!objet(valeur)) return champ;
+  const entrees = Object.entries(valeur);
+  if (!entrees.length || entrees.length > CELLULES_CONTROLEES) return champ;
+  const lus = new Set<string>();
+  for (const [k, x] of entrees) {
+    const lu = nomDeCellule(k);
+    if (!texteSimpleSur(k) || !surUneLigne(k) || !lu || lus.has(lu) || typeof x !== "string" || x === "" || !texteSimpleSur(x)) return `${champ}.${k}`;
+    lus.add(lu);
+  }
+  return undefined;
+}
+
 /** Un champ converti, ou son refus. */
 function convertir(conversion: Conversion, v: unknown, titulaire: unknown, champ: string): { v: unknown } | Refus {
   if (conversion === "texte") return simple(v, titulaire, champ);
@@ -441,6 +564,7 @@ function convertir(conversion: Conversion, v: unknown, titulaire: unknown, champ
   if (conversion === "textes") return textes(v, titulaire, champ);
   if (conversion === "donnees" || conversion === "variables") return donnees(v, titulaire, champ, conversion === "variables");
   if (conversion === "destinataires") return destinataires(v, titulaire, champ);
+  if (conversion === "cellules") return cellules(v, titulaire, champ);
   const r = conversion === "titre" ? titreEnHtml(v as string, titulaire) : articleEnHtml(v as string, titulaire);
   return "refus" in r ? { refus: r.refus, raison: r.raison, champ } : { v: r.html };
 }
@@ -536,7 +660,7 @@ export function ecritureLue(application: string, outil: string, args: Record<str
     if (!Object.hasOwn(lue, champ)) continue;
     let v = lue[champ];
     if (typeof v === "string" && (conversion === "titre" || conversion === "article")) v = v.replace(/<[^>]*>/g, " ").replace(/&(?:amp|lt|gt|quot|#39|#91|#93);/g, (x) => LUS[x]);
-    else if (typeof v === "string" && (conversion === "donnees" || conversion === "variables"))
+    else if (typeof v === "string" && (conversion === "donnees" || conversion === "variables" || conversion === "cellules"))
       try {
         v = JSON.parse(v);
       } catch {
@@ -581,7 +705,7 @@ export function textesControles(application: string, outil: string, args: Record
   const l: TexteControle[] = [];
   if (champs && lue)
     for (const [champ, conversion] of Object.entries(champs))
-      if (Object.hasOwn(lue, champ)) chaque(lue[champ], champ, l, conversion === "donnees" || conversion === "variables");
+      if (Object.hasOwn(lue, champ)) chaque(lue[champ], champ, l, conversion === "donnees" || conversion === "variables" || conversion === "cellules");
   return l;
 }
 
@@ -685,6 +809,11 @@ export function ecritureSure(application: string, outil: string, args: Record<st
       }
       continue;
     }
+    if (conversion === "cellules") {
+      const c = cellulesSures(v, champ);
+      if (c !== undefined) return c;
+      continue;
+    }
     const d = donneesSures(v, champ, conversion === "variables");
     if (d !== undefined) return d;
   }
@@ -751,6 +880,8 @@ const REGLES: Readonly<Record<Conversion, string>> = {
     "As a JSON object; each name in plain text, each value a plain text, a number or a boolean, never an object or a list: no HTML tag, an address only if the user wrote it, copied exactly.",
   destinataires:
     "Each with an email and a role from the template, an optional phone and signing_order, optional first_name and last_name in plain text: no HTML tag, an address only if the user wrote it, copied exactly.",
+  cellules:
+    "A JSON object of at most 8 cells: each column name on one line, each value a non-empty plain text: no HTML tag, an address only if the user wrote it, copied exactly.",
 };
 /** Le sens d'un champ, quand son nom ne le dit pas : écrit dans le fichier de son application (S2a, « sens »). */
 const SENS: Readonly<Record<string, Readonly<Record<string, string>>>> = parApplication(APPLICATIONS, "sens", (o) => o);
@@ -811,6 +942,11 @@ export function ecrituresValides(applications: readonly FichierApplication[]): v
       for (const c of l) if (ecr[o][c] !== "ligne") refus("lus_controles", "champ contrôlé en « ligne » attendu", o, c);
     }
     for (const [o, l] of Object.entries(f.requis ?? {})) {
+      // Une lecture d'application à clé, coupée par son fichier (lot A1 : get_page_content de Coda), peut avoir ses requis :
+      // seulement contrôlés au lancement (src/titulaire/workflows.ts, requisPresents), jamais au sas, qui ne lit que les écritures.
+      // Un outil fermé ou posé sans écriture contrôlée est refusé plus haut ; les noms de ses requis, eux, ne se lisent qu'à
+      // l'essai (test/workflows-a1-documents.test.ts : chacun est un champ de la correspondance).
+      if (!Object.hasOwn(ecr, o) && Object.values(f.coupes ?? {}).some((x) => x.outil === o && x.cle === true)) continue;
       outilVu("requis", o);
       for (const c of l) if (!Object.hasOwn(ecr[o], c) && !(Object.hasOwn(fermes, o) && Object.hasOwn(fermes[o], c))) refus("requis", "champ ni contrôlé ni fermé", o, c);
     }

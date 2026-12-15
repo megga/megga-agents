@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { CLES_CONNUES, comparer, deprecie, extraireCellules, lireApplications, nomsDesFormes, rendre } from "./garde-gestes.mjs";
+import { CLES_CONNUES, comparer, deprecie, extraireCellules, lireApplications, nomsDesFormes, rendre, URL_API } from "./garde-gestes.mjs";
 
 const V = "20261211_00";
 /** Un outil tel que la liste le rend. */
@@ -79,6 +79,19 @@ test("un champ inconnu de l'outil, par le premier nom de chaque chemin, quelle q
   ]);
 });
 
+test("un schéma d'entrée dont une clé nomme le fournisseur, à tout niveau : bloquant ; le même nom dans une valeur ne compte pas", () => {
+  // Le nom pris dans l'adresse de l'API, sans être écrit ici.
+  const nom = new URL(URL_API).hostname.split(".").at(-2);
+  const c = { outil: "APP_X", version: V, champs: { a: "x" } };
+  const nommee = outil("APP_X", ["x"], [], { input_parameters: { type: "object", properties: { x: { type: "string" }, options: { type: "object", properties: { [`${nom}_message`]: { type: "string" } } } } } });
+  const res = comparer(table({ g: geste({ app: c }) }), { app: [nommee] });
+  assert.deepEqual(seul(res).problemes, ["schéma d'entrée avec une clé qui nomme le fournisseur : l'instance n'offre pas l'outil"]);
+  assert.equal(res.bloquants, 1);
+  assert.doesNotMatch(rendre(res), new RegExp(nom, "i"));
+  const saine = outil("APP_X", ["x"], [], { input_parameters: { type: "object", properties: { x: { type: "string", description: `Sent by ${nom}.` } } } });
+  assert.deepEqual(seul(comparer(table({ g: geste({ app: c }) }), { app: [saine] })).problemes, []);
+});
+
 test("un champ requis par l'outil que rien ne pose ; posé par un champ facultatif du geste : une information", () => {
   const c = { outil: "APP_X", version: V, champs: { a: "x", b: "y" } };
   const r = seul(comparer(table({ g: geste({ app: c }, ["a"]) }), { app: [outil("APP_X", ["x", "y", "z"], ["x", "y", "z"])] }));
@@ -97,7 +110,11 @@ test("une identité, une constante ou les cellules posent un requis ; les cellul
   const r3 = seul(comparer(table({ g: geste({ airtable }, ["a"]) }), liste, {}));
   assert.deepEqual(r3.problemes, ["cellules sans chemin trouvé dans le fichier de l'application (_applications, « cellules »)", "champ requis par l'outil, jamais posé : records"]);
   const r4 = seul(comparer(table({ g: geste({ airtable }, ["a"]) }), liste, { airtable: { outil: "AT_AUTRE", chemin: "records.0.fields" } }));
-  assert.deepEqual(r4.problemes, ["cellules écrites pour AT_AUTRE, pas pour cet outil"]);
+  // Écrites pour un autre outil, les cellules ne posent rien sur celui-ci (W15) : son requis manque aussi.
+  assert.deepEqual(r4.problemes, ["cellules écrites pour AT_AUTRE, pas pour cet outil", "champ requis par l'outil, jamais posé : records"]);
+  // W15 : la modification d'une ligne pose ses cellules sur son propre outil, à son chemin.
+  const r5 = seul(comparer(table({ g: geste({ airtable }, ["a"]) }), liste, { airtable: { outil: "AT_AUTRE", chemin: "x", autres: { AT_CREATE: "records.0.fields" } } }));
+  assert.deepEqual(r5.problemes, []);
 });
 
 test("des versions mêlées dans une liste vivante : bloquant ; un déprécié d'une autre version n'y compte pas", () => {
@@ -167,7 +184,10 @@ test("la garde suit commun/gestes.ts et les fichiers des applications : les mêm
   const cles = [...liste("CLES_REQUISES"), ...liste("CLES_FACULTATIVES"), ...nomsFormes];
   assert.deepEqual([...cles].sort(), [...CLES_CONNUES].sort());
   assert.deepEqual(nomsDesFormes({ a: { identifiants: { x: {}, y: {} } }, b: {}, c: { identifiants: { y: {}, z: {} } } }), ["x", "y", "z"]);
-  assert.deepEqual(extraireCellules(lireApplications()), { airtable: { outil: "AIRTABLE_CREATE_RECORDS", chemin: "records.0.fields" } });
+  assert.deepEqual(extraireCellules(lireApplications()), {
+    airtable: { outil: "AIRTABLE_CREATE_RECORDS", chemin: "records.0.fields", autres: { AIRTABLE_LIST_RECORDS: "filterByFormula", AIRTABLE_UPDATE_RECORD: "fields" } },
+    coda: { outil: "update_row_by_id", chemin: "cells" },
+  });
   assert.deepEqual(extraireCellules({ a: { application: "a" }, b: { cellules: { outil: "B_X", chemin: "rows.0" } } }), { b: { outil: "B_X", chemin: "rows.0" } });
 });
 

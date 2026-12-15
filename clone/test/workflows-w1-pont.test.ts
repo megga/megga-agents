@@ -115,7 +115,8 @@ beforeEach(async () => {
 describe("la table des gestes : de la donnée relue par MEGGA, vérifiée au démarrage", () => {
   it("le fichier livré passe : le geste d'essai, sur le serveur d'essai, sa famille connue (W3 en ajoute d'autres)", () => {
     expect([...lireGestes(table).keys()][0]).toBe(CHERCHER);
-    expect(Object.keys(GESTES.get(CHERCHER)!.applications)).toEqual(["essai"]);
+    // W15 : Notion, Confluence et Coda le servent aussi ; le serveur d'essai reste le premier.
+    expect(Object.keys(GESTES.get(CHERCHER)!.applications)).toEqual(["essai", "notion", "confluence", "coda"]);
     expect(Object.hasOwn(definition().familles, "documents_notes")).toBe(true);
   });
 
@@ -189,7 +190,7 @@ describe("le pont dans l'instance", () => {
   it("deux applications sans choix : la première branchée sert ; « application » choisit parmi elles ; une application non branchée, ou choisie par un contenu reçu, échoue", async () => {
     const { jeton, titulaire } = await brancheEssai("w1-deux@exemple.fr");
     await brancheTaches(jeton);
-    ajouterGeste(CHERCHER, { ...table.gestes[CHERCHER], applications: { essai: { outil: "lire_notes", champs: { requete: "requete" } }, "essai-oauth": { outil: "lire_taches", champs: {} } } });
+    ajouterGeste(CHERCHER, { ...table.gestes[CHERCHER], applications: { essai: { outil: "lire_notes", champs: { termes: "requete" } }, "essai-oauth": { outil: "lire_taches", champs: {} } } });
     const choix = (de: Json, sujet?: Json) => ({ type: "mapping", id: "choix", mapConfig: JSON.stringify({ application: de, ...(sujet ? { sujet } : {}) }) });
     // Tirée de l'entrée, telle quelle ou dans un gabarit : refusée au chargement depuis le point 7 de la note du 13.12.2026.
     // Le choix de l'entrée passe par lancer (P1, choixAuLancement), qui contrôle que le titulaire l'a tapé ; l'essai d'avant,
@@ -376,7 +377,7 @@ describe("le pont dans l'instance", () => {
     const { jeton, titulaire } = await brancheEssai("w1-droits-serveurs@exemple.fr");
     const agent = await comptable(jeton);
     // Le geste se fait aussi par une application de l'agent (stripe, pas branchée) : il est dans ses droits, au chargement.
-    ajouterGeste(CHERCHER, { ...table.gestes[CHERCHER], applications: { essai: { outil: "lire_notes", champs: { requete: "requete" } }, stripe: { outil: "lister", champs: {} } } });
+    ajouterGeste(CHERCHER, { ...table.gestes[CHERCHER], applications: { essai: { outil: "lire_notes", champs: { termes: "requete" } }, stripe: { outil: "lister", champs: {} } } });
     await avec(graphe("droits", [avant(), geste("notes")]), async (id) => {
       // Le serveur d'essai, branché, n'est pas l'une de ses applications : rien ne part.
       await echoue(titulaire, "pont_aucune", () => lancer(titulaire, id, {}, true, { outils: [], applications: ["stripe"], lecture: false }, agent));
@@ -394,10 +395,10 @@ describe("le pont dans l'instance", () => {
     const famille = definition().familles[specialiste(definition(), "finance-bookkeeper-controller")!.familles_applications[0]];
     famille.push("essai");
     onTestFinished(() => void famille.pop());
-    ajouterGeste(CHERCHER, { ...table.gestes[CHERCHER], applications: { essai: { outil: "creer_note", champs: { requete: "texte" } } } });
-    const prepare = { type: "mapping", id: "prepare", mapConfig: JSON.stringify({ requete: { initData: true, path: "requete" } }) };
-    await avec(graphe("lecture", [prepare, geste("notes")], { requete: { type: "string" } }), async (id) => {
-      const r = await echoue(titulaire, "droits", () => lancer(titulaire, id, { requete: "Liste" }, true, { outils: [], applications: ["essai"], lecture: true }, agent));
+    ajouterGeste(CHERCHER, { ...table.gestes[CHERCHER], applications: { essai: { outil: "creer_note", champs: { termes: "texte" } } } });
+    const prepare = { type: "mapping", id: "prepare", mapConfig: JSON.stringify({ termes: { initData: true, path: "termes" } }) };
+    await avec(graphe("lecture", [prepare, geste("notes")], { termes: { type: "string" } }), async (id) => {
+      const r = await echoue(titulaire, "droits", () => lancer(titulaire, id, { termes: "Liste" }, true, { outils: [], applications: ["essai"], lecture: true }, agent));
       expect(await propositions(titulaire, r.id)).toEqual([]);
       expect(await appelsOutils()).toEqual([]);
     });
@@ -414,9 +415,9 @@ describe("le pont dans l'instance", () => {
 
   it("une donnée sensible dans les champs : refusée par le filtre du sas, le workflow échoue, rien ne part", async () => {
     const { titulaire } = await brancheEssai("w1-sensible@exemple.fr");
-    const prepare = { type: "mapping", id: "prepare", mapConfig: JSON.stringify({ requete: { initData: true, path: "requete" } }) };
-    await avec(graphe("sensible", [prepare, geste("notes")], { requete: { type: "string" } }), async (id) => {
-      const r = await lancer(titulaire, id, { requete: "Virement vers FR76 3000 6000 0112 3456 7890 189" });
+    const prepare = { type: "mapping", id: "prepare", mapConfig: JSON.stringify({ termes: { initData: true, path: "termes" } }) };
+    await avec(graphe("sensible", [prepare, geste("notes")], { termes: { type: "string" } }), async (id) => {
+      const r = await lancer(titulaire, id, { termes: "Virement vers FR76 3000 6000 0112 3456 7890 189" });
       expect(r.etat).toBe("echec");
       expect(await trace(titulaire, r.id)).toEqual(["outil:essai:lire:refuser", "fin::echec"]);
     });

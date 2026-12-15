@@ -31,6 +31,10 @@
 // au plus `tachesSimultanees` workflows qui tournent par titulaire (commun/offres.ts). Le corps d'un mail de Gmail ne reste
 // jamais dans l'instance (choix de Julien du 22.11.2026) : ce qui vient d'une lecture faite dans une vraie boîte n'est jamais
 // écrit dans l'état, même si la boîte est retirée entre-temps, et une étape d'après la pause qui en aurait besoin échoue.
+// Une étape « clone_chercher_mails » qui le déclare (« corps », lot du corps, choix de Julien du 14.12.2026) rend le corps du
+// premier mail trouvé, coupé à 4 000 signes, demandé par un paramètre de l'interprète passé à executerOutil, jamais par une
+// clé de l'entrée ; pas pour un agent sans lire_mail ; non obtenu, l'étape échoue (corps_absent). Souillé et marqué comme toute
+// lecture de la boîte, il suit ces mêmes règles.
 //
 // Le lancement par le modèle (sous-lot W1) : l'outil `lancer_workflow` (lanceur), branché comme la délégation. Le clone a tous
 // les workflows livrés, un agent du catalogue ceux de son spécialiste qui tiennent dans ses droits (les outils de sa liste,
@@ -61,8 +65,8 @@
 // ne viennent que de l'entrée du titulaire ou d'une constante du graphe.
 
 import {
-  cellulesDe, CHAMP_APPLICATION, clesRefuseesDe, dateDeMegga, colonneValide, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORME_COMPTE_GITHUB, FORME_DEPOT_GITHUB, FORMES_FERMEES, formeDe,
-  estGeste, familleDuGeste, garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PREFIXE_GESTE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, uuidAvecTirets, valeurCelluleValide,
+  CHAMP_APPLICATION, CHAMP_FICHE, clesRefuseesDe, ficheLue, FORMES_FICHES, dateDeMegga, colonneValide, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORME_COMPTE_GITHUB, FORME_DEPOT_GITHUB, FORMES_FERMEES, formeDe,
+  estGeste, familleDuGeste, garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PREFIXE_GESTE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, usageCellules, uuidAvecTirets, valeurCelluleValide, valeurRechercheValide, formuleCellule,
 } from "../../commun/gestes";
 import { formeDeLien, formeUuid } from "../../commun/identifiants";
 import { contientA } from "../../passerelle/src/classes";
@@ -71,30 +75,33 @@ import { contientSecret } from "../../commun/secrets";
 import { jsonCanonique } from "../../commun/empreinte";
 import { empreinteGeste } from "../../commun/empreintes-gestes";
 import type { CoupeReponse } from "../../commun/coupes";
+import type { DeclarationFicheLue } from "../../commun/tables-applications";
 import {
-  adressesControlees, ARG_AGENDA, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, choixAuLancement, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
-  type Entree, type EtapeOutil, formatExtrait, type Graphe, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
+  adressesControlees, ARG_AGENDA, ARG_REPONSE_FICHE, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, choixAuLancement, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
+  type Entree, type EtapeCorps, type EtapeOutil, formatExtrait, type Graphe, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
   lusDe, publieAuNomDuTitulaire, reserveAuTitulaire, TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
-import { cheminControle, texteControle } from "../../commun/ecritures";
+import { cheminControle, requisDe, texteControle } from "../../commun/ecritures";
 import { definition, gabarit, gardeFousDe } from "../../commun/specialistes";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { arretee, noterArret, racineDe } from "./arret";
 import { jourDe } from "./banque";
 import type { Magasin } from "./magasin";
 import { annuler, boiteConnue, oublierTexte } from "./mains";
-import { droitsDeLAgent, servicePermis } from "./agents";
+import { droitsDeLAgent, servicePermis, specialiteDuCatalogue } from "./agents";
 import { court } from "./extraction";
 import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, executerOutil, executerTache, LECTURES_EXTERNES, type Lu, RAISON_PIECES, MESSAGE_MAX, type ResultatTache, texteDe, textesDe } from "./moteur";
 import { neutraliserMegga } from "./neutraliser";
 import { depuisEtat, type NomsFiges, versEtat } from "./noms-vus";
-import { type DefOutil, OUTILS_CLONE } from "./outils";
+import { type DefOutil, genreDe, OUTILS_CLONE } from "./outils";
 import { liens, liensNonEcrits } from "./bornes";
 import { arret } from "./reprise";
 import { RAISON_ROUTINE } from "./routines";
 import { COUPE, estTiers, gardeDe, horsDemande, outilTiers, resultatTiers, texteDuResultat, utilisable } from "./tiers";
 import { etape } from "./trace";
 import { servicesDeDepart } from "./utilisation";
+import { type IssueGeste, type MotifWorkflow, versionMesure } from "../../commun/mesures";
+import { type Lanceur, mesurerGeste, mesurerWorkflow } from "./mesures";
 
 /** La consigne de l'agent de rédaction : il écrit, il n'agit pas (aucun outil). */
 const CONSIGNE_REDACTION =
@@ -265,7 +272,7 @@ const unefois = (m: Magasin): (() => Promise<Set<string>>) => {
 
 /** Une étape qui ne peut pas continuer : le workflow finit en échec, rien n'est tenté à la place. `motif` : compté à part. */
 class Echec extends Error {
-  constructor(message: string, readonly motif?: string) {
+  constructor(message: string, readonly motif?: MotifWorkflow) {
     super(message);
   }
 }
@@ -333,8 +340,8 @@ export async function lancer(
   if (g.metadata.parLeTitulaire && (!o.parLeTitulaire || o.agent !== undefined || o.droits)) return { refus: "titulaire" };
   // L'application de chaque famille, retenue au lancement et gardée dans l'état (plan 29, lot S1 ; section 5). Dans cet ordre : le
   // nom que le titulaire a tapé lui-même dans sa demande (P1, jamais une valeur tirée d'un contenu reçu, et branché pour chaque
-  // geste de sa famille), puis le défaut de la famille (applications_defaut, defauts.ts : la première branchée, ou celle que le
-  // titulaire a choisie), puis la seule branchée. Rien ne demande plus de choisir : deux applications branchées dans une famille
+  // geste de sa famille), puis le défaut de la famille (applications_defaut, defauts.ts : la première branchée qui porte un geste
+  // de la famille, ou celle que le titulaire a choisie), puis la seule branchée. Rien ne demande plus de choisir : deux applications branchées dans une famille
   // ne refusent plus un lancement, une routine comprise. Figée ici : une application branchée, ou un défaut changé, pendant une
   // pause ne prend jamais la suite ; le pont échoue (pont_non_connectee) si celle qui est retenue a été retirée. Choisie avant
   // les contrôles de l'entrée, qui jugent l'application qui servira (point 1 de la note du 13.12.2026).
@@ -401,7 +408,9 @@ export async function lancer(
   // refus arrête le lancement, rien ne s'écrit.
   // Un compte ou un dépôt GitHub (champsGithub) n'en est jamais un.
   const github = champsGithub(g);
-  if (!ecrituresValides(g, e, exacts.flatMap((k) => (typeof e[k] === "string" && !github.has(k) ? [e[k] as string] : [])), connue)) {
+  // Un champ que l'application retenue exige (« requis », lot N2), pris d'une entrée absente : le sas le refuserait après les
+  // étapes payées (une rédaction, une extraction). Refusé ici, comme un texte qu'il refuserait.
+  if (!ecrituresValides(g, e, exacts.flatMap((k) => (typeof e[k] === "string" && !github.has(k) ? [e[k] as string] : [])), connue) || !requisPresents(g, e, connue)) {
     m.compter("workflows_refus_ecriture");
     return { refus: "ecriture" };
   }
@@ -604,7 +613,9 @@ function cellulesValides(g: Graphe, e: Record<string, unknown>, connue: Connue):
         };
         const absente = (x: unknown) => x === undefined || x === null || x === "";
         const tient = (application: string, c: Geste["applications"][string]): boolean => {
-          const regle = cellulesDe(application);
+          // W15 : aussi la modification et la recherche d'une ligne, et les cellules d'une écriture contrôlée (usageCellules) ;
+          // la valeur d'une recherche sans guillemet ni barre oblique inverse (valeurRechercheValide), une seule paire.
+          const regle = c.cellules ? usageCellules(application, c.outil, c.coupe) : undefined;
           if (!regle || !c.cellules) return false;
           const noms = new Set<string>();
           let inconnue = false;
@@ -615,9 +626,10 @@ function cellulesValides(g: Graphe, e: Record<string, unknown>, connue: Connue):
               continue;
             }
             if (absente(nom) && absente(valeur)) continue;
-            if (!colonneValide(regle, nom) || noms.has(nom) || !valeurCelluleValide(valeur)) return false;
+            if (!colonneValide(regle, nom) || noms.has(nom) || !(regle.formule ? valeurRechercheValide(valeur) : valeurCelluleValide(valeur))) return false;
             noms.add(nom);
           }
+          if (regle.formule && noms.size > 1) return false;
           return inconnue || noms.size > 0;
         };
         const visees = Object.entries(geste.applications).filter(([a, c]) => (choisie === undefined || a === choisie) && c.cellules);
@@ -660,6 +672,41 @@ function ecrituresValides(g: Graphe, e: Record<string, unknown>, titulaire: read
           const visees = applications.filter(([, c]) => Object.hasOwn(c.champs, de));
           if (visees.length && !visees.some(([a, c]) => accepte(a, c, de, e[src.path]))) return false;
         }
+      }
+    }
+  return true;
+}
+
+/**
+ * Les champs requis par l'application d'un geste (REQUIS, commun/ecritures.ts : « requis » de son fichier), contrôlés au
+ * lancement (lot N2) : pour chaque geste précédé d'une correspondance, seul ou dans une branche ou une boucle, un champ du geste
+ * vers un champ requis de l'outil (ou son premier élément, « list_ids.0 ») repris tel quel de l'entrée (« initData ») qui n'y
+ * est pas, ou n'y porte rien. Comme pour les identifiants, l'application est celle que la correspondance fixe, sinon celle
+ * connue au lancement, sinon toutes celles du geste, et le lancement n'est refusé que si aucune ne l'accepte. Un champ tiré
+ * d'une étape ou d'une constante n'est contrôlé qu'au sas.
+ */
+function requisPresents(g: Graphe, e: Record<string, unknown>, connue: Connue): boolean {
+  const accepte = (application: string, c: Geste["applications"][string], cfg: ReturnType<typeof correspondance>): boolean =>
+    requisDe(application, c.outil).every((r) =>
+      Object.entries(c.champs).every(([de, vers]) => {
+        if ((vers !== r && vers !== `${r}.0`) || !Object.hasOwn(cfg, de) || !("initData" in cfg[de])) return true;
+        const v = Object.hasOwn(e, cfg[de].path) ? e[cfg[de].path] : undefined;
+        return v !== undefined && v !== null && v !== "";
+      }),
+    );
+  const suites: Entree[][] = [g.graph, ...g.graph.flatMap((x) => (x.type === "foreach" ? [x.steps as Entree[]] : []))];
+  for (const suite of suites)
+    for (const [i, s] of suite.entries()) {
+      const p = suite[i - 1];
+      if (!p || p.type !== "mapping") continue;
+      const outils = s.type === "tool" ? [s] : s.type === "conditional" ? s.steps.filter((b) => b.type === "tool") : [];
+      for (const t of outils) {
+        const geste = gesteDe((t as EtapeOutil).toolId)?.geste;
+        if (!geste) continue;
+        const cfg = correspondance(p);
+        const choisie = choisieDe(cfg) ?? connue(geste);
+        const applications = Object.entries(geste.applications).filter(([a]) => choisie === undefined || a === choisie);
+        if (applications.length && !applications.some(([a, c]) => accepte(a, c, cfg))) return false;
       }
     }
   return true;
@@ -733,7 +780,7 @@ function pairesDe(entree: Record<string, unknown>, exacts: readonly string[]): s
 function balayerPerdus(m: Magasin, maintenant: number): void {
   for (const { id } of m.sql<{ id: string }>("SELECT id FROM workflows WHERE etat = 'en_cours' AND maj_le < ?", maintenant - PERDU_MS)) {
     m.compter("workflows_perdus");
-    oublierApres(m, clore(m, id, "echec"));
+    oublierApres(m, clore(m, id, "echec", "finie", true, undefined, "perdu"));
   }
 }
 
@@ -785,7 +832,7 @@ async function mener(m: Magasin, id: string, f: () => Promise<Issue>, raison?: (
   } catch (x) {
     if (x instanceof Fin) {
       m.compter(`workflows_arretes_${x.arret}`);
-      await oublier(m, clore(m, id, "finie", "finie", true, x.arret));
+      await oublier(m, clore(m, id, "finie", "finie", true, x.arret, x.arret));
       raison?.(x.texte);
       return "finie";
     }
@@ -794,18 +841,18 @@ async function mener(m: Magasin, id: string, f: () => Promise<Issue>, raison?: (
       return e === "finie" || e === "echec" ? e : "abandonnee";
     }
     if (x instanceof Arret) {
-      await oublier(m, clore(m, id, "abandonnee", "arretee"));
+      await oublier(m, clore(m, id, "abandonnee", "arretee", true, undefined, "arret"));
       return "abandonnee";
     }
     if (x instanceof Abandon) {
       m.compter(`workflows_abandonnes_${x.raison}`);
-      await oublier(m, clore(m, id, "abandonnee"));
+      await oublier(m, clore(m, id, "abandonnee", "finie", true, undefined, x.raison));
       return "abandonnee";
     }
     m.compter(x instanceof Echec ? "workflows_echecs" : "workflows_pannes");
     if (x instanceof Echec && x.motif) m.compter(`workflows_echecs_${x.motif}`);
     journalEchec(x);
-    await oublier(m, clore(m, id, "echec"));
+    await oublier(m, clore(m, id, "echec", "finie", true, undefined, x instanceof Echec ? x.motif : undefined));
     return "echec";
   }
 }
@@ -819,12 +866,48 @@ const journalEchec = (x: unknown): void =>
  * abandonné, ce qu'il a laissé en route ne part plus (fermerAttentes). Rend les mails qu'il a annulés, dont le texte reste à
  * retirer du journal (oublier). `envois` faux : ses mails dans leur fenêtre sont laissés à l'arrêt qui suit (arreter).
  */
-function clore(m: Magasin, id: string, etat: Exclude<Issue, "en_pause">, tache: "finie" | "arretee" = "finie", envois = true, nom?: string): number[] {
+function clore(m: Magasin, id: string, etat: Exclude<Issue, "en_pause">, tache: "finie" | "arretee" = "finie", envois = true, nom?: string, motif?: string): number[] {
+  // La mesure (plan 29, lot S9) : lue avant la clôture, écrite une fois, seulement pour un workflow encore ouvert ; elle ne fait
+  // jamais échouer la clôture (mesurerWorkflow attrape et compte).
+  const ouvert = m.sql<{ workflow: string; cree_le: number }>("SELECT workflow, cree_le FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", id)[0];
   m.sql("UPDATE workflows SET etat = ?, attend = NULL, etat_c = '', maj_le = ? WHERE id = ?", etat, Date.now(), id);
+  if (ouvert) mesurerCloture(m, id, ouvert, etat, motif);
   m.sql("UPDATE taches SET etat = ? WHERE id = ?", tache, id);
   const annules = etat === "finie" ? [] : fermerAttentes(m, id, tache === "arretee", envois);
   noter(m, id, { genre: "fin", decision: etat, ...(nom ? { nom } : {}) });
   return annules;
+}
+
+/**
+ * La mesure de la clôture d'un workflow (plan 29, lot S9) : son spécialiste (celui du graphe), qui l'a lancé, son issue et son
+ * motif, ses crédits et son coût (sa tâche et ses rédactions, des tâches filles), sa durée depuis le lancement.
+ */
+function mesurerCloture(m: Magasin, id: string, w: { workflow: string; cree_le: number }, issue: Exclude<Issue, "en_pause">, motif?: string): void {
+  try {
+    const t = m.sql<{ credits: number | null; cout: number | null }>("SELECT SUM(credits) AS credits, SUM(cout) AS cout FROM taches WHERE id = ?1 OR parent = ?1", id)[0];
+    mesurerWorkflow(m, {
+      workflow: w.workflow,
+      specialiste: workflowDe(w.workflow)?.metadata.specialiste,
+      lanceur: lanceurDe(m, id),
+      issue,
+      motif,
+      credits: t?.credits ?? 0,
+      cout: t?.cout ?? 0,
+      duree_ms: Date.now() - w.cree_le,
+    });
+  } catch {
+    m.compter("mesures_pannes");
+  }
+}
+
+/** Qui a lancé le workflow : une routine (sa tâche mère est celle d'une routine), un agent du catalogue, sinon le titulaire. */
+function lanceurDe(m: Magasin, id: string): Lanceur {
+  const t = m.sql<{ agent: number | null; parent: string | null }>("SELECT agent, parent FROM taches WHERE id = ?", id)[0];
+  if (t?.parent) {
+    const racine = racineDe(m, t.parent) ?? t.parent;
+    if (m.sql("SELECT 1 FROM routines_taches WHERE tache IN (?, ?) LIMIT 1", t.parent, racine).length) return "routine";
+  }
+  return t?.agent !== null && t?.agent !== undefined && t.agent !== 1 ? "agent" : "titulaire";
 }
 
 /**
@@ -914,7 +997,7 @@ async function avancer(m: Magasin, id: string, g: Graphe, etat: Etat): Promise<I
     const pourquoi = arret(m);
     if (pourquoi) {
       m.compter(`workflows_abandonnes_${pourquoi}`);
-      await oublier(m, clore(m, id, "abandonnee"));
+      await oublier(m, clore(m, id, "abandonnee", "finie", true, undefined, pourquoi));
       return "abandonnee";
     }
     if (!Object.hasOwn(etat.resultats, e.id)) {
@@ -926,14 +1009,14 @@ async function avancer(m: Magasin, id: string, g: Graphe, etat: Etat): Promise<I
       // graphe qui ne passerait pas par verifier ne fait rien partir.
       const apresCorrespondance = i > 0 && g.graph[i - 1].type === "mapping";
       if (e.type === "mapping") etat.resultats[e.id] = await correspondre(m, g, e, etat, undefined, lusDe(g.graph[i + 1]));
-      else if (e.type === "calcul") etat.resultats[e.id] = calculer(m, e, etat);
+      else if (e.type === "calcul") etat.resultats[e.id] = calculer(m, g, e, etat);
       else if (e.type === "foreach") {
         if (await boucle(m, id, g, e, etat)) return pause(m, id, i, etat);
       } else if (e.type === "conditional") {
         if (await condition(m, id, e, precedent(), etat, apresCorrespondance)) return pause(m, id, i, etat);
       } else {
         if (e.type === "tool" && !apresCorrespondance) throw new Echec("outil sans correspondance", "sans_correspondance");
-        const r = await simple(m, id, e, precedent(), etat);
+        const r = await simple(m, id, e, precedent(), etat, g);
         if (!r) return pause(m, id, i, etat);
         etat.resultats[e.id] = r;
       }
@@ -1017,10 +1100,10 @@ async function boucle(m: Magasin, id: string, g: Graphe, e: Boucle, etat: Etat):
     for (const [j, s] of e.steps.entries()) {
       let r: Resultat | null;
       if (s.type === "mapping") r = await correspondre(m, g, s, etat, el, lusDe(e.steps[j + 1]));
-      else if (s.type === "calcul") r = calculer(m, s, etat, el);
+      else if (s.type === "calcul") r = calculer(m, g, s, etat, el);
       else {
         if (s.type === "tool" && (j === 0 || e.steps[j - 1].type !== "mapping")) throw new Echec("outil sans correspondance", "sans_correspondance");
-        r = await simple(m, id, s, precedent, etat);
+        r = await simple(m, id, s, precedent, etat, g);
         if (!r) {
           // Une décision attendue : notée, l'élément suivant part ; la dernière étape du corps (verifier), rien ne la suit ici.
           const a = etat.attente!;
@@ -1107,10 +1190,10 @@ export function instantLocal(date: string, heure: string, fuseau: string): numbe
  * souillée si l'un des arguments l'est ; l'agenda d'un chevauchement ne compte pas : il ne fait qu'arrêter le workflow quand
  * le créneau est pris (jamais une date choisie par un contenu lu).
  */
-function calculer(m: Magasin, e: EtapeCalcul, etat: Etat, el?: Element): Resultat {
+function calculer(m: Magasin, g: Graphe, e: EtapeCalcul, etat: Etat, el?: Element): Resultat {
   let t = false;
   let boite = false;
-  const refus = (motif = "calcul"): never => {
+  const refus = (motif: MotifWorkflow = "calcul"): never => {
     throw new Echec(`calcul « ${e.op} » impossible`, motif);
   };
   const lire = (o: Operande, nom: string): unknown => {
@@ -1130,7 +1213,7 @@ function calculer(m: Magasin, e: EtapeCalcul, etat: Etat, el?: Element): Resulta
       x = chemin(valeur(r), o.path);
     }
     if (x === undefined) throw new Echec(`chemin absent : ${nom}`, "chemin_absent");
-    if (r?.t && nom !== ARG_AGENDA) {
+    if (r?.t && nom !== ARG_AGENDA && !(e.op === "fiche_lue" && nom === ARG_REPONSE_FICHE)) {
       t = true;
       if (r.boite) boite = true;
     }
@@ -1216,10 +1299,137 @@ function calculer(m: Magasin, e: EtapeCalcul, etat: Etat, el?: Element): Resulta
       resultat = false;
       break;
     }
+    case "fiche_lue": {
+      // La fiche lue (W16) : seulement pour un workflow que le titulaire a lancé, l'adresse prise de son entrée, la réponse de
+      // la recherche relue dans l'état (jamais celle d'une autre application : celle que le pont retient pour son geste).
+      // L'adresse : un champ de l'entrée que le titulaire a écrit exactement (Etat.exacts), jamais une valeur que le modèle a
+      // posée. Sans droits d'agent : l'application est alors celle que le pont prend (candidatesDe sans droits).
+      if (!etat.parLeTitulaire || etat.droits) refus("reponse_refusee");
+      const adresse = args.courriel as Operande;
+      if (!("initData" in adresse) || etat.entreeEffacee || !etat.exacts?.includes(adresse.path)) return refus("reponse_refusee");
+      const r = args[ARG_REPONSE_FICHE] as Operande;
+      const recherche = "step" in r ? toutesLesEtapes(g).find((x) => x.id === r.step) : undefined;
+      const x = recherche?.type === "tool" ? gesteDe(recherche.toolId) : null;
+      if (!x) return refus("reponse_refusee");
+      const application = applicationDuGeste(m, x, etat);
+      const d = application === undefined ? undefined : ficheLue(application, x.nom);
+      if (!d) return refus("reponse_refusee");
+      // Le résultat garde l'application et la forme de la fiche : le pont les recoupe au champ « fiche » (FICHE_LUE_CLES).
+      const valeurFiche = ficheDeLaReponse(lire(r, ARG_REPONSE_FICHE), lire(adresse, "courriel"), d);
+      return { v: vide({ valeur: valeurFiche, application: application!, forme: d.forme }) };
+    }
     default:
       refus();
   }
   return { v: vide({ valeur: resultat }), ...(t ? { t: true as const } : {}), ...(boite ? { boite: true as const } : {}) };
+}
+
+/** Le résultat r est-il celui d'un calcul « fiche_lue » qui a rendu cet identifiant, pour cette application et cette forme ? */
+function ficheDuCalcul(r: Resultat, id: unknown, application: string, forme: string): boolean {
+  const x = r.v;
+  if (r.t || !x || typeof x !== "object" || Array.isArray(x)) return false;
+  const o = x as Record<string, unknown>;
+  return Object.keys(o).sort().join() === FICHE_LUE_CLES.join() && o.valeur === id && o.application === application && o.forme === forme;
+}
+
+/** Le type qu'un schéma d'outil donne au bout d'un chemin (« party.id », « items.0.id ») ; undefined s'il ne le dit pas. */
+function typeAuChemin(schema: unknown, chemin: string): unknown {
+  let x: unknown = schema;
+  for (const seg of chemin.split(".")) {
+    const o = x && typeof x === "object" ? (x as Record<string, unknown>) : undefined;
+    if (!o) return undefined;
+    const props = o.properties as Record<string, unknown> | undefined;
+    x = /^\d+$/.test(seg) ? o.items : props && Object.hasOwn(props, seg) ? props[seg] : undefined;
+  }
+  return x && typeof x === "object" ? (x as Record<string, unknown>).type : undefined;
+}
+
+/**
+ * L'application que le pont retient pour un geste (pont, dans le même ordre) : celle de sa famille au lancement, sinon celle
+ * du workflow, sinon la seule branchée ; undefined si aucune ne l'est.
+ */
+function applicationDuGeste(m: Magasin, { nom, geste }: { nom: string; geste: Geste }, etat: Etat): string | undefined {
+  const famille = familleDuGeste(nom);
+  const choisie = (etat.applications && Object.hasOwn(etat.applications, famille) ? etat.applications[famille] : undefined) ?? etat.application;
+  const candidates = candidatesDe(m, geste, etat.droits);
+  const retenue = choisie !== undefined ? candidates.find((c) => c.application === choisie) : candidates.length === 1 ? candidates[0] : undefined;
+  return retenue?.application;
+}
+
+/** Une adresse d'une fiche lue : des signes ASCII visibles, sans espace. */
+const ADRESSE_ASCII = /^[\x21-\x7e]+$/;
+/** Les clés du résultat d'un calcul « fiche_lue » : l'identifiant, l'application et la forme de la fiche. */
+const FICHE_LUE_CLES = ["application", "forme", "valeur"];
+
+/** La valeur au bout d'un chemin à points d'un objet relu, sans liste ni prototype ; undefined sinon. */
+const champLu = (o: unknown, ch: string): unknown =>
+  ch.split(".").reduce<unknown>((y, k) => (y && typeof y === "object" && !Array.isArray(y) && Object.hasOwn(y, k) ? (y as Record<string, unknown>)[k] : undefined), o);
+
+/** Les adresses d'une fiche, à leur chemin déclaré (d.adresses), qui traverse au plus une liste (« emailAddresses[].address »). */
+function adressesDe(f: unknown, d: DeclarationFicheLue): unknown[] {
+  const [avant, apres] = d.adresses.split("[]");
+  if (apres === undefined) return [champLu(f, avant)];
+  const l = champLu(f, avant);
+  return Array.isArray(l) ? l.map((y) => (apres ? champLu(y, apres.slice(1)) : y)) : [];
+}
+
+/**
+ * Le texte reçu d'une recherche relue par une fiche lue (W16), avant son nettoyage : un objet JSON dont chaque fiche n'a que
+ * des adresses et un identifiant en ASCII. La NFKC du nettoyage ramène à l'ASCII des lettres cerclées, pleine chasse, petites
+ * ou carrées (« ⓙⓞ@ », « a．ch », « a.㏄ ») : relue après, une telle adresse passerait pour celle du titulaire.
+ */
+// Sûre parce que le texte reçu d'une recherche relue est le JSON de sa coupe (commun/coupes.ts, couperReponse), aux clés
+// exactes : une clé sosie de la donnée brute (« ｅmail », « ａddress ») n'y arrive jamais, seules les valeurs restent à relire.
+function fichesBrutesAscii(brut: string, d: DeclarationFicheLue): boolean {
+  let x: unknown;
+  try {
+    x = JSON.parse(brut);
+  } catch {
+    return false;
+  }
+  const fiches = champLu(x, d.liste);
+  if (!Array.isArray(fiches)) return false;
+  const ascii = (v: unknown) => v === undefined || v === null || typeof v === "number" || (typeof v === "string" && ADRESSE_ASCII.test(v));
+  return fiches.every((f) => ascii(champLu(f, d.identifiant)) && adressesDe(f, d).every(ascii));
+}
+
+/**
+ * L'identifiant de la seule fiche d'une réponse de recherche dont une adresse est celle que le titulaire a tapée (W16,
+ * FICHES_LUES) : l'adresse entière, en ASCII, sans tenir compte des majuscules, jamais un morceau (« jojo@ » n'est pas
+ * « jo@ »). Fermée : une réponse coupée par le relais ou qui dit avoir d'autres pages (`entiere`), une réponse qui ne se relit
+ * pas en JSON compact identique (des clés en double ne choisissent jamais la fiche), sans liste, aucune fiche ou plusieurs,
+ * une adresse hors de l'ASCII, un identifiant hors de sa forme fermée : le workflow échoue avant toute écriture.
+ */
+export function ficheDeLaReponse(contenu: unknown, courriel: unknown, d: DeclarationFicheLue): string {
+  const refus = (): never => {
+    throw new Echec("fiche introuvable ou incertaine", "reponse_refusee");
+  };
+  if (typeof contenu !== "string" || typeof courriel !== "string" || !ADRESSE_ASCII.test(courriel) || contenu.endsWith(COUPE)) return refus();
+  const texte = texteDuResultat(contenu);
+  let x: unknown;
+  try {
+    x = texte === null ? undefined : JSON.parse(texte);
+  } catch {
+    x = undefined;
+  }
+  if (!x || typeof x !== "object" || Array.isArray(x) || JSON.stringify(x) !== texte) return refus();
+  const lue = champLu;
+  const fiches = lue(x, d.liste);
+  if (!Array.isArray(fiches)) return refus();
+  const { total, fini, encore, page } = d.entiere;
+  if ((total !== undefined && lue(x, total) !== fiches.length) || (fini !== undefined && lue(x, fini) !== true) || (encore !== undefined && lue(x, encore) !== false) || (page !== undefined && fiches.length >= page))
+    return refus();
+  // En ASCII seulement : la réponse est ramenée en NFKC en amont (« ｊｏ@ » y devient « jo@ »), une adresse sosie ne se
+  // reconnaît plus ici ; reecrireReponse refuse la recherche dont le texte reçu en porte une (fichesBrutesAscii).
+  const pareil = (a: string) => a.toLowerCase();
+  const cherchee = pareil(courriel);
+  const adresses = (f: unknown) => adressesDe(f, d);
+  if (fiches.some((f) => adresses(f).some((a) => typeof a === "string" && !ADRESSE_ASCII.test(a)))) return refus();
+  const trouvees = fiches.filter((f) => adresses(f).some((a) => typeof a === "string" && pareil(a) === cherchee));
+  if (trouvees.length !== 1) return refus();
+  const id = lue(trouvees[0], d.identifiant);
+  const v = typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? String(id) : id;
+  return typeof v === "string" && FORMES_FERMEES[d.forme].test(v) ? v : refus();
 }
 
 /**
@@ -1347,6 +1557,17 @@ async function correspondre(m: Magasin, g: Graphe, e: Correspondance, etat: Etat
       v[cle] = piecesDe(s, etat);
       continue;
     }
+    // L'identifiant d'une fiche (W16) : seulement le résultat d'un calcul « fiche_lue » d'avant, non souillé, repris tel quel ;
+    // il compte comme écrit exactement, pour sa forme fermée au pont. Jamais l'entrée, un contenu lu, un modèle ni une constante.
+    if (cle === CHAMP_FICHE) {
+      const de = "step" in s && s.path === "valeur" ? toutesLesEtapes(g).find((x) => x.id === s.step) : undefined;
+      const r = de?.type === "calcul" && de.op === "fiche_lue" && Object.hasOwn(etat.resultats, de.id) ? etat.resultats[de.id] : undefined;
+      const x = r && !r.t ? chemin(valeur(r), "valeur") : undefined;
+      if (typeof x !== "string") throw new Echec(`« ${CHAMP_FICHE} » hors d'une fiche lue`, "pont_entree");
+      v[cle] = x;
+      exacts.push(cle);
+      continue;
+    }
     const libre = TEXTE_LIBRE.includes(cle) || lus.includes(cle);
     const souille = (r?: Resultat) => {
       if (!libre) throw new Echec(`contenu lu vers « ${cle} »`, "contenu_recu");
@@ -1441,21 +1662,88 @@ function piecesDe(source: object, etat: Etat): number[] {
   return [...(x as number[])];
 }
 
-/** Une étape outil ou agent ; null quand le workflow se met en pause sur elle (une proposition, un mail dans sa fenêtre). */
-async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, precedent: Resultat, etat: Etat): Promise<Resultat | null> {
+/** Ce qu'un appel de geste laisse à sa mesure (plan 29, lot S9) : le geste et son application, l'issue, le motif, le départ. */
+type Suivi = { mesure?: MesureGeste; issue?: IssueGeste; motif?: MotifWorkflow; debut?: number };
+type MesureGeste = { geste: string; application: string; version: number };
+
+/** Le geste et l'application que le pont prendra, connus avant lui : l'application retenue de sa famille au lancement. */
+function mesureEnAmont(g: { nom: string; geste: Geste }, etat: Etat): MesureGeste | undefined {
+  const famille = familleDuGeste(g.nom);
+  const a = (etat.applications && Object.hasOwn(etat.applications, famille) ? etat.applications[famille] : undefined) ?? etat.application;
+  return a !== undefined && Object.hasOwn(g.geste.applications, a) ? { geste: g.nom, application: a, version: versionMesure(g.geste.applications[a].version) } : undefined;
+}
+
+/**
+ * L'issue d'un appel de geste qui a levé avant d'avoir sa réponse : les droits et la spécialité changée, les gestes changés, une
+ * réponse qui n'a pas la forme attendue (relue par l'interprète, reecrireReponse) ; tout autre échec est celui du pont, avant
+ * l'application.
+ */
+function issueDEchec(x: unknown): IssueGeste {
+  const motif = x instanceof Echec ? x.motif : undefined;
+  if (motif === "droits" || motif === "specialite_changee") return "droits";
+  if (motif === "gestes_changes") return "gestes_changes";
+  if (motif === "reponse_refusee" || motif === "filtre" || motif === "micros") return "hors_forme";
+  return "pont";
+}
+
+/**
+ * Une étape outil ou agent ; null quand le workflow se met en pause sur elle (une proposition, un mail dans sa fenêtre). Un
+ * geste est mesuré, une fois par appel (plan 29, lot S9, mesures.ts) : sa ligne de journal et sa mesure, quelle que soit
+ * l'issue ; un arrêt du titulaire, ou un workflow clos pendant l'appel, ne l'est pas.
+ */
+async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, precedent: Resultat, etat: Etat, graphe?: Graphe): Promise<Resultat | null> {
+  const g = e.type === "tool" ? gesteDe(e.toolId) : undefined;
+  if (!g) return simpleSuivi(m, id, e, precedent, etat, {});
+  const fiche = graphe ? ficheDeLEtape(graphe, e.id) : undefined;
+  const suivi: Suivi = {};
+  const debut = Date.now();
+  try {
+    return await simpleSuivi(m, id, e, precedent, etat, suivi, fiche);
+  } catch (x) {
+    if (suivi.issue === undefined && !(x instanceof Arret || x instanceof Clos)) {
+      suivi.issue = issueDEchec(x);
+      if (x instanceof Echec) suivi.motif = x.motif;
+    }
+    throw x;
+  } finally {
+    const mesure = suivi.mesure ?? mesureEnAmont(g, etat);
+    if (suivi.issue && mesure) mesurerGeste(m, { ...mesure, issue: suivi.issue, motif: suivi.motif, duree_ms: Date.now() - (suivi.debut ?? debut) });
+  }
+}
+
+/**
+ * La fiche lue d'une étape d'outil (W16, FicheDeLEtape), lue dans le graphe : un calcul « fiche_lue » qui relit sa réponse, et
+ * le calcul que nomme le champ « fiche » de la correspondance juste avant elle, dans la même liste (verifier l'exige).
+ */
+function ficheDeLEtape(g: Graphe, idOutil: string): FicheDeLEtape {
+  const relue = toutesLesEtapes(g).some((x) => x.type === "calcul" && x.op === "fiche_lue" && "step" in (x.args[ARG_REPONSE_FICHE] as Operande) && (x.args[ARG_REPONSE_FICHE] as { step: string }).step === idOutil);
+  const listes: readonly (Entree | EtapeCorps)[][] = [g.graph, ...g.graph.flatMap((x) => (x.type === "foreach" ? [x.steps] : []))];
+  for (const l of listes) {
+    const i = l.findIndex((x) => x.id === idOutil);
+    const avant = i > 0 ? l[i - 1] : undefined;
+    if (avant?.type !== "mapping") continue;
+    const s = correspondance(avant)[CHAMP_FICHE];
+    if (s && "step" in s) return { relue, source: s.step };
+  }
+  return { relue };
+}
+
+async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, precedent: Resultat, etat: Etat, suivi: Suivi, fiche?: FicheDeLEtape): Promise<Resultat | null> {
   const entree = valeur(precedent);
   if (e.type === "agent") return e.agentId === "extraction" && e.schema ? extraire(m, id, e.schema, entree, precedent, etat) : rediger(m, id, entree, precedent, etat, e.arret);
   if (!entree || typeof entree !== "object" || Array.isArray(entree)) throw new Echec("entrée d'outil invalide");
   const droits = await droitsActuels(m, id, etat.droits);
   // Un geste (W1) : l'outil d'une application branchée, ses champs traduits ; sinon, l'outil du clone.
   const g = gesteDe(e.toolId);
-  const appel = g ? pont(m, g, entree as Record<string, unknown>, precedent, etat, droits) : outilDuClone(e.toolId, entree as Record<string, unknown>, droits);
+  const appel = g ? pont(m, g, entree as Record<string, unknown>, precedent, etat, droits, fiche) : outilDuClone(e.toolId, entree as Record<string, unknown>, droits);
   const { nom, def, trace } = appel;
+  if (appel.mesure) suivi.mesure = appel.mesure;
   // Les identités du compte connecté (W3), lues juste avant l'appel ; posées dans l'objet qui part, jamais dans l'entrée.
   for (const x of appel.identites ?? []) appel.poser!(x.chemin, await lireIdentite(m, id, x, etat));
   const args = appel.args;
   const tiers = estTiers(nom);
   const debut = Date.now();
+  suivi.debut = debut;
   // Un mail qui porte des pièces jointes (W4) : toujours proposé, jamais envoyé seul. Un outil qui ne les déclare pas ne les
   // laisserait pas passer : rien ne part à moitié.
   const pieces = (entree as Record<string, unknown>)[CLE_PIECES];
@@ -1490,11 +1778,18 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
   const graphe = etat.parLeTitulaire && !etat.entreeEffacee ? workflowDe(etat.workflow) : undefined;
   const github = graphe ? champsGithub(graphe) : new Set<string>();
   const exacts = graphe ? (etat.exacts ?? []).filter((k) => !github.has(k)).map((k) => etat.entree[k]).filter((v): v is string => typeof v === "string") : [];
+  // La recherche de mails du clone rend ici le corps du premier mail trouvé (lot du corps, choix de Julien du 14.12.2026),
+  // seulement si son étape le déclare (« corps », relu au chargement) : un paramètre de l'interprète, jamais une clé de l'entrée ;
+  // la conversation n'en voit que les en-têtes. Un agent qui n'a pas lire_mail dans ses droits ne le reçoit pas.
+  const avecCorps = !g && nom === "chercher_mails" && e.corps === true && (!droits || droits.outils.includes("lire_mail"));
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], apresLu, !!etat.luTiers,
     avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus, lectureSure, liensDonnes,
-    reecrireReponse(m, appel, debut), appel.coupeReponse, exacts,
+    reecrireReponse(m, appel, debut), appel.coupeReponse, exacts, avecCorps,
   );
+  // L'issue de l'appel, pour sa mesure : un refus du relais sur sa table, une erreur classée par le sas (tiers.issueDAppel), une
+  // proposition, une lecture ou une action faites ; tout autre refus du sas, avant l'application.
+  suivi.issue = r.changees ? "gestes_changes" : r.erreur ? (r.issue ?? "refus") : r.action.decision === "proposer" ? "propose" : r.action.decision === "lu" || r.action.decision === "agir" ? "ok" : "refus";
   if (vus.size) etat.vus = versEtat(vus);
   noter(m, id, { genre: "outil", nom: trace, decision: r.action.decision });
   // La réponse d'un outil tiers (une lecture faite, une action faite seule, un refus de son serveur) est un contenu reçu :
@@ -1514,6 +1809,15 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
     return null;
   }
   if (d === "lu" && tiers) return { v: vide({ issue: "lu", contenu: neutraliserMegga(r.contenu) }), t: true };
+  // Le corps déclaré, et pas obtenu (le mail disparu, la relecture en panne) : l'étape échoue ; jamais la suite sur les seuls
+  // en-têtes. Aucun mail trouvé reste une liste vide ; une réponse qui n'est pas une liste échoue de même.
+  if (d === "lu" && avecCorps) {
+    let l: unknown = null;
+    try {
+      l = JSON.parse(r.contenu);
+    } catch {}
+    if (!Array.isArray(l) || (l.length && typeof (l[0] as { corps?: unknown } | null)?.corps !== "string")) throw new Echec("corps du premier mail absent", "corps_absent");
+  }
   if (d === "lu") {
     // Un contenu écrit par d'autres : plus rien ne part seul ; ce qu'il rend est souillé, et « MEGGA: » y est neutralisé. Lu
     // dans une vraie boîte, il est marqué tout de suite : jamais écrit dans l'état, même si la boîte est retirée ensuite.
@@ -1539,12 +1843,16 @@ async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, preced
 
 /**
  * Les droits d'un outil du workflow : ceux du lancement, recoupés avec ceux que l'agent a encore (agents.droitsDeLAgent),
- * jamais plus. L'agent supprimé, ou son spécialiste retiré du catalogue : échec, rien ne part.
+ * jamais plus. L'agent supprimé, ou son spécialiste retiré du catalogue : échec, rien ne part ; sa spécialité changée pour une
+ * autre à qui le workflow n'est plus offert : échec `specialite_changee` (plan 29, lot S9).
  */
 async function droitsActuels(m: Magasin, id: string, gardes?: Droits): Promise<Droits | undefined> {
   if (!gardes) return undefined;
   const actuels = await droitsDeLAgent(m, agentDe(m, id));
   if (!actuels) throw new Echec("agent ou spécialiste introuvable", "droits");
+  // Une autre spécialité du catalogue depuis le lancement, à qui ce workflow n'est plus offert (plan 29, lot S9) : il ne finit
+  // pas sous les règles de l'ancienne. Rien ne part.
+  if (await specialiteChangee(m, id, gardes)) throw new Echec("spécialité de l'agent changée depuis le lancement", "specialite_changee");
   return {
     outils: gardes.outils.filter((o) => actuels.outils.includes(o)),
     applications: gardes.applications.filter((a) => actuels.applications.includes(a)),
@@ -1559,6 +1867,8 @@ type Appel = {
   trace: string;
   /** Les champs du geste partis vers l'outil (W3) : ceux que simple contrôle pour une lecture sans demande. */
   envoyes?: string[];
+  /** Pour la mesure d'un geste (plan 29, lot S9) : son nom, l'application retenue, la version de sa correspondance. */
+  mesure?: MesureGeste;
   /** Leurs chemins dans les arguments de l'outil (W3) : ce que le filtre du sas met de côté pour une lecture sans demande. */
   chemins?: string[];
   /**
@@ -1586,6 +1896,11 @@ type Appel = {
    * jamais choisie par un modèle.
    */
   coupeReponse?: CoupeReponse;
+  /**
+   * Une recherche dont la réponse coupée donne une fiche lue (W16, FICHES_LUES) : son texte reçu doit être sûr (brutSur), sinon
+   * la lecture échoue ; la fiche se relit plus tard dans cette réponse, nettoyée (ficheDeLaReponse).
+   */
+  ficheLue?: DeclarationFicheLue;
 };
 
 /** L'outil du clone d'une étape « clone_<nom> » : seules les clés de son schéma passent au sas ; dans la liste de l'agent. */
@@ -1615,13 +1930,19 @@ function candidatesDe(m: Magasin, geste: Geste, droits?: Droits): { serveur: str
 }
 
 /**
+ * Ce que le graphe dit d'une étape d'outil pour la fiche lue (W16) : `relue`, un calcul « fiche_lue » relit sa réponse ;
+ * `source`, le calcul que nomme le champ « fiche » de la correspondance qui la précède.
+ */
+type FicheDeLEtape = { relue: boolean; source?: string };
+
+/**
  * Le pont d'un geste (W1) : parmi les applications branchées pour ce geste (candidatesDe), aucune : échec ; plusieurs : celle
  * que nomme le champ « application » de la correspondance, s'il en est, sinon celle que le titulaire a nommée au lancement
  * (Etat.applications, la famille du geste : le nom tapé, le défaut ou la seule branchée, retenue par lancer ; Etat.application pour un état d'avant le lot S1), sinon échec (rien n'est deviné). Seuls les champs de la correspondance passent, traduits, puis seuls ceux du schéma de l'outil ; l'outil est
  * la vraie définition gardée (outilTiers), dont le genre est celui du sas, jamais celui de la table. Lancé par un agent du
  * catalogue : seuls les serveurs de ses applications sont candidats, et sans outil qui écrit il n'y fait que lire.
  */
-function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste }, entree: Record<string, unknown>, precedent: Resultat, etat: Etat, droits?: Droits): Appel {
+function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste }, entree: Record<string, unknown>, precedent: Resultat, etat: Etat, droits?: Droits, ficheEtape?: FicheDeLEtape): Appel {
   const paires = etat.paires ?? [];
   const nommee = entree[CHAMP_APPLICATION];
   // Le choix de l'application ne vient jamais d'un contenu reçu (l'entrée d'un workflow qu'on n'a pas lancé comprise).
@@ -1692,10 +2013,28 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
     // de sa forme ; une valeur que le modèle a prise ailleurs, raccourcie ou réécrite fait échouer l'étape. Une forme du genre
     // « uuid » est posée avec ses tirets ; les autres, telles quelles. Une propriété Search Console (formeDeLien) compte comme
     // un lien donné.
+    // Un champ « number » du geste vers un champ que le schéma de l'outil dit texte (le montant d'une affaire HubSpot, W16) :
+    // écrit en chiffres, jamais en notation exponentielle ; sinon l'étape échoue. Un identifiant converti (« entiers ») n'y
+    // passe pas : il part tel que sa table le veut.
+    if (t === "number" && typeof v === "number" && !c.entiers?.includes(vers) && typeAuChemin(def.schema, vers) === "string") {
+      if (!(Math.abs(v) < 1e15) || /e/i.test(String(v))) throw new Echec("entrée du geste invalide", "pont_entree");
+      v = String(v);
+    }
     const f = formeDe(c, vers);
     if (f) {
       if (!precedent.exacts?.includes(de) || typeof v !== "string" || !FORMES_FERMEES[f].test(v)) throw new Echec("entrée du geste invalide", "pont_entree");
-      if (formeUuid(f)) v = uuidAvecTirets(v);
+      // Une forme de fiche lue (W16) : seulement par le champ « fiche », que seule une fiche lue remplit (correspondre).
+      if (FORMES_FICHES.has(f) !== (de === CHAMP_FICHE)) throw new Echec("entrée du geste invalide", "pont_entree");
+      // La fiche lue pour cette application et cette forme (W16) : le calcul « fiche_lue » que nomme la correspondance, qui l'a
+      // rendue, non souillé. Une fiche lue chez HubSpot ne part jamais vers Capsule, même si l'identifiant a la forme des deux.
+      const source = ficheEtape?.source;
+      if (de === CHAMP_FICHE && !(source !== undefined && Object.hasOwn(etat.resultats, source) && ficheDuCalcul(etat.resultats[source], v, retenue.application, f)))
+        throw new Echec("fiche d'une autre application", "pont_entree");
+      // Un numéro de fiche (Capsule) que l'outil attend en entier, d'après son schéma : posé en nombre, sans rien arrondir.
+      if (FORMES_FICHES.has(f) && typeAuChemin(def.schema, vers) === "integer") {
+        if (!/^\d{1,15}$/.test(v)) throw new Echec("entrée du geste invalide", "pont_entree");
+        v = Number(v);
+      } else if (formeUuid(f)) v = uuidAvecTirets(v);
       if (formeDeLien(f)) liensDonnes.push(vers);
     }
     // Le commentaire rédigé d'un ticket (W9, COMMENTAIRES_CONTROLES) : ses invisibles retirés, contrôlé après la boucle.
@@ -1710,8 +2049,14 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
   // liste de l'outil (W13, `regle.chemin`, « records.0.fields ») ; le sas juge ensuite la liste comme tout argument, et les
   // valeurs mises bout à bout dans l'ordre de l'objet (executerOutil, tiers.cellulesJointes) : rien ici ne le fait partir sans
   // demande.
+  //
+  // W15 (usageCellules) : la modification d'une ligne pose l'objet à son propre chemin (« fields ») ; une écriture contrôlée
+  // (Coda) le pose à son champ converti en « cellules », que le sas convertit et que le Worker relit. La recherche d'une ligne
+  // n'a qu'une paire : le pont en bâtit seul la formule (formuleCellule), la valeur sans guillemet, sans barre oblique inverse
+  // ni signe de contrôle (valeurRechercheValide), refusée sinon, jamais échappée ; le nom de la colonne à sa forme, qui
+  // n'admet ni accolade ni guillemet.
   if (c.cellules) {
-    const regle = cellulesDe(retenue.application);
+    const regle = usageCellules(retenue.application, c.outil, c.coupe);
     if (!regle) throw new Echec("cellules hors de leur application", "pont_entree");
     const ligne = vide<string>();
     const ordre: string[] = [];
@@ -1719,20 +2064,21 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
     for (const [col, val] of Object.entries(c.cellules)) {
       const [nomColonne, valeurColonne] = [Object.hasOwn(entree, col) ? entree[col] : undefined, Object.hasOwn(entree, val) ? entree[val] : undefined];
       if (absente(nomColonne) && absente(valeurColonne)) continue;
-      if (!colonneValide(regle, nomColonne) || Object.hasOwn(ligne, nomColonne) || !valeurCelluleValide(valeurColonne))
-        throw new Echec("entrée du geste invalide", "pont_entree");
+      const valeurValide = regle.formule ? valeurRechercheValide(valeurColonne) : valeurCelluleValide(valeurColonne);
+      if (!colonneValide(regle, nomColonne) || Object.hasOwn(ligne, nomColonne) || !valeurValide || typeof valeurColonne !== "string") throw new Echec("entrée du geste invalide", "pont_entree");
       ligne[nomColonne] = valeurColonne;
       ordre.push(nomColonne);
       envoyes.push(col, val);
     }
     if (!ordre.length) throw new Echec("entrée du geste incomplète", "pont_entree");
+    if (regle.formule && ordre.length !== 1) throw new Echec("entrée du geste invalide", "pont_entree");
     // Une colonne au nom d'un index (« 2026 ») passe en tête de l'objet, et le sas lit les valeurs dans cet ordre : lues ici
     // aussi dans l'ordre des paires, un numéro coupé entre deux cellules reste refusé.
     if (Object.keys(ligne).some((k, i) => k !== ordre[i])) {
       const jointes = ordre.map((k) => ligne[k]).join(" ");
       if (contientA(jointes) || contientSecret(jointes)) throw new Echec("donnée sensible vers un outil tiers", "pont_sensible");
     }
-    poser(regle.chemin, ligne);
+    poser(regle.chemin, regle.formule ? formuleCellule(ordre[0], ligne[ordre[0]]) : ligne);
     chemins.push(regle.chemin);
   }
   // Le contrôle du commentaire (commentaireRefuse), une fois posés le compte, le dépôt et le numéro du ticket qui partent :
@@ -1787,6 +2133,7 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
   // La limite que MEGGA dit quand elle est atteinte, et les clés qui font échouer la lecture (W9) : pour ce seul geste.
   const coupe = micros ? coupeDe(nomGeste, retenue.application, c.outil) : undefined;
   const clesRefusees = clesRefuseesDe(nomGeste, retenue.application, c.outil);
+  const declarationLue = ficheEtape?.relue ? ficheLue(retenue.application, nomGeste) : undefined;
   // Le lien que la réponse doit porter (W9) : le gabarit rempli des valeurs qui partent, contrôlées plus haut.
   const lien = lienExigeDe(nomGeste, retenue.application, c.outil);
   const morceaux = lien ? lienAttendu(lien, args) : null;
@@ -1794,6 +2141,7 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
   // La trace, comme celle de la boucle de l'agent : le service et le genre du sas, jamais un argument.
   return {
     nom, def, args, trace: `${retenue.serveur}:${def.genre}`, envoyes, chemins, ...(liensDonnes.length ? { liensDonnes } : {}),
+    mesure: { geste: nomGeste, application: retenue.application, version: versionMesure(c.version) },
     ...(filtres.length ? { filtres } : {}),
     ...(micros ? { micros } : {}),
     ...(depassement ? { depassement } : {}),
@@ -1802,6 +2150,9 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
     ...(lien && morceaux ? { lienExige: { cle: lien.cle, morceaux } } : {}),
     // La coupe de la réponse (W10) : celle de la table, pour cette application et cet outil (contrôlée au chargement).
     ...(c.coupe ? { coupeReponse: c.coupe } : {}),
+    // Seulement une recherche qu'un calcul « fiche_lue » de ce graphe relit : ailleurs (fiche-avant-rendez-vous,
+    // relancer-prospect), la réponse se lit comme avant W16.
+    ...(declarationLue && c.coupe !== undefined && declarationLue.coupe === c.coupe ? { ficheLue: declarationLue } : {}),
     ...(c.identite ? { identites: Object.entries(c.identite).map(([ch, n]) => ({ chemin: ch, nom: n, serveur: retenue.serveur })) } : {}),
     poser,
   };
@@ -1855,9 +2206,12 @@ const brutSur = (brut: string | undefined): boolean => brut !== undefined && !RA
  * telle que le sas la rend.
  */
 function reecrireReponse(m: Magasin, appel: Appel, avant: number): ((contenu: string, brut: string | undefined) => string) | undefined {
-  const { filtres, micros, depassement, coupe, clesRefusees, lienExige } = appel;
-  if (!filtres && !micros && !clesRefusees && !lienExige) return undefined;
+  const { filtres, micros, depassement, coupe, clesRefusees, lienExige, ficheLue: fiche } = appel;
+  if (!filtres && !micros && !clesRefusees && !lienExige && !fiche) return undefined;
   return (c, brut) => {
+    // Une recherche d'une fiche lue (W16) : un texte reçu qui porte un signe que la NFKC ramène à « " » ou « \ » changerait,
+    // une fois nettoyé, la forme de la réponse relue ; la lecture échoue, aucun modèle ne la lit.
+    if (fiche && (!brutSur(brut) || !fichesBrutesAscii(brut!, fiche))) throw new Echec("réponse illisible", "reponse_refusee");
     if (clesRefusees || lienExige) refuserCles(c, clesRefusees ?? [], brut, lienExige);
     const filtree = filtres ? filtrerReponse(m, c, filtres, brut) : c;
     return micros ? convertirReponse(m, filtree, micros, brut, avant, depassement, coupe) : filtree;
@@ -2229,7 +2583,7 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
     const pourquoi = arret(m);
     if (pourquoi || arretee(m, { id })) {
       m.compter(`workflows_abandonnes_${pourquoi ?? "arret"}`);
-      await oublier(m, clore(m, id, "abandonnee", pourquoi ? "finie" : "arretee"));
+      await oublier(m, clore(m, id, "abandonnee", pourquoi ? "finie" : "arretee", true, undefined, pourquoi ?? "arret"));
       return "abandonnee";
     }
     const g = workflowDe(l.workflow);
@@ -2241,7 +2595,7 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
     // La demande qui l'a lancé, arrêtée pendant la pause : abandonné, rien de plus ne part.
     if (stoppe(m, id, etat)) {
       m.compter("workflows_abandonnes_arret");
-      await oublier(m, clore(m, id, "abandonnee", "arretee"));
+      await oublier(m, clore(m, id, "abandonnee", "arretee", true, undefined, "arret"));
       return "abandonnee";
     }
     const a = etat.attente;
@@ -2268,6 +2622,12 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
       // Arrêté ou clos pendant le calcul (un vrai condensé, au premier appel après un déploiement) : sa clôture reste la sienne.
       if (!m.compte("SELECT COUNT(*) AS n FROM workflows WHERE id = ? AND etat = 'prete'", id)) return "ignoree";
       throw new Echec("gestes changés depuis le lancement", "gestes_changes");
+    }
+    // L'agent qui l'a lancé a changé de spécialité pendant la pause (plan 29, lot S9, droitsActuels) : le workflow n'est plus
+    // offert à la nouvelle, rien ne repart sous les règles de l'ancienne. Au même point que les gestes changés.
+    if (await specialiteChangee(m, id, etat.droits)) {
+      if (!m.compte("SELECT COUNT(*) AS n FROM workflows WHERE id = ? AND etat = 'prete'", id)) return "ignoree";
+      throw new Echec("spécialité de l'agent changée depuis le lancement", "specialite_changee");
     }
     // Marqué en cours avant tout appel : une reprise en panne n'est jamais rejouée.
     if (!m.sql("UPDATE workflows SET etat = 'en_cours', maj_le = ? WHERE id = ? AND etat = 'prete' RETURNING id", Date.now(), id).length) return "ignoree";
@@ -2327,7 +2687,7 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
       m.compter(`workflows_echecs_${x.motif}`);
       journalEchec(x);
     } else m.compter("workflows_pannes");
-    await oublier(m, clore(m, id, "echec"));
+    await oublier(m, clore(m, id, "echec", "finie", true, undefined, x instanceof Echec ? x.motif : undefined));
     return "echec";
   }
 }
@@ -2357,13 +2717,96 @@ export async function gestesChanges(m: Magasin, tache: string): Promise<boolean>
  * mails envoyés seuls et encore dans leur fenêtre partent (`envois` faux), comme à la reprise, qui attend leur départ avant
  * d'échouer : un mail du clone ne dépend d'aucun geste.
  */
-export async function echouerGestesChanges(m: Magasin, tache: string): Promise<void> {
+export async function echouerGestesChanges(m: Magasin, tache: string, motif: "gestes_changes" | "specialite_changee" | "droits" = "gestes_changes"): Promise<void> {
   if (!m.compte("SELECT COUNT(*) AS n FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", tache)) return;
-  const x = new Echec("gestes changés depuis le lancement", "gestes_changes");
+  const message = { gestes_changes: "gestes changés depuis le lancement", specialite_changee: "spécialité de l'agent changée depuis le lancement", droits: "hors des droits de l'agent" }[motif];
+  const x = new Echec(message, motif);
   m.compter("workflows_echecs");
   m.compter(`workflows_echecs_${x.motif}`);
   journalEchec(x);
-  await oublier(m, clore(m, tache, "echec", "finie", false));
+  await oublier(m, clore(m, tache, "echec", "finie", false, undefined, motif));
+}
+
+/**
+ * Le geste d'une proposition d'un workflow (plan 29, lot S9) : celui du graphe dont la correspondance mène à cet outil tiers,
+ * pour mesurer l'appel qui part après le « oui » (instance.trancherUn). undefined : une tâche qui n'est pas un workflow, un
+ * outil du clone, ou aucun geste du graphe qui y mène.
+ */
+export function gesteDeLaProposition(m: Magasin, tache: string, outil: string): MesureGeste | undefined {
+  if (!estTiers(outil)) return undefined;
+  const w = m.sql<{ workflow: string }>("SELECT workflow FROM workflows WHERE id = ?", tache)[0];
+  const g = w ? workflowDe(w.workflow) : null;
+  if (!g) return undefined;
+  const serveur = outil.slice(2, outil.indexOf("__"));
+  for (const s of toutesLesEtapes(g)) {
+    const x = s.type === "tool" ? gesteDe(s.toolId) : undefined;
+    if (!x) continue;
+    for (const [a, c] of Object.entries(x.geste.applications)) {
+      let nom: string | undefined;
+      try {
+        nom = nomTiers(serveur, c.outil);
+      } catch {
+        nom = undefined;
+      }
+      if (nom === outil && servicePermis(serveur, [a])) return { geste: x.nom, application: a, version: versionMesure(c.version) };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Le « oui » d'une proposition de ce workflow (instance.trancherUn), comme gestesChanges (plan 29, lot S9) : les droits du
+ * lancement recoupés avec ceux que l'agent a encore, comme droitsActuels, pour l'outil de la proposition. « droits » : l'agent
+ * supprimé, passé en spécialité libre ou son spécialiste sorti du catalogue (droitsDeLAgent vide), ou l'outil, ou l'application
+ * de l'outil tiers, plus dans les droits gardés et actuels, ou une écriture pour un agent qui ne fait que lire (le genre du
+ * sas, comme pont) ; « specialite_changee » : une autre spécialité du catalogue, à qui
+ * ce workflow n'est plus offert. null pour une tâche qui n'est pas un workflow ouvert, pour un workflow lancé sans droits gardés
+ * (par le titulaire ou par le clone), et quand tout est en règle. Un état illisible lève son erreur.
+ */
+export async function droitsAuOui(
+  m: Magasin,
+  tache: string,
+  outil: string,
+  entree: Record<string, unknown>,
+  genrePropose: string,
+): Promise<"droits" | "specialite_changee" | null> {
+  const l = m.sql<{ etat_c: string }>("SELECT etat_c FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", tache)[0];
+  if (!l?.etat_c) return null;
+  const gardes = (JSON.parse(await m.d(l.etat_c, ctx(tache))) as Etat).droits;
+  if (!gardes) return null;
+  const actuels = await droitsDeLAgent(m, agentDe(m, tache));
+  if (!actuels) return "droits";
+  if (await specialiteChangee(m, tache, gardes)) return "specialite_changee";
+  // Un agent qui ne fait que lire (au lancement ou maintenant) : seulement une lecture. Le genre du sas (pour un outil tiers,
+  // celui de sa liste gardée, quel que soit l'état de son serveur : à rebrancher ou en pause, la proposition suit le sort
+  // de celle d'un autre agent) et le genre écrit dans la proposition, les deux. Un outil inconnu : refusé.
+  if (gardes.lecture || actuels.lecture) {
+    const sas = estTiers(outil) ? gardeDe(m, outil)?.genre : (() => {
+      const def = OUTILS_CLONE.find((o) => o.nom === outil);
+      return def ? genreDe(def, entree) : undefined;
+    })();
+    if (sas !== "lire" || genrePropose !== "lire") return "droits";
+  }
+  if (estTiers(outil)) {
+    const applications = gardes.applications.filter((a) => actuels.applications.includes(a));
+    return servicePermis(outil.slice(2, outil.indexOf("__")), applications) ? null : "droits";
+  }
+  return gardes.outils.includes(outil) && actuels.outils.includes(outil) ? null : "droits";
+}
+
+/**
+ * Le workflow n'est plus offert à la spécialité actuelle de l'agent qui l'a lancé (WORKFLOWS.offerts, comme lanceur) : vrai
+ * seulement pour un workflow lancé par un agent du catalogue (ses droits gardés) dont la spécialité du catalogue a changé pour
+ * une autre. L'agent supprimé, ou devenu hors catalogue : faux ici, droitsActuels l'arrête déjà (motif droits).
+ */
+async function specialiteChangee(m: Magasin, id: string, droits: Droits | undefined): Promise<boolean> {
+  if (!droits) return false;
+  const agent = agentDe(m, id);
+  if (agent === 1) return false;
+  const specialite = await specialiteDuCatalogue(m, agent);
+  if (specialite === null) return false;
+  const workflow = m.sql<{ workflow: string }>("SELECT workflow FROM workflows WHERE id = ?", id)[0]?.workflow;
+  return workflow !== undefined && !WORKFLOWS.offerts(specialite).some((g) => g.id === workflow);
 }
 
 /**
@@ -2379,7 +2822,7 @@ export function arreter(m: Magasin, id: string, compteur = "taches_arretees"): "
   if (l.etat === "en_cours") return "arretee";
   // Ses mails dans leur fenêtre : annulés et comptés par l'arrêt qui suit toujours celui-ci (instance.arreterTache,
   // arret.annulerEnvois).
-  clore(m, id, "abandonnee", "arretee", false);
+  clore(m, id, "abandonnee", "arretee", false, undefined, "arret");
   return "abandonnee";
 }
 
@@ -2407,9 +2850,23 @@ export function abandonnerDues(m: Magasin, raison: string, maintenant = Date.now
     const id = (JSON.parse(e.donnees) as { id?: unknown }).id;
     if (typeof id === "string" && m.compte("SELECT COUNT(*) AS n FROM workflows WHERE id = ? AND etat = 'prete'", id)) {
       m.compter(`workflows_abandonnes_${raison}`);
-      oublierApres(m, clore(m, id, "abandonnee"));
+      oublierApres(m, clore(m, id, "abandonnee", "finie", true, undefined, raison));
     }
   }
+}
+
+/**
+ * Après un retour à un instant donné (plan 29, lot S9, instance.apresRestauration) : chaque workflow ouvert (en cours, en pause,
+ * prêt) est abandonné, motif `restauration`, par la clôture commune (ses propositions échues, ses mails dans leur fenêtre
+ * annulés). Rend leur nombre.
+ */
+export async function abandonnerPourRestauration(m: Magasin): Promise<number> {
+  const ids = m.sql<{ id: string }>("SELECT id FROM workflows WHERE etat IN ('en_cours', 'en_pause', 'prete')");
+  for (const { id } of ids) {
+    m.compter("workflows_abandonnes_restauration");
+    await oublier(m, clore(m, id, "abandonnee", "finie", true, undefined, "restauration"));
+  }
+  return ids.length;
 }
 
 /**
@@ -2418,7 +2875,7 @@ export function abandonnerDues(m: Magasin, raison: string, maintenant = Date.now
  */
 export function purger(m: Magasin, maintenant = Date.now()): void {
   balayerPerdus(m, maintenant);
-  for (const { id } of m.sql<{ id: string }>("SELECT id FROM workflows WHERE etat IN ('en_pause', 'prete') AND maj_le < ?", maintenant - PAUSE_MAX_MS)) oublierApres(m, clore(m, id, "abandonnee"));
+  for (const { id } of m.sql<{ id: string }>("SELECT id FROM workflows WHERE etat IN ('en_pause', 'prete') AND maj_le < ?", maintenant - PAUSE_MAX_MS)) oublierApres(m, clore(m, id, "abandonnee", "finie", true, undefined, "pause_max"));
   m.sql("DELETE FROM workflows WHERE etat IN ('finie', 'echec', 'abandonnee') AND maj_le < ?", maintenant - 30 * 86_400_000);
 }
 

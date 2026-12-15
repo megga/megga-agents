@@ -13,7 +13,7 @@
 // Les formes livrées sont celles que W6 à W12 écrivaient en code (choix de Julien des 11 et 12.12.2026), à la valeur près :
 // test/identifiants-s2b.test.ts le fige sur un jeu fixe de sondes.
 
-import { DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ROLE_PANDADOC } from "./ecritures";
+import { DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, NOM_EXPEDITEUR_MAILERLITE, ROLE_PANDADOC } from "./ecritures";
 import { batirForme } from "./formes";
 import { APPLICATIONS, ApplicationsInvalides, lieu, type DeclarationIdentifiant, type FichierApplication } from "./tables-applications";
 
@@ -47,8 +47,9 @@ export const PROPRIETE_SEARCH_CONSOLE = new RegExp(`^(?=.{1,300}$)(?:https?://${
 export const TABLE_AIRTABLE = /^(?:tbl[A-Za-z0-9]{14}|(?![^]*[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800])(?=.{1,100}$)[\p{L}\p{N}](?:[\p{L}\p{M}\p{N} _'’()-]*[\p{L}\p{M}\p{N})])?)$/u;
 
 /**
- * Les formes du code qu'un fichier peut nommer (« nommee ») : celles qu'aucun genre ne dit. Les trois de PandaDoc sont celles
- * des écritures contrôlées (commun/ecritures.ts), qui les relisent dans le sas : une seule définition.
+ * Les formes du code qu'un fichier peut nommer (« nommee ») : celles qu'aucun genre ne dit. Les trois de PandaDoc et le nom
+ * d'expéditeur de MailerLite (lot N2) sont celles des écritures contrôlées (commun/ecritures.ts), qui les relisent dans le sas :
+ * une seule définition. L'adresse d'expéditeur de MailerLite reprend celle d'un destinataire PandaDoc, la forme du sas.
  */
 export const FORMES_NOMMEES = Object.freeze({
   propriete_search_console: PROPRIETE_SEARCH_CONSOLE,
@@ -56,6 +57,7 @@ export const FORMES_NOMMEES = Object.freeze({
   document_pandadoc: DOCUMENT_PANDADOC,
   destinataire_pandadoc: DESTINATAIRE_PANDADOC,
   role_pandadoc: ROLE_PANDADOC,
+  nom_expediteur_mailerlite: NOM_EXPEDITEUR_MAILERLITE,
 });
 /** Une forme résolue : son genre, le nom de la forme du code pour « nommee », et l'expression qui juge la valeur reçue. */
 export type FormeIdentifiant = Readonly<{ genre: DeclarationIdentifiant["genre"]; nom?: keyof typeof FORMES_NOMMEES; re: RegExp }>;

@@ -144,7 +144,10 @@ export function variablesDeConfiguration(config) {
 export const ADRESSES_DE_BASE = ["DATABASE_URL", "DATABASE_URL_NEON"];
 export const SECRETS_CLIENT = ["GESTIONNAIRES", "GESTION_CLE", "SITE_CLE", "VOCAL_CLE"];
 // COMPOSIO_API_KEY : le projet Composio de MEGGA, où chaque client connecte ses comptes (noyau/composio.py).
-const SECRETS_MEGGA = ["META_TOKEN", "META_APP_SECRET", "ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY", "ELEVENLABS_API_KEY", "COMPOSIO_API_KEY"];
+// CLOUDFLARE_BROWSER_TOKEN et CLOUDFLARE_ACCOUNT_ID : le rendu dans un navigateur d'une annonce lue d'après son lien
+// (packs/immobilier/lien.py) ; absents, ce lecteur l'est aussi.
+const SECRETS_MEGGA = ["META_TOKEN", "META_APP_SECRET", "ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY", "ELEVENLABS_API_KEY", "COMPOSIO_API_KEY",
+  "CLOUDFLARE_BROWSER_TOKEN", "CLOUDFLARE_ACCOUNT_ID"];
 // L'atelier a besoin des modèles (mode d'essai), de Composio (les liens de connexion), d'ElevenLabs (les extraits des
 // voix que l'accueil fait écouter, lot E3) et de Telnyx (le solde du bloc « Soldes » de la console, atelier/soldes.py) : il
 // n'envoie rien sur WhatsApp. TELNYX_API_KEY n'est que d'ici : elle ne va jamais dans SECRETS_MEGGA, donc jamais au conteneur d'un client.
@@ -534,7 +537,7 @@ export class Conteneur extends DurableObject {
       const transmise = new Request(url, requete);
       transmise.headers.delete("host");
       const reponse = await this.ctx.container.getTcpPort(this.constructor.port).fetch(transmise);
-      await this.apres(url.pathname);
+      await this.apres(url.pathname, reponse.status);
       return reponse;
     } catch (e) {
       await this.noterAlerte("transmission", e);
@@ -1452,8 +1455,10 @@ class AgentClient extends Conteneur {
     if (restants) throw new Error(`${restants} webhook(s) gardé(s) pas encore rejoué(s)`);
   }
 
-  async apres(chemin) {
-    if (chemin === "/whatsapp") await this.verifierBientot();
+  // Un message, ou le rappel d'une note changé dans la gestion (/site/notes), reçus par le conteneur (sous 400) : les
+  // rappels se vérifient sous peu.
+  async apres(chemin, statut) {
+    if ((chemin === "/whatsapp" || chemin === "/site/notes") && statut < 400) await this.verifierBientot();
   }
 
   /** La veille : une alarme est toujours posée, au plus tard dans 4 minutes (VEILLE_MS). */

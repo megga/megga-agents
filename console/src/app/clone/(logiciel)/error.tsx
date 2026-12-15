@@ -2,7 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
-import { Panne } from "@/components/clone/etats";
+import { AvisHorsLigne, Panne } from "@/components/clone/etats";
 import { EtatReglages, useOuReglages } from "@/components/clone/reglages";
 import { TC } from "@/lib/textes-clone";
 
@@ -18,5 +18,13 @@ export default function ErreurLogiciel({ error, retry }: { error: unknown; retry
         <Panne reessayer={retry} />
       </EtatReglages>
     );
-  return <Panne texte={chemin === "/clone" ? TC.conversationIndisponible : TC.souci} reessayer={retry} />;
+  // La conversation tombée : la coquille ne pose pas « Hors ligne » sur elle, la panne le garde à sa place.
+  if (chemin === "/clone")
+    return (
+      <>
+        <AvisHorsLigne />
+        <Panne texte={TC.conversationIndisponible} reessayer={retry} />
+      </>
+    );
+  return <Panne texte={TC.souci} reessayer={retry} />;
 }
