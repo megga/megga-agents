@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lignesDeFait, lignesDeRoutine, lignesDuMessage, lignesDuRail, type LigneMenu, placer, sansTraitsVides } from "@/lib/clone-menu";
+import { lignesDeFait, lignesDeRoutine, lignesDuMessage, textesMenuJournal, lignesDuRail, type LigneMenu, placer, sansTraitsVides } from "@/lib/clone-menu";
 import { TC } from "@/lib/textes-clone";
 
 const lib = (l: LigneMenu[]) => l.map((x) => ("sep" in x ? "—" : x.lib));
@@ -73,10 +73,10 @@ describe("le menu d'une ligne du Journal (toile, Journal : menuFait, menuRoutine
 
   it("offre Arrêter pour la tâche qui tourne, Annuler en rouge pour un mail dans sa fenêtre, sans trait en tête", () => {
     const fait: string[] = [];
-    const arreter = lignesDeFait({ arreter: () => fait.push("arreter") }, TC.menuJournal);
+    const arreter = lignesDeFait({ arreter: () => fait.push("arreter") }, textesMenuJournal(TC));
     expect(lib(arreter)).toEqual(["Arrêter"]);
     expect(ico(arreter)).toEqual(["pause"]);
-    const annuler = lignesDeFait({ annuler: () => fait.push("annuler") }, TC.menuJournal);
+    const annuler = lignesDeFait({ annuler: () => fait.push("annuler") }, textesMenuJournal(TC));
     expect(lib(annuler)).toEqual(["Annuler"]);
     expect(ico(annuler)).toEqual(["refuser rouge"]);
     for (const x of [...arreter, ...annuler]) if (!("sep" in x)) x.faire();
@@ -84,7 +84,7 @@ describe("le menu d'une ligne du Journal (toile, Journal : menuFait, menuRoutine
   });
 
   it("n'offre rien à une ligne sans geste : le menu du système reste", () => {
-    expect(lignesDeFait({}, TC.menuJournal)).toEqual([]);
+    expect(lignesDeFait({}, textesMenuJournal(TC))).toEqual([]);
   });
 
   const faire = (fait: string[]) => ({
@@ -96,7 +96,7 @@ describe("le menu d'une ligne du Journal (toile, Journal : menuFait, menuRoutine
 
   it("offre, pour une routine qui tourne, Modifier, Mettre en pause, Lancer maintenant, un trait, Supprimer en rouge", () => {
     const fait: string[] = [];
-    const l = lignesDeRoutine({ active: true, parti: false, fini: false, lancee: false }, faire(fait), TC.menuJournal);
+    const l = lignesDeRoutine({ active: true, parti: false, fini: false, lancee: false }, faire(fait), textesMenuJournal(TC));
     expect(lib(l)).toEqual(["Modifier", "Mettre en pause", "Lancer maintenant", "—", "Supprimer"]);
     expect(ico(l)).toEqual(["crayon", "pause", "reprendre", "", "supprimer rouge"]);
     for (const x of l) if (!("sep" in x)) x.faire();
@@ -104,17 +104,19 @@ describe("le menu d'une ligne du Journal (toile, Journal : menuFait, menuRoutine
   });
 
   it("offre Reprendre pour une routine en pause, sans Lancer maintenant", () => {
-    const l = lignesDeRoutine({ active: false, parti: false, fini: false, lancee: false }, faire([]), TC.menuJournal);
+    const l = lignesDeRoutine({ active: false, parti: false, fini: false, lancee: false }, faire([]), textesMenuJournal(TC));
     expect(lib(l)).toEqual(["Modifier", "Reprendre", "—", "Supprimer"]);
     expect(ico(l)[1]).toBe("reprendre");
   });
 
   it("n'offre ni pause ni lancement pour une routine dont l'agent est parti ou qui a fini", () => {
-    expect(lib(lignesDeRoutine({ active: false, parti: true, fini: false, lancee: false }, faire([]), TC.menuJournal))).toEqual(["Modifier", "—", "Supprimer"]);
-    expect(lib(lignesDeRoutine({ active: false, parti: false, fini: true, lancee: false }, faire([]), TC.menuJournal))).toEqual(["Modifier", "—", "Supprimer"]);
+    expect(lib(lignesDeRoutine({ active: false, parti: true, fini: false, lancee: false }, faire([]), textesMenuJournal(TC)))).toEqual(["Modifier", "—", "Supprimer"]);
+    expect(lib(lignesDeRoutine({ active: false, parti: false, fini: true, lancee: false }, faire([]), textesMenuJournal(TC)))).toEqual(["Modifier", "—", "Supprimer"]);
+    // Finie, elle n'offre plus Reprendre, même si l'état la disait encore active.
+    expect(lib(lignesDeRoutine({ active: true, parti: false, fini: true, lancee: false }, faire([]), textesMenuJournal(TC)))).toEqual(["Modifier", "Lancer maintenant", "—", "Supprimer"]);
   });
 
   it("n'offre plus Lancer maintenant à une routine déjà lancée (son bouton dit « Lancée »)", () => {
-    expect(lib(lignesDeRoutine({ active: true, parti: false, fini: false, lancee: true }, faire([]), TC.menuJournal))).toEqual(["Modifier", "Mettre en pause", "—", "Supprimer"]);
+    expect(lib(lignesDeRoutine({ active: true, parti: false, fini: false, lancee: true }, faire([]), textesMenuJournal(TC)))).toEqual(["Modifier", "Mettre en pause", "—", "Supprimer"]);
   });
 });

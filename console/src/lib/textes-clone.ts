@@ -376,16 +376,6 @@ export const TC = {
     ouvrirFiche: "Ouvrir la fiche",
     renommer: "Renommer",
   },
-  // Le menu d'une ligne du Journal (toile, Journal : menuFait, menuRoutine).
-  menuJournal: {
-    arreter: "Arrêter",
-    annuler: "Annuler",
-    modifier: "Modifier",
-    mettreEnPause: "Mettre en pause",
-    reprendre: "Reprendre",
-    lancer: "Lancer maintenant",
-    supprimer: "Supprimer",
-  },
   ouvrirGmail: "Ouvrir dans Gmail",
   questions: "Questions",
   aucuneQuestion: "Aucune question.",

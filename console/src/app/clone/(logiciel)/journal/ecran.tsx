@@ -8,7 +8,7 @@ import { type MenuLigne, type Ouverture, SANS_MENU_SYSTEME_TEL, useMenuContexte 
 import { type AgentVu, PREMIER } from "@/lib/clone-agents";
 import { eclater } from "@/lib/clone-cible";
 import { dateDe, parJour } from "@/lib/clone-fil";
-import { type LigneMenu, lignesDeFait } from "@/lib/clone-menu";
+import { type LigneMenu, lignesDeFait, textesMenuJournal } from "@/lib/clone-menu";
 import { heureLocaleEnMots, tacheDe } from "@/lib/clone-routines";
 import { type TacheEnCours, tacheEnCoursDe } from "@/lib/clone-taches";
 import { causeEnMots, estMail, etatLigne, lienSur, type LigneJournal, phrase, serviceDe, textePartie, texteParti } from "@/lib/clone-validation";
@@ -232,7 +232,7 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
             const d = dateDe(l.le);
             const etat = l.sortie && l.sortie.etat !== "parti" ? l.sortie.etat : l.resultat;
             // Un mail encore dans sa fenêtre : Annuler ; les autres lignes gardent le menu du système.
-            const lm = l.sortie?.etat === "en_attente" ? menuDe(phrase(l.apercu), () => lignesDeFait({ annuler: () => demanderAnnulation(l.id) }, TC.menuJournal)) : undefined;
+            const lm = l.sortie?.etat === "en_attente" ? menuDe(phrase(l.apercu), () => lignesDeFait({ annuler: () => demanderAnnulation(l.id) }, textesMenuJournal(TC))) : undefined;
             return (
               <div key={l.id} className="rounded-[14px] text-c-texte has-[details[open]]:bg-c-carte" data-testid={`journal-${l.id}`} data-tache={tacheDe(l.tache) ?? undefined}>
                 <details>
@@ -330,7 +330,8 @@ function LigneEnCours({
   /** Le menu du clic droit et de l'appui long : Arrêter, comme son bouton. */
   menuDe: (titre: string, lignes: () => LigneMenu[]) => MenuLigne;
 }) {
-  const menu = menuDe(tache.quoi, () => lignesDeFait({ arreter }, TC.menuJournal));
+  // Pendant que l'arrêt est en route, le menu n'offre rien (le bouton est éteint) : celui du système reste.
+  const menu = menuDe(tache.quoi, () => (occupe ? [] : lignesDeFait({ arreter }, textesMenuJournal(TC))));
   const tuile = (
     <span aria-hidden="true" className="grid size-9 flex-none place-items-center overflow-hidden rounded-[9px] bg-white">
       {tache.agent === PREMIER ? <VisageClone className="size-[22px]" /> : agent && <VisageAgent agent={agent} className="size-[22px]" />}

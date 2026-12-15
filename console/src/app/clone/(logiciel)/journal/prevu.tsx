@@ -10,7 +10,7 @@ import { type MenuLigne, type Ouverture, SANS_MENU_SYSTEME_TEL, useMenuContexte 
 import { BOUTON } from "@/components/clone/styles";
 import { type AgentVu, PREMIER } from "@/lib/clone-agents";
 import { eclater } from "@/lib/clone-cible";
-import { type LigneMenu, lignesDeRoutine } from "@/lib/clone-menu";
+import { type LigneMenu, lignesDeRoutine, textesMenuJournal } from "@/lib/clone-menu";
 import { instantEnMots, quandEnMots, type Routine, ROUTINES_MAX, routinesVues, routineVue, versFait } from "@/lib/clone-routines";
 import { TC } from "@/lib/textes-clone";
 import { BTN, BTN2 } from "../a-valider/styles";
@@ -433,13 +433,9 @@ function LigneRoutine({
   const prochaine = r.active && !parti && r.prochaine !== null && pret ? instantEnMots(r.prochaine, fuseau, maintenant) : "";
   const derniere = lancee ? TC.prevu.maintenant : r.derniere !== null && pret ? instantEnMots(r.derniere, fuseau, maintenant) : "";
   const id = `routine-${r.id}`;
-  // Les gestes de ses boutons, aux mêmes conditions : rien pendant qu'une demande sur elle est en route.
-  const seLibre = (f: () => void) => () => {
-    if (!occupee) f();
-  };
-  const menu = menuDe(r.titre, () =>
-    lignesDeRoutine({ active: r.active, parti, fini, lancee }, { modifier: seLibre(modifier), pause: seLibre(pause), lancer: seLibre(lancer), supprimer: seLibre(supprimer) }, TC.menuJournal),
-  );
+  // Les gestes de ses boutons, aux mêmes conditions ; pendant qu'une demande sur elle est en route (ses boutons éteints), le
+  // menu n'offre rien et celui du système reste.
+  const menu = menuDe(r.titre, () => (occupee ? [] : lignesDeRoutine({ active: r.active, parti, fini, lancee }, { modifier, pause, lancer, supprimer }, textesMenuJournal(TC))));
   return (
     <div className={`rounded-[14px] text-c-texte ${ouverte ? "bg-c-carte" : ""}`} data-testid={id}>
       <button

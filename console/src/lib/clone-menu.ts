@@ -106,3 +106,14 @@ export function lignesDeRoutine(
   l.push({ sep: true }, { lib: textes.supprimer, ico: "supprimer", rouge: true, faire: faire.supprimer });
   return sansTraitsVides(l);
 }
+
+/** Les mots du menu d'une ligne du Journal : ceux de ses boutons, pour qu'ils ne divergent jamais. */
+export const textesMenuJournal = (tc: { arreter: string; annuler: string; modifier: string; supprimer: string; prevu: { mettreEnPause: string; reprendre: string; lancer: string } }) => ({
+  arreter: tc.arreter,
+  annuler: tc.annuler,
+  modifier: tc.modifier,
+  supprimer: tc.supprimer,
+  mettreEnPause: tc.prevu.mettreEnPause,
+  reprendre: tc.prevu.reprendre,
+  lancer: tc.prevu.lancer,
+});
