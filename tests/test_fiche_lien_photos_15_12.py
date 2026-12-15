@@ -132,3 +132,60 @@ def test_les_images_d_essai_de_la_suite_restent_distinctes(tmp_path):
     site = Site()
     bilan = run(lecteur(site).photos(PHOTOS, tmp_path))
     assert len(bilan.gardees) == 13 and bilan.doublons == 0  # des aplats de couleurs différentes : pas des doubles
+
+
+# Un carrousel d'<img> paresseuses (un portail rendu côté serveur : 22 photos, une seule dans les données structurées)
+
+CDN_P = "https://cdn-photos.example.net/f_auto"
+
+
+def url_taille(taille: str, ident: str, bien: str = "4821") -> str:
+    return f"{CDN_P}/t_web_dp_{taille}/listings/v2/h9/{bien}/image/{ident}.jpg"
+
+
+def page_carrousel(n: int = 22) -> str:
+    ids = [f"{i:032x}" for i in range(1, n + 1)]
+    tranches = "".join(
+        f'<li class="HgSlider_splideSlideCenter_1 splide__slide"><div class="ImageGallery_galleryWrapper_d50" data-v-1><!---->'
+        f'<img loading="{"eager" if k == 0 else "lazy"}" src="{url_taille("small", i)}" srcset="{url_taille("small", i)} 800w, '
+        f'{url_taille("large", i)} 1500w, {url_taille("fullscreen", i)} 2000w" alt=""></div></li>' for k, i in enumerate(ids))
+    voisins = "".join(
+        f'<li class="splide__slide"><div class="SimilarCard_card_1"><img src="{url_taille("small", f"{900 + k:032x}", "777")}"></div></li>'
+        for k in range(6))
+    return (f'<!doctype html><html><head><title>Appartement exceptionnel | Portail</title>'
+            f'<meta property="og:image" content="{url_taille("small", ids[0])}"></head><body><main><h1>Appartement exceptionnel</h1>'
+            f'<div class="HgSlider_splide_1 splide"><div class="splide__track"><ul class="splide__list">{tranches}</ul></div></div>'
+            f'<h2>Description</h2><p>{"Un appartement de 325 m² au cœur de Genève, lumineux et rénové avec soin. " * 4}</p>'
+            f'<section><h2>Biens similaires</h2><div class="splide"><ul class="splide__list">{voisins}</ul></div></section>'
+            f'</main></body></html>')
+
+
+def site_carrousel(n: int = 22) -> Site:
+    return Site(page_carrousel(n), {url_taille(t, f"{i:032x}", b): jpeg(i + 40 * (b == "777"))
+                                    for i in range(1, n + 1) for t in ("small", "large", "fullscreen") for b in ("4821",)})
+
+
+def test_les_img_paresseuses_d_un_carrousel_se_lisent_en_grande_taille():
+    p = liens.lire_html(page_carrousel(), LIEN)
+    u = liens.dedoublonner(p.images)
+    assert p.sures == 22 and len(u) == 22
+    assert all("t_web_dp_fullscreen" in x for x in u)  # la plus grande du srcset
+    assert not any("/777/" in x for x in p.images)  # pas les biens voisins
+
+
+def test_la_meme_photo_en_trois_tailles_n_a_qu_une_cle():
+    assert len({liens.cle_image(url_taille(t, "ab" * 16)) for t in ("small", "large", "fullscreen")}) == 1
+    assert liens.cle_image(url_taille("small", "ab" * 16)) != liens.cle_image(url_taille("small", "cd" * 16))
+
+
+def test_la_lecture_directe_d_un_carrousel_suffit_sans_le_rendu(tmp_path, monkeypatch):
+    appels = []
+    o, s, composees = monter(tmp_path, monkeypatch, site_carrousel(), Portails(""), rendu_de(page_html(), appels))
+    r = run(o["lire_lien"](LIEN, Tour(GREG, "t1")))
+    assert appels == [] and "22 photo(s)" in r and "Il manque des photos" not in r
+
+
+def test_un_compteur_qui_compte_un_plan_ne_fait_pas_manquer_une_photo():
+    assert not liens.photos_manquantes(23, 22) and liens.photos_manquantes(23, 21)  # à partir de 10 annoncées, une de moins passe
+    assert liens.photos_manquantes(8, 7) and not liens.photos_manquantes(8, 8)  # sous 10, exact
+    assert liens.photos_manquantes(24, 3) and not liens.photos_manquantes(0, 0) and not liens.photos_manquantes(500, 79)
