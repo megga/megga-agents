@@ -10,6 +10,15 @@
       ],
       "plafond": 20,
       "exiges": ["invoices"]
+    },
+    "freeagent_factures_fournisseurs": {
+      "outil": "FREEAGENT_LIST_BILLS",
+      "chemins": [
+        "bills[].reference", "bills[].status", "bills[].long_status", "bills[].contact_name", "bills[].dated_on", "bills[].due_on", "bills[].currency",
+        "bills[].total_value", "bills[].due_value", "bills[].paid_value"
+      ],
+      "plafond": 20,
+      "exiges": ["bills"]
     }
   }
 }

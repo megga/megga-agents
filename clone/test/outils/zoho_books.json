@@ -36,6 +36,64 @@
         "important",
         "Invoices"
       ]
+    },
+    {
+      "slug": "ZOHO_BOOKS_LIST_BILLS",
+      "name": "List Bills",
+      "description": "Tool to retrieve a paginated list of bills. Use when listing bills with filters and pagination.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "paid",
+              "open",
+              "overdue",
+              "void",
+              "partially_paid"
+            ]
+          },
+          "per_page": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "sort_column": {
+            "type": "string",
+            "enum": [
+              "vendor_name",
+              "bill_number",
+              "date",
+              "due_date",
+              "total",
+              "balance",
+              "created_time"
+            ]
+          },
+          "sort_order": {
+            "type": "string",
+            "enum": [
+              "A",
+              "D"
+            ]
+          }
+        },
+        "required": [
+          "organization_id"
+        ]
+      },
+      "tags": [
+        "readOnlyHint",
+        "idempotentHint",
+        "openWorldHint",
+        "important",
+        "Bills"
+      ]
     }
   ]
 }

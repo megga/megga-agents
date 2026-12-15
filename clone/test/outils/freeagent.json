@@ -23,6 +23,56 @@
         "Invoices",
         "list"
       ]
+    },
+    {
+      "slug": "FREEAGENT_LIST_BILLS",
+      "name": "List Bills",
+      "description": "Tool to retrieve a list of bills from FreeAgent. Use when you need to view bills with optional filters by status, date range, contact, or project.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "view": {
+            "type": "string"
+          },
+          "per_page": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "from_date": {
+            "type": "string"
+          },
+          "to_date": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "important",
+        "readOnlyHint",
+        "openWorldHint",
+        "list"
+      ]
+    },
+    {
+      "slug": "FREEAGENT_LIST_ACCOUNTING_BALANCE_SHEET",
+      "name": "Get Balance Sheet",
+      "description": "Tool to retrieve the balance sheet for a FreeAgent account. Use when you need to get financial position data including assets, liabilities, and equity. Returns balance sheet data for the specified date or current date if not specified.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "as_at_date": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "important",
+        "readOnlyHint",
+        "openWorldHint",
+        "accounting"
+      ]
     }
   ]
 }

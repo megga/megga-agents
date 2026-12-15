@@ -397,7 +397,8 @@ describe("les coupes des lectures", () => {
 
 describe("la date « il y a 7 jours », posée par MEGGA", () => {
   it("le jour du titulaire, moins sept, en AAAA-MM-JJ ; à Zurich, à Los Angeles, en UTC, et au passage de l'année", () => {
-    expect(DATES_DE_MEGGA).toEqual(["hier", "il_y_a_7_jours"]);
+    // W17 : « fin_du_mois_dernier » s'y ajoute, pour le bilan de FreeAgent (test/workflows-w17-finance.test.ts).
+    expect(DATES_DE_MEGGA).toEqual(["hier", "il_y_a_7_jours", "fin_du_mois_dernier"]);
     const t = Date.parse("2026-12-15T10:00:00Z");
     expect(dateDeMegga("il_y_a_7_jours", "Europe/Zurich", t)).toBe("2026-12-08");
     expect(dateDeMegga("il_y_a_7_jours", "UTC", t)).toBe("2026-12-08");
