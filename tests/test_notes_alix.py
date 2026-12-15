@@ -606,7 +606,7 @@ def test_une_reponse_au_visiteur_attend_le_oui_apres_une_note_lue(monde):
         monde.conversations()
         monde.ecrit(GREG, VISITEUR)
         marquer_notes_lues(monde.s, GREG, Tour(GREG, "g1"))
-        retenue = await monde.o["repondre_visiteur"](Tour(GREG, "g1"), question=ident, message="Oui, samedi à 10 h.")
+        retenue = await monde.o["repondre_visiteur"](Tour(GREG, "g1"), question=ident, visiteur="Anna Keller", message="Oui, samedi à 10 h.")
         avant = list(monde.exp.pour(VISITEUR))
         slug = slug_de(retenue)
         assert slug.startswith("envoi-visiteur-")

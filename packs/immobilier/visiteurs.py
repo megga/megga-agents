@@ -28,7 +28,8 @@ from noyau.whatsapp import chiffres
 from .annonces import NOTES_LUES, Services, court, notes_lues, prenom_du_courtier, retenir_envoi, slug_envoi, tour_de
 from .blocage import bloquer_chez_meta
 from .gestion import GestionErreur
-from .reseau import JOUR, Reseau, afficher_reference, criteres_de, decrire_bien, norme, numero_international, plat, tete_du_compte
+from .reseau import (JOUR, Reseau, afficher_reference, criteres_de, decrire_bien, jour_court, norme, numero_international, plat,
+                     tete_du_compte)
 
 log = logging.getLogger("megga")
 
@@ -44,6 +45,7 @@ QUESTIONS_PAR_JOUR = 4
 ENVOIS_PAR_JOUR = 10  # envois à un contact, par gestionnaire
 VALIDITE_ENVOI = 15 * 60  # un envoi préparé se confirme dans ce délai, sinon il est à refaire
 DELAI_SUIVI = 6 * 3600
+RECENTS = 7 * JOUR  # une fiche ou une question récente : le visiteur que le courtier nomme, et ses questions ouvertes
 DEBUT, FIN = 9, 20  # le visiteur n'est jamais prévenu la nuit (heure du client)
 PROFILS = {"acheteur": "acheteur", "locataire": "locataire", "vendeur": "propriétaire qui vend", "bailleur": "propriétaire qui loue",
            "agent": "agent immobilier", "autre": "autre"}
@@ -65,8 +67,8 @@ Ce que tu ne fais jamais avec un visiteur :
 - En français, vouvoie ; jamais « je vous confirme que », « n'hésitez pas », « bien noté », « je reste à votre disposition »."""
 
 CONSIGNES_VISITEURS = """Les visiteurs et les contacts (outils de visiteurs) : d'autres personnes écrivent à l'agent (des clients possibles, des propriétaires, des agents). Il les accueille, t'envoie leur fiche, et te pose ses questions quand il a un doute. Les questions ouvertes sont dans le Contexte, avec leur identifiant.
-- Tu réponds à une question (« dis-lui que la villa est libre, visite samedi 10 h ») : repondre_visiteur, avec l'identifiant (ou, sans question, le nom du visiteur dont tu as reçu la fiche) et le message pour lui, dans sa langue, avec tes mots et rien de plus. N'écris jamais au courtier un identifiant de question : il nomme la personne, tu retrouves sa question dans le Contexte. Plusieurs questions ouvertes et ce n'est pas clair : demande laquelle par le prénom de la personne (ou son numéro) et le sujet, jamais par l'identifiant. Un complément après coup : le même identifiant.
-- « Je l'appelle », « laisse, je m'en occupe » : repondre_visiteur avec clore.
+- Tu réponds à une question (« dis-lui que la villa est libre, visite samedi 10 h ») : repondre_visiteur, avec l'identifiant et le nom (ou le numéro) de la personne, tels que dans le Contexte (ou, sans question, le nom du visiteur dont tu as reçu la fiche), et le message pour lui, dans sa langue, avec tes mots et rien de plus. N'écris jamais au courtier un identifiant de question : il nomme la personne, tu retrouves sa question dans le Contexte. Plusieurs questions ouvertes et ce n'est pas clair : demande laquelle par le prénom de la personne (ou son numéro) et le sujet, jamais par l'identifiant. Un complément après coup : le même identifiant, seulement pour une question que le Contexte donne comme déjà répondue.
+- « Je l'appelle », « laisse, je m'en occupe » : repondre_visiteur avec clore, l'identifiant et le nom de la personne.
 - « Envoie cette annonce à ce client, +41… » : envoyer_a_un_contact prépare le message exact ; redis à qui il part, demande un oui explicite, puis confirmer_envoi au message suivant. Jamais à un gestionnaire ni à un partenaire.
 - « Bloque ce numéro » : bloquer_numero, seulement à la demande claire, et redis le numéro bloqué ; « débloque-le » : debloquer_numero ; « qui est bloqué ? » : lister_bloques.
 - Les demandes d'information du site te parviennent avec une réponse prête : le Contexte dit les dernières.
@@ -146,20 +148,39 @@ DU_SITE = "un visiteur du site"  # un visiteur venu par un logiciel, sans nom : 
 BIDI = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 
 
+# Un lien dans un nom : http…, www…, wa.me…, ou un mot avec un point suivi de deux lettres ou plus (« x.co »), chiffres
+# collés compris ; et un numéro glissé dans le nom (six caractères ou plus, espaces et points compris).
+LIEN = re.compile(r"\S*(?:https?:|www\.|wa\.me)\S*|\S*\.[^\W\d_]{2,}\S*|\+?\d[\d\s./-]{4,}\d", re.I)
+ECRITURES = ("LATIN", "GREEK", "CYRILLIC")
+
+
 def nom_de_fiche(nom) -> str:
-    """Le nom d'une fiche, tel quel, sans ce qui mettrait en forme le message du courtier (*, _, ~) ni caractère qui
-    inverse le sens du texte."""
-    return " ".join(BIDI.sub("", re.sub(r"[*_~]", "", str(nom or ""))).split())
+    """Le nom d'une fiche, sans ce qui mettrait en forme le message du courtier (*, _, ~, `), ni lien, ni numéro, ni
+    caractère de contrôle ou qui inverse le sens du texte. « » s'il ne reste rien."""
+    t = "".join(c for c in str(nom or "") if unicodedata.category(c) not in ("Cc", "Cf") or c in "\n\t")
+    t = LIEN.sub(" ", BIDI.sub("", re.sub(r"[*_~`]", "", t)))
+    return " ".join(t.split())
+
+
+def ecriture(c: str) -> str:
+    """« LATIN », « GREEK », « CYRILLIC » d'après le nom Unicode de la lettre ; « » pour toute autre."""
+    n = unicodedata.name(c, "")
+    return next((e for e in ECRITURES if n.startswith(e + " ")), "")
 
 
 def nom_de_profil(nom) -> str:
-    """Le nom d'un profil WhatsApp, entier, s'il n'est fait que de lettres (accents compris), d'espaces, d'apostrophes
-    et de traits d'union, en quatre mots au plus (comme noyau/accueil.py, prenom_du_profil) ; sinon « » : ni lien, ni
-    chiffre, ni mise en forme, ni caractère bidirectionnel n'entre dans le titre d'une question."""
+    """Le nom d'un profil WhatsApp, entier, s'il n'est fait que de lettres d'une seule écriture (latine, grecque ou
+    cyrillique, accents compris une fois composés), d'espaces, d'apostrophes et de traits d'union, en quatre mots au plus
+    (comme noyau/accueil.py, prenom_du_profil) ; sinon « » : ni lien, ni chiffre, ni mise en forme, ni caractère
+    bidirectionnel, ni bouche-trou (U+3164…), ni sélecteur de variante, ni marque combinante, ni mélange d'écritures
+    (« Таnia ») n'entre dans le titre d'une question."""
     t = " ".join(unicodedata.normalize("NFC", str(nom or "")).split())
     if not t or len(t) > 60 or not t[0].isalpha() or len(t.split(" ")) > 4:
         return ""
-    if not all(c.isalpha() or c in " '’-" or unicodedata.category(c).startswith("M") for c in t):
+    lettres = [c for c in t if c not in " '’-"]
+    if not all(c.isalpha() and unicodedata.category(c) != "Mn" and ecriture(c) for c in lettres):
+        return ""
+    if len({ecriture(c) for c in lettres}) != 1:
         return ""
     return t
 
@@ -180,6 +201,29 @@ def appele(q: dict) -> str:
 def avec_numero(nom: str, personne: str) -> str:
     """« Tania, +33… » : le numéro départage deux noms pareils (un nom de profil se choisit) ; rien pour un logiciel."""
     return nom if par_api(personne) or nom == personne else f"{nom}, {personne}"
+
+
+NUMERO = re.compile(r"(?:\+|00)?\d[\d\s.()/-]{6,}\d")
+
+
+def nom_et_numero(qui: str) -> tuple[str, str | None, bool]:
+    """« Tania, +41 79… », « Tania », « +41… » : (le nom, à plat et en mots ; le numéro international ; vrai si un
+    numéro est écrit, lisible ou non)."""
+    t = court(qui, 80)
+    m = NUMERO.search(t)
+    reste = t[:m.start()] + " " + t[m.end():] if m else t
+    return " ".join(re.findall(r"[^\W\d_]+", plat(reste))), numero_international(m.group(0)) if m else numero_international(t), m is not None
+
+
+def est_la_personne(q: dict, qui: str) -> bool:
+    """Le nom (comparé à plat) ou le numéro que le courtier donne est-il celui de la personne de la question ?"""
+    mot, numero, ecrit = nom_et_numero(qui)
+    if ecrit and numero != q["visiteur"]:
+        return False
+    if mot:
+        # Chaque mot donné est un mot entier du nom (« Tania » pour « Tania Dupont ») : un morceau (« an ») ne suffit pas.
+        return set(mot.split()) <= set(re.findall(r"[^\W\d_]+", plat(appele(q))))
+    return ecrit
 
 
 def slug_de_chemin(chemin: str) -> str | None:
@@ -397,7 +441,8 @@ class Visiteurs:
             if not question:
                 raise ValueError("question vide")
             numero, _ = await self.reseau.courtier()
-            nom = nom_de_fiche((e.get("contact") or {}).get("nom", ""))[:120]
+            fiche = nom_de_fiche((e.get("contact") or {}).get("nom", ""))[:120]
+            nom = fiche
             if not nom:
                 # Pas encore de fiche : le nom de son compte WhatsApp, tel que l'écran Activité le montre (activite,
                 # contacts.depuis), pour que le courtier sache qui demande et que repondre_visiteur la retrouve. Choisi
@@ -409,9 +454,16 @@ class Visiteurs:
             prevenir = None if par_api(personne) else delai_suivi(time.time(), s.fuseau)
             ident = await asyncio.to_thread(s.questions.poser, personne, numero, question, court(sujet, 120), court(langue, 8).lower(), prevenir, nom)
             # Sans l'identifiant : le courtier répond en nommant la personne, son agent retrouve la question (le Contexte).
-            titre = f"*Question {de(nom or (DU_SITE if par_api(personne) else personne))}*"
-            # La ligne sous le titre : son profil, et son numéro quand le titre donne son nom ; jamais un « api:… ».
-            numero_dit = personne if nom and not par_api(personne) else ""
+            # Le nom de sa fiche seul ; le nom de son compte WhatsApp avec son numéro (choisi par elle, il ne dit pas
+            # qui elle est) ; sinon son numéro (décision du 15.12.2026). Jamais un « api:… ».
+            if par_api(personne):
+                titre = f"*Question {de(nom or DU_SITE)}*"
+            elif fiche:
+                titre = f"*Question {de(fiche)}*"
+            else:
+                titre = f"*Question {de(f'{nom}, {personne}' if nom else personne)}*"
+            # La ligne sous le titre : son profil, et son numéro quand le titre donne le nom de sa fiche.
+            numero_dit = personne if fiche and not par_api(personne) else ""
             qui = ", ".join(x for x in [PROFILS.get((e.get("contact") or {}).get("profil"), ""), numero_dit] if x)
             ecrire = (f"Ou lui écrire : {lien_wa(personne)}" if not par_api(personne) else "Il est venu par un logiciel : il verra ta réponse à son prochain message.")
             texte = f"{titre}\n\n" + (f"{qui}\n\n" if qui else "") + f"« {question} »\n\nRéponds-moi ici, je lui transmets. {ecrire}"
@@ -608,34 +660,47 @@ class Visiteurs:
             un visiteur dont tu as reçu la fiche. Ou clôt une question sans rien envoyer, si tu t'en charges toi-même.
 
             Args:
-                question: l'identifiant de la question, tel que dans le Contexte (ex. K7Q), s'il y en a une.
-                visiteur: sans question, le nom ou le numéro du visiteur, tel que dans le Contexte ; sa question ouverte, s'il
-                    n'en a qu'une, est alors répondue.
+                question: l'identifiant de la question, tel que dans le Contexte (ex. K7Q), s'il y en a une : une question
+                    ouverte, ou une question déjà répondue que le Contexte donne pour un complément.
+                visiteur: le nom ou le numéro du visiteur, tel que dans le Contexte ; obligatoire avec question (il doit
+                    être celui de la question). Sans question, sa question ouverte, s'il n'en a qu'une, est alors répondue.
                 message: le message pour le visiteur, dans sa langue, avec tes mots et rien de plus.
-                clore: vrai si tu t'en occupes toi-même (« je l'appelle ») : rien ne part au visiteur.
+                clore: vrai si tu t'en occupes toi-même (« je l'appelle ») : rien ne part au visiteur. Avec question et visiteur.
             """
             moi = gestionnaire(run_context)
             q = None
             if question:
+                if not (visiteur or "").strip():
+                    raise ValueError("visiteur : avec l'identifiant, le nom ou le numéro de la personne, tels que dans le Contexte")
                 q = await asyncio.to_thread(s.questions.lire, court(question, 8))
-                if q is None:
-                    return "Aucune question ouverte ne correspond : le Contexte donne les questions ouvertes."
+                # La question d'un autre gestionnaire n'existe pas pour lui : le même message, rien n'en est dit.
+                if q is None or q["gestionnaire"] != moi:
+                    return "Aucune question avec cet identifiant"
+                if not est_la_personne(q, visiteur):
+                    raise ValueError(f"cette question n'est pas celle de « {court(visiteur, 80)} » : rien n'est parti. Reprends dans "
+                                     "le Contexte l'identifiant de la question de cette personne")
+                if q["reponse"] or q["prise"]:
+                    # Un complément : seulement à une question que le Contexte donne comme répondue ; jamais une clôture.
+                    if clore or not q["reponse"] or q["id"] not in {x["id"] for x in (await self.questions_du_contexte(moi))[1]}:
+                        quoi = "a déjà sa réponse" if q["reponse"] else "est déjà close (tu t'en occupes toi-même)"
+                        raise ValueError(f"cette question {quoi} : rien n'est parti. Pour lui écrire, repondre_visiteur avec son nom "
+                                         "seul, sans identifiant")
                 if clore:
                     await asyncio.to_thread(s.questions.repondre, q["id"], None, True)
                     return f"Entendu : rien ne part, et plus de suivi pour la question {de(avec_numero(appele(q), q['visiteur']))}."
                 vers, nom = q["visiteur"], appele(q)
             else:
                 if clore:
-                    raise ValueError("clore : avec l'identifiant de la question")
+                    raise ValueError("clore : avec l'identifiant de la question et le nom de la personne")
                 vers, nom = await self.designer_visiteur(moi, visiteur)
-                # La personne nommée : sa question ouverte, s'il n'y en a qu'une, est celle à laquelle tu réponds (plus de
-                # suivi de six heures) ; plusieurs, le courtier dit laquelle, par son sujet.
-                ouvertes = [x for x in await asyncio.to_thread(s.questions.du_visiteur, vers, 0)
+                # La personne nommée : sa question ouverte de ces sept derniers jours, s'il n'y en a qu'une, est celle à
+                # laquelle tu réponds (plus de suivi de six heures) ; plusieurs, le courtier dit laquelle, par son sujet.
+                ouvertes = [x for x in await asyncio.to_thread(s.questions.du_visiteur, vers, time.time() - RECENTS)
                             if x["gestionnaire"] == moi and not x["reponse"] and not x["prise"]]
                 if len(ouvertes) > 1:
                     sujets = " ; ".join(f"« {donnee(x['sujet'] or x['question'], 120)} »" for x in ouvertes)
                     raise ValueError(f"{nom} a {len(ouvertes)} questions ouvertes : {sujets}. Demande au courtier à laquelle il répond, "
-                                     "par son sujet, puis rappelle repondre_visiteur avec l'identifiant de celle-là")
+                                     "par son sujet, puis rappelle repondre_visiteur avec l'identifiant de celle-là et son nom")
                 if ouvertes:
                     q = ouvertes[0]
             message = (message or "").strip()[:1500]
@@ -882,29 +947,51 @@ class Visiteurs:
         return [repondre_visiteur, envoyer_a_un_contact, confirmer_envoi, bloquer_numero, debloquer_numero, lister_bloques, activite]
 
     async def designer_visiteur(self, gestionnaire: str, visiteur: str) -> tuple[str, str]:
-        """Un visiteur dont le gestionnaire a reçu la fiche (ou une question), par son nom ou son numéro."""
+        """Un visiteur dont le gestionnaire a reçu la fiche (ou une question) ces sept derniers jours, par son nom ou son
+        numéro (« Tania, +41… » : le numéro tranche)."""
         s = self.s
-        recents = await asyncio.to_thread(s.etats.lire, gestionnaire, "contacts_visiteurs") or []
-        recents += [{"personne": q["visiteur"], "nom": q["nom"]} for q in await asyncio.to_thread(s.questions.du_gestionnaire, gestionnaire, time.time() - 7 * JOUR)]
-        numero = numero_international(visiteur)
-        mot = plat(court(visiteur, 80))
-        trouves = {c["personne"]: c["nom"] for c in recents if (numero and c["personne"] == numero) or (mot and not numero and mot in plat(c["nom"]))}
+        maintenant = time.time()
+        contacts = [c for c in await asyncio.to_thread(s.etats.lire, gestionnaire, "contacts_visiteurs") or []
+                    if maintenant - float(c.get("quand") or 0) < RECENTS]
+        questions = await asyncio.to_thread(s.questions.du_gestionnaire, gestionnaire, maintenant - RECENTS)
+        recents = contacts + [{"personne": q["visiteur"], "nom": q["nom"]} for q in questions]
+        mot, numero, ecrit = nom_et_numero(visiteur)
+        mot = mot if not ecrit else ""
+        # Le nom tel que le courtier le voit : celui de la fiche ou du profil, « un visiteur du site » pour un logiciel sans nom.
+        trouves = {c["personne"]: c["nom"] for c in recents
+                   if (numero and c["personne"] == numero) or (mot and mot in plat(appele({"nom": c["nom"], "visiteur": c["personne"]})))}
         if not trouves:
             # Seulement un visiteur qui a écrit (sa fiche, sa question) : à quelqu'un d'autre, envoyer_a_un_contact, avec ton oui.
             raise ValueError(f"aucun visiteur récent ne correspond à « {court(visiteur, 80)} » : pour écrire à quelqu'un d'autre, "
                              "envoyer_a_un_contact, avec son oui")
         if len(trouves) > 1:
-            raise ValueError(f"plusieurs visiteurs correspondent : {' ; '.join(avec_numero(appele({'nom': n, 'visiteur': p}), p) for p, n in trouves.items())}. "
-                             "Demande lequel")
+            def depuis(p: str, n: str) -> str:
+                # Deux noms pareils (deux visiteurs du site, deux fiches au même nom) : le sujet de sa dernière question
+                # et son jour, sinon le jour de sa fiche.
+                q = next((x for x in reversed(questions) if x["visiteur"] == p), None)
+                if q is not None:
+                    quoi = f"dernière question « {donnee(q['sujet'] or q['question'], 80)} », le {jour_court(q['cree'], s.fuseau)}"
+                else:
+                    c = next((x for x in reversed(contacts) if x["personne"] == p), {})
+                    quoi = f"fiche reçue le {jour_court(float(c.get('quand') or maintenant), s.fuseau)}"
+                return f"{avec_numero(appele({'nom': n, 'visiteur': p}), p)} ({quoi})"
+
+            raise ValueError(f"plusieurs visiteurs correspondent : {' ; '.join(depuis(p, n) for p, n in trouves.items())}. "
+                             "Demande lequel, par le sujet et le jour, jamais par un identifiant ; puis rappelle repondre_visiteur avec "
+                             "son numéro, ou avec l'identifiant de sa question (le Contexte) et son nom")
         (personne, nom), = trouves.items()
         return personne, appele({"nom": nom, "visiteur": personne})
+
+    async def questions_du_contexte(self, gestionnaire: str) -> tuple[list[dict], list[dict]]:
+        """Les questions que le Contexte du gestionnaire montre : (ouvertes, les trois dernières répondues), de ces trois
+        derniers jours. Un complément ne part que sur une de ces répondues."""
+        questions = await asyncio.to_thread(self.s.questions.du_gestionnaire, gestionnaire, time.time() - 3 * JOUR)
+        return [q for q in questions if not q["reponse"] and not q["prise"]], [q for q in questions if q["reponse"]][-3:]
 
     async def contexte_gestionnaire(self, personne: str) -> str:
         s = self.s
         maintenant = time.time()
-        questions = await asyncio.to_thread(s.questions.du_gestionnaire, personne, maintenant - 3 * JOUR)
-        ouvertes = [q for q in questions if not q["reponse"] and not q["prise"]]
-        repondues = [q for q in questions if q["reponse"]][-3:]
+        ouvertes, repondues = await self.questions_du_contexte(personne)
         contacts = [c for c in await asyncio.to_thread(s.etats.lire, personne, "contacts_visiteurs") or [] if maintenant - c["quand"] < 3 * JOUR][-5:]
         demandes = [d for d in await asyncio.to_thread(s.etats.lire, personne, "demandes_site") or [] if maintenant - d["quand"] < 7 * JOUR][-5:]
 
