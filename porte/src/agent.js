@@ -144,7 +144,10 @@ export function variablesDeConfiguration(config) {
 export const ADRESSES_DE_BASE = ["DATABASE_URL", "DATABASE_URL_NEON"];
 export const SECRETS_CLIENT = ["GESTIONNAIRES", "GESTION_CLE", "SITE_CLE", "VOCAL_CLE"];
 // COMPOSIO_API_KEY : le projet Composio de MEGGA, où chaque client connecte ses comptes (noyau/composio.py).
-const SECRETS_MEGGA = ["META_TOKEN", "META_APP_SECRET", "ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY", "ELEVENLABS_API_KEY", "COMPOSIO_API_KEY"];
+// CLOUDFLARE_BROWSER_TOKEN et CLOUDFLARE_ACCOUNT_ID : le rendu dans un navigateur d'une annonce lue d'après son lien
+// (packs/immobilier/lien.py) ; absents, ce lecteur l'est aussi.
+const SECRETS_MEGGA = ["META_TOKEN", "META_APP_SECRET", "ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY", "ELEVENLABS_API_KEY", "COMPOSIO_API_KEY",
+  "CLOUDFLARE_BROWSER_TOKEN", "CLOUDFLARE_ACCOUNT_ID"];
 // L'atelier a besoin des modèles (mode d'essai), de Composio (les liens de connexion) et d'ElevenLabs (les extraits des
 // voix que l'accueil fait écouter, lot E3) : il n'envoie rien sur WhatsApp.
 const SECRETS_ATELIER = ["ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY", "COMPOSIO_API_KEY", "ELEVENLABS_API_KEY"];
