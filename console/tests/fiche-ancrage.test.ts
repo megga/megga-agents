@@ -23,7 +23,8 @@ const retrait = (l: string) => l.length - l.trimStart().length;
 describe("la fiche du clone", () => {
   it("est posée dans le cadre où l'en-tête prend sa mesure", () => {
     const coquille = lire("coquille.tsx").split("\n");
-    const entete = lire("fil.tsx");
+    // La mesure de la pastille est dans pastille-conv.ts (departDePastille), que l'en-tête et le menu de la barre appellent.
+    const entete = lire("fil.tsx") + lire("pastille-conv.ts");
 
     // Le cadre existe une seule fois et il est `relative` : sans cela la fiche s'ancrerait ailleurs.
     const iCadre = coquille.findIndex((l) => l.includes(CADRE));
@@ -40,6 +41,7 @@ describe("la fiche du clone", () => {
     // Et l'en-tête mesure dans ce cadre, sans repli sur un autre élément.
     expect(entete).toContain(`closest("[${CADRE}]")`);
     expect(entete).not.toContain('closest("main")');
+    expect(lire("fil.tsx")).toContain("departDePastille(e.currentTarget)");
   });
 
   it("sait par l'en-tête, et non par ce qu'on lui dit du dehors, si une pastille porte déjà son nom", () => {

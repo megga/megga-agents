@@ -3,7 +3,7 @@
 import { forwardRef } from "react";
 import { TC } from "@/lib/textes-clone";
 import { useOuvrirListe } from "./coquille";
-import { useDirePastille } from "./pastille-conv";
+import { departDePastille, useDirePastille } from "./pastille-conv";
 import { useOrthographe } from "./preferences";
 import { IconeClone } from "./icones";
 import { BoutonJoindre } from "./pieces";
@@ -18,8 +18,14 @@ export { COLONNE, FIL } from "./styles";
 // sur la carte, le bouton d'envoi plein. Aucun liseré dans le fil (règle de Julien du 17.11.2026).
 
 
+/**
+ * Le menu d'une bulle (components/clone/menu-contexte.tsx) : le clic droit l'ouvre, l'appui long au téléphone aussi. L'appui
+ * long n'ouvre plus la loupe ni le menu du système (`-webkit-touch-callout: none`, la toile), puisque celui-ci le remplace.
+ */
+export type MenuBulle = { onContextMenu: (e: React.MouseEvent<HTMLDivElement>) => void; onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => void };
+
 /** Le clone parle : son visage, puis sa bulle (ou ses cartes, en dessous). */
-export function MessageClone({ children, cartes, cible }: { children?: React.ReactNode; cartes?: React.ReactNode; cible?: string }) {
+export function MessageClone({ children, cartes, cible, menu }: { children?: React.ReactNode; cartes?: React.ReactNode; cible?: string; menu?: MenuBulle }) {
   // La couleur du clone, choisie dans sa fiche (le bleu de la toile sinon).
   const couleur = useCouleurClone();
   return (
@@ -33,7 +39,7 @@ export function MessageClone({ children, cartes, cible }: { children?: React.Rea
           Une réponse faite d'une seule carte garde donc sa bulle.
         */}
         {(children || cartes) && (
-          <div data-cible={cible} className="bulle max-w-full rounded-[6px_20px_20px_20px] [--c-bulle:color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-fond))] bg-[var(--c-bulle)] px-4 py-2.5 text-c-texte">
+          <div data-cible={cible} onContextMenu={menu?.onContextMenu} onPointerDown={menu?.onPointerDown} className={`bulle max-w-full rounded-[6px_20px_20px_20px] [--c-bulle:color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-fond))] bg-[var(--c-bulle)] px-4 py-2.5 text-c-texte ${menu ? "[-webkit-touch-callout:none]" : ""}`}>
             {children && <p className="m-0 whitespace-pre-wrap">{children}</p>}
             {cartes}
           </div>
@@ -44,9 +50,9 @@ export function MessageClone({ children, cartes, cible }: { children?: React.Rea
 }
 
 /** Vous parlez : votre bulle, à droite ; ou une pièce jointe, dans sa propre bulle (la toile, .msg-moi .doc-msg). */
-export function MessageMoi({ children, pieces, cible }: { children: React.ReactNode; pieces?: React.ReactNode; cible?: string }) {
+export function MessageMoi({ children, pieces, cible, menu }: { children: React.ReactNode; pieces?: React.ReactNode; cible?: string; menu?: MenuBulle }) {
   return (
-    <div data-cible={cible} className="msg-moi max-w-[75%] self-end rounded-[20px_6px_20px_20px] bg-[var(--bulle-moi,var(--c-champ))] px-4 py-2.5 whitespace-pre-wrap text-c-texte @max-[700px]:max-w-[85%]">
+    <div data-cible={cible} onContextMenu={menu?.onContextMenu} onPointerDown={menu?.onPointerDown} className={`msg-moi max-w-[75%] self-end rounded-[20px_6px_20px_20px] bg-[var(--bulle-moi,var(--c-champ))] px-4 py-2.5 whitespace-pre-wrap text-c-texte @max-[700px]:max-w-[85%] ${menu ? "[-webkit-touch-callout:none]" : ""}`}>
       {pieces ? (
         <>
           {children ? <p className="m-0">{children}</p> : null}
@@ -192,11 +198,9 @@ export function EnTeteConversation() {
         aria-expanded={agents ? fiche?.id === PREMIER : undefined}
         onClick={(e) => {
           if (fiche?.id === PREMIER) return fermerFiche(fiche.n);
-          const b = e.currentTarget.getBoundingClientRect();
-          // Le cadre où la fiche est placée (coquille) : le même repère pour la mesure et pour le placement.
-          const z = e.currentTarget.closest("[data-zone-ecran]")?.getBoundingClientRect();
-          ouvrirFiche(PREMIER, { bw: Math.round(b.width), bh: Math.round(b.height), by: Math.round(b.top - (z?.top ?? 0)) });
+          ouvrirFiche(PREMIER, departDePastille(e.currentTarget));
         }}
+        data-pastille-clone=""
         className="flex h-12 max-w-full items-center gap-2.5 rounded-[28px] border-0 bg-c-carte pr-[18px] pl-1.5 text-left text-c-texte hover:bg-c-champ"
       >
         <VisageClone className="size-9" />

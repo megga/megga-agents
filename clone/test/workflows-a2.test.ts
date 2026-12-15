@@ -153,6 +153,8 @@ const AVANT: Record<string, string[]> = {
   comptabilite__factures_en_retard: ["quickbooks", "odoo"],
   facturation_paiement__factures_ouvertes: ["stripe", "invoiceninja"],
 };
+/** Les applications portées après le lot : Chargebee (lot A5, test/workflows-a5.test.ts). */
+const APRES: Record<string, string[]> = { facturation_paiement__factures_ouvertes: ["chargebee"] };
 /** Les gestes de la famille qu'une application ne porte pas (consigne du lot A2 : pourquoi, dans le plan). */
 /** Les gestes et les outils ajoutés par W16 (test/workflows-w16-ventes.test.ts) : hors du lot A2. */
 const W16 = ["crm__noter_contact", "crm__noter_affaire", "crm__creer_affaire", "crm__taches_ouvertes"];
@@ -188,7 +190,7 @@ describe("la table du lot A2 : relue au chargement", () => {
     const g = lireGestes(table);
     for (const [geste, portes] of Object.entries(PORTES)) {
       const x = g.get(geste)!;
-      expect(Object.keys(x.applications), geste).toEqual([...AVANT[geste], ...Object.keys(portes)]);
+      expect(Object.keys(x.applications), geste).toEqual([...AVANT[geste], ...Object.keys(portes), ...(APRES[geste] ?? [])]);
       for (const [a, c] of Object.entries(portes)) expect(x.applications[a], `${geste} ${a}`).toEqual(c);
     }
     // L'organisation : une entrée facultative des deux lectures de factures, que seules les applications Zoho prennent.
@@ -210,8 +212,8 @@ describe("la table du lot A2 : relue au chargement", () => {
   });
 
   it("chaque application a son fichier, à la fin de la liste importée, et ses outils épinglés à la version de la table", () => {
-    // Les deux du lot A3 les suivent (test/workflows-a3.test.ts), puis les six du lot A4.
-    expect(FICHIERS_APPLICATIONS.slice(-A2.length - 8, -8).map(([n]) => n)).toEqual([...A2]);
+    // Les deux du lot A3 les suivent (test/workflows-a3.test.ts), puis les six du lot A4, Chargebee (lot A5) et les deux du lot A6.
+    expect(FICHIERS_APPLICATIONS.slice(-A2.length - 11, -11).map(([n]) => n)).toEqual([...A2]);
     for (const a of A2) {
       const c = Object.values(PORTES).flatMap((p) => (p[a] ? [p[a]!] : []));
       const f = outilsDe(a);

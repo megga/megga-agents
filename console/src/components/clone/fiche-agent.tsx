@@ -79,13 +79,13 @@ export function FicheAgent() {
   if (!fiche || !agent) return null;
   // Une autre ouverture : tout repart de zéro (panneau, saisie, animation) ; le minuteur d'une fermeture en cours meurt avec
   // l'ancienne et ne referme jamais la nouvelle.
-  return <Fiche key={fiche.n} agent={agent} depart={fiche.depart} fermer={() => fermerFiche(fiche.n)} pastilleEnTete={pastilleEnTete} />;
+  return <Fiche key={fiche.n} agent={agent} depart={fiche.depart} fermer={() => fermerFiche(fiche.n)} pastilleEnTete={pastilleEnTete} renommer={!!fiche.renommer && !agent.premier} />;
 }
 
-function Fiche({ agent, depart, fermer, pastilleEnTete }: { agent: AgentVu; depart: { bw: number; bh: number; by: number }; fermer: () => void; pastilleEnTete: boolean }) {
+function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { agent: AgentVu; depart: { bw: number; bh: number; by: number }; fermer: () => void; pastilleEnTete: boolean; /** Ouverte sur son nom à changer. */ renommer: boolean }) {
   const { modifier, supprimer, versions } = useAgents();
   const [sort, setSort] = useState(false);
-  const [panneau, setPanneau] = useState<Panneau>("");
+  const [panneau, setPanneau] = useState<Panneau>(surNom ? "nom" : "");
   const [nom, setNom] = useState(agent.prenom);
   const [souci, setSouci] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
@@ -95,7 +95,8 @@ function Fiche({ agent, depart, fermer, pastilleEnTete }: { agent: AgentVu; depa
   const fiche = useRef<HTMLElement>(null);
   useEffect(() => () => clearTimeout(fin.current), []);
   useEffect(() => {
-    fiche.current?.focus({ preventScroll: true });
+    // Ouverte sur son nom : le champ a déjà le focus (autoFocus), il le garde.
+    if (!fiche.current?.contains(document.activeElement)) fiche.current?.focus({ preventScroll: true });
   }, []);
 
   // La fiche se referme en sens inverse : elle remonte, se resserre, puis redevient la pastille.

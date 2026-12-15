@@ -425,6 +425,9 @@
 @keyframes pp-pose { from { opacity: 0; transform: translateY(-18px) scale(0.9); } }
 @keyframes pp-secoue { 0%, 100% { transform: rotate(-5deg); } 25% { transform: rotate(-10deg); } 55% { transform: rotate(-1deg); } 80% { transform: rotate(-6deg); } }
 @keyframes pp-brille { 0%, 100% { transform: scale(0.6); opacity: 0.5; } 50% { transform: scale(1.15); opacity: 1; } }
+/* Le menu du clic droit d'un message et sa note « Copié » (toile, Main : .menu-ctx, .note-ctx ; components/clone/menu-contexte.tsx). */
+@keyframes menu-ctx { from { opacity: 0; transform: scale(0.96); } }
+@keyframes note-ctx { 0% { opacity: 0; transform: translate(-50%, 6px); } 12%, 82% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, 0); } }
 @container (max-width: 700px) {
   .pp-cadeau { width: 124px; right: 8px; top: -22px; }
 }
@@ -1082,8 +1085,10 @@
 .logiciel-clone .ag-qui .r { display: block; font: 400 12.5px/16px var(--font-poppins), sans-serif; color: var(--c-texte-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .logiciel-clone .ag-fermer { position: absolute; z-index: 1; right: 8px; top: calc((var(--bh, 48px) - 40px) / 2); display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--c-texte-2); cursor: pointer; }
 .logiciel-clone .ag-fermer:hover { background: var(--c-champ); color: var(--c-texte); }
-.logiciel-clone .ag-tete { align-self: center; width: 128px; height: 128px; margin: 8px 0 18px; }
-.logiciel-clone .ag-act { display: flex; flex-direction: column; gap: 2px; }
+/* display : .ag-tete d'Argent (admin.css) est cachée sous 1100 px de large, sans portée ; la planche la montre toujours. */
+.logiciel-clone .ag-tete { display: block; align-self: center; width: 128px; height: 128px; margin: 8px 0 18px; }
+/* align-items et min-height : .ag-act et .ag-liste d'Argent (admin.css, sans portée) ne débordent pas dans la fiche. */
+.logiciel-clone .ag-act { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
 .logiciel-clone .ag-act button { display: flex; align-items: center; gap: 12px; width: 100%; height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: none; color: var(--c-texte); font: 500 14px var(--font-poppins), sans-serif; cursor: pointer; text-align: left; }
 .logiciel-clone .ag-act button:hover { background: var(--c-eleve); }
 .logiciel-clone .ag-act svg { color: var(--c-texte-2); }
@@ -1092,7 +1097,7 @@
 .logiciel-clone .ag-act .fl { display: grid; place-items: center; color: var(--c-texte-3); }
 .logiciel-clone .ag-act button.rouge, .logiciel-clone .ag-act button.rouge svg { color: var(--c-rouge-texte); }
 .logiciel-clone .ag-pastille { display: block; width: 20px; height: 20px; flex: none; border-radius: 50%; background: var(--t); }
-.logiciel-clone .ag-liste { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 8px; padding: 6px; border-radius: 14px; background: var(--c-eleve); }
+.logiciel-clone .ag-liste { display: flex; flex-direction: column; gap: 2px; min-height: 0; margin: 2px 0 8px; padding: 6px; border-radius: 14px; background: var(--c-eleve); }
 .logiciel-clone .ag-liste button { height: 40px; padding: 0 10px; gap: 10px; font-weight: 400; }
 .logiciel-clone .ag-liste button:hover { background: var(--c-champ-5); }
 .logiciel-clone .ag-nouveau { display: flex; gap: 6px; align-items: center; padding-top: 4px; }

@@ -1840,6 +1840,9 @@ const w3Defaut = () => ({
   a3Reponse: null,
   // A4 : la réponse entière d'une lecture de Meta Ads, TikTok Ads, Kit ou Omnisend (null : celle de l'essai).
   a4Reponse: null,
+  // A6 : la réponse entière de la demande de fusion Bitbucket, et des candidatures Greenhouse (null : celles de l'essai).
+  a6Bitbucket: null,
+  a6Greenhouse: null,
   // W15 : les cartes en retard de Trello, les pages trouvées par Notion, les résultats de Confluence (null : ceux de l'essai).
   w15Cartes: null,
   w15Pages: null,
@@ -2071,6 +2074,22 @@ function reponseW3(outil, args) {
       ...INTERNE,
     };
   }
+  // A6 : la demande de fusion Bitbucket, à la forme du schéma de sortie relevé (20261211_00), avec ce que la coupe retire.
+  if (outil === "BITBUCKET_GET_PULL_REQUEST") {
+    if (w3.a6Bitbucket !== null) return w3.a6Bitbucket;
+    const depot = { type: "repository", full_name: `${args.workspace}/${args.repo_slug}`, uuid: "{4b3f2e1d-0c9b-4a8f-8e7d-6c5b4a3f2e1d}", links: { html: { href: `https://bitbucket.org/${args.workspace}/${args.repo_slug}` } } };
+    return {
+      pull_request: {
+        id: args.pull_request_id, type: "pullrequest", title: "Corriger le paiement sur Safari", description: "Corrige le paiement sur Safari 17.", state: "OPEN", reason: "",
+        created_on: "2026-12-09T08:00:00.000000+00:00", updated_on: "2026-12-10T16:20:00.000000+00:00", comment_count: 2, task_count: 1, close_source_branch: false,
+        author: { display_name: "Léa Dev", uuid: "{9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d}", account_id: "557058:1a2b3c4d-5e6f", links: { avatar: { href: "https://avatar-management.example/lea.png" } } },
+        source: { branch: { name: "correction-safari" }, commit: { hash: "6dcb09b5b578" }, repository: depot },
+        destination: { branch: { name: "main" }, commit: { hash: "9a1c2e3f4b5d" }, repository: depot },
+        merge_commit: null, reviewers: [], participants: [], links: { html: { href: `https://bitbucket.org/${args.workspace}/${args.repo_slug}/pull-requests/${args.pull_request_id}` } },
+      },
+      ...INTERNE,
+    };
+  }
   // W10 : les blocs du premier niveau d'une page Notion, chacun avec ses identifiants ; une image avec son adresse signée.
   if (outil === "NOTION_FETCH_BLOCK_CONTENTS") {
     if (w3.pageReponse !== null) return w3.pageReponse;
@@ -2117,12 +2136,13 @@ function reponseW3(outil, args) {
     const nomme = w3.canalNomme ? [{ dimensionValues: [{ value: "Julie Martin" }], metricValues: [{ value: "12" }, { value: "14" }, { value: "20" }, { value: "1" }] }] : [];
     return { rows: [{ dimensionValues: [{ value: "Organic Search" }], metricValues: [{ value: "1520" }, { value: "1830" }, { value: "4210" }, { value: "37" }] }, ...nomme], rowCount: 1 + nomme.length, ...INTERNE };
   }
-  // W8 : les candidatures d'un poste, à deux étapes ; le brouillon créé ; la note posée.
+  // W8 : les candidatures d'un poste, à deux étapes ; le brouillon créé ; la note posée. A6 : à la forme du schéma de sortie
+  // relevé (stage_name, created_at, source_id), que la coupe greenhouse_candidatures lit ; `a6Greenhouse` la remplace.
   if (outil === "GREENHOUSE_LIST_APPLICATIONS")
-    return {
+    return w3.a6Greenhouse ?? {
       applications: [
-        { id: 7001, candidate_id: 4401, applied_at: "2026-12-02T09:00:00Z", status: "active", source: { public_name: "LinkedIn" }, current_stage: { id: 11, name: "Application Review" }, answers: [{ question: "Pourquoi ce poste ?", answer: "J'aime le travail du levain." }] },
-        { id: 7002, candidate_id: 4402, applied_at: "2026-12-04T15:30:00Z", status: "active", source: { public_name: "Site carrières" }, current_stage: { id: 12, name: "Phone Screen" }, answers: [{ question: "Pourquoi ce poste ?", answer: "Trois ans en boulangerie artisanale." }] },
+        { id: 7001, candidate_id: 4401, created_at: "2026-12-02T09:00:00Z", status: "active", source_id: 31, stage_name: "Application Review", job_id: 4012, answers: [{ question: "Pourquoi ce poste ?", answer: "J'aime le travail du levain." }] },
+        { id: 7002, candidate_id: 4402, created_at: "2026-12-04T15:30:00Z", status: "active", source_id: 32, stage_name: "Phone Screen", job_id: 4012, answers: [{ question: "Pourquoi ce poste ?", answer: "Trois ans en boulangerie artisanale." }] },
       ],
       ...INTERNE,
     };
@@ -2486,6 +2506,9 @@ const APPLIS_DEFAUT = {
   pdBloque: false, pdEchu: false, pdInterdit: false, pdMe: null, pdIllisible: [], pdEtapesPanne: false, pdEtapesLimite: false, pdRecherchePanne: false, pdRechercheForme: false, pdEnsemble: false,
   n1HorsForme: false, n1Piege: false, n1Erreur: false, n2Echec: false, codaLien: null, codaTexte: null, codaDocs: null, codaLignes: null, codaSuite: false,
   fsTicket: null, fsTickets: null, fsLimite: false,
+  cbFactures: null, cbTransactions: null, cbLimite: false,
+  // A6 : Workable (wkComptes : les comptes que voit le jeton ; wkCandidats : la réponse entière de la liste).
+  wkComptes: null, wkCandidats: null, wkLimite: false,
   // W17 : les factures récurrentes d'Invoice Ninja (null : celle de l'essai ; [] : aucune).
   w17Recurrentes: null,
 };
@@ -2766,6 +2789,75 @@ function fauxFreshservice(url, methode, entetes, corps) {
     return json({ conversation: { id: 21000999010, body: recu.body, body_text: recu.body, ticket_id: Number(m[1]), user_id: 21000654321, from_email: "support@atelier-rive.example", incoming: false, private: false, created_at: "2026-12-15T08:00:00Z" } }, 201);
   }
   return json({ code: "not_found" }, 404);
+}
+/**
+ * Le faux Chargebee (lot A5 du plan 29), d'après @activepieces/piece-chargebee 0.1.9 : un site, la clé en Basic sans mot de
+ * passe (« clé: »), un client au plus (/customers?limit=1, la vérification), les factures et les transactions, chacune dans
+ * son enveloppe (« list », puis « invoice » ou « transaction »), comme l'API de Chargebee. `cbFactures` et `cbTransactions`
+ * remplacent le corps entier d'une liste ; `cbLimite` : un 429 ; `echo` : l'en-tête reçu recopié dans l'erreur.
+ */
+const CHARGEBEE = { hote: "atelier.chargebee.com", cle: "test_CleEssaiChargebee0123456789" };
+const CLIENT_CB = { id: "16BjiqU1ePZ9a2Xk", first_name: "Léa", last_name: "Rive", email: "lea@atelier-rive.example", company: "Atelier Rive", phone: "+41 22 555 01 02" };
+/** Une facture échue, avec ce que la coupe retire : le client, l'abonnement, l'adresse, les lignes, les notes. */
+const FACTURE_CB = (id, montant) => ({
+  id, customer_id: CLIENT_CB.id, subscription_id: "AzZTZgTQ9pXkG4kXa", recurring: true, status: "payment_due", dunning_status: "in_progress", price_type: "tax_exclusive",
+  date: 1764547200, due_date: 1765152000, net_term_days: 7, currency_code: "EUR", total: montant, amount_paid: 0, amount_adjusted: 0, write_off_amount: 0, credits_applied: 0,
+  amount_due: montant, sub_total: montant, tax: 0, first_invoice: false, has_advance_charges: false, deleted: false, object: "invoice",
+  billing_address: { first_name: "Léa", last_name: "Rive", email: "lea@atelier-rive.example", line1: "12 rue du Rhône", city: "Genève", zip: "1204", country: "CH" },
+  line_items: [{ id: "li_Azz1", description: "Abonnement Atelier", entity_id: "plan-atelier-EUR-Monthly", amount: montant, quantity: 1, customer_id: CLIENT_CB.id }],
+  notes: [{ note: "Note interne : relancer par téléphone.", entity_type: "customer" }],
+  dunning_attempts: [{ attempt: 1, transaction_id: "txn_AzZ9qQ1ePZ9b3Ym", dunning_type: "auto_collect", created_at: 1765152000, txn_status: "failure", txn_amount: montant }],
+});
+/** Une tentative de paiement échouée, avec ce que la coupe retire : le client, l'abonnement, la passerelle, la carte, le texte d'erreur. */
+const TRANSACTION_CB = (id, facture, montant) => ({
+  id, customer_id: CLIENT_CB.id, subscription_id: "AzZTZgTQ9pXkG4kXa", gateway_account_id: "gw_AzZ5nB2", payment_source_id: "pm_AzZ7cC3", payment_method: "card", gateway: "stripe",
+  type: "payment", date: 1765152000, settled_at: null, currency_code: "EUR", amount: montant, id_at_gateway: "ch_3Pq8xYz", status: "failure", error_code: "card_declined",
+  error_text: "Carte refusée pour lea@atelier-rive.example", masked_card_number: "************4242", reference_number: "ref-88412", deleted: false, object: "transaction",
+  linked_invoices: [{ invoice_id: facture, applied_amount: montant, applied_at: 1765152000, invoice_date: 1764547200, invoice_total: montant, invoice_status: "payment_due" }],
+});
+const enListe = (cle, l) => ({ list: l.map((x) => ({ [cle]: x, ...(cle === "invoice" ? { customer: CLIENT_CB } : {}) })), next_offset: l.length ? '["1765152000000","42"]' : null });
+function fauxChargebee(url, methode, entetes) {
+  const p = url.pathname;
+  if (!p.startsWith("/api/v2/")) return json({ api_error_code: "resource_not_found" }, 404);
+  if (applis.panne) return json({ message: "panne" }, 502);
+  if (applis.cbLimite) return json({ message: "Sorry, we couldn't process your request since too many requests", api_error_code: "api_request_limit_exceeded" }, 429);
+  if (applis.echo) return json({ message: `received Authorization: ${entetes.get("authorization")}`, api_error_code: "invalid_request" }, 400);
+  if (applis.retiree || (entetes.get("authorization") ?? "") !== `Basic ${btoa(`${CHARGEBEE.cle}:`)}`) return json({ message: "Sorry, authentication failed. Invalid api key", api_error_code: "api_authentication_failed", http_status_code: 401 }, 401);
+  const r = p.slice("/api/v2".length);
+  if (methode === "GET" && r === "/customers") return json({ list: [{ customer: CLIENT_CB }], next_offset: '["1765152000000","7"]' });
+  if (methode === "GET" && r === "/invoices") return json(applis.cbFactures ?? enListe("invoice", [FACTURE_CB("1042", 12900), FACTURE_CB("1043", 4500)]));
+  if (methode === "GET" && r === "/transactions") return json(applis.cbTransactions ?? enListe("transaction", [TRANSACTION_CB("txn_AzZ9qQ1ePZ9b3Ym", "1042", 12900), TRANSACTION_CB("txn_AzZ9qQ1ePZ9b3Yn", "1042", 12900)]));
+  return json({ api_error_code: "resource_not_found" }, 404);
+}
+/**
+ * Le faux Workable (lot A6 du plan 29), d'après @activepieces/piece-workable 0.3.5 : le jeton en Bearer, la liste des comptes
+ * qu'il voit sur workable.com (la vérification), les candidats d'un poste sur le sous-domaine du compte. `wkComptes` remplace
+ * les comptes vus ; `wkCandidats`, la réponse entière de la liste ; `wkLimite` : un 429 ; `echo` : l'en-tête reçu recopié.
+ */
+const WORKABLE = { compte: "atelier", hote: "atelier.workable.com", jeton: "JetonEssaiWorkable01" };
+const CANDIDAT_WK = (i, etape, o = {}) => ({
+  id: `3f8a${i}`, name: `Candidate ${i}`, firstname: "Candidate", lastname: String(i), headline: "Boulangère",
+  account: { subdomain: WORKABLE.compte, name: "Atelier Rive" }, job: { shortcode: "BOUL01", title: "Boulanger" },
+  stage: etape, disqualified: false, disqualification_reason: null, sourced: false,
+  profile_url: `https://${WORKABLE.hote}/backend/jobs/12/browser/applied/candidate/${i}`, email: `candidate${i}@exemple.fr`, domain: "exemple.fr",
+  phone: "+41 22 000 00 00", address: "Genève", summary: "Dix ans en boulangerie.", cover_letter: "Madame, Monsieur,", resume_url: `https://${WORKABLE.hote}/cv/${i}.pdf`,
+  tags: [], skills: [], social_profiles: [], experience_entries: [], education_entries: [],
+  created_at: `2026-12-1${i}T08:00:00Z`, updated_at: `2026-12-1${i}T09:00:00Z`, ...o,
+});
+function fauxWorkable(url, methode, entetes) {
+  if (applis.panne) return json({ error: "panne" }, 502);
+  if (applis.wkLimite) return json({ error: "Too many requests" }, 429);
+  if (applis.echo) return json({ error: `Bad request, received Authorization: ${entetes.get("authorization")}` }, 400);
+  if (applis.retiree || (entetes.get("authorization") ?? "") !== `Bearer ${WORKABLE.jeton}`) return json({ error: "Not authorized" }, 401);
+  if (methode !== "GET") return json({ error: "Not found" }, 404);
+  if (url.host === "workable.com" && url.pathname === "/spi/v3/accounts")
+    return json({ accounts: applis.wkComptes ?? [{ id: "61a1", name: "Atelier Rive", subdomain: WORKABLE.compte, description: null, summary: null, website_url: null }] });
+  if (url.host === WORKABLE.hote && url.pathname === "/spi/v3/candidates") {
+    if (applis.wkCandidats) return json(applis.wkCandidats);
+    const tous = [CANDIDAT_WK(1, "Applied"), CANDIDAT_WK(2, "Phone Screen", { sourced: true }), CANDIDAT_WK(3, "Applied", { disqualified: true, disqualification_reason: "Pas de permis" })];
+    return json({ candidates: tous.filter((c) => !url.searchParams.get("shortcode") || c.job.shortcode === url.searchParams.get("shortcode")) });
+  }
+  return json({ error: "Not found" }, 404);
 }
 function editeursLot(url, methode, entetes, corps) {
   const e = LOT_CLE[url.host];
@@ -3520,6 +3612,8 @@ export default {
     if (url.host === "api.stripe.com" || url.host === "api.notion.com") return faussesApplicationsCle(url, requete.method, requete.headers);
     if (url.host === "coda.io") return fauxCoda(url, requete.method, requete.headers, corps);
     if (url.host === FRESHSERVICE.hote) return fauxFreshservice(url, requete.method, requete.headers, corps);
+    if (url.host === CHARGEBEE.hote) return fauxChargebee(url, requete.method, requete.headers);
+    if (url.host === "workable.com" || url.host === WORKABLE.hote) return fauxWorkable(url, requete.method, requete.headers);
     if (Object.hasOwn(LOT_CLE, url.host)) return editeursLot(url, requete.method, requete.headers, corps);
     if (url.host === PANDADOC.hote) return fauxPandaDoc(url, requete.method, requete.headers, corps);
     if (Object.hasOwn(LOT_B, url.host)) return editeursB(url, requete.method, requete.headers, corps);

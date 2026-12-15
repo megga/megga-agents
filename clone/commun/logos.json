@@ -17,6 +17,7 @@
     "calendly": "calendly.svg",
     "canva": "canva.svg",
     "capsule_crm": "capsule_crm.svg",
+    "chargebee": "chargebee.svg",
     "clickup": "clickup.svg",
     "clockify": "clockify.svg",
     "close": "close.svg",
@@ -157,6 +158,7 @@
     "zoom": "zoom.svg"
   },
   "absents": [
-    "google_maps"
+    "google_maps",
+    "workable"
   ]
 }

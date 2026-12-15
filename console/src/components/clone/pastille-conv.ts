@@ -40,3 +40,13 @@ export function useDirePastille() {
     return () => compter((n) => n - 1);
   }, [compter]);
 }
+
+/**
+ * D'où part la fiche du clone : la pastille de l'en-tête, mesurée dans le cadre où la fiche est placée (coquille), le même
+ * repère pour la mesure et pour le placement. Le menu de la barre s'en sert aussi (coquille, AgentsDuRail).
+ */
+export function departDePastille(el: Element): { bw: number; bh: number; by: number } {
+  const b = el.getBoundingClientRect();
+  const z = el.closest("[data-zone-ecran]")?.getBoundingClientRect();
+  return { bw: Math.round(b.width), bh: Math.round(b.height), by: Math.round(b.top - (z?.top ?? 0)) };
+}

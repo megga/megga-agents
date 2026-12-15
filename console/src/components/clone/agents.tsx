@@ -21,9 +21,12 @@ type Contexte = {
   relire: () => Promise<void>;
   /** Le numéro de l'image de chaque agent : une image importée changée se relit. */
   versions: Record<number, number>;
-  /** La fiche ouverte ; n : son ouverture (une réouverture pendant la fermeture en est une autre). */
-  fiche: { id: number; depart: Depart; n: number } | null;
-  ouvrirFiche: (id: number, depart?: Depart) => void;
+  /**
+   * La fiche ouverte ; n : son ouverture (une réouverture pendant la fermeture en est une autre). `renommer` : ouverte sur son
+   * nom à changer (le menu de la barre, Renommer).
+   */
+  fiche: { id: number; depart: Depart; n: number; renommer?: boolean } | null;
+  ouvrirFiche: (id: number, depart?: Depart, renommer?: boolean) => void;
   /** Fermer cette ouverture-là seulement (n), puis rendre le focus à ce qui l'a ouverte. */
   fermerFiche: (n?: number) => void;
   creation: boolean;
@@ -120,13 +123,13 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
       relire,
       versions,
       fiche,
-      ouvrirFiche: (id, depart) => {
+      ouvrirFiche: (id, depart, renommer) => {
         // La liste pas encore lue (ou en panne) : relue, la fiche s'ouvre dès qu'elle arrive.
         if (!agents) void relire();
         avantFiche();
         const a = document.activeElement;
         if (!fiche) origine.current = a instanceof HTMLElement && a !== document.body ? a : null;
-        setFiche({ id, depart: depart ?? DEPART, n: ++ouvertures.current });
+        setFiche({ id, depart: depart ?? DEPART, n: ++ouvertures.current, renommer });
       },
       fermerFiche: (n) => {
         if (n !== undefined && fiche?.n !== n) return;

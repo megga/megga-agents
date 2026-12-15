@@ -563,6 +563,8 @@ describe("le Worker d'applications", () => {
       "coda update_row_by_id": { cle: { secret_text: "cle-essai-coda-1" }, autres: { docId: "AbCDeFGH", tableIdOrName: "grid-Clients1", rowIdOrName: "i-Ab12Cd", cells: { Ville: "Genève" } } },
       // A3 : la réponse publique à un ticket Freshservice, sans copie ni copie cachée.
       freshservice: { cle: { domain: "https://atelier.freshservice.com", api_key: "CleEssaiFreshservice01" }, autres: { ticket_id: 4521, body: "Texte." } },
+      // A6 : Workable, le compte tiré de l'adresse de la clé, jamais envoyé par le modèle.
+      workable: { cle: { account_url: "https://atelier.workable.com", access_token: "JetonEssaiWorkable01" }, autres: { shortcode: "BOUL01" } },
     };
     const entrees = APPLICATIONS_CLE.flatMap((a) => Object.entries(a.champsExclus ?? {}).flatMap(([action, champs]) => champs.map((champ) => ({ a, action, champ }))));
     expect(entrees.map((e) => `${e.a.id} ${e.action} ${e.champ}`)).toEqual([
@@ -576,6 +578,12 @@ describe("le Worker d'applications", () => {
       // A3 : la réponse à un ticket Freshservice ne part qu'au demandeur.
       "freshservice ai_reply_to_ticket cc_emails",
       "freshservice ai_reply_to_ticket bcc_emails",
+      // A6 : le compte Workable vient de l'adresse de la clé (applications/src/adaptateurs.ts).
+      "workable create_candidate_ai account_subdomain",
+      "workable create_candidate_ai resume_url",
+      "workable create_candidate_ai sourced",
+      "workable list_candidates account_subdomain",
+      "workable move_candidate_ai account_subdomain",
     ]);
     for (const { a, action, champ } of entrees) {
       const nom = `${a.id} ${action} ${champ}`;
