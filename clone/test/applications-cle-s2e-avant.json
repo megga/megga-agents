@@ -957,7 +957,8 @@
    "champsExclus": {
     "create_candidate_ai": [
      "account_subdomain",
-     "resume_url"
+     "resume_url",
+     "sourced"
     ],
     "list_candidates": [
      "account_subdomain"
@@ -63818,7 +63819,8 @@
   "workable": {
    "create_candidate_ai": [
     "account_subdomain",
-    "resume_url"
+    "resume_url",
+    "sourced"
    ],
    "list_candidates": [
     "account_subdomain"
