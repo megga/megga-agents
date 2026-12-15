@@ -117,3 +117,27 @@ export const textesMenuJournal = (tc: { arreter: string; annuler: string; modifi
   reprendre: tc.prevu.reprendre,
   lancer: tc.prevu.lancer,
 });
+
+/**
+ * Les lignes du menu d'une carte d'À valider (la toile, A-valider : menuCarte), dans son ordre et avec les mots de ses
+ * boutons : le geste (la toile écrit « Valider » ; ici le verbe de son bouton, « Envoyer », « Inviter »...), avec le cadenas
+ * au plancher ; Modifier, pour le texte d'un mail ; un trait, puis Écarter, en rouge (la toile écrit « Refuser »). Chacune aux
+ * conditions de son bouton : rien pendant qu'un geste est en route sur la carte ou son lot (celui du système reste) ; en
+ * édition, le geste seul, comme ses boutons ; le geste ni quand le clone attend, ni pour un mail sans texte, ni pour une carte
+ * dont le détail n'a jamais été montré (comme « Tout valider », rien ne part sans avoir été vu).
+ */
+export function lignesDeCarte(
+  c: { plancher: boolean; mail: boolean; vue: boolean; vide: boolean; edition: boolean },
+  etat: { attend: boolean; eteinte: boolean },
+  faire: { valider: () => void; modifier: () => void; ecarter: () => void },
+  textes: { geste: string; modifier: string; ecarter: string },
+): LigneMenu[] {
+  if (etat.attend) return [];
+  const l: LigneMenu[] = [];
+  if (!etat.eteinte && c.vue && !c.vide) l.push({ lib: textes.geste, ico: c.plancher ? "confidentialite" : "aValider", faire: faire.valider });
+  if (!c.edition) {
+    if (c.mail) l.push({ lib: textes.modifier, ico: "crayon", faire: faire.modifier });
+    l.push({ sep: true }, { lib: textes.ecarter, ico: "refuser", rouge: true, faire: faire.ecarter });
+  }
+  return sansTraitsVides(l);
+}
