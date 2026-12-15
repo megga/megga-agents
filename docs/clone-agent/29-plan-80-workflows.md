@@ -532,7 +532,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] A1, gestion de projet et notes (PR 550 ; OneNote au bloc G ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] A2, ventes (PR 553 ; FreshBooks remplacée par FreeAgent, Square sortie ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] A3, support et équipe (PR 560 ; Teams et Freshservice ; Gorgias, Help Scout, Webex et Discord sortis ; Intercom, Zoho Desk et Freshdesk attendent un lot de code ; reste : comptes d'essai, relevés, ouverture en essai)
-- [x] A4, marketing (PR A4 ; Reddit, Pinterest, Meta Ads, TikTok Ads, Kit et Omnisend ; Facebook, Instagram, YouTube et Google Business Profile attendent du code, ActiveCampaign W19 ; reste : comptes d'essai, relevés, ouverture en essai)
+- [x] A4, marketing (PR 562 ; Reddit, Pinterest, Meta Ads, TikTok Ads, Kit et Omnisend ; Facebook, Instagram, YouTube et Google Business Profile attendent du code, ActiveCampaign W19 ; reste : comptes d'essai, relevés, ouverture en essai)
 - [ ] G, Google par l'adresse
 - [ ] RF, le rattachement final
 
@@ -590,13 +590,13 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [ ] Facebook (attend un lot de code : la page de 15 chiffres prise pour un numéro de sécurité sociale)
 - [ ] Instagram (attend un lot de code : l'image et la publication en deux appels)
 - [ ] YouTube (attend un lot de code : le dépôt d'une vidéo)
-- [x] Pinterest (PR A4 ; publier, avec le tableau et un lien d'image ; reste : compte d'essai, relevé, ouverture en essai, mesures)
-- [x] Reddit (PR A4 ; publier, avec le titre et la communauté ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Pinterest (PR 562 ; publier, avec le tableau et un lien d'image ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Reddit (PR 562 ; publier, avec le titre et la communauté ; reste : compte d'essai, relevé, ouverture en essai, mesures)
 - [ ] Google Business Profile (attend un lot de code : la forme de l'établissement ; famille `avis_clients` en W19)
-- [x] Meta Ads (PR A4 ; le rapport de la semaine, avec le compte ; le budget attend du code ; reste : compte d'essai, relevé, ouverture en essai, mesures)
-- [x] TikTok Ads (PR A4 ; le rapport de la semaine, avec l'annonceur ; le budget attend du code ; reste : compte d'essai, relevé, ouverture en essai, mesures)
-- [x] Kit (PR A4 ; les résultats des campagnes ; le brouillon attend du code ; reste : compte d'essai, relevé, ouverture en essai, mesures)
-- [x] Omnisend (PR A4 ; les résultats des campagnes ; aucun outil de brouillon ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Meta Ads (PR 562 ; le rapport de la semaine, avec le compte ; le budget attend du code ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] TikTok Ads (PR 562 ; le rapport de la semaine, avec l'annonceur ; le budget attend du code ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Kit (PR 562 ; les résultats des campagnes ; le brouillon attend du code ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Omnisend (PR 562 ; les résultats des campagnes ; aucun outil de brouillon ; reste : compte d'essai, relevé, ouverture en essai, mesures)
 - [ ] ActiveCampaign (aucune action de campagne ; revient avec `ajouter-abonne`, W19)
 
 **A5**
