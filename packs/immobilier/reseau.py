@@ -188,6 +188,14 @@ def resume_recherche(c: dict) -> str:
                                  f"{milliers(c['surface'])} m²" if c.get("surface") else ""] if x)
 
 
+def genre_et_communes(recherche: str) -> tuple[str, str]:
+    """D'un résumé de resume_recherche : (le bien et sa transaction, « une maison à vendre » ; ses communes, « Cologny ou
+    Vandœuvres », ou « »). Une commune n'a jamais de virgule (_commune) : le découpage est sûr."""
+    parties = str(recherche or "").split(", ")
+    communes = parties[1] if len(parties) > 1 and not re.match(r"budget |\d", parties[1]) else ""
+    return parties[0], communes
+
+
 def decrire_bien(b: dict, majuscule: bool = True) -> str:
     """« Villa à vendre, Cologny, 6 chambres, 960 m², terrain 3’000 m², off-market »."""
     t = str(b.get("type") or "Bien")
@@ -556,6 +564,12 @@ class Reseau:
         d = await asyncio.to_thread(s.reseau.lire, ident)
         if d is None:
             return "inconnue"
+        if d.get("masques") and await asyncio.to_thread(self.masques_deja_dits, d):
+            # Le courtier sait déjà que ses masqués répondent : la mention ne repart pas ; sans autre bien, rien ne part.
+            d = {**d, "masques": 0}
+            if not d["propositions"]:
+                await asyncio.to_thread(s.reseau.marquer, ident, "doublon")
+                return "doublon"
         p = await asyncio.to_thread(s.partenaires.lire, d["partenaire"])
         refs = " et ".join(x["reference"] for x in d["propositions"])
         variables = [court(qui_dit(d), 120), court(refs or d["recherche"], 120)]
@@ -580,15 +594,25 @@ class Reseau:
             return f"*{qui_dit(d)} cherche pour un client*\n\nRecherche\n{d['recherche']}" + (f"\n\nBien qui correspond plus ou moins\n{bien}" if x else "")
         return f"*Autre bien pour {qui_dit(d)}*\n\nBien\n{bien}"
 
+    def masques_deja_dits(self, d: dict) -> bool:
+        """La dernière demande de ce partenaire dans les 24 heures avant celle-ci avait déjà des masqués, pour le même bien,
+        la même transaction et les mêmes communes : seuls le budget, les chambres ou la surface changent, et le courtier le sait."""
+        avant = [x for x in self.s.reseau.de_partenaire(d["partenaire"], d["cree"] - JOUR) if x["id"] != d["id"] and x["cree"] <= d["cree"]]
+        return bool(avant) and bool(avant[0].get("masques")) and genre_et_communes(avant[0]["recherche"]) == genre_et_communes(d["recherche"])
+
     @staticmethod
     def mention_masques(d: dict) -> str:
-        """Ce qu'Alix a dit au partenaire des biens masqués qui répondent : au courtier de les présenter."""
+        """Ce qu'Alix a dit au partenaire des biens masqués qui répondent, comptés sans le budget : au courtier de voir."""
         n = 0 if d["recherche"].startswith("la référence") else int(d.get("masques") or 0)
         if not n:
             return ""
+        communes = genre_et_communes(d["recherche"])[1]
+        ou = f"à {communes}" if communes else "dans ses critères"
         if n == 1:
-            return "Un de tes biens masqués correspond : je lui ai dit seulement qu'il en existe. À toi de le lui présenter."
-        return f"{n} de tes biens masqués correspondent : je lui ai dit seulement qu'il en existe. À toi de les lui présenter."
+            return (f"Un de tes biens masqués est de ce type {ou}, sans tenir compte du budget : je lui ai dit seulement qu'il en "
+                    "existe. À toi de voir s'il lui convient.")
+        return (f"{n} de tes biens masqués sont de ce type {ou}, sans tenir compte du budget : je lui ai dit seulement qu'il en "
+                "existe. À toi de voir s'ils lui conviennent.")
 
     def messages_demande(self, d: dict) -> list[dict]:
         masques = self.mention_masques(d)
