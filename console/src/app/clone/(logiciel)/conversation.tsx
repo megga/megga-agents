@@ -229,6 +229,8 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
           const z = window.getSelection();
           if (z && !z.isCollapsed && e.currentTarget.contains(z.anchorNode) && e.currentTarget.contains(z.focusNode)) t = String(z).trim();
           selAvant.current = { t: Date.now(), el: e.currentTarget, texte: t };
+          // Le navigateur ne remplace pas la sélection par le mot cliqué (la toile).
+          e.preventDefault();
           return;
         }
         appui(e, ouvrirIci);
@@ -581,7 +583,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
             ) : (
               <MessageClone
                 cible={typeof m.id === "number" ? cibleMessage(m.id) : undefined}
-                menu={menuDe(TC.menuMessage.de(profil.nom), m.texte)}
+                menu={menuDe(TC.menuMessage.de(profil.nom), [m.texte.trim() ? m.texte : "", ...phrasesDesRoutines(m.routines ?? [])].filter(Boolean).join("\n\n"))}
                 cartes={
                   m.cartes?.length || m.routines?.length ? (
                     <>
