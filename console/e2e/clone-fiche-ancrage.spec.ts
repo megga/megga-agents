@@ -89,14 +89,14 @@ test("la pastille reste dans la bande de la fiche quand le bandeau paraît", asy
   await expect(bandeau).toBeVisible();
   await page.waitForTimeout(400);
   const apres = await mesurer();
-  await context.setOffline(false);
-
   // Le bandeau est sous l'en-tête : la pastille n'a pas bougé.
   const sous = await page.evaluate(() => {
     const t = document.querySelector("header button[aria-expanded]")?.getBoundingClientRect();
     const b = [...document.querySelectorAll('[role="status"]')].find((e) => e.textContent?.trim() === "Hors ligne")?.getBoundingClientRect();
     return t && b ? Math.round(b.top - t.bottom) : null;
   });
+  await context.setOffline(false);
+
   expect(sous).not.toBeNull();
   expect(sous).toBeGreaterThanOrEqual(0);
   expect(apres.pastilleHaut).toBe(avant.pastilleHaut);
@@ -127,4 +127,16 @@ test("la pastille reste dans la bande de la fiche quand le bandeau paraît", asy
   expect(ailleurs.nomDansLaFiche).toContain(nomDuClone);
   // La ligne sous le nom aussi : « Votre clone », comme la pastille l'écrit.
   expect(ailleurs.nomDansLaFiche).toContain("Votre clone");
+
+  // Sur le Journal, « Hors ligne » est posé par la coquille AU-DESSUS de l'écran : la fiche, dans le même cadre que
+  // l'écran, descend avec lui de la hauteur du bandeau (sans ce cadre, elle resterait en place sous un écran poussé).
+  const hautFiche = () => page.evaluate(() => Math.round((document.querySelector(".ag-fiche") as HTMLElement).getBoundingClientRect().y));
+  const ficheAvant = await hautFiche();
+  await context.setOffline(true);
+  const enTete = page.getByRole("status").filter({ hasText: /^Hors ligne$/ });
+  await expect(enTete).toHaveCount(1, { timeout: 5000 });
+  await page.waitForTimeout(400);
+  const ficheApres = await hautFiche();
+  await context.setOffline(false);
+  expect(ficheApres - ficheAvant).toBeGreaterThan(30);
 });
