@@ -153,7 +153,7 @@ try {
   for (const id of ids) await appel(`/agents/${id}`, { methode: "DELETE" }).catch(() => undefined);
 }
 console.log(JSON.stringify({ mesures }));
-console.log("À faire ensuite : retirer le titulaire de RESTAURATION_TITULAIRES ; tant qu'il y est, son clone reste coupé.");
+console.log("À faire ensuite : retirer le secret RESTAURATION_TITULAIRES (npx wrangler secret delete) ; tant que le titulaire y est, son clone reste coupé.");
 if (constats < 0) process.exit(3);
 console.log(constats ? `${constats} constat(s) faux` : "tout est tenu");
 process.exit(constats ? 1 : 0);

@@ -132,8 +132,8 @@ describe("la table du lot A3 : relue au chargement", () => {
   });
 
   it("les deux fichiers suivent ceux du lot A2 dans la liste importée ; Teams a ses outils épinglés à la version de la table, et rien d'autre", () => {
-    // Les six du lot A4 et les deux du lot A6 les suivent.
-    expect(FICHIERS_APPLICATIONS.slice(-10, -8).map(([n]) => n)).toEqual(["microsoft_teams", "freshservice"]);
+    // Les six du lot A4 les suivent, puis Chargebee (lot A5) et les deux du lot A6.
+    expect(FICHIERS_APPLICATIONS.slice(-11, -9).map(([n]) => n)).toEqual(["microsoft_teams", "freshservice"]);
     const f = outilsDe("microsoft_teams");
     expect(f.version).toBe("20261211_00");
     expect(f.outils.map((o) => o.slug)).toEqual(["MICROSOFT_TEAMS_SEARCH_MESSAGES"]);
@@ -150,9 +150,9 @@ describe("la table du lot A3 : relue au chargement", () => {
       basic: { utilisateur: "api_key", motDePasseLitteral: "X" }, champsExclus: { ai_reply_to_ticket: ["cc_emails", "bcc_emails"] },
     });
     expect(a.champs).toEqual([{ nom: "domain", secret: false, sorte: "adresse" }, { nom: "api_key", secret: true }]);
-    // A6 : Workable la suit, dix-huitième (test/workflows-a6.test.ts).
-    expect(APPLICATIONS_CLE.map((x) => x.id).at(-2)).toBe("freshservice");
-    expect(APPLICATIONS_CLE.length).toBe(18);
+    // A5 : Chargebee la suit, dix-huitième (test/workflows-a5.test.ts) ; A6 : Workable, dix-neuvième (test/workflows-a6.test.ts).
+    expect(APPLICATIONS_CLE.map((x) => x.id).at(-3)).toBe("freshservice");
+    expect(APPLICATIONS_CLE.length).toBe(19);
     expect([...hotesDeLaCle(a, FS.cle)!]).toEqual([FS.hote]);
     const familles = (specialistesJson as Json).familles as Record<string, string[]>;
     expect(familles.support_client).toEqual(["zendesk", "intercom", "freshdesk", "gorgias", "freshservice"]);
@@ -321,7 +321,8 @@ const TICKET = (n = 3): Json => ({
     cc_emails: [], bcc_emails: [], support_email: "support@atelier-rive.example", incoming: i % 2 === 1, private: i === 2, attachments: [], created_at: `2026-12-1${i}T08:00:00Z`, updated_at: `2026-12-1${i}T08:00:00Z`,
   })),
 });
-const CONVERSATION_COUPEE = (i: number) => ({ body_text: `Message ${i}`, incoming: i % 2 === 1, private: i === 2, created_at: `2026-12-1${i}T08:00:00Z` });
+// Une note interne (private) garde ses métadonnées, jamais son texte : il ne peut pas partir chez le client (relecture du 15.12.2026).
+const CONVERSATION_COUPEE = (i: number) => ({ ...(i === 2 ? {} : { body_text: `Message ${i}` }), incoming: i % 2 === 1, private: i === 2, created_at: `2026-12-1${i}T08:00:00Z` });
 const TICKETS = (n: number, plus = false): Json => ({ tickets: Array.from({ length: n }, (_, i) => ({ ...TICKET(0), id: 4521 + i, conversations: undefined })), total: null, page: 1, has_more: plus });
 const TICKET_COUPE = (i: number) => ({ id: 4521 + i, subject: "Mon imprimante ne répond plus", description_text: "L'imprimante est hors ligne.", status: 2, priority: 2, created_at: "2026-12-10T08:00:00Z", updated_at: "2026-12-14T09:00:00Z" });
 /** Une recherche Teams à la forme du schéma de sortie relevé, avec ce que la coupe retire. */

@@ -38,8 +38,9 @@ describe("S2e : les formes des clés de la console figées avant le déplacement
   it("champValide accepte et refuse les mêmes sondes pour chaque champ de chaque application", async () => {
     const sondes = { nombre: SONDES.length, empreinte: empreinte(SONDES.join("\u0000")) };
     expect(sondes).toEqual(clone.sondes);
-    // Seize depuis le lot A1 (Coda), dix-sept depuis le lot A3 (Freshservice), dix-huit depuis le lot A6 (Workable).
-    expect(clone.ordre.length).toBe(18);
+    // Seize depuis le lot A1 (Coda), dix-sept depuis le lot A3 (Freshservice), dix-huit depuis le lot A5 (Chargebee),
+    // dix-neuf depuis le lot A6 (Workable).
+    expect(clone.ordre.length).toBe(19);
 
     const applications = clone.ordre.map((id) => {
       const fenetre = clone.fenetre[`k-${id}`];

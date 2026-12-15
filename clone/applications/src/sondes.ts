@@ -2,7 +2,8 @@
 // (sous-lot 26.4, W11) : Brevo, MailerLite et DeepL n'ont pas d'`auth.validate` ; celle de WooCommerce ne regarde que le
 // début de l'adresse, sans requête ; celle de PandaDoc avale toute erreur (un 429 ou une panne y devient une clé refusée) ;
 // celle de WordPress lit une route publique, qui répond sans la clé ; celle de Freshservice (lot A3 du plan 29) avale aussi
-// toute erreur ; celle de Workable (lot A6) ne lit pas le compte de l'adresse tapée. Une lecture sans effet chez l'éditeur, avec la clé
+// toute erreur, comme celle de Chargebee (lot A5) ; celle de Workable (lot A6) ne lit pas le compte de l'adresse tapée. Une
+// lecture sans effet chez l'éditeur, avec la clé
 // posée comme l'intégration la pose. Elle passe par le même `fetch` filtré que tout le Worker (src/creer.ts) : seulement les
 // hôtes de la famille, ou de la clé de l'appel, sans suivre de redirection.
 
@@ -186,6 +187,27 @@ export function jugerWorkable(statut: number, corps: unknown, auth: unknown): Ju
 }
 /** Les octets lus de la liste des comptes : une description de compte peut être longue. */
 export const MAX_WORKABLE = 262_144;
+
+/**
+ * Un site Chargebee : son nom, en minuscules, sous chargebee.com ; la même expression que la piece (normalizeChargebeeSite),
+ * qui ne construit que `https://<site>.chargebee.com/api/v2` (getChargebeeBaseUrl).
+ */
+const HOTE_CHARGEBEE = /^[a-z0-9][a-z0-9-]{0,62}\.chargebee\.com$/;
+/**
+ * Chargebee (lot A5 du plan 29) : un client au plus (GET /api/v2/customers?limit=1, la lecture de la vérification de la piece),
+ * sur l'hôte de l'adresse tapée, la clé ôtée de ses blancs en « Basic » sans mot de passe, comme la piece
+ * (getChargebeeAuthHeader). Une autre adresse que `<site>.chargebee.com` ne part pas. La vérification de la piece rend un
+ * refus sur toute erreur : un 429 ou une erreur de serveur ne dit rien de la clé (injoignableChargebee).
+ */
+export const sondeChargebee: Sonde = (auth) => {
+  const base = adresseSure(champ(auth, "site"));
+  const hote = base ? new URL(base).hostname : "";
+  return {
+    url: `${HOTE_CHARGEBEE.test(hote) ? `https://${hote}` : "https://adresse-refusee.invalid"}/api/v2/customers?limit=1`,
+    entetes: { authorization: `Basic ${btoa(`${champ(auth, "api_key").trim()}:`)}` },
+  };
+};
+export const injoignableChargebee = (statut: number) => statut === 429 || statut >= 500;
 
 /**
  * WordPress : l'utilisateur de la clé, son identifiant seul (GET /wp-json/wp/v2/users/me), sur l'adresse du site sans barre

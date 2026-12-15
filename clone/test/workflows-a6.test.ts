@@ -136,14 +136,14 @@ describe("la table du lot A6 : relue au chargement", () => {
     expect(GESTES.get("rh_recrutement__candidatures")!.applications.workable.version).toBeUndefined();
   });
 
-  it("Workable est la dix-huitième application à clé, de la famille « b », jointe à workable.com et à l'hôte de l'adresse ; au recrutement", () => {
+  it("Workable est la dix-neuvième application à clé, de la famille « b », jointe à workable.com et à l'hôte de l'adresse ; au recrutement", () => {
     const a = applicationCle("workable")!;
     expect(a).toMatchObject({
       id: "workable", nom: "Workable", famille: "b", genreCle: "CUSTOM_AUTH", hotes: ["workable.com"], hoteDe: "account_url", logo: "workable", actionsAjoutees: ["list_candidates"],
     });
     expect(a.champs).toEqual([{ nom: "account_url", secret: false, sorte: "adresse" }, { nom: "access_token", secret: true }]);
     expect(APPLICATIONS_CLE.map((x) => x.id).at(-1)).toBe("workable");
-    expect(APPLICATIONS_CLE.length).toBe(18);
+    expect(APPLICATIONS_CLE.length).toBe(19);
     expect([...hotesDeLaCle(a, WK.cle)!].sort()).toEqual([...HOTES_WK].sort());
     const familles = (specialistesJson as Json).familles as Record<string, string[]>;
     expect(familles.rh_recrutement).toEqual(["greenhouse", "lever", "workable", "bamboohr"]);

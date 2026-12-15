@@ -30,13 +30,13 @@ const refuseLu = (nom: string, f: (cle: Record<string, any>) => void, motif: str
 const refuseBati = (nom: string, f: (cle: Record<string, any>) => void, motif: string) => refuse(() => tableCle(avec([nom, casse(nom, f)])), motif);
 
 describe("la section « cle » des fichiers livrés", () => {
-  it("rebâtit APPLICATIONS_CLE : dix-huit applications (Coda depuis le lot A1, Freshservice depuis le lot A3, Workable depuis le lot A6), dans l'ordre de leur rang, gelées jusqu'au bout", () => {
+  it("rebâtit APPLICATIONS_CLE : dix-neuf applications (Coda depuis le lot A1, Freshservice depuis le lot A3, Chargebee depuis le lot A5, Workable depuis le lot A6), dans l'ordre de leur rang, gelées jusqu'au bout", () => {
     expect(APPLICATIONS_CLE.map((a) => a.id)).toEqual([
-      "stripe", "notion", "brevo", "mailerlite", "klaviyo", "close", "folk", "pipedrive", "clockify", "deepl", "pandadoc", "invoiceninja", "odoo", "woocommerce", "wordpress", "coda", "freshservice", "workable",
+      "stripe", "notion", "brevo", "mailerlite", "klaviyo", "close", "folk", "pipedrive", "clockify", "deepl", "pandadoc", "invoiceninja", "odoo", "woocommerce", "wordpress", "coda", "freshservice", "chargebee", "workable",
     ]);
     expect(tableCle(APPLICATIONS)).toEqual(APPLICATIONS_CLE);
     const rangs = APPLICATIONS.flatMap((f) => (f.cle ? [f.cle.rang] : []));
-    expect(rangs.slice().sort((a, b) => a - b)).toEqual(Array.from({ length: 18 }, (_, i) => i + 1));
+    expect(rangs.slice().sort((a, b) => a - b)).toEqual(Array.from({ length: 19 }, (_, i) => i + 1));
     const gele = (v: unknown, chemin: string): void => {
       if (!v || typeof v !== "object") return;
       expect(Object.isFrozen(v), chemin).toBe(true);

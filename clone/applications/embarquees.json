@@ -6,6 +6,7 @@
     "W11 (12.12.2026) : PandaDoc 0.3.6 recopie les mêmes bibliothèques qu'Invoice Ninja 0.5.4 (même bannière de licence, mêmes chaînes d'undici, de zod 4.3.6, de form-data, de mime-types) ; WordPress 0.9.6, celles de WooCommerce 0.5.2 et dayjs (la même copie que Klaviyo). Versions reprises de ces paquets, non relues dans un bun.lock plus récent.",
     "A1 (14.12.2026) : Coda 0.3.7 recopie les mêmes bibliothèques que Klaviyo 0.2.4 (mêmes bannières de licence, mêmes chaînes de form-data, de mime-types, d'ipaddr.js, de dayjs, de zod 4.3.6). Versions reprises de Klaviyo, non relues dans un bun.lock plus récent.",
     "A3 (15.12.2026) : Freshservice 0.3.3 recopie les mêmes bibliothèques que PandaDoc 0.3.6 et Invoice Ninja 0.5.4 (mêmes bannières de licence, mêmes codes d'erreur d'undici, mêmes chaînes de ws, de formdata-polyfill, de form-data, d'ipaddr.js, de zod 4.3.6). Versions reprises de ces paquets, non relues dans un bun.lock plus récent.",
+    "A5 (15.12.2026) : Chargebee 0.1.9 recopie les mêmes bibliothèques que Clockify 0.3.4 (même bannière de licence, celle de mime-types seule ; mêmes chaînes d'asynckit, de combined-stream, de delayed-stream, de form-data, d'ipaddr.js, de zod, de get-intrinsic et de ses petits modules). Versions reprises de Clockify, non relues dans un bun.lock plus récent.",
     "A6 (15.12.2026) : Workable 0.3.5 recopie les mêmes bibliothèques que Close 0.3.3 et Clockify 0.3.4 (mêmes bannières de licence, mêmes chaînes de form-data, de mime-types, d'ipaddr.js, de zod, de get-intrinsic et des petites bibliothèques de form-data). Versions reprises de Close, non relues dans un bun.lock plus récent."
   ],
   "bibliotheques": {
@@ -241,6 +242,30 @@
     }
   },
   "paquets": {
+    "@activepieces/piece-chargebee@0.1.9": [
+      "asynckit",
+      "call-bind-apply-helpers",
+      "combined-stream",
+      "delayed-stream",
+      "dunder-proto",
+      "es-define-property",
+      "es-errors",
+      "es-object-atoms",
+      "es-set-tostringtag",
+      "form-data",
+      "function-bind",
+      "get-intrinsic",
+      "get-proto",
+      "gopd",
+      "has-symbols",
+      "has-tostringtag",
+      "hasown",
+      "ipaddr.js",
+      "math-intrinsics",
+      "mime-db",
+      "mime-types",
+      "zod"
+    ],
     "@activepieces/piece-clockify@0.3.4": [
       "asynckit",
       "call-bind-apply-helpers",

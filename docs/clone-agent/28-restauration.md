@@ -33,13 +33,13 @@ Réponse : `{ signet, annuler, argent: { avant, apres, perdus }, arme_ms, redema
 ## 3. La procédure
 
 1. Fixer l'instant : la dernière seconde où les données du titulaire étaient justes. Noter l'heure en UTC et en millisecondes.
-2. Ouvrir la route pour ce titulaire seul : `RESTAURATION=essai`, `RESTAURATION_TITULAIRES=<t_…>`, puis redéployer la porte. C'est un déploiement, fait par Thomas ou Julien. Dès ce moment, le clone du titulaire est coupé.
+2. Ouvrir la route pour ce titulaire seul : poser son identifiant dans le secret `RESTAURATION_TITULAIRES` (`npx wrangler secret put RESTAURATION_TITULAIRES`, dans `clone/` ; jamais dans `wrangler.jsonc`, qui est public), puis `RESTAURATION=essai` dans `wrangler.jsonc` et redéployer la porte. C'est un déploiement, fait par Thomas ou Julien. Dès ce moment, le clone du titulaire est coupé.
 3. Couper le clone : `POST /interne/admin/couper { titulaire }`. Le titulaire reçoit « MEGGA a mis votre clone en pause. ». Il en recevra une seconde au retour si l'état rendu n'était pas coupé.
 4. Revenir à l'instant : `POST /interne/admin/restaurer { titulaire, quand }`. Garder `annuler` et `argent` hors du dépôt, avec la date. Sur un 502 ou un 500, ne rien relancer et laisser le titulaire dans la liste : désarmer par `annuler` (ou, sans lui, par un retour à l'heure de la coupure), puis reprendre en 4.
 5. Vérifier, clone toujours coupé : la fiche (`GET /interne/admin/titulaire?id=…`), le relevé et, avec l'accord du titulaire, ce qu'il voit. Une lecture en clair prouve que la clé de l'instance s'ouvre encore (section 4, la clé de zone).
 6. Réconcilier ce que le retour a fait revenir ou disparaître (section 4), avant toute relance.
 7. Si le résultat est faux : `POST /interne/admin/restaurer { titulaire, signet: annuler }` dans les 24 heures, puis reprendre en 1.
-8. Relancer : `POST /interne/admin/relancer { titulaire }`, puis vider `RESTAURATION_TITULAIRES` et redéployer la porte. Le clone ne repart vraiment qu'à ce moment.
+8. Relancer : `POST /interne/admin/relancer { titulaire }`, puis retirer le secret (`npx wrangler secret delete RESTAURATION_TITULAIRES`, qui prend effet tout de suite), remettre `RESTAURATION=fermee` et redéployer la porte. Le clone ne repart vraiment qu'à ce moment.
 
 ## 4. Ce qu'un retour fait revenir ou disparaître
 
