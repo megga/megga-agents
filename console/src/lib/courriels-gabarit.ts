@@ -87,6 +87,7 @@ export type DonneesCourriel =
   | { id: "valider"; agent: AgentParlant; action: string; lignes: [string, string][]; apercu?: string; lien: string }
   | { id: "a-refus"; montant: string; date: string; lien: string }
   | { id: "a-pause"; agent: Agent; montant: string; date: string; lien: string }
+  | { id: "a-veille"; agent: Agent; date: string; lien: string }
   | { id: "a-essai"; offre: string; date: string; prix: string; jours: number; lien: string }
   | { id: "a-renouvellement"; offre: string; date: string; prix: string; jours: number; lien: string }
   | { id: "a-plafond"; plafond: string; lien: string; lienCredits: string }
@@ -535,6 +536,17 @@ function modele(d: DonneesCourriel, images: string): Modele {
         bouton: b("Payer", d.lien),
         aide: true,
         ...agentEnScene(d.id, d.agent),
+      };
+    case "a-veille":
+      // Absent de v55, repris de la toile (Mail-Veille, 30 jours sans visite après une résiliation ; conditions, § 11) :
+      // le titre, la phrase et le bouton au signe près, sans mascotte ni récapitulatif. L'aperçu redit la phrase.
+      return {
+        sujet: "Votre compte est en veille",
+        apercu: `${d.agent.prenom} garde tout jusqu'au ${d.date}.`,
+        titre: "Votre compte est en veille",
+        corps: [`${d.agent.prenom} garde tout jusqu'au ${d.date}.`],
+        bouton: b("Choisir une offre", d.lien),
+        aide: true,
       };
     case "a-essai":
       return {

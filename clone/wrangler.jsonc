@@ -38,6 +38,8 @@
   ],
   // Les courriels du parrainage (docs/parrainage.md), écrits par l'instance du titulaire, seule à connaître son adresse.
   "send_email": [{ "name": "COURRIEL" }],
+  // Le passage du jour de la veille (src/porte/veille.ts), à 3 h 17 UTC : rien tant que VEILLE vaut « fermee ».
+  "triggers": { "crons": ["17 3 * * *"] },
   "vars": {
     // L'expéditeur des courriels, sur un sous-domaine à part, ouvert à Email Sending.
     "COURRIEL_DE": "parrainage@notifications.megga.ai",
@@ -76,6 +78,10 @@
     // La restauration (docs/clone-agent/28-restauration.md) : « fermee » ou « essai » (les seuls titulaires du secret
     // RESTAURATION_TITULAIRES).
     "RESTAURATION": "fermee",
+    // La veille des comptes sans abonnement (src/porte/veille.ts, conditions § 11) : « fermee », « a-vide » (le passage du
+    // jour compte ce qu'il ferait, sans rien écrire ni envoyer) ou « ouverte ». À vide d'abord, le temps de lire la liste
+    // (GET /interne/admin/veille), avant de l'ouvrir.
+    "VEILLE": "fermee",
     // Le plancher (docs/clone-agent/15) : un engagement à valider attend une preuve de moins de 10 minutes, que la console
     // dit (forte_le) : la clé d'accès ou le code de l'application ; pour un compte qui n'a ni l'une ni l'autre, le code reçu
     // à son courriel (décision de Julien du 29.11.2026, Q6 de l'audit).
