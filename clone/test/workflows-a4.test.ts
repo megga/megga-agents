@@ -304,7 +304,7 @@ describe("les formes des identifiants tapés : le compte Meta, l'annonceur TikTo
     expect(await executions()).toEqual([]);
   });
 
-  it("les mesures : le compte Meta en « act_ » n'est jamais pris pour une donnée sensible ; un annonceur TikTok sur dix environ a une clé de Luhn", () => {
+  it("les mesures : le compte Meta en « act_ » n'est jamais pris pour une donnée sensible ; un annonceur TikTok à clé de Luhn valable est refusé (un sur dix environ d'après la mesure du plan, non rejouée ici)", () => {
     expect(contientA(texteArguments({ object_id: COMPTE_META }))).toBe(false);
     expect(contientSecret(texteArguments({ object_id: COMPTE_META }))).toBe(false);
     // Les mêmes chiffres sans « act_ » : 15 chiffres qui commencent par 1 ou 2 (« secu-fr »).

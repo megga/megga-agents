@@ -621,6 +621,74 @@
         }
       }
     },
+    "comptabilite__factures_a_payer": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "organisation": { "type": "string" } } },
+      "applications": {
+        "quickbooks": {
+          "outil": "QUICKBOOKS_QUERY_BILLS",
+          "version": "20261207_00",
+          "champs": {},
+          "constantes": { "query": "SELECT * FROM Bill WHERE Balance > '0' ORDER BY DueDate MAXRESULTS 20" },
+          "coupe": "quickbooks_factures_fournisseurs"
+        },
+        "zoho_books": {
+          "outil": "ZOHO_BOOKS_LIST_BILLS",
+          "version": "20261211_00",
+          "champs": { "organisation": "organization_id" },
+          "constantes": { "per_page": 20, "sort_column": "balance", "sort_order": "D" },
+          "organisations_zoho": ["organization_id"],
+          "coupe": "zoho_books_factures_fournisseurs"
+        },
+        "freeagent": { "outil": "FREEAGENT_LIST_BILLS", "version": "20261123_00", "champs": {}, "constantes": { "view": "open_or_overdue", "per_page": 20 }, "coupe": "freeagent_factures_fournisseurs" },
+        "odoo": {
+          "outil": "odoo_find_invoices",
+          "champs": {},
+          "constantes": { "move_types.0": "in_invoice", "state": "posted", "payment_states.0": "not_paid", "payment_states.1": "partial", "limit": 20 },
+          "coupe": "odoo_factures"
+        }
+      }
+    },
+    "comptabilite__creances_agees": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "organisation": { "type": "string" } } },
+      "applications": {
+        "quickbooks": {
+          "outil": "QUICKBOOKS_GET_AGED_RECEIVABLES_REPORT",
+          "version": "20261207_00",
+          "champs": {},
+          "constantes": { "arpaid": "Unpaid" }
+        },
+        "zoho_books": {
+          "outil": "ZOHO_BOOKS_LIST_INVOICES",
+          "version": "20261211_00",
+          "champs": { "organisation": "organization_id" },
+          "constantes": { "status": "unpaid", "per_page": 20, "sort_column": "due_date", "sort_order": "A" },
+          "organisations_zoho": ["organization_id"],
+          "coupe": "zoho_books_factures"
+        },
+        "freeagent": { "outil": "FREEAGENT_LIST_INVOICES", "version": "20261123_00", "champs": {}, "constantes": { "view": "open_or_overdue", "per_page": 20 }, "coupe": "freeagent_factures" },
+        "odoo": {
+          "outil": "odoo_find_invoices",
+          "champs": {},
+          "constantes": { "move_types.0": "out_invoice", "state": "posted", "payment_states.0": "not_paid", "payment_states.1": "partial", "limit": 20 },
+          "coupe": "odoo_factures"
+        }
+      }
+    },
+    "comptabilite__bilan": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "quickbooks": {
+          "outil": "QUICKBOOKS_GET_BALANCE_SHEET_REPORT",
+          "version": "20261207_00",
+          "champs": {},
+          "constantes": { "date_macro": "Last Month", "summarize_column_by": "Total" }
+        },
+        "freeagent": { "outil": "FREEAGENT_LIST_ACCOUNTING_BALANCE_SHEET", "version": "20261123_00", "champs": {}, "dates": { "as_at_date": "fin_du_mois_dernier" } }
+      }
+    },
     "messagerie_equipe__messages_veille": {
       "genre": "lire",
       "entree": { "type": "object", "properties": {} },
@@ -656,6 +724,35 @@
           "constantes": { "submit": false },
           "litiges": ["dispute"]
         }
+      }
+    },
+    "facturation_paiement__paiements_echoues": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "stripe": {
+          "outil": "STRIPE_GET_EVENTS",
+          "version": "20261210_00",
+          "champs": {},
+          "constantes": { "type": "invoice.payment_failed", "limit": 20 },
+          "coupe": "stripe_paiements_echoues"
+        }
+      }
+    },
+    "facturation_paiement__abonnements": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "organisation": { "type": "string" } } },
+      "applications": {
+        "stripe": { "outil": "STRIPE_LIST_SUBSCRIPTIONS", "version": "20261210_00", "champs": {}, "constantes": { "limit": 20 }, "coupe": "stripe_abonnements" },
+        "zoho_invoice": {
+          "outil": "ZOHO_INVOICE_LIST_RECURRING_INVOICES",
+          "version": "20261119_00",
+          "champs": { "organisation": "organization_id" },
+          "constantes": { "filter_by": "Status.Active", "per_page": 20 },
+          "organisations_zoho": ["organization_id"],
+          "coupe": "zoho_invoice_abonnements"
+        },
+        "invoiceninja": { "outil": "list_recurring_invoices", "champs": {}, "constantes": { "schedule_state": "active", "per_page": 20 }, "coupe": "invoiceninja_abonnements" }
       }
     },
     "gestion_projet__creer_tache": {

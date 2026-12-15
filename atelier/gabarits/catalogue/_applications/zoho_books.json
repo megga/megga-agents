@@ -13,6 +13,15 @@
       ],
       "plafond": 20,
       "exiges": ["invoices"]
+    },
+    "zoho_books_factures_fournisseurs": {
+      "outil": "ZOHO_BOOKS_LIST_BILLS",
+      "chemins": [
+        "page_context.has_more_page", "bills[].bill_number", "bills[].vendor_name", "bills[].status", "bills[].date", "bills[].due_date", "bills[].currency_code",
+        "bills[].total", "bills[].balance"
+      ],
+      "plafond": 20,
+      "exiges": ["bills"]
     }
   }
 }

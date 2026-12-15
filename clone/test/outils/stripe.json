@@ -118,6 +118,64 @@
         "updateHint",
         "openWorldHint"
       ]
+    },
+    {
+      "slug": "STRIPE_GET_EVENTS",
+      "name": "List events",
+      "description": "Retrieves a list of Stripe events from the past 30 days with filtering and pagination. Use to track API activity and monitor webhook deliveries.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "types": {
+            "type": "array"
+          },
+          "created": {
+            "type": "object"
+          },
+          "starting_after": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "events",
+        "openWorldHint",
+        "readOnlyHint"
+      ]
+    },
+    {
+      "slug": "STRIPE_LIST_SUBSCRIPTIONS",
+      "name": "List subscriptions",
+      "description": "Retrieves a list of Stripe subscriptions, optionally filtered by various criteria such as customer, price, status, collection method, and date ranges, with support for pagination.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "customer": {
+            "type": "string"
+          },
+          "starting_after": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "subscriptions",
+        "readOnlyHint",
+        "idempotentHint",
+        "openWorldHint"
+      ]
     }
   ]
 }

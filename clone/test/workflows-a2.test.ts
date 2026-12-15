@@ -156,7 +156,9 @@ const AVANT: Record<string, string[]> = {
 /** Les gestes de la famille qu'une application ne porte pas (consigne du lot A2 : pourquoi, dans le plan). */
 /** Les gestes et les outils ajoutés par W16 (test/workflows-w16-ventes.test.ts) : hors du lot A2. */
 const W16 = ["crm__noter_contact", "crm__noter_affaire", "crm__creer_affaire", "crm__taches_ouvertes"];
-const OUTILS_W16 = new Set(W16.flatMap((g) => Object.values(GESTES.get(g)!.applications).map((c) => c.outil)));
+// W17 : les lectures de la finance, portées aussi vers FreeAgent, Zoho Books et Zoho Invoice (test/workflows-w17-finance.test.ts).
+const W17 = ["comptabilite__factures_a_payer", "comptabilite__creances_agees", "comptabilite__bilan", "facturation_paiement__abonnements"];
+const OUTILS_W16 = new Set([...W16, ...W17].flatMap((g) => Object.values(GESTES.get(g)!.applications).map((c) => c.outil)));
 const NON_PORTES: [A, string][] = [
   ["zoho", "crm__creer_tache"], ["salesforce", "crm__creer_tache"], ["attio", "crm__creer_contact"], ["capsule_crm", "crm__affaires"], ["dynamics365", "crm__chercher_contact"],
   ["freeagent", "comptabilite__compte_resultat"], ["freeagent", "comptabilite__saisir_facture_fournisseur"],
@@ -202,7 +204,7 @@ describe("la table du lot A2 : relue au chargement", () => {
     const portes = new Set(Object.values(PORTES).flatMap((p) => Object.keys(p)));
     for (const [nom, x] of GESTES)
       for (const a of Object.keys(x.applications))
-        if ((A2 as readonly string[]).includes(a) && !W16.includes(nom)) expect(Object.hasOwn(PORTES[nom] ?? {}, a), `${nom} ${a}`).toBe(true);
+        if ((A2 as readonly string[]).includes(a) && ![...W16, ...W17].includes(nom)) expect(Object.hasOwn(PORTES[nom] ?? {}, a), `${nom} ${a}`).toBe(true);
     expect(portes).toEqual(new Set(A2));
     for (const x of GESTES.values()) for (const a of ["square", "freshbooks", "zoho_crm"]) expect(x.applications[a]).toBeUndefined();
   });
@@ -213,7 +215,7 @@ describe("la table du lot A2 : relue au chargement", () => {
     for (const a of A2) {
       const c = Object.values(PORTES).flatMap((p) => (p[a] ? [p[a]!] : []));
       const f = outilsDe(a);
-      expect(f.outils.map((o) => o.slug).filter((o) => !OUTILS_W16.has(o)).sort(), a).toEqual(c.map((x) => x.outil).sort());
+      expect(f.outils.map((o) => o.slug).filter((o) => !OUTILS_W16.has(o) || c.some((x) => x.outil === o)).sort(), a).toEqual(c.map((x) => x.outil).sort());
       for (const x of c) expect(f.version, a).toBe(x.version);
     }
   });
