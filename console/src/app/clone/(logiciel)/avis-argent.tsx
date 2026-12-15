@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { AvisHorsLigne } from "@/components/clone/etats";
 import { BOUTON } from "@/components/clone/styles";
 import { FenetrePreuve } from "@/components/compte/preuve";
 import { type Avis, adresseStripe, centimesDuCredit, type Paiement, prix } from "@/lib/clone-paiement";
@@ -149,7 +150,8 @@ export function AvisArgent({ avis, paiement, nom }: { avis: Avis; paiement: Paie
       bouton = { libelle: A.choisirOffre, vers: FORFAIT };
       break;
   }
-  if (avis.genre === "vingt" && (ecarte || ecarteGarde || !avis.fin)) return null;
+  // Les 20 % écartés : la place revient à « Hors ligne », le seul avis qui vient après l'argent dans le bandeau unique.
+  if (avis.genre === "vingt" && (ecarte || ecarteGarde || !avis.fin)) return <AvisHorsLigne />;
   const plafondDit = p.usage.plafond === null ? null : prix(p.usage.plafond, p.devise);
 
   return (
