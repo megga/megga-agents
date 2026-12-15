@@ -233,6 +233,12 @@ describe("la table et les routes", () => {
     await brancherServeur("linkedin", 2);
     expect(await reseaux()).toEqual({ famille: "reseaux_sociaux", application: "linkedin", branchees: ["youtube", "linkedin"] });
     expect(await ligne()).toEqual([{ famille: "reseaux_sociaux", application: "linkedin" }]);
+    // Le titulaire ne peut pas la choisir : elle ne servirait pas.
+    await expect(dans(titulaire, async (m) => defauts.choisir(m as unknown as VraiMagasin, "reseaux_sociaux", "youtube"))).rejects.toThrow("application sans geste dans cette famille");
+    expect(await ligne()).toEqual([{ famille: "reseaux_sociaux", application: "linkedin" }]);
+    // Une ligne d'avant la relecture, pour YouTube : jamais montrée, LinkedIn est dit, comme au lancement.
+    await dans(titulaire, async (m) => m.sql("UPDATE applications_defaut SET application = 'youtube' WHERE famille = 'reseaux_sociaux'"));
+    expect(await reseaux()).toEqual({ famille: "reseaux_sociaux", application: "linkedin", branchees: ["youtube", "linkedin"] });
   });
 
   it("PUT refuse une famille inconnue, une application non branchée, un corps invalide ; rien ne change", async () => {
