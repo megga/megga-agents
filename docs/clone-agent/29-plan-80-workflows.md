@@ -547,7 +547,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] A2, ventes (PR 553 ; FreshBooks remplacée par FreeAgent, Square sortie ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] A3, support et équipe (PR 560 ; Teams et Freshservice ; Gorgias, Help Scout, Webex et Discord sortis ; Intercom, Zoho Desk et Freshdesk attendent un lot de code ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] A4, marketing (PR 562 ; Reddit, Pinterest, Meta Ads, TikTok Ads, Kit et Omnisend ; Facebook, Instagram, YouTube et Google Business Profile attendent du code, ActiveCampaign W19 ; reste : comptes d'essai, relevés, ouverture en essai)
-- [x] A5, commerce et signature (PR à venir ; Chargebee par sa clé ; Shopify et Zoho Sign attendent du code ; BigCommerce, Zoho Inventory, Gumroad, BoldSign et Mollie sortis ; reste : comptes d'essai, relevés, ouverture en essai)
+- [x] A5, commerce et signature (PR 569 ; Chargebee par sa clé ; Shopify et Zoho Sign attendent du code ; BigCommerce, Zoho Inventory, Gumroad, BoldSign et Mollie sortis ; reste : comptes d'essai, relevés, ouverture en essai)
 - [ ] G, Google par l'adresse
 - [ ] RF, le rattachement final
 
@@ -622,7 +622,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [ ] Gumroad (sortie : ventes sans montant)
 - [ ] BoldSign (sortie : aucun geste)
 - [ ] Zoho Sign (attend du code ; le rappel seul entrerait)
-- [x] Chargebee (PR à venir ; factures ouvertes et paiements échoués, en lecture seule ; abonnements non portés ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Chargebee (PR 569 ; factures ouvertes et paiements échoués, en lecture seule ; abonnements non portés ; reste : compte d'essai, relevé, ouverture en essai, mesures)
 - [ ] Mollie (sortie : aucun geste en donnée)
 
 **A6**
