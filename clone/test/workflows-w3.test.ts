@@ -663,7 +663,9 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
     const copies = [...WORKFLOWS.values()].filter((g) => g.id.endsWith(".rediger-post"));
     expect(copies.length).toBeGreaterThan(0);
     for (const g of copies) {
-      expect(besoinDuTitulaire(g), g.id).toBe(false);
+      // Depuis A4, la communauté, le tableau et l'image passent de l'entrée à des champs hors des textes libres : le post a
+      // besoin du titulaire. Il lui était déjà réservé, parce qu'il publie en son nom.
+      expect(besoinDuTitulaire(g), g.id).toBe(true);
       expect(reserveAuTitulaire(g), g.id).toBe(true);
     }
     const clone = copies.find((g) => copieDuClone(g))!;

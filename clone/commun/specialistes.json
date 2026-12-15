@@ -83,7 +83,9 @@
       "klaviyo",
       "sendgrid",
       "activecampaign",
-      "mailerlite"
+      "mailerlite",
+      "kit",
+      "omnisend"
     ],
     "reseaux_sociaux": [
       "linkedin",
@@ -92,11 +94,13 @@
       "facebook",
       "youtube",
       "reddit",
-      "tiktok"
+      "tiktok",
+      "pinterest"
     ],
     "publicite": [
       "googleads",
-      "metaads"
+      "metaads",
+      "tiktok_ads"
     ],
     "analytique": [
       "google_analytics",

@@ -1,0 +1,37 @@
+{
+  "application": "kit",
+  "version": "20261210_00",
+  "outils": [
+    {
+      "slug": "KIT_LIST_BROADCAST_STATS",
+      "name": "List Broadcast Stats",
+      "description": "List cursor-paginated delivery and engagement statistics for drafts and broadcasts sent within Kit's five-year retention window. Filter by lifecycle status or sent time; use KIT_GET_BROADCAST_STATS for one known broadcast.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "enum": [
+              "draft",
+              "scheduled",
+              "sending",
+              "completed",
+              "aborted"
+            ],
+            "type": "string"
+          },
+          "per_page": {
+            "type": "integer",
+            "maximum": 1000,
+            "minimum": 1
+          }
+        }
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "readOnlyHint",
+        "broadcasts"
+      ]
+    }
+  ]
+}

@@ -63,6 +63,12 @@ import zoho_books from "../../atelier/gabarits/catalogue/_applications/zoho_book
 import zoho_invoice from "../../atelier/gabarits/catalogue/_applications/zoho_invoice.json";
 import microsoft_teams from "../../atelier/gabarits/catalogue/_applications/microsoft_teams.json";
 import freshservice from "../../atelier/gabarits/catalogue/_applications/freshservice.json";
+import reddit from "../../atelier/gabarits/catalogue/_applications/reddit.json";
+import pinterest from "../../atelier/gabarits/catalogue/_applications/pinterest.json";
+import metaads from "../../atelier/gabarits/catalogue/_applications/metaads.json";
+import tiktok_ads from "../../atelier/gabarits/catalogue/_applications/tiktok_ads.json";
+import kit from "../../atelier/gabarits/catalogue/_applications/kit.json";
+import omnisend from "../../atelier/gabarits/catalogue/_applications/omnisend.json";
 import type { DeclarationForme } from "./formes";
 
 /** Chaque fichier livré, par son nom (sans « .json »), dans l'ordre des tables (plus haut). */
@@ -120,6 +126,14 @@ export const FICHIERS_APPLICATIONS: readonly (readonly [string, unknown])[] = Ob
   // Le lot A3 du plan 29 : Microsoft Teams sur la voie du fournisseur de connexions, Freshservice par sa clé.
   ["microsoft_teams", microsoft_teams],
   ["freshservice", freshservice],
+  // Le lot A4 du plan 29 : Reddit et Pinterest publient, Meta Ads et TikTok Ads rendent le rapport de la semaine, Kit et
+  // Omnisend les résultats des campagnes ; tous sur la voie du fournisseur de connexions.
+  ["reddit", reddit],
+  ["pinterest", pinterest],
+  ["metaads", metaads],
+  ["tiktok_ads", tiktok_ads],
+  ["kit", kit],
+  ["omnisend", omnisend],
 ] as const);
 
 export const VERSION_APPLICATIONS = 1;

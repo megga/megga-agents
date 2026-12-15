@@ -311,6 +311,8 @@ describe("la table de W7 : relue au chargement", () => {
       "fiches_salesforce", "affaires_salesforce", "fiches_capsule", "affaires_dynamics",
       // A2 : l'organisation de Zoho Books et de Zoho Invoice (test/workflows-a2.test.ts).
       "organisations_zoho",
+      // A4 : la communauté Reddit, le tableau Pinterest, le compte Meta Ads et l'annonceur TikTok Ads (test/workflows-a4.test.ts).
+      "communautes_reddit", "tableaux_pinterest", "comptes_meta_ads", "annonceurs_tiktok",
     ]);
   });
 
@@ -346,7 +348,7 @@ describe("la table de W7 : relue au chargement", () => {
 
   it("les textes libres de W6 (et de W8, pour Mailchimp ; de W11, pour WordPress et PandaDoc) restent les seuls : un titre ou un corps de document Google, refusé", () => {
     expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({
-      title: ["linear", "notion", "wordpress", "microsoft_planner", "salesforce"], description: ["linear", "clickup", "jira", "capsule_crm", "dynamics365"], markdown: ["notion"], uncategorized_text: ["stripe"],
+      title: ["linear", "notion", "wordpress", "microsoft_planner", "salesforce", "reddit", "pinterest"], description: ["linear", "clickup", "jira", "capsule_crm", "dynamics365", "pinterest"], markdown: ["notion"], uncategorized_text: ["stripe"],
       settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"], message: ["pandadoc"],
       // N2 : le nom d'une campagne Brevo ou MailerLite, et le texte d'aperçu de Brevo.
       name: ["brevo", "mailerlite", "pandadoc", "trello", "asana", "clickup", "coda", "dynamics365"], preview_text: ["brevo"],
@@ -357,6 +359,8 @@ describe("la table de W7 : relue au chargement", () => {
       detail: ["capsule_crm"],
       // W16 (test/workflows-w6.test.ts).
       dealname: ["hubspot"], note_text: ["dynamics365"],
+      // A4 : le texte et le titre d'un post Reddit, la description et le titre d'une épingle (test/workflows-a4.test.ts).
+      text: ["reddit"],
     });
     const geste = (libre: string) => () =>
       lireGeste("documents_notes__essai", {

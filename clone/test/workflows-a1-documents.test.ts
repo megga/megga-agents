@@ -141,8 +141,8 @@ describe("la table du lot A1, les documents", () => {
     // A3 : Freshservice la suit, dix-septième (test/workflows-a3.test.ts).
     expect(APPLICATIONS_CLE.map((a) => a.id).slice(-2)).toEqual(["coda", "freshservice"]);
     expect(APPLICATIONS_CLE.length).toBe(17);
-    // Les huit du lot A2 les suivent (test/workflows-a2.test.ts), puis les deux du lot A3.
-    expect(FICHIERS_APPLICATIONS.slice(-12, -10).map(([n]) => n)).toEqual(["confluence", "coda"]);
+    // Les huit du lot A2 les suivent (test/workflows-a2.test.ts), puis les deux du lot A3 et les six du lot A4.
+    expect(FICHIERS_APPLICATIONS.slice(-18, -16).map(([n]) => n)).toEqual(["confluence", "coda"]);
     // Confluence n'est pas une application à clé ; ses outils épinglés sont à la version de la table.
     expect(applicationCle("confluence")).toBeUndefined();
     // W15 : la recherche s'y ajoute.
