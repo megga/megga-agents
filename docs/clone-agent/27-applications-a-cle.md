@@ -19,7 +19,7 @@ instance du titulaire ──RPC──▶ relais ──RPC──▶ megga-clone-a
 
 ## La clé du titulaire
 
-- Elle arrive par `POST /applications/cle` (`{application, cle}`) (refusée au niveau Strict), une fois l'application permise (`APPLICATIONS_CLE` : `ferme` aujourd'hui, `essai` pour la liste `APPLICATIONS_CLE_TITULAIRES`, `ouvert` pour tous). Une application de `APPLICATIONS_EN_ESSAI` n'est ouverte qu'aux titulaires de `APPLICATIONS_CLE_TITULAIRES`, même la voie ouverte à tous ; une application de `APPLICATIONS_FERMEES` est fermée à tous.
+- Elle arrive par `POST /applications/cle` (`{application, cle}`) (refusée au niveau Strict), une fois l'application permise (`APPLICATIONS_CLE` : `ferme` aujourd'hui, `essai` pour la liste du secret `APPLICATIONS_CLE_TITULAIRES`, posée par Julien et jamais dans `wrangler.jsonc`, `ouvert` pour tous). Une application de `APPLICATIONS_EN_ESSAI` n'est ouverte qu'aux titulaires de `APPLICATIONS_CLE_TITULAIRES`, même la voie ouverte à tous ; une application de `APPLICATIONS_FERMEES` est fermée à tous.
 - `cleValide` refuse tout ce qui n'a pas exactement les champs de l'application, chaque champ selon sa règle (`ChampCle`) :
   - toute valeur n'a que des lettres, des chiffres et « _ - . : », 2 000 au plus. Jamais de guillemet, de barre oblique inverse, d'espace ni de retour à la ligne, qui s'échapperaient dans un texte et déjoueraient le masquage ;
   - un champ secret a sa `forme`, longueur comprise, et au moins 8 caractères. Sans forme publiée par l'éditeur, la forme commune : de 8 à 500 lettres, chiffres, « _ » ou « - ». Le point et le deux-points ne passent que dans la forme d'une application qui les demande (Close, MailerLite, DeepL) ;

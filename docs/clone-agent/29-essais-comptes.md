@@ -40,13 +40,13 @@ Aucun outil ne fait aujourd'hui cette comparaison : aucun essai ne lit `clone/te
 
 ### 1.4 L'ouverture en essai (S6)
 
-Il n'y a ni route, ni écran, ni script pour ouvrir une voie ou une application en essai. On le fait en changeant les variables de `clone/wrangler.jsonc`, puis en déployant le clone par `deployer-clone.yml`, sur « Fusionne et déploie » de Julien.
+Il n'y a ni route, ni écran, ni script pour ouvrir une voie ou une application en essai. On le fait en deux temps. Julien pose d'abord la liste des titulaires d'essai de la voie dans son secret (`npx wrangler secret put COMPOSIO_TITULAIRES` ou `APPLICATIONS_CLE_TITULAIRES`, depuis `clone/`) : un secret, pour que le dépôt public ne dise pas quels comptes ont des droits de plus, qui prend effet tout de suite et vaut une liste vide tant qu'il est absent. Puis on change l'interrupteur ou `APPLICATIONS_EN_ESSAI` dans `clone/wrangler.jsonc` et on déploie le clone par `deployer-clone.yml`, sur « Fusionne et déploie » de Julien.
 
 - Tant qu'une voie est fermée aux autres, on la passe en `essai` avec la liste de ses titulaires d'essai : `APPLICATIONS_CLE` et `APPLICATIONS_CLE_TITULAIRES` pour la voie à clé, l'interrupteur et la liste équivalents pour la voie du fournisseur de connexions. Toutes les applications de la voie s'ouvrent alors aux titulaires de la liste, et à eux seuls (`clesPermises` et son équivalent, `clone/src/titulaire/tiers.ts`).
 - Quand une voie est ouverte à tous, une application pas encore essayée entre dans `APPLICATIONS_EN_ESSAI` (`c-<id>` ou `k-<id>`) : elle reste ouverte aux seuls titulaires d'essai de sa voie (`applicationFermeePour`). `APPLICATIONS_FERMEES` l'emporte toujours.
 - L'ouverture de la voie à bouton, même en essai, attend l'offre payante du fournisseur avec l'option sans conservation (décision 7 du plan, décision du 08.12.2026).
 - Il n'y a pas d'environnement d'essai déployé : `MODE` vaut `production`, et le titulaire d'essai vit en production, sur `app.megga.ai`.
-- Non réglé : `clone/wrangler.jsonc` est dans le dépôt public, et y écrire la liste des titulaires d'essai y met leur identifiant. Comment poser ces listes hors du fichier est à trancher par Julien avant la première ouverture.
+- Les quatre listes de titulaires d'essai (`COMPOSIO_TITULAIRES`, `APPLICATIONS_CLE_TITULAIRES`, `RESTAURATION_TITULAIRES`, `PAIEMENT_TEST_TITULAIRES`) sont des secrets depuis le 15.12.2026 et ne s'écrivent jamais dans `clone/wrangler.jsonc` : wrangler refuse un nom posé à la fois en variable et en secret. Une session ne les pose ni ne les lit.
 
 ### 1.5 Le rejeu de chaque workflow de la famille
 
