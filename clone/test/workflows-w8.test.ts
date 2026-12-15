@@ -446,9 +446,10 @@ describe("les candidatures d'un poste", () => {
     const { jeton, titulaire } = await titulaireAvec("w8-candidatures@exemple.fr", "greenhouse");
     const r = await lancer(titulaire, ID, { poste: "4012", sujet: "Candidatures" });
     expect(await executions()).toEqual([{ outil: "GREENHOUSE_LIST_APPLICATIONS", args: { job_ids: [4012], status: "active", per_page: 25 } }]);
-    // A6 : coupée, la lecture est rédigée par le modèle extérieur, pseudonymisée ; les étapes de deux mots à majuscule y
-    // partent masquées comme des noms (test/workflows-a6.test.ts). La date et les réponses restent.
-    const redaction = (await redactions()).at(-1)!;
+    const [redaction] = await redactions();
+    expect(redaction).toContain("Application Review");
+    expect(redaction).toContain("Phone Screen");
+    // A6 : la coupe garde la date et les réponses.
     expect(redaction).toContain("2026-12-02T09:00:00Z");
     expect(redaction).toContain("levain");
     expect(redaction).toContain("never suggest rejecting, advancing, interviewing or hiring anyone");

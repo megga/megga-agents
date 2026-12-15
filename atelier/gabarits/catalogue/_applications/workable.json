@@ -41,7 +41,7 @@
     "hoteDe": "account_url",
     "actionsAjoutees": ["list_candidates"],
     "champsExclus": {
-      "create_candidate_ai": ["account_subdomain", "resume_url"],
+      "create_candidate_ai": ["account_subdomain", "resume_url", "sourced"],
       "list_candidates": ["account_subdomain"],
       "move_candidate_ai": ["account_subdomain"]
     }

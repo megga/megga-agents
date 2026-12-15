@@ -377,12 +377,9 @@ describe("candidatures-poste, avec Workable et avec Greenhouse", () => {
     const r = await lancer(titulaire, ID, { poste: "BOUL01", sujet: "Candidatures" });
     expect(r).toMatchObject({ etat: "en_pause" });
     expect(await versWorkable()).toEqual([{ hote: WK.hote, methode: "GET", chemin: "/spi/v3/candidates", q: "?shortcode=BOUL01&limit=25" }]);
-    // Coupée, la lecture va au modèle extérieur par le sas : une étape de deux mots à majuscule (« Phone Screen ») y passe
-    // pour un nom de personne et part masquée, comme l'étape « Application Review » de Greenhouse (constat du lot A6).
     const redaction = (await redactions()).at(-1)!;
     expect(redaction).toContain('\\"stage\\":\\"Applied\\"');
     expect(redaction).toContain('\\"disqualified\\":true');
-    expect(redaction).not.toContain("Phone Screen");
     for (const parti of ["3f8a", "Candidate 1", "candidate1@exemple.fr", "+41 22", "atelier.workable.com", "Pas de permis", "JetonEssaiWorkable01"]) expect(redaction, parti).not.toContain(parti);
     const props = await propositions(titulaire, r.id);
     expect(props.map((p) => p.outil)).toEqual(["envoyer_mail"]);
@@ -445,7 +442,7 @@ describe("resume-pr, avec Bitbucket", () => {
 });
 
 describe("au déploiement", () => {
-  it("l'en-tête des deux gestes ne change pas : une pause sur GitHub ou Greenhouse ne change pas ; celle de Greenhouse change par sa coupe", async () => {
+  it("l'en-tête des deux gestes ne change pas : une pause sur GitHub ne change pas ; celle de Greenhouse change par sa coupe", async () => {
     const gestes = structuredClone((table as Json).gestes) as Json;
     delete gestes.developpement__lire_pr.applications.bitbucket;
     delete gestes.rh_recrutement__candidatures.applications.workable;

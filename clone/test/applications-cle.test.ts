@@ -581,6 +581,7 @@ describe("le Worker d'applications", () => {
       // A6 : le compte Workable vient de l'adresse de la clé (applications/src/adaptateurs.ts).
       "workable create_candidate_ai account_subdomain",
       "workable create_candidate_ai resume_url",
+      "workable create_candidate_ai sourced",
       "workable list_candidates account_subdomain",
       "workable move_candidate_ai account_subdomain",
     ]);
