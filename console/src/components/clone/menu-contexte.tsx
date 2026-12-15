@@ -247,10 +247,10 @@ export function useMenuContexte() {
               fermer(ouvert.clavier);
               l.faire();
             }}
-            className={`flex h-10 w-full flex-none cursor-pointer items-center gap-3 rounded-[10px] border-0 bg-transparent pr-2.5 pl-3 text-left outline-none [-webkit-tap-highlight-color:transparent] hover:bg-c-champ-5 focus-visible:bg-c-champ-5 focus-visible:outline-none @max-[700px]:h-[46px] @max-[700px]:text-[15px] ${l.rouge ? "text-c-rouge-texte" : "text-c-texte"}`}
+            className={`flex h-10 w-full flex-none cursor-pointer items-center gap-3 rounded-[10px] border-0 bg-transparent pr-2.5 pl-3 text-left outline-none [-webkit-tap-highlight-color:transparent] hover:bg-c-champ-5 focus-visible:bg-c-champ-5 focus-visible:outline-none @max-[700px]:h-[46px] @max-[700px]:text-[15px] ${l.rouge ? "text-c-rouge" : "text-c-texte"}`}
           >
             {l.ico && (
-              <span className={l.rouge ? "text-c-rouge-texte" : "text-c-texte-2"}>
+              <span className={l.rouge ? "text-c-rouge" : "text-c-texte-2"}>
                 <IconeClone nom={l.ico} className="size-[18px]" />
               </span>
             )}
