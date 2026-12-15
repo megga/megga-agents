@@ -59,3 +59,19 @@ export function lignesDuMessage(
   if (d) l.push({ lib: textes.telecharger, ico: "telecharger", faire: () => faire.telecharger(d) });
   return l;
 }
+
+/**
+ * Les lignes du menu d'un agent dans la barre (la toile, Rail : menuDe), dans son ordre : Ouvrir la fiche, un trait, puis
+ * Renommer, que le clone n'a pas (son prénom est celui du profil). Les autres lignes de la toile attendent ce qui les fait
+ * marcher : Appeler (l'appel vocal), Groupe et Épingler (les dossiers et les épinglés de la barre), Mettre en pause (un agent
+ * arrêté sans être supprimé), Montrer au support (une conversation ouverte à MEGGA pour 24 heures), Archiver.
+ */
+export function lignesDuRail(
+  agent: { clone: boolean },
+  faire: { fiche: () => void; renommer: () => void },
+  textes: { ouvrirFiche: string; renommer: string },
+): LigneMenu[] {
+  const l: LigneMenu[] = [{ lib: textes.ouvrirFiche, ico: "fiche", faire: faire.fiche }, { sep: true }];
+  if (!agent.clone) l.push({ lib: textes.renommer, ico: "crayon", faire: faire.renommer });
+  return sansTraitsVides(l);
+}

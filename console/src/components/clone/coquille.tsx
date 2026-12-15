@@ -5,8 +5,9 @@ import { usePathname, useRouter, useSelectedLayoutSegment } from "next/navigatio
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FournirHabitsCompte } from "@/components/compte/habits";
 import { oublierPremiersPas, type Profil } from "@/lib/clone-premiers-pas";
-import { PREMIER, specialiteDe } from "@/lib/clone-agents";
+import { type AgentVu, PREMIER, specialiteDe } from "@/lib/clone-agents";
 import { cleRecentes, oublierRecentes } from "@/lib/clone-recherche";
+import { lignesDuRail } from "@/lib/clone-menu";
 import { TC } from "@/lib/textes-clone";
 import { retenirPrenom } from "./a-bientot";
 import { FournirAgents, useAgents, VisageAgent } from "./agents";
@@ -16,6 +17,7 @@ import { CompterFournisseur, NombreFournisseur } from "./pastille-conv";
 import { useEcouterDepartReglages } from "./depart-reglages";
 import { AvisHorsLigne, SessionExpiree } from "./etats";
 import { IconeClone, type NomIconeClone } from "./icones";
+import { type Ouverture, useMenuContexte } from "./menu-contexte";
 import { FournirProfil, VisageClone } from "./mascotte";
 import { changerTheme, reprendreThemeAuCompte, useSombreEffectif } from "./preferences";
 import { OuReglages } from "./reglages";
@@ -27,8 +29,9 @@ import { HABITS_COMPTE } from "./styles";
 // Journal, Apprendre ; Conversations montre la liste (la barre elle-même), où sont le clone, ses agents et le titulaire. Le
 // « + » crée un agent (lot A du multi-agents) ; un clic sur un agent ouvre sa fiche. En bas, à gauche de l'engrenage, le
 // thème : le clair passe en Graphite et Graphite revient au clair. La loupe, en tête de la barre, ouvre la recherche, comme
-// ⌘K ou Ctrl+K partout dans le logiciel (recherche.tsx). Ce qui n'a pas encore de moteur (
-// les épinglés et les groupes, les menus au clic droit, la conversation d'un agent, la photo du titulaire) n'y est pas (Q10) :
+// ⌘K ou Ctrl+K partout dans le logiciel (recherche.tsx). Le clic droit sur le clone ou un agent, ou l'appui long au
+// téléphone, ouvre son menu (MenuRail). Ce qui n'a pas encore de moteur (
+// les épinglés et les groupes, la conversation d'un agent, la photo du titulaire) n'y est pas (Q10) :
 // un bouton sans suite ou un lien vers une adresse qui n'existe pas vaudrait moins que son absence.
 
 type Raccourci = { href: string; nom: string; icone: NomIconeClone };
@@ -281,8 +284,7 @@ export function Coquille({
                   {TC.marketplace.titre}
                 </Link>
                 <div className="h-3 flex-none @max-[700px]:hidden" />
-                <LienClone conversation={surConversation} nom={profil.nom} fermerListe={() => setListe(false)} />
-                <ListeAgents />
+                <AgentsDuRail conversation={surConversation} nom={profil.nom} fermerListe={() => setListe(false)} />
               </div>
               <div className="group/bas relative flex-none px-2.5 pt-2 pb-3 group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:px-2.5 @max-[700px]:group-data-repliee/barre:pb-3">
                 <Link
@@ -352,11 +354,46 @@ export function Coquille({
   );
 }
 
+/** Ce que le clic droit ou l'appui long sur une ligne de la barre demande : l'ouvrir, ou l'ouvrir à l'appui long. */
+type MenuLigne = { onContextMenu: (e: React.MouseEvent<HTMLElement>) => void; onPointerDown: (e: React.PointerEvent<HTMLElement>) => void };
+
+/** Au téléphone, l'appui long sur une ligne qui a un menu n'ouvre plus la loupe ni le menu du système (la toile, Rail, .b-tel). */
+const SANS_MENU_SYSTEME = "@max-[700px]:select-none @max-[700px]:[-webkit-touch-callout:none]";
+
+/**
+ * Le clone et ses agents dans la barre, avec leur menu (la toile, Rail : menuDe, menuPour, appuiPour ; décision de Julien du
+ * 13.12.2026, issue 457) : au clic droit, à l'appui long au téléphone. Ouvrir la fiche l'ouvre là où l'on est, comme un clic
+ * sur un agent ; Renommer l'ouvre sur son nom. La ligne reprend le focus d'abord, pour qu'il lui revienne à la fermeture.
+ */
+function AgentsDuRail({ conversation, nom, fermerListe }: { conversation: boolean; nom: string; fermerListe: () => void }) {
+  const { agents, ouvrirFiche } = useAgents();
+  const { ouvrir, appui, menu } = useMenuContexte();
+  const menuDe = (id: number, titre: string): MenuLigne => {
+    const ouvrirIci = (e: Ouverture | React.MouseEvent<Element>) => {
+      const el = e.currentTarget instanceof HTMLElement ? e.currentTarget : null;
+      const puis = (renommer: boolean) => () => {
+        el?.focus({ preventScroll: true });
+        ouvrirFiche(id, undefined, renommer);
+      };
+      ouvrir(e, titre, lignesDuRail({ clone: id === PREMIER }, { fiche: puis(false), renommer: puis(true) }, TC.menuRail));
+    };
+    return { onContextMenu: ouvrirIci, onPointerDown: (e) => appui(e, ouvrirIci) };
+  };
+  const autres = agents?.filter((a) => a.id !== PREMIER) ?? [];
+  return (
+    <>
+      <LienClone conversation={conversation} nom={nom} fermerListe={fermerListe} menu={menuDe(PREMIER, nom)} />
+      <ListeAgents autres={autres} menuDe={menuDe} />
+      {menu}
+    </>
+  );
+}
+
 /**
  * Le clone dans la barre : il mène à sa conversation. Une seule ligne marquée : quand la fiche d'un autre agent est ouverte,
  * c'est la sienne.
  */
-function LienClone({ conversation, nom, fermerListe }: { conversation: boolean; nom: string; fermerListe: () => void }) {
+function LienClone({ conversation, nom, fermerListe, menu }: { conversation: boolean; nom: string; fermerListe: () => void; menu: MenuLigne }) {
   const { fiche } = useAgents();
   // La planche marque la carte du clone aussi dans la liste du téléphone (`.app.liste-tel .barre .b-tuile.on`, écrit
   // exprès dans Rail.dc.html, là où elle démarque les lignes d'agents) : seule la fiche d'un autre agent la démarque.
@@ -366,7 +403,9 @@ function LienClone({ conversation, nom, fermerListe }: { conversation: boolean; 
       href="/clone"
       aria-current={conversation ? "page" : undefined}
       onClick={fermerListe}
-      className={`flex min-h-[52px] flex-none items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-c-texte no-underline group-data-repliee/barre:size-14 group-data-repliee/barre:rounded-[16px] group-data-repliee/barre:justify-center group-data-repliee/barre:p-0 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:rounded-[12px] @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 @max-[700px]:group-data-repliee/barre:py-2 ${marque ? "bg-c-champ" : "hover:bg-c-eleve"}`}
+      onContextMenu={menu.onContextMenu}
+      onPointerDown={menu.onPointerDown}
+      className={`${SANS_MENU_SYSTEME} flex min-h-[52px] flex-none items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-c-texte no-underline group-data-repliee/barre:size-14 group-data-repliee/barre:rounded-[16px] group-data-repliee/barre:justify-center group-data-repliee/barre:p-0 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:rounded-[12px] @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 @max-[700px]:group-data-repliee/barre:py-2 ${marque ? "bg-c-champ" : "hover:bg-c-eleve"}`}
     >
       <VisageClone className="size-9 group-data-repliee/barre:size-10 @max-[700px]:group-data-repliee/barre:size-9" />
       <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
@@ -432,9 +471,8 @@ function BoutonNouvelAgent() {
  * Les agents du titulaire sous le clone (la toile, Rail, .b-ligne) : leur visage, leur prénom et leur spécialité. Un clic
  * ouvre leur fiche (pas encore de conversation par agent). La barre ne grandit pas : elle défile.
  */
-function ListeAgents() {
-  const { agents, fiche, ouvrirFiche, versions } = useAgents();
-  const autres = agents?.filter((a) => a.id !== PREMIER) ?? [];
+function ListeAgents({ autres, menuDe }: { autres: AgentVu[]; menuDe: (id: number, titre: string) => MenuLigne }) {
+  const { fiche, ouvrirFiche, versions } = useAgents();
   if (!autres.length) return null;
   return (
     <>
@@ -447,9 +485,10 @@ function ListeAgents() {
               <button
                 type="button"
                 onClick={() => ouvrirFiche(a.id)}
+                {...menuDe(a.id, a.prenom)}
                 aria-label={a.prenom}
                 aria-expanded={on}
-                className={`flex w-full items-center gap-3 rounded-[14px] border-0 px-2.5 py-2 text-left text-c-texte group-data-repliee/barre:w-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:w-full @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${on ? "bg-c-champ @max-[700px]:bg-transparent" : "bg-transparent hover:bg-c-eleve"}`}
+                className={`${SANS_MENU_SYSTEME} flex w-full items-center gap-3 rounded-[14px] border-0 px-2.5 py-2 text-left text-c-texte group-data-repliee/barre:w-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:w-full @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${on ? "bg-c-champ @max-[700px]:bg-transparent" : "bg-transparent hover:bg-c-eleve"}`}
               >
                 <VisageAgent agent={a} className="size-10" version={versions[a.id]} />
                 <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
