@@ -39,11 +39,17 @@ def monde(tmp_path, monkeypatch):
         reponse = m.site(r)
         budget = int(r.url.params.get("budget") or 0)
         if r.url.path == "/api/gestion/vitrine" and budget:
-            # Avec un budget, la gestion ne compte que les biens à 110 % du budget au plus (vitrine.mjs, ecartBien) :
-            # le total le dit, même si ce faux site rend encore les biens au-dessus.
-            montants = {a["reference"]: a.get("montant", 0) for a in annonces}
+            # Avec un budget, la gestion ne compte que les biens de 70 à 110 % du budget, dans sa devise, et ceux sans prix
+            # (vitrine.mjs, ecartBien) : le total le dit, même si ce faux site rend encore les biens au-dessus.
+            prix = {a["reference"]: (a.get("montant"), a.get("devise") or "CHF") for a in annonces}
+            devise = r.url.params.get("devise") or "CHF"
+
+            def ecart(ref):
+                montant, sa_devise = prix.get(ref, (None, "CHF"))
+                return montant is None or (sa_devise == devise and budget * 0.7 <= montant <= budget * 1.1)
+
             corps = reponse.json()
-            corps["total"] = sum(1 for b in corps["biens"] if montants.get(b["reference"], 0) <= budget * 1.1)
+            corps["total"] = sum(1 for b in corps["biens"] if ecart(b["reference"]))
             return httpx.Response(200, json=corps)
         return reponse
 
@@ -81,7 +87,8 @@ def test_le_budget_reste_et_se_dit(monde):
     assert run(f(Tour(VISITEUR, "v2"), type="maison")).startswith("Aucun bien à son budget")
     # À son budget : rien n'est marqué
     r = run(f(Tour(VISITEUR, "v3"), type="maison", budget=10_000_000))
-    assert "nettement au-dessus" not in r and r.startswith("2 bien(s)")
+    # La vitrine ne compte que la villa de Cologny : celle de Marbella est en euros, hors d'un budget en francs (ecartBien)
+    assert "nettement au-dessus" not in r and r.startswith("1 bien(s)")
 
 
 def test_pas_de_communes_plus_cheres_pour_elargir():
