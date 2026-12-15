@@ -148,7 +148,8 @@ describe("la table du lot A4 : relue au chargement", () => {
   });
 
   it("les six fichiers ferment la liste importée ; chaque outil est épinglé à la version de la table", () => {
-    expect(FICHIERS_APPLICATIONS.slice(-6).map(([n]) => n)).toEqual([...A4]);
+    // Les deux du lot A6 les suivent (test/workflows-a6.test.ts).
+    expect(FICHIERS_APPLICATIONS.slice(-8, -2).map(([n]) => n)).toEqual([...A4]);
     for (const [geste, portes] of Object.entries(PORTES))
       for (const [a, c] of Object.entries(portes)) {
         const f = outilsDe(a);

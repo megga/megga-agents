@@ -478,6 +478,8 @@ describe("la table de W10 : relue au chargement", () => {
           outil: "GITHUB_GET_A_PULL_REQUEST", version: VERSION, champs: { proprietaire: "owner", depot: "repo", numero: "pull_number" },
           entiers: ["pull_number"], proprietaires_github: ["owner"], depots_github: ["repo"], coupe: "github_pr",
         },
+        // Le lot A6 y ajoute Bitbucket (test/workflows-a6.test.ts).
+        bitbucket: expect.objectContaining({ outil: "BITBUCKET_GET_PULL_REQUEST", coupe: "bitbucket_pr" }),
       },
     });
     expect(g.get("documents_notes__lire_page")).toEqual({
@@ -506,6 +508,8 @@ describe("la table de W10 : relue au chargement", () => {
     const ecriture = (coupe?: string) => () => {
       const t = structuredClone(table) as Json;
       t.gestes.developpement__lire_pr.genre = "engager";
+      // A6 : Bitbucket a sa coupe aussi ; l'essai porte sur celle de GitHub seule.
+      delete t.gestes.developpement__lire_pr.applications.bitbucket.coupe;
       if (coupe === undefined) delete t.gestes.developpement__lire_pr.applications.github.coupe;
       else t.gestes.developpement__lire_pr.applications.github.coupe = coupe;
       return lireGestes(t);

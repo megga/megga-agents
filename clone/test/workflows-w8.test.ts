@@ -153,7 +153,15 @@ describe("la table de W8 : relue au chargement", () => {
       rh_recrutement__candidatures: [
         "lire",
         ["poste"],
-        { greenhouse: { outil: "GREENHOUSE_LIST_APPLICATIONS", version: "20261101_00", champs: { poste: "job_ids.0" }, entiers: ["job_ids.0"], constantes: { status: "active", per_page: 25 } } },
+        {
+          greenhouse: {
+            outil: "GREENHOUSE_LIST_APPLICATIONS", version: "20261101_00", champs: { poste: "job_ids.0" }, entiers: ["job_ids.0"], constantes: { status: "active", per_page: 25 },
+            // A6 : la coupe des candidatures (étape, date, réponses).
+            coupe: "greenhouse_candidatures",
+          },
+          // A6 : Workable, par sa clé.
+          workable: { outil: "list_candidates", champs: { poste: "shortcode" }, constantes: { limit: 25 }, shortcodes_workable: ["shortcode"], coupe: "workable_candidatures" },
+        },
       ],
       rh_recrutement__noter_candidat: [
         "engager",
@@ -438,9 +446,11 @@ describe("les candidatures d'un poste", () => {
     const { jeton, titulaire } = await titulaireAvec("w8-candidatures@exemple.fr", "greenhouse");
     const r = await lancer(titulaire, ID, { poste: "4012", sujet: "Candidatures" });
     expect(await executions()).toEqual([{ outil: "GREENHOUSE_LIST_APPLICATIONS", args: { job_ids: [4012], status: "active", per_page: 25 } }]);
-    const [redaction] = await redactions();
-    expect(redaction).toContain("Application Review");
-    expect(redaction).toContain("Phone Screen");
+    // A6 : coupée, la lecture est rédigée par le modèle extérieur, pseudonymisée ; les étapes de deux mots à majuscule y
+    // partent masquées comme des noms (test/workflows-a6.test.ts). La date et les réponses restent.
+    const redaction = (await redactions()).at(-1)!;
+    expect(redaction).toContain("2026-12-02T09:00:00Z");
+    expect(redaction).toContain("levain");
     expect(redaction).toContain("never suggest rejecting, advancing, interviewing or hiring anyone");
     await resultatAuTitulaire(jeton, titulaire, "w8-candidatures@exemple.fr", r.id);
   });

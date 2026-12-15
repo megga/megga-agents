@@ -157,6 +157,7 @@
     "zoom": "zoom.svg"
   },
   "absents": [
-    "google_maps"
+    "google_maps",
+    "workable"
   ]
 }

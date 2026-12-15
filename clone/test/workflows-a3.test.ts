@@ -132,7 +132,8 @@ describe("la table du lot A3 : relue au chargement", () => {
   });
 
   it("les deux fichiers suivent ceux du lot A2 dans la liste importée ; Teams a ses outils épinglés à la version de la table, et rien d'autre", () => {
-    expect(FICHIERS_APPLICATIONS.slice(-8, -6).map(([n]) => n)).toEqual(["microsoft_teams", "freshservice"]);
+    // Les six du lot A4 et les deux du lot A6 les suivent.
+    expect(FICHIERS_APPLICATIONS.slice(-10, -8).map(([n]) => n)).toEqual(["microsoft_teams", "freshservice"]);
     const f = outilsDe("microsoft_teams");
     expect(f.version).toBe("20261211_00");
     expect(f.outils.map((o) => o.slug)).toEqual(["MICROSOFT_TEAMS_SEARCH_MESSAGES"]);
@@ -149,8 +150,9 @@ describe("la table du lot A3 : relue au chargement", () => {
       basic: { utilisateur: "api_key", motDePasseLitteral: "X" }, champsExclus: { ai_reply_to_ticket: ["cc_emails", "bcc_emails"] },
     });
     expect(a.champs).toEqual([{ nom: "domain", secret: false, sorte: "adresse" }, { nom: "api_key", secret: true }]);
-    expect(APPLICATIONS_CLE.map((x) => x.id).at(-1)).toBe("freshservice");
-    expect(APPLICATIONS_CLE.length).toBe(17);
+    // A6 : Workable la suit, dix-huitième (test/workflows-a6.test.ts).
+    expect(APPLICATIONS_CLE.map((x) => x.id).at(-2)).toBe("freshservice");
+    expect(APPLICATIONS_CLE.length).toBe(18);
     expect([...hotesDeLaCle(a, FS.cle)!]).toEqual([FS.hote]);
     const familles = (specialistesJson as Json).familles as Record<string, string[]>;
     expect(familles.support_client).toEqual(["zendesk", "intercom", "freshdesk", "gorgias", "freshservice"]);

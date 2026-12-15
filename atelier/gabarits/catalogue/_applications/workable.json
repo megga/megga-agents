@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "application": "workable",
+  "identifiants": {
+    "shortcodes_workable": { "genre": "signes", "alphabet": ["majuscules", "chiffres"], "longueur": [2, 32] }
+  },
+  "coupes": {
+    "workable_candidatures": {
+      "outil": "list_candidates",
+      "cle": true,
+      "chemins": [
+        "hasMore",
+        "candidates[].stage",
+        "candidates[].created_at",
+        "candidates[].sourced",
+        "candidates[].disqualified"
+      ],
+      "plafond": 25,
+      "exiges": ["candidates"]
+    }
+  },
+  "cle": {
+    "rang": 18,
+    "nom": "Workable",
+    "famille": "b",
+    "genreCle": "CUSTOM_AUTH",
+    "champs": [
+      {
+        "nom": "account_url",
+        "secret": false,
+        "sorte": "adresse"
+      },
+      {
+        "nom": "access_token",
+        "secret": true
+      }
+    ],
+    "sujet": "Recruiting: the candidates of each job, by stage",
+    "logo": "workable",
+    "hotes": ["workable.com"],
+    "hoteDe": "account_url",
+    "actionsAjoutees": ["list_candidates"],
+    "champsExclus": {
+      "create_candidate_ai": ["account_subdomain", "resume_url"],
+      "list_candidates": ["account_subdomain"],
+      "move_candidate_ai": ["account_subdomain"]
+    }
+  }
+}

@@ -1,4 +1,17 @@
 {
   "version": 1,
-  "application": "greenhouse"
+  "application": "greenhouse",
+  "coupes": {
+    "greenhouse_candidatures": {
+      "outil": "GREENHOUSE_LIST_APPLICATIONS",
+      "chemins": [
+        "applications[].stage_name",
+        "applications[].created_at",
+        "applications[].answers[].question",
+        "applications[].answers[].answer"
+      ],
+      "plafond": 25,
+      "exiges": ["applications"]
+    }
+  }
 }

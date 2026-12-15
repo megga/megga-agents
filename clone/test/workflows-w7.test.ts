@@ -313,6 +313,8 @@ describe("la table de W7 : relue au chargement", () => {
       "organisations_zoho",
       // A4 : la communauté Reddit, le tableau Pinterest, le compte Meta Ads et l'annonceur TikTok Ads (test/workflows-a4.test.ts).
       "communautes_reddit", "tableaux_pinterest", "comptes_meta_ads", "annonceurs_tiktok",
+      // A6 : l'espace et le dépôt Bitbucket, le poste Workable (test/workflows-a6.test.ts).
+      "espaces_bitbucket", "depots_bitbucket", "shortcodes_workable",
     ]);
   });
 
