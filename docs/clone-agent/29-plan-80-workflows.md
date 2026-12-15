@@ -341,6 +341,7 @@ Ces règles valent pour chaque session qui reprend un lot. Elles passent avant t
 7. Avant fusion : CI verte, relecture du code à l'aveugle, relecture de sécurité si le sas, les droits ou les secrets sont touchés, checklist de la section 8 cochée dans la PR, case de l'annexe E cochée.
 8. La fusion et le déploiement se demandent à Julien, à chaque lot.
 9. Une décision de la section 10 que le lot demande et que Julien n'a pas prise : la session la pose avant de coder la partie qui en dépend.
+10. Les essais sur comptes réels ont leur document, `29-essais-comptes.md` (15.12.2026) : la consigne d'un essai, la liste par application et par workflow, les points transverses. Une session qui finit un lot y ajoute, dans la même PR, ce que son lot laisse ouvert sans compte d'essai et chaque workflow livré ; une session qui fait un essai y coche ses cases et retire les points réglés.
 
 ## 8. Les checklists
 
