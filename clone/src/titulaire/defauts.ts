@@ -5,6 +5,7 @@
 // Elle est écrite par le branchement d'une application et par la route du titulaire (PUT /applications/defaut), jamais par le
 // modèle ni par un contenu lu. Des noms courts de MEGGA seulement : rien du titulaire n'y entre.
 
+import { familleDuGeste, GESTES } from "../../commun/gestes";
 import { definition } from "../../commun/specialistes";
 import type { Magasin } from "./magasin";
 import { servicePermis } from "./tiers";
@@ -27,6 +28,24 @@ function famillesDe(serveur: string): { famille: string; application: string }[]
   }
   return trouvees;
 }
+
+/**
+ * Les applications de chaque famille qui portent au moins un de ses gestes (relecture du déploiement du 15.12.2026). Une
+ * application sans geste n'est jamais posée comme défaut : posée, elle deviendrait le défaut en silence le jour où une vague
+ * lui donnerait un geste, devant celle que le titulaire utilisait (Meta Ads devant Google Ads, Reddit devant LinkedIn).
+ */
+const AVEC_GESTE: ReadonlyMap<string, ReadonlySet<string>> = (() => {
+  const t = new Map<string, Set<string>>();
+  for (const [nom, g] of GESTES) {
+    const f = familleDuGeste(nom);
+    const s = t.get(f) ?? new Set<string>();
+    for (const a of Object.keys(g.applications)) s.add(a);
+    t.set(f, s);
+  }
+  return t;
+})();
+/** La première application branchée de la liste qui porte un geste de la famille, ou undefined. */
+const premiereAvecGeste = (famille: string, liste: readonly string[]): string | undefined => liste.find((a) => AVEC_GESTE.get(famille)?.has(a));
 
 /** Les serveurs actifs, dans l'ordre où ils ont été branchés. */
 const actifs = (m: Magasin): string[] => m.sql<{ id: string }>("SELECT id FROM serveurs WHERE etat = 'actif' ORDER BY cree_le, id").map((x) => x.id);
@@ -54,13 +73,17 @@ export function retenue(m: Magasin, famille: string, communes: readonly string[]
 }
 
 /**
- * Pose la première application branchée de chaque famille qui n'a pas encore de défaut. Appelée après un branchement et après
+ * Pose la première application branchée de chaque famille qui n'a pas encore de défaut, parmi celles qui portent un geste. Appelée après un branchement et après
  * un retrait ; rejouée, elle ne change rien. Une instance d'avant la migration 29 n'a aucune ligne : ses applications déjà
  * branchées passent dans leur ordre de branchement, avant la dernière arrivée.
  */
 export function completer(m: Magasin): void {
   const maintenant = Date.now();
-  for (const [famille, liste] of branchees(m)) m.sql("INSERT OR IGNORE INTO applications_defaut (famille, application, maj_le) VALUES (?, ?, ?)", famille, liste[0], maintenant);
+  for (const [famille, liste] of branchees(m)) {
+    // La première branchée qui porte un geste de la famille ; aucune ligne tant qu'aucune n'en porte (AVEC_GESTE).
+    const premiere = premiereAvecGeste(famille, liste);
+    if (premiere !== undefined) m.sql("INSERT OR IGNORE INTO applications_defaut (famille, application, maj_le) VALUES (?, ?, ?)", famille, premiere, maintenant);
+  }
 }
 
 /** Après un branchement : la première application de chaque famille est son défaut tant que le titulaire n'en a pas choisi une. */
@@ -87,7 +110,7 @@ export function lire(m: Magasin): DefautDeFamille[] {
   const choisies = new Map(m.sql<{ famille: string; application: string }>("SELECT famille, application FROM applications_defaut").map((x) => [x.famille, x.application]));
   return [...branchees(m)].map(([famille, liste]) => {
     const defaut = choisies.get(famille);
-    return { famille, application: defaut !== undefined && liste.includes(defaut) ? defaut : liste[0], branchees: liste };
+    return { famille, application: defaut !== undefined && liste.includes(defaut) ? defaut : (premiereAvecGeste(famille, liste) ?? liste[0]), branchees: liste };
   });
 }
 

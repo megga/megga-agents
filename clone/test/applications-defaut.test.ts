@@ -9,6 +9,7 @@ import { choixAuLancement, correspondance, PARTAGES, type Graphe, toutesLesEtape
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { INDEX, SCHEMA, VERSION_SCHEMA } from "../src/titulaire/schema";
+import * as defauts from "../src/titulaire/defauts";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, reglerConnexions, viderJournaux } from "./c3-outils";
 
@@ -213,6 +214,25 @@ describe("la table et les routes", () => {
     const { jeton } = await titulaireAvec("defaut-ordre@exemple.fr", { pipedrive: false, slugs: ["hubspot"] });
     expect((await appel("/applications/cle", jeton, { application: "pipedrive", cle: { secret_text: JETON } })).statut).toBe(201);
     expect(await defaut(jeton)).toEqual({ famille: "crm", application: "hubspot", branchees: ["hubspot", "pipedrive"] });
+  });
+
+  it("une application sans geste n'est jamais posée comme défaut : YouTube branché avant LinkedIn, c'est LinkedIn (relecture du 15.12.2026)", async () => {
+    const { titulaire } = await inscrire("defaut-sans-geste@exemple.fr");
+    // Deux serveurs branchés à la main (le faux fournisseur ne connaît pas YouTube) ; YouTube ne porte aucun geste.
+    const brancherServeur = (application: string, quand: number) =>
+      dans(titulaire, async (m) => {
+        m.sql("INSERT INTO serveurs (id, nom, url, etat, empreinte, outils, cree_le, maj_le) VALUES (?, ?, ?, 'actif', 'x', '[]', ?, ?)", `c-${application}`, application, `https://${application}.example/mcp`, quand, quand);
+        defauts.apresBranchement(m as unknown as VraiMagasin);
+      });
+    const reseaux = () => dans(titulaire, async (m) => defauts.lire(m as unknown as VraiMagasin).find((f) => f.famille === "reseaux_sociaux"));
+    const ligne = async () => (await table(titulaire)).filter((x: Json) => x.famille === "reseaux_sociaux");
+    await brancherServeur("youtube", 1);
+    // Seul YouTube : montré, jamais écrit (un geste à venir ne le ferait pas servir en silence).
+    expect(await reseaux()).toEqual({ famille: "reseaux_sociaux", application: "youtube", branchees: ["youtube"] });
+    expect(await ligne()).toEqual([]);
+    await brancherServeur("linkedin", 2);
+    expect(await reseaux()).toEqual({ famille: "reseaux_sociaux", application: "linkedin", branchees: ["youtube", "linkedin"] });
+    expect(await ligne()).toEqual([{ famille: "reseaux_sociaux", application: "linkedin" }]);
   });
 
   it("PUT refuse une famille inconnue, une application non branchée, un corps invalide ; rien ne change", async () => {

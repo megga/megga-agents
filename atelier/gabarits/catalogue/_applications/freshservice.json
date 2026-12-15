@@ -12,7 +12,7 @@
         "priority",
         "created_at",
         "updated_at",
-        "conversations[].body_text",
+        "conversations[private=false].body_text",
         "conversations[].incoming",
         "conversations[].private",
         "conversations[].created_at"

@@ -40,7 +40,8 @@ export class CoupeInvalide extends Error {}
  *
  * Un chemin : des segments séparés par des points. Un segment est une clé (« login »), ou une clé suivie de « [] » (chaque
  * élément de la liste à cette clé), ou de « [cle=valeur] » (seulement les éléments de cette liste dont la clé `cle` vaut
- * exactement la chaîne `valeur` : « results[type=paragraph] »). Le dernier segment désigne une valeur simple : une chaîne, un
+ * exactement la chaîne `valeur`, ou le booléen qu'elle écrit, « true » ou « false » : « results[type=paragraph] »,
+ * « conversations[private=false] »). Le dernier segment désigne une valeur simple : une chaîne, un
  * nombre, un booléen ou null ; un objet ou une liste à sa place fait échouer la coupe, jamais une branche entière copiée. Une
  * clé absente de la réponse reste absente ; null, là où un objet ou une liste est attendu, reste null.
  *
@@ -370,7 +371,7 @@ function garder(v: unknown, n: Noeud, plafond: number): unknown {
   if (!Array.isArray(v) || v.length > plafond) throw HORS_FORME;
   return v.map((x) => {
     const choix = n.selon && objet(x) && Object.hasOwn(x, n.selon.cle) ? x[n.selon.cle] : undefined;
-    const cas = typeof choix === "string" ? n.selon!.cas.get(choix) : undefined;
+    const cas = typeof choix === "string" || typeof choix === "boolean" ? n.selon!.cas.get(String(choix)) : undefined;
     return garder(x, cas ?? n.element, plafond);
   });
 }
@@ -426,7 +427,7 @@ function pairesEtoiles(v: unknown, n: Noeud, sortie: string[]): void {
   if (!Array.isArray(v)) return;
   for (const x of v) {
     const choix = n.selon && objet(x) && Object.hasOwn(x, n.selon.cle) ? x[n.selon.cle] : undefined;
-    const cas = typeof choix === "string" ? n.selon!.cas.get(choix) : undefined;
+    const cas = typeof choix === "string" || typeof choix === "boolean" ? n.selon!.cas.get(String(choix)) : undefined;
     pairesEtoiles(x, cas ?? n.element, sortie);
   }
 }
