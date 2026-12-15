@@ -310,7 +310,7 @@ async function appliquer(env: Env, f: Fiche, a: Abonnement, brut: ObjetAbonnemen
   await env.ANNUAIRE.prepare(
     `UPDATE titulaires SET offre = ?, statut = ?, stripe_client = ?, stripe_mode = ?, abonnement = ?, ${MAJ_SANS_LE} WHERE id = ?`,
   )
-    .bind(r.offre, r.etat, a.client, mode, r.id, r.etat, Date.now(), f.id)
+    .bind(r.offre, r.etat, a.client, mode, r.id, r.etat, r.etat, Date.now(), f.id)
     .run();
   return r;
 }
@@ -540,16 +540,22 @@ export async function evenement(env: Env, evt: { id: string; type: string; livem
  *
  * La date n'est posée que si le statut d'AVANT était celui d'un abonnement qui courait : `actif`, `impaye`, `pause`,
  * `essai`. Une liste blanche, et non la seule exclusion de `sans`, parce que tout le reste veut dire « on ne sait pas
- * qu'il y a eu un abonnement » et qu'on n'efface personne sur une histoire qu'on n'a pas vue :
+ * qu'il y a eu un abonnement » et qu'on n'efface personne sur une histoire qu'on n'a pas vue. NULL en particulier, le
+ * statut d'un compte né avant le paiement ou né en mode test : en SQL, `statut = 'sans'` y vaut NULL, donc une simple
+ * exclusion de `'sans'` aurait posé la date.
  *
- * - NULL, le statut d'un compte né avant le paiement ou né en mode test. En SQL, `statut = 'sans'` y vaut NULL, donc une
- *   simple exclusion de `'sans'` aurait posé la date.
- * - `offert`, un accès donné par l'équipe : le retirer n'est pas une résiliation, le titulaire n'a jamais rien souscrit.
- * - `sans` lui-même, et toute valeur à venir que cette liste ne connaît pas.
+ * `offert` ne touche à rien, ni pour poser ni pour effacer. `etat()` rend `offert` dès qu'un accès est offert, PAR-DESSUS
+ * l'abonnement de Stripe et quel qu'il soit : ce statut ne dit donc pas s'il y a un abonnement, et il ne peut ni servir
+ * de preuve qu'il y en a un, ni effacer une date déjà posée. Sans cette ligne, une résiliation survenue pendant un accès
+ * offert effaçait la date de la résiliation d'avant, et le compte ne pouvait plus jamais entrer dans le moteur.
  *
- * Deux valeurs à lier, dans cet ordre : le nouveau `statut`, puis l'instant.
+ * Ce que cette constante ne sait toujours pas voir : une résiliation qui arrive PENDANT un accès offert ne change pas le
+ * statut de l'annuaire, donc aucune date n'est posée. Le moteur d'effacement devra relire l'abonnement chez Stripe avant
+ * de conclure, ce que le plan dit déjà pour une autre raison.
+ *
+ * Trois valeurs à lier, dans cet ordre : le nouveau `statut`, le nouveau `statut` encore, puis l'instant.
  */
-export const MAJ_SANS_LE = "sans_le = CASE WHEN ? = 'sans' THEN (CASE WHEN statut IN ('actif', 'impaye', 'pause', 'essai') THEN ? ELSE sans_le END) ELSE NULL END";
+export const MAJ_SANS_LE = "sans_le = CASE WHEN ? = 'offert' THEN sans_le WHEN ? = 'sans' THEN (CASE WHEN statut IN ('actif', 'impaye', 'pause', 'essai') THEN ? ELSE sans_le END) ELSE NULL END";
 
 /**
  * L'effacement du compte (conditions § 10) : chaque abonnement vivant du titulaire est arrêté tout de suite, un annuel est

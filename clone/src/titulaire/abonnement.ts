@@ -579,7 +579,7 @@ export async function echeance(m: Magasin, d: Record<string, unknown>): Promise<
     // abonnement court, donc pas de date. Sans cela, une course avec une résiliation laisserait `pause` et une date
     // ensemble, et le moteur d'effacement prendrait pour parti un compte que l'annuaire déclare en pause.
     await m.env.ANNUAIRE.prepare(`UPDATE titulaires SET statut = 'pause', ${MAJ_SANS_LE} WHERE id = ?`)
-      .bind("pause", Date.now(), m.titulaire)
+      .bind("pause", "pause", Date.now(), m.titulaire)
       .run()
       .catch(() => undefined);
     await envoyerService(m, () => courrielPause(m, Number(d.le)));

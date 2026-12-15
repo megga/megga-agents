@@ -23,7 +23,7 @@ async function poser(id: string, statut: string | null, sansLe: number | null) {
 
 /** La même écriture que le code : le nouveau statut, puis l'instant. */
 async function passerA(id: string, statut: string) {
-  await env.ANNUAIRE.prepare(`UPDATE titulaires SET statut = ?, ${MAJ_SANS_LE} WHERE id = ?`).bind(statut, statut, INSTANT, id).run();
+  await env.ANNUAIRE.prepare(`UPDATE titulaires SET statut = ?, ${MAJ_SANS_LE} WHERE id = ?`).bind(statut, statut, statut, INSTANT, id).run();
 }
 
 const lire = async (id: string) =>
@@ -87,6 +87,24 @@ describe("la date de fin d'abonnement", () => {
       await passerA(id, "sans");
       expect(await lire(id)).toEqual({ statut: "sans", sans_le: INSTANT });
     }
+  });
+
+  it("garde la date quand un accès offert passe par-dessus une résiliation", async () => {
+    // `etat()` rend `offert` dès qu'un accès est offert, PAR-DESSUS l'abonnement de Stripe quel qu'il soit. Ce statut ne
+    // prouve donc rien, ni dans un sens ni dans l'autre : il ne doit ni poser la date, ni effacer celle qui est là.
+    // Sans cela, offrir puis retirer un accès à un compte qui avait résilié effaçait sa date pour toujours.
+    const vieille = INSTANT - 150 * 86_400_000;
+    await poser("v_offert", "sans", vieille);
+    await passerA("v_offert", "offert");
+    expect(await lire("v_offert")).toEqual({ statut: "offert", sans_le: vieille });
+    await passerA("v_offert", "sans");
+    expect(await lire("v_offert")).toEqual({ statut: "sans", sans_le: vieille });
+  });
+
+  it("ne pose pas de date quand un accès offert est retiré d'un compte qui n'avait rien", async () => {
+    await poser("v_offert_nu", "offert", null);
+    await passerA("v_offert_nu", "sans");
+    expect(await lire("v_offert_nu")).toEqual({ statut: "sans", sans_le: null });
   });
 
   it("repart d'une date neuve après un retour puis une seconde résiliation", async () => {

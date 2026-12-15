@@ -24,12 +24,15 @@ test("toute écriture de `statut` tient `sans_le` dans la même requête", () =>
   const fautifs = [];
   let vues = 0;
   for (const f of fichiers(SRC)) {
-    // La requête va de « UPDATE titulaires SET » à son « WHERE ». Pas de borne sur les guillemets : le SQL en contient
-    // (`statut = 'pause'`), et s'arrêter au premier couperait la requête avant la constante.
-    for (const m of readFileSync(f, "utf8").matchAll(/UPDATE titulaires SET[\s\S]{0,400}?WHERE/g)) {
+    // La requête va de « UPDATE ... SET » à la fin de la chaîne qui la porte (backtick ou guillemet), et non à son
+    // « WHERE » : un WHERE de sous-requête couperait trop tôt, et une requête sans WHERE avalerait sa voisine. Le nom de
+    // la table est accepté tel quel ou interpolé, et la casse est ignorée : c'est du SQL, pas du JavaScript. Les
+    // apostrophes restent dedans, le SQL en contient (`statut = 'pause'`) ; ce sont le backtick et le guillemet
+    // double qui ferment la chaîne, le dépôt n'écrivant pas de requête entre apostrophes.
+    for (const m of readFileSync(f, "utf8").matchAll(/UPDATE\s+(?:OR\s+\w+\s+)?(?:titulaires|\$\{[^}]*\})\s+SET[^`"]*/gi)) {
       if (!/\bstatut\s*=/.test(m[0])) continue;
       vues += 1;
-      if (!m[0].includes("MAJ_SANS_LE")) fautifs.push(`${f.slice(SRC.length)} : ${m[0].slice(0, 70)}`);
+      if (!/MAJ_SANS_LE/.test(m[0])) fautifs.push(`${f.slice(SRC.length)} : ${m[0].replace(/\s+/g, " ").slice(0, 80)}`);
     }
   }
   // Les trois écritures connues : le paiement, l'accès offert par l'équipe, l'échéance de pause de l'instance.
