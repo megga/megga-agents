@@ -1,0 +1,71 @@
+{
+  "application": "metaads",
+  "version": "20261211_00",
+  "outils": [
+    {
+      "slug": "METAADS_GET_INSIGHTS",
+      "name": "Get Insights",
+      "description": "Get insights data for a Meta Ads object (ad account, campaign, ad set, or ad) using the Meta Marketing API. Supports various metrics, breakdowns, and filtering options with flexible date ranges. Results are paginated; follow `paging.cursors.after` or `paging.next` to retrieve all rows. Missing metric values in results should not be assumed to be zero.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "sort": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "level": {
+            "enum": [
+              "account",
+              "campaign",
+              "adset",
+              "ad"
+            ],
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "fields": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "object_id": {
+            "type": "string"
+          },
+          "date_preset": {
+            "enum": [
+              "today",
+              "yesterday",
+              "last_7d",
+              "last_30d",
+              "this_month",
+              "last_month",
+              "this_quarter"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "object_id"
+        ]
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "readOnlyHint"
+      ]
+    }
+  ]
+}

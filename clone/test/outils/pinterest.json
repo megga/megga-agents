@@ -1,0 +1,58 @@
+{
+  "application": "pinterest",
+  "version": "20261123_00",
+  "outils": [
+    {
+      "slug": "PINTEREST_CREATE_PIN",
+      "name": "Create Pin",
+      "description": "Create an image, carousel, or registered-video Pin on a Pinterest board. Production execution requires Pinterest Standard access: Trial apps are explicitly blocked from creating Pins on api.pinterest.com and must use a separately authenticated API Sandbox connection.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "board_id": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 800
+          },
+          "media_source": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "source_type",
+                  "url"
+                ],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "source_type": {
+                    "type": "string",
+                    "const": "image_url"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "required": [
+          "board_id",
+          "media_source"
+        ]
+      },
+      "tags": [
+        "createHint",
+        "pins",
+        "standard-tier"
+      ]
+    }
+  ]
+}

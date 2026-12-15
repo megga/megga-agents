@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "application": "reddit",
+  "identifiants": {
+    "communautes_reddit": { "genre": "signes", "alphabet": ["minuscules", "majuscules", "chiffres"], "signes": ["_"], "longueur": [3, 21] }
+  },
+  "textes_libres": ["text", "title"]
+}

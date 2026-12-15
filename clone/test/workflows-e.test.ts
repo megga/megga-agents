@@ -93,7 +93,8 @@ const RELANCE_V2 = ["retard-prepare", "retard", "extrait-consigne", "extrait", "
 const VERSIONS: Record<string, number> = { "relancer-impaye": 2, "rediger-post": 1, "brouillon-campagne": 1, "taches-compte-rendu": 1 };
 const NOUVEAUX: Record<string, string[]> = {
   "relancer-impaye": ["niveau", "rappel_debut", "rappel_fin"],
-  "rediger-post": ["elements", "ton", "langue"],
+  // Et ceux du lot A4 (l'application, puis le titre, la communauté Reddit, le tableau et l'image Pinterest), facultatifs.
+  "rediger-post": ["elements", "ton", "langue", "application", "titre", "communaute", "tableau", "image"],
   // Et ceux du lot N2 (l'expéditeur et le modèle de MailerLite et de Brevo), facultatifs, sans étape de plus.
   "brouillon-campagne": ["elements", "ton", "langue", "expediteur", "nom_expediteur", "expediteur_id", "modele"],
   "taches-compte-rendu": [],

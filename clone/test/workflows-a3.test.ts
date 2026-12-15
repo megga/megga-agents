@@ -131,8 +131,8 @@ describe("la table du lot A3 : relue au chargement", () => {
     for (const x of GESTES.values()) for (const a of ["gorgias", "helpscout", "help_scout", "webex", "discord", "intercom", "zoho_desk", "freshdesk"]) expect(x.applications[a], a).toBeUndefined();
   });
 
-  it("les deux fichiers ferment la liste importée ; Teams a ses outils épinglés à la version de la table, et rien d'autre", () => {
-    expect(FICHIERS_APPLICATIONS.slice(-2).map(([n]) => n)).toEqual(["microsoft_teams", "freshservice"]);
+  it("les deux fichiers suivent ceux du lot A2 dans la liste importée ; Teams a ses outils épinglés à la version de la table, et rien d'autre", () => {
+    expect(FICHIERS_APPLICATIONS.slice(-8, -6).map(([n]) => n)).toEqual(["microsoft_teams", "freshservice"]);
     const f = outilsDe("microsoft_teams");
     expect(f.version).toBe("20261211_00");
     expect(f.outils.map((o) => o.slug)).toEqual(["MICROSOFT_TEAMS_SEARCH_MESSAGES"]);

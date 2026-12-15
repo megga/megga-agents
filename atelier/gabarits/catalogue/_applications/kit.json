@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "application": "kit",
+  "coupes": {
+    "kit_diffusions": {
+      "outil": "KIT_LIST_BROADCAST_STATS",
+      "chemins": [
+        "broadcasts[].subject", "broadcasts[].send_at",
+        "broadcasts[].stats.status", "broadcasts[].stats.recipients", "broadcasts[].stats.emails_opened", "broadcasts[].stats.open_rate",
+        "broadcasts[].stats.total_clicks", "broadcasts[].stats.click_rate", "broadcasts[].stats.unsubscribes", "broadcasts[].stats.unsubscribe_rate",
+        "broadcasts[].stats.open_tracking_disabled", "broadcasts[].stats.click_tracking_disabled",
+        "pagination.has_next_page"
+      ],
+      "plafond": 5,
+      "exiges": ["broadcasts"]
+    }
+  }
+}
