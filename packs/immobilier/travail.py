@@ -229,7 +229,7 @@ class Travail:
         if s.questions is not None:
             ouvertes = [q for q in await asyncio.to_thread(s.questions.du_gestionnaire, personne, maintenant - 7 * JOUR) if not q["reponse"] and not q["prise"]]
             if ouvertes:
-                blocs.append("Questions de visiteurs sans réponse : " + " ; ".join(f"{q['id']} ({q['nom'] or q['visiteur']}) : {court(q['question'], 120)}"
+                blocs.append("Questions de visiteurs sans réponse : " + " ; ".join(f"{q['nom'] or q['visiteur']} : {court(q['question'], 120)}"
                                                                                for q in ouvertes) + ".")
         if s.reseau is not None:
             attente = [(d, x) for d in await asyncio.to_thread(s.reseau.en_attente, personne, maintenant - 14 * JOUR) for x in d["propositions"] if not x["choix"]]

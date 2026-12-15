@@ -376,12 +376,12 @@ def test_le_partenaire_ne_voit_que_la_vitrine(monde):
         run(monde.vitrine["chercher_biens"](Tour(VISITEUR, "v1"), type="maison"))
 
 
-def _douze_a_cologny(monde, monkeypatch):
-    """La vitrine compte 12 biens et en rend 10, comme la gestion du site."""
-    biens = [{**BIENS["G8LR2DW8"], "reference": f"COLO{i:04d}"} for i in range(10)]
+def _douze_a_cologny(monde, monkeypatch, total=12, rendus=10, **masques):
+    """La vitrine compte 12 biens et en rend 10, comme la gestion du site ; `masques` : ceux que le courtier a masqués."""
+    biens = [{**BIENS["G8LR2DW8"], "reference": f"COLO{i:04d}"} for i in range(rendus)]
 
     async def vitrine(compte, c):
-        return {"communes": ["Cologny"], "total": 12, "biens": biens}
+        return {"communes": ["Cologny"], "total": total, "biens": biens, **masques}
 
     monkeypatch.setattr(monde.relations.reseau, "vitrine", vitrine)
 
@@ -392,6 +392,23 @@ def test_le_partenaire_sait_combien_correspondent(monde, monkeypatch):
     r, _ = run(_partenaire_cherche(monde, type="maison", communes=["Cologny"]))
     assert "12 biens correspondent plus ou moins ; voici les 3 plus proches (référence | bien) :" in r
     assert "ne présente jamais ces 3 comme tout ce qu'elle a" in r and r.count("COLO") == 3
+
+
+def test_le_partenaire_compte_les_biens_masques(monde, monkeypatch):
+    monde.partenaires.inscrire(MARC, "Marc Dupont", GREG)
+    _douze_a_cologny(monde, monkeypatch, masques=2)  # Cologny : 12 affichés et 2 masqués, Greg en voit 14
+    r, _ = run(_partenaire_cherche(monde, type="maison", communes=["Cologny"]))
+    assert "14 biens correspondent plus ou moins ; voici les 3 plus proches (référence | bien) :" in r
+    assert "et propose de préciser un critère" in r and "2 d'entre eux, le courtier les présente seul, de vive voix" in r
+    assert r.count("COLO") == 3 and "12 bien" not in r
+
+
+def test_le_partenaire_sans_bien_montre_mais_des_masques(monde, monkeypatch):
+    monde.partenaires.inscrire(MARC, "Marc Dupont", GREG)
+    _douze_a_cologny(monde, monkeypatch, total=0, rendus=0, masques=2)
+    r, _ = run(_partenaire_cherche(monde, type="maison", communes=["Cologny"]))
+    assert r.startswith("2 bien(s) correspondent plus ou moins, que le courtier présente seul, de vive voix : dis seulement qu'il en existe")
+    assert "Aucun bien" not in r and "Le courtier est prévenu de la demande." in r
 
 
 def test_trois_recherches_par_message_et_rien_qui_corresponde(monde):
@@ -552,6 +569,87 @@ def test_le_visiteur_sait_combien_correspondent(monde, monkeypatch):
     assert "ne présente jamais ces 4 comme tout ce qu'elle a" in r and r.count("COLO-") == 4
 
 
+def test_le_visiteur_compte_les_biens_masques(monde, monkeypatch):
+    _douze_a_cologny(monde, monkeypatch, masques=2)
+    r = run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v1"), type="maison", communes=["Cologny"]))
+    assert "14 biens correspondent plus ou moins ; voici les 4 plus proches (référence | bien | prix | fiche) :" in r
+    assert "2 d'entre eux, le courtier les présente seul, de vive voix : dis seulement qu'il en existe, sans aucun détail." in r
+    assert r.count("COLO-") == 4
+
+
+def test_le_visiteur_voit_tout_ce_qui_s_affiche_et_un_masque(monde, monkeypatch):
+    # Les biens affichés sont tous montrés : préciser un critère n'en montrerait pas d'autre.
+    _douze_a_cologny(monde, monkeypatch, total=3, rendus=3, masques=1)
+    r = run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v1"), type="maison", communes=["Cologny"]))
+    assert "4 biens correspondent plus ou moins ; voici les 3 plus proches" in r and "préciser un critère" not in r
+    assert "L'un d'eux, le courtier le présente seul" in r
+
+
+def test_le_visiteur_sans_bien_montre_mais_des_masques(monde, monkeypatch):
+    _douze_a_cologny(monde, monkeypatch, total=0, rendus=0, masques=2)
+    r = run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v1"), type="maison", communes=["Cologny"]))
+    assert r.startswith("2 bien(s) correspondent plus ou moins, que le courtier présente seul") and "Aucun bien" not in r
+    assert "transmettre_contact" in r
+    # Une ancienne gestion, sans le champ, ou un champ illisible : comme 0
+    _douze_a_cologny(monde, monkeypatch, total=0, rendus=0, masques="deux")
+    assert run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v2"))).startswith("Aucun bien ne correspond")
+
+
+def test_la_question_d_un_visiteur_porte_le_nom_de_son_compte_whatsapp(monde):
+    a = monde.accueil
+    autre, sans_nom = "+41790000008", "+41790000007"
+
+    async def essai():
+        monde.conversations()
+        monde.ecrit(GREG, sans_nom)  # sans_nom : un message, aucun nom de profil
+        monde.contacts.noter(VISITEUR, time.time() - 60, "Tania")  # jamais transmise : pas de fiche
+        monde.contacts.noter(autre, time.time() - 60, "Hello")  # pas un prénom, mais le nom que montre Activité
+        await a["demander_au_courtier"]("La villa G8LR-2DW8 est-elle libre ?", Tour(VISITEUR, "v1"), sujet="la villa")
+        await a["demander_au_courtier"]("Et le prix ?", Tour(autre, "v2"), sujet="le prix")
+        await a["demander_au_courtier"]("Une visite ?", Tour(sans_nom, "v3"), sujet="la visite")
+
+    run(essai())
+    textes = [e[2] for e in monde.exp.pour(GREG, "texte")]
+    # Le nom du compte WhatsApp tel quel (la source de l'écran Activité, contacts.depuis), sinon le numéro, une seule fois
+    assert textes[0].startswith("*Question de Tania*\n\n+41790000002\n\n« La villa G8LR-2DW8 est-elle libre ? »")
+    assert textes[1].startswith("*Question de Hello*\n\n+41790000008\n\n« Et le prix ? »")
+    assert textes[2].startswith("*Question de +41790000007*\n\n« Une visite ? »") and textes[2].count("+41790000007") == 1
+    ident = monde.s.questions.du_visiteur(VISITEUR, 0)[-1]["id"]
+    # Le code de la question reste interne : jamais dans le message au courtier
+    assert all(ident not in x and "(question" not in x for x in textes) and "Réponds-moi ici, je lui transmets. Ou lui écrire" in textes[0]
+    assert monde.s.questions.lire(ident)["nom"] == "Tania"
+    r = run(monde.o["repondre_visiteur"](Tour(GREG, "g1"), visiteur="tania", message="Oui, libre en mars."))
+    assert r.startswith("Transmis à Tania")
+    from packs.immobilier.travail import Travail
+    monde.s.regles = stockage.Regles(monde.url)
+    point = run(Travail(monde.s).faire_le_point(GREG, "fsp"))  # le point : les questions par le nom, sans leur code
+    assert "Hello : Et le prix ?" in point and monde.s.questions.du_visiteur(autre, 0)[0]["id"] not in point
+
+
+def test_deux_questions_ouvertes_se_distinguent_par_le_prenom(monde):
+    a, autre = monde.accueil, "+41790000008"
+
+    async def essai():
+        monde.conversations()
+        monde.ecrit(GREG)
+        monde.contacts.noter(VISITEUR, time.time() - 60, "Tania")
+        monde.contacts.noter(autre, time.time() - 60, "Paul")
+        await a["demander_au_courtier"]("La villa est-elle libre ?", Tour(VISITEUR, "v1"), sujet="la villa")
+        await a["demander_au_courtier"]("Une visite samedi ?", Tour(autre, "v2"), sujet="la visite")
+
+    run(essai())
+    assert [e[2].split("\n")[0] for e in monde.exp.pour(GREG, "texte")] == ["*Question de Tania*", "*Question de Paul*"]
+    from packs.immobilier.visiteurs import CONSIGNES_VISITEURS
+    assert "demande laquelle par le prénom de la personne (ou son numéro) et le sujet, jamais par l'identifiant" in CONSIGNES_VISITEURS
+    ctx = run(monde.relations.visiteurs.contexte_gestionnaire(GREG))
+    assert "| Tania | La villa est-elle libre ?" in ctx and "| Paul | Une visite samedi ?" in ctx
+    # Greg répond « dis à Paul… » : sans code, la bonne personne, la bonne question
+    q = next(x for x in monde.s.questions.du_visiteur(autre, 0))
+    r = run(monde.o["repondre_visiteur"](Tour(GREG, "g1"), question=q["id"], message="Oui, samedi 10 h."))
+    assert r.startswith("Transmis à Paul") and monde.exp.pour(autre, "texte")[-1][2] == "Oui, samedi 10 h."
+    assert run(monde.o["repondre_visiteur"](Tour(GREG, "g2"), visiteur="tania", message="Oui, libre.")).startswith("Transmis à Tania")
+
+
 def test_la_mise_en_relation_et_la_question_au_courtier(monde):
     a = monde.accueil
 
@@ -572,8 +670,9 @@ def test_la_mise_en_relation_et_la_question_au_courtier(monde):
     textes = [e[2] for e in monde.exp.pour(GREG, "texte")]
     assert textes[0].startswith("*Nouveau contact sur WhatsApp*\n*Anna Keller*, acheteur, +41790000002")
     assert "Bien qui l’intéresse\n- G8LR-2DW8 : villa, Cologny" in textes[0] and "Lui écrire : https://wa.me/41790000002" in textes[0]
-    ident = re.search(r"\(([A-Z2-9]{3})\)", textes[1]).group(1)
-    assert "« La villa G8LR-2DW8 est-elle libre en mars ? »" in textes[1]
+    ident = monde.s.questions.du_visiteur(VISITEUR, 0)[-1]["id"]
+    assert textes[1].startswith("*Question d'Anna Keller*\n\nacheteur, +41790000002\n\n« La villa G8LR-2DW8 est-elle libre en mars ? »")
+    assert ident not in textes[1] and textes[1].count("Anna Keller") == 1
     ctx = run(monde.relations.visiteurs.contexte_gestionnaire(GREG))
     assert f"{ident} | Anna Keller | La villa G8LR-2DW8" in ctx and "Contacts transmis ces derniers jours : Anna Keller (acheteur" in ctx
     # Le courtier répond : la réponse part au visiteur, et son agent la connaît

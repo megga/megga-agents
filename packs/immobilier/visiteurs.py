@@ -27,7 +27,8 @@ from noyau.whatsapp import chiffres
 from .annonces import NOTES_LUES, Services, court, notes_lues, prenom_du_courtier, retenir_envoi, slug_envoi, tour_de
 from .blocage import bloquer_chez_meta
 from .gestion import GestionErreur
-from .reseau import JOUR, Reseau, afficher_reference, criteres_de, decrire_bien, norme, numero_international, plat
+from .reseau import (JOUR, Reseau, afficher_reference, criteres_de, decrire_bien, masques_de, norme, numero_international, plat,
+                     seulement_masques, tete_du_compte)
 
 log = logging.getLogger("megga")
 
@@ -50,7 +51,7 @@ COURRIEL = re.compile(r"^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$")
 
 CONSIGNES_ACCUEIL = """Ce que tu fais pour un visiteur (outils chercher_biens, transmettre_contact, demander_au_courtier) :
 - Comprends qui il est (acheteur, locataire, propriétaire qui vend ou qui loue, agent, autre) d'après ce qu'il dit ; demande seulement si ce n'est pas clair. Un acheteur ou un locataire : cerne sa recherche, une ou deux questions à la fois, jamais un questionnaire. Un propriétaire : son bien et son projet, sans estimation ni jugement sur sa valeur. Un agent : son agence, et ce qu'il propose ou recherche.
-- chercher_biens dès que la recherche est assez claire (où, ou quel bien), avec les critères dits, sans en inventer. Présente chaque bien en une ligne, avec le prix et le lien seulement quand l'outil les donne ; n'écris jamais un lien toi-même. Dis combien correspondent en tout, d'après l'outil, jamais seulement le nombre des biens montrés ; s'il en reste, propose de préciser un critère (le type, le budget, les chambres) pour voir les autres. Un bien sans prix ni lien : dis que le courtier le présente lui-même. Un bien off-market : dis seulement qu'il en existe et que le courtier en parle de vive voix. Rien ne correspond : dis-le franchement et propose d'élargir un critère.
+- chercher_biens dès que la recherche est assez claire (où, ou quel bien), avec les critères dits, sans en inventer. Présente chaque bien en une ligne, avec le prix et le lien seulement quand l'outil les donne ; n'écris jamais un lien toi-même. Dis combien correspondent en tout, d'après l'outil, jamais seulement le nombre des biens montrés ; s'il en reste, propose de préciser un critère (le type, le budget, les chambres) pour voir les autres. Un bien sans prix ni lien : dis que le courtier le présente lui-même. Un bien off-market, ou ceux que l'outil dit présentés par le courtier seul : dis seulement qu'il en existe et que le courtier en parle de vive voix. Rien ne correspond : dis-le franchement et propose d'élargir un critère.
 - Son budget compte : passe-le à chaque recherche, même quand elle demande « tout ce que tu as ». Un bien marqué « nettement au-dessus de son budget » ne se propose jamais comme s'il y répondait : dis d'abord qu'il n'y a rien à son budget en ce moment, puis montre-les seulement si elle veut voir le reste. Élargir, c'est assouplir un critère qui la rapproche de son budget (le type, la surface, une région moins chère) ; jamais proposer des communes plus chères que celle qu'elle demande.
 - Un détail que l'outil ne donne pas (l'état, des travaux à faire) : ne dis pas « je ne sais pas » ; dis ce que l'outil en dit (« travaux à prévoir »), sinon que le courtier le précisera, et propose demander_au_courtier.
 - Propose toujours une suite concrète : noter sa recherche pour que le courtier la prévienne dès qu'un bien y répond (transmettre_contact, qui la note), et la mise en relation.
@@ -64,7 +65,7 @@ Ce que tu ne fais jamais avec un visiteur :
 - En français, vouvoie ; jamais « je vous confirme que », « n'hésitez pas », « bien noté », « je reste à votre disposition »."""
 
 CONSIGNES_VISITEURS = """Les visiteurs et les contacts (outils de visiteurs) : d'autres personnes écrivent à l'agent (des clients possibles, des propriétaires, des agents). Il les accueille, t'envoie leur fiche, et te pose ses questions quand il a un doute. Les questions ouvertes sont dans le Contexte, avec leur identifiant.
-- Tu réponds à une question (« dis-lui que la villa est libre, visite samedi 10 h ») : repondre_visiteur, avec l'identifiant (ou, sans question, le nom du visiteur dont tu as reçu la fiche) et le message pour lui, dans sa langue, avec tes mots et rien de plus. Plusieurs questions ouvertes et ce n'est pas clair : demande laquelle. Un complément après coup : le même identifiant.
+- Tu réponds à une question (« dis-lui que la villa est libre, visite samedi 10 h ») : repondre_visiteur, avec l'identifiant (ou, sans question, le nom du visiteur dont tu as reçu la fiche) et le message pour lui, dans sa langue, avec tes mots et rien de plus. N'écris jamais au courtier un identifiant de question : il nomme la personne, tu retrouves sa question dans le Contexte. Plusieurs questions ouvertes et ce n'est pas clair : demande laquelle par le prénom de la personne (ou son numéro) et le sujet, jamais par l'identifiant. Un complément après coup : le même identifiant.
 - « Je l'appelle », « laisse, je m'en occupe » : repondre_visiteur avec clore.
 - « Envoie cette annonce à ce client, +41… » : envoyer_a_un_contact prépare le message exact ; redis à qui il part, demande un oui explicite, puis confirmer_envoi au message suivant. Jamais à un gestionnaire ni à un partenaire.
 - « Bloque ce numéro » : bloquer_numero, seulement à la demande claire, et redis le numéro bloqué ; « débloque-le » : debloquer_numero ; « qui est bloqué ? » : lister_bloques.
@@ -257,6 +258,9 @@ class Visiteurs:
             son_budget = (e.get("budget") or {}).get("montant") or 0
             v = await self.reseau.vitrine(compte, criteres)
             biens = (v.get("biens") or [])[:PROPOSES]
+            if not biens and masques_de(v):
+                return (f"{seulement_masques(masques_de(v))} Propose la mise en relation avec le courtier (transmettre_contact, à son oui), "
+                        "qui les lui présentera.")
             if not biens:
                 fin = (" Dis-le franchement, puis propose la suite : noter sa recherche pour que le courtier la prévienne dès qu'un bien "
                        "à son budget arrive (transmettre_contact, à son oui), ou la mise en relation.")
@@ -285,12 +289,7 @@ class Visiteurs:
                     lignes.append(f"{ligne} | {a.get('prix', '')} | {s.gestion.site_du_bien(a['slug'])}/property/{a['slug']}")
                 else:
                     lignes.append(f"{ligne} | présenté par le courtier, sans prix ni lien")
-            total = v.get("total") or len(v.get("biens") or [])
-            tete = f"{total} bien(s) correspondent plus ou moins (référence | bien | prix | fiche) :"
-            if total > len(biens):
-                tete = (f"{total} est le nombre de biens de l'agence qui répondent : ne présente jamais ces {len(biens)} comme tout ce "
-                        f"qu'elle a, et propose de préciser un critère pour voir les autres.\n{total} biens correspondent plus ou moins ; voici les "
-                        f"{len(biens)} plus proches (référence | bien | prix | fiche) :")
+            tete = "\n".join(tete_du_compte(v, len(biens), "référence | bien | prix | fiche"))
             if au_dessus == len(biens):
                 tete = ("Aucun bien à son budget en ce moment : tous ceux-ci sont nettement au-dessus. Dis-le d'abord, franchement, sans "
                         "donner un prix que l'outil ne donne pas ; montre-les seulement si elle veut voir le reste, et propose la suite "
@@ -361,11 +360,23 @@ class Visiteurs:
                 raise ValueError("question vide")
             numero, _ = await self.reseau.courtier()
             nom = (e.get("contact") or {}).get("nom", "")
+            if not nom:
+                # Pas encore de fiche : le nom de son compte WhatsApp, tel que l'écran Activité le montre (activite,
+                # contacts.depuis), pour que le courtier sache qui demande et que repondre_visiteur la retrouve. Choisi
+                # par elle : une donnée. Sans nom, son numéro.
+                try:
+                    nom = donnee(await self.nom_du_profil(personne) or "", 80)
+                except Exception as x:
+                    log.warning("prénom du profil illisible : %s", str(x)[:200])
             prevenir = None if par_api(personne) else delai_suivi(time.time(), s.fuseau)
             ident = await asyncio.to_thread(s.questions.poser, personne, numero, question, court(sujet, 120), court(langue, 8).lower(), prevenir, nom)
-            qui = ", ".join(x for x in [f"*{nom}*" if nom else "", PROFILS.get((e.get("contact") or {}).get("profil"), "")] if x) or "Un visiteur"
+            # Sans l'identifiant : le courtier répond en nommant la personne, son agent retrouve la question (le Contexte).
+            appele = nom or ("" if par_api(personne) else personne)
+            titre = (f"*Question {'d' + chr(39) if appele[:1].lower() in 'aeiouyàâéèêîôûœ' else 'de '}{appele}*" if appele
+                     else "*Question d'un visiteur*")
+            qui = ", ".join(x for x in [PROFILS.get((e.get("contact") or {}).get("profil"), ""), personne if nom or par_api(personne) else ""] if x)
             ecrire = (f"Ou lui écrire : {lien_wa(personne)}" if not par_api(personne) else "Il est venu par un logiciel : il verra ta réponse à son prochain message.")
-            texte = f"*Question d'un visiteur* ({ident})\n\n{qui}, {personne}\n\n« {question} »\n\nRéponds-moi ici, je lui transmets (question {ident}). {ecrire}"
+            texte = f"{titre}\n\n" + (f"{qui}\n\n" if qui else "") + f"« {question} »\n\nRéponds-moi ici, je lui transmets. {ecrire}"
             etat = await self.ecrire(numero, texte, "demande", [f"question « {court(question, 150)} »", nom or "un visiteur", f"{personne} par WhatsApp"])
             e["questions"] += 1
             e["transmis"] = time.time()
@@ -444,16 +455,20 @@ class Visiteurs:
             return ""
         return PROMESSE_NON_TENUE.format(constat="Ta réponse précédente disait à la personne", a_qui=self.a_qui())
 
+    async def nom_du_profil(self, personne: str) -> str | None:
+        """Le nom du profil WhatsApp de la personne, tel que le journal des contacts l'a reçu, ou None."""
+        contacts = getattr(self.s.conversations, "contacts", None)
+        if contacts is None or not hasattr(contacts, "depuis") or par_api(personne):
+            return None
+        dernier = await asyncio.to_thread(contacts.dernier, personne)
+        if dernier is None:
+            return None
+        return next((l.get("nom") for l in await asyncio.to_thread(contacts.depuis, dernier, 50) if l["personne"] == personne), None)
+
     async def ligne_profil(self, personne: str) -> str:
         """Ce que le Contexte dit du profil WhatsApp de la personne (visiteurs/accueil.js, ligneProfil), après l'accueil
         aussi : le prénom qu'il donne, s'il en donne un. Le nom du profil lui-même n'entre jamais dans le Contexte."""
-        contacts = getattr(self.s.conversations, "contacts", None)
-        if contacts is None or not hasattr(contacts, "depuis") or par_api(personne):
-            return ""
-        dernier = await asyncio.to_thread(contacts.dernier, personne)
-        if dernier is None:
-            return ""
-        nom = next((l.get("nom") for l in await asyncio.to_thread(contacts.depuis, dernier, 50) if l["personne"] == personne), None)
+        nom = await self.nom_du_profil(personne)
         if not nom:
             return ""
         prenom = accueils.prenom_du_profil(nom)
@@ -563,10 +578,10 @@ class Visiteurs:
             if question:
                 q = await asyncio.to_thread(s.questions.lire, court(question, 8))
                 if q is None:
-                    return f"Aucune question {court(question, 8)} : le Contexte donne les questions ouvertes."
+                    return "Aucune question ouverte ne correspond : le Contexte donne les questions ouvertes."
                 if clore:
                     await asyncio.to_thread(s.questions.repondre, q["id"], None, True)
-                    return f"Entendu : rien ne part, et plus de suivi pour la question {q['id']}."
+                    return f"Entendu : rien ne part, et plus de suivi pour la question de {donnee(q['nom'], 80) or q['visiteur']}."
                 vers, nom = q["visiteur"], q["nom"] or q["visiteur"]
             else:
                 if clore:
@@ -843,7 +858,7 @@ class Visiteurs:
             return donnee(q["nom"], 80) or q["visiteur"]
 
         lignes = [x for x in [
-            ("Questions des visiteurs qui attendent ta réponse (identifiant | qui | question) : "
+            ("Questions des visiteurs qui attendent ta réponse (identifiant, pour toi seul, jamais écrit au courtier | qui | question) : "
              + " ; ".join(f"{q['id']} | {qui(q)} | {donnee(q['question'], 200)}" for q in ouvertes) + ".") if ouvertes else "",
             ("Questions déjà répondues, où un complément peut encore partir : "
              + " ; ".join(f"{q['id']} | {qui(q)} | {donnee(q['question'], 120)}" for q in repondues) + ".") if repondues else "",
