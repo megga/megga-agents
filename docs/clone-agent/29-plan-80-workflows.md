@@ -686,11 +686,11 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 
 **W17**
 
-- [x] echeancier-fournisseurs (W17, PR à venir)
-- [x] point-creances (W17, PR à venir)
-- [x] cloture-mois (W17, PR à venir)
-- [x] paiements-echoues (W17, PR à venir)
-- [x] point-abonnements (W17, PR à venir)
+- [x] echeancier-fournisseurs (PR 561)
+- [x] point-creances (PR 561)
+- [x] cloture-mois (PR 561)
+- [x] paiements-echoues (PR 561)
+- [x] point-abonnements (PR 561)
 - [ ] temps-a-facturer (reporté à A9, avec la famille `suivi_temps`)
 
 **W18**
