@@ -187,8 +187,11 @@ async function client(env: Env, f: Fiche, moi: DurableObjectStub<Titulaire>, mod
   const ids = idsDe(env, f);
   if (ids.client) return ids.client;
   const c = await stripe<{ id: string }>(env, "POST", "/v1/customers", { email: await moi.adressePaiement(), "metadata[titulaire]": f.id, "preferred_locales[0]": "fr" }, `clone-client-${mode}-${f.id}`);
-  await env.ANNUAIRE.prepare("UPDATE titulaires SET stripe_client = ?, stripe_mode = ?, abonnement = NULL WHERE id = ? AND (stripe_client IS NULL OR stripe_mode IS NULL OR stripe_mode != ?)")
-    .bind(c.id, mode, f.id, mode)
+  // Une date de fin d'abonnement d'un autre mode ne vaut rien dans celui-ci (voir `MAJ_SANS_LE`) : elle tombe avec lui.
+  await env.ANNUAIRE.prepare(
+    "UPDATE titulaires SET stripe_client = ?, stripe_mode = ?, abonnement = NULL, sans_le = CASE WHEN stripe_mode IS ? THEN sans_le ELSE NULL END WHERE id = ? AND (stripe_client IS NULL OR stripe_mode IS NULL OR stripe_mode != ?)",
+  )
+    .bind(c.id, mode, mode, f.id, mode)
     .run();
   const relue = await fiche(env, f.id);
   return relue && relue.stripe_mode === mode && relue.stripe_client ? relue.stripe_client : c.id;
@@ -304,8 +307,13 @@ async function appliquer(env: Env, f: Fiche, a: Abonnement, brut: ObjetAbonnemen
     await rembourserTout(env, a.id, "Abonnement en double");
     await stripe(env, "DELETE", `/v1/subscriptions/${encodeURIComponent(a.id)}`, { prorate: false, invoice_now: false });
   }
-  await env.ANNUAIRE.prepare("UPDATE titulaires SET offre = ?, statut = ?, stripe_client = ?, stripe_mode = ?, abonnement = ? WHERE id = ?")
-    .bind(r.offre, r.etat, a.client, mode, r.id, f.id)
+  // `sans_le` suit `statut` dans la même écriture, pour que les deux ne puissent pas diverger : l'instant où un abonnement
+  // prend fin, rien quand il reprend, et inchangé tant que le compte reste sans abonnement (un compte né `sans` n'a jamais
+  // été abonné, donc pas de date : conditions, section 11, et `clone/migrations/0008_veille.sql`).
+  await env.ANNUAIRE.prepare(
+    `UPDATE titulaires SET offre = ?, statut = ?, stripe_client = ?, stripe_mode = ?, abonnement = ?, ${MAJ_SANS_LE} WHERE id = ?`,
+  )
+    .bind(r.offre, r.etat, a.client, mode, r.id, ...valeursSansLe(r.etat, mode, Date.now()), f.id)
     .run();
   return r;
 }
@@ -526,6 +534,47 @@ export async function evenement(env: Env, evt: { id: string; type: string; livem
   // Le parrainage (docs/parrainage.md) : au premier paiement réel de l'abonnement que tient l'instance, jamais pendant l'essai.
   if (evt.type === "invoice.paid" && r?.accepte && r.id === a.id && r.etat === "actif" && parrainage.paiementReel(o)) await parrainage.recompenser(env, f.id);
   return { recu: true };
+}
+
+/**
+ * `sans_le` suit `statut` dans la même écriture, pour que les deux ne puissent pas diverger. Il porte l'instant où un
+ * abonnement a pris fin, et rien d'autre : les conditions, section 11, comptent les onze et douze mois depuis la
+ * résiliation, pas depuis la naissance du compte. Voir `migrations/0008_veille.sql`.
+ *
+ * La date n'est posée que si le statut d'AVANT était celui d'un abonnement qui courait : `actif`, `impaye`, `pause`,
+ * `essai`. Une liste blanche, et non la seule exclusion de `sans`, parce que tout le reste veut dire « on ne sait pas
+ * qu'il y a eu un abonnement » et qu'on n'efface personne sur une histoire qu'on n'a pas vue. NULL en particulier, le
+ * statut d'un compte né avant le paiement ou né en mode test : en SQL, `statut = 'sans'` y vaut NULL, donc une simple
+ * exclusion de `'sans'` aurait posé la date.
+ *
+ * Elle n'est posée que si l'abonnement qui finit était du mode de Stripe en cours (`stripe_mode` d'avant égal au mode
+ * lié) : au passage du test au réel, un statut `actif` ou `essai` venu d'un abonnement de test ne prouve aucune
+ * résiliation réelle. Pour la même raison, une date d'un autre mode tombe : une date est toujours celle du mode en
+ * cours, et `client()` la retire aussi quand le titulaire change de mode.
+ *
+ * `offert` ne pose rien et n'efface rien. `etat()` rend `offert` dès qu'un accès est offert, PAR-DESSUS l'abonnement de
+ * Stripe et quel qu'il soit : ce statut ne dit donc pas s'il y a un abonnement. Une date déjà posée reste pendant
+ * l'accès offert, mais elle REPART du jour où l'accès est retiré : le client a eu son clone pendant tout l'accès, et
+ * garder la vieille date le rendrait effaçable le jour même du retrait, sans l'avis des onze mois.
+ *
+ * Il faut aussi un abonnement connu sur l'ancienne ligne (`abonnement`, gardé par `appliquer()` après la fin, remis à
+ * NULL par `client()` au changement de mode) : un statut d'abonné sans abonnement de ce mode ne prouve rien. Et c'est
+ * lui qui voit une résiliation survenue PENDANT un accès offert, que le statut `offert` masquait : au retrait, si un
+ * abonnement était connu et que l'instance rend `sans`, il a pris fin, et la date se pose du jour du retrait, jamais
+ * plus tôt que la vraie fin.
+ *
+ * Cinq valeurs à lier, dans cet ordre : celles de `valeursSansLe`.
+ */
+export const MAJ_SANS_LE =
+  "sans_le = CASE WHEN ? = 'offert' THEN sans_le WHEN ? = 'sans' THEN (CASE " +
+  "WHEN stripe_mode IS NOT ? THEN NULL " +
+  "WHEN statut IN ('actif', 'impaye', 'pause', 'essai') AND abonnement IS NOT NULL THEN ? " +
+  "WHEN statut = 'offert' AND (sans_le IS NOT NULL OR abonnement IS NOT NULL) THEN ? " +
+  "ELSE sans_le END) ELSE NULL END";
+
+/** Les valeurs de `MAJ_SANS_LE`, dans l'ordre : le nouveau statut deux fois, le mode de Stripe en cours, l'instant deux fois. */
+export function valeursSansLe(statut: string, mode: string | null, instant: number): [string, string, string | null, number, number] {
+  return [statut, statut, mode, instant, instant];
 }
 
 /**
