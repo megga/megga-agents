@@ -133,6 +133,19 @@ describe("la veille, paiement réel simulé", () => {
     expect(await veilles()).toHaveLength(0);
   });
 
+  it("un premier paiement en attente ou une pause chez Stripe empêchent aussi la veille", async () => {
+    for (const status of ["incomplete", "paused"]) {
+      const { t, sub } = await abonne();
+      await changer(sub.id, { status });
+      await env.ANNUAIRE.prepare("UPDATE titulaires SET statut = 'sans' WHERE id = ?").bind(t.titulaire).run();
+      await reculer(t.titulaire, 40);
+      expect((await passage(env, Date.now(), "ouverte")).vivants).toContain(t.titulaire);
+      expect((await ligne(t.titulaire)).veille_le).toBeNull();
+      await env.ANNUAIRE.prepare("UPDATE titulaires SET coupe = 1 WHERE id = ?").bind(t.titulaire).run();
+    }
+    expect(await veilles()).toHaveLength(0);
+  });
+
   it("l'instance n'est pas sans abonnement (un accès offert) : la veille posée est retirée, aucun avis", async () => {
     const { t } = await resilie();
     expect((await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: t.titulaire, offre: "pro" } })).statut).toBe(200);

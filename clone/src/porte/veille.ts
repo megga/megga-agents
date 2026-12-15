@@ -35,7 +35,7 @@ export const EFFACEMENT_MOIS = 12;
  */
 export const LOT_VEILLE = 200;
 const PAGE = 50;
-/** Autant d'avis en échec dans un passage : l'envoi est en panne, le passage s'arrête. */
+/** Autant d'avis en échec à la suite, sans un seul envoi entre eux : l'envoi est en panne, le passage s'arrête. */
 const ECHECS_MAX = 5;
 
 export type ModeVeille = "fermee" | "a-vide" | "ouverte";
@@ -115,6 +115,7 @@ export async function passage(env: Env, maintenant = Date.now(), mode: ModeVeill
   if (mode === "fermee" || modeVoulu(env) !== "reel" || !cleEnOrdre(env)) return r;
   const seuilFin = maintenant - VEILLE_JOURS * JOUR;
   const seuilVu = seuilFin - JOUR;
+  let echecsDeSuite = 0;
   // Deux tours : de `depart` à la fin, puis du début jusqu'à `depart` compris.
   for (const tour of [0, 1] as const) {
     let apres = tour === 0 ? depart : "";
@@ -154,8 +155,10 @@ export async function passage(env: Env, maintenant = Date.now(), mode: ModeVeill
           r.veilles.push(l.id);
           continue;
         }
+        const avant = r.echecs.length;
         await poser(env, l, maintenant, r);
-        if (r.echecs.length >= ECHECS_MAX) return r;
+        echecsDeSuite = r.echecs.length > avant ? echecsDeSuite + 1 : 0;
+        if (echecsDeSuite >= ECHECS_MAX) return r;
       }
       if (results.length < PAGE) break;
     }
