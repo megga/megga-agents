@@ -299,7 +299,8 @@ export function Coquille({
             {/* Avant l'écran : ses requêtes du premier rendu sont déjà surveillées (les effets passent dans cet ordre). */}
             <SessionExpiree />
             <main className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${liste ? "@max-[700px]:hidden" : ""}`}>
-              <AvisHorsLigne />
+              {/* Sur la conversation, « Hors ligne » est le dernier des avis de son bandeau unique, après l'en-tête (la page). */}
+              {!surConversation && <AvisHorsLigne />}
               <CompterFournisseur value={compterPastilles}>
               {/*
                 L'écran et la fiche dans le même cadre, posé SOUS le bandeau. La fiche est placée en absolu et son

@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { Panne } from "@/components/clone/etats";
+import { AvisHorsLigne, Panne } from "@/components/clone/etats";
 import { EnTeteConversation } from "@/components/clone/fil";
 import { gardeClone } from "@/lib/clone-garde";
 import { avisDe, doitChoisir } from "@/lib/clone-paiement";
@@ -16,6 +16,8 @@ import { Conversation } from "./conversation";
 // (Q12).
 // ?outils= et ?service= : le retour de la connexion d'une application, partie de sa carte dans la conversation. L'avis de
 // l'argent (lot 3 de l'audit, 3.5) en tête : le clone qui attend n'a plus de saisie.
+// Un seul bandeau, après l'en-tête (toile, Main ; Julien, issue #457) : l'argent, sinon « Hors ligne ». « Arrêté par MEGGA »
+// et « Incident de sécurité », qui passent avant dans la toile, n'ont pas encore de lecture dans la console.
 export default async function EspaceClone({ searchParams }: PageProps<"/clone">) {
   const e = await gardeClone();
   const { outils, service } = await searchParams;
@@ -29,7 +31,7 @@ export default async function EspaceClone({ searchParams }: PageProps<"/clone">)
   return (
     <>
       <EnTeteConversation />
-      {etat && avis && paiement && <AvisArgent key={`${avis.genre}-${paiement.etat}`} avis={avis} paiement={paiement} nom={profil.nom} />}
+      {etat && avis && paiement ? <AvisArgent key={`${avis.genre}-${paiement.etat}`} avis={avis} paiement={paiement} nom={profil.nom} /> : <AvisHorsLigne />}
       {!etat ? <Panne texte={TC.conversationIndisponible} /> : <Conversation retour={retourOutils} service={serviceRetour} cloneAttend={!!avis?.attend} />}
     </>
   );

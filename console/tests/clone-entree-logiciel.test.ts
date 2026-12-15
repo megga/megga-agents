@@ -4,7 +4,7 @@ import { Conversation } from "@/app/clone/(logiciel)/conversation";
 import CoquilleLogiciel from "@/app/clone/(logiciel)/layout";
 import EspaceClone from "@/app/clone/(logiciel)/page";
 import { AvisArgent } from "@/app/clone/(logiciel)/avis-argent";
-import { Panne } from "@/components/clone/etats";
+import { AvisHorsLigne, Panne } from "@/components/clone/etats";
 
 // L'entrée du logiciel (lot 6 de l'audit) : la conversation tant que l'onboarding est fini à la porte, l'onboarding sinon ; la
 // porte muette, la panne dite, jamais une redirection (pas d'aller-retour entre les deux pages).
@@ -76,6 +76,26 @@ describe("l'entrée du logiciel", () => {
     // Un paiement refusé : l'avis, et le clone continue.
     etat.paiement = { ouvert: true, etat: "impaye", attente: null, impayeLe: Date.UTC(2026, 10, 16), usage: { actif: false, plafond: null } };
     expect((await ecran())?.props).toMatchObject({ cloneAttend: false });
+    etat.paiement = null;
+  });
+
+  it("n'a qu'un bandeau, après l'en-tête : l'argent, sinon « Hors ligne » (issue #457)", async () => {
+    etat.accueil = { termine: true, comptes: [], autonomie: {} };
+    const types = async () => ((await ouvrir()).props.children as unknown[]).map((x) => (isValidElement(x) ? x.type : null));
+    // Sans avis de l'argent : la place est à « Hors ligne », juste après l'en-tête.
+    let t = await types();
+    expect(t.indexOf(AvisHorsLigne)).toBe(1);
+    expect(t).not.toContain(AvisArgent);
+    // Avec un avis de l'argent : lui seul (il rend « Hors ligne » quand il est écarté).
+    etat.paiement = { ouvert: true, etat: "actif", attente: "credits", periodeFin: Date.UTC(2026, 11, 16), usage: { actif: false, plafond: null } };
+    t = await types();
+    expect(t.indexOf(AvisArgent)).toBe(1);
+    expect(t).not.toContain(AvisHorsLigne);
+    // La porte muette : la panne, et « Hors ligne » à sa place.
+    etat.accueil = null;
+    t = await types();
+    expect(t).toContain(AvisHorsLigne);
+    expect(t).not.toContain(AvisArgent);
     etat.paiement = null;
   });
 });

@@ -4,12 +4,12 @@ import { passerPremiersPas } from "./premiers-pas";
 // L'ancrage de la fiche du clone (toile, Main : .tete-conv au-dessus de .fiche-zone).
 //
 // La fiche est placée en absolu et son origine verticale, `--by`, est mesurée une seule fois, au clic sur la pastille.
-// Au-dessus d'elle, le bandeau « Hors ligne » paraît et s'efface au gré du réseau, et pousse de sa hauteur tout ce qui
-// suit. Si l'en-tête et la fiche ne vivent pas dans le même cadre, la pastille descend seule : elle se pose au milieu
-// de la fiche, et la bande que celle-ci réserve en haut reste vide. On ne le voyait pas tant que la fiche recouvrait
-// la pastille ; depuis que la pastille passe au-dessus (z-index 7, comme la toile), cela se verrait.
+// Le bandeau « Hors ligne » paraît et s'efface au gré du réseau. Sur la conversation, il est le bandeau unique de la
+// toile, posé APRÈS l'en-tête (issue #457) : il ne doit déplacer ni la pastille ni la fiche. Si l'en-tête et la fiche
+// ne bougeaient pas ensemble, la pastille se poserait au milieu de la fiche, et la bande que celle-ci réserve en haut
+// resterait vide (la pastille passe au-dessus de la fiche, z-index 7, comme la toile).
 //
-// L'essai ouvre la fiche, coupe le réseau, et vérifie que les deux ont bougé du même nombre de pixels.
+// L'essai ouvre la fiche, coupe le réseau, et vérifie que le bandeau paraît sous l'en-tête et que l'écart ne change pas.
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
 
@@ -82,16 +82,24 @@ test("la pastille reste dans la bande de la fiche quand le bandeau paraît", asy
   expect(await page.locator(".ag-qui").count()).toBe(0);
 
   const avant = await mesurer();
-  // Le bandeau « Hors ligne » paraît au-dessus de l'écran et pousse tout ce qui suit.
+  // Le bandeau « Hors ligne » paraît, un seul, après l'en-tête de la conversation.
   await context.setOffline(true);
-  await expect(page.getByRole("status").filter({ hasText: /ligne/i }).first()).toBeVisible({ timeout: 5000 });
+  const bandeau = page.getByRole("status").filter({ hasText: /^Hors ligne$/ });
+  await expect(bandeau).toHaveCount(1, { timeout: 5000 });
+  await expect(bandeau).toBeVisible();
   await page.waitForTimeout(400);
   const apres = await mesurer();
   await context.setOffline(false);
 
-  // Le bandeau a bien paru et pousse ce qui suit : sans cela l'essai ne prouverait rien.
-  expect(apres.hauteurPremier).toBeGreaterThan(30);
-  expect(apres.pastilleHaut - avant.pastilleHaut).toBeGreaterThan(30);
+  // Le bandeau est sous l'en-tête : la pastille n'a pas bougé.
+  const sous = await page.evaluate(() => {
+    const t = document.querySelector("header button[aria-expanded]")?.getBoundingClientRect();
+    const b = [...document.querySelectorAll('[role="status"]')].find((e) => e.textContent?.trim() === "Hors ligne")?.getBoundingClientRect();
+    return t && b ? Math.round(b.top - t.bottom) : null;
+  });
+  expect(sous).not.toBeNull();
+  expect(sous).toBeGreaterThanOrEqual(0);
+  expect(apres.pastilleHaut).toBe(avant.pastilleHaut);
 
   // La pastille est au-dessus de la fiche, dans les deux cas.
   expect(avant.auDessus).not.toContain("ag-fiche");
