@@ -557,17 +557,19 @@ export async function evenement(env: Env, evt: { id: string; type: string; livem
  * l'accès offert, mais elle REPART du jour où l'accès est retiré : le client a eu son clone pendant tout l'accès, et
  * garder la vieille date le rendrait effaçable le jour même du retrait, sans l'avis des onze mois.
  *
- * Ce que cette constante ne sait toujours pas voir : une résiliation qui arrive PENDANT un accès offert ne change pas le
- * statut de l'annuaire, donc aucune date n'est posée. Le moteur d'effacement devra relire l'abonnement chez Stripe avant
- * de conclure, ce que le plan dit déjà pour une autre raison.
+ * Il faut aussi un abonnement connu sur l'ancienne ligne (`abonnement`, gardé par `appliquer()` après la fin, remis à
+ * NULL par `client()` au changement de mode) : un statut d'abonné sans abonnement de ce mode ne prouve rien. Et c'est
+ * lui qui voit une résiliation survenue PENDANT un accès offert, que le statut `offert` masquait : au retrait, si un
+ * abonnement était connu et que l'instance rend `sans`, il a pris fin, et la date se pose du jour du retrait, jamais
+ * plus tôt que la vraie fin.
  *
  * Cinq valeurs à lier, dans cet ordre : celles de `valeursSansLe`.
  */
 export const MAJ_SANS_LE =
   "sans_le = CASE WHEN ? = 'offert' THEN sans_le WHEN ? = 'sans' THEN (CASE " +
   "WHEN stripe_mode IS NOT ? THEN NULL " +
-  "WHEN statut IN ('actif', 'impaye', 'pause', 'essai') THEN ? " +
-  "WHEN statut = 'offert' AND sans_le IS NOT NULL THEN ? " +
+  "WHEN statut IN ('actif', 'impaye', 'pause', 'essai') AND abonnement IS NOT NULL THEN ? " +
+  "WHEN statut = 'offert' AND (sans_le IS NOT NULL OR abonnement IS NOT NULL) THEN ? " +
   "ELSE sans_le END) ELSE NULL END";
 
 /** Les valeurs de `MAJ_SANS_LE`, dans l'ordre : le nouveau statut deux fois, le mode de Stripe en cours, l'instant deux fois. */

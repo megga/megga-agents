@@ -13,11 +13,11 @@ const INSTANT = 1_765_000_000_000;
 
 
 /** Poser un titulaire, avec son statut et, s'il en a une, sa date de fin d'abonnement. */
-async function poser(id: string, statut: string | null, sansLe: number | null, mode: string | null = "test") {
+async function poser(id: string, statut: string | null, sansLe: number | null, mode: string | null = "test", abonnement: string | null = "sub_v") {
   await env.ANNUAIRE.prepare(
-    "INSERT INTO titulaires (id, empreinte_courriel, pays, zone, offre, statut, cree_le, sans_le, stripe_mode) VALUES (?, ?, 'CH', 'europe', 'aucune', ?, ?, ?, ?)",
+    "INSERT INTO titulaires (id, empreinte_courriel, pays, zone, offre, statut, cree_le, sans_le, stripe_mode, abonnement) VALUES (?, ?, 'CH', 'europe', 'aucune', ?, ?, ?, ?, ?)",
   )
-    .bind(id, `e_${id}`, statut, INSTANT - 400 * 86_400_000, sansLe, mode)
+    .bind(id, `e_${id}`, statut, INSTANT - 400 * 86_400_000, sansLe, mode, abonnement)
     .run();
 }
 
@@ -74,7 +74,7 @@ describe("la date de fin d'abonnement", () => {
     // retirer n'est pas une résiliation.
     for (const avant of [null, "offert", "ancien", "sans"]) {
       const id = `v_${avant ?? "nul"}`;
-      await poser(id, avant, null);
+      await poser(id, avant, null, "test", null);
       await passerA(id, "sans");
       expect(await lire(id)).toEqual({ statut: "sans", sans_le: null });
     }
@@ -115,8 +115,22 @@ describe("la date de fin d'abonnement", () => {
     expect(await lire("v_mode_nul")).toEqual({ statut: "sans", sans_le: null });
   });
 
+  it("ne pose pas de date sur un statut d'abonné sans abonnement connu dans ce mode", async () => {
+    // `client()` remet `abonnement` à NULL quand le titulaire change de mode, sans toucher au statut : un `actif` de test
+    // resté dans l'annuaire ne prouve aucune résiliation réelle.
+    await poser("v_sans_abo", "actif", null, "reel", null);
+    await passerA("v_sans_abo", "sans", "reel");
+    expect(await lire("v_sans_abo")).toEqual({ statut: "sans", sans_le: null });
+  });
+
+  it("pose la date au retrait d'un accès offert quand un abonnement était connu et a pris fin pendant l'accès", async () => {
+    await poser("v_offert_fini", "offert", null);
+    await passerA("v_offert_fini", "sans");
+    expect(await lire("v_offert_fini")).toEqual({ statut: "sans", sans_le: INSTANT });
+  });
+
   it("ne pose pas de date quand un accès offert est retiré d'un compte qui n'avait rien", async () => {
-    await poser("v_offert_nu", "offert", null);
+    await poser("v_offert_nu", "offert", null, "test", null);
     await passerA("v_offert_nu", "sans");
     expect(await lire("v_offert_nu")).toEqual({ statut: "sans", sans_le: null });
   });

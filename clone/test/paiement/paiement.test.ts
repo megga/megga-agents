@@ -659,6 +659,19 @@ describe("l'abonnement", () => {
     await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: abonne.titulaire, offre: null } });
     expect(await moi(abonne.jeton)).toMatchObject({ abonnement: "essai", offre: "plus" });
     expect(await sansLe(abonne.titulaire)).toBeNull();
+    // Une résiliation PENDANT l'accès offert : le statut reste `offert`, et c'est au retrait que la date se pose.
+    const fini = await inscrire();
+    const f = await abonner(fini);
+    await evenement("customer.subscription.created", { id: f.sub.id, object: "subscription", customer: f.sub.customer, metadata: { titulaire: fini.titulaire } });
+    await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: fini.titulaire, offre: "ultra" } });
+    await changer(f.sub.id, { status: "canceled", ended_at: Math.floor(Date.now() / 1000) });
+    await evenement("customer.subscription.deleted", { id: f.sub.id, object: "subscription", customer: f.sub.customer, metadata: { titulaire: fini.titulaire } });
+    expect(await ligne(fini.titulaire)).toMatchObject({ statut: "offert" });
+    expect(await sansLe(fini.titulaire)).toBeNull();
+    const retrait = Date.now();
+    await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: fini.titulaire, offre: null } });
+    expect(await ligne(fini.titulaire)).toMatchObject({ statut: "sans" });
+    expect(await sansLe(fini.titulaire)).toBeGreaterThanOrEqual(retrait);
     const t = await inscrire();
     const r = await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: t.titulaire, offre: "ultra" } });
     expect(r.corps).toEqual({ etat: "offert" });
