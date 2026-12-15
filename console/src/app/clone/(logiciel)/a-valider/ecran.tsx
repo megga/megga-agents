@@ -200,13 +200,16 @@ export function EcranAValider({
     vif.current = { ids: new Set(liste.map((c) => c.id)), figee: courant !== null && enRoute.has(courant.id) };
     const cle = [...(racine.current?.querySelectorAll<HTMLElement>("[data-ligne]") ?? [])].map((el) => `${el.dataset.ligne}:${el.offsetTop}:${el.offsetHeight}`).join(",");
     if (cle === disposition.current) return;
+    // La première mesure n'est pas un mouvement : rien n'était sous le pointeur avant.
+    if (disposition.current) bougeLe.current = Date.now();
     disposition.current = cle;
-    bougeLe.current = Date.now();
     if (!menu) return;
     // Le menu ouvert disparaît sous le pointeur : ce qu'il cachait (un bouton du détail) attend aussi, comme une carte venue
-    // sans clic ; le focus revient d'où il venait s'il était dans le menu.
+    // sans clic. Ouvert au clavier (le focus sur une de ses lignes), le focus revient d'où il venait, sinon à la ligne
+    // montrée ; ouvert au pointeur, il ne retourne pas dans une saisie (le clavier du téléphone s'ouvrirait).
     departLe.current = Date.now();
-    fermerMenu(!!document.activeElement?.closest('[role="menu"]'));
+    fermerMenu(!!document.activeElement?.closest('[role="menuitem"]'));
+    partie();
   });
   /** La carte dont le détail est à l'écran : la seule dont le menu offre le geste. */
   const aLEcran = (id: number) => id === montree.current && !!racine.current?.querySelector("[data-carte]")?.getClientRects().length;
