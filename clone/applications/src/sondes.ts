@@ -1,7 +1,8 @@
 // La vérification d'une clé pour une intégration qui n'en a pas, ou dont la vérification ne répond pas à la question
 // (sous-lot 26.4, W11) : Brevo, MailerLite et DeepL n'ont pas d'`auth.validate` ; celle de WooCommerce ne regarde que le
 // début de l'adresse, sans requête ; celle de PandaDoc avale toute erreur (un 429 ou une panne y devient une clé refusée) ;
-// celle de WordPress lit une route publique, qui répond sans la clé. Une lecture sans effet chez l'éditeur, avec la clé
+// celle de WordPress lit une route publique, qui répond sans la clé ; celle de Freshservice (lot A3 du plan 29) avale aussi
+// toute erreur. Une lecture sans effet chez l'éditeur, avec la clé
 // posée comme l'intégration la pose. Elle passe par le même `fetch` filtré que tout le Worker (src/creer.ts) : seulement les
 // hôtes de la famille, ou de la clé de l'appel, sans suivre de redirection.
 
@@ -121,6 +122,24 @@ export const sondeWooCommerce: Sonde = (auth) => {
  */
 export const sondePandaDoc: Sonde = (auth) => ({ url: "https://api.pandadoc.com/public/v1/members/current", entetes: { authorization: `API-Key ${secret(auth).trim()}` } });
 export const injoignablePandaDoc = (statut: number) => statut === 429;
+
+/** Un compte Freshservice : son sous-domaine, en minuscules, sous freshservice.com (la piece le construit ainsi : buildBaseUrl). */
+const HOTE_FRESHSERVICE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.freshservice\.com$/;
+/**
+ * Freshservice (lot A3 du plan 29) : l'agent à qui appartient la clé (GET /api/v2/agents/me), sur l'hôte de l'adresse tapée,
+ * la clé en « Basic » avec le mot de passe « X », comme la piece (freshserviceRequest). La piece n'accepte qu'un hôte sous
+ * freshservice.com : une autre adresse ne part pas, même si le filtre de sortie la permettrait. Un 429 ou une erreur de
+ * serveur ne dit rien de la clé (injoignableFreshservice).
+ */
+export const sondeFreshservice: Sonde = (auth) => {
+  const base = adresseSure(champ(auth, "domain"));
+  const hote = base ? new URL(base).hostname : "";
+  return {
+    url: `${HOTE_FRESHSERVICE.test(hote) ? `https://${hote}` : "https://adresse-refusee.invalid"}/api/v2/agents/me`,
+    entetes: { authorization: `Basic ${btoa(`${champ(auth, "api_key")}:X`)}` },
+  };
+};
+export const injoignableFreshservice = (statut: number) => statut === 429 || statut >= 500;
 
 /**
  * WordPress : l'utilisateur de la clé, son identifiant seul (GET /wp-json/wp/v2/users/me), sur l'adresse du site sans barre

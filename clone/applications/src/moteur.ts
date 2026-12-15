@@ -217,7 +217,8 @@ const base64 = (t: string) => btoa(t).replace(/=+$/, "");
 /**
  * Les formes sous lesquelles la clé peut revenir : chaque valeur secrète telle quelle et encodée pour une adresse (le « : »
  * d'une clé DeepL y devient « %3A ») ; pour une application qui l'envoie en Basic (ApplicationCle.basic), le base64 de
- * « utilisateur:mot de passe » tel que l'intégration le pose (« clé: » sans mot de passe), et encodé pour une adresse. Un
+ * « utilisateur:mot de passe » tel que l'intégration le pose (« clé: » sans mot de passe, « clé:X » avec le mot de passe écrit
+ * tel quel de Freshservice, lot A3), et encodé pour une adresse. Un
  * champ à choix (le plan DeepL) n'est pas secret, ni masqué.
  */
 function formesDeLaCle(cle: Cle, a: ApplicationCle): string[] {
@@ -228,7 +229,7 @@ function formesDeLaCle(cle: Cle, a: ApplicationCle): string[] {
   }
   if (a.basic) {
     const u = cle[a.basic.utilisateur] ?? "";
-    const mdp = a.basic.motDePasse ? (cle[a.basic.motDePasse] ?? "") : "";
+    const mdp = a.basic.motDePasse ? (cle[a.basic.motDePasse] ?? "") : (a.basic.motDePasseLitteral ?? "");
     const b = base64(`${u}:${mdp}`);
     if (b.length >= 8) l.push(b, encodeURIComponent(b));
   }

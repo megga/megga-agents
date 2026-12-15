@@ -1836,6 +1836,8 @@ const w3Defaut = () => ({
   a1Reponse: null,
   // A2 : la réponse entière d'une lecture du CRM ou des factures (null : celle de l'essai).
   a2Reponse: null,
+  // A3 : la réponse entière de la recherche des messages Teams (null : celle de l'essai, deux messages d'hier).
+  a3Reponse: null,
   // W15 : les cartes en retard de Trello, les pages trouvées par Notion, les résultats de Confluence (null : ceux de l'essai).
   w15Cartes: null,
   w15Pages: null,
@@ -2241,9 +2243,32 @@ function reponseW3(outil, args) {
       ...INTERNE,
     };
   if (outil === "SLACK_SEARCH_MESSAGES") return { ok: true, messages: { total: w3.messagesVeille.length, matches: w3.messagesVeille }, ...INTERNE };
+  // A3 : la recherche des messages Teams, à la forme du schéma de sortie relevé (SearchTeamsMessagesResponse), avec ce que
+  // sa coupe retire : l'auteur et son adresse, les identifiants d'équipe, de canal et de conversation, le lien du message.
+  if (outil === "MICROSOFT_TEAMS_SEARCH_MESSAGES") return w3.a3Reponse ?? { ...reponseTeams(), ...INTERNE };
   if (outil === "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA") return { total: 1, results: [{ id: "501", properties: { email: args.query, firstname: "Léa" } }], ...INTERNE };
   return { ok: true, outil, arguments: args, ...INTERNE };
 }
+/** Un message Teams trouvé par la recherche (A3) : un canal, ou une conversation privée (« 48:notes » : une note personnelle). */
+const messageTeams = (n, texte, chat) => ({
+  rank: n, hitId: `AAMkAGI2TG93AAA=${n}`, summary: texte.slice(0, 40), contentSource: "/messages",
+  resource: {
+    "@odata.type": "#microsoft.graph.chatMessage", id: `17654500000${n}`, createdDateTime: "2026-12-14T09:3" + n + ":00Z", subject: n === 1 ? "Vitrine" : null, importance: "normal",
+    body: { contentType: "html", content: `<p>${texte}</p>` },
+    from: { user: { id: "8b081ef6-4792-4def-b2c9-c363a1bf41d5", displayName: "Camille Rive", userPrincipalName: "camille@atelier-rive.example" } },
+    channelIdentity: chat ? null : { teamId: "fbe2bf47-16c8-47cf-b4a5-4b9b187c508b", channelId: "19:4a95f7d8db4c4e7fae857bcebe0623e6@thread.tacv2" },
+    chatId: chat ?? "19:4a95f7d8db4c4e7fae857bcebe0623e6@thread.tacv2",
+    webLink: `https://teams.microsoft.com/l/message/19%3A4a95f7d8db4c4e7fae857bcebe0623e6%40thread.tacv2/17654500000${n}`,
+  },
+});
+const reponseTeams = () => ({
+  value: [
+    {
+      searchTerms: [],
+      hitsContainers: [{ total: 2, moreResultsAvailable: false, hits: [messageTeams(1, "La vitrine est livrée jeudi."), messageTeams(2, "Penser au devis de la peinture.", "48:notes")] }],
+    },
+  ],
+});
 function faussesApplis(url, methode, corps, entetes) {
   if (entetes.get("x-api-key") !== "cle-composio-essai" || !composio.cle) return json({ error: { message: "bad key" } }, 401);
   const p = url.pathname.replace(/^\/api\/v3\.1/, "");
@@ -2355,6 +2380,7 @@ const APPLIS_DEFAUT = {
   limite: false, sansRest: false, lienSignature: false, wpSonde: null, sansAccord: false, accordAilleurs: false, canonique: [], geant: false,
   pdBloque: false, pdEchu: false, pdInterdit: false, pdMe: null, pdIllisible: [], pdEtapesPanne: false, pdEtapesLimite: false, pdRecherchePanne: false, pdRechercheForme: false, pdEnsemble: false,
   n1HorsForme: false, n1Piege: false, n1Erreur: false, n2Echec: false, codaLien: null, codaTexte: null, codaDocs: null, codaLignes: null, codaSuite: false,
+  fsTicket: null, fsTickets: null, fsLimite: false,
 };
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
@@ -2588,6 +2614,51 @@ function fauxCoda(url, methode, entetes, corps) {
   if (methode === "GET" && m)
     return json({ id: m[3], status: "complete", href: `https://coda.io/apis/v1${r}`, downloadLink: applis.codaLien ?? "https://coda.io/blobs/DOC_EXPORT_RENDERING/essai-coda-1" });
   return json({ statusCode: 404, message: "Not Found" }, 404);
+}
+/**
+ * Le faux Freshservice (lot A3 du plan 29), d'après @activepieces/piece-freshservice 0.3.3 : un compte, la clé en Basic avec
+ * le mot de passe « X », l'agent de la clé (/agents/me, la vérification), un ticket avec ses conversations, la liste des
+ * tickets, la réponse publique à un ticket. `fsTicket` et `fsTickets` remplacent la réponse entière d'une lecture (le corps
+ * tel que Freshservice l'envoie) ; `fsLimite` : un 429 ; `echo` : l'en-tête reçu recopié dans l'erreur.
+ */
+const FRESHSERVICE = { hote: "atelier.freshservice.com", cle: "CleEssaiFreshservice01" };
+const TICKET_FS = (id) => ({
+  id, subject: "Mon imprimante ne répond plus", description: "<div>L'imprimante du 2e étage est hors ligne.</div>", description_text: "L'imprimante du 2e étage est hors ligne.",
+  status: 2, priority: 2, source: 1, type: "Incident", requester_id: 21000123456, responder_id: 21000654321, group_id: 21000000042, department_id: 21000000007,
+  email_config_id: 21000000003, workspace_id: 2, cc_emails: ["chef@atelier-rive.example"], fwd_emails: [], reply_cc_emails: [], to_emails: null, custom_fields: { poste: "B-204" },
+  created_at: "2026-12-10T08:00:00Z", updated_at: "2026-12-14T09:00:00Z", attachments: [],
+  conversations: [
+    { id: 21000999001, body: "<div>Avez-vous redémarré l'imprimante ?</div>", body_text: "Avez-vous redémarré l'imprimante ?", user_id: 21000654321, ticket_id: id, from_email: "support@atelier-rive.example", support_email: "support@atelier-rive.example", to_emails: ["lea@atelier-rive.example"], cc_emails: [], bcc_emails: [], incoming: false, private: false, attachments: [], created_at: "2026-12-11T08:00:00Z", updated_at: "2026-12-11T08:00:00Z" },
+    { id: 21000999002, body: "<div>Oui, sans effet.</div>", body_text: "Oui, sans effet.", user_id: 21000123456, ticket_id: id, from_email: "lea@atelier-rive.example", support_email: null, to_emails: [], cc_emails: [], bcc_emails: [], incoming: true, private: false, attachments: [], created_at: "2026-12-12T08:00:00Z", updated_at: "2026-12-12T08:00:00Z" },
+    { id: 21000999003, body: "<div>Note interne : pilote à réinstaller.</div>", body_text: "Note interne : pilote à réinstaller.", user_id: 21000654321, ticket_id: id, from_email: null, support_email: null, to_emails: [], cc_emails: [], bcc_emails: [], incoming: false, private: true, attachments: [], created_at: "2026-12-13T08:00:00Z", updated_at: "2026-12-13T08:00:00Z" },
+  ],
+});
+const TICKETS_FS = () => [
+  { ...TICKET_FS(4521), conversations: undefined },
+  { ...TICKET_FS(4522), conversations: undefined, subject: "Accès au VPN refusé", description_text: "Le VPN refuse mon mot de passe depuis lundi.", status: 3, priority: 3 },
+];
+function fauxFreshservice(url, methode, entetes, corps) {
+  const p = url.pathname;
+  if (!p.startsWith("/api/v2/")) return json({ code: "not_found" }, 404);
+  if (applis.panne) return json({ description: "panne" }, 502);
+  if (applis.fsLimite) return json({ description: "limite" }, 429);
+  if (applis.echo) return json({ description: "Validation failed", errors: [{ message: `received Authorization: ${entetes.get("authorization")}` }] }, 400);
+  if (applis.retiree || (entetes.get("authorization") ?? "") !== `Basic ${btoa(`${FRESHSERVICE.cle}:X`)}`) return json({ code: "invalid_credentials", message: "You have to be logged in to perform this action." }, 401);
+  const r = p.slice("/api/v2".length);
+  if (methode === "GET" && r === "/agents/me") return json({ agent: { id: 21000654321, first_name: "Ada", email: "ada@atelier-rive.example", active: true } });
+  if (methode === "GET" && r === "/tickets") return json(applis.fsTickets ?? { tickets: TICKETS_FS().map((t) => JSON.parse(JSON.stringify(t))) });
+  let m = r.match(/^\/tickets\/([0-9]+)$/);
+  if (methode === "GET" && m) {
+    const t = TICKET_FS(Number(m[1]));
+    if (url.searchParams.get("include") !== "conversations") delete t.conversations;
+    return json(applis.fsTicket ?? { ticket: t });
+  }
+  m = r.match(/^\/tickets\/([0-9]+)\/reply$/);
+  if (methode === "POST" && m) {
+    const recu = JSON.parse(corps || "{}");
+    return json({ conversation: { id: 21000999010, body: recu.body, body_text: recu.body, ticket_id: Number(m[1]), user_id: 21000654321, from_email: "support@atelier-rive.example", incoming: false, private: false, created_at: "2026-12-15T08:00:00Z" } }, 201);
+  }
+  return json({ code: "not_found" }, 404);
 }
 function editeursLot(url, methode, entetes, corps) {
   const e = LOT_CLE[url.host];
@@ -3330,6 +3401,7 @@ export default {
     if (url.host === "composio.example") return faussesApplis(url, requete.method, corps, requete.headers);
     if (url.host === "api.stripe.com" || url.host === "api.notion.com") return faussesApplicationsCle(url, requete.method, requete.headers);
     if (url.host === "coda.io") return fauxCoda(url, requete.method, requete.headers, corps);
+    if (url.host === FRESHSERVICE.hote) return fauxFreshservice(url, requete.method, requete.headers, corps);
     if (Object.hasOwn(LOT_CLE, url.host)) return editeursLot(url, requete.method, requete.headers, corps);
     if (url.host === PANDADOC.hote) return fauxPandaDoc(url, requete.method, requete.headers, corps);
     if (Object.hasOwn(LOT_B, url.host)) return editeursB(url, requete.method, requete.headers, corps);

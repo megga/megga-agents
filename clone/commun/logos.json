@@ -1,5 +1,5 @@
 {
-  "mis_a_jour": "2026-12-14",
+  "mis_a_jour": "2026-12-15",
   "logos": {
     "aircall": "aircall.svg",
     "airtable": "airtable.svg",
@@ -42,6 +42,7 @@
     "folk": "folk.svg",
     "freeagent": "freeagent.svg",
     "freshbooks": "freshbooks.svg",
+    "freshservice": "freshservice.svg",
     "github": "github.svg",
     "gitlab": "gitlab.svg",
     "gmail": "gmail.svg",
