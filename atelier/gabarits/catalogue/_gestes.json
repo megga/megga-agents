@@ -586,7 +586,8 @@
           "outil": "QUICKBOOKS_QUERY_BILLS",
           "version": "20261207_00",
           "champs": {},
-          "constantes": { "query": "SELECT * FROM Bill WHERE Balance > '0' ORDER BY DueDate MAXRESULTS 20" }
+          "constantes": { "query": "SELECT * FROM Bill WHERE Balance > '0' ORDER BY DueDate MAXRESULTS 20" },
+          "coupe": "quickbooks_factures_fournisseurs"
         },
         "zoho_books": {
           "outil": "ZOHO_BOOKS_LIST_BILLS",

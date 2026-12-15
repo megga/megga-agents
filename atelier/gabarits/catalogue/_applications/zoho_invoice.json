@@ -18,7 +18,7 @@
       "outil": "ZOHO_INVOICE_LIST_RECURRING_INVOICES",
       "chemins": [
         "page_context.has_more_page", "recurring_invoices[].recurrence_name", "recurring_invoices[].customer_name", "recurring_invoices[].status",
-        "recurring_invoices[].total", "recurring_invoices[].recurrence_frequency", "recurring_invoices[].repeat_every", "recurring_invoices[].start_date",
+        "recurring_invoices[].currency_code", "recurring_invoices[].total", "recurring_invoices[].recurrence_frequency", "recurring_invoices[].repeat_every", "recurring_invoices[].start_date",
         "recurring_invoices[].end_date", "recurring_invoices[].next_invoice_date", "recurring_invoices[].last_sent_date"
       ],
       "plafond": 20,
