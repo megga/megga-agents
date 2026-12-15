@@ -181,7 +181,7 @@ def test_le_point(monde, monkeypatch):
     p = run(monde.t["point"](Tour(GREG, "g1")))
     assert p.startswith("Le point (données à résumer")
     assert "Annonces sans photo : Villa contemporaine avec vue sur le lac (cologny-villa-lac)" in p
-    assert "Demandes d'information du site (7 jours) : Anna, « Villa », Cologny." in p and "(Paul) : La villa est-elle libre ?" in p
+    assert "Demandes d'information du site (7 jours) : Anna, « Villa », Cologny." in p and "Questions de visiteurs sans réponse : Paul : La villa est-elle libre ?" in p
     assert "1 rappel(s) prévu(s), le prochain : relancer M. X." in p
 
 
