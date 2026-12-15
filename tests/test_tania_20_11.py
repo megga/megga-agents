@@ -36,7 +36,16 @@ def monde(tmp_path, monkeypatch):
         if r.url.path == "/api/gestion/clients/recherches" and r.method == "POST":
             recherches.append(json.loads(r.content))
             return httpx.Response(200, json={"recherche": {"id": "r9", "client": recherches[-1]["client"], "biens": []}})
-        return m.site(r)
+        reponse = m.site(r)
+        budget = int(r.url.params.get("budget") or 0)
+        if r.url.path == "/api/gestion/vitrine" and budget:
+            # Avec un budget, la gestion ne compte que les biens à 110 % du budget au plus (vitrine.mjs, ecartBien) :
+            # le total le dit, même si ce faux site rend encore les biens au-dessus.
+            montants = {a["reference"]: a.get("montant", 0) for a in annonces}
+            corps = reponse.json()
+            corps["total"] = sum(1 for b in corps["biens"] if montants.get(b["reference"], 0) <= budget * 1.1)
+            return httpx.Response(200, json=corps)
+        return reponse
 
     m.s.gestion._transport = httpx.MockTransport(site)
     m.recherches = recherches

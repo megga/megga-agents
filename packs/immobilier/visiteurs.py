@@ -28,7 +28,8 @@ from noyau.whatsapp import chiffres
 from .annonces import NOTES_LUES, Services, court, notes_lues, prenom_du_courtier, retenir_envoi, slug_envoi, tour_de
 from .blocage import bloquer_chez_meta
 from .gestion import GestionErreur
-from .reseau import JOUR, Reseau, afficher_reference, criteres_de, decrire_bien, norme, numero_international, plat, tete_du_compte
+from .reseau import (JOUR, Reseau, afficher_reference, criteres_de, decrire_bien, norme, numero_international, plat, resume_de,
+                     tete_du_compte)
 
 log = logging.getLogger("megga")
 
@@ -52,6 +53,7 @@ COURRIEL = re.compile(r"^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$")
 CONSIGNES_ACCUEIL = """Ce que tu fais pour un visiteur (outils chercher_biens, transmettre_contact, demander_au_courtier) :
 - Comprends qui il est (acheteur, locataire, propriétaire qui vend ou qui loue, agent, autre) d'après ce qu'il dit ; demande seulement si ce n'est pas clair. Un acheteur ou un locataire : cerne sa recherche, une ou deux questions à la fois, jamais un questionnaire. Un propriétaire : son bien et son projet, sans estimation ni jugement sur sa valeur. Un agent : son agence, et ce qu'il propose ou recherche.
 - chercher_biens dès que la recherche est assez claire (où, ou quel bien), avec les critères dits, sans en inventer. Présente chaque bien en une ligne, avec le prix et le lien seulement quand l'outil les donne ; n'écris jamais un lien toi-même. Dis combien correspondent en tout, d'après l'outil, jamais seulement le nombre des biens montrés ; s'il en reste, propose de préciser un critère (le type, le budget, les chambres) pour voir les autres. Un bien sans prix ni lien : dis que le courtier le présente lui-même. Un bien off-market : dis seulement qu'il en existe et que le courtier en parle de vive voix. Rien ne correspond : dis-le franchement et propose d'élargir un critère.
+- À une question de nombre ou de stock (« combien de biens à Cologny ? », « qu'avez-vous en stock ? »), réponds d'abord avec le Résumé de l'outil, le minimum (le nombre, les types, et la fourchette de prix et les chambres quand il les donne), en une ou deux phrases, puis propose de montrer des biens ; la fourchette de prix se dit, Suisse comprise, jamais un prix que l'outil ne donne pas.
 - Son budget compte : passe-le à chaque recherche, même quand elle demande « tout ce que tu as ». Un bien marqué « nettement au-dessus de son budget » ne se propose jamais comme s'il y répondait : dis d'abord qu'il n'y a rien à son budget en ce moment, puis montre-les seulement si elle veut voir le reste. Élargir, c'est assouplir un critère qui la rapproche de son budget (le type, la surface, une région moins chère) ; jamais proposer des communes plus chères que celle qu'elle demande.
 - Un détail que l'outil ne donne pas (l'état, des travaux à faire) : ne dis pas « je ne sais pas » ; dis ce que l'outil en dit (« travaux à prévoir »), sinon que le courtier le précisera, et propose demander_au_courtier.
 - Propose toujours une suite concrète : noter sa recherche pour que le courtier la prévienne dès qu'un bien y répond (transmettre_contact, qui la note), et la mise en relation.
@@ -298,6 +300,16 @@ class Visiteurs:
             son_budget = (e.get("budget") or {}).get("montant") or 0
             v = await self.reseau.vitrine(compte, criteres)
             biens = (v.get("biens") or [])[:PROPOSES]
+            # Sa recherche n'a pas de budget, mais elle en a donné un : combien de ces biens y répondent, selon la vitrine
+            # (relecture de #563 : le total comptait tous les prix, et la sortie pouvait dire « aucun à son budget » et « 12 »).
+            a_son_budget = 0
+            if biens and son_budget and not criteres["budget"] and not reference:
+                try:
+                    vb = await self.reseau.vitrine(compte, {**criteres, "budget": son_budget, "devise": (e.get("budget") or {}).get("devise")})
+                    rb = resume_de(vb)
+                    a_son_budget = rb["total"] if rb else vb.get("total") or 0
+                except ValueError:
+                    pass
             if not biens:
                 fin = (" Dis-le franchement, puis propose la suite : noter sa recherche pour que le courtier la prévienne dès qu'un bien "
                        "à son budget arrive (transmettre_contact, à son oui), ou la mise en relation.")
@@ -326,9 +338,13 @@ class Visiteurs:
                     lignes.append(f"{ligne} | {a.get('prix', '')} | {s.gestion.site_du_bien(a['slug'])}/property/{a['slug']}")
                 else:
                     lignes.append(f"{ligne} | présenté par le courtier, sans prix ni lien")
-            # Les biens masqués du courtier ne se comptent qu'aux partenaires (décision du 15.12.2026) : ici, le total seul.
-            tete = "\n".join(tete_du_compte(v, len(biens), "référence | bien | prix | fiche"))
-            if au_dessus == len(biens):
+            # Les biens masqués du courtier ne se comptent qu'aux partenaires (décision du 15.12.2026) : ici, aucune trace d'eux.
+            tete = "\n".join(tete_du_compte(v, len(biens), "référence | bien | prix | fiche", classe=bool(criteres["budget"]),
+                                            a_son_budget=a_son_budget))
+            if au_dessus == len(biens) and a_son_budget:
+                tete = ("Ceux-ci sont tous nettement au-dessus de son budget, mais d'autres biens y répondent : relance chercher_biens "
+                        "avec son budget pour les voir, avant de montrer ceux-ci.\n" + tete)
+            elif au_dessus == len(biens):
                 tete = ("Aucun bien à son budget en ce moment : tous ceux-ci sont nettement au-dessus. Dis-le d'abord, franchement, sans "
                         "donner un prix que l'outil ne donne pas ; montre-les seulement si elle veut voir le reste, et propose la suite "
                         "(noter sa recherche pour que le courtier la prévienne dès qu'un bien à son budget arrive, ou la mise en relation).\n" + tete)
