@@ -161,8 +161,8 @@ describe("la table : les correspondances du lot N1", () => {
   });
 
   it("la date d'Odoo : « hier », posée par MEGGA ; Klaviyo, Clockify et DeepL ne reçoivent rien", () => {
-    // A3 : « il y a 7 jours » s'y ajoute, pour Freshservice (test/workflows-a3.test.ts).
-    expect(DATES_DE_MEGGA).toEqual(["hier", "il_y_a_7_jours"]);
+    // A3 : « il y a 7 jours » s'y ajoute, pour Freshservice (test/workflows-a3.test.ts) ; W17, « fin_du_mois_dernier ».
+    expect(DATES_DE_MEGGA).toEqual(["hier", "il_y_a_7_jours", "fin_du_mois_dernier"]);
     expect(GESTES.get("comptabilite__factures_en_retard")!.applications.odoo.dates).toEqual({ due_date_to: "hier" });
     for (const g of Object.values((table as Json).gestes) as Json[]) for (const a of ["klaviyo", "clockify", "deepl"]) expect(g.applications[a]).toBeUndefined();
     // Folk n'a pas de lecture des affaires : son action demande un groupe et un type d'objet tapés.

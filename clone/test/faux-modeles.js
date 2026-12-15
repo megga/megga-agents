@@ -2246,9 +2246,70 @@ function reponseW3(outil, args) {
   // A3 : la recherche des messages Teams, à la forme du schéma de sortie relevé (SearchTeamsMessagesResponse), avec ce que
   // sa coupe retire : l'auteur et son adresse, les identifiants d'équipe, de canal et de conversation, le lien du message.
   if (outil === "MICROSOFT_TEAMS_SEARCH_MESSAGES") return w3.a3Reponse ?? { ...reponseTeams(), ...INTERNE };
+  if (Object.hasOwn(REPONSES_W17, outil)) return { ...REPONSES_W17[outil](args), ...INTERNE };
   if (outil === "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA") return { total: 1, results: [{ id: "501", properties: { email: args.query, firstname: "Léa" } }], ...INTERNE };
   return { ok: true, outil, arguments: args, ...INTERNE };
 }
+// W17 : les lectures de la finance, à la forme de la documentation des éditeurs (aucune réponse réelle relevée), avec ce que
+// leur coupe retire : identifiants, adresses d'API, liens de paiement, adresses e-mail, notes internes.
+const REPONSES_W17 = {
+  QUICKBOOKS_QUERY_BILLS: () => ({
+    QueryResponse: {
+      Bill: [{ Id: "56", SyncToken: "0", VendorRef: { value: "12", name: "Moulin du Lac" }, DocNumber: "MF-118", TxnDate: "2026-11-20", DueDate: "2026-12-20", TotalAmt: 640, Balance: 640, CurrencyRef: { value: "CHF" } }],
+      startPosition: 1, maxResults: 1,
+    },
+  }),
+  QUICKBOOKS_GET_BALANCE_SHEET_REPORT: (a) => ({
+    Header: { ReportName: "BalanceSheet", DateMacro: a.date_macro, StartPeriod: "2026-11-01", EndPeriod: "2026-11-30", Currency: "CHF" },
+    Rows: { Row: [{ Summary: { ColData: [{ value: "Total Assets" }, { value: "84200.00" }] } }, { Summary: { ColData: [{ value: "Total Liabilities and Equity" }, { value: "84200.00" }] } }] },
+  }),
+  ZOHO_BOOKS_LIST_BILLS: () => ({
+    code: 0, message: "success",
+    bills: [{ bill_id: "982000000567200", vendor_id: "982000000567010", vendor_name: "Moulin du Lac", bill_number: "MF-2026-118", reference_number: "Note interne", status: "open", date: "2026-11-20", due_date: "2026-12-20", currency_id: "982000000000190", currency_code: "CHF", total: 640, balance: 640 }],
+    page_context: { page: 1, per_page: 20, has_more_page: false, sort_column: "balance", sort_order: "D" },
+  }),
+  FREEAGENT_LIST_BILLS: () => ({
+    bills: [{
+      url: "https://api.freeagent.com/v2/bills/101", contact: "https://api.freeagent.com/v2/contacts/202", contact_name: "Moulin du Lac", reference: "MF-118", dated_on: "2026-11-20", due_on: "2026-12-20",
+      currency: "CHF", total_value: "640.0", due_value: "640.0", paid_value: "0.0", status: "Open", long_status: "Open – due in 5 days", comments: "Note interne",
+    }],
+  }),
+  FREEAGENT_LIST_ACCOUNTING_BALANCE_SHEET: (a) => ({
+    balance_sheet: {
+      accounting_period_start_date: "2026-01-01", as_at_date: a.as_at_date ?? "aujourd'hui", currency: "CHF",
+      current_assets: { accounts: [{ name: "Bank", total_debit_value: "18400.0" }], total_value: "26100.0" }, current_liabilities: { total_value: "9100.0" }, owners_equity: { total_value: "17000.0" },
+    },
+  }),
+  STRIPE_GET_EVENTS: () => ({
+    object: "list", url: "/v1/events", has_more: false,
+    data: [{
+      id: "evt_1QxEssaiA1b2C3d4", object: "event", type: "invoice.payment_failed", created: 1765843200, livemode: false,
+      data: {
+        object: {
+          id: "in_1QxEssaiA1b2C3d4", object: "invoice", number: "A1B2C3D4-0001", customer: "cus_EssaiA1b2C3d4", customer_name: "Boulangerie Rive", customer_email: "compta@boulangerie-rive.example",
+          customer_address: { line1: "Rue du Marché 4", city: "Genève" }, hosted_invoice_url: "https://invoice.stripe.com/i/acct_EssaiA1b2/test_YWNjdF9Fc3NhaQ", status: "open", currency: "chf",
+          amount_due: 90000, amount_remaining: 90000, attempt_count: 2, next_payment_attempt: 1766102400, due_date: null,
+        },
+      },
+    }],
+  }),
+  STRIPE_LIST_SUBSCRIPTIONS: () => ({
+    object: "list", url: "/v1/subscriptions", has_more: false,
+    data: [{
+      id: "sub_EssaiA1b2C3d4", object: "subscription", customer: "cus_EssaiA1b2C3d4", status: "active", created: 1735689600, start_date: 1735689600, cancel_at_period_end: false, cancel_at: null, canceled_at: null,
+      trial_end: null, currency: "chf", collection_method: "charge_automatically", default_payment_method: "pm_EssaiA1b2C3d4", latest_invoice: "in_1QxEssaiA1b2C3d4",
+      items: { object: "list", data: [{ id: "si_EssaiA1b2", quantity: 1, current_period_end: 1767225600, price: { id: "price_EssaiA1b2", product: "prod_EssaiA1b2", unit_amount: 4900, recurring: { interval: "month", interval_count: 1 } } }] },
+    }],
+  }),
+  ZOHO_INVOICE_LIST_RECURRING_INVOICES: () => ({
+    code: 0, message: "success",
+    recurring_invoices: [{
+      recurring_invoice_id: "982000000567300", recurrence_name: "Abonnement atelier", customer_id: "982000000567001", customer_name: "Boulangerie Rive", status: "active", total: 120,
+      recurrence_frequency: "months", repeat_every: 1, start_date: "2026-01-01", end_date: "", next_invoice_date: "2027-01-01", last_sent_date: "2026-12-01", currency_code: "CHF", reference_number: "Note interne",
+    }],
+    page_context: { page: 1, per_page: 20, has_more_page: false },
+  }),
+};
 /** Un message Teams trouvé par la recherche (A3) : un canal, ou une conversation privée (« 48:notes » : une note personnelle). */
 const messageTeams = (n, texte, chat) => ({
   rank: n, hitId: `AAMkAGI2TG93AAA=${n}`, summary: texte.slice(0, 40), contentSource: "/messages",
@@ -2381,6 +2442,8 @@ const APPLIS_DEFAUT = {
   pdBloque: false, pdEchu: false, pdInterdit: false, pdMe: null, pdIllisible: [], pdEtapesPanne: false, pdEtapesLimite: false, pdRecherchePanne: false, pdRechercheForme: false, pdEnsemble: false,
   n1HorsForme: false, n1Piege: false, n1Erreur: false, n2Echec: false, codaLien: null, codaTexte: null, codaDocs: null, codaLignes: null, codaSuite: false,
   fsTicket: null, fsTickets: null, fsLimite: false,
+  // W17 : les factures récurrentes d'Invoice Ninja (null : celle de l'essai ; [] : aucune).
+  w17Recurrentes: null,
 };
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
@@ -3088,6 +3151,17 @@ async function editeursB(url, methode, entetes, corps) {
       });
       const n = applis.n1HorsForme ? 21 : 1;
       return json({ data: Array.from({ length: n }, (_, i) => facture(i)), meta: { pagination: { total: n, count: n, per_page: 20, current_page: 1, total_pages: 1 } } });
+    }
+    // W17 : les factures récurrentes actives, d'après le même transformateur, avec leurs invitations et leurs notes.
+    if (lu && p === "/api/v1/recurring_invoices") {
+      const recurrente = (i) => ({
+        id: `RecQk7ezJn${i}`, number: `${e.marque}-R${i + 1}`, status_id: "2", frequency_id: "5", remaining_cycles: -1, amount: 120, balance: 0, next_send_date: "2027-01-01", last_sent_date: "2026-12-01",
+        auto_bill: "always", client_id: "VolejRejNm", private_notes: "Note interne", line_items: [{ notes: "Abonnement atelier", cost: 120 }],
+        invitations: [{ id: "x1", key: "CleInvitationEssai1234567890", link: `https://${url.host}/client/recurring_invoice/CleInvitationEssai1234567890` }],
+      });
+      const liste = applis.w17Recurrentes ?? Array.from({ length: applis.n1HorsForme ? 21 : 1 }, (_, i) => recurrente(i));
+      const n = liste.length;
+      return json({ data: liste, meta: { pagination: { total: n, count: n, per_page: 20, current_page: 1, total_pages: 1 } } });
     }
     return json({ message: "Not found" }, 404);
   }

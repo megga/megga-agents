@@ -999,25 +999,26 @@ export class GestesInvalides extends Error {}
 /**
  * Les dates qu'une correspondance de lecture peut faire poser (lot N1, « dates ») : « hier », la veille du jour du titulaire
  * dans son fuseau (la date d'échéance la plus récente d'une facture en retard) ; « il_y_a_7_jours » (lot A3 du plan 29), le
- * même jour une semaine plus tôt (les tickets Freshservice modifiés depuis). Une liste fermée : la table nomme, le code
+ * même jour une semaine plus tôt (les tickets Freshservice modifiés depuis) ; « fin_du_mois_dernier » (vague W17 du plan 29),
+ * le dernier jour du mois qui précède celui du titulaire (le bilan de la clôture). Une liste fermée : la table nomme, le code
  * calcule.
  */
-export const DATES_DE_MEGGA = Object.freeze(["hier", "il_y_a_7_jours"] as const);
+export const DATES_DE_MEGGA = Object.freeze(["hier", "il_y_a_7_jours", "fin_du_mois_dernier"] as const);
 export type DateDeMegga = (typeof DATES_DE_MEGGA)[number];
 const JOUR_MS = 86_400_000;
-/** Le nombre de jours que chaque date retire au jour du titulaire. */
-const JOURS_AVANT: Readonly<Record<DateDeMegga, number>> = Object.freeze({ hier: 1, il_y_a_7_jours: 7 });
+/** Le nombre de jours que chaque date retire au jour du titulaire ; la fin du mois dernier les retire au premier du mois. */
+const JOURS_AVANT: Readonly<Record<DateDeMegga, number>> = Object.freeze({ hier: 1, il_y_a_7_jours: 7, fin_du_mois_dernier: 1 });
 /**
- * La date nommée, en AAAA-MM-JJ, à cet instant et dans ce fuseau : le jour du titulaire lu à l'horloge, puis les jours retirés
- * par le calendrier (sans heure, aucun changement d'heure ne la décale). Un nom hors de la liste ou un fuseau que le moteur
- * refuse lève une erreur : rien n'est deviné.
+ * La date nommée, en AAAA-MM-JJ, à cet instant et dans ce fuseau : le jour du titulaire lu à l'horloge (ou, pour la fin du mois
+ * dernier, le premier de son mois), puis les jours retirés par le calendrier (sans heure, aucun changement d'heure ne la
+ * décale). Un nom hors de la liste ou un fuseau que le moteur refuse lève une erreur : rien n'est deviné.
  */
 export function dateDeMegga(nom: string, fuseau: string, instant: number): string {
   if (!(DATES_DE_MEGGA as readonly string[]).includes(nom)) throw new Error("date inconnue");
   // Les morceaux un par un (formatToParts) : aucun motif de locale, qui peut changer d'une version d'ICU à l'autre.
   const parts = new Intl.DateTimeFormat("en-US", { timeZone: fuseau, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(instant));
   const morceau = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
-  const jour = `${morceau("year")}-${morceau("month")}-${morceau("day")}`;
+  const jour = `${morceau("year")}-${morceau("month")}-${nom === "fin_du_mois_dernier" ? "01" : morceau("day")}`;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(jour)) throw new Error("date illisible");
   return new Date(Date.parse(`${jour}T00:00:00Z`) - JOURS_AVANT[nom as DateDeMegga] * JOUR_MS).toISOString().slice(0, 10);
 }

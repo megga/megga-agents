@@ -189,7 +189,9 @@ describe("la table et les workflows de W5 : relus au chargement", () => {
     const g = lireGestes(table);
     const vus = [...g.entries()].filter(([, x]) => Object.keys(x.applications).some((a) => /^(stripe|linear)(?:$|[^a-z0-9])/.test(a)));
     const ecritures = ["facturation_paiement__repondre_litige", "gestion_projet__creer_tache"];
-    expect(vus.map(([n]) => n).sort()).toEqual(["facturation_paiement__factures_ouvertes", ...ecritures, "gestion_projet__tickets"].sort());
+    // W17 : deux lectures de Stripe de plus, les paiements échoués et les abonnements.
+    const w17 = ["facturation_paiement__paiements_echoues", "facturation_paiement__abonnements"];
+    expect(vus.map(([n]) => n).sort()).toEqual(["facturation_paiement__factures_ouvertes", ...ecritures, "gestion_projet__tickets", ...w17].sort());
     for (const [n, x] of vus) expect(x.genre, n).toBe(ecritures.includes(n) ? "engager" : "lire");
   });
 

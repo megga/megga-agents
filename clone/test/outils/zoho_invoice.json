@@ -27,6 +27,44 @@
         "important",
         "readOnlyHint"
       ]
+    },
+    {
+      "slug": "ZOHO_INVOICE_LIST_RECURRING_INVOICES",
+      "name": "List Recurring Invoices",
+      "description": "Tool to list recurring invoices. Use when you need to retrieve all recurring invoices with optional filters for status, search text, and pagination.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "organization_id": {
+            "type": "string"
+          },
+          "filter_by": {
+            "type": "string",
+            "enum": [
+              "Status.All",
+              "Status.Active",
+              "Status.Stopped",
+              "Status.Expired"
+            ]
+          },
+          "per_page": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "sort_column": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "important",
+        "readOnlyHint",
+        "openWorldHint",
+        "Invoices",
+        "Recurring"
+      ]
     }
   ]
 }

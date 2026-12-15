@@ -19,6 +19,24 @@
       ],
       "plafond": 20,
       "exiges": ["items"]
+    },
+    "invoiceninja_abonnements": {
+      "outil": "list_recurring_invoices",
+      "cle": true,
+      "chemins": [
+        "total",
+        "hasMore",
+        "items[].number",
+        "items[].status_id",
+        "items[].frequency_id",
+        "items[].amount",
+        "items[].remaining_cycles",
+        "items[].next_send_date",
+        "items[].last_sent_date",
+        "items[].auto_bill"
+      ],
+      "plafond": 20,
+      "exiges": ["items"]
     }
   },
   "cle": {
