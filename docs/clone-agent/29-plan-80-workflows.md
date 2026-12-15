@@ -565,7 +565,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] A3, support et équipe (PR 560 ; Teams et Freshservice ; Gorgias, Help Scout, Webex et Discord sortis ; Intercom, Zoho Desk et Freshdesk attendent un lot de code ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] A4, marketing (PR 562 ; Reddit, Pinterest, Meta Ads, TikTok Ads, Kit et Omnisend ; Facebook, Instagram, YouTube et Google Business Profile attendent du code, ActiveCampaign W19 ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] A5, commerce et signature (PR 569 ; Chargebee par sa clé ; Shopify et Zoho Sign attendent du code ; BigCommerce, Zoho Inventory, Gumroad, BoldSign et Mollie sortis ; reste : comptes d'essai, relevés, ouverture en essai)
-- [x] A6, développement et RH (PR à venir ; Bitbucket et Workable ; GitLab, Sentry, PagerDuty, Lever, Ashby et BambooHR attendent du code ; reste : comptes d'essai, relevés, ouverture en essai)
+- [x] A6, développement et RH (PR 572 ; Bitbucket et Workable ; GitLab, Sentry, PagerDuty, Lever, Ashby et BambooHR attendent du code ; reste : comptes d'essai, relevés, ouverture en essai)
 - [ ] G, Google par l'adresse
 - [ ] RF, le rattachement final
 
@@ -646,10 +646,10 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 **A6**
 
 - [ ] GitLab (le projet en un seul champ ; attend du code)
-- [x] Bitbucket (PR à venir ; `lire_pr` ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Bitbucket (PR 572 ; `lire_pr` ; reste : compte d'essai, relevé, ouverture en essai, mesures)
 - [ ] Sentry (deux champs seulement, liste sans coupe ; attend du code)
 - [ ] PagerDuty (aucune famille, aucun geste d'incident)
-- [x] Workable (PR à venir ; `candidatures` par sa clé, adaptateur et sonde ; logo à fournir ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Workable (PR 572 ; `candidatures` par sa clé, adaptateur et sonde ; logo à fournir ; reste : compte d'essai, relevé, ouverture en essai, mesures)
 - [ ] Lever (actions sans classement ; intégration MEGGA)
 - [ ] Ashby (aucune action ; intégration MEGGA)
 - [ ] BambooHR (aucune action ; intégration MEGGA)
