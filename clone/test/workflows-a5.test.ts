@@ -105,8 +105,9 @@ describe("la table du lot A5 : relue au chargement", () => {
     for (const x of GESTES.values()) for (const a of LAISSEES) expect(x.applications[a], a).toBeUndefined();
   });
 
-  it("le fichier est le dernier de la liste importée ; aucun fichier pour les sept autres", () => {
-    expect(FICHIERS_APPLICATIONS.at(-1)![0]).toBe("chargebee");
+  it("le fichier suit ceux du lot A4 dans la liste importée ; aucun fichier pour les sept autres", () => {
+    // Les deux du lot A6 le suivent (test/workflows-a6.test.ts).
+    expect(FICHIERS_APPLICATIONS.at(-3)![0]).toBe("chargebee");
     for (const a of LAISSEES) expect(FICHIERS_APPLICATIONS.some(([n]) => n === a), a).toBe(false);
   });
 
@@ -115,8 +116,9 @@ describe("la table du lot A5 : relue au chargement", () => {
     expect(a).toMatchObject({ id: "chargebee", nom: "Chargebee", famille: "b", genreCle: "CUSTOM_AUTH", hotes: [], hoteDe: "site", logo: "chargebee", lectureSeule: true, basic: { utilisateur: "api_key" } });
     expect(a.basic).toEqual({ utilisateur: "api_key" });
     expect(a.champs).toEqual([{ nom: "site", secret: false, sorte: "adresse" }, { nom: "api_key", secret: true }]);
-    expect(APPLICATIONS_CLE.map((x) => x.id).at(-1)).toBe("chargebee");
-    expect(APPLICATIONS_CLE.length).toBe(18);
+    // A6 : Workable la suit, dix-neuvième (test/workflows-a6.test.ts).
+    expect(APPLICATIONS_CLE.map((x) => x.id).at(-2)).toBe("chargebee");
+    expect(APPLICATIONS_CLE.length).toBe(19);
     expect([...hotesDeLaCle(a, CB.cle)!]).toEqual([CB.hote]);
     const familles = (specialistesJson as Json).familles as Record<string, string[]>;
     expect(familles.facturation_paiement).toEqual(["stripe", "paypal", "square", "chargebee", "invoiceninja", "zoho_invoice"]);

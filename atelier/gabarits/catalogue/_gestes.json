@@ -1091,7 +1091,15 @@
           "version": "20261101_00",
           "champs": { "poste": "job_ids.0" },
           "entiers": ["job_ids.0"],
-          "constantes": { "status": "active", "per_page": 25 }
+          "constantes": { "status": "active", "per_page": 25 },
+          "coupe": "greenhouse_candidatures"
+        },
+        "workable": {
+          "outil": "list_candidates",
+          "champs": { "poste": "shortcode" },
+          "constantes": { "limit": 25 },
+          "shortcodes_workable": ["shortcode"],
+          "coupe": "workable_candidatures"
         }
       }
     },
@@ -1212,6 +1220,15 @@
           "proprietaires_github": ["owner"],
           "depots_github": ["repo"],
           "coupe": "github_pr"
+        },
+        "bitbucket": {
+          "outil": "BITBUCKET_GET_PULL_REQUEST",
+          "version": "20261211_00",
+          "champs": { "proprietaire": "workspace", "depot": "repo_slug", "numero": "pull_request_id" },
+          "entiers": ["pull_request_id"],
+          "espaces_bitbucket": ["workspace"],
+          "depots_bitbucket": ["repo_slug"],
+          "coupe": "bitbucket_pr"
         }
       }
     },
