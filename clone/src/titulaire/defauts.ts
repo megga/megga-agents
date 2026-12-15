@@ -1,10 +1,12 @@
 // L'application par défaut de chaque famille d'applications (plan 29, lot S1, décision 9 de Julien du 13.12.2026) : celle que le
-// titulaire a branchée en premier, qu'il peut changer ensuite. Un workflow nomme une famille de gestes, jamais une application ;
+// titulaire a branchée en premier parmi celles qui portent un geste de la famille (relecture du 15.12.2026), qu'il peut changer
+// ensuite pour une autre qui en porte un. Un workflow nomme une famille de gestes, jamais une application ;
 // quand deux applications d'une même famille sont branchées, c'est elle qui sert, sans rien demander (lancer, workflows.ts).
 //
 // Elle est écrite par le branchement d'une application et par la route du titulaire (PUT /applications/defaut), jamais par le
 // modèle ni par un contenu lu. Des noms courts de MEGGA seulement : rien du titulaire n'y entre.
 
+import { familleDuGeste, GESTES } from "../../commun/gestes";
 import { definition } from "../../commun/specialistes";
 import type { Magasin } from "./magasin";
 import { servicePermis } from "./tiers";
@@ -27,6 +29,24 @@ function famillesDe(serveur: string): { famille: string; application: string }[]
   }
   return trouvees;
 }
+
+/**
+ * Les applications de chaque famille qui portent au moins un de ses gestes (relecture du déploiement du 15.12.2026). Une
+ * application sans geste n'est jamais posée comme défaut : posée, elle deviendrait le défaut en silence le jour où une vague
+ * lui donnerait un geste, devant celle que le titulaire utilisait (Meta Ads devant Google Ads, Reddit devant LinkedIn).
+ */
+const AVEC_GESTE: ReadonlyMap<string, ReadonlySet<string>> = (() => {
+  const t = new Map<string, Set<string>>();
+  for (const [nom, g] of GESTES) {
+    const f = familleDuGeste(nom);
+    const s = t.get(f) ?? new Set<string>();
+    for (const a of Object.keys(g.applications)) s.add(a);
+    t.set(f, s);
+  }
+  return t;
+})();
+/** La première application branchée de la liste qui porte un geste de la famille, ou undefined. */
+const premiereAvecGeste = (famille: string, liste: readonly string[]): string | undefined => liste.find((a) => AVEC_GESTE.get(famille)?.has(a));
 
 /** Les serveurs actifs, dans l'ordre où ils ont été branchés. */
 const actifs = (m: Magasin): string[] => m.sql<{ id: string }>("SELECT id FROM serveurs WHERE etat = 'actif' ORDER BY cree_le, id").map((x) => x.id);
@@ -54,16 +74,23 @@ export function retenue(m: Magasin, famille: string, communes: readonly string[]
 }
 
 /**
- * Pose la première application branchée de chaque famille qui n'a pas encore de défaut. Appelée après un branchement et après
+ * Pose la première application branchée de chaque famille qui n'a pas encore de défaut, parmi celles qui portent un geste. Appelée après un branchement et après
  * un retrait ; rejouée, elle ne change rien. Une instance d'avant la migration 29 n'a aucune ligne : ses applications déjà
  * branchées passent dans leur ordre de branchement, avant la dernière arrivée.
  */
 export function completer(m: Magasin): void {
   const maintenant = Date.now();
-  for (const [famille, liste] of branchees(m)) m.sql("INSERT OR IGNORE INTO applications_defaut (famille, application, maj_le) VALUES (?, ?, ?)", famille, liste[0], maintenant);
+  for (const [famille, liste] of branchees(m)) {
+    // La première branchée qui porte un geste de la famille ; aucune ligne tant qu'aucune n'en porte (AVEC_GESTE).
+    const premiere = premiereAvecGeste(famille, liste);
+    if (premiere !== undefined) m.sql("INSERT OR IGNORE INTO applications_defaut (famille, application, maj_le) VALUES (?, ?, ?)", famille, premiere, maintenant);
+  }
 }
 
-/** Après un branchement : la première application de chaque famille est son défaut tant que le titulaire n'en a pas choisi une. */
+/**
+ * Après un branchement : la première application de chaque famille qui porte un geste est son défaut tant que le titulaire n'en
+ * a pas choisi une.
+ */
 export const apresBranchement = (m: Magasin): void => completer(m);
 
 /**
@@ -87,17 +114,22 @@ export function lire(m: Magasin): DefautDeFamille[] {
   const choisies = new Map(m.sql<{ famille: string; application: string }>("SELECT famille, application FROM applications_defaut").map((x) => [x.famille, x.application]));
   return [...branchees(m)].map(([famille, liste]) => {
     const defaut = choisies.get(famille);
-    return { famille, application: defaut !== undefined && liste.includes(defaut) ? defaut : liste[0], branchees: liste };
+    // Un défaut écrit avant la relecture du 15.12.2026 pour une application sans geste n'est pas montré : il ne sert pas
+    // (retenue ne garde qu'une application qui porte le geste), et l'écran dit celle qui sert.
+    const sert = defaut !== undefined && liste.includes(defaut) && AVEC_GESTE.get(famille)?.has(defaut);
+    return { famille, application: sert ? defaut : (premiereAvecGeste(famille, liste) ?? liste[0]), branchees: liste };
   });
 }
 
 /**
- * Le choix du titulaire : l'application de cette famille qui servira désormais. Refusé si la famille est inconnue ou si
- * l'application n'est pas branchée dans cette famille. Les workflows déjà lancés gardent celle de leur lancement.
+ * Le choix du titulaire : l'application de cette famille qui servira désormais. Refusé si la famille est inconnue, si
+ * l'application n'est pas branchée dans cette famille, ou si elle n'y porte aucun geste (elle ne servirait pas : relecture du
+ * 15.12.2026). Les workflows déjà lancés gardent celle de leur lancement.
  */
 export function choisir(m: Magasin, famille: unknown, application: unknown): DefautDeFamille[] {
   if (typeof famille !== "string" || typeof application !== "string" || !Object.hasOwn(definition().familles, famille)) throw new Error("famille inconnue");
   if (!branchees(m).get(famille)?.includes(application)) throw new Error("application non branchée dans cette famille");
+  if (!AVEC_GESTE.get(famille)?.has(application)) throw new Error("application sans geste dans cette famille");
   m.sql("INSERT INTO applications_defaut (famille, application, maj_le) VALUES (?, ?, ?) ON CONFLICT (famille) DO UPDATE SET application = excluded.application, maj_le = excluded.maj_le", famille, application, Date.now());
   return lire(m);
 }

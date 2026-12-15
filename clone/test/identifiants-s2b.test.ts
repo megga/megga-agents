@@ -61,6 +61,8 @@ const VALEURS = [
   // W16, à la fin : une fiche et une affaire de Salesforce, une étape de HubSpot, une fiche de HubSpot et de Capsule.
   "0035g00000AbCdE", "0065g00000AbCdE", "0035g00000AbCdEAAZ", "0035g00000Ab", "0035g00000A", "003", "0045g00000AbCdE", "0035g00000AbC-E",
   "appointmentscheduled", "closedwon", "qualified_to_buy", "Closed Won", "closed-won", "12345678901", "123456789012345", "1234567890123456",
+  // A4, à la fin : un compte Meta Ads, un annonceur TikTok Ads, une communauté Reddit.
+  "act_120210000000000001", "act_0120210000000001", "act_", "ACT_1202", "act_12021a", "7012345678901234567", "boulangerie_geneve", "r/boulangerie", "ab",
 ];
 
 /** Les sondes, toujours dans le même ordre : chaque signe répété, chaque début devant chaque corps, chaque valeur abîmée. */

@@ -1,0 +1,40 @@
+{
+  "application": "omnisend",
+  "version": "20261211_00",
+  "outils": [
+    {
+      "slug": "OMNISEND_LIST_CAMPAIGNS",
+      "name": "List Campaigns",
+      "description": "Tool to retrieve a paginated list of campaigns with optional filtering by status and type. Use when you need to view or analyze campaign performance across multiple campaigns.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 5000,
+            "minimum": 1
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "paused",
+              "scheduled",
+              "inProgress",
+              "sent"
+            ],
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "important",
+        "readOnlyHint",
+        "openWorldHint",
+        "Campaigns"
+      ]
+    }
+  ]
+}

@@ -5,10 +5,18 @@
     "workflow": {
       "description": "Le tableau de la semaine : lire les résultats des campagnes des sept derniers jours dans la régie publicitaire branchée, les résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
-      "inputSchema": { "type": "object", "properties": { "sujet": { "type": "string" }, "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." } }, "required": ["sujet"] },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sujet": { "type": "string" },
+          "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." },
+          "compte": { "type": "string", "description": "Only when the user gave the ad account id of the application: as the user wrote it." }
+        },
+        "required": ["sujet"]
+      },
       "outputSchema": { "type": "object" },
       "graph": [
-        { "type": "mapping", "id": "rapport-prepare", "mapConfig": "{}" },
+        { "type": "mapping", "id": "rapport-prepare", "mapConfig": "{\"compte\":{\"initData\":true,\"path\":\"compte\"}}" },
         { "type": "tool", "id": "rapport", "toolId": "geste_publicite__rapport" },
         {
           "type": "mapping",

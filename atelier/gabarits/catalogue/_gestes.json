@@ -177,7 +177,11 @@
     },
     "reseaux_sociaux__publier": {
       "genre": "engager",
-      "entree": { "type": "object", "properties": { "texte": { "type": "string" } }, "required": ["texte"] },
+      "entree": {
+        "type": "object",
+        "properties": { "texte": { "type": "string" }, "titre": { "type": "string" }, "communaute": { "type": "string" }, "tableau": { "type": "string" }, "image": { "type": "string" } },
+        "required": ["texte"]
+      },
       "applications": {
         "linkedin": {
           "outil": "LINKEDIN_CREATE_LINKED_IN_POST",
@@ -186,12 +190,28 @@
           "libres": ["commentary"],
           "constantes": { "visibility": "PUBLIC", "lifecycleState": "PUBLISHED" },
           "identite": { "author": "linkedin_personne" }
+        },
+        "reddit": {
+          "outil": "REDDIT_CREATE_REDDIT_POST",
+          "version": "20261214_00",
+          "champs": { "texte": "text", "titre": "title", "communaute": "subreddit" },
+          "libres": ["text", "title"],
+          "constantes": { "kind": "self" },
+          "communautes_reddit": ["subreddit"]
+        },
+        "pinterest": {
+          "outil": "PINTEREST_CREATE_PIN",
+          "version": "20261123_00",
+          "champs": { "texte": "description", "titre": "title", "tableau": "board_id", "image": "media_source.url" },
+          "libres": ["description", "title"],
+          "constantes": { "media_source.source_type": "image_url" },
+          "tableaux_pinterest": ["board_id"]
         }
       }
     },
     "publicite__rapport": {
       "genre": "lire",
-      "entree": { "type": "object", "properties": {} },
+      "entree": { "type": "object", "properties": { "compte": { "type": "string" } } },
       "applications": {
         "googleads": {
           "outil": "GOOGLEADS_SEARCH_GAQL",
@@ -200,6 +220,27 @@
           "constantes": {
             "query": "SELECT campaign.name, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM campaign WHERE segments.date DURING LAST_7_DAYS ORDER BY metrics.cost_micros DESC LIMIT 50"
           }
+        },
+        "metaads": {
+          "outil": "METAADS_GET_INSIGHTS",
+          "version": "20261211_00",
+          "champs": { "compte": "object_id" },
+          "constantes": { "level": "campaign", "date_preset": "last_7d", "fields": "campaign_name,impressions,clicks,spend,actions", "sort.0": "spend_descending", "limit": 50 },
+          "comptes_meta_ads": ["object_id"],
+          "coupe": "metaads_insights_semaine"
+        },
+        "tiktok_ads": {
+          "outil": "TIKTOK_ADS_GET_REPORT_INTEGRATED",
+          "version": "20261204_00",
+          "champs": { "compte": "advertiser_id" },
+          "constantes": {
+            "report_type": "BASIC", "data_level": "AUCTION_CAMPAIGN", "dimensions.0": "campaign_id",
+            "metrics.0": "campaign_name", "metrics.1": "spend", "metrics.2": "impressions", "metrics.3": "clicks", "metrics.4": "conversion",
+            "order_field": "spend", "order_type": "DESC", "page_size": 50
+          },
+          "dates": { "start_date": "il_y_a_7_jours", "end_date": "hier" },
+          "annonceurs_tiktok": ["advertiser_id"],
+          "coupe": "tiktok_rapport_semaine"
         }
       }
     },
@@ -547,7 +588,9 @@
           "constantes": { "type": "classic", "status": "sent", "limit": 5, "sort": "desc", "exclude_html_content": true },
           "coupe": "brevo_campagnes"
         },
-        "mailerlite": { "outil": "list_campaigns", "champs": {}, "constantes": { "status": "sent", "limit": 10 }, "coupe": "mailerlite_campagnes" }
+        "mailerlite": { "outil": "list_campaigns", "champs": {}, "constantes": { "status": "sent", "limit": 10 }, "coupe": "mailerlite_campagnes" },
+        "kit": { "outil": "KIT_LIST_BROADCAST_STATS", "version": "20261210_00", "champs": {}, "constantes": { "status": "completed", "per_page": 5 }, "coupe": "kit_diffusions" },
+        "omnisend": { "outil": "OMNISEND_LIST_CAMPAIGNS", "version": "20261211_00", "champs": {}, "constantes": { "status": "sent", "type": "regular", "limit": 5 }, "coupe": "omnisend_campagnes" }
       }
     },
     "comptabilite__factures_en_retard": {

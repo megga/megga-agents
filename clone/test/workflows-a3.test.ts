@@ -131,8 +131,8 @@ describe("la table du lot A3 : relue au chargement", () => {
     for (const x of GESTES.values()) for (const a of ["gorgias", "helpscout", "help_scout", "webex", "discord", "intercom", "zoho_desk", "freshdesk"]) expect(x.applications[a], a).toBeUndefined();
   });
 
-  it("les deux fichiers ferment la liste importée ; Teams a ses outils épinglés à la version de la table, et rien d'autre", () => {
-    expect(FICHIERS_APPLICATIONS.slice(-2).map(([n]) => n)).toEqual(["microsoft_teams", "freshservice"]);
+  it("les deux fichiers suivent ceux du lot A2 dans la liste importée ; Teams a ses outils épinglés à la version de la table, et rien d'autre", () => {
+    expect(FICHIERS_APPLICATIONS.slice(-8, -6).map(([n]) => n)).toEqual(["microsoft_teams", "freshservice"]);
     const f = outilsDe("microsoft_teams");
     expect(f.version).toBe("20261211_00");
     expect(f.outils.map((o) => o.slug)).toEqual(["MICROSOFT_TEAMS_SEARCH_MESSAGES"]);
@@ -319,7 +319,8 @@ const TICKET = (n = 3): Json => ({
     cc_emails: [], bcc_emails: [], support_email: "support@atelier-rive.example", incoming: i % 2 === 1, private: i === 2, attachments: [], created_at: `2026-12-1${i}T08:00:00Z`, updated_at: `2026-12-1${i}T08:00:00Z`,
   })),
 });
-const CONVERSATION_COUPEE = (i: number) => ({ body_text: `Message ${i}`, incoming: i % 2 === 1, private: i === 2, created_at: `2026-12-1${i}T08:00:00Z` });
+// Une note interne (private) garde ses métadonnées, jamais son texte : il ne peut pas partir chez le client (relecture du 15.12.2026).
+const CONVERSATION_COUPEE = (i: number) => ({ ...(i === 2 ? {} : { body_text: `Message ${i}` }), incoming: i % 2 === 1, private: i === 2, created_at: `2026-12-1${i}T08:00:00Z` });
 const TICKETS = (n: number, plus = false): Json => ({ tickets: Array.from({ length: n }, (_, i) => ({ ...TICKET(0), id: 4521 + i, conversations: undefined })), total: null, page: 1, has_more: plus });
 const TICKET_COUPE = (i: number) => ({ id: 4521 + i, subject: "Mon imprimante ne répond plus", description_text: "L'imprimante est hors ligne.", status: 2, priority: 2, created_at: "2026-12-10T08:00:00Z", updated_at: "2026-12-14T09:00:00Z" });
 /** Une recherche Teams à la forme du schéma de sortie relevé, avec ce que la coupe retire. */

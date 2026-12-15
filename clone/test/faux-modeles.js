@@ -1838,6 +1838,8 @@ const w3Defaut = () => ({
   a2Reponse: null,
   // A3 : la réponse entière de la recherche des messages Teams (null : celle de l'essai, deux messages d'hier).
   a3Reponse: null,
+  // A4 : la réponse entière d'une lecture de Meta Ads, TikTok Ads, Kit ou Omnisend (null : celle de l'essai).
+  a4Reponse: null,
   // W15 : les cartes en retard de Trello, les pages trouvées par Notion, les résultats de Confluence (null : ceux de l'essai).
   w15Cartes: null,
   w15Pages: null,
@@ -2247,9 +2249,51 @@ function reponseW3(outil, args) {
   // sa coupe retire : l'auteur et son adresse, les identifiants d'équipe, de canal et de conversation, le lien du message.
   if (outil === "MICROSOFT_TEAMS_SEARCH_MESSAGES") return w3.a3Reponse ?? { ...reponseTeams(), ...INTERNE };
   if (Object.hasOwn(REPONSES_W17, outil)) return { ...REPONSES_W17[outil](args), ...INTERNE };
+  // A4 : le rapport de la semaine de Meta Ads et de TikTok Ads, les résultats des campagnes de Kit et d'Omnisend, à la forme
+  // des schémas de sortie relevés ; ce que leur coupe retire (identifiants, curseurs, liens, expéditeur, segments) y est aussi.
+  // `a4Reponse` remplace la réponse entière.
+  if (Object.hasOwn(REPONSES_A4, outil)) return w3.a4Reponse ?? { ...REPONSES_A4[outil](), ...INTERNE };
   if (outil === "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA") return { total: 1, results: [{ id: "501", properties: { email: args.query, firstname: "Léa" } }], ...INTERNE };
   return { ok: true, outil, arguments: args, ...INTERNE };
 }
+/** Les lectures du lot A4, une réponse chacune (reponseW3) : deux campagnes, avec ce que la coupe retire. */
+const REPONSES_A4 = {
+  METAADS_GET_INSIGHTS: () => ({
+    data: [
+      {
+        campaign_id: "120210000000000101", campaign_name: "Soldes d'hiver", account_id: "120210000000000001", impressions: "48210", clicks: "1342", spend: "812.40",
+        actions: [{ action_type: "purchase", value: "37" }, { action_type: "link_click", value: "1290" }], date_start: "2026-12-08", date_stop: "2026-12-14",
+      },
+      { campaign_id: "120210000000000102", campaign_name: "Atelier du samedi", account_id: "120210000000000001", impressions: "9120", clicks: "214", spend: "96.10", actions: [], date_start: "2026-12-08", date_stop: "2026-12-14" },
+    ],
+    paging: { cursors: { before: "QVFIUmFfYmVmb3Jl", after: "QVFIUmFfYWZ0ZXI" }, next: "https://graph.facebook.com/v21.0/act_120210000000000001/insights?after=QVFIUmFfYWZ0ZXI" },
+  }),
+  TIKTOK_ADS_GET_REPORT_INTEGRATED: () => ({
+    rows: [
+      { dimensions: { campaign_id: "1790000000000000101" }, metrics: { campaign_name: "Soldes d'hiver", spend: "640.25", impressions: "51230", clicks: "988", conversion: "41" } },
+      { dimensions: { campaign_id: "1790000000000000102" }, metrics: { campaign_name: "Atelier du samedi", spend: "75.00", impressions: "6210", clicks: "102", conversion: "3" } },
+    ],
+    has_more: false, page_info: { page: 1, page_size: 50, total_page: 1, total_number: 2 }, request_id: "20261215080000A1B2C3D4E5F6", next_cursor: "eyJwYWdlIjoyfQ",
+  }),
+  KIT_LIST_BROADCAST_STATS: () => ({
+    broadcasts: [
+      {
+        id: 4321987, subject: "Nos pains de fête", send_at: "2026-12-10T08:00:00Z",
+        stats: { status: "completed", progress: 100, recipients: 840, emails_opened: 410, open_rate: 48.8, total_clicks: 52, click_rate: 6.2, unsubscribes: 3, unsubscribe_rate: 0.4, show_total_clicks: true, open_tracking_disabled: false, click_tracking_disabled: false },
+      },
+    ],
+    pagination: { has_previous_page: false, has_next_page: true, start_cursor: "WzQzMjE5ODdd", end_cursor: "WzQzMjE5ODdd", per_page: 5 },
+  }),
+  OMNISEND_LIST_CAMPAIGNS: () => ({
+    campaigns: [
+      {
+        campaignID: "65a1b2c3d4e5f60718293a4b", name: "Lettre de décembre", subject: "Nos pains de fête", type: "regular", status: "sent", fromName: "Camille Rive", segments: ["65a1b2c3d4e5f60718293a00"],
+        createdAt: "2026-12-01T08:00:00Z", startDate: "2026-12-10T08:00:00Z", endDate: "2026-12-10T09:00:00Z", sent: 840, opened: 410, clicked: 52, bounced: 4, unsubscribed: 3, complained: 0,
+      },
+    ],
+    paging: { limit: 5, offset: 0, next: "https://api.omnisend.com/v5/campaigns?offset=5&limit=5" },
+  }),
+};
 // W17 : les lectures de la finance, à la forme de la documentation des éditeurs (aucune réponse réelle relevée), avec ce que
 // leur coupe retire : identifiants, adresses d'API, liens de paiement, adresses e-mail, notes internes.
 const REPONSES_W17 = {
