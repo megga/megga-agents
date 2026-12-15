@@ -147,8 +147,9 @@ describe("la table du lot A4 : relue au chargement", () => {
     expect(Object.keys(GESTES.get("publicite__budget")!.applications)).toEqual(["googleads"]);
   });
 
-  it("les six fichiers ferment la liste importée ; chaque outil est épinglé à la version de la table", () => {
-    expect(FICHIERS_APPLICATIONS.slice(-6).map(([n]) => n)).toEqual([...A4]);
+  it("les six fichiers suivent ceux du lot A3 dans la liste importée ; chaque outil est épinglé à la version de la table", () => {
+    // Chargebee (lot A5, test/workflows-a5.test.ts) les suit.
+    expect(FICHIERS_APPLICATIONS.slice(-7, -1).map(([n]) => n)).toEqual([...A4]);
     for (const [geste, portes] of Object.entries(PORTES))
       for (const [a, c] of Object.entries(portes)) {
         const f = outilsDe(a);

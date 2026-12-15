@@ -19,6 +19,7 @@
     "wrangler": "4.166.0"
   },
   "dependencies": {
+    "@activepieces/piece-chargebee": "0.1.9",
     "@activepieces/piece-clockify": "0.3.4",
     "@activepieces/piece-close": "0.3.3",
     "@activepieces/piece-coda": "0.3.7",

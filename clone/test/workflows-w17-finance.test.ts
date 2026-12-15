@@ -210,12 +210,13 @@ describe("W17 : les cinq graphes, relus au chargement", () => {
     expect(echeancier).toMatch(/if it has nothing left to pay, the list is complete/);
   });
 
-  it("les gestes : des lectures, leurs applications ; les paiements échoués chez Stripe seul (exception notée)", () => {
+  it("les gestes : des lectures, leurs applications ; les paiements échoués chez Stripe, puis Chargebee (A5)", () => {
     const apps = (g: string) => Object.keys(GESTES.get(g)!.applications);
     expect(apps("comptabilite__factures_a_payer")).toEqual(["quickbooks", "zoho_books", "freeagent", "odoo"]);
     expect(apps("comptabilite__creances_agees")).toEqual(["quickbooks", "zoho_books", "freeagent", "odoo"]);
     expect(apps("comptabilite__bilan")).toEqual(["quickbooks", "freeagent"]);
-    expect(apps("facturation_paiement__paiements_echoues")).toEqual(["stripe"]);
+    // A5 : Chargebee s'y ajoute (test/workflows-a5.test.ts).
+    expect(apps("facturation_paiement__paiements_echoues")).toEqual(["stripe", "chargebee"]);
     expect(apps("facturation_paiement__abonnements")).toEqual(["stripe", "zoho_invoice", "invoiceninja"]);
     for (const g of Object.values(GESTE)) {
       const x = GESTES.get(g)!;

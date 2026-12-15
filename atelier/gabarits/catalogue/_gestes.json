@@ -305,7 +305,8 @@
           "constantes": { "status": "unpaid", "per_page": 20 },
           "organisations_zoho": ["organization_id"],
           "coupe": "zoho_invoice_factures"
-        }
+        },
+        "chargebee": { "outil": "list_invoices", "champs": {}, "constantes": { "status": "payment_due", "limit": 20 }, "coupe": "chargebee_factures" }
       }
     },
     "comptabilite__compte_resultat": {
@@ -736,7 +737,8 @@
           "champs": {},
           "constantes": { "type": "invoice.payment_failed", "limit": 20 },
           "coupe": "stripe_paiements_echoues"
-        }
+        },
+        "chargebee": { "outil": "list_transactions", "champs": {}, "constantes": { "status": "failure", "limit": 20 }, "coupe": "chargebee_paiements_echoues" }
       }
     },
     "facturation_paiement__abonnements": {

@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "application": "chargebee",
+  "coupes": {
+    "chargebee_factures": {
+      "outil": "list_invoices",
+      "cle": true,
+      "chemins": [
+        "items[].id",
+        "items[].status",
+        "items[].currency_code",
+        "items[].date",
+        "items[].due_date",
+        "items[].amount_due",
+        "items[].dunning_status"
+      ],
+      "plafond": 20,
+      "exiges": ["items"]
+    },
+    "chargebee_paiements_echoues": {
+      "outil": "list_transactions",
+      "cle": true,
+      "chemins": [
+        "items[].date",
+        "items[].status",
+        "items[].currency_code",
+        "items[].amount",
+        "items[].payment_method",
+        "items[].error_code",
+        "items[].linked_invoices[].invoice_id",
+        "items[].linked_invoices[].invoice_status"
+      ],
+      "plafond": 20,
+      "exiges": ["items"]
+    }
+  },
+  "cle": {
+    "rang": 18,
+    "nom": "Chargebee",
+    "famille": "b",
+    "genreCle": "CUSTOM_AUTH",
+    "champs": [
+      {
+        "nom": "site",
+        "secret": false,
+        "sorte": "adresse"
+      },
+      {
+        "nom": "api_key",
+        "secret": true
+      }
+    ],
+    "sujet": "subscription billing: customers, subscriptions, invoices, transactions, item prices (read only)",
+    "lectureSeule": true,
+    "logo": "chargebee",
+    "hotes": [],
+    "hoteDe": "site",
+    "basic": {
+      "utilisateur": "api_key"
+    },
+    "lecturesDecrites": {
+      "list_transactions": "Lists Chargebee transactions, newest first, optionally filtered by status. Amounts are in minor currency units (e.g. cents). Read-only and idempotent."
+    }
+  }
+}
