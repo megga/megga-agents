@@ -13,7 +13,7 @@ import { retenirPrenom } from "./a-bientot";
 import { FournirAgents, useAgents, VisageAgent } from "./agents";
 import { enteteCompte, retenirCompteOnglet } from "./compte-onglet";
 import { FicheAgent } from "./fiche-agent";
-import { CompterFournisseur, NombreFournisseur } from "./pastille-conv";
+import { CompterFournisseur, departDePastille, NombreFournisseur } from "./pastille-conv";
 import { useEcouterDepartReglages } from "./depart-reglages";
 import { AvisHorsLigne, SessionExpiree } from "./etats";
 import { IconeClone, type NomIconeClone } from "./icones";
@@ -357,24 +357,55 @@ export function Coquille({
 /** Ce que le clic droit ou l'appui long sur une ligne de la barre demande : l'ouvrir, ou l'ouvrir à l'appui long. */
 type MenuLigne = { onContextMenu: (e: React.MouseEvent<HTMLElement>) => void; onPointerDown: (e: React.PointerEvent<HTMLElement>) => void };
 
-/** Au téléphone, l'appui long sur une ligne qui a un menu n'ouvre plus la loupe ni le menu du système (la toile, Rail, .b-tel). */
-const SANS_MENU_SYSTEME = "@max-[700px]:select-none @max-[700px]:[-webkit-touch-callout:none]";
+/**
+ * L'appui long sur une ligne qui a un menu n'ouvre plus la loupe ni le menu du système (la toile, Rail, .b-tel) : le menu
+ * s'ouvre au doigt à toute largeur (une tablette aussi), le texte ne se sélectionne plus au téléphone.
+ */
+const SANS_MENU_SYSTEME = "[-webkit-touch-callout:none] @max-[700px]:select-none";
 
 /**
  * Le clone et ses agents dans la barre, avec leur menu (la toile, Rail : menuDe, menuPour, appuiPour ; décision de Julien du
- * 13.12.2026, issue 457) : au clic droit, à l'appui long au téléphone. Ouvrir la fiche l'ouvre là où l'on est, comme un clic
- * sur un agent ; Renommer l'ouvre sur son nom. La ligne reprend le focus d'abord, pour qu'il lui revienne à la fermeture.
+ * 13.12.2026, issue 457) : au clic droit, à l'appui long au téléphone. Ouvrir la fiche du clone mène à sa conversation et l'y
+ * ouvre (la toile, agirAilleurs) ; celle d'un agent, qui n'a pas encore de conversation, s'ouvre là où l'on est, comme un clic
+ * sur lui. Renommer l'ouvre sur son nom. La ligne reprend le focus d'abord, pour qu'il lui revienne à la fermeture.
  */
 function AgentsDuRail({ conversation, nom, fermerListe }: { conversation: boolean; nom: string; fermerListe: () => void }) {
   const { agents, ouvrirFiche } = useAgents();
   const { ouvrir, appui, menu } = useMenuContexte();
+  const router = useRouter();
+  // Lue à jour au moment du choix : le menu garde ses lignes depuis son ouverture, et une fiche refermée entre-temps
+  // ne doit pas passer pour ouverte (le focus ne reviendrait plus à la ligne).
+  const ouvrirFicheAJour = useRef(ouvrirFiche);
+  useEffect(() => {
+    ouvrirFicheAJour.current = ouvrirFiche;
+  });
+  const attente = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(attente.current), []);
+  /**
+   * Le choix d'une ligne. La fiche du clone part de la pastille de l'en-tête, comme un clic sur elle ; venue d'un autre écran,
+   * elle mène à la conversation et attend sa pastille (3 s au plus).
+   */
+  const agir = useCallback(
+    (id: number, renommer: boolean, el: HTMLElement | null) => {
+      el?.focus({ preventScroll: true });
+      if (id !== PREMIER) return ouvrirFicheAJour.current(id, undefined, renommer);
+      if (!conversation) router.push("/clone");
+      cancelAnimationFrame(attente.current);
+      const debut = Date.now();
+      const essayer = () => {
+        const p = document.querySelector("[data-pastille-clone]");
+        if (p) return ouvrirFicheAJour.current(PREMIER, departDePastille(p), renommer);
+        if (Date.now() - debut > 3000) return ouvrirFicheAJour.current(PREMIER, undefined, renommer);
+        attente.current = requestAnimationFrame(essayer);
+      };
+      essayer();
+    },
+    [conversation, router],
+  );
   const menuDe = (id: number, titre: string): MenuLigne => {
     const ouvrirIci = (e: Ouverture | React.MouseEvent<Element>) => {
       const el = e.currentTarget instanceof HTMLElement ? e.currentTarget : null;
-      const puis = (renommer: boolean) => () => {
-        el?.focus({ preventScroll: true });
-        ouvrirFiche(id, undefined, renommer);
-      };
+      const puis = (renommer: boolean) => () => agir(id, renommer, el);
       ouvrir(e, titre, lignesDuRail({ clone: id === PREMIER }, { fiche: puis(false), renommer: puis(true) }, TC.menuRail));
     };
     return { onContextMenu: ouvrirIci, onPointerDown: (e) => appui(e, ouvrirIci) };
