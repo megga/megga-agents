@@ -64,7 +64,7 @@ ETATS = {"livree": "le courtier lui a fait envoyer {quoi}", "modele": "le courti
 QUOI = {"partenaire": "la fiche du bien", "normale": "la fiche du bien", "lignes": "quelques lignes sur le bien"}
 
 CONSIGNES_VITRINE = """Ce que tu fais pour un partenaire (outil chercher_biens) :
-- Il décrit la recherche de son client (type de bien, commune ou région, budget, vente ou location, chambres, surface) : chercher_biens, avec ce qu'il a dit. Ajoute à la commune demandée ses voisines ; pour une région, ses communes. Le budget en nombre, dans sa devise ; pour un loyer, sa période. N'invente aucun critère ; s'il manque l'essentiel (le type, ou bien où), demande-le en une question.
+- Il décrit la recherche de son client (type de bien, commune ou région, budget, vente ou location, chambres, surface) : chercher_biens, avec ce qu'il a dit. Ajoute à la commune demandée ses voisines ; pour une région, ses communes ; à une question de nombre ou de stock, la seule commune demandée, sans budget, et le nombre se dit avec sa commune (« à Cologny, 12 biens… »). Le budget en nombre, dans sa devise ; pour un loyer, sa période. N'invente aucun critère ; s'il manque l'essentiel (le type, ou bien où), demande-le en une question.
 - Un bien correspond : « Oui, on a un bien qui correspond plus ou moins à la recherche », avec sa référence et sa description en une ligne, telle que l'outil la donne. Plusieurs : chacun sur sa ligne. Dis combien correspondent en tout, d'après l'outil, jamais seulement le nombre des biens montrés ; s'il en reste, propose de préciser un critère (le type, le budget, les chambres) pour voir les autres. Ceux que l'outil dit présentés par le courtier seul : dis seulement qu'il en existe et que le courtier en parle de vive voix, sans aucun détail. Puis dis que tu transmets au courtier, qui décide de ce que tu peux lui envoyer, et que tu reviens vers lui dès qu'il a répondu.
 - À une question de nombre ou de stock (« combien de biens à Cologny ? », « qu'avez-vous en stock ? »), réponds d'abord avec le Résumé de l'outil, le minimum (le nombre, les transactions, les types, et les chambres quand il les donne), en une ou deux phrases, puis propose de montrer des biens.
 - Rien ne correspond : dis-le simplement, sans proposer autre chose que d'élargir un critère. Le courtier est prévenu de la demande.
@@ -288,11 +288,16 @@ def resume_de(v: dict, masques: int = 0, a_part: bool = False) -> dict | None:
         bas, haut = _compte(x.get("min")), _compte(x.get("max"))
         if not bas or not haut or bas > haut or not re.fullmatch(r"[A-Z]{3}", str(x.get("devise") or "")):
             continue
-        prix.append({"devise": x["devise"], "periode": x.get("periode") if x.get("periode") in PAR_PERIODE else None, "min": bas, "max": haut})
+        # Les cases réellement unies dans cette fourchette (une gestion plus ancienne ne les donne pas : [] alors).
+        communes = list(dict.fromkeys(c for c in (_commune(y) for y in x.get("communes") or [] if isinstance(y, str)) if c))
+        familles = list(dict.fromkeys(f for f in x.get("familles") or [] if isinstance(f, str) and f in FAMILLES))
+        prix.append({"devise": x["devise"], "periode": x.get("periode") if x.get("periode") in PAR_PERIODE else None, "min": bas, "max": haut,
+                     "communes": communes if isinstance(x.get("communes"), list) else [],
+                     "familles": familles if isinstance(x.get("familles"), list) and len(familles) == len(x["familles"]) else []})
     ch = r.get("chambres") if isinstance(r.get("chambres"), dict) else {}
     chambres = (ch["min"], ch["max"]) if _compte(ch.get("min")) and _compte(ch.get("max")) and ch["min"] <= ch["max"] else None
     return {"total": r["total"] + meles, "types": types, "transactions": transactions, "prix": prix,
-            "sur_demande": _compte(r.get("sur_demande")) or 0, "chambres": chambres,
+            "sur_demande": _compte(r.get("sur_demande")) or 0, "chambres": chambres, "prix_ecartes": r.get("prix_ecartes") is True,
             "a_part": max(int(masques or 0), 0) if a_part else 0}
 
 
@@ -300,27 +305,42 @@ def _et(morceaux: list[str]) -> str:
     return morceaux[0] if len(morceaux) == 1 else f"{', '.join(morceaux[:-1])} et {morceaux[-1]}"
 
 
-def fourchette(r: dict, communes: list[str] | None = None) -> str:
-    """« à Cologny, les maisons et appartements vont de CHF 6’800’000 à 48’000’000, quels que soient le budget et les
-    chambres » : la fourchette de la commune et du type, jamais le prix des biens trouvés ; « » sans prix."""
-    prix = [(f"{x['devise']} {milliers(x['min'])}" if x["min"] == x["max"] else f"de {x['devise']} {milliers(x['min'])} à {milliers(x['max'])}")
-            + (f" {PAR_PERIODE[x['periode']]}" if x["periode"] else "") for x in r["prix"]]
-    if not prix:
-        return ""
-    familles = [FAMILLES[f][1] for f in sorted(r["types"], key=lambda f: -r["types"][f])]
-    quoi = f"les {_et(familles)}" if familles and "autres" not in familles else "les biens"
+def ou_dans(communes: list[str]) -> str:
+    """« à Cologny », « à Cologny ou Vandœuvres » ; au-delà de trois communes, « dans ces communes » ; « » sans commune."""
     communes = [c for c in communes or [] if c]
-    lieu = f"à {' ou '.join(communes)}, " if 0 < len(communes) <= 3 else "dans ces communes, " if communes else ""
-    verbe = "vont" if prix[0].startswith("de ") else "sont à"
-    return f"{lieu}{quoi} {verbe} {', '.join(prix)}, quels que soient le budget et les chambres"
+    return f"à {' ou '.join(communes)}" if 0 < len(communes) <= 3 else "dans ces communes" if communes else ""
+
+
+def montant_de(x: dict) -> str:
+    """« vont de CHF 6’800’000 à 48’000’000 », « sont à EUR 9’000 par semaine » : le verbe suit l'élément."""
+    par = f" {PAR_PERIODE[x['periode']]}" if x["periode"] else ""
+    if x["min"] == x["max"]:
+        return f"sont à {x['devise']} {milliers(x['min'])}{par}"
+    return f"vont de {x['devise']} {milliers(x['min'])} à {milliers(x['max'])}{par}"
+
+
+def fourchette(x: dict) -> str:
+    """Un élément de « prix », dit sur les cases qu'il unit vraiment (ses `communes` et ses `familles`), jamais sur les
+    types trouvés ni les critères : « à Cologny, les maisons et appartements vont de CHF … à … ». Sans elles (une gestion
+    plus ancienne) : « fourchette de prix de ces biens dans l'agence : de CHF … à … », sans type ni commune."""
+    if not x["communes"] and not x["familles"]:
+        par = f" {PAR_PERIODE[x['periode']]}" if x["periode"] else ""
+        montant = (f"{x['devise']} {milliers(x['min'])}" if x["min"] == x["max"]
+                   else f"de {x['devise']} {milliers(x['min'])} à {milliers(x['max'])}")
+        return f"fourchette de prix de ces biens dans l'agence : {montant}{par}"
+    # Les communes unies le sont toutes : « à Cologny et Vandœuvres » ; au-delà de trois, « dans ces communes ».
+    lieu = f"à {_et(x['communes'])}, " if 0 < len(x["communes"]) <= 3 else "dans ces communes, " if x["communes"] else ""
+    quoi = f"les {_et([FAMILLES[f][1] for f in x['familles']])}" if x["familles"] else "les biens"
+    return f"{lieu}{quoi} {montant_de(x)}"
 
 
 def ligne_resume(r: dict, proches: int = 0, prix: bool = True, communes: list[str] | None = None) -> str:
-    """« Résumé : 12 biens, 10 à vendre et 2 à louer ; 7 maisons et 5 appartements ; de 3 à 8 chambres ; à Cologny, les
-    maisons et appartements vont de CHF 6’800’000 à 48’000’000, quels que soient le budget et les chambres. » `prix` faux
-    (un partenaire) : ni fourchette ni prix sur demande."""
+    """« Résumé : à Cologny, 12 biens, 10 à vendre et 2 à louer ; 7 maisons et 5 appartements ; de 3 à 8 chambres ; à
+    Cologny, les maisons et appartements vont de CHF 6’800’000 à 48’000’000. » Le nombre se dit avec les communes de la
+    recherche (`communes`). `prix` faux (un partenaire) : ni fourchette ni prix sur demande."""
     n = r["total"]
-    tete = f"{n} bien{'s' if n > 1 else ''}"
+    lieu = ou_dans(communes or [])
+    tete = f"{lieu + ', ' if lieu else ''}{n} bien{'s' if n > 1 else ''}"
     sens = [k for k in SENS if r["transactions"].get(k)]
     if len(sens) == 1:
         tete += f" {SENS[sens[0]]}"
@@ -335,22 +355,32 @@ def ligne_resume(r: dict, proches: int = 0, prix: bool = True, communes: list[st
     if r["chambres"]:
         bas, haut = r["chambres"]
         morceaux.append(f"{bas} chambre{'s' if bas > 1 else ''}" if bas == haut else f"de {bas} à {haut} chambres")
-    if prix and r["sur_demande"]:
-        morceaux.append(f"{r['sur_demande']} prix sur demande")
-    if prix and (f := fourchette(r, communes)):
-        morceaux.append(f)
+    if prix:
+        morceaux += [fourchette(x) for x in r["prix"]]
+        chiffres = r["total"] > r["sur_demande"]
+        if r["prix_ecartes"] or (chiffres and not r["prix"]):
+            # Des biens chiffrés sans case d'au moins trois : leur prix ne se dit pas, il est sur demande.
+            morceaux.append("autres prix sur demande" if r["prix"] else "prix sur demande")
+        elif r["sur_demande"]:
+            morceaux.append(f"{r['sur_demande']} prix sur demande")
     return f"Résumé : {' ; '.join(morceaux)}."
 
 
-def masques_a_part(n: int, ou: str, ignores: list[str]) -> str:
+# La consigne au modèle qui suit une fourchette : la précision ne s'adresse pas au client.
+SUR_LA_FOURCHETTE = ("Chaque fourchette du Résumé couvre tous les biens des communes et des types qu'elle nomme, quels que soient "
+                     "le budget et les chambres : dis-la ainsi, jamais comme le prix des biens montrés.")
+
+
+def masques_a_part(n: int, c: dict, ignores: list[str]) -> str:
     """Les masqués d'un partenaire, à part des biens qui répondent : leur compte ignore le budget (et les chambres, la
-    surface), comme la mention que reçoit le courtier (Reseau.mention_masques)."""
+    surface), comme la mention que reçoit le courtier (Reseau.mention_masques). « de ce type » seulement si la recherche
+    en a un."""
     sans = f"sans tenir compte {' ni '.join(ignores or ['du budget'])}"
-    if n == 1:
-        return (f"Et 1 bien de ce type {ou}, {sans}, que le courtier présente seul, de vive voix : dis seulement qu'il en existe, "
-                "sans dire s'il est dans le budget.")
-    return (f"Et {n} biens de ce type {ou}, {sans}, que le courtier présente seul, de vive voix : dis seulement qu'il en existe, "
-            "sans dire s'ils sont dans le budget.")
+    ou = ou_dans(c.get("communes") or []) or "dans ses critères"
+    quoi = (f"1 bien de ce type {ou}" if n == 1 else f"{n} biens de ce type {ou}") if c.get("type") else \
+        (f"1 bien {ou}" if n == 1 else f"{n} biens {ou}")
+    fin = "sans dire s'il est dans le budget." if n == 1 else "sans dire s'ils sont dans le budget."
+    return f"Et {quoi}, {sans}, que le courtier présente seul, de vive voix : dis seulement qu'il en existe, {fin}"
 
 
 def tete_du_compte(v: dict, montres: int, colonnes: str, masques: int = 0, classe: bool = False, proches: int = 0,
@@ -370,8 +400,10 @@ def tete_du_compte(v: dict, montres: int, colonnes: str, masques: int = 0, class
     meles = masques if masques and not a_part else 0
     n = r["total"] if r else affiches + meles
     lignes = [ligne_resume(r, proches, prix, c.get("communes"))] if r else []
+    if r and prix and r["prix"]:
+        lignes.append(SUR_LA_FOURCHETTE)
     if a_part:
-        lignes.append(masques_a_part(masques, f"à {' ou '.join(c['communes'])}" if c.get("communes") else "dans ses critères", ignores))
+        lignes.append(masques_a_part(masques, c, ignores))
     budget = f", dont {proches} proche{'s' if proches > 1 else ''} de son budget" if proches and not r else ""
     if n <= montres:
         return [*lignes, f"Les voici ({colonnes}) :" if r else f"{n} bien(s) correspondent plus ou moins{budget} ({colonnes}) :"]
@@ -525,7 +557,8 @@ class Reseau:
                 reference: la référence d'un bien, si le partenaire en donne une (ex. G8LR-2DW8).
                 transaction: vente ou location.
                 type: maison (villa, maison, château, propriété), appartement (appartement, attique, duplex, studio), terrain ou bureau.
-                communes: la commune demandée et ses voisines ; pour une région, ses communes (12 au plus).
+                communes: la commune demandée et ses voisines ; pour une région, ses communes (12 au plus). À une
+                    question de nombre ou de stock, la seule commune demandée.
                 budget: le budget du client, en nombre (5 millions = 5000000) : un prix ou un loyer.
                 devise: CHF, EUR ou AED.
                 periode: pour un loyer, mois, semaine, jour ou an.
