@@ -65,7 +65,7 @@ QUOI = {"partenaire": "la fiche du bien", "normale": "la fiche du bien", "lignes
 
 CONSIGNES_VITRINE = """Ce que tu fais pour un partenaire (outil chercher_biens) :
 - Il décrit la recherche de son client (type de bien, commune ou région, budget, vente ou location, chambres, surface) : chercher_biens, avec ce qu'il a dit. Ajoute à la commune demandée ses voisines ; pour une région, ses communes. Le budget en nombre, dans sa devise ; pour un loyer, sa période. N'invente aucun critère ; s'il manque l'essentiel (le type, ou bien où), demande-le en une question.
-- Un bien correspond : « Oui, on a un bien qui correspond plus ou moins à la recherche », avec sa référence et sa description en une ligne, telle que l'outil la donne. Plusieurs : chacun sur sa ligne. Puis dis que tu transmets au courtier, qui décide de ce que tu peux lui envoyer, et que tu reviens vers lui dès qu'il a répondu.
+- Un bien correspond : « Oui, on a un bien qui correspond plus ou moins à la recherche », avec sa référence et sa description en une ligne, telle que l'outil la donne. Plusieurs : chacun sur sa ligne. Dis combien correspondent en tout, d'après l'outil, jamais seulement le nombre des biens montrés ; s'il en reste, propose de préciser un critère (le type, le budget, les chambres) pour voir les autres. Puis dis que tu transmets au courtier, qui décide de ce que tu peux lui envoyer, et que tu reviens vers lui dès qu'il a répondu.
 - Rien ne correspond : dis-le simplement, sans proposer autre chose que d'élargir un critère. Le courtier est prévenu de la demande.
 - Il donne une référence, ou demande sur un bien un prix, une fiche, une adresse, des photos, une visite : chercher_biens avec sa référence. Le courtier reçoit alors la demande et choisit ce qui part. Si la référence n'existe pas, dis que tu ne la trouves pas.
 - Le Contexte dit où en sont ses demandes. S'il demande où en est le courtier, dis-le d'après le Contexte, sans rien promettre. Les recherches de ses clients sont gardées trois mois : si un bien qui y répond entre en ligne, le courtier en est prévenu et décide de ce qui part. Tu peux le dire, sans rien promettre.
@@ -226,7 +226,12 @@ def resultat_pour_partenaire(c: dict, v: dict, regle: str = "") -> str:
     if not biens:
         return (f"Aucun bien ne correspond, même plus ou moins. Communes où l'agence a des biens : {', '.join(v.get('communes') or [])}. "
                 "Le courtier est prévenu de la demande.")
-    lignes = [f"{len(biens)} bien(s) correspondent plus ou moins (référence | bien) :"]
+    total = v.get("total") or len(v.get("biens") or [])
+    lignes = [f"{total} bien(s) correspondent plus ou moins (référence | bien) :"]
+    if total > len(biens):
+        lignes = [f"{total} est le nombre de biens de l'agence qui répondent : ne présente jamais ces {len(biens)} comme tout ce qu'elle a, "
+                  f"et propose de préciser un critère pour voir les autres.",
+                  f"{total} biens correspondent plus ou moins ; voici les {len(biens)} plus proches (référence | bien) :"]
     lignes += [f"{b.get('reference')} | {decrire_bien(b)}" + (f" | {', '.join(b['atouts'])}" if b.get("atouts") else "") for b in biens]
     if regle and regle != "rien":
         quoi = REGLE_POUR_LUI[regle].replace(" d'office", " juste après ta réponse")

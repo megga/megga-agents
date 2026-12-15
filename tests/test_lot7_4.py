@@ -376,6 +376,24 @@ def test_le_partenaire_ne_voit_que_la_vitrine(monde):
         run(monde.vitrine["chercher_biens"](Tour(VISITEUR, "v1"), type="maison"))
 
 
+def _douze_a_cologny(monde, monkeypatch):
+    """La vitrine compte 12 biens et en rend 10, comme la gestion du site."""
+    biens = [{**BIENS["G8LR2DW8"], "reference": f"COLO{i:04d}"} for i in range(10)]
+
+    async def vitrine(compte, c):
+        return {"communes": ["Cologny"], "total": 12, "biens": biens}
+
+    monkeypatch.setattr(monde.relations.reseau, "vitrine", vitrine)
+
+
+def test_le_partenaire_sait_combien_correspondent(monde, monkeypatch):
+    monde.partenaires.inscrire(MARC, "Marc Dupont", GREG)
+    _douze_a_cologny(monde, monkeypatch)
+    r, _ = run(_partenaire_cherche(monde, type="maison", communes=["Cologny"]))
+    assert "12 biens correspondent plus ou moins ; voici les 3 plus proches (référence | bien) :" in r
+    assert "ne présente jamais ces 3 comme tout ce qu'elle a" in r and r.count("COLO") == 3
+
+
 def test_trois_recherches_par_message_et_rien_qui_corresponde(monde):
     monde.partenaires.inscrire(MARC, "Marc Dupont", GREG)
 
@@ -525,6 +543,13 @@ def test_le_visiteur_voit_les_biens_publics(monde):
     assert "présenté par le courtier, de vive voix" in r
     with pytest.raises(ValueError, match="visiteurs"):
         run(monde.accueil["chercher_biens"](Tour(GREG, "g1")))
+
+
+def test_le_visiteur_sait_combien_correspondent(monde, monkeypatch):
+    _douze_a_cologny(monde, monkeypatch)
+    r = run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v1"), type="maison", communes=["Cologny"]))
+    assert "12 biens correspondent plus ou moins ; voici les 4 plus proches (référence | bien | prix | fiche) :" in r
+    assert "ne présente jamais ces 4 comme tout ce qu'elle a" in r and r.count("COLO-") == 4
 
 
 def test_la_mise_en_relation_et_la_question_au_courtier(monde):

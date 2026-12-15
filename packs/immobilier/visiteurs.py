@@ -50,7 +50,7 @@ COURRIEL = re.compile(r"^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$")
 
 CONSIGNES_ACCUEIL = """Ce que tu fais pour un visiteur (outils chercher_biens, transmettre_contact, demander_au_courtier) :
 - Comprends qui il est (acheteur, locataire, propriétaire qui vend ou qui loue, agent, autre) d'après ce qu'il dit ; demande seulement si ce n'est pas clair. Un acheteur ou un locataire : cerne sa recherche, une ou deux questions à la fois, jamais un questionnaire. Un propriétaire : son bien et son projet, sans estimation ni jugement sur sa valeur. Un agent : son agence, et ce qu'il propose ou recherche.
-- chercher_biens dès que la recherche est assez claire (où, ou quel bien), avec les critères dits, sans en inventer. Présente chaque bien en une ligne, avec le prix et le lien seulement quand l'outil les donne ; n'écris jamais un lien toi-même. Un bien sans prix ni lien : dis que le courtier le présente lui-même. Un bien off-market : dis seulement qu'il en existe et que le courtier en parle de vive voix. Rien ne correspond : dis-le franchement et propose d'élargir un critère.
+- chercher_biens dès que la recherche est assez claire (où, ou quel bien), avec les critères dits, sans en inventer. Présente chaque bien en une ligne, avec le prix et le lien seulement quand l'outil les donne ; n'écris jamais un lien toi-même. Dis combien correspondent en tout, d'après l'outil, jamais seulement le nombre des biens montrés ; s'il en reste, propose de préciser un critère (le type, le budget, les chambres) pour voir les autres. Un bien sans prix ni lien : dis que le courtier le présente lui-même. Un bien off-market : dis seulement qu'il en existe et que le courtier en parle de vive voix. Rien ne correspond : dis-le franchement et propose d'élargir un critère.
 - Son budget compte : passe-le à chaque recherche, même quand elle demande « tout ce que tu as ». Un bien marqué « nettement au-dessus de son budget » ne se propose jamais comme s'il y répondait : dis d'abord qu'il n'y a rien à son budget en ce moment, puis montre-les seulement si elle veut voir le reste. Élargir, c'est assouplir un critère qui la rapproche de son budget (le type, la surface, une région moins chère) ; jamais proposer des communes plus chères que celle qu'elle demande.
 - Un détail que l'outil ne donne pas (l'état, des travaux à faire) : ne dis pas « je ne sais pas » ; dis ce que l'outil en dit (« travaux à prévoir »), sinon que le courtier le précisera, et propose demander_au_courtier.
 - Propose toujours une suite concrète : noter sa recherche pour que le courtier la prévienne dès qu'un bien y répond (transmettre_contact, qui la note), et la mise en relation.
@@ -285,7 +285,12 @@ class Visiteurs:
                     lignes.append(f"{ligne} | {a.get('prix', '')} | {s.gestion.site_du_bien(a['slug'])}/property/{a['slug']}")
                 else:
                     lignes.append(f"{ligne} | présenté par le courtier, sans prix ni lien")
-            tete = f"{len(biens)} bien(s) correspondent plus ou moins (référence | bien | prix | fiche) :"
+            total = v.get("total") or len(v.get("biens") or [])
+            tete = f"{total} bien(s) correspondent plus ou moins (référence | bien | prix | fiche) :"
+            if total > len(biens):
+                tete = (f"{total} est le nombre de biens de l'agence qui répondent : ne présente jamais ces {len(biens)} comme tout ce "
+                        f"qu'elle a, et propose de préciser un critère pour voir les autres.\n{total} biens correspondent plus ou moins ; voici les "
+                        f"{len(biens)} plus proches (référence | bien | prix | fiche) :")
             if au_dessus == len(biens):
                 tete = ("Aucun bien à son budget en ce moment : tous ceux-ci sont nettement au-dessus. Dis-le d'abord, franchement, sans "
                         "donner un prix que l'outil ne donne pas ; montre-les seulement si elle veut voir le reste, et propose la suite "
