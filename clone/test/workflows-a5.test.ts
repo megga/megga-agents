@@ -116,9 +116,9 @@ describe("la table du lot A5 : relue au chargement", () => {
     expect(a).toMatchObject({ id: "chargebee", nom: "Chargebee", famille: "b", genreCle: "CUSTOM_AUTH", hotes: [], hoteDe: "site", logo: "chargebee", lectureSeule: true, basic: { utilisateur: "api_key" } });
     expect(a.basic).toEqual({ utilisateur: "api_key" });
     expect(a.champs).toEqual([{ nom: "site", secret: false, sorte: "adresse" }, { nom: "api_key", secret: true }]);
-    // A6 : Workable la suit, dix-neuvième (test/workflows-a6.test.ts).
-    expect(APPLICATIONS_CLE.map((x) => x.id).at(-2)).toBe("chargebee");
-    expect(APPLICATIONS_CLE.length).toBe(19);
+    // A6 : Workable la suit, dix-neuvième (test/workflows-a6.test.ts) ; A7 : Formbricks et Ghost (test/workflows-a7.test.ts).
+    expect(APPLICATIONS_CLE.map((x) => x.id).at(-4)).toBe("chargebee");
+    expect(APPLICATIONS_CLE.length).toBe(21);
     expect([...hotesDeLaCle(a, CB.cle)!]).toEqual([CB.hote]);
     const familles = (specialistesJson as Json).familles as Record<string, string[]>;
     expect(familles.facturation_paiement).toEqual(["stripe", "paypal", "square", "chargebee", "invoiceninja", "zoho_invoice"]);

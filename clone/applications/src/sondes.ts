@@ -2,11 +2,13 @@
 // (sous-lot 26.4, W11) : Brevo, MailerLite et DeepL n'ont pas d'`auth.validate` ; celle de WooCommerce ne regarde que le
 // début de l'adresse, sans requête ; celle de PandaDoc avale toute erreur (un 429 ou une panne y devient une clé refusée) ;
 // celle de WordPress lit une route publique, qui répond sans la clé ; celle de Freshservice (lot A3 du plan 29) avale aussi
-// toute erreur, comme celle de Chargebee (lot A5) ; celle de Workable (lot A6) ne lit pas le compte de l'adresse tapée. Une
-// lecture sans effet chez l'éditeur, avec la clé
-// posée comme l'intégration la pose. Elle passe par le même `fetch` filtré que tout le Worker (src/creer.ts) : seulement les
+// toute erreur, comme celle de Chargebee (lot A5) ; celle de Workable (lot A6) ne lit pas le compte de l'adresse tapée ;
+// celles de Formbricks et de Ghost (lot A7) prennent aussi un 429 pour un refus. Une lecture sans effet chez l'éditeur, avec
+// la clé posée comme l'intégration la pose. Elle passe par le même `fetch` filtré que tout le Worker (src/creer.ts) : seulement les
 // hôtes de la famille, ou de la clé de l'appel, sans suivre de redirection.
 
+import { Buffer } from "node:buffer";
+import { createHmac } from "node:crypto";
 import { adresseSure } from "../../commun/applications";
 import { Injoignable, type Integration } from "./moteur";
 
@@ -208,6 +210,69 @@ export const sondeChargebee: Sonde = (auth) => {
   };
 };
 export const injoignableChargebee = (statut: number) => statut === 429 || statut >= 500;
+
+/**
+ * L'adresse d'un serveur Formbricks telle que la piece la construit (@activepieces/piece-formbricks 0.4.7, normalizeAppUrl) :
+ * l'adresse tapée, sûre (adresseSure), sans « /api », « /api/v1 », « /api/v2 » ni « /management » à la fin ; null sinon.
+ */
+export function baseFormbricks(adresse: unknown): string | null {
+  const base = adresseSure(adresse);
+  if (base === null) return null;
+  const u = new URL(base);
+  const chemin = u.pathname.replace(/\/+$/, "").replace(/\/api(\/v[12])?(\/management)?$/i, "").replace(/\/+$/, "");
+  return `https://${u.host}${chemin}`;
+}
+/**
+ * Formbricks (lot A7 du plan 29) : ce que la clé voit (GET /api/v1/management/me, la lecture de la vérification de la piece),
+ * sur l'adresse tapée, la clé ôtée de ses blancs dans l'en-tête « x-api-key », comme la piece (formbricksRequest). La
+ * vérification de la piece rend un refus sur toute erreur : un 429 ou une panne ne disent rien de la clé (jugerFormbricks).
+ */
+export const sondeFormbricks: Sonde = (auth) => ({
+  url: `${baseFormbricks(champ(auth, "appUrl")) ?? "https://adresse-refusee.invalid"}/api/v1/management/me`,
+  entetes: { "x-api-key": champ(auth, "apiKey").trim() },
+});
+/**
+ * La réponse de Formbricks : acceptée seulement en 2xx avec un objet JSON (ce que voit la clé) ; refusée sur un 401 ou un 403.
+ * Un 429, une erreur de serveur, tout autre statut et une réponse qui n'est pas un objet ne disent rien de la clé : injoignable.
+ */
+export function jugerFormbricks(statut: number, corps: unknown): Jugement {
+  if (statut === 401 || statut === 403) return "refusee";
+  if (statut < 200 || statut >= 300) return "injoignable";
+  return corps && typeof corps === "object" && !Array.isArray(corps) ? "acceptee" : "injoignable";
+}
+
+/** L'identifiant d'une clé d'administration Ghost : 24 chiffres hexadécimaux en minuscules (un identifiant d'objet de Ghost). */
+export const ID_CLE_GHOST = /^[0-9a-f]{24}$/;
+/** Le secret d'une clé d'administration Ghost : 64 chiffres hexadécimaux (supposé d'après les clés que Ghost crée). */
+const SECRET_GHOST = /^[0-9A-Fa-f]{64}$/;
+const base64url = (x: string | Buffer) => Buffer.from(x).toString("base64").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+/**
+ * Le jeton d'une requête à l'API d'administration de Ghost, comme la piece le signe (@activepieces/piece-ghostcms 0.4.5,
+ * signToken) : HS256, le secret lu en hexadécimal, l'identifiant de la clé en « kid », l'audience « /admin/ », cinq minutes.
+ * null pour un identifiant ou un secret hors de leur forme. `maintenant` : en secondes, pour les essais.
+ */
+export function jetonGhost(id: string, secret: string, maintenant = Math.floor(Date.now() / 1000)): string | null {
+  if (!ID_CLE_GHOST.test(id) || !SECRET_GHOST.test(secret)) return null;
+  const tete = base64url(JSON.stringify({ alg: "HS256", typ: "JWT", kid: id }));
+  const charge = base64url(JSON.stringify({ iat: maintenant, exp: maintenant + 300, aud: "/admin/" }));
+  const signature = base64url(createHmac("sha256", Buffer.from(secret, "hex")).update(`${tete}.${charge}`).digest());
+  return `${tete}.${charge}.${signature}`;
+}
+/**
+ * Ghost (lot A7 du plan 29) : un membre de l'équipe au plus (GET /ghost/api/admin/users/?limit=1, la lecture de la
+ * vérification de la piece), sur l'adresse tapée, le jeton signé par jetonGhost en « Ghost <jeton> ». Une adresse qui n'est
+ * pas sûre, ou une clé hors de sa forme, ne part pas. La vérification de la piece rend un refus sur toute erreur : un 429 ou
+ * une erreur de serveur ne disent rien de la clé (injoignableGhost).
+ */
+export const sondeGhost: Sonde = (auth) => {
+  const base = adresseSure(champ(auth, "site_url"));
+  const jeton = jetonGhost(champ(auth, "admin_key_id"), champ(auth, "admin_key_secret"));
+  return {
+    url: `${base !== null && jeton !== null ? base : "https://adresse-refusee.invalid"}/ghost/api/admin/users/?limit=1`,
+    entetes: jeton === null ? ({} as Record<string, string>) : { authorization: `Ghost ${jeton}` },
+  };
+};
+export const injoignableGhost = (statut: number) => statut === 429 || statut >= 500;
 
 /**
  * WordPress : l'utilisateur de la clé, son identifiant seul (GET /wp-json/wp/v2/users/me), sur l'adresse du site sans barre

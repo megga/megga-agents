@@ -565,6 +565,11 @@ describe("le Worker d'applications", () => {
       freshservice: { cle: { domain: "https://atelier.freshservice.com", api_key: "CleEssaiFreshservice01" }, autres: { ticket_id: 4521, body: "Texte." } },
       // A6 : Workable, le compte tiré de l'adresse de la clé, jamais envoyé par le modèle.
       workable: { cle: { account_url: "https://atelier.workable.com", access_token: "JetonEssaiWorkable01" }, autres: { shortcode: "BOUL01" } },
+      // A7 : l'article Ghost en brouillon, sans date, extrait, image, mise en avant, visibilité, étiquette, auteur ni méta.
+      ghost: {
+        cle: { site_url: "https://atelier-rive.ghost.io", admin_key_id: "6762f0a1b2c3d4e5f6a7b8c9", admin_key_secret: "9c1f4e7a2b5d8c0e3f6a9b2c5d8e1f4a7b0c3d6e9f2a5b8c1d4e7f0a3b6c9d2e" },
+        autres: { title: "Horaires", html: "<p>Texte.</p>", status: "draft" },
+      },
     };
     const entrees = APPLICATIONS_CLE.flatMap((a) => Object.entries(a.champsExclus ?? {}).flatMap(([action, champs]) => champs.map((champ) => ({ a, action, champ }))));
     expect(entrees.map((e) => `${e.a.id} ${e.action} ${e.champ}`)).toEqual([
@@ -584,6 +589,8 @@ describe("le Worker d'applications", () => {
       "workable create_candidate_ai sourced",
       "workable list_candidates account_subdomain",
       "workable move_candidate_ai account_subdomain",
+      // A7 : l'article Ghost ne porte que son titre, son corps, son statut et son adresse (test/workflows-a7.test.ts).
+      ...["published_at", "custom_excerpt", "feature_image", "featured", "visibility", "tags", "authors", "meta_title", "meta_description"].map((c) => `ghost ghost_create_post ${c}`),
     ]);
     for (const { a, action, champ } of entrees) {
       const nom = `${a.id} ${action} ${champ}`;
@@ -2985,7 +2992,7 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
     expect((await appel("/applications/cle", jeton, { application: "coda", cle: { secret_text: "cle-essai-coda-1" } })).statut).toBe(201);
     // A2 : Salesforce, Zoho CRM, Attio, Capsule et Dynamics 365 passent, comme HubSpot, par le fournisseur de connexions.
     // A3 : Freshservice, à clé, a sa description, relue par test/workflows-a3.test.ts.
-    expect(Object.keys(ECRITURES_CONTROLEES)).toEqual(["brevo", "mailerlite", "close", "folk", "wordpress", "pandadoc", "pipedrive", "hubspot", "coda", "salesforce", "zoho", "attio", "capsule_crm", "dynamics365", "freshservice"]);
+    expect(Object.keys(ECRITURES_CONTROLEES)).toEqual(["brevo", "mailerlite", "close", "folk", "wordpress", "pandadoc", "pipedrive", "hubspot", "coda", "salesforce", "zoho", "attio", "capsule_crm", "dynamics365", "freshservice", "ghost"]);
     const n2 = (["brevo", "mailerlite", "close", "folk", "coda"] as const).map((a) => [a, worker(), `k-${a}`] as const);
     for (const [app, w, serveur] of [["pandadoc", worker(), "k-pandadoc"], ["wordpress", workerB(), "k-wordpress"], ["pipedrive", worker(), "k-pipedrive"], ...n2] as const) {
       const offerts = (await w.outils({ application: app })).outils;

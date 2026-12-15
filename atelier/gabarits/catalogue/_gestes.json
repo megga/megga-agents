@@ -1036,7 +1036,15 @@
           "version": "20261201_00",
           "champs": { "formulaire": "form_id" },
           "constantes": { "page_size": 25, "response_type.0": "completed" },
-          "formulaires_typeform": ["form_id"]
+          "formulaires_typeform": ["form_id"],
+          "coupe": "typeform_reponses"
+        },
+        "formbricks": {
+          "outil": "list_responses_ai",
+          "champs": { "formulaire": "surveyId" },
+          "constantes": { "limit": 25, "order": "desc" },
+          "enquetes_formbricks": ["surveyId"],
+          "coupe": "formbricks_reponses"
         }
       }
     },
@@ -1299,6 +1307,12 @@
           "outil": "create_blog_post",
           "champs": { "titre": "title", "corps": "content" },
           "libres": ["title", "content"],
+          "constantes": { "status": "draft" }
+        },
+        "ghost": {
+          "outil": "ghost_create_post",
+          "champs": { "titre": "title", "corps": "html" },
+          "libres": ["title", "html"],
           "constantes": { "status": "draft" }
         }
       }

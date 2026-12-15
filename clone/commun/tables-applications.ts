@@ -72,6 +72,8 @@ import omnisend from "../../atelier/gabarits/catalogue/_applications/omnisend.js
 import chargebee from "../../atelier/gabarits/catalogue/_applications/chargebee.json";
 import bitbucket from "../../atelier/gabarits/catalogue/_applications/bitbucket.json";
 import workable from "../../atelier/gabarits/catalogue/_applications/workable.json";
+import formbricks from "../../atelier/gabarits/catalogue/_applications/formbricks.json";
+import ghost from "../../atelier/gabarits/catalogue/_applications/ghost.json";
 import type { DeclarationForme } from "./formes";
 
 /** Chaque fichier livré, par son nom (sans « .json »), dans l'ordre des tables (plus haut). */
@@ -143,6 +145,9 @@ export const FICHIERS_APPLICATIONS: readonly (readonly [string, unknown])[] = Ob
   // candidatures d'un poste, par sa clé.
   ["bitbucket", bitbucket],
   ["workable", workable],
+  // Le lot A7 du plan 29 : Formbricks lit les réponses d'une enquête, Ghost crée un article en brouillon, chacun par sa clé.
+  ["formbricks", formbricks],
+  ["ghost", ghost],
 ] as const);
 
 export const VERSION_APPLICATIONS = 1;

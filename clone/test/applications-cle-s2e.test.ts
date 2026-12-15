@@ -83,6 +83,9 @@ const EXEMPLES: Record<string, Record<string, string>> = {
   chargebee: { site: "https://atelier.chargebee.com", api_key: "abcdefgh12345678" },
   // Le lot A6 : Workable, l'adresse du compte et son jeton.
   workable: { account_url: "https://atelier.workable.com", access_token: "abcdefgh12345678" },
+  // Le lot A7 : Formbricks, l'adresse du serveur et sa clé ; Ghost, l'adresse du site et les deux moitiés de sa clé.
+  formbricks: { appUrl: "https://app.formbricks.com", apiKey: "abcdefgh12345678" },
+  ghost: { site_url: "https://site.ch", admin_key_id: "6762f0a1b2c3d4e5f6a7b8c9", admin_key_secret: "ab".repeat(32) },
 };
 
 /** Ce que le code lit d'une application, en valeurs : une liste absente reste distincte d'une liste vide. */
@@ -261,8 +264,8 @@ describe("S2e : APPLICATIONS_CLE figé avant le déplacement", () => {
       expect(cleValide(a, cleNormalisee(a, EXEMPLES[a.id])), a.id).toBe(true);
     }
     // Seize depuis le lot A1 (Coda), dix-sept depuis le lot A3 (Freshservice), dix-huit depuis le lot A5 (Chargebee),
-    // dix-neuf depuis le lot A6 (Workable).
-    expect(APPLICATIONS_CLE.length).toBe(19);
+    // dix-neuf depuis le lot A6 (Workable), vingt et un depuis le lot A7 (Formbricks et Ghost).
+    expect(APPLICATIONS_CLE.length).toBe(21);
 
     const formes: Record<string, Record<string, { brute: (number | [number, number])[]; normalisee: (number | [number, number])[] }>> = {};
     for (const a of APPLICATIONS_CLE) {
