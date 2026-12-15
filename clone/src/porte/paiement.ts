@@ -304,8 +304,13 @@ async function appliquer(env: Env, f: Fiche, a: Abonnement, brut: ObjetAbonnemen
     await rembourserTout(env, a.id, "Abonnement en double");
     await stripe(env, "DELETE", `/v1/subscriptions/${encodeURIComponent(a.id)}`, { prorate: false, invoice_now: false });
   }
-  await env.ANNUAIRE.prepare("UPDATE titulaires SET offre = ?, statut = ?, stripe_client = ?, stripe_mode = ?, abonnement = ? WHERE id = ?")
-    .bind(r.offre, r.etat, a.client, mode, r.id, f.id)
+  // `sans_le` suit `statut` dans la même écriture, pour que les deux ne puissent pas diverger : l'instant où un abonnement
+  // prend fin, rien quand il reprend, et inchangé tant que le compte reste sans abonnement (un compte né `sans` n'a jamais
+  // été abonné, donc pas de date : conditions, section 11, et `clone/migrations/0008_veille.sql`).
+  await env.ANNUAIRE.prepare(
+    `UPDATE titulaires SET offre = ?, statut = ?, stripe_client = ?, stripe_mode = ?, abonnement = ?, ${MAJ_SANS_LE} WHERE id = ?`,
+  )
+    .bind(r.offre, r.etat, a.client, mode, r.id, r.etat, Date.now(), f.id)
     .run();
   return r;
 }
@@ -527,6 +532,17 @@ export async function evenement(env: Env, evt: { id: string; type: string; livem
   if (evt.type === "invoice.paid" && r?.accepte && r.id === a.id && r.etat === "actif" && parrainage.paiementReel(o)) await parrainage.recompenser(env, f.id);
   return { recu: true };
 }
+
+/**
+ * `sans_le` suit `statut` dans la même écriture, pour que les deux ne puissent pas diverger. Il porte l'instant où un
+ * abonnement a pris fin, et rien d'autre : NULL tant qu'un abonnement court, NULL pour un compte qui n'a jamais été
+ * abonné (en mode payant, un compte naît `statut = 'sans'`), inchangé tant que le compte reste sans abonnement, et remis
+ * à NULL dès qu'un abonnement reprend. Les conditions, section 11, comptent les onze et douze mois depuis la
+ * résiliation, pas depuis la naissance du compte. Voir `migrations/0008_veille.sql`.
+ *
+ * Deux valeurs à lier, dans cet ordre : le nouveau `statut`, puis l'instant.
+ */
+export const MAJ_SANS_LE = "sans_le = CASE WHEN ? = 'sans' THEN (CASE WHEN statut = 'sans' THEN sans_le ELSE ? END) ELSE NULL END";
 
 /**
  * L'effacement du compte (conditions § 10) : chaque abonnement vivant du titulaire est arrêté tout de suite, un annuel est

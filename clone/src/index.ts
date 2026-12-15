@@ -539,7 +539,12 @@ async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Respons
     if (modePaiement(env, ligne.id) === "coupe") return erreur("paiement fermé", 409);
     const etat = await (await instance(env, ligne.id, ligne.zone)).offrirAcces(c.offre);
     const offre = (await (await instance(env, ligne.id, ligne.zone)).abonnement()).offre;
-    await env.ANNUAIRE.prepare("UPDATE titulaires SET statut = ?, offre = ? WHERE id = ?").bind(etat, offre ?? "aucune", ligne.id).run();
+    // `sans_le` suit `statut` dans la même écriture, pour que les deux ne puissent pas diverger : l'instant où un
+    // abonnement prend fin, rien quand il reprend, et inchangé tant que le compte reste sans abonnement (un compte né
+    // `sans` n'a jamais été abonné, donc pas de date : conditions, section 11, et `clone/migrations/0008_veille.sql`).
+    await env.ANNUAIRE.prepare(`UPDATE titulaires SET statut = ?, offre = ?, ${paiement.MAJ_SANS_LE} WHERE id = ?`)
+      .bind(etat, offre ?? "aucune", etat, Date.now(), ligne.id)
+      .run();
     return reponse({ etat });
   }
   // L'argent des clones pour l'équipe (lot 3 de l'audit, 3.6, src/porte/argent.ts) : la grille, l'argent d'un titulaire
