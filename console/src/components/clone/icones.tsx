@@ -41,7 +41,11 @@ export type NomIconeClone =
   | "crayon"
   | "copierMessage"
   | "telecharger"
-  | "fiche";
+  | "fiche"
+  | "pause"
+  | "reprendre"
+  | "refuser"
+  | "supprimer";
 
 const C = "currentColor";
 
@@ -150,6 +154,31 @@ const TRACES: Record<NomIconeClone, ReactNode> = {
       fill={C}
     />
   ),
+  // Le menu d'une ligne du Journal (la toile, app.css : .i-pause, .i-reprendre, .i-refuser, .i-supprimer), Font Awesome 6 Solid.
+  pause: (
+    <path
+      d="M256 512a256 256 0 1 0 0-512a256 256 0 1 0 0 512m-32-320v128c0 17.7-14.3 32-32 32s-32-14.3-32-32V192c0-17.7 14.3-32 32-32s32 14.3 32 32m128 0v128c0 17.7-14.3 32-32 32s-32-14.3-32-32V192c0-17.7 14.3-32 32-32s32 14.3 32 32"
+      fill={C}
+    />
+  ),
+  reprendre: (
+    <path
+      d="M0 256a256 256 0 1 1 512 0a256 256 0 1 1-512 0m188.3-108.9c-7.6 4.2-12.3 12.3-12.3 20.9v176c0 8.7 4.7 16.7 12.3 20.9s16.8 4.1 24.3-.5l144-88c7.1-4.4 11.5-12.1 11.5-20.5s-4.4-16.1-11.5-20.5l-144-88c-7.4-4.5-16.7-4.7-24.3-.5z"
+      fill={C}
+    />
+  ),
+  refuser: (
+    <path
+      d="M256 512a256 256 0 1 0 0-512a256 256 0 1 0 0 512m-81-337c9.4-9.4 24.6-9.4 33.9 0l47 47l47-47c9.4-9.4 24.6-9.4 33.9 0s9.4 24.6 0 33.9l-47 47l47 47c9.4 9.4 9.4 24.6 0 33.9s-24.6 9.4-33.9 0l-47-47l-47 47c-9.4 9.4-24.6 9.4-33.9 0s-9.4-24.6 0-33.9l47-47l-47-47c-9.4-9.4-9.4-24.6 0-33.9"
+      fill={C}
+    />
+  ),
+  supprimer: (
+    <path
+      d="M135.2 17.7C140.6 6.8 151.7 0 163.8 0h120.4c12.1 0 23.2 6.8 28.6 17.7L320 32h96c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 96 0 81.7 0 64s14.3-32 32-32h96zM32 128h384v320c0 35.3-28.7 64-64 64H96c-35.3 0-64-28.7-64-64zm96 64c-8.8 0-16 7.2-16 16v224c0 8.8 7.2 16 16 16s16-7.2 16-16V208c0-8.8-7.2-16-16-16m96 0c-8.8 0-16 7.2-16 16v224c0 8.8 7.2 16 16 16s16-7.2 16-16V208c0-8.8-7.2-16-16-16m96 0c-8.8 0-16 7.2-16 16v224c0 8.8 7.2 16 16 16s16-7.2 16-16V208c0-8.8-7.2-16-16-16"
+      fill={C}
+    />
+  ),
   // Font Awesome 6 Solid, comme la toile depuis le 04.12.2026 (Main : .joindre et .pj-x), dans leur propre cadre (CADRES).
   trombone: (
     <path
@@ -214,6 +243,10 @@ const CADRES: Partial<Record<NomIconeClone, string>> = {
   image: "-64 -64 640 640",
   chercher: "-64 -64 640 640",
   crayon: "-64 -64 640 640",
+  pause: "-64 -64 640 640",
+  reprendre: "-64 -64 640 640",
+  refuser: "-64 -64 640 640",
+  supprimer: "-96 -64 640 640",
   forfait: "-64 -64 640 640",
   utilisation: "-96 -64 640 640",
   compte: "-64 -64 640 640",

@@ -4,9 +4,11 @@ import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalSt
 import { useAgents, VisageAgent } from "@/components/clone/agents";
 import { enteteCompte } from "@/components/clone/compte-onglet";
 import { VisageClone } from "@/components/clone/mascotte";
+import { type MenuLigne, type Ouverture, SANS_MENU_SYSTEME_TEL, useMenuContexte } from "@/components/clone/menu-contexte";
 import { type AgentVu, PREMIER } from "@/lib/clone-agents";
 import { eclater } from "@/lib/clone-cible";
 import { dateDe, parJour } from "@/lib/clone-fil";
+import { type LigneMenu, lignesDeFait } from "@/lib/clone-menu";
 import { heureLocaleEnMots, tacheDe } from "@/lib/clone-routines";
 import { type TacheEnCours, tacheEnCoursDe } from "@/lib/clone-taches";
 import { causeEnMots, estMail, etatLigne, lienSur, type LigneJournal, phrase, serviceDe, textePartie, texteParti } from "@/lib/clone-validation";
@@ -29,7 +31,9 @@ import { CIBLE_MS, JournalCible } from "./cible";
 // fait, « En cours » avec ses ondes ; ouverte, « Arrêter », sans confirmation (rien n'est supprimé ni payé). Arrêtée, elle
 // dit « Arrêtée » jusqu'au prochain chargement. Elle est relue toutes les 15 s, chaque minute sans tâche, onglet visible ; finie, le journal se relit
 // pour montrer ce qu'elle a fait. Les étapes et la confidentialité de la planche n'ont pas de
-// source (la trace ne garde aucun texte) : la ligne ouverte n'a que son bouton.
+// source (la trace ne garde aucun texte) : la ligne ouverte n'a que son bouton. Au clic droit, à l'appui long au téléphone,
+// le menu de la ligne (la toile, menuFait ; décision de Julien du 13.12.2026, issue 457) : Arrêter la tâche qui tourne,
+// Annuler un mail encore dans sa fenêtre. Une ligne qui n'offre ni l'un ni l'autre garde le menu du système.
 
 /** Le résultat d'une ligne dit en rouge, comme l'état d'une routine en panne (`.rt-etat.err`). */
 const ROUGES = new Set(["echec"]);
@@ -57,6 +61,7 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
   const [arret, setArret] = useState(false);
   const { agents } = useAgents();
   const [annuler, setAnnuler] = useState<number | null>(null);
+  const { ouvrir, appui, menu } = useMenuContexte();
   const [note, setNote] = useState<string | null>(null);
   // Le fuseau du titulaire, celui que son navigateur annonce : les journées et les heures sont les siennes. `lireFuseau`
   // rend « fuseau|année » : seule la première moitié est un fuseau (comme la conversation).
@@ -170,6 +175,15 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
     setCours((c) => (c?.tache === t.tache ? null : c));
     await relire();
   };
+  /** Le menu d'une ligne qui offre un geste ; les lignes ne se calculent qu'à l'ouverture. */
+  const menuDe = (titre: string, lignes: () => LigneMenu[]): MenuLigne => {
+    const ouvrirIci = (e: Ouverture | React.MouseEvent) => ouvrir(e, titre, lignes());
+    return { onContextMenu: ouvrirIci, onPointerDown: (e) => appui(e, ouvrirIci) };
+  };
+  const demanderAnnulation = (id: number) => {
+    setNote(null);
+    setAnnuler(id);
+  };
   const zoneNote = note && (
     <p role="status" className="m-0 text-[14px] text-c-texte-2">
       {note}
@@ -198,16 +212,35 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
             </h2>
           )}
           {g.lignes.map((x) => {
-            if (x.genre === "cours") return cours && <LigneEnCours key={cours.tache} tache={cours} arretee={arretee === cours.tache} occupe={arret} arreter={() => void arreter(cours)} agent={cours.agent === PREMIER ? null : (agents?.find((a) => a.id === cours.agent) ?? null)} />;
+            if (x.genre === "cours")
+              return (
+                cours && (
+                  <LigneEnCours
+                    key={cours.tache}
+                    tache={cours}
+                    arretee={arretee === cours.tache}
+                    occupe={arret}
+                    arreter={() => void arreter(cours)}
+                    menuDe={menuDe}
+                    agent={cours.agent === PREMIER ? null : (agents?.find((a) => a.id === cours.agent) ?? null)}
+                  />
+                )
+              );
             const l = x.l;
             const cause = causeEnMots(l.cause, l.apercu);
             const lien = l.sortie?.etat === "parti" ? lienSur(l.sortie.lien) : null;
             const d = dateDe(l.le);
             const etat = l.sortie && l.sortie.etat !== "parti" ? l.sortie.etat : l.resultat;
+            // Un mail encore dans sa fenêtre : Annuler ; les autres lignes gardent le menu du système.
+            const lm = l.sortie?.etat === "en_attente" ? menuDe(phrase(l.apercu), () => lignesDeFait({ annuler: () => demanderAnnulation(l.id) }, TC.menuJournal)) : undefined;
             return (
               <div key={l.id} className="rounded-[14px] text-c-texte has-[details[open]]:bg-c-carte" data-testid={`journal-${l.id}`} data-tache={tacheDe(l.tache) ?? undefined}>
                 <details>
-                  <summary className="flex cursor-pointer list-none items-center gap-3.5 rounded-[14px] p-3 text-[15px] leading-[22px] hover:bg-c-carte [&::-webkit-details-marker]:hidden">
+                  <summary
+                    onContextMenu={lm?.onContextMenu}
+                    onPointerDown={lm?.onPointerDown}
+                    className={`flex cursor-pointer list-none items-center gap-3.5 rounded-[14px] p-3 text-[15px] leading-[22px] hover:bg-c-carte [&::-webkit-details-marker]:hidden ${lm ? SANS_MENU_SYSTEME_TEL : ""}`}
+                  >
                     <LogoOutil service={serviceDe(l, comptes)} petit />
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="[overflow-wrap:anywhere]">{phrase(l.apercu)}</span>
@@ -248,10 +281,7 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
                     type="button"
                     aria-label={`${TC.annulerEnvoi} : ${phrase(l.apercu)}`}
                     className={`${BTN2} mb-4 ml-[62px] px-3.5! text-[13px]! @max-[700px]:ml-4`}
-                    onClick={() => {
-                      setNote(null);
-                      setAnnuler(l.id);
-                    }}
+                    onClick={() => demanderAnnulation(l.id)}
                   >
                     {TC.annulerEnvoi}
                   </button>
@@ -273,6 +303,7 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
           await relire();
         }}
       />
+      {menu}
     </div>
   );
 }
@@ -283,7 +314,23 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
  * `agent` : null pour le clone (sa tête), ou l'agent lu dans la liste (une tuile vide tant qu'elle n'est pas arrivée, ou
  * pour un agent supprimé pendant que sa tâche tourne : une autre tête serait fausse).
  */
-function LigneEnCours({ tache, agent, arretee, occupe, arreter }: { tache: TacheEnCours; agent: AgentVu | null; arretee: boolean; occupe: boolean; arreter: () => void }) {
+function LigneEnCours({
+  tache,
+  agent,
+  arretee,
+  occupe,
+  arreter,
+  menuDe,
+}: {
+  tache: TacheEnCours;
+  agent: AgentVu | null;
+  arretee: boolean;
+  occupe: boolean;
+  arreter: () => void;
+  /** Le menu du clic droit et de l'appui long : Arrêter, comme son bouton. */
+  menuDe: (titre: string, lignes: () => LigneMenu[]) => MenuLigne;
+}) {
+  const menu = menuDe(tache.quoi, () => lignesDeFait({ arreter }, TC.menuJournal));
   const tuile = (
     <span aria-hidden="true" className="grid size-9 flex-none place-items-center overflow-hidden rounded-[9px] bg-white">
       {tache.agent === PREMIER ? <VisageClone className="size-[22px]" /> : agent && <VisageAgent agent={agent} className="size-[22px]" />}
@@ -301,7 +348,11 @@ function LigneEnCours({ tache, agent, arretee, occupe, arreter }: { tache: Tache
   return (
     <div className="rounded-[14px] text-c-texte has-[details[open]]:bg-c-carte has-[details[open]]:[--jr-sous:var(--c-carte)]" data-testid="journal-en-cours">
       <details>
-        <summary className="flex cursor-pointer list-none items-center gap-3.5 rounded-[14px] p-3 text-[15px] leading-[22px] hover:bg-c-carte hover:[--jr-sous:var(--c-carte)] [&::-webkit-details-marker]:hidden">
+        <summary
+          onContextMenu={menu.onContextMenu}
+          onPointerDown={menu.onPointerDown}
+          className={`flex cursor-pointer list-none items-center gap-3.5 rounded-[14px] p-3 text-[15px] leading-[22px] hover:bg-c-carte hover:[--jr-sous:var(--c-carte)] [&::-webkit-details-marker]:hidden ${SANS_MENU_SYSTEME_TEL}`}
+        >
           {tuile}
           <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{tache.quoi}</span>
           <span className="inline-flex flex-none items-center gap-2 text-[13px] text-c-texte-2 tabular-nums">

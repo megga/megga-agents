@@ -14,6 +14,15 @@ import { IconeClone } from "./icones";
 /** Ce qui ouvre le menu : un clic droit, ou l'appui long (de genre « appui »), avec l'élément qui l'a demandé. */
 export type Ouverture = { type: string; clientX: number; clientY: number; currentTarget: Element | null; preventDefault?: () => void; stopPropagation?: () => void };
 
+/** Ce que le clic droit ou l'appui long sur une ligne demande : l'ouvrir, ou l'ouvrir à l'appui long. */
+export type MenuLigne = { onContextMenu: (e: React.MouseEvent<HTMLElement>) => void; onPointerDown: (e: React.PointerEvent<HTMLElement>) => void };
+
+/**
+ * Au téléphone, l'appui long sur une ligne qui a un menu ne sélectionne plus son texte et n'ouvre plus le menu du système (la
+ * toile, app.css : `.fait-ligne` et `.valider .ligne` sous 700 px) ; posé avec le menu seulement, jamais avant.
+ */
+export const SANS_MENU_SYSTEME_TEL = "@max-[700px]:select-none @max-[700px]:[-webkit-touch-callout:none]";
+
 type Ouvert = { n: number; x: number; y: number; titre: string; lignes: LigneMenu[]; clavier: boolean };
 
 /** Le menu d'un écran : `ouvrir` au clic droit, `appui` sur le pointeur posé (l'appui long), et `menu`, à monter dans l'écran. */

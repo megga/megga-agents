@@ -75,3 +75,34 @@ export function lignesDuRail(
   if (!agent.clone) l.push({ lib: textes.renommer, ico: "crayon", faire: faire.renommer });
   return sansTraitsVides(l);
 }
+
+/**
+ * Les lignes du menu d'une ligne de « Fait » (la toile, Journal : menuFait), dans son ordre, chacune si son geste est donné :
+ * Arrêter, pour la tâche qui tourne ; Annuler, en rouge, pour un mail encore dans sa fenêtre (après la même confirmation que
+ * son bouton). Afficher ou Masquer les étapes attend les étapes elles-mêmes : la trace d'une tâche ne garde aucun texte, la
+ * ligne ouverte n'en montre pas. Une ligne sans rien de tout cela n'a pas de menu : celui du système reste.
+ */
+export function lignesDeFait(faire: { arreter?: () => void; annuler?: () => void }, textes: { arreter: string; annuler: string }): LigneMenu[] {
+  const l: LigneMenu[] = [];
+  if (faire.arreter) l.push({ sep: true }, { lib: textes.arreter, ico: "pause", faire: faire.arreter });
+  if (faire.annuler) l.push({ sep: true }, { lib: textes.annuler, ico: "refuser", rouge: true, faire: faire.annuler });
+  return sansTraitsVides(l);
+}
+
+/**
+ * Les lignes du menu d'une routine dans « Prévu » (la toile, Journal : menuRoutine), dans son ordre : Modifier ; Mettre en
+ * pause ou Reprendre, sauf pour une routine dont l'agent est parti ou qui a fini (une fois, déjà faite) ; Lancer maintenant,
+ * pour une routine qui tourne et pas encore lancée (son bouton dit alors « Lancée », éteint) ; un trait, puis Supprimer, en
+ * rouge, après la même confirmation que son bouton.
+ */
+export function lignesDeRoutine(
+  r: { active: boolean; parti: boolean; fini: boolean; lancee: boolean },
+  faire: { modifier: () => void; pause: () => void; lancer: () => void; supprimer: () => void },
+  textes: { modifier: string; mettreEnPause: string; reprendre: string; lancer: string; supprimer: string },
+): LigneMenu[] {
+  const l: LigneMenu[] = [{ lib: textes.modifier, ico: "crayon", faire: faire.modifier }];
+  if (!r.parti && !r.fini) l.push(r.active ? { lib: textes.mettreEnPause, ico: "pause", faire: faire.pause } : { lib: textes.reprendre, ico: "reprendre", faire: faire.pause });
+  if (!r.parti && r.active && !r.lancee) l.push({ lib: textes.lancer, ico: "reprendre", faire: faire.lancer });
+  l.push({ sep: true }, { lib: textes.supprimer, ico: "supprimer", rouge: true, faire: faire.supprimer });
+  return sansTraitsVides(l);
+}
