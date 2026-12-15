@@ -40,7 +40,8 @@ export type NomIconeClone =
   | "chercher"
   | "crayon"
   | "copierMessage"
-  | "telecharger";
+  | "telecharger"
+  | "fiche";
 
 const C = "currentColor";
 
@@ -142,6 +143,13 @@ const TRACES: Record<NomIconeClone, ReactNode> = {
       fill={C}
     />
   ),
+  // Le menu d'un agent dans la barre (la toile, Rail : .i-fiche), Font Awesome 6 Solid ; Renommer y prend « crayon ».
+  fiche: (
+    <path
+      d="M0 96h576c0-35.3-28.7-64-64-64H64C28.7 32 0 60.7 0 96m0 32v288c0 35.3 28.7 64 64 64h448c35.3 0 64-28.7 64-64V128zm64 277.3c0-29.5 23.9-53.3 53.3-53.3h117.3c29.5 0 53.3 23.9 53.3 53.3c0 5.9-4.8 10.7-10.7 10.7H74.7c-5.9 0-10.7-4.8-10.7-10.7M176 192a64 64 0 1 1 0 128a64 64 0 1 1 0-128m176 16c0-8.8 7.2-16 16-16h128c8.8 0 16 7.2 16 16s-7.2 16-16 16H368c-8.8 0-16-7.2-16-16m0 64c0-8.8 7.2-16 16-16h128c8.8 0 16 7.2 16 16s-7.2 16-16 16H368c-8.8 0-16-7.2-16-16m0 64c0-8.8 7.2-16 16-16h128c8.8 0 16 7.2 16 16s-7.2 16-16 16H368c-8.8 0-16-7.2-16-16"
+      fill={C}
+    />
+  ),
   // Font Awesome 6 Solid, comme la toile depuis le 04.12.2026 (Main : .joindre et .pj-x), dans leur propre cadre (CADRES).
   trombone: (
     <path
@@ -197,6 +205,7 @@ const CADRES: Partial<Record<NomIconeClone, string>> = {
   trombone: "-96 -64 640 640",
   copierMessage: "-96 -64 640 640",
   telecharger: "-64 -64 640 640",
+  fiche: "-32 -64 640 640",
   retirer: "-128 -64 640 640",
   calendrier: "-96 -64 640 640",
   valide: "-96 -64 640 640",

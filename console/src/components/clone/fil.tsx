@@ -3,7 +3,7 @@
 import { forwardRef } from "react";
 import { TC } from "@/lib/textes-clone";
 import { useOuvrirListe } from "./coquille";
-import { useDirePastille } from "./pastille-conv";
+import { departDePastille, useDirePastille } from "./pastille-conv";
 import { useOrthographe } from "./preferences";
 import { IconeClone } from "./icones";
 import { BoutonJoindre } from "./pieces";
@@ -198,11 +198,9 @@ export function EnTeteConversation() {
         aria-expanded={agents ? fiche?.id === PREMIER : undefined}
         onClick={(e) => {
           if (fiche?.id === PREMIER) return fermerFiche(fiche.n);
-          const b = e.currentTarget.getBoundingClientRect();
-          // Le cadre où la fiche est placée (coquille) : le même repère pour la mesure et pour le placement.
-          const z = e.currentTarget.closest("[data-zone-ecran]")?.getBoundingClientRect();
-          ouvrirFiche(PREMIER, { bw: Math.round(b.width), bh: Math.round(b.height), by: Math.round(b.top - (z?.top ?? 0)) });
+          ouvrirFiche(PREMIER, departDePastille(e.currentTarget));
         }}
+        data-pastille-clone=""
         className="flex h-12 max-w-full items-center gap-2.5 rounded-[28px] border-0 bg-c-carte pr-[18px] pl-1.5 text-left text-c-texte hover:bg-c-champ"
       >
         <VisageClone className="size-9" />

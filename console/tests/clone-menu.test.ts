@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lignesDuMessage, type LigneMenu, placer, sansTraitsVides } from "@/lib/clone-menu";
+import { lignesDuMessage, lignesDuRail, type LigneMenu, placer, sansTraitsVides } from "@/lib/clone-menu";
 import { TC } from "@/lib/textes-clone";
 
 const lib = (l: LigneMenu[]) => l.map((x) => ("sep" in x ? "—" : x.lib));
@@ -50,5 +50,20 @@ describe("le menu du clic droit (toile, Main : ouvrirMenu, placerMenu, menuMsg)"
     expect(TC.menuMessage.votre).toBe("Votre message");
     expect(TC.menuMessage.de("Zephi")).toBe("Message de Zephi");
     expect(TC.menuMessage.copie).toBe("Copié");
+  });
+});
+
+describe("le menu d'un agent dans la barre (toile, Rail : menuDe)", () => {
+  it("offre Ouvrir la fiche, un trait, puis Renommer, avec les mots et les icônes de la toile", () => {
+    const fait: string[] = [];
+    const l = lignesDuRail({ clone: false }, { fiche: () => fait.push("fiche"), renommer: () => fait.push("renommer") }, TC.menuRail);
+    expect(lib(l)).toEqual(["Ouvrir la fiche", "—", "Renommer"]);
+    expect(l.map((x) => ("sep" in x ? "" : x.ico))).toEqual(["fiche", "", "crayon"]);
+    for (const x of l) if (!("sep" in x)) x.faire();
+    expect(fait).toEqual(["fiche", "renommer"]);
+  });
+
+  it("n'offre pas Renommer pour le clone, dont le prénom est celui du profil, ni de trait seul en fin", () => {
+    expect(lib(lignesDuRail({ clone: true }, { fiche: rien, renommer: rien }, TC.menuRail))).toEqual(["Ouvrir la fiche"]);
   });
 });

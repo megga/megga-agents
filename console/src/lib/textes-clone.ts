@@ -371,6 +371,11 @@ export const TC = {
     telecharger: "Télécharger",
     copie: "Copié",
   },
+  // Le menu d'un agent dans la barre (toile, Rail : menuDe).
+  menuRail: {
+    ouvrirFiche: "Ouvrir la fiche",
+    renommer: "Renommer",
+  },
   ouvrirGmail: "Ouvrir dans Gmail",
   questions: "Questions",
   aucuneQuestion: "Aucune question.",
