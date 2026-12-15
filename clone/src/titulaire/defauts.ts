@@ -1,5 +1,6 @@
 // L'application par défaut de chaque famille d'applications (plan 29, lot S1, décision 9 de Julien du 13.12.2026) : celle que le
-// titulaire a branchée en premier, qu'il peut changer ensuite. Un workflow nomme une famille de gestes, jamais une application ;
+// titulaire a branchée en premier parmi celles qui portent un geste de la famille (relecture du 15.12.2026), qu'il peut changer
+// ensuite pour une autre qui en porte un. Un workflow nomme une famille de gestes, jamais une application ;
 // quand deux applications d'une même famille sont branchées, c'est elle qui sert, sans rien demander (lancer, workflows.ts).
 //
 // Elle est écrite par le branchement d'une application et par la route du titulaire (PUT /applications/defaut), jamais par le
@@ -86,7 +87,10 @@ export function completer(m: Magasin): void {
   }
 }
 
-/** Après un branchement : la première application de chaque famille est son défaut tant que le titulaire n'en a pas choisi une. */
+/**
+ * Après un branchement : la première application de chaque famille qui porte un geste est son défaut tant que le titulaire n'en
+ * a pas choisi une.
+ */
 export const apresBranchement = (m: Magasin): void => completer(m);
 
 /**
@@ -110,17 +114,22 @@ export function lire(m: Magasin): DefautDeFamille[] {
   const choisies = new Map(m.sql<{ famille: string; application: string }>("SELECT famille, application FROM applications_defaut").map((x) => [x.famille, x.application]));
   return [...branchees(m)].map(([famille, liste]) => {
     const defaut = choisies.get(famille);
-    return { famille, application: defaut !== undefined && liste.includes(defaut) ? defaut : (premiereAvecGeste(famille, liste) ?? liste[0]), branchees: liste };
+    // Un défaut écrit avant la relecture du 15.12.2026 pour une application sans geste n'est pas montré : il ne sert pas
+    // (retenue ne garde qu'une application qui porte le geste), et l'écran dit celle qui sert.
+    const sert = defaut !== undefined && liste.includes(defaut) && AVEC_GESTE.get(famille)?.has(defaut);
+    return { famille, application: sert ? defaut : (premiereAvecGeste(famille, liste) ?? liste[0]), branchees: liste };
   });
 }
 
 /**
- * Le choix du titulaire : l'application de cette famille qui servira désormais. Refusé si la famille est inconnue ou si
- * l'application n'est pas branchée dans cette famille. Les workflows déjà lancés gardent celle de leur lancement.
+ * Le choix du titulaire : l'application de cette famille qui servira désormais. Refusé si la famille est inconnue, si
+ * l'application n'est pas branchée dans cette famille, ou si elle n'y porte aucun geste (elle ne servirait pas : relecture du
+ * 15.12.2026). Les workflows déjà lancés gardent celle de leur lancement.
  */
 export function choisir(m: Magasin, famille: unknown, application: unknown): DefautDeFamille[] {
   if (typeof famille !== "string" || typeof application !== "string" || !Object.hasOwn(definition().familles, famille)) throw new Error("famille inconnue");
   if (!branchees(m).get(famille)?.includes(application)) throw new Error("application non branchée dans cette famille");
+  if (!AVEC_GESTE.get(famille)?.has(application)) throw new Error("application sans geste dans cette famille");
   m.sql("INSERT INTO applications_defaut (famille, application, maj_le) VALUES (?, ?, ?) ON CONFLICT (famille) DO UPDATE SET application = excluded.application, maj_le = excluded.maj_le", famille, application, Date.now());
   return lire(m);
 }

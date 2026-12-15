@@ -340,8 +340,8 @@ export async function lancer(
   if (g.metadata.parLeTitulaire && (!o.parLeTitulaire || o.agent !== undefined || o.droits)) return { refus: "titulaire" };
   // L'application de chaque famille, retenue au lancement et gardée dans l'état (plan 29, lot S1 ; section 5). Dans cet ordre : le
   // nom que le titulaire a tapé lui-même dans sa demande (P1, jamais une valeur tirée d'un contenu reçu, et branché pour chaque
-  // geste de sa famille), puis le défaut de la famille (applications_defaut, defauts.ts : la première branchée, ou celle que le
-  // titulaire a choisie), puis la seule branchée. Rien ne demande plus de choisir : deux applications branchées dans une famille
+  // geste de sa famille), puis le défaut de la famille (applications_defaut, defauts.ts : la première branchée qui porte un geste
+  // de la famille, ou celle que le titulaire a choisie), puis la seule branchée. Rien ne demande plus de choisir : deux applications branchées dans une famille
   // ne refusent plus un lancement, une routine comprise. Figée ici : une application branchée, ou un défaut changé, pendant une
   // pause ne prend jamais la suite ; le pont échoue (pont_non_connectee) si celle qui est retenue a été retirée. Choisie avant
   // les contrôles de l'entrée, qui jugent l'application qui servira (point 1 de la note du 13.12.2026).
