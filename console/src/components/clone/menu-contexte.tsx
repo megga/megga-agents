@@ -213,10 +213,12 @@ export function useMenuContexte() {
       stop();
       fermer(true);
     } else if (k.length === 1 && k !== " " && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      const c = k.toLowerCase();
+      // Sans les accents : « e » va aussi à « Écarter ».
+      const plat = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+      const c = plat(k);
       for (let d = 1; d <= btns.length; d++) {
         const b = btns[(Math.max(i, -1) + d + btns.length) % btns.length];
-        if ((b.textContent ?? "").trim().toLowerCase().startsWith(c)) {
+        if (plat((b.textContent ?? "").trim()).startsWith(c)) {
           b.focus();
           break;
         }

@@ -122,22 +122,21 @@ export const textesMenuJournal = (tc: { arreter: string; annuler: string; modifi
  * Les lignes du menu d'une carte d'À valider (la toile, A-valider : menuCarte), dans son ordre et avec les mots de ses
  * boutons : le geste (la toile écrit « Valider » ; ici le verbe de son bouton, « Envoyer », « Inviter »...), avec le cadenas
  * au plancher ; Modifier, pour le texte d'un mail ; un trait, puis Écarter, en rouge (la toile écrit « Refuser »). Chacune aux
- * conditions de son bouton : rien pendant qu'un geste est en route sur la carte ou son lot (celui du système reste) ; en
- * édition, le geste seul, comme ses boutons ; le geste ni quand le clone attend, ni pour un mail sans texte, ni pour une carte
- * dont le détail n'a jamais été montré (comme « Tout valider », rien ne part sans avoir été vu).
+ * conditions de son bouton : rien pendant qu'un geste est en route sur la carte ou son lot (celui du système reste), ni en
+ * édition (un texte corrigé ne part que relu, par son bouton). Le geste, en plus, seulement sur la carte dont le détail est à
+ * l'écran à l'ouverture du menu (`montree` : ce qui part est ce qui se voit), ni quand le clone attend, ni pour un mail sans
+ * texte.
  */
 export function lignesDeCarte(
-  c: { plancher: boolean; mail: boolean; vue: boolean; vide: boolean; edition: boolean },
+  c: { plancher: boolean; mail: boolean; montree: boolean; vide: boolean; edition: boolean },
   etat: { attend: boolean; eteinte: boolean },
   faire: { valider: () => void; modifier: () => void; ecarter: () => void },
   textes: { geste: string; modifier: string; ecarter: string },
 ): LigneMenu[] {
-  if (etat.attend) return [];
+  if (etat.attend || c.edition) return [];
   const l: LigneMenu[] = [];
-  if (!etat.eteinte && c.vue && !c.vide) l.push({ lib: textes.geste, ico: c.plancher ? "confidentialite" : "aValider", faire: faire.valider });
-  if (!c.edition) {
-    if (c.mail) l.push({ lib: textes.modifier, ico: "crayon", faire: faire.modifier });
-    l.push({ sep: true }, { lib: textes.ecarter, ico: "refuser", rouge: true, faire: faire.ecarter });
-  }
+  if (!etat.eteinte && c.montree && !c.vide) l.push({ lib: textes.geste, ico: c.plancher ? "confidentialite" : "aValider", faire: faire.valider });
+  if (c.mail) l.push({ lib: textes.modifier, ico: "crayon", faire: faire.modifier });
+  l.push({ sep: true }, { lib: textes.ecarter, ico: "refuser", rouge: true, faire: faire.ecarter });
   return sansTraitsVides(l);
 }

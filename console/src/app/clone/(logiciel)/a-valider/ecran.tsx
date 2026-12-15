@@ -62,7 +62,11 @@ let preuveIci = 0;
 /** Le détail venu à une autre carte sans clic sur sa ligne (un départ) : le temps pendant lequel son geste attend. */
 const REMONTEE_MS = 600;
 /** Un geste demandé par le menu d'une ligne, que le détail de sa carte fait une fois montré, comme un clic sur son bouton. */
-type Demande = { id: number; geste: "valider" | "modifier" | "ecarter"; n: number };
+type Demande = { id: number; geste: "valider" | "modifier" | "ecarter"; n: number; t: number };
+/** Une demande que le détail n'a pas faite dans ce délai (sa carte partie entre-temps) ne se fait plus. */
+const DEMANDE_MS = 2000;
+/** L'heure, lue au geste (jamais au rendu). */
+const heure = () => Date.now();
 
 export function EcranAValider({
   initial,
@@ -186,12 +190,29 @@ export function EcranAValider({
   const [demande, setDemande] = useState<Demande | null>(null);
   const rangDemande = useRef(0);
   const demandeFaite = useCallback(() => setDemande(null), []);
+  // L'état du dernier rendu, lu au choix d'une ligne du menu (ses lignes datent de son ouverture) ; et l'heure du dernier
+  // changement de l'ordre de la liste : une ligne vient peut-être de remonter sous le pointeur, le menu attend un instant.
+  const vif = useRef({ ids: new Set<number>(), figee: false });
+  const ordre = useRef("");
+  const ordreLe = useRef(0);
+  useLayoutEffect(() => {
+    vif.current = { ids: new Set(liste.map((c) => c.id)), figee: courant !== null && enRoute.has(courant.id) };
+  });
+  useLayoutEffect(() => {
+    const cle = liste.map((c) => c.id).join(",");
+    if (cle !== ordre.current) {
+      ordre.current = cle;
+      ordreLe.current = Date.now();
+    }
+  }, [liste]);
   const demander = (id: number, geste: Demande["geste"]) => {
-    if (id !== courant?.id) parClic.current = true;
+    // Rien pendant un geste en route sur la carte montrée, ni pour une carte partie depuis l'ouverture du menu.
+    if (vif.current.figee || !vif.current.ids.has(id)) return;
+    if (id !== montree.current) parClic.current = true;
     setChoisi(id);
     setOuvert(true);
     rangDemande.current += 1;
-    setDemande({ id, geste, n: rangDemande.current });
+    setDemande({ id, geste, n: rangDemande.current, t: heure() });
     // Au téléphone, la liste se cache : le focus passe au détail ouvert, sauf s'il est déjà ailleurs (le texte, une fenêtre).
     requestAnimationFrame(() => {
       const a = document.activeElement;
@@ -367,8 +388,13 @@ export function EcranAValider({
             const corps = estMail(c.apercu) ? c.apercu.corps : null;
             const edite = editions.get(c.id);
             const edition = corps !== null && edite !== undefined;
+            // La ligne vient peut-être d'arriver sous le pointeur (la liste a changé, ou le détail vient de changer de carte
+            // sans clic) : rien d'offert pendant un instant, le menu du système reste.
+            if (Date.now() - ordreLe.current < REMONTEE_MS || !stable()) return;
+            // Le geste, seulement sur la carte dont le détail est à l'écran : ce qui part est ce qui se voit.
+            const montreeIci = on && !!racine.current?.querySelector("[data-carte]")?.getClientRects().length;
             const lignes = lignesDeCarte(
-              { plancher: !!c.plancher, mail: corps !== null, vue: montrees.has(c.id), vide: corps !== null && !(edition ? edite : corps).trim(), edition },
+              { plancher: !!c.plancher, mail: corps !== null, montree: montreeIci, vide: corps !== null && !(edition ? edite : corps).trim(), edition },
               { attend: figee || enRoute.has(c.id) || (lotEnRoute !== null && !!c.lot && groupe(c) === lotEnRoute), eteinte: cloneAttend },
               { valider: () => demander(c.id, "valider"), modifier: () => demander(c.id, "modifier"), ecarter: () => demander(c.id, "ecarter") },
               { geste: estModification(c.apercu) ? TC.valider : verbe(c.apercu), modifier: TC.modifier, ecarter: TC.ecarter },
@@ -632,10 +658,13 @@ function DetailAValider({
   useLayoutEffect(() => {
     const el = racine.current;
     const p = suite;
+    const id = c.id;
     return () => {
-      if (el?.contains(document.activeElement)) p.current();
+      // Ou sur sa ligne (le menu de la ligne lui rend le focus) : la ligne part avec elle.
+      const a = document.activeElement;
+      if (el?.contains(a) || (a instanceof HTMLElement && a.dataset.testid === `ligne-${id}`)) p.current();
     };
-  }, []);
+  }, [c.id]);
   // Montrée (à l'ordinateur toujours, au téléphone une fois ouverte) : la carte est vue.
   useEffect(() => {
     if (racine.current?.getClientRects().length) voir(c.id);
@@ -729,7 +758,10 @@ function DetailAValider({
   const versChamp = useRef(false);
   useEffect(() => {
     faireDemande.current = (g) => {
-      if (g === "valider") void valider();
+      // Un mail sans texte ne part pas, comme son bouton éteint (revu ici : le texte a pu changer depuis l'ouverture).
+      if (g === "valider") {
+        if (corps === null || texte.trim()) void valider();
+      }
       else if (g === "ecarter") {
         if (stable() && !edition) void agir("non");
       } else if (!attend && corps !== null && !edition) {
@@ -743,10 +775,13 @@ function DetailAValider({
     versChamp.current = false;
     champ.current?.focus();
   }, [edition]);
+  // Faite une seule fois (le mode strict de React rejoue les effets d'un détail neuf), et seulement si elle est fraîche.
+  const faite = useRef(0);
   useEffect(() => {
-    if (!demande) return;
+    if (!demande || demande.n === faite.current) return;
+    faite.current = demande.n;
     demandeFaite();
-    faireDemande.current(demande.geste);
+    if (heure() - demande.t < DEMANDE_MS) faireDemande.current(demande.geste);
   }, [demande, demandeFaite]);
   return (
     // La toile, .detail : l'en-tête (le logo et l'origine), l'aperçu, puis les boutons. Le focus y vient quand il s'ouvre au

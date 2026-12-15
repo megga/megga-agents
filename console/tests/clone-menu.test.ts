@@ -124,7 +124,7 @@ describe("le menu d'une ligne du Journal (toile, Journal : menuFait, menuRoutine
 describe("le menu d'une carte d'À valider (toile, A-valider : menuCarte)", () => {
   const ico = (l: LigneMenu[]) => l.map((x) => ("sep" in x ? "" : `${x.ico}${x.rouge ? " rouge" : ""}`));
   const textes = { geste: "Envoyer", modifier: TC.modifier, ecarter: TC.ecarter };
-  const carte = { plancher: false, mail: true, vue: true, vide: false, edition: false };
+  const carte = { plancher: false, mail: true, montree: true, vide: false, edition: false };
   const libre = { attend: false, eteinte: false };
   const faire = (fait: string[]) => ({ valider: () => fait.push("valider"), modifier: () => fait.push("modifier"), ecarter: () => fait.push("ecarter") });
 
@@ -143,15 +143,14 @@ describe("le menu d'une carte d'À valider (toile, A-valider : menuCarte)", () =
     expect(ico(l)[0]).toBe("confidentialite");
   });
 
-  it("n'offre pas le geste quand le clone attend, pour un mail sans texte, ni pour une carte jamais montrée", () => {
+  it("n'offre le geste qu'à la carte montrée à l'écran, ni quand le clone attend, ni pour un mail sans texte", () => {
     expect(lib(lignesDeCarte(carte, { attend: false, eteinte: true }, faire([]), textes))).toEqual(["Modifier", "—", "Écarter"]);
     expect(lib(lignesDeCarte({ ...carte, vide: true }, libre, faire([]), textes))).toEqual(["Modifier", "—", "Écarter"]);
-    expect(lib(lignesDeCarte({ ...carte, vue: false }, libre, faire([]), textes))).toEqual(["Modifier", "—", "Écarter"]);
+    expect(lib(lignesDeCarte({ ...carte, montree: false }, libre, faire([]), textes))).toEqual(["Modifier", "—", "Écarter"]);
   });
 
-  it("n'offre que le geste en édition, et rien pendant un geste en route (le menu du système reste)", () => {
-    expect(lib(lignesDeCarte({ ...carte, edition: true }, libre, faire([]), textes))).toEqual(["Envoyer"]);
-    expect(lignesDeCarte({ ...carte, edition: true, vide: true }, libre, faire([]), textes)).toEqual([]);
+  it("n'offre rien en édition (un texte corrigé part relu, par son bouton) ni pendant un geste en route", () => {
+    expect(lignesDeCarte({ ...carte, edition: true }, libre, faire([]), textes)).toEqual([]);
     expect(lignesDeCarte(carte, { attend: true, eteinte: false }, faire([]), textes)).toEqual([]);
   });
 });
