@@ -363,6 +363,14 @@ export const TC = {
   garde: "Gardé",
   copier: "Copier",
   copie: "Copié",
+  // Le menu d'un message (toile, Main : menuMsg) : son nom pour les lecteurs d'écran, ses lignes, sa note.
+  menuMessage: {
+    votre: "Votre message",
+    de: (nom: string) => `Message de ${nom}`,
+    copier: "Copier",
+    telecharger: "Télécharger",
+    copie: "Copié",
+  },
   ouvrirGmail: "Ouvrir dans Gmail",
   questions: "Questions",
   aucuneQuestion: "Aucune question.",

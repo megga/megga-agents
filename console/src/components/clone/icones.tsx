@@ -38,7 +38,9 @@ export type NomIconeClone =
   | "echec"
   | "image"
   | "chercher"
-  | "crayon";
+  | "crayon"
+  | "copierMessage"
+  | "telecharger";
 
 const C = "currentColor";
 
@@ -126,6 +128,20 @@ const TRACES: Record<NomIconeClone, ReactNode> = {
       <rect x="8" y="8" width="14" height="14" rx="4.2" fill={C} />
     </>
   ),
+  // Le menu d'un message (la toile, Main : .i-copier et .i-telecharger), Font Awesome 6 Solid. « copier », plus haut, reste
+  // l'ancien tracé des écrans qui ne sont pas encore migrés.
+  copierMessage: (
+    <path
+      d="M208 0h124.1C344.8 0 357 5.1 366 14.1L433.9 82c9 9 14.1 21.2 14.1 33.9V336c0 26.5-21.5 48-48 48H208c-26.5 0-48-21.5-48-48V48c0-26.5 21.5-48 48-48M48 128h80v64H64v256h192v-32h64v48c0 26.5-21.5 48-48 48H48c-26.5 0-48-21.5-48-48V176c0-26.5 21.5-48 48-48"
+      fill={C}
+    />
+  ),
+  telecharger: (
+    <path
+      d="M288 32c0-17.7-14.3-32-32-32s-32 14.3-32 32v242.7l-73.4-73.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L288 274.7zM64 352c-35.3 0-64 28.7-64 64v32c0 35.3 28.7 64 64 64h384c35.3 0 64-28.7 64-64v-32c0-35.3-28.7-64-64-64H346.5l-45.3 45.3c-25 25-65.5 25-90.5 0L165.5 352zm368 56a24 24 0 1 1 0 48a24 24 0 1 1 0-48"
+      fill={C}
+    />
+  ),
   // Font Awesome 6 Solid, comme la toile depuis le 04.12.2026 (Main : .joindre et .pj-x), dans leur propre cadre (CADRES).
   trombone: (
     <path
@@ -179,6 +195,8 @@ const CADRES: Partial<Record<NomIconeClone, string>> = {
   chevronGauche: "-160 -64 640 640",
   reglages: "-64 -64 640 640",
   trombone: "-96 -64 640 640",
+  copierMessage: "-96 -64 640 640",
+  telecharger: "-64 -64 640 640",
   retirer: "-128 -64 640 640",
   calendrier: "-96 -64 640 640",
   valide: "-96 -64 640 640",
