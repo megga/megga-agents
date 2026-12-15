@@ -186,28 +186,30 @@ export function EcranAValider({
   const stable = useCallback(() => Date.now() - departLe.current >= REMONTEE_MS, []);
   // Le menu d'une ligne : son geste choisi montre la carte (son détail ouvert, comme un clic sur la ligne), puis le détail le
   // fait, avec les gardes de son bouton.
-  const { ouvrir: ouvrirMenu, appui, menu } = useMenuContexte();
+  const { ouvrir: ouvrirMenu, appui, menu, fermer: fermerMenu } = useMenuContexte();
   const [demande, setDemande] = useState<Demande | null>(null);
   const rangDemande = useRef(0);
   const demandeFaite = useCallback(() => setDemande(null), []);
-  // L'état du dernier rendu, lu au choix d'une ligne du menu (ses lignes datent de son ouverture) ; et l'heure du dernier
-  // changement de l'ordre de la liste : une ligne vient peut-être de remonter sous le pointeur, le menu attend un instant.
+  // L'état du dernier rendu, lu au choix d'une ligne du menu (ses lignes datent de son ouverture) ; et l'heure à laquelle
+  // une ligne a bougé (l'ordre de la liste, la note ou le lot au-dessus, « Plus que N h ») : une ligne vient peut-être
+  // d'arriver sous le pointeur, le menu se ferme et attend un instant avant de se rouvrir.
   const vif = useRef({ ids: new Set<number>(), figee: false });
-  const ordre = useRef("");
-  const ordreLe = useRef(0);
+  const disposition = useRef("");
+  const bougeLe = useRef(0);
   useLayoutEffect(() => {
     vif.current = { ids: new Set(liste.map((c) => c.id)), figee: courant !== null && enRoute.has(courant.id) };
+    const cle = [...(racine.current?.querySelectorAll<HTMLElement>("[data-ligne]") ?? [])].map((el) => `${el.dataset.ligne}:${el.offsetTop}:${el.offsetHeight}`).join(",");
+    if (cle === disposition.current) return;
+    disposition.current = cle;
+    bougeLe.current = Date.now();
+    fermerMenu(false);
   });
-  useLayoutEffect(() => {
-    const cle = liste.map((c) => c.id).join(",");
-    if (cle !== ordre.current) {
-      ordre.current = cle;
-      ordreLe.current = Date.now();
-    }
-  }, [liste]);
+  /** La carte dont le détail est à l'écran : la seule dont le menu offre le geste. */
+  const aLEcran = (id: number) => id === montree.current && !!racine.current?.querySelector("[data-carte]")?.getClientRects().length;
   const demander = (id: number, geste: Demande["geste"]) => {
-    // Rien pendant un geste en route sur la carte montrée, ni pour une carte partie depuis l'ouverture du menu.
-    if (vif.current.figee || !vif.current.ids.has(id)) return;
+    // Rien pendant un geste en route sur la carte montrée, ni pour une carte partie depuis l'ouverture du menu ; le geste,
+    // seulement sur la carte encore à l'écran (une autre a pu venir à sa place pendant que le menu était ouvert).
+    if (vif.current.figee || !vif.current.ids.has(id) || (geste === "valider" && !aLEcran(id))) return;
     if (id !== montree.current) parClic.current = true;
     setChoisi(id);
     setOuvert(true);
@@ -390,22 +392,22 @@ export function EcranAValider({
             const edition = corps !== null && edite !== undefined;
             // La ligne vient peut-être d'arriver sous le pointeur (la liste a changé, ou le détail vient de changer de carte
             // sans clic) : rien d'offert pendant un instant, le menu du système reste.
-            if (Date.now() - ordreLe.current < REMONTEE_MS || !stable()) return;
+            if (Date.now() - bougeLe.current < REMONTEE_MS || !stable()) return false;
             // Le geste, seulement sur la carte dont le détail est à l'écran : ce qui part est ce qui se voit.
-            const montreeIci = on && !!racine.current?.querySelector("[data-carte]")?.getClientRects().length;
+            const montreeIci = aLEcran(c.id);
             const lignes = lignesDeCarte(
               { plancher: !!c.plancher, mail: corps !== null, montree: montreeIci, vide: corps !== null && !(edition ? edite : corps).trim(), edition },
               { attend: figee || enRoute.has(c.id) || (lotEnRoute !== null && !!c.lot && groupe(c) === lotEnRoute), eteinte: cloneAttend },
               { valider: () => demander(c.id, "valider"), modifier: () => demander(c.id, "modifier"), ecarter: () => demander(c.id, "ecarter") },
               { geste: estModification(c.apercu) ? TC.valider : verbe(c.apercu), modifier: TC.modifier, ecarter: TC.ecarter },
             );
-            ouvrirMenu(e, phrase(c.apercu), lignes);
+            return ouvrirMenu(e, phrase(c.apercu), lignes);
           };
           return (
             <button
               key={c.id}
               type="button"
-              data-ligne
+              data-ligne={c.id}
               data-testid={`ligne-${c.id}`}
               aria-pressed={on}
               aria-disabled={figee || undefined}
@@ -662,7 +664,7 @@ function DetailAValider({
     return () => {
       // Ou sur sa ligne (le menu de la ligne lui rend le focus) : la ligne part avec elle.
       const a = document.activeElement;
-      if (el?.contains(a) || (a instanceof HTMLElement && a.dataset.testid === `ligne-${id}`)) p.current();
+      if (el?.contains(a) || (a instanceof HTMLElement && a.dataset.ligne === String(id))) p.current();
     };
   }, [c.id]);
   // Montrée (à l'ordinateur toujours, au téléphone une fois ouverte) : la carte est vue.
@@ -760,7 +762,7 @@ function DetailAValider({
     faireDemande.current = (g) => {
       // Un mail sans texte ne part pas, comme son bouton éteint (revu ici : le texte a pu changer depuis l'ouverture).
       if (g === "valider") {
-        if (corps === null || texte.trim()) void valider();
+        if (!edition && (corps === null || texte.trim())) void valider();
       }
       else if (g === "ecarter") {
         if (stable() && !edition) void agir("non");

@@ -69,14 +69,14 @@ export function useMenuContexte() {
   }, []);
 
   const ouvrir = useCallback(
-    (e: Ouverture | React.MouseEvent<Element>, titre: string, lignes: readonly LigneMenu[]) => {
+    (e: Ouverture | React.MouseEvent<Element>, titre: string, lignes: readonly LigneMenu[]): boolean => {
       // Rien à offrir : le menu du système reste.
       const liste = sansTraitsVides(lignes);
-      if (!liste.length) return;
+      if (!liste.length) return false;
       e.preventDefault?.();
       e.stopPropagation?.();
       // Le clic droit que le système envoie après un appui long ne rouvre pas le menu.
-      if (e.type === "contextmenu" && Date.now() - apresAppui.current < 900) return;
+      if (e.type === "contextmenu" && Date.now() - apresAppui.current < 900) return false;
       if (e.type !== "appui") finAppui();
       const el = e.currentTarget instanceof Element ? e.currentTarget : null;
       const clavier = e.type !== "appui" && Date.now() - dernierPointeur.current >= 1500;
@@ -94,13 +94,14 @@ export function useMenuContexte() {
       rang.current += 1;
       setPret(0);
       setOuvert({ n: rang.current, x, y, titre, lignes: liste, clavier });
+      return true;
     },
     [finAppui],
   );
 
   /** L'appui long, au doigt ou au stylet : 480 ms sans bouger de plus de 8 px ouvrent le menu ; le clic qui suit ne compte pas. */
   const appui = useCallback(
-    (e: React.PointerEvent<Element>, ouvrirIci: (o: Ouverture) => void) => {
+    (e: React.PointerEvent<Element>, ouvrirIci: (o: Ouverture) => boolean | void) => {
       if (e.button !== 0 || (e.pointerType !== "touch" && e.pointerType !== "pen")) return;
       finAppui();
       const el = e.currentTarget;
@@ -122,11 +123,19 @@ export function useMenuContexte() {
       };
       const t = setTimeout(() => {
         fait = true;
+        const avantAppui = apresAppui.current;
         apresAppui.current = Date.now();
         window.addEventListener("click", bloque, true);
         garde.current = bloque;
+        // Rien d'ouvert (rien à offrir à cet instant) : le toucher reste un toucher, son clic compte.
+        if (ouvrirIci({ type: "appui", clientX: x0, clientY: y0, currentTarget: el }) === false) {
+          fait = false;
+          apresAppui.current = avantAppui;
+          window.removeEventListener("click", bloque, true);
+          if (garde.current === bloque) garde.current = null;
+          return;
+        }
         navigator.vibrate?.(10);
-        ouvrirIci({ type: "appui", clientX: x0, clientY: y0, currentTarget: el });
       }, 480);
       appuiEnCours.current = { t, bouge, fin };
       window.addEventListener("pointermove", bouge, true);
