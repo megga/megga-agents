@@ -381,26 +381,36 @@ function AgentsDuRail({ conversation, nom, fermerListe }: { conversation: boolea
   });
   const attente = useRef(0);
   useEffect(() => () => cancelAnimationFrame(attente.current), []);
+  // Partie de la conversation pendant l'attente de la pastille : la fiche du clone ne s'ouvre plus ailleurs.
+  useEffect(() => {
+    if (!conversation) cancelAnimationFrame(attente.current);
+  }, [conversation]);
   /**
    * Le choix d'une ligne. La fiche du clone part de la pastille de l'en-tête, comme un clic sur elle ; venue d'un autre écran,
    * elle mène à la conversation et attend sa pastille (3 s au plus).
    */
   const agir = useCallback(
     (id: number, renommer: boolean, el: HTMLElement | null) => {
+      // Un nouveau choix remplace l'attente d'un précédent.
+      cancelAnimationFrame(attente.current);
       el?.focus({ preventScroll: true });
       if (id !== PREMIER) return ouvrirFicheAJour.current(id, undefined, renommer);
+      // Au téléphone, la liste cache la conversation et sa pastille : elle se ferme d'abord, la pastille se mesure affichée.
+      fermerListe();
       if (!conversation) router.push("/clone");
-      cancelAnimationFrame(attente.current);
       const debut = Date.now();
       const essayer = () => {
         const p = document.querySelector("[data-pastille-clone]");
-        if (p) return ouvrirFicheAJour.current(PREMIER, departDePastille(p), renommer);
-        if (Date.now() - debut > 3000) return ouvrirFicheAJour.current(PREMIER, undefined, renommer);
+        if (p && p.getClientRects().length) return ouvrirFicheAJour.current(PREMIER, departDePastille(p), renommer);
+        if (Date.now() - debut > 3000) {
+          if (window.location.pathname === "/clone") ouvrirFicheAJour.current(PREMIER, undefined, renommer);
+          return;
+        }
         attente.current = requestAnimationFrame(essayer);
       };
       essayer();
     },
-    [conversation, router],
+    [conversation, router, fermerListe],
   );
   const menuDe = (id: number, titre: string): MenuLigne => {
     const ouvrirIci = (e: Ouverture | React.MouseEvent<Element>) => {

@@ -1085,7 +1085,8 @@
 .logiciel-clone .ag-qui .r { display: block; font: 400 12.5px/16px var(--font-poppins), sans-serif; color: var(--c-texte-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .logiciel-clone .ag-fermer { position: absolute; z-index: 1; right: 8px; top: calc((var(--bh, 48px) - 40px) / 2); display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--c-texte-2); cursor: pointer; }
 .logiciel-clone .ag-fermer:hover { background: var(--c-champ); color: var(--c-texte); }
-.logiciel-clone .ag-tete { align-self: center; width: 128px; height: 128px; margin: 8px 0 18px; }
+/* display : .ag-tete d'Argent (admin.css) est cachée sous 1100 px de large, sans portée ; la planche la montre toujours. */
+.logiciel-clone .ag-tete { display: block; align-self: center; width: 128px; height: 128px; margin: 8px 0 18px; }
 /* align-items et min-height : .ag-act et .ag-liste d'Argent (admin.css, sans portée) ne débordent pas dans la fiche. */
 .logiciel-clone .ag-act { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
 .logiciel-clone .ag-act button { display: flex; align-items: center; gap: 12px; width: 100%; height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: none; color: var(--c-texte); font: 500 14px var(--font-poppins), sans-serif; cursor: pointer; text-align: left; }
