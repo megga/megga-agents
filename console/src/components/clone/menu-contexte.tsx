@@ -9,7 +9,8 @@ import { IconeClone } from "./icones";
 // du clic, retourné vers la gauche ou le haut s'il déborde, toujours dans l'écran ; au clavier, sur sa première ligne. Les
 // flèches, Début et Fin s'y promènent, une lettre va à la ligne qui commence par elle ; Échap et Tab le ferment et rendent le
 // focus. Un clic ailleurs, la molette, la fenêtre qui change de taille ou perd le focus le ferment aussi. Au téléphone, l'appui
-// long l'ouvre (480 ms sans bouger, au doigt ou au stylet), et le clic qui suit le lâcher ne compte pas.
+// long l'ouvre (480 ms sans bouger, au doigt ou au stylet), et le clic qui suit le lâcher ne compte pas, sauf si rien ne s'est
+// ouvert (rien à offrir à cet instant).
 
 /** Ce qui ouvre le menu : un clic droit, ou l'appui long (de genre « appui »), avec l'élément qui l'a demandé. */
 export type Ouverture = { type: string; clientX: number; clientY: number; currentTarget: Element | null; preventDefault?: () => void; stopPropagation?: () => void };
@@ -99,7 +100,7 @@ export function useMenuContexte() {
     [finAppui],
   );
 
-  /** L'appui long, au doigt ou au stylet : 480 ms sans bouger de plus de 8 px ouvrent le menu ; le clic qui suit ne compte pas. */
+  /** L'appui long, au doigt ou au stylet : 480 ms sans bouger de plus de 8 px ouvrent le menu ; le clic qui suit ne compte pas, s'il s'est ouvert. */
   const appui = useCallback(
     (e: React.PointerEvent<Element>, ouvrirIci: (o: Ouverture) => boolean | void) => {
       if (e.button !== 0 || (e.pointerType !== "touch" && e.pointerType !== "pen")) return;

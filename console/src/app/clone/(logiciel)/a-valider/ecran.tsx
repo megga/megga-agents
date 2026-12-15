@@ -202,7 +202,11 @@ export function EcranAValider({
     if (cle === disposition.current) return;
     disposition.current = cle;
     bougeLe.current = Date.now();
-    fermerMenu(false);
+    if (!menu) return;
+    // Le menu ouvert disparaît sous le pointeur : ce qu'il cachait (un bouton du détail) attend aussi, comme une carte venue
+    // sans clic ; le focus revient d'où il venait s'il était dans le menu.
+    departLe.current = Date.now();
+    fermerMenu(!!document.activeElement?.closest('[role="menu"]'));
   });
   /** La carte dont le détail est à l'écran : la seule dont le menu offre le geste. */
   const aLEcran = (id: number) => id === montree.current && !!racine.current?.querySelector("[data-carte]")?.getClientRects().length;

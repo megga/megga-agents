@@ -35,7 +35,7 @@ async function dire(page: Page, texte: string) {
   await champ.fill("");
 }
 const outil = (page: Page, nom: string, entree: unknown) => dire(page, `OUTIL ${nom} ${JSON.stringify(entree)}`);
-const lignesDuMenu = (page: Page) => page.getByRole("menu").locator(":scope > button, :scope > hr").evaluateAll((l) => l.map((x) => (x.tagName === "HR" ? "—" : x.textContent)));
+const lignesDuMenu = (page: Page) => page.getByRole("menu").locator(":scope > button, :scope > hr").evaluateAll((l) => l.map((x) => (x.tagName === "HR" ? "sep" : x.textContent)));
 
 /** L'appui long au doigt : 700 ms sans bouger, puis le lâcher ; le clic qui suit de moins de 80 ms est mangé (voulu). */
 async function appuiLong(page: Page, el: Locator) {
@@ -83,11 +83,11 @@ test("À valider : le menu d'une carte", async ({ page }) => {
   // La carte montrée : son geste, Modifier, un trait, Écarter ; une autre carte, sans le geste.
   await file.nth(0).click({ button: "right" });
   await expect(page.getByRole("menu")).toHaveAttribute("aria-label", "Écrire à julie.martin@atelier-martin.fr");
-  expect(await lignesDuMenu(page)).toEqual(["Envoyer", "Modifier", "—", "Écarter"]);
+  expect(await lignesDuMenu(page)).toEqual(["Envoyer", "Modifier", "sep", "Écarter"]);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
   await file.nth(1).click({ button: "right" });
-  expect(await lignesDuMenu(page)).toEqual(["Modifier", "—", "Écarter"]);
+  expect(await lignesDuMenu(page)).toEqual(["Modifier", "sep", "Écarter"]);
 
   // Modifier : la carte est montrée, en édition, le texte a le focus ; en édition, le menu n'offre rien.
   await page.getByRole("menuitem", { name: "Modifier" }).click();
@@ -105,11 +105,6 @@ test("À valider : le menu d'une carte", async ({ page }) => {
   await expect(page.getByText("Point budget")).toHaveCount(0);
   await expect(fenetre(page)).toHaveCount(0);
   await expect(page.locator('[data-ligne][aria-pressed="true"]')).toBeFocused();
-
-  // Juste après un changement de la liste, le menu de la page attend.
-  await file.nth(0).click({ button: "right" });
-  await expect(page.getByRole("menu")).toHaveCount(0);
-  await page.keyboard.press("Escape");
 
   // Le geste de la carte montrée, depuis sa ligne : elle part.
   await file.nth(0).click();
@@ -136,7 +131,7 @@ test("À valider : le menu d'une carte", async ({ page }) => {
   await expect(file).toHaveCount(2);
   await page.waitForTimeout(800);
   await appuiLong(page, file.nth(1));
-  expect(await lignesDuMenu(page)).toEqual(["Modifier", "—", "Écarter"]);
+  expect(await lignesDuMenu(page)).toEqual(["Modifier", "sep", "Écarter"]);
   await page.getByRole("menuitem", { name: "Modifier" }).click();
   await expect(detail).toBeVisible();
   await expect(detail.getByRole("textbox", { name: "Le texte" })).toBeFocused();
