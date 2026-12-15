@@ -12,6 +12,7 @@ import * as argent from "./porte/argent";
 import * as restauration from "./porte/restauration";
 import * as parrainage from "./porte/parrainage";
 import * as paiement from "./porte/paiement";
+import * as veille from "./porte/veille";
 import { modePaiement, modeVoulu, PanneStripe } from "./porte/stripe";
 import { instanceDe } from "./porte/instances";
 import { zoneDe } from "./porte/zones";
@@ -511,6 +512,10 @@ async function adminAutorise(env: Env, r: Request): Promise<boolean> {
 async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Response> {
   if (!(await adminAutorise(env, r))) return erreur("non autorisé", 401);
   if (r.method === "GET" && chemin === "/interne/admin/totaux") return reponse(await admin.totaux(env));
+  // La veille (src/porte/veille.ts) : ce que le passage ferait maintenant, toujours à vide (rien n'est écrit, aucun avis).
+  // Des identifiants opaques, pas seulement des nombres : la liste des comptes qu'il toucherait, à lire avant de l'ouvrir.
+  // Jusqu'à 200 lectures chez Stripe par appel : à ne pas appeler en boucle.
+  if (r.method === "GET" && chemin === "/interne/admin/veille") return reponse(await veille.passage(env, Date.now(), "a-vide"));
   if (r.method === "GET" && chemin === "/interne/admin/titulaire") {
     const f = await admin.fiche(env, (new URL(r.url).searchParams.get("id") ?? "").slice(0, 64));
     return f ? reponse(f) : erreur("titulaire introuvable", 404);
@@ -660,8 +665,9 @@ async function route(env: Env, r: Request): Promise<Response> {
   if (!ligne || ligne.zone !== session.z || (session.g ?? 0) !== ligne.generation) return erreur("compte introuvable", 401);
   // Le jour de la dernière visite (les actifs de la console de MEGGA) : écrit une fois par jour au plus.
   const jour = admin.debutDuJour();
-  // Une panne de ce compteur ne fait jamais échouer la requête du titulaire.
-  if ((ligne.vu_le ?? 0) < jour) await env.ANNUAIRE.prepare("UPDATE titulaires SET vu_le = ? WHERE id = ?").bind(jour, ligne.id).run().catch(() => undefined);
+  // Une panne de ce compteur ne fait jamais échouer la requête du titulaire. La visite lève aussi la veille
+  // (src/porte/veille.ts) : posée seulement après plus de 30 jours sans visite, elle tombe donc toujours à la première.
+  if ((ligne.vu_le ?? 0) < jour) await env.ANNUAIRE.prepare("UPDATE titulaires SET vu_le = ?, veille_le = NULL WHERE id = ?").bind(jour, ligne.id).run().catch(() => undefined);
   const moi = await instance(env, ligne.id, ligne.zone);
   // Un numéro au bout du chemin, ou avant un dernier mot (« /journal/12/annuler »).
   const cle = `${r.method} ${chemin.replace(/\/\d+(?=\/[a-z]+$|$)/, "/:id")}`;
@@ -1176,5 +1182,11 @@ export default {
       console.log(JSON.stringify({ porte: "erreur", genre: e instanceof Error ? e.name : "inconnue" }));
       return erreur("erreur interne", 500);
     }
+  },
+  /** Le cron de wrangler.jsonc, une fois par jour : la veille (fermée par défaut, VEILLE). */
+  async scheduled(_c: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(
+      veille.passageDuJour(env).catch((e) => console.log(JSON.stringify({ porte: "veille-en-panne", genre: e instanceof Error ? e.name : "inconnue" }))),
+    );
   },
 } satisfies ExportedHandler<Env>;

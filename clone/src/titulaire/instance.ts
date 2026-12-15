@@ -31,7 +31,7 @@ import {
 import * as apprentissage from "./apprentissage";
 import * as abonnement from "./abonnement";
 import * as agents from "./agents";
-import { envoyerService, lienConsole } from "./courriels";
+import { agentCourriel, dateCourriel, envoyerService, lienConsole } from "./courriels";
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
 import { consolider, repondre } from "./consolidation";
@@ -352,6 +352,32 @@ export class Titulaire extends DurableObject<Env> {
       abonnement.reglerUsage(this.m, r);
       if (!abonnement.arrete(this.m)) await abonnement.reprendreEcheances(this.m);
       return { ...abonnement.lire(this.m), credits: this.m.jauge() };
+    });
+  }
+
+  /**
+   * L'avis de la veille (conditions, section 11 ; src/porte/veille.ts) : la porte a posé la veille dans l'annuaire, après
+   * avoir relu chez Stripe tous les abonnements du client. L'instance écrit au titulaire seulement si elle aussi le voit sans
+   * abonnement (ni offert, ni essai, ni pause, ni paiement coupé pour lui), et une seule fois par fin d'abonnement
+   * (`sansLe`). Un envoi en échec n'est pas retenu : la porte retire la veille et réessaie au passage suivant.
+   */
+  async avisVeille(p: { sansLe: number; effacementLe: number }): Promise<"envoye" | "deja" | "refuse" | "echec"> {
+    return this.enSerie(async () => {
+      const m = this.m;
+      m.titulaire;
+      if (!Number.isInteger(p.sansLe) || !Number.isInteger(p.effacementLe) || p.effacementLe <= p.sansLe) throw new Error("veille : dates invalides");
+      if (abonnement.etat(m) !== "sans") return "refuse";
+      // L'avis retenu porte la fin d'abonnement et l'instant annoncé : l'effacement, quand il viendra, ne pourra jamais
+      // tomber avant la fin du jour annoncé, ni compter d'une autre date.
+      if ((m.reglage("veille_avis") ?? "").startsWith(`${p.sansLe}:`)) return "deja";
+      // Sans adresse ni expéditeur, rien ne partira jamais : un refus, pas un échec à reprendre chaque jour.
+      if (!m.env.COURRIEL || !m.env.COURRIEL_COMPTE_DE || !(await m.courriel())) return "refuse";
+      // Posé avant l'envoi : une instance arrêtée pendant l'envoi peut perdre l'avis, jamais l'envoyer deux fois.
+      m.poser("veille_avis", `${p.sansLe}:${p.effacementLe}`);
+      const parti = await envoyerService(m, async () => ({ id: "a-veille", agent: await agentCourriel(m), date: dateCourriel(m, p.effacementLe), lien: lienConsole(m, "forfait") }));
+      if (parti) return "envoye";
+      m.poser("veille_avis", "");
+      return "echec";
     });
   }
 
