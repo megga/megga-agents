@@ -7,23 +7,23 @@
 
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { MAJ_SANS_LE } from "../src/porte/paiement";
+import { MAJ_SANS_LE, valeursSansLe } from "../src/porte/paiement";
 
 const INSTANT = 1_765_000_000_000;
 
 
 /** Poser un titulaire, avec son statut et, s'il en a une, sa date de fin d'abonnement. */
-async function poser(id: string, statut: string | null, sansLe: number | null) {
+async function poser(id: string, statut: string | null, sansLe: number | null, mode: string | null = "test") {
   await env.ANNUAIRE.prepare(
-    "INSERT INTO titulaires (id, empreinte_courriel, pays, zone, offre, statut, cree_le, sans_le) VALUES (?, ?, 'CH', 'europe', 'aucune', ?, ?, ?)",
+    "INSERT INTO titulaires (id, empreinte_courriel, pays, zone, offre, statut, cree_le, sans_le, stripe_mode) VALUES (?, ?, 'CH', 'europe', 'aucune', ?, ?, ?, ?)",
   )
-    .bind(id, `e_${id}`, statut, INSTANT - 400 * 86_400_000, sansLe)
+    .bind(id, `e_${id}`, statut, INSTANT - 400 * 86_400_000, sansLe, mode)
     .run();
 }
 
-/** La même écriture que le code : le nouveau statut, puis l'instant. */
-async function passerA(id: string, statut: string) {
-  await env.ANNUAIRE.prepare(`UPDATE titulaires SET statut = ?, ${MAJ_SANS_LE} WHERE id = ?`).bind(statut, statut, statut, INSTANT, id).run();
+/** La même écriture que le code : le nouveau statut, puis les valeurs de la constante, dans le mode « test ». */
+async function passerA(id: string, statut: string, mode: string | null = "test") {
+  await env.ANNUAIRE.prepare(`UPDATE titulaires SET statut = ?, ${MAJ_SANS_LE} WHERE id = ?`).bind(statut, ...valeursSansLe(statut, mode, INSTANT), id).run();
 }
 
 const lire = async (id: string) =>
@@ -31,7 +31,7 @@ const lire = async (id: string) =>
 
 describe("la date de fin d'abonnement", () => {
   beforeEach(async () => {
-    await env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id LIKE 'v_%'").run();
+    await env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id LIKE 'v\\_%' ESCAPE '\\'").run();
   });
 
   it("se pose quand un abonnement prend fin", async () => {
@@ -89,16 +89,30 @@ describe("la date de fin d'abonnement", () => {
     }
   });
 
-  it("garde la date quand un accès offert passe par-dessus une résiliation", async () => {
-    // `etat()` rend `offert` dès qu'un accès est offert, PAR-DESSUS l'abonnement de Stripe quel qu'il soit. Ce statut ne
-    // prouve donc rien, ni dans un sens ni dans l'autre : il ne doit ni poser la date, ni effacer celle qui est là.
-    // Sans cela, offrir puis retirer un accès à un compte qui avait résilié effaçait sa date pour toujours.
-    const vieille = INSTANT - 150 * 86_400_000;
+  it("garde la date pendant un accès offert, puis la fait repartir du jour où l'accès est retiré", async () => {
+    // `etat()` rend `offert` dès qu'un accès est offert, PAR-DESSUS l'abonnement de Stripe quel qu'il soit : ce statut
+    // ne prouve rien et n'efface pas la date. Mais au retrait, la vieille date rendrait le compte effaçable le jour
+    // même, sans l'avis des onze mois, alors que le client avait son clone : l'horloge repart du retrait.
+    const vieille = INSTANT - 400 * 86_400_000;
     await poser("v_offert", "sans", vieille);
     await passerA("v_offert", "offert");
     expect(await lire("v_offert")).toEqual({ statut: "offert", sans_le: vieille });
     await passerA("v_offert", "sans");
-    expect(await lire("v_offert")).toEqual({ statut: "sans", sans_le: vieille });
+    expect(await lire("v_offert")).toEqual({ statut: "sans", sans_le: INSTANT });
+  });
+
+  it("ne pose pas de date pour un abonnement d'un autre mode de Stripe, et fait tomber celle d'un autre mode", async () => {
+    // Au passage du test au réel, un `actif` venu d'un abonnement de test ne prouve aucune résiliation réelle.
+    await poser("v_mode", "actif", null, "test");
+    await passerA("v_mode", "sans", "reel");
+    expect(await lire("v_mode")).toEqual({ statut: "sans", sans_le: null });
+    await poser("v_mode_date", "sans", INSTANT - 100 * 86_400_000, "test");
+    await passerA("v_mode_date", "sans", "reel");
+    expect(await lire("v_mode_date")).toEqual({ statut: "sans", sans_le: null });
+    // Un compte sans mode connu (jamais de client chez Stripe) n'a jamais été abonné : rien.
+    await poser("v_mode_nul", "actif", null, null);
+    await passerA("v_mode_nul", "sans", "test");
+    expect(await lire("v_mode_nul")).toEqual({ statut: "sans", sans_le: null });
   });
 
   it("ne pose pas de date quand un accès offert est retiré d'un compte qui n'avait rien", async () => {

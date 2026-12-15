@@ -187,8 +187,11 @@ async function client(env: Env, f: Fiche, moi: DurableObjectStub<Titulaire>, mod
   const ids = idsDe(env, f);
   if (ids.client) return ids.client;
   const c = await stripe<{ id: string }>(env, "POST", "/v1/customers", { email: await moi.adressePaiement(), "metadata[titulaire]": f.id, "preferred_locales[0]": "fr" }, `clone-client-${mode}-${f.id}`);
-  await env.ANNUAIRE.prepare("UPDATE titulaires SET stripe_client = ?, stripe_mode = ?, abonnement = NULL WHERE id = ? AND (stripe_client IS NULL OR stripe_mode IS NULL OR stripe_mode != ?)")
-    .bind(c.id, mode, f.id, mode)
+  // Une date de fin d'abonnement d'un autre mode ne vaut rien dans celui-ci (voir `MAJ_SANS_LE`) : elle tombe avec lui.
+  await env.ANNUAIRE.prepare(
+    "UPDATE titulaires SET stripe_client = ?, stripe_mode = ?, abonnement = NULL, sans_le = CASE WHEN stripe_mode IS ? THEN sans_le ELSE NULL END WHERE id = ? AND (stripe_client IS NULL OR stripe_mode IS NULL OR stripe_mode != ?)",
+  )
+    .bind(c.id, mode, mode, f.id, mode)
     .run();
   const relue = await fiche(env, f.id);
   return relue && relue.stripe_mode === mode && relue.stripe_client ? relue.stripe_client : c.id;
@@ -310,7 +313,7 @@ async function appliquer(env: Env, f: Fiche, a: Abonnement, brut: ObjetAbonnemen
   await env.ANNUAIRE.prepare(
     `UPDATE titulaires SET offre = ?, statut = ?, stripe_client = ?, stripe_mode = ?, abonnement = ?, ${MAJ_SANS_LE} WHERE id = ?`,
   )
-    .bind(r.offre, r.etat, a.client, mode, r.id, r.etat, r.etat, Date.now(), f.id)
+    .bind(r.offre, r.etat, a.client, mode, r.id, ...valeursSansLe(r.etat, mode, Date.now()), f.id)
     .run();
   return r;
 }
@@ -544,18 +547,33 @@ export async function evenement(env: Env, evt: { id: string; type: string; livem
  * statut d'un compte né avant le paiement ou né en mode test : en SQL, `statut = 'sans'` y vaut NULL, donc une simple
  * exclusion de `'sans'` aurait posé la date.
  *
- * `offert` ne touche à rien, ni pour poser ni pour effacer. `etat()` rend `offert` dès qu'un accès est offert, PAR-DESSUS
- * l'abonnement de Stripe et quel qu'il soit : ce statut ne dit donc pas s'il y a un abonnement, et il ne peut ni servir
- * de preuve qu'il y en a un, ni effacer une date déjà posée. Sans cette ligne, une résiliation survenue pendant un accès
- * offert effaçait la date de la résiliation d'avant, et le compte ne pouvait plus jamais entrer dans le moteur.
+ * Elle n'est posée que si l'abonnement qui finit était du mode de Stripe en cours (`stripe_mode` d'avant égal au mode
+ * lié) : au passage du test au réel, un statut `actif` ou `essai` venu d'un abonnement de test ne prouve aucune
+ * résiliation réelle. Pour la même raison, une date d'un autre mode tombe : une date est toujours celle du mode en
+ * cours, et `client()` la retire aussi quand le titulaire change de mode.
+ *
+ * `offert` ne pose rien et n'efface rien. `etat()` rend `offert` dès qu'un accès est offert, PAR-DESSUS l'abonnement de
+ * Stripe et quel qu'il soit : ce statut ne dit donc pas s'il y a un abonnement. Une date déjà posée reste pendant
+ * l'accès offert, mais elle REPART du jour où l'accès est retiré : le client a eu son clone pendant tout l'accès, et
+ * garder la vieille date le rendrait effaçable le jour même du retrait, sans l'avis des onze mois.
  *
  * Ce que cette constante ne sait toujours pas voir : une résiliation qui arrive PENDANT un accès offert ne change pas le
  * statut de l'annuaire, donc aucune date n'est posée. Le moteur d'effacement devra relire l'abonnement chez Stripe avant
  * de conclure, ce que le plan dit déjà pour une autre raison.
  *
- * Trois valeurs à lier, dans cet ordre : le nouveau `statut`, le nouveau `statut` encore, puis l'instant.
+ * Cinq valeurs à lier, dans cet ordre : celles de `valeursSansLe`.
  */
-export const MAJ_SANS_LE = "sans_le = CASE WHEN ? = 'offert' THEN sans_le WHEN ? = 'sans' THEN (CASE WHEN statut IN ('actif', 'impaye', 'pause', 'essai') THEN ? ELSE sans_le END) ELSE NULL END";
+export const MAJ_SANS_LE =
+  "sans_le = CASE WHEN ? = 'offert' THEN sans_le WHEN ? = 'sans' THEN (CASE " +
+  "WHEN stripe_mode IS NOT ? THEN NULL " +
+  "WHEN statut IN ('actif', 'impaye', 'pause', 'essai') THEN ? " +
+  "WHEN statut = 'offert' AND sans_le IS NOT NULL THEN ? " +
+  "ELSE sans_le END) ELSE NULL END";
+
+/** Les valeurs de `MAJ_SANS_LE`, dans l'ordre : le nouveau statut deux fois, le mode de Stripe en cours, l'instant deux fois. */
+export function valeursSansLe(statut: string, mode: string | null, instant: number): [string, string, string | null, number, number] {
+  return [statut, statut, mode, instant, instant];
+}
 
 /**
  * L'effacement du compte (conditions § 10) : chaque abonnement vivant du titulaire est arrêté tout de suite, un annuel est

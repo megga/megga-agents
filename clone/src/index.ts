@@ -543,7 +543,7 @@ async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Respons
     // abonnement prend fin, rien quand il reprend, et inchangé tant que le compte reste sans abonnement (un compte né
     // `sans` n'a jamais été abonné, donc pas de date : conditions, section 11, et `clone/migrations/0008_veille.sql`).
     await env.ANNUAIRE.prepare(`UPDATE titulaires SET statut = ?, offre = ?, ${paiement.MAJ_SANS_LE} WHERE id = ?`)
-      .bind(etat, offre ?? "aucune", etat, etat, Date.now(), ligne.id)
+      .bind(etat, offre ?? "aucune", ...paiement.valeursSansLe(etat, modePaiement(env, ligne.id), Date.now()), ligne.id)
       .run();
     return reponse({ etat });
   }

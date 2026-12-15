@@ -11,5 +11,11 @@
 -- Aucune reprise pour les comptes déjà sans abonnement : leur date de résiliation n'a jamais été mesurée, et personne ne
 -- doit être effacé sur une durée qu'on ne connaît pas. Ils restent donc hors du moteur tant que leur date n'est pas
 -- retrouvée ailleurs : Stripe la connaît, par l'abonnement que `titulaires.abonnement` garde.
+--
+-- Une date n'est pas une preuve, et le moteur qui la lira ne doit rien effacer sur elle seule. Avant d'écrire ou
+-- d'effacer, il exige `statut = 'sans'` (une date reste posée pendant un accès offert) et `stripe_mode = 'reel'`, compte
+-- aussi les visites (`vu_le` : « 12 mois sans retour »), puis relit chez Stripe TOUS les abonnements du client et l'état
+-- de l'instance : les écritures de l'annuaire ne sont pas ordonnées entre elles, un événement en retard peut y laisser
+-- `sans` sur un compte abonné, et la date exacte de fin (`ended_at`) et sa raison sont chez Stripe.
 ALTER TABLE titulaires ADD COLUMN sans_le INTEGER;
 CREATE INDEX titulaires_sans_le ON titulaires (sans_le) WHERE sans_le IS NOT NULL;
