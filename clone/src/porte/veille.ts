@@ -102,6 +102,13 @@ export type Rapport = {
 };
 
 const COLONNES = "id, zone, etat, coupe, statut, stripe_mode, stripe_client, sans_le, vu_le, veille_le";
+/**
+ * Ce qu'un compte doit être pour entrer en veille, relu à la lecture ET à l'écriture. Une constante à part : cette condition
+ * LIT `statut`, et le garde des écritures de `statut` (outils/ecritures-statut.test.mjs) ne doit voir que celles qui l'écrivent.
+ */
+const CANDIDAT =
+  "etat = 'actif' AND coupe = 0 AND statut = 'sans' AND stripe_mode = 'reel' AND stripe_client IS NOT NULL AND sans_le IS NOT NULL " +
+  "AND (veille_le IS NULL OR veille_le < sans_le)";
 
 /**
  * Un passage : les candidats de l'annuaire, parcourus par identifiant depuis un point tiré au hasard puis repris au début,
@@ -121,9 +128,8 @@ export async function passage(env: Env, maintenant = Date.now(), mode: ModeVeill
     let apres = tour === 0 ? depart : "";
     for (;;) {
       const { results } = await env.ANNUAIRE.prepare(
-        `SELECT ${COLONNES} FROM titulaires WHERE etat = 'actif' AND coupe = 0 AND statut = 'sans' AND stripe_mode = 'reel' ` +
-          "AND stripe_client IS NOT NULL AND sans_le IS NOT NULL AND sans_le <= ? AND (vu_le IS NULL OR vu_le <= ?) " +
-          `AND (veille_le IS NULL OR veille_le < sans_le) AND id > ?${tour === 1 ? " AND id <= ?" : ""} ORDER BY id LIMIT ?`,
+        `SELECT ${COLONNES} FROM titulaires WHERE ${CANDIDAT} AND sans_le <= ? AND (vu_le IS NULL OR vu_le <= ?) ` +
+          `AND id > ?${tour === 1 ? " AND id <= ?" : ""} ORDER BY id LIMIT ?`,
       )
         .bind(seuilFin, seuilVu, apres, ...(tour === 1 ? [depart] : []), PAGE)
         .all<LigneVeille>();
@@ -155,9 +161,10 @@ export async function passage(env: Env, maintenant = Date.now(), mode: ModeVeill
           r.veilles.push(l.id);
           continue;
         }
-        const avant = r.echecs.length;
-        await poser(env, l, maintenant, r);
-        echecsDeSuite = r.echecs.length > avant ? echecsDeSuite + 1 : 0;
+        // Seul un avis vraiment parti remet le compte à zéro : un refus ou un compte qui a bougé ne dit rien de l'envoi.
+        const issue = await poser(env, l, maintenant, r);
+        if (issue === "echec") echecsDeSuite++;
+        else if (issue === "envoye") echecsDeSuite = 0;
         if (echecsDeSuite >= ECHECS_MAX) return r;
       }
       if (results.length < PAGE) break;
@@ -172,15 +179,12 @@ function departAuHasard(): string {
 }
 
 /** Poser la veille, relue au moment d'écrire, puis l'avis par l'instance ; un refus ou un échec retire la veille. */
-async function poser(env: Env, l: LigneVeille, maintenant: number, r: Rapport): Promise<void> {
-  const pris = await env.ANNUAIRE.prepare(
-    "UPDATE titulaires SET veille_le = ? WHERE id = ? AND etat = 'actif' AND coupe = 0 AND statut = 'sans' AND stripe_mode = 'reel' " +
-      "AND sans_le = ? AND vu_le IS ? AND (veille_le IS NULL OR veille_le < sans_le)",
-  )
+async function poser(env: Env, l: LigneVeille, maintenant: number, r: Rapport): Promise<"envoye" | "deja" | "refuse" | "echec" | "bouge"> {
+  const pris = await env.ANNUAIRE.prepare(`UPDATE titulaires SET veille_le = ? WHERE id = ? AND sans_le = ? AND vu_le IS ? AND ${CANDIDAT}`)
     .bind(maintenant, l.id, l.sans_le, l.vu_le)
     .run();
   // Le compte a bougé depuis la lecture (une visite, un abonnement, une coupure) : rien.
-  if (!pris.meta.changes) return;
+  if (!pris.meta.changes) return "bouge";
   let issue: "envoye" | "deja" | "refuse" | "echec";
   try {
     const moi = await instanceDe(env, l.id, l.zone);
@@ -190,10 +194,11 @@ async function poser(env: Env, l: LigneVeille, maintenant: number, r: Rapport): 
   }
   if (issue === "envoye" || issue === "deja") {
     r.veilles.push(l.id);
-    return;
+    return issue;
   }
   await env.ANNUAIRE.prepare("UPDATE titulaires SET veille_le = NULL WHERE id = ? AND veille_le = ?").bind(l.id, maintenant).run();
   (issue === "refuse" ? r.refuses : r.echecs).push(l.id);
+  return issue;
 }
 
 /** Le passage du cron : une ligne de journal, des nombres seulement. */
