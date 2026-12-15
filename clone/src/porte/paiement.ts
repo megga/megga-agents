@@ -535,14 +535,21 @@ export async function evenement(env: Env, evt: { id: string; type: string; livem
 
 /**
  * `sans_le` suit `statut` dans la même écriture, pour que les deux ne puissent pas diverger. Il porte l'instant où un
- * abonnement a pris fin, et rien d'autre : NULL tant qu'un abonnement court, NULL pour un compte qui n'a jamais été
- * abonné (en mode payant, un compte naît `statut = 'sans'`), inchangé tant que le compte reste sans abonnement, et remis
- * à NULL dès qu'un abonnement reprend. Les conditions, section 11, comptent les onze et douze mois depuis la
+ * abonnement a pris fin, et rien d'autre : les conditions, section 11, comptent les onze et douze mois depuis la
  * résiliation, pas depuis la naissance du compte. Voir `migrations/0008_veille.sql`.
+ *
+ * La date n'est posée que si le statut d'AVANT était celui d'un abonnement qui courait : `actif`, `impaye`, `pause`,
+ * `essai`. Une liste blanche, et non la seule exclusion de `sans`, parce que tout le reste veut dire « on ne sait pas
+ * qu'il y a eu un abonnement » et qu'on n'efface personne sur une histoire qu'on n'a pas vue :
+ *
+ * - NULL, le statut d'un compte né avant le paiement ou né en mode test. En SQL, `statut = 'sans'` y vaut NULL, donc une
+ *   simple exclusion de `'sans'` aurait posé la date.
+ * - `offert`, un accès donné par l'équipe : le retirer n'est pas une résiliation, le titulaire n'a jamais rien souscrit.
+ * - `sans` lui-même, et toute valeur à venir que cette liste ne connaît pas.
  *
  * Deux valeurs à lier, dans cet ordre : le nouveau `statut`, puis l'instant.
  */
-export const MAJ_SANS_LE = "sans_le = CASE WHEN ? = 'sans' THEN (CASE WHEN statut = 'sans' THEN sans_le ELSE ? END) ELSE NULL END";
+export const MAJ_SANS_LE = "sans_le = CASE WHEN ? = 'sans' THEN (CASE WHEN statut IN ('actif', 'impaye', 'pause', 'essai') THEN ? ELSE sans_le END) ELSE NULL END";
 
 /**
  * L'effacement du compte (conditions § 10) : chaque abonnement vivant du titulaire est arrêté tout de suite, un annuel est

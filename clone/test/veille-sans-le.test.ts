@@ -11,6 +11,7 @@ import { MAJ_SANS_LE } from "../src/porte/paiement";
 
 const INSTANT = 1_765_000_000_000;
 
+
 /** Poser un titulaire, avec son statut et, s'il en a une, sa date de fin d'abonnement. */
 async function poser(id: string, statut: string | null, sansLe: number | null) {
   await env.ANNUAIRE.prepare(
@@ -64,6 +65,27 @@ describe("la date de fin d'abonnement", () => {
     for (const s of ["essai", "impaye", "pause", "offert", "actif"]) {
       await passerA("v_paye", s);
       expect((await lire("v_paye")).sans_le).toBeNull();
+    }
+  });
+
+  it("ne se pose pas depuis un statut dont on ne sait pas s'il y a eu un abonnement", async () => {
+    // NULL est le statut d'un compte né avant le paiement, et de tout compte né en mode test. En SQL, `statut = 'sans'`
+    // y vaut NULL : une simple exclusion de « sans » aurait posé la date. `offert` est un accès donné par l'équipe, le
+    // retirer n'est pas une résiliation.
+    for (const avant of [null, "offert", "ancien", "sans"]) {
+      const id = `v_${avant ?? "nul"}`;
+      await poser(id, avant, null);
+      await passerA(id, "sans");
+      expect(await lire(id)).toEqual({ statut: "sans", sans_le: null });
+    }
+  });
+
+  it("se pose depuis chacun des statuts où un abonnement courait", async () => {
+    for (const avant of ["actif", "impaye", "pause", "essai"]) {
+      const id = `v_de_${avant}`;
+      await poser(id, avant, null);
+      await passerA(id, "sans");
+      expect(await lire(id)).toEqual({ statut: "sans", sans_le: INSTANT });
     }
   });
 
