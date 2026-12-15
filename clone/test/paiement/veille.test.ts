@@ -141,8 +141,10 @@ describe("la veille, paiement réel simulé", () => {
       await reculer(t.titulaire, 40);
       // Seul ce qui prouve le blocage côté Stripe : sans lui, l'instance refuserait encore, et rien ne se verrait ailleurs.
       expect((await passage(env, Date.now(), "ouverte")).vivants).toContain(t.titulaire);
+      expect((await ligne(t.titulaire)).veille_le).toBeNull();
       await env.ANNUAIRE.prepare("UPDATE titulaires SET coupe = 1 WHERE id = ?").bind(t.titulaire).run();
     }
+    expect(await veilles()).toHaveLength(0);
   });
 
   it("l'instance n'est pas sans abonnement (un accès offert) : la veille posée est retirée, aucun avis", async () => {
@@ -189,22 +191,24 @@ describe("la veille, paiement réel simulé", () => {
 
   it("l'envoi en panne pour tous : le passage s'arrête au cinquième échec de suite, même avec des refus entre eux", async () => {
     const ids: string[] = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 7; i++) {
       const { t } = await resilie();
       await reculer(t.titulaire, 40);
       ids.push(t.titulaire);
     }
     // Le passage les parcourt par identifiant : l'accès offert au troisième, un refus au milieu des échecs, qui ne remet pas
-    // leur compte à zéro (sans quoi le passage irait au bout des six).
+    // leur compte à zéro (sans quoi le passage irait au bout des sept).
     ids.sort();
     expect((await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: ids[2], offre: "pro" } })).statut).toBe(200);
     await env.ANNUAIRE.prepare("UPDATE titulaires SET statut = 'sans' WHERE id = ?").bind(ids[2]).run();
     await env.FAUX.fetch("https://x/__courriels", { method: "POST", body: JSON.stringify({ panne: true }) });
     try {
       const r = await passage(env, Date.now(), "ouverte", "");
-      expect(r.echecs).toHaveLength(5);
+      expect(r.echecs).toEqual([ids[0], ids[1], ids[3], ids[4], ids[5]]);
       expect(r.examines).toBe(6);
       expect(r.refuses).toEqual([ids[2]]);
+      // Le septième n'a pas été vu.
+      expect(r.veilles).toEqual([]);
     } finally {
       await env.FAUX.fetch("https://x/__courriels", { method: "POST", body: JSON.stringify({ panne: false }) });
     }
