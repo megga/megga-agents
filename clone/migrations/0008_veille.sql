@@ -18,6 +18,9 @@
 -- de l'instance : les écritures de l'annuaire ne sont pas ordonnées entre elles, un événement en retard peut y laisser
 -- `sans` sur un compte abonné (ou l'inverse : `actif` sans date sur un compte résilié, que seul un balayage des
 -- lignes non `sans` dont l'abonnement est connu retrouvera), et la date exacte de fin (`ended_at`) et sa raison sont
--- chez Stripe.
+-- chez Stripe. Une date peut aussi venir d'un état de l'instance déduit de la seule fin de période (trois jours sans
+-- nouvelles de Stripe) : c'est encore la relecture chez Stripe qui tranche. Et la règle « la fin d'un essai compte comme
+-- une résiliation » suppose les relances de Stripe réglées pour résilier l'abonnement à leur terme : réglées pour le
+-- marquer impayé, l'essai fini sans paiement reste en pause, sans date.
 ALTER TABLE titulaires ADD COLUMN sans_le INTEGER;
 CREATE INDEX titulaires_sans_le ON titulaires (sans_le) WHERE sans_le IS NOT NULL;
