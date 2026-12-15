@@ -105,7 +105,7 @@ describe("la table du lot A5 : relue au chargement", () => {
     for (const x of GESTES.values()) for (const a of LAISSEES) expect(x.applications[a], a).toBeUndefined();
   });
 
-  it("le fichier suit ceux du lot A4 dans la liste importée ; aucun fichier pour les sept autres", () => {
+  it("le fichier est le dernier de la liste importée ; aucun fichier pour les sept autres", () => {
     expect(FICHIERS_APPLICATIONS.at(-1)![0]).toBe("chargebee");
     for (const a of LAISSEES) expect(FICHIERS_APPLICATIONS.some(([n]) => n === a), a).toBe(false);
   });
@@ -122,10 +122,10 @@ describe("la table du lot A5 : relue au chargement", () => {
     expect(familles.facturation_paiement).toEqual(["stripe", "paypal", "square", "chargebee", "invoiceninja", "zoho_invoice"]);
   });
 
-  it("la clé : l'adresse entière et une clé ; le nom seul du site, une adresse sans protocole, une clé courte ou un champ en plus sont refusés", () => {
+  it("la clé : l'adresse entière et une clé ; le nom seul du site, une adresse sans protocole ou en http, une clé courte ou un champ en plus sont refusés", () => {
     const a = applicationCle("chargebee")!;
     expect(cleValide(a, CB.cle)).toBe(true);
-    for (const cle of [{ ...CB.cle, site: "atelier" }, { ...CB.cle, site: "http://atelier.chargebee.com" }, { ...CB.cle, api_key: "court" }, { ...CB.cle, autre: "x" }, { site: CB.cle.site }])
+    for (const cle of [{ ...CB.cle, site: "atelier" }, { ...CB.cle, site: "http://atelier.chargebee.com" }, { ...CB.cle, site: "atelier.chargebee.com" }, { ...CB.cle, api_key: "court" }, { ...CB.cle, autre: "x" }, { site: CB.cle.site }])
       expect(cleValide(a, cle as never), JSON.stringify(cle)).toBe(false);
   });
 });
@@ -235,7 +235,7 @@ const TRANSACTION = (facture: string | number, montant = 12900): Json => ({
   linked_invoices: [{ invoice_id: facture, applied_amount: montant, invoice_date: 1764547200, invoice_total: montant, invoice_status: "payment_due" }],
 });
 const TRANSACTION_COUPEE = (facture: string | number, montant = 12900) => ({
-  date: 1765152000, status: "failure", currency_code: "EUR", amount: montant, payment_method: "card", error_code: "card_declined", linked_invoices: [{ invoice_id: facture, invoice_status: "payment_due" }],
+  date: 1765152000, type: "payment", status: "failure", currency_code: "EUR", amount: montant, payment_method: "card", error_code: "card_declined", linked_invoices: [{ invoice_id: facture, invoice_status: "payment_due" }],
 });
 const liste = (l: Json[]) => ({ items: l, next_offset: l.length ? '["1765152000000","42"]' : null });
 const PARTIS = ["16BjiqU1", "AzZTZgTQ", "txn_", "gw_", "pm_", "ch_3Pq8", "li_Azz1", "plan-atelier", "atelier-rive.example", "Rhône", "Genève", "Note interne", "4242", "ref-88412", "Carte refusée", "next_offset", "Abonnement Atelier"];

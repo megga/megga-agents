@@ -22,6 +22,7 @@
       "cle": true,
       "chemins": [
         "items[].date",
+        "items[].type",
         "items[].status",
         "items[].currency_code",
         "items[].amount",

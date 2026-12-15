@@ -258,7 +258,7 @@ describe("S2e : APPLICATIONS_CLE figé avant le déplacement", () => {
       expect(cleValide(a, EXEMPLES[a.id]), a.id).toBe(true);
       expect(cleValide(a, cleNormalisee(a, EXEMPLES[a.id])), a.id).toBe(true);
     }
-    // Seize depuis le lot A1 (Coda).
+    // Dix-huit depuis le lot A5 (Chargebee).
     expect(APPLICATIONS_CLE.length).toBe(18);
 
     const formes: Record<string, Record<string, { brute: (number | [number, number])[]; normalisee: (number | [number, number])[] }>> = {};
