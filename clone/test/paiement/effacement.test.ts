@@ -11,6 +11,8 @@ import { effacementLe, passage as passageVeille } from "../../src/porte/veille";
 import { moisApres } from "../../src/porte/stripe";
 import { hmac } from "../../src/titulaire/chiffrement";
 import { dateFr, francais } from "../../commun/courriels";
+import { lireConfig } from "../../commun/config";
+import type { Magasin } from "../../src/titulaire/magasin";
 
 type Json = Record<string, any>;
 const JOUR = 86_400_000;
@@ -214,16 +216,44 @@ describe("l'avis des onze mois, paiement réel simulé", () => {
     expect((await gardee(t.titulaire)).etat).toBe("envoye");
   });
 
-  it("une visite entre la marque et l'envoi : l'instance relit l'annuaire et n'écrit rien", async () => {
+  it("une visite après la lecture de la porte : l'instance relit l'annuaire et n'écrit rien", async () => {
     const { t } = await enVeille(345);
     const l = await ligne(t.titulaire);
-    await env.ANNUAIRE.prepare("UPDATE titulaires SET avis_effacement_le = NULL WHERE id = ?").bind(t.titulaire).run();
-    const moi = await instanceDe(env, t.titulaire, "europe");
     const signe = { sans_le: l.sans_le, vu_le: l.vu_le };
-    const rendu = await moi.avisEffacement({ sansLe: l.sans_le, effacementLe: effacementLe(signe), annonce: annonceLe(signe, Date.now()), marque: Date.now() });
-    expect(rendu).toEqual({ issue: "refuse" });
+    const demande = { sansLe: l.sans_le, effacementLe: effacementLe(signe), annonce: annonceLe(signe, Date.now()), vuLe: l.vu_le, veilleLe: l.veille_le };
+    // Le titulaire revient entre la lecture de la porte et la demande à l'instance.
+    expect((await appel("/moi", { jeton: t.jeton })).statut).toBe(200);
+    const moi = await instanceDe(env, t.titulaire, "europe");
+    expect(await moi.avisEffacement(demande)).toEqual({ issue: "refuse" });
     expect(await avisEnvoyes()).toHaveLength(0);
     expect(await annonceGardee(t.titulaire)).toEqual([]);
+    // Le témoin : un autre compte, la même demande faite sur sa ligne telle qu'elle est, part.
+    const autre = await enVeille(345);
+    const la = await ligne(autre.t.titulaire);
+    const sa = { sans_le: la.sans_le, vu_le: la.vu_le };
+    const rendu = await (await instanceDe(env, autre.t.titulaire, "europe")).avisEffacement({
+      sansLe: la.sans_le,
+      effacementLe: effacementLe(sa),
+      annonce: annonceLe(sa, Date.now()),
+      vuLe: la.vu_le,
+      veilleLe: la.veille_le,
+    });
+    expect(rendu.issue).toBe("envoye");
+    expect(await avisEnvoyes()).toHaveLength(1);
+  });
+
+  it("le fuseau du titulaire sert à la date de l'e-mail, et il est gardé avec elle", async () => {
+    const { t } = await enVeille(345);
+    await runInDurableObject(await instanceDe(env, t.titulaire, "europe"), async (o) => {
+      const m = (o as unknown as { m: Magasin }).m;
+      m.poserConfig(lireConfig({ ...m.config(), fuseau: "Pacific/Kiritimati" }));
+    });
+    const maintenant = Date.now();
+    const [a] = (await passage(env, maintenant, "ouverte")).avis;
+    expect(a.id).toBe(t.titulaire);
+    expect(await gardee(t.titulaire)).toMatchObject({ annonce: a.effacementLe, fuseau: "Pacific/Kiritimati", etat: "envoye" });
+    const [envoye] = await avisEnvoyes();
+    expect(envoye.sujet).toBe(francais(`Votre compte sera effacé le ${dateFr(new Date(a.effacementLe), "Pacific/Kiritimati")}`));
   });
 
   it("trop tôt, ou jamais mis en veille : rien", async () => {

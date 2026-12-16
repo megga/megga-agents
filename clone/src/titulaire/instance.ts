@@ -383,10 +383,11 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * L'avis des onze mois (conditions, section 11 ; src/porte/effacement.ts) : « Votre compte sera effacé le … ». La porte l'a
-   * marqué dans l'annuaire (`avis_effacement_le` = `marque`), après avoir relu chez Stripe tous les abonnements du client.
-   * L'instance écrit seulement si elle aussi le voit sans abonnement, si l'avis de la veille est parti pour cette même
-   * résiliation, et si la marque est toujours là juste avant l'envoi (une visite l'a peut-être levée entre-temps). RIEN N'EST
-   * EFFACÉ ICI.
+   * demandé après avoir relu chez Stripe tous les abonnements du client, et ne marque l'annuaire qu'après. L'instance écrit
+   * seulement si elle aussi le voit sans abonnement, si l'avis de la veille a été demandé pour cette même résiliation, et si
+   * l'annuaire, relu juste avant l'envoi, montre le compte tel que la porte l'a lu (même fin d'abonnement, même dernière
+   * visite, même veille, toujours actif, non coupé, sans abonnement) : une visite ou une coupure entre-temps, et rien ne
+   * part. RIEN N'EST EFFACÉ ICI.
    *
    * `effacementLe` est la date que les conditions donnent (douze mois sans retour, recalculée par la porte depuis la dernière
    * visite), `annonce` celle que l'e-mail dira, jamais plus tôt. L'instance garde, dans `effacement_avis` :
@@ -399,25 +400,32 @@ export class Titulaire extends DurableObject<Env> {
     sansLe: number;
     effacementLe: number;
     annonce: number;
-    marque: number;
+    vuLe: number | null;
+    veilleLe: number;
   }): Promise<{ issue: "envoye" | "deja" | "refuse" | "echec"; annonce?: number }> {
     return this.enSerie(async () => {
       const m = this.m;
       const id = m.titulaire;
-      if (![p.sansLe, p.effacementLe, p.annonce, p.marque].every(Number.isInteger) || p.effacementLe <= p.sansLe || p.annonce < p.effacementLe) {
+      if (![p.sansLe, p.effacementLe, p.annonce, p.veilleLe].every(Number.isInteger) || !(p.vuLe === null || Number.isInteger(p.vuLe)) || p.effacementLe <= p.sansLe || p.annonce < p.effacementLe) {
         throw new Error("effacement : dates invalides");
       }
       if (abonnement.etat(m) !== "sans") return { issue: "refuse" };
-      // L'avis de la veille pour cette résiliation est parti (src/porte/veille.ts) : sans lui, pas d'avis d'effacement.
+      // L'avis de la veille pour cette résiliation a été demandé (src/porte/veille.ts, posé avant son envoi) : sans lui, pas
+      // d'avis d'effacement.
       if (!(m.reglage("veille_avis") ?? "").startsWith(`${p.sansLe}:`)) return { issue: "refuse" };
       const avant = m.reglage("effacement_avis") ?? "";
-      const [sans, , annonce, , etat] = avant.split(":");
-      // Déjà dit, et une date au moins aussi tardive : une visite depuis aurait reculé `effacementLe` au-delà.
-      if (etat === "envoye" && Number(sans) === p.sansLe && Number(annonce) >= p.effacementLe) return { issue: "deja", annonce: Number(annonce) };
+      const [sans, du, annonce, , etat] = avant.split(":");
+      // Déjà dit pour la même résiliation et la même absence : une visite depuis aurait changé `effacementLe`.
+      if (etat === "envoye" && Number(sans) === p.sansLe && Number(du) === p.effacementLe && Number(annonce) >= p.effacementLe) return { issue: "deja", annonce: Number(annonce) };
       if (!m.env.COURRIEL || !m.env.COURRIEL_COMPTE_DE || !(await m.courriel())) return { issue: "refuse" };
-      // La marque relue dans l'annuaire juste avant d'écrire : une visite la lève, et le titulaire revenu ne reçoit rien.
-      const l = await m.env.ANNUAIRE.prepare("SELECT avis_effacement_le FROM titulaires WHERE id = ?").bind(id).first<{ avis_effacement_le: number | null }>();
-      if (l?.avis_effacement_le !== p.marque) return { issue: "refuse" };
+      // Le compte relu dans l'annuaire juste avant d'écrire : une visite (qui change `vu_le` et lève la veille), un
+      // abonnement ou une coupure depuis la lecture de la porte, et le titulaire ne reçoit rien.
+      const l = await m.env.ANNUAIRE.prepare("SELECT etat, coupe, statut, sans_le, vu_le, veille_le FROM titulaires WHERE id = ?")
+        .bind(id)
+        .first<{ etat: string; coupe: number; statut: string | null; sans_le: number | null; vu_le: number | null; veille_le: number | null }>();
+      if (!l || l.etat !== "actif" || l.coupe !== 0 || l.statut !== "sans" || l.sans_le !== p.sansLe || l.vu_le !== p.vuLe || l.veille_le !== p.veilleLe) {
+        return { issue: "refuse" };
+      }
       const fuseau = m.config().fuseau;
       const garde = `${p.sansLe}:${p.effacementLe}:${p.annonce}:${fuseau}`;
       m.poser("effacement_avis", `${garde}:en-cours`);

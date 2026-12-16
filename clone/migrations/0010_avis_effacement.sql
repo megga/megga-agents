@@ -1,6 +1,6 @@
 -- L'avis des onze mois (E9, première pièce). Les conditions, section 11 : « au bout de 11 mois, nous vous écrivons ; au bout
--- de 12 mois sans retour, tout est effacé. » `avis_effacement_le` porte l'instant où la porte a demandé l'avis à l'instance,
--- et l'instance l'a envoyé ou l'avait déjà envoyé (src/porte/effacement.ts) ; NULL sinon.
+-- de 12 mois sans retour, tout est effacé. » `avis_effacement_le` porte l'instant du passage où l'instance a envoyé l'avis,
+-- ou répondu qu'il l'était déjà ; il n'est écrit qu'après (src/porte/effacement.ts). NULL sinon.
 --
 -- Il ne sert qu'à ne pas redemander l'avis chaque jour. La date annoncée au titulaire, elle, est gardée par l'instance
 -- (réglage `effacement_avis`, « <sans_le>:<effacement dû>:<instant annoncé>:<fuseau>:<en-cours|envoye> ») : c'est elle que

@@ -14,10 +14,16 @@
 // la dernière visite si elle est plus récente). La date annoncée est `effacementLe`, mais jamais moins d'un mois après
 // l'avis : un passage resté fermé longtemps n'annonce pas une date passée, ni trop proche (« dans un mois », dit l'e-mail).
 //
-// Ce que l'effacement, quand il viendra, devra exiger : `avis_effacement_le >= sans_le` dans l'annuaire (aucune visite depuis
-// l'avis), et dans l'instance un `effacement_avis` à l'état « envoye », de la même `sans_le` et du même `effacementLe` que
-// ceux qu'il recalcule, la fin du jour annoncé passée dans le fuseau gardé (Titulaire.avisEffacement). Une marque de
-// l'annuaire sans avis « envoye » dans l'instance (le passage arrêté entre les deux) se lève, pour que l'avis reparte.
+// Ce que l'effacement, quand il viendra, devra exiger, relu à l'instant d'effacer (aucune marque ne suffit seule) :
+// - dans l'annuaire : `etat = 'actif'`, `coupe = 0`, `statut = 'sans'`, `stripe_mode = 'reel'`, `sans_le` NON NULL, et
+//   `avis_effacement_le >= sans_le` (aucune visite depuis l'avis : elle lève la marque) ;
+// - chez Stripe : tous les abonnements du client relus, aucun dans `BLOQUANTS` ;
+// - dans l'instance : `abonnement.etat(m) === 'sans'` (un accès offert ne déplace pas `sans_le`), et `effacement_avis` à
+//   l'état « envoye », de la même `sans_le` et du même `effacementLe` que ceux qu'il recalcule depuis l'annuaire, la fin du
+//   jour annoncé passée dans le fuseau gardé (Titulaire.avisEffacement) ;
+// - une preuve d'absence qui ne dépende pas de la seule écriture de `vu_le` (src/index.ts l'écrit sans relever ses pannes),
+//   et une décision sur ce qui compte comme retour : aujourd'hui, seules les requêtes du clone avec session avancent `vu_le`,
+//   pas une connexion à la console seule (/interne/session).
 
 import type { Env } from "../env";
 import { instanceDe } from "./instances";
@@ -158,31 +164,33 @@ export async function passage(env: Env, maintenant = Date.now(), mode: ModeAvis 
   return r;
 }
 
-/** Marquer l'avis, relu au moment d'écrire, puis le demander à l'instance ; un refus ou un échec retire la marque. */
-async function avertir(env: Env, l: LigneAvis, maintenant: number, r: Rapport): Promise<"envoye" | "deja" | "refuse" | "echec" | "bouge"> {
-  const pris = await env.ANNUAIRE.prepare(
-    `UPDATE titulaires SET avis_effacement_le = ? WHERE id = ? AND sans_le = ? AND vu_le IS ? AND veille_le = ? AND ${CANDIDAT}`,
-  )
-    .bind(maintenant, l.id, l.sans_le, l.vu_le, l.veille_le)
-    .run();
-  // Le compte a bougé depuis la lecture (une visite, un abonnement, une coupure) : rien.
-  if (!pris.meta.changes) return "bouge";
+/**
+ * Demander l'avis à l'instance, qui relit elle-même le compte dans l'annuaire juste avant d'écrire, puis marquer l'annuaire
+ * SEULEMENT si l'avis est parti (ou l'était déjà), et seulement si le compte n'a pas bougé entre-temps : la marque ne dit
+ * jamais « averti » sans e-mail, et un passage arrêté au milieu ne laisse rien qui bloque le suivant.
+ */
+async function avertir(env: Env, l: LigneAvis, maintenant: number, r: Rapport): Promise<"envoye" | "deja" | "refuse" | "echec"> {
   let issue: "envoye" | "deja" | "refuse" | "echec";
   let annonce = annonceLe(l, maintenant);
   try {
     const moi = await instanceDe(env, l.id, l.zone);
-    const rendu = await moi.avisEffacement({ sansLe: l.sans_le!, effacementLe: effacementLe(l), annonce, marque: maintenant });
+    const rendu = await moi.avisEffacement({ sansLe: l.sans_le!, effacementLe: effacementLe(l), annonce, vuLe: l.vu_le, veilleLe: l.veille_le! });
     issue = rendu.issue;
     annonce = rendu.annonce ?? annonce;
   } catch {
     issue = "echec";
   }
-  if (issue === "envoye" || issue === "deja") {
-    r.avis.push({ id: l.id, effacementLe: annonce });
+  if (issue === "refuse" || issue === "echec") {
+    (issue === "refuse" ? r.refuses : r.echecs).push(l.id);
     return issue;
   }
-  await env.ANNUAIRE.prepare("UPDATE titulaires SET avis_effacement_le = NULL WHERE id = ? AND avis_effacement_le = ?").bind(l.id, maintenant).run();
-  (issue === "refuse" ? r.refuses : r.echecs).push(l.id);
+  // Une visite entre l'envoi et la marque : la marque ne se pose pas, l'avis suivant dira la nouvelle date.
+  await env.ANNUAIRE.prepare(
+    `UPDATE titulaires SET avis_effacement_le = ? WHERE id = ? AND sans_le = ? AND vu_le IS ? AND veille_le = ? AND ${CANDIDAT}`,
+  )
+    .bind(maintenant, l.id, l.sans_le, l.vu_le, l.veille_le)
+    .run();
+  r.avis.push({ id: l.id, effacementLe: annonce });
   return issue;
 }
 
