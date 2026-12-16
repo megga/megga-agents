@@ -109,6 +109,9 @@ const PASSE_LIGNEES_MS = 3_600_000;
 // Le temps laissé au conteneur pour démarrer à froid : il en met une à deux minutes (alertes du 17.11.2026). La
 // porte abandonnait après une vingtaine de secondes, et le message attendait une minute de plus pour être rejoué.
 const DEMARRAGE_MS = 180 * 1000;
+// Au-delà, une requête notée en vol (Conteneur.fetch) est tenue pour perdue : son retrait n'est jamais passé. Large devant
+// le pire cas légitime, un démarrage à froid suivi d'une fiche PDF (DEMARRAGE_MS + FICHE_PDF_MS, 6 minutes en tout).
+const EN_VOL_MAX_MS = 10 * 60 * 1000;
 // Un conteneur vu arrêté pendant cette attente est relancé, au plus autant de fois, après une pause : la requête n'attend
 // plus 180 s un conteneur parti (étude coupure-remplacer.md, 5.1, PR 343). Hors option B seulement : sous l'option B, un
 // bail neuf tiré trop tôt peut couper la dernière recopie de l'instance qui s'arrête (étude perte-acquittee.md, R-i) ; la
@@ -545,11 +548,18 @@ export class Conteneur extends DurableObject {
   async fetch(requete) {
     const url = new URL(requete.url);
     if (await this.gel()) return new Response("cellule gelée", { status: 503, headers: { "retry-after": String(GEL_REESSAI_S) } });
-    // Une requête en vol : la passe du sommeil ne doit pas arrêter le conteneur sous elle (endormir). Un compteur, et non
-    // une heure, parce qu'une requête peut durer plus longtemps que l'intervalle de la veille : une fiche PDF a 180 s
-    // (index.js, FICHE_PDF_MS) contre 4 minutes de veille. L'heure, elle, n'est notée qu'à la réponse (AgentClient.fetch),
-    // donc une requête qui arrive sur un conteneur déjà allumé ne pose rien avant de finir : ni veille, ni réveil.
-    this.enVol = (this.enVol ?? 0) + 1;
+    // Une requête en vol : la passe du sommeil ne doit pas arrêter le conteneur sous elle (endormir). Il faut la noter
+    // parce que son heure n'est notée qu'à la réponse (AgentClient.fetch) et qu'une requête arrivée sur un conteneur déjà
+    // allumé ne pose ni veille ni réveil : rien ne la protège tant qu'elle n'a pas fini. Il suffit donc qu'elle enjambe
+    // une passe de veille, qui vient toutes les 4 minutes ; une fiche PDF a 180 s de composition (index.js, FICHE_PDF_MS),
+    // et un tour de conversation par /api/messages n'a aucune borne du côté de la porte.
+    // L'instant du départ, et non un simple compteur, parce que le retrait de la fin peut ne jamais passer : la
+    // plateforme emporte les continuations d'une requête entrante annulée (seul /whatsapp est tenu par ctx.waitUntil,
+    // index.js), et lireFichePdf abandonne sa course au bout de FICHE_PDF_MS en laissant cet appel en vol. Un compteur
+    // fuirait alors pour toute la vie de l'instance, et le conteneur de ce client ne se rendormirait plus jamais, sans
+    // trace : justement le coût que le sommeil vient supprimer (enVolVivantes).
+    const enVol = (this.enVolSuivant = (this.enVolSuivant ?? 0) + 1);
+    (this.enVol ??= new Map()).set(enVol, Date.now());
     try {
       await this.pret();
       url.protocol = "http:";
@@ -563,8 +573,25 @@ export class Conteneur extends DurableObject {
       await this.noterAlerte("transmission", e);
       throw e;
     } finally {
-      this.enVol -= 1;
+      this.enVol.delete(enVol);
     }
+  }
+
+  /**
+   * Les requêtes parties depuis moins de EN_VOL_MAX_MS. Les plus vieilles sont tenues pour perdues, retirées, et dites
+   * dans le journal : sans cela une seule entrée restée en place bloquerait le sommeil de ce client pour toujours.
+   */
+  enVolVivantes(maintenant = Date.now()) {
+    if (!this.enVol?.size) return 0;
+    let perdues = 0;
+    for (const [k, t] of this.enVol) {
+      if (maintenant - t >= EN_VOL_MAX_MS) {
+        this.enVol.delete(k);
+        perdues += 1;
+      }
+    }
+    if (perdues) console.log(JSON.stringify({ evt: "en_vol_perdues", objet: this.ctx.id.toString(), perdues }));
+    return this.enVol.size;
   }
 
   async apres() {}
@@ -1742,7 +1769,7 @@ class AgentClient extends Conteneur {
     // réponse) : il n'est pas arrêté sous elle. La veille suit, et le rendort plus tard s'il n'y a pas eu de conversation.
     // Et de même pour une requête en vol sur un conteneur déjà allumé (Conteneur.fetch, enVol), qui elle non plus n'a
     // rien noté : sans cela une lecture longue, lancée après un quart d'heure de calme, est coupée sous elle.
-    if (this.reveilEnCours || this.enVol) return false;
+    if (this.reveilEnCours || this.enVolVivantes(maintenant)) return false;
     const c = this.ctx.container;
     let arret = null;
     if (c?.running) {
@@ -1751,7 +1778,7 @@ class AgentClient extends Conteneur {
       await releverSiDu(this, c.getTcpPort(this.constructor.port), await this.jeton(), maintenant);
       // Relu après les attentes du relevé : une conversation arrivée entre-temps, un réveil ou une requête en vol, et le
       // conteneur reste.
-      if (this.reveilEnCours || this.enVol || maintenant - ((await stock.get("activite_le")) ?? 0) < SOMMEIL_MS) return false;
+      if (this.reveilEnCours || this.enVolVivantes() || maintenant - ((await stock.get("activite_le")) ?? 0) < SOMMEIL_MS) return false;
       arret = await this.arreterEnDouceur("sommeil");
       console.log(JSON.stringify({ evt: "sommeil", objet: this.ctx.id.toString(), doux: arret?.doux ?? null }));
       // L'arrêt est rangé tout de suite, sans attendre le quart d'heure : la ligne ne dit plus « démarré », et un arrêt de

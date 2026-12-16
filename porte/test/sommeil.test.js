@@ -252,6 +252,27 @@ test("une requête en cours sur un conteneur déjà éveillé n'est pas coupée 
   assert.equal(conteneur.running, false);
 });
 
+test("une requête en vol dont le retrait n'est jamais passé ne retient pas le conteneur pour toujours", async () => {
+  const { a, stock, conteneur } = objet();
+  stock.set("activite_le", Date.now() - 16 * MINUTE);
+  // Le retrait de la fin peut ne jamais passer : la plateforme emporte les continuations d'une requête entrante annulée,
+  // et lireFichePdf abandonne sa course au bout de 180 s en laissant l'appel en vol. L'entrée reste alors en place, et un
+  // simple compteur bloquerait le sommeil de ce client pour toute la vie de l'instance, sans trace.
+  a.enVol = new Map([[1, Date.now() - 11 * MINUTE]]);
+  await a.alarm();
+  assert.equal(conteneur.running, false, "une requête perdue depuis plus de 10 minutes retient encore le conteneur");
+  assert.equal(a.enVol.size, 0);
+});
+
+test("une requête en vol depuis peu retient le conteneur, elle, même sans aucune autre activité", async () => {
+  const { a, stock, conteneur } = objet();
+  stock.set("activite_le", Date.now() - 16 * MINUTE);
+  a.enVol = new Map([[1, Date.now() - 2 * MINUTE]]);
+  await a.alarm();
+  assert.equal(conteneur.running, true);
+  assert.equal(a.enVol.size, 1);
+});
+
 test("une clé que le conteneur refuse n'est pas une conversation : le sommeil n'est pas repoussé", async () => {
   const { a, stock, conteneur } = objet();
   const vrai = conteneur.getTcpPort;
