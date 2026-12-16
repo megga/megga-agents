@@ -458,7 +458,8 @@ describe("la couture des écritures contrôlées", () => {
         DYNAMICS365_CREATE_ANNOTATION: { subject: "ligne", note_text: "texte" }, DYNAMICS365_DYNAMICSCRM_CREATE_OPPORTUNITY: { name: "ligne" },
       },
       // Le lot A3 : la réponse à un ticket Freshservice (test/workflows-a3.test.ts).
-      freshservice: { ai_reply_to_ticket: { body: "texte" } },
+      // W18 : la note privée d'un ticket Freshservice (test/workflows-w18-support.test.ts).
+      freshservice: { ai_reply_to_ticket: { body: "texte" }, ai_add_ticket_note: { body: "texte" } },
       // Le lot A7 : l'article en brouillon de Ghost (test/workflows-a7.test.ts).
       ghost: { ghost_create_post: { title: "ligne", html: "article" } },
     });

@@ -229,8 +229,8 @@ Points ouverts :
 
 | Application | Voie, lot | Lit | Écrit | Workflows |
 |---|---|---|---|---|
-| Freshservice (`freshservice`) | clé, Worker « b », A3 | `lire_ticket` (`ai_get_ticket`, coupe `freshservice_ticket`) ; `demandes_semaine` (`ai_search_tickets`, coupe `freshservice_tickets`) | `repondre` (`ai_reply_to_ticket`) | `repondre-ticket`, `synthese-demandes`, `relancer-ticket`, `retours-vers-backlog` |
-| Zendesk (`zendesk`) | bouton, avant le plan | `lire_ticket` (`ZENDESK_GET_TICKET_COMMENTS`, sans coupe) ; `demandes_semaine` (`ZENDESK_SEARCH_ZENDESK`, sans coupe) | `repondre` (`ZENDESK_REPLY_ZENDESK_TICKET`) | `repondre-ticket`, `synthese-demandes`, `relancer-ticket`, `retours-vers-backlog` |
+| Freshservice (`freshservice`) | clé, Worker « b », A3 | `lire_ticket` (`ai_get_ticket`, coupe `freshservice_ticket`) ; `demandes_semaine` (`ai_search_tickets`, coupe `freshservice_tickets`) ; `tickets_en_attente` (`ai_search_tickets`, `status:2`, coupe `freshservice_en_attente`, W18) | `repondre` (`ai_reply_to_ticket`) ; `noter_ticket` (`ai_add_ticket_note`, écriture contrôlée, W18) | `repondre-ticket`, `synthese-demandes`, `relancer-ticket`, `retours-vers-backlog`, `tickets-en-attente`, `noter-ticket` |
+| Zendesk (`zendesk`) | bouton, avant le plan | `lire_ticket` (`ZENDESK_GET_TICKET_COMMENTS`, coupe `zendesk_commentaires` depuis W18) ; `demandes_semaine` (`ZENDESK_SEARCH_ZENDESK`, sans coupe) ; `tickets_en_attente` (`ZENDESK_SEARCH_ZENDESK`, `status<pending`, coupe `zendesk_en_attente`, W18) | `repondre` (`ZENDESK_REPLY_ZENDESK_TICKET`) ; `noter_ticket` (la même action, `public: false`, W18) ; `creer_ticket` (`ZENDESK_CREATE_ZENDESK_TICKET`, W18) | `repondre-ticket`, `synthese-demandes`, `relancer-ticket`, `retours-vers-backlog`, `tickets-en-attente`, `noter-ticket`, `ticket-depuis-mail` |
 
 Points ouverts :
 
@@ -239,6 +239,11 @@ Points ouverts :
 - Freshservice (A3) : `ai_get_ticket` ne rend que les dix premières conversations, les plus anciennes, et sur un long ticket la rédaction ne voit pas la dernière question, sans que rien le signale. La coupe ne garde que les conversations publiques (`conversations[private=false].body_text`, relecture du déploiement du 15.12.2026).
 - Freshservice (A3) : un numéro tapé « INC-4521 » ou « #4521 » est refusé au lancement ; une adresse de portail personnalisée est refusée par la sonde avec le message d'une clé refusée ; l'hôte n'est borné à `freshservice.com` que par la sonde et le paquet.
 - Freshservice (A3) : dans `retours-vers-backlog`, des numéros de 1 à 4 chiffres séparés d'une simple espace peuvent passer pour une carte ; des virgules l'évitent.
+- Zendesk (W18), point bloquant avant le déploiement de W18 : l'essai de connexion, qui exige le sous-domaine du compte ; le relais n'a pas changé pour Zendesk, et une connexion qui échoue rend inutiles les sept workflows Zendesk.
+- Zendesk (W18) : les formes `result_type` des résultats de recherche, `plain_body` et `public` des commentaires, et la réponse de `ZENDESK_CREATE_ZENDESK_TICKET` sont supposées ; à confirmer sur un compte, avec une note interne sur le ticket lu (elle ne doit jamais atteindre la rédaction).
+- Zendesk (W18) : l'en-tête des gestes existants ne change pas, mais les fichiers de Zendesk, Freshservice, Greenhouse et Workable changent, ainsi que la correspondance de Zendesk pour `lire_ticket` (sa coupe) ; une pause ouverte avant le déploiement de `repondre-ticket`, `relancer-ticket`, `synthese-demandes` ou `retours-vers-backlog` sur Zendesk ou Freshservice, de `candidatures-poste` sur Greenhouse ou Workable, de `relancer-candidat` sur Greenhouse, ou de l'un de ces six workflows lancé sans application connue, échoue en `gestes_changes`. Les lectures de personnes offertes en conversation restent sans coupe (choix de Julien du 16.12.2026, lot « coupe en conversation » à venir).
+- Freshservice (W18) : `status:2` (« Open ») vaut pour « en attente » ; vérifier le filtre, le nombre de tickets par page (la coupe en refuse plus de 30) et que `ai_add_ticket_note` sans `private` pose bien une note privée.
+- Freshservice (W18) : le sens du champ `body` dit désormais la réponse au demandeur et la note privée, et vaut pour les deux outils ; `ai_add_ticket_note` est offerte aussi aux agents en conversation, chaque note proposée.
 - Freshservice (A3) : le Worker « b » offre aussi aux agents six lectures (agents, demandeurs, groupes, départements, changements) ; son démarrage avec un paquet de plus n'est pas mesuré ; Freshservice est un centre de services informatiques interne plus qu'un support client.
 
 ### 2.9 La messagerie d'équipe
@@ -304,7 +309,7 @@ Points ouverts :
 | Typeform (`typeform`) | formulaires | bouton, avant le plan | `reponses` (`TYPEFORM_GET_FORM_RESPONSES`, coupe `typeform_reponses` depuis A7) | rien | `synthese-enquete` |
 | Formbricks (`formbricks`) | formulaires | clé, Worker « b », A7, lecture seule | `reponses` (`list_responses_ai`, coupe `formbricks_reponses`) | rien | `synthese-enquete` |
 | Ghost (`ghost`) | site web | clé, Worker « b », A7 | rien | `creer_article` (`ghost_create_post`, brouillon) | `rediger-article` |
-| Greenhouse (`greenhouse`) | recrutement | bouton, avant le plan | `candidatures` (`GREENHOUSE_LIST_APPLICATIONS`, sans coupe) | `noter_candidat` (`GREENHOUSE_CREATE_NOTE`) | `candidatures-poste`, `relancer-candidat` |
+| Greenhouse (`greenhouse`) | recrutement | bouton, avant le plan | `candidatures` (`GREENHOUSE_LIST_APPLICATIONS`, coupe `greenhouse_candidatures` depuis A6) ; `postes_ouverts` (`GREENHOUSE_LIST_JOBS`, coupe `greenhouse_postes`, W18) ; `lire_candidat` (`GREENHOUSE_LIST_CANDIDATES`, coupe `greenhouse_candidat`, W18) | `noter_candidat` (`GREENHOUSE_CREATE_NOTE`) ; `creer_candidat` (`GREENHOUSE_CREATE_CANDIDATE`, W18) | `candidatures-poste`, `relancer-candidat`, `postes-ouverts`, `fiche-avant-entretien`, `candidat-depuis-mail` |
 | PandaDoc (`pandadoc`) | signature | clé, Worker « a », avant le plan | rien | `preparer` (`create_document_from_template`) ; `envoyer` (`send_document`) ; `relancer` (`send_document_reminder`) | `preparer-signature`, `envoyer-a-signer`, `relancer-signature` |
 | WooCommerce (`woocommerce`) | e-commerce | clé, Worker « b », avant le plan | `commandes_client` (`list_orders`), `ventes_semaine` (`get_sales_report`), `ruptures` (`list_products`), sans coupe | `noter_commande` (`add_order_note`) | `retour-commande`, `point-ventes`, `ruptures-stock` |
 | WordPress (`wordpress`) | site web | clé, Worker « b », avant le plan | rien | `creer_article` (`create_blog_post`) | `rediger-article` |
@@ -317,7 +322,9 @@ Points ouverts :
 - Formbricks (A7) : la sonde lit `/api/v1/management/me`, à confirmer avec une vraie clé, une clé révoquée et une instance auto-hébergée ; la coupe ne garde que les valeurs simples de `data` (un choix multiple, des coordonnées ou une adresse partent sans valeur) ; vérifier qu'une réponse inachevée a bien `finished` à faux ; vérifier que les champs cachés et `verifiedEmail` sont bien dans `data`, où la règle « coordonnees » les écarte ; vérifier qu'un champ caché qui ne ressemble pas à une coordonnée (un nom, un numéro client court) n'est pas dans `data`, ou trancher la lecture de la définition de l'enquête (choix de Julien du 16.12.2026) ; `list_responses_ai` est réservée aux workflows.
 - Ghost (A7) : la signature HS256 n'a été acceptée que par le faux Ghost ; vérifier sur un vrai site que le brouillon est créé, jamais publié ni envoyé, et que le HTML est converti (`source=html`) ; la sonde avec une clé révoquée ; le titulaire voit une clé « id:secret » et doit la couper en deux ; un site Ghost(Pro) à domaine personnel peut rediriger l'API vers `*.ghost.io`, et le fetch filtré ne suit pas la redirection.
 - Typeform (A7) : la coupe exige `items` à la racine ; une réponse enveloppée chez le fournisseur ferait échouer `synthese-enquete` ; les sous-champs du bloc de coordonnées (prénom, nom, société) passent comme réponses `text`.
-- GitHub, Google Analytics, Search Console, Greenhouse, WooCommerce : le plan 29 ne leur relève aucun point propre ; le relevé et le rejeu restent à faire.
+- Greenhouse (W18) : les formes des réponses des postes (`confidential`), des candidats et du candidat créé sont supposées, comme `application.job_id` à la création ; un poste confidentiel doit arriver vide à la rédaction, et une recherche par adresse qui rend plus de cinq candidats est refusée. Les lectures de personnes offertes en conversation restent sans coupe (lot « coupe en conversation » à venir).
+- Workable (W18) : `list_jobs` (publiés, 50 au plus) est réservée aux workflows ; vérifier le filtre `email` de `list_candidates` et la création au vivier sans poste.
+- GitHub, Google Analytics, Search Console, WooCommerce : le plan 29 ne leur relève aucun point propre ; le relevé et le rejeu restent à faire.
 
 ### 2.14 Le suivi des applications
 
@@ -382,7 +389,7 @@ Le relevé d'une application à clé n'a pas d'outil : `releve-structures.mjs` n
 
 ## 3. Les workflows
 
-71 workflows partagés (`_workflows/_partages/`) et un propre au comptable. « T » : lancé par le titulaire seul (`parLeTitulaire`) ; « A » : offert aussi aux agents. « Boîte » et « agenda » : le workflow lit la boîte ou l'agenda du titulaire d'essai, à brancher en vrai (Gmail ou Outlook) pour le rejeu. Toutes les applications d'un workflow sont à rejouer, une par une, puis deux d'une même famille ensemble (1.5).
+77 workflows partagés (`_workflows/_partages/`) et un propre au comptable. « T » : lancé par le titulaire seul (`parLeTitulaire`) ; « A » : offert aussi aux agents. « Boîte » et « agenda » : le workflow lit la boîte ou l'agenda du titulaire d'essai, à brancher en vrai (Gmail ou Outlook) pour le rejeu. Toutes les applications d'un workflow sont à rejouer, une par une, puis deux d'une même famille ensemble (1.5).
 
 | Workflow | Famille | Qui | Applications à rejouer | Boîte, agenda | Rejoué en essai | Relancé en ligne |
 |---|---|---|---|---|---|---|
@@ -442,6 +449,9 @@ Le relevé d'une application à clé n'a pas d'outil : `releve-structures.mjs` n
 | `rediger-post` | reseaux_sociaux | A | LinkedIn, Pinterest, Reddit | non | [ ] | [ ] |
 | `candidatures-poste` | rh_recrutement | T | Greenhouse | non | [ ] | [ ] |
 | `relancer-candidat` | rh_recrutement | A | Greenhouse | non | [ ] | [ ] |
+| `postes-ouverts` | rh_recrutement | T | Greenhouse, Workable | non | [ ] | [ ] |
+| `fiche-avant-entretien` | rh_recrutement | T | Greenhouse, Workable | boîte, agenda | [ ] | [ ] |
+| `candidat-depuis-mail` | rh_recrutement | T (par son graphe) | Greenhouse, Workable | boîte | [ ] | [ ] |
 | `preparer-signature` | signature_contrats | A | PandaDoc | non | [ ] | [ ] |
 | `envoyer-a-signer` | signature_contrats | A | PandaDoc | non | [ ] | [ ] |
 | `relancer-signature` | signature_contrats | A | PandaDoc | non | [ ] | [ ] |
@@ -451,6 +461,9 @@ Le relevé d'une application à clé n'a pas d'outil : `releve-structures.mjs` n
 | `synthese-demandes` | support_client | T | Freshservice, Zendesk | non | [ ] | [ ] |
 | `relancer-ticket` | support_client | T | Freshservice, Zendesk | non | [ ] | [ ] |
 | `retours-vers-backlog` | support_client | T | Freshservice, Zendesk, puis Asana, ClickUp, Jira, Linear, monday, Planner, Trello | non | [ ] | [ ] |
+| `tickets-en-attente` | support_client | T | Freshservice, Zendesk | non | [ ] | [ ] |
+| `noter-ticket` | support_client | T | Freshservice, Zendesk | non | [ ] | [ ] |
+| `ticket-depuis-mail` | support_client | T (par son graphe) | Zendesk | boîte | [ ] | [ ] |
 | `ajouter-ligne` | tableurs_bases | A | Airtable | non | [ ] | [ ] |
 | `rapport-table` | tableurs_bases | T | Airtable | non | [ ] | [ ] |
 | `echeances-table` | tableurs_bases | T | Airtable | non | [ ] | [ ] |
@@ -461,7 +474,7 @@ Le relevé d'une application à clé n'a pas d'outil : `releve-structures.mjs` n
 
 Sur une vraie boîte, à regarder pour les six workflows qui déclarent le corps du premier mail (`tache-depuis-mail`, `repondre-prospect`, `relancer-prospect`, `fixer-rendez-vous`, `preparer-rendez-vous`, `fiche-avant-rendez-vous`, lot du corps) : le corps coupé à 4 000 signes chez Gmail et chez Outlook, et l'échec `corps_absent` quand le mail a disparu entre la recherche et sa relecture. Reste ouvert d'avant ce lot : une boîte débranchée pendant la lecture laisse `boite` absent, et le contenu lu est alors écrit dans l'état.
 
-Pas encore livrés, donc absents du tableau : `avancer-affaire` (sorti de W16, attend Julien), les sept de W18, les sept de W19 et les seize de la réserve. Chaque session qui en livre un l'ajoute ici.
+Pas encore livrés, donc absents du tableau : `avancer-affaire` (sorti de W16, attend Julien), `historique-client` (sorti de W18), les sept de W19 et les seize de la réserve. Chaque session qui en livre un l'ajoute ici.
 
 ## 4. Les points transverses
 

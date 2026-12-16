@@ -583,11 +583,14 @@ describe("le Worker d'applications", () => {
       // A3 : la réponse à un ticket Freshservice ne part qu'au demandeur.
       "freshservice ai_reply_to_ticket cc_emails",
       "freshservice ai_reply_to_ticket bcc_emails",
+      // W18 : la note d'un ticket Freshservice reste privée (le paquet la met privée sans ce champ).
+      "freshservice ai_add_ticket_note private",
       // A6 : le compte Workable vient de l'adresse de la clé (applications/src/adaptateurs.ts).
       "workable create_candidate_ai account_subdomain",
       "workable create_candidate_ai resume_url",
       "workable create_candidate_ai sourced",
       "workable list_candidates account_subdomain",
+      "workable list_jobs account_subdomain",
       "workable move_candidate_ai account_subdomain",
       // A7 : l'article Ghost ne porte que son titre, son corps, son statut et son adresse (test/workflows-a7.test.ts).
       ...["published_at", "custom_excerpt", "feature_image", "featured", "visibility", "tags", "authors", "meta_title", "meta_description"].map((c) => `ghost ghost_create_post ${c}`),

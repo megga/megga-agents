@@ -388,7 +388,8 @@ describe("les trois workflows à une seule lecture : relus au chargement", () =>
       // W15 ajoute creer-tache et taches-en-retard après ordre-du-jour (test/workflows-w15-bureau.test.ts), puis le lot du corps
       // tache-depuis-mail (test/workflows-corps-mail.test.ts).
       // W17 ajoute echeancier-fournisseurs, point-creances et cloture-mois après budget-reel (test/workflows-w17-finance.test.ts).
-      const suivants = famille === "gestion_projet" ? 3 : famille === "comptabilite" ? 3 : 0;
+      // W18 ajoute tickets-en-attente, noter-ticket et ticket-depuis-mail après retours-vers-backlog (test/workflows-w18-support.test.ts).
+      const suivants = famille === "gestion_projet" ? 3 : famille === "comptabilite" ? 3 : famille === "support_client" ? 3 : 0;
       expect((PARTAGES_PAR_FAMILLE as Record<string, Json[]>)[famille].at(-1 - suivants)!.nom, nom).toBe(nom);
       const x = partage(nom);
       expect(x.specialistes, nom).toEqual(specialistes);
