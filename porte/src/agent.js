@@ -544,8 +544,12 @@ export class Conteneur extends DurableObject {
 
   async fetch(requete) {
     const url = new URL(requete.url);
-    this.activite = Date.now(); // une vraie requête (message, rappel) : le conteneur doit rester éveillé
     if (await this.gel()) return new Response("cellule gelée", { status: 503, headers: { "retry-after": String(GEL_REESSAI_S) } });
+    // Une requête en vol : la passe du sommeil ne doit pas arrêter le conteneur sous elle (endormir). Un compteur, et non
+    // une heure, parce qu'une requête peut durer plus longtemps que l'intervalle de la veille : une fiche PDF a 180 s
+    // (index.js, FICHE_PDF_MS) contre 4 minutes de veille. L'heure, elle, n'est notée qu'à la réponse (AgentClient.fetch),
+    // donc une requête qui arrive sur un conteneur déjà allumé ne pose rien avant de finir : ni veille, ni réveil.
+    this.enVol = (this.enVol ?? 0) + 1;
     try {
       await this.pret();
       url.protocol = "http:";
@@ -558,6 +562,8 @@ export class Conteneur extends DurableObject {
     } catch (e) {
       await this.noterAlerte("transmission", e);
       throw e;
+    } finally {
+      this.enVol -= 1;
     }
   }
 
@@ -722,7 +728,9 @@ export class Conteneur extends DurableObject {
    * défaut : l'activer l'ouvrirait sur une base vide, ses données restées chez Neon. Avec `base_vide: true`, une personne
    * confirme qu'elle part d'une base vide (l'export final de Neon se garde sous neon/ du seau des exports) : les adresses
    * sont retirées du stockage, et le journal le dit. Puis l'alarme, tout de suite : le service démarre et les webhooks
-   * gardés sont rejoués sans attendre le message suivant. Une cellule déjà active ne redémarre pas.
+   * gardés sont rejoués sans attendre le message suivant. Une cellule déjà active ne redémarre pas. Une cellule qui dormait
+   * (activite_le vieux, aucun webhook gardé) se rendort à cette alarme au lieu de démarrer : son conteneur est arrêté et
+   * n'a rien à faire ; le premier message le réveille (endormir, plus bas).
    */
   async activerOptionB(qui = null, { base_vide = false } = {}) {
     if (await this.gel()) throw new Error("cellule gelée : la dégeler d'abord");
@@ -873,8 +881,13 @@ class AgentClient extends Conteneur {
    * attendue : le réveil d'un client ne dépend jamais de l'annuaire. Perdue, ce premier relevé la reprend.
    */
   async leverSommeil() {
-    if (!(await super.leverSommeil())) return false;
+    const doux = await super.leverSommeil();
+    // Le relevé est forcé après tout sommeil, doux ou non : signalerSommeil pose releve_le et écrit « demarre: false » dans
+    // les deux cas, un arrêt de dernier recours compris, où il n'y a pas de témoin. Sans ce retrait, la ligne d'état dirait
+    // le client arrêté jusqu'à un quart d'heure après son réveil.
     await this.ctx.storage.delete("releve_le").catch(() => {});
+    // La ligne ne dit « endormi » qu'après un sommeil doux : il n'y a qu'alors quelque chose à lever.
+    if (!doux) return false;
     this.levee = leverEndormi(this);
     this.ctx.waitUntil?.(this.levee);
     return true;
@@ -1267,10 +1280,13 @@ class AgentClient extends Conteneur {
       return new Response("gardé", { status: 202 });
     }
     await this.veiller();
-    if (!this.ctx.container?.running) {
-      // Endormi ou arrêté : le réveil prend une à deux minutes, plus que ce que la porte peut attendre. Le message est
-      // gardé, et l'alarme, tout de suite, réveille le conteneur et le lui rejoue dès qu'il répond.
-      this.activite = Date.now();
+    if (!this.ctx.container?.running || this.arret) {
+      // Endormi, arrêté, ou en train de s'arrêter : le réveil prend une à deux minutes, plus que ce que la porte peut
+      // attendre. Le message est gardé, et l'alarme, tout de suite, réveille le conteneur et le lui rejoue dès qu'il
+      // répond. L'arrêt compte comme un conteneur éteint : il dure (vider, 120 s, puis SIGTERM et son attente) et
+      // running y reste vrai, mais tout ce qui part vers ce conteneur attend la fin de l'arrêt puis un démarrage entier
+      // (pret attend this.arret). Confier le message à un conteneur qui s'arrête, c'est le retarder de plusieurs minutes,
+      // et le perdre si le contexte de la requête s'achève avant (index.js, ctx.waitUntil : Meta a déjà eu son 200).
       await this.garderWebhook(corps, signature, Date.now());
       return new Response("gardé", { status: 202 });
     }
@@ -1657,7 +1673,6 @@ class AgentClient extends Conteneur {
    * plus), tant qu'il le faut : rien ne s'arrête après une panne de quelques minutes.
    */
   async alarm() {
-    this.activite = Date.now();
     // Une restauration en cours (5.11), gel ou pas (un objet évincé avant de le poser) : l'alarme la mène, et pose
     // elle-même l'alarme suivante. Sinon, pendant le gel, l'alarme se repose sans réveiller le conteneur (5.6).
     try {
@@ -1725,15 +1740,18 @@ class AgentClient extends Conteneur {
     }
     // Une requête est en train de réveiller le conteneur (une à deux minutes à froid, et son heure n'est notée qu'à la
     // réponse) : il n'est pas arrêté sous elle. La veille suit, et le rendort plus tard s'il n'y a pas eu de conversation.
-    if (this.reveilEnCours) return false;
+    // Et de même pour une requête en vol sur un conteneur déjà allumé (Conteneur.fetch, enVol), qui elle non plus n'a
+    // rien noté : sans cela une lecture longue, lancée après un quart d'heure de calme, est coupée sous elle.
+    if (this.reveilEnCours || this.enVol) return false;
     const c = this.ctx.container;
     let arret = null;
     if (c?.running) {
       // Le dernier relevé d'abord : les chiffres du jour sont complets dans l'annuaire pendant le sommeil.
       await stock.delete("releve_le");
       await releverSiDu(this, c.getTcpPort(this.constructor.port), await this.jeton(), maintenant);
-      // Relu après les attentes du relevé : une conversation arrivée entre-temps, ou un réveil, et le conteneur reste.
-      if (this.reveilEnCours || maintenant - ((await stock.get("activite_le")) ?? 0) < SOMMEIL_MS) return false;
+      // Relu après les attentes du relevé : une conversation arrivée entre-temps, un réveil ou une requête en vol, et le
+      // conteneur reste.
+      if (this.reveilEnCours || this.enVol || maintenant - ((await stock.get("activite_le")) ?? 0) < SOMMEIL_MS) return false;
       arret = await this.arreterEnDouceur("sommeil");
       console.log(JSON.stringify({ evt: "sommeil", objet: this.ctx.id.toString(), doux: arret?.doux ?? null }));
       // L'arrêt est rangé tout de suite, sans attendre le quart d'heure : la ligne ne dit plus « démarré », et un arrêt de

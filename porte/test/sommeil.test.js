@@ -186,6 +186,72 @@ test("un message reçu pendant l'arrêt doux garde son réveil tout de suite, pa
   assert.equal(conteneur.running, true);
 });
 
+test("un message reçu pendant /interne/vider, le conteneur encore allumé, est gardé et non transmis", async () => {
+  const { a, journal, stock, conteneur, alarme } = objet();
+  stock.set("activite_le", Date.now() - 16 * MINUTE);
+  // Le trou que l'essai d'au-dessus ne voit pas : le faux conteneur s'arrête au SIGTERM, alors que le vrai reste allumé
+  // pendant tout /interne/vider (arret.js, VIDER_MS : 120 s) et encore après le SIGTERM. Ce sont des attentes réseau, donc
+  // la plateforme délivre les requêtes : un webhook y voit un conteneur « allumé » qui est en train de s'arrêter.
+  let gardee = null;
+  const port = conteneur.getTcpPort;
+  conteneur.getTcpPort = (p) => {
+    const vrai = port(p);
+    return {
+      fetch: async (u) => {
+        const chemin = new URL(typeof u === "string" ? u : u.url).pathname;
+        const r = await vrai.fetch(u);
+        // Délivrée en parallèle, comme le fait la plateforme : l'attendre jusqu'au bout bloquerait l'arrêt qu'elle attend
+        // (pret attend this.arret). Un tour de boucle lui suffit pour atteindre sa décision, pendant que vider dure encore.
+        if (chemin === "/interne/vider" && !gardee) {
+          gardee = a.fetch(new Request("http://agent/whatsapp", { method: "POST", body: "{}" }));
+          await new Promise((f) => setTimeout(f, 0));
+        }
+        return r;
+      },
+    };
+  };
+  await a.alarm();
+  assert.equal(conteneur.running, false);
+  const r = await gardee;
+  assert.equal(r.status, 202);
+  assert.equal(stock.get("webhooks")?.length, 1, "le webhook doit être gardé, pas confié à un conteneur qui s'arrête");
+  assert.ok(!conteneurAppele(journal, "/whatsapp"), "rien ne part vers le conteneur pendant son arrêt");
+  assert.ok(alarme() <= Date.now(), `le rejeu attend ${Math.round((alarme() - Date.now()) / 1000)} s`);
+});
+
+test("une requête en cours sur un conteneur déjà éveillé n'est pas coupée sous elle", async () => {
+  const { a, journal, stock, conteneur } = objet();
+  stock.set("activite_le", Date.now() - 16 * MINUTE);
+  // Une lecture longue (index.js, FICHE_PDF_MS : 180 s) part vers un conteneur déjà allumé : elle ne pose ni veille ni
+  // réveil, et son heure n'est notée qu'à la réponse. La veille, elle, passe toutes les 4 minutes : elle tombe dedans.
+  let finir;
+  const port = conteneur.getTcpPort;
+  conteneur.getTcpPort = (p) => {
+    const vrai = port(p);
+    return {
+      fetch: async (u) => {
+        const chemin = new URL(typeof u === "string" ? u : u.url).pathname;
+        if (chemin !== "/site/fiche-pdf") return vrai.fetch(u);
+        journal.push(["conteneur", chemin]);
+        await new Promise((f) => (finir = f));
+        return new Response("%PDF");
+      },
+    };
+  };
+  const lecture = a.fetch(new Request("http://agent/site/fiche-pdf"));
+  await new Promise((f) => setTimeout(f, 0));
+  assert.ok(conteneurAppele(journal, "/site/fiche-pdf"));
+  await a.alarm();
+  assert.equal(conteneur.running, true, "le conteneur est arrêté sous une requête en cours");
+  assert.ok(!journal.some((j) => j[0] === "signal"));
+  finir();
+  assert.equal((await lecture).status, 200);
+  // La requête finie, c'est bien elle qui retenait le conteneur : avec une heure aussi vieille, la passe suivante l'endort.
+  stock.set("activite_le", Date.now() - 16 * MINUTE);
+  await a.alarm();
+  assert.equal(conteneur.running, false);
+});
+
 test("une clé que le conteneur refuse n'est pas une conversation : le sommeil n'est pas repoussé", async () => {
   const { a, stock, conteneur } = objet();
   const vrai = conteneur.getTcpPort;
@@ -233,6 +299,20 @@ test("un arrêt qui n'aboutit pas : rien n'est rangé « endormi », la demande 
   assert.equal(signaux(sql).length, 0);
   assert.equal(await signalerSommeil(a), false);
   assert.equal(signaux(sql).length, 0);
+});
+
+test("après un arrêt qui n'est pas doux, le relevé du réveil n'attend pas non plus le quart d'heure", async () => {
+  const { a, stock, conteneur } = objet();
+  stock.set("activite_le", Date.now() - 16 * MINUTE);
+  conteneur.signal = async () => { throw new Error("refusé"); };
+  await a.alarm();
+  assert.equal(conteneur.running, false);
+  assert.equal(stock.get("sommeil_doux"), undefined); // pas de témoin : l'arrêt n'a pas été doux
+  assert.ok(stock.get("releve_le") > 0, "le signal du sommeil pose l'heure du relevé, doux ou non");
+  // Au réveil, le relevé doit être forcé quand même : sinon la ligne d'état dit le client arrêté (« demarre: false »,
+  // écrit par signalerSommeil dans les deux cas) jusqu'à un quart d'heure après son retour.
+  await a.leverSommeil();
+  assert.equal(stock.has("releve_le"), false);
 });
 
 test("un arrêt de dernier recours (destroy) : arrêté, rangé tout de suite en panne, jamais « endormi »", async () => {
