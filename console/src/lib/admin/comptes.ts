@@ -376,7 +376,8 @@ function moisApres(t: number, n: number): number {
 /**
  * L'effacement le plus tôt que le clone aurait permis s'il avait vu une visite à `vue` : sa règle (clone/src/porte/veille.ts,
  * effacementLe), la visite comptée jusqu'à la fin de son jour UTC, puis douze mois. Une connexion à la console décidée avant
- * cette date est une visite que le clone a manquée ; une connexion qu'il a vue la laisse toujours passer.
+ * cette date est une visite que le clone a manquée ; une connexion qu'il a vue la laisse toujours passer. C'est une borne basse :
+ * le clone aurait aussi attendu une nouvelle veille et un nouvel avis, mais douze mois sans retour sont tout de même passés.
  */
 const effacementAuPlusTotApres = (vue: number): number => moisApres(vue - (vue % JOUR_MS) + JOUR_MS, 12);
 
@@ -407,7 +408,8 @@ async function raisonDeLaisser(b: Base, id: string, effaceLe: number): Promise<R
   if (await b.un("SELECT 1 AS n FROM admin_membre WHERE utilisateur = ?", id)) return "equipe";
   if (await b.un("SELECT 1 AS n FROM agent WHERE utilisateur = ?", id)) return "agents";
   const c = await b.un<{ derniere: string }>("SELECT derniere FROM compte_connexion WHERE utilisateur = ?", id);
-  const vue = c ? Date.parse(c.derniere) : NaN;
+  // Une date sans « Z » se lirait à l'heure du serveur : illisible, elle retient (noterConnexion écrit toISOString).
+  const vue = c && /Z$/.test(c.derniere) ? Date.parse(c.derniere) : NaN;
   if (c && (Number.isNaN(vue) || (vue <= effaceLe && effaceLe < effacementAuPlusTotApres(vue)))) return "connexion";
   return null;
 }
