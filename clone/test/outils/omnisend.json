@@ -46,7 +46,44 @@
           "identifiers": {
             "type": "array",
             "items": {
-              "type": "object"
+              "type": "object",
+              "required": [
+                "id",
+                "type"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "email",
+                    "phone"
+                  ],
+                  "type": "string"
+                },
+                "channels": {
+                  "type": "object",
+                  "properties": {
+                    "email": {
+                      "type": "object",
+                      "required": [
+                        "status"
+                      ],
+                      "properties": {
+                        "status": {
+                          "enum": [
+                            "subscribed",
+                            "nonSubscribed",
+                            "unsubscribed"
+                          ],
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
             }
           },
           "firstName": {

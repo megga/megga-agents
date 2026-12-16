@@ -92,7 +92,7 @@
       "sales-outreach"
     ],
     "workflow": {
-      "description": "Un abonné depuis un e-mail : lire l'e-mail de la personne, en tirer son prénom et son nom, proposer de l'ajouter à l'outil d'e-mailing branché, dans l'audience donnée s'il y en a une.",
+      "description": "Un abonné depuis un e-mail : lire l'e-mail de la personne, en tirer son prénom et son nom, proposer de l'ajouter à l'outil d'e-mailing branché, dans l'audience donnée pour Mailchimp.",
       "metadata": { "version": 1, "source": "MEGGA" },
       "inputSchema": {
         "type": "object",

@@ -683,7 +683,7 @@ describe("Ghost : l'article en brouillon, rien d'autre", () => {
     expect(ECRITURES_CONTROLEES.ghost).toEqual({ ghost_create_post: { title: "ligne", html: "article" }, ghost_create_page: { title: "ligne", html: "article" } });
   });
 
-  it("aucune autre écriture : ni publier, ni programmer, ni modifier, ni page, ni abonné, ni lettre ; le Worker les refuse avant tout appel", async () => {
+  it("aucune autre écriture : ni publier, ni programmer, ni modifier, ni page hors brouillon, ni abonné, ni lettre ; le Worker les refuse avant tout appel", async () => {
     const { outils } = await workerB().outils({ application: "ghost" });
     const k = { id: "k-ghost", nom: "Ghost", url: "cle:ghost", cle: true, sujet: applicationCle("ghost")!.sujet } as never;
     // Les lectures restent offertes ; la seule écriture est le brouillon.

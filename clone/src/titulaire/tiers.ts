@@ -10,7 +10,7 @@ import { TABLES_CHANGEES } from "../../commun/empreinte";
 import { cheminControle, descriptionControlee, destinatairesDe, ECRITURES_CONTROLEES, ecritureControlee, ecritureLue, textesControles, type EcritureControlee } from "../../commun/ecritures";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
 import { CATALOGUE, CATALOGUE_ESSAI, LOGO_DE, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
-import { actionPermise, adressesJumelles, adresseSure, APPLICATIONS_CLE, applicationCle, auPlancherDeclare, cleNormalisee, cleValide, modelePermis, reserveeAuxWorkflows, type ApplicationCle, type ChampCle, type Cle } from "../../commun/applications";
+import { actionPermise, adressesJumelles, adresseSure, APPLICATIONS_CLE, applicationCle, applicationDesWorkflows, auPlancherDeclare, cleNormalisee, cleValide, modelePermis, reserveeAuxWorkflows, type ApplicationCle, type ChampCle, type Cle } from "../../commun/applications";
 import { auPlancherOdoo, champRefuse, ecritureOdoo } from "../../commun/odoo";
 import type { DeclarationForme } from "../../commun/formes";
 import { APPLICATIONS_BOUTON, chercherApplication, demande, texteDeRecherche } from "../../commun/recherche-applications";
@@ -962,11 +962,12 @@ export const OUVRIR = "ouvrir_service";
 export function ouvrir(m: Magasin): DefOutil | null {
   if (strict(m)) return null;
   // Un service sans outil gardé (tous écartés par MEGGA) n'est pas proposé : l'ouvrir ne donnerait rien. Ni une application à
-  // clé dont chaque outil gardé est réservé aux workflows (actionsDesWorkflows, Toggl Track) : lignesTiers n'en offre aucun.
+  // clé dont chaque outil gardé est réservé aux workflows (actionsDesWorkflows, Toggl Track), ni une application du bouton
+  // réservée entière (toutReserve, Google Business Profile) : lignesTiers n'en offre aucun.
   // Ni un service dont l'id nomme le fournisseur de connexions (gardé avant le sous-lot 26.1) : son id irait tel quel au modèle.
   const actifs = m
     .sql<{ id: string }>("SELECT id FROM serveurs WHERE etat = 'actif' AND EXISTS (SELECT 1 FROM serveur_outils WHERE serveur = serveurs.id AND liste = 'gardee') ORDER BY cree_le")
-    .filter((s) => !!serveurDe(m, s.id) && !nommeFournisseur(s.id) && (!estCle(s.id) || lignesTiers(m, s.id).length > 0));
+    .filter((s) => !!serveurDe(m, s.id) && !nommeFournisseur(s.id) && !toutReserve(s.id) && (!estCle(s.id) || lignesTiers(m, s.id).length > 0));
   const cat = new Map(actifs.map((s) => [s.id, serveurDe(m, s.id)!]));
   if (!actifs.length) return null;
   const liste = actifs
@@ -1103,7 +1104,8 @@ export async function proposerConnexion(m: Magasin, service: string, adresse?: s
       // Une application du fournisseur de connexions : la carte mène à son bouton de connexion.
       const a = t.application;
       const etat = ligne(m, `${COMPOSIO}${a.slug}`)?.etat;
-      if (etat === "actif") return `This app is already connected: open it with ${OUVRIR}.`;
+      // Branchée, mais réservée aux workflows (Google Business Profile) : ouvrir_service ne la liste pas.
+      if (etat === "actif") return toutReserve(`${COMPOSIO}${a.slug}`) ? "This app is already connected; only workflows use it." : `This app is already connected: open it with ${OUVRIR}.`;
       carteConnexion(m, { id: `${COMPOSIO}${a.slug}`, nom: a.nom, url: `composio:${a.slug}`, composio: true }, logoCopie(a.slug));
       return CARTE_POSEE;
     }
@@ -1144,8 +1146,18 @@ export const outilTiers = (m: Magasin, modele: string): DefOutil[] =>
 export const outilTiersDuPont = (m: Magasin, modele: string): DefOutil[] =>
   estTiers(modele) ? lignesTiers(m, modele.slice(PREFIXE.length, modele.indexOf("__")), modele, true).map((x) => x.def) : [];
 
-/** Une lecture d'une application à clé réservée aux workflows (ApplicationCle.actionsDesWorkflows) ; faux pour tout autre serveur. */
-const reservee = (c: ServeurCatalogue, outil: string) => !!c.cle && c.id.startsWith(CLE) && reserveeAuxWorkflows(c.id.slice(CLE.length), outil);
+/**
+ * Une application du bouton entièrement réservée aux workflows (« reservee_aux_workflows », Google Business Profile) ; faux pour
+ * tout autre serveur.
+ */
+const toutReserve = (id: string) => estComposio(id) && applicationDesWorkflows(id.slice(COMPOSIO.length));
+
+/**
+ * Une lecture d'une application à clé réservée aux workflows (ApplicationCle.actionsDesWorkflows), ou tout outil d'une
+ * application du bouton qui l'est entière (toutReserve) ; faux pour tout autre serveur.
+ */
+const reservee = (c: ServeurCatalogue, outil: string) =>
+  (!!c.cle && c.id.startsWith(CLE) && reserveeAuxWorkflows(c.id.slice(CLE.length), outil)) || (!!c.composio && toutReserve(c.id));
 
 /**
  * Les outils gardés des serveurs actifs, tels que le modèle les lit, avec leur marque et leur vecteur : d'un seul service, ou

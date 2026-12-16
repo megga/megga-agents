@@ -40,7 +40,7 @@
 
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { COUPES_REPONSE, type CoupeReponse, type CoupeReponseDef } from "./coupes";
-import { applicationCle, champsExclusDe } from "./applications";
+import { applicationCle, applicationDesWorkflows, champsExclusDe } from "./applications";
 import { champsControles, champsFermes, cheminControle, cheminFermeListe, DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ECRITURES_CONTROLEES, luControlePermis, ROLE_PANDADOC, valeurFermee } from "./ecritures";
 import { definition } from "./specialistes";
 import { CLES_FACULTATIVES, CLES_REQUISES, FORMES_IDENTIFIANTS, formeDeLien, PROPRIETE_SEARCH_CONSOLE, TABLE_AIRTABLE } from "./identifiants";
@@ -1258,6 +1258,9 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
       // Et l'inverse (relecture de N1) : une correspondance sans version d'une application à clé ne nomme qu'une coupe à clé.
       if (def!.cle !== true && applicationCle(app) && c.version === undefined) refus(`${app} : coupe d'une autre voie`);
     }
+    // Une application du bouton réservée aux workflows (« reservee_aux_workflows ») : chaque correspondance porte sa coupe ; sans
+    // elle, l'instance et le relais refuseraient l'appel à l'exécution.
+    if (applicationDesWorkflows(app) && c.coupe === undefined) refus(`${app} : application réservée aux workflows sans coupe`);
     // Les cellules d'une ligne (W12, CELLULES) : pour une application de la liste seulement. Chaque paire, deux champs du geste
     // en chaîne, chacun une seule fois, ni repris par « champs », ni texte libre, ni valeur lue ; CELLULES_MAX paires au plus.
     // W15 : aussi la modification et la recherche d'une application de CELLULES, et une écriture contrôlée en « cellules »

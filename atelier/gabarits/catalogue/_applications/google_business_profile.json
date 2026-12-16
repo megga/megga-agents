@@ -19,5 +19,6 @@
       "plafond": 20,
       "exiges": ["reviews"]
     }
-  }
+  },
+  "reservee_aux_workflows": true
 }

@@ -1494,12 +1494,17 @@
           "constantes": { "status": "pending" },
           "audiences_mailchimp": ["list_id"]
         },
-        "kit": { "outil": "KIT_CREATE_SUBSCRIBER", "version": "20261210_00", "champs": { "courriel": "email_address", "prenom": "first_name" } },
+        "kit": {
+          "outil": "KIT_CREATE_SUBSCRIBER",
+          "version": "20261210_00",
+          "champs": { "courriel": "email_address", "prenom": "first_name" },
+          "constantes": { "state": "inactive" }
+        },
         "omnisend": {
           "outil": "OMNISEND_CREATE_OR_UPDATE_CONTACT",
           "version": "20261211_00",
           "champs": { "courriel": "identifiers.0.id", "prenom": "firstName", "nom": "lastName" },
-          "constantes": { "identifiers.0.type": "email" }
+          "constantes": { "identifiers.0.type": "email", "identifiers.0.channels.email.status": "nonSubscribed" }
         },
         "klaviyo": { "outil": "createProfile", "champs": { "courriel": "email", "prenom": "first_name", "nom": "last_name" } }
       }

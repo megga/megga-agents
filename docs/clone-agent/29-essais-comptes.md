@@ -175,7 +175,7 @@ Points ouverts :
 - Kit, Omnisend (A4) : pas de tri, et les cinq campagnes lues ne sont peut-être pas les plus récentes. Omnisend ne donne que des nombres, et la rédaction calcule les taux (texte de Julien).
 - Toutes (N2) : une adresse posée en constante dans un graphe n'est refusée qu'au niveau des gestes, pas au pont.
 - Mailchimp (W19) : l'audience est exigée par l'outil ; sans audience tapée, `ajouter-abonne` échoue après l'extraction sans rien proposer ; vérifier `merge_fields.FNAME` et `LNAME`, et que `pending` envoie bien l'e-mail de confirmation de Mailchimp.
-- Kit, Omnisend (W19) : un contact désinscrit qu'on ajoute de nouveau ; Omnisend crée ou met à jour, sans statut d'abonnement (choix de Julien).
+- Kit, Omnisend (W19) : l'abonné ajouté chez Kit à l'état `inactive`, chez Omnisend avec l'e-mail `nonSubscribed` (choix de Julien du 16.12.2026), à vérifier sur compte : qu'aucun des deux n'abonne ni n'envoie de message de bienvenue ; un contact désinscrit qu'on ajoute de nouveau ; chez Omnisend, qu'un contact déjà abonné qu'on ajoute ne passe pas à `nonSubscribed` (sinon, retirer la constante, après avoir vérifié qu'un contact créé sans statut n'est pas abonné).
 - Klaviyo (W19) : la réponse de `createProfile` pour un profil déjà présent (409 attendu) ; la clé doit avoir le droit d'écrire les profils ; toutes ses actions restent offertes aux agents en conversation, `subscribeProfile` comprise.
 
 ### 2.5 La gestion de projet
@@ -291,7 +291,7 @@ Points ouverts :
 Points ouverts :
 
 - Toutes (A4) : la consigne de `rediger-post` dit « Write a LinkedIn post », pour les trois (texte de Julien).
-- Instagram (W19) : `since` et `until` en AAAA-MM-JJ (le schéma le dit) ; `total_value` pour les cinq mesures sur la période ; le compte professionnel exigé.
+- Instagram (W19) : `since` et `until` en AAAA-MM-JJ (la description de l'outil le dit, son type déclaré étant entier) ; `total_value` pour les cinq mesures sur la période ; le compte professionnel exigé.
 - YouTube (W19) : la réponse arrive entière (en-têtes et une ligne de totaux) ; `channel==MINE` pour une chaîne de marque ; la portée d'analyse de l'application gérée.
 - Pinterest (W19) : `analytics.all.summary_metrics` supposé avec `NO_SPLIT`.
 - Pinterest (A4) : l'application gérée est peut-être à un palier d'essai, qui ne crée pas d'épingle ; la description (800 signes) et le titre (100) ne sont bornés par rien ; un lien d'image signé est pris pour un secret ; le lien d'image n'est contrôlé ni au lancement ni au pont, et le modèle peut y mettre un lien que le titulaire n'a pas tapé, visible dans l'aperçu ; un tableau (18 chiffres) est pris pour une carte une fois sur dix environ, et l'interface ne montre pas son numéro ; sans image ou sans tableau, l'épingle échoue après la rédaction payée.
@@ -338,7 +338,7 @@ Points ouverts :
 - Workable (W18) : `list_jobs` (publiés, 50 au plus) est réservée aux workflows ; vérifier le filtre `email` de `list_candidates` et la création au vivier sans poste.
 - Google Analytics (W19) : `metricHeaders` toujours présent et `rows` omis sans visite (la coupe exige le premier) ; le tri par sessions et la limite de 25.
 - Search Console (W19) : `responseAggregationType` toujours présent (la coupe l'exige) ; toute réponse est classée A par ses décimaux et part aux modèles maison ; des pages sans clic peuvent manquer (tri par clics) ; la version reste `20261116_00`.
-- Google Business Profile (W19) : l'accès à l'API, accordé par Google sur demande, à vérifier avant tout ; la forme `accounts/<numéro>/locations/<numéro>` et la longueur réelle des numéros (17 à 19 chiffres : refusé une fois sur cinq à dix, pris pour une carte) ; `reviews` toujours présent, même vide (la coupe l'exige) ; aucune réponse n'est jamais publiée.
+- Google Business Profile (W19) : l'accès à l'API, accordé par Google sur demande, à vérifier avant tout ; la forme `accounts/<numéro>/locations/<numéro>` et la longueur réelle des numéros (17 à 19 chiffres : refusé une fois sur cinq à dix, pris pour une carte) ; `reviews` toujours présent, même vide (la coupe l'exige) ; aucune réponse n'est jamais publiée. Réservé aux workflows (choix de Julien du 16.12.2026) : branché, aucun de ses outils n'est offert, ouvert ni cherché en conversation ; seul `avis-a-traiter` le lit.
 - Ghost (W19) : la page en brouillon, jamais publiée ; le Worker « b » doit être redéployé avec W19.
 - GitHub, WooCommerce : le plan 29 ne leur relève aucun point propre ; le relevé et le rejeu restent à faire.
 

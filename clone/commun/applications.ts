@@ -207,6 +207,31 @@ export function reserveeAuxWorkflows(application: string, nom: string): boolean 
   return (applicationCle(application)?.actionsDesWorkflows ?? []).includes(nom);
 }
 
+/**
+ * Les applications du bouton entièrement réservées aux workflows (« reservee_aux_workflows », choix de Julien du 16.12.2026 :
+ * Google Business Profile), par leur nom chez le fournisseur de connexions.
+ */
+const APPLICATIONS_DES_WORKFLOWS: ReadonlySet<string> = new Set(APPLICATIONS.filter((f) => f.reservee_aux_workflows).map((f) => f.application));
+
+/**
+ * Une application du bouton dont aucun outil n'est offert, ouvert ni cherché par un agent (src/titulaire/tiers.ts, lignesTiers),
+ * appelé seulement avec une coupe que pose l'interprète d'un workflow ; faux pour toute autre.
+ */
+export function applicationDesWorkflows(application: string): boolean {
+  return APPLICATIONS_DES_WORKFLOWS.has(application);
+}
+
+/**
+ * Un outil d'une application du bouton réservée aux workflows, reconnu par son nom (« GOOGLE_BUSINESS_PROFILE_… ») : le relais
+ * (relais/src/<module du bouton>.ts) ne reçoit que lui. Le chargement exige que chaque coupe de l'application vise un tel nom.
+ */
+export function outilDesWorkflows(outil: string): boolean {
+  // En majuscules : un nom en minuscules ne contourne pas le refus du relais, quelle que soit la lecture du fournisseur.
+  const nom = outil.toUpperCase();
+  for (const a of APPLICATIONS_DES_WORKFLOWS) if (nom.startsWith(`${a.toUpperCase()}_`)) return true;
+  return false;
+}
+
 /** Une action qu'une application à clé déclare au plancher (actionsAuPlancher, W11) ; faux pour une application inconnue. */
 export function auPlancherDeclare(application: string, nom: string): boolean {
   return (applicationCle(application)?.actionsAuPlancher ?? []).includes(nom);
