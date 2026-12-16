@@ -10,6 +10,7 @@ import { jourZurich, joursZurich, messagesDepuis, messagesParJour } from "./usag
 import { cloneDe, effacerALaPorte, RefusPorte, revoquerClone } from "@/lib/clone";
 import { effacesFinisALaPorte } from "./clones";
 import { refusDeLOptionB } from "@/lib/donnees/recopie";
+import { noter } from "./journal";
 import { exigerRecopie } from "./recopie";
 import { TCA } from "./textes-clones";
 
@@ -325,12 +326,15 @@ async function supprimerLeCompte(b: Base, a: Acces, id: string, titulaire: strin
  * Laissés, jamais fermés, avec leur raison :
  * - « equipe » : une ligne dans l'équipe (admin_membre, même échue), comme pour la suppression par l'équipe ;
  * - « agents » : des agents (une entreprise ; plus prudent que la suppression par l'équipe, qui ne le regarde que sans clone) ;
- * - « connexion » : une connexion à la console vue dans les douze mois avant l'effacement (`CONNEXION_AVANT_JOURS`), ce que le
+ * - « connexion » : une connexion à la console vue dans les treize mois avant l'effacement (`CONNEXION_AVANT_JOURS`), ce que le
  *   clone n'aurait pas dû laisser passer (une session ouverte par la console est un retour) : la console ne croit pas la porte
  *   sur parole. Une connexion APRÈS l'effacement (le titulaire revient voir) ne retient rien : son clone n'existe plus.
  *
  * Ce qui n'est pas couvert : les lectures de l'équipe et des agents se font hors de la transaction de la suppression (une
  * invitation acceptée dans les quelques secondes entre les deux ne retient pas la fermeture).
+ *
+ * Chaque fermeture et chaque échec sont notés au journal de l'admin (action comptes.supprime, par le serveur, cible
+ * `clone:<titulaire>`) : c'est là qu'on les lit, le journal du conteneur n'arrivant pas chez Cloudflare.
  *
  * Fermé par défaut (FERMETURE_EFFACES, lu au démarrage du conteneur : le refermer demande un déploiement) : « a-vide » ne fait
  * que dire ce qu'il fermerait, « ouverte » ferme.
@@ -342,19 +346,24 @@ export const modeFermeture = (env: EnvFermeture = process.env): ModeFermeture =>
   env.FERMETURE_EFFACES === "a-vide" || env.FERMETURE_EFFACES === "ouverte" ? env.FERMETURE_EFFACES : "fermee";
 
 const JOUR_MS = 86_400_000;
-/** Les comptes fermés au plus par passage : le reste attend le passage suivant. */
+/**
+ * Les comptes fermés au plus par passage (à vide : ceux qu'il fermerait) : le reste attend le passage suivant. Un échec ne compte
+ * pas : un compte qui échoue toujours ne retient jamais ceux qui le suivent.
+ */
 export const LOT_FERMETURE = 20;
-/** Autant d'échecs dans un passage (hors panne de l'option B, qui l'arrête tout de suite) : quelque chose ne va pas, il s'arrête. */
-const ECHECS_MAX = 3;
 /** Les pages lues au plus à la porte par passage (500 titulaires chacune) ; au-delà, le rapport le dit (`pagesMax`). */
 const PAGES_MAX = 20;
 /**
- * Le passage ne demande que les effacements décidés dans ces jours (il tourne toutes les heures) : la liste des effacements finis
- * ne fait que grandir, elle n'est pas relue en entier à chaque fois. La route de l'administration les lit tous.
+ * Le passage de l'heure ne demande que les effacements décidés dans ces jours : la liste des effacements finis ne fait que
+ * grandir, elle n'est pas relue en entier à chaque fois. Une fois par jour (`COMPLET_MS`), et à la route de l'administration,
+ * elle est lue en entier : un effacement fini tard, ou un drapeau ouvert longtemps après, n'est jamais oublié.
  */
 export const FENETRE_JOURS = 90;
-/** Douze mois durent au moins 365 jours : une connexion vue dans les 360 jours avant l'effacement retient la fermeture. */
-const CONNEXION_AVANT_JOURS = 360;
+/**
+ * Le clone n'efface qu'après douze mois sans retour (au moins 365 jours) : une connexion vue dans les treize mois (400 jours)
+ * avant l'effacement retient la fermeture, avec de la marge.
+ */
+const CONNEXION_AVANT_JOURS = 400;
 
 export type RaisonLaisse = "equipe" | "agents" | "connexion";
 export type RapportFermeture = {
@@ -410,7 +419,7 @@ export async function fermerComptesEffaces(
         r.laisses.push({ titulaire, raison });
         continue;
       }
-      if (r.aFermer.length >= LOT_FERMETURE) {
+      if ((mode === "ouverte" ? r.fermes.length : r.aFermer.length) >= LOT_FERMETURE) {
         r.lotPlein = true;
         return r;
       }
@@ -419,12 +428,14 @@ export async function fermerComptesEffaces(
       try {
         await effacerCompteEnAttente(b, id);
         r.fermes.push(titulaire);
+        await noterFermeture(b, titulaire, "ok");
       } catch (e) {
         console.error("fermeture d'un compte effacé :", e instanceof Error ? e.name : "panne");
         r.echecs.push(titulaire);
+        await noterFermeture(b, titulaire, "erreur");
         // Le registre ou la recopie en panne : tous les suivants échoueraient. Une autre panne, propre à ce compte, ne retient
-        // pas les autres, jusqu'à ECHECS_MAX.
-        if (refusDeLOptionB(e) || r.echecs.length >= ECHECS_MAX) return r;
+        // pas les autres.
+        if (refusDeLOptionB(e)) return r;
       }
     }
     if (!page.suite) return r;
@@ -434,9 +445,18 @@ export async function fermerComptesEffaces(
   return r;
 }
 
+/** Une fermeture ou son échec, au journal de l'admin ; une panne du journal ne change rien au passage. */
+async function noterFermeture(b: Base, titulaire: string, resultat: "ok" | "erreur"): Promise<void> {
+  await noter(b, { qui: null, courriel: null, action: "comptes.supprime", cible: `clone:${titulaire}`, resultat, detail: { par: "effacement-douze-mois" } })
+    .catch(() => console.error("fermeture d'un compte effacé : journal en panne"));
+}
+
 /** Le dernier passage de ce serveur : une fois par heure au plus, quelle que soit la page qui le demande. */
 let derniereFermeture = 0;
 const FERMETURE_MS = 3_600_000;
+/** Le dernier passage complet (toute la liste, `depuis` 0) : une fois par jour. */
+let dernierComplet = 0;
+const COMPLET_MS = 86_400_000;
 
 /**
  * La fermeture des comptes effacés (fermerComptesEffaces) au passage par la page de connexion, une fois par heure au plus,
@@ -447,11 +467,14 @@ export function fermerEffacesAuPassage(b: Base, maintenant = Date.now(), env: En
   const mode = modeFermeture(env);
   if (mode === "fermee" || maintenant - derniereFermeture < FERMETURE_MS) return Promise.resolve();
   derniereFermeture = maintenant;
-  return fermerComptesEffaces(b, mode, env, maintenant - FENETRE_JOURS * JOUR_MS).then(
+  const complet = maintenant - dernierComplet >= COMPLET_MS;
+  if (complet) dernierComplet = maintenant;
+  return fermerComptesEffaces(b, mode, env, complet ? 0 : maintenant - FENETRE_JOURS * JOUR_MS).then(
     (r) =>
       console.log(JSON.stringify({
         console: "fermeture-effaces",
         mode,
+        complet,
         aFermer: mode === "a-vide" ? r.aFermer : r.aFermer.length,
         fermes: r.fermes.length,
         laisses: r.laisses.length,

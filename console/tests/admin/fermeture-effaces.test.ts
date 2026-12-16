@@ -190,13 +190,17 @@ describe("la fermeture des comptes effacés", () => {
     // Le titulaire revient voir après l'effacement : son clone n'existe plus, la fermeture n'est pas retenue.
     await noterConnexion(etat.db, "efface", new Date(LE + JOUR));
     expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ fermes: [EFFACE], laisses: [] });
-    // Une connexion plus vieille que douze mois avant l'effacement ne retient rien non plus.
-    await noterConnexion(etat.db, "vivant", new Date(LE - 400 * JOUR));
+    // Une connexion plus vieille que treize mois avant l'effacement ne retient rien non plus ; à 380 jours, si.
+    await noterConnexion(etat.db, "vivant", new Date(LE - 380 * JOUR));
+    porte.finis = [VIVANT];
+    expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ fermes: [], laisses: [{ titulaire: VIVANT, raison: "connexion" }] });
+    await etat.db.ecrire("DELETE FROM compte_connexion WHERE utilisateur = ?", "vivant");
+    await noterConnexion(etat.db, "vivant", new Date(LE - 401 * JOUR));
     porte.finis = [VIVANT];
     expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ fermes: [VIVANT] });
   });
 
-  it("une panne propre à un compte ne retient pas les suivants ; trois de suite arrêtent le passage", async () => {
+  it("une panne propre à un compte ne retient jamais les suivants, ni ne compte dans le lot ; tout est au journal", async () => {
     await compte(etat.db, { id: "second", courriel: "second@exemple.test" });
     await lier(etat.db, "second", { titulaire: "t_second0001", zone: "europe" });
     porte.finis = [EFFACE, "t_second0001"];
@@ -215,8 +219,17 @@ describe("la fermeture des comptes effacés", () => {
       await compte(etat.db, { id: `panne${i}`, courriel: `panne${i}@exemple.test` });
       await lier(etat.db, `panne${i}`, { titulaire: ids[i], zone: "europe" });
     }
-    porte.finis = ids;
-    expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ echecs: ids.slice(0, 3), fermes: [] });
+    porte.finis = [...ids, "t_second0001"];
+    expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ echecs: ids, fermes: [] });
+    // Au journal de l'admin, par le serveur : chaque fermeture et chaque échec, sans adresse.
+    const lignes = await etat.db.tous<{ qui: string | null; action: string; cible: string; resultat: string; detail: string }>(
+      "SELECT qui, action, cible, resultat, detail FROM admin_journal WHERE action = 'comptes.supprime' ORDER BY id");
+    expect(lignes.map((l) => [l.qui, l.cible, l.resultat])).toEqual([
+      [null, `clone:${EFFACE}`, "erreur"],
+      [null, "clone:t_second0001", "ok"],
+      ...ids.map((t) => [null, `clone:${t}`, "erreur"]),
+    ]);
+    expect(JSON.parse(lignes[0].detail)).toEqual({ par: "effacement-douze-mois" });
     espion.mockRestore();
     err.mockRestore();
   });
@@ -234,6 +247,8 @@ describe("la fermeture des comptes effacés", () => {
     expect(porte.appels).toEqual([]);
     await fermerEffacesAuPassage(etat.db, t0, { ...process.env, FERMETURE_EFFACES: "a-vide" });
     expect(porte.appels).toHaveLength(1);
+    // Le premier passage du jour lit toute la liste ; ceux de l'heure, les derniers jours seulement.
+    expect(porte.depuis).toEqual([0]);
     expect(JSON.parse(log.mock.calls.at(-1)![0] as string)).toMatchObject({ console: "fermeture-effaces", mode: "a-vide", aFermer: [EFFACE], fermes: 0 });
     await fermerEffacesAuPassage(etat.db, t0 + 60_000, { ...process.env, FERMETURE_EFFACES: "ouverte" });
     expect(porte.appels).toHaveLength(1);
@@ -245,6 +260,9 @@ describe("la fermeture des comptes effacés", () => {
     porte.panne = false;
     await fermerEffacesAuPassage(etat.db, t0 + 4 * 3_600_000, { ...process.env, FERMETURE_EFFACES: "ouverte" });
     expect(await existe("efface")).toBe(false);
+    expect(porte.depuis.at(-1)).toBe(t0 + 4 * 3_600_000 - FENETRE_JOURS * JOUR);
+    await fermerEffacesAuPassage(etat.db, t0 + 25 * 3_600_000, { ...process.env, FERMETURE_EFFACES: "ouverte" });
+    expect(porte.depuis.at(-1)).toBe(0);
     log.mockRestore();
     err.mockRestore();
   });
