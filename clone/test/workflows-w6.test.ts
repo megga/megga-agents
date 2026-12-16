@@ -161,7 +161,7 @@ describe("la table de W6 : relue au chargement", () => {
     // Le titre sert à Linear (une tâche) et à Notion (une page). W8 ajoute les trois champs d'un brouillon Mailchimp ; W11, le
     // titre d'un article WordPress, le nom et le message d'un document à signer PandaDoc.
     expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({
-      title: ["linear", "notion", "wordpress", "microsoft_planner", "salesforce", "reddit", "pinterest", "ghost"], description: ["linear", "clickup", "jira", "capsule_crm", "dynamics365", "pinterest"], markdown: ["notion"], uncategorized_text: ["stripe"],
+      title: ["linear", "notion", "wordpress", "microsoft_planner", "salesforce", "reddit", "pinterest", "ghost"], description: ["linear", "zendesk", "clickup", "jira", "capsule_crm", "dynamics365", "pinterest"], markdown: ["notion"], uncategorized_text: ["stripe"],
       settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"], message: ["pandadoc"],
       // N2 : le nom d'une campagne Brevo ou MailerLite, et le texte d'aperçu de Brevo.
       name: ["brevo", "mailerlite", "pandadoc", "trello", "asana", "clickup", "coda", "dynamics365"], preview_text: ["brevo"],

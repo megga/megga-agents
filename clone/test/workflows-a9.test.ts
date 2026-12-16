@@ -402,7 +402,8 @@ describe("A9 : la lecture de Toggl réservée aux workflows", () => {
   const ARGS = { start_date: "2026-12-09", end_date: "2026-12-15", group_by: "user" };
 
   it("déclarée dans le fichier de Toggl ; sans sa coupe à clé, le chargement échoue", () => {
-    expect(APPLICATIONS_CLE.filter((a) => a.actionsDesWorkflows).map((a) => a.id)).toEqual(["formbricks", "toggl"]);
+    // W18 : les postes de Workable (test/workflows-w18-recrutement.test.ts).
+    expect(APPLICATIONS_CLE.filter((a) => a.actionsDesWorkflows).map((a) => a.id)).toEqual(["workable", "formbricks", "toggl"]);
     const x = structuredClone(FICHIERS_APPLICATIONS.find(([n]) => n === "toggl")![1]) as Json;
     delete x.coupes;
     // Sans coupe, la lecture déclarée n'a plus de coupe nommée par le geste non plus : le chargement des fichiers échoue d'abord.

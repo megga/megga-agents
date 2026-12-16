@@ -249,13 +249,14 @@ describe("la sonde de la clé Freshservice", () => {
 describe("Freshservice fermée", () => {
   it("le Worker n'offre que des lectures et la réponse publique à un ticket, sans copie ni copie cachée", async () => {
     const { outils } = await workerB().outils({ application: "freshservice" });
-    expect(outils.map((o) => o.nom)).toEqual(["ai_find_requester", "ai_get_change", "ai_get_ticket", "ai_list_agents", "ai_list_changes", "ai_list_departments", "ai_list_groups", "ai_reply_to_ticket", "ai_search_tickets"]);
-    for (const o of outils.filter((x) => x.nom !== "ai_reply_to_ticket")) expect(o.annotations, o.nom).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+    // W18 : la note privée d'un ticket, écriture contrôlée elle aussi (test/workflows-w18-support.test.ts).
+    expect(outils.map((o) => o.nom)).toEqual(["ai_add_ticket_note", "ai_find_requester", "ai_get_change", "ai_get_ticket", "ai_list_agents", "ai_list_changes", "ai_list_departments", "ai_list_groups", "ai_reply_to_ticket", "ai_search_tickets"]);
+    for (const o of outils.filter((x) => x.nom !== "ai_reply_to_ticket" && x.nom !== "ai_add_ticket_note")) expect(o.annotations, o.nom).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     const repondre = outils.find((o) => o.nom === "ai_reply_to_ticket")!;
     expect(repondre.annotations).toMatchObject({ readOnlyHint: false });
     expect(Object.keys((repondre.schema as Json).properties)).toEqual(["ticket_id", "body"]);
     expect((repondre.schema as Json).required).toEqual(["ticket_id", "body"]);
-    expect((repondre.schema as Json).properties.body.description).toMatch(/^The public reply, emailed to the requester\. Plain text/);
+    expect((repondre.schema as Json).properties.body.description).toMatch(/^The text sent to the ticket: a reply is emailed to the requester, a note stays private to agents\. Plain text/);
     const a = applicationCle("freshservice")!;
     for (const e of ["ai_create_ticket", "ai_update_ticket", "ai_add_note", "custom_api_call", "ai_get_ticket"]) expect(actionPermise(a, e, false), e).toBe(false);
     expect(actionPermise(a, "ai_reply_to_ticket", false)).toBe(true);
@@ -274,8 +275,9 @@ describe("Freshservice fermée", () => {
   });
 
   it("l'écriture contrôlée : un numéro entier, un texte sans balise ni lien non tapé, aucun autre champ", async () => {
-    expect(ECRITURES_CONTROLEES.freshservice).toEqual({ ai_reply_to_ticket: { body: "texte" } });
-    expect(CHAMPS_FERMES.freshservice).toEqual({ ai_reply_to_ticket: { ticket_id: FORMES.identifiant } });
+    // W18 : la note d'un ticket (test/workflows-w18-support.test.ts).
+    expect(ECRITURES_CONTROLEES.freshservice).toEqual({ ai_reply_to_ticket: { body: "texte" }, ai_add_ticket_note: { body: "texte" } });
+    expect(CHAMPS_FERMES.freshservice).toEqual({ ai_reply_to_ticket: { ticket_id: FORMES.identifiant }, ai_add_ticket_note: { ticket_id: FORMES.identifiant } });
     const bon = { ticket_id: 4521, body: "Bonjour,\n\nL'imprimante est réparée." };
     expect(ecritureControlee("freshservice", "ai_reply_to_ticket", bon, [])).toEqual({ args: bon });
     expect(ecritureSure("freshservice", "ai_reply_to_ticket", bon)).toBeUndefined();

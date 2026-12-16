@@ -35,23 +35,47 @@
       ],
       "plafond": 25,
       "exiges": ["tickets"]
+    },
+    "freshservice_en_attente": {
+      "outil": "ai_search_tickets",
+      "cle": true,
+      "chemins": [
+        "has_more",
+        "total",
+        "tickets[].id",
+        "tickets[].subject",
+        "tickets[].description_text",
+        "tickets[].status",
+        "tickets[].priority",
+        "tickets[].created_at",
+        "tickets[].updated_at"
+      ],
+      "plafond": 30,
+      "exiges": ["tickets"]
     }
   },
   "champs_fermes": {
     "ai_reply_to_ticket": {
+      "ticket_id": "identifiant"
+    },
+    "ai_add_ticket_note": {
       "ticket_id": "identifiant"
     }
   },
   "ecritures_controlees": {
     "ai_reply_to_ticket": {
       "body": "texte"
+    },
+    "ai_add_ticket_note": {
+      "body": "texte"
     }
   },
   "requis": {
-    "ai_reply_to_ticket": ["ticket_id", "body"]
+    "ai_reply_to_ticket": ["ticket_id", "body"],
+    "ai_add_ticket_note": ["ticket_id", "body"]
   },
   "sens": {
-    "body": "The public reply, emailed to the requester."
+    "body": "The text sent to the ticket: a reply is emailed to the requester, a note stays private to agents."
   },
   "cle": {
     "rang": 17,
@@ -78,7 +102,8 @@
       "motDePasseLitteral": "X"
     },
     "champsExclus": {
-      "ai_reply_to_ticket": ["cc_emails", "bcc_emails"]
+      "ai_reply_to_ticket": ["cc_emails", "bcc_emails"],
+      "ai_add_ticket_note": ["private"]
     }
   }
 }

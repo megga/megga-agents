@@ -529,7 +529,8 @@ describe("Formbricks : la liste des réponses réservée aux workflows", () => {
   it("déclarée dans le fichier de Formbricks seulement ; sans sa coupe à clé, ou exclue aussi, le chargement échoue", () => {
     expect(applicationCle("formbricks")!.actionsDesWorkflows).toEqual(["list_responses_ai"]);
     // A9 : la lecture de Toggl Track l'est aussi (test/workflows-a9.test.ts).
-    expect(APPLICATIONS_CLE.filter((a) => a.actionsDesWorkflows).map((a) => a.id)).toEqual(["formbricks", "toggl"]);
+    // W18 : les postes de Workable (test/workflows-w18-recrutement.test.ts).
+    expect(APPLICATIONS_CLE.filter((a) => a.actionsDesWorkflows).map((a) => a.id)).toEqual(["workable", "formbricks", "toggl"]);
     const fichier = (f: (x: Json) => void) => {
       const x = structuredClone(FICHIERS_APPLICATIONS.find(([n]) => n === "formbricks")![1]) as Json;
       f(x);

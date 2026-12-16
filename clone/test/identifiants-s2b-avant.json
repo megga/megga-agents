@@ -425,6 +425,12 @@
    "documents_pandadoc"
   ],
   [
+   "rh_recrutement__creer_candidat",
+   "workable",
+   "job_shortcode",
+   "shortcodes_workable"
+  ],
+  [
    "(cellules)",
    "airtable",
    "baseId",
