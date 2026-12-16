@@ -162,8 +162,8 @@ describe("A9 : la famille, le geste et le graphe, relus au chargement", () => {
     expect(reserveAuTitulaire(g)).toBe(true);
     const envoi = toutesLesEtapes(g).find((e) => e.id === "envoi-prepare") as Json;
     expect(JSON.parse(envoi.mapConfig).a).toEqual({ titulaire: "courriel" });
-    // Les dates de la période lues à l'horloge avant la lecture (comme rapport-positions) : un lancement à cheval sur minuit
-    // ne dit pas une autre semaine que celle que le geste a lue.
+    // Les dates de la période lues à l'horloge avant la lecture (comme rapport-positions) : l'écart avec les dates du geste,
+    // lues à son appel, se réduit à un mapping vide ; minuit pile entre les deux décalerait encore la période d'un jour.
     expect((g.graph as Json[]).map((e) => e.id)).toEqual(["debut", "fin", "temps-prepare", "temps", "consigne", "resume", "envoi-prepare", "envoi"]);
     expect(JSON.parse(((g.graph as Json[])[2]).mapConfig)).toEqual({});
     // La période dite à la rédaction : les mêmes jours que les dates du geste.

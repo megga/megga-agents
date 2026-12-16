@@ -23,7 +23,7 @@ import { baseFormbricks, jetonGhost, jugerFormbricks, jugerGhost } from "../appl
 import { instanceDe } from "../src/porte/instances";
 import { signer } from "../src/porte/session";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
-import { appeler, garder, genreTiers, gardeDe, texteArguments } from "../src/titulaire/tiers";
+import { appeler, garder, genreTiers, gardeDe, proposerConnexion, texteArguments } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, reglerConnexions, viderJournaux } from "./c3-outils";
 import { commeLInstance } from "./coupe-comme-instance";
@@ -550,6 +550,8 @@ describe("Formbricks : la liste des réponses réservée aux workflows", () => {
     for (const l of [premier, second]) expect(l).not.toContain(NOM);
     // La liste gardée (et son empreinte) n'a pas changé : l'outil y est toujours, pour le pont.
     expect(await dans(titulaire, async (m) => gardeDe(m as unknown as VraiMagasin, NOM)?.nom)).toBe("list_responses_ai");
+    // Une réservation partielle (A9) : Formbricks branché reste à ouvrir, proposer_connexion y renvoie.
+    expect(await dans(titulaire, async (m) => proposerConnexion(m as unknown as VraiMagasin, "Formbricks"))).toBe("Formbricks is already connected: open it with ouvrir_service.");
     expect(await vers(HOTES_FB)).toEqual([]);
   });
 
