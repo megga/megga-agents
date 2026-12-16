@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as aVide } from "@/app/api/admin/clones/effaces/route";
-import { FENETRE_JOURS, fermerComptesEffaces, fermerEffacesAuPassage, LOT_FERMETURE, modeFermeture } from "@/lib/admin/comptes";
+import { ECHECS_MAX, FENETRE_JOURS, fermerComptesEffaces, fermerEffacesAuPassage, LOT_FERMETURE, modeFermeture } from "@/lib/admin/comptes";
 import { noterConnexion } from "@/lib/admin/usage";
 import { lier } from "@/lib/clone";
 import type { Base } from "@/lib/donnees/base";
@@ -190,17 +190,18 @@ describe("la fermeture des comptes effacés", () => {
     // Le titulaire revient voir après l'effacement : son clone n'existe plus, la fermeture n'est pas retenue.
     await noterConnexion(etat.db, "efface", new Date(LE + JOUR));
     expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ fermes: [EFFACE], laisses: [] });
-    // Une connexion plus vieille que treize mois avant l'effacement ne retient rien non plus ; à 380 jours, si.
-    await noterConnexion(etat.db, "vivant", new Date(LE - 380 * JOUR));
+    // La dernière connexion d'un titulaire parti, d'ordinaire 365 à 400 jours avant l'effacement, ne retient rien ; à 300
+    // jours, si (le clone n'aurait pas dû effacer).
+    await noterConnexion(etat.db, "vivant", new Date(LE - 300 * JOUR));
     porte.finis = [VIVANT];
     expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ fermes: [], laisses: [{ titulaire: VIVANT, raison: "connexion" }] });
     await etat.db.ecrire("DELETE FROM compte_connexion WHERE utilisateur = ?", "vivant");
-    await noterConnexion(etat.db, "vivant", new Date(LE - 401 * JOUR));
+    await noterConnexion(etat.db, "vivant", new Date(LE - 380 * JOUR));
     porte.finis = [VIVANT];
     expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ fermes: [VIVANT] });
   });
 
-  it("une panne propre à un compte ne retient jamais les suivants, ni ne compte dans le lot ; tout est au journal", async () => {
+  it("une panne propre à un compte ne retient pas les suivants, ni ne compte dans le lot ; au journal : chaque fermeture, et les échecs au passage complet", async () => {
     await compte(etat.db, { id: "second", courriel: "second@exemple.test" });
     await lier(etat.db, "second", { titulaire: "t_second0001", zone: "europe" });
     porte.finis = [EFFACE, "t_second0001"];
@@ -211,6 +212,8 @@ describe("la fermeture des comptes effacés", () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     const r = await fermerComptesEffaces(etat.db, "ouverte");
     expect(r).toMatchObject({ echecs: [EFFACE], fermes: ["t_second0001"] });
+    // Un passage de l'heure : l'échec n'est pas noté (une ligne par heure et par compte sinon).
+    expect(await etat.db.tous("SELECT 1 FROM admin_journal WHERE resultat = 'erreur'")).toEqual([]);
     expect(await existe("second")).toBe(false);
     espion.mockImplementation(async () => Promise.reject(new Error("contrainte")));
     const ids: string[] = [];
@@ -220,16 +223,44 @@ describe("la fermeture des comptes effacés", () => {
       await lier(etat.db, `panne${i}`, { titulaire: ids[i], zone: "europe" });
     }
     porte.finis = [...ids, "t_second0001"];
-    expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ echecs: ids, fermes: [] });
+    expect(await fermerComptesEffaces(etat.db, "ouverte", process.env, 0, true)).toMatchObject({ echecs: ids, fermes: [] });
     // Au journal de l'admin, par le serveur : chaque fermeture et chaque échec, sans adresse.
     const lignes = await etat.db.tous<{ qui: string | null; action: string; cible: string; resultat: string; detail: string }>(
       "SELECT qui, action, cible, resultat, detail FROM admin_journal WHERE action = 'comptes.supprime' ORDER BY id");
     expect(lignes.map((l) => [l.qui, l.cible, l.resultat])).toEqual([
-      [null, `clone:${EFFACE}`, "erreur"],
       [null, "clone:t_second0001", "ok"],
       ...ids.map((t) => [null, `clone:${t}`, "erreur"]),
     ]);
     expect(JSON.parse(lignes[0].detail)).toEqual({ par: "effacement-douze-mois" });
+    espion.mockRestore();
+    err.mockRestore();
+  });
+
+  it("au passage complet, les comptes laissés vont au journal avec leur raison ; à l'heure, non", async () => {
+    await membre(etat.db, { utilisateur: "efface", role: "lecture", finAcces: "2026-12-01" });
+    await fermerComptesEffaces(etat.db, "ouverte");
+    expect(await etat.db.tous("SELECT 1 FROM admin_journal WHERE action = 'comptes.supprime'")).toEqual([]);
+    await fermerComptesEffaces(etat.db, "ouverte", process.env, 0, true);
+    const l = await etat.db.tous<{ cible: string; resultat: string }>("SELECT cible, resultat FROM admin_journal WHERE action = 'comptes.supprime'");
+    expect(l).toEqual([{ cible: `clone:${EFFACE}`, resultat: "laisse equipe" }]);
+    // À vide, rien au journal, même complet.
+    await fermerComptesEffaces(etat.db, "a-vide", process.env, 0, true);
+    expect(await etat.db.tous("SELECT 1 FROM admin_journal WHERE action = 'comptes.supprime'")).toHaveLength(1);
+  });
+
+  it("au plus ECHECS_MAX échecs par passage", async () => {
+    const auth = await import("@/lib/auth");
+    const espion = vi.spyOn(auth, "effacerCompteEnAttente").mockImplementation(async () => Promise.reject(new Error("contrainte")));
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const ids: string[] = [];
+    for (let i = 0; i < ECHECS_MAX + 2; i++) {
+      ids.push(`t_echec${String(i).padStart(4, "0")}`);
+      await compte(etat.db, { id: `echec${i}`, courriel: `echec${i}@exemple.test` });
+      await lier(etat.db, `echec${i}`, { titulaire: ids[i], zone: "europe" });
+    }
+    porte.finis = ids;
+    const r = await fermerComptesEffaces(etat.db, "ouverte");
+    expect(r.echecs).toEqual(ids.slice(0, ECHECS_MAX));
     espion.mockRestore();
     err.mockRestore();
   });
