@@ -186,6 +186,8 @@ describe("la table de W6 : relue au chargement", () => {
       capsule_crm: "CAPSULE_CRM_CREATE_TASK", dynamics365: "DYNAMICS365_CREATE_TASK",
       // W16 : la note Salesforce, l'affaire HubSpot.
       salesforce: "SALESFORCE_CREATE_NOTE", hubspot: "HUBSPOT_CREATE_DEAL",
+      // A7 : l'article Ghost en brouillon.
+      ghost: "ghost_create_post",
     };
     // W16 : chez Dynamics 365, le nom va à l'affaire, le texte à la note.
     const DYNAMICS: Record<string, string> = { name: "DYNAMICS365_DYNAMICSCRM_CREATE_OPPORTUNITY", note_text: "DYNAMICS365_CREATE_ANNOTATION" };

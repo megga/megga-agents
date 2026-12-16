@@ -125,6 +125,8 @@ const PORTES: Record<string, Json> = {
   },
 };
 const AVANT: Record<string, string[]> = { formulaires_enquetes__reponses: ["typeform"], site_web__creer_article: ["wordpress"] };
+/** Les neuf autres applications de la vague A7, laissées aux lots de code (choix de Julien du 15.12.2026). */
+const LAISSEES = ["contentful", "drupal", "jotform", "fillout", "tally", "matomo", "plausible", "posthog", "mixpanel"];
 const gesteJson = (nom: string) => (table as Json).gestes[nom] as Json;
 
 describe("la table du lot A7 : relue au chargement", () => {
@@ -142,10 +144,14 @@ describe("la table du lot A7 : relue au chargement", () => {
     for (const [n, x] of GESTES) if (n !== "site_web__creer_article") expect(x.applications.ghost, n).toBeUndefined();
     for (const [n, x] of GESTES) if (n !== "formulaires_enquetes__reponses") expect(x.applications.formbricks, n).toBeUndefined();
     expect(GESTES.get("site_web__creer_page")?.applications.ghost).toBeUndefined();
+    // Les neuf autres de la vague restent hors des gestes.
+    for (const [n, x] of GESTES) for (const a of LAISSEES) expect(x.applications[a], `${n} ${a}`).toBeUndefined();
   });
 
   it("les deux fichiers ferment la liste importée ; à clé, aucun outil épinglé ; l'enquête Formbricks a sa forme fermée", () => {
     expect(FICHIERS_APPLICATIONS.slice(-2).map(([n]) => n)).toEqual(["formbricks", "ghost"]);
+    for (const a of LAISSEES) expect(FICHIERS_APPLICATIONS.some(([n]) => n === a), a).toBe(false);
+    for (const a of LAISSEES) expect(applicationCle(a), a).toBeUndefined();
     expect(GESTES.get("formulaires_enquetes__reponses")!.applications.formbricks.version).toBeUndefined();
     expect(GESTES.get("site_web__creer_article")!.applications.ghost.version).toBeUndefined();
     expect(Object.keys(FORMES_FERMEES).at(-1)).toBe("enquetes_formbricks");
@@ -157,7 +163,11 @@ describe("la table du lot A7 : relue au chargement", () => {
     expect(fb.champs).toEqual([{ nom: "appUrl", secret: false, sorte: "adresse", defaut: "https://app.formbricks.com" }, { nom: "apiKey", secret: true }]);
     const gh = applicationCle("ghost")!;
     expect(gh).toMatchObject({ id: "ghost", nom: "Ghost", famille: "b", genreCle: "CUSTOM_AUTH", hotes: [], hoteDe: "site_url", logo: "ghost" });
-    expect(gh.champs.map((c) => [c.nom, c.secret, c.sorte])).toEqual([["site_url", false, "adresse"], ["admin_key_id", false, "identifiant"], ["admin_key_secret", true, undefined]]);
+    // L'identifiant et le secret de la clé à la forme que le jeton exige (jetonGhost) : une clé que la sonde ne pourrait pas
+    // signer est refusée par la porte, avant toute vérification.
+    expect(gh.champs.map((c) => [c.nom, c.secret, c.sorte, c.forme?.source])).toEqual([
+      ["site_url", false, "adresse", undefined], ["admin_key_id", false, undefined, "^[0-9a-f]{24,24}$"], ["admin_key_secret", true, undefined, "^[0-9A-Fa-f]{64,64}$"],
+    ]);
     expect(APPLICATIONS_CLE.map((x) => x.id).slice(-2)).toEqual(["formbricks", "ghost"]);
     expect(APPLICATIONS_CLE.length).toBe(21);
     expect([...hotesDeLaCle(fb, FB.cle)!]).toEqual([FB.hote]);
@@ -178,6 +188,7 @@ describe("la table du lot A7 : relue au chargement", () => {
     expect(cleValide(gh, GH.cle)).toBe(true);
     for (const cle of [
       { ...GH.cle, site_url: "atelier-rive.ghost.io" }, { ...GH.cle, site_url: "http://atelier-rive.ghost.io" }, { ...GH.cle, admin_key_id: "6762f0a1 b2c3" },
+      { ...GH.cle, admin_key_id: "6762F0A1B2C3D4E5F6A7B8C9" }, { ...GH.cle, admin_key_id: "6762f0a1b2c3d4e5f6a7b8c" }, { ...GH.cle, admin_key_id: "redaction" },
       { ...GH.cle, admin_key_secret: GH.cle.admin_key_secret.slice(1) }, { ...GH.cle, admin_key_secret: `${GH.cle.admin_key_secret.slice(1)}g` },
       { ...GH.cle, admin_key_secret: `${GH.cle.admin_key_id}:${GH.cle.admin_key_secret}` }, { ...GH.cle, autre: "x" }, { site_url: GH.cle.site_url, admin_key_id: GH.cle.admin_key_id },
     ])
@@ -475,6 +486,11 @@ describe("la sonde et l'adaptateur de la clé Ghost", () => {
     const hors = workerB().executer({ application: "ghost", action: "ghost_create_post", cle: { ...GH.cle, admin_key_secret: "zz" }, arguments: { title: "Essai", html: "<p>Essai</p>", status: "draft" } });
     expect(await message(hors)).toBe("clé invalide");
     expect(await sorties()).toEqual([]);
+    for (const site_url of ["https://127.0.0.1", "http://atelier-rive.ghost.io", "https://atelier-rive.ghost.io.megga.dev"]) {
+      const ailleurs = workerB().executer({ application: "ghost", action: "ghost_create_post", cle: { ...GH.cle, site_url }, arguments: { title: "Essai", html: "<p>Essai</p>", status: "draft" } });
+      expect(await message(ailleurs), site_url).toBe("clé invalide");
+    }
+    expect(await sorties()).toEqual([]);
     await reglerApplis({ echo: true });
     const { texte, erreur } = await workerB().executer({ application: "ghost", action: "ghost_create_post", cle: GH.cle, arguments: { title: "Essai", html: "<p>Essai</p>", status: "draft" } });
     expect(erreur).toBe(true);
@@ -495,6 +511,26 @@ describe("Ghost : l'article en brouillon, rien d'autre", () => {
     expect(CHAMPS_FERMES.ghost.ghost_create_post.status("draft")).toBeTruthy();
     for (const v of ["published", "scheduled", "Draft", ""]) expect(CHAMPS_FERMES.ghost.ghost_create_post.status(v), v).toBeFalsy();
     expect(ECRITURES_CONTROLEES.ghost).toEqual({ ghost_create_post: { title: "ligne", html: "article" } });
+  });
+
+  it("aucune autre écriture : ni publier, ni programmer, ni modifier, ni page, ni abonné, ni lettre ; le Worker les refuse avant tout appel", async () => {
+    const { outils } = await workerB().outils({ application: "ghost" });
+    const k = { id: "k-ghost", nom: "Ghost", url: "cle:ghost", cle: true, sujet: applicationCle("ghost")!.sujet } as never;
+    // Les lectures restent offertes ; la seule écriture est le brouillon.
+    expect(outils.filter((o) => (o.annotations as Json)?.readOnlyHint !== true).map((o) => o.nom)).toEqual(["ghost_create_post"]);
+    // Les lectures que le sas garde à valider (le plancher lu dans leur nom ou leur description) : constat rendu à la session.
+    expect(outils.filter((o) => (o.annotations as Json)?.readOnlyHint === true && genreTiers(o as never, k) !== "lire").map((o) => o.nom)).toEqual(["ghost_get_settings", "ghost_list_labels"]);
+    expect(genreTiers(outils.find((o) => o.nom === "ghost_create_post")! as never, k)).not.toBe("lire");
+    const POST = "6762f0a1b2c3d4e5f6a7b8d0";
+    const essais: [string, Json][] = [
+      ["ghost_publish_post", { post_id: POST, newsletter: "default-newsletter", email_segment: "all" }], ["ghost_schedule_post", { post_id: POST, published_at: "2027-01-01T08:00:00Z" }],
+      ["ghost_update_post", { post_id: POST, title: "Autre" }], ["ghost_create_page", { title: "Page", html: "<p>x</p>" }], ["ghost_copy_post", { post_id: POST }],
+      ["ghost_delete_post", { post_id: POST }], ["ghost_create_member", { email: "lea.rive@exemple.fr" }], ["ghost_create_newsletter", { name: "Lettre" }],
+      ["ghost_upload_image", { image: "x" }], ["create_post", { title: "Essai", html: "<p>Essai</p>" }], ["custom_api_call", { url: "/posts/", method: "POST" }],
+    ];
+    for (const [action, args] of essais) expect(await message(workerB().executer({ application: "ghost", action, cle: GH.cle, arguments: args })), action).toBe("outil tiers inconnu");
+    expect(await sorties()).toEqual([]);
+    expect(await ecritures()).toEqual([]);
   });
 
   it("par un agent : publier, programmer, un champ exclu ou un titre à balise sont refusés ; le brouillon est proposé, converti", async () => {
@@ -595,6 +631,17 @@ describe("synthese-enquete, avec Formbricks et avec Typeform", () => {
     expect(await lancer(titulaire, ID, { formulaire: ENQUETE, sujet: "Enquête" })).toMatchObject({ etat: "echec" });
     expect(await appelsModele()).toEqual([]);
     expect(await compteur(titulaire, "tiers_coupes_refusees")).toBe(1);
+  });
+
+  it("Formbricks : aucune réponse, ou aucune réponse finie : la lecture passe, rien du répondant n'arrive au modèle", async () => {
+    const { titulaire } = await titulaireAvec("a7-enquete-fb-vide@exemple.fr", "formbricks");
+    for (const data of [[], [REPONSE_FB(1, false)]]) {
+      await viderJournaux();
+      await reglerApplis({ fbReponses: { data, meta: { total: data.length } } });
+      expect(await lancer(titulaire, ID, { formulaire: ENQUETE, sujet: "Enquête" }), JSON.stringify(data).slice(0, 40)).toMatchObject({ etat: "en_pause" });
+      const redaction = (await redactions()).at(-1)!;
+      for (const parti of ["lea.rive@exemple.fr", "Avis 1", "cmrep", "Chrome"]) expect(redaction, parti).not.toContain(parti);
+    }
   });
 
   it("Typeform : la réponse coupée garde les réponses et le total ; ni adresse, ni téléphone, ni fichier, ni champ caché", async () => {

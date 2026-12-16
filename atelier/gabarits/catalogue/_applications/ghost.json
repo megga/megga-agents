@@ -40,7 +40,11 @@
       {
         "nom": "admin_key_id",
         "secret": false,
-        "sorte": "identifiant"
+        "forme": {
+          "genre": "signes",
+          "alphabet": ["hexadecimal_minuscule"],
+          "longueur": [24, 24]
+        }
       },
       {
         "nom": "admin_key_secret",

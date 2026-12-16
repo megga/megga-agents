@@ -372,6 +372,7 @@ describe("S2e : APPLICATIONS_CLE figé avant le déplacement", () => {
         expect(parForme, `${a.id}.${x.nom}`).toEqual(parCle);
       }
     }
-    expect(declarees).toBe(9);
+    // A7 : les deux moitiés de la clé d'administration de Ghost.
+    expect(declarees).toBe(11);
   });
 });
