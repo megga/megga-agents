@@ -1,10 +1,12 @@
-"""La fiche PDF composée par le gabarit pdfme (10.12.2026) et son contrôle avant envoi : rien ne se coupe, et une fiche
-dont le PDF ne montre pas tout ce qu'elle doit montrer ne part pas."""
+"""La fiche PDF et son contrôle avant envoi : rien ne se coupe, et une fiche dont le PDF ne montre pas tout ce qu'elle
+doit montrer ne part pas. Écrits pour le gabarit pdfme (10.12.2026) ; depuis Typst (16.12.2026), chaque essai tourne avec
+les deux moteurs : Typst, en service, et pdfme, gardé pour revenir en arrière (MEGGA_FICHE_MOTEUR=pdfme)."""
 
 import asyncio
 import base64
 import io
 import json
+import os
 import re
 import subprocess
 
@@ -40,6 +42,16 @@ FICHE = {
 PHOTOS = [jpeg_vrai(800, 600, graine=i) for i in range(5)]
 
 
+@pytest.fixture(autouse=True, params=["typst", "pdfme"])
+def moteur(request, monkeypatch):
+    """Le moteur de l'essai : le service le lit dans MEGGA_FICHE_MOTEUR, que fiches.composer lui passe."""
+    if request.param == "pdfme":
+        monkeypatch.setenv("MEGGA_FICHE_MOTEUR", "pdfme")
+    else:
+        monkeypatch.delenv("MEGGA_FICHE_MOTEUR", raising=False)
+    return request.param
+
+
 def composer(fiche=FICHE, photos=PHOTOS, version="marque", sans_prix=False):
     return asyncio.run(fiches.composer(fiche, photos, MODELE, version, sans_prix, "Four Seasons Properties"))
 
@@ -64,7 +76,10 @@ def test_une_fiche_longue_passe_le_controle_et_garde_tout():
 
 @avec_service
 def test_les_pages_de_suite_ont_la_meme_marge_haute():
-    """La première ligne de chaque page de texte, à la même hauteur (l'essai pdfme du matin collait le texte en haut)."""
+    """La première ligne de chaque page de texte, à la même hauteur (l'essai pdfme du matin collait le texte en haut).
+    Depuis Typst (16.12.2026), les équipements suivent le texte : une page peut s'ouvrir sur leur titre en petites
+    capitales (5,6 pt), aligné par le haut sur la même ligne que le texte ; sa ligne de base est donc plus haute, et la
+    page n'est pas comparée."""
     pdf = composer(photos=PHOTOS[:1])
     hauts = []
     for page in PdfReader(io.BytesIO(pdf)).pages[1:]:
@@ -72,10 +87,11 @@ def test_les_pages_de_suite_ont_la_meme_marge_haute():
 
         def voir(texte, cm, tm, fonte, taille):
             if texte.strip() and not re.fullmatch(r"\d\d|FOUR SEASONS PROPERTIES", texte.strip()):
-                ys.append(round(cm[5] + tm[5] * cm[3], 1))
+                ys.append((round(cm[5] + tm[5] * cm[3], 1), taille))
 
         page.extract_text(visitor_text=voir)
-        hauts.append(max(ys))
+        if ys and max(ys)[1] >= 8:
+            hauts.append(max(ys)[0])
     assert len(hauts) >= 3 and max(hauts) - min(hauts) < 0.6, hauts
 
 
@@ -83,7 +99,8 @@ def service(fiche, photos):
     """Le service de fiche lancé directement : le PDF et son bilan, sans contrôle."""
     demande = {"modele": MODELE, "fiche": fiche, "photos": [base64.b64encode(p).decode() for p in photos], "version": "marque",
                "sans_prix": False, "marque": "Four Seasons Properties"}
-    r = subprocess.run(["node", str(fiches.SERVICE)], input=json.dumps(demande).encode(), capture_output=True, check=True)
+    r = subprocess.run(["node", str(fiches.SERVICE)], input=json.dumps(demande).encode(), capture_output=True, check=True,
+                       env=dict(os.environ))  # MEGGA_FICHE_MOTEUR comprise : le moteur de l'essai
     return r.stdout, fiches.bilan_du_service(r.stderr)
 
 

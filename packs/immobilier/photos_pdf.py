@@ -616,13 +616,20 @@ async def poser_recue(octets: bytes | None, dossier: Path, cle: str, maximum: in
     return cle
 
 
-async def reduire_posees(dossier: Path, cles: list[str], maximum: int, cote: int, qualite: int = 88) -> dict[str, bytes | None]:
+async def reduire_posees(dossier: Path, cles: list[str], maximum: int, cote: int, qualite: int = 88, *,
+                         causes: dict[str, str | None] | None = None, echeance: float | None = None,
+                         srgb: bool = False) -> dict[str, bytes | None]:
     """Les photos posées par poser_recue, réduites en JPEG (au plus `maximum` octets et `cote` pixels) dans le processus à
-    part, d'un passage, avec ses limites et son échéance ; None pour celles qui n'y passent pas."""
+    part, d'un passage, avec ses limites et son échéance (`echeance` secondes de travail, ECHEANCE sans elle) ; None pour celles qui
+    n'y passent pas. `causes`, s'il est donné, reçoit la cause de chacune (None si elle est sortie ; « occupe » ou
+    « temps » : le processus n'a pas eu son tour ou son temps, la faute n'est pas la sienne). `srgb` : converties de leur
+    profil de couleurs en sRGB (la fiche) ; sinon le profil est perdu sans conversion, comme avant."""
     if not cles:
         return {}
-    b = await _travail({"tache": "recues", "dossier": str(dossier), "maximum": maximum, "cote": cote, "qualite": qualite},
-                       cles)
+    b = await _travail({"tache": "recues", "dossier": str(dossier), "maximum": maximum, "cote": cote, "qualite": qualite,
+                        **({"srgb": True} if srgb else {})}, cles, echeance=echeance)
+    if causes is not None:
+        causes.update({c: b.causes.get(c, "abimee") for c in cles})
     sortie = {}
     for c in cles:
         f = dossier / f"{c}.jpg"
@@ -661,7 +668,8 @@ _APP_GARDES = {0xE0: b"JFIF\0", 0xE2: b"ICC_PROFILE\0", 0xEE: b"Adobe"}
 def _sans_metadonnees(jpeg: bytes) -> bytes | None:
     """Le JPEG sans ses métadonnées, sans le réencoder : les segments APPn et COM retirés (sauf _APP_GARDES), la miniature
     du segment JFIF retirée, et rien après la fin de l'image (EOI). None s'il ne se lit pas jusqu'au bout : il faut alors
-    le réencoder. L'orientation n'est pas perdue : un JPEG ne part tel quel que sans orientation EXIF (_image)."""
+    le réencoder. L'orientation n'est pas perdue : un JPEG ne part tel quel que sans orientation EXIF (_image). Le profil
+    de couleurs reste : la fiche ne fait partir ainsi qu'un JPEG au profil reconnu (fiche._entete, profil_icc_reconnu)."""
     segments = _segments(jpeg)
     if segments is None:
         return None
@@ -677,6 +685,106 @@ def _sans_metadonnees(jpeg: bytes) -> bytes | None:
                 segment = b"\xff\xe0\x00\x10" + segment[4:16] + b"\x00\x00"  # sans miniature : 0 × 0 pixels
         sortie.append(segment)
     return b"".join(sortie)
+
+
+def profil_icc(jpeg: bytes) -> bytes | None:
+    """Le profil de couleurs d'un JPEG (ses segments APP2 ICC_PROFILE, remis dans l'ordre), lu dans ses seuls marqueurs ;
+    b"" s'il n'en a pas ; None s'il ne se lit pas jusqu'au bout ou si ses morceaux ne se suivent pas."""
+    segments = _segments(jpeg)
+    if segments is None:
+        return None
+    morceaux = {}
+    for m, debut, fin in segments:
+        if m == 0xE2 and jpeg[debut + 4:debut + 16] == b"ICC_PROFILE\0" and fin - debut >= 18:
+            morceaux[jpeg[debut + 16]] = jpeg[debut + 18:fin]
+    if not morceaux:
+        return b""
+    if sorted(morceaux) != list(range(1, len(morceaux) + 1)):
+        return None
+    return b"".join(morceaux[k] for k in sorted(morceaux))
+
+
+# Les profils de couleurs qu'une fiche garde tels quels (relecture du 16.12.2026) : sRGB IEC61966-2.1 (HP, celui de la
+# plupart des appareils et logiciels) et Display P3 (Apple, celui des iPhone), et rien d'autre dans leurs textes que ce que
+# ces profils portent d'origine. Un profil garde sinon son copyright et parfois le nom de l'appareil, qui viennent de la
+# photo : la fiche anonyme n'en porte rien ; la photo passe alors par le processus à part, qui la convertit en sRGB.
+PROFILS_GARDES = {"sRGB IEC61966-2.1", "Display P3"}
+_TEXTES_DE_PROFIL = {b"dmnd": {"IEC http://www.iec.ch"}, b"dmdd": {"IEC 61966-2.1 Default RGB colour space - sRGB"},
+                     b"vued": {"Reference Viewing Condition in IEC61966-2.1"}}
+_COPYRIGHT_DE_PROFIL = re.compile(r"(Copyright\s+(\(c\)\s+)?)?(\d{4}\s+)?(Apple Inc\.|Hewlett-Packard Company|Google Inc\.)(,?\s+\d{4})?")
+
+
+def _texte_icc(t: bytes) -> str | list[str] | None:
+    """Le texte d'une balise d'un profil (desc, text ou mluc, toutes ses langues), None si elle n'est pas du texte."""
+    genre = t[:4]
+    if genre == b"text":
+        return t[8:].split(b"\0", 1)[0].decode("latin-1")
+    if genre == b"desc" and len(t) >= 12:
+        n = int.from_bytes(t[8:12], "big")
+        return t[12:12 + n].split(b"\0", 1)[0].decode("latin-1")
+    if genre == b"mluc" and len(t) >= 16:
+        n, taille = int.from_bytes(t[8:12], "big"), int.from_bytes(t[12:16], "big")
+        textes = []
+        for k in range(min(n, 200)):
+            r = t[16 + k * taille:16 + k * taille + 12]
+            if len(r) < 12:
+                break
+            longueur, debut = int.from_bytes(r[4:8], "big"), int.from_bytes(r[8:12], "big")
+            textes.append(t[debut:debut + longueur].decode("utf-16-be", "replace"))
+        return textes
+    return None
+
+
+def profil_icc_reconnu(icc: bytes) -> bool:
+    """Un profil RVB que la fiche peut garder (PROFILS_GARDES) : lu en Python, octet par octet, sans bibliothèque de
+    couleurs (rien d'une photo ne se décode dans l'agent)."""
+    if len(icc) < 132 or int.from_bytes(icc[:4], "big") != len(icc) or icc[36:40] != b"acsp" or icc[16:20] != b"RGB ":
+        return False
+    n = int.from_bytes(icc[128:132], "big")
+    if n > 100 or 132 + 12 * n > len(icc):
+        return False
+    textes = {}
+    for k in range(n):
+        e = icc[132 + 12 * k:144 + 12 * k]
+        signature, debut, taille = e[:4], int.from_bytes(e[4:8], "big"), int.from_bytes(e[8:12], "big")
+        if debut + taille > len(icc):
+            return False
+        t = _texte_icc(icc[debut:debut + taille])
+        if t is not None:
+            textes[signature] = t if isinstance(t, list) else [t]
+    if not textes.get(b"desc") or any(t not in PROFILS_GARDES for t in textes[b"desc"]):
+        return False
+    for signature, t in textes.items():
+        if signature == b"desc":
+            continue
+        if signature == b"cprt":
+            if not all(_COPYRIGHT_DE_PROFIL.fullmatch(x.strip()) for x in t):
+                return False
+        elif not all(x in _TEXTES_DE_PROFIL.get(signature, ()) for x in t):
+            return False
+    return True
+
+
+_SRGB = None
+
+
+def _en_srgb(im: Image.Image) -> Image.Image:
+    """Une photo reçue convertie de son profil de couleurs (JPEG APP2, PNG iCCP) vers sRGB, en RVB ; telle quelle si elle
+    n'en a pas ou si le profil ne se lit pas. Seulement dans le processus à part (tâche « recues » de la fiche) : le
+    profil ne la suit pas (_jpeg ne l'écrit jamais), ses couleurs restent justes."""
+    global _SRGB
+    icc = im.info.get("icc_profile")
+    if not icc:
+        return im
+    try:
+        source = ImageCms.ImageCmsProfile(io.BytesIO(icc))
+        if _SRGB is None:
+            _SRGB = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB"))
+        if im.mode not in ("RGB", "CMYK", "L"):
+            im = _en_rgb(im)
+        return ImageCms.profileToProfile(im, source, _SRGB, outputMode="RGB") or im
+    except Exception:  # noqa: BLE001 - un profil illisible, ou d'un autre espace que l'image : la photo sans conversion
+        return im
 
 
 def _image(ob: StreamObject, cote: int | None, masque: bool = True) -> tuple[Image.Image | None, bytes | None]:
@@ -1314,14 +1422,14 @@ async def _passage(demande: dict, reste: float, par_image: bool) -> Passage:
 
 
 async def _travail(demande: dict, cles: list[str] | None = None, echec: str = "ce PDF n'a pas pu être traité",
-                   echec_temps: str = "ce PDF a pris trop de temps à traiter") -> Bilan:
+                   echec_temps: str = "ce PDF a pris trop de temps à traiter", echeance: float | None = None) -> Bilan:
     """Une tâche du processus à part, en ECHEANCE secondes de travail au plus (l'attente de son tour n'en est pas). Pour
     des images (`cles`) : s'il tombe (mémoire dépassée, DELAI sans nouvelle) sur l'une d'elles, elle compte comme trop
     grande et un nouveau passage reprend les suivantes, PLANTAGES_MAX fois au plus ; quand l'échéance tombe, les
     restantes comptent comme « temps », l'image en cours comprise (la faute n'est pas la sienne) ; sans tour en
     ATTENTE_MAX, comme « occupe ». ValueError : le PDF lui-même ne se traite pas (`echec`, `echec_temps`, OCCUPE, ou ce
-    que le processus en dit)."""
-    reste = float(ECHEANCE)
+    que le processus en dit). `echeance` : ECHEANCE sans elle, ou moins (la fiche, sous son verrou)."""
+    reste = float(ECHEANCE if echeance is None else echeance)
     total = Bilan()
     restantes = list(dict.fromkeys(cles or []))
     for _ in range(PLANTAGES_MAX):
@@ -1626,6 +1734,8 @@ def _principal() -> None:
                 dire(debut=cle)
                 try:
                     im = _photo_recue((dossier / f"{cle}.img").read_bytes(), int(demande["cote"]))
+                    if demande.get("srgb") is True:
+                        im = _en_srgb(im)
                     _ecrire(dossier / f"{cle}.jpg", _jpeg(im, int(demande["maximum"]), int(demande["cote"]), int(demande["qualite"])))
                     del im
                     dire(cle=cle, cause=None)

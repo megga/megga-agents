@@ -2072,8 +2072,9 @@ class Journal:
     # envoi_refuse : Meta a refusé un envoi après l'avoir accepté ; message_ancien : un message reçu trop tard pour une réponse ;
     # plafond : le plafond de tours du jour atteint (noyau/garde.py, Plafond)
     # reponse_lente : une réponse partie trop tard (lecture ou réponse, noyau/tour.py) ; delai_lecture et delai_reponse en gardent les secondes
+    # fiche_defaut : une fiche PDF partie avec un défaut de mise en page (packs/immobilier/annonces.py, noter_defauts)
     ALERTES = ("tour_echec", "envoi_echec", "vocal_illisible", "voix_echec", "rappel_echec", "mise_a_jour_bloquee", "envoi_refuse",
-               "message_ancien", "plafond", "reponse_lente")
+               "message_ancien", "plafond", "reponse_lente", "fiche_defaut")
 
     def __init__(self, url: str):
         self._e, self._t = _table(
