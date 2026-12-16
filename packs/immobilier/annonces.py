@@ -349,7 +349,8 @@ def prenom_du_courtier(s: Services) -> str:
     return getattr(getattr(s.gestion, "reglage", None), "courtier", None) or ""
 
 
-async def lire_photos(lire, sources: list, voulues: int | None = None) -> tuple[list[bytes], int, int, int]:
+async def lire_photos(lire, sources: list, voulues: int | None = None,
+                      rangs: list[int] | None = None) -> tuple[list[bytes], int, int, int]:
     """Les photos d'une fiche, lues une à une dans leur ordre : (photos, illisibles, trop lourdes, non traitées). Une photo
     qui ne se lit pas, qui n'est ni JPEG ni PNG, ou qui ne se décode pas même dans le processus à part, compte comme
     illisible. Une photo bonne mais qui n'a pas pu être réduite, le processus à part n'ayant pas pu s'isoler, s'étant
@@ -359,7 +360,8 @@ async def lire_photos(lire, sources: list, voulues: int | None = None) -> tuple[
     dès qu'il y en a `voulues` (relecture du 27.11.2026). Rien ne se décode dans l'agent (relecture du 06.12.2026) : une photo trop lourde (plus que sa part) ou
     dont le décodage serait trop grand pour l'agent est posée sur le disque dès sa lecture, puis réduite dans le processus à part, par
     groupes de GROUPE_RECUES. Chacune a sa part de POIDS_FICHE, POIDS_PHOTO_FICHE au plus et 150 Ko au moins, pour que 40
-    à 80 photos tiennent toutes (06.12.2026 : 34 sur 40 avec 1 Mo chacune)."""
+    à 80 photos tiennent toutes (06.12.2026 : 34 sur 40 avec 1 Mo chacune). `rangs`, s'il est donné, reçoit le rang dans
+    `sources` de chaque photo rendue, dans le même ordre."""
     nombre = min(len(sources), voulues or len(sources))
     part = min(POIDS_PHOTO_FICHE, max(PART_PHOTO_MIN, POIDS_FICHE // max(1, nombre)))
     photos, illisibles, poids, non_traitees = [], 0, 0, 0
@@ -380,6 +382,8 @@ async def lire_photos(lire, sources: list, voulues: int | None = None) -> tuple[
         else:
             photos.append(p)
             poids += len(p)
+            if rangs is not None:
+                rangs.append(rang)
         return True
 
     with tempfile.TemporaryDirectory(prefix=photos_pdf.PREFIXE) as d:
@@ -564,6 +568,8 @@ async def purger_transcriptions(s: Services, maintenant: float) -> float:
     try:
         await asyncio.to_thread(s.etats.purger, "pdf_lu:", maintenant - TRANSCRIPTION_DUREE, PURGE_MAX)
         await asyncio.to_thread(s.etats.purger, "lien:", maintenant - TRANSCRIPTION_DUREE, PURGE_MAX)
+        # La dernière fiche d'un bien hors du site (fiche_hors_site), aussi : sa clé entière sert de préfixe.
+        await asyncio.to_thread(s.etats.purger, CLE_FICHE_HORS_SITE, maintenant - TRANSCRIPTION_DUREE, PURGE_MAX)
     except Exception as e:  # noqa: BLE001
         logging.getLogger("megga").warning("transcriptions des PDF : purge manquée (%s)", type(e).__name__)
     return _PURGE["le"]
@@ -584,14 +590,17 @@ async def fiche_du_site(s: Services, compte: str, slug: str, version: str, langu
                         choisir: bool = True) -> tuple[bytes, str, dict]:
     """La fiche PDF d'une annonce du site : (octets, nom du fichier, fiche, avec le bilan de ses photos dans
     « photos_fiche »). Toutes ses photos, sauf si `maximum` en demande moins ; Claude choisit la couverture et l'ordre,
-    sauf `choisir` faux (l'ordre de l'annonce)."""
+    sauf `choisir` faux (l'ordre de l'annonce). Une fiche rangée (enregistree, étape 2 du plan de la fiche PDF) garde
+    l'ordre de ses photos, et sa version anonyme se contrôle comme celle d'un PDF reçu (fiches.verifier_anonyme) : ses
+    textes ont pu être changés à la main."""
     if not s.modele_fiche:
         raise ValueError("aucun modèle de fiche n'est réglé pour cette agence (réglage de MEGGA)")
-    choisir = choisir and s.choisisseuse is not None
     try:
-        fiche = (await s.gestion.appel(compte, "GET", f"/annonces/{slug}/fiche", params={"langue": langue})).get("fiche") or {}
+        r = await s.gestion.appel(compte, "GET", f"/annonces/{slug}/fiche", params={"langue": langue})
     except GestionErreur as e:
         raise ValueError(f"la gestion du site refuse : {e.message}") from e
+    fiche, enregistree = r.get("fiche") or {}, r.get("enregistree") is True
+    choisir = choisir and s.choisisseuse is not None and not enregistree
     if fiche.get("contact"):
         fiche["contact"]["site"] = s.gestion.site_du_bien(slug).removeprefix("https://")
     toutes = fiche.get("photos") or []
@@ -600,10 +609,103 @@ async def fiche_du_site(s: Services, compte: str, slug: str, version: str, langu
     photos = await mettre_en_ordre(s, photos, maximum, choisir)
     if version == "anonyme":
         fiche = fiches.anonymiser(fiche, s.marque)
+        if enregistree:
+            fiches.verifier_anonyme(fiche, fiches.noms_d_agence([], s.marque))
     pdf = await fiches.composer(fiche, photos, s.modele_fiche, version, sans_prix, s.marque)
     noter_defauts(s, pdf, slug)
     bilan = bilan_photos(pdf, photos, len(toutes), maximum, illisibles, lourdes, non_traitees)
     return pdf, fiches.nom_de_fichier(fiche.get("titre"), langue), {**fiche, "nb_photos": bilan["posees"], "photos_fiche": bilan}
+
+
+# La fiche rangée d'une annonce du site (étape 2 du plan de la fiche PDF, 16.12.2026) : la gestion la garde avec l'annonce,
+# en français et en anglais, à part de la description du site. Sans fiche rangée, la gestion rend celle d'aujourd'hui,
+# recomposée depuis l'annonce. Chaque lecture porte la révision de l'annonce (sha) ; une écriture la redonne, et la
+# gestion refuse (409) si l'annonce a changé depuis : une modification de Greg et une d'Alix ne s'écrasent pas.
+CHAMPS_FICHE = ("titre", "accroche", "description", "details", "equipements", "photos")
+CLE_FICHE_HORS_SITE = "fiche_hors_site"
+
+
+class FicheModifiee(ValueError):
+    """L'annonce a changé depuis la lecture de sa fiche (409 de la gestion) : relire la fiche, puis refaire la modification."""
+
+
+def _langue_de_fiche(langue: str) -> None:
+    if langue not in ("fr", "en"):
+        raise ValueError("langue : fr ou en")
+
+
+def _fiche_lue(r: dict) -> dict:
+    fiche, sha = r.get("fiche"), r.get("sha")
+    if not isinstance(fiche, dict) or not isinstance(sha, str) or not sha:
+        raise ValueError("la gestion du site rend une fiche sans sa révision")
+    return {"fiche": fiche, "sha": sha, "enregistree": r.get("enregistree") is True}
+
+
+async def lire_fiche(s: Services, compte: str, slug: str, langue: str) -> dict:
+    """La fiche d'une annonce du site dans une langue : {fiche, sha, enregistree}. `enregistree` faux : la fiche
+    recomposée depuis l'annonce, que personne n'a modifiée."""
+    _langue_de_fiche(langue)
+    try:
+        r = await s.gestion.appel(compte, "GET", f"/annonces/{slug}/fiche", params={"langue": langue})
+    except GestionErreur as e:
+        raise ValueError(f"la gestion du site refuse : {e.message}") from e
+    return _fiche_lue(r)
+
+
+async def ecrire_fiche(s: Services, compte: str, slug: str, langue: str, fiche: dict, sha: str) -> dict:
+    """Range la fiche d'une annonce du site dans une langue, d'après la révision `sha` lue avec elle : {fiche, sha,
+    enregistree}. Seuls les six champs de la fiche partent (CHAMPS_FICHE), jamais la description du site. L'annonce
+    changée depuis la lecture : FicheModifiee ; le site en cours de mise à jour : ValueError, à réessayer."""
+    _langue_de_fiche(langue)
+    if not isinstance(sha, str) or not sha:
+        raise ValueError("la révision de la fiche lue manque")
+    if not isinstance(fiche, dict):
+        raise ValueError("la fiche n'est pas un document")
+    manquants = [k for k in CHAMPS_FICHE if k not in fiche]
+    if manquants:
+        raise ValueError(f"champs de la fiche manquants : {', '.join(manquants)}")
+    corps = {"langue": langue, "sha": sha, "fiche": {k: fiche[k] for k in CHAMPS_FICHE}}
+    try:
+        r = await s.gestion.appel(compte, "PUT", f"/annonces/{slug}/fiche", corps=corps)
+    except GestionErreur as e:
+        # Deux 409 dans la gestion (depot.mjs) : l'annonce changée depuis la lecture, ou le site en cours de mise à jour
+        # (trois conflits d'écriture de suite), où la fiche n'a pas changé et la même écriture repasse un peu plus tard.
+        if e.statut == 409 and "changé entre-temps" in e.message:
+            raise FicheModifiee("la fiche a été modifiée entre-temps : relis-la avant de la changer") from e
+        if e.statut == 409 and "en cours de mise à jour" in e.message:
+            raise ValueError("le site est en cours de mise à jour : réessaie dans une minute, la fiche n'a pas changé") from e
+        raise ValueError(f"la gestion du site refuse : {e.message}") from e
+    return {**_fiche_lue(r), "enregistree": True}
+
+
+def ranger_fiche_hors_site(s: Services, personne: str, fiche: dict, version: str, langue: str, sans_prix: bool,
+                           medias: list[int], source: dict | None) -> None:
+    """La dernière fiche composée pour un bien hors du site, dans l'état de la personne : une seule, la plus récente.
+    La fiche telle que passée au compositeur, les numéros des médias de ses photos dans leur ordre (jamais les octets),
+    la source ({"pdf": numéro} ou {"lien": lien}, None pour des photos reçues seules) et l'heure."""
+    s.etats.ecrire(personne, CLE_FICHE_HORS_SITE, {
+        "fiche": fiche, "version": version, "langue": langue, "sans_prix": bool(sans_prix),
+        "medias": [int(n) for n in medias], "source": source, "quand": time.time()})
+
+
+def fiche_hors_site(s: Services, personne: str) -> dict | None:
+    """La dernière fiche composée pour un bien hors du site de cette personne (ranger_fiche_hors_site), ou None."""
+    etat = s.etats.lire(personne, CLE_FICHE_HORS_SITE)
+    return etat if isinstance(etat, dict) and isinstance(etat.get("fiche"), dict) else None
+
+
+def rangs_ordonnes(avant: list[bytes], apres: list[bytes]) -> list[int]:
+    """Le rang dans `avant` de chaque photo de `apres` (mettre_en_ordre rend les mêmes objets, choisis et réordonnés)."""
+    libres = list(range(len(avant)))
+    sortie = []
+    for p in apres:
+        k = next((i for i in libres if avant[i] is p), None)
+        if k is None:
+            k = next((i for i in libres if avant[i] == p), None)
+        if k is not None:
+            libres.remove(k)
+            sortie.append(k)
+    return sortie
 
 
 def chiffres_lus(c: dict) -> str:
@@ -2677,6 +2779,7 @@ def outils(s: Services) -> list:
                 return page_lue
             medias = medias or page_lue["medias"]
         src = "de la page" if page_lue else "du PDF"
+        a_garder = None  # la fiche d'un bien hors du site, gardée après son envoi
         annoncees_page = int(page_lue.get("annoncees") or 0) if page_lue else 0
         if slug:
             await lire(compte, slug)
@@ -2698,7 +2801,8 @@ def outils(s: Services) -> list:
                 except Exception:
                     return None
 
-            photos, illisibles, lourdes, non_traitees = await lire_photos(media_ou_rien, lot, a_lire(maximum, choisir))
+            rangs: list[int] = []  # le rang dans `lot` de chaque photo lue : ses médias pour la fiche gardée
+            photos, illisibles, lourdes, non_traitees = await lire_photos(media_ou_rien, lot, a_lire(maximum, choisir), rangs)
             if not photos:
                 raise ValueError("aucune des photos reçues ne se lit : demande-les de nouveau au courtier")
             # Un PDF reçu : sa transcription (lue maintenant si lire_pdf ne l'a pas encore fait), découpée sans modèle. Ce que
@@ -2867,8 +2971,16 @@ def outils(s: Services) -> list:
                                   + (f" (et {len(remplacees) - 5} de plus)" if len(remplacees) > 5 else ""))
                 if version == "anonyme":
                     pertes.append(controles_de_page(page_lue))
+            lues = photos
             photos = await mettre_en_ordre(s, photos, maximum, choisir)
             pdf = await fiches.composer(fiche, photos, s.modele_fiche, version, sans_prix, s.marque)
+            # La fiche composée, gardée pour la personne une fois partie (plus bas) : les médias de ses photos dans leur ordre.
+            ordre = rangs_ordonnes(lues, photos)
+            if len(ordre) == len(photos) and len(rangs) == len(lues):
+                a_garder = (fiche, [choisies[rangs[i]][0] for i in ordre],
+                            {"pdf": numero_pdf} if source else {"lien": lien} if page_lue else None)
+            else:
+                logging.getLogger("megga").warning("fiche hors du site non gardée : photos sans leurs médias")
             noter_defauts(s, pdf, "lien" if page_lue else "plaquette" if source else "photos reçues")
             nom = fiches.nom_de_fichier(fiche.get("titre"), langue)
             bilan = bilan_photos(pdf, photos, len(choisies), maximum, illisibles, lourdes, non_traitees)
@@ -2877,6 +2989,14 @@ def outils(s: Services) -> list:
                 n_photos = f"{bilan['posees']} photo(s) sur les {annoncees_page} que la page annonce"
         media = await s.exp.televerser(fiches.envoyable(pdf), "application/pdf", nom)
         await s.exp.document(personne, nom, media_id=media, legende=court(fiche.get("titre"), 1024))
+        if a_garder is not None:
+            # La fiche qui vient de partir (étape 2 du plan de la fiche PDF) : « enlève la page 4 » vise celle-ci. Un envoi
+            # raté ne garde rien ; une panne de l'état ne change rien à la réponse.
+            try:
+                await asyncio.to_thread(ranger_fiche_hors_site, s, personne, a_garder[0], version, langue, sans_prix,
+                                        a_garder[1], a_garder[2])
+            except Exception as e:  # noqa: BLE001
+                logging.getLogger("megga").warning("fiche hors du site non gardée (%s)", type(e).__name__)
         if s.conversations is not None:
             s.conversations.noter_envoi(personne, "document", nom)
         quoi = "anonyme" if version == "anonyme" else "avec logo et coordonnées"
