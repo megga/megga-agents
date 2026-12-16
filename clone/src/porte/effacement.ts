@@ -23,7 +23,12 @@
 //   jour annoncé passée dans le fuseau gardé (Titulaire.avisEffacement) ;
 // - une preuve d'absence qui ne dépende pas de la seule écriture de `vu_le` (src/index.ts l'écrit sans relever ses pannes),
 //   et une décision sur ce qui compte comme retour : aujourd'hui, seules les requêtes du clone avec session avancent `vu_le`,
-//   pas une connexion à la console seule (/interne/session).
+//   pas une connexion à la console seule (/interne/session) ;
+// - une décision sur l'accès offert puis retiré : `sans_le` et `veille_le` restent ceux d'avant l'offre, donc la période
+//   offerte compte aujourd'hui comme absence, et l'avis peut partir dès le retrait. À trancher avant d'effacer ;
+// - l'ordre : la première écriture est `UPDATE titulaires SET etat = 'efface' … WHERE` sur les mêmes valeurs relues
+//   (`sans_le`, `vu_le IS ?`, `veille_le`, `avis_effacement_le`, et la condition de candidat), `changes` vérifié, ce qui
+//   coupe les sessions ; l'instance ne se vide qu'ensuite, et un retour pendant ce temps trouve un compte fermé.
 
 import type { Env } from "../env";
 import { instanceDe } from "./instances";
@@ -87,7 +92,7 @@ export type Rapport = {
   vivants: string[];
   /** L'instance refuse (offert, essai, pause, pas d'avis de veille, pas d'adresse…), ou le client est inconnu de Stripe. */
   refuses: string[];
-  /** L'avis n'est pas parti : la marque est retirée, le passage suivant réessaie. */
+  /** L'avis n'est pas parti : rien n'est marqué, le passage suivant réessaie. */
   echecs: string[];
   /** Plus de LOT_AVIS candidats : le reste attend. */
   lotPlein: boolean;
@@ -108,7 +113,7 @@ const CANDIDAT =
 
 /**
  * Un passage : les candidats de l'annuaire, parcourus par identifiant depuis un point tiré au hasard puis repris au début
- * (comme la veille) ; chacun relu chez Stripe ; en « ouverte », l'avis marqué puis demandé à l'instance. `mode` peut être
+ * (comme la veille) ; chacun relu chez Stripe ; en « ouverte », l'avis demandé à l'instance, puis marqué. `mode` peut être
  * forcé à « a-vide » (la route de l'administration). `depart` : pour les essais.
  */
 export async function passage(env: Env, maintenant = Date.now(), mode: ModeAvis = modeAvis(env), depart = departAuHasard()): Promise<Rapport> {
@@ -184,12 +189,14 @@ async function avertir(env: Env, l: LigneAvis, maintenant: number, r: Rapport): 
     (issue === "refuse" ? r.refuses : r.echecs).push(l.id);
     return issue;
   }
-  // Une visite entre l'envoi et la marque : la marque ne se pose pas, l'avis suivant dira la nouvelle date.
+  // Une visite entre l'envoi et la marque : la marque ne se pose pas, l'avis suivant dira la nouvelle date. Une panne de
+  // l'annuaire ici n'arrête pas le passage : le suivant reçoit « deja » de l'instance et pose la marque.
   await env.ANNUAIRE.prepare(
     `UPDATE titulaires SET avis_effacement_le = ? WHERE id = ? AND sans_le = ? AND vu_le IS ? AND veille_le = ? AND ${CANDIDAT}`,
   )
     .bind(maintenant, l.id, l.sans_le, l.vu_le, l.veille_le)
-    .run();
+    .run()
+    .catch(() => undefined);
   r.avis.push({ id: l.id, effacementLe: annonce });
   return issue;
 }

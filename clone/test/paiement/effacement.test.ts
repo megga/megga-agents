@@ -256,6 +256,48 @@ describe("l'avis des onze mois, paiement réel simulé", () => {
     expect(envoye.sujet).toBe(francais(`Votre compte sera effacé le ${dateFr(new Date(a.effacementLe), "Pacific/Kiritimati")}`));
   });
 
+  it("une coupure après la lecture de la porte : l'instance relit l'annuaire et n'écrit rien", async () => {
+    const { t } = await enVeille(345);
+    const l = await ligne(t.titulaire);
+    const signe = { sans_le: l.sans_le, vu_le: l.vu_le };
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET coupe = 1 WHERE id = ?").bind(t.titulaire).run();
+    const rendu = await (await instanceDe(env, t.titulaire, "europe")).avisEffacement({
+      sansLe: l.sans_le,
+      effacementLe: effacementLe(signe),
+      annonce: annonceLe(signe, Date.now()),
+      vuLe: l.vu_le,
+      veilleLe: l.veille_le,
+    });
+    expect(rendu).toEqual({ issue: "refuse" });
+    expect(await avisEnvoyes()).toHaveLength(0);
+  });
+
+  it("deux passages en même temps : un seul e-mail, une seule marque", async () => {
+    const { t } = await enVeille(345);
+    const maintenant = Date.now();
+    const [a, b] = await Promise.all([passage(env, maintenant, "ouverte", ""), passage(env, maintenant + 1, "ouverte", "")]);
+    expect([...a.avis, ...b.avis].map((x) => x.id)).toEqual([t.titulaire, t.titulaire]);
+    expect(await avisEnvoyes()).toHaveLength(1);
+    expect([maintenant, maintenant + 1]).toContain((await ligne(t.titulaire)).avis_effacement_le);
+  });
+
+  it("une visite entre l'envoi et la marque : la marque ne se pose pas, le compte sort de la file", async () => {
+    const { t } = await enVeille(345);
+    const l = await ligne(t.titulaire);
+    const signe = { sans_le: l.sans_le, vu_le: l.vu_le };
+    const rendu = await (await instanceDe(env, t.titulaire, "europe")).avisEffacement({
+      sansLe: l.sans_le,
+      effacementLe: effacementLe(signe),
+      annonce: annonceLe(signe, Date.now()),
+      vuLe: l.vu_le,
+      veilleLe: l.veille_le,
+    });
+    expect(rendu.issue).toBe("envoye");
+    expect((await appel("/moi", { jeton: t.jeton })).statut).toBe(200);
+    expect((await passage(env, Date.now(), "ouverte")).examines).toBe(0);
+    expect((await ligne(t.titulaire)).avis_effacement_le).toBeNull();
+  });
+
   it("trop tôt, ou jamais mis en veille : rien", async () => {
     const { t } = await enVeille(300);
     expect((await passage(env, Date.now(), "ouverte")).avis).toEqual([]);
@@ -269,7 +311,7 @@ describe("l'avis des onze mois, paiement réel simulé", () => {
     expect(await avisEnvoyes()).toHaveLength(0);
   });
 
-  it("une veille posée dans l'annuaire sans que son avis soit parti : l'instance refuse, la marque est retirée", async () => {
+  it("une veille posée dans l'annuaire sans que son avis soit parti : l'instance refuse, aucune marque posée", async () => {
     const { t } = await resilie();
     await reculer(t.titulaire, 345);
     await env.ANNUAIRE.prepare("UPDATE titulaires SET veille_le = ? WHERE id = ?").bind(Date.now() - 10 * JOUR, t.titulaire).run();
@@ -287,7 +329,7 @@ describe("l'avis des onze mois, paiement réel simulé", () => {
     expect(await avisEnvoyes()).toHaveLength(0);
   });
 
-  it("l'instance n'est pas sans abonnement (un accès offert) : la marque retirée, aucun avis", async () => {
+  it("l'instance n'est pas sans abonnement (un accès offert) : aucune marque posée, aucun avis", async () => {
     const { t } = await enVeille(345);
     expect((await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: t.titulaire, offre: "pro" } })).statut).toBe(200);
     // L'annuaire relu de travers (« sans » alors que l'instance est offerte) : l'instance a le dernier mot.
@@ -297,7 +339,7 @@ describe("l'avis des onze mois, paiement réel simulé", () => {
     expect(await avisEnvoyes()).toHaveLength(0);
   });
 
-  it("l'envoi en panne : la marque retirée, la date oubliée ; le passage suivant envoie", async () => {
+  it("l'envoi en panne : aucune marque posée, la date oubliée ; le passage suivant envoie", async () => {
     const { t } = await enVeille(345);
     await panne(true);
     try {

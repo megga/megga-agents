@@ -420,6 +420,8 @@ export class Titulaire extends DurableObject<Env> {
       if (!m.env.COURRIEL || !m.env.COURRIEL_COMPTE_DE || !(await m.courriel())) return { issue: "refuse" };
       // Le compte relu dans l'annuaire juste avant d'écrire : une visite (qui change `vu_le` et lève la veille), un
       // abonnement ou une coupure depuis la lecture de la porte, et le titulaire ne reçoit rien.
+      // Reste une fenêtre, le temps de l'envoi : une visite ou un paiement pendant ces quelques instants laisse partir l'e-mail,
+      // mais la marque de l'annuaire ne se pose pas et l'`effacementLe` gardé ne correspond plus : aucun effacement n'en suit.
       const l = await m.env.ANNUAIRE.prepare("SELECT etat, coupe, statut, sans_le, vu_le, veille_le FROM titulaires WHERE id = ?")
         .bind(id)
         .first<{ etat: string; coupe: number; statut: string | null; sans_le: number | null; vu_le: number | null; veille_le: number | null }>();
