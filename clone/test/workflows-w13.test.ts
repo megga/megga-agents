@@ -545,7 +545,8 @@ describe("le workflow de W13 : relu au chargement", () => {
     // La consigne, en anglais, dit ce que la synthèse ne voit pas, sans nom de fichier ni domaine.
     const w = JSON.stringify(x.workflow.graph);
     expect(w).toContain("no attachments, people, linked records or lists");
-    expect(w).toContain("If records is empty, say that the table has no rows.");
+    expect(w).toContain("If records or values is empty or missing, say that the table has no rows.");
+    expect(w).toContain("For a database, say that you see only");
     expect(w).toContain("If a note from MEGGA after the data says it was cut, say that only part of the table was read.");
     expect(w).not.toMatch(/\.(?:md|json|ts|js|com|ch|ai)\b|https?:/);
   });
