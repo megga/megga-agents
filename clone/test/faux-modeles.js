@@ -2533,7 +2533,8 @@ const APPLIS_DEFAUT = {
   // A6 : Workable (wkComptes : les comptes que voit le jeton ; wkCandidats : la réponse entière de la liste).
   wkComptes: null, wkCandidats: null, wkLimite: false,
   // A7 : Formbricks (fbReponses : la réponse entière de la liste ; fbMoi : celle de la vérification) et Ghost.
-  fbReponses: null, fbMoi: null, fbLimite: false, ghLimite: false,
+  // ghEquipe : le corps de la lecture de l'équipe (la vérification de Ghost).
+  fbReponses: null, fbMoi: null, fbLimite: false, ghLimite: false, ghEquipe: null,
   // W17 : les factures récurrentes d'Invoice Ninja (null : celle de l'essai ; [] : aucune).
   w17Recurrentes: null,
 };
@@ -2889,13 +2890,14 @@ function fauxWorkable(url, methode, entetes) {
  * ce qu'elle voit (GET /api/v1/management/me, la vérification), les réponses d'une enquête (GET /api/v2/management/responses,
  * dans « data », le total dans « meta »), sur app.formbricks.com ou sur un serveur auto-hébergé. Chaque réponse porte ce que
  * la coupe retire : son identifiant, le contact et ses attributs, les coordonnées et l'adresse tapées (des listes), la page,
- * l'agent utilisateur, le pays. `fbReponses` remplace le corps entier de la liste ; `fbMoi`, celui de la vérification ;
+ * l'agent utilisateur, le pays ; et, dans « data », un champ caché (l'e-mail passé dans le lien), une réponse à une question
+ * de téléphone et l'e-mail vérifié (« verifiedEmail »), que la règle « coordonnees » de la coupe écarte. `fbReponses` remplace le corps entier de la liste ; `fbMoi`, celui de la vérification ;
  * `fbLimite` : un 429 ; `echo` : l'en-tête reçu recopié dans l'erreur.
  */
 const FORMBRICKS = { hotes: ["app.formbricks.com", "sondages.atelier-rive.ch"], cle: "fbk_CleEssaiFormbricks0123456789" };
 const REPONSE_FB = (i, fini, o = {}) => ({
   id: `cmrep${i}x7k2q9w3e5r1t8y4u6`, createdAt: `2026-12-1${i}T09:00:00.000Z`, updatedAt: `2026-12-1${i}T09:05:00.000Z`, surveyId: "cmvgti6ni2lkc01roliy4l0oq",
-  finished: fini, data: { avis: `Avis ${i} : le pain était froid.`, note: 4, canal: "En boutique", sujets: ["prix", "attente"], coordonnees: ["Léa", "Rive", "lea.rive@exemple.fr", "+41225550102", "Atelier Rive"], adresse: ["12 rue du Rhône", "", "Genève", "", "1204", "Suisse"] },
+  finished: fini, data: { avis: `Avis ${i} : le pain était froid.`, note: 4, canal: "En boutique", sujets: ["prix", "attente"], coordonnees: ["Léa", "Rive", "lea.rive@exemple.fr", "+41225550102", "Atelier Rive"], adresse: ["12 rue du Rhône", "", "Genève", "", "1204", "Suisse"], client: "lea.rive@exemple.fr", q7tph3: "+41 22 555 01 02", verifiedEmail: "lea.rive@exemple.fr" },
   variables: { score: 4 }, ttc: { _total: 6276 }, tags: [], contact: { id: "cmcont8k2q9w3e5r1t8y4u6p" }, contactAttributes: { email: "lea.rive@exemple.fr", userId: "client-1042" },
   meta: { url: "https://app.formbricks.com/s/cmvgti6ni2lkc01roliy4l0oq?client=1042", source: "link", userAgent: { browser: "Chrome", os: "macOS", device: "desktop" }, country: "CH" },
   singleUseId: "su-8k2q9w3e", language: "fr", endingId: null, displayId: "cmdisp8k2q9w3e5r1t8y4u", ...o,
@@ -2919,7 +2921,7 @@ function fauxFormbricks(url, methode, entetes) {
  * Le faux Ghost (lot A7 du plan 29), d'après @activepieces/piece-ghostcms 0.4.5 : l'API d'administration d'un site, sous
  * /ghost/api/admin, chaque requête signée d'un jeton HS256 (« Ghost <jeton> ») que ce faux relit comme Ghost : l'identifiant
  * de la clé en « kid », le secret lu en hexadécimal, l'audience « /admin/ », cinq minutes au plus. Un membre de l'équipe
- * (GET /users/, la vérification) ; un article créé (POST /posts/), gardé dans les écritures, rendu avec son statut.
+ * (GET /users/, la vérification ; `ghEquipe` remplace son corps) ; un article créé (POST /posts/), gardé dans les écritures, rendu avec son statut.
  * `ghLimite` : un 429 ; `echo` : l'en-tête reçu recopié dans l'erreur.
  */
 const GHOST = { hote: "atelier-rive.ghost.io", id: "6762f0a1b2c3d4e5f6a7b8c9", secret: "9c1f4e7a2b5d8c0e3f6a9b2c5d8e1f4a7b0c3d6e9f2a5b8c1d4e7f0a3b6c9d2e" };
@@ -2947,7 +2949,7 @@ async function fauxGhost(url, methode, entetes, corps) {
   if (applis.retiree || !(await jetonGhostValide(entetes.get("authorization")))) return erreurGhost(401, "UnauthorizedError", "Invalid token");
   // La piece écrit « /posts », sans barre finale ; les deux formes mènent au même endroit, comme chez Ghost.
   const r = `${url.pathname.slice("/ghost/api/admin".length).replace(/\/+$/, "")}/`;
-  if (methode === "GET" && r === "/users/") return json({ users: [{ id: "1", name: "Rédaction", slug: "redaction", email: "redaction@atelier-rive.example", status: "active" }], meta: { pagination: { page: 1, limit: 1, pages: 1, total: 1 } } });
+  if (methode === "GET" && r === "/users/") return json(applis.ghEquipe ?? { users: [{ id: "1", name: "Rédaction", slug: "redaction", email: "redaction@atelier-rive.example", status: "active" }], meta: { pagination: { page: 1, limit: 1, pages: 1, total: 1 } } });
   if (methode === "POST" && r === "/posts/") {
     noterEcriture(url, methode, corps);
     const x = (JSON.parse(corps || "{}").posts ?? [])[0] ?? {};

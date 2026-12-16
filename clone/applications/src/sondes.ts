@@ -262,7 +262,7 @@ export function jetonGhost(id: string, secret: string, maintenant = Math.floor(D
  * Ghost (lot A7 du plan 29) : un membre de l'équipe au plus (GET /ghost/api/admin/users/?limit=1, la lecture de la
  * vérification de la piece), sur l'adresse tapée, le jeton signé par jetonGhost en « Ghost <jeton> ». Une adresse qui n'est
  * pas sûre, ou une clé hors de sa forme, ne part pas. La vérification de la piece rend un refus sur toute erreur : un 429 ou
- * une erreur de serveur ne disent rien de la clé (injoignableGhost).
+ * une erreur de serveur ne disent rien de la clé (jugerGhost).
  */
 export const sondeGhost: Sonde = (auth) => {
   const base = adresseSure(champ(auth, "site_url"));
@@ -272,7 +272,18 @@ export const sondeGhost: Sonde = (auth) => {
     entetes: jeton === null ? ({} as Record<string, string>) : { authorization: `Ghost ${jeton}` },
   };
 };
-export const injoignableGhost = (statut: number) => statut === 429 || statut >= 500;
+/**
+ * La réponse de Ghost (relecture du 16.12.2026, sur le modèle de jugerFormbricks) : acceptée seulement en 2xx avec un objet
+ * JSON qui porte une liste « users » (l'équipe que lit la sonde) ; refusée sur un 401 ou un 403. Un 429, une erreur de
+ * serveur, tout autre statut et un 2xx d'une autre forme (une page d'accueil, un site qui n'est pas un Ghost) ne disent rien
+ * de la clé : injoignable.
+ */
+export function jugerGhost(statut: number, corps: unknown): Jugement {
+  if (statut === 401 || statut === 403) return "refusee";
+  if (statut < 200 || statut >= 300) return "injoignable";
+  const objet = corps && typeof corps === "object" && !Array.isArray(corps) ? (corps as Record<string, unknown>) : undefined;
+  return Array.isArray(objet?.users) ? "acceptee" : "injoignable";
+}
 
 /**
  * WordPress : l'utilisateur de la clé, son identifiant seul (GET /wp-json/wp/v2/users/me), sur l'adresse du site sans barre

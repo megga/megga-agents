@@ -261,7 +261,7 @@ export type FichierApplication = Readonly<{
   conversions_micros?: Readonly<Record<string, Readonly<{ comportement: string; outil: string; lignes: string; chemins: readonly Liste[]; vide: Liste; vide_avec: string }>>>;
   depassements?: Readonly<Record<string, Readonly<{ conversion: string; depense: Liste; budget: Liste; fuseau: Readonly<{ requete: string; chemin: Liste }>; plafond: number }>>>;
   coupes_dites?: Readonly<Record<string, Readonly<{ conversion: string; plafond: number }>>>;
-  coupes?: Readonly<Record<string, Readonly<{ outil: string; cle?: true; chemins: Liste; plafond?: number; exiges: Liste }>>>;
+  coupes?: Readonly<Record<string, Readonly<{ outil: string; cle?: true; chemins: Liste; plafond?: number; exiges: Liste; ecarte?: Liste }>>>;
   /**
    * Les fiches lues (W16, FICHES_LUES) : par geste de recherche, la lecture dont la réponse coupée donne l'identifiant d'une
    * fiche (commun/gestes.ts, ficheLue) : l'outil et sa coupe, la liste des fiches, le chemin de l'identifiant et celui de ses
@@ -667,7 +667,7 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
   lu("coupes", (v) =>
     l.dico(v, "coupes", [], NOM, (x, c) => {
       const s = "coupes";
-      const d = l.objet(x, s, c, ["outil", "chemins", "exiges"], ["cle", "plafond"]);
+      const d = l.objet(x, s, c, ["outil", "chemins", "exiges"], ["cle", "plafond", "ecarte"]);
       if (d.cle !== undefined && d.cle !== true) l.refus(s, [...c, "cle"], "voie invalide");
       return Object.freeze({
         outil: l.nom(d.outil, OUTIL, s, [...c, "outil"]),
@@ -675,6 +675,8 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
         chemins: l.chemins(d.chemins, s, [...c, "chemins"]),
         ...(d.plafond !== undefined ? { plafond: l.entier(d.plafond, s, [...c, "plafond"], 1, 1000) } : {}),
         exiges: l.liste(d.exiges, s, [...c, "exiges"], CHAMP),
+        // Les règles nommées de la coupe : leur nom est lu par commun/coupes.ts (lireCoupe, ECARTEES).
+        ...(d.ecarte !== undefined ? { ecarte: l.liste(d.ecarte, s, [...c, "ecarte"], NOM) } : {}),
       });
     }),
   );

@@ -3905,7 +3905,7 @@
         "[\"formbricks_reponses\",\"dynamics365\",\"DYNAMICS365_QUERY_TASKS\"]": "<indéfini>",
         "[\"formbricks_reponses\",\"folk\",\"list_tasks\"]": "<indéfini>",
         "[\"formbricks_reponses\",\"folk\",\"search_people\"]": "<indéfini>",
-        "[\"formbricks_reponses\",\"formbricks\",\"list_responses_ai\"]": {"application":"formbricks","chemins":["has_more","responses[finished=true].createdAt","responses[finished=true].data.*"],"cle":true,"exiges":["responses"],"outil":"list_responses_ai","plafond":25},
+        "[\"formbricks_reponses\",\"formbricks\",\"list_responses_ai\"]": {"application":"formbricks","chemins":["has_more","responses[finished=true].createdAt","responses[finished=true].data.*"],"cle":true,"ecarte":["coordonnees"],"exiges":["responses"],"outil":"list_responses_ai","plafond":25},
         "[\"formbricks_reponses\",\"freeagent\",\"FREEAGENT_LIST_BILLS\"]": "<indéfini>",
         "[\"formbricks_reponses\",\"freeagent\",\"FREEAGENT_LIST_INVOICES\"]": "<indéfini>",
         "[\"formbricks_reponses\",\"freshservice\",\"ai_get_ticket\"]": "<indéfini>",
@@ -18524,6 +18524,7 @@
         "application": "formbricks",
         "chemins": ["has_more","responses[finished=true].createdAt","responses[finished=true].data.*"],
         "cle": true,
+        "ecarte": ["coordonnees"],
         "exiges": ["responses"],
         "outil": "list_responses_ai",
         "plafond": 25

@@ -60,7 +60,7 @@
     "logo": "ghost",
     "hotes": [],
     "hoteDe": "site_url",
-    "actionsExclues": ["ghost_list_members", "ghost_get_member", "ghost_get_member_by_email"],
+    "actionsExclues": ["ghost_list_members", "ghost_get_member", "ghost_get_member_by_email", "ghost_list_member_activity", "ghost_list_users", "ghost_get_user", "ghost_get_user_by_email"],
     "champsExclus": {
       "ghost_create_post": ["published_at", "custom_excerpt", "feature_image", "featured", "visibility", "tags", "authors", "meta_title", "meta_description"]
     }

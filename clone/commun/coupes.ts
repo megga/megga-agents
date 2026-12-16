@@ -73,6 +73,12 @@ export type CoupeReponseDef = Readonly<{
    * refuse), et l'inverse (coupeReponseCle). L'outil est le nom de l'action de l'intégration.
    */
   cle?: true;
+  /**
+   * Les règles nommées qui écartent, en plus, des valeurs gardées par « * » (A7, choix de Julien du 16.12.2026) : une clé et
+   * sa valeur partent ensemble, comme une clé que cleEtoile refuse. Une seule règle aujourd'hui, « coordonnees » (ECARTEES).
+   * Seulement dans une coupe qui a un « * » ; absente, rien ne change.
+   */
+  ecarte?: readonly string[];
 }>;
 
 /**
@@ -228,6 +234,36 @@ const ETOILE: Etoile = Object.freeze({ genre: "etoile" });
 const CLE_ETOILE_REFUSEE = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\u2800]/u;
 export const cleEtoile = (k: string): boolean => k !== "" && k !== "__proto__" && !CLE_ETOILE_REFUSEE.test(k);
 
+/** Le nom d'une colonne qui dit une coordonnée : un e-mail ou un téléphone (« verifiedEmail », « e-mail », « Téléphone »). */
+const NOM_COORDONNEE = /e[\s_.-]?mail|courriel|phone|t[ée]l[ée]phone/i;
+/** Une adresse e-mail, n'importe où dans la chaîne. */
+const EN_EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
+/** Une chaîne faite d'un numéro seul : un « + » au plus en tête, des chiffres et des séparateurs. */
+const EN_NUMERO = /^\+?[\d\s().\/-]+$/;
+/** Une date écrite en chiffres (« 2026-12-10 », « 2026/12/10 », « 10.12.2026 ») : jamais prise pour un numéro. */
+const EN_DATE = /^(\d{4}[./-]\d{1,2}[./-]\d{1,2}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4})$/;
+/** Un numéro de téléphone : de 7 à 15 chiffres (E.164 en compte 15 au plus), une chaîne ou un entier. */
+function enTelephone(w: unknown): boolean {
+  const t = typeof w === "number" ? (Number.isInteger(w) ? String(Math.abs(w)) : "") : typeof w === "string" ? w.trim() : "";
+  if (!EN_NUMERO.test(t) || EN_DATE.test(t)) return false;
+  const chiffres = t.replace(/\D/g, "").length;
+  return chiffres >= 7 && chiffres <= 15;
+}
+/**
+ * Les règles nommées d'une coupe (CoupeReponseDef.ecarte) : chacune dit si une clé gardée par « * », avec sa valeur, part.
+ *
+ * « coordonnees » (A7, Formbricks, choix de Julien du 16.12.2026) : une clé dont le nom dit un e-mail ou un téléphone
+ * (NOM_COORDONNEE : « verifiedEmail », un champ caché « email ») ; une chaîne qui porte une adresse e-mail, où qu'elle soit ;
+ * une chaîne faite d'un numéro seul, ou un entier, de 7 à 15 chiffres, sauf une date écrite en chiffres. Un avis qui cite un
+ * numéro au milieu d'une phrase reste : seule la valeur entière compte pour un numéro.
+ */
+const ECARTEES: Readonly<Record<string, (k: string, w: unknown) => boolean>> = Object.freeze({
+  coordonnees: (k: string, w: unknown) => NOM_COORDONNEE.test(k) || (typeof w === "string" && EN_EMAIL.test(w)) || enTelephone(w),
+});
+/** Les règles d'une coupe, lues : une clé part si l'une d'elles l'écarte. */
+type Ecarte = (k: string, w: unknown) => boolean;
+const RIEN_ECARTE: Ecarte = () => false;
+
 function segments(nom: string, chemin: unknown): Segment[] {
   if (typeof chemin !== "string") throw new CoupeInvalide(`${nom} : chemin invalide`);
   const s = chemin.split(".");
@@ -255,9 +291,10 @@ function segments(nom: string, chemin: unknown): Segment[] {
  * chemin repris est refusé ; une liste lue selon une clé ne l'est que selon celle-là, et chaque cas y garde aussi les chemins
  * « [] » de cette liste. `listes` compte les listes traversées. Un objet lu par « * » (W13) n'a que ce chemin.
  */
-function objetDe(nom: string, chemins: Segment[][], listes: { n: number }): Objet | Etoile | Chaque {
+function objetDe(nom: string, chemins: Segment[][], listes: { n: number; etoiles: number }): Objet | Etoile | Chaque {
   if (chemins.some((c) => c[0]?.etoile)) {
     if (chemins.length !== 1 || chemins[0].length !== 1) throw new CoupeInvalide(`${nom} : « * » repris ou à côté d'une autre clé`);
+    listes.etoiles++;
     return ETOILE;
   }
   if (chemins.some((c) => c[0]?.chaque)) {
@@ -315,25 +352,32 @@ function objetDe(nom: string, chemins: Segment[][], listes: { n: number }): Obje
 /**
  * Une coupe, vérifiée et lue : son application et son outil de la bonne forme, de 1 à CHEMINS_MAX chemins, un plafond
  * entier de 1 à PLAFOND_MAX si et seulement si un chemin traverse une liste, une clé exigée au moins, chacune une clé de la
- * racine que la coupe garde.
+ * racine que la coupe garde ; des règles `ecarte`, chacune nommée dans ECARTEES, sans doublon, seulement avec un « * ».
  */
-export function lireCoupe(nom: string, d: CoupeReponseDef): { racine: Objet; plafond: number } {
+export function lireCoupe(nom: string, d: CoupeReponseDef): Lue {
   if (!d || typeof d !== "object" || !APPLICATION.test(String(d.application)) || !OUTIL.test(String(d.outil))) throw new CoupeInvalide(`${nom} : outil invalide`);
   if (d.cle !== undefined && d.cle !== true) throw new CoupeInvalide(`${nom} : voie invalide`);
   if (!Array.isArray(d.chemins) || !d.chemins.length || d.chemins.length > CHEMINS_MAX) throw new CoupeInvalide(`${nom} : chemins invalides`);
-  const listes = { n: 0 };
+  const listes = { n: 0, etoiles: 0 };
   const racine = objetDe(nom, d.chemins.map((c) => segments(nom, c)), listes);
   if (racine.genre !== "objet") throw new CoupeInvalide(`${nom} : chemins invalides`);
   if (listes.n ? !(Number.isInteger(d.plafond) && d.plafond! >= 1 && d.plafond! <= PLAFOND_MAX) : d.plafond !== undefined) throw new CoupeInvalide(`${nom} : plafond invalide`);
   if (!Array.isArray(d.exiges) || !d.exiges.length || d.exiges.some((k) => typeof k !== "string" || !NOM.test(k) || !racine.cles.has(k)) || new Set(d.exiges).size !== d.exiges.length)
     throw new CoupeInvalide(`${nom} : clés exigées invalides`);
-  return { racine, plafond: d.plafond ?? 0 };
+  if (d.ecarte !== undefined) {
+    const e = d.ecarte;
+    if (!Array.isArray(e) || !e.length || new Set(e).size !== e.length || e.some((r) => typeof r !== "string" || !Object.hasOwn(ECARTEES, r)) || !listes.etoiles)
+      throw new CoupeInvalide(`${nom} : règles écartées invalides`);
+  }
+  const regles = (d.ecarte ?? []).map((r) => ECARTEES[r]);
+  return { racine, plafond: d.plafond ?? 0, ecarte: regles.length ? (k, w) => regles.some((r) => r(k, w)) : RIEN_ECARTE };
 }
 
+/** Une coupe lue : l'arbre de ses chemins, son plafond, et ce que ses règles écartent sous « * ». */
+type Lue = { racine: Objet; plafond: number; ecarte: Ecarte };
+
 /** Les coupes livrées, lues au chargement : une coupe invalide empêche le clone et le relais de démarrer. */
-const LUES: ReadonlyMap<string, { racine: Objet; plafond: number }> = new Map(
-  Object.entries(COUPES_REPONSE).map(([n, d]): [string, { racine: Objet; plafond: number }] => [n, lireCoupe(n, d)]),
-);
+const LUES: ReadonlyMap<string, Lue> = new Map(Object.entries(COUPES_REPONSE).map(([n, d]): [string, Lue] => [n, lireCoupe(n, d)]));
 
 // ---------- La coupe d'une réponse ----------
 
@@ -343,8 +387,11 @@ const simple = (v: unknown) => v === null || typeof v === "string" || typeof v =
 const simpleEtoile = (v: unknown) => typeof v === "string" || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v));
 const objet = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-/** La valeur gardée d'après un nœud, dans des objets sans prototype ; HORS_FORME levé sur une forme inattendue. */
-function garder(v: unknown, n: Noeud, plafond: number): unknown {
+/**
+ * La valeur gardée d'après un nœud, dans des objets sans prototype ; HORS_FORME levé sur une forme inattendue. `ecarte` : les
+ * règles de la coupe, pour chaque clé gardée par « * ».
+ */
+function garder(v: unknown, n: Noeud, plafond: number, ecarte: Ecarte): unknown {
   if (n.genre === "feuille") {
     if (!simple(v)) throw HORS_FORME;
     return v;
@@ -353,26 +400,26 @@ function garder(v: unknown, n: Noeud, plafond: number): unknown {
   if (n.genre === "etoile") {
     if (!objet(v)) throw HORS_FORME;
     const o = Object.create(null) as Record<string, unknown>;
-    for (const [k, w] of Object.entries(v)) if (cleEtoile(k) && simpleEtoile(w)) o[k] = w;
+    for (const [k, w] of Object.entries(v)) if (cleEtoile(k) && simpleEtoile(w) && !ecarte(k, w)) o[k] = w;
     return o;
   }
   if (n.genre === "chaque") {
     if (!objet(v)) throw HORS_FORME;
     const o = Object.create(null) as Record<string, unknown>;
-    for (const [k, w] of Object.entries(v)) if (cleEtoile(k) && objet(w) && w[n.si.cle] === n.si.valeur) o[k] = garder(w, n.element, plafond);
+    for (const [k, w] of Object.entries(v)) if (cleEtoile(k) && objet(w) && w[n.si.cle] === n.si.valeur) o[k] = garder(w, n.element, plafond, ecarte);
     return o;
   }
   if (n.genre === "objet") {
     if (!objet(v)) throw HORS_FORME;
     const o = Object.create(null) as Record<string, unknown>;
-    for (const [k, enfant] of n.cles) if (Object.hasOwn(v, k)) o[k] = garder(v[k], enfant, plafond);
+    for (const [k, enfant] of n.cles) if (Object.hasOwn(v, k)) o[k] = garder(v[k], enfant, plafond, ecarte);
     return o;
   }
   if (!Array.isArray(v) || v.length > plafond) throw HORS_FORME;
   return v.map((x) => {
     const choix = n.selon && objet(x) && Object.hasOwn(x, n.selon.cle) ? x[n.selon.cle] : undefined;
     const cas = typeof choix === "string" || typeof choix === "boolean" ? n.selon!.cas.get(String(choix)) : undefined;
-    return garder(x, cas ?? n.element, plafond);
+    return garder(x, cas ?? n.element, plafond, ecarte);
   });
 }
 
@@ -386,7 +433,7 @@ export function couperReponse(data: unknown, nom: string): Record<string, unknow
   if (!c || !objet(data)) return null;
   let v: Record<string, unknown>;
   try {
-    v = garder(data, c.racine, c.plafond) as Record<string, unknown>;
+    v = garder(data, c.racine, c.plafond, c.ecarte) as Record<string, unknown>;
   } catch (x) {
     if (x === HORS_FORME) return null;
     throw x;

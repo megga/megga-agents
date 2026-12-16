@@ -15,8 +15,8 @@ import {
   avecSonde,
   injoignableChargebee,
   injoignableFreshservice,
-  injoignableGhost,
   jugerFormbricks,
+  jugerGhost,
   jugerWordPress,
   jugerWorkable,
   MAX_WORKABLE,
@@ -41,7 +41,7 @@ export const Applications = creerApplications("b", {
   // Sur une ligne : outils/gestes-cle.mjs lit le paquet de chaque intégration sur la ligne de son nom.
   workable: async () => avecSonde(cleWorkable(piece((await import("@activepieces/piece-workable")).workable)), "CUSTOM_AUTH", sondeWorkable, { remplacer: true, juger: jugerWorkable, max: MAX_WORKABLE }),
   formbricks: async () => avecSonde(piece((await import("@activepieces/piece-formbricks")).formbricks), "CUSTOM_AUTH", sondeFormbricks, { remplacer: true, juger: jugerFormbricks }),
-  ghost: async () => avecSonde(cleGhost(piece((await import("@activepieces/piece-ghostcms")).ghostcms)), "CUSTOM_AUTH", sondeGhost, { remplacer: true, injoignable: injoignableGhost }),
+  ghost: async () => avecSonde(cleGhost(piece((await import("@activepieces/piece-ghostcms")).ghostcms)), "CUSTOM_AUTH", sondeGhost, { remplacer: true, juger: jugerGhost }),
 });
 
 export default {

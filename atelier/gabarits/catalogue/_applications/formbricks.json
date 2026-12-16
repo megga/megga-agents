@@ -14,7 +14,8 @@
         "responses[finished=true].data.*"
       ],
       "plafond": 25,
-      "exiges": ["responses"]
+      "exiges": ["responses"],
+      "ecarte": ["coordonnees"]
     }
   },
   "cle": {
@@ -38,6 +39,7 @@
     "lectureSeule": true,
     "logo": "formbricks",
     "hotes": [],
-    "hoteDe": "appUrl"
+    "hoteDe": "appUrl",
+    "actionsExclues": ["find_contact_ai", "get_contact_survey_link_ai"]
   }
 }
