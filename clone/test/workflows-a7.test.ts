@@ -23,7 +23,7 @@ import { baseFormbricks, jetonGhost, jugerFormbricks, jugerGhost } from "../appl
 import { instanceDe } from "../src/porte/instances";
 import { signer } from "../src/porte/session";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
-import { appeler, garder, genreTiers, gardeDe, texteArguments } from "../src/titulaire/tiers";
+import { appeler, garder, genreTiers, gardeDe, proposerConnexion, texteArguments } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, reglerConnexions, viderJournaux } from "./c3-outils";
 import { commeLInstance } from "./coupe-comme-instance";
@@ -150,7 +150,8 @@ describe("la table du lot A7 : relue au chargement", () => {
   });
 
   it("les deux fichiers ferment la liste importée ; à clé, aucun outil épinglé ; l'enquête Formbricks a sa forme fermée", () => {
-    expect(FICHIERS_APPLICATIONS.slice(-2).map(([n]) => n)).toEqual(["formbricks", "ghost"]);
+    // A9 : Harvest et Toggl Track les suivent (test/workflows-a9.test.ts).
+    expect(FICHIERS_APPLICATIONS.slice(-4, -2).map(([n]) => n)).toEqual(["formbricks", "ghost"]);
     for (const a of LAISSEES) expect(FICHIERS_APPLICATIONS.some(([n]) => n === a), a).toBe(false);
     for (const a of LAISSEES) expect(applicationCle(a), a).toBeUndefined();
     expect(GESTES.get("formulaires_enquetes__reponses")!.applications.formbricks.version).toBeUndefined();
@@ -169,8 +170,9 @@ describe("la table du lot A7 : relue au chargement", () => {
     expect(gh.champs.map((c) => [c.nom, c.secret, c.sorte, c.forme?.source])).toEqual([
       ["site_url", false, "adresse", undefined], ["admin_key_id", false, undefined, "^[0-9a-f]{24,24}$"], ["admin_key_secret", true, undefined, "^[0-9A-Fa-f]{64,64}$"],
     ]);
-    expect(APPLICATIONS_CLE.map((x) => x.id).slice(-2)).toEqual(["formbricks", "ghost"]);
-    expect(APPLICATIONS_CLE.length).toBe(21);
+    // A9 : Toggl Track, vingt-deuxième (test/workflows-a9.test.ts).
+    expect(APPLICATIONS_CLE.map((x) => x.id).slice(-3, -1)).toEqual(["formbricks", "ghost"]);
+    expect(APPLICATIONS_CLE.length).toBe(22);
     expect([...hotesDeLaCle(fb, FB.cle)!]).toEqual([FB.hote]);
     expect([...hotesDeLaCle(fb, { ...FB.cle, appUrl: "https://sondages.atelier-rive.ch" })!]).toEqual(["sondages.atelier-rive.ch"]);
     expect([...hotesDeLaCle(gh, GH.cle)!]).toEqual([GH.hote]);
@@ -526,7 +528,8 @@ describe("Formbricks : la liste des réponses réservée aux workflows", () => {
 
   it("déclarée dans le fichier de Formbricks seulement ; sans sa coupe à clé, ou exclue aussi, le chargement échoue", () => {
     expect(applicationCle("formbricks")!.actionsDesWorkflows).toEqual(["list_responses_ai"]);
-    expect(APPLICATIONS_CLE.filter((a) => a.actionsDesWorkflows).map((a) => a.id)).toEqual(["formbricks"]);
+    // A9 : la lecture de Toggl Track l'est aussi (test/workflows-a9.test.ts).
+    expect(APPLICATIONS_CLE.filter((a) => a.actionsDesWorkflows).map((a) => a.id)).toEqual(["formbricks", "toggl"]);
     const fichier = (f: (x: Json) => void) => {
       const x = structuredClone(FICHIERS_APPLICATIONS.find(([n]) => n === "formbricks")![1]) as Json;
       f(x);
@@ -547,6 +550,8 @@ describe("Formbricks : la liste des réponses réservée aux workflows", () => {
     for (const l of [premier, second]) expect(l).not.toContain(NOM);
     // La liste gardée (et son empreinte) n'a pas changé : l'outil y est toujours, pour le pont.
     expect(await dans(titulaire, async (m) => gardeDe(m as unknown as VraiMagasin, NOM)?.nom)).toBe("list_responses_ai");
+    // Une réservation partielle (A9) : Formbricks branché reste à ouvrir, proposer_connexion y renvoie.
+    expect(await dans(titulaire, async (m) => proposerConnexion(m as unknown as VraiMagasin, "Formbricks"))).toBe("Formbricks is already connected: open it with ouvrir_service.");
     expect(await vers(HOTES_FB)).toEqual([]);
   });
 

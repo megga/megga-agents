@@ -8,12 +8,12 @@ Il est tiré de cinq études du même jour, en lecture seule, sur `main` (e5754b
 
 | | Aujourd'hui | Cible |
 |---|---|---|
-| Workflows partagés | 70 après W17 (44 au départ, 54 après W14, 61 comptés dans `_partages` après W15, 65 après W16), plus un propre au comptable | 80 à 86, et une réserve de 16 |
-| Spécialistes avec un workflow | 194 sur 283 ; 210 après le bloc R ; non recompté après W16, aucun spécialiste nouveau dans W17 | environ 235 ; 47 restent des conseillers |
+| Workflows partagés | 71 après A9 (44 au départ, 54 après W14, 61 comptés dans `_partages` après W15, 65 après W16, 70 après W17), plus un propre au comptable | 80 à 86, et une réserve de 16 |
+| Spécialistes avec un workflow | 194 sur 283 ; 210 après le bloc R ; non recompté après W16, aucun spécialiste nouveau dans W17 ; A9 rattache `temps-a-facturer` à cinq spécialistes, non recompté | environ 235 ; 47 restent des conseillers |
 | Spécialistes avec un workflow offert aux agents | 87 ; 90 après le bloc R | à recompter au rattachement final |
-| Gestes | 54 après W17, sur 19 familles (41 avant W15, 45 après, 49 après W16) | environ 70, sur 21 familles ; 90 sur 24 avec la réserve |
-| Applications qui portent un geste | 55 après A7 (53 après A6, 51 après A5, 50 après A4, 20 au départ, 26 après le bloc N, 34 après A1, 42 après A2, inchangé après W16 et W17, 44 après A3) | 100 à 120 |
-| Gestes portés par une seule application | 18 sur 54 après A7 (20 sur 54 après A6, 22 sur 54 après A5, 23 sur 54 après A4, 25 sur 54 après W17, 24 sur 49 après A3, 37 au départ, 29 sur 41 après A1 et A2, 28 sur 45 après W15, 28 sur 49 après W16) | aucun |
+| Gestes | 55 après A9, sur 20 familles (54 après W17, sur 19 ; 41 avant W15, 45 après, 49 après W16) | environ 70, sur 21 familles ; 90 sur 24 avec la réserve |
+| Applications qui portent un geste | 57 après A9 (55 après A7, 53 après A6, 51 après A5, 50 après A4, 20 au départ, 26 après le bloc N, 34 après A1, 42 après A2, inchangé après W16 et W17, 44 après A3) | 100 à 120 |
+| Gestes portés par une seule application | 18 sur 55 après A9 (18 sur 54 après A7, 20 sur 54 après A6, 22 sur 54 après A5, 23 sur 54 après A4, 25 sur 54 après W17, 24 sur 49 après A3, 37 au départ, 29 sur 41 après A1 et A2, 28 sur 45 après W15, 28 sur 49 après W16) | aucun |
 
 Les deux voies de connexion sont fermées en production (leurs deux interrupteurs sont à `ferme` dans `clone/wrangler.jsonc`). Aucun geste n'a encore tourné pour un vrai titulaire, et W11, W12 et W13 sont déployés sans un seul appel réel.
 
@@ -247,7 +247,7 @@ Chaque vague porte des gestes existants vers huit à onze applications, par le r
 | A6, développement et RH | Bitbucket, Workable ; GitLab, Sentry, PagerDuty, Lever, Ashby et BambooHR attendent du code | bouton pour Bitbucket, clé pour Workable |
 | A7, sites, formulaires, mesure | Ghost, Formbricks (annexe A) ; Contentful, Drupal, Jotform, Fillout, Tally, Matomo, Plausible, PostHog et Mixpanel attendent du code ; Typeform reçoit une coupe | clé |
 | A8, Google et Microsoft | Docs, Sheets, Drive (après G), Excel, Word, OneDrive, SharePoint, Dropbox, Box | bouton |
-| A9, rendez-vous, design, temps | Calendly, Cal.com, Zoom, Microsoft Bookings, Figma, Canva, Miro, Harvest, Toggl | bouton surtout |
+| A9, rendez-vous, design, temps | Harvest, Toggl ; famille `suivi_temps` et `temps-a-facturer` ; Calendly, Cal.com, Zoom, Microsoft Bookings, Figma, Canva et Miro sortis, sans geste dans leur famille ; Clockify attend un adaptateur | bouton pour Harvest, clé pour Toggl |
 
 Cela fait 81 applications nouvelles, plus les 20 branchées et les 7 du bloc N : 108 candidates, dont une trentaine par paquet à clé. Le mode de connexion de ces paquets reste à vérifier, et une partie tombera (OAuth seul, connexion absente) : c'est arrivé à Pipedrive, Xero et DocuSign. Les trente applications de l'annexe A comblent cette perte et mènent la cible entre 100 et 120.
 
@@ -322,6 +322,19 @@ Ghost. Il entre par sa clé dans le Worker « b » (`@activepieces/piece-ghostcm
 Typeform. `formulaires_enquetes__reponses` reçoit sa coupe, `typeform_reponses` : `total_items`, la date d'envoi et, pour chaque réponse, le champ (identifiant, référence, genre) et sa valeur (texte, nombre, oui ou non, date, choix) ; ni e-mail, ni téléphone, ni fichier, ni champ caché, ni métadonnées du répondant, qui partaient jusqu'ici au modèle.
 
 Essais : `clone/test/workflows-a7.test.ts` ; l'inventaire figé de S2e régénéré pour les seuls ajouts (comparé nœud par nœud : aucune valeur changée hors Formbricks et Ghost), et A5, W6, S2e et les sorties directes (cinq paquets recopient undici, Formbricks depuis A7) retouchés a minima. Avant A7 : 3 015 essais vitest et 123 node ; après : 3 052 et 123, et 3 075 et 124 avec main fusionnée. Au déploiement, la correspondance de Typeform change (sa coupe) : une pause de `synthese-enquete` sur Typeform échoue en `gestes_changes`. La console doit être redéployée pour les logos de Ghost et de Formbricks (SVG sans script ni lien, provenance officielle non vérifiée). Restent ouverts, sans compte d'essai : la forme réelle des réponses ; la signature de Ghost n'a été acceptée que par le faux Ghost des essais, et la conversion du HTML par Ghost (`source=html`) n'est pas vérifiée ; la coupe de Formbricks ne garde que les valeurs simples de `data`, et les choix multiples, coordonnées et adresses, qui sont des listes ou des objets, partent sans valeur ; les libellés des champs de clé sont à écrire (textes de Julien), Ghost montrant une seule clé « id:secret » que le titulaire devra couper en deux. Une seconde application dans `formulaires_enquetes` rend inexact le passage de la consigne de `synthese-enquete` sur `total_items`, propre à Typeform (texte de Julien). Ce que la correction du sas débloquerait pour A7 : la règle « secu-fr », Jotform. Les valeurs de connexion que le relais n'envoie pas, pour une seconde voie : l'adresse européenne de Contentful, la région de PostHog (us, eu ou auto-hébergé), l'instance de Plausible, la région de Mixpanel, le domaine de l'API de Jotform. Ce que W19 pourra faire avec Ghost : `site_web__creer_page` vers `ghost_create_page`, en brouillon.
+
+Ce que A9 a fait (16.12.2026). Les choix de Julien du 16.12.2026 : Harvest, par le bouton, et Toggl Track, par sa clé, portent le geste nouveau `suivi_temps__entrees_semaine` ; Clockify attend un adaptateur et reste hors de la famille ; la semaine lue va d'`il_y_a_7_jours` à `hier` ; Harvest entre dans la famille avec ses lectures en conversation, et la lecture de Toggl est réservée aux workflows ; `temps-a-facturer` est rattaché à cinq spécialistes, sans `finance-bookkeeper-controller`. Le relevé de S7 a tourné à blanc sur les neuf applications de la vague, Clockify, Timely, Google Meet, Mural et Zeplin (la liste de leurs outils, rien d'appelé) ; les paquets à clé sont lus dans leur code ; le relevé des réponses attend les comptes d'essai (décision 6). Aucune table, aucune migration, aucun champ d'état, aucune variable, aucun Worker, aucune liaison.
+
+Ce qui corrige le plan. Les familles `agenda_rendezvous` et `design` n'ont aucun geste dans `_gestes.json` : Calendly, Cal.com, Zoom, Microsoft Bookings, Figma, Canva et Miro n'ont rien à porter, alors que leur connexion est gérée par le fournisseur (OAuth 2 pour toutes) et que Calendly et Cal.com ont une clé. Ils sortent de A9 et attendent des gestes de la réserve. Trois correspondances hors de leur famille se chargeraient (Canva et Miro pour `documents_notes__chercher`, Zoom pour `gestion_projet__tickets`), mais les ajouter à ces familles offrirait tous leurs outils à leurs spécialistes : laissées de côté. Toggl et Clockify n'ont pas de connexion gérée (le relais refuse, `clone/relais/src/<module du fournisseur>.ts:120`) ; Harvest n'a qu'un OAuth 2 par paquet, que le Worker ne prend pas. La décision 8 se trompe de raison pour Clockify : ses rapports ne sont pas au plancher (`auPlancher` rend faux), ils tombent en « engager » parce que leur nom porte `GENERATE`, un verbe d'écriture (`clone/src/titulaire/tiers.ts:133`). Le rapport résumé de Clockify exige l'espace (`workspaceId`) et des dates avec l'heure : un adaptateur, plus tard. Dans `_familles.yaml`, `calcom` est l'identifiant du serveur MCP du catalogue (`clone/commun/tiers.ts:77`), pas le nom de Cal.com chez le fournisseur. Timely (annexe A) a un rapport par client, mais « billing » dans sa description le met au plancher. La famille `suivi_temps` ne touche que de la donnée et deux imports (`clone/commun/workflows.ts`, `clone/commun/tables-applications.ts`) ; les « dix endroits » de S8 visent les familles de Workers, pas celles d'applications.
+
+Harvest. `suivi_temps__entrees_semaine` part vers `HARVEST_REPORT_TIME_BY_CLIENT` (20261216_00), `per_page` 100, sans entrée tapée. Sa lecture est déclarée (sans elle, le sas la classe « engager », faute de verbe de lecture dans son nom) et passe par la coupe `harvest_temps_clients` : nom du client, heures, heures facturables, devise, montant facturable, `total_entries` et `total_pages`, plafond 100. Ses lectures qui rendent des personnes (utilisateurs, contacts des clients, entrées de temps, tarifs par personne) restent offertes en conversation aux agents des cinq spécialistes, comme pour toute application à bouton : aucune clé n'exclut un outil du bouton (choix de Julien). Son logo existait.
+
+Toggl Track. Il entre par sa clé dans le Worker « a » (`@activepieces/piece-toggl-track` 0.3.0, rang 22, hôte fixe `api.track.toggl.com`), en lecture seule (`lectureSeule`). Sa clé part en Basic, le jeton suivi du littéral « api_token » : `LITTERAL_BASIC` (`clone/commun/tables-applications.ts`) accepte ce seul mot de plus, rien d'autre. Une sonde (`sondeToggl`, `clone/applications/src/sondes.ts`) lit `/api/v9/me` : 401 et 403 refusent la clé, tout autre statut, 429 compris, rend « injoignable ». `time_summary_ai`, groupé par client, est déclaré dans `lectures_declarees_cle` et réservé aux workflows (`actionsDesWorkflows`) : rien de Toggl n'est offert en conversation. Sa coupe, `toggl_temps_semaine`, ne garde que `total_hours` et le nom et les heures de chaque groupe ; Toggl n'a pas de filtre « facturable ». Licence MIT supposée comme pour les autres pièces (son `package.json` n'a pas de champ `license`). Logo officiel ajouté.
+
+`temps-a-facturer`, version 1, réservé au titulaire, dans `_partages/suivi_temps.json` : deux dates calculées pour dire la période, une lecture, une rédaction, un seul e-mail proposé au titulaire. La consigne ne calcule aucun taux ni montant, ne dit « facturable » que si la donnée le dit, sort un montant masqué des totaux et dit la liste incomplète. Rattaché, en fin de liste, à `project-management-project-shepherd`, `legal-billing-time-tracking`, `project-management-studio-operations`, `operations-manager` et `specialized-french-consulting-market`. Son nom, sa description et sa consigne sont des propositions, à relire par Julien.
+
+Essais : `clone/test/workflows-a9.test.ts` (37) ; le schéma de Harvest épinglé (`clone/test/outils/harvest.json`) ; les inventaires figés de S2a, S2c et S2e, et celui de la console, régénérés pour les seuls ajouts (comparés nœud par nœud) ; A1 à A7, N1, W5, W8, W17 et S2e retouchés a minima. Avant A9 : 3 084 essais vitest et 124 node ; après : 3 121 et 124. Après les relectures du 16.12.2026, `ouvrir_service` ne liste plus une application à clé dont chaque outil gardé est réservé aux workflows : Toggl branché seul, l'outil n'est pas offert ; avec Harvest, il n'ouvre que Harvest. `proposer_connexion` dit alors que Toggl ne sert qu'aux workflows au lieu de renvoyer vers `ouvrir_service` ; Toggl reste proposé tant qu'il n'est pas branché, l'instance ne connaissant ses outils qu'à la connexion. La coupe de Toggl passe à 100 clients, comme celle de Harvest ; au-delà, elle refuse encore la réponse et le workflow échoue, une coupe ne sachant pas garder une partie de la liste. Les deux dates de la période sont calculées avant la lecture. Restent ouverts, sans compte d'essai : les clés réelles de la réponse de Harvest et l'unité de ses montants (prises dans sa documentation publique), le compte Harvest retenu par la connexion gérée ; la réponse réelle de Toggl, Toggl Classic seul et l'espace par défaut du jeton. Les noms des clients passent par le masque des personnes de l'instance : un nom de client qui ressemble à un nom de personne arrive en repère (`[PERSONNE_1]`) ; la consigne n'en dit rien. Le relevé de S7 compare les racines du plancher par sous-chaîne (`clone/outils/releve-structures.mjs`) : « design » contient « sign », « invitee » contient « invite », et des lectures de Canva et de Calendly sont exclues du relevé alors que le sas les laisse passer ; à corriger hors vague. Après la relecture des correctifs : avant sa connexion, Toggl reste proposé par `proposer_connexion`, dont la réponse au modèle dit encore qu'`ouvrir_service` le listera une fois branché (`CARTE_POSEE`, `clone/src/titulaire/tiers.ts`), ce qui est faux pour lui ; et `ouvrir` relit la liste gardée de chaque application à clé active à chaque tâche, un coût qui grandit avec leur nombre.
+
 
 ### Bloc W, les workflows nouveaux
 
@@ -449,7 +462,7 @@ Rien n'est dit terminé sans sa checklist cochée dans la PR, et sa ligne coché
 5. Les intégrations maison pour la Suisse et l'Europe : lesquelles, parmi bexio, Personio, Factorial et PayFit, valent le coût d'un Pipedrive chacune.
 6. Les comptes d'essai : un par application, créés par Julien. Sans eux, la forme réelle des réponses reste inconnue, et le plan repose sur des schémas jamais confrontés à un vrai appel.
 7. L'ouverture des deux voies en `essai` pour nos comptes. La voie à bouton attend l'offre payante du fournisseur avec l'option sans conservation (26.0, décision du 08.12.2026).
-8. Les lectures que le plancher retient chez les applications à clé (`list_posts` de WordPress, les rapports de Clockify, les listes de Brevo) : les déclarer une à une, ou les laisser proposées.
+8. Les lectures que le plancher retient chez les applications à clé (`list_posts` de WordPress, les rapports de Clockify, les listes de Brevo ; A9 : ceux de Clockify sont « engager » par le verbe `GENERATE`, pas par le plancher) : les déclarer une à une, ou les laisser proposées.
 9. L'application par défaut d'une famille. Proposé : la première branchée devient le défaut sans rien demander, et le titulaire la change dans les Réglages. Le réglage demande une planche dans la toile ; la bêta peut partir sans, avec la seule règle de la première branchée.
 10. Les durées de garde : 400 jours pour les mesures dans l'instance, et une durée à fixer pour les propositions et les sorties closes, qui n'ont aucune fin aujourd'hui. Tranché le 14.12.2026 (lot S9) : mesures 400 jours, propositions closes 90 jours, sorties closes et épisodes 400 jours.
 11. N en deux moitiés (les lectures pour la bêta, les écritures après le socle), ou d'un seul trait avant la bêta, pour 25 à 40 heures.
@@ -516,7 +529,7 @@ Faits dans la PR 480. Chaque lien a été jugé sur la définition du spécialis
 | W17 | cloture-mois | le bilan seul, une rédaction, mail (W17 : une seule lecture tierce part seule) | *comptabilite__bilan* | T |
 | W17 | paiements-echoues | lecture, une relance proposée par client | *facturation_paiement__paiements_echoues* | T |
 | W17 | point-abonnements | lecture, résumé, mail | *facturation_paiement__abonnements* | T |
-| W17 | temps-a-facturer | temps de la semaine par client, mail ; reporté à A9 | *suivi_temps__entrees_semaine* | T |
+| W17 | temps-a-facturer | temps des sept derniers jours par client, mail ; fait dans A9 (Harvest, Toggl) | *suivi_temps__entrees_semaine* | T |
 | W18 | tickets-en-attente | lecture, résumé, mail ; rien si vide | *support_client__tickets_en_attente* | T |
 | W18 | noter-ticket | ticket lu, note interne proposée | *support_client__noter_ticket* | T |
 | W18 | ticket-depuis-mail | mail lu, extraction, ticket proposé | *support_client__creer_ticket* | A |
@@ -581,6 +594,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] A5, commerce et signature (PR 569 ; Chargebee par sa clé ; Shopify et Zoho Sign attendent du code ; BigCommerce, Zoho Inventory, Gumroad, BoldSign et Mollie sortis ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] A6, développement et RH (PR 572 ; Bitbucket et Workable ; GitLab, Sentry, PagerDuty, Lever, Ashby et BambooHR attendent du code ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] A7, sites, formulaires, mesure (PR 582 ; Ghost et Formbricks par leur clé, coupe Typeform ; Contentful, Drupal, Jotform, Fillout, Tally, Matomo, Plausible, PostHog et Mixpanel attendent du code ; reste : comptes d'essai, relevés, ouverture en essai)
+- [x] A9, rendez-vous, design, temps (PR 584 ; Harvest et Toggl, famille `suivi_temps`, `temps-a-facturer` ; Calendly, Cal.com, Zoom, Microsoft Bookings, Figma, Canva et Miro sortis sans geste ; Clockify attend un adaptateur ; reste : comptes d'essai, relevés, ouverture en essai)
 - [ ] G, Google par l'adresse
 - [ ] RF, le rattachement final
 
@@ -697,15 +711,15 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 
 **A9**
 
-- [ ] Calendly
-- [ ] Cal.com
-- [ ] Zoom
-- [ ] Microsoft Bookings
-- [ ] Figma
-- [ ] Canva
-- [ ] Miro
-- [ ] Harvest
-- [ ] Toggl
+- [ ] Calendly (sorti de A9 : aucun geste dans sa famille)
+- [ ] Cal.com (sorti de A9 : aucun geste dans sa famille)
+- [ ] Zoom (sorti de A9 : aucun geste dans sa famille)
+- [ ] Microsoft Bookings (sorti de A9 : aucun geste dans sa famille)
+- [ ] Figma (sorti de A9 : aucun geste dans sa famille)
+- [ ] Canva (sorti de A9 : aucun geste dans sa famille)
+- [ ] Miro (sorti de A9 : aucun geste dans sa famille)
+- [x] Harvest (PR 584 ; reste : compte d'essai, relevé, ouverture en essai)
+- [x] Toggl (PR 584 ; reste : compte d'essai, relevé, ouverture en essai)
 
 ### Les workflows
 
@@ -747,7 +761,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] cloture-mois (PR 561)
 - [x] paiements-echoues (PR 561)
 - [x] point-abonnements (PR 561)
-- [ ] temps-a-facturer (reporté à A9, avec la famille `suivi_temps`)
+- [x] temps-a-facturer (PR 584, avec la famille `suivi_temps` ; reste : rejeu sur compte d'essai, nom et description relus par Julien)
 
 **W18**
 

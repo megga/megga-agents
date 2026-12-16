@@ -74,6 +74,8 @@ import bitbucket from "../../atelier/gabarits/catalogue/_applications/bitbucket.
 import workable from "../../atelier/gabarits/catalogue/_applications/workable.json";
 import formbricks from "../../atelier/gabarits/catalogue/_applications/formbricks.json";
 import ghost from "../../atelier/gabarits/catalogue/_applications/ghost.json";
+import harvest from "../../atelier/gabarits/catalogue/_applications/harvest.json";
+import toggl from "../../atelier/gabarits/catalogue/_applications/toggl.json";
 import type { DeclarationForme } from "./formes";
 
 /** Chaque fichier livré, par son nom (sans « .json »), dans l'ordre des tables (plus haut). */
@@ -148,6 +150,10 @@ export const FICHIERS_APPLICATIONS: readonly (readonly [string, unknown])[] = Ob
   // Le lot A7 du plan 29 : Formbricks lit les réponses d'une enquête, Ghost crée un article en brouillon, chacun par sa clé.
   ["formbricks", formbricks],
   ["ghost", ghost],
+  // Le lot A9 du plan 29 : le temps passé par client, Harvest sur la voie du fournisseur de connexions, Toggl Track par sa clé,
+  // en lecture seule.
+  ["harvest", harvest],
+  ["toggl", toggl],
 ] as const);
 
 export const VERSION_APPLICATIONS = 1;
@@ -336,9 +342,10 @@ const BORNES_CLE = { longueur: 2000, morceaux: 8 };
 const SUFFIXE_CLE = /^[A-Za-z0-9_:.-]{1,16}$/;
 /**
  * Le mot de passe écrit tel quel d'une clé envoyée en Basic (lot A3, ApplicationCle.basic) : des lettres et des chiffres, un à
- * huit ; jamais un secret, que le fichier ne porte pas.
+ * huit ; ou « api_token », celui que Toggl Track écrit après le jeton (lot A9), seul nommé : rien d'autre n'est desserré.
+ * Jamais un secret, que le fichier ne porte pas.
  */
-const LITTERAL_BASIC = /^[A-Za-z0-9]{1,8}$/;
+const LITTERAL_BASIC = /^(?:[A-Za-z0-9]{1,8}|api_token)$/;
 /** Le nom d'un hôte fixe d'une application à clé : un nom public, en minuscules. */
 const HOTE_CLE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 /** Un modèle d'une liste de « modeles » (Odoo) : un nom de modèle, fini au plus par « * » (tout ce qui commence par lui). */

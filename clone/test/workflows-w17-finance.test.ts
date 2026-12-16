@@ -133,7 +133,8 @@ describe("W17 : les cinq graphes, relus au chargement", () => {
   it("à la fin de leurs fichiers, version 1, de MEGGA, pour le titulaire seul, recopiés sous leurs spécialistes", () => {
     expect((PARTAGES_PAR_FAMILLE.comptabilite as Json[]).slice(-3).map((x) => x.nom)).toEqual(COMPTA);
     expect((PARTAGES_PAR_FAMILLE.facturation_paiement as Json[]).slice(-2).map((x) => x.nom)).toEqual(FACTURATION);
-    expect((PARTAGES as Json[]).some((x) => x.nom === "temps-a-facturer")).toBe(false);
+    // temps-a-facturer vient avec le lot A9, dans la famille suivi_temps (test/workflows-a9.test.ts).
+    expect(Object.entries(PARTAGES_PAR_FAMILLE).filter(([, l]) => (l as Json[]).some((x) => x.nom === "temps-a-facturer")).map(([f]) => f)).toEqual(["suivi_temps"]);
     for (const nom of W17) {
       const x = partage(nom);
       expect(x.specialistes, nom).toEqual(RATTACHES[nom]);

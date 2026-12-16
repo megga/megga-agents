@@ -21,6 +21,7 @@
 | @activepieces/piece-pandadoc | 0.3.6 | MIT |
 | @activepieces/piece-sendinblue | 0.6.2 | MIT |
 | @activepieces/piece-stripe | 0.9.2 | MIT |
+| @activepieces/piece-toggl-track | 0.3.0 | MIT |
 | @activepieces/piece-woocommerce | 0.5.2 | MIT |
 | @activepieces/piece-wordpress | 0.9.6 | MIT |
 | @activepieces/piece-workable | 0.3.5 | MIT |
@@ -93,40 +94,40 @@ Recopiées dans les intégrations publiées (déclarées dans `applications/emba
 |---|---|---|---|
 | @mailerlite/mailerlite-nodejs | 1.1.0 | MIT | piece-mailer-lite |
 | agent-base | 6.0.2 | MIT | piece-mailer-lite |
-| asynckit | 0.4.0 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
+| asynckit | 0.4.0 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-toggl-track, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
 | axios | 1.20.0 | MIT | piece-mailer-lite |
 | buffer-equal-constant-time | 1.0.1 | BSD-3-Clause | piece-ghostcms |
-| call-bind-apply-helpers | 1.0.2 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
+| call-bind-apply-helpers | 1.0.2 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-toggl-track, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
 | call-bound | 1.0.4 | MIT | piece-stripe |
-| combined-stream | 1.0.8 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
+| combined-stream | 1.0.8 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-toggl-track, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
 | dayjs | 1.11.9 | MIT | piece-mailer-lite, piece-klaviyo, piece-coda, piece-wordpress |
 | debug | 4.4.3 | MIT | piece-mailer-lite |
-| delayed-stream | 1.0.0 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
-| dunder-proto | 1.0.1 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
+| delayed-stream | 1.0.0 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-toggl-track, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
+| dunder-proto | 1.0.1 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-toggl-track, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
 | ecdsa-sig-formatter | 1.0.11 | Apache-2.0 | piece-ghostcms |
-| es-define-property | 1.0.1 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
-| es-errors | 1.3.0 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
-| es-object-atoms | 1.1.1 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
-| es-set-tostringtag | 2.1.0 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
+| es-define-property | 1.0.1 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-toggl-track, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
+| es-errors | 1.3.0 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-toggl-track, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
+| es-object-atoms | 1.1.1 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-toggl-track, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
+| es-set-tostringtag | 2.1.0 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-toggl-track, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
 | follow-redirects | 1.16.0 | MIT | piece-mailer-lite |
-| form-data | 4.0.6 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
+| form-data | 4.0.6 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-toggl-track, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
 | formdata-polyfill | repris dans undici | MIT | piece-folk, piece-pandadoc, piece-invoiceninja, piece-freshservice, piece-formbricks |
-| function-bind | 1.1.2 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
-| get-intrinsic | 1.3.0 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
-| get-proto | 1.0.1 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
-| gopd | 1.2.0 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
-| has-symbols | 1.1.0 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
-| has-tostringtag | 1.0.2 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
-| hasown | 2.0.3 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
+| function-bind | 1.1.2 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-toggl-track, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
+| get-intrinsic | 1.3.0 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-toggl-track, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
+| get-proto | 1.0.1 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-toggl-track, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
+| gopd | 1.2.0 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-toggl-track, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
+| has-symbols | 1.1.0 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-toggl-track, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
+| has-tostringtag | 1.0.2 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-toggl-track, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
+| hasown | 2.0.3 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-toggl-track, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
 | https-proxy-agent | 5.0.1 | MIT | piece-mailer-lite |
-| ipaddr.js | 2.3.0 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-invoiceninja, piece-odoo, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
+| ipaddr.js | 2.3.0 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-toggl-track, piece-invoiceninja, piece-odoo, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
 | jsonwebtoken | 9.0.1 | MIT | piece-ghostcms |
 | jwa | 1.4.2 | MIT | piece-ghostcms |
 | jws | 3.2.3 | MIT | piece-ghostcms |
 | lodash | 4.18.1 | MIT | piece-ghostcms |
-| math-intrinsics | 1.1.0 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
-| mime-db | 1.52.0 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
-| mime-types | 2.1.35 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
+| math-intrinsics | 1.1.0 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-toggl-track, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
+| mime-db | 1.52.0 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-toggl-track, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
+| mime-types | 2.1.35 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-toggl-track, piece-invoiceninja, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
 | ms | 2.1.3 | MIT | piece-mailer-lite, piece-ghostcms |
 | object-inspect | 1.13.4 | MIT | piece-stripe |
 | proxy-from-env | 2.1.0 | MIT | piece-mailer-lite |
@@ -144,7 +145,7 @@ Recopiées dans les intégrations publiées (déclarées dans `applications/emba
 | ws | repris dans undici | MIT | piece-folk, piece-pandadoc, piece-invoiceninja, piece-freshservice, piece-formbricks |
 | xmlbuilder | 8.2.2 | MIT | piece-odoo |
 | xmlrpc | 1.3.2 | MIT | piece-odoo |
-| zod | 4.3.6 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-invoiceninja, piece-odoo, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
+| zod | 4.3.6 | MIT | piece-stripe, piece-sendinblue, piece-mailer-lite, piece-klaviyo, piece-close, piece-folk, piece-clockify, piece-coda, piece-deepl, piece-pandadoc, piece-toggl-track, piece-invoiceninja, piece-odoo, piece-woocommerce, piece-wordpress, piece-freshservice, piece-chargebee, piece-workable, piece-formbricks, piece-ghostcms |
 
 ## @activepieces/piece-chargebee 0.1.9
 
@@ -627,6 +628,36 @@ SOFTWARE.
 ```
 
 ## @activepieces/piece-stripe 0.9.2
+
+```
+Copyright (c) 2020-2024 Activepieces Inc.
+
+Portions of this software are licensed as follows:
+
+* All content that resides under the "packages/ee/" and "packages/server/api/src/app/ee" directory of this repository, if that directory exists, is licensed under the license defined in packages/ee/LICENSE
+* All third party components incorporated into the Activepieces Inc Software are licensed under the original license provided by the owner of the applicable component.
+* Content outside of the above mentioned directories or restrictions above is available under the "MIT Expat" license as defined below.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## @activepieces/piece-toggl-track 0.3.0
 
 ```
 Copyright (c) 2020-2024 Activepieces Inc.

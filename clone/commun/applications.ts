@@ -78,8 +78,8 @@ export interface ApplicationCle {
   /**
    * La clé part aussi en « Basic » (base64 de « utilisateur:mot de passe ») : les deux champs que l'intégration y met, le mot
    * de passe absent quand elle envoie « clé: » (Close). sansCle (applications/src/moteur.ts) masque aussi cette forme. Un mot
-   * de passe que l'intégration écrit tel quel, au lieu d'un champ (lot A3, Freshservice : « clé:X ») : `motDePasseLitteral`,
-   * jamais avec `motDePasse`.
+   * de passe que l'intégration écrit tel quel, au lieu d'un champ (lot A3, Freshservice : « clé:X » ; lot A9, Toggl Track :
+   * « jeton:api_token ») : `motDePasseLitteral`, jamais avec `motDePasse`.
    */
   basic?: { utilisateur: string; motDePasse?: string; motDePasseLitteral?: string };
   /**
