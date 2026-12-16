@@ -603,7 +603,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] A6, développement et RH (PR 572 ; Bitbucket et Workable ; GitLab, Sentry, PagerDuty, Lever, Ashby et BambooHR attendent du code ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] A7, sites, formulaires, mesure (PR 582 ; Ghost et Formbricks par leur clé, coupe Typeform ; Contentful, Drupal, Jotform, Fillout, Tally, Matomo, Plausible, PostHog et Mixpanel attendent du code ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] A9, rendez-vous, design, temps (PR 584 ; Harvest et Toggl, famille `suivi_temps`, `temps-a-facturer` ; Calendly, Cal.com, Zoom, Microsoft Bookings, Figma, Canva et Miro sortis sans geste ; Clockify attend un adaptateur ; reste : comptes d'essai, relevés, ouverture en essai)
-- [x] G, Google par l'adresse (PR de G ; lectures de Docs et de Sheets ; écritures, Drive et OneNote hors du lot ; reste : comptes d'essai, relevés, ouverture en essai, texte de la portée Drive)
+- [x] G, Google par l'adresse (PR 594 ; lectures de Docs et de Sheets ; écritures, Drive et OneNote hors du lot ; reste : comptes d'essai, relevés, ouverture en essai, texte de la portée Drive)
 - [ ] RF, le rattachement final
 
 ### Les applications
@@ -707,8 +707,8 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 
 **A8**
 
-- [x] Docs (G ; `lire_page` et `chercher` par l'adresse, réservé aux workflows ; reste pour A8 : les écritures ; reste : compte d'essai, relevé, ouverture en essai, mesures)
-- [x] Sheets (G ; `lire_table` par l'adresse, sans coupe ; reste pour A8 : les écritures ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Docs (G, PR 594 ; `lire_page` et `chercher` par l'adresse, réservé aux workflows ; reste pour A8 : les écritures ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Sheets (G, PR 594 ; `lire_table` par l'adresse, sans coupe ; reste pour A8 : les écritures ; reste : compte d'essai, relevé, ouverture en essai, mesures)
 - [ ] Drive (G : ses outils qui partagent ou remplacent un fichier au plancher, aucun geste)
 - [ ] Excel
 - [ ] Word
