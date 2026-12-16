@@ -658,7 +658,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [ ] YouTube (attend un lot de code : le dépôt d'une vidéo ; lit ses statistiques depuis W19)
 - [x] Pinterest (PR 562 ; publier, avec le tableau et un lien d'image ; reste : compte d'essai, relevé, ouverture en essai, mesures)
 - [x] Reddit (PR 562 ; publier, avec le titre et la communauté ; reste : compte d'essai, relevé, ouverture en essai, mesures)
-- [x] Google Business Profile (W19, PR à venir ; la forme de l'établissement, famille `avis_clients`, les avis récents ; reste : accès à l'API, compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Google Business Profile (W19, PR 589 ; la forme de l'établissement, famille `avis_clients`, les avis récents ; reste : accès à l'API, compte d'essai, relevé, ouverture en essai, mesures)
 - [x] Meta Ads (PR 562 ; le rapport de la semaine, avec le compte ; le budget attend du code ; reste : compte d'essai, relevé, ouverture en essai, mesures)
 - [x] TikTok Ads (PR 562 ; le rapport de la semaine, avec l'annonceur ; le budget attend du code ; reste : compte d'essai, relevé, ouverture en essai, mesures)
 - [x] Kit (PR 562 ; les résultats des campagnes ; le brouillon attend du code ; reste : compte d'essai, relevé, ouverture en essai, mesures)
@@ -779,13 +779,13 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 
 **W19**
 
-- [x] ajouter-abonne (PR à venir ; réservé au titulaire)
-- [x] resultats-publications (PR à venir)
-- [x] termes-de-recherche (PR à venir ; déploiement après l'essai de connexion de Google Ads)
-- [x] point-acquisition (PR à venir)
-- [x] pages-a-retravailler (PR à venir)
-- [x] creer-page (PR à venir ; réservé au titulaire)
-- [x] avis-a-traiter (PR à venir ; Google Business Profile seul)
+- [x] ajouter-abonne (PR 589 ; réservé au titulaire)
+- [x] resultats-publications (PR 589)
+- [x] termes-de-recherche (PR 589 ; déploiement après l'essai de connexion de Google Ads)
+- [x] point-acquisition (PR 589)
+- [x] pages-a-retravailler (PR 589)
+- [x] creer-page (PR 589 ; réservé au titulaire)
+- [x] avis-a-traiter (PR 589 ; Google Business Profile seul)
 
 **Réserve**
 
