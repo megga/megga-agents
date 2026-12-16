@@ -26,9 +26,10 @@ import { oublierPersonne, oublierPreference } from "./apprendre";
  */
 export async function faire(
   m: Magasin, outil: string, e: Record<string, unknown>, accord?: { agent: number }, voirBrut?: (brut: string) => void, coupeReponse?: string, corpsPremier = false,
+  extraits?: readonly tiers.Extrait[],
 ): Promise<string> {
   // Un outil tiers (lot C4.6a) : par son serveur, jamais la boîte.
-  if (tiers.estTiers(outil)) return tiers.appeler(m, outil, e, voirBrut, coupeReponse);
+  if (tiers.estTiers(outil)) return tiers.appeler(m, outil, e, voirBrut, coupeReponse, extraits);
   // Proposer de connecter un service : une carte dans la conversation, que le titulaire suit lui-même.
   if (outil === tiers.PROPOSER) return tiers.proposerConnexion(m, String(e.service ?? "").slice(0, 60), typeof e.adresse === "string" ? e.adresse.slice(0, 300) : undefined);
   // Une proposition faite avec une boîte (Google ou Microsoft), validée après son débranchement, ou après le branchement

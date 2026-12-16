@@ -116,7 +116,7 @@ describe("la table des gestes : de la donnée relue par MEGGA, vérifiée au dé
   it("le fichier livré passe : le geste d'essai, sur le serveur d'essai, sa famille connue (W3 en ajoute d'autres)", () => {
     expect([...lireGestes(table).keys()][0]).toBe(CHERCHER);
     // W15 : Notion, Confluence et Coda le servent aussi ; le serveur d'essai reste le premier.
-    expect(Object.keys(GESTES.get(CHERCHER)!.applications)).toEqual(["essai", "notion", "confluence", "coda"]);
+    expect(Object.keys(GESTES.get(CHERCHER)!.applications)).toEqual(["essai", "notion", "confluence", "coda", "googledocs"]);
     expect(Object.hasOwn(definition().familles, "documents_notes")).toBe(true);
   });
 

@@ -1812,6 +1812,8 @@ const w3Defaut = () => ({
   w18Candidat: null,
   // W19 : la réponse entière d'un outil du marketing, par son nom (sinon la sienne, REPONSES_W19).
   w19: {},
+  // Le bloc G : la réponse entière d'une lecture de Google Sheets ou de Google Docs, par son nom (sinon la sienne, REPONSES_G).
+  g: {},
   // Le lot du corps (14.12.2026) : le corps du premier reçu du Gmail d'essai, en texte ; null, le sien.
   corpsGmail: null,
   // Sa relecture entière : 404 (le mail disparu) ou 503 (en panne) ; 0, lue.
@@ -1952,6 +1954,31 @@ const REPONSES_TYPEFORM = {
 };
 let w3 = w3Defaut();
 const INTERNE = { composio_execution_message: "Executed through the provider." };
+/**
+ * Le bloc G : les lectures de Google Sheets et de Google Docs. Chacune répète l'identifiant du fichier (44 signes, lettres et
+ * chiffres), que la recherche des secrets prendrait pour un jeton : une coupe le retire de Docs ; Sheets ne le rend que dans
+ * son adresse.
+ */
+const ID_GOOGLE = /\/d\/([A-Za-z0-9_-]{25,64})/;
+const REPONSES_G = {
+  GOOGLESHEETS_VALUES_GET: (a) => ({
+    range: String(a.range).replace(/!1:100$/, "!A1:C3"),
+    majorDimension: a.major_dimension,
+    values: [["Client", "Échéance", "Montant"], ["Atelier Rive", "2026-12-20", "1200"], ["Boulangerie du Pont", "2027-01-15", "480"]],
+    display_url: `https://docs.google.com/spreadsheets/d/${a.spreadsheet_id}/edit`,
+  }),
+  GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT: (a) => {
+    const id = ID_GOOGLE.exec(String(a.document_id))?.[1] ?? String(a.document_id);
+    return { document_id: id, title: "Plan d'hiver", plain_text: "Ouvrir le samedi matin en décembre. Former deux vendeurs.", display_url: `https://docs.google.com/document/d/${id}/edit`, warnings: [] };
+  },
+  GOOGLEDOCS_SEARCH_DOCUMENTS: (a) => ({
+    files: [
+      { id: "1Qw3rTy8UiOpAsDfGhJkLzXcVbNm2345678901AbCdE", name: `Plan d'hiver (${String(a.query).slice(0, 40)})`, modifiedTime: "2026-12-10T09:00:00Z", webViewLink: "https://docs.google.com/document/d/1Qw3rTy8UiOpAsDfGhJkLzXcVbNm2345678901AbCdE/edit" },
+    ],
+    next_page_token: null,
+    incomplete_search: false,
+  }),
+};
 /** L'extraction d'une facture (W6), glissée dans un champ gardé par la coupe, comme la note privée de QuickBooks. */
 const extraitA2 = () => (w3.extraitFactures ? ` EXTRAITURI:${w3.extraitFactures}` : "");
 /** Un identifiant de Zoho de 19 chiffres qui a la forme d'une carte (Luhn, premier chiffre 4) : la coupe doit le retirer. */
@@ -2088,6 +2115,8 @@ const REPONSES_A2 = {
 function reponseW3(outil, args) {
   if (Object.hasOwn(w3.w16, outil)) return { ...w3.w16[outil], ...INTERNE };
   if (Object.hasOwn(w3.w19, outil)) return { ...w3.w19[outil], ...INTERNE };
+  if (Object.hasOwn(w3.g, outil)) return { ...w3.g[outil], ...INTERNE };
+  if (Object.hasOwn(REPONSES_G, outil)) return { ...REPONSES_G[outil](args), ...INTERNE };
   if (outil === "LINKEDIN_GET_MY_INFO") return { id: w3.personne, localizedFirstName: "Camille", ...INTERNE };
   if (outil === "ZENDESK_GET_TICKET_COMMENTS") return { comments: w3.commentaires.map((c) => ({ ...c, ...INTERNE })), count: w3.commentaires.length, ...INTERNE };
   if (outil === "GOOGLEADS_SEARCH_GAQL") {

@@ -1,0 +1,92 @@
+{
+  "application": "googlesheets",
+  "version": "20261215_00",
+  "outils": [
+    {
+      "slug": "GOOGLESHEETS_VALUES_GET",
+      "name": "Get spreadsheet values",
+      "description": "Returns a range of values from a spreadsheet. Use when you need to read data from specific cells or ranges in a Google Sheet.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "range": {
+            "type": "string"
+          },
+          "end_row": {
+            "type": "integer"
+          },
+          "start_row": {
+            "type": "integer"
+          },
+          "spreadsheet_id": {
+            "type": "string"
+          },
+          "major_dimension": {
+            "type": "string",
+            "enum": [
+              "DIMENSION_UNSPECIFIED",
+              "ROWS",
+              "COLUMNS"
+            ]
+          },
+          "next_page_token": {
+            "type": "string"
+          },
+          "max_response_bytes": {
+            "type": "integer",
+            "maximum": 5242880,
+            "minimum": 1024
+          },
+          "value_render_option": {
+            "type": "string",
+            "enum": [
+              "FORMATTED_VALUE",
+              "UNFORMATTED_VALUE",
+              "FORMULA"
+            ],
+            "default": "FORMATTED_VALUE"
+          },
+          "date_time_render_option": {
+            "type": "string",
+            "enum": [
+              "SERIAL_NUMBER",
+              "FORMATTED_STRING"
+            ],
+            "default": "SERIAL_NUMBER"
+          }
+        },
+        "required": [
+          "spreadsheet_id",
+          "range"
+        ]
+      },
+      "tags": [
+        "readOnlyHint",
+        "openWorldHint"
+      ]
+    },
+    {
+      "slug": "GOOGLESHEETS_CLEAR_VALUES",
+      "name": "Clear spreadsheet values",
+      "description": "Clears cell content (preserving formatting and notes) from a specified A1 notation range in a Google Spreadsheet; the range must correspond to an existing sheet and cells.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "range": {
+            "type": "string"
+          },
+          "spreadsheet_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "spreadsheet_id",
+          "range"
+        ]
+      },
+      "tags": [
+        "openWorldHint"
+      ]
+    }
+  ]
+}

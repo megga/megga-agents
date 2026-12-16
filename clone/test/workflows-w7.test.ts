@@ -253,8 +253,10 @@ describe("la table de W7 : relue au chargement", () => {
     }
   });
 
-  it("aucun classeur, document ni dossier Google, aucune page Facebook : laissés de côté (l'alerte de budget revient en W9)", () => {
-    expect(JSON.stringify(table)).not.toMatch(/GOOGLESHEETS_|GOOGLEDOCS_|GOOGLEDRIVE_|FACEBOOK_/);
+  it("aucun dossier Google, aucune page Facebook : laissés de côté (l'alerte de budget revient en W9) ; classeurs et documents par leur adresse (G)", () => {
+    // Le bloc G : un classeur et un document Google reviennent par l'adresse que le titulaire donne, en lecture seulement
+    // (test/workflows-g.test.ts) ; leur identifiant nu reste refusé, plus bas.
+    expect(JSON.stringify(table)).not.toMatch(/GOOGLEDRIVE_|FACEBOOK_/);
     for (const n of ["reseaux_sociaux__resultats_page", "reseaux_sociaux__messages_page"]) expect(gesteDe(`geste_${n}`), n).toBeNull();
     const noms = (PARTAGES as Json[]).map((x) => x.nom);
     for (const n of ["ajouter-ligne-tableur", "rapport-tableur", "document-modele", "resultats-page", "brouillons-messages-page"])
@@ -322,6 +324,8 @@ describe("la table de W7 : relue au chargement", () => {
       "enquetes_formbricks",
       // W19 : l'établissement Google Business Profile (test/workflows-w19-*.test.ts).
       "etablissements_google_business",
+      // G : l'adresse d'un classeur, le nom d'un onglet, l'adresse d'un document Google (test/workflows-g.test.ts).
+      "classeurs_google", "onglets_google", "documents_google",
     ]);
   });
 
@@ -842,7 +846,7 @@ describe("le rapport des positions", () => {
         const avant = compte();
         await executerOutil(
           vm, { type: "outil", id: crypto.randomUUID(), nom, entree: { site_url: site, start_date: "2026-11-01", end_date: "2026-12-01" } }, [{ ...def, genre }],
-          "mission", "w7-genre", [], false, false, undefined, undefined, undefined, undefined, ["site_url"],
+          "mission", "w7-genre", [], false, false, undefined, undefined, undefined, undefined, [{ chemin: "site_url", forme: "proprietes_search_console" }],
         );
         n.push(compte() - avant);
       }

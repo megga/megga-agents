@@ -152,7 +152,7 @@ describe("la table du lot A1 : relue au chargement", () => {
     // Confluence et Coda les suivent (test/workflows-a1-documents.test.ts), puis les huit du lot A2 (test/workflows-a2.test.ts)
     // les deux du lot A3 (test/workflows-a3.test.ts), les six du lot A4, Chargebee (lot A5), les deux du lot A6 et
     // les deux du lot A7, les deux du lot A9, les trois de W19.
-    expect(FICHIERS_APPLICATIONS.slice(-A1.length - 28, -28).map(([n]) => n)).toEqual([...A1]);
+    expect(FICHIERS_APPLICATIONS.slice(-A1.length - 31, -31).map(([n]) => n)).toEqual([...A1]);
     for (const a of A1) {
       const f = outilsDe(a);
       // W15 : la recherche des cartes en retard, chez Trello (Jira la fait par l'outil des tickets).

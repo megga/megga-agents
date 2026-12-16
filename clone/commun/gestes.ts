@@ -41,9 +41,9 @@
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { COUPES_REPONSE, type CoupeReponse, type CoupeReponseDef } from "./coupes";
 import { applicationCle, applicationDesWorkflows, champsExclusDe } from "./applications";
-import { champsControles, champsFermes, cheminControle, cheminFermeListe, DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ECRITURES_CONTROLEES, luControlePermis, ROLE_PANDADOC, valeurFermee } from "./ecritures";
+import { champsControles, champsFermes, cheminControle, cheminFermeListe, DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ECRITURES_CONTROLEES, extractionsDe, luControlePermis, ROLE_PANDADOC, valeurFermee } from "./ecritures";
 import { definition } from "./specialistes";
-import { CLES_FACULTATIVES, CLES_REQUISES, FORMES_IDENTIFIANTS, formeDeLien, PROPRIETE_SEARCH_CONSOLE, TABLE_AIRTABLE } from "./identifiants";
+import { CLES_FACULTATIVES, CLES_REQUISES, FORMES_IDENTIFIANTS, formeDeLien, nomDeForme, PROPRIETE_SEARCH_CONSOLE, TABLE_AIRTABLE } from "./identifiants";
 import { APPLICATIONS, ApplicationsInvalides, lieu, parApplication, parCle, type DeclarationFicheLue, type FichierApplication } from "./tables-applications";
 
 export const VERSION_GESTES = 1;
@@ -1197,6 +1197,10 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
     // Une propriété Search Console compte comme un lien donné par le titulaire (src/titulaire/moteur.ts, liensDonnes) : pour
     // une lecture seulement, jamais pour un geste qui engage. Lue par sa forme nommée (formeDeLien), quel que soit son nom.
     for (const f of NOMS_FORMES) if (c[f] !== undefined && formeDeLien(f) && x.genre !== "lire") refus(`${app} : ${f} hors d'une lecture`);
+    // Un champ de l'outil fermé à une adresse Google (bloc G, extractionsDe) : posé seulement par une lecture, et seulement à la
+    // même forme d'adresse, dont le pont extrait l'identifiant.
+    for (const [ch, forme] of Object.entries(extractionsDe(app, c.outil as string)))
+      if (x.genre !== "lire" || !NOMS_FORMES.some((f) => nomDeForme(f) === forme && ((c[f] as unknown[] | undefined) ?? []).includes(ch))) refus(`${app} : adresse « ${ch} » sans sa forme`);
     const constantes = vide<Scalaire>();
     if (c.constantes !== undefined) {
       if (!objet(c.constantes) || !Object.keys(c.constantes).length || Object.keys(c.constantes).length > BORNES.champs) refus(`${app} : constantes invalides`);

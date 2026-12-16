@@ -25,6 +25,13 @@
           "champs": { "termes": "query" },
           "constantes": { "limit": 20 },
           "coupe": "coda_documents"
+        },
+        "googledocs": {
+          "outil": "GOOGLEDOCS_SEARCH_DOCUMENTS",
+          "version": "20261214_00",
+          "champs": { "termes": "query" },
+          "constantes": { "max_results": 20, "include_trashed": false, "response_detail": "minimal" },
+          "coupe": "docs_recherche"
         }
       }
     },
@@ -887,6 +894,14 @@
           "tables_airtable": ["tableIdOrName"],
           "constantes": { "pageSize": 100, "maxRecords": 100, "cellFormat": "json" },
           "coupe": "airtable_lignes"
+        },
+        "googlesheets": {
+          "outil": "GOOGLESHEETS_VALUES_GET",
+          "version": "20261215_00",
+          "champs": { "base": "spreadsheet_id", "table": "range" },
+          "classeurs_google": ["spreadsheet_id"],
+          "onglets_google": ["range"],
+          "constantes": { "major_dimension": "ROWS", "value_render_option": "FORMATTED_VALUE" }
         }
       }
     },
@@ -1270,6 +1285,13 @@
           "documents_coda": ["docId"],
           "pages_coda": ["pageIdOrName"],
           "coupe": "coda_page"
+        },
+        "googledocs": {
+          "outil": "GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT",
+          "version": "20261214_00",
+          "champs": { "page": "document_id" },
+          "documents_google": ["document_id"],
+          "coupe": "docs_texte"
         }
       }
     },

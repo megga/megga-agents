@@ -86,7 +86,7 @@ Une PR par application, ou par famille quand le défaut est commun, partie de `m
 
 ## 2. Les applications
 
-61 applications portent un geste après W19 (`_gestes.json`, hors l'application `essai` des essais ; le compte de 50 datait d'A4). 43 passent par la voie à bouton, 18 par leur clé, dans le Worker « a » ou « b » (`clone/applications/`, doc 27). Clockify et DeepL ont un fichier dans `_applications/` sans aucun geste (Klaviyo en a un depuis W19) : rien à rejouer tant qu'un lot ne leur en donne pas. Stripe et Notion ont une section `cle`, mais leurs gestes nomment des outils de la voie à bouton, versionnés ; ce que fait un geste quand le titulaire les a branchées par leur clé n'est pas établi.
+63 applications portent un geste après G (61 après W19 ; `_gestes.json`, hors l'application `essai` des essais ; le compte de 50 datait d'A4). 45 passent par la voie à bouton, 18 par leur clé, dans le Worker « a » ou « b » (`clone/applications/`, doc 27). Clockify et DeepL ont un fichier dans `_applications/` sans aucun geste (Klaviyo en a un depuis W19) : rien à rejouer tant qu'un lot ne leur en donne pas. Stripe et Notion ont une section `cle`, mais leurs gestes nomment des outils de la voie à bouton, versionnés ; ce que fait un geste quand le titulaire les a branchées par leur clé n'est pas établi.
 
 Dans chaque tableau, « Lit » et « Écrit » donnent le geste, l'outil épinglé et, pour une lecture, sa coupe. Une lecture « sans coupe » n'a pas de coupe nommée dans `_gestes.json` : sa réponse arrive entière à la rédaction, bornée seulement. Le lot dit d'où vient l'application ; « avant le plan » désigne les vingt branchées avant le plan 29. Les points ouverts suivent, cités des paragraphes « Ce que … a fait » du plan, avec leur lot entre parenthèses.
 
@@ -206,6 +206,7 @@ Points ouverts :
 | Application | Voie, lot | Lit | Écrit | Workflows |
 |---|---|---|---|---|
 | Coda (`coda`) | clé, Worker « a », A1 | `chercher` (`list_docs`, coupe `coda_documents`) ; `lire_page` (`get_page_content`, coupe `coda_page`) ; `tableurs_bases__chercher_ligne` (`list_rows`, coupe `coda_lignes`) | `creer_page` (`create_page`) ; `completer_page` (`update_page`) ; `tableurs_bases__modifier_ligne` (`update_row_by_id`) | `compte-rendu-document`, `resume-page`, `rediger-document`, `retrouver-document`, `completer-page`, `chercher-ligne`, `mettre-a-jour-ligne` |
+| Google Docs (`googledocs`) | bouton, G | `lire_page` (`GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT`, coupe `docs_texte`, l'adresse entière en `document_id`) ; `chercher` (`GOOGLEDOCS_SEARCH_DOCUMENTS`, coupe `docs_recherche`) | rien | `resume-page`, `retrouver-document` |
 | Confluence (`confluence`) | bouton, A1 | `chercher` (`CONFLUENCE_SEARCH_CONTENT`, coupe `confluence_recherche`) ; `lire_page` (`CONFLUENCE_GET_PAGE_BY_ID`, coupe `confluence_page`) | rien | `resume-page`, `retrouver-document` |
 | Notion (`notion`) | bouton, avant le plan | `chercher` (`NOTION_SEARCH_NOTION_PAGE`, coupe `notion_recherche`) ; `lire_page` (`NOTION_FETCH_BLOCK_CONTENTS`, coupe `notion_blocs`) | `creer_page` (`NOTION_CREATE_NOTION_PAGE`) ; `completer_page` (`NOTION_ADD_MULTIPLE_PAGE_CONTENT`) | `compte-rendu-document`, `resume-page`, `rediger-document`, `retrouver-document`, `completer-page` |
 
@@ -214,18 +215,21 @@ Points ouverts :
 - Coda (A1) : le lien de téléchargement de l'export peut viser un autre hôte que `coda.io`, et une redirection de `coda.io/blobs/…` ferait échouer toute lecture, fermée ; l'export peut attendre plus longtemps que le délai d'une action ; une page de plus de 5 000 000 octets échoue au Worker avant que le paquet ne la coupe. Les descriptions des trois workflows de notes ne nomment pas le document de Coda (texte de Julien).
 - Coda (W15) : si Coda interprète les valeurs sans `disableParsing` (exclu) ; les formes `i-…`, `grid-` et `table-` viennent de la documentation ; `coda_lignes` garde l'identifiant de chaque ligne, que le titulaire relit pour la modifier ; la description livrée de `update_row_by_id` dit qu'une valeur vide efface une cellule, ce que le sas refuse. `list_docs`, `list_rows`, `update_page` et `update_row_by_id` sont aussi offerts aux agents en conversation, chaque écriture proposée.
 - Confluence (A1, W15) : l'outil n'a pas de paramètre de format du corps, et une page rendue sans `body.storage` se lirait « sans texte » ; le corps est souvent coupé à 20 000 signes ; la forme de `confluence_recherche` n'est pas confrontée.
+- Google Docs (G) : que `GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT` accepte l'adresse entière n'est lu que dans son schéma ; la forme des réponses (`display_url`, `files` en `modifiedTime` ou `modified_time`) est supposée ; une apostrophe dans les termes de `retrouver-document` peut casser la requête de recherche ; l'application est réservée aux workflows, si bien qu'un agent ne la lit pas en conversation ; Google Super, au bouton, n'est pas réservé ; brancher Docs ouvre tout le Drive du titulaire (portée `drive`), ce que le branchement doit dire (texte de Julien).
 - Notion (W15) : Notion refuse un bloc de plus de 2 000 signes, et `completer-page` envoie la rédaction en un seul bloc ; `notion_recherche` lit le titre d'une page de base par `*[type=title]`, forme non confrontée.
 
 ### 2.7 Les tableurs et les bases
 
 | Application | Voie, lot | Lit | Écrit | Workflows |
 |---|---|---|---|---|
+| Google Sheets (`googlesheets`) | bouton, G | `lire_table` (`GOOGLESHEETS_VALUES_GET`, sans coupe ; l'adresse tapée, l'identifiant extrait au pont ; l'onglet en `'<nom>'!1:100`) | rien | `rapport-table`, `echeances-table` |
 | Airtable (`airtable`) | bouton, avant le plan | `lire_table` (`AIRTABLE_LIST_RECORDS`, coupe `airtable_lignes`) ; `chercher_ligne` (`AIRTABLE_LIST_RECORDS`, coupe `airtable_trouvees`) | `ajouter_ligne` (`AIRTABLE_CREATE_RECORDS`) ; `modifier_ligne` (`AIRTABLE_UPDATE_RECORD`) | `ajouter-ligne`, `rapport-table`, `echeances-table`, `calendrier-editorial`, `chercher-ligne`, `mettre-a-jour-ligne` |
 
 Coda porte aussi `chercher_ligne` et `modifier_ligne` (section 2.6).
 
 Points ouverts :
 
+- Google Sheets (G) : la forme réelle de la réponse de `GOOGLESHEETS_VALUES_GET` (valeurs formatées, par lignes) et la longueur réelle des identifiants sont supposées ; un identifiant qui porte une carte ou un IBAN entre deux tirets fait refuser l'étape ; une lecture proposée échoue au « oui » ; les écritures partielles restent proposées sans preuve d'identité ; même portée `drive` que Docs.
 - Airtable (W15) : si la formule `{colonne} = "valeur"` trouve une ligne dont la colonne est un nombre ; `airtable_trouvees` ne garde pas l'identifiant d'une ligne.
 - Airtable (section 2 du plan) : W13 a existé parce que l'outil de W12 était déprécié, et `ajouter-ligne` échouait toujours sans qu'aucun essai le voie.
 
@@ -438,9 +442,9 @@ Le relevé d'une application à clé n'a pas d'outil : `releve-structures.mjs` n
 | `commenter-ticket` | developpement | T | GitHub | non | [ ] | [ ] |
 | `resume-pr` | developpement | T | GitHub | non | [ ] | [ ] |
 | `compte-rendu-document` | documents_notes | A | Coda, Notion | agenda | [ ] | [ ] |
-| `resume-page` | documents_notes | T | Coda, Confluence, Notion | non | [ ] | [ ] |
+| `resume-page` | documents_notes | T | Coda, Confluence, Google Docs, Notion | non | [ ] | [ ] |
 | `rediger-document` | documents_notes | A | Coda, Notion | non | [ ] | [ ] |
-| `retrouver-document` | documents_notes | T | Coda, Confluence, Notion | non | [ ] | [ ] |
+| `retrouver-document` | documents_notes | T | Coda, Confluence, Google Docs, Notion | non | [ ] | [ ] |
 | `completer-page` | documents_notes | A | Coda, Notion | non | [ ] | [ ] |
 | `retour-commande` | ecommerce | T | WooCommerce | non | [ ] | [ ] |
 | `point-ventes` | ecommerce | T | WooCommerce | non | [ ] | [ ] |
@@ -481,8 +485,8 @@ Le relevé d'une application à clé n'a pas d'outil : `releve-structures.mjs` n
 | `noter-ticket` | support_client | T | Freshservice, Zendesk | non | [ ] | [ ] |
 | `ticket-depuis-mail` | support_client | T (par son graphe) | Zendesk | boîte | [ ] | [ ] |
 | `ajouter-ligne` | tableurs_bases | A | Airtable | non | [ ] | [ ] |
-| `rapport-table` | tableurs_bases | T | Airtable | non | [ ] | [ ] |
-| `echeances-table` | tableurs_bases | T | Airtable | non | [ ] | [ ] |
+| `rapport-table` | tableurs_bases | T | Airtable, Google Sheets | non | [ ] | [ ] |
+| `echeances-table` | tableurs_bases | T | Airtable, Google Sheets | non | [ ] | [ ] |
 | `calendrier-editorial` | tableurs_bases | A | Airtable | non | [ ] | [ ] |
 | `chercher-ligne` | tableurs_bases | T | Airtable, Coda | non | [ ] | [ ] |
 | `mettre-a-jour-ligne` | tableurs_bases | A | Airtable, Coda | non | [ ] | [ ] |
