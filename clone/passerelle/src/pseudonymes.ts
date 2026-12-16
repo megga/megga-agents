@@ -125,8 +125,10 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[], cons
     const motif = new RegExp(`(?<![${LETTRE}._%+-])${echapper(c.valeur)}(?![${LETTRE}])`, "giu");
     t = remplacerHorsJetons(t, motif, () => compter(jetonDe(table, c.valeur, GENRE_CONNU[c.genre])));
   }
-  // Les liens : leur chemin dit souvent qui (un profil, un dossier partagé).
-  t = remplacerHorsJetons(t, /\b(?:https?:\/\/|www\.)[^\s<>"')\]]+/giu, (m) => compter(jetonDe(table, m.replace(/[.,;:!?]+$/, ""), "LIEN")) + (m.match(/[.,;:!?]+$/)?.[0] ?? ""));
+  // Les liens : leur chemin dit souvent qui (un profil, un dossier partagé). Une adresse Google aussi sans protocole, quel que
+  // soit son sous-domaine (« docs.google.com/… », « sheets.google.com/… », « script.google.com/… », bloc G du plan 29),
+  // cherchée seulement au début d'un mot pointé : une longue suite « a.a.a… » reste lue en un passage.
+  t = remplacerHorsJetons(t, /(?:\b(?:https?:\/\/|www\.)|(?<![\w.-])(?:[\w-]+\.)*google\.com\/)[^\s<>"')\]]+/giu, (m) => compter(jetonDe(table, m.replace(/[.,;:!?]+$/, ""), "LIEN")) + (m.match(/[.,;:!?]+$/)?.[0] ?? ""));
   t = remplacerHorsJetons(t, /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu, (m) => compter(jetonDe(table, m, "COURRIEL")));
   // Les téléphones, séparés par des espaces, des points ou des tirets ; « (415) 555-0134 » aussi.
   // Un morceau qui commence par une date garde la date, et la suite est cherchée à nouveau (« le 05-11-2026 06 12 34 56 78 »).

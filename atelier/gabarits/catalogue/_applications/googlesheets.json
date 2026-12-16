@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "application": "googlesheets",
+  "identifiants": {
+    "classeurs_google": { "genre": "nommee", "nom": "classeur_google" },
+    "onglets_google": { "genre": "nommee", "nom": "onglet_google" }
+  },
+  "champs_fermes": {
+    "GOOGLESHEETS_VALUES_GET": { "spreadsheet_id": "classeur_google" }
+  },
+  "au_plancher": [
+    "GOOGLESHEETS_CLEAR_VALUES",
+    "GOOGLESHEETS_SPREADSHEETS_VALUES_BATCH_CLEAR",
+    "GOOGLESHEETS_BATCH_CLEAR_VALUES_BY_DATA_FILTER",
+    "GOOGLESHEETS_FIND_REPLACE",
+    "GOOGLESHEETS_SPREADSHEETS_SHEETS_COPY_TO",
+    "GOOGLESHEETS_MOVE_SPREADSHEET_TO_FOLDER"
+  ]
+}

@@ -34,6 +34,7 @@
 // (texteControle). Le Worker d'applications refait un contrôle de la forme convertie et des champs fermés avant l'appel
 // (ecritureSure).
 
+import { ADRESSES_GOOGLE, formeAdresseGoogle, type FormeAdresseGoogle } from "./adresses-google";
 import { articleEnHtml, htmlDeLArticle, ligneSimple, porteUnCodeCourt, sansInvisibles, surUneLigne, texteSimple, texteSimpleSur, titreEnHtml } from "./html-restreint";
 import { APPLICATIONS, ApplicationsInvalides, lieu, parApplication, parOutil, type FichierApplication, type FormeNommee } from "./tables-applications";
 
@@ -182,6 +183,9 @@ export const FORMES = Object.freeze({
   page_coda: PAGE_CODA,
   table_coda: TABLE_CODA,
   ligne_coda: LIGNE_CODA,
+  // Le bloc G : l'adresse d'un classeur ou d'un document Google, dont l'identifiant s'extrait (extractionsDe).
+  classeur_google: (v: unknown) => typeof v === "string" && ADRESSES_GOOGLE.classeur_google.test(v),
+  document_google: (v: unknown) => typeof v === "string" && ADRESSES_GOOGLE.document_google.test(v),
 });
 /**
  * Les formes d'une liste (lot N2) : un champ fermé de l'une d'elles se remplit, dans la table des gestes, par son premier
@@ -225,6 +229,19 @@ export function champsFermes(application: string, outil: string): Readonly<Recor
   const a = CHAMPS_FERMES[application];
   return Object.hasOwn(a, outil) ? a[outil] : undefined;
 }
+
+/**
+ * Les champs d'un outil fermés à une adresse Google (bloc G, choix de Julien du 16.12.2026), avec sa forme : l'outil n'accepte
+ * pas l'adresse, seulement l'identifiant qu'elle porte. Le pont d'un workflow l'extrait une fois, avant le sas, et garde la
+ * paire (l'adresse jugée, l'identifiant qui partira) ; src/titulaire/tiers.ts, appeler, la relit et n'envoie que l'identifiant,
+ * jamais pour un appel sans cette paire (un agent, un « oui »). Un outil qui accepte l'adresse entière n'est pas ici : elle
+ * part telle quelle. Vide pour tout autre outil.
+ */
+export function extractionsDe(application: string, outil: string): Readonly<Record<string, FormeAdresseGoogle>> {
+  if (!Object.hasOwn(CHAMPS_FERMES_BRUTS, application) || !Object.hasOwn(CHAMPS_FERMES_BRUTS[application], outil)) return {};
+  return Object.fromEntries(Object.entries(CHAMPS_FERMES_BRUTS[application][outil]).filter((x): x is [string, FormeAdresseGoogle] => formeAdresseGoogle(x[1])));
+}
+const CHAMPS_FERMES_BRUTS: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, FormeNommee>>>>>> = parApplication(APPLICATIONS, "champs_fermes", (o) => o);
 
 /**
  * Le premier élément d'un champ fermé d'une liste (LISTES), écrit « champ.0 » : vrai seulement pour un tel champ de cet outil.
@@ -918,7 +935,14 @@ export function ecrituresValides(applications: readonly FichierApplication[]): v
     const outilVu = (section: string, outil: string) => {
       if (!Object.hasOwn(ecr, outil)) refus(section, "outil sans écriture contrôlée", outil);
     };
-    for (const o of Object.keys(fermes)) outilVu("champs_fermes", o);
+    // Un outil sans écriture contrôlée n'a de champs fermés qu'à une adresse Google (bloc G, extractionsDe) ; une écriture
+    // contrôlée n'en a jamais (l'identifiant ne s'y extrait pas). Une application à clé non plus : l'extraction n'est relue que
+    // sur la voie du bouton (src/titulaire/tiers.ts, appeler).
+    for (const [o, champs] of Object.entries(fermes)) {
+      const adresses = Object.values(champs).filter(formeAdresseGoogle).length;
+      if (Object.hasOwn(ecr, o) ? adresses > 0 : adresses !== Object.keys(champs).length) refus("champs_fermes", Object.hasOwn(ecr, o) ? "adresse Google dans une écriture contrôlée" : "outil sans écriture contrôlée", o);
+      if (adresses > 0 && f.cle !== undefined) refus("champs_fermes", "adresse Google dans une application à clé", o);
+    }
     for (const o of f.modifications ?? []) outilVu("modifications", o);
     const forme = (section: string, outil: string, champ: string, attendue?: string) => {
       const x = Object.hasOwn(fermes, outil) && Object.hasOwn(fermes[outil], champ) ? fermes[outil][champ] : undefined;

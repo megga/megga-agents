@@ -16,8 +16,8 @@ import { controler, RAISONS } from "./coherence";
 import { hoteEcrit, liensInconnus } from "./bornes";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { adresseDuSite, aEnvoyer, issueDAppel, BORNES_OUTILS, cellulesJointes, CHERCHER, chercherOutils, chercheur, choixDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, PROPOSER, proposeur, RefusTiers, ReponseRefusee, TablesChangees, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
-import { PROPRIETE_SEARCH_CONSOLE } from "../../commun/gestes";
+import { type Extrait, adresseDuSite, aEnvoyer, issueDAppel, BORNES_OUTILS, cellulesJointes, CHERCHER, chercherOutils, chercheur, choixDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, PROPOSER, proposeur, RefusTiers, ReponseRefusee, TablesChangees, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
+import { type LienDonne, lienDonneValide } from "../../commun/identifiants";
 import { sansFournisseur } from "../../commun/fournisseur";
 import type { IssueGeste } from "../../commun/mesures";
 import { neutraliserMegga } from "./neutraliser";
@@ -34,6 +34,12 @@ export const PROFONDEUR_MAX = 2;
 const APRES_CONTENU = "Après un contenu reçu : cela attend votre accord.";
 /** Un mail avec des pièces jointes (sous-lot W4) : toujours proposé. Brouillon, à écrire par Julien ; le workflow le reprend. */
 export const RAISON_PIECES = "Des pièces jointes partiraient : cela attend votre accord.";
+/**
+ * Une lecture dont le pont a extrait l'identifiant d'une adresse Google (bloc G), que le sas propose : la paire n'est pas gardée
+ * dans la proposition (aucun champ d'état), un « oui » ne l'enverrait jamais (tiers.ts, entreeExtraite). Rien n'est proposé,
+ * l'étape échoue (src/titulaire/workflows.ts). Interne, jamais montrée au titulaire.
+ */
+export const EXTRAIT_PROPOSE = "adresse Google : lecture à proposer";
 const VALIDITE_PROPOSITION_MS = 48 * 3600 * 1000;
 /** Les lectures qui rendent un contenu écrit par d'autres : après elles, une action proposée n'est jamais validable en lot. */
 export const LECTURES_EXTERNES = new Set(["chercher_mails", "lire_mail", "voir_agenda"]);
@@ -781,11 +787,12 @@ export async function executerOutil(
   stop?: () => boolean,
   vus?: NomsVus,
   lectureSure?: readonly string[],
-  liensDonnes?: readonly string[],
+  liensDonnes?: readonly LienDonne[],
   filtrer?: (contenu: string, brut: string | undefined) => string,
   coupeReponse?: string,
   liensDuTitulaire?: readonly string[],
   corpsPremier = false,
+  extraits?: readonly Extrait[],
 ): Promise<{ contenu: string; erreur?: boolean; lu?: boolean; changees?: true; issue?: IssueGeste; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
   if (!def) {
@@ -990,15 +997,12 @@ export async function executerOutil(
   if ((d.decision === "agir" || d.decision === "proposer") && (genre === "envoyer" || tiers)) {
     const mots = origine === "titulaire" ? textesDe(demande.flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])))) : "";
     // Les clés comprises : un lien posé en nom de champ partirait aussi.
-    // Une propriété Search Console d'une lecture sûre d'un workflow (W7, choix de Julien du 11.12.2026, `liensDonnes`, posé
-    // par src/titulaire/workflows.ts, simple) : ces chemins seuls, d'une forme fermée et écrite exactement dans la demande du
-    // titulaire, sont ôtés de ce qui est lu, la clé avec sa valeur ; le lien compte comme donné par lui. Les autres chemins
-    // restent lus, leurs clés comprises ; pour un autre genre que « lire », rien n'est ôté. Chaque valeur est relue ici contre
-    // la forme fermée : une valeur qui ne la passe pas reste lue.
-    const donnes = (liensDonnes ?? []).filter((ch) => {
-      const v = valeurA(e, ch);
-      return typeof v === "string" && PROPRIETE_SEARCH_CONSOLE.test(v);
-    });
+    // Une propriété Search Console (W7, choix de Julien du 11.12.2026) ou l'adresse d'un fichier Google (bloc G) d'une lecture
+    // sûre d'un workflow (`liensDonnes`, posé par src/titulaire/workflows.ts, simple) : ces chemins seuls, d'une forme de lien
+    // (formeDeLien) et écrite exactement dans la demande du titulaire, sont ôtés de ce qui est lu, la clé avec sa valeur ; le
+    // lien compte comme donné par lui. Les autres chemins restent lus, leurs clés comprises ; pour un autre genre que « lire »,
+    // rien n'est ôté. Chaque valeur est relue ici contre la forme qui l'a fait entrer : une valeur qui ne la passe pas reste lue.
+    const donnes = (liensDonnes ?? []).filter((l) => lienDonneValide(l.forme, valeurA(e, l.chemin))).map((l) => l.chemin);
     const lus = donnes.length && origine === "mission" && genre === "lire" ? sansChemins(e, donnes) : e;
     if ((await liensInconnus(m, texteArguments(lus), mots)).length) {
       lien = true;
@@ -1036,7 +1040,8 @@ export async function executerOutil(
     // (actionsDesWorkflows), qui est alors refusée (src/titulaire/tiers.ts, appeler).
     let brut: string | undefined;
     try {
-      contenu = await faire(m, a.nom, e, undefined, filtrer ? (t) => (brut = t) : undefined, coupeReponse);
+      // L'identifiant d'une adresse Google (bloc G) : extrait par le pont avant le sas, posé par tiers.appeler sur une copie.
+      contenu = await faire(m, a.nom, e, undefined, filtrer ? (t) => (brut = t) : undefined, coupeReponse, false, extraits);
       m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
       servi();
     } catch (x) {
@@ -1075,6 +1080,7 @@ export async function executerOutil(
       return echec(x);
     }
   }
+  if (d.decision === "proposer" && extraits?.length) return { contenu: "Not done.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: EXTRAIT_PROPOSE } };
   if (d.decision === "proposer") {
     const maintenant = Date.now();
     // Le motif, lu des mêmes signaux que la décision : seul un réglage du titulaire permet de valider en lot.

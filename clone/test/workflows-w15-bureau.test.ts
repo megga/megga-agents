@@ -226,7 +226,7 @@ describe("W15 : les gestes de la table", () => {
   it("la recherche des documents : les termes, jamais un texte libre ; l'essai, puis Notion, Confluence et Coda", () => {
     const g = GESTES.get("documents_notes__chercher")!;
     expect(g.entree).toEqual({ type: "object", properties: { termes: { type: "string" } } });
-    expect(Object.keys(g.applications)).toEqual(["essai", "notion", "confluence", "coda"]);
+    expect(Object.keys(g.applications)).toEqual(["essai", "notion", "confluence", "coda", "googledocs"]);
     expect(g.applications.notion).toEqual({
       outil: "NOTION_SEARCH_NOTION_PAGE", version: "20261211_00", champs: { termes: "query" }, constantes: { page_size: 20, filter_value: "page", filter_property: "object" }, coupe: "notion_recherche",
     });

@@ -68,7 +68,8 @@ import {
   CHAMP_APPLICATION, CHAMP_FICHE, clesRefuseesDe, ficheLue, FORMES_FICHES, dateDeMegga, colonneValide, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORME_COMPTE_GITHUB, FORME_DEPOT_GITHUB, FORMES_FERMEES, formeDe,
   estGeste, familleDuGeste, garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PREFIXE_GESTE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, usageCellules, uuidAvecTirets, valeurCelluleValide, valeurRechercheValide, formuleCellule,
 } from "../../commun/gestes";
-import { formeDeLien, formeUuid } from "../../commun/identifiants";
+import { formeDeLien, formeOnglet, formeUuid, type LienDonne, nomDeForme } from "../../commun/identifiants";
+import { CLASSEUR_GOOGLE, DOCUMENT_GOOGLE, identifiantGoogle, plageDeLOnglet } from "../../commun/adresses-google";
 import { contientA } from "../../passerelle/src/classes";
 import { retenue as retenueParDefaut } from "./defauts";
 import { contientSecret } from "../../commun/secrets";
@@ -81,7 +82,7 @@ import {
   type Entree, type EtapeCorps, type EtapeOutil, formatExtrait, type Graphe, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
   lusDe, publieAuNomDuTitulaire, reserveAuTitulaire, TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
-import { cheminControle, requisDe, texteControle } from "../../commun/ecritures";
+import { cheminControle, extractionsDe, requisDe, texteControle } from "../../commun/ecritures";
 import { definition, gabarit, gardeFousDe } from "../../commun/specialistes";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { arretee, noterArret, racineDe } from "./arret";
@@ -90,14 +91,14 @@ import type { Magasin } from "./magasin";
 import { annuler, boiteConnue, oublierTexte } from "./mains";
 import { droitsDeLAgent, servicePermis, specialiteDuCatalogue } from "./agents";
 import { court } from "./extraction";
-import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, executerOutil, executerTache, LECTURES_EXTERNES, type Lu, RAISON_PIECES, MESSAGE_MAX, type ResultatTache, texteDe, textesDe } from "./moteur";
+import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, executerOutil, executerTache, EXTRAIT_PROPOSE, LECTURES_EXTERNES, type Lu, RAISON_PIECES, MESSAGE_MAX, type ResultatTache, texteDe, textesDe } from "./moteur";
 import { neutraliserMegga } from "./neutraliser";
 import { depuisEtat, type NomsFiges, versEtat } from "./noms-vus";
 import { type DefOutil, genreDe, OUTILS_CLONE } from "./outils";
 import { liens, liensNonEcrits } from "./bornes";
 import { arret } from "./reprise";
 import { RAISON_ROUTINE } from "./routines";
-import { COUPE, estTiers, gardeDe, horsDemande, outilTiers, outilTiersDuPont, resultatTiers, texteDuResultat, utilisable } from "./tiers";
+import { COUPE, estTiers, type Extrait, gardeDe, horsDemande, outilTiers, outilTiersDuPont, resultatTiers, texteDuResultat, utilisable } from "./tiers";
 import { etape } from "./trace";
 import { servicesDeDepart } from "./utilisation";
 import { type IssueGeste, type MotifWorkflow, versionMesure } from "../../commun/mesures";
@@ -1769,7 +1770,7 @@ async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, p
     (appel.envoyes ?? []).every((k) => precedent.entree?.includes(k))
       ? (appel.chemins ?? [])
       : undefined;
-  // Le lien d'une propriété Search Console (W7, pont) : donné par le titulaire pour ce seul appel, une lecture sûre d'un
+  // Le lien d'une propriété Search Console (W7) ou d'une adresse de fichier Google (bloc G), du pont : donné par le titulaire pour ce seul appel, une lecture sûre d'un
   // workflow qu'il a lancé lui-même (ni une routine, ni un agent), avant toute lecture.
   const liensDonnes = appel.liensDonnes && lectureSure && !etat.lu ? appel.liensDonnes : undefined;
   // Les champs de l'entrée que le titulaire a écrits exactement (Etat.exacts, comme le commentaire de W9) : seule source des
@@ -1785,7 +1786,7 @@ async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, p
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], apresLu, !!etat.luTiers,
     avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus, lectureSure, liensDonnes,
-    reecrireReponse(m, appel, debut), appel.coupeReponse, exacts, avecCorps,
+    reecrireReponse(m, appel, debut), appel.coupeReponse, exacts, avecCorps, appel.extraits,
   );
   // L'issue de l'appel, pour sa mesure : un refus du relais sur sa table, une erreur classée par le sas (tiers.issueDAppel), une
   // proposition, une lecture ou une action faites ; tout autre refus du sas, avant l'application.
@@ -1801,6 +1802,8 @@ async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, p
   if (r.erreur && stoppe(m, id, etat)) throw new Arret();
   // Le relais a refusé la coupe : sa table n'est plus celle de l'instance (S2d, tiers.TablesChangees), rien n'est parti.
   if (r.erreur && r.changees) throw new Echec(`${trace} : tables changées`, "gestes_changes");
+  // Une lecture d'une adresse Google proposée (bloc G) : elle ne pourrait pas aboutir au « oui », rien n'est proposé.
+  if (r.erreur && r.action.raison === EXTRAIT_PROPOSE) throw new Echec(`${trace} : adresse Google, lecture à proposer`);
   // Un échec (une boîte pas branchée, une entrée refusée) arrête le workflow : la suite ne partirait pas sur du vide.
   if (r.erreur) throw new Echec(`${trace} : échec`);
   const d = r.action.decision;
@@ -1872,10 +1875,16 @@ type Appel = {
   /** Leurs chemins dans les arguments de l'outil (W3) : ce que le filtre du sas met de côté pour une lecture sans demande. */
   chemins?: string[];
   /**
-   * Les chemins d'une propriété Search Console (W7, sa forme nommée, formeDeLien) : sa forme et sa présence exacte dans la
-   * demande contrôlées ici ; le lien qu'elle porte compte comme donné par le titulaire (moteur.ts, executerOutil).
+   * Les chemins d'une propriété Search Console (W7) ou d'une adresse de fichier Google (bloc G), avec la forme déclarée qui les a
+   * fait entrer (formeDeLien) : la forme et la présence exacte dans la demande contrôlées ici ; le lien compte comme donné par le
+   * titulaire (moteur.ts, executerOutil, qui relit chaque valeur contre sa forme).
    */
-  liensDonnes?: string[];
+  liensDonnes?: LienDonne[];
+  /**
+   * Les adresses Google et les identifiants extraits par le pont (bloc G) : relus par tiers.appeler, seule voie où l'identifiant
+   * remplace l'adresse, sur une copie de l'entrée.
+   */
+  extraits?: Extrait[];
   /** Les identités du compte connecté à lire avant l'appel (W3), et de quoi les poser dans `args`. */
   identites?: { chemin: string; nom: string; serveur: string }[];
   poser?: (chemin: string, v: unknown) => void;
@@ -1986,7 +1995,10 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
   };
   const envoyes: string[] = [];
   const chemins: string[] = [];
-  const liensDonnes: string[] = [];
+  const liensDonnes: LienDonne[] = [];
+  const extraits: Extrait[] = [];
+  // Les champs de l'outil fermés à une adresse Google (bloc G, extractionsDe) : l'identifiant s'en extrait ici, une seule fois.
+  const aExtraire = extractionsDe(retenue.application, c.outil);
   const commentaire = commentaireDe(nomGeste, retenue.application, c.outil);
   let corps: string | undefined;
   for (const [de, vers] of Object.entries(c.champs)) {
@@ -2036,8 +2048,19 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
         if (!/^\d{1,15}$/.test(v)) throw new Echec("entrée du geste invalide", "pont_entree");
         v = Number(v);
       } else if (formeUuid(f)) v = uuidAvecTirets(v);
-      if (formeDeLien(f)) liensDonnes.push(vers);
-    }
+      if (formeDeLien(f)) liensDonnes.push({ chemin: vers, forme: f });
+      // L'adresse d'un fichier Google (bloc G, choix de Julien du 16.12.2026) dans un champ que l'outil ferme à cette adresse :
+      // l'identifiant qu'elle porte est extrait ici, avant le sas, jamais après le « oui ». L'adresse reste dans les arguments,
+      // celle que le sas juge et que le titulaire voit ; la paire est gardée pour tiers.appeler, qui la relit et n'envoie que
+      // l'identifiant. Un identifiant qui a la forme d'une clé fait échouer l'étape.
+      if (Object.hasOwn(aExtraire, vers)) {
+        const id = nomDeForme(f) === aExtraire[vers] ? identifiantGoogle(aExtraire[vers], v) : undefined;
+        if (id === undefined) throw new Echec("entrée du geste invalide", "pont_entree");
+        extraits.push({ chemin: vers, adresse: v as string, identifiant: id });
+      }
+      // Le nom d'un onglet (bloc G) : toujours entre apostrophes, suivi de ses cent premières lignes.
+      if (formeOnglet(f)) v = plageDeLOnglet(v as string);
+    } else if (Object.hasOwn(aExtraire, vers)) throw new Echec("entrée du geste invalide", "pont_entree");
     // Le commentaire rédigé d'un ticket (W9, COMMENTAIRES_CONTROLES) : ses invisibles retirés, contrôlé après la boucle.
     if (commentaire?.champ === de && typeof v === "string") v = corps = sansInvisibles(v);
     poser(vers, v);
@@ -2141,7 +2164,7 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
   if (lien && !morceaux) throw new Echec("entrée du geste invalide", "pont_entree");
   // La trace, comme celle de la boucle de l'agent : le service et le genre du sas, jamais un argument.
   return {
-    nom, def, args, trace: `${retenue.serveur}:${def.genre}`, envoyes, chemins, ...(liensDonnes.length ? { liensDonnes } : {}),
+    nom, def, args, trace: `${retenue.serveur}:${def.genre}`, envoyes, chemins, ...(liensDonnes.length ? { liensDonnes } : {}), ...(extraits.length ? { extraits } : {}),
     mesure: { geste: nomGeste, application: retenue.application, version: versionMesure(c.version) },
     ...(filtres.length ? { filtres } : {}),
     ...(micros ? { micros } : {}),
@@ -2998,7 +3021,8 @@ export function tapeExact(v: unknown, demande: string, github = false): boolean 
   // être l'adresse entière qu'il a écrite, jamais son début (« https://exemple.ch/fr » dans « https://exemple.ch/fr/blog/ ») ni
   // un domaine plus court (« sc-domain:shop.exemple » dans « sc-domain:shop.exemple.ch ») : aucun signe d'adresse de chaque
   // côté. Seul un point ou une virgule de fin de phrase la suit, devant un blanc ou à la fin du texte.
-  const propriete = PROPRIETE_SEARCH_CONSOLE.test(v);
+  // L'adresse d'un fichier Google (bloc G) : la même règle, elle compte aussi comme un lien donné.
+  const propriete = PROPRIETE_SEARCH_CONSOLE.test(v) || CLASSEUR_GOOGLE.test(v) || DOCUMENT_GOOGLE.test(v);
   const adresse = /[\p{L}\p{N}._~/:%-]/u;
   for (let i = demande.indexOf(v); i !== -1; i = demande.indexOf(v, i + 1)) {
     // Le signe entier de chaque côté (une lettre hors du plan de base en prend deux).

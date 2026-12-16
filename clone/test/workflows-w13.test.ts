@@ -323,6 +323,11 @@ describe("la table de W13 : relue au chargement", () => {
           outil: "AIRTABLE_LIST_RECORDS", version: VERSION, champs: { base: "baseId", table: "tableIdOrName" }, bases_airtable: ["baseId"], tables_airtable: ["tableIdOrName"],
           constantes: { pageSize: 100, maxRecords: 100, cellFormat: "json" }, coupe: "airtable_lignes",
         },
+        // G : Google Sheets, par l'adresse du classeur et le nom de l'onglet (test/workflows-g.test.ts).
+        googlesheets: {
+          outil: "GOOGLESHEETS_VALUES_GET", version: "20261215_00", champs: { base: "spreadsheet_id", table: "range" }, classeurs_google: ["spreadsheet_id"], onglets_google: ["range"],
+          constantes: { major_dimension: "ROWS", value_render_option: "FORMATTED_VALUE" },
+        },
       },
     });
     expect(GESTES.get("tableurs_bases__lire_table")).toEqual(g.get("tableurs_bases__lire_table"));
@@ -444,7 +449,7 @@ describe("le rapport d'une table", () => {
     expect(await lancer(titulaire, ID, ENTREE)).toMatchObject({ etat: "en_pause" });
     const redaction = await redigee();
     expect(redaction).toContain(COUPE);
-    expect(redaction).toContain("If records has 100 rows, say that the table may have more rows that were not read.");
+    expect(redaction).toContain("If records or values has 100 rows, say that the table may have more rows that were not read.");
   });
 
   it("une valeur qui porte un jeton : la réponse coupée est vidée, la lecture échoue, écrite « echec » ; rien n'est rédigé", async () => {
@@ -540,7 +545,8 @@ describe("le workflow de W13 : relu au chargement", () => {
     // La consigne, en anglais, dit ce que la synthèse ne voit pas, sans nom de fichier ni domaine.
     const w = JSON.stringify(x.workflow.graph);
     expect(w).toContain("no attachments, people, linked records or lists");
-    expect(w).toContain("If records is empty, say that the table has no rows.");
+    expect(w).toContain("If records or values is empty or missing, say that the table has no rows.");
+    expect(w).toContain("For a database, say that you see only");
     expect(w).toContain("If a note from MEGGA after the data says it was cut, say that only part of the table was read.");
     expect(w).not.toMatch(/\.(?:md|json|ts|js|com|ch|ai)\b|https?:/);
   });

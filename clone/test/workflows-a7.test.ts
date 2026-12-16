@@ -150,13 +150,13 @@ describe("la table du lot A7 : relue au chargement", () => {
 
   it("les deux fichiers ferment la liste importée ; à clé, aucun outil épinglé ; l'enquête Formbricks a sa forme fermée", () => {
     // A9 : Harvest et Toggl Track les suivent (test/workflows-a9.test.ts), puis les trois de W19.
-    expect(FICHIERS_APPLICATIONS.slice(-7, -5).map(([n]) => n)).toEqual(["formbricks", "ghost"]);
+    expect(FICHIERS_APPLICATIONS.slice(-11, -9).map(([n]) => n)).toEqual(["formbricks", "ghost"]);
     for (const a of LAISSEES) expect(FICHIERS_APPLICATIONS.some(([n]) => n === a), a).toBe(false);
     for (const a of LAISSEES) expect(applicationCle(a), a).toBeUndefined();
     expect(GESTES.get("formulaires_enquetes__reponses")!.applications.formbricks.version).toBeUndefined();
     expect(GESTES.get("site_web__creer_article")!.applications.ghost.version).toBeUndefined();
-    // W19 : l'établissement Google Business Profile la suit.
-    expect(Object.keys(FORMES_FERMEES).at(-2)).toBe("enquetes_formbricks");
+    // W19 : l'établissement Google Business Profile la suit ; G, les trois formes de Google Sheets et de Docs.
+    expect(Object.keys(FORMES_FERMEES).at(-5)).toBe("enquetes_formbricks");
   });
 
   it("Formbricks et Ghost sont les vingtième et vingt et unième applications à clé, de la famille « b », jointes à l'hôte de l'adresse tapée", () => {

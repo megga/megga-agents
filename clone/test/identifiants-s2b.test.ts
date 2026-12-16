@@ -67,6 +67,11 @@ const VALEURS = [
   "accounts/1234567890123456789/locations/9876543210987654321", "accounts/1/locations/1", "accounts/0123/locations/45", "accounts/12/locations/34/reviews",
   "accounts/12/locations/", "locations/1234567890", "Accounts/12/locations/34", "accounts/12//locations/34", "accounts/12/location/34",
   "accounts/" + "1".repeat(25) + "/locations/1", "accounts/" + "1".repeat(26) + "/locations/1",
+  // G, à la fin : l'adresse d'un classeur et d'un document Google, bonnes et voisines, et le nom d'un onglet.
+  "https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit#gid=0", "https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms",
+  "http://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms", "https://drive.google.com/open?id=1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms",
+  "https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit?resourcekey=0-a", "https://docs.google.com/document/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit",
+  "https://docs.google.com/document/d/e/2PACX-1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/pub", "Feuille 1", "Feuille'1", "A!B",
 ];
 
 /** Les sondes, toujours dans le même ordre : chaque signe répété, chaque début devant chaque corps, chaque valeur abîmée. */

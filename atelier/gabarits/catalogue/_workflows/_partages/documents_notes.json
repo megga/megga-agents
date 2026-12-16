@@ -85,7 +85,7 @@
         "type": "object",
         "properties": {
           "document": { "type": "string", "description": "Only when the user gave the document id of the application: as the user wrote it." },
-          "page": { "type": "string" },
+          "page": { "type": "string", "description": "The page ID, or the address of the Google document (https://docs.google.com/document/d/...), copied exactly from the user's message." },
           "sujet": { "type": "string" },
           "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },

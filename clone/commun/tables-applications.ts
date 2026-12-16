@@ -79,6 +79,10 @@ import toggl from "../../atelier/gabarits/catalogue/_applications/toggl.json";
 import instagram from "../../atelier/gabarits/catalogue/_applications/instagram.json";
 import google_business_profile from "../../atelier/gabarits/catalogue/_applications/google_business_profile.json";
 import youtube from "../../atelier/gabarits/catalogue/_applications/youtube.json";
+import googlesheets from "../../atelier/gabarits/catalogue/_applications/googlesheets.json";
+import googledocs from "../../atelier/gabarits/catalogue/_applications/googledocs.json";
+import googledrive from "../../atelier/gabarits/catalogue/_applications/googledrive.json";
+import googlesuper from "../../atelier/gabarits/catalogue/_applications/googlesuper.json";
 import type { DeclarationForme } from "./formes";
 
 /** Chaque fichier livré, par son nom (sans « .json »), dans l'ordre des tables (plus haut). */
@@ -163,6 +167,12 @@ export const FICHIERS_APPLICATIONS: readonly (readonly [string, unknown])[] = Ob
   ["instagram", instagram],
   ["google_business_profile", google_business_profile],
   ["youtube", youtube],
+  // Le bloc G du plan 29 : Google Sheets et Google Docs par l'adresse du fichier, en lecture (les formes des adresses sont dans
+  // commun/adresses-google.ts) ; Google Drive et Google Super, sans geste, pour leurs actions au plancher seulement.
+  ["googlesheets", googlesheets],
+  ["googledocs", googledocs],
+  ["googledrive", googledrive],
+  ["googlesuper", googlesuper],
 ] as const);
 
 export const VERSION_APPLICATIONS = 1;
@@ -301,6 +311,13 @@ export type FichierApplication = Readonly<{
    * de son nom (outilDesWorkflows).
    */
   reservee_aux_workflows?: true;
+  /**
+   * Les outils d'une application du bouton mis au plancher par MEGGA (bloc G, choix de Julien du 16.12.2026) : effacer,
+   * remplacer tout un contenu ou partager, quoi que disent leur marque et leur description. Toujours proposés, avec la preuve
+   * d'identité (commun/applications.ts, auPlancherDeclare). Chacun porte le nom de l'application ; jamais avec « cle » (une
+   * application à clé a `actionsAuPlancher`).
+   */
+  au_plancher?: Liste;
   /** L'application à clé (S2e, APPLICATIONS_CLE), entière : jamais coupée en deux. */
   cle?: DeclarationCle;
 }>;
@@ -324,7 +341,7 @@ export type DeclarationFicheLue = Readonly<{
 /** Les sections d'un fichier, dans l'ordre où elles s'écrivent. */
 export const SECTIONS = Object.freeze([
   "identifiants", "identites", "textes_libres", "etiquettes_lues", "lectures_declarees", "lectures_declarees_cle", "cles_refusees", "liens_exiges", "commentaires_controles",
-  "filtres", "cellules", "conversions_micros", "depassements", "coupes_dites", "coupes", "fiches_lues", "champs_fermes", "ecritures_controlees", "jours", "modifications", "lus_controles", "requis", "poses", "adresses_destinataires", "sens", "reservee_aux_workflows", "cle",
+  "filtres", "cellules", "conversions_micros", "depassements", "coupes_dites", "coupes", "fiches_lues", "champs_fermes", "ecritures_controlees", "jours", "modifications", "lus_controles", "requis", "poses", "adresses_destinataires", "sens", "reservee_aux_workflows", "au_plancher", "cle",
 ] as const);
 export type Section = (typeof SECTIONS)[number];
 
@@ -750,7 +767,15 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
   lu("adresses_destinataires", (v) => l.listesParOutil(v, "adresses_destinataires"));
   lu("sens", (v) => l.dico(v, "sens", [], CHAMP, (x, c) => l.texte(x, "sens", c)));
   lu("reservee_aux_workflows", (v) => (v === true ? (true as const) : l.refus("reservee_aux_workflows", [], "vrai attendu")));
+  lu("au_plancher", (v) => l.liste(v, "au_plancher", [], OUTIL));
   lu("cle", (v) => lireCle(l, v));
+  // Au plancher : une application du bouton seulement, chaque outil à son nom.
+  if (o.au_plancher) {
+    if (o.cle !== undefined) l.refus("au_plancher", [], "application à clé : actionsAuPlancher");
+    (o.au_plancher as Liste).forEach((x, i) => {
+      if (!x.startsWith(`${nom.toUpperCase()}_`)) l.refus("au_plancher", [String(i)], "outil hors de l'application");
+    });
+  }
   // Réservée aux workflows : jamais une application à clé, et au moins une coupe de la voie du bouton, chacune sur un outil qui
   // porte le nom de l'application (sans coupe, aucun appel ne passerait ; le relais la reconnaît à ce nom).
   if (o.reservee_aux_workflows) {

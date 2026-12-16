@@ -390,7 +390,7 @@ describe("Google Business Profile réservé aux workflows", () => {
   const message = (p: Promise<unknown>) => p.then(() => "", (e: Error) => e.message);
 
   it("déclarée dans son fichier seulement ; une déclaration mal formée, sur une application à clé ou sans coupe de sa voie, est refusée au chargement", () => {
-    expect(APPLICATIONS.filter((f) => f.reservee_aux_workflows).map((f) => f.application)).toEqual(["google_business_profile"]);
+    expect(APPLICATIONS.filter((f) => f.reservee_aux_workflows).map((f) => f.application)).toEqual(["google_business_profile", "googledocs"]);
     expect(applicationDesWorkflows("google_business_profile")).toBe(true);
     for (const a of ["youtube", "instagram", "mailchimp", "formbricks", "toggl", "GOOGLE_BUSINESS_PROFILE", ""]) expect(applicationDesWorkflows(a), a).toBe(false);
     expect(outilDesWorkflows("GOOGLE_BUSINESS_PROFILE_GET_REVIEWS")).toBe(true);

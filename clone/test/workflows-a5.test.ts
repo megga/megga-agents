@@ -108,7 +108,7 @@ describe("la table du lot A5 : relue au chargement", () => {
   it("le fichier suit ceux du lot A4 dans la liste importée ; aucun fichier pour les sept autres", () => {
     // Les deux du lot A6 le suivent (test/workflows-a6.test.ts), puis les deux du lot A7 (test/workflows-a7.test.ts), les deux
     // du lot A9 (test/workflows-a9.test.ts) et les trois de W19.
-    expect(FICHIERS_APPLICATIONS.at(-10)![0]).toBe("chargebee");
+    expect(FICHIERS_APPLICATIONS.at(-14)![0]).toBe("chargebee");
     for (const a of LAISSEES) expect(FICHIERS_APPLICATIONS.some(([n]) => n === a), a).toBe(false);
   });
 
