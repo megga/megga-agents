@@ -2,7 +2,8 @@
 //
 //   page 1     la photo de couverture, l'adresse en petites capitales, le titre, les chiffres clés, le prix
 //   ensuite    l'accroche et la description, puis le tableau des détails, les équipements et, en version de marque,
-//              le contact, à la suite, tant qu'ils tiennent sur la page
+//              le contact, à la suite, tant qu'ils tiennent sur la page ; la description peut placer les détails et les
+//              équipements ailleurs, et demander un saut de page (pdf.mjs, depuis le 16.12.2026)
 //   enfin      les photos, deux par page
 //
 // Les textes n'entrent jamais dans ce gabarit comme du balisage : pdf.mjs les écrit dans /donnees.json, que le gabarit
@@ -295,18 +296,24 @@
       }
     })
     (debut: 0pt, fin: 0pt, corps: insecable(e.extrait, corps))
+  } else if e.genre == "saut" {
+    // Un saut de page demandé : faible, il n'ouvre pas de page sur une page encore vide (groupes et la boucle du texte).
+    (debut: 0pt, fin: 0pt, corps: none)
   }
 }
 
 // Un élément et ses repères de carte, dans un même bloc : le repère part avec lui quand il change de page.
 // `ecart` : l'espace qui le sépare de l'élément d'avant quand ils sont sur la même page (dans la carte, pour dire si le
-// haut d'une page aurait tenu sur la page d'avant).
+// haut d'une page aurait tenu sur la page d'avant). Un élément qui suit un saut demandé en porte le rang (`saut`) : son
+// repère, posé avant le sien, dit dans la carte la page que le saut a ouverte. `marge` : un écart de plus avant lui (un
+// texte sous les équipements, pdf.mjs).
 #let pose(e, ecart: none) = {
   let x = element(e)
   let insecable = e.genre in ("titre", "detail", "rangee", "contact")
-  (debut: x.debut, fin: x.fin, collant: e.genre in ("titre", "equipements"), corps: block(width: 100%, breakable: not insecable, sticky: e.genre in ("titre", "equipements"), {
+  (debut: x.debut + e.at("marge", default: 0) * 1pt, fin: x.fin, collant: e.genre in ("titre", "equipements"), corps: block(width: 100%, breakable: not insecable, sticky: e.genre in ("titre", "equipements"), {
     // L'ancre d'un texte (sans-veuve) d'abord, puis le repère : il suit le texte s'il passe à la page suivante.
     if e.genre in ("p", "puce") { ancre }
+    if "saut" in e { repere((genre: "saut", indice: e.saut), "saut") }
     repere(e.carte, "debut", ecart: if ecart == none { none } else { ecart / 1pt })
     x.corps
     repere(e.carte, "fin")
@@ -321,7 +328,8 @@
   let sortie = ()
   let i = 0
   let xs = flux.map(element)
-  let ecart(k) = if k == 0 { none } else { xs.at(k - 1).fin + xs.at(k).debut }
+  // Après un saut demandé, l'élément ouvre sa page : pas d'écart avec celui d'avant.
+  let ecart(k) = if k == 0 or flux.at(k - 1).genre == "saut" { none } else { xs.at(k - 1).fin + xs.at(k).debut }
   while i < flux.len() {
     let g = flux.at(i).genre
     if g in ("detail", "rangee") {
@@ -342,6 +350,9 @@
         }
       }))
       i = j
+    } else if g == "saut" {
+      sortie.push((saut: true))
+      i += 1
     } else {
       sortie.push(pose(flux.at(i), ecart: ecart(i)))
       i += 1
@@ -354,6 +365,8 @@
   page(margin: (top: HAUT, bottom: BAS, left: M, right: M), {
     let fin = none
     for e in groupes(d.flux) {
+      // Un saut demandé : un saut de page faible. L'écart qui suit s'efface en haut de la nouvelle page.
+      if "saut" in e { pagebreak(weak: true); continue }
       if fin != none { v(fin + e.debut, weak: true) }
       e.corps
       fin = e.fin
