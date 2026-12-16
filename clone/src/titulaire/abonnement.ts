@@ -456,7 +456,7 @@ export async function offrir(m: Magasin, offre: Payante | null): Promise<Etat> {
   m.periode();
   // L'instant de chaque accès offert ou retiré, quand il change vraiment : l'effacement à douze mois (src/porte/effacement-douze.ts)
   // refuse un compte dont l'accès a changé après la fin de son abonnement, l'annuaire ayant pu ne pas le voir.
-  if ((m.reglage("abo_offert") ?? "") !== (offre ?? "")) m.poser("abo_offert_le", Date.now());
+  if (m.reglage("abo_offert") === null || m.reglage("abo_offert") !== (offre ?? "")) m.poser("abo_offert_le", Date.now());
   m.poser("abo_offert", offre ?? "");
   recalculerOffre(m);
   ajusterPlafond(m);

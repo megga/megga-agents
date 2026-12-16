@@ -431,6 +431,7 @@ async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoqu
   if (geste === "session") {
     // Une session ouverte ou renouvelée par la console est un retour (src/porte/effacement-douze.ts), même sans requête au clone.
     await marquerVisite(env, ligne);
+    if ((ligne.vu_le ?? 0) < admin.debutDuJour()) await (await instance(env, ligne.id, ligne.zone)).noterVisite(admin.debutDuJour());
     // Un renouvellement présente la session encore valide du même titulaire ; toute autre ouverture est une connexion,
     // notée dans l'instance et visible du titulaire : personne ne peut ouvrir sa session sans qu'il le voie.
     const actuelle = await verifier(env.CLE_SESSION, typeof corps.session === "string" ? corps.session : null);

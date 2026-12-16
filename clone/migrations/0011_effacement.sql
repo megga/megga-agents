@@ -8,4 +8,9 @@
 -- `essais` garde son empreinte, comme après l'effacement demandé par le titulaire (0005).
 --
 -- L'effacement demandé par le titulaire lui-même ne passe pas par ici : il retire la ligne entière, comme avant.
+--
+-- `efface_etape` dit où en est la décision : « a-relire » juste après la fermeture, tant que l'instance n'a pas été relue une
+-- seconde fois (un passage interrompu là relit, puis confirme ou rouvre) ; « decidee » ensuite (un passage interrompu là finit
+-- sans relire). NULL pour toute autre ligne : rien d'autre n'est jamais rouvert ni fini par ce passage.
 ALTER TABLE titulaires ADD COLUMN efface_le INTEGER;
+ALTER TABLE titulaires ADD COLUMN efface_etape TEXT;

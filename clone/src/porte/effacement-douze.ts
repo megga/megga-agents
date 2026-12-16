@@ -24,12 +24,15 @@
 //
 // Ensuite seulement, ce qui ne revient pas, par le chemin de l'effacement que le titulaire demande lui-même : les abonnements
 // arrêtés et le client effacé chez Stripe (`paiement.arreterPourEffacement`), puis l'instance vidée (`Titulaire.effacer`), puis
-// le parrainage, l'empreinte du courriel et les dates de l'annuaire. Juste après la fermeture et avant tout cela, l'instance est
-// relue une seconde fois : un refus rouvre la ligne telle quelle (rien d'autre n'a encore changé). Une panne au milieu laisse la ligne fermée : le passage suivant finit le travail
-// (`A_FINIR`), sans rien relire, la décision étant prise.
+// le parrainage, l'empreinte du courriel et les dates de l'annuaire. Juste après la fermeture (« a-relire ») et avant tout cela,
+// l'instance est relue une seconde fois : un refus rouvre la ligne telle quelle (rien d'autre n'a encore changé), un accord la
+// marque « decidee » (`confirmer`). Un passage interrompu avant cette marque laisse une ligne relue au passage suivant
+// (`A_RELIRE`) ; après, une ligne que le passage suivant finit sans relire (`A_FINIR`), sauf coupée par l'équipe entre-temps.
 //
-// Une visite qui arrive après la première écriture trouve un compte fermé. Ce qui n'est pas couvert : un abonnement créé chez
-// Stripe à la main entre la fermeture et la fin serait arrêté avec le reste (comme pour l'effacement demandé par le titulaire).
+// Une visite qui arrive après la première écriture trouve un compte fermé. Ce qui n'est pas couvert, faute de verrou commun à
+// l'annuaire et à l'instance : une requête déjà en vol pendant ces quelques secondes (une visite, un accès offert) ; un
+// événement de Stripe reçu pendant la fermeture est ignoré, et un abonnement créé à la main entre la fermeture et la fin serait
+// arrêté avec le reste (comme pour l'effacement demandé par le titulaire).
 
 import type { Env } from "../env";
 import { instanceDe } from "./instances";
@@ -92,6 +95,8 @@ export type Rapport = {
   bouges: string[];
   /** Fermés dans l'annuaire, mais l'effacement n'est pas allé au bout : le passage suivant le finit. */
   echecs: string[];
+  /** Lignes fermées par un passage interrompu avant la seconde relecture : relues, puis confirmées ou rouvertes. */
+  aRelire: string[];
   /** Effacements interrompus par un passage d'avant, à finir. */
   aFinir: string[];
   /** Ceux d'entre eux finis par ce passage (en « ouverte »), à part de `effaces`. */
@@ -116,7 +121,9 @@ const CANDIDAT =
  * Une ligne fermée par ce passage dont l'effacement n'est pas allé au bout : le client de Stripe n'a pas encore été retiré
  * (tout candidat en a un, `CANDIDAT`, et `finir` ne le retire qu'à la toute fin).
  */
-const A_FINIR = "etat = 'efface' AND efface_le IS NOT NULL AND stripe_client IS NOT NULL";
+const A_FINIR = "etat = 'efface' AND efface_etape = 'decidee' AND stripe_client IS NOT NULL AND coupe = 0";
+/** Une ligne fermée dont la seconde relecture de l'instance n'a pas abouti (passage interrompu) : à relire, puis confirmer ou rouvrir. */
+const A_RELIRE = "etat = 'efface' AND efface_etape = 'a-relire'";
 
 /**
  * Un passage : d'abord les effacements interrompus, finis ; puis les candidats de l'annuaire, parcourus par identifiant depuis un
@@ -124,9 +131,20 @@ const A_FINIR = "etat = 'efface' AND efface_le IS NOT NULL AND stripe_client IS 
  * `mode` peut être forcé à « a-vide » (la route de l'administration). `depart` : pour les essais.
  */
 export async function passage(env: Env, maintenant = Date.now(), mode: ModeEffacement = modeEffacement(env), depart = departAuHasard()): Promise<Rapport> {
-  const r: Rapport = { mode, examines: 0, effaces: [], vivants: [], refuses: [], bouges: [], echecs: [], aFinir: [], finis: [], lotPlein: false, panneStripe: false };
+  const r: Rapport = { mode, examines: 0, effaces: [], vivants: [], refuses: [], bouges: [], echecs: [], aRelire: [], aFinir: [], finis: [], lotPlein: false, panneStripe: false };
   if (mode === "fermee" || modeVoulu(env) !== "reel" || !cleEnOrdre(env)) return r;
   let echecsDeSuite = 0;
+  const { results: aRelire } = await env.ANNUAIRE.prepare(`SELECT ${COLONNES} FROM titulaires WHERE ${A_RELIRE} ORDER BY id LIMIT ?`)
+    .bind(LOT_EFFACEMENT)
+    .all<LigneAvis>();
+  for (const l of aRelire) {
+    r.aRelire.push(l.id);
+    if (mode !== "ouverte") continue;
+    if ((await confirmer(env, l, maintenant, r)) !== "confirme") continue;
+    const fait = await finir(env, l.id, l.zone, r);
+    if (fait === "panne-stripe") return r;
+    if (fait === "fini") r.effaces.push(l.id);
+  }
   const { results: interrompus } = await env.ANNUAIRE.prepare(`SELECT id, zone FROM titulaires WHERE ${A_FINIR} ORDER BY id LIMIT ?`)
     .bind(LOT_EFFACEMENT)
     .all<{ id: string; zone: string }>();
@@ -187,7 +205,7 @@ export async function passage(env: Env, maintenant = Date.now(), mode: ModeEffac
           continue;
         }
         const ferme = await env.ANNUAIRE.prepare(
-          `UPDATE titulaires SET etat = 'efface', efface_le = ? WHERE id = ? AND sans_le = ? AND vu_le IS ? AND veille_le = ? AND avis_effacement_le = ? AND ${CANDIDAT}`,
+          `UPDATE titulaires SET etat = 'efface', efface_le = ?, efface_etape = 'a-relire' WHERE id = ? AND sans_le = ? AND vu_le IS ? AND veille_le = ? AND avis_effacement_le = ? AND ${CANDIDAT}`,
         )
           .bind(maintenant, l.id, l.sans_le, l.vu_le, l.veille_le, l.avis_effacement_le)
           .run();
@@ -195,16 +213,7 @@ export async function passage(env: Env, maintenant = Date.now(), mode: ModeEffac
           r.bouges.push(l.id);
           continue;
         }
-        // L'instance relue après la fermeture : un accès offert ou une coupure écrits dans l'instance pendant ce temps (l'annuaire
-        // suit après) se voient ici, et la ligne est rouverte telle quelle. Après cette relecture, plus aucune session ne s'ouvre.
-        const encore = await accordDe(env, l, maintenant);
-        if (!encore.accord) {
-          await env.ANNUAIRE.prepare("UPDATE titulaires SET etat = 'actif', efface_le = NULL WHERE id = ? AND etat = 'efface' AND efface_le = ?")
-            .bind(l.id, maintenant)
-            .run();
-          r.refuses.push({ id: l.id, raison: encore.raison });
-          continue;
-        }
+        if ((await confirmer(env, l, maintenant, r)) !== "confirme") continue;
         console.log(JSON.stringify({ porte: "effacement-douze-mois", titulaire: l.id }));
         const fait = await finir(env, l.id, l.zone, r);
         if (fait === "panne-stripe") return r;
@@ -216,6 +225,34 @@ export async function passage(env: Env, maintenant = Date.now(), mode: ModeEffac
     }
   }
   return r;
+}
+
+/**
+ * La seconde relecture de l'instance, ligne fermée : un accès offert ou une coupure écrits dans l'instance entre-temps (l'annuaire
+ * suit après) se voient ici. Accord : la décision est marquée (« decidee »), et seulement alors un passage interrompu pourra
+ * finir sans relire. Refus : la ligne est rouverte telle quelle (rien d'autre n'a changé) ; une panne de la réouverture la laisse
+ * « a-relire », relue au passage suivant, jamais finie. Deux passages en même temps : une seule des deux écritures prend.
+ */
+async function confirmer(env: Env, l: LigneAvis, maintenant: number, r: Rapport): Promise<"confirme" | "rouvert" | "perdu"> {
+  const encore = await accordDe(env, l, maintenant);
+  try {
+    if (encore.accord) {
+      const pris = await env.ANNUAIRE.prepare("UPDATE titulaires SET efface_etape = 'decidee' WHERE id = ? AND etat = 'efface' AND efface_etape = 'a-relire'")
+        .bind(l.id)
+        .run();
+      if (pris.meta.changes) return "confirme";
+      r.bouges.push(l.id);
+      return "perdu";
+    }
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET etat = 'actif', efface_le = NULL, efface_etape = NULL WHERE id = ? AND etat = 'efface' AND efface_etape = 'a-relire'")
+      .bind(l.id)
+      .run();
+    r.refuses.push({ id: l.id, raison: encore.raison });
+    return "rouvert";
+  } catch {
+    r.echecs.push(l.id);
+    return "perdu";
+  }
 }
 
 /** L'accord de l'instance (lecture seule) ; une instance en panne vaut refus. */
@@ -275,6 +312,7 @@ export async function passageDuJour(env: Env, maintenant = Date.now()): Promise<
       refuses: r.refuses.length,
       bouges: r.bouges.length,
       echecs: r.echecs.length,
+      aRelire: r.aRelire.length,
       aFinir: r.aFinir.length,
       finis: r.finis.length,
       lotPlein: r.lotPlein,

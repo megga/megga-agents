@@ -61,7 +61,7 @@ async function resilie() {
 }
 
 const ligne = (t: string) =>
-  env.ANNUAIRE.prepare("SELECT etat, empreinte_courriel, stripe_client, statut, stripe_mode, sans_le, vu_le, veille_le, avis_effacement_le, efface_le FROM titulaires WHERE id = ?")
+  env.ANNUAIRE.prepare("SELECT etat, efface_etape, empreinte_courriel, stripe_client, statut, stripe_mode, sans_le, vu_le, veille_le, avis_effacement_le, efface_le FROM titulaires WHERE id = ?")
     .bind(t)
     .first<Json>() as Promise<Json>;
 
@@ -212,7 +212,7 @@ describe("l'effacement à douze mois, paiement réel simulé", () => {
     const id = t.titulaire;
     const permis = await averti_permis(id);
     // La première écriture faite, puis plus rien (le passage arrêté) : la ligne fermée, l'instance et Stripe intacts.
-    await env.ANNUAIRE.prepare("UPDATE titulaires SET etat = 'efface', efface_le = ? WHERE id = ?").bind(permis, id).run();
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET etat = 'efface', efface_le = ?, efface_etape = 'decidee' WHERE id = ?").bind(permis, id).run();
     expect((await appel("/moi", { jeton: t.jeton })).statut).toBe(401);
     const vide = await passage(env, permis, "a-vide");
     expect(vide).toMatchObject({ aFinir: [id], effaces: [] });
@@ -231,7 +231,7 @@ describe("l'effacement à douze mois, paiement réel simulé", () => {
     const permis = await averti_permis(id);
     const moi = await instanceDe(env, id, "europe");
     // Fermé, Stripe fait, puis un retour armé qui fait refuser l'effacement de l'instance.
-    await env.ANNUAIRE.prepare("UPDATE titulaires SET etat = 'efface', efface_le = ? WHERE id = ?").bind(permis, id).run();
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET etat = 'efface', efface_le = ?, efface_etape = 'decidee' WHERE id = ?").bind(permis, id).run();
     await arreterPourEffacement(env, id, "efface");
     expect((await etatStripe()).effaces).toContain(sub.customer);
     await runInDurableObject(moi, async (_i, etat) => etat.storage.sql.exec("INSERT INTO reglages (cle, valeur) VALUES ('restauration_temoin', 'x')"));
@@ -244,6 +244,30 @@ describe("l'effacement à douze mois, paiement réel simulé", () => {
     expect(r2).toMatchObject({ aFinir: [id], finis: [id], echecs: [] });
     expect(await instanceVide(id)).toBe(true);
     expect(await ligne(id)).toMatchObject({ etat: "efface", stripe_client: null, sans_le: null, vu_le: null });
+  });
+
+  it("fermé puis interrompu avant la seconde relecture : relu, puis rouvert sur un refus ou fini sur un accord", async () => {
+    const { t } = await averti();
+    const id = t.titulaire;
+    const permis = await averti_permis(id);
+    const fermer = () => env.ANNUAIRE.prepare("UPDATE titulaires SET etat = 'efface', efface_le = ?, efface_etape = 'a-relire' WHERE id = ?").bind(permis, id).run();
+    await fermer();
+    // Un accès offert arrivé dans l'instance pendant la fermeture : la ligne est rouverte telle quelle, rien n'est effacé.
+    const moi = await instanceDe(env, id, "europe");
+    await moi.offrirAcces("plus");
+    expect(await passage(env, permis, "a-vide")).toMatchObject({ aRelire: [id], effaces: [] });
+    expect((await ligne(id)).etat).toBe("efface");
+    const r = await passage(env, permis, "ouverte");
+    expect(r).toMatchObject({ aRelire: [id], effaces: [], aFinir: [] });
+    expect(r.refuses).toContainEqual({ id, raison: "abonnement" });
+    expect(await ligne(id)).toMatchObject({ etat: "actif", efface_le: null });
+    expect(await instanceVide(id)).toBe(false);
+    // Sans rien de tel : relu, confirmé, fini.
+    await runInDurableObject(moi, async (_i, etat) => etat.storage.sql.exec("DELETE FROM reglages WHERE cle IN ('abo_offert', 'abo_offert_le')"));
+    await fermer();
+    const r2 = await passage(env, permis, "ouverte");
+    expect(r2).toMatchObject({ aRelire: [id], effaces: [id], echecs: [] });
+    expect(await instanceVide(id)).toBe(true);
   });
 
   it("un retour à un instant donné armé : refus avant de fermer", async () => {
