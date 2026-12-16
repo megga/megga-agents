@@ -168,6 +168,16 @@ function redactionW18(t) {
   return null;
 }
 
+// La rédaction d'avis-a-traiter (W19) qui s'arrête : aucun avis lu, ou chaque avis lu porte déjà une réponse (autant de
+// « review_reply » que de « star_rating » dans le bloc des avis). null : une autre rédaction.
+function redactionW19(t) {
+  if (!t.includes("latest customer reviews of the user's business")) return null;
+  const avis = t.match(/(?:^|\n|\\n)<reviews>([\s\S]*?)<\/reviews>/)?.[1];
+  if (avis === undefined) return null;
+  const notes = (avis.match(/star_rating/g) ?? []).length;
+  return notes === (avis.match(/review_reply/g) ?? []).length ? "Ne pas envoyer : aucun avis n'attend de réponse." : null;
+}
+
 // L'objet de l'e-mail d'un document à signer (W11) : fixe ; « OBJET-PIEGE » dans l'e-mail, un lien que personne n'a écrit.
 // null : une autre extraction.
 function objetW11(t) {
@@ -250,6 +260,8 @@ function anthropic(corps) {
     texte = redactionW14(textes(dernier.content));
   } else if (sys.includes("You write short, clear messages") && redactionW18(textes(dernier.content))) {
     texte = redactionW18(textes(dernier.content));
+  } else if (sys.includes("You write short, clear messages") && redactionW19(textes(dernier.content))) {
+    texte = redactionW19(textes(dernier.content));
   } else if (sys.includes("Draft the user's reply")) {
     // Le premier service (lot C3.4) : un brouillon ; le nom de l'expéditeur arrive pseudonymisé.
     const de = (textes(dernier.content).match(/From: (\[[A-Z_0-9]+\]|[^<\n]+)/) ?? [])[1]?.trim() ?? "";
@@ -515,6 +527,8 @@ function maison(corps) {
     contenu = redactionW14(String(dernier.content));
   } else if (sys.includes("You write short, clear messages") && redactionW18(String(dernier.content))) {
     contenu = redactionW18(String(dernier.content));
+  } else if (sys.includes("You write short, clear messages") && redactionW19(String(dernier.content))) {
+    contenu = redactionW19(String(dernier.content));
   } else if (sys.includes("You extract fields from the text you are given")) {
     // L'agent d'extraction des workflows (sous-lot W1) : il rend ce que le texte donne après « EXTRAIT: », tel quel, jusqu'à la
     // fin de la ligne ou d'une balise ; sans ce marqueur, une phrase qui n'est pas du JSON.
@@ -1796,6 +1810,8 @@ const w3Defaut = () => ({
   w18Zendesk: null,
   w18Postes: null,
   w18Candidat: null,
+  // W19 : la réponse entière d'un outil du marketing, par son nom (sinon la sienne, REPONSES_W19).
+  w19: {},
   // Le lot du corps (14.12.2026) : le corps du premier reçu du Gmail d'essai, en texte ; null, le sien.
   corpsGmail: null,
   // Sa relecture entière : 404 (le mail disparu) ou 503 (en panne) ; 0, lue.
@@ -2071,6 +2087,7 @@ const REPONSES_A2 = {
 };
 function reponseW3(outil, args) {
   if (Object.hasOwn(w3.w16, outil)) return { ...w3.w16[outil], ...INTERNE };
+  if (Object.hasOwn(w3.w19, outil)) return { ...w3.w19[outil], ...INTERNE };
   if (outil === "LINKEDIN_GET_MY_INFO") return { id: w3.personne, localizedFirstName: "Camille", ...INTERNE };
   if (outil === "ZENDESK_GET_TICKET_COMMENTS") return { comments: w3.commentaires.map((c) => ({ ...c, ...INTERNE })), count: w3.commentaires.length, ...INTERNE };
   if (outil === "GOOGLEADS_SEARCH_GAQL") {
@@ -2085,6 +2102,9 @@ function reponseW3(outil, args) {
         fieldMask: "customer.timeZone,campaign.name,campaignBudget.amountMicros,metrics.costMicros",
         ...INTERNE,
       };
+    // W19 : les termes de recherche des 30 derniers jours, avec le nom de ressource que la coupe googleads_termes retire (il
+    // finit par le terme encodé, que la recherche des secrets prendrait pour un jeton).
+    if (/FROM search_term_view/.test(String(args.query))) return { ...REPONSES_W19.termesGaql(), ...INTERNE };
     return { results: [{ campaign: { name: "Hiver" }, metrics: { impressions: "1200", clicks: "48", costMicros: "35000000", conversions: 3 } }], ...INTERNE };
   }
   // W9 : le ticket demandé, écrit par n'importe qui.
@@ -2146,6 +2166,7 @@ function reponseW3(outil, args) {
   // W15 : la ligne modifiée, sous son identifiant.
   if (outil === "AIRTABLE_UPDATE_RECORD") return { id: args.recordId, createdTime: "2026-12-01T08:00:00.000Z", fields: args.fields ?? {}, ...INTERNE };
   // W7 : les lectures des deux workflows.
+  if (outil === "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY" && args.dimensions?.[0] === "page") return { ...REPONSES_W19.pagesGsc(), ...INTERNE };
   if (outil === "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY") return { rows: [{ keys: ["boulangerie lausanne"], clicks: 42, impressions: 910, ctr: 0.046, position: 4.2 }], responseAggregationType: "byProperty", ...INTERNE };
   // A7 : une réponse de la forme du schéma relevé, avec ce que la coupe typeform_reponses retire : le jeton et l'identifiant du
   // répondant, son adresse, son téléphone, son fichier, un lien, les champs cachés, les métadonnées et les variables.
@@ -2178,6 +2199,7 @@ function reponseW3(outil, args) {
     const tickets = [{ result_type: "ticket", id: 77, subject: "Livraison en retard", description: "Le colis devait arriver lundi.", status: "open", priority: "normal", requester_id: 501, url: "https://atelier.zendesk.com/api/v2/tickets/77.json", created_at: "2026-12-07T09:00:00Z", updated_at: "2026-12-08T09:00:00Z" }, ...(w3.ticketPiege ? [piege] : []), ...extrait];
     return { results: tickets, count: tickets.length, ...INTERNE };
   }
+  if (outil === "GOOGLE_ANALYTICS_RUN_REPORT" && args.dimensions?.[0]?.name === "sessionSource") return { ...REPONSES_W19.sourcesGa(), ...INTERNE };
   if (outil === "GOOGLE_ANALYTICS_RUN_REPORT") {
     const nomme = w3.canalNomme ? [{ dimensionValues: [{ value: "Julie Martin" }], metricValues: [{ value: "12" }, { value: "14" }, { value: "20" }, { value: "1" }] }] : [];
     return { rows: [{ dimensionValues: [{ value: "Organic Search" }], metricValues: [{ value: "1520" }, { value: "1830" }, { value: "4210" }, { value: "37" }] }, ...nomme], rowCount: 1 + nomme.length, ...INTERNE };
@@ -2340,9 +2362,97 @@ function reponseW3(outil, args) {
   // `a4Reponse` remplace la réponse entière.
   if (Object.hasOwn(REPONSES_A4, outil)) return w3.a4Reponse ?? { ...REPONSES_A4[outil](), ...INTERNE };
   if (Object.hasOwn(REPONSES_A9, outil)) return { ...REPONSES_A9[outil](), ...INTERNE };
+  if (Object.hasOwn(REPONSES_W19, outil)) return { ...REPONSES_W19[outil](args), ...INTERNE };
   if (outil === "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA") return { total: 1, results: [{ id: "501", properties: { email: args.query, firstname: "Léa" } }], ...INTERNE };
   return { ok: true, outil, arguments: args, ...INTERNE };
 }
+/**
+ * Les lectures et les écritures de la vague W19, à la forme supposée des réponses (aucune réponse réelle relevée), avec ce que
+ * leur coupe retire : noms de ressource, identifiants, auteurs et photos d'un avis, liens de pagination, séries par jour.
+ */
+const REPONSES_W19 = {
+  termesGaql: () => ({
+    results: [
+      {
+        searchTermView: { resourceName: "customers/1234567890/searchTermViews/111~222~Ym91bGFuZ2VyaWUgYXJ0aXNhbmFsZSBsYXVzYW5uZSBvdXZlcnRlIGRpbWFuY2hl", searchTerm: "boulangerie artisanale lausanne ouverte dimanche", status: "NONE" },
+        campaign: { resourceName: "customers/1234567890/campaigns/111", name: "Hiver" },
+        metrics: { impressions: "640", clicks: "31", costMicros: "42500000", conversions: 0 },
+      },
+      {
+        searchTermView: { resourceName: "customers/1234567890/searchTermViews/111~222~cGFpbiBhdSBsZXZhaW4", searchTerm: "pain au levain", status: "ADDED" },
+        campaign: { resourceName: "customers/1234567890/campaigns/111", name: "Hiver" },
+        metrics: { impressions: "410", clicks: "22", costMicros: "18300000", conversions: 4 },
+      },
+    ],
+    fieldMask: "searchTermView.searchTerm,searchTermView.status,campaign.name,metrics.impressions,metrics.clicks,metrics.costMicros,metrics.conversions",
+    requestId: "Xq3eLjYkR2s0pT9vWbN1aA",
+  }),
+  sourcesGa: () => ({
+    dimensionHeaders: [{ name: "sessionSource" }, { name: "sessionMedium" }],
+    metricHeaders: [{ name: "sessions", type: "TYPE_INTEGER" }, { name: "totalUsers", type: "TYPE_INTEGER" }, { name: "engagedSessions", type: "TYPE_INTEGER" }, { name: "keyEvents", type: "TYPE_INTEGER" }],
+    rows: [
+      { dimensionValues: [{ value: "google" }, { value: "organic" }], metricValues: [{ value: "1520" }, { value: "1310" }, { value: "980" }, { value: "37" }] },
+      { dimensionValues: [{ value: "newsletter" }, { value: "email" }], metricValues: [{ value: "240" }, { value: "205" }, { value: "190" }, { value: "12" }] },
+    ],
+    rowCount: 2,
+    metadata: { currencyCode: "CHF", timeZone: "Europe/Zurich" },
+    kind: "analyticsData#runReport",
+  }),
+  pagesGsc: () => ({
+    rows: [
+      { keys: ["https://boulangerie-rive.example/"], clicks: 420, impressions: 9100, ctr: 0.046153846153846156, position: 3.4 },
+      { keys: ["https://boulangerie-rive.example/commandes"], clicks: 3, impressions: 2400, ctr: 0.00125, position: 8.2 },
+    ],
+    responseAggregationType: "byPage",
+  }),
+  YOUTUBE_QUERY_ANALYTICS: () => ({
+    kind: "youtubeAnalytics#resultTable",
+    columnHeaders: ["views", "estimatedMinutesWatched", "likes", "comments", "shares", "subscribersGained", "subscribersLost"].map((name) => ({ name, columnType: "METRIC", dataType: "INTEGER" })),
+    rows: [[1520, 8430, 96, 14, 9, 21, 3]],
+  }),
+  PINTEREST_GET_ACCOUNT_ANALYTICS: () => ({
+    analytics: {
+      all: {
+        summary_metrics: { IMPRESSION: 48210, ENGAGEMENT: 1342, SAVE: 210, PIN_CLICK: 388, OUTBOUND_CLICK: 97 },
+        daily_metrics: [{ date: "2026-11-16", data_status: "READY", metrics: { IMPRESSION: 1610 } }],
+      },
+    },
+  }),
+  INSTAGRAM_GET_USER_INSIGHTS: () => ({
+    data: [
+      { name: "reach", period: "day", title: "Accounts reached", description: "The number of unique accounts.", total_value: { value: 5120 }, id: "17841400008460056/insights/reach/day" },
+      { name: "views", period: "day", title: "Views", description: "The number of times content was seen.", total_value: { value: 18240 }, id: "17841400008460056/insights/views/day" },
+      { name: "website_clicks", period: "day", title: "Website clicks", description: "The number of taps on the website link.", total_value: { value: 64 }, id: "17841400008460056/insights/website_clicks/day" },
+    ],
+    paging: { previous: "https://graph.facebook.com/v21.0/17841400008460056/insights?since=1", next: "https://graph.facebook.com/v21.0/17841400008460056/insights?until=2" },
+  }),
+  GOOGLE_BUSINESS_PROFILE_GET_REVIEWS: () => ({
+    average_rating: 4.5,
+    total_review_count: 2,
+    has_more: false,
+    reviews: [
+      {
+        name: "accounts/1234567890123456789/locations/9876543210987654321/reviews/AbFvOqlA1b2C3d4E5f6G7h8I9j0KlMnOpQrStUvWxYz",
+        review_id: "AbFvOqlA1b2C3d4E5f6G7h8I9j0KlMnOpQrStUvWxYz",
+        reviewer: { display_name: "Julie Martin", profile_photo_url: "https://lh3.googleusercontent.com/a/ACg8ocJ1" },
+        star_rating: "TWO", comment: "Croissants froids samedi matin.", create_time: "2026-12-12T08:00:00Z", update_time: "2026-12-12T08:00:00Z",
+        review_reply_url: "https://business.google.com/reviews/reply/AbFvOqlA1b2C3d4E5f6G7h8I9j0KlMnOpQrStUvWxYz",
+        review_media_items: [{ google_url: "https://lh3.googleusercontent.com/p/ACg8ocPhoto1", media_format: "PHOTO" }],
+      },
+      {
+        name: "accounts/1234567890123456789/locations/9876543210987654321/reviews/BcGwPrmB2c3D4e5F6g7H8i9J0kLmNoPqRsTuVwXyZa",
+        review_id: "BcGwPrmB2c3D4e5F6g7H8i9J0kLmNoPqRsTuVwXyZa",
+        reviewer: { display_name: "Marc Rossier", profile_photo_url: "https://lh3.googleusercontent.com/a/ACg8ocJ2" },
+        star_rating: "FIVE", comment: "Le meilleur pain du quartier.", create_time: "2026-12-05T10:00:00Z", update_time: "2026-12-05T10:00:00Z",
+        review_reply: { comment: "Merci beaucoup !", update_time: "2026-12-06T09:00:00Z" },
+      },
+    ],
+    next_cursor: "CgwI0b2iAhCAgICA",
+  }),
+  MAILCHIMP_ADD_LIST_MEMBER: (a) => ({ id: "8f14e45fceea167a5a36dedd4bea2543", email_address: a.email_address, status: a.status, list_id: a.list_id, merge_fields: a.merge_fields ?? {} }),
+  KIT_CREATE_SUBSCRIBER: (a) => ({ subscriber: { id: 3482701, first_name: a.first_name ?? null, email_address: a.email_address, state: "active", created_at: "2026-12-16T08:00:00Z" } }),
+  OMNISEND_CREATE_OR_UPDATE_CONTACT: (a) => ({ contactID: "65a1b2c3d4e5f60718293a77", email: a.identifiers?.[0]?.id }),
+};
 /**
  * La lecture du lot A9, à la forme de la documentation publique de Harvest (aucune réponse réelle relevée) : le temps de la
  * période par client, avec ce que la coupe retire (l'identifiant du client, les liens de pagination, la page).
@@ -3070,6 +3180,12 @@ async function fauxGhost(url, methode, entetes, corps) {
     noterEcriture(url, methode, corps);
     const x = (JSON.parse(corps || "{}").posts ?? [])[0] ?? {};
     return json({ posts: [{ id: "6762f0a1b2c3d4e5f6a7b8d0", uuid: "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f", title: x.title ?? "", slug: "article", html: x.html ?? "", status: x.status ?? "draft", visibility: "public", url: `https://${GHOST.hote}/p/1c2d3e4f/`, created_at: "2026-12-15T10:00:00.000Z" }] }, 201);
+  }
+  // W19 : une page créée, rendue telle que reçue.
+  if (methode === "POST" && r === "/pages/") {
+    noterEcriture(url, methode, corps);
+    const x = (JSON.parse(corps || "{}").pages ?? [])[0] ?? {};
+    return json({ pages: [{ id: "6762f0a1b2c3d4e5f6a7b8e0", uuid: "2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f60", title: x.title ?? "", slug: "page", html: x.html ?? "", status: x.status ?? "draft", url: `https://${GHOST.hote}/p/2d3e4f5a/`, created_at: "2026-12-16T10:00:00.000Z" }] }, 201);
   }
   return erreurGhost(404, "NotFoundError", "Resource not found");
 }

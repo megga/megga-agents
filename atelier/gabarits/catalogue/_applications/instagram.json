@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "application": "instagram",
+  "coupes": {
+    "instagram_statistiques": {
+      "outil": "INSTAGRAM_GET_USER_INSIGHTS",
+      "chemins": [
+        "data[].name",
+        "data[].title",
+        "data[].total_value.value"
+      ],
+      "plafond": 10,
+      "exiges": ["data"]
+    }
+  }
+}

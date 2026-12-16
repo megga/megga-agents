@@ -1477,6 +1477,155 @@
           "constantes": { "email_addresses.0.type": "personal" }
         }
       }
+    },
+    "emailing__ajouter_contact": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "courriel": { "type": "string" }, "prenom": { "type": "string" }, "nom": { "type": "string" }, "audience": { "type": "string" } },
+        "required": ["courriel", "prenom"]
+      },
+      "lus": ["prenom", "nom"],
+      "applications": {
+        "mailchimp": {
+          "outil": "MAILCHIMP_ADD_LIST_MEMBER",
+          "version": "20261129_00",
+          "champs": { "courriel": "email_address", "prenom": "merge_fields.FNAME", "nom": "merge_fields.LNAME", "audience": "list_id" },
+          "constantes": { "status": "pending" },
+          "audiences_mailchimp": ["list_id"]
+        },
+        "kit": {
+          "outil": "KIT_CREATE_SUBSCRIBER",
+          "version": "20261210_00",
+          "champs": { "courriel": "email_address", "prenom": "first_name" },
+          "constantes": { "state": "inactive" }
+        },
+        "omnisend": {
+          "outil": "OMNISEND_CREATE_OR_UPDATE_CONTACT",
+          "version": "20261211_00",
+          "champs": { "courriel": "identifiers.0.id", "prenom": "firstName", "nom": "lastName" },
+          "constantes": { "identifiers.0.type": "email", "identifiers.0.channels.email.status": "nonSubscribed" }
+        },
+        "klaviyo": { "outil": "createProfile", "champs": { "courriel": "email", "prenom": "first_name", "nom": "last_name" } }
+      }
+    },
+    "reseaux_sociaux__resultats": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "debut": { "type": "string" }, "fin": { "type": "string" } }, "required": ["debut", "fin"] },
+      "applications": {
+        "youtube": {
+          "outil": "YOUTUBE_QUERY_ANALYTICS",
+          "version": "20261211_00",
+          "champs": { "debut": "startDate", "fin": "endDate" },
+          "constantes": { "ids": "channel==MINE", "metrics": "views,estimatedMinutesWatched,likes,comments,shares,subscribersGained,subscribersLost" }
+        },
+        "pinterest": {
+          "outil": "PINTEREST_GET_ACCOUNT_ANALYTICS",
+          "version": "20261123_00",
+          "champs": { "debut": "start_date", "fin": "end_date" },
+          "constantes": {
+            "metric_types.0": "IMPRESSION",
+            "metric_types.1": "ENGAGEMENT",
+            "metric_types.2": "SAVE",
+            "metric_types.3": "PIN_CLICK",
+            "metric_types.4": "OUTBOUND_CLICK",
+            "split_field": "NO_SPLIT"
+          },
+          "coupe": "pinterest_statistiques"
+        },
+        "instagram": {
+          "outil": "INSTAGRAM_GET_USER_INSIGHTS",
+          "version": "20261211_00",
+          "champs": { "debut": "since", "fin": "until" },
+          "constantes": {
+            "metric_type": "total_value",
+            "period": "day",
+            "metric.0": "reach",
+            "metric.1": "views",
+            "metric.2": "total_interactions",
+            "metric.3": "profile_views",
+            "metric.4": "website_clicks"
+          },
+          "coupe": "instagram_statistiques"
+        }
+      }
+    },
+    "publicite__termes_recherche": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "googleads": {
+          "outil": "GOOGLEADS_SEARCH_GAQL",
+          "version": "20261125_00",
+          "champs": {},
+          "constantes": {
+            "query": "SELECT search_term_view.search_term, search_term_view.status, campaign.name, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM search_term_view WHERE segments.date DURING LAST_30_DAYS AND metrics.cost_micros > 0 ORDER BY metrics.cost_micros DESC LIMIT 50"
+          },
+          "coupe": "googleads_termes"
+        }
+      }
+    },
+    "analytique__sources": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "propriete": { "type": "string" } }, "required": ["propriete"] },
+      "applications": {
+        "google_analytics": {
+          "outil": "GOOGLE_ANALYTICS_RUN_REPORT",
+          "version": "20261201_00",
+          "champs": { "propriete": "property" },
+          "prefixes": { "property": "properties/" },
+          "constantes": {
+            "dateRanges.0.startDate": "28daysAgo",
+            "dateRanges.0.endDate": "yesterday",
+            "dimensions.0.name": "sessionSource",
+            "dimensions.1.name": "sessionMedium",
+            "metrics.0.name": "sessions",
+            "metrics.1.name": "totalUsers",
+            "metrics.2.name": "engagedSessions",
+            "metrics.3.name": "keyEvents",
+            "orderBys.0.metric.metricName": "sessions",
+            "orderBys.0.desc": true,
+            "limit": 25
+          },
+          "coupe": "ga_sources"
+        }
+      }
+    },
+    "referencement__pages": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "site": { "type": "string" }, "debut": { "type": "string" }, "fin": { "type": "string" } }, "required": ["site", "debut", "fin"] },
+      "applications": {
+        "google_search_console": {
+          "outil": "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY",
+          "version": "20261116_00",
+          "champs": { "site": "site_url", "debut": "start_date", "fin": "end_date" },
+          "constantes": { "dimensions.0": "page", "row_limit": 100 },
+          "proprietes_search_console": ["site_url"],
+          "coupe": "gsc_pages"
+        }
+      }
+    },
+    "site_web__creer_page": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "titre": { "type": "string" }, "corps": { "type": "string" } }, "required": ["titre", "corps"] },
+      "applications": {
+        "wordpress": { "outil": "create_site_page", "champs": { "titre": "title", "corps": "content" }, "libres": ["title", "content"], "constantes": { "status": "draft" } },
+        "ghost": { "outil": "ghost_create_page", "champs": { "titre": "title", "corps": "html" }, "libres": ["title", "html"], "constantes": { "status": "draft" } }
+      }
+    },
+    "avis_clients__avis_recents": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "etablissement": { "type": "string" } }, "required": ["etablissement"] },
+      "applications": {
+        "google_business_profile": {
+          "outil": "GOOGLE_BUSINESS_PROFILE_GET_REVIEWS",
+          "version": "00000000_00",
+          "champs": { "etablissement": "location_name" },
+          "constantes": { "order_by": "updateTime desc", "page_size": 20 },
+          "etablissements_google_business": ["location_name"],
+          "coupe": "gbp_avis"
+        }
+      }
     }
   }
 }

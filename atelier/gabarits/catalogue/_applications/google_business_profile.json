@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "application": "google_business_profile",
+  "identifiants": {
+    "etablissements_google_business": { "genre": "nommee", "nom": "etablissement_google_business" }
+  },
+  "coupes": {
+    "gbp_avis": {
+      "outil": "GOOGLE_BUSINESS_PROFILE_GET_REVIEWS",
+      "chemins": [
+        "average_rating",
+        "has_more",
+        "reviews[].star_rating",
+        "reviews[].comment",
+        "reviews[].create_time",
+        "reviews[].update_time",
+        "reviews[].review_reply.update_time"
+      ],
+      "plafond": 20,
+      "exiges": ["reviews"]
+    }
+  },
+  "reservee_aux_workflows": true
+}

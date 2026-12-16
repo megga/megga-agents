@@ -141,22 +141,22 @@ describe("la table du lot A7 : relue au chargement", () => {
       outil: "TYPEFORM_GET_FORM_RESPONSES", version: "20261201_00", champs: { formulaire: "form_id" }, constantes: { page_size: 25, "response_type.0": "completed" }, formulaires_typeform: ["form_id"],
       coupe: "typeform_reponses",
     });
-    // Aucune page Ghost, aucune autre lecture Formbricks ; aucun geste nouveau.
-    for (const [n, x] of GESTES) if (n !== "site_web__creer_article") expect(x.applications.ghost, n).toBeUndefined();
+    // Aucune autre lecture Formbricks ; aucun geste nouveau. La page Ghost vient de W19 (test/workflows-w19-*.test.ts).
+    for (const [n, x] of GESTES) if (n !== "site_web__creer_article" && n !== "site_web__creer_page") expect(x.applications.ghost, n).toBeUndefined();
     for (const [n, x] of GESTES) if (n !== "formulaires_enquetes__reponses") expect(x.applications.formbricks, n).toBeUndefined();
-    expect(GESTES.get("site_web__creer_page")?.applications.ghost).toBeUndefined();
     // Les neuf autres de la vague restent hors des gestes.
     for (const [n, x] of GESTES) for (const a of LAISSEES) expect(x.applications[a], `${n} ${a}`).toBeUndefined();
   });
 
   it("les deux fichiers ferment la liste importée ; à clé, aucun outil épinglé ; l'enquête Formbricks a sa forme fermée", () => {
-    // A9 : Harvest et Toggl Track les suivent (test/workflows-a9.test.ts).
-    expect(FICHIERS_APPLICATIONS.slice(-4, -2).map(([n]) => n)).toEqual(["formbricks", "ghost"]);
+    // A9 : Harvest et Toggl Track les suivent (test/workflows-a9.test.ts), puis les trois de W19.
+    expect(FICHIERS_APPLICATIONS.slice(-7, -5).map(([n]) => n)).toEqual(["formbricks", "ghost"]);
     for (const a of LAISSEES) expect(FICHIERS_APPLICATIONS.some(([n]) => n === a), a).toBe(false);
     for (const a of LAISSEES) expect(applicationCle(a), a).toBeUndefined();
     expect(GESTES.get("formulaires_enquetes__reponses")!.applications.formbricks.version).toBeUndefined();
     expect(GESTES.get("site_web__creer_article")!.applications.ghost.version).toBeUndefined();
-    expect(Object.keys(FORMES_FERMEES).at(-1)).toBe("enquetes_formbricks");
+    // W19 : l'établissement Google Business Profile la suit.
+    expect(Object.keys(FORMES_FERMEES).at(-2)).toBe("enquetes_formbricks");
   });
 
   it("Formbricks et Ghost sont les vingtième et vingt et unième applications à clé, de la famille « b », jointes à l'hôte de l'adresse tapée", () => {
@@ -679,21 +679,23 @@ describe("Ghost : l'article en brouillon, rien d'autre", () => {
     expect(Object.keys(CHAMPS_FERMES.ghost.ghost_create_post).sort()).toEqual(["slug", "status"]);
     expect(CHAMPS_FERMES.ghost.ghost_create_post.status("draft")).toBeTruthy();
     for (const v of ["published", "scheduled", "Draft", ""]) expect(CHAMPS_FERMES.ghost.ghost_create_post.status(v), v).toBeFalsy();
-    expect(ECRITURES_CONTROLEES.ghost).toEqual({ ghost_create_post: { title: "ligne", html: "article" } });
+    // W19 : la page, de même (test/workflows-w19-*.test.ts).
+    expect(ECRITURES_CONTROLEES.ghost).toEqual({ ghost_create_post: { title: "ligne", html: "article" }, ghost_create_page: { title: "ligne", html: "article" } });
   });
 
-  it("aucune autre écriture : ni publier, ni programmer, ni modifier, ni page, ni abonné, ni lettre ; le Worker les refuse avant tout appel", async () => {
+  it("aucune autre écriture : ni publier, ni programmer, ni modifier, ni page hors brouillon, ni abonné, ni lettre ; le Worker les refuse avant tout appel", async () => {
     const { outils } = await workerB().outils({ application: "ghost" });
     const k = { id: "k-ghost", nom: "Ghost", url: "cle:ghost", cle: true, sujet: applicationCle("ghost")!.sujet } as never;
     // Les lectures restent offertes ; la seule écriture est le brouillon.
-    expect(outils.filter((o) => (o.annotations as Json)?.readOnlyHint !== true).map((o) => o.nom)).toEqual(["ghost_create_post"]);
+    // W19 : et la page en brouillon.
+    expect(outils.filter((o) => (o.annotations as Json)?.readOnlyHint !== true).map((o) => o.nom)).toEqual(["ghost_create_page", "ghost_create_post"]);
     // Les lectures que le sas garde à valider (le plancher lu dans leur nom ou leur description) : constat rendu à la session.
     expect(outils.filter((o) => (o.annotations as Json)?.readOnlyHint === true && genreTiers(o as never, k) !== "lire").map((o) => o.nom)).toEqual(["ghost_get_settings", "ghost_list_labels"]);
     expect(genreTiers(outils.find((o) => o.nom === "ghost_create_post")! as never, k)).not.toBe("lire");
     const POST = "6762f0a1b2c3d4e5f6a7b8d0";
     const essais: [string, Json][] = [
       ["ghost_publish_post", { post_id: POST, newsletter: "default-newsletter", email_segment: "all" }], ["ghost_schedule_post", { post_id: POST, published_at: "2027-01-01T08:00:00Z" }],
-      ["ghost_update_post", { post_id: POST, title: "Autre" }], ["ghost_create_page", { title: "Page", html: "<p>x</p>" }], ["ghost_copy_post", { post_id: POST }],
+      ["ghost_update_post", { post_id: POST, title: "Autre" }], ["ghost_update_page", { page_id: POST, title: "Autre" }], ["ghost_copy_post", { post_id: POST }],
       ["ghost_delete_post", { post_id: POST }], ["ghost_create_member", { email: "lea.rive@exemple.fr" }], ["ghost_create_newsletter", { name: "Lettre" }],
       ["ghost_upload_image", { image: "x" }], ["create_post", { title: "Essai", html: "<p>Essai</p>" }], ["custom_api_call", { url: "/posts/", method: "POST" }],
     ];

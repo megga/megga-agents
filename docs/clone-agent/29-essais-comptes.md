@@ -86,7 +86,7 @@ Une PR par application, ou par famille quand le défaut est commun, partie de `m
 
 ## 2. Les applications
 
-50 applications portent un geste (`_gestes.json`, hors l'application `essai` des essais). 38 passent par la voie à bouton, 12 par leur clé, dans le Worker « a » ou « b » (`clone/applications/`, doc 27). Klaviyo, Clockify et DeepL ont un fichier dans `_applications/` sans aucun geste : rien à rejouer tant qu'un lot ne leur en donne pas. Stripe et Notion ont une section `cle`, mais leurs gestes nomment des outils de la voie à bouton, versionnés ; ce que fait un geste quand le titulaire les a branchées par leur clé n'est pas établi.
+61 applications portent un geste après W19 (`_gestes.json`, hors l'application `essai` des essais ; le compte de 50 datait d'A4). 43 passent par la voie à bouton, 18 par leur clé, dans le Worker « a » ou « b » (`clone/applications/`, doc 27). Clockify et DeepL ont un fichier dans `_applications/` sans aucun geste (Klaviyo en a un depuis W19) : rien à rejouer tant qu'un lot ne leur en donne pas. Stripe et Notion ont une section `cle`, mais leurs gestes nomment des outils de la voie à bouton, versionnés ; ce que fait un geste quand le titulaire les a branchées par leur clé n'est pas établi.
 
 Dans chaque tableau, « Lit » et « Écrit » donnent le geste, l'outil épinglé et, pour une lecture, sa coupe. Une lecture « sans coupe » n'a pas de coupe nommée dans `_gestes.json` : sa réponse arrive entière à la rédaction, bornée seulement. Le lot dit d'où vient l'application ; « avant le plan » désigne les vingt branchées avant le plan 29. Les points ouverts suivent, cités des paragraphes « Ce que … a fait » du plan, avec leur lot entre parenthèses.
 
@@ -162,10 +162,11 @@ Points ouverts :
 | Application | Voie, lot | Lit | Écrit | Workflows |
 |---|---|---|---|---|
 | Brevo (`brevo`) | clé, Worker « a », N | `rapports_campagnes` (`list_email_campaigns`, coupe `brevo_campagnes`) | `brouillon_campagne` (`create_email_campaign`) | `resultats-campagnes`, `brouillon-campagne` |
-| Kit (`kit`) | bouton, A4 | `rapports_campagnes` (`KIT_LIST_BROADCAST_STATS`, coupe `kit_diffusions`) | rien | `resultats-campagnes` |
-| Mailchimp (`mailchimp`) | bouton, avant le plan | `rapports_campagnes` (`MAILCHIMP_LIST_CAMPAIGN_REPORTS`, sans coupe) | `brouillon_campagne` (`MAILCHIMP_ADD_CAMPAIGN`) | `resultats-campagnes`, `brouillon-campagne` |
+| Kit (`kit`) | bouton, A4 | `rapports_campagnes` (`KIT_LIST_BROADCAST_STATS`, coupe `kit_diffusions`) | `ajouter_contact` (`KIT_CREATE_SUBSCRIBER`, W19) | `resultats-campagnes`, `ajouter-abonne` |
+| Klaviyo (`klaviyo`) | clé, Worker « a », W19 | rien | `ajouter_contact` (`createProfile`) | `ajouter-abonne` |
+| Mailchimp (`mailchimp`) | bouton, avant le plan | `rapports_campagnes` (`MAILCHIMP_LIST_CAMPAIGN_REPORTS`, sans coupe) | `brouillon_campagne` (`MAILCHIMP_ADD_CAMPAIGN`) ; `ajouter_contact` (`MAILCHIMP_ADD_LIST_MEMBER`, `pending`, W19) | `resultats-campagnes`, `brouillon-campagne`, `ajouter-abonne` |
 | MailerLite (`mailerlite`) | clé, Worker « a », N | `rapports_campagnes` (`list_campaigns`, coupe `mailerlite_campagnes`) | `brouillon_campagne` (`create_campaign_draft`) | `resultats-campagnes`, `brouillon-campagne` |
-| Omnisend (`omnisend`) | bouton, A4 | `rapports_campagnes` (`OMNISEND_LIST_CAMPAIGNS`, coupe `omnisend_campagnes`) | rien | `resultats-campagnes` |
+| Omnisend (`omnisend`) | bouton, A4 | `rapports_campagnes` (`OMNISEND_LIST_CAMPAIGNS`, coupe `omnisend_campagnes`) | `ajouter_contact` (`OMNISEND_CREATE_OR_UPDATE_CONTACT`, W19) | `resultats-campagnes`, `ajouter-abonne` |
 
 Points ouverts :
 
@@ -173,6 +174,9 @@ Points ouverts :
 - MailerLite (N2) : le schéma montre encore `content`, `reply_to`, `segment_ids`, `language_id`, à exclure ; l'expéditeur et l'audience doivent être écrits tels quels par le titulaire.
 - Kit, Omnisend (A4) : pas de tri, et les cinq campagnes lues ne sont peut-être pas les plus récentes. Omnisend ne donne que des nombres, et la rédaction calcule les taux (texte de Julien).
 - Toutes (N2) : une adresse posée en constante dans un graphe n'est refusée qu'au niveau des gestes, pas au pont.
+- Mailchimp (W19) : l'audience est exigée par l'outil ; sans audience tapée, `ajouter-abonne` échoue après l'extraction sans rien proposer ; vérifier `merge_fields.FNAME` et `LNAME`, et que `pending` envoie bien l'e-mail de confirmation de Mailchimp.
+- Kit, Omnisend (W19) : l'abonné ajouté chez Kit à l'état `inactive`, chez Omnisend avec l'e-mail `nonSubscribed` (choix de Julien du 16.12.2026), à vérifier sur compte : qu'aucun des deux n'abonne ni n'envoie de message de bienvenue ; un contact désinscrit qu'on ajoute de nouveau ; chez Omnisend, qu'un contact déjà abonné qu'on ajoute ne passe pas à `nonSubscribed` (sinon, retirer la constante, après avoir vérifié qu'un contact créé sans statut n'est pas abonné).
+- Klaviyo (W19) : la réponse de `createProfile` pour un profil déjà présent (409 attendu) ; la clé doit avoir le droit d'écrire les profils ; toutes ses actions restent offertes aux agents en conversation, `subscribeProfile` comprise.
 
 ### 2.5 La gestion de projet
 
@@ -261,12 +265,14 @@ Points ouverts :
 
 | Application | Voie, lot | Lit | Écrit | Workflows |
 |---|---|---|---|---|
-| Google Ads (`googleads`) | bouton, avant le plan | `rapport` et `budget` (`GOOGLEADS_SEARCH_GAQL`, sans coupe) | rien | `tableau-publicite-semaine`, `alerte-budget-publicite` |
+| Google Ads (`googleads`) | bouton, avant le plan | `rapport` et `budget` (`GOOGLEADS_SEARCH_GAQL`, sans coupe) ; `termes_recherche` (la même action, `search_term_view`, coupe `googleads_termes` puis conversion des micros, W19) | rien | `tableau-publicite-semaine`, `alerte-budget-publicite`, `termes-de-recherche` |
 | Meta Ads (`metaads`) | bouton, A4 | `rapport` (`METAADS_GET_INSIGHTS`, coupe `metaads_insights_semaine`) | rien | `tableau-publicite-semaine` |
 | TikTok Ads (`tiktok_ads`) | bouton, A4 | `rapport` (`TIKTOK_ADS_GET_REPORT_INTEGRATED`, coupe `tiktok_rapport_semaine`) | rien | `tableau-publicite-semaine` |
 
 Points ouverts :
 
+- Google Ads (W19), point bloquant avant le déploiement de W19 : l'essai de connexion. La connexion gérée exige à l'ouverture le numéro client (`generic_id`, dix chiffres), que le relais n'envoie pas ; sans lui, les trois workflows Google Ads tombent. Si la page de connexion ne le demande pas elle-même, il faut un lot du relais.
+- Google Ads (W19) : la forme `searchTermView.searchTerm` et `status` des lignes, et `fieldMask` toujours présent (la coupe l'exige), sont supposées ; l'outil reste épinglé à `20261125_00` ; un compte gestionnaire ne rend rien sans compte enfant.
 - Google Ads (A4) : la note des 50 campagnes n'arrive à la rédaction que pour lui ; `alerte-budget-publicite` ne sert que lui (le dépassement est du code, déclaré pour un seul fichier).
 - Meta Ads (A4) : sans compte, l'appel est refusé à l'étape (`object_id` exigé) ; le gestionnaire de publicités montre le compte en chiffres seuls, et un titulaire qui le recopie sans `act_` est refusé au lancement ; la lecture au niveau des campagnes sur un compte `act_` est déconseillée par la description de l'outil, et un rapport vide sans erreur reste possible ; le plafond de la coupe vaut aussi pour la liste des actions de chaque campagne.
 - Meta Ads, TikTok Ads (A4) : la consigne parle de `costMicros`, sans dire `spend` (texte de Julien).
@@ -276,13 +282,18 @@ Points ouverts :
 
 | Application | Voie, lot | Lit | Écrit | Workflows |
 |---|---|---|---|---|
+| Instagram (`instagram`) | bouton, W19 | `resultats` (`INSTAGRAM_GET_USER_INSIGHTS`, coupe `instagram_statistiques`) | rien | `resultats-publications` |
 | LinkedIn (`linkedin`) | bouton, avant le plan | rien | `publier` (`LINKEDIN_CREATE_LINKED_IN_POST`) | `rediger-post` |
-| Pinterest (`pinterest`) | bouton, A4 | rien | `publier` (`PINTEREST_CREATE_PIN`) | `rediger-post` |
+| Pinterest (`pinterest`) | bouton, A4 | `resultats` (`PINTEREST_GET_ACCOUNT_ANALYTICS`, coupe `pinterest_statistiques`, W19) | `publier` (`PINTEREST_CREATE_PIN`) | `rediger-post`, `resultats-publications` |
 | Reddit (`reddit`) | bouton, A4 | rien | `publier` (`REDDIT_CREATE_REDDIT_POST`) | `rediger-post` |
+| YouTube (`youtube`) | bouton, W19 | `resultats` (`YOUTUBE_QUERY_ANALYTICS`, sans coupe) | rien | `resultats-publications` |
 
 Points ouverts :
 
 - Toutes (A4) : la consigne de `rediger-post` dit « Write a LinkedIn post », pour les trois (texte de Julien).
+- Instagram (W19) : `since` et `until` en AAAA-MM-JJ (la description de l'outil le dit, son type déclaré étant entier) ; `total_value` pour les cinq mesures sur la période ; le compte professionnel exigé.
+- YouTube (W19) : la réponse arrive entière (en-têtes et une ligne de totaux) ; `channel==MINE` pour une chaîne de marque ; la portée d'analyse de l'application gérée.
+- Pinterest (W19) : `analytics.all.summary_metrics` supposé avec `NO_SPLIT`.
 - Pinterest (A4) : l'application gérée est peut-être à un palier d'essai, qui ne crée pas d'épingle ; la description (800 signes) et le titre (100) ne sont bornés par rien ; un lien d'image signé est pris pour un secret ; le lien d'image n'est contrôlé ni au lancement ni au pont, et le modèle peut y mettre un lien que le titulaire n'a pas tapé, visible dans l'aperçu ; un tableau (18 chiffres) est pris pour une carte une fois sur dix environ, et l'interface ne montre pas son numéro ; sans image ou sans tableau, l'épingle échoue après la rédaction payée.
 - Reddit (A4) : le titre (300 signes) n'est borné par rien ; sans communauté ou sans titre, l'appel échoue après la rédaction payée ; la forme des communautés (3 à 21 signes) refuse les anciennes de deux lettres, comme r/de.
 
@@ -304,15 +315,16 @@ Points ouverts :
 | Application | Famille | Voie, lot | Lit | Écrit | Workflows |
 |---|---|---|---|---|---|
 | GitHub (`github`) | développement | bouton, avant le plan | `lire_ticket` (`GITHUB_GET_AN_ISSUE`, sans coupe) ; `lire_pr` (`GITHUB_GET_A_PULL_REQUEST`, coupe `github_pr`) | `commenter_ticket` (`GITHUB_CREATE_AN_ISSUE_COMMENT`) | `trier-ticket`, `commenter-ticket`, `resume-pr` |
-| Google Analytics (`google_analytics`) | analytique | bouton, avant le plan | `rapport_semaine` (`GOOGLE_ANALYTICS_RUN_REPORT`, sans coupe) | rien | `tableau-visites-semaine` |
-| Search Console (`google_search_console`) | référencement | bouton, avant le plan | `positions` (`GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY`, sans coupe) | rien | `rapport-positions` |
+| Google Analytics (`google_analytics`) | analytique | bouton, avant le plan | `rapport_semaine` (`GOOGLE_ANALYTICS_RUN_REPORT`, sans coupe) ; `sources` (la même action, par source et support, coupe `ga_sources`, W19) | rien | `tableau-visites-semaine`, `point-acquisition` |
+| Google Business Profile (`google_business_profile`) | avis clients | bouton, W19 | `avis_recents` (`GOOGLE_BUSINESS_PROFILE_GET_REVIEWS`, coupe `gbp_avis`) | rien | `avis-a-traiter` |
+| Search Console (`google_search_console`) | référencement | bouton, avant le plan | `positions` (`GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY`, sans coupe) ; `pages` (la même action, par page, coupe `gsc_pages`, W19) | rien | `rapport-positions`, `pages-a-retravailler` |
 | Typeform (`typeform`) | formulaires | bouton, avant le plan | `reponses` (`TYPEFORM_GET_FORM_RESPONSES`, coupe `typeform_reponses` depuis A7) | rien | `synthese-enquete` |
 | Formbricks (`formbricks`) | formulaires | clé, Worker « b », A7, lecture seule | `reponses` (`list_responses_ai`, coupe `formbricks_reponses`) | rien | `synthese-enquete` |
-| Ghost (`ghost`) | site web | clé, Worker « b », A7 | rien | `creer_article` (`ghost_create_post`, brouillon) | `rediger-article` |
+| Ghost (`ghost`) | site web | clé, Worker « b », A7 | rien | `creer_article` (`ghost_create_post`, brouillon) ; `creer_page` (`ghost_create_page`, brouillon, W19) | `rediger-article`, `creer-page` |
 | Greenhouse (`greenhouse`) | recrutement | bouton, avant le plan | `candidatures` (`GREENHOUSE_LIST_APPLICATIONS`, coupe `greenhouse_candidatures` depuis A6) ; `postes_ouverts` (`GREENHOUSE_LIST_JOBS`, coupe `greenhouse_postes`, W18) ; `lire_candidat` (`GREENHOUSE_LIST_CANDIDATES`, coupe `greenhouse_candidat`, W18) | `noter_candidat` (`GREENHOUSE_CREATE_NOTE`) ; `creer_candidat` (`GREENHOUSE_CREATE_CANDIDATE`, W18) | `candidatures-poste`, `relancer-candidat`, `postes-ouverts`, `fiche-avant-entretien`, `candidat-depuis-mail` |
 | PandaDoc (`pandadoc`) | signature | clé, Worker « a », avant le plan | rien | `preparer` (`create_document_from_template`) ; `envoyer` (`send_document`) ; `relancer` (`send_document_reminder`) | `preparer-signature`, `envoyer-a-signer`, `relancer-signature` |
 | WooCommerce (`woocommerce`) | e-commerce | clé, Worker « b », avant le plan | `commandes_client` (`list_orders`), `ventes_semaine` (`get_sales_report`), `ruptures` (`list_products`), sans coupe | `noter_commande` (`add_order_note`) | `retour-commande`, `point-ventes`, `ruptures-stock` |
-| WordPress (`wordpress`) | site web | clé, Worker « b », avant le plan | rien | `creer_article` (`create_blog_post`) | `rediger-article` |
+| WordPress (`wordpress`) | site web | clé, Worker « b », avant le plan | rien | `creer_article` (`create_blog_post`) ; `creer_page` (`create_site_page`, W19) | `rediger-article`, `creer-page` |
 
 Points ouverts :
 
@@ -324,7 +336,11 @@ Points ouverts :
 - Typeform (A7) : la coupe exige `items` à la racine ; une réponse enveloppée chez le fournisseur ferait échouer `synthese-enquete` ; les sous-champs du bloc de coordonnées (prénom, nom, société) passent comme réponses `text`.
 - Greenhouse (W18) : les formes des réponses des postes (`confidential`), des candidats et du candidat créé sont supposées, comme `application.job_id` à la création ; un poste confidentiel doit arriver vide à la rédaction, et une recherche par adresse qui rend plus de cinq candidats est refusée. Les lectures de personnes offertes en conversation restent sans coupe (lot « coupe en conversation » à venir).
 - Workable (W18) : `list_jobs` (publiés, 50 au plus) est réservée aux workflows ; vérifier le filtre `email` de `list_candidates` et la création au vivier sans poste.
-- GitHub, Google Analytics, Search Console, WooCommerce : le plan 29 ne leur relève aucun point propre ; le relevé et le rejeu restent à faire.
+- Google Analytics (W19) : `metricHeaders` toujours présent et `rows` omis sans visite (la coupe exige le premier) ; le tri par sessions et la limite de 25.
+- Search Console (W19) : `responseAggregationType` toujours présent (la coupe l'exige) ; toute réponse est classée A par ses décimaux et part aux modèles maison ; des pages sans clic peuvent manquer (tri par clics) ; la version reste `20261116_00`.
+- Google Business Profile (W19) : l'accès à l'API, accordé par Google sur demande, à vérifier avant tout ; la forme `accounts/<numéro>/locations/<numéro>` et la longueur réelle des numéros (17 à 19 chiffres : refusé une fois sur cinq à dix, pris pour une carte) ; `reviews` toujours présent, même vide (la coupe l'exige) ; aucune réponse n'est jamais publiée. Réservé aux workflows (choix de Julien du 16.12.2026) : branché, aucun de ses outils n'est offert, ouvert ni cherché en conversation ; seul `avis-a-traiter` le lit.
+- Ghost (W19) : la page en brouillon, jamais publiée ; le Worker « b » doit être redéployé avec W19.
+- GitHub, WooCommerce : le plan 29 ne leur relève aucun point propre ; le relevé et le rejeu restent à faire.
 
 ### 2.14 Le suivi des applications
 
@@ -389,7 +405,7 @@ Le relevé d'une application à clé n'a pas d'outil : `releve-structures.mjs` n
 
 ## 3. Les workflows
 
-77 workflows partagés (`_workflows/_partages/`) et un propre au comptable. « T » : lancé par le titulaire seul (`parLeTitulaire`) ; « A » : offert aussi aux agents. « Boîte » et « agenda » : le workflow lit la boîte ou l'agenda du titulaire d'essai, à brancher en vrai (Gmail ou Outlook) pour le rejeu. Toutes les applications d'un workflow sont à rejouer, une par une, puis deux d'une même famille ensemble (1.5).
+84 workflows partagés (`_workflows/_partages/`) et un propre au comptable. « T » : lancé par le titulaire seul (`parLeTitulaire`) ; « A » : offert aussi aux agents. « Boîte » et « agenda » : le workflow lit la boîte ou l'agenda du titulaire d'essai, à brancher en vrai (Gmail ou Outlook) pour le rejeu. Toutes les applications d'un workflow sont à rejouer, une par une, puis deux d'une même famille ensemble (1.5).
 
 | Workflow | Famille | Qui | Applications à rejouer | Boîte, agenda | Rejoué en essai | Relancé en ligne |
 |---|---|---|---|---|---|---|
@@ -470,19 +486,27 @@ Le relevé d'une application à clé n'a pas d'outil : `releve-structures.mjs` n
 | `calendrier-editorial` | tableurs_bases | A | Airtable | non | [ ] | [ ] |
 | `chercher-ligne` | tableurs_bases | T | Airtable, Coda | non | [ ] | [ ] |
 | `mettre-a-jour-ligne` | tableurs_bases | A | Airtable, Coda | non | [ ] | [ ] |
+| `ajouter-abonne` | emailing | T (par son graphe) | Kit, Klaviyo, Mailchimp, Omnisend | boîte | [ ] | [ ] |
+| `resultats-publications` | reseaux_sociaux | T | Instagram, Pinterest, YouTube | non | [ ] | [ ] |
+| `termes-de-recherche` | publicite | T | Google Ads | non | [ ] | [ ] |
+| `point-acquisition` | analytique | T | Google Analytics | non | [ ] | [ ] |
+| `pages-a-retravailler` | referencement | T | Search Console | non | [ ] | [ ] |
+| `creer-page` | site_web | T (par son graphe) | Ghost, WordPress | non | [ ] | [ ] |
+| `avis-a-traiter` | avis_clients | T | Google Business Profile | non | [ ] | [ ] |
 | `finance-bookkeeper-controller.relance-facture` | propre au comptable | le comptable | aucune | boîte, agenda | [ ] | [ ] |
 
 Sur une vraie boîte, à regarder pour les six workflows qui déclarent le corps du premier mail (`tache-depuis-mail`, `repondre-prospect`, `relancer-prospect`, `fixer-rendez-vous`, `preparer-rendez-vous`, `fiche-avant-rendez-vous`, lot du corps) : le corps coupé à 4 000 signes chez Gmail et chez Outlook, et l'échec `corps_absent` quand le mail a disparu entre la recherche et sa relecture. Reste ouvert d'avant ce lot : une boîte débranchée pendant la lecture laisse `boite` absent, et le contenu lu est alors écrit dans l'état.
 
-Pas encore livrés, donc absents du tableau : `avancer-affaire` (sorti de W16, attend Julien), `historique-client` (sorti de W18), les sept de W19 et les seize de la réserve. Chaque session qui en livre un l'ajoute ici.
+Pas encore livrés, donc absents du tableau : `avancer-affaire` (sorti de W16, attend Julien), `historique-client` (sorti de W18) et les seize de la réserve. Chaque session qui en livre un l'ajoute ici.
 
 ## 4. Les points transverses
 
 - Le masquage des nombres de sept chiffres. Avant le modèle, la passerelle remplace tout nombre de sept chiffres ou plus, non collé à une lettre, par un jeton `NUMERO` (`clone/passerelle/src/pseudonymes.ts`, vers la ligne 208), sauf un nombre de dix ou treize chiffres qui commence par 15 à 19, un horodatage. Touchés : les montants Stripe de 10 000,00 ou plus en centimes, les vues et impressions au-delà de 999 999 (annexe D du plan), les nombres d'Omnisend, de Meta Ads, de TikTok Ads et de Google Analytics (supposé, d'après leurs coupes). Sur un vrai compte : un montant et un compteur au-dessus du seuil, puis lire l'e-mail rendu ; le jeton ne doit jamais être présenté comme un montant. La correction prévue (une conversion par régie) croise le G1 de Thomas.
 - Les identifiants pris pour une donnée sensible. Une valeur classée A dans les arguments d'un outil tiers (`clone/passerelle/src/classes.ts` : la carte par Luhn sur 13 à 19 chiffres, « secu-fr » sur 15 chiffres commençant par 1 ou 2) ou prise pour un secret (`clone/commun/secrets.ts`) fait refuser l'appel : motif `pont_sensible` dans un workflow, refus « donnée sensible vers un outil tiers » en conversation (A3). Concernés : Zoho CRM, Asana, TikTok Ads, Pinterest, Attio et Dynamics 365, Close et folk (section 2). Seuls les vrais identifiants d'un compte disent la part réelle des refus ; on la note par application, en issues et en motifs, sans l'identifiant.
 - Une seule lecture tierce part seule par workflow. Dans un workflow du titulaire, la première lecture d'une application part sans demande ; une seconde est proposée, et son contenu validé n'est pas gardé (annexe D, W6). W14 et W17 ont découpé leurs workflows pour s'y tenir. Au rejeu : aucune lecture ne doit apparaître dans « À valider » pour un workflow « T » à une seule lecture.
-- Le relais. Il crée la configuration gérée sans aucun champ et demande le lien sans valeur de connexion (A3), d'où les quatre manques de la section 2 (Zoho, Dynamics 365, FreeAgent, TikTok Ads). Sur un vrai compte : un compte Zoho européen et une organisation Dynamics, puis l'issue de la connexion et du premier appel. Le relais classe les erreurs par leur message (`issueDuMessage`, `clone/commun/mesures.ts`) : un message de refus nouveau d'un éditeur compterait comme une panne de l'application. Il refuse aussi une coupe dont l'empreinte diffère de la sienne (`TABLES_CHANGEES`, S2d) : un appel qui échoue en `gestes_changes` juste après un déploiement est attendu.
+- Le relais. Il crée la configuration gérée sans aucun champ et demande le lien sans valeur de connexion (A3), d'où les manques de la section 2 (Zoho, Dynamics 365, FreeAgent, TikTok Ads, et Google Ads depuis W19, son numéro client). Sur un vrai compte : un compte Zoho européen et une organisation Dynamics, puis l'issue de la connexion et du premier appel. Le relais classe les erreurs par leur message (`issueDuMessage`, `clone/commun/mesures.ts`) : un message de refus nouveau d'un éditeur compterait comme une panne de l'application. Il refuse aussi une coupe dont l'empreinte diffère de la sienne (`TABLES_CHANGEES`, S2d) : un appel qui échoue en `gestes_changes` juste après un déploiement est attendu.
 - Les dates et les fuseaux. Les dates de MEGGA (`hier`, `il_y_a_7_jours`, `fin_du_mois_dernier`, « demain ») se calculent au fuseau du titulaire, et deux éditeurs comptent sans doute en UTC (Teams et Freshservice, section 2). Un rejeu en fin de journée, avec un titulaire d'essai hors UTC, montre l'écart.
 - Les listes incomplètes. Les lectures sont bornées à 20 (25 pour certaines, annexe D), et les consignes disent la liste incomplète d'après la réponse ou le nombre rendu. Il faut un compte qui en a plus, pour vérifier que la phrase arrive.
 - Deux applications d'une famille. Depuis la relecture du déploiement du 15.12.2026, seule une application qui porte un geste de la famille devient le défaut. À rejouer : une application sans geste branchée en premier, puis une avec geste ; le défaut montré doit être celle qui sert.
 - Un workflow dont un geste manque à l'application retenue n'est pas refusé au lancement (A2, W16) : il échoue en `pont_aucune` après les étapes déjà faites (Salesforce dans `noter-echange`, Zoho CRM, Close ou folk dans `relancer-prospect`). Au rejeu, noter ce qui est parti avant l'échec.
+- Les pauses au déploiement de W19 : l'en-tête des gestes existants ne change pas, mais les fichiers de Google Ads, Google Analytics, la Search Console, Pinterest et Ghost changent ; une pause ouverte avant le déploiement de `tableau-publicite-semaine` ou `alerte-budget-publicite` sur Google Ads, de `tableau-visites-semaine`, de `rapport-positions`, de `rediger-article` sur Ghost ou de `rediger-post` sur Pinterest, ou de `rediger-article` et `rediger-post` lancés sans application connue, échoue en `gestes_changes`.
