@@ -290,8 +290,8 @@ Points ouverts :
 
 Points ouverts :
 
-- Harvest (A9) : les clés de `results` et l'unité des montants sont prises dans la documentation publique ; le compte retenu par la connexion gérée quand le titulaire en a plusieurs ; au-delà de 100 clients, la coupe refuse la réponse.
-- Toggl (A9) : la sonde lit `/api/v9/me`, à confirmer avec une vraie clé, une clé révoquée et un 429 ; la clé en Basic, le jeton suivi de « api_token » ; Toggl Classic seul, l'espace par défaut du jeton ; aucun filtre « facturable », ses heures sont tout le temps suivi.
+- Harvest (A9) : les clés de `results` et l'unité des montants sont prises dans la documentation publique ; le compte retenu par la connexion gérée quand le titulaire en a plusieurs ; au-delà de 100 clients, seule la première page arrive (`per_page` 100), `total_pages` reste et la consigne dit la liste incomplète.
+- Toggl (A9) : la sonde lit `/api/v9/me`, à confirmer avec une vraie clé, une clé révoquée et un 429 ; la clé en Basic, le jeton suivi de « api_token » ; Toggl Classic seul, l'espace par défaut du jeton ; aucun filtre « facturable », ses heures sont tout le temps suivi ; au-delà de 100 clients, la coupe refuse la réponse et le workflow échoue.
 - Les deux (A9) : un nom de client qui ressemble à un nom de personne arrive masqué au modèle ; vérifier sur de vrais clients que le résumé reste lisible. Lancé un autre jour que le lundi, la période est les sept derniers jours, pas la semaine calendaire.
 
 ### 2.13 Les familles à une application

@@ -20,7 +20,7 @@ import { copieDuClone, PARTAGES, PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toute
 import { jugerToggl, sondeToggl } from "../applications/src/sondes";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
-import { appeler, garder, gardeDe, genreTiers } from "../src/titulaire/tiers";
+import { appeler, garder, gardeDe, genreTiers, ouvrir, proposerConnexion } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
 import { commeLInstance } from "./coupe-comme-instance";
@@ -155,14 +155,17 @@ describe("A9 : la famille, le geste et le graphe, relus au chargement", () => {
     }
   });
 
-  it("les étapes : une seule lecture, d'abord ; une rédaction ; un e-mail au titulaire ; aucune écriture", () => {
+  it("les étapes : les deux dates d'abord, puis une seule lecture ; une rédaction ; un e-mail au titulaire ; aucune écriture", () => {
     const g = WORKFLOWS.get(ID)!;
     expect(toutesLesEtapes(g).flatMap((e) => (e.type === "tool" ? [e.toolId] : []))).toEqual([`geste_${GESTE}`, "clone_envoyer_mail"]);
     expect(toutesLesEtapes(g).flatMap((e) => (e.type === "agent" ? [e.agentId] : []))).toEqual(["redaction"]);
     expect(reserveAuTitulaire(g)).toBe(true);
     const envoi = toutesLesEtapes(g).find((e) => e.id === "envoi-prepare") as Json;
     expect(JSON.parse(envoi.mapConfig).a).toEqual({ titulaire: "courriel" });
-    expect(JSON.parse(((g.graph as Json[])[0]).mapConfig)).toEqual({});
+    // Les dates de la période lues à l'horloge avant la lecture (comme rapport-positions) : un lancement à cheval sur minuit
+    // ne dit pas une autre semaine que celle que le geste a lue.
+    expect((g.graph as Json[]).map((e) => e.id)).toEqual(["debut", "fin", "temps-prepare", "temps", "consigne", "resume", "envoi-prepare", "envoi"]);
+    expect(JSON.parse(((g.graph as Json[])[2]).mapConfig)).toEqual({});
     // La période dite à la rédaction : les mêmes jours que les dates du geste.
     const calculs = toutesLesEtapes(g).filter((e) => e.type === "calcul") as Json[];
     expect(calculs.map((c) => [c.id, c.op, c.args.jours.const])).toEqual([["debut", "date_plus_jours", -7], ["fin", "date_plus_jours", -1]]);
@@ -311,7 +314,7 @@ describe("A9 : les coupes des deux lectures", () => {
   it("chacune sur son outil, de son application ; celle de Toggl est une coupe d'application à clé", () => {
     expect(COUPES_REPONSE.harvest_temps_clients).toMatchObject({ application: "harvest", outil: "HARVEST_REPORT_TIME_BY_CLIENT", plafond: 100, exiges: ["results"] });
     expect(COUPES_REPONSE.harvest_temps_clients.cle).toBeUndefined();
-    expect(COUPES_REPONSE.toggl_temps_semaine).toMatchObject({ application: "toggl", outil: "time_summary_ai", cle: true, plafond: 50, exiges: ["groups"] });
+    expect(COUPES_REPONSE.toggl_temps_semaine).toMatchObject({ application: "toggl", outil: "time_summary_ai", cle: true, plafond: 100, exiges: ["groups"] });
     expect(coupeReponseCle("toggl_temps_semaine", "toggl", "time_summary_ai")).toBeTruthy();
     expect(coupeReponseCle("toggl_temps_semaine", "toggl", "log_time_ai")).toBeFalsy();
     expect(coupeReponseDe("harvest_temps_clients", "HARVEST_REPORT_TIME_BY_CLIENT")).toBe(COUPES_REPONSE.harvest_temps_clients);
@@ -349,12 +352,12 @@ describe("A9 : les coupes des deux lectures", () => {
       ["harvest_temps_clients", [HARVEST(1)]],
       ["toggl_temps_semaine", { total_hours: 0 }],
       ["toggl_temps_semaine", { groups: { a: 1 } }],
-      ["toggl_temps_semaine", TOGGL(51)],
+      ["toggl_temps_semaine", TOGGL(101)],
       ["toggl_temps_semaine", [TOGGL(1)]],
     ];
     for (const [coupe, r] of cas) expect(couperReponse(JSON.parse(JSON.stringify(r)), coupe), `${coupe} ${JSON.stringify(r).slice(0, 60)}`).toBeNull();
     expect(couperReponse(HARVEST(100), "harvest_temps_clients")).not.toBeNull();
-    expect(couperReponse(TOGGL(50), "toggl_temps_semaine")).not.toBeNull();
+    expect(couperReponse(TOGGL(100), "toggl_temps_semaine")).not.toBeNull();
     expect(couperReponse(HARVEST(0), "harvest_temps_clients")).toEqual({ total_entries: 0, total_pages: 1, results: [] });
     expect(couperReponse(TOGGL(0), "toggl_temps_semaine")).toEqual({ total_hours: 0, groups: [] });
   });
@@ -410,12 +413,38 @@ describe("A9 : la lecture de Toggl réservée aux workflows", () => {
 
   it("en conversation : rien de Toggl n'est offert à un agent, ni à l'ouverture du service ; la lecture reste gardée pour le pont", async () => {
     const { jeton, titulaire } = await titulaireAvec("a9-reservee-offre@exemple.fr", "toggl");
-    await appel("/messages", jeton, { texte: `OUTIL ouvrir_service ${JSON.stringify({ service: "k-toggl" })}` });
+    // Toggl seul : ouvrir_service n'est pas offert (l'ouvrir ne donnerait rien) ; l'appeler quand même est refusé.
+    const r = await outil(jeton, "ouvrir_service", { service: "k-toggl" });
+    expect(r.actions[0]).toMatchObject({ outil: "ouvrir_service", decision: "refuser", raison: "outil inconnu" });
     const vus = await outilsVus();
     expect(vus.length).toBeGreaterThan(0);
-    expect(vus.flat()).toContain("ouvrir_service");
-    for (const l of vus) expect(l.filter((n) => n.startsWith("t_k-toggl__")), JSON.stringify(l)).toEqual([]);
+    for (const l of vus) expect(l.filter((n) => n === "ouvrir_service" || n.startsWith("t_k-toggl__")), JSON.stringify(l)).toEqual([]);
     expect(await dans(titulaire, async (m) => gardeDe(vrai(m), OUTIL)?.nom)).toBe("time_summary_ai");
+    expect(await versToggl()).toEqual([]);
+  });
+
+  it("annoncée nulle part : Toggl seul, rien de Toggl ; avec Harvest, seul Harvest est à ouvrir ; proposer_connexion ne renvoie pas vers ouvrir_service", async () => {
+    const outilsAnnonces = async () => (await appelsModele()).flatMap((c) => (JSON.parse(c).tools ?? []) as Json[]);
+    const seul = await titulaireAvec("a9-annonce-seul@exemple.fr", "toggl");
+    expect(await dans(seul.titulaire, async (m) => ouvrir(vrai(m)))).toBeNull();
+    expect(await dans(seul.titulaire, async (m) => proposerConnexion(vrai(m), "Toggl Track"))).toBe("Toggl Track is already connected; only workflows use it.");
+    await appel("/messages", seul.jeton, { texte: "Bonjour" });
+    const annonces = await outilsAnnonces();
+    expect(annonces.length).toBeGreaterThan(0);
+    for (const t of annonces) expect(JSON.stringify(t), t.name).not.toMatch(/k-toggl|Toggl Track/);
+
+    const deux = await titulaireAvec("a9-annonce-deux@exemple.fr", "toggl", "harvest");
+    const o = (await dans(deux.titulaire, async (m) => ouvrir(vrai(m))))!;
+    expect((o.schema as Json).properties.service.enum).toEqual(["c-harvest"]);
+    expect(o.description).not.toMatch(/k-toggl|Toggl/);
+    expect(await dans(deux.titulaire, async (m) => proposerConnexion(vrai(m), "Toggl Track"))).toBe("Toggl Track is already connected; only workflows use it.");
+    await appel("/messages", deux.jeton, { texte: "Bonjour" });
+    const ouvreurs = (await outilsAnnonces()).filter((t) => t.name === "ouvrir_service");
+    expect(ouvreurs.length).toBeGreaterThan(0);
+    for (const t of ouvreurs) {
+      expect(t.input_schema.properties.service.enum).toEqual(["c-harvest"]);
+      expect(JSON.stringify(t)).not.toMatch(/k-toggl|Toggl/);
+    }
     expect(await versToggl()).toEqual([]);
   });
 

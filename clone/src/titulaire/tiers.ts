@@ -961,11 +961,12 @@ export const OUVRIR = "ouvrir_service";
 
 export function ouvrir(m: Magasin): DefOutil | null {
   if (strict(m)) return null;
-  // Un service sans outil gardé (tous écartés par MEGGA) n'est pas proposé : l'ouvrir ne donnerait rien.
+  // Un service sans outil gardé (tous écartés par MEGGA) n'est pas proposé : l'ouvrir ne donnerait rien. Ni une application à
+  // clé dont chaque outil gardé est réservé aux workflows (actionsDesWorkflows, Toggl Track) : lignesTiers n'en offre aucun.
   // Ni un service dont l'id nomme le fournisseur de connexions (gardé avant le sous-lot 26.1) : son id irait tel quel au modèle.
   const actifs = m
     .sql<{ id: string }>("SELECT id FROM serveurs WHERE etat = 'actif' AND EXISTS (SELECT 1 FROM serveur_outils WHERE serveur = serveurs.id AND liste = 'gardee') ORDER BY cree_le")
-    .filter((s) => !!serveurDe(m, s.id) && !nommeFournisseur(s.id));
+    .filter((s) => !!serveurDe(m, s.id) && !nommeFournisseur(s.id) && (!estCle(s.id) || lignesTiers(m, s.id).length > 0));
   const cat = new Map(actifs.map((s) => [s.id, serveurDe(m, s.id)!]));
   if (!actifs.length) return null;
   const liste = actifs
@@ -1090,7 +1091,8 @@ export async function proposerConnexion(m: Magasin, service: string, adresse?: s
       const ac = t.application;
       const k = serveurCle(`${CLE}${ac.id}`)!;
       const etat = ligne(m, k.id)?.etat;
-      if (etat === "actif") return `${k.nom} is already connected: open it with ${OUVRIR}.`;
+      // Branchée, mais chaque outil réservé aux workflows (Toggl Track) : ouvrir_service ne la liste pas.
+      if (etat === "actif") return lignesTiers(m, k.id).length ? `${k.nom} is already connected: open it with ${OUVRIR}.` : `${k.nom} is already connected; only workflows use it.`;
       // En pause : la fenêtre de la clé n'y peut rien (brancherCle ne rebranche qu'une clé perdue). Pas de carte.
       if (etat === "pause") return `${k.nom} changed its tools: the user must accept the new list first, in their connected apps. It cannot be used before.`;
       const site = adresse !== undefined && ac.accord && ac.hoteDe ? adresseDuSite(adresse) : null;

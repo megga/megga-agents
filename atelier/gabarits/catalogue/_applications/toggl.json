@@ -11,7 +11,7 @@
         "groups[].name",
         "groups[].hours"
       ],
-      "plafond": 50,
+      "plafond": 100,
       "exiges": ["groups"]
     }
   },

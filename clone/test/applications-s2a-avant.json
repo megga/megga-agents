@@ -6362,7 +6362,7 @@
         "[\"toggl_temps_semaine\",\"stripe\",\"STRIPE_GET_EVENTS\"]": "<indéfini>",
         "[\"toggl_temps_semaine\",\"stripe\",\"STRIPE_LIST_SUBSCRIPTIONS\"]": "<indéfini>",
         "[\"toggl_temps_semaine\",\"tiktok_ads\",\"TIKTOK_ADS_GET_REPORT_INTEGRATED\"]": "<indéfini>",
-        "[\"toggl_temps_semaine\",\"toggl\",\"time_summary_ai\"]": {"application":"toggl","chemins":["total_hours","groups[].name","groups[].hours"],"cle":true,"exiges":["groups"],"outil":"time_summary_ai","plafond":50},
+        "[\"toggl_temps_semaine\",\"toggl\",\"time_summary_ai\"]": {"application":"toggl","chemins":["total_hours","groups[].name","groups[].hours"],"cle":true,"exiges":["groups"],"outil":"time_summary_ai","plafond":100},
         "[\"toggl_temps_semaine\",\"trello\",\"TRELLO_GET_MEMBERS_CARDS_BY_ID_MEMBER\"]": "<indéfini>",
         "[\"toggl_temps_semaine\",\"trello\",\"TRELLO_GET_SEARCH\"]": "<indéfini>",
         "[\"toggl_temps_semaine\",\"typeform\",\"TYPEFORM_GET_FORM_RESPONSES\"]": "<indéfini>",
@@ -19364,7 +19364,7 @@
         "cle": true,
         "exiges": ["groups"],
         "outil": "time_summary_ai",
-        "plafond": 50
+        "plafond": 100
       },
       "trello_cartes": {
         "application": "trello",

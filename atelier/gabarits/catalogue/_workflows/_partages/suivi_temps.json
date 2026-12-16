@@ -35,16 +35,6 @@
       },
       "graph": [
         {
-          "type": "mapping",
-          "id": "temps-prepare",
-          "mapConfig": "{}"
-        },
-        {
-          "type": "tool",
-          "id": "temps",
-          "toolId": "geste_suivi_temps__entrees_semaine"
-        },
-        {
           "type": "calcul",
           "id": "debut",
           "op": "date_plus_jours",
@@ -69,6 +59,16 @@
               "const": -1
             }
           }
+        },
+        {
+          "type": "mapping",
+          "id": "temps-prepare",
+          "mapConfig": "{}"
+        },
+        {
+          "type": "tool",
+          "id": "temps",
+          "toolId": "geste_suivi_temps__entrees_semaine"
         },
         {
           "type": "mapping",
