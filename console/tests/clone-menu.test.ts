@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lignesDeFait, lignesDeRoutine, lignesDuMessage, textesMenuJournal, lignesDuRail, type LigneMenu, placer, sansTraitsVides } from "@/lib/clone-menu";
+import { lignesDeCarte, lignesDeFait, lignesDeRoutine, lignesDuMessage, textesMenuJournal, lignesDuRail, type LigneMenu, placer, sansTraitsVides } from "@/lib/clone-menu";
 import { TC } from "@/lib/textes-clone";
 
 const lib = (l: LigneMenu[]) => l.map((x) => ("sep" in x ? "—" : x.lib));
@@ -118,5 +118,39 @@ describe("le menu d'une ligne du Journal (toile, Journal : menuFait, menuRoutine
 
   it("n'offre plus Lancer maintenant à une routine déjà lancée (son bouton dit « Lancée »)", () => {
     expect(lib(lignesDeRoutine({ active: true, parti: false, fini: false, lancee: true }, faire([]), textesMenuJournal(TC)))).toEqual(["Modifier", "Mettre en pause", "—", "Supprimer"]);
+  });
+});
+
+describe("le menu d'une carte d'À valider (toile, A-valider : menuCarte)", () => {
+  const ico = (l: LigneMenu[]) => l.map((x) => ("sep" in x ? "" : `${x.ico}${x.rouge ? " rouge" : ""}`));
+  const textes = { geste: "Envoyer", modifier: TC.modifier, ecarter: TC.ecarter };
+  const carte = { plancher: false, mail: true, montree: true, vide: false, edition: false };
+  const libre = { attend: false, eteinte: false };
+  const faire = (fait: string[]) => ({ valider: () => fait.push("valider"), modifier: () => fait.push("modifier"), ecarter: () => fait.push("ecarter") });
+
+  it("offre le geste, Modifier pour un mail, un trait, Écarter en rouge, avec les mots des boutons", () => {
+    const fait: string[] = [];
+    const l = lignesDeCarte(carte, libre, faire(fait), textes);
+    expect(lib(l)).toEqual(["Envoyer", "Modifier", "—", "Écarter"]);
+    expect(ico(l)).toEqual(["aValider", "crayon", "", "refuser rouge"]);
+    for (const x of l) if (!("sep" in x)) x.faire();
+    expect(fait).toEqual(["valider", "modifier", "ecarter"]);
+  });
+
+  it("met le cadenas au geste d'une carte au plancher, et n'offre Modifier qu'au texte d'un mail", () => {
+    const l = lignesDeCarte({ ...carte, plancher: true, mail: false }, libre, faire([]), textes);
+    expect(lib(l)).toEqual(["Envoyer", "—", "Écarter"]);
+    expect(ico(l)[0]).toBe("confidentialite");
+  });
+
+  it("n'offre le geste qu'à la carte montrée à l'écran, ni quand le clone attend, ni pour un mail sans texte", () => {
+    expect(lib(lignesDeCarte(carte, { attend: false, eteinte: true }, faire([]), textes))).toEqual(["Modifier", "—", "Écarter"]);
+    expect(lib(lignesDeCarte({ ...carte, vide: true }, libre, faire([]), textes))).toEqual(["Modifier", "—", "Écarter"]);
+    expect(lib(lignesDeCarte({ ...carte, montree: false }, libre, faire([]), textes))).toEqual(["Modifier", "—", "Écarter"]);
+  });
+
+  it("n'offre rien en édition (un texte corrigé part relu, par son bouton) ni pendant un geste en route", () => {
+    expect(lignesDeCarte({ ...carte, edition: true }, libre, faire([]), textes)).toEqual([]);
+    expect(lignesDeCarte(carte, { attend: true, eteinte: false }, faire([]), textes)).toEqual([]);
   });
 });

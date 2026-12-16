@@ -42,7 +42,12 @@ async function envoyer(m: Magasin, d: Donnees, de: string | undefined, compteur:
     if (!a) return false;
     const r = rendreCourriel(typeof d === "function" ? await d() : d, { theme: themeCourriel(m) });
     await env.COURRIEL.send({ to: a, from: { email: de, name: "MEGGA" }, subject: r.sujet, text: r.texte, html: r.html });
-    m.compter(compteur);
+    // Parti : un compteur en panne ne le fait pas passer pour un échec (la veille le renverrait).
+    try {
+      m.compter(compteur);
+    } catch {
+      /* rien */
+    }
     return true;
   } catch (e) {
     console.log(JSON.stringify({ instance: journal, genre: String((e as { name?: string })?.name ?? "erreur").slice(0, 60) }));

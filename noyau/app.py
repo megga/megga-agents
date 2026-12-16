@@ -9,6 +9,8 @@ Variables d'environnement (jamais dans le dépôt) :
   GOOGLE_API_KEY       Gemini, quand la configuration le choisit
   DEEPSEEK_API_KEY     le modèle de secours
   ELEVENLABS_API_KEY   facultatif : écouter les vocaux et répondre de vive voix
+  CLOUDFLARE_BROWSER_TOKEN, CLOUDFLARE_ACCOUNT_ID   facultatifs : le rendu dans un navigateur d'une annonce lue d'après
+                       son lien (jeton « Browser Rendering - Edit » et identifiant du compte)
   JWT_VERIFICATION_KEY facultatif : ouvre l'API d'AgentOS, protégée par jeton (console, mode 2)
   TRACES, TRACES_JOURS  « non » coupe les traces d'Agno ; leur durée de garde en jours (30)
   INTERNE_TOKEN        le jeton des routes internes (posé par la porte, propre à chaque client)
@@ -408,6 +410,15 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                 from packs.immobilier.marche import Portails
 
                 services.portails = Portails(cles.get("DEEPSEEK_API_KEY", ""))
+            # La lecture d'une annonce d'un autre site d'après son lien (packs/immobilier/lien.py) : la lecture directe, la
+            # recherche web (clé du modèle de secours), puis le rendu dans un navigateur s'il a son jeton et son compte.
+            from packs.immobilier.lien import Lecteur, Rendu
+            from packs.immobilier.marche import Portails
+
+            rendu = (Rendu(env["CLOUDFLARE_BROWSER_TOKEN"], env["CLOUDFLARE_ACCOUNT_ID"])
+                     if env.get("CLOUDFLARE_BROWSER_TOKEN") and env.get("CLOUDFLARE_ACCOUNT_ID") else None)
+            services.lecteur = Lecteur(services.portails or (Portails(cles["DEEPSEEK_API_KEY"]) if cles.get("DEEPSEEK_API_KEY") else None),
+                                       rendu)
             if relations is None and any(set(r.outils) & {"partenaires", "visiteurs", "vitrine", "accueil", "marche", "travail"}
                                          for r in conf.les_roles().values()):
                 from packs.immobilier.relations import Relations

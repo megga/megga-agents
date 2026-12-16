@@ -34,6 +34,11 @@ export interface Env {
    * mode, sinon le paiement reste coupé.
    */
   PAIEMENT?: string;
+  /**
+   * La veille des comptes sans abonnement (src/porte/veille.ts) : « fermee » (par défaut : le passage du jour ne fait rien),
+   * « a-vide » (il compte ce qu'il ferait, sans rien écrire) ou « ouverte ». Seul le paiement réel est concerné.
+   */
+  VEILLE?: string;
   /** En « test » : les seuls titulaires qui passent par le paiement de test (identifiants opaques, séparés par des virgules). */
   PAIEMENT_TEST_TITULAIRES?: string;
   /** L'adresse de l'espace client, où Stripe ramène le titulaire (https://app.megga.ai). */

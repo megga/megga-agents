@@ -38,6 +38,7 @@ Les secrets restent chez lui : en variables, ou en fichiers montés par Docker, 
 | `META_VERIFY_TOKEN` | l'abonnement du webhook (choisi par le client) |
 | `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, `DEEPSEEK_API_KEY` | les modèles |
 | `ELEVENLABS_API_KEY` | facultatif : écouter les vocaux et répondre de vive voix |
+| `CLOUDFLARE_BROWSER_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | facultatifs, ensemble : lire une annonce faite en JavaScript d'après son lien (rendu dans un navigateur) ; sans eux, la lecture directe et la recherche web restent |
 | `GESTIONNAIRES` | facultatif, avec des rôles (lot 7.1) : les numéros des gens du client et leur compte dans la gestion du site, en JSON `{"+41…": "compte"}` |
 | `GESTION_CLE` | facultatif, avec une gestion de site (lot 7.1) : la clé partagée avec ce site |
 | `SITE_CLE` | facultatif (lot 7.4) : la clé du site du client pour `/site/bien`, `/site/demande` et `/site/acces` (un bien entré en ligne, une demande d'information, un avis sur ses accès nominatifs), 32 caractères au moins ; sans elle, ces routes n'existent pas |

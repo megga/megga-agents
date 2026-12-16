@@ -23,6 +23,8 @@ import {
   type Rythme,
 } from "../../commun/offres";
 import { facturer, type Genre, PaiementRefuse, PanneSansPrelevement } from "../porte/achats";
+// `paiement.ts` ne prend d'`abonnement.ts` que des types, donc aucun cycle au chargement.
+import { MAJ_SANS_LE, valeursSansLe } from "../porte/paiement";
 import { type Abonnement, modePaiement, moisApres, PanneStripe, relireAbonnement } from "../porte/stripe";
 import { nombre as nombreFr } from "../../commun/courriels";
 import { agentCourriel, dateCourriel, envoyerService, lienConsole } from "./courriels";
@@ -573,7 +575,15 @@ export async function echeance(m: Magasin, d: Record<string, unknown>): Promise<
   if (d.quoi === "pause") {
     if (e !== "pause" || nombre(m, "abo_impaye_le") !== Number(d.le)) return;
     // L'annuaire de MEGGA voit la pause (la console de l'équipe) ; une panne n'empêche pas l'e-mail.
-    await m.env.ANNUAIRE.prepare("UPDATE titulaires SET statut = 'pause' WHERE id = ?").bind(m.titulaire).run().catch(() => undefined);
+    // `sans_le` passe par la même constante que les deux autres écritures de `statut` : une pause veut dire qu'un
+    // abonnement court, donc pas de date. Sans cela, une course avec une résiliation laisserait `pause` et une date
+    // ensemble, et le moteur d'effacement prendrait pour parti un compte que l'annuaire déclare en pause.
+    // Et jamais par-dessus un `sans` : une résiliation passée entre la lecture de l'échéance et cette écriture est plus
+    // récente que la pause, et l'écraser perdrait sa date pour toujours.
+    await m.env.ANNUAIRE.prepare(`UPDATE titulaires SET statut = 'pause', ${MAJ_SANS_LE} WHERE id = ? AND statut IS NOT 'sans'`)
+      .bind(...valeursSansLe("pause", null, Date.now()), m.titulaire)
+      .run()
+      .catch(() => undefined);
     await envoyerService(m, () => courrielPause(m, Number(d.le)));
   } else if (d.quoi === "essai") {
     const fin = Number(d.fin);

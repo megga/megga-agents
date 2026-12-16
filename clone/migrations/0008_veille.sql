@@ -1,0 +1,26 @@
+-- Depuis quand un compte est sans abonnement (lot de la veille et de l'effacement, E8 et E9). Les conditions, section 11 :
+-- « Après une résiliation, votre compte reste ouvert sans abonnement : après 30 jours sans visite, le clone se met en
+-- veille ; au bout de 11 mois, nous vous écrivons ; au bout de 12 mois sans retour, tout est effacé. » Les onze et douze
+-- mois se comptent donc depuis la FIN D'UN ABONNEMENT, et non depuis la naissance du compte : un compte créé en mode
+-- payant naît `statut = 'sans'` sans avoir jamais été abonné, et rien dans les conditions ne prévoit de l'effacer.
+--
+-- D'où l'invariant que le code tient : `sans_le` porte l'instant où un abonnement a pris fin, et rien d'autre. Il est
+-- NULL pour un compte abonné, NULL pour un compte qui n'a jamais été abonné, et remis à NULL dès qu'un abonnement
+-- reprend. En millisecondes, comme `cree_le` et `vu_le`.
+--
+-- Aucune reprise pour les comptes déjà sans abonnement : leur date de résiliation n'a jamais été mesurée, et personne ne
+-- doit être effacé sur une durée qu'on ne connaît pas. Ils restent donc hors du moteur tant que leur date n'est pas
+-- retrouvée ailleurs : Stripe la connaît, par l'abonnement que `titulaires.abonnement` garde.
+--
+-- Une date n'est pas une preuve, et le moteur qui la lira ne doit rien effacer sur elle seule. Avant d'écrire ou
+-- d'effacer, il exige `statut = 'sans'` (une date reste posée pendant un accès offert) et `stripe_mode = 'reel'`, compte
+-- aussi les visites (`vu_le` : « 12 mois sans retour »), puis relit chez Stripe TOUS les abonnements du client et l'état
+-- de l'instance : les écritures de l'annuaire ne sont pas ordonnées entre elles, un événement en retard peut y laisser
+-- `sans` sur un compte abonné (ou l'inverse : `actif` sans date sur un compte résilié, que seul un balayage des
+-- lignes non `sans` dont l'abonnement est connu retrouvera), et la date exacte de fin (`ended_at`) et sa raison sont
+-- chez Stripe. Une date peut aussi venir d'un état de l'instance déduit de la seule fin de période (trois jours sans
+-- nouvelles de Stripe) : c'est encore la relecture chez Stripe qui tranche. Et la règle « la fin d'un essai compte comme
+-- une résiliation » suppose les relances de Stripe réglées pour résilier l'abonnement à leur terme : réglées pour le
+-- marquer impayé, l'essai fini sans paiement reste en pause, sans date.
+ALTER TABLE titulaires ADD COLUMN sans_le INTEGER;
+CREATE INDEX titulaires_sans_le ON titulaires (sans_le) WHERE sans_le IS NOT NULL;
