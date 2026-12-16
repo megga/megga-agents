@@ -34,7 +34,8 @@
         "secret": true
       }
     ],
-    "sujet": "Surveys and their responses",
+    "sujet": "Surveys and their responses (read only)",
+    "lectureSeule": true,
     "logo": "formbricks",
     "hotes": [],
     "hoteDe": "appUrl"

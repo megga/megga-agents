@@ -23,7 +23,7 @@ import { baseFormbricks, jetonGhost, jugerFormbricks } from "../applications/src
 import { instanceDe } from "../src/porte/instances";
 import { signer } from "../src/porte/session";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
-import { genreTiers, texteArguments } from "../src/titulaire/tiers";
+import { garder, genreTiers, texteArguments } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, reglerConnexions, viderJournaux } from "./c3-outils";
 
@@ -405,20 +405,37 @@ describe("la sonde de la clé Formbricks", () => {
   });
 });
 
+/** Les écritures de la piece Formbricks pour un agent : jamais offertes (choix de Julien du 16.12.2026, lecture seule). */
+const ECRITURES_FB = ["create_response_ai", "upsert_contact_ai", "update_survey_status_ai", "create_contact_attribute_key_ai"];
+
 describe("Formbricks en conversation", () => {
-  it("le Worker offre ses lectures et ses écritures, chacune à son genre ; la liste des réponses part vers l'adresse tapée", async () => {
+  it("en lecture seule : la liste des réponses part vers l'adresse tapée ; l'instance ne garde que des lectures", async () => {
     const { outils } = await workerB().outils({ application: "formbricks" });
     const noms = outils.map((o) => o.nom);
     expect(noms).toContain("list_responses_ai");
-    const k = { id: "k-formbricks", nom: "Formbricks", url: "cle:formbricks", cle: true } as never;
+    expect(applicationCle("formbricks")!.lectureSeule).toBe(true);
+    const k = { id: "k-formbricks", nom: "Formbricks", url: "cle:formbricks", cle: true, sujet: applicationCle("formbricks")!.sujet, lectureSeule: true } as never;
     expect(genreTiers(outils.find((o) => o.nom === "list_responses_ai")! as never, k)).toBe("lire");
-    // Les écritures de la piece restent offertes en conversation, chacune sous le « oui » du titulaire (constat rendu).
-    for (const o of outils) if ((o.annotations as Json)?.readOnlyHint !== true) expect(genreTiers(o as never, k), o.nom).not.toBe("lire");
+    // Choix de Julien du 16.12.2026 : aucune écriture de Formbricks n'arrive à un agent.
+    const { gardes } = garder("k-formbricks", k, { outils: outils as never });
+    for (const n of ECRITURES_FB) expect(gardes.map((g) => g.nom), n).not.toContain(n);
+    expect(gardes.map((g) => g.nom)).toContain("list_responses_ai");
+    for (const g of gardes) expect(g.genre, g.nom).toBe("lire");
     const r = await workerB().executer({ application: "formbricks", action: "list_responses_ai", cle: FB.cle, arguments: { surveyId: ENQUETE, limit: 25, order: "desc" } });
     expect(r.erreur ?? false).toBe(false);
     const [lu] = await vers(HOTES_FB);
     expect(lu).toMatchObject({ hote: FB.hote, methode: "GET", chemin: "/api/v2/management/responses" });
     expect(Object.fromEntries(new URLSearchParams(lu.q))).toMatchObject({ surveyId: ENQUETE, limit: "25", order: "desc" });
+  });
+
+  it("le Worker refuse chacune des quatre écritures avant tout appel ; rien ne sort", async () => {
+    const args: Json = {
+      create_response_ai: { surveyId: ENQUETE, data: '{"avis":"x"}', finished: true }, upsert_contact_ai: { workspaceId: "cmproj8k2q9w3e5r1t8y4u6", email: "lea.rive@exemple.fr" },
+      update_survey_status_ai: { surveyId: ENQUETE, status: "paused" }, create_contact_attribute_key_ai: { workspaceId: "cmproj8k2q9w3e5r1t8y4u6", key: "plan" },
+    };
+    for (const e of [...ECRITURES_FB, "custom_api_call"])
+      expect(await message(workerB().executer({ application: "formbricks", action: e, cle: FB.cle, arguments: args[e] ?? {} })), e).toBe("outil tiers inconnu");
+    expect(await sorties()).toEqual([]);
   });
 
   it("un éditeur qui recopie l'en-tête reçu dans son erreur : la clé est masquée", async () => {
@@ -531,6 +548,18 @@ describe("Ghost : l'article en brouillon, rien d'autre", () => {
     for (const [action, args] of essais) expect(await message(workerB().executer({ application: "ghost", action, cle: GH.cle, arguments: args })), action).toBe("outil tiers inconnu");
     expect(await sorties()).toEqual([]);
     expect(await ecritures()).toEqual([]);
+  });
+
+  it("aucune lecture des abonnés : ni liste, ni fiche, ni recherche par e-mail ; le Worker les refuse avant tout appel", async () => {
+    // Choix de Julien du 16.12.2026. Les étiquettes et les réglages restent offerts.
+    const ABONNES = ["ghost_list_members", "ghost_get_member", "ghost_get_member_by_email"];
+    expect(applicationCle("ghost")!.actionsExclues).toEqual(ABONNES);
+    const noms = (await workerB().outils({ application: "ghost" })).outils.map((o) => o.nom);
+    for (const n of ABONNES) expect(noms, n).not.toContain(n);
+    for (const n of ["ghost_list_labels", "ghost_get_settings", "ghost_list_posts", "ghost_get_member_stats"]) expect(noms, n).toContain(n);
+    const args: Json = { ghost_list_members: { limit: 5 }, ghost_get_member: { member_id: "6762f0a1b2c3d4e5f6a7b8d1" }, ghost_get_member_by_email: { email: "lea.rive@exemple.fr" } };
+    for (const n of ABONNES) expect(await message(workerB().executer({ application: "ghost", action: n, cle: GH.cle, arguments: args[n] })), n).toBe("outil tiers inconnu");
+    expect(await sorties()).toEqual([]);
   });
 
   it("par un agent : publier, programmer, un champ exclu ou un titre à balise sont refusés ; le brouillon est proposé, converti", async () => {
