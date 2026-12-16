@@ -1,0 +1,18 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  // Un Worker d'applications à clé (sous-lot 26.4, docs/clone-agent/27-applications-a-cle.md), la famille « a »
+  // (commun/applications.ts, APPLICATIONS_CLE). Sans adresse publique : seul le relais l'appelle, par sa liaison de
+  // service. Il ne garde rien et n'a aucun secret : la clé du titulaire lui arrive avec chaque appel.
+  "name": "megga-clone-applications-a",
+  "main": "familles/a.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  // Aucun journal chez Cloudflare : ni d'invocation, ni des intégrations (src/creer.ts les fait taire). Le relais note
+  // l'application et l'issue de chaque appel.
+  "observability": { "enabled": false },
+  // node-fetch passe par node:http, que workerd ne sert pas : le fetch natif à sa place (Notion, src/fetch-natif.ts). Le
+  // cadre publié, complété des quatre noms que les sources de Notion attendent (src/cadre.ts).
+  "alias": { "node-fetch": "./src/fetch-natif.ts", "@activepieces/pieces-framework": "./src/cadre.ts" }
+}

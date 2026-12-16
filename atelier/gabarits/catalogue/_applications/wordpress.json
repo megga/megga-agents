@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "application": "wordpress",
+  "textes_libres": ["title"],
+  "champs_fermes": {
+    "create_blog_post": {
+      "status": { "choix": ["draft", "pending"] },
+      "date": "date",
+      "slug": "slug",
+      "featured_media": "identifiant",
+      "comment_status": { "choix": ["open", "closed"] },
+      "ping_status": { "choix": ["open", "closed"] },
+      "categories": "identifiants",
+      "tags": "identifiants",
+      "sticky": { "choix": ["true", "false"] },
+      "format": { "choix": ["standard", "aside", "chat", "gallery", "link", "image", "quote", "status", "video", "audio"] }
+    },
+    "create_site_page": {
+      "status": { "choix": ["draft", "pending"] },
+      "date": "date",
+      "slug": "slug",
+      "featured_media": "identifiant",
+      "comment_status": { "choix": ["open", "closed"] },
+      "ping_status": { "choix": ["open", "closed"] },
+      "parent": "identifiant",
+      "menu_order": "rang"
+    }
+  },
+  "ecritures_controlees": {
+    "create_blog_post": {
+      "title": "titre",
+      "content": "article",
+      "excerpt": "article"
+    },
+    "create_site_page": {
+      "title": "titre",
+      "content": "article",
+      "excerpt": "article"
+    }
+  },
+  "requis": {
+    "create_blog_post": ["title", "content"],
+    "create_site_page": ["title", "content"]
+  },
+  "poses": {
+    "create_blog_post": {
+      "status": "draft"
+    },
+    "create_site_page": {
+      "status": "draft"
+    }
+  },
+  "sens": {
+    "title": "The title.",
+    "content": "The body.",
+    "excerpt": "The excerpt."
+  },
+  "cle": {
+    "rang": 15,
+    "nom": "WordPress",
+    "famille": "b",
+    "genreCle": "CUSTOM_AUTH",
+    "champs": [
+      {
+        "nom": "website_url",
+        "secret": false,
+        "sorte": "adresse"
+      },
+      {
+        "nom": "username",
+        "secret": false,
+        "sorte": "identifiant",
+        "espaces": true
+      },
+      {
+        "nom": "password",
+        "secret": true,
+        "forme": {
+          "genre": "signes",
+          "alphabet": [
+            "majuscules",
+            "minuscules",
+            "chiffres"
+          ],
+          "longueur": [
+            24,
+            24
+          ]
+        },
+        "sansEspaces": true
+      }
+    ],
+    "sujet": "website: posts, pages, categories, tags, comments, media, users",
+    "logo": "wordpress",
+    "hotes": [],
+    "hoteDe": "website_url",
+    "basic": {
+      "utilisateur": "username",
+      "motDePasse": "password"
+    },
+    "actionsExclues": [
+      "create_comment",
+      "create_category",
+      "create_tag",
+      "update_media_details",
+      "update_blog_post",
+      "update_page",
+      "moderate_comment"
+    ],
+    "actionsSansTexte": [
+      "delete_category",
+      "delete_comment",
+      "delete_media",
+      "delete_post_permanently",
+      "delete_tag",
+      "trash_page",
+      "trash_post",
+      "list_pages",
+      "list_posts"
+    ],
+    "actionsAuPlancher": [
+      "trash_post",
+      "trash_page",
+      "delete_post_permanently",
+      "delete_category",
+      "delete_comment",
+      "delete_media",
+      "delete_tag"
+    ],
+    "accord": true
+  }
+}

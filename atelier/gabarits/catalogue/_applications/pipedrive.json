@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "application": "pipedrive",
+  "champs_fermes": {
+    "create_activity": {
+      "due_date": "jour"
+    },
+    "create_person": {
+      "email": "courriel"
+    }
+  },
+  "ecritures_controlees": {
+    "create_activity": {
+      "subject": "ligne",
+      "note": "texte"
+    },
+    "create_person": {
+      "first_name": "ligne",
+      "last_name": "ligne"
+    }
+  },
+  "jours": {
+    "create_activity": ["due_date"]
+  },
+  "lus_controles": {
+    "create_person": ["first_name", "last_name"]
+  },
+  "requis": {
+    "create_activity": ["subject", "due_date"]
+  },
+  "sens": {
+    "subject": "The task subject.",
+    "note": "A note on the task.",
+    "first_name": "The first name.",
+    "last_name": "The last name."
+  },
+  "cle": {
+    "rang": 8,
+    "nom": "Pipedrive",
+    "famille": "a",
+    "genreCle": "SECRET_TEXT",
+    "champs": [
+      {
+        "nom": "secret_text",
+        "secret": true
+      }
+    ],
+    "sujet": "sales CRM persons, open deals, pipeline stages, tasks",
+    "logo": "pipedrive",
+    "hotes": [
+      "api.pipedrive.com"
+    ]
+  }
+}

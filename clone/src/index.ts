@@ -9,8 +9,10 @@ import { preuveRecente, signer, verifier } from "./porte/session";
 import { parAdresse, parTitulaire } from "./porte/debit";
 import * as admin from "./porte/admin";
 import * as argent from "./porte/argent";
+import * as restauration from "./porte/restauration";
 import * as parrainage from "./porte/parrainage";
 import * as paiement from "./porte/paiement";
+import * as veille from "./porte/veille";
 import { modePaiement, modeVoulu, PanneStripe } from "./porte/stripe";
 import { instanceDe } from "./porte/instances";
 import { zoneDe } from "./porte/zones";
@@ -21,6 +23,7 @@ import { BORNES_PIECES, type RefusPiece, refusPiece } from "../commun/pieces";
 import { estMultipart, lireMultipart, MARGE_MULTIPART, reserverEnVol } from "./porte/pieces";
 import type { Titulaire } from "./titulaire/instance";
 import { estTheme } from "./titulaire/theme";
+import { sansFournisseur } from "../commun/fournisseur";
 
 export { Titulaire } from "./titulaire/instance";
 
@@ -509,9 +512,23 @@ async function adminAutorise(env: Env, r: Request): Promise<boolean> {
 async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Response> {
   if (!(await adminAutorise(env, r))) return erreur("non autorisé", 401);
   if (r.method === "GET" && chemin === "/interne/admin/totaux") return reponse(await admin.totaux(env));
+  // La veille (src/porte/veille.ts) : ce que le passage ferait maintenant, toujours à vide (rien n'est écrit, aucun avis).
+  // Des identifiants opaques, pas seulement des nombres : la liste des comptes qu'il toucherait, à lire avant de l'ouvrir.
+  // Jusqu'à 200 lectures chez Stripe par appel : à ne pas appeler en boucle.
+  if (r.method === "GET" && chemin === "/interne/admin/veille") return reponse(await veille.passage(env, Date.now(), "a-vide"));
   if (r.method === "GET" && chemin === "/interne/admin/titulaire") {
     const f = await admin.fiche(env, (new URL(r.url).searchParams.get("id") ?? "").slice(0, 64));
     return f ? reponse(f) : erreur("titulaire introuvable", 404);
+  }
+  // La grille de la console (décision de Julien du 06.12.2026) : en POST, pour que les identifiants trouvés par une
+  // recherche d'e-mail ne passent jamais dans une adresse.
+  if (r.method === "POST" && chemin === "/interne/admin/titulaires") {
+    try {
+      return reponse(await admin.pageTitulaires(env, await lireCorps(r)));
+    } catch (e) {
+      if (e instanceof admin.RefusPage) return erreur(e.message, 400);
+      throw e;
+    }
   }
   if (r.method === "POST" && (chemin === "/interne/admin/couper" || chemin === "/interne/admin/relancer")) {
     const titulaire = texte((await lireCorps(r)).titulaire, "titulaire", 64);
@@ -527,7 +544,12 @@ async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Respons
     if (modePaiement(env, ligne.id) === "coupe") return erreur("paiement fermé", 409);
     const etat = await (await instance(env, ligne.id, ligne.zone)).offrirAcces(c.offre);
     const offre = (await (await instance(env, ligne.id, ligne.zone)).abonnement()).offre;
-    await env.ANNUAIRE.prepare("UPDATE titulaires SET statut = ?, offre = ? WHERE id = ?").bind(etat, offre ?? "aucune", ligne.id).run();
+    // `sans_le` suit `statut` dans la même écriture, pour que les deux ne puissent pas diverger : l'instant où un
+    // abonnement prend fin, rien quand il reprend, et inchangé tant que le compte reste sans abonnement (un compte né
+    // `sans` n'a jamais été abonné, donc pas de date : conditions, section 11, et `clone/migrations/0008_veille.sql`).
+    await env.ANNUAIRE.prepare(`UPDATE titulaires SET statut = ?, offre = ?, ${paiement.MAJ_SANS_LE} WHERE id = ?`)
+      .bind(etat, offre ?? "aucune", ...paiement.valeursSansLe(etat, modePaiement(env, ligne.id), Date.now()), ligne.id)
+      .run();
     return reponse({ etat });
   }
   // L'argent des clones pour l'équipe (lot 3 de l'audit, 3.6, src/porte/argent.ts) : la grille, l'argent d'un titulaire
@@ -540,6 +562,11 @@ async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Respons
   if (r.method === "POST" && chemin === "/interne/admin/rembourser") return reponse(await argent.rembourser(env, await lireCorps(r)));
   if (r.method === "POST" && chemin === "/interne/admin/credits") return reponse(await argent.offrir(env, await lireCorps(r)));
   if (r.method === "POST" && chemin === "/interne/admin/portail") return reponse(await argent.portail(env, texte((await lireCorps(r)).titulaire, "titulaire", 64)));
+  // Le retour d'une instance à un instant donné (plan F2) : fermé par défaut, sur un clone déjà coupé.
+  if (r.method === "POST" && chemin === "/interne/admin/restaurer") {
+    const x = await restauration.restaurer(env, await lireCorps(r));
+    return reponse(x.corps, x.statut);
+  }
   if (r.method === "POST" && chemin === "/interne/admin/reenvelopper") {
     const apres = (await lireCorps(r)).apres;
     return reponse(await admin.reenvelopper(env, typeof apres === "string" ? apres.slice(0, 64) : ""));
@@ -638,8 +665,9 @@ async function route(env: Env, r: Request): Promise<Response> {
   if (!ligne || ligne.zone !== session.z || (session.g ?? 0) !== ligne.generation) return erreur("compte introuvable", 401);
   // Le jour de la dernière visite (les actifs de la console de MEGGA) : écrit une fois par jour au plus.
   const jour = admin.debutDuJour();
-  // Une panne de ce compteur ne fait jamais échouer la requête du titulaire.
-  if ((ligne.vu_le ?? 0) < jour) await env.ANNUAIRE.prepare("UPDATE titulaires SET vu_le = ? WHERE id = ?").bind(jour, ligne.id).run().catch(() => undefined);
+  // Une panne de ce compteur ne fait jamais échouer la requête du titulaire. La visite lève aussi la veille
+  // (src/porte/veille.ts) : posée seulement après plus de 30 jours sans visite, elle tombe donc toujours à la première.
+  if ((ligne.vu_le ?? 0) < jour) await env.ANNUAIRE.prepare("UPDATE titulaires SET vu_le = ?, veille_le = NULL WHERE id = ?").bind(jour, ligne.id).run().catch(() => undefined);
   const moi = await instance(env, ligne.id, ligne.zone);
   // Un numéro au bout du chemin, ou avant un dernier mot (« /journal/12/annuler »).
   const cle = `${r.method} ${chemin.replace(/\/\d+(?=\/[a-z]+$|$)/, "/:id")}`;
@@ -797,10 +825,47 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "POST /applications":
       return reponse(await moi.brancherApplication(texte((await lireCorps(r)).slug, "slug", 60)));
+    case "POST /applications/cle": {
+      // La clé d'une application (sous-lot 26.4) : collée dans la fenêtre de l'app, jamais dans la conversation. Elle passe
+      // à l'instance telle quelle, qui la vérifie, la chiffre et ne la rend jamais.
+      const c = await lireCorps(r);
+      return reponse(await moi.brancherCle(texte(c.application, "application", 60), c.cle), 201);
+    }
+    case "POST /applications/accord": {
+      // La page d'accord de l'éditeur (26.8, WordPress et WooCommerce) : le titulaire ne donne que l'adresse de son site.
+      const c = await lireCorps(r);
+      return reponse(await moi.accordApplication(texte(c.application, "application", 60), texte(c.adresse, "adresse", 300)), 201);
+    }
+    case "POST /applications/accord/retour": {
+      // Ce que l'éditeur a rendu (le mot de passe de WordPress, la clé de WooCommerce), relayé par la console : passé tel quel
+      // à l'instance, qui le vérifie et le chiffre ; jamais écrit ni rendu. Une valeur trop longue n'est pas lue. WooCommerce
+      // en deux temps : le rappel de la boutique (201 { attente: true }), puis la confirmation du titulaire (confirme).
+      const c = await lireCorps(r);
+      const lu = (v: unknown, max: number) => (typeof v === "string" && v.length <= max ? v : undefined);
+      const x = await moi.retourAccord({
+        etat: texte(c.etat, "etat", 200),
+        ...(c.refus === true ? { refus: true } : {}),
+        ...(c.confirme === true ? { confirme: true } : {}),
+        site_url: lu(c.site_url, 300),
+        user_login: lu(c.user_login, 254),
+        password: lu(c.password, 200),
+        consumer_key: lu(c.consumer_key, 200),
+        consumer_secret: lu(c.consumer_secret, 200),
+      });
+      return reponse(x, "refus" in x ? 200 : 201);
+    }
     case "POST /applications/retour": {
       const c = await lireCorps(r);
       // Un échec chez Composio peut revenir sans compte : l'essai est quand même clos (et son compte retiré).
       return reponse(await moi.retourApplication(texte(c.etat, "etat", 200), typeof c.compte === "string" ? c.compte.slice(0, 120) : "", texte(c.statut, "statut", 20)), 201);
+    }
+    // L'application par défaut de chaque famille (plan 29, lot S1) : celle qui sert quand deux applications d'une famille sont
+    // branchées. Le réglage est un choix du titulaire, sans preuve récente ; un nom tapé dans une demande passe toujours devant.
+    case "GET /applications/defaut":
+      return reponse(await moi.applicationsParDefaut());
+    case "PUT /applications/defaut": {
+      const c = await lireCorps(r);
+      return reponse(await moi.choisirApplicationParDefaut(texte(c.famille, "famille", 60), texte(c.application, "application", 60)));
     }
     case "POST /outils/retour": {
       const c = await lireCorps(r);
@@ -973,6 +1038,19 @@ async function route(env: Env, r: Request): Promise<Response> {
       const x = cle === "POST /routines" ? await moi.creerRoutine(c) : await moi.modifierRoutine(id, c);
       return "routine" in x ? reponse(x.routine, cle === "POST /routines" ? 201 : 200) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
     }
+    // La routine dite : accepter (telle quelle, ou avec un autre agent ou une autre fréquence) ou refuser la carte. Sans
+    // preuve récente, comme POST /routines ; seuls ces trois champs passent.
+    case "POST /routines/proposees/:id": {
+      const c = await lireCorps(r);
+      const x = await moi.trancherRoutine(id, { decision: c.decision, agent: c.agent, frequence: c.frequence });
+      return "carte" in x ? reponse({ etat: x.etat, carte: x.carte }, x.statut) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+    }
+    // « Lancer maintenant » (le Journal, « Prévu ») : une occurrence de plus, tout de suite, sans corps ; sans preuve récente,
+    // comme POST /routines (tout ce qui n'est pas une lecture attend l'accord du titulaire).
+    case "POST /routines/:id/lancer": {
+      const x = await moi.lancerRoutine(id);
+      return "lancee" in x ? reponse({ lancee: true }, 202) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+    }
     case "DELETE /routines/:id": {
       const x = await moi.supprimerRoutine(id);
       return "supprime" in x ? reponse({ ok: true }) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
@@ -985,6 +1063,15 @@ async function route(env: Env, r: Request): Promise<Response> {
       if (!Array.isArray(c.ids) || !c.ids.length || c.ids.length > 200 || !c.ids.every((x) => Number.isInteger(x) && (x as number) > 0))
         throw new Refus("ids : la liste des propositions vues");
       return reponse(await moi.validerLot(c.domaine, c.genre, c.ids as number[]));
+    }
+    // « Tout valider pour ce workflow » (plan 26, sous-lot W4) : les propositions vues (ids) d'une même exécution de workflow,
+    // chacune gardée comme un « oui » seul ; rien ne s'apprend. L'identifiant du workflow va dans le corps.
+    case "POST /a-valider/workflow": {
+      const c = await lireCorps(r);
+      if (!Array.isArray(c.ids) || !c.ids.length || c.ids.length > 200 || !c.ids.every((x) => Number.isInteger(x) && (x as number) > 0))
+        throw new Refus("ids : la liste des propositions vues");
+      const x = await moi.validerWorkflow(idTache(c.workflow), c.ids as number[], preuveRecente(session));
+      return x ? reponse(x) : erreur("introuvable", 404);
     }
     case "POST /a-valider/:id": {
       const c = await lireCorps(r);
@@ -1078,17 +1165,28 @@ export default {
       if (e instanceof paiement.RefusPaiement) return reponse({ erreur: e.message, ...e.extra }, e.statut);
       // Stripe en panne ou qui refuse : la faute n'est pas au titulaire (502), et rien de Stripe n'est montré.
       if (e instanceof PanneStripe) return erreur("paiement indisponible", 502);
-      const m = e instanceof Error ? e.message : String(e);
+      // Jamais le nom du fournisseur de connexions ni celui des intégrations dans une réponse (sous-lot 26.1).
+      const m = sansFournisseur(e instanceof Error ? e.message : String(e));
       // Les erreurs venues de l'instance (réglage inconnu, proposition déjà traitée…) sont des refus lisibles ; le
       // reste ne montre aucun détail.
       // Trop de messages en une minute (instance.ts, debit) : 429, comme le débit de la porte.
       if (m.startsWith("trop de messages")) return erreur(m, 429);
       if (m.startsWith("plafond d'outils tiers")) return erreur(m, 429);
-      // Composio en panne, ou la clé de MEGGA refusée : la faute n'est pas au titulaire (502).
-      if (/^application : (Composio indisponible|Composio injoignable|clé de MEGGA refusée)/.test(m)) return erreur(m, 502);
+      // Trop de clés refusées en 24 h (sous-lot 26.4, tiers.ts, brancherCle) : 429.
+      if (m.startsWith("trop d'essais")) return erreur(m, 429);
+      // Le site n'offre pas la page d'accord de l'éditeur (26.8) : la console passe aux champs de la clé.
+      if (m === "accord indisponible") return erreur(m, 409);
+      // Composio en panne, la clé de MEGGA refusée, ou une application à clé injoignable : la faute n'est pas au titulaire (502).
+      if (/^application : (service indisponible|service injoignable$|clé de MEGGA refusée|injoignable$)/.test(m)) return erreur(m, 502);
       if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA|pas encore sûr|interdit par une règle|non autorisées|à rebrancher|déjà parti|non branché|refusé|en attente|n'a pas confirmé|en pause|débranché|incertain|délai|événement introuvable|niveau strict|a changé|injoignable|indisponible|pas de réponse|illisible|redirection|connexion refusée|plafond|accès interdit|^application :|application inconnue/.test(m)) return erreur(m);
       console.log(JSON.stringify({ porte: "erreur", genre: e instanceof Error ? e.name : "inconnue" }));
       return erreur("erreur interne", 500);
     }
+  },
+  /** Le cron de wrangler.jsonc, une fois par jour : la veille (fermée par défaut, VEILLE). */
+  async scheduled(_c: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(
+      veille.passageDuJour(env).catch((e) => console.log(JSON.stringify({ porte: "veille-en-panne", genre: e instanceof Error ? e.name : "inconnue" }))),
+    );
   },
 } satisfies ExportedHandler<Env>;

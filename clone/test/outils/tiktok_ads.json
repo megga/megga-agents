@@ -1,0 +1,75 @@
+{
+  "application": "tiktok_ads",
+  "version": "20261204_00",
+  "outils": [
+    {
+      "slug": "TIKTOK_ADS_GET_REPORT_INTEGRATED",
+      "name": "Run synchronous integrated report",
+      "description": "Return one page of a synchronous TikTok report with dimensions, metrics, advertiser lists, and filters encoded as provider JSON query values.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "metrics": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "page_size": {
+            "type": "integer",
+            "maximum": 1000,
+            "minimum": 1
+          },
+          "data_level": {
+            "type": "string"
+          },
+          "dimensions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "order_type": {
+            "enum": [
+              "ASC",
+              "DESC"
+            ],
+            "type": "string"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "order_field": {
+            "type": "string"
+          },
+          "report_type": {
+            "enum": [
+              "BASIC",
+              "AUDIENCE",
+              "PLAYABLE_MATERIAL",
+              "CATALOG",
+              "BC",
+              "TT_SHOP"
+            ],
+            "type": "string"
+          },
+          "advertiser_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "report_type"
+        ]
+      },
+      "tags": [
+        "readOnlyHint",
+        "reporting"
+      ]
+    }
+  ]
+}

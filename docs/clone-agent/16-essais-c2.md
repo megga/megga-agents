@@ -36,7 +36,7 @@ cd console && E2E_CLONE_SEUL=1 CLONE_DIR=../clone npx playwright test e2e/clone.
 
 `CLONE_DIR` nomme un dossier `clone/` : la branche de la console n'a pas ce dossier. Le retour de Google est réglé sur le port 3311 (`clone/e2e/relais.jsonc`) : le parcours se joue sur ce port. `E2E_CLONE_SEUL` ne démarre pas le serveur d'agents ni l'atelier (Python), dont ce parcours n'a pas besoin. `E2E_CAPTURES=<dossier>` garde une capture de chaque étape.
 
-**Dans la CI** : une fois C2 fusionné sur `main` (le clone) et sur `megga/console-vitesse` (la console), le job des parcours de la console prend une copie de `clone/` depuis `main` et pose `CLONE_DIR`. À faire dans la PR qui suivra les fusions : la configuration du clone n'existe pas encore sur `main`.
+**Dans la CI** : une fois C2 fusionné sur `main` (le clone et la console), le job des parcours de la console prend une copie de `clone/` depuis `main` et pose `CLONE_DIR`. À faire dans la PR qui suivra les fusions : la configuration du clone n'existe pas encore sur `main`.
 
 ## Les dix entretiens simulés
 

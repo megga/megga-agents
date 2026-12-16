@@ -108,7 +108,6 @@ export async function DossierAlertes({ a }: { a: Acces }) {
       actions={ctx && regler ? <AjouterRegle ctx={ctx} /> : undefined}
     >
       {d instanceof RefusChamps && <Bandeau>{d.message}</Bandeau>}
-      {lu?.proposees && <Bandeau etat="faint">{TA.reglesProposees}</Bandeau>}
       {lu && ctx && (
         <Bloc>
           <LignesRegles

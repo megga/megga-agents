@@ -40,10 +40,8 @@ async function titulaireAvecAgent(courriel: string, outils: string[] = [...OUTIL
 const brancherAirtable = (titulaire: string) =>
   dans(titulaire, async (m) => {
     const o = (n: string, genre: string) => ({ modele: `t_airtable__${n}`, nom: n, description: 'Third-party tool from "Airtable".', schema: { type: "object", properties: { texte: { type: "string" } } }, genre });
-    m.sql(
-      "INSERT INTO serveurs (id, nom, url, etat, empreinte, outils, cree_le, maj_le) VALUES ('airtable', 'Airtable', 'https://airtable.example/mcp', 'actif', 'x', ?, ?, ?)",
-      JSON.stringify([o("list_records", "lire"), o("create_records", "engager")]), Date.now(), Date.now(),
-    );
+    m.sql("INSERT INTO serveurs (id, nom, url, etat, empreinte, outils, cree_le, maj_le) VALUES ('airtable', 'Airtable', 'https://airtable.example/mcp', 'actif', 'x', '[]', ?, ?)", Date.now(), Date.now());
+    for (const x of [o("list_records", "lire"), o("create_records", "engager")]) m.sql("INSERT INTO serveur_outils (serveur, liste, modele, outil) VALUES ('airtable', 'gardee', ?, ?)", x.modele, JSON.stringify(x));
   });
 
 /** La passerelle de l'instance enveloppée le temps de f : `avant` voit chaque requête, `apres` chaque réponse. */

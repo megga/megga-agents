@@ -1,18 +1,24 @@
 import { cloneElement, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import PageSuivi from "@/app/admin/(espace)/clients/[id]/page";
-import PageMois from "@/app/admin/(espace)/argent/mois/page";
+import PageArgentEntreprise from "@/app/admin/(espace)/entreprises/[id]/argent/page";
+import PageSuivi from "@/app/admin/(espace)/entreprises/[id]/page";
+import { EcranArgent } from "@/app/admin/(espace)/argent/cadre";
+import PageArgent from "@/app/admin/(espace)/argent/page";
+import { EcranTarifs } from "@/app/admin/(espace)/argent/tarifs/edition";
 import PageTarifs from "@/app/admin/(espace)/argent/tarifs/page";
 import VueEnsemble from "@/app/admin/(espace)/page";
 import { FormTarifs } from "@/app/admin/(espace)/tarifs/tarifs";
+import { TAG } from "@/lib/admin/textes-argent";
 import type { Suivi, Tarifs } from "@/lib/admin/atelier";
 import { creerRole } from "@/lib/admin/roles";
 import { TA } from "@/lib/admin/textes";
+import { TV } from "@/lib/admin/textes-vue";
+import { TE } from "@/lib/admin/textes-entreprises";
 import type { Base } from "@/lib/donnees/base";
 import { acces, baseEssai, membre } from "./aides";
 
-// Les coûts et les tarifs à l'écran, sans réseau : l'écran Tarifs, l'onglet Suivi et la vue d'ensemble, appelés comme Next.js
+// Les coûts et les tarifs à l'écran, sans réseau : l'écran Tarifs, les onglets Suivi et Argent d'une entreprise, la vue d'ensemble, appelés comme Next.js
 // les rend (session, base et atelier simulés, un lien est un simple <a>), puis dessinés en HTML. Ce qu'un membre sans
 // couts.voir reçoit ne contient aucun coût, ni à l'écran ni dans les props d'un composant du navigateur.
 
@@ -54,15 +60,23 @@ vi.mock("@/lib/admin/atelier", async (original) => {
     atelier: {
       ...vrai.atelier,
       clients: async () => (noter("clients"), { clients, porte: true }),
-      client: async (id: string) => (noter(`client ${id}`), { ...clients.find((c) => c.id === id), config: {} }),
+      client: async (id: string) => (noter(`client ${id}`), { ...clients.find((c) => c.id === id), config: { modeles: { principal: "claude-sonnet-5-5" } } }),
       suivi: async (id: string) => (noter(`suivi ${id}`), simule.suivis[id]),
       alertes: async (id: string) => (noter(`alertes ${id}`), { periode_jours: 7, alertes: [] }),
       tarifs: async () => (noter("tarifs"), simule.tarifs),
       releves: async (jours: number) => (noter(`releves ${jours}`), RELEVES),
       payants: async () => (noter("payants"), PAYANTS),
+      factures: async (jours: number) => (noter(`factures ${jours}`), { factures: [] }),
+      parrainages: async () => (noter("parrainages"), { parrainages: [{ filleul: "boulangerie-essai", parrain: "chalet-essai", code: "ABCDEFGH", etat: "inscrit" }] }),
     },
   };
 });
+vi.mock("@/lib/admin/atelier-entreprises", async (original) => ({
+  ...(await original<typeof import("@/lib/admin/atelier-entreprises")>()),
+  atelierEntreprises: {
+    parrainage: async (id: string) => (simule.appels.push(`parrainage ${id}`), { code: "BQ7Q2KXM", suspendu: false, inscrits: 3, recompenses: 1 }),
+  },
+}));
 
 const TARIFS: Tarifs = { devise: "USD", modeles: { "claude-sonnet-5-5": { entree: 3, sortie: 15, cache_lecture: 0.3, cache_ecriture: 3.75 } },
   voix_par_1000_caracteres: null, par_vocal_entendu: null };
@@ -75,7 +89,7 @@ const suivi = (id: string, couts: Suivi["couts"]): Suivi => ({
 const LISIBLES = { devise: "USD", postes: { "claude-sonnet-5-5": 1.8507 }, total: 1.8507, sans_tarif: ["deepseek-v4-pro", "voix"] };
 // Le relevé chiffré que lit la vue d'ensemble (GET /atelier/releves) : hissé, la simulation de l'atelier le rend.
 const RELEVES = vi.hoisted(() => {
-  const jour = (cout: number) => ({ tours: 5, tours_api: 0, tours_en_echec: 0, secours: 0, personnes: 1, cout,
+  const jour = (cout: number) => ({ tours: 5, tours_api: 0, tours_en_echec: 0, secours: 0, personnes: 1, cout, postes: { "claude-sonnet-5-5": cout * 0.75, voix: cout * 0.25 },
     delais: { lecture: { nombre: 0, moyenne: null }, reponse: { nombre: 1, moyenne: 4 }, lentes: 0 } });
   const client = (id: string, entreprise: string, cout: number, sansTarif: string[], autres = {}) => ({
     id, entreprise, zone: "europe", actif: true, version_en_service: 1, ecart: false, releve_le: 1, silencieux: false,
@@ -121,10 +135,17 @@ function elements(n: unknown, type: unknown): ReactElement<Record<string, unknow
 }
 
 
-const tarifs = () => PageTarifs();
+const tarifs = () => PageTarifs({ searchParams: Promise.resolve({}) } as never);
 const suiviDe = (id: string) => PageSuivi({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) } as never);
+const argentDe = (id: string) => PageArgentEntreprise({ params: Promise.resolve({ id }) } as never);
 const vue = () => VueEnsemble({ searchParams: Promise.resolve({}) } as never);
-const mois = () => PageMois();
+// Lu en USD, la devise des forfaits et des coûts de l'essai : aucun taux à chercher (la conversion : argent-devises.test.ts).
+const mois = (devise = "USD") => PageArgent({ searchParams: Promise.resolve({ devise }) } as never);
+/** La page « Tout voir » des abonnements du mois (Bientôt à court, En retard), dessinée comme à son ouverture. */
+const abonnements = async () => {
+  const [ecran] = elements(await resoudre(await mois()), EcranArgent);
+  return html((ecran.props.pages as Record<string, { contenu: unknown }>).abonnements.contenu);
+};
 
 beforeEach(async () => {
   etat.db = await baseEssai();
@@ -148,21 +169,45 @@ describe("l'écran Tarifs", () => {
     expect(simule.appels).toEqual([]);
   });
 
-  it("couts.voir sans tarifs.regler : en lecture seule, sans le composant du formulaire ni aucune props envoyée au navigateur", async () => {
+  it("deux modèles sur un même poste : une seule ligne, les valeurs du premier tarifé, aucun modèle nommé", () => {
+    const t = { devise: "USD", modeles: { "modele-a": { entree: 3, sortie: 15 }, "modele-b": { entree: 1, sortie: 5 } }, voix_par_1000_caracteres: null, par_vocal_entendu: null } as unknown as Tarifs;
+    const h = renderToStaticMarkup(
+      createElement(EcranTarifs, { tarifs: t, proposes: ["modele-c"], postes: { "modele-a": "raisonnement", "modele-b": "raisonnement", "modele-c": "raisonnement" }, regler: true }),
+    );
+    expect(h.match(/class="ag-modele"/g)).toHaveLength(1);
+    expect(h).toContain(`<b class="ag-modele">${TE.postes.raisonnement}</b>`);
+    expect(h).toContain(TA.montant(3));
+    expect(h).not.toContain("modele-");
+  });
+
+  it("couts.voir sans tarifs.regler : en lecture seule, sans « Modifier » ni aucun champ", async () => {
     etat.qui = "comptable";
     const arbre = await tarifs();
     expect(elements(arbre, FormTarifs)).toEqual([]);
+    expect(elements(arbre, EcranTarifs).map((e) => e.props.regler)).toEqual([false]);
     const h = await html(arbre);
-    expect(h).toContain("claude-sonnet-5-5");
-    expect(h).toContain(enHtml(TA.sansTarif("deepseek-v4-pro")));
-    expect(h).not.toMatch(/<(input|form|button)\b/);
+    // Aucun modèle nommé : le principal des agents raisonne, le reste est le rapide (ni texte, ni title, ni aria-label).
+    expect(h).toContain(`<b class="ag-modele">${TE.postes.raisonnement}</b>`);
+    expect(h).toContain(enHtml(TA.sansTarif(TE.postes.rapide)));
+    expect(h).not.toContain("claude");
+    expect(h).not.toContain("deepseek");
+    expect(h).not.toMatch(/<(input|form)\b/);
+    expect(h).not.toContain(`>${TAG.modifier}<`);
   });
 
-  it("avec tarifs.regler : le formulaire reçoit les tarifs et les modèles vus sans tarif ; seuls les suivis sont lus, aucune alerte", async () => {
+  it("avec tarifs.regler : l'écran reçoit les tarifs et les modèles vus sans tarif ; seuls les suivis sont lus, aucune alerte", async () => {
     etat.qui = "finance";
-    const [form] = elements(await tarifs(), FormTarifs);
-    expect(form.props).toEqual({ tarifs: TARIFS, proposes: ["deepseek-v4-pro"] });
-    expect(simule.appels.sort()).toEqual(["clients", "suivi boulangerie-essai", "suivi chalet-essai", "tarifs"]);
+    const arbre = await tarifs();
+    const [ecran] = elements(arbre, EcranTarifs);
+    expect(ecran.props).toEqual({
+      tarifs: TARIFS,
+      proposes: ["deepseek-v4-pro"],
+      postes: { "claude-sonnet-5-5": "raisonnement", "deepseek-v4-pro": "rapide" },
+      regler: true,
+    });
+    expect(await html(arbre)).toContain(`>${TAG.modifier}<`);
+    // Les configurations des agents en service, pour ranger les modèles en postes.
+    expect(simule.appels.sort()).toEqual(["client boulangerie-essai", "client chalet-essai", "clients", "clients", "suivi boulangerie-essai", "suivi chalet-essai", "tarifs"]);
   });
 
   it("chaque modèle du formulaire se retire", async () => {
@@ -173,23 +218,67 @@ describe("l'écran Tarifs", () => {
 });
 
 describe("l'onglet Suivi", () => {
-  it("avec couts.voir : le coût par poste et le total ; des coûts illisibles se disent tels quels", async () => {
-    etat.qui = "comptable";
-    const lisible = await html(await suiviDe("boulangerie-essai"));
-    expect(lisible).toContain(`>${TA.couts}</h2>`);
-    expect(lisible).toContain(TA.montant(1.8507));
-    expect(lisible).toContain(enHtml(TA.sansTarif("deepseek-v4-pro, voix")));
-    const illisible = await html(await suiviDe("chalet-essai"));
-    expect(illisible).toContain(`>${TA.couts}</h2>`);
-    expect(illisible).toContain("activité illisible");
+  it("aucun coût, avec ou sans couts.voir : l'argent a son onglet", async () => {
+    for (const qui of ["comptable", "lecteur"]) {
+      etat.qui = qui;
+      const h = await html(await suiviDe("boulangerie-essai"));
+      for (const m of [TA.montant(1.8507), "USD", "deepseek"]) expect(h, `${qui} ${m}`).not.toContain(m);
+    }
+  });
+});
+
+describe("l'onglet Argent d'une entreprise", () => {
+  // Le mois des abonnés simulés (novembre 2026), figé à son dernier jour, comme le dossier du mois.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-30T12:00:00+01:00"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
-  it("sans couts.voir : ni bloc des coûts, ni montant, ni devise", async () => {
-    etat.qui = "lecteur";
-    for (const id of ["boulangerie-essai", "chalet-essai"]) {
-      const h = await html(await suiviDe(id));
-      for (const m of [`>${TA.couts}</h2>`, TA.montant(1.8507), "USD", "activité illisible", "deepseek"]) expect(h, `${id} ${m}`).not.toContain(m);
+  it("sans couts.voir (Lecture, un externe quel que soit son rôle) : 404, l'atelier jamais lu", async () => {
+    for (const qui of ["lecteur", "invite"]) {
+      etat.qui = qui;
+      await expect(argentDe("boulangerie-essai"), qui).rejects.toThrow("404");
     }
+    expect(simule.appels).toEqual([]);
+  });
+
+  it("avec couts.voir : le revenu, le coût et la marge du mois, les conversations sur l'enveloppe, le paiement, l'abonnement, le parrainage", async () => {
+    etat.qui = "comptable";
+    const h = await html(await argentDe("boulangerie-essai"));
+    expect(h).toContain(TA.montant(290));
+    expect(h).toContain(TA.montant(1.85));
+    expect(h).toContain(TA.multipleDe(156.7));
+    expect(h).toContain(enHtml(TE.surN((1000).toLocaleString("fr-CH"))));
+    expect(h).toContain('aria-valuenow="960"');
+    expect(h).toContain("data-limite");
+    expect(h).toContain("01.12.2026"); // la prochaine facture, un mois après le début du mois de l'abonné
+    expect(h).toContain("01.11.2026");
+    expect(h).toContain("BQ7Q2KXM");
+    expect(h).toContain("Chalet des Essais"); // le parrain, par son nom
+    expect(h).toContain(TE.aucuneRecharge);
+    // le coût par poste, rangé comme la toile : jamais un modèle nommé
+    expect(h).toContain(`<span>${TE.postes.raisonnement}</span>`);
+    expect(h).toContain(`<span>${TE.postes.voix}</span>`);
+    expect(h).not.toContain("claude");
+    // sans tarifs.regler : aucun geste
+    for (const g of [TA.recharger, TE.changerCode, TA.lienPaiementCourt]) expect(h, g).not.toContain(`>${g}<`);
+    expect(simule.appels.sort()).toEqual(["client boulangerie-essai", "clients", "parrainage boulangerie-essai", "parrainages", "payants", "releves 31"]);
+  });
+
+  it("avec tarifs.regler : recharger hors Stripe, le lien de paiement, changer de code", async () => {
+    etat.qui = "finance";
+    const h = await html(await argentDe("boulangerie-essai"));
+    for (const g of [TA.recharger, TE.changerCode, TA.lienPaiementCourt]) expect(h, g).toContain(`>${g}<`);
+  });
+
+  it("une entreprise sans abonnement : « Aucun abonnement », sans chiffre du mois", async () => {
+    etat.qui = "comptable";
+    const h = await html(await argentDe("chalet-essai"));
+    expect(h).toContain(TE.aucunAbonnement);
+    expect(h).not.toContain(TA.montant(290));
   });
 });
 
@@ -203,14 +292,16 @@ describe("la vue d'ensemble", () => {
     }
   });
 
-  it("une seule lecture, le relevé chiffré : aucun suivi ni aucune alerte de client ; la santé, la réponse", async () => {
+  it("le relevé chiffré seul : aucun suivi ni aucune alerte de client ; la santé, la réponse", async () => {
     etat.qui = "comptable";
     const h = await html(await vue());
-    expect(simule.appels.sort()).toEqual(["clients", "releves 30"]); // 30 jours d'abord ; la liste des clients ne réveille aucun conteneur non plus
+    // 30 jours d'abord ; le jour (la santé, maintenant) et deux périodes (la variation des personnes) ; la liste des clients
+    // ne réveille aucun conteneur non plus.
+    expect(simule.appels.sort()).toEqual(["clients", "releves 1", "releves 30", "releves 60"]);
     expect(h).toContain(TA.surEnForme(2)); // un des deux est silencieux
     expect(h).toContain(TA.etatsVue.silencieux());
-    expect(h).toContain(`>${TA.reponseMoyenne}<`);
-    expect(h).toContain(TA.secondes(4));
+    expect(h).toContain(`>${TV.reponse}<`);
+    expect(h).toContain(`${TV.uneDecimale(4)}<small>s</small>`);
   });
 });
 
@@ -233,16 +324,18 @@ describe("le dossier du mois (Argent)", () => {
     expect(simule.appels).toEqual([]);
   });
 
-  it("avec couts.voir : le revenu, le coût, la marge, le coût par jour, les abonnés à court ; sans tarifs.regler, pas de recharge", async () => {
+  it("avec couts.voir : le revenu, le coût, la marge, les abonnés à court ; sans tarifs.regler, pas de recharge", async () => {
     etat.qui = "comptable";
     const h = await html(await mois());
-    expect(h).toContain(TA.montant(290));
-    expect(h).toContain(TA.montant(1.8507));
+    expect(h).toContain(`>${TA.nombre(290)}<small>$</small>`);
+    expect(h).toContain(`${TA.nombre(2)} $`);
     expect(h).toContain(TA.multipleDe(156.7));
-    expect(h).toContain(`<ul aria-label="${TA.coutParJourCourt}"`);
+    expect(h).toContain(`>${TAG.revenuParOffre}<`);
     expect(h).toContain(enHtml(TA.conversationsSur(960, 1000)));
     expect(h).not.toContain(`>${TA.recharger}<`);
-    expect(simule.appels.sort()).toEqual(["clients", "payants", "releves 31"]); // le mois civil entier, du 1er à aujourd'hui
+    expect(h).not.toContain("claude");
+    // Le mois civil entier, du 1er à aujourd'hui ; les configurations des agents en service, pour ranger les modèles en postes.
+    expect(simule.appels.sort()).toEqual(["client boulangerie-essai", "client chalet-essai", "clients", "clients", "factures 92", "payants", "releves 31"]);
   });
 
   it("un abonné en retard : le lien de paiement sans Stripe, le portail relié à Stripe, avec tarifs.regler seulement", async () => {
@@ -252,11 +345,11 @@ describe("le dossier du mois (Argent)", () => {
     try {
       PAYANTS.clients[0] = enRetard();
       etat.qui = "comptable";
-      expect(await html(await mois())).not.toContain(`>${TA.lienPaiementCourt}<`);
+      expect(await abonnements()).not.toContain(`>${TA.lienPaiementCourt}<`);
       etat.qui = "finance";
-      expect(await html(await mois())).toContain(`>${TA.lienPaiementCourt}<`);
+      expect(await abonnements()).toContain(`>${TA.lienPaiementCourt}<`);
       PAYANTS.clients[0] = enRetard({ relie: true, recharge_en_cours: false });
-      const h = await html(await mois());
+      const h = await abonnements();
       expect(h).toContain(`>${TA.portailPaiementCourt}<`);
       expect(h).not.toContain(`>${TA.lienPaiementCourt}<`);
     } finally {

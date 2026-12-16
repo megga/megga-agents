@@ -46,7 +46,7 @@ describe("le clone propose de connecter une application", () => {
     const { jeton } = await inscrire("connexion-catalogue@exemple.fr");
     const r = await message(jeton, "proposer_connexion", { service: "notion" });
     expect(r.actions).toEqual([{ outil: "proposer_connexion", decision: "lu" }]);
-    const attendue = [{ genre: "connexion", service: "notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion", chezApplication: true }];
+    const attendue = [{ genre: "connexion", service: "notion", nom: "Notion", logo: "/logos/notion.svg", chezApplication: true }];
     expect(r.cartes).toEqual(attendue);
     expect(await cartes(jeton)).toEqual(attendue);
     // Proposer n'ouvre aucune connexion : ni l'éditeur, ni Composio.
@@ -63,11 +63,10 @@ describe("le clone propose de connecter une application", () => {
     expect(await cartes(jeton)).toBeUndefined();
   });
 
-  it("une application de Composio : son vrai nom et son logo relus chez Composio ; une inconnue est refusée", async () => {
+  it("une application de Composio : son vrai nom relu chez Composio, jamais son logo à lui (sous-lot 26.1) ; une inconnue est refusée", async () => {
     const { jeton } = await inscrire("connexion-composio@exemple.fr");
-    expect((await message(jeton, "proposer_connexion", { service: "notes" })).cartes).toEqual([
-      { genre: "connexion", service: "c-notes", nom: "Notes", logo: "https://logos.example/notes.png", chezApplication: true },
-    ]);
+    // « notes » n'a pas de logo copié sur notre domaine : la carte montre l'initiale.
+    expect((await message(jeton, "proposer_connexion", { service: "notes" })).cartes).toEqual([{ genre: "connexion", service: "c-notes", nom: "Notes", chezApplication: true }]);
     // Seulement une recherche dans le catalogue : aucun lien de connexion ouvert.
     const chez = (await journal()).filter((x) => x.hote === "composio.example");
     expect(chez.map((x) => `${x.methode} ${x.chemin.replace(/^\/api\/v3\.1/, "")}`)).toEqual(["GET /toolkits"]);
@@ -131,7 +130,7 @@ describe("une connexion perdue pendant un message", () => {
     const { jeton } = await inscrire("connexion-perdue@exemple.fr");
     const r = await appel("/applications", jeton, { slug: "notes" });
     const compte = new URL(r.corps.url).pathname.split("ln_")[1];
-    const etat = new URLSearchParams(JSON.parse((await journal()).filter((x) => x.chemin.endsWith("/connected_accounts/link")).at(-1)!.corps).callback_url.split("?")[1]).get("composio")!;
+    const etat = new URLSearchParams(JSON.parse((await journal()).filter((x) => x.chemin.endsWith("/connected_accounts/link")).at(-1)!.corps).callback_url.split("?")[1]).get("application")!;
     expect((await appel("/applications/retour", jeton, { etat, compte, statut: "success" })).statut).toBe(201);
     await regler({ inactif: true });
     await message(jeton, "t_c-notes__NOTES_LIRE", { requete: "pain" });

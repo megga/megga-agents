@@ -12,7 +12,7 @@ const MINUTE = 60_000;
 // Un faux objet : stockage avec alarme, conteneur qui s'arrête au SIGTERM, annuaire qui garde ses requêtes.
 function objet({ running = true, prochain = null } = {}) {
   const journal = [];
-  const stock = new Map();
+  const stock = new Map([["recopie", { active: true }]]); // une cellule sur l'option B (Neon est retiré)
   const sql = [];
   let alarme = null;
   const conteneur = {
@@ -53,6 +53,8 @@ function objet({ running = true, prochain = null } = {}) {
   const parLancer = () => {
     conteneur.start = () => { journal.push(["start"]); conteneur.running = true; };
     a.environnement = async () => ({});
+    // Sur l'option B, lancerConteneur démarre par la recopie : remplacée par un simple start, sans plateforme.
+    a.demarrerRecopie = async (c, env) => c.start({ env });
     a.demarrer = async () => { journal.push(["demarrer"]); if (!conteneur.running) await a.lancerConteneur(conteneur); };
   };
   return { a, journal, stock, sql, conteneur, alarme: () => alarme, parLancer };
@@ -320,8 +322,9 @@ test("seul l'arrêt du sommeil pose le témoin ; une relance pendant un démarra
   assert.equal(stock.get("sommeil_doux"), undefined);
 });
 
-test("une restauration et une migration lèvent le témoin avant de démarrer leur conteneur", async () => {
-  for (const demarrage of ["demarrerRestauration", "demarrerMigration"]) {
+test("une restauration lève le témoin avant de démarrer son conteneur", async () => {
+  // La migration depuis Neon est retirée (14.12.2026) : la restauration est le seul service qui démarre son conteneur.
+  for (const demarrage of ["demarrerRestauration"]) {
     const { a, journal, stock, sql, conteneur } = objet({ running: false });
     stock.set("sommeil_doux", true);
     conteneur.start = () => { journal.push(["start"]); };

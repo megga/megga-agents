@@ -11,7 +11,7 @@ from noyau import config as configuration
 from noyau import stockage
 from noyau.oral import consignes, pour_la_voix
 from noyau.tour import NON_COMPRIS, REGARD, Conversations
-from noyau.voix import Voie, a_dire, a_ecrire, d_un_tenant, langue, voix_pour
+from noyau.voix import Voie, a_copier, a_dire, a_ecrire, d_un_tenant, langue, voix_pour
 from noyau.whatsapp import Entrant, Expediteur, fenetre_ouverte
 from attente import finir
 
@@ -34,7 +34,7 @@ class Agent:
     def __init__(self, reponse="Bien reçu.", delai=0.0):
         self.appels, self.reponse, self.delai = [], reponse, delai
 
-    async def arun(self, texte, user_id=None, session_id=None):
+    async def arun(self, texte, user_id=None, session_id=None, metadata=None):
         self.appels.append(texte)
         await asyncio.sleep(self.delai)
         return Sortie(self.reponse)
@@ -211,6 +211,33 @@ def test_outils_de_voix():
     assert langue("Hello, thanks for your message") == "en" and langue("Bonjour, merci pour votre message") == "fr"
     v = configuration.Voix(voix=VOIX_FR, par_langue={"en": VOIX_EN})
     assert voix_pour(v, "Hello, thanks for your message") == VOIX_EN and voix_pour(v, "Bonjour") == VOIX_FR
+
+
+def test_a_dire_sans_lenteur():
+    assert a_dire(" Bonjour \u00a0\n\n \u00a0Marc\r\n à \tdemain \n") == "Bonjour\nMarc\nà demain"
+    assert a_dire("a\rb \u00a0 c") == "a\rb \u00a0 c"
+    debut = time.perf_counter()
+    assert a_dire("x" + "\u00a0" * 16000 + "y") == "x" + "\u00a0" * 16000 + "y"
+    assert time.perf_counter() - debut < 0.1
+
+
+def test_liens_adresses_et_souffle_sans_lenteur():
+    assert a_dire("Voir agence.ch/biens ou https://x.ch/a, www.y.fr et --immo.ch/x _ab-cd.com/z éfoo.ch/ fin") == \
+        "Voir ou et -- ab éfoo.ch/ fin"
+    assert [a_ecrire(x) for x in ("écrivez à marc.d@agence.ch", "a+b@c.ch", "rien ici", "voir immo.ch/x", "-x@y.z")] == \
+        [True, True, False, True, True]
+    assert a_copier("Bonjour.\n\nÉcrivez à marc@agence.ch.\n\nÀ bientôt.") == "Écrivez à marc@agence.ch."
+    for texte, dit in (("Bonjour...\nça va — oui", "Bonjour ça va, oui"), ("Alors …  bon...  ", "Alors bon."),
+                       ("un , . deux", "un . deux"), ("a\r\n\r\nb", "a b"), ("a ....", "a .."), ("x\u00a0\u00a0- y", "x, y")):
+        assert d_un_tenant(texte) == dit, texte
+    lents = []
+    for f, x in ((a_dire, "a-" * 20000), (a_ecrire, "+" * 20000), (a_copier, "a-" * 4000),
+                 (d_un_tenant, "\u00a0" * 20000), (d_un_tenant, "\r" * 20000)):
+        debut = time.perf_counter()
+        f(x)
+        if time.perf_counter() - debut >= 0.1:
+            lents.append((f.__name__, x[:2], round(time.perf_counter() - debut, 2)))
+    assert lents == []
 
 
 def test_reglages_de_voix_valides():

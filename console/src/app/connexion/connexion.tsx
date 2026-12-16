@@ -3,8 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { BoutonsFournisseurs, Ou } from "@/components/connexion/fournisseurs";
+import { ChampMotDePasse } from "@/components/clone/champ-mot-de-passe";
 import { EntreeClone } from "@/components/clone/entree";
-import { Actions, BOUTON, BOUTON2, CHAMP, ETIQUETTE, Erreur, LIEN } from "@/components/clone/entree-styles";
+import { Actions, BOUTON, BOUTON2, CHAMP_15, CONTOUR, CONTOUR_BOUTON, ETIQUETTE_TOILE, Erreur, LIEN } from "@/components/clone/entree-styles";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,12 +19,14 @@ import { messageErreur } from "./erreurs";
 
 export { messageErreur } from "./erreurs";
 
-/** La clé, l'icône de la toile (A. Connexion), à la couleur du texte. */
+/** La clé, l'icône de la toile (A. Connexion : key de Font Awesome 6 Solid, 18 px), à la couleur du texte. */
 function IconeCle() {
   return (
-    <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" className="size-[18px]">
-      <path d="M232,98.36C230.73,136.92,198.67,168,160.09,168a71.68,71.68,0,0,1-26.92-5.17h0L120,176H96v24H72v24H40a8,8,0,0,1-8-8V187.31a8,8,0,0,1,2.34-5.65l58.83-58.83h0A71.68,71.68,0,0,1,88,95.91c0-38.58,31.08-70.64,69.64-71.87A72,72,0,0,1,232,98.36Z" opacity="0.2" />
-      <path d="M216.57,39.43A80,80,0,0,0,83.91,120.78L28.69,176A15.86,15.86,0,0,0,24,187.31V216a16,16,0,0,0,16,16H72a8,8,0,0,0,8-8V208H96a8,8,0,0,0,8-8V184h16a8,8,0,0,0,5.66-2.34l9.56-9.57A79.73,79.73,0,0,0,160,176h.1A80,80,0,0,0,216.57,39.43ZM224,98.1c-1.09,34.09-29.75,61.86-63.89,61.9H160a63.7,63.7,0,0,1-23.65-4.51,8,8,0,0,0-8.84,1.68L116.69,168H96a8,8,0,0,0-8,8v16H72a8,8,0,0,0-8,8v16H40V187.31l58.83-58.82a8,8,0,0,0,1.68-8.84A63.72,63.72,0,0,1,96,95.92c0-34.14,27.81-62.8,61.9-63.89A64,64,0,0,1,224,98.1ZM192,76a12,12,0,1,1-12-12A12,12,0,0,1,192,76Z" />
+    <svg viewBox="-64 -64 640 640" aria-hidden="true" className="size-[18px]">
+      <path
+        fill="currentColor"
+        d="M336 352c97.2 0 176-78.8 176-176S433.2 0 336 0S160 78.8 160 176c0 18.7 2.9 36.8 8.3 53.7L7 391c-4.5 4.5-7 10.6-7 17v80c0 13.3 10.7 24 24 24h80c13.3 0 24-10.7 24-24v-40h40c13.3 0 24-10.7 24-24v-40h40c6.4 0 12.5-2.5 17-7l33.3-33.3c16.9 5.4 35 8.3 53.7 8.3m40-256a40 40 0 1 1 0 80a40 40 0 1 1 0-80"
+      />
     </svg>
   );
 }
@@ -105,7 +108,7 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
   const bas = clone && !inscription ? (
     <>
       {TC.pasDeCompte}{" "}
-      <a href="/clone/inscription" className="font-medium text-ink no-underline hover:underline">{TC.titre}</a>
+      <a href="/clone/inscription" className={`font-medium text-ink no-underline hover:underline ${CONTOUR}`}>{TC.titre}</a>
     </>
   ) : inscriptionPossible ? (
     <>
@@ -125,8 +128,10 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
 
   // La nouvelle DA (toile Logiciel du clone, A. Connexion : Nilo et Brio) : Google, Microsoft, Apple d'abord (décisions de Julien
   // du 29.11.2026), puis « ou » et l'e-mail ; « Mot de passe oublié » à gauche, « Se connecter » à droite ; la clé d'accès en bas.
+  // La carte serrée de la toile (.carte.serre : 36 px autour, 14 px entre les blocs) : avec une erreur, l'écran tient encore
+  // dans 900 px de haut sans défiler.
   return (
-    <EntreeClone scene="connexion" titre={inscription ? titre : undefined} bas={bas}>
+    <EntreeClone scene="connexion" serre titre={inscription ? titre : undefined} bas={bas}>
       {!inscription && <h1 className="sr-only">{titre}</h1>}
       {!inscription && fournisseurs.length > 0 && (
         <>
@@ -135,27 +140,29 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
         </>
       )}
 
-      <form onSubmit={valider} className="flex flex-col gap-5">
+      <form onSubmit={valider} className="flex flex-col gap-3.5">
         {inscription && (
           <div className="flex flex-col gap-2">
-            <Label htmlFor="entreprise" className={ETIQUETTE}>{T.entreprise}</Label>
-            <Input id="entreprise" required maxLength={120} autoComplete="organization" value={entreprise} onChange={(e) => setEntreprise(e.target.value)} className={CHAMP} />
+            <Label htmlFor="entreprise" className={ETIQUETTE_TOILE}>{T.entreprise}</Label>
+            <Input id="entreprise" required maxLength={120} autoComplete="organization" value={entreprise} onChange={(e) => setEntreprise(e.target.value)} className={CHAMP_15} />
           </div>
         )}
         <div className="flex flex-col gap-2">
-          <Label htmlFor="courriel" className={ETIQUETTE}>{T.courriel}</Label>
-          <Input id="courriel" type="email" required autoComplete="email" value={courriel} onChange={(e) => setCourriel(e.target.value)} className={CHAMP} />
+          <Label htmlFor="courriel" className={ETIQUETTE_TOILE}>{T.courriel}</Label>
+          <Input id="courriel" type="email" required autoComplete="email" value={courriel} onChange={(e) => setCourriel(e.target.value)} className={CHAMP_15} />
         </div>
         <div className="flex flex-col gap-2">
-          <Label htmlFor="mot-de-passe" className={ETIQUETTE}>{T.motDePasse}</Label>
-          <Input
+          <Label htmlFor="mot-de-passe" className={ETIQUETTE_TOILE}>{T.motDePasse}</Label>
+          <ChampMotDePasse
             id="mot-de-passe"
-            type="password"
             required
+            oeilEteint={etape !== "repos"}
             autoComplete={inscription ? "new-password" : "current-password"}
+            // Les huit points de la toile, à la connexion seulement (la création d'un compte n'a pas de planche).
+            placeholder={inscription ? undefined : "••••••••"}
             value={motDePasse}
             onChange={(e) => setMotDePasse(e.target.value)}
-            className={CHAMP}
+            className={CHAMP_15}
           />
         </div>
         <Erreur texte={erreur} lien={erreur === T.compteSuspendu && contact ? { mot: T.leSupport, href: `mailto:${contact}` } : null} />
@@ -163,13 +170,13 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
           lien={
             // Un compte suspendu : pas de mot de passe à retrouver, seulement le support.
             clone && !inscription && erreur !== T.compteSuspendu ? (
-              <a href="/connexion/oublie" className={LIEN}>
+              <a href="/connexion/oublie" className={`${LIEN} ${CONTOUR}`}>
                 {TC.oubliLien}
               </a>
             ) : undefined
           }
         >
-          <Button type="submit" disabled={etape !== "repos"} aria-live="polite" className={BOUTON}>
+          <Button type="submit" disabled={etape !== "repos"} aria-live="polite" className={`${BOUTON} ${CONTOUR_BOUTON}`}>
             {etape === "connecte" ? T.connecte : etape === "envoi" ? (inscription ? T.creationEnCours : T.connexionEnCours) : inscription ? T.creerCompte : T.seConnecter}
           </Button>
         </Actions>
@@ -177,7 +184,7 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
 
       {!inscription && (
         <div className="flex justify-center">
-          <Button type="button" disabled={etape !== "repos"} className={`${BOUTON2} gap-2`} onClick={avecCle}>
+          <Button type="button" disabled={etape !== "repos"} className={`${BOUTON2} ${CONTOUR_BOUTON} gap-2`} onClick={avecCle}>
             <IconeCle />
             {T.avecCle}
           </Button>

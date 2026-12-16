@@ -98,7 +98,7 @@ Puis la console contre lui (ou `ATELIER_URL` et `ATELIER_JETON` dans `.env.local
 ATELIER_URL=http://127.0.0.1:8198 ATELIER_JETON=<le même> npm run dev
 ```
 
-Pour entrer dans `/admin`, il faut un superadmin : cette commande imprime le lien d'invitation du premier, à ouvrir une fois connecté avec ce courriel. Elle ne lit pas `.env.local` : passez-lui la base (`CONSOLE_BASE`, ici `.donnees/console.sqlite` ; ou `CONSOLE_BASE_URL`), et `BETTER_AUTH_URL` (par défaut `http://localhost:3000`) quand elle diffère de celle de la console. Sans base nommée, elle refuse : une invitation écrite par erreur dans un fichier local ne vaudrait rien en ligne.
+Pour entrer dans `/admin`, il faut un superadmin : cette commande imprime le lien d'invitation du premier, à ouvrir une fois connecté avec ce courriel. Elle ne lit pas `.env.local` : passez-lui la base (`CONSOLE_BASE`, ici `.donnees/console.sqlite`), et `BETTER_AUTH_URL` (par défaut `http://localhost:3000`) quand elle diffère de celle de la console. Sans base nommée, elle refuse : une invitation écrite par erreur dans un fichier local ne vaudrait rien en ligne.
 
 ```bash
 CONSOLE_BASE=.donnees/console.sqlite npm run admin:inviter -- <courriel>
@@ -120,19 +120,12 @@ cd console/hebergement && npm ci && npm test
 
 ### La base
 
-SQLite en local et dans les essais (`.donnees/console.sqlite`, ou `CONSOLE_BASE`) ; Postgres dès que `CONSOLE_BASE_URL` est posée, comme en production. Tout le SQL passe par l'interface de `src/lib/donnees` et s'écrit une fois pour les deux moteurs. Les tables se créent à la première requête (`pret()`, `src/lib/base.ts`).
+SQLite partout : en local et dans les essais (`.donnees/console.sqlite`, ou `CONSOLE_BASE`), comme en production, où le fichier est dans le conteneur et recopié dans R2 (l'option B). Postgres est retiré avec Neon le 14.12.2026 : `CONSOLE_BASE_URL` est refusée. Tout le SQL passe par l'interface de `src/lib/donnees`. Les tables se créent à la première requête (`pret()`, `src/lib/base.ts`).
 
 ## Essais
 
 ```bash
 cd console && npm test && npm run typecheck && npm run lint
-```
-
-Sur Postgres aussi, comme la CI : un serveur d'essai jetable (jamais la production), sur lequel chaque essai crée sa propre base, puis la supprime.
-
-```bash
-docker run -d --name console-pg-essai -e POSTGRES_PASSWORD=essai -p 55432:5432 postgres:18
-CONSOLE_ESSAI_MOTEUR=postgres CONSOLE_BASE_ESSAI_URL=postgres://postgres:essai@localhost:55432/postgres npm test
 ```
 
 ```bash

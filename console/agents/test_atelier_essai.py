@@ -169,3 +169,16 @@ def test_relance_sans_doublon(monkeypatch, tmp_path):
         chalet = {i["client"]: i for i in t.get("/atelier/installations").json()["installations"]}["chalet-essai"]
         assert chalet["silencieuse"] is False and chalet["ecart"] is False
     assert len(t.get("/atelier/clients/agence-essai/versions").json()["versions"]) == 2
+
+
+def test_journal_du_moteur(essai):
+    """L'onglet Moteur du journal lit la porte simulée : les gestes sur la base et les envois refusés, filtrés comme la porte."""
+    r = essai.t.get("/atelier/moteur")
+    assert r.status_code == 200, r.text
+    m = r.json()
+    assert m["incomplet"] == [] and m["total"] >= 5
+    assert {"base", "envois"} <= {l["genre"] for l in m["lignes"]}
+    assert sum(m["jours"].values()) == m["total"]
+    envois = essai.t.get("/atelier/moteur?genres=envois&resultats=refuse").json()
+    assert envois["total"] == 2 and all(l["genre"] == "envois" for l in envois["lignes"])
+    assert essai.t.get("/atelier/moteur?genres=base&clients=garage-essai").json()["total"] == 1

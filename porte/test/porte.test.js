@@ -105,29 +105,40 @@ test("webhook sans signature valide : rien n'est transmis", async () => {
 test("secrets d'un client : jeton exigé, écriture seule", async () => {
   const journal = [];
   const put = (jeton, id = "essai-eu") =>
-    recevoir(new Request(`https://porte/admin/clients/${id}/secrets`, { method: "PUT", body: JSON.stringify({ DATABASE_URL: "postgresql://x" }), headers: { authorization: `Bearer ${jeton}` } }), env(journal));
+    recevoir(new Request(`https://porte/admin/clients/${id}/secrets`, { method: "PUT", body: JSON.stringify({ GESTION_CLE: "cle-de-gestion" }), headers: { authorization: `Bearer ${jeton}` } }), env(journal));
   assert.equal((await put("faux")).status, 401);
   assert.equal((await put("admin", "inconnu")).status, 404);
   const r = await put("admin");
-  assert.equal(await r.text(), "rangés : DATABASE_URL");
-  assert.equal(JSON.stringify(journal).includes("postgresql://x"), false);
+  assert.equal(await r.text(), "rangés : GESTION_CLE");
+  assert.equal(JSON.stringify(journal).includes("cle-de-gestion"), false);
 });
 
 test("l'objet ne garde que les secrets prévus, sans les rendre", async () => {
   const stock = new Map();
   const ctx = { storage: { get: async (k) => stock.get(k), put: async (k, v) => stock.set(k, v) }, container: { running: false } };
   const a = new AgentEurope(ctx, {});
-  assert.deepEqual(await a.poserSecrets({ DATABASE_URL: "postgresql://x", AUTRE: "y" }), ["DATABASE_URL"]);
-  assert.deepEqual(stock.get("secrets"), { DATABASE_URL: "postgresql://x" });
+  assert.deepEqual(await a.poserSecrets({ GESTION_CLE: "g", AUTRE: "y" }), ["GESTION_CLE"]);
+  assert.deepEqual(stock.get("secrets"), { GESTION_CLE: "g" });
   await assert.rejects(a.poserSecrets({ AUTRE: "y" }));
 });
 
+test("Neon retiré : une adresse de base est refusée, jamais rangée ; une cellule hors de l'option B ne démarre pas", async () => {
+  const stock = new Map();
+  const ctx = { storage: { get: async (k) => stock.get(k), put: async (k, v) => stock.set(k, v) }, container: { running: false } };
+  const a = new AgentEurope(ctx, {});
+  for (const k of ["DATABASE_URL", "DATABASE_URL_NEON"]) {
+    await assert.rejects(a.poserSecrets({ [k]: "postgresql://x", GESTION_CLE: "g" }), new RegExp(`${k} refusé`));
+  }
+  assert.equal(stock.get("secrets"), undefined, "rien n'est rangé, pas même la clé posée avec l'adresse");
+  await assert.rejects(a.lancerConteneur(ctx.container), /pas sur l'option B : l'activer/);
+});
+
 test("la clé du vocal (VOCAL_CLE) se range avec les autres secrets du client", async () => {
-  const stock = new Map([["secrets", { DATABASE_URL: "postgresql://x" }]]);
+  const stock = new Map([["secrets", { GESTION_CLE: "g" }]]);
   const ctx = { storage: { get: async (k) => stock.get(k), put: async (k, v) => stock.set(k, v) }, container: { running: false } };
   const a = new AgentEurope(ctx, {});
   assert.deepEqual(await a.poserSecrets({ VOCAL_CLE: "v".repeat(40) }), ["VOCAL_CLE"]);
-  assert.deepEqual(stock.get("secrets"), { DATABASE_URL: "postgresql://x", VOCAL_CLE: "v".repeat(40) });
+  assert.deepEqual(stock.get("secrets"), { GESTION_CLE: "g", VOCAL_CLE: "v".repeat(40) });
 });
 
 test("les simples accusés de Meta ne réveillent pas le conteneur ; un envoi refusé, si", () => {
@@ -307,4 +318,20 @@ test("le module d'entrée du Worker n'exporte que des fonctions et des classes (
   const module = await import("../src/index.js");
   const autres = Object.entries(module).filter(([nom, v]) => nom !== "default" && typeof v !== "function").map(([nom]) => nom);
   assert.deepEqual(autres, []);
+});
+
+test("PUT /admin/clients/:id/secrets avec DATABASE_URL sur une vraie cellule : refusé (400), la valeur jamais rendue ni rangée", async () => {
+  const stock = new Map([["secrets", { GESTION_CLE: "g" }]]);
+  const ctx = { storage: { get: async (k) => stock.get(k), put: async (k, v) => stock.set(k, v) }, container: { running: false } };
+  const cellule = new AgentEurope(ctx, {});
+  const e = { ...env([]), AGENTS_EUROPE: { jurisdiction: () => ({ getByName: () => cellule }) } };
+  const valeur = "postgresql://role:motdepasse@ep-essai.neon.tech/neondb";
+  for (const corps of [{ DATABASE_URL: valeur }, { DATABASE_URL: valeur, GESTION_CLE: "autre" }, { DATABASE_URL_NEON: valeur }]) {
+    const r = await recevoir(new Request("https://porte/admin/clients/essai-eu/secrets", { method: "PUT", body: JSON.stringify(corps), headers: { authorization: "Bearer admin" } }), e);
+    assert.equal(r.status, 400);
+    const texte = await r.text();
+    assert.match(texte, /refusé : la base d'une cellule est locale/);
+    assert.doesNotMatch(texte, /motdepasse|neon\.tech|postgresql/);
+  }
+  assert.deepEqual(stock.get("secrets"), { GESTION_CLE: "g" }, "rien n'est rangé");
 });

@@ -173,6 +173,27 @@ describe("les déclencheurs", () => {
     );
     expect(await reprises(titulaire)).toMatchObject([{ etat: "faite", nombre: 1 }]);
   });
+
+  it("une clé collée : la demande qui posait la carte de l'application à clé reprend", async () => {
+    const { jeton, titulaire } = await inscrire("reprise-cle@exemple.fr");
+    // Brevo, une application à clé (sous-lot 26.4) qu'aucun serveur du catalogue ne cache : sa clé vérifiée par le faux Brevo.
+    const r = await message(jeton, suite([["proposer_connexion", { service: "k-brevo" }]]));
+    expect(r.cartes).toMatchObject([{ genre: "connexion", service: "k-brevo", parCle: true }]);
+    expect(await reprises(titulaire)).toMatchObject([{ etat: "attend" }]);
+    // Une clé refusée ne branche rien : la demande attend encore.
+    expect((await appel("/applications/cle", jeton, { application: "brevo", cle: { secret_text: "xkeysib-mauvaise-cle-1" } })).statut).toBe(400);
+    expect(await reprises(titulaire)).toMatchObject([{ etat: "attend" }]);
+    expect((await appel("/applications/cle", jeton, { application: "brevo", cle: { secret_text: "xkeysib-cle-essai-brevo1" } })).statut).toBe(201);
+    expect(await reprises(titulaire)).toMatchObject([{ etat: "prete", declencheur: "connexion" }]);
+    await viderJournaux();
+    await jouer(titulaire, "reprise");
+    const appels = await appelsModele();
+    expect(appels).toHaveLength(1);
+    expect(dernierTexte(appels[0].corps)).toBe(
+      "MEGGA: The user has now connected: k-brevo. Continue the request from there with what you already have: do not redo what is done, do not read again what you already read, and do not ask again for what was declined.",
+    );
+    expect(await reprises(titulaire)).toMatchObject([{ etat: "faite", nombre: 1 }]);
+  });
 });
 
 describe("les bornes", () => {
@@ -364,7 +385,8 @@ describe("les déclencheurs, durcis", () => {
     // À rebrancher, avec une liste qui attend l'accord du titulaire : le retour la laisse en pause.
     const { jeton: j2, titulaire: t2 } = await inscrire("reprise-retour-pause@exemple.fr");
     expect((await brancherNotes(j2, t2)).statut).toBe(201);
-    await lignes(t2, "UPDATE serveurs SET etat = 'a_rebrancher', attente = json_object('empreinte', empreinte, 'outils', json(outils)) WHERE id = 'c-notes'");
+    await lignes(t2, "UPDATE serveurs SET etat = 'a_rebrancher', attente = empreinte WHERE id = 'c-notes'");
+    await lignes(t2, "INSERT INTO serveur_outils (serveur, liste, modele, outil, important) SELECT serveur, 'attente', modele, outil, important FROM serveur_outils WHERE serveur = 'c-notes' AND liste = 'gardee'");
     await message(j2, "Bonjour.");
     expect(await attendre(t2, await derniere(t2), "c-notes")).toBe(true);
     expect((await brancherNotes(j2, t2)).statut).toBe(201);
@@ -629,6 +651,7 @@ describe("la migration 20 → 21", () => {
       m.sql("DROP TABLE reprises");
       m.sql("DROP TABLE etapes");
       m.sql("DROP INDEX taches_trace");
+      m.sql("DROP INDEX taches_parent");
       m.sql("ALTER TABLE taches DROP COLUMN trace");
       m.sql("ALTER TABLE taches DROP COLUMN parent");
       m.sql("UPDATE reglages SET valeur = '20' WHERE cle = 'schema'");
@@ -641,7 +664,7 @@ describe("la migration 20 → 21", () => {
     });
   const tout = async (titulaire: string) => {
     const { reprises: _r, etapes: _e, ...t } = await toutDechiffre(titulaire);
-    return { ...t, reglages: t.reglages.replace(/^2[0-4]$/m, "") };
+    return { ...t, reglages: t.reglages.replace(/^(2[0-9]|30)$/m, "") };
   };
 
   it("un clone au schéma 20, migré, garde ses données ; ses tâches d'avant n'ont pas de trace ; la reprise marche ensuite", async () => {
@@ -653,7 +676,7 @@ describe("la migration 20 → 21", () => {
     await reveiller(titulaire);
     await reveiller(titulaire);
     expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: String(VERSION_SCHEMA) }]);
-    expect(VERSION_SCHEMA).toBe(24);
+    expect(VERSION_SCHEMA).toBe(30);
     expect(await tout(titulaire)).toEqual({ ...donnees });
     expect(await lignes(titulaire, "SELECT parent, trace FROM taches")).toEqual([{ parent: null, trace: null }]);
 
@@ -667,6 +690,7 @@ describe("la migration 20 → 21", () => {
     const vierge = env.TITULAIRES.get(env.TITULAIRES.idFromName("pas-encore-nee-v20"));
     await runInDurableObject(vierge, async (o, etat) => {
       etat.storage.sql.exec("DROP INDEX taches_trace");
+      etat.storage.sql.exec("DROP INDEX taches_parent");
       etat.storage.sql.exec("ALTER TABLE taches DROP COLUMN trace");
       etat.storage.sql.exec("ALTER TABLE taches DROP COLUMN parent");
       (o as unknown as { migrer(): void }).migrer();

@@ -1,10 +1,10 @@
 import { gardePage } from "@/lib/admin/garde";
-import { DossierInvitation } from "../../dossiers";
+import { FicheInvitation } from "../../dossiers";
 
-// Le dossier d'une invitation en attente, choisi dans la liste de l'Équipe.
+// La fiche d'une invitation, glissée à droite du tableau de l'Équipe.
 export default async function PageInvitation({ params }: PageProps<"/admin/equipe/invitations/[id]">) {
   const a = await gardePage("equipe.gerer");
-  return <DossierInvitation a={a} id={(await params).id} />;
+  return <FicheInvitation a={a} id={(await params).id} />;
 }
 
 export const instant = false;

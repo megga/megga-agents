@@ -28,6 +28,8 @@ export const TCA = {
   aucunTitulaire: "Aucun titulaire ne correspond.",
   rechercheInvalide: "Ni un e-mail ni un identifiant.",
   tropDeRecherches: "Trop de recherches.",
+  // La grille (06.12.2026) : un morceau d'e-mail qui trouve plus de 1 000 titulaires
+  rechercheTropLarge: "Trop de résultats.",
   identifiantSupport: "Identifiant de support",
   // La voie d'une recherche, telle que le journal la montre
   voies: { identifiant: "Identifiant", support: "Identifiant de support", courriel: "E-mail" } as Record<string, string>,

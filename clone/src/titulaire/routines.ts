@@ -21,12 +21,17 @@
 // (routines_taches). Le fuseau n'est posé qu'à la naissance : aucun changement de fuseau n'a à replanifier les routines.
 //
 // La consigne est chiffrée, jamais dans une description d'outil ni dans une notification ; un secret n'y entre jamais. La cause
-// d'une tâche de routine est « routine », sans sa consigne. La dernière réponse est gardée chiffrée, bornée, dans la routine.
+// d'une tâche de routine est « routine », sans sa consigne ; « À valider » y lit son titre (validation.ts), chiffré ici, facultatif.
+// La dernière réponse est gardée chiffrée, bornée, dans la routine.
+//
+// Une routine naît par POST /routines, ou acceptée dans la conversation (la routine dite, routines-proposees.ts) : les deux
+// passent par `creer`, les mêmes contrôles et le même plafond. Un agent dont le spécialiste a quitté le catalogue n'en reçoit
+// aucune (409), comme il ne reçoit plus de demande.
 // Une échéance périmée (la routine modifiée ou replanifiée depuis) est ignorée sans rien noter ni facturer.
 
 import { POIDS } from "../../commun/offres";
 import { arrete, attente } from "./abonnement";
-import { PREMIER, tacheDe } from "./agents";
+import { PREMIER, peutTravailler, tacheDe } from "./agents";
 import { arreteeApres, pendant } from "./arret";
 import { rendre } from "./delegation";
 import { dossier, filRecent } from "./lectures";
@@ -34,8 +39,9 @@ import type { Magasin } from "./magasin";
 import { executerTache, type ResultatTache, type Tache, texteDe } from "./moteur";
 import { type RefusChamp, SECRET } from "./onboarding";
 import { OUTILS_CLONE } from "./outils";
-import { sansSecret } from "./secrets";
+import { contientSecret, sansSecret } from "./secrets";
 import { expirer } from "./validation";
+import { lanceur } from "./workflows";
 
 /** Le brouillon de la raison montrée dans « À valider » : Julien l'écrira. */
 export const RAISON_ROUTINE = "Une routine attend toujours votre accord.";
@@ -49,6 +55,9 @@ export const BORNES_ROUTINE = { tours: 5, budget: 150_000 } as const;
 export const TOLERANCE_MS = 3600_000;
 /** La dernière réponse gardée, en caractères, au plus (comme la réponse d'une délégation, lot B). */
 export const REPONSE_MAX = 4000;
+/** Le titre d'une routine, en caractères, au plus à l'entrée ; gardé coupé à TITRE_COUPE (la carte de la maquette). */
+export const TITRE_MAX = 80;
+export const TITRE_COUPE = 48;
 
 /** Une fois (un instant UTC) ; chaque jour ; certains jours de la semaine (1 lundi … 7 dimanche) ; un jour du mois (1 à 28). */
 export type Frequence = { une_fois: number } | { jour: string } | { semaine: number[]; heure: string } | { mois: number; heure: string };
@@ -60,6 +69,8 @@ export type Etat = "faite" | "a_valider" | "pause" | "coupee" | "attente" | "pla
 export interface Routine {
   id: number;
   agent: number;
+  /** Son titre ; null pour une routine sans titre (celles d'avant le schéma 25). */
+  titre: string | null;
   consigne: string;
   frequence: Frequence;
   active: boolean;
@@ -69,13 +80,15 @@ export interface Routine {
   derniere_tache: string | null;
   /** La réponse de l'agent à la dernière occurrence menée ; null si elle n'a pas abouti. */
   derniere_reponse: string | null;
+  /** « Lancer maintenant » : une occurrence lancée attend l'alarme ou tourne, pas encore notée. */
+  lancee: boolean;
 }
 
 type Ligne = {
   id: number; agent: number; consigne_c: string; frequence: string; active: number; prochaine: number | null; derniere: number | null; dernier_etat: string | null; derniere_tache: string | null;
-  derniere_reponse_c: string | null;
+  derniere_reponse_c: string | null; titre_c: string | null;
 };
-const COLONNES = "id, agent, consigne_c, frequence, active, prochaine, derniere, dernier_etat, derniere_tache, derniere_reponse_c";
+const COLONNES = "id, agent, consigne_c, frequence, active, prochaine, derniere, dernier_etat, derniere_tache, derniere_reponse_c, titre_c";
 const ligne = (m: Magasin, id: number) => m.sql<Ligne>(`SELECT ${COLONNES} FROM routines WHERE id = ?`, id)[0];
 const HEURE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -92,7 +105,7 @@ function decalage(t: number, fuseau: string): number {
 }
 
 /** L'instant UTC où il est `heure` le jour local (a, mo, j) dans ce fuseau (comme prochainHoraire, echeances.ts). */
-function instantLocal(a: number, mo: number, j: number, heure: string, fuseau: string): number {
+export function instantLocal(a: number, mo: number, j: number, heure: string, fuseau: string): number {
   const [h, mn] = heure.split(":").map(Number);
   const naif = Date.UTC(a, mo - 1, j, h, mn);
   const t = naif - decalage(naif, fuseau);
@@ -123,6 +136,7 @@ async function vue(m: Magasin, l: Ligne): Promise<Routine> {
   return {
     id: l.id,
     agent: l.agent,
+    titre: l.titre_c ? await m.d(l.titre_c, "routines:titre") : null,
     consigne: await m.d(l.consigne_c, "routines:consigne"),
     frequence: JSON.parse(l.frequence) as Frequence,
     active: l.active === 1,
@@ -131,6 +145,7 @@ async function vue(m: Magasin, l: Ligne): Promise<Routine> {
     dernier_etat: l.dernier_etat as Etat | null,
     derniere_tache: l.derniere_tache,
     derniere_reponse: l.derniere_reponse_c ? await m.d(l.derniere_reponse_c, "routines:reponse") : null,
+    lancee: lancee(m, l.id, Date.now()),
   };
 }
 
@@ -144,11 +159,23 @@ export async function lister(m: Magasin, agent?: number): Promise<Routine[]> {
 
 // ---------- Écrire ----------
 
-type Entree = { agent?: number; consigne?: string; frequence?: Frequence; active?: boolean };
+type Entree = { agent?: number; titre?: string | null; consigne?: string; frequence?: Frequence; active?: boolean };
 const estRefus = (x: unknown): x is RefusChamp => typeof x === "object" && x !== null && "erreur" in x;
 
+/** Un texte sans caractère de contrôle ni de mise en forme ; les retours à la ligne gardés seulement si `lignes`. */
+export const nettoyer = (t: string, lignes: boolean) => t.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (x) => (lignes && x === "\n" ? x : " ")).trim();
+
+/** Un titre sur une ligne, coupé à TITRE_COUPE caractères sur un blanc, suivi de « … » (la carte de la maquette). */
+export function couperTitre(t: string): string {
+  const l = [...nettoyer(t, false).replace(/\s+/g, " ")];
+  if (l.length <= TITRE_COUPE) return l.join("");
+  const coupe = l.slice(0, TITRE_COUPE).join("");
+  const blanc = coupe.lastIndexOf(" ");
+  return `${(blanc > 0 ? coupe.slice(0, blanc) : coupe).trimEnd()}…`;
+}
+
 /** Une fréquence relue sans confiance : une des quatre formes, des nombres et des heures seulement. */
-function lireFrequence(v: unknown, maintenant: number): Frequence | null {
+export function lireFrequence(v: unknown, maintenant: number): Frequence | null {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
   const o = v as Record<string, unknown>;
   const cles = Object.keys(o).sort().join(",");
@@ -172,11 +199,20 @@ function lireEntree(m: Magasin, c: Record<string, unknown>, creation: boolean): 
     if (!m.sql("SELECT 1 FROM agents WHERE id = ?", c.agent as number).length) return { statut: 404, erreur: "agent introuvable", champ: "agent" };
     e.agent = c.agent as number;
   }
+  // Le titre, facultatif : sur une ligne, sans secret ; null (ou vide) le retire.
+  if (c.titre !== undefined && c.titre !== null) {
+    if (typeof c.titre !== "string") return { statut: 400, erreur: "titre invalide", champ: "titre" };
+    const t = nettoyer(c.titre, false);
+    if ([...t].length > TITRE_MAX) return { statut: 400, erreur: "titre trop long", champ: "titre" };
+    if (sansSecret(t, m.config().langue).retire) return { statut: 400, erreur: SECRET, champ: "titre" };
+    e.titre = t ? couperTitre(t) : null;
+  } else if (c.titre === null) e.titre = null;
   if (c.consigne !== undefined || creation) {
-    const t = typeof c.consigne === "string" ? c.consigne.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (x) => (x === "\n" ? x : " ")).trim() : "";
+    const t = typeof c.consigne === "string" ? nettoyer(c.consigne, true) : "";
     if (!t) return { statut: 400, erreur: "consigne invalide", champ: "consigne" };
     if ([...t].length > CONSIGNE_MAX) return { statut: 400, erreur: "consigne trop longue", champ: "consigne" };
-    if (sansSecret(t, m.config().langue).retire) return { statut: 400, erreur: SECRET, champ: "consigne" };
+    // Relue aussi d'une seule ligne.
+    if (sansSecret(t, m.config().langue).retire || contientSecret(t.replace(/\s+/g, " "))) return { statut: 400, erreur: SECRET, champ: "consigne" };
     e.consigne = t;
   }
   if (c.frequence !== undefined || creation) {
@@ -202,14 +238,30 @@ async function replanifier(m: Magasin, id: number, apres = Date.now()): Promise<
   if (prochaine !== null) await m.planifier("routine", prochaine, { id, prevue: prochaine });
 }
 
+/** Le même travail, au même rythme, déjà prévu : le même agent, la même fréquence, la même consigne (casse et blancs à part). */
+export const memeConsigne = (a: string, b: string) => a.toLowerCase().replace(/\s+/g, " ").trim() === b.toLowerCase().replace(/\s+/g, " ").trim();
+
+/** Une routine qui fait déjà exactement cela ? Rien de plus fin : deviner que deux consignes se valent serait faux. */
+export async function doublon(m: Magasin, agent: number, frequence: Frequence, consigne: string): Promise<boolean> {
+  for (const r of m.sql<{ consigne_c: string }>("SELECT consigne_c FROM routines WHERE agent = ? AND frequence = ?", agent, JSON.stringify(frequence)))
+    if (memeConsigne(await m.d(r.consigne_c, "routines:consigne").catch(() => ""), consigne)) return true;
+  return false;
+}
+
+/** Un agent qui ne peut plus travailler (son spécialiste a quitté le catalogue) ne reçoit aucune routine ; le clone, toujours. */
+const indisponible = { statut: 409 as const, erreur: "agent indisponible", champ: "agent" };
+export const travaille = (m: Magasin, agent: number) => agent === PREMIER || peutTravailler(m, agent);
+
 export async function creer(m: Magasin, corps: Record<string, unknown>): Promise<Ecriture> {
   const e = lireEntree(m, corps, true);
   if (estRefus(e)) return e;
+  if (!(await travaille(m, e.agent as number))) return indisponible;
   if (m.compte("SELECT COUNT(*) AS n FROM routines") >= ROUTINES_MAX) return { statut: 409, erreur: "trop de routines", champ: "routines" };
   const maintenant = Date.now();
   m.sql(
-    "INSERT INTO routines (agent, consigne_c, frequence, active, cree_le, maj_le) VALUES (?, ?, ?, ?, ?, ?)",
-    e.agent as number, await m.c(e.consigne as string, "routines:consigne"), JSON.stringify(e.frequence), e.active === false ? 0 : 1, maintenant, maintenant,
+    "INSERT INTO routines (agent, titre_c, consigne_c, frequence, active, cree_le, maj_le) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    e.agent as number, e.titre ? await m.c(e.titre, "routines:titre") : null, await m.c(e.consigne as string, "routines:consigne"), JSON.stringify(e.frequence), e.active === false ? 0 : 1,
+    maintenant, maintenant,
   );
   const id = m.dernier();
   await replanifier(m, id);
@@ -222,12 +274,14 @@ export async function modifier(m: Magasin, id: number, corps: Record<string, unk
   if (!ligne(m, id)) return { statut: 404, erreur: "routine introuvable", champ: "id" };
   const e = lireEntree(m, corps, false);
   if (estRefus(e)) return e;
+  if (e.agent !== undefined && !(await travaille(m, e.agent))) return indisponible;
   // Active sans plus aucune occurrence (une fois, dont la date est passée) : refusée.
   const avant = ligne(m, id);
   const f = e.frequence ?? (JSON.parse(avant.frequence) as Frequence);
   if ((e.active ?? avant.active === 1) && prochainInstant(f, m.config().fuseau, Date.now()) === null) return { statut: 400, erreur: "frequence invalide", champ: "frequence" };
   const poses: [string, string | number | null][] = [];
   if (e.agent !== undefined) poses.push(["agent", e.agent]);
+  if (e.titre !== undefined) poses.push(["titre_c", e.titre ? await m.c(e.titre, "routines:titre") : null]);
   if (e.consigne !== undefined) poses.push(["consigne_c", await m.c(e.consigne, "routines:consigne")]);
   if (e.frequence !== undefined) poses.push(["frequence", JSON.stringify(e.frequence)]);
   if (e.active !== undefined) poses.push(["active", e.active ? 1 : 0]);
@@ -239,6 +293,9 @@ export async function modifier(m: Magasin, id: number, corps: Record<string, unk
   m.sql("UPDATE routines SET derniere = NULL, dernier_etat = NULL WHERE id = ? AND dernier_etat IN ('coupee', 'attente')", id);
   // Désactivée, ou une autre consigne : ses propositions en attente sont closes.
   if (e.active === false || e.consigne !== undefined) await fermer(m, id);
+  // Un « Lancer maintenant » qui attend encore ne part pas avec une autre routine que celle du clic (et celui que l'alarme a
+  // déjà sorti est relu à maj_le, lancerMaintenant).
+  if (poses.length) m.sql("DELETE FROM echeances WHERE genre = ? AND json_extract(donnees, '$.id') = ?", LANCEE, id);
   await replanifier(m, id);
   return { routine: await vue(m, ligne(m, id)) };
 }
@@ -261,7 +318,7 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
   m.ctx.storage.transactionSync(() => {
     m.sql("UPDATE taches SET fil_c = NULL, cause_c = NULL WHERE id IN (SELECT tache FROM routines_taches WHERE routine = ?)", id);
     m.sql("DELETE FROM routines_taches WHERE routine = ?", id);
-    m.sql("DELETE FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') = ?", id);
+    m.sql("DELETE FROM echeances WHERE genre IN ('routine', ?) AND json_extract(donnees, '$.id') = ?", LANCEE, id);
     m.sql("DELETE FROM routines WHERE id = ?", id);
   });
   return { supprime: true };
@@ -283,6 +340,8 @@ async function noter(m: Magasin, id: number, prevue: number, etat: Etat, tache: 
  * leur prochaine occurrence montrée à l'instant où l'échéance reviendra (`quand`). Appelée avant la mise de côté.
  */
 export function mettreDeCote(m: Magasin, etat: "coupee" | "attente", quand: number, maintenant = Date.now()): void {
+  // Un « Lancer maintenant » n'est jamais remis à plus tard : il part tout de suite ou pas du tout.
+  m.sql("DELETE FROM echeances WHERE genre = ? AND quand <= ?", LANCEE, maintenant);
   for (const e of m.sql<{ donnees: string }>("SELECT donnees FROM echeances WHERE genre = 'routine' AND quand <= ?", maintenant)) {
     const d = JSON.parse(e.donnees) as { id?: unknown; prevue?: unknown };
     if (Number.isSafeInteger(d.id) && Number.isSafeInteger(d.prevue))
@@ -291,6 +350,52 @@ export function mettreDeCote(m: Magasin, etat: "coupee" | "attente", quand: numb
         d.prevue as number, etat, quand, d.id as number,
       );
   }
+}
+
+/**
+ * Après un retour à un instant donné (plan 29, lot S9, instance.apresRestauration) : chaque routine active est recalée sur sa
+ * prochaine occurrence après maintenant, sans être lancée, qu'elle ait une échéance ou non, que celle-ci soit marquée (coupée,
+ * le clone qui attend), repoussée d'une heure par la coupure générale ou sans marque. Une occurrence encore à venir reste
+ * celle qu'elle était. Une routine « une fois » dont la date est passée est désactivée, comme executer le fait ; jamais une
+ * routine active sans prochaine. Un « Lancer maintenant » en attente est retiré. Rien de ce qui attendait avant l'instant
+ * rendu ne repart, pas même à la relance (instance.couperParMegga, qui ne reprend que les échéances marquées). Rend le nombre
+ * de routines recalées ou désactivées.
+ */
+export async function avancerApresRestauration(m: Magasin, maintenant = Date.now()): Promise<number> {
+  m.sql("DELETE FROM echeances WHERE genre = ?", LANCEE);
+  let n = 0;
+  for (const { id } of m.sql<{ id: number }>("SELECT id FROM routines WHERE active = 1 ORDER BY id")) {
+    // Une par une : une routine illisible est comptée, les suivantes passent quand même.
+    try {
+      if (await recalerApresRestauration(m, id, maintenant)) n++;
+    } catch {
+      m.compter("routines_restauration_illisibles");
+    }
+  }
+  return n;
+}
+
+/** Une routine active recalée après un retour (avancerApresRestauration) : vrai si elle a changé. */
+async function recalerApresRestauration(m: Magasin, id: number, maintenant: number): Promise<boolean> {
+  const r = ligne(m, id);
+  if (!r || r.active !== 1) return false;
+  const e = m.sql<{ quand: number; donnees: string }>("SELECT quand, donnees FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') = ?", id);
+  const f = JSON.parse(r.frequence) as Frequence;
+  const prochaine = prochainInstant(f, m.config().fuseau, maintenant);
+  const d = e.length === 1 ? (JSON.parse(e[0].donnees) as { prevue?: unknown; coupee?: unknown; attente?: unknown }) : null;
+  // Déjà juste : une seule échéance, sans marque, à l'heure et sur l'occurrence qui vient.
+  if (prochaine !== null && d && e[0].quand === prochaine && d.prevue === prochaine && d.coupee === undefined && d.attente === undefined) return false;
+  if (prochaine === null && "une_fois" in f) {
+    // Comme executer pour une occurrence manquée : désactivée, notée (sa cause : mise de côté, sinon en retard) et comptée.
+    m.sql("UPDATE routines SET active = 0 WHERE id = ?", id);
+    await replanifier(m, id, maintenant);
+    const cause = r.derniere === f.une_fois && (r.dernier_etat === "coupee" || r.dernier_etat === "attente") ? r.dernier_etat : "en_retard";
+    await noter(m, id, f.une_fois, cause);
+    m.compter("routines_sautees");
+    return true;
+  }
+  await replanifier(m, id, maintenant);
+  return true;
 }
 
 /**
@@ -327,9 +432,12 @@ async function tacheDeLaRoutine(m: Magasin, r: Ligne, consigne: string): Promise
   };
   if (r.agent === PREMIER) {
     const d = await dossier(m, consigne);
-    return { ...base, systeme: d.stable, variable: `${d.variable}${variable}`, outils: OUTILS_CLONE, tiers: true };
+    // Lancer un workflow (sous-lot W1) : son entrée est un contenu reçu, un seul par passage (workflows.ts) ; seuls ceux qui
+    // n'ont pas besoin du titulaire sont offerts.
+    const lance = lanceur(m, undefined, undefined, { sansLeTitulaire: true });
+    return { ...base, systeme: d.stable, variable: `${d.variable}${variable}`, outils: OUTILS_CLONE, tiers: true, ...(lance ? { workflow: lance } : {}) };
   }
-  const t = await tacheDe(m, r.agent, consigne, false);
+  const t = await tacheDe(m, r.agent, consigne, false, { sansLeTitulaire: true });
   return { ...base, ...t, cartes: false, variable: `${t.variable}${variable}` };
 }
 
@@ -342,6 +450,10 @@ export async function executer(m: Magasin, id: number, prevue: number): Promise<
   const attendue = r.prochaine === prevue || (r.derniere === prevue && (r.dernier_etat === "coupee" || r.dernier_etat === "attente"));
   if (!attendue) {
     m.compter("routines_perimees");
+    // Jamais une routine active sans horaire : sa marque de mise de côté a pu être recouverte par une occurrence lancée
+    // (« Lancer maintenant », noter) ; l'occurrence mise de côté est alors perdue, la suivante planifiée.
+    // Comme secours : après l'occurrence prévue, au plus une heure en arrière (celle de l'heure écoulée part encore).
+    if (!m.sql("SELECT 1 FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') = ?", id).length) await replanifier(m, id, Math.max(prevue, Date.now() - TOLERANCE_MS));
     return;
   }
   const maintenant = Date.now();
@@ -359,19 +471,29 @@ export async function executer(m: Magasin, id: number, prevue: number): Promise<
     m.compter("routines_sautees");
     return;
   }
-  // Avant tout appel de modèle et tout crédit. Comme une délégation : sans crédit, rien n'est lancé, jamais une tranche de
-  // l'usage achetée sans le titulaire.
-  const saut: Etat | null =
-    m.reglage("pause") === "1" ? "pause" : m.reglage("coupe_megga") === "1" ? "coupee" : arrete(m) || attente(m, POIDS.tache) !== null ? "attente" : m.depenseDuJour().atteint ? "plafond" : null;
-  if (saut) {
-    await noter(m, id, prevue, saut);
+  await occurrence(m, r, id, prevue);
+}
+
+/** Ce qui saute une occurrence avant tout appel de modèle et tout crédit, ou null : la pause, la coupure par MEGGA, le clone qui
+ * attend (sans crédit, rien n'est lancé, jamais une tranche de l'usage achetée sans le titulaire), le plafond du jour. */
+function saut(m: Magasin): Etat | null {
+  return m.reglage("pause") === "1" ? "pause" : m.reglage("coupe_megga") === "1" ? "coupee" : arrete(m) || attente(m, POIDS.tache) !== null ? "attente" : m.depenseDuJour().atteint ? "plafond" : null;
+}
+
+/** Une occurrence attendue, à mener : sautée avant tout crédit, ou sa tâche lancée et notée (l'horaire et « Lancer maintenant »). */
+async function occurrence(m: Magasin, r: Ligne, id: number, prevue: number): Promise<void> {
+  const s = saut(m);
+  if (s) {
+    await noter(m, id, prevue, s);
     m.compter("routines_sautees");
     return;
   }
 
   let tache: Tache;
+  let consigne: string;
   try {
-    tache = await tacheDeLaRoutine(m, r, await m.d(r.consigne_c, "routines:consigne"));
+    consigne = await m.d(r.consigne_c, "routines:consigne");
+    tache = await tacheDeLaRoutine(m, r, consigne);
   } catch (x) {
     // Un agent disparu, ou dont le spécialiste a quitté le catalogue : la routine s'arrête, rien n'est lancé ni facturé.
     if (x instanceof Error && (x.message === "agent introuvable" || x.message === "spécialiste introuvable")) {
@@ -385,10 +507,96 @@ export async function executer(m: Magasin, id: number, prevue: number): Promise<
     await noter(m, id, prevue, "panne");
     return;
   }
+  const quoi = await quoiDeLaRoutine(m, r.titre_c, consigne);
   m.compter("routines_menees");
   m.sql("INSERT INTO routines_taches (routine, tache) VALUES (?, ?)", id, tache.id as string);
   // Le titulaire peut l'arrêter pendant qu'elle tourne, jusqu'à ce que son occurrence soit notée (lot G).
-  await pendant(m, { tache: tache.id as string, agent: r.agent, genre: "routine" }, () => mener(m, id, prevue, tache));
+  await pendant(m, { tache: tache.id as string, agent: r.agent, genre: "routine", quoi }, () => mener(m, id, prevue, tache));
+}
+
+/**
+ * Ce que fait une routine, en clair, pour la ligne de sa tâche en cours dans le Journal : son titre, ou sa consigne pour une
+ * routine sans titre (celles d'avant le schéma 25), comme la vue « Prévu ». Un titre illisible laisse la consigne.
+ */
+export async function quoiDeLaRoutine(m: Magasin, titre_c: string | null, consigne: string): Promise<string> {
+  const titre = titre_c ? await m.d(titre_c, "routines:titre").catch(() => null) : null;
+  return titre || consigne;
+}
+
+// ---------- Lancer maintenant ----------
+
+/** L'échéance d'un « Lancer maintenant », une seule en attente par routine. */
+export const LANCEE = "routine_lancee";
+
+/** Les lancements que l'alarme a sortis de leur échéance et qui ne sont pas encore notés, par routine (une instance). */
+const enVolDe = new WeakMap<Magasin, Map<number, number>>();
+const enVol = (m: Magasin) => {
+  let v = enVolDe.get(m);
+  if (!v) enVolDe.set(m, (v = new Map()));
+  return v;
+};
+
+/** L'alarme sort l'échéance d'un lancement : en vol jusqu'à ce qu'il soit noté ou abandonné ; rend de quoi l'y retirer. */
+export function prendreLancee(m: Magasin, id: number): () => void {
+  const v = enVol(m);
+  v.set(id, (v.get(id) ?? 0) + 1);
+  return () => {
+    const n = (v.get(id) ?? 1) - 1;
+    if (n > 0) v.set(id, n);
+    else v.delete(id);
+  };
+}
+
+/** Un lancement de cette routine attend l'alarme (sous la tolérance) ou tourne encore ? */
+const lancee = (m: Magasin, id: number, maintenant: number) =>
+  enVol(m).has(id) ||
+  m.sql("SELECT 1 FROM echeances WHERE genre = ? AND json_extract(donnees, '$.id') = ? AND json_extract(donnees, '$.le') > ?", LANCEE, id, maintenant - TOLERANCE_MS).length > 0;
+
+const majDe = (m: Magasin, id: number) => m.sql<{ maj_le: number }>("SELECT maj_le FROM routines WHERE id = ?", id)[0]?.maj_le ?? null;
+
+export type Lancement = { lancee: true } | ({ statut: 404 | 409 } & RefusChamp);
+
+/**
+ * « Lancer maintenant » (le Journal, « Prévu ») : une occurrence de plus, tout de suite, menée par l'alarme en série avec les
+ * autres tâches, comme celles de l'horaire, avec les mêmes gardes (lancerMaintenant). L'horaire ne bouge pas : la prochaine
+ * occurrence reste planifiée, une routine « une fois » comprise. Refusée pour une routine en pause, un agent qui ne travaille
+ * plus, un clone qui sauterait l'occurrence (pause, coupure, attente, plafond : rien n'est planifié pour être sauté), un
+ * lancement qui attend ou tourne encore (deux clics, deux onglets : une seule occurrence, payée une fois). Le contrôle et
+ * l'écriture de l'échéance se suivent sans rendre la main.
+ */
+export async function lancer(m: Magasin, id: number): Promise<Lancement> {
+  const r = ligne(m, id);
+  if (!r) return { statut: 404, erreur: "routine introuvable", champ: "id" };
+  if (r.active !== 1) return { statut: 409, erreur: "routine en pause", champ: "active" };
+  if (!(await travaille(m, r.agent))) return indisponible;
+  const s = saut(m);
+  if (s) return { statut: 409, erreur: `clone indisponible : ${s}`, champ: "etat" };
+  const maintenant = Date.now();
+  if (lancee(m, id, maintenant)) return { statut: 409, erreur: "routine déjà lancée", champ: "id" };
+  const maj = majDe(m, id);
+  if (maj === null) return { statut: 404, erreur: "routine introuvable", champ: "id" };
+  await m.planifier(LANCEE, maintenant, { id, le: maintenant, maj });
+  m.compter("routines_lancees");
+  return { lancee: true };
+}
+
+/**
+ * L'échéance d'un « Lancer maintenant » (instance.ts, alarm), en série avec les autres tâches. Tout est relu : la routine
+ * supprimée, mise en pause ou modifiée depuis le clic (maj_le) n'est pas menée ; un lancement retenu plus d'une heure
+ * (l'instance redémarrée) est abandonné ; rien n'est noté dans ces cas, la dernière fois reste celle d'avant. Puis les mêmes
+ * gardes que l'horaire, avant tout appel de modèle et tout crédit.
+ */
+export async function lancerMaintenant(m: Magasin, id: number, le: number, maj: number): Promise<void> {
+  const r = ligne(m, id);
+  if (!r || r.active !== 1 || !Number.isSafeInteger(le) || le <= 0 || majDe(m, id) !== maj) {
+    m.compter("routines_perimees");
+    return;
+  }
+  if (Date.now() - le > TOLERANCE_MS) {
+    m.compter("routines_sautees");
+    return;
+  }
+  await occurrence(m, r, id, le);
 }
 
 async function mener(m: Magasin, id: number, prevue: number, tache: Tache): Promise<void> {

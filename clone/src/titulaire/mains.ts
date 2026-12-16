@@ -9,6 +9,7 @@ import * as boite from "./boite";
 import { accesBoite, compteBoite, type Domaine, ecritureBoite, estBranche, NOMS, serviceDe, servicesDe } from "./comptes";
 import type { Magasin } from "./magasin";
 import { estTiers } from "./tiers";
+import { fichiersPieces } from "./documents";
 
 /** Le nom de la boîte et de son fournisseur, dans ce que le clone lit (jamais le nom d'un modèle). */
 const BOITE: Record<Fournisseur, string> = { google: "Gmail", microsoft: "Outlook" };
@@ -182,15 +183,32 @@ async function retenir(m: Magasin, x: MailLu): Promise<number> {
 /** Un terme de recherche : sans guillemets ni parenthèses, qui changeraient la recherche. */
 const terme = (v: unknown) => String(v ?? "").replace(/["()\r\n{}]/g, " ").trim().slice(0, 100);
 
-export async function chercherMails(m: Magasin, e: Record<string, unknown>): Promise<string> {
+/** Le corps du premier mail trouvé, rendu à une étape de workflow (lot du corps, choix de Julien du 14.12.2026) : 4 000 signes. */
+export const CORPS_PREMIER_MAX = 4000;
+
+/**
+ * Les mails trouvés, par leurs en-têtes. `corpsPremier` (lot du corps, choix de Julien du 14.12.2026) : posé par l'interprète
+ * des workflows seul (workflows.ts, simpleSuivi, par executerOutil et faire), jamais par une clé de l'entrée ni du schéma de
+ * l'outil ; le premier mail porte alors son corps, coupé à CORPS_PREMIER_MAX. Il est relu à part (boite.mail, la lecture de
+ * lire_mail) plutôt que par un lot avec corps : chez Gmail, un lot avec corps lirait les vingt mails en entier ; chez
+ * Microsoft, il ferait venir les vingt corps dans la même réponse. Une lecture de plus, d'un seul mail. Le corps n'est
+ * jamais gardé (retenir n'écrit que les en-têtes). Le mail disparu entre la recherche et sa lecture, ou la relecture en panne :
+ * rendu sans corps, et l'étape qui l'a déclaré échoue (workflows.ts, simpleSuivi, `corps_absent`).
+ */
+export async function chercherMails(m: Magasin, e: Record<string, unknown>, corpsPremier = false): Promise<string> {
+  const acces = await accesPour(m, "mail", false);
   const r = await boite.lot(
     m,
-    await accesPour(m, "mail", false),
+    acces,
     { dossier: e.non_lus ? "reception" : "tous", ...(terme(e.de) ? { de: terme(e.de) } : {}), ...(terme(e.requete) ? { mots: terme(e.requete) } : {}), ...(e.non_lus ? { nonLus: true } : {}) },
     { nombre: 20, corps: false },
   );
-  const l = [];
+  const l: Record<string, unknown>[] = [];
   for (const x of r.mails) l.push({ id: await retenir(m, x), sens: x.sens, de: x.de, a: x.a, sujet: x.sujet, date: new Date(x.date).toISOString() });
+  if (corpsPremier && r.mails.length) {
+    const lu = await boite.mail(m, acces, r.mails[0].id).catch(() => null);
+    if (lu) l[0].corps = lu.corps.slice(0, CORPS_PREMIER_MAX);
+  }
   return JSON.stringify(l);
 }
 
@@ -203,21 +221,33 @@ export async function lireMail(m: Magasin, id: number): Promise<string> {
   return JSON.stringify({ id, de: lu.de, a: lu.a, sujet: lu.sujet, date: new Date(lu.date).toISOString(), corps: lu.corps });
 }
 
+/** Le domaine des identifiants de message des mails du clone. */
+const DOMAINE_MESSAGE = "clone.megga.ai";
+
+/** Un mail parti du clone, reconnu à son identifiant de message (« <…@clone.megga.ai> »). */
+export function duClone(messageId: string | undefined): boolean {
+  return !!messageId && messageId.replace(/[<>]/g, "").trim().toLowerCase().endsWith(`@${DOMAINE_MESSAGE}`);
+}
+
 /**
  * Un mail à envoyer : gardé dans sa fenêtre d'annulation, puis envoyé par l'alarme (partir). La réponse à un mail lu chez
- * Gmail reste dans son fil.
+ * Gmail reste dans son fil. Ses pièces jointes (sous-lot W4), déjà vérifiées au « oui » (faire.ts), y sont gardées par leur
+ * numéro et leur agent, jamais leurs octets : elles sont relues et recousues au départ (partir).
  */
-export async function prevoirEnvoi(m: Magasin, e: Record<string, unknown>): Promise<string> {
+export async function prevoirEnvoi(m: Magasin, e: Record<string, unknown>, jointes?: { pieces: number[]; agent: number }): Promise<string> {
   await accesPour(m, "mail", true);
   const enReponse = e.en_reponse_a !== undefined ? gmailDe(m, e.en_reponse_a, e.gmail_reponse)?.externe : null;
   // Un identifiant de message propre à cet envoi : un nouvel essai vérifie d'abord chez Gmail qu'il n'est pas déjà parti.
-  const messageId = `<${crypto.randomUUID()}@clone.megga.ai>`;
+  const messageId = `<${crypto.randomUUID()}@${DOMAINE_MESSAGE}>`;
+  // tente : faux jusqu'à la première vraie tentative d'envoi (partir) ; une panne de lecture avant elle n'en est pas une.
   const mail = {
+    tente: false,
     a: String(e.a ?? ""),
     sujet: String(e.sujet ?? "").slice(0, 500),
     corps: signer(String(e.corps ?? "").slice(0, 20000), signature(m)),
     messageId,
     ...(enReponse ? { enReponseA: enReponse } : {}),
+    ...(jointes?.pieces.length ? { pieces: jointes.pieces, agent: jointes.agent } : {}),
   };
   const part = Date.now() + FENETRE_ENVOI_MS;
   m.sql(
@@ -266,7 +296,9 @@ async function partirSeul(m: Magasin, id: number, s: { entree_c: string | null; 
     m.compter("mails_en_echec");
     await notifier(m, sujet ? `Un mail n'est pas parti : ${sujet.slice(0, 120)}` : "Un mail n'est pas parti.");
   };
-  let mail: { a: string; sujet: string; corps: string; messageId: string; enReponseA?: string };
+  // lectures : les nouveaux essais d'avant toute tentative d'envoi (une pièce illisible, un accès en panne). Ils sont comptés
+  // dans l'entrée, jamais dans « essais » : un mail jamais tenté reste annulable (annuler, annulerNeuves).
+  let mail: { a: string; sujet: string; corps: string; messageId: string; enReponseA?: string; pieces?: number[]; agent?: number; tente?: boolean; lectures?: number };
   try {
     if (!s.entree_c) throw new Error("entrée vide");
     mail = JSON.parse(await m.d(s.entree_c, "sorties:entree"));
@@ -280,18 +312,48 @@ async function partirSeul(m: Magasin, id: number, s: { entree_c: string | null; 
     await notifier(m, m.reglage("coupe_megga") === "1" ? "Un mail n'est pas parti : votre clone est arrêté par MEGGA." : "Un mail n'est pas parti : votre clone est en pause.");
     return;
   }
+  // Une vraie tentative d'envoi a déjà eu lieu : notée dans la sortie juste avant l'appel au fournisseur. Une sortie écrite
+  // avant cette note (sans « tente ») suit l'ancienne règle : tout essai d'avant compte.
+  const tente = typeof mail.tente === "boolean" ? mail.tente : s.essais > 0;
   let r: { id: string; fil: string } | null = null;
   try {
     const acces = await accesPour(m, "mail", true);
-    // Un nouvel essai : le mail est peut-être parti à l'essai d'avant (une réponse perdue). La boîte le dit.
-    if (s.essais > 0) r = await dejaParti(m, acces, mail, s.cree_le);
-    r ??= await boite.envoyer(m, acces, mail);
+    // Un nouvel essai après une vraie tentative : le mail est peut-être parti (une réponse perdue). La boîte le dit, avant de
+    // relire les pièces : parti, il l'est avec elles, même si un document a changé depuis.
+    if (tente) r = await dejaParti(m, acces, mail, s.cree_le);
+    if (!r) {
+      // Les pièces jointes (sous-lot W4) : leurs règles relues et leurs fichiers recousus au départ. Un document supprimé,
+      // passé sensible ou trop lourd depuis le « oui » : le mail ne part pas, sans nouvel essai. Une lecture en panne est
+      // réessayée, sans compter comme une tentative d'envoi.
+      let pieces: { nom: string; type: string; octets: Uint8Array }[] = [];
+      if (mail.pieces?.length) {
+        const f = typeof mail.agent === "number" ? await fichiersPieces(m, mail.agent, mail.pieces) : ({ refus: "introuvable" } as const);
+        if ("refus" in f) {
+          m.compter("pieces_refusees");
+          throw new Error(f.refus === "introuvable" ? "pièce jointe introuvable" : "pièce jointe refusée");
+        }
+        pieces = f.fichiers;
+      }
+      // La tentative notée avant l'appel : une instance redémarrée pendant l'envoi vérifie aussi au nouvel essai.
+      if (mail.tente !== true) {
+        mail.tente = true;
+        m.sql("UPDATE sorties SET entree_c = ? WHERE id = ?", await m.c(JSON.stringify(mail), "sorties:entree"), id);
+      }
+      const { pieces: _p, agent: _a, tente: _t, lectures: _l, ...envoi } = mail;
+      r = await boite.envoyer(m, acces, pieces.length ? { ...envoi, pieces } : envoi);
+    }
   } catch (x) {
     const message = (x as Error).message;
     const definitif = /non autorisées|rebrancher|non branché|invalide|refusé|introuvable/.test(message);
-    if (!definitif && s.essais < ESSAIS_ENVOI) {
+    const lectures = typeof mail.lectures === "number" ? mail.lectures : 0;
+    if (!definitif && s.essais + lectures < ESSAIS_ENVOI) {
       const part = Date.now() + 60_000;
-      m.sql("UPDATE sorties SET essais = essais + 1, part_le = ? WHERE id = ?", part, id);
+      // Jamais tenté (tente faux) : le mail n'est certainement pas parti, l'essai est compté dans l'entrée. Une sortie sans
+      // « tente » (écrite avant cette note), ou déjà tentée : l'ancienne règle, « essais ».
+      if (mail.tente === false) {
+        mail.lectures = lectures + 1;
+        m.sql("UPDATE sorties SET entree_c = ?, part_le = ? WHERE id = ?", await m.c(JSON.stringify(mail), "sorties:entree"), part, id);
+      } else m.sql("UPDATE sorties SET essais = essais + 1, part_le = ? WHERE id = ?", part, id);
       await m.planifier("envoi", part, { id });
       return;
     }
@@ -330,7 +392,9 @@ async function dejaParti(m: Magasin, acces: boite.Acces, mail: { a: string; suje
   // « entete »), coupé à 300 signes à la lecture ; les blancs comptés une fois (Gmail et Outlook les replient parfois).
   const forme = (t: string) => t.replace(/[\r\n\u2028\u2029]+/g, " ").trim().slice(0, 300).replace(/\s+/g, " ").trim();
   const sujet = forme(mail.sujet);
-  const x = recents.mails.find((y) => forme(y.sujet) === sujet && y.a.toLowerCase().includes(a) && y.date >= depuis - 60_000);
+  // Un mail déjà dit parti par une autre sortie (une première relance au même client, au même sujet) n'est jamais celui-ci.
+  const autre = (externe: string) => m.sql("SELECT 1 FROM sorties WHERE genre = 'mail' AND externe = ?", externe).length > 0;
+  const x = recents.mails.find((y) => forme(y.sujet) === sujet && y.a.toLowerCase().includes(a) && y.date >= depuis - 60_000 && !autre(y.id));
   return x ? { id: x.id, fil: x.fil } : null;
 }
 
@@ -345,7 +409,8 @@ export async function relancerPerdus(m: Magasin): Promise<void> {
 /**
  * Annuler un mail encore dans sa fenêtre, par sa ligne du journal. Vrai s'il ne partira pas. Jamais après un premier essai
  * d'envoi (essais > 0 : une réponse perdue, une instance redémarrée) : il a pu partir, il suit son cours (vérifié, puis
- * envoyé ou dit incertain).
+ * envoyé ou dit incertain). Un nouvel essai d'avant toute tentative (une pièce illisible) n'est pas compté dans « essais »
+ * (partirSeul, « lectures ») : ce mail-là reste annulable.
  */
 export function annuler(m: Magasin, episode: number): boolean {
   const s = m.sql<{ id: number }>("SELECT id FROM sorties WHERE episode = ? AND genre = 'mail' AND etat = 'en_attente' AND essais = 0", episode)[0];
@@ -365,6 +430,23 @@ export async function annulerTout(m: Magasin): Promise<number> {
   return l.length;
 }
 
+/**
+ * Après un retour à un instant donné (plan 29, lot S9, instance.apresRestauration) : chaque mail encore dans sa fenêtre
+ * d'annulation et jamais tenté est annulé, son texte retiré du journal. Un mail déjà tenté (essais) reste tel quel : il a pu
+ * partir. Rend leur nombre.
+ */
+export async function annulerAvantEnvoi(m: Magasin): Promise<number> {
+  let n = 0;
+  for (const { id } of m.sql<{ id: number }>("SELECT id FROM sorties WHERE genre = 'mail' AND etat = 'en_attente' AND essais = 0")) {
+    if (enVol.get(m)?.has(id)) continue;
+    m.sql("UPDATE sorties SET etat = 'annule', entree_c = NULL WHERE id = ?", id);
+    await effacerTexte(m, id);
+    n++;
+  }
+  if (n) m.compter("mails_annules", n);
+  return n;
+}
+
 /** Le texte d'un mail annulé, retiré de sa ligne du journal (après annuler). */
 export const oublierTexte = (m: Magasin, episode: number) => {
   const s = m.sql<{ id: number }>("SELECT id FROM sorties WHERE episode = ? AND genre = 'mail' AND etat = 'annule'", episode)[0];
@@ -375,6 +457,24 @@ export const oublierTexte = (m: Magasin, episode: number) => {
 export function lier(m: Magasin, episode: number): void {
   for (const id of neuves.get(m) ?? []) m.sql("UPDATE sorties SET episode = ? WHERE id = ? AND episode IS NULL", episode, id);
   neuves.delete(m);
+}
+
+/**
+ * Le « oui » qui n'a plus lieu d'être (la proposition échue ou close, son workflow arrêté pendant qu'il se faisait) : les
+ * mails que l'action vient de prévoir, encore dans leur fenêtre et jamais tentés, sont annulés. Vrai si l'action n'a rien
+ * laissé d'autre (rien d'autre n'est parti) ; faux sinon, et rien n'est annulé : ce qui est fait reste fait.
+ */
+export function annulerNeuves(m: Magasin): boolean {
+  const ids = neuves.get(m) ?? [];
+  if (!ids.length) return false;
+  for (const id of ids) {
+    const s = m.sql<{ genre: string; etat: string; essais: number }>("SELECT genre, etat, essais FROM sorties WHERE id = ?", id)[0];
+    if (!s || s.genre !== "mail" || s.etat !== "en_attente" || s.essais > 0 || enVol.get(m)?.has(id)) return false;
+  }
+  for (const id of ids) m.sql("UPDATE sorties SET etat = 'annule', entree_c = NULL WHERE id = ?", id);
+  neuves.delete(m);
+  m.compter("mails_annules_echus", ids.length);
+  return true;
 }
 
 /** Avant une action : aucune sortie d'une action d'avant (qui aurait échoué en route) ne se rattache à elle. */

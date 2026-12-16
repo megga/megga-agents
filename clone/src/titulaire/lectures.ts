@@ -10,12 +10,15 @@ import { DOMAINES, GENRES } from "./autonomie";
 import { consignesClone, type Dossier, dossierDuTour } from "./identite";
 import { proches } from "./sens";
 import { comptesBranches } from "./comptes";
-import { lireServices } from "./utilisation";
+import { lireServices, logoTiers } from "./utilisation";
+import { sansFournisseur } from "../../commun/fournisseur";
 import { theme } from "./theme";
+import { ETIQUETTE_CARTE_ADRESSE, fenetreCle, outilVuDehors } from "./tiers";
 import type { Magasin } from "./magasin";
 import type { Carte } from "./outils";
 import { lireCarte } from "./question";
 import { etatQuestion } from "./reprise";
+import { lireCarte as carteRoutine } from "./routines-proposees";
 import type { VuePiece } from "../../commun/pieces";
 import { piecesLues } from "./pieces";
 
@@ -98,21 +101,29 @@ export async function portrait(m: Magasin, avecDecisions = true) {
 }
 
 /**
- * Ce que le titulaire a écrit lui-même, sans ce qu'il cite (lignes « > », et tout après « Le … a écrit : » ou
- * « On … wrote: »), qui vient d'un autre.
+ * Ce que le titulaire a écrit lui-même, sans ce qu'il cite (lignes « > », et tout après « Le … a écrit : »,
+ * « On … wrote: », « Am … schrieb … : », « Il … ha scritto: » ou un en-tête « De : », « Von: », « Da: »…), qui vient d'un autre.
+ * En allemand et en italien, la ligne finit par le deux-points : « Il cliente ha scritto che… » reste. Une espace
+ * insécable avant le deux-points compte comme une espace.
  */
 export function sansCitations(t: string): string {
   const garde: string[] = [];
   for (const l of t.split("\n")) {
-    if (/^\s*(?:Le .{0,200} a écrit|On .{0,200} wrote|-{2,}\s*(?:Original|Message d'origine)|De ?:|From ?:)/i.test(l)) break;
+    if (
+      /^\s*(?:Le .{0,200} a écrit|On .{0,200} wrote|Am .{0,200} schrieb .{0,200}:\s*$|Il .{0,200} ha scritto\s*:\s*$|-{2,}\s*(?:Original|Message d'origine)|(?:De|From|Von|Da|Gesendet|Inviato)[ \u00a0\u202f]?:)/i.test(l)
+    )
+      break;
     if (!/^\s*>/.test(l)) garde.push(l);
   }
   return garde.join("\n").trim();
 }
 
 /** Un exemple d'écriture du titulaire : sans ce qu'il cite ; sur une ligne, les retours devenant « / », et borné. */
-function exemple(t: string): string {
-  return ligne(sansCitations(t).split("\n").join(" / ").replace(/(?:\s*\/\s*)+$/, ""));
+export function exemple(t: string): string {
+  const s = sansCitations(t).split("\n").join(" / ");
+  let fin = s.length;
+  while (fin > 0 && /[\s/]/.test(s[fin - 1])) fin--;
+  return ligne(s.slice(0, fin));
 }
 
 /** Les personnes non confirmées que le dossier d'une tâche nomme, au plus. */
@@ -290,13 +301,33 @@ export async function conversation(m: Magasin, limite = 50, avant?: number, seul
   return l;
 }
 
+/** Un logo sur notre domaine : le motif de la console (console/src/lib/clone-outils.ts, LOGO), recopié, la console n'important rien du clone. */
+const LOGO = /^\/logos\/[a-z0-9_]{1,40}\.(svg|png|webp|jpg)$/;
+
 /**
  * Les cartes telles que l'app les lit (lot G) : une question à choix déchiffrée, avec son état et l'option choisie ; jamais
- * son chiffré. Une question illisible est montrée close, sans texte.
+ * son chiffré. Une question illisible est montrée close, sans texte. Une routine proposée (routines-proposees.ts), relue dans
+ * sa table : son titre, son agent, sa fréquence, sa prochaine occurrence, son état ; jamais sa consigne.
  */
 export async function cartesLues(m: Magasin, cartes: Carte[]): Promise<Carte[]> {
   const l: Carte[] = [];
   for (const c of cartes) {
+    if (c.genre === "routine") {
+      l.push(await carteRoutine(m, c.id));
+      continue;
+    }
+    if (c.genre === "connexion") {
+      // Gardée avant le sous-lot 26.1, elle a pu porter un logo chez le fournisseur de connexions, ou son nom : le logo est
+      // repris de notre domaine (/logos/), le nom relu.
+      // Une application à clé (26.8) : ses champs et sa page d'accord tels que GET /outils les donne, et l'adresse du site
+      // déchiffrée ; illisible, elle n'est pas montrée.
+      const { logo: _, adresse_c, champs: _c, accord: _a, adresse: _ad, ...reste } = c;
+      const logo = c.logo && LOGO.test(c.logo) ? c.logo : logoTiers(c.service);
+      const f = c.parCle ? fenetreCle(c.service) : null;
+      const adresse = adresse_c ? await m.d(adresse_c, ETIQUETTE_CARTE_ADRESSE).catch(() => "") : "";
+      l.push({ ...reste, nom: sansFournisseur(c.nom, 60), ...(logo ? { logo } : {}), ...(f ? { champs: f.champs } : {}), ...(f?.accord ? { accord: true as const } : {}), ...(adresse ? { adresse } : {}) });
+      continue;
+    }
     if (c.genre !== "choix") {
       l.push(c);
       continue;
@@ -352,9 +383,16 @@ export async function aValider(m: Magasin) {
   for (const v of m.sql<{ id: number; domaine: string; genre: string; outil: string; entree_c: string; raison: string; expire_le: number }>(
     "SELECT * FROM a_valider WHERE etat = 'en_attente' ORDER BY id",
   ))
-    l.push({ id: v.id, domaine: v.domaine, genre: v.genre, outil: v.outil, entree: JSON.parse(await m.d(v.entree_c, "a_valider:entree")), raison: v.raison, expire: new Date(v.expire_le).toISOString() });
+    l.push({ id: v.id, domaine: v.domaine, genre: v.genre, outil: outilVuDehors(v.outil, v.genre), entree: JSON.parse(await m.d(v.entree_c, "a_valider:entree")), raison: v.raison, expire: new Date(v.expire_le).toISOString() });
   return l;
 }
+
+/** Le résumé d'un épisode (« outil {entrée} ») : un outil tiers par son service et son genre, jamais son nom brut (V2). */
+const resumeVu = (resume: string, genre: string) => {
+  const blanc = resume.indexOf(" ");
+  const outil = blanc < 0 ? resume : resume.slice(0, blanc);
+  return outilVuDehors(outil, genre) + resume.slice(outil.length);
+};
 
 /** Le journal, du plus récent au plus ancien : les `limite` dernières lignes (toutes pour l'export). */
 export async function journal(m: Magasin, limite = 100) {
@@ -363,7 +401,7 @@ export async function journal(m: Magasin, limite = 100) {
     "SELECT * FROM episodes ORDER BY id DESC LIMIT ?",
     limite,
   ))
-    l.push({ id: e.id, domaine: e.domaine, genre: e.genre, resume: await m.d(e.resume_c, "episodes:resume"), resultat: e.resultat, distance: e.distance, le: new Date(e.le).toISOString() });
+    l.push({ id: e.id, domaine: e.domaine, genre: e.genre, resume: resumeVu(await m.d(e.resume_c, "episodes:resume"), e.genre), resultat: e.resultat, distance: e.distance, le: new Date(e.le).toISOString() });
   return l;
 }
 

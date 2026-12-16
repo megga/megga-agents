@@ -1,10 +1,10 @@
+import { redirect } from "next/navigation";
 import { gardePage } from "@/lib/admin/garde";
-import { DossierMois } from "./dossier";
 
-// Le mois en cours, choisi dans la liste d'Argent.
+// L'adresse d'avant du mois en cours : le mois est désormais l'arrivée d'Argent (/admin/argent).
 export default async function PageMois() {
-  const a = await gardePage("couts.voir");
-  return <DossierMois a={a} niveau="h1" />;
+  await gardePage();
+  redirect("/admin/argent");
 }
 
 export const instant = false;

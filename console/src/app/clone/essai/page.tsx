@@ -40,7 +40,7 @@ export default async function PageEssai({ searchParams }: PageProps<"/clone/essa
   return (
     <>
       {parAdresse && <GarderOffreVoulue offre={parAdresse.offre} rythme={parAdresse.rythme} />}
-      <EcranEssai key={e.utilisateur} utilisateur={e.utilisateur} paiement={p} voulue={voulue} />
+      <EcranEssai key={e.utilisateur} utilisateur={e.utilisateur} prenom={e.prenom} paiement={p} voulue={voulue} />
     </>
   );
 }

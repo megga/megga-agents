@@ -68,7 +68,7 @@ def test_oublier_une_conversation(tmp_path):
     etats = stockage.Etats(url)
 
     class Suite(Agent):
-        async def arun(self, texte, user_id=None, session_id=None, images=None):
+        async def arun(self, texte, user_id=None, session_id=None, metadata=None, images=None):
             self.sessions = [*getattr(self, "sessions", []), session_id]
             return await super().arun(texte, user_id=user_id, session_id=session_id, images=images)
 

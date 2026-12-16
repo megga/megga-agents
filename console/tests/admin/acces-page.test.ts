@@ -1,9 +1,8 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ClesLogiciels, ComptesClient, CreerCle, Jetons } from "@/app/admin/(espace)/clients/[id]/acces/acces";
-import PageAcces from "@/app/admin/(espace)/clients/[id]/acces/page";
-import { ChoixPays } from "@/app/admin/(espace)/clients/[id]/pays";
+import { ClesLogiciels, ComptesClient, CreerCle, Jetons } from "@/app/admin/(espace)/entreprises/[id]/acces/acces";
+import PageAcces from "@/app/admin/(espace)/entreprises/[id]/acces/page";
 import { RefusChamps } from "@/lib/admin/atelier";
 import { creerRole } from "@/lib/admin/roles";
 import { TA } from "@/lib/admin/textes";
@@ -98,15 +97,14 @@ describe("l'onglet Accès", () => {
     expect(elements(await page(), ComptesClient)[0].props.comptes).toMatchObject([{ id: "invite", deuxFacteurs: true, main: true }]);
   });
 
-  it("les jetons, les clés des logiciels (rien de plus que ce que l'écran montre) et le pays", async () => {
+  it("les jetons et les clés des logiciels (rien de plus que ce que l'écran montre) ; le pays est en tête du dossier", async () => {
     const arbre = await page();
     expect(elements(arbre, Jetons)[0].props).toEqual({ id: "garage-essai", nom: "Garage" });
     expect(elements(arbre, CreerCle)).toHaveLength(1);
     expect(elements(arbre, ClesLogiciels)[0].props).toEqual({ id: "garage-essai",
       cles: [{ id: "d15a76f57ee4", logiciel: "caisse", parMinute: 30, creeLe: TA.moment(1_800_000_000).slice(0, 10), retireeLe: null }] });
     expect(JSON.stringify(elements(arbre, ClesLogiciels)[0].props)).not.toContain("ne-doit-pas-sortir");
-    expect(elements(arbre, ChoixPays)[0].props).toMatchObject({ id: "garage-essai", pays: "CH" });
-    expect(renderToStaticMarkup(arbre as ReactNode)).toContain("Suisse");
+    expect(renderToStaticMarkup(arbre as ReactNode)).not.toContain("Suisse");
   });
 
   it("hors Cloudflare ou jamais mis en service : la phrase 409 de l'atelier tient lieu de liste, sans « Créer une clé »", async () => {
@@ -117,11 +115,11 @@ describe("l'onglet Accès", () => {
     expect(renderToStaticMarkup(arbre as ReactNode)).toContain(enHtml(phrase).replace("<logiciel>", "&lt;logiciel&gt;"));
   });
 
-  it("en lecture (comptes.voir) : les comptes sans geste ; ni jetons, ni clés, ni pays, et l'atelier ne lit pas les clés", async () => {
+  it("en lecture (comptes.voir) : les comptes sans geste ; ni jetons ni clés, et l'atelier ne lit pas les clés", async () => {
     etat.qui = "lecteur";
     const arbre = await page();
     expect(elements(arbre, ComptesClient)[0].props.gerer).toBe(false);
-    expect([elements(arbre, Jetons).length, elements(arbre, ClesLogiciels).length, elements(arbre, ChoixPays).length]).toEqual([0, 0, 0]);
+    expect([elements(arbre, Jetons).length, elements(arbre, ClesLogiciels).length]).toEqual([0, 0]);
     expect(simule.appels).toEqual(["client garage-essai"]);
   });
 
@@ -137,11 +135,11 @@ describe("l'onglet Accès", () => {
     expect(elements(await page("boulangerie-essai"), ComptesClient)).toHaveLength(1);
   });
 
-  it("l'atelier injoignable : sa phrase, et les comptes quand même ; ni jetons, ni clés, ni pays", async () => {
+  it("l'atelier injoignable : sa phrase, et les comptes quand même ; ni jetons ni clés", async () => {
     simule.client = new RefusChamps(502, "L'atelier ne répond pas.");
     const arbre = await page();
     expect(renderToStaticMarkup(arbre as ReactNode)).toContain(enHtml("L'atelier ne répond pas."));
     expect(elements(arbre, ComptesClient)[0].props.comptes).toMatchObject([{ id: "invite" }]);
-    expect([elements(arbre, Jetons).length, elements(arbre, ClesLogiciels).length, elements(arbre, CreerCle).length, elements(arbre, ChoixPays).length]).toEqual([0, 0, 0, 0]);
+    expect([elements(arbre, Jetons).length, elements(arbre, ClesLogiciels).length, elements(arbre, CreerCle).length]).toEqual([0, 0, 0]);
   });
 });

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "application": "microsoft_teams",
+  "coupes": {
+    "teams_messages_veille": {
+      "outil": "MICROSOFT_TEAMS_SEARCH_MESSAGES",
+      "chemins": [
+        "value[].hitsContainers[].total",
+        "value[].hitsContainers[].moreResultsAvailable",
+        "value[].hitsContainers[].hits[].summary",
+        "value[].hitsContainers[].hits[].resource.createdDateTime",
+        "value[].hitsContainers[].hits[].resource.subject",
+        "value[].hitsContainers[].hits[].resource.body.content"
+      ],
+      "plafond": 25,
+      "exiges": ["value"]
+    }
+  }
+}

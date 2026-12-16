@@ -185,7 +185,7 @@ def test_l_arret_laisse_finir_les_tours_en_cours():
     from test_app import corps, signe
 
     class Lent:
-        async def arun(self, texte, user_id=None, session_id=None):
+        async def arun(self, texte, user_id=None, session_id=None, metadata=None):
             await asyncio.sleep(0.3)
             return type("S", (), {"content": "Voilà.", "status": "COMPLETED"})()
 

@@ -122,7 +122,7 @@ class Agent:
     def __init__(self, reponse="Bien reçu."):
         self.appels, self.reponse = [], reponse
 
-    async def arun(self, texte, user_id=None, session_id=None):
+    async def arun(self, texte, user_id=None, session_id=None, metadata=None):
         self.appels.append(texte)
         return SimpleNamespace(content=self.reponse, status="COMPLETED")
 

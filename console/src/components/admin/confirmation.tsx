@@ -7,7 +7,7 @@ import { TA } from "@/lib/admin/textes";
 
 /** Le style d'avant, gardé hors de l'admin (le clone, l'espace client). */
 const ANCIEN = {
-  ouvrir: "trait rounded-full bg-bg px-3 py-1 text-[13px] font-semibold whitespace-nowrap text-ink hover:bg-hover disabled:cursor-default disabled:opacity-50 disabled:hover:bg-bg",
+  ouvrir: "trait rounded-full bg-bg px-3 py-1 text-[13px] font-semibold whitespace-nowrap text-ink hover:bg-hover disabled:cursor-default disabled:bg-eteint-fond disabled:text-eteint-texte disabled:hover:bg-eteint-fond",
   fenetre: "gap-3 rounded-[22px] bg-bg p-5 shadow-doux sm:max-w-[420px]",
   titre: "text-[17px] font-extrabold",
   effet: "text-[14px] text-muted-ink",
@@ -15,7 +15,7 @@ const ANCIEN = {
   bas: "mt-1 flex justify-end gap-2",
   annuler: "rounded-full px-4 py-2 text-[14px] font-semibold text-ink hover:bg-hover",
   // Le bouton plein en bleu, jamais le rouge d'avant (règle de Julien du 29.11.2026).
-  oui: "rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:opacity-60",
+  oui: "rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:bg-eteint-fond disabled:text-eteint-texte",
 };
 
 /**

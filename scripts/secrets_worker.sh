@@ -4,7 +4,7 @@
 #  - META_VERIFY_TOKEN : tiré au hasard, posé, et copié dans le presse-papiers
 #    pour le coller dans l'app Meta (Webhooks, « Jeton de vérification ») ;
 #  - ADMIN_TOKEN : tiré au hasard, posé, et rangé dans le trousseau macOS
-#    (service megga-agents-admin), où scripts/secrets_client.sh le reprend.
+#    (service megga-agents-admin), où les outils d'administration le reprennent.
 set -euo pipefail
 cd "$(dirname "$0")/../porte"
 
@@ -12,6 +12,15 @@ for nom in META_APP_SECRET META_TOKEN ANTHROPIC_API_KEY GOOGLE_API_KEY DEEPSEEK_
   echo "→ $nom"
   npx wrangler secret put "$nom"
 done
+
+# Facultatifs, ensemble : le rendu dans un navigateur d'une annonce lue d'après son lien (packs/immobilier/lien.py).
+read -r -p "→ Poser CLOUDFLARE_BROWSER_TOKEN et CLOUDFLARE_ACCOUNT_ID ? (o/N) " rendu
+if [ "$rendu" = "o" ]; then
+  for nom in CLOUDFLARE_BROWSER_TOKEN CLOUDFLARE_ACCOUNT_ID; do
+    echo "→ $nom"
+    npx wrangler secret put "$nom"
+  done
+fi
 
 jeton=$(openssl rand -hex 32)
 printf '%s' "$jeton" | npx wrangler secret put META_VERIFY_TOKEN >/dev/null

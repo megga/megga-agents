@@ -189,6 +189,44 @@ describe("gabarit des e-mails, maquette v55", () => {
     expect(tilo.apercu).toBe(francais("Votre agent Tilo, essai jusqu'au 15 déc."));
   });
 
+  it("renouvellement de l'annuel : la phrase de la toile sur la résiliation, sous le récapitulatif, aussi en texte", () => {
+    // Absente de v55 : elle tient l'avis de non-reconduction (loi Chatel, conditions, § 9). Le reste est celui de v55.
+    const renouv = EXEMPLES.find((e) => e.id === "a-renouvellement") as DonneesCourriel;
+    const phrase = "Vous pouvez résilier avant cette date.";
+    for (const theme of THEMES) {
+      const r = rendreCourriel(renouv, { theme });
+      const h = r.html;
+      expect(h).toContain(`>${T(phrase)}<`);
+      expect(h.indexOf(`>${T(phrase)}<`)).toBeGreaterThan(h.indexOf(`>${T("Le 31 déc. 2026")}<`));
+      expect(h.indexOf(`>${T(phrase)}<`)).toBeLessThan(h.indexOf(`>${T("Gérer mon abonnement")}<`));
+      const lignes = r.texte.split("\n");
+      expect(lignes.indexOf(francais(phrase))).toBeGreaterThan(lignes.indexOf(francais("Le 31 déc. 2026 : 9 900 CHF")));
+    }
+    // L'essai, rappel voisin, n'a pas la phrase : v55 ne la lui donne pas, et la toile non plus (Mail-Essai).
+    const essai = EXEMPLES.find((e) => e.id === "a-essai") as DonneesCourriel;
+    expect(rendreCourriel(essai).texte).not.toContain(francais(phrase));
+  });
+
+  it("veille : l'e-mail de la toile (Mail-Veille), absent de v55, sans mascotte, le bouton vers une offre", () => {
+    const lien = "https://app.megga.ai/clone/reglages/forfait";
+    const phrase = "Zephi garde tout jusqu'au 15 nov. 2027.";
+    for (const theme of THEMES) {
+      const r = rendreCourriel({ id: "a-veille", agent: { prenom: "Zephi", mascotte: "zephi" }, date: "15 nov. 2027", lien }, { theme });
+      expect(r.sujet).toBe("Votre compte est en veille");
+      expect(r.apercu).toBe(francais(phrase));
+      expect(r.html).toContain(">Votre compte est en veille</h1>");
+      expect(r.html).toContain(`>${T(phrase)}<`);
+      expect(r.html).toContain(`href="${lien}"`);
+      expect(r.html).toContain(`>${T("Choisir une offre")}</a>`);
+      expect(r.html).not.toContain("m-coin-img");
+      expect(r.html).not.toContain(`${ADRESSE_IMAGES}/a-`);
+      expect(r.texte).toContain(francais(phrase));
+    }
+    // Un prénom piégé reste du texte.
+    const piege = rendreCourriel({ id: "a-veille", agent: { prenom: "<b>Zo</b>" }, date: "1 déc. 2027", lien });
+    expect(piege.html).not.toContain("<b>Zo</b>");
+  });
+
   it("« Compte modifié » prend le geste, les alertes de règle prennent l'état", () => {
     const modif = EXEMPLES.find((e) => e.id === "s-modif") as Extract<DonneesCourriel, { id: "s-modif" }>;
     const r = rendreCourriel({ ...modif, geste: "Clé d'accès ajoutée" });

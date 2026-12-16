@@ -1,0 +1,74 @@
+{
+  "application": "greenhouse",
+  "version": "20261101_00",
+  "outils": [
+    {
+      "slug": "GREENHOUSE_LIST_APPLICATIONS",
+      "name": "List applications",
+      "description": "List applications, filtered by job and status.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "job_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "rejected",
+              "hired"
+            ]
+          },
+          "per_page": {
+            "type": "integer"
+          }
+        }
+      },
+      "tags": [
+        "readOnlyHint",
+        "Applications"
+      ]
+    },
+    {
+      "slug": "GREENHOUSE_CREATE_NOTE",
+      "name": "Create note",
+      "description": "Create a note on a candidate's activity feed.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "candidate_id": {
+            "type": "integer"
+          },
+          "body": {
+            "type": "string"
+          },
+          "note_type": {
+            "type": "string"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "admin_only",
+              "private",
+              "public"
+            ]
+          }
+        },
+        "required": [
+          "candidate_id",
+          "body",
+          "note_type",
+          "visibility"
+        ]
+      },
+      "tags": [
+        "createHint",
+        "Notes"
+      ]
+    }
+  ]
+}

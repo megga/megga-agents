@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "application": "bitbucket",
+  "identifiants": {
+    "espaces_bitbucket": { "genre": "signes", "debut": ["minuscules", "chiffres"], "alphabet": ["minuscules", "chiffres"], "signes": ["-", "_"], "longueur": [1, 62] },
+    "depots_bitbucket": { "genre": "signes", "alphabet": ["minuscules", "chiffres"], "signes": [".", "_", "-"], "longueur": [1, 62], "refuses": [".", ".."] }
+  },
+  "coupes": {
+    "bitbucket_pr": {
+      "outil": "BITBUCKET_GET_PULL_REQUEST",
+      "chemins": [
+        "pull_request.title",
+        "pull_request.description",
+        "pull_request.state",
+        "pull_request.reason",
+        "pull_request.created_on",
+        "pull_request.updated_on",
+        "pull_request.source.branch.name",
+        "pull_request.destination.branch.name",
+        "pull_request.comment_count",
+        "pull_request.task_count"
+      ],
+      "exiges": ["pull_request"]
+    }
+  }
+}

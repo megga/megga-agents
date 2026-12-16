@@ -3,6 +3,7 @@
 // il détient seul les clés de MEGGA chez eux, ne garde rien, et ne parle qu'aux adresses de sa liste. Les jetons d'un
 // titulaire lui reviennent, à lui seul, qui les garde chiffrés.
 
+import type { Cle } from "./applications";
 import type { ApplicationComposio, ConfigOAuth, JetonsOutils, OutilTiers, ReponseTiers } from "./tiers";
 
 /** Les comptes Google qu'un titulaire branche lui-même (docs/clone-agent/03, « Brancher les comptes »). */
@@ -82,6 +83,46 @@ export interface MailParti {
   fil: string;
 }
 
+/**
+ * Une pièce jointe d'un mail envoyé (sous-lot W4) : un document du titulaire, déjà vérifié par l'instance (son agent, non
+ * sensible). Le relais revérifie la forme : 3 au plus, 10 Mio au plus chacune, pdf, png, jpeg ou csv.
+ */
+export interface PieceJointe {
+  nom: string;
+  type: string;
+  octets: Uint8Array;
+}
+
+/** Les bornes des pièces jointes, les mêmes pour l'instance et le relais : 3 pièces, 10 Mio chacune, 20 Mio par mail. */
+export const BORNES_PIECES = {
+  nombre: 3,
+  taille: 10 * 1024 * 1024,
+  total: 20 * 1024 * 1024,
+  types: ["application/pdf", "image/png", "image/jpeg", "text/csv"] as readonly string[],
+} as const;
+
+/** Des pièces jointes dans leur forme : 3 au plus, chacune avec un nom, un type permis et 1 octet à 10 Mio, 20 Mio en tout. */
+export function piecesConformes(l: unknown): l is PieceJointe[] {
+  return (
+    Array.isArray(l) &&
+    l.length <= BORNES_PIECES.nombre &&
+    l.reduce((n: number, p) => n + (p?.octets instanceof Uint8Array ? p.octets.length : 0), 0) <= BORNES_PIECES.total &&
+    l.every(
+      (p) =>
+        p &&
+        typeof p === "object" &&
+        typeof p.nom === "string" &&
+        p.nom.length > 0 &&
+        p.nom.length <= 200 &&
+        !/[\p{Cc}]/u.test(p.nom) &&
+        BORNES_PIECES.types.includes(p.type) &&
+        p.octets instanceof Uint8Array &&
+        p.octets.length > 0 &&
+        p.octets.length <= BORNES_PIECES.taille,
+    )
+  );
+}
+
 /** Un événement créé, confirmé par l'agenda. */
 export interface EvenementCree {
   id: string;
@@ -114,6 +155,8 @@ export interface MailLu {
   /** En millisecondes. */
   date: number;
   corps: string;
+  /** L'identifiant de message (« <…@…> ») ; absent d'un relais d'avant, ou d'un mail qui n'en a pas. */
+  messageId?: string;
 }
 
 /** Un événement lu dans Google Agenda. */
@@ -132,7 +175,7 @@ export interface RelaisRpc {
    * Les outils d'un serveur MCP (lot C4.6a) : la liste qu'il annonce, bornée. Le relais seul lui parle, et seulement à
    * cette adresse.
    */
-  listerOutilsTiers(d: { url: string; jeton?: string }): Promise<{ outils: OutilTiers[] }>;
+  listerOutilsTiers(d: { url: string; jeton?: string }): Promise<{ outils: OutilTiers[]; ecart?: number }>;
   /** Appeler un outil d'un serveur MCP, avec ses arguments ; le texte de sa réponse, borné. */
   appelerOutilTiers(d: { url: string; jeton?: string; outil: string; arguments: Record<string, unknown> }): Promise<ReponseTiers>;
   /** Où se connecter à un serveur du catalogue, et un client enregistré pour ce titulaire (lot C4.6b). */
@@ -154,9 +197,42 @@ export interface RelaisRpc {
   /** Retirer un compte branché chez Composio ; vrai s'il n'y est plus. */
   supprimerCompteComposio(d: { compte: string }): Promise<boolean>;
   /** Les outils d'une application de Composio. */
-  outilsComposio(d: { toolkit: string }): Promise<{ outils: OutilTiers[] }>;
-  /** Appeler un outil de Composio par le compte branché du titulaire. */
-  appelerComposio(d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown> }): Promise<ReponseTiers>;
+  outilsComposio(d: { toolkit: string }): Promise<{ outils: OutilTiers[]; ecart?: number; version?: string }>;
+  /**
+   * Appeler un outil du fournisseur de connexions par le compte branché du titulaire, à la version de la liste relue
+   * (sous-lot 26.0b). Ses erreurs connues : « application : connexion à refaire » (compte désactivé ou en connexion),
+   * « application : compte introuvable » (disparu, à relire), « application : compte étranger » (d'un autre titulaire),
+   * « application : accès refusé », « outil tiers inconnu », et celles qui commencent par « incertain » (il a pu se faire).
+   * `coupeReponse` (W10) : le nom d'une coupe fermée de la réponse (commun/coupes.ts), qui vise exactement cet outil ; la
+   * réponse réussie est coupée avant la recherche des secrets et la borne, et `coupeReponse` revient avec elle. Une coupe
+   * inconnue ou qui vise un autre outil : « demande invalide », avant tout appel ; une réponse hors de sa forme :
+   * « application : réponse hors de sa forme ». `empreinteCoupe` (lot S2d du plan 29) : l'empreinte de cette coupe dans la table
+   * de l'instance (empreinteCoupe, commun/coupes.ts) ; sans `coupeReponse` ou hors de sa forme : « demande invalide » ; différente
+   * de celle du relais, pour une coupe qu'il n'a pas, ou absente avec une coupe de sa table (lot S2e) : l'erreur TABLES_CHANGEES
+   * (commun/empreinte.ts), avant tout appel.
+   */
+  appelerComposio(d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown>; version?: string; coupeReponse?: string; empreinteCoupe?: string }): Promise<ReponseTiers>;
+  /** Les actions d'une application à clé (sous-lot 26.4), lues dans son Worker d'applications. */
+  outilsApplication(d: { application: string }): Promise<{ outils: OutilTiers[] }>;
+  /**
+   * La clé du titulaire est-elle acceptée par l'application ? Vrai ou faux, et, pour WordPress et WooCommerce, l'adresse du
+   * site adoptée après une redirection à « www. » près (26.8), jumelle de celle de la clé ; rien d'autre.
+   */
+  verifierCle(d: { application: string; cle: Cle }): Promise<{ valide: boolean; adresse?: string }>;
+  /**
+   * L'adresse de la page d'accord de l'éditeur (26.8, WordPress et WooCommerce) pour ce site, avec l'état de l'instance et
+   * les adresses de retour de la console ; « accord indisponible » si le site ne l'offre pas. `adresse` : l'adresse du site
+   * adoptée après une redirection à « www. » près, que l'instance garde avec l'état.
+   */
+  accordApplication(d: { application: string; adresse: string; etat: string }): Promise<{ url: string; adresse?: string }>;
+  /**
+   * Faire une action d'une application à clé, avec la clé du titulaire, pour ce seul appel. `coupeReponse` (lot N1 du plan 29) :
+   * le nom d'une coupe fermée d'application à clé (commun/coupes.ts, `cle`), qui vise exactement cette application et cette
+   * action ; la réponse réussie est coupée avant la recherche des secrets et la borne, et `coupeReponse` revient avec elle. Une
+   * coupe inconnue ou qui vise autre chose : « demande invalide », avant tout appel ; une réponse hors de sa forme :
+   * « application : réponse hors de sa forme ». `empreinteCoupe` (lot S2d) : comme pour appelerComposio.
+   */
+  appelerApplication(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown>; coupeReponse?: string; empreinteCoupe?: string }): Promise<ReponseTiers>;
   /** L'adresse de l'écran d'accord de Microsoft (lot C4.5), pour un service, avec l'état et le défi PKCE de l'instance. */
   lienMicrosoft(d: { service: ServiceMicrosoft; etat: string; defi: string; indice?: string; ecriture?: boolean }): Promise<string>;
   /** Le code rendu par Microsoft, échangé contre les jetons. */
@@ -172,7 +248,7 @@ export interface RelaisRpc {
   filOutlook(d: { acces: string; fil: string }): Promise<MailLu[]>;
   /** Un lot d'événements de l'agenda Outlook ; `moi` : l'adresse du titulaire, retirée des invités. */
   lotAgendaMicrosoft(d: { acces: string; depuis: string; jusqua: string; page?: string; moi?: string }): Promise<{ evenements: EvenementLu[]; suivante: string | null }>;
-  envoyerOutlook(d: { acces: string; a: string; sujet: string; corps: string; messageId: string; enReponseA?: string }): Promise<MailParti>;
+  envoyerOutlook(d: { acces: string; a: string; sujet: string; corps: string; messageId: string; enReponseA?: string; pieces?: PieceJointe[] }): Promise<MailParti>;
   archiverOutlook(d: { acces: string; id: string }): Promise<boolean>;
   etiqueterOutlook(d: { acces: string; id: string; etiquette: string }): Promise<boolean>;
   creerEvenementMicrosoft(d: { acces: string; id: string; titre: string; debut: string; fin: string; avec: string[]; fuseau: string }): Promise<EvenementCree>;
@@ -197,7 +273,7 @@ export interface RelaisRpc {
    * Envoyer un mail (lot C4.2) : un seul destinataire, le sujet et le texte tels quels ; en réponse à un mail Gmail, dans son
    * fil. Rendu seulement une fois Gmail l'a accepté.
    */
-  envoyerGmail(d: { acces: string; a: string; sujet: string; corps: string; messageId: string; enReponseA?: string }): Promise<MailParti>;
+  envoyerGmail(d: { acces: string; a: string; sujet: string; corps: string; messageId: string; enReponseA?: string; pieces?: PieceJointe[] }): Promise<MailParti>;
   /** Archiver un mail Gmail (retirer la boîte de réception). Vrai si Gmail l'a confirmé ; faux s'il n'existe plus. */
   archiverGmail(d: { acces: string; id: string }): Promise<boolean>;
   /** Créer un événement dans l'agenda principal ; avec des invités, Google leur envoie l'invitation. */

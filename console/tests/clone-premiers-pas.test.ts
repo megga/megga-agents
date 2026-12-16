@@ -1,8 +1,12 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { Construire } from "@/components/clone/premiers-pas/construction";
 import { NOMBRE_INTEGRATIONS } from "@/components/clone/premiers-pas/outils";
+import { Pret } from "@/components/clone/premiers-pas/pret";
 import {
   AVATAR,
   avatarValide,
@@ -34,6 +38,10 @@ import {
   pourVous,
   precedente,
   purgerPerimees,
+  OUTILS_DEFAUT,
+  estExempleDefaut,
+  EXEMPLES_TOILE,
+  motsDe,
   question,
   REGLES,
   suivante,
@@ -49,7 +57,7 @@ import { TC } from "@/lib/textes-clone";
 const INTERDITS = new Set(["0bb9de1b4e0c41ad", "10246bec2acecc72", "1482ed8cb020657c", "1addfc7201a8cb5d", "20d03b49f4243f7e", "2afda9d3420b7d7c", "2e3feb56f9c44125", "31d1b3d540ecf852", "36559dbb5a19a736", "3aa96e1e7c0afce9", "51ffdbdfb1f47f09", "59de2fe6bbcefc57", "5d72436256ada538", "64c1d2e9654377e5", "6f7ac1823da81d2e", "71e6d3836a653d5b", "72e8088a05b38ae3", "76e3c7bfe641ea12", "7d3194f79e645c42", "7f871cbf905f6e0c", "86b3f5bfc9b5d3f7", "98e3aa01fc64e00f", "9e365138bc2227d9", "add92b9cde2bdbf3", "ae679821f0649c15", "b207a34b47f7e932", "b23b068c8142639b", "b93006774cbdd4b2", "bbbb6b746b182bdf", "c92b65b13278b26f", "cdfddae0790110a0", "d1e75aca758154ee", "d44dcb440c54129b", "d53f78debfae1a1e", "e1517be14d06cdb7", "e26253ee9ba2b3be", "e5f29dca60cd4157", "e853b4e183ed0870", "ea3a5cbfec3a098b", "ebf5bcd5ff74022c", "f8849d864257947c", "f9afaef173eda770", "ff1028b517da85bd"]);
 
 describe("les réponses gardées", () => {
-  it("partent de zéro : rien de prérempli, Nilo coché d'avance, la question 1", () => {
+  it("partent de la toile : Nilo coché d'avance, quatre outils, l'exemple de message, la question 1", () => {
     expect(vides()).toEqual({
       etape: "1",
       clone: { mascotte: "Nilo" },
@@ -57,10 +65,10 @@ describe("les réponses gardées", () => {
       travail: "",
       corvees: [],
       corveeAutre: "",
-      outils: [],
+      outils: ["gmail", "googlecalendar", "notion", "stripe"],
       longueur: "courts",
       adresse: "selon",
-      exemple: "",
+      exemple: null,
       regles: ["envoyer_message", "payer", "supprimer"],
       regleAutre: "",
       passees: [],
@@ -114,8 +122,20 @@ describe("les réponses gardées", () => {
     expect(r.corveeAutre).toHaveLength(500);
     expect(r.passees).toEqual([2, 6]);
     expect(r.outils).toEqual(["gmail"]);
-    expect([r.longueur, r.adresse, r.exemple]).toEqual(["courts", "selon", ""]);
+    expect([r.longueur, r.adresse, r.exemple]).toEqual(["courts", "selon", null]);
+    // Un message effacé reste un choix : l'exemple de la toile ne revient pas. Sans texte gardé, le champ n'a pas été touché.
+    expect(lireReponses(JSON.stringify({ exemple: "" })).exemple).toBe("");
+    expect(lireReponses(JSON.stringify({ etape: "5" })).exemple).toBeNull();
+    expect(lireReponses(JSON.stringify(vides())).exemple).toBeNull();
     expect(r.regles).toEqual(["payer"]);
+    // Aucun outil coché reste un choix : les outils de la toile ne reviennent pas.
+    expect(lireReponses(JSON.stringify({ outils: [] })).outils).toEqual([]);
+    // Un stockage sans le champ (d'avant le 30.11.2026, ou retouché) : ils sont cochés. Celui d'un onboarding commencé avant
+    // ce changement porte `outils: []` et reste vide.
+    expect(lireReponses(JSON.stringify({ etape: "4" })).outils).toEqual([...OUTILS_DEFAUT]);
+    // Les outils de départ sont une copie : cocher n'abîme pas la liste partagée.
+    vides().outils.push("slack");
+    expect(OUTILS_DEFAUT).toEqual(["gmail", "googlecalendar", "notion", "stripe"]);
     // Aucune limite cochée reste un choix : il se relit tel quel.
     expect(lireReponses(JSON.stringify({ regles: [] })).regles).toEqual([]);
     // Un avatar sans prénom n'est pas un clone : on revient à la mascotte par défaut.
@@ -237,6 +257,14 @@ describe("ce que le navigateur garde", () => {
     expect(p.slice(0, 6)).toEqual(["gmail", "linkedin", "outlook", "instagram", "facebook", "canva"]);
     expect(p).toHaveLength(16);
     expect(new Set(p).size).toBe(16);
+    // Les outils cochés d'avance y sont toujours, même quand les corvées remplissent les seize places.
+    for (const c of [[], ...CORVEES.map((x) => [x]), [...CORVEES], ["repondre_mails", "caler_rdv", "ranger_factures", "formulaires", "suivre_commande", "publier_reseaux"]] as Corvee[][]) {
+      const v = pourVous(c);
+      expect(v.length, c.join()).toBeLessThanOrEqual(16);
+      for (const s of OUTILS_DEFAUT) expect(v, c.join()).toContain(s);
+      // Aucune corvée ne perd son premier outil.
+      for (const x of c) expect(v, x).toContain(pourVous([x])[0]);
+    }
     const toutes = pourVous([...CORVEES]);
     expect(toutes.length).toBeLessThanOrEqual(16);
     expect(toutes).toEqual(expect.arrayContaining(["gmail", "googlecalendar", "quickbooks", "stripe", "googledrive", "typeform", "shopify", "linkedin", "notion"]));
@@ -257,7 +285,7 @@ describe("ce que le navigateur garde", () => {
       expect(INTERDITS.has(createHash("sha256").update(e.s).digest("hex").slice(0, 16)), e.s).toBe(false);
       expect(e.n, e.s).not.toMatch(/\bmcp\b/i);
     }
-    for (const s of [...Object.values(FAMILLES).flat(), ...pourVous([...CORVEES]), ...pourVous([])]) expect(ids.has(s), s).toBe(true);
+    for (const s of [...Object.values(FAMILLES).flat(), ...pourVous([...CORVEES]), ...pourVous([]), ...OUTILS_DEFAUT]) expect(ids.has(s), s).toBe(true);
     // La première vue (familles, « Pour vous ») ne prend que la petite planche : les grandes attendent « Toutes » ou une recherche.
     const parId = new Map(catalogue.map((e) => [e.s, e]));
     for (const c of [[], ...CORVEES.map((x) => [x])] as Corvee[][]) for (const s of pourVous(c)) expect(parId.get(s)?.p, s).toBe(2);
@@ -347,6 +375,54 @@ describe("la porte du clone (contrat du 30.11.2026)", () => {
     expect(p.regleAutre).toBe("Jamais après 20 heures");
   });
 
+  it("ne reçoit jamais l'exemple de la toile, même retouché, et reçoit le message du titulaire", () => {
+    const EX = TC.premiersPas.exempleEcriture;
+    // Le dernier exemple décrit est celui qui s'affiche, mot pour mot ; chacun a des paires de mots à chercher.
+    expect(motsDe(EX)).toEqual([...EXEMPLES_TOILE.at(-1)!]);
+    for (const e of EXEMPLES_TOILE) expect(e.length).toBeGreaterThan(5);
+    expect(estExempleDefaut(EX)).toBe(true);
+    // L'exemple d'aujourd'hui reste reconnu, même quand il sera remplacé (la liste ne fait que grandir).
+    expect(estExempleDefaut("Bonjour Julie,\nAvec plaisir ! Je vous envoie le devis d'ici demain. Fin juin, c'est jouable.\nBelle journée,\nCamille")).toBe(true);
+    // Le champ jamais touché : rien ne part.
+    expect(pourLaPorte({ ...r, exemple: null }).ecriture).toEqual({ longueur: "courts", adresse: "selon", exemple: undefined });
+    expect(pourLaPorte(vides()).ecriture?.exemple).toBeUndefined();
+    // L'exemple recopié, retouché aux bords, aux fins de ligne, aux espaces, aux apostrophes, signé d'un autre prénom, une faute
+    // corrigée dans une phrase, ou un message ajouté dessous : rien ne part.
+    for (const t of [
+      `  ${EX}\n`,
+      EX.replace(/\n/g, "\r\n"),
+      EX.replace("\u00A0", " ").replace(/'/g, "’"),
+      EX.replace("Camille", "Lou"),
+      EX.replace("jouable", "jouabel"),
+      `${EX}\n\nBonjour Paul, merci pour votre retour.`,
+      EX.toUpperCase(),
+      EX.replace(/'/g, "\u02BC"),
+      // Les deux phrases touchées : prénoms, jour et mois changés ; le devis devenu facture ; deux fautes.
+      "Bonjour Marc,\nAvec plaisir ! Je vous envoie le devis d'ici lundi. Fin juillet, c'est jouable.\nBelle journée,\nLou",
+      "Bonjour Julie,\nAvec plaisir ! Je vous envoie la facture d'ici demain. Fin juin c'est jouable.\nBelle journée,\nCamille",
+      "Bonjour Julie,\nAvec plaisir ! Je vous envoie le dévis d'ici demain. Fin juin, c'est faisable.\nBelle journée,\nCamille",
+    ]) {
+      expect(estExempleDefaut(t), JSON.stringify(t)).toBe(true);
+      expect(pourLaPorte({ ...r, exemple: t }).ecriture?.exemple, JSON.stringify(t)).toBeUndefined();
+    }
+    // Un vrai message du titulaire part, même poli, même long, même avec une phrase de l'exemple.
+    const long = `${"Voici le point sur le chantier de la semaine, pièce par pièce, avec les retards et les commandes. ".repeat(30)}Avec plaisir pour demain. Belle journée, Thomas`;
+    for (const t of [
+      "Bonjour Paul,\nJe vous envoie le devis lundi.\nLou",
+      "Salut ! Fin juin ça me va.",
+      "Bonjour Paul, je vous envoie le devis lundi. Belle journée, Lou",
+      "Bonjour Paul, avec plaisir. Je vous envoie ça demain. Belle journée !",
+      "Bonjour Marie, Avec plaisir pour demain ! Je vous envoie le planning ici dans la journée. Ce qui est sûr, c'est que tout sera prêt fin de semaine. Belle journée, Thomas",
+      "Bonjour, Je vous envoie le devis d'ici demain. Cordialement",
+      "Bonjour Julie, je vous envoie le devis lundi. Belle journée, Camille",
+      long,
+      "Merci",
+    ]) {
+      expect(estExempleDefaut(t), t.slice(0, 80)).toBe(false);
+      expect(pourLaPorte({ ...r, exemple: t }).ecriture?.exemple).toBe(t.slice(0, 4000));
+    }
+  });
+
   it("dit sa construction avec les seules étapes que l'écran connaît", () => {
     expect(lireConstruction(null)).toBeNull();
     expect(lireConstruction({ etapes: "x" })).toBeNull();
@@ -401,5 +477,93 @@ describe("la porte du clone (contrat du 30.11.2026)", () => {
     expect(lireProfilOuNull({ nom: " Lou ", mascotte: null, avatar: true })).toEqual({ nom: "Lou", mascotte: null, avatar: true });
     for (const v of [null, {}, { mascotte: "Godzilla" }, { avatar: true, nom: "" }, { avatar: "oui", nom: "Lou" }]) expect(lireProfilOuNull(v), JSON.stringify(v)).toBeNull();
     expect(PROFIL_DEFAUT).toEqual({ nom: "Zephi", mascotte: "Zephi", avatar: false });
+  });
+});
+
+describe("l'écran 7, le clone se construit (toile O7-Analyse)", () => {
+  const rendre = (p: { nom: string; mascotte: "Nilo" | "Zephi" | null; avatar: string | null }) =>
+    renderToStaticMarkup(
+      createElement(Construire, { utilisateur: "u1", dejaParties: true, envoyer: async () => ({ panne: true as const }), pret: () => {}, revenir: () => {}, ailleurs: () => {}, ...p }),
+    );
+  const IMAGE = "data:image/png;base64,AAAA";
+  /** La vignette : la seule balise span posée au-dessus de la carte. */
+  const VIGNETTE = '<span class="absolute top-[-100px]';
+  /** Ce que la vignette contient. */
+  const dans = (h: string) => h.slice(h.indexOf(VIGNETTE), h.indexOf("</span>", h.indexOf(VIGNETTE)));
+
+  it("montre la scène de la mascotte, sans vignette", () => {
+    const h = rendre({ nom: "Nilo", mascotte: "Nilo", avatar: null });
+    expect(h).toContain("Nilo se construit");
+    expect(h).toContain("--socle:290px");
+    expect(h).toContain("--l:320px");
+    expect(h).not.toContain(VIGNETTE);
+    expect(h).not.toContain("max-[1000px]:mt-(--socle-t)");
+  });
+
+  it("donne à Zephi, posé à côté de la carte, sa marge du téléphone sous 1 000 px", () => {
+    const h = rendre({ nom: "Zephi", mascotte: "Zephi", avatar: null });
+    expect(h).toContain("--socle:0px");
+    expect(h).toContain("--socle-t:230px");
+    expect(h).toContain("max-[1000px]:mt-(--socle-t)");
+  });
+
+  it("montre l'image de l'avatar dans sa vignette", () => {
+    const h = rendre({ nom: "Lou", mascotte: null, avatar: IMAGE });
+    expect(h).toContain("Lou se construit");
+    expect(dans(h)).toContain(`src="${IMAGE}"`);
+    expect(dans(h)).not.toContain("<svg");
+    expect(h).toContain("--socle:110px");
+    expect(h).toContain("--socle-t:84px");
+  });
+
+  it("garde la vignette, grise avec son icône, pour un clone sans mascotte ni image", () => {
+    const h = rendre({ nom: "", mascotte: null, avatar: null });
+    expect(h).toContain("Votre clone se construit");
+    expect(h).toContain(VIGNETTE);
+    expect(dans(h)).toContain("text-faint");
+    expect(dans(h)).toContain("<svg");
+    expect(dans(h)).not.toContain("<img");
+    expect(h).toContain("--socle:110px");
+    expect(h).toContain("--socle-t:84px");
+  });
+});
+
+describe("l'écran 8, votre clone est prêt (toile O8-Pret)", () => {
+  const rendre = (p: { prenom: string; nom: string; mascotte: "Nilo" | "Kumo" | null; avatar: string | null }) =>
+    renderToStaticMarkup(createElement(Pret, { utilisateur: "u1", outils: [], pasFini: () => {}, ailleurs: () => {}, entrer: async () => null, ...p }));
+  const IMAGE = "data:image/png;base64,AAAA";
+  /** La vignette : la seule balise span posée au-dessus du titre. */
+  const VIGNETTE = '<span class="grid h-[210px] w-[168px]';
+  /** Ce que la vignette contient. */
+  const dans = (h: string) => h.slice(h.indexOf(VIGNETTE), h.indexOf("</span>", h.indexOf(VIGNETTE)));
+
+  it("montre la scène de la mascotte à sa marge, sans vignette", () => {
+    const h = rendre({ prenom: "Camille", nom: "Kumo", mascotte: "Kumo", avatar: null });
+    expect(h).toContain("Camille, voici Kumo, votre clone");
+    expect(h).toContain("--ml:-24px");
+    expect(h).toContain("--mlt:-15px");
+    expect(h).not.toContain(VIGNETTE);
+  });
+
+  it("montre l'image de l'avatar dans sa vignette", () => {
+    const h = rendre({ prenom: "Camille", nom: "Lou", mascotte: null, avatar: IMAGE });
+    expect(h).toContain("Camille, voici Lou, votre clone");
+    expect(dans(h)).toContain(`src="${IMAGE}"`);
+    expect(dans(h)).not.toContain("<svg");
+  });
+
+  it("garde la vignette, grise avec son icône, pour un clone sans mascotte ni image", () => {
+    const h = rendre({ prenom: "", nom: "", mascotte: null, avatar: null });
+    expect(h).toContain("Voici votre clone");
+    expect(h).toContain(VIGNETTE);
+    expect(dans(h)).toContain("text-faint");
+    expect(dans(h)).toContain("<svg");
+    expect(dans(h)).not.toContain("<img");
+  });
+
+  it("éteint « Entrer » tant que les missions ne sont pas lues, à la carte de 16 px de rayon", () => {
+    const h = rendre({ prenom: "Camille", nom: "Nilo", mascotte: "Nilo", avatar: null });
+    expect(h).toContain("rounded-[16px] bg-eleve");
+    expect(h).toMatch(/<button type="button" disabled=""[^>]*focus-visible:outline-ink[^>]*>Entrer<\/button>/);
   });
 });

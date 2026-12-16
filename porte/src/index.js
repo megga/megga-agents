@@ -7,14 +7,24 @@
 //                                  par le conteneur) : transmis tel quel, réponse rendue telle quelle.
 //                                  Adresse publique : https://api.megga.ai (API_HOTE), qui ne sert que
 //                                  cette route ; workers.dev la sert aussi, en secours
-//   POST /site/:client/(bien|demande|acces)
+//   POST /site/:client/(bien|demande|acces|notes)
 //                                  le site d'un client (lot 7.4) : un bien entré en ligne, une demande d'information
 //                                  d'une fiche, un avis sur ses accès nominatifs (une entrée, la fin d'un accès, des
-//                                  mots de passe refusés) ; transmis tel quel, la clé du site (SITE_CLE) vérifiée par le
-//                                  conteneur
+//                                  mots de passe refusés), le rappel d'une note posé, changé ou retiré (l'alarme de
+//                                  l'objet avancée ensuite, comme après /whatsapp) ; transmis tel quel, la clé du site
+//                                  (SITE_CLE) vérifiée par le conteneur
 //   GET  /site/:client/journal[?jours=]
 //                                  le journal des conversations, pour la page « Alix » de la gestion du site
 //                                  (16.11.2026) ; même clé, vérifiée par le conteneur ; la réponse n'est gardée nulle part
+//   GET  /site/:client/fiche-pdf?slug=&version=marque|anonyme&langue=fr|en, en-tête X-Gestion-Compte facultatif
+//                                  la fiche PDF d'une annonce, pour le bouton « Télécharger le PDF » de la gestion du site
+//                                  (10.12.2026) ; même clé ; paramètres vérifiés ici, PDF rendu tel quel en pièce jointe,
+//                                  jamais gardé (no-store) ; 504 au-delà de 3 minutes de composition
+//   POST /site/:client/dictee, POST /site/:client/dictee/propre
+//                                  la dictée en direct des notes de la gestion du site (14.12.2026) : le jeton d'une session
+//                                  de transcription, puis le texte dicté remis au propre ; même clé, vérifiée par le
+//                                  conteneur ; en-tête X-Gestion-Compte facultatif (une adresse), pour le débit par compte ;
+//                                  transmis tel quel, la réponse jamais gardée (no-store) ; 64 Kio au plus
 //   POST /vocal/:client             un vocal que l'agent dit de lui-même à un gestionnaire, à la demande de l'équipe
 //                                  (ancienne route /vocal d'Alix FSP) ; transmis tel quel, la clé (VOCAL_CLE) vérifiée par le conteneur
 //   GET|POST /admin/clients/:id/cles, DELETE /admin/clients/:id/cles/:cle
@@ -27,6 +37,9 @@
 //                                  le relevé chiffré des clients, jour par jour (92 jours au plus), par pages de 50,
 //                                  lu dans l'annuaire seul (jeton ADMIN_TOKEN) ; chaque objet l'y range à son alarme ;
 //                                  avec le dernier relevé de l'atelier (sa révision), rangé au déclencheur
+//   GET  /admin/journal[?depuis=&jusqua=&clients=&perimetre=&membre=&genres=&resultats=&limite=&bornes=]
+//                                  le journal central du moteur (src/journal.js) : gestes sur la base des cellules et envois
+//                                  refusés par Meta, lus dans l'annuaire seul (jeton ADMIN_TOKEN), 90 jours gardés
 //   GET  /admin/clients/:id/suivi[/conversations[/:personne]|/alertes]
 //                                  le suivi d'un client, lu dans son conteneur (jeton ADMIN_TOKEN)
 //   POST /admin/clients/:id/oublier          {personne} sa conversation repart à neuf, le fil reste (jeton ADMIN_TOKEN)
@@ -34,10 +47,12 @@
 //   POST /admin/courriel           {a, donnees, theme?} un e-mail de l'atelier rendu par le gabarit (src/alertes.js), ou
 //                                  {a, sujet, texte} en texte seul ; par Cloudflare Email Service
 //                                  (liaison COURRIEL, expéditeur COURRIEL_DE ; jeton ADMIN_TOKEN)
-//   PUT  /admin/atelier/secrets    la base de l'atelier (jeton ADMIN_TOKEN), écriture seule
+//   PUT  /admin/atelier/secrets    les secrets de l'atelier (jeton ADMIN_TOKEN), écriture seule ; jamais une adresse de base
 //   PUT  /admin/atelier/relais {a} l'adresse où l'atelier relaie les alertes de sa base (src/alertes.js), écriture seule ;
 //                                  une adresse vide la retire ; POST /admin/atelier/relais/essai envoie un e-mail d'essai
-//   GET  /admin/clients/:id/base   l'état de la base d'une cellule : gel, recopie de l'option B (sans secret), versions
+//   GET  /admin/clients/:id/base   l'état de la base d'une cellule : gel, recopie de l'option B (sans secret), versions ;
+//                                  sur chaque geste de la base, X-Megga-Qui (facultatif) : l'identifiant du membre qui agit,
+//                                  noté au journal central
 //   POST /admin/clients/:id/base/geler {raison}
 //                                  le gel (docs/base-cloudflare/README.md, 5.6) puis l'arrêt doux : aucun service normal,
 //                                  webhooks gardés, autres routes en 503 ; refusé (409) si l'objet n'a pas encore le
@@ -47,12 +62,17 @@
 //   POST /admin/clients/:id/base/acquitter
 //                                  les alertes de la base (arrêt de dernier recours, refus, lignée neuve, témoin,
 //                                  plafonds, webhooks), qu'un /sante sain ne résout pas, acquittées par une personne
-//   GET|POST /admin/atelier/base[/geler|/degeler|/acquitter|/migrer|/revenir|/restaurer|/exporter]
+//   GET|POST /admin/atelier/base[/geler|/degeler|/acquitter|/activer|/restaurer|/exporter]
 //   GET  /admin/atelier/base/exports[/<genre>/<nom>]
-//                                  la même chose pour l'atelier (phase 5 de la base) ; ni activer (il a sa base Neon), ni
-//                                  effacer (il ne garde aucune personne), ni l'exercice (le client des exercices seul)
-//   POST /admin/clients/:id/base/activer
-//                                  passe une cellule sans base Neon à l'option B (le client des exercices, phase 3)
+//                                  la même chose pour l'atelier (phase 5 de la base) ; ni effacer (il ne garde aucune
+//                                  personne), ni l'exercice (le client des exercices seul)
+//   POST /admin/clients/:id/base/activer [{base_vide: true}]
+//                                  passe une cellule neuve à l'option B : c'est ainsi que naissent tout client et l'atelier
+//                                  (Neon est retiré depuis le 14.12.2026 ; une cellule ne tourne que sur l'option B) ;
+//                                  refusé sous le gel, et pour une cellule qui garde l'adresse d'une base Neon jamais migrée,
+//                                  sauf avec base_vide (une personne nommée par X-Megga-Qui, 400 sans elle, confirme qu'elle
+//                                  part d'une base vide : les adresses sont retirées, l'export final de Neon reste sous neon/
+//                                  du seau des exports) ; au journal
 //   POST /admin/clients/:id/base/restaurer {quand} | {export, cle_donnees}
 //                                  une restauration à un instant donné (ISO 8601, UTC) ou depuis un export (sa clé de données,
 //                                  ouverte hors de la plateforme : noyau/sauvegarde.py cle-donnees), sur une lignée neuve,
@@ -64,13 +84,6 @@
 //                                  l'effacement d'une personne : le registre d'effacements (une empreinte), puis la base
 //   POST /admin/clients/:id/base/exporter {genre}
 //                                  un export chiffré tout de suite (quotidien ou mensuel), comme celui de chaque nuit
-//   POST /admin/clients/:id/base/migrer
-//                                  la migration d'une cellule de Neon vers l'option B (phase 4) : la cellule gelée et le
-//                                  droit d'écriture du rôle Neon retiré ; copie, vérification après une vraie restauration,
-//                                  bascule sans aucun écart ; la cellule reste gelée, GET …/base en montre l'avancement
-//   POST /admin/clients/:id/base/revenir
-//                                  le retour arrière d'une cellule basculée : la cellule gelée et le droit d'écriture du rôle
-//                                  Neon rendu ; la base de l'option B ramenée dans Neon, comparée, puis la cellule sur Neon
 //   GET  /admin/clients/:id/base/exports[/<genre>/<nom>]
 //                                  la liste des exports de la cellule, ou l'en-tête d'un export (jamais son contenu)
 //   POST /admin/redemarrer         après un déploiement : chaque conteneur allumé finit ses tours,
@@ -89,6 +102,8 @@ import { RefusAnnuaire, clientParId, clientParNumero, idValide, incarnationDe, i
 import { defiAbonnement, egal, numerosDe, signatureValide } from "./meta.js";
 import { EVALUATION_MAX_MS, adresseValide, envoyerCourriel, evaluerAlertes, evaluerRecharges, relayerAlertesAtelier } from "./alertes.js";
 import { JOURS_LUS_MAX, lireReleves } from "./releves.js";
+import { lireJournal as lireJournalCentral, quiValide } from "./journal.js";
+import { detailExport } from "./agent.js";
 import { ZONES, agentDe } from "./zones.js";
 import { LIAISONS, dossierDe } from "./recopie.js";
 import { drapeaux, transmettreWebhook } from "./webhook.js";
@@ -108,6 +123,8 @@ const TAILLE_API = 16 * 1024;
 const HOTE_API = "api.megga.ai";
 // Le site d'un client (lot 7.4) : une clé d'au moins 32 caractères, un corps de 16 Kio au plus.
 const CLE_SITE = /^Bearer [\x21-\x7e]{32,200}$/;
+// La dictée de la gestion : un texte de 10 000 caractères et ses mots-clés, 64 Kio au plus (noyau/dictee.py).
+const TAILLE_DICTEE = 64 * 1024;
 // La taille d'un envoi à l'atelier : l'historique d'une conversation d'accueil y tient largement (atelier/routes_accueil.py).
 const ATELIER_CORPS_MAX = 10_000_000;
 // L'atelier est unique, en zone Europe.
@@ -129,18 +146,23 @@ export async function recevoir(requete, env, ctx) {
   }
   if (url.pathname === "/meta" && requete.method === "POST") return webhook(requete, env, ctx);
   if (api) return messageApi(requete, env, api[1]);
-  const site = url.pathname.match(/^\/site\/([^/]+)\/(bien|demande|acces)$/);
+  const site = url.pathname.match(/^\/site\/([^/]+)\/(bien|demande|acces|notes)$/);
   if (site) return messageSite(requete, env, site[1], `/site/${site[2]}`);
   const vocal = url.pathname.match(/^\/vocal\/([^/]+)$/);
   if (vocal) return messageSite(requete, env, vocal[1], "/vocal");
   const journalSite = url.pathname.match(/^\/site\/([^/]+)\/journal$/);
   if (journalSite) return lireJournal(requete, env, journalSite[1], url);
+  const fichePdf = url.pathname.match(/^\/site\/([^/]+)\/fiche-pdf$/);
+  if (fichePdf) return lireFichePdf(requete, env, fichePdf[1], url);
+  const dictee = url.pathname.match(/^\/site\/([^/]+)\/(dictee|dictee\/propre)$/);
+  if (dictee) return messageSite(requete, env, dictee[1], `/site/${dictee[2]}`, { taille: TAILLE_DICTEE, sansGarde: true, compte: true });
   const cles = url.pathname.match(/^\/admin\/clients\/([^/]+)\/cles(\/[^/]+)?$/);
   if (cles) return clesApi(requete, env, cles[1], cles[2] ?? "");
   const admin = url.pathname.match(/^\/admin\/clients\/([^/]+)\/(secrets|config)$/);
   if (admin && requete.method === "PUT") return admin[2] === "secrets" ? secrets(requete, env, admin[1]) : configuration(requete, env, admin[1]);
   if (url.pathname === "/admin/clients" && requete.method === "GET") return clients(requete, env, url.searchParams.get("id"));
   if (url.pathname === "/admin/releves" && requete.method === "GET") return releves(requete, env, url.searchParams);
+  if (url.pathname === "/admin/journal" && requete.method === "GET") return journal(requete, env, url.searchParams);
   if (url.pathname === "/admin/courriel" && requete.method === "POST") {
     return autorise(requete, env) ? envoyerCourriel(requete, env) : texte("refusé", 401);
   }
@@ -151,7 +173,7 @@ export async function recevoir(requete, env, ctx) {
   if (url.pathname === "/admin/atelier/secrets" && requete.method === "PUT") return secretsAtelier(requete, env);
   if (url.pathname === "/admin/atelier/relais" && requete.method === "PUT") return relaisAtelier(requete, env);
   if (url.pathname === "/admin/atelier/relais/essai" && requete.method === "POST") return essaiRelais(requete, env);
-  const base = url.pathname.match(/^\/admin\/(?:clients\/([^/]+)|atelier)\/base(?:\/(geler|degeler|acquitter|activer|restaurer|effacer|exporter|exports|exercice|migrer|revenir)(\/.*)?)?$/);
+  const base = url.pathname.match(/^\/admin\/(?:clients\/([^/]+)|atelier)\/base(?:\/(geler|degeler|acquitter|activer|restaurer|effacer|exporter|exports|exercice)(\/.*)?)?$/);
   if (base) return baseCellule(requete, env, base[1] ?? null, base[2] ?? "", base[3] ?? "");
   if (url.pathname === "/admin/redemarrer" && requete.method === "POST") return redemarrerTout(requete, env);
   if (url.pathname === "/pilotage" || url.pathname.startsWith("/pilotage/")) return pilote(requete, env);
@@ -207,12 +229,15 @@ async function pilote(requete, env) {
  * Le site d'un client : un bien entré en ligne, une demande d'information, un avis sur ses accès. La porte ne connaît
  * pas la clé du site : le conteneur la vérifie ; sans clé bien formée, rien ne réveille le conteneur.
  */
-async function messageSite(requete, env, id, chemin) {
+async function messageSite(requete, env, id, chemin, { taille = TAILLE_API, sansGarde = false, compte = false } = {}) {
   if (requete.method !== "POST") return json({ erreur: "méthode : POST" }, 405);
   if (!CLE_SITE.test(requete.headers.get("authorization") ?? "")) return json({ erreur: "clé refusée" }, 401);
+  // La dictée : le compte de la gestion qui dicte (facultatif), pour le débit par compte du conteneur.
+  const quiDicte = compte ? requete.headers.get("x-gestion-compte") ?? "" : "";
+  if (quiDicte && !COMPTE_FICHE.test(quiDicte)) return json({ erreur: "en-tête X-Gestion-Compte : une adresse e-mail ou rien" }, 400);
   const longueur = requete.headers.get("content-length") ?? "";
   if (!/^[0-9]{1,9}$/.test(longueur)) return json({ erreur: "longueur attendue" }, 411);
-  if (Number(longueur) > TAILLE_API) return json({ erreur: "requête trop grosse" }, 413);
+  if (Number(longueur) > taille) return json({ erreur: "requête trop grosse" }, 413);
   const client = idValide(id) ? await clientParId(env.ANNUAIRE, id) : null;
   const agent = client && agentDe(env, client);
   if (!agent) return json({ erreur: "agent inconnu" }, 404);
@@ -221,10 +246,13 @@ async function messageSite(requete, env, id, chemin) {
       new Request(`http://agent${chemin}`, {
         method: "POST",
         body: await requete.arrayBuffer(),
-        headers: { authorization: requete.headers.get("authorization"), "content-type": "application/json" },
+        headers: { authorization: requete.headers.get("authorization"), "content-type": "application/json", ...(quiDicte ? { "x-gestion-compte": quiDicte } : {}) },
       }),
     );
-    return new Response(r.body, { status: r.status, headers: { "content-type": r.headers.get("content-type") ?? "application/json" } });
+    const entetes = { "content-type": r.headers.get("content-type") ?? "application/json" };
+    if (sansGarde) entetes["cache-control"] = "no-store";
+    if (sansGarde && r.headers.get("retry-after")) entetes["retry-after"] = r.headers.get("retry-after");
+    return new Response(r.body, { status: r.status, headers: entetes });
   } catch (e) {
     console.error("message du site en échec", id, String(e?.message ?? e).slice(0, 200));
     return json({ erreur: "agent injoignable" }, 503);
@@ -250,6 +278,53 @@ async function lireJournal(requete, env, id, url) {
   } catch (e) {
     console.error("journal du site en échec", id, String(e?.message ?? e).slice(0, 200));
     return json({ erreur: "agent injoignable" }, 503);
+  }
+}
+
+// La fiche PDF d'une annonce : ses paramètres, et le temps de la composer (photos lues, couverture choisie, service de fiche
+// borné à 90 s dans le conteneur) ; au-delà, la porte rend 504 sans attendre davantage.
+const SLUG_FICHE = /^[a-z0-9-]{1,120}$/;
+const COMPTE_FICHE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{1,63}$/;
+const FICHE_PDF_MS = 180_000;
+
+/**
+ * La fiche PDF d'une annonce, pour la gestion du site d'un client : composée dans le conteneur (noyau, GET /site/fiche-pdf),
+ * rendue telle quelle, jamais gardée. Sans clé ni paramètres bien formés, rien ne réveille le conteneur.
+ */
+async function lireFichePdf(requete, env, id, url) {
+  if (requete.method !== "GET") return json({ erreur: "méthode : GET" }, 405);
+  if (!CLE_SITE.test(requete.headers.get("authorization") ?? "")) return json({ erreur: "clé refusée" }, 401);
+  const p = url.searchParams;
+  const slug = p.get("slug") ?? "";
+  const version = p.get("version") ?? "";
+  const langue = p.get("langue") ?? "";
+  // Le compte (une adresse) voyage dans un en-tête : jamais de nom dans l'adresse, qui finit dans les journaux.
+  const compte = requete.headers.get("x-gestion-compte") ?? "";
+  if (!SLUG_FICHE.test(slug) || !["marque", "anonyme"].includes(version) || !["fr", "en"].includes(langue) || (compte && !COMPTE_FICHE.test(compte))) {
+    return json({ erreur: "paramètres : slug, version (marque ou anonyme), langue (fr ou en), en-tête X-Gestion-Compte (une adresse e-mail ou rien)" }, 400);
+  }
+  const client = idValide(id) ? await clientParId(env.ANNUAIRE, id) : null;
+  const agent = client && agentDe(env, client);
+  if (!agent) return json({ erreur: "agent inconnu" }, 404);
+  let minuterie;
+  try {
+    const attente = new Promise((resoudre) => (minuterie = setTimeout(() => resoudre(null), FICHE_PDF_MS)));
+    const r = await Promise.race([
+      agent.fetch(new Request(`http://agent/site/fiche-pdf?${new URLSearchParams({ slug, version, langue })}`, {
+        headers: { authorization: requete.headers.get("authorization"), "x-gestion-compte": compte },
+      })),
+      attente,
+    ]);
+    if (r === null) return json({ erreur: "fiche trop longue à composer" }, 504);
+    const entetes = { "content-type": r.headers.get("content-type") ?? "application/json", "cache-control": "no-store" };
+    const piece = r.headers.get("content-disposition");
+    if (r.ok && piece) entetes["content-disposition"] = piece;
+    return new Response(r.body, { status: r.status, headers: entetes });
+  } catch (e) {
+    console.error("fiche PDF du site en échec", id, String(e?.message ?? e).slice(0, 200));
+    return json({ erreur: "agent injoignable" }, 503);
+  } finally {
+    clearTimeout(minuterie);
   }
 }
 
@@ -405,6 +480,20 @@ async function releves(requete, env, params) {
   return json(await lireReleves(env.ANNUAIRE, Number(jours), apres));
 }
 
+/**
+ * Le journal central du moteur (src/journal.js) : les gestes sur la base de chaque cellule et les envois refusés, lus dans
+ * l'annuaire seul, sans réveiller aucun conteneur. L'atelier le lit pour l'onglet Moteur de la console.
+ */
+async function journal(requete, env, params) {
+  if (!autorise(requete, env)) return texte("refusé", 401);
+  try {
+    return json(await lireJournalCentral(env.ANNUAIRE, params));
+  } catch (e) {
+    if (e instanceof RangeError) return texte(`paramètre mal formé : ${e.message}`, 400);
+    throw e;
+  }
+}
+
 /** Le suivi d'un client : la porte ne lit rien elle-même, elle transmet à son conteneur et rend la réponse. */
 /**
  * L'entretien d'une conversation (jeton ADMIN_TOKEN, audit du 17.11.2026) : POST …/oublier {personne}, GET
@@ -477,10 +566,9 @@ async function baseCellule(requete, env, id, action, suite = "") {
     agent = client && agentDe(env, client);
   }
   if (!agent) return texte(id === null ? "atelier absent" : "client inconnu", 404);
-  // L'atelier a les outils des cellules depuis la phase 5 (plan, 6.4) : la migration, le retour arrière, la restauration,
-  // les exports. Pas l'activation (il naît de sa base Neon, il se migre), ni l'effacement d'une personne (il n'en garde
-  // aucune), ni l'exercice (le client des exercices seul).
-  if (["activer", "effacer", "exercice"].includes(action) && id === null) return texte("pas pour l'atelier", 404);
+  // L'atelier a les outils des cellules depuis la phase 5 (plan, 6.4) : la restauration, les exports, et sa naissance sur
+  // l'option B (activer). Ni l'effacement d'une personne (il n'en garde aucune), ni l'exercice (le client des exercices seul).
+  if (["effacer", "exercice"].includes(action) && id === null) return texte("pas pour l'atelier", 404);
   if (action !== "exports" && suite) return texte("introuvable", 404);
   if (!action) return requete.method === "GET" ? json(await agent.base()) : texte("méthode", 405);
   if (action === "exports") return requete.method === "GET" ? exportsCellule(env, client, agent, suite) : texte("méthode", 405);
@@ -489,18 +577,22 @@ async function baseCellule(requete, env, id, action, suite = "") {
   const ici = env.VERSION_PORTE?.id ?? null;
   if (ici && objet.porte !== ici) return json({ erreur: "l'objet n'a pas encore le code de ce déploiement : réessayer dans quelques instants (jusqu'à 5 minutes)", objet: objet.porte, porte: ici }, 409);
   // Chaque action d'administration sur la base entre au journal de la cellule (plan, 5.10 ; troisième relecture : le
-  // gel, le dégel, l'acquittement et l'export à la demande n'y entraient pas).
-  const auditer = async (quoi, resultat) => {
+  // gel, le dégel, l'acquittement et l'export à la demande n'y entraient pas). Qui a agi : l'identifiant du membre que
+  // l'appelant donne (X-Megga-Qui), noté au journal central ; un en-tête mal formé est ignoré.
+  const qui = quiValide(requete.headers.get("x-megga-qui"));
+  const auditer = async (quoi, resultat, detail = null) => {
     try {
-      await agent.auditer(quoi, resultat);
+      await agent.auditer(quoi, resultat, { qui, detail });
     } catch {
       // le journal ne bloque jamais l'action
     }
   };
   if (action === "degeler") {
     try {
+      // Le compte ne bloque jamais le dégel (un objet d'avant ce code ne sait pas le donner).
+      const gardes = await Promise.resolve().then(() => agent.webhooksGardesAuGel()).catch(() => null);
       const r = await agent.degeler();
-      await auditer("dégeler", r.degele ? "dégelée" : "pas gelée");
+      await auditer("dégeler", r.degele ? "dégelée" : "pas gelée", { webhooks_a_rejouer: r.degele ? gardes : 0 });
       return json(r);
     } catch (e) {
       await auditer("dégeler", `refusé : ${String(e?.message ?? e)}`);
@@ -509,7 +601,7 @@ async function baseCellule(requete, env, id, action, suite = "") {
   }
   if (action === "acquitter") {
     const r = await agent.acquitter();
-    await auditer("acquitter", `${r.acquittees} alerte(s)`);
+    await auditer("acquitter", `${r.acquittees} alerte(s)`, { alertes: r.acquittees });
     return json(r);
   }
   let corps = {};
@@ -518,7 +610,7 @@ async function baseCellule(requete, env, id, action, suite = "") {
   } catch {
     // un gel sans raison écrite
   }
-  // Les refus de la demande (instant hors de la fenêtre, export mal formé, cellule sur Neon) : 409, avec la raison.
+  // Les refus de la demande (instant hors de la fenêtre, export mal formé, cellule hors de l'option B) : 409, avec la raison.
   const essayer = async (f) => {
     try {
       return json(await f());
@@ -526,15 +618,18 @@ async function baseCellule(requete, env, id, action, suite = "") {
       return json({ erreur: String(e?.message ?? e).slice(0, 200) }, 409);
     }
   };
-  if (action === "activer") return essayer(() => agent.activerOptionB());
-  // La migration depuis Neon et son retour arrière (phase 4 ; plan, 6.2) : la cellule gelée d'abord, par une personne. Un
-  // refus entre aussi au journal de la cellule (seconde relecture de la phase 4).
-  if (action === "migrer" || action === "revenir") {
+  if (action === "activer") {
+    // Un refus entre au journal aussi : une cellule qui garde une adresse Neon, une cellule gelée, base_vide sans personne
+    // nommée (X-Megga-Qui).
+    if (corps.base_vide === true && !qui) {
+      await auditer("activer", "refusé : base_vide sans X-Megga-Qui");
+      return json({ erreur: "base_vide : nommer qui confirme (X-Megga-Qui)" }, 400);
+    }
     return essayer(async () => {
       try {
-        return await (action === "migrer" ? agent.migrer() : agent.revenir());
+        return await agent.activerOptionB(qui, { base_vide: corps.base_vide === true });
       } catch (e) {
-        await auditer(action, `refusé : ${String(e?.message ?? e)}`);
+        await auditer("activer", `refusé : ${String(e?.message ?? e)}`);
         throw e;
       }
     });
@@ -543,20 +638,20 @@ async function baseCellule(requete, env, id, action, suite = "") {
     if (corps.quand !== undefined) {
       const quand = typeof corps.quand === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/.test(corps.quand) ? Date.parse(corps.quand) : NaN;
       if (!Number.isFinite(quand)) return json({ erreur: "quand : un instant ISO 8601 en UTC (2026-11-28T10:00:00Z)" }, 400);
-      return essayer(() => agent.restaurer({ quand }));
+      return essayer(() => agent.restaurer({ quand }, qui));
     }
-    return essayer(() => agent.restaurer({ export: String(corps.export ?? ""), cle_donnees: String(corps.cle_donnees ?? "") }));
+    return essayer(() => agent.restaurer({ export: String(corps.export ?? ""), cle_donnees: String(corps.cle_donnees ?? "") }, qui));
   }
-  if (action === "effacer") return essayer(() => agent.effacerPersonne(String(corps.personne ?? "")));
+  if (action === "effacer") return essayer(() => agent.effacerPersonne(String(corps.personne ?? ""), qui));
   if (action === "exporter") {
     const genre = String(corps.genre ?? "quotidien");
     return essayer(async () => {
       try {
         const r = await agent.exporter(genre);
-        await auditer("exporter", `${genre}, ${r.octets ?? "?"} octets`);
+        await auditer("exporter", `${genre}, ${r.octets ?? "?"} octets`, detailExport(genre, "a_la_demande", r));
         return r;
       } catch (e) {
-        await auditer("exporter", `${genre}, échec : ${String(e?.message ?? e)}`);
+        await auditer("exporter", `${genre}, échec : ${String(e?.message ?? e)}`, detailExport(genre, "a_la_demande"));
         throw e;
       }
     });
@@ -565,11 +660,11 @@ async function baseCellule(requete, env, id, action, suite = "") {
   // (CLIENT_EXERCICES, vide par défaut : la route refuse tout).
   if (action === "exercice") {
     if (!env.CLIENT_EXERCICES || id !== env.CLIENT_EXERCICES) return texte("seulement pour le client des exercices", 403);
-    return essayer(() => agent.exercice(String(corps.action ?? "")));
+    return essayer(() => agent.exercice(String(corps.action ?? ""), qui));
   }
   const raison = String(corps.raison ?? "").slice(0, 200);
   const r = await agent.geler(raison);
-  await auditer("geler", raison || "sans raison écrite");
+  await auditer("geler", raison || "sans raison écrite", { raison: raison || null });
   return json(r);
 }
 

@@ -167,6 +167,39 @@ class Stripe:
         pm = a.get("default_payment_method")
         return pm.get("id") if isinstance(pm, dict) else pm
 
+    async def reglement(self, facture: str) -> dict | None:
+        """Ce que le paiement d'une facture a réglé, d'après la transaction de son paiement chez Stripe : la devise du compte,
+        le montant réglé dans cette devise (avant les frais) et le taux du jour (exchange_rate ; 1 dans la même devise).
+        Aucune autre source de taux. None : pas encore de paiement lisible. La facture porte `charge` avant la version
+        2025-03-31.basil de l'API ; depuis, ses paiements se lisent par /invoice_payments."""
+        f = await self._appel("GET", f"/invoices/{facture}")
+        charge = f.get("charge")
+        charge = charge.get("id") if isinstance(charge, dict) else charge
+        if not isinstance(charge, str) or not charge:
+            charge = None
+            paiements = await self._appel("GET", "/invoice_payments", {"invoice": facture, "limit": 10})
+            for p in paiements.get("data") or []:
+                if not isinstance(p, dict) or p.get("status") != "paid":
+                    continue
+                paiement = p.get("payment") or {}
+                charge = paiement.get("charge")
+                if not charge and isinstance(paiement.get("payment_intent"), str):
+                    charge = (await self._appel("GET", f"/payment_intents/{paiement['payment_intent']}")).get("latest_charge")
+                charge = charge.get("id") if isinstance(charge, dict) else charge
+                if isinstance(charge, str) and charge:
+                    break
+            else:
+                return None
+        if not isinstance(charge, str) or not charge:
+            return None
+        t = (await self._appel("GET", f"/charges/{charge}", {"expand": ["balance_transaction"]})).get("balance_transaction")
+        if not isinstance(t, dict) or not isinstance(t.get("amount"), int) or not isinstance(t.get("currency"), str):
+            return None  # une transaction pas encore écrite (un paiement en attente) : relue la fois suivante
+        devise = t["currency"].upper()
+        taux = t.get("exchange_rate")
+        return {"devise": devise, "montant": float(t["amount"]) if devise in SANS_CENTIMES else round(t["amount"] / 100, 2),
+                "taux": float(taux) if isinstance(taux, (int, float)) and taux > 0 else 1.0}
+
     async def facturer_recharge(self, client_stripe: str, moyen: str | None, montant: float, devise: str, description: str,
                                 metadata: dict[str, Any], idem: str) -> dict:
         """Une facture d'un paquet de recharge, prélevée tout de suite sur la carte de l'abonnement. Chaque étape porte sa

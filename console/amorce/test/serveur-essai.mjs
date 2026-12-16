@@ -69,7 +69,7 @@ const serveur = createServer(async (req, res) => {
         await base.ecrire(`INSERT INTO "${table}" ("${colonne}", donnee) VALUES (?, ?)`, id, `${id}-${table}`);
       }
       // Les tables des lignes par le compte, comme dans la console : l'effacement en ligne les parcourt toutes.
-      for (const t of ['usage_agent (agent TEXT, jour TEXT)', 'admin_clone_relance (titulaire TEXT)', 'clone_code (courriel TEXT, empreinte TEXT)'])
+      for (const t of ['usage_agent (agent TEXT, jour TEXT)', 'admin_clone_relance (titulaire TEXT)', 'clone_accord_cle (titulaire TEXT)', 'clone_code (courriel TEXT, empreinte TEXT)'])
         await base.executer(`CREATE TABLE IF NOT EXISTS ${t}`);
       // Un jeton en cours de Better Auth (un défi de double authentification) : il part avec le compte, et à une restauration.
       await base.executer("CREATE TABLE IF NOT EXISTS verification (id TEXT, identifier TEXT, value TEXT)");

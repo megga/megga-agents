@@ -2,27 +2,37 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation";
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FournirHabitsCompte } from "@/components/compte/habits";
 import { oublierPremiersPas, type Profil } from "@/lib/clone-premiers-pas";
-import { PREMIER, specialiteDe } from "@/lib/clone-agents";
+import { type AgentVu, PREMIER, specialiteDe } from "@/lib/clone-agents";
+import { cleRecentes, oublierRecentes } from "@/lib/clone-recherche";
+import { lignesDuRail } from "@/lib/clone-menu";
 import { TC } from "@/lib/textes-clone";
+import { retenirPrenom } from "./a-bientot";
 import { FournirAgents, useAgents, VisageAgent } from "./agents";
 import { enteteCompte, retenirCompteOnglet } from "./compte-onglet";
 import { FicheAgent } from "./fiche-agent";
+import { CompterFournisseur, departDePastille, NombreFournisseur } from "./pastille-conv";
+import { useEcouterDepartReglages } from "./depart-reglages";
 import { AvisHorsLigne, SessionExpiree } from "./etats";
 import { IconeClone, type NomIconeClone } from "./icones";
+import { type Ouverture, useMenuContexte } from "./menu-contexte";
 import { FournirProfil, VisageClone } from "./mascotte";
-import { reprendreThemeAuCompte } from "./preferences";
+import { changerTheme, reprendreThemeAuCompte, useSombreEffectif } from "./preferences";
 import { OuReglages } from "./reglages";
 import { HABITS_COMPTE } from "./styles";
 
 // La coquille du logiciel du titulaire (toile « Logiciel du clone », Rail et barre du bas ; lot 5 de l'audit). Sur ordinateur,
-// la barre de gauche : les raccourcis (À valider avec son nombre, Journal, Apprendre), le clone, puis le titulaire en bas, qui
+// la barre de gauche : les raccourcis (À valider avec son nombre, Journal, Apprendre, Marketplace), le clone, puis le titulaire en bas, qui
 // ouvre ses réglages ; elle se rabat. Sous 700 de large (le cadre, @container), la barre du bas : Conversations, À valider,
 // Journal, Apprendre ; Conversations montre la liste (la barre elle-même), où sont le clone, ses agents et le titulaire. Le
-// « + » crée un agent (lot A du multi-agents) ; un clic sur un agent ouvre sa fiche. Ce qui n'a pas encore de moteur (chercher,
-// la Marketplace, les épinglés et les groupes, la conversation d'un agent) n'y est pas (Q10).
+// « + » crée un agent (lot A du multi-agents) ; un clic sur un agent ouvre sa fiche. En bas, à gauche de l'engrenage, le
+// thème : le clair passe en Graphite et Graphite revient au clair. La loupe, en tête de la barre, ouvre la recherche, comme
+// ⌘K ou Ctrl+K partout dans le logiciel (recherche.tsx). Le clic droit sur le clone ou un agent, ou l'appui long au
+// téléphone, ouvre son menu (MenuRail). Ce qui n'a pas encore de moteur (
+// les épinglés et les groupes, la conversation d'un agent, la photo du titulaire) n'y est pas (Q10) :
+// un bouton sans suite ou un lien vers une adresse qui n'existe pas vaudrait moins que son absence.
 
 type Raccourci = { href: string; nom: string; icone: NomIconeClone };
 const RACCOURCIS: Raccourci[] = [
@@ -37,6 +47,52 @@ export const useOuvrirListe = () => useContext(ListeContexte);
 
 /** La fenêtre « Nouvel agent », chargée à sa première ouverture (le catalogue des spécialistes et ses icônes avec elle). */
 const NouvelAgent = lazy(() => import("./nouvel-agent"));
+/** La recherche, chargée à sa première ouverture (le catalogue de la Marketplace et ses icônes avec elle). */
+const chargerRecherche = () => import("./recherche");
+const Recherche = lazy(chargerRecherche);
+/** La loupe survolée ou atteinte au clavier : la recherche se charge déjà, pour que les premières lettres tapées arrivent. */
+const precharger = () => void chargerRecherche().catch(() => {});
+
+/**
+ * La recherche du logiciel : ouverte par la loupe ou ⌘K / Ctrl+K (la toile, Logiciel : `cle`). Le raccourci ne l'ouvre pas
+ * par-dessus une autre fenêtre (les Réglages, « Nouvel agent », une confirmation) : Base UI y garde le focus, la recherche
+ * resterait inatteignable derrière.
+ */
+function useRecherche() {
+  const [ouverte, setOuverte] = useState(false);
+  const [montee, setMontee] = useState(false);
+  const [appel, setAppel] = useState(0);
+  const ouverteRef = useRef(false);
+  const ouvrir = useCallback(() => {
+    setMontee(true);
+    if (ouverteRef.current) setAppel((n) => n + 1);
+    ouverteRef.current = true;
+    setOuverte(true);
+  }, []);
+  const fermer = useCallback(() => {
+    ouverteRef.current = false;
+    setOuverte(false);
+  }, []);
+  useEffect(() => {
+    const cle = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || (e.key !== "k" && e.key !== "K")) return;
+      // La touche gardée enfoncée n'ouvre rien de plus, et ne repart pas au navigateur (sa barre d'adresse).
+      if (e.repeat) {
+        e.preventDefault();
+        return;
+      }
+      // Base UI ne pose pas aria-modal : toute fenêtre ouverte compte, sauf la recherche, une fenêtre qui se referme et une
+      // fenêtre cachée (les Réglages fermés, que Next garde dans la page sans les montrer).
+      const autres = document.querySelectorAll('[role="dialog"]:not([data-recherche]):not([data-ending-style]), [role="alertdialog"]:not([data-ending-style])');
+      if ([...autres].some((el) => el.getClientRects().length > 0)) return;
+      e.preventDefault();
+      ouvrir();
+    };
+    window.addEventListener("keydown", cle);
+    return () => window.removeEventListener("keydown", cle);
+  }, [ouvrir]);
+  return { ouverte, montee, appel, ouvrir, fermer };
+}
 
 /** La palette du logiciel et Poppins aussi pour ce qui s'ouvre hors de la coquille (fenêtres, listes), tant qu'elle est ouverte. */
 function ActiverLogiciel({ classes }: { classes: string }) {
@@ -117,11 +173,14 @@ export function Coquille({
   children: React.ReactNode;
 }) {
   const chemin = usePathname();
+  // Le prénom de « À bientôt », l'écran qui suit la déconnexion ou la suppression du compte.
+  useEffect(() => retenirPrenom(prenom), [prenom]);
   // Un autre compte connecté avant sur ce navigateur : rien de ses réponses d'onboarding ne reste (lot 6), même si celui-ci
   // n'ouvre jamais l'onboarding.
   useEffect(() => {
     try {
       oublierPremiersPas(localStorage, utilisateur);
+      oublierRecentes(localStorage, cleRecentes(utilisateur));
     } catch {
       // le stockage refusé : rien n'y est gardé
     }
@@ -130,8 +189,14 @@ export function Coquille({
   useEffect(() => retenirCompteOnglet(utilisateur), [utilisateur]);
   // Le thème choisi sur cet appareil avant que le compte le garde passe au compte, une fois (les e-mails le suivent).
   useEffect(() => void reprendreThemeAuCompte(utilisateur), [utilisateur]);
+  // Les Réglages grandissent depuis le lien cliqué (depart-reglages.ts).
+  useEcouterDepartReglages();
   // Les Réglages ouverts par leur adresse sont l'écran lui-même ; ouverts par-dessus un écran, ils sont dans leur case.
-  const reglagesEnPage = useSelectedLayoutSegment() === "reglages";
+  const segment = useSelectedLayoutSegment();
+  const reglagesEnPage = segment === "reglages";
+  // L'écran est la conversation, même sous les Réglages ouverts par-dessus (l'adresse change, l'écran reste) : son bandeau
+  // unique est à elle, la coquille ne pose pas le sien.
+  const conversationAffichee = segment === null;
   const router = useRouter();
   const nombre = useAValider(chemin);
   // Téléphone : la liste (la barre en plein écran) à la place de l'écran ; elle se referme dès qu'on va ailleurs.
@@ -148,7 +213,12 @@ export function Coquille({
   const repliee = useSyncExternalStore(suivreBarre, barreRabattue, () => false);
   const replier = () => rabattreBarre(!repliee);
   const surConversation = chemin === "/clone";
+  const surMarketplace = chemin === "/clone/marketplace" || chemin.startsWith("/clone/marketplace/");
+  // Combien de pastilles de conversation sont montées : la fiche s'en sert pour savoir si elle doit écrire son nom.
+  // Le compte n'enveloppe que la fiche ; le compteur, lui, est stable et peut envelopper l'écran (voir pastille-conv.ts).
+  const [pastilles, compterPastilles] = useState(0);
   const nb = nombre ? String(nombre) : null;
+  const recherche = useRecherche();
 
   return (
     <FournirProfil value={profil}>
@@ -165,13 +235,25 @@ export function Coquille({
             >
               <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pt-3.5 pb-2.5 [scrollbar-width:none] group-data-repliee/barre:items-center group-data-repliee/barre:px-2 @max-[700px]:group-data-repliee/barre:items-stretch @max-[700px]:group-data-repliee/barre:px-2.5">
                 <div className="flex gap-1.5 px-1 pb-2.5 group-data-repliee/barre:flex-col group-data-repliee/barre:px-0 @max-[700px]:pt-1 @max-[700px]:group-data-repliee/barre:flex-row @max-[700px]:group-data-repliee/barre:px-1">
+                  <button
+                    type="button"
+                    onClick={recherche.ouvrir}
+                    onPointerEnter={precharger}
+                    onFocus={precharger}
+                    aria-label={TC.recherche.chercher}
+                    aria-keyshortcuts="Meta+K Control+K"
+                    data-loupe=""
+                    className={OUTIL}
+                  >
+                    <IconeClone nom="chercher" />
+                  </button>
                   <BoutonNouvelAgent />
                   <button
                     type="button"
                     onClick={replier}
                     aria-label={repliee ? TC.ouvrirBarre : TC.rabattreBarre}
                     aria-expanded={!repliee}
-                    className="ml-auto grid size-10 place-items-center rounded-xl text-c-texte-2 hover:bg-c-eleve hover:text-c-texte group-data-repliee/barre:order-first group-data-repliee/barre:ml-0 @max-[700px]:hidden"
+                    className="ml-auto grid size-10 place-items-center rounded-[12px] text-c-texte-2 hover:bg-c-eleve hover:text-c-texte group-data-repliee/barre:order-first group-data-repliee/barre:ml-0 @max-[700px]:hidden"
                   >
                     <IconeClone nom={repliee ? "chevronDroite" : "chevronGauche"} className="size-[18px]" />
                   </button>
@@ -191,27 +273,56 @@ export function Coquille({
                     </Link>
                   );
                 })}
+                {/* La Marketplace (la toile, Rail, .b-rac.b-marche) : sous les raccourcis, et seule à rester dans la liste du
+                    téléphone ; la barre du bas ne la porte pas. */}
+                <Link
+                  href="/clone/marketplace"
+                  aria-current={surMarketplace ? "page" : undefined}
+                  className={`flex h-10 flex-none items-center gap-3 rounded-[10px] px-3 text-[14px] font-medium no-underline group-data-repliee/barre:size-11 group-data-repliee/barre:justify-center group-data-repliee/barre:gap-0 group-data-repliee/barre:px-0 group-data-repliee/barre:text-[0px] @max-[700px]:group-data-repliee/barre:h-10 @max-[700px]:group-data-repliee/barre:w-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:gap-3 @max-[700px]:group-data-repliee/barre:px-3 @max-[700px]:group-data-repliee/barre:text-[14px] ${surMarketplace ? "bg-c-champ text-c-texte" : "text-c-texte-2 hover:bg-c-eleve hover:text-c-texte"}`}
+                >
+                  <IconeClone nom="marketplace" />
+                  {TC.marketplace.titre}
+                </Link>
                 <div className="h-3 flex-none @max-[700px]:hidden" />
-                <LienClone conversation={surConversation} liste={liste} nom={profil.nom} fermerListe={() => setListe(false)} />
-                <ListeAgents />
+                <AgentsDuRail conversation={surConversation} nom={profil.nom} fermerListe={() => setListe(false)} />
               </div>
-              <div className="flex-none px-2.5 pt-2 pb-3 group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:px-2.5">
+              <div className="group/bas relative flex-none px-2.5 pt-2 pb-3 group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:px-2.5 @max-[700px]:group-data-repliee/barre:pb-3">
                 <Link
                   href="/clone/reglages"
                   aria-label={`${prenom}, ${TC.reglages}`}
                   aria-current={chemin.startsWith("/clone/reglages") ? "page" : undefined}
-                  className={`${MOI} ${chemin.startsWith("/clone/reglages") ? "bg-c-champ" : ""}`}
+                  className={`${MOI} ${
+                    chemin.startsWith("/clone/reglages")
+                      ? "bg-c-champ"
+                      : "bg-transparent hover:bg-c-eleve group-has-[.theme-clone:hover]/bas:bg-c-eleve"
+                  }`}
                 >
                   <CarteMoi prenom={prenom} />
                 </Link>
+                <BoutonTheme />
               </div>
             </nav>
             {/* Avant l'écran : ses requêtes du premier rendu sont déjà surveillées (les effets passent dans cet ordre). */}
             <SessionExpiree />
             <main className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${liste ? "@max-[700px]:hidden" : ""}`}>
-              <AvisHorsLigne />
-              <OuReglages.Provider value={reglagesEnPage ? "page" : null}>{children}</OuReglages.Provider>
-              <FicheAgent />
+              {/* Sur la conversation, « Hors ligne » est le dernier des avis de son bandeau unique, après l'en-tête (la page). */}
+              {!conversationAffichee && <AvisHorsLigne />}
+              <CompterFournisseur value={compterPastilles}>
+              {/*
+                L'écran et la fiche dans le même cadre, posé SOUS le bandeau. La fiche est placée en absolu et son
+                origine verticale est mesurée une fois, à l'ouverture : si le bandeau paraît ou s'efface pendant ce
+                temps, tout ce qui est en dessous descend ou remonte de sa hauteur. Dans ce cadre, l'en-tête et la fiche
+                bougent ensemble, donc la mesure reste juste. (Sans lui, la pastille descendait seule et se posait au
+                milieu de la fiche, la bande que celle-ci réserve en haut restant vide.)
+              */}
+              <div data-zone-ecran className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+                {/* L'en-tête de la conversation se signale ici, et la fiche le lit : voir pastille-conv.ts. */}
+                <OuReglages.Provider value={reglagesEnPage ? "page" : null}>{children}</OuReglages.Provider>
+                <NombreFournisseur value={pastilles}>
+                  <FicheAgent />
+                </NombreFournisseur>
+              </div>
+              </CompterFournisseur>
             </main>
             <OuReglages.Provider value="case">{reglages}</OuReglages.Provider>
             <nav aria-label={TC.navigation} className="hidden h-[68px] flex-none bg-c-barre px-1 pb-[env(safe-area-inset-bottom)] @max-[700px]:flex">
@@ -230,6 +341,11 @@ export function Coquille({
             </nav>
           </div>
           <FenetreNouvelAgent />
+          {recherche.montee && (
+            <Suspense fallback={null}>
+              <Recherche ouverte={recherche.ouverte} fermer={recherche.fermer} appel={recherche.appel} compte={utilisateur} prenom={prenom} />
+            </Suspense>
+          )}
         </div>
       </FournirAgents>
       </ListeContexte.Provider>
@@ -238,28 +354,143 @@ export function Coquille({
   );
 }
 
+/** Ce que le clic droit ou l'appui long sur une ligne de la barre demande : l'ouvrir, ou l'ouvrir à l'appui long. */
+type MenuLigne = { onContextMenu: (e: React.MouseEvent<HTMLElement>) => void; onPointerDown: (e: React.PointerEvent<HTMLElement>) => void };
+
+/**
+ * L'appui long sur une ligne qui a un menu n'ouvre plus la loupe ni le menu du système (la toile, Rail, .b-tel) : le menu
+ * s'ouvre au doigt à toute largeur (une tablette aussi), le texte ne se sélectionne plus au téléphone.
+ */
+const SANS_MENU_SYSTEME = "[-webkit-touch-callout:none] @max-[700px]:select-none";
+
+/**
+ * Le clone et ses agents dans la barre, avec leur menu (la toile, Rail : menuDe, menuPour, appuiPour ; décision de Julien du
+ * 13.12.2026, issue 457) : au clic droit, à l'appui long au téléphone. Ouvrir la fiche du clone mène à sa conversation et l'y
+ * ouvre (la toile, agirAilleurs) ; celle d'un agent, qui n'a pas encore de conversation, s'ouvre là où l'on est, comme un clic
+ * sur lui. Renommer l'ouvre sur son nom. La ligne reprend le focus d'abord, pour qu'il lui revienne à la fermeture.
+ */
+function AgentsDuRail({ conversation, nom, fermerListe }: { conversation: boolean; nom: string; fermerListe: () => void }) {
+  const { agents, ouvrirFiche } = useAgents();
+  const { ouvrir, appui, menu } = useMenuContexte();
+  const router = useRouter();
+  // Lue à jour au moment du choix : le menu garde ses lignes depuis son ouverture, et une fiche refermée entre-temps
+  // ne doit pas passer pour ouverte (le focus ne reviendrait plus à la ligne).
+  const ouvrirFicheAJour = useRef(ouvrirFiche);
+  useEffect(() => {
+    ouvrirFicheAJour.current = ouvrirFiche;
+  });
+  const attente = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(attente.current), []);
+  // Partie de la conversation pendant l'attente de la pastille : la fiche du clone ne s'ouvre plus ailleurs.
+  useEffect(() => {
+    if (!conversation) cancelAnimationFrame(attente.current);
+  }, [conversation]);
+  /**
+   * Le choix d'une ligne. La fiche du clone part de la pastille de l'en-tête, comme un clic sur elle ; venue d'un autre écran,
+   * elle mène à la conversation et attend sa pastille (3 s au plus).
+   */
+  const agir = useCallback(
+    (id: number, renommer: boolean, el: HTMLElement | null) => {
+      // Un nouveau choix remplace l'attente d'un précédent.
+      cancelAnimationFrame(attente.current);
+      el?.focus({ preventScroll: true });
+      if (id !== PREMIER) return ouvrirFicheAJour.current(id, undefined, renommer);
+      // Au téléphone, la liste cache la conversation et sa pastille : elle se ferme d'abord, la pastille se mesure affichée.
+      fermerListe();
+      if (!conversation) router.push("/clone");
+      const debut = Date.now();
+      const essayer = () => {
+        const p = document.querySelector("[data-pastille-clone]");
+        if (p && p.getClientRects().length) return ouvrirFicheAJour.current(PREMIER, departDePastille(p), renommer);
+        if (Date.now() - debut > 3000) {
+          if (window.location.pathname === "/clone") ouvrirFicheAJour.current(PREMIER, undefined, renommer);
+          return;
+        }
+        attente.current = requestAnimationFrame(essayer);
+      };
+      essayer();
+    },
+    [conversation, router, fermerListe],
+  );
+  const menuDe = (id: number, titre: string): MenuLigne => {
+    const ouvrirIci = (e: Ouverture | React.MouseEvent<Element>) => {
+      const el = e.currentTarget instanceof HTMLElement ? e.currentTarget : null;
+      const puis = (renommer: boolean) => () => agir(id, renommer, el);
+      ouvrir(e, titre, lignesDuRail({ clone: id === PREMIER }, { fiche: puis(false), renommer: puis(true) }, TC.menuRail));
+    };
+    return { onContextMenu: ouvrirIci, onPointerDown: (e) => appui(e, ouvrirIci) };
+  };
+  const autres = agents?.filter((a) => a.id !== PREMIER) ?? [];
+  return (
+    <>
+      <LienClone conversation={conversation} nom={nom} fermerListe={fermerListe} menu={menuDe(PREMIER, nom)} />
+      <ListeAgents autres={autres} menuDe={menuDe} />
+      {menu}
+    </>
+  );
+}
+
 /**
  * Le clone dans la barre : il mène à sa conversation. Une seule ligne marquée : quand la fiche d'un autre agent est ouverte,
  * c'est la sienne.
  */
-function LienClone({ conversation, liste, nom, fermerListe }: { conversation: boolean; liste: boolean; nom: string; fermerListe: () => void }) {
+function LienClone({ conversation, nom, fermerListe, menu }: { conversation: boolean; nom: string; fermerListe: () => void; menu: MenuLigne }) {
   const { fiche } = useAgents();
-  const marque = conversation && !liste && !(fiche && fiche.id !== PREMIER);
+  // La planche marque la carte du clone aussi dans la liste du téléphone (`.app.liste-tel .barre .b-tuile.on`, écrit
+  // exprès dans Rail.dc.html, là où elle démarque les lignes d'agents) : seule la fiche d'un autre agent la démarque.
+  const marque = conversation && !(fiche && fiche.id !== PREMIER);
   return (
     <Link
       href="/clone"
       aria-current={conversation ? "page" : undefined}
       onClick={fermerListe}
-      className={`flex min-h-[52px] flex-none items-center gap-2.5 rounded-xl px-2.5 py-2 text-c-texte no-underline group-data-repliee/barre:size-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-0 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${marque ? "bg-c-champ" : "hover:bg-c-eleve"}`}
+      onContextMenu={menu.onContextMenu}
+      onPointerDown={menu.onPointerDown}
+      className={`${SANS_MENU_SYSTEME} flex min-h-[52px] flex-none items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-c-texte no-underline group-data-repliee/barre:size-14 group-data-repliee/barre:rounded-[16px] group-data-repliee/barre:justify-center group-data-repliee/barre:p-0 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:rounded-[12px] @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 @max-[700px]:group-data-repliee/barre:py-2 ${marque ? "bg-c-champ" : "hover:bg-c-eleve"}`}
     >
-      <VisageClone className="size-9 group-data-repliee/barre:size-10" />
+      <VisageClone className="size-9 group-data-repliee/barre:size-10 @max-[700px]:group-data-repliee/barre:size-9" />
       <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
         <b className="text-[14px] leading-5 font-medium">{nom}</b>
-        <span className="truncate text-[12.5px] leading-[18px] text-c-texte-2">{TC.votreClone}</span>
+        <span className="truncate text-[12.5px] leading-5 text-c-texte-2">{TC.votreClone}</span>
       </span>
     </Link>
   );
 }
+
+/**
+ * Le thème, à gauche de l'engrenage (la toile, Rail, .b-theme) : le clair passe en Graphite, Graphite revient au clair. Il
+ * se pose par-dessus la carte du titulaire, comme la toile, pour que la rangée n'ait qu'une ligne ; le survol de l'un
+ * éclaire l'autre. Les Réglages gardent les trois choix, « Système » compris, que ce raccourci ne sait pas dire : quand
+ * l'appareil décide, le bouton montre le thème rendu et en pose un explicite.
+ *
+ * Son `outline:none` n'est pas repris, et ce n'est pas un arbitrage : dans la toile aussi l'anneau gagne, `app.css` le
+ * donnant à tout bouton (`.app button:focus-visible`, 0,2,1) contre `.b-theme` (0,1,0). L'anneau d'encre et le fond au
+ * focus sont donc la planche autant que globals.css ; au clavier les deux rendent la même chose. Au clic de souris elles
+ * diffèrent, et c'est le second écart ci-dessous.
+ *
+ * Deux écarts voulus. Le prénom s'arrête 25 px avant le disque (`pr-[25px]` dans CarteMoi), là où la planche le laisse
+ * passer dessous : un clic sur ce qui ressemble au nom basculerait le thème au lieu d'ouvrir les Réglages. Les 25 px sont
+ * l'exacte largeur du recouvrement, la même à toute largeur de barre (le disque est à 41 px du bord droit, le prénom
+ * s'arrête à 48). Et le `blur()` que le script de la planche fait au clic de souris, en épargnant le clavier
+ * (`e.detail !== 0`), n'est pas repris : il perdrait la place du focus pour qui clique puis tabule, et `html.souris`
+ * (globals.css) retire déjà l'anneau après un clic.
+ */
+function BoutonTheme() {
+  const sombre = useSombreEffectif();
+  return (
+    <button
+      type="button"
+      onClick={() => changerTheme(sombre ? "clair" : "sombre")}
+      aria-label={sombre ? TC.themeVersClair : TC.themeVersSombre}
+      className="theme-clone absolute top-1/2 right-[41px] -mt-[18px] grid size-8 place-items-center rounded-full text-c-texte-3 transition-colors duration-150 ease-[ease] [-webkit-tap-highlight-color:transparent] hover:bg-c-trait hover:text-c-texte focus-visible:bg-c-trait focus-visible:text-c-texte motion-reduce:transition-none group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:grid"
+    >
+      <IconeClone nom="theme" className={`size-[18px] ${sombre ? "-scale-x-100" : ""}`} />
+    </button>
+  );
+}
+
+/** Un outil en tête de la barre (la toile, Rail, .b-outil) : la loupe et le « + ». */
+const OUTIL = "grid size-10 flex-none place-items-center rounded-[12px] bg-c-eleve text-c-texte hover:bg-[var(--c-champ-3)]";
 
 /** Le « + » de la barre (la toile, Rail, .b-outil) : il ouvre la fenêtre « Nouvel agent ». */
 function BoutonNouvelAgent() {
@@ -267,17 +498,12 @@ function BoutonNouvelAgent() {
   return (
     <button
       type="button"
-      onClick={ouvrirCreation}
+      onClick={() => ouvrirCreation()}
       aria-label={TC.agents.nouvelAgent}
       title={TC.agents.nouvelAgent}
-      className="grid size-10 flex-none place-items-center rounded-xl bg-c-eleve text-c-texte hover:bg-[var(--c-champ-3)]"
+      className={OUTIL}
     >
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-        <g transform="translate(2 2)">
-          <path d="M14.667,0H5.333C1.929,0,0,1.929,0,5.333v9.333C0,18.062,1.92,20,5.333,20h9.333C18.071,20,20,18.062,20,14.667V5.333C20,1.929,18.071,0,14.667,0Z" opacity="0.4" />
-          <path d="M7.32,4.708H4.75V7.257a.75.75,0,0,1-1.5,0V4.708H.68a.75.75,0,0,1,0-1.494H3.242V.674a.758.758,0,0,1,1.507,0V3.214H7.32a.75.75,0,0,1,0,1.494Z" transform="translate(6 6)" />
-        </g>
-      </svg>
+      <IconeClone nom="plus" />
     </button>
   );
 }
@@ -286,9 +512,8 @@ function BoutonNouvelAgent() {
  * Les agents du titulaire sous le clone (la toile, Rail, .b-ligne) : leur visage, leur prénom et leur spécialité. Un clic
  * ouvre leur fiche (pas encore de conversation par agent). La barre ne grandit pas : elle défile.
  */
-function ListeAgents() {
-  const { agents, fiche, ouvrirFiche, versions } = useAgents();
-  const autres = agents?.filter((a) => a.id !== PREMIER) ?? [];
+function ListeAgents({ autres, menuDe }: { autres: AgentVu[]; menuDe: (id: number, titre: string) => MenuLigne }) {
+  const { fiche, ouvrirFiche, versions } = useAgents();
   if (!autres.length) return null;
   return (
     <>
@@ -301,9 +526,10 @@ function ListeAgents() {
               <button
                 type="button"
                 onClick={() => ouvrirFiche(a.id)}
+                {...menuDe(a.id, a.prenom)}
                 aria-label={a.prenom}
                 aria-expanded={on}
-                className={`flex w-full items-center gap-3 rounded-[14px] border-0 px-2.5 py-2 text-left text-c-texte group-data-repliee/barre:w-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:w-full @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${on ? "bg-c-champ" : "bg-transparent hover:bg-c-eleve"}`}
+                className={`${SANS_MENU_SYSTEME} flex w-full items-center gap-3 rounded-[14px] border-0 px-2.5 py-2 text-left text-c-texte group-data-repliee/barre:w-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:w-full @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${on ? "bg-c-champ @max-[700px]:bg-transparent" : "bg-transparent hover:bg-c-eleve"}`}
               >
                 <VisageAgent agent={a} className="size-10" version={versions[a.id]} />
                 <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
@@ -337,7 +563,7 @@ function LienBas({ href, nom, icone, actif, nombre }: Raccourci & { actif: boole
     <Link href={href} aria-current={actif ? "page" : undefined} className={`${BAS} ${actif ? "text-c-texte" : "text-c-texte-3"}`}>
       <span className="relative">
         <IconeClone nom={icone} className="size-6" />
-        {nombre && <span className="absolute top-[-4px] left-full ml-0.5 text-[11px] font-semibold text-c-texte">{nombre}</span>}
+        {nombre && <span className="absolute top-[-4px] left-full ml-0.5 text-[11px] font-[600] text-c-texte">{nombre}</span>}
       </span>
       {nom}
     </Link>
@@ -354,16 +580,16 @@ function BoutonBas({ nom, icone, actif, onClick }: { nom: string; icone: NomIcon
 }
 
 /** Le titulaire en bas de la barre (la toile, .b-moi) : son initiale, son prénom et l'engrenage des réglages. */
-export function CarteMoi({ prenom }: { prenom: string }) {
+function CarteMoi({ prenom }: { prenom: string }) {
   return (
     <>
-      <span className="grid size-[34px] flex-none place-items-center rounded-[11px] bg-c-texte text-[14px] font-semibold text-c-fond">{(prenom.trim()[0] ?? "").toUpperCase()}</span>
-      <span className="min-w-0 flex-1 truncate text-left group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:inline">{prenom}</span>
+      <span className="grid size-[34px] flex-none place-items-center rounded-[11px] bg-c-texte text-[14px] font-[600] text-c-fond">{(prenom.trim()[0] ?? "").toUpperCase()}</span>
+      <span className="min-w-0 flex-1 truncate pr-[25px] text-left group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:inline">{prenom}</span>
       <IconeClone nom="reglages" className="ml-auto size-[18px] text-c-texte-3 group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:block" />
     </>
   );
 }
 
-/** Les classes du titulaire en bas de la barre, en lien ou en bouton. */
-export const MOI =
-  "flex w-full items-center gap-2.5 rounded-[14px] border-0 bg-transparent px-2.5 py-2 text-[14.5px] font-semibold text-c-texte no-underline hover:bg-c-eleve aria-expanded:bg-c-champ group-data-repliee/barre:size-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5";
+/** Les classes du titulaire en bas de la barre (la toile, .b-moi). */
+const MOI =
+  "flex w-full items-center gap-2.5 rounded-[14px] border-0 px-2.5 py-2 text-[14.5px] font-[600] text-c-texte no-underline group-data-repliee/barre:w-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:w-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5";

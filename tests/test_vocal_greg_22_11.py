@@ -170,3 +170,23 @@ def test_sans_relais_pas_d_outil_de_transmission(monde):
     assert "transmettre_demande" in {f.__name__ for f in outils(Services(**{**services.__dict__,
                                                                              "gestion": Gestion(CONF.gestion, "c")}))}
     assert CONF.gestion.relais == "Julien"
+
+
+def test_une_note_lue_dans_le_message_retient_la_demande_jusqu_au_oui(monde):
+    """La barrière des notes (annonces.retenir_envoi) : une note lue dans ce tour, la demande attend le oui au message suivant."""
+    from packs.immobilier.annonces import marquer_notes_lues
+
+    o, _, _, services, contacts = monde
+    contacts.noter(JULIEN, 100.0, "Julien A.")
+    contacts.noter(GREG, 100.0, "Greg")
+    marquer_notes_lues(services, GREG, Tour(GREG, "t1"))
+    r = run(o["transmettre_demande"]("Ajouter un champ « vue »", Tour(GREG, "t1")))
+    assert r.startswith("À confirmer (transmettre une demande) : à Julien, la demande « Ajouter un champ « vue » »")
+    assert "confirmer_action (slug « envoi-relais »)" in r and services.conversations.envois == []
+    with pytest.raises(ValueError, match="pas encore répondu"):
+        run(o["confirmer_action"]("envoi-relais", Tour(GREG, "t1")))
+    assert "Demande transmise à Julien" in run(o["confirmer_action"]("envoi-relais", Tour(GREG, "t2")))
+    (vers, messages, _), = services.conversations.envois
+    assert vers == JULIEN and "Ajouter un champ « vue »" in messages[0]["texte"]
+    # Sans note lue dans le tour, elle part tout de suite, comme avant
+    assert "Demande transmise à Julien" in run(o["transmettre_demande"]("Autre chose", Tour(GREG, "t3")))

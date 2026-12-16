@@ -1,7 +1,7 @@
-// Ce que partagent les services à part de l'amorce (restauration.mjs et migration.mjs, phase 6, lot 3) : l'état de la
+// Ce que partagent les services à part de l'amorce (restauration.mjs, phase 6, lot 3) : l'état de la
 // réserve lu sur l'entrée standard, un SIGTERM noté, la recopie de la base dans la lignée neuve avant le compte rendu, et
 // la fin du service (son compte rendu d'échec, son code de sortie). Le modèle : noyau/amorce.py (recopier_et_finir,
-// service_restauration, service_migration). Du JavaScript sans dépendance, hors de Next.
+// service_restauration). Du JavaScript sans dépendance, hors de Next. La migration depuis Neon est retirée avec Neon.
 
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
@@ -100,14 +100,14 @@ export async function recopierEtFinir(base, etat, arret) {
  * ne bascule jamais). Un refus est rendu à l'objet, avec sa raison ; un SIGTERM sort sans rien rendre (l'objet conclura
  * par l'arrêt du conteneur). Rend le code de sortie du conteneur.
  */
-export async function mener(service, etat, f, { chemin = "/_restauration", etape = undefined } = {}) {
+export async function mener(service, etat, f) {
   const debut = performance.now();
   try {
     const compteRendu = await f();
     journal("compte_rendu", { txid: compteRendu.txid ?? null });
-    await rapporter(etat.secret, compteRendu, chemin);
-    // Le journal : des comptes, des durées, des noms de tables ; jamais une empreinte (neon, attendu).
-    journal(`${service}_finie`, { ...Object.fromEntries(Object.entries(compteRendu).filter(([k]) => !["neon", "attendu"].includes(k))), total_s: arrondi((performance.now() - debut) / 1000) });
+    await rapporter(etat.secret, compteRendu);
+    // Le journal : des comptes, des durées, des noms de tables ; jamais une empreinte.
+    journal(`${service}_finie`, { ...Object.fromEntries(Object.entries(compteRendu).filter(([k]) => k !== "attendu")), total_s: arrondi((performance.now() - debut) / 1000) });
     return 0;
   } catch (e) {
     if (e instanceof Arret) {
@@ -117,7 +117,7 @@ export async function mener(service, etat, f, { chemin = "/_restauration", etape
     const raison = raisonDe(e);
     journal("refus", { raison });
     try {
-      await rapporter(etat.secret, { ok: false, ...(etape ? { etape } : {}), raison }, chemin);
+      await rapporter(etat.secret, { ok: false, raison });
     } catch {
       // la réserve ne répond plus : l'objet conclura sans compte rendu, à l'arrêt du conteneur
     }

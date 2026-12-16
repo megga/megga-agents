@@ -76,6 +76,11 @@ class Porte:
             if not apres:
                 return {**d, "clients": tous, "suivant": None}
 
+    async def journal(self, params: dict[str, str]) -> dict:
+        """Le journal central du moteur (porte/src/journal.js) : les gestes sur la base des cellules et les envois refusés,
+        lus dans l'annuaire seul ({lignes, total, tranches}) ; aucun conteneur n'est réveillé."""
+        return await self._appel("GET", "/admin/journal", params=params)
+
     async def etats(self, ident: str | None = None) -> dict[str, dict]:
         """L'état des clients dans l'annuaire (actif, version, conteneur) ; d'un seul si `ident`."""
         params = {"id": ident} if ident else None

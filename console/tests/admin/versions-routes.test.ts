@@ -234,7 +234,7 @@ describe("mettre en service", () => {
   it("un superadmin : la version part à l'atelier, la ligne clients.activer est notée", async () => {
     const r = await appeler(activer, { id: "boulangerie-essai", numero: "2" }, "chef", {});
     expect(r.status).toBe(200);
-    expect(simule.activer.mock.calls).toEqual([["boulangerie-essai", 2, {}]]);
+    expect(simule.activer.mock.calls).toEqual([["boulangerie-essai", 2, {}, "chef"]]);
     expect((await journal()).map((l) => [l.qui, l.action, l.cible, l.resultat, l.detail])).toEqual([
       ["chef", "clients.activer", "client:boulangerie-essai", "ok", { version: 2, forcer: false }],
     ]);
@@ -243,7 +243,7 @@ describe("mettre en service", () => {
   it("forcer passe tel quel, et se note ; un corps absent vaut {}", async () => {
     await appeler(activer, { id: "boulangerie-essai", numero: "4" }, "exploitant", { forcer: true, autre: 1 });
     await appeler(activer, { id: "boulangerie-essai", numero: "3" }, "exploitant");
-    expect(simule.activer.mock.calls).toEqual([["boulangerie-essai", 4, { forcer: true }], ["boulangerie-essai", 3, {}]]);
+    expect(simule.activer.mock.calls).toEqual([["boulangerie-essai", 4, { forcer: true }, "exploitant"], ["boulangerie-essai", 3, {}, "exploitant"]]);
     expect((await journal()).map((l) => l.detail)).toEqual([{ version: 3, forcer: false }, { version: 4, forcer: true }]);
   });
 

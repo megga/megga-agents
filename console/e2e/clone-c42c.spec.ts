@@ -25,12 +25,12 @@ async function codeRecu(): Promise<string> {
 }
 
 async function dire(page: Page, texte: string) {
-  const champ = page.getByRole("textbox", { name: "Écrire à votre clone" });
+  const champ = page.getByRole("textbox", { name: "Votre message" });
   await champ.fill(texte);
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 30_000 });
   await champ.press("Enter");
   await expect(champ).toHaveValue("");
-  // La réponse arrivée, le bouton revient (le champ vide le grise : un signe y est posé le temps de le voir).
+  // La réponse arrivée, le bouton revient (le champ vide le retire : un signe y est posé le temps de le voir).
   await champ.fill(".");
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 60_000 });
   await champ.fill("");
@@ -57,7 +57,7 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
   page.on("console", (m) => m.type() === "error" && /hydrat/i.test(m.text()) && erreurs.push(m.text()));
   await page.goto(`${APP}/clone/inscription`);
   await page.getByLabel("E-mail").fill(COURRIEL);
-  await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
   // Deux temps (29.11.2026) : l'e-mail et le mot de passe, puis « Presque fini ».
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Votre prénom").fill("Camille");
@@ -87,30 +87,35 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
   await outil(page, "modifier_evenement", { id: 1, debut: "2026-12-01T11:00:00", fin: "2026-12-01T12:00:00" });
   await outil(page, "repondre_invitation", { id: 1, reponse: "declined" });
   await page.goto(`${APP}/clone/a-valider`);
-  const cartes = page.locator('[data-testid^="carte-"]');
-  await expect(cartes).toHaveCount(2);
-  const modif = cartes.nth(0);
-  await expect(modif.getByText("Modifier « Rendez-vous avec Julie »")).toBeVisible();
+  // La liste des deux cartes ; le détail de la première, choisie à l'arrivée.
+  const file = page.locator('[data-testid^="ligne-"]:visible');
+  const detail = page.locator('[data-testid^="carte-"]:visible');
+  await expect(file).toHaveCount(2);
+  await expect(file.nth(0)).toContainText("Modifier « Rendez-vous avec Julie »");
   // Avant et après, chacun avec son heure.
-  await expect(modif).toContainText("Avantmar. 1 déc., 9 h à 10 h");
-  await expect(modif).toContainText("Aprèsmar. 1 déc., 11 h à 12 h");
-  await expect(modif).toContainText("julie@exemple.fr");
-  const reponse = cartes.nth(1);
-  await expect(reponse.getByText("Décliner « Rendez-vous avec Julie »")).toBeVisible();
+  await expect(detail).toContainText("Avantmar. 1 déc., 9 h à 10 h");
+  await expect(detail).toContainText("Aprèsmar. 1 déc., 11 h à 12 h");
+  await expect(detail).toContainText("julie@exemple.fr");
+  await expect(file.nth(1)).toContainText("Décliner « Rendez-vous avec Julie »");
   // Modifier et répondre à une invitation ne se valident jamais en lot : aucun bouton du lot.
   await expect(page.locator('[data-testid^="lot-"]')).toHaveCount(0);
   await capture(page, "c42c-1-a-valider");
 
-  // Valider s'applique au clic : le bouton poussé est la réponse, aucune fenêtre.
-  await modif.getByRole("button", { name: "Modifier" }).click();
-  await expect(cartes).toHaveCount(1);
+  // Le geste s'applique au clic : le bouton poussé est la réponse, aucune fenêtre. Une modification d'événement se valide
+  // par « Valider » (jamais « Modifier », qui sur un mail ouvre l'édition).
+  await expect(detail.getByRole("button", { name: "Modifier" })).toHaveCount(0);
+  await detail.getByRole("button", { name: "Valider" }).click();
+  await expect(file).toHaveCount(1);
   await expect(fenetre(page)).toHaveCount(0);
-  await cartes.nth(0).getByRole("button", { name: "Envoyer la réponse" }).click();
-  await expect(page.getByText("Rien à valider.")).toBeVisible();
+  await expect(detail).toHaveAttribute("aria-label", /^Décliner .*Rendez-vous avec Julie/);
+  // La carte qui vient de prendre la place de la précédente attend un instant avant d'accepter un clic.
+  await page.waitForTimeout(700);
+  await detail.getByRole("button", { name: "Envoyer la réponse" }).click();
+  await expect(page.getByRole("heading", { name: "Rien à valider" })).toBeVisible();
 
   // Le journal : les deux, validés, avec le lien vers l'événement.
   await page.goto(`${APP}/clone/journal`);
-  const lignes = page.locator('[data-testid^="journal-"]');
+  const lignes = page.locator('[data-testid^="journal-"]:visible');
   await expect(lignes).toHaveCount(2);
   // Le journal garde l'heure d'avant, figée à la proposition.
   await expect(lignes.filter({ hasText: "Modifier « Rendez-vous avec Julie »" })).toBeVisible();

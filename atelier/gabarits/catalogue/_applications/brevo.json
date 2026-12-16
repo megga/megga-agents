@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "application": "brevo",
+  "coupes": {
+    "brevo_campagnes": {
+      "outil": "list_email_campaigns",
+      "cle": true,
+      "chemins": [
+        "count",
+        "campaigns[].name",
+        "campaigns[].subject",
+        "campaigns[].status",
+        "campaigns[].sentDate",
+        "campaigns[].statistics.globalStats.sent",
+        "campaigns[].statistics.globalStats.delivered",
+        "campaigns[].statistics.globalStats.uniqueViews",
+        "campaigns[].statistics.globalStats.viewed",
+        "campaigns[].statistics.globalStats.uniqueClicks",
+        "campaigns[].statistics.globalStats.clickers",
+        "campaigns[].statistics.globalStats.unsubscriptions",
+        "campaigns[].statistics.globalStats.hardBounces",
+        "campaigns[].statistics.globalStats.softBounces",
+        "campaigns[].statistics.globalStats.complaints"
+      ],
+      "plafond": 5,
+      "exiges": ["campaigns"]
+    }
+  },
+  "identifiants": {
+    "listes_brevo": { "genre": "signes", "debut": ["chiffres_sans_zero"], "alphabet": ["chiffres"], "longueur": [1, 10] }
+  },
+  "textes_libres": ["name", "preview_text"],
+  "champs_fermes": {
+    "create_email_campaign": {
+      "sender_id": "identifiant",
+      "template_id": "identifiant",
+      "list_ids": "identifiants"
+    }
+  },
+  "ecritures_controlees": {
+    "create_email_campaign": {
+      "name": "ligne",
+      "subject": "ligne",
+      "preview_text": "ligne"
+    }
+  },
+  "requis": {
+    "create_email_campaign": ["name", "subject", "sender_id", "template_id", "list_ids"]
+  },
+  "sens": {
+    "name": "The internal campaign name.",
+    "subject": "The email subject line.",
+    "preview_text": "The preview text shown after the subject."
+  },
+  "cle": {
+    "rang": 3,
+    "nom": "Brevo",
+    "famille": "a",
+    "genreCle": "SECRET_TEXT",
+    "champs": [
+      {
+        "nom": "secret_text",
+        "secret": true
+      }
+    ],
+    "sujet": "email and SMS campaigns, contacts, lists, transactional emails",
+    "logo": "brevo",
+    "hotes": [
+      "api.brevo.com"
+    ],
+    "champsExclus": {
+      "create_email_campaign": ["html_content", "html_url", "header", "footer", "params", "scheduled_at"]
+    },
+    "listesOuvertes": {
+      "create_email_campaign": ["list_ids"]
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "application": "bitbucket",
+  "version": "20261211_00",
+  "outils": [
+    {
+      "slug": "BITBUCKET_GET_PULL_REQUEST",
+      "name": "Get Pull Request",
+      "description": "Get a single pull request by ID, returning its modeled details.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "repo_slug": {
+            "type": "string"
+          },
+          "workspace": {
+            "type": "string"
+          },
+          "pull_request_id": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workspace",
+          "repo_slug",
+          "pull_request_id"
+        ]
+      },
+      "tags": [
+        "important",
+        "readOnlyHint"
+      ]
+    }
+  ]
+}

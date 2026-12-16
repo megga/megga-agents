@@ -1,135 +1,167 @@
 "use client";
 
 import Link from "next/link";
-import { useSelectedLayoutSegment } from "next/navigation";
-import { use } from "react";
-import { Bandeau } from "@/components/admin/erreurs";
-import { Icone, type NomIcone } from "@/components/admin/icones";
-import { actifSi, EnRoute, FournirBarre, useActif } from "@/components/admin/lien-en-route";
-import { MarqueDossierOuvert, MarquePagePleine } from "@/components/admin/rail-dossiers";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { Icone } from "@/components/admin/icones";
+import { MarquePagePleine } from "@/components/admin/rail-dossiers";
+import type { Devise } from "@/lib/admin/argent-devises";
+import { adresseArgent, type Qui, type VueArgent } from "@/lib/admin/argent-ecran";
 import { TA } from "@/lib/admin/textes";
+import { TAG } from "@/lib/admin/textes-argent";
 
-// La liste d'Argent (toile Console MEGGA, C-Argent) et la place du dossier, comme les Clients. Large (1000 de cadre et plus) :
-// les deux côte à côte, le mois en cours ouvert d'abord. Plus étroit : la liste à l'arrivée, le dossier dès qu'un élément
-// est choisi (avec son retour). La liste arrive en promesse (layout.tsx) : lue en même temps que le dossier, et non avant lui ;
-// le cadre attend les deux ensemble, sans attente propre qui retarderait la liste (Suspense). L'élément cliqué prend l'allure
-// du choisi tout de suite (EnRoute, data-actif) ; aria-current reste au dossier affiché ; rien n'est préchargé.
+// L'écran Argent (toile Console MEGGA, Argent.dc.html assemblé dans Console.dc.html, 06.12.2026) : la tête (« Argent » et
+// la bascule Entreprises / Clones), la colonne de la vue, et le panneau de droite (la navigation Mois, Forfaits, Tarifs,
+// Parrainage, puis les cartes de la vue), qui se replie. « Tout voir » ouvre une page à part, à la place de l'écran, avec
+// « Retour à Argent ». Sous 1100 de large, la toile cache le panneau : ici la navigation passe en pilules sous la tête et
+// les cartes du panneau sous la vue. Chaque page de la vue rend l'écran entier (page.tsx, forfaits, tarifs, parrainage),
+// lu par le serveur ; seuls le panneau replié et la page « Tout voir » ouverte vivent dans le navigateur.
 
-export type ElementArgent = { segment: "mois" | "forfaits" | "tarifs"; icone: NomIcone; nom: string; sous: string; droite?: string };
-/** La liste lue dans l'atelier (layout.tsx) ; erreur : l'atelier n'a pas répondu. */
-export type ListeArgentLue = { mois: ElementArgent[]; catalogue: ElementArgent[]; erreur: string | null };
+const NOMS_VUES: Record<VueArgent, string> = { mois: TA.mois, forfaits: TA.forfaits, tarifs: TA.tarifs, parrainage: TAG.parrainage };
 
-const GROUPE = "mx-3 mt-3 mb-1 flex-none text-[13px] font-[500] text-faint first:mt-0.5";
+/** Une page « Tout voir » : son titre, le nombre de ses lignes devant (s'il y en a un), son contenu rendu par le serveur. */
+export type PageToutVoir = {
+  titre: string;
+  nombre?: number;
+  contenu: React.ReactNode;
+  /** Le contenu pose lui-même sa carte (les rentrées, avec le dossier d'une facture à côté). */
+  nu?: boolean;
+};
 
-/**
- * actif : l'élément de l'adresse ; montre : celui qui en a l'allure (en route, sinon l'actif) ; parDefaut : le mois en cours,
- * ouvert d'office à côté de la liste sur un grand cadre seulement.
- */
-function Ligne({ e, actif, montre, parDefaut }: { e: ElementArgent; actif: boolean; montre: boolean; parDefaut: boolean }) {
+const ToutVoir = createContext<(cle: string) => void>(() => {});
+
+/** « Tout voir » d'une carte (ou un autre mot, comme « Coût par poste ») : ouvre sa page (pages de EcranArgent). */
+export function BoutonToutVoir({ page, texte = TAG.toutVoir, classe = "ag-voir" }: { page: string; texte?: string; classe?: string }) {
+  const ouvrir = useContext(ToutVoir);
   return (
-    <Link
-      href={`/admin/argent/${e.segment}`}
-      prefetch={false}
-      aria-current={actif ? "page" : undefined}
-      data-actif={actifSi(montre)}
-      data-defaut={parDefaut ? "" : undefined}
-      className="group flex flex-none items-center gap-3.5 rounded-[14px] px-3 py-[11px] text-left transition-colors hover:bg-carte data-actif:bg-champ @min-[1000px]:data-[defaut]:bg-champ @max-[1000px]:aria-[current=page]:data-actif:bg-transparent"
-    >
-      <EnRoute cle={e.segment} />
-      <span aria-hidden className="grid size-10 flex-none place-items-center rounded-xl bg-carte text-muted-ink group-hover:bg-eleve group-data-actif:bg-eleve @min-[1000px]:group-data-[defaut]:bg-eleve">
-        <Icone nom={e.icone} />
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <b className="truncate text-[15px] leading-[22px] font-[500] text-ink">{e.nom}</b>
-        <span className="truncate text-[13px] leading-[18px] text-muted-ink">{e.sous}</span>
-      </span>
-      {e.droite && <span className="flex-none text-[14px] font-[500] text-ink tabular-nums">{e.droite}</span>}
-    </Link>
+    <button type="button" className={"ko-lien " + classe} onClick={() => ouvrir(page)}>
+      {texte}
+    </button>
   );
 }
 
-export function CadreArgent({ liste, children }: { liste: Promise<ListeArgentLue>; children: React.ReactNode }) {
-  const { mois, catalogue, erreur } = use(liste);
-  const segment = useSelectedLayoutSegment();
-  // Sans élément dans l'adresse, le mois en cours est ouvert sur un grand cadre ; sur un petit, la liste seule.
-  const ouvert = segment !== null;
-  const Titre = ouvert ? "h2" : "h1";
-  const [montre, signaler] = useActif<string>(segment);
+/** La devise de lecture des totaux du mois (toile : en haut d'Argent, une liste dessinée) : chaque choix est une adresse (?devise=). */
+export type ChoixLecture = { code: Devise; choix: { code: Devise; href: string }[] };
+
+function DeviseDeLecture({ code, choix }: ChoixLecture) {
+  const [ouvert, setOuvert] = useState(false);
+  useEffect(() => {
+    if (!ouvert) return;
+    const echap = (e: KeyboardEvent) => e.key === "Escape" && setOuvert(false);
+    document.addEventListener("keydown", echap);
+    return () => document.removeEventListener("keydown", echap);
+  }, [ouvert]);
   return (
-    <div className="flex h-full min-h-0 w-full">
-      <section aria-label={TA.argent} className={"flex min-h-0 w-[344px] flex-none flex-col gap-3 px-3 pt-[22px] pb-3 @max-[1000px]:w-full " + (ouvert ? "@max-[1000px]:hidden" : "")}>
-        <div className="flex min-h-10 items-center gap-2 pr-1 pl-2.5 @max-[700px]:pr-[52px]">
-          <Titre className="m-0 min-w-0 flex-1 truncate text-[28px] leading-[35px] font-[500] tracking-[-0.84px] text-ink @max-[700px]:text-[24px] @max-[700px]:leading-[30px]">{TA.argent}</Titre>
-        </div>
-        {erreur && <Bandeau>{erreur}</Bandeau>}
-        <FournirBarre value={signaler}>
-          <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto [scrollbar-width:thin]">
-            {mois.length > 0 && <span className={GROUPE}>{TA.mois}</span>}
-            {mois.map((e) => <Ligne key={e.segment} e={e} actif={segment === e.segment} montre={montre === e.segment} parDefaut={montre === null} />)}
-            <span className={GROUPE}>{TA.catalogue}</span>
-            {catalogue.map((e) => <Ligne key={e.segment} e={e} actif={segment === e.segment} montre={montre === e.segment} parDefaut={false} />)}
+    <div className="ko-plus ag-dl">
+      <button type="button" className="ko-btn2 ag-dl-choix" aria-label={TAG.deviseDeLecture} aria-haspopup="listbox" aria-expanded={ouvert} onClick={() => setOuvert((o) => !o)}>
+        <span>{code}</span>
+        <Icone nom="droite" className="size-[14px]" />
+      </button>
+      {ouvert && (
+        <>
+          <button type="button" className="ko-fond" aria-label={TAG.fermerLaListe} tabIndex={-1} onClick={() => setOuvert(false)} />
+          <div className="ko-menu ag-dl-menu" role="listbox" aria-label={TAG.deviseDeLecture}>
+            {choix.map((c) => (
+              <Link key={c.code} href={c.href} prefetch={false} role="option" aria-selected={c.code === code} className="ko-menu-geste"
+                data-choisi={c.code === code ? "" : undefined} onClick={() => setOuvert(false)}>
+                {c.code}
+                {c.code === code && <Icone nom="ok" className="ag-coche size-[14px]" />}
+              </Link>
+            ))}
           </div>
-        </FournirBarre>
-      </section>
-      <div className={"flex min-h-0 min-w-0 flex-1 py-3 pr-3 @max-[1000px]:px-2 @max-[700px]:py-1.5 " + (ouvert ? "" : "@max-[1000px]:hidden")}>
-        {ouvert && <MarqueDossierOuvert />}
-        {children}
-      </div>
-      <MarquePagePleine />
+        </>
+      )}
     </div>
   );
 }
 
-/** Le retour à la liste, quand le cadre est trop étroit pour les montrer côte à côte. */
-export function RetourArgent() {
-  return (
-    <Link href="/admin/argent" className="-mb-1.5 -ml-2 hidden h-[38px] flex-none items-center gap-0.5 self-start rounded-full pr-3 pl-0.5 text-[15px] font-[500] text-ink hover:bg-champ @max-[1000px]:flex">
-      <Icone nom="gauche" />
-      {TA.retourArgent}
-    </Link>
-  );
-}
-
-/**
- * L'atelier ne répond pas : la liste d'Argent le dit. Sur un cadre étroit, où elle s'efface devant le dossier ouvert, le
- * dossier le dit à sa place (jamais les deux à l'écran).
- */
-export function SansAtelier({ message }: { message: string }) {
-  return (
-    <div className="hidden min-h-0 w-full flex-1 flex-col gap-3.5 rounded-3xl bg-carte px-3.5 pt-1.5 pb-4 text-ink @max-[1000px]:flex">
-      <RetourArgent />
-      <Bandeau>{message}</Bandeau>
-    </div>
-  );
-}
-
-/** Le dossier d'un élément d'Argent : le retour, la tête (l'icône, le nom, la précision, des gestes à droite), le corps qui défile. */
-export function DossierArgent({ icone, nom, sous, niveau, actions, children }: {
-  icone: NomIcone;
-  nom: string;
-  sous: string;
-  /** h1 quand le dossier est l'élément de l'adresse ; h2 quand il s'ouvre d'office à côté de la liste. */
-  niveau: "h1" | "h2";
-  actions?: React.ReactNode;
+export function EcranArgent({ qui, vue, bascule, vues, devise, panneau, pages = {}, lecture, children }: {
+  qui: Qui;
+  vue: VueArgent;
+  /** La bascule Entreprises / Clones (bascule() d'argent-ecran.ts) ; vide avec un seul côté ouvert. */
+  bascule: { qui: Qui; href: string }[];
+  /** Les vues ouvertes du côté montré, dans l'ordre de la navigation. */
+  vues: VueArgent[];
+  /** La devise de lecture de l'adresse (?devise=), gardée par chaque lien de la navigation. */
+  devise?: Devise | null;
+  /** Les cartes du panneau, sous la navigation. */
+  panneau?: React.ReactNode;
+  pages?: Record<string, PageToutVoir>;
+  /** La devise de lecture, sur le mois des entreprises seulement (ses totaux). */
+  lecture?: ChoixLecture;
   children: React.ReactNode;
 }) {
-  const Titre = niveau;
+  const [replie, setReplie] = useState(false);
+  const [ouverte, setOuverte] = useState<string | null>(null);
+  const page = ouverte ? pages[ouverte] : undefined;
+  const fermer = useCallback(() => setOuverte(null), []);
+  // Changer de côté referme la page ouverte : chaque page rend l'écran avec key={qui} (une autre vue est une autre page).
+  useEffect(() => {
+    if (!page) return;
+    const echap = (e: KeyboardEvent) => e.key === "Escape" && fermer();
+    document.addEventListener("keydown", echap);
+    return () => document.removeEventListener("keydown", echap);
+  }, [page, fermer]);
+
+  const navigation = (classe: string) => (
+    <nav className={classe} aria-label={TA.argent}>
+      {vues.map((v) => (
+        <Link key={v} href={adresseArgent(v, qui, devise)} prefetch={false} aria-current={v === vue ? "page" : undefined} data-actif={v === vue ? "" : undefined}>
+          {NOMS_VUES[v]}
+        </Link>
+      ))}
+    </nav>
+  );
+
   return (
-    <article aria-label={nom} className="kd-entre flex min-h-0 w-full flex-1 flex-col gap-[18px] rounded-3xl bg-carte px-7 pt-6 text-ink @max-[700px]:gap-3.5 @max-[700px]:px-3.5 @max-[700px]:pt-1.5">
-      <RetourArgent />
-      <header className="flex min-h-[60px] flex-wrap items-center gap-4 @max-[700px]:gap-3">
-        <span aria-hidden className="grid size-[60px] flex-none place-items-center rounded-[18px] bg-bg text-muted-ink @max-[700px]:size-12">
-          <Icone nom={icone} className="size-6" />
-        </span>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <Titre className="m-0 truncate text-[22px] leading-[28px] font-[500] tracking-[-0.5px] @max-[700px]:text-[19px] @max-[700px]:leading-[25px]">{nom}</Titre>
-          <span className="text-[14px] leading-[20px] text-muted-ink">{sous}</span>
+    <ToutVoir.Provider value={setOuverte}>
+      <MarquePagePleine />
+      {page ? (
+        <section className="ag-pj" aria-label={page.titre}>
+          <header className="ko-tete ag-pj-tete">
+            <h1>
+              {page.nombre !== undefined && <span className="ko-n">{TA.nombre(page.nombre)}</span>}
+              <span>{page.titre}</span>
+            </h1>
+            <button type="button" className="ko-btn2 ml-auto" onClick={fermer}>
+              {TAG.retourArgent}
+            </button>
+          </header>
+          <div className="ag-pj-corps">
+            {page.nu ? page.contenu : <div className="ag-pj-pan">{page.contenu}</div>}
+          </div>
+        </section>
+      ) : (
+        <div className="ag-ecran">
+          <div className="ag-page">
+            <header className="ko-tete">
+              <h1>{TA.argent}</h1>
+              {lecture && <div className="ml-auto"><DeviseDeLecture {...lecture} /></div>}
+              {bascule.length > 1 && (
+                <nav className={"ko-glisse" + (lecture ? "" : " ml-auto")} aria-label={TAG.qui}>
+                  {bascule.map((c) => (
+                    <Link key={c.qui} href={c.href} prefetch={false} aria-current={c.qui === qui ? "page" : undefined} data-actif={c.qui === qui ? "" : undefined}>
+                      {c.qui === "entreprises" ? TA.entreprises : TA.clones}
+                    </Link>
+                  ))}
+                </nav>
+              )}
+            </header>
+            {vues.length > 1 && navigation("ko-glisse ag-nav-tel")}
+            <div className="ag-corps">{children}</div>
+          </div>
+          <aside className="ag-cote" data-replie={replie ? "" : undefined} aria-label={TA.argent}>
+            <div className="ag-tete">
+              <button type="button" className="ko-replier" aria-label={replie ? TAG.deplierPanneau : TAG.replierPanneau} aria-expanded={!replie} onClick={() => setReplie((r) => !r)}>
+                <Icone nom="panneau" />
+              </button>
+            </div>
+            <div className="ag-cote-corps">
+              {vues.length > 1 && navigation("ag-nav")}
+              {panneau}
+            </div>
+          </aside>
         </div>
-        {actions && <div className="flex items-center gap-2 @max-[700px]:w-full">{actions}</div>}
-      </header>
-      <div className="-mx-7 flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-7 pb-7 [scrollbar-width:thin] *:flex-none @max-[700px]:-mx-3.5 @max-[700px]:px-3.5 @max-[700px]:pb-[18px]">
-        {children}
-      </div>
-    </article>
+      )}
+    </ToutVoir.Provider>
   );
 }

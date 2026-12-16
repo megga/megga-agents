@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { BOUTON, BOUTON2, CHAMP, Erreur } from "@/components/clone/entree-styles";
+import { BOUTON, BOUTON2, CHAMP, CONTOUR, Erreur } from "@/components/clone/entree-styles";
+import { IconeClone } from "@/components/clone/icones";
 import {
   ADRESSES,
   type Adresse,
@@ -25,7 +26,7 @@ import { CHOIX, type Scene } from "./scenes";
 
 // Les questions de l'onboarding, écran par écran (toile « Logiciel du clone », page Onboarding : O1-Clone, O1b-Photo,
 // O2-Travail, O3-Corvees, O5-Ecriture, O6-Regles ; la question 4, les outils, est dans outils.tsx). Chaque écran reçoit sa réponse et dit ce qui change ; le parcours (parcours.tsx) garde les réponses
-// et passe d'un écran à l'autre. Rien n'est prérempli (Julien, 30.11.2026), sauf la mascotte cochée d'avance à l'écran 1.
+// et passe d'un écran à l'autre. Les valeurs de départ sont dans `vides` (clone-premiers-pas.ts).
 
 const P = TC.premiersPas;
 
@@ -33,7 +34,7 @@ const P = TC.premiersPas;
 const ETEINT = "h-9 rounded-full bg-champ px-3 text-[14px] font-medium text-faint cursor-default";
 /** Une puce de la toile : grise, blanche une fois choisie. */
 const PUCE =
-  "h-9 flex-none rounded-full bg-champ px-3.5 text-[14px] font-medium whitespace-nowrap text-ink outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-pressed:bg-ink aria-pressed:text-bg";
+  "h-9 flex-none rounded-full bg-champ px-3.5 text-[14px] font-medium whitespace-nowrap text-ink outline-none hover:bg-hover focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink aria-pressed:bg-ink aria-pressed:text-bg";
 /** Une liste qui défile dans sa hauteur, avec la barre fine de la toile. */
 const DEFILE = "overflow-y-auto [scrollbar-color:#37393E_transparent] [scrollbar-width:thin]";
 
@@ -75,7 +76,7 @@ export function ChoixClone({ prenom, choisi, choisir, versAvatar, continuer }: {
               data-mascotte={m}
               tabIndex={coche || (!choisi && i === 0) ? 0 : -1}
               onClick={() => choisir(m)}
-              className="flex flex-col items-center gap-2.5 rounded-2xl bg-champ px-2 pt-4 pb-3 text-[14px] text-ink outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-checked:bg-line aria-checked:font-[600] max-[700px]:gap-1.5 max-[700px]:px-1 max-[700px]:pt-2.5 max-[700px]:pb-2 max-[700px]:text-[13px]"
+              className="flex flex-col items-center gap-2.5 rounded-[16px] bg-champ px-2 pt-4 pb-3 text-[14px] text-ink outline-none hover:bg-hover focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink aria-checked:bg-line aria-checked:font-[600] max-[700px]:gap-1.5 max-[700px]:px-1 max-[700px]:pt-2.5 max-[700px]:pb-2 max-[700px]:text-[13px]"
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- une petite image fixe ; le nom est écrit dessous */}
               <img src={CHOIX[m].src} alt="" aria-hidden draggable={false} width={CHOIX[m].width} height={CHOIX[m].height} className="block h-[92px] w-auto max-w-full object-contain max-[700px]:h-[60px]" />
@@ -84,8 +85,8 @@ export function ChoixClone({ prenom, choisi, choisir, versAvatar, continuer }: {
           );
         })}
       </div>
-      <Boutons avant={<button type="button" className={BOUTON2} onClick={versAvatar}>{P.importerAvatar}</button>}>
-        <button type="button" className={BOUTON} onClick={continuer}>{TC.continuer}</button>
+      <Boutons avant={<button type="button" className={`${BOUTON2} ${CONTOUR}`} onClick={versAvatar}>{P.importerAvatar}</button>}>
+        <button type="button" className={`${BOUTON} ${CONTOUR}`} onClick={continuer}>{TC.continuer}</button>
       </Boutons>
     </Carte>
   );
@@ -191,6 +192,7 @@ export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continue
           void prendre(f);
         }}
       />
+      {/* La rangée et la colonne bornées à la zone : sans elles, max-h-full ne retient rien et une image haute est coupée. */}
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -201,12 +203,12 @@ export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continue
           e.preventDefault();
           void prendre(e.dataTransfer.files[0]);
         }}
-        className={`relative grid h-[368px] place-items-center overflow-hidden rounded-2xl transition-colors duration-200 ${survol ? "bg-hover text-muted-ink" : "bg-champ text-faint"}`}
+        className={`relative grid h-[368px] grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] place-items-center overflow-hidden rounded-[16px] transition-colors duration-200 ${survol ? "bg-hover text-muted-ink" : "bg-champ text-faint"}`}
       >
         {image ? (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element -- l'image locale choisie, encore dans le navigateur */}
-            <img src={image} alt={P.avatarTitre} className="block size-full object-contain motion-safe:animate-[av-entre_.4s_cubic-bezier(.22,1,.36,1)_both]" />
+            <img src={image} alt={P.avatarTitre} className="block max-h-full max-w-full object-contain motion-safe:animate-[av-entre_.4s_cubic-bezier(.22,1,.36,1)_both]" />
             {/* Une autre image refusée : l'image d'avant reste, le refus se dit en bas de la zone. */}
             {refus > 0 && (
               <span key={refus} role="alert" className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-bg px-3 py-1.5 text-[14px] leading-5 font-medium whitespace-nowrap text-rouge">
@@ -216,10 +218,7 @@ export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continue
           </>
         ) : (
           <span className="flex flex-col items-center gap-2.5">
-            <svg width="44" height="44" viewBox="0 0 24 24" aria-hidden>
-              <path opacity="0.4" d="M16.34 2H7.67C4.28 2 2 4.38 2 7.92v8.16C2 19.62 4.28 22 7.67 22h8.66c3.39 0 5.67-2.38 5.67-5.92V7.92C22 4.38 19.73 2 16.34 2Z" fill="currentColor" />
-              <path d="M11.28 9.53c0 1.37-1.12 2.49-2.49 2.49S6.3 10.9 6.3 9.53s1.12-2.49 2.49-2.49 2.49 1.12 2.49 2.49Zm8.96 4.12c-.23-.23-.48-.46-.73-.69-.95-.88-2.33-.88-3.28 0l-3.36 3.08c-.73.67-1.88.73-2.68.13l-.18-.13c-.82-.62-2-.55-2.74.17l-2.27 2.2c.25.84.8 1.53 1.53 1.97.43.25.93.4 1.47.4h8.66c.54 0 1.04-.15 1.47-.4 1.17-.71 1.87-1.98 1.87-3.43v-1.6l-.76-.7Z" fill="currentColor" />
-            </svg>
+            <IconeClone nom="image" className="size-11" />
             {refus > 0 && (
               <span key={refus} role="alert" className="text-[14px] leading-5 font-medium text-rouge">
                 {P.formatRefuse}
@@ -244,14 +243,14 @@ export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continue
       />
       {prenomRefuse && <Erreur texte={TC.nomInvalide} />}
       {image ? (
-        <Boutons avant={<button type="button" className={BOUTON2} onClick={() => fichier.current?.click()}>{P.changerImage}</button>}>
-          <button type="button" disabled={!pret} className={pret ? BOUTON : ETEINT} onClick={() => pret && continuer(image, prenom)}>
+        <Boutons avant={<button type="button" className={`${BOUTON2} ${CONTOUR}`} onClick={() => fichier.current?.click()}>{P.changerImage}</button>}>
+          <button type="button" disabled={!pret} className={pret ? `${BOUTON} ${CONTOUR}` : ETEINT} onClick={() => pret && continuer(image, prenom)}>
             {TC.continuer}
           </button>
         </Boutons>
       ) : (
         <Boutons>
-          <button type="button" className={BOUTON} onClick={() => fichier.current?.click()}>{P.choisirImage}</button>
+          <button type="button" className={`${BOUTON} ${CONTOUR}`} onClick={() => fichier.current?.click()}>{P.choisirImage}</button>
         </Boutons>
       )}
     </Carte>
@@ -369,7 +368,8 @@ export function Ecriture({ scene, longueur, adresse, exemple, changer, retour, p
   scene?: Scene;
   longueur: Longueur;
   adresse: Adresse;
-  exemple: string;
+  /** null : le champ n'a pas été touché, il montre l'exemple de la toile (jamais gardé ni envoyé). */
+  exemple: string | null;
   changer: (c: { longueur?: Longueur; adresse?: Adresse; exemple?: string }) => void;
   retour: () => void;
   passer: () => void;
@@ -384,13 +384,13 @@ export function Ecriture({ scene, longueur, adresse, exemple, changer, retour, p
         <textarea
           id="premiers-pas-exemple"
           maxLength={LIMITES.exemple}
-          value={exemple}
+          value={exemple ?? P.exempleEcriture}
           onChange={(e) => changer({ exemple: e.target.value })}
-          className={`block h-[104px] w-full resize-none rounded-2xl border-0 bg-champ px-4 py-3.5 text-[15px] leading-6 text-ink outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--muted)] max-[700px]:h-[96px] ${DEFILE}`}
+          className={`block h-[104px] w-full resize-none rounded-[16px] border-0 bg-champ py-3.5 pl-4 pr-[60px] text-[15px] leading-6 text-ink outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--muted)] max-[700px]:h-[96px] ${DEFILE}`}
         />
       </div>
-      <Boutons avant={<button type="button" className={BOUTON2} onClick={passer}>{TC.passer}</button>}>
-        <button type="button" className={BOUTON} onClick={continuer}>{TC.continuer}</button>
+      <Boutons avant={<button type="button" className={`${BOUTON2} ${CONTOUR}`} onClick={passer}>{TC.passer}</button>}>
+        <button type="button" className={`${BOUTON} ${CONTOUR}`} onClick={continuer}>{TC.continuer}</button>
       </Boutons>
     </Carte>
   );

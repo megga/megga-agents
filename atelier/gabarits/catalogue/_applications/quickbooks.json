@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "application": "quickbooks",
+  "etiquettes_lues": ["DocNumber"],
+  "coupes": {
+    "quickbooks_factures_fournisseurs": {
+      "outil": "QUICKBOOKS_QUERY_BILLS",
+      "chemins": [
+        "QueryResponse.Bill[].DocNumber", "QueryResponse.Bill[].VendorRef.name", "QueryResponse.Bill[].TxnDate", "QueryResponse.Bill[].DueDate",
+        "QueryResponse.Bill[].CurrencyRef.value", "QueryResponse.Bill[].TotalAmt", "QueryResponse.Bill[].Balance"
+      ],
+      "plafond": 20,
+      "exiges": ["QueryResponse"]
+    }
+  }
+}

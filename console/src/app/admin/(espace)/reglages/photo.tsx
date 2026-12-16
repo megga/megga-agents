@@ -223,7 +223,7 @@ export function FenetrePhoto({ ouvert, fermer, nom, image }: { ouvert: boolean; 
             }}
           />
         </div>
-        <label className={GRIS + " cursor-pointer self-center has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ink"}>
+        <label className={GRIS + " cursor-pointer self-center has-[:focus-visible]:outline-1 has-[:focus-visible]:outline-ink"}>
           <input ref={champ} id="compte-photo" type="file" accept="image/webp,image/jpeg,image/png,image/*" className="sr-only" onChange={(e) => void choisir(e.target.files?.[0])} />
           {choisie || garde ? TA.changerPhoto : TA.choisirPhoto}
         </label>

@@ -177,7 +177,7 @@ export function Pilules<T extends string>({ nom, valeurs, valeur, onChoix }: { n
           tabIndex={i === arret ? 0 : -1}
           onKeyDown={(e) => fleche(e, i)}
           onClick={() => onChoix(v.id)}
-          className="h-[38px] rounded-full bg-champ-5 px-3.5 text-[13.5px] font-[500] text-ink hover:bg-trait-plein aria-checked:bg-bleu aria-checked:text-on-bleu disabled:text-faint disabled:hover:bg-champ-5"
+          className="h-9 rounded-full bg-champ-5 px-3.5 text-[14px] font-[500] text-ink hover:bg-trait-plein aria-checked:bg-bleu aria-checked:text-on-bleu disabled:text-faint disabled:hover:bg-champ-5"
         >
           {v.nom}
         </button>

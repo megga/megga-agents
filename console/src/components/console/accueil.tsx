@@ -200,7 +200,7 @@ function FilAccueil({ client, entreprise, etatInitial, memoire, enTete }: {
               }}
             />
             <button type="submit" aria-label={T.envoyer} title={T.envoyer} disabled={!texte.trim() || enCours || !isReady}
-              className="grid size-10 flex-none place-items-center rounded-full bg-marque text-on-marque transition-opacity disabled:opacity-40">
+              className="grid size-10 flex-none place-items-center rounded-full bg-marque text-on-marque transition-opacity disabled:bg-eteint-fond disabled:text-eteint-texte">
               <Fleche className="size-[18px]" />
             </button>
           </form>

@@ -4,6 +4,7 @@ import { creerTableRemboursements } from "./admin/argent-clones";
 import { creerTableRelances } from "./admin/clones";
 import { creerTablesAdmin } from "./admin/tables";
 import { creerTableClone } from "./clone";
+import { creerTableAccordCle } from "./clone-accord";
 import { creerTablesActivite } from "./clone-activite";
 import { creerTableAdresse } from "./clone-adresse";
 import { creerTablesCode } from "./clone-code";
@@ -16,7 +17,7 @@ import { ouvrirBase, type Base } from "./donnees/base";
 export { cheminBase } from "./donnees/base";
 
 // La base de la console : les comptes de Better Auth, les agents de chaque compte et les tables de l'admin.
-// SQLite, intégré à Node, en local et dans les essais ; Postgres quand CONSOLE_BASE_URL est posée (src/lib/donnees).
+// SQLite, intégré à Node, partout (src/lib/donnees) : en production, le fichier que Litestream recopie (option B).
 
 const globale = globalThis as unknown as { baseConsole?: Base; baseConsolePrete?: Promise<Base> };
 
@@ -44,6 +45,7 @@ export async function preparer(b: Base): Promise<void> {
   await creerTableSupport(b);
   await creerTablesFournisseurs(b);
   await creerTableAccords(b);
+  await creerTableAccordCle(b);
 }
 
 /** La base de la console, ouverte une fois ; ses tables sont prêtes après pret(). */

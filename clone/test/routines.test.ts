@@ -318,6 +318,22 @@ describe("la vie d'une routine", () => {
     expect(await echeancesDe(titulaire, id)).toEqual([]);
   });
 
+  it("une proposition tranchée : sa ligne du journal porte la tâche de la dernière occurrence", async () => {
+    const { jeton, titulaire } = await inscrire("routine-journal@exemple.fr");
+    await dejaFait(titulaire);
+    const id = await creer(jeton, EVENEMENT);
+    await echoir(titulaire, id);
+    const [p] = (await appel("/a-valider", jeton)).corps as Json[];
+    expect((await appel(`/a-valider/${p.id}`, jeton, { decision: "non" })).statut).toBe(200);
+    // Relue après la décision : la routine reste « a_valider », sa tâche notée.
+    const r = await routine(titulaire, id);
+    expect(r).toMatchObject({ dernier_etat: "a_valider", derniere_tache: expect.any(String) });
+    const lignesJournal = (await appel("/journal", jeton)).corps as Json[];
+    // La plus récente : la proposition refusée, sous la tâche de la routine ; celles d'avant (déjà faites) ont la leur.
+    expect(lignesJournal[0]).toMatchObject({ resultat: "refuse", tache: r!.derniere_tache });
+    expect(lignesJournal.filter((x) => x.tache === r!.derniere_tache)).toHaveLength(1);
+  });
+
   it("les routes : lire, filtrer par agent, modifier, supprimer ; la consigne chiffrée, hors des notifications et des outils", async () => {
     const { jeton, titulaire } = await avecAgent("routine-routes@exemple.fr");
     const consigne = "Fais le point des factures impayées chaque lundi.";
@@ -581,10 +597,8 @@ describe("la seconde relecture", () => {
 const brancherAirtable = (titulaire: string) =>
   dans(titulaire, async (m) => {
     const o = (n: string, genre: string) => ({ modele: `t_airtable__${n}`, nom: n, description: 'Third-party tool from "Airtable".', schema: { type: "object", properties: { texte: { type: "string" } } }, genre });
-    m.sql(
-      "INSERT INTO serveurs (id, nom, url, etat, empreinte, outils, cree_le, maj_le) VALUES ('airtable', 'Airtable', 'https://airtable.example/mcp', 'actif', 'x', ?, ?, ?)",
-      JSON.stringify([o("list_records", "lire"), o("create_records", "engager")]), Date.now(), Date.now(),
-    );
+    m.sql("INSERT INTO serveurs (id, nom, url, etat, empreinte, outils, cree_le, maj_le) VALUES ('airtable', 'Airtable', 'https://airtable.example/mcp', 'actif', 'x', '[]', ?, ?)", Date.now(), Date.now());
+    for (const x of [o("list_records", "lire"), o("create_records", "engager")]) m.sql("INSERT INTO serveur_outils (serveur, liste, modele, outil) VALUES ('airtable', 'gardee', ?, ?)", x.modele, JSON.stringify(x));
   });
 
 describe("la relecture courte", () => {

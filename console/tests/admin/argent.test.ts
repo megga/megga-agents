@@ -14,7 +14,7 @@ const ligne = (client: string, statut: LignePayant["abonnement"]["statut"], reve
 });
 const lignes = [ligne("garage-essai", "actif", 290, 40, 300), ligne("agence-essai", "retard", 290, 60, 950, true), ligne("chalet-essai", "essai", 0, 10, 100)];
 const vue: VuePayants = {
-  devise: "CHF", devise_couts: "CHF", releve_lisible: true, clients: lignes, totaux: totauxDe(lignes, true),
+  devise: "CHF", devise_couts: "CHF", releve_lisible: true, clients: lignes, totaux: totauxDe(lignes, "CHF", "CHF"),
   catalogue: { devise: "CHF", multiplicateur: 5, forfaits: [{ id: "essentiel", nom: "Essentiel", prix_mensuel: 290, conversations: 1000, remise_annuelle: 15, recharge: { conversations: 500, prix: 90 } }] },
 };
 const client = (id: string, jours: Record<string, { cout: number; postes: Record<string, number>; personnes?: number }>): ClientReleve => ({
@@ -76,9 +76,12 @@ describe("le mois en cours d'Argent", () => {
     expect(m.courts[0].stripeRelie).toBe(false);
   });
 
-  it("sans la même devise : ni marge ni multiple", () => {
-    const autre = moisArgent({ ...vue, devise_couts: "USD", totaux: totauxDe(lignes, false) }, null, a, noms, "2026-11-03");
+  it("le coût dans une autre devise, sans aucun taux réglé pour le lire : ni marge ni multiple", () => {
+    const autre = moisArgent({ ...vue, devise_couts: "USD", totaux: totauxDe(lignes, "CHF", "USD") }, null, a, noms, "2026-11-03");
     expect([autre.marge, autre.multiple]).toEqual([null, null]);
     expect(autre.lignes.every((l) => l.multiple === null)).toBe(true);
+    // le coût reste montré, tel que compté, dans sa devise
+    expect([autre.cout, autre.deviseCouts]).toEqual([null, "USD"]);
+    expect(autre.coutBrut).toBe(totauxDe(lignes, "CHF", "USD").cout);
   });
 });

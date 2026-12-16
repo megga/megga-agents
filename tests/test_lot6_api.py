@@ -480,7 +480,7 @@ def test_les_cles_sous_postgres():
 
 
 class Lent(FauxAgent):
-    async def arun(self, texte, user_id=None, session_id=None):
+    async def arun(self, texte, user_id=None, session_id=None, metadata=None):
         self.appels.append((texte, user_id, session_id))
         await asyncio.sleep(5)
 

@@ -1,7 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { renderSVG } from "uqr";
+import { useEffect, useState } from "react";
 import { useDemande } from "@/components/admin/demande";
 import { CaseLigne, EtatPlein, LigneBloc } from "@/components/admin/dossiers";
 import { envoyer, refusDe, refusPreuve } from "@/components/admin/envoyer";
@@ -11,13 +10,15 @@ import { useNote } from "@/components/admin/note";
 import type { Cle } from "@/components/compte/cles-acces";
 import { TA } from "@/lib/admin/textes";
 import { TS } from "@/lib/admin/textes-securite";
-import { authClient } from "@/lib/auth-client";
 import { cleDe } from "@/lib/cle-totp";
 import { PREUVE_ATTENDUE } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { FenetreCourriel } from "./courriel";
 import { FenetrePhoto } from "./photo";
 import { usePreuveCompte } from "@/components/admin/preuve-compte";
+
+// Le client d'authentification ne se charge qu'au premier geste qui en a besoin : rien de plus au premier affichage.
+const auth = () => import("@/lib/auth-client").then((m) => m.authClient);
 
 /** Un jour, à la manière suisse (27.11.2026), à Zurich. */
 const JOUR = new Intl.DateTimeFormat("fr-CH", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Zurich" });
@@ -48,6 +49,14 @@ function Refus({ texte }: { texte: string | null }) {
  * Le profil : la photo, le nom et l'e-mail, chacun avec « Changer » et sa fenêtre, après la preuve d'identité. L'e-mail d'un
  * membre qui a aussi un clone se lit sans « Changer » : il se change dans l'espace du clone (courrielModifiable à false).
  */
+/**
+ * Rien à l'écran : page.tsx le rend avant la garde, pour que le préchargement de la barre connaisse ce module et en fasse venir le
+ * code au repos. Ni propriété ni donnée : la garde et tout ce qui est propre au membre restent dans la partie rendue à la requête.
+ */
+export function PrechargeCompte() {
+  return null;
+}
+
 export function Profil({ nom, image, courriel, courrielModifiable = true }: { nom: string; image: string | null; courriel: string; courrielModifiable?: boolean }) {
   const { exiger } = usePreuveCompte();
   const [quoi, setQuoi] = useState<"photo" | "nom" | "courriel" | null>(null);
@@ -193,7 +202,15 @@ export function DoubleAuthentificationLigne({ active }: { active: boolean }) {
   const [code, setCode] = useState("");
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
-  const qr = useMemo(() => (uri ? renderSVG(uri, { border: 1 }) : ""), [uri]);
+  // Le code QR ne se dessine qu'à l'activation : uqr n'est chargé qu'à ce moment.
+  const [qr, setQr] = useState("");
+  useEffect(() => {
+    let vu = true;
+    if (uri) void import("uqr").then((m) => vu && setQr(m.renderSVG(uri, { border: 1 })));
+    return () => {
+      vu = false;
+    };
+  }, [uri]);
 
   const ouvrir = (e: EtapeDouble) => {
     setMotDePasse("");
@@ -216,7 +233,7 @@ export function DoubleAuthentificationLigne({ active }: { active: boolean }) {
 
   const commencer = (): Promise<void> =>
     geste(async () => {
-      const { data, error } = await authClient.twoFactor.enable({ password: motDePasse });
+      const { data, error } = await (await auth()).twoFactor.enable({ password: motDePasse });
       if (error?.code === PREUVE_ATTENDUE) return (apresRefus(commencer), null);
       if (error || !data || !("totpURI" in data)) return TS.erreurMotDePasse;
       setMotDePasse("");
@@ -228,9 +245,9 @@ export function DoubleAuthentificationLigne({ active }: { active: boolean }) {
 
   const verifier = () =>
     geste(async () => {
-      const { error } = await authClient.twoFactor.verifyTotp({ code: code.replace(/\s/g, "") });
+      const { error } = await (await auth()).twoFactor.verifyTotp({ code: code.replace(/\s/g, "") });
       if (error) return TS.erreurCode;
-      await authClient.revokeOtherSessions();
+      await (await auth()).revokeOtherSessions();
       setUri(null);
       setCode("");
       setEtape("secours");
@@ -239,7 +256,7 @@ export function DoubleAuthentificationLigne({ active }: { active: boolean }) {
 
   const retirer = (): Promise<void> =>
     geste(async () => {
-      const { error } = await authClient.twoFactor.disable({ password: motDePasse });
+      const { error } = await (await auth()).twoFactor.disable({ password: motDePasse });
       if (error?.code === PREUVE_ATTENDUE) return (apresRefus(retirer), null);
       if (error) return TS.erreurMotDePasse;
       fermer();
@@ -345,7 +362,7 @@ function Reconnecter() {
         type="button"
         className="font-[500] text-ink hover:underline"
         onClick={async () => {
-          await authClient.signOut();
+          await (await auth()).signOut();
           // eslint-disable-next-line @next/next/no-location-assign-relative-destination
           window.location.assign("/admin/connexion");
         }}
@@ -400,7 +417,7 @@ export function ClesLigne({ cles }: { cles: Cle[] }) {
 
   const ajouter = (nom: string): Promise<void> =>
     geste(async () => {
-      const { error } = await authClient.passkey.addPasskey({ name: nom });
+      const { error } = await (await auth()).passkey.addPasskey({ name: nom });
       if (error) return refus(error, () => ajouter(nom));
       fermer();
       dire(TS.cleAjoutee);
@@ -409,7 +426,7 @@ export function ClesLigne({ cles }: { cles: Cle[] }) {
 
   const renommer = (id: string, nom: string): Promise<void> =>
     geste(async () => {
-      const { error } = await authClient.passkey.updatePasskey({ id, name: nom });
+      const { error } = await (await auth()).passkey.updatePasskey({ id, name: nom });
       if (error) return refus(error, () => renommer(id, nom));
       fermer();
       dire(TS.cleRenommee);
@@ -418,7 +435,7 @@ export function ClesLigne({ cles }: { cles: Cle[] }) {
 
   const supprimer = (id: string): Promise<void> =>
     geste(async () => {
-      const { error } = await authClient.passkey.deletePasskey({ id });
+      const { error } = await (await auth()).passkey.deletePasskey({ id });
       if (error) return refus(error, () => supprimer(id));
       dire(TA.cleSupprimee);
       router.refresh();

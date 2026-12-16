@@ -24,8 +24,8 @@ export const normal = (t: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-/** Une valeur courte sur une ligne, ou null si elle est vide, trop longue ou porte un secret. */
-function court(v: unknown, max: number): string | null {
+/** Une valeur courte sur une ligne, ou null si elle est vide, trop longue ou porte un secret (repris par les workflows, W1). */
+export function court(v: unknown, max: number): string | null {
   if (typeof v !== "string") return null;
   const t = v.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
   if (!t || t.length > max || contientSecret(t)) return null;
@@ -320,16 +320,24 @@ async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, 
       // désormais aux envoyés (l'effacement des reçus ne l'emporte plus).
       const versEnvoyes = !recus && x.source === "gmail_recus" && source === "gmail_envoyes";
       if (versEnvoyes) x.source = source;
+      // Une adresse ne se pose sur une personne connue que depuis un envoyé : lue dans un reçu, elle peut venir d'un tiers qui
+      // signe du nom d'un vrai contact, et le « oui » à la question de la personne la rendrait sûre.
+      const adresse = !recus && courriel && !x.courriel ? courriel : null;
+      // « confirme = 0 » relu dans la requête : une personne confirmée pendant le lot (un geste du Portrait) ne change plus.
       m.sql(
-        "UPDATE personnes SET vu = ?, certitude = ?, lien_c = COALESCE(lien_c, ?), courriel_c = COALESCE(courriel_c, ?), source = ? WHERE id = ?",
+        "UPDATE personnes SET vu = ?, certitude = ?, lien_c = COALESCE(lien_c, ?), courriel_c = COALESCE(courriel_c, ?), source = ? WHERE id = ? AND confirme = 0",
         x.vu,
         certitudeDe(x.vu),
         lien ? await m.c(lien, "personnes:lien") : null,
-        courriel ? await m.c(courriel, "personnes:courriel") : null,
+        adresse ? await m.c(adresse, "personnes:courriel") : null,
         x.source,
         x.id,
       );
-      if (courriel && !x.courriel) x.courriel = normal(courriel);
+      if (adresse) {
+        x.courriel = normal(adresse);
+        // Sa question, posée sans adresse, s'efface : la consolidation la repose avec l'adresse que le « oui » confirmera.
+        m.sql("DELETE FROM questions WHERE genre = 'personne' AND ref = ?", x.id);
+      }
     }
     return;
   }

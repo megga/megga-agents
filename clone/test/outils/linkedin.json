@@ -1,0 +1,62 @@
+{
+  "application": "linkedin",
+  "version": "20261207_00",
+  "outils": [
+    {
+      "slug": "LINKEDIN_GET_MY_INFO",
+      "name": "Get my info",
+      "description": "Get the profile of the connected member.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "tags": [
+        "readOnlyHint",
+        "openWorldHint"
+      ]
+    },
+    {
+      "slug": "LINKEDIN_WHO_AM_I",
+      "name": "Who am I",
+      "description": "Who is connected.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "tags": [
+        "readOnlyHint",
+        "openWorldHint"
+      ]
+    },
+    {
+      "slug": "LINKEDIN_CREATE_LINKED_IN_POST",
+      "name": "Create post",
+      "description": "Create a post.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "commentary": {
+            "type": "string"
+          },
+          "visibility": {
+            "type": "string"
+          },
+          "lifecycleState": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "author",
+          "commentary"
+        ]
+      },
+      "tags": [
+        "openWorldHint",
+        "createHint"
+      ]
+    }
+  ]
+}

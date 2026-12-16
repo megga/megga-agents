@@ -23,7 +23,11 @@ CHEMIN = re.compile(
     rf"|annonces/{SLUG}(?:/(?:fiche|acces|cle|photos|documents|videos|visibilite|prive))?"
     r"|clients/recherches(?:/[A-Za-z0-9_-]{1,64}(?:/biens)?)?"
     # Les accès nominatifs aux sites (gestion/personnes.mjs du site, 06.12.2026) : la liste, un accès, son mot de passe.
-    r"|personnes(?:/[0-9a-f]{12}(?:/mot-de-passe)?)?)"
+    r"|personnes(?:/[0-9a-f]{12}(?:/mot-de-passe)?)?"
+    # Les notes du courtier (gestion/notes.mjs du site, 14.12.2026) : la liste, une note, la corbeille, la remise, un ajout,
+    # le rappel (sa pose, son retrait, la réservation de son envoi et son état, contrat de l'étape 4) ; un groupe neuf et le
+    # groupe d'une note (contrat des groupes). Les routes qui renomment, défont ou jettent un groupe restent fermées à Alix.
+    r"|notes(?:/(?:n[0-9a-f]{12}|fr[0-9a-f]{10})(?:/(?:corbeille|restaurer|ajouts|rappel|groupe))?)?|notes/groupes)"
 )
 
 

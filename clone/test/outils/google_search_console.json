@@ -1,0 +1,60 @@
+{
+  "application": "google_search_console",
+  "version": "20261116_00",
+  "outils": [
+    {
+      "slug": "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY",
+      "name": "Search Analytics Query",
+      "description": "Queries Google Search Console for search analytics data including clicks, impressions, CTR, and average position, grouped and filtered by requested dimensions.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "site_url": {
+            "type": "string"
+          },
+          "start_date": {
+            "type": "string"
+          },
+          "end_date": {
+            "type": "string"
+          },
+          "dimensions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "date",
+                "query",
+                "page",
+                "country",
+                "device",
+                "searchAppearance"
+              ]
+            }
+          },
+          "row_limit": {
+            "type": "integer"
+          },
+          "start_row": {
+            "type": "integer"
+          },
+          "dimension_filter_groups": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "site_url",
+          "start_date",
+          "end_date"
+        ]
+      },
+      "tags": [
+        "readOnlyHint",
+        "openWorldHint"
+      ]
+    }
+  ]
+}

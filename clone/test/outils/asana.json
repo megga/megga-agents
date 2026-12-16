@@ -1,0 +1,50 @@
+{
+  "application": "asana",
+  "version": "20261116_01",
+  "outils": [
+    {
+      "slug": "ASANA_CREATE_A_TASK",
+      "name": "Create task in asana with specific details",
+      "description": "Creates a new Asana task; requires 'workspace', 'parent', or 'projects' for association, and 'followers', 'projects', 'tags' are set only at creation.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "projects": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "workspace": {
+                "type": "string"
+              },
+              "due_on": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "tags": [
+        "Tasks",
+        "openWorldHint",
+        "createHint"
+      ]
+    }
+  ]
+}

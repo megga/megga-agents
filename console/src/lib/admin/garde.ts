@@ -1,6 +1,6 @@
 import "server-only";
 import { notFound, redirect } from "next/navigation";
-import { connection } from "next/server";
+import { after, connection } from "next/server";
 import { cache } from "react";
 import { Refus } from "@/lib/agents";
 import { codeMailAttendu, PAGE_CODE_MAIL, session, sessionDe } from "@/lib/auth";
@@ -11,6 +11,7 @@ import { cheminEspace } from "@/lib/espace";
 import { atelierBranche, RefusChamps } from "./atelier";
 import type { Droit } from "./droits";
 import { noter } from "./journal";
+import { prechauffer } from "./prechauffage";
 import { accesDe } from "./membres";
 import { TA } from "./textes";
 import { CODE_RECOPIE } from "@/lib/recopie-confirmee";
@@ -207,6 +208,13 @@ export async function gardePage(droit?: Droit, client?: string): Promise<Acces> 
   // Un client d'une seule entreprise n'a rien dans l'admin : chaque page le renvoie à son espace, avant d'en rien calculer.
   const espace = espaceDArrivee(a);
   if (espace) redirect(versApp(espace, await entetes()));
+  // Une fois la réponse partie, les lectures de l'atelier que les sections du membre feront sont relancées si elles manquent
+  // (prechauffage.ts) : à l'ouverture comme à chaque clic, le clic suivant les trouve gardées. Une lecture déjà gardée, ou en
+  // cours, est laissée : la coquille et la page qui le demandent ensemble ne doublent aucun appel. Hors d'une requête (les
+  // essais), after lève : rien ne part.
+  try {
+    after(() => prechauffer(a));
+  } catch {}
   return a;
 }
 

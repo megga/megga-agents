@@ -153,6 +153,16 @@ def releve(conf: Config, tours: list[dict], journaux: dict[str, dict], jours: li
             "derniere_activite": max((t["quand"] for t in tours if t["quand"]), default=None), "jours": par_jour}
 
 
+def envois_refuses(entrees: list[dict]) -> list[dict]:
+    """Les envois que Meta a refusés (journal, genre envoi_refuse ; detail « <code> <titre> », noyau/whatsapp.py, lire_echecs) :
+    la clé de l'entrée, l'heure, le code de Meta et son titre, séparés. Jamais un numéro : lire_echecs les a déjà retirés."""
+    sortie = []
+    for e in entrees:
+        code, _, titre = str(e.get("detail") or "").partition(" ")
+        sortie.append({"ref": e["id"], "quand": e["quand"], "code": code if code.isdigit() else None, "message": titre.strip() or None})
+    return sortie
+
+
 def message_lisible(m: dict) -> dict:
     """Un message tel que la console le montre : les clés, jetons et adresses de base masqués, même dits par la personne."""
     return {**m, "texte": masquer_secrets(m.get("texte") or "")}

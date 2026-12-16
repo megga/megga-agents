@@ -1,9 +1,8 @@
-// La forme d'une page de l'admin pendant qu'elle se prépare : un titre, une rangée de tuiles, des lignes. Sans texte ni
-// délai annoncé. La page la remplace quand elle est prête : à l'ouverture de l'admin (sa coquille, layout.tsx), au clic dans
-// l'accueil d'une entreprise (loading.tsx).
+// La forme d'une page pendant qu'elle se prépare : sans texte ni délai annoncé. La page la remplace quand elle est prête.
 
 const bloc = "animate-pulse rounded-2xl bg-hover";
 
+/** L'accueil d'une entreprise (loading.tsx de l'espace client) : un titre, une rangée de tuiles, des lignes. */
 export function AttentePage({ titre = true }: { titre?: boolean }) {
   return (
     <div aria-busy="true" className="flex flex-col gap-5">

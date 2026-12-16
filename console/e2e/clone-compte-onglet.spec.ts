@@ -42,7 +42,7 @@ async function codeRecu(a: string, voulu: (texte: string) => boolean = () => tru
 async function inscrire(page: Page, courriel: string, prenom: string): Promise<void> {
   await page.goto(`${APP}/clone/inscription`);
   await page.getByLabel("E-mail").fill(courriel);
-  await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Votre prénom").fill(prenom);
   await page.getByRole("button", { name: /Pays/ }).click();

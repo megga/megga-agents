@@ -16,9 +16,10 @@ export const POST = garde(
     action: "clients.activer",
     detail: (corps, p) => ({ version: numeroVersion(p.numero), forcer: estObjet(corps) && corps.forcer === true }),
   },
-  async ({ params, corps }) => {
+  async ({ params, corps, acces }) => {
     const n = numeroVersion(params.numero);
     if (n === null) throw new Refus(400, TA.numeroInvalide);
-    return atelier.activer(params.id, n, estObjet(corps) && Object.hasOwn(corps, "forcer") ? { forcer: corps.forcer } : {});
+    // Le membre part avec la demande : hors Cloudflare, l'ordre déposé porte son identifiant au journal du moteur.
+    return atelier.activer(params.id, n, estObjet(corps) && Object.hasOwn(corps, "forcer") ? { forcer: corps.forcer } : {}, acces.utilisateur);
   },
 );

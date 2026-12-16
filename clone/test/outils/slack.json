@@ -1,0 +1,44 @@
+{
+  "application": "slack",
+  "version": "20261208_00",
+  "outils": [
+    {
+      "slug": "SLACK_SEARCH_MESSAGES",
+      "name": "Search messages",
+      "description": "Workspace-wide Slack message search with date ranges and filters. Use `query` modifiers (e.g., in:#channel, from:@user, before/after:YYYY-MM-DD), sorting (score/timestamp), and pagination.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "sort": {
+            "type": "string"
+          },
+          "sort_dir": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "team_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "readOnlyHint",
+        "idempotentHint",
+        "search"
+      ]
+    }
+  ]
+}

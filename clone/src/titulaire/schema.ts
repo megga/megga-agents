@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 24;
+export const VERSION_SCHEMA = 30;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -102,15 +102,56 @@ export const MIGRATIONS: Record<number, string[]> = {
   // La recherche dans le passé de la conversation (conversations.ts) : le vecteur de chaque échange, et s'il peut être rendu.
   // Les échanges d'avant restent cherchables par leurs mots ; l'échéance « conversations » calcule leur vecteur.
   24: ["ALTER TABLE echanges ADD COLUMN v_c TEXT", "ALTER TABLE echanges ADD COLUMN cherche INTEGER NOT NULL DEFAULT 1"],
+  // Tous les outils (sous-lot 26.2) : une ligne par outil, dans une table neuve (SCHEMA). Les listes gardées et celles qui
+  // attendent un accord y sont recopiées outil par outil ; serveurs.attente ne garde plus que l'empreinte de la liste en
+  // attente, serveurs.outils plus rien. Rejouée, elle ne change rien (l'attente n'est relue que si elle est encore en JSON).
+  // Les vecteurs viendront de l'échéance « outils » : jusque-là, la recherche se fait par les mots. Une attente d'avant est
+  // une pause (ajouts à 0) : le serveur reste en pause.
+  25: [
+    "ALTER TABLE serveurs ADD COLUMN ajouts INTEGER NOT NULL DEFAULT 0",
+    "INSERT OR IGNORE INTO serveur_outils (serveur, liste, modele, outil, important) SELECT s.id, 'gardee', json_extract(j.value, '$.modele'), j.value, 0 FROM serveurs s, json_each(s.outils) j WHERE json_valid(s.outils) AND j.type = 'object'",
+    "INSERT OR IGNORE INTO serveur_outils (serveur, liste, modele, outil, important) SELECT s.id, 'attente', json_extract(j.value, '$.modele'), j.value, 0 FROM serveurs s, json_each(s.attente, '$.outils') j WHERE s.attente LIKE '{%' AND json_valid(s.attente) AND j.type = 'object'",
+    "UPDATE serveurs SET attente = json_extract(attente, '$.empreinte') WHERE attente LIKE '{%' AND json_valid(attente)",
+    "UPDATE serveurs SET outils = '[]'",
+  ],
+  // L'ancien code a pu confirmer une personne tirée des mails sans montrer son adresse (une réponse à la séance, une
+  // correction du Portrait) : elle repasse à confirmer, sauf celle que le titulaire a dite à l'accueil (choix de Julien du
+  // 07.12.2026). Les questions sur une personne ont pu être posées sans l'adresse : la consolidation les repose, avec elle.
+  // Aucune colonne : rien à ajouter aux PREUVES.
+  26: [
+    "UPDATE personnes SET confirme = 0 WHERE confirme = 1 AND courriel_c IS NOT NULL AND source <> 'accueil'",
+    "DELETE FROM questions WHERE genre = 'personne'",
+  ],
+  // La routine dite (routines-proposees.ts) : les propositions, une table neuve (SCHEMA) ; le titre de chaque routine, NULL pour
+  // celles d'avant.
+  27: ["ALTER TABLE routines ADD COLUMN titre_c TEXT"],
+  // Les noms vus (sous-lot 26.6, noms-vus.ts) : les paires qu'une proposition d'appel tiers nomme, chiffrées, vidées avec
+  // son entrée ; NULL pour les propositions d'avant.
+  28: ["ALTER TABLE a_valider ADD COLUMN noms_c TEXT"],
+  // Les applications par défaut d'une famille (plan 29, lot S1, defauts.ts) : une table neuve (SCHEMA), rejouée à chaque réveil.
+  // Aucune colonne ajoutée à une table d'avant, donc rien à ajouter aux PREUVES ; aucune ligne à recopier : une famille sans
+  // ligne prend sa première application branchée (defauts.ts, retenue), comme la règle du défaut.
+  29: [],
+  // Les mesures par workflow et par geste (plan 29, lot S9) : deux tables neuves (SCHEMA), rejouées à chaque réveil, et l'index
+  // workflows_etat (INDEX). Aucune colonne ajoutée à une table d'avant, donc rien à ajouter aux PREUVES ; rien à recopier : une
+  // instance d'avant n'a mesuré aucun jour. L'index partiel a_valider_attente, que le plan range ici, est déjà dans INDEX.
+  30: [],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
 export const INDEX = `
 CREATE UNIQUE INDEX IF NOT EXISTS mails_externe ON mails (externe) WHERE externe IS NOT NULL;
 CREATE INDEX IF NOT EXISTS sorties_episode ON sorties (episode);
+-- L'ingestion des envoyés cherche chaque mail lu parmi les sorties du clone (echeances.ts).
+CREATE INDEX IF NOT EXISTS sorties_externe ON sorties (genre, externe);
 CREATE UNIQUE INDEX IF NOT EXISTS evenements_externe ON evenements (externe) WHERE externe IS NOT NULL;
 -- La décision avant chaque action (la première fois, le volume du contrôle de cohérence, C4.3) lit les épisodes par genre.
 CREATE INDEX IF NOT EXISTS episodes_genre ON episodes (domaine, genre, le);
+-- Les épisodes d'une tâche, relus à sa fin (moteur, délégation, routines, arrêt) : sans index, tout le journal à chaque fois.
+CREATE INDEX IF NOT EXISTS episodes_tache ON episodes (tache);
+-- Les validations d'une tâche (délégation, workflows), puis celles en attente avec leur échéance (validation, échéances).
+CREATE INDEX IF NOT EXISTS a_valider_tache ON a_valider (tache, etat);
+CREATE INDEX IF NOT EXISTS a_valider_attente ON a_valider (expire_le) WHERE etat = 'en_attente';
 -- La page Utilisation (docs/clone-agent/25) lit les tâches de la période.
 CREATE INDEX IF NOT EXISTS taches_cree_le ON taches (cree_le);
 -- Les tâches d'un agent (lot A du multi-agents) : sa suppression, sa part de la page Utilisation.
@@ -123,13 +164,28 @@ CREATE INDEX IF NOT EXISTS morceaux_agent ON morceaux (agent, document);
 CREATE INDEX IF NOT EXISTS documents_lus_document ON documents_lus (document);
 -- Les tâches d'une même demande (lot C) : la trace, la reprise, l'effacement avec un agent.
 CREATE INDEX IF NOT EXISTS taches_trace ON taches (trace);
+-- Les tâches qu'une tâche a lancées (sous-lot W1) : ses workflows, leurs bornes, leur arrêt avec la demande.
+CREATE INDEX IF NOT EXISTS taches_parent ON taches (parent);
 CREATE INDEX IF NOT EXISTS etapes_trace ON etapes (trace);
 CREATE INDEX IF NOT EXISTS etapes_debut ON etapes (debut);
 -- La conversation d'un agent (lot F) : son fil, sa borne, l'effacement avec lui.
 CREATE INDEX IF NOT EXISTS echanges_agent ON echanges (agent, id);
 -- Les échanges qui attendent leur vecteur (l'échéance « conversations »).
 CREATE INDEX IF NOT EXISTS echanges_sans_vecteur ON echanges (id) WHERE v_c IS NULL AND cherche = 1;
+-- Les routines proposées dans une conversation : leur effacement avec l'agent.
+CREATE INDEX IF NOT EXISTS routines_proposees_conversation ON routines_proposees (conversation);
+-- Les workflows d'un état, par ancienneté (plan 29, lot S9) : les perdus, les pauses trop longues, la purge des clos à 30 jours,
+-- les simultanés (workflows.ts).
+CREATE INDEX IF NOT EXISTS workflows_etat ON workflows (etat, maj_le);
 `;
+
+/**
+ * Un identifiant du catalogue dans une mesure (plan 29, lot S9) : des minuscules, des chiffres et « . _ : - », 120 signes au
+ * plus. La base refuse tout le reste, un nom, une adresse, une phrase : aucune donnée personnelle n'entre dans une mesure, même
+ * par erreur. vide : la valeur peut être vide (un motif absent est '', jamais NULL, pour que la clé primaire tienne).
+ */
+const IDENTIFIANT = (colonne: string, vide = false) =>
+  `${colonne} TEXT NOT NULL${vide ? " DEFAULT ''" : ""} CHECK (length(${colonne}) BETWEEN ${vide ? 0 : 1} AND 120 AND ${colonne} NOT GLOB '*[^a-z0-9._:-]*')`;
 
 /** La version qu'ont les tables d'une instance pas encore née (construite sous une version passée, sa naissance ratée). */
 export const PREUVES: [number, string, string][] = [
@@ -146,6 +202,9 @@ export const PREUVES: [number, string, string][] = [
   [21, "echanges", "agent"],
   [22, "taches", "arret_le"],
   [23, "echanges", "v_c"],
+  [24, "serveurs", "ajouts"],
+  [26, "routines", "titre_c"],
+  [27, "a_valider", "noms_c"],
 ];
 
 export const SCHEMA = `
@@ -220,6 +279,13 @@ CREATE TABLE IF NOT EXISTS taches (
 CREATE TABLE IF NOT EXISTS reprises (
   tache TEXT PRIMARY KEY, attend_c TEXT NOT NULL, etat_c TEXT NOT NULL, etat TEXT NOT NULL, declencheur TEXT,
   nombre INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, expire_le INTEGER NOT NULL);
+-- Les workflows des spécialistes (plan 26, sous-lot W0, workflows.ts), une ligne par workflow lancé, du même identifiant que
+-- sa tâche. etape : le rang de la prochaine étape ; attend : la proposition de « À valider » qui le tient en pause ; etat_c,
+-- chiffré et lié à la ligne : l'entrée, les résultats des étapes, ce qui a été lu (vidé à la fin). etat : en_cours,
+-- en_pause, prete, finie, echec, abandonnee. Une table neuve, posée ici sans migration : le SCHEMA est rejoué à chaque réveil.
+CREATE TABLE IF NOT EXISTS workflows (
+  id TEXT PRIMARY KEY, workflow TEXT NOT NULL, etape INTEGER NOT NULL DEFAULT 0, attend INTEGER, etat TEXT NOT NULL, etat_c TEXT NOT NULL,
+  cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
 -- Les étapes d'une trace (lot C, trace.ts) : la structure seule (le genre, le nom d'un outil de MEGGA ou, pour un outil tiers,
 -- son service et son genre, un palier, la décision, les heures), jamais un texte, un argument ni un résultat. 30 jours, dans
 -- l'export du titulaire.
@@ -251,10 +317,11 @@ CREATE TABLE IF NOT EXISTS morceaux (id INTEGER PRIMARY KEY, document INTEGER NO
 CREATE TABLE IF NOT EXISTS documents_lus (tache TEXT NOT NULL, document INTEGER NOT NULL, agent INTEGER NOT NULL, PRIMARY KEY (tache, document));
 -- La file « À valider » (C4.1). motif : pourquoi l'action attend (reglage, contenu, inconnu, engagement, premiere, ..., routine) ; seul
 -- « reglage » peut se valider en lot. entree_c est vidée dès que la proposition est close (le journal garde ce qui est parti).
+-- noms_c (sous-lot 26.6) : les noms lus avec les identifiants de ses arguments, pour l'aperçu ; vidés avec entree_c.
 CREATE TABLE IF NOT EXISTS a_valider (
   id INTEGER PRIMARY KEY, tache TEXT NOT NULL, domaine TEXT NOT NULL, genre TEXT NOT NULL, outil TEXT NOT NULL,
   entree_c TEXT NOT NULL, raison TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'en_attente', cree_le INTEGER NOT NULL, expire_le INTEGER NOT NULL,
-  motif TEXT);
+  motif TEXT, noms_c TEXT);
 -- Les sorties vers Google (C4.2) : ce que le clone fait vraiment chez Gmail ou dans l'agenda, confirmé par Google. genre :
 -- mail, archive, evenement, et (C4.2c) etiquette, modification, invitation ; etat : en_attente (un mail, dans sa fenêtre d'annulation), parti, annule, echec ; episode : la
 -- ligne du journal ; entree_c : le mail à envoyer, vidé dès qu'il est parti, annulé ou en échec ; externe, fil : chez Google ;
@@ -282,11 +349,48 @@ CREATE TABLE IF NOT EXISTS echeances (id INTEGER PRIMARY KEY, genre TEXT NOT NUL
 -- chiffrée ; frequence, en JSON (une_fois, jour, semaine, mois ; des nombres et des heures seulement) ; prochaine, l'instant UTC
 -- de la prochaine occurrence (NULL : aucune) ; derniere, l'instant prévu de la dernière occurrence menée ou sautée, son état
 -- (dernier_etat), sa tâche et sa réponse (derniere_reponse_c, chiffrée). Le fuseau reste celui de la config, jamais copié ici.
+-- titre_c : le titre, chiffré ; NULL pour une routine sans titre (celles d'avant le schéma 27).
 CREATE TABLE IF NOT EXISTS routines (
   id INTEGER PRIMARY KEY AUTOINCREMENT, agent INTEGER NOT NULL, consigne_c TEXT NOT NULL, frequence TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
-  prochaine INTEGER, derniere INTEGER, dernier_etat TEXT, derniere_tache TEXT, derniere_reponse_c TEXT, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
+  prochaine INTEGER, derniere INTEGER, dernier_etat TEXT, derniere_tache TEXT, derniere_reponse_c TEXT, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL,
+  titre_c TEXT);
 -- Les tâches menées par chaque routine : sa suppression ferme leurs propositions et vide leur fil.
 CREATE TABLE IF NOT EXISTS routines_taches (routine INTEGER NOT NULL, tache TEXT NOT NULL);
+-- Les routines proposées dans la conversation (la routine dite, routines-proposees.ts) : la carte ne porte que l'identifiant.
+-- titre_c, consigne_c : chiffrées ; consigne_c vidée dès que la proposition est tranchée ou close. conversation : l'agent de
+-- l'échange ; agent : la cible, puis celle que le titulaire a gardée. tache : la tâche qui l'a proposée. frequence : en JSON,
+-- la forme d'une routine. borne : jour ou mois, quand la demande était plus fréquente que permis. etat : attente, acceptee,
+-- refusee, close ; routine : celle que l'acceptation a créée.
+CREATE TABLE IF NOT EXISTS routines_proposees (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, conversation INTEGER NOT NULL, agent INTEGER NOT NULL, tache TEXT NOT NULL,
+  titre_c TEXT NOT NULL, consigne_c TEXT NOT NULL, frequence TEXT NOT NULL, borne TEXT,
+  etat TEXT NOT NULL DEFAULT 'attente', routine INTEGER, cree_le INTEGER NOT NULL, tranchee_le INTEGER);
+
+-- L'application par défaut de chaque famille d'applications (plan 29, lot S1, defauts.ts) : la première que le titulaire a
+-- branchée, ou celle qu'il a choisie ensuite. Une ligne par famille ; des noms courts de MEGGA seulement, jamais un contenu lu.
+-- Écrite par le branchement d'une application et par la route du titulaire, jamais par le modèle.
+CREATE TABLE IF NOT EXISTS applications_defaut (famille TEXT PRIMARY KEY, application TEXT NOT NULL, maj_le INTEGER NOT NULL) STRICT;
+
+-- Les mesures (plan 29, lot S9) : une ligne par jour et par combinaison de dimensions, augmentée à chaque événement (INSERT ...
+-- ON CONFLICT DO UPDATE SET n = n + excluded.n, ...). jour : minuit UTC, en ms, comme titulaires.vu_le dans l'annuaire. Des
+-- identifiants du catalogue et des issues ou motifs d'une liste fermée seulement (IDENTIFIANT) ; des nombres entiers (STRICT :
+-- un coût fractionnaire est refusé, il s'arrondit avant). Sans rowid : la clé primaire est la table, une seule écriture par
+-- événement. 400 jours, puis effacées par jour (la clé commence par jour) ; dans l'export du titulaire. Les jours clos partent
+-- vers l'annuaire la nuit (0007_mesures.sql) : le réglage « mesures_poussees » garde le dernier jour poussé, et une panne entre
+-- la poussée et le réglage peut compter un jour deux fois (limite acceptée).
+-- mesures_workflows, à chaque clôture d'un workflow : specialiste, '' hors catalogue ; lanceur : titulaire, agent ou routine ;
+-- issue, motif : comment il s'est clos ; credits, cout (en millionièmes de dollar, comme taches.cout), duree_ms : des sommes.
+CREATE TABLE IF NOT EXISTS mesures_workflows (
+  jour INTEGER NOT NULL, ${IDENTIFIANT("workflow")}, ${IDENTIFIANT("specialiste", true)}, ${IDENTIFIANT("lanceur")},
+  ${IDENTIFIANT("issue")}, ${IDENTIFIANT("motif", true)},
+  n INTEGER NOT NULL DEFAULT 0, credits INTEGER NOT NULL DEFAULT 0, cout INTEGER NOT NULL DEFAULT 0, duree_ms INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (jour, workflow, specialiste, lanceur, issue, motif)) STRICT, WITHOUT ROWID;
+-- mesures_gestes, à chaque appel d'un geste par le pont : version, celle de la correspondance de l'application ; duree_ms, une somme.
+CREATE TABLE IF NOT EXISTS mesures_gestes (
+  jour INTEGER NOT NULL, ${IDENTIFIANT("geste")}, ${IDENTIFIANT("application")}, version INTEGER NOT NULL CHECK (version >= 0),
+  ${IDENTIFIANT("issue")}, ${IDENTIFIANT("motif", true)},
+  n INTEGER NOT NULL DEFAULT 0, duree_ms INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (jour, geste, application, version, issue, motif)) STRICT, WITHOUT ROWID;
 
 -- Les comptes branchés. Le connecteur « demo » range la boîte mail et l'agenda ici même ; un vrai connecteur
 -- (Gmail, Outlook) n'y garderait que ses jetons d'accès, chiffrés.
@@ -308,13 +412,24 @@ CREATE TABLE IF NOT EXISTS sources (
   estimation INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, depuis INTEGER NOT NULL, jusqua INTEGER NOT NULL);
 
 -- Les serveurs d'outils tiers (C4.6a) : un serveur du catalogue, branché par le titulaire. etat : actif, pause (sa liste
--- d'outils a changé depuis son branchement : il attend un nouvel accord) ; empreinte : celle de la liste figée ; outils : la
--- liste gardée (noms, descriptions bornées, schémas, genres), publique, sans donnée du titulaire ; attente : en pause, la
--- nouvelle liste annoncée et son empreinte, que le titulaire accepte telle qu'il l'a vue. C4.6b : etat a_rebrancher (la
+-- d'outils a changé depuis son branchement : il attend un nouvel accord) ; empreinte : celle de la liste figée ; attente : en
+-- pause, l'empreinte de la nouvelle liste annoncée, que le titulaire accepte telle qu'il l'a vue ; ajouts : 1 si elle n'ajoute
+-- que des outils à la liste gardée (le serveur reste actif, ses outils ajoutés attendent l'accord), 0 si c'est une pause
+-- (sous-lot 26.2, choix de Julien : « ajouts en attente »). Les deux listes sont dans
+-- serveur_outils, un outil par ligne (sous-lot 26.2) ; outils n'est plus écrit (« [] »). C4.6b : etat a_rebrancher (la
 -- connexion retirée chez l'éditeur) ; connexion_c : où se connecter, le client et les jetons, chiffrés.
 CREATE TABLE IF NOT EXISTS serveurs (
   id TEXT PRIMARY KEY, nom TEXT NOT NULL, url TEXT NOT NULL, etat TEXT NOT NULL, empreinte TEXT NOT NULL, outils TEXT NOT NULL,
-  attente TEXT, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, connexion_c TEXT);
+  attente TEXT, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, connexion_c TEXT, ajouts INTEGER NOT NULL DEFAULT 0);
+
+-- Les outils des serveurs (sous-lot 26.2) : une ligne par outil, publique comme la liste d'où il vient, sans donnée du
+-- titulaire. liste : gardee (la liste figée) ou attente (celle qui attend l'accord du titulaire) ; modele : son nom pour le
+-- modèle ; outil : l'outil gardé en JSON (nom, description bornée, schéma de 4 000 signes au plus, genre) ; important : la
+-- marque du fournisseur, qui ne choisit que les outils montrés d'abord ; vecteur : bge-m3 de son nom et de sa description
+-- (un octet signé par dimension), NULL tant que l'échéance « outils » ne l'a pas calculé.
+CREATE TABLE IF NOT EXISTS serveur_outils (
+  serveur TEXT NOT NULL, liste TEXT NOT NULL, modele TEXT NOT NULL, outil TEXT NOT NULL, important INTEGER NOT NULL DEFAULT 0, vecteur BLOB,
+  PRIMARY KEY (serveur, liste, modele));
 
 -- Les compteurs du relevé chiffré : des nombres seulement.
 CREATE TABLE IF NOT EXISTS compteurs (nom TEXT PRIMARY KEY, valeur INTEGER NOT NULL DEFAULT 0);

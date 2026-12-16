@@ -171,7 +171,7 @@ export function Essai({ client, version, prenom, manques, aBrancher, parMegga, a
             maxLength={4000}
             className="min-w-0 flex-1 self-center border-0 bg-transparent py-2 text-[16px] outline-none placeholder:text-faint"
           />
-          <button type="submit" aria-label={T.envoyer} disabled={!texte.trim() || occupe} className="grid size-9 flex-none place-items-center rounded-full bg-marque text-on-marque disabled:opacity-40">
+          <button type="submit" aria-label={T.envoyer} disabled={!texte.trim() || occupe} className="grid size-9 flex-none place-items-center rounded-full bg-marque text-on-marque disabled:bg-eteint-fond disabled:text-eteint-texte">
             <Fleche className="size-4" />
           </button>
         </form>
@@ -182,7 +182,7 @@ export function Essai({ client, version, prenom, manques, aBrancher, parMegga, a
       ) : (
         active && pret && !parMegga && (
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" onClick={activer} disabled={!essaye || occupe} className="rounded-full bg-marque px-5 py-2.5 text-[14.5px] font-bold text-on-marque disabled:opacity-40">
+            <button type="button" onClick={activer} disabled={!essaye || occupe} className="rounded-full bg-marque px-5 py-2.5 text-[14.5px] font-bold text-on-marque disabled:bg-eteint-fond disabled:text-eteint-texte">
               {occupe && essaye ? T.miseEnServiceEnCours : T.mettreEnService}
             </button>
             {!essaye && <span className="text-[14px] text-muted-ink">{T.essayerDabord}</span>}

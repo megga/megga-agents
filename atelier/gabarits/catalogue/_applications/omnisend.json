@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "application": "omnisend",
+  "coupes": {
+    "omnisend_campagnes": {
+      "outil": "OMNISEND_LIST_CAMPAIGNS",
+      "chemins": [
+        "campaigns[].name", "campaigns[].subject", "campaigns[].type", "campaigns[].status", "campaigns[].startDate", "campaigns[].endDate",
+        "campaigns[].sent", "campaigns[].opened", "campaigns[].clicked", "campaigns[].bounced", "campaigns[].unsubscribed", "campaigns[].complained"
+      ],
+      "plafond": 5,
+      "exiges": ["campaigns"]
+    }
+  }
+}

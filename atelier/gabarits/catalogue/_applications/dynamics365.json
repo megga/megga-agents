@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "application": "dynamics365",
+  "identifiants": { "affaires_dynamics": { "genre": "uuid" } },
+  "textes_libres": ["description", "note_text", "name"],
+  "coupes": {
+    "dynamics_affaires": {
+      "outil": "DYNAMICS365_QUERY_OPPORTUNITIES",
+      "chemins": ["value[].name", "value[].estimatedvalue", "value[].estimatedclosedate", "value[].closeprobability", "value[].stepname", "value[].modifiedon"],
+      "plafond": 20,
+      "exiges": ["value"]
+    },
+    "dynamics_taches": {
+      "outil": "DYNAMICS365_QUERY_TASKS",
+      "chemins": ["value[].subject", "value[].scheduledend", "value[].prioritycode", "value[].statecode"],
+      "plafond": 20,
+      "exiges": ["value"]
+    }
+  },
+  "ecritures_controlees": {
+    "DYNAMICS365_DYNAMICSCRM_CREATE_CONTACT": { "firstname": "ligne", "lastname": "ligne" },
+    "DYNAMICS365_CREATE_TASK": { "subject": "ligne", "description": "texte" },
+    "DYNAMICS365_CREATE_ANNOTATION": { "subject": "ligne", "note_text": "texte" },
+    "DYNAMICS365_DYNAMICSCRM_CREATE_OPPORTUNITY": { "name": "ligne" }
+  },
+  "lus_controles": {
+    "DYNAMICS365_DYNAMICSCRM_CREATE_CONTACT": ["firstname", "lastname"],
+    "DYNAMICS365_DYNAMICSCRM_CREATE_OPPORTUNITY": ["name"]
+  },
+  "requis": {
+    "DYNAMICS365_DYNAMICSCRM_CREATE_CONTACT": ["lastname"],
+    "DYNAMICS365_CREATE_TASK": ["subject"],
+    "DYNAMICS365_CREATE_ANNOTATION": ["subject", "note_text"],
+    "DYNAMICS365_DYNAMICSCRM_CREATE_OPPORTUNITY": ["name"]
+  },
+  "sens": {
+    "firstname": "The first name.",
+    "lastname": "The last name.",
+    "subject": "The task subject.",
+    "description": "Task details.",
+    "note_text": "The note.",
+    "name": "The opportunity name."
+  }
+}

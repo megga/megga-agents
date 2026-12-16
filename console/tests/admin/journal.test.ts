@@ -100,7 +100,7 @@ describe("le journal", () => {
 
   it("ramène une page demandée trop loin à la dernière", async () => {
     const s = acces({ utilisateur: "s", superadmin: true });
-    expect(await lireJournal(db, s, { page: 4 })).toEqual({ lignes: [], pages: 1, page: 1 });
+    expect(await lireJournal(db, s, { page: 4 })).toEqual({ lignes: [], pages: 1, page: 1, total: 0 });
     for (let i = 0; i < 120; i++) (await noter(db, geste("s", `geste.${i}`, null), minute(i)));
     const loin = await lireJournal(db, s, { page: 9 });
     expect([loin.page, loin.pages, loin.lignes.length, loin.lignes.at(-1)!.action]).toEqual([3, 3, 20, "geste.0"]);

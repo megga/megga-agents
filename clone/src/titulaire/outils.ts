@@ -4,6 +4,8 @@
 import type { OutilDef } from "../../commun/modele";
 import { SERVICES as TOUS } from "../../commun/relais";
 import type { Domaine, DOMAINES_CURSEUR, Genre, NiveauAutonomie } from "./autonomie";
+import type { Frequence } from "./routines";
+import type { ChampVu } from "./tiers";
 
 const objet = (proprietes: Record<string, unknown>, requis: string[]) => ({ type: "object", properties: proprietes, required: requis, additionalProperties: false });
 const texte = (description: string) => ({ type: "string", description });
@@ -31,8 +33,18 @@ export const OUTILS_CLONE: DefOutil[] = [
   },
   {
     nom: "envoyer_mail",
-    description: "Send an email from the user's mailbox, written as the user. May wait for the user's approval.",
-    schema: objet({ a: texte("Recipient email address"), sujet: texte("Subject"), corps: texte("Body"), en_reponse_a: { type: "integer" } }, ["a", "sujet", "corps"]),
+    description: "Send an email from the user's mailbox, written as the user. May wait for the user's approval. With attachments, it always waits for it.",
+    // Les pièces jointes (sous-lot W4) : des documents déjà gardés par l'agent qui envoie, par leur numéro (documents.ts).
+    schema: objet(
+      {
+        a: texte("Recipient email address"),
+        sujet: texte("Subject"),
+        corps: texte("Body"),
+        en_reponse_a: { type: "integer" },
+        pieces: { type: "array", items: { type: "integer" }, maxItems: 3, description: "Numbers of the user's stored documents to attach (pdf, png, jpeg or csv; at most 3)" },
+      },
+      ["a", "sujet", "corps"],
+    ),
     domaine: "mails",
     genre: "envoyer",
   },
@@ -108,15 +120,26 @@ export type Carte =
   | { genre: "mission"; id: number }
   | { genre: "portrait" }
   | { genre: "autonomie"; domaine: (typeof DOMAINES_CURSEUR)[number]; suggestion: NiveauAutonomie }
-  /** Une application à connecter, proposée par le clone dans la conversation (tiers.ts) : l'app lit son état dans /outils. */
-  | { genre: "connexion"; service: string; nom: string; logo?: string; chezApplication?: true }
+  /**
+   * Une application à connecter, proposée par le clone dans la conversation (tiers.ts) : l'app lit son état dans /outils. Une
+   * application à clé (26.8) : ses champs et sa page d'accord, ajoutés à la lecture ; `adresse_c`, l'adresse du site gardée
+   * chiffrée, lue en `adresse` (sans « https:// »), jamais rendue chiffrée.
+   */
+  | { genre: "connexion"; service: string; nom: string; logo?: string; chezApplication?: true; parCle?: true; accord?: true; champs?: ChampVu[]; adresse?: string; adresse_c?: string }
   /** Une demande arrêtée par le titulaire (lot G, arret.ts) : des nombres, jamais un texte. */
   | { genre: "arret"; tache: string; faites: number; attente: number; incertaines: number; annules: number }
   /**
    * Une question à choix posée par le modèle (lot G, question.ts). Gardée avec son rang dans la demande et `choix_c` seulement
    * (la question et ses options, chiffrées) ; lue (lectures.ts) avec la question, ses options, son état et l'option choisie.
    */
-  | { genre: "choix"; tache: string; rang?: number; choix_c?: string; question?: string; options?: string[]; etat?: "attend" | "choisie" | "close"; choisie?: number };
+  | { genre: "choix"; tache: string; rang?: number; choix_c?: string; question?: string; options?: string[]; etat?: "attend" | "choisie" | "close"; choisie?: number }
+  /**
+   * Une routine proposée dans la conversation (routines-proposees.ts). Gardée avec son identifiant seulement ; lue (lectures.ts)
+   * avec son titre, son agent, sa fréquence, le fuseau du titulaire, sa prochaine occurrence (ISO), son état et sa borne.
+   */
+  | { genre: "routine"; id: number; titre?: string; agent?: number; frequence?: Frequence; fuseau?: string; prochaine?: string | null; etat?: "attente" | "acceptee" | "refusee" | "close"; borne?: "jour" | "mois" }
+  /** Le plafond des routines atteint quand le modèle en proposait une : aucune carte de routine, celle-ci à la place. */
+  | { genre: "routines_pleines" };
 
 export const OUTILS_ACCUEIL: DefOutil[] = [
   {

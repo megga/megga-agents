@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { lireEquipe } from "@/app/admin/(espace)/equipe/donnees";
+import { doublesDe, lireEquipe } from "@/app/admin/(espace)/equipe/donnees";
 import { creerInvitation } from "@/lib/admin/invitations";
 import { creerRole } from "@/lib/admin/roles";
 import type { Base } from "@/lib/donnees/base";
@@ -57,5 +57,34 @@ describe("l'Équipe telle que le membre la voit", () => {
     expect(parId(e.membres).ext.perimetre).toEqual({ clients: ["a1"], autres: 1 });
     expect(e.tousPermis).toBe(false);
     expect(e.peutCreerRole).toBe(false);
+  });
+});
+
+describe("la double authentification de chaque membre (tableau, fiche, filtre)", () => {
+  it("l'application d'abord, puis une clé d'accès ; sinon le code par e-mail d'un interne, rien pour un externe", async () => {
+    await db.ecrire('UPDATE "user" SET "twoFactorEnabled" = ? WHERE id = ?', true, "chef");
+    for (const u of ["chef", "thomas"]) {
+      await db.ecrire(
+        'INSERT INTO passkey (id, name, "publicKey", "userId", "credentialID", counter, "deviceType", "backedUp", "createdAt") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        "cle-" + u, "Safari", "cle-publique", u, "credential-" + u, 0, "multiDevice", true, new Date().toISOString(),
+      );
+    }
+    const n = await doublesDe(db, [
+      { utilisateur: "chef", externe: false },
+      { utilisateur: "thomas", externe: false },
+      { utilisateur: "g", externe: false },
+      { utilisateur: "ext", externe: true },
+    ]);
+    expect(Object.fromEntries(n)).toEqual({ chef: "application", thomas: "cle", g: "codeMail", ext: "sans" });
+    expect((await doublesDe(db, [])).size).toBe(0);
+    const e = await lireEquipe(db, acces({ superadmin: true, utilisateur: "chef" }));
+    expect(Object.fromEntries(e.membres.map((m) => [m.utilisateur, m.double]))).toMatchObject({ chef: "application", thomas: "cle", ext: "sans" });
+  });
+
+  it("une invitation expirée reste, marquée, et ne retient plus son rôle", async () => {
+    const plusTard = new Date(Date.now() + 10 * 24 * 3600 * 1000);
+    const e = await lireEquipe(db, acces({ superadmin: true, utilisateur: "chef" }), plusTard);
+    expect(e.invitations.map((i) => [i.courriel, i.expiree])).toEqual([["lea@megga.test", true]]);
+    expect(e.roles.find((r) => r.id === "lecture")?.retirable).toBe(true); // valable, elle le retiendrait (plus haut)
   });
 });

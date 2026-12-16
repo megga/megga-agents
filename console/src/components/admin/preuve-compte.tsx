@@ -1,7 +1,6 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { FenetrePreuve } from "@/components/compte/preuve";
 import { type Facteurs, PREUVE_MS, ROUTE_PREUVE_EQUIPE } from "@/lib/preuve";
 
 // La preuve d'identité de Mon compte (toile Console MEGGA, Reglages.dc.html, exiger et finirPreuve) : chaque geste sur le compte
@@ -28,6 +27,14 @@ const Contexte = createContext<PreuveCompte>({ actif: false, facteurs: { cle: fa
 
 export const usePreuveCompte = () => useContext(Contexte);
 
+/**
+ * La fenêtre de la preuve et le client d'authentification qu'elle tire (Better Auth, WebAuthn) ne viennent qu'à sa première
+ * ouverture : rien de plus au premier affichage des Réglages. L'appel de la clé d'accès part ensuite d'un clic dans la fenêtre
+ * déjà chargée, comme Safari l'exige.
+ */
+type Fenetre = typeof import("@/components/compte/preuve").FenetrePreuve;
+const chargerFenetre = () => import("@/components/compte/preuve").then((m) => m.FenetrePreuve);
+
 /** Une marge, pour ne pas ouvrir un geste qu'une preuve sur le point d'expirer laisserait refuser. */
 const MARGE_MS = 15_000;
 
@@ -38,6 +45,20 @@ export function PreuveCompte({ facteurs, prouveJusqua, children }: { facteurs: F
     jusqua.current = prouveJusqua ?? 0;
   }, [prouveJusqua]);
   const [apres, setApres] = useState<(() => unknown) | null>(null);
+  const [FenetrePreuve, setFenetre] = useState<Fenetre | null>(null);
+  const ouverte = apres !== null;
+  useEffect(() => {
+    if (!ouverte || FenetrePreuve) return;
+    let vivant = true;
+    chargerFenetre().then(
+      (F) => vivant && setFenetre(() => F),
+      // Le code n'est pas venu (le réseau) : la demande se referme, le geste se refait.
+      () => vivant && setApres(null),
+    );
+    return () => {
+      vivant = false;
+    };
+  }, [ouverte, FenetrePreuve]);
 
   const apresRefus = useCallback((refaire: () => unknown) => {
     jusqua.current = 0;
@@ -49,21 +70,23 @@ export function PreuveCompte({ facteurs, prouveJusqua, children }: { facteurs: F
   }, []);
 
   return (
-    <Contexte.Provider value={{ actif: true, facteurs, exiger, apresRefus, preuveOuverte: apres !== null }}>
+    <Contexte.Provider value={{ actif: true, facteurs, exiger, apresRefus, preuveOuverte: ouverte && FenetrePreuve !== null }}>
       {children}
-      <FenetrePreuve
-        facteurs={facteurs}
-        parCourriel={!facteurs.cle && !facteurs.code}
-        route={ROUTE_PREUVE_EQUIPE}
-        ouvert={apres !== null}
-        fermer={() => setApres(null)}
-        fait={async () => {
-          const f = apres;
-          jusqua.current = Date.now() + PREUVE_MS;
-          setApres(null);
-          await f?.();
-        }}
-      />
+      {FenetrePreuve && (
+        <FenetrePreuve
+          facteurs={facteurs}
+          parCourriel={!facteurs.cle && !facteurs.code}
+          route={ROUTE_PREUVE_EQUIPE}
+          ouvert={ouverte}
+          fermer={() => setApres(null)}
+          fait={async () => {
+            const f = apres;
+            jusqua.current = Date.now() + PREUVE_MS;
+            setApres(null);
+            await f?.();
+          }}
+        />
+      )}
     </Contexte.Provider>
   );
 }
