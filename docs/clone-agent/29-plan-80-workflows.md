@@ -594,7 +594,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] A5, commerce et signature (PR 569 ; Chargebee par sa clé ; Shopify et Zoho Sign attendent du code ; BigCommerce, Zoho Inventory, Gumroad, BoldSign et Mollie sortis ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] A6, développement et RH (PR 572 ; Bitbucket et Workable ; GitLab, Sentry, PagerDuty, Lever, Ashby et BambooHR attendent du code ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] A7, sites, formulaires, mesure (PR 582 ; Ghost et Formbricks par leur clé, coupe Typeform ; Contentful, Drupal, Jotform, Fillout, Tally, Matomo, Plausible, PostHog et Mixpanel attendent du code ; reste : comptes d'essai, relevés, ouverture en essai)
-- [x] A9, rendez-vous, design, temps (PR de A9 ; Harvest et Toggl, famille `suivi_temps`, `temps-a-facturer` ; Calendly, Cal.com, Zoom, Microsoft Bookings, Figma, Canva et Miro sortis sans geste ; Clockify attend un adaptateur ; reste : comptes d'essai, relevés, ouverture en essai)
+- [x] A9, rendez-vous, design, temps (PR 584 ; Harvest et Toggl, famille `suivi_temps`, `temps-a-facturer` ; Calendly, Cal.com, Zoom, Microsoft Bookings, Figma, Canva et Miro sortis sans geste ; Clockify attend un adaptateur ; reste : comptes d'essai, relevés, ouverture en essai)
 - [ ] G, Google par l'adresse
 - [ ] RF, le rattachement final
 
@@ -718,8 +718,8 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [ ] Figma (sorti de A9 : aucun geste dans sa famille)
 - [ ] Canva (sorti de A9 : aucun geste dans sa famille)
 - [ ] Miro (sorti de A9 : aucun geste dans sa famille)
-- [x] Harvest (PR de A9 ; reste : compte d'essai, relevé, ouverture en essai)
-- [x] Toggl (PR de A9 ; reste : compte d'essai, relevé, ouverture en essai)
+- [x] Harvest (PR 584 ; reste : compte d'essai, relevé, ouverture en essai)
+- [x] Toggl (PR 584 ; reste : compte d'essai, relevé, ouverture en essai)
 
 ### Les workflows
 
@@ -761,7 +761,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] cloture-mois (PR 561)
 - [x] paiements-echoues (PR 561)
 - [x] point-abonnements (PR 561)
-- [x] temps-a-facturer (PR de A9, avec la famille `suivi_temps` ; reste : rejeu sur compte d'essai, nom et description relus par Julien)
+- [x] temps-a-facturer (PR 584, avec la famille `suivi_temps` ; reste : rejeu sur compte d'essai, nom et description relus par Julien)
 
 **W18**
 
