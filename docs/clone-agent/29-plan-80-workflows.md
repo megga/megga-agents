@@ -580,7 +580,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] A4, marketing (PR 562 ; Reddit, Pinterest, Meta Ads, TikTok Ads, Kit et Omnisend ; Facebook, Instagram, YouTube et Google Business Profile attendent du code, ActiveCampaign W19 ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] A5, commerce et signature (PR 569 ; Chargebee par sa clé ; Shopify et Zoho Sign attendent du code ; BigCommerce, Zoho Inventory, Gumroad, BoldSign et Mollie sortis ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] A6, développement et RH (PR 572 ; Bitbucket et Workable ; GitLab, Sentry, PagerDuty, Lever, Ashby et BambooHR attendent du code ; reste : comptes d'essai, relevés, ouverture en essai)
-- [x] A7, sites, formulaires, mesure (PR à venir ; Ghost et Formbricks par leur clé, coupe Typeform ; Contentful, Drupal, Jotform, Fillout, Tally, Matomo, Plausible, PostHog et Mixpanel attendent du code ; reste : comptes d'essai, relevés, ouverture en essai)
+- [x] A7, sites, formulaires, mesure (PR 582 ; Ghost et Formbricks par leur clé, coupe Typeform ; Contentful, Drupal, Jotform, Fillout, Tally, Matomo, Plausible, PostHog et Mixpanel attendent du code ; reste : comptes d'essai, relevés, ouverture en essai)
 - [ ] G, Google par l'adresse
 - [ ] RF, le rattachement final
 
@@ -671,7 +671,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 
 **A7**
 
-- [x] Ghost (PR à venir ; `creer_article` en brouillon, par sa clé, adaptateur et sonde ; abonnés exclus ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Ghost (PR 582 ; `creer_article` en brouillon, par sa clé, adaptateur et sonde ; abonnés exclus ; reste : compte d'essai, relevé, ouverture en essai, mesures)
 - [ ] Contentful (espace et type de contenu exigés, chemin à tiret ; attend du code)
 - [ ] Drupal (aucune action, absent du fournisseur ; intégration MEGGA)
 - [ ] Jotform (« secu-fr » à 100 %, réponse en liste à la racine ; attend le lot du sas)
@@ -681,7 +681,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [ ] Plausible (site choisi dans une liste lue chez l'éditeur ; attend du code)
 - [ ] PostHog (`propriete` requise sans champ ; attend du code)
 - [ ] Mixpanel (aucune action utile ; attend du code)
-- [x] Formbricks (PR à venir ; remplaçante de l'annexe A ; `reponses` en lecture seule, par sa clé, avec sonde ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Formbricks (PR 582 ; remplaçante de l'annexe A ; `reponses` en lecture seule, par sa clé, avec sonde ; reste : compte d'essai, relevé, ouverture en essai, mesures)
 
 **A8**
 
