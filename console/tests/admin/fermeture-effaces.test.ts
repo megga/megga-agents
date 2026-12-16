@@ -83,7 +83,7 @@ describe("la fermeture des comptes effacés", () => {
 
   it("à vide : dit ce qu'il fermerait, ne ferme rien", async () => {
     const r = await fermerComptesEffaces(etat.db, "a-vide");
-    expect(r).toEqual({ mode: "a-vide", aFermer: [EFFACE], fermes: [], laisses: [], echecs: [], lotPlein: false, pagesMax: false });
+    expect(r).toEqual({ mode: "a-vide", aFermer: [EFFACE], fermes: [], laisses: [], echecs: [], lotPlein: false, pagesMax: false, echecsMax: false });
     // Le passage ne demande que les effacements des derniers jours.
     expect(Date.now() - FENETRE_JOURS * JOUR - porte.depuis[0]).toBeLessThan(60_000);
     expect(await existe("efface")).toBe(true);
@@ -201,6 +201,29 @@ describe("la fermeture des comptes effacés", () => {
     expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ fermes: [VIVANT] });
   });
 
+  it("la règle du clone, au jour près : une visite qu'il aurait vue ne retient rien, une qu'il a manquée retient", async () => {
+    const cas = async (vue: string, le: string) => {
+      await etat.db.ecrire("DELETE FROM compte_connexion WHERE utilisateur = ?", "efface");
+      await noterConnexion(etat.db, "efface", new Date(vue));
+      porte.le[EFFACE] = Date.parse(le);
+      const r = await fermerComptesEffaces(etat.db, "a-vide", process.env, 0);
+      return r.laisses.length ? "laisse" : "ferme";
+    };
+    // Visite le 3 mars 2026 à 20 h : le clone n'efface pas avant le 4 mars 2027 à 0 h UTC.
+    expect(await cas("2026-03-03T20:00:00.000Z", "2027-03-03T04:07:00.000Z")).toBe("laisse"); // 364,3 jours
+    expect(await cas("2026-03-03T20:00:00.000Z", "2027-03-03T23:59:00.000Z")).toBe("laisse");
+    expect(await cas("2026-03-03T20:00:00.000Z", "2027-03-04T04:07:00.000Z")).toBe("ferme"); // 365,3 jours
+    // Une année bissextile : visite le 28 février 2027, le clone n'efface pas avant le 1er mars 2028 (366 jours).
+    expect(await cas("2027-02-28T10:00:00.000Z", "2028-02-29T04:07:00.000Z")).toBe("laisse");
+    expect(await cas("2027-02-28T10:00:00.000Z", "2028-03-01T04:07:00.000Z")).toBe("ferme");
+    // Visite le 28 février 2028, comptée jusqu'au 29 février : douze mois plus tard, ramené au 28 février 2029 (365 jours).
+    expect(await cas("2028-02-28T10:00:00.000Z", "2029-02-27T04:07:00.000Z")).toBe("laisse");
+    expect(await cas("2028-02-28T10:00:00.000Z", "2029-02-28T04:07:00.000Z")).toBe("ferme");
+    // Une date illisible retient.
+    await etat.db.ecrire("UPDATE compte_connexion SET derniere = 'hier' WHERE utilisateur = ?", "efface");
+    expect((await fermerComptesEffaces(etat.db, "a-vide", process.env, 0)).laisses).toEqual([{ titulaire: EFFACE, raison: "connexion" }]);
+  });
+
   it("une panne propre à un compte ne retient pas les suivants, ni ne compte dans le lot ; au journal : chaque fermeture, et les échecs au passage complet", async () => {
     await compte(etat.db, { id: "second", courriel: "second@exemple.test" });
     await lier(etat.db, "second", { titulaire: "t_second0001", zone: "europe" });
@@ -261,6 +284,9 @@ describe("la fermeture des comptes effacés", () => {
     porte.finis = ids;
     const r = await fermerComptesEffaces(etat.db, "ouverte");
     expect(r.echecs).toEqual(ids.slice(0, ECHECS_MAX));
+    expect(r.echecsMax).toBe(true);
+    await fermerComptesEffaces(etat.db, "ouverte", process.env, 0, true);
+    expect(await etat.db.un("SELECT 1 AS n FROM admin_journal WHERE resultat = 'echecs-max'")).toBeDefined();
     espion.mockRestore();
     err.mockRestore();
   });
@@ -303,7 +329,7 @@ describe("la fermeture des comptes effacés", () => {
     const lire = (qui: string) =>
       aVide(new Request("http://localhost/api/admin/clones/effaces", { headers: { "x-essai-qui": qui } }), { params: Promise.resolve({}) });
     const r = await lire("exploitant");
-    expect([r.status, await r.json()]).toEqual([200, { mode: "a-vide", aFermer: [EFFACE], fermes: [], laisses: [], echecs: [], lotPlein: false, pagesMax: false }]);
+    expect([r.status, await r.json()]).toEqual([200, { mode: "a-vide", aFermer: [EFFACE], fermes: [], laisses: [], echecs: [], lotPlein: false, pagesMax: false, echecsMax: false }]);
     // Tous les effacements finis, pas seulement ceux des derniers jours.
     expect(porte.depuis).toEqual([0]);
     expect(await existe("efface")).toBe(true);

@@ -326,9 +326,11 @@ async function supprimerLeCompte(b: Base, a: Acces, id: string, titulaire: strin
  * Laissés, jamais fermés, avec leur raison :
  * - « equipe » : une ligne dans l'équipe (admin_membre, même échue), comme pour la suppression par l'équipe ;
  * - « agents » : des agents (une entreprise ; plus prudent que la suppression par l'équipe, qui ne le regarde que sans clone) ;
- * - « connexion » : une connexion à la console vue moins d'un an avant l'effacement (`CONNEXION_AVANT_JOURS`), ce que le
- *   clone n'aurait pas dû laisser passer (une session ouverte par la console est un retour) : la console ne croit pas la porte
- *   sur parole. Une connexion APRÈS l'effacement (le titulaire revient voir) ne retient rien : son clone n'existe plus.
+ * - « connexion » : une connexion à la console trop récente pour que le clone ait pu effacer s'il l'avait vue
+ *   (`effacementAuPlusTotApres` ; une session ouverte par la console est un retour) : la console ne croit pas la porte sur
+ *   parole. Une connexion APRÈS l'effacement (le titulaire revient voir) ne retient rien : son clone n'existe plus. Limite :
+ *   la console ne garde que la dernière connexion, et rien d'un passage à l'autre ; un compte retenu ainsi qui se reconnecte
+ *   après l'effacement est fermé au passage suivant. C'est un second rideau, le premier étant la relecture de l'instance.
  *
  * Ce qui n'est pas couvert : les lectures de l'équipe et des agents se font hors de la transaction de la suppression (une
  * invitation acceptée dans les quelques secondes entre les deux ne retient pas la fermeture).
@@ -363,13 +365,20 @@ const PAGES_MAX = 20;
  * elle est lue en entier : un effacement fini tard, ou un drapeau ouvert longtemps après, n'est jamais oublié.
  */
 export const FENETRE_JOURS = 90;
+/** Un mois après `t`, à la même heure, le jour ramené à la fin d'un mois plus court : moisApres du clone (clone/src/porte/stripe.ts). */
+function moisApres(t: number, n: number): number {
+  const d = new Date(t);
+  const heure = t - Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  const a = d.getUTCFullYear(), m = d.getUTCMonth() + n;
+  return Date.UTC(a, m, Math.min(d.getUTCDate(), new Date(Date.UTC(a, m + 1, 0)).getUTCDate())) + heure;
+}
+
 /**
- * Le clone n'efface que douze mois après le dernier signe de vie (au moins 365 jours, clone/src/porte/veille.ts, effacementLe) :
- * une connexion vue moins de 364 jours avant l'effacement est une connexion qu'il n'aurait pas dû manquer, elle retient la
- * fermeture. Pas plus large : la dernière connexion d'un titulaire parti tombe d'ordinaire 365 à 400 jours avant l'effacement,
- * et une fenêtre plus large le retiendrait pour toujours.
+ * L'effacement le plus tôt que le clone aurait permis s'il avait vu une visite à `vue` : sa règle (clone/src/porte/veille.ts,
+ * effacementLe), la visite comptée jusqu'à la fin de son jour UTC, puis douze mois. Une connexion à la console décidée avant
+ * cette date est une visite que le clone a manquée ; une connexion qu'il a vue la laisse toujours passer.
  */
-const CONNEXION_AVANT_JOURS = 364;
+const effacementAuPlusTotApres = (vue: number): number => moisApres(vue - (vue % JOUR_MS) + JOUR_MS, 12);
 
 export type RaisonLaisse = "equipe" | "agents" | "connexion";
 export type RapportFermeture = {
@@ -389,6 +398,8 @@ export type RapportFermeture = {
   lotPlein: boolean;
   /** PAGES_MAX pages lues sans arriver au bout de la liste : la suite n'a pas été vue. */
   pagesMax: boolean;
+  /** Arrêté à ECHECS_MAX échecs : la suite n'a pas été vue. */
+  echecsMax: boolean;
 };
 
 /** Pourquoi laisser ce compte, ou null pour le fermer. */
@@ -397,7 +408,7 @@ async function raisonDeLaisser(b: Base, id: string, effaceLe: number): Promise<R
   if (await b.un("SELECT 1 AS n FROM agent WHERE utilisateur = ?", id)) return "agents";
   const c = await b.un<{ derniere: string }>("SELECT derniere FROM compte_connexion WHERE utilisateur = ?", id);
   const vue = c ? Date.parse(c.derniere) : NaN;
-  if (c && (Number.isNaN(vue) || (vue >= effaceLe - CONNEXION_AVANT_JOURS * JOUR_MS && vue <= effaceLe))) return "connexion";
+  if (c && (Number.isNaN(vue) || (vue <= effaceLe && effaceLe < effacementAuPlusTotApres(vue)))) return "connexion";
   return null;
 }
 
@@ -413,7 +424,7 @@ export async function fermerComptesEffaces(
   noterTout = false,
 ): Promise<RapportFermeture> {
   const noterAussi = noterTout && mode === "ouverte";
-  const r: RapportFermeture = { mode, aFermer: [], fermes: [], laisses: [], echecs: [], lotPlein: false, pagesMax: false };
+  const r: RapportFermeture = { mode, aFermer: [], fermes: [], laisses: [], echecs: [], lotPlein: false, pagesMax: false, echecsMax: false };
   if (mode === "fermee") return r;
   let apres = "";
   for (let n = 0; n < PAGES_MAX; n++) {
@@ -444,7 +455,12 @@ export async function fermerComptesEffaces(
         if (noterAussi) await noterFermeture(b, titulaire, "erreur");
         // Le registre ou la recopie en panne : tous les suivants échoueraient. Une autre panne, propre à ce compte, ne retient
         // pas les autres, jusqu'à ECHECS_MAX.
-        if (refusDeLOptionB(e) || r.echecs.length >= ECHECS_MAX) return r;
+        if (refusDeLOptionB(e)) return r;
+        if (r.echecs.length >= ECHECS_MAX) {
+          r.echecsMax = true;
+          if (noterAussi) await noterFermeture(b, "*", "echecs-max");
+          return r;
+        }
       }
     }
     if (!page.suite) return r;
@@ -491,6 +507,7 @@ export function fermerEffacesAuPassage(b: Base, maintenant = Date.now(), env: En
         echecs: r.echecs.length,
         lotPlein: r.lotPlein,
         pagesMax: r.pagesMax,
+        echecsMax: r.echecsMax,
       })),
     (e) => console.error("fermeture des comptes effacés :", e instanceof Refus ? e.statut : e instanceof Error ? e.name : "panne"),
   );
