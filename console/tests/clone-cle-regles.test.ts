@@ -82,6 +82,8 @@ const VALEURS = [
   ` ck_${HEX} `,
   `ck_${HEX}0`,
   `ck_${HEX.toUpperCase()}`,
+  // A7 : l'identifiant de la clé d'administration de Ghost, 24 hexadécimaux en minuscules.
+  HEX.slice(0, 24),
   "abcd EFGH 1234 ijkl MNOP 5678",
   " abcd EFGH 1234 ijkl MNOP 5678 ",
   "abcdEFGH1234ijklMNOP5678",

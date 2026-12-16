@@ -26,8 +26,9 @@ describe("le dossier des applications", () => {
     const lus = Object.keys(DOSSIER).map(NOM).sort();
     // 35 depuis le lot A1 (Trello, Asana, ClickUp, Jira, monday et Microsoft Planner), 37 avec ses documents (Confluence et Coda),
     // 45 avec le lot A2 (cinq CRM, FreeAgent, Zoho Books et Zoho Invoice), 47 avec le lot A3 (Microsoft Teams et Freshservice),
-    // 53 avec le lot A4, 54 avec le lot A5 (Chargebee), 56 avec le lot A6 (Bitbucket et Workable).
-    expect(lus.length).toBe(56);
+    // 53 avec le lot A4, 54 avec le lot A5 (Chargebee), 56 avec le lot A6 (Bitbucket et Workable),
+    // 58 avec le lot A7 (Formbricks et Ghost).
+    expect(lus.length).toBe(58);
     expect([...FICHIERS.keys()].sort()).toEqual(lus);
     for (const [chemin, x] of Object.entries(DOSSIER)) expect(FICHIERS.get(NOM(chemin)), chemin).toEqual(x);
     expect(APPLICATIONS.map((f) => f.application)).toEqual(FICHIERS_APPLICATIONS.map(([n]) => n));

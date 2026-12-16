@@ -72,6 +72,8 @@ import omnisend from "../../atelier/gabarits/catalogue/_applications/omnisend.js
 import chargebee from "../../atelier/gabarits/catalogue/_applications/chargebee.json";
 import bitbucket from "../../atelier/gabarits/catalogue/_applications/bitbucket.json";
 import workable from "../../atelier/gabarits/catalogue/_applications/workable.json";
+import formbricks from "../../atelier/gabarits/catalogue/_applications/formbricks.json";
+import ghost from "../../atelier/gabarits/catalogue/_applications/ghost.json";
 import type { DeclarationForme } from "./formes";
 
 /** Chaque fichier livré, par son nom (sans « .json »), dans l'ordre des tables (plus haut). */
@@ -143,6 +145,9 @@ export const FICHIERS_APPLICATIONS: readonly (readonly [string, unknown])[] = Ob
   // candidatures d'un poste, par sa clé.
   ["bitbucket", bitbucket],
   ["workable", workable],
+  // Le lot A7 du plan 29 : Formbricks lit les réponses d'une enquête, Ghost crée un article en brouillon, chacun par sa clé.
+  ["formbricks", formbricks],
+  ["ghost", ghost],
 ] as const);
 
 export const VERSION_APPLICATIONS = 1;
@@ -206,6 +211,7 @@ export type DeclarationCle = Readonly<{
   lecturesDecrites?: ParOutil<string>;
   actionsAjoutees?: Liste;
   actionsExclues?: Liste;
+  actionsDesWorkflows?: Liste;
   champsExclus?: ParOutil<Liste>;
   actionsSansTexte?: Liste;
   actionsAuPlancher?: Liste;
@@ -256,7 +262,7 @@ export type FichierApplication = Readonly<{
   conversions_micros?: Readonly<Record<string, Readonly<{ comportement: string; outil: string; lignes: string; chemins: readonly Liste[]; vide: Liste; vide_avec: string }>>>;
   depassements?: Readonly<Record<string, Readonly<{ conversion: string; depense: Liste; budget: Liste; fuseau: Readonly<{ requete: string; chemin: Liste }>; plafond: number }>>>;
   coupes_dites?: Readonly<Record<string, Readonly<{ conversion: string; plafond: number }>>>;
-  coupes?: Readonly<Record<string, Readonly<{ outil: string; cle?: true; chemins: Liste; plafond?: number; exiges: Liste }>>>;
+  coupes?: Readonly<Record<string, Readonly<{ outil: string; cle?: true; chemins: Liste; plafond?: number; exiges: Liste; ecarte?: Liste }>>>;
   /**
    * Les fiches lues (W16, FICHES_LUES) : par geste de recherche, la lecture dont la réponse coupée donne l'identifiant d'une
    * fiche (commun/gestes.ts, ficheLue) : l'outil et sa coupe, la liste des fiches, le chemin de l'identifiant et celui de ses
@@ -662,7 +668,7 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
   lu("coupes", (v) =>
     l.dico(v, "coupes", [], NOM, (x, c) => {
       const s = "coupes";
-      const d = l.objet(x, s, c, ["outil", "chemins", "exiges"], ["cle", "plafond"]);
+      const d = l.objet(x, s, c, ["outil", "chemins", "exiges"], ["cle", "plafond", "ecarte"]);
       if (d.cle !== undefined && d.cle !== true) l.refus(s, [...c, "cle"], "voie invalide");
       return Object.freeze({
         outil: l.nom(d.outil, OUTIL, s, [...c, "outil"]),
@@ -670,6 +676,8 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
         chemins: l.chemins(d.chemins, s, [...c, "chemins"]),
         ...(d.plafond !== undefined ? { plafond: l.entier(d.plafond, s, [...c, "plafond"], 1, 1000) } : {}),
         exiges: l.liste(d.exiges, s, [...c, "exiges"], CHAMP),
+        // Les règles nommées de la coupe : leur nom est lu par commun/coupes.ts (lireCoupe, ECARTEES).
+        ...(d.ecarte !== undefined ? { ecarte: l.liste(d.ecarte, s, [...c, "ecarte"], NOM) } : {}),
       });
     }),
   );
@@ -729,7 +737,7 @@ function lireCle(l: Lecteur, v: unknown): DeclarationCle {
   const s = "cle";
   const d = l.objet(v, s, [], ["rang", "nom", "famille", "genreCle", "champs", "sujet", "logo", "hotes"], [
     "lectureSeule", "hoteDe", "basic", "modeles", "relus", "descriptions", "lecturesDecrites", "actionsAjoutees", "actionsExclues", "champsExclus", "actionsSansTexte", "actionsAuPlancher", "accord",
-    "listesOuvertes",
+    "listesOuvertes", "actionsDesWorkflows",
   ]);
   const vrai = (k: string) => {
     if (d[k] !== undefined && d[k] !== true) l.refus(s, [k], "vrai attendu");
@@ -807,6 +815,7 @@ function lireCle(l: Lecteur, v: unknown): DeclarationCle {
     ...parAction("lecturesDecrites", (x, c) => (typeof x === "string" && x.length <= 300 ? l.texte(x, s, c) : l.refus(s, c, "texte invalide"))),
     ...actions("actionsAjoutees"),
     ...actions("actionsExclues"),
+    ...actions("actionsDesWorkflows"),
     ...parAction("champsExclus", (x, c) => l.liste(x, s, c, CHAMP)),
     ...actions("actionsSansTexte", true),
     ...actions("actionsAuPlancher"),

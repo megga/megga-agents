@@ -150,11 +150,13 @@
     ],
     "formulaires_enquetes": [
       "typeform",
-      "surveymonkey"
+      "surveymonkey",
+      "formbricks"
     ],
     "site_web": [
       "webflow",
-      "wordpress"
+      "wordpress",
+      "ghost"
     ]
   },
   "specialistes": [

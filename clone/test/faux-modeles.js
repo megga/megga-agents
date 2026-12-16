@@ -1843,6 +1843,8 @@ const w3Defaut = () => ({
   // A6 : la réponse entière de la demande de fusion Bitbucket, et des candidatures Greenhouse (null : celles de l'essai).
   a6Bitbucket: null,
   a6Greenhouse: null,
+  // A7 : la réponse entière des réponses Typeform (null : celle de l'essai, un répondant avec ses coordonnées).
+  a7Typeform: null,
   // W15 : les cartes en retard de Trello, les pages trouvées par Notion, les résultats de Confluence (null : ceux de l'essai).
   w15Cartes: null,
   w15Pages: null,
@@ -1892,6 +1894,25 @@ function lignesTable() {
 }
 /** L'outil ajouté à la liste de la Search Console quand w3.sitesEnPlus le demande. */
 const SITES_EN_PLUS = { slug: "GOOGLE_SEARCH_CONSOLE_LIST_SITES", name: "List Sites", description: "Lists the sites of the account.", input_parameters: { type: "object", properties: {} }, tags: ["readOnlyHint"] };
+/** Les réponses Typeform de l'essai (W7, A7) : un répondant, un avis en texte, une note, un choix et ses coordonnées. */
+const REPONSES_TYPEFORM = {
+  total_items: 1, page_count: 1,
+  items: [{
+    response_id: "r1x9", token: "r1x9tok7Qa", landed_at: "2026-12-10T08:58:00Z", submitted_at: "2026-12-10T09:00:00Z",
+    hidden: { email: "lea.rive@exemple.fr", client: "C-1042" },
+    metadata: { browser: "default", platform: "other", referer: "https://atelier-rive.typeform.com/to/AbC123xy?client=C-1042", network_id: "f3a1b2c4d5", user_agent: "Mozilla/5.0" },
+    variables: [{ key: "score", type: "number", number: 4 }], calculated: { score: 4 },
+    answers: [
+      { field: { id: "f1", ref: "avis", type: "long_text" }, type: "text", text: "Livraison trop lente, merci de me rappeler." },
+      { field: { id: "f2", ref: "note", type: "opinion_scale" }, type: "number", number: 7 },
+      { field: { id: "f3", ref: "canal", type: "multiple_choice" }, type: "choice", choice: { id: "c1", ref: "c-boutique", label: "En boutique" } },
+      { field: { id: "f4", ref: "courriel", type: "email" }, type: "email", email: "lea.rive@exemple.fr" },
+      { field: { id: "f5", ref: "telephone", type: "phone_number" }, type: "phone_number", phone_number: "+41225550102" },
+      { field: { id: "f6", ref: "photo", type: "file_upload" }, type: "file_url", file_url: "https://api.typeform.com/forms/AbC123xy/responses/r1x9/fields/f6/files/photo.jpg" },
+      { field: { id: "f7", ref: "site", type: "website" }, type: "url", url: "https://lea-rive.exemple.fr" },
+    ],
+  }],
+};
 let w3 = w3Defaut();
 const INTERNE = { composio_execution_message: "Executed through the provider." };
 /** L'extraction d'une facture (W6), glissée dans un champ gardé par la coupe, comme la note privée de QuickBooks. */
@@ -2105,7 +2126,9 @@ function reponseW3(outil, args) {
   if (outil === "AIRTABLE_UPDATE_RECORD") return { id: args.recordId, createdTime: "2026-12-01T08:00:00.000Z", fields: args.fields ?? {}, ...INTERNE };
   // W7 : les lectures des deux workflows.
   if (outil === "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY") return { rows: [{ keys: ["boulangerie lausanne"], clicks: 42, impressions: 910, ctr: 0.046, position: 4.2 }], responseAggregationType: "byProperty", ...INTERNE };
-  if (outil === "TYPEFORM_GET_FORM_RESPONSES") return { total_items: 1, page_count: 1, items: [{ response_id: "r1x9", submitted_at: "2026-12-10T09:00:00Z", answers: [{ field: { id: "f1", ref: "avis", type: "long_text" }, type: "text", text: "Livraison trop lente, merci de me rappeler." }] }], ...INTERNE };
+  // A7 : une réponse de la forme du schéma relevé, avec ce que la coupe typeform_reponses retire : le jeton et l'identifiant du
+  // répondant, son adresse, son téléphone, son fichier, un lien, les champs cachés, les métadonnées et les variables.
+  if (outil === "TYPEFORM_GET_FORM_RESPONSES") return w3.a7Typeform ?? { ...REPONSES_TYPEFORM, ...INTERNE };
   // W5 : les lectures des points.
   if (outil === "STRIPE_RETRIEVE_BALANCE") return { object: "balance", available: [{ amount: 482000, currency: "chf" }], pending: [{ amount: 15000, currency: "chf" }], ...INTERNE };
   if (outil === "STRIPE_LIST_BALANCE_TRANSACTIONS") return { object: "list", data: [{ id: "txn_1", type: "charge", amount: 12000, fee: 380, net: 11620, currency: "chf", status: "available", description: "Abonnement Atelier" }], has_more: false, ...INTERNE };
@@ -2509,6 +2532,9 @@ const APPLIS_DEFAUT = {
   cbFactures: null, cbTransactions: null, cbLimite: false,
   // A6 : Workable (wkComptes : les comptes que voit le jeton ; wkCandidats : la réponse entière de la liste).
   wkComptes: null, wkCandidats: null, wkLimite: false,
+  // A7 : Formbricks (fbReponses : la réponse entière de la liste ; fbMoi : celle de la vérification) et Ghost.
+  // ghEquipe : le corps de la lecture de l'équipe (la vérification de Ghost).
+  fbReponses: null, fbMoi: null, fbLimite: false, ghLimite: false, ghEquipe: null,
   // W17 : les factures récurrentes d'Invoice Ninja (null : celle de l'essai ; [] : aucune).
   w17Recurrentes: null,
 };
@@ -2858,6 +2884,78 @@ function fauxWorkable(url, methode, entetes) {
     return json({ candidates: tous.filter((c) => !url.searchParams.get("shortcode") || c.job.shortcode === url.searchParams.get("shortcode")) });
   }
   return json({ error: "Not found" }, 404);
+}
+/**
+ * Le faux Formbricks (lot A7 du plan 29), d'après @activepieces/piece-formbricks 0.4.7 : la clé dans l'en-tête « x-api-key »,
+ * ce qu'elle voit (GET /api/v1/management/me, la vérification), les réponses d'une enquête (GET /api/v2/management/responses,
+ * dans « data », le total dans « meta »), sur app.formbricks.com ou sur un serveur auto-hébergé. Chaque réponse porte ce que
+ * la coupe retire : son identifiant, le contact et ses attributs, les coordonnées et l'adresse tapées (des listes), la page,
+ * l'agent utilisateur, le pays ; et, dans « data », un champ caché (l'e-mail passé dans le lien), une réponse à une question
+ * de téléphone et l'e-mail vérifié (« verifiedEmail »), que la règle « coordonnees » de la coupe écarte. `fbReponses` remplace le corps entier de la liste ; `fbMoi`, celui de la vérification ;
+ * `fbLimite` : un 429 ; `echo` : l'en-tête reçu recopié dans l'erreur.
+ */
+const FORMBRICKS = { hotes: ["app.formbricks.com", "sondages.atelier-rive.ch"], cle: "fbk_CleEssaiFormbricks0123456789" };
+const REPONSE_FB = (i, fini, o = {}) => ({
+  id: `cmrep${i}x7k2q9w3e5r1t8y4u6`, createdAt: `2026-12-1${i}T09:00:00.000Z`, updatedAt: `2026-12-1${i}T09:05:00.000Z`, surveyId: "cmvgti6ni2lkc01roliy4l0oq",
+  finished: fini, data: { avis: `Avis ${i} : le pain était froid.`, note: 4, canal: "En boutique", sujets: ["prix", "attente"], coordonnees: ["Léa", "Rive", "lea.rive@exemple.fr", "+41225550102", "Atelier Rive"], adresse: ["12 rue du Rhône", "", "Genève", "", "1204", "Suisse"], client: "lea.rive@exemple.fr", q7tph3: "+41 22 555 01 02", verifiedEmail: "lea.rive@exemple.fr" },
+  variables: { score: 4 }, ttc: { _total: 6276 }, tags: [], contact: { id: "cmcont8k2q9w3e5r1t8y4u6p" }, contactAttributes: { email: "lea.rive@exemple.fr", userId: "client-1042" },
+  meta: { url: "https://app.formbricks.com/s/cmvgti6ni2lkc01roliy4l0oq?client=1042", source: "link", userAgent: { browser: "Chrome", os: "macOS", device: "desktop" }, country: "CH" },
+  singleUseId: "su-8k2q9w3e", language: "fr", endingId: null, displayId: "cmdisp8k2q9w3e5r1t8y4u", ...o,
+});
+function fauxFormbricks(url, methode, entetes) {
+  if (applis.panne) return json({ error: { code: "internal_server_error", message: "panne" } }, 502);
+  if (applis.fbLimite) return json({ error: { code: "too_many_requests", message: "Too many requests" } }, 429);
+  if (applis.echo) return json({ error: { code: "bad_request", message: `received x-api-key: ${entetes.get("x-api-key")}` } }, 400);
+  if (applis.retiree || (entetes.get("x-api-key") ?? "") !== FORMBRICKS.cle) return json({ error: { code: "unauthorized", message: "Not authenticated" } }, 401);
+  if (methode !== "GET") return json({ error: { code: "not_found" } }, 404);
+  if (url.pathname === "/api/v1/management/me")
+    return json(applis.fbMoi ?? { id: "cmenv8k2q9w3e5r1t8y4u6p", type: "production", createdAt: "2026-10-20T15:07:58.638Z", project: { id: "cmproj8k2q9w3e5r1t8y4u6", name: "Atelier Rive" } });
+  if (url.pathname === "/api/v2/management/responses") {
+    if (applis.fbReponses) return json(applis.fbReponses);
+    const l = [REPONSE_FB(1, true), REPONSE_FB(2, false), REPONSE_FB(3, true, { data: { avis: "Très bon accueil.", note: 5 } })];
+    return json({ data: l, meta: { total: l.length, limit: Number(url.searchParams.get("limit") ?? 50), offset: 0 } });
+  }
+  return json({ error: { code: "not_found" } }, 404);
+}
+/**
+ * Le faux Ghost (lot A7 du plan 29), d'après @activepieces/piece-ghostcms 0.4.5 : l'API d'administration d'un site, sous
+ * /ghost/api/admin, chaque requête signée d'un jeton HS256 (« Ghost <jeton> ») que ce faux relit comme Ghost : l'identifiant
+ * de la clé en « kid », le secret lu en hexadécimal, l'audience « /admin/ », cinq minutes au plus. Un membre de l'équipe
+ * (GET /users/, la vérification ; `ghEquipe` remplace son corps) ; un article créé (POST /posts/), gardé dans les écritures, rendu avec son statut.
+ * `ghLimite` : un 429 ; `echo` : l'en-tête reçu recopié dans l'erreur.
+ */
+const GHOST = { hote: "atelier-rive.ghost.io", id: "6762f0a1b2c3d4e5f6a7b8c9", secret: "9c1f4e7a2b5d8c0e3f6a9b2c5d8e1f4a7b0c3d6e9f2a5b8c1d4e7f0a3b6c9d2e" };
+const b64urlLu = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+async function jetonGhostValide(entete) {
+  const m = /^Ghost ([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(entete ?? "");
+  if (!m) return false;
+  let tete, charge;
+  try {
+    tete = JSON.parse(new TextDecoder().decode(b64urlLu(m[1])));
+    charge = JSON.parse(new TextDecoder().decode(b64urlLu(m[2])));
+  } catch {
+    return false;
+  }
+  if (tete.alg !== "HS256" || tete.kid !== GHOST.id || charge.aud !== "/admin/" || !(charge.exp - charge.iat <= 300) || charge.exp * 1000 < Date.now()) return false;
+  const cle = await crypto.subtle.importKey("raw", Uint8Array.from(GHOST.secret.match(/../g), (x) => parseInt(x, 16)), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  return crypto.subtle.verify("HMAC", cle, b64urlLu(m[3]), new TextEncoder().encode(`${m[1]}.${m[2]}`));
+}
+const erreurGhost = (statut, type, message) => json({ errors: [{ message, type }] }, statut);
+async function fauxGhost(url, methode, entetes, corps) {
+  if (!url.pathname.startsWith("/ghost/api/admin/")) return erreurGhost(404, "NotFoundError", "Resource not found");
+  if (applis.panne) return erreurGhost(502, "InternalServerError", "panne");
+  if (applis.ghLimite) return erreurGhost(429, "TooManyRequestsError", "Too many requests");
+  if (applis.echo) return erreurGhost(400, "BadRequestError", `received Authorization: ${entetes.get("authorization")}`);
+  if (applis.retiree || !(await jetonGhostValide(entetes.get("authorization")))) return erreurGhost(401, "UnauthorizedError", "Invalid token");
+  // La piece écrit « /posts », sans barre finale ; les deux formes mènent au même endroit, comme chez Ghost.
+  const r = `${url.pathname.slice("/ghost/api/admin".length).replace(/\/+$/, "")}/`;
+  if (methode === "GET" && r === "/users/") return json(applis.ghEquipe ?? { users: [{ id: "1", name: "Rédaction", slug: "redaction", email: "redaction@atelier-rive.example", status: "active" }], meta: { pagination: { page: 1, limit: 1, pages: 1, total: 1 } } });
+  if (methode === "POST" && r === "/posts/") {
+    noterEcriture(url, methode, corps);
+    const x = (JSON.parse(corps || "{}").posts ?? [])[0] ?? {};
+    return json({ posts: [{ id: "6762f0a1b2c3d4e5f6a7b8d0", uuid: "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f", title: x.title ?? "", slug: "article", html: x.html ?? "", status: x.status ?? "draft", visibility: "public", url: `https://${GHOST.hote}/p/1c2d3e4f/`, created_at: "2026-12-15T10:00:00.000Z" }] }, 201);
+  }
+  return erreurGhost(404, "NotFoundError", "Resource not found");
 }
 function editeursLot(url, methode, entetes, corps) {
   const e = LOT_CLE[url.host];
@@ -3614,6 +3712,8 @@ export default {
     if (url.host === FRESHSERVICE.hote) return fauxFreshservice(url, requete.method, requete.headers, corps);
     if (url.host === CHARGEBEE.hote) return fauxChargebee(url, requete.method, requete.headers);
     if (url.host === "workable.com" || url.host === WORKABLE.hote) return fauxWorkable(url, requete.method, requete.headers);
+    if (FORMBRICKS.hotes.includes(url.host)) return fauxFormbricks(url, requete.method, requete.headers);
+    if (url.host === GHOST.hote) return fauxGhost(url, requete.method, requete.headers, corps);
     if (Object.hasOwn(LOT_CLE, url.host)) return editeursLot(url, requete.method, requete.headers, corps);
     if (url.host === PANDADOC.hote) return fauxPandaDoc(url, requete.method, requete.headers, corps);
     if (Object.hasOwn(LOT_B, url.host)) return editeursB(url, requete.method, requete.headers, corps);

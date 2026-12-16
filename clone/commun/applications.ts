@@ -124,6 +124,15 @@ export interface ApplicationCle {
    */
   actionsExclues?: readonly string[];
   /**
+   * Les lectures réservées aux workflows (choix de Julien du 16.12.2026, Formbricks : `list_responses_ai`, qui rendrait au modèle
+   * les attributs du contact, les champs cachés et les métadonnées de chaque réponse) : jamais offertes à un agent en
+   * conversation (src/titulaire/tiers.ts, lignesTiers), faites seulement par le pont d'un geste avec la coupe de leur réponse.
+   * L'instance (tiers.ts, appeler) et le relais (relais/src/applications.ts, appelerApplication) refusent tout appel sans cette
+   * coupe, avant qu'il parte. Chacune a sa coupe d'application à clé dans le même fichier (« coupes », `cle`), et n'est pas
+   * exclue ; sinon le chargement échoue (tableCle). Le Worker d'applications les offre et les fait comme les autres.
+   */
+  actionsDesWorkflows?: readonly string[];
+  /**
    * Les champs jamais offerts, par action (choix de Julien du 13.12.2026 : `transaction_id` de `update_order` chez
    * WooCommerce). Le Worker d'applications (applications/src/moteur.ts) les ôte du schéma et refuse l'appel qui en porte un,
    * quelle qu'en soit la valeur, tant que l'intégration le déclare : un champ qu'elle ne déclare plus n'est jamais lu. Une
@@ -191,6 +200,11 @@ export function listeOuverte(a: ApplicationCle, action: string, champ: string): 
 export function actionPermise(a: ApplicationCle, nom: string, lecture: boolean): boolean {
   if (!a.actionsSansTexte && !Object.hasOwn(ECRITURES_CONTROLEES, a.id)) return true;
   return lecture || champsControles(a.id, nom) !== undefined || (a.actionsSansTexte ?? []).includes(nom);
+}
+
+/** Une lecture réservée aux workflows (actionsDesWorkflows) ; faux pour une application inconnue. */
+export function reserveeAuxWorkflows(application: string, nom: string): boolean {
+  return (applicationCle(application)?.actionsDesWorkflows ?? []).includes(nom);
 }
 
 /** Une action qu'une application à clé déclare au plancher (actionsAuPlancher, W11) ; faux pour une application inconnue. */
@@ -316,6 +330,12 @@ export function tableCle(applications: readonly FichierApplication[]): readonly 
     for (const [action, champs] of Object.entries(ouvertes))
       for (const champ of Object.keys(champs))
         if (!(d.listesOuvertes && Object.hasOwn(d.listesOuvertes, action) && d.listesOuvertes[action].includes(champ))) refus("liste de LISTES_OUVERTES non déclarée", "listesOuvertes", action, champ);
+    // Les lectures réservées aux workflows : chacune a sa coupe d'application à clé dans ce fichier, et n'est pas exclue (sans
+    // coupe, aucun appel ne passerait ; exclue, le pont ne l'atteindrait pas).
+    for (const action of d.actionsDesWorkflows ?? []) {
+      if ((d.actionsExclues ?? []).includes(action)) refus("action réservée aux workflows et exclue", "actionsDesWorkflows", action);
+      if (!Object.values(f.coupes ?? {}).some((c) => c.cle === true && c.outil === action)) refus("action réservée aux workflows sans sa coupe", "actionsDesWorkflows", action);
+    }
     for (const [action, r] of Object.entries(d.relus ?? {})) for (const [champ, v] of Object.entries(r)) if (!(RELUS as readonly string[]).includes(v)) refus(`règle « ${v} » inconnue`, "relus", action, champ);
     l.push(
       Object.freeze({
@@ -336,6 +356,7 @@ export function tableCle(applications: readonly FichierApplication[]): readonly 
         ...(d.lecturesDecrites ? { lecturesDecrites: d.lecturesDecrites } : {}),
         ...(d.actionsAjoutees ? { actionsAjoutees: d.actionsAjoutees } : {}),
         ...(d.actionsExclues ? { actionsExclues: d.actionsExclues } : {}),
+        ...(d.actionsDesWorkflows ? { actionsDesWorkflows: d.actionsDesWorkflows } : {}),
         ...(d.champsExclus ? { champsExclus: d.champsExclus } : {}),
         ...(d.actionsSansTexte ? { actionsSansTexte: d.actionsSansTexte } : {}),
         ...(d.actionsAuPlancher ? { actionsAuPlancher: d.actionsAuPlancher } : {}),

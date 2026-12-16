@@ -32,8 +32,8 @@ familles:
   design: [figma, canva, miro]
   rh_recrutement: [greenhouse, lever, workable, bamboohr]
   signature_contrats: [docusign, pandadoc]
-  formulaires_enquetes: [typeform, surveymonkey]
-  site_web: [webflow, wordpress]
+  formulaires_enquetes: [typeform, surveymonkey, formbricks]
+  site_web: [webflow, wordpress, ghost]
 
 # Les familles de chaque spécialiste, dans l'ordre du catalogue (au plus 20 ; aucune : liste vide).
 specialistes:

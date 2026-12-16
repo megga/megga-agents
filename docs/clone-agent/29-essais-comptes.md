@@ -288,7 +288,9 @@ Points ouverts :
 | GitHub (`github`) | développement | bouton, avant le plan | `lire_ticket` (`GITHUB_GET_AN_ISSUE`, sans coupe) ; `lire_pr` (`GITHUB_GET_A_PULL_REQUEST`, coupe `github_pr`) | `commenter_ticket` (`GITHUB_CREATE_AN_ISSUE_COMMENT`) | `trier-ticket`, `commenter-ticket`, `resume-pr` |
 | Google Analytics (`google_analytics`) | analytique | bouton, avant le plan | `rapport_semaine` (`GOOGLE_ANALYTICS_RUN_REPORT`, sans coupe) | rien | `tableau-visites-semaine` |
 | Search Console (`google_search_console`) | référencement | bouton, avant le plan | `positions` (`GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY`, sans coupe) | rien | `rapport-positions` |
-| Typeform (`typeform`) | formulaires | bouton, avant le plan | `reponses` (`TYPEFORM_GET_FORM_RESPONSES`, sans coupe) | rien | `synthese-enquete` |
+| Typeform (`typeform`) | formulaires | bouton, avant le plan | `reponses` (`TYPEFORM_GET_FORM_RESPONSES`, coupe `typeform_reponses` depuis A7) | rien | `synthese-enquete` |
+| Formbricks (`formbricks`) | formulaires | clé, Worker « b », A7, lecture seule | `reponses` (`list_responses_ai`, coupe `formbricks_reponses`) | rien | `synthese-enquete` |
+| Ghost (`ghost`) | site web | clé, Worker « b », A7 | rien | `creer_article` (`ghost_create_post`, brouillon) | `rediger-article` |
 | Greenhouse (`greenhouse`) | recrutement | bouton, avant le plan | `candidatures` (`GREENHOUSE_LIST_APPLICATIONS`, sans coupe) | `noter_candidat` (`GREENHOUSE_CREATE_NOTE`) | `candidatures-poste`, `relancer-candidat` |
 | PandaDoc (`pandadoc`) | signature | clé, Worker « a », avant le plan | rien | `preparer` (`create_document_from_template`) ; `envoyer` (`send_document`) ; `relancer` (`send_document_reminder`) | `preparer-signature`, `envoyer-a-signer`, `relancer-signature` |
 | WooCommerce (`woocommerce`) | e-commerce | clé, Worker « b », avant le plan | `commandes_client` (`list_orders`), `ventes_semaine` (`get_sales_report`), `ruptures` (`list_products`), sans coupe | `noter_commande` (`add_order_note`) | `retour-commande`, `point-ventes`, `ruptures-stock` |
@@ -298,7 +300,11 @@ Points ouverts :
 
 - PandaDoc (doc 27) : `create_document_from_template` attend par défaut que le document soit prêt (`wait_until_ready`, jusqu'à 90 s), plus long que le délai d'une action (60 s) ; un document lent rend « incertain ».
 - WordPress (doc 27) : le mot de passe d'application revient dans l'adresse de retour et reste dans l'historique du navigateur du titulaire ; `list_posts` et `list_pages` restent proposées (le plancher, décision 8 du plan).
-- GitHub, Google Analytics, Search Console, Typeform, Greenhouse, WooCommerce : le plan 29 ne leur relève aucun point propre ; le relevé et le rejeu restent à faire.
+- Typeform (A7) : la coupe est écrite d'après le schéma ; seul un compte d'essai dira si `items[].answers[]` et ses valeurs ont ces chemins.
+- Formbricks (A7) : la sonde lit `/api/v1/management/me`, à confirmer avec une vraie clé, une clé révoquée et une instance auto-hébergée ; la coupe ne garde que les valeurs simples de `data` (un choix multiple, des coordonnées ou une adresse partent sans valeur) ; vérifier qu'une réponse inachevée a bien `finished` à faux ; vérifier que les champs cachés et `verifiedEmail` sont bien dans `data`, où la règle « coordonnees » les écarte ; vérifier qu'un champ caché qui ne ressemble pas à une coordonnée (un nom, un numéro client court) n'est pas dans `data`, ou trancher la lecture de la définition de l'enquête (choix de Julien du 16.12.2026) ; `list_responses_ai` est réservée aux workflows.
+- Ghost (A7) : la signature HS256 n'a été acceptée que par le faux Ghost ; vérifier sur un vrai site que le brouillon est créé, jamais publié ni envoyé, et que le HTML est converti (`source=html`) ; la sonde avec une clé révoquée ; le titulaire voit une clé « id:secret » et doit la couper en deux ; un site Ghost(Pro) à domaine personnel peut rediriger l'API vers `*.ghost.io`, et le fetch filtré ne suit pas la redirection.
+- Typeform (A7) : la coupe exige `items` à la racine ; une réponse enveloppée chez le fournisseur ferait échouer `synthese-enquete` ; les sous-champs du bloc de coordonnées (prénom, nom, société) passent comme réponses `text`.
+- GitHub, Google Analytics, Search Console, Greenhouse, WooCommerce : le plan 29 ne leur relève aucun point propre ; le relevé et le rejeu restent à faire.
 
 ### 2.13 Le suivi des applications
 
@@ -316,7 +322,9 @@ Points ouverts :
 | Dynamics 365 | [ ] | [ ] | [ ] |
 | folk | sans outil (1.2) | [ ] | [ ] |
 | FreeAgent | [ ] | [ ] | [ ] |
+| Formbricks | sans outil (1.2) | [ ] | [ ] |
 | Freshservice | sans outil (1.2) | [ ] | [ ] |
+| Ghost | sans outil (1.2) | [ ] | [ ] |
 | GitHub | [ ] | [ ] | [ ] |
 | Google Ads | [ ] | [ ] | [ ] |
 | Google Analytics | [ ] | [ ] | [ ] |
@@ -355,7 +363,7 @@ Points ouverts :
 | Zoho CRM | [ ] | [ ] | [ ] |
 | Zoho Invoice | [ ] | [ ] | [ ] |
 
-Le relevé d'une application à clé n'a pas d'outil : `releve-structures.mjs` ne parle qu'à la voie du fournisseur de connexions, et N1 disait déjà qu'une seconde voie du script est à écrire avant le premier compte d'essai. Tant qu'elle n'existe pas, les douze applications à clé ne se vérifient que par le rejeu.
+Le relevé d'une application à clé n'a pas d'outil : `releve-structures.mjs` ne parle qu'à la voie du fournisseur de connexions, et N1 disait déjà qu'une seconde voie du script est à écrire avant le premier compte d'essai. Tant qu'elle n'existe pas, les quatorze applications à clé ne se vérifient que par le rejeu.
 
 ## 3. Les workflows
 

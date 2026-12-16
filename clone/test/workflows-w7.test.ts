@@ -239,7 +239,10 @@ describe("la table de W7 : relue au chargement", () => {
       ],
       formulaires_enquetes__reponses: [
         ["formulaire"],
-        { typeform: { outil: "TYPEFORM_GET_FORM_RESPONSES", version: "20261201_00", champs: { formulaire: "form_id" }, constantes: { page_size: 25, "response_type.0": "completed" }, formulaires_typeform: ["form_id"] } },
+        { typeform: { outil: "TYPEFORM_GET_FORM_RESPONSES", version: "20261201_00", champs: { formulaire: "form_id" }, constantes: { page_size: 25, "response_type.0": "completed" }, formulaires_typeform: ["form_id"], coupe: "typeform_reponses" },
+          // Le lot A7 : Formbricks, et la coupe de Typeform (test/workflows-a7.test.ts).
+          formbricks: { outil: "list_responses_ai", champs: { formulaire: "surveyId" }, constantes: { limit: 25, order: "desc" }, enquetes_formbricks: ["surveyId"], coupe: "formbricks_reponses" },
+        },
       ],
     };
     for (const [n, [entree, applications]] of Object.entries(attendus)) {
@@ -315,6 +318,8 @@ describe("la table de W7 : relue au chargement", () => {
       "communautes_reddit", "tableaux_pinterest", "comptes_meta_ads", "annonceurs_tiktok",
       // A6 : l'espace et le dépôt Bitbucket, le poste Workable (test/workflows-a6.test.ts).
       "espaces_bitbucket", "depots_bitbucket", "shortcodes_workable",
+      // A7 : l'enquête Formbricks (test/workflows-a7.test.ts).
+      "enquetes_formbricks",
     ]);
   });
 
@@ -350,7 +355,7 @@ describe("la table de W7 : relue au chargement", () => {
 
   it("les textes libres de W6 (et de W8, pour Mailchimp ; de W11, pour WordPress et PandaDoc) restent les seuls : un titre ou un corps de document Google, refusé", () => {
     expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({
-      title: ["linear", "notion", "wordpress", "microsoft_planner", "salesforce", "reddit", "pinterest"], description: ["linear", "clickup", "jira", "capsule_crm", "dynamics365", "pinterest"], markdown: ["notion"], uncategorized_text: ["stripe"],
+      title: ["linear", "notion", "wordpress", "microsoft_planner", "salesforce", "reddit", "pinterest", "ghost"], description: ["linear", "clickup", "jira", "capsule_crm", "dynamics365", "pinterest"], markdown: ["notion"], uncategorized_text: ["stripe"],
       settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"], message: ["pandadoc"],
       // N2 : le nom d'une campagne Brevo ou MailerLite, et le texte d'aperçu de Brevo.
       name: ["brevo", "mailerlite", "pandadoc", "trello", "asana", "clickup", "coda", "dynamics365"], preview_text: ["brevo"],
@@ -363,6 +368,8 @@ describe("la table de W7 : relue au chargement", () => {
       dealname: ["hubspot"], note_text: ["dynamics365"],
       // A4 : le texte et le titre d'un post Reddit, la description et le titre d'une épingle (test/workflows-a4.test.ts).
       text: ["reddit"],
+      // A7 : le corps d'un article Ghost (test/workflows-a7.test.ts).
+      html: ["ghost"],
     });
     const geste = (libre: string) => () =>
       lireGeste("documents_notes__essai", {

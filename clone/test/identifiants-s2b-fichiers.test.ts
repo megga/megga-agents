@@ -47,9 +47,9 @@ describe("les formes des fichiers des applications", () => {
     // tableaux_monday : le lot A1 ; documents_coda, pages_coda et pages_confluence : ses documents ; organisations_zoho : le lot A2 ;
     // lignes_airtable, lignes_coda et tables_coda : W15 ; les fiches, les affaires et les étapes des CRM : W16 ;
     // annonceurs_tiktok, communautes_reddit, comptes_meta_ads et tableaux_pinterest : le lot A4 ; depots_bitbucket,
-    // espaces_bitbucket et shortcodes_workable : le lot A6.
+    // espaces_bitbucket et shortcodes_workable : le lot A6 ; enquetes_formbricks : le lot A7.
     expect(baties.map(([f]) => f).sort()).toEqual([
-      "affaires_dynamics", "affaires_hubspot", "affaires_salesforce", "annonceurs_tiktok", "audiences_mailchimp", "bases_airtable", "communautes_reddit", "comptes_meta_ads", "contacts_hubspot", "depots_bitbucket", "depots_github", "documents_coda", "espaces_bitbucket", "etapes_hubspot", "fiches_capsule", "fiches_salesforce", "formulaires_typeform", "groupes_mailerlite", "lignes_airtable", "lignes_coda", "listes_brevo", "listes_clickup",
+      "affaires_dynamics", "affaires_hubspot", "affaires_salesforce", "annonceurs_tiktok", "audiences_mailchimp", "bases_airtable", "communautes_reddit", "comptes_meta_ads", "contacts_hubspot", "depots_bitbucket", "depots_github", "documents_coda", "enquetes_formbricks", "espaces_bitbucket", "etapes_hubspot", "fiches_capsule", "fiches_salesforce", "formulaires_typeform", "groupes_mailerlite", "lignes_airtable", "lignes_coda", "listes_brevo", "listes_clickup",
       "listes_trello", "litiges", "organisations_zoho", "pages_coda", "pages_confluence", "plans_planner", "projets_asana", "projets_jira", "proprietaires_github", "shortcodes_workable", "tableaux_monday", "tableaux_pinterest", "tables_coda", "uuids",
     ]);
     for (const [f, { re }] of baties) {

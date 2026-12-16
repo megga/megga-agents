@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "application": "ghost",
+  "textes_libres": ["title", "html"],
+  "champs_fermes": {
+    "ghost_create_post": {
+      "status": { "choix": ["draft"] },
+      "slug": "slug"
+    }
+  },
+  "ecritures_controlees": {
+    "ghost_create_post": {
+      "title": "ligne",
+      "html": "article"
+    }
+  },
+  "requis": {
+    "ghost_create_post": ["title", "html"]
+  },
+  "poses": {
+    "ghost_create_post": {
+      "status": "draft"
+    }
+  },
+  "sens": {
+    "title": "The title.",
+    "html": "The body."
+  },
+  "cle": {
+    "rang": 21,
+    "nom": "Ghost",
+    "famille": "b",
+    "genreCle": "CUSTOM_AUTH",
+    "champs": [
+      {
+        "nom": "site_url",
+        "secret": false,
+        "sorte": "adresse"
+      },
+      {
+        "nom": "admin_key_id",
+        "secret": false,
+        "forme": {
+          "genre": "signes",
+          "alphabet": ["hexadecimal_minuscule"],
+          "longueur": [24, 24]
+        }
+      },
+      {
+        "nom": "admin_key_secret",
+        "secret": true,
+        "forme": {
+          "genre": "signes",
+          "alphabet": ["hexadecimal"],
+          "longueur": [64, 64]
+        }
+      }
+    ],
+    "sujet": "Publishing: posts, pages, tags, members and newsletters",
+    "logo": "ghost",
+    "hotes": [],
+    "hoteDe": "site_url",
+    "actionsExclues": ["ghost_list_members", "ghost_get_member", "ghost_get_member_by_email", "ghost_list_member_activity", "ghost_list_users", "ghost_get_user", "ghost_get_user_by_email"],
+    "champsExclus": {
+      "ghost_create_post": ["published_at", "custom_excerpt", "feature_image", "featured", "visibility", "tags", "authors", "meta_title", "meta_description"]
+    }
+  }
+}
