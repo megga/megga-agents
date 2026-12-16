@@ -29,6 +29,9 @@
       "chemins": [
         "candidates[].title",
         "candidates[].company",
+        "candidates[].applications[].jobs[].name",
+        "candidates[].applications[].status",
+        "candidates[].applications[].current_stage.name",
         "candidates[].created_at",
         "candidates[].last_activity_at"
       ],

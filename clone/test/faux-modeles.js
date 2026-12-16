@@ -2207,7 +2207,8 @@ function reponseW3(outil, args) {
   if (outil === "GREENHOUSE_LIST_CANDIDATES")
     return w3.w18Candidat ?? {
       candidates: [
-        { id: 4401, first_name: "Jeanne", last_name: "Morel", title: "Boulangère", company: "Maison Pain", phone_numbers: [{ value: "+41 79 555 12 34" }], email_addresses: [{ value: args.email }], tags: ["levain"], created_at: "2026-12-02T09:00:00Z", last_activity_at: "2026-12-10T09:00:00Z" },
+        { id: 4401, first_name: "Jeanne", last_name: "Morel", title: "Boulangère", company: "Maison Pain", phone_numbers: [{ value: "+41 79 555 12 34" }], email_addresses: [{ value: args.email }], tags: ["levain"], created_at: "2026-12-02T09:00:00Z", last_activity_at: "2026-12-10T09:00:00Z",
+          applications: [{ id: 7001, candidate_id: 4401, status: "active", current_stage: { id: 3301, name: "Entretien sur place" }, jobs: [{ id: 4012, name: "Pétrisseur" }], credited_to: { id: 91, name: "Lina Roux" }, source: { id: 31, public_name: "LinkedIn" } }] },
       ],
       ...INTERNE,
     };

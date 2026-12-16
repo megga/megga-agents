@@ -10476,7 +10476,7 @@
         "[\"greenhouse_candidat\",\"FREEAGENT_LIST_INVOICES\"]": "<indéfini>",
         "[\"greenhouse_candidat\",\"GITHUB_GET_A_PULL_REQUEST\"]": "<indéfini>",
         "[\"greenhouse_candidat\",\"GREENHOUSE_LIST_APPLICATIONS\"]": "<indéfini>",
-        "[\"greenhouse_candidat\",\"GREENHOUSE_LIST_CANDIDATES\"]": {"application":"greenhouse","chemins":["candidates[].title","candidates[].company","candidates[].created_at","candidates[].last_activity_at"],"exiges":["candidates"],"outil":"GREENHOUSE_LIST_CANDIDATES","plafond":5},
+        "[\"greenhouse_candidat\",\"GREENHOUSE_LIST_CANDIDATES\"]": {"application":"greenhouse","chemins":["candidates[].title","candidates[].company","candidates[].applications[].jobs[].name","candidates[].applications[].status","candidates[].applications[].current_stage.name","candidates[].created_at","candidates[].last_activity_at"],"exiges":["candidates"],"outil":"GREENHOUSE_LIST_CANDIDATES","plafond":5},
         "[\"greenhouse_candidat\",\"GREENHOUSE_LIST_JOBS\"]": "<indéfini>",
         "[\"greenhouse_candidat\",\"HARVEST_REPORT_TIME_BY_CLIENT\"]": "<indéfini>",
         "[\"greenhouse_candidat\",\"HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA\"]": "<indéfini>",
@@ -13057,7 +13057,7 @@
         "[\"zendesk_en_attente\",\"TRELLO_GET_SEARCH\"]": "<indéfini>",
         "[\"zendesk_en_attente\",\"TYPEFORM_GET_FORM_RESPONSES\"]": "<indéfini>",
         "[\"zendesk_en_attente\",\"ZENDESK_GET_TICKET_COMMENTS\"]": "<indéfini>",
-        "[\"zendesk_en_attente\",\"ZENDESK_SEARCH_ZENDESK\"]": {"application":"zendesk","chemins":["count","results[result_type=ticket].id","results[result_type=ticket].subject","results[result_type=ticket].description","results[result_type=ticket].status","results[result_type=ticket].priority","results[result_type=ticket].created_at","results[result_type=ticket].updated_at"],"exiges":["results"],"outil":"ZENDESK_SEARCH_ZENDESK","plafond":20},
+        "[\"zendesk_en_attente\",\"ZENDESK_SEARCH_ZENDESK\"]": {"application":"zendesk","chemins":["count","results[result_type=ticket].id","results[result_type=ticket].subject","results[result_type=ticket].status","results[result_type=ticket].priority","results[result_type=ticket].created_at","results[result_type=ticket].updated_at"],"exiges":["results"],"outil":"ZENDESK_SEARCH_ZENDESK","plafond":20},
         "[\"zendesk_en_attente\",\"ZOHO_BOOKS_LIST_BILLS\"]": "<indéfini>",
         "[\"zendesk_en_attente\",\"ZOHO_BOOKS_LIST_INVOICES\"]": "<indéfini>",
         "[\"zendesk_en_attente\",\"ZOHO_INVOICE_LIST_INVOICES\"]": "<indéfini>",
@@ -13817,7 +13817,7 @@
         "[\"github_pr\",\"sans html_url\"]": null,
         "[\"github_pr\",\"vide\"]": null,
         "[\"greenhouse_candidat\",\"candidates nul\"]": null,
-        "[\"greenhouse_candidat\",\"exemple\"]": {"candidates":[{"company":"v","created_at":"v","last_activity_at":"v","title":"v"}]},
+        "[\"greenhouse_candidat\",\"exemple\"]": {"candidates":[{"applications":[{"current_stage":{"name":"v"},"jobs":[{"name":"v"}],"status":"v"}],"company":"v","created_at":"v","last_activity_at":"v","title":"v"}]},
         "[\"greenhouse_candidat\",\"liste à la racine\"]": null,
         "[\"greenhouse_candidat\",\"nulle\"]": null,
         "[\"greenhouse_candidat\",\"sans candidates\"]": null,
@@ -14079,7 +14079,7 @@
         "[\"zendesk_commentaires\",\"trop longue\"]": null,
         "[\"zendesk_commentaires\",\"vide\"]": null,
         "[\"zendesk_en_attente\",\"count objet\"]": null,
-        "[\"zendesk_en_attente\",\"exemple\"]": {"count":"v","results":[{},{"created_at":"v","description":"v","id":"v","priority":"v","status":"v","subject":"v","updated_at":"v"}]},
+        "[\"zendesk_en_attente\",\"exemple\"]": {"count":"v","results":[{},{"created_at":"v","id":"v","priority":"v","status":"v","subject":"v","updated_at":"v"}]},
         "[\"zendesk_en_attente\",\"liste à la racine\"]": null,
         "[\"zendesk_en_attente\",\"nulle\"]": null,
         "[\"zendesk_en_attente\",\"results nul\"]": null,
@@ -21254,7 +21254,7 @@
       },
       "greenhouse_candidat": {
         "application": "greenhouse",
-        "chemins": ["candidates[].title","candidates[].company","candidates[].created_at","candidates[].last_activity_at"],
+        "chemins": ["candidates[].title","candidates[].company","candidates[].applications[].jobs[].name","candidates[].applications[].status","candidates[].applications[].current_stage.name","candidates[].created_at","candidates[].last_activity_at"],
         "exiges": ["candidates"],
         "outil": "GREENHOUSE_LIST_CANDIDATES",
         "plafond": 5
@@ -21493,7 +21493,7 @@
       },
       "zendesk_en_attente": {
         "application": "zendesk",
-        "chemins": ["count","results[result_type=ticket].id","results[result_type=ticket].subject","results[result_type=ticket].description","results[result_type=ticket].status","results[result_type=ticket].priority","results[result_type=ticket].created_at","results[result_type=ticket].updated_at"],
+        "chemins": ["count","results[result_type=ticket].id","results[result_type=ticket].subject","results[result_type=ticket].status","results[result_type=ticket].priority","results[result_type=ticket].created_at","results[result_type=ticket].updated_at"],
         "exiges": ["results"],
         "outil": "ZENDESK_SEARCH_ZENDESK",
         "plafond": 20

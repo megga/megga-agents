@@ -20,7 +20,6 @@
         "count",
         "results[result_type=ticket].id",
         "results[result_type=ticket].subject",
-        "results[result_type=ticket].description",
         "results[result_type=ticket].status",
         "results[result_type=ticket].priority",
         "results[result_type=ticket].created_at",

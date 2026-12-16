@@ -1449,10 +1449,10 @@
           "outil": "GREENHOUSE_LIST_CANDIDATES",
           "version": "20261101_00",
           "champs": { "courriel": "email" },
-          "constantes": { "per_page": 5 },
+          "constantes": { "per_page": 6 },
           "coupe": "greenhouse_candidat"
         },
-        "workable": { "outil": "list_candidates", "champs": { "courriel": "email" }, "constantes": { "limit": 10 }, "coupe": "workable_candidat" }
+        "workable": { "outil": "list_candidates", "champs": { "courriel": "email" }, "constantes": { "limit": 11 }, "coupe": "workable_candidat" }
       }
     },
     "rh_recrutement__creer_candidat": {

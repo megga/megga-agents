@@ -187,7 +187,7 @@ describe("W18, le support : les coupes", () => {
   });
 
   it("les tickets en attente : Zendesk garde les tickets seuls ; Freshservice, à clé, ses champs ; au-delà du plafond, refusée", () => {
-    const z = couperReponse({ count: 2, results: [{ result_type: "ticket", id: 77, subject: "Livraison", requester_id: 501, url: "https://x/77.json", status: "open" }, { result_type: "user", id: 9, name: "Léa", email: ADR }] }, "zendesk_en_attente") as Json;
+    const z = couperReponse({ count: 2, results: [{ result_type: "ticket", id: 77, subject: "Livraison", description: "Note privée : rappeler au 079 555 12 34", requester_id: 501, url: "https://x/77.json", status: "open" }, { result_type: "user", id: 9, name: "Léa", email: ADR }] }, "zendesk_en_attente") as Json;
     expect(z).toEqual({ count: 2, results: [{ id: 77, subject: "Livraison", status: "open" }, {}] });
     expect(couperReponse({ results: Array.from({ length: 21 }, () => ({ result_type: "ticket", id: 1 })) }, "zendesk_en_attente")).toBeNull();
     expect(COUPES_REPONSE.freshservice_en_attente).toMatchObject({ application: "freshservice", outil: "ai_search_tickets", cle: true, plafond: 30, exiges: ["tickets"] });
@@ -206,8 +206,8 @@ describe("tickets-en-attente", () => {
     expect(r).toMatchObject({ etat: "en_pause" });
     expect(await executions()).toEqual([{ outil: "ZENDESK_SEARCH_ZENDESK", args: { query: "type:ticket status<pending", per_page: 20, sort_by: "updated_at", sort_order: "asc" } }]);
     const redaction = (await redactions()).at(-1)!;
-    for (const t of ["Livraison en retard", "Le colis devait arriver lundi", "77"]) expect(redaction, t).toContain(t);
-    for (const t of ["requester_id", "atelier.zendesk.com", "composio_execution_message"]) expect(redaction, t).not.toContain(t);
+    for (const t of ["Livraison en retard", "77"]) expect(redaction, t).toContain(t);
+    for (const t of ["Le colis devait arriver lundi", "requester_id", "atelier.zendesk.com", "composio_execution_message"]) expect(redaction, t).not.toContain(t);
     const [envoi] = await enAttente(titulaire, r.id);
     expect(envoi.outil).toBe("envoyer_mail");
     expect(await entreeProposee(titulaire, envoi.id as number)).toMatchObject({ a: "w18-att-zd@exemple.fr", sujet: ENTREE.sujet });

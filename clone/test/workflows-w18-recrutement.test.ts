@@ -167,8 +167,15 @@ describe("W18, le recrutement : les coupes", () => {
       hasMore: false,
     }, "workable_candidat") as Json;
     expect(w).toEqual({ candidates: [{ headline: "Boulangère", job: { title: "Boulanger" }, stage: "Applied", created_at: "2026-12-11" }], hasMore: false });
-    const g = couperReponse({ candidates: [{ id: 4401, first_name: "Jeanne", last_name: "Morel", title: "Boulangère", company: "Maison Pain", phone_numbers: [{ value: "+41" }], email_addresses: [{ value: ADR }], created_at: "2026-12-02" }] }, "greenhouse_candidat") as Json;
-    expect(g).toEqual({ candidates: [{ title: "Boulangère", company: "Maison Pain", created_at: "2026-12-02" }] });
+    expect(couperReponse({ candidates: Array.from({ length: 11 }, () => ({ stage: "Applied" })), hasMore: false }, "workable_candidat")).toBeNull();
+    const g = couperReponse({
+      candidates: [{
+        id: 4401, first_name: "Jeanne", last_name: "Morel", title: "Boulangère", company: "Maison Pain", phone_numbers: [{ value: "+41" }], email_addresses: [{ value: ADR }], created_at: "2026-12-02",
+        applications: [{ id: 7001, candidate_id: 4401, status: "active", current_stage: { id: 3301, name: "Entretien sur place" }, jobs: [{ id: 4012, name: "Boulanger" }], credited_to: { id: 91, name: "Lina Roux" } }],
+      }],
+    }, "greenhouse_candidat") as Json;
+    expect(g).toEqual({ candidates: [{ title: "Boulangère", company: "Maison Pain", created_at: "2026-12-02", applications: [{ status: "active", current_stage: { name: "Entretien sur place" }, jobs: [{ name: "Boulanger" }] }] }] });
+    expect(couperReponse({ candidates: Array.from({ length: 6 }, () => ({ title: "x" })) }, "greenhouse_candidat")).toBeNull();
   });
 });
 
@@ -274,14 +281,14 @@ describe("fiche-avant-entretien", () => {
     expect(await etat(titulaire, r.id)).toBe("finie");
   });
 
-  it("Greenhouse : la recherche par l'adresse, cinq au plus, coupée", async () => {
+  it("Greenhouse : la recherche par l'adresse, six demandés pour un plafond de cinq, coupée ; le poste et l'étape, sans identifiant", async () => {
     const { titulaire } = await titulaireAvec("w18-fiche-gh@exemple.fr", "greenhouse");
     const r = await lancer(titulaire, ID, ENTREE);
     expect(r).toMatchObject({ etat: "en_pause" });
-    expect(await executions()).toEqual([{ outil: "GREENHOUSE_LIST_CANDIDATES", args: { email: ADR, per_page: 5 } }]);
+    expect(await executions()).toEqual([{ outil: "GREENHOUSE_LIST_CANDIDATES", args: { email: ADR, per_page: 6 } }]);
     const redaction = (await redactions()).at(-1)!;
-    for (const t of ["Boulangère", "last_activity_at"]) expect(redaction, t).toContain(t);
-    for (const t of ["+41 79 555 12 34", "4401", "levain", "Morel"]) expect(redaction, t).not.toContain(t);
+    for (const t of ["Boulangère", "last_activity_at", "Pétrisseur", "Entretien sur place", '\\"status\\":\\"active\\"']) expect(redaction, t).toContain(t);
+    for (const t of ["+41 79 555 12 34", "4401", "7001", "3301", "4012", "levain", "Morel", "Lina Roux", "LinkedIn", '\\"id\\"']) expect(redaction, t).not.toContain(t);
   });
 
   it("vide : aucun candidat à cette adresse ; la fiche le dit, elle est proposée au titulaire", async () => {
@@ -296,6 +303,16 @@ describe("fiche-avant-entretien", () => {
     expect(await lancer(titulaire, ID, { ...ENTREE, courriel: "pas-une-adresse" })).toEqual({ refus: "entree" });
     await regler({ w3: { echec: "Internal error" } });
     const r = await lancer(titulaire, ID, ENTREE);
+    expect(await etat(titulaire, r.id)).toBe("echec");
+    expect(await redactions()).toEqual([]);
+    expect(await propositions(titulaire, r.id)).toEqual([]);
+  });
+
+  it("six candidats rendus, le filtre de l'adresse ignoré : au-delà du plafond, l'étape échoue, rien n'est rédigé ni proposé", async () => {
+    const { titulaire } = await titulaireAvec("w18-fiche-six@exemple.fr", "greenhouse");
+    await regler({ w3: { w18Candidat: { candidates: Array.from({ length: 6 }, (_, i) => ({ id: 4410 + i, title: "Boulangère", company: "Maison Pain" })) } } });
+    const r = await lancer(titulaire, ID, ENTREE);
+    expect(await executions()).toEqual([{ outil: "GREENHOUSE_LIST_CANDIDATES", args: { email: ADR, per_page: 6 } }]);
     expect(await etat(titulaire, r.id)).toBe("echec");
     expect(await redactions()).toEqual([]);
     expect(await propositions(titulaire, r.id)).toEqual([]);
