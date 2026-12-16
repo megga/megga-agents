@@ -66,10 +66,10 @@
 
 import {
   CHAMP_APPLICATION, CHAMP_FICHE, clesRefuseesDe, ficheLue, FORMES_FICHES, dateDeMegga, colonneValide, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORME_COMPTE_GITHUB, FORME_DEPOT_GITHUB, FORMES_FERMEES, formeDe,
-  estGeste, familleDuGeste, garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PREFIXE_GESTE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, usageCellules, uuidAvecTirets, valeurCelluleValide, valeurRechercheValide, formuleCellule,
+  estGeste, familleDuGeste, garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PREFIXE_GESTE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, usageCellules, uuidAvecTirets, valeurCelluleValide, valeurRechercheValide, formuleCellule, formeDeGrille,
 } from "../../commun/gestes";
 import { formeDeLien, formeOnglet, formeUuid, type LienDonne, nomDeForme } from "../../commun/identifiants";
-import { CLASSEUR_GOOGLE, DOCUMENT_GOOGLE, identifiantGoogle, plageDeLOnglet } from "../../commun/adresses-google";
+import { celluleDeLOnglet, CLASSEUR_GOOGLE, DOCUMENT_GOOGLE, identifiantGoogle, ongletEntier, plageDeLOnglet, rangDeLaLettre } from "../../commun/adresses-google";
 import { contientA } from "../../passerelle/src/classes";
 import { retenue as retenueParDefaut } from "./defauts";
 import { contientSecret } from "../../commun/secrets";
@@ -560,9 +560,12 @@ function identifiantsValides(g: Graphe, e: Record<string, unknown>, exacts: read
           const v = e[src.path];
           // Un champ vers un chemin de l'outil, ou vers un filtre « entier » de la réponse (W8), que le pont exige en chiffres.
           const entierFiltre = (c: Geste["applications"][string]) => (c.filtres ?? []).some((f) => f.champ === de && FILTRES_REPONSE[f.nom].comparaison === "entier");
-          const visees = applications.filter(([, c]) => Object.hasOwn(c.champs, de) || entierFiltre(c));
+          // Le nom de l'onglet et le numéro de la ligne d'une grille (lot A8, formeDeGrille) : tapés exactement, chacun à sa forme.
+          const grille = (c: Geste["applications"][string]) => formeDeGrille(c, de);
+          const visees = applications.filter(([, c]) => Object.hasOwn(c.champs, de) || entierFiltre(c) || grille(c));
           const tient = (c: Geste["applications"][string]) =>
-            (!Object.hasOwn(c.champs, de) || accepte(c, c.champs[de], src.path, v)) && (!entierFiltre(c) || (typeof v === "string" && /^\d{1,15}$/.test(v)));
+            (!Object.hasOwn(c.champs, de) || accepte(c, c.champs[de], src.path, v)) && (!entierFiltre(c) || (typeof v === "string" && /^\d{1,15}$/.test(v))) &&
+            (!grille(c) || (exacts.includes(src.path) && typeof v === "string" && grille(c)!.test(v)));
           if (visees.length && !visees.some(([, c]) => tient(c))) return false;
         }
         // La paire GitHub, quand ses deux champs viennent tels quels de l'entrée ; sinon le pont la refuse en route.
@@ -2079,7 +2082,53 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
   // n'a qu'une paire : le pont en bâtit seul la formule (formuleCellule), la valeur sans guillemet, sans barre oblique inverse
   // ni signe de contrôle (valeurRechercheValide), refusée sinon, jamais échappée ; le nom de la colonne à sa forme, qui
   // n'admet ni accolade ni guillemet.
-  if (c.cellules) {
+  //
+  // Une grille (lot A8, GRILLES, choix de Julien du 17.12.2026) : chaque nom de colonne est sa lettre (« A » à « ZZ »), une seule
+  // fois ; le nom de l'onglet et le numéro de la ligne, tapés exactement par le titulaire, chacun à sa forme. Un ajout pose
+  // l'onglet entier et une seule ligne, chaque valeur au rang de sa lettre, null ailleurs ; une modification, une cellule par
+  // paire. Les valeurs partent en texte (« RAW », constante de la table) : jamais une formule.
+  const usageGrille = c.cellules ? usageCellules(retenue.application, c.outil, c.coupe) : undefined;
+  const regleGrille = usageGrille?.grille;
+  if (c.cellules && regleGrille) {
+    const champsGrille = c.grille;
+    if (!champsGrille) throw new Echec("grille sans ses champs", "pont_entree");
+    const exact = (de: string | undefined): string => {
+      const v = de !== undefined && Object.hasOwn(entree, de) ? entree[de] : undefined;
+      const f = de !== undefined ? formeDeGrille(c, de) : undefined;
+      if (de === undefined || !f || !precedent.exacts?.includes(de) || typeof v !== "string" || !f.test(v)) throw new Echec("entrée du geste invalide", "pont_entree");
+      envoyes.push(de);
+      return v;
+    };
+    const onglet = exact(champsGrille.onglet);
+    const numero = regleGrille.genre === "modification" ? exact(champsGrille.ligne) : undefined;
+    const paires: [string, string][] = [];
+    const absente = (x: unknown) => x === undefined || x === null || x === "";
+    for (const [col, val] of Object.entries(c.cellules)) {
+      const [lettre, valeur] = [Object.hasOwn(entree, col) ? entree[col] : undefined, Object.hasOwn(entree, val) ? entree[val] : undefined];
+      if (absente(lettre) && absente(valeur)) continue;
+      if (!colonneValide(usageGrille!, lettre) || paires.some(([l]) => l === lettre) || !valeurCelluleValide(valeur)) throw new Echec("entrée du geste invalide", "pont_entree");
+      paires.push([lettre, valeur]);
+      envoyes.push(col, val);
+    }
+    if (!paires.length) throw new Echec("entrée du geste incomplète", "pont_entree");
+    if (regleGrille.genre === "ajout") {
+      const rangs = paires.map(([l]) => rangDeLaLettre(l));
+      const rangee: (string | null)[] = Array.from({ length: Math.max(...rangs) }, () => null);
+      paires.forEach(([, v], i) => (rangee[rangs[i] - 1] = v));
+      // Le sas lit les valeurs dans l'ordre des colonnes (tiers.cellulesJointes) : lues ici aussi dans l'ordre des paires, un
+      // numéro coupé entre deux cellules reste refusé.
+      if (rangs.some((r, i) => i > 0 && r < rangs[i - 1])) {
+        const jointes = paires.map(([, v]) => v).join(" ");
+        if (contientA(jointes) || contientSecret(jointes)) throw new Echec("donnée sensible vers un outil tiers", "pont_sensible");
+      }
+      poser(regleGrille.plage, ongletEntier(onglet));
+      poser(regleGrille.valeurs, [rangee]);
+      chemins.push(regleGrille.plage, regleGrille.valeurs);
+    } else {
+      poser(regleGrille.donnees, paires.map(([l, v]) => ({ range: celluleDeLOnglet(onglet, l, numero!), values: [[v]] })));
+      chemins.push(regleGrille.donnees);
+    }
+  } else if (c.cellules) {
     const regle = usageCellules(retenue.application, c.outil, c.coupe);
     if (!regle) throw new Echec("cellules hors de leur application", "pont_entree");
     const ligne = vide<string>();

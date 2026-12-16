@@ -1971,6 +1971,20 @@ const REPONSES_G = {
     const id = ID_GOOGLE.exec(String(a.document_id))?.[1] ?? String(a.document_id);
     return { document_id: id, title: "Plan d'hiver", plain_text: "Ouvrir le samedi matin en décembre. Former deux vendeurs.", display_url: `https://docs.google.com/document/d/${id}/edit`, warnings: [] };
   },
+  // Le lot A8 : l'ajout d'une ligne et la modification de cellules, la forme des réponses de Google Sheets.
+  GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND: (a) => ({
+    spreadsheetId: a.spreadsheetId,
+    tableRange: `${a.range}!A1:H4`,
+    updates: { spreadsheetId: a.spreadsheetId, updatedRange: `${a.range}!A5:H5`, updatedRows: 1, updatedColumns: (a.values?.[0] ?? []).length, updatedCells: (a.values?.[0] ?? []).filter((v) => v !== null).length },
+  }),
+  GOOGLESHEETS_UPDATE_VALUES_BATCH: (a) => ({
+    spreadsheetId: a.spreadsheet_id,
+    totalUpdatedRows: 1,
+    totalUpdatedColumns: (a.data ?? []).length,
+    totalUpdatedCells: (a.data ?? []).length,
+    totalUpdatedSheets: 1,
+    responses: (a.data ?? []).map((d) => ({ spreadsheetId: a.spreadsheet_id, updatedRange: d.range, updatedRows: 1, updatedColumns: 1, updatedCells: 1 })),
+  }),
   GOOGLEDOCS_SEARCH_DOCUMENTS: (a) => ({
     files: [
       { id: "1Qw3rTy8UiOpAsDfGhJkLzXcVbNm2345678901AbCdE", name: `Plan d'hiver (${String(a.query).slice(0, 40)})`, modifiedTime: "2026-12-10T09:00:00Z", webViewLink: "https://docs.google.com/document/d/1Qw3rTy8UiOpAsDfGhJkLzXcVbNm2345678901AbCdE/edit" },

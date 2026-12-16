@@ -222,7 +222,7 @@ Points ouverts :
 
 | Application | Voie, lot | Lit | Écrit | Workflows |
 |---|---|---|---|---|
-| Google Sheets (`googlesheets`) | bouton, G | `lire_table` (`GOOGLESHEETS_VALUES_GET`, sans coupe ; l'adresse tapée, l'identifiant extrait au pont ; l'onglet en `'<nom>'!1:100`) | rien | `rapport-table`, `echeances-table` |
+| Google Sheets (`googlesheets`) | bouton, G, A8 | `lire_table` (`GOOGLESHEETS_VALUES_GET`, sans coupe ; l'adresse tapée, l'identifiant extrait au pont ; l'onglet en `'<nom>'!1:100`) | `ajouter_ligne` (`GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND`, l'onglet entier, une ligne aux rangs des lettres) ; `modifier_ligne` (`GOOGLESHEETS_UPDATE_VALUES_BATCH`, une cellule par paire) ; en texte (`RAW`), la paire rebâtie au « oui » | `rapport-table`, `echeances-table`, `ajouter-ligne`, `calendrier-editorial`, `mettre-a-jour-ligne` |
 | Airtable (`airtable`) | bouton, avant le plan | `lire_table` (`AIRTABLE_LIST_RECORDS`, coupe `airtable_lignes`) ; `chercher_ligne` (`AIRTABLE_LIST_RECORDS`, coupe `airtable_trouvees`) | `ajouter_ligne` (`AIRTABLE_CREATE_RECORDS`) ; `modifier_ligne` (`AIRTABLE_UPDATE_RECORD`) | `ajouter-ligne`, `rapport-table`, `echeances-table`, `calendrier-editorial`, `chercher-ligne`, `mettre-a-jour-ligne` |
 
 Coda porte aussi `chercher_ligne` et `modifier_ligne` (section 2.6).
@@ -230,6 +230,8 @@ Coda porte aussi `chercher_ligne` et `modifier_ligne` (section 2.6).
 Points ouverts :
 
 - Google Sheets (G) : la forme réelle de la réponse de `GOOGLESHEETS_VALUES_GET` (valeurs formatées, par lignes) et la longueur réelle des identifiants sont supposées ; un identifiant qui porte une carte ou un IBAN entre deux tirets fait refuser l'étape ; une lecture que le sas proposerait fait échouer l'étape, rien n'est proposé (Docs de même) ; les écritures partielles restent proposées sans preuve d'identité ; même portée `drive` que Docs.
+- Google Sheets (A8) : où `VALUES_APPEND` pose la ligne (l'outil prévient que la détection du tableau peut décaler les colonnes, surtout si le tableau ne commence pas en A ou a des colonnes vides) ; ce que fait `null` dans la ligne ajoutée (cellule laissée vide, ou valeur décalée) ; la forme des réponses des deux écritures ; qu'une valeur qui commence par « = » s'affiche bien en texte (`RAW`) ; qu'un onglet dont le nom porte « & », « / » ou « + » est trouvé entre apostrophes ; qu'une cellule modifiée hors du tableau (ligne 5 000, colonne ZZ) s'écrit sans erreur ; le « oui » d'une proposition rebâtit bien l'identifiant sur un vrai classeur.
+- Excel, Word, OneDrive, Dropbox et Box (A8) : un fichier avec `au_plancher` seul, sans geste ; à vérifier au branchement que chaque outil listé demande la preuve d'identité au « oui ». Excel attend la lecture par l'adresse et une coupe de grille, Word un compte professionnel d'essai pour prouver « me ». SharePoint n'a pas de fichier : la valeur de connexion `subdomain` n'est pas transmise, il ne se branche pas.
 - Airtable (W15) : si la formule `{colonne} = "valeur"` trouve une ligne dont la colonne est un nombre ; `airtable_trouvees` ne garde pas l'identifiant d'une ligne.
 - Airtable (section 2 du plan) : W13 a existé parce que l'outil de W12 était déprécié, et `ajouter-ligne` échouait toujours sans qu'aucun essai le voie.
 

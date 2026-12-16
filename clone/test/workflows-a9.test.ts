@@ -195,7 +195,7 @@ describe("A9 : la famille, le geste et le graphe, relus au chargement", () => {
 describe("A9 : les fichiers des deux applications", () => {
   it("Harvest et Toggl ferment la liste importée ; Harvest épinglé à sa version ; Toggl sans version", () => {
     // Les trois de W19 les suivent (test/workflows-w19-*.test.ts).
-    expect(FICHIERS_APPLICATIONS.slice(-9, -7).map(([n]) => n)).toEqual(["harvest", "toggl"]);
+    expect(FICHIERS_APPLICATIONS.slice(-14, -12).map(([n]) => n)).toEqual(["harvest", "toggl"]);
     expect((harvestOutils as Json).version).toBe("20261216_00");
     expect((harvestOutils as Json).outils.map((o: Json) => o.slug)).toEqual(["HARVEST_REPORT_TIME_BY_CLIENT"]);
     expect(GESTES.get(GESTE)!.applications.toggl.version).toBeUndefined();

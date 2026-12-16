@@ -1080,7 +1080,10 @@ export async function executerOutil(
       return echec(x);
     }
   }
-  if (d.decision === "proposer" && extraits?.length) return { contenu: "Not done.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: EXTRAIT_PROPOSE } };
+  // Une lecture d'une adresse Google proposée (bloc G) : rien n'est proposé. Une écriture d'un classeur (lot A8, choix de Julien
+  // du 17.12.2026) est proposée comme toute autre : l'adresse est gardée dans la proposition, la paire rebâtie au « oui » de ce
+  // workflow seulement (src/titulaire/tiers.ts, extraitsAuOui ; instance.ts, trancherUn).
+  if (d.decision === "proposer" && extraits?.length && genre === "lire") return { contenu: "Not done.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: EXTRAIT_PROPOSE } };
   if (d.decision === "proposer") {
     const maintenant = Date.now();
     // Le motif, lu des mêmes signaux que la décision : seul un réglage du titulaire permet de valider en lot.

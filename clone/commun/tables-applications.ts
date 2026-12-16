@@ -83,6 +83,11 @@ import googlesheets from "../../atelier/gabarits/catalogue/_applications/googles
 import googledocs from "../../atelier/gabarits/catalogue/_applications/googledocs.json";
 import googledrive from "../../atelier/gabarits/catalogue/_applications/googledrive.json";
 import googlesuper from "../../atelier/gabarits/catalogue/_applications/googlesuper.json";
+import excel from "../../atelier/gabarits/catalogue/_applications/excel.json";
+import microsoft_word from "../../atelier/gabarits/catalogue/_applications/microsoft_word.json";
+import one_drive from "../../atelier/gabarits/catalogue/_applications/one_drive.json";
+import dropbox from "../../atelier/gabarits/catalogue/_applications/dropbox.json";
+import box from "../../atelier/gabarits/catalogue/_applications/box.json";
 import type { DeclarationForme } from "./formes";
 
 /** Chaque fichier livré, par son nom (sans « .json »), dans l'ordre des tables (plus haut). */
@@ -173,6 +178,13 @@ export const FICHIERS_APPLICATIONS: readonly (readonly [string, unknown])[] = Ob
   ["googledocs", googledocs],
   ["googledrive", googledrive],
   ["googlesuper", googlesuper],
+  // Le lot A8 du plan 29 (choix de Julien du 17.12.2026) : Excel, Word, OneDrive, Dropbox et Box, sans geste, pour leurs
+  // actions au plancher seulement (partager, copier, déplacer, remplacer, vider) ; SharePoint n'a pas de fichier.
+  ["excel", excel],
+  ["microsoft_word", microsoft_word],
+  ["one_drive", one_drive],
+  ["dropbox", dropbox],
+  ["box", box],
 ] as const);
 
 export const VERSION_APPLICATIONS = 1;
@@ -281,6 +293,13 @@ export type FichierApplication = Readonly<{
     modification?: Readonly<{ outil: string; chemin: string; formes: Readonly<Record<string, string>> }>;
   }>;
   /**
+   * Les écritures d'un tableur par la lettre des colonnes (lot A8, choix de Julien du 17.12.2026, Google Sheets), par outil :
+   * un ajout pose la plage (l'onglet entier) à `plage` et la ligne à `valeurs` ; une modification pose ses cellules, une par
+   * paire, à `donnees`. Et les constantes exactes de chaque correspondance de l'outil (commun/gestes.ts, GRILLES). Chaque outil
+   * porte le nom de l'application ; jamais avec « cle ».
+   */
+  grilles?: ParOutil<Readonly<{ plage?: string; valeurs?: string; donnees?: string; constantes: Readonly<Record<string, Scalaire>> }>>;
+  /**
    * Les conversions des montants en micros d'une lecture (S2c, CONVERSIONS_MICROS), par nom : la conversion choisie par son nom
    * (commun/gestes.ts, COMPORTEMENTS_MICROS), l'outil, la liste des lignes, les chemins des montants et la réponse vide reconnue.
    */
@@ -341,7 +360,7 @@ export type DeclarationFicheLue = Readonly<{
 /** Les sections d'un fichier, dans l'ordre où elles s'écrivent. */
 export const SECTIONS = Object.freeze([
   "identifiants", "identites", "textes_libres", "etiquettes_lues", "lectures_declarees", "lectures_declarees_cle", "cles_refusees", "liens_exiges", "commentaires_controles",
-  "filtres", "cellules", "conversions_micros", "depassements", "coupes_dites", "coupes", "fiches_lues", "champs_fermes", "ecritures_controlees", "jours", "modifications", "lus_controles", "requis", "poses", "adresses_destinataires", "sens", "reservee_aux_workflows", "au_plancher", "cle",
+  "filtres", "cellules", "grilles", "conversions_micros", "depassements", "coupes_dites", "coupes", "fiches_lues", "champs_fermes", "ecritures_controlees", "jours", "modifications", "lus_controles", "requis", "poses", "adresses_destinataires", "sens", "reservee_aux_workflows", "au_plancher", "cle",
 ] as const);
 export type Section = (typeof SECTIONS)[number];
 
@@ -658,6 +677,19 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
         : {}),
     });
   });
+  lu("grilles", (v) =>
+    l.dico(v, "grilles", [], OUTIL, (x, c) => {
+      const s = "grilles";
+      const d = l.objet(x, s, c, ["constantes"], ["plage", "valeurs", "donnees"]);
+      // Un ajout (la plage et la ligne) ou une modification (les cellules) : jamais les deux, jamais à moitié.
+      const ajout = d.plage !== undefined || d.valeurs !== undefined;
+      if (ajout ? d.plage === undefined || d.valeurs === undefined || d.donnees !== undefined : d.donnees === undefined) l.refus(s, c, "ajout ou modification attendu");
+      return Object.freeze({
+        ...(ajout ? { plage: l.nom(d.plage, CHAMP, s, [...c, "plage"]), valeurs: l.nom(d.valeurs, CHAMP, s, [...c, "valeurs"]) } : { donnees: l.nom(d.donnees, CHAMP, s, [...c, "donnees"]) }),
+        constantes: l.dico(d.constantes, s, [...c, "constantes"], CHAMP, (y, k) => l.scalaire(y, s, k)),
+      });
+    }),
+  );
   lu("conversions_micros", (v) =>
     l.dico(v, "conversions_micros", [], FORME_IDENTIFIANT, (x, c) => {
       const s = "conversions_micros";
@@ -775,6 +807,11 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
     (o.au_plancher as Liste).forEach((x, i) => {
       if (!x.startsWith(`${nom.toUpperCase()}_`)) l.refus("au_plancher", [String(i)], "outil hors de l'application");
     });
+  }
+  // Les grilles : une application du bouton seulement, chaque outil à son nom.
+  if (o.grilles) {
+    if (o.cle !== undefined) l.refus("grilles", [], "application à clé");
+    for (const x of Object.keys(o.grilles as object)) if (!x.startsWith(`${nom.toUpperCase()}_`)) l.refus("grilles", [x], "outil hors de l'application");
   }
   // Réservée aux workflows : jamais une application à clé, et au moins une coupe de la voie du bouton, chacune sur un outil qui
   // porte le nom de l'application (sans coupe, aucun appel ne passerait ; le relais la reconnaît à ce nom).

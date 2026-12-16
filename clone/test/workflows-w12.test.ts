@@ -101,6 +101,11 @@ describe("la table de W12 : relue au chargement", () => {
       airtable: {
         outil: "AIRTABLE_CREATE_RECORDS", version: "20261116_00", champs: { base: "baseId", table: "tableIdOrName" }, bases_airtable: ["baseId"], tables_airtable: ["tableIdOrName"], cellules: paires,
       },
+      // A8 : Sheets par la lettre des colonnes (workflows-a8.test.ts).
+      googlesheets: {
+        outil: "GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND", version: "20261215_00", champs: { base: "spreadsheetId" }, classeurs_google: ["spreadsheetId"], grille: { onglet: "table" },
+        constantes: { valueInputOption: "RAW", insertDataOption: "INSERT_ROWS", majorDimension: "ROWS" }, cellules: paires,
+      },
     });
     expect(GESTES.get("tableurs_bases__ajouter_ligne")).toEqual(g);
     // Ni conversion des valeurs, ni colonne créée : aucune constante, aucun autre champ de l'outil.

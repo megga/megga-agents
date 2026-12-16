@@ -43,6 +43,7 @@ import { COUPES_REPONSE, type CoupeReponse, type CoupeReponseDef } from "./coupe
 import { applicationCle, applicationDesWorkflows, champsExclusDe } from "./applications";
 import { champsControles, champsFermes, cheminControle, cheminFermeListe, DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ECRITURES_CONTROLEES, extractionsDe, luControlePermis, ROLE_PANDADOC, valeurFermee } from "./ecritures";
 import { definition } from "./specialistes";
+import { ADRESSES_ECRITES, LETTRE_COLONNE_GOOGLE, LIGNE_GOOGLE, ONGLET_GOOGLE } from "./adresses-google";
 import { CLES_FACULTATIVES, CLES_REQUISES, FORMES_IDENTIFIANTS, formeDeLien, nomDeForme, PROPRIETE_SEARCH_CONSOLE, TABLE_AIRTABLE } from "./identifiants";
 import { APPLICATIONS, ApplicationsInvalides, lieu, parApplication, parCle, type DeclarationFicheLue, type FichierApplication } from "./tables-applications";
 
@@ -235,6 +236,35 @@ export const CELLULES: Readonly<Record<string, CellulesDef>> = tableCellules(APP
 export const CELLULES_MAX = 8;
 /** Les cellules écrites pour cette application, ou rien. */
 export const cellulesDe = (application: string): CellulesDef | undefined => (Object.hasOwn(CELLULES, application) ? CELLULES[application] : undefined);
+
+/**
+ * Les grilles (lot A8, choix de Julien du 17.12.2026) : les écritures d'un tableur qui placent chaque valeur par la lettre de sa
+ * colonne, et non par son nom, écrites dans le fichier de leur application (« grilles »), par outil. Un ajout : la plage, l'onglet
+ * entier entre apostrophes (ongletEntier), et une seule ligne, chaque valeur au rang de sa lettre, null ailleurs. Une
+ * modification : une cellule par paire, « '<onglet>'!<lettre><ligne> » (celluleDeLOnglet), huit au plus ; rien hors des
+ * colonnes nommées. Les constantes exactes de chaque correspondance de l'outil (« RAW » chez Google : une valeur qui commence
+ * par « = » reste un texte, jamais une formule).
+ */
+export type GrilleDef = Readonly<
+  | { genre: "ajout"; plage: string; valeurs: string; constantes: Readonly<Record<string, Scalaire>> }
+  | { genre: "modification"; donnees: string; constantes: Readonly<Record<string, Scalaire>> }
+>;
+export const GRILLES: Readonly<Record<string, Readonly<Record<string, GrilleDef>>>> = parApplication(APPLICATIONS, "grilles", (o) =>
+  Object.freeze(
+    Object.fromEntries(
+      Object.entries(o).map(([outil, d]) => [
+        outil,
+        Object.freeze(d.donnees !== undefined ? { genre: "modification" as const, donnees: d.donnees, constantes: d.constantes } : { genre: "ajout" as const, plage: d.plage!, valeurs: d.valeurs!, constantes: d.constantes }),
+      ]),
+    ),
+  ),
+);
+/** La grille de cet outil de cette application, ou rien. */
+export const grilleDe = (application: string, outil: string): GrilleDef | undefined =>
+  Object.hasOwn(GRILLES, application) && Object.hasOwn(GRILLES[application], outil) ? GRILLES[application][outil] : undefined;
+/** La forme d'un champ du geste que la grille d'une correspondance lit : le nom de l'onglet, ou le numéro de la ligne. */
+export const formeDeGrille = (c: Readonly<{ grille?: { onglet: string; ligne?: string } }>, champ: string): RegExp | undefined =>
+  c.grille?.onglet === champ ? ONGLET_GOOGLE : c.grille?.ligne !== undefined && c.grille.ligne === champ ? LIGNE_GOOGLE : undefined;
 /** Un nom de colonne reçu à la forme de son application, jamais un nom du prototype. */
 export const colonneValide = (d: Readonly<{ colonne: RegExp }>, nom: unknown): nom is string => typeof nom === "string" && d.colonne.test(nom) && !INTERDITS.has(nom);
 /** La valeur d'une cellule : une chaîne non vide, sans aucun invisible (INVISIBLES_AIRTABLE). */
@@ -248,8 +278,11 @@ export const valeurCelluleValide = (v: unknown): v is string => typeof v === "st
  * converti en « cellules » de l'outil, que le sas et le Worker relisent ; un nom de colonne à la forme d'Airtable, la plus
  * étroite. undefined : l'outil ne reçoit pas de cellules.
  */
-export type UsageCellules = Readonly<{ chemin: string; colonne: RegExp; formes?: Readonly<Record<string, FormeFermee>>; formule?: true }>;
+export type UsageCellules = Readonly<{ chemin: string; colonne: RegExp; formes?: Readonly<Record<string, FormeFermee>>; formule?: true; grille?: GrilleDef }>;
 export function usageCellules(application: string, outil: string, coupe?: string): UsageCellules | undefined {
+  // Une grille (lot A8) : les paires par la lettre de leur colonne, posées à la ligne (ajout) ou aux cellules (modification).
+  const g = grilleDe(application, outil);
+  if (g) return { chemin: g.genre === "ajout" ? g.valeurs : g.donnees, colonne: LETTRE_COLONNE_GOOGLE, grille: g };
   const d = cellulesDe(application);
   if (d) {
     if (outil === d.outil) return { chemin: d.chemin, colonne: d.colonne, formes: d.formes };
@@ -267,7 +300,7 @@ export function usageCellules(application: string, outil: string, coupe?: string
  * Coda), jamais les autres outils de l'application (create_page, update_page).
  */
 export const recoitDesCellules = (application: string, outil: string): boolean =>
-  !!cellulesDe(application) || Object.values(champsControles(application, outil) ?? {}).includes("cellules");
+  !!cellulesDe(application) || !!grilleDe(application, outil) || Object.values(champsControles(application, outil) ?? {}).includes("cellules");
 /**
  * La valeur d'une recherche (W15) : une valeur de cellule (valeurCelluleValide), sans guillemet double, ni droit, ni
  * typographique (« “ ” „ ‟ », les chevrons, « ″ », « ‶ », le guillemet pleine chasse), au cas où l'analyseur de formules en
@@ -888,6 +921,12 @@ interface CorrespondanceFixe {
    * une application de CELLULES seulement ; le chemin de l'objet est écrit dans le code.
    */
   cellules?: Record<string, string>;
+  /**
+   * Une écriture d'un tableur par la lettre des colonnes (lot A8, GRILLES) : le champ du geste qui porte le nom de l'onglet, et,
+   * pour une modification, celui qui porte le numéro de la ligne. Les paires viennent de « cellules », chaque nom de colonne une
+   * lettre (LETTRE_COLONNE_GOOGLE) ; les chemins de l'outil sont écrits dans le fichier de l'application (« grilles »).
+   */
+  grille?: { onglet: string; ligne?: string };
   /** Chemin → identité du compte connecté (IDENTITES), lue par l'interprète au moment de l'appel. */
   identite?: Record<string, string>;
   /**
@@ -1196,11 +1235,14 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
     for (const f of NOMS_FORMES) formeFermee(c[f], f);
     // Une propriété Search Console compte comme un lien donné par le titulaire (src/titulaire/moteur.ts, liensDonnes) : pour
     // une lecture seulement, jamais pour un geste qui engage. Lue par sa forme nommée (formeDeLien), quel que soit son nom.
-    for (const f of NOMS_FORMES) if (c[f] !== undefined && formeDeLien(f) && x.genre !== "lire") refus(`${app} : ${f} hors d'une lecture`);
+    // Lot A8 (choix de Julien du 17.12.2026) : l'adresse d'un classeur Google aussi dans un geste qui engage (ADRESSES_ECRITES),
+    // proposé, dont le « oui » rebâtit la paire (src/titulaire/tiers.ts, extraitsAuOui) ; jamais celle d'un document.
+    for (const f of NOMS_FORMES)
+      if (c[f] !== undefined && formeDeLien(f) && x.genre !== "lire" && !(x.genre === "engager" && ADRESSES_ECRITES.has(nomDeForme(f) as never))) refus(`${app} : ${f} hors d'une lecture`);
     // Un champ de l'outil fermé à une adresse Google (bloc G, extractionsDe) : posé seulement par une lecture, et seulement à la
     // même forme d'adresse, dont le pont extrait l'identifiant.
     for (const [ch, forme] of Object.entries(extractionsDe(app, c.outil as string)))
-      if (x.genre !== "lire" || !NOMS_FORMES.some((f) => nomDeForme(f) === forme && ((c[f] as unknown[] | undefined) ?? []).includes(ch))) refus(`${app} : adresse « ${ch} » sans sa forme`);
+      if ((x.genre !== "lire" && !ADRESSES_ECRITES.has(forme)) || !NOMS_FORMES.some((f) => nomDeForme(f) === forme && ((c[f] as unknown[] | undefined) ?? []).includes(ch))) refus(`${app} : adresse « ${ch} » sans sa forme`);
     const constantes = vide<Scalaire>();
     if (c.constantes !== undefined) {
       if (!objet(c.constantes) || !Object.keys(c.constantes).length || Object.keys(c.constantes).length > BORNES.champs) refus(`${app} : constantes invalides`);
@@ -1312,8 +1354,35 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
         refus(`${app} : lecture hors de la sienne`);
     }
     const champsCellules = [...Object.keys(cellules), ...Object.values(cellules)];
-    // Un champ requis du geste part toujours : chaque application le reçoit, par « champs » ou par ses cellules.
-    for (const k of (requis as string[] | undefined) ?? []) if (!Object.hasOwn(vers, k) && !champsCellules.includes(k)) refus(`${app} : champ requis « ${k} » sans correspondance`);
+    // Une grille (lot A8, GRILLES) : pour un outil de la table seulement, et tout outil de la table en a une. Une écriture, ses
+    // cellules (les lettres et leurs valeurs, plus haut), le champ de l'onglet et, pour une modification, celui de la ligne,
+    // chacun un champ du geste en chaîne, une seule fois, ni repris par « champs » ni par les cellules, ni texte libre, ni valeur
+    // lue ; ses champs, seulement des identifiants de forme fermée (l'adresse du classeur) ; exactement les constantes de son
+    // fichier ; rien d'autre (ni texte libre, ni entier, ni préfixe, ni identité, ni filtre, ni date, ni coupe).
+    const grille = typeof c.outil === "string" ? grilleDe(app, c.outil) : undefined;
+    const champsGrille: string[] = [];
+    if (c.grille !== undefined || grille) {
+      const g = c.grille;
+      const attendues = grille?.genre === "modification" ? ["onglet", "ligne"] : ["onglet"];
+      const autres = !!libresOutil.length || entiers !== undefined || !!Object.keys(prefixes).length || !!Object.keys(identite).length || !!filtres.length || !!Object.keys(dates).length;
+      if (
+        !grille || x.genre !== "engager" || !objet(g) || !clesExactes(g, attendues) || !Object.keys(cellules).length || autres || c.coupe !== undefined ||
+        !memesConstantes(constantes, grille.constantes) || Object.values(vers).some((ch) => !NOMS_FORMES.some((f) => ((c[f] as unknown[] | undefined) ?? []).includes(ch)))
+      )
+        refus(`${app} : grille invalide`);
+      for (const k of attendues) {
+        const de = (g as Record<string, unknown>)[k];
+        if (
+          typeof de !== "string" || !Object.hasOwn(properties, de) || properties[de].type !== "string" || Object.hasOwn(vers, de) || champsCellules.includes(de) ||
+          TEXTE_LIBRE.includes(de) || lusGeste.includes(de) || champsGrille.includes(de)
+        )
+          refus(`${app} : grille « ${k} » invalide`);
+        champsGrille.push(de as string);
+      }
+      if (grille!.genre === "ajout") poser(grille!.plage, "grille");
+    }
+    // Un champ requis du geste part toujours : chaque application le reçoit, par « champs », par ses cellules ou par sa grille.
+    for (const k of (requis as string[] | undefined) ?? []) if (!Object.hasOwn(vers, k) && !champsCellules.includes(k) && !champsGrille.includes(k)) refus(`${app} : champ requis « ${k} » sans correspondance`);
     // Une action exclue de l'offre d'une application à clé (ApplicationCle.actionsExclues) : le Worker ne la fait jamais.
     const appCle = applicationCle(app);
     if ((appCle?.actionsExclues ?? []).includes(c.outil as string)) refus(`${app} : outil « ${c.outil} » exclu de l'offre`);
@@ -1376,6 +1445,7 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
       ...(filtres.length ? { filtres } : {}),
       ...(c.coupe !== undefined ? { coupe: c.coupe as CoupeReponse } : {}),
       ...(Object.keys(cellules).length ? { cellules } : {}),
+      ...(c.grille !== undefined ? { grille: { ...(c.grille as { onglet: string; ligne?: string }) } } : {}),
     } as Correspondance;
   }
   return {

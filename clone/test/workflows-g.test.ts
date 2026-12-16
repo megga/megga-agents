@@ -200,8 +200,10 @@ describe("les fichiers des applications et la table des gestes", () => {
     expect(g.documents_notes__lire_page.applications.googledocs.coupe).toBe("docs_texte");
     expect(g.documents_notes__chercher.applications.googledocs.coupe).toBe("docs_recherche");
     expect(g.tableurs_bases__lire_table.applications.googlesheets.coupe).toBeUndefined();
-    // Aucune écriture de ces trois applications dans la table.
-    for (const [n, x] of Object.entries(g as Json)) for (const a of ["googledocs", "googlesheets", "googledrive", "googlesuper"]) if (x.applications[a]) expect(x.genre, `${n} ${a}`).toBe("lire");
+    // Aucune écriture de ces applications dans la table, sauf les deux de Sheets que A8 ouvre (workflows-a8.test.ts).
+    const ecritesA8 = ["tableurs_bases__ajouter_ligne", "tableurs_bases__modifier_ligne"];
+    for (const [n, x] of Object.entries(g as Json))
+      for (const a of ["googledocs", "googlesheets", "googledrive", "googlesuper"]) if (x.applications[a]) expect(x.genre, `${n} ${a}`).toBe(a === "googlesheets" && ecritesA8.includes(n) ? "engager" : "lire");
   });
 
   it("au chargement : une adresse à extraire sans sa forme, d'une autre forme, ou dans un geste qui engage, est refusée", () => {
@@ -500,7 +502,7 @@ describe("le plancher de Docs, de Sheets et de Drive", () => {
 
   it("chaque outil au plancher porte le nom de son application, et le sas le rend « engager », quelle que soit sa casse", () => {
     const fichiers = APPLICATIONS.filter((f) => f.au_plancher);
-    expect(fichiers.map((f) => f.application).sort()).toEqual(["googledocs", "googledrive", "googlesheets", "googlesuper"]);
+    expect(fichiers.map((f) => f.application).sort()).toEqual(["box", "dropbox", "excel", "googledocs", "googledrive", "googlesheets", "googlesuper", "microsoft_word", "one_drive"]);
     // Une lecture déclarée par le fournisseur, d'un nom et d'une description sans mot du plancher : seule la liste la retient.
     const lecture = (nom: string) => ({ nom, description: "Gets the values.", schema: {}, annotations: { readOnlyHint: true } });
     for (const f of fichiers) {
@@ -597,7 +599,8 @@ describe("au déploiement", () => {
       ["documents_notes__lire_page", true],
       ["documents_notes__chercher", true],
       ["tableurs_bases__lire_table", true],
-      ["tableurs_bases__ajouter_ligne", false],
+      // A8 donne à ajouter_ligne sa correspondance vers Sheets (workflows-a8.test.ts) : son empreinte sans application change.
+      ["tableurs_bases__ajouter_ligne", true],
       ["documents_notes__completer_page", false],
     ] as const)
       expect((await empreinteGesteDe(avant, geste, undefined)) !== (await empreinteGesteDe(DONNEES_LIVREES, geste, undefined)), geste).toBe(change);

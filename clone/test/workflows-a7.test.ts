@@ -150,7 +150,7 @@ describe("la table du lot A7 : relue au chargement", () => {
 
   it("les deux fichiers ferment la liste importée ; à clé, aucun outil épinglé ; l'enquête Formbricks a sa forme fermée", () => {
     // A9 : Harvest et Toggl Track les suivent (test/workflows-a9.test.ts), puis les trois de W19.
-    expect(FICHIERS_APPLICATIONS.slice(-11, -9).map(([n]) => n)).toEqual(["formbricks", "ghost"]);
+    expect(FICHIERS_APPLICATIONS.slice(-16, -14).map(([n]) => n)).toEqual(["formbricks", "ghost"]);
     for (const a of LAISSEES) expect(FICHIERS_APPLICATIONS.some(([n]) => n === a), a).toBe(false);
     for (const a of LAISSEES) expect(applicationCle(a), a).toBeUndefined();
     expect(GESTES.get("formulaires_enquetes__reponses")!.applications.formbricks.version).toBeUndefined();

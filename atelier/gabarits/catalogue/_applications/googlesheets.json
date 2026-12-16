@@ -5,8 +5,21 @@
     "classeurs_google": { "genre": "nommee", "nom": "classeur_google" },
     "onglets_google": { "genre": "nommee", "nom": "onglet_google" }
   },
+  "grilles": {
+    "GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND": {
+      "plage": "range",
+      "valeurs": "values",
+      "constantes": { "valueInputOption": "RAW", "insertDataOption": "INSERT_ROWS", "majorDimension": "ROWS" }
+    },
+    "GOOGLESHEETS_UPDATE_VALUES_BATCH": {
+      "donnees": "data",
+      "constantes": { "valueInputOption": "RAW" }
+    }
+  },
   "champs_fermes": {
-    "GOOGLESHEETS_VALUES_GET": { "spreadsheet_id": "classeur_google" }
+    "GOOGLESHEETS_VALUES_GET": { "spreadsheet_id": "classeur_google" },
+    "GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND": { "spreadsheetId": "classeur_google" },
+    "GOOGLESHEETS_UPDATE_VALUES_BATCH": { "spreadsheet_id": "classeur_google" }
   },
   "au_plancher": [
     "GOOGLESHEETS_CLEAR_VALUES",

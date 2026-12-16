@@ -163,6 +163,11 @@ describe("la table de W15 : relue au chargement", () => {
         outil: "update_row_by_id", champs: { base: "docId", table: "tableIdOrName", ligne: "rowIdOrName" }, documents_coda: ["docId"], tables_coda: ["tableIdOrName"], lignes_coda: ["rowIdOrName"],
         cellules: PAIRES,
       },
+      // A8 : Sheets par la lettre des colonnes et le numéro de la ligne (workflows-a8.test.ts).
+      googlesheets: {
+        outil: "GOOGLESHEETS_UPDATE_VALUES_BATCH", version: "20261215_00", champs: { base: "spreadsheet_id" }, classeurs_google: ["spreadsheet_id"],
+        grille: { onglet: "table", ligne: "ligne" }, constantes: { valueInputOption: "RAW" }, cellules: PAIRES,
+      },
     });
     // Ni conversion des valeurs par Airtable, ni effacement par Coda : aucune constante.
     expect(JSON.stringify(g)).not.toMatch(/typecast|disableParsing/);

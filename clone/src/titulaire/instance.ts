@@ -2491,7 +2491,10 @@ export class Titulaire extends DurableObject<Env> {
     const debut = Date.now();
     try {
       // Après le « oui » : un mail avec des pièces jointes (sous-lot W4) part avec elles, relues pour l'agent de la tâche.
-      await faire(m, v.outil, entree, { agent: validation.agentDeTache(m, v.tache) });
+      // L'adresse d'un classeur Google (lot A8, choix de Julien du 17.12.2026) : sa paire rebâtie depuis l'adresse gardée, pour
+      // la proposition d'un workflow seulement ; sans geste (un agent en conversation), aucune paire, l'adresse est refusée.
+      const extraits = geste ? tiers.extraitsAuOui(m, v.outil, entree) : undefined;
+      await faire(m, v.outil, entree, { agent: validation.agentDeTache(m, v.tache) }, undefined, undefined, false, extraits);
       if (geste) mesures.mesurerGeste(m, { ...geste, issue: "ok", duree_ms: Date.now() - debut });
     } catch (x) {
       if (geste) mesures.mesurerGeste(m, { ...geste, issue: tiers.issueDAppel(x), duree_ms: Date.now() - debut });

@@ -38,6 +38,12 @@ export const ONGLET_GOOGLE = /^(?![^]*[\p{Default_Ignorable_Code_Point}\p{Cf}⠀
 export const ADRESSES_GOOGLE = Object.freeze({ classeur_google: CLASSEUR_GOOGLE, document_google: DOCUMENT_GOOGLE });
 export type FormeAdresseGoogle = keyof typeof ADRESSES_GOOGLE;
 export const formeAdresseGoogle = (nom: unknown): nom is FormeAdresseGoogle => typeof nom === "string" && Object.hasOwn(ADRESSES_GOOGLE, nom);
+/**
+ * Les formes d'adresse qu'un geste qui engage peut porter (lot A8, choix de Julien du 17.12.2026) : le classeur seulement, pour
+ * Google Sheets écrit dans un workflow. Au « oui » de la proposition d'un workflow, l'instance rebâtit la paire depuis
+ * l'adresse gardée (src/titulaire/tiers.ts, extraitsAuOui). Un document Google reste en lecture : jamais rebâti.
+ */
+export const ADRESSES_ECRITES: ReadonlySet<FormeAdresseGoogle> = new Set<FormeAdresseGoogle>(["classeur_google"]);
 
 /**
  * L'identifiant d'une adresse à sa forme, ou undefined. Jamais un identifiant qui a la forme d'une clé à préfixe (« AIza… »,
@@ -53,3 +59,19 @@ export function identifiantGoogle(forme: FormeAdresseGoogle, v: unknown): string
 export const LIGNES_ONGLET = 100;
 /** La plage d'un onglet de forme ONGLET_GOOGLE : son nom toujours entre apostrophes, puis ses cent premières lignes. */
 export const plageDeLOnglet = (nom: string): string => `'${nom}'!1:${LIGNES_ONGLET}`;
+
+// Le lot A8 (choix de Julien du 17.12.2026) : Google Sheets écrit, dans les workflows seulement, par la lettre des colonnes et
+// le numéro de la ligne. Deux formes fermées, écrites une fois ici, que le pont relit sur chaque paire (commun/gestes.ts,
+// GRILLES ; src/titulaire/workflows.ts, pont). Elles ne déclarent aucun champ d'outil : la lettre et le numéro ne partent
+// que dans la ligne ou la plage que le pont bâtit.
+
+/** La lettre d'une colonne : « A » à « ZZ », en majuscules ASCII, comme le tableur l'écrit au-dessus de la colonne. */
+export const LETTRE_COLONNE_GOOGLE = /^[A-Z]{1,2}$/;
+/** Le numéro d'une ligne, tel que le tableur le montre à gauche : des chiffres, 1 à 7, sans zéro de tête. */
+export const LIGNE_GOOGLE = /^[1-9][0-9]{0,6}$/;
+/** Le rang d'une lettre de colonne, à partir de 1 : « A » 1, « Z » 26, « AA » 27, « ZZ » 702. */
+export const rangDeLaLettre = (lettre: string): number => [...lettre].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
+/** La plage d'un ajout : l'onglet entier, entre apostrophes ; la ligne va sous le tableau, jamais au milieu de ses cent premières. */
+export const ongletEntier = (nom: string): string => `'${nom}'`;
+/** La cellule d'une modification : l'onglet entre apostrophes, la lettre de la colonne, le numéro de la ligne. */
+export const celluleDeLOnglet = (nom: string, lettre: string, ligne: string): string => `'${nom}'!${lettre}${ligne}`;
