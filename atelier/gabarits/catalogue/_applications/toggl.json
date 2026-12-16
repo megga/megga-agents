@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "application": "toggl",
+  "lectures_declarees_cle": ["time_summary_ai"],
+  "coupes": {
+    "toggl_temps_semaine": {
+      "outil": "time_summary_ai",
+      "cle": true,
+      "chemins": [
+        "total_hours",
+        "groups[].name",
+        "groups[].hours"
+      ],
+      "plafond": 50,
+      "exiges": ["groups"]
+    }
+  },
+  "cle": {
+    "rang": 22,
+    "nom": "Toggl Track",
+    "famille": "a",
+    "genreCle": "SECRET_TEXT",
+    "champs": [
+      {
+        "nom": "secret_text",
+        "secret": true
+      }
+    ],
+    "sujet": "time tracking: time summaries by client (read only)",
+    "lectureSeule": true,
+    "logo": "toggl",
+    "hotes": ["api.track.toggl.com"],
+    "basic": {
+      "utilisateur": "secret_text",
+      "motDePasseLitteral": "api_token"
+    },
+    "actionsDesWorkflows": ["time_summary_ai"]
+  }
+}

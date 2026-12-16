@@ -1,0 +1,46 @@
+{
+  "application": "harvest",
+  "version": "20261216_00",
+  "outils": [
+    {
+      "slug": "HARVEST_REPORT_TIME_BY_CLIENT",
+      "name": "Report Time By Client",
+      "description": "Report total hours, billable hours, currency and billable amounts by client for a required date range. Results are paginated.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "include_fixed_fee": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "per_page": {
+            "type": "integer",
+            "maximum": 2000,
+            "minimum": 1
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "tags": [
+        "readOnlyHint"
+      ]
+    }
+  ]
+}

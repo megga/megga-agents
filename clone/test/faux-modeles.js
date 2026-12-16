@@ -2296,9 +2296,24 @@ function reponseW3(outil, args) {
   // des schémas de sortie relevés ; ce que leur coupe retire (identifiants, curseurs, liens, expéditeur, segments) y est aussi.
   // `a4Reponse` remplace la réponse entière.
   if (Object.hasOwn(REPONSES_A4, outil)) return w3.a4Reponse ?? { ...REPONSES_A4[outil](), ...INTERNE };
+  if (Object.hasOwn(REPONSES_A9, outil)) return { ...REPONSES_A9[outil](), ...INTERNE };
   if (outil === "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA") return { total: 1, results: [{ id: "501", properties: { email: args.query, firstname: "Léa" } }], ...INTERNE };
   return { ok: true, outil, arguments: args, ...INTERNE };
 }
+/**
+ * La lecture du lot A9, à la forme de la documentation publique de Harvest (aucune réponse réelle relevée) : le temps de la
+ * période par client, avec ce que la coupe retire (l'identifiant du client, les liens de pagination, la page).
+ */
+const REPONSES_A9 = {
+  HARVEST_REPORT_TIME_BY_CLIENT: () => ({
+    results: [
+      { client_id: 5735776, client_name: "Boulangerie Rive", total_hours: 12.5, billable_hours: 10.25, currency: "CHF", billable_amount: 1537.5 },
+      { client_id: 5735774, client_name: "Garage Nordique", total_hours: 4, billable_hours: 0, currency: "EUR", billable_amount: 0 },
+    ],
+    per_page: 100, total_pages: 1, total_entries: 2, next_page: null, previous_page: null, page: 1,
+    links: { first: "https://api.harvestapp.com/v2/reports/time/clients?from=20261209&page=1&per_page=100&to=20261215", next: null, previous: null, last: "https://api.harvestapp.com/v2/reports/time/clients?from=20261209&page=1&per_page=100&to=20261215" },
+  }),
+};
 /** Les lectures du lot A4, une réponse chacune (reponseW3) : deux campagnes, avec ce que la coupe retire. */
 const REPONSES_A4 = {
   METAADS_GET_INSIGHTS: () => ({
@@ -2537,6 +2552,8 @@ const APPLIS_DEFAUT = {
   fbReponses: null, fbMoi: null, fbLimite: false, ghLimite: false, ghEquipe: null,
   // W17 : les factures récurrentes d'Invoice Ninja (null : celle de l'essai ; [] : aucune).
   w17Recurrentes: null,
+  // A9 : Toggl Track (tgEntrees : le corps entier de la recherche du rapport ; tgMoi : celui du compte, la vérification).
+  tgEntrees: null, tgMoi: null, tgLimite: false,
 };
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
@@ -2916,6 +2933,33 @@ function fauxFormbricks(url, methode, entetes) {
     return json({ data: l, meta: { total: l.length, limit: Number(url.searchParams.get("limit") ?? 50), offset: 0 } });
   }
   return json({ error: { code: "not_found" } }, 404);
+}
+/**
+ * Le faux Toggl Track (lot A9 du plan 29), d'après @activepieces/piece-toggl-track 0.3.0, en « Classic » : le jeton en Basic
+ * avec le mot de passe « api_token », le compte du jeton (GET /api/v9/me, la vérification, et l'espace par défaut que lit le
+ * résumé), la recherche du rapport détaillé d'un espace (POST /reports/api/v3/workspace/<espace>/search/time_entries), une
+ * ligne par projet et par personne, chacune avec ses entrées. Chaque ligne porte ce que le résumé groupé par client laisse :
+ * la personne, son identifiant, le projet, la description. `tgEntrees` remplace le corps entier de la recherche ; `tgMoi`,
+ * celui du compte ; `tgLimite` : un 429 ; `echo` : l'en-tête reçu recopié dans l'erreur. Une écriture est notée et refusée.
+ */
+const TOGGL = { hote: "api.track.toggl.com", jeton: "0123456789abcdef0123456789abcdef", espace: 4323317 };
+const LIGNE_TG = (client, personne, secondes, o = {}) => ({
+  user_id: 9100001, username: personne, project_id: 200000001, project_name: "Refonte du site", project_hex: "#c9806b", client_name: client, description: "Atelier avec Léa Rive",
+  billable: true, tag_ids: [], time_entries: secondes.map((s, i) => ({ id: 3400000000 + i, seconds: s, start: "2026-12-10T08:00:00+01:00", stop: "2026-12-10T10:00:00+01:00", at: "2026-12-10T10:00:01+00:00" })), ...o,
+});
+function fauxToggl(url, methode, entetes, corps) {
+  if (applis.panne) return json({ error: "panne" }, 502);
+  if (applis.tgLimite) return new Response("Too Many Requests", { status: 429 });
+  if (applis.echo) return new Response(`bad request, received Authorization: ${entetes.get("authorization")}`, { status: 400 });
+  if (applis.retiree || (entetes.get("authorization") ?? "") !== `Basic ${btoa(`${TOGGL.jeton}:api_token`)}`) return new Response("Incorrect username and/or password", { status: 403 });
+  if (methode === "GET" && url.pathname === "/api/v9/me")
+    return json(applis.tgMoi ?? { id: 9100001, email: "lea.rive@exemple.fr", fullname: "Léa Rive", api_token: TOGGL.jeton, default_workspace_id: TOGGL.espace, timezone: "Europe/Zurich" });
+  if (methode === "POST" && url.pathname === `/reports/api/v3/workspace/${TOGGL.espace}/search/time_entries`) {
+    if (applis.tgEntrees) return json(applis.tgEntrees);
+    return json([LIGNE_TG("Boulangerie Rive", "Léa Rive", [7200, 5400]), LIGNE_TG("Garage Nordique", "Marc Nord", [3600]), LIGNE_TG(null, "Léa Rive", [1800], { project_name: "Interne" })]);
+  }
+  if (methode !== "GET") noterEcriture(url, methode, corps);
+  return json({ error: "Not found" }, 404);
 }
 /**
  * Le faux Ghost (lot A7 du plan 29), d'après @activepieces/piece-ghostcms 0.4.5 : l'API d'administration d'un site, sous
@@ -3714,6 +3758,7 @@ export default {
     if (url.host === "workable.com" || url.host === WORKABLE.hote) return fauxWorkable(url, requete.method, requete.headers);
     if (FORMBRICKS.hotes.includes(url.host)) return fauxFormbricks(url, requete.method, requete.headers);
     if (url.host === GHOST.hote) return fauxGhost(url, requete.method, requete.headers, corps);
+    if (url.host === TOGGL.hote) return fauxToggl(url, requete.method, requete.headers, corps);
     if (Object.hasOwn(LOT_CLE, url.host)) return editeursLot(url, requete.method, requete.headers, corps);
     if (url.host === PANDADOC.hote) return fauxPandaDoc(url, requete.method, requete.headers, corps);
     if (Object.hasOwn(LOT_B, url.host)) return editeursB(url, requete.method, requete.headers, corps);

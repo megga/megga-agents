@@ -156,8 +156,8 @@ describe("la table : les correspondances du lot N1", () => {
     }
     // Les coupes du fournisseur de connexions ne servent pas la voie à clé.
     expect(coupeReponseCle("github_pr", "github", "GITHUB_GET_A_PULL_REQUEST")).toBeUndefined();
-    // Les lectures déclarées des applications à clé : inchangées.
-    expect(LECTURES_DECLAREES_CLE).toEqual({ woocommerce: ["get_sales_report"] });
+    // Les lectures déclarées des applications à clé : inchangées par N1 (A9 ajoute le résumé de Toggl Track).
+    expect(LECTURES_DECLAREES_CLE).toEqual({ woocommerce: ["get_sales_report"], toggl: ["time_summary_ai"] });
   });
 
   it("la date d'Odoo : « hier », posée par MEGGA ; Klaviyo, Clockify et DeepL ne reçoivent rien", () => {

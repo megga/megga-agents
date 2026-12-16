@@ -3,7 +3,7 @@
 // début de l'adresse, sans requête ; celle de PandaDoc avale toute erreur (un 429 ou une panne y devient une clé refusée) ;
 // celle de WordPress lit une route publique, qui répond sans la clé ; celle de Freshservice (lot A3 du plan 29) avale aussi
 // toute erreur, comme celle de Chargebee (lot A5) ; celle de Workable (lot A6) ne lit pas le compte de l'adresse tapée ;
-// celles de Formbricks et de Ghost (lot A7) prennent aussi un 429 pour un refus. Une lecture sans effet chez l'éditeur, avec
+// celles de Formbricks et de Ghost (lot A7) prennent aussi un 429 pour un refus, comme celle de Toggl Track (lot A9). Une lecture sans effet chez l'éditeur, avec
 // la clé posée comme l'intégration la pose. Elle passe par le même `fetch` filtré que tout le Worker (src/creer.ts) : seulement les
 // hôtes de la famille, ou de la clé de l'appel, sans suivre de redirection.
 
@@ -236,6 +236,27 @@ export const sondeFormbricks: Sonde = (auth) => ({
  * Un 429, une erreur de serveur, tout autre statut et une réponse qui n'est pas un objet ne disent rien de la clé : injoignable.
  */
 export function jugerFormbricks(statut: number, corps: unknown): Jugement {
+  if (statut === 401 || statut === 403) return "refusee";
+  if (statut < 200 || statut >= 300) return "injoignable";
+  return corps && typeof corps === "object" && !Array.isArray(corps) ? "acceptee" : "injoignable";
+}
+
+/**
+ * Toggl Track (lot A9 du plan 29), en « Classic » : le compte du jeton (GET https://api.track.toggl.com/api/v9/me, la lecture
+ * de la vérification de la piece), le jeton ôté de ses blancs en « Basic » avec le mot de passe « api_token », comme la piece
+ * (@activepieces/piece-toggl-track 0.3.0, authorizationHeader). La vérification de la piece rend un refus sur toute erreur :
+ * un 429 ou une panne ne disent rien de la clé (jugerToggl).
+ */
+export const sondeToggl: Sonde = (auth) => ({
+  url: "https://api.track.toggl.com/api/v9/me",
+  entetes: { authorization: `Basic ${btoa(`${secret(auth).trim()}:api_token`)}` },
+});
+/**
+ * La réponse de Toggl Track, sur le modèle de jugerFormbricks : acceptée seulement en 2xx avec un objet JSON (le compte du
+ * jeton) ; refusée sur un 401 ou un 403. Un 429, une erreur de serveur, tout autre statut et une réponse qui n'est pas un
+ * objet ne disent rien de la clé : injoignable.
+ */
+export function jugerToggl(statut: number, corps: unknown): Jugement {
   if (statut === 401 || statut === 403) return "refusee";
   if (statut < 200 || statut >= 300) return "injoignable";
   return corps && typeof corps === "object" && !Array.isArray(corps) ? "acceptee" : "injoignable";

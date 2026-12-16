@@ -1359,6 +1359,27 @@
           "documents_pandadoc": ["document_id"]
         }
       }
+    },
+    "suivi_temps__entrees_semaine": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "harvest": {
+          "outil": "HARVEST_REPORT_TIME_BY_CLIENT",
+          "version": "20261216_00",
+          "champs": {},
+          "constantes": { "per_page": 100 },
+          "dates": { "from": "il_y_a_7_jours", "to": "hier" },
+          "coupe": "harvest_temps_clients"
+        },
+        "toggl": {
+          "outil": "time_summary_ai",
+          "champs": {},
+          "constantes": { "group_by": "client" },
+          "dates": { "start_date": "il_y_a_7_jours", "end_date": "hier" },
+          "coupe": "toggl_temps_semaine"
+        }
+      }
     }
   }
 }

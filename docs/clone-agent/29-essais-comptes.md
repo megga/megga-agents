@@ -281,7 +281,20 @@ Points ouverts :
 - Pinterest (A4) : l'application gérée est peut-être à un palier d'essai, qui ne crée pas d'épingle ; la description (800 signes) et le titre (100) ne sont bornés par rien ; un lien d'image signé est pris pour un secret ; le lien d'image n'est contrôlé ni au lancement ni au pont, et le modèle peut y mettre un lien que le titulaire n'a pas tapé, visible dans l'aperçu ; un tableau (18 chiffres) est pris pour une carte une fois sur dix environ, et l'interface ne montre pas son numéro ; sans image ou sans tableau, l'épingle échoue après la rédaction payée.
 - Reddit (A4) : le titre (300 signes) n'est borné par rien ; sans communauté ou sans titre, l'appel échoue après la rédaction payée ; la forme des communautés (3 à 21 signes) refuse les anciennes de deux lettres, comme r/de.
 
-### 2.12 Les familles à une application
+### 2.12 Le suivi du temps
+
+| Application | Voie, lot | Lit | Écrit | Workflows |
+|---|---|---|---|---|
+| Harvest (`harvest`) | bouton, A9 | `entrees_semaine` (`HARVEST_REPORT_TIME_BY_CLIENT`, coupe `harvest_temps_clients`, lecture déclarée) | rien | `temps-a-facturer` |
+| Toggl Track (`toggl`) | clé, Worker « a », A9, lecture seule | `entrees_semaine` (`time_summary_ai`, groupé par client, coupe `toggl_temps_semaine`, réservée aux workflows) | rien | `temps-a-facturer` |
+
+Points ouverts :
+
+- Harvest (A9) : les clés de `results` et l'unité des montants sont prises dans la documentation publique ; le compte retenu par la connexion gérée quand le titulaire en a plusieurs ; au-delà de 100 clients, la coupe refuse la réponse.
+- Toggl (A9) : la sonde lit `/api/v9/me`, à confirmer avec une vraie clé, une clé révoquée et un 429 ; la clé en Basic, le jeton suivi de « api_token » ; Toggl Classic seul, l'espace par défaut du jeton ; aucun filtre « facturable », ses heures sont tout le temps suivi.
+- Les deux (A9) : un nom de client qui ressemble à un nom de personne arrive masqué au modèle ; vérifier sur de vrais clients que le résumé reste lisible. Lancé un autre jour que le lundi, la période est les sept derniers jours, pas la semaine calendaire.
+
+### 2.13 Les familles à une application
 
 | Application | Famille | Voie, lot | Lit | Écrit | Workflows |
 |---|---|---|---|---|---|
@@ -306,7 +319,7 @@ Points ouverts :
 - Typeform (A7) : la coupe exige `items` à la racine ; une réponse enveloppée chez le fournisseur ferait échouer `synthese-enquete` ; les sous-champs du bloc de coordonnées (prénom, nom, société) passent comme réponses `text`.
 - GitHub, Google Analytics, Search Console, Greenhouse, WooCommerce : le plan 29 ne leur relève aucun point propre ; le relevé et le rejeu restent à faire.
 
-### 2.13 Le suivi des applications
+### 2.14 Le suivi des applications
 
 | Application | Relevé fait | Workflows rejoués | Ouverte en essai |
 |---|---|---|---|
@@ -329,6 +342,7 @@ Points ouverts :
 | Google Ads | [ ] | [ ] | [ ] |
 | Google Analytics | [ ] | [ ] | [ ] |
 | Greenhouse | [ ] | [ ] | [ ] |
+| Harvest | [ ] | [ ] | [ ] |
 | HubSpot | [ ] | [ ] | [ ] |
 | Invoice Ninja | sans outil (1.2) | [ ] | [ ] |
 | Jira | [ ] | [ ] | [ ] |
@@ -354,6 +368,7 @@ Points ouverts :
 | Slack | [ ] | [ ] | [ ] |
 | Stripe | [ ] | [ ] | [ ] |
 | TikTok Ads | [ ] | [ ] | [ ] |
+| Toggl | [ ] | [ ] | [ ] |
 | Trello | [ ] | [ ] | [ ] |
 | Typeform | [ ] | [ ] | [ ] |
 | WooCommerce | sans outil (1.2) | [ ] | [ ] |
@@ -367,7 +382,7 @@ Le relevé d'une application à clé n'a pas d'outil : `releve-structures.mjs` n
 
 ## 3. Les workflows
 
-70 workflows partagés (`_workflows/_partages/`) et un propre au comptable. « T » : lancé par le titulaire seul (`parLeTitulaire`) ; « A » : offert aussi aux agents. « Boîte » et « agenda » : le workflow lit la boîte ou l'agenda du titulaire d'essai, à brancher en vrai (Gmail ou Outlook) pour le rejeu. Toutes les applications d'un workflow sont à rejouer, une par une, puis deux d'une même famille ensemble (1.5).
+71 workflows partagés (`_workflows/_partages/`) et un propre au comptable. « T » : lancé par le titulaire seul (`parLeTitulaire`) ; « A » : offert aussi aux agents. « Boîte » et « agenda » : le workflow lit la boîte ou l'agenda du titulaire d'essai, à brancher en vrai (Gmail ou Outlook) pour le rejeu. Toutes les applications d'un workflow sont à rejouer, une par une, puis deux d'une même famille ensemble (1.5).
 
 | Workflow | Famille | Qui | Applications à rejouer | Boîte, agenda | Rejoué en essai | Relancé en ligne |
 |---|---|---|---|---|---|---|
@@ -431,6 +446,7 @@ Le relevé d'une application à clé n'a pas d'outil : `releve-structures.mjs` n
 | `envoyer-a-signer` | signature_contrats | A | PandaDoc | non | [ ] | [ ] |
 | `relancer-signature` | signature_contrats | A | PandaDoc | non | [ ] | [ ] |
 | `rediger-article` | site_web | A | WordPress | non | [ ] | [ ] |
+| `temps-a-facturer` | suivi_temps | T | Harvest, Toggl | non | [ ] | [ ] |
 | `repondre-ticket` | support_client | T | Freshservice, Zendesk | non | [ ] | [ ] |
 | `synthese-demandes` | support_client | T | Freshservice, Zendesk | non | [ ] | [ ] |
 | `relancer-ticket` | support_client | T | Freshservice, Zendesk | non | [ ] | [ ] |
@@ -445,7 +461,7 @@ Le relevé d'une application à clé n'a pas d'outil : `releve-structures.mjs` n
 
 Sur une vraie boîte, à regarder pour les six workflows qui déclarent le corps du premier mail (`tache-depuis-mail`, `repondre-prospect`, `relancer-prospect`, `fixer-rendez-vous`, `preparer-rendez-vous`, `fiche-avant-rendez-vous`, lot du corps) : le corps coupé à 4 000 signes chez Gmail et chez Outlook, et l'échec `corps_absent` quand le mail a disparu entre la recherche et sa relecture. Reste ouvert d'avant ce lot : une boîte débranchée pendant la lecture laisse `boite` absent, et le contenu lu est alors écrit dans l'état.
 
-Pas encore livrés, donc absents du tableau : `avancer-affaire` (sorti de W16, attend Julien), `temps-a-facturer` (reporté à A9), les sept de W18, les sept de W19 et les seize de la réserve. Chaque session qui en livre un l'ajoute ici.
+Pas encore livrés, donc absents du tableau : `avancer-affaire` (sorti de W16, attend Julien), les sept de W18, les sept de W19 et les seize de la réserve. Chaque session qui en livre un l'ajoute ici.
 
 ## 4. Les points transverses
 

@@ -149,8 +149,8 @@ describe("la table du lot A4 : relue au chargement", () => {
 
   it("les six fichiers suivent ceux du lot A3 dans la liste importée ; chaque outil est épinglé à la version de la table", () => {
     // Chargebee (lot A5, test/workflows-a5.test.ts) les suit, puis les deux du lot A6 (test/workflows-a6.test.ts) et
-    // les deux du lot A7 (test/workflows-a7.test.ts).
-    expect(FICHIERS_APPLICATIONS.slice(-11, -5).map(([n]) => n)).toEqual([...A4]);
+    // les deux du lot A7 (test/workflows-a7.test.ts) et les deux du lot A9 (test/workflows-a9.test.ts).
+    expect(FICHIERS_APPLICATIONS.slice(-13, -7).map(([n]) => n)).toEqual([...A4]);
     for (const [geste, portes] of Object.entries(PORTES))
       for (const [a, c] of Object.entries(portes)) {
         const f = outilsDe(a);
