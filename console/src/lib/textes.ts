@@ -170,6 +170,7 @@ export const T = {
     message_ancien: "Message reçu trop tard",
     plafond: "Limite du jour atteinte",
     reponse_lente: "Réponse lente",
+    fiche_defaut: "Fiche PDF imparfaite",
     conteneur_demarrage: "Panne au démarrage de l'agent",
     conteneur_transmission: "Message non transmis à l'agent",
     conteneur_rappels: "Rappels en panne",

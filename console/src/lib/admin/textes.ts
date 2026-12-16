@@ -899,6 +899,7 @@ export const TA = {
     message_ancien: "Message reçu trop tard",
     plafond: "Plafond du jour atteint",
     reponse_lente: "Réponse lente",
+    fiche_defaut: "Fiche PDF imparfaite",
     conteneur_demarrage: "Panne au démarrage du conteneur",
     conteneur_transmission: "Panne de transmission au conteneur",
     conteneur_rappels: "Panne des rappels du conteneur",
