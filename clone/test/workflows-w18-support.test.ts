@@ -191,7 +191,7 @@ describe("W18, le support : les coupes", () => {
     expect(z).toEqual({ count: 2, results: [{ id: 77, subject: "Livraison", status: "open" }, {}] });
     expect(couperReponse({ results: Array.from({ length: 21 }, () => ({ result_type: "ticket", id: 1 })) }, "zendesk_en_attente")).toBeNull();
     expect(COUPES_REPONSE.freshservice_en_attente).toMatchObject({ application: "freshservice", outil: "ai_search_tickets", cle: true, plafond: 30, exiges: ["tickets"] });
-    const f = couperReponse({ tickets: [{ id: 4521, subject: "Imprimante", requester_id: 21000123456, cc_emails: ["chef@x"], status: 2 }], total: 1, page: 1, has_more: false }, "freshservice_en_attente") as Json;
+    const f = couperReponse({ tickets: [{ id: 4521, subject: "Imprimante", description_text: "Appeler le 079 000 00 00", requester_id: 21000123456, cc_emails: ["chef@x"], status: 2 }], total: 1, page: 1, has_more: false }, "freshservice_en_attente") as Json;
     expect(f).toEqual({ tickets: [{ id: 4521, subject: "Imprimante", status: 2 }], total: 1, has_more: false });
   });
 });

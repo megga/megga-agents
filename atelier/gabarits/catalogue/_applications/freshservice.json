@@ -44,7 +44,6 @@
         "total",
         "tickets[].id",
         "tickets[].subject",
-        "tickets[].description_text",
         "tickets[].status",
         "tickets[].priority",
         "tickets[].created_at",

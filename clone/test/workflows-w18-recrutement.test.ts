@@ -176,6 +176,9 @@ describe("W18, le recrutement : les coupes", () => {
     }, "greenhouse_candidat") as Json;
     expect(g).toEqual({ candidates: [{ title: "Boulangère", company: "Maison Pain", created_at: "2026-12-02", applications: [{ status: "active", current_stage: { name: "Entretien sur place" }, jobs: [{ name: "Boulanger" }] }] }] });
     expect(couperReponse({ candidates: Array.from({ length: 6 }, () => ({ title: "x" })) }, "greenhouse_candidat")).toBeNull();
+    // Le plafond de la coupe vaut pour chaque liste : six candidatures, ou six postes dans une candidature, font refuser la lecture.
+    expect(couperReponse({ candidates: [{ title: "x", applications: Array.from({ length: 6 }, () => ({ status: "active" })) }] }, "greenhouse_candidat")).toBeNull();
+    expect(couperReponse({ candidates: [{ title: "x", applications: [{ status: "active", jobs: Array.from({ length: 6 }, () => ({ name: "x" })) }] }] }, "greenhouse_candidat")).toBeNull();
   });
 });
 
@@ -270,6 +273,7 @@ describe("fiche-avant-entretien", () => {
     const [lecture] = await versWorkable();
     expect(lecture).toMatchObject({ methode: "GET", chemin: "/spi/v3/candidates" });
     expect(new URLSearchParams(lecture.q).get("email")).toBe(ADR);
+    expect(new URLSearchParams(lecture.q).get("limit")).toBe("11");
     const redaction = (await redactions()).at(-1)!;
     // Le nom tapé arrive masqué, comme toute personne envoyée au modèle.
     for (const t of ["Boulanger", "Applied", "Boulangère", "Je confirme l'entretien de jeudi", "<person>[PERSONNE_1]</person>"]) expect(redaction, t).toContain(t);
