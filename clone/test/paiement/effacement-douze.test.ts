@@ -8,7 +8,7 @@ import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../../src/porte/instances";
 import { passage as passageAvis } from "../../src/porte/effacement";
-import { doitEffacer, passage, passageDuJour } from "../../src/porte/effacement-douze";
+import { doitEffacer, effacesFinis, passage, passageDuJour } from "../../src/porte/effacement-douze";
 import { arreterPourEffacement } from "../../src/porte/paiement";
 import { passage as passageVeille } from "../../src/porte/veille";
 import { hmac } from "../../src/titulaire/chiffrement";
@@ -127,6 +127,38 @@ describe("l'effacement à douze mois, paiement réel simulé", () => {
     // Un second passage ne refait rien.
     const encore = await passage(env, permis + JOUR, "ouverte");
     expect(encore).toMatchObject({ examines: 0, effaces: [], aFinir: [] });
+    // Fini : la console le retrouve par la route des effacements finis, à la clé d'administration seulement.
+    const finis = await appel("/interne/admin/effaces", { jeton: ADMIN });
+    expect(finis.statut).toBe(200);
+    expect(finis.corps.titulaires).toContain(id);
+    expect((await appel("/interne/admin/effaces")).statut).toBe(401);
+    expect((await appel("/interne/admin/effaces", { jeton: CONSOLE })).statut).toBe(401);
+  });
+
+  it("la route des effacements finis : jamais une ligne seulement fermée, décidée sans être finie, ou coupée ; par pages", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i++) ids.push((await inscrire()).titulaire);
+    const [aRelire, decidee, bloquee, actif, fini] = ids;
+    const poser = (id: string, champs: string) => env.ANNUAIRE.prepare(`UPDATE titulaires SET ${champs} WHERE id = ?`).bind(id).run();
+    await poser(aRelire, "etat = 'efface', efface_etape = 'a-relire', efface_le = 1, stripe_client = NULL, empreinte_courriel = 'efface:' || id");
+    await poser(decidee, "etat = 'efface', efface_etape = 'decidee', efface_le = 1, stripe_client = 'cus_x'");
+    await poser(bloquee, "etat = 'efface', efface_etape = 'decidee', efface_le = 1, stripe_client = 'cus_y', coupe = 1");
+    await poser(fini, "etat = 'efface', efface_etape = 'decidee', efface_le = 1, stripe_client = NULL, empreinte_courriel = 'efface:' || id");
+    const tous: string[] = [];
+    let apres = "";
+    for (;;) {
+      const p = await effacesFinis(env, apres, 1);
+      tous.push(...p.titulaires);
+      if (!p.suite) break;
+      apres = p.suite;
+    }
+    expect(tous).toContain(fini);
+    for (const non of [aRelire, decidee, bloquee, actif]) expect(tous).not.toContain(non);
+    expect(tous).toEqual([...tous].sort());
+    const route = await appel(`/interne/admin/effaces?apres=${encodeURIComponent(fini)}`, { jeton: ADMIN });
+    expect(route.corps.titulaires).not.toContain(fini);
+    // Ces lignes posées à la main ne doivent rien laisser aux essais suivants (une ligne décidée serait reprise par un passage).
+    for (const id of ids) await env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(id).run();
   });
 
   it("une visite après l'avis : plus candidat", async () => {

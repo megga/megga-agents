@@ -315,6 +315,28 @@ async function finir(env: Env, id: string, zone: string, r: Rapport): Promise<"f
   return "fini";
 }
 
+/**
+ * Un effacement fini par ce passage : décidé, puis le client de Stripe retiré et l'empreinte remplacée, par la même écriture
+ * (`finir`). Aucune route ne rouvre une telle ligne : c'est un état final.
+ */
+const FINI = "etat = 'efface' AND efface_etape = 'decidee' AND stripe_client IS NULL AND empreinte_courriel = 'efface:' || id";
+/** Les effacements finis rendus par page (`effacesFinis`). */
+export const PAGE_FINIS = 500;
+
+/**
+ * Les titulaires dont l'effacement est fini (`FINI`), par ordre d'identifiant, après `apres` : la console y retrouve les comptes
+ * à fermer chez elle (l'adresse, la connexion), que ce passage n'a aucun moyen de joindre (E9, troisième pièce). Lecture seule.
+ * `suite` : l'identifiant à donner pour la page suivante, ou null à la dernière. Une ligne seulement fermée (« a-relire »), une
+ * ligne décidée mais pas finie (interrompue, ou coupée par l'équipe) n'y sont jamais.
+ */
+export async function effacesFinis(env: Env, apres = "", page = PAGE_FINIS): Promise<{ titulaires: string[]; suite: string | null }> {
+  const { results } = await env.ANNUAIRE.prepare(`SELECT id FROM titulaires WHERE ${FINI} AND id > ? ORDER BY id LIMIT ?`)
+    .bind(apres, page)
+    .all<{ id: string }>();
+  const titulaires = results.map((l) => l.id);
+  return { titulaires, suite: titulaires.length === page ? titulaires[titulaires.length - 1] : null };
+}
+
 /** Le passage du cron : une ligne de journal, des nombres seulement. */
 export async function passageDuJour(env: Env, maintenant = Date.now()): Promise<void> {
   const mode = modeEffacement(env);

@@ -207,6 +207,20 @@ export async function pageClones(b: Base, a: Acces, demande: unknown, env: Env =
 const PAR_PAGE = 9;
 
 /** L'adresse d'un titulaire, le titre de sa fiche dans la toile ; null sans compte lié ici. */
+/**
+ * Une page des titulaires dont l'effacement à douze mois est fini (GET /interne/admin/effaces de la porte, E9) : des
+ * identifiants opaques, par ordre, après `apres` ; `suite` pour la page suivante, null à la dernière. Une réponse mal formée,
+ * une porte qui ne connaît pas la route (404) ou une suite qui ne progresse pas : une panne (Refus 502), jamais une page vide.
+ */
+export async function effacesFinisALaPorte(apres: string, env: Env = process.env): Promise<{ titulaires: string[]; suite: string | null }> {
+  const p = await aLaPorte<{ titulaires?: unknown; suite?: unknown }>(`/interne/admin/effaces?apres=${encodeURIComponent(apres)}`, undefined, env);
+  const titulaires = p?.titulaires;
+  if (!Array.isArray(titulaires) || !titulaires.every((t) => identifiant(t) === t)) throw new Refus(502, TCA.porteMuette);
+  const suite = p!.suite ?? null;
+  if (suite !== null && (identifiant(suite) !== suite || suite <= apres || suite !== titulaires[titulaires.length - 1])) throw new Refus(502, TCA.porteMuette);
+  return { titulaires: titulaires as string[], suite: suite as string | null };
+}
+
 export async function courrielDuTitulaire(b: Base, titulaire: string): Promise<string | null> {
   return (await courrielsDesTitulaires(b, [titulaire])).get(titulaire) ?? null;
 }

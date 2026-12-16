@@ -8,6 +8,7 @@ import { enCours, listerMembres, membreEnCours } from "./membres";
 import { TA } from "./textes";
 import { jourZurich, joursZurich, messagesDepuis, messagesParJour } from "./usage";
 import { cloneDe, effacerALaPorte, RefusPorte, revoquerClone } from "@/lib/clone";
+import { effacesFinisALaPorte } from "./clones";
 import { refusDeLOptionB } from "@/lib/donnees/recopie";
 import { exigerRecopie } from "./recopie";
 import { TCA } from "./textes-clones";
@@ -300,13 +301,129 @@ async function supprimerLeCompte(b: Base, a: Acces, id: string, titulaire: strin
       }
     }
   }
+  await effacerLeCompteIci(b, id, "suppression d'un compte par l'équipe");
+}
+
+/**
+ * Le compte de la console, tout entier, par la suppression partagée (effacerCompteEnAttente) : la seule écriture de ce geste,
+ * pour l'équipe comme pour la fermeture des comptes effacés. Une panne de l'option B : 503, rien n'est supprimé.
+ */
+async function effacerLeCompteIci(b: Base, id: string, qui: string): Promise<void> {
   try {
     await effacerCompteEnAttente(b, id);
   } catch (e) {
     if (!refusDeLOptionB(e)) throw e;
-    console.error("suppression d'un compte par l'équipe :", e instanceof Error ? e.name : "panne");
+    console.error(`${qui} :`, e instanceof Error ? e.name : "panne");
     throw new Refus(503, TA.erreurInterne);
   }
+}
+
+/**
+ * La fermeture des comptes effacés (E9, troisième pièce) : quand le clone a effacé un titulaire au bout de douze mois sans
+ * retour (clone/src/porte/effacement-douze.ts), son compte de la console (l'adresse, la connexion, le lien au clone) reste ;
+ * sans cette fermeture, « tout est effacé » (conditions, section 11) ne serait pas vrai.
+ *
+ * La console balaie (le clone ne la prévient pas) : elle lit à la porte la liste des effacements FINIS (effacesFinisALaPorte :
+ * décidés, le client de Stripe retiré, l'empreinte remplacée ; un état dont aucune route ne revient), puis ferme chez elle le
+ * compte lié à chacun. Jamais une ligne seulement fermée (« a-relire ») ni décidée sans être finie : la porte ne les rend pas.
+ * La porte n'est jamais appelée pour effacer : le clone est déjà effacé, et un appel à /interne/effacer sur un titulaire
+ * vivant l'effacerait. Rejouable : un compte déjà fermé n'a plus de lien, il est passé sans bruit.
+ *
+ * Laissés, jamais fermés : un compte qui a une ligne dans l'équipe (admin_membre, même échue) ou des agents (une entreprise),
+ * comme pour la suppression par l'équipe. Fermé par défaut (FERMETURE_EFFACES) : « a-vide » ne fait que dire ce qu'il
+ * fermerait, « ouverte » ferme.
+ */
+export type ModeFermeture = "fermee" | "a-vide" | "ouverte";
+type EnvFermeture = Record<string, string | undefined>;
+/** « fermee » sauf « a-vide » ou « ouverte » écrits tels quels. */
+export const modeFermeture = (env: EnvFermeture = process.env): ModeFermeture =>
+  env.FERMETURE_EFFACES === "a-vide" || env.FERMETURE_EFFACES === "ouverte" ? env.FERMETURE_EFFACES : "fermee";
+
+/** Les comptes fermés au plus par passage : le reste attend le passage suivant. */
+export const LOT_FERMETURE = 20;
+/** Les pages lues au plus à la porte par passage (500 titulaires chacune, clone/src/porte/effacement-douze.ts). */
+const PAGES_MAX = 200;
+
+export type RapportFermeture = {
+  mode: ModeFermeture;
+  /** Les titulaires effacés dont le compte de la console serait fermé (à vide) ou l'a été (ouverte), dans ce passage. */
+  aFermer: string[];
+  /** Fermés par ce passage (ouverte seulement). */
+  fermes: string[];
+  /** Laissés, avec la raison : « equipe », « agents ». */
+  laisses: { titulaire: string; raison: "equipe" | "agents" }[];
+  /** La fermeture a échoué : le passage s'arrête là, le suivant reprend. */
+  echecs: string[];
+  /** Plus de LOT_FERMETURE comptes à fermer : le reste attend. */
+  lotPlein: boolean;
+};
+
+/** Un passage de la fermeture, en `mode` (par défaut celui du drapeau). La porte muette lève Refus : rien n'est fermé. */
+export async function fermerComptesEffaces(b: Base, mode: ModeFermeture = modeFermeture(), env: EnvFermeture = process.env): Promise<RapportFermeture> {
+  const r: RapportFermeture = { mode, aFermer: [], fermes: [], laisses: [], echecs: [], lotPlein: false };
+  if (mode === "fermee") return r;
+  let apres = "";
+  for (let n = 0; n < PAGES_MAX; n++) {
+    const page = await effacesFinisALaPorte(apres, env);
+    for (const titulaire of page.titulaires) {
+      const lien = await b.un<{ utilisateur: string }>("SELECT utilisateur FROM clone_compte WHERE titulaire = ?", titulaire);
+      if (!lien) continue; // déjà fermé
+      const id = lien.utilisateur;
+      if (await b.un("SELECT 1 AS n FROM admin_membre WHERE utilisateur = ?", id)) {
+        r.laisses.push({ titulaire, raison: "equipe" });
+        continue;
+      }
+      if (await b.un("SELECT 1 AS n FROM agent WHERE utilisateur = ?", id)) {
+        r.laisses.push({ titulaire, raison: "agents" });
+        continue;
+      }
+      if (r.aFermer.length >= LOT_FERMETURE) {
+        r.lotPlein = true;
+        return r;
+      }
+      r.aFermer.push(titulaire);
+      if (mode !== "ouverte") continue;
+      try {
+        await effacerLeCompteIci(b, id, "fermeture d'un compte effacé");
+      } catch (e) {
+        console.error("fermeture d'un compte effacé :", e instanceof Error ? e.name : "panne");
+        r.echecs.push(titulaire);
+        return r;
+      }
+      r.fermes.push(titulaire);
+    }
+    if (!page.suite) return r;
+    apres = page.suite;
+  }
+  return r;
+}
+
+/** Le dernier passage de ce serveur : une fois par heure au plus, quelle que soit la page qui le demande. */
+let derniereFermeture = 0;
+const FERMETURE_MS = 3_600_000;
+
+/**
+ * La fermeture des comptes effacés (fermerComptesEffaces) au passage par la page de connexion, une fois par heure au plus,
+ * sans jamais faire attendre la page ni la faire échouer. Une ligne de journal : des nombres, et à vide les titulaires
+ * (identifiants opaques) qu'elle fermerait, pour être lue avant toute ouverture.
+ */
+export function fermerEffacesAuPassage(b: Base, maintenant = Date.now(), env: EnvFermeture = process.env): Promise<void> {
+  const mode = modeFermeture(env);
+  if (mode === "fermee" || maintenant - derniereFermeture < FERMETURE_MS) return Promise.resolve();
+  derniereFermeture = maintenant;
+  return fermerComptesEffaces(b, mode, env).then(
+    (r) =>
+      console.log(JSON.stringify({
+        console: "fermeture-effaces",
+        mode,
+        aFermer: mode === "a-vide" ? r.aFermer : r.aFermer.length,
+        fermes: r.fermes.length,
+        laisses: r.laisses.length,
+        echecs: r.echecs.length,
+        lotPlein: r.lotPlein,
+      })),
+    () => console.error("fermeture des comptes effacés : porte muette"),
+  );
 }
 
 /** Le compte lié à ce titulaire (clone_compte) ; aucun, 404. */
