@@ -8,7 +8,7 @@ import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../../src/porte/instances";
 import { passage as passageAvis } from "../../src/porte/effacement";
-import { doitEffacer, passage } from "../../src/porte/effacement-douze";
+import { doitEffacer, passage, passageDuJour } from "../../src/porte/effacement-douze";
 import { arreterPourEffacement } from "../../src/porte/paiement";
 import { passage as passageVeille } from "../../src/porte/veille";
 import { hmac } from "../../src/titulaire/chiffrement";
@@ -250,7 +250,8 @@ describe("l'effacement à douze mois, paiement réel simulé", () => {
     const { t } = await averti();
     const id = t.titulaire;
     const permis = await averti_permis(id);
-    const fermer = () => env.ANNUAIRE.prepare("UPDATE titulaires SET etat = 'efface', efface_le = ?, efface_etape = 'a-relire' WHERE id = ?").bind(permis, id).run();
+    // Fermé il y a deux heures : plus récent, la ligne est peut-être encore relue par un autre passage.
+    const fermer = () => env.ANNUAIRE.prepare("UPDATE titulaires SET etat = 'efface', efface_le = ?, efface_etape = 'a-relire' WHERE id = ?").bind(permis - 2 * 3_600_000, id).run();
     await fermer();
     // Un accès offert arrivé dans l'instance pendant la fermeture : la ligne est rouverte telle quelle, rien n'est effacé.
     const moi = await instanceDe(env, id, "europe");
@@ -268,6 +269,27 @@ describe("l'effacement à douze mois, paiement réel simulé", () => {
     const r2 = await passage(env, permis, "ouverte");
     expect(r2).toMatchObject({ aRelire: [id], effaces: [id], echecs: [] });
     expect(await instanceVide(id)).toBe(true);
+  });
+
+  it("une ligne en attente de relecture, le drapeau repassé à vide : le cron la rouvre ; la route n'écrit rien", async () => {
+    const { t } = await averti();
+    const id = t.titulaire;
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET etat = 'efface', efface_le = ?, efface_etape = 'a-relire' WHERE id = ?").bind(Date.now() - 2 * 3_600_000, id).run();
+    expect((await appel("/interne/admin/effacement-douze-mois", { jeton: ADMIN })).corps.aRelire).toEqual([id]);
+    expect((await ligne(id)).etat).toBe("efface");
+    await passageDuJour({ ...env, EFFACEMENT: "a-vide" });
+    expect(await ligne(id)).toMatchObject({ etat: "actif", efface_etape: null, efface_le: null });
+    expect(await instanceVide(id)).toBe(false);
+  });
+
+  it("une ligne décidée puis coupée par l'équipe : jamais finie, montrée", async () => {
+    const { t } = await averti();
+    const id = t.titulaire;
+    const permis = await averti_permis(id);
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET etat = 'efface', efface_le = ?, efface_etape = 'decidee', coupe = 1 WHERE id = ?").bind(permis, id).run();
+    const r = await passage(env, permis, "ouverte");
+    expect(r).toMatchObject({ bloquees: [id], aFinir: [], finis: [] });
+    expect(await instanceVide(id)).toBe(false);
   });
 
   it("un retour à un instant donné armé : refus avant de fermer", async () => {

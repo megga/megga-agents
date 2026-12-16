@@ -97,6 +97,8 @@ export type Rapport = {
   echecs: string[];
   /** Lignes fermées par un passage interrompu avant la seconde relecture : relues, puis confirmées ou rouvertes. */
   aRelire: string[];
+  /** Décidés puis coupés par l'équipe : laissés fermés, jamais finis ; à regarder à la main. */
+  bloquees: string[];
   /** Effacements interrompus par un passage d'avant, à finir. */
   aFinir: string[];
   /** Ceux d'entre eux finis par ce passage (en « ouverte »), à part de `effaces`. */
@@ -124,6 +126,10 @@ const CANDIDAT =
 const A_FINIR = "etat = 'efface' AND efface_etape = 'decidee' AND stripe_client IS NOT NULL AND coupe = 0";
 /** Une ligne fermée dont la seconde relecture de l'instance n'a pas abouti (passage interrompu) : à relire, puis confirmer ou rouvrir. */
 const A_RELIRE = "etat = 'efface' AND efface_etape = 'a-relire'";
+/** Une ligne décidée que l'équipe a coupée entre-temps : jamais finie par ce passage, montrée dans le rapport. */
+const BLOQUEES = "etat = 'efface' AND efface_etape = 'decidee' AND stripe_client IS NOT NULL AND coupe <> 0";
+/** Une heure : une ligne fermée plus récente est peut-être encore relue par un autre passage, elle n'est pas reprise. */
+const RELIRE_APRES = 3_600_000;
 
 /**
  * Un passage : d'abord les effacements interrompus, finis ; puis les candidats de l'annuaire, parcourus par identifiant depuis un
@@ -131,11 +137,13 @@ const A_RELIRE = "etat = 'efface' AND efface_etape = 'a-relire'";
  * `mode` peut être forcé à « a-vide » (la route de l'administration). `depart` : pour les essais.
  */
 export async function passage(env: Env, maintenant = Date.now(), mode: ModeEffacement = modeEffacement(env), depart = departAuHasard()): Promise<Rapport> {
-  const r: Rapport = { mode, examines: 0, effaces: [], vivants: [], refuses: [], bouges: [], echecs: [], aRelire: [], aFinir: [], finis: [], lotPlein: false, panneStripe: false };
+  const r: Rapport = { mode, examines: 0, effaces: [], vivants: [], refuses: [], bouges: [], echecs: [], bloquees: [], aRelire: [], aFinir: [], finis: [], lotPlein: false, panneStripe: false };
   if (mode === "fermee" || modeVoulu(env) !== "reel" || !cleEnOrdre(env)) return r;
   let echecsDeSuite = 0;
-  const { results: aRelire } = await env.ANNUAIRE.prepare(`SELECT ${COLONNES} FROM titulaires WHERE ${A_RELIRE} ORDER BY id LIMIT ?`)
-    .bind(LOT_EFFACEMENT)
+  const { results: bloquees } = await env.ANNUAIRE.prepare(`SELECT id FROM titulaires WHERE ${BLOQUEES} ORDER BY id LIMIT 100`).all<{ id: string }>();
+  r.bloquees = bloquees.map((b) => b.id);
+  const { results: aRelire } = await env.ANNUAIRE.prepare(`SELECT ${COLONNES} FROM titulaires WHERE ${A_RELIRE} AND efface_le < ? ORDER BY id LIMIT ?`)
+    .bind(maintenant - RELIRE_APRES, LOT_EFFACEMENT)
     .all<LigneAvis>();
   for (const l of aRelire) {
     r.aRelire.push(l.id);
@@ -244,9 +252,14 @@ async function confirmer(env: Env, l: LigneAvis, maintenant: number, r: Rapport)
       r.bouges.push(l.id);
       return "perdu";
     }
-    await env.ANNUAIRE.prepare("UPDATE titulaires SET etat = 'actif', efface_le = NULL, efface_etape = NULL WHERE id = ? AND etat = 'efface' AND efface_etape = 'a-relire'")
+    const rouvert = await env.ANNUAIRE.prepare("UPDATE titulaires SET etat = 'actif', efface_le = NULL, efface_etape = NULL WHERE id = ? AND etat = 'efface' AND efface_etape = 'a-relire'")
       .bind(l.id)
       .run();
+    // Rien rouvert : un autre passage a décidé entre-temps, ce refus n'a rien empêché.
+    if (!rouvert.meta.changes) {
+      r.bouges.push(l.id);
+      return "perdu";
+    }
     r.refuses.push({ id: l.id, raison: encore.raison });
     return "rouvert";
   } catch {
@@ -285,7 +298,7 @@ async function finir(env: Env, id: string, zone: string, r: Rapport): Promise<"f
     await (await instanceDe(env, id, zone)).effacer();
     await env.ANNUAIRE.batch([
       env.ANNUAIRE.prepare(
-        "UPDATE titulaires SET empreinte_courriel = 'efface:' || id, stripe_client = NULL, abonnement = NULL, vu_le = NULL, sans_le = NULL, veille_le = NULL, avis_effacement_le = NULL WHERE id = ? AND etat = 'efface'",
+        "UPDATE titulaires SET empreinte_courriel = 'efface:' || id, stripe_client = NULL, abonnement = NULL, vu_le = NULL, sans_le = NULL, veille_le = NULL, avis_effacement_le = NULL WHERE id = ? AND etat = 'efface' AND efface_etape = 'decidee'",
       ).bind(id),
       ...parrainage.aEffacer(env, id),
     ]);
@@ -300,6 +313,14 @@ async function finir(env: Env, id: string, zone: string, r: Rapport): Promise<"f
 /** Le passage du cron : une ligne de journal, des nombres seulement. */
 export async function passageDuJour(env: Env, maintenant = Date.now()): Promise<void> {
   const mode = modeEffacement(env);
+  // Hors de « ouverte », une ligne fermée par un passage interrompu avant sa seconde relecture ne serait jamais relue : elle est
+  // rouverte telle quelle (rien n'a été effacé). Seul le cron le fait, jamais la route de l'administration, qui n'écrit rien.
+  if (mode !== "ouverte") {
+    const r = await env.ANNUAIRE.prepare(`UPDATE titulaires SET etat = 'actif', efface_le = NULL, efface_etape = NULL WHERE ${A_RELIRE} AND efface_le < ?`)
+      .bind(maintenant - RELIRE_APRES)
+      .run();
+    if (r.meta.changes) console.log(JSON.stringify({ porte: "effacement-douze-rouverts", n: r.meta.changes }));
+  }
   if (mode === "fermee") return;
   const r = await passage(env, maintenant, mode);
   console.log(
@@ -313,6 +334,7 @@ export async function passageDuJour(env: Env, maintenant = Date.now()): Promise<
       bouges: r.bouges.length,
       echecs: r.echecs.length,
       aRelire: r.aRelire.length,
+      bloquees: r.bloquees.length,
       aFinir: r.aFinir.length,
       finis: r.finis.length,
       lotPlein: r.lotPlein,
