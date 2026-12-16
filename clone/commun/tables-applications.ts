@@ -76,6 +76,9 @@ import formbricks from "../../atelier/gabarits/catalogue/_applications/formbrick
 import ghost from "../../atelier/gabarits/catalogue/_applications/ghost.json";
 import harvest from "../../atelier/gabarits/catalogue/_applications/harvest.json";
 import toggl from "../../atelier/gabarits/catalogue/_applications/toggl.json";
+import instagram from "../../atelier/gabarits/catalogue/_applications/instagram.json";
+import google_business_profile from "../../atelier/gabarits/catalogue/_applications/google_business_profile.json";
+import youtube from "../../atelier/gabarits/catalogue/_applications/youtube.json";
 import type { DeclarationForme } from "./formes";
 
 /** Chaque fichier livré, par son nom (sans « .json »), dans l'ordre des tables (plus haut). */
@@ -154,6 +157,12 @@ export const FICHIERS_APPLICATIONS: readonly (readonly [string, unknown])[] = Ob
   // en lecture seule.
   ["harvest", harvest],
   ["toggl", toggl],
+  // La vague W19 du plan 29 : les statistiques d'Instagram et les avis de Google Business Profile, chacune par sa coupe (la
+  // forme nommée de l'établissement est dans commun/identifiants.ts, FORMES_NOMMEES) ; YouTube, dont les statistiques
+  // reçoivent leur premier geste, sans coupe.
+  ["instagram", instagram],
+  ["google_business_profile", google_business_profile],
+  ["youtube", youtube],
 ] as const);
 
 export const VERSION_APPLICATIONS = 1;

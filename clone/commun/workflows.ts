@@ -68,6 +68,7 @@ import signature_contrats from "../../atelier/gabarits/catalogue/_workflows/_par
 import site_web from "../../atelier/gabarits/catalogue/_workflows/_partages/site_web.json";
 import tableurs_bases from "../../atelier/gabarits/catalogue/_workflows/_partages/tableurs_bases.json";
 import suivi_temps from "../../atelier/gabarits/catalogue/_workflows/_partages/suivi_temps.json";
+import avis_clients from "../../atelier/gabarits/catalogue/_workflows/_partages/avis_clients.json";
 import { champsControles } from "./ecritures";
 import { CHAMP_APPLICATION, CHAMP_FICHE, gesteDe, estGeste, GESTES_DU_TITULAIRE, GESTES_FICHES, PREFIXE_GESTE, TEXTE_LIBRE } from "./gestes";
 import { definition, specialiste } from "./specialistes";
@@ -1263,6 +1264,7 @@ export const PARTAGES_PAR_FAMILLE: Record<string, unknown> = {
   site_web,
   tableurs_bases,
   suivi_temps,
+  avis_clients,
 };
 
 /** Les workflows partagés livrés, tels quels, en une seule liste (lirePartages). */

@@ -703,7 +703,8 @@ describe("le tableau de la semaine, version 2", () => {
   });
 
   it("la limite de 50 campagnes : écrite dans le code pour ce seul geste, relue dans la table", () => {
-    expect(COUPES_DITES).toEqual({ publicite__rapport: { conversion: GAQL, plafond: 50 } });
+    // W19 : les termes de recherche, de même (test/workflows-w19-*.test.ts).
+    expect(COUPES_DITES).toEqual({ publicite__rapport: { conversion: GAQL, plafond: 50 }, publicite__termes_recherche: { conversion: GAQL, plafond: 50 } });
     expect(Object.isFrozen(COUPES_DITES) && Object.isFrozen(COUPES_DITES.publicite__rapport)).toBe(true);
     expect(coupeDe("publicite__rapport", "googleads", "GOOGLEADS_SEARCH_GAQL")).toBe(COUPES_DITES.publicite__rapport);
     for (const [g, a, o] of [["publicite__budget", "googleads", "GOOGLEADS_SEARCH_GAQL"], ["publicite__rapport", "metaads", "GOOGLEADS_SEARCH_GAQL"], ["__proto__", "googleads", "GOOGLEADS_SEARCH_GAQL"]])

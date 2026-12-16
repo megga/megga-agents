@@ -460,8 +460,8 @@ describe("la couture des écritures contrôlées", () => {
       // Le lot A3 : la réponse à un ticket Freshservice (test/workflows-a3.test.ts).
       // W18 : la note privée d'un ticket Freshservice (test/workflows-w18-support.test.ts).
       freshservice: { ai_reply_to_ticket: { body: "texte" }, ai_add_ticket_note: { body: "texte" } },
-      // Le lot A7 : l'article en brouillon de Ghost (test/workflows-a7.test.ts).
-      ghost: { ghost_create_post: { title: "ligne", html: "article" } },
+      // Le lot A7 : l'article en brouillon de Ghost (test/workflows-a7.test.ts) ; W19 : la page, de même.
+      ghost: { ghost_create_post: { title: "ligne", html: "article" }, ghost_create_page: { title: "ligne", html: "article" } },
     });
     expect(Object.isFrozen(ECRITURES_CONTROLEES) && Object.isFrozen(ECRITURES_CONTROLEES.wordpress) && Object.isFrozen(ECRITURES_CONTROLEES.wordpress.create_blog_post)).toBe(true);
     expect(Object.isFrozen(ECRITURES_CONTROLEES.pipedrive) && Object.isFrozen(ECRITURES_CONTROLEES.pipedrive.create_activity) && Object.isFrozen(CHAMPS_FERMES.pipedrive.create_activity)).toBe(true);

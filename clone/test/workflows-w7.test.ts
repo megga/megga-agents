@@ -320,6 +320,8 @@ describe("la table de W7 : relue au chargement", () => {
       "espaces_bitbucket", "depots_bitbucket", "shortcodes_workable",
       // A7 : l'enquête Formbricks (test/workflows-a7.test.ts).
       "enquetes_formbricks",
+      // W19 : l'établissement Google Business Profile (test/workflows-w19-*.test.ts).
+      "etablissements_google_business",
     ]);
   });
 

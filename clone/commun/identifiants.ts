@@ -45,6 +45,13 @@ export const PROPRIETE_SEARCH_CONSOLE = new RegExp(`^(?=.{1,300}$)(?:https?://${
  * l'appel, et n'y ajoute rien. Aucun invisible (commun/gestes.ts, INVISIBLES_AIRTABLE) ; un accent combinant reste permis.
  */
 export const TABLE_AIRTABLE = /^(?:tbl[A-Za-z0-9]{14}|(?![^]*[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800])(?=.{1,100}$)[\p{L}\p{N}](?:[\p{L}\p{M}\p{N} _'’()-]*[\p{L}\p{M}\p{N})])?)$/u;
+/**
+ * Un établissement Google Business Profile (W19, choix de Julien du 16.12.2026) : « accounts/<numéro>/locations/<numéro> »,
+ * en ASCII, chaque numéro de 1 à 25 chiffres, sans zéro en tête. Ni espace, ni barre de plus, ni lettre, ni « ? », ni « # »,
+ * ni « % », ni autre préfixe : la valeur part telle quelle dans le nom de la ressource lue (`location_name`), et n'y ajoute
+ * rien. Un préfixe de MEGGA (commun/gestes.ts, PREFIXE) ne porte qu'un numéro : celui-ci en a deux.
+ */
+export const ETABLISSEMENT_GOOGLE_BUSINESS = /^accounts\/[1-9][0-9]{0,24}\/locations\/[1-9][0-9]{0,24}$/;
 
 /**
  * Les formes du code qu'un fichier peut nommer (« nommee ») : celles qu'aucun genre ne dit. Les trois de PandaDoc et le nom
@@ -58,6 +65,7 @@ export const FORMES_NOMMEES = Object.freeze({
   destinataire_pandadoc: DESTINATAIRE_PANDADOC,
   role_pandadoc: ROLE_PANDADOC,
   nom_expediteur_mailerlite: NOM_EXPEDITEUR_MAILERLITE,
+  etablissement_google_business: ETABLISSEMENT_GOOGLE_BUSINESS,
 });
 /** Une forme résolue : son genre, le nom de la forme du code pour « nommee », et l'expression qui juge la valeur reçue. */
 export type FormeIdentifiant = Readonly<{ genre: DeclarationIdentifiant["genre"]; nom?: keyof typeof FORMES_NOMMEES; re: RegExp }>;

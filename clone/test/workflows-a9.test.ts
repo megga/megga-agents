@@ -116,7 +116,7 @@ describe("A9 : la famille, le geste et le graphe, relus au chargement", () => {
   it("la famille suivi_temps : Harvest et Toggl, rien d'autre ; dans les cinq spécialistes, à la fin de leurs familles ; ni Clockify, ni le comptable", () => {
     const familles = (specialistesJson as Json).familles as Record<string, string[]>;
     expect(familles.suivi_temps).toEqual(["harvest", "toggl"]);
-    expect(Object.keys(familles).at(-1)).toBe("suivi_temps");
+    expect(Object.keys(familles).at(-2)).toBe("suivi_temps");
     for (const [f, l] of Object.entries(familles)) if (f !== "suivi_temps") for (const a of ["harvest", "toggl"]) expect(l, `${f} ${a}`).not.toContain(a);
     for (const l of Object.values(familles)) expect(l).not.toContain("clockify");
     const d = definition();
@@ -138,7 +138,7 @@ describe("A9 : la famille, le geste et le graphe, relus au chargement", () => {
 
   it("le graphe : à la fin de son fichier, version 1, de MEGGA, pour le titulaire seul, recopié sous ses cinq spécialistes", () => {
     expect((PARTAGES_PAR_FAMILLE.suivi_temps as Json[]).map((x) => x.nom)).toEqual([NOM]);
-    expect(Object.keys(PARTAGES_PAR_FAMILLE).at(-1)).toBe("suivi_temps");
+    expect(Object.keys(PARTAGES_PAR_FAMILLE).at(-2)).toBe("suivi_temps");
     const x = partage();
     expect(x.specialistes).toEqual(RATTACHES);
     expect(x.workflow.metadata).toEqual({ version: 1, source: "MEGGA", parLeTitulaire: true });
@@ -194,7 +194,8 @@ describe("A9 : la famille, le geste et le graphe, relus au chargement", () => {
 
 describe("A9 : les fichiers des deux applications", () => {
   it("Harvest et Toggl ferment la liste importée ; Harvest épinglé à sa version ; Toggl sans version", () => {
-    expect(FICHIERS_APPLICATIONS.slice(-2).map(([n]) => n)).toEqual(["harvest", "toggl"]);
+    // Les trois de W19 les suivent (test/workflows-w19-*.test.ts).
+    expect(FICHIERS_APPLICATIONS.slice(-5, -3).map(([n]) => n)).toEqual(["harvest", "toggl"]);
     expect((harvestOutils as Json).version).toBe("20261216_00");
     expect((harvestOutils as Json).outils.map((o: Json) => o.slug)).toEqual(["HARVEST_REPORT_TIME_BY_CLIENT"]);
     expect(GESTES.get(GESTE)!.applications.toggl.version).toBeUndefined();

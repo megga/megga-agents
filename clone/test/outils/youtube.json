@@ -1,0 +1,42 @@
+{
+  "application": "youtube",
+  "version": "20261211_00",
+  "outils": [
+    {
+      "slug": "YOUTUBE_QUERY_ANALYTICS",
+      "name": "Query YouTube Analytics",
+      "description": "Query a channel or content owner's YouTube Analytics result table.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "string"
+          },
+          "startDate": {
+            "type": "string"
+          },
+          "endDate": {
+            "type": "string"
+          },
+          "metrics": {
+            "type": "string"
+          },
+          "dimensions": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ids",
+          "startDate",
+          "endDate",
+          "metrics"
+        ]
+      },
+      "tags": [
+        "readOnlyHint",
+        "openWorldHintImportant",
+        "analytics"
+      ]
+    }
+  ]
+}

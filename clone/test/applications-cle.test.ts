@@ -594,6 +594,8 @@ describe("le Worker d'applications", () => {
       "workable move_candidate_ai account_subdomain",
       // A7 : l'article Ghost ne porte que son titre, son corps, son statut et son adresse (test/workflows-a7.test.ts).
       ...["published_at", "custom_excerpt", "feature_image", "featured", "visibility", "tags", "authors", "meta_title", "meta_description"].map((c) => `ghost ghost_create_post ${c}`),
+      // W19 : la page Ghost, de même.
+      ...["published_at", "custom_excerpt", "feature_image", "featured", "visibility", "tags", "authors", "meta_title", "meta_description"].map((c) => `ghost ghost_create_page ${c}`),
     ]);
     for (const { a, action, champ } of entrees) {
       const nom = `${a.id} ${action} ${champ}`;

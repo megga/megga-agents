@@ -53,6 +53,58 @@
         "pins",
         "standard-tier"
       ]
+    },
+    {
+      "slug": "PINTEREST_GET_ACCOUNT_ANALYTICS",
+      "name": "Get Account Analytics",
+      "description": "Get aggregate Pinterest account analytics over a UTC date range, with optional metric, content, platform, source, and split filters.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "start_date": {
+            "type": "string"
+          },
+          "end_date": {
+            "type": "string"
+          },
+          "metric_types": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "ENGAGEMENT",
+                "ENGAGEMENT_RATE",
+                "IMPRESSION",
+                "OUTBOUND_CLICK",
+                "OUTBOUND_CLICK_RATE",
+                "PIN_CLICK",
+                "PIN_CLICK_RATE",
+                "SAVE",
+                "SAVE_RATE"
+              ],
+              "type": "string"
+            }
+          },
+          "split_field": {
+            "type": "string",
+            "enum": [
+              "NO_SPLIT",
+              "APP_TYPE",
+              "OWNED_CONTENT",
+              "SOURCE",
+              "PIN_FORMAT"
+            ]
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ]
+      },
+      "tags": [
+        "readOnlyHint",
+        "analytics",
+        "idempotentHint"
+      ]
     }
   ]
 }

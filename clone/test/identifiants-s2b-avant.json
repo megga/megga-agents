@@ -1,7 +1,7 @@
 {
  "sondes": {
-  "nombre": 38592,
-  "empreinte": "71e94411679c1994210c60c2ad27e6fc38e2a5735000f874bcd9383c2e53ff84"
+  "nombre": 40220,
+  "empreinte": "6c1bcdb3b9f1be31c1a4a7dfe335bac5d759092b1c1f708efb5eb0caa24c20fb"
  },
  "chemins": [
   [
@@ -429,6 +429,24 @@
    "workable",
    "job_shortcode",
    "shortcodes_workable"
+  ],
+  [
+   "emailing__ajouter_contact",
+   "mailchimp",
+   "list_id",
+   "audiences_mailchimp"
+  ],
+  [
+   "referencement__pages",
+   "google_search_console",
+   "site_url",
+   "proprietes_search_console"
+  ],
+  [
+   "avis_clients__avis_recents",
+   "google_business_profile",
+   "location_name",
+   "etablissements_google_business"
   ],
   [
    "(cellules)",
@@ -9257,6 +9275,28 @@
     38487
    ],
    38489
+  ],
+  "etablissements_google_business": [
+   38592,
+   38598,
+   [
+    38600,
+    38601
+   ],
+   38626,
+   38629,
+   38740,
+   38746,
+   38749,
+   38774,
+   38777,
+   39221,
+   39486,
+   39924,
+   39930,
+   39933,
+   39958,
+   39961
   ],
   "etapes_hubspot": [
    [

@@ -142,7 +142,8 @@ describe("la table du lot N2", () => {
     // La tâche demanderait un identifiant lu (leadId, entityId) dans une écriture : la règle P2, acceptée pour Pipedrive seul.
     const tache = GESTES.get("crm__creer_tache")!;
     expect([tache.applications.close, tache.applications.folk]).toEqual([undefined, undefined]);
-    for (const g of Object.values((table as Json).gestes) as Json[]) for (const a of ["odoo", "invoiceninja", "klaviyo"]) if (g.genre === "engager") expect(g.applications[a]).toBeUndefined();
+    // W19 : Klaviyo reçoit l'ajout d'un abonné, rien d'autre (test/workflows-w19-*.test.ts).
+    for (const [n, g] of Object.entries((table as Json).gestes) as [string, Json][]) for (const a of ["odoo", "invoiceninja", "klaviyo"]) if (g.genre === "engager" && (n !== "emailing__ajouter_contact" || a !== "klaviyo")) expect(g.applications[a], `${n} ${a}`).toBeUndefined();
   });
 
   it("les quatre applications fermées : leurs écritures contrôlées, leurs champs fermés, rien d'autre", () => {
