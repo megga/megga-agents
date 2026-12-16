@@ -1,0 +1,195 @@
+// L'avis des onze mois (conditions, section 11 ; E9, première pièce) : « Après une résiliation, votre compte reste ouvert sans
+// abonnement : après 30 jours sans visite, le clone se met en veille ; au bout de 11 mois, nous vous écrivons ; au bout de
+// 12 mois sans retour, tout est effacé. » Cette pièce n'envoie que l'avis (a-effacement) : RIEN N'EST EFFACÉ ICI.
+// L'effacement viendra dans une pièce à part, derrière son propre drapeau, et relira la date que l'instance a annoncée.
+//
+// Un passage par jour (le second cron de wrangler.jsonc), fermé par défaut (AVIS_EFFACEMENT) : « a-vide » ne fait que lister
+// ce qu'il ferait, « ouverte » écrit. La route de l'administration (GET /interne/admin/effacement) le joue toujours à vide.
+//
+// Un compte n'est averti que s'il est déjà en veille POUR CETTE RÉSILIATION (`veille_le >= sans_le`, src/porte/veille.ts) :
+// la veille a donc été annoncée, et aucune visite n'a eu lieu depuis (une visite lève la veille). Puis, comme pour la veille,
+// tous ses abonnements relus chez Stripe, et l'instance qui confirme qu'elle est sans abonnement avant d'écrire.
+//
+// Les onze mois se comptent comme les douze de `effacementLe` : depuis le dernier signe de vie (la fin de l'abonnement, ou
+// la dernière visite si elle est plus récente). La date annoncée est `effacementLe`, mais jamais moins d'un mois après
+// l'avis : un passage resté fermé longtemps n'annonce pas une date passée, ni trop proche (« dans un mois », dit l'e-mail).
+
+import type { Env } from "../env";
+import { instanceDe } from "./instances";
+import { abonnementsDu, cleEnOrdre, modeVoulu, moisApres, ouAbsent, PanneStripe } from "./stripe";
+import { BLOQUANTS, departAuHasard, dernierSigne, effacementLe, type LigneVeille } from "./veille";
+
+const JOUR = 86_400_000;
+/** Onze mois sans retour : l'avis. */
+export const AVIS_MOIS = 11;
+/**
+ * Le tri de l'annuaire, avant le calcul exact : onze mois durent au moins 334 jours (un 31 mars et le 28 février d'après).
+ * 330 laisse de la marge ; seul `doitAvertir` décide.
+ */
+const AVIS_JOURS_AU_MOINS = 330;
+/** Les comptes examinés au plus par passage : une lecture chez Stripe chacun, comme la veille (LOT_VEILLE). */
+export const LOT_AVIS = 200;
+const PAGE = 50;
+/** Autant d'avis en échec à la suite, sans un seul envoi entre eux : l'envoi est en panne, le passage s'arrête. */
+const ECHECS_MAX = 5;
+/** Le cron de ce passage (wrangler.jsonc), à part de celui de la veille : chacun garde ses lectures chez Stripe. */
+export const CRON_AVIS = "47 3 * * *";
+
+export type ModeAvis = "fermee" | "a-vide" | "ouverte";
+/** « fermee » sauf « a-vide » ou « ouverte » écrits tels quels. */
+export const modeAvis = (env: Env): ModeAvis =>
+  env.AVIS_EFFACEMENT === "a-vide" || env.AVIS_EFFACEMENT === "ouverte" ? env.AVIS_EFFACEMENT : "fermee";
+
+export type LigneAvis = LigneVeille & { avis_effacement_le: number | null };
+
+/** Le jour de l'avis : onze mois après le dernier signe de vie. */
+export const avisLe = (l: Pick<LigneVeille, "sans_le" | "vu_le">): number => moisApres(dernierSigne(l), AVIS_MOIS);
+
+/** La date annoncée : douze mois après le dernier signe de vie, et au moins un mois après l'avis. */
+export const annonceLe = (l: Pick<LigneVeille, "sans_le" | "vu_le">, maintenant: number): number =>
+  Math.max(effacementLe(l), moisApres(maintenant, 1));
+
+/** Ce compte doit-il recevoir l'avis à `maintenant` ? Tout ce que l'annuaire seul peut dire ; Stripe et l'instance suivent. */
+export function doitAvertir(l: LigneAvis, maintenant: number): boolean {
+  if (l.etat !== "actif" || l.coupe !== 0 || l.statut !== "sans" || l.stripe_mode !== "reel" || !l.stripe_client) return false;
+  if (l.sans_le === null || l.sans_le > maintenant) return false;
+  // En veille pour cette résiliation, et aucune visite depuis (elle lève la veille dans la même écriture).
+  if (l.veille_le === null || l.veille_le < l.sans_le || l.veille_le > maintenant) return false;
+  if (l.vu_le !== null && l.vu_le > l.veille_le) return false;
+  // Déjà averti pour cette résiliation, sans visite depuis.
+  if (l.avis_effacement_le !== null && l.avis_effacement_le >= l.sans_le) return false;
+  return maintenant >= avisLe(l);
+}
+
+export type Rapport = {
+  mode: ModeAvis;
+  /** Examinés : candidats de l'annuaire. */
+  examines: number;
+  /** Avertis (ou qui le seraient, à vide), avec la date annoncée (ou qui le serait). */
+  avis: { id: string; effacementLe: number }[];
+  /** Un abonnement vivant chez Stripe alors que l'annuaire dit `sans` : laissés, l'annuaire est en retard. */
+  vivants: string[];
+  /** L'instance refuse (offert, essai, pause, pas d'avis de veille, pas d'adresse…), ou le client est inconnu de Stripe. */
+  refuses: string[];
+  /** L'avis n'est pas parti : la marque est retirée, le passage suivant réessaie. */
+  echecs: string[];
+  /** Plus de LOT_AVIS candidats : le reste attend. */
+  lotPlein: boolean;
+  /** Stripe en panne : le passage s'arrête là. */
+  panneStripe: boolean;
+};
+
+const COLONNES = "id, zone, etat, coupe, statut, stripe_mode, stripe_client, sans_le, vu_le, veille_le, avis_effacement_le";
+/**
+ * Ce qu'un compte doit être pour recevoir l'avis, relu à la lecture ET à l'écriture. Une constante à part, comme celle de la
+ * veille : elle LIT `statut`, et le garde des écritures de `statut` (outils/ecritures-statut.test.mjs) ne voit que celles qui
+ * l'écrivent.
+ */
+const CANDIDAT =
+  "etat = 'actif' AND coupe = 0 AND statut = 'sans' AND stripe_mode = 'reel' AND stripe_client IS NOT NULL AND sans_le IS NOT NULL " +
+  "AND veille_le IS NOT NULL AND veille_le >= sans_le AND (vu_le IS NULL OR vu_le <= veille_le) " +
+  "AND (avis_effacement_le IS NULL OR avis_effacement_le < sans_le)";
+
+/**
+ * Un passage : les candidats de l'annuaire, parcourus par identifiant depuis un point tiré au hasard puis repris au début
+ * (comme la veille) ; chacun relu chez Stripe ; en « ouverte », l'avis marqué puis demandé à l'instance. `mode` peut être
+ * forcé à « a-vide » (la route de l'administration). `depart` : pour les essais.
+ */
+export async function passage(env: Env, maintenant = Date.now(), mode: ModeAvis = modeAvis(env), depart = departAuHasard()): Promise<Rapport> {
+  const r: Rapport = { mode, examines: 0, avis: [], vivants: [], refuses: [], echecs: [], lotPlein: false, panneStripe: false };
+  if (mode === "fermee" || modeVoulu(env) !== "reel" || !cleEnOrdre(env)) return r;
+  const seuil = maintenant - AVIS_JOURS_AU_MOINS * JOUR;
+  let echecsDeSuite = 0;
+  for (const tour of [0, 1] as const) {
+    let apres = tour === 0 ? depart : "";
+    for (;;) {
+      const { results } = await env.ANNUAIRE.prepare(
+        `SELECT ${COLONNES} FROM titulaires WHERE ${CANDIDAT} AND sans_le <= ? AND (vu_le IS NULL OR vu_le <= ?) ` +
+          `AND id > ?${tour === 1 ? " AND id <= ?" : ""} ORDER BY id LIMIT ?`,
+      )
+        .bind(seuil, seuil, apres, ...(tour === 1 ? [depart] : []), PAGE)
+        .all<LigneAvis>();
+      for (const l of results) {
+        if (r.examines >= LOT_AVIS) {
+          r.lotPlein = true;
+          return r;
+        }
+        r.examines++;
+        apres = l.id;
+        if (!doitAvertir(l, maintenant)) continue;
+        let tous;
+        try {
+          tous = await ouAbsent(() => abonnementsDu(env, l.stripe_client!));
+        } catch (e) {
+          if (!(e instanceof PanneStripe)) throw e;
+          r.panneStripe = true;
+          return r;
+        }
+        if (tous === null) {
+          r.refuses.push(l.id);
+          continue;
+        }
+        if (tous.some((s) => BLOQUANTS.has(s.status))) {
+          r.vivants.push(l.id);
+          continue;
+        }
+        if (mode === "a-vide") {
+          r.avis.push({ id: l.id, effacementLe: annonceLe(l, maintenant) });
+          continue;
+        }
+        const issue = await avertir(env, l, maintenant, r);
+        if (issue === "echec") echecsDeSuite++;
+        else if (issue === "envoye") echecsDeSuite = 0;
+        if (echecsDeSuite >= ECHECS_MAX) return r;
+      }
+      if (results.length < PAGE) break;
+    }
+  }
+  return r;
+}
+
+/** Marquer l'avis, relu au moment d'écrire, puis le demander à l'instance ; un refus ou un échec retire la marque. */
+async function avertir(env: Env, l: LigneAvis, maintenant: number, r: Rapport): Promise<"envoye" | "deja" | "refuse" | "echec" | "bouge"> {
+  const pris = await env.ANNUAIRE.prepare(
+    `UPDATE titulaires SET avis_effacement_le = ? WHERE id = ? AND sans_le = ? AND vu_le IS ? AND veille_le = ? AND ${CANDIDAT}`,
+  )
+    .bind(maintenant, l.id, l.sans_le, l.vu_le, l.veille_le)
+    .run();
+  // Le compte a bougé depuis la lecture (une visite, un abonnement, une coupure) : rien.
+  if (!pris.meta.changes) return "bouge";
+  const annonce = annonceLe(l, maintenant);
+  let issue: "envoye" | "deja" | "refuse" | "echec";
+  try {
+    const moi = await instanceDe(env, l.id, l.zone);
+    issue = await moi.avisEffacement({ sansLe: l.sans_le!, effacementLe: effacementLe(l), annonce });
+  } catch {
+    issue = "echec";
+  }
+  if (issue === "envoye" || issue === "deja") {
+    r.avis.push({ id: l.id, effacementLe: annonce });
+    return issue;
+  }
+  await env.ANNUAIRE.prepare("UPDATE titulaires SET avis_effacement_le = NULL WHERE id = ? AND avis_effacement_le = ?").bind(l.id, maintenant).run();
+  (issue === "refuse" ? r.refuses : r.echecs).push(l.id);
+  return issue;
+}
+
+/** Le passage du cron : une ligne de journal, des nombres seulement. */
+export async function passageDuJour(env: Env, maintenant = Date.now()): Promise<void> {
+  const mode = modeAvis(env);
+  if (mode === "fermee") return;
+  const r = await passage(env, maintenant, mode);
+  console.log(
+    JSON.stringify({
+      porte: "avis-effacement",
+      mode,
+      examines: r.examines,
+      avis: r.avis.length,
+      vivants: r.vivants.length,
+      refuses: r.refuses.length,
+      echecs: r.echecs.length,
+      lotPlein: r.lotPlein,
+      panneStripe: r.panneStripe,
+    }),
+  );
+}

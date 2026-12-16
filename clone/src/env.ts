@@ -39,6 +39,11 @@ export interface Env {
    * « a-vide » (il compte ce qu'il ferait, sans rien écrire) ou « ouverte ». Seul le paiement réel est concerné.
    */
   VEILLE?: string;
+  /**
+   * L'avis des onze mois avant l'effacement (src/porte/effacement.ts) : « fermee » (par défaut), « a-vide » (le passage du jour
+   * liste ce qu'il ferait, sans rien écrire ni envoyer) ou « ouverte ». Il n'efface jamais rien : il prévient.
+   */
+  AVIS_EFFACEMENT?: string;
   /** En « test » : les seuls titulaires qui passent par le paiement de test (identifiants opaques, séparés par des virgules). */
   PAIEMENT_TEST_TITULAIRES?: string;
   /** L'adresse de l'espace client, où Stripe ramène le titulaire (https://app.megga.ai). */

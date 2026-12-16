@@ -1,0 +1,11 @@
+-- L'avis des onze mois (E9, première pièce). Les conditions, section 11 : « au bout de 11 mois, nous vous écrivons ; au bout
+-- de 12 mois sans retour, tout est effacé. » `avis_effacement_le` porte l'instant où la porte a demandé l'avis à l'instance,
+-- et l'instance l'a envoyé ou l'avait déjà envoyé (src/porte/effacement.ts) ; NULL sinon.
+--
+-- Il ne sert qu'à ne pas redemander l'avis chaque jour. La date annoncée au titulaire, elle, est gardée par l'instance
+-- (réglage `effacement_avis`, « <sans_le>:<instant annoncé> ») : c'est elle que l'effacement devra relire.
+--
+-- Il tombe à la première visite, comme `veille_le` (la même écriture que `vu_le`, src/index.ts) : une visite recule
+-- l'effacement de douze mois, et l'avis suivant annoncera la nouvelle date. Un avis d'une résiliation passée
+-- (`avis_effacement_le < sans_le`) ne compte plus.
+ALTER TABLE titulaires ADD COLUMN avis_effacement_le INTEGER;

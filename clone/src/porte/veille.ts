@@ -22,7 +22,7 @@ import { abonnementsDu, cleEnOrdre, modeVoulu, moisApres, ouAbsent, PanneStripe,
  * Les abonnements qui empêchent la veille : les vivants, et ceux qui peuvent le redevenir sans nouvelle résiliation (un
  * premier paiement en attente, une pause chez Stripe). Ensemble local : `VIVANTS` sert ailleurs, et n'est pas touché.
  */
-const BLOQUANTS = new Set([...VIVANTS, "incomplete", "paused"]);
+export const BLOQUANTS = new Set([...VIVANTS, "incomplete", "paused"]);
 
 const JOUR = 86_400_000;
 /** Trente jours sans visite après la fin de l'abonnement : la veille. */
@@ -174,7 +174,7 @@ export async function passage(env: Env, maintenant = Date.now(), mode: ModeVeill
 }
 
 /** Un identifiant au hasard, de la forme de ceux des titulaires (« t_ » et 32 chiffres hexadécimaux). */
-function departAuHasard(): string {
+export function departAuHasard(): string {
   return `t_${[...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
 }
 

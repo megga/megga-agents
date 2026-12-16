@@ -381,6 +381,38 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /**
+   * L'avis des onze mois (conditions, section 11 ; src/porte/effacement.ts) : « Votre compte sera effacé le … ». La porte l'a
+   * marqué dans l'annuaire, après avoir relu chez Stripe tous les abonnements du client. L'instance écrit seulement si elle
+   * aussi le voit sans abonnement, et si l'avis de la veille est parti pour cette même résiliation. RIEN N'EST EFFACÉ ICI.
+   *
+   * `effacementLe` est la date que les conditions donnent (douze mois sans retour), `annonce` celle que l'e-mail dira, jamais
+   * plus tôt. L'instance garde ce qu'elle a annoncé (`effacement_avis`, « <sansLe>:<annonce> ») : l'effacement devra le
+   * relire, et ne jamais tomber avant la fin de ce jour. Un avis qui annonçait déjà une date au moins aussi tardive vaut
+   * « deja » ; une visite qui recule la date en demande un nouveau.
+   */
+  async avisEffacement(p: { sansLe: number; effacementLe: number; annonce: number }): Promise<"envoye" | "deja" | "refuse" | "echec"> {
+    return this.enSerie(async () => {
+      const m = this.m;
+      m.titulaire;
+      if (![p.sansLe, p.effacementLe, p.annonce].every(Number.isInteger) || p.effacementLe <= p.sansLe || p.annonce < p.effacementLe) {
+        throw new Error("effacement : dates invalides");
+      }
+      if (abonnement.etat(m) !== "sans") return "refuse";
+      // L'avis de la veille pour cette résiliation est parti (src/porte/veille.ts) : sans lui, pas d'avis d'effacement.
+      if (!(m.reglage("veille_avis") ?? "").startsWith(`${p.sansLe}:`)) return "refuse";
+      const avant = m.reglage("effacement_avis") ?? "";
+      if (avant.startsWith(`${p.sansLe}:`) && Number(avant.slice(`${p.sansLe}:`.length)) >= p.effacementLe) return "deja";
+      if (!m.env.COURRIEL || !m.env.COURRIEL_COMPTE_DE || !(await m.courriel())) return "refuse";
+      // Posé avant l'envoi : une instance arrêtée pendant l'envoi peut perdre l'avis, jamais l'envoyer deux fois.
+      m.poser("effacement_avis", `${p.sansLe}:${p.annonce}`);
+      const parti = await envoyerService(m, { id: "a-effacement", date: dateCourriel(m, p.annonce), lien: lienConsole(m, "logiciel") });
+      if (parti) return "envoye";
+      m.poser("effacement_avis", avant);
+      return "echec";
+    });
+  }
+
   /** L'accès offert par MEGGA (l'équipe, décision D du lot 3), ou retiré (null). */
   async offrirAcces(offre: Payante | null): Promise<abonnement.Etat> {
     return this.enSerie(() => abonnement.offrir(this.m, offre));

@@ -1,0 +1,221 @@
+// L'avis des onze mois face au faux Stripe (src/porte/effacement.ts, conditions § 11), en paiement réel simulé : un abonné qui
+// résilie, passe en veille et ne revient pas, averti une seule fois avec la date de l'effacement ; à vide, rien n'est écrit ; la
+// visite qui lève l'avis, et l'avis suivant qui annonce la nouvelle date ; et les comptes que le passage laisse : pas en veille,
+// un abonnement encore vivant chez Stripe, un accès offert, l'envoi en panne. RIEN N'EST EFFACÉ par cette pièce.
+
+import { env, runInDurableObject, SELF } from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import { instanceDe } from "../../src/porte/instances";
+import { annonceLe, passage } from "../../src/porte/effacement";
+import { passage as passageVeille } from "../../src/porte/veille";
+import { moisApres } from "../../src/porte/stripe";
+import { hmac } from "../../src/titulaire/chiffrement";
+import { dateFr, francais } from "../../commun/courriels";
+
+type Json = Record<string, any>;
+const JOUR = 86_400_000;
+const ADMIN = "admin-essai";
+const debutDuJour = (t: number) => t - (t % JOUR);
+
+async function appel(chemin: string, o: { jeton?: string; corps?: unknown; entetes?: Record<string, string> } = {}) {
+  const r = await SELF.fetch(`https://clone.megga.ai${chemin}`, {
+    method: o.corps === undefined ? "GET" : "POST",
+    headers: { "content-type": "application/json", ...(o.jeton ? { authorization: `Bearer ${o.jeton}` } : {}), ...o.entetes },
+    body: o.corps === undefined ? undefined : typeof o.corps === "string" ? o.corps : JSON.stringify(o.corps),
+  });
+  return { statut: r.status, corps: (await r.json()) as Json };
+}
+
+let numero = 0;
+async function inscrire() {
+  const r = await appel("/inscription", { corps: { courriel: `avis-effacement${++numero}@exemple.ch`, prenom: "Camille", pays: "CH", accord_ue: true, consentements: { traitement: true, comptes: true } } });
+  expect(r.statut).toBe(201);
+  return r.corps as { titulaire: string; jeton: string };
+}
+
+const faux = (chemin: string, corps?: unknown) => env.STRIPE_API!.fetch(`https://api.stripe.com${chemin}`, corps === undefined ? {} : { method: "POST", body: JSON.stringify(corps) });
+const etatStripe = async (): Promise<Json> => (await (await faux("/__etat")).json()) as Json;
+const changer = async (sub: string, o: Json): Promise<Json> => (await (await faux(`/__abonnement/${sub}`, o)).json()) as Json;
+const courriels = async (): Promise<Json[]> => (await (await env.FAUX.fetch("https://x/__courriels")).json()) as Json[];
+const veilles = async () => (await courriels()).filter((c) => c.sujet === "Votre compte est en veille");
+const avisEnvoyes = async () => (await courriels()).filter((c) => String(c.sujet).startsWith("Votre compte sera effacé le "));
+
+async function evenement(type: string, object: Json) {
+  const corps = JSON.stringify({ id: `evt_${crypto.randomUUID()}`, type, data: { object } });
+  const t = Math.floor(Date.now() / 1000);
+  return appel("/stripe", { corps, entetes: { "stripe-signature": `t=${t},v1=${await hmac("whsec_essai", `${t}.${corps}`)}` } });
+}
+
+/** Un abonné Plus au mois, payé. */
+async function abonne() {
+  const t = await inscrire();
+  const c = await appel("/paiement/commencer", { jeton: t.jeton, corps: { offre: "plus", rythme: "mois" } });
+  expect(c.statut).toBe(200);
+  const session = Object.values((await etatStripe()).sessions as Record<string, Json>).find((s) => s.url === c.corps.url)!;
+  const sub = (await (await faux("/__payer", { session: session.id })).json()) as Json;
+  await evenement("customer.subscription.created", { id: sub.id, object: "subscription", customer: sub.customer, metadata: { titulaire: t.titulaire } });
+  await appel("/paiement/maintenant", { jeton: t.jeton, corps: {} });
+  return { t, sub };
+}
+
+/** Un abonné qui résilie : l'abonnement fini chez Stripe, la date posée dans l'annuaire par le vrai chemin. */
+async function resilie() {
+  const x = await abonne();
+  await changer(x.sub.id, { status: "canceled", ended_at: Math.floor(Date.now() / 1000) });
+  await evenement("customer.subscription.deleted", { id: x.sub.id, object: "subscription", customer: x.sub.customer });
+  const l = await ligne(x.t.titulaire);
+  expect(l).toMatchObject({ statut: "sans", stripe_mode: "reel" });
+  expect(l.sans_le).toBeGreaterThan(0);
+  return x;
+}
+
+const ligne = (t: string) => env.ANNUAIRE.prepare("SELECT statut, stripe_mode, sans_le, vu_le, veille_le, avis_effacement_le FROM titulaires WHERE id = ?").bind(t).first<Json>() as Promise<Json>;
+/** Le compte reculé dans le temps : la fin de l'abonnement et la dernière visite il y a `jours` jours. */
+const reculer = (t: string, jours: number) =>
+  env.ANNUAIRE.prepare("UPDATE titulaires SET sans_le = ?, vu_le = ? WHERE id = ?").bind(Date.now() - jours * JOUR, debutDuJour(Date.now() - jours * JOUR), t).run();
+
+/** Le réglage de l'instance qui garde la date annoncée. */
+const annonceGardee = async (t: string) =>
+  (await runInDurableObject(await instanceDe(env, t, "europe"), async (_i, etat) =>
+    etat.storage.sql.exec("SELECT valeur FROM reglages WHERE cle = 'effacement_avis'").toArray(),
+  )) as { valeur: string }[];
+
+/** Un compte résilié il y a `jours` jours, sans visite depuis, mis en veille aujourd'hui par le vrai passage. */
+async function enVeille(jours: number) {
+  const x = await resilie();
+  await reculer(x.t.titulaire, jours);
+  expect((await passageVeille(env, Date.now(), "ouverte")).veilles).toContain(x.t.titulaire);
+  return x;
+}
+
+const panne = (oui: boolean) => env.FAUX.fetch("https://x/__courriels", { method: "POST", body: JSON.stringify({ panne: oui }) });
+
+beforeEach(async () => {
+  await faux("/__remettre", {});
+  await env.FAUX.fetch("https://x/__courriels", { method: "DELETE" });
+  // Chaque essai ne voit que ses comptes : ceux des essais d'avant sortent de la file.
+  await env.ANNUAIRE.prepare("UPDATE titulaires SET coupe = 1 WHERE statut = 'sans'").run();
+});
+
+describe("l'avis des onze mois, paiement réel simulé", () => {
+  it("en veille et absent 345 jours : à vide rien ne bouge, ouvert un seul avis avec la date ; la visite le lève", async () => {
+    const { t } = await enVeille(345);
+    const l0 = await ligne(t.titulaire);
+
+    const vide = await appel("/interne/admin/effacement", { jeton: ADMIN });
+    expect(vide.statut).toBe(200);
+    expect(vide.corps).toMatchObject({ mode: "a-vide", vivants: [], refuses: [], echecs: [] });
+    expect(vide.corps.avis.map((a: Json) => a.id)).toEqual([t.titulaire]);
+    expect((await ligne(t.titulaire)).avis_effacement_le).toBeNull();
+    expect(await avisEnvoyes()).toHaveLength(0);
+
+    const maintenant = Date.now();
+    const r = await passage(env, maintenant, "ouverte");
+    const annonce = annonceLe({ sans_le: l0.sans_le, vu_le: l0.vu_le }, maintenant);
+    expect(r.avis).toEqual([{ id: t.titulaire, effacementLe: annonce }]);
+    // Douze mois après le dernier signe de vie, et au moins un mois après l'avis.
+    expect(annonce).toBeGreaterThanOrEqual(moisApres(maintenant, 1));
+    expect((await ligne(t.titulaire)).avis_effacement_le).toBe(maintenant);
+    const envoyes = await avisEnvoyes();
+    expect(envoyes).toHaveLength(1);
+    expect(envoyes[0].sujet).toBe(francais(`Votre compte sera effacé le ${dateFr(new Date(annonce), "Europe/Zurich")}`));
+    expect(await annonceGardee(t.titulaire)).toEqual([{ valeur: `${l0.sans_le}:${annonce}` }]);
+    // Le compte n'est pas effacé : cette pièce ne fait que prévenir.
+    expect((await env.ANNUAIRE.prepare("SELECT etat FROM titulaires WHERE id = ?").bind(t.titulaire).first<Json>())?.etat).toBe("actif");
+
+    // Un second passage ne refait rien, ni la marque perdue dans l'annuaire (l'instance répond « déjà »).
+    expect((await passage(env, Date.now(), "ouverte")).avis).toEqual([]);
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET avis_effacement_le = NULL WHERE id = ?").bind(t.titulaire).run();
+    expect((await passage(env, Date.now(), "ouverte")).avis.map((a) => a.id)).toEqual([t.titulaire]);
+    expect(await avisEnvoyes()).toHaveLength(1);
+
+    // La visite lève l'avis et la veille.
+    expect((await appel("/moi", { jeton: t.jeton })).statut).toBe(200);
+    expect(await ligne(t.titulaire)).toMatchObject({ veille_le: null, avis_effacement_le: null });
+    expect((await passage(env, Date.now(), "ouverte")).examines).toBe(0);
+  });
+
+  it("une visite après l'avis recule l'effacement : la veille reposée, un nouvel avis avec la nouvelle date", async () => {
+    const { t } = await enVeille(345);
+    await passage(env, Date.now(), "ouverte");
+    expect(await avisEnvoyes()).toHaveLength(1);
+    const [premier] = await annonceGardee(t.titulaire);
+    // Le titulaire revient aujourd'hui, puis plus jamais : la veille repasse 40 jours plus tard (son avis de la même
+    // résiliation est déjà parti), et l'avis onze mois après cette visite, avec la nouvelle date.
+    expect((await appel("/moi", { jeton: t.jeton })).statut).toBe(200);
+    expect((await passage(env, Date.now(), "ouverte")).examines).toBe(0);
+    expect((await passageVeille(env, Date.now() + 40 * JOUR, "ouverte")).veilles).toEqual([t.titulaire]);
+    const l = await ligne(t.titulaire);
+    // Dix mois après la visite : trop tôt.
+    expect((await passage(env, Date.now() + 305 * JOUR, "ouverte")).avis).toEqual([]);
+    const plusTard = Date.now() + 340 * JOUR;
+    expect((await passage(env, plusTard, "ouverte")).avis).toEqual([{ id: t.titulaire, effacementLe: annonceLe({ sans_le: l.sans_le, vu_le: l.vu_le }, plusTard) }]);
+    expect(await avisEnvoyes()).toHaveLength(2);
+    const [second] = await annonceGardee(t.titulaire);
+    expect(Number(second.valeur.split(":")[1])).toBeGreaterThan(Number(premier.valeur.split(":")[1]) + 300 * JOUR);
+  });
+
+  it("trop tôt, ou jamais mis en veille : rien", async () => {
+    const { t } = await enVeille(300);
+    expect((await passage(env, Date.now(), "ouverte")).avis).toEqual([]);
+    // Absent depuis un an, mais la veille n'a jamais été posée (VEILLE fermée) : pas d'avis d'effacement.
+    const x = await resilie();
+    await reculer(x.t.titulaire, 400);
+    const r = await passage(env, Date.now(), "ouverte");
+    expect(r.examines).toBe(0);
+    expect((await ligne(t.titulaire)).avis_effacement_le).toBeNull();
+    expect((await ligne(x.t.titulaire)).avis_effacement_le).toBeNull();
+    expect(await avisEnvoyes()).toHaveLength(0);
+  });
+
+  it("une veille posée dans l'annuaire sans que son avis soit parti : l'instance refuse, la marque est retirée", async () => {
+    const { t } = await resilie();
+    await reculer(t.titulaire, 345);
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET veille_le = ? WHERE id = ?").bind(Date.now() - 5 * JOUR, t.titulaire).run();
+    expect(await passage(env, Date.now(), "ouverte")).toMatchObject({ avis: [], refuses: [t.titulaire] });
+    expect((await ligne(t.titulaire)).avis_effacement_le).toBeNull();
+    expect(await avisEnvoyes()).toHaveLength(0);
+  });
+
+  it("un abonnement encore vivant chez Stripe, l'annuaire en retard : rien n'est écrit", async () => {
+    const { t, sub } = await enVeille(345);
+    // Un événement perdu : réabonné chez Stripe, l'annuaire dit encore « sans ».
+    await changer(sub.id, { status: "active" });
+    expect(await passage(env, Date.now(), "ouverte")).toMatchObject({ avis: [], vivants: [t.titulaire] });
+    expect((await ligne(t.titulaire)).avis_effacement_le).toBeNull();
+    expect(await avisEnvoyes()).toHaveLength(0);
+  });
+
+  it("l'instance n'est pas sans abonnement (un accès offert) : la marque retirée, aucun avis", async () => {
+    const { t } = await enVeille(345);
+    expect((await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: t.titulaire, offre: "pro" } })).statut).toBe(200);
+    // L'annuaire relu de travers (« sans » alors que l'instance est offerte) : l'instance a le dernier mot.
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET statut = 'sans' WHERE id = ?").bind(t.titulaire).run();
+    expect(await passage(env, Date.now(), "ouverte")).toMatchObject({ avis: [], refuses: [t.titulaire] });
+    expect((await ligne(t.titulaire)).avis_effacement_le).toBeNull();
+    expect(await avisEnvoyes()).toHaveLength(0);
+  });
+
+  it("l'envoi en panne : la marque retirée, la date oubliée ; le passage suivant envoie", async () => {
+    const { t } = await enVeille(345);
+    await panne(true);
+    try {
+      expect(await passage(env, Date.now(), "ouverte")).toMatchObject({ avis: [], echecs: [t.titulaire] });
+    } finally {
+      await panne(false);
+    }
+    expect((await ligne(t.titulaire)).avis_effacement_le).toBeNull();
+    expect(await annonceGardee(t.titulaire)).toEqual([{ valeur: "" }]);
+    expect((await passage(env, Date.now(), "ouverte")).avis.map((a) => a.id)).toEqual([t.titulaire]);
+    expect(await avisEnvoyes()).toHaveLength(1);
+  });
+
+  it("un avis en retard (le passage resté fermé) annonce une date un mois plus tard, jamais une date passée", async () => {
+    const { t } = await enVeille(420);
+    const maintenant = Date.now();
+    const r = await passage(env, maintenant, "ouverte");
+    expect(r.avis).toEqual([{ id: t.titulaire, effacementLe: moisApres(maintenant, 1) }]);
+    const [envoye] = await avisEnvoyes();
+    expect(envoye.sujet).toBe(francais(`Votre compte sera effacé le ${dateFr(new Date(moisApres(maintenant, 1)), "Europe/Zurich")}`));
+  });
+});

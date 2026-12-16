@@ -1,0 +1,141 @@
+// L'avis des onze mois (src/porte/effacement.ts, conditions § 11) : la règle seule, sans base, puis ce que la porte en fait
+// avec le paiement coupé (rien), et la visite qui lève l'avis. Le passage face à Stripe est dans
+// test/paiement/effacement.test.ts (PAIEMENT_ESSAI=1). Rien n'est effacé par cette pièce.
+
+import { env, SELF } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import { annonceLe, avisLe, doitAvertir, type LigneAvis, modeAvis, passage } from "../src/porte/effacement";
+import { effacementLe } from "../src/porte/veille";
+import type { Env } from "../src/env";
+
+const JOUR = 86_400_000;
+const T0 = Date.UTC(2027, 0, 10, 9, 30);
+const debutDuJour = (t: number) => t - (t % JOUR);
+
+/** Un compte résilié à T0, jamais revenu, mis en veille 31 jours plus tard. */
+const ligne = (x: Partial<LigneAvis> = {}): LigneAvis => ({
+  id: "t_1",
+  zone: "europe",
+  etat: "actif",
+  coupe: 0,
+  statut: "sans",
+  stripe_mode: "reel",
+  stripe_client: "cus_1",
+  sans_le: T0,
+  vu_le: null,
+  veille_le: T0 + 31 * JOUR,
+  avis_effacement_le: null,
+  ...x,
+});
+
+describe("la règle de l'avis des onze mois", () => {
+  it("onze mois après le dernier signe de vie : pas un instant plus tôt", () => {
+    const l = ligne();
+    expect(avisLe(l)).toBe(Date.UTC(2027, 11, 10, 9, 30));
+    expect(doitAvertir(l, avisLe(l) - 1)).toBe(false);
+    expect(doitAvertir(l, avisLe(l))).toBe(true);
+    // Une visite après la résiliation (puis une veille reposée) recule l'avis : onze mois après la fin de ce jour.
+    const venu = ligne({ vu_le: Date.UTC(2027, 1, 1), veille_le: Date.UTC(2027, 2, 5) });
+    expect(avisLe(venu)).toBe(Date.UTC(2028, 0, 2));
+    expect(doitAvertir(venu, Date.UTC(2028, 0, 2) - 1)).toBe(false);
+    expect(doitAvertir(venu, Date.UTC(2028, 0, 2))).toBe(true);
+    // Le jour ramené à la fin d'un mois plus court : 31 mars, puis 29 février (année bissextile).
+    expect(avisLe({ sans_le: Date.UTC(2027, 2, 31, 12), vu_le: null })).toBe(Date.UTC(2028, 1, 29, 12));
+  });
+
+  it("seulement un compte actif, non coupé, sans abonnement réel, avec une date de fin et un client chez Stripe", () => {
+    const tard = T0 + 400 * JOUR;
+    expect(doitAvertir(ligne(), tard)).toBe(true);
+    expect(doitAvertir(ligne({ etat: "efface" }), tard)).toBe(false);
+    expect(doitAvertir(ligne({ coupe: 1 }), tard)).toBe(false);
+    for (const statut of ["actif", "essai", "impaye", "pause", "offert", null]) expect(doitAvertir(ligne({ statut }), tard)).toBe(false);
+    expect(doitAvertir(ligne({ stripe_mode: "test" }), tard)).toBe(false);
+    expect(doitAvertir(ligne({ stripe_mode: null }), tard)).toBe(false);
+    expect(doitAvertir(ligne({ stripe_client: null }), tard)).toBe(false);
+    // Né sans abonnement, jamais abonné : aucune date, jamais averti (0008).
+    expect(doitAvertir(ligne({ sans_le: null }), tard)).toBe(false);
+    expect(doitAvertir(ligne({ sans_le: tard + JOUR }), tard)).toBe(false);
+  });
+
+  it("seulement en veille pour cette résiliation, sans visite depuis la veille", () => {
+    const tard = T0 + 400 * JOUR;
+    // Jamais mis en veille (la veille fermée, ou son avis refusé) : aucun avis d'effacement.
+    expect(doitAvertir(ligne({ veille_le: null }), tard)).toBe(false);
+    // La veille d'une résiliation passée.
+    expect(doitAvertir(ligne({ veille_le: T0 - JOUR }), tard)).toBe(false);
+    // Une veille datée du futur ne vaut rien.
+    expect(doitAvertir(ligne({ veille_le: tard + 1 }), tard)).toBe(false);
+    // Une visite après la veille (que l'écriture de la visite aurait dû lever) : rien.
+    expect(doitAvertir(ligne({ vu_le: debutDuJour(T0 + 40 * JOUR) }), tard)).toBe(false);
+  });
+
+  it("un seul avis par résiliation et par absence : celui d'une résiliation passée ne compte plus", () => {
+    const tard = T0 + 400 * JOUR;
+    expect(doitAvertir(ligne({ avis_effacement_le: T0 + 335 * JOUR }), tard)).toBe(false);
+    expect(doitAvertir(ligne({ avis_effacement_le: T0 }), tard)).toBe(false);
+    expect(doitAvertir(ligne({ avis_effacement_le: T0 - JOUR }), tard)).toBe(true);
+  });
+
+  it("la date annoncée : douze mois après le dernier signe de vie, jamais moins d'un mois après l'avis", () => {
+    const l = ligne();
+    // À l'heure : le jour même des douze mois.
+    expect(annonceLe(l, avisLe(l))).toBe(effacementLe(l));
+    expect(annonceLe(l, avisLe(l))).toBe(Date.UTC(2028, 0, 10, 9, 30));
+    // En retard (le passage fermé longtemps) : un mois après l'avis, jamais une date passée.
+    const tard = Date.UTC(2028, 2, 5, 3, 47);
+    expect(annonceLe(l, tard)).toBe(Date.UTC(2028, 3, 5, 3, 47));
+    expect(annonceLe(l, tard)).toBeGreaterThan(effacementLe(l));
+  });
+
+  it("fermé par défaut : seuls « a-vide » et « ouverte » écrits tels quels ouvrent quelque chose", () => {
+    expect(modeAvis({} as Env)).toBe("fermee");
+    expect(modeAvis({ AVIS_EFFACEMENT: "ouvert" } as Env)).toBe("fermee");
+    expect(modeAvis({ AVIS_EFFACEMENT: "OUVERTE" } as Env)).toBe("fermee");
+    expect(modeAvis({ VEILLE: "ouverte" } as Env)).toBe("fermee");
+    expect(modeAvis({ AVIS_EFFACEMENT: "a-vide" } as Env)).toBe("a-vide");
+    expect(modeAvis({ AVIS_EFFACEMENT: "ouverte" } as Env)).toBe("ouverte");
+  });
+});
+
+async function inscrire() {
+  const r = await SELF.fetch("https://clone.megga.ai/inscription", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ courriel: `avis${crypto.randomUUID().slice(0, 8)}@exemple.ch`, prenom: "Camille", pays: "CH", accord_ue: true, consentements: { traitement: true, comptes: true } }),
+  });
+  expect(r.status).toBe(201);
+  return (await r.json()) as { titulaire: string; jeton: string };
+}
+
+describe("l'avis des onze mois dans la porte, paiement coupé", () => {
+  it("le passage ne touche rien, même ouvert : seul le paiement réel est concerné", async () => {
+    const t = await inscrire();
+    await env.ANNUAIRE.prepare(
+      "UPDATE titulaires SET statut = 'sans', stripe_mode = 'reel', stripe_client = 'cus_x', sans_le = ?, vu_le = NULL, veille_le = ? WHERE id = ?",
+    )
+      .bind(Date.now() - 400 * JOUR, Date.now() - 360 * JOUR, t.titulaire)
+      .run();
+    for (const mode of ["ouverte", "a-vide", "fermee"] as const) expect((await passage(env, Date.now(), mode)).examines).toBe(0);
+    const v = await env.ANNUAIRE.prepare("SELECT avis_effacement_le FROM titulaires WHERE id = ?").bind(t.titulaire).first<{ avis_effacement_le: number | null }>();
+    expect(v?.avis_effacement_le).toBeNull();
+  });
+
+  it("la route de l'administration : la clé d'abord, puis toujours à vide", async () => {
+    expect((await SELF.fetch("https://clone.megga.ai/interne/admin/effacement")).status).toBe(401);
+    const r = await SELF.fetch("https://clone.megga.ai/interne/admin/effacement", { headers: { authorization: "Bearer admin-essai" } });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ mode: "a-vide", examines: 0, avis: [] });
+  });
+
+  it("une visite lève l'avis avec la veille", async () => {
+    const t = await inscrire();
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET vu_le = ?, veille_le = ?, avis_effacement_le = ? WHERE id = ?")
+      .bind(debutDuJour(Date.now() - 400 * JOUR), Date.now() - 360 * JOUR, Date.now() - 5 * JOUR, t.titulaire)
+      .run();
+    expect((await SELF.fetch("https://clone.megga.ai/moi", { headers: { authorization: `Bearer ${t.jeton}` } })).status).toBe(200);
+    const v = await env.ANNUAIRE.prepare("SELECT vu_le, veille_le, avis_effacement_le FROM titulaires WHERE id = ?")
+      .bind(t.titulaire)
+      .first<{ vu_le: number; veille_le: number | null; avis_effacement_le: number | null }>();
+    expect(v).toEqual({ vu_le: debutDuJour(Date.now()), veille_le: null, avis_effacement_le: null });
+  });
+});
