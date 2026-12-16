@@ -258,9 +258,9 @@ test("une requête en vol dont le retrait n'est jamais passé ne retient pas le 
   // Le retrait de la fin peut ne jamais passer : la plateforme emporte les continuations d'une requête entrante annulée,
   // et lireFichePdf abandonne sa course au bout de 180 s en laissant l'appel en vol. L'entrée reste alors en place, et un
   // simple compteur bloquerait le sommeil de ce client pour toute la vie de l'instance, sans trace.
-  a.enVol = new Map([[1, Date.now() - 11 * MINUTE]]);
+  a.enVol = new Map([[1, Date.now() - 31 * MINUTE]]);
   await a.alarm();
-  assert.equal(conteneur.running, false, "une requête perdue depuis plus de 10 minutes retient encore le conteneur");
+  assert.equal(conteneur.running, false, "une requête perdue depuis plus de 30 minutes retient encore le conteneur");
   assert.equal(a.enVol.size, 0);
 });
 
@@ -271,6 +271,39 @@ test("une requête en vol depuis peu retient le conteneur, elle, même sans aucu
   await a.alarm();
   assert.equal(conteneur.running, true);
   assert.equal(a.enVol.size, 1);
+});
+
+test("une requête ordinaire élague elle aussi les entrées perdues, sans attendre la passe du sommeil", async () => {
+  const { a, conteneur } = objet();
+  // L'élagage est dans Conteneur.fetch et pas seulement dans endormir, parce que l'atelier remplit la même carte par
+  // cette méthode et n'a pas d'endormir : sans cela ses entrées perdues s'accumuleraient pour la vie de l'instance.
+  // enVolSuivant est posé avec la carte : sans lui, la requête suivante reprend la clé 1, écrase l'entrée périmée et la
+  // retire dans son propre finally. L'essai passerait alors sans rien prouver.
+  a.enVol = new Map([[7, Date.now() - 31 * MINUTE]]);
+  a.enVolSuivant = 7;
+  assert.equal((await a.fetch(new Request("http://agent/site/journal"))).status, 200);
+  assert.equal(a.enVol.size, 0, "l'entrée perdue est encore là après une requête");
+  assert.equal(conteneur.running, true);
+});
+
+test("entre une requête perdue et une vivante, le sommeil ne retire que la perdue, et le dit", async () => {
+  const { a, stock, conteneur } = objet();
+  stock.set("activite_le", Date.now() - 16 * MINUTE);
+  // Le seul cas où la boucle de l'élagage trie vraiment : une entrée au-delà de la borne, une en deçà. La vivante doit
+  // retenir le conteneur, la perdue doit partir, et la ligne du journal est la seule trace du phénomène.
+  a.enVol = new Map([[1, Date.now() - 31 * MINUTE], [2, Date.now() - 29 * MINUTE]]);
+  const log = console.log;
+  const lignes = [];
+  console.log = (l) => lignes.push(l);
+  try {
+    await a.alarm();
+  } finally {
+    console.log = log;
+  }
+  assert.equal(conteneur.running, true, "la requête vivante ne retient plus le conteneur");
+  assert.deepEqual([...a.enVol.keys()], [2]);
+  const dit = lignes.map((l) => JSON.parse(l)).find((l) => l.evt === "en_vol_perdues");
+  assert.equal(dit?.perdues, 1);
 });
 
 test("une clé que le conteneur refuse n'est pas une conversation : le sommeil n'est pas repoussé", async () => {

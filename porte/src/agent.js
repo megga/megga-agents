@@ -109,9 +109,14 @@ const PASSE_LIGNEES_MS = 3_600_000;
 // Le temps laissé au conteneur pour démarrer à froid : il en met une à deux minutes (alertes du 17.11.2026). La
 // porte abandonnait après une vingtaine de secondes, et le message attendait une minute de plus pour être rejoué.
 const DEMARRAGE_MS = 180 * 1000;
-// Au-delà, une requête notée en vol (Conteneur.fetch) est tenue pour perdue : son retrait n'est jamais passé. Large devant
-// le pire cas légitime, un démarrage à froid suivi d'une fiche PDF (DEMARRAGE_MS + FICHE_PDF_MS, 6 minutes en tout).
-const EN_VOL_MAX_MS = 10 * 60 * 1000;
+// Au-delà, une requête notée en vol (Conteneur.fetch) est tenue pour perdue : son retrait n'est jamais passé. La borne ne
+// couvre pas le pire cas légitime, parce qu'il n'y en a pas : un tour de conversation par /api/messages n'a aucune borne
+// du côté de la porte. Elle n'est là que pour une chose, empêcher qu'une entrée perdue bloque le sommeil de ce client
+// pour la vie de l'instance, et elle est prise loin au-dessus du pire cas qui, lui, se calcule : la note est posée avant
+// pret(), donc un arrêt doux (VIDER_MS + ARRET_DOUX_MS, 180 s) suivi d'un démarrage à froid (DEMARRAGE_MS, 180 s) puis
+// d'une fiche PDF (FICHE_PDF_MS, 180 s) fait déjà 9 minutes. Une borne trop large coûte un coucher retardé d'autant, une
+// fois, et le dit (en_vol_perdues) ; une borne trop courte coupe une requête vivante sous l'appelant. D'où 30 minutes.
+const EN_VOL_MAX_MS = 30 * 60 * 1000;
 // Un conteneur vu arrêté pendant cette attente est relancé, au plus autant de fois, après une pause : la requête n'attend
 // plus 180 s un conteneur parti (étude coupure-remplacer.md, 5.1, PR 343). Hors option B seulement : sous l'option B, un
 // bail neuf tiré trop tôt peut couper la dernière recopie de l'instance qui s'arrête (étude perte-acquittee.md, R-i) ; la
@@ -550,14 +555,19 @@ export class Conteneur extends DurableObject {
     if (await this.gel()) return new Response("cellule gelée", { status: 503, headers: { "retry-after": String(GEL_REESSAI_S) } });
     // Une requête en vol : la passe du sommeil ne doit pas arrêter le conteneur sous elle (endormir). Il faut la noter
     // parce que son heure n'est notée qu'à la réponse (AgentClient.fetch) et qu'une requête arrivée sur un conteneur déjà
-    // allumé ne pose ni veille ni réveil : rien ne la protège tant qu'elle n'a pas fini. Il suffit donc qu'elle enjambe
-    // une passe de veille, qui vient toutes les 4 minutes ; une fiche PDF a 180 s de composition (index.js, FICHE_PDF_MS),
-    // et un tour de conversation par /api/messages n'a aucune borne du côté de la porte.
+    // allumé ne pose ni veille ni réveil. Il suffit donc qu'elle enjambe une passe de veille, qui vient toutes les
+    // 4 minutes ; une fiche PDF a 180 s de composition (index.js, FICHE_PDF_MS), et un tour de conversation par
+    // /api/messages n'a aucune borne du côté de la porte.
+    // La note est retirée au retour de port.fetch, c'est-à-dire aux en-têtes : le corps de la réponse est encore tiré du
+    // conteneur après (index.js rend new Response(r.body, ...)), et cette part-là n'est pas protégée (R63).
     // L'instant du départ, et non un simple compteur, parce que le retrait de la fin peut ne jamais passer : la
     // plateforme emporte les continuations d'une requête entrante annulée (seul /whatsapp est tenu par ctx.waitUntil,
     // index.js), et lireFichePdf abandonne sa course au bout de FICHE_PDF_MS en laissant cet appel en vol. Un compteur
     // fuirait alors pour toute la vie de l'instance, et le conteneur de ce client ne se rendormirait plus jamais, sans
     // trace : justement le coût que le sommeil vient supprimer (enVolVivantes).
+    // Élaguée ici, et pas seulement à la passe du sommeil : l'atelier remplit la même carte par cette méthode et n'a pas
+    // d'endormir, donc rien n'y retirerait jamais une entrée perdue, qui s'y accumulerait pour la vie de l'instance.
+    this.enVolVivantes();
     const enVol = (this.enVolSuivant = (this.enVolSuivant ?? 0) + 1);
     (this.enVol ??= new Map()).set(enVol, Date.now());
     try {
@@ -580,6 +590,8 @@ export class Conteneur extends DurableObject {
   /**
    * Les requêtes parties depuis moins de EN_VOL_MAX_MS. Les plus vieilles sont tenues pour perdues, retirées, et dites
    * dans le journal : sans cela une seule entrée restée en place bloquerait le sommeil de ce client pour toujours.
+   * Appelée à chaque requête (fetch) et à la passe du sommeil (endormir) : pas à chaque passe, puisqu'un réveil en cours
+   * court-circuite la condition, mais à la première qui a besoin de la réponse.
    */
   enVolVivantes(maintenant = Date.now()) {
     if (!this.enVol?.size) return 0;
