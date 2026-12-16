@@ -91,7 +91,7 @@ import type { Magasin } from "./magasin";
 import { annuler, boiteConnue, oublierTexte } from "./mains";
 import { droitsDeLAgent, servicePermis, specialiteDuCatalogue } from "./agents";
 import { court } from "./extraction";
-import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, executerOutil, executerTache, LECTURES_EXTERNES, type Lu, RAISON_PIECES, MESSAGE_MAX, type ResultatTache, texteDe, textesDe } from "./moteur";
+import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, executerOutil, executerTache, EXTRAIT_PROPOSE, LECTURES_EXTERNES, type Lu, RAISON_PIECES, MESSAGE_MAX, type ResultatTache, texteDe, textesDe } from "./moteur";
 import { neutraliserMegga } from "./neutraliser";
 import { depuisEtat, type NomsFiges, versEtat } from "./noms-vus";
 import { type DefOutil, genreDe, OUTILS_CLONE } from "./outils";
@@ -1802,6 +1802,8 @@ async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, p
   if (r.erreur && stoppe(m, id, etat)) throw new Arret();
   // Le relais a refusé la coupe : sa table n'est plus celle de l'instance (S2d, tiers.TablesChangees), rien n'est parti.
   if (r.erreur && r.changees) throw new Echec(`${trace} : tables changées`, "gestes_changes");
+  // Une lecture d'une adresse Google proposée (bloc G) : elle ne pourrait pas aboutir au « oui », rien n'est proposé.
+  if (r.erreur && r.action.raison === EXTRAIT_PROPOSE) throw new Echec(`${trace} : adresse Google, lecture à proposer`);
   // Un échec (une boîte pas branchée, une entrée refusée) arrête le workflow : la suite ne partirait pas sur du vide.
   if (r.erreur) throw new Echec(`${trace} : échec`);
   const d = r.action.decision;

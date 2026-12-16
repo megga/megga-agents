@@ -1764,8 +1764,9 @@ export type Extrait = Readonly<{ chemin: string; adresse: string; identifiant: s
  * L'entrée qui part pour un outil dont un champ est fermé à une adresse Google (bloc G, extractionsDe) : une copie, où chaque
  * adresse est remplacée par l'identifiant de sa paire. La paire est revérifiée : l'adresse est celle de l'entrée, à sa forme,
  * et son identifiant est celui qu'elle porte. Une adresse sans paire n'est jamais extraite (un agent, un « oui » donné à une
- * proposition) : rien ne part. Une valeur qui n'est pas une adresse part telle quelle, comme avant G ; une paire en trop, ou
- * pour un champ qui n'est pas fermé, fait refuser l'appel. Sans champ fermé, l'entrée elle-même.
+ * proposition) : rien ne part. Sans paire, seul un identifiant nu (IDENTIFIANT_NU) part tel quel, comme avant G ; toute autre
+ * valeur (une adresse proche de la forme, « http:// », sans protocole, « open?id= ») fait refuser l'appel, comme une paire en
+ * trop ou pour un champ qui n'est pas fermé. Un champ absent ne porte rien. Sans champ fermé, l'entrée elle-même.
  */
 export function entreeExtraite(application: string, outil: string, e: Record<string, unknown>, extraits: readonly Extrait[] = []): Record<string, unknown> {
   const fermes = extractionsDe(application, outil);
@@ -1777,9 +1778,16 @@ export function entreeExtraite(application: string, outil: string, e: Record<str
     vus.add(x.chemin);
     copie[x.chemin] = x.identifiant;
   }
-  for (const [ch, forme] of Object.entries(fermes)) if (!vus.has(ch) && ADRESSES_GOOGLE[forme].test(String(e[ch] ?? ""))) throw new Error("adresse Google : extraction hors d'un workflow");
+  for (const [ch, forme] of Object.entries(fermes)) {
+    if (vus.has(ch) || e[ch] === undefined) continue;
+    if (ADRESSES_GOOGLE[forme].test(String(e[ch]))) throw new Error("adresse Google : extraction hors d'un workflow");
+    if (typeof e[ch] !== "string" || !IDENTIFIANT_NU.test(e[ch])) throw new Error("adresse Google : valeur hors de sa forme");
+  }
   return vus.size || extraits.length ? copie : e;
 }
+
+/** L'identifiant nu d'un fichier Google, la seule valeur d'un champ fermé à une adresse qui part sans paire (commun/adresses-google.ts). */
+const IDENTIFIANT_NU = /^[A-Za-z0-9_-]{25,64}$/;
 
 /** L'erreur du relais pour une réponse qui n'a pas la forme de sa coupe (W10, commun/coupes.ts). */
 const HORS_FORME = "application : réponse hors de sa forme";

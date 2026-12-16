@@ -5,7 +5,7 @@
 // protocole ; les pauses dont l'empreinte change au déploiement. Aucun compte réel : les applications sont les faux de
 // test/faux-modeles.js.
 
-import { env } from "cloudflare:test";
+import { env, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { CLASSEUR_GOOGLE, DOCUMENT_GOOGLE, identifiantGoogle, ONGLET_GOOGLE, plageDeLOnglet } from "../commun/adresses-google";
@@ -17,11 +17,13 @@ import { FORMES_FERMEES, GestesInvalides, lireGestes } from "../commun/gestes";
 import { FORMES_NOMMEES, formeDeLien } from "../commun/identifiants";
 import { secretDansReponse } from "../commun/secrets";
 import { ApplicationsInvalides, APPLICATIONS, FICHIERS_APPLICATIONS, lireApplications } from "../commun/tables-applications";
-import { PARTAGES } from "../commun/workflows";
+import { PARTAGES, verifier, WORKFLOWS } from "../commun/workflows";
 import { nouvelleTable, pseudonymiser } from "../passerelle/src/pseudonymes";
+import { instanceDe } from "../src/porte/instances";
 import { signer } from "../src/porte/session";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
-import { appeler, auPlancher, auPlancherModele, gardeDe, type Extrait } from "../src/titulaire/tiers";
+import type { ServeurCatalogue } from "../commun/tiers";
+import { appeler, auPlancher, auPlancherModele, entreeExtraite, gardeDe, genreTiers, type Extrait } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
 import { commeLInstance } from "./coupe-comme-instance";
@@ -165,9 +167,10 @@ describe("les fichiers des applications et la table des gestes", () => {
     return lireApplications(FICHIERS_APPLICATIONS.map(([n, y]) => [n, n === nom ? x : y] as const));
   };
 
-  it("Sheets : la lecture des valeurs fermée à l'adresse d'un classeur ; une adresse dans une écriture contrôlée, ou à côté d'un autre champ, refusée", () => {
+  it("Sheets et Docs : la lecture fermée à l'adresse du fichier ; une adresse dans une écriture contrôlée, à côté d'un autre champ, ou d'une application à clé, refusée", () => {
     expect(extractionsDe("googlesheets", "GOOGLESHEETS_VALUES_GET")).toEqual({ spreadsheet_id: "classeur_google" });
-    expect(extractionsDe("googledocs", "GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT")).toEqual({});
+    expect(extractionsDe("googledocs", "GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT")).toEqual({ document_id: "document_google" });
+    expect(extractionsDe("googledocs", "GOOGLEDOCS_SEARCH_DOCUMENTS")).toEqual({});
     expect(extractionsDe("airtable", "AIRTABLE_LIST_RECORDS")).toEqual({});
     const valides = (nom: string, f: (x: Json) => void) => () => ecrituresValides(lire(nom, f)());
     expect(valides("googlesheets", () => {})).not.toThrow();
@@ -177,6 +180,11 @@ describe("les fichiers des applications et la table des gestes", () => {
     expect(valides("ghost", (x) => (x.champs_fermes.ghost_create_page.title = "classeur_google"))).toThrow(
       new ApplicationsInvalides("ghost.json, champs_fermes, ghost_create_page : adresse Google dans une écriture contrôlée"),
     );
+    // Une application à clé : l'extraction n'est relue que sur la voie du bouton ; refusée au chargement, même hors d'une écriture.
+    for (const forme of ["classeur_google", "document_google"])
+      expect(valides("ghost", (x) => (x.champs_fermes.ghost_get_page = { id: forme })), forme).toThrow(
+        new ApplicationsInvalides("ghost.json, champs_fermes, ghost_get_page : adresse Google dans une application à clé"),
+      );
   });
 
   it("au plancher : une application du bouton seulement, chaque outil à son nom", () => {
@@ -291,6 +299,24 @@ describe("rapport-table et echeances-table par Google Sheets", () => {
     expect(await executions()).toEqual([]);
   });
 
+  it("une lecture que le sas proposerait (un autre agent) : l'étape échoue, rien n'est proposé, rien ne part", async () => {
+    const { titulaire } = await titulaireAvec("g-propose@exemple.fr", "googlesheets");
+    // Une copie sans la marque « par le titulaire », lancée pour un autre agent que le clone : la lecture n'est plus sûre.
+    const g = structuredClone(WORKFLOWS.get(ID)!) as unknown as Json;
+    g.id = `${g.metadata.specialiste}.rapport-table-g`;
+    delete g.metadata.parLeTitulaire;
+    WORKFLOWS.set(g.id, verifier(g as never));
+    try {
+      const r = (await lancer(titulaire, g.id, ENTREE, { agent: 2 })) as Json;
+      expect(r.id).toBeTypeOf("string");
+      expect(await etat(titulaire, r.id)).toBe("echec");
+      expect(await propositions(titulaire, r.id)).toEqual([]);
+    } finally {
+      WORKFLOWS.delete(g.id);
+    }
+    expect(await executions()).toEqual([]);
+  });
+
   it("vide : un onglet sans lignes ; le rapport part ; l'échec de la lecture fait échouer le workflow", async () => {
     const { titulaire } = await titulaireAvec("g-vide@exemple.fr", "googlesheets");
     await regler({ w3: { g: { GOOGLESHEETS_VALUES_GET: { range: "'Feuille 1'!A1:A1", majorDimension: "ROWS" } } } });
@@ -366,20 +392,49 @@ describe("la paire revérifiée à l'envoi", () => {
     expect((await executions()).map((x) => x.args.spreadsheet_id)).toEqual([ID_C]);
   });
 
-  it("une autre application n'est pas touchée : une paire pour Docs, qui accepte l'adresse entière, est refusée", async () => {
+  it("Docs : la paire d'un document part en identifiant ; une paire de classeur, ou pour la recherche, refusée", async () => {
     const { titulaire } = await titulaireAvec("g-paire-docs@exemple.fr", "googledocs");
     const x = [{ chemin: "document_id", adresse: DOCUMENT, identifiant: ID_D }];
-    expect(await dans(titulaire, async (m) => message(appeler(vrai(m), LIRE_DOCS, { document_id: DOCUMENT }, undefined, "docs_texte", x)))).toBe("adresse Google : extraction invalide");
+    const lire = (e: Json, p: Extrait[], outil = LIRE_DOCS, coupe = "docs_texte") => dans(titulaire, async (m) => message(appeler(vrai(m), outil, e, undefined, coupe, p)));
+    expect(await lire({ document_id: CLASSEUR }, [{ chemin: "document_id", adresse: CLASSEUR, identifiant: ID_C }])).toBe("adresse Google : extraction invalide");
+    expect(await lire({ query: DOCUMENT }, [{ chemin: "query", adresse: DOCUMENT, identifiant: ID_D }], "t_c-googledocs__GOOGLEDOCS_SEARCH_DOCUMENTS", "docs_recherche")).toBe("adresse Google : extraction invalide");
     expect(await executions()).toEqual([]);
+    expect(await lire({ document_id: DOCUMENT }, x)).toBe("");
+    expect((await executions()).map((y) => y.args)).toEqual([{ document_id: ID_D }]);
+  });
+
+  it("sans paire, seul un identifiant nu part : toute adresse proche de la forme fait refuser l'appel, rien ne part", () => {
+    const d = "https://docs.google.com/spreadsheets";
+    const sans = (v: unknown) => {
+      try {
+        return entreeExtraite("googlesheets", "GOOGLESHEETS_VALUES_GET", { spreadsheet_id: v, range: "A1" }).spreadsheet_id;
+      } catch (e) {
+        return (e as Error).message;
+      }
+    };
+    expect(sans(ID_C)).toBe(ID_C);
+    expect(sans("a".repeat(25))).toBe("a".repeat(25));
+    expect(sans(CLASSEUR)).toBe("adresse Google : extraction hors d'un workflow");
+    for (const v of [
+      `${d}/d/${ID_C}/edit?x=1`, `http://docs.google.com/spreadsheets/d/${ID_C}/edit`, `docs.google.com/spreadsheets/d/${ID_C}/edit`,
+      `https://drive.google.com/open?id=${ID_C}`, `${d}/d/${ID_C}/edit?resourcekey=0-x`, "a".repeat(24), "a".repeat(65), `${ID_C} `, `${ID_C}/edit`, "", 42, [ID_C], null,
+    ])
+      expect(sans(v), JSON.stringify(v)).toBe("adresse Google : valeur hors de sa forme");
+    // Un champ absent ne porte rien ; Docs suit la même règle.
+    expect(entreeExtraite("googlesheets", "GOOGLESHEETS_VALUES_GET", { range: "A1" })).toEqual({ range: "A1" });
+    expect(() => entreeExtraite("googledocs", "GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT", { document_id: `docs.google.com/document/d/${ID_D}` })).toThrow("adresse Google : valeur hors de sa forme");
+    expect(entreeExtraite("googledocs", "GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT", { document_id: ID_D })).toEqual({ document_id: ID_D });
   });
 });
 
 describe("resume-page et retrouver-document par Google Docs", () => {
-  it("resume-page : l'adresse part entière (l'outil l'accepte), coupée ; l'identifiant répété retiré, la réponse lue", async () => {
+  it("resume-page : l'adresse jugée par le sas, l'identifiant seul part, coupée ; l'identifiant répété retiré, la réponse lue", async () => {
     const { titulaire } = await titulaireAvec("g-docs@exemple.fr", "googledocs");
     const r = await lancer(titulaire, premier("resume-page"), { page: DOCUMENT, sujet: "Le résumé" });
     expect(r).toMatchObject({ etat: "en_pause" });
-    expect(await executions()).toEqual([{ outil: "GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT", args: { document_id: DOCUMENT }, version: "20261214_00" }]);
+    expect(await executions()).toEqual([{ outil: "GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT", args: { document_id: ID_D }, version: "20261214_00" }]);
+    expect((await resumes(titulaire))[0]).toContain(DOCUMENT);
+    expect(await compteur(titulaire, "liens_inconnus")).toBe(0);
     expect(await compteur(titulaire, "tiers_coupes_secrets")).toBe(0);
     const redaction = (await redactions()).at(-1)!;
     expect(redaction).toContain("Ouvrir le samedi matin");
@@ -443,6 +498,40 @@ describe("le plancher de Docs, de Sheets et de Drive", () => {
     expect(auPlancherDeclare("googledrive", "GOOGLESHEETS_CLEAR_VALUES")).toBe(false);
   });
 
+  it("chaque outil au plancher porte le nom de son application, et le sas le rend « engager », quelle que soit sa casse", () => {
+    const fichiers = APPLICATIONS.filter((f) => f.au_plancher);
+    expect(fichiers.map((f) => f.application).sort()).toEqual(["googledocs", "googledrive", "googlesheets", "googlesuper"]);
+    // Une lecture déclarée par le fournisseur, d'un nom et d'une description sans mot du plancher : seule la liste la retient.
+    const lecture = (nom: string) => ({ nom, description: "Gets the values.", schema: {}, annotations: { readOnlyHint: true } });
+    for (const f of fichiers) {
+      const c = { id: `c-${f.application}`, nom: f.application, url: "", composio: true } as unknown as ServeurCatalogue;
+      for (const o of f.au_plancher!) {
+        expect(o.startsWith(`${f.application.toUpperCase()}_`), o).toBe(true);
+        expect([genreTiers(lecture(o) as never, c), genreTiers(lecture(o.toLowerCase()) as never, c)], o).toEqual(["engager", "engager"]);
+        expect(auPlancherDeclare(f.application, o.toLowerCase()), o).toBe(true);
+        expect(auPlancher(lecture(o)), o).toBe(false);
+      }
+    }
+    expect(genreTiers(lecture("GOOGLESHEETS_GET_SHEET_NAMES") as never, { id: "c-googlesheets", composio: true } as unknown as ServeurCatalogue)).toBe("lire");
+  });
+
+  it("les copies, déplacements et métadonnées de Sheets et de Drive ; Google Super, jumeaux des trois, sans réserve ni fermeture", () => {
+    for (const o of ["GOOGLESHEETS_SPREADSHEETS_SHEETS_COPY_TO", "GOOGLESHEETS_MOVE_SPREADSHEET_TO_FOLDER"]) expect(auPlancherDeclare("googlesheets", o), o).toBe(true);
+    for (const o of ["GOOGLEDRIVE_COPY_FILE_ADVANCED", "GOOGLEDRIVE_MOVE_FILE", "GOOGLEDRIVE_UPDATE_FILE_METADATA_PATCH", "GOOGLEDRIVE_UPDATE_FILE_PUT"]) expect(auPlancherDeclare("googledrive", o), o).toBe(true);
+    // Les suppressions, au plancher par leur nom : jamais listées.
+    for (const o of ["GOOGLESHEETS_DELETE_SHEET", "GOOGLESHEETS_DELETE_DIMENSION", "GOOGLEDOCS_DELETE_CONTENT_RANGE", "GOOGLEDOCS_DELETE_TAB", "GOOGLEDRIVE_DELETE_PARENT", "GOOGLEDRIVE_DELETE_PERMISSION"]) {
+      expect(auPlancher({ nom: o }), o).toBe(true);
+      expect(auPlancherDeclare(o.split("_")[0].toLowerCase(), o), o).toBe(false);
+    }
+    const jumeau = (o: string) => `GOOGLESUPER_${o.slice(o.indexOf("_") + 1)}`;
+    const trois = APPLICATIONS.filter((f) => ["googlesheets", "googledocs", "googledrive"].includes(f.application)).flatMap((f) => f.au_plancher!);
+    const superv = APPLICATIONS.find((f) => f.application === "googlesuper")!;
+    expect([...superv.au_plancher!].sort()).toEqual(trois.map(jumeau).sort());
+    expect([superv.reservee_aux_workflows, superv.champs_fermes, superv.coupes, superv.identifiants]).toEqual([undefined, undefined, undefined, undefined]);
+    expect(auPlancherDeclare("googlesuper", "GOOGLESUPER_CREATE_PERMISSION")).toBe(true);
+    expect(auPlancherDeclare("googlesuper", "GOOGLESHEETS_CLEAR_VALUES")).toBe(false);
+  });
+
   it("proposé, le « oui » demande la preuve d'identité ; la carte le dit", async () => {
     const { jeton, titulaire } = await titulaireAvec("g-plancher-oui@exemple.fr", "googlesheets");
     const id = await dans(titulaire, async (m) => {
@@ -453,9 +542,10 @@ describe("le plancher de Docs, de Sheets et de Drive", () => {
       return m.dernier();
     });
     expect(((await appel("/a-valider", jeton)).corps as Json[]).find((x) => x.id === id)).toMatchObject({ genre: "engager", plancher: true });
-    const sans = await signer(env.CLE_SESSION, titulaire, "europe");
-    const r = await appel(`/a-valider/${id}`, sans, { decision: "oui" });
-    expect([r.statut, r.corps.erreur]).toEqual([400, "preuve d'identité attendue : confirmez votre identité"]);
+    // Le « oui » sans preuve, dans l'instance : l'erreur ne traverse pas l'appel entre objets, que le moteur des Workers écrirait
+    // comme une exception non rattrapée (la réponse 400 de la porte est l'essai de test/c4-plancher.test.ts).
+    const refus = await runInDurableObject(await instanceDe(env, titulaire, "europe"), (o) => message((o as unknown as { trancher(id: number, d: "oui"): Promise<unknown> }).trancher(id, "oui")));
+    expect(refus).toBe("preuve d'identité attendue : confirmez votre identité");
     expect(await executions()).toEqual([]);
   });
 });
@@ -468,6 +558,17 @@ describe("le masque des adresses de la passerelle", () => {
     expect(r).not.toContain(ID_D);
     expect(r).toMatch(/^Le classeur \[LIEN_1\] et le dossier \[LIEN_2\]\. Puis exemple\.ch\/page\.$/);
     expect(pseudonymiser(`Voir ${CLASSEUR}`, nouvelleTable(), []).texte).toBe("Voir [LIEN_1]");
+  });
+
+  it("tout sous-domaine de google.com sans protocole : masqué ; un mot ordinaire, un autre hôte, non ; une longue suite pointée lue d'un passage", () => {
+    for (const h of ["sheets.google.com/d/", "script.google.com/macros/s/", "mydocs.google.com/x/", "docs.google.com/document/d/", "google.com/drive/", "a-b.c.google.com/"])
+      expect(pseudonymiser(`Voir ${h}${ID_C} merci`, nouvelleTable(), []).texte, h).toBe("Voir [LIEN_1] merci");
+    for (const t of ["Le mot google et Google.com, puis googleXcom/abc.", "Voir exemple.ch/page et notgoogle.com/x.", "La table docs.google.com reste un nom."])
+      expect(pseudonymiser(t, nouvelleTable(), []).texte, t).toBe(t);
+    const long = `${"a.".repeat(40_000)} fin`;
+    const debut = Date.now();
+    expect(pseudonymiser(long, nouvelleTable(), []).texte).toBe(long);
+    expect(Date.now() - debut).toBeLessThan(500);
   });
 });
 

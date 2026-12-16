@@ -82,6 +82,7 @@ import youtube from "../../atelier/gabarits/catalogue/_applications/youtube.json
 import googlesheets from "../../atelier/gabarits/catalogue/_applications/googlesheets.json";
 import googledocs from "../../atelier/gabarits/catalogue/_applications/googledocs.json";
 import googledrive from "../../atelier/gabarits/catalogue/_applications/googledrive.json";
+import googlesuper from "../../atelier/gabarits/catalogue/_applications/googlesuper.json";
 import type { DeclarationForme } from "./formes";
 
 /** Chaque fichier livré, par son nom (sans « .json »), dans l'ordre des tables (plus haut). */
@@ -167,10 +168,11 @@ export const FICHIERS_APPLICATIONS: readonly (readonly [string, unknown])[] = Ob
   ["google_business_profile", google_business_profile],
   ["youtube", youtube],
   // Le bloc G du plan 29 : Google Sheets et Google Docs par l'adresse du fichier, en lecture (les formes des adresses sont dans
-  // commun/adresses-google.ts) ; Google Drive, sans geste, pour ses actions au plancher seulement.
+  // commun/adresses-google.ts) ; Google Drive et Google Super, sans geste, pour leurs actions au plancher seulement.
   ["googlesheets", googlesheets],
   ["googledocs", googledocs],
   ["googledrive", googledrive],
+  ["googlesuper", googlesuper],
 ] as const);
 
 export const VERSION_APPLICATIONS = 1;

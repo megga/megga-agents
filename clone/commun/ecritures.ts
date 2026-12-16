@@ -936,10 +936,12 @@ export function ecrituresValides(applications: readonly FichierApplication[]): v
       if (!Object.hasOwn(ecr, outil)) refus(section, "outil sans écriture contrôlée", outil);
     };
     // Un outil sans écriture contrôlée n'a de champs fermés qu'à une adresse Google (bloc G, extractionsDe) ; une écriture
-    // contrôlée n'en a jamais (l'identifiant ne s'y extrait pas).
+    // contrôlée n'en a jamais (l'identifiant ne s'y extrait pas). Une application à clé non plus : l'extraction n'est relue que
+    // sur la voie du bouton (src/titulaire/tiers.ts, appeler).
     for (const [o, champs] of Object.entries(fermes)) {
       const adresses = Object.values(champs).filter(formeAdresseGoogle).length;
       if (Object.hasOwn(ecr, o) ? adresses > 0 : adresses !== Object.keys(champs).length) refus("champs_fermes", Object.hasOwn(ecr, o) ? "adresse Google dans une écriture contrôlée" : "outil sans écriture contrôlée", o);
+      if (adresses > 0 && f.cle !== undefined) refus("champs_fermes", "adresse Google dans une application à clé", o);
     }
     for (const o of f.modifications ?? []) outilVu("modifications", o);
     const forme = (section: string, outil: string, champ: string, attendue?: string) => {

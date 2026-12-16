@@ -234,17 +234,18 @@ export function outilDesWorkflows(outil: string): boolean {
 
 /**
  * Les outils d'une application du bouton mis au plancher par son fichier (« au_plancher », bloc G : effacer, remplacer tout un
- * contenu, partager), par application.
+ * contenu, copier vers un autre fichier, déplacer, changer les métadonnées, partager), par application, en majuscules.
  */
 const AU_PLANCHER_BOUTON: ReadonlyMap<string, ReadonlySet<string>> = new Map(
-  APPLICATIONS.flatMap((f: FichierApplication) => (f.au_plancher ? [[f.application, new Set(f.au_plancher)] as const] : [])),
+  APPLICATIONS.flatMap((f: FichierApplication) => (f.au_plancher ? [[f.application, new Set(f.au_plancher.map((x) => x.toUpperCase()))] as const] : [])),
 );
 /**
  * Une action mise au plancher par le fichier de son application : `actionsAuPlancher` d'une application à clé (W11), ou
- * `au_plancher` d'une application du bouton (bloc G). Faux pour une application inconnue.
+ * `au_plancher` d'une application du bouton (bloc G), lue sans la casse comme outilDesWorkflows : un nom en minuscules
+ * n'en sort pas. Faux pour une application inconnue.
  */
 export function auPlancherDeclare(application: string, nom: string): boolean {
-  return (applicationCle(application)?.actionsAuPlancher ?? []).includes(nom) || (AU_PLANCHER_BOUTON.get(application)?.has(nom) ?? false);
+  return (applicationCle(application)?.actionsAuPlancher ?? []).includes(nom) || (AU_PLANCHER_BOUTON.get(application)?.has(nom.toUpperCase()) ?? false);
 }
 
 /** Les champs jamais offerts d'une action (champsExclus) ; aucun hors de la liste. Seulement une clé propre, jamais une du prototype. */

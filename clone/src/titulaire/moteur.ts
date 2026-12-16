@@ -34,6 +34,12 @@ export const PROFONDEUR_MAX = 2;
 const APRES_CONTENU = "Après un contenu reçu : cela attend votre accord.";
 /** Un mail avec des pièces jointes (sous-lot W4) : toujours proposé. Brouillon, à écrire par Julien ; le workflow le reprend. */
 export const RAISON_PIECES = "Des pièces jointes partiraient : cela attend votre accord.";
+/**
+ * Une lecture dont le pont a extrait l'identifiant d'une adresse Google (bloc G), que le sas propose : la paire n'est pas gardée
+ * dans la proposition (aucun champ d'état), un « oui » ne l'enverrait jamais (tiers.ts, entreeExtraite). Rien n'est proposé,
+ * l'étape échoue (src/titulaire/workflows.ts). Interne, jamais montrée au titulaire.
+ */
+export const EXTRAIT_PROPOSE = "adresse Google : lecture à proposer";
 const VALIDITE_PROPOSITION_MS = 48 * 3600 * 1000;
 /** Les lectures qui rendent un contenu écrit par d'autres : après elles, une action proposée n'est jamais validable en lot. */
 export const LECTURES_EXTERNES = new Set(["chercher_mails", "lire_mail", "voir_agenda"]);
@@ -1074,6 +1080,7 @@ export async function executerOutil(
       return echec(x);
     }
   }
+  if (d.decision === "proposer" && extraits?.length) return { contenu: "Not done.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: EXTRAIT_PROPOSE } };
   if (d.decision === "proposer") {
     const maintenant = Date.now();
     // Le motif, lu des mêmes signaux que la décision : seul un réglage du titulaire permet de valider en lot.

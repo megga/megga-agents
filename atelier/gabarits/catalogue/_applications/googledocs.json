@@ -4,6 +4,9 @@
   "identifiants": {
     "documents_google": { "genre": "nommee", "nom": "document_google" }
   },
+  "champs_fermes": {
+    "GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT": { "document_id": "document_google" }
+  },
   "coupes": {
     "docs_texte": {
       "outil": "GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT",

@@ -130,7 +130,7 @@ describe("la table du lot A6 : relue au chargement", () => {
 
   it("les deux fichiers ferment la liste importée ; Bitbucket a son outil épinglé à la version de la table ; Workable, à clé, aucun", () => {
     // Les deux du lot A7 les suivent (test/workflows-a7.test.ts), puis les deux du lot A9 et les trois de W19.
-    expect(FICHIERS_APPLICATIONS.slice(-12, -10).map(([n]) => n)).toEqual(["bitbucket", "workable"]);
+    expect(FICHIERS_APPLICATIONS.slice(-13, -11).map(([n]) => n)).toEqual(["bitbucket", "workable"]);
     const f = outilsDe("bitbucket")!;
     expect(f.version).toBe("20261211_00");
     expect(f.outils.map((o) => o.slug)).toEqual(["BITBUCKET_GET_PULL_REQUEST"]);
