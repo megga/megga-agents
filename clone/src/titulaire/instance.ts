@@ -441,6 +441,48 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /**
+   * L'accord de l'instance avant l'effacement à douze mois (src/porte/effacement-douze.ts). LECTURE SEULE : rien n'est écrit,
+   * rien n'est effacé ici ; la porte le demande aussi à vide. La porte a relu l'annuaire et tous les abonnements chez Stripe ;
+   * l'instance dit ce qu'elle seule sait, et le moindre doute vaut refus :
+   * - sans abonnement pour elle (ni offert, ni essai, ni pause, ni paiement coupé) ;
+   * - l'avis de la veille demandé pour cette résiliation ;
+   * - l'avis des onze mois ENVOYÉ, pour la même résiliation et la même absence (`effacementLe` recalculé par la porte depuis
+   *   l'annuaire : une visite depuis l'avis le change), et le jour annoncé passé : deux jours après l'instant annoncé, plus tard
+   *   que la fin de ce jour dans tout fuseau ;
+   * - aucune connexion ni aucun événement de sécurité noté depuis le dernier signe de vie que la porte compte (la preuve
+   *   d'absence ne repose pas sur la seule écriture de `vu_le`, qui avale ses pannes) ;
+   * - aucun accès offert ou retiré depuis la fin de l'abonnement (l'annuaire a pu ne pas le voir, et `sans_le` serait resté
+   *   ancien), ni un accès offert un jour sans instant noté (une histoire qu'on n'a pas vue).
+   */
+  async accordEffacement(p: { sansLe: number; vuLe: number | null; effacementLe: number; maintenant: number }): Promise<{ accord: true } | { accord: false; raison: string }> {
+    return this.enSerie(async () => {
+      const m = this.m;
+      if (![p.sansLe, p.effacementLe, p.maintenant].every(Number.isInteger) || !(p.vuLe === null || Number.isInteger(p.vuLe)) || p.effacementLe <= p.sansLe) {
+        throw new Error("effacement : dates invalides");
+      }
+      const non = (raison: string) => ({ accord: false as const, raison });
+      if (!m.brut("titulaire")) return non("instance-vide");
+      if (abonnement.etat(m, p.maintenant) !== "sans") return non("abonnement");
+      if (!(m.reglage("veille_avis") ?? "").startsWith(`${p.sansLe}:`)) return non("sans-veille");
+      const [sans, du, annonce, , etat] = (m.reglage("effacement_avis") ?? "").split(":");
+      if (etat !== "envoye" || Number(sans) !== p.sansLe || Number(du) !== p.effacementLe) return non("sans-avis");
+      const annonceLe = Number(annonce);
+      if (!Number.isInteger(annonceLe) || annonceLe < p.effacementLe || p.maintenant < annonceLe + 2 * 86_400_000) return non("trop-tot");
+      // Le dernier signe de vie, compté comme la porte (src/porte/veille.ts, dernierSigne) : la fin de l'abonnement, ou la fin
+      // du jour de la dernière visite.
+      const signe = Math.max(p.sansLe, p.vuLe === null ? 0 : p.vuLe + 86_400_000);
+      if (m.sql("SELECT 1 FROM connexions WHERE le >= ? LIMIT 1", signe).length || m.sql("SELECT 1 FROM activite WHERE le >= ? LIMIT 1", signe).length) {
+        return non("retour");
+      }
+      if (m.reglage("abo_offert") !== null) {
+        const le = Number(m.reglage("abo_offert_le") ?? NaN);
+        if (!Number.isInteger(le) || le > p.sansLe) return non("offert");
+      }
+      return { accord: true as const };
+    });
+  }
+
   /** L'accès offert par MEGGA (l'équipe, décision D du lot 3), ou retiré (null). */
   async offrirAcces(offre: Payante | null): Promise<abonnement.Etat> {
     return this.enSerie(() => abonnement.offrir(this.m, offre));

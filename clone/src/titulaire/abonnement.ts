@@ -455,6 +455,9 @@ export async function offrir(m: Magasin, offre: Payante | null): Promise<Etat> {
   m.titulaire;
   m.periode();
   m.poser("abo_offert", offre ?? "");
+  // L'instant de chaque accès offert ou retiré : l'effacement à douze mois (src/porte/effacement-douze.ts) refuse un compte
+  // dont l'accès a changé après la fin de son abonnement, l'annuaire ayant pu ne pas le voir.
+  m.poser("abo_offert_le", Date.now());
   recalculerOffre(m);
   ajusterPlafond(m);
   m.periode();

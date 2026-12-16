@@ -1,7 +1,7 @@
 // L'avis des onze mois (conditions, section 11 ; E9, première pièce) : « Après une résiliation, votre compte reste ouvert sans
 // abonnement : après 30 jours sans visite, le clone se met en veille ; au bout de 11 mois, nous vous écrivons ; au bout de
 // 12 mois sans retour, tout est effacé. » Cette pièce n'envoie que l'avis (a-effacement) : RIEN N'EST EFFACÉ ICI.
-// L'effacement viendra dans une pièce à part, derrière son propre drapeau, et relira la date que l'instance a annoncée.
+// L'effacement est dans src/porte/effacement-douze.ts, derrière son propre drapeau (EFFACEMENT), et relit la date annoncée.
 //
 // Un passage par jour (le second cron de wrangler.jsonc), fermé par défaut (AVIS_EFFACEMENT) : « a-vide » ne fait que lister
 // ce qu'il ferait, « ouverte » écrit. La route de l'administration (GET /interne/admin/effacement) le joue toujours à vide.
@@ -14,7 +14,8 @@
 // la dernière visite si elle est plus récente). La date annoncée est `effacementLe`, mais jamais moins d'un mois après
 // l'avis : un passage resté fermé longtemps n'annonce pas une date passée, ni trop proche (« dans un mois », dit l'e-mail).
 //
-// Ce que l'effacement, quand il viendra, devra exiger, relu à l'instant d'effacer (aucune marque ne suffit seule) :
+// Ce que l'effacement exige (src/porte/effacement-douze.ts, qui tranche les deux questions laissées ici), relu à l'instant
+// d'effacer (aucune marque ne suffit seule) :
 // - dans l'annuaire : `etat = 'actif'`, `coupe = 0`, `statut = 'sans'`, `stripe_mode = 'reel'`, `sans_le` NON NULL, et
 //   `avis_effacement_le >= sans_le` (aucune visite depuis l'avis : elle lève la marque) ;
 // - chez Stripe : tous les abonnements du client relus, aucun dans `BLOQUANTS` ;

@@ -44,6 +44,11 @@ export interface Env {
    * liste ce qu'il ferait, sans rien écrire ni envoyer) ou « ouverte ». Il n'efface jamais rien : il prévient.
    */
   AVIS_EFFACEMENT?: string;
+  /**
+   * L'effacement à douze mois sans retour (src/porte/effacement-douze.ts) : « fermee » (par défaut), « a-vide » (le passage du
+   * jour compte ce qu'il effacerait, sans rien écrire) ou « ouverte ». Jamais ouvert par une session de la boucle.
+   */
+  EFFACEMENT?: string;
   /** En « test » : les seuls titulaires qui passent par le paiement de test (identifiants opaques, séparés par des virgules). */
   PAIEMENT_TEST_TITULAIRES?: string;
   /** L'adresse de l'espace client, où Stripe ramène le titulaire (https://app.megga.ai). */

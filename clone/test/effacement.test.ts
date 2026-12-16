@@ -9,6 +9,7 @@ import { effacementLe } from "../src/porte/veille";
 import type { Env } from "../src/env";
 import { CRON_AVIS } from "../src/porte/effacement";
 import { CRON_VEILLE } from "../src/porte/veille";
+import { CRON_EFFACEMENT, modeEffacement } from "../src/porte/effacement-douze";
 // Le fichier de configuration, lu tel quel (vite le fournit en texte) : les crons du code y figurent.
 import wrangler from "../wrangler.jsonc?raw";
 
@@ -93,10 +94,19 @@ describe("la règle de l'avis des onze mois", () => {
     expect(annonceLe(l, tard)).toBeGreaterThan(effacementLe(l));
   });
 
-  it("les deux crons du code sont ceux de wrangler.jsonc, et différents", () => {
+  it("les trois crons du code sont ceux de wrangler.jsonc, et différents", () => {
     const crons = JSON.parse(wrangler.match(/"crons":\s*(\[[^\]]*\])/)![1]) as string[];
-    expect([...crons].sort()).toEqual([CRON_AVIS, CRON_VEILLE].sort());
-    expect(CRON_AVIS).not.toBe(CRON_VEILLE);
+    expect([...crons].sort()).toEqual([CRON_AVIS, CRON_VEILLE, CRON_EFFACEMENT].sort());
+    expect(new Set([CRON_AVIS, CRON_VEILLE, CRON_EFFACEMENT]).size).toBe(3);
+  });
+
+  it("l'effacement à douze mois, fermé par défaut : seuls « a-vide » et « ouverte » écrits tels quels ouvrent quelque chose", () => {
+    expect(modeEffacement({} as Env)).toBe("fermee");
+    expect(modeEffacement({ EFFACEMENT: "ouvert" } as Env)).toBe("fermee");
+    expect(modeEffacement({ AVIS_EFFACEMENT: "ouverte" } as Env)).toBe("fermee");
+    expect(modeEffacement({ EFFACEMENT: "a-vide" } as Env)).toBe("a-vide");
+    expect(modeEffacement({ EFFACEMENT: "ouverte" } as Env)).toBe("ouverte");
+    expect(wrangler).toMatch(/"EFFACEMENT": "fermee"/);
   });
 
   it("fermé par défaut : seuls « a-vide » et « ouverte » écrits tels quels ouvrent quelque chose", () => {
