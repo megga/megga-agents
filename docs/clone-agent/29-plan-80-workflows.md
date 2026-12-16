@@ -710,7 +710,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 **A8**
 
 - [x] Docs (G, PR 594 ; `lire_page` et `chercher` par l'adresse, réservé aux workflows ; écritures sorties de A8 par choix de Julien du 17.12.2026, `creer_page` ne va pas vers Google ; reste : compte d'essai, relevé, ouverture en essai, mesures)
-- [x] Sheets (G, PR 594 ; `lire_table` par l'adresse, sans coupe ; A8, PR à venir : `ajouter_ligne` et `modifier_ligne` par la lettre des colonnes, proposées, la paire rebâtie au « oui » ; reste : compte d'essai, relevé, ouverture en essai, mesures)
+- [x] Sheets (G, PR 594 ; `lire_table` par l'adresse, sans coupe ; A8, PR 595 : `ajouter_ligne` et `modifier_ligne` par la lettre des colonnes, proposées, la paire rebâtie au « oui » ; reste : compte d'essai, relevé, ouverture en essai, mesures)
 - [ ] Drive (sorti de A8 sans geste ; ses outils qui partagent ou remplacent un fichier au plancher depuis G)
 - [ ] Excel (attend la lecture par l'adresse et une coupe de grille ; ses outils qui vident, partagent, copient ou remplacent au plancher, A8)
 - [ ] Word (attend un compte professionnel d'essai pour prouver « me » ; ses outils qui remplacent, partagent ou créent au plancher, A8)
