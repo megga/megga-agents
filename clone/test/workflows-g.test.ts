@@ -153,8 +153,8 @@ describe("les formes de l'adresse d'un classeur, d'un document et du nom d'un on
   });
 
   it("le nom d'un onglet : lettres, chiffres, espaces et quelques signes ; jamais une apostrophe, « ! », « : », un invisible ; posé entre apostrophes", () => {
-    for (const v of ["Feuille 1", "Ventes 2026", "Clients (CH)", "Q4.2026", "Résumé", "Données_brutes", "Übersicht", "a".repeat(100)]) expect(ONGLET_GOOGLE.test(v), v).toBe(true);
-    for (const v of ["", "Feuille'1", "Feuille’1", "A!B", "A:B", " Feuille", "Feuille ", "Feuille\n1", "Feuille​1", "Feuille⠀", "-Feuille", "a".repeat(101), "Feuille 1'!A1:Z9", "=SUM(A1)", "Feuille\t1"])
+    for (const v of ["Feuille 1", "Ventes 2026", "Clients (CH)", "Q4.2026", "Résumé", "Données_brutes", "Übersicht", "Ventes & achats", "T1/2026", "Achats+frais", "a".repeat(100)]) expect(ONGLET_GOOGLE.test(v), v).toBe(true);
+    for (const v of ["", "Feuille'1", "Feuille’1", "A!B", "A:B", " Feuille", "Feuille ", "Feuille\n1", "Feuille​1", "Feuille⠀", "-Feuille", "a".repeat(101), "Feuille 1'!A1:Z9", "=SUM(A1)", "Feuille\t1", "&Ventes", "/Ventes", "+Ventes", "Ventes/", "Ventes&"])
       expect(ONGLET_GOOGLE.test(v), JSON.stringify(v)).toBe(false);
     expect(plageDeLOnglet("Feuille 1")).toBe("'Feuille 1'!1:100");
   });

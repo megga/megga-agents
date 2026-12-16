@@ -27,12 +27,12 @@ export const CLASSEUR_GOOGLE = new RegExp(`^${BORNE}https://docs\\.google\\.com/
 /** L'adresse d'un document Google : « https://docs.google.com/document[/u/<n>]/d/<identifiant>[/edit|…][?…][#heading=h.<…>] ». */
 export const DOCUMENT_GOOGLE = new RegExp(`^${BORNE}https://docs\\.google\\.com/document${COMPTE}/d/${ID}(?:/(?:edit|view|preview))?${REQUETE}(?:#heading=h\\.[a-z0-9]{1,40})?$`);
 /**
- * Le nom d'un onglet de classeur : 1 à 100 lettres, chiffres, espaces, « _ », « - », « . » ou parenthèses, une lettre ou un
- * chiffre au début, une lettre, un chiffre ou « ) » à la fin. Jamais une apostrophe (droite ou courbe), un « ! », un « : »,
- * ni un invisible (la garde de TABLE_AIRTABLE, commun/identifiants.ts) : posé entre apostrophes (plageDeLOnglet), il ne
+ * Le nom d'un onglet de classeur : 1 à 100 lettres, chiffres, espaces, « _ », « - », « . », « & », « / », « + »
+ * ou parenthèses (« & », « / » et « + » ajoutés par Julien le 16.12.2026), une lettre ou un chiffre au début, une lettre,
+ * un chiffre ou « ) » à la fin. Jamais une apostrophe (droite ou courbe), un « ! », un « : », ni un invisible (la garde de TABLE_AIRTABLE, commun/identifiants.ts) : posé entre apostrophes (plageDeLOnglet), il ne
  * sort jamais de son nom pour devenir une plage ou un autre onglet.
  */
-export const ONGLET_GOOGLE = /^(?![^]*[\p{Default_Ignorable_Code_Point}\p{Cf}⠀])(?=.{1,100}$)[\p{L}\p{N}](?:[\p{L}\p{M}\p{N} _().-]*[\p{L}\p{M}\p{N})])?$/u;
+export const ONGLET_GOOGLE = /^(?![^]*[\p{Default_Ignorable_Code_Point}\p{Cf}⠀])(?=.{1,100}$)[\p{L}\p{N}](?:[\p{L}\p{M}\p{N} _().&/+-]*[\p{L}\p{M}\p{N})])?$/u;
 
 /** Les formes d'adresse dont l'identifiant s'extrait, par leur nom (commun/ecritures.ts, FORMES ; identifiants.ts). */
 export const ADRESSES_GOOGLE = Object.freeze({ classeur_google: CLASSEUR_GOOGLE, document_google: DOCUMENT_GOOGLE });
