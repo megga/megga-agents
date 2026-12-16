@@ -9,23 +9,24 @@ import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import type { ApplicationsRpc } from "../commun/applications";
-import { APPLICATIONS_CLE, applicationCle, cleValide, hotesDeLaCle } from "../commun/applications";
+import { APPLICATIONS_CLE, applicationCle, cleValide, hotesDeLaCle, tableCle } from "../commun/applications";
 import { CoupeInvalide, couperReponse, COUPES_REPONSE, coupeReponseCle, coupeReponseDe, lireCoupe, type CoupeReponseDef } from "../commun/coupes";
 import { CHAMPS_FERMES, ECRITURES_CONTROLEES } from "../commun/ecritures";
 import { DONNEES_LIVREES, empreinteGesteDe } from "../commun/empreintes-gestes";
 import { FORMES_FERMEES, GESTES, lireGestes } from "../commun/gestes";
 import { contientSecret } from "../commun/secrets";
 import specialistesJson from "../commun/specialistes.json";
-import { FICHIERS_APPLICATIONS } from "../commun/tables-applications";
+import { ApplicationsInvalides, FICHIERS_APPLICATIONS, lireApplications } from "../commun/tables-applications";
 import { PARTAGES } from "../commun/workflows";
 import { contientA } from "../passerelle/src/classes";
 import { baseFormbricks, jetonGhost, jugerFormbricks, jugerGhost } from "../applications/src/sondes";
 import { instanceDe } from "../src/porte/instances";
 import { signer } from "../src/porte/session";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
-import { garder, genreTiers, texteArguments } from "../src/titulaire/tiers";
+import { appeler, garder, genreTiers, gardeDe, texteArguments } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, reglerConnexions, viderJournaux } from "./c3-outils";
+import { commeLInstance } from "./coupe-comme-instance";
 
 type Json = Record<string, any>;
 
@@ -515,6 +516,76 @@ describe("Formbricks en conversation", () => {
   });
 });
 
+describe("Formbricks : la liste des réponses réservée aux workflows", () => {
+  // Choix de Julien du 16.12.2026 : en conversation, list_responses_ai rendrait au modèle chaque réponse entière (attributs du
+  // contact, champs cachés, métadonnées, jusqu'à 250 réponses). Elle reste gardée par l'instance, mais n'est faite que par le
+  // pont de formulaires_enquetes__reponses, avec la coupe formbricks_reponses.
+  const NOM = "t_k-formbricks__list_responses_ai";
+  const ENTREE = { surveyId: ENQUETE, limit: 25, order: "desc" };
+  const outilsVus = async () => (await appelsModele()).map((c) => ((JSON.parse(c).tools ?? []) as Json[]).map((t) => t.name as string));
+
+  it("déclarée dans le fichier de Formbricks seulement ; sans sa coupe à clé, ou exclue aussi, le chargement échoue", () => {
+    expect(applicationCle("formbricks")!.actionsDesWorkflows).toEqual(["list_responses_ai"]);
+    expect(APPLICATIONS_CLE.filter((a) => a.actionsDesWorkflows).map((a) => a.id)).toEqual(["formbricks"]);
+    const fichier = (f: (x: Json) => void) => {
+      const x = structuredClone(FICHIERS_APPLICATIONS.find(([n]) => n === "formbricks")![1]) as Json;
+      f(x);
+      return () => tableCle(lireApplications(FICHIERS_APPLICATIONS.map(([n, y]) => [n, n === "formbricks" ? x : y] as const)));
+    };
+    expect(fichier((x) => delete x.coupes)).toThrow(new ApplicationsInvalides("formbricks.json, cle, actionsDesWorkflows.list_responses_ai : action réservée aux workflows sans sa coupe"));
+    expect(fichier((x) => x.cle.actionsDesWorkflows.push("list_surveys_ai"))).toThrow(new ApplicationsInvalides("formbricks.json, cle, actionsDesWorkflows.list_surveys_ai : action réservée aux workflows sans sa coupe"));
+    expect(fichier((x) => x.cle.actionsExclues.push("list_responses_ai"))).toThrow(new ApplicationsInvalides("formbricks.json, cle, actionsDesWorkflows.list_responses_ai : action réservée aux workflows et exclue"));
+  });
+
+  it("en conversation : jamais offerte, ni à l'ouverture du service ; les autres lectures le sont ; gardée par l'instance", async () => {
+    const { jeton, titulaire } = await titulaireAvec("a7-reservee-offre@exemple.fr", "formbricks");
+    await appel("/messages", jeton, { texte: `OUTIL ouvrir_service ${JSON.stringify({ service: "k-formbricks" })}` });
+    // Les appels de l'agent, qui ont des outils (les autres appels du tour n'en ont pas).
+    const [premier, second] = (await outilsVus()).filter((l) => l.length);
+    expect(premier).toContain("ouvrir_service");
+    expect(second).toEqual(expect.arrayContaining(["t_k-formbricks__list_surveys_ai", "t_k-formbricks__get_survey_ai"]));
+    for (const l of [premier, second]) expect(l).not.toContain(NOM);
+    // La liste gardée (et son empreinte) n'a pas changé : l'outil y est toujours, pour le pont.
+    expect(await dans(titulaire, async (m) => gardeDe(m as unknown as VraiMagasin, NOM)?.nom)).toBe("list_responses_ai");
+    expect(await vers(HOTES_FB)).toEqual([]);
+  });
+
+  it("appelée directement par un agent : refusée comme inconnue, rien ne sort ; le fil ne l'offre pas ensuite", async () => {
+    const { jeton } = await titulaireAvec("a7-reservee-appel@exemple.fr", "formbricks");
+    const r = await outil(jeton, NOM, ENTREE);
+    expect(r.actions[0]).toMatchObject({ outil: NOM, decision: "refuser", raison: "outil inconnu" });
+    for (const l of await outilsVus()) expect(l).not.toContain(NOM);
+    expect(await vers(HOTES_FB)).toEqual([]);
+    expect(await sorties()).toEqual([]);
+  });
+
+  it("l'instance : sans coupe (un « oui », tout chemin hors du pont), ou avec la coupe d'une autre lecture, rien ne part", async () => {
+    const { titulaire } = await titulaireAvec("a7-reservee-instance@exemple.fr", "formbricks");
+    const essai = (coupe?: string) => dans(titulaire, async (m) => message(appeler(m as unknown as VraiMagasin, NOM, ENTREE, undefined, coupe)));
+    expect(await essai()).toBe("outil tiers inconnu");
+    expect(await essai("typeform_reponses")).toBe("coupe de réponse invalide");
+    expect(await vers(HOTES_FB)).toEqual([]);
+    expect(await compteur(titulaire, "tiers_appels")).toBe(0);
+  });
+
+  it("le relais : sans coupe, refusée avant tout appel ; avec formbricks_reponses, la réponse revient coupée", async () => {
+    const { titulaire } = await titulaireAvec("a7-reservee-relais@exemple.fr", "formbricks");
+    const relais = (d: Json): Promise<Json> =>
+      dans(titulaire, async (m) => (m as unknown as VraiMagasin).env.RELAIS.appelerApplication((await commeLInstance(d)) as never).then((r) => r as Json, (e: Error) => ({ erreur: e.message }) as Json));
+    const d = { application: "formbricks", action: "list_responses_ai", cle: FB.cle, arguments: ENTREE };
+    expect(await relais(d)).toEqual({ erreur: "demande invalide" });
+    expect(await vers(HOTES_FB)).toEqual([]);
+    const r = await relais({ ...d, coupeReponse: "formbricks_reponses" });
+    expect(r).toMatchObject({ erreur: false, coupeReponse: "formbricks_reponses" });
+    expect(r.texte).toContain("Très bon accueil.");
+    for (const parti of ["lea.rive@exemple.fr", "client-1042", "Chrome", "cmcont"]) expect(r.texte, parti).not.toContain(parti);
+    expect((await vers(HOTES_FB)).length).toBe(1);
+    // Une autre lecture de Formbricks, sans coupe : elle part comme avant.
+    expect(await relais({ ...d, action: "list_surveys_ai", arguments: {} })).not.toHaveProperty("erreur", "demande invalide");
+    expect((await vers(HOTES_FB)).length).toBe(2);
+  });
+});
+
 describe("la sonde et l'adaptateur de la clé Ghost", () => {
   it("le jeton : HS256, l'identifiant en « kid », l'audience « /admin/ », cinq minutes ; null hors forme", () => {
     const j = jetonGhost(GH.cle.admin_key_id, GH.cle.admin_key_secret, 1765800000)!;
@@ -722,6 +793,8 @@ describe("synthese-enquete, avec Formbricks et avec Typeform", () => {
   const ID = premier("synthese-enquete");
 
   it("Formbricks : l'enquête tapée lue seule, coupée ; la synthèse lit les réponses finies, sans répondant ; elle va au titulaire", async () => {
+    // La lecture réservée aux workflows (actionsDesWorkflows) : le pont l'atteint toujours, avec sa coupe.
+    expect(applicationCle("formbricks")!.actionsDesWorkflows).toContain("list_responses_ai");
     const { jeton, titulaire } = await titulaireAvec("a7-enquete-fb@exemple.fr", "formbricks");
     const r = await lancer(titulaire, ID, { formulaire: ENQUETE, sujet: "Enquête" });
     expect(r).toMatchObject({ etat: "en_pause" });

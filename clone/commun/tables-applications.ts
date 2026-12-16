@@ -211,6 +211,7 @@ export type DeclarationCle = Readonly<{
   lecturesDecrites?: ParOutil<string>;
   actionsAjoutees?: Liste;
   actionsExclues?: Liste;
+  actionsDesWorkflows?: Liste;
   champsExclus?: ParOutil<Liste>;
   actionsSansTexte?: Liste;
   actionsAuPlancher?: Liste;
@@ -736,7 +737,7 @@ function lireCle(l: Lecteur, v: unknown): DeclarationCle {
   const s = "cle";
   const d = l.objet(v, s, [], ["rang", "nom", "famille", "genreCle", "champs", "sujet", "logo", "hotes"], [
     "lectureSeule", "hoteDe", "basic", "modeles", "relus", "descriptions", "lecturesDecrites", "actionsAjoutees", "actionsExclues", "champsExclus", "actionsSansTexte", "actionsAuPlancher", "accord",
-    "listesOuvertes",
+    "listesOuvertes", "actionsDesWorkflows",
   ]);
   const vrai = (k: string) => {
     if (d[k] !== undefined && d[k] !== true) l.refus(s, [k], "vrai attendu");
@@ -814,6 +815,7 @@ function lireCle(l: Lecteur, v: unknown): DeclarationCle {
     ...parAction("lecturesDecrites", (x, c) => (typeof x === "string" && x.length <= 300 ? l.texte(x, s, c) : l.refus(s, c, "texte invalide"))),
     ...actions("actionsAjoutees"),
     ...actions("actionsExclues"),
+    ...actions("actionsDesWorkflows"),
     ...parAction("champsExclus", (x, c) => l.liste(x, s, c, CHAMP)),
     ...actions("actionsSansTexte", true),
     ...actions("actionsAuPlancher"),

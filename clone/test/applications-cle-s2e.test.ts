@@ -105,6 +105,7 @@ const decrite = (a: ApplicationCle) => ({
   descriptions: a.descriptions ?? null,
   actionsAjoutees: a.actionsAjoutees ?? null,
   actionsExclues: a.actionsExclues ?? null,
+  actionsDesWorkflows: a.actionsDesWorkflows ?? null,
   champsExclus: a.champsExclus ?? null,
   actionsSansTexte: a.actionsSansTexte ?? null,
   actionsAuPlancher: a.actionsAuPlancher ?? null,

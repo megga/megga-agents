@@ -46,6 +46,7 @@
    "descriptions": null,
    "actionsAjoutees": null,
    "actionsExclues": null,
+   "actionsDesWorkflows": null,
    "champsExclus": null,
    "actionsSansTexte": null,
    "actionsAuPlancher": null,
@@ -81,6 +82,7 @@
    "descriptions": null,
    "actionsAjoutees": null,
    "actionsExclues": null,
+   "actionsDesWorkflows": null,
    "champsExclus": null,
    "actionsSansTexte": null,
    "actionsAuPlancher": null,
@@ -116,6 +118,7 @@
    "descriptions": null,
    "actionsAjoutees": null,
    "actionsExclues": null,
+   "actionsDesWorkflows": null,
    "champsExclus": {
     "create_email_campaign": [
      "html_content",
@@ -160,6 +163,7 @@
    "descriptions": null,
    "actionsAjoutees": null,
    "actionsExclues": null,
+   "actionsDesWorkflows": null,
    "champsExclus": null,
    "actionsSansTexte": null,
    "actionsAuPlancher": null,
@@ -195,6 +199,7 @@
    "descriptions": null,
    "actionsAjoutees": null,
    "actionsExclues": null,
+   "actionsDesWorkflows": null,
    "champsExclus": null,
    "actionsSansTexte": null,
    "actionsAuPlancher": null,
@@ -232,6 +237,7 @@
    "descriptions": null,
    "actionsAjoutees": null,
    "actionsExclues": null,
+   "actionsDesWorkflows": null,
    "champsExclus": null,
    "actionsSansTexte": null,
    "actionsAuPlancher": null,
@@ -267,6 +273,7 @@
    "descriptions": null,
    "actionsAjoutees": null,
    "actionsExclues": null,
+   "actionsDesWorkflows": null,
    "champsExclus": null,
    "actionsSansTexte": null,
    "actionsAuPlancher": null,
@@ -302,6 +309,7 @@
    "descriptions": null,
    "actionsAjoutees": null,
    "actionsExclues": null,
+   "actionsDesWorkflows": null,
    "champsExclus": null,
    "actionsSansTexte": null,
    "actionsAuPlancher": null,
@@ -338,6 +346,7 @@
    "descriptions": null,
    "actionsAjoutees": null,
    "actionsExclues": null,
+   "actionsDesWorkflows": null,
    "champsExclus": null,
    "actionsSansTexte": null,
    "actionsAuPlancher": null,
@@ -374,6 +383,7 @@
    "descriptions": null,
    "actionsAjoutees": null,
    "actionsExclues": null,
+   "actionsDesWorkflows": null,
    "champsExclus": null,
    "actionsSansTexte": null,
    "actionsAuPlancher": null,
@@ -428,6 +438,7 @@
     "download_document",
     "add_document_attachment"
    ],
+   "actionsDesWorkflows": null,
    "champsExclus": null,
    "actionsSansTexte": [],
    "actionsAuPlancher": [
@@ -464,6 +475,7 @@
    "descriptions": null,
    "actionsAjoutees": null,
    "actionsExclues": null,
+   "actionsDesWorkflows": null,
    "champsExclus": null,
    "actionsSansTexte": null,
    "actionsAuPlancher": null,
@@ -589,6 +601,7 @@
    "actionsExclues": [
     "odoo_download_attachment"
    ],
+   "actionsDesWorkflows": null,
    "champsExclus": null,
    "actionsSansTexte": null,
    "actionsAuPlancher": [
@@ -662,6 +675,7 @@
    "descriptions": null,
    "actionsAjoutees": null,
    "actionsExclues": null,
+   "actionsDesWorkflows": null,
    "champsExclus": {
     "update_order": [
      "transaction_id"
@@ -730,6 +744,7 @@
     "update_page",
     "moderate_comment"
    ],
+   "actionsDesWorkflows": null,
    "champsExclus": null,
    "actionsSansTexte": [
     "delete_category",
@@ -809,6 +824,7 @@
     "update_page"
    ],
    "actionsExclues": null,
+   "actionsDesWorkflows": null,
    "champsExclus": {
     "create_page": [
      "subtitle",
@@ -859,6 +875,7 @@
    "descriptions": null,
    "actionsAjoutees": null,
    "actionsExclues": null,
+   "actionsDesWorkflows": null,
    "champsExclus": {
     "ai_reply_to_ticket": [
      "cc_emails",
@@ -909,6 +926,7 @@
    "descriptions": null,
    "actionsAjoutees": null,
    "actionsExclues": null,
+   "actionsDesWorkflows": null,
    "champsExclus": null,
    "actionsSansTexte": null,
    "actionsAuPlancher": null,
@@ -956,6 +974,7 @@
     "list_candidates"
    ],
    "actionsExclues": null,
+   "actionsDesWorkflows": null,
    "champsExclus": {
     "create_candidate_ai": [
      "account_subdomain",
@@ -1014,6 +1033,9 @@
     "find_contact_ai",
     "get_contact_survey_link_ai"
    ],
+   "actionsDesWorkflows": [
+    "list_responses_ai"
+   ],
    "champsExclus": null,
    "actionsSansTexte": null,
    "actionsAuPlancher": null,
@@ -1065,6 +1087,7 @@
     "ghost_get_user",
     "ghost_get_user_by_email"
    ],
+   "actionsDesWorkflows": null,
    "champsExclus": {
     "ghost_create_post": [
      "published_at",

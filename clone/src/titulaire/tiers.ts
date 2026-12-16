@@ -10,7 +10,7 @@ import { TABLES_CHANGEES } from "../../commun/empreinte";
 import { cheminControle, descriptionControlee, destinatairesDe, ECRITURES_CONTROLEES, ecritureControlee, ecritureLue, textesControles, type EcritureControlee } from "../../commun/ecritures";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
 import { CATALOGUE, CATALOGUE_ESSAI, LOGO_DE, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
-import { actionPermise, adressesJumelles, adresseSure, APPLICATIONS_CLE, applicationCle, auPlancherDeclare, cleNormalisee, cleValide, modelePermis, type ApplicationCle, type ChampCle, type Cle } from "../../commun/applications";
+import { actionPermise, adressesJumelles, adresseSure, APPLICATIONS_CLE, applicationCle, auPlancherDeclare, cleNormalisee, cleValide, modelePermis, reserveeAuxWorkflows, type ApplicationCle, type ChampCle, type Cle } from "../../commun/applications";
 import { auPlancherOdoo, champRefuse, ecritureOdoo } from "../../commun/odoo";
 import type { DeclarationForme } from "../../commun/formes";
 import { APPLICATIONS_BOUTON, chercherApplication, demande, texteDeRecherche } from "../../commun/recherche-applications";
@@ -1136,21 +1136,35 @@ export const outilTiers = (m: Magasin, modele: string): DefOutil[] =>
   estTiers(modele) ? lignesTiers(m, modele.slice(PREFIXE.length, modele.indexOf("__")), modele).map((x) => x.def) : [];
 
 /**
- * Les outils gardés des serveurs actifs, tels que le modèle les lit, avec leur marque et leur vecteur : d'un seul service, ou
- * d'un seul outil, si on le dit. Aucun en niveau Strict.
+ * Un outil tiers pour le pont d'un geste (workflows.ts, pont) : comme outilTiers, et aussi une lecture réservée aux workflows
+ * (ApplicationCle.actionsDesWorkflows), que appeler ne fait qu'avec la coupe de sa réponse.
  */
-function lignesTiers(m: Magasin, service?: string, modele?: string): { def: DefOutil; important: boolean; o: OutilGarde; vecteur: ArrayBuffer | null }[] {
+export const outilTiersDuPont = (m: Magasin, modele: string): DefOutil[] =>
+  estTiers(modele) ? lignesTiers(m, modele.slice(PREFIXE.length, modele.indexOf("__")), modele, true).map((x) => x.def) : [];
+
+/** Une lecture d'une application à clé réservée aux workflows (ApplicationCle.actionsDesWorkflows) ; faux pour tout autre serveur. */
+const reservee = (c: ServeurCatalogue, outil: string) => !!c.cle && c.id.startsWith(CLE) && reserveeAuxWorkflows(c.id.slice(CLE.length), outil);
+
+/**
+ * Les outils gardés des serveurs actifs, tels que le modèle les lit, avec leur marque et leur vecteur : d'un seul service, ou
+ * d'un seul outil, si on le dit. Aucun en niveau Strict. Une lecture réservée aux workflows (actionsDesWorkflows) reste dans la
+ * liste gardée et son empreinte, mais n'en sort que pour le pont d'un geste (`pont`) : jamais offerte, ouverte, cherchée ni
+ * trouvée par un agent.
+ */
+function lignesTiers(m: Magasin, service?: string, modele?: string, pont = false): { def: DefOutil; important: boolean; o: OutilGarde; vecteur: ArrayBuffer | null }[] {
   if (strict(m)) return [];
   const l: { def: DefOutil; important: boolean; o: OutilGarde; vecteur: ArrayBuffer | null }[] = [];
   const ou = service ? " AND id = ?" : "";
   for (const s of m.sql<{ id: string }>(`SELECT id FROM serveurs WHERE etat = 'actif'${ou} ORDER BY cree_le`, ...(service ? [service] : []))) {
-    if (!serveurDe(m, s.id) || nommeFournisseur(s.id)) continue;
+    const c = serveurDe(m, s.id);
+    if (!c || nommeFournisseur(s.id)) continue;
     const lignes = m.sql<{ outil: string; important: number; vecteur: ArrayBuffer | null }>(
       `SELECT outil, important, vecteur FROM serveur_outils WHERE serveur = ? AND liste = 'gardee'${modele ? " AND modele = ?" : ""} ORDER BY modele`,
       ...(modele ? [s.id, modele] : [s.id]),
     );
     for (const x of lignes) {
       const o = JSON.parse(x.outil) as OutilGarde;
+      if (!pont && reservee(c, o.nom)) continue;
       // La liste gardée (et son empreinte) reste telle quelle ; ce qui part au modèle est relu (sous-lot 26.1). Le plus
       // souvent elle ne nomme pas le fournisseur : un seul test sur le texte gardé, et rien n'est refait.
       let def: DefOutil | null = null;
@@ -1638,6 +1652,10 @@ export async function appeler(m: Magasin, modele: string, e: Record<string, unkn
   if (s.etat !== "actif") throw new Error("outil tiers en pause : il attend votre accord");
   const o = gardeDe(m, modele);
   if (!o) throw new Error("outil tiers inconnu");
+  // Une lecture réservée aux workflows (actionsDesWorkflows) : seulement avec une coupe, que seul l'interprète d'un workflow pose
+  // (moteur.ts, executerOutil, d'après la table des gestes), jamais un agent, une entrée ni un « oui » ; la coupe est ensuite
+  // vérifiée pour cette application et cette action, plus bas. Rien ne part.
+  if (coupeReponse === undefined && reservee(c, o.nom)) throw new Error("outil tiers inconnu");
   // La coupe d'une réponse (W10) : vérifiée ici avant tout appel, puis par le relais. Une application à clé (lot N1 du plan 29) :
   // une coupe écrite pour elle et pour cette action ; le fournisseur de connexions : une coupe de sa voie.
   if (coupeReponse !== undefined && !(c.cle ? coupeReponseCle(coupeReponse, c.id.slice(CLE.length), o.nom) : c.composio && coupeReponseDe(coupeReponse, o.nom))) throw new Error("coupe de réponse invalide");

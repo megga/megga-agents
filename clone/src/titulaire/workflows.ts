@@ -97,7 +97,7 @@ import { type DefOutil, genreDe, OUTILS_CLONE } from "./outils";
 import { liens, liensNonEcrits } from "./bornes";
 import { arret } from "./reprise";
 import { RAISON_ROUTINE } from "./routines";
-import { COUPE, estTiers, gardeDe, horsDemande, outilTiers, resultatTiers, texteDuResultat, utilisable } from "./tiers";
+import { COUPE, estTiers, gardeDe, horsDemande, outilTiers, outilTiersDuPont, resultatTiers, texteDuResultat, utilisable } from "./tiers";
 import { etape } from "./trace";
 import { servicesDeDepart } from "./utilisation";
 import { type IssueGeste, type MotifWorkflow, versionMesure } from "../../commun/mesures";
@@ -1939,7 +1939,7 @@ type FicheDeLEtape = { relue: boolean; source?: string };
  * Le pont d'un geste (W1) : parmi les applications branchées pour ce geste (candidatesDe), aucune : échec ; plusieurs : celle
  * que nomme le champ « application » de la correspondance, s'il en est, sinon celle que le titulaire a nommée au lancement
  * (Etat.applications, la famille du geste : le nom tapé, le défaut ou la seule branchée, retenue par lancer ; Etat.application pour un état d'avant le lot S1), sinon échec (rien n'est deviné). Seuls les champs de la correspondance passent, traduits, puis seuls ceux du schéma de l'outil ; l'outil est
- * la vraie définition gardée (outilTiers), dont le genre est celui du sas, jamais celui de la table. Lancé par un agent du
+ * la vraie définition gardée (outilTiersDuPont), dont le genre est celui du sas, jamais celui de la table. Lancé par un agent du
  * catalogue : seuls les serveurs de ses applications sont candidats, et sans outil qui écrit il n'y fait que lire.
  */
 function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste }, entree: Record<string, unknown>, precedent: Resultat, etat: Etat, droits?: Droits, ficheEtape?: FicheDeLEtape): Appel {
@@ -1957,7 +1957,8 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
   if (!retenue) throw new Echec(choisie !== undefined ? "application demandée non connectée" : "plusieurs applications, préciser laquelle", choisie !== undefined ? "pont_non_connectee" : "pont_plusieurs");
   const c = geste.applications[retenue.application];
   const nom = nomTiers(retenue.serveur, c.outil);
-  const [def] = outilTiers(m, nom);
+  // Une lecture réservée aux workflows (actionsDesWorkflows) aussi : le pont seul l'atteint, et appeler ne la fait qu'avec sa coupe.
+  const [def] = outilTiersDuPont(m, nom);
   // L'outil gardé sous ce nom doit être celui de la table, au signe près (W7) : un autre outil au même nom pour le modèle
   // (des signes remplacés, une empreinte partagée) ne passe jamais pour lui.
   if (!def || gardeDe(m, nom)?.nom !== c.outil) throw new Echec("outil de l'application absent", "pont_outil_absent");

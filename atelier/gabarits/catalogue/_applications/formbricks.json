@@ -40,6 +40,7 @@
     "logo": "formbricks",
     "hotes": [],
     "hoteDe": "appUrl",
-    "actionsExclues": ["find_contact_ai", "get_contact_survey_link_ai"]
+    "actionsExclues": ["find_contact_ai", "get_contact_survey_link_ai"],
+    "actionsDesWorkflows": ["list_responses_ai"]
   }
 }
