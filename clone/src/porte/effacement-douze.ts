@@ -24,11 +24,12 @@
 //
 // Ensuite seulement, ce qui ne revient pas, par le chemin de l'effacement que le titulaire demande lui-même : les abonnements
 // arrêtés et le client effacé chez Stripe (`paiement.arreterPourEffacement`), puis l'instance vidée (`Titulaire.effacer`), puis
-// le parrainage et l'empreinte du courriel. Une panne au milieu laisse la ligne fermée : le passage suivant finit le travail
+// le parrainage, l'empreinte du courriel et les dates de l'annuaire. Juste après la fermeture et avant tout cela, l'instance est
+// relue une seconde fois : un refus rouvre la ligne telle quelle (rien d'autre n'a encore changé). Une panne au milieu laisse la ligne fermée : le passage suivant finit le travail
 // (`A_FINIR`), sans rien relire, la décision étant prise.
 //
-// Une visite qui arrive après la première écriture trouve un compte fermé. Reste une fenêtre étroite, entre l'accord de
-// l'instance et la première écriture : un accès offert dont l'écriture dans l'annuaire échoue à ce moment précis.
+// Une visite qui arrive après la première écriture trouve un compte fermé. Ce qui n'est pas couvert : un abonnement créé chez
+// Stripe à la main entre la fermeture et la fin serait arrêté avec le reste (comme pour l'effacement demandé par le titulaire).
 
 import type { Env } from "../env";
 import { instanceDe } from "./instances";
@@ -44,6 +45,8 @@ const JOUR = 86_400_000;
  * `doitEffacer` décide.
  */
 const EFFACEMENT_JOURS_AU_MOINS = 360;
+/** Le tri de l'annuaire sur l'avis : un mois dure au moins 28 jours ; seul `doitEffacer` décide. */
+const AVIS_AU_MOINS_JOURS = 28;
 /** Un mois au moins entre l'avis et l'effacement (la date annoncée l'est toujours : src/porte/effacement.ts, annonceLe). */
 const AVIS_AVANT_EFFACEMENT_MOIS = 1;
 /**
@@ -89,8 +92,10 @@ export type Rapport = {
   bouges: string[];
   /** Fermés dans l'annuaire, mais l'effacement n'est pas allé au bout : le passage suivant le finit. */
   echecs: string[];
-  /** Effacements interrompus par un passage d'avant, à finir (finis, en « ouverte »). */
+  /** Effacements interrompus par un passage d'avant, à finir. */
   aFinir: string[];
+  /** Ceux d'entre eux finis par ce passage (en « ouverte »), à part de `effaces`. */
+  finis: string[];
   /** Plus de LOT_EFFACEMENT candidats : le reste attend. */
   lotPlein: boolean;
   /** Stripe en panne : le passage s'arrête là. */
@@ -107,8 +112,11 @@ const CANDIDAT =
   "etat = 'actif' AND coupe = 0 AND statut = 'sans' AND stripe_mode = 'reel' AND stripe_client IS NOT NULL AND sans_le IS NOT NULL " +
   "AND veille_le IS NOT NULL AND veille_le >= sans_le AND (vu_le IS NULL OR vu_le <= veille_le) " +
   "AND avis_effacement_le IS NOT NULL AND avis_effacement_le >= sans_le AND avis_effacement_le >= veille_le";
-/** Une ligne fermée par ce passage dont l'effacement n'est pas allé au bout : l'empreinte n'a pas encore été remplacée. */
-const A_FINIR = "etat = 'efface' AND efface_le IS NOT NULL AND empreinte_courriel NOT LIKE 'efface:%'";
+/**
+ * Une ligne fermée par ce passage dont l'effacement n'est pas allé au bout : le client de Stripe n'a pas encore été retiré
+ * (tout candidat en a un, `CANDIDAT`, et `finir` ne le retire qu'à la toute fin).
+ */
+const A_FINIR = "etat = 'efface' AND efface_le IS NOT NULL AND stripe_client IS NOT NULL";
 
 /**
  * Un passage : d'abord les effacements interrompus, finis ; puis les candidats de l'annuaire, parcourus par identifiant depuis un
@@ -116,29 +124,29 @@ const A_FINIR = "etat = 'efface' AND efface_le IS NOT NULL AND empreinte_courrie
  * `mode` peut être forcé à « a-vide » (la route de l'administration). `depart` : pour les essais.
  */
 export async function passage(env: Env, maintenant = Date.now(), mode: ModeEffacement = modeEffacement(env), depart = departAuHasard()): Promise<Rapport> {
-  const r: Rapport = { mode, examines: 0, effaces: [], vivants: [], refuses: [], bouges: [], echecs: [], aFinir: [], lotPlein: false, panneStripe: false };
+  const r: Rapport = { mode, examines: 0, effaces: [], vivants: [], refuses: [], bouges: [], echecs: [], aFinir: [], finis: [], lotPlein: false, panneStripe: false };
   if (mode === "fermee" || modeVoulu(env) !== "reel" || !cleEnOrdre(env)) return r;
   let echecsDeSuite = 0;
   const { results: interrompus } = await env.ANNUAIRE.prepare(`SELECT id, zone FROM titulaires WHERE ${A_FINIR} ORDER BY id LIMIT ?`)
     .bind(LOT_EFFACEMENT)
     .all<{ id: string; zone: string }>();
+  // Leurs échecs ne comptent pas dans ECHECS_MAX : un compte qui ne se finit pas (un retour armé) n'arrête pas les autres.
   for (const l of interrompus) {
     r.aFinir.push(l.id);
     if (mode !== "ouverte") continue;
     const fait = await finir(env, l.id, l.zone, r);
     if (fait === "panne-stripe") return r;
-    echecsDeSuite = fait === "fini" ? 0 : echecsDeSuite + 1;
-    if (echecsDeSuite >= ECHECS_MAX) return r;
+    if (fait === "fini") r.finis.push(l.id);
   }
   const seuil = maintenant - EFFACEMENT_JOURS_AU_MOINS * JOUR;
   for (const tour of [0, 1] as const) {
     let apres = tour === 0 ? depart : "";
     for (;;) {
       const { results } = await env.ANNUAIRE.prepare(
-        `SELECT ${COLONNES} FROM titulaires WHERE ${CANDIDAT} AND sans_le <= ? AND (vu_le IS NULL OR vu_le <= ?) ` +
+        `SELECT ${COLONNES} FROM titulaires WHERE ${CANDIDAT} AND sans_le <= ? AND (vu_le IS NULL OR vu_le <= ?) AND avis_effacement_le <= ? ` +
           `AND id > ?${tour === 1 ? " AND id <= ?" : ""} ORDER BY id LIMIT ?`,
       )
-        .bind(seuil, seuil, apres, ...(tour === 1 ? [depart] : []), PAGE)
+        .bind(seuil, seuil, maintenant - AVIS_AU_MOINS_JOURS * JOUR, apres, ...(tour === 1 ? [depart] : []), PAGE)
         .all<LigneAvis>();
       for (const l of results) {
         if (r.examines >= LOT_EFFACEMENT) {
@@ -164,13 +172,12 @@ export async function passage(env: Env, maintenant = Date.now(), mode: ModeEffac
           r.vivants.push(l.id);
           continue;
         }
-        let accord;
-        try {
-          const moi = await instanceDe(env, l.id, l.zone);
-          accord = await moi.accordEffacement({ sansLe: l.sans_le!, vuLe: l.vu_le, effacementLe: effacementLe(l), maintenant });
-        } catch {
-          accord = { accord: false as const, raison: "instance-en-panne" };
+        // Cent abonnements : la liste de Stripe est peut-être coupée, un vivant pourrait manquer.
+        if (tous.length >= 100) {
+          r.refuses.push({ id: l.id, raison: "stripe-trop" });
+          continue;
         }
+        const accord = await accordDe(env, l, maintenant);
         if (!accord.accord) {
           r.refuses.push({ id: l.id, raison: accord.raison });
           continue;
@@ -188,9 +195,20 @@ export async function passage(env: Env, maintenant = Date.now(), mode: ModeEffac
           r.bouges.push(l.id);
           continue;
         }
+        // L'instance relue après la fermeture : un accès offert ou une coupure écrits dans l'instance pendant ce temps (l'annuaire
+        // suit après) se voient ici, et la ligne est rouverte telle quelle. Après cette relecture, plus aucune session ne s'ouvre.
+        const encore = await accordDe(env, l, maintenant);
+        if (!encore.accord) {
+          await env.ANNUAIRE.prepare("UPDATE titulaires SET etat = 'actif', efface_le = NULL WHERE id = ? AND etat = 'efface' AND efface_le = ?")
+            .bind(l.id, maintenant)
+            .run();
+          r.refuses.push({ id: l.id, raison: encore.raison });
+          continue;
+        }
         console.log(JSON.stringify({ porte: "effacement-douze-mois", titulaire: l.id }));
         const fait = await finir(env, l.id, l.zone, r);
         if (fait === "panne-stripe") return r;
+        if (fait === "fini") r.effaces.push(l.id);
         echecsDeSuite = fait === "fini" ? 0 : echecsDeSuite + 1;
         if (echecsDeSuite >= ECHECS_MAX) return r;
       }
@@ -198,6 +216,16 @@ export async function passage(env: Env, maintenant = Date.now(), mode: ModeEffac
     }
   }
   return r;
+}
+
+/** L'accord de l'instance (lecture seule) ; une instance en panne vaut refus. */
+async function accordDe(env: Env, l: LigneAvis, maintenant: number): Promise<{ accord: true } | { accord: false; raison: string }> {
+  try {
+    const moi = await instanceDe(env, l.id, l.zone);
+    return await moi.accordEffacement({ sansLe: l.sans_le!, vuLe: l.vu_le, effacementLe: effacementLe(l), maintenant });
+  } catch {
+    return { accord: false, raison: "instance-en-panne" };
+  }
 }
 
 /**
@@ -208,6 +236,7 @@ async function finir(env: Env, id: string, zone: string, r: Rapport): Promise<"f
   try {
     await paiement.arreterPourEffacement(env, id, "efface");
   } catch (e) {
+    console.log(JSON.stringify({ porte: "effacement-douze-echec", etape: "stripe", genre: e instanceof Error ? e.name : "inconnue" }));
     r.echecs.push(id);
     if (e instanceof PanneStripe) {
       r.panneStripe = true;
@@ -219,15 +248,15 @@ async function finir(env: Env, id: string, zone: string, r: Rapport): Promise<"f
     await (await instanceDe(env, id, zone)).effacer();
     await env.ANNUAIRE.batch([
       env.ANNUAIRE.prepare(
-        "UPDATE titulaires SET empreinte_courriel = 'efface:' || id, stripe_client = NULL, abonnement = NULL WHERE id = ? AND etat = 'efface'",
+        "UPDATE titulaires SET empreinte_courriel = 'efface:' || id, stripe_client = NULL, abonnement = NULL, vu_le = NULL, sans_le = NULL, veille_le = NULL, avis_effacement_le = NULL WHERE id = ? AND etat = 'efface'",
       ).bind(id),
       ...parrainage.aEffacer(env, id),
     ]);
-  } catch {
+  } catch (e) {
+    console.log(JSON.stringify({ porte: "effacement-douze-echec", etape: "instance", genre: e instanceof Error ? e.name : "inconnue" }));
     r.echecs.push(id);
     return "echec";
   }
-  r.effaces.push(id);
   return "fini";
 }
 
@@ -247,6 +276,7 @@ export async function passageDuJour(env: Env, maintenant = Date.now()): Promise<
       bouges: r.bouges.length,
       echecs: r.echecs.length,
       aFinir: r.aFinir.length,
+      finis: r.finis.length,
       lotPlein: r.lotPlein,
       panneStripe: r.panneStripe,
     }),

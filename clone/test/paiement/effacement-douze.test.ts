@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../../src/porte/instances";
 import { passage as passageAvis } from "../../src/porte/effacement";
 import { doitEffacer, passage } from "../../src/porte/effacement-douze";
+import { arreterPourEffacement } from "../../src/porte/paiement";
 import { passage as passageVeille } from "../../src/porte/veille";
 import { hmac } from "../../src/titulaire/chiffrement";
 
@@ -72,6 +73,10 @@ async function averti() {
   const x = await resilie();
   const id = x.t.titulaire;
   await env.ANNUAIRE.prepare("UPDATE titulaires SET sans_le = ?, vu_le = ? WHERE id = ?").bind(Date.now() - 400 * JOUR, debutDuJour(Date.now() - 400 * JOUR), id).run();
+  // La visite gardée par l'instance reculée de même (les requêtes de l'abonnement l'ont notée aujourd'hui).
+  await runInDurableObject(await instanceDe(env, id, "europe"), async (_i, etat) =>
+    etat.storage.sql.exec("UPDATE reglages SET valeur = ? WHERE cle = 'vu_le'", String(debutDuJour(Date.now() - 400 * JOUR))),
+  );
   expect((await passageVeille(env, Date.now(), "ouverte")).veilles).toContain(id);
   await env.ANNUAIRE.prepare("UPDATE titulaires SET veille_le = veille_le - ? WHERE id = ?").bind(10 * JOUR, id).run();
   const avis = await passageAvis(env, Date.now(), "ouverte");
@@ -108,7 +113,7 @@ describe("l'effacement à douze mois, paiement réel simulé", () => {
     // La route de l'administration joue toujours à vide, avec l'heure du moment : l'avis date d'aujourd'hui, trop tôt.
     const route = await appel("/interne/admin/effacement-douze-mois", { jeton: ADMIN });
     expect(route.statut).toBe(200);
-    expect(route.corps).toMatchObject({ mode: "a-vide", examines: 1, effaces: [], refuses: [] });
+    expect(route.corps).toMatchObject({ mode: "a-vide", examines: 0, effaces: [], refuses: [] });
 
     const r = await passage(env, permis, "ouverte");
     expect(r).toMatchObject({ effaces: [id], echecs: [], refuses: [], bouges: [] });
@@ -148,6 +153,24 @@ describe("l'effacement à douze mois, paiement réel simulé", () => {
     await (await instanceDe(env, t.titulaire, "europe")).noterConnexion();
     const r = await passage(env, permis, "ouverte");
     expect(r.refuses).toEqual([{ id: t.titulaire, raison: "retour" }]);
+    expect((await ligne(t.titulaire)).etat).toBe("actif");
+  });
+
+  it("une visite gardée par l'instance que l'annuaire n'a pas vue : refus", async () => {
+    const { t } = await averti();
+    const permis = await averti_permis(t.titulaire);
+    await (await instanceDe(env, t.titulaire, "europe")).noterVisite(debutDuJour(Date.now()));
+    expect((await passage(env, permis, "ouverte")).refuses).toEqual([{ id: t.titulaire, raison: "retour" }]);
+    expect((await ligne(t.titulaire)).etat).toBe("actif");
+  });
+
+  it("coupé dans l'instance seulement (l'annuaire en retard) : refus", async () => {
+    const { t } = await averti();
+    const permis = await averti_permis(t.titulaire);
+    await runInDurableObject(await instanceDe(env, t.titulaire, "europe"), async (_i, etat) =>
+      etat.storage.sql.exec("INSERT INTO reglages (cle, valeur) VALUES ('coupe_megga', '1') ON CONFLICT(cle) DO UPDATE SET valeur = '1'"),
+    );
+    expect((await passage(env, permis, "ouverte")).refuses).toEqual([{ id: t.titulaire, raison: "coupe" }]);
     expect((await ligne(t.titulaire)).etat).toBe("actif");
   });
 
@@ -195,11 +218,50 @@ describe("l'effacement à douze mois, paiement réel simulé", () => {
     expect(vide).toMatchObject({ aFinir: [id], effaces: [] });
     expect(await instanceVide(id)).toBe(false);
     const r = await passage(env, permis, "ouverte");
-    expect(r).toMatchObject({ aFinir: [id], effaces: [id], echecs: [] });
-    expect(await ligne(id)).toMatchObject({ etat: "efface", empreinte_courriel: `efface:${id}`, stripe_client: null });
+    expect(r).toMatchObject({ aFinir: [id], finis: [id], effaces: [], echecs: [] });
+    expect(await ligne(id)).toMatchObject({ etat: "efface", stripe_client: null });
     expect(await instanceVide(id)).toBe(true);
     expect((await etatStripe()).effaces).toContain(sub.customer);
     expect((await passage(env, permis + JOUR, "ouverte")).aFinir).toEqual([]);
+  });
+
+  it("un effacement interrompu après Stripe : l'instance en échec n'arrête pas le passage, le suivant finit", async () => {
+    const { t, sub } = await averti();
+    const id = t.titulaire;
+    const permis = await averti_permis(id);
+    const moi = await instanceDe(env, id, "europe");
+    // Fermé, Stripe fait, puis un retour armé qui fait refuser l'effacement de l'instance.
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET etat = 'efface', efface_le = ? WHERE id = ?").bind(permis, id).run();
+    await arreterPourEffacement(env, id, "efface");
+    expect((await etatStripe()).effaces).toContain(sub.customer);
+    await runInDurableObject(moi, async (_i, etat) => etat.storage.sql.exec("INSERT INTO reglages (cle, valeur) VALUES ('restauration_temoin', 'x')"));
+    const r = await passage(env, permis, "ouverte");
+    expect(r).toMatchObject({ aFinir: [id], finis: [], echecs: [id], panneStripe: false });
+    expect((await ligne(id)).stripe_client).not.toBeNull();
+    // Le retour désarmé : Stripe rejoué sur un client déjà effacé, puis l'instance vidée.
+    await runInDurableObject(moi, async (_i, etat) => etat.storage.sql.exec("DELETE FROM reglages WHERE cle = 'restauration_temoin'"));
+    const r2 = await passage(env, permis, "ouverte");
+    expect(r2).toMatchObject({ aFinir: [id], finis: [id], echecs: [] });
+    expect(await instanceVide(id)).toBe(true);
+    expect(await ligne(id)).toMatchObject({ etat: "efface", stripe_client: null, sans_le: null, vu_le: null });
+  });
+
+  it("un retour à un instant donné armé : refus avant de fermer", async () => {
+    const { t } = await averti();
+    const permis = await averti_permis(t.titulaire);
+    await runInDurableObject(await instanceDe(env, t.titulaire, "europe"), async (_i, etat) =>
+      etat.storage.sql.exec("INSERT INTO reglages (cle, valeur) VALUES ('restauration_temoin', 'x')"),
+    );
+    expect((await passage(env, permis, "ouverte")).refuses).toEqual([{ id: t.titulaire, raison: "retour-arme" }]);
+    expect((await ligne(t.titulaire)).etat).toBe("actif");
+  });
+
+  it("un événement de sécurité noté par la console compte comme un retour", async () => {
+    const { t } = await averti();
+    const permis = await averti_permis(t.titulaire);
+    expect((await appel("/interne/activite", { jeton: CONSOLE, corps: { titulaire: t.titulaire, genre: "connexion" } })).statut).toBe(200);
+    expect(await ligne(t.titulaire)).toMatchObject({ vu_le: debutDuJour(Date.now()), avis_effacement_le: null });
+    expect((await passage(env, permis, "ouverte")).examines).toBe(0);
   });
 
   it("fermé par défaut : rien", async () => {
@@ -229,6 +291,10 @@ describe("doitEffacer, l'annuaire seul", () => {
     expect(doitEffacer(base, Date.UTC(2027, 0, 10))).toBe(true);
     expect(doitEffacer({ ...base, avis_effacement_le: Date.UTC(2026, 11, 20) }, Date.UTC(2027, 0, 19))).toBe(false);
     expect(doitEffacer({ ...base, avis_effacement_le: Date.UTC(2026, 11, 20) }, Date.UTC(2027, 0, 20))).toBe(true);
+    // L'avis parti tôt (plus d'un mois avant) : seuls les douze mois décident.
+    const tot = { ...base, avis_effacement_le: Date.UTC(2026, 10, 1) };
+    expect(doitEffacer(tot, Date.UTC(2027, 0, 10) - 1)).toBe(false);
+    expect(doitEffacer(tot, Date.UTC(2027, 0, 10))).toBe(true);
   });
   it("chaque condition manquante suffit à refuser", () => {
     const tard = Date.UTC(2028, 0, 1);

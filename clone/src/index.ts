@@ -319,7 +319,7 @@ type Ligne = { id: string; zone: string; generation: number; vu_le: number | nul
  */
 async function marquerVisite(env: Env, ligne: Ligne, jour = admin.debutDuJour()): Promise<void> {
   if ((ligne.vu_le ?? 0) < jour)
-    await env.ANNUAIRE.prepare("UPDATE titulaires SET vu_le = ?, veille_le = NULL, avis_effacement_le = NULL WHERE id = ?").bind(jour, ligne.id).run().catch(() => undefined);
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET vu_le = ?, veille_le = NULL, avis_effacement_le = NULL WHERE id = ? AND etat = 'actif'").bind(jour, ligne.id).run().catch(() => undefined);
 }
 const ligneActive = (env: Env, titulaire: string) =>
   env.ANNUAIRE.prepare("SELECT id, zone, generation, vu_le FROM titulaires WHERE id = ? AND etat = 'actif'").bind(titulaire).first<Ligne>();
@@ -410,6 +410,9 @@ async function noterActivite(env: Env, r: Request): Promise<Response> {
   if (!Number.isInteger(le) || le > maintenant + 60_000 || maintenant - le > ACTIVITE_RETARD_MS) throw new Refus("heure invalide");
   const ligne = await ligneActive(env, titulaire);
   if (!ligne) return erreur("titulaire introuvable", 404);
+  // Un événement de sécurité du compte (une connexion à la console) est un retour : la visite se marque comme ailleurs, sinon
+  // l'instance refuserait l'effacement (« retour ») sans que l'annuaire relance jamais la veille ni l'avis.
+  await marquerVisite(env, ligne);
   await (await instance(env, ligne.id, ligne.zone)).noterActivite({ le, genre, appareil, ville });
   return reponse({ note: true });
 }
@@ -688,6 +691,8 @@ async function route(env: Env, r: Request): Promise<Response> {
   // toujours à la première ; l'avis des onze mois de même.
   await marquerVisite(env, ligne);
   const moi = await instance(env, ligne.id, ligne.zone);
+  // La même visite gardée par l'instance (src/porte/effacement-douze.ts) : une preuve de retour qui ne dépend pas de l'annuaire.
+  if ((ligne.vu_le ?? 0) < admin.debutDuJour()) await moi.noterVisite(admin.debutDuJour());
   // Un numéro au bout du chemin, ou avant un dernier mot (« /journal/12/annuler »).
   const cle = `${r.method} ${chemin.replace(/\/\d+(?=\/[a-z]+$|$)/, "/:id")}`;
   const id = Number(chemin.match(/\/(\d+)(?:\/[a-z]+)?$/)?.[1]);

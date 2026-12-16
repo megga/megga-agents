@@ -441,6 +441,13 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /** Le jour (début, UTC) d'une visite du titulaire, gardé par l'instance à côté de `vu_le` de l'annuaire ; jamais en arrière. */
+  async noterVisite(jour: number): Promise<void> {
+    const m = this.m;
+    if (!Number.isInteger(jour) || !m.brut("titulaire")) return;
+    if (jour > Number(m.reglage("vu_le") ?? 0)) m.poser("vu_le", jour);
+  }
+
   /**
    * L'accord de l'instance avant l'effacement à douze mois (src/porte/effacement-douze.ts). LECTURE SEULE : rien n'est écrit,
    * rien n'est effacé ici ; la porte le demande aussi à vide. La porte a relu l'annuaire et tous les abonnements chez Stripe ;
@@ -463,6 +470,10 @@ export class Titulaire extends DurableObject<Env> {
       }
       const non = (raison: string) => ({ accord: false as const, raison });
       if (!m.brut("titulaire")) return non("instance-vide");
+      // Un retour à un instant donné armé (plan F2) : l'effacement de l'instance le refuserait, et le compte resterait fermé.
+      if (m.brut("restauration_temoin") !== null) return non("retour-arme");
+      // Coupé par l'équipe (l'instance l'écrit avant l'annuaire, qui a pu ne pas le voir), ou la coupure générale de MEGGA.
+      if (m.reglage("coupe_megga") === "1") return non("coupe");
       if (abonnement.etat(m, p.maintenant) !== "sans") return non("abonnement");
       if (!(m.reglage("veille_avis") ?? "").startsWith(`${p.sansLe}:`)) return non("sans-veille");
       const [sans, du, annonce, , etat] = (m.reglage("effacement_avis") ?? "").split(":");
@@ -472,6 +483,10 @@ export class Titulaire extends DurableObject<Env> {
       // Le dernier signe de vie, compté comme la porte (src/porte/veille.ts, dernierSigne) : la fin de l'abonnement, ou la fin
       // du jour de la dernière visite.
       const signe = Math.max(p.sansLe, p.vuLe === null ? 0 : p.vuLe + 86_400_000);
+      // Le jour de la dernière visite, noté aussi par l'instance (noterVisite) : l'écriture de `vu_le` dans l'annuaire avale ses
+      // pannes, celle-ci non. Un jour de visite compté entier, comme la porte.
+      const vu = Number(m.reglage("vu_le") ?? NaN);
+      if (Number.isInteger(vu) && vu + 86_400_000 > signe) return non("retour");
       if (m.sql("SELECT 1 FROM connexions WHERE le >= ? LIMIT 1", signe).length || m.sql("SELECT 1 FROM activite WHERE le >= ? LIMIT 1", signe).length) {
         return non("retour");
       }
