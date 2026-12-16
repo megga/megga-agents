@@ -24,8 +24,9 @@
 // - une preuve d'absence qui ne dépende pas de la seule écriture de `vu_le` (src/index.ts l'écrit sans relever ses pannes),
 //   et une décision sur ce qui compte comme retour : aujourd'hui, seules les requêtes du clone avec session avancent `vu_le`,
 //   pas une connexion à la console seule (/interne/session) ;
-// - une décision sur l'accès offert puis retiré : `sans_le` et `veille_le` restent ceux d'avant l'offre, donc la période
-//   offerte compte aujourd'hui comme absence, et l'avis peut partir dès le retrait. À trancher avant d'effacer ;
+// - l'accès offert puis retiré : le retrait repose `sans_le` au jour du retrait (`MAJ_SANS_LE`, src/porte/paiement.ts), la
+//   veille d'avant ne compte plus et la période offerte n'est pas une absence. Reste à trancher le cas où l'annuaire n'a
+//   jamais vu le statut `offert` (son écriture en échec) : `sans_le` n'y bouge pas, seule l'instance le sait ;
 // - l'ordre : la première écriture est `UPDATE titulaires SET etat = 'efface' … WHERE` sur les mêmes valeurs relues
 //   (`sans_le`, `vu_le IS ?`, `veille_le`, `avis_effacement_le`, et la condition de candidat), `changes` vérifié, ce qui
 //   coupe les sessions ; l'instance ne se vide qu'ensuite, et un retour pendant ce temps trouve un compte fermé.
@@ -98,6 +99,8 @@ export type Rapport = {
   lotPlein: boolean;
   /** Stripe en panne : le passage s'arrête là. */
   panneStripe: boolean;
+  /** Avis partis dont la marque n'a pas pu s'écrire : le passage suivant la pose (l'instance répond « deja »). */
+  marquesEnPanne: number;
 };
 
 const COLONNES = "id, zone, etat, coupe, statut, stripe_mode, stripe_client, sans_le, vu_le, veille_le, avis_effacement_le";
@@ -117,7 +120,7 @@ const CANDIDAT =
  * forcé à « a-vide » (la route de l'administration). `depart` : pour les essais.
  */
 export async function passage(env: Env, maintenant = Date.now(), mode: ModeAvis = modeAvis(env), depart = departAuHasard()): Promise<Rapport> {
-  const r: Rapport = { mode, examines: 0, avis: [], vivants: [], refuses: [], echecs: [], lotPlein: false, panneStripe: false };
+  const r: Rapport = { mode, examines: 0, avis: [], vivants: [], refuses: [], echecs: [], lotPlein: false, panneStripe: false, marquesEnPanne: 0 };
   if (mode === "fermee" || modeVoulu(env) !== "reel" || !cleEnOrdre(env)) return r;
   const seuil = maintenant - AVIS_JOURS_AU_MOINS * JOUR;
   let echecsDeSuite = 0;
@@ -196,7 +199,9 @@ async function avertir(env: Env, l: LigneAvis, maintenant: number, r: Rapport): 
   )
     .bind(maintenant, l.id, l.sans_le, l.vu_le, l.veille_le)
     .run()
-    .catch(() => undefined);
+    .catch(() => {
+      r.marquesEnPanne++;
+    });
   r.avis.push({ id: l.id, effacementLe: annonce });
   return issue;
 }
@@ -217,6 +222,7 @@ export async function passageDuJour(env: Env, maintenant = Date.now()): Promise<
       echecs: r.echecs.length,
       lotPlein: r.lotPlein,
       panneStripe: r.panneStripe,
+      marquesEnPanne: r.marquesEnPanne,
     }),
   );
 }

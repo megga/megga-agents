@@ -270,9 +270,11 @@ describe("l'avis des onze mois, paiement réel simulé", () => {
     });
     expect(rendu).toEqual({ issue: "refuse" });
     expect(await avisEnvoyes()).toHaveLength(0);
+    expect(await annonceGardee(t.titulaire)).toEqual([]);
+    expect((await ligne(t.titulaire)).avis_effacement_le).toBeNull();
   });
 
-  it("deux passages en même temps : un seul e-mail, une seule marque", async () => {
+  it("deux passages en même temps : un seul e-mail, la marque posée", async () => {
     const { t } = await enVeille(345);
     const maintenant = Date.now();
     const [a, b] = await Promise.all([passage(env, maintenant, "ouverte", ""), passage(env, maintenant + 1, "ouverte", "")]);
@@ -281,7 +283,9 @@ describe("l'avis des onze mois, paiement réel simulé", () => {
     expect([maintenant, maintenant + 1]).toContain((await ligne(t.titulaire)).avis_effacement_le);
   });
 
-  it("une visite entre l'envoi et la marque : la marque ne se pose pas, le compte sort de la file", async () => {
+  // L'écriture conditionnelle de la marque (même `vu_le`, même `veille_le`) n'est pas jouée au bon instant ici : l'essai montre
+  // seulement qu'après un avis parti, une visite laisse le compte sans marque et hors de la file.
+  it("un avis parti puis une visite avant tout passage : aucune marque, le compte sort de la file", async () => {
     const { t } = await enVeille(345);
     const l = await ligne(t.titulaire);
     const signe = { sans_le: l.sans_le, vu_le: l.vu_le };
