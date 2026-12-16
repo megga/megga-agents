@@ -214,18 +214,19 @@ def test_fiche_du_site_compose_la_fiche_rangee_sans_sha_ni_enregistree(tmp_path,
 
 
 def test_une_fiche_rangee_anonyme_se_controle(tmp_path, monkeypatch):
+    """Étape 3 (16.12.2026) : le refus nomme le passage avec les mots du courtier (fiche_blocs.verifier_anonyme), et la
+    fiche ne se compose qu'une fois sans photos, pour trouver la page du passage."""
     g, s, composees, controles = du_site(tmp_path, monkeypatch)
     g.rangees["fr"] = F
     run(fiche_du_site(s, "greg@agence.ch", SLUG, "anonyme", "fr", False))
-    fiche, noms = controles[-1]
-    assert s.marque and s.marque in noms and fiche == composees[-1][0] and fiche["contact"] is None
+    assert composees[-1][0]["contact"] is None and controles == []
     # Un téléphone ou le nom de l'agence ajouté à la main : la fiche ne part pas.
-    for ajout in ("Visites au +41 22 700 11 22.", f"Une exclusivité {s.marque}."):
+    for ajout, trouve in (("Visites au +41 22 700 11 22.", "un téléphone"), (f"Une exclusivité {s.marque}.", "le nom de l'agence")):
         g.rangees["fr"] = {**F, "description": [*F["description"], ajout]}
         avant = len(composees)
-        with pytest.raises(fiches.FicheRefusee, match="la fiche anonyme ne part pas : la description contient"):
+        with pytest.raises(fiches.FicheRefusee, match=f"la fiche anonyme ne part pas : le paragraphe qui commence par .* contient {trouve}"):
             run(fiche_du_site(s, "greg@agence.ch", SLUG, "anonyme", "fr", False))
-        assert len(composees) == avant
+        assert [photos for _, photos in composees[avant:]] == [[]]
 
 
 def test_une_fiche_jamais_enregistree_ne_change_pas(tmp_path, monkeypatch):

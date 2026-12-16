@@ -12,6 +12,10 @@
 //   { "modele": "four-seasons-properties", "fiche": {…}, "photos": ["<base64>", …],
 //     "version": "marque" | "anonyme", "sans_prix": false, "serif": "instrument", "marque": "Nom de l'agence" }
 //
+// La description est une liste de blocs : un texte (un paragraphe), ["titre", texte], ["liste", [textes]], et depuis le
+// 16.12.2026 ["saut"] (un saut de page), ["details"] et ["equipements"] (la place du tableau des détails et celle des
+// équipements, une fois chacun au plus ; sans eux, après le texte). Le contact reste le dernier.
+//
 // Composée, la fiche laisse en dernière ligne de la sortie d'erreur son bilan, { "photos": <photos posées>, … } : une
 // photo illisible est sautée, et l'agent le dit (relecture du 27.11.2026) ; le reste du bilan (les textes attendus,
 // le nombre d'images, les pieds de page) sert au contrôle avant envoi (packs/immobilier/fiche.py, 10.12.2026).
@@ -39,7 +43,10 @@ try {
   // désordre et des lettres en trop (les points de Noto Sans Arabic, dessinés à part, y portent la lettre) ; le contrôle
   // avant envoi la refuserait.
   // Seuls les textes que la fiche imprime comptent (une référence ou un nom de photo en arabe ne l'envoie pas à pdfme).
-  const { EN_ARABE, textesAttendus, tropDeTexte } = await import("./typst/commun.mjs");
+  const { EN_ARABE, FLUX_MAX, elementsDuTexte, ordreDuTexte, textesAttendus, tropDElements, tropDeTexte } = await import("./typst/commun.mjs");
+  // Les blocs de la description d'abord : un bloc inconnu, ou un marqueur de place en double, est refusé clairement
+  // (FicheIntenable), pour les deux moteurs.
+  ordreDuTexte(d.fiche ?? {});
   let imprimes;
   let trop = null;
   try {
@@ -52,6 +59,13 @@ try {
   if (trop) throw trop;
   const moteur = process.env.MEGGA_FICHE_MOTEUR === "pdfme" || EN_ARABE.test(imprimes) ? "pdfme" : "typst";
   bilan.moteur = moteur;
+  // Le plafond des éléments du texte, sauts compris : Typst le vérifie sur son flux (typst/pdf.mjs), pdfme ici
+  // (relecture du 16.12.2026 : 1 000 paragraphes arabes suivis d'un saut faisaient 1 002 pages).
+  if (moteur === "pdfme") {
+    const fiche = d.sans_prix ? (await import("./sansprix.js")).ficheSansPrix(d.fiche ?? {}) : d.fiche ?? {};
+    const n = elementsDuTexte(fiche, { marque: d.version !== "anonyme" });
+    if (n > FLUX_MAX) throw tropDElements(n);
+  }
   const composer = moteur === "pdfme"
     ? (await import("./pdf.js")).composerFiche
     : (await import("./typst/pdf.mjs")).composerFicheTypst;

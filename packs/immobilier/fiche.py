@@ -67,9 +67,13 @@ class Fiche(bytes):
     """Les octets du PDF, et `photos` : le nombre de photos que le service a vraiment posées (il saute sans bruit une
     image qu'il ne sait pas lire), None s'il ne l'a pas dit ; `defauts` : ce qui l'a laissée partir avec un défaut de mise
     en page (controler), à noter au journal ; `non_traitees` : les photos que preparer_photos n'a pas pu préparer, le
-    processus à part en panne (pas leur faute) ; `lourdes` : celles laissées de côté au-delà de OCTETS_FICHE."""
+    processus à part en panne (pas leur faute) ; `lourdes` : celles laissées de côté au-delà de OCTETS_FICHE. `carte` : la
+    carte des pages du service (Typst), une page par entrée avec ses blocs dans l'ordre, None sans carte (pdfme) ;
+    `hauteur_utile` : la hauteur de la zone de texte d'une page, en points, None sans carte."""
 
     photos: int | None = None
+    carte: list | None = None
+    hauteur_utile: float | None = None
     defauts: tuple[str, ...] | list[str] = ()
     non_traitees: int = 0
     lourdes: int = 0
@@ -260,6 +264,7 @@ def controler(pdf: bytes, bilan: dict) -> list[str]:
     if dessinees != images:
         raisons.append(f"{dessinees} image(s) dans le PDF pour {images} photo(s) posée(s)")
     raisons += textes_hors_page(bilan)
+    raisons += sauts_sans_page(bilan)
     if raisons:
         raison = "le contrôle du PDF a échoué : " + " ; ".join(raisons)
         raise FicheRefusee(f"la fiche n'est pas envoyée, {raison}. Dis-le au courtier, sans renvoyer la fiche.", raison)
@@ -302,11 +307,12 @@ def _lancement() -> list[str]:
 async def composer(fiche: dict, photos: list[bytes], modele: str, version: str = "marque", sans_prix: bool = False,
                    marque: str = "") -> Fiche:
     """Les octets du PDF, composés par le service de fiche, avec le nombre de photos posées (Fiche.photos), celles qui
-    n'ont pas pu être préparées (Fiche.non_traitees, Fiche.lourdes) et les défauts qui l'ont laissée partir
-    (Fiche.defauts, à noter au journal). Les photos se préparent sous le même verrou que la composition (relecture du
-    16.12.2026) : la réduction d'une fiche (le processus à part, jusqu'à MEMOIRE_MAX) ne chevauche plus la composition
-    d'une autre. Le verrou de photos_pdf se prend toujours après celui-ci, jamais l'inverse : pas d'interblocage.
-    ValueError(PHOTOS_NON_TRAITEES) si aucune photo ne reste parce que le processus à part est en panne."""
+    n'ont pas pu être préparées (Fiche.non_traitees, Fiche.lourdes), les défauts qui l'ont laissée partir
+    (Fiche.defauts, à noter au journal) et, avec Typst, la carte des pages (Fiche.carte, Fiche.hauteur_utile). Les photos
+    se préparent sous le même verrou que la composition (relecture du 16.12.2026) : la réduction d'une fiche (le
+    processus à part, jusqu'à MEMOIRE_MAX) ne chevauche plus la composition d'une autre. Le verrou de photos_pdf se
+    prend toujours après celui-ci, jamais l'inverse : pas d'interblocage. ValueError(PHOTOS_NON_TRAITEES) si aucune
+    photo ne reste parce que le processus à part est en panne."""
     async with _verrou():
         photos = await preparer_photos(photos)
         if photos.non_traitees and not any(photos):
@@ -338,7 +344,12 @@ async def composer(fiche: dict, photos: list[bytes], modele: str, version: str =
     pdf = Fiche(sortie)
     pdf.photos = photos_posees(erreur)
     pdf.non_traitees, pdf.lourdes = photos.non_traitees, photos.lourdes
-    pdf.defauts = await asyncio.to_thread(controler, sortie, bilan_du_service(erreur)) or []
+    bilan = bilan_du_service(erreur)
+    pdf.defauts = await asyncio.to_thread(controler, sortie, bilan) or []
+    # La carte des pages, pour l'outil qui montre la fiche bloc par bloc (sur quelle page tombe chaque bloc).
+    carte, utile = bilan.get("carte"), bilan.get("hauteur_utile")
+    if isinstance(carte, list) and isinstance(utile, (int, float)) and not isinstance(utile, bool):
+        pdf.carte, pdf.hauteur_utile = carte, float(utile)
     for d in pdf.defauts:
         logging.getLogger("megga").warning("fiche : envoyée avec un défaut (%s)", d[:200])
     return pdf
@@ -523,7 +534,8 @@ PAGE_MINIMALE = 0.15
 
 def pages_evitables(bilan: dict) -> list[str]:
     """Les pages de texte de la carte du service (bilan["carte"]) qui n'auraient pas dû s'ouvrir. Sans carte (pdfme),
-    rien. Une page qui commence par la suite d'un bloc coupé (`ecart_avant` nul) ne tenait pas sur la page d'avant."""
+    rien. Une page qui commence par la suite d'un bloc coupé (`ecart_avant` nul) ne tenait pas sur la page d'avant. Une
+    page ouverte par un saut demandé (`saut`) n'est jamais évitable."""
     carte, utile = bilan.get("carte"), bilan.get("hauteur_utile")
     nombre = (int, float)
     if not isinstance(carte, list) or not isinstance(utile, nombre) or isinstance(utile, bool) or utile <= 0:
@@ -534,6 +546,9 @@ def pages_evitables(bilan: dict) -> list[str]:
             avant = None
             continue
         ecart = p.get("ecart_avant")
+        if p.get("saut") is True:
+            avant = p
+            continue
         # Les hauteurs de la carte sont arrondies au dixième de point : « tenait » seulement avec ce dixième de marge.
         if (avant is not None and isinstance(ecart, nombre) and p["hauteur"] < PAGE_MINIMALE * utile
                 and avant["hauteur"] + ecart + p["hauteur"] <= utile - 0.1):
@@ -546,6 +561,39 @@ def pages_evitables(bilan: dict) -> list[str]:
 def pour_cent(x: float) -> str:
     """« 11 % », l'espace fine insécable avant le signe."""
     return f"{round(x * 100)}\u202f%"
+
+
+def sauts_sans_page(bilan: dict) -> list[str]:
+    """Les sauts de page demandés qui n'ont pas ouvert de page : chaque saut que le service a posé (bilan["sauts"] :
+    son rang dans la description, `indice`, et le bloc qui le suit, `avant`) doit être le premier bloc d'une page de la
+    carte. Le constat nomme le bloc qui suit le saut par ses mots, jamais par un numéro. Sans carte (pdfme), rien."""
+    carte, sauts = bilan.get("carte"), bilan.get("sauts")
+    if not isinstance(carte, list) or not isinstance(sauts, list):
+        return []
+    places = {}
+    for p in carte:
+        blocs = p.get("blocs") if isinstance(p, dict) else None
+        for k, b in enumerate(blocs if isinstance(blocs, list) else []):
+            if isinstance(b, dict) and b.get("genre") == "saut":
+                places[b.get("indice")] = (p.get("page"), k == 0)
+    constats = []
+    for s in sauts:
+        s = s if isinstance(s, dict) else {"indice": s}
+        page, en_tete = places.get(s.get("indice"), (None, False))
+        if not en_tete:
+            ou = f" (il tombe en page {page})" if page is not None else ""
+            constats.append(f"le saut de page avant {_bloc_suivant(s.get('avant'))} n'a pas ouvert de page{ou}")
+    return constats
+
+
+def _bloc_suivant(avant) -> str:
+    """Le bloc qui suit un saut, dit par ses mots : le début de son texte entre guillemets, « le tableau des détails »,
+    « les équipements » ou « le contact »."""
+    avant = avant if isinstance(avant, dict) else {}
+    if avant.get("genre") == "texte":
+        t = " ".join(str(avant.get("texte") or "").split())
+        return f"« {court(t, 40)}{'…' if len(t) > 40 else ''} »"
+    return {"details": "le tableau des détails", "equipements": "les équipements", "contact": "le contact"}.get(avant.get("genre"), "le bloc suivant")
 
 
 def textes_hors_page(bilan: dict) -> list[str]:

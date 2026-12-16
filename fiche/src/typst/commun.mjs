@@ -80,6 +80,69 @@ export function texteCourant(fiche) {
   return { accroche: accroche && !premier.startsWith(accroche.replace(/[.…]+$/, "")) ? accroche : "", blocs };
 }
 
+// Les marqueurs de la description (décision de Julien du 16.12.2026) : ["saut"], un saut de page à cet endroit ;
+// ["details"] et ["equipements"], la place du tableau des détails et celle des équipements, une fois chacun au plus.
+export const MARQUEURS = ["saut", "details", "equipements"];
+
+/**
+ * Le texte de la fiche dans l'ordre où elle le pose : chaque bloc de la description ({ bloc, n }, `n` son rang), les
+ * marqueurs ({ marqueur, n }), puis les détails et les équipements qu'aucun marqueur ne place, dans cet ordre (sans
+ * `n`). Un bloc inconnu, ou un marqueur de place en double, est refusé (FicheIntenable). Recopié dans ../pdf.js.
+ */
+export function ordreDuTexte(fiche) {
+  const blocs = Array.isArray(fiche.description) ? fiche.description : [];
+  const sortie = [];
+  const places = new Set();
+  for (const [n, x] of blocs.entries()) {
+    if (typeof x === "string" || (Array.isArray(x) && (x[0] === "titre" || (x[0] === "liste" && Array.isArray(x[1]))))) {
+      sortie.push({ bloc: x, n });
+    } else if (Array.isArray(x) && x.length === 1 && MARQUEURS.includes(x[0])) {
+      if (x[0] !== "saut" && places.has(x[0])) {
+        throw new FicheIntenable(`la place ${x[0] === "details" ? "des détails" : "des équipements"} apparaît deux fois dans la description`,
+          "garde une seule place");
+      }
+      places.add(x[0]);
+      sortie.push({ marqueur: x[0], n });
+    } else {
+      throw new FicheIntenable("un bloc de la description est illisible",
+        'un bloc est un texte, ["titre", texte], ["liste", [textes]], ["saut"], ["details"] ou ["equipements"]');
+    }
+  }
+  for (const m of ["details", "equipements"]) if (!places.has(m)) sortie.push({ marqueur: m });
+  return sortie;
+}
+
+// Les éléments du texte d'une fiche (paragraphes, puces, intertitres, détails, tête et rangées des équipements, contact,
+// sauts demandés) : au-delà, la mise en page ne converge plus (relecture du 16.12.2026 : 10 000 puces arrêtaient Typst
+// sur une erreur obscure, 1 000 paragraphes arabes suivis d'un saut faisaient 1 002 pages avec pdfme). Les fiches du
+// site en ont 80 au plus. Chaque élément coûte en mémoire, un détail surtout (une grille) : 990 détails de 20 lettres
+// montaient le service à 306 Mo, 990 détails de 40 « W » à 425 ; 399 détails, au pire texte que CARACTERES_MAX et
+// MOT_MAX laissent passer, à 263 (relecture du 16.12.2026, sur le Mac ; 265 avec MOT_MAX à 200).
+export const FLUX_MAX = 400;
+
+/** La fiche refusée pour son nombre d'éléments (FLUX_MAX), pour les deux moteurs. */
+export const tropDElements = (n) => new FicheIntenable(`la fiche a trop de paragraphes, puces, détails et équipements (${n}, ${FLUX_MAX} au plus)`,
+  "raccourcis la description, ou regroupe des puces et des équipements");
+
+/**
+ * Le nombre d'éléments du texte, comme le flux de pdf.mjs les compte : pour pdfme (composer.mjs), qui n'a pas de flux.
+ * `fiche` est déjà sans prix si la fiche l'est.
+ */
+export function elementsDuTexte(fiche, { marque }) {
+  let n = texteCourant(fiche).accroche ? 1 : 0;
+  for (const { bloc: x, marqueur } of ordreDuTexte(fiche)) {
+    if (marqueur === "saut") n += 1;
+    else if (marqueur === "details") n += (fiche.details || []).length;
+    else if (marqueur === "equipements") {
+      const k = (fiche.equipements || []).map(nettoyer).filter(Boolean).length;
+      if (k) n += 1 + Math.ceil(k / 3);
+    } else if (typeof x === "string") n += nettoyer(x) ? 1 : 0;
+    else if (x[0] === "titre") n += nettoyer(x[1]) ? 1 : 0;
+    else n += x[1].map(nettoyer).filter(Boolean).length;
+  }
+  return n + (marque && fiche.contact ? 1 : 0);
+}
+
 /** Les textes que le contrôle avant envoi cherche dans le PDF, dans l'ordre : les mêmes que ../pdf.js. */
 export function textesAttendus(fiche, { marque }) {
   const capitales = (t) => nettoyer(t).toLocaleUpperCase(fiche.langue === "en" ? "en" : "fr");
@@ -87,15 +150,17 @@ export function textesAttendus(fiche, { marque }) {
   const a = [capitales(fiche.adresse), capitales(fiche.confidentiel), fiche.titre];
   for (const c of fiche.chiffres || []) a.push(`${capitales(c.libelle)} ${nettoyer(c.valeur)}`);
   a.push(fiche.prix);
-  const { accroche, blocs } = texteCourant(fiche);
+  const { accroche } = texteCourant(fiche);
   if (accroche) a.push(accroche);
-  for (const b of blocs) {
-    if (typeof b === "string") a.push(b);
+  for (const { bloc: b, marqueur } of ordreDuTexte(fiche)) {
+    if (marqueur === "details") for (const [l, v] of fiche.details || []) a.push(`${nettoyer(l)} ${nettoyer(v)}`);
+    else if (marqueur === "equipements") {
+      if ((fiche.equipements || []).map(nettoyer).some(Boolean)) a.push(capitales(mots.equipements), ...fiche.equipements);
+    } else if (marqueur) continue;
+    else if (typeof b === "string") a.push(b);
     else if (b[0] === "titre") a.push(b[1]);
     else if (b[0] === "liste") a.push(...b[1]);
   }
-  for (const [l, v] of fiche.details || []) a.push(`${nettoyer(l)} ${nettoyer(v)}`);
-  if ((fiche.equipements || []).map(nettoyer).some(Boolean)) a.push(capitales(mots.equipements), ...fiche.equipements);
   const c = fiche.contact;
   if (marque && c) a.push(capitales(mots.contact), c.nom, c.fonction, c.email, c.telephone && `${mots.tel} ${c.telephone}`, c.site);
   return a.map(nettoyer).filter(Boolean);

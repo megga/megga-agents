@@ -14,17 +14,12 @@ import { NodeCompiler } from "@myriaddreamin/typst-ts-node-compiler";
 import * as fontkit from "fontkit";
 import { readFileSync } from "node:fs";
 import { ficheSansPrix } from "../sansprix.js";
-import { EN_ARABE, FicheIntenable, MOTS, imageLisible, nettoyer, texteCourant, textesAttendus, tropDeTexte, typeImage } from "./commun.mjs";
+import { EN_ARABE, FLUX_MAX, FicheIntenable, MOTS, imageLisible, nettoyer, ordreDuTexte, texteCourant, textesAttendus, tropDElements, tropDeTexte, typeImage } from "./commun.mjs";
 
-export { FicheIntenable, textesAttendus };
+export { FLUX_MAX, FicheIntenable, textesAttendus };
 
 const GABARIT = readFileSync(new URL("./fiche.typ", import.meta.url), "utf8");
-// Les éléments du texte d'une fiche (paragraphes, puces, intertitres, détails, rangées d'équipements) : au-delà, la mise en
-// page ne converge plus (relecture du 16.12.2026 : 10 000 puces arrêtaient Typst sur une erreur obscure). Les fiches du
-// site en ont 80 au plus. Chaque élément coûte en mémoire, un détail surtout (une grille) : 990 détails de 20 lettres
-// montaient le service à 306 Mo, 990 détails de 40 « W » à 425 ; 399 détails, au pire texte que CARACTERES_MAX et
-// MOT_MAX laissent passer, à 263 (relecture du 16.12.2026, sur le Mac ; 265 avec MOT_MAX à 200).
-export const FLUX_MAX = 400;
+// FLUX_MAX : le plafond des éléments du texte, pour les deux moteurs (commun.mjs).
 const ARABE = readFileSync(new URL("../polices/NotoSansArabic-Regular.ttf", import.meta.url));
 const RACINE = "/fiche";
 
@@ -106,39 +101,71 @@ export async function composerFicheTypst(fiche, photos = [], { version = "marque
   // ── Les données que lit le gabarit ────────────────────────
   // Chaque élément porte sa place dans la fiche (`carte`) : la carte des pages du bilan la rend, page par page.
   const flux = [];
-  const { accroche, blocs } = texteCourant(fiche);
-  if (accroche) flux.push({ genre: "p", texte: accroche, carte: { genre: "accroche" } });
-  for (const [n, x] of blocs.entries()) {
-    if (typeof x === "string") {
-      if (nettoyer(x)) flux.push({ genre: "p", texte: nettoyer(x), carte: { genre: "description", indice: n } });
+  // Un saut demandé (["saut"]) attend le prochain élément dessiné : il s'ajoute juste avant lui (un élément « saut », le
+  // saut de page faible de fiche.typ) et l'élément porte son rang (`saut`), pour que la carte le place sur la page qu'il
+  // ouvre. Un saut sans rien avant lui (en tête du texte), un deuxième de suite ou un saut sans rien après lui n'ouvrirait
+  // aucune page : il n'entre pas dans le flux. Chaque saut demandé compte pour un élément dans FLUX_MAX.
+  // Les rangs de la carte visent la fiche d'origine : une fiche sans prix (ficheSansPrix) porte, pour chaque bloc et
+  // chaque ligne qui reste, son rang d'origine (`rangs_origine`) ; sans elle, le rang est celui de la fiche.
+  const origine = sansPrix ? fiche.rangs_origine : null;
+  const rang = (liste, i) => (origine && Array.isArray(origine[liste]) ? origine[liste][i] ?? i : i);
+  const rangElement = (n, j) => (origine && Array.isArray(origine.listes?.[n]) ? origine.listes[n][j] ?? j : j);
+  // Le bloc qui suit un saut, pour le dire au contrôle avant envoi (« le saut de page avant … ») : son texte, ou les
+  // détails, les équipements, le contact.
+  const suivant = (e) => (["p", "puce", "titre"].includes(e.genre) ? { genre: "texte", texte: e.texte }
+    : { genre: { detail: "details", equipements: "equipements", contact: "contact" }[e.genre] ?? e.genre });
+  let sautDemande = null;
+  let sauts = 0;
+  const sautsPoses = [];
+  const ajouter = (e) => {
+    if (sautDemande !== null) {
+      flux.push({ genre: "saut", carte: { genre: "saut", indice: sautDemande } });
+      sautsPoses.push({ indice: sautDemande, avant: suivant(e) });
+      e.saut = sautDemande;
+      sautDemande = null;
+    } else if (["p", "puce", "titre"].includes(e.genre) && flux.at(-1)?.genre === "rangee") {
+      // Un texte sous les équipements : l'écart d'un paragraphe à l'autre sous leur dernière ligne.
+      e.marge = 17;
+    }
+    flux.push(e);
+  };
+  const { accroche } = texteCourant(fiche);
+  if (accroche) ajouter({ genre: "p", texte: accroche, carte: { genre: "accroche" } });
+  for (const { bloc: x, marqueur, n } of ordreDuTexte(fiche)) {
+    if (marqueur === "saut") {
+      sauts += 1;
+      if (flux.length && sautDemande === null) sautDemande = rang("description", n);
+    } else if (marqueur === "details") {
+      for (const [i, [l, v]] of (fiche.details || []).entries()) {
+        ajouter({ genre: "detail", libelle: nettoyer(l), valeur: nettoyer(v), premier: i === 0, extrait: extrait(`${l} ${v}`), carte: { genre: "detail", indice: rang("details", i) } });
+      }
+    } else if (marqueur === "equipements") {
+      const equipements = (fiche.equipements || []).map((t, i) => [nettoyer(t), i]).filter(([t]) => t);
+      if (equipements.length) {
+        ajouter({ genre: "equipements", titre: capitales(mots.equipements), carte: { genre: "equipements" } });
+        for (let i = 0; i < equipements.length; i += 3) {
+          const rangee = equipements.slice(i, i + 3);
+          const elements = rangee.map(([t]) => t);
+          ajouter({ genre: "rangee", elements, extrait: extrait(elements.join(" ")), carte: { genre: "equipement", indices: rangee.map(([, j]) => rang("equipements", j)) } });
+        }
+      }
+    } else if (typeof x === "string") {
+      if (nettoyer(x)) ajouter({ genre: "p", texte: nettoyer(x), carte: { genre: "description", indice: rang("description", n) } });
     } else if (x[0] === "titre") {
-      if (nettoyer(x[1])) flux.push({ genre: "titre", texte: nettoyer(x[1]), extrait: extrait(x[1]), carte: { genre: "description", indice: n } });
+      if (nettoyer(x[1])) ajouter({ genre: "titre", texte: nettoyer(x[1]), extrait: extrait(x[1]), carte: { genre: "description", indice: rang("description", n) } });
     } else if (x[0] === "liste") {
       const items = x[1].map((t, j) => [nettoyer(t), j]).filter(([t]) => t);
-      items.forEach(([t, j], i) => flux.push({ genre: "puce", texte: t, dernier: i === items.length - 1, carte: { genre: "description", indice: n, element: j } }));
-    }
-  }
-  for (const [i, [l, v]] of (fiche.details || []).entries()) {
-    flux.push({ genre: "detail", libelle: nettoyer(l), valeur: nettoyer(v), premier: i === 0, extrait: extrait(`${l} ${v}`), carte: { genre: "detail", indice: i } });
-  }
-  const equipements = (fiche.equipements || []).map((t, i) => [nettoyer(t), i]).filter(([t]) => t);
-  if (equipements.length) {
-    flux.push({ genre: "equipements", titre: capitales(mots.equipements), carte: { genre: "equipements" } });
-    for (let i = 0; i < equipements.length; i += 3) {
-      const rangee = equipements.slice(i, i + 3);
-      const elements = rangee.map(([t]) => t);
-      flux.push({ genre: "rangee", elements, extrait: extrait(elements.join(" ")), carte: { genre: "equipement", indices: rangee.map(([, j]) => j) } });
+      items.forEach(([t, j], i) => ajouter({ genre: "puce", texte: t, dernier: i === items.length - 1, carte: { genre: "description", indice: rang("description", n), element: rangElement(n, j) } }));
     }
   }
   const c = fiche.contact;
   if (marque && c) {
     const lignes = [c.email, c.telephone && `${mots.tel} ${c.telephone}`, c.site].map(nettoyer).filter(Boolean);
-    flux.push({ genre: "contact", titre: capitales(mots.contact), contact: { nom: nettoyer(c.nom), fonction: nettoyer(c.fonction), lignes }, extrait: extrait(`${capitales(mots.contact)} ${c.nom}`), carte: { genre: "contact" } });
+    ajouter({ genre: "contact", titre: capitales(mots.contact), contact: { nom: nettoyer(c.nom), fonction: nettoyer(c.fonction), lignes }, extrait: extrait(`${capitales(mots.contact)} ${c.nom}`), carte: { genre: "contact" } });
   }
-  if (flux.length > FLUX_MAX) {
-    throw new FicheIntenable(`la fiche a trop de paragraphes, puces, détails et équipements (${flux.length}, ${FLUX_MAX} au plus)`,
-      "raccourcis la description, ou regroupe des puces et des équipements");
-  }
+  // Les sauts demandés qui n'entrent pas dans le flux comptent aussi.
+  const elements = flux.length + sauts - sautsPoses.length;
+  if (elements > FLUX_MAX) throw tropDElements(elements);
   const chiffres = (fiche.chiffres || []).map((ch) => {
     const valeur = nettoyer(ch.valeur);
     const [, nombre, unite] = /^(\d(?:[\d’',. ]*\d)?)\s*(.*)$/.exec(valeur) || [null, valeur, ""];
@@ -180,6 +207,9 @@ export async function composerFicheTypst(fiche, photos = [], { version = "marque
   if (bilan) {
     bilan.carte = carteDesPages(compilateur.query(document, { selector: "<carte>" }), document.numOfPages, donnees);
     bilan.hauteur_utile = UTILE;
+    // Les sauts demandés qui doivent ouvrir une page ({ indice : leur rang dans la description, avant : le bloc qui les
+    // suit }) : le contrôle avant envoi vérifie que chacun l'a fait.
+    if (sautsPoses.length) bilan.sauts = sautsPoses;
     if (avertissements.length) bilan.avertissements = avertissements;
     bilan.photos = images.length;
     bilan.images = images.length;
@@ -202,7 +232,9 @@ const UTILE = Math.round((H - HAUT - BAS) * 100) / 100;
  * La carte des pages, depuis les repères du gabarit (début et fin de chaque élément, sa page et sa hauteur) : pour
  * chaque page, son genre, la hauteur que son texte utilise (en points, depuis le haut de la zone de texte) et ses blocs,
  * dans l'ordre. Un bloc commencé sur une page d'avant y est marqué `suite`. Une page de texte dit aussi `ecart_avant` :
- * l'espace qui aurait séparé son premier bloc du bas de la page d'avant (null si elle commence par la suite d'un bloc).
+ * l'espace qui aurait séparé son premier bloc du bas de la page d'avant (null si elle commence par la suite d'un bloc,
+ * ou par un saut demandé). Une page ouverte par un saut demandé porte `saut: true`, et son premier bloc est
+ * { genre: "saut", indice: <rang dans la description> }.
  */
 function carteDesPages(reperes, nPages, donnees) {
   const pages = Array.from({ length: nPages }, (_, i) => ({ page: i + 1, genre: i === 0 ? "couverture" : "photos", hauteur: null, blocs: [] }));
@@ -213,7 +245,12 @@ function carteDesPages(reperes, nPages, donnees) {
     if (!p) continue;
     p.genre = "texte";
     const haut = r.y - HAUT;
-    if (r.bord === "debut") {
+    if (r.bord === "saut") {
+      // Un saut demandé, posé avec l'élément qui le suit : en tête de sa page, il l'a ouverte (`saut`). Ailleurs, il n'a
+      // rien ouvert, et le contrôle avant envoi refuse la fiche.
+      if (!p.blocs.length) p.saut = true;
+      p.blocs.push({ ...r.carte });
+    } else if (r.bord === "debut") {
       ouverts.set(cle(r.carte), r.page);
       // La page commence par ce bloc : l'espace qui l'aurait séparé du bas de la page d'avant.
       if (!p.blocs.length && !("ecart_avant" in p)) p.ecart_avant = r.ecart;
