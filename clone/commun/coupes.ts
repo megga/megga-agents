@@ -164,7 +164,7 @@ const EMPREINTES_COUPES = new Map<string, Promise<string>>();
 
 /**
  * L'empreinte d'une coupe (plan 29, lot S2d, commun/empreinte.ts) : celle de sa définition entière (application, outil,
- * chemins, plafond, exiges, cle) ; undefined si la table n'a pas de coupe de ce nom (une clé propre, jamais une du prototype).
+ * chemins, plafond, exiges, cle, ecarte) ; undefined si la table n'a pas de coupe de ce nom (une clé propre, jamais une du prototype).
  * L'instance l'envoie avec la coupe qu'elle demande ; le relais la compare à la sienne avant tout appel.
  */
 export function empreinteCoupe(nom: string): Promise<string | undefined> {
@@ -258,7 +258,12 @@ function enTelephone(w: unknown): boolean {
  * numéro au milieu d'une phrase reste : seule la valeur entière compte pour un numéro.
  */
 const ECARTEES: Readonly<Record<string, (k: string, w: unknown) => boolean>> = Object.freeze({
-  coordonnees: (k: string, w: unknown) => NOM_COORDONNEE.test(k) || (typeof w === "string" && EN_EMAIL.test(w)) || enTelephone(w),
+  // Jugée sur les formes simples (NFKC), celles que le modèle lira (texteNettoye, src/titulaire/tiers.ts) : « ＠ », « ﹫ »,
+  // « ． » ou des chiffres pleine largeur ne la contournent pas.
+  coordonnees: (k: string, w: unknown) => {
+    const v = typeof w === "string" ? w.normalize("NFKC") : w;
+    return NOM_COORDONNEE.test(k.normalize("NFKC")) || (typeof v === "string" && EN_EMAIL.test(v)) || enTelephone(v);
+  },
 });
 /** Les règles d'une coupe, lues : une clé part si l'une d'elles l'écarte. */
 type Ecarte = (k: string, w: unknown) => boolean;

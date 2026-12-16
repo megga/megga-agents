@@ -304,6 +304,9 @@ describe("les coupes des deux lectures", () => {
       verifiedEmail: "oui", "e-mail": "x", Telephone: "x", phone_client: "x", courrielPro: "x",
       a1: "lea.rive@exemple.fr", a2: "Écrivez-moi à lea.rive@exemple.fr", a3: "+41 22 555 01 02", a4: "022 555 01 02", a5: "0041225550102", a6: "(022) 555-0102",
       a7: "079/123.45.67", a8: 41225550102, a9: 225550102,
+      // Les formes Unicode que la NFKC rendra en clair au modèle : « ＠ », « ﹫ », « ． », chiffres pleine largeur ; une clé en lettres
+      // pleine largeur.
+      u1: "lea.rive\uff20exemple.fr", u2: "lea.rive\ufe6bexemple.fr", u3: "lea@exemple\uff0efr", u4: "\uff10\uff17\uff19 \uff11\uff12\uff13 \uff14\uff15 \uff16\uff17", "\uff45mail": "x",
       // Gardés : un avis, des dates en chiffres, une note, un nombre court, un booléen, un numéro cité dans une phrase.
       b1: "Très bon accueil.", b2: "2026-12-10", b3: "10.12.2026", b4: 4, b5: 123456, b6: true, b7: "Rappel au 022 555 01 02 svp", b8: "12", b9: -3.5,
     };
