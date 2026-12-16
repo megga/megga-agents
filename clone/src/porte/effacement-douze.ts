@@ -315,6 +315,29 @@ async function finir(env: Env, id: string, zone: string, r: Rapport): Promise<"f
   return "fini";
 }
 
+/**
+ * Un effacement fini par ce passage : décidé, puis le client de Stripe retiré et l'empreinte remplacée, par la même écriture
+ * (`finir`). Aucune route ne rouvre une telle ligne : c'est un état final.
+ */
+const FINI = "etat = 'efface' AND efface_etape = 'decidee' AND stripe_client IS NULL AND empreinte_courriel = 'efface:' || id";
+/** Les effacements finis rendus par page (`effacesFinis`). */
+export const PAGE_FINIS = 500;
+
+/**
+ * Les titulaires dont l'effacement est fini (`FINI`) et décidé à `depuis` ou après (`efface_le`, en ms), par ordre
+ * d'identifiant, après `apres` : la console y retrouve les comptes à fermer chez elle (l'adresse, la connexion), que ce passage
+ * n'a aucun moyen de joindre (E9, troisième pièce). Lecture seule. `le` : l'instant de la décision, que la console compare à la
+ * dernière connexion qu'elle a vue. `suite` : l'identifiant à donner pour la page suivante, ou null à la dernière. Une ligne
+ * seulement fermée (« a-relire »), une ligne décidée mais pas finie (interrompue, ou coupée par l'équipe) n'y sont jamais.
+ */
+export async function effacesFinis(env: Env, apres = "", depuis = 0, page = PAGE_FINIS): Promise<{ effaces: { titulaire: string; le: number }[]; suite: string | null }> {
+  const { results } = await env.ANNUAIRE.prepare(`SELECT id, efface_le FROM titulaires WHERE ${FINI} AND efface_le >= ? AND id > ? ORDER BY id LIMIT ?`)
+    .bind(depuis, apres, page)
+    .all<{ id: string; efface_le: number }>();
+  const effaces = results.map((l) => ({ titulaire: l.id, le: l.efface_le }));
+  return { effaces, suite: effaces.length === page ? effaces[effaces.length - 1].titulaire : null };
+}
+
 /** Le passage du cron : une ligne de journal, des nombres seulement. */
 export async function passageDuJour(env: Env, maintenant = Date.now()): Promise<void> {
   const mode = modeEffacement(env);

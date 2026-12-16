@@ -541,6 +541,13 @@ async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Respons
   // TOUJOURS à vide (rien n'est écrit ni effacé), avec les refus de l'instance et leur raison. À lire avant toute ouverture.
   if (r.method === "GET" && chemin === "/interne/admin/effacement-douze-mois")
     return reponse(await effacementDouze.passage(env, Date.now(), "a-vide"));
+  // Les effacements à douze mois finis (src/porte/effacement-douze.ts, effacesFinis), décidés depuis `depuis` (ms), par
+  // pages : la console y retrouve les comptes à fermer chez elle. Lecture seule, des identifiants opaques et des instants.
+  if (r.method === "GET" && chemin === "/interne/admin/effaces") {
+    const q = new URL(r.url).searchParams;
+    const depuis = Number(q.get("depuis") ?? 0);
+    return reponse(await effacementDouze.effacesFinis(env, (q.get("apres") ?? "").slice(0, 64), Number.isSafeInteger(depuis) && depuis > 0 ? depuis : 0));
+  }
   if (r.method === "GET" && chemin === "/interne/admin/titulaire") {
     const f = await admin.fiche(env, (new URL(r.url).searchParams.get("id") ?? "").slice(0, 64));
     return f ? reponse(f) : erreur("titulaire introuvable", 404);
