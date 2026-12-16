@@ -27,6 +27,8 @@ export const BLOQUANTS = new Set([...VIVANTS, "incomplete", "paused"]);
 const JOUR = 86_400_000;
 /** Trente jours sans visite après la fin de l'abonnement : la veille. */
 export const VEILLE_JOURS = 30;
+/** Le cron de ce passage (wrangler.jsonc). */
+export const CRON_VEILLE = "17 3 * * *";
 /** Douze mois sans retour : l'effacement (annoncé dans l'avis de la veille, fait par une pièce à venir). */
 export const EFFACEMENT_MOIS = 12;
 /**

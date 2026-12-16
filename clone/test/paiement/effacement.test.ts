@@ -6,8 +6,8 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../../src/porte/instances";
-import { annonceLe, passage } from "../../src/porte/effacement";
-import { passage as passageVeille } from "../../src/porte/veille";
+import { annonceLe, avisLe, passage } from "../../src/porte/effacement";
+import { effacementLe, passage as passageVeille } from "../../src/porte/veille";
 import { moisApres } from "../../src/porte/stripe";
 import { hmac } from "../../src/titulaire/chiffrement";
 import { dateFr, francais } from "../../commun/courriels";
@@ -80,13 +80,21 @@ const annonceGardee = async (t: string) =>
     etat.storage.sql.exec("SELECT valeur FROM reglages WHERE cle = 'effacement_avis'").toArray(),
   )) as { valeur: string }[];
 
-/** Un compte résilié il y a `jours` jours, sans visite depuis, mis en veille aujourd'hui par le vrai passage. */
+/** Un compte résilié il y a `jours` jours, sans visite depuis, mis en veille par le vrai passage, la veille reculée de dix jours. */
 async function enVeille(jours: number) {
   const x = await resilie();
   await reculer(x.t.titulaire, jours);
   expect((await passageVeille(env, Date.now(), "ouverte")).veilles).toContain(x.t.titulaire);
+  await env.ANNUAIRE.prepare("UPDATE titulaires SET veille_le = veille_le - ? WHERE id = ?").bind(10 * JOUR, x.t.titulaire).run();
   return x;
 }
+
+/** La valeur gardée par l'instance, découpée. */
+const gardee = async (t: string) => {
+  const [g] = await annonceGardee(t);
+  const [sans, du, annonce, fuseau, etat] = (g?.valeur ?? "").split(":");
+  return { sans: Number(sans), du: Number(du), annonce: Number(annonce), fuseau, etat };
+};
 
 const panne = (oui: boolean) => env.FAUX.fetch("https://x/__courriels", { method: "POST", body: JSON.stringify({ panne: oui }) });
 
@@ -113,20 +121,28 @@ describe("l'avis des onze mois, paiement réel simulé", () => {
     const r = await passage(env, maintenant, "ouverte");
     const annonce = annonceLe({ sans_le: l0.sans_le, vu_le: l0.vu_le }, maintenant);
     expect(r.avis).toEqual([{ id: t.titulaire, effacementLe: annonce }]);
-    // Douze mois après le dernier signe de vie, et au moins un mois après l'avis.
+    // Absent depuis 345 jours : les douze mois tombent avant un mois d'ici, la date annoncée est un mois après l'avis.
     expect(annonce).toBeGreaterThanOrEqual(moisApres(maintenant, 1));
     expect((await ligne(t.titulaire)).avis_effacement_le).toBe(maintenant);
     const envoyes = await avisEnvoyes();
     expect(envoyes).toHaveLength(1);
     expect(envoyes[0].sujet).toBe(francais(`Votre compte sera effacé le ${dateFr(new Date(annonce), "Europe/Zurich")}`));
-    expect(await annonceGardee(t.titulaire)).toEqual([{ valeur: `${l0.sans_le}:${annonce}` }]);
+    expect(await gardee(t.titulaire)).toEqual({
+      sans: l0.sans_le,
+      du: effacementLe({ sans_le: l0.sans_le, vu_le: l0.vu_le }),
+      annonce,
+      // Le fuseau de l'instance, gardé avec l'instant : la fin du jour annoncé se lira dans ce fuseau.
+      fuseau: expect.stringMatching(/^[A-Za-z_]+\/[A-Za-z_]+$/),
+      etat: "envoye",
+    });
     // Le compte n'est pas effacé : cette pièce ne fait que prévenir.
     expect((await env.ANNUAIRE.prepare("SELECT etat FROM titulaires WHERE id = ?").bind(t.titulaire).first<Json>())?.etat).toBe("actif");
 
-    // Un second passage ne refait rien, ni la marque perdue dans l'annuaire (l'instance répond « déjà »).
+    // Un second passage ne refait rien, ni la marque perdue dans l'annuaire dix jours plus tard : l'instance répond « déjà »,
+    // et le rapport donne la date de l'e-mail, pas une date recalculée.
     expect((await passage(env, Date.now(), "ouverte")).avis).toEqual([]);
     await env.ANNUAIRE.prepare("UPDATE titulaires SET avis_effacement_le = NULL WHERE id = ?").bind(t.titulaire).run();
-    expect((await passage(env, Date.now(), "ouverte")).avis.map((a) => a.id)).toEqual([t.titulaire]);
+    expect((await passage(env, Date.now() + 10 * JOUR, "ouverte")).avis).toEqual([{ id: t.titulaire, effacementLe: annonce }]);
     expect(await avisEnvoyes()).toHaveLength(1);
 
     // La visite lève l'avis et la veille.
@@ -139,20 +155,75 @@ describe("l'avis des onze mois, paiement réel simulé", () => {
     const { t } = await enVeille(345);
     await passage(env, Date.now(), "ouverte");
     expect(await avisEnvoyes()).toHaveLength(1);
-    const [premier] = await annonceGardee(t.titulaire);
+    const premier = await gardee(t.titulaire);
     // Le titulaire revient aujourd'hui, puis plus jamais : la veille repasse 40 jours plus tard (son avis de la même
     // résiliation est déjà parti), et l'avis onze mois après cette visite, avec la nouvelle date.
     expect((await appel("/moi", { jeton: t.jeton })).statut).toBe(200);
     expect((await passage(env, Date.now(), "ouverte")).examines).toBe(0);
     expect((await passageVeille(env, Date.now() + 40 * JOUR, "ouverte")).veilles).toEqual([t.titulaire]);
+    // Une semaine après la veille reposée, pas avant.
+    expect((await passage(env, Date.now() + 46 * JOUR, "ouverte")).examines).toBe(0);
     const l = await ligne(t.titulaire);
     // Dix mois après la visite : trop tôt.
     expect((await passage(env, Date.now() + 305 * JOUR, "ouverte")).avis).toEqual([]);
     const plusTard = Date.now() + 340 * JOUR;
     expect((await passage(env, plusTard, "ouverte")).avis).toEqual([{ id: t.titulaire, effacementLe: annonceLe({ sans_le: l.sans_le, vu_le: l.vu_le }, plusTard) }]);
     expect(await avisEnvoyes()).toHaveLength(2);
-    const [second] = await annonceGardee(t.titulaire);
-    expect(Number(second.valeur.split(":")[1])).toBeGreaterThan(Number(premier.valeur.split(":")[1]) + 300 * JOUR);
+    const second = await gardee(t.titulaire);
+    expect(second.etat).toBe("envoye");
+    expect(second.du).toBeGreaterThan(premier.annonce + 300 * JOUR);
+    expect(second.annonce).toBeGreaterThan(premier.annonce + 300 * JOUR);
+  });
+
+  it("à l'heure : l'avis le jour des onze mois, pas un instant avant, et la date annoncée est celle des douze mois", async () => {
+    const { t } = await enVeille(300);
+    const l = await ligne(t.titulaire);
+    const signe = { sans_le: l.sans_le, vu_le: l.vu_le };
+    // Après le tri de l'annuaire (330 jours), mais avant les onze mois : c'est la règle qui refuse, pas la requête.
+    const avant = await passage(env, avisLe(signe) - 1, "ouverte");
+    expect(avant.examines).toBe(1);
+    expect(avant.avis).toEqual([]);
+    const r = await passage(env, avisLe(signe), "ouverte");
+    expect(r.avis).toEqual([{ id: t.titulaire, effacementLe: effacementLe(signe) }]);
+    expect(annonceLe(signe, avisLe(signe))).toBe(effacementLe(signe));
+    expect(await gardee(t.titulaire)).toMatchObject({ du: effacementLe(signe), annonce: effacementLe(signe), etat: "envoye" });
+    // La marque perdue : « déjà » à égalité, aucun second e-mail.
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET avis_effacement_le = NULL WHERE id = ?").bind(t.titulaire).run();
+    expect((await passage(env, avisLe(signe) + JOUR, "ouverte")).avis).toEqual([{ id: t.titulaire, effacementLe: effacementLe(signe) }]);
+    expect(await avisEnvoyes()).toHaveLength(1);
+  });
+
+  it("une veille posée il y a moins d'une semaine : pas encore d'avis", async () => {
+    const { t } = await enVeille(400);
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET veille_le = ? WHERE id = ?").bind(Date.now() - 6 * JOUR, t.titulaire).run();
+    expect((await passage(env, Date.now(), "ouverte")).examines).toBe(0);
+    expect((await passage(env, Date.now() + 2 * JOUR, "ouverte")).avis.map((a) => a.id)).toEqual([t.titulaire]);
+  });
+
+  it("un envoi interrompu (« en-cours » retrouvé) : l'avis repart, un doublon plutôt qu'une perte", async () => {
+    const { t } = await enVeille(345);
+    const l = await ligne(t.titulaire);
+    await runInDurableObject(await instanceDe(env, t.titulaire, "europe"), async (_i, etat) => {
+      etat.storage.sql.exec(
+        "INSERT OR REPLACE INTO reglages (cle, valeur) VALUES ('effacement_avis', ?)",
+        `${l.sans_le}:${effacementLe({ sans_le: l.sans_le, vu_le: l.vu_le })}:${Date.now() + 30 * JOUR}:Europe/Zurich:en-cours`,
+      );
+    });
+    expect((await passage(env, Date.now(), "ouverte")).avis.map((a) => a.id)).toEqual([t.titulaire]);
+    expect(await avisEnvoyes()).toHaveLength(1);
+    expect((await gardee(t.titulaire)).etat).toBe("envoye");
+  });
+
+  it("une visite entre la marque et l'envoi : l'instance relit l'annuaire et n'écrit rien", async () => {
+    const { t } = await enVeille(345);
+    const l = await ligne(t.titulaire);
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET avis_effacement_le = NULL WHERE id = ?").bind(t.titulaire).run();
+    const moi = await instanceDe(env, t.titulaire, "europe");
+    const signe = { sans_le: l.sans_le, vu_le: l.vu_le };
+    const rendu = await moi.avisEffacement({ sansLe: l.sans_le, effacementLe: effacementLe(signe), annonce: annonceLe(signe, Date.now()), marque: Date.now() });
+    expect(rendu).toEqual({ issue: "refuse" });
+    expect(await avisEnvoyes()).toHaveLength(0);
+    expect(await annonceGardee(t.titulaire)).toEqual([]);
   });
 
   it("trop tôt, ou jamais mis en veille : rien", async () => {
@@ -171,7 +242,7 @@ describe("l'avis des onze mois, paiement réel simulé", () => {
   it("une veille posée dans l'annuaire sans que son avis soit parti : l'instance refuse, la marque est retirée", async () => {
     const { t } = await resilie();
     await reculer(t.titulaire, 345);
-    await env.ANNUAIRE.prepare("UPDATE titulaires SET veille_le = ? WHERE id = ?").bind(Date.now() - 5 * JOUR, t.titulaire).run();
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET veille_le = ? WHERE id = ?").bind(Date.now() - 10 * JOUR, t.titulaire).run();
     expect(await passage(env, Date.now(), "ouverte")).toMatchObject({ avis: [], refuses: [t.titulaire] });
     expect((await ligne(t.titulaire)).avis_effacement_le).toBeNull();
     expect(await avisEnvoyes()).toHaveLength(0);

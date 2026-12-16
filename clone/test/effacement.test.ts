@@ -7,6 +7,10 @@ import { describe, expect, it } from "vitest";
 import { annonceLe, avisLe, doitAvertir, type LigneAvis, modeAvis, passage } from "../src/porte/effacement";
 import { effacementLe } from "../src/porte/veille";
 import type { Env } from "../src/env";
+import { CRON_AVIS } from "../src/porte/effacement";
+import { CRON_VEILLE } from "../src/porte/veille";
+// Le fichier de configuration, lu tel quel (vite le fournit en texte) : les crons du code y figurent.
+import wrangler from "../wrangler.jsonc?raw";
 
 const JOUR = 86_400_000;
 const T0 = Date.UTC(2027, 0, 10, 9, 30);
@@ -63,8 +67,10 @@ describe("la règle de l'avis des onze mois", () => {
     expect(doitAvertir(ligne({ veille_le: null }), tard)).toBe(false);
     // La veille d'une résiliation passée.
     expect(doitAvertir(ligne({ veille_le: T0 - JOUR }), tard)).toBe(false);
-    // Une veille datée du futur ne vaut rien.
+    // Une veille datée du futur ne vaut rien, ni une veille de moins d'une semaine.
     expect(doitAvertir(ligne({ veille_le: tard + 1 }), tard)).toBe(false);
+    expect(doitAvertir(ligne({ veille_le: tard - 7 * JOUR + 1 }), tard)).toBe(false);
+    expect(doitAvertir(ligne({ veille_le: tard - 7 * JOUR }), tard)).toBe(true);
     // Une visite après la veille (que l'écriture de la visite aurait dû lever) : rien.
     expect(doitAvertir(ligne({ vu_le: debutDuJour(T0 + 40 * JOUR) }), tard)).toBe(false);
   });
@@ -85,6 +91,12 @@ describe("la règle de l'avis des onze mois", () => {
     const tard = Date.UTC(2028, 2, 5, 3, 47);
     expect(annonceLe(l, tard)).toBe(Date.UTC(2028, 3, 5, 3, 47));
     expect(annonceLe(l, tard)).toBeGreaterThan(effacementLe(l));
+  });
+
+  it("les deux crons du code sont ceux de wrangler.jsonc, et différents", () => {
+    const crons = JSON.parse(wrangler.match(/"crons":\s*(\[[^\]]*\])/)![1]) as string[];
+    expect([...crons].sort()).toEqual([CRON_AVIS, CRON_VEILLE].sort());
+    expect(CRON_AVIS).not.toBe(CRON_VEILLE);
   });
 
   it("fermé par défaut : seuls « a-vide » et « ouverte » écrits tels quels ouvrent quelque chose", () => {

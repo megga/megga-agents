@@ -13,6 +13,11 @@
 // Les onze mois se comptent comme les douze de `effacementLe` : depuis le dernier signe de vie (la fin de l'abonnement, ou
 // la dernière visite si elle est plus récente). La date annoncée est `effacementLe`, mais jamais moins d'un mois après
 // l'avis : un passage resté fermé longtemps n'annonce pas une date passée, ni trop proche (« dans un mois », dit l'e-mail).
+//
+// Ce que l'effacement, quand il viendra, devra exiger : `avis_effacement_le >= sans_le` dans l'annuaire (aucune visite depuis
+// l'avis), et dans l'instance un `effacement_avis` à l'état « envoye », de la même `sans_le` et du même `effacementLe` que
+// ceux qu'il recalcule, la fin du jour annoncé passée dans le fuseau gardé (Titulaire.avisEffacement). Une marque de
+// l'annuaire sans avis « envoye » dans l'instance (le passage arrêté entre les deux) se lève, pour que l'avis reparte.
 
 import type { Env } from "../env";
 import { instanceDe } from "./instances";
@@ -32,6 +37,11 @@ export const LOT_AVIS = 200;
 const PAGE = 50;
 /** Autant d'avis en échec à la suite, sans un seul envoi entre eux : l'envoi est en panne, le passage s'arrête. */
 const ECHECS_MAX = 5;
+/**
+ * Une veille posée depuis au moins autant de jours avant l'avis : le jour où la veille s'ouvre sur un compte absent depuis
+ * longtemps, les deux e-mails ne partent pas le même matin.
+ */
+export const VEILLE_AVANT_AVIS_JOURS = 7;
 /** Le cron de ce passage (wrangler.jsonc), à part de celui de la veille : chacun garde ses lectures chez Stripe. */
 export const CRON_AVIS = "47 3 * * *";
 
@@ -54,7 +64,7 @@ export function doitAvertir(l: LigneAvis, maintenant: number): boolean {
   if (l.etat !== "actif" || l.coupe !== 0 || l.statut !== "sans" || l.stripe_mode !== "reel" || !l.stripe_client) return false;
   if (l.sans_le === null || l.sans_le > maintenant) return false;
   // En veille pour cette résiliation, et aucune visite depuis (elle lève la veille dans la même écriture).
-  if (l.veille_le === null || l.veille_le < l.sans_le || l.veille_le > maintenant) return false;
+  if (l.veille_le === null || l.veille_le < l.sans_le || l.veille_le > maintenant - VEILLE_AVANT_AVIS_JOURS * JOUR) return false;
   if (l.vu_le !== null && l.vu_le > l.veille_le) return false;
   // Déjà averti pour cette résiliation, sans visite depuis.
   if (l.avis_effacement_le !== null && l.avis_effacement_le >= l.sans_le) return false;
@@ -65,7 +75,7 @@ export type Rapport = {
   mode: ModeAvis;
   /** Examinés : candidats de l'annuaire. */
   examines: number;
-  /** Avertis (ou qui le seraient, à vide), avec la date annoncée (ou qui le serait). */
+  /** Avertis (ou qui le seraient, à vide), avec la date annoncée (gardée par l'instance si l'avis était déjà parti). */
   avis: { id: string; effacementLe: number }[];
   /** Un abonnement vivant chez Stripe alors que l'annuaire dit `sans` : laissés, l'annuaire est en retard. */
   vivants: string[];
@@ -104,10 +114,10 @@ export async function passage(env: Env, maintenant = Date.now(), mode: ModeAvis 
     let apres = tour === 0 ? depart : "";
     for (;;) {
       const { results } = await env.ANNUAIRE.prepare(
-        `SELECT ${COLONNES} FROM titulaires WHERE ${CANDIDAT} AND sans_le <= ? AND (vu_le IS NULL OR vu_le <= ?) ` +
+        `SELECT ${COLONNES} FROM titulaires WHERE ${CANDIDAT} AND sans_le <= ? AND (vu_le IS NULL OR vu_le <= ?) AND veille_le <= ? ` +
           `AND id > ?${tour === 1 ? " AND id <= ?" : ""} ORDER BY id LIMIT ?`,
       )
-        .bind(seuil, seuil, apres, ...(tour === 1 ? [depart] : []), PAGE)
+        .bind(seuil, seuil, maintenant - VEILLE_AVANT_AVIS_JOURS * JOUR, apres, ...(tour === 1 ? [depart] : []), PAGE)
         .all<LigneAvis>();
       for (const l of results) {
         if (r.examines >= LOT_AVIS) {
@@ -157,11 +167,13 @@ async function avertir(env: Env, l: LigneAvis, maintenant: number, r: Rapport): 
     .run();
   // Le compte a bougé depuis la lecture (une visite, un abonnement, une coupure) : rien.
   if (!pris.meta.changes) return "bouge";
-  const annonce = annonceLe(l, maintenant);
   let issue: "envoye" | "deja" | "refuse" | "echec";
+  let annonce = annonceLe(l, maintenant);
   try {
     const moi = await instanceDe(env, l.id, l.zone);
-    issue = await moi.avisEffacement({ sansLe: l.sans_le!, effacementLe: effacementLe(l), annonce });
+    const rendu = await moi.avisEffacement({ sansLe: l.sans_le!, effacementLe: effacementLe(l), annonce, marque: maintenant });
+    issue = rendu.issue;
+    annonce = rendu.annonce ?? annonce;
   } catch {
     issue = "echec";
   }

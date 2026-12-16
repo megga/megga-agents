@@ -1202,6 +1202,11 @@ export default {
       );
       return;
     }
+    if (c.cron !== veille.CRON_VEILLE) {
+      // Un cron de wrangler.jsonc que ce code ne connaît pas : rien ne tourne, et le journal le dit.
+      console.log(JSON.stringify({ porte: "cron-inconnu" }));
+      return;
+    }
     ctx.waitUntil(
       veille.passageDuJour(env).catch((e) => console.log(JSON.stringify({ porte: "veille-en-panne", genre: e instanceof Error ? e.name : "inconnue" }))),
     );

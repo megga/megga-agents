@@ -3,7 +3,8 @@
 -- et l'instance l'a envoyé ou l'avait déjà envoyé (src/porte/effacement.ts) ; NULL sinon.
 --
 -- Il ne sert qu'à ne pas redemander l'avis chaque jour. La date annoncée au titulaire, elle, est gardée par l'instance
--- (réglage `effacement_avis`, « <sans_le>:<instant annoncé> ») : c'est elle que l'effacement devra relire.
+-- (réglage `effacement_avis`, « <sans_le>:<effacement dû>:<instant annoncé>:<fuseau>:<en-cours|envoye> ») : c'est elle que
+-- l'effacement devra relire, avec cette colonne (src/porte/effacement.ts dit ce qu'il devra exiger).
 --
 -- Il tombe à la première visite, comme `veille_le` (la même écriture que `vu_le`, src/index.ts) : une visite recule
 -- l'effacement de douze mois, et l'avis suivant annoncera la nouvelle date. Un avis d'une résiliation passée
