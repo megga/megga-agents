@@ -381,6 +381,66 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /**
+   * L'avis des onze mois (conditions, section 11 ; src/porte/effacement.ts) : « Votre compte sera effacé le … ». La porte l'a
+   * demandé après avoir relu chez Stripe tous les abonnements du client, et ne marque l'annuaire qu'après. L'instance écrit
+   * seulement si elle aussi le voit sans abonnement, si l'avis de la veille a été demandé pour cette même résiliation, et si
+   * l'annuaire, relu juste avant l'envoi, montre le compte tel que la porte l'a lu (même fin d'abonnement, même dernière
+   * visite, même veille, toujours actif, non coupé, sans abonnement) : une visite ou une coupure entre-temps, et rien ne
+   * part. RIEN N'EST EFFACÉ ICI.
+   *
+   * `effacementLe` est la date que les conditions donnent (douze mois sans retour, recalculée par la porte depuis la dernière
+   * visite), `annonce` celle que l'e-mail dira, jamais plus tôt. L'instance garde, dans `effacement_avis` :
+   * « <sansLe>:<effacementLe>:<annonce>:<fuseau>:<etat> », l'état valant « en-cours » avant l'envoi et « envoye » après.
+   * Ce que l'effacement devra exiger avant d'effacer : l'état « envoye », la même `sansLe`, un `effacementLe` égal à celui qu'il
+   * recalcule depuis l'annuaire (sinon une visite a eu lieu depuis l'avis), et la fin du jour annoncé passée dans le fuseau
+   * gardé. Un « en-cours » retrouvé est un envoi interrompu : l'avis repart, un doublon valant mieux qu'un avis perdu.
+   */
+  async avisEffacement(p: {
+    sansLe: number;
+    effacementLe: number;
+    annonce: number;
+    vuLe: number | null;
+    veilleLe: number;
+  }): Promise<{ issue: "envoye" | "deja" | "refuse" | "echec"; annonce?: number }> {
+    return this.enSerie(async () => {
+      const m = this.m;
+      const id = m.titulaire;
+      if (![p.sansLe, p.effacementLe, p.annonce, p.veilleLe].every(Number.isInteger) || !(p.vuLe === null || Number.isInteger(p.vuLe)) || p.effacementLe <= p.sansLe || p.annonce < p.effacementLe) {
+        throw new Error("effacement : dates invalides");
+      }
+      if (abonnement.etat(m) !== "sans") return { issue: "refuse" };
+      // L'avis de la veille pour cette résiliation a été demandé (src/porte/veille.ts, posé avant son envoi) : sans lui, pas
+      // d'avis d'effacement.
+      if (!(m.reglage("veille_avis") ?? "").startsWith(`${p.sansLe}:`)) return { issue: "refuse" };
+      const avant = m.reglage("effacement_avis") ?? "";
+      const [sans, du, annonce, , etat] = avant.split(":");
+      // Déjà dit pour la même résiliation et la même absence : une visite depuis aurait changé `effacementLe`.
+      if (etat === "envoye" && Number(sans) === p.sansLe && Number(du) === p.effacementLe && Number(annonce) >= p.effacementLe) return { issue: "deja", annonce: Number(annonce) };
+      if (!m.env.COURRIEL || !m.env.COURRIEL_COMPTE_DE || !(await m.courriel())) return { issue: "refuse" };
+      // Le compte relu dans l'annuaire juste avant d'écrire : une visite (qui change `vu_le` et lève la veille), un
+      // abonnement ou une coupure depuis la lecture de la porte, et le titulaire ne reçoit rien.
+      // Reste une fenêtre, le temps de l'envoi : une visite ou un paiement pendant ces quelques instants laisse partir l'e-mail,
+      // mais la marque de l'annuaire ne se pose pas et l'`effacementLe` gardé ne correspond plus : aucun effacement n'en suit.
+      const l = await m.env.ANNUAIRE.prepare("SELECT etat, coupe, statut, sans_le, vu_le, veille_le FROM titulaires WHERE id = ?")
+        .bind(id)
+        .first<{ etat: string; coupe: number; statut: string | null; sans_le: number | null; vu_le: number | null; veille_le: number | null }>();
+      if (!l || l.etat !== "actif" || l.coupe !== 0 || l.statut !== "sans" || l.sans_le !== p.sansLe || l.vu_le !== p.vuLe || l.veille_le !== p.veilleLe) {
+        return { issue: "refuse" };
+      }
+      const fuseau = m.config().fuseau;
+      const garde = `${p.sansLe}:${p.effacementLe}:${p.annonce}:${fuseau}`;
+      m.poser("effacement_avis", `${garde}:en-cours`);
+      const parti = await envoyerService(m, { id: "a-effacement", date: dateCourriel(m, p.annonce), lien: lienConsole(m, "logiciel") });
+      if (!parti) {
+        m.poser("effacement_avis", avant);
+        return { issue: "echec" };
+      }
+      m.poser("effacement_avis", `${garde}:envoye`);
+      return { issue: "envoye", annonce: p.annonce };
+    });
+  }
+
   /** L'accès offert par MEGGA (l'équipe, décision D du lot 3), ou retiré (null). */
   async offrirAcces(offre: Payante | null): Promise<abonnement.Etat> {
     return this.enSerie(() => abonnement.offrir(this.m, offre));

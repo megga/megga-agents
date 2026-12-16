@@ -88,6 +88,7 @@ export type DonneesCourriel =
   | { id: "a-refus"; montant: string; date: string; lien: string }
   | { id: "a-pause"; agent: Agent; montant: string; date: string; lien: string }
   | { id: "a-veille"; agent: Agent; date: string; lien: string }
+  | { id: "a-effacement"; date: string; lien: string }
   | { id: "a-essai"; offre: string; date: string; prix: string; jours: number; lien: string }
   | { id: "a-renouvellement"; offre: string; date: string; prix: string; jours: number; lien: string }
   | { id: "a-plafond"; plafond: string; lien: string; lienCredits: string }
@@ -546,6 +547,16 @@ function modele(d: DonneesCourriel, images: string): Modele {
         titre: "Votre compte est en veille",
         corps: [`${d.agent.prenom} garde tout jusqu'au ${d.date}.`],
         bouton: b("Choisir une offre", d.lien),
+        aide: true,
+      };
+    case "a-effacement":
+      // Absent de v55, repris de la toile (Mail-Effacement, onze mois sans retour après une résiliation ; conditions, § 11) :
+      // l'objet, le titre et le bouton au signe près, sans phrase ni mascotte. La toile n'a pas d'aperçu : il redit l'objet.
+      return {
+        sujet: `Votre compte sera effacé le ${d.date}`,
+        apercu: `Votre compte sera effacé le ${d.date}`,
+        titre: "Votre compte sera effacé dans un mois",
+        bouton: b("Se connecter", d.lien),
         aide: true,
       };
     case "a-essai":

@@ -227,6 +227,21 @@ describe("gabarit des e-mails, maquette v55", () => {
     expect(piege.html).not.toContain("<b>Zo</b>");
   });
 
+  it("effacement : l'e-mail de la toile (Mail-Effacement), absent de v55, sans phrase ni mascotte, le bouton vers la connexion", () => {
+    const lien = "https://app.megga.ai/clone";
+    for (const theme of THEMES) {
+      const r = rendreCourriel({ id: "a-effacement", date: "15 nov. 2027", lien }, { theme });
+      expect(r.sujet).toBe(francais("Votre compte sera effacé le 15 nov. 2027"));
+      expect(r.apercu).toBe(francais("Votre compte sera effacé le 15 nov. 2027"));
+      expect(r.html).toContain(`>${T("Votre compte sera effacé dans un mois")}</h1>`);
+      expect(r.html).toContain(`href="${lien}"`);
+      expect(r.html).toContain(`>${T("Se connecter")}</a>`);
+      expect(r.html).not.toContain("m-coin-img");
+      expect(r.html).not.toContain(`${ADRESSE_IMAGES}/a-`);
+      expect(r.texte).toContain(francais("Votre compte sera effacé dans un mois"));
+    }
+  });
+
   it("« Compte modifié » prend le geste, les alertes de règle prennent l'état", () => {
     const modif = EXEMPLES.find((e) => e.id === "s-modif") as Extract<DonneesCourriel, { id: "s-modif" }>;
     const r = rendreCourriel({ ...modif, geste: "Clé d'accès ajoutée" });
