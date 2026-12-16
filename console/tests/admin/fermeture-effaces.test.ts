@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as aVide } from "@/app/api/admin/clones/effaces/route";
-import { fermerComptesEffaces, fermerEffacesAuPassage, LOT_FERMETURE, modeFermeture } from "@/lib/admin/comptes";
+import { FENETRE_JOURS, fermerComptesEffaces, fermerEffacesAuPassage, LOT_FERMETURE, modeFermeture } from "@/lib/admin/comptes";
+import { noterConnexion } from "@/lib/admin/usage";
 import { lier } from "@/lib/clone";
 import type { Base } from "@/lib/donnees/base";
 import { baseEssai, compte, membre } from "./aides";
@@ -21,12 +22,16 @@ vi.mock("@/lib/auth", async (original) => ({
 
 const EFFACE = "t_efface0001";
 const VIVANT = "t_vivant0001";
-/** La porte simulée : les effacements finis qu'elle rend (par pages de `page`), sa panne, et chaque appel reçu. */
-const porte = { finis: [] as string[], page: 500, panne: false, reponse: null as unknown, appels: [] as string[] };
+const JOUR = 86_400_000;
+/** L'instant de la décision de chaque effacement fini (un mois avant maintenant). */
+const LE = Date.now() - 30 * JOUR;
+/** La porte simulée : les effacements finis qu'elle rend (par pages de `page`), sa panne, chaque appel reçu et son `depuis`. */
+const porte = { finis: [] as string[], le: {} as Record<string, number>, page: 500, panne: false, reponse: null as unknown, appels: [] as string[], depuis: [] as number[] };
 
 beforeEach(async () => {
-  Object.assign(porte, { finis: [EFFACE], page: 500, panne: false, reponse: null });
+  Object.assign(porte, { finis: [EFFACE], le: {}, page: 500, panne: false, reponse: null });
   porte.appels.length = 0;
+  porte.depuis.length = 0;
   vi.stubEnv("CLONE_URL", "http://porte.test");
   vi.stubEnv("CLONE_JETON", "jeton-de-la-console-assez-long-pour-les-essais");
   vi.stubEnv("CLONE_ADMIN_JETON", "jeton-admin-de-la-porte-pour-les-essais");
@@ -38,8 +43,13 @@ beforeEach(async () => {
     if (porte.panne) return new Response(null, { status: 503 });
     if (porte.reponse) return Response.json(porte.reponse);
     const apres = u.searchParams.get("apres") ?? "";
-    const titulaires = [...porte.finis].sort().filter((t) => t > apres).slice(0, porte.page);
-    return Response.json({ titulaires, suite: titulaires.length === porte.page ? titulaires[titulaires.length - 1] : null });
+    const depuis = Number(u.searchParams.get("depuis"));
+    porte.depuis.push(depuis);
+    const titulaires = [...porte.finis].sort().filter((t) => t > apres && (porte.le[t] ?? LE) >= depuis).slice(0, porte.page);
+    return Response.json({
+      effaces: titulaires.map((t) => ({ titulaire: t, le: porte.le[t] ?? LE })),
+      suite: titulaires.length === porte.page ? titulaires[titulaires.length - 1] : null,
+    });
   }));
   etat.db = await baseEssai();
   await membre(etat.db, { utilisateur: "exploitant", role: "exploitation" });
@@ -73,7 +83,9 @@ describe("la fermeture des comptes effacés", () => {
 
   it("à vide : dit ce qu'il fermerait, ne ferme rien", async () => {
     const r = await fermerComptesEffaces(etat.db, "a-vide");
-    expect(r).toEqual({ mode: "a-vide", aFermer: [EFFACE], fermes: [], laisses: [], echecs: [], lotPlein: false });
+    expect(r).toEqual({ mode: "a-vide", aFermer: [EFFACE], fermes: [], laisses: [], echecs: [], lotPlein: false, pagesMax: false });
+    // Le passage ne demande que les effacements des derniers jours.
+    expect(Date.now() - FENETRE_JOURS * JOUR - porte.depuis[0]).toBeLessThan(60_000);
     expect(await existe("efface")).toBe(true);
     expect(await lie(EFFACE)).toBe(true);
     seulementLaLecture();
@@ -138,7 +150,16 @@ describe("la fermeture des comptes effacés", () => {
     porte.panne = true;
     await expect(fermerComptesEffaces(etat.db, "ouverte")).rejects.toMatchObject({ statut: 502 });
     porte.panne = false;
-    for (const reponse of [{ titulaires: "t_efface0001" }, { titulaires: ["pas un id"] }, { titulaires: [EFFACE], suite: "t_aaaa0000" }, { titulaires: [EFFACE], suite: 3 }]) {
+    const bon = { titulaire: EFFACE, le: LE };
+    for (const reponse of [
+      { titulaires: [EFFACE] },
+      { effaces: EFFACE },
+      { effaces: [{ titulaire: "pas un id", le: LE }] },
+      { effaces: [{ titulaire: EFFACE, le: "hier" }] },
+      { effaces: [{ titulaire: EFFACE, le: 1 }] }, // avant `depuis` : la porte n'a pas filtré
+      { effaces: [bon], suite: "t_aaaa0000" },
+      { effaces: [bon], suite: 3 },
+    ]) {
       porte.reponse = reponse;
       await expect(fermerComptesEffaces(etat.db, "ouverte")).rejects.toMatchObject({ statut: 502 });
     }
@@ -160,6 +181,50 @@ describe("la fermeture des comptes effacés", () => {
     vi.stubEnv("MEGGA_RECOPIE", "0");
     expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ fermes: [EFFACE], echecs: [] });
     expect(await existe("efface")).toBe(false);
+  });
+
+  it("une connexion vue dans les douze mois avant l'effacement retient la fermeture ; une connexion après, non", async () => {
+    await noterConnexion(etat.db, "efface", new Date(LE - 100 * JOUR));
+    expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ fermes: [], laisses: [{ titulaire: EFFACE, raison: "connexion" }] });
+    expect(await existe("efface")).toBe(true);
+    // Le titulaire revient voir après l'effacement : son clone n'existe plus, la fermeture n'est pas retenue.
+    await noterConnexion(etat.db, "efface", new Date(LE + JOUR));
+    expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ fermes: [EFFACE], laisses: [] });
+    // Une connexion plus vieille que douze mois avant l'effacement ne retient rien non plus.
+    await noterConnexion(etat.db, "vivant", new Date(LE - 400 * JOUR));
+    porte.finis = [VIVANT];
+    expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ fermes: [VIVANT] });
+  });
+
+  it("une panne propre à un compte ne retient pas les suivants ; trois de suite arrêtent le passage", async () => {
+    await compte(etat.db, { id: "second", courriel: "second@exemple.test" });
+    await lier(etat.db, "second", { titulaire: "t_second0001", zone: "europe" });
+    porte.finis = [EFFACE, "t_second0001"];
+    const auth = await import("@/lib/auth");
+    const vrai = auth.effacerCompteEnAttente;
+    const espion = vi.spyOn(auth, "effacerCompteEnAttente").mockImplementation(async (b, u, o) =>
+      u === "efface" ? Promise.reject(new Error("contrainte")) : vrai(b, u, o));
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const r = await fermerComptesEffaces(etat.db, "ouverte");
+    expect(r).toMatchObject({ echecs: [EFFACE], fermes: ["t_second0001"] });
+    expect(await existe("second")).toBe(false);
+    espion.mockImplementation(async () => Promise.reject(new Error("contrainte")));
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      ids.push(`t_panne${i}0001`);
+      await compte(etat.db, { id: `panne${i}`, courriel: `panne${i}@exemple.test` });
+      await lier(etat.db, `panne${i}`, { titulaire: ids[i], zone: "europe" });
+    }
+    porte.finis = ids;
+    expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ echecs: ids.slice(0, 3), fermes: [] });
+    espion.mockRestore();
+    err.mockRestore();
+  });
+
+  it("au-delà des pages permises, le rapport le dit", async () => {
+    porte.page = 1;
+    porte.finis = Array.from({ length: 25 }, (_, i) => `t_page${String(i).padStart(4, "0")}`);
+    expect(await fermerComptesEffaces(etat.db, "a-vide")).toMatchObject({ pagesMax: true, aFermer: [] });
   });
 
   it("au passage : une fois par heure au plus, jamais en échec, et rien quand le drapeau est fermé", async () => {
@@ -189,7 +254,9 @@ describe("la fermeture des comptes effacés", () => {
     const lire = (qui: string) =>
       aVide(new Request("http://localhost/api/admin/clones/effaces", { headers: { "x-essai-qui": qui } }), { params: Promise.resolve({}) });
     const r = await lire("exploitant");
-    expect([r.status, await r.json()]).toEqual([200, { mode: "a-vide", aFermer: [EFFACE], fermes: [], laisses: [], echecs: [], lotPlein: false }]);
+    expect([r.status, await r.json()]).toEqual([200, { mode: "a-vide", aFermer: [EFFACE], fermes: [], laisses: [], echecs: [], lotPlein: false, pagesMax: false }]);
+    // Tous les effacements finis, pas seulement ceux des derniers jours.
+    expect(porte.depuis).toEqual([0]);
     expect(await existe("efface")).toBe(true);
     expect((await lire("lecteur")).status).toBe(403);
     seulementLaLecture();

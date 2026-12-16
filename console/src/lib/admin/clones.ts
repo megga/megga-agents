@@ -206,21 +206,25 @@ export async function pageClones(b: Base, a: Acces, demande: unknown, env: Env =
 /** La grille compte 9 cartes par page (la porte fait foi : clone/src/porte/admin.ts, PAR_PAGE). */
 const PAR_PAGE = 9;
 
-/** L'adresse d'un titulaire, le titre de sa fiche dans la toile ; null sans compte lié ici. */
 /**
- * Une page des titulaires dont l'effacement à douze mois est fini (GET /interne/admin/effaces de la porte, E9) : des
- * identifiants opaques, par ordre, après `apres` ; `suite` pour la page suivante, null à la dernière. Une réponse mal formée,
- * une porte qui ne connaît pas la route (404) ou une suite qui ne progresse pas : une panne (Refus 502), jamais une page vide.
+ * Une page des titulaires dont l'effacement à douze mois est fini (GET /interne/admin/effaces de la porte, E9), décidé à
+ * `depuis` (ms) ou après : leur identifiant opaque et l'instant de la décision, par ordre, après `apres` ; `suite` pour la page
+ * suivante, null à la dernière. Une réponse mal formée, une porte qui ne connaît pas la route (404) ou une suite qui ne
+ * progresse pas : une panne (Refus 502), jamais une page vide.
  */
-export async function effacesFinisALaPorte(apres: string, env: Env = process.env): Promise<{ titulaires: string[]; suite: string | null }> {
-  const p = await aLaPorte<{ titulaires?: unknown; suite?: unknown }>(`/interne/admin/effaces?apres=${encodeURIComponent(apres)}`, undefined, env);
-  const titulaires = p?.titulaires;
-  if (!Array.isArray(titulaires) || !titulaires.every((t) => identifiant(t) === t)) throw new Refus(502, TCA.porteMuette);
+export async function effacesFinisALaPorte(apres: string, depuis: number, env: Env = process.env): Promise<{ effaces: { titulaire: string; le: number }[]; suite: string | null }> {
+  const p = await aLaPorte<{ effaces?: unknown; suite?: unknown }>(`/interne/admin/effaces?apres=${encodeURIComponent(apres)}&depuis=${depuis}`, undefined, env);
+  const effaces = p?.effaces;
+  const bien = (e: unknown): e is { titulaire: string; le: number } =>
+    typeof e === "object" && e !== null && identifiant((e as { titulaire?: unknown }).titulaire) === (e as { titulaire?: unknown }).titulaire &&
+    Number.isSafeInteger((e as { le?: unknown }).le) && (e as { le: number }).le >= depuis;
+  if (!Array.isArray(effaces) || !effaces.every(bien)) throw new Refus(502, TCA.porteMuette);
   const suite = p!.suite ?? null;
-  if (suite !== null && (identifiant(suite) !== suite || suite <= apres || suite !== titulaires[titulaires.length - 1])) throw new Refus(502, TCA.porteMuette);
-  return { titulaires: titulaires as string[], suite: suite as string | null };
+  if (suite !== null && (identifiant(suite) !== suite || suite <= apres || suite !== effaces[effaces.length - 1].titulaire)) throw new Refus(502, TCA.porteMuette);
+  return { effaces: effaces.map((e) => ({ titulaire: e.titulaire, le: e.le })), suite: suite as string | null };
 }
 
+/** L'adresse d'un titulaire, le titre de sa fiche dans la toile ; null sans compte lié ici. */
 export async function courrielDuTitulaire(b: Base, titulaire: string): Promise<string | null> {
   return (await courrielsDesTitulaires(b, [titulaire])).get(titulaire) ?? null;
 }
