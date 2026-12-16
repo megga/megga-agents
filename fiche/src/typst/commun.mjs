@@ -108,9 +108,11 @@ export function textesAttendus(fiche, { marque }) {
 // 60 « W », la lettre la plus large, montent à 248 Mo dans un paragraphe, 216 en 399 puces, 246 en 399 détails ; les
 // 214 annonces du site en impriment 9 003 au plus (marbella-villa-sophia) et leur plus long mot a 25 lettres. Le contact
 // (nom, adresse e-mail, adresse du site, tirée du nom de l'annonce) ne compte que dans le total : il vient du réglage de
-// l'agence, pas du texte de la fiche.
+// l'agence, pas du texte de la fiche. MOT_MAX monté de 60 à 200 le 16.12.2026 (décision de Julien : une adresse web
+// longue ne doit pas faire refuser la fiche) : des mots de 200 « W » montent à 251 Mo au plus (193 détails, un
+// paragraphe de 198 mots, 198 puces), sous les 265 Mo de 399 détails de 60 et 32 « W », qui reste le pire cas.
 export const CARACTERES_MAX = 40000;
-export const MOT_MAX = 60;
+export const MOT_MAX = 200;
 
 /**
  * La fiche refusée pour la taille de ses textes, comme FLUX_MAX : une FicheIntenable, ou null si elle tient dans

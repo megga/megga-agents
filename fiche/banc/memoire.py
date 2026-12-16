@@ -6,8 +6,8 @@
   unies          3 images unies de 11 000 pixels de côté, moins de 1 Mo chacune (une page lue, une plaquette)
   80 carrées     80 JPEG carrés de 1200 pixels de côté (le plus de pixels au plus petit côté d'avant, COTE_MIN 1200)
   80 PNG 16 bits 80 PNG RVBA en 16 bits de 1200 × 1200 (Typst les gardait décodés à 8 octets par pixel)
-  pire texte     les 80 carrées, avec le pire texte que les plafonds laissent passer (FLUX_MAX, CARACTERES_MAX, MOT_MAX :
-                 399 détails de mots de 60 « W », la lettre la plus large, 40 000 caractères au plus)
+  pire texte     les 80 carrées, avec le pire texte que les plafonds laissent passer (FLUX_MAX, CARACTERES_MAX :
+                 399 détails de mots de 60 et 32 « W », la lettre la plus large, 40 000 caractères au plus)
 
 MEGGA_FICHE_MOTEUR=pdfme mesure pdfme, pour comparer. Les photos préparées s'écrivent dans `--cache` ; `--preparees` les y relit au lieu de les préparer (dans un conteneur
 amd64 émulé sur un Mac, le processus à part de photos_pdf ne peut pas s'isoler par seccomp et ne réduit rien). `--brut`
@@ -59,9 +59,9 @@ def png16_rvba(l: int, h: int, graine: int) -> bytes:
 
 def pire_texte() -> dict:
     """La fiche au pire texte que les plafonds du service laissent passer (fiche/src/typst/commun.mjs et pdf.mjs) : 399
-    détails (FLUX_MAX, avec le paragraphe) de deux mots de « W », le premier de MOT_MAX lettres, 39 934 caractères en tout
+    détails (FLUX_MAX, avec le paragraphe) de deux mots de « W », de 60 et 32 lettres, 39 934 caractères en tout
     (CARACTERES_MAX). Seul, il monte Typst à 263 Mo sur le Mac (16.12.2026), le pire des formes essayées (paragraphe,
-    puces, rangées d'équipements, mots plus courts)."""
+    puces, rangées d'équipements, mots plus courts, mots de 200 lettres, le MOT_MAX du 16.12.2026 : 251 Mo au plus)."""
     return {**FICHE, "details": [["Détail", "W" * 60 + " " + "W" * 32] for _ in range(399)]}
 
 

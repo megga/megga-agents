@@ -256,7 +256,7 @@ test("une fiche de plus de CARACTERES_MAX caractères, ou un mot de plus de MOT_
   const longue = { ...FICHE, description: Array.from({ length: 41 }, () => "mot ".repeat(250).trim()) };
   const mot = { ...FICHE, description: ["Une villa " + "a".repeat(MOT_MAX + 1) + " au bord du lac."] };
   for (const composer of [typst, pdfme]) {
-    for (const [fiche, constat] of [[longue, /^la fiche a trop de texte \(4\d{4} caractères, 40000 au plus\)$/], [mot, /^un mot de la fiche a 61 caractères sans espace/]]) {
+    for (const [fiche, constat] of [[longue, /^la fiche a trop de texte \(4\d{4} caractères, 40000 au plus\)$/], [mot, new RegExp(`^un mot de la fiche a ${MOT_MAX + 1} caractères sans espace`)]]) {
       const r = composer({ modele: "four-seasons-properties", fiche, photos: [], version: "anonyme" });
       assert.equal(r.status, 1);
       assert.match(String(r.stdout), /^$/);

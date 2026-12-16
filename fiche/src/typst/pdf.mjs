@@ -23,7 +23,7 @@ const GABARIT = readFileSync(new URL("./fiche.typ", import.meta.url), "utf8");
 // page ne converge plus (relecture du 16.12.2026 : 10 000 puces arrêtaient Typst sur une erreur obscure). Les fiches du
 // site en ont 80 au plus. Chaque élément coûte en mémoire, un détail surtout (une grille) : 990 détails de 20 lettres
 // montaient le service à 306 Mo, 990 détails de 40 « W » à 425 ; 399 détails, au pire texte que CARACTERES_MAX et
-// MOT_MAX laissent passer, à 263 (relecture du 16.12.2026, sur le Mac).
+// MOT_MAX laissent passer, à 263 (relecture du 16.12.2026, sur le Mac ; 265 avec MOT_MAX à 200).
 export const FLUX_MAX = 400;
 const ARABE = readFileSync(new URL("../polices/NotoSansArabic-Regular.ttf", import.meta.url));
 const RACINE = "/fiche";

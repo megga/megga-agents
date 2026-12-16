@@ -119,9 +119,9 @@ def test_trois_details_tres_longs_restent_dans_la_page():
 @avec_service
 def test_un_mot_sans_coupure_reste_dans_la_marge():
     """Des lettres collées, plus larges que la ligne : coupées où la ligne s'arrête (pdfme le faisait), sans une lettre de
-    trop dans la marge. 60 « W », le plus long mot qu'une fiche accepte (MOT_MAX), passent la largeur d'une ligne."""
+    trop dans la marge. 200 « W », le plus long mot qu'une fiche accepte (MOT_MAX), passent plusieurs fois la largeur d'une ligne."""
     pdfium = pytest.importorskip("pypdfium2")
-    pdf, bilan = service([], {**FICHE, "description": ["W" * 60 + " fin."], "details": [["Lien", "W" * 60]]})
+    pdf, bilan = service([], {**FICHE, "description": ["W" * 200 + " fin."], "details": [["Lien", "W" * 200]]})
     fiches.controler(pdf, bilan)
     doc = pdfium.PdfDocument(pdf)
     for i in range(1, len(doc)):
