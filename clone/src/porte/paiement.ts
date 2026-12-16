@@ -591,7 +591,10 @@ export async function arreterPourEffacement(env0: Env, titulaire: string, etat: 
   const f =
     etat === "actif"
       ? await fiche(env0, titulaire)
-      : await env0.ANNUAIRE.prepare(`SELECT ${COLONNES} FROM titulaires WHERE id = ? AND etat = 'efface' AND efface_etape = 'decidee'`).bind(titulaire).first<Fiche>();
+      : await env0.ANNUAIRE.prepare(`SELECT ${COLONNES} FROM titulaires WHERE id = ? AND etat = 'efface' AND efface_etape = 'decidee' AND coupe = 0`).bind(titulaire).first<Fiche>();
+  // L'effacement à douze mois sur une ligne qui n'est plus décidée, ou coupée par l'équipe : une erreur, jamais une sortie muette
+  // qui laisserait vider l'instance.
+  if (etat === "efface" && !f) throw new Error("effacement : ligne non décidée");
   if (!f?.stripe_client || (f.stripe_mode !== "test" && f.stripe_mode !== "reel")) return;
   // Le mode des identifiants, pas celui du moment : un abonnement réel s'arrête même si le paiement a été recoupé depuis.
   const env = { ...env0, PAIEMENT: f.stripe_mode } as Env;

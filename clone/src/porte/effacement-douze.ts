@@ -215,7 +215,7 @@ export async function passage(env: Env, maintenant = Date.now(), mode: ModeEffac
         const ferme = await env.ANNUAIRE.prepare(
           `UPDATE titulaires SET etat = 'efface', efface_le = ?, efface_etape = 'a-relire' WHERE id = ? AND sans_le = ? AND vu_le IS ? AND veille_le = ? AND avis_effacement_le = ? AND ${CANDIDAT}`,
         )
-          .bind(maintenant, l.id, l.sans_le, l.vu_le, l.veille_le, l.avis_effacement_le)
+          .bind(Date.now(), l.id, l.sans_le, l.vu_le, l.veille_le, l.avis_effacement_le)
           .run();
         if (!ferme.meta.changes) {
           r.bouges.push(l.id);
@@ -295,6 +295,11 @@ async function finir(env: Env, id: string, zone: string, r: Rapport): Promise<"f
     return "echec";
   }
   try {
+    // Relue juste avant de vider l'instance : toujours décidée, et pas coupée par l'équipe depuis la lecture du lot.
+    const encore = await env.ANNUAIRE.prepare("SELECT 1 AS x FROM titulaires WHERE id = ? AND etat = 'efface' AND efface_etape = 'decidee' AND coupe = 0")
+      .bind(id)
+      .first();
+    if (!encore) throw new Error("effacement : ligne non décidée");
     await (await instanceDe(env, id, zone)).effacer();
     await env.ANNUAIRE.batch([
       env.ANNUAIRE.prepare(

@@ -118,7 +118,7 @@ describe("l'effacement à douze mois, paiement réel simulé", () => {
     const r = await passage(env, permis, "ouverte");
     expect(r).toMatchObject({ effaces: [id], echecs: [], refuses: [], bouges: [] });
     const apres = await ligne(id);
-    expect(apres).toMatchObject({ etat: "efface", efface_le: permis, empreinte_courriel: `efface:${id}`, stripe_client: null });
+    expect(apres).toMatchObject({ etat: "efface", efface_etape: "decidee", efface_le: expect.any(Number), empreinte_courriel: `efface:${id}`, stripe_client: null });
     expect(await instanceVide(id)).toBe(true);
     const s = await etatStripe();
     expect(s.effaces).toContain(sub.customer);
