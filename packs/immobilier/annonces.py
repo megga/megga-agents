@@ -96,8 +96,7 @@ POIDS_PHOTO_FICHE = 1_000_000
 COTE_FICHE = 2400
 PART_PHOTO_MIN = 150_000
 GROUPE_RECUES = 10  # photos réduites d'un passage du processus à part (lire_photos)
-# Aucune photo ne passe parce que le processus à part n'a pas pu s'isoler ou s'est arrêté : les renvoyer n'y change rien.
-PHOTOS_NON_TRAITEES = f"{photos_pdf.NON_ISOLE} : aucune des photos n'a pu être réduite, les renvoyer n'y change rien"
+PHOTOS_NON_TRAITEES = fiches.PHOTOS_NON_TRAITEES  # aucune photo ne passe, le processus à part en panne
 PAUSE_RELECTURE = 0.5  # avant de relire une photo que la gestion n'a pas rendue (panne, délai, trop de demandes)
 PHOTOS_REDACTION = 6
 # La description d'un brouillon se montre au courtier jusqu'à ce nombre de caractères : avant le 10.12.2026, à 600, la fin
@@ -353,8 +352,8 @@ def prenom_du_courtier(s: Services) -> str:
 async def lire_photos(lire, sources: list, voulues: int | None = None) -> tuple[list[bytes], int, int, int]:
     """Les photos d'une fiche, lues une à une dans leur ordre : (photos, illisibles, trop lourdes, non traitées). Une photo
     qui ne se lit pas, qui n'est ni JPEG ni PNG, ou qui ne se décode pas même dans le processus à part, compte comme
-    illisible. Une photo bonne mais qui n'a pas pu être réduite, le processus à part n'ayant pas pu s'isoler ou s'étant
-    arrêté (une panne de traitement, pas la photo), compte à part comme non traitée, et la fiche part sans elle ; si
+    illisible. Une photo bonne mais qui n'a pas pu être réduite, le processus à part n'ayant pas pu s'isoler, s'étant
+    arrêté ou n'ayant eu ni son tour ni son temps (une panne de traitement, pas la photo), compte à part comme non traitée, et la fiche part sans elle ; si
     aucune photo ne passe à cause de cette panne, ValueError (PHOTOS_NON_TRAITEES : renvoyer les photos n'y change rien). La
     lecture s'arrête dès que POIDS_FICHE serait dépassé (cette photo et les suivantes comptent comme trop lourdes), ou
     dès qu'il y en a `voulues` (relecture du 27.11.2026). Rien ne se décode dans l'agent (relecture du 06.12.2026) : une photo trop lourde (plus que sa part) ou
@@ -391,8 +390,11 @@ async def lire_photos(lire, sources: list, voulues: int | None = None) -> tuple[
             nonlocal non_traitees
             cles = [x for _, x in attente if isinstance(x, str)]
             non_reduites: set[str] = set()
+            causes: dict[str, str | None] = {}
             try:
-                reduites = await photos_pdf.reduire_posees(dossier, cles, part, COTE_FICHE)
+                reduites = await photos_pdf.reduire_posees(dossier, cles, part, COTE_FICHE, causes=causes)
+                # Pas de tour ou plus de temps pour elles (un autre PDF en cours, l'échéance) : non traitées elles aussi.
+                non_reduites = {c for c in cles if causes.get(c) in fiches.PANNES}
             except ValueError as e:  # non isolé, ou échec du processus à part : ces photos sont non traitées, la fiche part
                 logging.getLogger("megga").warning("fiche : %d photos non réduites (%s)", len(cles), str(e)[:200])
                 reduites, non_reduites = {}, set(cles)
@@ -469,11 +471,15 @@ async def mettre_en_ordre(s: Services, photos: list[bytes], maximum: int | None,
 def bilan_photos(pdf: bytes, envoyees: list[bytes], total: int, maximum: int | None, illisibles: int, lourdes: int,
                  non_traitees: int = 0) -> dict:
     """Le bilan des photos d'une fiche composée : celles vraiment posées dans le PDF (fiche.Fiche.photos ; une image que
-    le service de fiche ne lit pas est sautée et compte comme illisible), sur combien, et pourquoi il en manque."""
+    le service de fiche ne lit pas est sautée et compte comme illisible), sur combien, et pourquoi il en manque. Celles
+    que la préparation de la fiche n'a pas pu traiter (Fiche.non_traitees, une panne) ou a laissées de côté
+    (Fiche.lourdes) comptent avec les non traitées et les trop lourdes, pas comme illisibles (relecture du 16.12.2026)."""
     posees = getattr(pdf, "photos", None)
     posees = len(envoyees) if posees is None else min(posees, len(envoyees))
-    return {"posees": posees, "total": total, "maximum": maximum, "illisibles": illisibles + len(envoyees) - posees,
-            "lourdes": lourdes, "au_dela": 0 if maximum else max(0, total - PHOTOS_FICHE), "non_traitees": non_traitees}
+    pannes, de_cote = getattr(pdf, "non_traitees", 0) or 0, getattr(pdf, "lourdes", 0) or 0
+    return {"posees": posees, "total": total, "maximum": maximum,
+            "illisibles": illisibles + max(0, len(envoyees) - posees - pannes - de_cote), "lourdes": lourdes + de_cote,
+            "au_dela": 0 if maximum else max(0, total - PHOTOS_FICHE), "non_traitees": non_traitees + pannes}
 
 
 def photos_envoyees(posees: int, total: int, maximum: int | None, illisibles: int, lourdes: int, au_dela: int, de: str,
@@ -563,6 +569,17 @@ async def purger_transcriptions(s: Services, maintenant: float) -> float:
     return _PURGE["le"]
 
 
+def noter_defauts(s: Services, pdf, quoi: str) -> None:
+    """Les défauts qui ont laissé partir une fiche (une page presque vide évitable, une mise en page que Typst n'a pas fait
+    converger : fiches.controler), au journal de l'agent sous « fiche_defaut », une alerte de l'atelier : MEGGA les
+    corrige, le courtier n'en sait rien (décision de Julien du 16.12.2026). `quoi` : l'annonce (son slug) ou la source,
+    jamais un nom ni un numéro."""
+    conv = s.conversations
+    for d in getattr(pdf, "defauts", ()) or ():
+        if conv is not None and hasattr(conv, "noter_journal"):
+            conv.noter_journal("fiche_defaut", detail=f"{quoi} : {d}"[:200])
+
+
 async def fiche_du_site(s: Services, compte: str, slug: str, version: str, langue: str, sans_prix: bool, maximum: int | None = None,
                         choisir: bool = True) -> tuple[bytes, str, dict]:
     """La fiche PDF d'une annonce du site : (octets, nom du fichier, fiche, avec le bilan de ses photos dans
@@ -584,6 +601,7 @@ async def fiche_du_site(s: Services, compte: str, slug: str, version: str, langu
     if version == "anonyme":
         fiche = fiches.anonymiser(fiche, s.marque)
     pdf = await fiches.composer(fiche, photos, s.modele_fiche, version, sans_prix, s.marque)
+    noter_defauts(s, pdf, slug)
     bilan = bilan_photos(pdf, photos, len(toutes), maximum, illisibles, lourdes, non_traitees)
     return pdf, fiches.nom_de_fichier(fiche.get("titre"), langue), {**fiche, "nb_photos": bilan["posees"], "photos_fiche": bilan}
 
@@ -2851,6 +2869,7 @@ def outils(s: Services) -> list:
                     pertes.append(controles_de_page(page_lue))
             photos = await mettre_en_ordre(s, photos, maximum, choisir)
             pdf = await fiches.composer(fiche, photos, s.modele_fiche, version, sans_prix, s.marque)
+            noter_defauts(s, pdf, "lien" if page_lue else "plaquette" if source else "photos reçues")
             nom = fiches.nom_de_fichier(fiche.get("titre"), langue)
             bilan = bilan_photos(pdf, photos, len(choisies), maximum, illisibles, lourdes, non_traitees)
             n_photos, manque = photos_envoyees(**bilan, de="de l'annonce" if page_lue else "reçues", courtier=prenom_du_courtier(s))

@@ -95,6 +95,27 @@ jobs:
       - run: npm test
       - run: npx wrangler deploy --dry-run --containers-rollout=none --outdir /tmp/porte
 
+  # Le banc des fiches PDF (fiche/banc, étape 0 de docs/superpowers/specs/2026-12-15-fiche-pdf-libre.md), sur des fiches
+  # d'essai sans donnée réelle (fiche/banc/essai) : chaque fiche composée par pdfme et par Typst, relue par le contrôle
+  # avant envoi. Une fiche qui perd un texte ou ne se compose plus par rapport à la référence arrête la CI, et, avec
+  # Typst (le moteur en service), une page évitable ou une ou deux lignes seules en haut d'une page. Le rapport sur
+  # les annonces du site se lance à la main (leurs données ne sont pas dans ce dépôt).
+  banc-fiches:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: uv venv --python 3.12 && uv pip install -e ".[banc]"
+      - run: cd fiche && npm ci
+      - run: >-
+          .venv/bin/python fiche/banc/banc.py --fiches fiche/banc/essai/fiches.json
+          --reference fiche/banc/essai/reference.json --exiger --parallele 2 --sortie "$RUNNER_TEMP/banc-fiches"
+      # Le rapport reste sur le runner : rien n'est publié dans le résumé de la CI, public pour ce dépôt (Julien, 16.12).
+
   # Le prototype du moteur du clone (docs/clone-agent/13) : la porte, l'instance du titulaire et la passerelle des
   # modèles, essayées dans le vrai moteur des Workers, avec un faux fournisseur de modèles.
   clone:
