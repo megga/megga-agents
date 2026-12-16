@@ -126,6 +126,7 @@ CONSIGNES = """Les annonces du site (outils d'annonces) :
 - Puis preparer_annonce avec ces faits, les médias reçus (la couverture d'abord), la plaquette reçue dans pdf (l'outil la lit entière : ne la recopie pas dans notes) et, dans notes, ce que la personne a dit du bien, avec ses mots, sans résumer : une condition (financement, servitude, mode de vente, charges) mot pour mot, avec ses réserves et ses montants. Les textes (titre, accroche, description, en français et en anglais) sont rédigés par l'outil d'après ses sources, puis relus contre elles : ne les écris toi-même que si la personne les dicte. Montre le brouillon tel que l'outil le rend, avec la relecture des faits (ce qui est retiré, repris au plus près de la source ou à vérifier), et n'appelle creer_annonce qu'à son oui, au message suivant. Une correction (« mets plutôt comme titre… », « le prix est 9 millions ») : preparer_annonce avec le seul changement ; « réécris la description » : preparer_annonce avec rediger. Une annonce n'est en ligne qu'avec sa première photo.
 - L'adresse exacte du bien (rue et numéro) ne va jamais dans l'adresse affichée, qui garde le code postal et la commune : sitôt l'annonce créée, note-la avec proprietaire_bien (adresse_postale), avec le nom, le téléphone et l'e-mail du propriétaire s'ils ont été donnés, et dis-le en une ligne. Dès que le courtier donne l'adresse d'un bien ou les coordonnées de son propriétaire, même en passant ou dans un message vocal, note-les aussitôt de même, sans attendre qu'il le demande. Avant de demander une adresse, un nom ou un numéro, relis la conversation et lire_bien_prive : ce qui est déjà donné ne se redemande pas.
 - Une annonce en ligne mal écrite (« refais le texte de l'annonce d'Anières ») : reecrire_annonce, avec ce que la personne en dit dans notes ; montre la nouvelle rédaction, puis confirmer_action au message suivant, après son oui.
+- Une description sans intertitre ni liste (voir_annonce le dit) : propose-lui en une phrase de la découper. À son accord, ou s'il le demande pour une ou plusieurs annonces, structurer_annonces, trois au plus à la fois, avec le texte exact de voir_annonce en français et en anglais : tu n'y changes aucun mot ni aucune ponctuation (le deux-points de « Prestations : » reste), tu ajoutes seulement « ## » devant un intertitre, « - » devant chaque ligne d'une liste et des lignes vides entre les blocs. Dis-lui en quelques lignes les intertitres et les listes que l'outil a préparés, chaque annonce nommée par son titre et sa commune, puis confirmer_action au message suivant, après son oui.
 - Modifier une annonce (textes, prix, référence), retirer des photos, ajouter ou retirer une vidéo et supprimer la recherche d'un client se préparent aussi, une seule action à la fois : l'outil dit ce qui va changer, redis-le, et n'appelle confirmer_action qu'au message suivant, après son oui.
 - Ajouter des photos : elles t'arrivent sous la forme « [Photo reçue : média 3] ». Range-les avec ajouter_photos, dans l'ordre reçu, sur l'annonce dont il est question. Si l'annonce n'est pas claire, demande laquelle. Quand plusieurs annonces sont en cours dans la conversation (le Contexte les liste), les photos vont à celle que le message nomme ; s'il n'en nomme aucune, demande à laquelle, même si une seule te semble probable. Les médias reçus et pas encore rangés sont dans le Contexte.
 - Ranger les photos : voir_annonce les numérote (la 1 est la couverture, qui fait aussi la vignette). « Mets la troisième en couverture » : couverture_photo ; remettre dans l'ordre : ordonner_photos, avec tous les numéros ; « supprime la dernière » : retirer_photos. Après chaque changement, les numéros bougent : relis-les avec voir_annonce avant le suivant.
@@ -888,6 +889,70 @@ def texte_annonce(a: dict) -> str:
     return "\n".join(l for l in lignes if l.split(" : ", 1)[-1].strip(" ,"))
 
 
+# Annonces découpées d'un seul oui (structurer_annonces) : le modèle y recopie chaque description en français et en anglais,
+# dans les jetons d'une seule réponse (16 000 pour Alix, réflexion comprise).
+STRUCTURE_LOT = 3
+
+
+def mots_de(blocs_) -> list[str] | None:
+    """La suite des mots d'une description en blocs du site, sans « ## », puces ni séparations ; None si un bloc n'est ni
+    un paragraphe, ni un intertitre, ni une liste (garde.texte le perdrait)."""
+    sortie: list[str] = []
+    for b in blocs_ or []:
+        if isinstance(b, str):
+            sortie += b.split()
+        elif isinstance(b, list) and len(b) == 2 and b[0] == "titre" and isinstance(b[1], str):
+            sortie += b[1].split()
+        elif isinstance(b, list) and len(b) == 2 and b[0] == "liste" and isinstance(b[1], list):
+            sortie += [m for x in b[1] for m in str(x).split()]
+        else:
+            return None
+    return sortie
+
+
+def sans_structure(blocs_) -> bool:
+    """Une description sans intertitre ni liste (étape 4 du plan de la fiche PDF)."""
+    return not any(isinstance(b, list) and b and b[0] in ("titre", "liste") for b in blocs_ or [])
+
+
+# Une puce aplatie dans un ancien texte (« Prestations : - Piscine - Jardin ») : un mot qui peut tomber là où le découpage
+# ouvre un élément de liste, et seulement là ; un élément de liste ne commence jamais par elle.
+PUCES_SEULES = ("-", "•", "*", "–")
+
+
+def debuts_de_liste(blocs_) -> set[int]:
+    """Les rangs, dans mots_de, des premiers mots des éléments de liste."""
+    debuts, n = set(), 0
+    for b in blocs_ or []:
+        if isinstance(b, list) and b[0] == "liste":
+            for x in b[1]:
+                if str(x).split():
+                    debuts.add(n)
+                n += len(str(x).split())
+        else:
+            n += len((b if isinstance(b, str) else b[1]).split())
+    return debuts
+
+
+def ecart_de_mots(avant: list[str], apres: list[str], debuts: set[int] = frozenset()) -> str:
+    """Le premier mot qui diffère entre deux suites, dit pour le modèle ; vide si elles sont égales. Une puce seule de
+    avant peut tomber devant un rang de debuts (une par élément)."""
+    i = j = tombees = 0
+    sautee = None
+    while i < len(avant) and j < len(apres):
+        if j in debuts and apres[j] in PUCES_SEULES:
+            return f"au mot {j + 1}, l'élément de liste commence par « {apres[j]} »"
+        if avant[i] != apres[j] and avant[i] in PUCES_SEULES and j in debuts and sautee != j:
+            i, tombees, sautee = i + 1, tombees + 1, j
+            continue
+        if avant[i] != apres[j]:
+            return f"au mot {j + 1}, « {apres[j]} » au lieu de « {avant[i]} »"
+        i, j = i + 1, j + 1
+    if i < len(avant) or j < len(apres):
+        return f"{len(apres)} mots au lieu de {len(avant) - tombees}"
+    return ""
+
+
 def court(t, n: int = 200) -> str:
     return " ".join(str(t or "").split())[:n]
 
@@ -1223,6 +1288,8 @@ def outils(s: Services) -> list:
             f"Prix : {a.get('prix', '')}", f"Accroche : {a.get('accroche', '')}", f"Accroche (anglais) : {en.get('accroche', '')}",
             "Description :", garde.texte(a.get("description")), "Description (anglais) :", garde.texte(en.get("description")),
         ]
+        if a.get("description") and sans_structure(a.get("description")) and sans_structure(en.get("description")):
+            lignes.append("Structure : la description n'a ni intertitre ni liste (structurer_annonces peut la découper).")
         if photos:
             lignes.append(f"Photos ({len(photos)}, la 1 en couverture) :")
             lignes += [f"{i}. {court(p[1] if isinstance(p, list) and len(p) > 1 else '', 80)}" for i, p in enumerate(photos, 1)]
@@ -1543,6 +1610,76 @@ def outils(s: Services) -> list:
                 + (f"La relecture des faits, à lui dire avec la rédaction, sans rien en cacher :\n{controle.rapport()}\n" if controle.rapport() else "")
                 + "confirmer_action seulement à son oui, au message suivant.")
 
+    async def structurer_annonces(annonces: list[dict], run_context: RunContext) -> str:
+        """Prépare de découper la description d'une annonce en ligne, ou de quelques-unes, en intertitres et en listes, sans
+        changer un mot ; rien ne change avant confirmer_action, à son oui, au message suivant.
+
+        Args:
+            annonces: une à trois annonces, chacune {slug, description, description_en} : sa description de voir_annonce,
+                mot pour mot, ponctuation comprise, en français et en anglais, où seuls changent « ## » devant un intertitre, « - » devant chaque
+                ligne d'une liste et les lignes vides entre les blocs ; les deux langues avec les mêmes blocs dans le même ordre.
+        """
+        personne, compte = qui(run_context)
+        if not isinstance(annonces, list) or not annonces or not all(isinstance(x, dict) for x in annonces):
+            raise ValueError("annonces : une liste de {slug, description, description_en}")
+        if len(annonces) > STRUCTURE_LOT:
+            raise ValueError(f"{STRUCTURE_LOT} annonces au plus à la fois : prépare les suivantes après son oui")
+        slugs = [str(x.get("slug") or "") for x in annonces]
+        if len(set(slugs)) != len(slugs):
+            raise ValueError("la même annonce est donnée deux fois")
+        prets, vues = [], []
+        for x, slug in zip(annonces, slugs):
+            lu = await lire(compte, slug)
+            a = lu.get("annonce") or {}
+            nom = f"« {a.get('titre', slug)} », {a.get('localite', '')}"
+            fr_avant, en_avant = ([d] if isinstance(d, str) else d or [] for d in (a.get("description"),
+                                                                                (a.get("en") or {}).get("description")))
+            champs: dict = {}
+            for langue, avant, propose in (("française", fr_avant, x.get("description")),
+                                           ("anglaise", en_avant, x.get("description_en"))):
+                if not avant:
+                    if str(propose or "").strip():
+                        raise ValueError(f"{nom} n'a pas de description {langue} : laisse-la vide")
+                    continue
+                mots_avant = mots_de(avant)
+                if mots_avant is None:
+                    raise ValueError(f"la description {langue} de {nom} a un bloc que cet outil ne sait pas garder : "
+                                     "rien n'est préparé, dis-le simplement")
+                apres = garde.blocs(str(propose or ""))
+                if ecart := ecart_de_mots(mots_avant, mots_de(apres) or [], debuts_de_liste(apres)):
+                    raise ValueError(f"les mots de la description {langue} de {nom} changent ({ecart}) : rien n'est préparé. "
+                                     "Reprends son texte exact de voir_annonce ; ne change que « ## », « - » et les lignes vides")
+                champs[langue] = apres
+            fr, en = champs.get("française"), champs.get("anglaise")
+            if fr is None:
+                raise ValueError(f"{nom} n'a pas de description à découper")
+            if en is not None and garde.forme(fr) != garde.forme(en):
+                raise ValueError(f"les descriptions française et anglaise de {nom} n'ont pas les mêmes blocs dans le même "
+                                 "ordre : rien n'est préparé, rappelle structurer_annonces")
+            if sans_structure(fr):
+                raise ValueError(f"le découpage de {nom} n'a ni intertitre ni liste : rien n'est préparé")
+            if fr == fr_avant and (en is None or en == en_avant):
+                raise ValueError(f"la description de {nom} ne change pas : rien n'est préparé")
+            prets.append({"slug": slug, "titre": a.get("titre", slug), "sha": lu.get("sha"),
+                          "champs": {"description": fr, **({"en": {"description": en}} if en is not None else {})}})
+            vues.append((nom, fr))
+        cle = slugs[0] if len(slugs) == 1 else "structure-lot"
+        preparer(personne, run_context, {"action": "structurer", "slug": cle, "annonces": prets})
+        if len(vues) == 1:
+            nom, fr = vues[0]
+            corps = f"À confirmer (découper la description de {nom}) :\n{garde.texte(fr)}"
+        else:
+            lignes = []
+            for nom, fr in vues:
+                titres = [b[1] for b in fr if isinstance(b, list) and b[0] == "titre"]
+                listes = [len(b[1]) for b in fr if isinstance(b, list) and b[0] == "liste"]
+                lignes.append(f"- {nom} : " + " ; ".join(filter(None, (
+                    ("intertitres " + ", ".join(f"« {t} »" for t in titres)) if titres else "",
+                    (f"{len(listes)} liste(s) de " + ", ".join(map(str, listes)) + " lignes") if listes else ""))))
+            corps = f"À confirmer (découper la description de {len(vues)} annonces) :\n" + "\n".join(lignes)
+        return (corps + "\nLes mots ne changent pas, en français comme en anglais. Dis-lui en quelques lignes ses intertitres et ses listes, demande un oui "
+                f"explicite, puis confirmer_action (slug « {cle} ») au message suivant.")
+
     # Masquer, supprimer, confirmer
 
     async def masquer_annonce(slug: str, masquer: bool, run_context: RunContext) -> str:
@@ -1612,15 +1749,17 @@ def outils(s: Services) -> list:
 
     async def confirmer_action(slug: str, run_context: RunContext) -> str:
         """Fait l'action préparée (modifier, retirer des photos ou un document, ajouter une vidéo, masquer, afficher, archiver,
-        supprimer, réécrire, verrouiller, mot de passe, verrou d'un site, supprimer la recherche d'un client, créer, prolonger
-        ou révoquer l'accès d'une personne aux sites, mettre plusieurs notes à la corbeille, un envoi à quelqu'un d'autre
-        retenu parce qu'une note a été lue), à son oui explicite, au message suivant celui qui l'a préparée.
+        supprimer, réécrire, découper des descriptions, verrouiller, mot de passe, verrou d'un site, supprimer la recherche
+        d'un client, créer, prolonger ou révoquer l'accès d'une personne aux sites, mettre plusieurs notes à la corbeille, un
+        envoi à quelqu'un d'autre retenu parce qu'une note a été lue), à son oui explicite, au message suivant celui qui l'a
+        préparée.
 
         Args:
             slug: l'identifiant de l'annonce de l'action préparée (ou « site », ou le nom d'un site, pour un mot de passe ou
                 le verrou de ses pages ; « recherche-<id> » pour la recherche d'un client ; « acces-nouveau » ou
                 « acces-<accès> » pour l'accès d'une personne aux sites ; « notes-corbeille » pour plusieurs notes ;
-                celui que l'outil a donné pour un envoi retenu, « envoi-… »).
+                celui que l'outil a donné pour un envoi retenu, « envoi-… » ; « structure-lot » pour plusieurs descriptions
+                découpées).
         """
         personne, compte = qui(run_context)
         attente = s.etats.lire(personne, "a_confirmer")
@@ -1657,6 +1796,22 @@ def outils(s: Services) -> list:
         if action == "réécrire":
             r = await ecrire_annonce(compte, slug, attente, attente["reecrire"])
             return f"Nouvelle rédaction enregistrée : « {(r.get('annonce') or {}).get('titre', slug)} ». Le site sera à jour dans quelques minutes."
+        if action == "structurer":
+            faites, refus = [], []
+            for x in attente["annonces"]:
+                try:
+                    await ecrire_annonce(compte, x["slug"], x, x["champs"])
+                    faites.append(f"« {x['titre']} »")
+                except Exception as e:
+                    if len(attente["annonces"]) == 1:
+                        raise
+                    raison = str(e) if isinstance(e, ValueError) else "la gestion du site ne répond pas"
+                    refus.append(f"« {x['titre']} » n'est pas écrite : {raison}.")
+            phrase = (f"Description découpée enregistrée : {faites[0]}." if len(faites) == 1 else
+                      f"Descriptions découpées enregistrées : {', '.join(faites)}." if faites else "Rien n'est enregistré.")
+            if faites:
+                phrase += " Le site sera à jour dans quelques minutes."
+            return "\n".join([phrase, *refus])
         if action == "supprimer":
             r = await g(compte, "DELETE", f"/annonces/{slug}")
             return f"Annonce « {r.get('titre', slug)} » supprimée. Le site sera à jour dans quelques minutes."
@@ -3590,7 +3745,7 @@ def outils(s: Services) -> list:
     relais_regle = bool(getattr(s.gestion.reglage, "relais", None))
     if relais_regle:
         s.executants["transmettre une demande"] = lambda personne, compte, attente: envoyer_demande(personne, attente["demande"])
-    return [lister_annonces, voir_annonce, modifier_annonce, preparer_annonce, creer_annonce, reecrire_annonce,
+    return [lister_annonces, voir_annonce, modifier_annonce, preparer_annonce, creer_annonce, reecrire_annonce, structurer_annonces,
             masquer_annonce, archiver_annonce, supprimer_annonce, confirmer_action, ajouter_photos, ajouter_document,
             retirer_document, couverture_photo, ordonner_photos, retirer_photos, acces_annonce, mot_de_passe_site, porte_site,
             verrou_site, envoyer_mot_de_passe, lister_acces, creer_acces, prolonger_acces, revoquer_acces,
