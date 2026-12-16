@@ -1,4 +1,4 @@
-// Le service de fiche : une demande JSON en entrée, un PDF en sortie, composé par le gabarit pdfme.
+// Le gabarit pdfme, gardé derrière MEGGA_FICHE_MOTEUR=pdfme : une demande JSON en entrée, un PDF en sortie.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
@@ -17,7 +17,8 @@ const FICHE = {
   contact: { nom: "Agent", fonction: "Courtier", email: "agent@exemple.ch", telephone: "+41 22 000 00 00", site: "exemple.ch" },
 };
 
-const composer = (demande) => spawnSync("node", [new URL("../src/composer.mjs", import.meta.url).pathname], { input: JSON.stringify(demande) });
+// Le service avec MEGGA_FICHE_MOTEUR=pdfme : le retour en arrière (Typst compose par défaut, test/typst.test.js).
+const composer = (demande) => spawnSync("node", [new URL("../src/composer.mjs", import.meta.url).pathname], { input: JSON.stringify(demande), env: { ...process.env, MEGGA_FICHE_MOTEUR: "pdfme" } });
 const bilanDe = (r) => JSON.parse(String(r.stderr).split("\n").filter((l) => l.trim()).at(-1));
 const pdfDe = async (fiche, photos = [], options = {}) => {
   const trace = [];

@@ -10,7 +10,7 @@ import { TABLES_CHANGEES } from "../../commun/empreinte";
 import { cheminControle, descriptionControlee, destinatairesDe, ECRITURES_CONTROLEES, ecritureControlee, ecritureLue, textesControles, type EcritureControlee } from "../../commun/ecritures";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
 import { CATALOGUE, CATALOGUE_ESSAI, LOGO_DE, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
-import { actionPermise, adressesJumelles, adresseSure, APPLICATIONS_CLE, applicationCle, auPlancherDeclare, cleNormalisee, cleValide, modelePermis, type ApplicationCle, type ChampCle, type Cle } from "../../commun/applications";
+import { actionPermise, adressesJumelles, adresseSure, APPLICATIONS_CLE, applicationCle, applicationDesWorkflows, auPlancherDeclare, cleNormalisee, cleValide, modelePermis, reserveeAuxWorkflows, type ApplicationCle, type ChampCle, type Cle } from "../../commun/applications";
 import { auPlancherOdoo, champRefuse, ecritureOdoo } from "../../commun/odoo";
 import type { DeclarationForme } from "../../commun/formes";
 import { APPLICATIONS_BOUTON, chercherApplication, demande, texteDeRecherche } from "../../commun/recherche-applications";
@@ -961,11 +961,13 @@ export const OUVRIR = "ouvrir_service";
 
 export function ouvrir(m: Magasin): DefOutil | null {
   if (strict(m)) return null;
-  // Un service sans outil gardé (tous écartés par MEGGA) n'est pas proposé : l'ouvrir ne donnerait rien.
+  // Un service sans outil gardé (tous écartés par MEGGA) n'est pas proposé : l'ouvrir ne donnerait rien. Ni une application à
+  // clé dont chaque outil gardé est réservé aux workflows (actionsDesWorkflows, Toggl Track), ni une application du bouton
+  // réservée entière (toutReserve, Google Business Profile) : lignesTiers n'en offre aucun.
   // Ni un service dont l'id nomme le fournisseur de connexions (gardé avant le sous-lot 26.1) : son id irait tel quel au modèle.
   const actifs = m
     .sql<{ id: string }>("SELECT id FROM serveurs WHERE etat = 'actif' AND EXISTS (SELECT 1 FROM serveur_outils WHERE serveur = serveurs.id AND liste = 'gardee') ORDER BY cree_le")
-    .filter((s) => !!serveurDe(m, s.id) && !nommeFournisseur(s.id));
+    .filter((s) => !!serveurDe(m, s.id) && !nommeFournisseur(s.id) && !toutReserve(s.id) && (!estCle(s.id) || lignesTiers(m, s.id).length > 0));
   const cat = new Map(actifs.map((s) => [s.id, serveurDe(m, s.id)!]));
   if (!actifs.length) return null;
   const liste = actifs
@@ -1090,7 +1092,8 @@ export async function proposerConnexion(m: Magasin, service: string, adresse?: s
       const ac = t.application;
       const k = serveurCle(`${CLE}${ac.id}`)!;
       const etat = ligne(m, k.id)?.etat;
-      if (etat === "actif") return `${k.nom} is already connected: open it with ${OUVRIR}.`;
+      // Branchée, mais chaque outil réservé aux workflows (Toggl Track) : ouvrir_service ne la liste pas.
+      if (etat === "actif") return lignesTiers(m, k.id).length ? `${k.nom} is already connected: open it with ${OUVRIR}.` : `${k.nom} is already connected; only workflows use it.`;
       // En pause : la fenêtre de la clé n'y peut rien (brancherCle ne rebranche qu'une clé perdue). Pas de carte.
       if (etat === "pause") return `${k.nom} changed its tools: the user must accept the new list first, in their connected apps. It cannot be used before.`;
       const site = adresse !== undefined && ac.accord && ac.hoteDe ? adresseDuSite(adresse) : null;
@@ -1101,7 +1104,8 @@ export async function proposerConnexion(m: Magasin, service: string, adresse?: s
       // Une application du fournisseur de connexions : la carte mène à son bouton de connexion.
       const a = t.application;
       const etat = ligne(m, `${COMPOSIO}${a.slug}`)?.etat;
-      if (etat === "actif") return `This app is already connected: open it with ${OUVRIR}.`;
+      // Branchée, mais réservée aux workflows (Google Business Profile) : ouvrir_service ne la liste pas.
+      if (etat === "actif") return toutReserve(`${COMPOSIO}${a.slug}`) ? "This app is already connected; only workflows use it." : `This app is already connected: open it with ${OUVRIR}.`;
       carteConnexion(m, { id: `${COMPOSIO}${a.slug}`, nom: a.nom, url: `composio:${a.slug}`, composio: true }, logoCopie(a.slug));
       return CARTE_POSEE;
     }
@@ -1136,21 +1140,45 @@ export const outilTiers = (m: Magasin, modele: string): DefOutil[] =>
   estTiers(modele) ? lignesTiers(m, modele.slice(PREFIXE.length, modele.indexOf("__")), modele).map((x) => x.def) : [];
 
 /**
- * Les outils gardés des serveurs actifs, tels que le modèle les lit, avec leur marque et leur vecteur : d'un seul service, ou
- * d'un seul outil, si on le dit. Aucun en niveau Strict.
+ * Un outil tiers pour le pont d'un geste (workflows.ts, pont) : comme outilTiers, et aussi une lecture réservée aux workflows
+ * (ApplicationCle.actionsDesWorkflows), que appeler ne fait qu'avec la coupe de sa réponse.
  */
-function lignesTiers(m: Magasin, service?: string, modele?: string): { def: DefOutil; important: boolean; o: OutilGarde; vecteur: ArrayBuffer | null }[] {
+export const outilTiersDuPont = (m: Magasin, modele: string): DefOutil[] =>
+  estTiers(modele) ? lignesTiers(m, modele.slice(PREFIXE.length, modele.indexOf("__")), modele, true).map((x) => x.def) : [];
+
+/**
+ * Une application du bouton entièrement réservée aux workflows (« reservee_aux_workflows », Google Business Profile) ; faux pour
+ * tout autre serveur.
+ */
+const toutReserve = (id: string) => estComposio(id) && applicationDesWorkflows(id.slice(COMPOSIO.length));
+
+/**
+ * Une lecture d'une application à clé réservée aux workflows (ApplicationCle.actionsDesWorkflows), ou tout outil d'une
+ * application du bouton qui l'est entière (toutReserve) ; faux pour tout autre serveur.
+ */
+const reservee = (c: ServeurCatalogue, outil: string) =>
+  (!!c.cle && c.id.startsWith(CLE) && reserveeAuxWorkflows(c.id.slice(CLE.length), outil)) || (!!c.composio && toutReserve(c.id));
+
+/**
+ * Les outils gardés des serveurs actifs, tels que le modèle les lit, avec leur marque et leur vecteur : d'un seul service, ou
+ * d'un seul outil, si on le dit. Aucun en niveau Strict. Une lecture réservée aux workflows (actionsDesWorkflows) reste dans la
+ * liste gardée et son empreinte, mais n'en sort que pour le pont d'un geste (`pont`) : jamais offerte, ouverte, cherchée ni
+ * trouvée par un agent.
+ */
+function lignesTiers(m: Magasin, service?: string, modele?: string, pont = false): { def: DefOutil; important: boolean; o: OutilGarde; vecteur: ArrayBuffer | null }[] {
   if (strict(m)) return [];
   const l: { def: DefOutil; important: boolean; o: OutilGarde; vecteur: ArrayBuffer | null }[] = [];
   const ou = service ? " AND id = ?" : "";
   for (const s of m.sql<{ id: string }>(`SELECT id FROM serveurs WHERE etat = 'actif'${ou} ORDER BY cree_le`, ...(service ? [service] : []))) {
-    if (!serveurDe(m, s.id) || nommeFournisseur(s.id)) continue;
+    const c = serveurDe(m, s.id);
+    if (!c || nommeFournisseur(s.id)) continue;
     const lignes = m.sql<{ outil: string; important: number; vecteur: ArrayBuffer | null }>(
       `SELECT outil, important, vecteur FROM serveur_outils WHERE serveur = ? AND liste = 'gardee'${modele ? " AND modele = ?" : ""} ORDER BY modele`,
       ...(modele ? [s.id, modele] : [s.id]),
     );
     for (const x of lignes) {
       const o = JSON.parse(x.outil) as OutilGarde;
+      if (!pont && reservee(c, o.nom)) continue;
       // La liste gardée (et son empreinte) reste telle quelle ; ce qui part au modèle est relu (sous-lot 26.1). Le plus
       // souvent elle ne nomme pas le fournisseur : un seul test sur le texte gardé, et rien n'est refait.
       let def: DefOutil | null = null;
@@ -1638,6 +1666,10 @@ export async function appeler(m: Magasin, modele: string, e: Record<string, unkn
   if (s.etat !== "actif") throw new Error("outil tiers en pause : il attend votre accord");
   const o = gardeDe(m, modele);
   if (!o) throw new Error("outil tiers inconnu");
+  // Une lecture réservée aux workflows (actionsDesWorkflows) : seulement avec une coupe, que seul l'interprète d'un workflow pose
+  // (moteur.ts, executerOutil, d'après la table des gestes), jamais un agent, une entrée ni un « oui » ; la coupe est ensuite
+  // vérifiée pour cette application et cette action, plus bas. Rien ne part.
+  if (coupeReponse === undefined && reservee(c, o.nom)) throw new Error("outil tiers inconnu");
   // La coupe d'une réponse (W10) : vérifiée ici avant tout appel, puis par le relais. Une application à clé (lot N1 du plan 29) :
   // une coupe écrite pour elle et pour cette action ; le fournisseur de connexions : une coupe de sa voie.
   if (coupeReponse !== undefined && !(c.cle ? coupeReponseCle(coupeReponse, c.id.slice(CLE.length), o.nom) : c.composio && coupeReponseDe(coupeReponse, o.nom))) throw new Error("coupe de réponse invalide");

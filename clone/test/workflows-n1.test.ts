@@ -156,15 +156,16 @@ describe("la table : les correspondances du lot N1", () => {
     }
     // Les coupes du fournisseur de connexions ne servent pas la voie à clé.
     expect(coupeReponseCle("github_pr", "github", "GITHUB_GET_A_PULL_REQUEST")).toBeUndefined();
-    // Les lectures déclarées des applications à clé : inchangées.
-    expect(LECTURES_DECLAREES_CLE).toEqual({ woocommerce: ["get_sales_report"] });
+    // Les lectures déclarées des applications à clé : inchangées par N1 (A9 ajoute le résumé de Toggl Track).
+    expect(LECTURES_DECLAREES_CLE).toEqual({ woocommerce: ["get_sales_report"], toggl: ["time_summary_ai"] });
   });
 
   it("la date d'Odoo : « hier », posée par MEGGA ; Klaviyo, Clockify et DeepL ne reçoivent rien", () => {
     // A3 : « il y a 7 jours » s'y ajoute, pour Freshservice (test/workflows-a3.test.ts) ; W17, « fin_du_mois_dernier ».
     expect(DATES_DE_MEGGA).toEqual(["hier", "il_y_a_7_jours", "fin_du_mois_dernier"]);
     expect(GESTES.get("comptabilite__factures_en_retard")!.applications.odoo.dates).toEqual({ due_date_to: "hier" });
-    for (const g of Object.values((table as Json).gestes) as Json[]) for (const a of ["klaviyo", "clockify", "deepl"]) expect(g.applications[a]).toBeUndefined();
+    // W19 : Klaviyo reçoit l'ajout d'un abonné, rien d'autre (test/workflows-w19-*.test.ts).
+    for (const [n, g] of Object.entries((table as Json).gestes) as [string, Json][]) for (const a of ["klaviyo", "clockify", "deepl"]) if (n !== "emailing__ajouter_contact" || a !== "klaviyo") expect(g.applications[a], `${n} ${a}`).toBeUndefined();
     // Folk n'a pas de lecture des affaires : son action demande un groupe et un type d'objet tapés.
     expect(GESTES.get("crm__affaires")!.applications.folk).toBeUndefined();
   });

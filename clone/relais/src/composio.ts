@@ -4,6 +4,7 @@
 // contient que des statuts.
 
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
+import { outilDesWorkflows } from "../../commun/applications";
 import { coupeReponseDe, couperReponse, PROFONDEUR_REPONSE, textesLus } from "../../commun/coupes";
 import { contientSecretEnLigne } from "../../commun/secrets";
 import { nommeFournisseur } from "../../commun/fournisseur";
@@ -235,6 +236,9 @@ export async function appelerComposio(
   // changées, jamais une demande invalide.
   await controlerEmpreinte(d);
   if (d.coupeReponse !== undefined && !coupeReponseDe(d.coupeReponse, d.outil)) throw new Error("demande invalide");
+  // Un outil d'une application réservée aux workflows (« reservee_aux_workflows », choix de Julien du 16.12.2026 : Google
+  // Business Profile) : jamais sans la coupe de sa réponse, contrôlée juste au-dessus pour exactement cet outil. Rien ne part.
+  if (d.coupeReponse === undefined && outilDesWorkflows(d.outil)) throw new Error("demande invalide");
   if (JSON.stringify(d.arguments).length > 50_000) throw new Error("demande invalide");
   let r: { statut: number; c: Corps; illisible?: true };
   try {

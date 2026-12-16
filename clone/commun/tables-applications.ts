@@ -72,6 +72,13 @@ import omnisend from "../../atelier/gabarits/catalogue/_applications/omnisend.js
 import chargebee from "../../atelier/gabarits/catalogue/_applications/chargebee.json";
 import bitbucket from "../../atelier/gabarits/catalogue/_applications/bitbucket.json";
 import workable from "../../atelier/gabarits/catalogue/_applications/workable.json";
+import formbricks from "../../atelier/gabarits/catalogue/_applications/formbricks.json";
+import ghost from "../../atelier/gabarits/catalogue/_applications/ghost.json";
+import harvest from "../../atelier/gabarits/catalogue/_applications/harvest.json";
+import toggl from "../../atelier/gabarits/catalogue/_applications/toggl.json";
+import instagram from "../../atelier/gabarits/catalogue/_applications/instagram.json";
+import google_business_profile from "../../atelier/gabarits/catalogue/_applications/google_business_profile.json";
+import youtube from "../../atelier/gabarits/catalogue/_applications/youtube.json";
 import type { DeclarationForme } from "./formes";
 
 /** Chaque fichier livré, par son nom (sans « .json »), dans l'ordre des tables (plus haut). */
@@ -143,6 +150,19 @@ export const FICHIERS_APPLICATIONS: readonly (readonly [string, unknown])[] = Ob
   // candidatures d'un poste, par sa clé.
   ["bitbucket", bitbucket],
   ["workable", workable],
+  // Le lot A7 du plan 29 : Formbricks lit les réponses d'une enquête, Ghost crée un article en brouillon, chacun par sa clé.
+  ["formbricks", formbricks],
+  ["ghost", ghost],
+  // Le lot A9 du plan 29 : le temps passé par client, Harvest sur la voie du fournisseur de connexions, Toggl Track par sa clé,
+  // en lecture seule.
+  ["harvest", harvest],
+  ["toggl", toggl],
+  // La vague W19 du plan 29 : les statistiques d'Instagram et les avis de Google Business Profile, chacune par sa coupe (la
+  // forme nommée de l'établissement est dans commun/identifiants.ts, FORMES_NOMMEES) ; YouTube, dont les statistiques
+  // reçoivent leur premier geste, sans coupe.
+  ["instagram", instagram],
+  ["google_business_profile", google_business_profile],
+  ["youtube", youtube],
 ] as const);
 
 export const VERSION_APPLICATIONS = 1;
@@ -206,6 +226,7 @@ export type DeclarationCle = Readonly<{
   lecturesDecrites?: ParOutil<string>;
   actionsAjoutees?: Liste;
   actionsExclues?: Liste;
+  actionsDesWorkflows?: Liste;
   champsExclus?: ParOutil<Liste>;
   actionsSansTexte?: Liste;
   actionsAuPlancher?: Liste;
@@ -256,7 +277,7 @@ export type FichierApplication = Readonly<{
   conversions_micros?: Readonly<Record<string, Readonly<{ comportement: string; outil: string; lignes: string; chemins: readonly Liste[]; vide: Liste; vide_avec: string }>>>;
   depassements?: Readonly<Record<string, Readonly<{ conversion: string; depense: Liste; budget: Liste; fuseau: Readonly<{ requete: string; chemin: Liste }>; plafond: number }>>>;
   coupes_dites?: Readonly<Record<string, Readonly<{ conversion: string; plafond: number }>>>;
-  coupes?: Readonly<Record<string, Readonly<{ outil: string; cle?: true; chemins: Liste; plafond?: number; exiges: Liste }>>>;
+  coupes?: Readonly<Record<string, Readonly<{ outil: string; cle?: true; chemins: Liste; plafond?: number; exiges: Liste; ecarte?: Liste }>>>;
   /**
    * Les fiches lues (W16, FICHES_LUES) : par geste de recherche, la lecture dont la réponse coupée donne l'identifiant d'une
    * fiche (commun/gestes.ts, ficheLue) : l'outil et sa coupe, la liste des fiches, le chemin de l'identifiant et celui de ses
@@ -272,6 +293,14 @@ export type FichierApplication = Readonly<{
   poses?: ParOutil<Readonly<Record<string, Scalaire>>>;
   adresses_destinataires?: ParOutil<Liste>;
   sens?: Readonly<Record<string, string>>;
+  /**
+   * Une application du bouton entièrement réservée aux workflows (choix de Julien du 16.12.2026, Google Business Profile) :
+   * aucun de ses outils n'est offert, ouvert ni cherché par un agent en conversation, et l'instance comme le relais refusent tout
+   * appel sans la coupe que pose l'interprète d'un workflow (commun/applications.ts, applicationDesWorkflows). Seulement vrai ;
+   * jamais avec « cle » (une application à clé a `actionsDesWorkflows`) ; au moins une coupe de sa voie, chacune sur un outil
+   * de son nom (outilDesWorkflows).
+   */
+  reservee_aux_workflows?: true;
   /** L'application à clé (S2e, APPLICATIONS_CLE), entière : jamais coupée en deux. */
   cle?: DeclarationCle;
 }>;
@@ -295,7 +324,7 @@ export type DeclarationFicheLue = Readonly<{
 /** Les sections d'un fichier, dans l'ordre où elles s'écrivent. */
 export const SECTIONS = Object.freeze([
   "identifiants", "identites", "textes_libres", "etiquettes_lues", "lectures_declarees", "lectures_declarees_cle", "cles_refusees", "liens_exiges", "commentaires_controles",
-  "filtres", "cellules", "conversions_micros", "depassements", "coupes_dites", "coupes", "fiches_lues", "champs_fermes", "ecritures_controlees", "jours", "modifications", "lus_controles", "requis", "poses", "adresses_destinataires", "sens", "cle",
+  "filtres", "cellules", "conversions_micros", "depassements", "coupes_dites", "coupes", "fiches_lues", "champs_fermes", "ecritures_controlees", "jours", "modifications", "lus_controles", "requis", "poses", "adresses_destinataires", "sens", "reservee_aux_workflows", "cle",
 ] as const);
 export type Section = (typeof SECTIONS)[number];
 
@@ -330,9 +359,10 @@ const BORNES_CLE = { longueur: 2000, morceaux: 8 };
 const SUFFIXE_CLE = /^[A-Za-z0-9_:.-]{1,16}$/;
 /**
  * Le mot de passe écrit tel quel d'une clé envoyée en Basic (lot A3, ApplicationCle.basic) : des lettres et des chiffres, un à
- * huit ; jamais un secret, que le fichier ne porte pas.
+ * huit ; ou « api_token », celui que Toggl Track écrit après le jeton (lot A9), seul nommé : rien d'autre n'est desserré.
+ * Jamais un secret, que le fichier ne porte pas.
  */
-const LITTERAL_BASIC = /^[A-Za-z0-9]{1,8}$/;
+const LITTERAL_BASIC = /^(?:[A-Za-z0-9]{1,8}|api_token)$/;
 /** Le nom d'un hôte fixe d'une application à clé : un nom public, en minuscules. */
 const HOTE_CLE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 /** Un modèle d'une liste de « modeles » (Odoo) : un nom de modèle, fini au plus par « * » (tout ce qui commence par lui). */
@@ -662,7 +692,7 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
   lu("coupes", (v) =>
     l.dico(v, "coupes", [], NOM, (x, c) => {
       const s = "coupes";
-      const d = l.objet(x, s, c, ["outil", "chemins", "exiges"], ["cle", "plafond"]);
+      const d = l.objet(x, s, c, ["outil", "chemins", "exiges"], ["cle", "plafond", "ecarte"]);
       if (d.cle !== undefined && d.cle !== true) l.refus(s, [...c, "cle"], "voie invalide");
       return Object.freeze({
         outil: l.nom(d.outil, OUTIL, s, [...c, "outil"]),
@@ -670,6 +700,8 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
         chemins: l.chemins(d.chemins, s, [...c, "chemins"]),
         ...(d.plafond !== undefined ? { plafond: l.entier(d.plafond, s, [...c, "plafond"], 1, 1000) } : {}),
         exiges: l.liste(d.exiges, s, [...c, "exiges"], CHAMP),
+        // Les règles nommées de la coupe : leur nom est lu par commun/coupes.ts (lireCoupe, ECARTEES).
+        ...(d.ecarte !== undefined ? { ecarte: l.liste(d.ecarte, s, [...c, "ecarte"], NOM) } : {}),
       });
     }),
   );
@@ -717,7 +749,16 @@ export function lireApplication(nom: string, x: unknown): FichierApplication {
   lu("poses", (v) => l.dico(v, "poses", [], OUTIL, (x, c) => l.dico(x, "poses", c, CHAMP, (y, k) => l.scalaire(y, "poses", k))));
   lu("adresses_destinataires", (v) => l.listesParOutil(v, "adresses_destinataires"));
   lu("sens", (v) => l.dico(v, "sens", [], CHAMP, (x, c) => l.texte(x, "sens", c)));
+  lu("reservee_aux_workflows", (v) => (v === true ? (true as const) : l.refus("reservee_aux_workflows", [], "vrai attendu")));
   lu("cle", (v) => lireCle(l, v));
+  // Réservée aux workflows : jamais une application à clé, et au moins une coupe de la voie du bouton, chacune sur un outil qui
+  // porte le nom de l'application (sans coupe, aucun appel ne passerait ; le relais la reconnaît à ce nom).
+  if (o.reservee_aux_workflows) {
+    if (o.cle !== undefined) l.refus("reservee_aux_workflows", [], "application à clé : actionsDesWorkflows");
+    const coupes = Object.entries((o.coupes ?? {}) as Readonly<Record<string, Readonly<{ outil: string; cle?: true }>>>);
+    if (!coupes.length) l.refus("reservee_aux_workflows", [], "aucune coupe");
+    for (const [k, c] of coupes) if (c.cle === true || !c.outil.startsWith(`${nom.toUpperCase()}_`)) l.refus("coupes", [k, "outil"], "outil hors de l'application réservée aux workflows");
+  }
   return Object.freeze(o) as FichierApplication;
 }
 
@@ -729,7 +770,7 @@ function lireCle(l: Lecteur, v: unknown): DeclarationCle {
   const s = "cle";
   const d = l.objet(v, s, [], ["rang", "nom", "famille", "genreCle", "champs", "sujet", "logo", "hotes"], [
     "lectureSeule", "hoteDe", "basic", "modeles", "relus", "descriptions", "lecturesDecrites", "actionsAjoutees", "actionsExclues", "champsExclus", "actionsSansTexte", "actionsAuPlancher", "accord",
-    "listesOuvertes",
+    "listesOuvertes", "actionsDesWorkflows",
   ]);
   const vrai = (k: string) => {
     if (d[k] !== undefined && d[k] !== true) l.refus(s, [k], "vrai attendu");
@@ -807,6 +848,7 @@ function lireCle(l: Lecteur, v: unknown): DeclarationCle {
     ...parAction("lecturesDecrites", (x, c) => (typeof x === "string" && x.length <= 300 ? l.texte(x, s, c) : l.refus(s, c, "texte invalide"))),
     ...actions("actionsAjoutees"),
     ...actions("actionsExclues"),
+    ...actions("actionsDesWorkflows"),
     ...parAction("champsExclus", (x, c) => l.liste(x, s, c, CHAMP)),
     ...actions("actionsSansTexte", true),
     ...actions("actionsAuPlancher"),

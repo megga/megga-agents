@@ -583,9 +583,18 @@ export function valeursSansLe(statut: string, mode: string | null, instant: numb
  * (son adresse avec). Rejouable : un remboursement en panne se refait au nouvel essai. Une panne de Stripe empêche l'effacement
  * (502) : un abonnement ne doit jamais survivre à son titulaire. Des identifiants d'un autre mode (de test, en réel) ne se
  * touchent pas.
+ *
+ * `etat` : « efface » pour l'effacement à douze mois (src/porte/effacement-douze.ts), qui ferme d'abord la ligne de l'annuaire
+ * (`etat = 'efface'`) et n'arrête l'abonnement qu'ensuite ; la fiche est alors lue sur cette ligne fermée.
  */
-export async function arreterPourEffacement(env0: Env, titulaire: string): Promise<void> {
-  const f = await fiche(env0, titulaire);
+export async function arreterPourEffacement(env0: Env, titulaire: string, etat: "actif" | "efface" = "actif"): Promise<void> {
+  const f =
+    etat === "actif"
+      ? await fiche(env0, titulaire)
+      : await env0.ANNUAIRE.prepare(`SELECT ${COLONNES} FROM titulaires WHERE id = ? AND etat = 'efface' AND efface_etape = 'decidee' AND coupe = 0`).bind(titulaire).first<Fiche>();
+  // L'effacement à douze mois sur une ligne qui n'est plus décidée, ou coupée par l'équipe : une erreur, jamais une sortie muette
+  // qui laisserait vider l'instance.
+  if (etat === "efface" && !f) throw new Error("effacement : ligne non décidée");
   if (!f?.stripe_client || (f.stripe_mode !== "test" && f.stripe_mode !== "reel")) return;
   // Le mode des identifiants, pas celui du moment : un abonnement réel s'arrête même si le paiement a été recoupé depuis.
   const env = { ...env0, PAIEMENT: f.stripe_mode } as Env;

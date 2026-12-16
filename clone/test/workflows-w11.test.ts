@@ -117,7 +117,11 @@ describe("la table de W11 : relue au chargement", () => {
     expect(g.get("site_web__creer_article")).toEqual({
       genre: "engager",
       entree: { type: "object", properties: { titre: { type: "string" }, corps: { type: "string" } }, required: ["titre", "corps"] },
-      applications: { wordpress: { outil: "create_blog_post", champs: { titre: "title", corps: "content" }, libres: ["title", "content"], constantes: { status: "draft" } } },
+      applications: {
+        wordpress: { outil: "create_blog_post", champs: { titre: "title", corps: "content" }, libres: ["title", "content"], constantes: { status: "draft" } },
+        // Le lot A7 : Ghost, en brouillon de même (test/workflows-a7.test.ts).
+        ghost: { outil: "ghost_create_post", champs: { titre: "title", corps: "html" }, libres: ["title", "html"], constantes: { status: "draft" } },
+      },
     });
     expect(g.get("signature_contrats__preparer")!.applications).toEqual({
       pandadoc: {
@@ -454,7 +458,10 @@ describe("la couture des écritures contrôlées", () => {
         DYNAMICS365_CREATE_ANNOTATION: { subject: "ligne", note_text: "texte" }, DYNAMICS365_DYNAMICSCRM_CREATE_OPPORTUNITY: { name: "ligne" },
       },
       // Le lot A3 : la réponse à un ticket Freshservice (test/workflows-a3.test.ts).
-      freshservice: { ai_reply_to_ticket: { body: "texte" } },
+      // W18 : la note privée d'un ticket Freshservice (test/workflows-w18-support.test.ts).
+      freshservice: { ai_reply_to_ticket: { body: "texte" }, ai_add_ticket_note: { body: "texte" } },
+      // Le lot A7 : l'article en brouillon de Ghost (test/workflows-a7.test.ts) ; W19 : la page, de même.
+      ghost: { ghost_create_post: { title: "ligne", html: "article" }, ghost_create_page: { title: "ligne", html: "article" } },
     });
     expect(Object.isFrozen(ECRITURES_CONTROLEES) && Object.isFrozen(ECRITURES_CONTROLEES.wordpress) && Object.isFrozen(ECRITURES_CONTROLEES.wordpress.create_blog_post)).toBe(true);
     expect(Object.isFrozen(ECRITURES_CONTROLEES.pipedrive) && Object.isFrozen(ECRITURES_CONTROLEES.pipedrive.create_activity) && Object.isFrozen(CHAMPS_FERMES.pipedrive.create_activity)).toBe(true);
@@ -493,7 +500,7 @@ describe("la couture des écritures contrôlées", () => {
   it("le reste d'une écriture WordPress est fermé : un champ hors de la liste, ou une valeur hors de sa forme, refusés", () => {
     // Brevo, MailerLite, Close et folk : le lot N2, dans l'ordre des fichiers (le rang de leur clé).
     // Capsule : le lot A2, la date seule de sa tâche.
-    expect(Object.keys(CHAMPS_FERMES)).toEqual(["brevo", "mailerlite", "close", "folk", "wordpress", "pandadoc", "pipedrive", "coda", "capsule_crm", "freshservice"]);
+    expect(Object.keys(CHAMPS_FERMES)).toEqual(["brevo", "mailerlite", "close", "folk", "wordpress", "pandadoc", "pipedrive", "coda", "capsule_crm", "freshservice", "ghost"]);
     for (const a of ["wordpress", "pandadoc", "pipedrive"]) expect(Object.keys(CHAMPS_FERMES[a]), a).toEqual(Object.keys(ECRITURES_CONTROLEES[a]));
     // La tâche Pipedrive : sa date seule, en plus de ses deux textes ; ni son type ni une heure (posés par l'action, ou jamais).
     expect(Object.keys(champsFermes("pipedrive", "create_activity")!)).toEqual(["due_date"]);

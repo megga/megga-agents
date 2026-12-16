@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "application": "formbricks",
+  "identifiants": {
+    "enquetes_formbricks": { "genre": "signes", "debut": ["minuscules"], "alphabet": ["minuscules", "chiffres"], "longueur": [20, 32] }
+  },
+  "coupes": {
+    "formbricks_reponses": {
+      "outil": "list_responses_ai",
+      "cle": true,
+      "chemins": [
+        "has_more",
+        "responses[finished=true].createdAt",
+        "responses[finished=true].data.*"
+      ],
+      "plafond": 25,
+      "exiges": ["responses"],
+      "ecarte": ["coordonnees"]
+    }
+  },
+  "cle": {
+    "rang": 20,
+    "nom": "Formbricks",
+    "famille": "b",
+    "genreCle": "CUSTOM_AUTH",
+    "champs": [
+      {
+        "nom": "appUrl",
+        "secret": false,
+        "sorte": "adresse",
+        "defaut": "https://app.formbricks.com"
+      },
+      {
+        "nom": "apiKey",
+        "secret": true
+      }
+    ],
+    "sujet": "Surveys and their responses (read only)",
+    "lectureSeule": true,
+    "logo": "formbricks",
+    "hotes": [],
+    "hoteDe": "appUrl",
+    "actionsExclues": ["find_contact_ai", "get_contact_survey_link_ai"],
+    "actionsDesWorkflows": ["list_responses_ai"]
+  }
+}

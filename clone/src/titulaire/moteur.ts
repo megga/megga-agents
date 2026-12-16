@@ -1032,7 +1032,8 @@ export async function executerOutil(
     let contenu: string;
     // Le texte reçu, avant son nettoyage (W9) : seulement pour la réécriture de l'interprète. La coupe fermée de la réponse
     // (W10, `coupeReponse`), posée par l'interprète d'un workflow d'après la table des gestes : seulement pour cette lecture
-    // faite seule ; une lecture proposée part après le « oui » sans elle.
+    // faite seule ; une lecture proposée part après le « oui » sans elle, sauf une lecture réservée aux workflows
+    // (actionsDesWorkflows), qui est alors refusée (src/titulaire/tiers.ts, appeler).
     let brut: string | undefined;
     try {
       contenu = await faire(m, a.nom, e, undefined, filtrer ? (t) => (brut = t) : undefined, coupeReponse);

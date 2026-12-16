@@ -132,8 +132,8 @@ describe("la table du lot A3 : relue au chargement", () => {
   });
 
   it("les deux fichiers suivent ceux du lot A2 dans la liste importée ; Teams a ses outils épinglés à la version de la table, et rien d'autre", () => {
-    // Les six du lot A4 les suivent, puis Chargebee (lot A5) et les deux du lot A6.
-    expect(FICHIERS_APPLICATIONS.slice(-11, -9).map(([n]) => n)).toEqual(["microsoft_teams", "freshservice"]);
+    // Les six du lot A4 les suivent, puis Chargebee (lot A5), les deux du lot A6, les deux du lot A7, les deux du lot A9 et les trois de W19.
+    expect(FICHIERS_APPLICATIONS.slice(-18, -16).map(([n]) => n)).toEqual(["microsoft_teams", "freshservice"]);
     const f = outilsDe("microsoft_teams");
     expect(f.version).toBe("20261211_00");
     expect(f.outils.map((o) => o.slug)).toEqual(["MICROSOFT_TEAMS_SEARCH_MESSAGES"]);
@@ -150,9 +150,10 @@ describe("la table du lot A3 : relue au chargement", () => {
       basic: { utilisateur: "api_key", motDePasseLitteral: "X" }, champsExclus: { ai_reply_to_ticket: ["cc_emails", "bcc_emails"] },
     });
     expect(a.champs).toEqual([{ nom: "domain", secret: false, sorte: "adresse" }, { nom: "api_key", secret: true }]);
-    // A5 : Chargebee la suit, dix-huitième (test/workflows-a5.test.ts) ; A6 : Workable, dix-neuvième (test/workflows-a6.test.ts).
-    expect(APPLICATIONS_CLE.map((x) => x.id).at(-3)).toBe("freshservice");
-    expect(APPLICATIONS_CLE.length).toBe(19);
+    // A5 : Chargebee la suit, dix-huitième (test/workflows-a5.test.ts) ; A6 : Workable, dix-neuvième (test/workflows-a6.test.ts) ;
+    // A7 : Formbricks et Ghost (test/workflows-a7.test.ts) ; A9 : Toggl Track (test/workflows-a9.test.ts).
+    expect(APPLICATIONS_CLE.map((x) => x.id).at(-6)).toBe("freshservice");
+    expect(APPLICATIONS_CLE.length).toBe(22);
     expect([...hotesDeLaCle(a, FS.cle)!]).toEqual([FS.hote]);
     const familles = (specialistesJson as Json).familles as Record<string, string[]>;
     expect(familles.support_client).toEqual(["zendesk", "intercom", "freshdesk", "gorgias", "freshservice"]);
@@ -248,13 +249,14 @@ describe("la sonde de la clé Freshservice", () => {
 describe("Freshservice fermée", () => {
   it("le Worker n'offre que des lectures et la réponse publique à un ticket, sans copie ni copie cachée", async () => {
     const { outils } = await workerB().outils({ application: "freshservice" });
-    expect(outils.map((o) => o.nom)).toEqual(["ai_find_requester", "ai_get_change", "ai_get_ticket", "ai_list_agents", "ai_list_changes", "ai_list_departments", "ai_list_groups", "ai_reply_to_ticket", "ai_search_tickets"]);
-    for (const o of outils.filter((x) => x.nom !== "ai_reply_to_ticket")) expect(o.annotations, o.nom).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+    // W18 : la note privée d'un ticket, écriture contrôlée elle aussi (test/workflows-w18-support.test.ts).
+    expect(outils.map((o) => o.nom)).toEqual(["ai_add_ticket_note", "ai_find_requester", "ai_get_change", "ai_get_ticket", "ai_list_agents", "ai_list_changes", "ai_list_departments", "ai_list_groups", "ai_reply_to_ticket", "ai_search_tickets"]);
+    for (const o of outils.filter((x) => x.nom !== "ai_reply_to_ticket" && x.nom !== "ai_add_ticket_note")) expect(o.annotations, o.nom).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     const repondre = outils.find((o) => o.nom === "ai_reply_to_ticket")!;
     expect(repondre.annotations).toMatchObject({ readOnlyHint: false });
     expect(Object.keys((repondre.schema as Json).properties)).toEqual(["ticket_id", "body"]);
     expect((repondre.schema as Json).required).toEqual(["ticket_id", "body"]);
-    expect((repondre.schema as Json).properties.body.description).toMatch(/^The public reply, emailed to the requester\. Plain text/);
+    expect((repondre.schema as Json).properties.body.description).toMatch(/^The text sent to the ticket: a reply is emailed to the requester, a note stays private to agents\. Plain text/);
     const a = applicationCle("freshservice")!;
     for (const e of ["ai_create_ticket", "ai_update_ticket", "ai_add_note", "custom_api_call", "ai_get_ticket"]) expect(actionPermise(a, e, false), e).toBe(false);
     expect(actionPermise(a, "ai_reply_to_ticket", false)).toBe(true);
@@ -273,8 +275,9 @@ describe("Freshservice fermée", () => {
   });
 
   it("l'écriture contrôlée : un numéro entier, un texte sans balise ni lien non tapé, aucun autre champ", async () => {
-    expect(ECRITURES_CONTROLEES.freshservice).toEqual({ ai_reply_to_ticket: { body: "texte" } });
-    expect(CHAMPS_FERMES.freshservice).toEqual({ ai_reply_to_ticket: { ticket_id: FORMES.identifiant } });
+    // W18 : la note d'un ticket (test/workflows-w18-support.test.ts).
+    expect(ECRITURES_CONTROLEES.freshservice).toEqual({ ai_reply_to_ticket: { body: "texte" }, ai_add_ticket_note: { body: "texte" } });
+    expect(CHAMPS_FERMES.freshservice).toEqual({ ai_reply_to_ticket: { ticket_id: FORMES.identifiant }, ai_add_ticket_note: { ticket_id: FORMES.identifiant } });
     const bon = { ticket_id: 4521, body: "Bonjour,\n\nL'imprimante est réparée." };
     expect(ecritureControlee("freshservice", "ai_reply_to_ticket", bon, [])).toEqual({ args: bon });
     expect(ecritureSure("freshservice", "ai_reply_to_ticket", bon)).toBeUndefined();

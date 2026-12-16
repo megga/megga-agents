@@ -310,6 +310,10 @@ describe("la déclaration du corps, étape par étape", () => {
       "repondre-prospect:relecture", "tache-depuis-mail:mail",
       // W16 : l'e-mail d'une affaire, l'échange qu'on note.
       "creer-affaire:mail", "noter-echange:echange",
+      // W18 : l'e-mail d'un ticket, celui d'un candidat, les échanges avant un entretien.
+      "ticket-depuis-mail:mail", "candidat-depuis-mail:mail", "fiche-avant-entretien:echanges",
+      // W19 : l'e-mail d'un futur abonné.
+      "ajouter-abonne:mail",
     ].sort());
     expect(sans.sort()).toEqual(["pieces-manquantes:recherche", "relance-facture:recherche", "repondre-litige:echanges", "saisir-facture-fournisseur:facture"]);
   });

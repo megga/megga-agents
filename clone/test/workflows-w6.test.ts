@@ -161,7 +161,7 @@ describe("la table de W6 : relue au chargement", () => {
     // Le titre sert à Linear (une tâche) et à Notion (une page). W8 ajoute les trois champs d'un brouillon Mailchimp ; W11, le
     // titre d'un article WordPress, le nom et le message d'un document à signer PandaDoc.
     expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({
-      title: ["linear", "notion", "wordpress", "microsoft_planner", "salesforce", "reddit", "pinterest"], description: ["linear", "clickup", "jira", "capsule_crm", "dynamics365", "pinterest"], markdown: ["notion"], uncategorized_text: ["stripe"],
+      title: ["linear", "notion", "wordpress", "microsoft_planner", "salesforce", "reddit", "pinterest", "ghost"], description: ["linear", "zendesk", "clickup", "jira", "capsule_crm", "dynamics365", "pinterest"], markdown: ["notion"], uncategorized_text: ["stripe"],
       settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"], message: ["pandadoc"],
       // N2 : le nom d'une campagne Brevo ou MailerLite, et le texte d'aperçu de Brevo.
       name: ["brevo", "mailerlite", "pandadoc", "trello", "asana", "clickup", "coda", "dynamics365"], preview_text: ["brevo"],
@@ -174,6 +174,8 @@ describe("la table de W6 : relue au chargement", () => {
       dealname: ["hubspot"], note_text: ["dynamics365"],
       // A4 : le texte et le titre d'un post Reddit, la description et le titre d'une épingle (test/workflows-a4.test.ts).
       text: ["reddit"],
+      // A7 : le corps d'un article Ghost (test/workflows-a7.test.ts).
+      html: ["ghost"],
     });
     for (const c of Object.keys(TEXTE_LIBRE_PAR_APPLICATION)) expect(TEXTE_LIBRE_OUTIL, c).not.toContain(c);
     // Un geste qui écrit un titre et un corps : chaque champ libre accepté pour son application, refusé pour toute autre. Une
@@ -184,6 +186,8 @@ describe("la table de W6 : relue au chargement", () => {
       capsule_crm: "CAPSULE_CRM_CREATE_TASK", dynamics365: "DYNAMICS365_CREATE_TASK",
       // W16 : la note Salesforce, l'affaire HubSpot.
       salesforce: "SALESFORCE_CREATE_NOTE", hubspot: "HUBSPOT_CREATE_DEAL",
+      // A7 : l'article Ghost en brouillon.
+      ghost: "ghost_create_post",
     };
     // W16 : chez Dynamics 365, le nom va à l'affaire, le texte à la note.
     const DYNAMICS: Record<string, string> = { name: "DYNAMICS365_DYNAMICSCRM_CREATE_OPPORTUNITY", note_text: "DYNAMICS365_CREATE_ANNOTATION" };

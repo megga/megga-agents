@@ -131,9 +131,20 @@ def test_le_dossier_du_bien_d_essai_part_avec_toutes_ses_photos():
     _, o, exp = services(site, choisisseur)
     r = run(o["fiche_pdf"]("anonyme", "fr", Tour(GREG, "t1"), slug=ESSAI))
     pdf = exp.deposes[0][0]
-    assert pdf.startswith(b"%PDF") and len(re.findall(rb"/Subtype\s*/Image", pdf)) == 15
+    assert pdf.startswith(b"%PDF") and dessinees(pdf) == 15
     assert r.endswith(f"15 photo(s), toutes celles de l'annonce). {FIN}")
     assert choisisseur.demandes == [(15, 15)]  # le modèle choisit la couverture et l'ordre de toutes, sans plafond plus bas
+
+
+def dessinees(pdf: bytes) -> int:
+    """Les photos dessinées dans le PDF. Typst écrit une seule fois une image posée plusieurs fois (les photos d'essai,
+    réécrites depuis le même JPEG, sont identiques) : on compte ce que les pages dessinent, pas les objets image."""
+    import io
+
+    from pypdf import PdfReader
+
+    lecteur = PdfReader(io.BytesIO(pdf))
+    return sum(fiches._images_dessinees(p, lecteur) for p in lecteur.pages)
 
 
 @avec_service
@@ -148,7 +159,7 @@ def test_une_photo_que_pdf_lib_ne_pose_pas_est_comptee():
 
     _, o, exp = services(appel)
     r = run(o["fiche_pdf"]("anonyme", "fr", Tour(GREG, "t1"), slug=ESSAI))
-    assert len(re.findall(rb"/Subtype\s*/Image", exp.deposes[0][0])) == 14
+    assert dessinees(exp.deposes[0][0]) == 14
     assert f"14 photo(s) sur les 15 de l'annonce). {FIN} Il en manque 1 (1 illisible(s)) : dis-le à Greg." in r
 
 
@@ -287,6 +298,11 @@ def test_une_composition_a_la_fois(monkeypatch):
 
     monkeypatch.setattr(fiches.asyncio, "create_subprocess_exec", lancer)
     # Le contrôle avant envoi a ses propres essais (tests/test_fiche_pdfme_10_12.py) : ici, un faux PDF, seul le verrou compte.
+    # La préparation des photos aussi (tests/test_fiche_typst_16_12.py) : ici, telles quelles.
+    async def telles_quelles(photos):
+        return fiches.Preparees(photos)
+
+    monkeypatch.setattr(fiches, "preparer_photos", telles_quelles)
     controles = []
     monkeypatch.setattr(fiches, "controler", lambda pdf, bilan: controles.append(bilan))
 

@@ -26,8 +26,10 @@ describe("le dossier des applications", () => {
     const lus = Object.keys(DOSSIER).map(NOM).sort();
     // 35 depuis le lot A1 (Trello, Asana, ClickUp, Jira, monday et Microsoft Planner), 37 avec ses documents (Confluence et Coda),
     // 45 avec le lot A2 (cinq CRM, FreeAgent, Zoho Books et Zoho Invoice), 47 avec le lot A3 (Microsoft Teams et Freshservice),
-    // 53 avec le lot A4, 54 avec le lot A5 (Chargebee), 56 avec le lot A6 (Bitbucket et Workable).
-    expect(lus.length).toBe(56);
+    // 53 avec le lot A4, 54 avec le lot A5 (Chargebee), 56 avec le lot A6 (Bitbucket et Workable),
+    // 58 avec le lot A7 (Formbricks et Ghost), 60 avec le lot A9 (Harvest et Toggl Track), 63 avec W19 (Instagram, Google
+    // Business Profile et YouTube).
+    expect(lus.length).toBe(63);
     expect([...FICHIERS.keys()].sort()).toEqual(lus);
     for (const [chemin, x] of Object.entries(DOSSIER)) expect(FICHIERS.get(NOM(chemin)), chemin).toEqual(x);
     expect(APPLICATIONS.map((f) => f.application)).toEqual(FICHIERS_APPLICATIONS.map(([n]) => n));
@@ -38,9 +40,9 @@ describe("le dossier des applications", () => {
     expect(applis.has("essai")).toBe(true);
     applis.delete("essai");
     for (const a of applis) expect(FICHIERS.has(a), a).toBe(true);
-    // Invoice Ninja a son geste (rétabli le 13.12.2026). Klaviyo, Clockify et DeepL n'en ont pas : leur fichier ne porte que
-    // leur application à clé (lot S2e, section « cle »).
-    expect([...FICHIERS.keys()].filter((a) => !applis.has(a))).toEqual(["klaviyo", "clockify", "deepl"]);
+    // Invoice Ninja a son geste (rétabli le 13.12.2026), Klaviyo le sien depuis W19 (l'ajout d'un abonné). Clockify et DeepL
+    // n'en ont pas : leur fichier ne porte que leur application à clé (lot S2e, section « cle »).
+    expect([...FICHIERS.keys()].filter((a) => !applis.has(a))).toEqual(["clockify", "deepl"]);
     expect(Object.keys(copie("invoiceninja"))).toEqual(["version", "application", "coupes", "cle"]);
   });
 

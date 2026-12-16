@@ -148,13 +148,16 @@ describe("la table du lot A4 : relue au chargement", () => {
   });
 
   it("les six fichiers suivent ceux du lot A3 dans la liste importée ; chaque outil est épinglé à la version de la table", () => {
-    // Chargebee (lot A5, test/workflows-a5.test.ts) les suit, puis les deux du lot A6 (test/workflows-a6.test.ts).
-    expect(FICHIERS_APPLICATIONS.slice(-9, -3).map(([n]) => n)).toEqual([...A4]);
+    // Chargebee (lot A5, test/workflows-a5.test.ts) les suit, puis les deux du lot A6 (test/workflows-a6.test.ts) et
+    // les deux du lot A7 (test/workflows-a7.test.ts), les deux du lot A9 (test/workflows-a9.test.ts) et les trois de W19.
+    expect(FICHIERS_APPLICATIONS.slice(-16, -10).map(([n]) => n)).toEqual([...A4]);
     for (const [geste, portes] of Object.entries(PORTES))
       for (const [a, c] of Object.entries(portes)) {
         const f = outilsDe(a);
         expect(f.version, a).toBe(c.version);
-        expect(f.outils.map((o) => o.slug), a).toEqual([c.outil]);
+        // W19 ajoute un outil à Pinterest, Kit et Omnisend (test/workflows-w19-diffusion.test.ts).
+        const w19 = ["PINTEREST_GET_ACCOUNT_ANALYTICS", "KIT_CREATE_SUBSCRIBER", "OMNISEND_CREATE_OR_UPDATE_CONTACT"];
+        expect(f.outils.map((o) => o.slug).filter((o) => !w19.includes(o)), a).toEqual([c.outil]);
         expect(gesteJson(geste).applications[a].version, a).toBe(f.version);
       }
   });

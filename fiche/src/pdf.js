@@ -129,18 +129,53 @@ export function textesAttendus(fiche, { marque, nomMarque = "" }) {
   const a = [capitales(fiche.adresse), capitales(fiche.confidentiel), fiche.titre];
   for (const c of fiche.chiffres || []) a.push(`${capitales(c.libelle)} ${nettoyer(c.valeur)}`);
   a.push(fiche.prix);
-  const { accroche, blocs } = texteCourant(fiche);
+  const { accroche } = texteCourant(fiche);
   if (accroche) a.push(accroche);
-  for (const b of blocs) {
-    if (typeof b === "string") a.push(b);
+  // Le texte, les détails et les équipements à leur place dans la description (ses marqueurs).
+  for (const { bloc: b, marqueur } of ordreDuTexte(fiche)) {
+    if (marqueur === "details") for (const [l, v] of fiche.details || []) a.push(`${nettoyer(l)} ${nettoyer(v)}`);
+    else if (marqueur === "equipements") {
+      if ((fiche.equipements || []).map(nettoyer).some(Boolean)) a.push(capitales(mots.equipements), ...fiche.equipements);
+    } else if (marqueur) continue;
+    else if (typeof b === "string") a.push(b);
     else if (b[0] === "titre") a.push(b[1]);
     else if (b[0] === "liste") a.push(...b[1]);
   }
-  for (const [l, v] of fiche.details || []) a.push(`${nettoyer(l)} ${nettoyer(v)}`);
-  if ((fiche.equipements || []).map(nettoyer).some(Boolean)) a.push(capitales(mots.equipements), ...fiche.equipements);
   const c = fiche.contact;
   if (marque && c) a.push(capitales(mots.contact), c.nom, c.fonction, c.email, c.telephone && `${mots.tel} ${c.telephone}`, c.site);
   return a.map(nettoyer).filter(Boolean);
+}
+
+// Les marqueurs de la description (décision de Julien du 16.12.2026) : ["saut"], un saut de page à cet endroit ;
+// ["details"] et ["equipements"], la place du tableau des détails et celle des équipements, une fois chacun au plus.
+const MARQUEURS = ["saut", "details", "equipements"];
+
+/**
+ * Le texte de la fiche dans l'ordre où elle le pose, comme ordreDuTexte de typst/commun.mjs : chaque bloc de la
+ * description ({ bloc, n }), les marqueurs ({ marqueur, n }), puis les détails et les équipements qu'aucun marqueur ne
+ * place. Un bloc inconnu, ou un marqueur de place en double, est refusé (FicheIntenable).
+ */
+function ordreDuTexte(fiche) {
+  const blocs = Array.isArray(fiche.description) ? fiche.description : [];
+  const sortie = [];
+  const places = new Set();
+  for (const [n, x] of blocs.entries()) {
+    if (typeof x === "string" || (Array.isArray(x) && (x[0] === "titre" || (x[0] === "liste" && Array.isArray(x[1]))))) {
+      sortie.push({ bloc: x, n });
+    } else if (Array.isArray(x) && x.length === 1 && MARQUEURS.includes(x[0])) {
+      if (x[0] !== "saut" && places.has(x[0])) {
+        throw new FicheIntenable(`la place ${x[0] === "details" ? "des détails" : "des équipements"} apparaît deux fois dans la description`,
+          "garde une seule place");
+      }
+      places.add(x[0]);
+      sortie.push({ marqueur: x[0], n });
+    } else {
+      throw new FicheIntenable("un bloc de la description est illisible",
+        'un bloc est un texte, ["titre", texte], ["liste", [textes]], ["saut"], ["details"] ou ["equipements"]');
+    }
+  }
+  for (const m of ["details", "equipements"]) if (!places.has(m)) sortie.push({ marqueur: m });
+  return sortie;
 }
 
 // L'accroche ouvre le texte, sauf si la description commence déjà par elle.
@@ -403,46 +438,38 @@ export async function composerFiche(fiche, photos = [], { version = "marque", se
     b += n * 15;
   };
 
-  const { accroche, blocs } = texteCourant(fiche);
+  const { accroche } = texteCourant(fiche);
   if (accroche) {
     await paragraphe(accroche);
     b += 9;
   }
-  for (const x of blocs) {
-    if (typeof x === "string") {
-      await paragraphe(x);
-      b += 9;
-    } else if (x[0] === "titre") {
-      if (!page) nouvellePage();
-      b += 8;
-      const s = texte(x[1], { x: M, base: b, largeur: W - 2 * M, voulue: "titre", taille: T.intertitre, interligne: T.intertitre * 1.15, couleur: NUIT });
-      const n = await lignes(s);
-      const fin = b + (n - 1) * T.intertitre * 1.15 + T.intertitre + 6.5;
-      // L'intertitre ne reste jamais seul en bas d'une page : son bloc réserve la place d'une ligne de texte après lui.
-      insecable(enBloc(s.position.y / MM, fin + 15 - s.position.y / MM - 12, [s]));
-      b = fin;
-    } else if (x[0] === "liste") {
-      for (const element of x[1]) await paragraphe(element, { retrait: 12, puce: true });
-      b += 9;
-    }
-  }
+  // Après les équipements, un texte de la description laisse l'écart d'un paragraphe à l'autre sous leur dernière ligne.
+  let apresEquipements = false;
+  const texteApres = () => {
+    if (apresEquipements && page) b += 17;
+    apresEquipements = false;
+  };
 
   // ── Les détails, sur une page à eux, comme sur le modèle ──
-  const details = fiche.details || [];
-  if (details.length) {
-    nouvellePage();
+  const details = async () => {
+    const rangs = fiche.details || [];
+    if (!rangs.length) return;
+    // Une page à eux, sauf si la page vient d'être ouverte (par un saut demandé juste avant).
+    if (!page || page.length) nouvellePage();
+    apresEquipements = false;
     const largeurValeur = (W - 2 * M) * 0.58;
-    for (const [libelle, valeur] of details) {
+    for (const [libelle, valeur] of rangs) {
       const l = texte(libelle, { x: M, base: b, largeur: W - 2 * M - largeurValeur - 12, taille: 8.8, interligne: 13, couleur: GRIS });
       const v = texte(valeur, { x: W - M - largeurValeur, base: b, largeur: largeurValeur, taille: 8.8, interligne: 13, couleur: FONCE, alignement: "right" });
       const n = Math.max(await lignes(l), await lignes(v));
       insecable(enBloc(b - auDessus, (n - 1) * 13 + 23, [l, v, filet(M, b + (n - 1) * 13 + 9, W - M, 0.5)]));
       b += (n - 1) * 13 + 23;
     }
-  }
+  };
 
-  const equipements = (fiche.equipements || []).map(nettoyer).filter(Boolean);
-  if (equipements.length) {
+  const equipements = async () => {
+    const liste = (fiche.equipements || []).map(nettoyer).filter(Boolean);
+    if (!liste.length) return;
     if (!page) nouvellePage();
     b += 14;
     const tete = texte(capitales(mots.equipements), { x: M, base: b, largeur: W - 2 * M, voulue: "moyen", taille: 5.6, couleur: GRIS, espace: 1.6 });
@@ -452,10 +479,10 @@ export async function composerFiche(fiche, photos = [], { version = "marque", se
     let f = b + 12;
     // Le titre ne reste pas seul : son bloc réserve la place d'une rangée.
     insecable(enBloc(tete.position.y / MM, f + 22 - tete.position.y / MM, [tete]));
-    for (let i = 0; i < equipements.length; i += 3) {
+    for (let i = 0; i < liste.length; i += 3) {
       const elements = [];
       let n = 1;
-      for (const [j, e] of equipements.slice(i, i + 3).entries()) {
+      for (const [j, e] of liste.slice(i, i + 3).entries()) {
         const x = M + j * (colonne + ecart);
         const s = texte(e, { x: x + 9, base: f + 15, largeur: colonne - 9, taille: 8.8, interligne: 12, couleur: FONCE });
         n = Math.max(n, await lignes(s));
@@ -465,6 +492,38 @@ export async function composerFiche(fiche, photos = [], { version = "marque", se
       f += 22 + (n - 1) * 12;
     }
     b = f;
+    apresEquipements = true;
+  };
+
+  // Le texte, les détails et les équipements dans l'ordre de la description. Un saut demandé ouvre une page si la page
+  // courante a déjà du contenu : deux sauts de suite n'en font qu'un, un saut en tête du texte rien.
+  for (const { bloc: x, marqueur } of ordreDuTexte(fiche)) {
+    if (marqueur === "saut") {
+      if (page && page.length) {
+        nouvellePage();
+        apresEquipements = false;
+      }
+    } else if (marqueur === "details") await details();
+    else if (marqueur === "equipements") await equipements();
+    else if (typeof x === "string") {
+      texteApres();
+      await paragraphe(x);
+      b += 9;
+    } else if (x[0] === "titre") {
+      texteApres();
+      if (!page) nouvellePage();
+      b += 8;
+      const s = texte(x[1], { x: M, base: b, largeur: W - 2 * M, voulue: "titre", taille: T.intertitre, interligne: T.intertitre * 1.15, couleur: NUIT });
+      const n = await lignes(s);
+      const fin = b + (n - 1) * T.intertitre * 1.15 + T.intertitre + 6.5;
+      // L'intertitre ne reste jamais seul en bas d'une page : son bloc réserve la place d'une ligne de texte après lui.
+      insecable(enBloc(s.position.y / MM, fin + 15 - s.position.y / MM - 12, [s]));
+      b = fin;
+    } else if (x[0] === "liste") {
+      texteApres();
+      for (const element of x[1]) await paragraphe(element, { retrait: 12, puce: true });
+      b += 9;
+    }
   }
 
   // ── Les coordonnées du courtier (version de marque) ───────

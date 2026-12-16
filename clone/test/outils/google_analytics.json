@@ -20,6 +20,12 @@
           },
           "dimensions": {
             "type": "array"
+          },
+          "orderBys": {
+            "type": "array"
+          },
+          "limit": {
+            "type": "integer"
           }
         },
         "required": [

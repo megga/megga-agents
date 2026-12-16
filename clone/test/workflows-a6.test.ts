@@ -123,11 +123,14 @@ describe("la table du lot A6 : relue au chargement", () => {
     });
     // Ni ticket ni commentaire Bitbucket ; ni note de candidat chez Workable ; aucun geste nouveau.
     for (const x of GESTES.values()) if (x !== GESTES.get("developpement__lire_pr")) expect(x.applications.bitbucket, "bitbucket").toBeUndefined();
-    for (const x of GESTES.values()) if (x !== GESTES.get("rh_recrutement__candidatures")) expect(x.applications.workable, "workable").toBeUndefined();
+    // W18 : les postes ouverts, la lecture et la création d'un candidat vont aussi vers Workable (test/workflows-w18-recrutement.test.ts).
+    const w18 = ["rh_recrutement__postes_ouverts", "rh_recrutement__lire_candidat", "rh_recrutement__creer_candidat"].map((n) => GESTES.get(n));
+    for (const x of GESTES.values()) if (x !== GESTES.get("rh_recrutement__candidatures") && !w18.includes(x)) expect(x.applications.workable, "workable").toBeUndefined();
   });
 
   it("les deux fichiers ferment la liste importée ; Bitbucket a son outil épinglé à la version de la table ; Workable, à clé, aucun", () => {
-    expect(FICHIERS_APPLICATIONS.slice(-2).map(([n]) => n)).toEqual(["bitbucket", "workable"]);
+    // Les deux du lot A7 les suivent (test/workflows-a7.test.ts), puis les deux du lot A9 et les trois de W19.
+    expect(FICHIERS_APPLICATIONS.slice(-9, -7).map(([n]) => n)).toEqual(["bitbucket", "workable"]);
     const f = outilsDe("bitbucket")!;
     expect(f.version).toBe("20261211_00");
     expect(f.outils.map((o) => o.slug)).toEqual(["BITBUCKET_GET_PULL_REQUEST"]);
@@ -139,11 +142,12 @@ describe("la table du lot A6 : relue au chargement", () => {
   it("Workable est la dix-neuvième application à clé, de la famille « b », jointe à workable.com et à l'hôte de l'adresse ; au recrutement", () => {
     const a = applicationCle("workable")!;
     expect(a).toMatchObject({
-      id: "workable", nom: "Workable", famille: "b", genreCle: "CUSTOM_AUTH", hotes: ["workable.com"], hoteDe: "account_url", logo: "workable", actionsAjoutees: ["list_candidates"],
+      id: "workable", nom: "Workable", famille: "b", genreCle: "CUSTOM_AUTH", hotes: ["workable.com"], hoteDe: "account_url", logo: "workable", actionsAjoutees: ["list_candidates", "list_jobs"],
     });
     expect(a.champs).toEqual([{ nom: "account_url", secret: false, sorte: "adresse" }, { nom: "access_token", secret: true }]);
-    expect(APPLICATIONS_CLE.map((x) => x.id).at(-1)).toBe("workable");
-    expect(APPLICATIONS_CLE.length).toBe(19);
+    // A7 : Formbricks et Ghost la suivent (test/workflows-a7.test.ts) ; A9 : Toggl Track.
+    expect(APPLICATIONS_CLE.map((x) => x.id).at(-4)).toBe("workable");
+    expect(APPLICATIONS_CLE.length).toBe(22);
     expect([...hotesDeLaCle(a, WK.cle)!].sort()).toEqual([...HOTES_WK].sort());
     const familles = (specialistesJson as Json).familles as Record<string, string[]>;
     expect(familles.rh_recrutement).toEqual(["greenhouse", "lever", "workable", "bamboohr"]);
@@ -282,7 +286,8 @@ describe("l'adaptateur de la clé Workable", () => {
     const { outils } = await workerB().outils({ application: "workable" });
     // Les deux écritures de la piece (« ai ») restent offertes aux agents en conversation, chacune sous le « oui » du titulaire ;
     // la liste des candidats s'y ajoute (actionsAjoutees). Le lot A6 n'en retire aucune (constat rendu à la session).
-    expect(outils.map((o) => [o.nom, (o.annotations as Json)?.readOnlyHint])).toEqual([["create_candidate_ai", false], ["list_candidates", true], ["move_candidate_ai", false]]);
+    // W18 : la liste des postes, offerte par le Worker, réservée aux workflows par l'instance (test/workflows-w18-recrutement.test.ts).
+    expect(outils.map((o) => [o.nom, (o.annotations as Json)?.readOnlyHint])).toEqual([["create_candidate_ai", false], ["list_candidates", true], ["list_jobs", true], ["move_candidate_ai", false]]);
     const k0 = { id: "k-workable", nom: "Workable", url: "cle:workable", cle: true } as never;
     for (const n of ["create_candidate_ai", "move_candidate_ai"]) expect(genreTiers(outils.find((o) => o.nom === n)! as never, k0), n).toBe("engager");
     for (const o of outils) expect(Object.keys((o.schema as Json).properties ?? {}), o.nom).not.toContain("account_subdomain");

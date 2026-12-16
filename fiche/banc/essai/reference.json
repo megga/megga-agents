@@ -1,0 +1,208 @@
+{
+ "fiches": [
+  {
+   "cle": "essai-studio-court/fr/anonyme",
+   "moteurs": {
+    "pdfme": {
+     "statut": "ok",
+     "pages": 4,
+     "manquants": 0,
+     "controle": true
+    },
+    "typst": {
+     "statut": "ok",
+     "pages": 3,
+     "manquants": 0,
+     "controle": true
+    }
+   }
+  },
+  {
+   "cle": "essai-studio-court/fr/marque",
+   "moteurs": {
+    "pdfme": {
+     "statut": "ok",
+     "pages": 4,
+     "manquants": 0,
+     "controle": true
+    },
+    "typst": {
+     "statut": "ok",
+     "pages": 3,
+     "manquants": 0,
+     "controle": true
+    }
+   }
+  },
+  {
+   "cle": "essai-villa-structuree/fr/anonyme",
+   "moteurs": {
+    "pdfme": {
+     "statut": "ok",
+     "pages": 10,
+     "manquants": 0,
+     "controle": true
+    },
+    "typst": {
+     "statut": "ok",
+     "pages": 10,
+     "manquants": 0,
+     "controle": true
+    }
+   }
+  },
+  {
+   "cle": "essai-villa-structuree/fr/marque",
+   "moteurs": {
+    "pdfme": {
+     "statut": "ok",
+     "pages": 10,
+     "manquants": 0,
+     "controle": true
+    },
+    "typst": {
+     "statut": "ok",
+     "pages": 10,
+     "manquants": 0,
+     "controle": true
+    }
+   }
+  },
+  {
+   "cle": "essai-immeuble-sans-structure/fr/anonyme",
+   "moteurs": {
+    "pdfme": {
+     "statut": "ok",
+     "pages": 10,
+     "manquants": 0,
+     "controle": true
+    },
+    "typst": {
+     "statut": "ok",
+     "pages": 9,
+     "manquants": 0,
+     "controle": true
+    }
+   }
+  },
+  {
+   "cle": "essai-immeuble-sans-structure/fr/marque",
+   "moteurs": {
+    "pdfme": {
+     "statut": "ok",
+     "pages": 10,
+     "manquants": 0,
+     "controle": true
+    },
+    "typst": {
+     "statut": "ok",
+     "pages": 9,
+     "manquants": 0,
+     "controle": true
+    }
+   }
+  },
+  {
+   "cle": "essai-chalet-details/fr/anonyme",
+   "moteurs": {
+    "pdfme": {
+     "statut": "ok",
+     "pages": 14,
+     "manquants": 0,
+     "controle": true
+    },
+    "typst": {
+     "statut": "ok",
+     "pages": 13,
+     "manquants": 0,
+     "controle": true
+    }
+   }
+  },
+  {
+   "cle": "essai-chalet-details/fr/marque",
+   "moteurs": {
+    "pdfme": {
+     "statut": "ok",
+     "pages": 14,
+     "manquants": 0,
+     "controle": true
+    },
+    "typst": {
+     "statut": "ok",
+     "pages": 13,
+     "manquants": 0,
+     "controle": true
+    }
+   }
+  },
+  {
+   "cle": "essai-penthouse-en/en/anonyme",
+   "moteurs": {
+    "pdfme": {
+     "statut": "ok",
+     "pages": 7,
+     "manquants": 0,
+     "controle": true
+    },
+    "typst": {
+     "statut": "ok",
+     "pages": 6,
+     "manquants": 0,
+     "controle": true
+    }
+   }
+  },
+  {
+   "cle": "essai-penthouse-en/en/marque",
+   "moteurs": {
+    "pdfme": {
+     "statut": "ok",
+     "pages": 7,
+     "manquants": 0,
+     "controle": true
+    },
+    "typst": {
+     "statut": "ok",
+     "pages": 6,
+     "manquants": 0,
+     "controle": true
+    }
+   }
+  },
+  {
+   "cle": "essai-mandat-confidentiel/fr/anonyme",
+   "moteurs": {
+    "pdfme": {
+     "statut": "ok",
+     "pages": 15,
+     "manquants": 0,
+     "controle": true
+    },
+    "typst": {
+     "statut": "ok",
+     "pages": 14,
+     "manquants": 0,
+     "controle": true
+    }
+   }
+  },
+  {
+   "cle": "essai-mandat-confidentiel/fr/marque",
+   "moteurs": {
+    "pdfme": {
+     "statut": "ok",
+     "pages": 15,
+     "manquants": 0,
+     "controle": true
+    },
+    "typst": {
+     "statut": "ok",
+     "pages": 14,
+     "manquants": 0,
+     "controle": true
+    }
+   }
+  }
+ ]
+}

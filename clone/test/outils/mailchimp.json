@@ -68,6 +68,45 @@
         "readOnlyHint",
         "reports"
       ]
+    },
+    {
+      "slug": "MAILCHIMP_ADD_LIST_MEMBER",
+      "name": "Add list member",
+      "description": "Create a new member in a Mailchimp audience without updating duplicates.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "subscribed",
+              "unsubscribed",
+              "cleaned",
+              "pending",
+              "transactional"
+            ]
+          },
+          "list_id": {
+            "type": "string"
+          },
+          "email_address": {
+            "type": "string"
+          },
+          "merge_fields": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "list_id",
+          "email_address",
+          "status"
+        ]
+      },
+      "tags": [
+        "lists",
+        "openWorldHint",
+        "createHint"
+      ]
     }
   ]
 }

@@ -78,6 +78,38 @@
       "tags": [
         "createHint"
       ]
+    },
+    {
+      "slug": "ZENDESK_CREATE_ZENDESK_TICKET",
+      "name": "Create ticket",
+      "description": "Create a ticket.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "urgent",
+              "high",
+              "normal",
+              "low"
+            ]
+          }
+        },
+        "required": [
+          "subject",
+          "description"
+        ]
+      },
+      "tags": [
+        "createHint"
+      ]
     }
   ]
 }
