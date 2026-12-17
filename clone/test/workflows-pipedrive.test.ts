@@ -101,10 +101,12 @@ beforeEach(async () => {
 afterEach(regler);
 
 // Le bloc P du plan 29 (17.12.2026) y ajoute la lecture des tâches ouvertes.
-// Le lot P2 : la note, l'affaire créée, l'affaire ouverte d'une adresse et l'étape changée.
+// Le lot P2 : la note, l'affaire créée, l'affaire ouverte d'une adresse et l'étape changée. Le lot P3 : la tâche d'une
+// affaire lue et les échéances d'un tunnel.
 const CRM = [
   "crm__chercher_contact", "crm__creer_contact", "crm__creer_tache", "crm__affaires", "crm__taches_ouvertes",
   "crm__noter_contact", "crm__noter_affaire_lue", "crm__creer_affaire", "crm__affaire_ouverte", "crm__modifier_etape",
+  "crm__creer_tache_affaire_lue", "crm__echeances_affaires",
 ];
 
 describe("la table des gestes : Pipedrive pour le CRM", () => {

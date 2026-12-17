@@ -1,4 +1,4 @@
-// Les actions de Pipedrive (lot P1 du 13.12.2026, puis lots P1 et P2 du bloc P du plan 29, 17.12.2026) : quatorze
+// Les actions de Pipedrive (lot P1 du 13.12.2026, puis lots P1, P2 et P3 du bloc P du plan 29, 17.12.2026) : quinze
 // lectures, huit écritures (toutes contrôlées et proposées), en API v2 sauf les notes (v1, la seule qui les serve). Des
 // objets simples, à la forme que le moteur lit (applications/src/moteur.ts, Integration). Aucune suppression, aucune
 // fusion, aucun appel libre. Chaque lecture rend un objet, jamais un tableau (une coupe exige un objet, commun/coupes.ts,
@@ -127,7 +127,7 @@ const AFFAIRES_MAX = 25;
 
 /** Une affaire réduite à ses champs fermés, avec le nom de son étape et de son tunnel quand ils sont connus. */
 const affaire = (a: Objet, etape: unknown, tunnel: unknown): Objet =>
-  garder(bornes({ ...a, stage: typeof etape === "string" ? etape : undefined, pipeline: typeof tunnel === "string" ? tunnel : undefined }, ["title"]), AFFAIRE);
+  garder(bornes({ ...a, stage: typeof etape === "string" ? etape : undefined, pipeline: typeof tunnel === "string" ? tunnel : undefined }, ["title", "stage", "pipeline"]), AFFAIRE);
 /**
  * Des affaires, les plus récemment modifiées d'abord, chacune avec le nom de son étape et de son tunnel : trois lectures en
  * même temps. `filtres` : des paramètres de GET /api/v2/deals (status, pipeline_id, stage_id, person_id). Une étape ou un
@@ -577,6 +577,99 @@ async function ecrireChamp(jeton: string, quoi: "deals" | "persons", p: Record<s
 /** Les affaires ouvertes rendues par search_open_deals, au plus. */
 const AFFAIRES_OUVERTES_MAX = 25;
 
+// ---------- Les échéances d'un tunnel (lot P3 du plan 29, 17.12.2026) ----------
+
+/**
+ * Les affaires lues pour les échéances : des pages de 500 (le maximum de GET /api/v2/deals), quatre au plus. Au-delà, un
+ * refus : un tri par un champ personnalisé n'existe pas (`sort_by` : id, update_time, add_time), chaque affaire du tunnel doit
+ * donc être lue, et une liste tronquée en silence tairait une échéance.
+ */
+const ECHEANCES_PAGE = 500;
+const ECHEANCES_PAGES = 4;
+/** Les affaires rendues, au plus : la boucle d'un workflow en propose vingt. */
+const ECHEANCES_MAX = 20;
+/** Les jours après aujourd'hui, au plus : dix ans. */
+const JOURS_ECHEANCES = 3650;
+
+/**
+ * Les affaires ouvertes d'un tunnel désigné par son nom dont un champ personnalisé de type date, désigné par son nom, tombe au
+ * plus tard `days` jours après `today`, échéances passées comprises : les échéances à venir d'abord, la plus proche en tête, puis les passées, la plus récente en tête. Le tunnel et le champ relus à chaque appel,
+ * comme pour une écriture (choix 4 et 7 de Julien) : un nom qui ne désigne pas exactement un tunnel, ou un champ du compte,
+ * ou un champ d'un autre type que `date`, fait échouer la lecture, jamais une liste vide. Une date présente hors de
+ * « AAAA-MM-JJ » aussi (INCONNUE). Une affaire sans date ne sort pas : son nombre sort (`without_date`).
+ * `custom_fields` (la clé du champ, une seule, la doc en accepte quinze) restreint la réponse au seul champ lu ; la clé ne
+ * sort jamais. Non vérifié sur un compte réel : la forme d'une date dans `custom_fields` d'une liste (la doc la décrit pour
+ * une affaire seule, AAAA-MM-JJ), et le filtre `pipeline_id` avec `status` ensemble.
+ */
+async function echeances(jeton: string, p: Record<string, unknown>): Promise<Objet> {
+  const [nomTunnel, nomChamp] = [texte(p.pipeline), texte(p.field)];
+  if (!nomTunnel) throw new Error("pipeline is required");
+  if (!nomChamp) throw new Error("field is required");
+  // Le jour limite : aujourd'hui (le jour du titulaire, que le workflow tire de l'horloge) plus le nombre de jours tapé.
+  // Ainsi chaque champ parti vient tel quel de l'entrée ou de l'horloge, et la lecture part sans demande (workflows.ts,
+  // lectureSure) ; un jour calculé de l'entrée serait proposé.
+  const aujourdhui = jourEcrit(p.today);
+  if (aujourdhui === undefined || typeof p.today !== "string" || !JOUR_NU.test(p.today)) throw new Error("today must be YYYY-MM-DD");
+  const jours = typeof p.days === "string" && /^\d{1,4}$/.test(p.days) ? Number(p.days) : p.days;
+  if (typeof jours !== "number" || !Number.isSafeInteger(jours) || jours < 0 || jours > JOURS_ECHEANCES) throw new Error(`days must be a whole number from 0 to ${JOURS_ECHEANCES}`);
+  const jusquau = new Date(Date.parse(`${aujourdhui}T00:00:00Z`) + jours * 86_400_000).toISOString().slice(0, 10);
+  const [lus, { champs, has_more }] = await Promise.all([tunnels(jeton), champsDe(jeton, "dealFields")]);
+  if (lus.has_more) throw new Error("This Pipedrive account has more than 500 pipelines; the pipeline cannot be found by its name");
+  const trouves = lus.items.filter((e) => memeNom(e.name, nomTunnel));
+  if (trouves.length !== 1) throw new Error(trouves.length ? `Several pipelines are named ${cite(nomTunnel)}` : `No pipeline named ${cite(nomTunnel)}`);
+  const tunnel = entier(trouves[0].id);
+  if (tunnel === undefined) throw INCONNUE("the pipelines");
+  if (has_more) throw new Error("This Pipedrive account has more than 500 deal fields; the field cannot be found by its name");
+  const nommes = [...champs].filter(([, c]) => memeNom(c.nom, nomChamp));
+  if (nommes.length !== 1) throw new Error(nommes.length ? `Several deal fields are named ${cite(nomChamp)}` : `No custom deal field named ${cite(nomChamp)}`);
+  const [code, champ] = nommes[0];
+  if (champ.type !== "date") throw new Error(`The field ${cite(champ.nom)} is of type ${cite(champ.type)}, not a date`);
+  // Les étapes du tunnel, pour les nommer : sans elles, les affaires sortent sans nom d'étape (sansNom).
+  const etapesLues = etapes(jeton, tunnel).then((x) => x.items, sansNom<Objet[]>([]));
+  // Lue plus tard : son refus (la limite du compte) ne reste jamais sans suite si la lecture des affaires échoue avant.
+  etapesLues.catch(() => undefined);
+  const lues: Objet[] = [];
+  let curseur: string | undefined;
+  for (let n = 0; ; n++) {
+    if (n === ECHEANCES_PAGES) throw new Error(`The pipeline ${cite(trouves[0].name)} has more than ${ECHEANCES_PAGE * ECHEANCES_PAGES} open deals; they cannot all be read`);
+    const q = new URLSearchParams({ pipeline_id: String(tunnel), status: "open", custom_fields: code, limit: String(ECHEANCES_PAGE), ...(curseur ? { cursor: curseur } : {}) });
+    const r = await pipedrive(jeton, "GET", `/api/v2/deals?${q}`);
+    const pg = page(r, "the deals");
+    lues.push(...pg.items);
+    if (!pg.has_more) break;
+    curseur = objet(objet(r).additional_data).next_cursor as string;
+  }
+  const etape = noms(await etapesLues);
+  const retenues: { a: Objet; jour: string }[] = [];
+  let sansDate = 0;
+  for (const a of lues) {
+    if (entier(a.id) === undefined) throw INCONNUE("the deals");
+    // Une affaire d'un autre tunnel, ou qui n'est pas ouverte, ne sort pas, quoi que Pipedrive rende.
+    if (a.pipeline_id !== tunnel || a.status !== "open") continue;
+    const valeurs = a.custom_fields;
+    if (valeurs !== undefined && valeurs !== null && (typeof valeurs !== "object" || Array.isArray(valeurs))) throw INCONNUE("the deals");
+    const v = valeurs && Object.hasOwn(valeurs, code) ? (valeurs as Objet)[code] : undefined;
+    if (v === undefined || v === null || v === "") {
+      sansDate++;
+      continue;
+    }
+    if (typeof v !== "string" || !JOUR_NU.test(v) || jourEcrit(v) !== v) throw INCONNUE("a date field");
+    if (v <= jusquau) retenues.push({ a, jour: v });
+  }
+  // Les échéances à venir d'abord, la plus proche en tête, puis les passées, la plus récente en tête : vingt mandats échus
+  // laissés ouverts ne cachent jamais une échéance à venir (relecture de la PR 616).
+  const rang = (j: string) => (j >= aujourdhui ? 0 : 1);
+  retenues.sort((x, y) => rang(x.jour) - rang(y.jour) || (x.jour === y.jour ? (entier(x.a.id) ?? 0) - (entier(y.a.id) ?? 0) : (x.jour < y.jour) === (rang(x.jour) === 0) ? -1 : 1));
+  return {
+    pipeline: borne(texte(trouves[0].name), TEXTE_MAX),
+    field: champ.nom,
+    until: jusquau,
+    items: retenues.slice(0, ECHEANCES_MAX).map(({ a, jour }) => ({ ...garder(affaire(a, etape.get(a.stage_id), undefined), ["title", "stage"]), date: jour })),
+    without_date: sansDate,
+    has_more: retenues.length > ECHEANCES_MAX,
+  };
+}
+
 export const actions = [
   action("search_persons", "SEARCH", "Find persons in Pipedrive by exact email address.", { email: { type: "SHORT_TEXT", displayName: "Email", description: "Email address of the person", required: true } }, async (jeton, p) => {
     const email = texte(p.email);
@@ -805,13 +898,16 @@ export const actions = [
   action(
     "create_activity",
     "WRITE",
-    "Create a task in Pipedrive with a subject, a due date and an optional note.",
+    "Create a task in Pipedrive with a subject, a due date, an optional note and, optionally, the deal it belongs to.",
     {
       subject: { type: "SHORT_TEXT", displayName: "Subject", description: "Subject of the task", required: true },
       note: { type: "LONG_TEXT", displayName: "Note" },
       due_date: { type: "SHORT_TEXT", displayName: "Due date", description: "Due date, YYYY-MM-DD", required: true },
+      deal_id: ID_AFFAIRE,
     },
     async (jeton, p) => {
+      // P3 : la tâche liée à une affaire, par son identifiant seulement (une fiche lue au pont, champs_fermes de pipedrive.json).
+      const deal = idFacultatif(p.deal_id, "deal_id");
       // La date seule, aucune heure ne part : une date nue, ou le jour qu'écrit un instant ISO complet (le sas l'a déjà
       // ramené au jour du titulaire). Rien d'autre, pas même une date suivie d'autres signes.
       const due_date = jourEcrit(p.due_date);
@@ -819,8 +915,8 @@ export const actions = [
       const subject = texte(p.subject);
       if (!subject) throw new Error("subject is required");
       const note = texte(p.note);
-      const corps = { subject, ...(note ? { note } : {}), due_date, type: "task" };
-      return garder(objet(donnees(await pipedrive(jeton, "POST", "/api/v2/activities", corps))), ["id", "subject", "note", "due_date", "type"]);
+      const corps = { subject, ...(note ? { note } : {}), due_date, type: "task", ...(deal === undefined ? {} : { deal_id: deal }) };
+      return garder(objet(donnees(await pipedrive(jeton, "POST", "/api/v2/activities", corps))), ["id", "subject", "note", "due_date", "type", "deal_id"]);
     },
   ),
   action(
@@ -864,6 +960,18 @@ export const actions = [
       if (affairesLues.length > AFFAIRES_OUVERTES_MAX) encore = true;
       return { items: affairesLues.slice(0, AFFAIRES_OUVERTES_MAX), has_more: encore };
     },
+  ),
+  action(
+    "list_deals_due",
+    "READ",
+    "List the open deals of one Pipedrive pipeline whose date custom field falls within the given number of days from today, overdue ones included: the upcoming ones first, the nearest first, then the overdue ones, the latest first; 20 at most. The pipeline and the field are given by their names.",
+    {
+      pipeline: { type: "SHORT_TEXT", displayName: "Pipeline", description: "Name of the pipeline", required: true },
+      field: { type: "SHORT_TEXT", displayName: "Field", description: "Name of the deals' date custom field", required: true },
+      today: { type: "SHORT_TEXT", displayName: "Today", description: "Today's date, YYYY-MM-DD", required: true },
+      days: { type: "NUMBER", displayName: "Days", description: "Number of days after today to include, from 0 to 3650", required: true },
+    },
+    async (jeton, p) => echeances(jeton, p),
   ),
   action(
     "add_note",

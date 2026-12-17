@@ -89,6 +89,13 @@
       "chemins": ["has_more", "items[].id", "items[].title", "items[].stage", "items[].pipeline", "items[].emails[]"],
       "plafond": 25,
       "exiges": ["items"]
+    },
+    "pipedrive_echeances": {
+      "outil": "list_deals_due",
+      "cle": true,
+      "chemins": ["pipeline", "field", "until", "has_more", "without_date", "items[].title", "items[].stage", "items[].date"],
+      "plafond": 20,
+      "exiges": ["items"]
     }
   },
   "fiches_lues": {
@@ -113,7 +120,8 @@
   },
   "champs_fermes": {
     "create_activity": {
-      "due_date": "jour"
+      "due_date": "jour",
+      "deal_id": "id_pipedrive"
     },
     "create_person": {
       "email": "courriel"

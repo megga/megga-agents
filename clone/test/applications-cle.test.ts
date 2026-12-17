@@ -830,7 +830,7 @@ const PIPEDRIVE_CAS: CasLot = {
   malFormee: { secret_text: "jeton.pipedrive.essai1" },
   hote: "api.pipedrive.com",
   verification: "/v1/users/me",
-  offertes: 22,
+  offertes: 23,
   lecture: { action: "list_stages", arguments: {}, chemin: "/api/v2/stages", marque: "ETAPE_ESSAI_PIPEDRIVE" },
 };
 /** Ce qui ne doit jamais être une lecture : une action qui détruit, oublie, fusionne, envoie, importe (son verbe en tête), l'argent. */
@@ -2406,11 +2406,12 @@ describe("Pipedrive (P1)", () => {
     expect(nu.status).toBe(401);
   });
 
-  it("les vingt-deux actions, et rien qui supprime ou fusionne ; le sujet n'annonce que ce qu'elles font", async () => {
+  it("les vingt-trois actions, et rien qui supprime ou fusionne ; le sujet n'annonce que ce qu'elles font", async () => {
     const { outils } = await worker().outils({ application: "pipedrive" });
-    // Le lot P2 du plan 29 : six écritures contrôlées et la recherche des affaires ouvertes d'une adresse.
+    // Le lot P2 du plan 29 : six écritures contrôlées et la recherche des affaires ouvertes d'une adresse ; P3, les échéances
+    // d'un tunnel (list_deals_due).
     expect(outils.map((o) => o.nom)).toEqual([
-      "add_note", "create_activity", "create_deal", "create_person", "get_deal", "get_organization", "get_person", "list_activities", "list_deal_fields", "list_deals", "list_notes", "list_person_deals",
+      "add_note", "create_activity", "create_deal", "create_person", "get_deal", "get_organization", "get_person", "list_activities", "list_deal_fields", "list_deals", "list_deals_due", "list_notes", "list_person_deals",
       "list_person_fields", "list_pipelines", "list_stages", "search_open_deals", "search_organizations", "search_persons", "update_deal_field", "update_deal_stage", "update_person",
       "update_person_field",
     ]);
@@ -2434,7 +2435,7 @@ describe("Pipedrive (P1)", () => {
     const genres = Object.fromEntries((await outilsDe(titulaire, "k-pipedrive")).map((o) => [o.nom, o.genre]));
     const ecrit = (n: string) => /^(create|add|update)_/.test(n);
     for (const nom of Object.keys(genres).filter((n) => !ecrit(n))) expect(genres[nom], nom).toBe("lire");
-    expect(Object.keys(genres).filter((n) => !ecrit(n))).toHaveLength(14);
+    expect(Object.keys(genres).filter((n) => !ecrit(n))).toHaveLength(15);
     expect(Object.keys(genres).filter(ecrit)).toHaveLength(8);
     for (const nom of Object.keys(genres).filter(ecrit)) expect(genres[nom], nom).not.toBe("lire");
     expect((await outil(jeton, "t_k-pipedrive__list_deals", {})).actions[0]).toMatchObject({ decision: "lu" });

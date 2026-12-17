@@ -2745,6 +2745,9 @@ const APPLIS_DEFAUT = {
   // pdTitre : le titre de l'affaire 11, à la place du sien (ce que l'extraction d'avancer-affaire relit) ; pdRelecturePanne :
   // la relecture de l'affaire 11 en 502.
   pdEtapeDeplacee: false, pdEtapeDouble: false, pdPersonne: null, pdDeuxAffaires: false, pdEcritureRefusee: false, pdTitre: null, pdRelecturePanne: false,
+  // P3 : pdMandats, des affaires de plus (le tunnel « Mandats » en général) ; pdMandatsSuite, une seconde page d'affaires,
+  // rendue au curseur, la première annonçant alors sa suite.
+  pdMandats: null, pdMandatsSuite: null, pdTunnelDouble: false,
   n1HorsForme: false, n1Piege: false, n1Erreur: false, n2Echec: false, codaLien: null, codaTexte: null, codaDocs: null, codaLignes: null, codaSuite: false,
   fsTicket: null, fsTickets: null, fsLimite: false,
   cbFactures: null, cbTransactions: null, cbLimite: false,
@@ -2890,6 +2893,8 @@ async function fauxPipedrive(url, methode, corps) {
       { id: 2, name: "Mandats", order_nr: 2, is_deleted: false },
       { id: 1, name: "TUNNEL_ESSAI_PIPEDRIVE", order_nr: 1, is_deleted: false, is_deal_probability_enabled: true },
       { id: 3, name: "Tunnel supprimé", order_nr: 3, is_deleted: true },
+      // P3 : pdTunnelDouble, un second tunnel « Mandats » (le nom relu sans majuscules ni blancs en trop).
+      ...(applis.pdTunnelDouble ? [{ id: 4, name: "mandats ", order_nr: 4, is_deleted: false }] : []),
     ]);
   // Les affaires : deux (un champ personnalisé, une étape inconnue), filtrées comme Pipedrive par tunnel, étape et personne.
   const affaires = [
@@ -2898,12 +2903,19 @@ async function fauxPipedrive(url, methode, corps) {
     // P2 : une affaire gagnée de la personne 5, jamais rendue aux affaires ouvertes ; une seconde ouverte, sur réglage.
     { id: 13, title: "Affaire gagnée", owner_id: 1, person_id: 5, org_id: 3, value: 500, currency: "CHF", status: "won", stage_id: 6, pipeline_id: 1, update_time: null, custom_fields: {} },
     ...(applis.pdDeuxAffaires ? [{ id: 14, title: "Seconde affaire", owner_id: 1, person_id: 5, org_id: 3, value: 0, currency: "CHF", status: "open", stage_id: 9, pipeline_id: 2, update_time: null, custom_fields: {} }] : []),
+    ...(applis.pdMandats ?? []),
   ];
   if (applis.pdEtapeDeplacee) affaires[0].stage_id = 6;
   if (methode === "GET" && p === "/api/v2/deals") {
     if (applis.pdAffairesForme) return json({ success: true, data: { items: [] }, additional_data: { next_cursor: null } });
     // P2 : le filtre `status` aussi, comme Pipedrive (« open » par défaut d'après la doc ; l'affaire gagnée n'en sort pas).
-    const gardees = affaires.filter((a) => ["pipeline_id", "stage_id", "person_id"].every((k) => !q.has(k) || String(a[k]) === q.get(k)) && a.status === (q.get("status") ?? "open"));
+    const garder = (l) => l.filter((a) => ["pipeline_id", "stage_id", "person_id"].every((k) => !q.has(k) || String(a[k]) === q.get(k)) && a.status === (q.get("status") ?? "open"));
+    const gardees = garder(affaires);
+    // P3 : une seconde page, rendue au curseur de la première.
+    if (applis.pdMandatsSuite)
+      return q.get("cursor") === "curseur-essai-pipedrive"
+        ? json({ success: true, data: garder(applis.pdMandatsSuite), additional_data: { next_cursor: null } })
+        : json({ success: true, data: gardees, additional_data: { next_cursor: "curseur-essai-pipedrive" } });
     return page(applis.n1HorsForme ? plusieurs(26, (i) => ({ ...affaires[0], id: 100 + i })) : gardees);
   }
   const enPlus = applis.pdChampsEnPlus ?? [];
@@ -2967,6 +2979,8 @@ async function fauxPipedrive(url, methode, corps) {
     return ok({ ...base, ...recu, id: ecrites[`${methode} ${p}`], ...(p === "/v1/notes" ? { add_time: "2026-12-17 10:00:00" } : {}) });
   }
   if (methode === "POST" && (p === "/api/v2/persons" || p === "/api/v2/activities")) {
+    // P3 : la tâche refusée par Pipedrive aussi (400).
+    if (applis.pdEcritureRefusee && p === "/api/v2/activities") return json({ success: false, error: "Validation failed", errorCode: 400 }, 400);
     let recu = {};
     try {
       recu = JSON.parse(corps);

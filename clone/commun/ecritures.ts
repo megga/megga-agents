@@ -226,7 +226,7 @@ function formeNommee(f: FormeNommee, ...ou: Parameters<typeof lieu>): Forme {
  * (choix de Julien du 12.12.2026) ; ni un auteur choisi par le modèle. Aucune modification n'est offerte : sur un article
  * déjà publié, elle mettrait le nouveau texte en ligne, quel que soit son statut. Un article seul (la piece, postOnlyProps)
  * n'a pas « acf » ; une page seule a les siens (pageOnlyProps). Un contact PandaDoc : son téléphone, et son adresse e-mail
- * avec sa forme. Une tâche Pipedrive (applications/sources/pipedrive/src/actions.ts) : sa date d'échéance seule ; son type
+ * avec sa forme. Une tâche Pipedrive (applications/sources/pipedrive/src/actions.ts) : sa date d'échéance, et l'affaire liée posée par une fiche lue ; son type
  * est posé par l'action, et aucune heure ne part. Une personne créée : son adresse e-mail, à sa forme.
  */
 export function tableChampsFermes(applications: readonly FichierApplication[]): Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, Forme>>>>>> {

@@ -95,6 +95,12 @@
    "affaires_pipedrive"
   ],
   [
+   "crm__creer_tache_affaire_lue",
+   "pipedrive",
+   "deal_id",
+   "affaires_pipedrive"
+  ],
+  [
    "comptabilite__factures_en_retard",
    "zoho_books",
    "organization_id",

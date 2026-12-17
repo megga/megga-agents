@@ -97,9 +97,9 @@ beforeEach(async () => {
 
 describe("W16 : les quatre graphes, relus au chargement", () => {
   it("à la fin de crm.json, version 1, de MEGGA, recopiés sous leurs spécialistes, dans l'ordre", () => {
-    // P2 (17.12.2026) : avancer-affaire vient après les quatre de W16, la dernière de crm.json.
-    expect((PARTAGES_PAR_FAMILLE.crm as Json[]).slice(-5, -1).map((x) => x.nom)).toEqual(W16);
-    expect((PARTAGES_PAR_FAMILLE.crm as Json[]).at(-1)!.nom).toBe("avancer-affaire");
+    // P2 (17.12.2026) : avancer-affaire vient après les quatre de W16 ; P3, compte-rendu-visite et echeances-mandats après lui.
+    expect((PARTAGES_PAR_FAMILLE.crm as Json[]).slice(-7, -3).map((x) => x.nom)).toEqual(W16);
+    expect((PARTAGES_PAR_FAMILLE.crm as Json[]).slice(-3).map((x) => x.nom)).toEqual(["avancer-affaire", "compte-rendu-visite", "echeances-mandats"]);
     for (const nom of W16) {
       const x = partage(nom);
       expect(x.specialistes, nom).toEqual(RATTACHES[nom]);

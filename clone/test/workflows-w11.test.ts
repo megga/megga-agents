@@ -507,7 +507,8 @@ describe("la couture des écritures contrôlées", () => {
     expect(Object.keys(CHAMPS_FERMES)).toEqual(["brevo", "mailerlite", "close", "folk", "wordpress", "pandadoc", "pipedrive", "coda", "capsule_crm", "freshservice", "ghost", "googlesheets", "googledocs"]);
     for (const a of ["wordpress", "pandadoc", "pipedrive"]) expect(Object.keys(CHAMPS_FERMES[a]), a).toEqual(Object.keys(ECRITURES_CONTROLEES[a]));
     // La tâche Pipedrive : sa date seule, en plus de ses deux textes ; ni son type ni une heure (posés par l'action, ou jamais).
-    expect(Object.keys(champsFermes("pipedrive", "create_activity")!)).toEqual(["due_date"]);
+    // P3 : son affaire, un identifiant que seule une fiche lue pose (crm__creer_tache_affaire_lue).
+    expect(Object.keys(champsFermes("pipedrive", "create_activity")!)).toEqual(["due_date", "deal_id"]);
     expect(Object.isFrozen(CHAMPS_FERMES.wordpress.create_blog_post) && Object.isFrozen(CHAMPS_FERMES.wordpress.create_site_page) && Object.isFrozen(CHAMPS_FERMES.pandadoc.send_document)).toBe(true);
     // Ni l'auteur d'un article : refusé (« champ »).
     const article = ["status", "date", "slug", "featured_media", "comment_status", "ping_status", "categories", "tags", "sticky", "format"];
