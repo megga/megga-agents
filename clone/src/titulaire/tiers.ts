@@ -4,7 +4,7 @@
 // accord du titulaire. Le relais seul lui parle. Aucun outil tiers en niveau Strict.
 
 import { contientA } from "../../passerelle/src/classes";
-import { lectureDeclaree, nomTiers, recoitDesCellules } from "../../commun/gestes";
+import { grilleDe, lectureDeclaree, nomTiers, recoitDesCellules } from "../../commun/gestes";
 import { coupeReponseCle, coupeReponseDe, empreinteCoupe } from "../../commun/coupes";
 import { TABLES_CHANGEES } from "../../commun/empreinte";
 import { cheminControle, descriptionControlee, destinatairesDe, ECRITURES_CONTROLEES, ecritureControlee, ecritureLue, extractionsDe, textesControles, type EcritureControlee } from "../../commun/ecritures";
@@ -1799,8 +1799,11 @@ export function extraitsAuOui(m: Magasin, modele: string, e: Record<string, unkn
   const id = modele.slice(PREFIXE.length, modele.indexOf("__"));
   const o = gardeDe(m, modele);
   if (!o || !estComposio(id)) return [];
+  // Seulement pour une écriture par grille (lot A8, commun/gestes.ts, grilleDe) : jamais pour une lecture du classeur.
+  const application = id.slice(COMPOSIO.length);
+  if (!grilleDe(application, o.nom)) return [];
   const extraits: Extrait[] = [];
-  for (const [chemin, forme] of Object.entries(extractionsDe(id.slice(COMPOSIO.length), o.nom))) {
+  for (const [chemin, forme] of Object.entries(extractionsDe(application, o.nom))) {
     const adresse = e[chemin];
     if (!ADRESSES_ECRITES.has(forme) || typeof adresse !== "string" || !ADRESSES_GOOGLE[forme].test(adresse)) continue;
     const identifiant = identifiantGoogle(forme, adresse);

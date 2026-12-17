@@ -43,7 +43,7 @@ import { COUPES_REPONSE, type CoupeReponse, type CoupeReponseDef } from "./coupe
 import { applicationCle, applicationDesWorkflows, champsExclusDe } from "./applications";
 import { champsControles, champsFermes, cheminControle, cheminFermeListe, DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ECRITURES_CONTROLEES, extractionsDe, luControlePermis, ROLE_PANDADOC, valeurFermee } from "./ecritures";
 import { definition } from "./specialistes";
-import { ADRESSES_ECRITES, LETTRE_COLONNE_GOOGLE, LIGNE_GOOGLE, ONGLET_GOOGLE } from "./adresses-google";
+import { ADRESSES_ECRITES, formeAdresseGoogle, LETTRE_COLONNE_GOOGLE, LIGNE_GOOGLE, ONGLET_GOOGLE } from "./adresses-google";
 import { CLES_FACULTATIVES, CLES_REQUISES, FORMES_IDENTIFIANTS, formeDeLien, nomDeForme, PROPRIETE_SEARCH_CONSOLE, TABLE_AIRTABLE } from "./identifiants";
 import { APPLICATIONS, ApplicationsInvalides, lieu, parApplication, parCle, type DeclarationFicheLue, type FichierApplication } from "./tables-applications";
 
@@ -1236,13 +1236,16 @@ export function lireGeste(nom: string, x: unknown, familles: Record<string, stri
     // Une propriété Search Console compte comme un lien donné par le titulaire (src/titulaire/moteur.ts, liensDonnes) : pour
     // une lecture seulement, jamais pour un geste qui engage. Lue par sa forme nommée (formeDeLien), quel que soit son nom.
     // Lot A8 (choix de Julien du 17.12.2026) : l'adresse d'un classeur Google aussi dans un geste qui engage (ADRESSES_ECRITES),
-    // proposé, dont le « oui » rebâtit la paire (src/titulaire/tiers.ts, extraitsAuOui) ; jamais celle d'un document.
+    // proposé, dont le « oui » rebâtit la paire (src/titulaire/tiers.ts, extraitsAuOui) ; jamais celle d'un document, et
+    // seulement vers un outil qui a une grille (grilleDe) : jamais une lecture de Sheets mise dans un geste qui engage.
+    const ecritParGrille = x.genre === "engager" && typeof c.outil === "string" && !!grilleDe(app, c.outil);
+    const adresseEcrite = (forme: string | undefined) => ecritParGrille && formeAdresseGoogle(forme) && ADRESSES_ECRITES.has(forme);
     for (const f of NOMS_FORMES)
-      if (c[f] !== undefined && formeDeLien(f) && x.genre !== "lire" && !(x.genre === "engager" && ADRESSES_ECRITES.has(nomDeForme(f) as never))) refus(`${app} : ${f} hors d'une lecture`);
+      if (c[f] !== undefined && formeDeLien(f) && x.genre !== "lire" && !adresseEcrite(nomDeForme(f))) refus(`${app} : ${f} hors d'une lecture`);
     // Un champ de l'outil fermé à une adresse Google (bloc G, extractionsDe) : posé seulement par une lecture, et seulement à la
     // même forme d'adresse, dont le pont extrait l'identifiant.
     for (const [ch, forme] of Object.entries(extractionsDe(app, c.outil as string)))
-      if ((x.genre !== "lire" && !ADRESSES_ECRITES.has(forme)) || !NOMS_FORMES.some((f) => nomDeForme(f) === forme && ((c[f] as unknown[] | undefined) ?? []).includes(ch))) refus(`${app} : adresse « ${ch} » sans sa forme`);
+      if ((x.genre !== "lire" && !adresseEcrite(forme)) || !NOMS_FORMES.some((f) => nomDeForme(f) === forme && ((c[f] as unknown[] | undefined) ?? []).includes(ch))) refus(`${app} : adresse « ${ch} » sans sa forme`);
     const constantes = vide<Scalaire>();
     if (c.constantes !== undefined) {
       if (!objet(c.constantes) || !Object.keys(c.constantes).length || Object.keys(c.constantes).length > BORNES.champs) refus(`${app} : constantes invalides`);

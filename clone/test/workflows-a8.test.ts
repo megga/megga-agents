@@ -184,6 +184,12 @@ describe("la table : deux écritures de Sheets, par la lettre des colonnes", () 
       })],
     ] as const)
       expect(f, quoi).toThrow(GestesInvalides);
+    // L'adresse d'un classeur dans un geste qui engage, vers un outil de Sheets sans grille (la lecture) : refusée au chargement.
+    const lecture = structuredClone(table) as Json;
+    lecture.gestes[A].applications.googlesheets = structuredClone(lecture.gestes.tableurs_bases__lire_table.applications.googlesheets);
+    expect(lecture.gestes[A].applications.googlesheets.outil).toBe("GOOGLESHEETS_VALUES_GET");
+    expect(grilleDe("googlesheets", "GOOGLESHEETS_VALUES_GET")).toBeUndefined();
+    expect(() => lireGestes(lecture)).toThrow(/googlesheets : classeurs_google hors d'une lecture/);
     // Une adresse de document dans un geste qui engage : jamais, même sur un outil qui la ferme.
     const docs = structuredClone(table) as Json;
     docs.gestes.documents_notes__completer_page.applications.googledocs = { outil: "GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT", version: "20261214_00", champs: { page: "document_id" }, documents_google: ["document_id"], coupe: "docs_texte" };
@@ -295,7 +301,7 @@ describe("ajouter-ligne et mettre-a-jour-ligne par Google Sheets", () => {
   });
 });
 
-describe("le sas relit les valeurs mises bout à bout", () => {
+describe("le pont juge les valeurs jointes, dans l'ordre des paires et dans celui des colonnes", () => {
   it("un numéro de carte coupé entre deux colonnes, dans leur ordre ou non : refusé, rien n'est proposé, rien ne part", async () => {
     const { titulaire } = await titulaireAvec("a8-sas@exemple.fr", "googlesheets");
     for (const [l1, l2] of [["A", "B"], ["B", "A"]]) {
@@ -307,6 +313,24 @@ describe("le sas relit les valeurs mises bout à bout", () => {
     // Chaque moitié seule passe : c'est bien la jonction qui est refusée.
     const r = await lancer(titulaire, AJOUT, { ...AJOUT_ENTREE, colonne_1: "A", valeur_1: "4111 1111", colonne_2: "C", valeur_2: "x" });
     expect(r).toMatchObject({ etat: "en_pause" });
+  });
+
+  it("modifier : une carte ou un IBAN coupés entre deux colonnes, dans l'ordre des paires ou des colonnes, refusés ; rien n'est proposé, rien ne part", async () => {
+    const { titulaire } = await titulaireAvec("a8-sas-maj@exemple.fr", "googlesheets");
+    // Les deux ordres d'accord ; dans l'ordre des paires seulement (D puis B) ; dans l'ordre des colonnes seulement (la fin
+    // donnée d'abord, en D).
+    for (const [debut, fin] of [["4111 1111", "1111 1111"], ["BE68 5390", "0754 7034"]])
+      for (const [l1, v1, l2, v2] of [["B", debut, "D", fin], ["D", debut, "B", fin], ["D", fin, "B", debut]]) {
+        const r = await lancer(titulaire, MISE_A_JOUR, { ...MAJ_ENTREE, colonne_1: l1, valeur_1: v1, colonne_2: l2, valeur_2: v2 });
+        expect(await etat(titulaire, r.id), `${l1} ${v1} | ${l2} ${v2}`).toBe("echec");
+        expect(await enAttente(titulaire, r.id)).toEqual([]);
+      }
+    expect(await executions()).toEqual([]);
+    // Chaque moitié seule passe : c'est bien la jonction qui est refusée.
+    for (const v of ["4111 1111", "BE68 5390"]) {
+      const r = await lancer(titulaire, MISE_A_JOUR, { ...MAJ_ENTREE, colonne_1: "B", valeur_1: v, colonne_2: "D", valeur_2: "x" });
+      expect(r, v).toMatchObject({ etat: "en_pause" });
+    }
   });
 });
 
@@ -347,6 +371,8 @@ describe("le « oui » : la paire rebâtie pour un workflow seulement", () => {
     expect(await paires(AJOUTER, { spreadsheetId: ID_C })).toEqual([]);
     expect(await paires(AJOUTER, { spreadsheetId: DOCUMENT })).toEqual([]);
     expect(await paires("envoyer_mail", { a: CLASSEUR })).toEqual([]);
+    // La lecture du classeur, sans grille : aucune paire rebâtie, même avec l'adresse à sa forme.
+    expect(await paires("t_c-googlesheets__GOOGLESHEETS_VALUES_GET", { spreadsheet_id: CLASSEUR, range: "Feuille 1" })).toEqual([]);
   });
 
   it("le fichier de Sheets changé entre la proposition et le « oui » : rien ne part, le workflow en échec gestes_changes", async () => {
@@ -395,6 +421,10 @@ describe("le plancher d'Excel, de Word, de OneDrive, de Dropbox et de Box", () =
       expect(auPlancher(ecriture(o)), o).toBe(false);
       expect(genreTiers(ecriture(o) as never, serveur(a)), o).toBe("engager");
     }
+    // Un outil marqué lecture dont le nom commence par GET : « lire » hors du plancher, « engager » une fois au plancher.
+    expect(genreTiers(lecture("DROPBOX_GET_METADATA") as never, serveur("dropbox"))).toBe("lire");
+    expect(auPlancherDeclare("dropbox", "DROPBOX_GET_COPY_REFERENCE")).toBe(true);
+    expect(genreTiers(lecture("DROPBOX_GET_COPY_REFERENCE") as never, serveur("dropbox"))).toBe("engager");
     // Les deux écritures de Sheets : « engager », proposées, jamais au plancher.
     for (const o of ["GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND", "GOOGLESHEETS_UPDATE_VALUES_BATCH"]) {
       expect(auPlancherDeclare("googlesheets", o), o).toBe(false);

@@ -2111,16 +2111,16 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
       envoyes.push(col, val);
     }
     if (!paires.length) throw new Echec("entrée du geste incomplète", "pont_entree");
+    // Les valeurs jointes, jugées ici avant de poser l'entrée, dans l'ordre des paires et dans l'ordre des colonnes : le sas
+    // (tiers.cellulesJointes) ne les voit pas toujours bout à bout (une modification intercale la plage de chaque cellule), et
+    // un numéro coupé entre deux cellules reste refusé, pour un ajout comme pour une modification.
+    const rangs = paires.map(([l]) => rangDeLaLettre(l));
+    const parRang = paires.map(([, v], i) => [rangs[i], v] as const).sort((x, y) => x[0] - y[0]);
+    for (const jointes of [paires.map(([, v]) => v).join(" "), parRang.map(([, v]) => v).join(" ")])
+      if (contientA(jointes) || contientSecret(jointes)) throw new Echec("donnée sensible vers un outil tiers", "pont_sensible");
     if (regleGrille.genre === "ajout") {
-      const rangs = paires.map(([l]) => rangDeLaLettre(l));
       const rangee: (string | null)[] = Array.from({ length: Math.max(...rangs) }, () => null);
       paires.forEach(([, v], i) => (rangee[rangs[i] - 1] = v));
-      // Le sas lit les valeurs dans l'ordre des colonnes (tiers.cellulesJointes) : lues ici aussi dans l'ordre des paires, un
-      // numéro coupé entre deux cellules reste refusé.
-      if (rangs.some((r, i) => i > 0 && r < rangs[i - 1])) {
-        const jointes = paires.map(([, v]) => v).join(" ");
-        if (contientA(jointes) || contientSecret(jointes)) throw new Echec("donnée sensible vers un outil tiers", "pont_sensible");
-      }
       poser(regleGrille.plage, ongletEntier(onglet));
       poser(regleGrille.valeurs, [rangee]);
       chemins.push(regleGrille.plage, regleGrille.valeurs);
