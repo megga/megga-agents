@@ -13,6 +13,8 @@ import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
+import { COUPES_REPONSE } from "../commun/coupes";
+import { FICHES_LUES, FORMES_FERMEES } from "../commun/gestes";
 
 type Json = Record<string, any>;
 
@@ -98,7 +100,8 @@ beforeEach(async () => {
 });
 afterEach(regler);
 
-const CRM = ["crm__chercher_contact", "crm__creer_contact", "crm__creer_tache", "crm__affaires"];
+// Le bloc P du plan 29 (17.12.2026) y ajoute la lecture des tâches ouvertes.
+const CRM = ["crm__chercher_contact", "crm__creer_contact", "crm__creer_tache", "crm__affaires", "crm__taches_ouvertes"];
 
 describe("la table des gestes : Pipedrive pour le CRM", () => {
   it("la table : chaque outil nommé pour pipedrive existe dans l'intégration", async () => {
@@ -250,8 +253,8 @@ describe("les quatre workflows CRM sur Pipedrive", () => {
     const r = await lancerPar(titulaire, "sales-pipeline-analyst.revue-pipeline", { sujet: "Le pipeline" });
     expect(r.etat).not.toBe("echec");
     const recus = await versPipedrive();
-    expect(recus.map((x) => x.methode)).toEqual(["GET", "GET"]);
-    expect(recus.map((x) => x.chemin).sort()).toEqual(["/api/v2/deals", "/api/v2/stages"]);
+    expect(recus.map((x) => x.methode)).toEqual(["GET", "GET", "GET"]);
+    expect(recus.map((x) => x.chemin).sort()).toEqual(["/api/v2/deals", "/api/v2/pipelines", "/api/v2/stages"]);
     // Le résumé est bâti sur ce contenu : la consigne de rédaction porte le nom de l'étape, jamais le jeton.
     const consigne = (await consignes()).at(-1)!;
     expect(consigne).toContain("ETAPE_ESSAI_PIPEDRIVE");
@@ -387,7 +390,7 @@ describe("HubSpot et Pipedrive branchés : l'application nommée au lancement", 
       await lancerPar(titulaire, FICHE[0], { ...FICHE[1], application: crm });
       await lancerPar(titulaire, REVUE[0], { ...REVUE[1], application: crm });
       if (crm === "pipedrive") {
-        expect((await versPipedrive()).map((x) => `${x.methode} ${x.chemin}`).sort()).toEqual(["GET /api/v2/deals", "GET /api/v2/persons/search", "GET /api/v2/stages"]);
+        expect((await versPipedrive()).map((x) => `${x.methode} ${x.chemin}`).sort()).toEqual(["GET /api/v2/deals", "GET /api/v2/persons/search", "GET /api/v2/pipelines", "GET /api/v2/stages"]);
         expect(await executions()).toEqual([]);
       } else {
         expect(await executions()).toEqual(["HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "HUBSPOT_LIST_DEALS"]);
@@ -431,7 +434,7 @@ describe("HubSpot et Pipedrive branchés : l'application nommée au lancement", 
       });
     // Sans nom : plus de refus, le défaut (Pipedrive) sert.
     expect(await lancerDepuis("Fais la revue du pipeline, sujet : Le pipeline", { sujet: "Le pipeline" })).toMatchObject({ status: "started" });
-    expect((await versPipedrive()).map((x) => x.chemin).sort()).toEqual(["/api/v2/deals", "/api/v2/stages"]);
+    expect((await versPipedrive()).map((x) => x.chemin).sort()).toEqual(["/api/v2/deals", "/api/v2/pipelines", "/api/v2/stages"]);
     expect(await executions()).toEqual([]);
     await viderJournaux();
     // Un nom que le titulaire n'a pas écrit : refusé.
@@ -444,12 +447,12 @@ describe("HubSpot et Pipedrive branchés : l'application nommée au lancement", 
     expect(await versPipedrive()).toEqual([]);
     await viderJournaux();
     expect(await lancerDepuis("Fais la revue du pipeline dans Pipedrive, sujet : Le pipeline", { sujet: "Le pipeline", application: "pipedrive" })).toMatchObject({ status: "started" });
-    expect((await versPipedrive()).map((x) => x.chemin).sort()).toEqual(["/api/v2/deals", "/api/v2/stages"]);
+    expect((await versPipedrive()).map((x) => x.chemin).sort()).toEqual(["/api/v2/deals", "/api/v2/pipelines", "/api/v2/stages"]);
     expect(await executions()).toEqual([]);
     // Le nom tapé avec des espaces autour : comparé sans eux (point 5 de la note du 13.12.2026).
     await viderJournaux();
     expect(await lancerPar(titulaire, REVUE[0], { ...REVUE[1], application: " Pipedrive " })).toMatchObject({ etat: "en_pause" });
-    expect((await versPipedrive()).map((x) => x.chemin).sort()).toEqual(["/api/v2/deals", "/api/v2/stages"]);
+    expect((await versPipedrive()).map((x) => x.chemin).sort()).toEqual(["/api/v2/deals", "/api/v2/pipelines", "/api/v2/stages"]);
     // Sans le titulaire (quelque chose a été lu, une routine), les quatre ne vont jamais jusqu'au choix de l'application :
     // repondre-prospect est refusé plus tôt (reserveAuTitulaire), les trois autres sont à lui seul.
     const sans = await dans(titulaire, async (m) => {
@@ -517,5 +520,123 @@ describe("le lancement juge l'application qui servira, et la garde (points 1 et 
     expect((await lignes(titulaire, "SELECT etat FROM workflows WHERE id = ?", r.id))[0].etat).toBe("echec");
     expect(await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = 'workflows_echecs_pont_non_connectee'")).toEqual([{ valeur: 1 }]);
     expect(await executions()).toEqual([]);
+  });
+});
+
+// Le lot P1 du bloc P du plan 29 (17.12.2026) : les deux lectures d'avant reçoivent leur coupe (I4 de la relecture du même
+// jour), la recherche d'une personne sa fiche lue, et Pipedrive porte les tâches ouvertes.
+describe("le bloc P : les coupes des gestes, la fiche lue, les tâches ouvertes", () => {
+  const compteur = async (titulaire: string, nom: string) => ((await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = ?", nom))[0]?.valeur as number | undefined) ?? 0;
+  const etat = async (titulaire: string, id: string) => (await lignes(titulaire, "SELECT etat FROM workflows WHERE id = ?", id))[0]?.etat;
+  /** Un lancement par le titulaire dont chaque champ est écrit exactement par lui : ce qu'exige la fiche lue. */
+  const lancerExact = (titulaire: string, id: string, entree: Json) => lancerPar(titulaire, id, entree, { exacts: Object.keys(entree) });
+  const NOTER = { courriel: "ada@exemple.fr", sujet: "Rendez-vous du 12" };
+
+  it("la table : les trois lectures nomment leur coupe, de la voie à clé ; la fiche lue relit la recherche par « has_more »", () => {
+    for (const [geste, outil, coupe] of [["crm__chercher_contact", "search_persons", "pipedrive_personnes"], ["crm__affaires", "list_deals", "pipedrive_affaires"], ["crm__taches_ouvertes", "list_activities", "pipedrive_taches"]]) {
+      expect(GESTES.get(geste)!.applications.pipedrive, geste).toMatchObject({ outil, coupe });
+      expect(COUPES_REPONSE[coupe as keyof typeof COUPES_REPONSE], coupe).toMatchObject({ application: "pipedrive", outil, cle: true });
+    }
+    expect(GESTES.get("crm__taches_ouvertes")!.applications.pipedrive.champs).toEqual({ jusquau: "due_before" });
+    expect(FICHES_LUES.pipedrive.crm__chercher_contact).toEqual({
+      outil: "search_persons", coupe: "pipedrive_personnes", liste: "items", identifiant: "id", adresses: "emails[]", forme: "personnes_pipedrive", entiere: { encore: "has_more" },
+    });
+    expect(FORMES_FERMEES.personnes_pipedrive.test("5")).toBe(true);
+    for (const v of ["", "5a", "-5", "1234567890123456"]) expect(FORMES_FERMEES.personnes_pipedrive.test(v), v).toBe(false);
+  });
+
+  it("revue-pipeline et fiche-avant-rendez-vous : la coupe faite, les identifiants et les coordonnées hors de la consigne", async () => {
+    const { titulaire } = await titulaireAvec("pd-p-coupes@exemple.fr");
+    const r = await lancerPar(titulaire, "sales-pipeline-analyst.revue-pipeline", { sujet: "Le pipeline" });
+    expect(r.etat).not.toBe("echec");
+    const revue = (await consignes()).at(-1)!;
+    for (const t of ["Affaire essai", "ETAPE_ESSAI_PIPEDRIVE", "TUNNEL_ESSAI_PIPEDRIVE", "2027-01-15"]) expect(revue, t).toContain(t);
+    expect(revue).not.toMatch(/stage_id|pipeline_id|person_id|org_id/);
+    await viderJournaux();
+    await lancerPar(titulaire, FICHE[0], FICHE[1]);
+    const fiche = (await consignes()).join("\n");
+    // Les noms partent masqués vers le modèle (le filtre des données personnelles) : la fiche se reconnaît à ses clés.
+    for (const k of ["name", "emails", "organization"]) expect(fiche, k).toContain(`\\"${k}\\"`);
+    expect(fiche).not.toMatch(/\+4121|champ perso|Note libre/);
+    expect(await compteur(titulaire, "tiers_coupes_absentes")).toBe(0);
+    expect(await compteur(titulaire, "tiers_coupes_refusees")).toBe(0);
+  });
+
+  it("une réponse plus longue que sa coupe : la lecture échoue, rien n'est rédigé ; un mot de passe dans un champ gardé : de même", async () => {
+    const { titulaire } = await titulaireAvec("pd-p-forme@exemple.fr");
+    // Vingt-six affaires : hors de la coupe. Les personnes n'y sont plus : la recherche n'en rend jamais plus de cinq.
+    for (const [reglage, nom, lances] of [[{ n1HorsForme: true }, "tiers_coupes_refusees", [REVUE]], [{ n1Piege: true }, "tiers_coupes_secrets", [REVUE, FICHE]]] as [Json, string, (typeof REVUE)[]][]) {
+      await regler();
+      await reglerApplications(reglage);
+      await viderJournaux();
+      const avant = await compteur(titulaire, nom);
+      for (const [id, entree] of lances) {
+        const r = await lancerPar(titulaire, id, entree);
+        expect(r, `${nom} ${id}`).toMatchObject({ etat: "echec" });
+        expect(await propositions(titulaire, r.id)).toEqual([]);
+      }
+      expect(await compteur(titulaire, nom), nom).toBe(avant + lances.length);
+      expect(await consignes(), nom).toEqual([]);
+    }
+  });
+
+  it("taches-du-jour : les tâches de l'utilisateur du jeton, échues avant demain, résumées ; aucune d'un autre utilisateur", async () => {
+    const { titulaire } = await titulaireAvec("pd-p-taches@exemple.fr");
+    const r = await lancerPar(titulaire, "sales-outreach.taches-du-jour", { sujet: "Mes tâches" });
+    expect(r.etat).not.toBe("echec");
+    const recus = await versPipedrive();
+    expect(recus.map((x) => `${x.methode} ${x.chemin}`)).toEqual(["GET /v1/users/me", "GET /api/v2/activities"]);
+    expect(Object.fromEntries(new URLSearchParams(recus[1].q))).toEqual({ owner_id: "1", done: "false", sort_by: "due_date", sort_direction: "asc", limit: "500" });
+    const consigne = (await consignes()).at(-1)!;
+    for (const t of ["Rappel du vendeur", "2026-12-01", "Visite du bien"]) expect(consigne, t).toContain(t);
+    // Ni la tâche de janvier 2099, ni celle sans échéance, ni celle d'un autre utilisateur ; ni identifiant, ni jeton.
+    expect(consigne).not.toMatch(/Relance de janvier|Sans échéance|TACHE_D_UN_AUTRE|deal_id|Note de tâche/);
+    expect(consigne).not.toContain(JETON);
+    for (const p of await propositions(titulaire, r.id)) expect(p.outil).toBe("envoyer_mail");
+  });
+
+  it("taches-du-jour, aucune tâche échue : la lecture vide passe, rien n'échoue", async () => {
+    const { titulaire } = await titulaireAvec("pd-p-taches-vide@exemple.fr");
+    await reglerApplications({ pdActivites: [] });
+    const r = await lancerPar(titulaire, "sales-outreach.taches-du-jour", { sujet: "Mes tâches" });
+    expect(r.etat).not.toBe("echec");
+    expect((await consignes()).at(-1)).toContain('\\"items\\":[]');
+  });
+
+  it("taches-du-jour, la limite du compte atteinte : le workflow échoue, rien n'est rédigé", async () => {
+    const { titulaire } = await titulaireAvec("pd-p-taches-limite@exemple.fr");
+    await reglerApplications({ limite: true });
+    const r = await lancerPar(titulaire, "sales-outreach.taches-du-jour", { sujet: "Mes tâches" });
+    expect(r).toMatchObject({ etat: "echec" });
+    expect(await consignes()).toEqual([]);
+  });
+
+  it("noter-echange : le calcul de la fiche lue passe ; la note attend son geste (P2)", async () => {
+    const { titulaire } = await titulaireAvec("pd-p-fiche@exemple.fr");
+    await recu(titulaire, "ada@exemple.fr", "Rendez-vous du 12", "Merci pour l'échange, nous signons la semaine prochaine.");
+    const r = await lancerExact(titulaire, "sales-outreach.noter-echange", NOTER);
+    // Le calcul « fiche_lue » ne refuse plus : la recherche, sa relecture, les mails et la rédaction se font. Le workflow
+    // s'arrête ensuite au geste de la note, que Pipedrive ne porte pas encore (P2) : aucune application pour lui.
+    expect(await compteur(titulaire, "workflows_echecs_reponse_refusee")).toBe(0);
+    expect((await consignes()).at(-1)).toContain("<contact>");
+    expect((await consignes()).at(-1)).toContain('\\"organization\\"');
+    expect(await etat(titulaire, r.id)).toBe("echec");
+    expect(await compteur(titulaire, "workflows_echecs_pont_aucune")).toBe(1);
+    expect((await versPipedrive()).map((x) => `${x.methode} ${x.chemin}`)).toEqual(["GET /api/v2/persons/search"]);
+    expect(await propositions(titulaire, r.id)).toEqual([]);
+  });
+
+  it("noter-echange : deux personnes à la même adresse, une suite annoncée ou aucune personne : la fiche lue refuse, rien n'est rédigé", async () => {
+    const { titulaire } = await titulaireAvec("pd-p-fiche-refus@exemple.fr");
+    let n = 0;
+    for (const [reglage, entree] of [[{ pdHomonyme: true }, NOTER], [{ pdSuite: ["/api/v2/persons/search"] }, NOTER], [{}, { ...NOTER, courriel: "inconnue@exemple.fr" }]] as [Json, Json][]) {
+      await regler();
+      await reglerApplications(reglage);
+      await viderJournaux();
+      const r = await lancerExact(titulaire, "sales-outreach.noter-echange", entree);
+      expect(await etat(titulaire, r.id), JSON.stringify(reglage)).toBe("echec");
+      expect(await compteur(titulaire, "workflows_echecs_reponse_refusee"), JSON.stringify(reglage)).toBe(++n);
+      expect(await consignes()).toEqual([]);
+    }
   });
 });

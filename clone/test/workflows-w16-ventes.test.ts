@@ -148,7 +148,8 @@ describe("W16 : les quatre graphes, relus au chargement", () => {
     expect(apps("crm__noter_contact")).toEqual(["hubspot", "salesforce", "capsule_crm"]);
     expect(apps("crm__noter_affaire")).toEqual(["hubspot", "salesforce", "capsule_crm", "dynamics365"]);
     expect(apps("crm__creer_affaire")).toEqual(["hubspot", "dynamics365"]);
-    expect(apps("crm__taches_ouvertes")).toEqual(["hubspot", "salesforce", "zoho", "dynamics365", "capsule_crm", "attio", "close", "folk"]);
+    // Pipedrive : le bloc P du plan 29 (17.12.2026).
+    expect(apps("crm__taches_ouvertes")).toEqual(["hubspot", "salesforce", "zoho", "dynamics365", "capsule_crm", "attio", "close", "folk", "pipedrive"]);
     expect(GESTES.has("crm__modifier_etape")).toBe(false);
     for (const [nom, x] of GESTES) if (nom.startsWith("crm__") && x.applications.hubspot) expect(x.applications.hubspot.version, nom).toBe("20261211_00");
     expect(GESTES.get("crm__creer_affaire")!.lus).toEqual(["montant"]);

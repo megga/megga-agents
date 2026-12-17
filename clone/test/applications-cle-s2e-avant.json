@@ -297,7 +297,7 @@
    "nom": "Pipedrive",
    "famille": "a",
    "genreCle": "SECRET_TEXT",
-   "sujet": "sales CRM persons, open deals, pipeline stages, tasks",
+   "sujet": "sales CRM persons, organizations, deals, notes, pipelines and stages, custom fields, tasks",
    "lectureSeule": false,
    "logo": "pipedrive",
    "hotes": [
