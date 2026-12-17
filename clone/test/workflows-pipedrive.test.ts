@@ -532,14 +532,14 @@ describe("le bloc P : les coupes des gestes, la fiche lue, les tâches ouvertes"
   const lancerExact = (titulaire: string, id: string, entree: Json) => lancerPar(titulaire, id, entree, { exacts: Object.keys(entree) });
   const NOTER = { courriel: "ada@exemple.fr", sujet: "Rendez-vous du 12" };
 
-  it("la table : les trois lectures nomment leur coupe, de la voie à clé ; la fiche lue relit la recherche par « encore »", () => {
+  it("la table : les trois lectures nomment leur coupe, de la voie à clé ; la fiche lue relit la recherche par « has_more »", () => {
     for (const [geste, outil, coupe] of [["crm__chercher_contact", "search_persons", "pipedrive_personnes"], ["crm__affaires", "list_deals", "pipedrive_affaires"], ["crm__taches_ouvertes", "list_activities", "pipedrive_taches"]]) {
       expect(GESTES.get(geste)!.applications.pipedrive, geste).toMatchObject({ outil, coupe });
       expect(COUPES_REPONSE[coupe as keyof typeof COUPES_REPONSE], coupe).toMatchObject({ application: "pipedrive", outil, cle: true });
     }
     expect(GESTES.get("crm__taches_ouvertes")!.applications.pipedrive.champs).toEqual({ jusquau: "due_before" });
     expect(FICHES_LUES.pipedrive.crm__chercher_contact).toEqual({
-      outil: "search_persons", coupe: "pipedrive_personnes", liste: "items", identifiant: "id", adresses: "emails[]", forme: "personnes_pipedrive", entiere: { encore: "encore" },
+      outil: "search_persons", coupe: "pipedrive_personnes", liste: "items", identifiant: "id", adresses: "emails[]", forme: "personnes_pipedrive", entiere: { encore: "has_more" },
     });
     expect(FORMES_FERMEES.personnes_pipedrive.test("5")).toBe(true);
     for (const v of ["", "5a", "-5", "1234567890123456"]) expect(FORMES_FERMEES.personnes_pipedrive.test(v), v).toBe(false);
@@ -564,17 +564,18 @@ describe("le bloc P : les coupes des gestes, la fiche lue, les tâches ouvertes"
 
   it("une réponse plus longue que sa coupe : la lecture échoue, rien n'est rédigé ; un mot de passe dans un champ gardé : de même", async () => {
     const { titulaire } = await titulaireAvec("pd-p-forme@exemple.fr");
-    for (const [reglage, nom] of [[{ n1HorsForme: true }, "tiers_coupes_refusees"], [{ n1Piege: true }, "tiers_coupes_secrets"]] as [Json, string][]) {
+    // Vingt-six affaires : hors de la coupe. Les personnes n'y sont plus : la recherche n'en rend jamais plus de cinq.
+    for (const [reglage, nom, lances] of [[{ n1HorsForme: true }, "tiers_coupes_refusees", [REVUE]], [{ n1Piege: true }, "tiers_coupes_secrets", [REVUE, FICHE]]] as [Json, string, (typeof REVUE)[]][]) {
       await regler();
       await reglerApplications(reglage);
       await viderJournaux();
       const avant = await compteur(titulaire, nom);
-      for (const [id, entree] of [REVUE, FICHE]) {
+      for (const [id, entree] of lances) {
         const r = await lancerPar(titulaire, id, entree);
         expect(r, `${nom} ${id}`).toMatchObject({ etat: "echec" });
         expect(await propositions(titulaire, r.id)).toEqual([]);
       }
-      expect(await compteur(titulaire, nom), nom).toBe(avant + 2);
+      expect(await compteur(titulaire, nom), nom).toBe(avant + lances.length);
       expect(await consignes(), nom).toEqual([]);
     }
   });
@@ -585,7 +586,7 @@ describe("le bloc P : les coupes des gestes, la fiche lue, les tâches ouvertes"
     expect(r.etat).not.toBe("echec");
     const recus = await versPipedrive();
     expect(recus.map((x) => `${x.methode} ${x.chemin}`)).toEqual(["GET /v1/users/me", "GET /api/v2/activities"]);
-    expect(Object.fromEntries(new URLSearchParams(recus[1].q))).toEqual({ owner_id: "1", done: "false", sort_by: "due_date", sort_direction: "asc", limit: "100" });
+    expect(Object.fromEntries(new URLSearchParams(recus[1].q))).toEqual({ owner_id: "1", done: "false", sort_by: "due_date", sort_direction: "asc", limit: "500" });
     const consigne = (await consignes()).at(-1)!;
     for (const t of ["Rappel du vendeur", "2026-12-01", "Visite du bien"]) expect(consigne, t).toContain(t);
     // Ni la tâche de janvier 2099, ni celle sans échéance, ni celle d'un autre utilisateur ; ni identifiant, ni jeton.

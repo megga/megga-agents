@@ -991,7 +991,7 @@
         "erreur": "CoupeInvalide: pipedrive_affaires : plafond invalide"
       },
       "pipedrive_affaires premier chemin repris": {
-        "erreur": "CoupeInvalide: pipedrive_affaires : « encore » repris ou à la fois feuille et objet"
+        "erreur": "CoupeInvalide: pipedrive_affaires : « has_more » repris ou à la fois feuille et objet"
       },
       "pipedrive_affaires voie inverse": "accepté",
       "pipedrive_affaires_personne exigée inconnue": {
@@ -1003,7 +1003,7 @@
         "erreur": "CoupeInvalide: pipedrive_affaires_personne : plafond invalide"
       },
       "pipedrive_affaires_personne premier chemin repris": {
-        "erreur": "CoupeInvalide: pipedrive_affaires_personne : « encore » repris ou à la fois feuille et objet"
+        "erreur": "CoupeInvalide: pipedrive_affaires_personne : « has_more » repris ou à la fois feuille et objet"
       },
       "pipedrive_affaires_personne voie inverse": "accepté",
       "pipedrive_notes exigée inconnue": {
@@ -1015,7 +1015,7 @@
         "erreur": "CoupeInvalide: pipedrive_notes : plafond invalide"
       },
       "pipedrive_notes premier chemin repris": {
-        "erreur": "CoupeInvalide: pipedrive_notes : « encore » repris ou à la fois feuille et objet"
+        "erreur": "CoupeInvalide: pipedrive_notes : « has_more » repris ou à la fois feuille et objet"
       },
       "pipedrive_notes voie inverse": "accepté",
       "pipedrive_organisation exigée inconnue": {
@@ -1039,7 +1039,7 @@
         "erreur": "CoupeInvalide: pipedrive_organisations : plafond invalide"
       },
       "pipedrive_organisations premier chemin repris": {
-        "erreur": "CoupeInvalide: pipedrive_organisations : « encore » repris ou à la fois feuille et objet"
+        "erreur": "CoupeInvalide: pipedrive_organisations : « has_more » repris ou à la fois feuille et objet"
       },
       "pipedrive_organisations voie inverse": "accepté",
       "pipedrive_personnes exigée inconnue": {
@@ -1051,7 +1051,7 @@
         "erreur": "CoupeInvalide: pipedrive_personnes : plafond invalide"
       },
       "pipedrive_personnes premier chemin repris": {
-        "erreur": "CoupeInvalide: pipedrive_personnes : « encore » repris ou à la fois feuille et objet"
+        "erreur": "CoupeInvalide: pipedrive_personnes : « has_more » repris ou à la fois feuille et objet"
       },
       "pipedrive_personnes voie inverse": "accepté",
       "pipedrive_taches exigée inconnue": {
@@ -1063,7 +1063,7 @@
         "erreur": "CoupeInvalide: pipedrive_taches : plafond invalide"
       },
       "pipedrive_taches premier chemin repris": {
-        "erreur": "CoupeInvalide: pipedrive_taches : « encore » repris ou à la fois feuille et objet"
+        "erreur": "CoupeInvalide: pipedrive_taches : « has_more » repris ou à la fois feuille et objet"
       },
       "pipedrive_taches voie inverse": "accepté",
       "planner_taches exigée inconnue": {
@@ -8213,7 +8213,7 @@
         "[\"pipedrive_affaires\",\"pipedrive\",\"get_deal\"]": "<indéfini>",
         "[\"pipedrive_affaires\",\"pipedrive\",\"get_organization\"]": "<indéfini>",
         "[\"pipedrive_affaires\",\"pipedrive\",\"list_activities\"]": "<indéfini>",
-        "[\"pipedrive_affaires\",\"pipedrive\",\"list_deals\"]": {"application":"pipedrive","chemins":["encore","items[].title","items[].value","items[].currency","items[].stage","items[].pipeline","items[].expected_close_date","items[].update_time","items[].stage_change_time"],"cle":true,"exiges":["items"],"outil":"list_deals","plafond":25},
+        "[\"pipedrive_affaires\",\"pipedrive\",\"list_deals\"]": {"application":"pipedrive","chemins":["has_more","items[].title","items[].value","items[].currency","items[].stage","items[].pipeline","items[].expected_close_date","items[].update_time","items[].stage_change_time"],"cle":true,"exiges":["items"],"outil":"list_deals","plafond":25},
         "[\"pipedrive_affaires\",\"pipedrive\",\"list_notes\"]": "<indéfini>",
         "[\"pipedrive_affaires\",\"pipedrive\",\"list_person_deals\"]": "<indéfini>",
         "[\"pipedrive_affaires\",\"pipedrive\",\"search_organizations\"]": "<indéfini>",
@@ -8309,7 +8309,7 @@
         "[\"pipedrive_affaires_personne\",\"pipedrive\",\"list_activities\"]": "<indéfini>",
         "[\"pipedrive_affaires_personne\",\"pipedrive\",\"list_deals\"]": "<indéfini>",
         "[\"pipedrive_affaires_personne\",\"pipedrive\",\"list_notes\"]": "<indéfini>",
-        "[\"pipedrive_affaires_personne\",\"pipedrive\",\"list_person_deals\"]": {"application":"pipedrive","chemins":["encore","items[].title","items[].value","items[].currency","items[].status","items[].stage","items[].pipeline","items[].expected_close_date","items[].update_time","items[].stage_change_time"],"cle":true,"exiges":["items"],"outil":"list_person_deals","plafond":25},
+        "[\"pipedrive_affaires_personne\",\"pipedrive\",\"list_person_deals\"]": {"application":"pipedrive","chemins":["has_more","items[].title","items[].value","items[].currency","items[].status","items[].stage","items[].pipeline","items[].expected_close_date","items[].update_time","items[].stage_change_time"],"cle":true,"exiges":["items"],"outil":"list_person_deals","plafond":25},
         "[\"pipedrive_affaires_personne\",\"pipedrive\",\"search_organizations\"]": "<indéfini>",
         "[\"pipedrive_affaires_personne\",\"pipedrive\",\"search_persons\"]": "<indéfini>",
         "[\"pipedrive_affaires_personne\",\"prototype\",\"OUTIL_INCONNU\"]": "<indéfini>",
@@ -8402,7 +8402,7 @@
         "[\"pipedrive_notes\",\"pipedrive\",\"get_organization\"]": "<indéfini>",
         "[\"pipedrive_notes\",\"pipedrive\",\"list_activities\"]": "<indéfini>",
         "[\"pipedrive_notes\",\"pipedrive\",\"list_deals\"]": "<indéfini>",
-        "[\"pipedrive_notes\",\"pipedrive\",\"list_notes\"]": {"application":"pipedrive","chemins":["encore","items[].add_time","items[].author","items[].content"],"cle":true,"exiges":["items"],"outil":"list_notes","plafond":10},
+        "[\"pipedrive_notes\",\"pipedrive\",\"list_notes\"]": {"application":"pipedrive","chemins":["has_more","items[].add_time","items[].author","items[].content"],"cle":true,"exiges":["items"],"outil":"list_notes","plafond":10},
         "[\"pipedrive_notes\",\"pipedrive\",\"list_person_deals\"]": "<indéfini>",
         "[\"pipedrive_notes\",\"pipedrive\",\"search_organizations\"]": "<indéfini>",
         "[\"pipedrive_notes\",\"pipedrive\",\"search_persons\"]": "<indéfini>",
@@ -8592,7 +8592,7 @@
         "[\"pipedrive_organisations\",\"pipedrive\",\"list_deals\"]": "<indéfini>",
         "[\"pipedrive_organisations\",\"pipedrive\",\"list_notes\"]": "<indéfini>",
         "[\"pipedrive_organisations\",\"pipedrive\",\"list_person_deals\"]": "<indéfini>",
-        "[\"pipedrive_organisations\",\"pipedrive\",\"search_organizations\"]": {"application":"pipedrive","chemins":["encore","items[].name","items[].address"],"cle":true,"exiges":["items"],"outil":"search_organizations","plafond":5},
+        "[\"pipedrive_organisations\",\"pipedrive\",\"search_organizations\"]": {"application":"pipedrive","chemins":["has_more","items[].name","items[].address"],"cle":true,"exiges":["items"],"outil":"search_organizations","plafond":5},
         "[\"pipedrive_organisations\",\"pipedrive\",\"search_persons\"]": "<indéfini>",
         "[\"pipedrive_organisations\",\"prototype\",\"OUTIL_INCONNU\"]": "<indéfini>",
         "[\"pipedrive_organisations\",\"quickbooks\",\"QUICKBOOKS_QUERY_BILLS\"]": "<indéfini>",
@@ -8687,7 +8687,7 @@
         "[\"pipedrive_personnes\",\"pipedrive\",\"list_notes\"]": "<indéfini>",
         "[\"pipedrive_personnes\",\"pipedrive\",\"list_person_deals\"]": "<indéfini>",
         "[\"pipedrive_personnes\",\"pipedrive\",\"search_organizations\"]": "<indéfini>",
-        "[\"pipedrive_personnes\",\"pipedrive\",\"search_persons\"]": {"application":"pipedrive","chemins":["encore","items[].id","items[].name","items[].emails[]","items[].organization"],"cle":true,"exiges":["items"],"outil":"search_persons","plafond":20},
+        "[\"pipedrive_personnes\",\"pipedrive\",\"search_persons\"]": {"application":"pipedrive","chemins":["has_more","items[].id","items[].name","items[].emails[]","items[].organization"],"cle":true,"exiges":["items"],"outil":"search_persons","plafond":20},
         "[\"pipedrive_personnes\",\"prototype\",\"OUTIL_INCONNU\"]": "<indéfini>",
         "[\"pipedrive_personnes\",\"quickbooks\",\"QUICKBOOKS_QUERY_BILLS\"]": "<indéfini>",
         "[\"pipedrive_personnes\",\"salesforce\",\"SALESFORCE_LIST_OPPORTUNITIES\"]": "<indéfini>",
@@ -8776,7 +8776,7 @@
         "[\"pipedrive_taches\",\"pinterest\",\"PINTEREST_GET_ACCOUNT_ANALYTICS\"]": "<indéfini>",
         "[\"pipedrive_taches\",\"pipedrive\",\"get_deal\"]": "<indéfini>",
         "[\"pipedrive_taches\",\"pipedrive\",\"get_organization\"]": "<indéfini>",
-        "[\"pipedrive_taches\",\"pipedrive\",\"list_activities\"]": {"application":"pipedrive","chemins":["encore","items[].subject","items[].type","items[].due_date","items[].due_time"],"cle":true,"exiges":["items"],"outil":"list_activities","plafond":20},
+        "[\"pipedrive_taches\",\"pipedrive\",\"list_activities\"]": {"application":"pipedrive","chemins":["has_more","items[].subject","items[].type","items[].due_date","items[].due_time"],"cle":true,"exiges":["items"],"outil":"list_activities","plafond":20},
         "[\"pipedrive_taches\",\"pipedrive\",\"list_deals\"]": "<indéfini>",
         "[\"pipedrive_taches\",\"pipedrive\",\"list_notes\"]": "<indéfini>",
         "[\"pipedrive_taches\",\"pipedrive\",\"list_person_deals\"]": "<indéfini>",
@@ -19681,24 +19681,24 @@
         "[\"pipedrive_affaire\",\"title nul\"]": null,
         "[\"pipedrive_affaire\",\"title objet\"]": null,
         "[\"pipedrive_affaire\",\"vide\"]": null,
-        "[\"pipedrive_affaires\",\"encore objet\"]": null,
-        "[\"pipedrive_affaires\",\"exemple\"]": {"encore":"v","items":[{"currency":"v","expected_close_date":"v","pipeline":"v","stage":"v","stage_change_time":"v","title":"v","update_time":"v","value":"v"}]},
+        "[\"pipedrive_affaires\",\"exemple\"]": {"has_more":"v","items":[{"currency":"v","expected_close_date":"v","pipeline":"v","stage":"v","stage_change_time":"v","title":"v","update_time":"v","value":"v"}]},
+        "[\"pipedrive_affaires\",\"has_more objet\"]": null,
         "[\"pipedrive_affaires\",\"items nul\"]": null,
         "[\"pipedrive_affaires\",\"liste à la racine\"]": null,
         "[\"pipedrive_affaires\",\"nulle\"]": null,
         "[\"pipedrive_affaires\",\"sans items\"]": null,
         "[\"pipedrive_affaires\",\"trop longue\"]": null,
         "[\"pipedrive_affaires\",\"vide\"]": null,
-        "[\"pipedrive_affaires_personne\",\"encore objet\"]": null,
-        "[\"pipedrive_affaires_personne\",\"exemple\"]": {"encore":"v","items":[{"currency":"v","expected_close_date":"v","pipeline":"v","stage":"v","stage_change_time":"v","status":"v","title":"v","update_time":"v","value":"v"}]},
+        "[\"pipedrive_affaires_personne\",\"exemple\"]": {"has_more":"v","items":[{"currency":"v","expected_close_date":"v","pipeline":"v","stage":"v","stage_change_time":"v","status":"v","title":"v","update_time":"v","value":"v"}]},
+        "[\"pipedrive_affaires_personne\",\"has_more objet\"]": null,
         "[\"pipedrive_affaires_personne\",\"items nul\"]": null,
         "[\"pipedrive_affaires_personne\",\"liste à la racine\"]": null,
         "[\"pipedrive_affaires_personne\",\"nulle\"]": null,
         "[\"pipedrive_affaires_personne\",\"sans items\"]": null,
         "[\"pipedrive_affaires_personne\",\"trop longue\"]": null,
         "[\"pipedrive_affaires_personne\",\"vide\"]": null,
-        "[\"pipedrive_notes\",\"encore objet\"]": null,
-        "[\"pipedrive_notes\",\"exemple\"]": {"encore":"v","items":[{"add_time":"v","author":"v","content":"v"}]},
+        "[\"pipedrive_notes\",\"exemple\"]": {"has_more":"v","items":[{"add_time":"v","author":"v","content":"v"}]},
+        "[\"pipedrive_notes\",\"has_more objet\"]": null,
         "[\"pipedrive_notes\",\"items nul\"]": null,
         "[\"pipedrive_notes\",\"liste à la racine\"]": null,
         "[\"pipedrive_notes\",\"nulle\"]": null,
@@ -19712,24 +19712,24 @@
         "[\"pipedrive_organisation\",\"nulle\"]": null,
         "[\"pipedrive_organisation\",\"sans name\"]": null,
         "[\"pipedrive_organisation\",\"vide\"]": null,
-        "[\"pipedrive_organisations\",\"encore objet\"]": null,
-        "[\"pipedrive_organisations\",\"exemple\"]": {"encore":"v","items":[{"address":"v","name":"v"}]},
+        "[\"pipedrive_organisations\",\"exemple\"]": {"has_more":"v","items":[{"address":"v","name":"v"}]},
+        "[\"pipedrive_organisations\",\"has_more objet\"]": null,
         "[\"pipedrive_organisations\",\"items nul\"]": null,
         "[\"pipedrive_organisations\",\"liste à la racine\"]": null,
         "[\"pipedrive_organisations\",\"nulle\"]": null,
         "[\"pipedrive_organisations\",\"sans items\"]": null,
         "[\"pipedrive_organisations\",\"trop longue\"]": null,
         "[\"pipedrive_organisations\",\"vide\"]": null,
-        "[\"pipedrive_personnes\",\"encore objet\"]": null,
-        "[\"pipedrive_personnes\",\"exemple\"]": {"encore":"v","items":[{"emails":["v"],"id":"v","name":"v","organization":"v"}]},
+        "[\"pipedrive_personnes\",\"exemple\"]": {"has_more":"v","items":[{"emails":["v"],"id":"v","name":"v","organization":"v"}]},
+        "[\"pipedrive_personnes\",\"has_more objet\"]": null,
         "[\"pipedrive_personnes\",\"items nul\"]": null,
         "[\"pipedrive_personnes\",\"liste à la racine\"]": null,
         "[\"pipedrive_personnes\",\"nulle\"]": null,
         "[\"pipedrive_personnes\",\"sans items\"]": null,
         "[\"pipedrive_personnes\",\"trop longue\"]": null,
         "[\"pipedrive_personnes\",\"vide\"]": null,
-        "[\"pipedrive_taches\",\"encore objet\"]": null,
-        "[\"pipedrive_taches\",\"exemple\"]": {"encore":"v","items":[{"due_date":"v","due_time":"v","subject":"v","type":"v"}]},
+        "[\"pipedrive_taches\",\"exemple\"]": {"has_more":"v","items":[{"due_date":"v","due_time":"v","subject":"v","type":"v"}]},
+        "[\"pipedrive_taches\",\"has_more objet\"]": null,
         "[\"pipedrive_taches\",\"items nul\"]": null,
         "[\"pipedrive_taches\",\"liste à la racine\"]": null,
         "[\"pipedrive_taches\",\"nulle\"]": null,
@@ -27780,7 +27780,7 @@
       },
       "pipedrive_affaires": {
         "application": "pipedrive",
-        "chemins": ["encore","items[].title","items[].value","items[].currency","items[].stage","items[].pipeline","items[].expected_close_date","items[].update_time","items[].stage_change_time"],
+        "chemins": ["has_more","items[].title","items[].value","items[].currency","items[].stage","items[].pipeline","items[].expected_close_date","items[].update_time","items[].stage_change_time"],
         "cle": true,
         "exiges": ["items"],
         "outil": "list_deals",
@@ -27788,7 +27788,7 @@
       },
       "pipedrive_affaires_personne": {
         "application": "pipedrive",
-        "chemins": ["encore","items[].title","items[].value","items[].currency","items[].status","items[].stage","items[].pipeline","items[].expected_close_date","items[].update_time","items[].stage_change_time"],
+        "chemins": ["has_more","items[].title","items[].value","items[].currency","items[].status","items[].stage","items[].pipeline","items[].expected_close_date","items[].update_time","items[].stage_change_time"],
         "cle": true,
         "exiges": ["items"],
         "outil": "list_person_deals",
@@ -27796,7 +27796,7 @@
       },
       "pipedrive_notes": {
         "application": "pipedrive",
-        "chemins": ["encore","items[].add_time","items[].author","items[].content"],
+        "chemins": ["has_more","items[].add_time","items[].author","items[].content"],
         "cle": true,
         "exiges": ["items"],
         "outil": "list_notes",
@@ -27811,7 +27811,7 @@
       },
       "pipedrive_organisations": {
         "application": "pipedrive",
-        "chemins": ["encore","items[].name","items[].address"],
+        "chemins": ["has_more","items[].name","items[].address"],
         "cle": true,
         "exiges": ["items"],
         "outil": "search_organizations",
@@ -27819,7 +27819,7 @@
       },
       "pipedrive_personnes": {
         "application": "pipedrive",
-        "chemins": ["encore","items[].id","items[].name","items[].emails[]","items[].organization"],
+        "chemins": ["has_more","items[].id","items[].name","items[].emails[]","items[].organization"],
         "cle": true,
         "exiges": ["items"],
         "outil": "search_persons",
@@ -27827,7 +27827,7 @@
       },
       "pipedrive_taches": {
         "application": "pipedrive",
-        "chemins": ["encore","items[].subject","items[].type","items[].due_date","items[].due_time"],
+        "chemins": ["has_more","items[].subject","items[].type","items[].due_date","items[].due_time"],
         "cle": true,
         "exiges": ["items"],
         "outil": "list_activities",

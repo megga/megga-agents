@@ -2445,8 +2445,8 @@ describe("Pipedrive (P1)", () => {
     const r = await faire("list_deals");
     expect(r.erreur).toBe(false);
     // Un objet, jamais un tableau (I4 de la relecture du 17.12.2026) : une coupe exige un objet.
-    const { items: affaires, encore } = JSON.parse(r.texte) as { items: Json[]; encore: boolean };
-    expect(encore).toBe(false);
+    const { items: affaires, has_more } = JSON.parse(r.texte) as { items: Json[]; has_more: boolean };
+    expect(has_more).toBe(false);
     expect(affaires).toEqual([AFFAIRE_11, AFFAIRE_12]);
     expect(r.texte).toContain('"stage":"ETAPE_ESSAI_PIPEDRIVE"');
     expect(Object.hasOwn(affaires[1], "stage")).toBe(false);
@@ -2474,7 +2474,7 @@ describe("Pipedrive (P1)", () => {
       const r = await faire("list_deals");
       expect(r.erreur, JSON.stringify(d)).toBe(false);
       const { stage: _, ...sansEtape } = AFFAIRE_11;
-      expect(JSON.parse(r.texte), JSON.stringify(d)).toEqual({ items: [sansEtape, AFFAIRE_12], encore: false });
+      expect(JSON.parse(r.texte), JSON.stringify(d)).toEqual({ items: [sansEtape, AFFAIRE_12], has_more: false });
     }
   });
 
@@ -2498,10 +2498,10 @@ describe("Pipedrive (P1)", () => {
 
   it("search_persons : l'adresse exacte, la personne réduite à son nom, ses adresses, son organisation", async () => {
     const r = await faire("search_persons", { email: "ada@exemple.fr" });
-    expect(JSON.parse(r.texte)).toEqual({ items: [{ id: 5, name: "Ada Essai", emails: ["ada@exemple.fr"], organization: "Essai SA" }], encore: false });
+    expect(JSON.parse(r.texte)).toEqual({ items: [{ id: 5, name: "Ada Essai", emails: ["ada@exemple.fr"], organization: "Essai SA" }], has_more: false });
     expect(r.texte).not.toMatch(/champ perso|Note libre|\+4121/);
     expect((await versPipedrive()).map((x) => `${x.methode} ${x.chemin}${x.q}`)).toEqual(["GET /api/v2/persons/search?term=ada%40exemple.fr&fields=email&exact_match=true&limit=5"]);
-    expect(JSON.parse((await faire("search_persons", { email: "inconnue@exemple.fr" })).texte)).toEqual({ items: [], encore: false });
+    expect(JSON.parse((await faire("search_persons", { email: "inconnue@exemple.fr" })).texte)).toEqual({ items: [], has_more: false });
     // Sans adresse : refusé avant tout appel.
     await viderJournal();
     expect(await faire("search_persons", { email: " " })).toEqual({ texte: "email is required", erreur: true });

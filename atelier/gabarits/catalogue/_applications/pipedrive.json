@@ -6,7 +6,7 @@
     "pipedrive_personnes": {
       "outil": "search_persons",
       "cle": true,
-      "chemins": ["encore", "items[].id", "items[].name", "items[].emails[]", "items[].organization"],
+      "chemins": ["has_more", "items[].id", "items[].name", "items[].emails[]", "items[].organization"],
       "plafond": 20,
       "exiges": ["items"]
     },
@@ -14,7 +14,7 @@
       "outil": "list_deals",
       "cle": true,
       "chemins": [
-        "encore",
+        "has_more",
         "items[].title",
         "items[].value",
         "items[].currency",
@@ -31,7 +31,7 @@
       "outil": "list_person_deals",
       "cle": true,
       "chemins": [
-        "encore",
+        "has_more",
         "items[].title",
         "items[].value",
         "items[].currency",
@@ -55,21 +55,21 @@
     "pipedrive_notes": {
       "outil": "list_notes",
       "cle": true,
-      "chemins": ["encore", "items[].add_time", "items[].author", "items[].content"],
+      "chemins": ["has_more", "items[].add_time", "items[].author", "items[].content"],
       "plafond": 10,
       "exiges": ["items"]
     },
     "pipedrive_taches": {
       "outil": "list_activities",
       "cle": true,
-      "chemins": ["encore", "items[].subject", "items[].type", "items[].due_date", "items[].due_time"],
+      "chemins": ["has_more", "items[].subject", "items[].type", "items[].due_date", "items[].due_time"],
       "plafond": 20,
       "exiges": ["items"]
     },
     "pipedrive_organisations": {
       "outil": "search_organizations",
       "cle": true,
-      "chemins": ["encore", "items[].name", "items[].address"],
+      "chemins": ["has_more", "items[].name", "items[].address"],
       "plafond": 5,
       "exiges": ["items"]
     },
@@ -88,7 +88,7 @@
       "identifiant": "id",
       "adresses": "emails[]",
       "forme": "personnes_pipedrive",
-      "entiere": { "encore": "encore" }
+      "entiere": { "encore": "has_more" }
     }
   },
   "champs_fermes": {
