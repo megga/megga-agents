@@ -377,9 +377,9 @@ Le dernier lot du plan, après la dernière vague. Reprendre les 283 spécialist
 
 ### Bloc P, Pipedrive complet (écart au plan, 17.12.2026)
 
-Un écart demandé par Julien le 17.12.2026, hors des 86 workflows : une cliente de l'immobilier, qui travaille dans Pipedrive, reçoit son agent début janvier 2027 et doit pouvoir tenir tout son CRM par lui. Le lot passe après N1 et avant toute autre vague. Il ne touche que `clone/` : rien d'un autre client n'est modifié.
+Un écart demandé par Julien le 17.12.2026, hors des 86 workflows : une cliente de l'immobilier, qui travaille dans Pipedrive, reçoit son agent début janvier 2027 et doit pouvoir tenir tout son CRM par lui. Le lot passe après N1 et avant toute autre vague. Il vit dans `clone/` et dans `atelier/gabarits/catalogue/` (`_gestes.json`, `_applications/pipedrive.json`, `_workflows/_partages/crm.json`) : aucun fichier propre à un autre client n'est modifié.
 
-Le point de départ, lu dans le code le 17.12.2026. L'intégration de Pipedrive est écrite par MEGGA (`clone/applications/sources/pipedrive/`, Worker « a », rang 8, hôte fixe `api.pipedrive.com`) et n'a que six actions : `search_persons`, `get_person`, `list_deals`, `list_stages`, `create_person`, `create_activity`. Quatre gestes la visent (`crm__chercher_contact`, `crm__affaires`, `crm__creer_contact`, `crm__creer_tache`) et sept workflows la portent. Elle ne note rien, ne crée ni ne déplace aucune affaire, ne lit ni les tâches, ni les organisations, ni les notes, ni les champs personnalisés où un agent immobilier range ses biens et ses mandats.
+Le point de départ, lu dans le code le 17.12.2026. L'intégration de Pipedrive est écrite par MEGGA (`clone/applications/sources/pipedrive/`, Worker « a », rang 8, hôte fixe `api.pipedrive.com`) et n'a que six actions : `search_persons`, `get_person`, `list_deals`, `list_stages`, `create_person`, `create_activity`. Quatre gestes la visent (`crm__chercher_contact`, `crm__affaires`, `crm__creer_contact`, `crm__creer_tache`) et sept workflows la nomment, dont six tournent : `noter-echange` échoue au calcul `fiche_lue`, parce que `pipedrive.json` n'a pas de `fiches_lues` (`clone/src/titulaire/workflows.ts:1318`). Elle ne note rien, ne crée ni ne déplace aucune affaire, ne lit ni les tâches, ni les organisations, ni les notes, ni les champs personnalisés où un agent immobilier range ses biens et ses mandats.
 
 | Lot | Contenu | Heures |
 |---|---|---|
@@ -391,6 +391,26 @@ Le point de départ, lu dans le code le 17.12.2026. L'intégration de Pipedrive 
 
 Ce qui doit être réglé avant P2 : le constat I2 de la relecture du 17.12.2026 (trois workflows du CRM ne figent pas une seule application au lancement). Ce qui s'arrête et se demande à Julien, comme pour tout lot (section 7, règle 3) : une table, un champ d'état, une variable, un Worker ou une liaison. Les champs personnalisés d'un compte ont une clé propre à ce compte : les lire par leur nom à chaque appel ne demande rien de neuf, les garder demanderait une table.
 
+Ce que P0 a trouvé (17.12.2026, étude hors du dépôt). Le client de l'intégration ne sait que `GET` et `POST` (`client.ts:16`) : P2 lui apprend à modifier. Les lectures rendent un tableau, et une coupe exige un objet (`clone/commun/coupes.ts:438`) : pour I4, `search_persons` et `list_deals` rendent d'abord `{ items, encore }`, puis reçoivent leur coupe, au début de P1. La forme change, donc l'empreinte ; personne n'a Pipedrive en production, l'effet est nul. I2 : sur `main`, une application n'est retenue pour une famille que si elle porte tous ses gestes (`workflows.ts:382`) ; la PR 602 ajoute le repli sur une application partielle, à fusionner avant P2. Les coûts de l'API v2 sont plus bas que ceux de la conception du 13.12.2026, qui citait la v1 ; la recherche a sa propre rafale, 10 requêtes par 2 secondes. La chaîne d'identifiants décidée le 13.12.2026 n'a jamais été codée : W16 a pris la fiche lue. `avancer-affaire` pose sa note sur l'affaire (`crm__noter_affaire`), pas sur le contact comme l'écrit l'annexe C. La voie à clé est fermée en production (`clone/wrangler.jsonc:71`). Les heures revues : P1 10 à 13, P2 12 à 16, P3 8 à 14, P4 4 à 6, soit 37 à 52 avec P0, contre 27 à 37.
+
+Les choix de Julien (17.12.2026, « Oui, tes choix » sur les treize décisions de l'étude) :
+
+1. Pour début janvier : P1 et P2 entiers, un ou deux workflows de P3, puis P4. Le reste de P3 attend les réponses de la cliente.
+2. Les notes sont lues dans une rédaction, comme contenu reçu, et coupées. Si des formulaires en écrivent, seules celles de l'utilisateur du jeton.
+3. L'étape d'une affaire se donne par son nom, en « ligne » contrôlée ; l'action la résout dans le tunnel de l'affaire et refuse si le nom ne désigne pas exactement une étape. Aucune règle du sas ne change.
+4. Les champs personnalisés sont lus par leur nom à chaque appel. En P2, seuls ceux que la cliente désigne sont écrits, types simples. Pas de table.
+5. Un champ déjà rempli est proposé avec l'ancienne valeur montrée ; l'action relit et refuse si la valeur a changé.
+6. Une visite avec une heure passe par l'agenda du titulaire s'il est synchronisé avec Pipedrive ; sinon l'heure est convertie dans le sas.
+7. Le nom du champ que vise un workflow (la fin de mandat) est une entrée tapée au lancement.
+8. Une affaire se retrouve sans son numéro par la fiche lue de la personne, puis son unique affaire ouverte ; sinon échec.
+9. La chaîne d'identifiants (personne créée, puis affaire) attend la fin de la livraison.
+10. Le compte d'essai : l'essai gratuit de 14 jours, ouvert par Julien au début de P4.
+11. La voie à clé passe en « essai » pour la cliente, ajoutée au secret `APPLICATIONS_CLE_TITULAIRES`.
+12. Les produits et les fichiers restent hors du lot, sauf si la cliente range ses biens en produits : alors lus seulement.
+13. Les tâches ouvertes sont celles de l'utilisateur du jeton.
+
+Aucun de ces choix ne demande une table, un champ d'état, une variable, un Worker ou une liaison. Trois questions à la cliente bloquent P3 : ses tunnels et leurs étapes, l'endroit où elle range un bien et un mandat, ses champs personnalisés.
+
 ### L'ordre
 
 1. R, tout de suite.
@@ -400,12 +420,13 @@ Ce qui doit être réglé avant P2 : le constat I2 de la relecture du 17.12.2026
 5. N2, puis les vagues A et W, deux sessions à la fois au plus, une vague A avec la vague W de la même famille.
 6. G, après la fusion du G2 de Thomas (PR 411, fusionnée le 09.12.2026), puis A8.
 7. RF.
+8. P (écart du 17.12.2026) : P0, puis P1, la PR 602, P2, P3 et P4.
 
 Avec la boucle de Thomas, trois croisements : le détecteur de secrets (son G2, notre bloc G), le filtre des données personnelles (son G1 ; le masquage des nombres de sept chiffres, annexe D, y touche), et l'écran du réglage de l'application par défaut, qui vit dans la console qu'il migre. Tout le reste de ce plan vit dans `atelier/gabarits/catalogue/`, `clone/commun/`, `clone/src/titulaire/workflows.ts` et `clone/applications/`, hors de ses tâches.
 
 ### Le total
 
-Socle 62 à 89 heures, N 16 à 24, R, E et RF 10 à 15, G 8 à 12, neuf vagues A 90 à 135, six vagues W 55 à 72 : 241 à 347 heures de sessions. À deux sessions de front, sept à dix semaines de calendrier. La bêta n'attend que R, S4, S6, S1 et N1 : 24 à 35 heures.
+Socle 62 à 89 heures, N 16 à 24, R, E et RF 10 à 15, G 8 à 12, neuf vagues A 90 à 135, six vagues W 55 à 72 : 241 à 347 heures de sessions, sans le bloc P (37 à 52 heures après P0). À deux sessions de front, sept à dix semaines de calendrier. La bêta n'attend que R, S4, S6, S1 et N1 : 24 à 35 heures.
 
 ## 7. Comment une session suit le plan
 
@@ -492,7 +513,7 @@ Rien n'est dit terminé sans sa checklist cochée dans la PR, et sa ligne coché
 9. L'application par défaut d'une famille. Proposé : la première branchée devient le défaut sans rien demander, et le titulaire la change dans les Réglages. Le réglage demande une planche dans la toile ; la bêta peut partir sans, avec la seule règle de la première branchée.
 10. Les durées de garde : 400 jours pour les mesures dans l'instance, et une durée à fixer pour les propositions et les sorties closes, qui n'ont aucune fin aujourd'hui. Tranché le 14.12.2026 (lot S9) : mesures 400 jours, propositions closes 90 jours, sorties closes et épisodes 400 jours.
 11. N en deux moitiés (les lectures pour la bêta, les écritures après le socle), ou d'un seul trait avant la bêta, pour 25 à 40 heures.
-12. Le bloc P (Pipedrive complet, 17.12.2026). Ce que « gestion complète » couvre : les objets (personnes, organisations, affaires, activités, notes, produits, fichiers) et, pour chacun, lire, créer, modifier. La modification d'un champ déjà rempli : proposée avec l'ancienne valeur montrée, ou refusée. Les workflows de l'immobilier de P3 et leurs noms. Les événements de Pipedrive reçus en direct (une affaire qui change d'étape) demandent une route nouvelle : hors du lot, sauf décision.
+12. Le bloc P (Pipedrive complet, 17.12.2026). Ce que « gestion complète » couvre : les objets (personnes, organisations, affaires, activités, notes, produits, fichiers) et, pour chacun, lire, créer, modifier. La modification d'un champ déjà rempli : proposée avec l'ancienne valeur montrée, ou refusée. Les workflows de l'immobilier de P3 et leurs noms. Les événements de Pipedrive reçus en direct (une affaire qui change d'étape) demandent une route nouvelle : hors du lot, sauf décision. Tranché le 17.12.2026 après P0 : les treize choix sont dans le bloc P.
 
 ## Annexe A. Les applications de remplacement
 
@@ -624,7 +645,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] A9, rendez-vous, design, temps (PR 584 ; Harvest et Toggl, famille `suivi_temps`, `temps-a-facturer` ; Calendly, Cal.com, Zoom, Microsoft Bookings, Figma, Canva et Miro sortis sans geste ; Clockify attend un adaptateur ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] G, Google par l'adresse (PR 594 ; lectures de Docs et de Sheets ; écritures, Drive et OneNote hors du lot ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] RF, le rattachement final (PR 599 ; 31 ajouts, 23 retraits, 217 et 104, annexe F)
-- [ ] P, Pipedrive complet (écart du 17.12.2026 ; P0 à P4, pour début janvier 2027)
+- [ ] P, Pipedrive complet (écart du 17.12.2026 ; P0 fait le 17.12.2026, treize choix de Julien ; restent P1 à P4, pour début janvier 2027)
 
 ### Les applications
 
