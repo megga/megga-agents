@@ -39,6 +39,8 @@ const RATTACHES: Record<string, string[]> = {
   [CREER]: [
     "project-manager-senior", "project-management-meeting-notes-specialist", "project-management-project-shepherd", "product-sprint-prioritizer", "specialized-chief-of-staff",
     "project-management-jira-workflow-steward", "engineering-incident-response-commander", "ma-integration-manager", "security-compliance-auditor",
+    // Le bloc RF du plan 29, en fin de liste.
+    "product-manager", "testing-evidence-collector",
   ],
   [RETARD]: [
     "project-management-project-shepherd", "project-manager-senior", "specialized-chief-of-staff", "product-sprint-prioritizer", "project-management-studio-producer",
@@ -878,7 +880,8 @@ describe("W15 : les rattachements", () => {
           expect(Object.keys(x.geste.applications).some((a) => a !== "essai" && siennes.includes(a)), `${s}.${nom} : ${x.nom}`).toBe(true);
         }
       }
-    expect(gestes).toBe(35);
+    // 35 à W15, puis deux de plus pour les deux ajouts du bloc RF à creer-tache.
+    expect(gestes).toBe(37);
   });
 
   it("rédigés : aucun rattaché n'a un garde-fou que la consigne contredit ; les écartés de la page complétée en portent un ; la copie du clone, jamais sous garde-fou", () => {

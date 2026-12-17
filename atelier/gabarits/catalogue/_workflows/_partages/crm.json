@@ -1,7 +1,7 @@
 [
   {
     "nom": "repondre-prospect",
-    "specialistes": ["sales-outbound-strategist", "sales-account-strategist", "sales-offer-lead-gen-strategist", "specialized-french-consulting-market", "government-digital-presales-consultant", "loan-officer-assistant", "sales-outreach"],
+    "specialistes": ["sales-outbound-strategist", "sales-offer-lead-gen-strategist", "specialized-french-consulting-market", "government-digital-presales-consultant", "loan-officer-assistant", "sales-outreach", "hospitality-guest-services"],
     "workflow": {
       "description": "Répondre à un prospect qui a écrit : lire son e-mail, proposer de créer son contact dans le CRM branché, puis rédiger la réponse et la proposer.",
       "metadata": { "version": 2, "source": "MEGGA" },
@@ -131,7 +131,7 @@
   },
   {
     "nom": "revue-pipeline",
-    "specialistes": ["sales-pipeline-analyst", "sales-deal-strategist", "sales-account-strategist", "sales-coach", "sales-outreach"],
+    "specialistes": ["sales-pipeline-analyst", "sales-deal-strategist", "sales-account-strategist", "sales-coach", "sales-outreach", "data-consolidation-agent", "loan-officer-assistant"],
     "workflow": {
       "description": "La revue du pipeline : lire les affaires en cours dans le CRM branché, les résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": { "version": 3, "source": "MEGGA", "parLeTitulaire": true },

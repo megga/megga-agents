@@ -8,7 +8,9 @@
       "finance-fpa-analyst",
       "specialized-pricing-analyst",
       "gis-analyst",
-      "marketing-x-twitter-intelligence-analyst"
+      "marketing-x-twitter-intelligence-analyst",
+      "accounts-payable-agent",
+      "finance-bookkeeper-controller"
     ],
     "workflow": {
       "description": "Ajouter une ligne : proposer de l'ajouter, avec les colonnes et les valeurs données, dans la table et la base données (telles que le titulaire les a écrites) de l'outil de bases branché ; dans Google Sheets, l'onglet du classeur donné, chaque colonne désignée par sa lettre.",
@@ -68,7 +70,8 @@
       "marketing-x-twitter-intelligence-analyst",
       "engineering-data-visualization-engineer",
       "support-executive-summary-generator",
-      "testing-test-results-analyzer"
+      "testing-test-results-analyzer",
+      "chief-financial-officer"
     ],
     "workflow": {
       "description": "Faire le rapport d'une table : lire ses cent premières lignes (la base et la table telles que le titulaire les a écrites) dans l'outil de bases branché, sans pièces jointes ni listes, envoyer la synthèse au titulaire par e-mail.",
@@ -111,7 +114,8 @@
     "specialistes": [
       "esg-sustainability-officer",
       "finance-tax-strategist",
-      "legal-billing-time-tracking"
+      "legal-billing-time-tracking",
+      "finance-bookkeeper-controller"
     ],
     "workflow": {
       "description": "Les échéances d'une table : lire ses cent premières lignes (la base et la table telles que le titulaire les a écrites) dans l'outil de bases branché, puis envoyer au titulaire par e-mail les dates qui tombent d'ici le nombre de jours donné ; rien n'est envoyé s'il n'y en a aucune.",

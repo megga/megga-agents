@@ -269,13 +269,11 @@ describe("les workflows de W6 : relus au chargement", () => {
         expect(copieDuClone(g), g.id).toBe(i === 0);
       }
     }
-    // Deux spécialistes rattachés en fin de liste (workflows-rattachements.test.ts).
-    expect(partage("relancer-impaye").specialistes).toEqual([
-      "finance-bookkeeper-controller", "accounts-payable-agent", "support-finance-tracker", "chief-financial-officer", "legal-billing-time-tracking", "medical-billing-coding-specialist",
-    ]);
-    // W9 : deux spécialistes rattachés en fin de liste.
+    // Deux spécialistes rattachés en fin de liste (workflows-rattachements.test.ts) ; deux retirés par le bloc RF du plan 29.
+    expect(partage("relancer-impaye").specialistes).toEqual(["finance-bookkeeper-controller", "support-finance-tracker", "legal-billing-time-tracking", "medical-billing-coding-specialist"]);
+    // W9 : deux spécialistes rattachés en fin de liste ; le bloc RF retire chief-financial-officer et ajoute engineering-payments-billing-engineer.
     expect(partage("repondre-litige").specialistes).toEqual([
-      "finance-bookkeeper-controller", "support-finance-tracker", "chief-financial-officer", "retail-customer-returns", "legal-billing-time-tracking", "medical-billing-coding-specialist",
+      "finance-bookkeeper-controller", "support-finance-tracker", "retail-customer-returns", "legal-billing-time-tracking", "medical-billing-coding-specialist", "engineering-payments-billing-engineer",
     ]);
     // La fiche avant un rendez-vous : des spécialistes de la famille CRM seulement.
     const fiche = ["sales-account-strategist", "customer-success-manager", "sales-engineer", "sales-outreach", "real-estate-buyer-seller", "sales-deal-strategist"];

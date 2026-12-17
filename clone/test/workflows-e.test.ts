@@ -167,8 +167,8 @@ describe("le lot E : les graphes relus au chargement", () => {
     const v2 = WORKFLOWS.get(copie("relancer-impaye"))!.graph as unknown as Json[];
     for (const e of v1) if (e.id !== "consigne") expect(v2.find((x) => x.id === e.id), e.id).toEqual(e);
     // Les spécialistes, dans l'ordre d'avant (la copie du clone ne change pas).
-    expect(partage("relancer-impaye").specialistes).toEqual(["finance-bookkeeper-controller", "accounts-payable-agent", "support-finance-tracker", "chief-financial-officer", "legal-billing-time-tracking", "medical-billing-coding-specialist"]);
-    expect(partage("rediger-post").specialistes).toEqual(["marketing-linkedin-content-creator", "marketing-content-creator", "marketing-social-media-strategist", "marketing-pr-communications-manager", "specialized-developer-advocate", "marketing-multi-platform-publisher"]);
+    expect(partage("relancer-impaye").specialistes).toEqual(["finance-bookkeeper-controller", "support-finance-tracker", "legal-billing-time-tracking", "medical-billing-coding-specialist"]);
+    expect(partage("rediger-post").specialistes).toEqual(["marketing-linkedin-content-creator", "marketing-content-creator", "marketing-social-media-strategist", "marketing-pr-communications-manager", "specialized-developer-advocate", "marketing-global-podcast-strategist", "marketing-reddit-community-builder"]);
     expect(partage("brouillon-campagne").specialistes).toEqual(["marketing-email-strategist", "marketing-growth-hacker", "marketing-pr-communications-manager", "sales-offer-lead-gen-strategist"]);
     expect(partage("taches-compte-rendu").specialistes[0]).toBe("project-management-meeting-notes-specialist");
   });

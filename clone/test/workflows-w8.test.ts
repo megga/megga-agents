@@ -350,7 +350,8 @@ describe("les workflows de W8 : relus au chargement", () => {
     const specialistes: Record<string, string[]> = {
       // W9 : deux spécialistes rattachés en fin de liste.
       "brouillon-campagne": ["marketing-email-strategist", "marketing-growth-hacker", "marketing-pr-communications-manager", "sales-offer-lead-gen-strategist"],
-      "candidatures-poste": ["recruitment-specialist", "hr-onboarding"],
+      // Le bloc RF du plan 29 retire hr-onboarding.
+      "candidatures-poste": ["recruitment-specialist"],
       "relancer-candidat": ["recruitment-specialist", "hr-onboarding"],
       "accueil-salarie": ["hr-onboarding", "corporate-training-designer"],
       "retour-commande": ["retail-customer-returns"],

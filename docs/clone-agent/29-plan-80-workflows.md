@@ -9,8 +9,8 @@ Il est tiré de cinq études du même jour, en lecture seule, sur `main` (e5754b
 | | Aujourd'hui | Cible |
 |---|---|---|
 | Workflows partagés | 84 après W19 (77 après W18, 71 après A9, 44 au départ, 54 après W14, 61 comptés dans `_partages` après W15, 65 après W16, 70 après W17), plus un propre au comptable | 80 à 86, et une réserve de 16 |
-| Spécialistes avec un workflow | 194 sur 283 ; 210 après le bloc R ; non recompté après W16, aucun spécialiste nouveau dans W17 ; A9 rattache `temps-a-facturer` à cinq spécialistes, non recompté ; W19 n'ajoute que des rattachements, non recompté | environ 235 ; 47 restent des conseillers |
-| Spécialistes avec un workflow offert aux agents | 87 ; 90 après le bloc R | à recompter au rattachement final |
+| Spécialistes avec un workflow | 194 sur 283 ; 210 après le bloc R ; non recompté après W16, aucun spécialiste nouveau dans W17 ; A9 rattache `temps-a-facturer` à cinq spécialistes, non recompté ; W19 n'ajoute que des rattachements, non recompté ; 217 avant et après RF (annexe F), 66 sans | environ 235 ; 47 restent des conseillers |
+| Spécialistes avec un workflow offert aux agents | 87 ; 90 après le bloc R ; 102 avant RF, 104 après | à recompter au rattachement final |
 | Gestes | 68 après W19, sur 21 familles (61 après W18, sur 20 ; 55 après A9 ; 54 après W17, sur 19 ; 41 avant W15, 45 après, 49 après W16) | environ 70, sur 21 familles ; 90 sur 24 avec la réserve |
 | Applications qui portent un geste | 63 après G (61 après W19, 57 après A9, inchangé après W18 ; 55 après A7, 53 après A6, 51 après A5, 50 après A4, 20 au départ, 26 après le bloc N, 34 après A1, 42 après A2, inchangé après W16 et W17, 44 après A3) | 100 à 120 |
 | Gestes portés par une seule application | 22 sur 68 après G (23 sur 68 après W19, 19 sur 61 après W18, 18 sur 55 après A9, 18 sur 54 après A7, 20 sur 54 après A6, 22 sur 54 après A5, 23 sur 54 après A4, 25 sur 54 après W17, 24 sur 49 après A3, 37 au départ, 29 sur 41 après A1 et A2, 28 sur 45 après W15, 28 sur 49 après W16) | aucun |
@@ -811,3 +811,73 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [ ] creer-ticket
 - [ ] notes-de-version
 - [ ] erreurs-semaine
+
+## Annexe F. Les rattachements du bloc RF
+
+Faits dans la PR du bloc RF, sur `main` après A8 (47894e33). Les 283 spécialistes ont été repris contre les 84 workflows partagés en deux passes indépendantes : la première par catégorie de spécialistes, la seconde par famille de workflows, à l'aveugle de la première. Julien a retenu les seuls liens que les deux passes proposaient, moins deux qui contredisaient ses choix de W16 et W18 : 31 ajouts et 23 retraits. Chaque ajout est en fin de liste, et chaque geste de son workflow a une application dans les familles du spécialiste.
+
+| Workflow | Spécialistes ajoutés |
+|---|---|
+| `ajouter-ligne` | accounts-payable-agent, finance-bookkeeper-controller |
+| `compte-rendu`, `resume-canaux` | engineering-incident-response-commander |
+| `compte-rendu-document` | project-management-project-shepherd |
+| `creer-tache` | product-manager, testing-evidence-collector |
+| `decliner-contenu` | marketing-social-media-strategist |
+| `echeances-table` | finance-bookkeeper-controller |
+| `fixer-rendez-vous` | healthcare-aging-parent-care-companion |
+| `pieces-manquantes` | hr-onboarding |
+| `point-avancement` | ma-integration-manager |
+| `point-mensuel` | finance-fpa-analyst, support-finance-tracker |
+| `rappel-rendez-vous` | recruitment-specialist |
+| `rapport-table` | chief-financial-officer |
+| `rediger-document` | design-ux-researcher, marketing-pr-communications-manager, product-feedback-synthesizer, specialized-developer-advocate |
+| `rediger-post` | marketing-global-podcast-strategist, marketing-reddit-community-builder |
+| `repondre-litige` | engineering-payments-billing-engineer |
+| `repondre-prospect` | hospitality-guest-services |
+| `resultats-publications` | marketing-global-podcast-strategist |
+| `revue-pipeline` | data-consolidation-agent, loan-officer-assistant |
+| `tableau-publicite-semaine` | paid-media-creative-strategist, paid-media-paid-social-strategist |
+| `taches-compte-rendu` | engineering-incident-response-commander, project-management-project-shepherd |
+
+| Workflow | Spécialistes retirés |
+|---|---|
+| `candidat-depuis-mail`, `candidatures-poste`, `fiche-avant-entretien`, `postes-ouverts` | hr-onboarding |
+| `creer-page` | engineering-cms-developer |
+| `envoyer-a-signer`, `preparer-signature`, `relancer-signature` | legal-document-review |
+| `pages-a-retravailler` | marketing-aeo-foundations, marketing-agentic-search-optimizer |
+| `rapport-positions` | marketing-agentic-search-optimizer |
+| `rediger-annonces` | paid-media-paid-social-strategist |
+| `rediger-article` | engineering-cms-developer, marketing-aeo-foundations, marketing-agentic-search-optimizer, marketing-multi-platform-publisher |
+| `rediger-post` | marketing-multi-platform-publisher |
+| `relancer-impaye` | accounts-payable-agent, chief-financial-officer |
+| `repondre-litige` | chief-financial-officer |
+| `repondre-prospect` | sales-account-strategist |
+| `tache-depuis-mail` | project-management-meeting-notes-specialist |
+| `taches-compte-rendu` | specialized-workflow-architect |
+
+Le retrait d'engineering-cms-developer fait passer marketing-content-creator en tête de `creer-page` : la copie que lance le clone est désormais la sienne, avec le même graphe. Le retrait de paid-media-paid-social-strategist de `calendrier-editorial`, proposé par les deux passes, n'est pas fait : c'est le seul spécialiste du workflow. Les quatre spécialistes qui tiennent un calendrier éditorial (marketing-content-creator, marketing-instagram-curator, marketing-pr-communications-manager, marketing-twitter-engager) n'ont pas la famille des tableurs.
+
+Deux liens proposés par les deux passes sont retirés à la demande de Julien, parce qu'ils contredisent ses choix antérieurs : healthcare-customer-service sur `ticket-depuis-mail`, dont l'extraction part sans ses garde-fous (W18, point 10), et legal-client-intake sur `noter-echange`, écarté par ses garde-fous à W16.
+
+Laissés dehors : les 124 liens qu'une seule passe proposait, et 17 liens que la définition justifie mais qu'une famille d'applications manquante bloque. Les ouvrir change `_familles.yaml` ; c'est à décider à part.
+
+### Le compte final
+
+217 spécialistes sur 283 ont un workflow, 104 un workflow offert aux agents (217 et 102 avant RF). Trois gagnent leur premier workflow : healthcare-aging-parent-care-companion, marketing-global-podcast-strategist, marketing-reddit-community-builder. Trois perdent leur seul : marketing-agentic-search-optimizer, marketing-multi-platform-publisher, specialized-workflow-architect.
+
+Les 66 sans workflow, et pourquoi :
+
+| Raison | Nombre | Spécialistes |
+|---|---|---|
+| Aucune famille d'applications | 36 | les 21 du jeu vidéo, les 5 des sciences humaines, les 5 de la réalité étendue, gis-bim-specialist, gis-drone-reality-mapping, specialized-focus-music-architect, specialized-korean-business-navigator, specialized-strategy-duel-agent |
+| Une plateforme sans voie de connexion (section 9) | 14 | les 11 des plateformes chinoises, marketing-tiktok-strategist, marketing-twitter-engager, marketing-app-store-optimizer |
+| Le design et l'image, qu'aucun workflow ne fait | 9 | design-image-prompt-engineer, design-inclusive-visuals-specialist, design-persona-walkthrough, design-ui-designer, design-ui-finish-gate-reviewer, design-visual-storyteller, design-whimsy-injector, gis-cartography-designer, marketing-short-video-editing-coach |
+| Aucun workflow de leur métier dans leurs familles | 7 | personal-growth-mentor, product-behavioral-nudge-engine, identity-graph-operator, specialized-model-qa, et les trois qui perdent leur seul workflow |
+
+### Les écarts au plan
+
+Le refus de `repondre-prospect` pour legal-client-intake (annexe B) ne tient plus. Depuis la PR 481, un spécialiste qui a des garde-fous rédige avec son gabarit entier (`CADRE_REDACTION`, `clone/src/titulaire/workflows.ts:127`). La seconde passe l'a reproposé ; Julien ne l'a pas retenu, la première passe ne le proposant pas.
+
+Trois liens existants restent alors que la définition du spécialiste pose une règle que la rédaction courte ne porte pas, ces spécialistes n'ayant pas de garde-fou : loan-officer-assistant sur `repondre-prospect` (« Never quote rates »), real-estate-buyer-seller sur `envoyer-a-signer` (pas de conseil juridique), retail-customer-returns sur `repondre-litige` (« Never accuse » de fraude). À trancher hors de ce lot.
+
+L'annexe C dit `ticket-depuis-mail`, `ajouter-abonne` et `creer-page` « réservés par graphe ». Leur graphe n'a pas `parLeTitulaire` : ils sont offerts aux agents, seules les routines les refusent (`reserveAuTitulaire`, `clone/commun/workflows.ts:852`). Le compte « offert aux agents » suit le code.

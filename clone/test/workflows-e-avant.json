@@ -3,9 +3,7 @@
     "nom": "relancer-impaye",
     "specialistes": [
       "finance-bookkeeper-controller",
-      "accounts-payable-agent",
       "support-finance-tracker",
-      "chief-financial-officer",
       "legal-billing-time-tracking",
       "medical-billing-coding-specialist"
     ],
@@ -142,7 +140,8 @@
       "marketing-social-media-strategist",
       "marketing-pr-communications-manager",
       "specialized-developer-advocate",
-      "marketing-multi-platform-publisher"
+      "marketing-global-podcast-strategist",
+      "marketing-reddit-community-builder"
     ],
     "workflow": {
       "description": "Rédiger un post sur le sujet donné et proposer sa publication sur le réseau social branché, au nom du compte connecté.",
@@ -305,7 +304,8 @@
       "project-management-studio-producer",
       "project-management-jira-workflow-steward",
       "ma-integration-manager",
-      "specialized-workflow-architect"
+      "engineering-incident-response-commander",
+      "project-management-project-shepherd"
     ],
     "workflow": {
       "description": "Les tâches d'un compte rendu : tirer les tâches du compte rendu donné, proposer chacune dans l'outil de gestion de projet branché, dans l'équipe donnée.",

@@ -729,7 +729,8 @@ describe("l'horloge, une valeur de MEGGA", () => {
 describe("les workflows de W7 : relus au chargement", () => {
   it("chacun recopié sous ses spécialistes, réservé au titulaire, lit en premier ; le premier spécialiste porte la copie du clone", () => {
     const specialistes: Record<string, string[]> = {
-      "rapport-positions": ["marketing-seo-specialist", "marketing-aeo-foundations", "marketing-agentic-search-optimizer"],
+      // Le bloc RF du plan 29 retire marketing-agentic-search-optimizer.
+      "rapport-positions": ["marketing-seo-specialist", "marketing-aeo-foundations"],
       // Un spécialiste rattaché en fin de liste (workflows-rattachements.test.ts).
       "synthese-enquete": ["product-feedback-synthesizer", "design-ux-researcher", "organizational-psychologist", "legal-client-intake"],
     };
