@@ -814,7 +814,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 
 ## Annexe F. Les rattachements du bloc RF
 
-Faits dans la PR 599, sur `main` après A8 (47894e33). Les 283 spécialistes ont été repris contre les 84 workflows partagés en deux passes indépendantes : la première par catégorie de spécialistes, la seconde par famille de workflows, à l'aveugle de la première. Julien a retenu les seuls liens que les deux passes proposaient, moins deux qui contredisaient ses choix de W16 et W18 : 31 ajouts et 23 retraits. Chaque ajout est en fin de liste, et chaque geste de son workflow a une application dans les familles du spécialiste.
+Faits dans la PR 599, sur `main` après A8 (47894e33). Les 283 spécialistes ont été repris contre les 84 workflows partagés en deux passes indépendantes : la première par catégorie de spécialistes, la seconde par famille de workflows, à l'aveugle de la première. Julien a retenu les seuls liens que les deux passes proposaient. Trois d'entre eux ne sont pas faits : deux ajouts qui contredisaient ses choix de W16 et W18, et un retrait impossible (`calendrier-editorial`, plus bas). Restent 31 ajouts et 23 retraits. Chaque ajout est en fin de liste, et chaque geste de son workflow a une application dans les familles du spécialiste.
 
 | Workflow | Spécialistes ajoutés |
 |---|---|
@@ -870,14 +870,18 @@ Les 66 sans workflow, et pourquoi :
 | Raison | Nombre | Spécialistes |
 |---|---|---|
 | Aucune famille d'applications | 36 | les 21 du jeu vidéo, les 5 des sciences humaines, les 5 de la réalité étendue, gis-bim-specialist, gis-drone-reality-mapping, specialized-focus-music-architect, specialized-korean-business-navigator, specialized-strategy-duel-agent |
-| Une plateforme sans voie de connexion (section 9) | 14 | les 11 des plateformes chinoises, marketing-tiktok-strategist, marketing-twitter-engager, marketing-app-store-optimizer |
+| Une plateforme sans voie de connexion | 15 | les 11 des plateformes chinoises, marketing-multi-platform-publisher (des blogs chinois), marketing-tiktok-strategist et marketing-twitter-engager (section 9), marketing-app-store-optimizer (les consoles des stores, absentes des familles) |
 | Le design et l'image, qu'aucun workflow ne fait | 9 | design-image-prompt-engineer, design-inclusive-visuals-specialist, design-persona-walkthrough, design-ui-designer, design-ui-finish-gate-reviewer, design-visual-storyteller, design-whimsy-injector, gis-cartography-designer, marketing-short-video-editing-coach |
-| Aucun workflow de leur métier dans leurs familles | 7 | personal-growth-mentor, product-behavioral-nudge-engine, identity-graph-operator, specialized-model-qa, et les trois qui perdent leur seul workflow |
+| Aucun workflow de leur métier dans leurs familles | 6 | personal-growth-mentor, product-behavioral-nudge-engine, identity-graph-operator, specialized-model-qa, marketing-agentic-search-optimizer, specialized-workflow-architect |
 
 ### Les écarts au plan
 
-Le refus de `repondre-prospect` pour legal-client-intake (annexe B) ne tient plus. Depuis la PR 481, un spécialiste qui a des garde-fous rédige avec son gabarit entier (`CADRE_REDACTION`, `clone/src/titulaire/workflows.ts:127`). La seconde passe l'a reproposé ; Julien ne l'a pas retenu, la première passe ne le proposant pas.
+Le refus de `repondre-prospect` pour legal-client-intake (annexe B) ne tient plus. Depuis la PR 481, un spécialiste qui a des garde-fous rédige avec son gabarit entier (`CADRE_REDACTION`, `clone/src/titulaire/workflows.ts:117`, choisi par `consigneRedaction`). Son extraction (l'étape `noms`) part toujours sous `CONSIGNE_EXTRACTION` seule ; elle ne tire qu'un nom, ce que la règle juridique ne touche pas. La seconde passe l'a reproposé ; Julien ne l'a pas retenu, la première passe ne le proposant pas.
 
 Trois liens existants restent alors que la définition du spécialiste pose une règle que la rédaction courte ne porte pas, ces spécialistes n'ayant pas de garde-fou : loan-officer-assistant sur `repondre-prospect` (« Never quote rates »), real-estate-buyer-seller sur `envoyer-a-signer` (pas de conseil juridique), retail-customer-returns sur `repondre-litige` (« Never accuse » de fraude). À trancher hors de ce lot.
 
-L'annexe C dit `ticket-depuis-mail`, `ajouter-abonne` et `creer-page` « réservés par graphe ». Leur graphe n'a pas `parLeTitulaire` : ils sont offerts aux agents, seules les routines les refusent (`reserveAuTitulaire`, `clone/commun/workflows.ts:852`). Le compte « offert aux agents » suit le code.
+L'annexe C dit `ticket-depuis-mail`, `candidat-depuis-mail`, `ajouter-abonne` et `creer-page` « réservés par graphe ». Leur graphe n'a pas `parLeTitulaire` : ils sont offerts aux agents. `reserveAuTitulaire` (`clone/commun/workflows.ts:852`) les refuse à une routine et à un agent qui n'agit pas sur les seuls mots du titulaire (un contenu reçu, ou quelque chose de lu, `clone/src/titulaire/workflows.ts:3172`). Le compte « offert aux agents » suit le code, qui ne regarde que `parLeTitulaire`.
+
+### Au déploiement
+
+Un workflow en pause se reprend par l'identifiant de sa copie (`clone/commun/workflows.ts:1049`). Les copies retirées disparaissent, et une pause lancée sous l'une d'elles échoue à la reprise : sa proposition se ferme et rien ne part. Seuls les workflows offerts aux agents sont exposés, puisqu'une copie qui n'est pas en tête d'un workflow réservé au titulaire n'est jamais lancée : `creer-page` d'engineering-cms-developer (que le clone lançait aussi, c'était la tête), `rediger-annonces` de paid-media-paid-social-strategist, `repondre-prospect` de sales-account-strategist, `repondre-litige` de chief-financial-officer, `taches-compte-rendu` de specialized-workflow-architect, `tache-depuis-mail` de project-management-meeting-notes-specialist, `rediger-post` de marketing-multi-platform-publisher, `candidat-depuis-mail` d'hr-onboarding, les trois workflows de signature de legal-document-review et les quatre copies retirées de `rediger-article`. Une pause dure sept jours au plus : déployer aux heures creuses suffit, aucune migration n'est prévue.

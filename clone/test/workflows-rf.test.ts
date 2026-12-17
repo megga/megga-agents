@@ -11,7 +11,7 @@ import { applicationsDe, definition, specialiste } from "../commun/specialistes"
 import { copieDuClone, PARTAGES, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
-import { verifierCouverture } from "./invariants";
+import { verifierCouverture, verifierOrdre } from "./invariants";
 import { dans, inscrire } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -72,11 +72,11 @@ const DU_CLONE = ["compte-rendu", "decliner-contenu", "fixer-rendez-vous", "piec
 const PLANCHER = { tous: 217, agents: 104 };
 
 describe("le bloc RF : les ajouts", () => {
-  it("chaque ajout en fin de liste, après les spécialistes d'avant, dans son ordre, sans doublon ; recopié avec le graphe de la copie du clone", () => {
+  it("chaque ajout à la suite des autres, jamais en tête, dans son ordre, sans doublon ; recopié avec le graphe de la copie du clone", () => {
     for (const [nom, ajouts] of Object.entries(AJOUTS)) {
       const specs = partage(nom).specialistes as string[];
-      // Le bloc RF ferme le plan 29 : ses ajouts ferment la liste, et aucun ne prend la tête.
-      expect(specs, nom).toEqual([...specs.filter((s) => !ajouts.includes(s)), ...ajouts]);
+      // Ajoutés ensemble en fin de liste par le bloc RF : un rattachement plus tardif peut venir après eux (S3), jamais en tête.
+      expect(() => verifierOrdre(specs, ajouts, { suivis: true, pasEnTete: true }), nom).not.toThrow();
       expect(specs.length, nom).toBeGreaterThan(ajouts.length);
       expect(new Set(specs).size, nom).toBe(specs.length);
       const clone = WORKFLOWS.get(`${specs[0]}.${nom}`)!;

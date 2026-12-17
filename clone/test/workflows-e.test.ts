@@ -104,7 +104,8 @@ const NOUVEAUX: Record<string, string[]> = {
 function ancien(nom: string): Json {
   const x = (GELES as unknown as { nom: string; specialistes: string[]; workflow: Json }[]).find((y) => y.nom === nom);
   expect(x, nom).toBeDefined();
-  expect(x!.specialistes, nom).toEqual(partage(nom).specialistes);
+  // Le premier spécialiste fait l'identifiant de la copie ; les rattachements plus tardifs (bloc RF) ne touchent que la suite.
+  expect(x!.specialistes[0], nom).toBe(partage(nom).specialistes[0]);
   const g: Json = structuredClone({ ...x!.workflow, id: copie(nom), metadata: { specialiste: x!.specialistes[0], ...x!.workflow.metadata } });
   // Depuis le lot A2 du plan 29, la lecture des factures en retard a une entrée (l'organisation de Zoho Books, facultative) :
   // une correspondance vide n'est plus permise devant elle. L'ancien graphe la prend comme le nouveau, dans son entrée et dans
