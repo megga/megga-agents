@@ -9,7 +9,6 @@ export const TCA = {
   inscrits7j: "Inscrits sur 7 jours",
   coupes: "Coupés",
   parPays: "Par pays",
-  parOffre: "Par offre",
   zone: "Zone",
   pays: "Pays",
   offre: "Offre",
@@ -59,7 +58,6 @@ export const TCA = {
   oui: "Oui",
   non: "Non",
   actions: (genre: string) => `Actions : ${genre.replaceAll("_", " ")}`,
-  validations: (genre: string) => `Validations : ${genre.replaceAll("_", " ")}`,
   offres: { free: "Gratuite", plus: "Plus", pro: "Pro", ultra: "Ultra", local: "Locale" } as Record<string, string>,
   mesures: {
     inclus: "Crédits inclus",

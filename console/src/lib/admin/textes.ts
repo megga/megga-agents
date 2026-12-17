@@ -32,7 +32,7 @@ function instant(v: string): string {
 }
 
 export const TA = {
-  // L'entrée dans l'admin (menu du compte) et la sortie
+  // L'entrée dans l'admin (menu du compte)
   administration: "Administration",
 
   // Le rail
@@ -340,12 +340,10 @@ export const TA = {
   sante: "Santé",
   personnesParJour: "Personnes par jour",
   clientsIllisibles: "La liste des clients ne répond pas : les installations et les clients sans relevé manquent ici.",
-  reponseMoyenne: "Réponse",
   reponseLente: "Cas lents",
   outils: "Outils",
   outil: "Outil",
   appels: "Appels",
-  dureeMoyenne: "Durée moyenne",
   monde: "Monde",
   pays: "Pays",
   sansPays: (n: number) => (n === 1 ? "1 client sans pays." : `${n} clients sans pays.`),
@@ -528,7 +526,6 @@ export const TA = {
   soucis: "Soucis",
   enCours: "En cours",
   resolueLe: (quand: string) => `Résolue le ${quand}`,
-  /** Un genre de souci et combien de fois il est arrivé, s'il est arrivé plus d'une fois. */
   videAlertes: "Aucune alerte sur la période.",
   // Les alertes envoyées (règles à seuils, atelier/alertes.py)
   regle: "Règle",
@@ -536,7 +533,6 @@ export const TA = {
   destinations: "Destinations",
   etatsAlerte: { ok: "Bon", avertissement: "Avertissement", alerte: "Alerte", sans_donnees: "Sans données" } as Record<string, string>,
   mesure: "Mesure",
-  seuils: "Seuils",
   fenetre: "Fenêtre",
   rappel: "Rappel",
   enPause: "En pause",
@@ -708,7 +704,6 @@ export const TA = {
   genre: "Genre",
   genresOrdre: { config: "Configuration", image: "Image" } as Record<string, string>,
   majLe: "Mis à jour le",
-  expireLe: "Expire le",
   videOrdres: "Aucun ordre.",
   evenement: "Événement",
   videJournalPilotage: "Rien au journal du pilotage.",
@@ -772,7 +767,6 @@ export const TA = {
   // Les comptes de la console (comptes.voir ; comptes.gerer pour suspendre)
   compte: "Compte",
   inscritLe: "Inscrit le",
-  messages30j: "Messages sur 30 jours",
   actif: "Actif",
   suspendu: "Suspendu",
   rechercher: "Rechercher",
