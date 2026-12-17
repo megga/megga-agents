@@ -3,16 +3,18 @@
 import { useEffect, useRef, useState } from "react";
 import { IconeClone } from "@/components/clone/icones";
 import { TC } from "@/lib/textes-clone";
-import { CODES_LANGUES } from "./langues";
+import { CODES_LANGUES, retenirLangue } from "./langues";
 
 /**
  * Le bouton de langue de l'en-tête de l'onboarding (la toile, Outils : .o-outils, .o-bt, .o-langues, .o-l) : le globe, et la
  * liste des langues sous lui, qui défile dedans. À l'ouverture, le focus va sur la première langue ; les flèches passent de
- * l'une à l'autre. Un clic ou le focus hors de la pièce, ou Échap, la ferme. Choisir une langue ferme la liste, comme la
- * toile : aucune langue n'est encore servie par la console ni par le clone.
+ * l'une à l'autre. Un clic ou le focus hors de la pièce, ou Échap, la ferme. Choisir une langue la retient dans le cookie
+ * « langue » (langues.ts) et pose `<html lang>` ; aucun texte n'est encore traduit.
  */
 export function Langue() {
   const [ouvert, setOuvert] = useState(false);
+  // La langue retenue : celle que le script de démarrage a posée sur <html> depuis le cookie.
+  const [choisie, setChoisie] = useState<string | null>(null);
   const piece = useRef<HTMLDivElement>(null);
   const bouton = useRef<HTMLButtonElement>(null);
   const liste = useRef<HTMLDivElement>(null);
@@ -28,6 +30,11 @@ export function Langue() {
     document.addEventListener("pointerdown", dehors);
     return () => document.removeEventListener("pointerdown", dehors);
   }, [ouvert]);
+
+  const choisir = (nom: string) => {
+    setChoisie(retenirLangue(CODES_LANGUES[nom]));
+    fermer();
+  };
 
   const fermer = () => {
     setOuvert(false);
@@ -64,7 +71,10 @@ export function Langue() {
         aria-haspopup="listbox"
         aria-expanded={ouvert}
         aria-label={TC.premiersPas.langue}
-        onClick={() => setOuvert((o) => !o)}
+        onClick={() => {
+          setChoisie(document.documentElement.lang);
+          setOuvert((o) => !o);
+        }}
         className="grid size-9 flex-none cursor-pointer place-items-center rounded-full p-0 text-ink [transition:background-color_.2s,transform_.3s_cubic-bezier(.34,1.56,.64,1)] outline-none hover:bg-champ focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-current active:scale-90 aria-expanded:bg-champ"
       >
         <IconeClone nom="langue" className="size-[18px]" />
@@ -81,11 +91,11 @@ export function Langue() {
               key={nom}
               type="button"
               role="option"
-              aria-selected={false}
+              aria-selected={CODES_LANGUES[nom] === choisie}
               lang={CODES_LANGUES[nom]}
               dir="auto"
               tabIndex={-1}
-              onClick={fermer}
+              onClick={() => choisir(nom)}
               className="flex h-7 flex-none cursor-pointer items-center rounded-[7px] border-0 bg-transparent px-2.5 text-left text-[13px] font-normal whitespace-nowrap text-ink outline-none hover:bg-hover focus-visible:bg-hover"
             >
               {nom}

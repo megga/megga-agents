@@ -10,3 +10,34 @@ export const CODES_LANGUES: Record<string, string> = {
   "Slovenščina": "sl", Svenska: "sv", Kiswahili: "sw", Filipino: "fil", "தமிழ்": "ta", "Čeština": "cs", "ไทย": "th",
   "Türkçe": "tr", "Українська": "uk", "Tiếng Việt": "vi",
 };
+
+/** Le cookie qui retient la langue choisie (Julien, 17.12.2026) : lu par le script de démarrage du layout racine. */
+export const COOKIE_LANGUE = "langue";
+/** La langue quand le cookie manque ou ne vaut aucun code de la liste. */
+export const LANGUE_PAR_DEFAUT = "fr";
+
+const CODES = new Set(Object.values(CODES_LANGUES));
+
+/** Un code de la liste, ou le repli `fr` : jamais une valeur venue du cookie sans passer par ici. */
+export function codeLangue(v: string | null | undefined): string {
+  return v && CODES.has(v) ? v : LANGUE_PAR_DEFAUT;
+}
+
+/** La ligne Set-Cookie du choix : un an, tout le site, Lax, Secure sur https. */
+export function cookieLangue(code: string, https: boolean): string {
+  return `${COOKIE_LANGUE}=${codeLangue(code)}; Path=/; Max-Age=31536000; SameSite=Lax${https ? "; Secure" : ""}`;
+}
+
+/**
+ * Le morceau du script de démarrage (layout racine) qui pose `<html lang>` depuis le cookie avant le premier affichage, validé
+ * contre la même liste. Le layout ne lit pas cookies() : avec cacheComponents, il rendrait dynamique tout le site.
+ */
+export const DEMARRAGE_LANGUE = `(function(){var L=${JSON.stringify([...CODES])},m=document.cookie.match(/(?:^|; )${COOKIE_LANGUE}=([^;]*)/),v=m&&decodeURIComponent(m[1]);document.documentElement.lang=L.indexOf(v)>=0?v:${JSON.stringify(LANGUE_PAR_DEFAUT)}})();`;
+
+/** Dans le navigateur : retient la langue dans le cookie et la pose sur `<html lang>` ; rend le code gardé. */
+export function retenirLangue(code: string): string {
+  const c = codeLangue(code);
+  document.cookie = cookieLangue(c, location.protocol === "https:");
+  document.documentElement.lang = c;
+  return c;
+}
