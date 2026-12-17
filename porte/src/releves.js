@@ -104,13 +104,20 @@ export function nettoyer(brut) {
   };
 }
 
-/** L'état rangé avec le relevé : conteneur démarré, pannes en cours et récentes (genre et heures, sans message). */
-export function etatRange(etat, releve, maintenant) {
+/** Les pannes rangées avec l'état : celles en cours (genre et heure, sans message) et le compte des dernières 24 heures. */
+function pannesRangees(etat, maintenant) {
   const alertes = Array.isArray(etat?.alertes) ? etat.alertes : [];
   return {
-    demarre: Boolean(etat?.demarre),
     pannes_en_cours: alertes.filter((a) => !a.resolue).map((a) => ({ quoi: String(a.quoi).slice(0, 20), quand: nombre(a.quand) })),
     pannes_24h: alertes.filter((a) => nombre(a.quand) > maintenant - 24 * 3600 * 1000).length,
+  };
+}
+
+/** L'état rangé avec le relevé : conteneur démarré, pannes en cours et récentes (genre et heures, sans message). */
+export function etatRange(etat, releve, maintenant) {
+  return {
+    demarre: Boolean(etat?.demarre),
+    ...pannesRangees(etat, maintenant),
     image: releve.image,
     rappels_en_attente: releve.rappels_en_attente,
     derniere_activite: releve.derniere_activite,
@@ -173,8 +180,85 @@ export async function releverSiDu(objetClient, port, jeton, maintenant = Date.no
     await stock.delete("releve_echec");
     return true;
   } catch (e) {
-    const avant = (await stock.get("releve_echec").catch(() => null)) ?? { depuis: maintenant, essais: 0 };
+    // L'échec d'un signal du sommeil (signalerSommeil) n'est pas celui d'un relevé : le compte repart de zéro.
+    const garde = (await stock.get("releve_echec").catch(() => null)) ?? null;
+    const avant = garde && !garde.sommeil ? garde : { depuis: maintenant, essais: 0 };
     await stock.put("releve_echec", { depuis: avant.depuis, essais: avant.essais + 1, quand: maintenant, message: String(e?.message ?? e).slice(0, 200) }).catch(() => {});
+    return false;
+  }
+}
+
+// Le témoin d'un sommeil doux, dans le stockage de l'objet (agent.js) : posé par arreterEnDouceur quand l'arrêt du sommeil
+// laisse le conteneur arrêté sans destroy(), retiré avant tout arrêt et avant tout démarrage (leverSommeil). Lui seul
+// permet d'écrire « endormi ».
+export const SOMMEIL_DOUX = "sommeil_doux";
+// Le sommeil ne masque pas un relevé qui échoue : à partir de ce nombre d'essais ratés de suite, l'heure de la ligne
+// (maj_le) n'avance plus pendant le sommeil, et la règle « Agent silencieux » se lève comme pour un client éveillé. Un
+// seul essai raté (un délai dépassé au coucher) ne suffit pas : éveillé, il se rattrapait au quart d'heure suivant ;
+// endormi, rien ne le rejoue avant le réveil, et le client serait dit silencieux à tort pendant tout son sommeil.
+export const RELEVES_RATES = 2;
+
+/**
+ * Endormi (agent.js, endormir), l'objet d'un client ne demande rien au conteneur : au même rythme que les relevés, il
+ * signale seulement où il en est, sur la ligne de son état (etats) : l'heure (maj_le, que la règle « Agent silencieux »
+ * lit), demarre à faux, ses pannes du moment et endormi. Ses chiffres restent ceux du dernier relevé, pris avant le
+ * sommeil ; le premier relevé après le réveil reprend les jours manqués (joursARelire).
+ *
+ * « Endormi » n'est écrit vrai que si c'est vrai (relectures du 09.12.2026) :
+ *   - un conteneur allumé ou en train de démarrer (l'arrêt n'a pas abouti, l'export du jour ou une requête le rallume)
+ *     n'est pas signalé du tout : rien n'est écrit, le relevé de la veille suivante dira son état ;
+ *   - il faut le témoin d'un sommeil doux (SOMMEIL_DOUX). Après un destroy() de dernier recours, ou pour un conteneur
+ *     trouvé arrêté autrement que par le sommeil (une panne, la plateforme, un refus de l'amorce), endormi est écrit
+ *     faux ; ses pannes, s'il en a, sont rangées à chaque signal (pannes_en_cours) et le montrent en panne dans la
+ *     console ; sans panne (un gel levé, la fin d'une restauration), la ligne dit seulement : arrêté, pas endormi ;
+ *   - un démarrage survenu pendant les attentes de l'écriture la reprend (leverEndormi).
+ * Un relevé qui échoue de suite n'est pas masqué non plus (RELEVES_RATES) ; seul un relevé réussi efface cet échec.
+ * Un objet sans ligne d'état (jamais relevé) n'en crée pas : il reste silencieux, ce qui est vrai. Rien n'est levé ; l'échec
+ * du signal lui-même est gardé comme celui d'un relevé, marqué « sommeil », sans jamais remplacer celui d'un relevé, et le
+ * signal suivant qui réussit l'efface.
+ */
+export async function signalerSommeil(objetClient, maintenant = Date.now()) {
+  const stock = objetClient.ctx.storage;
+  const allume = () => Boolean(objetClient.ctx.container?.running || objetClient.reveilEnCours);
+  if (allume()) return false;
+  if (maintenant - ((await stock.get("releve_le")) ?? 0) < RELEVE_MS) return false;
+  const client = await objetClient.nom().catch(() => undefined);
+  if (!client || !objetClient.env.ANNUAIRE) return false;
+  await stock.put("releve_le", maintenant);
+  const echec = (await stock.get("releve_echec").catch(() => null)) ?? null;
+  const duReleve = Boolean(echec) && !echec.sommeil;
+  const tu = duReleve && (echec.essais ?? 0) >= RELEVES_RATES;
+  try {
+    const pannes = pannesRangees(await objetClient.etat(), maintenant);
+    const doux = (await stock.get(SOMMEIL_DOUX)) === true;
+    await objetClient.env.ANNUAIRE.prepare(
+      "UPDATE etats SET maj_le = COALESCE(?, maj_le), etat = json_set(etat, '$.demarre', json('false'), '$.endormi', json(?), " +
+        "'$.pannes_en_cours', json(?), '$.pannes_24h', ?) WHERE client = ?",
+    ).bind(tu ? null : maintenant, doux ? "true" : "false", JSON.stringify(pannes.pannes_en_cours), pannes.pannes_24h, client).run();
+    // Un démarrage pendant ces attentes (une requête arrive, la plateforme la délivre) : la ligne ne reste pas « endormi ».
+    if (doux && (allume() || (await stock.get(SOMMEIL_DOUX)) !== true)) await leverEndormi(objetClient);
+    if (echec?.sommeil) await stock.delete("releve_echec");
+    return true;
+  } catch (e) {
+    if (!duReleve) {
+      const avant = echec ?? { depuis: maintenant, essais: 0 };
+      await stock.put("releve_echec", { depuis: avant.depuis, essais: avant.essais + 1, quand: maintenant, message: String(e?.message ?? e).slice(0, 200), sommeil: true }).catch(() => {});
+    }
+    return false;
+  }
+}
+
+/**
+ * La ligne d'état ne dit plus « endormi » : avant un démarrage du conteneur (agent.js, leverSommeil), ou quand un
+ * démarrage a croisé l'écriture du signal. Rien n'est levé ; rend vrai si l'écriture est faite.
+ */
+export async function leverEndormi(objetClient) {
+  try {
+    const client = await objetClient.nom().catch(() => undefined);
+    if (!client || !objetClient.env.ANNUAIRE) return false;
+    await objetClient.env.ANNUAIRE.prepare("UPDATE etats SET etat = json_set(etat, '$.endormi', json('false')) WHERE client = ?").bind(client).run();
+    return true;
+  } catch {
     return false;
   }
 }
