@@ -88,7 +88,7 @@ export type DonneesCourriel =
   | ({ id: "s-nouvelle"; lien: string } & Moment)
   | { id: "reponse"; agent: AgentParlant; message: string; apercu?: string; lien: string }
   | { id: "valider"; agent: AgentParlant; action: string; lignes: [string, string][]; apercu?: string; lien: string }
-  | { id: "a-refus"; montant: string; date: string; lien: string }
+  | { id: "a-refus"; agent: Agent; montant: string; date: string; datePause: string; lien: string }
   | { id: "a-pause"; agent: Agent; montant: string; date: string; lien: string }
   | { id: "a-veille"; agent: Agent; date: string; lien: string }
   | { id: "a-effacement"; date: string; lien: string }
@@ -408,6 +408,15 @@ function visageAgent(a: Agent, images: string): string {
   return `${images}/visage-${a.mascotte ?? "nilo"}.png`;
 }
 
+/**
+ * Un groupe de mots qui ne se coupe pas (espaces insécables) : les titres repris de la toile, plus longs que ceux de v55,
+ * se replient à côté de la mascotte, et une ligne se coupe au sens, jamais au milieu d'un groupe (« du | mois »).
+ */
+const lie = (s: string) => s.replace(/ /g, "\u00a0");
+
+/** Le point final d'une phrase ; après une abréviation (« 30 nov. »), son point suffit. */
+const finDePhrase = (s: string) => (s.endsWith(".") ? s : `${s}.`);
+
 /** Couper un message pour le texte caché : 60 caractères au plus, à un espace, sans ponctuation finale, puis « … ». */
 function resume(s: string, max = 60): string {
   if (s.length <= max) return s;
@@ -522,12 +531,14 @@ function modele(d: DonneesCourriel, images: string): Modele {
         aide: true,
       };
     case "a-refus":
+      // Repris de la toile (Mail-Paiement-refuse, T-Mail-Paiement-refuse) : le montant et la date passent dans le titre, la
+      // phrase dit quand l'agent se met en pause ; ni accroche ni récapitulatif. La mascotte, l'aperçu et la ligne d'aide
+      // restent ceux de v55, que la toile n'a pas.
       return {
         sujet: `Paiement de ${d.montant} refusé`,
         apercu: `Abonnement MEGGA, échéance du ${d.date}`,
-        titre: "Paiement refusé",
-        intro: "Il s'agit du paiement de votre abonnement MEGGA.",
-        details: [["Montant", d.montant], ["Date", d.date]],
+        titre: `Le paiement ${lie(`de ${d.montant}`)} ${lie(`du ${d.date}`)} ${lie("a été refusé")}`,
+        corps: [finDePhrase(`Sans paiement, ${d.agent.prenom} se met en pause le ${d.datePause}`)],
         bouton: b("Payer", d.lien),
         aide: true,
       };

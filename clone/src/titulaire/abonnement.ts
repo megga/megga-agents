@@ -566,8 +566,16 @@ function offreEtPrix(m: Magasin): { offre: string; prix: string } {
 /** Les jours qui restent jusqu'à `fin`, au jour près (le rappel part 3 ou 30 jours avant ; une alarme en retard le dit juste). */
 const joursAvant = (fin: number) => Math.max(1, Math.round((fin - Date.now()) / JOUR));
 
-const courrielRefus = (m: Magasin, le: number) =>
-  ({ id: "a-refus", montant: m.reglage("abo_refus") || offreEtPrix(m).prix, date: dateCourriel(m, le), lien: lienConsole(m, "forfait") }) as const;
+/** Le refus et la pause qu'il annonce, 14 jours plus tard (l'échéance « pause »), comme la toile (Mail-Paiement-refuse). */
+const courrielRefus = async (m: Magasin, le: number) =>
+  ({
+    id: "a-refus",
+    agent: await agentCourriel(m),
+    montant: m.reglage("abo_refus") || offreEtPrix(m).prix,
+    date: dateCourriel(m, le, false),
+    datePause: dateCourriel(m, le + IMPAYE_JOURS * JOUR, false),
+    lien: lienConsole(m, "forfait"),
+  }) as const;
 
 const courrielPause = async (m: Magasin, le: number) =>
   ({ id: "a-pause", agent: await agentCourriel(m), montant: m.reglage("abo_refus") || offreEtPrix(m).prix, date: dateCourriel(m, le, false), lien: lienConsole(m, "forfait") }) as const;

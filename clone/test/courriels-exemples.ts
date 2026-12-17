@@ -37,7 +37,7 @@ export const EXEMPLES: DonneesCourriel[] = [
     apercu: "Envoyer une facture à Atelier Morel, 1 280 CHF",
     lien: `${APP}/clone/a-valider`,
   },
-  { id: "a-refus", montant: "199 CHF", date: "1 déc. 2026", lien: ABONNEMENT },
+  { id: "a-refus", agent: { prenom: "Nilo", mascotte: "nilo" }, montant: "199 CHF", date: "1 déc. 2026", datePause: "15 déc. 2026", lien: ABONNEMENT },
   { id: "a-pause", agent: { prenom: "Nilo", mascotte: "nilo" }, montant: "199 CHF", date: "1 déc.", lien: ABONNEMENT },
   { id: "a-essai", offre: "Plus", rythme: "mois", date: "4 déc.", prix: "199 CHF", jours: 3, lien: ABONNEMENT },
   { id: "a-renouvellement", offre: "Pro", date: "31 déc. 2026", prix: "9 900 CHF", jours: 30, lien: ABONNEMENT },

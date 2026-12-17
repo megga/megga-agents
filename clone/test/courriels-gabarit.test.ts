@@ -47,6 +47,7 @@ interface Entree {
  */
 const TOILE: Record<string, Partial<Entree>> = {
   "a-essai": { details: [["Offre", "Plus, au mois"], ["Le 4 déc.", "199 CHF"]] },
+  "a-refus": { titre: "Le paiement de\u00a0199\u00a0CHF du\u00a01\u00a0déc.\u00a02026 a\u00a0été\u00a0refusé", intro: undefined, details: undefined, corps: ["Sans paiement, Nilo se met en pause le 15 déc. 2026."] },
 };
 const maquette = (MAQUETTE as Entree[]).map((m) => (TOILE[m.id] ? { ...m, ...TOILE[m.id], titre_telephone: undefined } : m));
 const T = (s: string) => echapper(francais(s));
@@ -233,6 +234,51 @@ describe("gabarit des e-mails, maquette v55", () => {
     }
     const annuel = rendreCourriel({ id: "a-essai", offre: "Pro", rythme: "an", date: "6 déc.", prix: "1 990 CHF", jours: 3, lien });
     expect(annuel.html).toContain(`>${T("Pro, à l'année")}<`);
+  });
+
+  it("paiement refusé : le titre et la phrase de la toile (Mail-Paiement-refuse), sans accroche ni récapitulatif", () => {
+    const lien = "https://app.megga.ai/clone/reglages/forfait";
+    // Les groupes ne se coupent pas : « de 20 CHF », « du 16 nov. », « a été refusé ».
+    const titre = "Le paiement de\u00a020 CHF du\u00a016 nov. a\u00a0été\u00a0refusé";
+    const phrase = "Sans paiement, Zephi se met en pause le 30 nov.";
+    for (const theme of THEMES) {
+      const r = rendreCourriel({ id: "a-refus", agent: { prenom: "Zephi", mascotte: "zephi" }, montant: "20 CHF", date: "16 nov.", datePause: "30 nov.", lien }, { theme });
+      const h = r.html;
+      expect(r.sujet).toBe(francais("Paiement de 20 CHF refusé"));
+      expect(h).toContain(`>${T(titre)}</h1>`);
+      expect(h).toContain(`>${T(phrase)}<`);
+      expect(h.indexOf(`>${T(phrase)}<`)).toBeLessThan(h.indexOf(`>${T("Payer")}</a>`));
+      expect(h).not.toContain("max-width:56%");
+      expect(h).not.toContain(`>${T("Montant")}<`);
+      expect(h).not.toContain(T("Il s'agit du paiement de votre abonnement MEGGA."));
+      expect(h).toContain(`href="${lien}"`);
+      expect(r.texte).toContain(francais(titre));
+      expect(r.texte).toContain(francais(phrase));
+    }
+    // Avec l'année, la phrase garde son point ; après une abréviation, un seul point.
+    const annee = rendreCourriel({ id: "a-refus", agent: { prenom: "Zephi" }, montant: "20 CHF", date: "16 nov.", datePause: "30 nov. 2026", lien });
+    expect(annee.texte).toContain(francais("Sans paiement, Zephi se met en pause le 30 nov. 2026."));
+    expect(rendreCourriel({ id: "a-refus", agent: { prenom: "Zephi" }, montant: "20 CHF", date: "16 nov.", datePause: "30 nov.", lien }).texte).not.toContain("..");
+    // Un prénom piégé reste du texte.
+    const piege = rendreCourriel({ id: "a-refus", agent: { prenom: "<b>Zo</b>" }, montant: "20 CHF", date: "16 nov.", datePause: "30 nov.", lien });
+    expect(piege.html).not.toContain("<b>Zo</b>");
+  });
+
+  it("titres repris de la toile : chaque ligne se coupe entre deux groupes, au téléphone et sous 360 px", () => {
+    const L = "https://app.megga.ai";
+    const z = { prenom: "Zephi", mascotte: "zephi" as const };
+    const attendu: [DonneesCourriel, string[]][] = [
+      [{ id: "a-refus", agent: z, montant: "20 CHF", date: "16 nov.", datePause: "30 nov.", lien: L }, ["Le paiement", "de 20 CHF", "du 16 nov.", "a été refusé"]],
+    ];
+    const espaces = (l: string) => l.replace(/\u00a0/g, " ");
+    for (const [d, lignes] of attendu) {
+      expect(titreTelephone(d)!.map(espaces), d.id).toEqual(lignes);
+      const h = rendreCourriel(d).html;
+      const etroit = h.match(/<div class="m-t-etroit"[^>]*><table[^>]*><tr><td [^>]*>(.*?)<\/td>/)![1].split("<br>").map(espaces);
+      // Sous 360 px, les mêmes groupes, regroupés autrement au besoin, jamais coupés.
+      for (const l of etroit) expect(lignes.join(" ").replace(/'/g, "&#39;"), `${d.id} : ${l}`).toContain(l);
+      for (const g of lignes.join(" ").replace(/'/g, "&#39;").split(" ")) expect(etroit.join(" ")).toContain(g);
+    }
   });
 
   it("veille : l'e-mail de la toile (Mail-Veille), absent de v55, sans mascotte, le bouton vers une offre", () => {

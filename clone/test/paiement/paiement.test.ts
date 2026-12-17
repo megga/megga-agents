@@ -460,6 +460,9 @@ describe("l'abonnement", () => {
     expect(refus).toHaveLength(1);
     expect(refus[0].sujet).toBe("Paiement de 20\u00A0CHF refusé");
     expect(refus[0].a).toBe(t.courriel);
+    // Comme la toile (Mail-Paiement-refuse) : le montant et la date au titre, puis la pause du clone, 14 jours après.
+    expect(refus[0].texte).toMatch(/Le paiement de\u00A020\u00A0CHF du\u00A0\d+\u00A0\S+ a\u00A0été\u00A0refusé/);
+    expect(refus[0].texte).toMatch(/Sans paiement, Zephi se met en pause le \d+\u00A0\S+/);
     expect(refus[0].html).toContain("https://app.megga.ai/clone/reglages/forfait");
     // Une relivraison ne renvoie rien.
     await evenement("invoice.payment_failed", facture);
