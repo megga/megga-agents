@@ -253,7 +253,7 @@
   "details": [
    [
     "Offre",
-    "Pro"
+    "Pro, à l'année"
    ],
    [
     "Le 31 décembre 2026",
@@ -308,6 +308,23 @@
   "titre": "Il reste 1 200 crédits jusqu'au 1 janvier",
   "lien": "Continuer à l'usage",
   "bouton": "Acheter des crédits"
+ },
+ {
+  "id": "a-veille",
+  "sujet": "Votre compte est en veille",
+  "apercu": "Nilo garde tout jusqu'au 15 novembre 2027.",
+  "titre": "Votre compte est en veille",
+  "corps": [
+   "Nilo garde tout jusqu'au 15 novembre 2027."
+  ],
+  "bouton": "Choisir une offre"
+ },
+ {
+  "id": "a-effacement",
+  "sujet": "Votre compte sera effacé le 15 novembre 2027",
+  "apercu": "Votre compte sera effacé le 15 novembre 2027",
+  "titre": "Votre compte sera effacé dans un mois",
+  "bouton": "Se connecter"
  },
  {
   "id": "p-inscrit",

@@ -21,7 +21,7 @@ export const ADRESSE_SITE = "https://megga-ai.api-963.workers.dev";
 export const SUPPORT = "support@megga.ai";
 const ADRESSE_POSTALE = "MEGGA Inc., 584 Castro St, Ste 4108, San Francisco, CA 94114";
 
-/** Les deux palettes de la maquette. */
+/** Les deux palettes de la toile (clair, Graphite). */
 export type Palette = "clair" | "sombre";
 /** Le thème de l'e-mail : celui que le client a choisi dans l'app ; « systeme » suit l'appareil (prefers-color-scheme). */
 export type Theme = Palette | "systeme";
@@ -72,7 +72,7 @@ export interface Carte {
   marque: string;
   fin: string;
 }
-/** Une date déjà écrite (« 1 déc. 2026 ») et une heure (« 22:41 ») ; voir `dateFr` et `heureFr`. */
+/** Une date déjà écrite (« 1 décembre 2026 ») et une heure (« 22:41 ») ; voir `dateFr` et `heureFr`. */
 interface Moment {
   date: string;
   heure: string;
@@ -96,7 +96,7 @@ export type DonneesCourriel =
   | { id: "a-veille"; agent: Agent; date: string; lien: string }
   | { id: "a-effacement"; date: string; lien: string }
   | { id: "a-essai"; offre: string; rythme: Rythme; date: string; prix: string; jours: number; lien: string }
-  | { id: "a-renouvellement"; offre: string; date: string; prix: string; jours: number; lien: string }
+  | { id: "a-renouvellement"; offre: string; rythme: Rythme; date: string; prix: string; jours: number; lien: string }
   | { id: "a-plafond"; plafond: string; lien: string; lienCredits: string }
   | { id: "a-usage"; montant: string; date: string; lien: string }
   | { id: "a-epuises"; fin: string; lien: string; lienUsage?: string }
@@ -138,12 +138,20 @@ export interface CourrielRendu {
 // ---------------------------------------------------------------------------------------------------------------------
 // Typographie : la fonction _fr de la maquette (gen.py), avec les mois en entier de la toile.
 
-/** Espaces insécables : avant : ; ? ! », après «, entre un nombre et son unité, dans les milliers, dans « 21 h 40 ». */
+/**
+ * Espaces insécables : avant : ; ? ! » %, après «, entre un nombre et son unité (« 1er janvier », « 21 h 40 UTC »), dans
+ * les milliers, entre « le », « du », « au » ou « jusqu'au » et la date qui suit, autour des points d'un numéro de carte
+ * (« Visa •••• 4242 »), et dans « mot de passe ».
+ */
 export function francais(s: string): string {
-  s = s.replace(/ ([:;?!»])/g, "\u00a0$1");
-  s = s.replace(/(\d) (h|min|jours?|CHF|€|crédits?|conversations?|janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)/g, "$1\u00a0$2");
+  s = s.replace(/ ([:;?!»%])/g, "\u00a0$1");
+  s = s.replace(/(\d(?:er)?) (h|min|jours?|CHF|€|UTC|crédits?|conversations?|janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)/g, "$1\u00a0$2");
   s = s.replace(/(\d) (\d{3})/g, "$1\u00a0$2");
   s = s.replace(/(\d\u00a0h) (\d)/g, "$1\u00a0$2");
+  s = s.replace(/(\d\u00a0h\u00a0\d+) (UTC)/g, "$1\u00a0$2");
+  s = s.replace(/(^|[\s(])(le|du|au|jusqu'au) (\d)/gi, "$1$2\u00a0$3");
+  s = s.replace(/(\S) (•+) (\d)/g, "$1\u00a0$2\u00a0$3");
+  s = s.replace(/mot de passe/gi, (m) => m.replace(/ /g, "\u00a0"));
   return s.replace(/(«) /g, "$1\u00a0");
 }
 
@@ -161,11 +169,10 @@ const PETIT_MOT_TITRE = new RegExp(`(^|[ \u00a0])(${PETITS_MOTS}|jusqu'au|jusqu'
 
 /**
  * Lier chaque petit mot au suivant par une espace insécable (« Votre essai se termine » ne se coupe pas après « se »,
- * « Plus, au mois » pas après « au »), et « mot de passe » d'un tenant. Le titre et les valeurs du récapitulatif
- * seulement : une phrase se coupe librement.
+ * « Plus, au mois » pas après « au »). Le titre, les libellés et les valeurs du récapitulatif seulement : une phrase
+ * se coupe librement, hors des groupes que `francais` lie déjà.
  */
 export function lier(s: string, titre = true): string {
-  s = s.replace(/mot de passe/gi, (m) => m.replace(/ /g, "\u00a0"));
   let avant: string;
   do {
     avant = s;
@@ -454,7 +461,8 @@ function modele(d: DonneesCourriel): Modele {
         sujet: `Votre abonnement se renouvelle le ${d.date}`,
         apercu: `Offre ${d.offre}, ${d.prix}`,
         titre: `Votre abonnement se renouvelle dans ${pluriel(d.jours, "jour")}`,
-        details: [["Offre", d.offre], [`Le ${d.date}`, d.prix]],
+        // Toile (Mail-Renouvellement) : l'offre suivie de son rythme (« Plus, à l'année »), comme a-essai.
+        details: [["Offre", `${d.offre}, ${RYTHMES[d.rythme]}`], [`Le ${d.date}`, d.prix]],
         // Absente de v55, reprise de la toile (Mail-Renouvellement), dont la note la rattache à l'avis de non-reconduction
         // (loi Chatel, conditions, § 9) ; comme toute phrase, elle vient avant le récapitulatif. Le délai du rappel
         // (30 jours, abonnement.ts) et la forme de l'avis ne sont pas jugés ici.
@@ -711,17 +719,24 @@ function html(m: Modele, theme: Theme, images: string, polices: string): string 
   };
 
   /** Un bloc gris arrondi de lignes « libellé à gauche, valeur à droite » (.ml-recap), avec un titre au besoin. */
-  const recap = (lignes: [string, string][], titre?: string) => {
+  /**
+   * `pile` : au téléphone, la valeur passe sous son libellé (le code de parrainage : ni le code ni son libellé ne tiennent
+   * côte à côte à 320 px sans se couper).
+   */
+  const recap = (lignes: [string, string][], titre?: string, pile = false) => {
     const rangs = lignes
       .map(([l, v], i) => {
         // Chaque ligne est son propre tableau, comme les lignes flex de la toile : un long libellé ne serre pas la valeur
-        // d'une autre ligne. Le trait entre deux lignes, jamais au-dessus de la première (.ml-l+.ml-l). Une valeur ne se
-        // coupe qu'entre deux mots ; une adresse e-mail, d'un seul tenant, se coupe après « @ », sinon n'importe où.
+        // d'une autre ligne. Le trait entre deux lignes, jamais au-dessus de la première (.ml-l+.ml-l). Libellé et valeur
+        // ne se coupent qu'entre deux groupes (`lier`) ; un mot seul (un code, « MEGGA-4F2K », un numéro de facture) jamais,
+        // pas même au trait d'union ; une adresse e-mail se coupe après « @ », sinon n'importe où. Une valeur garde une
+        // coupure après « jusqu'au » : « Jusqu'au 15 septembre » ne tient pas d'un bloc à côté de son libellé à 320 px.
         const trait = (role: string) => (i ? ` class="m-trait ${role}" data-m="trait"` : ` class="${role}"`);
+        const role = (r: string, p: string) => (pile ? `${r} ${p}` : r);
         const bord = i ? `border-top:1px solid ${j.trait};` : "";
         return (
-          `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;border-spacing:0;"><tr><td${trait("m-doux")} valign="top" style="padding:11px 16px 11px 0;${bord}${police(400, 14.5, 21)}color:${j.doux};text-align:left;">${sansCoupe(T(l))}</td>` +
-          `<td${trait("m-encre")} valign="top" align="right" style="padding:11px 0;${bord}${police(500, 14.5, 21)}color:${j.encre};text-align:right;font-variant-numeric:tabular-nums;${v.includes("@") ? "overflow-wrap:anywhere;word-break:break-word;" : ""}">${echapper(lier(francais(v), false)).replace(/@/g, "@<wbr>")}</td></tr></table>`
+          `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;border-spacing:0;"><tr><td${trait(role("m-doux", "m-pile-l"))} valign="top" style="padding:11px 16px 11px 0;${bord}${police(400, 14.5, 21)}color:${j.doux};text-align:left;">${sansCoupe(echapper(lier(francais(l), false)))}</td>` +
+          `<td${trait(role("m-encre", "m-pile-v"))} valign="top" align="right" style="padding:11px 0;${bord}${police(500, 14.5, 21)}color:${j.encre};text-align:right;font-variant-numeric:tabular-nums;${v.includes("@") ? "overflow-wrap:anywhere;word-break:break-word;" : /\s/.test(v.trim()) ? "" : "white-space:nowrap;"}">${echapper(lier(francais(v), false).replace(/(jusqu'au|jusqu'à)\u00a0/gi, "$1 ")).replace(/@/g, "@<wbr>")}</td></tr></table>`
         );
       })
       .join("");
@@ -732,7 +747,7 @@ function html(m: Modele, theme: Theme, images: string, polices: string): string 
     );
   };
   const phrase = (p: string, couleur = j.texte, classe = "m-texte", taille: [number, number] = [15, 24]) =>
-    `<div class="${classe}" style="${police(400, taille[0], taille[1])}color:${couleur};text-align:left;">${T(p)}</div>`;
+    `<div class="${classe}" style="${police(400, taille[0], taille[1])}color:${couleur};text-align:left;">${sansCoupe(T(p))}</div>`;
 
   // Les blocs de la carte, dans l'ordre de la toile : titre, phrases, récapitulatif, puis le reste et les actions.
   const blocs: { html: string; haut: number }[] = [];
@@ -746,7 +761,7 @@ function html(m: Modele, theme: Theme, images: string, polices: string): string 
       `<table class="m-champ" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${j.champ}" style="width:100%;background-color:${j.champ};border-radius:14px;border-collapse:separate;"><tr><td class="m-encre" align="center" style="padding:16px 0 16px 0.28em;${police(500, 30, 45)}letter-spacing:0.28em;font-variant-numeric:tabular-nums;color:${j.encre};text-align:center;">${echapper(m.code)}</td></tr></table>`,
     );
   }
-  if (m.parrainCode) pousser(recap([m.parrainCode]));
+  if (m.parrainCode) pousser(recap([m.parrainCode], undefined, true));
   if (m.bulle) {
     pousser(
       `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td bgcolor="${m.bulle.couleur}" style="background-color:${m.bulle.couleur};border-radius:18px 18px 18px 6px;padding:12px 16px;${police(400, 15, 22)}color:#ffffff;text-align:left;">${T(m.bulle.texte)}</td></tr></table>`,
@@ -796,6 +811,8 @@ function html(m: Modele, theme: Theme, images: string, polices: string): string 
     `.m-titre{font-size:22px!important;line-height:28px!important;}` +
     `.m-act-bouton,.m-act-lien{display:block!important;width:100%!important;}` +
     `.m-act-lien{padding:12px 0 0!important;}` +
+    `.m-pile-l,.m-pile-v{display:block!important;width:auto!important;text-align:left!important;}` +
+    `.m-pile-l{padding:11px 0 0!important;}.m-pile-v{padding:2px 0 11px!important;}` +
     `}`;
 
   const preheader = echapper(uneLigneSeule(francais(m.apercu))) + "&#847;&zwnj;&nbsp;".repeat(60);
@@ -813,7 +830,7 @@ function html(m: Modele, theme: Theme, images: string, polices: string): string 
 <!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><![endif]-->
 <style>
 :root{color-scheme:${schema};supported-color-schemes:${schema};}
-body{margin:0!important;padding:0!important;width:100%!important;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;}
+body{margin:0!important;padding:0!important;width:100%!important;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;}
 img{border:0;outline:none;text-decoration:none;-ms-interpolation-mode:bicubic;}
 a{text-decoration:none;}
 ${tel}
@@ -826,7 +843,7 @@ ${tel}
 ${traitsFins(j)}
 </style>
 ${systeme ? `<style>\n${sombreSysteme()}\n</style>\n` : ""}</head>
-<body class="m-fond m-encre" bgcolor="${j.fond}" style="margin:0;padding:0;background-color:${j.fond};color:${j.encre};">
+<body class="m-fond m-encre" bgcolor="${j.fond}" style="margin:0;padding:0;background-color:${j.fond};color:${j.encre};-webkit-font-smoothing:antialiased;">
 <div class="m-fond-c" style="display:none;max-height:0;max-width:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${j.fond};opacity:0;">${preheader}</div>
 <table class="m-fond" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${j.fond}" style="width:100%;background-color:${j.fond};">
 <tr><td class="m-corps" align="center" style="padding:40px 24px 44px;">

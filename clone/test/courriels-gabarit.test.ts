@@ -28,7 +28,7 @@ const textes = TEXTES as Entree[];
 const T = (s: string) => echapper(francais(s));
 /** Le titre et les valeurs du récapitulatif : leurs petits mots sont liés au suivant (« jusqu'au » dans le titre seulement). */
 const TL = (s: string) => echapper(lier(francais(s)));
-const TV = (s: string) => echapper(lier(francais(s), false));
+const TV = (s: string) => echapper(lier(francais(s), false).replace(/(jusqu'au|jusqu'à)\u00a0/gi, "$1 "));
 /** Le HTML sans les « e-mail » insécables ni les points de coupure après « @ ». */
 const net = (h: string) => h.replace(/<span style="white-space:nowrap;">e-mail<\/span>/g, "e-mail").replace(/<wbr>/g, "");
 const THEMES = ["clair", "sombre"] as const;
@@ -41,8 +41,8 @@ const ADRESSE = "MEGGA Inc., 584 Castro St, Ste 4108, San Francisco, CA 94114".s
 const ou = (h: string, t: string) => Math.max(...[T, TL, TV].map((f) => net(h).indexOf(`>${f(t)}<`)));
 
 describe("les textes de chaque e-mail", () => {
-  it("couvrent les 37 e-mails, un exemple chacun", () => {
-    expect(textes).toHaveLength(37);
+  it("couvrent les 39 e-mails, un exemple chacun", () => {
+    expect(textes).toHaveLength(39);
     expect(EXEMPLES.map((e) => e.id).sort()).toEqual(textes.map((m) => m.id).sort());
   });
 
@@ -59,11 +59,17 @@ describe("les textes de chaque e-mail", () => {
         expect(h).toContain(`>${TL(m.titre)}</h1>`);
         // L'ordre de la toile : titre, phrases, récapitulatif, puis le reste ; le bouton avant le lien dans le code
         // (le tableau des actions s'écrit de droite à gauche).
+        // Rien de plus : autant de phrases que l'intro et le corps, autant de blocs dans la carte que de contenus.
+        expect((h.match(/<div class="m-texte" /g) ?? []).length, "phrases").toBe((m.intro ? 1 : 0) + (m.corps?.length ?? 0));
+        expect((h.match(/<div class="m-faible" /g) ?? []).length, "note").toBe(m.note ? 1 : 0);
+        const blocs = 1 + (m.intro ? 1 : 0) + (m.corps?.length ?? 0) + (m.details?.length ? 1 : 0) + [m.code, m.parrain_code, m.bulle, m.demande, m.note, m.bouton].filter(Boolean).length;
+        expect((h.match(/<tr><td style="padding-top:(0|18|24)px;">/g) ?? []).length, "blocs de la carte").toBe(blocs);
         const ordre = [m.titre, m.intro, ...(m.corps ?? []), ...(m.details ?? []).flat(), m.note].filter((t): t is string => !!t);
         const positions = ordre.map((t) => ou(h, t));
         for (const [i, p] of positions.entries()) expect(p, ordre[i]).toBeGreaterThan(0);
         expect(positions).toEqual([...positions].sort((a, b) => a - b));
-        for (const t of [m.bouton, m.lien, m.bulle, ...(m.parrain_code ?? [])]) if (t) expect(h, t).toContain(`>${T(t)}<`);
+        for (const t of [m.bouton, m.lien, m.bulle]) if (t) expect(h, t).toContain(`>${T(t)}<`);
+        for (const t of m.parrain_code ?? []) expect(ou(h, t), t).toBeGreaterThan(0);
         if (m.demande) for (const t of [m.demande[0], ...m.demande[1].flat()]) expect(ou(h, t), t).toBeGreaterThan(0);
         if (m.code) expect(h).toContain(`>${echapper(m.code)}</td>`);
         if (m.bouton && m.lien) expect(ou(h, m.bouton)).toBeLessThan(ou(h, m.lien));
@@ -120,6 +126,10 @@ describe("les planches de la toile, avec leurs valeurs", () => {
       "20 CHF",
       "Gérer mon abonnement",
     ]);
+    // La phrase de résiliation est celle du renouvellement : la fin de l'essai ne l'a pas.
+    const essai = rendreCourriel({ id: "a-essai", offre: "Plus", rythme: "mois", date: "6 décembre", prix: "20 CHF", jours: 3, lien: LIEN });
+    expect(essai.html).not.toContain("résilier");
+    expect(essai.texte).not.toContain("résilier");
     const annuel = rendreCourriel({ id: "a-essai", offre: "Ultra", rythme: "an", date: "6 décembre", prix: "1 990 CHF", jours: 3, lien: LIEN });
     expect(annuel.html).toContain(">Ultra, à\u00a0l&#39;année<");
   });
@@ -151,10 +161,10 @@ describe("les planches de la toile, avec leurs valeurs", () => {
   });
 
   it("renouvellement (Mail-Renouvellement) : la phrase avant le récapitulatif", () => {
-    planche({ id: "a-renouvellement", offre: "Plus", date: "16 novembre 2027", prix: "199 CHF", jours: 30, lien: LIEN }, "Votre abonnement se renouvelle le 16 novembre 2027", "Votre abonnement se renouvelle dans 30 jours", [
+    planche({ id: "a-renouvellement", offre: "Plus", rythme: "an", date: "16 novembre 2027", prix: "199 CHF", jours: 30, lien: LIEN }, "Votre abonnement se renouvelle le 16 novembre 2027", "Votre abonnement se renouvelle dans 30 jours", [
       "Vous pouvez résilier avant cette date.",
       "Offre",
-      "Plus",
+      "Plus, à l'année",
       "Le 16 novembre 2027",
       "199 CHF",
       "Gérer mon abonnement",
@@ -212,7 +222,7 @@ describe("la mise en page de la toile", () => {
   it("au téléphone : marges et carte resserrées, titre en 22 px, le lien sous le bouton, sur sa ligne", () => {
     const h = plafond;
     expect(h).toContain(
-      "@media only screen and (max-width:479px){.m-corps{padding:28px 16px 32px!important;}.m-carte{border-radius:18px!important;}.m-carte-pad{padding:26px 22px!important;}.m-titre{font-size:22px!important;line-height:28px!important;}.m-act-bouton,.m-act-lien{display:block!important;width:100%!important;}.m-act-lien{padding:12px 0 0!important;}}",
+      "@media only screen and (max-width:479px){.m-corps{padding:28px 16px 32px!important;}.m-carte{border-radius:18px!important;}.m-carte-pad{padding:26px 22px!important;}.m-titre{font-size:22px!important;line-height:28px!important;}.m-act-bouton,.m-act-lien{display:block!important;width:100%!important;}.m-act-lien{padding:12px 0 0!important;}.m-pile-l,.m-pile-v{display:block!important;width:auto!important;text-align:left!important;}.m-pile-l{padding:11px 0 0!important;}.m-pile-v{padding:2px 0 11px!important;}}",
     );
     // Le tableau des actions va de droite à gauche : le bouton d'abord (à droite), le lien ensuite (à gauche) ; empilés, le
     // bouton reste dessus et le lien passe dessous.
@@ -298,23 +308,44 @@ describe("les coupures du titre", () => {
     for (const [d, t] of attendu) expect(morceaux(d).join(" ")).toBe(n(t));
   });
 
-  it("les valeurs du récapitulatif gardent « au mois » et « à l'année » ensemble, et une date reste sécable", () => {
+  it("les valeurs du récapitulatif gardent leurs groupes (« au mois », « à l'année », « 15 décembre », « Visa •••• 4242 ») ; « jusqu'au » reste sécable", () => {
     const h = (rythme: "mois" | "an") => rendreCourriel({ id: "a-essai", offre: "Ultra", rythme, date: "6 décembre", prix: "20 CHF", jours: 3, lien: LIEN }).html;
     expect(h("mois")).toContain(">Ultra, au\u00a0mois<");
     expect(h("an")).toContain(">Ultra, à\u00a0l&#39;année<");
     expect(rendreCourriel(EXEMPLES.find((e) => e.id === "n-bienvenue")!).html).toContain(">Jusqu&#39;au 15\u00a0décembre<");
+    const achat = rendreCourriel(EXEMPLES.find((e) => e.id === "n-achat")!).html;
+    expect(achat).toContain(">Visa\u00a0••••\u00a04242<");
+    expect(achat).toContain(">Moyen de\u00a0paiement<");
+  });
+
+  it("un code ou un numéro ne se coupe jamais, pas même au trait d'union ; son libellé se coupe au sens", () => {
+    const filleul = rendreCourriel(EXEMPLES.find((e) => e.id === "e-filleul")!).html;
+    expect(filleul).toMatch(/white-space:nowrap;">MEGGA-4F2K<\/td>/);
+    expect(filleul).toContain(">Votre\u00a0code de\u00a0parrainage<");
+    // Au téléphone, le code passe sous son libellé.
+    expect(filleul).toMatch(/class="m-doux m-pile-l"[^>]*>Votre/);
+    expect(filleul).toContain(".m-pile-l,.m-pile-v{display:block!important;width:auto!important;text-align:left!important;}");
+    expect(rendreCourriel(EXEMPLES.find((e) => e.id === "valider")!).html).toMatch(/white-space:nowrap;">F-2026-114<\/td>/);
+    // Une valeur de plusieurs mots se coupe entre ses groupes.
+    expect(rendreCourriel(EXEMPLES.find((e) => e.id === "a-usage")!).html).not.toMatch(/white-space:nowrap;">1\u00a0décembre 2026</);
   });
 });
 
 describe("typographie, dates, valeurs", () => {
   it("typographie de la maquette (_fr), les mois en entier", () => {
     expect(francais("Besoin d'aide ?")).toBe("Besoin d'aide\u00a0?");
-    expect(francais("12 minutes de retard, 21 h 40 UTC")).toBe("12\u00a0minutes de retard, 21\u00a0h\u00a040 UTC");
-    expect(francais("Il reste 1 200 crédits jusqu'au 1 janvier")).toBe("Il reste 1\u00a0200\u00a0crédits jusqu'au 1\u00a0janvier");
-    expect(francais("le 16 septembre 2027")).toBe("le 16\u00a0septembre 2027");
+    expect(francais("12 minutes de retard, 21 h 40 UTC")).toBe("12\u00a0minutes de retard, 21\u00a0h\u00a040\u00a0UTC");
+    expect(francais("Il reste 1 200 crédits jusqu'au 1 janvier")).toBe("Il reste 1\u00a0200\u00a0crédits jusqu'au\u00a01\u00a0janvier");
+    expect(francais("le 16 septembre 2027")).toBe("le\u00a016\u00a0septembre 2027");
     expect(francais("« Ce n'était pas moi »")).toBe("«\u00a0Ce n'était pas moi\u00a0»");
     expect(francais("9 900 CHF")).toBe("9\u00a0900\u00a0CHF");
     expect(francais("dans 3 jours")).toBe("dans 3\u00a0jours");
+    expect(francais("Il vous reste 20 % de vos crédits")).toBe("Il vous reste 20\u00a0% de vos crédits");
+    expect(francais("Le plafond revient le 1er janvier.")).toBe("Le plafond revient le\u00a01er\u00a0janvier.");
+    expect(francais("se met en pause le 15 décembre.")).toBe("se met en pause le\u00a015\u00a0décembre.");
+    expect(francais("depuis « Mot de passe oublié »")).toBe("depuis «\u00a0Mot\u00a0de\u00a0passe oublié\u00a0»");
+    expect(francais("21 h 40 UTC")).toBe("21\u00a0h\u00a040\u00a0UTC");
+    expect(francais("Visa •••• 4242")).toBe("Visa\u00a0••••\u00a04242");
   });
 
   it("dates et heures écrites comme la toile, dans le fuseau du titulaire", () => {

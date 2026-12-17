@@ -4,8 +4,8 @@
 `https://megga-ai.api-963.workers.dev` (variable `SITE_HOTE`, `wrangler.jsonc`). Là, la racine est une page introuvable,
 `robots.txt` refuse tout et chaque réponse porte `x-robots-tag: noindex`. Le logiciel et le clone renvoient vers cette adresse
 (`console/src/lib/liens-legaux.ts`, `clone/src/titulaire/courriels.ts`, `clone/wrangler.jsonc`,
-`clone/outils/catalogue-stripe.mjs`), et les e-mails y chargent leurs images et leurs polices (`ADRESSE_IMAGES` et
-`ADRESSE_POLICES` dans `clone/commun/courriels.ts`, copiés dans la console). Pour remettre megga.ai en ligne : les deux routes (en commentaire dans
+`clone/outils/catalogue-stripe.mjs`), et les e-mails y chargent leurs images et leurs polices, et y mènent par les liens de leur pied (`ADRESSE_IMAGES`,
+`ADRESSE_POLICES` et `ADRESSE_SITE` dans `clone/commun/courriels.ts`, copiés dans la console). Pour remettre megga.ai en ligne : les deux routes (en commentaire dans
 `wrangler.jsonc`), `workers_dev` à false, `SITE_HOTE` retiré, les liens remis sur megga.ai, puis les trois déploiements.
 Le tableau ci-dessous décrit megga.ai une fois remis en ligne.
 

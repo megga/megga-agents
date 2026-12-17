@@ -15,7 +15,7 @@ export const ECRANS = { forfait: "/clone/reglages/forfait", parrainage: "/clone/
 
 export const lienConsole = (m: Magasin, ecran: keyof typeof ECRANS) => `${adresseConsole(m)}${ECRANS[ecran]}`;
 
-/** Une date comme la maquette, dans le fuseau du titulaire : « 1 déc. 2026 », ou « 4 déc. » sans l'année. */
+/** Une date comme la toile, dans le fuseau du titulaire : « 1 décembre 2026 », ou « 4 décembre » sans l'année. */
 export const dateCourriel = (m: Magasin, t: number, annee = true) => dateFr(new Date(t), m.config().fuseau, annee);
 
 /** L'agent du titulaire, tel que la console le montre (le clone choisi à l'onboarding, Zephi avant lui) : son prénom. */

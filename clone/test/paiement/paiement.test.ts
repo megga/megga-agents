@@ -469,9 +469,9 @@ describe("l'abonnement", () => {
     });
     expect(le).toBeGreaterThan(0);
     const jour = (quand: number) => dateFr(new Date(quand), fuseau, false).replace(" ", "\u00A0");
-    expect(refus[0].texte.split("\n")[0]).toBe(`Le paiement de 20\u00A0CHF du ${jour(le)} a été refusé`);
-    expect(refus[0].texte).toContain(`Sans paiement, Zephi se met en pause le ${jour(le + 14 * JOUR)}.`);
-    expect(refus[0].html).toContain(`>${lier(`Le paiement de 20\u00A0CHF du ${jour(le)} a été refusé`)}</h1>`);
+    expect(refus[0].texte.split("\n")[0]).toBe(`Le paiement de 20\u00A0CHF du\u00A0${jour(le)} a été refusé`);
+    expect(refus[0].texte).toContain(`Sans paiement, Zephi se met en pause le\u00A0${jour(le + 14 * JOUR)}.`);
+    expect(refus[0].html).toContain(`>${lier(`Le paiement de 20\u00A0CHF du\u00A0${jour(le)} a été refusé`)}</h1>`);
     expect(refus[0].html).toContain("https://app.megga.ai/clone/reglages/forfait");
     // Une relivraison ne renvoie rien.
     await evenement("invoice.payment_failed", facture);
@@ -858,9 +858,10 @@ describe("les rappels", () => {
     await runDurableObjectAlarm(stub);
     const c = await duService();
     expect(c).toHaveLength(1);
-    expect(c[0].sujet).toMatch(/^Votre essai se termine le /);
+    expect(c[0].sujet).toMatch(/^Votre essai se termine le\u00A0\d/);
     expect(c[0].texte).toContain("Votre essai se termine dans 3\u00A0jours");
-    expect(c[0].texte).toContain("Pro");
+    expect(c[0].texte).toContain("Offre\u00A0: Pro, au mois");
+    expect(c[0].texte).not.toContain("résilier");
     expect(c[0].texte).toContain("100\u00A0CHF");
   });
 });

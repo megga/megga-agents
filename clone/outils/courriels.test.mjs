@@ -2,7 +2,7 @@
 // site/public/courriels/, publié tel quel sur https://megga.ai/courriels/ ; l'aperçu écrit bien tous les e-mails.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -28,6 +28,11 @@ test("chaque image demandée par un e-mail existe dans site/public/courriels", (
   // Depuis que les e-mails suivent la toile, sans mascotte, seul le logo sert. Les scènes et les visages restent publiés
   // pour l'instant (décision de Julien, décembre 2026) : ce test ne les exige plus.
   assert.deepEqual([...demandees].sort(), ["logo-clair.png", "logo-sombre.png"]);
+  // Le logo a un fond transparent (PNG RGBA, type de couleur 6) : aucun rectangle autour de lui sur le fond de l'e-mail.
+  for (const f of demandees) {
+    const octets = readFileSync(join(IMAGES, f));
+    assert.equal(octets[25], 6, `${f} : sans transparence`);
+  }
 });
 
 test("l'aperçu écrit les e-mails dans les deux thèmes", () => {

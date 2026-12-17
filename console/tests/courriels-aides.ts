@@ -3,7 +3,7 @@ import { rendreCourriel, type DonneesCourriel, GESTES } from "@/lib/courriels-ga
 // Les e-mails attendus des essais : le sujet que le gabarit (lib/courriels-gabarit.ts) donne à chaque e-mail. Le moment et
 // les liens ne changent pas le sujet ; le geste de « Compte modifié », si.
 
-const MOMENT = { date: "1 déc. 2026", heure: "22:41" };
+const MOMENT = { date: "1 décembre 2026", heure: "22:41" };
 const LIEN = "https://app.megga.ai";
 
 /** Le sujet de l'e-mail `id` ; pour « Compte modifié », celui du geste. */
