@@ -245,11 +245,15 @@ function sansHtml(html: string): string {
     avant = sansScripts;
     sansScripts = sansScripts.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ");
   }
-  const t = sansScripts
-    .replace(/<br\s*\/?>|<\/(p|div|li|h[1-6]|tr|blockquote)\s*>/gi, "\n")
-    .replace(/<[^>]*>/g, "")
-    // Un chevron resté seul (une balise coupée, « <scr<b>ipt> ») part aussi : aucun bout de balise ne survit. Les « < »
-    // voulus, écrits « &lt; » dans le HTML, sont relus juste après.
+  // Les balises, elles aussi jusqu'au point fixe : une balise retirée peut en recoller une autre (« <scr<b>ipt> »).
+  let sansBalises = sansScripts.replace(/<br\s*\/?>|<\/(p|div|li|h[1-6]|tr|blockquote)\s*>/gi, "\n");
+  for (let avant = ""; avant !== sansBalises; ) {
+    avant = sansBalises;
+    sansBalises = sansBalises.replace(/<[^>]*>/g, "");
+  }
+  // Un chevron resté seul part aussi : aucun bout de balise ne survit. Les « < » voulus, écrits « &lt; » dans le HTML, sont
+  // relus juste après.
+  const t = sansBalises
     .replace(/[<>]/g, "")
     .replace(/&(#\d{1,7}|#x[0-9a-f]{1,6}|[a-z]{2,6});/gi, (tout, e: string) => {
       if (e[0] !== "#") return Object.hasOwn(ENTITES, e.toLowerCase()) ? ENTITES[e.toLowerCase()] : tout;
