@@ -80,8 +80,8 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await connecterDepuisApplications(page, APP, "gmail", "Gmail", true);
   await continuer(page, APP);
   await capture(page, "c42-1-comptes-lecture");
-  // L'autorisation d'agir : l'écran ne la propose plus (PR #613) ; la route de la console, puis le retour de Google.
-  await autoriserActions(page, APP, "gmail", true);
+  // L'autorisation d'agir, sur la page de l'application, puis le retour de Google.
+  await autoriserActions(page, APP, "gmail", "Gmail", true);
   await capture(page, "c42-2-comptes-agir");
 
   // Trois mails préparés par le clone.

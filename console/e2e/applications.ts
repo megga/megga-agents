@@ -48,21 +48,21 @@ export async function pageConnectee(page: Page, app: string, id: string, nom: st
 export { ACCORD };
 
 /**
- * L'autorisation d'agir d'un compte direct (lot C4.2). L'écran Applications ne la propose plus (décision de Julien, revue de
- * finition de la PR #613) : le parcours la demande à la route de la console, comme le faisait le bouton, puis suit le faux
- * Google jusqu'au retour.
+ * L'autorisation d'agir d'un compte direct (lot C4.2), donnée par le titulaire sur la page de l'application : « Autoriser les
+ * actions », à droite de « Déconnecter ». Une boîte mail est rouverte chez Google : la case de l'accord exprès aussi, que le
+ * geste attend. Puis le faux Google, le retour, et la page relue, qui ne le propose plus.
  */
-export async function autoriserActions(page: Page, app: string, service: string, boite: boolean) {
-  const url = await page.evaluate(
-    async ({ service, boite }) => {
-      const r = await fetch("/api/clone/comptes/lien", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ service, ecriture: true, ...(boite ? { accord: true } : {}) }) });
-      return ((await r.json()) as { url?: string }).url ?? null;
-    },
-    { service, boite },
-  );
-  expect(url).toBeTruthy();
-  // Le faux Google rend la main tout de suite : la réponse finale de la navigation dit le retour (l'écran efface ensuite
-  // ?compte= de l'adresse, d'où la lecture sur la réponse et non sur l'adresse).
-  const r = await page.goto(url!);
-  expect(r?.url()).toMatch(new RegExp(`^${app}/clone/reglages/applications\\?compte=branche`));
+export async function autoriserActions(page: Page, app: string, id: string, nom: string, boite: boolean) {
+  const p = await pageConnectee(page, app, id, nom);
+  await p.getByRole("button", { name: "Autoriser les actions" }).click();
+  const f = fenetre(page);
+  await expect(f).toContainText(`Autoriser votre clone à agir dans ${nom}\u00a0?`);
+  if (boite) {
+    await expect(f.getByRole("button", { name: "Autoriser les actions" })).toBeDisabled();
+    await f.getByLabel(ACCORD).dispatchEvent("click");
+    await expect(f.getByLabel(ACCORD)).toBeChecked();
+  }
+  await f.getByRole("button", { name: "Autoriser les actions" }).click();
+  await page.waitForURL(new RegExp(`^${app}/clone/reglages/applications\\?compte=branche`), { waitUntil: "commit" });
+  await expect((await pageConnectee(page, app, id, nom)).getByRole("button", { name: "Autoriser les actions" })).toHaveCount(0);
 }

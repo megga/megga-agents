@@ -71,8 +71,8 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
   // L'agenda branché, puis les actions autorisées.
   await connecterDepuisApplications(page, APP, "google_agenda", "Agenda Google", false);
   await continuer(page, APP);
-  // L'autorisation d'agir : l'écran ne la propose plus (PR #613) ; la route de la console, puis le retour de Google.
-  await autoriserActions(page, APP, "google_agenda", false);
+  // L'autorisation d'agir, sur la page de l'application, puis le retour de Google.
+  await autoriserActions(page, APP, "google_agenda", "Agenda Google", false);
 
   // Le clone lit l'agenda, puis prépare une modification et une réponse (les numéros : l'ordre de lecture, 1 et 2).
   await page.goto(`${APP}/clone`);

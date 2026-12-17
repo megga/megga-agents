@@ -11,7 +11,7 @@ import { LIENS_LEGAUX } from "@/lib/liens-legaux";
 import { TC } from "@/lib/textes-clone";
 import { FenetreConnexion, Tuile } from "../connexion";
 import { avisRetour, FenetreCle } from "../fenetre-cle";
-import { Confirmer, lireJson, poster } from "../gestes";
+import { BrancherCompte, Confirmer, lireJson, poster } from "../gestes";
 
 // Applications (la toile, Applications.dc.html, montée dans les Réglages) : le catalogue cherché, les applications
 // connectées, la page d'une application, la fenêtre « Se connecter à … » et la confirmation pour déconnecter. Les données
@@ -469,9 +469,16 @@ export function EcranApplications({
               )}
             </div>
             {branchee(appli) && appli.etat !== "a_rebrancher" ? (
-              <button type="button" onClick={() => setDemande(appli)} className="inline-flex h-9 flex-none cursor-pointer items-center rounded-[40px] border-0 bg-c-champ px-3 text-[14px] font-medium whitespace-nowrap text-c-texte hover:bg-c-trait @max-[700px]:ml-20">
-                {TC.deconnecter}
-              </button>
+              // Un compte Google ou Microsoft connecté en lecture seule : l'autorisation d'agir (lot C4.2), l'action pleine à
+              // droite de « Déconnecter » (décision de Julien, revue de la PR #613).
+              <div className={`flex flex-none flex-wrap items-center gap-2.5 ${appli.genre === "compte" && appli.etat === "actif" && !etat?.comptes.find((c) => c.service === appli.id)?.agir ? "@max-[700px]:basis-full" : "@max-[700px]:ml-20"}`}>
+                <button type="button" onClick={() => setDemande(appli)} className="inline-flex h-9 flex-none cursor-pointer items-center rounded-[40px] border-0 bg-c-champ px-3 text-[14px] font-medium whitespace-nowrap text-c-texte hover:bg-c-trait">
+                  {TC.deconnecter}
+                </button>
+                {appli.genre === "compte" && appli.etat === "actif" && !etat?.comptes.find((c) => c.service === appli.id)?.agir && (
+                  <BrancherCompte service={appli.id} ecriture libelle={TC.autoriserActions} />
+                )}
+              </div>
             ) : (
               <button type="button" onClick={() => connecter(appli)} className={`${BOUTON} gap-2 @max-[700px]:ml-20`}>
                 <IconeClone nom="prise" className="size-3.5" />
