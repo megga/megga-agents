@@ -75,10 +75,12 @@ test("une erreur non rattrapée ne fait pas sortir la clé qu'elle porte : un me
   const module = pathToFileURL(join(ICI, "releve-cle.mjs")).href;
   const cle = `Bearer essai_${"Zw4pQx8LmT2nRb6Y".repeat(2)}`;
   for (const lancement of [
-    `Promise.reject(Object.assign(new Error("Request failed"), { config: { headers: { Authorization: ${JSON.stringify(cle)} } } }));`,
-    `setTimeout(() => { throw Object.assign(new Error("Request failed"), { config: { headers: { Authorization: ${JSON.stringify(cle)} } } }); }, 0);`,
+    `Promise.reject(Object.assign(new Error("Request failed"), { config: { headers: { Authorization: process.env.RELEVE_CLE_FAUSSE } } }));`,
+    `setTimeout(() => { throw Object.assign(new Error("Request failed"), { config: { headers: { Authorization: process.env.RELEVE_CLE_FAUSSE } } }); }, 0);`,
   ]) {
-    const r = lancer(process.execPath, ["--input-type=module", "-e", `import { poserGardes } from ${JSON.stringify(module)}; poserGardes(); ${lancement}`], { encoding: "utf8", timeout: 60_000 });
+    // Le chemin du module passe par l'environnement, jamais dans le code construit.
+    const code = `const { poserGardes } = await import(process.env.RELEVE_CLE_MODULE); poserGardes(); ${lancement}`;
+    const r = lancer(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", timeout: 60_000, env: { ...process.env, RELEVE_CLE_MODULE: module, RELEVE_CLE_FAUSSE: cle } });
     assert.equal(r.status, 2);
     assert.equal(r.stderr, "Relevé impossible : erreur inattendue.\n");
     assert.ok(!`${r.stdout}${r.stderr}`.includes("Zw4pQx8L"));
