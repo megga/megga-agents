@@ -11,15 +11,15 @@
       "marketing-x-twitter-intelligence-analyst"
     ],
     "workflow": {
-      "description": "Ajouter une ligne : proposer de l'ajouter, avec les colonnes et les valeurs données, dans la table et la base données (telles que le titulaire les a écrites) de l'outil de bases branché.",
+      "description": "Ajouter une ligne : proposer de l'ajouter, avec les colonnes et les valeurs données, dans la table et la base données (telles que le titulaire les a écrites) de l'outil de bases branché ; dans Google Sheets, l'onglet du classeur donné, chaque colonne désignée par sa lettre.",
       "metadata": { "version": 1, "source": "MEGGA" },
       "inputSchema": {
         "type": "object",
         "properties": {
-          "base": { "type": "string", "description": "The base ID (app and 14 letters or digits), copied exactly from the user's message." },
-          "table": { "type": "string", "description": "The table ID (tbl and 14 letters or digits) or the table name, copied exactly from the user's message." },
-          "colonne_1": { "type": "string", "description": "The name of a column of the table." },
-          "valeur_1": { "type": "string", "description": "The value of that column in the new row, as text." },
+          "base": { "type": "string", "description": "The base ID (app and 14 letters or digits), or the address of the Google spreadsheet (https://docs.google.com/spreadsheets/d/...), copied exactly from the user's message." },
+          "table": { "type": "string", "description": "The table ID (tbl and 14 letters or digits) or the table name, or the name of the sheet tab in a Google spreadsheet, copied exactly from the user's message." },
+          "colonne_1": { "type": "string", "description": "The name of a column of the table; in a Google spreadsheet, the letter of the column (A to ZZ)." },
+          "valeur_1": { "type": "string", "description": "The value of that column in the new row, as text (a Google spreadsheet keeps it as text, never as a formula or a number)." },
           "colonne_2": { "type": "string" },
           "valeur_2": { "type": "string" },
           "colonne_3": { "type": "string" },
@@ -221,7 +221,7 @@
       "paid-media-paid-social-strategist"
     ],
     "workflow": {
-      "description": "Le calendrier éditorial : tirer les publications du texte donné, vingt au plus, et proposer pour chacune une ligne (date, canal, titre, texte) dans la table et la base données (telles que le titulaire les a écrites) de l'outil de bases branché.",
+      "description": "Le calendrier éditorial : tirer les publications du texte donné, vingt au plus, et proposer pour chacune une ligne (date, canal, titre, texte) dans la table et la base données (telles que le titulaire les a écrites) de l'outil de bases branché ; dans Google Sheets, l'onglet du classeur donné, chaque colonne désignée par sa lettre.",
       "metadata": {
         "version": 1,
         "source": "MEGGA"
@@ -235,27 +235,27 @@
           },
           "base": {
             "type": "string",
-            "description": "The base ID (app and 14 letters or digits), copied exactly from the user's message."
+            "description": "The base ID (app and 14 letters or digits), or the address of the Google spreadsheet (https://docs.google.com/spreadsheets/d/...), copied exactly from the user's message."
           },
           "table": {
             "type": "string",
-            "description": "The table ID (tbl and 14 letters or digits) or the table name, copied exactly from the user's message."
+            "description": "The table ID (tbl and 14 letters or digits) or the table name, or the name of the sheet tab in a Google spreadsheet, copied exactly from the user's message."
           },
           "colonne_date": {
             "type": "string",
-            "description": "The name of the table's column for the publication date."
+            "description": "The name of the table's column for the publication date; in a Google spreadsheet, its letter (A to ZZ)."
           },
           "colonne_canal": {
             "type": "string",
-            "description": "The name of the table's column for the channel."
+            "description": "The name of the table's column for the channel; in a Google spreadsheet, its letter (A to ZZ)."
           },
           "colonne_titre": {
             "type": "string",
-            "description": "The name of the table's column for the title."
+            "description": "The name of the table's column for the title; in a Google spreadsheet, its letter (A to ZZ)."
           },
           "colonne_texte": {
             "type": "string",
-            "description": "The name of the table's column for the text of the post."
+            "description": "The name of the table's column for the text of the post; in a Google spreadsheet, its letter (A to ZZ)."
           },
           "application": {
             "type": "string",
@@ -464,23 +464,23 @@
         "properties": {
           "base": {
             "type": "string",
-            "description": "The base ID, copied exactly from the user's message: for Airtable, app and 14 letters or digits; for Coda, the doc ID."
+            "description": "The base ID, copied exactly from the user's message: for Airtable, app and 14 letters or digits; for Coda, the doc ID; for Google Sheets, the address of the spreadsheet (https://docs.google.com/spreadsheets/d/...)."
           },
           "table": {
             "type": "string",
-            "description": "The table, copied exactly from the user's message: for Airtable, its ID (tbl and 14 letters or digits) or its name; for Coda, its ID (grid- or table- and letters or digits)."
+            "description": "The table, copied exactly from the user's message: for Airtable, its ID (tbl and 14 letters or digits) or its name; for Coda, its ID (grid- or table- and letters or digits); for Google Sheets, the name of the sheet tab."
           },
           "ligne": {
             "type": "string",
-            "description": "The row ID, copied exactly from the user's message: for Airtable, rec and 14 letters or digits; for Coda, i- and letters or digits."
+            "description": "The row ID, copied exactly from the user's message: for Airtable, rec and 14 letters or digits; for Coda, i- and letters or digits; for Google Sheets, the row number shown at the left of the sheet (1, 2, 3…)."
           },
           "colonne_1": {
             "type": "string",
-            "description": "The name of a column of the table."
+            "description": "The name of a column of the table; in a Google spreadsheet, the letter of the column (A to ZZ)."
           },
           "valeur_1": {
             "type": "string",
-            "description": "The new value of that column in the row, as text."
+            "description": "The new value of that column in the row, as text (a Google spreadsheet keeps it as text, never as a formula or a number)."
           },
           "colonne_2": {
             "type": "string"
