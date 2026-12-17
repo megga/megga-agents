@@ -33,7 +33,13 @@ PERSONNE = "patient-sommeil"
 # (« statut », « ms »), donc une réponse en erreur y devient un « null » sans code ni corps, et la panne n'est plus
 # explicable après coup. Elles ne décident pas du verdict : une erreur dans une étape la fait déjà tomber, et une
 # erreur pendant une attente (où le banc est interrogé en boucle) ne doit pas condamner un passage dont tout tient.
+# Seules les erreurs HTTP entrent ici ; un banc injoignable, un délai dépassé ou un corps illisible ne sont pas
+# rattrapés par p1() et deviennent l'étape « erreur », donc une liste vide ne veut pas dire un passage sans panne.
+# Bornée : une attente interroge le banc toutes les secondes, et un banc en panne remplirait sinon le résultat de
+# centaines de copies de la même erreur. Au-delà, les suivantes sont seulement comptées.
+ERREURS_MAX = 50
 ERREURS = []
+ERREURS_EN_TROP = 0
 
 
 def p1(action, corps=None, delai=300):
@@ -44,10 +50,15 @@ def p1(action, corps=None, delai=300):
         with urllib.request.urlopen(req, timeout=delai) as r:
             return json.loads(r.read() or b"null")
     except urllib.error.HTTPError as e:
-        corps = e.read().decode(errors="replace")[:300]
-        ERREURS.append({"quand": int(time.time() * 1000), "action": action, "cellule": CELLULE, "code": e.code, "corps": corps})
-        print(f"erreur HTTP sur {action} : {e.code} {corps[:120]}", flush=True)
-        return {"statut_http": e.code, "corps": corps}
+        corps_erreur = e.read().decode(errors="replace")[:300]
+        global ERREURS_EN_TROP
+        if len(ERREURS) < ERREURS_MAX:
+            ERREURS.append({"quand": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "action": action,
+                            "code": e.code, "corps": corps_erreur})
+        else:
+            ERREURS_EN_TROP += 1
+        print(f"erreur HTTP sur {action} : {e.code} {corps_erreur[:120]}", flush=True)
+        return {"statut_http": e.code, "corps": corps_erreur}
 
 
 def attendre(condition, limite_s, pas_s=2):
@@ -73,6 +84,7 @@ def fin():
     p1("geler", {"raison": "fin du scénario du sommeil"})
     R["fin"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     R["erreurs_http"] = ERREURS
+    R["erreurs_http_en_trop"] = ERREURS_EN_TROP
     R["reussi"] = bool(R["etapes"]) and all(x["tenu"] for x in R["etapes"].values())
     with open(SORTIE, "w") as f:
         json.dump(R, f, ensure_ascii=False, indent=2)
