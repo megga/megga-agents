@@ -433,7 +433,9 @@ const admin = (env) => (chemin, corps = {}) =>
   recevoir(new Request(`https://porte${chemin}`, { method: "POST", headers: { authorization: "Bearer admin", "x-megga-qui": "julien" }, body: JSON.stringify(corps) }), env);
 const envAtelier = (o, autre = {}) => ({ ADMIN_TOKEN: "admin", ATELIER: { jurisdiction: () => ({ getByName: () => o.a }) }, ...autre });
 
-test("activer : l'atelier naît sur l'option B par la route de la porte, au journal ; l'alarme le démarre tout de suite", async () => {
+test("activer : l'atelier naît sur l'option B par la route de la porte, au journal ; l'alarme le démarre tout de suite", async (t) => {
+  // Après 1 h UTC : seul l'export du jour démarre le conteneur à l'alarme (exporterSiDu).
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-01T01:02:00Z") });
   const o = atelier();
   const appel = admin(envAtelier(o));
   assert.equal((await recevoir(new Request("https://porte/admin/atelier/base/activer", { method: "POST", headers: { authorization: "Bearer faux" } }), envAtelier(o))).status, 401);

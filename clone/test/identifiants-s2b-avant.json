@@ -179,6 +179,12 @@
    "tables_airtable"
   ],
   [
+   "tableurs_bases__ajouter_ligne",
+   "googlesheets",
+   "spreadsheetId",
+   "classeurs_google"
+  ],
+  [
    "tableurs_bases__lire_table",
    "airtable",
    "baseId",
@@ -261,6 +267,12 @@
    "coda",
    "tableIdOrName",
    "tables_coda"
+  ],
+  [
+   "tableurs_bases__modifier_ligne",
+   "googlesheets",
+   "spreadsheet_id",
+   "classeurs_google"
   ],
   [
    "referencement__positions",

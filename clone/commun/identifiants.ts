@@ -24,7 +24,7 @@ export { CLASSES, SIGNES } from "./formes";
 /** Les clés qu'une correspondance porte toujours (commun/gestes.ts, lireGeste). */
 export const CLES_REQUISES = Object.freeze(["outil", "champs"]);
 /** Les autres clés d'une correspondance, hors des formes : un nom de forme n'en reprend aucune. */
-export const CLES_FACULTATIVES = Object.freeze(["version", "libres", "constantes", "entiers", "prefixes", "identite", "filtres", "coupe", "cellules", "dates"]);
+export const CLES_FACULTATIVES = Object.freeze(["version", "libres", "constantes", "entiers", "prefixes", "identite", "filtres", "coupe", "cellules", "dates", "grille"]);
 const CLES_PRISES: readonly string[] = [...CLES_REQUISES, ...CLES_FACULTATIVES];
 
 /** Un domaine : des étiquettes de lettres minuscules, de chiffres et de « - » (jamais au bord), la dernière commençant par une lettre. */

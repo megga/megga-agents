@@ -875,6 +875,15 @@
           "bases_airtable": ["baseId"],
           "tables_airtable": ["tableIdOrName"],
           "cellules": { "colonne_1": "valeur_1", "colonne_2": "valeur_2", "colonne_3": "valeur_3", "colonne_4": "valeur_4", "colonne_5": "valeur_5", "colonne_6": "valeur_6", "colonne_7": "valeur_7", "colonne_8": "valeur_8" }
+        },
+        "googlesheets": {
+          "outil": "GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND",
+          "version": "20261215_00",
+          "champs": { "base": "spreadsheetId" },
+          "classeurs_google": ["spreadsheetId"],
+          "grille": { "onglet": "table" },
+          "constantes": { "valueInputOption": "RAW", "insertDataOption": "INSERT_ROWS", "majorDimension": "ROWS" },
+          "cellules": { "colonne_1": "valeur_1", "colonne_2": "valeur_2", "colonne_3": "valeur_3", "colonne_4": "valeur_4", "colonne_5": "valeur_5", "colonne_6": "valeur_6", "colonne_7": "valeur_7", "colonne_8": "valeur_8" }
         }
       }
     },
@@ -968,6 +977,15 @@
           "documents_coda": ["docId"],
           "tables_coda": ["tableIdOrName"],
           "lignes_coda": ["rowIdOrName"],
+          "cellules": { "colonne_1": "valeur_1", "colonne_2": "valeur_2", "colonne_3": "valeur_3", "colonne_4": "valeur_4", "colonne_5": "valeur_5", "colonne_6": "valeur_6", "colonne_7": "valeur_7", "colonne_8": "valeur_8" }
+        },
+        "googlesheets": {
+          "outil": "GOOGLESHEETS_UPDATE_VALUES_BATCH",
+          "version": "20261215_00",
+          "champs": { "base": "spreadsheet_id" },
+          "classeurs_google": ["spreadsheet_id"],
+          "grille": { "onglet": "table", "ligne": "ligne" },
+          "constantes": { "valueInputOption": "RAW" },
           "cellules": { "colonne_1": "valeur_1", "colonne_2": "valeur_2", "colonne_3": "valeur_3", "colonne_4": "valeur_4", "colonne_5": "valeur_5", "colonne_6": "valeur_6", "colonne_7": "valeur_7", "colonne_8": "valeur_8" }
         }
       }

@@ -72,9 +72,10 @@ export const LISTES_CHEMINS = Object.freeze(["libres", "entiers", ...(existsSync
 export const OBJETS_CHEMINS = Object.freeze(["constantes", "dates", "prefixes", "identite"]);
 /**
  * Le reste : « champs » (ses valeurs sont des chemins) ; « cellules » (des champs du geste, le chemin est écrit dans le
- * fichier de l'application, atelier/gabarits/catalogue/_applications/<application>.json, « cellules ») ; « filtres » (des champs du geste) ; « coupe » et « version » (aucun chemin).
+ * fichier de l'application, atelier/gabarits/catalogue/_applications/<application>.json, « cellules ») ; « filtres » (des champs du geste) ; « coupe » et « version » (aucun chemin) ;
+ * « grille » (lot A8 : des champs du geste, les chemins sont écrits dans le fichier de l'application, « grilles »).
  */
-export const CLES_CONNUES = Object.freeze(["outil", "version", "champs", "cellules", "filtres", "coupe", ...LISTES_CHEMINS, ...OBJETS_CHEMINS]);
+export const CLES_CONNUES = Object.freeze(["outil", "version", "champs", "cellules", "filtres", "coupe", "grille", ...LISTES_CHEMINS, ...OBJETS_CHEMINS]);
 
 const premier = (chemin) => chemin.split(".")[0];
 
@@ -97,6 +98,13 @@ export function extraireCellules(applications) {
         ...(typeof m?.outil === "string" && typeof m.chemin === "string" ? { [m.outil]: m.chemin } : {}),
       };
       cellules[a] = { outil: f.cellules.outil, chemin: f.cellules.chemin, ...(Object.keys(autres).length ? { autres } : {}) };
+    } else if (objet(f?.grilles) && Object.keys(f.grilles).length) {
+      // Lot A8 : les grilles (Google Sheets), par outil ; les cellules à `valeurs` (un ajout) ou `donnees` (une modification),
+      // et la plage d'un ajout, posée elle aussi par le pont.
+      const [[outil, g], ...reste] = Object.entries(f.grilles);
+      const chemin = (x) => x?.valeurs ?? x?.donnees;
+      const plages = Object.fromEntries(Object.entries(f.grilles).flatMap(([o, x]) => (typeof x?.plage === "string" ? [[o, x.plage]] : [])));
+      cellules[a] = { outil, chemin: chemin(g), ...(reste.length ? { autres: Object.fromEntries(reste.map(([o, x]) => [o, chemin(x)])) } : {}), plages };
     } else {
       // W15 : une écriture contrôlée en « cellules » (Coda, update_row_by_id) reçoit les cellules dans son champ.
       const recues = Object.entries(objet(f?.ecritures_controlees) ? f.ecritures_controlees : {}).flatMap(([outil, champs]) =>
@@ -122,6 +130,8 @@ export function cheminsDe(c, cellule) {
   for (const k of OBJETS_CHEMINS) for (const ch of Object.keys(objet(c[k]) ? c[k] : {})) chemins.push({ chemin: ch, source: k });
   const chemin = cheminCellules(c, cellule);
   if (c.cellules !== undefined && chemin) chemins.push({ chemin, source: "cellules" });
+  const plage = c.grille !== undefined && objet(cellule?.plages) && Object.hasOwn(cellule.plages, c.outil) ? cellule.plages[c.outil] : undefined;
+  if (plage) chemins.push({ chemin: plage, source: "grille" });
   return chemins;
 }
 
