@@ -619,11 +619,12 @@ function modele(d: DonneesCourriel, images: string): Modele {
         aide: true,
       };
     case "a-epuises":
+      // Repris de la toile (Mail-Credits-epuises, T-Mail-Credits-epuises) : « du mois » dans l'objet et le titre, la date
+      // de fin dans le titre, sans jauge. La mascotte, l'aperçu et la ligne d'aide restent ceux de v55, que la toile n'a pas.
       return {
-        sujet: "Vos crédits sont épuisés",
+        sujet: "Vos crédits du mois sont épuisés",
         apercu: `Crédits épuisés jusqu'au ${d.fin}`,
-        titre: "Crédits épuisés",
-        jauge: [0, `0 crédit jusqu'au ${d.fin}`],
+        titre: `${lie("Crédits du mois")} épuisés ${lie(`jusqu'au ${d.fin}`)}`,
         lien: d.lienUsage ? b("Continuer à l'usage", d.lienUsage) : undefined,
         bouton: b("Acheter des crédits", d.lien),
         aide: true,
