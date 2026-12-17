@@ -29,6 +29,11 @@ BASE, JETON, SORTIE = sys.argv[1], open(sys.argv[2]).read().strip(), sys.argv[3]
 CELLULE = sys.argv[4] if len(sys.argv) > 4 else f"som-{int(time.time())}"
 R = {"cellule": CELLULE, "debut": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "etapes": {}}
 PERSONNE = "patient-sommeil"
+# Les erreurs HTTP du banc, gardées tout du long et écrites dans le résultat : une étape ne note que ce qu'elle lit
+# (« statut », « ms »), donc une réponse en erreur y devient un « null » sans code ni corps, et la panne n'est plus
+# explicable après coup. Elles ne décident pas du verdict : une erreur dans une étape la fait déjà tomber, et une
+# erreur pendant une attente (où le banc est interrogé en boucle) ne doit pas condamner un passage dont tout tient.
+ERREURS = []
 
 
 def p1(action, corps=None, delai=300):
@@ -39,7 +44,10 @@ def p1(action, corps=None, delai=300):
         with urllib.request.urlopen(req, timeout=delai) as r:
             return json.loads(r.read() or b"null")
     except urllib.error.HTTPError as e:
-        return {"statut_http": e.code, "corps": e.read().decode(errors="replace")[:300]}
+        corps = e.read().decode(errors="replace")[:300]
+        ERREURS.append({"quand": int(time.time() * 1000), "action": action, "cellule": CELLULE, "code": e.code, "corps": corps})
+        print(f"erreur HTTP sur {action} : {e.code} {corps[:120]}", flush=True)
+        return {"statut_http": e.code, "corps": corps}
 
 
 def attendre(condition, limite_s, pas_s=2):
@@ -64,6 +72,7 @@ def noter(nom, tenu, **details):
 def fin():
     p1("geler", {"raison": "fin du scénario du sommeil"})
     R["fin"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    R["erreurs_http"] = ERREURS
     R["reussi"] = bool(R["etapes"]) and all(x["tenu"] for x in R["etapes"].values())
     with open(SORTIE, "w") as f:
         json.dump(R, f, ensure_ascii=False, indent=2)
