@@ -303,6 +303,8 @@ describe("la table de W7 : relue au chargement", () => {
       // N2 : la liste Brevo, le groupe, l'adresse et le nom d'expéditeur MailerLite d'un brouillon de campagne.
       "proprietaires_github", "depots_github", "uuids", "bases_airtable", "tables_airtable", "lignes_airtable", "listes_brevo", "groupes_mailerlite", "expediteurs_mailerlite", "noms_expediteur_mailerlite", "litiges", "audiences_mailchimp",
       "documents_pandadoc", "destinataires_pandadoc", "roles_pandadoc",
+      // Le bloc P du plan 29 : la personne de Pipedrive, d'une fiche lue (test/workflows-pipedrive.test.ts).
+      "personnes_pipedrive",
       // W16 : la fiche, l'affaire et l'étape de HubSpot (test/workflows-w16-ventes.test.ts).
       "contacts_hubspot", "affaires_hubspot", "etapes_hubspot",
       "proprietes_search_console", "formulaires_typeform",

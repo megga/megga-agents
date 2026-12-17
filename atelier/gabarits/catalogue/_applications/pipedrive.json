@@ -1,6 +1,96 @@
 {
   "version": 1,
   "application": "pipedrive",
+  "identifiants": { "personnes_pipedrive": { "genre": "signes", "alphabet": ["chiffres"], "longueur": [1, 15] } },
+  "coupes": {
+    "pipedrive_personnes": {
+      "outil": "search_persons",
+      "cle": true,
+      "chemins": ["encore", "items[].id", "items[].name", "items[].emails[]", "items[].organization"],
+      "plafond": 20,
+      "exiges": ["items"]
+    },
+    "pipedrive_affaires": {
+      "outil": "list_deals",
+      "cle": true,
+      "chemins": [
+        "encore",
+        "items[].title",
+        "items[].value",
+        "items[].currency",
+        "items[].stage",
+        "items[].pipeline",
+        "items[].expected_close_date",
+        "items[].update_time",
+        "items[].stage_change_time"
+      ],
+      "plafond": 25,
+      "exiges": ["items"]
+    },
+    "pipedrive_affaires_personne": {
+      "outil": "list_person_deals",
+      "cle": true,
+      "chemins": [
+        "encore",
+        "items[].title",
+        "items[].value",
+        "items[].currency",
+        "items[].status",
+        "items[].stage",
+        "items[].pipeline",
+        "items[].expected_close_date",
+        "items[].update_time",
+        "items[].stage_change_time"
+      ],
+      "plafond": 25,
+      "exiges": ["items"]
+    },
+    "pipedrive_affaire": {
+      "outil": "get_deal",
+      "cle": true,
+      "chemins": ["title", "value", "currency", "status", "stage", "pipeline", "person", "organization", "expected_close_date", "update_time", "stage_change_time", "champs.*"],
+      "exiges": ["title", "champs"],
+      "ecarte": ["coordonnees"]
+    },
+    "pipedrive_notes": {
+      "outil": "list_notes",
+      "cle": true,
+      "chemins": ["encore", "items[].add_time", "items[].author", "items[].content"],
+      "plafond": 10,
+      "exiges": ["items"]
+    },
+    "pipedrive_taches": {
+      "outil": "list_activities",
+      "cle": true,
+      "chemins": ["encore", "items[].subject", "items[].type", "items[].due_date", "items[].due_time"],
+      "plafond": 20,
+      "exiges": ["items"]
+    },
+    "pipedrive_organisations": {
+      "outil": "search_organizations",
+      "cle": true,
+      "chemins": ["encore", "items[].name", "items[].address"],
+      "plafond": 5,
+      "exiges": ["items"]
+    },
+    "pipedrive_organisation": {
+      "outil": "get_organization",
+      "cle": true,
+      "chemins": ["name", "address", "open_deals_count"],
+      "exiges": ["name"]
+    }
+  },
+  "fiches_lues": {
+    "crm__chercher_contact": {
+      "outil": "search_persons",
+      "coupe": "pipedrive_personnes",
+      "liste": "items",
+      "identifiant": "id",
+      "adresses": "emails[]",
+      "forme": "personnes_pipedrive",
+      "entiere": { "encore": "encore" }
+    }
+  },
   "champs_fermes": {
     "create_activity": {
       "due_date": "jour"
@@ -45,7 +135,7 @@
         "secret": true
       }
     ],
-    "sujet": "sales CRM persons, open deals, pipeline stages, tasks",
+    "sujet": "sales CRM persons, organizations, deals, notes, pipelines and stages, custom fields, tasks",
     "logo": "pipedrive",
     "hotes": [
       "api.pipedrive.com"

@@ -411,6 +411,8 @@ Les choix de Julien (17.12.2026, « Oui, tes choix » sur les treize décisions 
 
 Aucun de ces choix ne demande une table, un champ d'état, une variable, un Worker ou une liaison. Trois questions à la cliente bloquent P3 : ses tunnels et leurs étapes, l'endroit où elle range un bien et un mandat, ses champs personnalisés.
 
+Ce que P1 a fait (17.12.2026, PR 605). `search_persons` et `list_deals` rendent `{ items, encore }` et reçoivent leurs coupes (`pipedrive_personnes`, `pipedrive_affaires`) : I4 est réglé pour Pipedrive. `encore` ne vaut vrai que sur le curseur de la page suivante (`additional_data.next_cursor`), ou, pour la recherche d'une personne, sur une page pleine. `pipedrive.json` déclare la fiche lue de `crm__chercher_contact` (forme `personnes_pipedrive`) : le calcul `fiche_lue` de `noter-echange` passe, le workflow attend `crm__noter_contact` (P2). `crm__taches_ouvertes` part vers `list_activities`, les activités ouvertes de l'utilisateur du jeton (`owner_id` lu de `users/me`), échues avant le jour donné : `taches-du-jour` tourne avec Pipedrive, qui en porte donc sept. Neuf lectures nouvelles, sans geste : `get_deal` (les champs personnalisés sous leur nom, les choix sous leur libellé, la liste des champs relue à chaque appel), `list_notes` (v1, le HTML retiré, 10 notes de 1 000 signes au plus), `list_person_deals`, `search_organizations`, `get_organization`, `list_pipelines`, `list_stages` par tunnel, `list_deal_fields`, `list_person_fields`. Chaque lecture qui nourrit un texte a sa coupe à clé ; les cinq coupes sans geste sont acceptées au chargement, une application à clé n'exigeant pas de geste par coupe. Aucune table, aucun champ d'état, aucune variable, aucun Worker, aucune liaison ; le client reste en `GET` et `POST`. Les écarts : `list_deals` lit aussi les tunnels (trois lectures au lieu de deux) ; les tâches sortent sans le nom de leur affaire ni de leur personne (une lecture de plus par tâche) ; `list_deal_fields` et `list_person_fields` ne rendent que les champs du compte ; `crm__lire_affaire` attend P3, son premier workflow. Rien n'est relevé sur un vrai compte : les points ouverts sont dans `29-essais-comptes.md`, ligne Pipedrive.
+
 ### L'ordre
 
 1. R, tout de suite.
@@ -645,7 +647,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] A9, rendez-vous, design, temps (PR 584 ; Harvest et Toggl, famille `suivi_temps`, `temps-a-facturer` ; Calendly, Cal.com, Zoom, Microsoft Bookings, Figma, Canva et Miro sortis sans geste ; Clockify attend un adaptateur ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] G, Google par l'adresse (PR 594 ; lectures de Docs et de Sheets ; écritures, Drive et OneNote hors du lot ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] RF, le rattachement final (PR 599 ; 31 ajouts, 23 retraits, 217 et 104, annexe F)
-- [ ] P, Pipedrive complet (écart du 17.12.2026 ; P0 fait le 17.12.2026, treize choix de Julien ; restent P1 à P4, pour début janvier 2027)
+- [ ] P, Pipedrive complet (écart du 17.12.2026 ; P0 fait le 17.12.2026, treize choix de Julien ; P1 fait, PR 605, lectures et coupes ; restent P2 à P4, pour début janvier 2027)
 
 ### Les applications
 

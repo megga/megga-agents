@@ -830,7 +830,7 @@ const PIPEDRIVE_CAS: CasLot = {
   malFormee: { secret_text: "jeton.pipedrive.essai1" },
   hote: "api.pipedrive.com",
   verification: "/v1/users/me",
-  offertes: 6,
+  offertes: 15,
   lecture: { action: "list_stages", arguments: {}, chemin: "/api/v2/stages", marque: "ETAPE_ESSAI_PIPEDRIVE" },
 };
 /** Ce qui ne doit jamais être une lecture : une action qui détruit, oublie, fusionne, envoie, importe (son verbe en tête), l'argent. */
@@ -2340,7 +2340,8 @@ describe("Odoo : domaines, tri, méthodes et valeurs relus avant l'appel", () =>
 });
 
 // P1 (13.12.2026) : Pipedrive par le jeton d'API personnel. Six actions écrites ici, face au faux Pipedrive
-// (test/faux-modeles.js, fauxPipedrive), qui ne lit le jeton que dans l'en-tête x-api-token.
+// (test/faux-modeles.js, fauxPipedrive), qui ne lit le jeton que dans l'en-tête x-api-token. Le bloc P du plan 29
+// (17.12.2026) y ajoute neuf lectures : « Pipedrive, les lectures du bloc P », plus bas.
 describe("Pipedrive (P1)", () => {
   const PIPEDRIVE = PIPEDRIVE_CAS.cle;
   const JETON = PIPEDRIVE.secret_text;
@@ -2350,6 +2351,12 @@ describe("Pipedrive (P1)", () => {
   // (PLACES_GRATUITES, vitest.config.ts, comptées au mois). Sa naissance est reportée au début de l'horloge : il ne prend
   // pas de place du mois. Un essai peut lui faire perdre sa clé (un 401) : elle est rebranchée au besoin, et l'ordre des
   // essais ne compte pas.
+  /** Les deux affaires du faux, telles que list_deals les rend : la liste fermée des champs, l'étape et le tunnel par leur nom. */
+  const AFFAIRE_11 = {
+    id: 11, title: "Affaire essai", value: 1000, currency: "USD", status: "open", stage_id: 7, stage: "ETAPE_ESSAI_PIPEDRIVE", pipeline_id: 1, pipeline: "TUNNEL_ESSAI_PIPEDRIVE", person_id: 5, org_id: 3,
+    expected_close_date: "2027-01-15", update_time: "2026-12-12T09:00:00Z", stage_change_time: "2026-12-10T08:00:00Z",
+  };
+  const AFFAIRE_12 = { id: 12, title: "Sans étape", value: 0, currency: "EUR", status: "open", stage_id: 99, pipeline_id: 2, pipeline: "Mandats", person_id: null, org_id: null, update_time: null };
   let commun: Promise<{ jeton: string; titulaire: string }> | null = null;
   const horsDesPlaces = async (courriel: string) => {
     const t = await inscrire(courriel);
@@ -2372,7 +2379,7 @@ describe("Pipedrive (P1)", () => {
     const pd = applicationCle("pipedrive")!;
     expect(pd.actionsSansTexte).toBeUndefined();
     for (const nom of ["create_person", "create_activity"]) expect(actionPermise(pd, nom, false), nom).toBe(true);
-    for (const nom of ["search_persons", "list_deals"]) expect(actionPermise(pd, nom, true), nom).toBe(true);
+    for (const nom of ["search_persons", "list_deals", "get_deal", "list_notes", "list_activities"]) expect(actionPermise(pd, nom, true), nom).toBe(true);
     for (const nom of ["delete_person", "update_person", "create_deal"]) expect(actionPermise(pd, nom, false), nom).toBe(false);
     // Une application à clé hors de la table, sans liste : inchangée, toutes ses actions.
     expect(actionPermise(applicationCle("odoo")!, "create", false)).toBe(true);
@@ -2397,11 +2404,14 @@ describe("Pipedrive (P1)", () => {
     expect(nu.status).toBe(401);
   });
 
-  it("les six actions, et rien qui supprime ou fusionne ; le sujet n'annonce que ce qu'elles font", async () => {
+  it("les quinze actions, et rien qui supprime ou fusionne ; le sujet n'annonce que ce qu'elles font", async () => {
     const { outils } = await worker().outils({ application: "pipedrive" });
-    expect(outils.map((o) => o.nom)).toEqual(["create_activity", "create_person", "get_person", "list_deals", "list_stages", "search_persons"]);
-    // Le sujet que lit le modèle avant d'ouvrir l'application : ni organisations, ni notes, ni rien qu'aucune action ne lit.
-    expect(applicationCle("pipedrive")!.sujet).toBe("sales CRM persons, open deals, pipeline stages, tasks");
+    expect(outils.map((o) => o.nom)).toEqual([
+      "create_activity", "create_person", "get_deal", "get_organization", "get_person", "list_activities", "list_deal_fields", "list_deals", "list_notes", "list_person_deals", "list_person_fields",
+      "list_pipelines", "list_stages", "search_organizations", "search_persons",
+    ]);
+    // Le sujet que lit le modèle avant d'ouvrir l'application : rien qu'aucune action ne lit (ni produits, ni fichiers).
+    expect(applicationCle("pipedrive")!.sujet).toBe("sales CRM persons, organizations, deals, notes, pipelines and stages, custom fields, tasks");
     for (const o of outils) {
       expect(o.annotations, o.nom).toEqual({ readOnlyHint: !o.nom.startsWith("create_"), destructiveHint: false });
       expect(o.description, o.nom).not.toBe("");
@@ -2418,7 +2428,8 @@ describe("Pipedrive (P1)", () => {
   it("une lecture part seule, une écriture est proposée", async () => {
     const { jeton, titulaire } = await brancher();
     const genres = Object.fromEntries((await outilsDe(titulaire, "k-pipedrive")).map((o) => [o.nom, o.genre]));
-    for (const nom of ["get_person", "list_deals", "list_stages", "search_persons"]) expect(genres[nom], nom).toBe("lire");
+    for (const nom of Object.keys(genres).filter((n) => !n.startsWith("create_"))) expect(genres[nom], nom).toBe("lire");
+    expect(Object.keys(genres).filter((n) => !n.startsWith("create_"))).toHaveLength(13);
     for (const nom of ["create_activity", "create_person"]) expect(genres[nom], nom).not.toBe("lire");
     expect((await outil(jeton, "t_k-pipedrive__list_deals", {})).actions[0]).toMatchObject({ decision: "lu" });
     const texte = await auModele();
@@ -2433,18 +2444,19 @@ describe("Pipedrive (P1)", () => {
   it("list_deals : le nom de l'étape joint, l'étape inconnue laissée, aucun champ personnalisé", async () => {
     const r = await faire("list_deals");
     expect(r.erreur).toBe(false);
-    const affaires = JSON.parse(r.texte) as Json[];
-    expect(affaires).toEqual([
-      { id: 11, title: "Affaire essai", value: 1000, currency: "USD", stage_id: 7, stage: "ETAPE_ESSAI_PIPEDRIVE", pipeline_id: 1, update_time: "2026-12-12T09:00:00Z" },
-      { id: 12, title: "Sans étape", value: 0, currency: "EUR", stage_id: 99, pipeline_id: 1 },
-    ]);
+    // Un objet, jamais un tableau (I4 de la relecture du 17.12.2026) : une coupe exige un objet.
+    const { items: affaires, encore } = JSON.parse(r.texte) as { items: Json[]; encore: boolean };
+    expect(encore).toBe(false);
+    expect(affaires).toEqual([AFFAIRE_11, AFFAIRE_12]);
     expect(r.texte).toContain('"stage":"ETAPE_ESSAI_PIPEDRIVE"');
     expect(Object.hasOwn(affaires[1], "stage")).toBe(false);
-    expect(r.texte).not.toContain("abc0123456789abc0123456789abc0123456789a");
-    expect(r.texte).not.toContain("champ perso");
-    // Deux requêtes, pas plus, dans un ordre quelconque : les affaires ouvertes, les plus récentes d'abord ; les étapes, 500
-    // au plus (le maximum de Pipedrive, 100 sans limite).
-    expect((await versPipedrive()).map((x) => `${x.methode} ${x.chemin}${x.q}`).sort()).toEqual(["GET /api/v2/deals?status=open&limit=25&sort_by=update_time&sort_direction=desc", "GET /api/v2/stages?limit=500"]);
+    // Aucun champ personnalisé, ni sa clé ni sa valeur : ils ne sortent que de get_deal, sous leur nom.
+    expect(r.texte).not.toMatch(/[a-f0-9]{40}|custom_fields|Villa|Lutry/);
+    // Trois requêtes, pas plus, dans un ordre quelconque : les affaires ouvertes, les plus récentes d'abord ; les étapes et
+    // les tunnels, 500 au plus (le maximum de Pipedrive, 100 sans limite).
+    expect((await versPipedrive()).map((x) => `${x.methode} ${x.chemin}${x.q}`).sort()).toEqual([
+      "GET /api/v2/deals?status=open&limit=25&sort_by=update_time&sort_direction=desc", "GET /api/v2/pipelines?limit=500", "GET /api/v2/stages?limit=500",
+    ]);
   });
 
   it("list_deals : les affaires et les étapes demandées en même temps", async () => {
@@ -2461,10 +2473,8 @@ describe("Pipedrive (P1)", () => {
       await regler(d);
       const r = await faire("list_deals");
       expect(r.erreur, JSON.stringify(d)).toBe(false);
-      expect(JSON.parse(r.texte), JSON.stringify(d)).toEqual([
-        { id: 11, title: "Affaire essai", value: 1000, currency: "USD", stage_id: 7, pipeline_id: 1, update_time: "2026-12-12T09:00:00Z" },
-        { id: 12, title: "Sans étape", value: 0, currency: "EUR", stage_id: 99, pipeline_id: 1 },
-      ]);
+      const { stage: _, ...sansEtape } = AFFAIRE_11;
+      expect(JSON.parse(r.texte), JSON.stringify(d)).toEqual({ items: [sansEtape, AFFAIRE_12], encore: false });
     }
   });
 
@@ -2488,9 +2498,10 @@ describe("Pipedrive (P1)", () => {
 
   it("search_persons : l'adresse exacte, la personne réduite à son nom, ses adresses, son organisation", async () => {
     const r = await faire("search_persons", { email: "ada@exemple.fr" });
-    expect(JSON.parse(r.texte)).toEqual([{ id: 5, name: "Ada Essai", emails: ["ada@exemple.fr"], organization: "Essai SA" }]);
+    expect(JSON.parse(r.texte)).toEqual({ items: [{ id: 5, name: "Ada Essai", emails: ["ada@exemple.fr"], organization: "Essai SA" }], encore: false });
+    expect(r.texte).not.toMatch(/champ perso|Note libre|\+4121/);
     expect((await versPipedrive()).map((x) => `${x.methode} ${x.chemin}${x.q}`)).toEqual(["GET /api/v2/persons/search?term=ada%40exemple.fr&fields=email&exact_match=true&limit=5"]);
-    expect(JSON.parse((await faire("search_persons", { email: "inconnue@exemple.fr" })).texte)).toEqual([]);
+    expect(JSON.parse((await faire("search_persons", { email: "inconnue@exemple.fr" })).texte)).toEqual({ items: [], encore: false });
     // Sans adresse : refusé avant tout appel.
     await viderJournal();
     expect(await faire("search_persons", { email: " " })).toEqual({ texte: "email is required", erreur: true });
