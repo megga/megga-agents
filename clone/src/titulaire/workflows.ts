@@ -1782,6 +1782,9 @@ async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, p
   const graphe = etat.parLeTitulaire && !etat.entreeEffacee ? workflowDe(etat.workflow) : undefined;
   const github = graphe ? champsGithub(graphe) : new Set<string>();
   const exacts = graphe ? (etat.exacts ?? []).filter((k) => !github.has(k)).map((k) => etat.entree[k]).filter((v): v is string => typeof v === "string") : [];
+  // Une lecture de mails ou d'agenda part vers la vraie boîte si elle est branchée au moment de l'appel (faire.ts) : la marque
+  // se décide aussi d'après l'état d'avant, pour qu'un débranchement pendant l'appel ne la fasse pas tomber.
+  const boiteAvant = LECTURES_EXTERNES.has(nom) && (await boiteConnue(m));
   // La recherche de mails du clone rend ici le corps du premier mail trouvé (lot du corps, choix de Julien du 14.12.2026),
   // seulement si son étape le déclare (« corps », relu au chargement) : un paramètre de l'interprète, jamais une clé de l'entrée ;
   // la conversation n'en voit que les en-têtes. Un agent qui n'a pas lire_mail dans ses droits ne le reçoit pas.
@@ -1826,10 +1829,11 @@ async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, p
   }
   if (d === "lu") {
     // Un contenu écrit par d'autres : plus rien ne part seul ; ce qu'il rend est souillé, et « MEGGA: » y est neutralisé. Lu
-    // dans une vraie boîte, il est marqué tout de suite : jamais écrit dans l'état, même si la boîte est retirée ensuite.
+    // dans une vraie boîte, il est marqué tout de suite : jamais écrit dans l'état, même si la boîte est retirée pendant l'appel
+    // ou ensuite. Branchée avant l'appel, elle a servi à la lecture ; la relecture d'après n'est qu'une prudence de plus.
     const externe = LECTURES_EXTERNES.has(nom);
     if (externe) etat.lu = true;
-    const boite = externe && (await boiteConnue(m));
+    const boite = externe && (boiteAvant || (await boiteConnue(m)));
     return { v: vide({ issue: "lu", contenu: neutraliserMegga(r.contenu) }), ...(externe ? { t: true as const } : {}), ...(boite ? { boite: true as const } : {}) };
   }
   if (d === "agir" && nom === "envoyer_mail") {
