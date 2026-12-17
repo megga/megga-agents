@@ -502,6 +502,7 @@ export function EcranApplications({
       )}
 
       <FenetreConnexion
+        key={connexion?.id ?? ""}
         ouvert={!!connexion}
         fermer={() => setConnexion(null)}
         carte={connexion ? carteDe(connexion) : { service: "", nom: "" }}
