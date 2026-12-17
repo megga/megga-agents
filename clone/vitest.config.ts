@@ -187,6 +187,13 @@ export default defineConfig(async () => ({
   // outils/ : les essais des scripts, sous Node (node --test), pas dans le moteur des Workers.
   test: {
     setupFiles: ["./test/preparer.ts"],
+    // Les cinq secondes par défaut de vitest sont trop courtes ici : les essais traversent plusieurs Workers et certains
+    // attendent de vraies reprises (300 ms puis 600 ms par palier). Sur un runner chargé, un de ces essais dépasse le délai,
+    // continue de tourner une fois abandonné, et laisse derrière lui un journal vidé ou une réservation de trésorerie que
+    // les essais suivants lisent : des échecs ailleurs, sur des assertions sans rapport (constat du 17.12.2026). Trente
+    // secondes, comme les essais qui posaient déjà le leur.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     include: CHARGE ? ["charge/**/*.test.ts"] : PAIEMENT ? ["test/paiement/**/*.test.ts"] : ["test/**/*.test.ts"],
     exclude: [...configDefaults.exclude, ...(PAIEMENT || CHARGE ? [] : ["test/paiement/**"])],
     ...(CHARGE ? { testTimeout: 0, hookTimeout: 0 } : {}),
