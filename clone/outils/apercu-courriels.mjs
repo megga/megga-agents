@@ -27,7 +27,7 @@ const ecrire = (nom, d) => {
   for (const theme of ["clair", "sombre", "systeme"]) {
     const r = rendreCourriel(d, { ...options, theme });
     writeFileSync(join(dossier, `${nom}-${theme}.html`), r.html);
-    if (theme === "clair") writeFileSync(join(dossier, `${nom}.txt`), `Sujet : ${r.sujet}\nAperçu : ${r.apercu}\n\n${r.texte}\n`);
+    if (theme === "clair") writeFileSync(join(dossier, `${nom}.txt`), `Sujet : ${r.sujet}\n${r.apercu ? `Aperçu : ${r.apercu}\n` : ""}\n${r.texte}\n`);
     pages.push({ nom, theme, sujet: r.sujet });
   }
 };

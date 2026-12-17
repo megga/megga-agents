@@ -296,7 +296,6 @@
  {
   "id": "a-epuises",
   "sujet": "Vos crédits du mois sont épuisés",
-  "apercu": "Crédits du mois épuisés jusqu'au 1 janvier",
   "titre": "Crédits du mois épuisés jusqu'au 1 janvier",
   "lien": "Continuer à l'usage",
   "bouton": "Acheter des crédits"
@@ -304,7 +303,6 @@
  {
   "id": "a-reste",
   "sujet": "Il vous reste 20 % de vos crédits",
-  "apercu": "Il reste 1 200 crédits jusqu'au 1 janvier",
   "titre": "Il reste 1 200 crédits jusqu'au 1 janvier",
   "lien": "Continuer à l'usage",
   "bouton": "Acheter des crédits"
@@ -322,7 +320,6 @@
  {
   "id": "a-effacement",
   "sujet": "Votre compte sera effacé le 15 novembre 2027",
-  "apercu": "Votre compte sera effacé le 15 novembre 2027",
   "titre": "Votre compte sera effacé dans un mois",
   "bouton": "Se connecter"
  },

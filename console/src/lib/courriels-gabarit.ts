@@ -11,13 +11,11 @@
 /**
  * Toutes les images des e-mails sont servies d'ici (copie de site/public/courriels/). Le site répond à son adresse provisoire
  * tant que megga.ai ne se voit pas (Julien, 02.12.2026, site/README.md) : le jour où megga.ai revient, remettre
- * https://megga.ai ici, dans ADRESSE_POLICES et dans ADRESSE_SITE.
+ * https://megga.ai ici et dans ADRESSE_POLICES, et rendre au pied ses liens Confidentialité et Conditions (voir PIED).
  */
 export const ADRESSE_IMAGES = "https://megga-ai.api-963.workers.dev/courriels";
 /** Poppins, servie par le site (licence SIL OFL) : aucune requête chez un tiers. */
 export const ADRESSE_POLICES = "https://megga-ai.api-963.workers.dev/polices";
-/** Les pages légales du pied (la toile les met sur megga.ai, qui ne se voit pas : même adresse provisoire que les images). */
-export const ADRESSE_SITE = "https://megga-ai.api-963.workers.dev";
 export const SUPPORT = "support@megga.ai";
 const ADRESSE_POSTALE = "MEGGA Inc., 584 Castro St, Ste 4108, San Francisco, CA 94114";
 
@@ -130,6 +128,7 @@ export interface OptionsCourriel {
 
 export interface CourrielRendu {
   sujet: string;
+  /** Vide quand l'e-mail n'a pas d'aperçu (il répéterait l'objet ou le titre). */
   apercu: string;
   html: string;
   texte: string;
@@ -252,7 +251,8 @@ interface Lien {
 }
 interface Modele {
   sujet: string;
-  apercu: string;
+  /** Absent quand il répéterait l'objet ou le titre : aucun texte caché, la messagerie montre le début de l'e-mail. */
+  apercu?: string;
   titre: string;
   intro?: string;
   details?: [string, string][];
@@ -438,10 +438,10 @@ function modele(d: DonneesCourriel): Modele {
       };
     case "a-effacement":
       // Absent de v55, repris de la toile (Mail-Effacement, onze mois sans retour après une résiliation ; conditions, § 11) :
-      // l'objet, le titre et le bouton au signe près, sans phrase ni mascotte. La toile n'a pas d'aperçu : il redit l'objet.
+      // l'objet, le titre et le bouton au signe près, sans phrase ni mascotte. La toile n'a pas d'aperçu, et il n'y en a pas
+      // (il redirait l'objet).
       return {
         sujet: `Votre compte sera effacé le ${d.date}`,
-        apercu: `Votre compte sera effacé le ${d.date}`,
         titre: "Votre compte sera effacé dans un mois",
         bouton: b("Se connecter", d.lien),
         aide: true,
@@ -492,20 +492,19 @@ function modele(d: DonneesCourriel): Modele {
       };
     case "a-epuises":
       // Toile (Mail-Credits-epuises) : « du mois » dans l'objet et le titre, la date de fin dans le titre. La toile n'a pas
-      // d'aperçu : celui de v55, avec « du mois » comme l'objet.
+      // d'aperçu, et il n'y en a pas (celui de v55 redisait le titre).
       return {
         sujet: "Vos crédits du mois sont épuisés",
-        apercu: `Crédits du mois épuisés jusqu'au ${d.fin}`,
         titre: `Crédits du mois épuisés jusqu'au ${d.fin}`,
         lien: d.lienUsage ? b("Continuer à l'usage", d.lienUsage) : undefined,
         bouton: b("Acheter des crédits", d.lien),
         aide: true,
       };
     case "a-reste":
-      // Toile (Mail-Credits-20) : la date de fin dans le titre. La toile n'a pas d'aperçu : celui de v55 reste.
+      // Toile (Mail-Credits-20) : la date de fin dans le titre. La toile n'a pas d'aperçu, et il n'y en a pas (celui de v55
+      // redisait le titre).
       return {
         sujet: "Il vous reste 20 % de vos crédits",
-        apercu: `Il reste ${pluriel(d.reste, "crédit")} jusqu'au ${d.fin}`,
         titre: `Il reste ${pluriel(d.reste, "crédit")} jusqu'au ${d.fin}`,
         lien: d.lienUsage ? b("Continuer à l'usage", d.lienUsage) : undefined,
         bouton: b("Acheter des crédits", d.lien),
@@ -794,10 +793,12 @@ function html(m: Modele, theme: Theme, images: string, polices: string): string 
 
   const lienPied = (texte: string, url: string, dernier: boolean) =>
     `<a class="m-doux" href="${attr(url)}" style="display:inline-block;${dernier ? "" : "margin-right:16px;"}color:${j.doux};text-decoration:underline;text-underline-offset:2px;">${T(texte)}</a>`;
-  const liens = PIED.filter(([texte]) => m.aide || texte !== "Aide");
+  const liens = PIED.filter(() => m.aide);
   // L'adresse ne se coupe qu'après une virgule (« San | Francisco » non).
   const adresse = francais(ADRESSE_POSTALE).split(", ").map((p) => echapper(p.replace(/ /g, "\u00a0"))).join(", ");
-  const pied = `<div>${adresse}</div><div style="padding-top:6px;">${liens.map(([t, u], i) => lienPied(t, u, i === liens.length - 1)).join("")}</div>`;
+  const pied =
+    `<div>${adresse}</div>` +
+    (liens.length ? `<div style="padding-top:6px;">${liens.map(([t, u], i) => lienPied(t, u, i === liens.length - 1)).join("")}</div>` : "");
 
   // « clair only » et « dark only » : les messageries qui respectent color-scheme ne recolorent pas ; « systeme » annonce
   // les deux, et suit l'appareil. Plusieurs blocs <style> : une messagerie qui en rejette un (Gmail jette un bloc entier
@@ -815,7 +816,10 @@ function html(m: Modele, theme: Theme, images: string, polices: string): string 
     `.m-pile-l{padding:11px 0 0!important;}.m-pile-v{padding:2px 0 11px!important;}` +
     `}`;
 
-  const preheader = echapper(uneLigneSeule(francais(m.apercu))) + "&#847;&zwnj;&nbsp;".repeat(60);
+  const preheader = m.apercu
+    ? `<div class="m-fond-c" style="display:none;max-height:0;max-width:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${j.fond};opacity:0;">` +
+      echapper(uneLigneSeule(francais(m.apercu))) + "&#847;&zwnj;&nbsp;".repeat(60) + "</div>\n"
+    : "";
 
   return `<!DOCTYPE html>
 <html lang="fr" dir="ltr" xmlns="http://www.w3.org/1999/xhtml" xmlns:o="urn:schemas-microsoft-com:office:office">
@@ -844,8 +848,7 @@ ${traitsFins(j)}
 </style>
 ${systeme ? `<style>\n${sombreSysteme()}\n</style>\n` : ""}</head>
 <body class="m-fond m-encre" bgcolor="${j.fond}" style="margin:0;padding:0;background-color:${j.fond};color:${j.encre};-webkit-font-smoothing:antialiased;">
-<div class="m-fond-c" style="display:none;max-height:0;max-width:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${j.fond};opacity:0;">${preheader}</div>
-<table class="m-fond" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${j.fond}" style="width:100%;background-color:${j.fond};">
+${preheader}<table class="m-fond" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${j.fond}" style="width:100%;background-color:${j.fond};">
 <tr><td class="m-corps" align="center" style="padding:40px 24px 44px;">
 <!--[if mso]><table role="presentation" width="${COLONNE}" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:${COLONNE}px;margin:0 auto;">
@@ -868,12 +871,11 @@ ${carte}
 </html>`;
 }
 
-/** Les liens du pied de la toile : Aide, Confidentialité, Conditions. */
-const PIED: [string, string][] = [
-  ["Aide", `mailto:${SUPPORT}`],
-  ["Confidentialité", `${ADRESSE_SITE}/confidentialite/`],
-  ["Conditions", `${ADRESSE_SITE}/conditions/`],
-];
+/**
+ * Les liens du pied. La toile y met aussi Confidentialité et Conditions, vers megga.ai : ils reviennent ici le jour où
+ * megga.ai revient (Julien, décembre 2026), jamais vers l'adresse provisoire du site.
+ */
+const PIED: [string, string][] = [["Aide", `mailto:${SUPPORT}`]];
 
 // ---------------------------------------------------------------------------------------------------------------------
 // La version texte : les mêmes blocs, dans le même ordre, séparés par une seule ligne vide.
@@ -894,7 +896,7 @@ function texteSeul(m: Modele): string {
   if (m.bouton) actions.push(`${m.bouton.texte} : ${m.bouton.url.replace(/^mailto:/, "")}`);
   if (m.lien) actions.push(`${m.lien.texte} : ${m.lien.url}`);
   if (actions.length) blocs.push(actions);
-  blocs.push([ADRESSE_POSTALE, ...PIED.filter(([t]) => m.aide || t !== "Aide").map(([t, u]) => `${t} : ${u.replace(/^mailto:/, "")}`)]);
+  blocs.push([ADRESSE_POSTALE, ...PIED.filter(() => m.aide).map(([t, u]) => `${t} : ${u.replace(/^mailto:/, "")}`)]);
   return blocs.map((b) => b.map(francais).join("\n")).join("\n\n");
 }
 
@@ -905,5 +907,5 @@ export function rendreCourriel(d: DonneesCourriel, o: OptionsCourriel = {}): Cou
   const images = (o.images ?? ADRESSE_IMAGES).replace(/\/+$/, "");
   const polices = (o.polices ?? ADRESSE_POLICES).replace(/\/+$/, "");
   const m = modele(d);
-  return { sujet: uneLigneSeule(francais(m.sujet)), apercu: uneLigneSeule(francais(m.apercu)), html: html(m, o.theme ?? "clair", images, polices), texte: texteSeul(m) };
+  return { sujet: uneLigneSeule(francais(m.sujet)), apercu: m.apercu ? uneLigneSeule(francais(m.apercu)) : "", html: html(m, o.theme ?? "clair", images, polices), texte: texteSeul(m) };
 }
