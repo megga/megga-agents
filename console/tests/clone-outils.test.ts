@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SectionOutils } from "@/app/clone/(logiciel)/comptes/outils";
+import { ChangementsOutils } from "@/app/clone/(logiciel)/reglages/applications";
 import { POST as file } from "@/app/api/clone/a-valider/route";
 import { POST as geste } from "@/app/api/clone/outils/geste/route";
 import { GET as liste } from "@/app/api/clone/outils/liste/route";
@@ -343,13 +343,13 @@ describe("un service actif avec des outils ajoutés qui attendent (sous-lot 26.2
   it("l'écran montre les ajouts et « Accepter », dans une liste qui défile à hauteur fixe", () => {
     const ajoutes = Array.from({ length: 800 }, (_, i) => ({ nom: `OUTIL_${i}`, description: "Fait.", genre: "lire" }));
     const s = serveur({ id: "c-notes", nom: "Notes", etat: "actif", outils: 100, changements: { empreinte: "e".repeat(64), ajoutes, retires: [], modifies: [] } });
-    const h = renderToStaticMarkup(createElement(SectionOutils, { initial: [s], retour: null }));
+    const h = renderToStaticMarkup(createElement(ChangementsOutils, { s, accepter: () => undefined }));
     expect(h).toContain(TC.outilsAjoutes);
     expect(h).toContain(`>${TC.accepter}<`);
     expect(h.match(/OUTIL_\d+/g)).toHaveLength(800);
-    expect(h).toMatch(/class="[^"]*max-h-\[420px\][^"]*overflow-y-auto[^"]*" data-testid="changements-c-notes"/);
+    expect(h).toMatch(/class="[^"]*max-h-\[360px\][^"]*overflow-y-auto[^"]*" data-testid="changements-c-notes"/);
     // Sans changements, un service actif n'a ni liste ni bouton.
-    const seul = renderToStaticMarkup(createElement(SectionOutils, { initial: [serveur({ id: "c-notes", nom: "Notes", etat: "actif", outils: 100 })], retour: null }));
+    const seul = renderToStaticMarkup(createElement(ChangementsOutils, { s: serveur({ id: "c-notes", nom: "Notes", etat: "actif", outils: 100 }), accepter: () => undefined }));
     expect(seul).not.toContain("changements-c-notes");
     expect(seul).not.toContain(`>${TC.accepter}<`);
   });

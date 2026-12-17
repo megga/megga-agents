@@ -7,10 +7,9 @@ import { LienReglages } from "@/components/clone/reglages";
 import { type EtatAccueil, fournisseurDe, SERVICES } from "@/lib/clone-accueil";
 import type { ApplicationVue, PageApplications } from "@/lib/clone-applications";
 import { type AvisCle, applicationDe } from "@/lib/clone-cle";
-import { type CarteConnexion, logoAdmis, type ServeurOutils } from "@/lib/clone-outils";
+import { type CarteConnexion, COMPTES_DIRECTS, logoAdmis, type OutilVu, type ServeurOutils } from "@/lib/clone-outils";
 import { LIENS_LEGAUX } from "@/lib/liens-legaux";
 import { TC } from "@/lib/textes-clone";
-import { Outils } from "../comptes/outils";
 import { FenetreConnexion, Tuile } from "../connexion";
 import { avisRetour, FenetreCle } from "../fenetre-cle";
 import { BrancherCompte, Confirmer, lireJson, poster } from "../gestes";
@@ -70,7 +69,7 @@ function Verifie({ grand = false }: { grand?: boolean }) {
 
 /** Une ligne d'application (la toile, .ap-l) : toute la ligne ouvre sa page ; l'action apparaît au survol, « Connectée » reste. */
 function Ligne({ e, ouvrir, agir, deconnecter = false }: { e: Entree; ouvrir: () => void; agir: () => void; deconnecter?: boolean }) {
-  const lie = branchee(e) && e.etat === "actif" && !deconnecter;
+  const lie = (e.etat === "actif" || e.etat === "pause") && !deconnecter;
   return (
     <div className="group relative flex min-w-0 items-center gap-4 rounded-2xl p-3 hover:bg-c-carte @max-[700px]:px-2 @max-[700px]:py-2.5" data-testid={`appli-${e.id}`}>
       <button type="button" aria-label={e.nom} onClick={ouvrir} className="absolute inset-0 cursor-pointer rounded-[inherit] border-0 bg-transparent p-0" />
@@ -130,6 +129,50 @@ function Retour({ texte, faire }: { texte: string; faire: () => void }) {
   );
 }
 
+function Outils({ titre, outils }: { titre: string; outils: OutilVu[] }) {
+  if (!outils.length) return null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[13px] font-semibold text-c-texte-2">{titre}</span>
+      {outils.map((o, i) => (
+        <div key={`${i}-${o.nom}`} className="flex min-w-0 flex-col text-[14.5px]">
+          {/* Ce que l'outil peut faire : un outil qui passe de lire à agir se voit, même sans autre changement. */}
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+            <b className="break-words">{o.nom}</b>
+            {TC.genresOutil[o.genre] && <span className="text-[13px] font-semibold text-c-texte-2">{TC.genresOutil[o.genre]}</span>}
+          </span>
+          {o.description && <span className="break-words text-[14px] text-c-texte-2">{o.description}</span>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Une liste d'outils qui a changé et attend l'accord (sous-lot 26.2) : ajouts, changements, retraits, puis « Accepter ». Écran fixe : la liste a sa hauteur et défile dedans. */
+export function ChangementsOutils({ s, accepter }: { s: ServeurOutils; accepter: () => void }) {
+  const c = s.changements;
+  if (!c) return null;
+  return (
+    <div className="mt-5 flex flex-col gap-3 rounded-[18px] bg-c-carte p-4">
+      <div className="flex max-h-[360px] flex-col gap-3 overflow-y-auto [scrollbar-width:thin]" data-testid={`changements-${s.id}`}>
+        <Outils titre={TC.outilsAjoutes} outils={c.ajoutes} />
+        <Outils titre={TC.outilsModifies} outils={c.modifies} />
+        {c.retires.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-semibold text-c-texte-2">{TC.outilsRetires}</span>
+            <span className="text-[14.5px] break-words">{c.retires.join(", ")}</span>
+          </div>
+        )}
+      </div>
+      <div className="flex justify-end">
+        <button type="button" className={BOUTON} onClick={accepter}>
+          {TC.accepter}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 const GRILLE = "grid grid-cols-2 gap-x-8 gap-y-1.5 @max-[700px]:grid-cols-1";
 
 export function EcranApplications({
@@ -154,6 +197,10 @@ export function EcranApplications({
   const [page, setPage] = useState<PageApplications>(catalogue ?? { applications: [] });
   const [q, setQ] = useState("");
   const [trouvees, setTrouvees] = useState<PageApplications | null>(null);
+  // La recherche en panne : dite, jamais prise pour « Aucune application ».
+  const [rechercheEnPanne, setRechercheEnPanne] = useState(false);
+  // Un échec de la page suivante : un nouvel essai, deux secondes plus tard.
+  const [essai, setEssai] = useState(0);
   const [tout, setTout] = useState(false);
   const [vue, setVue] = useState<{ ou: "catalogue" | "connectees" | "appli"; id?: string; parent?: "catalogue" | "connectees" }>({ ou: "catalogue" });
   const [connexion, setConnexion] = useState<Entree | null>(null);
@@ -199,7 +246,9 @@ export function EcranApplications({
     if (!t) return;
     const h = setTimeout(() => {
       void lireJson<PageApplications>(`/api/clone/applications?recherche=${encodeURIComponent(t.slice(0, 100))}`).then((r) => {
-        if (n === demandee.current) setTrouvees(r ?? { applications: [] });
+        if (n !== demandee.current) return;
+        setRechercheEnPanne(!r);
+        setTrouvees(r);
       });
     }, 250);
     return () => clearTimeout(h);
@@ -220,15 +269,16 @@ export function EcranApplications({
     return l;
   }, [etat, liste]);
   const vus = useMemo(() => new Set(entrees.map((e) => e.id)), [entrees]);
+  const direct = (a: ApplicationVue) => COMPTES_DIRECTS.includes(a.id.slice(2));
   const duCatalogue = (a: ApplicationVue): Entree => ({ id: a.id, nom: a.nom, description: a.description, ...(a.logo ? { logo: a.logo } : {}), genre: "catalogue", etat: a.etat });
   const parId = (id: string): Entree | undefined =>
     entrees.find((e) => e.id === id) ?? [...page.applications, ...(trouvees?.applications ?? [])].map(duCatalogue).find((e) => e.id === id);
 
   const connectees = entrees.filter(branchee).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
-  const recommandees = [...entrees.filter((e) => !branchee(e)), ...page.applications.filter((a) => !vus.has(a.id) && a.etat === "non_branche").map(duCatalogue)];
+  const recommandees = [...entrees.filter((e) => !branchee(e)), ...page.applications.filter((a) => !vus.has(a.id) && !direct(a) && a.etat === "non_branche").map(duCatalogue)];
   const t = q.trim().toLowerCase();
   const resultats = t
-    ? [...entrees.filter((e) => e.nom.toLowerCase().includes(t)), ...(trouvees?.applications ?? []).filter((a) => !vus.has(a.id)).map(duCatalogue)]
+    ? [...entrees.filter((e) => e.nom.toLowerCase().includes(t)), ...(trouvees?.applications ?? []).filter((a) => !vus.has(a.id) && !direct(a)).map(duCatalogue)]
     : [];
 
   // La suite du catalogue, quand la liste entière est dépliée et qu'on arrive à son bas.
@@ -242,12 +292,16 @@ export function EcranApplications({
       charge.current = true;
       void lireJson<PageApplications>(`/api/clone/applications?curseur=${encodeURIComponent(page.suivant)}`).then((r) => {
         charge.current = false;
-        if (r) setPage((p) => ({ applications: [...p.applications, ...r.applications.filter((a) => !p.applications.some((b) => b.id === a.id))], ...(r.suivant ? { suivant: r.suivant } : {}) }));
+        if (!r) {
+          setTimeout(() => setEssai((k) => k + 1), 2000);
+          return;
+        }
+        setPage((p) => ({ applications: [...p.applications, ...r.applications.filter((a) => !p.applications.some((b) => b.id === a.id))], ...(r.suivant ? { suivant: r.suivant } : {}) }));
       });
     });
     o.observe(el);
     return () => o.disconnect();
-  }, [tout, page.suivant, t]);
+  }, [tout, page.suivant, t, essai]);
 
   const ouvrir = (e: Entree, parent: "catalogue" | "connectees" = "catalogue") => setVue({ ou: "appli", id: e.id, parent });
   const connecter = (e: Entree) => {
@@ -257,7 +311,7 @@ export function EcranApplications({
       setCleOuverte(true);
     } else setConnexion(e);
   };
-  const agir = (e: Entree) => (e.etat === "actif" ? setFiche(e) : e.etat === "hors_catalogue" ? setDemande(e) : connecter(e));
+  const agir = (e: Entree) => (e.etat === "actif" || e.etat === "pause" ? setFiche(e) : e.etat === "hors_catalogue" ? setDemande(e) : connecter(e));
 
   async function continuer() {
     const e = connexion;
@@ -275,15 +329,34 @@ export function EcranApplications({
   }
 
   async function deconnecter(e: Entree) {
-    const r =
-      e.genre === "compte"
-        ? await poster("/api/clone/comptes/debrancher", { fournisseur: fournisseurDe(e.id) })
-        : await poster("/api/clone/outils/geste", { geste: "retirer", id: e.id });
-    if (!r.ok && r.corps.erreur !== "") setNote(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
     setFiche(null);
-    await relire();
-    if (vue.ou === "connectees" && connectees.length <= 1) setVue({ ou: "catalogue" });
+    if (e.genre === "compte") {
+      const r = await poster("/api/clone/comptes/debrancher", { fournisseur: fournisseurDe(e.id) });
+      // Comme l'ancien écran des comptes : jamais « déconnecté » sur un écran qui dit le contraire.
+      const relu = await lireJson<EtatAccueil>("/api/clone/accueil");
+      if (relu) setEtat(relu);
+      const encore = !!relu?.comptes.some((c) => (c.etat === "branche" || c.etat === "a_rebrancher") && (SERVICES as readonly string[]).includes(c.service));
+      if (!relu || encore) setNote(TC.erreurGenerale);
+      else setNote(r.ok ? (r.corps.revoque === true ? TC.debranche : TC.debrancheNonConfirme) : null);
+      const l = await lireJson<ServeurOutils[]>("/api/clone/outils/liste");
+      if (l) setListe(l);
+      apres(relu, l);
+      return;
+    }
+    const r = await poster("/api/clone/outils/geste", { geste: "retirer", id: e.id });
+    if (!r.ok && r.corps.erreur !== "") setNote(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
+    const [relu, l] = await Promise.all([lireJson<EtatAccueil>("/api/clone/accueil"), lireJson<ServeurOutils[]>("/api/clone/outils/liste")]);
+    if (relu) setEtat(relu);
+    if (l) setListe(l);
+    apres(relu, l);
   }
+  // Après une déconnexion, relu : plus rien de connecté, la page des connectées rend la main au catalogue.
+  function apres(relu: EtatAccueil | null, l: ServeurOutils[] | null) {
+    const comptesBranches = (relu ?? etat)?.comptes.some((c) => (c.etat === "branche" || c.etat === "a_rebrancher") && (SERVICES as readonly string[]).includes(c.service));
+    const outilsBranches = (l ?? liste).some((x) => x.etat !== "non_branche");
+    if (!comptesBranches && !outilsBranches) setVue((v) => (v.ou === "connectees" ? { ou: "catalogue" } : v));
+  }
+
 
   const appli = vue.ou === "appli" && vue.id ? parId(vue.id) : undefined;
   const retourVue = () => setVue({ ou: vue.parent ?? "catalogue" });
@@ -309,7 +382,9 @@ export function EcranApplications({
                 value={q}
                 onChange={(x) => {
                   setQ(x.target.value);
-                  if (!x.target.value.trim()) setTrouvees(null);
+                  // Une autre requête : les résultats de la précédente ne restent pas.
+                  setTrouvees(null);
+                  setRechercheEnPanne(false);
                 }}
                 className="h-full min-w-0 flex-1 border-0 bg-transparent text-[15px] text-c-texte outline-none placeholder:text-c-texte-3"
               />
@@ -335,7 +410,7 @@ export function EcranApplications({
           </div>
           <div className={DEFILE}>
             {t ? (
-              trouvees === null && resultats.length === 0 ? null : (
+              trouvees === null ? null : (
                 <Section titre={TC.applis.nApplications(nb(resultats.length), resultats.length)}>
                   <div className={GRILLE}>
                     {resultats.map((e) => (
@@ -356,7 +431,13 @@ export function EcranApplications({
                 </Section>
               )
             )}
-            {((t && trouvees !== null && resultats.length === 0) || (!t && recommandees.length === 0)) && <p className="my-10 text-center text-c-texte-3">{TC.applis.aucune}</p>}
+            {t && rechercheEnPanne ? (
+              <p role="status" className="my-10 text-center text-c-texte-3">
+                {TC.erreurGenerale}
+              </p>
+            ) : (
+              ((t && trouvees !== null && resultats.length === 0) || (!t && recommandees.length === 0)) && <p className="my-10 text-center text-c-texte-3">{TC.applis.aucune}</p>
+            )}
           </div>
         </>
       )}
@@ -413,25 +494,7 @@ export function EcranApplications({
               {appli.etat === "actif" && !etat?.comptes.find((c) => c.service === appli.id)?.agir && <BrancherCompte service={appli.id} ecriture libelle={TC.autoriserActions} />}
             </div>
           )}
-          {appli.serveur?.changements && (
-            <div className="mt-5 flex flex-col gap-3 rounded-[18px] bg-c-carte p-4">
-              <div className="flex max-h-[360px] flex-col gap-3 overflow-y-auto [scrollbar-width:thin]">
-                <Outils titre={TC.outilsAjoutes} outils={appli.serveur.changements.ajoutes} />
-                <Outils titre={TC.outilsModifies} outils={appli.serveur.changements.modifies} />
-                {appli.serveur.changements.retires.length > 0 && (
-                  <div className="flex flex-col gap-1.5">
-                    <span className="text-[13px] font-semibold text-c-texte-2">{TC.outilsRetires}</span>
-                    <span className="text-[14.5px] break-words">{appli.serveur.changements.retires.join(", ")}</span>
-                  </div>
-                )}
-              </div>
-              <div className="flex justify-end">
-                <button type="button" className={BOUTON} onClick={() => setAccepter(appli)}>
-                  {TC.accepter}
-                </button>
-              </div>
-            </div>
-          )}
+          {appli.serveur?.changements && <ChangementsOutils s={appli.serveur} accepter={() => setAccepter(appli)} />}
           <h3 className="mt-7 mb-2 ml-3.5 flex items-baseline gap-1.5 text-[13px] leading-[18px] font-medium text-c-texte-3">{TC.applis.informations}</h3>
           <div className="flex flex-col gap-0.5 rounded-[18px] bg-c-carte p-1.5">
             <div className="flex justify-between gap-5 p-3 text-[14.5px] leading-[21px]">
@@ -480,7 +543,11 @@ export function EcranApplications({
           <button type="button" className={BOUTON2_FEN} onClick={() => setFiche(null)}>
             {TC.applis.fermer}
           </button>
-          <button type="button" className={BOUTON} onClick={() => fiche && setDemande(fiche)}>
+          <button type="button" className={BOUTON} onClick={() => {
+            if (!fiche) return;
+            setFiche(null);
+            setDemande(fiche);
+          }}>
             {TC.deconnecter}
           </button>
         </ActionsFenetre>

@@ -285,8 +285,8 @@ export function lignesPortrait(p: PortraitLu | null): LignePortrait[] {
 /**
  * Une application qu'on cherche (la planche, `IX.apps`) : seulement celles que la section Applications des Réglages montre, là où
  * la ligne mène ; la planche cherche tout un catalogue, que la console n'a pas à cet endroit (celui des premiers pas ne fait que
- * demander quels outils on utilise). D'abord les boîtes mail et les agendas, comme `EcranComptes` : une boîte branchée ne laisse
- * que les services de son fournisseur ; ensuite les outils tiers de `GET /outils`, comme `SectionOutils`. « connectee » : la
+ * demander quels outils on utilise). D'abord les boîtes mail et les agendas, comme l'écran Applications (`EcranApplications`) : une boîte branchée ne laisse
+ * que les services de son fournisseur ; ensuite les outils tiers de `GET /outils`, comme ce même écran. « connectee » : la
  * ligne dit « Connectée » et passe devant à note égale (la planche, `lie`). Le logo : la copie sur notre domaine
  * (`public/logos/`), sinon l'initiale.
  */
