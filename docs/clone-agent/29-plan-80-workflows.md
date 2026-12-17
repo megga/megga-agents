@@ -389,7 +389,7 @@ Le point de départ, lu dans le code le 17.12.2026. L'intégration de Pipedrive 
 | P3 | L'immobilier : les workflows propres au métier, à choisir par Julien après P0 (proposés : la fiche d'un bien avant une visite, le suivi d'un mandat et de son échéance, le rapprochement d'un acquéreur et des biens, le compte rendu de visite noté sur l'affaire). | 8 à 12 |
 | P4 | Le compte d'essai Pipedrive, le relevé par la seconde voie (`29-essais-comptes.md`, 1.2 bis), le rejeu de chaque workflow, l'ouverture en essai, les mesures. | 3 à 4 |
 
-Ce qui doit être réglé avant P2 : le constat I2 de la relecture du 17.12.2026 (trois workflows du CRM ne figent pas une seule application au lancement). Ce qui s'arrête et se demande à Julien, comme pour tout lot (section 7, règle 3) : une table, un champ d'état, une variable, un Worker ou une liaison. Les champs personnalisés d'un compte ont une clé propre à ce compte : les lire par leur nom à chaque appel ne demande rien de neuf, les garder demanderait une table.
+Ce qui passe avant P2 : la PR 602, qui fige une application au lancement pour les workflows du CRM sans refuser le lancement (constat I2 de la relecture du 17.12.2026, choix de Julien du 17.12.2026). Ce qui s'arrête et se demande à Julien, comme pour tout lot (section 7, règle 3) : une table, un champ d'état, une variable, un Worker ou une liaison. Les champs personnalisés d'un compte ont une clé propre à ce compte : les lire par leur nom à chaque appel ne demande rien de neuf, les garder demanderait une table.
 
 ### L'ordre
 
