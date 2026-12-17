@@ -46,3 +46,23 @@ export async function pageConnectee(page: Page, app: string, id: string, nom: st
 }
 
 export { ACCORD };
+
+/**
+ * L'autorisation d'agir d'un compte direct (lot C4.2). L'écran Applications ne la propose plus (décision de Julien, revue de
+ * finition de la PR #613) : le parcours la demande à la route de la console, comme le faisait le bouton, puis suit le faux
+ * Google jusqu'au retour.
+ */
+export async function autoriserActions(page: Page, app: string, service: string, boite: boolean) {
+  const url = await page.evaluate(
+    async ({ service, boite }) => {
+      const r = await fetch("/api/clone/comptes/lien", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ service, ecriture: true, ...(boite ? { accord: true } : {}) }) });
+      return ((await r.json()) as { url?: string }).url ?? null;
+    },
+    { service, boite },
+  );
+  expect(url).toBeTruthy();
+  // Le faux Google rend la main tout de suite : la réponse finale de la navigation dit le retour (l'écran efface ensuite
+  // ?compte= de l'adresse, d'où la lecture sur la réponse et non sur l'adresse).
+  const r = await page.goto(url!);
+  expect(r?.url()).toMatch(new RegExp(`^${app}/clone/reglages/applications\\?compte=branche`));
+}

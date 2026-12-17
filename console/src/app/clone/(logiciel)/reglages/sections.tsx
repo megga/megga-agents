@@ -71,18 +71,15 @@ export async function sectionReglages(e: Titulaire, section: string, page: strin
         if (ingestion && !ingestion.sources.some((s) => s.service === page)) notFound();
         return { contenu: ingestion ? <EcranSources initial={ingestion} service={page} /> : <Panne />, sousPage: TC.services[page] ?? page };
       }
-      const [etat, serveurs, ingestion, catalogue] = await Promise.all([
+      const [etat, serveurs, catalogue] = await Promise.all([
         auClone<EtatAccueil>(e.lien.titulaire, "/accueil").catch(() => null),
         // Les outils tiers (lots C4.6a et C4.6b du clone) : une panne les tait, les comptes restent.
         auClone<unknown[]>(e.lien.titulaire, "/outils")
           .then((l): ServeurOutils[] => (Array.isArray(l) ? l.map(serveur) : []))
           .catch((): ServeurOutils[] => []),
-        // Les applications qui ont des sources : leur page se rejoint d'ici ; une panne la tait.
-        auClone<Ingestion>(e.lien.titulaire, "/ingestion").catch(() => null),
         // Le catalogue des applications (lot C4.6c) : sa première page ; fermé ou en panne, il se tait.
         auClone<unknown>(e.lien.titulaire, "/applications").then(pageApplications, () => null),
       ]);
-      const sources = [...new Set(ingestion?.sources.map((s) => s.service) ?? [])];
       // ?compte= : le retour de l'écran de consentement de Google ou de Microsoft ; ?outils= : celui d'un éditeur.
       const compte = un(r.compte);
       const outils = un(r.outils);
@@ -96,7 +93,7 @@ export async function sectionReglages(e: Titulaire, section: string, page: strin
         contenu: (
           <>
             {!etat && <Panne />}
-            <EcranApplications comptes={etat} serveurs={serveurs} catalogue={catalogue} sources={sources} retour={retour} retourOutils={retourOutils} service={serviceRetour} />
+            <EcranApplications comptes={etat} serveurs={serveurs} catalogue={catalogue} retour={retour} retourOutils={retourOutils} service={serviceRetour} />
           </>
         ),
       };

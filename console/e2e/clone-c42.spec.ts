@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { connecterDepuisApplications, continuer, pageConnectee } from "./applications";
+import { autoriserActions, connecterDepuisApplications, continuer } from "./applications";
 import { fenetre } from "./fenetre";
 import { passerPremiersPas } from "./premiers-pas";
 
@@ -79,22 +79,9 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   // Applications (la toile) : la fenêtre « Se connecter à Gmail », avec l'accord exprès d'une boîte mail (lot 1 de l'audit).
   await connecterDepuisApplications(page, APP, "gmail", "Gmail", true);
   await continuer(page, APP);
-  // Connecté en lecture : sa page propose l'autorisation d'agir.
-  const lecture = await pageConnectee(page, APP, "gmail", "Gmail");
-  await expect(lecture.getByRole("button", { name: "Autoriser les actions" })).toBeVisible();
   await capture(page, "c42-1-comptes-lecture");
-  await lecture.getByRole("button", { name: "Autoriser les actions" }).click();
-  await expect(fenetre(page)).toContainText("Autoriser votre clone à agir dans Gmail ?");
-  // La boîte est rouverte chez Google : la case de l'accord exprès aussi, le geste l'attend.
-  await expect(fenetre(page).getByRole("button", { name: "Autoriser les actions" })).toBeDisabled();
-  // La case est cachée à l'œil (sr-only) : check() la tient pour hors de l'écran ; le clic se donne à l'élément.
-  await fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/).dispatchEvent("click");
-  await expect(fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/)).toBeChecked();
-  await confirmer(page, "Autoriser les actions");
-  await page.waitForURL(new RegExp(`^${APP}/clone/reglages/applications\\?compte=`), { waitUntil: "commit" });
-  // Les actions autorisées : sa page ne les propose plus.
-  const agir = await pageConnectee(page, APP, "gmail", "Gmail");
-  await expect(agir.getByRole("button", { name: "Autoriser les actions" })).toHaveCount(0);
+  // L'autorisation d'agir : l'écran ne la propose plus (PR #613) ; la route de la console, puis le retour de Google.
+  await autoriserActions(page, APP, "gmail", true);
   await capture(page, "c42-2-comptes-agir");
 
   // Trois mails préparés par le clone.

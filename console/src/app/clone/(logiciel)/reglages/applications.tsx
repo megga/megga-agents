@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActionsFenetre, BOUTON, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
 import { IconeClone } from "@/components/clone/icones";
-import { LienReglages } from "@/components/clone/reglages";
 import { type EtatAccueil, fournisseurDe, SERVICES } from "@/lib/clone-accueil";
 import type { ApplicationVue, PageApplications } from "@/lib/clone-applications";
 import { type AvisCle, applicationDe } from "@/lib/clone-cle";
@@ -12,7 +11,7 @@ import { LIENS_LEGAUX } from "@/lib/liens-legaux";
 import { TC } from "@/lib/textes-clone";
 import { FenetreConnexion, Tuile } from "../connexion";
 import { avisRetour, FenetreCle } from "../fenetre-cle";
-import { BrancherCompte, Confirmer, lireJson, poster } from "../gestes";
+import { Confirmer, lireJson, poster } from "../gestes";
 
 // Applications (la toile, Applications.dc.html, montée dans les Réglages) : le catalogue cherché, les applications
 // connectées, la page d'une application, la fenêtre « Se connecter à … » et la confirmation pour déconnecter. Les données
@@ -122,7 +121,7 @@ function Section({ titre, children, voir }: { titre: string; children: React.Rea
 
 function Retour({ texte, faire }: { texte: string; faire: () => void }) {
   return (
-    <button type="button" onClick={faire} className="mb-3 inline-flex cursor-pointer items-center gap-1.5 self-start border-0 bg-transparent px-0 py-1.5 text-[14.5px] text-c-texte-2 hover:text-c-texte">
+    <button type="button" onClick={faire} className="mb-3 inline-flex cursor-pointer items-center gap-1.5 self-start @max-[700px]:hidden border-0 bg-transparent px-0 py-1.5 text-[14.5px] text-c-texte-2 hover:text-c-texte">
       <IconeClone nom="chevronGauche" className="size-4" />
       {texte}
     </button>
@@ -179,7 +178,6 @@ export function EcranApplications({
   comptes,
   serveurs,
   catalogue,
-  sources,
   retour,
   retourOutils,
   service,
@@ -187,7 +185,6 @@ export function EcranApplications({
   comptes: EtatAccueil | null;
   serveurs: ServeurOutils[];
   catalogue: PageApplications | null;
-  sources: readonly string[];
   retour: "refuse" | "erreur" | null;
   retourOutils: "branche" | "refuse" | "erreur" | null;
   service: string | null;
@@ -364,7 +361,7 @@ export function EcranApplications({
   const DEFILE = "-mx-3 min-h-0 flex-1 overflow-y-auto px-3 pb-7 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] @max-[700px]:pb-4";
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col pt-1 text-[15px] leading-[22px] text-c-texte-2" data-testid="applications">
+    <div className={`flex min-h-0 flex-1 flex-col pt-1 text-[15px] leading-[22px] text-c-texte-2 ${connexion || cleOuverte || demande || fiche || accepter ? "invisible" : ""}`} data-testid="applications">
       {note && (
         <p role="status" className="m-0 mb-3 flex-none text-[14px] text-c-texte-2">
           {note}
@@ -411,7 +408,7 @@ export function EcranApplications({
           </div>
           <div className={DEFILE}>
             {t ? (
-              trouvees === null ? null : (
+              trouvees === null && !rechercheEnPanne ? null : (
                 <Section titre={TC.applis.nApplications(nb(resultats.length), resultats.length)}>
                   <div className={GRILLE}>
                     {resultats.map((e) => (
@@ -432,6 +429,7 @@ export function EcranApplications({
                 </Section>
               )
             )}
+            {/* La recherche du catalogue en panne : les correspondances locales restent, la panne se dit en plus. */}
             {t && rechercheEnPanne ? (
               <p role="status" className="my-10 text-center text-c-texte-3">
                 {TC.erreurGenerale}
@@ -457,7 +455,7 @@ export function EcranApplications({
         <div className={`${DEFILE} flex flex-col`} data-testid={`page-${appli.id}`}>
           <Retour texte={vue.parent === "connectees" ? TC.applis.titreConnectees : TC.applis.retour} faire={retourVue} />
           <div className="flex items-center gap-4 @max-[700px]:flex-wrap @max-[700px]:gap-y-3">
-            <Tuile carte={carteDe(appli)} grande />
+            <Tuile carte={carteDe(appli)} grande blanche />
             <div className="flex min-w-0 flex-1 flex-col gap-0.5 @max-[700px]:basis-[calc(100%-80px)]">
               <h2 className="m-0 text-[24px] leading-8 font-medium tracking-[-0.6px] [overflow-wrap:anywhere] text-c-texte @max-[700px]:text-[22px] @max-[700px]:leading-7">
                 {appli.nom}
@@ -482,19 +480,7 @@ export function EcranApplications({
             )}
           </div>
           {appli.description && <p className="mt-[18px] mb-0 text-[15px] leading-6 text-c-texte-2">{appli.description}</p>}
-          {/* Ce que la toile n'a pas encore : l'autorisation d'agir d'un compte direct, ses sources, et la liste d'outils qui a
-              changé et attend l'accord. Gardés ici pour ne retirer aucun geste qui marche. */}
-          {appli.genre === "compte" && (appli.etat === "actif" || sources.includes(appli.id)) && (
-            <div className="mt-5 flex flex-wrap items-center gap-2.5">
-              {sources.includes(appli.id) && (
-                <LienReglages href={`/clone/reglages/applications/${appli.id}`} className="inline-flex h-9 items-center gap-1 rounded-[20px] px-2 text-[14px] font-medium text-c-texte no-underline hover:bg-c-carte">
-                  {TC.mesSources}
-                  <IconeClone nom="chevronDroite" className="size-4 text-c-texte-3" />
-                </LienReglages>
-              )}
-              {appli.etat === "actif" && !etat?.comptes.find((c) => c.service === appli.id)?.agir && <BrancherCompte service={appli.id} ecriture libelle={TC.autoriserActions} />}
-            </div>
-          )}
+          {/* Une liste d'outils qui a changé et attend l'accord : pas encore dans la toile, gardée pour ne pas retirer ce geste. */}
           {appli.serveur?.changements && <ChangementsOutils s={appli.serveur} accepter={() => setAccepter(appli)} />}
           <h3 className="mt-7 mb-2 ml-3.5 flex items-baseline gap-1.5 text-[13px] leading-[18px] font-medium text-c-texte-3">{TC.applis.informations}</h3>
           <div className="flex flex-col gap-0.5 rounded-[18px] bg-c-carte p-1.5">

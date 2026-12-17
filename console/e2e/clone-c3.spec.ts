@@ -83,9 +83,9 @@ test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async 
   await page.goto(`${APP}/clone/reglages/applications/google_agenda`);
   await expect(page.getByTestId("source-agenda").getByRole("link", { name: "Connecter Agenda Google" })).toHaveAttribute("href", "/clone/reglages/applications");
   await expect(page.getByText("n'est pas branché")).toHaveCount(0);
-  // Mes sources de Gmail, depuis sa page dans Applications : les envoyés, puis les reçus, lus jusqu'au bout ; la progression
-  // se suit sans recharger.
-  await (await pageConnectee(page, APP, "gmail", "Gmail")).getByRole("link", { name: "Mes sources" }).click();
+  // Mes sources de Gmail, par l'adresse d'avant (/clone/sources : l'écran Applications ne mène plus à cette page, PR #613) :
+  // les envoyés, puis les reçus, lus jusqu'au bout ; la progression se suit sans recharger.
+  await page.goto(`${APP}/clone/sources`);
   await expect(page).toHaveURL(`${APP}/clone/reglages/applications/gmail`);
   await capture(page, "c3-1-sources");
   const envoyes = page.getByTestId("source-gmail_envoyes");

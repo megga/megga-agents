@@ -19,12 +19,12 @@ import { poster } from "./gestes";
 // puis l'écran de l'éditeur ou du catalogue de connexions, et le retour sur cette carte.
 
 /** La tuile d'une application : son logo officiel, ou son initiale quand il n'y en a pas (jamais une icône à la place). */
-export function Tuile({ carte, grande = false, moyenne = false, petite = false }: { carte: CarteConnexion; grande?: boolean; moyenne?: boolean; petite?: boolean }) {
+export function Tuile({ carte, grande = false, moyenne = false, petite = false, blanche = false }: { carte: CarteConnexion; grande?: boolean; moyenne?: boolean; petite?: boolean; blanche?: boolean }) {
   const [casse, setCasse] = useState(false);
   const logo = !!carte.logo && !casse;
   // Toujours claire, pour les logos : la grande, sur le blanc de la fenêtre, d'un gris à peine marqué. Une initiale, aux couleurs
-  // du thème (la toile, .cx-tuile.ini).
-  const fond = !logo ? "bg-c-champ" : grande ? "bg-[color-mix(in_srgb,var(--c-texte)_5%,white)]" : "bg-white";
+  // du thème (la toile, .cx-tuile.ini). blanche : la grande tuile de la page d'une application (la toile, .ap-tuile.xl), blanche.
+  const fond = !logo ? "bg-c-champ" : grande && !blanche ? "bg-[color-mix(in_srgb,var(--c-texte)_5%,white)]" : "bg-white";
   // Les tailles de la toile (Applications, .ap-tuile) : 64, 48 (une ligne du catalogue), 40 (la carte), 30 (la pile).
   const cadre = grande ? "size-16 rounded-2xl" : moyenne ? "size-12 rounded-[13px]" : petite ? "size-[30px] rounded-[9px]" : "size-10 rounded-[10px]";
   const image = grande ? "size-9" : moyenne ? "size-8" : petite ? "size-[22px]" : "size-7";
@@ -211,7 +211,7 @@ export function FenetreConnexion({
   };
   return (
     <Dialog open={ouvert} onOpenChange={(o) => !o && !attente && clore()}>
-      <DialogContent showCloseButton={false} className="cx-fen flex w-[calc(100%-32px)] max-w-[400px] flex-col gap-5 rounded-[26px] p-7 sm:max-w-[400px]" style={depart ? ({ "--depart": depart } as CSSProperties) : undefined}>
+      <DialogContent showCloseButton={false} className="cx-fen flex w-[calc(100%-32px)] max-w-[400px] flex-col gap-5 rounded-[26px] p-7 max-sm:px-5 sm:max-w-[400px]" style={depart ? ({ "--depart": depart } as CSSProperties) : undefined}>
         <div className="mx-auto mt-1.5 flex items-center gap-3" aria-hidden="true">
           <span className="grid size-16 flex-none place-items-center rounded-2xl bg-c-accent-doux">
             <VisageClone className="size-11" />
@@ -219,10 +219,10 @@ export function FenetreConnexion({
           <span className={`cx-trait${attente ? " attend" : ""}`} />
           <Tuile carte={carte} grande />
         </div>
-        <DialogTitle className="m-0 text-center text-[22px] leading-7 font-medium tracking-[-0.6px] text-c-texte">{TC.seConnecterA(carte.nom)}</DialogTitle>
+        <DialogTitle className="m-0 text-center text-[22px] leading-7 font-medium tracking-[-0.6px] [text-wrap:balance] text-c-texte">{TC.seConnecterA(carte.nom)}</DialogTitle>
         <div className="flex flex-col gap-0.5 rounded-[18px] bg-c-champ p-1.5">
           {TC.droitsConnexion(carte.nom, !!carte.chezApplication).map((d) => (
-            <div key={d.k} className="flex justify-between gap-3 px-3 py-[9px] text-[14.5px] leading-[21px] whitespace-nowrap">
+            <div key={d.k} className="flex justify-between gap-3 px-3 py-[9px] text-[14.5px] leading-[21px] whitespace-nowrap max-sm:px-2.5">
               <span>{d.k}</span>
               <span className="text-right text-c-texte-2">{d.v}</span>
             </div>
@@ -238,10 +238,10 @@ export function FenetreConnexion({
           </label>
         )}
         <ActionsFenetre>
-          <button type="button" className={BOUTON2_FEN} disabled={attente} onClick={clore}>
+          <button type="button" className={`${BOUTON2_FEN} max-sm:flex-1`} disabled={attente} onClick={clore}>
             {TC.annuler}
           </button>
-          <button type="button" className={BOUTON} disabled={attente || (!!accord && !coche)} onClick={continuer}>
+          <button type="button" className={`${BOUTON} max-sm:flex-1`} disabled={attente || (!!accord && !coche)} onClick={continuer}>
             {attente ? TC.connexionEnCours : TC.continuer}
           </button>
         </ActionsFenetre>

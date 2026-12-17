@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { connecterDepuisApplications, continuer, pageConnectee } from "./applications";
+import { autoriserActions, connecterDepuisApplications, continuer } from "./applications";
 import { fenetre } from "./fenetre";
 import { passerPremiersPas } from "./premiers-pas";
 
@@ -45,12 +45,6 @@ async function capture(page: Page, nom: string) {
   await page.screenshot({ path: `${process.env.E2E_CAPTURES}/${nom}.png`, fullPage: true });
 }
 
-async function confirmer(page: Page, action: string) {
-  const d = fenetre(page);
-  await d.getByRole("button", { name: action, exact: true }).click();
-  await expect(d).toHaveCount(0);
-}
-
 test("modifier un événement et répondre à une invitation, depuis À valider", async ({ page }) => {
   test.setTimeout(5 * 60_000);
   const erreurs: string[] = [];
@@ -77,10 +71,8 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
   // L'agenda branché, puis les actions autorisées.
   await connecterDepuisApplications(page, APP, "google_agenda", "Agenda Google", false);
   await continuer(page, APP);
-  await (await pageConnectee(page, APP, "google_agenda", "Agenda Google")).getByRole("button", { name: "Autoriser les actions" }).click();
-  await confirmer(page, "Autoriser les actions");
-  await page.waitForURL(new RegExp(`^${APP}/clone/reglages/applications\\?compte=`), { waitUntil: "commit" });
-  await expect((await pageConnectee(page, APP, "google_agenda", "Agenda Google")).getByRole("button", { name: "Autoriser les actions" })).toHaveCount(0);
+  // L'autorisation d'agir : l'écran ne la propose plus (PR #613) ; la route de la console, puis le retour de Google.
+  await autoriserActions(page, APP, "google_agenda", false);
 
   // Le clone lit l'agenda, puis prépare une modification et une réponse (les numéros : l'ordre de lecture, 1 et 2).
   await page.goto(`${APP}/clone`);

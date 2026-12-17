@@ -41,7 +41,6 @@ describe("l'écran Applications", () => {
         comptes: { termine: true, autonomie: {}, comptes: [{ service: "gmail", etat: "branche", compte: "camille@exemple.ch" }] },
         serveurs: [{ id: "notion", nom: "Notion", etat: "non_branche", outils: 0 }],
         catalogue: { applications: [{ id: "c-canva", nom: "Canva", description: "Design", etat: "non_branche" }] },
-        sources: [],
         retour: null,
         retourOutils: null,
         service: null,
