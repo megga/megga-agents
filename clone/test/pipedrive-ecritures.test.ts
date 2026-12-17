@@ -36,6 +36,16 @@ const ecriture = async () => {
 };
 const aucuneEcriture = async () => expect((await recues()).filter((x) => x.methode !== "GET")).toEqual([]);
 const RIEN = "Nothing was changed in Pipedrive.";
+/**
+ * Une erreur ordinaire, jamais « incertaine » : le moteur lève « incertain : l'application n'a pas répondu » (moteur.ts,
+ * executer), que l'appel rejette ; ici, le rejet est rattrapé et son message gardé, pour que l'essai voie l'un ou l'autre.
+ */
+const ordinaire = async (action: string, args: Json) => {
+  const r = (await faire(action, args).catch((e: Error) => ({ leve: e.message }))) as Json;
+  expect(JSON.stringify(r), action).not.toContain("incertain");
+  expect(r, action).toMatchObject({ erreur: true });
+  return r.texte as string;
+};
 /** Les clés des champs du faux, quarante signes. */
 const CLE_CHAMP = (n: string) => n.repeat(40).slice(0, 40);
 
@@ -103,10 +113,25 @@ describe("add_note : la note en HTML échappé, sur une affaire ou une personne"
   it("une écriture refusée par Pipedrive (400) : une erreur rendue ; un refus avant l'écriture aussi, jamais incertain", async () => {
     await regler({ pdEcritureRefusee: true });
     // Un 400 de Pipedrive : rendu comme une erreur, sans lever « incertain » (moteur.ts, executer).
-    expect(await faire("add_note", { content: "x", person_id: 5 })).toMatchObject({ erreur: true });
+    await ordinaire("add_note", { content: "x", person_id: 5 });
     await regler({ defaut: true });
     await regler({ pdEtapeDeplacee: true });
-    expect(await faire("update_deal_stage", { id: 11, stage: "Premier contact", current_stage: "ETAPE_ESSAI_PIPEDRIVE" })).toMatchObject({ erreur: true });
+    expect(await ordinaire("update_deal_stage", { id: 11, stage: "Premier contact", current_stage: "ETAPE_ESSAI_PIPEDRIVE" })).toContain(RIEN);
+  });
+
+  it("une panne (502, 503) sur une lecture d'avant l'écriture : une erreur ordinaire qui dit que rien n'a changé, jamais incertaine", async () => {
+    const RELECTURE = "Reading Pipedrive before the change failed, so nothing was changed in Pipedrive.";
+    await regler({ pdRelecturePanne: true });
+    for (const [action, args] of [
+      ["update_deal_stage", { id: 11, stage: "Premier contact", current_stage: "ETAPE_ESSAI_PIPEDRIVE" }],
+      ["update_deal_field", { id: 11, field: "Type de bien", field_value: "Appartement", current_field_value: "Villa" }],
+    ] as [string, Json][])
+      expect(await ordinaire(action, args), action).toContain(RELECTURE);
+    await regler({ defaut: true });
+    await regler({ pdEtapesPanne: true });
+    expect(await ordinaire("create_deal", { title: "A", stage: "Premier contact" })).toContain(RELECTURE);
+    expect(await ordinaire("create_deal", { title: "A", pipeline: "Mandats" })).toContain(RELECTURE);
+    await aucuneEcriture();
   });
 });
 
@@ -116,6 +141,11 @@ describe("create_deal : le tunnel et l'étape par leur nom", () => {
     expect(r).toMatchObject({ id: 61, title: "Villa Lutry", stage_id: 9 });
     expect((await ecriture()).corps).toEqual({ title: "Villa Lutry", value: 890000, currency: "CHF", expected_close_date: "2027-03-31", person_id: 5, stage_id: 9 });
     expect(await lignes()).toContain("GET /api/v2/stages?pipeline_id=2&limit=500");
+  });
+
+  it("un montant, une devise ou une personne vides : ignorés, rien de plus n'est envoyé", async () => {
+    await ecrit("create_deal", { title: "D", value: "", currency: "", person_id: "" });
+    expect((await ecriture()).corps).toEqual({ title: "D" });
   });
 
   it("le tunnel seul : sa première étape ; l'étape seule : cherchée dans tous les tunnels ; ni l'un ni l'autre : Pipedrive place l'affaire", async () => {
@@ -137,7 +167,11 @@ describe("create_deal : le tunnel et l'étape par leur nom", () => {
     // Une étape supprimée ne compte pas.
     expect(await refuse("create_deal", { title: "A", stage: "Étape supprimée" })).toContain("No stage named");
     await regler({ pdEtapeDouble: true });
-    expect(await refuse("create_deal", { title: "A", stage: "Premier contact" })).toBe(`Several stages are named "Premier contact" in any pipeline; rename them in Pipedrive first. ${RIEN}`);
+    // Cherchée dans tous les tunnels : le nom du tunnel est demandé ; dans le tunnel nommé, deux étapes du même nom.
+    expect(await refuse("create_deal", { title: "A", stage: "Premier contact" })).toBe(`Several pipelines have a stage named "Premier contact"; give the pipeline's name too. ${RIEN}`);
+    expect(await refuse("create_deal", { title: "A", pipeline: "TUNNEL_ESSAI_PIPEDRIVE", stage: "Premier contact" })).toBe(
+      `Several stages are named "Premier contact" in the pipeline "TUNNEL_ESSAI_PIPEDRIVE"; rename them in Pipedrive first. ${RIEN}`,
+    );
     await aucuneEcriture();
   });
 
@@ -276,8 +310,11 @@ describe("search_open_deals : les affaires ouvertes de la personne d'une adresse
     await regler({ pdDeuxAffaires: true });
     expect((await ecrit("search_open_deals", { email: "ada@exemple.fr" })).items.map((x: Json) => x.id)).toEqual([11, 14]);
     await regler({ defaut: true });
+    await viderJournaux();
     expect(await ecrit("search_open_deals", { email: "inconnue@exemple.fr" })).toEqual({ items: [], has_more: false });
-    expect(await lignes()).not.toContain("GET /api/v2/deals");
+    expect(await lignes()).toHaveLength(1);
+    // Aucune affaire lue pour une adresse sans personne : aucune requête vers les affaires, quelle que soit sa chaîne de requête.
+    expect((await lignes()).filter((l) => l.startsWith("GET /api/v2/deals"))).toEqual([]);
     await regler({ pdSuite: ["/api/v2/deals"] });
     expect((await ecrit("search_open_deals", { email: "ada@exemple.fr" })).has_more).toBe(true);
     await regler({ defaut: true });

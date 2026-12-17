@@ -1,7 +1,7 @@
 // Le client de Pipedrive (lot P1) : le seul endroit de l'intégration qui appelle `fetch`. Un seul hôte, en https, le jeton
 // d'API dans l'en-tête x-api-token, jamais dans l'adresse. Il passe par le `fetch` filtré du Worker (applications/src/creer.ts).
 // Les chemins suivent le client officiel de Pipedrive (pipedrive/client-nodejs) : « /v1 » pour l'API v1, « /api/v2 » pour la v2.
-// Lot P2 du plan 29 : les écritures contrôlées modifient, PATCH en v2 (une affaire, une personne) et PUT en v1 (une note).
+// Lot P2 du plan 29 : les écritures contrôlées modifient, en PATCH (v2 : une affaire, une personne).
 
 const HOTE = "https://api.pipedrive.com";
 /** Le texte d'erreur de Pipedrive rendu au plus long. */
@@ -10,8 +10,11 @@ const ERREUR_MAX = 300;
 /** Une réponse de Pipedrive, lue sans rien décider : son statut, son JSON, et `illisible` si son corps n'en est pas. */
 export type Reponse = { statut: number; ok: boolean; json: unknown; illisible: boolean };
 
-/** Les verbes du client : lire, créer, et depuis P2 modifier (PATCH en v2, PUT pour une note en v1). Jamais DELETE. */
-export type Methode = "GET" | "POST" | "PATCH" | "PUT";
+/**
+ * Les verbes du client : lire, créer, et depuis P2 modifier (PATCH, en v2). Jamais DELETE, ni PUT (la fusion de deux
+ * personnes, en v1, passe par PUT).
+ */
+export type Methode = "GET" | "POST" | "PATCH";
 
 /**
  * Une requête à Pipedrive et sa réponse lue. Sans réponse (le réseau, le délai), l'erreur remonte telle quelle. `fin` : un

@@ -368,10 +368,24 @@ const DELAI_RECHERCHE = 20_000;
  * illisible), et rien n'a été envoyé. RienEnvoye le dit au moteur (applications/src/moteur.ts, executer), qui la rend comme
  * une erreur ordinaire et jamais comme une écriture incertaine ; son statut garde les règles du 401 et du 403.
  */
-function avantEcriture(x: unknown): Error {
+function avantEcriture(x: unknown, suite = "The search for this email failed, so nothing was created."): Error {
   const status = (x as { status?: unknown } | null)?.status;
   const raison = x instanceof Error && x.name !== "AbortError" && x.name !== "TimeoutError" ? x.message : "Pipedrive did not answer in time";
-  return new RienEnvoye(`${raison.replace(/\.+$/, "")}. The search for this email failed, so nothing was created.`, typeof status === "number" ? status : undefined);
+  return new RienEnvoye(`${raison.replace(/\.+$/, "")}. ${suite}`, typeof status === "number" ? status : undefined);
+}
+
+/**
+ * Une lecture faite avant une écriture contrôlée (P2 : l'affaire, la personne, les étapes, les tunnels, les champs relus) :
+ * son échec, quel qu'il soit (une panne 5xx, une coupure, un délai propre à la requête), dit que rien n'est parti
+ * (avantEcriture, RienEnvoye), jamais une écriture incertaine ; le statut est gardé (le 401 et le 403 restent les leurs). Un
+ * refus déjà levé avant l'écriture passe tel quel. Le délai de toute l'action reste incertain (moteur.ts, executer).
+ */
+async function relu<T>(lecture: Promise<T>): Promise<T> {
+  try {
+    return await lecture;
+  } catch (x) {
+    throw x instanceof RienEnvoye ? x : avantEcriture(x, "Reading Pipedrive before the change failed, so nothing was changed in Pipedrive.");
+  }
 }
 
 const ID_PERSONNE = { type: "NUMBER", displayName: "Person ID", description: "ID of the person" };
@@ -425,11 +439,13 @@ const facultatif = (v: unknown): string | undefined => (v === undefined || v ===
  * L'étape de ce nom parmi des étapes vivantes, exactement une (memeNom) ; sinon un refus avant écriture. Une liste qui a une
  * suite non lue (plus de 500 étapes) refuse aussi : le nom pourrait y être une seconde fois.
  */
-function etapeNommee(lues: { items: Objet[]; has_more: boolean }, nom: string, ou: string): Objet {
+function etapeNommee(lues: { items: Objet[]; has_more: boolean }, nom: string, ou: string | null): Objet {
   if (lues.has_more) throw refusAvant("This Pipedrive account has more than 500 stages; the stage cannot be found by its name.");
   const trouvees = lues.items.filter((e) => memeNom(e.name, nom));
-  if (trouvees.length === 0) throw refusAvant(`No stage named ${cite(nom)} ${ou}.`);
-  if (trouvees.length > 1) throw refusAvant(`Several stages are named ${cite(nom)} ${ou}; rename them in Pipedrive first.`);
+  if (trouvees.length === 0) throw refusAvant(`No stage named ${cite(nom)} ${ou ?? "in any pipeline"}.`);
+  // Cherchée dans tous les tunnels (ou null) : le nom du tunnel la désigne ; dans un seul tunnel, deux étapes du même nom.
+  if (trouvees.length > 1)
+    throw refusAvant(ou === null ? `Several pipelines have a stage named ${cite(nom)}; give the pipeline's name too.` : `Several stages are named ${cite(nom)} ${ou}; rename them in Pipedrive first.`);
   return trouvees[0];
 }
 
@@ -540,8 +556,8 @@ async function ecrireChamp(jeton: string, quoi: "deals" | "persons", p: Record<s
   if (!nom) throw new Error("field is required");
   if (!valeur) throw new Error("field_value is required");
   const [lu, { champs, has_more }] = await Promise.all([
-    pipedrive(jeton, "GET", `/api/v2/${quoi}/${id}`),
-    champsDe(jeton, quoi === "deals" ? "dealFields" : "personFields"),
+    relu(pipedrive(jeton, "GET", `/api/v2/${quoi}/${id}`)),
+    relu(champsDe(jeton, quoi === "deals" ? "dealFields" : "personFields")),
   ]);
   if (has_more) throw refusAvant("This Pipedrive account has more than 500 fields; the field cannot be found by its name.");
   const trouves = [...champs].filter(([, c]) => memeNom(c.nom, nom));
@@ -884,7 +900,8 @@ export const actions = [
     async (jeton, p) => {
       const title = texte(p.title);
       if (!title) throw new Error("title is required");
-      if (p.value !== undefined && p.value !== null && (typeof p.value !== "number" || !Number.isFinite(p.value))) throw new Error("value must be a number");
+      // Un montant vide (« » ou null, que le sas laisse passer pour un champ fermé) : ignoré, comme la devise ou la personne.
+      if (p.value !== undefined && p.value !== null && p.value !== "" && (typeof p.value !== "number" || !Number.isFinite(p.value))) throw new Error("value must be a number");
       const currency = facultatif(p.currency);
       if (currency !== undefined && !/^[A-Z]{3}$/.test(currency)) throw new Error("currency must be a 3-letter code");
       const donnee = facultatif(p.expected_close_date);
@@ -898,14 +915,14 @@ export const actions = [
       // tunnel : cherchée dans tous les tunnels, une seule.
       let etapeId: number | undefined;
       if (nomTunnel !== undefined) {
-        const tunnel = tunnelNomme(await tunnels(jeton), nomTunnel);
-        const lues = await etapes(jeton, entier(tunnel.id));
+        const tunnel = tunnelNomme(await relu(tunnels(jeton)), nomTunnel);
+        const lues = await relu(etapes(jeton, entier(tunnel.id)));
         if (nomEtape !== undefined) etapeId = entier(etapeNommee(lues, nomEtape, `in the pipeline ${cite(tunnel.name)}`).id);
         else {
           if (lues.has_more || !lues.items.length) throw refusAvant(`The pipeline ${cite(tunnel.name)} has no stage that can be read.`);
           etapeId = entier(lues.items[0].id);
         }
-      } else if (nomEtape !== undefined) etapeId = entier(etapeNommee(await etapes(jeton), nomEtape, "in any pipeline").id);
+      } else if (nomEtape !== undefined) etapeId = entier(etapeNommee(await relu(etapes(jeton)), nomEtape, null).id);
       if ((nomTunnel !== undefined || nomEtape !== undefined) && etapeId === undefined) throw INCONNUE("the stages");
       const corps = {
         title,
@@ -934,16 +951,18 @@ export const actions = [
       if (!attendue) throw new Error("current_stage is required");
       // L'affaire relue juste avant d'écrire (choix 5) : son tunnel, son étape. L'étape cherchée dans ce tunnel seulement
       // (choix 3) : une seule du nom donné, sinon rien ne part.
-      const a = un(await pipedrive(jeton, "GET", `/api/v2/deals/${id}`), "the deal");
+      const a = un(await relu(pipedrive(jeton, "GET", `/api/v2/deals/${id}`)), "the deal");
       const [tunnel, actuelle] = [entier(a.pipeline_id), entier(a.stage_id)];
       if (tunnel === undefined || actuelle === undefined) throw INCONNUE("the deal");
-      const lues = await etapes(jeton, tunnel);
+      const lues = await relu(etapes(jeton, tunnel));
       const nomActuel = lues.items.find((e) => e.id === actuelle)?.name;
       if (typeof nomActuel !== "string") throw refusAvant("The deal's current stage cannot be read.");
       inchange("deal's stage", nomActuel, attendue, nomLu);
       const cible = etapeNommee(lues, nouvelle, "in the deal's pipeline");
       if (cible.id === actuelle) return { id, stage: borne(texte(cible.name), NOM_MAX), unchanged: true };
-      const r = un(await pipedrive(jeton, "PATCH", `/api/v2/deals/${id}`, { stage_id: cible.id }), "the deal");
+      const etapeId = entier(cible.id);
+      if (etapeId === undefined) throw INCONNUE("the stages");
+      const r = un(await pipedrive(jeton, "PATCH", `/api/v2/deals/${id}`, { stage_id: etapeId }), "the deal");
       return { id: r.id, stage: borne(texte(cible.name), NOM_MAX), previous_stage: borne(nomActuel, NOM_MAX) };
     },
   ),
@@ -970,7 +989,7 @@ export const actions = [
       const organisation = idFacultatif(p.org_id, "org_id");
       if ([prenom, nom, email, telephone, organisation].every((x) => x === undefined)) throw new Error("nothing to update");
       // La personne relue juste avant d'écrire (choix 5) : chaque champ changé doit avoir encore la valeur montrée.
-      const lue = un(await pipedrive(jeton, "GET", `/api/v2/persons/${id}`), "the person");
+      const lue = un(await relu(pipedrive(jeton, "GET", `/api/v2/persons/${id}`)), "the person");
       const [adresses, numeros] = [principal(lue.emails, "the person"), principal(lue.phones, "the person")];
       if (prenom !== undefined) inchange("first name", lue.first_name, p.current_first_name, nomLu);
       if (nom !== undefined) inchange("last name", lue.last_name, p.current_last_name, nomLu);

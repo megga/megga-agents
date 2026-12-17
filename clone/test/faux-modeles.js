@@ -2742,8 +2742,9 @@ const APPLIS_DEFAUT = {
   // P2 : pdEtapeDeplacee, l'affaire 11 passée entre-temps à « Premier contact » ; pdEtapeDouble, une seconde étape
   // « Premier contact » dans le tunnel 1 ; pdPersonne, des champs de la personne 5 qui ont changé ; pdDeuxAffaires, une
   // seconde affaire ouverte de la personne 5 ; pdEcritureRefusee, l'écriture refusée par Pipedrive (400).
-  // pdTitre : le titre de l'affaire 11, à la place du sien (ce que l'extraction d'avancer-affaire relit).
-  pdEtapeDeplacee: false, pdEtapeDouble: false, pdPersonne: null, pdDeuxAffaires: false, pdEcritureRefusee: false, pdTitre: null,
+  // pdTitre : le titre de l'affaire 11, à la place du sien (ce que l'extraction d'avancer-affaire relit) ; pdRelecturePanne :
+  // la relecture de l'affaire 11 en 502.
+  pdEtapeDeplacee: false, pdEtapeDouble: false, pdPersonne: null, pdDeuxAffaires: false, pdEcritureRefusee: false, pdTitre: null, pdRelecturePanne: false,
   n1HorsForme: false, n1Piege: false, n1Erreur: false, n2Echec: false, codaLien: null, codaTexte: null, codaDocs: null, codaLignes: null, codaSuite: false,
   fsTicket: null, fsTickets: null, fsLimite: false,
   cbFactures: null, cbTransactions: null, cbLimite: false,
@@ -2906,6 +2907,7 @@ async function fauxPipedrive(url, methode, corps) {
     return page(applis.n1HorsForme ? plusieurs(26, (i) => ({ ...affaires[0], id: 100 + i })) : gardees);
   }
   const enPlus = applis.pdChampsEnPlus ?? [];
+  if (methode === "GET" && p === "/api/v2/deals/11" && applis.pdRelecturePanne) return json({ success: false, error: "Bad gateway" }, 502);
   if (methode === "GET" && p === "/api/v2/deals/11")
     return ok(applis.pdAffaireSansChamps ? { ...affaires[0], custom_fields: undefined } : { ...affaires[0], custom_fields: { ...PD_VALEURS, ...Object.fromEntries(enPlus.map((x) => [x.champ.field_code, x.valeur])) } });
   if (methode === "GET" && p === "/api/v2/deals/12") return ok(affaires[1]);

@@ -2378,7 +2378,7 @@ describe("Pipedrive (P1)", () => {
     // Point 6 de la note du 13.12.2026 : une application de la table sans liste ne part plus ouverte par absence.
     const pd = applicationCle("pipedrive")!;
     expect(pd.actionsSansTexte).toBeUndefined();
-    // P2 : les sept écritures du lot, chacune déclarée champ par champ.
+    // P2 : les six écritures du lot, chacune déclarée champ par champ, et les deux de P1.
     for (const nom of ["create_person", "create_activity", "add_note", "create_deal", "update_deal_stage", "update_person", "update_deal_field", "update_person_field"])
       expect(actionPermise(pd, nom, false), nom).toBe(true);
     for (const nom of ["search_persons", "list_deals", "get_deal", "list_notes", "list_activities", "search_open_deals"]) expect(actionPermise(pd, nom, true), nom).toBe(true);
@@ -2408,7 +2408,7 @@ describe("Pipedrive (P1)", () => {
 
   it("les vingt-deux actions, et rien qui supprime ou fusionne ; le sujet n'annonce que ce qu'elles font", async () => {
     const { outils } = await worker().outils({ application: "pipedrive" });
-    // Le lot P2 du plan 29 : sept écritures contrôlées et la recherche des affaires ouvertes d'une adresse.
+    // Le lot P2 du plan 29 : six écritures contrôlées et la recherche des affaires ouvertes d'une adresse.
     expect(outils.map((o) => o.nom)).toEqual([
       "add_note", "create_activity", "create_deal", "create_person", "get_deal", "get_organization", "get_person", "list_activities", "list_deal_fields", "list_deals", "list_notes", "list_person_deals",
       "list_person_fields", "list_pipelines", "list_stages", "search_open_deals", "search_organizations", "search_persons", "update_deal_field", "update_deal_stage", "update_person",
