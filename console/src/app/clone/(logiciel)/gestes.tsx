@@ -148,7 +148,7 @@ export function BrancherCompte({
   return (
     <div className="flex flex-wrap items-center gap-3">
       <button type="button" className={PLEIN_BLEU} onClick={() => setOuvert(true)}>{action}</button>
-      {souci && <span className={SOUCI}>{souci}</span>}
+      {souci && <span className={`${SOUCI} basis-full [overflow-wrap:anywhere]`}>{souci}</span>}
       <Confirmer
         question={ecriture ? TC.autoriserConfirmer(nom) : libelle ? TC.rebrancherConfirmer(nom) : TC.brancherConfirmer(nom)}
         action={action}

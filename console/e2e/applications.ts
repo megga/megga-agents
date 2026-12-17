@@ -64,5 +64,8 @@ export async function autoriserActions(page: Page, app: string, id: string, nom:
   }
   await f.getByRole("button", { name: "Autoriser les actions" }).click();
   await page.waitForURL(new RegExp(`^${app}/clone/reglages/applications\\?compte=branche`), { waitUntil: "commit" });
-  await expect((await pageConnectee(page, app, id, nom)).getByRole("button", { name: "Autoriser les actions" })).toHaveCount(0);
+  // La page relue le dit une fois, à la place du bouton.
+  const p2 = await pageConnectee(page, app, id, nom);
+  await expect(p2.getByText(`${nom} connecté, actions autorisées`, { exact: true })).toHaveCount(1);
+  await expect(p2.getByRole("button", { name: "Autoriser les actions" })).toHaveCount(0);
 }

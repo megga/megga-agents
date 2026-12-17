@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActionsFenetre, BOUTON, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
+import { BOUTON } from "@/components/clone/fenetre";
 import { IconeClone } from "@/components/clone/icones";
 import { type EtatAccueil, fournisseurDe, SERVICES } from "@/lib/clone-accueil";
 import type { ApplicationVue, PageApplications } from "@/lib/clone-applications";
@@ -20,7 +20,7 @@ import { BrancherCompte, Confirmer, lireJson, poster } from "../gestes";
 // /api/clone/applications). Les catégories, les autorisations action par action et les déclencheurs de la toile attendent
 // leurs routes : ils ne sont pas montrés.
 
-const LOGOS_COMPTES: Record<string, string> = { gmail: "gmail", google_agenda: "googlecalendar", outlook: "outlook", outlook_agenda: "outlook" };
+const LOGOS_COMPTES: Record<string, string> = { gmail: "gmail", google_agenda: "googlecalendar", outlook: "outlook", outlook_agenda: "outlook", calcom: "cal" };
 const nb = (n: number) => n.toLocaleString("fr-FR").replace(/[  ]/g, " ");
 /** Le nombre d'applications que MEGGA annonce (textes externes, « 1 800+ applications ») : la toile l'arrondit à la centaine. */
 const ANNONCE = 1800;
@@ -92,7 +92,7 @@ function Ligne({ e, ouvrir, agir, deconnecter = false }: { e: Entree; ouvrir: ()
           <button
             type="button"
             onClick={agir}
-            className={`absolute top-1/2 right-3 inline-flex h-9 -translate-y-1/2 cursor-pointer items-center rounded-[40px] border-0 bg-c-champ px-3 text-[14px] font-medium whitespace-nowrap opacity-0 transition-[opacity,background-color] duration-150 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-c-trait pointer-coarse:opacity-100 @max-[700px]:hidden ${deconnecter ? "text-c-rouge-texte" : "text-c-texte"}`}
+            className={`absolute top-1/2 right-3 inline-flex h-9 -translate-y-1/2 cursor-pointer items-center rounded-[40px] border-0 bg-c-champ px-3 text-[14px] font-medium whitespace-nowrap opacity-0 transition-[opacity,background-color] duration-150 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-c-trait pointer-coarse:opacity-100 @max-[700px]:hidden text-c-texte`}
           >
             {deconnecter ? TC.deconnecter : e.etat === "a_rebrancher" ? TC.reconnecter : TC.connecter}
           </button>
@@ -202,7 +202,6 @@ export function EcranApplications({
   const [vue, setVue] = useState<{ ou: "catalogue" | "connectees" | "appli"; id?: string; parent?: "catalogue" | "connectees" }>({ ou: "catalogue" });
   const [connexion, setConnexion] = useState<Entree | null>(null);
   const [attente, setAttente] = useState(false);
-  const [fiche, setFiche] = useState<Entree | null>(null);
   const [demande, setDemande] = useState<Entree | null>(null);
   const [accepter, setAccepter] = useState<Entree | null>(null);
   const [cle, setCle] = useState<{ e: Entree; avis: AvisCle | null } | null>(null);
@@ -309,7 +308,7 @@ export function EcranApplications({
       setCleOuverte(true);
     } else setConnexion(e);
   };
-  const agir = (e: Entree) => (e.etat === "actif" || e.etat === "pause" ? setFiche(e) : e.etat === "hors_catalogue" ? setDemande(e) : connecter(e));
+  const agir = (e: Entree) => (e.etat === "actif" || e.etat === "pause" ? ouvrir(e) : e.etat === "hors_catalogue" ? setDemande(e) : connecter(e));
 
   async function continuer() {
     const e = connexion;
@@ -322,12 +321,13 @@ export function EcranApplications({
     if (r.ok && typeof r.corps.url === "string") return window.location.assign(r.corps.url);
     setAttente(false);
     setConnexion(null);
+    // Un serveur de MEGGA sans page d'accord : branché tout de suite, ses outils comptés.
+    if (r.ok && typeof r.corps.outils === "number") setNote(TC.nOutils(r.corps.outils));
     if (!r.ok && r.corps.erreur !== "") setNote(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
     await relire();
   }
 
   async function deconnecter(e: Entree) {
-    setFiche(null);
     if (e.genre === "compte") {
       const r = await poster("/api/clone/comptes/debrancher", { fournisseur: fournisseurDe(e.id) });
       // Comme l'ancien écran des comptes : jamais « déconnecté » sur un écran qui dit le contraire.
@@ -357,11 +357,18 @@ export function EcranApplications({
 
 
   const appli = vue.ou === "appli" && vue.id ? parId(vue.id) : undefined;
+  const agit = appli?.genre === "compte" && appli.etat === "actif" && !!etat?.comptes.find((c) => c.service === appli.id)?.agir;
+  // L'application de la page n'est plus nulle part (déconnectée hors de la page chargée du catalogue) : retour à la vue d'où l'on venait.
+  const perdue = vue.ou === "appli" && !appli;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- la vue suit les listes relues
+    if (perdue) setVue((v) => ({ ou: v.parent === "connectees" && connectees.length ? "connectees" : "catalogue" }));
+  }, [perdue, connectees.length]);
   const retourVue = () => setVue({ ou: vue.parent ?? "catalogue" });
   const DEFILE = "-mx-3 min-h-0 flex-1 overflow-y-auto px-3 pb-7 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] @max-[700px]:pb-4";
 
   return (
-    <div className={`flex min-h-0 flex-1 flex-col pt-1 text-[15px] leading-[22px] text-c-texte-2 ${connexion || cleOuverte || demande || fiche || accepter ? "invisible" : ""}`} data-testid="applications">
+    <div className={`flex min-h-0 flex-1 flex-col pt-1 text-[15px] leading-[22px] text-c-texte-2 ${connexion || cleOuverte || demande || accepter ? "invisible" : ""}`} data-testid="applications">
       {note && (
         <p role="status" className="m-0 mb-3 flex-none text-[14px] text-c-texte-2">
           {note}
@@ -370,12 +377,11 @@ export function EcranApplications({
       {vue.ou === "catalogue" && (
         <>
           <div className="flex flex-none items-center gap-2.5 pb-3 @max-[700px]:flex-wrap @max-[700px]:gap-x-2.5 @max-[700px]:gap-y-1">
-            <label className="flex h-12 min-w-0 flex-1 items-center gap-2.5 rounded-[30px] bg-c-carte px-[18px] text-c-texte-3 @max-[700px]:basis-full">
+            <label className="relative flex h-12 min-w-0 flex-1 items-center gap-2.5 rounded-[30px] bg-c-carte px-[18px] text-c-texte-3 @max-[700px]:basis-full">
               <IconeClone nom="chercher" className="size-[18px]" />
               <input
                 type="text"
                 autoComplete="off"
-                placeholder={TC.applis.rechercher(nb(ANNONCE))}
                 aria-label={TC.applis.chercher}
                 value={q}
                 onChange={(x) => {
@@ -384,8 +390,15 @@ export function EcranApplications({
                   setTrouvees(null);
                   setRechercheEnPanne(false);
                 }}
-                className="h-full min-w-0 flex-1 border-0 bg-transparent text-[15px] text-c-texte outline-none placeholder:text-c-texte-3"
+                className="h-full min-w-0 flex-1 border-0 bg-transparent text-[15px] text-c-texte outline-none"
               />
+              {/* Le texte d'attente : la phrase longue à l'ordinateur, la courte au téléphone (Julien, PR #613). */}
+              {!q && (
+                <span aria-hidden className="pointer-events-none absolute inset-y-0 right-[18px] left-[46px] flex items-center truncate text-[15px] text-c-texte-3">
+                  <span className="truncate @max-[700px]:hidden">{TC.applis.rechercher(nb(ANNONCE))}</span>
+                  <span className="hidden truncate @max-[700px]:inline">{TC.applis.rechercherCourt}</span>
+                </span>
+              )}
             </label>
             {connectees.length > 0 && (
               <button
@@ -408,7 +421,15 @@ export function EcranApplications({
           </div>
           <div className={DEFILE}>
             {t ? (
-              trouvees === null && !rechercheEnPanne ? null : (
+              rechercheEnPanne ? (
+                resultats.length > 0 && (
+                  <div className={`${GRILLE} mt-5`}>
+                    {resultats.map((e) => (
+                      <Ligne key={e.id} e={e} ouvrir={() => ouvrir(e)} agir={() => agir(e)} />
+                    ))}
+                  </div>
+                )
+              ) : trouvees === null ? null : (
                 <Section titre={TC.applis.nApplications(nb(resultats.length), resultats.length)}>
                   <div className={GRILLE}>
                     {resultats.map((e) => (
@@ -453,7 +474,7 @@ export function EcranApplications({
       )}
       {vue.ou === "appli" && appli && (
         <div className={`${DEFILE} flex flex-col`} data-testid={`page-${appli.id}`}>
-          <Retour texte={vue.parent === "connectees" ? TC.applis.titreConnectees : TC.applis.retour} faire={retourVue} />
+          <Retour texte={TC.applis.retour} faire={retourVue} />
           <div className="flex items-center gap-4 @max-[700px]:flex-wrap @max-[700px]:gap-y-3">
             <Tuile carte={carteDe(appli)} grande blanche />
             <div className="flex min-w-0 flex-1 flex-col gap-0.5 @max-[700px]:basis-[calc(100%-80px)]">
@@ -468,24 +489,25 @@ export function EcranApplications({
                 </span>
               )}
             </div>
-            {branchee(appli) && appli.etat !== "a_rebrancher" ? (
-              // Un compte Google ou Microsoft connecté en lecture seule : l'autorisation d'agir (lot C4.2), l'action pleine à
-              // droite de « Déconnecter » (décision de Julien, revue de la PR #613).
-              <div className={`flex flex-none flex-wrap items-center gap-2.5 ${appli.genre === "compte" && appli.etat === "actif" && !etat?.comptes.find((c) => c.service === appli.id)?.agir ? "@max-[700px]:basis-full" : "@max-[700px]:ml-20"}`}>
+            {/* Les actions de l'en-tête : « Déconnecter » à gauche, l'action pleine à droite (Reconnecter, Connecter, ou
+                « Autoriser les actions » sur un compte Google ou Microsoft en lecture seule, décision de Julien, PR #613). */}
+            <div className="flex flex-none flex-wrap items-start justify-end gap-2.5 @max-[700px]:basis-full">
+              {branchee(appli) && (
                 <button type="button" onClick={() => setDemande(appli)} className="inline-flex h-9 flex-none cursor-pointer items-center rounded-[40px] border-0 bg-c-champ px-3 text-[14px] font-medium whitespace-nowrap text-c-texte hover:bg-c-trait">
                   {TC.deconnecter}
                 </button>
-                {appli.genre === "compte" && appli.etat === "actif" && !etat?.comptes.find((c) => c.service === appli.id)?.agir && (
-                  <BrancherCompte service={appli.id} ecriture libelle={TC.autoriserActions} />
-                )}
-              </div>
-            ) : (
-              <button type="button" onClick={() => connecter(appli)} className={`${BOUTON} gap-2 @max-[700px]:ml-20`}>
-                <IconeClone nom="prise" className="size-3.5" />
-                {appli.etat === "a_rebrancher" ? TC.reconnecter : TC.connecter}
-              </button>
-            )}
+              )}
+              {!branchee(appli) || appli.etat === "a_rebrancher" ? (
+                <button type="button" onClick={() => connecter(appli)} className={`${BOUTON} gap-2`}>
+                  <IconeClone nom="prise" className="size-3.5" />
+                  {appli.etat === "a_rebrancher" ? TC.reconnecter : TC.connecter}
+                </button>
+              ) : (
+                appli.genre === "compte" && appli.etat === "actif" && !agit && <BrancherCompte service={appli.id} ecriture libelle={TC.autoriserActions} />
+              )}
+            </div>
           </div>
+          {agit && <p className="mt-[18px] mb-0 text-[14.5px] leading-[21px] text-c-texte-2">{TC.brancheAgir(appli.nom)}</p>}
           {appli.description && <p className="mt-[18px] mb-0 text-[15px] leading-6 text-c-texte-2">{appli.description}</p>}
           {/* Une liste d'outils qui a changé et attend l'accord : pas encore dans la toile, gardée pour ne pas retirer ce geste. */}
           {appli.serveur?.changements && <ChangementsOutils s={appli.serveur} accepter={() => setAccepter(appli)} />}
@@ -533,20 +555,6 @@ export function EcranApplications({
           apres={relire}
         />
       )}
-      <Fenetre ouvert={!!fiche} fermer={() => setFiche(null)} titre={fiche?.nom ?? ""} sous={fiche?.compte ?? null}>
-        <ActionsFenetre>
-          <button type="button" className={BOUTON2_FEN} onClick={() => setFiche(null)}>
-            {TC.applis.fermer}
-          </button>
-          <button type="button" className={BOUTON} onClick={() => {
-            if (!fiche) return;
-            setFiche(null);
-            setDemande(fiche);
-          }}>
-            {TC.deconnecter}
-          </button>
-        </ActionsFenetre>
-      </Fenetre>
       <Confirmer
         question={demande ? (demande.genre === "compte" ? TC.debrancherConfirmer(TC.fournisseurs[fournisseurDe(demande.id)]) : TC.applis.deconnecterQuestion(demande.nom)) : ""}
         action={TC.deconnecter}

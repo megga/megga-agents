@@ -121,7 +121,7 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await cartes.nth(0).getByRole("button", { name: "Envoyer" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Envoi en cours" })).toBeVisible();
   await page.goto(`${APP}/clone/journal`);
-  const lignes = page.locator('[data-testid^="journal-"]:visible');
+  const lignes = page.locator('[data-testid^="journal-"]:not([data-testid="journal-en-cours"]):visible');
   await expect(lignes).toHaveCount(3);
   await expect(lignes.filter({ hasText: "Annulé" })).toHaveCount(2);
   // La fenêtre passée, le journal se relit seul et dit Validé, avec le lien vers le fil chez Gmail.

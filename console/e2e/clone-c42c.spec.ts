@@ -108,7 +108,7 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
 
   // Le journal : les deux, validés, avec le lien vers l'événement.
   await page.goto(`${APP}/clone/journal`);
-  const lignes = page.locator('[data-testid^="journal-"]:visible');
+  const lignes = page.locator('[data-testid^="journal-"]:not([data-testid="journal-en-cours"]):visible');
   await expect(lignes).toHaveCount(2);
   // Le journal garde l'heure d'avant, figée à la proposition.
   await expect(lignes.filter({ hasText: "Modifier « Rendez-vous avec Julie »" })).toBeVisible();
@@ -120,5 +120,19 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
   }
   await expect(lignes.filter({ hasText: "Modifier" })).toContainText("Avantmar. 1 déc., 9 h à 10 h");
   await capture(page, "c42c-2-journal");
+
+  // La recherche des Applications : « Connectée » ouvre la page de l'application, sans fiche entre les deux.
+  await page.goto(`${APP}/clone/reglages/applications`);
+  await page.getByRole("textbox", { name: "Chercher une application" }).fill("agenda");
+  const ligne = page.getByTestId("appli-google_agenda");
+  await ligne.getByRole("button", { name: "Connectée" }).click();
+  const pageAgenda = page.getByTestId("page-google_agenda");
+  await expect(pageAgenda).toBeVisible();
+  await expect(fenetre(page)).toHaveCount(0);
+  // La déconnexion : une confirmation, puis la page relue propose de connecter de nouveau.
+  await pageAgenda.getByRole("button", { name: "Déconnecter", exact: true }).click();
+  await fenetre(page).getByRole("button", { name: "Déconnecter", exact: true }).click();
+  await expect(pageAgenda.getByRole("button", { name: "Connecter", exact: true })).toBeVisible();
+  await expect(pageAgenda.getByRole("button", { name: "Déconnecter", exact: true })).toHaveCount(0);
   expect(erreurs).toEqual([]);
 });

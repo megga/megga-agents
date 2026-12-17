@@ -1067,6 +1067,7 @@ export const TC = {
   applis: {
     rechercher: (n: string) => `Rechercher parmi plus de ${n} applications`,
     chercher: "Chercher une application",
+    rechercherCourt: "Rechercher une application",
     connectees: (n: number) => `${n} connectée${n > 1 ? "s" : ""}`,
     recommande: "Recommandé pour vous",
     afficherLes: (n: string) => `Afficher les ${n} applications`,
