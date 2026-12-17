@@ -79,7 +79,8 @@ def test_les_pages_de_suite_ont_la_meme_marge_haute():
     """La première ligne de chaque page de texte, à la même hauteur (l'essai pdfme du matin collait le texte en haut).
     Depuis Typst (16.12.2026), les équipements suivent le texte : une page peut s'ouvrir sur leur titre en petites
     capitales (5,6 pt), aligné par le haut sur la même ligne que le texte ; sa ligne de base est donc plus haute, et la
-    page n'est pas comparée."""
+    page n'est pas comparée. Depuis le 17.12.2026 (un paragraphe ne se coupe plus), une page peut aussi s'ouvrir sur le
+    tableau des détails (8,8 pt), aligné de même : elle n'est pas comparée non plus."""
     pdf = composer(photos=PHOTOS[:1])
     hauts = []
     for page in PdfReader(io.BytesIO(pdf)).pages[1:]:
@@ -90,7 +91,7 @@ def test_les_pages_de_suite_ont_la_meme_marge_haute():
                 ys.append((round(cm[5] + tm[5] * cm[3], 1), taille))
 
         page.extract_text(visitor_text=voir)
-        if ys and max(ys)[1] >= 8:
+        if ys and max(ys)[1] >= 9:
             hauts.append(max(ys)[0])
     assert len(hauts) >= 3 and max(hauts) - min(hauts) < 0.6, hauts
 
