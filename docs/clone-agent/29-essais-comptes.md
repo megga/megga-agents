@@ -12,8 +12,10 @@ La règle. Une session qui finit un lot du plan 29 ajoute ici, dans la même PR,
 
 1. Il crée le compte d'essai chez l'éditeur, un par application (décision 6 du plan). Le compte ne porte aucune donnée d'un client réel. Il le remplit de données fictives assez nombreuses pour les cas du rejeu (plus de 20 éléments pour une lecture bornée à 20, une facture en retard, une tâche échue, un montant de 10 000,00 ou plus), et garde un moyen d'avoir une réponse vide (un second projet, une organisation vide, ou le rejeu fait avant de remplir).
 2. Pour une application à bouton, il branche le compte chez le fournisseur de connexions, dans le projet d'essai de MEGGA, et écrit les deux identifiants de la connexion dans `~/.config/megga/releve-comptes.json`, sous la forme `{"<application>": {"utilisateur": "…", "compte": "…"}}`, droits 600 (le script refuse un fichier plus ouvert). La clé d'essai du projet vit dans `CLE_ESSAI` ou dans `~/.config/megga/fournisseur-essai.env` (une ligne `CLE_ESSAI=…`), la même que pour la garde des gestes. L'endroit où Julien lit ces deux identifiants n'est écrit nulle part dans le dépôt.
-3. Pour une application à clé, il colle lui-même la clé de l'éditeur dans la fenêtre de clé de la console, sous la session du titulaire d'essai, une fois la voie à clé ouverte à ce titulaire (étape 1.4).
+3. Pour une application à clé, il colle lui-même la clé de l'éditeur dans la fenêtre de clé de la console, sous la session du titulaire d'essai, une fois la voie à clé ouverte à ce titulaire (étape 1.4). Pour le relevé (1.2 bis), il écrit aussi les champs de cette clé dans `~/.config/megga/releve-cles.json`, sous la forme `{"<application>": {"<champ>": "…"}}`, droits 600 (le script refuse un fichier plus ouvert). Les champs sont ceux de la section `cle` de `_applications/<application>.json` : `secret_text` pour Brevo, MailerLite, Klaviyo, Close et folk ; `base_url` et `access_token` pour Invoice Ninja ; `base_url`, `database`, `username` et `api_key` pour Odoo.
 4. Il décide de l'ouverture « en essai », puis de l'ouverture à tous.
+
+L'accès à l'API selon les pages publiques des éditeurs, lues le 17.12.2026 (N1), à confirmer à la création du compte. Brevo et Klaviyo l'ouvrent sur leur plan gratuit ; Brevo bloque d'office les adresses IP inconnues après sa période d'apprentissage, à couper pour la clé d'essai (Settings > Security > Authorized IPs), parce que les Workers sortent par des adresses changeantes. MailerLite gratuit a une API « limitée », sans envoi. Close n'a pas de plan gratuit et ouvre l'API à partir d'Essentials ; folk à partir de Premium ; l'essai de 14 jours de l'un et de l'autre doit être pris sur ce plan, et l'API pendant l'essai n'est écrite nulle part. Invoice Ninja hébergé n'ouvre l'API qu'en Pro, sans essai gratuit. Odoo Online ne l'ouvre qu'au plan Custom ; une base d'essai n'est pas documentée, et Odoo annonce la fin de `/xmlrpc` et `/jsonrpc` en Online 21.1, au profit d'une API JSON-2, ce qui touchera l'intégration d'Odoo.
 
 Une session ne tape, ne copie, n'affiche ni n'écrit jamais une clé, un identifiant de connexion, un mot de passe ou un jeton, même lu dans un fichier local. Le script de relevé les lit et ne les écrit pas.
 
@@ -27,6 +29,22 @@ Le script est `clone/outils/releve-structures.mjs`, lancé depuis `clone/`. Son 
 4. Le fichier écrit, `clone/test/schemas/<application>.json`, se relit en entier avant d'entrer dans le dépôt. Il ne porte aucune valeur : chaque chaîne y est remplacée par la valeur fabriquée de sa classe (texte, e-mail, adresse, date, date et heure, entier en chaîne, identifiant), chaque nombre par 42 ou 4,5, et un tableau par un seul élément type.
 
 Ce que le relevé ne dit pas, et qu'il faut demander au rejeu. Les arguments d'un appel sont faits du seul schéma d'entrée (`fabriquerArguments`) : les champs requis reçoivent « releve-megga », 1 ou une date du 01.01.2026, et une lecture borne sa page à 1. Le relevé n'envoie donc jamais les constantes d'un geste : ni la JQL de Jira, ni la SOQL de Salesforce, ni la requête de Teams, ni `status` « unpaid » de Zoho Invoice, ni l'organisation Zoho. Une lecture qui exige un identifiant reçoit « releve-megga » et échouera sans doute (supposé), sans structure relevée ; le script n'a pas d'option pour lui passer un vrai argument. Un point de la section 2 qui porte sur une requête, un filtre, un tri ou une limite se règle au rejeu, pas au relevé.
+
+### 1.2 bis Le relevé de S7, pour une application à clé
+
+Le même script, par sa seconde voie (`clone/outils/releve-cle.mjs`). Elle est prise d'office pour une application déclarée à clé que le fournisseur de connexions ne sert pas ; Stripe et Notion, sur les deux voies, demandent `--voie cle` ou `--voie fournisseur`. Le nom d'application est celui de `commun/applications.ts` (`brevo`, `invoiceninja`, `odoo`). Le script se lance depuis `clone/`, comme en 1.2.
+
+Les Workers d'applications n'ont pas d'adresse et ne gardent aucune clé : le script construit leur code pour Node, sur le Mac, et l'éditeur est joint depuis le Mac. Chaque appel passe par la classe du Worker, avec les mêmes actions offertes, les mêmes champs exclus, le même sas des valeurs et le même masque de la clé. Le code tourne sous Node et non dans workerd : un paquet peut s'y conduire autrement, et le rejeu reste la preuve. Odoo y sort par `node:https`, la plupart des autres par `fetch`. Le SDK de Stripe, qui sous workerd n'envoie rien, envoie ses requêtes sous Node : son relevé peut montrer une structure que la production n'obtient pas.
+
+Ce code tourne dans un processus enfant, lancé sous le modèle de permissions de Node (`--permission`, la lecture de son seul fichier construit, le réseau). L'essai `outils/releve-cle-garde.test.mjs` le vérifie de l'intérieur : `process.binding`, un sous-processus, un fil d'exécution et la lecture d'un autre fichier (celui des comptes de la première voie) y sont refusés (`ERR_ACCESS_DENIED`). Il n'écrit aucun fichier. Il part avec un environnement vide (macOS y ajoute seulement `__CF_USER_TEXT_ENCODING`) ; la clé lui arrive par son entrée, jamais par ses arguments ni l'environnement ; il ne rend que des lignes JSON, et le script ne lit pas ses erreurs. Le modèle de permissions ne ferme ni l'UDP ni la résolution des noms, et permet le réseau en entier : une garde, posée dans l'enfant, ferme l'UDP, remplace la résolution des noms par la sienne (un hôte de la clé seulement, `hotesDeLaCle`), et ne laisse s'ouvrir qu'une connexion TCP vers un hôte de la clé, sur le port 443, résolu par elle, jamais vers une adresse privée ou locale. Elle coupe à 5 Mo une réponse lue par `node:http` ou `node:https`, comme le Worker coupe celle de `fetch`. Le script refuse de partir si `NODE_DEBUG`, `NODE_OPTIONS` ou une option `--inspect` est présente, et une erreur non rattrapée sort en un message fixe, sans son contenu. `--delai` n'y vaut pas : le délai d'une action est celui du Worker.
+
+1. À blanc : `node outils/releve-structures.mjs --application <application> --a-blanc`. La liste vient du moteur ; la clé n'est pas lue. Le classement suit celui de l'intégration et du clone : une lecture est lue pour l'intégration et « lire » pour le clone (`genreTiers`) ; une lecture que le clone garde à valider est « ambigu » ; une destruction, une action au plancher du fichier de l'application, une action que le plancher du clone retient par son nom ou sa description (`auPlancher`) et toute écriture d'Odoo sont au plancher ; tout le reste est une écriture. Une lecture que le clone dit « lire » a déjà passé le plancher des lectures du clone, et `auPlancher` ne la juge plus, comme dans le clone (`auPlancherModele` ne juge que ce qui est à valider). Le classement du script, lu dans le nom (1.2, point 3), passe par-dessus quand il est plus strict : le plancher toujours, et une lecture que le nom laisse ambiguë reste ambiguë.
+2. Les lectures, puis les écritures une à une : les mêmes commandes qu'en 1.2, la même garde d'anonymisation, le même fichier `clone/test/schemas/<application>.json`, avec la version du paquet de l'intégration. Un outil à clé n'a pas de schéma de sortie : pour cette voie seulement, les noms des coupes de `_applications/<application>.json` (`chemins` et `exiges`) comptent comme déclarés ; la première voie ne les prend pas. Une réponse déjà écrite qui ne tient plus dans ces noms (un chemin retiré d'une coupe) part à la réécriture du fichier, sans le faire refuser. Une seule clé inconnue fait encore d'un objet un dictionnaire sans clés (1.3).
+3. Une clé refusée (la connexion à refaire, ou la clé invalide) arrête tout ; un accès refusé (403) ne vaut que pour l'outil (`erreur_outil`). Une panne du réseau, un refus de la garde, une limite de débit (429) et une erreur de l'éditeur (5xx) donnent `erreur_reseau`, avec un nouvel essai comme en 1.2.
+
+Toutes les écritures d'Odoo restent au plancher du relevé, alors que le clone juge les siennes à leurs arguments (`auPlancherOdoo`) : aucune n'est appelée, même nommée par l'opérateur, et `odoo_create_invoice` n'aura pas de structure relevée. C'est un écart à la ligne S7 (« les écritures une à une, nommées par l'opérateur »), à trancher par Julien avant le lot de la facture d'Odoo.
+
+Le plancher du script retient aussi tout nom qui porte `campaign`, `newsletter`, `bulk`, `batch`, `mass` ou `broadcast`, et `send` jusque dans un mot (`list_senders`). Les lectures de campagnes épinglées par `emailing__rapports_campagnes` (`list_email_campaigns` de Brevo, `list_campaigns` de MailerLite, et par la première voie `MAILCHIMP_LIST_CAMPAIGN_REPORTS` et `OMNISEND_LIST_CAMPAIGNS`) ne sont donc pas relevées, ni les écritures de campagne épinglées par `emailing__brouillon_campagne` (`create_email_campaign` de Brevo, `create_campaign_draft` de MailerLite). Choix de Julien du 17.12.2026 : le plancher reste tel quel, et ces quatre outils se vérifient au rejeu de `resultats-campagnes` et de `brouillon-campagne` (1.5), sans relevé de leur structure.
 
 ### 1.3 Ce qu'on vérifie dans le relevé
 
@@ -355,41 +373,41 @@ Points ouverts :
 | Airtable | [ ] | [ ] | [ ] |
 | Asana | [ ] | [ ] | [ ] |
 | Attio | [ ] | [ ] | [ ] |
-| Brevo | sans outil (1.2) | [ ] | [ ] |
+| Brevo | [ ] | [ ] | [ ] |
 | Capsule | [ ] | [ ] | [ ] |
 | ClickUp | [ ] | [ ] | [ ] |
-| Close | sans outil (1.2) | [ ] | [ ] |
-| Coda | sans outil (1.2) | [ ] | [ ] |
+| Close | [ ] | [ ] | [ ] |
+| Coda | [ ] | [ ] | [ ] |
 | Confluence | [ ] | [ ] | [ ] |
 | Dynamics 365 | [ ] | [ ] | [ ] |
-| folk | sans outil (1.2) | [ ] | [ ] |
+| folk | [ ] | [ ] | [ ] |
 | FreeAgent | [ ] | [ ] | [ ] |
-| Formbricks | sans outil (1.2) | [ ] | [ ] |
-| Freshservice | sans outil (1.2) | [ ] | [ ] |
-| Ghost | sans outil (1.2) | [ ] | [ ] |
+| Formbricks | [ ] | [ ] | [ ] |
+| Freshservice | [ ] | [ ] | [ ] |
+| Ghost | [ ] | [ ] | [ ] |
 | GitHub | [ ] | [ ] | [ ] |
 | Google Ads | [ ] | [ ] | [ ] |
 | Google Analytics | [ ] | [ ] | [ ] |
 | Greenhouse | [ ] | [ ] | [ ] |
 | Harvest | [ ] | [ ] | [ ] |
 | HubSpot | [ ] | [ ] | [ ] |
-| Invoice Ninja | sans outil (1.2) | [ ] | [ ] |
+| Invoice Ninja | [ ] | [ ] | [ ] |
 | Jira | [ ] | [ ] | [ ] |
 | Kit | [ ] | [ ] | [ ] |
 | Linear | [ ] | [ ] | [ ] |
 | LinkedIn | [ ] | [ ] | [ ] |
 | Mailchimp | [ ] | [ ] | [ ] |
-| MailerLite | sans outil (1.2) | [ ] | [ ] |
+| MailerLite | [ ] | [ ] | [ ] |
 | Meta Ads | [ ] | [ ] | [ ] |
 | Microsoft Planner | [ ] | [ ] | [ ] |
 | Microsoft Teams | [ ] | [ ] | [ ] |
 | monday | [ ] | [ ] | [ ] |
 | Notion | [ ] | [ ] | [ ] |
-| Odoo | sans outil (1.2) | [ ] | [ ] |
+| Odoo | [ ] | [ ] | [ ] |
 | Omnisend | [ ] | [ ] | [ ] |
-| PandaDoc | sans outil (1.2) | [ ] | [ ] |
+| PandaDoc | [ ] | [ ] | [ ] |
 | Pinterest | [ ] | [ ] | [ ] |
-| Pipedrive | sans outil (1.2) | [ ] | [ ] |
+| Pipedrive | [ ] | [ ] | [ ] |
 | QuickBooks | [ ] | [ ] | [ ] |
 | Reddit | [ ] | [ ] | [ ] |
 | Salesforce | [ ] | [ ] | [ ] |
@@ -400,14 +418,14 @@ Points ouverts :
 | Toggl | [ ] | [ ] | [ ] |
 | Trello | [ ] | [ ] | [ ] |
 | Typeform | [ ] | [ ] | [ ] |
-| WooCommerce | sans outil (1.2) | [ ] | [ ] |
-| WordPress | sans outil (1.2) | [ ] | [ ] |
+| WooCommerce | [ ] | [ ] | [ ] |
+| WordPress | [ ] | [ ] | [ ] |
 | Zendesk | [ ] | [ ] | [ ] |
 | Zoho Books | [ ] | [ ] | [ ] |
 | Zoho CRM | [ ] | [ ] | [ ] |
 | Zoho Invoice | [ ] | [ ] | [ ] |
 
-Le relevé d'une application à clé n'a pas d'outil : `releve-structures.mjs` ne parle qu'à la voie du fournisseur de connexions, et N1 disait déjà qu'une seconde voie du script est à écrire avant le premier compte d'essai. Tant qu'elle n'existe pas, les quatorze applications à clé ne se vérifient que par le rejeu.
+Une application à clé se relève par la seconde voie du script (1.2 bis).
 
 ## 3. Les workflows
 
