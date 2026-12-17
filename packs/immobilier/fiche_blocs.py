@@ -636,7 +636,7 @@ def elements_du_flux(fiche: dict) -> int:
     description = fiche.get("description") or []
     accroche = _texte(fiche.get("accroche"))
     premier = description[0] if description and isinstance(description[0], str) else ""
-    n = 1 if accroche and not premier.startswith(re.sub(r"[.…]+$", "", accroche)) else 0
+    n = 1 if accroche and not premier.startswith(accroche.rstrip(".…")) else 0
     for x in description:
         if isinstance(x, str):
             n += 1 if _texte(x) else 0

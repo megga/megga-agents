@@ -20,6 +20,10 @@
 //                                  la fiche PDF d'une annonce, pour le bouton « Télécharger le PDF » de la gestion du site
 //                                  (10.12.2026) ; même clé ; paramètres vérifiés ici, PDF rendu tel quel en pièce jointe,
 //                                  jamais gardé (no-store) ; 504 au-delà de 3 minutes de composition
+//   POST /site/:client/fiche-pdf?carte=1, corps {slug, version, langue, fiche}, en-tête X-Gestion-Compte facultatif
+//                                  la carte des pages d'un brouillon de fiche, pour l'éditeur de la gestion (17.12.2026) :
+//                                  {pages, hauteur_utile, carte, photos}, rien d'écrit ; même clé, même délai ; corps de
+//                                  256 Kio au plus, jamais gardé (no-store)
 //   POST /site/:client/dictee, POST /site/:client/dictee/propre
 //                                  la dictée en direct des notes de la gestion du site (14.12.2026) : le jeton d'une session
 //                                  de transcription, puis le texte dicté remis au propre ; même clé, vérifiée par le
@@ -286,13 +290,16 @@ async function lireJournal(requete, env, id, url) {
 const SLUG_FICHE = /^[a-z0-9-]{1,120}$/;
 const COMPTE_FICHE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{1,63}$/;
 const FICHE_PDF_MS = 180_000;
+// Le brouillon d'une fiche : 40 000 caractères de texte au plus pour le compositeur, ses blocs et ses chemins de photo.
+const TAILLE_BROUILLON_FICHE = 256 * 1024;
 
 /**
  * La fiche PDF d'une annonce, pour la gestion du site d'un client : composée dans le conteneur (noyau, GET /site/fiche-pdf),
  * rendue telle quelle, jamais gardée. Sans clé ni paramètres bien formés, rien ne réveille le conteneur.
  */
 async function lireFichePdf(requete, env, id, url) {
-  if (requete.method !== "GET") return json({ erreur: "méthode : GET" }, 405);
+  if (requete.method === "POST") return apercuFiche(requete, env, id, url);
+  if (requete.method !== "GET") return json({ erreur: "méthode : GET ou POST" }, 405);
   if (!CLE_SITE.test(requete.headers.get("authorization") ?? "")) return json({ erreur: "clé refusée" }, 401);
   const p = url.searchParams;
   const slug = p.get("slug") ?? "";
@@ -322,6 +329,56 @@ async function lireFichePdf(requete, env, id, url) {
     return new Response(r.body, { status: r.status, headers: entetes });
   } catch (e) {
     console.error("fiche PDF du site en échec", id, String(e?.message ?? e).slice(0, 200));
+    return json({ erreur: "agent injoignable" }, 503);
+  } finally {
+    clearTimeout(minuterie);
+  }
+}
+
+/**
+ * La carte des pages d'un brouillon de fiche, pour l'éditeur de la gestion du site : le corps {slug, version, langue, fiche}
+ * vérifié dans sa forme ici, la fiche elle-même par le conteneur (noyau, POST /site/fiche-pdf?carte=1), qui la compose
+ * sans rien écrire. Réponse rendue telle quelle (JSON), jamais gardée ; 504 au-delà de FICHE_PDF_MS.
+ */
+async function apercuFiche(requete, env, id, url) {
+  if (!CLE_SITE.test(requete.headers.get("authorization") ?? "")) return json({ erreur: "clé refusée" }, 401);
+  if (url.searchParams.get("carte") !== "1") return json({ erreur: "paramètre : carte=1" }, 400);
+  const compte = requete.headers.get("x-gestion-compte") ?? "";
+  if (compte && !COMPTE_FICHE.test(compte)) return json({ erreur: "en-tête X-Gestion-Compte : une adresse e-mail ou rien" }, 400);
+  const longueur = requete.headers.get("content-length") ?? "";
+  if (!/^[0-9]{1,9}$/.test(longueur)) return json({ erreur: "longueur attendue" }, 411);
+  if (Number(longueur) > TAILLE_BROUILLON_FICHE) return json({ erreur: "fiche trop grosse" }, 413);
+  const brut = await requete.arrayBuffer();
+  if (brut.byteLength > TAILLE_BROUILLON_FICHE) return json({ erreur: "fiche trop grosse" }, 413);
+  let corps;
+  try {
+    corps = JSON.parse(new TextDecoder().decode(brut));
+  } catch {
+    corps = null;
+  }
+  const { slug, version, langue, fiche } = corps && typeof corps === "object" && !Array.isArray(corps) ? corps : {};
+  if (typeof slug !== "string" || !SLUG_FICHE.test(slug) || !["marque", "anonyme"].includes(version) || !["fr", "en"].includes(langue)
+    || !fiche || typeof fiche !== "object" || Array.isArray(fiche)) {
+    return json({ erreur: "corps : slug, version (marque ou anonyme), langue (fr ou en), fiche" }, 400);
+  }
+  const client = idValide(id) ? await clientParId(env.ANNUAIRE, id) : null;
+  const agent = client && agentDe(env, client);
+  if (!agent) return json({ erreur: "agent inconnu" }, 404);
+  let minuterie;
+  try {
+    const attente = new Promise((resoudre) => (minuterie = setTimeout(() => resoudre(null), FICHE_PDF_MS)));
+    const r = await Promise.race([
+      agent.fetch(new Request("http://agent/site/fiche-pdf?carte=1", {
+        method: "POST",
+        body: brut,
+        headers: { authorization: requete.headers.get("authorization"), "content-type": "application/json", "x-gestion-compte": compte },
+      })),
+      attente,
+    ]);
+    if (r === null) return json({ erreur: "fiche trop longue à composer" }, 504);
+    return new Response(r.body, { status: r.status, headers: { "content-type": r.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
+  } catch (e) {
+    console.error("aperçu de fiche en échec", id, String(e?.message ?? e).slice(0, 200));
     return json({ erreur: "agent injoignable" }, 503);
   } finally {
     clearTimeout(minuterie);
