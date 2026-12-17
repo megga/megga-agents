@@ -375,6 +375,22 @@ La réserve, au-delà de 86 : le commerce et la signature (suivi-commande, comma
 
 Le dernier lot du plan, après la dernière vague. Reprendre les 283 spécialistes un par un, avec tous les workflows qui existent alors, et pour chacun : ceux qu'il a, ceux qui lui manquent d'après sa définition, ceux qui ne lui vont pas. Le bloc R l'a fait pour 44 workflows ; celui-ci le refait pour 86 ou 102. Chaque vague W rattache déjà ses propres workflows (checklist de la section 8) ; ce lot rattrape les croisements qu'une vague ne voit pas, un workflow du marketing utile à un métier de la vente par exemple. Il rend aussi le compte final : spécialistes avec un workflow, avec un workflow offert aux agents, sans aucun et pourquoi. 2 à 3 heures, relues par Julien.
 
+### Bloc P, Pipedrive complet (écart au plan, 17.12.2026)
+
+Un écart demandé par Julien le 17.12.2026, hors des 86 workflows : une cliente de l'immobilier, qui travaille dans Pipedrive, reçoit son agent début janvier 2027 et doit pouvoir tenir tout son CRM par lui. Le lot passe après N1 et avant toute autre vague. Il ne touche que `clone/` : rien d'un autre client n'est modifié.
+
+Le point de départ, lu dans le code le 17.12.2026. L'intégration de Pipedrive est écrite par MEGGA (`clone/applications/sources/pipedrive/`, Worker « a », rang 8, hôte fixe `api.pipedrive.com`) et n'a que six actions : `search_persons`, `get_person`, `list_deals`, `list_stages`, `create_person`, `create_activity`. Quatre gestes la visent (`crm__chercher_contact`, `crm__affaires`, `crm__creer_contact`, `crm__creer_tache`) et sept workflows la portent. Elle ne note rien, ne crée ni ne déplace aucune affaire, ne lit ni les tâches, ni les organisations, ni les notes, ni les champs personnalisés où un agent immobilier range ses biens et ses mandats.
+
+| Lot | Contenu | Heures |
+|---|---|---|
+| P0 | L'étude : l'API de Pipedrive (personnes, organisations, affaires, étapes, activités, notes, produits, fichiers, champs personnalisés), ce que la cliente fait dans son compte, et les décisions ci-dessous posées à Julien. Aucun code. | 2 à 3 |
+| P1 | Les lectures : les tâches ouvertes (`crm__taches_ouvertes`), une affaire et ses notes, les organisations, les étapes par tunnel, les champs personnalisés lus par leur nom. Chaque lecture qui nourrit un texte a sa coupe ; `chercher_contact` et `affaires` reçoivent la leur (constat I4 de la relecture du 17.12.2026). | 6 à 8 |
+| P2 | Les écritures contrôlées, toutes proposées : la note sur un contact et sur une affaire (`crm__noter_contact`, `crm__noter_affaire`), l'affaire créée (`crm__creer_affaire`), l'étape changée (`crm__modifier_etape`, qui ouvre `avancer-affaire`, PR 558), la fiche d'une personne complétée. Supprimer et fusionner restent au plancher. Pipedrive rejoint `noter-echange`, `creer-affaire`, `taches-du-jour` et `suivi-apres-rendez-vous`. | 8 à 10 |
+| P3 | L'immobilier : les workflows propres au métier, à choisir par Julien après P0 (proposés : la fiche d'un bien avant une visite, le suivi d'un mandat et de son échéance, le rapprochement d'un acquéreur et des biens, le compte rendu de visite noté sur l'affaire). | 8 à 12 |
+| P4 | Le compte d'essai Pipedrive, le relevé par la seconde voie (`29-essais-comptes.md`, 1.2 bis), le rejeu de chaque workflow, l'ouverture en essai, les mesures. | 3 à 4 |
+
+Ce qui doit être réglé avant P2 : le constat I2 de la relecture du 17.12.2026 (trois workflows du CRM ne figent pas une seule application au lancement). Ce qui s'arrête et se demande à Julien, comme pour tout lot (section 7, règle 3) : une table, un champ d'état, une variable, un Worker ou une liaison. Les champs personnalisés d'un compte ont une clé propre à ce compte : les lire par leur nom à chaque appel ne demande rien de neuf, les garder demanderait une table.
+
 ### L'ordre
 
 1. R, tout de suite.
@@ -476,6 +492,7 @@ Rien n'est dit terminé sans sa checklist cochée dans la PR, et sa ligne coché
 9. L'application par défaut d'une famille. Proposé : la première branchée devient le défaut sans rien demander, et le titulaire la change dans les Réglages. Le réglage demande une planche dans la toile ; la bêta peut partir sans, avec la seule règle de la première branchée.
 10. Les durées de garde : 400 jours pour les mesures dans l'instance, et une durée à fixer pour les propositions et les sorties closes, qui n'ont aucune fin aujourd'hui. Tranché le 14.12.2026 (lot S9) : mesures 400 jours, propositions closes 90 jours, sorties closes et épisodes 400 jours.
 11. N en deux moitiés (les lectures pour la bêta, les écritures après le socle), ou d'un seul trait avant la bêta, pour 25 à 40 heures.
+12. Le bloc P (Pipedrive complet, 17.12.2026). Ce que « gestion complète » couvre : les objets (personnes, organisations, affaires, activités, notes, produits, fichiers) et, pour chacun, lire, créer, modifier. La modification d'un champ déjà rempli : proposée avec l'ancienne valeur montrée, ou refusée. Les workflows de l'immobilier de P3 et leurs noms. Les événements de Pipedrive reçus en direct (une affaire qui change d'étape) demandent une route nouvelle : hors du lot, sauf décision.
 
 ## Annexe A. Les applications de remplacement
 
@@ -607,6 +624,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] A9, rendez-vous, design, temps (PR 584 ; Harvest et Toggl, famille `suivi_temps`, `temps-a-facturer` ; Calendly, Cal.com, Zoom, Microsoft Bookings, Figma, Canva et Miro sortis sans geste ; Clockify attend un adaptateur ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] G, Google par l'adresse (PR 594 ; lectures de Docs et de Sheets ; écritures, Drive et OneNote hors du lot ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] RF, le rattachement final (PR 599 ; 31 ajouts, 23 retraits, 217 et 104, annexe F)
+- [ ] P, Pipedrive complet (écart du 17.12.2026 ; P0 à P4, pour début janvier 2027)
 
 ### Les applications
 
