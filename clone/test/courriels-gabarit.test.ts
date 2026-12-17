@@ -47,6 +47,7 @@ interface Entree {
  */
 const TOILE: Record<string, Partial<Entree>> = {
   "a-essai": { details: [["Offre", "Plus, au mois"], ["Le 4 déc.", "199 CHF"]] },
+  "a-reste": { titre: "Il reste 1 200 crédits jusqu'au\u00a01 janv.", jauge: undefined },
   "a-refus": { titre: "Le paiement de\u00a0199\u00a0CHF du\u00a01\u00a0déc.\u00a02026 a\u00a0été\u00a0refusé", intro: undefined, details: undefined, corps: ["Sans paiement, Nilo se met en pause le 15 déc. 2026."] },
 };
 const maquette = (MAQUETTE as Entree[]).map((m) => (TOILE[m.id] ? { ...m, ...TOILE[m.id], titre_telephone: undefined } : m));
@@ -264,11 +265,33 @@ describe("gabarit des e-mails, maquette v55", () => {
     expect(piege.html).not.toContain("<b>Zo</b>");
   });
 
+  it("crédits à 20 % : le titre de la toile (Mail-Credits-20), la date de fin comprise, sans jauge", () => {
+    const credits = "https://app.megga.ai/clone/reglages/forfait";
+    const titre = "Il reste 72 crédits jusqu'au\u00a016 déc.";
+    for (const theme of THEMES) {
+      const r = rendreCourriel({ id: "a-reste", reste: 72, fin: "16 déc.", lien: credits, lienUsage: `${credits}#usage` }, { theme });
+      const h = r.html;
+      expect(r.sujet).toBe(francais("Il vous reste 20 % de vos crédits"));
+      expect(h).toContain(`>${T(titre)}</h1>`);
+      expect(h).not.toContain(" sur ");
+      // Le lien discret à gauche, le bouton à droite, comme la toile.
+      expect(h.indexOf(`>${T("Continuer à l'usage")}</a>`)).toBeGreaterThan(0);
+      expect(h.indexOf(`>${T("Continuer à l'usage")}</a>`)).toBeLessThan(h.indexOf(`>${T("Acheter des crédits")}</a>`));
+      expect(r.texte).toContain(francais(titre));
+      expect(r.texte.split("\n").filter((l) => l.includes("72"))).toEqual([francais(titre)]);
+    }
+    // L'usage déjà allumé : le bouton seul.
+    const usage = rendreCourriel({ id: "a-reste", reste: 1, fin: "16 déc.", lien: credits });
+    expect(usage.html).toContain(`>${T("Il reste 1 crédit jusqu'au\u00a016 déc.")}</h1>`);
+    expect(usage.html).not.toContain(T("Continuer à l'usage"));
+  });
+
   it("titres repris de la toile : chaque ligne se coupe entre deux groupes, au téléphone et sous 360 px", () => {
     const L = "https://app.megga.ai";
     const z = { prenom: "Zephi", mascotte: "zephi" as const };
     const attendu: [DonneesCourriel, string[]][] = [
       [{ id: "a-refus", agent: z, montant: "20 CHF", date: "16 nov.", datePause: "30 nov.", lien: L }, ["Le paiement", "de 20 CHF", "du 16 nov.", "a été refusé"]],
+      [{ id: "a-reste", reste: 72, fin: "16 déc.", lien: L }, ["Il reste 72 crédits", "jusqu'au 16 déc."]],
     ];
     const espaces = (l: string) => l.replace(/\u00a0/g, " ");
     for (const [d, lignes] of attendu) {

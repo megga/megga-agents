@@ -540,7 +540,7 @@ export async function alerter(m: Magasin, quoi?: "plafond" | "refus", montant = 
   }
   // Le seuil sur tout ce qui reste (les achetés et les offerts compris) ; l'usage déjà allumé n'est pas reproposé.
   if (j.reste <= total * SEUIL_RESTE && une("alerte_20"))
-    await envoyerService(m, () => ({ id: "a-reste", reste: j.reste, total, fin: dateCourriel(m, fin, false), lien: forfait, ...(usage ? {} : { lienUsage: forfait }) }));
+    await envoyerService(m, () => ({ id: "a-reste", reste: j.reste, fin: dateCourriel(m, fin, false), lien: forfait, ...(usage ? {} : { lienUsage: forfait }) }));
 }
 
 // ---------- Les e-mails de l'abonnement (gabarit commun, maquette v55) ----------

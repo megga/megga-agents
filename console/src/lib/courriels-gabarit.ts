@@ -97,7 +97,7 @@ export type DonneesCourriel =
   | { id: "a-plafond"; plafond: string; lien: string; lienCredits: string }
   | { id: "a-usage"; montant: string; date: string; lien: string }
   | { id: "a-epuises"; fin: string; lien: string; lienUsage?: string }
-  | { id: "a-reste"; reste: number; total: number; fin: string; lien: string; lienUsage?: string }
+  | { id: "a-reste"; reste: number; fin: string; lien: string; lienUsage?: string }
   | { id: "p-inscrit"; credits: number; lien: string }
   | { id: "p-filleul"; credits: number; lien: string; lienParrainer: string }
   | { id: "p-parrain"; credits: number; recompenses: number; plafond: number; lien: string }
@@ -628,18 +628,17 @@ function modele(d: DonneesCourriel, images: string): Modele {
         bouton: b("Acheter des crédits", d.lien),
         aide: true,
       };
-    case "a-reste": {
-      const part = d.total > 0 ? Math.max(0, Math.min(100, Math.round((d.reste / d.total) * 100))) : 0;
+    case "a-reste":
+      // Repris de la toile (Mail-Credits-20, T-Mail-Credits-20) : la date de fin passe dans le titre, sans jauge. La
+      // mascotte, l'aperçu et la ligne d'aide restent ceux de v55, que la toile n'a pas.
       return {
         sujet: "Il vous reste 20 % de vos crédits",
         apercu: `Il reste ${pluriel(d.reste, "crédit")} jusqu'au ${d.fin}`,
-        titre: `Il reste ${pluriel(d.reste, "crédit")}`,
-        jauge: [part, `${nombre(d.reste)} sur ${nombre(d.total)}, jusqu'au ${d.fin}`],
+        titre: `Il reste ${pluriel(d.reste, "crédit")} ${lie(`jusqu'au ${d.fin}`)}`,
         lien: d.lienUsage ? b("Continuer à l'usage", d.lienUsage) : undefined,
         bouton: b("Acheter des crédits", d.lien),
         aide: true,
       };
-    }
     case "p-inscrit":
       return {
         sujet: "Quelqu'un a rejoint MEGGA grâce à vous",
