@@ -38,12 +38,18 @@ const W19: Record<string, { famille: string; geste: string; specialistes: string
   [ABONNE]: { famille: "emailing", geste: "emailing__ajouter_contact", specialistes: ["marketing-email-strategist", "marketing-growth-hacker", "sales-offer-lead-gen-strategist", "customer-success-manager", "sales-outreach"] },
   [RESULTATS]: {
     famille: "reseaux_sociaux", geste: "reseaux_sociaux__resultats",
-    specialistes: ["marketing-social-media-strategist", "marketing-video-optimization-specialist", "marketing-instagram-curator", "marketing-content-creator", "marketing-carousel-growth-engine", "marketing-growth-hacker"],
+    specialistes: [
+      "marketing-social-media-strategist", "marketing-video-optimization-specialist", "marketing-instagram-curator", "marketing-content-creator", "marketing-carousel-growth-engine", "marketing-growth-hacker",
+      // Le bloc RF du plan 29, en fin de liste.
+      "marketing-global-podcast-strategist",
+    ],
   },
   [TERMES]: { famille: "publicite", geste: "publicite__termes_recherche", specialistes: ["paid-media-search-query-analyst", "paid-media-ppc-strategist", "paid-media-auditor", "paid-media-tracking-specialist", "marketing-growth-hacker"] },
   [ACQUISITION]: { famille: "analytique", geste: "analytique__sources", specialistes: ["support-analytics-reporter", "marketing-growth-hacker", "marketing-seo-specialist", "paid-media-tracking-specialist"] },
-  [PAGES]: { famille: "referencement", geste: "referencement__pages", specialistes: ["marketing-seo-specialist", "marketing-aeo-foundations", "marketing-agentic-search-optimizer", "marketing-ai-citation-strategist"] },
-  [PAGE]: { famille: "site_web", geste: "site_web__creer_page", specialistes: ["engineering-cms-developer", "marketing-content-creator", "marketing-seo-specialist", "sales-offer-lead-gen-strategist", "marketing-aeo-foundations"] },
+  // Le bloc RF du plan 29 retire deux spécialistes des pages à retravailler, et engineering-cms-developer de la page créée :
+  // marketing-content-creator porte désormais la copie du clone.
+  [PAGES]: { famille: "referencement", geste: "referencement__pages", specialistes: ["marketing-seo-specialist", "marketing-ai-citation-strategist"] },
+  [PAGE]: { famille: "site_web", geste: "site_web__creer_page", specialistes: ["marketing-content-creator", "marketing-seo-specialist", "sales-offer-lead-gen-strategist", "marketing-aeo-foundations"] },
   [AVIS]: { famille: "avis_clients", geste: "avis_clients__avis_recents", specialistes: ["customer-service", "hospitality-guest-services", "retail-customer-returns", "customer-success-manager", "marketing-social-media-strategist"] },
 };
 

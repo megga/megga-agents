@@ -1,7 +1,7 @@
 [
   {
     "nom": "tableau-publicite-semaine",
-    "specialistes": ["paid-media-ppc-strategist", "paid-media-auditor", "marketing-growth-hacker", "paid-media-programmatic-buyer", "paid-media-search-query-analyst", "paid-media-tracking-specialist"],
+    "specialistes": ["paid-media-ppc-strategist", "paid-media-auditor", "marketing-growth-hacker", "paid-media-programmatic-buyer", "paid-media-search-query-analyst", "paid-media-tracking-specialist", "paid-media-creative-strategist", "paid-media-paid-social-strategist"],
     "workflow": {
       "description": "Le tableau de la semaine : lire les résultats des campagnes des sept derniers jours dans la régie publicitaire branchée, les résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },

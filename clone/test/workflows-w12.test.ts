@@ -83,6 +83,8 @@ const INVISIBLES = ["\u034F", "\u3164", "\u115F", "\uFFA0", "\uFE0F", "\u{E0100}
 const RETENUS = [
   "data-consolidation-agent", "sales-data-extraction-agent", "project-management-experiment-tracker", "finance-fpa-analyst", "specialized-pricing-analyst", "gis-analyst",
   "marketing-x-twitter-intelligence-analyst",
+  // Le bloc RF du plan 29, en fin de liste.
+  "accounts-payable-agent", "finance-bookkeeper-controller",
 ];
 
 beforeEach(async () => {
@@ -338,8 +340,8 @@ describe("le workflow de W12 : relu au chargement", () => {
     expect(x.workflow.metadata).toEqual({ version: 1, source: "MEGGA" });
     expect(Object.keys(x.workflow.inputSchema.properties)).toEqual(["base", "table", ...Array.from({ length: 8 }, (_, i) => [`colonne_${i + 1}`, `valeur_${i + 1}`]).flat()]);
     expect(x.workflow.inputSchema.required).toEqual(["base", "table", "colonne_1", "valeur_1"]);
-    // Chaque spécialiste a Airtable parmi ses applications, et n'avait aucun autre workflow (W13 rattache à certains d'entre eux
-    // le rapport d'une table, W14 les échéances d'une table et le calendrier éditorial).
+    // Chaque spécialiste a Airtable parmi ses applications ; les sept de W12 n'avaient aucun autre workflow (W13 rattache à
+    // certains d'entre eux le rapport d'une table, W14 les échéances d'une table et le calendrier éditorial).
     for (const s of RETENUS) {
       expect(applicationsDe(definition(), s), s).toContain("airtable");
       // S3 : d'autres workflows ont pu lui être rattachés depuis (W13, W14).

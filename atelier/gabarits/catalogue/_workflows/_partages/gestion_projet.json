@@ -1,7 +1,7 @@
 [
   {
     "nom": "point-avancement",
-    "specialistes": ["project-manager-senior", "project-management-project-shepherd", "operations-manager", "product-manager", "product-sprint-prioritizer", "project-management-studio-producer", "specialized-chief-of-staff"],
+    "specialistes": ["project-manager-senior", "project-management-project-shepherd", "operations-manager", "product-manager", "product-sprint-prioritizer", "project-management-studio-producer", "specialized-chief-of-staff", "ma-integration-manager"],
     "workflow": {
       "description": "Le point d'avancement : lire les tâches dans l'outil de gestion de projet branché, les résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -27,7 +27,7 @@
   },
   {
     "nom": "taches-compte-rendu",
-    "specialistes": ["project-management-meeting-notes-specialist", "project-manager-senior", "specialized-chief-of-staff", "product-manager", "product-sprint-prioritizer", "project-management-studio-producer", "project-management-jira-workflow-steward", "ma-integration-manager", "specialized-workflow-architect"],
+    "specialistes": ["project-management-meeting-notes-specialist", "project-manager-senior", "specialized-chief-of-staff", "product-manager", "product-sprint-prioritizer", "project-management-studio-producer", "project-management-jira-workflow-steward", "ma-integration-manager", "engineering-incident-response-commander", "project-management-project-shepherd"],
     "workflow": {
       "description": "Les tâches d'un compte rendu : tirer les tâches du compte rendu donné, proposer chacune dans l'outil de gestion de projet branché, dans l'équipe donnée.",
       "metadata": { "version": 1, "source": "MEGGA" },
@@ -144,7 +144,7 @@
   },
   {
     "nom": "creer-tache",
-    "specialistes": ["project-manager-senior", "project-management-meeting-notes-specialist", "project-management-project-shepherd", "product-sprint-prioritizer", "specialized-chief-of-staff", "project-management-jira-workflow-steward", "engineering-incident-response-commander", "ma-integration-manager", "security-compliance-auditor"],
+    "specialistes": ["project-manager-senior", "project-management-meeting-notes-specialist", "project-management-project-shepherd", "product-sprint-prioritizer", "specialized-chief-of-staff", "project-management-jira-workflow-steward", "engineering-incident-response-commander", "ma-integration-manager", "security-compliance-auditor", "product-manager", "testing-evidence-collector"],
     "workflow": {
       "description": "Créer une tâche : la proposer dans l'outil de gestion de projet branché, dans l'équipe donnée, avec son échéance.",
       "metadata": { "version": 1, "source": "MEGGA" },
@@ -211,7 +211,7 @@
   },
   {
     "nom": "tache-depuis-mail",
-    "specialistes": ["project-manager-senior", "project-management-project-shepherd", "specialized-chief-of-staff", "project-management-meeting-notes-specialist", "product-manager", "project-management-studio-producer", "project-management-jira-workflow-steward", "operations-manager"],
+    "specialistes": ["project-manager-senior", "project-management-project-shepherd", "specialized-chief-of-staff", "product-manager", "project-management-studio-producer", "project-management-jira-workflow-steward", "operations-manager"],
     "workflow": {
       "description": "Les tâches d'un e-mail : lire l'e-mail reçu, en tirer les tâches, dix au plus, proposer chacune dans l'outil de gestion de projet branché, dans l'équipe donnée.",
       "metadata": { "version": 1, "source": "MEGGA" },

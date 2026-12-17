@@ -91,11 +91,8 @@ async function titulaireAvec(courriel: string, ...applis: ("wordpress" | "pandad
 }
 
 const W11 = ["preparer-signature", "envoyer-a-signer", "relancer-signature", "rediger-article"];
-const SIGNATURE = ["sales-proposal-strategist", "hr-onboarding", "legal-client-intake", "legal-document-review", "loan-officer-assistant", "real-estate-buyer-seller"];
-const ARTICLE = [
-  "marketing-content-creator", "marketing-seo-specialist", "marketing-multi-platform-publisher", "marketing-aeo-foundations", "marketing-agentic-search-optimizer",
-  "marketing-baidu-seo-specialist", "engineering-cms-developer",
-];
+const SIGNATURE = ["sales-proposal-strategist", "hr-onboarding", "legal-client-intake", "loan-officer-assistant", "real-estate-buyer-seller"];
+const ARTICLE = ["marketing-content-creator", "marketing-seo-specialist", "marketing-baidu-seo-specialist"];
 const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
 const copie = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
 const outilsDe = (id: string) => toutesLesEtapes(WORKFLOWS.get(id)!).flatMap((e) => (e.type === "tool" ? [e.toolId as string] : []));

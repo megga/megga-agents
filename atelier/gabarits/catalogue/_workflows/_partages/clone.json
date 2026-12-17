@@ -14,7 +14,8 @@
       "healthcare-customer-service",
       "hospitality-guest-services",
       "study-abroad-advisor",
-      "loan-officer-assistant"
+      "loan-officer-assistant",
+      "healthcare-aging-parent-care-companion"
     ],
     "workflow": {
       "description": "Fixer un rendez-vous demandé par e-mail : lire la demande, vérifier que le créneau de l'entrée est libre dans l'agenda, le proposer par e-mail, le revérifier, créer l'événement à ce créneau.",
@@ -161,7 +162,7 @@
   },
   {
     "nom": "compte-rendu",
-    "specialistes": ["project-management-meeting-notes-specialist", "specialized-chief-of-staff", "project-manager-senior", "product-manager", "project-management-studio-producer", "ma-integration-manager", "change-management-consultant"],
+    "specialistes": ["project-management-meeting-notes-specialist", "specialized-chief-of-staff", "project-manager-senior", "product-manager", "project-management-studio-producer", "ma-integration-manager", "change-management-consultant", "engineering-incident-response-commander"],
     "workflow": {
       "description": "Le compte rendu d'une réunion : voir la réunion dans l'agenda, rédiger le compte rendu d'après les notes données, le proposer par e-mail à l'adresse donnée.",
       "metadata": { "version": 1, "source": "MEGGA" },
@@ -249,7 +250,8 @@
       "healthcare-customer-service",
       "legal-client-intake",
       "real-estate-buyer-seller",
-      "loan-officer-assistant"
+      "loan-officer-assistant",
+      "recruitment-specialist"
     ],
     "workflow": {
       "description": "Rappeler les rendez-vous de demain : lire l'agenda du jour suivant, puis proposer à la personne de chaque rendez-vous, dix au plus, un e-mail de rappel qui ne donne que la date et l'heure. Si une seule adresse n'est pas confirmée, le workflow s'arrête sans rien rédiger ni proposer.",
@@ -436,7 +438,8 @@
     "specialistes": [
       "loan-officer-assistant",
       "legal-client-intake",
-      "real-estate-buyer-seller"
+      "real-estate-buyer-seller",
+      "hr-onboarding"
     ],
     "workflow": {
       "description": "Relancer pour des pièces manquantes : chercher les e-mails reçus de la personne, puis lui proposer une relance qui nomme les pièces de la liste donnée qu'aucun objet de ses e-mails ne montre envoyées ; rien n'est proposé s'il ne manque rien.",
@@ -510,7 +513,8 @@
       "marketing-content-creator",
       "paid-media-creative-strategist",
       "marketing-video-optimization-specialist",
-      "real-estate-buyer-seller"
+      "real-estate-buyer-seller",
+      "marketing-social-media-strategist"
     ],
     "workflow": {
       "description": "Décliner un texte : en rédiger une version pour chaque format demandé, sans rien ajouter au texte donné, et l'envoyer au titulaire par e-mail.",
@@ -572,7 +576,6 @@
     "specialistes": [
       "paid-media-creative-strategist",
       "paid-media-ppc-strategist",
-      "paid-media-paid-social-strategist",
       "real-estate-buyer-seller"
     ],
     "workflow": {
