@@ -40,7 +40,15 @@ interface Entree {
   /** Les lignes du titre dans mails.html, colonne d'iPhone de 390 px (carte de 350 px), relevées dans Chromium. */
   titre_telephone?: string[];
 }
-const maquette = MAQUETTE as Entree[];
+/**
+ * Les e-mails de v55 repris de la toile (planches Mail-* et T-Mail-*) : ce qui change par rapport à v55, rendu avec
+ * les données de v55 (courriels-exemples.ts). Le titre du téléphone de la toile n'a pas de mascotte : ses coupures ne se
+ * comparent pas à celles de v55, seulement à la largeur du coin (essai « titre du téléphone »).
+ */
+const TOILE: Record<string, Partial<Entree>> = {
+  "a-essai": { details: [["Offre", "Plus, au mois"], ["Le 4 déc.", "199 CHF"]] },
+};
+const maquette = (MAQUETTE as Entree[]).map((m) => (TOILE[m.id] ? { ...m, ...TOILE[m.id], titre_telephone: undefined } : m));
 const T = (s: string) => echapper(francais(s));
 const THEMES = ["clair", "sombre"] as const;
 
@@ -122,7 +130,7 @@ describe("gabarit des e-mails, maquette v55", () => {
       const lignes = titreTelephone(d)!;
       const largeur = largeurTitreTelephone(d.id)!;
       expect(lignes.join(" "), m.id).toBe(francais(m.titre));
-      expect(lignes, m.id).toEqual(m.titre_telephone!.map(francais));
+      if (m.titre_telephone) expect(lignes, m.id).toEqual(m.titre_telephone.map(francais));
       for (const l of lignes) if (l.includes(" ")) expect(largeurTitre(l), `${m.id} : ${l}`).toBeLessThanOrEqual(largeur);
       const h = rendreCourriel(d).html;
       // Les retours à la ligne sont écrits ; sans nowrap, le titre se replie sur un écran plus étroit que 390 px.
@@ -205,6 +213,26 @@ describe("gabarit des e-mails, maquette v55", () => {
     // L'essai, rappel voisin, n'a pas la phrase : v55 ne la lui donne pas, et la toile non plus (Mail-Essai).
     const essai = EXEMPLES.find((e) => e.id === "a-essai") as DonneesCourriel;
     expect(rendreCourriel(essai).texte).not.toContain(francais(phrase));
+  });
+
+  it("fin de l'essai : le récapitulatif de la toile (Mail-Essai), l'offre suivie de son rythme", () => {
+    const lien = "https://app.megga.ai/clone/reglages/forfait";
+    for (const theme of THEMES) {
+      const r = rendreCourriel({ id: "a-essai", offre: "Plus", rythme: "mois", date: "6 déc.", prix: "20 CHF", jours: 3, lien }, { theme });
+      const h = r.html;
+      expect(r.sujet).toBe(francais("Votre essai se termine le 6 déc."));
+      expect(h).toContain(`>${T("Votre essai se termine dans 3 jours")}</h1>`);
+      // Dans l'ordre de la toile : l'offre, la date et le prix, puis le bouton ; ni accroche ni phrase.
+      const ordre = ["Offre", "Plus, au mois", "Le 6 déc.", "20 CHF", "Gérer mon abonnement"].map((t) => h.indexOf(`>${T(t)}<`));
+      for (const i of ordre) expect(i).toBeGreaterThan(0);
+      expect(ordre).toEqual([...ordre].sort((a, b) => a - b));
+      expect(h).not.toContain("max-width:56%");
+      expect(h).toContain(`href="${lien}"`);
+      expect(r.texte).toContain(francais("Offre : Plus, au mois"));
+      expect(r.texte).toContain(francais("Le 6 déc. : 20 CHF"));
+    }
+    const annuel = rendreCourriel({ id: "a-essai", offre: "Pro", rythme: "an", date: "6 déc.", prix: "1 990 CHF", jours: 3, lien });
+    expect(annuel.html).toContain(`>${T("Pro, à l'année")}<`);
   });
 
   it("veille : l'e-mail de la toile (Mail-Veille), absent de v55, sans mascotte, le bouton vers une offre", () => {

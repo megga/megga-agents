@@ -591,7 +591,9 @@ export async function echeance(m: Magasin, d: Record<string, unknown>): Promise<
   } else if (d.quoi === "essai") {
     const fin = Number(d.fin);
     if (e !== "essai" || nombre(m, "abo_fin_essai") !== fin || nombre(m, "abo_arret")) return;
-    await envoyerService(m, () => ({ id: "a-essai", ...offreEtPrix(m), date: dateCourriel(m, fin, false), jours: joursAvant(fin), lien: lienConsole(m, "forfait") }));
+    // L'offre et son rythme (« Plus, au mois »), comme la toile (Mail-Essai).
+    const rythme = (m.reglage("abo_rythme") as Rythme | null) ?? "mois";
+    await envoyerService(m, () => ({ id: "a-essai", ...offreEtPrix(m), rythme, date: dateCourriel(m, fin, false), jours: joursAvant(fin), lien: lienConsole(m, "forfait") }));
   } else if (d.quoi === "renouvellement") {
     const fin = Number(d.fin);
     if (e !== "actif" || m.reglage("abo_rythme") !== "an" || nombre(m, "abo_fin") !== fin || nombre(m, "abo_arret")) return;

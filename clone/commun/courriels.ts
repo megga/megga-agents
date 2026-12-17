@@ -61,6 +61,9 @@ export interface Agent {
 export interface AgentParlant extends Agent {
   couleur: string;
 }
+/** Le rythme de l'abonnement, écrit après l'offre (« Plus, au mois »). */
+export type Rythme = "mois" | "an";
+const RYTHMES: Record<Rythme, string> = { mois: "au mois", an: "à l'année" };
 /** Un moyen de paiement : « Visa », « 4242 ». */
 export interface Carte {
   marque: string;
@@ -89,7 +92,7 @@ export type DonneesCourriel =
   | { id: "a-pause"; agent: Agent; montant: string; date: string; lien: string }
   | { id: "a-veille"; agent: Agent; date: string; lien: string }
   | { id: "a-effacement"; date: string; lien: string }
-  | { id: "a-essai"; offre: string; date: string; prix: string; jours: number; lien: string }
+  | { id: "a-essai"; offre: string; rythme: Rythme; date: string; prix: string; jours: number; lien: string }
   | { id: "a-renouvellement"; offre: string; date: string; prix: string; jours: number; lien: string }
   | { id: "a-plafond"; plafond: string; lien: string; lienCredits: string }
   | { id: "a-usage"; montant: string; date: string; lien: string }
@@ -560,11 +563,13 @@ function modele(d: DonneesCourriel, images: string): Modele {
         aide: true,
       };
     case "a-essai":
+      // Repris de la toile (Mail-Essai, T-Mail-Essai) : l'offre suivie de son rythme (« Plus, au mois »). Le reste était
+      // déjà celui de la toile ; la mascotte, l'aperçu et la ligne d'aide restent ceux de v55, que la toile n'a pas.
       return {
         sujet: `Votre essai se termine le ${d.date}`,
         apercu: `Offre ${d.offre}, ${d.prix} le ${d.date}`,
         titre: `Votre essai se termine dans ${pluriel(d.jours, "jour")}`,
-        details: [["Offre", d.offre], [`Le ${d.date}`, d.prix]],
+        details: [["Offre", `${d.offre}, ${RYTHMES[d.rythme]}`], [`Le ${d.date}`, d.prix]],
         bouton: b("Gérer mon abonnement", d.lien),
         aide: true,
       };
