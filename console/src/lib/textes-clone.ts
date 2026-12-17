@@ -871,6 +871,9 @@ export const TC = {
   // L'onboarding (lot 6 de l'audit ; toile « Logiciel du clone », page Onboarding, v270, validée par Julien) : une question par
   // écran, avant le logiciel.
   premiersPas: {
+    // Le bouton de langue de l'en-tête et sa liste (la toile, Outils), au signe près.
+    langue: "Langue",
+    langues: ["Deutsch", "English", "العربية", "বাংলা", "Български", "Català", "简体中文", "繁體中文", "한국어", "Hrvatski", "Dansk", "Español", "Eesti", "Suomi", "Français", "Ελληνικά", "עברית", "हिन्दी", "Magyar", "Bahasa Indonesia", "Gaeilge", "Íslenska", "Italiano", "日本語", "Latviešu", "Lietuvių", "Bahasa Melayu", "Nederlands", "Norsk", "اردو", "فارسی", "Polski", "Português (Brasil)", "Português (Portugal)", "Română", "Rumantsch", "Русский", "Српски", "Slovenčina", "Slovenščina", "Svenska", "Kiswahili", "Filipino", "தமிழ்", "Čeština", "ไทย", "Türkçe", "Українська", "Tiếng Việt"],
     question: (n: number) => `Question ${n} sur 6`,
     choisirClone: (prenom: string) => (prenom ? `${prenom}, choisissez votre clone` : "Choisissez votre clone"),
     importerAvatar: "Importer un avatar",
