@@ -44,6 +44,8 @@ Routes :
   GET  /site/journal   qui a écrit à l'agent, pour la page « Alix » de la gestion ([?jours=], clé SITE_CLE)
   GET  /site/fiche-pdf la fiche PDF d'une annonce, pour la gestion du site (?slug=&version=marque|anonyme&langue=fr|en,
                        en-tête X-Gestion-Compte, clé SITE_CLE) : composée comme fiche_pdf, rendue en pièce jointe, rien sur WhatsApp
+  POST /site/fiche-pdf?carte=1 {slug, version, langue, fiche} la carte des pages d'un brouillon de fiche, pour l'éditeur de
+                       la gestion : {pages, hauteur_utile, carte, photos}, rien d'écrit (même clé, même en-tête ; 256 Kio au plus)
   POST /site/dictee    {mots?} une session de dictée en direct pour la gestion (noyau/dictee.py) : {jeton, adresse, mots, duree},
                        le jeton d'ElevenLabs à usage unique (clé SITE_CLE ; sans ELEVENLABS_API_KEY, 404)
   POST /site/dictee/propre {texte, mots?} le texte dicté remis au propre par le modèle principal : {texte} (clé SITE_CLE)
@@ -116,6 +118,9 @@ DELAI_ARRET_RECOPIE = 15.0
 ECHANTILLON_S = 5.0
 # Le second passage d'un effacement (ce qui s'écrit encore pour la personne hors de son tour).
 EFFACEMENT_SECOND_S = 60.0
+# Le brouillon d'une fiche envoyé par l'éditeur de la gestion (POST /site/fiche-pdf?carte=1) : 40 000 caractères de texte
+# au plus pour le compositeur (CARACTERES_MAX), jusqu'à 4 octets chacun, ses blocs, ses 80 chemins de photo.
+BROUILLON_FICHE_OCTETS = 256 * 1024
 EN_FOND: set = set()
 CLES = ("ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY")
 
@@ -924,6 +929,69 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(502, "fiche non composée")
         return Response(bytes(pdf), media_type="application/pdf",
                         headers={"content-disposition": f'attachment; filename="{nom}"', "cache-control": "no-store"})
+
+    @app.post("/site/fiche-pdf")
+    async def site_fiche_apercu(requete: Request, carte: str = ""):
+        """La carte des pages d'un brouillon de fiche, pour l'éditeur de la gestion du site (étape 5 du plan de la fiche
+        PDF, 17.12.2026) : ?carte=1, corps {slug, version, langue, fiche}, `fiche` les six champs en cours d'édition,
+        composés par-dessus l'annonce (apercu_du_site) avec les mêmes filets que le PDF, sans rien écrire. Rend {pages,
+        hauteur_utile, carte, photos}. Le compte, la clé et les refus comme GET /site/fiche-pdf ; une fiche que le
+        compositeur ou le contrôle anonyme refuse : 422 avec sa raison."""
+        s = services_fiche
+        if s is None or not s.modele_fiche or len(cle_site) < 32:
+            return erreur(404, "introuvable")
+        jeton = (requete.headers.get("authorization") or "").removeprefix("Bearer ").strip()
+        if not hmac.compare_digest(jeton.encode(), cle_site.encode()):
+            return erreur(401, "clé refusée")
+        if carte != "1":
+            return erreur(400, "carte=1")
+        # La porte exige content-length, mais rien ne garantit qu'il survive au passage par l'objet de l'agent jusqu'au
+        # conteneur (un corps peut y arriver découpé, sans longueur) : annoncée, elle est vérifiée d'abord ; dans tous
+        # les cas, la lecture s'arrête au-delà de BROUILLON_FICHE_OCTETS.
+        longueur = requete.headers.get("content-length")
+        if longueur is not None and not longueur.isdigit():
+            return erreur(400, "longueur illisible")
+        if longueur is not None and int(longueur) > BROUILLON_FICHE_OCTETS:
+            return erreur(413, "fiche trop grosse")
+        morceaux, lus = [], 0
+        async for morceau in requete.stream():
+            lus += len(morceau)
+            if lus > BROUILLON_FICHE_OCTETS:
+                return erreur(413, "fiche trop grosse")
+            morceaux.append(morceau)
+        brut = b"".join(morceaux)
+        try:
+            corps = json.loads(brut)
+        except ValueError:
+            corps = None
+        if not isinstance(corps, dict):
+            return erreur(400, "corps : {slug, version, langue, fiche}")
+        slug, version, langue = corps.get("slug"), corps.get("version"), corps.get("langue")
+        if (not isinstance(slug, str) or not re.fullmatch(r"[a-z0-9-]{1,120}", slug) or version not in ("marque", "anonyme")
+                or langue not in ("fr", "en")):
+            return erreur(400, "slug, version (marque ou anonyme), langue (fr ou en)")
+        comptes = list(dict.fromkeys(s.personnes.gestionnaires.values()))
+        if not comptes:
+            return erreur(404, "introuvable")
+        compte = (requete.headers.get("x-gestion-compte") or "").strip()
+        compte = compte if compte in comptes else comptes[0]
+        from packs.immobilier import fiche as fiches_mod
+        from packs.immobilier.annonces import BrouillonIllisible, apercu_du_site
+        from packs.immobilier.gestion import GestionErreur
+
+        try:
+            apercu = await apercu_du_site(s, compte, slug, version, langue, corps.get("fiche"))
+        except BrouillonIllisible as e:
+            return erreur(400, str(e))
+        except fiches_mod.FicheRefusee as e:
+            return erreur(422, "fiche refusée", {"cache-control": "no-store"}, raison=e.raison)
+        except Exception as e:
+            cause = e if isinstance(e, GestionErreur) else e.__cause__
+            if isinstance(cause, GestionErreur) and cause.statut == 404:
+                return erreur(404, "annonce inconnue")
+            log.error("aperçu de fiche non composé (%s, %s) : %s", conf.id, slug, _message(cause or e))
+            return erreur(502, "fiche non composée")
+        return JSONResponse(apercu, headers={"cache-control": "no-store"})
 
     # La remise au propre d'un texte dicté : le modèle principal en service, une consigne à part (noyau/dictee_consigne.py).
     remettre = remettre or dictees.remise(lambda: _redactrice(conversations.conf, cles))

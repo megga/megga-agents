@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import hashlib
+import io
 import logging
 import re
 import secrets
@@ -24,6 +25,7 @@ import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import quote
 
 from agno.run import RunContext
 
@@ -649,12 +651,13 @@ async def controler_anonyme(s: Services, fiche: dict, noms: list[str], version: 
 
 
 async def fiche_du_site(s: Services, compte: str, slug: str, version: str, langue: str, sans_prix: bool, maximum: int | None = None,
-                        choisir: bool = True, lue: dict | None = None) -> tuple[bytes, str, dict]:
+                        choisir: bool = True, lue: dict | None = None, noter: bool = True) -> tuple[bytes, str, dict]:
     """La fiche PDF d'une annonce du site : (octets, nom du fichier, fiche, avec le bilan de ses photos dans
     « photos_fiche »). Toutes ses photos, sauf si `maximum` en demande moins ; Claude choisit la couverture et l'ordre,
     sauf `choisir` faux (l'ordre de l'annonce). Une fiche rangée (enregistree, étape 2 du plan de la fiche PDF) garde
     l'ordre de ses photos, et sa version anonyme se contrôle (controler_anonyme) : ses textes ont pu être changés à la
-    main. `lue` : la fiche déjà lue ({fiche, enregistree}), modifiée par modifier_fiche avant d'être rangée."""
+    main. `lue` : la fiche déjà lue ({fiche, enregistree}), modifiée par modifier_fiche avant d'être rangée. `noter` faux :
+    les défauts ne vont pas au journal (le brouillon de l'éditeur, apercu_du_site)."""
     if not s.modele_fiche:
         raise ValueError("aucun modèle de fiche n'est réglé pour cette agence (réglage de MEGGA)")
     if lue is None:
@@ -676,7 +679,8 @@ async def fiche_du_site(s: Services, compte: str, slug: str, version: str, langu
             await controler_anonyme(s, fiche, fiches.noms_d_agence([], s.marque), version, sans_prix,
                                     await personnes_de_l_agence(s, compte))
     pdf = await fiches.composer(fiche, photos, s.modele_fiche, version, sans_prix, s.marque)
-    noter_defauts(s, pdf, slug)
+    if noter:
+        noter_defauts(s, pdf, slug)
     bilan = bilan_photos(pdf, photos, len(toutes), maximum, illisibles, lourdes, non_traitees)
     return pdf, fiches.nom_de_fichier(fiche.get("titre"), langue), {**fiche, "nb_photos": bilan["posees"], "photos_fiche": bilan}
 
@@ -746,6 +750,97 @@ async def ecrire_fiche(s: Services, compte: str, slug: str, langue: str, fiche: 
             raise ValueError("le site est en cours de mise à jour : réessaie dans une minute, la fiche n'a pas changé") from e
         raise ValueError(f"la gestion du site refuse : {e.message}") from e
     return {**_fiche_lue(r), "enregistree": True}
+
+
+# Le brouillon de l'éditeur de la fiche dans la gestion (étape 5 du plan de la fiche PDF, 17.12.2026) : la gestion envoie les
+# six champs en cours d'édition, le socle les compose par-dessus l'annonce et rend la carte des pages. Rien ne s'écrit.
+class BrouillonIllisible(ValueError):
+    """Le brouillon envoyé par la gestion n'a pas la forme d'une fiche (erreurFiche de sa fiche.mjs) : 400."""
+
+
+_MARQUES_BROUILLON = ("saut", "details", "equipements")
+
+
+def _plein(v) -> bool:
+    return isinstance(v, str) and v.strip() != ""
+
+
+def chemin_photo_du_site(fichier) -> str:
+    """Le chemin d'une photo de l'annonce sous la gestion, comme ficheDe le forme (encodeURIComponent)."""
+    return "/gestion/images/" + quote(str(fichier), safe="-_.!~*'()")
+
+
+def verifier_brouillon(f, photos: set[str]) -> dict:
+    """Les six champs d'un brouillon de fiche, vérifiés comme la gestion vérifie une fiche à ranger (erreurFiche) : sinon
+    BrouillonIllisible. `photos` : les chemins de photo que l'annonce connaît."""
+    if not isinstance(f, dict):
+        raise BrouillonIllisible("la fiche est illisible")
+    if set(f) != set(CHAMPS_FICHE):
+        raise BrouillonIllisible(f"la fiche porte exactement {', '.join(CHAMPS_FICHE)}")
+    if not _plein(f["titre"]):
+        raise BrouillonIllisible("le titre de la fiche est vide")
+    if not isinstance(f["accroche"], str):
+        raise BrouillonIllisible("l'accroche de la fiche doit être un texte")
+    if not isinstance(f["description"], list):
+        raise BrouillonIllisible("la description de la fiche est illisible")
+    for b in f["description"]:
+        bon = (_plein(b) or (isinstance(b, list) and len(b) == 2 and b[0] == "titre" and _plein(b[1]))
+               or (isinstance(b, list) and len(b) == 2 and b[0] == "liste" and isinstance(b[1], list) and b[1]
+                   and all(_plein(x) for x in b[1]))
+               or (isinstance(b, list) and len(b) == 1 and b[0] in _MARQUES_BROUILLON))
+        if not bon:
+            raise BrouillonIllisible("un bloc de la description est illisible")
+    for m in ("details", "equipements"):
+        if sum(1 for b in f["description"] if isinstance(b, list) and b and b[0] == m) > 1:
+            raise BrouillonIllisible(f"la place {'des détails' if m == 'details' else 'des équipements'} apparaît deux fois")
+    if not isinstance(f["details"], list) or not all(
+            isinstance(d, list) and len(d) == 2 and _plein(d[0]) and isinstance(d[1], str) for d in f["details"]):
+        raise BrouillonIllisible("les détails de la fiche sont illisibles")
+    if not isinstance(f["equipements"], list) or not all(_plein(x) for x in f["equipements"]):
+        raise BrouillonIllisible("les équipements de la fiche sont illisibles")
+    if not isinstance(f["photos"], list) or not all(isinstance(p, str) for p in f["photos"]):
+        raise BrouillonIllisible("les photos de la fiche sont illisibles")
+    if len(set(f["photos"])) != len(f["photos"]):
+        raise BrouillonIllisible("une photo apparaît deux fois")
+    if any(p not in photos for p in f["photos"]):
+        raise BrouillonIllisible("une photo de la fiche n'est pas dans l'annonce")
+    if (n := fiche_blocs.elements_du_flux(f)) > fiche_blocs.ELEMENTS_MAX:
+        raise BrouillonIllisible(f"la fiche a trop de paragraphes, puces, détails et équipements ({n}, "
+                                 f"{fiche_blocs.ELEMENTS_MAX} au plus)")
+    return {k: f[k] for k in CHAMPS_FICHE}
+
+
+async def apercu_du_site(s: Services, compte: str, slug: str, version: str, langue: str, brouillon) -> dict:
+    """La carte des pages d'un brouillon de fiche, pour l'éditeur de la gestion : les six champs du brouillon par-dessus
+    la fiche de l'annonce (comme ficheLue : adresse, chiffres, prix, mention de confidentialité et contact restent ceux
+    de l'annonce), composés comme une fiche rangée (fiche_du_site : ses photos dans l'ordre du brouillon, le contrôle de
+    la version anonyme), sans prix jamais retiré, sans rien écrire (ni la fiche, ni le journal). Rend {pages,
+    hauteur_utile, carte, photos} : la carte du service telle quelle (None avec pdfme), le bilan des photos posées.
+    BrouillonIllisible, FicheRefusee, ou ValueError depuis une GestionErreur (en __cause__) comme fiche_du_site."""
+    _langue_de_fiche(langue)
+    try:
+        annonce = (await s.gestion.appel(compte, "GET", f"/annonces/{slug}")).get("annonce") or {}
+        lue = await s.gestion.appel(compte, "GET", f"/annonces/{slug}/fiche", params={"langue": langue})
+    except GestionErreur as e:
+        raise ValueError(f"la gestion du site refuse : {e.message}") from e
+    base = lue.get("fiche") if isinstance(lue.get("fiche"), dict) else {}
+    # Les photos que l'annonce connaît : celles de la fiche lue, et toutes celles de l'annonce (une photo retirée d'une
+    # fiche rangée peut revenir dans le brouillon).
+    connues = {str(p) for p in base.get("photos") or []}
+    connues |= {chemin_photo_du_site(p[0] if isinstance(p, list) and p else p) for p in annonce.get("photos") or []
+                if isinstance(p, (list, str)) and p}
+    champs = verifier_brouillon(brouillon, connues)
+    pdf, _, composee = await fiche_du_site(s, compte, slug, version, langue, False, None, False,
+                                           {"fiche": {**base, **champs}, "enregistree": True}, noter=False)
+    carte = getattr(pdf, "carte", None)
+    if isinstance(carte, list):
+        pages = len(carte)
+    else:
+        from pypdf import PdfReader
+
+        pages = await asyncio.to_thread(lambda: len(PdfReader(io.BytesIO(bytes(pdf))).pages))
+    return {"pages": pages, "hauteur_utile": getattr(pdf, "hauteur_utile", None), "carte": carte,
+            "photos": composee.get("photos_fiche")}
 
 
 def ranger_fiche_hors_site(s: Services, personne: str, fiche: dict, version: str, langue: str, sans_prix: bool,
