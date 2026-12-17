@@ -581,6 +581,37 @@
         }
       }
     },
+    "crm__creer_tache_affaire_lue": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "fiche": { "type": "string" }, "sujet": { "type": "string" }, "corps": { "type": "string" }, "echeance": { "type": "string" } },
+        "required": ["fiche", "sujet", "echeance"]
+      },
+      "applications": {
+        "pipedrive": {
+          "outil": "create_activity",
+          "champs": { "fiche": "deal_id", "sujet": "subject", "corps": "note", "echeance": "due_date" },
+          "libres": ["subject", "note"],
+          "affaires_pipedrive": ["deal_id"]
+        }
+      }
+    },
+    "crm__echeances_affaires": {
+      "genre": "lire",
+      "entree": {
+        "type": "object",
+        "properties": { "tunnel": { "type": "string" }, "champ": { "type": "string" }, "aujourdhui": { "type": "string" }, "jours": { "type": "integer" } },
+        "required": ["tunnel", "champ", "aujourdhui", "jours"]
+      },
+      "applications": {
+        "pipedrive": {
+          "outil": "list_deals_due",
+          "champs": { "tunnel": "pipeline", "champ": "field", "aujourdhui": "today", "jours": "days" },
+          "coupe": "pipedrive_echeances"
+        }
+      }
+    },
     "support_client__demandes_semaine": {
       "genre": "lire",
       "entree": { "type": "object", "properties": {} },

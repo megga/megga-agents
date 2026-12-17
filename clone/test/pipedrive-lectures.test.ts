@@ -423,9 +423,11 @@ describe("les coupes de Pipedrive, faites par le relais", () => {
     ["pipedrive_organisations", "search_organizations", { name: "Essai" }], ["pipedrive_organisation", "get_organization", { id: 3 }],
     // P2 : les affaires ouvertes d'une adresse, que relit la fiche lue d'avancer-affaire.
     ["pipedrive_affaires_ouvertes", "search_open_deals", { email: "ada@exemple.fr" }],
+    // P3 : les échéances d'un tunnel, que lit echeances-mandats.
+    ["pipedrive_echeances", "list_deals_due", { pipeline: "TUNNEL_ESSAI_PIPEDRIVE", field: "Fin de mandat", today: "2027-01-01", days: 365 }],
   ];
 
-  it("neuf coupes de la voie à clé, chacune pour son action ; quatre nommées par un geste, cinq qui attendent le leur", () => {
+  it("dix coupes de la voie à clé, chacune pour son action ; cinq nommées par un geste, cinq qui attendent le leur", () => {
     for (const [nom, outil] of COUPES) {
       expect(COUPES_REPONSE[nom as keyof typeof COUPES_REPONSE], nom).toMatchObject({ application: "pipedrive", outil, cle: true });
       expect(coupeReponseCle(nom, "pipedrive", outil), nom).toBeDefined();
@@ -434,6 +436,7 @@ describe("les coupes de Pipedrive, faites par le relais", () => {
     const nommees = [...GESTES].flatMap(([n, g]) => (g.applications.pipedrive?.coupe ? [[n, g.applications.pipedrive.outil, g.applications.pipedrive.coupe]] : []));
     expect(nommees.sort()).toEqual([
       ["crm__affaire_ouverte", "search_open_deals", "pipedrive_affaires_ouvertes"], ["crm__affaires", "list_deals", "pipedrive_affaires"], ["crm__chercher_contact", "search_persons", "pipedrive_personnes"],
+      ["crm__echeances_affaires", "list_deals_due", "pipedrive_echeances"],
       ["crm__taches_ouvertes", "list_activities", "pipedrive_taches"],
     ]);
   });
