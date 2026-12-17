@@ -177,6 +177,19 @@ export type AlertesEnvoyees = {
   etats: EtatAlerte[];
 };
 export type Gabarit = { id: string; titre: string; description: string; metier: string; reglages: Record<string, unknown> };
+/**
+ * Le solde d'un fournisseur lu par l'atelier (GET /fournisseurs/soldes) : ce qui reste, la référence d'où il part, le jour de sa
+ * remise à zéro (AAAA-MM-JJ) et l'instant du relevé. Un solde que le fournisseur ne dit pas arrive à null. soldes.ts les
+ * vérifie champ par champ : rien de ce qui est lu ici n'est cru tel quel.
+ */
+export type SoldeAtelier = {
+  id: string;
+  unite: string;
+  restant: number | null;
+  reference: number | null;
+  remise_a_zero: string | null;
+  releve_le: string | null;
+};
 
 /** Le journal du moteur (atelier/moteur.py, GET /moteur) : l'onglet Moteur du journal. */
 export type GenreMoteur = "installations" | "base" | "envois";
@@ -433,6 +446,8 @@ const v = (id: string, n: number) => `${c(id)}/versions/${encodeURIComponent(Str
 export const atelier = {
   catalogue: () => lire<Catalogue>("/catalogue"),
   gabarits: () => lire<{ gabarits: Gabarit[] }>("/gabarits"),
+  /** Les soldes des fournisseurs que l'atelier lit lui-même (Santé, bloc Soldes) ; un atelier d'avant n'a pas la route (404). */
+  soldes: () => lire<{ fournisseurs: SoldeAtelier[] }>("/fournisseurs/soldes"),
   clients: () => lire<{ clients: ClientAtelier[]; porte: boolean }>("/clients"),
   /** fiche et logo : absents d'un atelier d'avant le 06.12.2026. */
   client: (id: string) => lire<ClientAtelier & { config: Corps | null; fiche?: FicheEntreprise; logo?: LogoEntreprise | null }>(c(id)),

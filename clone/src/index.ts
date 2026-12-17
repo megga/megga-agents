@@ -615,7 +615,23 @@ async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Respons
     if (fait === "introuvable") return erreur("parrainage introuvable", 404);
     return fait === "refuse" ? reponse({ refuse: true }) : erreur("Ce parrainage n'est plus inscrit : il ne peut plus être refusé.", 409);
   }
+  // Le solde estimé de Google (passerelle/src/soldes.ts) : les recharges saisies par l'équipe, moins la dépense que la
+  // passerelle a comptée depuis la première ; des dollars, jamais lus chez le fournisseur.
+  if (r.method === "GET" && chemin === "/interne/admin/soldes/google") return soldeGoogle(env);
+  if (r.method === "POST" && chemin === "/interne/admin/soldes/google/recharges") return soldeGoogle(env, await lireCorps(r, 1024));
   return erreur("introuvable", 404);
+}
+
+/** Le solde estimé de Google, lu (sans saisie) ou après une recharge saisie (201) ; la passerelle injoignable ou d'avant : 503. */
+async function soldeGoogle(env: Env, saisie?: Record<string, unknown>): Promise<Response> {
+  try {
+    if (!saisie) return reponse(await env.PASSERELLE.soldeGoogle!());
+    const x = await env.PASSERELLE.rechargerGoogle!({ montant: saisie.montant, date: saisie.date });
+    return x.ok ? reponse(x.solde, 201) : erreur(x.erreur);
+  } catch {
+    console.log(JSON.stringify({ porte: "solde-indisponible" }));
+    return erreur("indisponible", 503);
+  }
 }
 
 async function releves(env: Env, r: Request): Promise<Response> {

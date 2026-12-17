@@ -198,7 +198,7 @@ test("l'atelier démarre en service « atelier », avec sa base et sans les secr
   // Une adresse Neon restée dans l'objet d'avant le retrait : jamais remise, effacée au démarrage.
   const a = ctx({ secrets: { DATABASE_URL_NEON: "postgresql://atelier" } });
   const envW = { ADMIN_TOKEN: "admin", PORTE_URL: "https://porte", ANTHROPIC_API_KEY: "a", DEEPSEEK_API_KEY: "d", ELEVENLABS_API_KEY: "e",
-    META_TOKEN: "m", META_APP_SECRET: "s" };
+    TELNYX_API_KEY: "t", META_TOKEN: "m", META_APP_SECRET: "s" };
   const atelier = new Atelier(a.ctx, envW);
   atelier.demarrerRecopie = async (c, env) => c.start({ env });
   await atelier.demarrer();
@@ -206,7 +206,7 @@ test("l'atelier démarre en service « atelier », avec sa base et sans les secr
   assert.equal(quoi, "start");
   // Le jeton interne de l'atelier (sa demande d'export, phase 5 de la base) : celui de son nom d'objet.
   assert.deepEqual(o.env, { MEGGA_SERVICE: "atelier", ADMIN_TOKEN: "admin", PORTE_URL: "https://porte", ANTHROPIC_API_KEY: "a", DEEPSEEK_API_KEY: "d",
-    ELEVENLABS_API_KEY: "e", INTERNE_TOKEN: await jetonInterne("admin", "megga") });
+    ELEVENLABS_API_KEY: "e", TELNYX_API_KEY: "t", INTERNE_TOKEN: await jetonInterne("admin", "megga") });
   assert.deepEqual(a.stock.get("secrets"), {});
   // Hors de l'option B, l'atelier n'a aucune base où tourner : il ne démarre pas.
   const hors = ctx({ optionB: false });

@@ -2,11 +2,13 @@ import Link from "next/link";
 import { Bandeau } from "@/components/admin/erreurs";
 import { BOUTON2, TetePage } from "@/components/admin/pieces";
 import { MarquePagePleine } from "@/components/admin/rail-dossiers";
-import { peut, peutReglerAlertes, voitReglesAlertes } from "@/lib/admin/acces";
+import { peut, peutReglerAlertes, peutSaisirRecharge, voitReglesAlertes } from "@/lib/admin/acces";
 import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { atelierRepond, recopieConsole, SEUIL_RECOPIE_S } from "@/lib/admin/atelier-sante";
 import { gardePage } from "@/lib/admin/garde";
 import { briqueOuverte, briques, santeAtelier, santeEntreprises, santeSauvegardes, type NomBrique, type PointSante } from "@/lib/admin/sante";
+import { compterAlertes, lireSoldes } from "@/lib/admin/soldes";
+import { vueSolde } from "@/lib/admin/soldes-vue";
 import { TA } from "@/lib/admin/textes";
 import { TV } from "@/lib/admin/textes-vue";
 import { EcranSante } from "./ecran";
@@ -15,17 +17,20 @@ import { EcranSante } from "./ecran";
 // entreprises (clients.voir, bornées au périmètre) : le relevé chiffré du jour, les clients de l'atelier et l'état des alertes
 // envoyées. L'atelier (sa santé, GET /sante) et les sauvegardes de la base de la console (l'écart de recopie) valent pour toute
 // la plateforme : seul un périmètre complet les voit, comme les règles des alertes. La porte, les clones, l'historique de 7
-// jours et les gestes de redémarrage ne sont relevés nulle part : ils n'y sont pas.
+// jours et les gestes de redémarrage ne sont relevés nulle part : ils n'y sont pas. Les soldes des fournisseurs (Telnyx,
+// ElevenLabs, Google) se posent sous la phrase, pour toute la plateforme aussi : un périmètre complet seulement ; un solde bas,
+// vide ou indisponible compte dans la phrase (lib/admin/soldes.ts).
 
 export default async function PageSante() {
   const a = await gardePage("clients.voir");
   const complet = voitReglesAlertes(a);
-  const [releve, liste, alertes, repond, recopie] = await Promise.all([
+  const [releve, liste, alertes, repond, recopie, soldes] = await Promise.all([
     ouRefus(atelier.releves(1)),
     ouRefus(atelier.clients()),
     complet ? ouRefus(atelier.alertesEnvoyees()) : null,
     complet ? atelierRepond() : null,
     complet ? recopieConsole() : null,
+    complet ? lireSoldes() : null,
   ]);
   const maintenant = new Date().getTime();
   const entrees: Partial<Record<NomBrique, PointSante[]>> = {};
@@ -41,7 +46,8 @@ export default async function PageSante() {
   }
   if (recopie) entrees.sauvegardes = santeSauvegardes(recopie, SEUIL_RECOPIE_S, maintenant);
   const lesBriques = briques(entrees);
-  const n = lesBriques.reduce((t, b) => t + b.points.length, 0);
+  // Un fournisseur bas, vide ou indisponible compte parmi les points à regarder, comme un point d'une brique.
+  const n = lesBriques.reduce((t, b) => t + b.points.length, 0) + (soldes ? compterAlertes(soldes) : 0);
   return (
     <div className="ko-ecran sl">
       <MarquePagePleine />
@@ -66,7 +72,13 @@ export default async function PageSante() {
           )}
           {/* « Tout fonctionne » ne se dit pas sans relevé. */}
           {(n > 0 || !(releve instanceof RefusChamps)) && <p className="sl-phrase">{TV.pointsARegarder(n)}</p>}
-          <EcranSante briques={lesBriques} ouverte={briqueOuverte(lesBriques)} pause={peutReglerAlertes(a)} />
+          <EcranSante
+            briques={lesBriques}
+            ouverte={briqueOuverte(lesBriques)}
+            pause={peutReglerAlertes(a)}
+            soldes={soldes ? soldes.map(vueSolde) : null}
+            recharge={peutSaisirRecharge(a)}
+          />
         </div>
       </div>
     </div>

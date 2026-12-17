@@ -9,7 +9,9 @@ import { Icone, type NomIcone } from "@/components/admin/icones";
 import { NotesDossier, useNote } from "@/components/admin/note";
 import { BOUTON, BOUTON2 } from "@/components/admin/pieces";
 import type { BriqueSante, Gravite, NomBrique, PointSante } from "@/lib/admin/sante";
+import type { VueSolde } from "@/lib/admin/soldes-vue";
 import { TV } from "@/lib/admin/textes-vue";
+import { Soldes } from "./soldes";
 
 // Santé (toile Console MEGGA, Sante.dc.html) : une ligne par brique, la plus mal en point ouverte d'abord ; ses points se
 // déplient, le premier ouvert, cinq d'abord puis « Voir les N autres ». La fiche d'un point : ce qui se passe et son seuil,
@@ -43,10 +45,12 @@ function Etat({ gravite, texte, nombre, classe }: { gravite: Gravite | null; tex
   );
 }
 
-export function EcranSante(props: { briques: BriqueSante[]; ouverte: NomBrique | null; pause: boolean }) {
+/** soldes : les soldes des fournisseurs, sous la phrase et avant les briques (null : ils ne sont pas montrés, hors d'un périmètre complet). */
+export function EcranSante({ soldes, recharge, ...briques }: { briques: BriqueSante[]; ouverte: NomBrique | null; pause: boolean; soldes: VueSolde[] | null; recharge: boolean }) {
   return (
     <NotesDossier>
-      <Briques {...props} />
+      {soldes && <Soldes vues={soldes} peutRecharger={recharge} />}
+      <Briques {...briques} />
     </NotesDossier>
   );
 }
