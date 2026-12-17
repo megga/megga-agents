@@ -233,7 +233,7 @@ const NOTE_MAX = 1000;
 const ENTITES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 /**
  * Le texte d'une note : son contenu est du HTML (« in HTML format », openapi.yaml, Note.content). Les scripts et les styles
- * partent avec leur contenu, une fin de bloc devient une fin de ligne, toute balise est retirée, les entités courantes sont
+ * partent avec leur contenu, une fin de bloc devient une fin de ligne, toute balise et tout chevron resté seul sont retirés, les entités courantes sont
  * relues, puis le texte est borné. Ce qui reste est le contenu d'une note, écrit par n'importe qui dans le compte : une
  * donnée reçue, jamais une consigne.
  */
@@ -242,6 +242,9 @@ function sansHtml(html: string): string {
     .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
     .replace(/<br\s*\/?>|<\/(p|div|li|h[1-6]|tr|blockquote)\s*>/gi, "\n")
     .replace(/<[^>]*>/g, "")
+    // Un chevron resté seul (une balise coupée, « <scr<b>ipt> ») part aussi : aucun bout de balise ne survit. Les « < »
+    // voulus, écrits « &lt; » dans le HTML, sont relus juste après.
+    .replace(/[<>]/g, "")
     .replace(/&(#\d{1,7}|#x[0-9a-f]{1,6}|[a-z]{2,6});/gi, (tout, e: string) => {
       if (e[0] !== "#") return Object.hasOwn(ENTITES, e.toLowerCase()) ? ENTITES[e.toLowerCase()] : tout;
       const n = e[1] === "x" || e[1] === "X" ? Number.parseInt(e.slice(2), 16) : Number(e.slice(1));
