@@ -84,7 +84,7 @@ export function Langue() {
           ref={liste}
           role="listbox"
           aria-label={TC.premiersPas.langue}
-          className="absolute top-[calc(100%+8px)] -right-1 z-20 flex max-h-[210px] w-[148px] flex-col gap-px overflow-y-auto rounded-[12px] bg-popover p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="absolute top-[calc(100%+8px)] -right-1 z-20 flex max-h-[210px] w-[156px] flex-col gap-px overflow-y-auto rounded-[12px] bg-popover p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {TC.premiersPas.langues.map((nom) => (
             <button
@@ -92,13 +92,13 @@ export function Langue() {
               type="button"
               role="option"
               aria-selected={CODES_LANGUES[nom] === choisie}
-              lang={CODES_LANGUES[nom]}
-              dir="auto"
               tabIndex={-1}
               onClick={() => choisir(nom)}
               className="flex h-7 flex-none cursor-pointer items-center rounded-[7px] border-0 bg-transparent px-2.5 text-left text-[13px] font-normal whitespace-nowrap text-ink outline-none hover:bg-hover focus-visible:bg-hover"
             >
-              {nom}
+              <span lang={CODES_LANGUES[nom]} dir="auto">
+                {nom}
+              </span>
             </button>
           ))}
         </div>
