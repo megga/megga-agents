@@ -18,7 +18,8 @@ export interface Table {
 
 export const nouvelleTable = (): Table => ({ jetons: {}, compteurs: {} });
 
-const JETON = /\[(TITULAIRE|PERSONNE_\d+|PRENOM_\d+|ORGANISATION_\d+|COURRIEL_\d+|TELEPHONE_\d+|ADRESSE_\d+|NUMERO_\d+|LIEN_\d+)\]/g;
+const JETON = /\[(?:TITULAIRE|PERSONNE_\d+|PRENOM_\d+|ORGANISATION_\d+|COURRIEL_\d+|TELEPHONE_\d+|ADRESSE_\d+|NUMERO_\d+|LIEN_\d+)\]/g;
+const DECOUPE = new RegExp(`(${JETON.source})`, "g");
 const LETTRE = "\\p{L}\\p{N}";
 
 const echapper = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -38,10 +39,10 @@ function jetonDe(table: Table, valeur: string, genre: string): string {
   return j;
 }
 
-/** Remplace dans `texte`, hors des jetons déjà posés. */
+/** Remplace dans `texte`, hors des jetons déjà posés : seule la forme exacte d'un jeton du sas est épargnée (« [ACME] » ne l'est pas). */
 function remplacerHorsJetons(texte: string, motif: RegExp, par: (m: string, ...g: string[]) => string): string {
   return texte
-    .split(/(\[[A-Z]+(?:_\d+)?\])/g)
+    .split(DECOUPE)
     .map((morceau, i) => (i % 2 === 1 ? morceau : morceau.replace(motif, par as (m: string) => string)))
     .join("");
 }
@@ -116,7 +117,9 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[], cons
   // Ce que la règle des mots à majuscule prendrait : une valeur fixe entière, ou des valeurs fixes une par ligne. Jamais un
   // jeton : une valeur fixe n'entre pas dans la table, l'étape 4 et le contrôle de sortie (fuite) ne la cherchent pas.
   const fixe = (m: string) => !!fixes?.size && m.split("\n").every((l) => fixes.has(l) && ramasser(l) === l);
-  let t = texte;
+  // Un texte entrant qui a la forme d'un jeton (« [COURRIEL_2] » écrit par un tiers) n'en est pas un : ses crochets deviennent
+  // des parenthèses. Tout jeton du texte sortant est donc posé ici, et le retour ne ré-identifie que ceux-là.
+  let t = texte.replace(JETON, (j) => `(${j.slice(1, -1)})`);
 
   // 1. Les courriels et les téléphones d'abord, connus ou non : un prénom ne doit pas être remplacé au milieu
   //    d'une adresse (« julie.martin@… »).

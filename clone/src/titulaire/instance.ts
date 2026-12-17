@@ -2436,12 +2436,15 @@ export class Titulaire extends DurableObject<Env> {
     // En pause, rien ne part, même validé (lot C4.2 : une invitation partirait tout de suite) ; seul « non » passe.
     if (decision !== "non" && m.reglage("pause") === "1") throw new Error("clone en pause : rien ne part");
     // Une proposition d'un workflow (en pause, ou une boucle en cours) dont un geste a changé depuis le lancement (plan 29,
-    // S2d : son en-tête, sa correspondance, ou le fichier de son application) : l'appel figé ne part pas contre une règle
-    // changée. Le workflow est clos en échec (gestes_changes), ses autres propositions échues, et celle-ci close comme une
-    // proposition échue : rien ne part. Une proposition qui n'est pas d'un workflow : rien ne change. Après les refus d'un
-    // clone coupé, qui attend ou en pause, et le plancher : leurs messages restent.
-    if (decision !== "non" && (await workflows.gestesChanges(m, v.tache))) {
-      await workflows.echouerGestesChanges(m, v.tache);
+    // S2d : son en-tête, sa correspondance, ou le fichier de son application), ou dont le graphe a changé de version ou a
+    // quitté le catalogue (section 5 et annexe F : la reprise le refuserait après le départ de l'action) : l'appel figé ne
+    // part pas contre une règle changée. Le workflow est clos en échec (gestes_changes, graphe_change), ses autres
+    // propositions échues, et celle-ci close comme une proposition échue : rien ne part. Une proposition qui n'est pas d'un
+    // workflow : rien ne change. Après les refus d'un clone coupé, qui attend ou en pause, et le plancher : leurs messages
+    // restent.
+    const change = decision !== "non" ? await workflows.gestesChanges(m, v.tache) : null;
+    if (change) {
+      await workflows.echouerGestesChanges(m, v.tache, change);
       await validation.expirer(m, id);
       throw new Error("proposition déjà expirée");
     }
