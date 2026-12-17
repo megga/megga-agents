@@ -1,7 +1,7 @@
 // Les pièces, une à une : classement, sas de pseudonymisation, autonomie, chiffrement, horaires.
 import { describe, expect, it } from "vitest";
 import { classer, contientA } from "../passerelle/src/classes";
-import { fuite, nouvelleTable, pseudonymiser, reidentifier } from "../passerelle/src/pseudonymes";
+import { fuite, neutraliserJetons, nouvelleTable, pseudonymiser, reidentifier, transformer } from "../passerelle/src/pseudonymes";
 import { autonomieDeDepart, decider, distance, termesDuMotif } from "../src/titulaire/autonomie";
 import { Coffre, nouvelleCleEnveloppee } from "../src/titulaire/chiffrement";
 import { prochainHoraire } from "../src/titulaire/instance";
@@ -80,6 +80,16 @@ describe("le sas de pseudonymisation", () => {
     expect(fuite(piege, table, connus)).toBeNull();
     // Le vrai jeton, posé par le sas, reste épargné par les étapes suivantes et reprend sa valeur.
     expect(reidentifier(pose, table)).toBe("Camille écrit à julie@atelier.fr.");
+  });
+  it("ne prend pas pour un jeton la clé d'un résultat d'outil en JSON", () => {
+    const table = nouvelleTable();
+    const connus = [{ valeur: "Camille", genre: "titulaire" as const }];
+    expect(pseudonymiser("Camille écrit à julie@atelier.fr.", table, connus).texte).toBe("[TITULAIRE] écrit à [COURRIEL_1].");
+    // Comme la passerelle lit un résultat d'outil (index.ts, pJson) : les valeurs masquées, les clés neutralisées.
+    const p = (x: string) => pseudonymiser(x, table, connus).texte;
+    const sortant = JSON.stringify(transformer(JSON.parse('{"[COURRIEL_1]":"à mettre en copie","note":{"[TITULAIRE]":"Camille"}}'), p, neutraliserJetons));
+    expect(sortant).toBe('{"(COURRIEL_1)":"à mettre en copie","note":{"(TITULAIRE)":"[TITULAIRE]"}}');
+    expect(reidentifier(sortant, table)).toBe('{"(COURRIEL_1)":"à mettre en copie","note":{"(TITULAIRE)":"Camille"}}');
   });
   it("voit un nom collé à un échappement JSON", () => {
     const connus = [{ valeur: "Julie Martin", genre: "personne" as const }];

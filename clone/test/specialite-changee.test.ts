@@ -293,7 +293,10 @@ describe("au « oui », les droits de l'agent relus (droitsAuOui)", () => {
       expect(await compteur(titulaire, "workflows_echecs_droits")).toBe(1);
     }));
 
-  it("le spécialiste de l'agent sorti du catalogue : le « oui » refusé, échec droits", () =>
+  // Le chargeur refuse tout workflow d'un spécialiste absent de la liste (commun/workflows.ts, charger et lireFichier : un
+  // déploiement qui le garderait lève en portée globale) : le spécialiste sort du catalogue avec ses copies. Au « oui », le
+  // graphe absent l'emporte donc (graphe_change, contrôlé avant les droits) ; droitsAuOui seul rend droits.
+  it("le spécialiste de l'agent sorti du catalogue, avec ses copies : le « oui » refusé, échec graphe_change", () =>
     injecte(async () => {
       const { jeton, titulaire, id, rappel } = await lanceParPaul("s9-droits-catalogue@exemple.fr");
       const liste = definition().specialistes;
@@ -301,12 +304,14 @@ describe("au « oui », les droits de l'agent relus (droitsAuOui)", () => {
       const [sorti] = liste.splice(i, 1);
       try {
         expect(await auOui(titulaire, id, "creer_evenement")).toBe("droits");
+        WORKFLOWS.delete(ESSAI);
         expect((await oui(jeton, rappel)).corps).toEqual({ erreur: "proposition déjà expirée" });
       } finally {
         liste.splice(i, 0, sorti);
       }
       expect(await etatDe(titulaire, id)).toBe("echec");
       expect(await evenements(titulaire)).toBe(0);
-      expect(await compteur(titulaire, "workflows_echecs_droits")).toBe(1);
+      expect(await compteur(titulaire, "workflows_echecs_graphe_change")).toBe(1);
+      expect(await compteur(titulaire, "workflows_echecs_droits")).toBe(0);
     }));
 });
