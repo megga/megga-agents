@@ -598,12 +598,12 @@ function modele(d: DonneesCourriel, images: string): Modele {
         aide: true,
       };
     case "a-plafond":
+      // Repris de la toile (Mail-Plafond, T-Mail-Plafond) : le plafond passe dans le titre, sans jauge ni phrase. La
+      // mascotte, l'aperçu et la ligne d'aide restent ceux de v55, que la toile n'a pas.
       return {
         sujet: "Plafond du mois atteint",
         apercu: `Plafond de l'usage : ${d.plafond}`,
-        titre: "Plafond du mois atteint",
-        jauge: [100, `${d.plafond} sur ${d.plafond}`],
-        corps: ["La prochaine tranche de crédits de l'usage dépasserait ce plafond."],
+        titre: `${lie("Plafond du mois")} atteint : ${d.plafond}`,
         lien: b("Acheter des crédits", d.lienCredits),
         bouton: b("Changer le plafond", d.lien),
         aide: true,

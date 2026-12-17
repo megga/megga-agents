@@ -47,6 +47,7 @@ interface Entree {
  */
 const TOILE: Record<string, Partial<Entree>> = {
   "a-essai": { details: [["Offre", "Plus, au mois"], ["Le 4 déc.", "199 CHF"]] },
+  "a-plafond": { titre: "Plafond\u00a0du\u00a0mois atteint : 300 CHF", jauge: undefined, corps: undefined },
   "a-epuises": { sujet: "Vos crédits du mois sont épuisés", titre: "Crédits\u00a0du\u00a0mois épuisés jusqu'au\u00a01 janv.", jauge: undefined },
   "a-reste": { titre: "Il reste 1 200 crédits jusqu'au\u00a01 janv.", jauge: undefined },
   "a-refus": { titre: "Le paiement de\u00a0199\u00a0CHF du\u00a01\u00a0déc.\u00a02026 a\u00a0été\u00a0refusé", intro: undefined, details: undefined, corps: ["Sans paiement, Nilo se met en pause le 15 déc. 2026."] },
@@ -302,6 +303,23 @@ describe("gabarit des e-mails, maquette v55", () => {
     }
   });
 
+  it("plafond atteint : le titre de la toile (Mail-Plafond), le plafond compris, sans jauge ni phrase", () => {
+    const forfait = "https://app.megga.ai/clone/reglages/forfait";
+    const titre = "Plafond\u00a0du\u00a0mois atteint : 20 CHF";
+    for (const theme of THEMES) {
+      const r = rendreCourriel({ id: "a-plafond", plafond: "20 CHF", lien: `${forfait}#plafond`, lienCredits: forfait }, { theme });
+      const h = r.html;
+      expect(r.sujet).toBe("Plafond du mois atteint");
+      expect(h).toContain(`>${T(titre)}</h1>`);
+      expect(h).not.toContain(T("20 CHF sur 20 CHF"));
+      expect(h).not.toContain(T("La prochaine tranche de crédits de l'usage dépasserait ce plafond."));
+      expect(h.indexOf(`>${T("Acheter des crédits")}</a>`)).toBeGreaterThan(0);
+      expect(h.indexOf(`>${T("Acheter des crédits")}</a>`)).toBeLessThan(h.indexOf(`>${T("Changer le plafond")}</a>`));
+      expect(h).toContain(`href="${forfait}#plafond"`);
+      expect(r.texte).toContain(francais(titre));
+    }
+  });
+
   it("titres repris de la toile : chaque ligne se coupe entre deux groupes, au téléphone et sous 360 px", () => {
     const L = "https://app.megga.ai";
     const z = { prenom: "Zephi", mascotte: "zephi" as const };
@@ -309,6 +327,7 @@ describe("gabarit des e-mails, maquette v55", () => {
       [{ id: "a-refus", agent: z, montant: "20 CHF", date: "16 nov.", datePause: "30 nov.", lien: L }, ["Le paiement", "de 20 CHF", "du 16 nov.", "a été refusé"]],
       [{ id: "a-reste", reste: 72, fin: "16 déc.", lien: L }, ["Il reste 72 crédits", "jusqu'au 16 déc."]],
       [{ id: "a-epuises", fin: "16 déc.", lien: L }, ["Crédits du mois", "épuisés", "jusqu'au 16 déc."]],
+      [{ id: "a-plafond", plafond: "20 CHF", lien: L, lienCredits: L }, ["Plafond du mois", "atteint : 20 CHF"]],
     ];
     const espaces = (l: string) => l.replace(/\u00a0/g, " ");
     for (const [d, lignes] of attendu) {

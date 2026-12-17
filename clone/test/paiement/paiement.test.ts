@@ -152,7 +152,7 @@ describe("les crédits en plus (Q3)", () => {
     await appel("/messages", { jeton: t.jeton, corps: { texte: "Encore" } });
     const c = (await courriels()).filter((x) => x.sujet === "Plafond du mois atteint");
     expect(c).toHaveLength(1);
-    expect(c[0].texte).toContain("20\u00A0CHF sur 20\u00A0CHF");
+    expect(c[0].texte).toContain("Plafond\u00A0du\u00A0mois atteint\u00A0: 20\u00A0CHF");
     expect(c[0].html).toContain("https://app.megga.ai/clone/reglages/forfait");
   });
 
