@@ -127,10 +127,9 @@ describe("l'inscription d'un clone", () => {
 
   it("refuse sans rien créer : champs, accords, courriel déjà pris, porte absente", async () => {
     const cas: [Record<string, unknown>, number, string][] = [
+      // Tous les pays sont ouverts (17.12.2026) : seul un code inconnu est refusé avant la porte.
       [{ ...CORPS, pays: "ZZ" }, 400, TC.erreurChamps],
-      // Les pays non ouverts ne sont plus proposés (pas de liste d'attente) : refusés avant la porte.
-      [{ ...CORPS, pays: "US" }, 400, TC.erreurChamps],
-      [{ ...CORPS, pays: "JP" }, 400, TC.erreurChamps],
+      [{ ...CORPS, pays: "fr" }, 400, TC.erreurChamps],
       [{ ...CORPS, prenom: "" }, 400, TC.erreurChamps],
       [{ ...CORPS, motDePasse: "court" }, 400, TC.erreurMotDePasseCourt],
       [{ ...CORPS, accordConditions: false }, 400, TC.erreurChamps],

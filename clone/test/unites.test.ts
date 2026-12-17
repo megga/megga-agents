@@ -145,12 +145,17 @@ describe("le chiffrement par titulaire", () => {
 });
 
 describe("les zones et les horaires", () => {
-  it("ouvre l'Europe, refuse le reste (pas de liste d'attente), et accepte la Suisse en Europe avec son accord", () => {
-    expect(zoneDe("FR", ["europe"])).toEqual({ zone: { nom: "europe", juridiction: "eu" } });
-    expect("refus" in zoneDe("US", ["europe"])).toBe(true);
-    expect("refus" in zoneDe("JP", ["europe", "etats-unis"])).toBe(true);
-    expect("refus" in zoneDe("CH", ["europe"])).toBe(true);
-    expect(zoneDe("CH", ["europe"], true)).toEqual({ zone: { nom: "europe", juridiction: "eu" } });
+  it("ouvre tous les pays : l'UE en Europe, les autres en Europe avec l'accord pour l'UE, les États-Unis dans leur zone ouverte", () => {
+    const europe = { zone: { nom: "europe", juridiction: "eu" } };
+    expect(zoneDe("FR", ["europe"])).toEqual(europe);
+    for (const p of ["CH", "JP", "BR", "US"]) {
+      expect("refus" in zoneDe(p, ["europe"])).toBe(true);
+      expect(zoneDe(p, ["europe"], true)).toEqual(europe);
+    }
+    expect(zoneDe("US", ["europe", "etats-unis"])).toEqual({ zone: { nom: "etats-unis", juridiction: "us" } });
+    // Un code qui n'est pas un pays, et une zone fermée, restent refusés.
+    expect("refus" in zoneDe("1x", ["europe"], true)).toBe(true);
+    expect("refus" in zoneDe("JP", ["etats-unis"], true)).toBe(true);
   });
   it("calcule le prochain point du jour à l'heure locale, changement d'heure compris", () => {
     // Le 21.11.2026 à 12 h UTC, Paris est à UTC+1 : 07:30 à Paris, le lendemain, c'est 06:30 UTC.

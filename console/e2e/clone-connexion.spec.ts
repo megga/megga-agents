@@ -54,7 +54,7 @@ test("une application proposée dans la conversation, connectée depuis sa carte
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();
-  await page.getByRole("menuitem", { name: "France" }).click();
+  await page.getByRole("option", { name: "France" }).click();
   // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
   // Avant elles, le bouton est éteint (toile, .btn.off) : son clic, comme Entrée dans un champ, ne fait rien et ne dit rien.
   const suite = page.getByRole("button", { name: "Continuer", exact: true });

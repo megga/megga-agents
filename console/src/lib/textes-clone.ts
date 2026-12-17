@@ -10,6 +10,10 @@ export const TC = {
   motDePasse: "Mot de passe",
   pays: "Pays",
   choisirPays: "Choisir",
+  // La recherche du choix du pays (maquette connexion ; « Aucun pays » repris de la console).
+  rechercherPays: "Rechercher un pays",
+  rechercher: "Rechercher",
+  aucunPays: "Aucun pays",
   // « Presque fini » (toile v252, lot 1 de l'audit) : deux cases, chacune avec le lien vers son texte, sur le site.
   accordConditions: { avant: "J'accepte les ", lien: "conditions d'utilisation" },
   accordConfidentialite: { avant: "J'ai lu la ", lien: "politique de confidentialité" },
