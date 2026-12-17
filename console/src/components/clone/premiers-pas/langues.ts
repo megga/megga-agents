@@ -32,7 +32,13 @@ export function cookieLangue(code: string, https: boolean): string {
  * Le morceau du script de démarrage (layout racine) qui pose `<html lang>` depuis le cookie avant le premier affichage, validé
  * contre la même liste. Le layout ne lit pas cookies() : avec cacheComponents, il rendrait dynamique tout le site.
  */
-export const DEMARRAGE_LANGUE = `(function(){var L=${JSON.stringify([...CODES])},m=document.cookie.match(/(?:^|; )${COOKIE_LANGUE}=([^;]*)/),v=m&&decodeURIComponent(m[1]);document.documentElement.lang=L.indexOf(v)>=0?v:${JSON.stringify(LANGUE_PAR_DEFAUT)}})();`;
+/** JSON sûr dans un <script> : les signes qui pourraient fermer la balise ou casser le code sont échappés. */
+const SURS: Record<string, string> = { "<": "\\u003C", ">": "\\u003E", "/": "\\u002F", "\u2028": "\\u2028", "\u2029": "\\u2029" };
+function jsonSur(v: unknown): string {
+  return JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => SURS[c]);
+}
+
+export const DEMARRAGE_LANGUE = `(function(){var L=${jsonSur([...CODES])},m=document.cookie.match(/(?:^|; )${COOKIE_LANGUE}=([^;]*)/),v=m&&decodeURIComponent(m[1]);document.documentElement.lang=L.indexOf(v)>=0?v:${jsonSur(LANGUE_PAR_DEFAUT)}})();`;
 
 /** Dans le navigateur : retient la langue dans le cookie et la pose sur `<html lang>` ; rend le code gardé. */
 export function retenirLangue(code: string): string {
