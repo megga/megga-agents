@@ -827,7 +827,8 @@ describe("arrêter la demande qui a lancé le workflow", () => {
     const r = await proposerDepuis(titulaire, parent, courriel);
     const [envoi] = await propositions(titulaire, r.id);
     expect(envoi).toMatchObject({ outil: "envoyer_mail", etat: "en_attente" });
-    expect((await appel(`/a-valider/${envoi.id}`, jeton, { decision: "oui" })).statut).toBe(200);
+    // Le graphe reste livré le temps du « oui » : sorti du catalogue, le « oui » serait refusé (graphe_change).
+    expect((await injecte(ENVOI, () => appel(`/a-valider/${envoi.id}`, jeton, { decision: "oui" }))).statut).toBe(200);
     expect(await lignes(titulaire, "SELECT etat FROM sorties")).toEqual([{ etat: "en_attente" }]);
     await lignes(titulaire, "UPDATE taches SET etat = 'finie' WHERE id = ?", parent);
     expect((await appel("/taches/arreter", jeton, { tache: parent })).corps).toEqual({ etat: "abandonnee", annules: 0 });

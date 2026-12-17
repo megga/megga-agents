@@ -18,8 +18,12 @@ export interface Table {
 
 export const nouvelleTable = (): Table => ({ jetons: {}, compteurs: {} });
 
-const JETON = /\[(TITULAIRE|PERSONNE_\d+|PRENOM_\d+|ORGANISATION_\d+|COURRIEL_\d+|TELEPHONE_\d+|ADRESSE_\d+|NUMERO_\d+|LIEN_\d+)\]/g;
+const JETON = /\[(?:TITULAIRE|PERSONNE_\d+|PRENOM_\d+|ORGANISATION_\d+|COURRIEL_\d+|TELEPHONE_\d+|ADRESSE_\d+|NUMERO_\d+|LIEN_\d+)\]/g;
+const DECOUPE = new RegExp(`(${JETON.source})`, "g");
 const LETTRE = "\\p{L}\\p{N}";
+
+/** Un texte entrant qui a la forme d'un jeton n'en est pas un : ses crochets deviennent des parenthèses (« (COURRIEL_2) »). */
+export const neutraliserJetons = (s: string): string => s.replace(JETON, (j) => `(${j.slice(1, -1)})`);
 
 const echapper = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const pareil = (a: string, b: string) => a.localeCompare(b, "fr", { sensitivity: "base" }) === 0;
@@ -38,10 +42,10 @@ function jetonDe(table: Table, valeur: string, genre: string): string {
   return j;
 }
 
-/** Remplace dans `texte`, hors des jetons déjà posés. */
+/** Remplace dans `texte`, hors des jetons déjà posés : seule la forme exacte d'un jeton du sas est épargnée (« [ACME] » ne l'est pas). */
 function remplacerHorsJetons(texte: string, motif: RegExp, par: (m: string, ...g: string[]) => string): string {
   return texte
-    .split(/(\[[A-Z]+(?:_\d+)?\])/g)
+    .split(DECOUPE)
     .map((morceau, i) => (i % 2 === 1 ? morceau : morceau.replace(motif, par as (m: string) => string)))
     .join("");
 }
@@ -116,7 +120,9 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[], cons
   // Ce que la règle des mots à majuscule prendrait : une valeur fixe entière, ou des valeurs fixes une par ligne. Jamais un
   // jeton : une valeur fixe n'entre pas dans la table, l'étape 4 et le contrôle de sortie (fuite) ne la cherchent pas.
   const fixe = (m: string) => !!fixes?.size && m.split("\n").every((l) => fixes.has(l) && ramasser(l) === l);
-  let t = texte;
+  // Un texte entrant qui a la forme d'un jeton (« [COURRIEL_2] » écrit par un tiers) n'en est pas un : ses crochets deviennent
+  // des parenthèses. Tout jeton du texte sortant est donc posé ici, et le retour ne ré-identifie que ceux-là.
+  let t = neutraliserJetons(texte);
 
   // 1. Les courriels et les téléphones d'abord, connus ou non : un prénom ne doit pas être remplacé au milieu
   //    d'une adresse (« julie.martin@… »).
@@ -259,11 +265,15 @@ export function reidentifier(texte: string, table: Table): string {
   return texte.replace(JETON, (j) => table.jetons[j] ?? j);
 }
 
-/** Pseudonymise, ou ré-identifie, toutes les chaînes d'un objet (les entrées d'un outil). */
-export function transformer(v: unknown, f: (s: string) => string): unknown {
+/**
+ * Pseudonymise, ou ré-identifie, toutes les chaînes d'un objet (les entrées d'un outil). `cle` traite ses clés : pour un
+ * résultat d'outil, neutraliserJetons (une clé choisie par un tiers, « [COURRIEL_2] », ne passe pas pour un jeton) ; sans elle,
+ * les clés restent telles quelles.
+ */
+export function transformer(v: unknown, f: (s: string) => string, cle?: (k: string) => string): unknown {
   if (typeof v === "string") return f(v);
-  if (Array.isArray(v)) return v.map((x) => transformer(x, f));
-  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, transformer(x, f)]));
+  if (Array.isArray(v)) return v.map((x) => transformer(x, f, cle));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [cle ? cle(k) : k, transformer(x, f, cle)]));
   return v;
 }
 

@@ -295,8 +295,99 @@ describe("l'état d'un workflow en pause, contre un geste changé", () => {
 
   it("une proposition qui n'est pas d'un workflow : gestesChanges ne la regarde pas", async () => {
     const { titulaire, id } = await enPause("s2d-hors@exemple.fr");
-    expect(await dans(titulaire, async (m) => workflows.gestesChanges(m as unknown as VraiMagasin, "pas-un-workflow"))).toBe(false);
-    expect(await dans(titulaire, async (m) => workflows.gestesChanges(m as unknown as VraiMagasin, id))).toBe(false);
+    expect(await dans(titulaire, async (m) => workflows.gestesChanges(m as unknown as VraiMagasin, "pas-un-workflow"))).toBeNull();
+    expect(await dans(titulaire, async (m) => workflows.gestesChanges(m as unknown as VraiMagasin, id))).toBeNull();
+  });
+
+  // Le graphe lui-même changé (section 5 du plan 29, annexe F) : une version livrée pendant la pause, ou la copie sortie du
+  // catalogue. Avant, le « oui » laissait partir l'appel figé, et la reprise échouait ensuite.
+  const autreVersion = (e: Json) => {
+    expect(e.version).toBe(WORKFLOWS.get(ID)!.metadata.version);
+    e.version += 1;
+  };
+  /** La copie sortie du catalogue : la ligne et son état nomment un workflow qui n'est plus livré. */
+  const retirer = async (titulaire: string, id: string) => {
+    const RETIRE = "specialiste-retire.brouillon-campagne";
+    expect(WORKFLOWS.has(RETIRE)).toBe(false);
+    await reecrire(titulaire, id, (e) => (e.workflow = RETIRE));
+    await lignes(titulaire, "UPDATE workflows SET workflow = ? WHERE id = ?", RETIRE, id);
+  };
+
+  it("un « oui » sur une proposition d'un workflow dont le graphe a changé de version : rien ne part, la proposition échue, le workflow en échec graphe_change", async () => {
+    const { jeton, titulaire, id, brouillon } = await enPause("s2d-version-oui@exemple.fr");
+    await reecrire(titulaire, id, autreVersion);
+    expect(await dans(titulaire, async (m) => workflows.gestesChanges(m as unknown as VraiMagasin, id))).toBe("graphe_change");
+    const r = await oui(jeton, brouillon);
+    expect(r.statut).not.toBe(200);
+    expect(r.corps).toEqual({ erreur: "proposition déjà expirée" });
+    await alarme(titulaire);
+    expect(await executions()).toEqual([]);
+    expect(await propositions(titulaire, id)).toEqual([{ id: brouillon, outil: "t_c-mailchimp__MAILCHIMP_ADD_CAMPAIGN", etat: "expire" }]);
+    expect(await etatDe(titulaire, id)).toBe("echec");
+    expect(await compteur(titulaire, "workflows_echecs_graphe_change")).toBe(1);
+    expect(await compteur(titulaire, "workflows_echecs_gestes_changes")).toBe(0);
+    expect(await compteur(titulaire, "workflows_pannes")).toBe(0);
+    expect(await lignes(titulaire, "SELECT issue, motif, n FROM mesures_workflows WHERE issue = 'echec'")).toEqual([{ issue: "echec", motif: "graphe_change", n: 1 }]);
+    // Un second « oui » ne rejoue rien.
+    expect((await oui(jeton, brouillon)).statut).not.toBe(200);
+    expect(await executions()).toEqual([]);
+  });
+
+  it("un « oui » sur une proposition d'un workflow dont la copie a quitté le catalogue : rien ne part, la proposition échue, le workflow en échec graphe_change", async () => {
+    const { jeton, titulaire, id, brouillon } = await enPause("s2d-retire-oui@exemple.fr");
+    await retirer(titulaire, id);
+    const r = await oui(jeton, brouillon);
+    expect(r.statut).not.toBe(200);
+    expect(r.corps).toEqual({ erreur: "proposition déjà expirée" });
+    await alarme(titulaire);
+    expect(await executions()).toEqual([]);
+    expect(await enAttente(titulaire, id)).toEqual([]);
+    expect(await etatDe(titulaire, id)).toBe("echec");
+    expect(await compteur(titulaire, "workflows_echecs_graphe_change")).toBe(1);
+    expect(await compteur(titulaire, "workflows_pannes")).toBe(0);
+  });
+
+  it("le « non » d'une proposition d'un workflow dont le graphe a changé de version passe ; la reprise échoue en graphe_change, sans appel", async () => {
+    const { jeton, titulaire, id, brouillon } = await enPause("s2d-version-non@exemple.fr");
+    await reecrire(titulaire, id, autreVersion);
+    expect((await appel(`/a-valider/${brouillon}`, jeton, { decision: "non" })).statut).toBe(200);
+    await alarme(titulaire);
+    expect(await executions()).toEqual([]);
+    expect(await propositions(titulaire, id)).toEqual([{ id: brouillon, outil: "t_c-mailchimp__MAILCHIMP_ADD_CAMPAIGN", etat: "refuse" }]);
+    expect(await etatDe(titulaire, id)).toBe("echec");
+    expect(await compteur(titulaire, "workflows_echecs_graphe_change")).toBe(1);
+    expect(await compteur(titulaire, "workflows_pannes")).toBe(0);
+  });
+
+  it("une version livrée entre le « oui » et la reprise : échec graphe_change, sans aucun appel de plus", async () => {
+    const { jeton, titulaire, id, brouillon } = await enPause("s2d-version-reprise@exemple.fr");
+    expect((await oui(jeton, brouillon)).statut).toBe(200);
+    expect(await executions()).toEqual(["MAILCHIMP_ADD_CAMPAIGN"]);
+    expect(await etatDe(titulaire, id)).toBe("prete");
+    await reecrire(titulaire, id, autreVersion);
+    await viderJournaux();
+    await alarme(titulaire);
+    expect(await etatDe(titulaire, id)).toBe("echec");
+    expect(await executions()).toEqual([]);
+    expect(await appelsModele()).toBe(0);
+    expect(await enAttente(titulaire, id)).toEqual([]);
+    expect(await compteur(titulaire, "workflows_echecs_graphe_change")).toBe(1);
+    expect(await compteur(titulaire, "workflows_echecs")).toBe(1);
+    expect(await compteur(titulaire, "workflows_pannes")).toBe(0);
+  });
+
+  it("« tout valider pour ce workflow » quand le graphe a changé de version : rien ne part, la proposition échue, le workflow en échec", async () => {
+    const { jeton, titulaire, id, mail } = await jusquAuMail("s2d-version-lot@exemple.fr");
+    await reecrire(titulaire, id, autreVersion);
+    const r = await toutValider(jeton, id, [mail]);
+    expect(r.statut).toBe(200);
+    expect(r.corps).toEqual({ valides: [], ecartes: [mail] });
+    await alarme(titulaire);
+    expect(await mailsFaits(titulaire, id)).toBe(0);
+    expect(await executions()).toEqual([]);
+    expect((await propositions(titulaire, id)).find((x) => x.id === mail)?.etat).toBe("expire");
+    expect(await etatDe(titulaire, id)).toBe("echec");
+    expect(await compteur(titulaire, "workflows_echecs_graphe_change")).toBe(1);
   });
 });
 

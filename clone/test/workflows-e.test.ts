@@ -1,8 +1,8 @@
 // Le lot E du plan 29 : des entrées facultatives sur quatre workflows existants, dans les limites du format des graphes (rien
 // de neuf dans le chargeur, l'interprète, les gestes ni les outils). La relance d'un impayé prend un niveau et un rappel dans
 // l'agenda, proposé entre la relance rédigée et son mail : les rangs bougent, elle passe à la version 2, et une pause écrite
-// avec la version 1 échoue à la reprise (essayé ici). Le post et le brouillon d'une campagne prennent des éléments, un ton et
-// une langue ; les tâches d'un compte rendu passent de dix à vingt. Ces trois-là gardent leur version : leurs étapes restent
+// avec la version 1 échoue au « oui » de sa proposition comme à la reprise (essayé ici). Le post et le brouillon d'une campagne
+// prennent des éléments, un ton et une langue ; les tâches d'un compte rendu passent de dix à vingt. Ces trois-là gardent leur version : leurs étapes restent
 // aux mêmes rangs, et une pause écrite avec le graphe d'avant reprend sur le nouveau. Le graphe d'avant est une copie gelée de
 // main avant le lot (test/workflows-e-avant.json, tirée de « git show origin/main:atelier/gabarits/catalogue/_workflows/_partages/<famille>.json »
 // au 13.12.2026), jamais refaite à partir du nouveau. Les applications sont celles des faux (test/faux-modeles.js) : aucun compte réel.
@@ -403,7 +403,7 @@ describe("la relance d'un impayé, enrichie", () => {
     expect((await propositions(titulaire, r2.id)).map((p) => p.outil)).toEqual(["envoyer_mail"]);
   });
 
-  it("une pause écrite avec la version 1 échoue à la reprise sur la version 2 : rien de plus n'est proposé ni noté dans l'agenda", async () => {
+  it("une pause écrite avec la version 1 échoue sur la version 2, au « oui » comme à la reprise : le mail ne part pas, rien de plus n'est proposé ni noté dans l'agenda", async () => {
     await trouvee();
     const { jeton, titulaire } = await titulaireAvec("e-impaye-ancien@exemple.fr", "quickbooks");
     const r = await sousLAncien("relancer-impaye", () => lancer(titulaire, ID, { facture: ENTREE.facture, client: ENTREE.client, courriel: ENTREE.courriel, sujet: ENTREE.sujet }));
@@ -412,15 +412,37 @@ describe("la relance d'un impayé, enrichie", () => {
     expect((await etat(titulaire, r.id)).etape).toBe(AVANT["relancer-impaye"].indexOf("envoi"));
     expect(RELANCE_V2[AVANT["relancer-impaye"].indexOf("envoi")]).toBe("si-rappel");
     const [mail] = await enAttente(titulaire, r.id);
-    await decider(jeton, titulaire, mail.id as number, "oui");
+    // Le « oui » trouve le graphe changé : le mail de la version 1 ne part pas, sa proposition est close comme une proposition
+    // échue, et le workflow en échec (graphe_change), avant toute reprise.
+    const oui = await appel(`/a-valider/${mail.id}`, jeton, { decision: "oui" });
+    expect(oui.statut).not.toBe(200);
+    expect(oui.corps).toEqual({ erreur: "proposition déjà expirée" });
+    await runDurableObjectAlarm(await instanceDe(env, titulaire, "europe"));
     expect((await etat(titulaire, r.id)).etat).toBe("echec");
     expect(await enAttente(titulaire, r.id)).toEqual([]);
-    // Le mail de la version 1, validé par le titulaire tel qu'il l'a vu, part ; la reprise échoue ensuite, rien ne suit.
-    expect((await propositions(titulaire, r.id)).map((x) => [x.outil, x.etat])).toEqual([["envoyer_mail", "valide"]]);
-    expect(await envoyes(titulaire)).toBe(1);
+    expect((await propositions(titulaire, r.id)).map((x) => [x.outil, x.etat])).toEqual([["envoyer_mail", "expire"]]);
+    expect(await envoyes(titulaire)).toBe(0);
+    expect(await compteur(titulaire, "workflows_echecs_graphe_change")).toBe(1);
+    expect(await compteur(titulaire, "workflows_pannes")).toBe(0);
     expect(await lignes(titulaire, "SELECT nom, decision FROM etapes WHERE tache = ? ORDER BY rowid", r.id)).toEqual([
       { nom: "c-quickbooks:lire", decision: "lu" }, { nom: "envoyer_mail", decision: "proposer" }, { nom: null, decision: "echec" },
     ]);
+    expect(await evenements(titulaire)).toEqual([]);
+  });
+
+  it("le « non » d'une pause écrite avec la version 1 passe ; la reprise échoue sur la version 2 (graphe_change), sans panne comptée", async () => {
+    await trouvee();
+    const { jeton, titulaire } = await titulaireAvec("e-impaye-ancien-non@exemple.fr", "quickbooks");
+    const r = await sousLAncien("relancer-impaye", () => lancer(titulaire, ID, { facture: ENTREE.facture, client: ENTREE.client, courriel: ENTREE.courriel, sujet: ENTREE.sujet }));
+    expect(r).toMatchObject({ etat: "en_pause" });
+    const [mail] = await enAttente(titulaire, r.id);
+    await decider(jeton, titulaire, mail.id as number, "non");
+    expect((await etat(titulaire, r.id)).etat).toBe("echec");
+    expect((await propositions(titulaire, r.id)).map((x) => [x.outil, x.etat])).toEqual([["envoyer_mail", "refuse"]]);
+    expect(await envoyes(titulaire)).toBe(0);
+    expect(await compteur(titulaire, "workflows_echecs_graphe_change")).toBe(1);
+    expect(await compteur(titulaire, "workflows_pannes")).toBe(0);
+    expect(await lignes(titulaire, "SELECT issue, motif, n FROM mesures_workflows")).toEqual([{ issue: "echec", motif: "graphe_change", n: 1 }]);
     expect(await evenements(titulaire)).toEqual([]);
   });
 

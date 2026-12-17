@@ -20,7 +20,7 @@ import { type EnvMoteurs, type FournisseurExterieur, moteurDe } from "./moteurs"
 import { detecter, EchecDetection, MORCEAU } from "./detecteur";
 import { appelerMaison, decrireMaison, ENTREE_VISION, type EnvMaison, SORTIE_VISION, vecteursMaison } from "./maison";
 import { morceaux } from "./catalogue";
-import { fuite, nouvelleTable, pseudonymiser, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
+import { fuite, neutraliserJetons, nouvelleTable, pseudonymiser, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
 
 type Env = EnvExterieur &
   EnvGoogle &
@@ -187,10 +187,11 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         masques += r.masques;
         return r.texte;
       };
-      // Un résultat d'outil est souvent du JSON : on masque ses valeurs, pas son texte échappé (« \\nJulie »).
+      // Un résultat d'outil est souvent du JSON : on masque ses valeurs, pas son texte échappé (« \\nJulie ») ; ses clés, choisies
+      // par le tiers, ne gardent pas la forme d'un jeton.
       const pJson = (s: string) => {
         try {
-          return JSON.stringify(transformer(JSON.parse(s), p));
+          return JSON.stringify(transformer(JSON.parse(s), p, neutraliserJetons));
         } catch {
           return p(s);
         }

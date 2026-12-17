@@ -344,8 +344,12 @@ export async function lancer(
   // geste de sa famille), puis le défaut de la famille (applications_defaut, defauts.ts : la première branchée qui porte un geste
   // de la famille, ou celle que le titulaire a choisie), puis la seule branchée. Rien ne demande plus de choisir : deux applications branchées dans une famille
   // ne refusent plus un lancement, une routine comprise. Figée ici : une application branchée, ou un défaut changé, pendant une
-  // pause ne prend jamais la suite ; le pont échoue (pont_non_connectee) si celle qui est retenue a été retirée. Choisie avant
-  // les contrôles de l'entrée, qui jugent l'application qui servira (point 1 de la note du 13.12.2026).
+  // pause ne prend jamais la suite ; le pont échoue (pont_non_connectee) si celle qui est retenue a été retirée. Quand aucune
+  // application branchée ne porte tous les gestes de la famille (Salesforce ou folk seuls, sans tâche), le lancement n'est pas
+  // refusé (choix de Julien du 17.12.2026) : une application est figée quand même, parmi celles qui en portent au moins un, dans
+  // le même ordre. Le geste qu'elle ne porte pas échoue au pont (pont_aucune, ou pont_non_connectee si une autre le porte) :
+  // jamais une lecture chez l'une et une écriture chez l'autre. Seule une famille où rien n'est branché reste sans application
+  // retenue. Choisie avant les contrôles de l'entrée, qui jugent l'application qui servira (point 1 de la note du 13.12.2026).
   const gestes = toutesLesEtapes(g).flatMap((s) => {
     const x = s.type === "tool" ? gesteDe(s.toolId) : undefined;
     return x ? [{ ...x, famille: familleDuGeste(x.nom), candidates: candidatesDe(m, x.geste, o.droits) }] : [];
@@ -380,14 +384,23 @@ export async function lancer(
     // Les applications branchées pour chaque geste de la famille, dans l'ordre où elles l'ont été.
     const listes = gestes.filter((x) => x.famille === famille).map((x) => x.candidates.map((c) => c.application));
     const communes = [...new Set(listes[0])].filter((a) => listes.every((l) => l.includes(a)));
-    const r = retenueParDefaut(m, famille, communes);
+    // Aucune ne les porte tous : celles qui en portent au moins un, dans l'ordre où elles ont été branchées.
+    const partielles = (): string[] => {
+      const duGeste = gestes.filter((x) => x.famille === famille).flatMap((x) => x.candidates);
+      if (!duGeste.length) return [];
+      const ordre = m.sql<{ id: string }>("SELECT id FROM serveurs WHERE etat = 'actif' ORDER BY cree_le, id").map((x) => x.id);
+      return [...new Set([...duGeste].sort((x, y) => ordre.indexOf(x.serveur) - ordre.indexOf(y.serveur)).map((c) => c.application))];
+    };
+    const r = retenueParDefaut(m, famille, communes.length ? communes : partielles());
     if (r !== undefined) retenues[famille] = r;
   }
   // L'application qui servira pour un geste, connue au lancement : celle de sa famille ; undefined si aucune n'est retenue
-  // (le pont échoue alors, ou juge toutes celles du geste).
+  // (le pont échoue alors, ou juge toutes celles du geste), et pour un geste que l'application figée ne porte pas (il échouera
+  // au pont : ses contrôles restent ceux d'avant, sur toutes celles du geste).
   const connue = (geste: Geste): string | undefined => {
     const x = gestes.find((y) => y.geste === geste);
-    return x === undefined ? undefined : retenues[x.famille];
+    const r = x === undefined ? undefined : retenues[x.famille];
+    return r !== undefined && Object.hasOwn(geste.applications, r) ? r : undefined;
   };
   // Un identifiant de l'entrée que le pont refuserait (entiers, préfixe, forme fermée) : refusé ici, avant toute étape, et
   // non après une rédaction ou un mail déjà proposé (relecture de W8).
@@ -1950,7 +1963,7 @@ type FicheDeLEtape = { relue: boolean; source?: string };
 /**
  * Le pont d'un geste (W1) : parmi les applications branchées pour ce geste (candidatesDe), aucune : échec ; plusieurs : celle
  * que nomme le champ « application » de la correspondance, s'il en est, sinon celle que le titulaire a nommée au lancement
- * (Etat.applications, la famille du geste : le nom tapé, le défaut ou la seule branchée, retenue par lancer ; Etat.application pour un état d'avant le lot S1), sinon échec (rien n'est deviné). Seuls les champs de la correspondance passent, traduits, puis seuls ceux du schéma de l'outil ; l'outil est
+ * (Etat.applications, la famille du geste : le nom tapé, le défaut ou la seule branchée, retenue par lancer, même quand elle ne porte pas ce geste : échec alors ; Etat.application pour un état d'avant le lot S1), sinon échec (rien n'est deviné). Seuls les champs de la correspondance passent, traduits, puis seuls ceux du schéma de l'outil ; l'outil est
  * la vraie définition gardée (outilTiersDuPont), dont le genre est celui du sas, jamais celui de la table. Lancé par un agent du
  * catalogue : seuls les serveurs de ses applications sont candidats, et sans outil qui écrit il n'y fait que lire.
  */
@@ -2662,9 +2675,12 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
     const g = workflowDe(l.workflow);
     const lu = JSON.parse(await m.d(l.etat_c, ctx(id))) as Etat;
     const etat: Etat = { ...lu, entree: vide(lu.entree), resultats: vide(lu.resultats), choix: vide(lu.choix) };
-    // Un workflow changé depuis la pause (une nouvelle version livrée), ou un état qui n'est pas celui de cette ligne (autre
-    // workflow, autre étape) : rien n'est deviné.
-    if (!g || g.metadata.version !== etat.version || etat.workflow !== l.workflow || etat.rang !== l.etape) throw new Echec("état d'une autre étape");
+    // Un graphe changé depuis la pause (une nouvelle version livrée), ou sa copie sortie du catalogue : rien n'est deviné, et
+    // l'échec a son motif (graphe_change), hors des pannes. Le « oui » d'une de ses propositions le refuse déjà (gestesChanges) ;
+    // il reste ici pour un « non », une proposition échue et un « oui » donné avant le déploiement.
+    if (!g || g.metadata.version !== etat.version) throw new Echec("graphe changé depuis le lancement", "graphe_change");
+    // Un état qui n'est pas celui de cette ligne (autre workflow, autre étape) : une panne.
+    if (etat.workflow !== l.workflow || etat.rang !== l.etape) throw new Echec("état d'une autre étape");
     // La demande qui l'a lancé, arrêtée pendant la pause : abandonné, rien de plus ne part.
     if (stoppe(m, id, etat)) {
       m.compter("workflows_abandonnes_arret");
@@ -2754,7 +2770,7 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
       return avancer(m, id, g, etat);
     });
   } catch (x) {
-    // Un échec à motif, levé avant mener (gestes_changes) : compté comme ceux de mener ; le reste, comme une panne.
+    // Un échec à motif, levé avant mener (graphe_change, gestes_changes) : compté comme ceux de mener ; le reste, comme une panne.
     if (x instanceof Echec && x.motif) {
       m.compter("workflows_echecs");
       m.compter(`workflows_echecs_${x.motif}`);
@@ -2766,33 +2782,41 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
 }
 
 /**
- * Le « oui » d'une proposition de ce workflow (instance.trancherUn) : ses gestes ont-ils changé depuis le lancement (S2d) ? Le
- * même contrôle que la reprise, sur l'état gardé. En pause ou prêt, et en cours aussi : une boucle pose ses propositions en
- * cours, et un déploiement au milieu la laisse perdue, en cours ; son « oui » partirait sinon avec l'ancienne correspondance.
- * Non pour une tâche qui n'est pas un workflow ouvert, pour un graphe absent ou d'une autre version (la reprise le refuse pour
- * cela), et pour un état vide. Un état sans empreintes dont le graphe a des gestes (écrit avant S2d) : oui (S2e). Un état
- * illisible lève son erreur : le « oui » ne part pas.
+ * Le « oui » d'une proposition de ce workflow (instance.trancherUn) : son graphe ou ses gestes ont-ils changé depuis le
+ * lancement ? Les mêmes contrôles que la reprise, sur l'état gardé, avant que l'appel figé parte. « graphe_change » : le graphe
+ * a changé de version, ou sa copie a quitté le catalogue (la reprise échouerait après le départ de l'action) ;
+ * « gestes_changes » : un de ses gestes (S2d), ou un état sans empreintes dont le graphe a des gestes (écrit avant S2d, S2e).
+ * En pause ou prêt, et en cours aussi : une boucle pose ses propositions en cours, et un déploiement au milieu la laisse
+ * perdue, en cours ; son « oui » partirait sinon avec l'ancienne correspondance. null pour une tâche qui n'est pas un workflow
+ * ouvert, pour un état vide, et quand rien n'a changé. Un état illisible, ou celui d'un autre workflow, lève son erreur : le
+ * « oui » ne part pas.
  */
-export async function gestesChanges(m: Magasin, tache: string): Promise<boolean> {
+export async function gestesChanges(m: Magasin, tache: string): Promise<"graphe_change" | "gestes_changes" | null> {
   const l = m.sql<{ workflow: string; etat_c: string }>("SELECT workflow, etat_c FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", tache)[0];
   // Sans état gardé, rien à comparer : la reprise échouera de toute façon à le lire.
-  if (!l?.etat_c) return false;
+  if (!l?.etat_c) return null;
   const etat = JSON.parse(await m.d(l.etat_c, ctx(tache))) as Etat;
   const g = workflowDe(l.workflow);
-  if (!g || g.metadata.version !== etat.version || etat.workflow !== l.workflow) return false;
-  return gestesDifferents(g, etat);
+  if (!g || g.metadata.version !== etat.version) return "graphe_change";
+  if (etat.workflow !== l.workflow) throw new Error("état d'un autre workflow");
+  return (await gestesDifferents(g, etat)) ? "gestes_changes" : null;
 }
 
 /**
- * Le workflow dont un « oui » a trouvé les gestes changés (gestesChanges) : clos en échec, motif `gestes_changes`, comme une
- * reprise qui le trouverait. Ses autres propositions deviennent échues (fermerAttentes) : aucune ne part plus. En cours (une
- * boucle perdue, ou qui tourne encore : clos, elle s'arrête à son élément suivant, Clos). Sans effet s'il est déjà clos. Ses
- * mails envoyés seuls et encore dans leur fenêtre partent (`envois` faux), comme à la reprise, qui attend leur départ avant
- * d'échouer : un mail du clone ne dépend d'aucun geste.
+ * Le workflow dont un « oui » a trouvé le graphe ou les gestes changés (gestesChanges), ou les droits de son agent perdus
+ * (droitsAuOui) : clos en échec, avec ce motif, comme une reprise qui le trouverait. Ses autres propositions deviennent échues
+ * (fermerAttentes) : aucune ne part plus. En cours (une boucle perdue, ou qui tourne encore : clos, elle s'arrête à son élément
+ * suivant, Clos). Sans effet s'il est déjà clos. Ses mails envoyés seuls et encore dans leur fenêtre partent (`envois` faux),
+ * comme à la reprise, qui attend leur départ avant d'échouer : un mail du clone ne dépend d'aucun geste.
  */
-export async function echouerGestesChanges(m: Magasin, tache: string, motif: "gestes_changes" | "specialite_changee" | "droits" = "gestes_changes"): Promise<void> {
+export async function echouerGestesChanges(m: Magasin, tache: string, motif: "graphe_change" | "gestes_changes" | "specialite_changee" | "droits" = "gestes_changes"): Promise<void> {
   if (!m.compte("SELECT COUNT(*) AS n FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", tache)) return;
-  const message = { gestes_changes: "gestes changés depuis le lancement", specialite_changee: "spécialité de l'agent changée depuis le lancement", droits: "hors des droits de l'agent" }[motif];
+  const message = {
+    graphe_change: "graphe changé depuis le lancement",
+    gestes_changes: "gestes changés depuis le lancement",
+    specialite_changee: "spécialité de l'agent changée depuis le lancement",
+    droits: "hors des droits de l'agent",
+  }[motif];
   const x = new Echec(message, motif);
   m.compter("workflows_echecs");
   m.compter(`workflows_echecs_${x.motif}`);
