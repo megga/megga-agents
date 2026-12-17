@@ -830,7 +830,7 @@ const PIPEDRIVE_CAS: CasLot = {
   malFormee: { secret_text: "jeton.pipedrive.essai1" },
   hote: "api.pipedrive.com",
   verification: "/v1/users/me",
-  offertes: 15,
+  offertes: 22,
   lecture: { action: "list_stages", arguments: {}, chemin: "/api/v2/stages", marque: "ETAPE_ESSAI_PIPEDRIVE" },
 };
 /** Ce qui ne doit jamais être une lecture : une action qui détruit, oublie, fusionne, envoie, importe (son verbe en tête), l'argent. */
@@ -2378,9 +2378,11 @@ describe("Pipedrive (P1)", () => {
     // Point 6 de la note du 13.12.2026 : une application de la table sans liste ne part plus ouverte par absence.
     const pd = applicationCle("pipedrive")!;
     expect(pd.actionsSansTexte).toBeUndefined();
-    for (const nom of ["create_person", "create_activity"]) expect(actionPermise(pd, nom, false), nom).toBe(true);
-    for (const nom of ["search_persons", "list_deals", "get_deal", "list_notes", "list_activities"]) expect(actionPermise(pd, nom, true), nom).toBe(true);
-    for (const nom of ["delete_person", "update_person", "create_deal"]) expect(actionPermise(pd, nom, false), nom).toBe(false);
+    // P2 : les sept écritures du lot, chacune déclarée champ par champ.
+    for (const nom of ["create_person", "create_activity", "add_note", "create_deal", "update_deal_stage", "update_person", "update_deal_field", "update_person_field"])
+      expect(actionPermise(pd, nom, false), nom).toBe(true);
+    for (const nom of ["search_persons", "list_deals", "get_deal", "list_notes", "list_activities", "search_open_deals"]) expect(actionPermise(pd, nom, true), nom).toBe(true);
+    for (const nom of ["delete_person", "delete_deal", "merge_persons", "update_note", "update_activity"]) expect(actionPermise(pd, nom, false), nom).toBe(false);
     // Une application à clé hors de la table, sans liste : inchangée, toutes ses actions.
     expect(actionPermise(applicationCle("odoo")!, "create", false)).toBe(true);
   });
@@ -2404,16 +2406,18 @@ describe("Pipedrive (P1)", () => {
     expect(nu.status).toBe(401);
   });
 
-  it("les quinze actions, et rien qui supprime ou fusionne ; le sujet n'annonce que ce qu'elles font", async () => {
+  it("les vingt-deux actions, et rien qui supprime ou fusionne ; le sujet n'annonce que ce qu'elles font", async () => {
     const { outils } = await worker().outils({ application: "pipedrive" });
+    // Le lot P2 du plan 29 : sept écritures contrôlées et la recherche des affaires ouvertes d'une adresse.
     expect(outils.map((o) => o.nom)).toEqual([
-      "create_activity", "create_person", "get_deal", "get_organization", "get_person", "list_activities", "list_deal_fields", "list_deals", "list_notes", "list_person_deals", "list_person_fields",
-      "list_pipelines", "list_stages", "search_organizations", "search_persons",
+      "add_note", "create_activity", "create_deal", "create_person", "get_deal", "get_organization", "get_person", "list_activities", "list_deal_fields", "list_deals", "list_notes", "list_person_deals",
+      "list_person_fields", "list_pipelines", "list_stages", "search_open_deals", "search_organizations", "search_persons", "update_deal_field", "update_deal_stage", "update_person",
+      "update_person_field",
     ]);
     // Le sujet que lit le modèle avant d'ouvrir l'application : rien qu'aucune action ne lit (ni produits, ni fichiers).
     expect(applicationCle("pipedrive")!.sujet).toBe("sales CRM persons, organizations, deals, notes, pipelines and stages, custom fields, tasks");
     for (const o of outils) {
-      expect(o.annotations, o.nom).toEqual({ readOnlyHint: !o.nom.startsWith("create_"), destructiveHint: false });
+      expect(o.annotations, o.nom).toEqual({ readOnlyHint: !/^(create|add|update)_/.test(o.nom), destructiveHint: false });
       expect(o.description, o.nom).not.toBe("");
     }
     expect(outils.find((o) => o.nom === "create_activity")!.schema).toMatchObject({ required: ["subject", "due_date"], additionalProperties: false });
@@ -2428,9 +2432,11 @@ describe("Pipedrive (P1)", () => {
   it("une lecture part seule, une écriture est proposée", async () => {
     const { jeton, titulaire } = await brancher();
     const genres = Object.fromEntries((await outilsDe(titulaire, "k-pipedrive")).map((o) => [o.nom, o.genre]));
-    for (const nom of Object.keys(genres).filter((n) => !n.startsWith("create_"))) expect(genres[nom], nom).toBe("lire");
-    expect(Object.keys(genres).filter((n) => !n.startsWith("create_"))).toHaveLength(13);
-    for (const nom of ["create_activity", "create_person"]) expect(genres[nom], nom).not.toBe("lire");
+    const ecrit = (n: string) => /^(create|add|update)_/.test(n);
+    for (const nom of Object.keys(genres).filter((n) => !ecrit(n))) expect(genres[nom], nom).toBe("lire");
+    expect(Object.keys(genres).filter((n) => !ecrit(n))).toHaveLength(14);
+    expect(Object.keys(genres).filter(ecrit)).toHaveLength(8);
+    for (const nom of Object.keys(genres).filter(ecrit)) expect(genres[nom], nom).not.toBe("lire");
     expect((await outil(jeton, "t_k-pipedrive__list_deals", {})).actions[0]).toMatchObject({ decision: "lu" });
     const texte = await auModele();
     expect(texte).toContain("ETAPE_ESSAI_PIPEDRIVE");
@@ -3024,7 +3030,10 @@ describe("W11 : PandaDoc, dans la famille « a »", () => {
           expect(d, `${outil}.${champ}`).toMatch(/^[\x20-\x7e]+$/);
           // W15 : la page complétée de Coda ajoute son texte, requis, à la fin, et les cellules d'une ligne de Coda sont requises :
           // rien n'y garde la valeur d'avant, jamais « Leave empty ».
-          expect(d.includes("Leave empty to keep the current value."), `${outil}.${champ}`).toBe(outil.startsWith("update_") && !(app === "coda" && outil === "update_page") && !requisDe(app, outil).includes(champ));
+          // P2 : un champ « current_… » de Pipedrive porte la valeur lue, comparée avant d'écrire, jamais « Leave empty ».
+          expect(d.includes("Leave empty to keep the current value."), `${outil}.${champ}`).toBe(
+            outil.startsWith("update_") && !(app === "coda" && outil === "update_page") && !requisDe(app, outil).includes(champ) && !champ.startsWith("current_"),
+          );
         }
       }
     }

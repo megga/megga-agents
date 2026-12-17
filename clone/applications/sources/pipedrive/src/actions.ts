@@ -1,7 +1,8 @@
-// Les actions de Pipedrive (lot P1 du 13.12.2026, puis lot P1 du bloc P du plan 29, 17.12.2026) : treize lectures, deux
-// écritures, en API v2 sauf les notes (v1, la seule qui les serve). Des objets simples, à la forme que le moteur lit
-// (applications/src/moteur.ts, Integration). Aucune suppression, aucune fusion, aucun appel libre. Chaque lecture rend un
-// objet, jamais un tableau (une coupe exige un objet, commun/coupes.ts, couperReponse), fait d'une liste fermée de champs ;
+// Les actions de Pipedrive (lot P1 du 13.12.2026, puis lots P1 et P2 du bloc P du plan 29, 17.12.2026) : quatorze
+// lectures, huit écritures (toutes contrôlées et proposées), en API v2 sauf les notes (v1, la seule qui les serve). Des
+// objets simples, à la forme que le moteur lit (applications/src/moteur.ts, Integration). Aucune suppression, aucune
+// fusion, aucun appel libre. Chaque lecture rend un objet, jamais un tableau (une coupe exige un objet, commun/coupes.ts,
+// couperReponse), fait d'une liste fermée de champs ;
 // une liste y est sous `items`, avec `has_more` : vrai seulement si Pipedrive annonce une page suivante (son curseur), si
 // l'action a elle-même laissé des lignes de côté, ou, pour la recherche d'une personne, si la page est pleine. `has_more`, le
 // nom que lisent les textes des workflows (« hasMore or has_more »). Les champs personnalisés du compte ne sortent que de get_deal, sous leur
@@ -383,6 +384,183 @@ const listeDesChamps = async (jeton: string, objetLu: "dealFields" | "personFiel
   return { items: [...champs.values()].map((c) => ({ name: c.nom, type: c.type, ...(c.options.size ? { options: [...c.options.values()] } : {}) })), has_more };
 };
 
+// ---------- Les écritures contrôlées (lot P2 du plan 29, 17.12.2026) ----------
+
+/**
+ * Deux noms tenus pour le même : une étape, un tunnel, un champ personnalisé, un prénom. Ramenés en NFC, les blancs réduits à
+ * une espace, sans espace aux bouts, sans tenir compte des majuscules. Jamais un morceau : « Visite » n'est pas « Visite faite ».
+ */
+const nomLu = (t: unknown): string => (typeof t === "string" ? t.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase() : "");
+const memeNom = (a: unknown, b: unknown) => nomLu(a) !== "" && nomLu(a) === nomLu(b);
+
+/**
+ * Un refus d'une écriture contrôlée, levé avant toute écriture : rien n'est parti (RienEnvoye, que le moteur rend comme une
+ * erreur ordinaire, jamais incertaine). Le message, en anglais, dit au modèle pourquoi et que rien n'a changé.
+ */
+const refusAvant = (raison: string) => new RienEnvoye(`${raison} Nothing was changed in Pipedrive.`);
+/** Un nom lu dans le compte, recopié dans un refus : borné, sur une ligne, entre guillemets. */
+const cite = (t: unknown) => `"${borne((typeof t === "number" ? String(t) : texte(t)).replace(/\s+/g, " "), NOM_MAX)}"`;
+
+/**
+ * Le texte d'une note, déjà contrôlé par le sas (un texte simple : ni balise, ni lien que le titulaire n'a pas écrit), écrit
+ * en HTML pour Pipedrive, dont la note est du HTML (« The content of the note in HTML format », Notes, POST /api/v1/notes) :
+ * chaque « & », « < », « > » et guillemet échappé, chaque bloc séparé par une ligne vide en paragraphe, chaque autre fin de
+ * ligne en « <br> ». Rien d'autre que ces deux balises n'en sort. Vide : vide.
+ */
+export function noteEnHtml(t: string): string {
+  const echappe = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  return t
+    .replace(/\r\n?|[\u2028\u2029]/g, "\n")
+    .split(/\n[ \t]*\n\s*/)
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .map((x) => `<p>${echappe(x).replace(/[ \t]*\n[ \t]*/g, "<br>")}</p>`)
+    .join("");
+}
+
+/** Un texte facultatif d'une écriture : absent, nul ou vide, undefined ; sinon le texte sans blanc aux bouts. */
+const facultatif = (v: unknown): string | undefined => (v === undefined || v === null || texte(v) === "" ? undefined : texte(v));
+
+/**
+ * L'étape de ce nom parmi des étapes vivantes, exactement une (memeNom) ; sinon un refus avant écriture. Une liste qui a une
+ * suite non lue (plus de 500 étapes) refuse aussi : le nom pourrait y être une seconde fois.
+ */
+function etapeNommee(lues: { items: Objet[]; has_more: boolean }, nom: string, ou: string): Objet {
+  if (lues.has_more) throw refusAvant("This Pipedrive account has more than 500 stages; the stage cannot be found by its name.");
+  const trouvees = lues.items.filter((e) => memeNom(e.name, nom));
+  if (trouvees.length === 0) throw refusAvant(`No stage named ${cite(nom)} ${ou}.`);
+  if (trouvees.length > 1) throw refusAvant(`Several stages are named ${cite(nom)} ${ou}; rename them in Pipedrive first.`);
+  return trouvees[0];
+}
+
+/** Le tunnel de ce nom, exactement un ; sinon un refus avant écriture. */
+function tunnelNomme(lus: { items: Objet[]; has_more: boolean }, nom: string): Objet {
+  if (lus.has_more) throw refusAvant("This Pipedrive account has more than 500 pipelines; the pipeline cannot be found by its name.");
+  const trouves = lus.items.filter((e) => memeNom(e.name, nom));
+  if (trouves.length !== 1) throw refusAvant(trouves.length ? `Several pipelines are named ${cite(nom)}.` : `No pipeline named ${cite(nom)}.`);
+  return trouves[0];
+}
+
+/**
+ * Le choix 5 de Julien (17.12.2026) : un champ déjà rempli est proposé avec sa valeur actuelle, que l'aperçu montre ; l'action
+ * relit l'objet juste avant d'écrire et refuse si la valeur a changé entre-temps. `attendue` absente ou vide : le champ doit
+ * être vide. La comparaison se fait sur la forme lue (lire), jamais sur un morceau.
+ */
+function inchange(nom: string, actuelle: unknown, attendue: unknown, lire: (v: unknown) => string, montree: unknown = actuelle): void {
+  const [a, b] = [lire(actuelle), lire(attendue)];
+  if (a === b) return;
+  throw refusAvant(a ? `The ${nom} is now ${cite(montree)}, not ${b ? cite(attendue) : "empty"}.` : `The ${nom} is now empty, not ${cite(attendue)}.`);
+}
+
+/** L'adresse ou le numéro principal d'une personne lue : celui marqué `primary`, sinon le premier ; une autre forme, une erreur. */
+function principal(l: unknown, quoi: string): { liste: Objet[]; valeur: string } {
+  if (l === undefined || l === null) return { liste: [], valeur: "" };
+  if (!Array.isArray(l) || l.some((x) => !x || typeof x !== "object" || typeof (x as Objet).value !== "string")) throw INCONNUE(quoi);
+  const liste = l as Objet[];
+  const p = liste.find((x) => x.primary === true) ?? liste[0];
+  return { liste, valeur: p ? texte(p.value) : "" };
+}
+/**
+ * La liste à écrire : celle lue, l'adresse (ou le numéro) principal remplacé, les autres gardés avec leur libellé ; une liste
+ * vide reçoit la valeur, principale. La doc ne dit pas si PATCH remplace toute la liste : elle part donc entière.
+ */
+function remplacerPrincipal(lue: Objet[], valeur: string): Objet[] {
+  if (!lue.length) return [{ value: valeur, primary: true }];
+  const i = Math.max(0, lue.findIndex((x) => x.primary === true));
+  return lue.map((x, j) => ({ value: j === i ? valeur : x.value, primary: j === i, ...(typeof x.label === "string" && x.label ? { label: x.label } : {}) }));
+}
+/** Un téléphone comparé : ses chiffres et son « + » de tête seulement (« +41 79 » et « +4179 » sont le même). */
+const numeroLu = (v: unknown) => (typeof v === "string" ? v.trim().replace(/(?!^\+)[^0-9]/g, "") : "");
+const adresseLue = (v: unknown) => (typeof v === "string" ? v.trim().toLowerCase() : "");
+const idLuOuVide = (v: unknown) => {
+  const n = entier(v);
+  return n === undefined ? "" : String(n);
+};
+
+// ---------- L'écriture d'un champ personnalisé (choix 4 de Julien) ----------
+
+/**
+ * Les types de champ personnalisé qu'une action écrit : un texte (une ligne ou plusieurs), un nombre, une date, un choix unique
+ * par son libellé. Les autres (un montant, une adresse, un téléphone, des choix multiples, une personne, une organisation, un
+ * utilisateur, une heure, une période) : refusés. La valeur s'écrit comme la doc le dit pour chacun (POST et PATCH des
+ * affaires et des personnes, custom_fields) : une chaîne de 255 signes au plus (65 535 pour `text`), un nombre (jamais une
+ * chaîne), AAAA-MM-JJ, l'identifiant de l'option (jamais son libellé).
+ */
+const TYPES_ECRITS: ReadonlySet<string> = new Set(["varchar", "varchar_auto", "text", "double", "date", "enum"]);
+const NOMBRE_ECRIT = /^-?[0-9]{1,15}(?:\.[0-9]{1,10})?$/;
+
+/** La valeur à écrire dans ce champ, à sa forme ; sinon un refus avant écriture. */
+function valeurEcrite(c: Champ, v: string): string | number {
+  switch (c.type) {
+    case "double": {
+      const t = v.replace(/[\s'’]/g, "");
+      if (!NOMBRE_ECRIT.test(t)) throw refusAvant(`The field ${cite(c.nom)} takes a number.`);
+      return Number(t);
+    }
+    case "date": {
+      if (!JOUR_NU.test(v) || jourEcrit(v) !== v) throw refusAvant(`The field ${cite(c.nom)} takes a date, YYYY-MM-DD.`);
+      return v;
+    }
+    case "enum": {
+      const ids = [...c.options].filter(([, label]) => memeNom(label, v)).map(([id]) => id);
+      if (ids.length !== 1) throw refusAvant(ids.length ? `Several options of ${cite(c.nom)} are named ${cite(v)}.` : `The field ${cite(c.nom)} has no option ${cite(v)}.`);
+      const id = Number(ids[0]);
+      if (!Number.isSafeInteger(id)) throw INCONNUE("the fields");
+      return id;
+    }
+    default:
+      if (c.type !== "text" && (v.length > 255 || /[\n\r\u2028\u2029]/.test(v))) throw refusAvant(`The field ${cite(c.nom)} takes one line of 255 characters at most.`);
+      if (v.length > 65_535) throw refusAvant(`The field ${cite(c.nom)} takes 65,535 characters at most.`);
+      return v;
+  }
+}
+/** La valeur d'un champ, telle qu'on la compare (inchange) : un choix par son libellé, un nombre par sa valeur, un texte tel quel. */
+function valeurComparee(c: Champ, v: unknown): string {
+  if (v === null || v === undefined || v === "") return "";
+  if (c.type === "double") {
+    const n = typeof v === "number" ? v : typeof v === "string" && NOMBRE_ECRIT.test(v.replace(/[\s'’]/g, "")) ? Number(v.replace(/[\s'’]/g, "")) : NaN;
+    return Number.isFinite(n) ? String(n) : nomLu(v);
+  }
+  if (c.type === "enum") {
+    const l = valeurChamp(c, v);
+    return nomLu(typeof l === "string" ? l : typeof v === "string" ? v : "");
+  }
+  return typeof v === "string" ? v.normalize("NFC").trim() : "";
+}
+
+/**
+ * Un champ personnalisé d'une affaire ou d'une personne, désigné par son nom (relu à chaque appel, comme get_deal), écrit après
+ * la comparaison du choix 5. Le nom ne désigne qu'un seul champ du compte, d'un type écrit (TYPES_ECRITS), sinon un refus ;
+ * aucune clé de champ n'est jamais gardée ni rendue.
+ */
+async function ecrireChamp(jeton: string, quoi: "deals" | "persons", p: Record<string, unknown>): Promise<Objet> {
+  const id = idExige(p.id, "id");
+  const nom = texte(p.field);
+  const valeur = texte(p.field_value);
+  if (!nom) throw new Error("field is required");
+  if (!valeur) throw new Error("field_value is required");
+  const [lu, { champs, has_more }] = await Promise.all([
+    pipedrive(jeton, "GET", `/api/v2/${quoi}/${id}`),
+    champsDe(jeton, quoi === "deals" ? "dealFields" : "personFields"),
+  ]);
+  if (has_more) throw refusAvant("This Pipedrive account has more than 500 fields; the field cannot be found by its name.");
+  const trouves = [...champs].filter(([, c]) => memeNom(c.nom, nom));
+  if (trouves.length !== 1) throw refusAvant(trouves.length ? `Several fields are named ${cite(nom)}.` : `No custom field named ${cite(nom)}.`);
+  const [code, c] = trouves[0];
+  if (!TYPES_ECRITS.has(c.type)) throw refusAvant(`The field ${cite(c.nom)} is of type ${cite(c.type)}, which this action does not write.`);
+  const nouvelle = valeurEcrite(c, valeur);
+  const o = un(lu, quoi === "deals" ? "the deal" : "the person");
+  const valeurs = o.custom_fields;
+  if (valeurs !== undefined && valeurs !== null && (typeof valeurs !== "object" || Array.isArray(valeurs))) throw INCONNUE(quoi === "deals" ? "the deal" : "the person");
+  const actuelle = valeurs && Object.hasOwn(valeurs, code) ? (valeurs as Objet)[code] : undefined;
+  inchange(`value of ${cite(c.nom)}`, actuelle, p.current_field_value, (v) => valeurComparee(c, v), actuelle === undefined || actuelle === null ? "" : valeurChamp(c, actuelle));
+  const r = un(await pipedrive(jeton, "PATCH", `/api/v2/${quoi}/${id}`, { custom_fields: { [code]: nouvelle } }), quoi === "deals" ? "the deal" : "the person");
+  return { id: r.id, field: c.nom, value: valeur };
+}
+
+/** Les affaires ouvertes rendues par search_open_deals, au plus. */
+const AFFAIRES_OUVERTES_MAX = 25;
+
 export const actions = [
   action("search_persons", "SEARCH", "Find persons in Pipedrive by exact email address.", { email: { type: "SHORT_TEXT", displayName: "Email", description: "Email address of the person", required: true } }, async (jeton, p) => {
     const email = texte(p.email);
@@ -628,5 +806,209 @@ export const actions = [
       const corps = { subject, ...(note ? { note } : {}), due_date, type: "task" };
       return garder(objet(donnees(await pipedrive(jeton, "POST", "/api/v2/activities", corps))), ["id", "subject", "note", "due_date", "type"]);
     },
+  ),
+  action(
+    "search_open_deals",
+    "SEARCH",
+    "Find the open deals of the Pipedrive persons who have exactly this email address, each with its stage and pipeline names and the person's email addresses.",
+    { email: { type: "SHORT_TEXT", displayName: "Email", description: "Email address of the person", required: true } },
+    async (jeton, p) => {
+      const email = texte(p.email);
+      if (!email) throw new Error("email is required");
+      // Le choix 8 de Julien (17.12.2026) : une affaire retrouvée sans son numéro, par la personne de cette adresse, puis son
+      // affaire ouverte. Chaque affaire sort avec les adresses de sa personne : la fiche lue (fiches_lues, calcul « fiche_lue »)
+      // n'en retient qu'une, la seule dont une adresse est exactement celle du titulaire ; zéro ou deux, l'étape échoue.
+      const { items, reponse } = await parAdresse(jeton, email, PERSONNES_MAX);
+      let encore = suite(reponse, "a search result") || items.length >= PERSONNES_MAX;
+      const personnes = items.slice(0, PERSONNES_MAX).map((x) => {
+        const i = objet(objet(x).item);
+        const id = entier(i.id);
+        if (id === undefined) throw INCONNUE("a search result");
+        const toutes = Array.isArray(i.emails) ? i.emails.filter((e): e is string => typeof e === "string") : [];
+        if (toutes.length > ADRESSES_MAX) encore = true;
+        return { id, nom: typeof i.name === "string" ? borne(i.name, TEXTE_MAX) : undefined, emails: toutes.slice(0, ADRESSES_MAX) };
+      });
+      const q = (id: number) => new URLSearchParams({ person_id: String(id), status: "open", limit: String(AFFAIRES_OUVERTES_MAX), sort_by: "update_time", sort_direction: "desc" });
+      const [pages, etapesLues, tunnelsLus] = await Promise.all([
+        Promise.all(personnes.map(async (x) => ({ x, page: page(await pipedrive(jeton, "GET", `/api/v2/deals?${q(x.id)}`), "the deals") }))),
+        personnes.length ? etapes(jeton).then((e) => e.items, sansNom<Objet[]>([])) : [],
+        personnes.length ? tunnels(jeton).then((e) => e.items, sansNom<Objet[]>([])) : [],
+      ]);
+      const [etape, tunnel] = [noms(etapesLues), noms(tunnelsLus)];
+      const affairesLues: Objet[] = [];
+      for (const { x, page: pg } of pages) {
+        if (pg.has_more) encore = true;
+        // Une affaire d'une autre personne, ou qui n'est pas ouverte, ne sort pas, quoi que Pipedrive rende.
+        for (const a of pg.items) {
+          if (entier(a.id) === undefined) throw INCONNUE("the deals");
+          if (a.person_id !== x.id || a.status !== "open") continue;
+          affairesLues.push({ ...garder(affaire(a, etape.get(a.stage_id), tunnel.get(a.pipeline_id)), ["id", "title", "stage", "pipeline"]), ...(x.nom ? { person: x.nom } : {}), emails: x.emails });
+        }
+      }
+      if (affairesLues.length > AFFAIRES_OUVERTES_MAX) encore = true;
+      return { items: affairesLues.slice(0, AFFAIRES_OUVERTES_MAX), has_more: encore };
+    },
+  ),
+  action(
+    "add_note",
+    "WRITE",
+    "Add a note in Pipedrive on one deal or one person, as plain text. Give exactly one of deal_id or person_id.",
+    {
+      content: { type: "LONG_TEXT", displayName: "Content", description: "Text of the note", required: true },
+      deal_id: ID_AFFAIRE,
+      person_id: ID_PERSONNE,
+    },
+    async (jeton, p) => {
+      const [deal, personne] = [idFacultatif(p.deal_id, "deal_id"), idFacultatif(p.person_id, "person_id")];
+      if ((deal === undefined) === (personne === undefined)) throw new Error("give exactly one of deal_id or person_id");
+      // Le texte contrôlé par le sas, écrit ici en HTML échappé (noteEnHtml) : jamais une balise venue du texte.
+      const content = noteEnHtml(texte(p.content));
+      if (!content) throw new Error("content is required");
+      const corps = { content, ...(deal === undefined ? { person_id: personne } : { deal_id: deal }) };
+      return garder(objet(donnees(await pipedrive(jeton, "POST", "/v1/notes", corps))), ["id", "deal_id", "person_id", "add_time"]);
+    },
+  ),
+  action(
+    "create_deal",
+    "WRITE",
+    "Create a deal in Pipedrive. The pipeline and the stage are given by their names; without them, Pipedrive places the deal itself. With a pipeline and no stage, the deal goes to the first stage of that pipeline.",
+    {
+      title: { type: "SHORT_TEXT", displayName: "Title", description: "Title of the deal", required: true },
+      value: { type: "NUMBER", displayName: "Value", description: "Value of the deal, a number" },
+      currency: { type: "SHORT_TEXT", displayName: "Currency", description: "Currency of the value, a 3-letter code such as CHF or EUR" },
+      expected_close_date: { type: "SHORT_TEXT", displayName: "Expected close date", description: "Expected close date, YYYY-MM-DD" },
+      person_id: ID_PERSONNE,
+      pipeline: { type: "SHORT_TEXT", displayName: "Pipeline", description: "Name of the pipeline" },
+      stage: { type: "SHORT_TEXT", displayName: "Stage", description: "Name of the stage" },
+    },
+    async (jeton, p) => {
+      const title = texte(p.title);
+      if (!title) throw new Error("title is required");
+      if (p.value !== undefined && p.value !== null && (typeof p.value !== "number" || !Number.isFinite(p.value))) throw new Error("value must be a number");
+      const currency = facultatif(p.currency);
+      if (currency !== undefined && !/^[A-Z]{3}$/.test(currency)) throw new Error("currency must be a 3-letter code");
+      const donnee = facultatif(p.expected_close_date);
+      const cloture = donnee === undefined ? undefined : jourEcrit(donnee);
+      if (donnee !== undefined && cloture === undefined) throw new Error("expected_close_date must be YYYY-MM-DD");
+      const personne = idFacultatif(p.person_id, "person_id");
+      const [nomTunnel, nomEtape] = [facultatif(p.pipeline), facultatif(p.stage)];
+      // Le tunnel et l'étape par leur nom (choix 3 de Julien), résolus ici, chacun exactement un. Sans eux, rien n'est envoyé
+      // et Pipedrive place l'affaire lui-même : son tunnel par défaut est un réglage du compte, que l'API ne nomme pas. Un
+      // tunnel sans étape : sa première étape, envoyée nommément (la doc ne dit pas ce que fait un tunnel seul). Une étape sans
+      // tunnel : cherchée dans tous les tunnels, une seule.
+      let etapeId: number | undefined;
+      if (nomTunnel !== undefined) {
+        const tunnel = tunnelNomme(await tunnels(jeton), nomTunnel);
+        const lues = await etapes(jeton, entier(tunnel.id));
+        if (nomEtape !== undefined) etapeId = entier(etapeNommee(lues, nomEtape, `in the pipeline ${cite(tunnel.name)}`).id);
+        else {
+          if (lues.has_more || !lues.items.length) throw refusAvant(`The pipeline ${cite(tunnel.name)} has no stage that can be read.`);
+          etapeId = entier(lues.items[0].id);
+        }
+      } else if (nomEtape !== undefined) etapeId = entier(etapeNommee(await etapes(jeton), nomEtape, "in any pipeline").id);
+      if ((nomTunnel !== undefined || nomEtape !== undefined) && etapeId === undefined) throw INCONNUE("the stages");
+      const corps = {
+        title,
+        ...(typeof p.value === "number" ? { value: p.value } : {}),
+        ...(currency ? { currency } : {}),
+        ...(cloture ? { expected_close_date: cloture } : {}),
+        ...(personne !== undefined ? { person_id: personne } : {}),
+        ...(etapeId !== undefined ? { stage_id: etapeId } : {}),
+      };
+      return garder(bornes(objet(donnees(await pipedrive(jeton, "POST", "/api/v2/deals", corps))), ["title"]), ["id", "title", "value", "currency", "stage_id", "pipeline_id", "person_id", "expected_close_date"]);
+    },
+  ),
+  action(
+    "update_deal_stage",
+    "WRITE",
+    "Move a Pipedrive deal to another stage of its pipeline, given by the stage's name. Give the deal's current stage name as read: nothing is changed if it has moved since.",
+    {
+      id: { ...ID_AFFAIRE, required: true },
+      stage: { type: "SHORT_TEXT", displayName: "Stage", description: "Name of the new stage, in the deal's pipeline", required: true },
+      current_stage: { type: "SHORT_TEXT", displayName: "Current stage", description: "Name of the deal's current stage, as read", required: true },
+    },
+    async (jeton, p) => {
+      const id = idExige(p.id, "id");
+      const [nouvelle, attendue] = [texte(p.stage), texte(p.current_stage)];
+      if (!nouvelle) throw new Error("stage is required");
+      if (!attendue) throw new Error("current_stage is required");
+      // L'affaire relue juste avant d'écrire (choix 5) : son tunnel, son étape. L'étape cherchée dans ce tunnel seulement
+      // (choix 3) : une seule du nom donné, sinon rien ne part.
+      const a = un(await pipedrive(jeton, "GET", `/api/v2/deals/${id}`), "the deal");
+      const [tunnel, actuelle] = [entier(a.pipeline_id), entier(a.stage_id)];
+      if (tunnel === undefined || actuelle === undefined) throw INCONNUE("the deal");
+      const lues = await etapes(jeton, tunnel);
+      const nomActuel = lues.items.find((e) => e.id === actuelle)?.name;
+      if (typeof nomActuel !== "string") throw refusAvant("The deal's current stage cannot be read.");
+      inchange("deal's stage", nomActuel, attendue, nomLu);
+      const cible = etapeNommee(lues, nouvelle, "in the deal's pipeline");
+      if (cible.id === actuelle) return { id, stage: borne(texte(cible.name), NOM_MAX), unchanged: true };
+      const r = un(await pipedrive(jeton, "PATCH", `/api/v2/deals/${id}`, { stage_id: cible.id }), "the deal");
+      return { id: r.id, stage: borne(texte(cible.name), NOM_MAX), previous_stage: borne(nomActuel, NOM_MAX) };
+    },
+  ),
+  action(
+    "update_person",
+    "WRITE",
+    "Update a Pipedrive person: first name, last name, primary email, primary phone or organization. For each field you change, give its current value as read (empty if none): nothing is changed if it differs.",
+    {
+      id: { ...ID_PERSONNE, required: true },
+      first_name: { type: "SHORT_TEXT", displayName: "First name" },
+      current_first_name: { type: "SHORT_TEXT", displayName: "Current first name" },
+      last_name: { type: "SHORT_TEXT", displayName: "Last name" },
+      current_last_name: { type: "SHORT_TEXT", displayName: "Current last name" },
+      email: { type: "SHORT_TEXT", displayName: "Email", description: "New primary email address" },
+      current_email: { type: "SHORT_TEXT", displayName: "Current email", description: "Current primary email address, as read" },
+      phone: { type: "SHORT_TEXT", displayName: "Phone", description: "New primary phone number" },
+      current_phone: { type: "SHORT_TEXT", displayName: "Current phone", description: "Current primary phone number, as read" },
+      org_id: { type: "NUMBER", displayName: "Organization ID", description: "ID of the new organization" },
+      current_org_id: { type: "NUMBER", displayName: "Current organization ID", description: "ID of the current organization, as read" },
+    },
+    async (jeton, p) => {
+      const id = idExige(p.id, "id");
+      const [prenom, nom, email, telephone] = [facultatif(p.first_name), facultatif(p.last_name), facultatif(p.email), facultatif(p.phone)];
+      const organisation = idFacultatif(p.org_id, "org_id");
+      if ([prenom, nom, email, telephone, organisation].every((x) => x === undefined)) throw new Error("nothing to update");
+      // La personne relue juste avant d'écrire (choix 5) : chaque champ changé doit avoir encore la valeur montrée.
+      const lue = un(await pipedrive(jeton, "GET", `/api/v2/persons/${id}`), "the person");
+      const [adresses, numeros] = [principal(lue.emails, "the person"), principal(lue.phones, "the person")];
+      if (prenom !== undefined) inchange("first name", lue.first_name, p.current_first_name, nomLu);
+      if (nom !== undefined) inchange("last name", lue.last_name, p.current_last_name, nomLu);
+      if (email !== undefined) inchange("primary email", adresses.valeur, p.current_email, adresseLue);
+      if (telephone !== undefined) inchange("primary phone", numeros.valeur, p.current_phone, numeroLu);
+      if (organisation !== undefined) inchange("organization", lue.org_id, p.current_org_id, idLuOuVide);
+      const corps = {
+        ...(prenom !== undefined ? { first_name: prenom } : {}),
+        ...(nom !== undefined ? { last_name: nom } : {}),
+        ...(email !== undefined ? { emails: remplacerPrincipal(adresses.liste, email) } : {}),
+        ...(telephone !== undefined ? { phones: remplacerPrincipal(numeros.liste, telephone) } : {}),
+        ...(organisation !== undefined ? { org_id: organisation } : {}),
+      };
+      return garder(bornes(objet(donnees(await pipedrive(jeton, "PATCH", `/api/v2/persons/${id}`, corps))), ["name", "first_name", "last_name"]), PERSONNE);
+    },
+  ),
+  action(
+    "update_deal_field",
+    "WRITE",
+    "Set one custom field of a Pipedrive deal, given by the field's name: a text, a number, a date (YYYY-MM-DD) or one option by its label. Give the field's current value as read (empty if none): nothing is changed if it differs.",
+    {
+      id: { ...ID_AFFAIRE, required: true },
+      field: { type: "SHORT_TEXT", displayName: "Field", description: "Name of the custom field", required: true },
+      field_value: { type: "LONG_TEXT", displayName: "Value", description: "New value of the field", required: true },
+      current_field_value: { type: "LONG_TEXT", displayName: "Current value", description: "Current value of the field, as read; empty if none" },
+    },
+    async (jeton, p) => ecrireChamp(jeton, "deals", p),
+  ),
+  action(
+    "update_person_field",
+    "WRITE",
+    "Set one custom field of a Pipedrive person, given by the field's name: a text, a number, a date (YYYY-MM-DD) or one option by its label. Give the field's current value as read (empty if none): nothing is changed if it differs.",
+    {
+      id: { ...ID_PERSONNE, required: true },
+      field: { type: "SHORT_TEXT", displayName: "Field", description: "Name of the custom field", required: true },
+      field_value: { type: "LONG_TEXT", displayName: "Value", description: "New value of the field", required: true },
+      current_field_value: { type: "LONG_TEXT", displayName: "Current value", description: "Current value of the field, as read; empty if none" },
+    },
+    async (jeton, p) => ecrireChamp(jeton, "persons", p),
   ),
 ];

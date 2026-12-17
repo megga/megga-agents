@@ -304,7 +304,7 @@ describe("la table de W7 : relue au chargement", () => {
       "proprietaires_github", "depots_github", "uuids", "bases_airtable", "tables_airtable", "lignes_airtable", "listes_brevo", "groupes_mailerlite", "expediteurs_mailerlite", "noms_expediteur_mailerlite", "litiges", "audiences_mailchimp",
       "documents_pandadoc", "destinataires_pandadoc", "roles_pandadoc",
       // Le bloc P du plan 29 : la personne de Pipedrive, d'une fiche lue (test/workflows-pipedrive.test.ts).
-      "personnes_pipedrive",
+      "personnes_pipedrive", "affaires_pipedrive",
       // W16 : la fiche, l'affaire et l'étape de HubSpot (test/workflows-w16-ventes.test.ts).
       "contacts_hubspot", "affaires_hubspot", "etapes_hubspot",
       "proprietes_search_console", "formulaires_typeform",
@@ -363,7 +363,7 @@ describe("la table de W7 : relue au chargement", () => {
 
   it("les textes libres de W6 (et de W8, pour Mailchimp ; de W11, pour WordPress et PandaDoc) restent les seuls : un titre ou un corps de document Google, refusé", () => {
     expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({
-      title: ["linear", "notion", "wordpress", "microsoft_planner", "salesforce", "reddit", "pinterest", "ghost"], description: ["linear", "zendesk", "clickup", "jira", "capsule_crm", "dynamics365", "pinterest"], markdown: ["notion"], uncategorized_text: ["stripe"],
+      title: ["linear", "notion", "wordpress", "pipedrive", "microsoft_planner", "salesforce", "reddit", "pinterest", "ghost"], description: ["linear", "zendesk", "clickup", "jira", "capsule_crm", "dynamics365", "pinterest"], markdown: ["notion"], uncategorized_text: ["stripe"],
       settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"], message: ["pandadoc"],
       // N2 : le nom d'une campagne Brevo ou MailerLite, et le texte d'aperçu de Brevo.
       name: ["brevo", "mailerlite", "pandadoc", "trello", "asana", "clickup", "coda", "dynamics365"], preview_text: ["brevo"],

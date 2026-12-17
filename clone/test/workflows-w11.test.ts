@@ -418,7 +418,7 @@ describe("la couture des écritures contrôlées", () => {
     expect(ecritureSure("wordpress", "create_blog_post", { title: "Annonce", content: '<p><a href="javascript&#58;alert(1)">x</a></p>', status: "draft" })).toBe("content");
   });
 
-  it("la table : deux écritures de WordPress (des créations), cinq de PandaDoc, deux de Pipedrive, deux de HubSpot, rien d'autre ; figée", () => {
+  it("la table : deux écritures de WordPress (des créations), cinq de PandaDoc, huit de Pipedrive, deux de HubSpot, rien d'autre ; figée", () => {
     const article = { title: "titre", content: "article", excerpt: "article" };
     const contact = Object.fromEntries(["first_name", "last_name", "company", "job_title", "street_address", "city", "state", "postal_code", "country"].map((k) => [k, "texte"]));
     expect(ECRITURES_CONTROLEES).toEqual({
@@ -431,7 +431,14 @@ describe("la couture des écritures contrôlées", () => {
         update_contact: contact,
       },
       // La personne créée de Pipedrive et le contact de HubSpot, la tâche de HubSpot : P1 (décision de Julien du 13.12.2026).
-      pipedrive: { create_activity: { subject: "ligne", note: "texte" }, create_person: { first_name: "ligne", last_name: "ligne" } },
+      // P2 (17.12.2026) : la note, l'affaire, l'étape, la personne et ses champs personnalisés.
+      pipedrive: {
+        create_activity: { subject: "ligne", note: "texte" }, create_person: { first_name: "ligne", last_name: "ligne" }, add_note: { content: "texte" },
+        create_deal: { title: "ligne", pipeline: "ligne", stage: "ligne" }, update_deal_stage: { stage: "ligne", current_stage: "ligne" },
+        update_person: { first_name: "ligne", current_first_name: "ligne", last_name: "ligne", current_last_name: "ligne" },
+        update_deal_field: { field: "ligne", field_value: "texte", current_field_value: "texte" },
+        update_person_field: { field: "ligne", field_value: "texte", current_field_value: "texte" },
+      },
       // W16 : la note et l'affaire de HubSpot ; la note de Salesforce, de Capsule et de Dynamics 365, l'affaire de Dynamics 365.
       hubspot: {
         HUBSPOT_CREATE_TASK: { hs_task_subject: "ligne", hs_task_body: "texte" }, HUBSPOT_CREATE_CONTACT: { firstname: "ligne", lastname: "ligne" },

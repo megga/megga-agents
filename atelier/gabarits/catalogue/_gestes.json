@@ -400,7 +400,8 @@
           "libres": ["content"],
           "constantes": { "type": "note" },
           "fiches_capsule": ["party.id"]
-        }
+        },
+        "pipedrive": { "outil": "add_note", "champs": { "fiche": "person_id", "corps": "content" }, "libres": ["content"], "personnes_pipedrive": ["person_id"] }
       }
     },
     "crm__noter_affaire": {
@@ -466,7 +467,8 @@
           "version": "20261210_00",
           "champs": { "titre": "name", "montant": "estimatedvalue", "cloture": "estimatedclosedate" },
           "libres": ["name"]
-        }
+        },
+        "pipedrive": { "outil": "create_deal", "champs": { "titre": "title", "montant": "value", "cloture": "expected_close_date" }, "libres": ["title"] }
       }
     },
     "crm__taches_ouvertes": {
@@ -547,6 +549,36 @@
           "coupe": "folk_taches"
         },
         "pipedrive": { "outil": "list_activities", "champs": { "jusquau": "due_before" }, "coupe": "pipedrive_taches" }
+      }
+    },
+    "crm__affaire_ouverte": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "courriel": { "type": "string" } }, "required": ["courriel"] },
+      "applications": {
+        "pipedrive": { "outil": "search_open_deals", "champs": { "courriel": "email" }, "coupe": "pipedrive_affaires_ouvertes" }
+      }
+    },
+    "crm__noter_affaire_lue": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "fiche": { "type": "string" }, "corps": { "type": "string" } }, "required": ["fiche", "corps"] },
+      "applications": {
+        "pipedrive": { "outil": "add_note", "champs": { "fiche": "deal_id", "corps": "content" }, "libres": ["content"], "affaires_pipedrive": ["deal_id"] }
+      }
+    },
+    "crm__modifier_etape": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "fiche": { "type": "string" }, "etape": { "type": "string" }, "etape_actuelle": { "type": "string" } },
+        "required": ["fiche", "etape", "etape_actuelle"]
+      },
+      "lus": ["etape", "etape_actuelle"],
+      "applications": {
+        "pipedrive": {
+          "outil": "update_deal_stage",
+          "champs": { "fiche": "id", "etape": "stage", "etape_actuelle": "current_stage" },
+          "affaires_pipedrive": ["id"]
+        }
       }
     },
     "support_client__demandes_semaine": {

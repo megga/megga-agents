@@ -2739,6 +2739,11 @@ const APPLIS_DEFAUT = {
   limite: false, sansRest: false, lienSignature: false, wpSonde: null, sansAccord: false, accordAilleurs: false, canonique: [], geant: false,
   pdBloque: false, pdEchu: false, pdInterdit: false, pdMe: null, pdIllisible: [], pdEtapesPanne: false, pdEtapesLimite: false, pdRecherchePanne: false, pdRechercheForme: false, pdEnsemble: false,
   pdSuite: [], pdSansSuite: [], pdAffairesForme: false, pdAffaireSansChamps: false, pdChampsForme: false, pdHomonyme: false, pdActivites: null, pdActivitesAutres: false, pdNotesForme: false, pdNotesSuite: false, pdNotes: null, pdAdresses: 0, pdChampsEnPlus: [],
+  // P2 : pdEtapeDeplacee, l'affaire 11 passée entre-temps à « Premier contact » ; pdEtapeDouble, une seconde étape
+  // « Premier contact » dans le tunnel 1 ; pdPersonne, des champs de la personne 5 qui ont changé ; pdDeuxAffaires, une
+  // seconde affaire ouverte de la personne 5 ; pdEcritureRefusee, l'écriture refusée par Pipedrive (400).
+  // pdTitre : le titre de l'affaire 11, à la place du sien (ce que l'extraction d'avancer-affaire relit).
+  pdEtapeDeplacee: false, pdEtapeDouble: false, pdPersonne: null, pdDeuxAffaires: false, pdEcritureRefusee: false, pdTitre: null,
   n1HorsForme: false, n1Piege: false, n1Erreur: false, n2Echec: false, codaLien: null, codaTexte: null, codaDocs: null, codaLignes: null, codaSuite: false,
   fsTicket: null, fsTickets: null, fsLimite: false,
   cbFactures: null, cbTransactions: null, cbLimite: false,
@@ -2875,6 +2880,7 @@ async function fauxPipedrive(url, methode, corps) {
       { id: 6, name: "Premier contact", pipeline_id: 1, order_nr: 1, is_deleted: false },
       { id: 9, name: "Mandat signé", pipeline_id: 2, order_nr: 1, is_deleted: false },
       { id: 10, name: "Étape supprimée", pipeline_id: 2, order_nr: 2, is_deleted: true },
+      ...(applis.pdEtapeDouble ? [{ id: 8, name: "premier  contact", pipeline_id: 1, order_nr: 3, is_deleted: false }] : []),
     ];
     return page(etapes.filter((e) => !q.has("pipeline_id") || String(e.pipeline_id) === q.get("pipeline_id")));
   }
@@ -2886,12 +2892,17 @@ async function fauxPipedrive(url, methode, corps) {
     ]);
   // Les affaires : deux (un champ personnalisé, une étape inconnue), filtrées comme Pipedrive par tunnel, étape et personne.
   const affaires = [
-    { id: 11, title: nomme("Affaire essai"), owner_id: 1, person_id: 5, org_id: 3, value: 1000, currency: "USD", status: "open", stage_id: 7, pipeline_id: 1, update_time: "2026-12-12T09:00:00Z", stage_change_time: "2026-12-10T08:00:00Z", expected_close_date: "2027-01-15", custom_fields: PD_VALEURS },
+    { id: 11, title: applis.pdTitre ?? nomme("Affaire essai"), owner_id: 1, person_id: 5, org_id: 3, value: 1000, currency: "USD", status: "open", stage_id: 7, pipeline_id: 1, update_time: "2026-12-12T09:00:00Z", stage_change_time: "2026-12-10T08:00:00Z", expected_close_date: "2027-01-15", custom_fields: PD_VALEURS },
     { id: 12, title: "Sans étape", owner_id: 1, person_id: null, org_id: null, value: 0, currency: "EUR", status: "open", stage_id: 99, pipeline_id: 2, update_time: null, custom_fields: {} },
+    // P2 : une affaire gagnée de la personne 5, jamais rendue aux affaires ouvertes ; une seconde ouverte, sur réglage.
+    { id: 13, title: "Affaire gagnée", owner_id: 1, person_id: 5, org_id: 3, value: 500, currency: "CHF", status: "won", stage_id: 6, pipeline_id: 1, update_time: null, custom_fields: {} },
+    ...(applis.pdDeuxAffaires ? [{ id: 14, title: "Seconde affaire", owner_id: 1, person_id: 5, org_id: 3, value: 0, currency: "CHF", status: "open", stage_id: 9, pipeline_id: 2, update_time: null, custom_fields: {} }] : []),
   ];
+  if (applis.pdEtapeDeplacee) affaires[0].stage_id = 6;
   if (methode === "GET" && p === "/api/v2/deals") {
     if (applis.pdAffairesForme) return json({ success: true, data: { items: [] }, additional_data: { next_cursor: null } });
-    const gardees = affaires.filter((a) => ["pipeline_id", "stage_id", "person_id"].every((k) => !q.has(k) || String(a[k]) === q.get(k)));
+    // P2 : le filtre `status` aussi, comme Pipedrive (« open » par défaut d'après la doc ; l'affaire gagnée n'en sort pas).
+    const gardees = affaires.filter((a) => ["pipeline_id", "stage_id", "person_id"].every((k) => !q.has(k) || String(a[k]) === q.get(k)) && a.status === (q.get("status") ?? "open"));
     return page(applis.n1HorsForme ? plusieurs(26, (i) => ({ ...affaires[0], id: 100 + i })) : gardees);
   }
   const enPlus = applis.pdChampsEnPlus ?? [];
@@ -2906,7 +2917,10 @@ async function fauxPipedrive(url, methode, corps) {
     return applis.pdSansSuite.includes(p) ? ok({ items }) : json({ success: true, data: { items }, additional_data: { next_cursor: applis.pdSuite.includes(p) ? "curseur-essai-pipedrive" : null } });
   }
   if (methode === "GET" && p === "/api/v2/persons/5")
-    return ok({ id: 5, name: "Ada Essai", first_name: "Ada", last_name: "Essai", emails: [{ value: "ada@exemple.fr", primary: true, label: "work" }], org_id: 3, custom_fields: { abc0123456789abc0123456789abc0123456789a: "champ perso" } });
+    return ok({
+      id: 5, name: "Ada Essai", first_name: "Ada", last_name: "Essai", emails: [{ value: "ada@exemple.fr", primary: true, label: "work" }], org_id: 3,
+      custom_fields: { abc0123456789abc0123456789abc0123456789a: "champ perso" }, ...(applis.pdPersonne ?? {}),
+    });
   if (methode === "GET" && p === "/api/v2/organizations/search") {
     const items = q.get("fields") === "name" && "essai sa".startsWith((q.get("term") ?? "").toLowerCase()) ? [{ result_score: 1, item: { id: 3, type: "organization", name: "Essai SA", address: "Rue du Lac 12, 1003 Lausanne", visible_to: 3, owner: { id: 1 }, custom_fields: ["champ perso"], notes: ["Note libre"] } }] : [];
     return json({ success: true, data: { items }, additional_data: { next_cursor: null } });
@@ -2938,6 +2952,17 @@ async function fauxPipedrive(url, methode, corps) {
       { id: 44, content: "<p>NOTE_SUPPRIMEE</p>", add_time: "2026-12-08 10:00:00", user_id: 1, [cle]: id, active_flag: false, user: { name: "Ada" } },
     ];
     return json({ success: true, data: notes, additional_data: { pagination: { start: 0, limit: 10, more_items_in_collection: !!applis.pdNotesSuite } } });
+  }
+  // P2 : les écritures contrôlées, chacune rendue avec ce qu'elle a reçu, comme la doc le dit de Pipedrive (l'objet écrit).
+  const ecrites = { "POST /v1/notes": 51, "POST /api/v2/deals": 61, "PATCH /api/v2/deals/11": 11, "PATCH /api/v2/persons/5": 5 };
+  if (Object.hasOwn(ecrites, `${methode} ${p}`)) {
+    if (applis.pdEcritureRefusee) return json({ success: false, error: "Validation failed", errorCode: 400 }, 400);
+    let recu = {};
+    try {
+      recu = JSON.parse(corps);
+    } catch {}
+    const base = p === "/api/v2/deals/11" ? affaires[0] : {};
+    return ok({ ...base, ...recu, id: ecrites[`${methode} ${p}`], ...(p === "/v1/notes" ? { add_time: "2026-12-17 10:00:00" } : {}) });
   }
   if (methode === "POST" && (p === "/api/v2/persons" || p === "/api/v2/activities")) {
     let recu = {};
