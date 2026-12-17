@@ -39,6 +39,7 @@ export type NomIconeClone =
   | "image"
   | "chercher"
   | "crayon"
+  | "prise"
   | "copierMessage"
   | "telecharger"
   | "fiche"
@@ -216,6 +217,8 @@ const TRACES: Record<NomIconeClone, ReactNode> = {
   // La loupe de la recherche (la toile, Rail : le premier .b-outil ; Recherche : le champ).
   chercher: <path d="M416 208c0 45.9-14.9 88.3-40 122.7l126.6 126.7c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0s208 93.1 208 208M208 352a144 144 0 1 0 0-288a144 144 0 1 0 0 288" fill={C} />,
   // Une spécialité dite avec vos mots (la toile, Nouveau : .nv-pastille.libre).
+  // Connecter une application (la toile, Applications : .ap-blanc).
+  prise: <path d="M96 0C78.3 0 64 14.3 64 32v96h64V32c0-17.7-14.3-32-32-32m192 0c-17.7 0-32 14.3-32 32v96h64V32c0-17.7-14.3-32-32-32M32 160c-17.7 0-32 14.3-32 32s14.3 32 32 32v32c0 77.4 55 142 128 156.8V480c0 17.7 14.3 32 32 32s32-14.3 32-32v-67.2C297 398 352 333.4 352 256v-32c17.7 0 32-14.3 32-32s-14.3-32-32-32z" fill={C} />,
   crayon: <path d="m362.7 19.3l-48.4 48.4l130 130l48.4-48.4c25-25 25-65.5 0-90.5l-39.4-39.5c-25-25-65.5-25-90.5 0zm-71 71L58.6 323.5c-10.4 10.4-18 23.3-22.2 37.4L1 481.2c-2.5 8.5-.2 17.6 6 23.8s15.3 8.5 23.7 6.1L151 475.7c14.1-4.2 27-11.8 37.4-22.2l233.3-233.2z" fill={C} />,
 };
 
@@ -243,6 +246,7 @@ const CADRES: Partial<Record<NomIconeClone, string>> = {
   image: "-64 -64 640 640",
   chercher: "-64 -64 640 640",
   crayon: "-64 -64 640 640",
+  prise: "-128 -64 640 640",
   pause: "-64 -64 640 640",
   reprendre: "-64 -64 640 640",
   refuser: "-64 -64 640 640",

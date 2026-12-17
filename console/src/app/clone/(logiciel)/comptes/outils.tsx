@@ -42,7 +42,7 @@ function etat(s: ServeurOutils): string | null {
 }
 
 /** Des outils nouveaux ou changés : leur nom, et ce qu'ils disent faire. */
-function Outils({ titre, outils }: { titre: string; outils: OutilVu[] }) {
+export function Outils({ titre, outils }: { titre: string; outils: OutilVu[] }) {
   if (!outils.length) return null;
   return (
     <div className="flex flex-col gap-1.5">

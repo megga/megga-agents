@@ -743,6 +743,8 @@
   --c-vert-vif: #1f945d;
   --c-vert: #1f945d;
   --c-rouge-texte: #c62e2e;
+  /* Le badge des applications vérifiées : le bleu officiel des comptes certifiés, le même dans les deux thèmes (Julien, 27.11.2026). */
+  --c-verifie: #1d9bf0;
   --c-ambre: #b26a00;
   --c-avis: #d97a0b;
   --c-voile: rgba(1, 7, 20, 0.36);
@@ -1038,6 +1040,7 @@
   --color-c-accent-doux: var(--c-accent-doux);
   --color-c-rouge: var(--c-rouge-texte);
   --color-c-vert: var(--c-vert);
+  --color-c-verifie: var(--c-verifie);
   --color-c-vert-vif: var(--c-vert-vif);
   --color-c-ambre: var(--c-ambre);
   --color-c-avis: var(--c-avis);
