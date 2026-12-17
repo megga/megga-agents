@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { connecterDepuisApplications, continuer, pageConnectee } from "./applications";
 import { fenetre } from "./fenetre";
 import { passerPremiersPas } from "./premiers-pas";
 
@@ -74,12 +75,11 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
   await passerPremiersPas(page, APP);
 
   // L'agenda branché, puis les actions autorisées.
-  await page.goto(`${APP}/clone/comptes`);
-  await page.getByTestId("brancher-google_agenda").getByRole("button", { name: "Connecter Agenda Google" }).click();
-  await confirmer(page, "Connecter Agenda Google");
-  await page.getByTestId("lecture-google_agenda").getByRole("button", { name: "Autoriser les actions" }).click();
+  await connecterDepuisApplications(page, APP, "google_agenda", "Agenda Google", false);
+  await continuer(page, APP);
+  await (await pageConnectee(page, APP, "google_agenda", "Agenda Google")).getByRole("button", { name: "Autoriser les actions" }).click();
   await confirmer(page, "Autoriser les actions");
-  await expect(page.getByTestId("agir-google_agenda")).toBeVisible();
+  await expect((await pageConnectee(page, APP, "google_agenda", "Agenda Google")).getByRole("button", { name: "Autoriser les actions" })).toHaveCount(0);
 
   // Le clone lit l'agenda, puis prépare une modification et une réponse (les numéros : l'ordre de lecture, 1 et 2).
   await page.goto(`${APP}/clone`);
