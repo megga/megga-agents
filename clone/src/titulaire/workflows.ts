@@ -344,10 +344,12 @@ export async function lancer(
   // geste de sa famille), puis le défaut de la famille (applications_defaut, defauts.ts : la première branchée qui porte un geste
   // de la famille, ou celle que le titulaire a choisie), puis la seule branchée. Rien ne demande plus de choisir : deux applications branchées dans une famille
   // ne refusent plus un lancement, une routine comprise. Figée ici : une application branchée, ou un défaut changé, pendant une
-  // pause ne prend jamais la suite ; le pont échoue (pont_non_connectee) si celle qui est retenue a été retirée. Une limite
-  // connue (plan 29, « Ce que W16 a fait ») : quand aucune application branchée ne porte tous les gestes de la famille, rien
-  // n'est retenu, le lancement n'est pas refusé, et le pont choisit à chaque appel parmi celles qui sont branchées alors.
-  // Choisie avant les contrôles de l'entrée, qui jugent l'application qui servira (point 1 de la note du 13.12.2026).
+  // pause ne prend jamais la suite ; le pont échoue (pont_non_connectee) si celle qui est retenue a été retirée. Quand aucune
+  // application branchée ne porte tous les gestes de la famille (Salesforce ou folk seuls, sans tâche), le lancement n'est pas
+  // refusé (choix de Julien du 17.12.2026) : une application est figée quand même, parmi celles qui en portent au moins un, dans
+  // le même ordre. Le geste qu'elle ne porte pas échoue au pont (pont_aucune, ou pont_non_connectee si une autre le porte) :
+  // jamais une lecture chez l'une et une écriture chez l'autre. Seule une famille où rien n'est branché reste sans application
+  // retenue. Choisie avant les contrôles de l'entrée, qui jugent l'application qui servira (point 1 de la note du 13.12.2026).
   const gestes = toutesLesEtapes(g).flatMap((s) => {
     const x = s.type === "tool" ? gesteDe(s.toolId) : undefined;
     return x ? [{ ...x, famille: familleDuGeste(x.nom), candidates: candidatesDe(m, x.geste, o.droits) }] : [];
@@ -382,14 +384,23 @@ export async function lancer(
     // Les applications branchées pour chaque geste de la famille, dans l'ordre où elles l'ont été.
     const listes = gestes.filter((x) => x.famille === famille).map((x) => x.candidates.map((c) => c.application));
     const communes = [...new Set(listes[0])].filter((a) => listes.every((l) => l.includes(a)));
-    const r = retenueParDefaut(m, famille, communes);
+    // Aucune ne les porte tous : celles qui en portent au moins un, dans l'ordre où elles ont été branchées.
+    const partielles = (): string[] => {
+      const duGeste = gestes.filter((x) => x.famille === famille).flatMap((x) => x.candidates);
+      if (!duGeste.length) return [];
+      const ordre = m.sql<{ id: string }>("SELECT id FROM serveurs WHERE etat = 'actif' ORDER BY cree_le, id").map((x) => x.id);
+      return [...new Set([...duGeste].sort((x, y) => ordre.indexOf(x.serveur) - ordre.indexOf(y.serveur)).map((c) => c.application))];
+    };
+    const r = retenueParDefaut(m, famille, communes.length ? communes : partielles());
     if (r !== undefined) retenues[famille] = r;
   }
   // L'application qui servira pour un geste, connue au lancement : celle de sa famille ; undefined si aucune n'est retenue
-  // (le pont échoue alors, ou juge toutes celles du geste).
+  // (le pont échoue alors, ou juge toutes celles du geste), et pour un geste que l'application figée ne porte pas (il échouera
+  // au pont : ses contrôles restent ceux d'avant, sur toutes celles du geste).
   const connue = (geste: Geste): string | undefined => {
     const x = gestes.find((y) => y.geste === geste);
-    return x === undefined ? undefined : retenues[x.famille];
+    const r = x === undefined ? undefined : retenues[x.famille];
+    return r !== undefined && Object.hasOwn(geste.applications, r) ? r : undefined;
   };
   // Un identifiant de l'entrée que le pont refuserait (entiers, préfixe, forme fermée) : refusé ici, avant toute étape, et
   // non après une rédaction ou un mail déjà proposé (relecture de W8).
@@ -1952,7 +1963,7 @@ type FicheDeLEtape = { relue: boolean; source?: string };
 /**
  * Le pont d'un geste (W1) : parmi les applications branchées pour ce geste (candidatesDe), aucune : échec ; plusieurs : celle
  * que nomme le champ « application » de la correspondance, s'il en est, sinon celle que le titulaire a nommée au lancement
- * (Etat.applications, la famille du geste : le nom tapé, le défaut ou la seule branchée, retenue par lancer ; Etat.application pour un état d'avant le lot S1), sinon échec (rien n'est deviné). Seuls les champs de la correspondance passent, traduits, puis seuls ceux du schéma de l'outil ; l'outil est
+ * (Etat.applications, la famille du geste : le nom tapé, le défaut ou la seule branchée, retenue par lancer, même quand elle ne porte pas ce geste : échec alors ; Etat.application pour un état d'avant le lot S1), sinon échec (rien n'est deviné). Seuls les champs de la correspondance passent, traduits, puis seuls ceux du schéma de l'outil ; l'outil est
  * la vraie définition gardée (outilTiersDuPont), dont le genre est celui du sas, jamais celui de la table. Lancé par un agent du
  * catalogue : seuls les serveurs de ses applications sont candidats, et sans outil qui écrit il n'y fait que lire.
  */

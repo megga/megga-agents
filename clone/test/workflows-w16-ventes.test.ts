@@ -294,6 +294,36 @@ describe("noter-echange", () => {
     expect(await executions()).toEqual([]);
   });
 
+  /** Les applications que l'état gardé a figées au lancement. */
+  const figees = (titulaire: string, id: string) =>
+    dans(titulaire, async (m) => (JSON.parse(await m.d((m.sql("SELECT etat_c FROM workflows WHERE id = ?", id) as Json[])[0].etat_c, `workflows:etat:${id}`)) as Json).applications as Json);
+
+  it("Salesforce seul, HubSpot branché pendant la pause : Salesforce reste figé, la note part chez lui, la tâche ne part jamais chez HubSpot", async () => {
+    const { jeton, titulaire } = await titulaireAvec("w16-noter-sf-pause@exemple.fr", "salesforce");
+    const r = await lancer(titulaire, ID, ENTREE);
+    expect(r).toMatchObject({ etat: "en_pause" });
+    expect(await figees(titulaire, r.id)).toEqual({ crm: "salesforce" });
+    const [note] = await enAttente(titulaire, r.id);
+    expect(note.outil).toBe("t_c-salesforce__SALESFORCE_CREATE_NOTE");
+    await brancher(jeton, "hubspot");
+    await decider(jeton, titulaire, note.id as number, "oui");
+    expect((await executions()).map((x) => x.outil)).toEqual(["SALESFORCE_CREATE_NOTE"]);
+    expect((await propositions(titulaire, r.id)).map((x) => String(x.outil)).filter((o) => o.includes("HUBSPOT"))).toEqual([]);
+    expect(await etat(titulaire, r.id)).toBe("echec");
+    expect(await compteur(titulaire, "workflows_echecs_pont_non_connectee")).toBe(1);
+    expect(await compteur(titulaire, "workflows_echecs_pont_aucune")).toBe(0);
+  });
+
+  it("Salesforce puis Attio, dont aucun ne porte les trois gestes : le premier branché est figé, la fiche se lit chez lui seul", async () => {
+    const { titulaire } = await titulaireAvec("w16-noter-sf-attio@exemple.fr", "salesforce", "attio");
+    const r = await lancer(titulaire, ID, ENTREE);
+    expect(r).toMatchObject({ etat: "en_pause" });
+    expect(await figees(titulaire, r.id)).toEqual({ crm: "salesforce" });
+    expect((await executions()).map((x) => x.outil)).toEqual(["SALESFORCE_SEARCH_CONTACTS"]);
+    expect((await enAttente(titulaire, r.id)).map((x) => x.outil)).toEqual(["t_c-salesforce__SALESFORCE_CREATE_NOTE"]);
+    expect(await compteur(titulaire, "workflows_echecs_pont_plusieurs")).toBe(0);
+  });
+
   it("Salesforce nommé : refusé au lancement, il n'a pas de tâche pour la suite du workflow", async () => {
     const { titulaire } = await titulaireAvec("w16-noter-sf-nomme@exemple.fr", "hubspot", "salesforce");
     const r = await dans(titulaire, async (m) =>
