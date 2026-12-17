@@ -606,7 +606,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 - [x] A7, sites, formulaires, mesure (PR 582 ; Ghost et Formbricks par leur clé, coupe Typeform ; Contentful, Drupal, Jotform, Fillout, Tally, Matomo, Plausible, PostHog et Mixpanel attendent du code ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] A9, rendez-vous, design, temps (PR 584 ; Harvest et Toggl, famille `suivi_temps`, `temps-a-facturer` ; Calendly, Cal.com, Zoom, Microsoft Bookings, Figma, Canva et Miro sortis sans geste ; Clockify attend un adaptateur ; reste : comptes d'essai, relevés, ouverture en essai)
 - [x] G, Google par l'adresse (PR 594 ; lectures de Docs et de Sheets ; écritures, Drive et OneNote hors du lot ; reste : comptes d'essai, relevés, ouverture en essai)
-- [ ] RF, le rattachement final
+- [x] RF, le rattachement final (PR 599 ; 31 ajouts, 23 retraits, 217 et 104, annexe F)
 
 ### Les applications
 
@@ -814,7 +814,7 @@ Une case par lot, par application et par workflow. Chaque session coche la sienn
 
 ## Annexe F. Les rattachements du bloc RF
 
-Faits dans la PR du bloc RF, sur `main` après A8 (47894e33). Les 283 spécialistes ont été repris contre les 84 workflows partagés en deux passes indépendantes : la première par catégorie de spécialistes, la seconde par famille de workflows, à l'aveugle de la première. Julien a retenu les seuls liens que les deux passes proposaient, moins deux qui contredisaient ses choix de W16 et W18 : 31 ajouts et 23 retraits. Chaque ajout est en fin de liste, et chaque geste de son workflow a une application dans les familles du spécialiste.
+Faits dans la PR 599, sur `main` après A8 (47894e33). Les 283 spécialistes ont été repris contre les 84 workflows partagés en deux passes indépendantes : la première par catégorie de spécialistes, la seconde par famille de workflows, à l'aveugle de la première. Julien a retenu les seuls liens que les deux passes proposaient, moins deux qui contredisaient ses choix de W16 et W18 : 31 ajouts et 23 retraits. Chaque ajout est en fin de liste, et chaque geste de son workflow a une application dans les familles du spécialiste.
 
 | Workflow | Spécialistes ajoutés |
 |---|---|
