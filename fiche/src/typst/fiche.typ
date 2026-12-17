@@ -208,21 +208,22 @@
 //
 // Seul un texte plus haut qu'une page (avec ses intertitres) se coupe encore, et jamais une ou deux lignes seules en haut
 // d'une page. Une ligne de texte prend 9,4 points (de « 1em » à la ligne de base), et les lignes se suivent tous les 15
-// points. Le paragraphe sait où il commence (son ancre) : s'il ne tient pas sur la page et que sa fin passerait seule
-// (une ou deux lignes), il se coupe trois lignes avant la fin, à la fin d'une ligne (le texte se coupe sans
-// justification, ligne après ligne : les premiers mots, mesurés seuls, se coupent comme dans le paragraphe entier), et
-// la suite part sur la page suivante.
+// points. Le texte sait où il commence (son ancre) : il en déduit les lignes de sa première page, puis celles de sa
+// dernière, les pages d'entre elles pleines. Si la dernière n'en porterait qu'une ou deux, il se coupe trois lignes avant
+// la fin, à la fin d'une ligne (le texte se coupe sans justification, ligne après ligne : les premiers mots, mesurés
+// seuls, se coupent comme dans le paragraphe entier), et la suite part sur la page suivante.
 #let LIGNE = 9.4pt
 #let PAS = 15pt
 #let lignes-de(largeur, corps) = calc.round((measure(block(width: largeur, corps)).height - LIGNE) / PAS) + 1
-#let trop-haut(largeur, corps, tete) = {
-  let h-tete = tete.map(t => measure(block(width: W - 2 * M, t.corps)).height + t.ecart).sum(default: 0pt)
-  measure(block(width: largeur, corps)).height + h-tete > UTILE
-}
-// La place où l'élément commence se lit sur une ancre posée juste avant lui, dans un bloc de hauteur nulle, jamais sur
+// Les lignes qui tiennent sur la page sous `y`, le haut de la première (depuis le haut de la page).
+#let lignes-sous(y) = calc.floor((H - BAS - y - LIGNE) / PAS + 0.01) + 1
+#let hauteur-tete(tete) = tete.map(t => measure(block(width: W - 2 * M, t.corps)).height + t.ecart).sum(default: 0pt)
+#let trop-haut(largeur, corps, tete) = measure(block(width: largeur, corps)).height + hauteur-tete(tete) > UTILE
+// La place où l'élément commence se lit sur une ancre posée avant lui, dans un bloc de hauteur nulle, jamais sur
 // lui-même : l'élément repoussé à la page suivante ne déplace pas son ancre (une métadonnée nue le suivrait), et la mise
-// en page converge (lire sa propre position oscillait). Seul un texte qui se coupe en a une : un bloc, même de hauteur
-// nulle, entre un intertitre et son texte retient l'intertitre sur sa page quand le texte passe à la suivante.
+// en page converge (lire sa propre position oscillait). Seul un texte qui se coupe en a une. Avec des intertitres, elle se
+// pose avant le premier (groupes) : un bloc, même de hauteur nulle, entre un intertitre et son texte retiendrait
+// l'intertitre sur sa page quand le texte passe à la suivante.
 #let ancre = block(height: 0pt, [#metadata(none)<ancre>])
 #let sans-veuve(largeur, mots, poser, tete: ()) = {
   let entier = poser(mots.join(" "), true)
@@ -231,10 +232,16 @@
       // Sa place ne dépend pas de l'endroit où il tombe : rien à lire sur la page.
       block(breakable: false, entier)
     } else {
-      let y = query(selector(<ancre>).before(here())).last().location().position().y
+      let h-tete = hauteur-tete(tete)
+      let y = query(selector(<ancre>).before(here())).last().location().position().y + h-tete
       let n = lignes-de(largeur, entier)
-      let k = calc.floor((H - BAS - y - LIGNE) / PAS + 0.01) + 1
-      if k >= n or n - k > 2 {
+      // Moins de deux lignes sous l'ancre : Typst passe la première à la page suivante (jamais une ligne seule en bas),
+      // le texte avec elle, et ses intertitres, collants. Il commence alors en haut de cette page, sous eux.
+      let k = lignes-sous(y)
+      if k < 2 { k = lignes-sous(HAUT + h-tete) }
+      // Après sa première page, il remplit les suivantes ; la dernière porte `reste` lignes.
+      let reste = calc.rem(calc.max(0, n - k - 1), lignes-sous(HAUT)) + 1
+      if k >= n or reste > 2 {
         entier
       } else {
         let garde = n - 3
@@ -245,7 +252,8 @@
           if lignes-de(largeur, poser(mots.slice(0, m).join(" "), true)) <= garde { bas = m } else { haut = m - 1 }
         }
         poser(mots.slice(0, bas).join(" "), true)
-        // Plus d'espace qu'il n'en reste : la suite passe à la page suivante (l'espace ne s'y reporte pas).
+        // Plus d'espace qu'il n'en reste (la page d'avant la dernière n'a de place que pour une ou deux lignes de plus) :
+        // la suite passe à la page suivante (l'espace ne s'y reporte pas).
         v(3 * PAS)
         poser(mots.slice(bas).join(" "), false)
       }
@@ -327,7 +335,8 @@
   let insecable = e.genre in ("titre", "detail", "rangee", "contact")
   (debut: x.debut + e.at("marge", default: 0) * 1pt, fin: x.fin, collant: e.genre in ("titre", "equipements"), corps: block(width: 100%, breakable: not insecable, sticky: e.genre in ("titre", "equipements"), {
     // L'ancre d'un texte qui se coupe (sans-veuve) d'abord, puis le repère : il suit le texte s'il passe à la page suivante.
-    if e.genre in ("p", "puce") { x.ancre }
+    // Avec des intertitres, l'ancre est avant eux (groupes).
+    if e.genre in ("p", "puce") and e.at("tete", default: ()).len() == 0 { x.ancre }
     if "saut" in e { repere((genre: "saut", indice: e.saut), "saut") }
     repere(e.carte, "debut", ecart: if ecart == none { none } else { ecart / 1pt })
     x.corps
@@ -345,6 +354,20 @@
   let xs = flux.map(element)
   // Après un saut demandé, l'élément ouvre sa page : pas d'écart avec celui d'avant.
   let ecart(k) = if k == 0 or flux.at(k - 1).genre == "saut" { none } else { xs.at(k - 1).fin + xs.at(k).debut }
+  // Les intertitres juste avant un texte (sa tête) le suivent s'il passe à la page suivante : sa place les compte
+  // (sans-veuve).
+  let flux = flux.enumerate().map(((i, e)) => {
+    if e.genre in ("p", "puce") {
+      let k = i
+      let tete = ()
+      while k > 0 and flux.at(k - 1).genre == "titre" {
+        tete.push((corps: xs.at(k - 1).corps, ecart: xs.at(k - 1).fin + xs.at(k).debut))
+        k -= 1
+      }
+      e.insert("tete", tete)
+    }
+    e
+  })
   while i < flux.len() {
     let g = flux.at(i).genre
     if g in ("detail", "rangee") {
@@ -369,18 +392,15 @@
       sortie.push((saut: true))
       i += 1
     } else {
-      let e = flux.at(i)
-      if g in ("p", "puce") {
-        // Les intertitres juste avant un texte le suivent s'il passe à la page suivante : sa place les compte (sans-veuve).
-        let k = i
-        let tete = ()
-        while k > 0 and flux.at(k - 1).genre == "titre" {
-          tete.push((corps: xs.at(k - 1).corps, ecart: xs.at(k - 1).fin + xs.at(k).debut))
-          k -= 1
-        }
-        e.insert("tete", tete)
+      let x = pose(flux.at(i), ecart: ecart(i))
+      if g == "titre" and (i == 0 or flux.at(i - 1).genre != "titre") {
+        // Le premier intertitre de la tête d'un texte : l'ancre du texte se pose juste avant lui, et reste sur la page
+        // quand il passe à la suivante avec son texte.
+        let j = i
+        while j < flux.len() and flux.at(j).genre == "titre" { j += 1 }
+        if j < flux.len() and flux.at(j).genre in ("p", "puce") { x.corps = { element(flux.at(j)).ancre; x.corps } }
       }
-      sortie.push(pose(e, ecart: ecart(i)))
+      sortie.push(x)
       i += 1
     }
   }

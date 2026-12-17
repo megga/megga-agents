@@ -273,21 +273,38 @@ test("une puce non plus : celle qui ne tient pas passe entière à la page suiva
   }
 });
 
+// La fin d'un texte coupé, sur la page où il finit (sa `hauteur` : jusqu'où il y descend), et la hauteur de trois lignes.
+const finsCoupees = (carte) => carte.flatMap((p) => p.blocs.filter((b) => b.suite && b.hauteur !== undefined));
+const TROIS_LIGNES = 2 * 15 + 9.4;
+const deuxLignes = (n) => Array.from({ length: n }, () => PHRASE.repeat(2).trim());
+
 test("un paragraphe plus haut qu'une page se coupe encore, jamais une ou deux lignes seules en haut d'une page", async () => {
-  // Soixante lignes (une phrase par ligne) : plus haut que la hauteur utile.
-  const long = PHRASE.repeat(60).trim();
-  let coupes = 0;
-  for (let n = 0; n <= 12; n++) {
-    const description = [...Array.from({ length: n }, () => PHRASE.repeat(2).trim()), long, "Fin."];
-    const { bilan } = await composer({ ...SEUL, description });
-    const suites = bilan.carte.flatMap((p) => p.blocs.filter((b) => b.suite && b.hauteur !== undefined));
-    assert.equal(suites.length, 1, `n=${n}`);
-    // Sa fin, en haut de la page où elle tombe, porte trois lignes au moins (2 × 15 + 9,4 points).
-    assert.ok(suites[0].hauteur >= 2 * 15 + 9.4 - 0.5, `n=${n} : ${JSON.stringify(suites[0])}`);
-    assert.equal(suites[0].indice, n);
-    coupes += 1;
+  // 49 et 50 lignes (une phrase par ligne ; une page en porte 48), sous n paragraphes de deux lignes : de la première
+  // ligne de la page 2 (n = 0 : 48 lignes y tiennent, et la fin n'en aurait qu'une ou deux) à sa dernière (n = 18).
+  for (const lignes of [49, 50]) {
+    for (let n = 0; n <= 18; n++) {
+      const { bilan } = await composer({ ...SEUL, description: [...deuxLignes(n), PHRASE.repeat(lignes).trim(), "Fin."] });
+      const fins = finsCoupees(bilan.carte);
+      assert.equal(fins.length, 1, `${lignes} lignes, n=${n}`);
+      assert.equal(fins[0].indice, n);
+      assert.ok(fins[0].hauteur >= TROIS_LIGNES - 0.5, `${lignes} lignes, n=${n} : ${JSON.stringify(fins[0])}`);
+    }
   }
-  assert.equal(coupes, 13);
+});
+
+test("un texte repoussé à la page suivante, ou sur trois pages, ne finit pas non plus sur une ou deux lignes seules", async () => {
+  // Sous douze paragraphes de deux lignes et dix d'une, le texte commence à 8,3 points du bas de la page 2 : aucune
+  // ligne n'y tient, il commence en haut de la page 3. Puis de 94 à 99 lignes, en haut de la page 2, sous un paragraphe,
+  // et sur sa dernière ligne (n = 18), que Typst passe à la page suivante.
+  const bas = [...deuxLignes(12), ...Array.from({ length: 10 }, () => "Vue sur le lac.")];
+  const cas = [[bas, 49], [bas, 50], ...[0, 1, 18].flatMap((n) => [94, 95, 96, 97, 98, 99].map((lignes) => [deuxLignes(n), lignes]))];
+  for (const [avant, lignes] of cas) {
+    const { bilan } = await composer({ ...SEUL, description: [...avant, PHRASE.repeat(lignes).trim(), "Fin."] });
+    const fins = finsCoupees(bilan.carte);
+    assert.equal(fins.length, 1, `${lignes} lignes après ${avant.length} paragraphes`);
+    assert.equal(fins[0].indice, avant.length);
+    assert.ok(fins[0].hauteur >= TROIS_LIGNES - 0.5, `${lignes} lignes après ${avant.length} paragraphes : ${JSON.stringify(fins[0])}`);
+  }
 });
 
 test("l'intertitre suit son paragraphe à la page suivante ; avec lui plus haut qu'une page, le paragraphe se coupe sous lui", async () => {
@@ -313,6 +330,29 @@ test("l'intertitre suit son paragraphe à la page suivante ; avec lui plus haut 
   assert.deepEqual(bilan.carte[1].blocs, [{ genre: "description", indice: 0 }, { genre: "description", indice: 1 }]);
   const [suite] = bilan.carte[2].blocs;
   assert.ok(suite.suite && suite.indice === 1 && suite.hauteur >= 2 * 15 + 9.4 - 0.5, JSON.stringify(suite));
+});
+
+test("devant un texte plus haut qu'une page, l'intertitre ne finit jamais une page : sans deux lignes sous lui, il passe à la suivante avec le texte", async () => {
+  // L'intertitre sous u paragraphes d'une ligne et un de b lignes : il tombe tous les 3 points dans le bas de la page 2.
+  // Le texte qui le suit (47 lignes) tient sur une page, mais pas avec lui ; en paragraphe, et en puce.
+  const long = PHRASE.repeat(47).trim();
+  let pousses = 0;
+  for (const [serif, texte] of [["instrument", long], ["gambetta", long], ["instrument", ["liste", [long, "Vue sur le lac."]]]]) {
+    for (let u = 0; u <= 4; u++) {
+      for (let b = 42 - 2 * u; b <= 46 - 2 * u; b++) {
+        const avant = [...Array.from({ length: u }, () => "Vue sur le lac."), PHRASE.repeat(b).trim()];
+        const { bilan } = await composer({ ...SEUL, description: [...avant, ["titre", "Les extérieurs"], texte, "Fin."] }, [], { serif });
+        const pageDe = (indice) => bilan.carte.find((p) => p.blocs.some((x) => x.genre === "description" && x.indice === indice && !x.suite && (x.element ?? 0) === 0)).page;
+        const page = pageDe(u + 1);
+        assert.equal(page, pageDe(u + 2), `${serif}, u=${u}, b=${b} : l'intertitre reste seul en bas de la page ${page}`);
+        // Un intertitre en tête de page, qui tenait seul en bas de la page d'avant (une ligne de 17 ou 13,5 points).
+        const p = bilan.carte[page - 1];
+        const h = serif === "instrument" ? 17 : 13.5;
+        if (p.blocs[0].indice === u + 1 && bilan.carte[page - 2].hauteur + p.ecart_avant + h <= bilan.hauteur_utile) pousses += 1;
+      }
+    }
+  }
+  assert.ok(pousses >= 24, `${pousses} intertitres passés à la page suivante seulement`);
 });
 
 test("une fiche de plus de FLUX_MAX éléments est refusée clairement", async () => {
