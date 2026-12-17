@@ -62,10 +62,9 @@ test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async 
   // L'onboarding avant le logiciel (lot 6) : un métier dit, qui deviendra une question quand un mail dira autre chose.
   await passerPremiersPas(page, APP, "Je suis graphiste.");
 
-  // Mes sources, avant tout compte (Q12 de l'audit : sur la page de leur application, l'adresse d'avant y mène) : un seul
+  // Mes sources, avant tout compte (Q12 de l'audit : sur la page de leur application) : un seul
   // lien par service à brancher, même quand deux cartes en dépendent (Gmail).
-  await page.goto(`${APP}/clone/sources`);
-  await expect(page).toHaveURL(`${APP}/clone/reglages/applications/gmail`);
+  await page.goto(`${APP}/clone/reglages/applications/gmail`);
   await expect(page.getByRole("link", { name: "Connecter Gmail" })).toHaveCount(1);
   await capture(page, "c3-0-sources-sans-compte");
   await page.goto(`${APP}/clone/reglages/applications/google_agenda`);
@@ -83,10 +82,9 @@ test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async 
   await page.goto(`${APP}/clone/reglages/applications/google_agenda`);
   await expect(page.getByTestId("source-agenda").getByRole("link", { name: "Connecter Agenda Google" })).toHaveAttribute("href", "/clone/reglages/applications");
   await expect(page.getByText("n'est pas branché")).toHaveCount(0);
-  // Mes sources de Gmail, par l'adresse d'avant (/clone/sources : l'écran Applications ne mène plus à cette page, PR #613) :
+  // Mes sources de Gmail (l'écran Applications ne mène plus à cette page, PR #613) :
   // les envoyés, puis les reçus, lus jusqu'au bout ; la progression se suit sans recharger.
-  await page.goto(`${APP}/clone/sources`);
-  await expect(page).toHaveURL(`${APP}/clone/reglages/applications/gmail`);
+  await page.goto(`${APP}/clone/reglages/applications/gmail`);
   await capture(page, "c3-1-sources");
   const envoyes = page.getByTestId("source-gmail_envoyes");
   // Gmail branché : ses cartes n'ont plus de lien vers Mes comptes.

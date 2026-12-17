@@ -68,13 +68,12 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
   await continuer(page, APP);
   await expect(await pageConnectee(page, APP, "gmail", "Gmail")).toContainText("camille@boite.example");
 
-  // Apprendre est un raccourci de la barre (le logiciel, hors des Réglages) ; l'ancienne adresse du jeu y mène.
+  // Apprendre est un raccourci de la barre (le logiciel, hors des Réglages), où se joue le jeu.
   await page.goto(`${APP}/clone`);
   const barre = page.getByRole("navigation", { name: "Vos agents" });
   await expect(barre.getByRole("link", { name: "Apprendre" })).toBeVisible();
   await expect(barre.getByRole("link", { name: "Qui a écrit ça ?" })).toHaveCount(0);
-  await page.goto(`${APP}/clone/jeu`);
-  await expect(page).toHaveURL(`${APP}/clone/apprendre`);
+  await page.goto(`${APP}/clone/apprendre`);
   const ecran = page.getByTestId("apprendre");
   await expect(ecran.getByRole("switch", { name: "Mode Learning" })).toHaveAttribute("aria-checked", "false");
   // L'écran arrive en deux temps (le rendu du serveur, puis sa reprise) : un instant, le texte peut s'y trouver deux fois.

@@ -66,7 +66,7 @@ test("À valider : le menu d'une carte", async ({ page }) => {
   await page.getByRole("button", { name: "Passer" }).click();
   await passerPremiersPas(page, APP);
 
-  await page.goto(`${APP}/clone/autonomie`);
+  await page.goto(`${APP}/clone/reglages/autonomie`);
   await reglerJauge(page, "mails", "Proposer");
   await page.goto(`${APP}/clone`);
   const julie = "Julie Martin <julie.martin@atelier-martin.fr>";

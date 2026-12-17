@@ -74,7 +74,7 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   // Rien à valider encore ; puis les mails en « Proposer ».
   await page.goto(`${APP}/clone/a-valider`);
   await expect(page.getByRole("heading", { name: "Rien à valider" })).toBeVisible();
-  await page.goto(`${APP}/clone/autonomie`);
+  await page.goto(`${APP}/clone/reglages/autonomie`);
   await reglerJauge(page, "mails", "Proposer");
 
   // Le clone prépare une réponse à Julie et une invitation.

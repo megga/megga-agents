@@ -79,7 +79,7 @@ test("« Voir » d'une routine : À valider, ou les lignes de « Fait »", async
   await passerPremiersPas(page, APP);
 
   // Deux propositions, de deux demandes, écartées : deux lignes au journal, chacune sous sa tâche.
-  await page.goto(`${APP}/clone/autonomie`);
+  await page.goto(`${APP}/clone/reglages/autonomie`);
   await reglerJauge(page, "mails", "Proposer");
   await page.goto(`${APP}/clone`);
   await dire(
