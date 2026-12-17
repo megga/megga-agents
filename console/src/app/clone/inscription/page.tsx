@@ -9,6 +9,7 @@ import { attenteDe, estFournisseur, purgerAuPassage } from "@/lib/fournisseurs";
 import { normaliserCode } from "@/lib/parrainage";
 import { offreVoulue } from "@/lib/clone-paiement";
 import { GarderOffreVoulue } from "./offre-voulue";
+import { drapeau } from "@/lib/admin/drapeaux";
 import { paysTries } from "@/lib/pays-clone";
 import { FormulaireClone } from "./formulaire";
 
@@ -17,6 +18,9 @@ import { FormulaireClone } from "./formulaire";
 // compte né de Google, Microsoft ou Apple, pas encore fini, arrive à « Presque fini » avec son adresse et son prénom.
 // Les comptes pas finis depuis 24 heures partent au passage, ici et à la connexion (lib/fournisseurs.ts). Le lien d'un parrain
 // (?parrain=CODE, docs/parrainage.md) préremplit le code de parrainage de « Presque fini », que le formulaire garde.
+// Chaque pays avec l'adresse de son drapeau rond (maquette connexion, .drap), lue ici : drapeaux.ts reste côté serveur.
+const paysVus = () => paysTries().map((p) => ({ ...p, drap: drapeau(p.code) }));
+
 export default async function PageInscriptionClone({ searchParams }: PageProps<"/clone/inscription">) {
   const { error, parrain: p, offre, rythme } = await searchParams;
   // L'offre venue du site (lot 3 de l'audit), gardée dans le navigateur pour « Votre essai ».
@@ -42,14 +46,14 @@ export default async function PageInscriptionClone({ searchParams }: PageProps<"
     return (
       <>
         {voulue}
-        <FormulaireClone key="attente" pays={paysTries()} compte={compte} parrain={parrain} />
+        <FormulaireClone key="attente" pays={paysVus()} compte={compte} parrain={parrain} />
       </>
     );
   }
   return (
     <>
       {voulue}
-      <FormulaireClone key="libre" pays={paysTries()} fournisseurs={e.etape === "sans-session" ? fournisseursActifs() : []} erreur={erreur} parrain={parrain} contact={contactSecurite() ?? ""} />
+      <FormulaireClone key="libre" pays={paysVus()} fournisseurs={e.etape === "sans-session" ? fournisseursActifs() : []} erreur={erreur} parrain={parrain} contact={contactSecurite() ?? ""} />
     </>
   );
 }

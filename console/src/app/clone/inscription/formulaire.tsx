@@ -1,15 +1,15 @@
 "use client";
 
+import { Popover } from "@base-ui/react/popover";
 import { CheckIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChampMotDePasse } from "@/components/clone/champ-mot-de-passe";
 import { EntreeClone } from "@/components/clone/entree";
 import { Actions, BOUTON, BOUTON_ETEINT, CHAMP, CHAMP_15, CODE_TOILE, CONTOUR, CONTOUR_BOUTON, ETIQUETTE, ETIQUETTE_TOILE, Erreur, LIEN } from "@/components/clone/entree-styles";
-import { BoutonsFournisseurs, LogoFournisseur, Ou } from "@/components/connexion/fournisseurs";
+import { BoutonsFournisseurs, Ou } from "@/components/connexion/fournisseurs";
 import { HautBas } from "@/components/console/icones";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Fournisseur } from "@/lib/fournisseurs";
@@ -31,7 +31,76 @@ import { TC } from "@/lib/textes-clone";
 
 const CLE_PARRAIN = "megga-parrain";
 
-type Pays = { code: string; nom: string };
+type Pays = { code: string; nom: string; drap: string | null };
+
+/** Le drapeau rond d'un pays, à gauche de son nom (maquette connexion, .drap : 20 px) ; décoratif, le nom le dit à côté. */
+function Drapeau({ src }: { src: string | null }) {
+  return <span aria-hidden className="size-5 flex-none rounded-full bg-[#2F3135] bg-cover bg-center" style={src ? { backgroundImage: `url(${src})` } : undefined} />;
+}
+
+/** Un nom sans accents ni majuscules, pour la recherche des pays. */
+const pourChercher = (t: string) => t.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("fr");
+
+/**
+ * Le choix du pays (maquette connexion, .liste) : un champ, puis la liste dessinée sous lui, la recherche en haut, chaque pays
+ * avec son drapeau à gauche. Jamais la liste déroulante du système.
+ */
+function ChoixPays({ pays, choix, onChoix }: { pays: Pays[]; choix: Pays | null; onChoix: (p: Pays) => void }) {
+  const [ouvert, setOuvert] = useState(false);
+  const [q, setQ] = useState("");
+  const champ = useRef<HTMLInputElement | null>(null);
+  const t = pourChercher(q.trim());
+  const vus = t ? pays.filter((p) => pourChercher(p.nom).includes(t)) : pays;
+  return (
+    <Popover.Root open={ouvert} onOpenChange={(o) => { setOuvert(o); if (!o) setQ(""); }}>
+      <Popover.Trigger
+        aria-labelledby="etiquette-pays valeur-pays"
+        className="flex h-[46px] items-center justify-between rounded-full bg-champ pr-3.5 pl-4 text-left text-[15px] text-ink outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--muted)]"
+      >
+        <span id="valeur-pays" className={`flex min-w-0 items-center gap-2.5 ${choix ? "" : "text-faint"}`}>
+          {choix && <Drapeau src={choix.drap} />}
+          <span className="truncate">{choix?.nom ?? TC.choisirPays}</span>
+        </span>
+        <HautBas className="size-4 text-muted-ink" />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner sideOffset={6} className="z-50">
+          <Popover.Popup initialFocus={champ} className="w-(--anchor-width) overflow-hidden rounded-2xl bg-[#232528] text-ink outline-none">
+            <input
+              ref={champ}
+              type="text"
+              aria-label={TC.rechercherPays}
+              aria-controls="liste-pays"
+              placeholder={TC.rechercher}
+              autoComplete="off"
+              spellCheck={false}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              className="block h-11 w-full bg-[#2F3135] px-4 text-[15px] text-ink outline-none placeholder:text-faint"
+            />
+            <div id="liste-pays" role="listbox" aria-labelledby="etiquette-pays" className="max-h-[232px] overflow-y-auto p-1.5">
+              {vus.map((p) => (
+                <button
+                  key={p.code}
+                  type="button"
+                  role="option"
+                  aria-selected={choix?.code === p.code}
+                  onClick={() => { onChoix(p); setOuvert(false); setQ(""); }}
+                  className={`flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2.5 text-left text-[15px] text-ink outline-none hover:bg-[#2F3135] focus-visible:bg-[#2F3135] ${choix?.code === p.code ? "bg-[#2F3135]" : ""}`}
+                >
+                  <Drapeau src={p.drap} />
+                  <span className="flex-1">{p.nom}</span>
+                  {choix?.code === p.code && <CheckIcon className="size-4" />}
+                </button>
+              ))}
+              {vus.length === 0 && <p className="px-3 py-2.5 text-[15px] text-faint">{TC.aucunPays}</p>}
+            </div>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
 
 /** Un compte né de Google, Microsoft ou Apple, qui attend « Presque fini ». */
 export type CompteEnAttente = { courriel: string; fournisseur: Fournisseur | null; prenom: string; garantie: boolean };
@@ -289,42 +358,15 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
     );
 
   return (
-    <EntreeClone scene="presque" titre={TC.presqueFini} serre>
+    <EntreeClone scene="presque" titre={TC.presqueFini} titreCentre serre>
       <form onSubmit={valider} className="flex flex-col gap-3.5">
-        {/* Le compte choisi : son adresse, avec le logo de son fournisseur. */}
-        <div className="flex h-9 max-w-full items-center gap-2.5 self-start rounded-full bg-champ pr-3.5 pl-1.5 text-[14px] font-medium text-ink" data-testid="compte-choisi">
-          {compte?.fournisseur ? (
-            <span className="grid size-6 flex-none place-items-center">
-              <LogoFournisseur fournisseur={compte.fournisseur} className="size-3.5" />
-            </span>
-          ) : (
-            <span className="w-1" />
-          )}
-          <span className="truncate">{courriel}</span>
-        </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor="prenom" className={ETIQUETTE}>{TC.prenom}</Label>
           <Input id="prenom" required maxLength={40} autoComplete="given-name" value={prenom} onChange={(e) => setPrenom(e.target.value)} className={CHAMP} />
         </div>
         <div className="flex flex-col gap-2">
           <span id="etiquette-pays" className={ETIQUETTE}>{TC.pays}</span>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              aria-labelledby="etiquette-pays valeur-pays"
-              className="flex h-[46px] items-center justify-between rounded-full bg-champ pr-3.5 pl-4 text-left text-[15px] text-ink outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--muted)]"
-            >
-              <span id="valeur-pays" className={choix ? "" : "text-faint"}>{choix?.nom ?? TC.choisirPays}</span>
-              <HautBas className="size-4 text-muted-ink" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent className="max-h-[232px] w-(--anchor-width) overflow-y-auto rounded-2xl border-0 bg-[#232528] p-1.5 text-ink shadow-none ring-0">
-              {pays.map((p) => (
-                <DropdownMenuItem key={p.code} onClick={() => setChoix(p)} className={`rounded-[10px] px-3 py-2.5 text-[15px] text-ink focus:bg-[#2F3135] focus:text-ink ${choix?.code === p.code ? "bg-[#2F3135]" : ""}`}>
-                  <span className="flex-1">{p.nom}</span>
-                  {choix?.code === p.code && <CheckIcon className="size-4" />}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <ChoixPays pays={pays} choix={choix} onChoix={setChoix} />
         </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor="parrain" className={ETIQUETTE}>{TC.codeParrainage}</Label>
@@ -350,13 +392,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
           </Case>
         </div>
         <Erreur texte={erreur} />
-        <Actions
-          lien={
-            <button type="button" disabled={envoi} className={LIEN} onClick={() => void changerDeCompte()}>
-              {TC.changerDeCompte}
-            </button>
-          }
-        >
+        <Actions>
           {/* Éteint, et non désactivé (toile, .btn.off) : atteignable au clavier, son clic ne fait rien, ni Entrée dans un champ. */}
           <Button
             type="submit"
