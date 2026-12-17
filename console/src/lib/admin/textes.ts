@@ -368,8 +368,6 @@ export const TA = {
   aucunPays: "Sans pays",
   paysInvalide: "Choisissez un pays de la liste.",
 
-  // Les clients payants (lib/admin/payants.ts) : l'unité vendue est la conversation, une personne servie sur une journée
-  clientsPayants: "Clients payants",
   // Argent en Dossiers (lib/admin/argent.ts, lot D3) : le mois en cours, le catalogue
   mois: "Mois",
   catalogue: "Catalogue",

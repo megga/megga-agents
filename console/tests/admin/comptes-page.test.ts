@@ -15,8 +15,8 @@ import { creerTableClone, lier } from "@/lib/clone";
 import type { Base } from "@/lib/donnees/base";
 import { acces, baseEssai, compte, membre } from "./aides";
 
-// Les comptes depuis que leur écran est fondu (lot D5) : les
-// gestes d'un membre de l'équipe dans son dossier, ceux d'un titulaire de clone dans sa fiche. Puis le bloc Console de la vue
+// Les comptes depuis que leur écran est fondu (lot D5) : les gestes d'un membre de l'équipe dans son dossier, ceux d'un
+// titulaire de clone dans sa fiche. Puis le bloc Console de la vue
 // d'ensemble et le Journal, appelés comme Next.js les rend (session, base et atelier simulés, un lien est un simple <a>). Sans
 // comptes.voir, ni courriel de client ni total ; les gestes seulement là où la bibliothèque les laissera passer.
 

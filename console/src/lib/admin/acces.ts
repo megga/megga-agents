@@ -172,7 +172,7 @@ export function peutReglerForfaits(a: Acces): boolean {
 /**
  * La barre de la console (toile Console MEGGA, K-Rail, 06.12.2026) : « Clients » (Entreprises, Clones), « MEGGA » (Vue
  * d'ensemble, Santé, Argent, Journal, Équipe), les Réglages en bas (le compte).
- * pret : false tant que la page de la section n'existe pas (Santé, que son lot créera) ; la section n'est pas dans la barre.
+ * pret : false tant que la page de la section n'existe pas ; la section n'est pas dans la barre.
  */
 const SECTIONS: readonly {
   section: Section;
