@@ -1,7 +1,11 @@
 {
   "version": 1,
   "application": "pipedrive",
-  "identifiants": { "personnes_pipedrive": { "genre": "signes", "alphabet": ["chiffres"], "longueur": [1, 15] } },
+  "identifiants": {
+    "personnes_pipedrive": { "genre": "signes", "alphabet": ["chiffres"], "longueur": [1, 15] },
+    "affaires_pipedrive": { "genre": "signes", "alphabet": ["chiffres"], "longueur": [1, 15] }
+  },
+  "textes_libres": ["title"],
   "coupes": {
     "pipedrive_personnes": {
       "outil": "search_persons",
@@ -78,6 +82,13 @@
       "cle": true,
       "chemins": ["name", "address", "open_deals_count"],
       "exiges": ["name"]
+    },
+    "pipedrive_affaires_ouvertes": {
+      "outil": "search_open_deals",
+      "cle": true,
+      "chemins": ["has_more", "items[].id", "items[].title", "items[].stage", "items[].pipeline", "items[].emails[]"],
+      "plafond": 25,
+      "exiges": ["items"]
     }
   },
   "fiches_lues": {
@@ -89,6 +100,15 @@
       "adresses": "emails[]",
       "forme": "personnes_pipedrive",
       "entiere": { "encore": "has_more" }
+    },
+    "crm__affaire_ouverte": {
+      "outil": "search_open_deals",
+      "coupe": "pipedrive_affaires_ouvertes",
+      "liste": "items",
+      "identifiant": "id",
+      "adresses": "emails[]",
+      "forme": "affaires_pipedrive",
+      "entiere": { "encore": "has_more" }
     }
   },
   "champs_fermes": {
@@ -97,6 +117,34 @@
     },
     "create_person": {
       "email": "courriel"
+    },
+    "add_note": {
+      "deal_id": "id_pipedrive",
+      "person_id": "id_pipedrive"
+    },
+    "create_deal": {
+      "value": "nombre",
+      "currency": "devise",
+      "expected_close_date": "jour",
+      "person_id": "id_pipedrive"
+    },
+    "update_deal_stage": {
+      "id": "id_pipedrive"
+    },
+    "update_person": {
+      "id": "id_pipedrive",
+      "email": "courriel",
+      "current_email": "courriel",
+      "phone": "telephone",
+      "current_phone": "telephone",
+      "org_id": "id_pipedrive",
+      "current_org_id": "id_pipedrive"
+    },
+    "update_deal_field": {
+      "id": "id_pipedrive"
+    },
+    "update_person_field": {
+      "id": "id_pipedrive"
     }
   },
   "ecritures_controlees": {
@@ -107,22 +155,69 @@
     "create_person": {
       "first_name": "ligne",
       "last_name": "ligne"
+    },
+    "add_note": {
+      "content": "texte"
+    },
+    "create_deal": {
+      "title": "ligne",
+      "pipeline": "ligne",
+      "stage": "ligne"
+    },
+    "update_deal_stage": {
+      "stage": "ligne",
+      "current_stage": "ligne"
+    },
+    "update_person": {
+      "first_name": "ligne",
+      "current_first_name": "ligne",
+      "last_name": "ligne",
+      "current_last_name": "ligne"
+    },
+    "update_deal_field": {
+      "field": "ligne",
+      "field_value": "texte",
+      "current_field_value": "texte"
+    },
+    "update_person_field": {
+      "field": "ligne",
+      "field_value": "texte",
+      "current_field_value": "texte"
     }
   },
   "jours": {
-    "create_activity": ["due_date"]
+    "create_activity": ["due_date"],
+    "create_deal": ["expected_close_date"]
   },
+  "modifications": ["update_person"],
   "lus_controles": {
-    "create_person": ["first_name", "last_name"]
+    "create_person": ["first_name", "last_name"],
+    "update_deal_stage": ["stage", "current_stage"]
   },
   "requis": {
-    "create_activity": ["subject", "due_date"]
+    "create_activity": ["subject", "due_date"],
+    "add_note": ["content"],
+    "create_deal": ["title"],
+    "update_deal_stage": ["id", "stage", "current_stage"],
+    "update_person": ["id"],
+    "update_deal_field": ["id", "field", "field_value"],
+    "update_person_field": ["id", "field", "field_value"]
   },
   "sens": {
     "subject": "The task subject.",
     "note": "A note on the task.",
     "first_name": "The first name.",
-    "last_name": "The last name."
+    "last_name": "The last name.",
+    "current_first_name": "The first name as read now; empty if none.",
+    "current_last_name": "The last name as read now; empty if none.",
+    "content": "The text of the note.",
+    "title": "The deal title.",
+    "pipeline": "The name of the pipeline.",
+    "stage": "The name of the stage.",
+    "current_stage": "The name of the deal's current stage, as read.",
+    "field": "The name of the custom field.",
+    "field_value": "The new value of the field: a text, a number, a date YYYY-MM-DD or an option label.",
+    "current_field_value": "The value of the field as read now; empty if none."
   },
   "cle": {
     "rang": 8,

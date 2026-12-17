@@ -1,7 +1,7 @@
 // Pipedrive, une intégration de MEGGA écrite ici (lot P1, conception du 13.12.2026) :
 // la pièce publiée ne connaît que l'OAuth, celle-ci prend le jeton d'API personnel du titulaire. Des objets simples, sans
-// cadre d'intégration : quinze actions (src/actions.ts ; treize lectures depuis le bloc P du plan 29), un seul client
-// (src/client.ts).
+// cadre d'intégration : vingt-deux actions (src/actions.ts ; quatorze lectures et huit écritures depuis le lot P2 du
+// plan 29), un seul client (src/client.ts).
 
 import { Injoignable, type Integration } from "../../../src/moteur";
 import { actions } from "./actions";

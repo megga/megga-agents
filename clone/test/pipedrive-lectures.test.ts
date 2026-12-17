@@ -421,9 +421,11 @@ describe("les coupes de Pipedrive, faites par le relais", () => {
     ["pipedrive_personnes", "search_persons", { email: "ada@exemple.fr" }], ["pipedrive_affaires", "list_deals", {}], ["pipedrive_affaires_personne", "list_person_deals", { person_id: 5 }],
     ["pipedrive_affaire", "get_deal", { id: 11 }], ["pipedrive_notes", "list_notes", { deal_id: 11 }], ["pipedrive_taches", "list_activities", {}],
     ["pipedrive_organisations", "search_organizations", { name: "Essai" }], ["pipedrive_organisation", "get_organization", { id: 3 }],
+    // P2 : les affaires ouvertes d'une adresse, que relit la fiche lue d'avancer-affaire.
+    ["pipedrive_affaires_ouvertes", "search_open_deals", { email: "ada@exemple.fr" }],
   ];
 
-  it("huit coupes de la voie à clé, chacune pour son action ; trois nommées par un geste, cinq qui attendent le leur", () => {
+  it("neuf coupes de la voie à clé, chacune pour son action ; quatre nommées par un geste, cinq qui attendent le leur", () => {
     for (const [nom, outil] of COUPES) {
       expect(COUPES_REPONSE[nom as keyof typeof COUPES_REPONSE], nom).toMatchObject({ application: "pipedrive", outil, cle: true });
       expect(coupeReponseCle(nom, "pipedrive", outil), nom).toBeDefined();
@@ -431,7 +433,8 @@ describe("les coupes de Pipedrive, faites par le relais", () => {
     expect(Object.values(COUPES_REPONSE).filter((c) => c.application === "pipedrive")).toHaveLength(COUPES.length);
     const nommees = [...GESTES].flatMap(([n, g]) => (g.applications.pipedrive?.coupe ? [[n, g.applications.pipedrive.outil, g.applications.pipedrive.coupe]] : []));
     expect(nommees.sort()).toEqual([
-      ["crm__affaires", "list_deals", "pipedrive_affaires"], ["crm__chercher_contact", "search_persons", "pipedrive_personnes"], ["crm__taches_ouvertes", "list_activities", "pipedrive_taches"],
+      ["crm__affaire_ouverte", "search_open_deals", "pipedrive_affaires_ouvertes"], ["crm__affaires", "list_deals", "pipedrive_affaires"], ["crm__chercher_contact", "search_persons", "pipedrive_personnes"],
+      ["crm__taches_ouvertes", "list_activities", "pipedrive_taches"],
     ]);
   });
 

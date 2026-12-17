@@ -97,8 +97,9 @@ beforeEach(async () => {
 
 describe("W16 : les quatre graphes, relus au chargement", () => {
   it("à la fin de crm.json, version 1, de MEGGA, recopiés sous leurs spécialistes, dans l'ordre", () => {
-    expect((PARTAGES_PAR_FAMILLE.crm as Json[]).slice(-4).map((x) => x.nom)).toEqual(W16);
-    expect((PARTAGES as Json[]).some((x) => x.nom === "avancer-affaire")).toBe(false);
+    // P2 (17.12.2026) : avancer-affaire vient après les quatre de W16, la dernière de crm.json.
+    expect((PARTAGES_PAR_FAMILLE.crm as Json[]).slice(-5, -1).map((x) => x.nom)).toEqual(W16);
+    expect((PARTAGES_PAR_FAMILLE.crm as Json[]).at(-1)!.nom).toBe("avancer-affaire");
     for (const nom of W16) {
       const x = partage(nom);
       expect(x.specialistes, nom).toEqual(RATTACHES[nom]);
@@ -145,12 +146,15 @@ describe("W16 : les quatre graphes, relus au chargement", () => {
 
   it("les gestes : les applications de chacun, HubSpot à sa version relevée", () => {
     const apps = (g: string) => Object.keys(GESTES.get(g)!.applications);
-    expect(apps("crm__noter_contact")).toEqual(["hubspot", "salesforce", "capsule_crm"]);
+    // Pipedrive y entre au lot P2 du plan 29 (17.12.2026), par sa note et son affaire ; la note d'une affaire lue est un
+    // geste à part (crm__noter_affaire_lue), l'affaire tapée restant exigée ici.
+    expect(apps("crm__noter_contact")).toEqual(["hubspot", "salesforce", "capsule_crm", "pipedrive"]);
     expect(apps("crm__noter_affaire")).toEqual(["hubspot", "salesforce", "capsule_crm", "dynamics365"]);
-    expect(apps("crm__creer_affaire")).toEqual(["hubspot", "dynamics365"]);
+    expect(apps("crm__creer_affaire")).toEqual(["hubspot", "dynamics365", "pipedrive"]);
     // Pipedrive : le bloc P du plan 29 (17.12.2026).
     expect(apps("crm__taches_ouvertes")).toEqual(["hubspot", "salesforce", "zoho", "dynamics365", "capsule_crm", "attio", "close", "folk", "pipedrive"]);
-    expect(GESTES.has("crm__modifier_etape")).toBe(false);
+    // P2 : l'étape changée, chez Pipedrive seul (HubSpot garde sa question ouverte de W16).
+    expect(apps("crm__modifier_etape")).toEqual(["pipedrive"]);
     for (const [nom, x] of GESTES) if (nom.startsWith("crm__") && x.applications.hubspot) expect(x.applications.hubspot.version, nom).toBe("20261211_00");
     expect(GESTES.get("crm__creer_affaire")!.lus).toEqual(["montant"]);
   });

@@ -151,8 +151,9 @@ describe("un fichier faux fait échouer le chargement", () => {
     p.jours = { create_activity: ["subject"] };
     refuse(() => ecrituresValides(sans("pipedrive", p)), "pipedrive.json, jours, create_activity.subject : champ fermé de forme « jour » attendu");
     const q = copie("pipedrive");
-    q.requis = { create_deal: ["title"] };
-    refuse(() => ecrituresValides(sans("pipedrive", q)), "pipedrive.json, requis, create_deal : outil sans écriture contrôlée");
+    // create_deal est une écriture contrôlée depuis P2 : l'outil sans écriture est un autre.
+    q.requis = { create_organization: ["name"] };
+    refuse(() => ecrituresValides(sans("pipedrive", q)), "pipedrive.json, requis, create_organization : outil sans écriture contrôlée");
     // Lot A1 : une lecture à clé coupée par son fichier garde ses requis pour le lancement ; sans coupe à clé, ils sont
     // refusés ici.
     expect(() => ecrituresValides(APPLICATIONS)).not.toThrow();

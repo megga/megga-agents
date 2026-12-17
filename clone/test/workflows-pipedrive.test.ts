@@ -101,7 +101,11 @@ beforeEach(async () => {
 afterEach(regler);
 
 // Le bloc P du plan 29 (17.12.2026) y ajoute la lecture des tâches ouvertes.
-const CRM = ["crm__chercher_contact", "crm__creer_contact", "crm__creer_tache", "crm__affaires", "crm__taches_ouvertes"];
+// Le lot P2 : la note, l'affaire créée, l'affaire ouverte d'une adresse et l'étape changée.
+const CRM = [
+  "crm__chercher_contact", "crm__creer_contact", "crm__creer_tache", "crm__affaires", "crm__taches_ouvertes",
+  "crm__noter_contact", "crm__noter_affaire_lue", "crm__creer_affaire", "crm__affaire_ouverte", "crm__modifier_etape",
+];
 
 describe("la table des gestes : Pipedrive pour le CRM", () => {
   it("la table : chaque outil nommé pour pipedrive existe dans l'intégration", async () => {
@@ -611,19 +615,18 @@ describe("le bloc P : les coupes des gestes, la fiche lue, les tâches ouvertes"
     expect(await consignes()).toEqual([]);
   });
 
-  it("noter-echange : le calcul de la fiche lue passe ; la note attend son geste (P2)", async () => {
+  it("noter-echange : le calcul de la fiche lue passe ; la note est proposée sur la personne (P2, test/workflows-p2-pipedrive.test.ts)", async () => {
     const { titulaire } = await titulaireAvec("pd-p-fiche@exemple.fr");
     await recu(titulaire, "ada@exemple.fr", "Rendez-vous du 12", "Merci pour l'échange, nous signons la semaine prochaine.");
     const r = await lancerExact(titulaire, "sales-outreach.noter-echange", NOTER);
-    // Le calcul « fiche_lue » ne refuse plus : la recherche, sa relecture, les mails et la rédaction se font. Le workflow
-    // s'arrête ensuite au geste de la note, que Pipedrive ne porte pas encore (P2) : aucune application pour lui.
+    // Le calcul « fiche_lue » ne refuse plus : la recherche, sa relecture, les mails et la rédaction se font. Depuis P2, la
+    // note est proposée par add_note, que Pipedrive porte ; rien n'est écrit avant le « oui ».
     expect(await compteur(titulaire, "workflows_echecs_reponse_refusee")).toBe(0);
     expect((await consignes()).at(-1)).toContain("<contact>");
     expect((await consignes()).at(-1)).toContain('\\"organization\\"');
-    expect(await etat(titulaire, r.id)).toBe("echec");
-    expect(await compteur(titulaire, "workflows_echecs_pont_aucune")).toBe(1);
+    expect(await etat(titulaire, r.id)).toBe("en_pause");
     expect((await versPipedrive()).map((x) => `${x.methode} ${x.chemin}`)).toEqual(["GET /api/v2/persons/search"]);
-    expect(await propositions(titulaire, r.id)).toEqual([]);
+    expect((await propositions(titulaire, r.id)).map((x) => String(x.outil).split("__").at(-1))).toEqual(["add_note"]);
   });
 
   it("noter-echange : deux personnes à la même adresse, une suite annoncée ou aucune personne : la fiche lue refuse, rien n'est rédigé", async () => {
