@@ -107,7 +107,7 @@ body{margin:0;background:#121416}
 .o-bt:active{transform:scale(.9)}
 .o-bt svg{width:18px;height:18px;display:block}
 .o-bt:focus{outline:none}.o-bt:focus-visible{outline:2px solid currentColor;outline-offset:0}
-.o-langues{position:absolute;z-index:20;right:-4px;top:calc(100% + 8px);width:148px;padding:4px;border-radius:12px;background:#232528;max-height:210px;overflow-y:auto;scrollbar-width:none;display:flex;flex-direction:column;gap:1px}
+.o-langues{position:absolute;z-index:20;right:-4px;top:calc(100% + 8px);width:156px;padding:4px;border-radius:12px;background:#232528;max-height:210px;overflow-y:auto;scrollbar-width:none;display:flex;flex-direction:column;gap:1px}
 .o-langues::-webkit-scrollbar{display:none}
 .o-l{display:flex;align-items:center;height:28px;flex:none;padding:0 10px;border:0;border-radius:7px;background:none;color:#ECEDEF;font:400 13px Poppins,sans-serif;text-align:left;white-space:nowrap;cursor:pointer}
 .o-l:hover,.o-l:focus-visible{background:#2F3135;outline:none}
