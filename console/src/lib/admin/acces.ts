@@ -169,24 +169,6 @@ export function peutReglerForfaits(a: Acces): boolean {
   return peut(a, "tarifs.regler") && a.perimetre === "tous";
 }
 
-const RAIL: readonly { href: string; texte: string; droit: Droit | null }[] = [
-  { href: "/admin", texte: TA.vueEnsemble, droit: null },
-  { href: "/admin/analyses", texte: TA.analyses, droit: "clients.voir" },
-  { href: "/admin/entreprises", texte: TA.clients, droit: "clients.voir" },
-  { href: "/admin/alertes", texte: TA.alertes, droit: "clients.voir" },
-  { href: "/admin/installations", texte: TA.installations, droit: "clients.voir" },
-  { href: "/admin/comptes", texte: TA.comptes, droit: "comptes.voir" },
-  { href: "/admin/payants", texte: TA.clientsPayants, droit: "couts.voir" },
-  { href: "/admin/tarifs", texte: TA.tarifs, droit: "couts.voir" },
-  { href: "/admin/equipe", texte: TA.equipe, droit: "equipe.gerer" },
-  { href: "/admin/journal", texte: TA.journal, droit: "journal.voir" },
-];
-
-/** Les entrées du rail que les droits du membre ouvrent ; la vue d'ensemble pour tout membre. */
-export function entreesRail(a: Acces): { href: string; texte: string }[] {
-  return RAIL.filter((e) => e.droit === null || peut(a, e.droit)).map(({ href, texte }) => ({ href, texte }));
-}
-
 /**
  * La barre de la console (toile Console MEGGA, K-Rail, 06.12.2026) : « Clients » (Entreprises, Clones), « MEGGA » (Vue
  * d'ensemble, Santé, Argent, Journal, Équipe), les Réglages en bas (le compte). Chaque section range aussi les adresses d'avant

@@ -1,19 +1,16 @@
-import { cloneElement, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import { cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GestesCompte } from "@/app/admin/(espace)/clones/compte";
 import PageCompte from "@/app/admin/(espace)/comptes/[id]/page";
 import PageComptes from "@/app/admin/(espace)/comptes/page";
 import { GestesFicheMembre } from "@/app/admin/(espace)/equipe/gestes";
 import { FicheMembre } from "@/app/admin/(espace)/equipe/dossiers";
 import VueEnsemble from "@/app/admin/(espace)/page";
 import PageJournal from "@/app/admin/(espace)/journal/page";
-import { Barres } from "@/components/admin/barres";
 import { gestesDuClone, maisonDuCompte } from "@/lib/admin/comptes";
 import { noter } from "@/lib/admin/journal";
 import { creerRole } from "@/lib/admin/roles";
 import { TA } from "@/lib/admin/textes";
-import { TS } from "@/lib/admin/textes-securite";
 import { compterTour } from "@/lib/admin/usage";
 import { creer } from "@/lib/agents";
 import { creerTableClone, lier } from "@/lib/clone";
@@ -158,25 +155,6 @@ describe("les gestes d'un compte, dans le dossier qui le tient", () => {
   });
 });
 
-describe("les gestes sur un compte", () => {
-  /** Le bouton qui porte ce libellé, tel que le navigateur le reçoit. */
-  const bouton = (h: string, texte: string) => new RegExp(`<button[^>]*>${texte}</button>`).exec(h)?.[0] ?? "";
-
-  it("« Suspendre » est inactif tant que le motif est vide ; « Déconnecter partout » ne l'est pas", async () => {
-    const h = renderToStaticMarkup(createElement(GestesCompte, { id: "c", nom: "Garage du Lac", suspendu: false, sessions: 1, deuxFacteurs: true }));
-    expect(bouton(h, TA.suspendre)).toMatch(/\sdisabled=""/);
-    expect(bouton(h, TA.deconnecterPartout)).not.toMatch(/\sdisabled=""/);
-    expect(h).toContain(TS.retirerDoubleAuthentification);
-  });
-
-  it("un compte suspendu : « Réactiver », actif, sans motif", async () => {
-    const h = renderToStaticMarkup(createElement(GestesCompte, { id: "c", nom: "Garage du Lac", suspendu: true, sessions: 0, deuxFacteurs: false }));
-    expect(bouton(h, TA.reactiver)).not.toMatch(/\sdisabled=""/);
-    expect(h).not.toContain(TA.motif + "<");
-    expect(h).not.toContain(TS.retirerDoubleAuthentification);
-  });
-});
-
 describe("la vue d'ensemble, sans la carte Console", () => {
   // La toile (Vue.dc.html, 06.12.2026) a retiré la carte Console : ni comptes, ni agents, ni messages, ni inscriptions.
   const sansConsole = (h: string) => {
@@ -237,24 +215,5 @@ describe("le Journal, qui note les gestes sur les comptes", () => {
     expect(h).toContain(enHtml(TA.raisons["403"]));
     expect(h).toMatch(/<h1[^>]*>Suspendre un compte<\/h1>/);
     expect(await html(await PageJournal({ searchParams: Promise.resolve({ g: "99" }) } as never))).not.toMatch(/<h1[^>]*>Suspendre/);
-  });
-});
-
-describe("les barres", () => {
-  it("une barre par jour et par légende, à l'échelle de sa légende, le nombre exact lisible", async () => {
-    const h = renderToStaticMarkup(createElement(Barres, {
-      jours: [{ jour: "2026-11-17", valeurs: [0, 4] }, { jour: "2026-11-18", valeurs: [2, 8] }],
-      legendes: ["Inscriptions", "Messages"],
-    }));
-    expect(h).toContain("Inscriptions");
-    const texte = enHtml(TA.barre(TA.jour("2026-11-18"), 8));
-    expect(h).toContain(texte);
-    // Le nombre n'est annoncé qu'une fois : le texte caché pour un lecteur d'écran, le title sur un élément aria-hidden.
-    expect(h.split(texte)).toHaveLength(3);
-    expect(h).toContain(`<span class="sr-only">${texte}</span><span aria-hidden="true" title="${texte}"`);
-    expect(h).not.toMatch(/<li[^>]*title=/);
-    expect(h).toContain("height:100%");
-    expect(h).toContain("height:50%");
-    expect(h).not.toMatch(/#[0-9a-f]{3,8}\b|rgb/i);
   });
 });

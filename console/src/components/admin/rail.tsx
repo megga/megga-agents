@@ -1,34 +1,11 @@
 "use client";
 
-import { Bell, ChartColumn, Coins, CreditCard, LayoutGrid, ScrollText, Server, ShieldCheck, Store, Users, type LucideIcon } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Compte } from "@/components/console/compte";
 import { Tete } from "@/components/console/tete";
-import { TA } from "@/lib/admin/textes";
 
-// Le rail de l'admin, aux formes de celui de la console : la tête de la mascotte, les entrées que les droits du membre
-// ouvrent (entreesRail, côté serveur), le menu du compte en bas. Sous 760 px, les icônes seules. Son cadre (RailEntrees)
-// sert aussi au menu de l'espace du client (components/console/rail-espace.tsx).
-
-const ICONES: Record<string, LucideIcon> = {
-  "/admin": LayoutGrid,
-  "/admin/analyses": ChartColumn,
-  "/admin/entreprises": Store,
-  "/admin/alertes": Bell,
-  "/admin/installations": Server,
-  "/admin/comptes": Users,
-  "/admin/payants": CreditCard,
-  "/admin/tarifs": Coins,
-  "/admin/equipe": ShieldCheck,
-  "/admin/journal": ScrollText,
-};
-
-/** /admin n'est actif que sur la vue d'ensemble ; une autre entrée l'est aussi sur ses sous-pages. */
-function actif(chemin: string, href: string): boolean {
-  // Les clones (/admin/clones) sont l'autre moitié de la vue d'ensemble (choix Entreprises ou Clones).
-  return href === "/admin" ? chemin === href || chemin.startsWith("/admin/clones") : chemin === href || chemin.startsWith(href + "/");
-}
+// Le cadre d'un rail à entrées (l'ancien rail de l'admin, d'avant les Dossiers) : la tête de la mascotte, les entrées, le
+// menu du compte en bas. Sous 760 px, les icônes seules. Il sert au menu de l'espace du client (components/console/rail-espace.tsx).
 
 /** Un rail à entrées : la tête de la mascotte et son titre, les entrées (on : l'active), le menu du compte en bas. */
 export function RailEntrees({ aria, titre, entrees, compte }: {
@@ -62,23 +39,5 @@ export function RailEntrees({ aria, titre, entrees, compte }: {
       </div>
       {compte}
     </nav>
-  );
-}
-
-/** consoleAgents : la console des agents est branchée (AGENTS_URL) ; sinon, pas de retour vers elle. image : la photo du membre. */
-export function RailAdmin({ entrees, nom, image, consoleAgents }: {
-  entrees: { href: string; texte: string }[];
-  nom: string;
-  image: string | null;
-  consoleAgents: boolean;
-}) {
-  const chemin = usePathname();
-  return (
-    <RailEntrees
-      aria={TA.railAdmin}
-      titre={TA.administration}
-      entrees={entrees.map((e) => ({ ...e, Icone: ICONES[e.href] ?? LayoutGrid, on: actif(chemin, e.href) }))}
-      compte={<Compte entreprise={nom} image={image} monCompte="/admin/compte" lien={consoleAgents ? { href: "/", texte: TA.retourConsole } : undefined} />}
-    />
   );
 }

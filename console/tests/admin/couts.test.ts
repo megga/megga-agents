@@ -8,7 +8,6 @@ import PageArgent from "@/app/admin/(espace)/argent/page";
 import { EcranTarifs } from "@/app/admin/(espace)/argent/tarifs/edition";
 import PageTarifs from "@/app/admin/(espace)/argent/tarifs/page";
 import VueEnsemble from "@/app/admin/(espace)/page";
-import { FormTarifs } from "@/app/admin/(espace)/tarifs/tarifs";
 import { TAG } from "@/lib/admin/textes-argent";
 import type { Suivi, Tarifs } from "@/lib/admin/atelier";
 import { creerRole } from "@/lib/admin/roles";
@@ -183,7 +182,6 @@ describe("l'écran Tarifs", () => {
   it("couts.voir sans tarifs.regler : en lecture seule, sans « Modifier » ni aucun champ", async () => {
     etat.qui = "comptable";
     const arbre = await tarifs();
-    expect(elements(arbre, FormTarifs)).toEqual([]);
     expect(elements(arbre, EcranTarifs).map((e) => e.props.regler)).toEqual([false]);
     const h = await html(arbre);
     // Aucun modèle nommé : le principal des agents raisonne, le reste est le rapide (ni texte, ni title, ni aria-label).
@@ -208,12 +206,6 @@ describe("l'écran Tarifs", () => {
     expect(await html(arbre)).toContain(`>${TAG.modifier}<`);
     // Les configurations des agents en service, pour ranger les modèles en postes.
     expect(simule.appels.sort()).toEqual(["client boulangerie-essai", "client chalet-essai", "clients", "clients", "suivi boulangerie-essai", "suivi chalet-essai", "tarifs"]);
-  });
-
-  it("chaque modèle du formulaire se retire", async () => {
-    const deux = { ...TARIFS, modeles: { ...TARIFS.modeles, "deepseek-v4-pro": { entree: 0.5, sortie: 2, cache_lecture: 0, cache_ecriture: 0 } } };
-    const h = renderToStaticMarkup(createElement(FormTarifs, { tarifs: deux, proposes: [] }));
-    for (const m of ["claude-sonnet-5-5", "deepseek-v4-pro"]) expect(h).toContain(`aria-label="${TA.retirerModele(m)}"`);
   });
 });
 
