@@ -1063,4 +1063,24 @@ export const TC = {
     parrainageNombres: (inscrits: string, nInscrits: number, abonnements: string, nAbonnements: number) =>
       `${inscrits} ${nInscrits > 1 ? "inscriptions" : "inscription"}, ${abonnements} ${nAbonnements > 1 ? "abonnements" : "abonnement"}`,
   },
+  // Applications (la toile, Applications.dc.html) : le catalogue, les applications connectées, la page d'une application.
+  applis: {
+    rechercher: (n: string) => `Rechercher parmi plus de ${n} applications`,
+    chercher: "Chercher une application",
+    rechercherCourt: "Rechercher une application",
+    connectees: (n: number) => `${n} connectée${n > 1 ? "s" : ""}`,
+    recommande: "Recommandé pour vous",
+    afficherLes: (n: string) => `Afficher les ${n} applications`,
+    nApplications: (n: string, k: number) => `${n} application${k > 1 ? "s" : ""}`,
+    aucune: "Aucune application",
+    retour: "Applications",
+    titreConnectees: "Applications connectées",
+    verifiee: "Application vérifiée",
+    deconnecterQuestion: (nom: string) => `Déconnecter ${nom} ?`,
+    fermer: "Fermer",
+    informations: "Informations",
+    connexion: "Connexion",
+    avecCompte: (nom: string) => `Avec votre compte ${nom}`,
+    cleApi: "Clé d’API",
+  },
 } as const;

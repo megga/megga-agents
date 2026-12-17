@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { reglerJauge } from "./autonomie";
+import { connecterDepuisApplications, continuer, pageConnectee } from "./applications";
 import { fenetre } from "./fenetre";
 
 // Le parcours de bout en bout du clone (lot C2.5, docs/clone-agent/08 ; l'onboarding du lot 6 de l'audit à la place de
@@ -42,10 +43,6 @@ async function dire(page: Page, texte: string) {
 /** Une capture, seulement quand E2E_CAPTURES nomme un dossier (pour relire les écrans). */
 async function capture(page: Page, nom: string) {
   if (process.env.E2E_CAPTURES) await page.screenshot({ path: `${process.env.E2E_CAPTURES}/${nom}.png`, fullPage: false });
-}
-
-async function confirmer(page: Page, action: string) {
-  await fenetre(page).getByRole("button", { name: action }).click();
 }
 
 const titre = (page: Page) => page.getByRole("heading", { level: 1 });
@@ -131,14 +128,12 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   expect(await avatar.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true);
   await capture(reprise, "2-logiciel");
 
-  // Le premier compte : branché par la personne elle-même, depuis Mes comptes, par l'écran de Google (ici, le faux).
-  await reprise.goto(`${APP}/clone/comptes`);
-  await reprise.getByTestId("brancher-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
-  // L'accord exprès d'une boîte mail (lot 1 de l'audit) : le geste attend la case.
-  await fenetre(reprise).getByLabel(/J'accepte que mon clone lise mes e-mails/).check({ force: true });
-  await confirmer(reprise, "Connecter Gmail");
-  await expect(reprise.getByTestId("lecture-gmail")).toContainText("Gmail connecté");
-  await expect(reprise.getByTestId("compte-google")).toContainText("camille@gmail.example");
+  // Le premier compte : branché par la personne elle-même, depuis Applications, par l'écran de Google (ici, le faux).
+  // Applications (la toile) : la ligne de Gmail, la fenêtre « Se connecter à Gmail » et l'accord exprès d'une boîte mail
+  // (lot 1 de l'audit), que « Continuer » attend.
+  await connecterDepuisApplications(reprise, APP, "gmail", "Gmail", true);
+  await continuer(reprise, APP);
+  await expect(await pageConnectee(reprise, APP, "gmail", "Gmail")).toContainText("camille@gmail.example");
   await capture(reprise, "3-comptes");
 
   // Le portrait : le travail dit à l'onboarding.

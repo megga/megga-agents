@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { autoriserActions, connecterDepuisApplications, continuer } from "./applications";
 import { fenetre } from "./fenetre";
 import { passerPremiersPas } from "./premiers-pas";
 
@@ -74,29 +75,13 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   // L'onboarding avant le logiciel (lot 6).
   await passerPremiersPas(page, APP);
 
-  // Mes comptes : Gmail branché en lecture, puis l'autorisation d'agir, donnée par le titulaire lui-même.
-  await page.goto(`${APP}/clone/comptes`);
-  await page.getByTestId("brancher-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
-  // L'accord exprès d'une boîte mail (lot 1 de l'audit) : le geste attend la case.
-  // La case est cachée à l'œil (sr-only) : check() la tient pour hors de l'écran ; le clic se donne à l'élément.
-  await fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/).dispatchEvent("click");
-  await expect(fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/)).toBeChecked();
-  await confirmer(page, "Connecter Gmail");
-  await expect(page).toHaveURL(new RegExp(`^${APP}/clone/reglages/applications(\\?|$)`));
-  const lecture = page.getByTestId("lecture-gmail");
-  await expect(lecture).toContainText("Gmail connecté");
+  // Applications : Gmail branché en lecture, puis l'autorisation d'agir, donnée par le titulaire lui-même.
+  // Applications (la toile) : la fenêtre « Se connecter à Gmail », avec l'accord exprès d'une boîte mail (lot 1 de l'audit).
+  await connecterDepuisApplications(page, APP, "gmail", "Gmail", true);
+  await continuer(page, APP);
   await capture(page, "c42-1-comptes-lecture");
-  await lecture.getByRole("button", { name: "Autoriser les actions" }).click();
-  await expect(fenetre(page)).toContainText("Autoriser votre clone à agir dans Gmail ?");
-  // La boîte est rouverte chez Google : la case de l'accord exprès aussi, le geste l'attend.
-  await expect(fenetre(page).getByRole("button", { name: "Autoriser les actions" })).toBeDisabled();
-  // La case est cachée à l'œil (sr-only) : check() la tient pour hors de l'écran ; le clic se donne à l'élément.
-  await fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/).dispatchEvent("click");
-  await expect(fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/)).toBeChecked();
-  await confirmer(page, "Autoriser les actions");
-  await expect(page).toHaveURL(new RegExp(`^${APP}/clone/reglages/applications(\\?|$)`));
-  await expect(page.getByTestId("agir-gmail")).toHaveText("Gmail connecté, actions autorisées");
-  await expect(page.getByRole("button", { name: "Autoriser les actions" })).toHaveCount(0);
+  // L'autorisation d'agir, sur la page de l'application, puis le retour de Google.
+  await autoriserActions(page, APP, "gmail", "Gmail", true);
   await capture(page, "c42-2-comptes-agir");
 
   // Trois mails préparés par le clone.
@@ -136,7 +121,7 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await cartes.nth(0).getByRole("button", { name: "Envoyer" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Envoi en cours" })).toBeVisible();
   await page.goto(`${APP}/clone/journal`);
-  const lignes = page.locator('[data-testid^="journal-"]:visible');
+  const lignes = page.locator('[data-testid^="journal-"]:not([data-testid="journal-en-cours"]):visible');
   await expect(lignes).toHaveCount(3);
   await expect(lignes.filter({ hasText: "Annulé" })).toHaveCount(2);
   // La fenêtre passée, le journal se relit seul et dit Validé, avec le lien vers le fil chez Gmail.

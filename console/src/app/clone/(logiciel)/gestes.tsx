@@ -63,6 +63,7 @@ export function Confirmer({
   faire,
   renoncer = TC.annuler,
   accord,
+  planche = false,
 }: {
   question: string;
   action: string;
@@ -74,15 +75,19 @@ export function Confirmer({
   bleu?: boolean;
   /** Le texte d'une case à cocher avant le geste (ses liens compris). */
   accord?: React.ReactNode;
+  /** La fenêtre de confirmation de la planche Applications (.ap-fiche) : 420 px, 26 px de marge, 18 px entre le titre et les
+   *  actions ; au téléphone, les deux boutons se partagent la largeur (.ap-tel .ap-actions). Les autres confirmations gardent la leur. */
+  planche?: boolean;
 }) {
   const [occupe, setOccupe] = useState(false);
+  const large = planche ? "max-sm:flex-1" : "";
   const [coche, setCoche] = useState(false);
   const clore = () => {
     setCoche(false);
     fermer();
   };
   return (
-    <Fenetre ouvert={ouvert} fermer={() => !occupe && clore()} titre={question}>
+    <Fenetre ouvert={ouvert} fermer={() => !occupe && clore()} titre={question} classe={planche ? "max-w-[420px] gap-[18px] rounded-[26px] p-[26px] sm:max-w-[420px] [&>h2]:tracking-[-0.5px]" : ""}>
       {accord && (
         <label className="flex cursor-pointer items-center gap-2.5 text-[14px] leading-5 text-c-texte">
           <input type="checkbox" checked={coche} disabled={occupe} onChange={(e) => setCoche(e.target.checked)} className="peer sr-only" />
@@ -93,10 +98,10 @@ export function Confirmer({
         </label>
       )}
       <ActionsFenetre>
-        <button type="button" className={BOUTON2_FEN} disabled={occupe} onClick={clore}>{renoncer}</button>
+        <button type="button" className={`${BOUTON2_FEN} ${large}`} disabled={occupe} onClick={clore}>{renoncer}</button>
         <button
           type="button"
-          className={BOUTON}
+          className={`${BOUTON} ${large}`}
           disabled={occupe || (!!accord && !coche)}
           onClick={async () => {
             setOccupe(true);
@@ -148,7 +153,7 @@ export function BrancherCompte({
   return (
     <div className="flex flex-wrap items-center gap-3">
       <button type="button" className={PLEIN_BLEU} onClick={() => setOuvert(true)}>{action}</button>
-      {souci && <span className={SOUCI}>{souci}</span>}
+      {souci && <span className={`${SOUCI} basis-full [overflow-wrap:anywhere]`}>{souci}</span>}
       <Confirmer
         question={ecriture ? TC.autoriserConfirmer(nom) : libelle ? TC.rebrancherConfirmer(nom) : TC.brancherConfirmer(nom)}
         action={action}
