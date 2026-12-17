@@ -30,7 +30,9 @@ export async function connecterDepuisApplications(page: Page, app: string, id: s
 /** Continuer dans la fenêtre « Se connecter à … » : le fournisseur (ici, le faux), puis le retour aux Applications. */
 export async function continuer(page: Page, app: string) {
   await fenetre(page).getByRole("button", { name: "Continuer" }).click();
-  await expect(page).toHaveURL(new RegExp(`^${app}/clone/reglages/applications(\\?|$)`));
+  // Déjà sur les Applications : attendre le retour du fournisseur lui-même (?compte=…), pas l'adresse de départ.
+  await page.waitForURL(new RegExp(`^${app}/clone/reglages/applications\\?(compte|outils)=`), { waitUntil: "commit" });
+  await expect(page).toHaveURL(new RegExp(`^${app}/clone/reglages/applications$`));
 }
 
 /** La page d'une application connectée : « N connectée(s) », puis sa ligne. */

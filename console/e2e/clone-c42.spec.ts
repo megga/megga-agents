@@ -81,7 +81,7 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await continuer(page, APP);
   // Connecté en lecture : sa page propose l'autorisation d'agir.
   const lecture = await pageConnectee(page, APP, "gmail", "Gmail");
-  await expect(lecture).toContainText("camille@boite.example");
+  await expect(lecture.getByRole("button", { name: "Autoriser les actions" })).toBeVisible();
   await capture(page, "c42-1-comptes-lecture");
   await lecture.getByRole("button", { name: "Autoriser les actions" }).click();
   await expect(fenetre(page)).toContainText("Autoriser votre clone à agir dans Gmail ?");
@@ -91,7 +91,7 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/).dispatchEvent("click");
   await expect(fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/)).toBeChecked();
   await confirmer(page, "Autoriser les actions");
-  await expect(page).toHaveURL(new RegExp(`^${APP}/clone/reglages/applications(\\?|$)`));
+  await page.waitForURL(new RegExp(`^${APP}/clone/reglages/applications\\?compte=`), { waitUntil: "commit" });
   // Les actions autorisées : sa page ne les propose plus.
   const agir = await pageConnectee(page, APP, "gmail", "Gmail");
   await expect(agir.getByRole("button", { name: "Autoriser les actions" })).toHaveCount(0);

@@ -79,6 +79,7 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
   await continuer(page, APP);
   await (await pageConnectee(page, APP, "google_agenda", "Agenda Google")).getByRole("button", { name: "Autoriser les actions" }).click();
   await confirmer(page, "Autoriser les actions");
+  await page.waitForURL(new RegExp(`^${APP}/clone/reglages/applications\\?compte=`), { waitUntil: "commit" });
   await expect((await pageConnectee(page, APP, "google_agenda", "Agenda Google")).getByRole("button", { name: "Autoriser les actions" })).toHaveCount(0);
 
   // Le clone lit l'agenda, puis prépare une modification et une réponse (les numéros : l'ordre de lecture, 1 et 2).

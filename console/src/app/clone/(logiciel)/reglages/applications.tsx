@@ -220,8 +220,9 @@ export function EcranApplications({
 
   // Le retour d'un fournisseur ou d'un éditeur lu une fois : l'adresse redevient celle de l'écran.
   useEffect(() => {
-    if (retour || retourOutils) window.history.replaceState(null, "", "/clone/reglages/applications");
-  }, [retour, retourOutils]);
+    const p = new URLSearchParams(window.location.search);
+    if (p.has("compte") || p.has("outils")) window.history.replaceState(null, "", "/clone/reglages/applications");
+  }, []);
   // Une application à clé de retour d'une page d'accord : sa fenêtre se rouvre avec son avis.
   useEffect(() => {
     const s = serveurs.find((x) => x.id === service && x.champs && x.etat !== "actif" && x.etat !== "pause");
