@@ -235,7 +235,32 @@ export function verifierSchema(s, profondeur = 0) {
 }
 
 /** Les noms que les schémas d'un outil déclarent : la liste fermée, avec CLES_COURANTES, des clés que sa réponse peut garder. */
-const clesDeSchemas = (entree, sortie) => new Set([...nomsDePropriete(entree), ...nomsDePropriete(sortie)]);
+const clesDeSchemas = (entree, sortie, enPlus = []) => new Set([...nomsDePropriete(entree), ...nomsDePropriete(sortie), ...enPlus]);
+
+const NOM_COUPE = /^[A-Za-z_][A-Za-z0-9_]{0,99}$/;
+/**
+ * Les noms que MEGGA déclare dans les coupes d'une application (`coupes.<coupe>.chemins` et `exiges` de
+ * _applications/<application>.json), par outil : des noms de clés, jamais une valeur. Ils s'ajoutent à la liste fermée d'un
+ * outil, pour que le contrôle des coupes (29-essais-comptes.md, 1.3) se fasse aussi quand l'outil n'a pas de schéma de sortie
+ * (une application à clé). Une application sans fichier n'en a aucun.
+ */
+export function clesDesCoupes(application, dossier = DOSSIER_APPLICATIONS) {
+  let f;
+  try {
+    f = JSON.parse(readFileSync(new URL(`${application}.json`, dossier), "utf8"));
+  } catch {
+    return {};
+  }
+  const parOutil = {};
+  for (const c of Object.values(objet(f?.coupes) ? f.coupes : {})) {
+    if (!objet(c) || typeof c.outil !== "string") continue;
+    const noms = (parOutil[c.outil] ??= new Set());
+    for (const chemin of [...(Array.isArray(c.chemins) ? c.chemins : []), ...(Array.isArray(c.exiges) ? c.exiges : [])])
+      if (typeof chemin === "string") for (const m of chemin.split(".")) if (NOM_COUPE.test(m.replace(/\[\]$/, ""))) noms.add(m.replace(/\[\]$/, ""));
+  }
+  return Object.fromEntries(Object.entries(parOutil).map(([k, v]) => [k, [...v].sort()]));
+}
+const enPlusDe = (coupes, outil) => (Object.hasOwn(coupes, outil) ? coupes[outil] : []);
 
 const MOTS_MARQUE = /^(?:name|title|subject|summary|label)$/i;
 const MOTS_BORNE = /^(?:limit|per_page|page_size|pagesize|max_results|maxresults|count|top)$/i;
@@ -385,7 +410,7 @@ const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
  * et une réponse « non relevée ». Rend, par nom d'outil, {genre, entree, sortie, reponse} ; seule une forme sortie de
  * anonymiser() entre dans `reponse`, avec pour liste fermée de clés les noms des schémas de l'outil.
  */
-export async function relever({ application, outils, options = {}, appeler, pause = 0, maxOutils = 150, journal = () => {}, genre = genreDe, lire = interpreter }) {
+export async function relever({ application, outils, options = {}, appeler, pause = 0, maxOutils = 150, journal = () => {}, genre = genreDe, lire = interpreter, coupes = clesDesCoupes(application) }) {
   const rendus = {};
   const liste = outils.filter((x) => typeof x?.slug === "string" && OUTIL.test(x.slug) && !deprecie(x));
   const vus = new Set();
@@ -434,7 +459,7 @@ export async function relever({ application, outils, options = {}, appeler, paus
     }
     let reponse;
     try {
-      reponse = anonymiser(i.donnees, { cles: clesDeSchemas(entree, sortie) });
+      reponse = anonymiser(i.donnees, { cles: clesDeSchemas(entree, sortie, enPlusDe(coupes, x.slug)) });
     } catch (e) {
       if (!(e instanceof ErreurAnonymisation)) throw e;
       non(e.code === "type" ? "illisible" : "trop_grande");
@@ -457,7 +482,7 @@ export class ErreurEcriture extends Error {
 }
 
 /** Le fichier d'un relevé est-il exactement dans le format ? Lève ErreurForme. */
-export function verifierReleve(f) {
+export function verifierReleve(f, coupes = objet(f) && typeof f.application === "string" && SLUG.test(f.application) ? clesDesCoupes(f.application) : {}) {
   const cles = (o, k) => {
     const a = Object.keys(o).sort();
     const b = [...k].sort();
@@ -480,7 +505,7 @@ export function verifierReleve(f) {
     } else {
       if (!Number.isInteger(o.cles_fabriquees) || o.cles_fabriquees < 0 || o.cles_fabriquees > 1_000_000) throw new ErreurForme("fichier");
       // La liste fermée, appliquée au fichier fini, sans rien devoir à l'anonymiseur : les noms de ses deux schémas et CLES_COURANTES.
-      verifierForme(o.reponse, clesDeSchemas(o.entree, o.sortie));
+      verifierForme(o.reponse, clesDeSchemas(o.entree, o.sortie, enPlusDe(coupes, nom)));
     }
   }
 }
@@ -518,7 +543,7 @@ export function ecrireReleve({ application, version = null, rendus, noms = null,
     if (nonRelevee && ancien && !Object.hasOwn(ancien.reponse, "non_relevee") && o.genre !== "plancher") {
       let garde = true;
       try {
-        verifierForme(ancien.reponse, clesDeSchemas(o.entree ?? null, o.sortie ?? null));
+        verifierForme(ancien.reponse, clesDeSchemas(o.entree ?? null, o.sortie ?? null, enPlusDe(clesDesCoupes(application), nom)));
       } catch (e) {
         if (!(e instanceof ErreurForme)) throw e;
         garde = false;
@@ -574,7 +599,10 @@ function lireArguments(argv) {
     else if (k === "--seulement") a.seulement = liste(v());
     else if (k === "--sortie") a.sortie = v();
     else if (k === "--liste") a.liste = v();
-    else if (k === "--delai") a.delai = Number(v());
+    else if (k === "--delai") {
+      a.delai = Number(v());
+      a.delaiDonne = true;
+    }
     else if (k === "--plafond") a.plafond = Number(v());
     else if (k === "--pause") a.pause = Number(v());
     else if (k === "--max-outils") a.maxOutils = Number(v());

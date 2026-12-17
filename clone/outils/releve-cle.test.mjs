@@ -2,13 +2,13 @@
 // construit pour Node, avec une fausse intégration à la place de Clockify (famille « a »), ou la vraie liste de Brevo à blanc.
 
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { chargerMoteur, gardeReseau, lireCles, moteurDe, permettre } from "./releve-cle.mjs";
-import { decider, principal, voieDe } from "./releve-structures.mjs";
+import { appelerCle, chargerMoteur, gardeReseau, interpreterCle, lireCles, moteurDe, outilsCle, permettre } from "./releve-cle.mjs";
+import { clesDesCoupes, decider, genreDe, principal, relever, verifierReleve, voieDe } from "./releve-structures.mjs";
 
 const CLE = `essai_${"Kq7wZt3RmX9pLb2V".repeat(2)}`;
 const m = await chargerMoteur();
@@ -223,4 +223,137 @@ test("le plancher lu dans le nom passe par-dessus le classement de la voie", () 
   const lecture = () => "lecture";
   assert.equal(decider({ slug: "send_digest", tags: [] }, "clockify", { autoriser: ["send_digest"] }, lecture).appeler, false);
   assert.equal(decider({ slug: "get_projects", tags: [] }, "clockify", {}, lecture).genre, "lecture");
+});
+
+test("--delai est dit sans effet sur la voie à clé", async () => {
+  const r = await lancer(["--a-blanc", "--delai", "5000"]);
+  assert.equal(r.code, 0);
+  assert.match(r.lignes[0], /^--delai ne vaut pas pour une application à clé/);
+  assert.ok(!(await lancer(["--a-blanc"])).lignes.some((l) => l.startsWith("--delai")));
+});
+
+test("le fichier de clés : lien symbolique, dossier ouvert, fichier qui n'en est pas un", () => {
+  const { dossier, fichier } = fichierCles({ clockify: { secret_text: CLE } });
+  try {
+    const lien = join(dossier, "lien.json");
+    symlinkSync(fichier, lien);
+    assert.throws(() => lireCles("clockify", lien), /lien symbolique, refusé/);
+    const dir = join(dossier, "dossier.json");
+    mkdirSync(dir);
+    assert.throws(() => lireCles("clockify", dir), /pas un fichier ordinaire/);
+    chmodSync(dossier, 0o770);
+    assert.throws(() => lireCles("clockify", fichier), /chmod 700/);
+    chmodSync(dossier, 0o700);
+    assert.deepEqual(lireCles("clockify", fichier), { secret_text: CLE });
+  } finally {
+    chmodSync(dossier, 0o700);
+    rmSync(dossier, { recursive: true, force: true });
+  }
+});
+
+test("les noms des coupes de MEGGA sont gardés dans la réponse relevée d'une application à clé", async () => {
+  const coupes = clesDesCoupes("invoiceninja");
+  for (const k of ["items", "hasMore", "due_date", "balance", "total"]) assert.ok(coupes.list_invoices.includes(k), k);
+  assert.deepEqual(clesDesCoupes("application_inconnue"), {});
+  const integration = {
+    auth: { type: "CUSTOM_AUTH" },
+    actions: () => ({
+      list_invoices: {
+        name: "list_invoices",
+        description: "list invoices",
+        classification: "READ",
+        props: {},
+        run: async () => ({ items: [{ number: "F-2026-001", due_date: "2026-01-31", balance: 120.5, partial: 0 }], hasMore: false, total: 1 }),
+      },
+    }),
+  };
+  const moteur = moteurDe(m, { b: m.creerApplications("b", { invoiceninja: async () => integration }) });
+  const { dossier, fichier } = fichierCles({ invoiceninja: { base_url: "https://factures.exemple.ch", access_token: CLE } });
+  const sortie = join(dossier, "schemas");
+  try {
+    const lignes = [];
+    const code = await principal(["--application", "invoiceninja", "--pause", "0", "--sortie", sortie], {
+      essai: () => true,
+      fichierCles: fichier,
+      moteurCle: async () => moteur,
+      log: (l) => lignes.push(l),
+      erreur: (l) => lignes.push(l),
+    });
+    assert.equal(code, 0, lignes.join("\n"));
+    const texte = readFileSync(join(sortie, "invoiceninja.json"), "utf8");
+    const o = JSON.parse(texte).outils.list_invoices;
+    // Une seule clé inconnue ferait de l'objet un dictionnaire sans clés (anonymisation.mjs) : ici, toutes sont déclarées.
+    assert.equal(o.cles_fabriquees, 0);
+    for (const k of ["items", "hasMore", "total", "number", "due_date", "balance", "partial"]) assert.ok(texte.includes(`"${k}"`), k);
+    assert.doesNotThrow(() => verifierReleve(JSON.parse(texte)));
+    assert.ok(!texte.includes("F-2026-001") && !texte.includes("120.5") && !texte.includes("Kq7wZt3R"));
+  } finally {
+    rmSync(dossier, { recursive: true, force: true });
+  }
+});
+
+test("le plancher du clone : une écriture qu'il retient par sa description, toute écriture d'Odoo", () => {
+  const moteur = moteurDe(m);
+  const planche = (x, app) => genreDe(x, app) === "plancher";
+  const o = (nom, description, readOnlyHint = false) => ({ nom, description, schema: { type: "object", properties: {} }, annotations: { readOnlyHint, destructiveHint: false } });
+  const cle = outilsCle("clockify", [o("update_settings", "Update the payment method of the account"), o("update_project", "Update a project"), o("get_projects", "List projects", true)], moteur, planche);
+  assert.deepEqual(cle.liste.map((x) => [x.slug, cle.genre(x)]), [["update_settings", "plancher"], ["update_project", "ecriture"], ["get_projects", "lecture"]]);
+  const odoo = outilsCle("odoo", [o("odoo_update_records", "Update records"), o("odoo_search_records", "Search records", true)], moteur, planche);
+  assert.deepEqual(odoo.liste.map((x) => odoo.genre(x)), ["plancher", "lecture"]);
+});
+
+/** Un faux moteur pour appelerCle : rend ou lève ce qu'on lui donne, et compte ses appels. */
+const moteurQui = (f) => {
+  const m2 = { appels: 0 };
+  m2.executer = async () => {
+    m2.appels++;
+    return f();
+  };
+  return m2;
+};
+const lever = (message) => () => {
+  throw new Error(message);
+};
+
+test("appelerCle classe chaque issue du Worker sans en reprendre le texte", async () => {
+  const cas = [
+    [() => ({ texte: '{"items":[1]}', erreur: false }), { donnees: { items: [1] } }],
+    [() => ({ texte: "champ workspace_id : identifiant invalide", erreur: true }), { raison: "erreur_arguments" }],
+    [() => ({ texte: "values not checked: model fields not readable", erreur: true }), { raison: "erreur_arguments" }],
+    [() => ({ texte: "model not allowed", erreur: true }), { raison: "erreur_arguments" }],
+    [() => ({ texte: '{"response":{"status":404,"body":{}}}', erreur: true }), { raison: "erreur_outil" }],
+    [() => ({ texte: '{"response":{"status":429,"body":{}},"request":{}}', erreur: true }), { statut: 429, raison: "erreur_reseau" }],
+    [() => ({ texte: "Request failed with status code 429", erreur: true }), { statut: 429, raison: "erreur_reseau" }],
+    [() => ({ texte: "response too large: narrow the request", erreur: true }), { classe: "trop_grande" }],
+    [() => ({ texte: "done (result too large to read)", erreur: false }), { classe: "trop_grande" }],
+    [() => ({ texte: "done (result not readable)", erreur: false }), { classe: "illisible" }],
+    [() => ({ texte: `"${"x".repeat(2000)}"`, erreur: false }), { classe: "trop_grande" }],
+    [() => null, { classe: "illisible" }],
+    [lever("incertain : l'application n'a pas répondu"), { classe: "reseau" }],
+    [lever("application : connexion à refaire"), { arret: "cle_refusee" }],
+    [lever("application : accès refusé"), { arret: "cle_refusee" }],
+    [lever("outil tiers inconnu"), { raison: "erreur_outil" }],
+  ];
+  for (const [f, attendu] of cas) assert.deepEqual(await appelerCle(moteurQui(f), {}, {}, "x", {}, { plafond: 1024 }), attendu, JSON.stringify(attendu));
+  assert.throws(() => interpreterCle({ arret: "cle_refusee" }), (e) => e.code === "cle_refusee");
+});
+
+test("une lecture sans réponse sûre et une limite de débit sont retentées une fois, comme sur la première voie", async () => {
+  const outil = { slug: "get_projects", tags: ["readOnlyHint"], input_parameters: { type: "object", properties: {} } };
+  const essai = async (f, genre) => {
+    const moteur = moteurQui(f);
+    const rendus = await relever({
+      application: "clockify",
+      outils: [outil],
+      options: { autoriser: ["get_projects"] },
+      genre: () => genre,
+      lire: interpreterCle,
+      coupes: {},
+      appeler: (o, args) => appelerCle(moteur, {}, {}, o, args),
+    });
+    return [moteur.appels, rendus.get_projects.reponse];
+  };
+  assert.deepEqual(await essai(lever("incertain : l'application n'a pas répondu"), "lecture"), [2, { non_relevee: "erreur_reseau" }]);
+  assert.deepEqual(await essai(lever("incertain : l'application n'a pas répondu"), "ecriture"), [1, { non_relevee: "erreur_reseau" }]);
+  assert.deepEqual(await essai(() => ({ texte: '{"response":{"status":429}}', erreur: true }), "ecriture"), [2, { non_relevee: "erreur_reseau" }]);
 });
