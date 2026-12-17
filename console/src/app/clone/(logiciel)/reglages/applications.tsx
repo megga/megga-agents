@@ -558,6 +558,7 @@ export function EcranApplications({
       <Confirmer
         question={demande ? (demande.genre === "compte" ? TC.debrancherConfirmer(TC.fournisseurs[fournisseurDe(demande.id)]) : TC.applis.deconnecterQuestion(demande.nom)) : ""}
         action={TC.deconnecter}
+        planche
         ouvert={!!demande}
         fermer={() => setDemande(null)}
         faire={async () => {
