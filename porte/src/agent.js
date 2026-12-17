@@ -22,7 +22,12 @@ import { SOMMEIL_DOUX, leverEndormi, releverAtelierSiDu, releverSiDu, signalerSo
 // (phase 6, lot 1 ; docs/base-cloudflare/phase-6-lot-1.md).
 /** L'adresse de la santé du conteneur d'un objet, d'après sa classe : un chemin sans barre au début reste un chemin. */
 const santeDe = (objet) => new URL(objet.constructor.cheminSante, "http://container").href;
-const INACTIVITE_MS = 15 * 60 * 1000; // le conteneur s'endort après 15 minutes sans message
+// Le délai d'inactivité donné à la plateforme (setInactivityTimeout) : un filet, pas la minuterie du sommeil. Il est
+// repoussé par chaque requête au conteneur, et la veille en fait une toutes les 4 minutes au plus tant que le client est
+// éveillé (VEILLE_MS, /interne/rappels), donc il n'arrive au bout que si la veille s'arrête
+// (docs/base-cloudflare/code-des-objets.md, phase-6.md R64). Le sommeil, lui, vient d'endormir() : son arrêt doux se
+// déclenche entre 15 et 19 minutes après la dernière conversation, SOMMEIL_MS valant la même durée que ce délai.
+const INACTIVITE_MS = 15 * 60 * 1000;
 // Après un message, la porte demande au conteneur s'il a un rappel à venir (le tour a pu en créer un).
 const VERIFICATION_MS = 90 * 1000;
 // Pendant le gel (plan de la base chez Cloudflare, 5.6), les routes répondent 503 avec ce délai avant de réessayer.
