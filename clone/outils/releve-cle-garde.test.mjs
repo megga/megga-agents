@@ -1,22 +1,29 @@
-// Les essais des gardes du processus de la seconde voie du relevé (outils/releve-cle.mjs), sans réseau : un faux `connect` est
-// posé sous la garde, qui ne laisse rien partir pour de vrai. Un fichier à part : la garde et la neutralisation des sorties se
-// posent une fois par processus.
+// Les essais des gardes de la seconde voie du relevé, sans réseau. La garde de l'enfant (outils/releve-cle-garde.mjs) est posée
+// ici sur un faux `connect`, qui ne laisse rien partir pour de vrai : un fichier à part, puisqu'elle se pose une fois par
+// processus. L'enfant lui-même (outils/releve-cle-enfant.mjs) est lancé tel que le relevé le lance, sous le modèle de
+// permissions, et essaie de l'intérieur ce qui lui est fermé. Les gardes du parent (poserGardes) ne se posent qu'en sous-processus.
 
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import dgram from "node:dgram";
+import dns from "node:dns";
+import dnsPromesses from "node:dns/promises";
+import http from "node:http";
 import https from "node:https";
 import net from "node:net";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import workerThreads from "node:worker_threads";
-import { adresseRefusee, gardeReseau, lookupSur, neutraliser, permettre } from "./releve-cle.mjs";
+import { adresseRefusee, bornerReponses, fermerResolution, fermerUdp, gardeReseau, lookupSur, permettre } from "./releve-cle-garde.mjs";
+import { construire, lancerEnfant } from "./releve-cle.mjs";
 
 const ICI = dirname(fileURLToPath(import.meta.url));
 const RACINE = join(ICI, "..", "..");
 // Pris avant la neutralisation, pour les essais en sous-processus.
 const lancer = childProcess.spawnSync;
+// Résolution du système, prise avant la garde : un faux, qui rend une adresse publique de documentation sans réseau.
+const fausseResolution = (h, o, cb) => cb(null, [{ address: "93.184.215.14", family: 4 }]);
 
 // Le faux `connect`, sous la garde : il note la connexion et la ferme, rien ne part.
 const vus = [];
@@ -25,7 +32,7 @@ net.Socket.prototype.connect = function fauxConnect(...args) {
   process.nextTick(() => this.destroy(new Error("faux connect")));
   return this;
 };
-gardeReseau();
+gardeReseau(fausseResolution);
 
 /** Une requête par `node:https`, comme Odoo : le message de l'erreur qui la termine. */
 const parHttps = (o) =>
@@ -48,6 +55,27 @@ test("node:https vers un hôte permis passe la garde, résolu par elle ; un autr
   assert.equal(await parHttps({ host: "odoo.exemple.ch", port: 443 }), "sortie refusée");
 });
 
+test("fetch (undici) vers un hôte permis passe la garde, résolu par elle ; un autre hôte est refusé", async () => {
+  permettre(["api.exemple.ch"]);
+  vus.length = 0;
+  const cause = async (url) => {
+    try {
+      await fetch(url);
+      return "réponse";
+    } catch (e) {
+      return e?.cause?.message ?? e.message;
+    }
+  };
+  assert.equal(await cause("https://api.exemple.ch/v3/contacts"), "faux connect");
+  assert.equal(vus.length, 1);
+  assert.equal(vus[0].host, "api.exemple.ch");
+  assert.equal(typeof vus[0].lookup, "function");
+  assert.equal(await cause("https://autre.exemple.ch/"), "sortie refusée");
+  assert.equal(await cause("https://api.exemple.ch:8443/"), "sortie refusée");
+  assert.equal(vus.length, 1);
+  permettre([]);
+});
+
 test("une résolution donnée par l'appelant est refusée ; une adresse IP écrite est jugée", async () => {
   permettre(["odoo.exemple.ch", "127.0.0.1", "93.184.215.14"]);
   vus.length = 0;
@@ -63,12 +91,15 @@ test("une adresse privée, de bouclage, locale au lien ou non routable est refus
     assert.equal(adresseRefusee(ip), true, ip);
   for (const ip of ["93.184.215.14", "2606:4700::6810:84e5"]) assert.equal(adresseRefusee(ip), false, ip);
   const resoudre = (adresses) => (h, o, cb) => cb(null, adresses.map((address) => ({ address, family: net.isIP(address) })));
+  permettre(["odoo.exemple.ch"]);
   const essayer = (adresses, o = {}) => new Promise((ok) => lookupSur(resoudre(adresses))("odoo.exemple.ch", o, (e, a, f) => ok(e ? e.message : o.all ? a : [a, f])));
   assert.equal(await essayer(["127.0.0.1"]), "sortie refusée");
   assert.equal(await essayer(["93.184.215.14", "10.0.0.1"], { all: true }), "sortie refusée");
   assert.equal(await essayer([]), "sortie refusée");
   assert.deepEqual(await essayer(["93.184.215.14"]), ["93.184.215.14", 4]);
   assert.deepEqual(await essayer(["93.184.215.14"], { all: true }), [{ address: "93.184.215.14", family: 4 }]);
+  permettre([]);
+  assert.equal(await essayer(["93.184.215.14"]), "sortie refusée");
 });
 
 test("une erreur non rattrapée ne fait pas sortir la clé qu'elle porte : un message fixe et la sortie 2", () => {
@@ -94,13 +125,49 @@ test("le relevé à blanc se lance aussi depuis la racine du dépôt", () => {
   assert.match(r.stdout, /Rien n'a été appelé\.\n$/);
 });
 
-test("pendant la voie à clé, ni processus, ni fil d'exécution, ni socket UDP", async () => {
-  neutraliser();
-  assert.throws(() => childProcess.spawnSync("true"), /refusé pendant le relevé/);
-  assert.throws(() => childProcess.exec("true"), /refusé pendant le relevé/);
-  const { execFileSync, fork } = await import("node:child_process");
-  assert.throws(() => execFileSync("true"), /refusé pendant le relevé/);
-  assert.throws(() => fork("x.js"), /refusé pendant le relevé/);
-  assert.throws(() => new workerThreads.Worker("x.js"), /refusé pendant le relevé/);
-  assert.throws(() => dgram.createSocket("udp4"), /refusé pendant le relevé/);
+test("l'enfant, sous le modèle de permissions : ni process.binding, ni sous-processus, ni fil, ni fichier, ni UDP, ni résolution libre", async () => {
+  const c = await construire();
+  const enfant = lancerEnfant(c.fichier, { delai: 60_000 });
+  try {
+    // Le fichier de l'opérateur pour la première voie : l'enfant essaie de le lire, le modèle de permissions refuse. Rien n'est lu ici.
+    const r = await enfant.sonde({ fichier: join(homedir(), ".config", "megga", "fournisseur-essai.env") });
+    const { environnement, ...fermes } = r;
+    assert.deepEqual(fermes, { binding: "ERR_ACCESS_DENIED", spawn: "ERR_ACCESS_DENIED", worker: "ERR_ACCESS_DENIED", lecture: "ERR_ACCESS_DENIED", udp: "refus", resolution: "refus" });
+    // Un environnement vide : seul macOS ajoute au lancement le codage du texte de l'utilisateur.
+    assert.deepEqual(environnement.filter((k) => k !== "__CF_USER_TEXT_ENCODING"), []);
+    // Une demande inconnue, et une ligne qui n'est pas du JSON : une réponse fixe, l'enfant tient.
+    assert.deepEqual(await enfant.appel({ action: "x", arguments: {} }), { erreur: "demande invalide" });
+    const debut = await enfant.debut({ application: "brevo", cle: null });
+    assert.ok(debut.outils.some((o) => o.nom === "list_contacts" && o.lue === true && o.genreClone === "lire"));
+  } finally {
+    await enfant.fermer();
+    c.effacer();
+  }
+});
+
+test("une réponse lue par node:http ou node:https est coupée au-delà de la borne", async () => {
+  bornerReponses(10);
+  const reponse = () => new http.IncomingMessage(new net.Socket());
+  const petite = reponse();
+  assert.equal(petite.push(Buffer.from("0123456789")), true);
+  const grande = reponse();
+  const erreur = new Promise((ok) => grande.on("error", (e) => ok(e.message)));
+  grande.push(Buffer.from("012345"));
+  assert.equal(grande.push(Buffer.from("6789ab")), false);
+  assert.equal(await erreur, "réponse trop grande");
+  assert.equal(grande.destroyed, true);
+});
+
+test("la résolution fermée et l'UDP fermé, dans ce processus après tous les autres essais", async () => {
+  const systeme = dns.lookup;
+  assert.equal(fermerResolution(), systeme);
+  fermerUdp();
+  permettre([]);
+  assert.throws(() => dns.resolve4("exemple.ch", () => {}), /sortie refusée/);
+  assert.throws(() => new dns.Resolver(), /sortie refusée/);
+  await assert.rejects(dnsPromesses.resolve4("exemple.ch"), /sortie refusée/);
+  await assert.rejects(dnsPromesses.lookup("exemple.ch"), /sortie refusée/);
+  assert.equal(await new Promise((ok) => dns.lookup("exemple.ch", (e) => ok(e?.message))), "sortie refusée");
+  assert.throws(() => dgram.createSocket("udp4"), /sortie refusée/);
+  assert.throws(() => new dgram.Socket("udp4"), /sortie refusée/);
 });

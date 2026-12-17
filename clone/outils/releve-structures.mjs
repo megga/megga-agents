@@ -33,7 +33,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ErreurAnonymisation, ErreurForme, anonymiser, autoControle, classeChaine, cleSuspecte, clesFabriquees, estAnonymise, nomsDePropriete, verifierForme } from "./anonymisation.mjs";
-import { DOSSIER_APPLICATIONS, FICHIER_CLE, Illisible, OUTIL, SLUG, URL_API, VERSION, deprecie, lireApplications, lireCle, lireListe, vivantsDe } from "./garde-gestes.mjs";
+import { DOSSIER_APPLICATIONS, FICHIER_CLE, Illisible, OUTIL, SLUG, URL_API, VERSION, deprecie, lireCle, lireListe, vivantsDe } from "./garde-gestes.mjs";
 
 // Les sorties du script, prises au chargement : le code des Workers d'applications (seconde voie) fait taire la console.
 const ecrireLigne = console.log.bind(console);
@@ -136,13 +136,20 @@ export function genreDe(x, application) {
   return "ambigu";
 }
 
+/** Du moins au plus strict : une lecture est appelée d'office, une écriture et un ambigu seulement nommés, le plancher jamais. */
+const RANG = Object.freeze({ lecture: 0, ecriture: 1, ambigu: 2, plancher: 3 });
+const connu = (g) => (Object.hasOwn(RANG, g) ? g : "plancher");
+const plusStrict = (a, b) => (RANG[connu(a)] >= RANG[connu(b)] ? connu(a) : connu(b));
+
 /**
  * Appeler cet outil ou non, et pourquoi. Le plancher n'est jamais levé. Une lecture est appelée ; une écriture ou un ambigu
  * seulement si l'opérateur le nomme dans `autoriser`. `seulement` limite aux outils nommés, sans rien lever d'autre. `genreVoie` : le
- * classement d'une autre voie (releve-cle.mjs) ; le plancher lu dans le nom (genreDe) passe toujours par-dessus.
+ * classement d'une autre voie (releve-cle.mjs) ; le genre retenu est le plus strict des deux, le sien et celui lu dans le nom
+ * (genreDe) : une lecture pour la voie que le nom laisse ambiguë reste ambiguë, et le plancher passe toujours.
  */
 export function decider(x, application, { autoriser = [], seulement = [] } = {}, genreVoie = genreDe) {
-  const genre = genreDe(x, application) === "plancher" ? "plancher" : genreVoie(x, application);
+  const parNom = genreDe(x, application);
+  const genre = genreVoie === genreDe ? parNom : plusStrict(parNom, genreVoie(x, application));
   const nom = x.slug;
   if (genre === "plancher") return { appeler: false, genre, raison: "exclue_plancher" };
   if (seulement.length && !seulement.includes(nom)) return { appeler: false, genre, raison: "non_autorisee" };
@@ -240,9 +247,10 @@ const clesDeSchemas = (entree, sortie, enPlus = []) => new Set([...nomsDeProprie
 const NOM_COUPE = /^[A-Za-z_][A-Za-z0-9_]{0,99}$/;
 /**
  * Les noms que MEGGA déclare dans les coupes d'une application (`coupes.<coupe>.chemins` et `exiges` de
- * _applications/<application>.json), par outil : des noms de clés, jamais une valeur. Ils s'ajoutent à la liste fermée d'un
- * outil, pour que le contrôle des coupes (29-essais-comptes.md, 1.3) se fasse aussi quand l'outil n'a pas de schéma de sortie
- * (une application à clé). Une application sans fichier n'en a aucun.
+ * _applications/<application>.json), par outil : des noms de clés, jamais une valeur. Pour la seule voie à clé (releve-cle.mjs),
+ * dont les outils n'ont pas de schéma de sortie, ils s'ajoutent à la liste fermée d'un outil (relever, ecrireReleve, l'option
+ * `coupes`), pour que le contrôle des coupes (29-essais-comptes.md, 1.3) se fasse. La première voie ne les prend pas. Une
+ * application sans fichier n'en a aucun.
  */
 export function clesDesCoupes(application, dossier = DOSSIER_APPLICATIONS) {
   let f;
@@ -410,7 +418,7 @@ const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
  * et une réponse « non relevée ». Rend, par nom d'outil, {genre, entree, sortie, reponse} ; seule une forme sortie de
  * anonymiser() entre dans `reponse`, avec pour liste fermée de clés les noms des schémas de l'outil.
  */
-export async function relever({ application, outils, options = {}, appeler, pause = 0, maxOutils = 150, journal = () => {}, genre = genreDe, lire = interpreter, coupes = clesDesCoupes(application) }) {
+export async function relever({ application, outils, options = {}, appeler, pause = 0, maxOutils = 150, journal = () => {}, genre = genreDe, lire = interpreter, coupes = {} }) {
   const rendus = {};
   const liste = outils.filter((x) => typeof x?.slug === "string" && OUTIL.test(x.slug) && !deprecie(x));
   const vus = new Set();
@@ -481,8 +489,12 @@ export class ErreurEcriture extends Error {
   }
 }
 
-/** Le fichier d'un relevé est-il exactement dans le format ? Lève ErreurForme. */
-export function verifierReleve(f, coupes = objet(f) && typeof f.application === "string" && SLUG.test(f.application) ? clesDesCoupes(f.application) : {}) {
+/**
+ * Le fichier d'un relevé est-il exactement dans le format ? Lève ErreurForme. `coupes` : les noms des coupes permis en plus
+ * (voie à clé, clesDesCoupes). `formes` faux : la forme de chaque réponse n'est pas jugée (un fichier déjà écrit, relu avant
+ * d'être réécrit : ecrireReleve juge alors chaque réponse qu'il garde).
+ */
+export function verifierReleve(f, coupes = {}, { formes = true } = {}) {
   const cles = (o, k) => {
     const a = Object.keys(o).sort();
     const b = [...k].sort();
@@ -505,7 +517,7 @@ export function verifierReleve(f, coupes = objet(f) && typeof f.application === 
     } else {
       if (!Number.isInteger(o.cles_fabriquees) || o.cles_fabriquees < 0 || o.cles_fabriquees > 1_000_000) throw new ErreurForme("fichier");
       // La liste fermée, appliquée au fichier fini, sans rien devoir à l'anonymiseur : les noms de ses deux schémas et CLES_COURANTES.
-      verifierForme(o.reponse, clesDeSchemas(o.entree, o.sortie, enPlusDe(coupes, nom)));
+      if (formes) verifierForme(o.reponse, clesDeSchemas(o.entree, o.sortie, enPlusDe(coupes, nom)));
     }
   }
 }
@@ -516,7 +528,7 @@ export function verifierReleve(f, coupes = objet(f) && typeof f.application === 
  * en entier. `rendus` : ce que rend relever() ; les outils du fichier déjà là qui ne sont pas relevés cette fois sont gardés
  * s'ils sont encore dans `noms`.
  */
-export function ecrireReleve({ application, version = null, rendus, noms = null, dossier = DOSSIER_SCHEMAS }) {
+export function ecrireReleve({ application, version = null, rendus, noms = null, dossier = DOSSIER_SCHEMAS, coupes = {} }) {
   if (!SLUG.test(application)) throw new ErreurEcriture("application");
   const dir = dossier instanceof URL ? fileURLToPath(dossier) : dossier;
   const chemin = join(dir, `${application}.json`);
@@ -525,12 +537,25 @@ export function ecrireReleve({ application, version = null, rendus, noms = null,
     let ancien;
     try {
       ancien = JSON.parse(readFileSync(chemin, "utf8"));
-      verifierReleve(ancien);
+      verifierReleve(ancien, coupes, { formes: false });
     } catch {
       throw new ErreurEcriture("fichier existant hors format");
     }
     if (ancien.application !== application) throw new ErreurEcriture("fichier existant d'une autre application");
-    for (const [nom, o] of Object.entries(ancien.outils)) if (!noms || noms.includes(nom)) outils[nom] = o;
+    // Une réponse déjà écrite n'est gardée que si elle tient encore dans la liste fermée d'aujourd'hui (ses schémas, et les coupes
+    // pour la voie à clé) : un nom retiré d'une coupe fait partir la réponse, jamais refuser le fichier.
+    for (const [nom, o] of Object.entries(ancien.outils)) {
+      if (noms && !noms.includes(nom)) continue;
+      if (!Object.hasOwn(o.reponse, "non_relevee")) {
+        try {
+          verifierForme(o.reponse, clesDeSchemas(o.entree, o.sortie, enPlusDe(coupes, nom)));
+        } catch (e) {
+          if (!(e instanceof ErreurForme)) throw e;
+          continue;
+        }
+      }
+      outils[nom] = o;
+    }
   }
   for (const [nom, o] of Object.entries(rendus)) {
     if (!OUTIL.test(nom)) throw new ErreurEcriture("outil");
@@ -543,7 +568,7 @@ export function ecrireReleve({ application, version = null, rendus, noms = null,
     if (nonRelevee && ancien && !Object.hasOwn(ancien.reponse, "non_relevee") && o.genre !== "plancher") {
       let garde = true;
       try {
-        verifierForme(ancien.reponse, clesDeSchemas(o.entree ?? null, o.sortie ?? null, enPlusDe(clesDesCoupes(application), nom)));
+        verifierForme(ancien.reponse, clesDeSchemas(o.entree ?? null, o.sortie ?? null, enPlusDe(coupes, nom)));
       } catch (e) {
         if (!(e instanceof ErreurForme)) throw e;
         garde = false;
@@ -560,7 +585,7 @@ export function ecrireReleve({ application, version = null, rendus, noms = null,
   const texte = `${JSON.stringify(fichier, null, 2)}\n`;
   if (texte.length > TAILLE_FICHIER_MAX) throw new ErreurEcriture("fichier trop grand");
   try {
-    verifierReleve(JSON.parse(texte));
+    verifierReleve(JSON.parse(texte), coupes);
   } catch (e) {
     if (e instanceof ErreurForme) throw new ErreurEcriture(`forme (${e.code})`);
     throw e;
@@ -622,12 +647,23 @@ function lireArguments(argv) {
  * qu'aucune correspondance du fournisseur de connexions (une version, dans _gestes.json) ne vise, « fournisseur » pour une
  * application non déclarée à clé. Une application des deux voies demande --voie.
  */
-export function voieDe(application, demandee, { applications = lireApplications(DOSSIER_APPLICATIONS), table = JSON.parse(readFileSync(TABLE_GESTES, "utf8")) } = {}) {
-  const aCle = Object.hasOwn(applications, application) && objet(applications[application]?.cle);
+export function voieDe(application, demandee, { dossier = DOSSIER_APPLICATIONS, table = () => JSON.parse(readFileSync(TABLE_GESTES, "utf8")) } = {}) {
+  // Le seul fichier de cette application : un autre fichier illisible ne la concerne pas.
+  const url = new URL(`${application}.json`, dossier);
+  let f = null;
+  if (existsSync(url)) {
+    try {
+      f = JSON.parse(readFileSync(url, "utf8"));
+    } catch {
+      throw new Illisible(`_applications/${application}.json illisible`);
+    }
+  }
+  const aCle = objet(f) && objet(f.cle);
   if (demandee === "cle" && !aCle) throw new Illisible(`${application} n'est pas une application à clé`);
   if (demandee) return demandee;
   if (!aCle) return "fournisseur";
-  const fournisseur = Object.values(objet(table?.gestes) ? table.gestes : {}).some((g) => objet(g?.applications) && Object.hasOwn(g.applications, application) && g.applications[application]?.version !== undefined);
+  const t = table();
+  const fournisseur = Object.values(objet(t?.gestes) ? t.gestes : {}).some((g) => objet(g?.applications) && Object.hasOwn(g.applications, application) && g.applications[application]?.version !== undefined);
   if (fournisseur) throw new Illisible(`${application} est sur les deux voies : préciser --voie cle ou --voie fournisseur`);
   return "cle";
 }
@@ -675,8 +711,8 @@ export function montrerPlan(vivants, application, options, log, genre = genreDe)
  * La fin d'un relevé, pour les deux voies : le fichier écrit (ce qui était relevé avant un arrêt compris) et le compte rendu.
  * Rend le code de sortie.
  */
-export function finirReleve({ application, version, rendus, arret, noms, dossier, d }) {
-  const { chemin, outils: n } = Object.keys(rendus).length || !arret ? ecrireReleve({ application, version, rendus, noms, dossier: dossier ?? DOSSIER_SCHEMAS }) : { chemin: null, outils: 0 };
+export function finirReleve({ application, version, rendus, arret, noms, dossier, coupes = {}, d }) {
+  const { chemin, outils: n } = Object.keys(rendus).length || !arret ? ecrireReleve({ application, version, rendus, noms, dossier: dossier ?? DOSSIER_SCHEMAS, coupes }) : { chemin: null, outils: 0 };
   if (arret) {
     d.erreur(arret.code === "cle_refusee" ? "Relevé arrêté : clé d'essai refusée." : "Relevé arrêté : le compte d'essai est à reconnecter.");
     if (chemin) d.log(`Ce qui était déjà relevé est écrit dans ${chemin} (${n} outil${n > 1 ? "s" : ""}, vérifié comme d'habitude).`);

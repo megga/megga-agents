@@ -1,17 +1,20 @@
 // Les essais de la seconde voie du relevé (outils/releve-cle.mjs), sans réseau : le vrai moteur des Workers d'applications,
-// construit pour Node, avec une fausse intégration à la place de Clockify (famille « a »), ou la vraie liste de Brevo à blanc.
+// construit pour Node, avec une fausse intégration à la place de Clockify (famille « a ») dans le processus d'essai, ou la vraie
+// liste de Brevo à blanc dans l'enfant. Aucune garde n'est posée dans le processus d'essai (`gardes`, `env`, `execArgv`).
 
 import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { appelerCle, chargerMoteur, gardeReseau, interpreterCle, lireCles, moteurDe, outilsCle, permettre } from "./releve-cle.mjs";
-import { clesDesCoupes, decider, genreDe, principal, relever, verifierReleve, voieDe } from "./releve-structures.mjs";
+import { Illisible } from "./garde-gestes.mjs";
+import { appelerCle, chargerMoteur, drapeauxEnfant, interpreterCle, lireCles, moteurLocal, outilsCle, processusOuvert, versionCle } from "./releve-cle.mjs";
+import { clesDesCoupes, decider, ecrireReleve, genreDe, principal, relever, verifierReleve, voieDe } from "./releve-structures.mjs";
 
 const CLE = `essai_${"Kq7wZt3RmX9pLb2V".repeat(2)}`;
 const m = await chargerMoteur();
+/** Les dépendances qui gardent le processus d'essai tel quel : ni gardes posées, ni environnement lu. */
+const SANS_GARDES = { gardes: () => {}, env: {}, execArgv: [] };
 
 /** Une fausse intégration : une lecture, une écriture, une destruction, et une « lecture » au nom du plancher. */
 function fausse({ refus = false } = {}) {
@@ -41,7 +44,7 @@ function fausse({ refus = false } = {}) {
       send_report: action("send_report", "READ", {}, { ok: true }),
     }),
   };
-  const moteur = moteurDe(m, { a: m.creerApplications("a", { clockify: async () => integration }) });
+  const moteur = moteurLocal(m, { a: m.creerApplications("a", { clockify: async () => integration }) });
   return { appels, moteur };
 }
 
@@ -63,6 +66,7 @@ async function lancer(argv, { refus = false, essai = true, mode = 0o600, cles = 
   let moteurCharge = false;
   try {
     const code = await principal(["--application", "clockify", "--pause", "0", "--sortie", sortie, ...argv], {
+      ...SANS_GARDES,
       essai: () => essai,
       cle: () => {
         throw new Error("la clé du fournisseur n'est jamais lue par la voie à clé");
@@ -90,9 +94,10 @@ async function lancer(argv, { refus = false, essai = true, mode = 0o600, cles = 
   }
 }
 
-test("à blanc, la vraie liste de Brevo vient du moteur, sans clé et sans appel", async () => {
+test("à blanc, la vraie liste de Brevo vient du moteur dans l'enfant, sans clé et sans appel", async () => {
   const lignes = [];
   const code = await principal(["--application", "brevo", "--a-blanc"], {
+    ...SANS_GARDES,
     cles: () => {
       throw new Error("lue");
     },
@@ -126,7 +131,8 @@ test("la lecture est relevée et anonymisée ; l'écriture non nommée et le pla
   assert.deepEqual(r.appels[0].props, { workspace_id: "releve-megga", limit: 1 });
   assert.equal(r.appels[0].auth.secret_text, CLE);
   const f = JSON.parse(r.releve);
-  assert.equal(f.version_outils, "0.3.4");
+  assert.equal(f.version_outils, versionCle("clockify"));
+  assert.match(f.version_outils, /^\d+\.\d+\.\d+$/);
   assert.equal(f.outils.get_projects.genre, "lecture");
   assert.ok(!Object.hasOwn(f.outils.get_projects.reponse, "non_relevee"));
   assert.deepEqual(f.outils.create_project.reponse, { non_relevee: "ecriture_non_nommee" });
@@ -191,25 +197,6 @@ test("le fichier de clés : une application absente, une valeur qui n'est pas un
   }
 });
 
-test("la garde du réseau : aucune connexion hors des hôtes permis, ni hors du port 443", async () => {
-  gardeReseau();
-  const essayer = (o) =>
-    new Promise((ok) => {
-      const s = net.connect(o);
-      s.on("error", (e) => ok(e.message));
-      s.on("connect", () => {
-        s.destroy();
-        ok("connecté");
-      });
-    });
-  permettre([]);
-  assert.equal(await essayer({ host: "exemple.invalid", port: 443 }), "sortie refusée");
-  permettre(["exemple.invalid"]);
-  assert.equal(await essayer({ host: "exemple.invalid", port: 80 }), "sortie refusée");
-  assert.equal(await essayer({ host: "127.0.0.1", port: 443 }), "sortie refusée");
-  permettre([]);
-});
-
 test("la voie : d'office à clé, demandée pour une application des deux voies", () => {
   assert.equal(voieDe("brevo", null), "cle");
   assert.equal(voieDe("odoo", null), "cle");
@@ -219,10 +206,64 @@ test("la voie : d'office à clé, demandée pour une application des deux voies"
   assert.throws(() => voieDe("hubspot", "cle"), /pas une application à clé/);
 });
 
-test("le plancher lu dans le nom passe par-dessus le classement de la voie", () => {
+test("un fichier _applications illisible : Illisible avec son nom, et seulement pour cette application", () => {
+  const dossier = mkdtempSync(join(tmpdir(), "releve-voie-"));
+  try {
+    writeFileSync(join(dossier, "casse.json"), "{ pas du JSON");
+    writeFileSync(join(dossier, "bonne.json"), JSON.stringify({ cle: { champs: [] } }));
+    const url = new URL(`file://${dossier}/`);
+    const table = () => ({ gestes: {} });
+    assert.throws(() => voieDe("casse", null, { dossier: url, table }), (e) => e instanceof Illisible && /_applications\/casse\.json illisible/.test(e.message));
+    assert.equal(voieDe("bonne", null, { dossier: url, table }), "cle");
+    assert.equal(voieDe("hubspot", null, { dossier: url, table }), "fournisseur");
+  } finally {
+    rmSync(dossier, { recursive: true, force: true });
+  }
+});
+
+test("le genre retenu est le plus strict de la voie et du nom ; le plancher passe toujours", () => {
   const lecture = () => "lecture";
   assert.equal(decider({ slug: "send_digest", tags: [] }, "clockify", { autoriser: ["send_digest"] }, lecture).appeler, false);
-  assert.equal(decider({ slug: "get_projects", tags: [] }, "clockify", {}, lecture).genre, "lecture");
+  assert.equal(decider({ slug: "get_projects", tags: ["readOnlyHint"] }, "clockify", {}, lecture).genre, "lecture");
+  // Une lecture pour la voie que le nom laisse ambiguë reste ambiguë, donc non appelée sans être nommée.
+  const x = { slug: "projects_sync", tags: ["readOnlyHint"] };
+  assert.equal(genreDe(x, "clockify"), "ambigu");
+  const d = decider(x, "clockify", {}, lecture);
+  assert.equal(d.genre, "ambigu");
+  assert.equal(d.appeler, false);
+  // Une écriture pour la voie le reste, même si le nom la lit.
+  assert.equal(decider({ slug: "get_projects", tags: ["readOnlyHint"] }, "clockify", {}, () => "ecriture").genre, "ecriture");
+  assert.equal(decider({ slug: "get_projects", tags: ["readOnlyHint"] }, "clockify", {}, () => "inconnu").genre, "plancher");
+});
+
+test("les drapeaux de l'enfant : --allow-net seulement si ce Node l'a, jamais sans modèle de permissions", () => {
+  assert.deepEqual(drapeauxEnfant("/x/moteur.mjs", new Set(["--permission", "--allow-net"])), ["--permission", "--allow-fs-read=/x/moteur.mjs", "--allow-net", "/x/moteur.mjs"]);
+  assert.deepEqual(drapeauxEnfant("/x/moteur.mjs", new Set(["--permission"])), ["--permission", "--allow-fs-read=/x/moteur.mjs", "/x/moteur.mjs"]);
+  assert.throws(() => drapeauxEnfant("/x/moteur.mjs", new Set()), /modèle de permissions/);
+  for (const d of drapeauxEnfant("/x/moteur.mjs")) assert.ok(!/allow-(?:fs-write|child-process|worker|addons|wasi)/.test(d), d);
+});
+
+test("NODE_DEBUG, NODE_OPTIONS ou --inspect : la voie à clé ne part pas", async () => {
+  assert.equal(processusOuvert({}, []), false);
+  for (const [env, execArgv] of [[{ NODE_DEBUG: "http" }, []], [{ NODE_OPTIONS: "--require x" }, []], [{}, ["--inspect"]], [{}, ["--inspect-brk=9229"]]]) {
+    assert.equal(processusOuvert(env, execArgv), true);
+    const lignes = [];
+    let lu = false;
+    const code = await principal(["--application", "clockify", "--a-blanc"], {
+      gardes: () => {},
+      env,
+      execArgv,
+      moteurCle: async () => {
+        lu = true;
+        return null;
+      },
+      log: (l) => lignes.push(l),
+      erreur: (l) => lignes.push(l),
+    });
+    assert.equal(code, 2);
+    assert.equal(lu, false);
+    assert.deepEqual(lignes, ["Relevé impossible : NODE_DEBUG, NODE_OPTIONS ou une option --inspect est présent ; relancer sans."]);
+  }
 });
 
 test("--delai est dit sans effet sur la voie à clé", async () => {
@@ -230,6 +271,20 @@ test("--delai est dit sans effet sur la voie à clé", async () => {
   assert.equal(r.code, 0);
   assert.match(r.lignes[0], /^--delai ne vaut pas pour une application à clé/);
   assert.ok(!(await lancer(["--a-blanc"])).lignes.some((l) => l.startsWith("--delai")));
+});
+
+test("le dossier des clés : un lien symbolique est refusé", () => {
+  const { dossier, fichier } = fichierCles({ clockify: { secret_text: CLE } });
+  const autre = mkdtempSync(join(tmpdir(), "releve-cles-lien-"));
+  try {
+    const lien = join(autre, "megga");
+    symlinkSync(dossier, lien);
+    assert.throws(() => lireCles("clockify", join(lien, "releve-cles.json")), /est un lien symbolique, refusé/);
+    assert.deepEqual(lireCles("clockify", fichier), { secret_text: CLE });
+  } finally {
+    rmSync(autre, { recursive: true, force: true });
+    rmSync(dossier, { recursive: true, force: true });
+  }
 });
 
 test("le fichier de clés : lien symbolique, dossier ouvert, fichier qui n'en est pas un", () => {
@@ -267,12 +322,13 @@ test("les noms des coupes de MEGGA sont gardés dans la réponse relevée d'une 
       },
     }),
   };
-  const moteur = moteurDe(m, { b: m.creerApplications("b", { invoiceninja: async () => integration }) });
+  const moteur = moteurLocal(m, { b: m.creerApplications("b", { invoiceninja: async () => integration }) });
   const { dossier, fichier } = fichierCles({ invoiceninja: { base_url: "https://factures.exemple.ch", access_token: CLE } });
   const sortie = join(dossier, "schemas");
   try {
     const lignes = [];
     const code = await principal(["--application", "invoiceninja", "--pause", "0", "--sortie", sortie], {
+      ...SANS_GARDES,
       essai: () => true,
       fichierCles: fichier,
       moteurCle: async () => moteur,
@@ -285,60 +341,101 @@ test("les noms des coupes de MEGGA sont gardés dans la réponse relevée d'une 
     // Une seule clé inconnue ferait de l'objet un dictionnaire sans clés (anonymisation.mjs) : ici, toutes sont déclarées.
     assert.equal(o.cles_fabriquees, 0);
     for (const k of ["items", "hasMore", "total", "number", "due_date", "balance", "partial"]) assert.ok(texte.includes(`"${k}"`), k);
-    assert.doesNotThrow(() => verifierReleve(JSON.parse(texte)));
+    // Les noms des coupes ne valent que pour la voie à clé : la première voie ne les permet pas.
+    assert.doesNotThrow(() => verifierReleve(JSON.parse(texte), clesDesCoupes("invoiceninja")));
+    assert.throws(() => verifierReleve(JSON.parse(texte)));
+    // Un nom retiré d'une coupe : le fichier se réécrit, la réponse qui ne tient plus s'en va.
+    const coupes = clesDesCoupes("invoiceninja");
+    const moins = { ...coupes, list_invoices: coupes.list_invoices.filter((k) => k !== "balance") };
+    const r = ecrireReleve({ application: "invoiceninja", rendus: {}, dossier: sortie, coupes: moins });
+    assert.equal(r.outils, 0);
+    assert.deepEqual(JSON.parse(readFileSync(join(sortie, "invoiceninja.json"), "utf8")).outils, {});
     assert.ok(!texte.includes("F-2026-001") && !texte.includes("120.5") && !texte.includes("Kq7wZt3R"));
   } finally {
     rmSync(dossier, { recursive: true, force: true });
   }
 });
 
-test("le plancher du clone : une écriture qu'il retient par sa description, toute écriture d'Odoo", () => {
-  const moteur = moteurDe(m);
+test("le plancher du clone : une écriture ou une lecture qu'il retient par sa description, toute écriture d'Odoo", async () => {
   const planche = (x, app) => genreDe(x, app) === "plancher";
   const o = (nom, description, readOnlyHint = false) => ({ nom, description, schema: { type: "object", properties: {} }, annotations: { readOnlyHint, destructiveHint: false } });
-  const cle = outilsCle("clockify", [o("update_settings", "Update the payment method of the account"), o("update_project", "Update a project"), o("get_projects", "List projects", true)], moteur, planche);
-  assert.deepEqual(cle.liste.map((x) => [x.slug, cle.genre(x)]), [["update_settings", "plancher"], ["update_project", "ecriture"], ["get_projects", "lecture"]]);
-  const odoo = outilsCle("odoo", [o("odoo_update_records", "Update records"), o("odoo_search_records", "Search records", true)], moteur, planche);
+  /** Une famille dont la liste est donnée : ce que l'enfant rend au début, pour ces outils. */
+  const famille = (outils) =>
+    class {
+      async outils() {
+        return { outils };
+      }
+    };
+  const debut = async (application, outils) => (await moteurLocal(m, { a: famille(outils), b: famille(outils) }).debut({ application, cle: null })).outils;
+  const liste = [o("update_settings", "Update the payment method of the account"), o("update_project", "Update a project"), o("get_projects", "List projects", true), o("get_payment_method", "Read the payment method of the account", true)];
+  const cle = outilsCle("clockify", await debut("clockify", liste), planche);
+  assert.deepEqual(cle.liste.map((x) => [x.slug, cle.genre(x)]), [["update_settings", "plancher"], ["update_project", "ecriture"], ["get_projects", "lecture"], ["get_payment_method", "plancher"]]);
+  const odoo = outilsCle("odoo", await debut("odoo", [o("odoo_update_records", "Update records"), o("odoo_search_records", "Search records", true)]), planche);
   assert.deepEqual(odoo.liste.map((x) => odoo.genre(x)), ["plancher", "lecture"]);
 });
 
-/** Un faux moteur pour appelerCle : rend ou lève ce qu'on lui donne, et compte ses appels. */
+/** Un faux enfant pour appelerCle : rend ce qu'on lui donne, et compte ses appels. */
 const moteurQui = (f) => {
   const m2 = { appels: 0 };
-  m2.executer = async () => {
+  m2.appel = async () => {
     m2.appels++;
     return f();
   };
   return m2;
 };
-const lever = (message) => () => {
-  throw new Error(message);
-};
+const rendre = (texte, erreur = true) => () => ({ reponse: { texte, erreur } });
+const lever = (message) => () => ({ erreur: message });
 
 test("appelerCle classe chaque issue du Worker sans en reprendre le texte", async () => {
   const cas = [
-    [() => ({ texte: '{"items":[1]}', erreur: false }), { donnees: { items: [1] } }],
-    [() => ({ texte: "champ workspace_id : identifiant invalide", erreur: true }), { raison: "erreur_arguments" }],
-    [() => ({ texte: "values not checked: model fields not readable", erreur: true }), { raison: "erreur_arguments" }],
-    [() => ({ texte: "model not allowed", erreur: true }), { raison: "erreur_arguments" }],
-    [() => ({ texte: '{"response":{"status":404,"body":{}}}', erreur: true }), { raison: "erreur_outil" }],
-    [() => ({ texte: '{"response":{"status":429,"body":{}},"request":{}}', erreur: true }), { statut: 429, raison: "erreur_reseau" }],
-    [() => ({ texte: "Request failed with status code 429", erreur: true }), { statut: 429, raison: "erreur_reseau" }],
-    [() => ({ texte: "response too large: narrow the request", erreur: true }), { classe: "trop_grande" }],
-    [() => ({ texte: "done (result too large to read)", erreur: false }), { classe: "trop_grande" }],
-    [() => ({ texte: "done (result not readable)", erreur: false }), { classe: "illisible" }],
-    [() => ({ texte: `"${"x".repeat(2000)}"`, erreur: false }), { classe: "trop_grande" }],
+    [rendre('{"items":[1]}', false), { donnees: { items: [1] } }],
+    [rendre("champ workspace_id : identifiant invalide"), { raison: "erreur_arguments" }],
+    [rendre("champ partner_id : non offert"), { raison: "erreur_arguments" }],
+    [rendre("values not checked: model fields not readable"), { raison: "erreur_arguments" }],
+    [rendre("model not allowed"), { raison: "erreur_arguments" }],
+    [rendre("domain not allowed: res.users"), { raison: "erreur_arguments" }],
+    [rendre("field password not allowed"), { raison: "erreur_arguments" }],
+    // Un message d'éditeur qui ressemble à un refus du sas n'en est pas un.
+    [rendre("Method not allowed"), { raison: "erreur_outil" }],
+    [rendre('{"response":{"status":405,"body":{"message":"Method Not Allowed"}}}'), { raison: "erreur_outil" }],
+    [rendre("champ x : autre chose"), { raison: "erreur_outil" }],
+    [rendre('{"response":{"status":404,"body":{}}}'), { raison: "erreur_outil" }],
+    [rendre('{"response":{"status":429,"body":{}},"request":{}}'), { statut: 429, raison: "erreur_reseau" }],
+    [rendre("Request failed with status code 429"), { statut: 429, raison: "erreur_reseau" }],
+    [rendre('{"response":{"status":502,"body":{}}}'), { statut: 502, raison: "erreur_reseau" }],
+    [rendre("Request failed with status code 503"), { statut: 503, raison: "erreur_reseau" }],
+    [rendre("sortie refusée"), { classe: "reseau" }],
+    [rendre("getaddrinfo ENOTFOUND odoo.exemple.ch"), { classe: "reseau" }],
+    [rendre("connect ECONNREFUSED 93.184.215.14:443"), { classe: "reseau" }],
+    [rendre("socket hang up"), { classe: "reseau" }],
+    [rendre("response too large: narrow the request"), { classe: "trop_grande" }],
+    [rendre("réponse trop grande"), { classe: "trop_grande" }],
+    [rendre("done (result too large to read)", false), { classe: "trop_grande" }],
+    [rendre("done (result not readable)", false), { classe: "illisible" }],
+    [rendre(`"${"x".repeat(2000)}"`, false), { classe: "trop_grande" }],
     [() => null, { classe: "illisible" }],
+    [() => ({ reponse: null }), { classe: "illisible" }],
     [lever("incertain : l'application n'a pas répondu"), { classe: "reseau" }],
     [lever("application : connexion à refaire"), { arret: "cle_refusee" }],
-    [lever("application : accès refusé"), { arret: "cle_refusee" }],
+    [lever("clé invalide"), { arret: "cle_refusee" }],
+    // Un accès refusé (403, ou 401 après une écriture) ne vaut que pour l'outil.
+    [lever("application : accès refusé"), { raison: "erreur_outil" }],
     [lever("outil tiers inconnu"), { raison: "erreur_outil" }],
+    [lever("autre"), { raison: "erreur_outil" }],
   ];
-  for (const [f, attendu] of cas) assert.deepEqual(await appelerCle(moteurQui(f), {}, {}, "x", {}, { plafond: 1024 }), attendu, JSON.stringify(attendu));
+  for (const [f, attendu] of cas) assert.deepEqual(await appelerCle(moteurQui(f), "x", {}, { plafond: 1024 }), attendu, JSON.stringify(attendu));
   assert.throws(() => interpreterCle({ arret: "cle_refusee" }), (e) => e.code === "cle_refusee");
 });
 
-test("une lecture sans réponse sûre et une limite de débit sont retentées une fois, comme sur la première voie", async () => {
+test("un accès refusé sur un outil laisse le relevé continuer pour les autres", async () => {
+  const outils = ["get_a", "get_b"].map((slug) => ({ slug, tags: ["readOnlyHint"], input_parameters: { type: "object", properties: {} } }));
+  const moteur = { appel: async ({ action }) => (action === "get_a" ? { erreur: "application : accès refusé" } : { reponse: { texte: '{"ok":true}', erreur: false } }) };
+  const rendus = await relever({ application: "clockify", outils, genre: () => "lecture", lire: interpreterCle, appeler: (o, args) => appelerCle(moteur, o, args) });
+  assert.deepEqual(rendus.get_a.reponse, { non_relevee: "erreur_outil" });
+  assert.ok(!Object.hasOwn(rendus.get_b.reponse, "non_relevee"));
+});
+
+test("une lecture sans réponse sûre, une limite de débit et une erreur de serveur sont retentées, comme sur la première voie", async () => {
   const outil = { slug: "get_projects", tags: ["readOnlyHint"], input_parameters: { type: "object", properties: {} } };
   const essai = async (f, genre) => {
     const moteur = moteurQui(f);
@@ -348,12 +445,13 @@ test("une lecture sans réponse sûre et une limite de débit sont retentées un
       options: { autoriser: ["get_projects"] },
       genre: () => genre,
       lire: interpreterCle,
-      coupes: {},
-      appeler: (o, args) => appelerCle(moteur, {}, {}, o, args),
+      appeler: (o, args) => appelerCle(moteur, o, args),
     });
     return [moteur.appels, rendus.get_projects.reponse];
   };
   assert.deepEqual(await essai(lever("incertain : l'application n'a pas répondu"), "lecture"), [2, { non_relevee: "erreur_reseau" }]);
   assert.deepEqual(await essai(lever("incertain : l'application n'a pas répondu"), "ecriture"), [1, { non_relevee: "erreur_reseau" }]);
-  assert.deepEqual(await essai(() => ({ texte: '{"response":{"status":429}}', erreur: true }), "ecriture"), [2, { non_relevee: "erreur_reseau" }]);
+  assert.deepEqual(await essai(rendre("socket hang up"), "lecture"), [2, { non_relevee: "erreur_reseau" }]);
+  assert.deepEqual(await essai(rendre('{"response":{"status":429}}'), "ecriture"), [2, { non_relevee: "erreur_reseau" }]);
+  assert.deepEqual(await essai(rendre('{"response":{"status":503}}'), "lecture"), [2, { non_relevee: "erreur_reseau" }]);
 });
