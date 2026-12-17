@@ -174,8 +174,8 @@ def nombre(v: float | None, unite: str) -> str:
 
 
 # L'e-mail d'une alerte (`i-regle` de la maquette des e-mails), rendu par la porte avec le gabarit commun : son bouton
-# mène aux alertes de la console de MEGGA. Les comparaisons sont celles de la console (lib/admin/textes.ts, comparaisons).
-CONSOLE_ALERTES = "https://console.megga.ai/admin/alertes"
+# mène à Santé, dans la console de MEGGA. Les comparaisons sont celles de la console (lib/admin/textes.ts, comparaisons).
+CONSOLE_ALERTES = "https://console.megga.ai/admin/sante"
 ETATS_COURRIEL = {"alerte": "Alerte", "avertissement": "Avertissement", "sans_donnees": "Sans données", "ok": "Rétabli"}
 COMPARAISONS = {">": "Au-delà de", ">=": "À partir de", "<": "En dessous de", "<=": "Jusqu'à"}
 

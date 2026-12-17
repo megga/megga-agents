@@ -1,13 +1,13 @@
 import type { Base } from "@/lib/donnees/base";
 import { lister, Refus, type Agent } from "@/lib/agents";
 import { auth, effacerCompteEnAttente } from "@/lib/auth";
-import { peut, peutRetirerDoubleAuthentification, peutSuspendre, voitClient, type Acces } from "./acces";
+import { peutRetirerDoubleAuthentification, peutSuspendre, type Acces } from "./acces";
 import type { Jours } from "./atelier";
 import { estObjet } from "./champs";
 import { enCours, listerMembres, membreEnCours } from "./membres";
 import { TA } from "./textes";
 import { jourZurich, joursZurich, messagesDepuis, messagesParJour } from "./usage";
-import { cloneDe, effacerALaPorte, RefusPorte, revoquerClone } from "@/lib/clone";
+import { effacerALaPorte, RefusPorte, revoquerClone } from "@/lib/clone";
 import { effacesFinisALaPorte } from "./clones";
 import { refusDeLOptionB } from "@/lib/donnees/recopie";
 import { noter } from "./journal";
@@ -211,23 +211,6 @@ export async function comptesDuClient(b: Base, a: Acces, client: string, mainten
   const membres = (await listerMembres(b)).filter((m) => m.externe && enCours(m.finAcces, maintenant) && m.perimetre !== "tous" && m.perimetre.includes(client));
   const vus = await Promise.all(membres.map((m) => compteVu(b, a, m, maintenant)));
   return vus.sort((x, y) => (y.derniereConnexion ?? "").localeCompare(x.derniereConnexion ?? "") || x.nom.localeCompare(y.nom, "fr"));
-}
-
-/**
- * Où vit un compte depuis que l'écran Comptes est fondu (lot D5) : l'onglet Accès du premier de ses clients que le membre voit
- * (un externe), le dossier Équipe (un membre de l'équipe), la fiche de son clone ; sinon la liste des entreprises, ou la vue
- * d'ensemble à qui ne voit pas les clients (ni leur liste ni leurs dossiers ne lui sont ouverts).
- */
-export async function maisonDuCompte(b: Base, a: Acces, id: string, maintenant = new Date()): Promise<string> {
-  const clients = peut(a, "clients.voir");
-  const repli = clients ? "/admin/entreprises" : "/admin";
-  const m = await membreEnCours(b, id, maintenant);
-  if (m && !m.externe) return peut(a, "equipe.gerer") ? `/admin/equipe/membres/${encodeURIComponent(id)}` : repli;
-  const client = clients && m && m.perimetre !== "tous" ? m.perimetre.find((c) => voitClient(a, c)) : undefined;
-  if (client) return `/admin/entreprises/${encodeURIComponent(client)}/acces`;
-  const clone = await cloneDe(b, id);
-  if (clone && peut(a, "clones.voir")) return `/admin/clones?id=${encodeURIComponent(clone.titulaire)}`;
-  return repli;
 }
 
 /**
