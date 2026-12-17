@@ -2816,8 +2816,9 @@ async function fauxPipedrive(url, methode, corps) {
   if (methode === "GET" && p === "/api/v2/persons/search" && applis.pdRechercheForme) return json({ success: true, data: { results: [] } });
   if (methode === "GET" && p === "/api/v2/deals" && applis.pdEnsemble) {
     // Le délai ne mesure rien : les deux lectures lancées ensemble arrivent à quelques millisecondes d'écart. Il est là pour
-    // qu'une lecture redevenue séquentielle donne une erreur claire plutôt qu'un blocage, et reste sous le délai de l'essai.
-    const fin = Date.now() + 20_000;
+    // qu'une lecture redevenue séquentielle donne une erreur claire plutôt qu'un blocage. Dix secondes : bien au-delà de ce
+    // qu'une machine chargée ajoute, et assez en dessous des trente secondes de l'essai pour que ce 503 sorte avant elles.
+    const fin = Date.now() + 10_000;
     while (Date.now() < fin && !journal.some((x) => x.hote === url.host && x.chemin === "/api/v2/stages")) await new Promise((r) => setTimeout(r, 5));
     // Les étapes jamais demandées pendant ce temps : les deux lectures se suivent, l'essai doit le voir.
     if (Date.now() >= fin) return json({ success: false, error: "pas en même temps" }, 503);
@@ -3617,7 +3618,8 @@ async function editeursB(url, methode, entetes, corps) {
   // Deux appels qui se chevauchent : cet hôte attend qu'un autre serveur de la famille « b » ait été joint.
   if (applis.attendre === url.host) {
     // Le délai ne mesure rien, comme celui des affaires de Pipedrive plus haut : il rend lisible un chevauchement perdu.
-    const fin = Date.now() + 20_000;
+    // Dix secondes, et l'essai qui s'en sert enchaîne encore six appels après : son délai de trente secondes y suffit.
+    const fin = Date.now() + 10_000;
     while (Date.now() < fin && !journal.some((x) => x.hote !== url.host && Object.hasOwn(LOT_B, x.hote))) await new Promise((r) => setTimeout(r, 5));
     // Personne d'autre : les appels ne se sont pas chevauchés, l'essai doit le voir.
     if (Date.now() >= fin) return json({ message: "pas de chevauchement" }, 504);
