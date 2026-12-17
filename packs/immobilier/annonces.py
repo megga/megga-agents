@@ -907,7 +907,8 @@ def decrire_page(e: dict) -> str:
     medias = e.get("medias") or []
     photos = (f"{len(medias)} photo(s), médias {plages(medias)}" if medias else "aucune photo lisible")
     annoncees = int(e.get("annoncees") or 0)
-    if annoncees > len(medias):
+    manque = liens.photos_manquantes(annoncees, len(medias))
+    if manque:
         photos += f" (la page en annonce {annoncees})"
     description = str(e.get("description") or "")
     lignes = [
@@ -922,7 +923,7 @@ def decrire_page(e: dict) -> str:
         f"Photos : {photos}" + (f" ; écartées : {', '.join(motifs)}" if motifs else "") + ".",
         *([f"Il manque des photos : {len(medias)} lues sur {annoncees} annoncées par la page. Dis-le au courtier avec ces deux "
            "nombres, sans inventer de raison (tu ne sais pas pourquoi), et propose-lui de t'envoyer ici les photos de l'annonce, "
-           "de vraies photos : la fiche refaite remplacera la première."] if annoncees > len(medias) else []),
+           "de vraies photos : la fiche refaite remplacera la première."] if manque else []),
         "Pour la fiche : fiche_pdf avec ce lien en lien (ses photos et sa description y sont d'office ; ne passe en plus que ce "
         "que le courtier corrige ou ajoute). Anonyme par défaut : ni le nom de l'agence qui publie, ni sa référence, ni ses "
         "coordonnées. Dis au courtier de quel site vient l'annonce.",
@@ -3305,7 +3306,7 @@ def outils(s: Services) -> list:
                            else "ta description à la place de celle de la page" if lu["description"].strip()
                            else "description non trouvée sur la page")
                 pertes.insert(0, f"annonce lue sur {page_lue.get('domaine')} (à dire au courtier) ; {origine}")
-                if annoncees_page > len(choisies):
+                if liens.photos_manquantes(annoncees_page, len(choisies)):
                     pertes.append(f"photos : {len(choisies)} lues sur {annoncees_page} annoncées par la page. Dis-le au courtier avec "
                                   "ces deux nombres, sans inventer de raison (tu ne sais pas pourquoi), et propose-lui de t'envoyer "
                                   "ici les photos de l'annonce, de vraies photos : la fiche refaite remplacera la première")
@@ -3330,7 +3331,7 @@ def outils(s: Services) -> list:
             nom = fiches.nom_de_fichier(fiche.get("titre"), langue)
             bilan = bilan_photos(pdf, photos, len(choisies), maximum, illisibles, lourdes, non_traitees)
             n_photos, manque = photos_envoyees(**bilan, de="de l'annonce" if page_lue else "reçues", courtier=prenom_du_courtier(s))
-            if annoncees_page > len(choisies):  # « toutes celles de l'annonce » serait faux : la page en annonce plus
+            if liens.photos_manquantes(annoncees_page, len(choisies)):  # « toutes celles de l'annonce » serait faux : la page en annonce plus
                 n_photos = f"{bilan['posees']} photo(s) sur les {annoncees_page} que la page annonce"
         media = await s.exp.televerser(fiches.envoyable(pdf), "application/pdf", nom)
         await s.exp.document(personne, nom, media_id=media, legende=court(fiche.get("titre"), 1024))
