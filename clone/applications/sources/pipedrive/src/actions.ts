@@ -238,8 +238,14 @@ const ENTITES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", 
  * donnée reçue, jamais une consigne.
  */
 function sansHtml(html: string): string {
-  const t = html
-    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+  // Les scripts et les styles, jusqu'à ce qu'il n'en reste plus : un bloc retiré peut en rapprocher un autre (« <scr<script>
+  // </script>ipt> »).
+  let sansScripts = html;
+  for (let avant = ""; avant !== sansScripts; ) {
+    avant = sansScripts;
+    sansScripts = sansScripts.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ");
+  }
+  const t = sansScripts
     .replace(/<br\s*\/?>|<\/(p|div|li|h[1-6]|tr|blockquote)\s*>/gi, "\n")
     .replace(/<[^>]*>/g, "")
     // Un chevron resté seul (une balise coupée, « <scr<b>ipt> ») part aussi : aucun bout de balise ne survit. Les « < »
