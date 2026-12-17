@@ -127,7 +127,7 @@ const AFFAIRES_MAX = 25;
 
 /** Une affaire réduite à ses champs fermés, avec le nom de son étape et de son tunnel quand ils sont connus. */
 const affaire = (a: Objet, etape: unknown, tunnel: unknown): Objet =>
-  garder(bornes({ ...a, stage: typeof etape === "string" ? etape : undefined, pipeline: typeof tunnel === "string" ? tunnel : undefined }, ["title"]), AFFAIRE);
+  garder(bornes({ ...a, stage: typeof etape === "string" ? etape : undefined, pipeline: typeof tunnel === "string" ? tunnel : undefined }, ["title", "stage", "pipeline"]), AFFAIRE);
 /**
  * Des affaires, les plus récemment modifiées d'abord, chacune avec le nom de son étape et de son tunnel : trois lectures en
  * même temps. `filtres` : des paramètres de GET /api/v2/deals (status, pipeline_id, stage_id, person_id). Une étape ou un
@@ -593,7 +593,7 @@ const JOURS_ECHEANCES = 3650;
 
 /**
  * Les affaires ouvertes d'un tunnel désigné par son nom dont un champ personnalisé de type date, désigné par son nom, tombe au
- * plus tard `days` jours après `today`, échéances passées comprises, la plus proche d'abord. Le tunnel et le champ relus à chaque appel,
+ * plus tard `days` jours après `today`, échéances passées comprises : les échéances à venir d'abord, la plus proche en tête, puis les passées, la plus récente en tête. Le tunnel et le champ relus à chaque appel,
  * comme pour une écriture (choix 4 et 7 de Julien) : un nom qui ne désigne pas exactement un tunnel, ou un champ du compte,
  * ou un champ d'un autre type que `date`, fait échouer la lecture, jamais une liste vide. Une date présente hors de
  * « AAAA-MM-JJ » aussi (INCONNUE). Une affaire sans date ne sort pas : son nombre sort (`without_date`).
@@ -656,7 +656,10 @@ async function echeances(jeton: string, p: Record<string, unknown>): Promise<Obj
     if (typeof v !== "string" || !JOUR_NU.test(v) || jourEcrit(v) !== v) throw INCONNUE("a date field");
     if (v <= jusquau) retenues.push({ a, jour: v });
   }
-  retenues.sort((x, y) => (x.jour < y.jour ? -1 : x.jour > y.jour ? 1 : (entier(x.a.id) ?? 0) - (entier(y.a.id) ?? 0)));
+  // Les échéances à venir d'abord, la plus proche en tête, puis les passées, la plus récente en tête : vingt mandats échus
+  // laissés ouverts ne cachent jamais une échéance à venir (relecture de la PR 616).
+  const rang = (j: string) => (j >= aujourdhui ? 0 : 1);
+  retenues.sort((x, y) => rang(x.jour) - rang(y.jour) || (x.jour === y.jour ? (entier(x.a.id) ?? 0) - (entier(y.a.id) ?? 0) : (x.jour < y.jour) === (rang(x.jour) === 0) ? -1 : 1));
   return {
     pipeline: borne(texte(trouves[0].name), TEXTE_MAX),
     field: champ.nom,
@@ -961,7 +964,7 @@ export const actions = [
   action(
     "list_deals_due",
     "READ",
-    "List the open deals of one Pipedrive pipeline whose date custom field falls within the given number of days from today, overdue ones included, the earliest first, 20 at most. The pipeline and the field are given by their names.",
+    "List the open deals of one Pipedrive pipeline whose date custom field falls within the given number of days from today, overdue ones included: the upcoming ones first, the nearest first, then the overdue ones, the latest first; 20 at most. The pipeline and the field are given by their names.",
     {
       pipeline: { type: "SHORT_TEXT", displayName: "Pipeline", description: "Name of the pipeline", required: true },
       field: { type: "SHORT_TEXT", displayName: "Field", description: "Name of the deals' date custom field", required: true },

@@ -140,12 +140,12 @@ describe("list_deals_due, la lecture des échéances", () => {
     mandat(76, "Mandat gagné", "2026-12-01", { status: "won" }),
   ];
 
-  it("les affaires ouvertes du tunnel nommé dont la date tombe au plus tard le jour donné, passées comprises, la plus proche d'abord", async () => {
+  it("les affaires ouvertes du tunnel nommé dont la date tombe au plus tard le jour donné, passées comprises, les échéances à venir d'abord", async () => {
     await reglerApplications({ pdMandats: MANDATS });
     const r = await lu(ECHEANCES);
     expect(r).toEqual({
       pipeline: "Mandats", field: "Fin de mandat", until: "2027-01-31",
-      items: [{ title: "Studio Vevey", stage: "Mandat signé", date: "2026-11-30" }, { title: "Villa Lutry", stage: "Mandat signé", date: "2027-01-10" }],
+      items: [{ title: "Villa Lutry", stage: "Mandat signé", date: "2027-01-10" }, { title: "Studio Vevey", stage: "Mandat signé", date: "2026-11-30" }],
       without_date: 2, has_more: false,
     });
     // Le tunnel par son identifiant, les ouvertes seulement, le seul champ lu ; aucune clé de champ ne sort.
@@ -209,10 +209,21 @@ describe("list_deals_due, la lecture des échéances", () => {
     expect(JSON.stringify(r)).not.toContain("T".repeat(201));
   });
 
+  it("vingt mandats échus laissés ouverts ne cachent pas une échéance à venir ; les échus, le plus récent d'abord", async () => {
+    const echus = Array.from({ length: 21 }, (_, i) => mandat(200 + i, `Échu ${i}`, `2026-11-${String(i + 1).padStart(2, "0")}`));
+    await reglerApplications({ pdMandats: [...echus, mandat(71, "Villa Lutry", "2027-01-10")] });
+    const r = await lu(ECHEANCES);
+    expect(r.items).toHaveLength(20);
+    expect(r.has_more).toBe(true);
+    expect(r.items[0]).toMatchObject({ title: "Villa Lutry", date: "2027-01-10" });
+    expect(r.items[1]).toMatchObject({ title: "Échu 20", date: "2026-11-21" });
+    expect(r.items.at(-1)).toMatchObject({ title: "Échu 2", date: "2026-11-03" });
+  });
+
   it("la seconde page, lue au curseur ; au-delà de quatre pages, un refus, jamais une liste tronquée", async () => {
     await reglerApplications({ pdMandats: [mandat(71, "Villa Lutry", "2027-01-10")], pdMandatsSuite: [mandat(81, "Chalet Leysin", "2026-12-20")] });
     const r = await lu(ECHEANCES);
-    expect(r.items.map((x: Json) => x.title)).toEqual(["Chalet Leysin", "Villa Lutry"]);
+    expect(r.items.map((x: Json) => x.title)).toEqual(["Villa Lutry", "Chalet Leysin"]);
     const demandes = (await versPipedrive()).filter((x) => x.chemin === "/api/v2/deals").map((x) => new URLSearchParams(x.q).get("cursor"));
     expect(demandes).toEqual([null, "curseur-essai-pipedrive"]);
     await viderJournaux();
@@ -366,9 +377,9 @@ describe("echeances-mandats avec Pipedrive", () => {
     expect(r).toMatchObject({ etat: "en_pause" });
     const [demande] = (await versPipedrive()).filter((x) => x.chemin === "/api/v2/deals");
     expect(new URLSearchParams(demande.q).get("pipeline_id")).toBe("2");
-    // L'extraction lit les deux mandats, l'échu d'abord ; jamais le lointain.
+    // L'extraction lit les deux mandats, celui à venir d'abord, puis l'échu ; jamais le lointain.
     const lue = (await extractions()).at(-1)!;
-    expect(lue.indexOf("Studio Vevey")).toBeLessThan(lue.indexOf("Villa Lutry"));
+    expect(lue.indexOf("Villa Lutry")).toBeLessThan(lue.indexOf("Studio Vevey"));
     expect(lue).not.toContain("Loft Morges");
     const taches = await enAttente(titulaire, r.id);
     expect(taches).toHaveLength(2);
