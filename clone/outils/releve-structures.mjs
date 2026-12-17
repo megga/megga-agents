@@ -11,12 +11,17 @@
 //   --seulement A,B     seuls ces outils sont appelés ; une écriture ou un ambigu doit être aussi dans --autoriser
 //   --sortie <dossier>  autre dossier que test/schemas ; --liste <fichier>  (avec --a-blanc) une liste d'outils écrite à la main
 //   --delai <ms>  --plafond <octets>  --pause <ms>  --max-outils <n>
+//   --voie cle|fournisseur   la voie de l'application ; d'office « cle » pour une application déclarée à clé (la section « cle » de
+//                       _applications/<application>.json) sans correspondance du fournisseur de connexions dans _gestes.json,
+//                       « fournisseur » pour une autre ; à préciser pour une application des deux voies (Stripe, Notion)
 // À blanc, le script lit tout de même la liste des outils de l'application avec la clé d'essai (lecture seule, comme la garde des
 // gestes) ; avec --liste, il ne lit rien. Aucun outil n'est appelé et le compte n'est pas lu.
 // La clé d'essai : CLE_ESSAI ou ~/.config/megga/fournisseur-essai.env (comme la garde des gestes). Le compte d'essai :
 // ~/.config/megga/releve-comptes.json, {"<application>": {"utilisateur": "…", "compte": "…"}}, droits 600. Ni la clé ni le compte ne
 // sont écrits ni affichés, et aucune valeur d'une réponse non plus : seuls sortent le nom d'un outil, son état, une classe d'erreur
 // et le nombre de clés fabriquées.
+// Une application à clé se relève par la seconde voie (outils/releve-cle.mjs) : le code des Workers d'applications tourne sur
+// le Mac, la clé d'essai se lit dans ~/.config/megga/releve-cles.json (droits 600), et la liste vient du moteur, sans clé à blanc.
 // Avant tout appel réel, le script rejoue l'auto-contrôle de l'anonymisation et lance anonymisation.test.mjs ; s'ils échouent,
 // il sort en 2 sans rien appeler.
 // Sortie 0 : relevé écrit (ou plan montré) ; 1 : un fichier refusé par la dernière vérification de forme ; 2 : le relevé n'a pas
@@ -28,9 +33,14 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ErreurAnonymisation, ErreurForme, anonymiser, autoControle, classeChaine, cleSuspecte, clesFabriquees, estAnonymise, nomsDePropriete, verifierForme } from "./anonymisation.mjs";
-import { FICHIER_CLE, Illisible, OUTIL, SLUG, URL_API, VERSION, deprecie, lireCle, lireListe, vivantsDe } from "./garde-gestes.mjs";
+import { DOSSIER_APPLICATIONS, FICHIER_CLE, Illisible, OUTIL, SLUG, URL_API, VERSION, deprecie, lireApplications, lireCle, lireListe, vivantsDe } from "./garde-gestes.mjs";
+
+// Les sorties du script, prises au chargement : le code des Workers d'applications (seconde voie) fait taire la console.
+const ecrireLigne = console.log.bind(console);
+const ecrireErreur = console.error.bind(console);
 
 const DOSSIER_SCHEMAS = new URL("../test/schemas/", import.meta.url);
+const TABLE_GESTES = new URL("../../atelier/gabarits/catalogue/_gestes.json", import.meta.url);
 const FICHIER_COMPTES = join(homedir(), ".config", "megga", "releve-comptes.json");
 const ESSAI = fileURLToPath(new URL("./anonymisation.test.mjs", import.meta.url));
 const MARQUE = "releve-megga";
@@ -128,10 +138,11 @@ export function genreDe(x, application) {
 
 /**
  * Appeler cet outil ou non, et pourquoi. Le plancher n'est jamais levé. Une lecture est appelée ; une écriture ou un ambigu
- * seulement si l'opérateur le nomme dans `autoriser`. `seulement` limite aux outils nommés, sans rien lever d'autre.
+ * seulement si l'opérateur le nomme dans `autoriser`. `seulement` limite aux outils nommés, sans rien lever d'autre. `genreVoie` : le
+ * classement d'une autre voie (releve-cle.mjs) ; le plancher lu dans le nom (genreDe) passe toujours par-dessus.
  */
-export function decider(x, application, { autoriser = [], seulement = [] } = {}) {
-  const genre = genreDe(x, application);
+export function decider(x, application, { autoriser = [], seulement = [] } = {}, genreVoie = genreDe) {
+  const genre = genreDe(x, application) === "plancher" ? "plancher" : genreVoie(x, application);
   const nom = x.slug;
   if (genre === "plancher") return { appeler: false, genre, raison: "exclue_plancher" };
   if (seulement.length && !seulement.includes(nom)) return { appeler: false, genre, raison: "non_autorisee" };
@@ -343,7 +354,7 @@ export async function executer(cle, d, { fetch = globalThis.fetch, delai = 30_00
   }
 }
 
-class Arret extends Error {
+export class Arret extends Error {
   constructor(code) {
     super(code);
     this.code = code;
@@ -374,7 +385,7 @@ const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
  * et une réponse « non relevée ». Rend, par nom d'outil, {genre, entree, sortie, reponse} ; seule une forme sortie de
  * anonymiser() entre dans `reponse`, avec pour liste fermée de clés les noms des schémas de l'outil.
  */
-export async function relever({ application, outils, options = {}, appeler, pause = 0, maxOutils = 150, journal = () => {} }) {
+export async function relever({ application, outils, options = {}, appeler, pause = 0, maxOutils = 150, journal = () => {}, genre = genreDe, lire = interpreter }) {
   const rendus = {};
   const liste = outils.filter((x) => typeof x?.slug === "string" && OUTIL.test(x.slug) && !deprecie(x));
   const vus = new Set();
@@ -382,7 +393,7 @@ export async function relever({ application, outils, options = {}, appeler, paus
   for (const x of liste.sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0))) {
     if (vus.has(x.slug)) continue;
     vus.add(x.slug);
-    const d = decider(x, application, options);
+    const d = decider(x, application, options, genre);
     const entree = reduireSchema(x.input_parameters);
     const sortie = reduireSchema(x.output_parameters);
     const non = (raison) => {
@@ -411,7 +422,7 @@ export async function relever({ application, outils, options = {}, appeler, paus
     }
     let i;
     try {
-      i = interpreter(res);
+      i = lire(res);
     } catch (e) {
       // Un arrêt (clé refusée, compte à reconnecter) emporte ce qui était déjà relevé : l'appelant l'écrit avant de sortir.
       if (e instanceof Arret) e.rendus = rendus;
@@ -550,13 +561,14 @@ export function essaiAnonymisation({ fichier = ESSAI } = {}) {
 // ---- la ligne de commande -----------------------------------------------------------------------------------------------
 
 function lireArguments(argv) {
-  const a = { aBlanc: false, autoriser: [], seulement: [], delai: 30_000, plafond: 1 << 20, pause: 300, maxOutils: 150 };
+  const a = { voie: null, aBlanc: false, autoriser: [], seulement: [], delai: 30_000, plafond: 1 << 20, pause: 300, maxOutils: 150 };
   const liste = (v) => String(v ?? "").split(",").map((x) => x.trim()).filter(Boolean);
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     const v = () => argv[++i];
     if (k === "--application") a.application = v();
     else if (k === "--a-blanc") a.aBlanc = true;
+    else if (k === "--voie") a.voie = v();
     else if (k === "--ecritures") throw new Illisible("--ecritures n'existe plus : nommer chaque écriture dans --autoriser");
     else if (k === "--autoriser") a.autoriser = liste(v());
     else if (k === "--seulement") a.seulement = liste(v());
@@ -573,7 +585,23 @@ function lireArguments(argv) {
   const dans = (x, min, max) => Number.isInteger(x) && x >= min && x <= max;
   if (!dans(a.delai, 1000, 120_000) || !dans(a.plafond, 1024, 4 << 20) || !dans(a.pause, 0, 10_000) || !dans(a.maxOutils, 1, 1000)) throw new Illisible("valeur hors bornes");
   if (a.liste !== undefined && !a.aBlanc) throw new Illisible("--liste n'existe qu'avec --a-blanc");
+  if (a.voie !== null && a.voie !== "cle" && a.voie !== "fournisseur") throw new Illisible("--voie vaut cle ou fournisseur");
   return a;
+}
+
+/**
+ * La voie d'une application : celle demandée, sinon « cle » pour une application déclarée à clé (section « cle » de son fichier)
+ * qu'aucune correspondance du fournisseur de connexions (une version, dans _gestes.json) ne vise, « fournisseur » pour une
+ * application non déclarée à clé. Une application des deux voies demande --voie.
+ */
+export function voieDe(application, demandee, { applications = lireApplications(DOSSIER_APPLICATIONS), table = JSON.parse(readFileSync(TABLE_GESTES, "utf8")) } = {}) {
+  const aCle = Object.hasOwn(applications, application) && objet(applications[application]?.cle);
+  if (demandee === "cle" && !aCle) throw new Illisible(`${application} n'est pas une application à clé`);
+  if (demandee) return demandee;
+  if (!aCle) return "fournisseur";
+  const fournisseur = Object.values(objet(table?.gestes) ? table.gestes : {}).some((g) => objet(g?.applications) && Object.hasOwn(g.applications, application) && g.applications[application]?.version !== undefined);
+  if (fournisseur) throw new Illisible(`${application} est sur les deux voies : préciser --voie cle ou --voie fournisseur`);
+  return "cle";
 }
 
 function lireCompte(application, fichier) {
@@ -596,6 +624,43 @@ function lireCompte(application, fichier) {
   return { utilisateur: c.utilisateur, compte: c.compte };
 }
 
+/** Le plan à blanc : outil par outil, ce qui serait appelé, et le compte. Rien n'est appelé. */
+export function montrerPlan(vivants, application, options, log, genre = genreDe) {
+  let appeles = 0;
+  let exclus = 0;
+  let ambigus = 0;
+  for (const x of [...vivants].sort((p, q) => (p.slug < q.slug ? -1 : p.slug > q.slug ? 1 : 0))) {
+    const r = decider(x, application, options, genre);
+    if (r.appeler) appeles++;
+    else exclus++;
+    if (!r.appeler && r.genre === "ambigu") ambigus++;
+    log(`${x.slug} : ${r.appeler ? `appelé (${r.genre})` : `non appelé, ${r.genre} (${r.raison})`}`);
+  }
+  if (ambigus > 0) {
+    const sans = vivants.every((x) => !(Array.isArray(x.tags) && x.tags.includes("readOnlyHint")));
+    log(`${ambigus} outil${ambigus > 1 ? "s" : ""} ambigu${ambigus > 1 ? "s" : ""}, à nommer pour les relever${sans ? " (aucune étiquette readOnlyHint dans la liste : aucune lecture n'est appelée d'office)" : ""}`);
+  }
+  log(`À blanc : ${appeles} outil${appeles > 1 ? "s" : ""} appelé${appeles > 1 ? "s" : ""}, ${exclus} exclu${exclus > 1 ? "s" : ""}. Rien n'a été appelé.`);
+}
+
+/**
+ * La fin d'un relevé, pour les deux voies : le fichier écrit (ce qui était relevé avant un arrêt compris) et le compte rendu.
+ * Rend le code de sortie.
+ */
+export function finirReleve({ application, version, rendus, arret, noms, dossier, d }) {
+  const { chemin, outils: n } = Object.keys(rendus).length || !arret ? ecrireReleve({ application, version, rendus, noms, dossier: dossier ?? DOSSIER_SCHEMAS }) : { chemin: null, outils: 0 };
+  if (arret) {
+    d.erreur(arret.code === "cle_refusee" ? "Relevé arrêté : clé d'essai refusée." : "Relevé arrêté : le compte d'essai est à reconnecter.");
+    if (chemin) d.log(`Ce qui était déjà relevé est écrit dans ${chemin} (${n} outil${n > 1 ? "s" : ""}, vérifié comme d'habitude).`);
+    return 2;
+  }
+  const relevees = Object.values(rendus).filter((o) => !Object.hasOwn(o.reponse, "non_relevee"));
+  const fabriquees = relevees.reduce((t, o) => t + clesFabriquees(o.reponse), 0);
+  d.log(`Relevé écrit : ${n} outil${n > 1 ? "s" : ""} dans ${chemin}, dont ${relevees.length} avec une structure de réponse.`);
+  d.log(`${fabriquees} clé${fabriquees > 1 ? "s" : ""} fabriquée${fabriquees > 1 ? "s" : ""} : une clé hors des schémas de l'outil et de CLES_COURANTES (outils/anonymisation.mjs) n'est jamais gardée ; si ce nombre est trop haut, compléter la liste à la main. À relire en entier avant d'ajouter le fichier au dépôt.`);
+  return 0;
+}
+
 /**
  * Le script, sans process.exit : rend le code de sortie. `deps` remplace ce qui touche au réseau, aux fichiers de l'opérateur et
  * à l'essai d'anonymisation, pour les essais.
@@ -609,8 +674,9 @@ export async function principal(argv, deps = {}) {
     fichierComptes: FICHIER_COMPTES,
     essai: essaiAnonymisation,
     dormir,
-    log: (l) => console.log(l),
-    erreur: (l) => console.error(l),
+    voie: voieDe,
+    log: (l) => ecrireLigne(l),
+    erreur: (l) => ecrireErreur(l),
     ...deps,
   };
   try {
@@ -620,6 +686,11 @@ export async function principal(argv, deps = {}) {
     if (!(a.aBlanc ? autoControle().ok : d.essai())) {
       d.erreur("Relevé impossible : l'essai d'anonymisation (outils/anonymisation.test.mjs) n'est pas vert. Aucun appel n'a été fait.");
       return 2;
+    }
+    if (d.voie(a.application, a.voie) === "cle") {
+      if (a.liste !== undefined) throw new Illisible("--liste n'existe pas pour une application à clé : la liste vient du moteur");
+      const { principalCle } = await import("./releve-cle.mjs");
+      return await principalCle(a, d);
     }
     let outils;
     let version = null;
@@ -642,21 +713,7 @@ export async function principal(argv, deps = {}) {
     if (versions.length > 1) throw new Illisible("versions mêlées dans la liste des outils");
     version = versions[0] || null;
     if (a.aBlanc) {
-      let appeles = 0;
-      let exclus = 0;
-      let ambigus = 0;
-      for (const x of vivants.sort((p, q) => (p.slug < q.slug ? -1 : p.slug > q.slug ? 1 : 0))) {
-        const r = decider(x, a.application, options);
-        if (r.appeler) appeles++;
-        else exclus++;
-        if (!r.appeler && r.genre === "ambigu") ambigus++;
-        d.log(`${x.slug} : ${r.appeler ? `appelé (${r.genre})` : `non appelé, ${r.genre} (${r.raison})`}`);
-      }
-      if (ambigus > 0) {
-        const sans = vivants.every((x) => !(Array.isArray(x.tags) && x.tags.includes("readOnlyHint")));
-        d.log(`${ambigus} outil${ambigus > 1 ? "s" : ""} ambigu${ambigus > 1 ? "s" : ""}, à nommer pour les relever${sans ? " (aucune étiquette readOnlyHint dans la liste : aucune lecture n'est appelée d'office)" : ""}`);
-      }
-      d.log(`À blanc : ${appeles} outil${appeles > 1 ? "s" : ""} appelé${appeles > 1 ? "s" : ""}, ${exclus} exclu${exclus > 1 ? "s" : ""}. Rien n'a été appelé.`);
+      montrerPlan(vivants, a.application, options, d.log);
       return 0;
     }
     const cle = d.cle();
@@ -677,17 +734,7 @@ export async function principal(argv, deps = {}) {
       arret = e;
       rendus = e.rendus ?? {};
     }
-    const { chemin, outils: n } = Object.keys(rendus).length || !arret ? ecrireReleve({ application: a.application, version, rendus, noms: vivants.map((x) => x.slug), dossier: a.sortie ?? DOSSIER_SCHEMAS }) : { chemin: null, outils: 0 };
-    if (arret) {
-      d.erreur(arret.code === "cle_refusee" ? "Relevé arrêté : clé d'essai refusée." : "Relevé arrêté : le compte d'essai est à reconnecter.");
-      if (chemin) d.log(`Ce qui était déjà relevé est écrit dans ${chemin} (${n} outil${n > 1 ? "s" : ""}, vérifié comme d'habitude).`);
-      return 2;
-    }
-    const relevees = Object.values(rendus).filter((o) => !Object.hasOwn(o.reponse, "non_relevee"));
-    const fabriquees = relevees.reduce((t, o) => t + clesFabriquees(o.reponse), 0);
-    d.log(`Relevé écrit : ${n} outil${n > 1 ? "s" : ""} dans ${chemin}, dont ${relevees.length} avec une structure de réponse.`);
-    d.log(`${fabriquees} clé${fabriquees > 1 ? "s" : ""} fabriquée${fabriquees > 1 ? "s" : ""} : une clé hors des schémas de l'outil et de CLES_COURANTES (outils/anonymisation.mjs) n'est jamais gardée ; si ce nombre est trop haut, compléter la liste à la main. À relire en entier avant d'ajouter le fichier au dépôt.`);
-    return 0;
+    return finirReleve({ application: a.application, version, rendus, arret, noms: vivants.map((x) => x.slug), dossier: a.sortie, d });
   } catch (e) {
     if (e instanceof Arret) {
       d.erreur(e.code === "cle_refusee" ? "Relevé arrêté : clé d'essai refusée." : "Relevé arrêté : le compte d'essai est à reconnecter.");
