@@ -543,7 +543,7 @@ export async function alerter(m: Magasin, quoi?: "plafond" | "refus", montant = 
     await envoyerService(m, () => ({ id: "a-reste", reste: j.reste, fin: dateCourriel(m, fin, false), lien: forfait, ...(usage ? {} : { lienUsage: forfait }) }));
 }
 
-// ---------- Les e-mails de l'abonnement (gabarit commun, maquette v55) ----------
+// ---------- Les e-mails de l'abonnement (gabarit commun, d'après la toile) ----------
 
 /** Un montant comme la maquette : « 199 CHF », « 9 900 CHF », « 0,60 CHF », « 42 € ». */
 export function somme(centimes: number, devise: Devise): string {

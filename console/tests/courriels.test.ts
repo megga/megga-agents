@@ -96,8 +96,8 @@ describe("le rendu", () => {
 
   it("le moment à l'heure de Zurich, comme l'écran Activité et appareils", () => {
     // 1er décembre 2026, 21:41 UTC : 22:41 à Zurich (heure d'hiver).
-    expect(momentCourriel(new Date("2026-12-01T21:41:00Z"))).toEqual({ date: "1 déc. 2026", heure: "22:41" });
+    expect(momentCourriel(new Date("2026-12-01T21:41:00Z"))).toEqual({ date: "1 décembre 2026", heure: "22:41" });
     // 31 décembre, 23:30 UTC : déjà le 1er janvier à Zurich.
-    expect(momentCourriel(new Date("2026-12-31T23:30:00Z"))).toEqual({ date: "1 janv. 2027", heure: "00:30" });
+    expect(momentCourriel(new Date("2026-12-31T23:30:00Z"))).toEqual({ date: "1 janvier 2027", heure: "00:30" });
   });
 });

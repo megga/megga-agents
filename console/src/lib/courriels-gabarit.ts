@@ -1,28 +1,30 @@
-// Le gabarit des e-mails de MEGGA Agent, d'après la maquette validée par Julien (version 55, 02.12.2026) : une colonne de
-// 560 px, le logo, une courte accroche, une carte (mascotte en coin ou visage de l'agent, titre, contenu, bouton à droite et
-// lien discret à gauche), puis le pied. Deux thèmes, clair et Graphite, et « systeme » qui suit l'appareil.
+// Le gabarit des e-mails de MEGGA Agent, d'après la toile (planches Mail-* et T-Mail-*, lot 2 ; Julien, décembre 2026 : les
+// e-mails suivent la toile, plus la maquette v55) : une colonne de 520 px, le logo centré, une carte blanche (titre, phrase,
+// récapitulatif, bouton à droite et lien discret à gauche), puis le pied de MEGGA Inc. Aucune mascotte. Deux thèmes, clair
+// et Graphite, et « systeme » qui suit l'appareil.
 //
 // Le module n'importe rien : il est copié tel quel dans la console, importé par la porte et porté en Python pour l'atelier.
 // Il rend du HTML d'e-mail (tableaux, styles en ligne, aucune position absolue) et la version texte à côté. Les textes fixes
-// sont ceux de la maquette, au mot près ; les valeurs arrivent en paramètres, passent par `francais` puis sont échappées.
+// sont ceux de la toile (ceux de v55 pour un e-mail sans planche), au mot près ; les valeurs arrivent en paramètres,
+// passent par `francais` puis sont échappées.
 
 /**
  * Toutes les images des e-mails sont servies d'ici (copie de site/public/courriels/). Le site répond à son adresse provisoire
  * tant que megga.ai ne se voit pas (Julien, 02.12.2026, site/README.md) : le jour où megga.ai revient, remettre
- * https://megga.ai ici et dans ADRESSE_POLICES, avec les liens légaux.
+ * https://megga.ai ici, dans ADRESSE_POLICES et dans ADRESSE_SITE.
  */
 export const ADRESSE_IMAGES = "https://megga-ai.api-963.workers.dev/courriels";
 /** Poppins, servie par le site (licence SIL OFL) : aucune requête chez un tiers. */
 export const ADRESSE_POLICES = "https://megga-ai.api-963.workers.dev/polices";
+/** Les pages légales du pied (la toile les met sur megga.ai, qui ne se voit pas : même adresse provisoire que les images). */
+export const ADRESSE_SITE = "https://megga-ai.api-963.workers.dev";
 export const SUPPORT = "support@megga.ai";
-const ADRESSE_POSTALE = "584 Castro St, San Francisco, CA 94114";
+const ADRESSE_POSTALE = "MEGGA Inc., 584 Castro St, Ste 4108, San Francisco, CA 94114";
 
 /** Les deux palettes de la maquette. */
 export type Palette = "clair" | "sombre";
 /** Le thème de l'e-mail : celui que le client a choisi dans l'app ; « systeme » suit l'appareil (prefers-color-scheme). */
 export type Theme = Palette | "systeme";
-export const MASCOTTES = ["nilo", "brio", "kumo", "lumo", "mimo", "ouma", "tilo", "zephi"] as const;
-export type Mascotte = (typeof MASCOTTES)[number];
 
 /** Les gestes de « Compte modifié » (inventaire du 01.12.2026). Le dernier a son propre e-mail, `s-pasmoi`. */
 export const GESTES = [
@@ -51,17 +53,18 @@ export type Geste = (typeof GESTES)[number];
 /** L'état qui ouvre le titre et le sujet d'une alerte de règle. */
 export type EtatAlerte = "Alerte" | "Avertissement" | "Sans données" | "Rétabli" | "Rappel";
 
-/** L'agent du client : une de nos mascottes, ou sa propre image (adresse https, carrée), prioritaire. */
+/** L'agent du client : son prénom (les e-mails n'ont pas d'image d'agent). */
 export interface Agent {
   prenom: string;
-  mascotte?: Mascotte;
-  image?: string;
 }
 /** L'agent qui parle dans un e-mail : sa couleur (fiche de l'agent) colore la bulle. */
 export interface AgentParlant extends Agent {
   couleur: string;
 }
-/** Le rythme de l'abonnement, écrit après l'offre (« Plus, au mois »). */
+/**
+ * Le rythme de l'abonnement, écrit après l'offre (« Plus, au mois »). Le même type que commun/offres.ts, redit ici : le
+ * module n'importe rien, parce que la console en garde une copie à l'octet près, qui ne voit pas commun/offres.ts.
+ */
 export type Rythme = "mois" | "an";
 const RYTHMES: Record<Rythme, string> = { mois: "au mois", an: "à l'année" };
 /** Un moyen de paiement : « Visa », « 4242 ». */
@@ -123,8 +126,6 @@ export interface OptionsCourriel {
   images?: string;
   /** Où chercher Poppins. Par défaut ADRESSE_POLICES. */
   polices?: string;
-  /** L'année du pied de page. Par défaut l'année en cours. */
-  annee?: number;
 }
 
 export interface CourrielRendu {
@@ -135,12 +136,12 @@ export interface CourrielRendu {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Typographie : la fonction _fr de la maquette (gen.py), au caractère près.
+// Typographie : la fonction _fr de la maquette (gen.py), avec les mois en entier de la toile.
 
 /** Espaces insécables : avant : ; ? ! », après «, entre un nombre et son unité, dans les milliers, dans « 21 h 40 ». */
 export function francais(s: string): string {
   s = s.replace(/ ([:;?!»])/g, "\u00a0$1");
-  s = s.replace(/(\d) (h|min|CHF|€|crédits?|conversations?|janv\.|févr\.|mars|avr\.|mai|juin|juil\.|août|sept\.|oct\.|nov\.|déc\.)/g, "$1\u00a0$2");
+  s = s.replace(/(\d) (h|min|jours?|CHF|€|crédits?|conversations?|janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)/g, "$1\u00a0$2");
   s = s.replace(/(\d) (\d{3})/g, "$1\u00a0$2");
   s = s.replace(/(\d\u00a0h) (\d)/g, "$1\u00a0$2");
   return s.replace(/(«) /g, "$1\u00a0");
@@ -152,6 +153,30 @@ export function echapper(s: string): string {
 
 const T = (s: string) => echapper(francais(s));
 
+/** Les petits mots qui ne finissent jamais une ligne du titre ni d'une valeur : ils vont avec le mot qui les suit. */
+const PETITS_MOTS = "à|au|aux|de|du|des|le|la|les|un|une|en|se|a|et|ou|par|pour|sur|dans|chez|votre|vos|ce|cet|cette|son|sa|ses|il|elle";
+const PETIT_MOT = new RegExp(`(^|[ \u00a0])(${PETITS_MOTS}) `, "gi");
+/** Dans le titre, « jusqu'au » aussi ; une valeur du récapitulatif le garde sécable, sa colonne est étroite au téléphone. */
+const PETIT_MOT_TITRE = new RegExp(`(^|[ \u00a0])(${PETITS_MOTS}|jusqu'au|jusqu'à) `, "gi");
+
+/**
+ * Lier chaque petit mot au suivant par une espace insécable (« Votre essai se termine » ne se coupe pas après « se »,
+ * « Plus, au mois » pas après « au »), et « mot de passe » d'un tenant. Le titre et les valeurs du récapitulatif
+ * seulement : une phrase se coupe librement.
+ */
+export function lier(s: string, titre = true): string {
+  s = s.replace(/mot de passe/gi, (m) => m.replace(/ /g, "\u00a0"));
+  let avant: string;
+  do {
+    avant = s;
+    s = s.replace(titre ? PETIT_MOT_TITRE : PETIT_MOT, "$1$2\u00a0");
+  } while (s !== avant);
+  return s;
+}
+
+/** « e-mail » ne se coupe pas au trait d'union (« Nouvel e- | mail ») : Chromium y coupe une colonne étroite. */
+const sansCoupe = (html: string) => html.replace(/e-mail/g, '<span style="white-space:nowrap;">e-mail</span>');
+
 /** 1200 → « 1 200 » (l'espace devient insécable dans `francais`). */
 export function nombre(n: number): string {
   return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
@@ -159,9 +184,9 @@ export function nombre(n: number): string {
 
 const pluriel = (n: number, mot: string) => `${nombre(n)} ${mot}${Math.abs(n) >= 2 ? "s" : ""}`;
 
-const MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 
-/** Une date comme la maquette : « 1 déc. 2026 », ou « 4 déc. » sans l'année. `fuseau` : « Europe/Zurich », etc. */
+/** Une date comme la toile : « 1 décembre 2026 », ou « 4 décembre » sans l'année. `fuseau` : « Europe/Zurich », etc. */
 export function dateFr(d: Date, fuseau = "UTC", annee = true): string {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: fuseau, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(d).map((x) => [x.type, x.value]));
   return `${Number(p.day)} ${MOIS[Number(p.month) - 1]}${annee ? ` ${p.year}` : ""}`;
@@ -173,180 +198,43 @@ export function heureFr(d: Date, fuseau = "UTC"): string {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Les chasses de Poppins Medium à 24 px (sans interlettrage), mesurées une fois dans Chromium (02.12.2026), en 1/100 px.
-// Elles servent à couper le titre du téléphone à la main.
-
-const JEU = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~àâäáãåçéèêëíìîïñóòôöõúùûüýÿœæÀÂÄÁÃÅÇÉÈÊËÍÌÎÏÑÓÒÔÖÕÚÙÛÜÝŸŒÆß’‘“”«»…–—•·\u00a0\u202f€£°%×";
-const CHASSES = [624,770,775,2093,1560,1906,1826,413,1181,1181,1210,1714,540,1404,578,1234,1538,840,1385,1426,1553,1534,1541,1344,1531,1524,588,730,1469,1858,1416,1291,2460,1673,1512,1855,1702,1258,1236,1855,1692,634,1354,1519,1066,2117,1730,1882,1428,1889,1517,1450,1354,1656,1666,2398,1584,1452,1339,1164,1721,1162,1570,1915,610,1627,1627,1440,1627,1481,797,1627,1558,634,634,1330,634,2494,1558,1531,1627,1627,922,1282,893,1558,1382,1980,1198,1397,1130,1238,778,1238,1327,1627,1627,1627,1627,1627,1627,1440,1481,1481,1481,1481,634,634,634,634,1558,1531,1531,1531,1531,1531,1558,1558,1558,1558,1397,1397,2549,2604,1673,1673,1673,1673,1673,1673,1855,1258,1258,1258,1258,634,634,634,634,1730,1882,1882,1882,1882,1882,1656,1656,1656,1656,1452,1733,2590,2210,1678,581,581,1013,1013,1174,1174,1531,1699,2218,1109,586,624,312,1925,1550,1025,1906,1678];
-const CHASSE = new Map<string, number>([...JEU].map((c, i) => [c, CHASSES[i] / 100]));
-/** Un caractère absent de la table compte comme un « W » : on coupe trop tôt plutôt que trop tard. */
-const CHASSE_INCONNUE = 23.98;
-const INTERLETTRAGE = -0.6;
-
-/** La largeur d'un texte en Poppins Medium 24 px, interlettrage -0,6 px compris. */
-export function largeurTitre(s: string): number {
-  let l = 0;
-  for (const c of s) l += (CHASSE.get(c) ?? CHASSE_INCONNUE) + INTERLETTRAGE;
-  return l;
-}
-
-/**
- * Couper un titre en lignes de `largeur` px au plus, comme `text-wrap: balance` : le moins de lignes possible, puis les
- * lignes les plus égales entre elles. Les espaces insécables ne coupent pas ;
- * un mot plus long que la largeur reste seul sur sa ligne.
- */
-export function couperTitre(titre: string, largeur: number): string[] {
-  // Un groupe insécable (« 200 conversations ») ne se coupe jamais (Julien, 02.12.2026), même plus large que la ligne.
-  const mots = francais(titre).split(" ").filter(Boolean);
-  const espace = largeurTitre(" ");
-  const remplir = (l: number) => {
-    const lignes: string[][] = [];
-    let ligne: string[] = [];
-    let w = 0;
-    for (const m of mots) {
-      const lm = largeurTitre(m);
-      if (ligne.length && w + espace + lm > l) {
-        lignes.push(ligne);
-        ligne = [m];
-        w = lm;
-      } else {
-        w += (ligne.length ? espace : 0) + lm;
-        ligne.push(m);
-      }
-    }
-    if (ligne.length) lignes.push(ligne);
-    return lignes;
-  };
-  const n = remplir(largeur).length;
-  // Puis, à nombre de lignes égal, les lignes les plus égales : la plus petite somme des carrés des vides (comme Chromium).
-  const larg = mots.map(largeurTitre);
-  const ligne = (i: number, k: number) => larg.slice(i, k).reduce((a, b) => a + b, 0) + espace * (k - i - 1);
-  const memo = new Map<string, { cout: number; coupes: number[] }>();
-  const meilleur = (i: number, reste: number): { cout: number; coupes: number[] } => {
-    const cle = `${i}/${reste}`;
-    const vu = memo.get(cle);
-    if (vu) return vu;
-    let r = { cout: Infinity, coupes: [] as number[] };
-    if (reste === 1) {
-      const w = ligne(i, mots.length);
-      if (w <= largeur || mots.length - i === 1) r = { cout: (largeur - w) ** 2, coupes: [] };
-    } else {
-      for (let k = i + 1; k <= mots.length - reste + 1; k++) {
-        const w = ligne(i, k);
-        if (w > largeur && k - i > 1) break;
-        const suite = meilleur(k, reste - 1);
-        const cout = (largeur - w) ** 2 + suite.cout;
-        if (cout < r.cout) r = { cout, coupes: [k, ...suite.coupes] };
-      }
-    }
-    memo.set(cle, r);
-    return r;
-  };
-  const { cout, coupes } = meilleur(0, n);
-  if (!Number.isFinite(cout)) return remplir(largeur).map((l) => l.join(" "));
-  const bornes = [0, ...coupes, mots.length];
-  return bornes.slice(1).map((fin, i) => mots.slice(bornes[i], fin).join(" "));
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
-// Les jetons des deux thèmes (maquette, .clair et .sombre). Les traits à 8 % et 7 % sont posés à plat sur la couleur
-// qu'ils bordent : Outlook ne lit pas rgba, et un aplat se tient mieux dans les messageries.
+// Les jetons des deux thèmes. Le clair est celui des planches (fond #F3F6FB, phrase #3A3F48, récapitulatif sur le fond,
+// traits #D9E3F0) ; le Graphite reprend les variables sombres de la toile (app.css : --c-fond, --c-carte, --c-champ,
+// --c-texte, --c-texte-15, --c-texte-2, --c-texte-3, --c-trait, --c-accent). Que des aplats : Outlook ne lit pas rgba.
 
 interface Jetons {
   fond: string;
   carte: string;
+  /** Le bloc gris du récapitulatif, du code et de la demande. */
   champ: string;
   encre: string;
+  /** La phrase de la carte. */
+  texte: string;
+  /** Les libellés du récapitulatif, les liens du pied. */
   doux: string;
+  /** Le pied, la note. */
   faible: string;
   bleu: string;
   lien: string;
-  /** Le trait sur la carte (récapitulatif), sur le fond (bord de la carte), sur un champ (demande). */
+  /** Le trait entre deux lignes du récapitulatif. */
   trait: string;
-  traitFond: string;
-  traitChamp: string;
-  /** La barre du pied, à 45 % du faible sur le fond. */
-  barre: string;
 }
 
 const JETONS: Record<Palette, Jetons> = {
-  clair: { fond: "#f7fafe", carte: "#ffffff", champ: "#e8eef6", encre: "#010714", doux: "#5e636c", faible: "#6b717c", bleu: "#05379a", lien: "#05379a", trait: "#ebebec", traitFond: "#e3e7eb", traitChamp: "#d6dce4", barre: "#b8bcc4" },
-  sombre: { fond: "#121416", carte: "#1e2023", champ: "#27292d", encre: "#ecedef", doux: "#a0a3aa", faible: "#7c7f87", bleu: "#0866ff", lien: "#6ea3ff", trait: "#2e3032", traitFond: "#232426", traitChamp: "#36383c", barre: "#424449" },
+  clair: { fond: "#f3f6fb", carte: "#ffffff", champ: "#f3f6fb", encre: "#010714", texte: "#3a3f48", doux: "#5e636c", faible: "#6b717c", bleu: "#05379a", lien: "#05379a", trait: "#d9e3f0" },
+  sombre: { fond: "#121416", carte: "#1e2023", champ: "#27292d", encre: "#ecedef", texte: "#c9cbd1", doux: "#a0a3aa", faible: "#7c7f87", bleu: "#0866ff", lien: "#6ea3ff", trait: "#37393e" },
 };
 
 const POPPINS = "Poppins, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
-const FIGTREE = "Figtree, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Les mesures de la maquette.
+// Les mesures de la toile (.ml, .ml.tel).
 
-const COLONNE = 520; // 560 px moins 20 px de chaque côté
-const PAD_X = 32; // la carte : 36 32 32
-const PAD_HAUT = 36;
-const PAD_BAS = 32;
-const ECART = 20; // l'écart entre deux blocs de la carte
-const LIGNE_TITRE = 30;
-const TITRE_MAX = 330;
-/** Sous 480 px d'écran, la carte fait moins de 440 px : c'est le téléphone de la maquette. */
+const COLONNE = 520;
+/** Sous 480 px d'écran, la mise en page du téléphone (T-Mail-*) : marges, carte et titre resserrés, lien sous le bouton. */
 const ECRAN_TELEPHONE = 479;
-/** Sous 360 px d'écran, la carte de la maquette ne tient plus telle quelle (voir `etroit`). */
-const ECRAN_ETROIT = 359;
-/**
- * La carte sur l'iPhone de 390 px où Julien a validé la maquette : l'écran moins les 20 px de chaque côté de la colonne.
- * Le titre du téléphone est coupé pour cette largeur ; sur un écran plus étroit, il se replie de lui-même.
- */
-export const CARTE_TELEPHONE = 390 - 40;
-/** La carte la plus étroite qu'on vise (iPhone de 375 px), pour les messageries qui ignorent @media. */
-const CARTE_ETROITE = 375 - 40;
-/** La carte d'un écran de 320 px (iPhone SE de première génération), pour la troisième coupure du titre. */
-const CARTE_MINI = 320 - 40;
-/** Sous 360 px : titre à côté de la mascotte en 20/26 px, carte à 20 px de marge intérieure. */
-const TITRE_ETROIT = 20;
-const LIGNE_ETROITE = 26;
-const PAD_X_ETROIT = 20;
-
-/** Une mascotte en coin : son image (sans thème ni extension), sa largeur et sa hauteur affichées, ses réglages. */
-interface Scene {
-  image: string;
-  largeur: number;
-  hauteur: number;
-  gauche: number;
-  titreMin?: number;
-  titreMax?: number;
-}
-
-// Les vingt scènes de la maquette v55 (largeur, ratio, gauche, titre_min, titre_max), hauteur = largeur × ratio arrondie.
-const sc = (image: string, largeur: number, ratio: number, gauche = 6, titreMin?: number, titreMax?: number): Scene => ({ image, largeur, hauteur: Math.round(largeur * ratio), gauche, titreMin, titreMax });
-const PLAFOND = sc("a-plafond", 123, 790 / 930, 8, 74, 230);
-const REFUS = sc("a-refus", 115, 800 / 905, 6, 78);
-const INSCRIT = sc("p-inscrit", 116, 800 / 980, 6, 72);
-const FILLEUL = sc("p-filleul", 124, 800 / 880, 20, 82);
-const PARRAIN = sc("p-parrain", 128, 800 / 760, 14, 96);
-const SCENES: Partial<Record<IdCourriel, Scene>> = {
-  "a-refus": REFUS,
-  "a-usage": { ...REFUS, titreMax: 250 },
-  "a-pause": sc("a-pause", 138, 810 / 920, 6, 88),
-  "a-essai": sc("a-essai", 112, 1150 / 1300),
-  "a-renouvellement": sc("a-renouvellement", 106, 820 / 930),
-  "a-plafond": PLAFOND,
-  "a-epuises": sc("a-epuises", 142, 760 / 860, 6, 96),
-  "a-reste": sc("a-reste", 118, 700 / 880, 6, 72),
-  "p-inscrit": INSCRIT,
-  "p-filleul": FILLEUL,
-  "p-parrain": PARRAIN,
-  "p-plafond": PLAFOND,
-  "e-inscrit": INSCRIT,
-  "e-filleul": { ...FILLEUL, titreMax: 250 },
-  "e-parrain": PARRAIN,
-  "e-plafond": PLAFOND,
-  "n-bienvenue": sc("n-bienvenue", 144, 760 / 1110, 12, 72),
-  "n-achat": sc("n-achat", 130, 700 / 920, 8, 72, 230),
-  "n-offerts": sc("n-offerts", 112, 820 / 880, 8, 76),
-  "n-remboursement": sc("n-remboursement", 112, 1, 8, 80, 240),
-};
-
-/** Les e-mails qui ne portent jamais de mascotte : codes, sécurité, alertes internes, suppression du compte. */
-const SANS_MASCOTTE = /^(c-|s-|i-|n-suppression$)/;
+const ECART = 18; // l'écart entre deux blocs de la carte
+const ECART_ACTIONS = 24; // 18 + 6 au-dessus du bouton
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Le modèle commun : ce que la carte affiche, une fois les données de l'e-mail lues.
@@ -360,9 +248,6 @@ interface Modele {
   apercu: string;
   titre: string;
   intro?: string;
-  scene?: Scene & { fichier: string };
-  visage?: string;
-  jauge?: [number, string];
   details?: [string, string][];
   corps?: string[];
   code?: string;
@@ -374,7 +259,7 @@ interface Modele {
   note?: string;
   bouton?: Lien;
   lien?: Lien;
-  /** « Besoin d'aide ? » au pied. */
+  /** Le lien « Aide » du pied (sans lui quand le bouton écrit déjà au support, et sur les alertes internes). */
   aide: boolean;
 }
 
@@ -402,21 +287,6 @@ function verifierCouleur(c: string): string {
   return c;
 }
 
-/** Le visage rond d'un agent : son image à lui, sinon la mascotte. */
-function visageAgent(a: Agent, images: string): string {
-  if (a.image) return verifierUrl(a.image);
-  return `${images}/visage-${a.mascotte ?? "nilo"}.png`;
-}
-
-/**
- * Un groupe de mots qui ne se coupe pas (espaces insécables) : les titres repris de la toile, plus longs que ceux de v55,
- * se replient à côté de la mascotte, et une ligne se coupe au sens, jamais au milieu d'un groupe (« du | mois »).
- */
-const lie = (s: string) => s.replace(/ /g, "\u00a0");
-
-/** Le point final d'une phrase ; après une abréviation (« 30 nov. »), son point suffit. */
-const finDePhrase = (s: string) => (s.endsWith(".") ? s : `${s}.`);
-
 /** Couper un message pour le texte caché : 60 caractères au plus, à un espace, sans ponctuation finale, puis « … ». */
 function resume(s: string, max = 60): string {
   if (s.length <= max) return s;
@@ -434,7 +304,7 @@ const CODES: Record<IdCode, { sujet: string; titre: string; intro: string; apres
   "c-equipe": { sujet: "Votre code de connexion à la console", titre: "Connexion à la console", intro: "Une connexion à la console avec votre mot de passe attend ce code pour s'ouvrir." },
 };
 
-function modele(d: DonneesCourriel, images: string): Modele {
+function modele(d: DonneesCourriel): Modele {
   const support = `mailto:${SUPPORT}`;
   const b = (texte: string, url: string): Lien => ({ texte, url: verifierUrl(url) });
   switch (d.id) {
@@ -515,7 +385,6 @@ function modele(d: DonneesCourriel, images: string): Modele {
         sujet: `${d.agent.prenom} vous a répondu`,
         apercu: d.apercu ?? resume(d.message),
         titre: `${d.agent.prenom} vous a répondu`,
-        visage: visageAgent(d.agent, images),
         bulle: { texte: d.message, couleur: verifierCouleur(d.agent.couleur) },
         bouton: b("Répondre", d.lien),
         aide: true,
@@ -525,20 +394,18 @@ function modele(d: DonneesCourriel, images: string): Modele {
         sujet: `${d.agent.prenom} attend votre accord`,
         apercu: d.apercu ?? d.action,
         titre: `${d.agent.prenom} attend votre accord`,
-        visage: visageAgent(d.agent, images),
         demande: { titre: d.action, lignes: d.lignes },
         bouton: b("Voir et valider", d.lien),
         aide: true,
       };
     case "a-refus":
-      // Repris de la toile (Mail-Paiement-refuse, T-Mail-Paiement-refuse) : le montant et la date passent dans le titre, la
-      // phrase dit quand l'agent se met en pause ; ni accroche ni récapitulatif. La mascotte, l'aperçu et la ligne d'aide
-      // restent ceux de v55, que la toile n'a pas.
+      // Toile (Mail-Paiement-refuse) : le montant et la date dans le titre, la phrase dit quand l'agent se met en pause.
+      // La toile n'a pas d'aperçu : celui de v55 reste.
       return {
         sujet: `Paiement de ${d.montant} refusé`,
         apercu: `Abonnement MEGGA, échéance du ${d.date}`,
-        titre: `Le paiement ${lie(`de ${d.montant}`)} ${lie(`du ${d.date}`)} ${lie("a été refusé")}`,
-        corps: [finDePhrase(`Sans paiement, ${d.agent.prenom} se met en pause le ${d.datePause}`)],
+        titre: `Le paiement de ${d.montant} du ${d.date} a été refusé`,
+        corps: [`Sans paiement, ${d.agent.prenom} se met en pause le ${d.datePause}.`],
         bouton: b("Payer", d.lien),
         aide: true,
       };
@@ -550,7 +417,6 @@ function modele(d: DonneesCourriel, images: string): Modele {
         corps: [`Le paiement de ${d.montant} du ${d.date} n'a pas abouti.`],
         bouton: b("Payer", d.lien),
         aide: true,
-        ...agentEnScene(d.id, d.agent),
       };
     case "a-veille":
       // Absent de v55, repris de la toile (Mail-Veille, 30 jours sans visite après une résiliation ; conditions, § 11) :
@@ -574,8 +440,7 @@ function modele(d: DonneesCourriel, images: string): Modele {
         aide: true,
       };
     case "a-essai":
-      // Repris de la toile (Mail-Essai, T-Mail-Essai) : l'offre suivie de son rythme (« Plus, au mois »). Le reste était
-      // déjà celui de la toile ; la mascotte, l'aperçu et la ligne d'aide restent ceux de v55, que la toile n'a pas.
+      // Toile (Mail-Essai) : l'offre suivie de son rythme (« Plus, au mois »). La toile n'a pas d'aperçu : celui de v55 reste.
       return {
         sujet: `Votre essai se termine le ${d.date}`,
         apercu: `Offre ${d.offre}, ${d.prix} le ${d.date}`,
@@ -591,19 +456,18 @@ function modele(d: DonneesCourriel, images: string): Modele {
         titre: `Votre abonnement se renouvelle dans ${pluriel(d.jours, "jour")}`,
         details: [["Offre", d.offre], [`Le ${d.date}`, d.prix]],
         // Absente de v55, reprise de la toile (Mail-Renouvellement), dont la note la rattache à l'avis de non-reconduction
-        // (loi Chatel, conditions, § 9). Le reste suit v55, mise en page comprise : la phrase vient sous le récapitulatif,
-        // comme a-usage. Le délai du rappel (30 jours, abonnement.ts) et la forme de l'avis ne sont pas jugés ici.
+        // (loi Chatel, conditions, § 9) ; comme toute phrase, elle vient avant le récapitulatif. Le délai du rappel
+        // (30 jours, abonnement.ts) et la forme de l'avis ne sont pas jugés ici.
         corps: ["Vous pouvez résilier avant cette date."],
         bouton: b("Gérer mon abonnement", d.lien),
         aide: true,
       };
     case "a-plafond":
-      // Repris de la toile (Mail-Plafond, T-Mail-Plafond) : le plafond passe dans le titre, sans jauge ni phrase. La
-      // mascotte, l'aperçu et la ligne d'aide restent ceux de v55, que la toile n'a pas.
+      // Toile (Mail-Plafond) : le plafond dans le titre, sans phrase. La toile n'a pas d'aperçu : celui de v55 reste.
       return {
         sujet: "Plafond du mois atteint",
         apercu: `Plafond de l'usage : ${d.plafond}`,
-        titre: `${lie("Plafond du mois")} atteint : ${d.plafond}`,
+        titre: `Plafond du mois atteint : ${d.plafond}`,
         lien: b("Acheter des crédits", d.lienCredits),
         bouton: b("Changer le plafond", d.lien),
         aide: true,
@@ -619,23 +483,22 @@ function modele(d: DonneesCourriel, images: string): Modele {
         aide: true,
       };
     case "a-epuises":
-      // Repris de la toile (Mail-Credits-epuises, T-Mail-Credits-epuises) : « du mois » dans l'objet et le titre, la date
-      // de fin dans le titre, sans jauge. La mascotte, l'aperçu et la ligne d'aide restent ceux de v55, que la toile n'a pas.
+      // Toile (Mail-Credits-epuises) : « du mois » dans l'objet et le titre, la date de fin dans le titre. La toile n'a pas
+      // d'aperçu : celui de v55, avec « du mois » comme l'objet.
       return {
         sujet: "Vos crédits du mois sont épuisés",
-        apercu: `Crédits épuisés jusqu'au ${d.fin}`,
-        titre: `${lie("Crédits du mois")} épuisés ${lie(`jusqu'au ${d.fin}`)}`,
+        apercu: `Crédits du mois épuisés jusqu'au ${d.fin}`,
+        titre: `Crédits du mois épuisés jusqu'au ${d.fin}`,
         lien: d.lienUsage ? b("Continuer à l'usage", d.lienUsage) : undefined,
         bouton: b("Acheter des crédits", d.lien),
         aide: true,
       };
     case "a-reste":
-      // Repris de la toile (Mail-Credits-20, T-Mail-Credits-20) : la date de fin passe dans le titre, sans jauge. La
-      // mascotte, l'aperçu et la ligne d'aide restent ceux de v55, que la toile n'a pas.
+      // Toile (Mail-Credits-20) : la date de fin dans le titre. La toile n'a pas d'aperçu : celui de v55 reste.
       return {
         sujet: "Il vous reste 20 % de vos crédits",
         apercu: `Il reste ${pluriel(d.reste, "crédit")} jusqu'au ${d.fin}`,
-        titre: `Il reste ${pluriel(d.reste, "crédit")} ${lie(`jusqu'au ${d.fin}`)}`,
+        titre: `Il reste ${pluriel(d.reste, "crédit")} jusqu'au ${d.fin}`,
         lien: d.lienUsage ? b("Continuer à l'usage", d.lienUsage) : undefined,
         bouton: b("Acheter des crédits", d.lien),
         aide: true,
@@ -746,7 +609,6 @@ function modele(d: DonneesCourriel, images: string): Modele {
         details: [["Votre agent", d.agent.prenom], ["Essai", `Jusqu'au ${d.finEssai}`]],
         bouton: b(`Parler à ${d.agent.prenom}`, d.lien),
         aide: true,
-        ...agentEnScene(d.id, d.agent),
       };
     case "n-achat":
       return {
@@ -789,144 +651,19 @@ function modele(d: DonneesCourriel, images: string): Modele {
   }
 }
 
-/** « Pause » et « Bienvenue » : la scène de la mascotte de l'agent ; le visage rond seulement si le client a mis son image. */
-function agentEnScene(id: "a-pause" | "n-bienvenue", a: Agent): Pick<Modele, "visage" | "scene"> {
-  if (a.image) return { visage: verifierUrl(a.image) };
-  const s = SCENES[id]!;
-  const m = a.mascotte ?? "nilo";
-  return { scene: { ...s, fichier: m === "nilo" ? s.image : `${s.image}-${m}` } };
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 // Le rendu HTML.
 
 const attr = (s: string) => echapper(s);
 
-/** La mise en page d'une mascotte en coin : ordinateur (titre centré) et téléphone (titre à droite, coupé à la main). */
-interface Coin {
-  s: Scene & { fichier: string };
-  cote: number; // la cellule de la mascotte (gauche + largeur)
-  droite: number; // la cellule vide à droite, de même largeur sauf ajustement de quelques pixels
-  titreMax: number;
-  decalage: number; // le titre descend au milieu de son titre_min, sur ordinateur
-  apresOrdi: number; // l'écart qui suit la rangée du titre, sur ordinateur
-  apresTel: number;
-  largeurTel: number;
-  hautTel: number;
-  gaucheTel: number;
-  /** Le haut du titre du téléphone sous le bord de la carte (36 px) : ses yeux. */
-  pt: number;
-  lignesTel: string[];
-  /** La largeur pour laquelle ces lignes sont coupées. */
-  dispoTel: number;
-  /**
-   * Sous 360 px : les lignes du titre, coupées pour une carte de 280 px, leur taille (20 px, moins quand un groupe insécable
-   * ne tiendrait pas à côté de la mascotte), leur interligne, l'écart qui suit, et l'écran sous lequel ce titre remplace
-   * celui du téléphone (359 px, ou 389 px quand le groupe insécable dépasse la largeur du titre du téléphone).
-   */
-  lignesEtroit: string[];
-  dispoEtroit: number;
-  apresEtroit: number;
-  tailleEtroite: number;
-  ligneEtroite: number;
-  basculeEtroit: number;
-  /** Entre 360 et 389 px, la taille, l'interligne et l'écart du titre étroit, quand il bascule dès 389 px. */
-  bande?: { taille: number; ligne: number; apres: number };
-}
-
-function coin(s: Scene & { fichier: string }, titre: string, recapSuit: boolean): Coin {
-  const cote = s.gauche + s.largeur;
-  const titreMax = s.titreMax ?? TITRE_MAX;
-  // Ordinateur : la cellule du titre est la carte moins deux fois la mascotte. Un titre qui tient sur une ligne dans la
-  // maquette mais déborde de quelques pixels ici rogne la cellule vide de droite (décalage de 8 px au plus).
-  let centre = COLONNE - 2 * cote;
-  let droite = cote;
-  const une = largeurTitre(francais(titre)) + 2;
-  if (une > centre && une - centre <= 16 && une <= titreMax) {
-    droite = cote - Math.ceil(une - centre);
-    centre = COLONNE - cote - droite;
-  }
-  const lignesOrdi = couperTitre(titre, Math.min(centre, titreMax)).length;
-  const marge = ECART + (recapSuit ? 14 : 0);
-  const hautTitre = Math.max(lignesOrdi * LIGNE_TITRE, s.titreMin ?? 0);
-  // Le titre est centré en hauteur dans son titre_min (align-items: center de la maquette).
-  const decalage = Math.round((hautTitre - lignesOrdi * LIGNE_TITRE) / 2);
-  const apresOrdi = Math.max(0, PAD_HAUT + hautTitre + marge - Math.max(10 + s.hauteur, PAD_HAUT + decalage + lignesOrdi * LIGNE_TITRE));
-  // Téléphone (maquette v43 et v55) : mascotte à 80 %, titre à 10 px d'elle, première ligne à la hauteur des yeux.
-  const largeurTel = Math.round(s.largeur * 0.8);
-  const hautTel = Math.round(largeurTel * (s.hauteur / s.largeur));
-  const gaucheTel = Math.max(0, Math.round(10 - largeurTel * 0.1));
-  const pt = Math.max(0, Math.round(10 + hautTel * 0.3 - 36 - 14));
-  const mh = Math.max(0, Math.round(10 + hautTel * 0.95 - 36));
-  const dispoTel = dispoTelephone(s);
-  const lignesTel = couperTitre(titre, dispoTel);
-  const blocTel = pt + lignesTel.length * LIGNE_TITRE;
-  const apresTel = Math.max(0, PAD_HAUT + Math.max(mh, blocTel) + marge - Math.max(10 + hautTel, PAD_HAUT + blocTel));
-  // Sous 360 px : même mascotte, même place du titre, carte de 280 px et titre en 20 px. La coupure se calcule en unités
-  // du titre de 24 px (les chasses de la table), la largeur ramenée à cette taille.
-  const dispoEtroit = dispoTelephone(s, CARTE_MINI);
-  // Un groupe insécable plus large que la place à côté de la mascotte (« 200 conversations ») ne se coupe pas : le titre
-  // étroit prend la taille qui le fait tenir. La place réelle va de la mascotte au bord de la carte, moins 8 px (mesuré à
-  // 320 px : 153 px pour e-filleul, 156 px pour e-parrain), et il prend le relais sous 390 px (la largeur de la maquette) :
-  // plus étroit, celui du téléphone élargirait la carte (8 px de défilement mesurés à 375 px).
-  const groupeMax = Math.max(...francais(titre).split(" ").filter(Boolean).map(largeurTitre));
-  const dispoReel = (carte: number) => carte - (s.gauche + largeurTel) - 8;
-  const serre = groupeMax > (dispoEtroit * 24) / TITRE_ETROIT;
-  const tailleEtroite = serre ? Math.min(TITRE_ETROIT, Math.floor((24 * dispoReel(CARTE_MINI)) / groupeMax)) : TITRE_ETROIT;
-  const ligneEtroite = Math.round((tailleEtroite * LIGNE_ETROITE) / TITRE_ETROIT);
-  const lignesEtroit = serre ? couperTitre(titre, (dispoReel(CARTE_MINI) * 24) / tailleEtroite) : couperTitre(titre, (dispoEtroit * 24) / TITRE_ETROIT);
-  const basculeEtroit = groupeMax > dispoTel ? CARTE_TELEPHONE + 40 - 1 : ECRAN_ETROIT;
-  const apres = (lignes: number, ligne: number) => {
-    const bloc = pt + lignes * ligne;
-    return Math.max(0, PAD_HAUT + Math.max(mh, bloc) + marge - Math.max(10 + hautTel, PAD_HAUT + bloc));
-  };
-  const apresEtroit = apres(lignesEtroit.length, ligneEtroite);
-  // Entre 360 et 389 px, le même titre étroit en plus grand : la taille qui fait tenir le groupe à 360 px (21 px pour
-  // « 200 conversations »), tant que ses lignes sont les mêmes qu'en dessous ; sous 360 px, il redescend à tailleEtroite.
-  let bande: { taille: number; ligne: number; apres: number } | undefined;
-  if (basculeEtroit > ECRAN_ETROIT) {
-    // 6 px de marge : à 360 px, la cellule du titre est un peu plus étroite que ce calcul (3 px de défilement mesurés sans).
-    const place = dispoReel(ECRAN_ETROIT + 1 - 40) - 6;
-    const taille = Math.min(24, Math.floor((24 * place) / groupeMax));
-    const lignes = couperTitre(titre, (place * 24) / taille);
-    const ligne = Math.round((taille * LIGNE_ETROITE) / TITRE_ETROIT);
-    if (taille > tailleEtroite && lignes.join("|") === lignesEtroit.join("|")) bande = { taille, ligne, apres: apres(lignes.length, ligne) };
-  }
-  return { s, cote, droite, titreMax, decalage, apresOrdi, apresTel, largeurTel, hautTel, gaucheTel, pt, lignesTel, dispoTel, lignesEtroit, dispoEtroit, apresEtroit, tailleEtroite, ligneEtroite, basculeEtroit, bande };
-}
-
-/** La largeur disponible pour le titre du téléphone (exposée pour les essais). */
-export function largeurTitreTelephone(id: IdCourriel): number | undefined {
-  const s = SCENES[id];
-  return s ? dispoTelephone(s) : undefined;
-}
-
 /**
- * La largeur du titre du téléphone, comme la maquette la donne au navigateur (gen.py, --pl) : la carte moins ses 32 px de
- * droite, moins le début du titre (gauche + 90 % de la mascotte réduite + 10 px), et jamais plus que titre_max.
+ * Les traits d'un point d'écran (Julien, liserés très fins). En ligne, une bordure d'un pixel : Gmail, Outlook pour Windows
+ * et Yahoo ignorent box-shadow, ils la gardent. Ailleurs, cette feuille la remplace par une ombre de 0,5 px, un seul point
+ * d'écran, comme le `--fin` de la toile. Elle passe par un sélecteur d'attribut, que ces messageries ne lisent pas, dans un
+ * bloc à part pour qu'un refus n'emporte rien d'autre. La carte n'a pas de contour : la toile n'en a pas.
  */
-function dispoTelephone(s: Scene, carte = CARTE_TELEPHONE): number {
-  const largeurTel = Math.round(s.largeur * 0.8);
-  const debut = PAD_X + Math.max(0, Math.round(s.gauche + largeurTel * 0.9 + 10 - PAD_X));
-  return Math.min(s.titreMax ?? TITRE_MAX, carte - PAD_X - debut);
-}
-
-function styleTitre(): string {
-  return `margin:0;font-family:${POPPINS};font-weight:500;font-size:24px;line-height:${LIGNE_TITRE}px;letter-spacing:-0.6px;`;
-}
-
-/**
- * Les contours d'un point d'écran (Julien, liserés très fins). En ligne, une bordure d'un pixel : Gmail, Outlook pour
- * Windows et Yahoo ignorent box-shadow, ils la gardent (Julien, 02.12.2026 : « garde la bordure dans Gmail »). Ailleurs,
- * cette feuille la remplace par une ombre de 0,5 px, qui fait un seul point d'écran. Elle passe par des sélecteurs
- * d'attribut, que ces messageries ne lisent pas, dans un bloc à part pour qu'un refus n'emporte rien d'autre.
- */
-function ombresFines(j: Jetons): string {
-  return (
-    `[data-m="carte"]{border:0!important;box-shadow:0 0 0 0.5px ${j.traitFond}!important;}` +
-    `[data-m="trait"]{border-left:0!important;box-shadow:inset 0.5px 0 0 ${j.trait}!important;}` +
-    `[data-m="trait-champ"]{border-top:0!important;box-shadow:inset 0 0.5px 0 ${j.traitChamp}!important;}`
-  );
+function traitsFins(j: Jetons): string {
+  return `[data-m="trait"]{border-top:0!important;box-shadow:inset 0 0.5px 0 ${j.trait}!important;}`;
 }
 
 /**
@@ -939,245 +676,131 @@ function sombreSysteme(): string {
     `@media (prefers-color-scheme:dark){` +
     `.m-fond{background-color:${g.fond}!important;}` +
     `.m-fond-c{color:${g.fond}!important;}` +
-    `.m-carte{background-color:${g.carte}!important;border-color:${g.traitFond}!important;box-shadow:0 0 0 0.5px ${g.traitFond}!important;}` +
+    `.m-carte{background-color:${g.carte}!important;}` +
     `.m-champ{background-color:${g.champ}!important;}` +
     `.m-bleu{background-color:${g.bleu}!important;}` +
     `.m-encre{color:${g.encre}!important;}` +
+    `.m-texte{color:${g.texte}!important;}` +
     `.m-doux{color:${g.doux}!important;}` +
     `.m-faible{color:${g.faible}!important;}` +
     `.m-lien{color:${g.lien}!important;}` +
-    `.m-barre{color:${g.barre}!important;}` +
-    `.m-trait{border-left-color:${g.trait}!important;box-shadow:inset 0.5px 0 0 ${g.trait}!important;}` +
-    `.m-trait-champ{border-top-color:${g.traitChamp}!important;box-shadow:inset 0 0.5px 0 ${g.traitChamp}!important;}` +
+    `.m-trait{border-top-color:${g.trait}!important;box-shadow:inset 0 0.5px 0 ${g.trait}!important;}` +
     `.m-img-clair{display:none!important;}` +
     `.m-img-sombre{display:block!important;max-height:none!important;overflow:visible!important;}` +
     `}`
   );
 }
 
-function html(m: Modele, theme: Theme, images: string, polices: string, annee: number): { html: string; coin?: Coin } {
+function html(m: Modele, theme: Theme, images: string, polices: string): string {
   const palette: Palette = theme === "sombre" ? "sombre" : "clair";
   const j = JETONS[palette];
   const systeme = theme === "systeme";
-  const recapSuit = !!m.details?.length && !m.jauge;
-  const c = m.scene ? coin(m.scene, m.titre, recapSuit) : undefined;
-  const texte = `font-family:${FIGTREE};`;
+  const police = (poids: 400 | 500, taille: number, ligne: number) => `font-family:${POPPINS};font-weight:${poids};font-size:${taille}px;line-height:${ligne}px;`;
   const classes = (...c: string[]) => (c.filter(Boolean).length ? ` class="${c.filter(Boolean).join(" ")}"` : "");
 
   /**
-   * Une image opaque (logo, mascotte) : celle du thème ; en « systeme », les deux, celle du Graphite masquée par défaut
-   * (Gmail et les messageries sans prefers-color-scheme ne montrent que le clair, sans trou ni doublon).
+   * Le logo, opaque : celui du thème ; en « systeme », les deux, celui du Graphite masqué par défaut (Gmail et les
+   * messageries sans prefers-color-scheme ne montrent que le clair, sans trou ni doublon). Le logo de la toile est en SVG,
+   * que Gmail et Outlook n'affichent pas : le même, en PNG.
    */
-  const imageOpaque = (fichier: (t: Palette) => string, classe: string, w: number, h: number, alt: string) => {
+  const logo = () => {
     const balise = (t: Palette, cache: boolean) =>
-      `<img${classes(classe, systeme ? `m-img-${t}` : "")} src="${attr(fichier(t))}" width="${w}" height="${h}" alt="${alt}" style="display:${cache ? "none" : "block"};width:${w}px;height:${h}px;border:0;outline:none;text-decoration:none;${cache ? "max-height:0;overflow:hidden;mso-hide:all;" : ""}">`;
+      `<img${classes(systeme ? `m-img-${t}` : "")} src="${attr(`${images}/logo-${t}.png`)}" width="83" height="18" alt="MEGGA" style="display:${cache ? "none" : "block"};margin:0 auto;width:83px;height:18px;border:0;outline:none;text-decoration:none;${cache ? "max-height:0;overflow:hidden;mso-hide:all;" : ""}">`;
     // Word (Outlook pour Windows) ne lit pas display:none sur une image : la version cachée lui est retirée.
     return systeme ? balise("clair", false) + `<!--[if !mso]><!-->${balise("sombre", true)}<!--<![endif]-->` : balise(palette, false);
   };
 
-  // Les blocs de la carte, dans l'ordre de la maquette : titre, jauge, récapitulatif, texte, code, bulle, demande, note, bouton.
-  const blocs: { html: string; haut: number; classe?: string; brut?: boolean }[] = [];
-
-  if (c) {
-    const s = c.s;
-    // Sans feuille de style (messageries qui ignorent @media), le téléphone garde la mise en page de l'ordinateur : une
-    // largeur minimale empêche alors le titre de tomber à un mot par ligne (la cellule vide de droite cède la place).
-    const mini = Math.max(0, Math.min(200, CARTE_ETROITE - c.cote - 16));
-    const titreOrdi = `<h1 class="m-t-ordi m-encre" style="${styleTitre()}color:${j.encre};min-width:${mini}px;max-width:${c.titreMax}px;margin:0 auto;text-align:center;text-wrap:balance;">${T(m.titre)}</h1>`;
-    const titreTel =
-      `<div class="m-t-tel" style="display:none;max-height:0;overflow:hidden;mso-hide:all;">` +
-      `<table role="presentation" align="left" cellpadding="0" cellspacing="0" border="0"><tr><td class="m-t-lignes m-encre" style="${styleTitre()}color:${j.encre};text-align:center;">` +
-      c.lignesTel.map((l) => echapper(l)).join("<br>") +
-      `</td></tr></table></div>` +
-      // Sous 360 px, une troisième coupure : toujours collée à la mascotte, aussi large que sa ligne la plus longue.
-      `<div class="m-t-etroit" style="display:none;max-height:0;overflow:hidden;mso-hide:all;">` +
-      `<table role="presentation" align="left" cellpadding="0" cellspacing="0" border="0"><tr><td class="m-t-etroit-l m-encre" style="${styleTitre()}font-size:${(c.bande ?? { taille: c.tailleEtroite }).taille}px;line-height:${(c.bande ?? { ligne: c.ligneEtroite }).ligne}px;letter-spacing:-0.5px;color:${j.encre};text-align:center;">` +
-      c.lignesEtroit.map((l) => echapper(l)).join("<br>") +
-      `</td></tr></table></div>`;
-    blocs.push({
-      brut: true,
-      haut: 0,
-      html:
-        `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>` +
-        `<td class="m-coin-g" valign="top" width="${s.largeur}" style="width:${s.largeur}px;padding:10px 0 0 ${s.gauche}px;">` +
-        imageOpaque((t) => `${images}/${s.fichier}-${t}.png`, "m-coin-img", s.largeur, s.hauteur, "") +
-        `</td>` +
-        `<td class="m-coin-t" valign="top" align="center" style="padding:${PAD_HAUT + c.decalage}px 0 0;">${titreOrdi}${titreTel}</td>` +
-        `<td class="m-coin-d" width="${c.droite}" style="width:${c.droite}px;font-size:0;line-height:0;">&nbsp;</td>` +
-        `</tr></table>`,
-    });
-  } else if (m.visage) {
-    // Visage et titre côte à côte, centrés ensemble ; un titre trop long pour la carte passe sur deux lignes.
-    blocs.push({
-      haut: PAD_HAUT,
-      html:
-        `<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;"><tr>` +
-        `<td valign="middle" width="44" style="width:44px;padding-right:12px;"><img class="m-champ" src="${attr(m.visage)}" width="44" height="44" alt="" style="display:block;width:44px;height:44px;border:0;border-radius:50%;background-color:${j.champ};"></td>` +
-        `<td valign="middle"><h1 class="m-encre" style="${styleTitre()}color:${j.encre};max-width:${TITRE_MAX}px;text-align:center;text-wrap:balance;">${T(m.titre)}</h1></td>` +
-        `</tr></table>`,
-    });
-  } else {
-    blocs.push({ haut: PAD_HAUT, html: `<h1 class="m-encre" style="${styleTitre()}color:${j.encre};max-width:${TITRE_MAX}px;margin:0 auto;text-align:center;text-wrap:balance;">${T(m.titre)}</h1>` });
-  }
-
-  // L'écart du premier bloc après une mascotte en coin est calculé (rangée du titre, hauteur de la mascotte, titre_min).
-  let premier = true;
-  const pousser = (h: string, recap = false) => {
-    const haut = c && premier ? c.apresOrdi : ECART + (recap && m.scene ? 14 : 0);
-    blocs.push({ html: h, haut, classe: c && premier ? "m-apres" : undefined });
-    premier = false;
-  };
-
-  if (m.jauge) {
-    const [p, legende] = m.jauge;
-    const plein = (largeur: string) =>
-      `<td class="m-bleu"${largeur ? ` width="${largeur}"` : ""} bgcolor="${j.bleu}" style="${largeur ? `width:${largeur};` : ""}height:8px;background-color:${j.bleu};border-radius:99px;font-size:0;line-height:0;">&nbsp;</td>`;
-    const piste = p <= 0 ? `<td style="height:8px;font-size:0;line-height:0;">&nbsp;</td>` : p >= 100 ? plein("") : `${plein(`${p}%`)}<td style="font-size:0;line-height:0;">&nbsp;</td>`;
-    pousser(
-      `<table class="m-champ" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${j.champ}" style="width:100%;background-color:${j.champ};border-radius:99px;border-collapse:separate;"><tr>${piste}</tr></table>` +
-        `<div class="m-doux" style="${texte}padding-top:8px;font-size:13px;line-height:19px;color:${j.doux};text-align:center;">${T(legende)}</div>`,
+  /** Un bloc gris arrondi de lignes « libellé à gauche, valeur à droite » (.ml-recap), avec un titre au besoin. */
+  const recap = (lignes: [string, string][], titre?: string) => {
+    const rangs = lignes
+      .map(([l, v], i) => {
+        // Chaque ligne est son propre tableau, comme les lignes flex de la toile : un long libellé ne serre pas la valeur
+        // d'une autre ligne. Le trait entre deux lignes, jamais au-dessus de la première (.ml-l+.ml-l). Une valeur ne se
+        // coupe qu'entre deux mots ; une adresse e-mail, d'un seul tenant, se coupe après « @ », sinon n'importe où.
+        const trait = (role: string) => (i ? ` class="m-trait ${role}" data-m="trait"` : ` class="${role}"`);
+        const bord = i ? `border-top:1px solid ${j.trait};` : "";
+        return (
+          `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;border-spacing:0;"><tr><td${trait("m-doux")} valign="top" style="padding:11px 16px 11px 0;${bord}${police(400, 14.5, 21)}color:${j.doux};text-align:left;">${sansCoupe(T(l))}</td>` +
+          `<td${trait("m-encre")} valign="top" align="right" style="padding:11px 0;${bord}${police(500, 14.5, 21)}color:${j.encre};text-align:right;font-variant-numeric:tabular-nums;${v.includes("@") ? "overflow-wrap:anywhere;word-break:break-word;" : ""}">${echapper(lier(francais(v), false)).replace(/@/g, "@<wbr>")}</td></tr></table>`
+        );
+      })
+      .join("");
+    const tete = titre ? `<div class="m-encre" style="padding:11px 0 0;${police(500, 14.5, 21)}color:${j.encre};">${T(titre)}</div>` : "";
+    return (
+      `<table class="m-champ" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${j.champ}" style="width:100%;background-color:${j.champ};border-radius:14px;border-collapse:separate;"><tr><td style="padding:4px 16px;">` +
+      `${tete}${rangs}</td></tr></table>`
     );
-  }
+  };
+  const phrase = (p: string, couleur = j.texte, classe = "m-texte", taille: [number, number] = [15, 24]) =>
+    `<div class="${classe}" style="${police(400, taille[0], taille[1])}color:${couleur};text-align:left;">${T(p)}</div>`;
 
-  if (m.details?.length) {
-    // Le trait entre deux colonnes : une bordure d'un pixel en ligne, que Gmail, Outlook pour Windows et Yahoo gardent
-    // (ils ignorent box-shadow) ; ailleurs, ombresFines la remplace par une ombre intérieure de 0,5 px, un point d'écran.
-    const cellule = ([l, v]: [string, string], large: boolean, trait: boolean, haut: number) =>
-      `<td${trait ? ` class="m-trait" data-m="trait"` : ""} valign="top" align="center"${large ? ` colspan="2"` : ` width="50%"`} style="${large ? "" : "width:50%;"}padding:${4 + haut}px 8px 4px;text-align:center;${trait ? `border-left:1px solid ${j.trait};` : ""}">` +
-      `<div class="m-faible" style="${texte}font-size:13px;line-height:18px;color:${j.faible};overflow-wrap:anywhere;">${T(l)}</div>` +
-      `<div class="m-encre" style="padding-top:4px;font-family:${POPPINS};font-weight:500;font-size:17px;line-height:24px;color:${j.encre};overflow-wrap:anywhere;word-break:break-word;">${T(v).replace(/@/g, "@<wbr>")}</div></td>`;
-    let lignes = "";
-    for (let k = 0; k < m.details.length; k += 2) {
-      const duo = m.details.slice(k, k + 2);
-      const haut = k ? 10 : 0; // tr + tr td : 14 px au lieu de 4
-      lignes += duo.length === 2 ? `<tr>${cellule(duo[0], false, false, haut)}${cellule(duo[1], false, true, haut)}</tr>` : `<tr>${cellule(duo[0], true, false, haut)}</tr>`;
-    }
-    pousser(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;">${lignes}</table>`, true);
-  }
+  // Les blocs de la carte, dans l'ordre de la toile : titre, phrases, récapitulatif, puis le reste et les actions.
+  const blocs: { html: string; haut: number }[] = [];
+  const pousser = (h: string, haut = ECART) => blocs.push({ html: h, haut: blocs.length ? haut : 0 });
 
-  for (const p of m.corps ?? []) {
-    pousser(`<div class="m-doux" style="${texte}max-width:400px;margin:0 auto;font-size:15px;line-height:24px;color:${j.doux};text-align:center;text-wrap:balance;">${T(p)}</div>`);
-  }
-
+  pousser(`<h1 class="m-titre m-encre" style="margin:0;${police(500, 24, 31)}letter-spacing:-0.5px;color:${j.encre};text-align:left;text-wrap:balance;">${sansCoupe(echapper(lier(francais(m.titre))))}</h1>`);
+  for (const p of [...(m.intro ? [m.intro] : []), ...(m.corps ?? [])]) pousser(phrase(p));
+  if (m.details?.length) pousser(recap(m.details));
   if (m.code) {
     pousser(
-      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td class="m-champ m-encre" align="center" bgcolor="${j.champ}" style="background-color:${j.champ};border-radius:14px;padding:16px 0 16px 0.28em;font-family:${POPPINS};font-weight:500;font-size:30px;line-height:45px;letter-spacing:0.28em;font-variant-numeric:tabular-nums;color:${j.encre};text-align:center;">${echapper(m.code)}</td></tr></table>`,
+      `<table class="m-champ" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${j.champ}" style="width:100%;background-color:${j.champ};border-radius:14px;border-collapse:separate;"><tr><td class="m-encre" align="center" style="padding:16px 0 16px 0.28em;${police(500, 30, 45)}letter-spacing:0.28em;font-variant-numeric:tabular-nums;color:${j.encre};text-align:center;">${echapper(m.code)}</td></tr></table>`,
     );
   }
-
-  if (m.parrainCode) {
-    const [l, v] = m.parrainCode;
-    pousser(
-      `<div class="m-faible" style="${texte}font-size:13px;line-height:19px;color:${j.faible};text-align:center;padding-bottom:8px;">${T(l)}</div>` +
-        `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td class="m-champ m-encre" align="center" bgcolor="${j.champ}" style="background-color:${j.champ};border-radius:14px;padding:14px 0 14px 0.1em;font-family:${POPPINS};font-weight:500;font-size:24px;line-height:36px;letter-spacing:0.1em;color:${j.encre};text-align:center;">${T(v)}</td></tr></table>`,
-    );
-  }
-
+  if (m.parrainCode) pousser(recap([m.parrainCode]));
   if (m.bulle) {
     pousser(
-      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td bgcolor="${m.bulle.couleur}" style="background-color:${m.bulle.couleur};border-radius:18px 18px 18px 6px;padding:12px 16px;${texte}font-size:15px;line-height:22px;color:#ffffff;">${T(m.bulle.texte)}</td></tr></table>`,
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td bgcolor="${m.bulle.couleur}" style="background-color:${m.bulle.couleur};border-radius:18px 18px 18px 6px;padding:12px 16px;${police(400, 15, 22)}color:#ffffff;text-align:left;">${T(m.bulle.texte)}</td></tr></table>`,
     );
   }
-
-  if (m.demande) {
-    // Les lignes de la maquette (.details td) : 14 px, interligne 1,5, 9 px dessus et dessous, un trait d'un point d'écran
-    // (bordure d'un pixel pour Gmail, ombre de 0,5 px ailleurs, comme le récapitulatif).
-    const trait = (i: number) => (i ? `border-top:1px solid ${j.traitChamp};` : "");
-    const lignes = m.demande.lignes
-      .map(
-        ([a, v], i) =>
-          `<tr><td${i ? ` class="m-trait-champ m-faible" data-m="trait-champ"` : ` class="m-faible"`} width="38%" style="width:38%;padding:9px 0;${trait(i)}${texte}font-size:14px;line-height:21px;color:${j.faible};">${T(a)}</td>` +
-          `<td${i ? ` class="m-trait-champ m-encre" data-m="trait-champ"` : ` class="m-encre"`} align="right" style="padding:9px 0;${trait(i)}${texte}font-size:14px;line-height:21px;font-weight:500;color:${j.encre};text-align:right;">${T(v)}</td></tr>`,
-      )
-      .join("");
-    pousser(
-      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td class="m-champ" bgcolor="${j.champ}" style="background-color:${j.champ};border-radius:14px;padding:14px 16px 6px;">` +
-        `<div class="m-encre" style="${texte}font-size:14px;line-height:21px;font-weight:700;color:${j.encre};padding-bottom:4px;">${T(m.demande.titre)}</div>` +
-        `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;border-spacing:0;">${lignes}</table></td></tr></table>`,
-    );
-  }
-
-  if (m.note) {
-    pousser(`<div class="m-faible" style="${texte}max-width:400px;margin:0 auto;font-size:13px;line-height:21px;color:${j.faible};text-align:center;text-wrap:balance;">${T(m.note)}</div>`);
-  }
+  if (m.demande) pousser(recap(m.demande.lignes, m.demande.titre));
+  if (m.note) pousser(phrase(m.note, j.faible, "m-faible", [13, 21]));
 
   if (m.bouton) {
-    // Bouton à droite, lien discret à gauche (règle « boutons à droite »). Le bouton est un lien dans une cellule pleine :
-    // il se voit et se clique même sans styles (Outlook garde la cellule, les autres le lien rembourré).
-    // Le bouton reste une pilule d'une ligne (36 px) ; sur une carte étroite, c'est le lien qui passe sur deux lignes
-    // (maquette v55 à 390 px). Sur ordinateur, la place suffit aux deux.
-    const lien = m.lien ? `<a class="m-lien" href="${attr(m.lien.url)}" style="font-family:${POPPINS};font-weight:500;font-size:14px;line-height:21px;color:${j.lien};text-decoration:none;">${T(m.lien.texte)}</a>` : "";
+    // Bouton à droite, lien discret à gauche (règle « boutons à droite »). Le tableau est écrit de droite à gauche : le
+    // bouton vient d'abord dans le code, et au téléphone les deux cellules s'empilent, le bouton dessus, le lien dessous,
+    // à gauche (le flex-wrap: wrap-reverse de la toile). Le bouton est un lien dans une cellule pleine : il se voit et se
+    // clique même sans styles (Outlook garde la cellule, les autres le lien rembourré).
     const bouton =
       `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;margin-left:auto;"><tr>` +
-      `<td class="m-bleu" align="center" bgcolor="${j.bleu}" style="background-color:${j.bleu};border-radius:999px;mso-padding-alt:9px 14px;">` +
-      `<a class="m-bouton" href="${attr(m.bouton.url)}" style="display:inline-block;padding:9px 14px;font-family:${POPPINS};font-weight:500;font-size:14px;line-height:18px;color:#ffffff;text-decoration:none;text-align:center;white-space:nowrap;border-radius:999px;">${T(m.bouton.texte)}</a>` +
+      `<td class="m-bleu" align="center" bgcolor="${j.bleu}" style="background-color:${j.bleu};border-radius:40px;mso-padding-alt:9px 12px;">` +
+      `<a class="m-bouton" href="${attr(m.bouton.url)}" style="display:inline-block;padding:9px 12px;${police(500, 14, 18)}color:#ffffff;text-decoration:none;text-align:center;white-space:nowrap;border-radius:40px;">${T(m.bouton.texte)}</a>` +
       `</td></tr></table>`;
-    pousser(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="m-lien-td" align="left" valign="middle" style="${lien ? "padding-right:12px;" : ""}">${lien}</td><td align="right" valign="middle" style="white-space:nowrap;">${bouton}</td></tr></table>`);
-    blocs[blocs.length - 1].haut += 12;
+    const lien = m.lien
+      ? `<td class="m-act-lien" dir="ltr" align="left" valign="middle" style="padding-right:20px;text-align:left;"><a class="m-lien" href="${attr(m.lien.url)}" style="${police(500, 14, 18)}color:${j.lien};text-decoration:none;">${T(m.lien.texte)}</a></td>`
+      : "";
+    pousser(
+      `<table role="presentation" dir="rtl" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;"><tr>` +
+        `<td class="m-act-bouton" dir="ltr" align="right" valign="middle" width="1" style="white-space:nowrap;">${bouton}</td>${lien}</tr></table>`,
+      ECART_ACTIONS,
+    );
   }
 
-  const carte = blocs
-    .map((b, i) => {
-      const bas = i === blocs.length - 1 ? PAD_BAS : 0;
-      const pad = b.brut ? `padding:0 0 ${bas}px;` : `padding:${b.haut}px ${PAD_X}px ${bas}px;`;
-      return `<tr><td${classes(b.classe ?? "", b.brut ? "" : "m-pad")}${b.brut ? "" : ` align="center"`} style="${pad}">${b.html}</td></tr>`;
-    })
-    .join("\n");
+  const carte = blocs.map((b) => `<tr><td style="padding-top:${b.haut}px;">${b.html}</td></tr>`).join("\n");
 
-  const aide = m.aide
-    ? `<div class="m-doux" style="padding-bottom:14px;color:${j.doux};">${T("Besoin d'aide ?")} <a class="m-lien" href="mailto:${SUPPORT}" style="color:${j.lien};font-weight:500;text-decoration:none;">${SUPPORT}</a></div>`
-    : "";
-  const pied =
-    `${aide}<div>${T(ADRESSE_POSTALE)}</div>` +
-    `<div style="padding-top:4px;">© ${annee} MEGGA Inc.<span class="m-barre" style="color:${j.barre};padding:0 10px;">|</span>Tous droits réservés</div>`;
-
-  const accroche = m.intro
-    ? `<tr><td align="left" style="padding-top:14px;"><div class="m-doux" style="${texte}max-width:56%;font-size:16px;line-height:22px;color:${j.doux};text-align:left;">${T(m.intro)}</div></td></tr>`
-    : "";
+  const lienPied = (texte: string, url: string, dernier: boolean) =>
+    `<a class="m-doux" href="${attr(url)}" style="display:inline-block;${dernier ? "" : "margin-right:16px;"}color:${j.doux};text-decoration:underline;text-underline-offset:2px;">${T(texte)}</a>`;
+  const liens = PIED.filter(([texte]) => m.aide || texte !== "Aide");
+  // L'adresse ne se coupe qu'après une virgule (« San | Francisco » non).
+  const adresse = francais(ADRESSE_POSTALE).split(", ").map((p) => echapper(p.replace(/ /g, "\u00a0"))).join(", ");
+  const pied = `<div>${adresse}</div><div style="padding-top:6px;">${liens.map(([t, u], i) => lienPied(t, u, i === liens.length - 1)).join("")}</div>`;
 
   // « clair only » et « dark only » : les messageries qui respectent color-scheme ne recolorent pas ; « systeme » annonce
-  // les deux, et suit l'appareil. Trois blocs <style> : une messagerie qui en rejette un (Gmail jette un bloc entier quand
-  // une règle lui déplaît) garde les autres ; la mise en page du téléphone ne dépend ni des polices ni du sombre.
+  // les deux, et suit l'appareil. Plusieurs blocs <style> : une messagerie qui en rejette un (Gmail jette un bloc entier
+  // quand une règle lui déplaît) garde les autres ; la mise en page du téléphone ne dépend ni des polices ni du sombre.
   const schema = systeme ? "light dark" : `${palette === "sombre" ? "dark" : "light"} only`;
-  const tel = c
-    ? `@media only screen and (max-width:${ECRAN_TELEPHONE}px){` +
-      `.m-coin-g{width:${c.largeurTel}px!important;}` +
-      `.m-coin-img{width:${c.largeurTel}px!important;height:${c.hautTel}px!important;}` +
-      `.m-coin-t{padding:${PAD_HAUT + c.pt}px 12px 0 ${c.gaucheTel}px!important;text-align:left!important;}` +
-      `.m-coin-d{display:none!important;width:0!important;}` +
-      `.m-t-ordi{display:none!important;}` +
-      `.m-t-tel{display:block!important;max-height:none!important;overflow:visible!important;}` +
-      `.m-apres{padding-top:${c.apresTel}px!important;}` +
-      `}`
-    : "";
-  // Sous 360 px d'écran (iPhone SE de première génération, petits Android) : la carte ne doit jamais dépasser l'écran.
-  // Marge intérieure de 20 px, lien et bouton rapprochés (8 px), bouton à 10 px de côté ; le titre à côté de la mascotte
-  // prend sa troisième coupure, en 20 px.
-  // Le titre étroit remplace celui du téléphone sous 360 px, ou sous 390 px quand un groupe insécable ne tiendrait pas.
-  // Ce bloc vient avant celui des 360 px : sous 360 px, l'écart et la taille de ce dernier l'emportent.
-  const etroit =
-    (c
-      ? `@media only screen and (max-width:${c.basculeEtroit}px){` +
-        `.m-t-tel{display:none!important;}` +
-        `.m-t-etroit{display:block!important;max-height:none!important;overflow:visible!important;}` +
-        `.m-apres{padding-top:${(c.bande ?? { apres: c.apresEtroit }).apres}px!important;}` +
-        `}`
-      : "") +
-    `@media only screen and (max-width:${ECRAN_ETROIT}px){` +
-    `.m-pad{padding-left:${PAD_X_ETROIT}px!important;padding-right:${PAD_X_ETROIT}px!important;}` +
-    `.m-lien-td{padding-right:8px!important;}` +
-    `.m-bouton{padding-left:10px!important;padding-right:10px!important;}` +
-    (c
-      ? `.m-coin-t{padding-right:8px!important;}` +
-        (c.bande ? `.m-t-etroit-l{font-size:${c.tailleEtroite}px!important;line-height:${c.ligneEtroite}px!important;}.m-apres{padding-top:${c.apresEtroit}px!important;}` : "")
-      : "") +
+  const tel =
+    `@media only screen and (max-width:${ECRAN_TELEPHONE}px){` +
+    `.m-corps{padding:28px 16px 32px!important;}` +
+    `.m-carte{border-radius:18px!important;}` +
+    `.m-carte-pad{padding:26px 22px!important;}` +
+    `.m-titre{font-size:22px!important;line-height:28px!important;}` +
+    `.m-act-bouton,.m-act-lien{display:block!important;width:100%!important;}` +
+    `.m-act-lien{padding:12px 0 0!important;}` +
     `}`;
 
   const preheader = echapper(uneLigneSeule(francais(m.apercu))) + "&#847;&zwnj;&nbsp;".repeat(60);
 
-  return {
-    coin: c,
-    html: `<!DOCTYPE html>
+  return `<!DOCTYPE html>
 <html lang="fr" dir="ltr" xmlns="http://www.w3.org/1999/xhtml" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
 <meta charset="utf-8">
@@ -1194,62 +817,68 @@ body{margin:0!important;padding:0!important;width:100%!important;-webkit-text-si
 img{border:0;outline:none;text-decoration:none;-ms-interpolation-mode:bicubic;}
 a{text-decoration:none;}
 ${tel}
-${etroit}
 </style>
 <style>
+@font-face{font-family:"Poppins";font-style:normal;font-weight:400;src:url(${attr(polices)}/poppins-400.woff2) format("woff2");}
 @font-face{font-family:"Poppins";font-style:normal;font-weight:500;src:url(${attr(polices)}/poppins-500.woff2) format("woff2");}
-@font-face{font-family:"Figtree";font-style:normal;font-weight:300 900;src:url(${attr(images)}/figtree-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;}
-@font-face{font-family:"Figtree";font-style:normal;font-weight:300 900;src:url(${attr(images)}/figtree-latin-ext.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;}
 </style>
 <style>
-${ombresFines(j)}
+${traitsFins(j)}
 </style>
 ${systeme ? `<style>\n${sombreSysteme()}\n</style>\n` : ""}</head>
 <body class="m-fond m-encre" bgcolor="${j.fond}" style="margin:0;padding:0;background-color:${j.fond};color:${j.encre};">
 <div class="m-fond-c" style="display:none;max-height:0;max-width:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${j.fond};opacity:0;">${preheader}</div>
 <table class="m-fond" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${j.fond}" style="width:100%;background-color:${j.fond};">
-<tr><td align="center" style="padding:48px 20px 40px;">
+<tr><td class="m-corps" align="center" style="padding:40px 24px 44px;">
 <!--[if mso]><table role="presentation" width="${COLONNE}" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:${COLONNE}px;margin:0 auto;">
-<tr><td align="left" style="height:22px;font-size:0;line-height:0;" valign="top">${imageOpaque((t) => `${images}/logo-${t}.png`, "", 83, 18, "MEGGA")}</td></tr>
-${accroche}
-<tr><td style="padding-top:28px;">
-<table class="m-carte" data-m="carte" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${j.carte}" style="width:100%;background-color:${j.carte};border:1px solid ${j.traitFond};border-radius:22px;border-collapse:separate;">
+<tr><td align="center" style="font-size:0;line-height:0;">${logo()}</td></tr>
+<tr><td style="padding-top:22px;">
+<table class="m-carte" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${j.carte}" style="width:100%;background-color:${j.carte};border-radius:20px;border-collapse:separate;">
+<tr><td class="m-carte-pad" style="padding:36px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">
 ${carte}
 </table>
 </td></tr>
-<tr><td class="m-faible" align="center" style="padding:26px 4px 0;${texte}font-size:12.5px;line-height:18px;color:${j.faible};text-align:center;">${pied}</td></tr>
+</table>
+</td></tr>
+<tr><td class="m-faible" align="left" style="padding:22px 4px 0;${police(400, 12.5, 18)}color:${j.faible};text-align:left;">${pied}</td></tr>
 </table>
 <!--[if mso]></td></tr></table><![endif]-->
 </td></tr>
 </table>
 </body>
-</html>`,
-  };
+</html>`;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// La version texte.
+/** Les liens du pied de la toile : Aide, Confidentialité, Conditions. */
+const PIED: [string, string][] = [
+  ["Aide", `mailto:${SUPPORT}`],
+  ["Confidentialité", `${ADRESSE_SITE}/confidentialite/`],
+  ["Conditions", `${ADRESSE_SITE}/conditions/`],
+];
 
-function texteSeul(m: Modele, annee: number): string {
-  const l: string[] = [];
-  if (m.intro) l.push(m.intro, "");
-  l.push(m.titre, "");
-  if (m.jauge) l.push(m.jauge[1]);
-  for (const [a, v] of m.details ?? []) l.push(`${a} : ${v}`);
-  for (const p of m.corps ?? []) l.push(p);
-  if (m.code) l.push(m.codeTexte ?? m.code);
-  if (m.parrainCode) l.push(`${m.parrainCode[0]} : ${m.parrainCode[1]}`);
-  if (m.bulle) l.push(m.bulle.texte);
-  if (m.demande) l.push(m.demande.titre, ...m.demande.lignes.map(([a, v]) => `${a} : ${v}`));
-  if (m.note) l.push(m.note);
-  if (m.bouton || m.lien) l.push("");
-  if (m.bouton) l.push(`${m.bouton.texte} : ${m.bouton.url.replace(/^mailto:/, "")}`);
-  if (m.lien) l.push(`${m.lien.texte} : ${m.lien.url}`);
-  l.push("");
-  if (m.aide) l.push(`Besoin d'aide ? ${SUPPORT}`);
-  l.push(ADRESSE_POSTALE, `© ${annee} MEGGA Inc. | Tous droits réservés`);
-  return l.map(francais).join("\n");
+// ---------------------------------------------------------------------------------------------------------------------
+// La version texte : les mêmes blocs, dans le même ordre, séparés par une seule ligne vide.
+
+function texteSeul(m: Modele): string {
+  const blocs: string[][] = [[m.titre]];
+  const phrases = [...(m.intro ? [m.intro] : []), ...(m.corps ?? [])];
+  if (phrases.length) blocs.push(phrases);
+  const contenu: string[] = [];
+  for (const [a, v] of m.details ?? []) contenu.push(`${a} : ${v}`);
+  if (m.code) contenu.push(m.codeTexte ?? m.code);
+  if (m.parrainCode) contenu.push(`${m.parrainCode[0]} : ${m.parrainCode[1]}`);
+  if (m.bulle) contenu.push(m.bulle.texte);
+  if (m.demande) contenu.push(m.demande.titre, ...m.demande.lignes.map(([a, v]) => `${a} : ${v}`));
+  if (m.note) contenu.push(m.note);
+  if (contenu.length) blocs.push(contenu);
+  const actions: string[] = [];
+  if (m.bouton) actions.push(`${m.bouton.texte} : ${m.bouton.url.replace(/^mailto:/, "")}`);
+  if (m.lien) actions.push(`${m.lien.texte} : ${m.lien.url}`);
+  if (actions.length) blocs.push(actions);
+  blocs.push([ADRESSE_POSTALE, ...PIED.filter(([t]) => m.aide || t !== "Aide").map(([t, u]) => `${t} : ${u.replace(/^mailto:/, "")}`)]);
+  return blocs.map((b) => b.map(francais).join("\n")).join("\n\n");
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1258,19 +887,6 @@ function texteSeul(m: Modele, annee: number): string {
 export function rendreCourriel(d: DonneesCourriel, o: OptionsCourriel = {}): CourrielRendu {
   const images = (o.images ?? ADRESSE_IMAGES).replace(/\/+$/, "");
   const polices = (o.polices ?? ADRESSE_POLICES).replace(/\/+$/, "");
-  const theme = o.theme ?? "clair";
-  const annee = o.annee ?? new Date().getUTCFullYear();
-  const m = modele(d, images);
-  // La scène fixe de l'e-mail (Pause et Bienvenue la posent eux-mêmes, selon l'agent) ; jamais sur les e-mails interdits.
-  if (!m.scene && !m.visage && SCENES[d.id] && d.id !== "a-pause" && d.id !== "n-bienvenue") m.scene = { ...SCENES[d.id]!, fichier: SCENES[d.id]!.image };
-  if (SANS_MASCOTTE.test(d.id)) m.scene = undefined;
-  return { sujet: uneLigneSeule(francais(m.sujet)), apercu: uneLigneSeule(francais(m.apercu)), html: html(m, theme, images, polices, annee).html, texte: texteSeul(m, annee) };
-}
-
-/** Les lignes du titre sur téléphone, pour un e-mail à mascotte en coin (sinon undefined). */
-export function titreTelephone(d: DonneesCourriel): string[] | undefined {
-  const m = modele(d, ADRESSE_IMAGES);
-  const s = m.scene ?? (m.visage || SANS_MASCOTTE.test(d.id) ? undefined : SCENES[d.id]);
-  if (!s) return undefined;
-  return coin({ ...s, fichier: s.image }, m.titre, !!m.details?.length && !m.jauge).lignesTel;
+  const m = modele(d);
+  return { sujet: uneLigneSeule(francais(m.sujet)), apercu: uneLigneSeule(francais(m.apercu)), html: html(m, o.theme ?? "clair", images, polices), texte: texteSeul(m) };
 }

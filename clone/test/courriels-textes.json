@@ -68,7 +68,7 @@
    ],
    [
     "Quand",
-    "1 déc. 2026, 22:41"
+    "1 décembre 2026, 22:41"
    ]
   ],
   "bouton": "Activité et appareils"
@@ -92,7 +92,7 @@
    ],
    [
     "Quand",
-    "1 déc. 2026, 22:41"
+    "1 décembre 2026, 22:41"
    ]
   ],
   "bouton": "Activité et appareils"
@@ -112,7 +112,7 @@
    ],
    [
     "Quand",
-    "1 déc. 2026, 22:41"
+    "1 décembre 2026, 22:41"
    ]
   ],
   "bouton": "Changer le mot de passe"
@@ -120,7 +120,7 @@
  {
   "id": "s-mdp",
   "sujet": "Le mot de passe de votre compte MEGGA a changé",
-  "apercu": "Changé le 1 déc. 2026 à 22:41, depuis « Mot de passe oublié »",
+  "apercu": "Changé le 1 décembre 2026 à 22:41, depuis « Mot de passe oublié »",
   "titre": "Votre mot de passe a changé",
   "corps": [
    "Il vient d'être changé avec un code envoyé à cet e-mail. Tous vos appareils sont déconnectés. Si vous n'êtes pas à l'origine de ce changement, contactez MEGGA sans attendre."
@@ -128,7 +128,7 @@
   "details": [
    [
     "Quand",
-    "1 déc. 2026, 22:41"
+    "1 décembre 2026, 22:41"
    ]
   ],
   "bouton": "Contacter le support"
@@ -149,7 +149,7 @@
    ],
    [
     "Quand",
-    "1 déc. 2026, 22:41"
+    "1 décembre 2026, 22:41"
    ]
   ],
   "bouton": "Contacter le support"
@@ -157,13 +157,13 @@
  {
   "id": "s-nouvelle",
   "sujet": "Cet e-mail est celui de votre compte MEGGA",
-  "apercu": "Changement fait le 1 déc. 2026 à 22:41",
+  "apercu": "Changement fait le 1 décembre 2026 à 22:41",
   "titre": "Cet e-mail est celui de votre compte",
   "intro": "Vous recevez ce message à la nouvelle adresse de votre compte MEGGA.",
   "details": [
    [
     "Quand",
-    "1 déc. 2026, 22:41"
+    "1 décembre 2026, 22:41"
    ]
   ],
   "bouton": "Ouvrir MEGGA"
@@ -176,7 +176,6 @@
   "bouton": "Répondre",
   "agent": [
    "Nilo",
-   "visage-nilo",
    "#2F6FDE"
   ],
   "bulle": "J'ai trouvé trois créneaux pour le rendez-vous avec Hélène : mardi à 10 h, mercredi à 14 h ou jeudi à 9 h. Lequel je lui propose ?"
@@ -189,7 +188,6 @@
   "bouton": "Voir et valider",
   "agent": [
    "Brio",
-   "visage-brio",
    "#F08A24"
   ],
   "demande": [
@@ -213,73 +211,43 @@
  {
   "id": "a-refus",
   "sujet": "Paiement de 199 CHF refusé",
-  "apercu": "Abonnement MEGGA, échéance du 1 déc. 2026",
-  "titre": "Paiement refusé",
-  "intro": "Il s'agit du paiement de votre abonnement MEGGA.",
-  "details": [
-   [
-    "Montant",
-    "199 CHF"
-   ],
-   [
-    "Date",
-    "1 déc. 2026"
-   ]
-  ],
+  "apercu": "Abonnement MEGGA, échéance du 1 décembre",
+  "titre": "Le paiement de 199 CHF du 1 décembre a été refusé",
   "bouton": "Payer",
-  "scene": {
-   "largeur": 115,
-   "titre_min": 78
-  },
-  "titre_telephone": [
-   "Paiement refusé"
+  "corps": [
+   "Sans paiement, Nilo se met en pause le 15 décembre."
   ]
  },
  {
   "id": "a-pause",
   "sujet": "Nilo est en pause",
-  "apercu": "Abonnement impayé, 199 CHF du 1 déc.",
+  "apercu": "Abonnement impayé, 199 CHF du 1 décembre",
   "titre": "Nilo est en pause",
   "corps": [
-   "Le paiement de 199 CHF du 1 déc. n'a pas abouti."
+   "Le paiement de 199 CHF du 1 décembre n'a pas abouti."
   ],
-  "bouton": "Payer",
-  "scene": {
-   "largeur": 138,
-   "titre_min": 88
-  },
-  "titre_telephone": [
-   "Nilo est en pause"
-  ]
+  "bouton": "Payer"
  },
  {
   "id": "a-essai",
-  "sujet": "Votre essai se termine le 4 déc.",
-  "apercu": "Offre Plus, 199 CHF le 4 déc.",
+  "sujet": "Votre essai se termine le 4 décembre",
+  "apercu": "Offre Plus, 199 CHF le 4 décembre",
   "titre": "Votre essai se termine dans 3 jours",
   "details": [
    [
     "Offre",
-    "Plus"
+    "Plus, au mois"
    ],
    [
-    "Le 4 déc.",
+    "Le 4 décembre",
     "199 CHF"
    ]
   ],
-  "bouton": "Gérer mon abonnement",
-  "scene": {
-   "largeur": 112
-  },
-  "titre_telephone": [
-   "Votre essai",
-   "se termine",
-   "dans 3 jours"
-  ]
+  "bouton": "Gérer mon abonnement"
  },
  {
   "id": "a-renouvellement",
-  "sujet": "Votre abonnement se renouvelle le 31 déc. 2026",
+  "sujet": "Votre abonnement se renouvelle le 31 décembre 2026",
   "apercu": "Offre Pro, 9 900 CHF",
   "titre": "Votre abonnement se renouvelle dans 30 jours",
   "details": [
@@ -288,49 +256,27 @@
     "Pro"
    ],
    [
-    "Le 31 déc. 2026",
+    "Le 31 décembre 2026",
     "9 900 CHF"
    ]
   ],
   "bouton": "Gérer mon abonnement",
-  "scene": {
-   "largeur": 106
-  },
-  "titre_telephone": [
-   "Votre abonnement",
-   "se renouvelle",
-   "dans 30 jours"
+  "corps": [
+   "Vous pouvez résilier avant cette date."
   ]
  },
  {
   "id": "a-plafond",
   "sujet": "Plafond du mois atteint",
   "apercu": "Plafond de l'usage : 300 CHF",
-  "titre": "Plafond du mois atteint",
-  "corps": [
-   "La prochaine tranche de crédits de l'usage dépasserait ce plafond."
-  ],
-  "jauge": [
-   100,
-   "300 CHF sur 300 CHF"
-  ],
+  "titre": "Plafond du mois atteint : 300 CHF",
   "lien": "Acheter des crédits",
-  "bouton": "Changer le plafond",
-  "scene": {
-   "largeur": 123,
-   "gauche": 8,
-   "titre_min": 74,
-   "titre_max": 230
-  },
-  "titre_telephone": [
-   "Plafond du",
-   "mois atteint"
-  ]
+  "bouton": "Changer le plafond"
  },
  {
   "id": "a-usage",
   "sujet": "Paiement de l'usage refusé, 42 CHF",
-  "apercu": "Tranche de crédits à l'usage, 1 déc. 2026",
+  "apercu": "Tranche de crédits à l'usage, 1 décembre 2026",
   "titre": "Paiement de l'usage refusé",
   "corps": [
    "Une tranche de crédits à l'usage n'a pas pu être payée avec la carte de votre abonnement."
@@ -342,58 +288,26 @@
    ],
    [
     "Date",
-    "1 déc. 2026"
+    "1 décembre 2026"
    ]
   ],
-  "bouton": "Gérer mon abonnement",
-  "scene": {
-   "largeur": 115,
-   "titre_min": 78,
-   "titre_max": 250
-  },
-  "titre_telephone": [
-   "Paiement de",
-   "l'usage refusé"
-  ]
+  "bouton": "Gérer mon abonnement"
  },
  {
   "id": "a-epuises",
-  "sujet": "Vos crédits sont épuisés",
-  "apercu": "Crédits épuisés jusqu'au 1 janv.",
-  "titre": "Crédits épuisés",
-  "jauge": [
-   0,
-   "0 crédit jusqu'au 1 janv."
-  ],
+  "sujet": "Vos crédits du mois sont épuisés",
+  "apercu": "Crédits du mois épuisés jusqu'au 1 janvier",
+  "titre": "Crédits du mois épuisés jusqu'au 1 janvier",
   "lien": "Continuer à l'usage",
-  "bouton": "Acheter des crédits",
-  "scene": {
-   "largeur": 142,
-   "titre_min": 96
-  },
-  "titre_telephone": [
-   "Crédits épuisés"
-  ]
+  "bouton": "Acheter des crédits"
  },
  {
   "id": "a-reste",
   "sujet": "Il vous reste 20 % de vos crédits",
-  "apercu": "Il reste 1 200 crédits jusqu'au 1 janv.",
-  "titre": "Il reste 1 200 crédits",
-  "jauge": [
-   20,
-   "1 200 sur 6 000, jusqu'au 1 janv."
-  ],
+  "apercu": "Il reste 1 200 crédits jusqu'au 1 janvier",
+  "titre": "Il reste 1 200 crédits jusqu'au 1 janvier",
   "lien": "Continuer à l'usage",
-  "bouton": "Acheter des crédits",
-  "scene": {
-   "largeur": 118,
-   "titre_min": 72
-  },
-  "titre_telephone": [
-   "Il reste",
-   "1 200 crédits"
-  ]
+  "bouton": "Acheter des crédits"
  },
  {
   "id": "p-inscrit",
@@ -403,16 +317,7 @@
   "corps": [
    "Une personne s'est inscrite avec votre lien de parrainage. Vous recevrez 100 crédits quand elle s'abonnera."
   ],
-  "bouton": "Mon parrainage",
-  "scene": {
-   "largeur": 116,
-   "titre_min": 72
-  },
-  "titre_telephone": [
-   "Quelqu'un a",
-   "rejoint MEGGA",
-   "grâce à vous"
-  ]
+  "bouton": "Mon parrainage"
  },
  {
   "id": "p-filleul",
@@ -424,16 +329,7 @@
    "Merci pour votre abonnement. Ces crédits ne périment pas."
   ],
   "lien": "Parrainer à mon tour",
-  "bouton": "Voir mes crédits",
-  "scene": {
-   "largeur": 124,
-   "gauche": 20,
-   "titre_min": 82
-  },
-  "titre_telephone": [
-   "100 crédits",
-   "offerts"
-  ]
+  "bouton": "Voir mes crédits"
  },
  {
   "id": "p-parrain",
@@ -449,16 +345,7 @@
     "3 sur 10 cette année"
    ]
   ],
-  "bouton": "Voir mes crédits",
-  "scene": {
-   "largeur": 128,
-   "gauche": 14,
-   "titre_min": 96
-  },
-  "titre_telephone": [
-   "100 crédits",
-   "pour vous"
-  ]
+  "bouton": "Voir mes crédits"
  },
  {
   "id": "p-plafond",
@@ -474,17 +361,7 @@
     "10 sur 10 cette année"
    ]
   ],
-  "bouton": "Mon parrainage",
-  "scene": {
-   "largeur": 123,
-   "gauche": 8,
-   "titre_min": 74,
-   "titre_max": 230
-  },
-  "titre_telephone": [
-   "Votre parrainage",
-   "a bien compté"
-  ]
+  "bouton": "Mon parrainage"
  },
  {
   "id": "e-inscrit",
@@ -494,16 +371,7 @@
   "corps": [
    "Une entreprise que vous avez invitée s'est inscrite chez MEGGA avec votre code de parrainage. Vous recevrez 200 conversations quand elle s'abonnera."
   ],
-  "bouton": "Ouvrir MEGGA",
-  "scene": {
-   "largeur": 116,
-   "titre_min": 72
-  },
-  "titre_telephone": [
-   "Une entreprise",
-   "a rejoint MEGGA",
-   "grâce à vous"
-  ]
+  "bouton": "Ouvrir MEGGA"
  },
  {
   "id": "e-filleul",
@@ -518,17 +386,7 @@
    "Votre code de parrainage",
    "MEGGA-4F2K"
   ],
-  "bouton": "Ouvrir MEGGA",
-  "scene": {
-   "largeur": 124,
-   "gauche": 20,
-   "titre_min": 82,
-   "titre_max": 250
-  },
-  "titre_telephone": [
-   "200 conversations",
-   "offertes"
-  ]
+  "bouton": "Ouvrir MEGGA"
  },
  {
   "id": "e-parrain",
@@ -544,16 +402,7 @@
     "6 sur 10 cette année"
    ]
   ],
-  "bouton": "Ouvrir MEGGA",
-  "scene": {
-   "largeur": 128,
-   "gauche": 14,
-   "titre_min": 96
-  },
-  "titre_telephone": [
-   "200 conversations",
-   "pour vous"
-  ]
+  "bouton": "Ouvrir MEGGA"
  },
  {
   "id": "e-plafond",
@@ -569,17 +418,7 @@
     "10 sur 10 cette année"
    ]
   ],
-  "bouton": "Ouvrir MEGGA",
-  "scene": {
-   "largeur": 123,
-   "gauche": 8,
-   "titre_min": 74,
-   "titre_max": 230
-  },
-  "titre_telephone": [
-   "Votre parrainage",
-   "a bien compté"
-  ]
+  "bouton": "Ouvrir MEGGA"
  },
  {
   "id": "i-regle",
@@ -626,7 +465,7 @@
  {
   "id": "n-bienvenue",
   "sujet": "Bienvenue chez MEGGA",
-  "apercu": "Votre agent Nilo, essai jusqu'au 15 déc.",
+  "apercu": "Votre agent Nilo, essai jusqu'au 15 décembre",
   "titre": "Bienvenue, Julie",
   "intro": "Votre compte MEGGA vient d'être créé.",
   "details": [
@@ -636,23 +475,15 @@
    ],
    [
     "Essai",
-    "Jusqu'au 15 déc."
+    "Jusqu'au 15 décembre"
    ]
   ],
-  "bouton": "Parler à Nilo",
-  "scene": {
-   "largeur": 144,
-   "gauche": 12,
-   "titre_min": 72
-  },
-  "titre_telephone": [
-   "Bienvenue, Julie"
-  ]
+  "bouton": "Parler à Nilo"
  },
  {
   "id": "n-achat",
   "sujet": "Vos 2 000 crédits sont ajoutés",
-  "apercu": "60 CHF payés le 1 déc. 2026",
+  "apercu": "60 CHF payés le 1 décembre 2026",
   "titre": "2 000 crédits ajoutés",
   "details": [
    [
@@ -661,7 +492,7 @@
    ],
    [
     "Date",
-    "1 déc. 2026"
+    "1 décembre 2026"
    ],
    [
     "Moyen de paiement",
@@ -669,17 +500,7 @@
    ]
   ],
   "lien": "Voir le reçu",
-  "bouton": "Voir mes crédits",
-  "scene": {
-   "largeur": 130,
-   "gauche": 8,
-   "titre_min": 72,
-   "titre_max": 230
-  },
-  "titre_telephone": [
-   "2 000 crédits",
-   "ajoutés"
-  ]
+  "bouton": "Voir mes crédits"
  },
  {
   "id": "n-offerts",
@@ -689,20 +510,12 @@
   "corps": [
    "L'équipe MEGGA vient d'ajouter ces crédits à votre compte. Ils ne périment pas."
   ],
-  "bouton": "Voir mes crédits",
-  "scene": {
-   "largeur": 112,
-   "gauche": 8,
-   "titre_min": 76
-  },
-  "titre_telephone": [
-   "500 crédits offerts"
-  ]
+  "bouton": "Voir mes crédits"
  },
  {
   "id": "n-remboursement",
   "sujet": "Remboursement de 199 CHF",
-  "apercu": "Remboursés le 1 déc. 2026 sur votre Visa 4242",
+  "apercu": "Remboursés le 1 décembre 2026 sur votre Visa 4242",
   "titre": "Remboursement de 199 CHF",
   "details": [
    [
@@ -711,29 +524,19 @@
    ],
    [
     "Date",
-    "1 déc. 2026"
+    "1 décembre 2026"
    ],
    [
     "Moyen de paiement",
     "Visa •••• 4242"
    ]
   ],
-  "bouton": "Gérer mon abonnement",
-  "scene": {
-   "largeur": 112,
-   "gauche": 8,
-   "titre_min": 80,
-   "titre_max": 240
-  },
-  "titre_telephone": [
-   "Remboursement",
-   "de 199 CHF"
-  ]
+  "bouton": "Gérer mon abonnement"
  },
  {
   "id": "n-suppression",
   "sujet": "Votre compte MEGGA est supprimé",
-  "apercu": "Supprimé le 1 déc. 2026 à 22:41",
+  "apercu": "Supprimé le 1 décembre 2026 à 22:41",
   "titre": "Votre compte est supprimé",
   "corps": [
    "Si vous n'êtes pas à l'origine de cette suppression, contactez MEGGA sans attendre."
@@ -741,7 +544,7 @@
   "details": [
    [
     "Quand",
-    "1 déc. 2026, 22:41"
+    "1 décembre 2026, 22:41"
    ]
   ],
   "bouton": "Contacter le support"
