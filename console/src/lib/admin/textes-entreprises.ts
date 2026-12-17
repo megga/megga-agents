@@ -53,7 +53,6 @@ export const TE = {
   aucuneAlerte: "Aucune alerte",
   secondes: (s: number) => `${s.toLocaleString("fr-CH", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`,
   // Les pages « Tout voir »
-  retourEntreprise: "Retour à l'entreprise",
   chercher: "Chercher",
   // Agent : les panneaux de réglages, en lecture
   groupes: {

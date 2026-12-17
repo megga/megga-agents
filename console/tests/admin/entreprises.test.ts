@@ -1,24 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { adresseEntreprises, dateCourte, depuisQuand, initiales, prochaineFacture } from "@/lib/admin/entreprises";
+import { dateCourte, depuisQuand, initiales, prochaineFacture } from "@/lib/admin/entreprises";
 
-// Les fonctions pures de l'écran Entreprises (lib/admin/entreprises.ts) : les adresses d'avant, les initiales, les dates.
-
-describe("les adresses d'avant (/admin/clients/…)", () => {
-  it("la liste, le dossier et ses onglets gardent leur place sous /admin/entreprises", () => {
-    expect(adresseEntreprises([], {})).toBe("/admin/entreprises");
-    expect(adresseEntreprises([], { nouveau: "1" })).toBe("/admin/entreprises?nouveau=1");
-    expect(adresseEntreprises(["garage-essai"], {})).toBe("/admin/entreprises/garage-essai");
-    expect(adresseEntreprises(["garage-essai", "versions"], { v: "3" })).toBe("/admin/entreprises/garage-essai/versions?v=3");
-    expect(adresseEntreprises(["garage-essai", "acces"], {})).toBe("/admin/entreprises/garage-essai/acces");
-    expect(adresseEntreprises(["garage essai"], {})).toBe("/admin/entreprises/garage%20essai");
-  });
-
-  it("l'onglet Alertes, fondu dans le Suivi, mène au Suivi ; un onglet inconnu aussi ; seuls les paramètres connus suivent", () => {
-    expect(adresseEntreprises(["garage-essai", "alertes"], { jours: "7" })).toBe("/admin/entreprises/garage-essai?jours=7");
-    expect(adresseEntreprises(["garage-essai", "nimporte"], {})).toBe("/admin/entreprises/garage-essai");
-    expect(adresseEntreprises([], { autre: "x", jours: ["30", "7"] })).toBe("/admin/entreprises?jours=30");
-  });
-});
+// Les fonctions pures de l'écran Entreprises (lib/admin/entreprises.ts) : les initiales, les dates.
 
 describe("les initiales d'une entreprise", () => {
   it("le premier mot qui compte et le dernier", () => {

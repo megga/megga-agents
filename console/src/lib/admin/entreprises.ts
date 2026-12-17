@@ -14,28 +14,6 @@ import { jourZurich, joursZurich } from "./usage";
 
 export { PAR_PAGE, filtrerCartes, pageDe, pourChercher, tuilesEtat, type CarteEntreprise, type EtatCarte, type IconeEtat } from "./entreprises-liste";
 
-const fiche = (id: string) => `/admin/entreprises/${encodeURIComponent(id)}`;
-
-/**
- * Une adresse d'avant (/admin/clients/…), sous /admin/entreprises : le dossier et ses onglets gardent leur place ; l'onglet
- * Alertes, fondu dans le Suivi, mène au Suivi ; la période (?jours=), la version ouverte (?v=), « Nouvelle entreprise »
- * (?nouveau=1) et l'issue du parrainage suivent.
- */
-export function adresseEntreprises(reste: readonly string[], recherche: Record<string, string | string[] | undefined>): string {
-  const garder = ["jours", "v", "nouveau", "parrainage", "alerte"];
-  const q = new URLSearchParams();
-  for (const k of garder) {
-    const v = recherche[k];
-    const x = Array.isArray(v) ? v[0] : v;
-    if (typeof x === "string" && x) q.set(k, x);
-  }
-  const suite = q.size ? `?${q.toString()}` : "";
-  if (!reste.length) return `/admin/entreprises${suite}`;
-  const [id, onglet] = reste;
-  const ONGLETS = ["identite", "versions", "acces", "installation", "agent", "applications", "argent"];
-  return `${fiche(id)}${onglet && ONGLETS.includes(onglet) ? `/${onglet}` : ""}${suite}`;
-}
-
 /** Les deux initiales d'une entreprise (toile) : le premier mot qui compte, et le dernier. */
 export function initiales(nom: string): string {
   const mots = nom.trim().split(/\s+/).filter(Boolean);
