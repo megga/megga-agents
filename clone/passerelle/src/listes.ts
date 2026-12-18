@@ -8,9 +8,11 @@
 // - une chaîne qui porte la forme d'un jeton neutralisé (« (COURRIEL_1) ») est retirée : un modèle qui lui remettrait ses
 //   crochets ferait ré-identifier une vraie donnée vers le serveur ;
 // - une chaîne que le sas laisse telle quelle et sans donnée de classe A part telle quelle ;
-// - une autre chaîne part sous un jeton [VALEUR_n] lié à elle seule, au signe près (jetonsDeValeurs) : deux valeurs
-//   distinctes, deux jetons, et le retour rend la valeur de la liste ;
-// - un nombre que le sas masquerait, ou de classe A, écrit en texte, est retiré (un jeton changerait son type).
+// - une autre chaîne part sous un jeton lié à elle seule, au signe près (jetonsDeValeurs) : celui que la table lui donne déjà
+//   telle quelle, sinon un [VALEUR_n] neuf ; deux valeurs distinctes, deux jetons, et le retour rend la valeur de la liste ;
+//   au-delà du plafond de jetons [VALEUR_n] de la tâche, elle est retirée ;
+// - un nombre que le sas masquerait, ou de classe A, écrit en texte, est retiré (un jeton changerait son type) ;
+// - toute autre valeur (ni chaîne, ni nombre fini) est retirée.
 // Une liste vidée perd sa clé enum. Les listes des outils de MEGGA ne passent pas ici.
 
 import { contientA } from "./classes";
@@ -59,15 +61,18 @@ export interface Jugement {
   sortie: Map<ValeurListe, ValeurListe | null>;
   /** Les valeurs jugées sûres, parties telles quelles (le contrôle de sortie ne les rejuge pas). */
   sures: Set<string>;
+  /** Les jetons [VALEUR_n] posés dans la table à ce tour, avec leur valeur : les textes déjà passés par le sas doivent les masquer. */
+  nouveaux: [string, string][];
 }
 
 /**
  * Le jugement des valeurs des listes tierces d'un tour. `pCopie` : le sas sur une copie de la table (les valeurs connues,
  * celles du détecteur, les formats, les valeurs déjà masquées dans la tâche), dont on ne regarde que si la valeur change ;
  * `estA` : contientA, ou son verdict déjà rendu dans le tour.
- * Les jetons des valeurs à masquer sont posés dans `table`. null si la tâche en aurait plus de `max` : rien n'est posé.
+ * Les jetons des valeurs à masquer sont posés dans `table`, au plus `max` [VALEUR_n] pour la tâche ; une valeur à masquer
+ * au-delà est retirée de sa liste. Le plafond borne la table (et le coût de chaque texte qui la relit), jamais la route.
  */
-export function jugerListes(valeurs: Iterable<ValeurListe>, pCopie: (s: string) => string, table: Table, max: number, estA: (t: string) => boolean = contientA): Jugement | null {
+export function jugerListes(valeurs: Iterable<ValeurListe>, pCopie: (s: string) => string, table: Table, max: number, estA: (t: string) => boolean = contientA): Jugement {
   const uniques = [...new Set(valeurs)];
   const textes = uniques.map(String).filter((t) => !porteJetonNeutre(t));
   const lot = pValeurs(textes, pCopie);
@@ -84,10 +89,9 @@ export function jugerListes(valeurs: Iterable<ValeurListe>, pCopie: (s: string) 
     } else if (typeof v === "number") sortie.set(v, null);
     else aMasquer.push(v);
   }
-  const jetons = jetonsDeValeurs(table, aMasquer, max);
-  if (!jetons) return null;
-  for (const v of aMasquer) sortie.set(v, jetons.get(v)!);
-  return { sortie, sures };
+  const { jetons, nouveaux } = jetonsDeValeurs(table, aMasquer, max);
+  for (const v of aMasquer) sortie.set(v, jetons.get(v) ?? null);
+  return { sortie, sures, nouveaux };
 }
 
 /** Le schéma d'un outil tiers, ses listes fermées passées par `sortie` ; une liste vidée perd sa clé. */
@@ -99,7 +103,7 @@ export function appliquerListes(schema: Record<string, unknown>, sortie: Jugemen
     for (const [k, x] of Object.entries(v)) {
       if (k === "enum" && Array.isArray(x)) {
         const l = x.flatMap((y) => {
-          if (typeof y !== "string" && !(typeof y === "number" && Number.isFinite(y))) return [y];
+          if (typeof y !== "string" && !(typeof y === "number" && Number.isFinite(y))) return [];
           const s = sortie.get(y);
           return s === null || s === undefined ? [] : [s];
         });

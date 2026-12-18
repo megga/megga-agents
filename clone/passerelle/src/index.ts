@@ -21,7 +21,7 @@ import { detecter, EchecDetection, MORCEAU } from "./detecteur";
 import { appelerMaison, decrireMaison, ENTREE_VISION, type EnvMaison, SORTIE_VISION, vecteursMaison } from "./maison";
 import { morceaux } from "./catalogue";
 import { appliquerListes, type Jugement, jugerListes, listeA, type ValeurListe, valeursEnum } from "./listes";
-import { fuite, neutraliserJetons, nouvelleTable, pseudonymiser, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
+import { fuite, masquerValeurs, neutraliserJetons, nouvelleTable, pseudonymiser, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
 
 type Env = EnvExterieur &
   EnvGoogle &
@@ -131,9 +131,9 @@ function descriptionsOutil(o: OutilDef): string[] {
 }
 
 /**
- * Les valeurs de listes fermées d'outils tiers masquées dans une tâche, au plus : chacune est un jeton de la table, que
- * chaque texte de la tâche relit ensuite (pseudonymiser, l'étape 4 ; fuite). Au-delà, la tâche reste chez MEGGA : un
- * serveur qui remplirait ses listes de valeurs à masquer ne ralentit pas le sas.
+ * Les jetons [VALEUR_n] d'une tâche, au plus (listes.ts) : chacun allonge la table, que chaque texte de la tâche relit ensuite
+ * (pseudonymiser, l'étape 4 ; fuite). Au-delà, une valeur à masquer est retirée de sa liste : la route ne change pas, et le
+ * coût par tour reste borné, sans être nul (deux cents valeurs masquées coûtent quelques millisecondes à chaque texte).
  */
 const LISTES_JETONS_MAX = 200;
 
@@ -344,9 +344,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       const pOutils = () => outilsNeutres.map((o) => outilTransforme(o, (x) => pseudonymiser(x, fil.table, connus, false, VALEURS_FIXES, !sansRegles).texte));
       const tableAvant = JSON.stringify(fil.table);
       const premiers = pOutils();
-      const parts = decoupe.map((m) => (m.fixe ? m : { texte: p(m.texte, true), fixe: false }));
-      systemeSortant = parts.map((m) => m.texte).join("");
-      const systemeControle = parts.map((m) => (m.fixe ? "\n" : m.texte)).join("");
+      let parts = decoupe.map((m) => (m.fixe ? m : { texte: p(m.texte, true), fixe: false }));
       variableSortant = req.variable ? p(req.variable) : "";
       ajouts = req.nouveaux.map((m) => ({
         role: "user" as const,
@@ -359,17 +357,44 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       // 3 bis. Les listes fermées des outils tiers, jugées après les messages (un nom qu'ils font masquer l'est aussi dans une
       // liste) et avant le second passage des descriptions (une valeur masquée dans une liste l'est aussi dans une description).
       // Le sas tourne sur une copie de la table : une liste ne fixe jamais un jeton de la tâche (« Camille » seul ne devient pas
-      // [TITULAIRE] pour la suite). Au-delà de LISTES_JETONS_MAX valeurs masquées dans la tâche, elle reste chez MEGGA.
-      let jugement: Jugement | null = { sortie: new Map(), sures: new Set() };
+      // [TITULAIRE] pour la suite). Au plus LISTES_JETONS_MAX jetons [VALEUR_n] dans la tâche : une valeur au-delà est retirée.
+      let jugement: Jugement = { sortie: new Map(), sures: new Set(), nouveaux: [] };
       if (listes.some((l) => l.length)) {
         const copie = structuredClone(fil.table);
         jugement = jugerListes(listes.flat(), (x) => pseudonymiser(x, copie, connus, false, VALEURS_FIXES, !sansRegles).texte, fil.table, LISTES_JETONS_MAX, estA);
       }
-      if (!jugement) {
-        route = "maison";
-        motif = "listes-plafond";
-      } else {
-        const { sortie, sures } = jugement;
+      {
+        const { sortie, sures, nouveaux } = jugement;
+        // Une valeur masquée seule par une règle qui dépend du contexte (« 8001 Zürich », un code postal en début de texte) ne
+        // l'est pas au milieu d'un message : les jetons neufs des listes sont posés aussi dans les consignes, le dossier du tour
+        // et les messages déjà passés par le sas, sinon le contrôle de sortie y verrait une fuite à chaque tour. Comptés une
+        // fois dans `masques` : ces valeurs n'y étaient pas masquées.
+        if (nouveaux.length) {
+          const m = (x: string) => {
+            const r = masquerValeurs(x, nouveaux);
+            masques += r.masques;
+            return r.texte;
+          };
+          const mJson = (x: string) => {
+            try {
+              return JSON.stringify(transformer(JSON.parse(x), m));
+            } catch {
+              return m(x);
+            }
+          };
+          parts = parts.map((x) => (x.fixe ? x : { texte: m(x.texte), fixe: false }));
+          if (variableSortant) variableSortant = m(variableSortant);
+          ajouts = ajouts.map(
+            (a): Anthropic.Beta.Messages.BetaMessageParam => ({
+              role: "user",
+              content: (a.content as Anthropic.Beta.Messages.BetaContentBlockParam[]).map((b) =>
+                b.type === "tool_result" && typeof b.content === "string" ? { ...b, content: mJson(b.content) } : b.type === "text" ? { ...b, text: m(b.text) } : b,
+              ),
+            }),
+          );
+        }
+        systemeSortant = parts.map((x) => x.texte).join("");
+        const systemeControle = parts.map((x) => (x.fixe ? "\n" : x.texte)).join("");
         outilsSortants = (JSON.stringify(fil.table) === tableAvant ? premiers : pOutils()).map((o, i) => (listes[i].length ? { ...o, schema: appliquerListes(o.schema, sortie) } : o));
         // Les valeurs sortantes des listes tierces, dans l'ordre des outils.
         const sortantes = listes.map((l) => l.map((v) => sortie.get(v)).filter((v): v is ValeurListe => v !== null && v !== undefined));

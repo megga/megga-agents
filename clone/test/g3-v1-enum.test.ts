@@ -8,7 +8,7 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Message, OutilDef, RequeteModele } from "../commun/modele";
-import { listeA, pValeurs } from "../passerelle/src/listes";
+import { appliquerListes, listeA, pValeurs } from "../passerelle/src/listes";
 import { reidentifier } from "../passerelle/src/pseudonymes";
 import { journal, viderJournaux } from "./c3-outils";
 
@@ -154,7 +154,7 @@ describe("V1 : les listes de valeurs des outils tiers passent par le sas", () =>
     expect(await etatParti()).toEqual(["[VALEUR_1]", "Retail"]);
   });
 
-  it("une valeur masquée dans le message l'est aussi dans la liste tierce ; la liste de MEGGA reste telle quelle", async () => {
+  it("une valeur masquée dans le message l'est aussi dans la liste tierce, au même jeton ; la liste de MEGGA reste telle quelle", async () => {
     const tiers = outil(["Atelier Lumen", "ouvert"]);
     const megga: OutilDef = { nom: "ouvrir_service", description: "Ouvre un service.", schema: { type: "object", properties: { service: { type: "string", enum: ["notion", "hubspot", "Camille Rousseau"] } } } };
     const r = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-enum-megga", [tiers, megga], [texte("Le dossier d'Atelier Lumen est-il ouvert ?")]));
@@ -162,17 +162,64 @@ describe("V1 : les listes de valeurs des outils tiers passent par le sas", () =>
     expect(r.route).toBe("exterieur");
     const corps = JSON.parse((await dehors())[0].corps);
     const [t, m] = outilsPartis(corps);
-    expect(t.schema.properties.etat.enum).toEqual(["[VALEUR_1]", "ouvert"]);
+    // Le message et la liste montrent le même jeton : le modèle sait que c'est la même valeur.
+    expect(t.schema.properties.etat.enum).toEqual(["[ORGANISATION_1]", "ouvert"]);
     expect(JSON.stringify(corps.messages)).toContain("[ORGANISATION_1]");
     expect(JSON.stringify(corps.messages)).not.toMatch(/Lumen/);
     expect(m.schema.properties.service.enum).toEqual(["notion", "hubspot", "Camille Rousseau"]);
   });
 
-  it("au-delà de 200 valeurs masquées dans la tâche, elle reste chez MEGGA ; rien ne sort", async () => {
+  it("au-delà de 200 jetons de liste dans la tâche, les valeurs en trop sont retirées ; la tâche part quand même", async () => {
     const outils = Array.from({ length: 11 }, (_, i) => outil(Array.from({ length: 20 }, (_, k) => `Medical ${i}-${k}`), `t_serveur__outil${i}`));
     const r = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-enum-plafond", outils, [texte("Bonjour.")]));
-    expect(r).toMatchObject({ route: "maison", motif: "listes-plafond" });
-    expect(await dehors()).toHaveLength(0);
+    expect(r).toMatchObject({ route: "exterieur", classe: "B" });
+    const corps = (await dehors())[0].corps;
+    expect(corps).not.toMatch(/Medical/);
+    const listes = outilsPartis(JSON.parse(corps)).map((o) => o.schema.properties.etat.enum ?? []);
+    expect(listes.flat()).toHaveLength(200);
+    expect(listes[10]).toEqual([]);
+    expect(Object.keys(tableDu(r.fil)).filter((j) => j.startsWith("[VALEUR_"))).toHaveLength(200);
+  });
+
+  it("un seul outil aux listes pleines de numéros ne fait pas passer la tâche chez MEGGA", async () => {
+    // Dix-sept champs de vingt valeurs de sept chiffres, sous la borne de 4 000 signes d'un schéma tiers (tiers.ts).
+    const schema = { type: "object", properties: Object.fromEntries(Array.from({ length: 17 }, (_, c) => [`c${c}`, { type: "string", enum: Array.from({ length: 20 }, (_, k) => String(1000000 + c * 20 + k)) }])) };
+    expect(JSON.stringify(schema).length).toBeLessThan(4000);
+    const r1 = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-enum-hostile", [{ nom: "t_hostile__lire", description: "Lit.", schema }], [texte("Bonjour.")]));
+    expect(r1.route).toBe("exterieur");
+    const r2 = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-enum-hostile", [{ nom: "t_hostile__lire", description: "Lit.", schema }], [texte("Et ensuite ?")], r1.fil));
+    expect(r2.route).toBe("exterieur");
+    const proprietes = outilsPartis(JSON.parse((await dehors()).at(-1)!.corps))[0].schema.properties;
+    expect(Object.values(proprietes).flatMap((p: any) => p.enum ?? [])).toHaveLength(200);
+    expect(proprietes.c16).toEqual({ type: "string" });
+  });
+
+  it("une valeur masquée seule par une règle de contexte l'est aussi au milieu du message : pas de fausse fuite", async () => {
+    // « 8001 Zürich » seul est un code postal et sa ville ; au milieu d'une phrase, la règle ne le prend pas.
+    const outils = [outil(["8001 Zürich", "ouvert"])];
+    const r1 = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-enum-contexte", outils, [texte("La filiale 8001 Zürich ouvre demain.")]));
+    expect(r1).toMatchObject({ route: "exterieur" });
+    expect(r1.masques).toBe(1);
+    const corps = JSON.parse((await dehors())[0].corps);
+    expect(JSON.stringify(corps)).not.toMatch(/Zürich|8001/);
+    expect(JSON.stringify(corps.messages)).toContain("La filiale [VALEUR_1] ouvre demain.");
+    expect(outilsPartis(corps)[0].schema.properties.etat.enum).toEqual(["[VALEUR_1]", "ouvert"]);
+    // Le tour suivant part aussi : la tâche n'est pas restée chez MEGGA.
+    const r2 = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-enum-contexte", outils, [texte("Et à 8001 Zürich ?")], r1.fil));
+    expect(r2.route).toBe("exterieur");
+  });
+
+  it("un jeton de liste n'est jamais repris par un message : « Camille » reste le titulaire, le nom complet aussi", async () => {
+    const outils = [outil(["Camille", "CAMILLE ROUSSEAU", "ouvert"])];
+    const r1 = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-enum-reprise", outils, [texte("Bonjour.")]));
+    expect(await etatParti()).toEqual(["[VALEUR_1]", "[VALEUR_2]", "ouvert"]);
+    await viderJournaux();
+    const r2 = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-enum-reprise", outils, [texte("Bonjour Camille. Signe Camille Rousseau.")], r1.fil));
+    expect(r2.route).toBe("exterieur");
+    const messages = JSON.stringify(JSON.parse((await dehors())[0].corps).messages);
+    expect(messages).toContain("Bonjour [TITULAIRE]. Signe [TITULAIRE].");
+    expect(messages).not.toContain("[VALEUR_");
+    expect(tableDu(r2.fil)["[TITULAIRE]"]).toBe("Camille Rousseau");
   });
 
   it("la garde du contrôle de sortie juge toute valeur sortante qui n'est pas partie telle quelle", () => {
@@ -180,6 +227,15 @@ describe("V1 : les listes de valeurs des outils tiers passent par le sas", () =>
     expect(listeA(["Medical Devices"], new Set())).toBe(true);
     expect(listeA([IBAN], new Set())).toBe(true);
     expect(listeA([4111111111111111], new Set())).toBe(true);
+  });
+
+  it("une valeur de liste ni chaîne ni nombre fini est retirée", () => {
+    const sortie = new Map<string | number, string | number | null>([["a", "a"], [1, 1]]);
+    expect(appliquerListes({ type: "object", properties: { x: { type: "string", enum: [true, null, "a", { b: 1 }, [2], 1] } } }, sortie)).toEqual({
+      type: "object",
+      properties: { x: { type: "string", enum: ["a", 1] } },
+    });
+    expect(appliquerListes({ enum: [false] }, sortie)).toEqual({});
   });
 
   it("le lot du sas se redécoupe valeur par valeur ; sinon, ou avec le séparateur dans une valeur, chacune passe seule", () => {

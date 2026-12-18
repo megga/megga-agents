@@ -30,11 +30,20 @@ const LETTRE = "\\p{L}\\p{N}";
 export const neutraliserJetons = (s: string): string => s.replace(JETON, (j) => `(${j.slice(1, -1)})`);
 
 const echapper = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const pareil = (a: string, b: string) => a.localeCompare(b, "fr", { sensitivity: "base" }) === 0;
+// Le comparateur, créé une fois : localeCompare avec une langue et des options en crée un à chaque appel (vingt fois plus
+// lent), pour le même verdict.
+const COLLATEUR = new Intl.Collator("fr", { sensitivity: "base" });
+const pareil = (a: string, b: string) => COLLATEUR.compare(a, b) === 0;
 
-/** Le jeton d'une valeur : celui qu'elle a déjà dans la table, ou un nouveau. */
+/** Un jeton d'une valeur de liste fermée (listes.ts) : lié à sa valeur au signe près, jamais repris par un autre texte. */
+const estJetonValeur = (j: string) => j.startsWith("[VALEUR_");
+
+/**
+ * Le jeton d'une valeur : celui qu'elle a déjà dans la table, ou un nouveau. Jamais un jeton [VALEUR_n] : « Camille » d'un
+ * message reste le titulaire, même si une liste porte « Camille ».
+ */
 function jetonDe(table: Table, valeur: string, genre: string): string {
-  for (const [j, v] of Object.entries(table.jetons)) if (pareil(v, valeur) && (genre === "TITULAIRE" || j.startsWith(`[${genre}`))) return j;
+  for (const [j, v] of Object.entries(table.jetons)) if (!estJetonValeur(j) && pareil(v, valeur) && (genre === "TITULAIRE" || j.startsWith(`[${genre}`))) return j;
   if (genre === "TITULAIRE") {
     table.jetons["[TITULAIRE]"] ??= valeur;
     return "[TITULAIRE]";
@@ -50,23 +59,59 @@ function jetonDe(table: Table, valeur: string, genre: string): string {
 export const porteJetonNeutre = (s: string): boolean => JETON_NEUTRE.test(s);
 
 /**
- * Les jetons [VALEUR_n] de valeurs entières d'une liste fermée d'outil tiers (listes.ts), liés chacun à une seule valeur, au
- * signe près : jamais `pareil`, jamais [TITULAIRE]. Deux valeurs distinctes ont deux jetons, et le retour rend exactement la
- * valeur de la liste ; la même valeur garde son jeton d'un tour à l'autre. Rend null, sans rien poser, si la table en aurait
- * plus de `max` : chaque jeton allonge la table, que chaque texte de la tâche relit ensuite (l'étape 4).
+ * Les jetons des valeurs entières d'une liste fermée d'outil tiers (listes.ts), liés chacun à une seule valeur, au signe près
+ * (jamais `pareil`) : le retour rend exactement la valeur de la liste. Une valeur que la table porte déjà telle quelle reprend
+ * son jeton, quel qu'il soit (« Atelier Lumen », [ORGANISATION_1] dans un message, l'est aussi dans la liste) ; une autre en
+ * prend un neuf, [VALEUR_n], gardé d'un tour à l'autre. Au plus `max` jetons [VALEUR_n] dans la table de la tâche : chacun
+ * allonge la table, que chaque texte de la tâche relit ensuite (l'étape 4). Une valeur au-delà n'a pas de jeton : l'appelant
+ * la retire de sa liste. `nouveaux` : les jetons posés ici.
  */
-export function jetonsDeValeurs(table: Table, valeurs: Iterable<string>, max: number): Map<string, string> | null {
+export function jetonsDeValeurs(table: Table, valeurs: Iterable<string>, max: number): { jetons: Map<string, string>; nouveaux: [string, string][] } {
   const deja = new Map<string, string>();
-  for (const [j, v] of Object.entries(table.jetons)) if (j.startsWith("[VALEUR_")) deja.set(v, j);
-  const nouvelles = [...new Set(valeurs)].filter((v) => !deja.has(v));
-  if (deja.size + nouvelles.length > max) return null;
-  for (const v of nouvelles) {
-    const n = (table.compteurs.VALEUR ?? 0) + 1;
-    table.compteurs.VALEUR = n;
-    table.jetons[`[VALEUR_${n}]`] = v;
-    deja.set(v, `[VALEUR_${n}]`);
+  let compte = 0;
+  for (const [j, v] of Object.entries(table.jetons)) {
+    if (estJetonValeur(j)) compte++;
+    // Un jeton d'un autre genre passe devant un [VALEUR_n] de la même valeur.
+    if (!deja.has(v) || (estJetonValeur(deja.get(v)!) && !estJetonValeur(j))) deja.set(v, j);
   }
-  return deja;
+  const jetons = new Map<string, string>();
+  const nouveaux: [string, string][] = [];
+  for (const v of new Set(valeurs)) {
+    const j = deja.get(v);
+    if (j) jetons.set(v, j);
+    else if (compte < max) {
+      const n = (table.compteurs.VALEUR ?? 0) + 1;
+      table.compteurs.VALEUR = n;
+      const nouveau = `[VALEUR_${n}]`;
+      table.jetons[nouveau] = v;
+      deja.set(v, nouveau);
+      jetons.set(v, nouveau);
+      nouveaux.push([nouveau, v]);
+      compte++;
+    }
+  }
+  return { jetons, nouveaux };
+}
+
+/**
+ * L'étape 4 du sas, seule, sur un texte déjà pseudonymisé : chaque valeur de `entrees` y devient son jeton, hors des jetons
+ * déjà posés, quelle que soit sa casse ou sa coupure de ligne. Pour des jetons posés après coup (les listes, jugées après les
+ * messages) : le contrôle de sortie les cherche ensuite partout. Les plus longues d'abord ; à longueur égale, un [VALEUR_n]
+ * après les autres jetons.
+ */
+export function masquerValeurs(texte: string, entrees: [string, string][]): Resultat {
+  let masques = 0;
+  let t = texte;
+  const ordre = [...entrees].sort((a, b) => b[1].length - a[1].length || Number(estJetonValeur(a[0])) - Number(estJetonValeur(b[0])));
+  for (const [j, v] of ordre) {
+    if (!v || v.length < 3) continue;
+    const motif = new RegExp(`(?<![${LETTRE}])${echapper(v.trim()).replace(/\s+/g, "\\s+")}(?![${LETTRE}])`, "giu");
+    t = remplacerHorsJetons(t, motif, () => {
+      masques++;
+      return j;
+    });
+  }
+  return { texte: t, masques };
 }
 
 /** Remplace dans `texte`, hors des jetons déjà posés : seule la forme exacte d'un jeton du sas est épargnée (« [ACME] » ne l'est pas). */
@@ -285,12 +330,8 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[], cons
 
   // 4. Une valeur masquée une fois l'est partout, quelle que soit sa casse ou sa coupure de ligne (« Process Automation »
   //    dans un titre, « process automation » plus bas) : le contrôle de sortie (fuite) cherche les mêmes valeurs de la même façon.
-  for (const [j, v] of Object.entries(table.jetons).sort((a, b) => b[1].length - a[1].length)) {
-    if (!v || v.length < 3) continue;
-    const motif = new RegExp(`(?<![${LETTRE}])${echapper(v.trim()).replace(/\s+/g, "\\s+")}(?![${LETTRE}])`, "giu");
-    t = remplacerHorsJetons(t, motif, () => compter(j));
-  }
-  return { texte: t, masques };
+  const etape4 = masquerValeurs(t, Object.entries(table.jetons));
+  return { texte: etape4.texte, masques: masques + etape4.masques };
 }
 
 /** Rend les vraies valeurs. */
