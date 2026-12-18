@@ -1,8 +1,8 @@
 // V1 (G3 du plan de Thomas) : les descriptions des outils offerts au modèle passent par le sas. Une description qui porte
 // un format de classe A est retenue (la tâche, elle, ne change pas de classe) ; les autres sont lues par le détecteur
-// d'entités, à part des messages, pseudonymisées et contrôlées avant la sortie. Le nom d'un outil, les clés et les listes de
-// valeurs de son schéma restent tels quels. Les règles sur les noms propres n'y jouent pas tant que le détecteur tourne :
-// un nom de produit (« Invoice Ninja ») n'est pas une personne.
+// d'entités, à part des messages, pseudonymisées et contrôlées avant la sortie. Le nom d'un outil et les clés de son schéma
+// restent tels quels ; les listes de valeurs d'un outil tiers passent aussi par le sas (g3-v1-enum.test.ts). Les règles sur
+// les noms propres n'y jouent pas tant que le détecteur tourne : un nom de produit (« Invoice Ninja ») n'est pas une personne.
 
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";

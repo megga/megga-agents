@@ -42,6 +42,13 @@ function jetonDe(table: Table, valeur: string, genre: string): string {
   return j;
 }
 
+/**
+ * Une valeur masquée entière, sans la lire : un jeton [NUMERO_n] (le même pour la même valeur dans la tâche). Pour une valeur
+ * qu'un outil tiers propose dans une liste fermée (enum) et qui porte une donnée de classe A : le modèle la choisit par son
+ * jeton, le retour rend la valeur. Jamais pour un texte libre.
+ */
+export const jetonEntier = (table: Table, valeur: string): string => jetonDe(table, valeur, "NUMERO");
+
 /** Remplace dans `texte`, hors des jetons déjà posés : seule la forme exacte d'un jeton du sas est épargnée (« [ACME] » ne l'est pas). */
 function remplacerHorsJetons(texte: string, motif: RegExp, par: (m: string, ...g: string[]) => string): string {
   return texte

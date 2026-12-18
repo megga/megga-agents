@@ -20,7 +20,7 @@ import { type EnvMoteurs, type FournisseurExterieur, moteurDe } from "./moteurs"
 import { detecter, EchecDetection, MORCEAU } from "./detecteur";
 import { appelerMaison, decrireMaison, ENTREE_VISION, type EnvMaison, SORTIE_VISION, vecteursMaison } from "./maison";
 import { morceaux } from "./catalogue";
-import { fuite, neutraliserJetons, nouvelleTable, pseudonymiser, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
+import { fuite, jetonEntier, neutraliserJetons, nouvelleTable, pseudonymiser, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
 
 type Env = EnvExterieur &
   EnvGoogle &
@@ -111,8 +111,9 @@ const CLES_TEXTE = new Set(["description", "title"]);
 /**
  * Les descriptions d'un outil (V1) : la sienne, et celles des champs de son schéma, à toute profondeur. Elles sont du texte
  * (une description d'outil tiers vient de son serveur) : retenues si elles portent un format de classe A, lues par le
- * détecteur, pseudonymisées et contrôlées avant la sortie. Seulement elles : le nom de l'outil, les clés et les listes de
- * valeurs (enum) du schéma partent sans contrôle (le modèle les rend dans ses appels), un jeton y perdant ses crochets.
+ * détecteur, pseudonymisées et contrôlées avant la sortie. Le nom de l'outil et les clés du schéma partent sans contrôle ;
+ * les listes de valeurs (enum) d'un outil tiers suivent leurs propres règles (valeursEnum), celles de MEGGA partent telles
+ * quelles, un jeton y perdant ses crochets.
  */
 function descriptionsOutil(o: OutilDef): string[] {
   const l = [o.description];
@@ -126,6 +127,50 @@ function descriptionsOutil(o: OutilDef): string[] {
   };
   voir(o.schema);
   return l.filter((t) => t.trim());
+}
+
+/**
+ * Les chaînes des listes de valeurs (enum) d'un schéma d'outil, à toute profondeur. Celles d'un outil tiers viennent de son
+ * serveur (jusqu'à vingt par champ, tiers.ts, schemaPropre) : un nom de client, un IBAN peuvent y être. Elles sont lues par
+ * le détecteur avec les descriptions de leur serveur, pseudonymisées valeur par valeur, et contrôlées avant la sortie ; une
+ * valeur de classe A part masquée entière (jetonEntier). Le modèle rend la valeur choisie dans son appel : un jeton y est
+ * ré-identifié au retour, comme tout appel. Celles des outils de MEGGA (les services d'ouvrir_service) partent telles
+ * quelles : un nom de service pris pour une organisation y ferait une fausse fuite à chaque tour.
+ */
+function valeursEnum(o: OutilDef): string[] {
+  const l: string[] = [];
+  const voir = (v: unknown): void => {
+    if (Array.isArray(v)) v.forEach(voir);
+    else if (v && typeof v === "object")
+      for (const [k, x] of Object.entries(v)) {
+        if (k === "enum" && Array.isArray(x)) l.push(...x.filter((y): y is string => typeof y === "string"));
+        else voir(x);
+      }
+  };
+  voir(o.schema);
+  return l;
+}
+
+/**
+ * Le séparateur des valeurs de listes fermées pseudonymisées en un seul appel (pValeurs) : ni blanc, ni lettre, ni chiffre,
+ * ni signe d'un format, aucun motif du sas ne le traverse, et ses fins de ligne valent un début ou une fin de texte pour
+ * chacun. Chaque valeur y est masquée comme seule ; une valeur masquée ailleurs dans le lot l'est aussi dans les autres,
+ * comme au second passage.
+ */
+const ENTRE_VALEURS = "\n\u0000\n";
+
+/**
+ * Les valeurs pseudonymisées par `p` en un seul appel (l'étape 4 du sas compile un motif par jeton de la table à chaque
+ * appel : mille valeurs une par une coûtent des dizaines de millisecondes par tour). Une valeur qui porte le séparateur, ou
+ * un lot qui ne se redécoupe pas en autant de valeurs, n'est pas rendue : elle passe seule.
+ */
+function pValeurs(valeurs: Iterable<string>, p: (s: string) => string): Map<string, string> {
+  const uniques = [...new Set(valeurs)].filter((v) => !v.includes("\u0000"));
+  const rendues = new Map<string, string>();
+  if (!uniques.length) return rendues;
+  const l = p(uniques.join(ENTRE_VALEURS)).split(ENTRE_VALEURS);
+  if (l.length === uniques.length) uniques.forEach((v, i) => rendues.set(v, l[i]));
+  return rendues;
 }
 
 /** Ce qui remplace une description qui porte une donnée de classe A (une carte, un IBAN, une clé, même en exemple). */
@@ -216,11 +261,21 @@ export class Passerelle extends WorkerEntrypoint<Env> {
 
     // Les outils offerts, leurs descriptions neutralisées (V1) : elles ne changent pas la classe de la tâche.
     const outilsNeutres = req.outils.map(outilNeutre);
-    // Les descriptions des outils tiers, par serveur : chacun est lu à part par le détecteur.
+    // Les valeurs des listes fermées (enum) des outils tiers qui portent une donnée de classe A : chacune partira masquée
+    // entière (jetonEntier), sans changer la classe de la tâche ni passer par le détecteur. Jugées une fois par tour ; les
+    // autres (enumSures) ne sont pas rejugées au contrôle de sortie quand le sas les rend telles quelles.
+    const enumA = new Set<string>();
+    const enumSures = new Set<string>();
+    for (const o of outilsNeutres)
+      if (serveurTiers(o.nom)) for (const v of valeursEnum(o)) if (!enumA.has(v) && !enumSures.has(v)) (contientA(v) ? enumA : enumSures).add(v);
+    // Les descriptions des outils tiers et les autres valeurs de leurs listes, par serveur : chacun est lu à part par le détecteur.
     const parServeur = new Map<string, string[]>();
     for (const o of outilsNeutres) {
       const s = serveurTiers(o.nom);
-      if (s) parServeur.set(s, [...(parServeur.get(s) ?? []), descriptionsOutil(o).join("\n").replace(OUVERTURE_TIERS, "")]);
+      if (s) {
+        const lu = [descriptionsOutil(o).join("\n").replace(OUVERTURE_TIERS, ""), ...valeursEnum(o).filter((v) => !enumA.has(v))];
+        parServeur.set(s, [...(parServeur.get(s) ?? []), lu.join("\n")]);
+      }
     }
 
     // 1. La classe : celle des nouveaux messages, jamais plus basse que celle déjà vue dans la tâche.
@@ -317,9 +372,17 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       // d'un outil tiers est trouvé par le détecteur, qui lit toutes celles des outils tiers. Deux passages : avant les consignes et les messages,
       // pour qu'une valeur qu'une description fait masquer le soit aussi dans les messages ; après, pour qu'un nom que les
       // messages font masquer le soit aussi dans les descriptions. Ni l'un ni l'autre ne compte dans `masques` : les mêmes
-      // descriptions repartent à chaque tour.
+      // descriptions repartent à chaque tour. Les valeurs des listes fermées d'un outil tiers suivent les mêmes règles, chacune
+      // lue seule (pValeurs : le modèle rend la valeur entière, un jeton ne déborde jamais sur la voisine) ; une valeur de classe A est
+      // masquée entière (enumA). Celles des outils de MEGGA restent telles quelles.
       const sansRegles = this.env.DETECTEUR !== "0";
-      const pOutils = () => outilsNeutres.map((o) => outilTransforme(o, (x) => pseudonymiser(x, fil.table, connus, false, VALEURS_FIXES, !sansRegles).texte));
+      const pTexte = (x: string) => pseudonymiser(x, fil.table, connus, false, VALEURS_FIXES, !sansRegles).texte;
+      const valeursTiers = outilsNeutres.flatMap((o) => (serveurTiers(o.nom) ? valeursEnum(o).filter((v) => !enumA.has(v)) : []));
+      const pOutils = () => {
+        const lot = pValeurs(valeursTiers, pTexte);
+        const pValeur = (x: string) => (enumA.has(x) ? jetonEntier(fil.table, x) : (lot.get(x) ?? pTexte(x)));
+        return outilsNeutres.map((o) => outilTransforme(o, pTexte, serveurTiers(o.nom) ? pValeur : undefined));
+      };
       const tableAvant = JSON.stringify(fil.table);
       const premiers = pOutils();
       const parts = decoupe.map((m) => (m.fixe ? m : { texte: p(m.texte, true), fixe: false }));
@@ -336,12 +399,18 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       }));
       outilsSortants = JSON.stringify(fil.table) === tableAvant ? premiers : pOutils();
       // 4. Le contrôle de sortie : plus aucune valeur connue en clair, plus aucune donnée de classe A. Les descriptions des
-      // outils en sont (V1), sous la règle de classeA et sans la phrase d'ouverture ; leurs noms et les listes de valeurs de
-      // leurs schémas non : un nom de service (« notion ») pris pour une organisation y ferait une fausse fuite à chaque tour.
+      // outils en sont (V1), sous la règle de classeA et sans la phrase d'ouverture, et les valeurs des listes fermées d'un
+      // outil tiers, chacune jugée seule par contientA ; les noms des outils et les listes de valeurs de MEGGA non : un nom de
+      // service (« notion ») pris pour une organisation y ferait une fausse fuite à chaque tour. Une valeur tierce encore de
+      // classe A après le sas (enumA l'a masquée entière : ce n'est qu'une garde) garde la tâche chez MEGGA.
       const sortant = JSON.stringify({ s: systemeControle, v: variableSortant, m: ajouts });
-      const sortantOutils = JSON.stringify(outilsSortants.map(descriptionsOutil));
+      const sortantOutils = JSON.stringify(outilsSortants.map((o) => (serveurTiers(o.nom) ? [...descriptionsOutil(o), ...valeursEnum(o)] : descriptionsOutil(o))));
       // Les formats se jugent aussi sur la phrase d'ouverture d'un outil tiers (le nom du service), le vocabulaire non.
-      const outilsA = outilsSortants.some((o) => classeA(o)(JSON.stringify(descriptionsOutil(sansOuverture(o)))) || (serveurTiers(o.nom) !== null && contientFormatA(o.description)));
+      const outilsA = outilsSortants.some(
+        (o) =>
+          classeA(o)(JSON.stringify(descriptionsOutil(sansOuverture(o)))) ||
+          (serveurTiers(o.nom) !== null && (contientFormatA(o.description) || valeursEnum(o).some((v) => !enumSures.has(v) && contientA(v)))),
+      );
       const fuiteTrouvee = fuite(sortant, fil.table, connus) ?? fuite(sortantOutils, fil.table, connus);
       if (fuiteTrouvee || contientA(sortant) || outilsA) {
         route = "maison";
