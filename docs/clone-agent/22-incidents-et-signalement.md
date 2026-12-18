@@ -20,7 +20,7 @@ Dans le doute, la gravité la plus haute.
   - `actions_incertaines`, `mails_incertains` ;
   - les canaris de [12-confidentialite.md](12-confidentialite.md).
 - **Les journaux sans contenu** des Workers (`wrangler tail`) : la porte, la passerelle, le relais.
-- **Un titulaire** : une action qu'il ne reconnaît pas dans son journal, une connexion qu'il n'a pas faite (`GET /connexions`).
+- **Un titulaire** : une action qu'il ne reconnaît pas dans son journal, une connexion qu'il n'a pas faite (son export, `GET /export`).
 - **Un signalement extérieur** (§ 7), un sous-traitant (Cloudflare, le fournisseur de modèles, Composio, Google, Microsoft) qui notifie un incident chez lui.
 
 ## 3. Les premières 30 minutes : arrêter
