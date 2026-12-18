@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { BoutonsFournisseurs, Ou } from "@/components/connexion/fournisseurs";
@@ -108,7 +109,7 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
   const bas = clone && !inscription ? (
     <>
       {TC.pasDeCompte}{" "}
-      <a href="/clone/inscription" className={`font-medium text-ink no-underline hover:underline ${CONTOUR}`}>{TC.titre}</a>
+      <Link href="/clone/inscription" className={`font-medium text-ink no-underline hover:underline ${CONTOUR}`}>{TC.titre}</Link>
     </>
   ) : inscriptionPossible ? (
     <>
