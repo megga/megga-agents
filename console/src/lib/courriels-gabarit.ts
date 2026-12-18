@@ -173,14 +173,14 @@ const PETITS_MOTS =
   "je|on|ils|vous|nous|lui|qui|ne|est|sont|sera|ont|avez|été|être|d'être|n'a|n'est|n'êtes|n'était|n'ont|s'est";
 /** Dans un libellé du récapitulatif, « jusqu'au » et « pas » restent sécables. */
 const PETIT_MOT = new RegExp(`(^|[ \u00a0])(${PETITS_MOTS}) `, "gi");
-/** Dans le titre, les phrases, la bulle et les valeurs, « pas » et « jusqu'au » vont aussi avec le mot qui suit. */
+/** Dans le titre, les phrases et les valeurs, « pas » et « jusqu'au » vont aussi avec le mot qui suit. */
 const PETIT_MOT_TITRE = new RegExp(`(^|[ \u00a0])(${PETITS_MOTS}|pas|jusqu'au|jusqu'à) `, "gi");
 
 /**
  * Lier chaque petit mot au suivant par une espace insécable (« Votre essai se termine » ne se coupe pas après « se »,
- * « Plus, au mois » pas après « au »). Le titre, les phrases, la bulle de réponse, les libellés et les valeurs du
- * récapitulatif (décision de Julien : une phrase ne se coupe pas plus au milieu d'un groupe qu'un titre). Seules les
- * espaces changent : aucun signe visible n'est ajouté ni retiré.
+ * « Plus, au mois » pas après « au »). Le titre, les phrases, les libellés et les valeurs du récapitulatif (décision de
+ * Julien : une phrase ne se coupe pas plus au milieu d'un groupe qu'un titre). La bulle de réponse garde le texte de
+ * l'agent tel quel (`heureLiee`). Seules les espaces changent : aucun signe visible n'est ajouté ni retiré.
  */
 export function lier(s: string, titre = true): string {
   let avant: string;
@@ -190,29 +190,32 @@ export function lier(s: string, titre = true): string {
   } while (s !== avant);
   // « pas » en fin de proposition ne commence pas une ligne (« Ils ne périment | pas. » non).
   s = s.replace(/ (pas[.,;:!?])/gi, "\u00a0$1");
+  // « MEGGA. » ne reste pas seul sur la dernière ligne.
+  s = s.replace(/compte MEGGA/g, "compte\u00a0MEGGA");
   // Dans le récapitulatif, une date entière ne se coupe pas : c'est l'article qui la précède qui cède (« Le | 31 décembre
   // 2026 »), sans quoi la ligne déborde à 320 px.
   return titre ? s : s.replace(/(^|[ \u00a0])(le|du|au)\u00a0(?=\d+(?:er)?\u00a0\S+\u00a0\d{4})/gi, "$1$2 ");
 }
 
 /**
- * La largeur approchée d'un texte en Poppins à 14,5 px (relevée dans Chromium, à un dixième de pixel près ; 400 et 500
- * diffèrent de moins de 0,5 px par signe). Elle sert à savoir si une valeur du récapitulatif tient à côté de son libellé.
+ * La largeur approchée d'un texte en Poppins à 14,5 px, jamais sous la vraie : pour chaque signe, la plus large des
+ * graisses 400 et 500 relevée dans Chromium, arrondie au dixième au-dessus. Une lettre accentuée compte comme sa lettre
+ * de base ; un autre signe latin, 9,6 px ; un signe hors de l'alphabet latin (idéogramme, emoji, flèche), 18 px. Chaque
+ * signe n'apparaît qu'une fois. Elle sert à
+ * savoir si une valeur du récapitulatif tient à côté de son libellé, et si un morceau d'adresse tient sur une ligne.
  */
-const SIGNES: [string, number][] = [
-  ["iljI'.,:;!|", 3.7],
-  [" \u00a0", 3.9],
-  ["ftr1()", 5.4],
-  ["zx", 7.1],
-  ["•", 6.7],
-  ["sk7vy23LEFTPZJ-", 8.4],
-  ["COQG%", 11.3],
-  ["wM", 12.8],
-  ["mW@", 15],
+export const SIGNES: [string, number][] = [
+  ["'", 2.5], [",", 3.3], [".", 3.5], [":’", 3.6], ["Iijl \u00a0", 3.9], [";", 4.5], ["!|", 4.7], ["f", 4.9], ["1", 5.1],
+  ["t", 5.4], ["r", 5.6], ["L", 6.5], ["•", 6.7], ["z", 6.9], ["[]«»", 7.1], ["()", 7.2], ["x", 7.3], ["*", 7.4], ["F/", 7.5],
+  ["E", 7.6], ["s?", 7.8], ["Zk", 8.1], ["7JT", 8.2], ["2v", 8.4], ["y-\u2011", 8.5], ["3P", 8.7], ["SYc", 8.8], ["e", 9],
+  ["BKR", 9.2], ["0589o", 9.3], ["46", 9.4], ["hnu$", 9.5], ["X", 9.6], ["abdgpq", 9.9], ["U", 10], ["V", 10.1], ["A", 10.2],
+  ["DH", 10.3], ["+", 10.4], ["N", 10.5], ["&", 11.1], ["CG", 11.3], ["O", 11.4], ["Q", 11.5], ["_%", 11.6], ["€", 11.8],
+  ["w", 12], ["#", 12.7], ["M", 12.8], ["W", 14.5], ["@", 14.9], ["m", 15.1], ["œ", 15.7], ["Œ", 15.8],
 ];
-function largeur(s: string): number {
+const LARGEURS = new Map(SIGNES.flatMap(([g, l]) => [...g].map((c) => [c, l] as const)));
+export function largeur(s: string): number {
   let l = 0;
-  for (const c of s) l += SIGNES.find(([g]) => g.includes(c))?.[1] ?? 9.6;
+  for (const c of s) l += LARGEURS.get(c) ?? LARGEURS.get(c.normalize("NFD")[0]) ?? (c.codePointAt(0)! > 0x24f ? 18 : 9.6);
   return l;
 }
 /** La largeur du plus long morceau qui ne se coupe pas (les espaces ordinaires seules coupent). */
@@ -221,9 +224,31 @@ const plusLongMorceau = (s: string) => Math.max(0, ...s.split(" ").map(largeur))
 const LIGNE_320 = 212;
 const LIGNE_360 = 252;
 
-/** Un mot composé de l'agent (« rendez-vous ») ne se coupe pas au trait d'union ; au-delà de 24 signes, il le peut. */
-const sansTrait = (html: string) =>
-  html.replace(/[^\s\u00a0<>]+-[^\s\u00a0<>]+/g, (m) => (m.length > 24 ? m : `<span style="white-space:nowrap;">${m}</span>`));
+/**
+ * Le texte de l'agent (la bulle) garde le traitement de `francais` ; seul le petit mot devant une heure s'y lie (« à 10 h »
+ * ne finit pas une ligne). Une seule passe, sans retour en arrière : le temps reste linéaire, quel que soit le texte.
+ */
+export const heureLiee = (s: string) => s.replace(/(^|[\s(])(à|dès|vers|de|avant|après) (?=\d{1,2}\u00a0h(?![\p{L}\d]))/giu, "$1$2\u00a0");
+
+/**
+ * Une valeur du récapitulatif (`lie`) rendue pour toutes les messageries. Là où `souple`, le même texte moins lié, a une
+ * espace ordinaire, le groupe garde cette espace et passe dans une span « m-nc » : seules les feuilles du téléphone et de
+ * l'ordinateur le rendent insécable. Une messagerie sans media query coupe la valeur là où `souple` la coupe, et rien ne
+ * déborde. Les deux textes ont la même longueur : `lier` ne change que des espaces.
+ */
+function groupes(souple: string, lie: string): string {
+  if (souple.length !== lie.length) return echapper(lie);
+  let o = 0;
+  return lie
+    .split(" ")
+    .map((g) => {
+      let t = "";
+      for (let i = 0; i < g.length; i++) t += g[i] === "\u00a0" && souple[o + i] === " " ? " " : g[i];
+      o += g.length + 1;
+      return t === g ? echapper(t) : `<span class="m-nc">${echapper(t)}</span>`;
+    })
+    .join(" ");
+}
 
 /** « e-mail » ne se coupe pas au trait d'union (« Nouvel e- | mail ») : Chromium y coupe une colonne étroite. */
 const sansCoupe = (html: string) => html.replace(/e-mail/g, '<span style="white-space:nowrap;">e-mail</span>');
@@ -764,13 +789,18 @@ function html(m: Modele, theme: Theme, images: string, polices: string): string 
 
   /**
    * Une adresse e-mail : elle ne se coupe qu'après « @ » ou un point de la partie avant « @ », jamais au trait d'union (on
-   * le lirait comme une césure) ni dans le domaine (« exemple. | ch » non). Chaque morceau est insécable ; un morceau de
-   * plus de 24 signes garde le droit de se couper n'importe où, pour ne jamais déborder.
+   * le lirait comme une césure) ni dans le domaine (« exemple. | ch » non). Chaque morceau qui tient sur une ligne de 320 px
+   * est insécable (« m-nc ») ; un morceau qui ne tient que sur une ligne de 360 px l'est à partir de 360 px (« m-nc-l ») ;
+   * un plus large garde le droit de se couper n'importe où. Sans media query, la cellule se coupe d'abord aux <wbr>, puis
+   * n'importe où : l'adresse ne déborde jamais.
    */
   const adresseCoupee = (a: string) =>
     a
       .split(/(?<=@)|(?<=\.)(?=[^@]*@)/)
-      .map((m) => (m.length > 24 ? `<span style="overflow-wrap:anywhere;word-break:break-word;">${echapper(m)}</span>` : `<span style="white-space:nowrap;">${echapper(m)}</span>`))
+      .map((m) => {
+        const l = largeur(m);
+        return l > LIGNE_360 ? echapper(m) : `<span class="${l > LIGNE_320 ? "m-nc-l" : "m-nc"}">${echapper(m)}</span>`;
+      })
       .join("<wbr>");
 
   /** Un bloc gris arrondi de lignes « libellé à gauche, valeur à droite » (.ml-recap), avec un titre au besoin. */
@@ -787,10 +817,12 @@ function html(m: Modele, theme: Theme, images: string, polices: string): string 
         // pas même au trait d'union ; une adresse e-mail ne se coupe qu'après « @ » ou un point.
         // Une valeur ne se coupe qu'entre deux groupes. Quand le plus long groupe ne tient pas à côté du plus long morceau
         // de son libellé, la valeur passe sous lui : sous 360 px (« m-etroit ») ou sur tout le téléphone (« m-pile »). La
-        // largeur approchée dépasse la vraie d'environ 3 %, ce qui fait la marge. Une adresse e-mail passe toujours dessous
-        // au téléphone.
+        // largeur approchée n'est jamais sous la vraie. Une adresse e-mail passe toujours dessous au téléphone. Les groupes
+        // ne sont insécables que là où une media query est lue (`groupes`) : ailleurs, la ligne se coupe comme avant.
         const libelle = lier(francais(l), false);
         const valeur = lier(francais(v));
+        // La même valeur liée comme un libellé, « jusqu'au » sécable : ce qui reste insécable sans media query.
+        const souple = lier(francais(v), false).replace(/(jusqu'au|jusqu'à)\u00a0/gi, "$1 ");
         // Le libellé compte d'un bloc pour une date entière (« Le 16 novembre 2027 ») : elle ne se coupe pas non plus.
         const besoin = plusLongMorceau(lier(francais(l))) + 16 + plusLongMorceau(valeur);
         const dessous = pile || v.includes("@") || besoin > LIGNE_360 ? "m-pile" : besoin > LIGNE_320 ? "m-etroit" : "";
@@ -799,7 +831,7 @@ function html(m: Modele, theme: Theme, images: string, polices: string): string 
         const bord = i ? `border-top:1px solid ${j.trait};` : "";
         return (
           `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;border-spacing:0;"><tr><td${trait(role("m-doux", "m-pile-l"))} valign="top" style="padding:11px 16px 11px 0;${bord}${police(400, 14.5, 21)}color:${j.doux};text-align:left;">${sansCoupe(echapper(libelle))}</td>` +
-          `<td${trait(role("m-encre", "m-pile-v"))} valign="top" align="right" style="padding:11px 0;${bord}${police(500, 14.5, 21)}color:${j.encre};text-align:right;font-variant-numeric:tabular-nums;${v.includes("@") || /\s/.test(v.trim()) ? "" : "white-space:nowrap;"}">${v.includes("@") ? adresseCoupee(valeur) : echapper(valeur)}</td></tr></table>`
+          `<td${trait(role("m-encre", "m-pile-v"))} valign="top" align="right" style="padding:11px 0;${bord}${police(500, 14.5, 21)}color:${j.encre};text-align:right;font-variant-numeric:tabular-nums;${v.includes("@") ? "overflow-wrap:anywhere;word-break:break-word;" : /\s/.test(v.trim()) ? "" : "white-space:nowrap;"}">${v.includes("@") ? adresseCoupee(valeur) : groupes(souple, valeur)}</td></tr></table>`
         );
       })
       .join("");
@@ -827,7 +859,7 @@ function html(m: Modele, theme: Theme, images: string, polices: string): string 
   if (m.parrainCode) pousser(recap([m.parrainCode], undefined, true));
   if (m.bulle) {
     pousser(
-      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td bgcolor="${m.bulle.couleur}" style="background-color:${m.bulle.couleur};border-radius:18px 18px 18px 6px;padding:12px 16px;${police(400, 15, 22)}color:#ffffff;text-align:left;">${sansTrait(echapper(lier(francais(m.bulle.texte))))}</td></tr></table>`,
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td bgcolor="${m.bulle.couleur}" style="background-color:${m.bulle.couleur};border-radius:18px 18px 18px 6px;padding:12px 16px;${police(400, 15, 22)}color:#ffffff;text-align:left;">${echapper(heureLiee(francais(m.bulle.texte)))}</td></tr></table>`,
     );
   }
   if (m.demande) pousser(recap(m.demande.lignes, m.demande.titre));
@@ -878,13 +910,16 @@ function html(m: Modele, theme: Theme, images: string, polices: string): string 
     `.m-act-lien{padding:12px 0 0!important;}` +
     `.m-pile-l,.m-pile-v{display:block!important;width:auto!important;text-align:left!important;}` +
     `.m-pile-l{padding:11px 0 0!important;}.m-pile-v{padding:2px 0 11px!important;}` +
-    `td.m-pile-v[data-m="trait"]{border-top:0!important;box-shadow:none!important;}` +
+    `.m-pile-v.m-trait{border-top:0!important;box-shadow:none!important;}` +
+    `.m-nc,.m-nc-l{white-space:nowrap!important;}` +
     `}` +
     `@media only screen and (max-width:359px){` +
     `.m-etroit-l,.m-etroit-v{display:block!important;width:auto!important;text-align:left!important;}` +
     `.m-etroit-l{padding:11px 0 0!important;}.m-etroit-v{padding:2px 0 11px!important;}` +
-    `td.m-etroit-v[data-m="trait"]{border-top:0!important;box-shadow:none!important;}` +
-    `}`;
+    `.m-etroit-v.m-trait{border-top:0!important;box-shadow:none!important;}` +
+    `.m-nc-l{white-space:normal!important;}` +
+    `}` +
+    `@media only screen and (min-width:600px){.m-nc,.m-nc-l{white-space:nowrap!important;}}`;
 
   const preheader = m.apercu
     ? `<div class="m-fond-c" style="display:none;max-height:0;max-width:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${j.fond};opacity:0;">` +
