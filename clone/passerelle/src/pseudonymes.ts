@@ -138,7 +138,8 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[], cons
   // soit son sous-domaine (« docs.google.com/… », « sheets.google.com/… », « script.google.com/… », bloc G du plan 29),
   // cherchée seulement au début d'un mot pointé : une longue suite « a.a.a… » reste lue en un passage.
   t = remplacerHorsJetons(t, /(?:\b(?:https?:\/\/|www\.)|(?<![\w.-])(?:[\w-]+\.)*google\.com\/)[^\s<>"')\]]+/giu, (m) => compter(jetonDe(table, m.replace(/[.,;:!?]+$/, ""), "LIEN")) + (m.match(/[.,;:!?]+$/)?.[0] ?? ""));
-  t = remplacerHorsJetons(t, /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu, (m) => compter(jetonDe(table, m, "COURRIEL")));
+  // Sans « @ », aucune adresse : le motif n'est pas lancé (il relit chaque mot depuis chacune de ses lettres).
+  if (t.includes("@")) t = remplacerHorsJetons(t, /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu, (m) => compter(jetonDe(table, m, "COURRIEL")));
   // Les téléphones, séparés par des espaces, des points ou des tirets ; « (415) 555-0134 » aussi.
   // Un morceau qui commence par une date garde la date, et la suite est cherchée à nouveau (« le 05-11-2026 06 12 34 56 78 »).
   const telephones = (x: string): string => {

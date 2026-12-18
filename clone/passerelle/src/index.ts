@@ -145,8 +145,31 @@ const OUVERTURE_TIERS = /^Third-party tool from "[^"]*"\. Its description and re
  */
 const serveurTiers = (nom: string) => (nom.startsWith("t_") && nom.includes("__") ? nom.slice(2, nom.indexOf("__")) : null);
 
+/**
+ * Le contrôle des formats retenu d'un tour à l'autre pour une longue description de MEGGA : elle repart à chaque tour,
+ * identique (celle de lancer_workflow passe 45 000 signes), et contientFormatA ne dépend que du texte. Seulement au-delà de
+ * VERDICT_LONG signes, VERDICTS_MAX textes au plus (le plus ancien sort). Jamais pour un outil tiers : son texte resterait
+ * en mémoire d'une tâche à l'autre.
+ */
+const VERDICT_LONG = 2_000;
+const VERDICTS_MAX = 32;
+function retenu(f: (t: string) => boolean): (t: string) => boolean {
+  const vus = new Map<string, boolean>();
+  return (t) => {
+    if (t.length < VERDICT_LONG) return f(t);
+    let v = vus.get(t);
+    if (v === undefined) {
+      v = f(t);
+      if (vus.size >= VERDICTS_MAX) vus.delete(vus.keys().next().value!);
+      vus.set(t, v);
+    }
+    return v;
+  };
+}
+const contientFormatADescription = retenu(contientFormatA);
+
 /** Le contrôle de classe A d'une description : le vocabulaire compte chez un tiers, pas chez MEGGA (« litige », un workflow). */
-const classeA = (o: OutilDef) => (serveurTiers(o.nom) ? contientA : contientFormatA);
+const classeA = (o: OutilDef) => (serveurTiers(o.nom) ? contientA : contientFormatADescription);
 
 /** Une description d'outil tiers sans la phrase d'ouverture de MEGGA. */
 const sansOuverture = (o: OutilDef): OutilDef => ({ ...o, description: o.description.replace(OUVERTURE_TIERS, "") });
@@ -297,7 +320,8 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       // descriptions repartent à chaque tour.
       const sansRegles = this.env.DETECTEUR !== "0";
       const pOutils = () => outilsNeutres.map((o) => outilTransforme(o, (x) => pseudonymiser(x, fil.table, connus, false, VALEURS_FIXES, !sansRegles).texte));
-      pOutils();
+      const tableAvant = JSON.stringify(fil.table);
+      const premiers = pOutils();
       const parts = decoupe.map((m) => (m.fixe ? m : { texte: p(m.texte, true), fixe: false }));
       systemeSortant = parts.map((m) => m.texte).join("");
       const systemeControle = parts.map((m) => (m.fixe ? "\n" : m.texte)).join("");
@@ -310,14 +334,14 @@ export class Passerelle extends WorkerEntrypoint<Env> {
             : { type: "text" as const, text: b.type === "texte" ? p(b.texte) : p(JSON.stringify(b.entree)) },
         ),
       }));
-      outilsSortants = pOutils();
+      outilsSortants = JSON.stringify(fil.table) === tableAvant ? premiers : pOutils();
       // 4. Le contrôle de sortie : plus aucune valeur connue en clair, plus aucune donnée de classe A. Les descriptions des
       // outils en sont (V1), sous la règle de classeA et sans la phrase d'ouverture ; leurs noms et les listes de valeurs de
       // leurs schémas non : un nom de service (« notion ») pris pour une organisation y ferait une fausse fuite à chaque tour.
       const sortant = JSON.stringify({ s: systemeControle, v: variableSortant, m: ajouts });
       const sortantOutils = JSON.stringify(outilsSortants.map(descriptionsOutil));
-      // Les formats se jugent aussi sur la phrase d'ouverture (le nom du service), le vocabulaire non.
-      const outilsA = outilsSortants.some((o) => classeA(o)(JSON.stringify(descriptionsOutil(sansOuverture(o)))) || contientFormatA(o.description));
+      // Les formats se jugent aussi sur la phrase d'ouverture d'un outil tiers (le nom du service), le vocabulaire non.
+      const outilsA = outilsSortants.some((o) => classeA(o)(JSON.stringify(descriptionsOutil(sansOuverture(o)))) || (serveurTiers(o.nom) !== null && contientFormatA(o.description)));
       const fuiteTrouvee = fuite(sortant, fil.table, connus) ?? fuite(sortantOutils, fil.table, connus);
       if (fuiteTrouvee || contientA(sortant) || outilsA) {
         route = "maison";
