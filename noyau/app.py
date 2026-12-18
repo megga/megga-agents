@@ -427,6 +427,16 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         from packs.immobilier.gestion import Gestion
 
         gestion = Gestion(conf.gestion, env["GESTION_CLE"])
+    # L'aiguillage des envois pendant un tour du panneau d'Alix (noyau/panneau.py, lot 4 du panneau) : posé une fois ici,
+    # le même objet pour les Conversations et les services des packs. Hors d'un tour ouvert, chaque appel passe tel quel.
+    # Il lit les pièces déposées dans le panneau dans la gestion ; sans elle, une pièce du panneau ne se lit pas.
+    lire_piece = None
+    if gestion is not None:
+        from packs.immobilier.gestion import PIECE_MAX
+
+        async def lire_piece(compte: str, cle: str) -> bytes:
+            return await gestion.octets(compte, f"/alix/pieces/{cle}", PIECE_MAX)
+    expediteur = panneau.Aiguillage(expediteur, lire_piece)
     if construire_agents:
         base = stockage.base_agno(env["DATABASE_URL"])
         services = None
@@ -986,7 +996,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
     async def site_conversation(requete: Request):
         """Le panneau d'Alix de la gestion du site (lot 1 du panneau, 18.12.2026) : un tour de la personne gestionnaire
         reliée au compte, par repondre_api. Le même fil et la même mémoire que sur WhatsApp ; la réponse n'y part pas,
-        mais un outil qui envoie lui-même (fiche_pdf, envoyer_video) écrit à la personne sur WhatsApp (lot 4 du panneau).
+        et, pendant un tour (`tour` donné), ce qu'un outil envoie lui-même à la personne (fiche_pdf, envoyer_video) est
+        gardé dans le tour au lieu de partir sur WhatsApp (panneau.Aiguillage, lot 4 du panneau).
         Le message n'ouvre pas la fenêtre de 24 heures (noter_contact faux). Débit et plafond comme /api/messages.
 
         Lot 2 du panneau : le corps peut porter `tour` (32 hexadécimaux, tiré par la gestion, pas signé : il ne fait que
@@ -1021,7 +1032,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             conversations.noter_plafond(atteint)
             return trop(conversations.plafond.attente(), "plafond du jour atteint")
         trace: dict = {}
-        with panneau.dans_le_tour(id_tour) if id_tour else contextlib.nullcontext():
+        with panneau.dans_le_tour(id_tour, personne) if id_tour else contextlib.nullcontext():
             tour = await conversations.repondre_api(personne, texte.strip(), role, noter_contact=False, trace=trace)
             cartes = panneau.cartes()
         if tour is None:  # un autre tour de la même personne est passé entre-temps
