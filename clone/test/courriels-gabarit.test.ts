@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { ADRESSE_IMAGES, ADRESSE_POLICES, type DonneesCourriel, SIGNES, dateFr, echapper, francais, heureFr, heureLiee, largeur, lier, rendreCourriel } from "../commun/courriels";
 import { EXEMPLES } from "./courriels-exemples";
 import TEXTES from "./courriels-textes.json";
+import LARGEURS_POPPINS from "./poppins-largeurs.json";
 
 /** Le texte d'un rendu sans ses balises, pour comparer ; repris jusqu'à ce que rien ne change (une balise coupée en deux n'en reforme pas une). */
 const sansBalises = (h: string) => {
@@ -163,7 +164,7 @@ describe("les planches de la toile, avec leurs valeurs", () => {
     expect(essai.html).not.toContain("résilier");
     expect(essai.texte).not.toContain("résilier");
     const annuel = rendreCourriel({ id: "a-essai", offre: "Ultra", rythme: "an", date: "6 décembre", prix: "1 990 CHF", jours: 3, lien: LIEN });
-    expect(annuel.html).toContain(">Ultra, à\u00a0l&#39;année<");
+    expect(net(annuel.html)).toContain(">Ultra, à\u00a0l&#39;année<");
   });
 
   it("paiement refusé (Mail-Paiement-refuse)", () => {
@@ -396,7 +397,7 @@ describe("les coupures du titre", () => {
 
   it("une date entière ne se coupe pas dans le récapitulatif : sous 360 px, le montant passe sous elle", () => {
     const h = rendreCourriel(EXEMPLES.find((e) => e.id === "a-renouvellement")!).html;
-    expect(h).toMatch(/<td class="m-trait m-doux m-etroit-l"[^>]*>Le 31\u00a0décembre\u00a02026<\/td><td class="m-trait m-encre m-etroit-v"/);
+    expect(h).toMatch(/<td class="m-trait m-doux m-etroit-l"[^>]*>Le <span class="m-nc">31 décembre 2026<\/span><\/td><td class="m-trait m-encre m-etroit-v"/);
     expect(h).toContain("@media only screen and (max-width:359px){.m-etroit-l,.m-etroit-v{display:block!important;");
     expect(h).toContain(".m-etroit-v.m-trait{border-top:0!important;box-shadow:none!important;}");
     // Les autres lignes ne bougent pas.
@@ -417,16 +418,19 @@ describe("les coupures du titre", () => {
     }
   });
 
-  it("une valeur ne se coupe qu'entre deux groupes ; quand elle ne tient pas à côté de son libellé, elle passe dessous", () => {
+  it("une valeur passe sous son libellé dès qu'elle prendrait deux lignes à côté de lui ; elle ne se coupe qu'entre deux groupes", () => {
     const html = (id: string) => rendreCourriel(EXEMPLES.find((e) => e.id === id)!).html;
-    // « Jusqu'au 15 décembre » d'un bloc là où une media query est lue : sous 360 px, sous « Essai ». Sans media query, la
-    // valeur se coupe encore après « Jusqu'au », comme avant.
-    expect(html("n-bienvenue")).toMatch(/<td class="m-trait m-doux m-etroit-l"[^>]*>Essai<\/td><td class="m-trait m-encre m-etroit-v"[^>]*><span class="m-nc">Jusqu&#39;au 15\u00a0décembre<\/span><\/td>/);
-    // « n'est pas arrivée » d'un bloc ; la valeur ne se coupe qu'après « 21 h ».
-    expect(html("i-relais")).toMatch(/<td class="m-trait m-doux m-etroit-l"[^>]*>Sauvegarde<\/td><td class="m-trait m-encre m-etroit-v"[^>]*>Celle de\u00a021\u00a0h <span class="m-nc">n&#39;est\u00a0pas arrivée<\/span><\/td>/);
-    // Ce qui tient à côté de son libellé y reste (relevé dans Chromium à 320 px : « Quand » et la date, 207 px sur 212).
-    expect(html("s-modif")).toMatch(/<td class="m-trait m-doux"[^>]*>Quand<\/td><td class="m-trait m-encre"/);
-    expect(html("a-essai")).toMatch(/<td class="m-doux"[^>]*>Offre<\/td><td class="m-encre"/);
+    const rang = (h: string, libelle: string) => net(h).match(new RegExp(`<td class="([^"]*)"[^>]*>${libelle}</td><td class="([^"]*)"[^>]*>(.*?)</td>`))!;
+    // Décision de Julien : la valeur entière compte, pas seulement son plus long groupe. Sous 360 px (« m-etroit ») ou sur
+    // tout le téléphone (« m-pile »).
+    expect(rang(html("s-modif"), "Quand")[2]).toContain("m-etroit-v");
+    expect(rang(html("s-modif"), "Appareil")[2]).toContain("m-etroit-v");
+    expect(rang(html("i-relais"), "Recopie")[2]).toContain("m-pile-v");
+    expect(rang(html("p-parrain"), "Parrainages récompensés")[2]).toContain("m-pile-v");
+    expect(rang(html("n-bienvenue"), "Essai")[2]).toContain("m-etroit-v");
+    expect(rang(html("n-bienvenue"), "Essai")[3]).toBe("Jusqu&#39;au\u00a015\u00a0décembre");
+    // Ce qui tient sur une ligne à côté de son libellé y reste.
+    expect(rang(html("a-essai"), "Offre")[2]).toBe("m-encre");
     // Empilée, la valeur n'a pas de trait au-dessus d'elle.
     expect(html("n-bienvenue")).toContain(".m-pile-v.m-trait{border-top:0!important;box-shadow:none!important;}");
   });
@@ -443,15 +447,26 @@ describe("les coupures du titre", () => {
       }
   });
 
-  it("sans media query, un groupe du récapitulatif reste sécable ; insécable seulement au téléphone et à partir de 600 px", () => {
+  it("hors du téléphone, un groupe du récapitulatif reste sécable : rien ne dépasse le volet d'une messagerie web", () => {
     const h = rendreCourriel(EXEMPLES.find((e) => e.id === "n-bienvenue")!).html;
-    // Dans le HTML, aucune insécable que `lier` aurait ajoutée à une valeur : seulement des spans « m-nc ».
-    expect(h).toContain('<span class="m-nc">Jusqu&#39;au 15\u00a0décembre</span>');
+    // Dans le HTML, les groupes sont des spans « m-nc » à espaces ordinaires ; seule la feuille du téléphone les rend
+    // insécables. Les insécables de ponctuation, d'heure et de montant restent.
+    expect(h).toContain('<span class="m-nc">Jusqu&#39;au 15 décembre</span>');
     expect(h).not.toContain("Jusqu&#39;au\u00a015");
-    expect(h).toContain("@media only screen and (min-width:600px){.m-nc,.m-nc-l{white-space:nowrap!important;}}");
+    expect(net(rendreCourriel(EXEMPLES.find((e) => e.id === "i-relais")!).html)).toContain("21\u00a0h\u00a040\u00a0UTC");
+    expect(rendreCourriel(EXEMPLES.find((e) => e.id === "n-achat")!).html).toContain('<span class="m-nc">Moyen de paiement</span>');
+    const regles = [...h.matchAll(/\.m-nc[^{]*\{[^}]*\}/g)].map((r) => r[0]);
+    expect(regles).toEqual([".m-nc,.m-nc-l{white-space:nowrap!important;}", ".m-nc-l{white-space:normal!important;}"]);
+    expect(h).not.toContain("min-width");
     // Retirer les media queries ne laisse aucune règle qui rende « m-nc » insécable.
     const sansMedia = h.replace(/@media[^{]*\{(?:[^{}]*\{[^}]*\})*[^}]*\}/g, "");
     expect(sansMedia).not.toMatch(/\.m-nc/);
+  });
+
+  it("« moyen de paiement » ne se coupe pas au téléphone ; la bulle n'en est pas touchée", () => {
+    for (const id of ["n-achat", "n-remboursement"]) expect(net(rendreCourriel(EXEMPLES.find((e) => e.id === id)!).html), id).toContain(">Moyen\u00a0de\u00a0paiement<");
+    expect(lier("Moyen de paiement", false)).toBe("Moyen\u00a0de\u00a0paiement");
+    expect(francais("moyen de paiement")).toBe("moyen de paiement");
   });
 
   it("la bulle garde le texte de l'agent : seul le petit mot devant une heure se lie", () => {
@@ -503,20 +518,20 @@ describe("les coupures du titre", () => {
 
   it("les valeurs du récapitulatif gardent leurs groupes (« au mois », « à l'année », « jusqu'au 15 décembre », « Visa •••• 4242 »)", () => {
     const h = (rythme: "mois" | "an") => rendreCourriel({ id: "a-essai", offre: "Ultra", rythme, date: "6 décembre", prix: "20 CHF", jours: 3, lien: LIEN }).html;
-    expect(h("mois")).toContain(">Ultra, au\u00a0mois<");
-    expect(h("an")).toContain(">Ultra, à\u00a0l&#39;année<");
+    expect(net(h("mois"))).toContain(">Ultra, au\u00a0mois<");
+    expect(net(h("an"))).toContain(">Ultra, à\u00a0l&#39;année<");
     expect(net(rendreCourriel(EXEMPLES.find((e) => e.id === "n-bienvenue")!).html)).toContain(">Jusqu&#39;au\u00a015\u00a0décembre<");
-    const achat = rendreCourriel(EXEMPLES.find((e) => e.id === "n-achat")!).html;
+    const achat = net(rendreCourriel(EXEMPLES.find((e) => e.id === "n-achat")!).html);
     expect(achat).toContain(">Visa\u00a0••••\u00a04242<");
-    expect(achat).toContain(">Moyen de\u00a0paiement<");
+    expect(achat).toContain(">Moyen\u00a0de\u00a0paiement<");
   });
 
   it("un code ou un numéro ne se coupe jamais, pas même au trait d'union ; son libellé se coupe au sens", () => {
     const filleul = rendreCourriel(EXEMPLES.find((e) => e.id === "e-filleul")!).html;
     expect(filleul).toMatch(/white-space:nowrap;">MEGGA-4F2K<\/td>/);
-    expect(filleul).toContain(">Votre\u00a0code de\u00a0parrainage<");
+    expect(net(filleul)).toContain(">Votre\u00a0code de\u00a0parrainage<");
     // Au téléphone, le code passe sous son libellé.
-    expect(filleul).toMatch(/class="m-doux m-pile-l"[^>]*>Votre/);
+    expect(net(filleul)).toMatch(/class="m-doux m-pile-l"[^>]*>Votre/);
     expect(filleul).toContain(".m-pile-l,.m-pile-v{display:block!important;width:auto!important;text-align:left!important;}");
     expect(rendreCourriel(EXEMPLES.find((e) => e.id === "valider")!).html).toMatch(/white-space:nowrap;">F-2026-114<\/td>/);
     // Une valeur de plusieurs mots se coupe entre ses groupes.
@@ -573,10 +588,10 @@ describe("typographie, dates, valeurs", () => {
     const adresse = (a: string) => rendreCourriel({ id: "s-adresse", adresse: a, date: "1er décembre 2026", heure: "22:41" }).html;
     const h = adresse("julie.marchand-dupont@exemple.ch");
     const n = (m: string, c = "m-nc") => `<span class="${c}">${m}</span>`;
-    // Sans media query, la cellule se coupe aux <wbr>, sinon n'importe où : elle ne déborde jamais.
+    // Hors du téléphone, aucun morceau n'est insécable : la cellule se coupe où elle peut, en dernier recours n'importe où.
     expect(h).toContain(`overflow-wrap:anywhere;word-break:break-word;">${n("julie.")}<wbr>${n("marchand-dupont@")}<wbr>${n("exemple.ch")}</td>`);
-    expect(h).toMatch(/<td class="m-doux m-pile-l"[^>]*>Nouvel\u00a0<span style="white-space:nowrap;">e-mail<\/span><\/td><td class="m-encre m-pile-v"/);
-    // Un morceau plus large qu'une ligne de 320 px (212 px) n'est insécable qu'à partir de 360 px ; plus large qu'une
+    expect(h).toMatch(/<td class="m-doux m-pile-l"[^>]*><span class="m-nc">Nouvel <span style="white-space:nowrap;">e-mail<\/span><\/span><\/td><td class="m-encre m-pile-v"/);
+    // Un morceau plus large qu'une ligne de 320 px (212 px) n'est insécable que de 360 à 479 px ; plus large qu'une
     // ligne de 360 px (252 px), il peut se couper n'importe où plutôt que de déborder.
     expect(largeur("wohnungsmanagement-mw.ch")).toBeGreaterThan(212);
     expect(adresse("kontakt@wohnungsmanagement-mw.ch")).toContain(`">${n("kontakt@")}<wbr>${n("wohnungsmanagement-mw.ch", "m-nc-l")}</td>`);
@@ -584,15 +599,45 @@ describe("typographie, dates, valeurs", () => {
     expect(adresse("kontakt@wohnungsmanagement-mw.ch")).toContain(".m-nc-l{white-space:normal!important;}}");
     expect(adresse("a".repeat(30) + "@exemple.ch")).toContain(`">${"a".repeat(30)}@<wbr>${n("exemple.ch")}</td>`);
     expect(adresse("marie-christine.dupont-durand@exemple-entreprise.ch")).toContain(`">${n("marie-christine.")}<wbr>${n("dupont-durand@")}<wbr>${n("exemple-entreprise.ch")}</td>`);
+    // Seul le dernier « @ » sépare le domaine ; les points du domaine ne coupent pas.
+    expect(adresse("a@b@c.d")).toContain(`">${n("a@")}<wbr>${n("b@")}<wbr>${n("c.d")}</td>`);
   });
 
-  it("la largeur approchée n'est jamais sous la vraie, et chaque signe n'a qu'une largeur", () => {
+  it("le découpage d'une adresse est linéaire : 160 000 signes, loin des 3 s d'un découpage quadratique", () => {
+    // Seul, le rendu de 160 000 signes prend moins de 10 ms (7,5 ms relevés au pire, sur « a. » × 80 000 + « @x.ch ») ;
+    // la suite entière, en parallèle, le ralentit jusqu'à dix fois. L'ancien découpage prenait 857 ms pour la moitié.
+    for (const a of ["a.".repeat(80_000) + "@x.ch", "@" + "a.".repeat(80_000), "a@".repeat(80_000)]) {
+      const d: DonneesCourriel = { id: "s-adresse", adresse: a, date: "1er décembre 2026", heure: "22:41" };
+      rendreCourriel(d);
+      let meilleur = Infinity;
+      for (let k = 0; k < 5; k++) {
+        const debut = performance.now();
+        rendreCourriel(d);
+        meilleur = Math.min(meilleur, performance.now() - debut);
+      }
+      expect(meilleur, a.slice(0, 6)).toBeLessThan(200);
+    }
+  });
+
+  it("la largeur approchée n'est jamais sous la vraie, sur tout Latin-1, et chaque signe n'a qu'une largeur", () => {
     const signes = SIGNES.flatMap(([g]) => [...g]);
     expect(new Set(signes).size).toBe(signes.length);
-    // Relevé dans Chromium à 14,5 px, la plus large des graisses 400 et 500.
-    const vraies: [string, number][] = [["W", 14.49], ["D", 10.28], ["H", 10.22], ["N", 10.45], ["a", 9.83], ["b", 9.83], ["d", 9.83], ["g", 9.83], ["p", 9.83], ["q", 9.83], ["(", 7.13], ["%", 11.51], ["€", 11.76], ["m", 15.07], ["@", 14.86], ["À", 10.11], ["Ç", 11.21], ["é", 8.99], ["漢", 14.79], ["😀", 18]];
-    for (const [c, l] of vraies) expect(largeur(c), c).toBeGreaterThanOrEqual(l);
-    expect(largeur("Quand") + 16 + largeur("1er\u00a0décembre\u00a02026,")).toBeLessThanOrEqual(212);
+    // Relevé dans Chromium à 14,5 px (poppins-largeurs.json), la plus large des graisses 400 et 500, pour chaque signe de
+    // U+0020 à U+00FF hors des caractères de contrôle (U+007F à U+009F), et ’ « … » • € ainsi que les tirets demi et cadratin.
+    const vraies = LARGEURS_POPPINS as Record<string, number>;
+    for (let k = 0x20; k <= 0xff; k++) {
+      if (k >= 0x7f && k <= 0x9f) continue;
+      const cle = `U+${k.toString(16).toUpperCase().padStart(4, "0")}`;
+      expect(vraies[cle], cle).toBeTypeOf("number");
+    }
+    for (const [cle, l] of Object.entries(vraies)) {
+      const c = String.fromCodePoint(parseInt(cle.slice(2), 16));
+      expect(largeur(c), `${cle} ${c}`).toBeGreaterThanOrEqual(l);
+    }
+    // Un signe latin hors table compte comme la plus large des lettres (æ) ; un idéogramme ou un emoji, 18 px.
+    expect(largeur("ł")).toBeGreaterThanOrEqual(15.906);
+    expect(largeur("漢")).toBeGreaterThanOrEqual(14.79);
+    expect(largeur("😀")).toBeGreaterThanOrEqual(18);
   });
 
   it("« compte MEGGA » reste d'un tenant : « MEGGA. » ne finit jamais seul une phrase", () => {
@@ -608,7 +653,7 @@ describe("typographie, dates, valeurs", () => {
     const r = rendreCourriel({ id: "s-connexion", appareil: '<script>"x"</script>', ville: "A & B", date: "1er décembre 2026", heure: "22:41", lien: "https://app.megga.ai/?a=1&b=2" });
     expect(r.html).not.toContain("<script>");
     expect(r.html).toContain("&lt;script&gt;&quot;x&quot;&lt;/script&gt;");
-    expect(r.html).toContain(`>${TV("Près de A & B")}<`);
+    expect(net(r.html)).toContain(`>${TV("Près de A & B")}<`);
     expect(r.html).toContain('href="https://app.megga.ai/?a=1&amp;b=2"');
     expect(() => rendreCourriel({ id: "s-nouvelle", date: "1er décembre 2026", heure: "22:41", lien: "javascript:alert(1)" })).toThrow();
     const reponse = EXEMPLES.find((e) => e.id === "reponse") as Extract<DonneesCourriel, { id: "reponse" }>;
