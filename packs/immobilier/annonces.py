@@ -16,6 +16,7 @@ import asyncio
 import copy
 import hashlib
 import io
+import json
 import logging
 import re
 import secrets
@@ -108,6 +109,16 @@ PHOTOS_REDACTION = 6
 DESCRIPTION_MONTREE = 2500
 LISTE_MAX = 25
 RECHERCHE_MAX = 15
+# La marge d'un budget dans la recherche du courtier (chercher_biens) : jusqu'à 120 % du budget au-dessus ; au-dessous,
+# 90 % du bas d'une fourchette (ecartBien de vitrine.mjs), aucun minimum sans elle.
+BUDGET_HAUT, BUDGET_MIN_MARGE = 1.2, 0.9
+# Les familles de types (FAMILLES de vitrine.mjs, élargies) : « appartement » trouve un attique, « maison » une villa.
+FAMILLES_TYPES = {
+    "appartement": ("appartement", "attique", "duplex", "triplex", "penthouse", "loft", "studio", "apartment", "flat"),
+    "maison": ("maison", "villa", "propriete", "demeure", "chalet", "chateau", "manoir", "ferme", "mas", "house"),
+}
+# Les mots anglais d'une famille (« apartments », « houses ») : la même famille.
+FAMILLES_EN = {"apartment": "appartement", "flat": "appartement", "house": "maison", "home": "maison", "villa": "maison"}
 # Une action préparée (modifier, réécrire, photos, vidéos, masquer, supprimer, mot de passe, recherche d'un client) ou un
 # brouillon prêt ne se confirme que dans ce délai :
 # un oui d'il y a une heure, ou une action abandonnée, ne se rejoue pas (relecture du 16.11.2026, I3).
@@ -650,14 +661,126 @@ async def controler_anonyme(s: Services, fiche: dict, noms: list[str], version: 
         raise
 
 
+# La rue d'un bien ne part jamais à un client ni à un partenaire (décision du 18.12.2026) : la commune seule.
+# Les mots de voie, à leur forme pleine : en tête d'une adresse française ou espagnole (« Chemin Byron 12 »), en fin
+# d'une adresse anglaise (« 12 Byron Road »). Une partie d'adresse sans mot de voie ni numéro est un quartier
+# (« Champel », « Rive gauche », « Torre Bermeja ») : elle ne compte pas comme une rue.
+VOIES = {"chemin": "chemin", "ch": "chemin", "route": "route", "rte": "route", "rue": "rue", "avenue": "avenue", "av": "avenue",
+         "boulevard": "boulevard", "bd": "boulevard", "quai": "quai", "place": "place", "pl": "place", "allee": "allee",
+         "impasse": "impasse", "imp": "impasse", "promenade": "promenade", "prom": "promenade", "sentier": "sentier",
+         "rampe": "rampe", "passage": "passage", "square": "square", "esplanade": "esplanade", "montee": "montee",
+         "via": "via", "calle": "calle", "avenida": "avenida", "camino": "camino", "paseo": "paseo"}
+VOIES_EN = {"road": "road", "rd": "road", "street": "street", "avenue": "avenue", "ave": "avenue", "lane": "lane", "drive": "drive",
+            "way": "way", "close": "close", "crescent": "crescent", "boulevard": "boulevard", "place": "place"}
+ARTICLES = ("de", "du", "des", "la", "le", "les", "l", "d", "del", "el")
+CANTONS = {"ge", "vd", "vs", "ne", "fr", "be", "zh", "ti", "ju", "lu", "zg", "sz", "bs", "bl", "so", "ag", "tg", "sg", "gr", "sh",
+           "ar", "ai", "gl", "nw", "ow", "ur"}
+# Un nom seul trop courant pour dire la rue à lui seul (« Chemin du Lac » : « lac ») : seule la forme pleine compte.
+NOMS_COURANTS = {"suisse", "bellevue", "lac", "parc", "port", "mont", "bois", "plage", "mer", "soleil", "jardin", "jardins",
+                 "village", "eglise", "gare", "centre", "ville", "vignes", "vigne", "colline", "foret", "pont", "chateau", "moulin",
+                 "source", "fontaine", "rhone", "leman", "alpes", "jura", "montagne", "campagne", "lake", "park", "sea", "beach",
+                 "garden", "hill", "church", "station", "bridge", "mar", "playa", "golf", "marina"}
+
+
+def _jetons(t) -> list[str]:
+    """Les mots et nombres d'un texte, à plat, les mots de voie à leur forme pleine (« Ch. » : « chemin »)."""
+    return [VOIES.get(m, VOIES_EN.get(m, m)) for m in re.findall(r"[a-z]+|\d+", normaliser(t))]
+
+
+def rue_de(adresse, commune) -> list[str]:
+    """Les façons de nommer la rue d'une adresse, à plat, sans numéro (« Chemin Byron 12, 1223 Cologny » : « chemin
+    byron », « byron ») ; [] si l'adresse n'a pas de rue (« Champel, 1206 Genève », « Cologny, adresse sur demande »).
+    Chaque partie de l'adresse est lue : le numéro devant ou derrière (« 12A », « 12 bis »), le code postal et le canton
+    (« GE ») se retirent. Le nom seul ne compte que sans article (« de Thonon » nommerait une ville) et s'il n'est pas un
+    mot courant (« lac »)."""
+    de_la_commune = set(re.findall(r"[a-z]+", normaliser(commune)))
+    parties = [p for p in (x.strip() for x in str(adresse or "").split(",")) if p]
+    # « 12, chemin Byron » : le numéro seul se joint à la partie qui suit
+    jointes: list[str] = []
+    for p in parties:
+        if jointes and re.fullmatch(r"\d{1,4}\s*(?:[a-z]|bis|ter)?", normaliser(jointes[-1])):
+            jointes[-1] = f"{jointes[-1]} {p}"
+        else:
+            jointes.append(p)
+    facons: list[str] = []
+    for p in jointes:
+        jetons = _jetons(p)
+        if len(jetons) > 1 and jetons[-1] in CANTONS:
+            jetons = jetons[:-1]
+        if not jetons or re.fullmatch(r"\d{4,5}", jetons[0]) and len(jetons) > 1 and not any(j in VOIES.values() for j in jetons):
+            continue  # « 1223 Cologny » : le code postal et la commune
+        mots, numero, apres = [], False, False
+        for j in jetons:
+            if j.isdigit():
+                if mots and len(j) >= 4:
+                    break  # « Chemin Byron 12 1223 Cologny » : le code postal et la commune, en fin de partie
+                numero = apres = True
+                continue
+            if apres and (j in ("bis", "ter") or len(j) == 1):
+                apres = False
+                continue  # « 12 bis », « 12A »
+            apres = False
+            mots.append(j)
+        if not mots or set(mots) <= de_la_commune | set(ARTICLES):
+            continue
+        tete_fr, fin_en = mots[0] in VOIES.values(), mots[-1] in VOIES_EN.values() and len(mots) > 1
+        if not (tete_fr or fin_en or numero):
+            continue  # un quartier, un lieu-dit
+        if all(m in VOIES.values() or m in VOIES_EN.values() or m in ARTICLES for m in mots):
+            continue
+        facons.append(" ".join(mots))
+        nom = mots[1:] if tete_fr else mots[:-1] if fin_en else []
+        if nom and nom[0] not in ARTICLES and len("".join(nom)) >= 4 and not (len(nom) == 1 and nom[0] in NOMS_COURANTS):
+            facons.append(" ".join(nom))
+    return list(dict.fromkeys(facons))
+
+
+def _chaines(x):
+    """Les chaînes d'une valeur (fiche, liste, dict), parcourues une à une."""
+    if isinstance(x, str):
+        yield x
+    elif isinstance(x, dict):
+        for v in x.values():
+            yield from _chaines(v)
+    elif isinstance(x, (list, tuple)):
+        for v in x:
+            yield from _chaines(v)
+
+
+def nomme_la_rue(x, facons: list[str]) -> bool:
+    """Une chaîne de `x` (un texte, un slug, une partie de fiche) nomme-t-elle la rue (une des `facons` de rue_de) ?"""
+    if not facons:
+        return False
+    for chaine in _chaines(x):
+        texte = " ".join(_jetons(chaine.replace("-", " ")))
+        if any(re.search(rf"(?<![a-z0-9]){re.escape(f)}(?![a-z0-9])", texte) for f in facons):
+            return True
+    return False
+
+
+def rue_citee(fiche: dict, facons: list[str]) -> str:
+    """Le champ de la fiche qui nomme la rue (« le titre », « la description »…), ou « »."""
+    champs = (("le titre", "titre"), ("l'accroche", "accroche"), ("la description", "description"), ("les détails", "details"),
+              ("les équipements", "equipements"), ("les chiffres", "chiffres"))
+    return next((nom for nom, cle in champs if nomme_la_rue(fiche.get(cle), facons)), "")
+
+
+def bien_public(s: Services, slug: str) -> bool:
+    """Le bien est sur un site public (Marbella, Dubaï) : son adresse y est déjà affichée."""
+    site = next((p for p in s.gestion.reglage.sites if str(slug or "").startswith(f"{p}-")), None)
+    return site in set(s.gestion.reglage.publics)
+
+
 async def fiche_du_site(s: Services, compte: str, slug: str, version: str, langue: str, sans_prix: bool, maximum: int | None = None,
-                        choisir: bool = True, lue: dict | None = None, noter: bool = True) -> tuple[bytes, str, dict]:
+                        choisir: bool = True, lue: dict | None = None, noter: bool = True, commune: str = "") -> tuple[bytes, str, dict]:
     """La fiche PDF d'une annonce du site : (octets, nom du fichier, fiche, avec le bilan de ses photos dans
     « photos_fiche »). Toutes ses photos, sauf si `maximum` en demande moins ; Claude choisit la couverture et l'ordre,
     sauf `choisir` faux (l'ordre de l'annonce). Une fiche rangée (enregistree, étape 2 du plan de la fiche PDF) garde
     l'ordre de ses photos, et sa version anonyme se contrôle (controler_anonyme) : ses textes ont pu être changés à la
     main. `lue` : la fiche déjà lue ({fiche, enregistree}), modifiée par modifier_fiche avant d'être rangée. `noter` faux :
-    les défauts ne vont pas au journal (le brouillon de l'éditeur, apercu_du_site)."""
+    les défauts ne vont pas au journal (le brouillon de l'éditeur, apercu_du_site). `commune` : la fiche qui part à un
+    client ou à un partenaire, anonyme ou à la marque ; son adresse devient la commune, et une fiche dont un texte nomme la
+    rue du bien ne part pas. La fiche du courtier pour lui-même (sans `commune`) garde l'adresse."""
     if not s.modele_fiche:
         raise ValueError("aucun modèle de fiche n'est réglé pour cette agence (réglage de MEGGA)")
     if lue is None:
@@ -669,6 +792,15 @@ async def fiche_du_site(s: Services, compte: str, slug: str, version: str, langu
     choisir = choisir and s.choisisseuse is not None and not enregistree
     if fiche.get("contact"):
         fiche["contact"]["site"] = s.gestion.site_du_bien(slug).removeprefix("https://")
+    if commune:
+        # Seule l'adresse d'un bien d'un site sous mot de passe est cachée : un site public la montre déjà sur sa page
+        # (une résidence de Dubaï ou de Marbella nommée dans un texte ne bloque rien).
+        facons = [] if bien_public(s, slug) else rue_de(fiche.get("adresse"), commune)
+        fiche["adresse"] = commune
+        if champ := rue_citee(fiche, facons):
+            raison = f"{champ} nomme la rue du bien"
+            raise fiches.FicheRefusee(f"la fiche n'est pas envoyée : {raison}. Dis-le au courtier : qu'il la retire de la "
+                                      "fiche (modifier_fiche), puis l'envoi se refait.", raison)
     toutes = fiche.get("photos") or []
     photos, illisibles, lourdes, non_traitees = await lire_photos(lambda chemin: photo_du_site(s, compte, chemin),
                                                                   toutes[:PHOTOS_FICHE], a_lire(maximum, choisir))
@@ -960,6 +1092,18 @@ def type_video(t) -> str | None:
 
 def normaliser(t) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", str(t or "").lower()) if unicodedata.category(c) != "Mn")
+
+
+def mots_du_type(categorie: str) -> tuple[str, ...]:
+    """Les mots qui trouvent un type demandé dans la catégorie d'une annonce : ceux de sa famille (« appartements » :
+    appartement, attique, duplex…), sinon le mot lui-même, au singulier."""
+    c = normaliser(categorie).strip()
+    seul = re.sub(r"(?<=[a-z])[sx]$", "", c)
+    seul = FAMILLES_EN.get(seul, seul)
+    for famille, mots in FAMILLES_TYPES.items():
+        if famille in (c, seul):
+            return mots
+    return (seul or c,)
 
 
 def texte_annonce(a: dict) -> str:
@@ -2744,24 +2888,31 @@ def outils(s: Services) -> list:
                              communes: list[str] | None = None, categories: list[str] | None = None,
                              equipements: list[str] | None = None, mots: str = "") -> str:
         """Cherche parmi les biens de l'agence par critères (budget, chambres, surface, communes, type, équipements, mots).
+        Un budget se juge avec une marge : jusqu'à 120 % du budget, ceux au-dessus marqués.
 
         Args:
             transaction: vente ou location.
-            budget_min: le budget minimum.
-            budget_max: le budget maximum.
+            budget_min: seulement si le client donne une fourchette (« entre 5 et 8 millions ») : son bas.
+            budget_max: le budget du client, en nombre (« 8 millions » = 8000000), tel quel : jamais une fourchette
+                serrée autour de lui, la marge est faite ici.
             devise: CHF, EUR ou AED.
             chambres_min: le nombre de chambres minimum.
             surface_min: la surface habitable minimum en m².
             terrain_min: la surface de terrain minimum en m².
             communes: les communes voulues.
-            categories: les types de bien voulus.
+            categories: les types de bien voulus ; « appartement » comprend attiques, duplex, penthouses, lofts et
+                studios, « maison » villas, propriétés, demeures, chalets et châteaux.
             equipements: les équipements exigés.
             mots: des mots à trouver (référence, nom de rue…).
         """
         _, compte = qui(run_context)
         r = await g(compte, "GET", "/resume")
         cs = [normaliser(c) for c in communes or [] if c]
-        cats = [normaliser(c).rstrip("s") for c in categories or [] if c]
+        cats = [mots_du_type(c) for c in categories or [] if c]
+        # Au-dessus, la marge va à 120 % : à 8 millions, un bien à 9,5 se montre au courtier, marqué (17.12.2026). Au-dessous,
+        # aucun minimum sans fourchette ; avec une fourchette, 90 % de son bas (ecartBien de vitrine.mjs).
+        bas = budget_min * BUDGET_MIN_MARGE if budget_min else 0
+        haut = budget_max * BUDGET_HAUT if budget_max else 0
         ms = [m for m in normaliser(mots).split() if len(m) >= 2]
         trouves = []
         for a in r.get("annonces") or []:
@@ -2770,7 +2921,7 @@ def outils(s: Services) -> list:
             if transaction and a.get("transaction") != transaction:
                 continue
             m, d, _ = montant_de(a)
-            if (budget_min or budget_max) and m is not None and (d != devise or (budget_min and m < budget_min) or (budget_max and m > budget_max)):
+            if (budget_min or budget_max) and m is not None and (d != devise or m < bas or (haut and m > haut)):
                 continue
             if chambres_min > 0 and (a.get("chambres") or 0) < chambres_min:
                 continue
@@ -2781,7 +2932,7 @@ def outils(s: Services) -> list:
             loc = normaliser(a.get("localite"))
             if cs and not any(c in loc or loc in c for c in cs):
                 continue
-            if cats and not any(c in normaliser(a.get("categorie")) for c in cats):
+            if cats and not any(any(re.search(rf"\b{re.escape(x)}", normaliser(a.get("categorie"))) for x in c) for c in cats):
                 continue
             if any(e not in (a.get("equipements") or []) for e in equipements or []):
                 continue
@@ -2793,10 +2944,12 @@ def outils(s: Services) -> list:
             return "Aucun bien ne correspond. Propose d'élargir un critère (budget, commune, chambres)."
         trouves.sort(key=lambda t: (t[0], t[1]))
         lignes = []
-        for _, _, a in trouves[:RECHERCHE_MAX]:
+        for sans_prix, m, a in trouves[:RECHERCHE_MAX]:
             chiffres = ", ".join(x for x in (f"{a['chambres']} ch." if a.get("chambres") else "", f"{a['surface']} m²" if a.get("surface") else "",
                                              f"terrain {a['terrain']} m²" if a.get("terrain") else "") if x)
             etat = " | pas encore en ligne" if a.get("enLigne") is False else (" | off-market" if a.get("offMarket") else "")
+            if budget_max and not sans_prix and m > budget_max:
+                etat += f" | au-dessus du budget (+{round((m / budget_max - 1) * 100)} %)"
             lignes.append(f"{a.get('slug')} | {court(a.get('titre'), 70)}, {a.get('localite', '')} | {a.get('categorie', '')}, "
                           f"{'à louer' if a.get('transaction') == 'location' else 'à vendre'} | {a.get('prix') or 'prix sur demande'} | {chiffres}{etat}")
         return "\n".join(lignes)

@@ -192,7 +192,7 @@ def test_la_carte_d_un_brouillon(tmp_path, monkeypatch):
     # Les six champs du brouillon par-dessus la fiche de l'annonce : adresse, prix et chiffres restent ceux de l'annonce.
     f = composees[-1]["fiche"]
     assert {k: f[k] for k in BROUILLON} == BROUILLON
-    assert f["adresse"] == "Cologny" and f["prix"] == "CHF 9’500’000" and f["chiffres"] == [{"libelle": "Chambres", "valeur": "5"}]
+    assert f["adresse"] == "Chemin du Lac 12, 1223 Cologny" and f["prix"] == "CHF 9’500’000" and f["chiffres"] == [{"libelle": "Chambres", "valeur": "5"}]
     assert composees[-1]["version"] == "marque" and composees[-1]["sans_prix"] is False
     # Rien d'écrit : la gestion n'est que lue, au nom du compte demandé ; ni journal, ni WhatsApp.
     assert {(c[0], c[1]) for c in m.comptes} == {("julien@agence.ch", "GET")}

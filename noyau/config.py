@@ -250,7 +250,7 @@ class Gestion(Strict):
     # Le formulaire « Nouvelle annonce » publié chez Meta (WhatsApp Flow), s'il y en a un.
     formulaire_annonce: str | None = Field(default=None, pattern=r"^\d{6,30}$")
     # Les sites (préfixes de `sites`) dont les biens sont publics : un visiteur en voit le prix et le lien. Ceux
-    # du site principal et des autres sites se présentent en une ligne, sans prix ni lien (lot 7.4).
+    # du site principal et des autres sites se présentent avec leur prix, sans lien (décision du 18.12.2026).
     publics: tuple[str, ...] = ()
     # Le site principal, s'il s'ouvre au public et se referme comme les autres (porte_site) : {nom: adresse publique}.
     # Son nom n'est le préfixe d'aucun bien (Greg, 16.11.2026 : « geneve », fspgeneva.com).
