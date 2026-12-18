@@ -2,7 +2,7 @@ import { defineConfig, devices, type PlaywrightTestConfig } from "@playwright/te
 
 // Bout en bout : la console, le serveur d'agents (modèle d'essai, sans réseau) et l'atelier d'essai (le vrai atelier sur une
 // porte simulée, pour l'admin), chacun sur une base jetable et sur ses propres ports (ni 8100 ni 8198 du développement).
-// La console prend un fichier SQLite neuf, ou Postgres quand CONSOLE_BASE_URL est posée (la CI : une base neuve à chaque fois).
+// La console prend un fichier SQLite neuf (Postgres est retiré avec Neon le 14.12.2026).
 const PYTHON = process.env.AGENTS_PYTHON || "../.venv/bin/python";
 const JETON = "jeton-des-essais-e2e";
 const JETON_ATELIER = "jeton-atelier-e2e";
@@ -10,21 +10,10 @@ const PORT = Number(process.env.E2E_PORT || 3311);
 const PORT_ATELIER = 8197;
 
 // Les parcours inscrivent des comptes et invitent un superadmin au mot de passe écrit dans e2e/compte.ts : jamais sur une
-// base qui n'est pas locale (la production, par une CONSOLE_BASE_URL restée exportée dans le terminal).
-const BASE_POSTGRES = process.env.CONSOLE_BASE_URL;
-if (BASE_POSTGRES) {
-  let hote = "";
-  try {
-    hote = new URL(BASE_POSTGRES).hostname;
-  } catch {
-    // illisible : refusée plus bas
-  }
-  if (!["localhost", "127.0.0.1", "[::1]", "::1"].includes(hote)) {
-    throw new Error(
-      "CONSOLE_BASE_URL nomme une base qui n'est pas sur cette machine : les parcours ne jouent que sur une base locale. " +
-        "Retirez-la (unset CONSOLE_BASE_URL) ou nommez un Postgres local.",
-    );
-  }
+// base qui n'est pas locale. Une CONSOLE_BASE_URL restée exportée dans le terminal (l'ancienne adresse Neon) arrête tout :
+// la console la refuserait de toute façon.
+if (process.env.CONSOLE_BASE_URL) {
+  throw new Error("CONSOLE_BASE_URL posée : Neon est retiré, les parcours jouent sur un fichier SQLite neuf. Retirez-la (unset CONSOLE_BASE_URL).");
 }
 
 // Le clone (lot C2.5) : sa porte en local, avec le faux Claude, le faux Google et le courriel (clone/e2e/demarrer.sh). La
@@ -97,7 +86,6 @@ export default defineConfig({
         NEXT_DIST_DIR: ".next-e2e",
         ...CLONE,
         ...COURRIEL,
-        ...(BASE_POSTGRES ? { CONSOLE_BASE_URL: BASE_POSTGRES } : {}),
       },
       reuseExistingServer: false,
       timeout: 240_000,

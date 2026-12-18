@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "application": "klaviyo",
+  "cle": {
+    "rang": 5,
+    "nom": "Klaviyo",
+    "famille": "a",
+    "genreCle": "SECRET_TEXT",
+    "champs": [
+      {
+        "nom": "secret_text",
+        "secret": true,
+        "forme": {
+          "genre": "signes",
+          "prefixes": [
+            "pk_"
+          ],
+          "alphabet": [
+            "majuscules",
+            "minuscules",
+            "chiffres"
+          ],
+          "longueur": [
+            5,
+            497
+          ]
+        }
+      }
+    ],
+    "sujet": "email marketing profiles, lists, tags",
+    "logo": "klaviyo",
+    "hotes": [
+      "a.klaviyo.com"
+    ]
+  }
+}

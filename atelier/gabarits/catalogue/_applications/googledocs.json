@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "application": "googledocs",
+  "identifiants": {
+    "documents_google": { "genre": "nommee", "nom": "document_google" }
+  },
+  "champs_fermes": {
+    "GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT": { "document_id": "document_google" }
+  },
+  "coupes": {
+    "docs_texte": {
+      "outil": "GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT",
+      "chemins": ["title", "plain_text"],
+      "exiges": ["plain_text"]
+    },
+    "docs_recherche": {
+      "outil": "GOOGLEDOCS_SEARCH_DOCUMENTS",
+      "chemins": ["files[].name", "files[].modified_time", "files[].modifiedTime"],
+      "plafond": 20,
+      "exiges": ["files"]
+    }
+  },
+  "reservee_aux_workflows": true,
+  "au_plancher": [
+    "GOOGLEDOCS_REPLACE_ALL_TEXT",
+    "GOOGLEDOCS_UPDATE_DOCUMENT_MARKDOWN",
+    "GOOGLEDOCS_UPDATE_DOCUMENT_SECTION_MARKDOWN"
+  ]
+}

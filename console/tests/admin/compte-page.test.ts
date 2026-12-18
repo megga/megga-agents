@@ -2,7 +2,6 @@ import { cloneElement, isValidElement, type ReactElement, type ReactNode } from 
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import PageMonCompte from "@/app/admin/(espace)/reglages/compte/page";
-import AvantD5 from "@/app/admin/(espace)/compte/page";
 import { TA } from "@/lib/admin/textes";
 import { TS } from "@/lib/admin/textes-securite";
 import { TC } from "@/lib/textes-clone";
@@ -151,12 +150,11 @@ describe("Mon compte dans les Réglages", () => {
     expect(h).toMatch(/<img[^>]*src="\/api\/compte\/photo\/v\?v=0123456789ab"/);
   });
 
-  it("sans session, la connexion ; sans être membre, 404 ; l'adresse d'avant mène aux Réglages", async () => {
+  it("sans session, la connexion ; sans être membre, 404", async () => {
     await expect(PageMonCompte()).rejects.toThrow("redirect:/admin/connexion");
     await compte(etat.db, { id: "c", courriel: "c@megga.test" });
     etat.qui = "c";
     await expect(PageMonCompte()).rejects.toThrow("404");
-    expect(() => AvantD5()).toThrow("redirect:/admin/reglages/compte");
   });
 });
 

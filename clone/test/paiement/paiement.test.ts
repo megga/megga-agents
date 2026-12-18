@@ -6,6 +6,7 @@
 
 import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { dateFr, lier } from "../../commun/courriels";
 import { POIDS } from "../../commun/offres";
 import { instanceDe } from "../../src/porte/instances";
 import { hmac } from "../../src/titulaire/chiffrement";
@@ -58,6 +59,8 @@ async function abonner(t: { jeton: string }, offre = "plus", rythme = "mois", o:
 const moi = async (jeton: string) => (await appel("/moi", { jeton })).corps;
 const paiement = async (jeton: string) => (await appel("/paiement", { jeton })).corps;
 const ligne = (t: string) => env.ANNUAIRE.prepare("SELECT offre, statut, stripe_client, abonnement FROM titulaires WHERE id = ?").bind(t).first<Json>();
+// La date de fin d'abonnement (migrations/0008_veille.sql), relue par les vrais chemins d'écriture et non par une copie de la requête.
+const sansLe = async (t: string) => (await env.ANNUAIRE.prepare("SELECT sans_le FROM titulaires WHERE id = ?").bind(t).first<{ sans_le: number | null }>())?.sans_le;
 const courriels = async (): Promise<Json[]> => (await (await env.FAUX.fetch("https://x/__courriels")).json()) as Json[];
 const COMPTE = "compte@notifications.megga.ai";
 const BIENVENUE = "Bienvenue chez MEGGA";
@@ -150,7 +153,7 @@ describe("les crédits en plus (Q3)", () => {
     await appel("/messages", { jeton: t.jeton, corps: { texte: "Encore" } });
     const c = (await courriels()).filter((x) => x.sujet === "Plafond du mois atteint");
     expect(c).toHaveLength(1);
-    expect(c[0].texte).toContain("20\u00A0CHF sur 20\u00A0CHF");
+    expect(c[0].texte).toContain("Plafond du mois atteint\u00A0: 20\u00A0CHF");
     expect(c[0].html).toContain("https://app.megga.ai/clone/reglages/forfait");
   });
 
@@ -280,7 +283,7 @@ describe("les crédits en plus (Q3)", () => {
     await reglage(t.titulaire, "credits_utilises", "399");
     await appel("/messages", { jeton: t.jeton, corps: { texte: "Bonjour" } });
     await appel("/messages", { jeton: t.jeton, corps: { texte: "Bonjour" } });
-    expect((await courriels()).filter((x) => x.sujet === "Vos crédits sont épuisés")).toHaveLength(1);
+    expect((await courriels()).filter((x) => x.sujet === "Vos crédits du mois sont épuisés")).toHaveLength(1);
   });
 });
 
@@ -458,6 +461,17 @@ describe("l'abonnement", () => {
     expect(refus).toHaveLength(1);
     expect(refus[0].sujet).toBe("Paiement de 20\u00A0CHF refusé");
     expect(refus[0].a).toBe(t.courriel);
+    // Comme la toile (Mail-Paiement-refuse) : le montant et la date du refus au titre, puis la pause du clone 14 jours
+    // après, les deux dans le fuseau du titulaire (dateCourriel).
+    const [le, fuseau] = await runInDurableObject(await instanceDe(env, t.titulaire, "europe"), async (o) => {
+      const m = (o as unknown as { m: Magasin }).m;
+      return [Number(m.reglage("abo_impaye_le")), m.config().fuseau] as const;
+    });
+    expect(le).toBeGreaterThan(0);
+    const jour = (quand: number) => dateFr(new Date(quand), fuseau, false).replace(" ", "\u00A0");
+    expect(refus[0].texte.split("\n")[0]).toBe(`Le paiement de 20\u00A0CHF du\u00A0${jour(le)} a été refusé`);
+    expect(refus[0].texte).toContain(`Sans paiement, Zephi se met en pause le\u00A0${jour(le + 14 * JOUR)}.`);
+    expect(refus[0].html).toContain(`>${lier(`Le paiement de 20\u00A0CHF du\u00A0${jour(le)} a été refusé`)}</h1>`);
     expect(refus[0].html).toContain("https://app.megga.ai/clone/reglages/forfait");
     // Une relivraison ne renvoie rien.
     await evenement("invoice.payment_failed", facture);
@@ -477,8 +491,9 @@ describe("l'abonnement", () => {
     const pause = (await duService()).at(-1)!;
     expect(pause.sujet).toBe("Zephi est en pause");
     expect(pause.texte).toContain("Le paiement de 20\u00A0CHF");
-    // La mascotte du clone (Zephi, celle d'avant l'onboarding), dans le thème clair.
-    expect(pause.html).toContain("https://megga-ai.api-963.workers.dev/courriels/a-pause-zephi-clair.png");
+    // Le prénom du clone (Zephi, celui d'avant l'onboarding), dans le thème clair, sans mascotte (la toile n'en a pas).
+    expect(pause.html).toContain('content="light only"');
+    expect(pause.html.match(/<img [^>]*>/g)).toEqual([expect.stringContaining("/courriels/logo-clair.png")]);
     // Payé : plus d'impayé.
     await changer(sub.id, { status: "active" });
     await evenement("invoice.paid", { ...facture, status: "paid", amount_paid: 2000 });
@@ -523,8 +538,12 @@ describe("l'abonnement", () => {
     expect(fin - Date.now()).toBeLessThan(32 * JOUR);
     expect((await paiement(t.jeton)).arret).toBe(fin);
     // L'arrêt, à la date de Stripe (l'événement arrive après) : 4 mois commencés à 20, 199 - 80 = 119 rendus.
+    expect(await sansLe(t.titulaire)).toBeNull();
     await changer(sub.id, { status: "canceled", ended_at: fin / 1000 });
+    const avant = Date.now();
     await evenement("customer.subscription.deleted", { id: sub.id, object: "subscription", customer: sub.customer });
+    const date = await sansLe(t.titulaire);
+    expect(date).toBeGreaterThanOrEqual(avant);
     const avoirs = (await etatStripe()).avoirs;
     expect(avoirs).toHaveLength(1);
     expect(avoirs[0]).toMatchObject({ refund_amount: "11900", "lines[0][unit_amount]": "11900", "metadata[usage]": "clone-annuel" });
@@ -533,6 +552,8 @@ describe("l'abonnement", () => {
     expect((await etatStripe()).avoirs).toHaveLength(1);
     expect(await moi(t.jeton)).toMatchObject({ abonnement: "sans", attente: "abonnement" });
     expect(await ligne(t.titulaire)).toMatchObject({ statut: "sans" });
+    // La relivraison ne déplace pas la date.
+    expect(await sansLe(t.titulaire)).toBe(date);
   });
 
   it("l'effacement du compte arrête chaque abonnement vivant, rembourse l'annuel, ferme les pages ouvertes et efface le client chez Stripe", async () => {
@@ -650,6 +671,20 @@ describe("l'abonnement", () => {
     expect((await moi(abonne.jeton)).abonnement).toBe("offert");
     await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: abonne.titulaire, offre: null } });
     expect(await moi(abonne.jeton)).toMatchObject({ abonnement: "essai", offre: "plus" });
+    expect(await sansLe(abonne.titulaire)).toBeNull();
+    // Une résiliation PENDANT l'accès offert : le statut reste `offert`, et c'est au retrait que la date se pose.
+    const fini = await inscrire();
+    const f = await abonner(fini);
+    await evenement("customer.subscription.created", { id: f.sub.id, object: "subscription", customer: f.sub.customer, metadata: { titulaire: fini.titulaire } });
+    await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: fini.titulaire, offre: "ultra" } });
+    await changer(f.sub.id, { status: "canceled", ended_at: Math.floor(Date.now() / 1000) });
+    await evenement("customer.subscription.deleted", { id: f.sub.id, object: "subscription", customer: f.sub.customer, metadata: { titulaire: fini.titulaire } });
+    expect(await ligne(fini.titulaire)).toMatchObject({ statut: "offert" });
+    expect(await sansLe(fini.titulaire)).toBeNull();
+    const retrait = Date.now();
+    await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: fini.titulaire, offre: null } });
+    expect(await ligne(fini.titulaire)).toMatchObject({ statut: "sans" });
+    expect(await sansLe(fini.titulaire)).toBeGreaterThanOrEqual(retrait);
     const t = await inscrire();
     const r = await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: t.titulaire, offre: "ultra" } });
     expect(r.corps).toEqual({ etat: "offert" });
@@ -658,6 +693,9 @@ describe("l'abonnement", () => {
     expect(await ligne(t.titulaire)).toMatchObject({ statut: "offert", offre: "ultra" });
     await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: t.titulaire, offre: null } });
     expect((await moi(t.jeton)).attente).toBe("abonnement");
+    // Retirer un accès offert à qui n'a jamais été abonné n'est pas une résiliation : pas de date.
+    expect(await ligne(t.titulaire)).toMatchObject({ statut: "sans" });
+    expect(await sansLe(t.titulaire)).toBeNull();
   });
 });
 
@@ -754,12 +792,12 @@ describe("la vérification des corrections", () => {
   });
 });
 
-describe("les e-mails, au gabarit commun (maquette v55)", () => {
-  /** Le clone choisi à l'onboarding (une mascotte), posé dans l'instance. */
+describe("les e-mails, au gabarit commun (la toile)", () => {
+  /** Le clone choisi à l'onboarding (une mascotte), posé dans l'instance : l'e-mail en prend le prénom. */
   const choisir = async (titulaire: string, mascotte: "Kumo" | "Nilo") =>
     runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) => poserProfil((o as unknown as { m: Magasin }).m, { mascotte }));
 
-  it("la bienvenue au début de l'essai, une fois ; la pause d'un essai jamais payé, dans le thème posé (Graphite) avec la mascotte du clone", async () => {
+  it("la bienvenue au début de l'essai, une fois ; la pause d'un essai jamais payé, dans le thème posé (Graphite) avec le prénom du clone", async () => {
     const t = await inscrire();
     await choisir(t.titulaire, "Kumo");
     expect((await appel("/reglages/theme", { jeton: t.jeton, methode: "PUT", corps: { theme: "sombre" } })).statut).toBe(200);
@@ -774,7 +812,7 @@ describe("les e-mails, au gabarit commun (maquette v55)", () => {
     expect(bienvenue[0]).toMatchObject({ a: t.courriel, de: COMPTE });
     expect(bienvenue[0].texte).toContain("Bienvenue, Camille");
     expect(bienvenue[0].texte).toContain("Parler à Kumo");
-    expect(bienvenue[0].html).toContain("https://megga-ai.api-963.workers.dev/courriels/n-bienvenue-kumo-sombre.png");
+    expect(bienvenue[0].html.match(/<img [^>]*>/g)).toEqual([expect.stringContaining("/courriels/logo-sombre.png")]);
     expect(bienvenue[0].html).toContain('href="https://app.megga.ai/clone"');
 
     await appel("/paiement/maintenant", { jeton: t.jeton, corps: {} });
@@ -783,13 +821,12 @@ describe("les e-mails, au gabarit commun (maquette v55)", () => {
     expect(pause.sujet).toBe("Kumo est en pause");
     expect(pause.html).toContain('content="dark only"');
     expect(pause.html).toContain("#121416");
-    expect(pause.html).toContain("https://megga-ai.api-963.workers.dev/courriels/a-pause-kumo-sombre.png");
-    expect(pause.html).not.toMatch(/a-pause-(nilo-)?(clair|sombre)\.png|a-pause-kumo-clair/);
+    expect(pause.html.match(/<img [^>]*>/g)).toEqual([expect.stringContaining("/courriels/logo-sombre.png")]);
     expect(pause.html).toContain('href="https://app.megga.ai/clone/reglages/forfait"');
     for (const c of await courriels()) expect(`${c.texte}${c.html}`).not.toMatch(/megga\.ch/);
   });
 
-  it("la mascotte Nilo : l'image de la pause sans suffixe de mascotte, dans le thème clair", async () => {
+  it("le clone Nilo : son prénom dans la pause, dans le thème clair", async () => {
     const t = await inscrire();
     await choisir(t.titulaire, "Nilo");
     const { sub } = await abonner(t, "ultra", "mois", { refusee: true });
@@ -797,7 +834,7 @@ describe("les e-mails, au gabarit commun (maquette v55)", () => {
     await appel("/paiement/maintenant", { jeton: t.jeton, corps: {} });
     const [pause] = await duService();
     expect(pause.sujet).toBe("Nilo est en pause");
-    expect(pause.html).toContain("https://megga-ai.api-963.workers.dev/courriels/a-pause-clair.png");
+    expect(pause.html).toContain(">Nilo est\u00A0en\u00A0pause</h1>");
     expect(pause.html).toContain('content="light only"');
   });
 });
@@ -821,9 +858,10 @@ describe("les rappels", () => {
     await runDurableObjectAlarm(stub);
     const c = await duService();
     expect(c).toHaveLength(1);
-    expect(c[0].sujet).toMatch(/^Votre essai se termine le /);
-    expect(c[0].texte).toContain("Votre essai se termine dans 3 jours");
-    expect(c[0].texte).toContain("Pro");
+    expect(c[0].sujet).toMatch(/^Votre essai se termine le\u00A0\d/);
+    expect(c[0].texte).toContain("Votre essai se termine dans 3\u00A0jours");
+    expect(c[0].texte).toContain("Offre\u00A0: Pro, au mois");
+    expect(c[0].texte).not.toContain("résilier");
     expect(c[0].texte).toContain("100\u00A0CHF");
   });
 });

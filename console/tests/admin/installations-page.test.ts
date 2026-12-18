@@ -5,7 +5,6 @@ import { GesteCle, ProposerImage } from "@/app/admin/(espace)/entreprises/[id]/i
 import PageInstallation from "@/app/admin/(espace)/entreprises/[id]/installation/page";
 import { NouvelleEntreprise } from "@/app/admin/(espace)/entreprises/nouvelle-a-la-demande";
 import PageEntreprises from "@/app/admin/(espace)/entreprises/page";
-import PageInstallations from "@/app/admin/(espace)/installations/page";
 import { RefusChamps } from "@/lib/admin/atelier";
 import { TA } from "@/lib/admin/textes";
 import { TE } from "@/lib/admin/textes-entreprises";
@@ -90,12 +89,6 @@ beforeEach(async () => {
   await membre(etat.db, { utilisateur: "limite", role: "administration", perimetre: ["garage-essai"] });
   await membre(etat.db, { utilisateur: "lecteur", role: "lecture" });
   etat.qui = "chef";
-});
-
-describe("l'écran Installations d'avant", () => {
-  it("mène aux Clients : chaque installation est dans le dossier de son client", () => {
-    expect(() => PageInstallations()).toThrow("redirect:/admin/entreprises");
-  });
 });
 
 describe("l'onglet Installation", () => {

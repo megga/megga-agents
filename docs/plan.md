@@ -34,7 +34,7 @@ scripts/    les secrets, l'inscription d'un client, les clés, le déploiement
 **Séparation des clients** : un conteneur par client (son processus, ses secrets, sa mémoire), une base Postgres par client avec son propre rôle, un préfixe R2 par client. Un client ne peut ni lire ni joindre les données d'un autre. Dans une base, `user_id` sépare les interlocuteurs du client.
 
 **Stockage** : le disque d'un conteneur est effacé à chaque réveil. Tout ce qui doit durer va ailleurs :
-- Postgres géré (Neon conseillé : une base par client, en veille quand elle ne sert pas ; tarif à vérifier), avec pgvector pour la recherche par le sens ;
+- la base de chaque client : SQLite dans son conteneur, recopiée en continu dans R2 (zones Europe et États-Unis, `docs/base-cloudflare/`) ; Postgres pour la zone suisse et l'installation chez le client ;
 - R2 pour les fichiers (photos, vocaux, PDF) ;
 - D1 pour l'annuaire des clients (numéro vers client, état), lu par le Worker.
 
@@ -44,7 +44,7 @@ scripts/    les secrets, l'inscription d'un client, les clés, le déploiement
 
 **Déploiement** : `wrangler deploy` construit l'image et la déploie, par étapes. Tests à chaque PR ; mise en production seulement à la main, sur « Fusionne et déploie ». Changer la configuration d'un client ne redéploie rien.
 
-**Nouveau client en moins d'une journée** : l'atelier crée le client et sa configuration (d'après un modèle par métier), `scripts/secrets_client.sh` pose l'adresse de sa base, et la mise en service l'inscrit dans l'annuaire. Restent à la main : la base chez Neon, le numéro chez Meta et l'approbation de ses modèles.
+**Nouveau client en moins d'une journée** : l'atelier crée le client et sa configuration (d'après un modèle par métier), et la mise en service l'inscrit dans l'annuaire ; sa base naît dans son conteneur, sans rien à créer. Restent à la main : le numéro chez Meta et l'approbation de ses modèles.
 
 ## Les coûts estimés
 
@@ -56,7 +56,7 @@ Tarifs Cloudflare lus le 15.11.2026, hors modèles, voix et Meta, qui resteront 
 | Le même, allumé jour et nuit | environ 7,5 $ |
 | Conteneur « standard-1 » (1/2 vCPU, 4 Gio), jour et nuit | environ 27 $ |
 
-Plus 5 $ par mois pour le compte (Workers Paid). Un conteneur ne dort plus depuis le 17.11.2026 : son réveil prenait une à deux minutes (un vocal de Julien attendu 2 minutes), il reste éveillé, environ 7 $ par mois et par client (mémoire et disque d'une instance « basic »). La mémoire nécessaire à Agno n'est pas documentée : à mesurer au lot 1 avant de choisir la taille.
+Plus 5 $ par mois pour le compte (Workers Paid). Du 17.11 au 06.12.2026, un conteneur ne dormait pas : son réveil prenait une à deux minutes (un vocal de Julien attendu 2 minutes), environ 7 $ par mois et par client (mémoire et disque d'une instance « basic »). Depuis, il dort après 15 minutes sans conversation, sauf un client nommé dans le secret `CLIENTS_TOUJOURS_EVEILLES` de la porte (18.12.2026). La mémoire nécessaire à Agno n'est pas documentée : à mesurer au lot 1 avant de choisir la taille.
 
 ## Le branchement WhatsApp
 
@@ -106,7 +106,7 @@ Chaque client a une **zone**, choisie à l'installation : là où tournent son a
 | Zone | Pour qui | Agents | Base | Fichiers |
 |---|---|---|---|---|
 | `suisse` | clients suisses | Exoscale (Genève ou Zurich) | Postgres géré d'Exoscale, avec copie de secours | stockage Exoscale en Suisse |
-| `europe` | clients de l'UE (RGPD) | Cloudflare, `jurisdiction: "eu"` | Neon, Francfort ; vers SQLite dans le conteneur, recopié dans R2 (`docs/base-cloudflare/`) | R2, juridiction UE |
+| `europe` | clients de l'UE (RGPD) | Cloudflare, `jurisdiction: "eu"` | SQLite dans le conteneur, recopié dans R2 (`docs/base-cloudflare/`) ; Neon retiré le 14.12.2026 | R2, juridiction UE |
 | `etats-unis` | clients américains | Cloudflare, `jurisdiction: "us"` | SQLite dans le conteneur, recopié dans R2 (`docs/base-cloudflare/`) ; aucun client encore | R2, juridiction États-Unis |
 | `client` | installation chez le client | son infrastructure | son Postgres | son stockage |
 
@@ -179,5 +179,5 @@ Alix FSP tourne sans interruption pendant toute la construction. Elle ne bascule
   - nos tables sont décrites et versionnées dans le dépôt ;
   - un outil exporte et importe un client entier (il sert aussi au changement de zone et au mode 2) ;
   - les tests tournent aussi sur SQLite, le moteur de la base Cloudflare, pour qu'aucune particularité de Postgres ne s'installe dans le code.
-  - Le plan de sortie de Neon, son prompt et ses mesures : `docs/base-cloudflare/`.
+  - Le plan de sortie de Neon, son prompt et ses mesures : `docs/base-cloudflare/`. Tous sur l'option B depuis le 02.12.2026 ; Neon retiré du code le 14.12.2026 (phase 7), et avec lui le retour vers Neon.
 

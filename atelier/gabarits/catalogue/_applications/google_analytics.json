@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "application": "google_analytics",
+  "lectures_declarees": ["GOOGLE_ANALYTICS_RUN_REPORT"],
+  "coupes": {
+    "ga_sources": {
+      "outil": "GOOGLE_ANALYTICS_RUN_REPORT",
+      "chemins": [
+        "rowCount",
+        "dimensionHeaders[].name",
+        "metricHeaders[].name",
+        "rows[].dimensionValues[].value",
+        "rows[].metricValues[].value"
+      ],
+      "plafond": 25,
+      "exiges": ["metricHeaders"]
+    }
+  }
+}

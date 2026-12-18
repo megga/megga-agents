@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "application": "microsoft_planner",
+  "identifiants": {
+    "plans_planner": { "genre": "signes", "alphabet": ["majuscules", "minuscules", "chiffres"], "signes": ["-", "_"], "longueur": [28, 28] }
+  },
+  "textes_libres": ["title"],
+  "coupes": {
+    "planner_taches": {
+      "outil": "MICROSOFT_PLANNER_LIST_MY_ASSIGNED_TASKS",
+      "chemins": ["has_more", "items[].title", "items[].priority", "items[].percent_complete", "items[].start_date_time", "items[].due_date_time", "items[].completed_date_time", "items[].created_date_time"],
+      "plafond": 25,
+      "exiges": ["items"]
+    }
+  }
+}

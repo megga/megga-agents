@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "application": "workable",
+  "identifiants": {
+    "shortcodes_workable": { "genre": "signes", "alphabet": ["majuscules", "chiffres"], "longueur": [2, 32] }
+  },
+  "coupes": {
+    "workable_candidatures": {
+      "outil": "list_candidates",
+      "cle": true,
+      "chemins": [
+        "hasMore",
+        "candidates[].stage",
+        "candidates[].created_at",
+        "candidates[].sourced",
+        "candidates[].disqualified"
+      ],
+      "plafond": 25,
+      "exiges": ["candidates"]
+    },
+    "workable_postes": {
+      "outil": "list_jobs",
+      "cle": true,
+      "chemins": [
+        "hasMore",
+        "jobs[].title",
+        "jobs[].shortcode",
+        "jobs[].state",
+        "jobs[].department",
+        "jobs[].created_at"
+      ],
+      "plafond": 50,
+      "exiges": ["jobs"]
+    },
+    "workable_candidat": {
+      "outil": "list_candidates",
+      "cle": true,
+      "chemins": [
+        "hasMore",
+        "candidates[].job.title",
+        "candidates[].stage",
+        "candidates[].headline",
+        "candidates[].disqualified",
+        "candidates[].sourced",
+        "candidates[].created_at",
+        "candidates[].updated_at"
+      ],
+      "plafond": 10,
+      "exiges": ["candidates"]
+    }
+  },
+  "cle": {
+    "rang": 19,
+    "nom": "Workable",
+    "famille": "b",
+    "genreCle": "CUSTOM_AUTH",
+    "champs": [
+      {
+        "nom": "account_url",
+        "secret": false,
+        "sorte": "adresse"
+      },
+      {
+        "nom": "access_token",
+        "secret": true
+      }
+    ],
+    "sujet": "Recruiting: the candidates of each job, by stage",
+    "logo": "workable",
+    "hotes": ["workable.com"],
+    "hoteDe": "account_url",
+    "actionsAjoutees": ["list_candidates", "list_jobs"],
+    "actionsDesWorkflows": ["list_jobs"],
+    "champsExclus": {
+      "create_candidate_ai": ["account_subdomain", "resume_url", "sourced"],
+      "list_candidates": ["account_subdomain"],
+      "list_jobs": ["account_subdomain"],
+      "move_candidate_ai": ["account_subdomain"]
+    }
+  }
+}

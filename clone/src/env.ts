@@ -21,6 +21,11 @@ export interface Env {
   COURRIEL?: SendEmail;
   /** L'expéditeur des courriels, sur notifications.megga.ai. */
   COURRIEL_DE?: string;
+  /**
+   * L'adresse interne de MEGGA où partent les alertes des mesures de nuit (plan 29, lot S9, src/titulaire/mesures.ts) : une
+   * application au-delà du seuil d'échecs techniques dans une zone. Absente, la ligne de journal « alerte » seule.
+   */
+  ALERTES_A?: string;
   /** L'expéditeur des courriels de l'abonnement (lot 3 de l'audit, décision G) : compte@notifications.megga.ai, nom « MEGGA ». */
   COURRIEL_COMPTE_DE?: string;
   /**
@@ -29,6 +34,21 @@ export interface Env {
    * mode, sinon le paiement reste coupé.
    */
   PAIEMENT?: string;
+  /**
+   * La veille des comptes sans abonnement (src/porte/veille.ts) : « fermee » (par défaut : le passage du jour ne fait rien),
+   * « a-vide » (il compte ce qu'il ferait, sans rien écrire) ou « ouverte ». Seul le paiement réel est concerné.
+   */
+  VEILLE?: string;
+  /**
+   * L'avis des onze mois avant l'effacement (src/porte/effacement.ts) : « fermee » (par défaut), « a-vide » (le passage du jour
+   * liste ce qu'il ferait, sans rien écrire ni envoyer) ou « ouverte ». Il n'efface jamais rien : il prévient.
+   */
+  AVIS_EFFACEMENT?: string;
+  /**
+   * L'effacement à douze mois sans retour (src/porte/effacement-douze.ts) : « fermee » (par défaut), « a-vide » (le passage du
+   * jour compte ce qu'il effacerait, sans rien écrire) ou « ouverte ». Jamais ouvert par une session de la boucle.
+   */
+  EFFACEMENT?: string;
   /** En « test » : les seuls titulaires qui passent par le paiement de test (identifiants opaques, séparés par des virgules). */
   PAIEMENT_TEST_TITULAIRES?: string;
   /** L'adresse de l'espace client, où Stripe ramène le titulaire (https://app.megga.ai). */
@@ -47,6 +67,18 @@ export interface Env {
    * ferme l'application chez le fournisseur de connexions (« c-<id> ») et à clé (« k-<id> ») ; vide, rien n'est fermé.
    */
   APPLICATIONS_FERMEES?: string;
+  /**
+   * Les applications en essai (sous-lot S6 du plan 29) : même format qu'APPLICATIONS_FERMEES. Ouvertes aux seuls titulaires
+   * d'essai de leur voie (COMPOSIO_TITULAIRES pour « c-<id> », APPLICATIONS_CLE_TITULAIRES pour « k-<id> »), fermées aux
+   * autres ; un id aussi dans APPLICATIONS_FERMEES est fermé à tous. Vide, rien n'est en essai.
+   */
+  APPLICATIONS_EN_ESSAI?: string;
+  /**
+   * Le retour d'une instance à un instant donné (plan F2, src/porte/restauration.ts) : « fermee » (par défaut) ou « essai »
+   * (les seuls titulaires de RESTAURATION_TITULAIRES, identifiants opaques séparés par des virgules). Pas de mode ouvert.
+   */
+  RESTAURATION?: string;
+  RESTAURATION_TITULAIRES?: string;
   // Secrets.
   CLE_SESSION: string;
   /**

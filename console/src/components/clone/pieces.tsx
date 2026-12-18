@@ -137,7 +137,7 @@ export function ApercuPiece({ piece, ouvert, fermer }: { piece: PieceVue | null;
                 type="button"
                 aria-label={TC.pieces.fermerApercu}
                 onClick={fermer}
-                className="grid size-9 flex-none place-items-center rounded-full border-0 bg-transparent text-c-texte-3 outline-none hover:bg-c-champ hover:text-c-texte focus-visible:shadow-[0_0_0_2px_var(--c-texte)]"
+                className="grid size-9 flex-none place-items-center rounded-full border-0 bg-transparent text-c-texte-3 outline-none hover:bg-c-champ hover:text-c-texte focus-visible:shadow-[0_0_0_1px_var(--c-texte)]"
               >
                 <IconeClone nom="retirer" className="size-5" />
               </button>

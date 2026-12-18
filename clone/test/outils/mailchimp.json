@@ -1,0 +1,112 @@
+{
+  "application": "mailchimp",
+  "version": "20261129_00",
+  "outils": [
+    {
+      "slug": "MAILCHIMP_ADD_CAMPAIGN",
+      "name": "Add campaign",
+      "description": "Create a new Mailchimp campaign.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "regular",
+              "plaintext",
+              "absplit",
+              "rss",
+              "variate"
+            ]
+          },
+          "recipients__list__id": {
+            "type": "string"
+          },
+          "settings__subject__line": {
+            "type": "string"
+          },
+          "settings__preview__text": {
+            "type": "string"
+          },
+          "settings__title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "tags": [
+        "campaigns",
+        "openWorldHint",
+        "createHint"
+      ]
+    },
+    {
+      "slug": "MAILCHIMP_LIST_CAMPAIGN_REPORTS",
+      "name": "List campaign reports",
+      "description": "List the reports of sent campaigns.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "exclude_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "since_send_time": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "openWorldHint",
+        "readOnlyHint",
+        "reports"
+      ]
+    },
+    {
+      "slug": "MAILCHIMP_ADD_LIST_MEMBER",
+      "name": "Add list member",
+      "description": "Create a new member in a Mailchimp audience without updating duplicates.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "subscribed",
+              "unsubscribed",
+              "cleaned",
+              "pending",
+              "transactional"
+            ]
+          },
+          "list_id": {
+            "type": "string"
+          },
+          "email_address": {
+            "type": "string"
+          },
+          "merge_fields": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "list_id",
+          "email_address",
+          "status"
+        ]
+      },
+      "tags": [
+        "lists",
+        "openWorldHint",
+        "createHint"
+      ]
+    }
+  ]
+}

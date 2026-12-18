@@ -299,7 +299,7 @@ export class CelluleB1 extends AgentEurope {
   }
 
   async etatB1() {
-    return { base: await this.base(), sante: await this.sante(), options: await this.optionsBanc(), alertes: (await this.ctx.storage.get("alertes")) ?? [], webhooks_gardes: await this.webhooksGardes() };
+    return { base: await this.base(), sante: await this.sante(), options: await this.optionsBanc(), alertes: (await this.ctx.storage.get("alertes")) ?? [], webhooks_gardes: await this.webhooksGardes(), sommeil: await this.sommeilB1() };
   }
 
   async cle() {
@@ -454,6 +454,34 @@ export class CelluleB1 extends AgentEurope {
 
   async eteindre() {
     return this.arreterEnDouceur("banc");
+  }
+
+  /**
+   * Le dernier arrêt doux d'un conteneur qui tournait (sa raison, doux ou destroy(), ses durées), gardé pour etatB1 : le
+   * sommeil n'en dit rien ailleurs. Seulement par cette méthode (les arrêts de la restauration, de la migration ou d'un
+   * lancement raté appellent la fonction du module, sans trace ici).
+   */
+  arreterEnDouceur(raison) {
+    return super.arreterEnDouceur(raison).then(async (r) => {
+      if (r?.tournait) await this.ctx.storage.put("banc_dernier_arret", { raison, ...r, quand: Date.now() }).catch(() => {});
+      return r;
+    });
+  }
+
+  /**
+   * Le sommeil de la porte (agent.js, endormir), sans attendre 15 minutes : reculer_ms recule la dernière conversation
+   * (activite_le), puis l'alarme passe dans la seconde. Sans reculer_ms, l'alarme seule : un passage de plus, pendant le
+   * sommeil, qui ne doit pas réveiller le conteneur.
+   */
+  async alarmeBanc({ reculer_ms = 0 } = {}) {
+    if (Number(reculer_ms) > 0) await this.ctx.storage.put("activite_le", Date.now() - Number(reculer_ms));
+    await this.ctx.storage.setAlarm(Date.now() + 1000);
+    return this.sommeilB1();
+  }
+
+  async sommeilB1() {
+    const lire = (k) => this.ctx.storage.get(k);
+    return { activite_le: (await lire("activite_le")) ?? null, alarme: await this.ctx.storage.getAlarm(), dernier_arret: (await lire("banc_dernier_arret")) ?? null };
   }
 
   /** Phase 3 : la panne brutale, l'équivalent d'une machine qui s'éteint (destroy(), sans SIGTERM ni dernière recopie). */

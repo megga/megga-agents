@@ -1,24 +1,22 @@
 // Les services à part de l'amorce et les routes internes de la console (phase 6, lot 3 ; docs/base-cloudflare/phase-6-lot-3.md) :
 // - interne.mjs : /interne/vider (les flux longs fermés, les autres requêtes attendues), /interne/exporter, le jeton interne ;
 // - console.mjs : à SIGTERM, une console à la Next sort à temps même avec un flux ouvert ou une requête qui ne finit pas ;
-// - migration.mjs : l'outil du lot 6 lancé dans son processus, sa raison seule remontée, jamais l'adresse Neon ;
-// - restauration.mjs et migration.mjs : un refus rendu à l'objet, avec sa raison, le conteneur sortant en échec ;
+// - restauration.mjs : un refus rendu à l'objet, avec sa raison, le conteneur sortant en échec (la migration depuis Neon
+//   est retirée avec Neon le 14.12.2026) ;
 // - avec le vrai Litestream (MEGGA_LITESTREAM_ESSAI) et la vraie réserve de la porte : la restauration à un instant donné et
 //   depuis un export chiffré (console/sauvegarde), de bout en bout, jusqu'à la bascule de l'objet.
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, it } from "node:test";
-import { TABLES_DE_GARDE as GARDE_DE_LA_LISTE } from "../../migration/liste.ts";
-import { Arret, ECHEC_SERVICE, Evenement, Refus, nomErreur } from "../amorce.mjs";
+import { ECHEC_SERVICE, nomErreur } from "../amorce.mjs";
 import { fluxLong, installer, jetonValide } from "../interne.mjs";
 import { exporterLaBase } from "../exporter.mjs";
-import { empreintesPourLObjet, migrer, servirMigration } from "../migration.mjs";
 import { TABLES_DE_GARDE } from "../tables.mjs";
-import { AMORCE, Banc, SECRET, attendreQue, dossierEssai, envDeBase, fausseReserve, litestreamPresent, pause, portLibre, script } from "./outils.mjs";
+import { Banc, SECRET, attendreQue, dossierEssai, envDeBase, fausseReserve, litestreamPresent, pause, portLibre, script } from "./outils.mjs";
 
 // Les clés d'essai du lot 5 : ses outils importent l'entrée des exports de la porte, qui importe « cloudflare:workers ».
 await import("../../../porte/test/bouchons/enregistrer.js");
@@ -27,10 +25,7 @@ const { ouvrirEnveloppe, paire } = await import("../../sauvegarde/test/outils.mj
 const ICI = new URL(".", import.meta.url).pathname;
 const CONSOLE_MJS = join(ICI, "..", "console.mjs");
 const RESTAURATION_MJS = join(ICI, "..", "restauration.mjs");
-const MIGRATION_MJS = join(ICI, "..", "migration.mjs");
-const CONSOLE = join(ICI, "..", "..");
 const JETON = "b".repeat(64);
-const NEON = "postgresql://role:mot-de-passe-secret@ep-essai.example.invalid/neondb";
 
 /** Une requête HTTP qui reste ouverte : rend la requête et une promesse de sa fin ({ statut, corps, coupee }). */
 function requeteOuverte(port, chemin, { methode = "GET", entetes = {}, corps = undefined } = {}) {
@@ -162,8 +157,8 @@ describe("les routes internes de la console (interne.mjs)", () => {
     assert.equal(nomErreur(null), "Erreur");
   });
 
-  it("les tables de garde de l'amorce sont celles de la liste du lot 6", () => {
-    assert.deepEqual([...TABLES_DE_GARDE], [...GARDE_DE_LA_LISTE]);
+  it("les tables de garde de l'amorce : celles de Better Auth et admin_semis", () => {
+    assert.deepEqual([...TABLES_DE_GARDE], ["user", "session", "account", "verification", "twoFactor", "passkey", "admin_semis"]);
   });
 });
 
@@ -266,70 +261,6 @@ setTimeout(() => s.listen(Number(process.env.PORT), "127.0.0.1", ecouter), Numbe
   });
 });
 
-describe("migration.mjs : l'outil du lot 6 dans son processus", () => {
-  // Un faux outil : il note ce qu'il a reçu, puis rend ce qu'on lui demande.
-  const OUTIL = (sortie) => `
-import { readFileSync, writeFileSync } from "node:fs";
-const entree = JSON.parse(readFileSync(0, "utf8"));
-writeFileSync(${JSON.stringify(sortie)}, JSON.stringify({ args: process.argv.slice(2), entree, neon: process.env.DATABASE_URL_NEON ?? null,
-  recopie: process.env.MEGGA_RECOPIE ?? null, console_base_url: process.env.CONSOLE_BASE_URL ?? null }));
-const mode = process.env.ESSAI_OUTIL;
-if (mode === "lent") setTimeout(() => {}, 60_000);
-else if (mode === "refus") {
-  process.stderr.write("Error: connect ECONNREFUSED " + process.env.DATABASE_URL_NEON + "\\n    at TCPConnectWrap\\n");
-  process.stderr.write(JSON.stringify({ evt: "migration_refus", raison: "connexion : ECONNREFUSED" }) + "\\n");
-  process.exit(1);
-} else {
-  console.log("une ligne de bruit");
-  console.log(JSON.stringify({ evt: "migration_copier", ok: true, lignes: 30, tables: 25, ecarts: [], neon: { user: { lignes: 4, sha256: "a".repeat(64) } } }));
-}
-`;
-
-  it("l'adresse Neon par l'environnement, seule à passer ; l'entrée en JSON ; la dernière ligne pour résumé", async (t) => {
-    const d = dossierEssai(t);
-    const vu = join(d, "vu.json");
-    const outil = script(join(d, "outil.mjs"), OUTIL(vu));
-    const avant = { ...process.env };
-    Object.assign(process.env, { DATABASE_URL_NEON: NEON, MEGGA_RECOPIE: "1", CONSOLE_BASE_URL: "postgres://autre" });
-    t.after(() => {
-      for (const k of ["DATABASE_URL_NEON", "MEGGA_RECOPIE", "CONSOLE_BASE_URL", "ESSAI_OUTIL"]) if (avant[k] === undefined) delete process.env[k];
-    });
-    const r = await migrer("copier", "/data/base.db", { registre: { cle: null, entrees: [] } }, { outil });
-    assert.deepEqual(r, { evt: "migration_copier", ok: true, lignes: 30, tables: 25, ecarts: [], neon: { user: { lignes: 4, sha256: "a".repeat(64) } } });
-    assert.deepEqual(JSON.parse(readFileSync(vu, "utf8")), { args: ["copier", "/data/base.db"], entree: { registre: { cle: null, entrees: [] } }, neon: NEON, recopie: null, console_base_url: null });
-    // Un refus : la raison de l'outil seule, jamais sa sortie d'erreur (elle cite l'adresse).
-    process.env.ESSAI_OUTIL = "refus";
-    await assert.rejects(migrer("verifier", "/data/base.db", {}, { outil }), (e) => e instanceof Refus && e.message === "migration (verifier) : connexion : ECONNREFUSED" && !e.message.includes("secret"));
-    process.env.ESSAI_OUTIL = "lent";
-    await assert.rejects(migrer("revenir", "/data/base.db", {}, { outil, delai: 300 }), /migration \(revenir\) trop longue/);
-    await assert.rejects(migrer("copier", "/data/base.db", {}, { outil: join(d, "absent.mjs") }), /l'outil de la migration manque dans cette image/);
-  });
-
-  it("sous SIGTERM, l'outil n'est jamais lancé : ni la copie, ni le retour vers Neon", async (t) => {
-    const d = dossierEssai(t);
-    const vu = join(d, "vu.json");
-    const outil = script(join(d, "outil.mjs"), OUTIL(vu));
-    const avant = process.env.MEGGA_OUTIL_MIGRATION;
-    process.env.MEGGA_OUTIL_MIGRATION = outil;
-    t.after(() => (avant === undefined ? delete process.env.MEGGA_OUTIL_MIGRATION : (process.env.MEGGA_OUTIL_MIGRATION = avant)));
-    const arret = new Evenement();
-    arret.poser();
-    for (const etape of ["copie", "retour"]) {
-      await assert.rejects(servirMigration(join(d, "base.db"), { secret: SECRET, lignee: 2, temoin: 3, migration: { id: "0123456789abcdef", etape } }, arret), Arret, etape);
-    }
-    assert.equal(existsSync(vu), false, "l'outil n'a pas été lancé");
-  });
-
-  it("les empreintes rendues à l'objet : à la copie, Neon et l'attendu ; au retour, Neon après l'écriture s'il y en a ; rien à la vérification", () => {
-    const neon = { user: { lignes: 4, sha256: "a".repeat(64) } };
-    const attendu = { user: { lignes: 4, sha256: "b".repeat(64) } };
-    assert.deepEqual(empreintesPourLObjet("copie", { neon, attendu, lignes: 30, ecarts: [] }), { neon, attendu });
-    assert.deepEqual(empreintesPourLObjet("retour", { neon, lignes: 30, ecarts: ["user"] }), { neon });
-    assert.deepEqual(empreintesPourLObjet("retour", { lignes: 30, ecarts: [] }), {}, "un outil qui n'a rien écrit ne rend rien");
-    assert.deepEqual(empreintesPourLObjet("verification", { neon, attendu }), {});
-  });
-});
-
 describe("les services à part refusent en le disant à l'objet", () => {
   const BON = { ok: true, v: 2, lignee: 2, temoin: 0, source: 1, temoin_source: 5, secret: SECRET };
 
@@ -344,25 +275,12 @@ describe("les services à part refusent en le disant à l'objet", () => {
     assert.deepEqual(JSON.parse(rapport.corps), { ok: false, raison: "aucun état de la recopie à cet instant (hors de la fenêtre de restauration)" });
   });
 
-  it("migration.mjs : une copie que l'outil refuse ; le refus, son étape et sa raison à /_migration, sortie 3, jamais l'adresse", async (t) => {
-    const d = dossierEssai(t);
-    const outil = script(join(d, "outil.mjs"), `process.stderr.write("trace : " + process.env.DATABASE_URL_NEON + "\\n" + JSON.stringify({ evt: "migration_refus", raison: "base Neon accessible en écriture : retirer le droit d'abord" }) + "\\n"); process.exit(1);`);
-    const etat = { ...BON, service: "migration", source: null, temoin_source: null, migration: { id: "0123456789abcdef", etape: "copie", proprietaire: "console" } };
-    const c = await serviceAvecEntree(t, MIGRATION_MJS, etat, { MEGGA_OUTIL_MIGRATION: outil, DATABASE_URL_NEON: NEON });
-    assert.equal((await c.p.fini).code, ECHEC_SERVICE, c.p.journal());
-    const rapport = c.reserve.vus.find((v) => v.chemin === "/_migration");
-    assert.deepEqual(JSON.parse(rapport.corps), { ok: false, etape: "copie", raison: "migration (copier) : base Neon accessible en écriture : retirer le droit d'abord" });
-    assert.ok(!c.p.journal().includes("mot-de-passe-secret"), "l'adresse Neon n'est jamais journalisée");
-    // Le registre a été demandé une fois (le secret du bail), avant l'outil.
-    assert.equal(c.reserve.vus.filter((v) => v.chemin === "/_effacements").length, 1);
-  });
-
   /** Comme service(), l'état passé sur l'entrée standard (lancerAmorce n'en a pas). */
   async function serviceAvecEntree(t, commande, etat, env = {}) {
     const d = dossierEssai(t);
     const donnees = join(d, "data");
     mkdirSync(donnees);
-    const reserve = await fausseReserve(t, { "/_effacements": { corps: { cle: null, entrees: [] } }, "/_restauration": { corps: { ok: true } }, "/_migration": { corps: { ok: true } } });
+    const reserve = await fausseReserve(t, { "/_effacements": { corps: { cle: null, entrees: [] } }, "/_restauration": { corps: { ok: true } } });
     const journal = [];
     const p = spawn(process.execPath, [commande, join(donnees, "base.db")], {
       env: envDeBase({ MEGGA_RESERVE_URL: reserve.url, MEGGA_DOSSIER_BASE: donnees, MEGGA_RECOPIE: "1", ...env }),
@@ -482,83 +400,3 @@ describe("avec Litestream : les services de bout en bout, la vraie réserve de l
     assert.deepEqual(lignes(join(b.donnees, "base.db"), "user"), lignes(source, "user"));
   });
 });
-
-// L'outil de la migration construit en un fichier (migration/construire.mjs) : celui de l'image, ou MEGGA_OUTIL_MIGRATION.
-const OUTIL_MIGRATION = process.env.MEGGA_OUTIL_MIGRATION || join(ICI, "..", "outils", "migration.mjs");
-const sansMigration = !litestreamPresent()
-  ? "Litestream absent (MEGGA_LITESTREAM_ESSAI)"
-  : !process.env.CONSOLE_BASE_ESSAI_URL
-    ? "CONSOLE_BASE_ESSAI_URL absente : un Postgres local ou celui de l'intégration continue, jamais Neon"
-    : !existsSync(OUTIL_MIGRATION)
-      ? "outil de la migration non construit (node migration/construire.mjs, MEGGA_OUTIL_MIGRATION)"
-      : !existsSync(join(CONSOLE, "node_modules", "better-auth"))
-        ? "dépendances de la console absentes (npm ci)"
-        : false;
-// MEGGA_MIGRATION_EXIGEE=1 (le flux) : la migration de bout en bout ne se saute jamais en silence.
-it("la migration de bout en bout est exigée par le flux", { skip: process.env.MEGGA_MIGRATION_EXIGEE !== "1" && "seulement sous MEGGA_MIGRATION_EXIGEE" }, () => {
-  assert.equal(sansMigration, false, `MEGGA_MIGRATION_EXIGEE : ${sansMigration}`);
-});
-
-describe("avec Litestream et Postgres : la migration de la console, de bout en bout, et son retour arrière", { skip: sansMigration }, () => {
-  /** La base « Neon » d'essai (neon-essai.ts, sous le chargeur) : creer, retirer, rendre, compter, fermer. */
-  const neon = (action, n = null) => {
-    const p = spawnSync(process.execPath, ["--conditions=react-server", "--disable-warning=ExperimentalWarning", "--import", "./scripts/chargeur.mjs", "amorce/test/neon-essai.ts", action, ...(n ? [JSON.stringify(n)] : [])], {
-      cwd: CONSOLE, encoding: "utf8", env: process.env, timeout: 120_000,
-    });
-    if (p.status !== 0) throw new Error(`neon-essai ${action} : ${p.stderr.slice(-400)}`);
-    const sortie = p.stdout.trim();
-    return sortie ? JSON.parse(sortie.split("\n").at(-1)) : null;
-  };
-  it("la copie, la vérification après une vraie restauration, la bascule ; puis le retour, sans écart, sans que l'adresse sorte", async (t) => {
-    const n = neon("creer");
-    t.after(() => neon("fermer", n));
-    const motDePasse = new URL(n.url).password;
-    neon("retirer", n); // le droit d'écriture retiré, comme au gel d'une vraie bascule (ADR-018)
-    const b = await Banc.ouvrir(t);
-    const env = { DATABASE_URL_NEON: n.url, MEGGA_OUTIL_MIGRATION: OUTIL_MIGRATION };
-    const journaux = [];
-    const etape = async (attendu) => {
-      const t0 = Date.now();
-      const s = await b.demarrer({ service: "migration", attendreSante: false, env });
-      const fin = await s.fini;
-      journaux.push(s.journal());
-      assert.equal(fin.code, 0, s.journal());
-      const r = await b.harnais("terminer_migration");
-      for (const [k, v] of Object.entries(attendu)) assert.equal(r[k], v, JSON.stringify(r));
-      return Date.now() - t0;
-    };
-    await b.harnais("migrer?genre=aller");
-    const copie = await etape({ suite: "verification" });
-    // 28 tables : les 25 du 30.11.2026, plus compte_accord (lot 1 de l'audit), clone_inscription_defaite (relecture de la PR 329)
-    // et admin_clone_remboursement (lot 3 de l'audit, 3.6).
-    assert.match(journaux[0], /"evt":"amorce_migration_copie","lignes":\d+,"tables":28/);
-    const verification = await etape({ bascule: true });
-    assert.match(journaux[1], /"evt":"amorce_migration_verification".*"ecarts":\[\]/);
-    const apres = await b.harnais("etat", "GET");
-    assert.equal(apres.active, true, "la console est passée à l'option B");
-    // Sous l'option B, entre la bascule et le retour, la console écrit : une ligne au journal, par le vrai code de la base
-    // (src/lib/donnees/sqlite.ts). Le retour doit la ramener chez Neon.
-    const ecrivain = script(join(b.dossier, "ecrivain.mjs"), `
-import { createServer } from "node:http";
-import { baseSqlite } from ${JSON.stringify(join(CONSOLE, "src", "lib", "donnees", "sqlite.ts"))};
-const base = baseSqlite(process.env.CONSOLE_BASE);
-await base.ecrire("INSERT INTO admin_journal (quand, qui, courriel, action, cible, resultat, detail) VALUES (?, NULL, NULL, ?, ?, ?, NULL)", "2026-12-01T00:00:00.000Z", "essai.option-b", "console", "ok");
-createServer((req, res) => res.end(JSON.stringify({ ok: true }))).listen(Number(process.env.PORT), "127.0.0.1");
-`);
-    const sousB = await b.demarrer({ env: { MEGGA_SERVEUR: ecrivain } });
-    sousB.kill("SIGTERM");
-    assert.equal((await sousB.fini).code, 0, sousB.journal());
-    await b.harnais("retirer");
-    // Le retour arrière : le droit rendu, la base de l'option B ramenée dans Neon.
-    neon("rendre", n);
-    await b.harnais("migrer?genre=retour");
-    const retour = await etape({ retour: true });
-    assert.match(journaux[2], /"evt":"amorce_migration_retour".*"ecarts":\[\]/);
-    assert.deepEqual(neon("compter", n), { agents: 3, journal: 2 }, "l'écriture faite sous l'option B est revenue chez Neon");
-    for (const j of journaux) assert.ok(!j.includes(motDePasse) && !j.includes(n.url), "l'adresse Neon n'est jamais journalisée");
-    console.log(JSON.stringify({ mesure: "service migration, vrai Litestream, Postgres local", copie_ms: copie, verification_ms: verification, retour_ms: retour }));
-  });
-});
-
-// Le chemin de l'amorce, pour qu'un essai qui la lance (lancerAmorce) trouve les vrais services à côté d'elle.
-assert.ok(existsSync(AMORCE));

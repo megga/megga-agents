@@ -2,6 +2,7 @@
 // (Julien, 04.12.2026) ; les chevrons en trait fin (1,6), qui ne tournent pas. Les tracés sont ceux de la toile, tels quels ;
 // chaque icône garde sa boîte (512 de haut, la largeur de son dessin), centrée dans le carré de l'icône. Pour changer une
 // icône : la changer dans la toile, puis reprendre son tracé ici.
+// Le dépôt étant public, MENTIONS.md, à la racine, porte l'attribution que la licence CC BY 4.0 de Font Awesome demande.
 
 export type NomIcone = "chercher" | "plus" | "vue" | "alerte" | "journal" | "argent" | "equipe" | "clients" | "reglages" | "barres" | "activite" | "envoyer" | "sortir" | "plusDe" | "bouclier" | "cadenas" | "document" | "filtre" | "lieu" | "calendrier" | "ok" | "modifier" | "utilisateur" | "droite" | "gauche" | "palette" | "fermer" | "menu" | "panneau" | "base" | "serveur" | "sablier" | "cle" | "interdit" | "role" | "corbeille" | "ordinateur" | "mobile" | "forfait" | "lien" | "alimentation" | "relancer" | "cerclePause" | "facture" | "travail" | "flBas" | "flHaut" | "cercleCroix" | "commentaireBarre" | "comparer" | "tendanceBaisse" | "image" | "recadrer";
 

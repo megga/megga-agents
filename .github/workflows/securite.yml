@@ -1,0 +1,119 @@
+name: sécurité
+
+# Trois recherches de failles avant la fusion : les failles connues des dépendances (npm et Python), l'analyse statique du
+# code (CodeQL) et celle des workflows (zizmor). À part de tests.yml : le passage du lundi rejoue ces recherches sans la
+# suite d'essais, pour une faille publiée depuis la dernière fusion.
+# Aucun secret du dépôt n'entre ici, et aucun script de dépendance ne tourne : les audits lisent les verrous, sans npm ci.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # 04:17 UTC le lundi ; pas à l'heure pile, où GitHub retarde les tâches planifiées.
+  schedule:
+    - cron: "17 4 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  # Chaque paquet npm du dépôt qui a son verrou. Les outils aussi (wrangler déploie) : une faille haute ou critique
+  # arrête tout, sauf un avis sous exception datée (.github/securite/exceptions-audit.json) ; une exception échue ou
+  # devenue inutile arrête tout aussi (.github/securite/audit-npm.mjs).
+  # La liste suit les verrous suivis par git : un paquet ajouté sans sa ligne ici fait échouer la première étape.
+  dependances-npm:
+    name: dépendances npm (${{ matrix.paquet }})
+    runs-on: ubuntu-latest
+    # Un audit lit le verrou et interroge le registre en quelques secondes : au-delà de 5 min, le registre ne répond plus.
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        paquet: [banc, clone, console, console/hebergement, fiche, porte, site]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: La liste des paquets suit les verrous du dépôt
+        env:
+          PAQUETS: ${{ strategy.job-total }}
+        run: |
+          test "$(git ls-files 'package-lock.json' '*/package-lock.json' | wc -l)" -eq "$PAQUETS" \
+            || { echo "::error::Un package-lock.json du dépôt manque à la liste de dependances-npm (.github/workflows/securite.yml), ou y est en trop."; git ls-files 'package-lock.json' '*/package-lock.json'; exit 1; }
+      - run: node .github/securite/audit-npm.mjs "$PAQUET"
+        env:
+          PAQUET: ${{ matrix.paquet }}
+
+  # Les essais du filtre : un avis hors liste, une exception échue, une exception inutile, et la liste du dépôt bien écrite.
+  filtre-audit:
+    name: filtre de l'audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: node --test .github/securite/audit-npm.test.mjs
+
+  # Les dépendances Python, installées comme dans tests.yml (pyproject.toml, sans verrou) : l'audit porte sur les versions
+  # que cette installation résout aujourd'hui, celles des essais et de l'image. pip-audit n'a pas de seuil de gravité :
+  # toute faille connue arrête tout.
+  dependances-python:
+    name: dépendances Python
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - run: uv venv --python 3.12 && uv pip install -e ".[test]"
+      - run: uv pip freeze --exclude-editable > "$RUNNER_TEMP/gel.txt"
+      - run: uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/gel.txt" --no-deps --disable-pip
+
+  # L'analyse statique du code, sans construction (build-mode none). Les constats se lisent dans l'onglet Security du
+  # dépôt et sur la pull request ; le job, lui, n'échoue que si l'analyse ne tourne pas.
+  codeql:
+    name: CodeQL (${{ matrix.langage }})
+    runs-on: ubuntu-latest
+    # Le langage le plus long (javascript-typescript) passe en 10 min environ : au-delà de 30, une analyse bloquée.
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # Pour déposer les constats dans l'onglet Security.
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        langage: [javascript-typescript, python, actions]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        with:
+          languages: ${{ matrix.langage }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        with:
+          category: /language:${{ matrix.langage }}
+
+  # Les workflows eux-mêmes : un constat de gravité haute arrête tout. Le jeton du job, en lecture seule, sert aux
+  # contrôles en ligne (une action épinglée sur un commit qui n'est pas de son dépôt, une action à faille connue).
+  workflows:
+    name: workflows (zizmor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - run: uvx zizmor==1.33.1 --min-severity high .github/workflows/
+        env:
+          GH_TOKEN: ${{ github.token }}

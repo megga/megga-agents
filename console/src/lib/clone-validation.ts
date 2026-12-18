@@ -1,6 +1,9 @@
 // La file « À valider » et le journal du clone (lot C4.1) : ce que rend la porte (GET /a-valider, GET /journal), et la
 // phrase de chaque action, faite ici à partir de ses éléments. Les textes sont dans textes-clone.ts.
 
+import { applicationDe } from "./clone-cle";
+import { logoAdmis } from "./clone-outils";
+import { LOGOS } from "./clone-utilisation";
 import { TC } from "./textes-clone";
 
 export type Contact = { adresse: string; nom: string | null };
@@ -13,7 +16,10 @@ export type EvenementVu = { titre: string; debut: string; fin: string; avec: str
 export type ApercuEtiquette = { outil: "etiqueter_mail"; mail: MailVu; etiquette: string };
 export type ApercuModification = { outil: "modifier_evenement"; evenement: EvenementVu; titre?: string; debut?: string; fin?: string };
 export type ApercuReponse = { outil: "repondre_invitation"; evenement: EvenementVu; reponse: string };
-/** Un appel à un outil tiers (lot C4.6a du clone) : le service, l'outil chez lui, et les arguments exacts qui partiront. */
+/**
+ * Un appel à un outil tiers (lot C4.6a du clone) : le service, l'outil chez lui, et les arguments exacts qui partiront ;
+ * `outil` le nomme par son service et son genre (« k-stripe:engager »), jamais par son nom brut.
+ */
 export type ApercuTiers = { outil: string; serveur: string; nom: string; arguments: Record<string, unknown> };
 export type Apercu = ApercuMail | ApercuArchive | ApercuEvenement | ApercuEtiquette | ApercuModification | ApercuReponse | ApercuTiers | { outil: string };
 
@@ -37,7 +43,8 @@ export type Carte = {
 /** Ce que Google dit d'une action (lot C4.2) : en_attente (un mail dans sa fenêtre d'annulation), parti, annule, echec. */
 export type Sortie = { etat: string; lien: string | null; part?: string; signature?: string } | null;
 
-export type LigneJournal = { id: number; domaine: string; genre: string; apercu: Apercu; cause: Cause; resultat: string; sortie?: Sortie; le: string };
+/** tache : la tâche qui a fait l'action (« Voir » d'une routine ouvre les lignes de sa dernière tâche) ; absente d'un clone d'avant. */
+export type LigneJournal = { id: number; tache?: string | null; domaine: string; genre: string; apercu: Apercu; cause: Cause; resultat: string; sortie?: Sortie; le: string };
 
 /** Le mot d'une ligne du journal : ce que Google en dit quand l'action n'est pas (encore) partie, sinon le résultat. */
 export const etatLigne = (l: LigneJournal) =>
@@ -73,8 +80,9 @@ export const estEvenement = (a: Apercu): a is ApercuEvenement => a.outil === "cr
 export const estEtiquette = (a: Apercu): a is ApercuEtiquette => a.outil === "etiqueter_mail";
 export const estModification = (a: Apercu): a is ApercuModification => a.outil === "modifier_evenement";
 export const estReponse = (a: Apercu): a is ApercuReponse => a.outil === "repondre_invitation";
+// Reconnu à sa forme : le clone le nomme par son service et son genre (« k-stripe:engager »), jamais par son nom brut.
 export const estTiers = (a: Apercu): a is ApercuTiers =>
-  a.outil.startsWith("t_") && typeof (a as ApercuTiers).serveur === "string" && typeof (a as ApercuTiers).nom === "string" && !!(a as ApercuTiers).arguments && typeof (a as ApercuTiers).arguments === "object";
+  typeof (a as ApercuTiers).serveur === "string" && typeof (a as ApercuTiers).nom === "string" && !!(a as ApercuTiers).arguments && typeof (a as ApercuTiers).arguments === "object";
 
 /** La valeur d'un argument, telle quelle : un texte tel qu'il est écrit, le reste en JSON. */
 export const valeurArgument = (v: unknown): string => (typeof v === "string" ? v : JSON.stringify(v) ?? "");
@@ -163,3 +171,31 @@ export const PARTIE = new Set(["fait", "valide", "valide_lot", "retouche"]);
 
 /** Le genre d'action d'une carte, pour le lot : « mails:agir ». */
 export const groupe = (c: { domaine: string; genre: string }) => `${c.domaine}:${c.genre}`;
+
+/** Les comptes directs d'un domaine de la file : un seul branché dit le service de ses cartes. */
+const FAMILLES: Record<string, readonly string[]> = { mails: ["gmail", "outlook"], agenda: ["google_agenda", "outlook_agenda"] };
+
+/**
+ * Le service d'une carte, son nom et son logo (la toile, À valider : la ligne et l'en-tête du détail). Un appel tiers : son
+ * serveur, tel que la phrase le nomme déjà, et le logo copié de son application s'il en a un. Un mail ou un événement : le
+ * compte direct branché du domaine, s'il n'y en a qu'un ; la carte ne dit pas lequel, donc rien quand il y en a deux.
+ */
+export function serviceDe(c: Pick<Carte, "domaine" | "apercu">, comptes: readonly string[]): { nom: string; logo: string | null } | null {
+  const a = c.apercu;
+  if (estTiers(a)) {
+    const app = applicationDe(a.serveur);
+    return { nom: a.serveur, logo: app ? logoAdmis(`/logos/${app}.svg`) : null };
+  }
+  const l = (Object.hasOwn(FAMILLES, c.domaine) ? FAMILLES[c.domaine] : []).filter((s) => comptes.includes(s));
+  if (l.length !== 1) return null;
+  return { nom: TC.services[l[0]] ?? l[0], logo: Object.hasOwn(LOGOS, l[0]) ? LOGOS[l[0]] : null };
+}
+
+/** Les heures qui restent à une carte dans ses 12 dernières heures (la toile, « Plus que 3 h ») ; sinon null. */
+export function heuresRestantes(expire: string, maintenant: number): number | null {
+  const t = Date.parse(expire);
+  if (Number.isNaN(t)) return null;
+  const ms = t - maintenant;
+  if (ms <= 0 || ms > 12 * 3_600_000) return null;
+  return Math.max(1, Math.ceil(ms / 3_600_000));
+}

@@ -137,10 +137,10 @@ def moteur(url: str) -> Engine:
     with _VERROU:
         if url not in _MOTEURS:
             # hide_parameters : une erreur de la base ne cite jamais ses paramètres (des numéros, du texte de conversation).
-            # Une session en lecture seule (la copie depuis Neon, noyau/migration.py) n'a jamais de pool : SQLAlchemy remet
-            # read_only à False sur une connexion rendue au pool après un instantané en lecture seule (postgresql_readonly),
-            # et la transaction suivante, « BEGIN READ WRITE », passerait outre l'option de la session (trouvé par l'essai
-            # de la phase 4 ; tests/test_migration.py).
+            # Une session en lecture seule (les outils de mesure du banc) n'a jamais de pool : SQLAlchemy remet read_only à
+            # False sur une connexion rendue au pool après un instantané en lecture seule (postgresql_readonly), et la
+            # transaction suivante, « BEGIN READ WRITE », passerait outre l'option de la session (trouvé par l'essai de la
+            # phase 4).
             seule = {"poolclass": NullPool} if "default_transaction_read_only" in url else {}
             e = create_engine(url, pool_pre_ping=True, hide_parameters=True, **seule)
             if e.dialect.name == "sqlite":
@@ -344,7 +344,7 @@ JSON_NUL = object()
 # texte ou dans un JSON, un substitut Unicode seul (une moitié de paire, qui ne s'écrit pas en UTF-8), NaN et l'infini
 # dans un JSON. Une seule règle, la même sur les deux moteurs (assainir) : le NUL est retiré (ce qu'Agno fait déjà sous
 # Postgres), un substitut seul devient U+FFFD, NaN et l'infini dans un JSON deviennent null. L'export, lui, reste fidèle.
-# L'import applique la règle et compte ; les empreintes et la comparaison ligne à ligne (noyau/migration.py) se font sur
+# L'import applique la règle et compte ; les empreintes se font sur
 # cette forme : un aller et retour fidèle ne montre pas d'écart. Le compromis : deux valeurs qui ne diffèrent que par
 # ces caractères ont la même empreinte. Une clé primaire qui en porte un peut changer de valeur ou de rang à l'import :
 # l'écart est alors signalé (une clé en double, une empreinte différente), jamais caché.
@@ -1445,6 +1445,7 @@ class Reseau:
             Column("depuis", Float, nullable=True),  # sa dernière fois
             Column("cree", Float, nullable=False, index=True),
             Column("statut", String(12), nullable=False, default="nouvelle"),
+            Column("masques", Integer, nullable=False, default=0),  # les biens masqués du courtier qui répondent aussi
         )
         _, self._p = _table(
             url,
@@ -1470,8 +1471,9 @@ class Reseau:
         )
 
     def creer(self, partenaire: str, nom: str, gestionnaire: str, recherche: str, biens: list[dict], suite: dict | None = None,
-              maintenant: float | None = None) -> str:
-        """Une demande et ses biens (trois au plus) ; efface celles de plus d'un mois. Rend son identifiant."""
+              maintenant: float | None = None, masques: int = 0) -> str:
+        """Une demande et ses biens (trois au plus), avec le nombre de biens masqués du courtier qui répondent aussi ;
+        efface celles de plus d'un mois. Rend son identifiant."""
         maintenant = maintenant or time.time()
         d, p = self._d, self._p
         ident = _ident()
@@ -1481,7 +1483,7 @@ class Reseau:
             c.execute(delete(d).where(d.c.cree < maintenant - GARDE_DEMANDE))
             c.execute(insert(d).values(id=ident, partenaire=partenaire, nom=nom[:200], gestionnaire=gestionnaire, recherche=recherche[:400],
                                        suite=(suite or {}).get("recherche", ""), depuis=(suite or {}).get("depuis"), cree=maintenant,
-                                       statut="nouvelle"))
+                                       statut="nouvelle", masques=max(int(masques or 0), 0)))
             for rang, b in enumerate((biens or [])[:3]):
                 c.execute(insert(p).values(demande=ident, rang=rang, reference=str(b.get("reference") or "")[:40], bien=_json(b)))
         return ident
@@ -2018,11 +2020,46 @@ class Etats:
         return _de_json(v)
 
     def ecrire(self, personne: str, cle: str, valeur: Any) -> None:
+        with ecriture(self._e) as c:
+            _ecrire_etat(c, self._t, personne, cle, valeur)
+
+    @contextlib.contextmanager
+    def ensemble(self, personne: str, verrou: str | None = None) -> Iterator[EtatsEnsemble]:
+        """Plusieurs lectures et écritures d'une personne dans une seule transaction d'écriture (ecriture) : rien d'un
+        autre processus ne s'écrit entre les deux. `verrou` : sous Postgres, le nom du verrou consultatif à prendre."""
+        with ecriture(self._e, verrou) as c:
+            yield EtatsEnsemble(c, self._t, personne)
+
+    def purger(self, prefixe: str, avant: float, limite: int = 200) -> int:
+        """Les états dont la clé commence par `prefixe` et écrits avant `avant`, pour toutes les personnes : `limite` au
+        plus, les plus anciens d'abord ; rend leur nombre."""
         t = self._t
         with ecriture(self._e) as c:
-            c.execute(delete(t).where(t.c.personne == personne, t.c.cle == cle))
-            if valeur is not None:
-                c.execute(insert(t).values(personne=personne, cle=cle, valeur=_json(valeur), quand=time.time()))
+            lignes = list(c.execute(select(t.c.personne, t.c.cle).where(t.c.cle.startswith(prefixe, autoescape=True), t.c.quand < avant)
+                                    .order_by(t.c.quand).limit(limite)))
+            for personne, cle in lignes:
+                c.execute(delete(t).where(t.c.personne == personne, t.c.cle == cle))
+        return len(lignes)
+
+
+def _ecrire_etat(c, t: Table, personne: str, cle: str, valeur: Any) -> None:
+    c.execute(delete(t).where(t.c.personne == personne, t.c.cle == cle))
+    if valeur is not None:
+        c.execute(insert(t).values(personne=personne, cle=cle, valeur=_json(valeur), quand=time.time()))
+
+
+class EtatsEnsemble:
+    """Les états d'une personne dans une transaction ouverte (Etats.ensemble)."""
+
+    def __init__(self, c, t: Table, personne: str):
+        self._c, self._t, self._personne = c, t, personne
+
+    def lire(self, cle: str) -> Any:
+        t = self._t
+        return _de_json(self._c.execute(select(t.c.valeur).where(t.c.personne == self._personne, t.c.cle == cle)).scalar())
+
+    def ecrire(self, cle: str, valeur: Any) -> None:
+        _ecrire_etat(self._c, self._t, self._personne, cle, valeur)
 
 
 class Journal:
@@ -2035,8 +2072,9 @@ class Journal:
     # envoi_refuse : Meta a refusé un envoi après l'avoir accepté ; message_ancien : un message reçu trop tard pour une réponse ;
     # plafond : le plafond de tours du jour atteint (noyau/garde.py, Plafond)
     # reponse_lente : une réponse partie trop tard (lecture ou réponse, noyau/tour.py) ; delai_lecture et delai_reponse en gardent les secondes
+    # fiche_defaut : une fiche PDF partie avec un défaut de mise en page (packs/immobilier/annonces.py, noter_defauts)
     ALERTES = ("tour_echec", "envoi_echec", "vocal_illisible", "voix_echec", "rappel_echec", "mise_a_jour_bloquee", "envoi_refuse",
-               "message_ancien", "plafond", "reponse_lente")
+               "message_ancien", "plafond", "reponse_lente", "fiche_defaut")
 
     def __init__(self, url: str):
         self._e, self._t = _table(

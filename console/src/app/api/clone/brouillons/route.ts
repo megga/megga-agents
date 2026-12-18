@@ -3,6 +3,7 @@ import { auClone, RefusPorte } from "@/lib/clone";
 import type { Brouillon } from "@/lib/clone-accueil";
 import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
+import { connection } from "next/server";
 
 // Les brouillons du premier service (lot C3.4) : les préparer, les lire, en garder un (corrigé ou non) ou l'écarter. Rien
 // n'est jamais envoyé : le titulaire répond lui-même, depuis Gmail. Ses gestes partent au clic, à l'écran.
@@ -10,6 +11,7 @@ import { TC } from "@/lib/textes-clone";
 const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
 
 export async function GET(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
   try {

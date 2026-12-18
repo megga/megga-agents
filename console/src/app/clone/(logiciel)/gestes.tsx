@@ -44,9 +44,11 @@ export function useRelecture<T>(chemin: string, appliquer: (v: T) => void): () =
 }
 
 /** Un bouton occupé par son geste : aria-disabled, pas disabled, pour que le focus y reste pendant l'attente et après un refus. */
-export const OCCUPE = "aria-disabled:cursor-default aria-disabled:opacity-60";
+export const OCCUPE = "aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte";
+/** Un lien occupé par son geste : le texte éteint, sans fond. */
+export const OCCUPE_LIEN = "aria-disabled:cursor-default aria-disabled:text-eteint-texte";
 /** Un bouton éteint parce que le geste n'est pas permis (le clone attend) : plus pâle qu'un bouton occupé (la toile, .eteint). */
-export const ETEINT = "pointer-events-none cursor-default opacity-40";
+export const ETEINT = "pointer-events-none cursor-default bg-eteint-fond! text-eteint-texte!";
 
 /**
  * Une confirmation avant un geste qui retire, déconnecte, connecte, annule ou engage : la question, Annuler (ou un autre mot
@@ -61,6 +63,7 @@ export function Confirmer({
   faire,
   renoncer = TC.annuler,
   accord,
+  planche = false,
 }: {
   question: string;
   action: string;
@@ -72,29 +75,33 @@ export function Confirmer({
   bleu?: boolean;
   /** Le texte d'une case à cocher avant le geste (ses liens compris). */
   accord?: React.ReactNode;
+  /** La fenêtre de confirmation de la planche Applications (.ap-fiche) : 420 px, 26 px de marge, 18 px entre le titre et les
+   *  actions ; au téléphone, les deux boutons se partagent la largeur (.ap-tel .ap-actions). Les autres confirmations gardent la leur. */
+  planche?: boolean;
 }) {
   const [occupe, setOccupe] = useState(false);
+  const large = planche ? "max-sm:flex-1" : "";
   const [coche, setCoche] = useState(false);
   const clore = () => {
     setCoche(false);
     fermer();
   };
   return (
-    <Fenetre ouvert={ouvert} fermer={() => !occupe && clore()} titre={question}>
+    <Fenetre ouvert={ouvert} fermer={() => !occupe && clore()} titre={question} classe={planche ? "max-w-[420px] gap-[18px] rounded-[26px] p-[26px] sm:max-w-[420px] [&>h2]:tracking-[-0.5px]" : ""}>
       {accord && (
         <label className="flex cursor-pointer items-center gap-2.5 text-[14px] leading-5 text-c-texte">
           <input type="checkbox" checked={coche} disabled={occupe} onChange={(e) => setCoche(e.target.checked)} className="peer sr-only" />
-          <span className="grid size-5 flex-none place-items-center rounded-[6px] bg-c-champ peer-checked:bg-c-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-c-texte [&>svg]:hidden peer-checked:[&>svg]:block">
+          <span className="grid size-5 flex-none place-items-center rounded-[6px] bg-c-champ peer-checked:bg-c-accent peer-focus-visible:outline-1 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-c-texte [&>svg]:hidden peer-checked:[&>svg]:block">
             <CheckIcon className="size-3 text-white" strokeWidth={3} aria-hidden />
           </span>
           <span>{accord}</span>
         </label>
       )}
       <ActionsFenetre>
-        <button type="button" className={BOUTON2_FEN} disabled={occupe} onClick={clore}>{renoncer}</button>
+        <button type="button" className={`${BOUTON2_FEN} ${large}`} disabled={occupe} onClick={clore}>{renoncer}</button>
         <button
           type="button"
-          className={BOUTON}
+          className={`${BOUTON} ${large}`}
           disabled={occupe || (!!accord && !coche)}
           onClick={async () => {
             setOccupe(true);
@@ -146,7 +153,7 @@ export function BrancherCompte({
   return (
     <div className="flex flex-wrap items-center gap-3">
       <button type="button" className={PLEIN_BLEU} onClick={() => setOuvert(true)}>{action}</button>
-      {souci && <span className={SOUCI}>{souci}</span>}
+      {souci && <span className={`${SOUCI} basis-full [overflow-wrap:anywhere]`}>{souci}</span>}
       <Confirmer
         question={ecriture ? TC.autoriserConfirmer(nom) : libelle ? TC.rebrancherConfirmer(nom) : TC.brancherConfirmer(nom)}
         action={action}
@@ -195,7 +202,7 @@ function GesteMission({ mission, relire }: { mission: Portrait["missions"][numbe
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap-reverse items-center justify-end gap-2.5">
-        <button type="button" aria-disabled={occupe} className={`mr-auto text-[14px] font-medium text-c-texte-2 hover:text-c-texte ${OCCUPE}`} onClick={() => void decider("refusee")}>
+        <button type="button" aria-disabled={occupe} className={`mr-auto text-[14px] font-medium text-c-texte-2 hover:text-c-texte ${OCCUPE_LIEN}`} onClick={() => void decider("refusee")}>
           {TC.refuser}
         </button>
         <button type="button" aria-disabled={occupe} className={`${PLEIN} ${OCCUPE}`} onClick={() => void decider("acceptee")}>
@@ -284,6 +291,7 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
             edition?.ligne.id === l.id && edition.ligne.genre === l.genre ? (
               <form
                 key={`${l.genre}-${l.id}`}
+                data-portrait={`${l.genre}-${l.id}`}
                 className="flex flex-wrap items-center gap-2 px-2 py-1"
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -319,7 +327,7 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
                 </span>
               </form>
             ) : (
-              <div key={`${l.genre}-${l.id}`} className="group flex flex-wrap items-start gap-x-2 gap-y-1 rounded-xl px-2 py-1.5 hover:bg-c-eleve">
+              <div key={`${l.genre}-${l.id}`} data-portrait={`${l.genre}-${l.id}`} className="group flex flex-wrap items-start gap-x-2 gap-y-1 rounded-xl px-2 py-1.5 hover:bg-c-eleve">
                 <span className="min-w-0 flex-1">{l.texte}</span>
                 {l.source && <span className="flex-none text-[12.5px] text-c-texte-3">{l.source}</span>}
                 {l.aConfirmer && <span className="flex-none text-[12.5px] font-medium text-c-texte-2">{TC.aConfirmer}</span>}

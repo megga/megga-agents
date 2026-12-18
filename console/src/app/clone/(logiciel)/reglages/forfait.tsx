@@ -7,11 +7,13 @@ import { flechesRadio, Glisse } from "@/components/clone/glisse";
 import { BOUTON, BOUTON2_FEN, GROUPE, GROUPE_TITRE, R_CARTE, R_LIGNE, R_PETIT, R_TXT, R_VAL } from "@/components/clone/styles";
 import { FenetrePreuve } from "@/components/compte/preuve";
 import { centimesDuCredit, OFFRES, type Offre, type Paiement, parMoisDeLAnnee, prix, prixDuPaquet, type Rythme, usageDe, usageLisible } from "@/lib/clone-paiement";
+import type { VueParrainageClone } from "@/lib/parrainage";
 import type { Facteurs } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { Confirmer, lireJson, OCCUPE, useRelecture } from "../gestes";
 import { dateDuJour, droits, Fleche, lireFuseau, nombre, poster, rien } from "../argent-commun";
 import { Inter } from "./general";
+import { BlocParrainage } from "./parrainage";
 
 export { dateDuJour };
 
@@ -23,7 +25,7 @@ export { dateDuJour };
 // Payer se confirme (« Commencer maintenant », la fenêtre d'achat, allumer l'usage) ; un choix s'applique au clic (le
 // plafond, éteindre l'usage). Ce que la porte garde au plancher (payer avec la carte enregistrée, ouvrir le portail, allumer
 // l'usage, relever le plafond) attend une preuve d'identité récente : son refus ouvre la fenêtre de la preuve, comme dans
-// À valider, puis le geste repart seul. Le parrainage de la toile attend son invitation par e-mail (la porte ne l'a pas).
+// À valider, puis le geste repart seul. Le parrainage vient en dernier, comme la toile (reglages/parrainage.tsx).
 
 const F = TC.forfait;
 const NOMS = TC.essai.noms;
@@ -116,7 +118,7 @@ function CaseToutDeSuite({ coche, basculer }: { coche: boolean; basculer: () => 
 }
 
 /** Le geste principal d'une fenêtre qui attend un accord : dit éteint, il ne part pas. */
-const PRINCIPAL = `${BOUTON} aria-disabled:cursor-default aria-disabled:opacity-45`;
+const PRINCIPAL = `${BOUTON} aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte`;
 
 /** Une ligne de l'abonnement : son nom, où il en est, et son geste (plein pour payer, la flèche quand il ouvre Stripe). */
 type GesteLigne = { libelle: string; plein?: boolean; externe?: boolean; agir: () => void };
@@ -134,7 +136,15 @@ function BoutonLigne({ libelle, plein, externe, agir, occupe }: GesteLigne & { o
 /** Les issues d'un achat qu'on connaît (payé, refusé, rien de pris) ; toute autre (le réseau, un délai, la porte) est inconnue. */
 const ISSUE_CONNUE = new Set([200, 400, 401, 402, 403, 404, 409]);
 
-export function EcranForfait({ initial, facteurs, acheterDAbord = false }: { initial: Paiement; facteurs: Facteurs; acheterDAbord?: boolean }) {
+export function EcranForfait({ initial, facteurs, acheterDAbord = false, parrainage = null, origine = null }: {
+  initial: Paiement;
+  facteurs: Facteurs;
+  acheterDAbord?: boolean;
+  /** Le parrainage du titulaire (GET /parrainage), null quand la porte ne l'a pas rendu : le bloc se tait. */
+  parrainage?: VueParrainageClone | null;
+  /** L'origine de l'espace client, pour le lien d'invitation. */
+  origine?: string | null;
+}) {
   const [p, setP] = useState(initial);
   const relire = useRelecture<Paiement>("/api/clone/paiement", setP);
   const [an, setAn] = useState(initial.rythme === "an");
@@ -544,6 +554,8 @@ export function EcranForfait({ initial, facteurs, acheterDAbord = false }: { ini
         </section>
       )}
 
+      <BlocParrainage vue={parrainage} origine={origine} />
+
       {offre && (
         <Confirmer
           question={F.commencerConfirmer(nom, prixAbo)}
@@ -584,7 +596,7 @@ export function EcranForfait({ initial, facteurs, acheterDAbord = false }: { ini
                     tabIndex={choisi ? 0 : -1}
                     aria-disabled={achat.fige && !choisi}
                     onClick={() => choisirPaquet(achat, k)}
-                    className={`flex min-h-[52px] w-full items-center gap-3 rounded-[14px] bg-c-champ px-4 text-left text-[15px] leading-5 text-c-texte transition-colors duration-200 hover:bg-c-champ-survol focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-c-texte motion-reduce:transition-none ${choisi ? "font-semibold" : ""}`}
+                    className={`flex min-h-[52px] w-full items-center gap-3 rounded-[14px] bg-c-champ px-4 text-left text-[15px] leading-5 text-c-texte transition-colors duration-200 hover:bg-c-champ-survol focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-texte motion-reduce:transition-none ${choisi ? "font-semibold" : ""}`}
                   >
                     <span className="min-w-0 flex-1">{F.paquet(nombre(n))}</span>
                     <b className={`tabular-nums ${choisi ? "font-semibold" : "font-medium"}`}>{prix(prixDuPaquet(n, prixCredit), p.devise)}</b>

@@ -7,12 +7,14 @@ import { TITRE } from "@/components/clone/entree-styles";
 import { IconeClone } from "@/components/clone/icones";
 import { QUESTIONS } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
+import { Langue } from "./langue";
 import type { Pose, Scene } from "./scenes";
 
 // Le cadre de l'onboarding (toile « Logiciel du clone », page Onboarding ; onb.css et tel.css) : la DA de l'entrée, en sombre
 // Graphite (Julien, 28.11.2026 : l'onboarding reste en sombre), le logo en haut à gauche, la barre de progression au milieu de
 // l'en-tête, puis une carte au milieu de l'écran, avec la scène de la mascotte posée dessus. Un écran ne grandit jamais : chaque
 // liste a sa hauteur et défile dedans. Le téléphone (moins de 700 px) reprend les mesures de la toile en 390 de large.
+// Les rayons de 16 px de la toile s'écrivent rounded-[16px] : rounded-2xl vaut 21,6 px dans ce thème (globals.css, --radius-2xl).
 
 /** La page : la palette de l'entrée (globals.css, .entree-clone), l'en-tête et la zone où la carte se centre. */
 export function Cadre({ question, children }: { question: number | null; children: React.ReactNode }) {
@@ -22,6 +24,7 @@ export function Cadre({ question, children }: { question: number | null; childre
       <header className="relative flex h-[72px] flex-none items-center px-10 max-[700px]:h-16 max-[700px]:px-5">
         <LogoMegga className="h-6 w-auto text-ink max-[700px]:h-5" />
         {question !== null && <Progression question={question} />}
+        <Langue />
       </header>
       <main data-premiers-pas className="flex flex-1 items-center justify-center px-6 pb-10 max-[700px]:px-4 max-[700px]:pb-6">
         {children}
@@ -30,7 +33,10 @@ export function Cadre({ question, children }: { question: number | null; childre
   );
 }
 
-/** La barre fine de la progression, de la question 1 à la question 6 ; elle glisse d'une question à l'autre. */
+/**
+ * La barre fine de la progression, de la question 1 à la question 6 ; elle glisse d'une question à l'autre, et à l'arrivée
+ * elle part de la question d'avant (la toile, --de).
+ */
 function Progression({ question }: { question: number }) {
   return (
     <div
@@ -42,8 +48,8 @@ function Progression({ question }: { question: number }) {
       className="absolute top-1/2 left-1/2 h-1 w-[200px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[6px] bg-champ max-[700px]:w-[112px]"
     >
       <i
-        className="block h-full rounded-[6px] bg-ink transition-[width] duration-600 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none"
-        style={{ width: `${(question / QUESTIONS) * 100}%` }}
+        className="block h-full rounded-[6px] bg-ink transition-[width] duration-600 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none starting:w-(--de)!"
+        style={{ width: `${(question / QUESTIONS) * 100}%`, "--de": `${((question - 1) / QUESTIONS) * 100}%` } as React.CSSProperties}
       />
     </div>
   );
@@ -107,15 +113,15 @@ export function Carte({ scene, large = false, sansScene = false, retour, titre, 
           className="pointer-events-none absolute top-(--t) right-(--d) left-(--g) z-[2] h-auto w-(--l) max-w-none select-none max-[700px]:top-(--tt) max-[700px]:right-(--dt) max-[700px]:left-(--gt) max-[700px]:w-(--lt)"
         />
       )}
-      <div className="relative flex flex-col gap-[22px] rounded-2xl bg-eleve px-9 pt-(--pad) pb-8 max-[700px]:gap-[18px] max-[700px]:px-5 max-[700px]:pt-(--pad-t) max-[700px]:pb-6">
+      <div className="relative flex flex-col gap-[22px] rounded-[16px] bg-eleve px-9 pt-(--pad) pb-8 max-[700px]:gap-[18px] max-[700px]:px-5 max-[700px]:pt-(--pad-t) max-[700px]:pb-6">
         {retour && (
           <button
             type="button"
             aria-label={TC.retour}
             onClick={retour}
-            className="absolute top-(--haut) left-[22px] grid size-9 place-items-center rounded-full text-ink outline-none hover:bg-champ focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink max-[700px]:top-(--haut-t) max-[700px]:left-2"
+            className="absolute top-(--haut) left-[22px] grid size-9 place-items-center rounded-full text-ink outline-none hover:bg-champ focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink max-[700px]:top-(--haut-t) max-[700px]:left-2"
           >
-            <IconeClone nom="chevronGauche" className="size-5" />
+            <IconeClone nom="chevronGauche" className="size-[18px]" />
           </button>
         )}
         <h1 className={`${TITRE} outline-none max-[700px]:text-[24px] max-[700px]:leading-[30px] max-[700px]:tracking-[-0.6px] ${retour ? "pl-[34px] max-[700px]:pl-8" : ""}`}>{titre}</h1>

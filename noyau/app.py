@@ -9,6 +9,8 @@ Variables d'environnement (jamais dans le dépôt) :
   GOOGLE_API_KEY       Gemini, quand la configuration le choisit
   DEEPSEEK_API_KEY     le modèle de secours
   ELEVENLABS_API_KEY   facultatif : écouter les vocaux et répondre de vive voix
+  CLOUDFLARE_BROWSER_TOKEN, CLOUDFLARE_ACCOUNT_ID   facultatifs : le rendu dans un navigateur d'une annonce lue d'après
+                       son lien (jeton « Browser Rendering - Edit » et identifiant du compte)
   JWT_VERIFICATION_KEY facultatif : ouvre l'API d'AgentOS, protégée par jeton (console, mode 2)
   TRACES, TRACES_JOURS  « non » coupe les traces d'Agno ; leur durée de garde en jours (30)
   INTERNE_TOKEN        le jeton des routes internes (posé par la porte, propre à chaque client)
@@ -37,7 +39,17 @@ Routes :
   POST /site/demande   une demande d'information laissée sur une fiche du site (clé SITE_CLE)
   POST /site/acces     un avis du site sur ses accès nominatifs : une entrée, la veille d'une fin, des mots de passe
                        refusés {evenement, id, site, t, echeance?, echecs?} ; le courtier prévenu (clé SITE_CLE)
+  POST /site/notes     le rappel d'une note posé, changé ou retiré dans la gestion {note} : la prochaine échéance relit
+                       les rappels (clé SITE_CLE, 202 {signale: true})
   GET  /site/journal   qui a écrit à l'agent, pour la page « Alix » de la gestion ([?jours=], clé SITE_CLE)
+  GET  /site/fiche-pdf la fiche PDF d'une annonce, pour la gestion du site (?slug=&version=marque|anonyme&langue=fr|en,
+                       en-tête X-Gestion-Compte, clé SITE_CLE) : composée comme fiche_pdf, rendue en pièce jointe, rien sur WhatsApp
+  POST /site/fiche-pdf?carte=1 {slug, version, langue, fiche} la carte des pages d'un brouillon de fiche, pour l'éditeur de
+                       la gestion : {pages, hauteur_utile, carte, photos}, rien d'écrit (même clé, même en-tête ; 256 Kio au plus)
+  POST /site/dictee    {mots?} une session de dictée en direct pour la gestion (noyau/dictee.py) : {jeton, adresse, mots, duree},
+                       le jeton d'ElevenLabs à usage unique (clé SITE_CLE ; sans ELEVENLABS_API_KEY, 404)
+  POST /site/dictee/propre {texte, mots?} le texte dicté remis au propre par le modèle principal : {texte} (clé SITE_CLE)
+                       Les deux : en-tête X-Gestion-Compte facultatif, débit par client et par compte (429, Retry-After)
   POST /vocal          {numero, texte} un vocal que l'agent dit de lui-même à un gestionnaire (clé VOCAL_CLE)
   GET  /interne/cles             les clés des logiciels, sans empreinte (jeton INTERNE_TOKEN)
   POST /interne/cles             {id, logiciel, empreinte, par_minute} une clé créée par l'atelier
@@ -76,6 +88,7 @@ from sqlalchemy import text
 from .stockage import message as _message  # le texte d'une erreur, sans données de la base
 from . import api as entree_api
 from . import base_locale
+from . import dictee as dictees
 from . import config as configuration
 from . import licence as licences
 from . import pilotage as pilotages
@@ -105,6 +118,9 @@ DELAI_ARRET_RECOPIE = 15.0
 ECHANTILLON_S = 5.0
 # Le second passage d'un effacement (ce qui s'écrit encore pour la personne hors de son tour).
 EFFACEMENT_SECOND_S = 60.0
+# Le brouillon d'une fiche envoyé par l'éditeur de la gestion (POST /site/fiche-pdf?carte=1) : 40 000 caractères de texte
+# au plus pour le compositeur (CARACTERES_MAX), jusqu'à 4 octets chacun, ses blocs, ses 80 chemins de photo.
+BROUILLON_FICHE_OCTETS = 256 * 1024
 EN_FOND: set = set()
 CLES = ("ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY")
 
@@ -170,6 +186,12 @@ def outils_du_client(conf, rappels, groupes: tuple[str, ...] | None = None, serv
         from packs.immobilier.annonces import outils as outils_annonces
 
         liste += outils_annonces(services)
+    if "notes" in groupes:
+        if services is None:
+            raise RuntimeError("outils de notes sans gestion du site (Config.gestion et GESTION_CLE)")
+        from packs.immobilier.notes import outils as outils_notes
+
+        liste += outils_notes(services)
     if set(groupes) & {"partenaires", "visiteurs", "vitrine", "accueil", "marche", "travail"}:
         if relations is None:
             raise RuntimeError("outils de partenaires et de visiteurs sans gestion du site (Config.gestion et GESTION_CLE)")
@@ -256,6 +278,16 @@ def _descripteur(conf, cles):
     return decrire
 
 
+def _redactrice(conf, cles):
+    """L'agent de la remise au propre d'une dictée (noyau/dictee.py) : le modèle principal, un agent à part, sans outils,
+    base, mémoire ni historique (jamais l'agent d'Alix)."""
+    from agno.agent import Agent
+
+    from .dictee_consigne import CONSIGNE
+
+    return Agent(model=modele(conf.modeles.principal, cles, jetons=dictees.JETONS_SORTIE), instructions=[CONSIGNE], telemetry=False, markdown=False)
+
+
 def ensemble(*contextes):
     """Plusieurs Contextes d'un tour (async f(personne) -> texte) en un seul ; None s'il n'y en a aucun."""
     fonctions = [f for f in contextes if f is not None]
@@ -272,7 +304,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
           reecrire=None, attente: float = 2.5, seuil_regard: float = 8.0, rappels=None,
           delai_vider: float = 100.0, journal=None, lecture=None, fil=None, cle_licence=None, cle_pilotage=None,
           quitter=None, cles_api=None, agents=None, personnes=None, medias=None, relations=None, differes=None,
-          fil_tenu=None, juger=None, decrire=None, memoire=None, connecteurs=None) -> FastAPI:
+          fil_tenu=None, juger=None, decrire=None, memoire=None, connecteurs=None, remettre=None) -> FastAPI:
     """Les arguments nommés remplacent les vrais services (essais) ; `cle_licence` et `cle_pilotage`, les clés
     publiques des licences et des ordres de MEGGA ; `quitter`, l'arrêt de l'agent pour relire sa configuration."""
     env = charger(dict(os.environ if env is None else env))
@@ -383,6 +415,15 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                 from packs.immobilier.marche import Portails
 
                 services.portails = Portails(cles.get("DEEPSEEK_API_KEY", ""))
+            # La lecture d'une annonce d'un autre site d'après son lien (packs/immobilier/lien.py) : la lecture directe, la
+            # recherche web (clé du modèle de secours), puis le rendu dans un navigateur s'il a son jeton et son compte.
+            from packs.immobilier.lien import Lecteur, Rendu
+            from packs.immobilier.marche import Portails
+
+            rendu = (Rendu(env["CLOUDFLARE_BROWSER_TOKEN"], env["CLOUDFLARE_ACCOUNT_ID"])
+                     if env.get("CLOUDFLARE_BROWSER_TOKEN") and env.get("CLOUDFLARE_ACCOUNT_ID") else None)
+            services.lecteur = Lecteur(services.portails or (Portails(cles["DEEPSEEK_API_KEY"]) if cles.get("DEEPSEEK_API_KEY") else None),
+                                       rendu)
             if relations is None and any(set(r.outils) & {"partenaires", "visiteurs", "vitrine", "accueil", "marche", "travail"}
                                          for r in conf.les_roles().values()):
                 from packs.immobilier.relations import Relations
@@ -752,9 +793,10 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(503, "l'agent n'a pas pu répondre", reponse=reponse)
         return {"reponse": reponse}
 
-    async def site(requete: Request):
-        """Une requête du site du client (lot 7.4) : sa clé, puis son corps JSON borné ; sinon la réponse de refus."""
-        if relations is None or len(cle_site) < 32:
+    async def site(requete: Request, relations_requises: bool = True, corps_max: int = entree_api.CORPS_MAX):
+        """Une requête du site du client (lot 7.4) : sa clé, puis son corps JSON borné ; sinon la réponse de refus. Sans
+        `relations_requises` (la dictée), la route sert même sans le pack de la gestion."""
+        if (relations_requises and relations is None) or len(cle_site) < 32:
             return None, erreur(404, "introuvable")
         jeton = (requete.headers.get("authorization") or "").removeprefix("Bearer ").strip()
         if not hmac.compare_digest(jeton.encode(), cle_site.encode()):
@@ -762,7 +804,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         corps = bytearray()
         async for morceau in requete.stream():
             corps += morceau
-            if len(corps) > entree_api.CORPS_MAX:
+            if len(corps) > corps_max:
                 return None, erreur(413, "requête trop grosse")
         try:
             donnees = json.loads(bytes(corps))
@@ -823,6 +865,19 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(502, "avis non transmis")
         return JSONResponse({"prevenu": n}, status_code=202)
 
+    @app.post("/site/notes")
+    async def site_notes(requete: Request):
+        """Le rappel d'une note posé, changé ou retiré dans la gestion (gestion/notes.mjs du site, étape 4 des notes) :
+        marqué seulement, la prochaine échéance relit les rappels. Ni appel réseau ni écriture ici."""
+        donnees, refus = await site(requete)
+        if refus is not None:
+            return refus
+        rappels_notes = getattr(relations, "rappels_notes", None)
+        if rappels_notes is None:
+            return erreur(404, "introuvable")
+        rappels_notes.signaler()
+        return JSONResponse({"signale": True}, status_code=202)
+
     @app.get("/site/journal")
     async def site_journal(requete: Request, jours: int = 1):
         """Le journal des conversations, pour la page « Alix » de la gestion du site (16.11.2026) : qui a écrit, son nom
@@ -837,6 +892,175 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if j is None:
             return erreur(503, "journal hors service")
         return JSONResponse(j, headers={"cache-control": "no-store"})
+
+    # Les services des annonces : ceux de l'agent, ou ceux des relations passées à creer (essais).
+    services_fiche = services if services is not None else getattr(getattr(relations, "reseau", None), "s", None)
+
+    @app.get("/site/fiche-pdf")
+    async def site_fiche_pdf(requete: Request, slug: str = "", version: str = "", langue: str = ""):
+        """La fiche PDF d'une annonce, pour le bouton « Télécharger le PDF » de la gestion du site (10.12.2026) : le même
+        chemin que fiche_pdf pour une annonce du site, rien n'est envoyé sur WhatsApp. Le compte de gestion est `compte`
+        s'il est l'un des comptes de GESTIONNAIRES, sinon le premier ; ses coordonnées vont sur la version « marque »."""
+        s = services_fiche
+        if s is None or not s.modele_fiche or len(cle_site) < 32:
+            return erreur(404, "introuvable")
+        jeton = (requete.headers.get("authorization") or "").removeprefix("Bearer ").strip()
+        if not hmac.compare_digest(jeton.encode(), cle_site.encode()):
+            return erreur(401, "clé refusée")
+        if not re.fullmatch(r"[a-z0-9-]{1,120}", slug) or version not in ("marque", "anonyme") or langue not in ("fr", "en"):
+            return erreur(400, "slug, version (marque ou anonyme), langue (fr ou en)")
+        comptes = list(dict.fromkeys(s.personnes.gestionnaires.values()))
+        if not comptes:
+            return erreur(404, "introuvable")
+        # Le compte arrive dans l'en-tête X-Gestion-Compte : ni nom ni adresse dans l'URL, qui finit dans les journaux.
+        compte = (requete.headers.get("x-gestion-compte") or "").strip()
+        compte = compte if compte in comptes else comptes[0]
+        from packs.immobilier.annonces import fiche_du_site
+        from packs.immobilier.gestion import GestionErreur
+
+        try:
+            await s.gestion.appel(compte, "GET", f"/annonces/{slug}")
+            pdf, nom, _ = await fiche_du_site(s, compte, slug, version, langue, sans_prix=False)
+        except Exception as e:
+            cause = e if isinstance(e, GestionErreur) else e.__cause__
+            if isinstance(cause, GestionErreur) and cause.statut == 404:
+                return erreur(404, "annonce inconnue")
+            log.error("fiche PDF du site non composée (%s, %s) : %s", conf.id, slug, _message(cause or e))
+            return erreur(502, "fiche non composée")
+        return Response(bytes(pdf), media_type="application/pdf",
+                        headers={"content-disposition": f'attachment; filename="{nom}"', "cache-control": "no-store"})
+
+    @app.post("/site/fiche-pdf")
+    async def site_fiche_apercu(requete: Request, carte: str = ""):
+        """La carte des pages d'un brouillon de fiche, pour l'éditeur de la gestion du site (étape 5 du plan de la fiche
+        PDF, 17.12.2026) : ?carte=1, corps {slug, version, langue, fiche}, `fiche` les six champs en cours d'édition,
+        composés par-dessus l'annonce (apercu_du_site) avec les mêmes filets que le PDF, sans rien écrire. Rend {pages,
+        hauteur_utile, carte, photos}. Le compte, la clé et les refus comme GET /site/fiche-pdf ; une fiche que le
+        compositeur ou le contrôle anonyme refuse : 422 avec sa raison."""
+        s = services_fiche
+        if s is None or not s.modele_fiche or len(cle_site) < 32:
+            return erreur(404, "introuvable")
+        jeton = (requete.headers.get("authorization") or "").removeprefix("Bearer ").strip()
+        if not hmac.compare_digest(jeton.encode(), cle_site.encode()):
+            return erreur(401, "clé refusée")
+        if carte != "1":
+            return erreur(400, "carte=1")
+        # La porte exige content-length, mais rien ne garantit qu'il survive au passage par l'objet de l'agent jusqu'au
+        # conteneur (un corps peut y arriver découpé, sans longueur) : annoncée, elle est vérifiée d'abord ; dans tous
+        # les cas, la lecture s'arrête au-delà de BROUILLON_FICHE_OCTETS.
+        longueur = requete.headers.get("content-length")
+        if longueur is not None and not longueur.isdigit():
+            return erreur(400, "longueur illisible")
+        if longueur is not None and int(longueur) > BROUILLON_FICHE_OCTETS:
+            return erreur(413, "fiche trop grosse")
+        morceaux, lus = [], 0
+        async for morceau in requete.stream():
+            lus += len(morceau)
+            if lus > BROUILLON_FICHE_OCTETS:
+                return erreur(413, "fiche trop grosse")
+            morceaux.append(morceau)
+        brut = b"".join(morceaux)
+        try:
+            corps = json.loads(brut)
+        except ValueError:
+            corps = None
+        if not isinstance(corps, dict):
+            return erreur(400, "corps : {slug, version, langue, fiche}")
+        slug, version, langue = corps.get("slug"), corps.get("version"), corps.get("langue")
+        if (not isinstance(slug, str) or not re.fullmatch(r"[a-z0-9-]{1,120}", slug) or version not in ("marque", "anonyme")
+                or langue not in ("fr", "en")):
+            return erreur(400, "slug, version (marque ou anonyme), langue (fr ou en)")
+        comptes = list(dict.fromkeys(s.personnes.gestionnaires.values()))
+        if not comptes:
+            return erreur(404, "introuvable")
+        compte = (requete.headers.get("x-gestion-compte") or "").strip()
+        compte = compte if compte in comptes else comptes[0]
+        from packs.immobilier import fiche as fiches_mod
+        from packs.immobilier.annonces import BrouillonIllisible, apercu_du_site
+        from packs.immobilier.gestion import GestionErreur
+
+        try:
+            apercu = await apercu_du_site(s, compte, slug, version, langue, corps.get("fiche"))
+        except BrouillonIllisible as e:
+            return erreur(400, str(e))
+        except fiches_mod.FicheRefusee as e:
+            return erreur(422, "fiche refusée", {"cache-control": "no-store"}, raison=e.raison)
+        except Exception as e:
+            cause = e if isinstance(e, GestionErreur) else e.__cause__
+            if isinstance(cause, GestionErreur) and cause.statut == 404:
+                return erreur(404, "annonce inconnue")
+            log.error("aperçu de fiche non composé (%s, %s) : %s", conf.id, slug, _message(cause or e))
+            return erreur(502, "fiche non composée")
+        return JSONResponse(apercu, headers={"cache-control": "no-store"})
+
+    # La remise au propre d'un texte dicté : le modèle principal en service, une consigne à part (noyau/dictee_consigne.py).
+    remettre = remettre or dictees.remise(lambda: _redactrice(conversations.conf, cles))
+    sans_garde = {"cache-control": "no-store"}
+    bornes_jeton = dictees.Bornes(dictees.DEBITS_JETON, rendus=(2,))
+    bornes_propre = dictees.Bornes(dictees.DEBITS_PROPRE)
+
+    def qui_dicte(requete: Request) -> tuple[list[str], str] | None:
+        """Ce que la demande engage : le client, et le compte de la gestion (X-Gestion-Compte, facultatif) ; None s'il est
+        mal formé. Le compte va au journal condensé (8 caractères), jamais son adresse ni le texte."""
+        compte = (requete.headers.get("x-gestion-compte") or "").strip()
+        if compte and not dictees.FORME_COMPTE.fullmatch(compte):
+            return None
+        return ["client", *([f"compte:{compte}"] if compte else [])], dictees.condense(compte)
+
+    def trop_de_dictees(attente: int, route: str, compte: str) -> JSONResponse:
+        log.warning("dictée : débit atteint (%s, %s, compte %s)", conf.id, route, compte)
+        return erreur(429, "trop de demandes", attente=attente, entetes={**sans_garde, "retry-after": str(attente)})
+
+    def mots_du_corps(donnees: dict) -> list[str] | None:
+        brut = donnees.get("mots")
+        return None if brut is not None and not isinstance(brut, list) else dictees.mots_retenus(brut)
+
+    @app.post("/site/dictee")
+    async def site_dictee(requete: Request):
+        """Une session de dictée en direct pour l'éditeur des notes de la gestion (étape 6, 14.12.2026) : un jeton à usage
+        unique de Scribe Realtime, pris avec la clé ElevenLabs du conteneur (jamais donnée à la gestion), l'adresse
+        WebSocket qui le porte et les mots-clés retenus, que la page envoie à l'ouverture (update_keyterms)."""
+        donnees, refus = await site(requete, relations_requises=False)
+        if refus is not None:
+            return refus
+        if conversations.voie is None:
+            return erreur(404, "introuvable")
+        mots, engage = mots_du_corps(donnees), qui_dicte(requete)
+        if mots is None or engage is None:
+            return erreur(400, "mots : une liste de textes ; X-Gestion-Compte : une adresse e-mail ou rien")
+        qui, compte = engage
+        if attente := bornes_jeton.prendre(qui):
+            return trop_de_dictees(attente, "jeton", compte)
+        try:
+            j = await dictees.jeton(conversations.voie, dictees.DUREE_S)
+        except dictees.JetonRefuse as e:  # le statut d'ElevenLabs seul, jamais sa réponse
+            bornes_jeton.rendre(qui)
+            log.error("dictée : pas de jeton (%s, compte %s) : %s", conf.id, compte, e)
+            return erreur(502, "dictée indisponible", entetes=sans_garde)
+        return JSONResponse({"jeton": j, "adresse": dictees.adresse(conversations.voie.reglages.serveur, j), "mots": mots,
+                             "duree": dictees.DUREE_S}, headers=sans_garde)
+
+    @app.post("/site/dictee/propre")
+    async def site_dictee_propre(requete: Request):
+        """Un texte dicté remis au propre (étape 6) : rendu seul, ou 502 quand le modèle échoue ou rend un texte vide ou
+        bien plus long que le texte dicté ; rien n'est gardé."""
+        donnees, refus = await site(requete, relations_requises=False, corps_max=dictees.CORPS_MAX)
+        if refus is not None:
+            return refus
+        texte, mots = donnees.get("texte"), mots_du_corps(donnees)
+        if not isinstance(texte, str) or not texte.strip() or len(texte) > dictees.TEXTE_MAX:
+            return erreur(400, f"texte : de 1 à {dictees.TEXTE_MAX} caractères")
+        engage = qui_dicte(requete)
+        if mots is None or engage is None:
+            return erreur(400, "mots : une liste de textes ; X-Gestion-Compte : une adresse e-mail ou rien")
+        qui, compte = engage
+        if attente := bornes_propre.prendre(qui):
+            return trop_de_dictees(attente, "propre", compte)
+        propre = await remettre(texte.strip(), mots)
+        if propre is None:
+            log.warning("dictée : texte non remis au propre (%s, compte %s)", conf.id, compte)
+            return erreur(502, "texte non remis au propre", entetes=sans_garde)
+        return JSONResponse({"texte": propre}, headers=sans_garde)
 
     cle_vocal = env.get("VOCAL_CLE", "")
 

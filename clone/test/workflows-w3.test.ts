@@ -7,6 +7,7 @@
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
+import { applicationCle, type ApplicationsRpc } from "../commun/applications";
 import { GESTES, GESTES_DU_TITULAIRE, GestesInvalides, identitesValides, IDENTITES, lireGeste, lireGestes, reservesConnus } from "../commun/gestes";
 import { besoinDuTitulaire, copieDuClone, PARTAGES, reserveAuTitulaire, verifier, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
@@ -16,7 +17,22 @@ import * as workflows from "../src/titulaire/workflows";
 import { PROFONDEUR_MAX, sansMessageInterne } from "../relais/src/composio";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
+/** W16 : la recherche HubSpot garde cinq fiches et ses champs nommés (coupe « hubspot_contacts »). */
+const RECHERCHE_HUBSPOT = { limit: 5, properties: ["email", "firstname", "lastname", "jobtitle", "company", "createdate", "lastmodifieddate"] };
+
 type Json = Record<string, any>;
+/**
+ * Un geste sans version (point 8 de la note du 13.12.2026) : seulement une application à clé dont le Worker d'applications
+ * offre cet outil, l'intégration chargée ou écrite ici. Stripe est à clé, mais ses gestes passent par le fournisseur de
+ * connexions (STRIPE_…) : sans sa version, son outil ne serait pas une action du Worker, et l'essai le verrait. Le Worker est
+ * celui de la famille de l'application (A3 : Freshservice, la première application de la famille « b » parmi les gestes de cet essai).
+ */
+const workerDe = (application: string) => {
+  const e = env as unknown as { APPLICATIONS_ESSAI: ApplicationsRpc; APPLICATIONS_ESSAI_B: ApplicationsRpc };
+  return applicationCle(application)?.famille === "b" ? e.APPLICATIONS_ESSAI_B : e.APPLICATIONS_ESSAI;
+};
+const sansVersionPermis = async (application: string, outil: string): Promise<boolean> =>
+  applicationCle(application) !== undefined && (await workerDe(application).outils({ application })).outils.some((o) => o.nom === outil);
 
 const lignes = (titulaire: string, q: string, ...p: unknown[]) => dans(titulaire, async (m) => m.sql(q, ...p));
 const regler = (d: Json) => env.FAUX.fetch("https://x/__composio", { method: "POST", body: JSON.stringify(d) });
@@ -84,17 +100,21 @@ const appli = (c: Json) => ({ applications: { quickbooks: { outil: "QUICKBOOKS_C
 const refuse = (def: unknown, nom = "comptabilite__essai") => expect(() => lireGeste(nom, def)).toThrow(GestesInvalides);
 
 describe("la table étendue : relue au chargement", () => {
-  it("les gestes livrés passent, chacun à sa version relevée ; les valeurs lues seulement dans un geste « engager »", () => {
+  it("les gestes livrés passent, chacun à sa version relevée, ou sans version pour une application à clé ; les valeurs lues seulement dans un geste « engager »", async () => {
     const g = lireGestes(table);
     for (const n of ["crm__chercher_contact", "crm__creer_contact", "crm__creer_tache", "support_client__lire_ticket", "support_client__repondre", "reseaux_sociaux__publier", "publicite__rapport", "comptabilite__saisir_facture_fournisseur"]) {
       expect(g.has(n), n).toBe(true);
-      for (const c of Object.values(g.get(n)!.applications)) expect(c.version, n).toMatch(/^\d{8}_\d{2}$/);
+      // Sans version : seulement une application à clé, dont le Worker des applications offre l'outil (sansVersionPermis).
+      for (const [a, c] of Object.entries(g.get(n)!.applications)) {
+        if (c.version === undefined) expect(await sansVersionPermis(a, c.outil), `${n} ${a}`).toBe(true);
+        else expect(c.version, n).toMatch(/^\d{8}_\d{2}$/);
+      }
       if (g.get(n)!.lus) expect(g.get(n)!.genre).toBe("engager");
     }
     expect(g.get("comptabilite__saisir_facture_fournisseur")!.lus).toEqual(["montant", "date", "numero"]);
     expect(g.get("reseaux_sociaux__publier")!.applications.linkedin.identite).toEqual({ author: "linkedin_personne" });
-    // Ni Xero, ni Shopify, ni une deuxième application par famille.
-    expect(JSON.stringify(table)).not.toMatch(/xero|shopify|pipedrive|intercom|gorgias/i);
+    // Ni Xero, ni Shopify. Une deuxième application par famille : seulement Pipedrive pour le CRM (décision du 13.12.2026).
+    expect(JSON.stringify(table)).not.toMatch(/xero|shopify|intercom|gorgias/i);
   });
 
   it("le texte libre : jamais une requête, ni un champ hors liste ; un texte libre du geste ne va qu'à un champ libre", () => {
@@ -161,9 +181,11 @@ describe("la table étendue : relue au chargement", () => {
     expect(lireGeste("comptabilite__essai", lu("DocNumber", "numero")).lus).toEqual(["numero"]);
     // La table livrée se charge toujours.
     expect(lireGestes(table).size).toBe(GESTES.size);
-    // Une lecture d'identité dont le nom serait coupé par l'instance : refusée au chargement.
+    // Une lecture d'identité dont le nom serait réécrit par l'instance : refusée au chargement. Un nom long est coupé avec son
+    // empreinte, le même pour l'instance et le pont (W7, nomTiers) : il passe, jusqu'à la borne d'un nom d'outil.
     expect(() => identitesValides(IDENTITES)).not.toThrow();
-    expect(() => identitesValides({ x: { application: "linkedin", outil: "L".repeat(80), valeur: () => null } })).toThrow(GestesInvalides);
+    expect(() => identitesValides({ x: { application: "linkedin", outil: "L".repeat(80), valeur: () => null } })).not.toThrow();
+    expect(() => identitesValides({ x: { application: "linkedin", outil: "L".repeat(101), valeur: () => null } })).toThrow(GestesInvalides);
     expect(() => identitesValides({ x: { application: "linkedin", outil: "A B", valeur: () => null } })).toThrow(GestesInvalides);
   });
 
@@ -260,12 +282,12 @@ describe("les workflows W3 dans l'interprète", () => {
     expect((await etat(titulaire, r.id)).etat).toBe("finie");
   });
 
-  it("Zendesk : un numéro de ticket qui n'est pas fait de chiffres fait échouer l'étape, rien n'est proposé ni ne part", async () => {
+  it("Zendesk : un numéro de ticket qui n'est pas fait de chiffres est refusé au lancement, rien n'est proposé ni ne part", async () => {
     const { titulaire } = await titulaireAvec("w3-zendesk-mauvais@exemple.fr", "zendesk");
-    const r = await lancer(titulaire, "customer-service.repondre-ticket", { ticket: "12; DROP" });
-    expect(r.etat).toBe("echec");
-    expect(await lignes(titulaire, "SELECT nom, valeur FROM compteurs WHERE nom LIKE 'workflows_echecs_%'")).toEqual([{ nom: "workflows_echecs_pont_entree", valeur: 1 }]);
-    expect(await propositions(titulaire, r.id)).toEqual([]);
+    // Refusé avant toute étape (relecture de W8), par la règle du pont.
+    expect(await lancer(titulaire, "customer-service.repondre-ticket", { ticket: "12; DROP" })).toEqual({ refus: "identifiant" });
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
+    expect(await lignes(titulaire, "SELECT nom, valeur FROM compteurs WHERE nom LIKE 'workflows_echecs_%'")).toEqual([]);
     expect(await executions()).toEqual([]);
   });
 
@@ -331,7 +353,7 @@ describe("les workflows W3 dans l'interprète", () => {
     const r = await lancer(titulaire, "sales-outbound-strategist.relancer-prospect", { courriel: "lea@prospect.example", objet: "offre", sujet: "Notre échange" });
     expect(r).toMatchObject({ etat: "en_pause" });
     // L'adresse, une donnée personnelle pour le filtre du sas, vient telle quelle de l'entrée du titulaire : elle part seule.
-    expect(await executions()).toEqual([{ outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", args: { query: "lea@prospect.example" } }]);
+    expect(await executions()).toEqual([{ outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", args: { query: "lea@prospect.example", ...RECHERCHE_HUBSPOT } }]);
     expect((await consignes()).at(-1)).toContain("<contact>");
     const [envoi] = await propositions(titulaire, r.id);
     expect(envoi).toMatchObject({ outil: "envoyer_mail", etat: "en_attente" });
@@ -379,7 +401,7 @@ describe("les workflows W3 dans l'interprète", () => {
     const r = await lancer(titulaire, "paid-media-ppc-strategist.tableau-publicite-semaine", { sujet: "Publicité : la semaine" });
     const [x] = await executions();
     expect(x.outil).toBe("GOOGLEADS_SEARCH_GAQL");
-    expect(x.args.query).toMatch(/^SELECT campaign\.name, .* DURING LAST_7_DAYS$/);
+    expect(x.args.query).toMatch(/^SELECT campaign\.name, .* DURING LAST_7_DAYS ORDER BY metrics\.cost_micros DESC LIMIT 50$/);
     expect((await consignes()).at(-1)).toContain("Hiver");
     for (const p of await propositions(titulaire, r.id)) {
       expect(p.outil).toBe("envoyer_mail");
@@ -421,22 +443,31 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
     GESTES.set(nom, lireGeste(nom, def));
   };
 
-  it("la défense de l'interprète, par un appel direct (une routine ne se voit pas offrir ce workflow) : la même lecture sans le titulaire, proposée, rien ne part", async () => {
+  it("la défense de l'interprète, par un appel direct sans le titulaire : le workflow livré est refusé ; un graphe sans la marque, sa lecture proposée, rien ne part", async () => {
     const { titulaire } = await titulaireAvec("w3-ads-routine@exemple.fr", "googleads");
-    const r = await lancer(titulaire, "paid-media-ppc-strategist.tableau-publicite-semaine", { sujet: "Publicité : la semaine" }, false);
-    expect(r).toMatchObject({ etat: "en_pause" });
-    const [p] = await propositions(titulaire, r.id);
-    expect(p).toMatchObject({ outil: "t_c-googleads__GOOGLEADS_SEARCH_GAQL", etat: "en_attente" });
+    // Le workflow livré lit une application en premier : le titulaire seul le lance (metadata.parLeTitulaire, W6).
+    expect(await lancer(titulaire, "paid-media-ppc-strategist.tableau-publicite-semaine", { sujet: "Publicité : la semaine" }, false)).toEqual({ refus: "titulaire" });
+    // Le même premier pas, dans un graphe sans la marque : l'interprète propose la lecture.
+    await avec("routine", [depuis("sujet", { initData: true, path: "sujet" }), geste("publicite__rapport")], { sujet: { type: "string" } }, async (id) => {
+      const r = await lancer(titulaire, id, { sujet: "Publicité : la semaine" }, false);
+      expect(r).toMatchObject({ etat: "en_pause" });
+      const [p] = await propositions(titulaire, r.id);
+      expect(p).toMatchObject({ outil: "t_c-googleads__GOOGLEADS_SEARCH_GAQL", etat: "en_attente" });
+    });
     expect(await executions()).toEqual([]);
   });
 
-  it("la même lecture, lancée par un agent : proposée, rien ne part", async () => {
+  it("la même lecture, lancée par un agent : le workflow livré est refusé ; un graphe sans la marque, sa lecture proposée, rien ne part", async () => {
     const { jeton, titulaire } = await titulaireAvec("w3-zendesk-agent@exemple.fr", "zendesk");
     expect((await appel("/agents", jeton, { prenom: "Inès", specialite: { catalogue: "customer-service" }, outils: ["chercher_mails"] })).statut).toBe(201);
-    const r = await lancerPar(titulaire, "customer-service.repondre-ticket", { ticket: "1234" }, { agent: 2, droits: { outils: [], applications: ["zendesk"], lecture: false } });
-    expect(r).toMatchObject({ etat: "en_pause" });
-    const [p] = await propositions(titulaire, r.id);
-    expect(p).toMatchObject({ outil: "t_c-zendesk__ZENDESK_GET_TICKET_COMMENTS", etat: "en_attente" });
+    const droits = { agent: 2, droits: { outils: [], applications: ["zendesk"], lecture: false } };
+    expect(await lancerPar(titulaire, "customer-service.repondre-ticket", { ticket: "1234" }, droits)).toEqual({ refus: "titulaire" });
+    await avec("agent", [depuis("ticket", { initData: true, path: "ticket" }), geste("support_client__lire_ticket")], { ticket: { type: "string" } }, async (id) => {
+      const r = await lancerPar(titulaire, id, { ticket: "1234" }, droits);
+      expect(r).toMatchObject({ etat: "en_pause" });
+      const [p] = await propositions(titulaire, r.id);
+      expect(p).toMatchObject({ outil: "t_c-zendesk__ZENDESK_GET_TICKET_COMMENTS", etat: "en_attente" });
+    });
     expect(await executions()).toEqual([]);
   });
 
@@ -457,7 +488,7 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
     await avec("temoin", [depuis("courriel", { initData: true, path: "courriel" }), geste("crm__chercher_contact")], { courriel: { type: "string" } }, async (id) => {
       const r = await lancer(titulaire, id, { courriel: "atelier" });
       expect(await propositions(titulaire, r.id)).toEqual([]);
-      expect(await executions()).toEqual([{ outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", args: { query: "atelier" } }]);
+      expect(await executions()).toEqual([{ outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", args: { query: "atelier", ...RECHERCHE_HUBSPOT } }]);
     });
     await viderJournaux();
     const mails = [{ type: "mapping", id: "demande-prepare", mapConfig: JSON.stringify({ requete: { template: "offre" } }) }, { type: "tool", id: "demande", toolId: "clone_chercher_mails" }];
@@ -478,23 +509,37 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
   });
 
   it("un outil que le sas dit « engager » : proposé, même sous un geste « lire » ; un geste « engager » vers une lecture aussi", async () => {
-    const { titulaire } = await titulaireAvec("w3-engager@exemple.fr", "hubspot");
-    const entree = { type: "object", properties: { courriel: { type: "string" } }, required: ["courriel"] };
-    ajouter("crm__essai_lire", { genre: "lire", entree, applications: { hubspot: { outil: "HUBSPOT_CREATE_CONTACT", version: "20261116_01", champs: { courriel: "email" } } } });
-    ajouter("crm__essai_engager", { genre: "engager", entree, applications: { hubspot: { outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", version: "20261116_01", champs: { courriel: "query" } } } });
-    for (const [nom, outil] of [["crm__essai_lire", "HUBSPOT_CREATE_CONTACT"], ["crm__essai_engager", "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA"]]) {
-      await avec(nom.replace("crm__", "").replace("_", "-"), [depuis("courriel", { initData: true, path: "courriel" }), geste(nom)], { courriel: { type: "string" } }, async (id) => {
-        const r = await lancer(titulaire, id, { courriel: "atelier" });
+    // Zendesk, hors des écritures contrôlées : HubSpot y est depuis P1 (décision du 13.12.2026), et ces deux gestes mal
+    // déclarés y sont refusés dès le chargement (dernier bloc), avant même le sas.
+    const { titulaire } = await titulaireAvec("w3-engager@exemple.fr", "zendesk");
+    const entree = { type: "object", properties: { ticket: { type: "string" } }, required: ["ticket"] };
+    ajouter("support_client__essai_lire", {
+      genre: "lire",
+      entree,
+      applications: { zendesk: { outil: "ZENDESK_REPLY_ZENDESK_TICKET", version: "20261208_00", champs: { ticket: "ticket_id" }, entiers: ["ticket_id"], constantes: { body: "Merci" } } },
+    });
+    ajouter("support_client__essai_engager", { genre: "engager", entree, applications: { zendesk: { outil: "ZENDESK_GET_TICKET_COMMENTS", version: "20261208_00", champs: { ticket: "ticket_id" }, entiers: ["ticket_id"] } } });
+    for (const [nom, outil] of [["support_client__essai_lire", "ZENDESK_REPLY_ZENDESK_TICKET"], ["support_client__essai_engager", "ZENDESK_GET_TICKET_COMMENTS"]]) {
+      await avec(nom.replace("support_client__", "").replace("_", "-"), [depuis("ticket", { initData: true, path: "ticket" }), geste(nom)], { ticket: { type: "string" } }, async (id) => {
+        const r = await lancer(titulaire, id, { ticket: "42" });
         expect(r, nom).toMatchObject({ etat: "en_pause" });
-        expect((await propositions(titulaire, r.id)).map((x) => [x.outil, x.etat]), nom).toEqual([[`t_c-hubspot__${outil}`, "en_attente"]]);
-        if (nom === "crm__essai_lire") {
+        expect((await propositions(titulaire, r.id)).map((x) => [x.outil, x.etat]), nom).toEqual([[`t_c-zendesk__${outil}`, "en_attente"]]);
+        if (nom === "support_client__essai_lire") {
           // Le genre du sas, jamais celui de la table : la trace dit « engager », la proposition est un engagement.
           expect((await propositions(titulaire, r.id))[0].motif).toBe("engagement");
-          expect(await lignes(titulaire, "SELECT genre, nom, decision FROM etapes WHERE tache = ?", r.id)).toEqual([{ genre: "outil", nom: "c-hubspot:engager", decision: "proposer" }]);
+          expect(await lignes(titulaire, "SELECT genre, nom, decision FROM etapes WHERE tache = ?", r.id)).toEqual([{ genre: "outil", nom: "c-zendesk:engager", decision: "proposer" }]);
         }
       });
     }
     expect(await executions()).toEqual([]);
+    // HubSpot, dans les écritures contrôlées : une lecture vers une écriture, une écriture hors de la table, refusées au chargement.
+    const crm = { type: "object", properties: { courriel: { type: "string" } }, required: ["courriel"] };
+    expect(() => lireGeste("crm__essai_lire", { genre: "lire", entree: crm, applications: { hubspot: { outil: "HUBSPOT_CREATE_CONTACT", version: "20261116_01", champs: { courriel: "email" } } } })).toThrow(
+      /lecture vers l'écriture « HUBSPOT_CREATE_CONTACT »/,
+    );
+    expect(() => lireGeste("crm__essai_engager", { genre: "engager", entree: crm, applications: { hubspot: { outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", version: "20261116_01", champs: { courriel: "query" } } } })).toThrow(
+      /écriture hors des écritures contrôlées/,
+    );
   });
 
   it("une adresse, donnée personnelle : jamais remplie par une routine ; proposée par un agent, après un contenu lu, dans un geste « engager » ou une constante", async () => {
@@ -564,7 +609,7 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
     expect(await executions()).toEqual([]);
     // L'adresse dans son message : elle part seule.
     const r2 = await parLeClone("Relance lea@prospect.example sur notre offre");
-    expect(await executions()).toEqual([{ outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", args: { query: "lea@prospect.example" } }]);
+    expect(await executions()).toEqual([{ outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", args: { query: "lea@prospect.example", ...RECHERCHE_HUBSPOT } }]);
     expect((await propositions(titulaire, r2))[0]).toMatchObject({ outil: "envoyer_mail" });
   });
 
@@ -586,14 +631,15 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
   });
 
   it("un geste qui reçoit des valeurs lues, vers un outil que le sas dit « lire » : l'étape échoue, rien ne part", async () => {
-    const { titulaire } = await titulaireAvec("w3-lus-lecture@exemple.fr", "hubspot");
-    ajouter("crm__essai_lus", {
+    // Zendesk, hors des écritures contrôlées (HubSpot y est depuis P1 : ce geste y serait refusé au chargement).
+    const { titulaire } = await titulaireAvec("w3-lus-lecture@exemple.fr", "zendesk");
+    ajouter("support_client__essai_lus", {
       genre: "engager",
       entree: { type: "object", properties: { courriel: { type: "string" }, nom: { type: "string" } }, required: ["courriel"] },
       lus: ["nom"],
-      applications: { hubspot: { outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", version: "20261116_01", champs: { courriel: "query", nom: "limit" } } },
+      applications: { zendesk: { outil: "ZENDESK_SEARCH_ZENDESK", version: "20261208_00", champs: { courriel: "query", nom: "sort_by" } } },
     });
-    await avec("lus-lecture", [depuis("courriel", { initData: true, path: "courriel" }), geste("crm__essai_lus")], { courriel: { type: "string" } }, async (id) => {
+    await avec("lus-lecture", [depuis("courriel", { initData: true, path: "courriel" }), geste("support_client__essai_lus")], { courriel: { type: "string" } }, async (id) => {
       const r = await lancer(titulaire, id, { courriel: "atelier" });
       expect(r.etat).toBe("echec");
       expect(await propositions(titulaire, r.id)).toEqual([]);
@@ -617,7 +663,9 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
     const copies = [...WORKFLOWS.values()].filter((g) => g.id.endsWith(".rediger-post"));
     expect(copies.length).toBeGreaterThan(0);
     for (const g of copies) {
-      expect(besoinDuTitulaire(g), g.id).toBe(false);
+      // Depuis A4, la communauté, le tableau et l'image passent de l'entrée à des champs hors des textes libres : le post a
+      // besoin du titulaire. Il lui était déjà réservé, parce qu'il publie en son nom.
+      expect(besoinDuTitulaire(g), g.id).toBe(true);
       expect(reserveAuTitulaire(g), g.id).toBe(true);
     }
     const clone = copies.find((g) => copieDuClone(g))!;

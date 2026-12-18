@@ -3,8 +3,8 @@
 //
 // Son objet, ConsoleConteneur, hérite de Conteneur (porte/src/agent.js) et emprunte les outils de la base, comme l'atelier
 // (ADR-020 ; phase 6 de la base chez Cloudflare, docs/base-cloudflare/phase-6.md, lots 1 et 3) : le gel, le bail, la
-// recopie de l'option B par la réserve, les exports chiffrés, la restauration, la migration depuis Neon et son retour. Il
-// fait de plus :
+// recopie de l'option B par la réserve, les exports chiffrés, la restauration. La console ne tourne que sur l'option B :
+// Neon est retiré depuis le 14.12.2026 (docs/base-cloudflare/README.md, 6.6). Il fait de plus :
 //  - la veille (décision D5 : la console reste toujours allumée) : une alarme toutes les 4 minutes la relance si elle
 //    s'est arrêtée, lit l'écart de recopie sur /api/sante, fait l'export du jour ; le déclencheur repose l'alarme perdue ;
 //  - une visite n'attend la console qu'une minute au plus, puis voit la page d'attente en français (503), jamais une
@@ -19,9 +19,9 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { Conteneur, emprunterOutilsDeLaBase, exporterDUneCellule } from "../../../porte/src/agent.js";
 import { VIDER_MS } from "../../../porte/src/arret.js";
 import { EFFACEMENTS_ALERTE } from "../../../porte/src/effacements.js";
+import { quiValide } from "../../../porte/src/journal.js";
 import { egal } from "../../../porte/src/meta.js";
-import { EtatRecopie, LIAISONS, dossierDe } from "../../../porte/src/recopie.js";
-import { TABLES } from "../../migration/liste.ts";
+import { LIAISONS, dossierDe } from "../../../porte/src/recopie.js";
 
 // La réserve de la recopie et l'entrée des exports (option B) : les interceptions sortantes que l'objet pose au démarrage
 // du conteneur ; elles joignent son objet par la liaison CONSOLE (porte/src/reserve.js, objetDe).
@@ -34,14 +34,14 @@ const ATTENTE_VISITE_MS = 60 * 1000; // ce qu'une visite attend la console au d�
 // La veille des clients (porte/src/agent.js, VEILLE_MS) : toutes les 4 minutes. En échec, plus tôt : 1 minute, puis 2.
 export const VEILLE_MS = 4 * 60 * 1000;
 const REESSAIS_VEILLE_MS = [60_000, 120_000, VEILLE_MS];
-const SUIVI_SERVICE_MS = 5_000; // une restauration ou une migration en cours : l'alarme les suit de près
+const SUIVI_SERVICE_MS = 5_000; // une restauration en cours : l'alarme la suit de près
 const SANTE_MS = 5_000;
 const INVITER_MS = 30_000;
 const PREFIXE_ADMIN = "/admin/console";
 
-// Les secrets du Worker remis au conteneur (secrets.sh). BETTER_AUTH_SECRET est exigé. L'adresse de la base Neon ne l'est
-// plus en soi : sur Neon, la console la reçoit (celle rangée dans l'objet, décision D9, sinon CONSOLE_BASE_URL, le secret du
-// Worker d'avant) ; sous l'option B, jamais (l'amorce la refuse : la console écrirait hors de la recopie).
+// Les secrets du Worker remis au conteneur (secrets.sh). BETTER_AUTH_SECRET est exigé. Jamais l'adresse d'une base : la
+// base de la console est locale (option B) ; l'amorce refuserait d'ailleurs CONSOLE_BASE_URL (la console écrirait hors de
+// la recopie).
 const SECRETS_REQUIS = ["BETTER_AUTH_SECRET"];
 // Google, Microsoft et Apple (connexion des clients, PR 259) : chacun ne s'allume dans la console qu'avec ses réglages.
 const FOURNISSEURS = [
@@ -51,12 +51,9 @@ const FOURNISSEURS = [
 ];
 const SECRETS_FACULTATIFS = ["ATELIER_JETON", "CLONE_JETON", "CLONE_ADMIN_JETON", ...FOURNISSEURS];
 // CONTACT_SECURITE : l'adresse où écrire à MEGGA, donnée dans les e-mails d'alerte de sécurité des clones (facultative).
-const VARIABLES = ["BETTER_AUTH_URL", "APP_URL", "ATELIER_URL", "CLONE_URL", "CONTACT_SECURITE"];
-// Ceux qu'on range dans l'objet (PUT /admin/console/secrets, décision D9) : l'adresse Neon de la console, sous DATABASE_URL
-// tant qu'elle vit sur Neon ; la bascule la déplace sous DATABASE_URL_NEON, gardée pour le retour arrière.
-const SECRETS_POSES = ["DATABASE_URL", "DATABASE_URL_NEON"];
-// Les tables de la console (console/migration/liste.ts) : les seules qu'un compte rendu de migration peut nommer.
-const TABLES_DE_LA_CONSOLE = Object.freeze(TABLES.map((t) => t.nom));
+// FERMETURE_EFFACES : la fermeture des comptes que le clone a effacés au bout de douze mois (console/src/lib/admin/comptes.ts) ;
+// absente, « fermee ». Ne s'ouvre que par Thomas, après un passage « a-vide » lu.
+const VARIABLES = ["BETTER_AUTH_URL", "APP_URL", "ATELIER_URL", "CLONE_URL", "CONTACT_SECURITE", "FERMETURE_EFFACES"];
 
 /** L'adresse que le conteneur appelle pour envoyer un e-mail : elle n'existe que pour lui (interceptOutboundHttp). */
 export const HOTE_COURRIEL = "courriel.interne";
@@ -68,6 +65,131 @@ export const HOTE_COURRIEL = "courriel.interne";
 export const HOTE_EFFACEMENTS = "effacements.megga.internal";
 /** Ce qui identifie un compte au registre : « compte: » et l'identifiant que Better Auth lui donne (console/amorce/compte.mjs). */
 const PERSONNE_COMPTE = /^compte:[A-Za-z0-9_-]{1,128}$/;
+
+/**
+ * Le relevé des confirmations de D3 (décision 3 de Julien : une seconde au 95e centile, et les confirmations ratées) : la
+ * console le rend sur /api/sante, avec le jeton interne (console/src/lib/donnees/recopie.ts, Confirmations), et la veille le
+ * cumule ici, sous la clé base_confirmations, rendu dans sli.confirmations. Le journal des conteneurs n'arrive pas chez
+ * Cloudflare (02.12.2026) : c'est la seule lecture de ces mesures en production. Des nombres seulement.
+ * Les bornes des seaux, en ms : celles de la console (un essai les compare). Le 95e centile se lit à la borne de son seau,
+ * jamais au-delà du maximum : une borne haute, exacte au seuil de 1000 ms, qui est une borne.
+ */
+export const BORNES_CONFIRMATION_MS = Object.freeze([25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 600, 700, 800, 900, 1000, 1250, 1500, 2000, 3000, 5000, 7500, 10_000]);
+const SEAUX_CONFIRMATION = BORNES_CONFIRMATION_MS.length + 1;
+/** Les jours gardés : les 24 heures de surveillance, puis les 14 jours (deroules.md, section 13, étape 7). */
+export const CONFIRMATIONS_JOURS = 14;
+// Les relevés gardés à part pour un jour (un par démarrage de la console) ; au-delà, les plus vieux sont additionnés.
+const INSTANCES_PAR_JOUR = 24;
+const JOUR_MS = 86_400_000;
+const jourUtc = (t) => new Date(t).toISOString().slice(0, 10);
+const entierPositif = (x) => Number.isSafeInteger(x) && x >= 0;
+// Les plafonds d'un relevé : bien au-delà de ce qu'une console fait en un jour, assez bas pour que le cumul reste exact.
+const CONFIRMATIONS_MAX = 10_000_000;
+const DUREE_MAX_MS = 10_000_000;
+
+/** Un jour du relevé de la console, vérifié : { n, ratees, max_ms, seaux }, ou null. */
+function jourDeConfirmations(j) {
+  if (!j || typeof j !== "object" || typeof j.jour !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(j.jour)) return null;
+  if (!entierPositif(j.n) || !entierPositif(j.ratees) || j.n > CONFIRMATIONS_MAX || j.ratees > CONFIRMATIONS_MAX) return null;
+  if (!Array.isArray(j.seaux) || j.seaux.length !== SEAUX_CONFIRMATION || !j.seaux.every(entierPositif)) return null;
+  if (j.seaux.reduce((a, b) => a + b, 0) !== j.n) return null;
+  const max = j.n === 0 ? null : j.max_ms;
+  if (max !== null && !(typeof max === "number" && Number.isFinite(max) && max >= 0 && max <= DUREE_MAX_MS)) return null;
+  if (j.n > 0) {
+    // Le maximum tombe dans le plus haut seau non vide, comme la console le range : sinon le 95e centile, borné par lui, ment.
+    if (max === null) return null;
+    const i = j.seaux.findLastIndex((x) => x > 0);
+    if ((i > 0 && max <= BORNES_CONFIRMATION_MS[i - 1]) || (i < BORNES_CONFIRMATION_MS.length && max > BORNES_CONFIRMATION_MS[i])) return null;
+  }
+  return { n: j.n, ratees: j.ratees, max_ms: max, seaux: [...j.seaux] };
+}
+
+/** La somme de deux relevés (null compte pour rien). */
+function additionner(a, b) {
+  if (!a || !b) {
+    const x = a ?? b;
+    return x ? { n: x.n, ratees: x.ratees, max_ms: x.max_ms, seaux: [...x.seaux] } : null;
+  }
+  const max = a.max_ms === null ? b.max_ms : b.max_ms === null ? a.max_ms : Math.max(a.max_ms, b.max_ms);
+  return { n: a.n + b.n, ratees: a.ratees + b.ratees, max_ms: max, seaux: a.seaux.map((x, i) => x + b.seaux[i]) };
+}
+
+/**
+ * Le cumul gardé dans l'objet, { [jour]: { instances: { [instance]: relevé }, anciens } }, après un relevé de la console.
+ * La console compte depuis le démarrage de son processus, sous un identifiant tiré au hasard : un relevé de la même
+ * instance remplace le précédent (jamais compté deux fois), celui d'une instance neuve (un redémarrage) s'ajoute. Un relevé
+ * en retard sur celui gardé, mal formé, ou d'un jour hors d'hier à demain, est ignoré. Les jours d'avant-hier et plus vieux
+ * ne changent plus : leurs relevés sont additionnés ; au-delà de CONFIRMATIONS_JOURS, oubliés.
+ */
+export function cumulerConfirmations(etat, releve, maintenant = Date.now()) {
+  const e = structuredClone(etat && typeof etat === "object" ? etat : {});
+  const hier = jourUtc(maintenant - JOUR_MS);
+  const demain = jourUtc(maintenant + JOUR_MS);
+  const plusVieux = jourUtc(maintenant - (CONFIRMATIONS_JOURS - 1) * JOUR_MS);
+  // Seulement hier, aujourd'hui et demain : un jour bien écrit mais inexistant (2026-11-31) ne passe pas.
+  const permis = new Set([hier, jourUtc(maintenant), demain]);
+  const instance = releve?.instance;
+  if (typeof instance === "string" && /^[A-Za-z0-9-]{1,64}$/.test(instance) && Array.isArray(releve.jours)) {
+    for (const brut of releve.jours.slice(0, 4)) {
+      const j = jourDeConfirmations(brut);
+      if (!j || !permis.has(brut.jour)) continue;
+      // Un jour gardé abîmé (sans `instances`, ou qui n'est pas un objet) est réparé : sinon chaque veille lèverait une
+      // erreur ici, et sli.confirmations resterait vide pour toujours.
+      let d = e[brut.jour];
+      if (!d || typeof d !== "object") d = e[brut.jour] = { instances: {}, anciens: null };
+      if (!d.instances || typeof d.instances !== "object") d.instances = {};
+      const avant = d.instances[instance];
+      if (avant && avant.n + avant.ratees > j.n + j.ratees) continue;
+      d.instances[instance] = { ...j, vu: maintenant };
+      const autres = Object.entries(d.instances).filter(([id]) => id !== instance).sort(([, a], [, b]) => a.vu - b.vu);
+      for (const [id, x] of autres.slice(0, Math.max(0, autres.length + 1 - INSTANCES_PAR_JOUR))) {
+        d.anciens = additionner(d.anciens, x);
+        delete d.instances[id];
+      }
+    }
+  }
+  for (const [jour, d] of Object.entries(e)) {
+    if (jour < plusVieux) delete e[jour];
+    else if (jour < hier && Object.keys(d?.instances ?? {}).length) {
+      e[jour] = { instances: {}, anciens: Object.values(d.instances).reduce(additionner, d.anciens ?? null) };
+    }
+  }
+  return e;
+}
+
+/** Le 95e centile au rang le plus proche (comme scripts/seuil_confirmations.py), lu à la borne de son seau. */
+function centile95(t) {
+  if (!t?.n) return null;
+  const rang = Math.ceil(0.95 * t.n);
+  let vus = 0;
+  for (let i = 0; i < t.seaux.length; i++) {
+    vus += t.seaux[i];
+    if (vus >= rang) return Math.min(BORNES_CONFIRMATION_MS[i] ?? Infinity, t.max_ms);
+  }
+  return t.max_ms;
+}
+
+const chiffresConfirmations = (t) => ({ n: t?.n ?? 0, p95_ms: centile95(t), max_ms: t?.max_ms ?? null, ratees: t?.ratees ?? 0 });
+const totalDuJour = (d) => Object.values(d?.instances ?? {}).reduce(additionner, d?.anciens ?? null);
+
+/** Les confirmations ratées de chaque jour gardé, { [jour]: nombre } : la veille compare deux relevés pour alerter. */
+export function rateesParJour(etat) {
+  return Object.fromEntries(Object.entries(etat ?? {}).map(([jour, d]) => [jour, totalDuJour(d)?.ratees ?? 0]));
+}
+
+/**
+ * Ce que GET /admin/console/base montre (sli.confirmations) : chaque jour gardé, puis le cumul de tous (`depuis` : le
+ * premier jour gardé). Le cumul sert au seuil : les 24 heures de surveillance passent minuit, et deux 95e centiles ne
+ * s'additionnent pas.
+ */
+export function resumerConfirmations(etat) {
+  const jours = Object.keys(etat ?? {}).sort();
+  const totaux = jours.map((jour) => totalDuJour(etat[jour]));
+  return {
+    jours: jours.map((jour, i) => ({ jour, ...chiffresConfirmations(totaux[i]) })),
+    cumul: { depuis: jours[0] ?? null, ...chiffresConfirmations(totaux.reduce(additionner, null)) },
+  };
+}
 
 export const PAGE_ATTENTE = `<!doctype html>
 <html lang="fr">
@@ -109,15 +231,14 @@ export function pageAttente() {
 
 /**
  * Ce que le conteneur reçoit pour le service normal : les variables du wrangler.jsonc, le mode invitation, la révision,
- * les secrets posés ; l'adresse Neon (`neon`) seulement sur Neon ; le jeton des routes internes (`interne`) ; l'adresse
- * des e-mails seulement si l'objet sait les intercepter (`courriel`).
+ * les secrets posés ; le jeton des routes internes (`interne`) ; l'adresse des e-mails seulement si l'objet sait les
+ * intercepter (`courriel`).
  */
-export function environnementConsole(env, { courriel = false, neon = null, interne = null } = {}) {
+export function environnementConsole(env, { courriel = false, interne = null } = {}) {
   const manquants = SECRETS_REQUIS.filter((k) => !env[k]);
   if (manquants.length) throw new Error(`secrets manquants : ${manquants.join(", ")}`); // les noms seulement
   const e = { CONSOLE_INSCRIPTION: "invitation" };
   for (const k of [...VARIABLES, ...SECRETS_REQUIS, ...SECRETS_FACULTATIFS]) if (env[k]) e[k] = env[k];
-  if (neon) e.CONSOLE_BASE_URL = neon;
   if (interne) e.INTERNE_TOKEN = interne;
   if (courriel && env.COURRIEL_EXPEDITEUR) e.COURRIEL_URL = `http://${HOTE_COURRIEL}/envoyer`;
   // Le commit déployé (wrangler deploy --tag) : l'image construite par Cloudflare ne le connaît pas. Remis au démarrage du
@@ -126,23 +247,6 @@ export function environnementConsole(env, { courriel = false, neon = null, inter
   // « remplacer » (relecture de la PR 301, point 10 ; docs/console-en-ligne.md).
   if (env.VERSION_PORTE?.tag) e.CONSOLE_REVISION = env.VERSION_PORTE.tag;
   return e;
-}
-
-/**
- * Une adresse Neon qu'on peut ranger (D9) : une base Postgres nommée, par le point d'accès direct. Une adresse par le
- * regroupement (un hôte en « -pooler ») est refusée : la lecture seule de la migration n'y tient pas (ADR-018, R38), et
- * l'outil de la migration la refuserait ensuite (console/migration/postgres.ts, verifierAdresse).
- */
-export function adresseNeonDirecte(adresse) {
-  let u;
-  try {
-    u = new URL(adresse);
-  } catch {
-    return false;
-  }
-  // L'hôte d'une adresse postgres: garde sa casse (URL ne la ramène en minuscules que pour http, https…) : « EP-X-POOLER »
-  // est aussi le regroupement (relecture de la PR 301, point 6).
-  return ["postgres:", "postgresql:"].includes(u.protocol) && Boolean(u.hostname) && u.pathname.length > 1 && !u.hostname.toLowerCase().split(".")[0].endsWith("-pooler");
 }
 
 /** La requête telle que la console la reçoit : vers le conteneur, x-forwarded-for écrit par Cloudflare seulement. */
@@ -178,51 +282,23 @@ export class ConsoleConteneur extends Conteneur {
   // Next écoute sur 3000 et répond sur /api/sante ; pendant la préparation de la base, l'amorce y répond 503.
   static port = 3000;
   static cheminSante = "/api/sante";
+  static horsOptionB = "la console n'est pas sur l'option B : aucune base où tourner (Neon est retiré)";
 
   /** Ce qu'une visite attend la console au démarrage (les essais le raccourcissent). */
   attenteMs = ATTENTE_VISITE_MS;
 
-  /**
-   * L'état de la recopie (porte/src/recopie.js), comme celui de Conteneur, avec la liste fermée des tables de la console :
-   * les seules qu'un compte rendu de sa migration peut nommer (celles du noyau, megga_* et agno_*, y sont refusées).
-   */
-  recopie() {
-    this.etatRecopie ??= new EtatRecopie(this.ctx.storage, {
-      alerter: (quoi, m) => this.noterAlerte(/^(recopie|exports)_/.test(quoi) ? quoi : `recopie_${quoi}`, m),
-      tables: TABLES_DE_LA_CONSOLE,
-    });
-    return this.etatRecopie;
-  }
-
+  /** Aucun secret ne se range dans l'objet de la console : ni l'adresse d'une base (Neon est retiré), ni autre chose. */
   secretsPermis() {
-    return SECRETS_POSES;
+    return [];
   }
 
   /**
-   * D9 : l'adresse Neon de la console, rangée dans l'objet, jamais rendue ; une adresse qui ne convient pas est refusée.
-   * Sur Neon, la console la relit à son prochain démarrage : un redémarrage en douceur, à l'alarme. Sous l'option B, le
-   * service normal ne la reçoit jamais : rien ne redémarre. Rend les noms rangés.
+   * Les adresses Neon que la console garde : celles de son stockage (D9, avant le retrait de Neon), et CONSOLE_BASE_URL, un
+   * secret du Worker resté posé (jamais remis au conteneur). Leurs noms seulement : activerOptionB refuse sans base_vide.
+   * Avec base_vide, celles du stockage sont effacées ; le secret du Worker s'efface à part (wrangler secret delete).
    */
-  async poserSecrets(secrets) {
-    const gardes = {};
-    try {
-      for (const k of SECRETS_POSES) {
-        const v = secrets?.[k];
-        if (typeof v !== "string" || !v) continue;
-        if (!adresseNeonDirecte(v)) throw new Error(`${k} : une adresse postgres:// directe est attendue (pas « -pooler »)`);
-        gardes[k] = v;
-      }
-      if (!Object.keys(gardes).length) throw new Error("aucun secret reconnu");
-    } catch (e) {
-      // Au journal de la console, comme chaque action d'administration : la raison, jamais une valeur.
-      await this.auditer("secrets", `refusé : ${String(e?.message ?? e)}`).catch(() => {});
-      throw e;
-    }
-    const avant = (await this.ctx.storage.get("secrets")) ?? {};
-    await this.ctx.storage.put("secrets", { ...avant, ...gardes });
-    await this.auditer("secrets", `rangés : ${Object.keys(gardes).join(", ")}`).catch(() => {});
-    if (gardes.DATABASE_URL && !(await this.recopie().active())) await this.redemarrer();
-    return Object.keys(gardes);
+  async adressesNeonGardees() {
+    return [...(await super.adressesNeonGardees()), ...(this.env.CONSOLE_BASE_URL ? ["CONSOLE_BASE_URL"] : [])];
   }
 
   /**
@@ -234,18 +310,12 @@ export class ConsoleConteneur extends Conteneur {
     return exporterDUneCellule.call(this, genre, maintenant);
   }
 
-  /** L'environnement du service normal (Conteneur.demarrer l'appelle juste avant de lancer le conteneur). */
+  /**
+   * L'environnement du service normal (Conteneur.lancerConteneur l'appelle, sur l'option B seulement, juste avant de lancer
+   * le conteneur). Le jeton des routes internes est exigé : l'export, l'arrêt doux.
+   */
   async environnement() {
-    const optionB = await this.recopie().active();
-    const secrets = (await this.ctx.storage.get("secrets")) ?? {};
-    // Sur Neon : l'adresse rangée dans l'objet (D9), sinon le secret du Worker d'avant. Sous l'option B : aucune.
-    const neon = optionB ? null : (secrets.DATABASE_URL ?? this.env.CONSOLE_BASE_URL ?? null);
-    if (!optionB && !neon) throw new Error("secrets manquants : CONSOLE_BASE_URL");
-    // Le jeton des routes internes : exigé sous l'option B (l'export, l'arrêt doux) ; sur Neon, s'il peut se calculer.
-    const interne = optionB || this.env.ADMIN_TOKEN ? await this.jeton() : null;
-    const env = environnementConsole(this.env, { courriel: await this.intercepterCourriels(), neon, interne });
-    if (optionB) delete env.CONSOLE_BASE_URL;
-    return env;
+    return environnementConsole(this.env, { courriel: await this.intercepterCourriels(), interne: await this.jeton() });
   }
 
   /**
@@ -338,7 +408,7 @@ export class ConsoleConteneur extends Conteneur {
 
   async fetch(requete) {
     this.activite = Date.now();
-    // Sous le gel (une personne, une restauration, une migration) ou pendant un arrêt doux : la page d'attente pour tous.
+    // Sous le gel (une personne, une restauration) ou pendant un arrêt doux : la page d'attente pour tous.
     if ((await this.gel()) || this.arret) return pageAttente();
     if (!(await this.pretPourUneVisite())) return pageAttente();
     let r;
@@ -370,6 +440,18 @@ export class ConsoleConteneur extends Conteneur {
     });
     const d = await r.json().catch(() => null);
     if (d) console.log(JSON.stringify({ evt: "console_vider", statut: r.status, en_cours: d.en_cours ?? null, fermes: d.fermes ?? null, restants: d.restants ?? null, ms: d.ms ?? null }));
+    await this.releverAvantArret().catch(() => null);
+  }
+
+  /**
+   * Le dernier relevé des confirmations, juste avant SIGTERM : le compte vit dans le processus de la console, et les
+   * requêtes en cours viennent de finir. Tout arrêt doux dont la console a répondu à /interne/vider passe ici (le gel, une
+   * restauration, un retour arrière, un redémarrage) ; un vidage en échec saute ce relevé. Seulement le service normal de l'option B ; le temps qu'il prend est borné par SANTE_MS.
+   */
+  async releverAvantArret() {
+    const r = this.recopie();
+    if (!(await r.active()) || (await r.charger()).bail?.service !== "normal") return null;
+    return this.releverBase(Date.now(), { seulementConfirmations: true });
   }
 
   /** L'arrêt doux de Conteneur ; la prochaine requête revérifie la console. Chronométré dans le journal. */
@@ -387,12 +469,12 @@ export class ConsoleConteneur extends Conteneur {
   }
 
   /**
-   * Un redémarrage (de nouveaux secrets) : à l'alarme, en douceur. Jamais sous le gel ni pendant une restauration ou une
-   * migration : ce qui tourne alors est un service que l'alarme mène. Rend vrai si un redémarrage est demandé.
+   * Un redémarrage : à l'alarme, en douceur. Jamais sous le gel ni pendant une restauration : ce qui tourne alors est un
+   * service que l'alarme mène. Rend vrai si un redémarrage est demandé.
    */
   async redemarrer() {
     if (!this.ctx.container?.running) return false;
-    if ((await this.gel()) || (await this.restaurationEnCours()) || (await this.migrationEnCours())) return false;
+    if ((await this.gel()) || (await this.restaurationEnCours())) return false;
     await this.ctx.storage.put("a_redemarrer", true);
     await this.ctx.storage.setAlarm(Date.now());
     return true;
@@ -408,7 +490,7 @@ export class ConsoleConteneur extends Conteneur {
   }
 
   /**
-   * L'alarme : une restauration ou une migration en cours d'abord (les outils de la base la mènent) ; sous le gel, rien
+   * L'alarme : une restauration en cours d'abord (les outils de la base la mènent) ; sous le gel, rien
    * d'autre ; sinon la veille (D5). Elle se repose toujours : 4 minutes, plus tôt après un échec.
    */
   async alarm() {
@@ -417,15 +499,6 @@ export class ConsoleConteneur extends Conteneur {
     } catch (e) {
       await this.noterAlerte("recopie_restauration", e);
       if (await this.restaurationEnCours()) {
-        await this.ctx.storage.setAlarm(Date.now() + SUIVI_SERVICE_MS);
-        return;
-      }
-    }
-    try {
-      if (await this.avancerMigration()) return;
-    } catch (e) {
-      await this.noterAlerte("recopie_migration", e);
-      if (await this.migrationEnCours()) {
         await this.ctx.storage.setAlarm(Date.now() + SUIVI_SERVICE_MS);
         return;
       }
@@ -445,44 +518,46 @@ export class ConsoleConteneur extends Conteneur {
       prochaine = REESSAIS_VEILLE_MS[Math.min(n, REESSAIS_VEILLE_MS.length) - 1];
     }
     await this.ctx.storage.setAlarm(Date.now() + prochaine).catch(() => {});
-    // Une restauration ou une migration demandée pendant ce passage : elle n'attend pas la veille.
-    if ((await this.restaurationEnCours().catch(() => false)) || (await this.migrationEnCours().catch(() => false))) await this.ctx.storage.setAlarm(Date.now() + 1000);
+    // Une restauration demandée pendant ce passage : elle n'attend pas la veille.
+    if (await this.restaurationEnCours().catch(() => false)) await this.ctx.storage.setAlarm(Date.now() + 1000);
   }
 
   /**
    * Un passage de la veille : le redémarrage demandé, puis la console allumée (relancée si elle s'est arrêtée : un
-   * déploiement, une panne, la plateforme qui la déplace). Sous l'option B : l'écart de recopie, l'export du jour, la
-   * suppression des lignées abandonnées, les alertes de la base. Sur Neon, seulement les lignées abandonnées.
+   * déploiement, une panne, la plateforme qui la déplace) ; l'écart de recopie, l'export du jour, la suppression des
+   * lignées abandonnées, les alertes de la base. Hors de l'option B, pret() lève (Conteneur.lancerConteneur, avec l'alerte
+   * HORS_OPTION_B) : la veille s'arrête là, et l'alarme se repose plus tôt.
    */
   async veiller(maintenant = Date.now()) {
     if (await this.ctx.storage.get("a_redemarrer")) {
+      // Les confirmations depuis la dernière veille sont relevées dans l'arrêt doux, juste avant SIGTERM (vider).
       await this.arreterEnDouceur("redémarrage");
       await this.ctx.storage.delete("a_redemarrer");
     }
     await this.pret();
-    const r = this.recopie();
-    if (await r.active()) {
-      await this.releverBase(maintenant).catch(() => null);
-      // Une console qui ne répond plus au relevé (un conteneur relancé par la plateforme avec le même bail refuse faute de
-      // secret) est revérifiée tout de suite : pret() passe par le démarrage, qui voit le refus et relance avec un bail
-      // neuf, au lieu d'attendre une visite (D5 ; relecture de la PR 301, point 3).
-      if (!this.repond) await this.pret();
-      await this.exporterSiDu(maintenant).catch(() => null);
-      await this.purgerLignees(maintenant).catch(() => null);
-      await this.evaluerBase(maintenant).catch(() => null);
-    } else if ((await r.charger()).abandonnees?.length) await this.purgerLignees(maintenant).catch(() => null);
+    await this.oublierNeon().catch(() => {});
+    await this.releverBase(maintenant).catch(() => null);
+    // Une console qui ne répond plus au relevé (un conteneur relancé par la plateforme avec le même bail refuse faute de
+    // secret) est revérifiée tout de suite : pret() passe par le démarrage, qui voit le refus et relance avec un bail
+    // neuf, au lieu d'attendre une visite (D5 ; relecture de la PR 301, point 3).
+    if (!this.repond) await this.pret();
+    await this.exporterSiDu(maintenant).catch(() => null);
+    await this.purgerLignees(maintenant).catch(() => null);
+    await this.evaluerBase(maintenant).catch(() => null);
   }
 
   /**
    * L'écart de recopie, lu sur /api/sante (base.ecart_s, console/src/lib/donnees/recopie.ts) : les SLI de la base pour ses
-   * alertes (porte/src/alertes.js, alertesDeLaBase), comptés par jour. Une lecture ratée compte comme telle. Avec le jeton
+   * alertes (porte/src/alertes.js, alertesDeLaBase), comptés par jour ; avec lui, le relevé des confirmations de D3
+   * (cumulerConfirmations), rendu dans sli.confirmations. Une lecture ratée compte comme telle. Avec le jeton
    * interne : sans lui, la santé ne rend pas l'état de la recopie (elle est ouverte à Internet). Une console qui ne répond
    * pas, ou dont l'amorce répond à sa place, n'est plus tenue pour prête : la prochaine demande la revérifie.
    */
-  async releverBase(maintenant = Date.now()) {
+  async releverBase(maintenant = Date.now(), { seulementConfirmations = false } = {}) {
     const c = this.ctx.container;
     if (!c?.running) return null;
     let ecart = null;
+    let releve = null;
     try {
       const r = await c.getTcpPort(this.constructor.port).fetch(`http://container${this.constructor.cheminSante}`, {
         headers: { "x-megga-interne": await this.jeton() },
@@ -492,10 +567,30 @@ export class ConsoleConteneur extends Conteneur {
       const d = await r.json().catch(() => null);
       const e = d?.base?.ecart_s;
       if (r.ok && typeof e === "number" && Number.isFinite(e) && e >= 0) ecart = e;
+      if (r.ok && !deLAmorce(r)) releve = d?.confirmations ?? null;
     } catch {
       // une lecture ratée : la console ne répond pas
       this.repond = false;
     }
+    // Le relevé des confirmations (D3), cumulé : une erreur ici ne coûte que ce relevé, jamais celui de l'écart.
+    let confirmations = null;
+    try {
+      const garde = await this.ctx.storage.get("base_confirmations");
+      const cumul = cumulerConfirmations(garde, releve, maintenant);
+      confirmations = resumerConfirmations(cumul);
+      const avant = rateesParJour(garde);
+      await this.ctx.storage.put("base_confirmations", cumul);
+      // Une confirmation ratée (un geste qui a reçu 503) : une alerte à chaque hausse du compte du jour, jamais à chaque
+      // veille. Notée après l'écriture du cumul : un cumul qui n'a pas pu s'écrire refera la même comparaison.
+      for (const [jour, n] of Object.entries(rateesParJour(cumul))) {
+        const hausse = n - (avant[jour] ?? 0);
+        if (hausse > 0) await this.noterAlerte("recopie_confirmations", `${n} confirmation(s) ratée(s) le ${jour} (${hausse} de plus)`);
+      }
+    } catch (e) {
+      console.error("relevé des confirmations :", String(e?.name ?? "erreur"));
+    }
+    // Avant un arrêt doux (releverAvantArret) : les confirmations seulement ; l'écart reste à la veille, une fois par passage.
+    if (seulementConfirmations) return null;
     const jour = new Date(maintenant).toISOString().slice(0, 10);
     const avant = await this.ctx.storage.get("base_sli");
     const e0 = avant?.jour === jour ? (avant.ecart_recopie_s ?? {}) : {};
@@ -509,6 +604,7 @@ export class ConsoleConteneur extends Conteneur {
         echantillons: (e0.echantillons ?? 0) + (ecart === null ? 0 : 1),
         rates: (e0.rates ?? 0) + (ecart === null ? 1 : 0),
       },
+      confirmations,
     };
     await this.ctx.storage.put("base_sli", sli);
     return sli;
@@ -539,9 +635,15 @@ export class ConsoleConteneur extends Conteneur {
     return { lien: d.lien };
   }
 
-  /** L'état de la base, et l'heure de la prochaine alarme : la veille est-elle posée ? */
+  /**
+   * L'état de la base, et l'heure de la prochaine alarme : la veille est-elle posée ? Les confirmations se relisent au
+   * cumul gardé, pas à la photo de la dernière veille : le relevé d'avant un arrêt doux s'y voit aussi pendant un gel.
+   */
   async base() {
-    return { ...(await super.base()), alarme: (await this.ctx.storage.getAlarm()) ?? null };
+    const etat = await super.base();
+    const garde = await this.ctx.storage.get("base_confirmations");
+    if (garde) etat.sli = { ...(etat.sli ?? {}), confirmations: resumerConfirmations(garde) };
+    return { ...etat, alarme: (await this.ctx.storage.getAlarm()) ?? null };
   }
 }
 emprunterOutilsDeLaBase(ConsoleConteneur);
@@ -696,52 +798,38 @@ const autorise = (requete, env) => Boolean(env.ADMIN_TOKEN) && egal((requete.hea
  *   GET  /admin/console/base                    l'état de la base : gel, recopie de l'option B (sans secret), versions, alertes
  *   POST /admin/console/base/geler {raison}     le gel puis l'arrêt doux : la page d'attente pour tous
  *   POST /admin/console/base/degeler | acquitter
- *   POST /admin/console/base/migrer | revenir   la migration depuis Neon, son retour arrière (gelée d'abord, par une personne)
+ *   POST /admin/console/base/activer [{base_vide}]   la naissance de la console sur l'option B (Conteneur.activerOptionB) :
+ *                                               refusée sous le gel, ou avec une adresse Neon gardée sans base_vide ;
+ *                                               base_vide sans X-Megga-Qui : 400
  *   POST /admin/console/base/restaurer {quand} | {export, cle_donnees}
  *   POST /admin/console/base/exporter {genre}
  *   GET  /admin/console/base/exports[/<genre>/<nom>]   la liste des exports, ou l'en-tête d'un export (jamais son contenu)
- *   PUT  /admin/console/secrets {DATABASE_URL}  D9 : l'adresse Neon de la console, rangée dans l'objet, jamais rendue
  *   POST /admin/console/inviter {courriel}      l'invitation d'un superadmin (npm run admin:inviter) : rend le lien
  */
 async function administrer(requete, env, url) {
   if (!autorise(requete, env)) return brut("refusé", 401);
   const objet = objetConsole(env);
   const chemin = url.pathname.slice(PREFIXE_ADMIN.length);
-  if (chemin === "/secrets" || chemin === "/inviter") {
-    if (requete.method !== (chemin === "/secrets" ? "PUT" : "POST")) return brut("méthode", 405);
+  if (chemin === "/inviter") {
+    if (requete.method !== "POST") return brut("méthode", 405);
     const attendre = await codeDeCeDeploiement(env, objet);
     if (attendre) return attendre;
-    return chemin === "/secrets" ? poserSecrets(requete, objet) : inviter(requete, objet);
+    return inviter(requete, objet);
   }
-  const m = chemin.match(/^\/base(?:\/(geler|degeler|acquitter|restaurer|exporter|exports|migrer|revenir)(\/.*)?)?$/);
+  const m = chemin.match(/^\/base(?:\/(geler|degeler|acquitter|activer|restaurer|exporter|exports)(\/.*)?)?$/);
   if (!m) return brut("introuvable", 404);
   return baseConsole(requete, env, objet, m[1] ?? "", m[2] ?? "");
 }
 
 /**
  * Après un déploiement, l'objet garde un moment l'ancien code : une action attend qu'il ait celui de ce Worker (409 sinon).
- * Pour toutes les actions, D9 et l'invitation comprises (relecture de la PR 301, point 7).
+ * Pour toutes les actions, l'invitation comprise (relecture de la PR 301, point 7).
  */
 async function codeDeCeDeploiement(env, objet) {
   const versions = await objet.versions();
   const ici = env.VERSION_PORTE?.id ?? null;
   if (ici && versions.porte !== ici) return json({ erreur: "l'objet n'a pas encore le code de ce déploiement : réessayer (jusqu'à cinq minutes)", objet: versions.porte, worker: ici }, 409);
   return null;
-}
-
-async function poserSecrets(requete, objet) {
-  let corps;
-  try {
-    corps = await requete.json();
-  } catch {
-    return brut("corps", 400);
-  }
-  try {
-    const noms = await objet.poserSecrets(corps);
-    return brut(`rangés : ${noms.join(", ")}`);
-  } catch (e) {
-    return brut(String(e?.message ?? e).slice(0, 120), 400);
-  }
 }
 
 async function inviter(requete, objet) {
@@ -754,7 +842,7 @@ async function inviter(requete, objet) {
 }
 
 /**
- * La base de la console : son état, le gel et le dégel, la migration, la restauration, les exports. Avant d'agir, l'objet
+ * La base de la console : son état, le gel et le dégel, la restauration, les exports. Avant d'agir, l'objet
  * doit tourner le code de ce déploiement : après un déploiement, il garde un moment l'ancien.
  */
 async function baseConsole(requete, env, objet, action, suite) {
@@ -792,8 +880,15 @@ async function baseConsole(requete, env, objet, action, suite) {
   } catch {
     // un gel sans raison écrite
   }
-  if (action === "migrer") return essayer("migrer", () => objet.migrer());
-  if (action === "revenir") return essayer("revenir", () => objet.revenir());
+  if (action === "activer") {
+    // base_vide : une personne nommée confirme (X-Megga-Qui), comme à la porte ; sinon refusé, au journal.
+    const qui = quiValide(requete.headers.get("x-megga-qui"));
+    if (corps.base_vide === true && !qui) {
+      await auditer("activer", "refusé : base_vide sans X-Megga-Qui");
+      return json({ erreur: "base_vide : nommer qui confirme (X-Megga-Qui)" }, 400);
+    }
+    return essayer("activer", () => objet.activerOptionB(qui, { base_vide: corps.base_vide === true }));
+  }
   if (action === "restaurer") {
     if (corps.quand !== undefined) {
       const quand = typeof corps.quand === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/.test(corps.quand) ? Date.parse(corps.quand) : NaN;

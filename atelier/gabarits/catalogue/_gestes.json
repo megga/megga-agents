@@ -3,31 +3,113 @@
   "gestes": {
     "documents_notes__chercher": {
       "genre": "lire",
-      "entree": { "type": "object", "properties": { "requete": { "type": "string" } } },
+      "entree": { "type": "object", "properties": { "termes": { "type": "string" } } },
       "applications": {
-        "essai": { "outil": "lire_notes", "champs": { "requete": "requete" } }
+        "essai": { "outil": "lire_notes", "champs": { "termes": "requete" } },
+        "notion": {
+          "outil": "NOTION_SEARCH_NOTION_PAGE",
+          "version": "20261211_00",
+          "champs": { "termes": "query" },
+          "constantes": { "page_size": 20, "filter_value": "page", "filter_property": "object" },
+          "coupe": "notion_recherche"
+        },
+        "confluence": {
+          "outil": "CONFLUENCE_SEARCH_CONTENT",
+          "version": "20261208_00",
+          "champs": { "termes": "query" },
+          "constantes": { "limit": 20 },
+          "coupe": "confluence_recherche"
+        },
+        "coda": {
+          "outil": "list_docs",
+          "champs": { "termes": "query" },
+          "constantes": { "limit": 20 },
+          "coupe": "coda_documents"
+        },
+        "googledocs": {
+          "outil": "GOOGLEDOCS_SEARCH_DOCUMENTS",
+          "version": "20261214_00",
+          "champs": { "termes": "query" },
+          "constantes": { "max_results": 20, "include_trashed": false, "response_detail": "minimal" },
+          "coupe": "docs_recherche"
+        }
       }
     },
     "crm__chercher_contact": {
       "genre": "lire",
       "entree": { "type": "object", "properties": { "courriel": { "type": "string" } }, "required": ["courriel"] },
       "applications": {
-        "hubspot": { "outil": "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "version": "20261116_01", "champs": { "courriel": "query" } }
+        "hubspot": {
+          "outil": "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA",
+          "version": "20261211_00",
+          "champs": { "courriel": "query" },
+          "constantes": {
+            "limit": 5,
+            "properties.0": "email",
+            "properties.1": "firstname",
+            "properties.2": "lastname",
+            "properties.3": "jobtitle",
+            "properties.4": "company",
+            "properties.5": "createdate",
+            "properties.6": "lastmodifieddate"
+          },
+          "coupe": "hubspot_contacts"
+        },
+        "pipedrive": { "outil": "search_persons", "champs": { "courriel": "email" }, "coupe": "pipedrive_personnes" },
+        "close": { "outil": "search_contacts", "champs": { "courriel": "text" }, "constantes": { "limit": 5, "exactPhrase": true }, "coupe": "close_contacts" },
+        "folk": { "outil": "search_people", "champs": { "courriel": "email" }, "constantes": { "limit": 5 }, "coupe": "folk_personnes" },
+        "salesforce": {
+          "outil": "SALESFORCE_SEARCH_CONTACTS",
+          "version": "20261211_00",
+          "champs": { "courriel": "email" },
+          "constantes": { "limit": 5, "fields": "Id,Name,FirstName,LastName,Email,Title,Department,Account.Name,CreatedDate,LastModifiedDate" },
+          "coupe": "salesforce_contacts"
+        },
+        "zoho": {
+          "outil": "ZOHO_SEARCH_CONTACTS",
+          "version": "20261214_00",
+          "champs": { "courriel": "email" },
+          "constantes": { "per_page": 5, "fields": "Full_Name,First_Name,Last_Name,Email,Title,Department,Account_Name,Created_Time,Modified_Time" },
+          "coupe": "zoho_contacts"
+        },
+        "attio": { "outil": "ATTIO_PEOPLE_LIST_PERSONS", "version": "20261211_00", "champs": { "courriel": "filter.email_addresses" }, "constantes": { "limit": 5 }, "coupe": "attio_personnes" },
+        "capsule_crm": { "outil": "CAPSULE_CRM_SEARCH_PARTIES", "version": "20261113_00", "champs": { "courriel": "q" }, "constantes": { "perPage": 5 }, "coupe": "capsule_parties" }
       }
     },
     "crm__creer_contact": {
       "genre": "engager",
       "entree": {
         "type": "object",
-        "properties": { "courriel": { "type": "string" }, "prenom": { "type": "string" }, "nom": { "type": "string" } },
+        "properties": {
+          "courriel": { "type": "string" },
+          "prenom": { "type": "string" },
+          "nom": { "type": "string" },
+          "nom_complet": { "type": "string" }
+        },
         "required": ["courriel"]
       },
-      "lus": ["prenom", "nom"],
+      "lus": ["prenom", "nom", "nom_complet"],
       "applications": {
         "hubspot": {
           "outil": "HUBSPOT_CREATE_CONTACT",
-          "version": "20261116_01",
+          "version": "20261211_00",
           "champs": { "courriel": "email", "prenom": "firstname", "nom": "lastname" }
+        },
+        "pipedrive": { "outil": "create_person", "champs": { "courriel": "email", "prenom": "first_name", "nom": "last_name" } },
+        "close": { "outil": "create_contact_ai", "champs": { "courriel": "email", "nom_complet": "name" } },
+        "folk": { "outil": "create_person_ai", "champs": { "courriel": "emails.0", "prenom": "firstName", "nom": "lastName" } },
+        "salesforce": { "outil": "SALESFORCE_CREATE_CONTACT", "version": "20261211_00", "champs": { "courriel": "email", "prenom": "first_name", "nom": "last_name" } },
+        "zoho": { "outil": "ZOHO_CREATE_CONTACT", "version": "20261214_00", "champs": { "courriel": "email", "prenom": "first_name", "nom": "last_name" } },
+        "capsule_crm": {
+          "outil": "CAPSULE_CRM_CREATE_PARTY",
+          "version": "20261113_00",
+          "champs": { "courriel": "emailAddresses.0.address", "prenom": "firstName", "nom": "lastName" },
+          "constantes": { "type": "person" }
+        },
+        "dynamics365": {
+          "outil": "DYNAMICS365_DYNAMICSCRM_CREATE_CONTACT",
+          "version": "20261210_00",
+          "champs": { "courriel": "emailaddress1", "prenom": "firstname", "nom": "lastname" }
         }
       }
     },
@@ -41,10 +123,28 @@
       "applications": {
         "hubspot": {
           "outil": "HUBSPOT_CREATE_TASK",
-          "version": "20261116_01",
+          "version": "20261211_00",
           "champs": { "sujet": "hs_task_subject", "corps": "hs_task_body", "echeance": "hs_timestamp" },
           "libres": ["hs_task_subject", "hs_task_body"],
           "constantes": { "hs_task_type": "EMAIL" }
+        },
+        "pipedrive": {
+          "outil": "create_activity",
+          "champs": { "sujet": "subject", "corps": "note", "echeance": "due_date" },
+          "libres": ["subject", "note"]
+        },
+        "attio": { "outil": "ATTIO_CREATE_TASK", "version": "20261211_00", "champs": { "sujet": "content", "echeance": "deadline_at" }, "libres": ["content"] },
+        "capsule_crm": {
+          "outil": "CAPSULE_CRM_CREATE_TASK",
+          "version": "20261113_00",
+          "champs": { "sujet": "description", "corps": "detail", "echeance": "dueOn" },
+          "libres": ["description", "detail"]
+        },
+        "dynamics365": {
+          "outil": "DYNAMICS365_CREATE_TASK",
+          "version": "20261210_00",
+          "champs": { "sujet": "subject", "corps": "description", "echeance": "scheduled_end" },
+          "libres": ["subject", "description"]
         }
       }
     },
@@ -52,7 +152,14 @@
       "genre": "lire",
       "entree": { "type": "object", "properties": { "ticket": { "type": "string" } }, "required": ["ticket"] },
       "applications": {
-        "zendesk": { "outil": "ZENDESK_GET_TICKET_COMMENTS", "version": "20261208_00", "champs": { "ticket": "ticket_id" }, "entiers": ["ticket_id"] }
+        "zendesk": { "outil": "ZENDESK_GET_TICKET_COMMENTS", "version": "20261208_00", "champs": { "ticket": "ticket_id" }, "entiers": ["ticket_id"], "coupe": "zendesk_commentaires" },
+        "freshservice": {
+          "outil": "ai_get_ticket",
+          "champs": { "ticket": "ticket_id" },
+          "entiers": ["ticket_id"],
+          "constantes": { "include_conversations": "yes" },
+          "coupe": "freshservice_ticket"
+        }
       }
     },
     "support_client__repondre": {
@@ -66,12 +173,22 @@
           "libres": ["body"],
           "entiers": ["ticket_id"],
           "constantes": { "public": true }
+        },
+        "freshservice": {
+          "outil": "ai_reply_to_ticket",
+          "champs": { "ticket": "ticket_id", "corps": "body" },
+          "libres": ["body"],
+          "entiers": ["ticket_id"]
         }
       }
     },
     "reseaux_sociaux__publier": {
       "genre": "engager",
-      "entree": { "type": "object", "properties": { "texte": { "type": "string" } }, "required": ["texte"] },
+      "entree": {
+        "type": "object",
+        "properties": { "texte": { "type": "string" }, "titre": { "type": "string" }, "communaute": { "type": "string" }, "tableau": { "type": "string" }, "image": { "type": "string" } },
+        "required": ["texte"]
+      },
       "applications": {
         "linkedin": {
           "outil": "LINKEDIN_CREATE_LINKED_IN_POST",
@@ -80,10 +197,61 @@
           "libres": ["commentary"],
           "constantes": { "visibility": "PUBLIC", "lifecycleState": "PUBLISHED" },
           "identite": { "author": "linkedin_personne" }
+        },
+        "reddit": {
+          "outil": "REDDIT_CREATE_REDDIT_POST",
+          "version": "20261214_00",
+          "champs": { "texte": "text", "titre": "title", "communaute": "subreddit" },
+          "libres": ["text", "title"],
+          "constantes": { "kind": "self" },
+          "communautes_reddit": ["subreddit"]
+        },
+        "pinterest": {
+          "outil": "PINTEREST_CREATE_PIN",
+          "version": "20261123_00",
+          "champs": { "texte": "description", "titre": "title", "tableau": "board_id", "image": "media_source.url" },
+          "libres": ["description", "title"],
+          "constantes": { "media_source.source_type": "image_url" },
+          "tableaux_pinterest": ["board_id"]
         }
       }
     },
     "publicite__rapport": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "compte": { "type": "string" } } },
+      "applications": {
+        "googleads": {
+          "outil": "GOOGLEADS_SEARCH_GAQL",
+          "version": "20261125_00",
+          "champs": {},
+          "constantes": {
+            "query": "SELECT campaign.name, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM campaign WHERE segments.date DURING LAST_7_DAYS ORDER BY metrics.cost_micros DESC LIMIT 50"
+          }
+        },
+        "metaads": {
+          "outil": "METAADS_GET_INSIGHTS",
+          "version": "20261211_00",
+          "champs": { "compte": "object_id" },
+          "constantes": { "level": "campaign", "date_preset": "last_7d", "fields": "campaign_name,impressions,clicks,spend,actions", "sort.0": "spend_descending", "limit": 50 },
+          "comptes_meta_ads": ["object_id"],
+          "coupe": "metaads_insights_semaine"
+        },
+        "tiktok_ads": {
+          "outil": "TIKTOK_ADS_GET_REPORT_INTEGRATED",
+          "version": "20261204_00",
+          "champs": { "compte": "advertiser_id" },
+          "constantes": {
+            "report_type": "BASIC", "data_level": "AUCTION_CAMPAIGN", "dimensions.0": "campaign_id",
+            "metrics.0": "campaign_name", "metrics.1": "spend", "metrics.2": "impressions", "metrics.3": "clicks", "metrics.4": "conversion",
+            "order_field": "spend", "order_type": "DESC", "page_size": 50
+          },
+          "dates": { "start_date": "il_y_a_7_jours", "end_date": "hier" },
+          "annonceurs_tiktok": ["advertiser_id"],
+          "coupe": "tiktok_rapport_semaine"
+        }
+      }
+    },
+    "publicite__budget": {
       "genre": "lire",
       "entree": { "type": "object", "properties": {} },
       "applications": {
@@ -92,7 +260,7 @@
           "version": "20261125_00",
           "champs": {},
           "constantes": {
-            "query": "SELECT campaign.name, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM campaign WHERE segments.date DURING LAST_7_DAYS"
+            "query": "SELECT customer.time_zone, campaign.name, campaign_budget.amount_micros, metrics.cost_micros FROM campaign WHERE campaign.status = 'ENABLED' AND segments.date DURING THIS_MONTH ORDER BY metrics.cost_micros DESC LIMIT 50"
           }
         }
       }
@@ -128,14 +296,24 @@
     },
     "facturation_paiement__factures_ouvertes": {
       "genre": "lire",
-      "entree": { "type": "object", "properties": {} },
+      "entree": { "type": "object", "properties": { "organisation": { "type": "string" } } },
       "applications": {
         "stripe": {
           "outil": "STRIPE_LIST_INVOICES",
-          "version": "20261208_00",
+          "version": "20261210_00",
           "champs": {},
-          "constantes": { "status": "open", "limit": 25 }
-        }
+          "constantes": { "status": "open", "limit": 20 }
+        },
+        "invoiceninja": { "outil": "list_invoices", "champs": {}, "constantes": { "payment_state": "unpaid", "per_page": 20 }, "coupe": "invoiceninja_factures" },
+        "zoho_invoice": {
+          "outil": "ZOHO_INVOICE_LIST_INVOICES",
+          "version": "20261119_00",
+          "champs": { "organisation": "organization_id" },
+          "constantes": { "status": "unpaid", "per_page": 20 },
+          "organisations_zoho": ["organization_id"],
+          "coupe": "zoho_invoice_factures"
+        },
+        "chargebee": { "outil": "list_invoices", "champs": {}, "constantes": { "status": "payment_due", "limit": 20 }, "coupe": "chargebee_factures" }
       }
     },
     "comptabilite__compte_resultat": {
@@ -156,9 +334,281 @@
       "applications": {
         "hubspot": {
           "outil": "HUBSPOT_LIST_DEALS",
-          "version": "20261116_01",
+          "version": "20261211_00",
           "champs": {},
-          "constantes": { "limit": 25, "properties.0": "dealname", "properties.1": "amount", "properties.2": "dealstage", "properties.3": "closedate", "properties.4": "pipeline", "properties.5": "hs_lastmodifieddate" }
+          "constantes": { "limit": 20, "properties.0": "dealname", "properties.1": "amount", "properties.2": "dealstage", "properties.3": "closedate", "properties.4": "pipeline", "properties.5": "hs_lastmodifieddate" }
+        },
+        "pipedrive": { "outil": "list_deals", "champs": {}, "coupe": "pipedrive_affaires" },
+        "close": { "outil": "list_opportunities", "champs": {}, "constantes": { "statusType": "active", "limit": 20 }, "coupe": "close_affaires" },
+        "salesforce": {
+          "outil": "SALESFORCE_LIST_OPPORTUNITIES",
+          "version": "20261211_00",
+          "champs": {},
+          "constantes": { "query": "SELECT Name, StageName, Amount, CloseDate, Probability, ForecastCategoryName, LastActivityDate, LastModifiedDate, Account.Name FROM Opportunity WHERE IsClosed = false ORDER BY LastModifiedDate DESC LIMIT 20" },
+          "coupe": "salesforce_affaires"
+        },
+        "zoho": {
+          "outil": "ZOHO_LIST_DEALS",
+          "version": "20261214_00",
+          "champs": {},
+          "constantes": { "per_page": 20, "fields": "Deal_Name,Stage,Amount,Closing_Date,Probability,Account_Name,Modified_Time", "sort_by": "Modified_Time", "sort_order": "desc" },
+          "coupe": "zoho_affaires"
+        },
+        "attio": {
+          "outil": "ATTIO_LIST_DEAL_RECORDS",
+          "version": "20261211_00",
+          "champs": {},
+          "constantes": { "limit": 20, "sorts.0.attribute": "created_at", "sorts.0.direction": "desc" },
+          "coupe": "attio_affaires"
+        },
+        "dynamics365": {
+          "outil": "DYNAMICS365_QUERY_OPPORTUNITIES",
+          "version": "20261210_00",
+          "champs": {},
+          "constantes": { "top": 20, "filter": "statecode eq 0", "select": "name,estimatedvalue,estimatedclosedate,closeprobability,stepname,modifiedon", "orderby": "modifiedon desc" },
+          "coupe": "dynamics_affaires"
+        }
+      }
+    },
+    "crm__noter_contact": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "fiche": { "type": "string" }, "corps": { "type": "string" }, "titre": { "type": "string" }, "quand": { "type": "string" } },
+        "required": ["fiche", "corps"]
+      },
+      "applications": {
+        "hubspot": {
+          "outil": "HUBSPOT_CREATE_NOTE",
+          "version": "20261211_00",
+          "champs": { "fiche": "associations.0.to.id", "corps": "hs_note_body", "quand": "hs_timestamp" },
+          "libres": ["hs_note_body"],
+          "constantes": { "associations.0.types.0.associationCategory": "HUBSPOT_DEFINED", "associations.0.types.0.associationTypeId": 202 },
+          "contacts_hubspot": ["associations.0.to.id"]
+        },
+        "salesforce": {
+          "outil": "SALESFORCE_CREATE_NOTE",
+          "version": "20261211_00",
+          "champs": { "fiche": "parent_id", "corps": "body", "titre": "title" },
+          "libres": ["body", "title"],
+          "fiches_salesforce": ["parent_id"]
+        },
+        "capsule_crm": {
+          "outil": "CAPSULE_CRM_CREATE_ENTRY",
+          "version": "20261113_00",
+          "champs": { "fiche": "party.id", "corps": "content" },
+          "libres": ["content"],
+          "constantes": { "type": "note" },
+          "fiches_capsule": ["party.id"]
+        },
+        "pipedrive": { "outil": "add_note", "champs": { "fiche": "person_id", "corps": "content" }, "libres": ["content"], "personnes_pipedrive": ["person_id"] }
+      }
+    },
+    "crm__noter_affaire": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "affaire": { "type": "string" }, "corps": { "type": "string" }, "titre": { "type": "string" }, "quand": { "type": "string" } },
+        "required": ["affaire", "corps"]
+      },
+      "applications": {
+        "hubspot": {
+          "outil": "HUBSPOT_CREATE_NOTE",
+          "version": "20261211_00",
+          "champs": { "affaire": "associations.0.to.id", "corps": "hs_note_body", "quand": "hs_timestamp" },
+          "libres": ["hs_note_body"],
+          "constantes": { "associations.0.types.0.associationCategory": "HUBSPOT_DEFINED", "associations.0.types.0.associationTypeId": 214 },
+          "affaires_hubspot": ["associations.0.to.id"]
+        },
+        "salesforce": {
+          "outil": "SALESFORCE_CREATE_NOTE",
+          "version": "20261211_00",
+          "champs": { "affaire": "parent_id", "corps": "body", "titre": "title" },
+          "libres": ["body", "title"],
+          "affaires_salesforce": ["parent_id"]
+        },
+        "capsule_crm": {
+          "outil": "CAPSULE_CRM_CREATE_ENTRY",
+          "version": "20261113_00",
+          "champs": { "affaire": "opportunity.id", "corps": "content" },
+          "libres": ["content"],
+          "constantes": { "type": "note" },
+          "entiers": ["opportunity.id"]
+        },
+        "dynamics365": {
+          "outil": "DYNAMICS365_CREATE_ANNOTATION",
+          "version": "20261210_00",
+          "champs": { "affaire": "parent_id", "corps": "note_text", "titre": "subject" },
+          "libres": ["note_text", "subject"],
+          "constantes": { "parent_type": "opportunity" },
+          "affaires_dynamics": ["parent_id"]
+        }
+      }
+    },
+    "crm__creer_affaire": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "titre": { "type": "string" }, "montant": { "type": "number" }, "etape": { "type": "string" }, "cloture": { "type": "string" } },
+        "required": ["titre"]
+      },
+      "lus": ["montant"],
+      "applications": {
+        "hubspot": {
+          "outil": "HUBSPOT_CREATE_DEAL",
+          "version": "20261211_00",
+          "champs": { "titre": "dealname", "montant": "amount", "etape": "dealstage", "cloture": "closedate" },
+          "libres": ["dealname"],
+          "constantes": { "pipeline": "default" },
+          "etapes_hubspot": ["dealstage"]
+        },
+        "dynamics365": {
+          "outil": "DYNAMICS365_DYNAMICSCRM_CREATE_OPPORTUNITY",
+          "version": "20261210_00",
+          "champs": { "titre": "name", "montant": "estimatedvalue", "cloture": "estimatedclosedate" },
+          "libres": ["name"]
+        },
+        "pipedrive": { "outil": "create_deal", "champs": { "titre": "title", "montant": "value", "cloture": "expected_close_date" }, "libres": ["title"] }
+      }
+    },
+    "crm__taches_ouvertes": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "jusquau": { "type": "string" } } },
+      "applications": {
+        "hubspot": {
+          "outil": "HUBSPOT_SEARCH_CRM_OBJECTS_BY_CRITERIA",
+          "version": "20261211_00",
+          "champs": { "jusquau": "filterGroups.0.filters.1.value" },
+          "constantes": {
+            "objectType": "tasks",
+            "limit": 20,
+            "filterGroups.0.filters.0.propertyName": "hs_task_status",
+            "filterGroups.0.filters.0.operator": "NEQ",
+            "filterGroups.0.filters.0.value": "COMPLETED",
+            "filterGroups.0.filters.1.propertyName": "hs_timestamp",
+            "filterGroups.0.filters.1.operator": "LT",
+            "properties.0": "hs_task_subject",
+            "properties.1": "hs_task_status",
+            "properties.2": "hs_task_priority",
+            "properties.3": "hs_timestamp"
+          },
+          "coupe": "hubspot_taches"
+        },
+        "salesforce": {
+          "outil": "SALESFORCE_RUN_SOQL_QUERY",
+          "version": "20261211_00",
+          "champs": {},
+          "constantes": {
+            "query": "SELECT Subject, Status, Priority, ActivityDate, What.Name, Who.Name FROM Task USING SCOPE mine WHERE IsClosed = false AND ActivityDate <= TODAY ORDER BY ActivityDate LIMIT 20"
+          },
+          "coupe": "salesforce_taches"
+        },
+        "zoho": {
+          "outil": "ZOHO_SEARCH_TASKS",
+          "version": "20261214_00",
+          "champs": {},
+          "constantes": { "criteria": "(Status:not_equal:Completed)", "per_page": 20, "fields": "Subject,Status,Priority,Due_Date,What_Id,Who_Id" },
+          "coupe": "zoho_taches"
+        },
+        "dynamics365": {
+          "outil": "DYNAMICS365_QUERY_TASKS",
+          "version": "20261210_00",
+          "champs": {},
+          "constantes": {
+            "top": 20,
+            "filter": "statecode eq 0 and Microsoft.Dynamics.CRM.EqualUserId(PropertyName='ownerid')",
+            "select": "subject,scheduledend,prioritycode,statecode",
+            "orderby": "scheduledend asc"
+          },
+          "coupe": "dynamics_taches"
+        },
+        "capsule_crm": {
+          "outil": "CAPSULE_CRM_LIST_TASKS",
+          "version": "20261113_00",
+          "champs": {},
+          "constantes": { "status.0": "open", "perPage": 20 },
+          "coupe": "capsule_taches"
+        },
+        "attio": {
+          "outil": "ATTIO_GET_V2_TASKS",
+          "version": "20261211_00",
+          "champs": {},
+          "constantes": { "is_completed": false, "limit": 20, "sort": "created_at:desc" },
+          "coupe": "attio_taches"
+        },
+        "close": {
+          "outil": "list_tasks",
+          "champs": { "jusquau": "dueTo" },
+          "constantes": { "view": "inbox", "isComplete": "false", "limit": 20 },
+          "coupe": "close_taches"
+        },
+        "folk": {
+          "outil": "list_tasks",
+          "champs": { "jusquau": "dueBefore" },
+          "constantes": { "onlyMine": true, "status": "open", "limit": 20 },
+          "coupe": "folk_taches"
+        },
+        "pipedrive": { "outil": "list_activities", "champs": { "jusquau": "due_before" }, "coupe": "pipedrive_taches" }
+      }
+    },
+    "crm__affaire_ouverte": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "courriel": { "type": "string" } }, "required": ["courriel"] },
+      "applications": {
+        "pipedrive": { "outil": "search_open_deals", "champs": { "courriel": "email" }, "coupe": "pipedrive_affaires_ouvertes" }
+      }
+    },
+    "crm__noter_affaire_lue": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "fiche": { "type": "string" }, "corps": { "type": "string" } }, "required": ["fiche", "corps"] },
+      "applications": {
+        "pipedrive": { "outil": "add_note", "champs": { "fiche": "deal_id", "corps": "content" }, "libres": ["content"], "affaires_pipedrive": ["deal_id"] }
+      }
+    },
+    "crm__modifier_etape": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "fiche": { "type": "string" }, "etape": { "type": "string" }, "etape_actuelle": { "type": "string" } },
+        "required": ["fiche", "etape", "etape_actuelle"]
+      },
+      "lus": ["etape", "etape_actuelle"],
+      "applications": {
+        "pipedrive": {
+          "outil": "update_deal_stage",
+          "champs": { "fiche": "id", "etape": "stage", "etape_actuelle": "current_stage" },
+          "affaires_pipedrive": ["id"]
+        }
+      }
+    },
+    "crm__creer_tache_affaire_lue": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "fiche": { "type": "string" }, "sujet": { "type": "string" }, "corps": { "type": "string" }, "echeance": { "type": "string" } },
+        "required": ["fiche", "sujet", "echeance"]
+      },
+      "applications": {
+        "pipedrive": {
+          "outil": "create_activity",
+          "champs": { "fiche": "deal_id", "sujet": "subject", "corps": "note", "echeance": "due_date" },
+          "libres": ["subject", "note"],
+          "affaires_pipedrive": ["deal_id"]
+        }
+      }
+    },
+    "crm__echeances_affaires": {
+      "genre": "lire",
+      "entree": {
+        "type": "object",
+        "properties": { "tunnel": { "type": "string" }, "champ": { "type": "string" }, "aujourdhui": { "type": "string" }, "jours": { "type": "integer" } },
+        "required": ["tunnel", "champ", "aujourdhui", "jours"]
+      },
+      "applications": {
+        "pipedrive": {
+          "outil": "list_deals_due",
+          "champs": { "tunnel": "pipeline", "champ": "field", "aujourdhui": "today", "jours": "days" },
+          "coupe": "pipedrive_echeances"
         }
       }
     },
@@ -171,6 +621,13 @@
           "version": "20261208_00",
           "champs": {},
           "constantes": { "query": "type:ticket created>7days", "per_page": 25, "sort_by": "created_at" }
+        },
+        "freshservice": {
+          "outil": "ai_search_tickets",
+          "champs": {},
+          "constantes": { "per_page": 25 },
+          "dates": { "updated_since": "il_y_a_7_jours" },
+          "coupe": "freshservice_tickets"
         }
       }
     },
@@ -196,6 +653,404 @@
           "version": "20261129_00",
           "champs": {},
           "constantes": { "count": 5, "exclude_fields.0": "reports._links" }
+        },
+        "brevo": {
+          "outil": "list_email_campaigns",
+          "champs": {},
+          "constantes": { "type": "classic", "status": "sent", "limit": 5, "sort": "desc", "exclude_html_content": true },
+          "coupe": "brevo_campagnes"
+        },
+        "mailerlite": { "outil": "list_campaigns", "champs": {}, "constantes": { "status": "sent", "limit": 10 }, "coupe": "mailerlite_campagnes" },
+        "kit": { "outil": "KIT_LIST_BROADCAST_STATS", "version": "20261210_00", "champs": {}, "constantes": { "status": "completed", "per_page": 5 }, "coupe": "kit_diffusions" },
+        "omnisend": { "outil": "OMNISEND_LIST_CAMPAIGNS", "version": "20261211_00", "champs": {}, "constantes": { "status": "sent", "type": "regular", "limit": 5 }, "coupe": "omnisend_campagnes" }
+      }
+    },
+    "comptabilite__factures_en_retard": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "organisation": { "type": "string" } } },
+      "applications": {
+        "quickbooks": {
+          "outil": "QUICKBOOKS_QUERY_INVOICES",
+          "version": "20261207_00",
+          "champs": {},
+          "constantes": { "status": "Overdue", "max_results": 25 }
+        },
+        "odoo": {
+          "outil": "odoo_find_invoices",
+          "champs": {},
+          "constantes": { "move_types.0": "out_invoice", "state": "posted", "payment_states.0": "not_paid", "payment_states.1": "partial", "limit": 20 },
+          "dates": { "due_date_to": "hier" },
+          "coupe": "odoo_factures"
+        },
+        "freeagent": { "outil": "FREEAGENT_LIST_INVOICES", "version": "20261123_00", "champs": {}, "constantes": { "view": "overdue", "per_page": 20 }, "coupe": "freeagent_factures" },
+        "zoho_books": {
+          "outil": "ZOHO_BOOKS_LIST_INVOICES",
+          "version": "20261211_00",
+          "champs": { "organisation": "organization_id" },
+          "constantes": { "status": "overdue", "per_page": 20, "sort_column": "due_date", "sort_order": "A" },
+          "organisations_zoho": ["organization_id"],
+          "coupe": "zoho_books_factures"
+        }
+      }
+    },
+    "comptabilite__factures_a_payer": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "organisation": { "type": "string" } } },
+      "applications": {
+        "quickbooks": {
+          "outil": "QUICKBOOKS_QUERY_BILLS",
+          "version": "20261207_00",
+          "champs": {},
+          "constantes": { "query": "SELECT * FROM Bill WHERE Balance > '0' ORDER BY DueDate MAXRESULTS 20" },
+          "coupe": "quickbooks_factures_fournisseurs"
+        },
+        "zoho_books": {
+          "outil": "ZOHO_BOOKS_LIST_BILLS",
+          "version": "20261211_00",
+          "champs": { "organisation": "organization_id" },
+          "constantes": { "per_page": 20, "sort_column": "balance", "sort_order": "D" },
+          "organisations_zoho": ["organization_id"],
+          "coupe": "zoho_books_factures_fournisseurs"
+        },
+        "freeagent": { "outil": "FREEAGENT_LIST_BILLS", "version": "20261123_00", "champs": {}, "constantes": { "view": "open_or_overdue", "per_page": 20 }, "coupe": "freeagent_factures_fournisseurs" },
+        "odoo": {
+          "outil": "odoo_find_invoices",
+          "champs": {},
+          "constantes": { "move_types.0": "in_invoice", "state": "posted", "payment_states.0": "not_paid", "payment_states.1": "partial", "limit": 20 },
+          "coupe": "odoo_factures"
+        }
+      }
+    },
+    "comptabilite__creances_agees": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "organisation": { "type": "string" } } },
+      "applications": {
+        "quickbooks": {
+          "outil": "QUICKBOOKS_GET_AGED_RECEIVABLES_REPORT",
+          "version": "20261207_00",
+          "champs": {},
+          "constantes": { "arpaid": "Unpaid" }
+        },
+        "zoho_books": {
+          "outil": "ZOHO_BOOKS_LIST_INVOICES",
+          "version": "20261211_00",
+          "champs": { "organisation": "organization_id" },
+          "constantes": { "status": "unpaid", "per_page": 20, "sort_column": "due_date", "sort_order": "A" },
+          "organisations_zoho": ["organization_id"],
+          "coupe": "zoho_books_factures"
+        },
+        "freeagent": { "outil": "FREEAGENT_LIST_INVOICES", "version": "20261123_00", "champs": {}, "constantes": { "view": "open_or_overdue", "per_page": 20 }, "coupe": "freeagent_factures" },
+        "odoo": {
+          "outil": "odoo_find_invoices",
+          "champs": {},
+          "constantes": { "move_types.0": "out_invoice", "state": "posted", "payment_states.0": "not_paid", "payment_states.1": "partial", "limit": 20 },
+          "coupe": "odoo_factures"
+        }
+      }
+    },
+    "comptabilite__bilan": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "quickbooks": {
+          "outil": "QUICKBOOKS_GET_BALANCE_SHEET_REPORT",
+          "version": "20261207_00",
+          "champs": {},
+          "constantes": { "date_macro": "Last Month", "summarize_column_by": "Total" }
+        },
+        "freeagent": { "outil": "FREEAGENT_LIST_ACCOUNTING_BALANCE_SHEET", "version": "20261123_00", "champs": {}, "dates": { "as_at_date": "fin_du_mois_dernier" } }
+      }
+    },
+    "messagerie_equipe__messages_veille": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "slack": {
+          "outil": "SLACK_SEARCH_MESSAGES",
+          "version": "20261208_00",
+          "champs": {},
+          "constantes": { "query": "during:yesterday", "count": 25, "sort": "timestamp", "sort_dir": "desc" }
+        },
+        "microsoft_teams": {
+          "outil": "MICROSOFT_TEAMS_SEARCH_MESSAGES",
+          "version": "20261211_00",
+          "champs": {},
+          "constantes": { "query": "sent>=today-1 AND sent<today", "size": 25, "enable_top_results": false },
+          "coupe": "teams_messages_veille"
+        }
+      }
+    },
+    "facturation_paiement__repondre_litige": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "litige": { "type": "string" }, "texte": { "type": "string" } },
+        "required": ["litige", "texte"]
+      },
+      "applications": {
+        "stripe": {
+          "outil": "STRIPE_UPDATE_DISPUTE",
+          "version": "20261210_00",
+          "champs": { "litige": "dispute", "texte": "evidence.uncategorized_text" },
+          "libres": ["evidence.uncategorized_text"],
+          "constantes": { "submit": false },
+          "litiges": ["dispute"]
+        }
+      }
+    },
+    "facturation_paiement__paiements_echoues": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "stripe": {
+          "outil": "STRIPE_GET_EVENTS",
+          "version": "20261210_00",
+          "champs": {},
+          "constantes": { "type": "invoice.payment_failed", "limit": 20 },
+          "coupe": "stripe_paiements_echoues"
+        },
+        "chargebee": { "outil": "list_transactions", "champs": {}, "constantes": { "status": "failure", "limit": 20 }, "coupe": "chargebee_paiements_echoues" }
+      }
+    },
+    "facturation_paiement__abonnements": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "organisation": { "type": "string" } } },
+      "applications": {
+        "stripe": { "outil": "STRIPE_LIST_SUBSCRIPTIONS", "version": "20261210_00", "champs": {}, "constantes": { "limit": 20 }, "coupe": "stripe_abonnements" },
+        "zoho_invoice": {
+          "outil": "ZOHO_INVOICE_LIST_RECURRING_INVOICES",
+          "version": "20261119_00",
+          "champs": { "organisation": "organization_id" },
+          "constantes": { "filter_by": "Status.Active", "per_page": 20 },
+          "organisations_zoho": ["organization_id"],
+          "coupe": "zoho_invoice_abonnements"
+        },
+        "invoiceninja": { "outil": "list_recurring_invoices", "champs": {}, "constantes": { "schedule_state": "active", "per_page": 20 }, "coupe": "invoiceninja_abonnements" }
+      }
+    },
+    "gestion_projet__creer_tache": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "titre": { "type": "string" }, "description": { "type": "string" }, "equipe": { "type": "string" }, "echeance": { "type": "string" } },
+        "required": ["titre", "equipe"]
+      },
+      "applications": {
+        "linear": {
+          "outil": "LINEAR_CREATE_LINEAR_ISSUE",
+          "version": "20261211_01",
+          "champs": { "titre": "title", "description": "description", "equipe": "team_id", "echeance": "due_date" },
+          "libres": ["title", "description"],
+          "uuids": ["team_id"]
+        },
+        "trello": {
+          "outil": "TRELLO_ADD_CARDS",
+          "version": "20261211_00",
+          "champs": { "titre": "name", "description": "desc", "equipe": "idList", "echeance": "due" },
+          "libres": ["name", "desc"],
+          "listes_trello": ["idList"]
+        },
+        "asana": {
+          "outil": "ASANA_CREATE_A_TASK",
+          "version": "20261116_01",
+          "champs": { "titre": "data.name", "description": "data.notes", "equipe": "data.projects.0", "echeance": "data.due_on" },
+          "libres": ["data.name", "data.notes"],
+          "projets_asana": ["data.projects.0"]
+        },
+        "clickup": {
+          "outil": "CLICKUP_CREATE_TASK",
+          "version": "20261211_00",
+          "champs": { "titre": "name", "description": "description", "equipe": "list_id" },
+          "libres": ["name", "description"],
+          "listes_clickup": ["list_id"]
+        },
+        "jira": {
+          "outil": "JIRA_CREATE_ISSUE",
+          "version": "20261207_00",
+          "champs": { "titre": "summary", "description": "description", "equipe": "project_key", "echeance": "due_date" },
+          "libres": ["summary", "description"],
+          "projets_jira": ["project_key"],
+          "constantes": { "issue_type": "Task" }
+        },
+        "monday": {
+          "outil": "MONDAY_CREATE_ITEM",
+          "version": "20261203_00",
+          "champs": { "titre": "item_name", "equipe": "board_id" },
+          "libres": ["item_name"],
+          "tableaux_monday": ["board_id"]
+        },
+        "microsoft_planner": {
+          "outil": "MICROSOFT_PLANNER_CREATE_TASK",
+          "version": "00000000_00",
+          "champs": { "titre": "title", "equipe": "plan_id" },
+          "libres": ["title"],
+          "plans_planner": ["plan_id"]
+        }
+      }
+    },
+    "documents_notes__creer_page": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "document": { "type": "string" }, "page": { "type": "string" }, "titre": { "type": "string" }, "corps": { "type": "string" } },
+        "required": ["page", "titre"]
+      },
+      "applications": {
+        "notion": {
+          "outil": "NOTION_CREATE_NOTION_PAGE",
+          "version": "20261211_00",
+          "champs": { "page": "parent_id", "titre": "title", "corps": "markdown" },
+          "libres": ["title", "markdown"],
+          "uuids": ["parent_id"]
+        },
+        "coda": {
+          "outil": "create_page",
+          "champs": { "document": "docId", "page": "parentPageId", "titre": "name", "corps": "content" },
+          "libres": ["name", "content"],
+          "constantes": { "contentFormat": "markdown" },
+          "documents_coda": ["docId"],
+          "pages_coda": ["parentPageId"]
+        }
+      }
+    },
+    "tableurs_bases__ajouter_ligne": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": {
+          "base": { "type": "string" },
+          "table": { "type": "string" },
+          "colonne_1": { "type": "string" }, "valeur_1": { "type": "string" },
+          "colonne_2": { "type": "string" }, "valeur_2": { "type": "string" },
+          "colonne_3": { "type": "string" }, "valeur_3": { "type": "string" },
+          "colonne_4": { "type": "string" }, "valeur_4": { "type": "string" },
+          "colonne_5": { "type": "string" }, "valeur_5": { "type": "string" },
+          "colonne_6": { "type": "string" }, "valeur_6": { "type": "string" },
+          "colonne_7": { "type": "string" }, "valeur_7": { "type": "string" },
+          "colonne_8": { "type": "string" }, "valeur_8": { "type": "string" }
+        },
+        "required": ["base", "table", "colonne_1", "valeur_1"]
+      },
+      "applications": {
+        "airtable": {
+          "outil": "AIRTABLE_CREATE_RECORDS",
+          "version": "20261116_00",
+          "champs": { "base": "baseId", "table": "tableIdOrName" },
+          "bases_airtable": ["baseId"],
+          "tables_airtable": ["tableIdOrName"],
+          "cellules": { "colonne_1": "valeur_1", "colonne_2": "valeur_2", "colonne_3": "valeur_3", "colonne_4": "valeur_4", "colonne_5": "valeur_5", "colonne_6": "valeur_6", "colonne_7": "valeur_7", "colonne_8": "valeur_8" }
+        },
+        "googlesheets": {
+          "outil": "GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND",
+          "version": "20261215_00",
+          "champs": { "base": "spreadsheetId" },
+          "classeurs_google": ["spreadsheetId"],
+          "grille": { "onglet": "table" },
+          "constantes": { "valueInputOption": "RAW", "insertDataOption": "INSERT_ROWS", "majorDimension": "ROWS" },
+          "cellules": { "colonne_1": "valeur_1", "colonne_2": "valeur_2", "colonne_3": "valeur_3", "colonne_4": "valeur_4", "colonne_5": "valeur_5", "colonne_6": "valeur_6", "colonne_7": "valeur_7", "colonne_8": "valeur_8" }
+        }
+      }
+    },
+    "tableurs_bases__lire_table": {
+      "genre": "lire",
+      "entree": {
+        "type": "object",
+        "properties": { "base": { "type": "string" }, "table": { "type": "string" } },
+        "required": ["base", "table"]
+      },
+      "applications": {
+        "airtable": {
+          "outil": "AIRTABLE_LIST_RECORDS",
+          "version": "20261116_00",
+          "champs": { "base": "baseId", "table": "tableIdOrName" },
+          "bases_airtable": ["baseId"],
+          "tables_airtable": ["tableIdOrName"],
+          "constantes": { "pageSize": 100, "maxRecords": 100, "cellFormat": "json" },
+          "coupe": "airtable_lignes"
+        },
+        "googlesheets": {
+          "outil": "GOOGLESHEETS_VALUES_GET",
+          "version": "20261215_00",
+          "champs": { "base": "spreadsheet_id", "table": "range" },
+          "classeurs_google": ["spreadsheet_id"],
+          "onglets_google": ["range"],
+          "constantes": { "major_dimension": "ROWS", "value_render_option": "FORMATTED_VALUE" }
+        }
+      }
+    },
+    "tableurs_bases__chercher_ligne": {
+      "genre": "lire",
+      "entree": {
+        "type": "object",
+        "properties": { "base": { "type": "string" }, "table": { "type": "string" }, "colonne": { "type": "string" }, "valeur": { "type": "string" } },
+        "required": ["base", "table", "colonne", "valeur"]
+      },
+      "applications": {
+        "airtable": {
+          "outil": "AIRTABLE_LIST_RECORDS",
+          "version": "20261116_00",
+          "champs": { "base": "baseId", "table": "tableIdOrName" },
+          "bases_airtable": ["baseId"],
+          "tables_airtable": ["tableIdOrName"],
+          "cellules": { "colonne": "valeur" },
+          "constantes": { "pageSize": 20, "maxRecords": 20, "cellFormat": "json" },
+          "coupe": "airtable_trouvees"
+        },
+        "coda": {
+          "outil": "list_rows",
+          "champs": { "base": "docId", "table": "tableIdOrName", "colonne": "filterColumn", "valeur": "filterValue" },
+          "constantes": { "limit": 20, "useColumnNames": true, "valueFormat": "simple", "sortBy": "natural" },
+          "documents_coda": ["docId"],
+          "tables_coda": ["tableIdOrName"],
+          "coupe": "coda_lignes"
+        }
+      }
+    },
+    "tableurs_bases__modifier_ligne": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": {
+          "base": { "type": "string" },
+          "table": { "type": "string" },
+          "ligne": { "type": "string" },
+          "colonne_1": { "type": "string" }, "valeur_1": { "type": "string" },
+          "colonne_2": { "type": "string" }, "valeur_2": { "type": "string" },
+          "colonne_3": { "type": "string" }, "valeur_3": { "type": "string" },
+          "colonne_4": { "type": "string" }, "valeur_4": { "type": "string" },
+          "colonne_5": { "type": "string" }, "valeur_5": { "type": "string" },
+          "colonne_6": { "type": "string" }, "valeur_6": { "type": "string" },
+          "colonne_7": { "type": "string" }, "valeur_7": { "type": "string" },
+          "colonne_8": { "type": "string" }, "valeur_8": { "type": "string" }
+        },
+        "required": ["base", "table", "ligne", "colonne_1", "valeur_1"]
+      },
+      "applications": {
+        "airtable": {
+          "outil": "AIRTABLE_UPDATE_RECORD",
+          "version": "20261116_00",
+          "champs": { "base": "baseId", "table": "tableIdOrName", "ligne": "recordId" },
+          "bases_airtable": ["baseId"],
+          "tables_airtable": ["tableIdOrName"],
+          "lignes_airtable": ["recordId"],
+          "cellules": { "colonne_1": "valeur_1", "colonne_2": "valeur_2", "colonne_3": "valeur_3", "colonne_4": "valeur_4", "colonne_5": "valeur_5", "colonne_6": "valeur_6", "colonne_7": "valeur_7", "colonne_8": "valeur_8" }
+        },
+        "coda": {
+          "outil": "update_row_by_id",
+          "champs": { "base": "docId", "table": "tableIdOrName", "ligne": "rowIdOrName" },
+          "documents_coda": ["docId"],
+          "tables_coda": ["tableIdOrName"],
+          "lignes_coda": ["rowIdOrName"],
+          "cellules": { "colonne_1": "valeur_1", "colonne_2": "valeur_2", "colonne_3": "valeur_3", "colonne_4": "valeur_4", "colonne_5": "valeur_5", "colonne_6": "valeur_6", "colonne_7": "valeur_7", "colonne_8": "valeur_8" }
+        },
+        "googlesheets": {
+          "outil": "GOOGLESHEETS_UPDATE_VALUES_BATCH",
+          "version": "20261215_00",
+          "champs": { "base": "spreadsheet_id" },
+          "classeurs_google": ["spreadsheet_id"],
+          "grille": { "onglet": "table", "ligne": "ligne" },
+          "constantes": { "valueInputOption": "RAW" },
+          "cellules": { "colonne_1": "valeur_1", "colonne_2": "valeur_2", "colonne_3": "valeur_3", "colonne_4": "valeur_4", "colonne_5": "valeur_5", "colonne_6": "valeur_6", "colonne_7": "valeur_7", "colonne_8": "valeur_8" }
         }
       }
     },
@@ -205,9 +1060,674 @@
       "applications": {
         "linear": {
           "outil": "LINEAR_LIST_LINEAR_ISSUES",
-          "version": "20261208_00",
+          "version": "20261211_01",
           "champs": {},
           "constantes": { "first": 25, "include_transitions": false }
+        },
+        "trello": {
+          "outil": "TRELLO_GET_MEMBERS_CARDS_BY_ID_MEMBER",
+          "version": "20261211_00",
+          "champs": {},
+          "constantes": { "idMember": "me", "filter": "open", "limit": "25", "fields": "idShort,name,closed,due,dueComplete,start,dateLastActivity,labels" },
+          "coupe": "trello_cartes"
+        },
+        "jira": {
+          "outil": "JIRA_SEARCH_FOR_ISSUES_USING_JQL_GET",
+          "version": "20261207_00",
+          "champs": {},
+          "constantes": { "jql": "updated >= -30d ORDER BY updated DESC", "max_results": 25, "fields.0": "summary", "fields.1": "status", "fields.2": "priority", "fields.3": "issuetype", "fields.4": "duedate", "fields.5": "created", "fields.6": "updated", "fields.7": "labels", "fields.8": "project" },
+          "coupe": "jira_tickets"
+        },
+        "microsoft_planner": {
+          "outil": "MICROSOFT_PLANNER_LIST_MY_ASSIGNED_TASKS",
+          "version": "00000000_00",
+          "champs": {},
+          "constantes": { "page_size": 25 },
+          "coupe": "planner_taches"
+        }
+      }
+    },
+    "gestion_projet__taches_en_retard": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "jira": {
+          "outil": "JIRA_SEARCH_FOR_ISSUES_USING_JQL_GET",
+          "version": "20261207_00",
+          "champs": {},
+          "constantes": { "jql": "duedate < startOfDay() AND statusCategory != Done ORDER BY duedate ASC", "max_results": 20, "fields.0": "summary", "fields.1": "status", "fields.2": "priority", "fields.3": "issuetype", "fields.4": "duedate", "fields.5": "created", "fields.6": "updated", "fields.7": "labels", "fields.8": "project" },
+          "coupe": "jira_tickets"
+        },
+        "trello": {
+          "outil": "TRELLO_GET_SEARCH",
+          "version": "20261211_00",
+          "champs": {},
+          "constantes": { "query": "due:overdue due:incomplete is:open", "modelTypes": "cards", "idBoards": "mine", "cards_limit": "20", "partial": "false", "card_fields": "idShort,name,closed,due,dueComplete,start,dateLastActivity,labels", "card_board": "false", "card_list": "false", "card_members": "false", "card_attachments": "false" },
+          "coupe": "trello_retard"
+        }
+      }
+    },
+    "referencement__positions": {
+      "genre": "lire",
+      "entree": {
+        "type": "object",
+        "properties": { "site": { "type": "string" }, "debut": { "type": "string" }, "fin": { "type": "string" } },
+        "required": ["site", "debut", "fin"]
+      },
+      "applications": {
+        "google_search_console": {
+          "outil": "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY",
+          "version": "20261116_00",
+          "champs": { "site": "site_url", "debut": "start_date", "fin": "end_date" },
+          "constantes": { "dimensions.0": "query", "row_limit": 25 },
+          "proprietes_search_console": ["site_url"]
+        }
+      }
+    },
+    "formulaires_enquetes__reponses": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "formulaire": { "type": "string" } }, "required": ["formulaire"] },
+      "applications": {
+        "typeform": {
+          "outil": "TYPEFORM_GET_FORM_RESPONSES",
+          "version": "20261201_00",
+          "champs": { "formulaire": "form_id" },
+          "constantes": { "page_size": 25, "response_type.0": "completed" },
+          "formulaires_typeform": ["form_id"],
+          "coupe": "typeform_reponses"
+        },
+        "formbricks": {
+          "outil": "list_responses_ai",
+          "champs": { "formulaire": "surveyId" },
+          "constantes": { "limit": 25, "order": "desc" },
+          "enquetes_formbricks": ["surveyId"],
+          "coupe": "formbricks_reponses"
+        }
+      }
+    },
+    "emailing__brouillon_campagne": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": {
+          "audience": { "type": "string" },
+          "sujet": { "type": "string" },
+          "description": { "type": "string" },
+          "titre": { "type": "string" },
+          "expediteur": { "type": "string" },
+          "nom_expediteur": { "type": "string" },
+          "expediteur_id": { "type": "string" },
+          "modele": { "type": "string" }
+        },
+        "required": ["audience", "sujet", "titre"]
+      },
+      "applications": {
+        "mailchimp": {
+          "outil": "MAILCHIMP_ADD_CAMPAIGN",
+          "version": "20261129_00",
+          "champs": { "audience": "recipients__list__id", "sujet": "settings__subject__line", "description": "settings__preview__text", "titre": "settings__title" },
+          "libres": ["settings__subject__line", "settings__preview__text", "settings__title"],
+          "constantes": { "type": "regular" },
+          "audiences_mailchimp": ["recipients__list__id"]
+        },
+        "mailerlite": {
+          "outil": "create_campaign_draft",
+          "champs": { "audience": "group_ids.0", "sujet": "subject", "titre": "name", "expediteur": "from", "nom_expediteur": "from_name" },
+          "libres": ["subject", "name"],
+          "groupes_mailerlite": ["group_ids.0"],
+          "expediteurs_mailerlite": ["from"],
+          "noms_expediteur_mailerlite": ["from_name"]
+        },
+        "brevo": {
+          "outil": "create_email_campaign",
+          "champs": { "audience": "list_ids.0", "sujet": "subject", "description": "preview_text", "titre": "name", "expediteur_id": "sender_id", "modele": "template_id" },
+          "libres": ["subject", "preview_text", "name"],
+          "entiers": ["sender_id", "template_id"],
+          "listes_brevo": ["list_ids.0"]
+        }
+      }
+    },
+    "rh_recrutement__candidatures": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "poste": { "type": "string" } }, "required": ["poste"] },
+      "applications": {
+        "greenhouse": {
+          "outil": "GREENHOUSE_LIST_APPLICATIONS",
+          "version": "20261101_00",
+          "champs": { "poste": "job_ids.0" },
+          "entiers": ["job_ids.0"],
+          "constantes": { "status": "active", "per_page": 25 },
+          "coupe": "greenhouse_candidatures"
+        },
+        "workable": {
+          "outil": "list_candidates",
+          "champs": { "poste": "shortcode" },
+          "constantes": { "limit": 25 },
+          "shortcodes_workable": ["shortcode"],
+          "coupe": "workable_candidatures"
+        }
+      }
+    },
+    "rh_recrutement__noter_candidat": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "candidat": { "type": "string" }, "corps": { "type": "string" } }, "required": ["candidat", "corps"] },
+      "applications": {
+        "greenhouse": {
+          "outil": "GREENHOUSE_CREATE_NOTE",
+          "version": "20261101_00",
+          "champs": { "candidat": "candidate_id", "corps": "body" },
+          "libres": ["body"],
+          "entiers": ["candidate_id"],
+          "constantes": { "note_type": "NOTE", "visibility": "private" }
+        }
+      }
+    },
+    "ecommerce__commandes_client": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "courriel": { "type": "string" }, "commande": { "type": "string" } }, "required": ["courriel"] },
+      "applications": {
+        "woocommerce": {
+          "outil": "list_orders",
+          "champs": { "courriel": "search" },
+          "filtres": [
+            { "nom": "email_facturation", "champ": "courriel" },
+            { "nom": "id_commande", "champ": "commande" }
+          ],
+          "constantes": { "per_page": 3 }
+        }
+      }
+    },
+    "ecommerce__noter_commande": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "commande": { "type": "string" }, "corps": { "type": "string" } }, "required": ["commande", "corps"] },
+      "applications": {
+        "woocommerce": {
+          "outil": "add_order_note",
+          "champs": { "commande": "id", "corps": "note" },
+          "libres": ["note"],
+          "entiers": ["id"],
+          "constantes": { "customer_note": false }
+        }
+      }
+    },
+    "ecommerce__ventes_semaine": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "woocommerce": {
+          "outil": "get_sales_report",
+          "champs": {},
+          "constantes": { "period": "week" }
+        }
+      }
+    },
+    "ecommerce__ruptures": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "woocommerce": {
+          "outil": "list_products",
+          "champs": {},
+          "constantes": { "stock_status": "outofstock", "per_page": 25 }
+        }
+      }
+    },
+    "developpement__lire_ticket": {
+      "genre": "lire",
+      "entree": {
+        "type": "object",
+        "properties": { "proprietaire": { "type": "string" }, "depot": { "type": "string" }, "ticket": { "type": "string" } },
+        "required": ["proprietaire", "depot", "ticket"]
+      },
+      "applications": {
+        "github": {
+          "outil": "GITHUB_GET_AN_ISSUE",
+          "version": "20261208_00",
+          "champs": { "proprietaire": "owner", "depot": "repo", "ticket": "issue_number" },
+          "entiers": ["issue_number"],
+          "proprietaires_github": ["owner"],
+          "depots_github": ["repo"]
+        }
+      }
+    },
+    "developpement__commenter_ticket": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "proprietaire": { "type": "string" }, "depot": { "type": "string" }, "ticket": { "type": "string" }, "corps": { "type": "string" } },
+        "required": ["proprietaire", "depot", "ticket", "corps"]
+      },
+      "applications": {
+        "github": {
+          "outil": "GITHUB_CREATE_AN_ISSUE_COMMENT",
+          "version": "20261208_00",
+          "champs": { "proprietaire": "owner", "depot": "repo", "ticket": "issue_number", "corps": "body" },
+          "libres": ["body"],
+          "entiers": ["issue_number"],
+          "proprietaires_github": ["owner"],
+          "depots_github": ["repo"]
+        }
+      }
+    },
+    "developpement__lire_pr": {
+      "genre": "lire",
+      "entree": {
+        "type": "object",
+        "properties": { "proprietaire": { "type": "string" }, "depot": { "type": "string" }, "numero": { "type": "string" } },
+        "required": ["proprietaire", "depot", "numero"]
+      },
+      "applications": {
+        "github": {
+          "outil": "GITHUB_GET_A_PULL_REQUEST",
+          "version": "20261208_00",
+          "champs": { "proprietaire": "owner", "depot": "repo", "numero": "pull_number" },
+          "entiers": ["pull_number"],
+          "proprietaires_github": ["owner"],
+          "depots_github": ["repo"],
+          "coupe": "github_pr"
+        },
+        "bitbucket": {
+          "outil": "BITBUCKET_GET_PULL_REQUEST",
+          "version": "20261211_00",
+          "champs": { "proprietaire": "workspace", "depot": "repo_slug", "numero": "pull_request_id" },
+          "entiers": ["pull_request_id"],
+          "espaces_bitbucket": ["workspace"],
+          "depots_bitbucket": ["repo_slug"],
+          "coupe": "bitbucket_pr"
+        }
+      }
+    },
+    "documents_notes__lire_page": {
+      "genre": "lire",
+      "entree": {
+        "type": "object",
+        "properties": { "document": { "type": "string" }, "page": { "type": "string" } },
+        "required": ["page"]
+      },
+      "applications": {
+        "notion": {
+          "outil": "NOTION_FETCH_BLOCK_CONTENTS",
+          "version": "20261211_00",
+          "champs": { "page": "block_id" },
+          "uuids": ["block_id"],
+          "constantes": { "page_size": 100 },
+          "coupe": "notion_blocs"
+        },
+        "confluence": {
+          "outil": "CONFLUENCE_GET_PAGE_BY_ID",
+          "version": "20261208_00",
+          "champs": { "page": "id" },
+          "pages_confluence": ["id"],
+          "coupe": "confluence_page"
+        },
+        "coda": {
+          "outil": "get_page_content",
+          "champs": { "document": "docId", "page": "pageIdOrName" },
+          "constantes": { "outputFormat": "markdown" },
+          "documents_coda": ["docId"],
+          "pages_coda": ["pageIdOrName"],
+          "coupe": "coda_page"
+        },
+        "googledocs": {
+          "outil": "GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT",
+          "version": "20261214_00",
+          "champs": { "page": "document_id" },
+          "documents_google": ["document_id"],
+          "coupe": "docs_texte"
+        }
+      }
+    },
+    "documents_notes__completer_page": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "document": { "type": "string" }, "page": { "type": "string" }, "corps": { "type": "string" } },
+        "required": ["page", "corps"]
+      },
+      "applications": {
+        "notion": {
+          "outil": "NOTION_ADD_MULTIPLE_PAGE_CONTENT",
+          "version": "20261211_00",
+          "champs": { "page": "parent_block_id", "corps": "content_blocks.0.content_block.content" },
+          "libres": ["content_blocks.0.content_block.content"],
+          "constantes": { "content_blocks.0.content_block.block_property": "paragraph" },
+          "uuids": ["parent_block_id"]
+        },
+        "coda": {
+          "outil": "update_page",
+          "champs": { "document": "docId", "page": "pageIdOrName", "corps": "content" },
+          "libres": ["content"],
+          "constantes": { "contentFormat": "markdown", "insertionMode": "append" },
+          "documents_coda": ["docId"],
+          "pages_coda": ["pageIdOrName"]
+        }
+      }
+    },
+    "site_web__creer_article": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "titre": { "type": "string" }, "corps": { "type": "string" } }, "required": ["titre", "corps"] },
+      "applications": {
+        "wordpress": {
+          "outil": "create_blog_post",
+          "champs": { "titre": "title", "corps": "content" },
+          "libres": ["title", "content"],
+          "constantes": { "status": "draft" }
+        },
+        "ghost": {
+          "outil": "ghost_create_post",
+          "champs": { "titre": "title", "corps": "html" },
+          "libres": ["title", "html"],
+          "constantes": { "status": "draft" }
+        }
+      }
+    },
+    "signature_contrats__preparer": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "modele": { "type": "string" }, "titre": { "type": "string" }, "destinataire": { "type": "string" }, "role": { "type": "string" } },
+        "required": ["modele", "titre", "destinataire"]
+      },
+      "applications": {
+        "pandadoc": {
+          "outil": "create_document_from_template",
+          "champs": { "modele": "template_id", "titre": "name", "destinataire": "recipients.0.email", "role": "recipients.0.role" },
+          "libres": ["name"],
+          "documents_pandadoc": ["template_id"],
+          "destinataires_pandadoc": ["recipients.0.email"],
+          "roles_pandadoc": ["recipients.0.role"],
+          "constantes": { "wait_until_ready": false }
+        }
+      }
+    },
+    "signature_contrats__envoyer": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "document": { "type": "string" }, "sujet": { "type": "string" }, "corps": { "type": "string" } }, "required": ["document", "sujet", "corps"] },
+      "applications": {
+        "pandadoc": {
+          "outil": "send_document",
+          "champs": { "document": "document_id", "sujet": "subject", "corps": "message" },
+          "libres": ["subject", "message"],
+          "documents_pandadoc": ["document_id"],
+          "constantes": { "silent": false }
+        }
+      }
+    },
+    "signature_contrats__relancer": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "document": { "type": "string" } }, "required": ["document"] },
+      "applications": {
+        "pandadoc": {
+          "outil": "send_document_reminder",
+          "champs": { "document": "document_id" },
+          "documents_pandadoc": ["document_id"]
+        }
+      }
+    },
+    "suivi_temps__entrees_semaine": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "harvest": {
+          "outil": "HARVEST_REPORT_TIME_BY_CLIENT",
+          "version": "20261216_00",
+          "champs": {},
+          "constantes": { "per_page": 100 },
+          "dates": { "from": "il_y_a_7_jours", "to": "hier" },
+          "coupe": "harvest_temps_clients"
+        },
+        "toggl": {
+          "outil": "time_summary_ai",
+          "champs": {},
+          "constantes": { "group_by": "client" },
+          "dates": { "start_date": "il_y_a_7_jours", "end_date": "hier" },
+          "coupe": "toggl_temps_semaine"
+        }
+      }
+    },
+    "support_client__tickets_en_attente": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "zendesk": {
+          "outil": "ZENDESK_SEARCH_ZENDESK",
+          "version": "20261208_00",
+          "champs": {},
+          "constantes": { "query": "type:ticket status<pending", "per_page": 20, "sort_by": "updated_at", "sort_order": "asc" },
+          "coupe": "zendesk_en_attente"
+        },
+        "freshservice": {
+          "outil": "ai_search_tickets",
+          "champs": {},
+          "constantes": { "query": "status:2" },
+          "coupe": "freshservice_en_attente"
+        }
+      }
+    },
+    "support_client__noter_ticket": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "ticket": { "type": "string" }, "corps": { "type": "string" } }, "required": ["ticket", "corps"] },
+      "applications": {
+        "zendesk": {
+          "outil": "ZENDESK_REPLY_ZENDESK_TICKET",
+          "version": "20261208_00",
+          "champs": { "ticket": "ticket_id", "corps": "body" },
+          "libres": ["body"],
+          "entiers": ["ticket_id"],
+          "constantes": { "public": false }
+        },
+        "freshservice": { "outil": "ai_add_ticket_note", "champs": { "ticket": "ticket_id", "corps": "body" }, "libres": ["body"], "entiers": ["ticket_id"] }
+      }
+    },
+    "support_client__creer_ticket": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "titre": { "type": "string" }, "description": { "type": "string" } }, "required": ["titre", "description"] },
+      "applications": {
+        "zendesk": {
+          "outil": "ZENDESK_CREATE_ZENDESK_TICKET",
+          "version": "20261208_00",
+          "champs": { "titre": "subject", "description": "description" },
+          "libres": ["subject", "description"]
+        }
+      }
+    },
+    "rh_recrutement__postes_ouverts": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "greenhouse": {
+          "outil": "GREENHOUSE_LIST_JOBS",
+          "version": "20261101_00",
+          "champs": {},
+          "constantes": { "status": "open", "per_page": 50 },
+          "coupe": "greenhouse_postes"
+        },
+        "workable": { "outil": "list_jobs", "champs": {}, "constantes": { "state": "published", "limit": 50 }, "coupe": "workable_postes" }
+      }
+    },
+    "rh_recrutement__lire_candidat": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "courriel": { "type": "string" } }, "required": ["courriel"] },
+      "applications": {
+        "greenhouse": {
+          "outil": "GREENHOUSE_LIST_CANDIDATES",
+          "version": "20261101_00",
+          "champs": { "courriel": "email" },
+          "constantes": { "per_page": 6 },
+          "coupe": "greenhouse_candidat"
+        },
+        "workable": { "outil": "list_candidates", "champs": { "courriel": "email" }, "constantes": { "limit": 11 }, "coupe": "workable_candidat" }
+      }
+    },
+    "rh_recrutement__creer_candidat": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "courriel": { "type": "string" }, "prenom": { "type": "string" }, "nom": { "type": "string" }, "poste": { "type": "string" } },
+        "required": ["courriel", "prenom", "nom"]
+      },
+      "lus": ["prenom", "nom"],
+      "applications": {
+        "workable": {
+          "outil": "create_candidate_ai",
+          "champs": { "courriel": "email", "prenom": "firstname", "nom": "lastname", "poste": "job_shortcode" },
+          "shortcodes_workable": ["job_shortcode"]
+        },
+        "greenhouse": {
+          "outil": "GREENHOUSE_CREATE_CANDIDATE",
+          "version": "20261101_00",
+          "champs": { "courriel": "email_addresses.0.value", "prenom": "first_name", "nom": "last_name", "poste": "application.job_id" },
+          "entiers": ["application.job_id"],
+          "constantes": { "email_addresses.0.type": "personal" }
+        }
+      }
+    },
+    "emailing__ajouter_contact": {
+      "genre": "engager",
+      "entree": {
+        "type": "object",
+        "properties": { "courriel": { "type": "string" }, "prenom": { "type": "string" }, "nom": { "type": "string" }, "audience": { "type": "string" } },
+        "required": ["courriel", "prenom"]
+      },
+      "lus": ["prenom", "nom"],
+      "applications": {
+        "mailchimp": {
+          "outil": "MAILCHIMP_ADD_LIST_MEMBER",
+          "version": "20261129_00",
+          "champs": { "courriel": "email_address", "prenom": "merge_fields.FNAME", "nom": "merge_fields.LNAME", "audience": "list_id" },
+          "constantes": { "status": "pending" },
+          "audiences_mailchimp": ["list_id"]
+        },
+        "kit": {
+          "outil": "KIT_CREATE_SUBSCRIBER",
+          "version": "20261210_00",
+          "champs": { "courriel": "email_address", "prenom": "first_name" },
+          "constantes": { "state": "inactive" }
+        },
+        "omnisend": {
+          "outil": "OMNISEND_CREATE_OR_UPDATE_CONTACT",
+          "version": "20261211_00",
+          "champs": { "courriel": "identifiers.0.id", "prenom": "firstName", "nom": "lastName" },
+          "constantes": { "identifiers.0.type": "email", "identifiers.0.channels.email.status": "nonSubscribed" }
+        },
+        "klaviyo": { "outil": "createProfile", "champs": { "courriel": "email", "prenom": "first_name", "nom": "last_name" } }
+      }
+    },
+    "reseaux_sociaux__resultats": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "debut": { "type": "string" }, "fin": { "type": "string" } }, "required": ["debut", "fin"] },
+      "applications": {
+        "youtube": {
+          "outil": "YOUTUBE_QUERY_ANALYTICS",
+          "version": "20261211_00",
+          "champs": { "debut": "startDate", "fin": "endDate" },
+          "constantes": { "ids": "channel==MINE", "metrics": "views,estimatedMinutesWatched,likes,comments,shares,subscribersGained,subscribersLost" }
+        },
+        "pinterest": {
+          "outil": "PINTEREST_GET_ACCOUNT_ANALYTICS",
+          "version": "20261123_00",
+          "champs": { "debut": "start_date", "fin": "end_date" },
+          "constantes": {
+            "metric_types.0": "IMPRESSION",
+            "metric_types.1": "ENGAGEMENT",
+            "metric_types.2": "SAVE",
+            "metric_types.3": "PIN_CLICK",
+            "metric_types.4": "OUTBOUND_CLICK",
+            "split_field": "NO_SPLIT"
+          },
+          "coupe": "pinterest_statistiques"
+        },
+        "instagram": {
+          "outil": "INSTAGRAM_GET_USER_INSIGHTS",
+          "version": "20261211_00",
+          "champs": { "debut": "since", "fin": "until" },
+          "constantes": {
+            "metric_type": "total_value",
+            "period": "day",
+            "metric.0": "reach",
+            "metric.1": "views",
+            "metric.2": "total_interactions",
+            "metric.3": "profile_views",
+            "metric.4": "website_clicks"
+          },
+          "coupe": "instagram_statistiques"
+        }
+      }
+    },
+    "publicite__termes_recherche": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": {} },
+      "applications": {
+        "googleads": {
+          "outil": "GOOGLEADS_SEARCH_GAQL",
+          "version": "20261125_00",
+          "champs": {},
+          "constantes": {
+            "query": "SELECT search_term_view.search_term, search_term_view.status, campaign.name, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM search_term_view WHERE segments.date DURING LAST_30_DAYS AND metrics.cost_micros > 0 ORDER BY metrics.cost_micros DESC LIMIT 50"
+          },
+          "coupe": "googleads_termes"
+        }
+      }
+    },
+    "analytique__sources": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "propriete": { "type": "string" } }, "required": ["propriete"] },
+      "applications": {
+        "google_analytics": {
+          "outil": "GOOGLE_ANALYTICS_RUN_REPORT",
+          "version": "20261201_00",
+          "champs": { "propriete": "property" },
+          "prefixes": { "property": "properties/" },
+          "constantes": {
+            "dateRanges.0.startDate": "28daysAgo",
+            "dateRanges.0.endDate": "yesterday",
+            "dimensions.0.name": "sessionSource",
+            "dimensions.1.name": "sessionMedium",
+            "metrics.0.name": "sessions",
+            "metrics.1.name": "totalUsers",
+            "metrics.2.name": "engagedSessions",
+            "metrics.3.name": "keyEvents",
+            "orderBys.0.metric.metricName": "sessions",
+            "orderBys.0.desc": true,
+            "limit": 25
+          },
+          "coupe": "ga_sources"
+        }
+      }
+    },
+    "referencement__pages": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "site": { "type": "string" }, "debut": { "type": "string" }, "fin": { "type": "string" } }, "required": ["site", "debut", "fin"] },
+      "applications": {
+        "google_search_console": {
+          "outil": "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY",
+          "version": "20261116_00",
+          "champs": { "site": "site_url", "debut": "start_date", "fin": "end_date" },
+          "constantes": { "dimensions.0": "page", "row_limit": 100 },
+          "proprietes_search_console": ["site_url"],
+          "coupe": "gsc_pages"
+        }
+      }
+    },
+    "site_web__creer_page": {
+      "genre": "engager",
+      "entree": { "type": "object", "properties": { "titre": { "type": "string" }, "corps": { "type": "string" } }, "required": ["titre", "corps"] },
+      "applications": {
+        "wordpress": { "outil": "create_site_page", "champs": { "titre": "title", "corps": "content" }, "libres": ["title", "content"], "constantes": { "status": "draft" } },
+        "ghost": { "outil": "ghost_create_page", "champs": { "titre": "title", "corps": "html" }, "libres": ["title", "html"], "constantes": { "status": "draft" } }
+      }
+    },
+    "avis_clients__avis_recents": {
+      "genre": "lire",
+      "entree": { "type": "object", "properties": { "etablissement": { "type": "string" } }, "required": ["etablissement"] },
+      "applications": {
+        "google_business_profile": {
+          "outil": "GOOGLE_BUSINESS_PROFILE_GET_REVIEWS",
+          "version": "00000000_00",
+          "champs": { "etablissement": "location_name" },
+          "constantes": { "order_by": "updateTime desc", "page_size": 20 },
+          "etablissements_google_business": ["location_name"],
+          "coupe": "gbp_avis"
         }
       }
     }

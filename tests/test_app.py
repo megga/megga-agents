@@ -29,7 +29,7 @@ class FauxAgent:
         self.erreur = erreur
         self.statut = statut
 
-    async def arun(self, texte, user_id=None, session_id=None):
+    async def arun(self, texte, user_id=None, session_id=None, metadata=None):
         self.appels.append((texte, user_id, session_id))
         if self.erreur:
             raise self.erreur
@@ -266,7 +266,7 @@ def test_sous_litestream_le_noyau_note_le_txid_chaque_seconde(tmp_path, monkeypa
 class AgentBloque(FauxAgent):
     """Un agent qui ne répond jamais : le noyau s'arrête au milieu du tour."""
 
-    async def arun(self, texte, user_id=None, session_id=None):
+    async def arun(self, texte, user_id=None, session_id=None, metadata=None):
         self.appels.append((texte, user_id, session_id))
         await asyncio.Event().wait()
 

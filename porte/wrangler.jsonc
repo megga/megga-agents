@@ -87,5 +87,9 @@
     { "binding": "ANNUAIRE", "database_name": "megga-agents-annuaire", "database_id": "637715e3-6675-4310-bbdd-27a4f3b5d8c2", "migrations_dir": "migrations" }
   ]
   // Secrets (wrangler secret put) : META_APP_SECRET, META_VERIFY_TOKEN, META_TOKEN,
-  // ANTHROPIC_API_KEY, GOOGLE_API_KEY, DEEPSEEK_API_KEY, ELEVENLABS_API_KEY, ADMIN_TOKEN.
+  // ANTHROPIC_API_KEY, GOOGLE_API_KEY, DEEPSEEK_API_KEY, ELEVENLABS_API_KEY, ADMIN_TOKEN ;
+  // facultatifs : CLOUDFLARE_BROWSER_TOKEN, CLOUDFLARE_ACCOUNT_ID (le rendu des annonces lues d'après leur lien) ;
+  // CLIENTS_TOUJOURS_EVEILLES (18.12.2026), les clients dont le conteneur ne dort jamais, des identifiants séparés par des
+  // virgules, absent : tous dorment (src/agent.js, VEILLE_MS). Un secret pour que le dépôt ne nomme aucun client, comme les
+  // listes de titulaires du clone (clone/wrangler.jsonc) ; jamais dans vars ci-dessus.
 }

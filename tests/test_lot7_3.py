@@ -24,7 +24,7 @@ from noyau.roles import Personnes, lire_gestionnaires
 
 # Une photo JPEG de 1 × 1 pixel, que pdf-lib sait poser.
 JPEG = base64.b64decode("/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k=")
-SERVICE_PRET = shutil.which("node") is not None and (Path(fiches.SERVICE).parents[1] / "node_modules" / "pdf-lib").exists()
+SERVICE_PRET = shutil.which("node") is not None and (Path(fiches.SERVICE).parents[1] / "node_modules" / "@pdfme" / "generator").exists()
 avec_service = pytest.mark.skipif(not SERVICE_PRET, reason="Node ou fiche/node_modules absents (cd fiche && npm ci)")
 
 
@@ -125,8 +125,13 @@ def test_une_plaquette_qui_demande_un_mot_de_passe():
 
 
 def test_la_fiche_libre_et_anonyme():
-    f = fiches.fiche_libre({"langue": "fr", "titre": "Villa contemporaine", "prix": "", "chiffres": {"surface": 4200, "chambres": 5, "sdb": True},
-                            "details": ["Étage : rez", "sans valeur"], "equipements": ["Piscine"]}, ["Une villa."],
+    # Une valeur illisible n'est plus jetée sans bruit (10.12.2026, tests/test_fiche_pdf_10_12.py) : refusée, avec son champ.
+    with pytest.raises(ValueError, match="chiffres.sdb"):
+        fiches.fiche_libre({"chiffres": {"sdb": True}}, [], None)
+    with pytest.raises(ValueError, match="sans valeur"):
+        fiches.fiche_libre({"details": ["sans valeur"]}, [], None)
+    f = fiches.fiche_libre({"langue": "fr", "titre": "Villa contemporaine", "prix": "", "chiffres": {"surface": 4200, "chambres": 5},
+                            "details": ["Étage : rez"], "equipements": ["Piscine"]}, ["Une villa."],
                            {"nom": "Agent", "email": "a@exemple.ch"}, "exemple.ch")
     assert f["prix"] == "Prix sur demande" and f["chiffres"] == [{"libelle": "Surface habitable", "valeur": "4’200 m²"}, {"libelle": "Chambres", "valeur": "5"}]
     assert f["details"] == [["Étage", "rez"]] and f["contact"]["site"] == "exemple.ch"

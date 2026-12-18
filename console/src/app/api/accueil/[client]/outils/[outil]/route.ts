@@ -4,7 +4,7 @@ import { garde } from "@/lib/admin/garde";
 import { TA } from "@/lib/admin/textes";
 
 // Le lien où le client branche lui-même un compte (lot E3) : seulement pour un outil que MEGGA propose (l'atelier le
-// vérifie). Au retour, Composio ramène sur son accueil : l'adresse publique de la console (BETTER_AUTH_URL), jamais celle que
+// vérifie). Au retour, le catalogue de connexions ramène sur son accueil : l'adresse publique de la console (BETTER_AUTH_URL), jamais celle que
 // voit le serveur derrière la porte (http://0.0.0.0:3000) ; en https seulement.
 type P = { client: string; outil: string };
 

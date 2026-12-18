@@ -53,6 +53,8 @@ export async function POST(requete: Request): Promise<Response> {
   if (!c || !c.reponses || typeof c.reponses !== "object") return refus(400, TC.erreurChamps);
   // Les réponses relues comme le navigateur les relit : seulement des valeurs permises.
   const r = lireReponses(JSON.stringify(c.reponses));
+  // Les outils cochés d'avance ne valent que dans le navigateur, où la personne les voit : un envoi sans eux n'en reçoit aucun.
+  if (!Array.isArray((c.reponses as { outils?: unknown }).outils)) r.outils = [];
   const avecAvatar = "avatar" in r.clone;
   if (avecAvatar && !avatarValide(c.avatar)) return refus(400, TC.premiersPas.formatRefuse, "1b");
   // pris : ces réponses-ci sont parties au clone. Sinon, un autre onglet ou un autre appareil l'a construit avant : l'écran

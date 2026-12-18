@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "application": "harvest",
+  "lectures_declarees": ["HARVEST_REPORT_TIME_BY_CLIENT"],
+  "coupes": {
+    "harvest_temps_clients": {
+      "outil": "HARVEST_REPORT_TIME_BY_CLIENT",
+      "chemins": [
+        "total_entries", "total_pages",
+        "results[].client_name", "results[].total_hours", "results[].billable_hours", "results[].currency", "results[].billable_amount"
+      ],
+      "plafond": 100,
+      "exiges": ["results"]
+    }
+  }
+}

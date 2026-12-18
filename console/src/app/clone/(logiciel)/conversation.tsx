@@ -1,20 +1,26 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { enteteCompte } from "@/components/clone/compte-onglet";
 import { Panne, SAISIE_GARDEE } from "@/components/clone/etats";
-import { COLONNE, CloneEcrit, FIL, MessageClone, MessageMoi, Saisie } from "@/components/clone/fil";
-import { VisageClone } from "@/components/clone/mascotte";
+import { aEnvoyerDe, COLONNE, CloneEcrit, FIL, type MenuBulle, MessageClone, MessageMoi, Saisie } from "@/components/clone/fil";
+import { type Ouverture, useMenuContexte } from "@/components/clone/menu-contexte";
+import { useProfilClone, VisageClone } from "@/components/clone/mascotte";
 import { ApercuPiece, PieceMessage, type PieceChoisie, PlateauPieces } from "@/components/clone/pieces";
+import { eclater, useCible } from "@/lib/clone-cible";
+import { joursDuFil } from "@/lib/clone-fil";
+import { lignesDuMessage } from "@/lib/clone-menu";
+import { cibleDocument, cibleMessage } from "@/lib/clone-recherche";
 import { signalerReponse } from "@/lib/clone-onglet";
 import { type CarteConnexion, cartesConnexion, type ServeurOutils } from "@/lib/clone-outils";
-import { codesDuPlateau, estCodePiece, IMAGES_VUES, nomPiece, type PieceVue, piecesDe, verifierPiece } from "@/lib/clone-pieces";
+import { adresseDocument, codesDuPlateau, estCodePiece, IMAGES_VUES, nomPiece, type PieceVue, piecesDe, verifierPiece } from "@/lib/clone-pieces";
 import { type CarteDeRoutine, type CarteRoutine as Routine, cartesRoutine, phrasesDesRoutines } from "@/lib/clone-routines";
 import { direSessionExpiree } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { CarteApp } from "./connexion";
 import { CarteRoutine } from "./routine";
+import { lireFuseau, rien } from "./argent-commun";
 import { lireJson } from "./gestes";
 
 // La conversation avec son clone (lot C1.5b) : lue à la porte par /api/clone/conversation, chaque message remis par
@@ -29,7 +35,8 @@ import { lireJson } from "./gestes";
 /** Le message refusé revient au champ, avant ce qui a été tapé depuis : rien ne se perd, rien ne s'écrase. */
 const rendu = (avant: string, t: string) => (avant.trim() && avant.trim() !== t ? `${t}\n\n${avant}` : t);
 
-type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: string; cartes?: CarteConnexion[]; routines?: CarteDeRoutine[]; pieces?: PieceVue[] };
+/** `le` : la date du message, rendue par la porte. Elle sert aux intitulés de jour du fil (la toile, Main : `.jour`). */
+type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: string; le?: string; cartes?: CarteConnexion[]; routines?: CarteDeRoutine[]; pieces?: PieceVue[] };
 
 /** Un message envoyé : son texte et ses pièces (un renvoi, après « Non envoyé », les reprend telles quelles). */
 type Envoi = { t: string; pieces: readonly PieceChoisie[] };
@@ -95,7 +102,7 @@ async function lire(avant?: number | string): Promise<{ l: Echange[]; plein: boo
   const l = brut.map((e): Echange => {
     const pieces = e.auteur === "titulaire" ? piecesDe(e.pieces) : [];
     const cartes = e.auteur === "clone" ? { cartes: cartesConnexion(e.cartes), routines: cartesRoutine(e.cartes) } : {};
-    return { id: e.id, auteur: e.auteur, texte: e.texte, ...cartes, ...(pieces.length ? { pieces } : {}) };
+    return { id: e.id, auteur: e.auteur, texte: e.texte, ...(e.le ? { le: e.le } : {}), ...cartes, ...(pieces.length ? { pieces } : {}) };
   });
   return { l: l.filter((e) => e.texte.trim() || e.cartes?.length || e.routines?.length || e.pieces?.length), plein: brut.length >= 50, premier: brut[0]?.id ?? null };
 }
@@ -114,6 +121,9 @@ async function lireEtats(): Promise<Map<string, string> | null> {
 export function Conversation({ retour = null, service = null, cloneAttend = false }: { retour?: "branche" | "refuse" | "erreur" | null; service?: string | null; cloneAttend?: boolean }) {
   const router = useRouter();
   const [echanges, setEchanges] = useState<Echange[]>([]);
+  // Le fuseau du titulaire, celui que son navigateur annonce : les journées du fil sont les siennes. `lireFuseau` rend
+  // « fuseau|année » : seule la première moitié est un fuseau (comme Forfait et crédits et l'avis de l'argent).
+  const [fuseau = "UTC"] = useSyncExternalStore(rien, lireFuseau, () => "UTC").split("|");
   const [etats, setEtats] = useState<Map<string, string>>(new Map());
   const [plusAnciens, setPlusAnciens] = useState(false);
   const [charge, setCharge] = useState(false);
@@ -147,6 +157,86 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   const fichiers = useRef(new Map<string, readonly PieceChoisie[]>());
   // Les adresses locales des images choisies : chacune rendue quand sa pièce s'en va, toutes quand la conversation se ferme.
   const images = useRef(new Set<string>());
+  // Le menu d'un message (la toile, Main : menuMsg) : au clic droit, à l'appui long au téléphone. La sélection faite dans la
+  // bulle avant le clic droit est gardée (le navigateur la remplacerait par le mot cliqué) ; « Copié » passe au-dessus de la
+  // saisie, seulement si la copie a réussi.
+  const profil = useProfilClone();
+  const { ouvrir: ouvrirMenu, appui, menu } = useMenuContexte();
+  const selAvant = useRef<{ t: number; el: Element; texte: string } | null>(null);
+  const [note, setNote] = useState<{ n: number; t: string } | null>(null);
+  const noteFin = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(noteFin.current), []);
+  const noter = useCallback((t: string) => {
+    clearTimeout(noteFin.current);
+    setNote((x) => ({ n: (x?.n ?? 0) + 1, t }));
+    noteFin.current = setTimeout(() => setNote(null), 1600);
+  }, []);
+  const copier = useCallback(
+    (t: string) => {
+      const fini = (ok: boolean) => {
+        if (ok) noter(TC.menuMessage.copie);
+      };
+      // Sans presse-papiers (adresse non sécurisée, refus), l'ancienne commande, comme la toile.
+      const secours = () => {
+        let ok = false;
+        const z = document.createElement("textarea");
+        z.value = t;
+        z.setAttribute("readonly", "");
+        z.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none";
+        try {
+          document.body.appendChild(z);
+          z.select();
+          ok = document.execCommand("copy");
+        } catch {
+          ok = false;
+        } finally {
+          // Jamais laissé dans la page avec le texte copié.
+          z.remove();
+        }
+        fini(ok);
+      };
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(t).then(() => fini(true), secours);
+      else secours();
+    },
+    [noter],
+  );
+  /** Le document téléchargé là où il est relayé, au seul titulaire, sous son nom (la porte l'envoie en pièce jointe). */
+  const telecharger = useCallback((d: { id: number; nom: string }) => {
+    const a = document.createElement("a");
+    a.href = adresseDocument(d.id);
+    a.download = d.nom;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }, []);
+  /** Le menu d'une bulle ; aucun pour une bulle sans rien à offrir, qui garde celui du système (et son appui long). */
+  function menuDe(titre: string, texte: string, piece?: PieceVue): MenuBulle | undefined {
+    const doc = piece?.id !== undefined ? { id: piece.id, nom: piece.nom } : undefined;
+    const sans = { copier: () => undefined, telecharger: () => undefined };
+    if (!lignesDuMessage({ texte, document: doc }, sans, TC.menuMessage).length) return undefined;
+    const ouvrirIci = (e: Ouverture | React.MouseEvent<Element>) => {
+      const z = selAvant.current;
+      const selection = z && z.el === e.currentTarget && Date.now() - z.t < 2000 ? z.texte : "";
+      ouvrirMenu(e, titre, lignesDuMessage({ texte, selection, document: doc }, { copier, telecharger }, TC.menuMessage));
+    };
+    return {
+      onContextMenu: ouvrirIci,
+      onPointerDown: (e) => {
+        // Le clic droit, ou Ctrl+clic sur Mac : la sélection d'avant est gardée.
+        if (e.button === 2 || (e.button === 0 && e.ctrlKey && e.pointerType === "mouse")) {
+          let t = "";
+          const z = window.getSelection();
+          if (z && !z.isCollapsed && e.currentTarget.contains(z.anchorNode) && e.currentTarget.contains(z.focusNode)) t = String(z).trim();
+          selAvant.current = { t: Date.now(), el: e.currentTarget, texte: t };
+          // Le navigateur ne remplace pas la sélection par le mot cliqué (la toile).
+          e.preventDefault();
+          return;
+        }
+        appui(e, ouvrirIci);
+      },
+    };
+  }
   const codes = codesDuPlateau(pieces);
   const rendre = useCallback((l: readonly { src?: string }[]) => {
     for (const p of l)
@@ -159,6 +249,16 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
       l.clear();
     };
   }, []);
+
+  // Un message ou un document choisi dans la recherche (la planche Recherche, `versConv`) : sa bulle ressort une fois la
+  // conversation posée. La recherche ne cherche que la dernière page lue ici, la bulle y est donc ; sinon, rien ne ressort.
+  // La cible est gardée dans l'état (un numéro de plus à chaque choix) : un effet démonté puis remonté la reprend.
+  const [vise, setVise] = useState<{ id: string; n: number } | null>(null);
+  useCible("conversation", (id) => setVise((v) => ({ id, n: (v?.n ?? 0) + 1 })));
+  useEffect(() => {
+    if (!vise) return;
+    return eclater(() => defile.current?.querySelector<HTMLElement>(`[data-cible="${CSS.escape(vise.id)}"]`) ?? null, 140, undefined, 100);
+  }, [vise]);
 
   const relireEtats = useCallback(async () => {
     const e = await lireEtats();
@@ -314,11 +414,15 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
       // Les pièces refusées restent de côté (la toile) : le plateau se vide, leurs images sont rendues.
       rendre(pieces.filter((_, i) => codes[i]));
       setPieces([]);
-      if (zone.current) zone.current.style.height = "auto";
+      if (zone.current) {
+        zone.current.style.height = "auto";
+        // Le bouton d'envoi part avec le texte : s'il avait le focus, il revient au champ, pas au début de la page.
+        zone.current.focus();
+      }
     }
     setErreur(null);
     const vues = jointes.map((p): PieceVue => ({ nom: p.nom, taille: p.taille, type: "", ...(p.src ? { src: p.src } : {}) }));
-    setEchanges((e) => [...e, { id: local, auteur: "titulaire", texte: t, ...(vues.length ? { pieces: vues } : {}) }]);
+    setEchanges((e) => [...e, { id: local, auteur: "titulaire", texte: t, le: new Date().toISOString(), ...(vues.length ? { pieces: vues } : {}) }]);
     if (jointes.length) fichiers.current.set(local, jointes);
     // Hors ligne, rien ne part : la bulle le dit, avec « Réessayer » (la toile, .non-envoye).
     if (!navigator.onLine) return setNonEnvoyes((n) => new Set(n).add(local));
@@ -380,7 +484,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
       const cartes = cartesConnexion(corps?.cartes);
       const routines = cartesRoutine(corps?.cartes);
       if (corps?.reponse || cartes.length || routines.length) {
-        setEchanges((e) => [...e, { id: `${local}-r`, auteur: "clone", texte: corps?.reponse ?? "", cartes, routines }]);
+        setEchanges((e) => [...e, { id: `${local}-r`, auteur: "clone", texte: corps?.reponse ?? "", le: new Date().toISOString(), cartes, routines }]);
         signalerReponse();
       }
       // Une application proposée : son état, avant qu'on n'y touche.
@@ -409,6 +513,11 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     }
   }
 
+  // Les intitulés de jour, comme la toile les pose (`.jour`) : un avant le premier message, puis à chaque changement de
+  // journée, dans le fuseau du titulaire. Recalculés à chaque rendu, donc à chaque message ; une fenêtre laissée ouverte
+  // et inactive garde « Aujourd'hui » jusqu'au rendu suivant, faute d'un minuteur qui ne servirait qu'à cela.
+  const jours = joursDuFil(echanges, fuseau);
+
   return (
     <>
       <p className="sr-only" aria-live="polite">{annonce}</p>
@@ -430,16 +539,22 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
           ) : (
             charge && !echanges.length && <VisageClone className="flotte mx-auto mt-[12vh] size-[120px]" />
           )}
-          {echanges.map((m) =>
-            m.auteur === "titulaire" ? (
-              <Fragment key={m.id}>
+          {echanges.map((m, i) => (
+            <Fragment key={m.id}>
+              {jours[i] && <span className="self-center text-[12px] font-medium text-c-texte-3">{jours[i]}</span>}
+              {m.auteur === "titulaire" ? (
+              <>
                 {/* Comme la toile : chaque pièce dans sa bulle, puis celle du texte. */}
-                {m.pieces?.map((p, i) => (
-                  <MessageMoi key={i} pieces={<PieceMessage piece={p} envoi={progres[String(m.id)]} ouvrir={() => setApercu({ piece: p, ouvert: true })} />}>
+                {m.pieces?.map((p, n) => (
+                  <MessageMoi key={n} cible={typeof m.id === "number" ? cibleDocument(m.id, n) : undefined} menu={menuDe(TC.menuMessage.votre, "", p)} pieces={<PieceMessage piece={p} envoi={progres[String(m.id)]} ouvrir={() => setApercu({ piece: p, ouvert: true })} />}>
                     {null}
                   </MessageMoi>
                 ))}
-                {(m.texte.trim() || !m.pieces?.length) && <MessageMoi>{m.texte}</MessageMoi>}
+                {(m.texte.trim() || !m.pieces?.length) && (
+                  <MessageMoi cible={typeof m.id === "number" ? cibleMessage(m.id) : undefined} menu={menuDe(TC.menuMessage.votre, m.texte)}>
+                    {m.texte}
+                  </MessageMoi>
+                )}
                 {nonEnvoyes.has(String(m.id)) && (
                   <p className="-mt-1 mb-0 flex items-center justify-end gap-2.5 text-[13px] leading-[18px] font-medium text-c-rouge">
                     {TC.nonEnvoye}
@@ -447,7 +562,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
                     <button
                       type="button"
                       disabled={!charge || attend || synchro}
-                      className="text-c-texte hover:underline disabled:opacity-40 disabled:hover:no-underline"
+                      className="text-c-texte hover:underline disabled:text-eteint-texte disabled:hover:no-underline"
                       onClick={() => {
                         const jointes = fichiers.current.get(String(m.id)) ?? [];
                         fichiers.current.delete(String(m.id));
@@ -464,10 +579,11 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
                     </button>
                   </p>
                 )}
-              </Fragment>
+              </>
             ) : (
               <MessageClone
-                key={m.id}
+                cible={typeof m.id === "number" ? cibleMessage(m.id) : undefined}
+                menu={menuDe(TC.menuMessage.de(profil.nom), [m.texte.trim() ? m.texte : "", ...phrasesDesRoutines(m.routines ?? [])].filter(Boolean).join("\n\n"))}
                 cartes={
                   m.cartes?.length || m.routines?.length ? (
                     <>
@@ -482,8 +598,9 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
                 {/* La réponse, puis ce que la toile écrit avec la carte (la borne de la demande, les 20 routines atteintes). */}
                 {[m.texte.trim() ? m.texte : "", ...phrasesDesRoutines(m.routines ?? [])].filter(Boolean).join("\n\n") || null}
               </MessageClone>
-            ),
-          )}
+              )}
+            </Fragment>
+          ))}
           {/* Le clone écrit une fois les pièces parties : pendant l'envoi, leur barre suffit. */}
           {attend && !Object.values(progres).some((v) => v < 100) && <CloneEcrit />}
           {erreur && <p role="alert" className="m-0 text-center text-[13px] text-c-texte-2">{erreur}</p>}
@@ -496,7 +613,8 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
           texte={texte}
           ecrire={setTexte}
           envoyer={() => void envoyer()}
-          peutEnvoyer={(!!texte.trim() || codes.some((c) => !c)) && charge && !attend && !synchro}
+          aEnvoyer={aEnvoyerDe(texte, codes)}
+          peutEnvoyer={charge && !attend && !synchro}
           joindre={(l) => {
             const nouvelles = l.map(choisie);
             for (const p of nouvelles) if (p.src) images.current.add(p.src);
@@ -513,6 +631,16 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
             />
           }
         />
+      )}
+      {menu}
+      {note && (
+        <div
+          key={note.n}
+          role="status"
+          className="pointer-events-none absolute bottom-[112px] left-1/2 z-9 rounded-[40px] bg-c-texte px-4 py-[9px] text-[13.5px] leading-[18px] font-medium whitespace-nowrap text-c-fond motion-safe:animate-[note-ctx_1.6s_ease_both] motion-reduce:-translate-x-1/2"
+        >
+          {note.t}
+        </div>
       )}
       <ApercuPiece piece={apercu?.piece ?? null} ouvert={!!apercu?.ouvert} fermer={() => setApercu((a) => a && { ...a, ouvert: false })} />
     </>

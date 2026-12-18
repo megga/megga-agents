@@ -19,13 +19,18 @@ export default async function PagePremiereFois({ searchParams }: PageProps<"/clo
   if (facteurs.cle || facteurs.code) redirect("/clone/securite");
   const ignore = (await searchParams).parrainage === "ignore";
   return (
-    <EntreeClone scene="securite" titre={TC.premiereTitre}>
-      {ignore && (
-        <p role="status" className="m-0 mb-4 text-[13.5px] font-semibold text-muted-ink">
-          {TC.parrainageIgnore}
-        </p>
-      )}
-      <PremiereFois motDePasse={await aUnMotDePasse(b, e.utilisateur)} />
+    // Le titre est rendu par PremiereFois : il change avec le temps de la mise en place (la toile, E ter).
+    <EntreeClone scene="securite">
+      <PremiereFois
+        motDePasse={await aUnMotDePasse(b, e.utilisateur)}
+        note={
+          ignore && (
+            <p role="status" className="m-0 mb-4 text-[13.5px] font-semibold text-muted-ink">
+              {TC.parrainageIgnore}
+            </p>
+          )
+        }
+      />
     </EntreeClone>
   );
 }

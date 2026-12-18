@@ -1,0 +1,109 @@
+{
+  "application": "omnisend",
+  "version": "20261211_00",
+  "outils": [
+    {
+      "slug": "OMNISEND_LIST_CAMPAIGNS",
+      "name": "List Campaigns",
+      "description": "Tool to retrieve a paginated list of campaigns with optional filtering by status and type. Use when you need to view or analyze campaign performance across multiple campaigns.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 5000,
+            "minimum": 1
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "paused",
+              "scheduled",
+              "inProgress",
+              "sent"
+            ],
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "important",
+        "readOnlyHint",
+        "openWorldHint",
+        "Campaigns"
+      ]
+    },
+    {
+      "slug": "OMNISEND_CREATE_OR_UPDATE_CONTACT",
+      "name": "Create or Update Contact",
+      "description": "Create or update an Omnisend contact using email identifiers and subscriber details.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "identifiers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "type"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "email",
+                    "phone"
+                  ],
+                  "type": "string"
+                },
+                "channels": {
+                  "type": "object",
+                  "properties": {
+                    "email": {
+                      "type": "object",
+                      "required": [
+                        "status"
+                      ],
+                      "properties": {
+                        "status": {
+                          "enum": [
+                            "subscribed",
+                            "nonSubscribed",
+                            "unsubscribed"
+                          ],
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "firstName": {
+            "type": "string"
+          },
+          "lastName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "identifiers"
+        ]
+      },
+      "tags": [
+        "Contacts",
+        "important",
+        "idempotentHint",
+        "openWorldHint",
+        "updateHint"
+      ]
+    }
+  ]
+}

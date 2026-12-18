@@ -1,8 +1,6 @@
 import { voitClient, type Acces } from "./acces";
 import type { LignePayant, StatutAbonnement, TotauxPayants, VuePayants } from "./atelier";
 import { totauxDe as totauxParrainages, type VueAdminParrainage } from "@/lib/parrainage";
-import { TA } from "./textes";
-import { TP } from "./textes-parrainage";
 
 // Les clients payants, bornés au périmètre du membre (20.11.2026) : l'atelier les rend tous, la console retire ceux que le
 // membre ne voit pas et refait les totaux sur ceux qui restent. Fonctions pures.
@@ -46,12 +44,6 @@ export function bornerPayants(a: Acces, v: VuePayants): VuePayants {
 
 /** La part consommée de l'enveloppe, en % arrondi ; null sans enveloppe. */
 export const partConsommee = (l: LignePayant) => (l.enveloppe > 0 ? Math.round((l.consommees / l.enveloppe) * 100) : null);
-
-export const ONGLETS_PAYANTS = [
-  { href: "/admin/payants", texte: TA.clientsPayants },
-  { href: "/admin/payants/forfaits", texte: TA.forfaits },
-  { href: "/admin/payants/parrainage", texte: TP.parrainage },
-];
 
 /**
  * Le parrainage des entreprises borné au périmètre du membre : un périmètre complet voit tout, avec les totaux de l'atelier ;

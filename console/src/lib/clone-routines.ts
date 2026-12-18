@@ -207,17 +207,32 @@ export function heureEnMots(hm: string): string {
   return TC.routine.heure(h, mn);
 }
 
+/**
+ * Le jour civil d'un instant dans un fuseau, en nombre de jours : deux instants de la même journée là-bas donnent le même
+ * nombre. Sert à dire le jour d'une routine, et à grouper le fil de la conversation par journée.
+ */
+export function jourCivilEn(t: number, zone: Zone): number {
+  const a = local(t, zone);
+  return Date.UTC(a.a, a.mo - 1, a.j) / JOUR_MS;
+}
+
 /** Le jour d'un instant, par rapport à maintenant : « Aujourd’hui », « Demain », « Hier », sinon « Lundi 8 déc. ». */
 export function jourEnMots(t: number, zone: Zone, maintenant: number): string {
   const a = local(t, zone);
-  const b = local(maintenant, zone);
-  const ecart = Math.round((Date.UTC(a.a, a.mo - 1, a.j) - Date.UTC(b.a, b.mo - 1, b.j)) / JOUR_MS);
+  const ecart = Math.round(jourCivilEn(t, zone) - jourCivilEn(maintenant, zone));
   if (ecart === 0) return TC.routine.aujourdhui;
   if (ecart === 1) return TC.routine.demain;
   if (ecart === -1) return TC.routine.hier;
   const nom = TC.routine.jours[a.semaine];
-  return TC.routine.date(nom.charAt(0).toUpperCase() + nom.slice(1), a.j, TC.routine.mois[a.mo - 1]);
+  const jour = nom.charAt(0).toUpperCase() + nom.slice(1);
+  const mois = TC.routine.mois[a.mo - 1];
+  // L'année paraît dès qu'elle n'est pas celle d'aujourd'hui, pour que deux jours identiques à douze mois d'écart ne se
+  // lisent pas pareil dans un fil qu'on remonte (décision de Julien du 13.12.2026, issue 457).
+  return a.a === local(maintenant, zone).a ? TC.routine.date(jour, a.j, mois) : TC.routine.dateAnnee(jour, a.j, mois, a.a);
 }
+
+/** L'heure d'un instant dans le fuseau : « 6 h 40 », « 9 h » (la toile, Journal : l'heure d'une ligne de « Fait »). */
+export const heureLocaleEnMots = (t: number, zone: Zone) => heureEnMots(local(t, zone).heure);
 
 /** Un instant : « Demain, 8 h », « Lundi 8 déc., 8 h 30 ». */
 export const instantEnMots = (t: number, zone: Zone, maintenant: number) => TC.routine.instant(jourEnMots(t, zone, maintenant), heureEnMots(local(t, zone).heure));
@@ -268,4 +283,143 @@ export function idProposition(v: unknown): number | null {
   if (typeof v !== "string" || !/^[1-9]\d{0,9}$/.test(v)) return null;
   const n = Number(v);
   return n <= 2 ** 31 ? n : null;
+}
+
+// ---------- Les routines du titulaire (le Journal, « Prévu ») ----------
+
+/** Ce qui est arrivé à la dernière occurrence d'une routine (le moteur : Etat). */
+export type EtatDerniere = "faite" | "a_valider" | "pause" | "coupee" | "attente" | "plafond" | "en_retard" | "panne" | "indisponible" | "arretee";
+export const ETATS_DERNIERE: readonly EtatDerniere[] = ["faite", "a_valider", "pause", "coupee", "attente", "plafond", "en_retard", "panne", "indisponible", "arretee"];
+/** Les routines d'un titulaire au plus (le moteur : ROUTINES_MAX). */
+export const ROUTINES_MAX = 20;
+/** La consigne d'une routine, en caractères, au plus (le moteur : CONSIGNE_MAX). */
+export const CONSIGNE_MAX = 2000;
+/** La dernière réponse gardée, en caractères, au plus (le moteur : REPONSE_MAX). */
+const REPONSE_MAX = 4000;
+
+/**
+ * Une routine telle que l'écran la lit (GET /routines de la porte). titre : celui de la porte, ou la consigne coupée (une
+ * routine sans titre) ; prochaine et derniere : des instants en ms, ou null ; tache : la tâche de la dernière occurrence (un identifiant, celui
+ * des lignes de « Fait » qu'ouvre « Voir »), ou null. Aucun autre champ n'est gardé.
+ */
+export type Routine = {
+  id: number;
+  agent: number;
+  titre: string;
+  consigne: string;
+  frequence: Frequence;
+  active: boolean;
+  prochaine: number | null;
+  derniere: number | null;
+  etat: EtatDerniere | null;
+  reponse: string | null;
+  tache: string | null;
+  /** « Lancer maintenant » : une occurrence lancée attend ou tourne, pas encore notée par le clone. */
+  lancee: boolean;
+};
+
+/** Un texte sur plusieurs lignes, sans caractère invisible, borné ; vide s'il n'est pas un texte. */
+function texteDe(v: unknown, max: number): string {
+  if (typeof v !== "string") return "";
+  return [...v.slice(0, max * 2).normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (x) => (x === "\n" ? x : " ")).trim()].slice(0, max).join("");
+}
+
+const instantDe = (v: unknown): number | null => (Number.isSafeInteger(v) && (v as number) > 0 ? (v as number) : null);
+
+/** L'identifiant d'une tâche, à la forme que GET /trace accepte dans le clone ; null sinon. */
+export const tacheDe = (v: unknown): string | null => (typeof v === "string" && /^[\w-]{1,100}$/.test(v) ? v : null);
+
+/**
+ * « Voir » d'une routine mène à « Fait » (le Journal) : sa dernière tâche y a des lignes, et la routine n'attend pas dans
+ * À valider (là, « Voir » mène à À valider, comme la planche). Une panne ou un arrêt après des actions parties y mène aussi.
+ */
+export const versFait = (r: Pick<Routine, "etat" | "tache">, taches: ReadonlySet<string>): boolean => r.etat !== "a_valider" && r.tache !== null && taches.has(r.tache);
+
+/** Une routine rendue par la porte, champ par champ ; null si elle n'est pas lisible. */
+export function routineDe(v: unknown): Routine | null {
+  const r = objet(v);
+  if (!r || !estId(r.id) || !estId(r.agent) || typeof r.active !== "boolean") return null;
+  const frequence = frequenceDe(r.frequence);
+  const consigne = texteDe(r.consigne, CONSIGNE_MAX);
+  if (!frequence || !consigne) return null;
+  const titre = titreDe(r.titre) || titreDe(consigne.charAt(0).toUpperCase() + consigne.slice(1));
+  const reponse = texteDe(r.derniere_reponse, REPONSE_MAX);
+  return {
+    id: r.id,
+    agent: r.agent,
+    titre,
+    consigne,
+    frequence,
+    active: r.active,
+    prochaine: instantDe(r.prochaine),
+    derniere: instantDe(r.derniere),
+    etat: ETATS_DERNIERE.find((e) => e === r.dernier_etat) ?? null,
+    reponse: reponse || null,
+    tache: tacheDe(r.derniere_tache),
+    lancee: r.lancee === true,
+  };
+}
+
+/** Les routines rendues par la porte : chacune une fois (par son numéro), les illisibles laissées ; deux fois le plafond au plus lues. */
+export function routinesDe(v: unknown): Routine[] {
+  if (!Array.isArray(v)) return [];
+  const l: Routine[] = [];
+  for (const x of v.slice(0, ROUTINES_MAX * 2)) {
+    const r = routineDe(x);
+    if (r && !l.some((y) => y.id === r.id)) l.push(r);
+  }
+  return l;
+}
+
+/** Une routine de la console reprise sous les noms de la porte (etat, reponse, tache), pour la relire par routineDe. */
+function sousLesNomsDeLaPorte(v: unknown): unknown {
+  const r = objet(v);
+  return r ? { ...r, dernier_etat: r.etat, derniere_reponse: r.reponse, derniere_tache: r.tache } : v;
+}
+
+/**
+ * Une routine rendue par la console au navigateur (déjà relue par routineDe, sous les noms de l'écran : etat, reponse), relue
+ * une seconde fois par l'écran, de la même façon ; null si elle n'est pas lisible.
+ */
+export const routineVue = (v: unknown): Routine | null => routineDe(sousLesNomsDeLaPorte(v));
+
+/** La liste rendue par la console, relue par l'écran comme routinesDe. */
+export const routinesVues = (v: unknown): Routine[] => (Array.isArray(v) ? routinesDe(v.map(sousLesNomsDeLaPorte)) : []);
+
+/** Ce que l'écran écrit d'une routine : l'agent, la consigne, la fréquence, l'activité ; chacun facultatif en modification. */
+export type EcritureRoutine = { agent?: number; consigne?: string; frequence?: Frequence; active?: boolean; titre?: null };
+
+/**
+ * L'écriture envoyée par le navigateur, relue avant la porte : seulement l'agent, la consigne, la fréquence et l'activité, chacun à sa forme ; la création
+ * attend l'agent, la consigne et la fréquence. Une modification peut aussi retirer le titre (titre: null, avec une autre
+ * consigne), jamais en écrire un. null si un champ n'est pas lisible ou s'il n'y a rien à écrire.
+ */
+export function ecritureRoutineDe(v: unknown, creation: boolean): EcritureRoutine | null {
+  const c = objet(v);
+  if (!c) return null;
+  const e: EcritureRoutine = {};
+  if (c.agent !== undefined || creation) {
+    if (!estId(c.agent)) return null;
+    e.agent = c.agent;
+  }
+  if (c.consigne !== undefined || creation) {
+    if (typeof c.consigne !== "string") return null;
+    const t = c.consigne.trim();
+    if (!t || [...t].length > CONSIGNE_MAX) return null;
+    e.consigne = t;
+  }
+  if (c.frequence !== undefined || creation) {
+    const f = frequenceDe(c.frequence);
+    if (!f) return null;
+    e.frequence = f;
+  }
+  if (c.active !== undefined) {
+    if (creation || typeof c.active !== "boolean") return null;
+    e.active = c.active;
+  }
+  if (c.titre !== undefined) {
+    if (creation || c.titre !== null || e.consigne === undefined) return null;
+    e.titre = null;
+  }
+  return Object.keys(e).length ? e : null;
 }

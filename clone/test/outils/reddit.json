@@ -1,0 +1,40 @@
+{
+  "application": "reddit",
+  "version": "20261214_00",
+  "outils": [
+    {
+      "slug": "REDDIT_CREATE_REDDIT_POST",
+      "name": "Create a Reddit post",
+      "description": "Creates a text or link post in a specified subreddit, optionally applying flair. Some subreddit validation failures return `success: false` with details; successful submission does not guarantee the post remains publicly visible.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": [
+              "link",
+              "self"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "subreddit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "subreddit",
+          "title"
+        ]
+      },
+      "tags": [
+        "openWorldHint",
+        "createHint"
+      ]
+    }
+  ]
+}

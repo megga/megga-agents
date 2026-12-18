@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 28;
+export const VERSION_SCHEMA = 30;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -128,6 +128,14 @@ export const MIGRATIONS: Record<number, string[]> = {
   // Les noms vus (sous-lot 26.6, noms-vus.ts) : les paires qu'une proposition d'appel tiers nomme, chiffrées, vidées avec
   // son entrée ; NULL pour les propositions d'avant.
   28: ["ALTER TABLE a_valider ADD COLUMN noms_c TEXT"],
+  // Les applications par défaut d'une famille (plan 29, lot S1, defauts.ts) : une table neuve (SCHEMA), rejouée à chaque réveil.
+  // Aucune colonne ajoutée à une table d'avant, donc rien à ajouter aux PREUVES ; aucune ligne à recopier : une famille sans
+  // ligne prend sa première application branchée (defauts.ts, retenue), comme la règle du défaut.
+  29: [],
+  // Les mesures par workflow et par geste (plan 29, lot S9) : deux tables neuves (SCHEMA), rejouées à chaque réveil, et l'index
+  // workflows_etat (INDEX). Aucune colonne ajoutée à une table d'avant, donc rien à ajouter aux PREUVES ; rien à recopier : une
+  // instance d'avant n'a mesuré aucun jour. L'index partiel a_valider_attente, que le plan range ici, est déjà dans INDEX.
+  30: [],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -139,6 +147,11 @@ CREATE INDEX IF NOT EXISTS sorties_externe ON sorties (genre, externe);
 CREATE UNIQUE INDEX IF NOT EXISTS evenements_externe ON evenements (externe) WHERE externe IS NOT NULL;
 -- La décision avant chaque action (la première fois, le volume du contrôle de cohérence, C4.3) lit les épisodes par genre.
 CREATE INDEX IF NOT EXISTS episodes_genre ON episodes (domaine, genre, le);
+-- Les épisodes d'une tâche, relus à sa fin (moteur, délégation, routines, arrêt) : sans index, tout le journal à chaque fois.
+CREATE INDEX IF NOT EXISTS episodes_tache ON episodes (tache);
+-- Les validations d'une tâche (délégation, workflows), puis celles en attente avec leur échéance (validation, échéances).
+CREATE INDEX IF NOT EXISTS a_valider_tache ON a_valider (tache, etat);
+CREATE INDEX IF NOT EXISTS a_valider_attente ON a_valider (expire_le) WHERE etat = 'en_attente';
 -- La page Utilisation (docs/clone-agent/25) lit les tâches de la période.
 CREATE INDEX IF NOT EXISTS taches_cree_le ON taches (cree_le);
 -- Les tâches d'un agent (lot A du multi-agents) : sa suppression, sa part de la page Utilisation.
@@ -161,7 +174,18 @@ CREATE INDEX IF NOT EXISTS echanges_agent ON echanges (agent, id);
 CREATE INDEX IF NOT EXISTS echanges_sans_vecteur ON echanges (id) WHERE v_c IS NULL AND cherche = 1;
 -- Les routines proposées dans une conversation : leur effacement avec l'agent.
 CREATE INDEX IF NOT EXISTS routines_proposees_conversation ON routines_proposees (conversation);
+-- Les workflows d'un état, par ancienneté (plan 29, lot S9) : les perdus, les pauses trop longues, la purge des clos à 30 jours,
+-- les simultanés (workflows.ts).
+CREATE INDEX IF NOT EXISTS workflows_etat ON workflows (etat, maj_le);
 `;
+
+/**
+ * Un identifiant du catalogue dans une mesure (plan 29, lot S9) : des minuscules, des chiffres et « . _ : - », 120 signes au
+ * plus. La base refuse tout le reste, un nom, une adresse, une phrase : aucune donnée personnelle n'entre dans une mesure, même
+ * par erreur. vide : la valeur peut être vide (un motif absent est '', jamais NULL, pour que la clé primaire tienne).
+ */
+const IDENTIFIANT = (colonne: string, vide = false) =>
+  `${colonne} TEXT NOT NULL${vide ? " DEFAULT ''" : ""} CHECK (length(${colonne}) BETWEEN ${vide ? 0 : 1} AND 120 AND ${colonne} NOT GLOB '*[^a-z0-9._:-]*')`;
 
 /** La version qu'ont les tables d'une instance pas encore née (construite sous une version passée, sa naissance ratée). */
 export const PREUVES: [number, string, string][] = [
@@ -341,6 +365,32 @@ CREATE TABLE IF NOT EXISTS routines_proposees (
   id INTEGER PRIMARY KEY AUTOINCREMENT, conversation INTEGER NOT NULL, agent INTEGER NOT NULL, tache TEXT NOT NULL,
   titre_c TEXT NOT NULL, consigne_c TEXT NOT NULL, frequence TEXT NOT NULL, borne TEXT,
   etat TEXT NOT NULL DEFAULT 'attente', routine INTEGER, cree_le INTEGER NOT NULL, tranchee_le INTEGER);
+
+-- L'application par défaut de chaque famille d'applications (plan 29, lot S1, defauts.ts) : la première que le titulaire a
+-- branchée, ou celle qu'il a choisie ensuite. Une ligne par famille ; des noms courts de MEGGA seulement, jamais un contenu lu.
+-- Écrite par le branchement d'une application et par la route du titulaire, jamais par le modèle.
+CREATE TABLE IF NOT EXISTS applications_defaut (famille TEXT PRIMARY KEY, application TEXT NOT NULL, maj_le INTEGER NOT NULL) STRICT;
+
+-- Les mesures (plan 29, lot S9) : une ligne par jour et par combinaison de dimensions, augmentée à chaque événement (INSERT ...
+-- ON CONFLICT DO UPDATE SET n = n + excluded.n, ...). jour : minuit UTC, en ms, comme titulaires.vu_le dans l'annuaire. Des
+-- identifiants du catalogue et des issues ou motifs d'une liste fermée seulement (IDENTIFIANT) ; des nombres entiers (STRICT :
+-- un coût fractionnaire est refusé, il s'arrondit avant). Sans rowid : la clé primaire est la table, une seule écriture par
+-- événement. 400 jours, puis effacées par jour (la clé commence par jour) ; dans l'export du titulaire. Les jours clos partent
+-- vers l'annuaire la nuit (0007_mesures.sql) : le réglage « mesures_poussees » garde le dernier jour poussé, et une panne entre
+-- la poussée et le réglage peut compter un jour deux fois (limite acceptée).
+-- mesures_workflows, à chaque clôture d'un workflow : specialiste, '' hors catalogue ; lanceur : titulaire, agent ou routine ;
+-- issue, motif : comment il s'est clos ; credits, cout (en millionièmes de dollar, comme taches.cout), duree_ms : des sommes.
+CREATE TABLE IF NOT EXISTS mesures_workflows (
+  jour INTEGER NOT NULL, ${IDENTIFIANT("workflow")}, ${IDENTIFIANT("specialiste", true)}, ${IDENTIFIANT("lanceur")},
+  ${IDENTIFIANT("issue")}, ${IDENTIFIANT("motif", true)},
+  n INTEGER NOT NULL DEFAULT 0, credits INTEGER NOT NULL DEFAULT 0, cout INTEGER NOT NULL DEFAULT 0, duree_ms INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (jour, workflow, specialiste, lanceur, issue, motif)) STRICT, WITHOUT ROWID;
+-- mesures_gestes, à chaque appel d'un geste par le pont : version, celle de la correspondance de l'application ; duree_ms, une somme.
+CREATE TABLE IF NOT EXISTS mesures_gestes (
+  jour INTEGER NOT NULL, ${IDENTIFIANT("geste")}, ${IDENTIFIANT("application")}, version INTEGER NOT NULL CHECK (version >= 0),
+  ${IDENTIFIANT("issue")}, ${IDENTIFIANT("motif", true)},
+  n INTEGER NOT NULL DEFAULT 0, duree_ms INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (jour, geste, application, version, issue, motif)) STRICT, WITHOUT ROWID;
 
 -- Les comptes branchés. Le connecteur « demo » range la boîte mail et l'agenda ici même ; un vrai connecteur
 -- (Gmail, Outlook) n'y garderait que ses jetons d'accès, chiffrés.

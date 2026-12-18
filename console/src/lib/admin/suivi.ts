@@ -34,6 +34,7 @@ export const GENRES_CONNUS: readonly string[] = [
   "message_ancien",
   "plafond",
   "reponse_lente",
+  "fiche_defaut",
   "conteneur_demarrage",
   "conteneur_transmission",
   "conteneur_rappels",

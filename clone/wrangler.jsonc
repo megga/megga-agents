@@ -38,6 +38,11 @@
   ],
   // Les courriels du parrainage (docs/parrainage.md), écrits par l'instance du titulaire, seule à connaître son adresse.
   "send_email": [{ "name": "COURRIEL" }],
+  // Le passage du jour de la veille (src/porte/veille.ts), à 3 h 17 UTC : rien tant que VEILLE vaut « fermee ». Celui de
+  // l'avis des onze mois (src/porte/effacement.ts, CRON_AVIS), à 3 h 47 UTC : rien tant que AVIS_EFFACEMENT vaut « fermee ».
+  // Celui de l'effacement à douze mois (src/porte/effacement-douze.ts, CRON_EFFACEMENT), à 4 h 07 UTC : rien tant que
+  // EFFACEMENT vaut « fermee ».
+  "triggers": { "crons": ["17 3 * * *", "47 3 * * *", "7 4 * * *"] },
   "vars": {
     // L'expéditeur des courriels, sur un sous-domaine à part, ouvert à Email Sending.
     "COURRIEL_DE": "parrainage@notifications.megga.ai",
@@ -47,9 +52,8 @@
     // rk_test_…) ; « test » ensuite ; « reel » seulement avec son accord exprès et la clé réelle. Une clé d'un autre mode coupe
     // tout (src/porte/stripe.ts, modePaiement).
     "PAIEMENT": "coupe",
-    // En « test », les seuls titulaires qui passent par le paiement de test (leurs identifiants opaques, séparés par des
-    // virgules) ; les autres gardent la naissance gratuite d'avant. Une carte de test ne donne ainsi une offre à personne d'autre.
-    "PAIEMENT_TEST_TITULAIRES": "",
+    // En « test », seuls les titulaires du secret PAIEMENT_TEST_TITULAIRES (voir la fin du fichier) passent par le paiement de
+    // test ; les autres gardent la naissance gratuite d'avant. Une carte de test ne donne ainsi une offre à personne d'autre.
     // Où Stripe ramène le titulaire après la page de paiement ou le portail.
     "ADRESSE_CONSOLE": "https://app.megga.ai",
     // Les zones ouvertes (feuille de route organique : l'Europe d'abord).
@@ -58,20 +62,37 @@
     "PLACES_GRATUITES": "1000",
     // « essai » ouvre la route de démonstration /demo/mail-entrant ; jamais en production.
     "MODE": "production",
-    // Composio (lot C4.6c) : « ferme », « essai » (les seuls titulaires de COMPOSIO_TITULAIRES, séparés par des virgules) ou
-    // « ouvert ». Choix de Julien du 25.11.2026 : comptes d'essai seulement tant que la question des données n'est pas réglée.
+    // Composio (lot C4.6c) : « ferme », « essai » (les seuls titulaires du secret COMPOSIO_TITULAIRES) ou « ouvert ». Choix de
+    // Julien du 25.11.2026 : comptes d'essai seulement tant que la question des données n'est pas réglée.
     "COMPOSIO": "ferme",
-    "COMPOSIO_TITULAIRES": "",
     // Les applications à clé d'API (sous-lot 26.4, docs/clone-agent/27-applications-a-cle.md) : « ferme », « essai » (les
-    // seuls titulaires de APPLICATIONS_CLE_TITULAIRES, séparés par des virgules) ou « ouvert ». Fermées jusqu'à l'accord de
-    // Julien, après les essais sur nos propres comptes.
+    // seuls titulaires du secret APPLICATIONS_CLE_TITULAIRES) ou « ouvert ». Fermées jusqu'à l'accord de Julien, après les
+    // essais sur nos propres comptes.
     "APPLICATIONS_CLE": "ferme",
-    "APPLICATIONS_CLE_TITULAIRES": "",
     // Les applications fermées à tous les titulaires (sous-lot 26.0b) : des ids séparés par des virgules, en minuscules (le
     // nom court chez le fournisseur de connexions, « c-<id> », et celui d'une application à clé, « k-<id> » ; le préfixe est
     // permis et ne change rien : l'id ferme les deux voies). Un compte déjà
     // branché est gardé et suspendu : retirable, et tout remarche quand son id sort de la liste. Vide : rien n'est fermé.
     "APPLICATIONS_FERMEES": "",
+    // Les applications en essai (sous-lot S6 du plan 29) : même format. Ouvertes aux seuls titulaires d'essai de leur voie
+    // (le secret COMPOSIO_TITULAIRES pour « c-<id> », le secret APPLICATIONS_CLE_TITULAIRES pour « k-<id> »), fermées aux autres comme dans la
+    // liste du dessus, qui l'emporte. Vide : rien n'est en essai.
+    "APPLICATIONS_EN_ESSAI": "",
+    // La restauration (docs/clone-agent/28-restauration.md) : « fermee » ou « essai » (les seuls titulaires du secret
+    // RESTAURATION_TITULAIRES).
+    "RESTAURATION": "fermee",
+    // La veille des comptes sans abonnement (src/porte/veille.ts, conditions § 11) : « fermee », « a-vide » (le passage du
+    // jour compte ce qu'il ferait, sans rien écrire ni envoyer) ou « ouverte ». À vide d'abord, le temps de lire la liste
+    // (GET /interne/admin/veille), avant de l'ouvrir.
+    "VEILLE": "fermee",
+    // L'avis des onze mois (src/porte/effacement.ts, conditions § 11) : « fermee », « a-vide » ou « ouverte », comme la veille.
+    // À vide d'abord (GET /interne/admin/effacement), et seulement une fois la veille ouverte : l'avis ne part qu'aux comptes
+    // déjà en veille. Il n'efface rien.
+    "AVIS_EFFACEMENT": "fermee",
+    // L'effacement à douze mois sans retour (src/porte/effacement-douze.ts) : « fermee », « a-vide » ou « ouverte ». Il détruit
+    // des comptes : à vide d'abord, longtemps, en lisant GET /interne/admin/effacement-douze-mois, et seulement une fois l'avis
+    // des onze mois ouvert ; et pas avant que la console sache fermer le compte de la personne effacée (voir le fichier).
+    "EFFACEMENT": "fermee",
     // Le plancher (docs/clone-agent/15) : un engagement à valider attend une preuve de moins de 10 minutes, que la console
     // dit (forte_le) : la clé d'accès ou le code de l'application ; pour un compte qui n'a ni l'une ni l'autre, le code reçu
     // à son courriel (décision de Julien du 29.11.2026, Q6 de l'audit).
@@ -86,4 +107,9 @@
   // Secrets (clone/secrets.sh, docs/clone-agent/15-deploiement.md) : CLE_SESSION, CLE_ANNUAIRE, CLE_ZONE_EUROPE, CLE_ADMIN,
   // CLE_CONSOLE ; plus tard, CLE_ZONE_ETATS_UNIS (zone fermée). Le paiement (lot 3 de l'audit) : STRIPE_SIGNATURE (le secret du
   // point d'arrivée des événements) et STRIPE_CLE (la clé restreinte du clone), posés par Julien, jamais copiés ailleurs.
+  // Les listes des titulaires d'essai (15.12.2026) : COMPOSIO_TITULAIRES, APPLICATIONS_CLE_TITULAIRES, RESTAURATION_TITULAIRES
+  // et PAIEMENT_TEST_TITULAIRES, des identifiants opaques séparés par des virgules. Ce sont des secrets pour que le dépôt
+  // public ne dise pas quels comptes ont des droits de plus ; Julien les pose lui-même (npx wrangler secret put <NOM>, depuis
+  // clone/), au moment d'ouvrir un essai, et les retire (npx wrangler secret delete <NOM>) à la fin. Absent, un secret vaut une
+  // liste vide. Ne jamais les remettre ici : wrangler refuse un nom posé à la fois en variable et en secret.
 }

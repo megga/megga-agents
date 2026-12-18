@@ -121,7 +121,7 @@ const propsReserve = (journal) => journal.find((j) => j[0] === "interception" &&
 
 test("R46 : un objet sans nom (joint par idFromString) retrouve celui gardé par un appel nommé : même jeton interne, même client", async () => {
   const stock = stockageMemoire();
-  await stock.put("secrets", { DATABASE_URL: "postgresql://essai" });
+  await stock.put("secrets", { GESTION_CLE: "cle-de-gestion" });
   const db = annuaire();
   const { a: nomme } = cellule("client-a", stock, db);
   const jeton = await nomme.jeton();
@@ -163,7 +163,7 @@ test("R46 : une panne du stockage à la construction ne rejette rien, et le proc
 
 test("R46 : une panne du stockage à l'écriture du nom ne coûte rien à un appel nommé : le jeton et l'environnement restent", async () => {
   const stock = stockageMemoire();
-  await stock.put("secrets", { DATABASE_URL: "postgresql://essai" });
+  await stock.put("secrets", { GESTION_CLE: "cle-de-gestion" });
   const db = annuaire();
   const { a } = cellule("client-a", { ...stock, put: async () => Promise.reject(new Error("stockage")) }, db);
   const jeton = await a.jeton();
@@ -191,7 +191,7 @@ test("R46 : le nom est gardé sous blockConcurrencyWhile à la construction, ava
 
 test("R46 : sans nom connu, l'environnement du conteneur est refusé", async () => {
   const stock = stockageMemoire();
-  await stock.put("secrets", { DATABASE_URL: "postgresql://essai" });
+  await stock.put("secrets", { GESTION_CLE: "cle-de-gestion" });
   const db = annuaire();
   const { a } = cellule(undefined, stock, db);
   await assert.rejects(() => a.environnement(), /nom de l'objet inconnu/);
@@ -376,31 +376,6 @@ test("R46 : restaurer depuis une instance sans nom (nom gardé) ouvre la restaur
   assert.equal(propsReserve(journal)?.identifiant, "client-a", "le service « restauration » a les props du client");
 });
 
-test("R46 : migrer depuis une instance sans nom (nom gardé) ouvre la migration au nom du client, et son service a ce nom", async () => {
-  const stock = stockageMemoire();
-  const db = annuaire();
-  await nomGarde(stock, db);
-  await stock.put("secrets", { DATABASE_URL: "postgresql://essai" });
-  await stock.put("gel", { depuis: 1, raison: "essai" });
-  const { a, journal } = cellule(undefined, stock, db);
-  await a.migrer();
-  assert.equal((await a.recopie().charger()).migration.proprietaire, "client-a", "l'amorce refuse une migration sans propriétaire");
-  await a.alarm();
-  assert.equal(propsReserve(journal)?.identifiant, "client-a", "le service « migration » a les props du client");
-});
-
-test("R46 : revenir depuis une instance sans nom (nom gardé) ouvre le retour au nom du client", async () => {
-  const stock = stockageMemoire();
-  const db = annuaire(INC);
-  await nomGarde(stock, db);
-  await stock.put("recopie", { active: true, incarnation: INC, inscrite: true, lignee: 1, source: null, temoins: { 1: 5 }, lignees: { 1: { ouverte: 1, fermee: null } } });
-  await stock.put("secrets", { DATABASE_URL_NEON: "postgresql://essai" });
-  await stock.put("gel", { depuis: 1, raison: "essai" });
-  const { a } = cellule(undefined, stock, db);
-  await a.revenir();
-  assert.equal((await a.recopie().charger()).migration.proprietaire, "client-a");
-});
-
 test("R46 : la purge d'une instance sans nom (nom gardé) parcourt le dossier du client", async () => {
   const stock = stockageMemoire();
   const db = annuaire(INC);
@@ -422,13 +397,11 @@ test("R46 : sans nom connu, la purge ne marque pas son passage : l'alarme suivan
   assert.deepEqual(s.listes, [], "aucun dossier parcouru");
 });
 
-test("R46 : sans nom connu, restaurer, migrer et revenir refusent d'eux-mêmes, avant d'ouvrir une lignée, un bail ou un gel", async () => {
+test("R46 : sans nom connu, restaurer refuse de lui-même, avant d'ouvrir une lignée, un bail ou un gel", async () => {
   // Chaque état permettrait l'action à un objet nommé : le refus vient bien de la garde, pas d'un autre contrôle.
   const ligne = { lignee: 1, source: null, lignees: { 1: { ouverte: 1, fermee: null } } };
   const cas = {
-    restaurer: [{ active: true, incarnation: INC, inscrite: true }, {}, (a) => a.restaurer({ export: EXPORT, cle_donnees: "c".repeat(64) })],
-    migrer: [{ active: false, incarnation: INC, inscrite: true, temoins: { 1: 0 }, ...ligne }, { DATABASE_URL: "postgresql://essai" }, (a) => a.migrer()],
-    revenir: [{ active: true, incarnation: INC, inscrite: true, temoins: { 1: 5 }, ...ligne }, { DATABASE_URL_NEON: "postgresql://essai" }, (a) => a.revenir()],
+    restaurer: [{ active: true, incarnation: INC, inscrite: true, temoins: { 1: 5 }, ...ligne }, {}, (a) => a.restaurer({ export: EXPORT, cle_donnees: "c".repeat(64) })],
   };
   for (const [action, [recopie, secrets, appel]] of Object.entries(cas)) {
     const stock = stockageMemoire();
@@ -444,17 +417,14 @@ test("R46 : sans nom connu, restaurer, migrer et revenir refusent d'eux-mêmes, 
   }
 });
 
-test("R46 : sans nom connu, les trois démarrages refusent avant de tirer un bail", async () => {
-  const migration = { id: "m", genre: "aller", etape: "copie", lignee: 1, proprietaire: "client-a" };
+test("R46 : sans nom connu, les deux démarrages refusent avant de tirer un bail", async () => {
   const cas = {
     "atelier, service normal": [Atelier, { active: true, incarnation: INC, inscrite: true }, (a, c) => a.demarrerRecopie(c, {})],
     restauration: [AgentEurope, { active: true, incarnation: INC, inscrite: true }, (a, c) => a.demarrerRestauration(c)],
-    migration: [AgentEurope, { active: false, incarnation: INC, inscrite: true, migration }, (a, c) => a.demarrerMigration(c)],
   };
   for (const [service, [Classe, recopie, demarrer]] of Object.entries(cas)) {
     const stock = stockageMemoire();
     await stock.put("recopie", recopie);
-    await stock.put("secrets", { DATABASE_URL: "postgresql://essai" });
     const { a, c } = cellule(undefined, stock, annuaire(INC), { Classe, env: { PORTE_URL: "https://porte.essai" } });
     const baux = [];
     a.recopie().nouveauBail = async (s) => {

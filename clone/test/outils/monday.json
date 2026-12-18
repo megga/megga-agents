@@ -1,0 +1,36 @@
+{
+  "application": "monday",
+  "version": "20261203_00",
+  "outils": [
+    {
+      "slug": "MONDAY_CREATE_ITEM",
+      "name": "Create item",
+      "description": "Creates a new item on a Monday.com board, optionally assigning it to a group and setting column values.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "board_id": {
+            "type": "string"
+          },
+          "item_name": {
+            "type": "string"
+          },
+          "group_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "board_id",
+          "item_name"
+        ]
+      },
+      "tags": [
+        "create",
+        "important",
+        "item",
+        "openWorldHint",
+        "createHint"
+      ]
+    }
+  ]
+}

@@ -8,6 +8,7 @@
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
+import { applicationCle, type ApplicationsRpc } from "../commun/applications";
 import { GESTES, gesteDe, GestesInvalides, LECTURES_DECLAREES, lectureDeclaree, lecturesDeclareesValides, lireGeste, lireGestes } from "../commun/gestes";
 import { copieDuClone, PARTAGES, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
@@ -18,6 +19,15 @@ import { couper, reponseBornee } from "../relais/src/borne";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
+/**
+ * Un geste sans version (point 8 de la note du 13.12.2026) : seulement une application à clé dont le Worker d'applications
+ * offre cet outil, l'intégration chargée ou écrite ici. Stripe est à clé, mais ses gestes passent par le fournisseur de
+ * connexions (STRIPE_…) : sans sa version, son outil ne serait pas une action du Worker, et l'essai le verrait.
+ */
+const sansVersionPermis = async (application: string, outil: string): Promise<boolean> =>
+  applicationCle(application) !== undefined &&
+  // Le Worker de sa famille (« a » ou « b », lot N1).
+  (await (env as unknown as Record<string, ApplicationsRpc>)[applicationCle(application)!.famille === "b" ? "APPLICATIONS_ESSAI_B" : "APPLICATIONS_ESSAI"].outils({ application })).outils.some((o) => o.nom === outil);
 
 const lignes = (titulaire: string, q: string, ...p: unknown[]) => dans(titulaire, async (m) => m.sql(q, ...p));
 const regler = (d: Json) => env.FAUX.fetch("https://x/__composio", { method: "POST", body: JSON.stringify(d) });
@@ -71,7 +81,7 @@ const POINTS: { nom: string; specialiste: string; slug: string; entree?: Json; l
     nom: "point-paiements",
     specialiste: "finance-bookkeeper-controller",
     slug: "stripe",
-    lecture: { outil: "STRIPE_LIST_INVOICES", args: { status: "open", limit: 25 } },
+    lecture: { outil: "STRIPE_LIST_INVOICES", args: { status: "open", limit: 20 } },
     lu: "F-0042",
   },
   {
@@ -85,7 +95,7 @@ const POINTS: { nom: string; specialiste: string; slug: string; entree?: Json; l
     nom: "revue-pipeline",
     specialiste: "sales-pipeline-analyst",
     slug: "hubspot",
-    lecture: { outil: "HUBSPOT_LIST_DEALS", args: { limit: 25, properties: ["dealname", "amount", "dealstage", "closedate", "pipeline", "hs_lastmodifieddate"] } },
+    lecture: { outil: "HUBSPOT_LIST_DEALS", args: { limit: 20, properties: ["dealname", "amount", "dealstage", "closedate", "pipeline", "hs_lastmodifieddate"] } },
     // Le nom de l'affaire arrive pseudonymisé ([PERSONNE_1]) dans la consigne, comme tout nom lu ; le montant, tel quel.
     lu: "12000",
   },
@@ -133,7 +143,7 @@ const POINTS: { nom: string; specialiste: string; slug: string; entree?: Json; l
 const entreeDe = (p: (typeof POINTS)[number]) => ({ sujet: "Le point", ...p.entree });
 
 describe("la table et les workflows de W5 : relus au chargement", () => {
-  it("les sept lectures livrées passent, chacune « lire », à sa version relevée ; seule la propriété Analytics vient de l'entrée", () => {
+  it("les sept lectures livrées passent, chacune « lire », à sa version relevée, ou sans version pour une application à clé ; seule la propriété Analytics vient de l'entrée", async () => {
     const g = lireGestes(table);
     const noms = [
       "facturation_paiement__factures_ouvertes", "comptabilite__compte_resultat", "crm__affaires", "support_client__demandes_semaine",
@@ -143,31 +153,47 @@ describe("la table et les workflows de W5 : relus au chargement", () => {
       const x = g.get(n)!;
       expect(x, n).toBeDefined();
       expect(x.genre, n).toBe("lire");
-      for (const c of Object.values(x.applications)) {
-        expect(c.version, n).toMatch(/^\d{8}_\d{2}$/);
+      for (const [a, c] of Object.entries(x.applications)) {
+        // Sans version : seulement une application à clé dont le Worker des applications offre l'outil (sansVersionPermis).
+        // Stripe, à clé aussi, garde sa version : ce geste passe par le fournisseur de connexions.
+        if (c.version === undefined) expect(await sansVersionPermis(a, c.outil), `${n} ${a}`).toBe(true);
+        else expect(c.version, n).toMatch(/^\d{8}_\d{2}$/);
         expect(c.identite, n).toBeUndefined();
       }
     }
+    // Depuis le lot A2, les factures ouvertes prennent l'organisation, facultative, que seul Zoho Invoice lit
+    // (test/workflows-a2.test.ts).
     for (const n of noms.filter((x) => x !== "analytique__rapport_semaine")) {
-      expect(Object.keys(g.get(n)!.entree.properties), n).toEqual([]);
-      for (const c of Object.values(g.get(n)!.applications)) expect(c.champs, n).toEqual({});
+      const zoho = n === "facturation_paiement__factures_ouvertes";
+      expect(Object.keys(g.get(n)!.entree.properties), n).toEqual(zoho ? ["organisation"] : []);
+      expect(g.get(n)!.entree.required, n).toBeUndefined();
+      for (const [a, c] of Object.entries(g.get(n)!.applications)) expect(c.champs, `${n} ${a}`).toEqual(zoho && a === "zoho_invoice" ? { organisation: "organization_id" } : {});
     }
+    // L'ancienne règle (« une application à clé ») laissait passer Stripe sans version ; la nouvelle, non.
+    expect(applicationCle("stripe")).toBeDefined();
+    expect(await sansVersionPermis("stripe", g.get("facturation_paiement__factures_ouvertes")!.applications.stripe.outil)).toBe(false);
     const ga = g.get("analytique__rapport_semaine")!;
     expect(ga.entree.required).toEqual(["propriete"]);
     expect(ga.applications.google_analytics.champs).toEqual({ propriete: "property" });
     // Les lectures retirées le 08.12.2026 (une seule par workflow) ne restent pas dans la table.
     for (const n of ["facturation_paiement__solde", "facturation_paiement__mouvements", "comptabilite__creances", "crm__etapes_pipeline"]) expect(g.has(n), n).toBe(false);
     // Aucune lecture des intentions de paiement (elles portent un secret de paiement), ni des charges ou des litiges.
-    expect(JSON.stringify(table)).not.toMatch(/PAYMENT_INTENT|STRIPE_LIST_CHARGES|STRIPE_SEARCH_CHARGES|DISPUTES|SEARCH_CONSOLE|LIST_ACCOUNT_SUMMARIES/);
+    expect(JSON.stringify(table)).not.toMatch(/PAYMENT_INTENT|STRIPE_LIST_CHARGES|STRIPE_SEARCH_CHARGES|DISPUTES|LIST_ACCOUNT_SUMMARIES/);
+    // La Search Console arrive en W7 (le rapport des positions) : sa seule requête d'analyse, rien d'autre ; W19 la lit
+    // une seconde fois, par page.
+    expect(JSON.stringify(table).match(/GOOGLE_SEARCH_CONSOLE_[A-Z_]*/g)).toEqual(["GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY", "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY"]);
     // Aucune date calculée : des périodes relatives écrites par MEGGA.
     expect(JSON.stringify(table)).not.toMatch(/horloge|\d{4}-\d{2}-\d{2}/);
   });
 
-  it("toute entrée Stripe ou Linear de la table est un geste « lire » : aucun paiement ni aucune écriture de projet", () => {
+  it("Stripe et Linear : des lectures, et deux seules écritures toujours proposées (W6), la réponse à un litige et une tâche", () => {
     const g = lireGestes(table);
     const vus = [...g.entries()].filter(([, x]) => Object.keys(x.applications).some((a) => /^(stripe|linear)(?:$|[^a-z0-9])/.test(a)));
-    expect(vus.map(([n]) => n).sort()).toEqual(["facturation_paiement__factures_ouvertes", "gestion_projet__tickets"]);
-    for (const [n, x] of vus) expect(x.genre, n).toBe("lire");
+    const ecritures = ["facturation_paiement__repondre_litige", "gestion_projet__creer_tache"];
+    // W17 : deux lectures de Stripe de plus, les paiements échoués et les abonnements.
+    const w17 = ["facturation_paiement__paiements_echoues", "facturation_paiement__abonnements"];
+    expect(vus.map(([n]) => n).sort()).toEqual(["facturation_paiement__factures_ouvertes", ...ecritures, "gestion_projet__tickets", ...w17].sort());
+    for (const [n, x] of vus) expect(x.genre, n).toBe(ecritures.includes(n) ? "engager" : "lire");
   });
 
   it("un préfixe de MEGGA : sur le chemin d'un champ du geste seulement, des lettres puis « / »", () => {
@@ -208,7 +234,9 @@ describe("la table et les workflows de W5 : relus au chargement", () => {
   });
 
   it("les lectures déclarées : l'outil d'un geste « lire » de la table, sinon le clone ne démarre pas", () => {
-    expect(LECTURES_DECLAREES).toEqual({ google_analytics: ["GOOGLE_ANALYTICS_RUN_REPORT"] });
+    // W16 : la requête SOQL des tâches ouvertes de Salesforce.
+    // A9 : le temps par client de Harvest (test/workflows-a9.test.ts).
+    expect(LECTURES_DECLAREES).toEqual({ google_analytics: ["GOOGLE_ANALYTICS_RUN_REPORT"], salesforce: ["SALESFORCE_RUN_SOQL_QUERY"], harvest: ["HARVEST_REPORT_TIME_BY_CLIENT"] });
     expect(() => lecturesDeclareesValides(GESTES, LECTURES_DECLAREES)).not.toThrow();
     // Un outil qu'aucun geste n'appelle, le même outil sous une autre application, un outil d'un geste « engager ».
     expect(() => lecturesDeclareesValides(GESTES, { google_analytics: ["GOOGLE_ANALYTICS_RUN_REALTIME_REPORT"] })).toThrow(GestesInvalides);
@@ -298,16 +326,12 @@ describe("les bornes des sept points", () => {
     expect((await propositions(titulaire, r.id)).map((x) => x.outil)).toEqual(["t_c-google_analytics__GOOGLE_ANALYTICS_RUN_REPORT"]);
   });
 
-  it("une propriété qui n'est pas un numéro : le workflow échoue avant la lecture, rien ne part ni n'est proposé", async () => {
+  it("une propriété qui n'est pas un numéro : refusée au lancement, avant la lecture ; rien ne part ni n'est proposé", async () => {
     const { titulaire } = await titulaireAvec("w5-ga-forme@exemple.fr", "google_analytics");
     const formes = ["12a", "../x", "properties/../1", "properties/", "accounts/1", "1".repeat(21), " 123", "１２３"];
-    for (const propriete of formes) {
-      const r = await lancer(titulaire, VISITES, { sujet: "Le point", propriete });
-      expect((await etat(titulaire, r.id)).etat, propriete).toBe("echec");
-      expect(await propositions(titulaire, r.id), propriete).toEqual([]);
-    }
+    for (const propriete of formes) expect(await lancer(titulaire, VISITES, { sujet: "Le point", propriete }), propriete).toEqual({ refus: "identifiant" });
     expect(await executions()).toEqual([]);
-    expect(await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = 'workflows_echecs_pont_entree'")).toEqual([{ valeur: formes.length }]);
+    expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
   });
 
   it("sans propriété, le tableau des visites n'est pas lancé", async () => {
@@ -342,12 +366,11 @@ describe("les bornes des sept points", () => {
     expect(await executions()).toEqual([]);
   });
 
-  it("la défense de l'interprète, par un appel direct sans le titulaire, l'application branchée : aucune lecture ne part seule", async () => {
+  it("par un appel direct sans le titulaire, l'application branchée : refusé, aucune lecture ne part (le titulaire seul le lance, W6)", async () => {
     const { titulaire } = await titulaireAvec("w5-direct@exemple.fr", "stripe");
-    const r = await lancer(titulaire, "finance-bookkeeper-controller.point-paiements", { sujet: "Le point" }, false);
+    expect(await lancer(titulaire, "finance-bookkeeper-controller.point-paiements", { sujet: "Le point" }, false)).toEqual({ refus: "titulaire" });
     expect(await executions()).toEqual([]);
-    expect(await etat(titulaire, r.id)).toEqual({ etat: "en_pause", etape: 1, attend: 1 });
-    expect(await propositions(titulaire, r.id)).toEqual([{ id: 1, outil: "t_c-stripe__STRIPE_LIST_INVOICES", motif: "routine", etat: "en_attente" }]);
+    expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM workflows"))).toEqual([]);
   });
 });
 

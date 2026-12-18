@@ -41,7 +41,7 @@ describe("GET /api/sante", () => {
     expect(await (await GET()).json()).toEqual({ ok: true, revision: null });
   });
 
-  it("la console d'aujourd'hui, sur Postgres en production : la même réponse", async () => {
+  it("Neon retiré : une adresse Postgres restée posée en production est un refus, au format que lit la porte", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("CONSOLE_IMAGE", "1");
     vi.stubEnv("CONSOLE_BASE_URL", "postgres://role@hote.invalid/console");
@@ -49,8 +49,11 @@ describe("GET /api/sante", () => {
     vi.stubEnv("CONSOLE_REVISION", "abc");
     const { GET } = await import("@/app/api/sante/route");
     const r = await GET();
-    expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ ok: true, revision: "abc" });
+    expect(r.status).toBe(503);
+    const corps = await r.json();
+    expect(corps).toMatchObject({ ok: false, etat: "refus", revision: "abc" });
+    expect(corps.raison).toMatch(/Neon est retiré/);
+    expect(JSON.stringify(corps)).not.toMatch(/hote\.invalid/);
   });
 
   it("refuse, au format que lit la porte, une production sur un SQLite que rien ne recopie", async () => {
@@ -100,13 +103,16 @@ describe("GET /api/sante", () => {
     // L'objet de la console, avec le jeton interne : l'écart de recopie.
     let r = await GET(avec("f".repeat(64)));
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ ok: true, revision: "abc", base: { txid: 5, txid_recopie: 5, ecart_txid: 0, ecart_s: 0 } });
+    // Avec lui, le relevé des confirmations de D3 (des nombres par jour, sous un identifiant tiré au hasard) : la veille de
+    // l'objet le cumule, le journal des conteneurs n'arrivant pas chez Cloudflare.
+    const releve = { instance: expect.stringMatching(/^[0-9a-f-]{36}$/), jours: [] };
+    expect(await r.json()).toEqual({ ok: true, revision: "abc", base: { txid: 5, txid_recopie: 5, ecart_txid: 0, ecart_s: 0 }, confirmations: releve });
     expect(appels).toBe(1);
     // La socket muette : la console sert quand même, l'erreur est dite (son code, jamais un chemin).
     vi.stubEnv("MEGGA_LITESTREAM_SOCKET", join(d, "absente.sock"));
     r = await GET(avec("f".repeat(64)));
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ ok: true, revision: "abc", base: { erreur: "ENOENT" } });
+    expect(await r.json()).toEqual({ ok: true, revision: "abc", base: { erreur: "ENOENT" }, confirmations: releve });
   });
 
   it("n'importe ni la base ni l'authentification ; l'état de la recopie, sans moteur", () => {

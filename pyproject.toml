@@ -1,6 +1,6 @@
 [project]
 name = "megga-agents"
-version = "0.3.0"
+version = "0.4.1"
 description = "Le noyau des agents MEGGA, sur Agno."
 requires-python = ">=3.12"
 dependencies = [
@@ -39,6 +39,9 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
+# Le banc des fiches PDF (fiche/banc) : pdfium dessine les pages pour mesurer leur remplissage et faire les images des
+# fiches témoins. Hors de l'image : le banc ne tourne qu'en essai.
+banc = ["pypdfium2==5.15.2"]
 
 [build-system]
 requires = ["setuptools>=70"]

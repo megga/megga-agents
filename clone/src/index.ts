@@ -9,8 +9,12 @@ import { preuveRecente, signer, verifier } from "./porte/session";
 import { parAdresse, parTitulaire } from "./porte/debit";
 import * as admin from "./porte/admin";
 import * as argent from "./porte/argent";
+import * as restauration from "./porte/restauration";
 import * as parrainage from "./porte/parrainage";
 import * as paiement from "./porte/paiement";
+import * as veille from "./porte/veille";
+import * as effacement from "./porte/effacement";
+import * as effacementDouze from "./porte/effacement-douze";
 import { modePaiement, modeVoulu, PanneStripe } from "./porte/stripe";
 import { instanceDe } from "./porte/instances";
 import { zoneDe } from "./porte/zones";
@@ -307,6 +311,16 @@ async function consoleAutorisee(env: Env, r: Request): Promise<boolean> {
 const SESSION_CONSOLE_MS = 15 * 60_000;
 
 type Ligne = { id: string; zone: string; generation: number; vu_le: number | null };
+
+/**
+ * La visite du jour (les actifs de la console de MEGGA) : écrite une fois par jour au plus. Elle lève aussi la veille
+ * (src/porte/veille.ts) et l'avis des onze mois (src/porte/effacement.ts) : l'effacement recule de douze mois, un nouvel avis
+ * dira la nouvelle date. Une panne ne fait jamais échouer la requête du titulaire.
+ */
+async function marquerVisite(env: Env, ligne: Ligne, jour = admin.debutDuJour()): Promise<void> {
+  if ((ligne.vu_le ?? 0) < jour)
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET vu_le = ?, veille_le = NULL, avis_effacement_le = NULL WHERE id = ? AND etat = 'actif'").bind(jour, ligne.id).run().catch(() => undefined);
+}
 const ligneActive = (env: Env, titulaire: string) =>
   env.ANNUAIRE.prepare("SELECT id, zone, generation, vu_le FROM titulaires WHERE id = ? AND etat = 'actif'").bind(titulaire).first<Ligne>();
 
@@ -396,6 +410,9 @@ async function noterActivite(env: Env, r: Request): Promise<Response> {
   if (!Number.isInteger(le) || le > maintenant + 60_000 || maintenant - le > ACTIVITE_RETARD_MS) throw new Refus("heure invalide");
   const ligne = await ligneActive(env, titulaire);
   if (!ligne) return erreur("titulaire introuvable", 404);
+  // Un événement de sécurité du compte (une connexion à la console) est un retour : la visite se marque comme ailleurs, sinon
+  // l'instance refuserait l'effacement (« retour ») sans que l'annuaire relance jamais la veille ni l'avis.
+  await marquerVisite(env, ligne);
   await (await instance(env, ligne.id, ligne.zone)).noterActivite({ le, genre, appareil, ville });
   return reponse({ note: true });
 }
@@ -412,6 +429,9 @@ async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoqu
   // L'effacement arrête l'abonnement chez Stripe d'abord (lot 3 de l'audit) : jamais un abonnement sans titulaire.
   if (geste === "effacer") await paiement.arreterPourEffacement(env, ligne.id);
   if (geste === "session") {
+    // Une session ouverte ou renouvelée par la console est un retour (src/porte/effacement-douze.ts), même sans requête au clone.
+    await marquerVisite(env, ligne);
+    if ((ligne.vu_le ?? 0) < admin.debutDuJour()) await (await instance(env, ligne.id, ligne.zone)).noterVisite(admin.debutDuJour());
     // Un renouvellement présente la session encore valide du même titulaire ; toute autre ouverture est une connexion,
     // notée dans l'instance et visible du titulaire : personne ne peut ouvrir sa session sans qu'il le voie.
     const actuelle = await verifier(env.CLE_SESSION, typeof corps.session === "string" ? corps.session : null);
@@ -510,6 +530,24 @@ async function adminAutorise(env: Env, r: Request): Promise<boolean> {
 async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Response> {
   if (!(await adminAutorise(env, r))) return erreur("non autorisé", 401);
   if (r.method === "GET" && chemin === "/interne/admin/totaux") return reponse(await admin.totaux(env));
+  // La veille (src/porte/veille.ts) : ce que le passage ferait maintenant, toujours à vide (rien n'est écrit, aucun avis).
+  // Des identifiants opaques, pas seulement des nombres : la liste des comptes qu'il toucherait, à lire avant de l'ouvrir.
+  // Jusqu'à 200 lectures chez Stripe par appel : à ne pas appeler en boucle.
+  if (r.method === "GET" && chemin === "/interne/admin/veille") return reponse(await veille.passage(env, Date.now(), "a-vide"));
+  // L'avis des onze mois (src/porte/effacement.ts) : ce que le passage ferait maintenant, toujours à vide (rien n'est écrit,
+  // aucun avis), avec la date qu'il annoncerait. Jusqu'à 200 lectures chez Stripe par appel : à ne pas appeler en boucle.
+  if (r.method === "GET" && chemin === "/interne/admin/effacement") return reponse(await effacement.passage(env, Date.now(), "a-vide"));
+  // L'effacement à douze mois (src/porte/effacement-douze.ts) : la liste des comptes que le passage effacerait maintenant,
+  // TOUJOURS à vide (rien n'est écrit ni effacé), avec les refus de l'instance et leur raison. À lire avant toute ouverture.
+  if (r.method === "GET" && chemin === "/interne/admin/effacement-douze-mois")
+    return reponse(await effacementDouze.passage(env, Date.now(), "a-vide"));
+  // Les effacements à douze mois finis (src/porte/effacement-douze.ts, effacesFinis), décidés depuis `depuis` (ms), par
+  // pages : la console y retrouve les comptes à fermer chez elle. Lecture seule, des identifiants opaques et des instants.
+  if (r.method === "GET" && chemin === "/interne/admin/effaces") {
+    const q = new URL(r.url).searchParams;
+    const depuis = Number(q.get("depuis") ?? 0);
+    return reponse(await effacementDouze.effacesFinis(env, (q.get("apres") ?? "").slice(0, 64), Number.isSafeInteger(depuis) && depuis > 0 ? depuis : 0));
+  }
   if (r.method === "GET" && chemin === "/interne/admin/titulaire") {
     const f = await admin.fiche(env, (new URL(r.url).searchParams.get("id") ?? "").slice(0, 64));
     return f ? reponse(f) : erreur("titulaire introuvable", 404);
@@ -538,7 +576,12 @@ async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Respons
     if (modePaiement(env, ligne.id) === "coupe") return erreur("paiement fermé", 409);
     const etat = await (await instance(env, ligne.id, ligne.zone)).offrirAcces(c.offre);
     const offre = (await (await instance(env, ligne.id, ligne.zone)).abonnement()).offre;
-    await env.ANNUAIRE.prepare("UPDATE titulaires SET statut = ?, offre = ? WHERE id = ?").bind(etat, offre ?? "aucune", ligne.id).run();
+    // `sans_le` suit `statut` dans la même écriture, pour que les deux ne puissent pas diverger : l'instant où un
+    // abonnement prend fin, rien quand il reprend, et inchangé tant que le compte reste sans abonnement (un compte né
+    // `sans` n'a jamais été abonné, donc pas de date : conditions, section 11, et `clone/migrations/0008_veille.sql`).
+    await env.ANNUAIRE.prepare(`UPDATE titulaires SET statut = ?, offre = ?, ${paiement.MAJ_SANS_LE} WHERE id = ?`)
+      .bind(etat, offre ?? "aucune", ...paiement.valeursSansLe(etat, modePaiement(env, ligne.id), Date.now()), ligne.id)
+      .run();
     return reponse({ etat });
   }
   // L'argent des clones pour l'équipe (lot 3 de l'audit, 3.6, src/porte/argent.ts) : la grille, l'argent d'un titulaire
@@ -551,6 +594,11 @@ async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Respons
   if (r.method === "POST" && chemin === "/interne/admin/rembourser") return reponse(await argent.rembourser(env, await lireCorps(r)));
   if (r.method === "POST" && chemin === "/interne/admin/credits") return reponse(await argent.offrir(env, await lireCorps(r)));
   if (r.method === "POST" && chemin === "/interne/admin/portail") return reponse(await argent.portail(env, texte((await lireCorps(r)).titulaire, "titulaire", 64)));
+  // Le retour d'une instance à un instant donné (plan F2) : fermé par défaut, sur un clone déjà coupé.
+  if (r.method === "POST" && chemin === "/interne/admin/restaurer") {
+    const x = await restauration.restaurer(env, await lireCorps(r));
+    return reponse(x.corps, x.statut);
+  }
   if (r.method === "POST" && chemin === "/interne/admin/reenvelopper") {
     const apres = (await lireCorps(r)).apres;
     return reponse(await admin.reenvelopper(env, typeof apres === "string" ? apres.slice(0, 64) : ""));
@@ -647,11 +695,12 @@ async function route(env: Env, r: Request): Promise<Response> {
   const ligne = await ligneActive(env, session.t);
   // Une session d'une génération passée (révoquée par la console) ne vaut plus rien.
   if (!ligne || ligne.zone !== session.z || (session.g ?? 0) !== ligne.generation) return erreur("compte introuvable", 401);
-  // Le jour de la dernière visite (les actifs de la console de MEGGA) : écrit une fois par jour au plus.
-  const jour = admin.debutDuJour();
-  // Une panne de ce compteur ne fait jamais échouer la requête du titulaire.
-  if ((ligne.vu_le ?? 0) < jour) await env.ANNUAIRE.prepare("UPDATE titulaires SET vu_le = ? WHERE id = ?").bind(jour, ligne.id).run().catch(() => undefined);
+  // Le jour de la dernière visite (marquerVisite) : la veille, posée seulement après plus de 30 jours sans visite, tombe donc
+  // toujours à la première ; l'avis des onze mois de même.
+  await marquerVisite(env, ligne);
   const moi = await instance(env, ligne.id, ligne.zone);
+  // La même visite gardée par l'instance (src/porte/effacement-douze.ts) : une preuve de retour qui ne dépend pas de l'annuaire.
+  if ((ligne.vu_le ?? 0) < admin.debutDuJour()) await moi.noterVisite(admin.debutDuJour());
   // Un numéro au bout du chemin, ou avant un dernier mot (« /journal/12/annuler »).
   const cle = `${r.method} ${chemin.replace(/\/\d+(?=\/[a-z]+$|$)/, "/:id")}`;
   const id = Number(chemin.match(/\/(\d+)(?:\/[a-z]+)?$/)?.[1]);
@@ -814,10 +863,41 @@ async function route(env: Env, r: Request): Promise<Response> {
       const c = await lireCorps(r);
       return reponse(await moi.brancherCle(texte(c.application, "application", 60), c.cle), 201);
     }
+    case "POST /applications/accord": {
+      // La page d'accord de l'éditeur (26.8, WordPress et WooCommerce) : le titulaire ne donne que l'adresse de son site.
+      const c = await lireCorps(r);
+      return reponse(await moi.accordApplication(texte(c.application, "application", 60), texte(c.adresse, "adresse", 300)), 201);
+    }
+    case "POST /applications/accord/retour": {
+      // Ce que l'éditeur a rendu (le mot de passe de WordPress, la clé de WooCommerce), relayé par la console : passé tel quel
+      // à l'instance, qui le vérifie et le chiffre ; jamais écrit ni rendu. Une valeur trop longue n'est pas lue. WooCommerce
+      // en deux temps : le rappel de la boutique (201 { attente: true }), puis la confirmation du titulaire (confirme).
+      const c = await lireCorps(r);
+      const lu = (v: unknown, max: number) => (typeof v === "string" && v.length <= max ? v : undefined);
+      const x = await moi.retourAccord({
+        etat: texte(c.etat, "etat", 200),
+        ...(c.refus === true ? { refus: true } : {}),
+        ...(c.confirme === true ? { confirme: true } : {}),
+        site_url: lu(c.site_url, 300),
+        user_login: lu(c.user_login, 254),
+        password: lu(c.password, 200),
+        consumer_key: lu(c.consumer_key, 200),
+        consumer_secret: lu(c.consumer_secret, 200),
+      });
+      return reponse(x, "refus" in x ? 200 : 201);
+    }
     case "POST /applications/retour": {
       const c = await lireCorps(r);
       // Un échec chez Composio peut revenir sans compte : l'essai est quand même clos (et son compte retiré).
       return reponse(await moi.retourApplication(texte(c.etat, "etat", 200), typeof c.compte === "string" ? c.compte.slice(0, 120) : "", texte(c.statut, "statut", 20)), 201);
+    }
+    // L'application par défaut de chaque famille (plan 29, lot S1) : celle qui sert quand deux applications d'une famille sont
+    // branchées. Le réglage est un choix du titulaire, sans preuve récente ; un nom tapé dans une demande passe toujours devant.
+    case "GET /applications/defaut":
+      return reponse(await moi.applicationsParDefaut());
+    case "PUT /applications/defaut": {
+      const c = await lireCorps(r);
+      return reponse(await moi.choisirApplicationParDefaut(texte(c.famille, "famille", 60), texte(c.application, "application", 60)));
     }
     case "POST /outils/retour": {
       const c = await lireCorps(r);
@@ -997,6 +1077,12 @@ async function route(env: Env, r: Request): Promise<Response> {
       const x = await moi.trancherRoutine(id, { decision: c.decision, agent: c.agent, frequence: c.frequence });
       return "carte" in x ? reponse({ etat: x.etat, carte: x.carte }, x.statut) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
     }
+    // « Lancer maintenant » (le Journal, « Prévu ») : une occurrence de plus, tout de suite, sans corps ; sans preuve récente,
+    // comme POST /routines (tout ce qui n'est pas une lecture attend l'accord du titulaire).
+    case "POST /routines/:id/lancer": {
+      const x = await moi.lancerRoutine(id);
+      return "lancee" in x ? reponse({ lancee: true }, 202) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+    }
     case "DELETE /routines/:id": {
       const x = await moi.supprimerRoutine(id);
       return "supprime" in x ? reponse({ ok: true }) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
@@ -1120,11 +1206,44 @@ export default {
       if (m.startsWith("plafond d'outils tiers")) return erreur(m, 429);
       // Trop de clés refusées en 24 h (sous-lot 26.4, tiers.ts, brancherCle) : 429.
       if (m.startsWith("trop d'essais")) return erreur(m, 429);
+      // Le site n'offre pas la page d'accord de l'éditeur (26.8) : la console passe aux champs de la clé.
+      if (m === "accord indisponible") return erreur(m, 409);
       // Composio en panne, la clé de MEGGA refusée, ou une application à clé injoignable : la faute n'est pas au titulaire (502).
       if (/^application : (service indisponible|service injoignable$|clé de MEGGA refusée|injoignable$)/.test(m)) return erreur(m, 502);
       if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA|pas encore sûr|interdit par une règle|non autorisées|à rebrancher|déjà parti|non branché|refusé|en attente|n'a pas confirmé|en pause|débranché|incertain|délai|événement introuvable|niveau strict|a changé|injoignable|indisponible|pas de réponse|illisible|redirection|connexion refusée|plafond|accès interdit|^application :|application inconnue/.test(m)) return erreur(m);
       console.log(JSON.stringify({ porte: "erreur", genre: e instanceof Error ? e.name : "inconnue" }));
       return erreur("erreur interne", 500);
     }
+  },
+  /**
+   * Les crons de wrangler.jsonc, une fois par jour chacun : l'effacement à douze mois (fermé par défaut, EFFACEMENT), l'avis
+   * des onze mois (fermé par défaut, AVIS_EFFACEMENT), la veille (fermée par défaut, VEILLE). Trois passages à part : chacun
+   * garde ses lectures chez Stripe.
+   */
+  async scheduled(c: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    if (c.cron === effacementDouze.CRON_EFFACEMENT) {
+      ctx.waitUntil(
+        effacementDouze
+          .passageDuJour(env)
+          .catch((e) => console.log(JSON.stringify({ porte: "effacement-douze-en-panne", genre: e instanceof Error ? e.name : "inconnue" }))),
+      );
+      return;
+    }
+    if (c.cron === effacement.CRON_AVIS) {
+      ctx.waitUntil(
+        effacement
+          .passageDuJour(env)
+          .catch((e) => console.log(JSON.stringify({ porte: "avis-effacement-en-panne", genre: e instanceof Error ? e.name : "inconnue" }))),
+      );
+      return;
+    }
+    if (c.cron !== veille.CRON_VEILLE) {
+      // Un cron de wrangler.jsonc que ce code ne connaît pas : rien ne tourne, et le journal le dit.
+      console.log(JSON.stringify({ porte: "cron-inconnu" }));
+      return;
+    }
+    ctx.waitUntil(
+      veille.passageDuJour(env).catch((e) => console.log(JSON.stringify({ porte: "veille-en-panne", genre: e instanceof Error ? e.name : "inconnue" }))),
+    );
   },
 } satisfies ExportedHandler<Env>;

@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SectionOutils } from "@/app/clone/(logiciel)/comptes/outils";
+import { ChangementsOutils } from "@/app/clone/(logiciel)/reglages/applications";
 import { POST as file } from "@/app/api/clone/a-valider/route";
 import { POST as geste } from "@/app/api/clone/outils/geste/route";
 import { GET as liste } from "@/app/api/clone/outils/liste/route";
@@ -118,12 +118,12 @@ describe("les gestes", () => {
     expect(["https://airtable.com/oauth2/v1/authorize", "https://access.stripe.com/mcp/oauth2/authorize", "https://mcp.atlassian.com/v1/authorize"].every((u) => connexionAdmise(u))).toBe(true);
   });
 
-  it("une application de Composio : son nom court à la porte, un lien seulement vers l'écran de Composio", async () => {
+  it("une application du catalogue de connexions : son nom court à la porte, un lien seulement vers l'écran du catalogue de connexions", async () => {
     porte.reponse = { url: "https://connect.composio.dev/link/ln_abc" };
     const r = await geste(ecrit({ geste: "brancher", id: "c-google_sheets" }));
     expect(await r.json()).toEqual({ url: "https://connect.composio.dev/link/ln_abc" });
     expect(porte.appels).toEqual([{ methode: "POST", chemin: "/applications", corps: { slug: "google_sheets" } }]);
-    // L'écran d'un éditeur du catalogue n'est pas admis pour Composio, ni Composio pour un éditeur.
+    // L'écran d'un éditeur du catalogue n'est pas admis pour le catalogue de connexions, ni le catalogue de connexions pour un éditeur.
     for (const [id, url] of [["c-notion", "https://mcp.notion.com/authorize"], ["notion", "https://connect.composio.dev/link/ln_abc"], ["c-notion", "https://connect.composio.dev.pirate.example/link"]]) {
       porte.reponse = { url };
       expect((await geste(ecrit({ geste: "brancher", id }))).status).toBe(503);
@@ -134,7 +134,7 @@ describe("les gestes", () => {
     // Un nom court qui n'en est pas un ne part pas.
     porte.appels.length = 0;
     for (const id of ["c-", "c-Notion", "c-a__b", `c-${"a".repeat(41)}`]) expect((await geste(ecrit({ geste: "brancher", id }))).status).toBe(400);
-    // Une boîte mail ou un agenda : jamais par Composio, toujours par sa connexion directe (et l'accord de la boîte).
+    // Une boîte mail ou un agenda : jamais par le catalogue de connexions, toujours par sa connexion directe (et l'accord de la boîte).
     for (const id of ["c-gmail", "c-outlook", "c-googlecalendar", "c-google_calendar", "c-microsoft_outlook", "c-outlook_calendar"]) {
       const r = await geste(ecrit({ geste: "brancher", id }));
       expect([r.status, await r.json()]).toEqual([400, { erreur: TC.erreurChamps }]);
@@ -189,20 +189,20 @@ describe("le retour de l'éditeur", () => {
     expect((await revenir("?code=abc&state=e")).headers.get("location")).toBe("https://app.megga.ai/connexion");
   });
 
-  // Composio (lot C4.6c du clone) revient à la même adresse : l'état du clone dans « application », puis « status » et
-  // « connected_account_id » que Composio ajoute. Ni code ni « state ».
+  // Le catalogue de connexions (lot C4.6c du clone) revient à la même adresse : l'état du clone dans « application », puis « status » et
+  // « connected_account_id » que le catalogue de connexions ajoute. Ni code ni « state ».
   const ETAT = "e".repeat(32);
   const branche = "https://app.megga.ai/clone/reglages/applications?outils=branche";
   const refuse = "https://app.megga.ai/clone/reglages/applications?outils=refuse";
-  it("Composio : l'état, le compte et le statut à la porte, puis Mes comptes", async () => {
+  it("le catalogue de connexions : l'état, le compte et le statut à la porte, puis Mes comptes", async () => {
     const r = await revenir(`?application=${ETAT}&status=success&connected_account_id=ca_abc-123`);
     expect(r.status).toBe(303);
     expect(r.headers.get("location")).toBe(branche);
     expect(porte.appels).toEqual([{ methode: "POST", chemin: "/applications/retour", corps: { etat: ETAT, compte: "ca_abc-123", statut: "success" } }]);
   });
 
-  it("Composio : un échec va aussi à la porte, qui clôt l'essai ; seul « success » est une réussite", async () => {
-    // La porte refuse tout retour qui n'est pas une réussite (400) : l'essai est clos, le compte retiré chez Composio.
+  it("le catalogue de connexions : un échec va aussi à la porte, qui clôt l'essai ; seul « success » est une réussite", async () => {
+    // La porte refuse tout retour qui n'est pas une réussite (400) : l'essai est clos, le compte retiré au catalogue de connexions.
     porte.statut = 400;
     porte.reponse = { erreur: "application : connexion refusée" };
     expect((await revenir(`?application=${ETAT}&status=failed`)).headers.get("location")).toBe(refuse);
@@ -219,9 +219,9 @@ describe("le retour de l'éditeur", () => {
     expect(porte.appels.every((a) => a.chemin === "/applications/retour")).toBe(true);
   });
 
-  // Sous-lot 26.1 : le relais n'écrit plus que « application » ; un lien ouvert avant porte encore « composio », lu le temps
+  // Sous-lot 26.1 : le relais n'écrit plus que « application » ; un lien ouvert avant porte encore l'ancien paramètre, lu le temps
   // que ces liens échoient.
-  it("l'ancien paramètre « composio » : lu encore, comme le nouveau", async () => {
+  it("l'ancien paramètre : lu encore, comme le nouveau", async () => {
     expect((await revenir(`?composio=${ETAT}&status=success&connected_account_id=ca_abc`)).headers.get("location")).toBe(branche);
     expect((await revenir("?composio=court&status=success")).headers.get("location")).toBe(refuse);
     expect(porte.appels).toEqual([{ methode: "POST", chemin: "/applications/retour", corps: { etat: ETAT, compte: "ca_abc", statut: "success" } }]);
@@ -241,11 +241,11 @@ describe("le retour de l'éditeur", () => {
     expect(sans.headers.get("set-cookie")).toContain("Max-Age=0");
   });
 
-  it("Composio : un état qui n'en est pas un ne va pas à la porte ; une panne se dit ; sans session, la connexion", async () => {
+  it("le catalogue de connexions : un état qui n'en est pas un ne va pas à la porte ; une panne se dit ; sans session, la connexion", async () => {
     expect((await revenir("?application=court&status=success&connected_account_id=ca_abc")).headers.get("location")).toBe(refuse);
     expect((await revenir("?application=&status=success&connected_account_id=ca_abc")).headers.get("location")).toBe(refuse);
     expect(porte.appels).toEqual([]);
-    // Composio en panne (502 à la porte) ou la porte elle-même : un souci, pas un refus.
+    // Le catalogue de connexions en panne (502 à la porte) ou la porte elle-même : un souci, pas un refus.
     porte.statut = 502;
     expect((await revenir(`?application=${ETAT}&status=success&connected_account_id=ca_abc`)).headers.get("location")).toBe("https://app.megga.ai/clone/reglages/applications?outils=erreur");
     // « application » présent : jamais pris pour le retour d'un éditeur, même avec un code.
@@ -299,6 +299,15 @@ describe("un appel tiers à valider", () => {
     expect(phrase({ outil: "t_notion__x" })).toBe(TC.actions.autre);
   });
 
+  it("nommé par son service et son genre, comme le clone le rend désormais : la même phrase, les mêmes arguments", () => {
+    const b: Apercu = { ...a, outil: "notion:lire" };
+    expect(estTiers(b)).toBe(true);
+    expect(phrase(b)).toBe("Utiliser notion-search sur Notion");
+    expect(estTiers({ outil: "notion:lire" })).toBe(false);
+    // Un aperçu d'un outil du clone n'a jamais la forme d'un appel tiers.
+    expect(estTiers({ outil: "envoyer_mail" })).toBe(false);
+  });
+
   it("les refus d'un appel tiers validé", async () => {
     const valider = () => file(new Request("https://app.megga.ai/api/clone/a-valider", { method: "POST", headers: { "content-type": "application/json", origin: "https://app.megga.ai" }, body: JSON.stringify({ geste: "oui", id: 1 }) }));
     for (const [statut, erreur, attendu] of [
@@ -334,13 +343,13 @@ describe("un service actif avec des outils ajoutés qui attendent (sous-lot 26.2
   it("l'écran montre les ajouts et « Accepter », dans une liste qui défile à hauteur fixe", () => {
     const ajoutes = Array.from({ length: 800 }, (_, i) => ({ nom: `OUTIL_${i}`, description: "Fait.", genre: "lire" }));
     const s = serveur({ id: "c-notes", nom: "Notes", etat: "actif", outils: 100, changements: { empreinte: "e".repeat(64), ajoutes, retires: [], modifies: [] } });
-    const h = renderToStaticMarkup(createElement(SectionOutils, { initial: [s], retour: null }));
+    const h = renderToStaticMarkup(createElement(ChangementsOutils, { s, accepter: () => undefined }));
     expect(h).toContain(TC.outilsAjoutes);
     expect(h).toContain(`>${TC.accepter}<`);
     expect(h.match(/OUTIL_\d+/g)).toHaveLength(800);
-    expect(h).toMatch(/class="[^"]*max-h-\[420px\][^"]*overflow-y-auto[^"]*" data-testid="changements-c-notes"/);
+    expect(h).toMatch(/class="[^"]*max-h-\[360px\][^"]*overflow-y-auto[^"]*" data-testid="changements-c-notes"/);
     // Sans changements, un service actif n'a ni liste ni bouton.
-    const seul = renderToStaticMarkup(createElement(SectionOutils, { initial: [serveur({ id: "c-notes", nom: "Notes", etat: "actif", outils: 100 })], retour: null }));
+    const seul = renderToStaticMarkup(createElement(ChangementsOutils, { s: serveur({ id: "c-notes", nom: "Notes", etat: "actif", outils: 100 }), accepter: () => undefined }));
     expect(seul).not.toContain("changements-c-notes");
     expect(seul).not.toContain(`>${TC.accepter}<`);
   });

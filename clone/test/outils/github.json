@@ -1,0 +1,97 @@
+{
+  "application": "github",
+  "version": "20261208_00",
+  "outils": [
+    {
+      "slug": "GITHUB_GET_AN_ISSUE",
+      "name": "Get an issue",
+      "description": "Retrieves detailed information about a specific issue in a repository using the owner, repository name, and issue number.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "owner": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "issue_number": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "owner",
+          "repo",
+          "issue_number"
+        ]
+      },
+      "tags": [
+        "openWorldHint",
+        "readOnlyHint",
+        "idempotentHint"
+      ]
+    },
+    {
+      "slug": "GITHUB_GET_A_PULL_REQUEST",
+      "name": "Get a pull request",
+      "description": "Retrieves a specific pull request from a GitHub repository using its owner, repository name, and pull request number.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "owner": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "pull_number": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "owner",
+          "repo",
+          "pull_number"
+        ]
+      },
+      "tags": [
+        "openWorldHint",
+        "readOnlyHint",
+        "idempotentHint"
+      ]
+    },
+    {
+      "slug": "GITHUB_CREATE_AN_ISSUE_COMMENT",
+      "name": "Create an issue comment",
+      "description": "Creates a new comment on an existing GitHub issue or pull request within the specified repository.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "owner": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "issue_number": {
+            "type": "integer"
+          },
+          "body": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "repo",
+          "issue_number",
+          "body"
+        ]
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "createHint"
+      ]
+    }
+  ]
+}

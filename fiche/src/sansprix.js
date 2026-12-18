@@ -41,20 +41,33 @@ export function sansMontants(texte) {
   return t.split(/(?<=[.!?…])\s+/).filter((p) => !porteUnMontant(p)).join(" ").trim();
 }
 
-/** La fiche sans aucun prix ni montant. */
+/**
+ * La fiche sans aucun prix ni montant. Elle porte `rangs_origine` : pour chaque bloc de sa description, chaque élément
+ * d'une liste, chaque ligne des détails et chaque équipement qui reste, son rang dans la fiche d'origine (la carte des
+ * pages de Typst les rend, pour viser la fiche d'origine).
+ */
 export function ficheSansPrix(fiche) {
+  // [bloc, rang d'origine, rangs d'origine des éléments d'une liste]
   const description = [];
-  for (const b of fiche.description || []) {
+  for (const [n, b] of (fiche.description || []).entries()) {
     if (typeof b === "string") {
       const p = sansMontants(b);
-      if (p) description.push(p);
-    } else if (b[0] === "liste") {
-      const items = b[1].map(sansMontants).filter(Boolean);
-      if (items.length) description.push(["liste", items]);
-    } else description.push(b);
+      if (p) description.push([p, n, null]);
+    } else if (Array.isArray(b) && b[0] === "titre") {
+      // Un intertitre se traite comme un paragraphe : la phrase qui porte un montant part, et lui s'il reste vide.
+      const t = sansMontants(b[1]);
+      if (t) description.push([["titre", t], n, null]);
+    } else if (Array.isArray(b) && b[0] === "liste" && Array.isArray(b[1])) {
+      const items = b[1].map((t, j) => [sansMontants(t), j]).filter(([t]) => t);
+      if (items.length) description.push([["liste", items.map(([t]) => t)], n, items.map(([, j]) => j)]);
+    } else description.push([b, n, null]);
   }
-  // Un intertitre resté sans rien après lui part aussi.
-  const propre = description.filter((b, i) => !(Array.isArray(b) && b[0] === "titre" && (i === description.length - 1 || (Array.isArray(description[i + 1]) && description[i + 1][0] === "titre"))));
+  // Un intertitre resté sans texte après lui part aussi : en dernier, ou suivi d'un autre intertitre, d'un saut de page
+  // ou d'un marqueur de place (["details"], ["equipements"]).
+  const sansTexte = (b) => Array.isArray(b) && ["titre", "saut", "details", "equipements"].includes(b[0]);
+  const propre = description.filter(([b], i) => !(Array.isArray(b) && b[0] === "titre" && (i === description.length - 1 || sansTexte(description[i + 1][0]))));
+  const details = (fiche.details || []).map((d, i) => [d, i]).filter(([[l, v]]) => !LIBELLE_ARGENT.test(l) && !porteUnMontant(v));
+  const equipements = (fiche.equipements || []).map((e, i) => [e, i]).filter(([e]) => !porteUnMontant(e));
   return {
     ...fiche,
     prix: "",
@@ -64,10 +77,14 @@ export function ficheSansPrix(fiche) {
       : fiche.titre,
     adresse: commune(fiche.adresse),
     confidentiel: porteUnMontant(fiche.confidentiel) ? null : fiche.confidentiel,
-    equipements: (fiche.equipements || []).filter((e) => !porteUnMontant(e)),
+    equipements: equipements.map(([e]) => e),
     accroche: sansMontants(fiche.accroche),
-    description: propre,
+    description: propre.map(([b]) => b),
     chiffres: (fiche.chiffres || []).filter((c) => !LIBELLE_ARGENT.test(c.libelle) && !porteUnMontant(c.valeur)),
-    details: (fiche.details || []).filter(([l, v]) => !LIBELLE_ARGENT.test(l) && !porteUnMontant(v)),
+    details: details.map(([d]) => d),
+    rangs_origine: {
+      description: propre.map(([, n]) => n), listes: propre.map(([, , j]) => j),
+      details: details.map(([, i]) => i), equipements: equipements.map(([, i]) => i),
+    },
   };
 }

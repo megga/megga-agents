@@ -4,7 +4,7 @@ La plateforme d'agents IA de MEGGA : un noyau commun (WhatsApp, voix, mémoire, 
 
 Le plan : [docs/plan.md](docs/plan.md).
 
-La base chez Cloudflare (architecture cible et migration depuis Neon) : [docs/base-cloudflare/](docs/base-cloudflare/README.md).
+La base chez Cloudflare (l'option B ; Neon retiré le 14.12.2026) : [docs/base-cloudflare/](docs/base-cloudflare/README.md).
 
 Clone Agent, le clone IA grand public qui fait à la place de chacun ce qu'il n'aime pas faire : [docs/clone-agent/](docs/clone-agent/README.md) (cadrage, à valider par Julien).
 

@@ -1,0 +1,181 @@
+{
+  "application": "stripe",
+  "version": "20261210_00",
+  "outils": [
+    {
+      "slug": "STRIPE_RETRIEVE_BALANCE",
+      "name": "Retrieve balance",
+      "description": "Retrieve the current account balance.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "tags": [
+        "readOnlyHint",
+        "openWorldHint"
+      ]
+    },
+    {
+      "slug": "STRIPE_LIST_BALANCE_TRANSACTIONS",
+      "name": "List balance transactions",
+      "description": "List balance transactions.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "type": {
+            "type": "string"
+          },
+          "created": {
+            "type": "object"
+          }
+        }
+      },
+      "tags": [
+        "balance_payouts_transfers",
+        "readOnlyHint",
+        "openWorldHint",
+        "important"
+      ]
+    },
+    {
+      "slug": "STRIPE_LIST_INVOICES",
+      "name": "List invoices",
+      "description": "List invoices.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "customer": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "openWorldHint",
+        "readOnlyHint"
+      ]
+    },
+    {
+      "slug": "STRIPE_LIST_PAYMENT_INTENTS",
+      "name": "List payment intents",
+      "description": "List payment intents.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer"
+          }
+        }
+      },
+      "tags": [
+        "openWorldHint",
+        "payments",
+        "readOnlyHint"
+      ]
+    },
+    {
+      "slug": "STRIPE_UPDATE_DISPUTE",
+      "name": "Update dispute",
+      "description": "Tool to update a Stripe dispute by submitting evidence or updating metadata. Use when responding to payment disputes to provide documentation countering the dispute claim.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "dispute": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "object",
+            "properties": {
+              "uncategorized_text": {
+                "type": "string"
+              },
+              "customer_name": {
+                "type": "string"
+              }
+            }
+          },
+          "submit": {
+            "type": "boolean"
+          },
+          "metadata": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "dispute"
+        ]
+      },
+      "tags": [
+        "payments_and_payment_methods",
+        "updateHint",
+        "openWorldHint"
+      ]
+    },
+    {
+      "slug": "STRIPE_GET_EVENTS",
+      "name": "List events",
+      "description": "Retrieves a list of Stripe events from the past 30 days with filtering and pagination. Use to track API activity and monitor webhook deliveries.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "types": {
+            "type": "array"
+          },
+          "created": {
+            "type": "object"
+          },
+          "starting_after": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "events",
+        "openWorldHint",
+        "readOnlyHint"
+      ]
+    },
+    {
+      "slug": "STRIPE_LIST_SUBSCRIPTIONS",
+      "name": "List subscriptions",
+      "description": "Retrieves a list of Stripe subscriptions, optionally filtered by various criteria such as customer, price, status, collection method, and date ranges, with support for pagination.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "customer": {
+            "type": "string"
+          },
+          "starting_after": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "subscriptions",
+        "readOnlyHint",
+        "idempotentHint",
+        "openWorldHint"
+      ]
+    }
+  ]
+}

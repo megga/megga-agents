@@ -30,7 +30,7 @@ function liaison(journal, reponse = () => Response.json({ reponse: "Bonjour !" }
     jurisdiction: (j) => ({
       getByName: (nom) => ({
         fetch: async (r) => {
-          journal.push({ j, nom, chemin: new URL(r.url).pathname + new URL(r.url).search, auth: r.headers.get("authorization"), corps: await r.text() });
+          journal.push({ j, nom, chemin: new URL(r.url).pathname + new URL(r.url).search, auth: r.headers.get("authorization"), corps: await r.text(), ...(r.headers.get("x-gestion-compte") != null ? { compte: r.headers.get("x-gestion-compte") } : {}) });
           return reponse();
         },
         cles: async (methode, chemin, corps) => {
@@ -226,7 +226,11 @@ test("le site d'un client : transmis tel quel, refusé sans réveiller le conten
   const avis = { evenement: "connexion", id: "0123456789ab", site: "geneve", t: 1765000000 };
   assert.equal((await duSite(e, "cabinet", "acces", avis)).status, 202);
   assert.deepEqual(journal.at(-1), { j: "eu", nom: "cabinet", chemin: "/site/acces", auth: `Bearer ${CLE_SITE}`, corps: JSON.stringify(avis) });
+  // Le rappel d'une note changé dans la gestion (étape 4 des notes) : la même route, la même clé, transmis tel quel.
+  assert.equal((await duSite(e, "cabinet", "notes", { note: "n0123456789ab" })).status, 202);
+  assert.deepEqual(journal.at(-1), { j: "eu", nom: "cabinet", chemin: "/site/notes", auth: `Bearer ${CLE_SITE}`, corps: JSON.stringify({ note: "n0123456789ab" }) });
   journal.length = 0;
+  assert.equal((await duSite(e, "cabinet", "notes", { note: "n0123456789ab" }, "court")).status, 401);
   assert.equal((await duSite(e, "cabinet", "acces", avis, "court")).status, 401);
   assert.equal((await duSite(e, "cabinet", "bien", {}, "court")).status, 401);
   assert.equal((await duSite(e, "cabinet", "bien", {}, "")).status, 401);
@@ -275,5 +279,91 @@ test("le journal des conversations, pour la gestion du site : lu, jamais gardé"
   assert.equal((await lire("/site/cabinet/journal", "court")).status, 401);
   assert.equal((await lire("/site/cabinet/journal", CLE_SITE, "POST")).status, 405);
   assert.equal((await lire("/site/inconnu/journal")).status, 404);
+  assert.deepEqual(journal, []);
+});
+
+test("la fiche PDF d'une annonce, pour la gestion du site : paramètres vérifiés, PDF rendu tel quel, jamais gardé", async () => {
+  const journal = [];
+  let reponse = () => new Response("%PDF-1.7 fiche", {
+    headers: { "content-type": "application/pdf", "content-disposition": 'attachment; filename="villa-cologny.pdf"', "x-interne": "non" },
+  });
+  const e = await env(journal, () => reponse());
+  const lire = (requete, cle = CLE_SITE, methode = "GET", id = "cabinet", compte) =>
+    recevoir(new Request(`https://porte/site/${id}/fiche-pdf?${requete}`, { method: methode, headers: { authorization: `Bearer ${cle}`, ...(compte != null ? { "x-gestion-compte": compte } : {}) } }), e);
+  const r = await lire("slug=villa-cologny&version=marque&langue=fr&compte=ignore@ailleurs.ch&autre=x", CLE_SITE, "GET", "cabinet", "greg@agence.ch");
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("content-type"), "application/pdf");
+  assert.equal(r.headers.get("content-disposition"), 'attachment; filename="villa-cologny.pdf"');
+  assert.equal(r.headers.get("cache-control"), "no-store");
+  assert.equal(r.headers.get("x-interne"), null);
+  assert.equal(new TextDecoder().decode(await r.arrayBuffer()).slice(0, 5), "%PDF-");
+  // Le compte part dans l'en-tête, jamais dans l'adresse (ni celui de l'URL, ignoré).
+  assert.deepEqual(journal.map((x) => [x.chemin, x.auth, x.compte]), [
+    ["/site/fiche-pdf?slug=villa-cologny&version=marque&langue=fr", `Bearer ${CLE_SITE}`, "greg@agence.ch"],
+  ]);
+  journal.length = 0;
+  assert.equal((await lire("slug=villa-cologny&version=anonyme&langue=en")).status, 200);
+  assert.deepEqual([journal[0].chemin, journal[0].compte], ["/site/fiche-pdf?slug=villa-cologny&version=anonyme&langue=en", ""]);
+  journal.length = 0;
+  // Une erreur du conteneur passe telle quelle, sans pièce jointe.
+  reponse = () => Response.json({ erreur: "annonce inconnue" }, { status: 404 });
+  const absente = await lire("slug=inconnue&version=marque&langue=fr");
+  assert.equal(absente.status, 404);
+  assert.deepEqual(await absente.json(), { erreur: "annonce inconnue" });
+  journal.length = 0;
+  // Ni clé, ni paramètres mal formés, ni client inconnu ne réveillent le conteneur.
+  for (const mauvais of ["version=marque&langue=fr", "slug=Villa&version=marque&langue=fr", "slug=a/b&version=marque&langue=fr",
+    `slug=${"a".repeat(121)}&version=marque&langue=fr`, "slug=v&version=autre&langue=fr", "slug=v&version=marque&langue=de"]) {
+    assert.equal((await lire(mauvais)).status, 400, mauvais);
+  }
+  for (const compte of ["pas-une-adresse", "a b@c.ch"]) assert.equal((await lire("slug=v&version=marque&langue=fr", CLE_SITE, "GET", "cabinet", compte)).status, 400, compte);
+  assert.equal((await lire("slug=v&version=marque&langue=fr", "court")).status, 401);
+  assert.equal((await lire("slug=v&version=marque&langue=fr", CLE_SITE, "PUT")).status, 405);
+  assert.equal((await lire("slug=v&version=marque&langue=fr", CLE_SITE, "GET", "inconnu")).status, 404);
+  assert.deepEqual(journal, []);
+});
+
+test("la carte d'un brouillon de fiche, pour l'éditeur de la gestion : corps vérifié, JSON rendu tel quel, jamais gardé", async () => {
+  const journal = [];
+  const carte = { pages: 3, hauteur_utile: 739.3, carte: [{ page: 1, genre: "couverture", hauteur: null, blocs: [{ genre: "couverture" }] }], photos: { posees: 1 } };
+  let reponse = () => Response.json(carte, { headers: { "x-interne": "non" } });
+  const e = await env(journal, () => reponse());
+  const fiche = { titre: "Villa", accroche: "", description: ["Un texte."], details: [], equipements: [], photos: [] };
+  const corpsBon = { slug: "villa-cologny", version: "anonyme", langue: "fr", fiche };
+  const poster = (corps, { requete = "carte=1", cle = CLE_SITE, id = "cabinet", compte, longueur } = {}) => {
+    const texte = typeof corps === "string" ? corps : JSON.stringify(corps);
+    return recevoir(new Request(`https://porte/site/${id}/fiche-pdf?${requete}`, {
+      method: "POST", body: texte,
+      headers: { authorization: `Bearer ${cle}`, "content-type": "application/json", "content-length": longueur ?? String(new TextEncoder().encode(texte).length), ...(compte != null ? { "x-gestion-compte": compte } : {}) },
+    }), e);
+  };
+  const r = await poster(corpsBon, { compte: "greg@agence.ch" });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("cache-control"), "no-store");
+  assert.equal(r.headers.get("x-interne"), null);
+  assert.deepEqual(await r.json(), carte);
+  // Le corps passe tel quel, le compte dans l'en-tête, la clé de même.
+  assert.deepEqual(journal.map((x) => [x.chemin, x.auth, x.compte, JSON.parse(x.corps)]), [
+    ["/site/fiche-pdf?carte=1", `Bearer ${CLE_SITE}`, "greg@agence.ch", corpsBon],
+  ]);
+  journal.length = 0;
+  // Un refus du conteneur passe tel quel.
+  reponse = () => Response.json({ erreur: "fiche refusée", raison: "la fiche anonyme ne part pas" }, { status: 422 });
+  const refus = await poster(corpsBon);
+  assert.equal(refus.status, 422);
+  assert.deepEqual(await refus.json(), { erreur: "fiche refusée", raison: "la fiche anonyme ne part pas" });
+  journal.length = 0;
+  // Ni clé, ni corps mal formé, ni corps trop gros, ni client inconnu ne réveillent le conteneur.
+  for (const mauvais of ["pas du JSON", [], { ...corpsBon, slug: "Villa" }, { ...corpsBon, slug: "a".repeat(121) }, { ...corpsBon, version: "autre" },
+    { ...corpsBon, langue: "de" }, { ...corpsBon, fiche: undefined }, { ...corpsBon, fiche: [] }, { ...corpsBon, fiche: "texte" }]) {
+    assert.equal((await poster(mauvais)).status, 400, JSON.stringify(mauvais));
+  }
+  assert.equal((await poster(corpsBon, { requete: "" })).status, 400);
+  assert.equal((await poster(corpsBon, { compte: "pas-une-adresse" })).status, 400);
+  assert.equal((await poster(corpsBon, { cle: "court" })).status, 401);
+  assert.equal((await poster({ ...corpsBon, fiche: { ...fiche, description: ["x".repeat(256 * 1024)] } })).status, 413);
+  assert.equal((await poster(corpsBon, { longueur: String(256 * 1024 + 1) })).status, 413);
+  assert.equal((await poster(corpsBon, { longueur: "abc" })).status, 411);
+  assert.equal((await poster(corpsBon, { id: "inconnu" })).status, 404);
   assert.deepEqual(journal, []);
 });

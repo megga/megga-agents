@@ -6,6 +6,7 @@ import { ceQuiSArrete } from "@/app/clone/(logiciel)/reglages/confidentialite";
 import { dateDuJour, EcranForfait } from "@/app/clone/(logiciel)/reglages/forfait";
 import { centimesDuCredit, estAbonne, paiementDe, prix, prixDuPaquet, sansForfait } from "@/lib/clone-paiement";
 import { utilisationDe } from "@/lib/clone-utilisation";
+import { vueClone } from "@/lib/parrainage";
 import { TC } from "@/lib/textes-clone";
 
 // Forfait et crédits (lot 3 de l'audit, 3.4) : ce que la porte rend en plus (l'usage, les crédits achetés, les paquets, les
@@ -170,6 +171,52 @@ describe("la section", () => {
     expect(F.usageConfirmer("6", "20 CHF")).toBe("Continuer à l’usage, 6 centimes le crédit, jusqu’à 20 CHF par mois ?");
     expect(F.usageConfirmer("5,5", null)).toBe("Continuer à l’usage, 5,5 centimes le crédit, sans plafond ?");
     expect(F.commencerConfirmer("Plus", "20 CHF")).toBe("Commencer Plus maintenant, 20 CHF ?");
+  });
+});
+
+describe("le parrainage (la toile, Reglages, .pp-carte)", () => {
+  const VUE = { code: "ABCDEFGH", lien_chemin: "/clone/inscription?parrain=ABCDEFGH", credits: { parrain: 100, filleul: 100 }, plafond: 10, annee: { recompenses: 2, restants: 8 }, inscrits: 3, recompenses: 2, suspendu: false };
+  const ecran = (vue: unknown, origine: string | null = "https://app.megga.ai") =>
+    plat(renderToStaticMarkup(createElement(EcranForfait, { initial: lu(), facteurs: { cle: false, code: true }, parrainage: vue === null ? null : vueClone(vue), origine })));
+
+  it("la carte : ce que chacun reçoit, « Inviter quelqu’un », les crédits offerts et les nombres, après les crédits épuisés", () => {
+    const h = ecran(VUE);
+    expect(h).toContain(F.parrainage);
+    expect(h).toContain(F.parrainageTitre("100", "100"));
+    expect(h).toContain(F.parrainageQuand);
+    expect(h).toMatch(new RegExp(`<button type="button"[^>]*>${F.inviter}</button>`));
+    expect(h).toContain(F.creditsOfferts);
+    expect(h).toContain("3 inscriptions, 2 abonnements");
+    expect(h).toMatch(/tabular-nums">200</);
+    expect(h.indexOf(F.creditsEpuises)).toBeLessThan(h.indexOf(F.parrainage));
+    // Le lien ne se montre qu'à une copie refusée ; jamais qui s'est inscrit.
+    expect(h).not.toContain("ABCDEFGH");
+  });
+
+  it("au singulier, et les milliers groupés", () => {
+    expect(ecran({ ...VUE, inscrits: 1, recompenses: 0 })).toContain("1 inscription, 0 abonnement");
+    expect(ecran({ ...VUE, inscrits: 1200, recompenses: 1000 })).toContain("1 200 inscriptions, 1 000 abonnements");
+  });
+
+  it("code suspendu : ni promesse ni bouton, la suspension le dit", () => {
+    const h = ecran({ ...VUE, code: null, lien_chemin: null, suspendu: true });
+    expect(h).toContain(TC.parrainageSuspendu);
+    expect(h).not.toContain(F.parrainageTitre("100", "100"));
+    expect(h).not.toContain(F.inviter);
+  });
+
+  it("nombres inconnus : un trait, sans ligne de nombres ; sans vue ou sans crédits connus, rien", () => {
+    const h = ecran({ ...VUE, inscrits: "?", recompenses: null });
+    expect(h).toMatch(/tabular-nums">-</);
+    expect(h).not.toContain("inscription");
+    expect(ecran(null)).not.toContain(F.creditsOfferts);
+    expect(ecran({ ...VUE, credits: {} })).not.toContain(F.creditsOfferts);
+  });
+
+  it("sans origine connue côté serveur : la carte, sans bouton tant que le navigateur n'a pas donné son adresse", () => {
+    const h = ecran(VUE, null);
+    expect(h).toContain(F.parrainageTitre("100", "100"));
+    expect(h).not.toContain(F.inviter);
   });
 });
 

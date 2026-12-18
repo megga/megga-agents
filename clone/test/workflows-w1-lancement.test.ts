@@ -6,7 +6,7 @@
 import { env, runDurableObjectAlarm, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { POIDS } from "../commun/offres";
-import { EXTRAIT_TEXTE_MAX, type SchemaExtraction, verifier, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
+import { copieDuClone, EXTRAIT_TEXTE_MAX, type SchemaExtraction, verifier, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
 import { GESTES, lireGeste } from "../commun/gestes";
 import { instanceDe } from "../src/porte/instances";
 import * as agents from "../src/titulaire/agents";
@@ -15,6 +15,7 @@ import { executerTache, texteDe } from "../src/titulaire/moteur";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, dans, inscrire, jouer, journal, viderJournaux } from "./c3-outils";
 import { dejaFait } from "./deja-fait";
+import { verifierOrdre } from "./invariants";
 
 type Json = Record<string, any>;
 
@@ -252,15 +253,26 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
       }),
       { id: AUTRE },
     );
-    // Le clone a aussi les workflows partagés (W2), chacun une fois : workflows-w2.test.ts ; les deux points de W5 du comptable.
-    expect(enums.clone?.filter((x) => x.startsWith("finance-")).sort()).toEqual(
-      [AUTRE, ID, "finance-bookkeeper-controller.point-mensuel", "finance-bookkeeper-controller.point-paiements"].sort(),
-    );
+    // Le clone a aussi les workflows partagés (W2), chacun une fois : workflows-w2.test.ts ; les deux points de W5 du comptable,
+    // sa relance d'un impayé et sa réponse à un litige (W6). S3 : tous les workflows de la finance qu'il voit (copieDuClone),
+    // et le graphe d'essai.
+    const vusParLeClone = [...WORKFLOWS.values()].filter((g) => g.id.startsWith("finance-") && copieDuClone(g)).map((g) => g.id);
+    expect(enums.clone?.filter((x) => x.startsWith("finance-")).sort()).toEqual([AUTRE, ...vusParLeClone].sort());
+    for (const n of ["point-mensuel", "point-paiements", "relancer-impaye", "repondre-litige"]) expect(enums.clone, n).toContain(`${COMPTABLE}.${n}`);
+    expect(enums.clone).toContain(ID);
     expect(enums.margaux).toBeNull();
-    // Paul envoie des mails : les deux points de W5 du comptable (une lecture d'application, un mail au titulaire) tiennent aussi.
-    expect(enums.paul).toEqual([ID, "finance-bookkeeper-controller.point-paiements", "finance-bookkeeper-controller.point-mensuel"]);
+    // Paul envoie des mails : sa réponse à un litige tient aussi (W6 : des mails, puis une action proposée). Les deux points de
+    // W5 et la relance d'un impayé lisent une application en premier : le titulaire seul les lance (metadata.parLeTitulaire),
+    // seul le clone les offre.
+    // La saisie d'une facture fournisseur, rattachée au comptable le 13.12.2026, tient aussi : des mails, puis une action
+    // proposée. Le clone ne la voit que sous son premier spécialiste (copieDuClone), pas sous le comptable.
+    // S3 : ces trois, dans cet ordre ; un workflow de plus du comptable peut s'y ajouter, jamais un que le titulaire seul lance.
+    expect(() => verifierOrdre(enums.paul!, [ID, "finance-bookkeeper-controller.saisir-facture-fournisseur", "finance-bookkeeper-controller.repondre-litige"])).not.toThrow();
+    for (const id of enums.paul!) expect([WORKFLOWS.get(id)?.metadata.specialiste, WORKFLOWS.get(id)?.metadata.parLeTitulaire], id).toEqual([COMPTABLE, undefined]);
+    for (const n of ["point-mensuel", "point-paiements", "relancer-impaye"]) expect(enums.paul, n).not.toContain(`${COMPTABLE}.${n}`);
     expect(enums.lea).toBeNull();
-    expect(enums.analyste).toEqual(["finance-financial-analyst.point-mensuel", AUTRE]);
+    // Le point mensuel de l'analyste lit une application en premier : réservé au titulaire (W6).
+    expect(enums.analyste).toEqual([AUTRE]);
     expect(enums.autre).toBeNull();
     expect(enums.sansDroits).toBeUndefined();
     expect(enums.horsListe).toEqual({ refus: "inconnu" });
@@ -284,8 +296,9 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
           };
         }),
       );
-      // Le point des paiements de W5 (une lecture Stripe, un mail au titulaire) tient aussi dans ses droits.
-      expect(enums.ecrit).toEqual(["finance-bookkeeper-controller.point-paiements", ESSAI]);
+      // Le point des paiements de W5 (une lecture Stripe, un mail au titulaire) tiendrait dans ses droits, mais il lit une
+      // application en premier : le titulaire seul le lance (metadata.parLeTitulaire, W6).
+      expect(enums.ecrit).toEqual([ESSAI]);
       expect(enums.lit).toBeNull();
       expect(enums.ailleurs).toBeNull();
     } finally {
@@ -814,7 +827,8 @@ describe("arrêter la demande qui a lancé le workflow", () => {
     const r = await proposerDepuis(titulaire, parent, courriel);
     const [envoi] = await propositions(titulaire, r.id);
     expect(envoi).toMatchObject({ outil: "envoyer_mail", etat: "en_attente" });
-    expect((await appel(`/a-valider/${envoi.id}`, jeton, { decision: "oui" })).statut).toBe(200);
+    // Le graphe reste livré le temps du « oui » : sorti du catalogue, le « oui » serait refusé (graphe_change).
+    expect((await injecte(ENVOI, () => appel(`/a-valider/${envoi.id}`, jeton, { decision: "oui" }))).statut).toBe(200);
     expect(await lignes(titulaire, "SELECT etat FROM sorties")).toEqual([{ etat: "en_attente" }]);
     await lignes(titulaire, "UPDATE taches SET etat = 'finie' WHERE id = ?", parent);
     expect((await appel("/taches/arreter", jeton, { tache: parent })).corps).toEqual({ etat: "abandonnee", annules: 0 });

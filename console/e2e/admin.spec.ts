@@ -102,7 +102,7 @@ async function rejoindre(page: Page, lien: string, compte: { nom: string; courri
   await expect(page.getByRole("heading", { name: TA.invitationTitre })).toBeVisible();
   await expect(page.getByText(TA.invitationPour(compte.courriel))).toBeVisible();
   await page.getByLabel(TA.votreNom).fill(compte.nom);
-  await page.getByLabel(TA.motDePasse).fill(compte.motDePasse);
+  await page.getByLabel(TA.motDePasse, { exact: true }).fill(compte.motDePasse);
   await page.getByRole("button", { name: TA.creerEtRejoindre }).click();
   await expect(page).toHaveURL(arrivee);
 }
@@ -193,9 +193,6 @@ test("un superadmin invité par la commande pilote un client et le retrouve au j
   await expect(page.getByRole("button").filter({ hasText: TV.gravites.panne }).first()).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByRole("link", { name: TV.reglesAlertes, exact: true })).toHaveAttribute("href", "/admin/reglages/alertes");
   await page.screenshot({ path: "captures/admin-sante.png", fullPage: true });
-  // Les adresses d'avant (les liens des e-mails d'alerte) y mènent aussi.
-  await page.goto("/admin/alertes");
-  await expect(titre(page, TV.sante)).toBeVisible();
   await (await section(page, TA.vueEnsemble)).click();
   await expect(carte(page, TV.sante)).toBeVisible();
 
@@ -289,9 +286,8 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
   const ailleurs = requetesAilleurs(page);
   await (await section(page, TA.equipe)).click();
   await expect(titre(page, TA.equipe)).toBeVisible();
-  // Les adresses d'avant mènent aux onglets du tableau de l'Équipe ; sans invitation, pas d'onglet Invitations.
-  await page.goto("/admin/equipe/invitations");
-  await expect(page).toHaveURL(/\/admin\/equipe\?vue=invitations$/);
+  // Sans invitation, pas d'onglet Invitations, même demandé par l'adresse.
+  await page.goto("/admin/equipe?vue=invitations");
   await expect(page.getByRole("tab", { name: TA.invitations })).toHaveCount(0);
   await expect(page.getByRole("tab", { name: TA.membres })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("button", { name: TA.inviter, exact: true }).click();
@@ -350,14 +346,14 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
   await externe.goto(`${APP}/admin`);
   await expect(externe).toHaveURL(new RegExp(`^${APP}/accueil/${GARAGE.id}$`));
   // L'adresse de l'admin (sans session ici) ne lui ouvre rien : l'entrée de l'équipe.
-  await externe.goto("/admin/clients");
+  await externe.goto("/admin/entreprises");
   await expect(externe).toHaveURL(/\/admin\/connexion$/);
   // L'entrée de l'équipe ne vit pas sur l'espace client : l'adresse de l'admin.
   await externe.goto(`${APP}/admin/connexion`);
   await expect(externe).toHaveURL(new RegExp(`^${new URL(baseURL!).origin}/admin/connexion$`));
 
   // L'admin lui est fermée : chaque page le renvoie à son espace, sans jamais dessiner le rail de l'admin ni rien d'un autre client.
-  for (const adresse of ["/admin/entreprises", `/admin/entreprises/${BOULANGERIE.id}/argent`, "/admin/clients", `/admin/clients/${GARAGE.id}`, `/admin/clients/${BOULANGERIE.id}`, "/admin/equipe", "/admin/compte", "/admin/reglages/compte"]) {
+  for (const adresse of ["/admin/entreprises", `/admin/entreprises/${BOULANGERIE.id}/argent`, `/admin/entreprises/${GARAGE.id}`, `/admin/entreprises/${BOULANGERIE.id}`, "/admin/equipe", "/admin/reglages/compte"]) {
     await externe.goto(`${APP}${adresse}`);
     await expect(externe, adresse).toHaveURL(new RegExp(`^${APP}/accueil/${GARAGE.id}$`));
     await expect(rail(externe)).toHaveCount(0);
@@ -387,7 +383,7 @@ test("un compte ordinaire reçoit la page introuvable sur /admin", async ({ page
   await page.getByRole("button", { name: T.inscriptionTitre }).click();
   await page.getByLabel(T.entreprise).fill(ORDINAIRE_ESSAI.entreprise);
   await page.getByLabel(T.courriel).fill(ORDINAIRE_ESSAI.courriel);
-  await page.getByLabel(T.motDePasse).fill(ORDINAIRE_ESSAI.motDePasse);
+  await page.getByLabel(T.motDePasse, { exact: true }).fill(ORDINAIRE_ESSAI.motDePasse);
   await page.getByRole("button", { name: T.creerCompte }).click();
   await expect(page).toHaveURL(/\/$/);
 
@@ -414,7 +410,7 @@ test("le compte d'un client, suspendu depuis l'onglet Accès, ne se connecte plu
   const seConnecter = async () => {
     await externe.goto(`${APP}/connexion`);
     await externe.getByLabel(T.courriel).fill(EXTERNE_ESSAI.courriel);
-    await externe.getByLabel(T.motDePasse).fill(EXTERNE_ESSAI.motDePasse);
+    await externe.getByLabel(T.motDePasse, { exact: true }).fill(EXTERNE_ESSAI.motDePasse);
     await externe.getByRole("button", { name: T.seConnecter, exact: true }).click();
   };
   const session = async () => (await externe.request.get(`${APP}/api/auth/get-session`)).json();
@@ -425,8 +421,7 @@ test("le compte d'un client, suspendu depuis l'onglet Accès, ne se connecte plu
   // Le superadmin le trouve dans l'onglet Accès du garage (Comptes fondus dans le dossier du client, lot D5) : son e-mail, sa
   // double authentification, sa dernière connexion ; il le suspend par le « … » de sa ligne, avec un motif.
   const { contexte: chef, page } = await superadmin(browser, baseURL);
-  await page.goto("/admin/comptes");
-  await expect(page).toHaveURL(/\/admin\/entreprises$/);
+  await page.goto("/admin/entreprises");
   await carteDe(page, GARAGE.entreprise).click();
   await page.getByRole("main").getByRole("link", { name: TA.acces, exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/admin/entreprises/${GARAGE.id}/acces$`));
@@ -511,22 +506,18 @@ test("à 390 et à 800 px, en clair et en Nuit douce", async ({ browser, baseURL
       await sansDefilement(page1);
     }
 
-    // Les vues d'Argent (toile Argent.dc.html) : le mois en cours (l'adresse d'avant y mène) ; les forfaits (le catalogue,
-    // l'abonnement d'un client et la recharge se règlent sans défiler de côté, l'ancienne adresse y mène) ; les tarifs ; le
-    // parrainage (les adresses d'avant y mènent).
-    await page.goto("/admin/argent/mois");
-    await expect(page).toHaveURL(/\/admin\/argent$/);
+    // Les vues d'Argent (toile Argent.dc.html) : le mois en cours ; les forfaits (le catalogue, l'abonnement
+    // d'un client et la recharge se règlent sans défiler de côté) ; les tarifs ; le parrainage.
+    await page.goto("/admin/argent");
     await expect(page.getByRole("heading", { level: 2 }).filter({ hasText: /^\S+ \d{4}$/ })).toBeVisible({ timeout: 15_000 }); // « Novembre 2026 »
     await sansDefilement(TA.mois);
-    await page.goto("/admin/payants/forfaits");
-    await expect(page).toHaveURL(/\/admin\/argent\/forfaits$/);
+    await page.goto("/admin/argent/forfaits");
     await expect(page.getByRole("heading", { name: TA.abonnerClient })).toBeVisible({ timeout: 15_000 });
     await sansDefilement(TA.forfaits);
-    await page.goto("/admin/tarifs");
+    await page.goto("/admin/argent/tarifs");
     await expect(page.getByRole("heading", { name: TA.tarifs, level: 2, exact: true })).toBeVisible({ timeout: 15_000 });
     await sansDefilement(TA.tarifs);
-    await page.goto("/admin/payants/parrainage");
-    await expect(page).toHaveURL(/\/admin\/argent\/parrainage$/);
+    await page.goto("/admin/argent/parrainage");
     await expect(page.getByRole("heading", { name: TAG.parrainage, level: 2, exact: true })).toBeVisible({ timeout: 15_000 });
     await sansDefilement(TAG.parrainage);
 
@@ -608,14 +599,13 @@ test("le superadmin règle son compte dans les Réglages : nom, photo, mot de pa
   /** La question qui suit un geste (une seconde fenêtre, par-dessus la sienne) : son bouton. */
   const question = (texte: string, bouton: string) => page.getByRole("dialog").filter({ hasText: texte }).getByRole("button", { name: bouton, exact: true });
 
-  // L'engrenage du rail ouvre les Réglages ; sur un grand cadre, Mon compte s'ouvre à côté de la liste. L'adresse d'avant y mène.
+  // L'engrenage du rail ouvre les Réglages ; sur un grand cadre, Mon compte s'ouvre à côté de la liste.
   await (await section(page, TA.reglages)).click();
   await expect(titre(page, TA.reglages)).toBeVisible();
   const reglages = page.getByRole("region", { name: TA.reglages });
   for (const ligne of [T.monCompte, TA.apparence, TA.alertes, TA.destinations]) await expect(reglages.getByRole("link").filter({ hasText: ligne })).toHaveCount(1);
   await expect(page.getByRole("heading", { name: SUPERADMIN_ESSAI.nom, level: 2 })).toBeVisible();
-  await page.goto("/admin/compte");
-  await expect(page).toHaveURL(/\/admin\/reglages\/compte$/);
+  await page.goto("/admin/reglages/compte");
   await expect(titre(page, SUPERADMIN_ESSAI.nom)).toBeVisible();
   await expect(page.getByText(SUPERADMIN_ESSAI.courriel, { exact: true })).toBeVisible();
   await expect(page.getByText(TA.maintenantCetAppareil)).toBeVisible();

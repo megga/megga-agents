@@ -1,0 +1,695 @@
+[
+ {
+  "slug": "essai-studio-court",
+  "langue": "fr",
+  "masquee": false,
+  "fiche": {
+   "langue": "fr",
+   "titre": "Studio lumineux au centre",
+   "adresse": "1204 Genève",
+   "confidentiel": null,
+   "prix": "CHF 650’000.-",
+   "accroche": "Un studio calme, à deux pas du lac.",
+   "description": [
+    "Rénové en 2022."
+   ],
+   "chiffres": [
+    {
+     "libelle": "Pièces",
+     "valeur": "1"
+    },
+    {
+     "libelle": "Surface habitable",
+     "valeur": "32 m²"
+    }
+   ],
+   "details": [
+    [
+     "Type",
+     "Appartement"
+    ],
+    [
+     "Étage",
+     "3e"
+    ]
+   ],
+   "equipements": [
+    "Ascenseur"
+   ],
+   "reference": "ESSA-0001",
+   "photos": [],
+   "contact": {
+    "nom": "Camille Exemple",
+    "fonction": "Courtière",
+    "email": "camille@exemple.ch",
+    "telephone": "+41 22 000 00 00",
+    "site": "exemple.ch"
+   }
+  },
+  "fichiers": [
+   "essai-studio-court-00.jpg",
+   "essai-studio-court-01.jpg",
+   "essai-studio-court-02.jpg"
+  ]
+ },
+ {
+  "slug": "essai-villa-structuree",
+  "langue": "fr",
+  "masquee": false,
+  "fiche": {
+   "langue": "fr",
+   "titre": "Villa familiale avec piscine et jardin arboré",
+   "adresse": "1245 Collonge-Bellerive",
+   "confidentiel": null,
+   "prix": "CHF 7’900’000.-",
+   "accroche": "Au calme d’un chemin privé, une villa pensée pour une famille.",
+   "description": [
+    "Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. ",
+    [
+     "titre",
+     "Le rez-de-chaussée"
+    ],
+    "Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. ",
+    [
+     "liste",
+     [
+      "Cuisine équipée",
+      "Salon avec cheminée",
+      "Bureau",
+      "Salle de jeux"
+     ]
+    ],
+    [
+     "titre",
+     "L’étage"
+    ],
+    "Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. ",
+    [
+     "liste",
+     [
+      "Suite parentale",
+      "Trois chambres",
+      "Deux salles de bains"
+     ]
+    ],
+    [
+     "titre",
+     "Les extérieurs"
+    ],
+    "Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. "
+   ],
+   "chiffres": [
+    {
+     "libelle": "Surface habitable",
+     "valeur": "380 m²"
+    },
+    {
+     "libelle": "Chambres",
+     "valeur": "5"
+    },
+    {
+     "libelle": "Salles de bains",
+     "valeur": "4"
+    },
+    {
+     "libelle": "Surface du terrain",
+     "valeur": "1’850 m²"
+    }
+   ],
+   "details": [
+    [
+     "Type",
+     "Villa"
+    ],
+    [
+     "Pièces",
+     "9"
+    ],
+    [
+     "Chambres",
+     "5"
+    ],
+    [
+     "Salles de bains",
+     "4"
+    ],
+    [
+     "Parkings intérieurs",
+     "2"
+    ],
+    [
+     "Surface habitable",
+     "380 m²"
+    ],
+    [
+     "Surface du terrain",
+     "1’850 m²"
+    ],
+    [
+     "Chauffage",
+     "Pompe à chaleur"
+    ],
+    [
+     "Année de construction",
+     "1998"
+    ],
+    [
+     "Piscine",
+     "Oui"
+    ]
+   ],
+   "equipements": [
+    "Piscine",
+    "Jardin",
+    "Cheminée",
+    "Garage",
+    "Climatisation",
+    "Buanderie",
+    "Portail sécurisé"
+   ],
+   "reference": "ESSA-0001",
+   "photos": [],
+   "contact": {
+    "nom": "Camille Exemple",
+    "fonction": "Courtière",
+    "email": "camille@exemple.ch",
+    "telephone": "+41 22 000 00 00",
+    "site": "exemple.ch"
+   }
+  },
+  "fichiers": [
+   "essai-villa-structuree-00.jpg",
+   "essai-villa-structuree-01.jpg",
+   "essai-villa-structuree-02.jpg",
+   "essai-villa-structuree-03.jpg",
+   "essai-villa-structuree-04.jpg",
+   "essai-villa-structuree-05.jpg",
+   "essai-villa-structuree-06.jpg",
+   "essai-villa-structuree-07.jpg",
+   "essai-villa-structuree-08.jpg",
+   "essai-villa-structuree-09.jpg",
+   "essai-villa-structuree-10.jpg",
+   "essai-villa-structuree-11.jpg",
+   "essai-villa-structuree-12.jpg",
+   "essai-villa-structuree-13.jpg"
+  ]
+ },
+ {
+  "slug": "essai-immeuble-sans-structure",
+  "langue": "fr",
+  "masquee": false,
+  "fiche": {
+   "langue": "fr",
+   "titre": "Immeuble de bureaux avec terrain constructible",
+   "adresse": "1293 Bellevue",
+   "confidentiel": null,
+   "prix": "CHF 40’000’000.-",
+   "accroche": "Un ensemble rare aux portes de la ville.",
+   "description": [
+    "Ligne 1 de la plaquette : surface administrative, accès direct, ",
+    "Ligne 2 de la plaquette : surface administrative, accès direct, surface administrative, accès direct, ",
+    "Ligne 3 de la plaquette : surface administrative, accès direct, surface administrative, accès direct, surface administrative, accès direct, ",
+    "Ligne 4 de la plaquette : surface administrative, accès direct, surface administrative, accès direct, surface administrative, accès direct, surface administrative, accès direct, ",
+    "Ligne 5 de la plaquette : surface administrative, accès direct, ",
+    "Ligne 6 de la plaquette : surface administrative, accès direct, surface administrative, accès direct, ",
+    "Ligne 7 de la plaquette : surface administrative, accès direct, surface administrative, accès direct, surface administrative, accès direct, ",
+    "Ligne 8 de la plaquette : surface administrative, accès direct, surface administrative, accès direct, surface administrative, accès direct, surface administrative, accès direct, ",
+    "Ligne 9 de la plaquette : surface administrative, accès direct, ",
+    "Ligne 10 de la plaquette : surface administrative, accès direct, surface administrative, accès direct, ",
+    "Ligne 11 de la plaquette : surface administrative, accès direct, surface administrative, accès direct, surface administrative, accès direct, ",
+    "Ligne 12 de la plaquette : surface administrative, accès direct, surface administrative, accès direct, surface administrative, accès direct, surface administrative, accès direct, ",
+    "Ligne 13 de la plaquette : surface administrative, accès direct, ",
+    "Ligne 14 de la plaquette : surface administrative, accès direct, surface administrative, accès direct, ",
+    "Ligne 15 de la plaquette : surface administrative, accès direct, surface administrative, accès direct, surface administrative, accès direct, ",
+    "Ligne 16 de la plaquette : surface administrative, accès direct, surface administrative, accès direct, surface administrative, accès direct, surface administrative, accès direct, ",
+    "Ligne 17 de la plaquette : surface administrative, accès direct, ",
+    "Ligne 18 de la plaquette : surface administrative, accès direct, surface administrative, accès direct, ",
+    "Ligne 19 de la plaquette : surface administrative, accès direct, surface administrative, accès direct, surface administrative, accès direct, ",
+    "Ligne 20 de la plaquette : surface administrative, accès direct, surface administrative, accès direct, surface administrative, accès direct, surface administrative, accès direct, ",
+    "Ligne 21 de la plaquette : surface administrative, accès direct, ",
+    "Ligne 22 de la plaquette : surface administrative, accès direct, surface administrative, accès direct, ",
+    "Ligne 23 de la plaquette : surface administrative, accès direct, surface administrative, accès direct, surface administrative, accès direct, ",
+    "Ligne 24 de la plaquette : surface administrative, accès direct, surface administrative, accès direct, surface administrative, accès direct, surface administrative, accès direct, ",
+    "Ligne 25 de la plaquette : surface administrative, accès direct, ",
+    "Ligne 26 de la plaquette : surface administrative, accès direct, surface administrative, accès direct, ",
+    "Ligne 27 de la plaquette : surface administrative, accès direct, surface administrative, accès direct, surface administrative, accès direct, ",
+    "Ligne 28 de la plaquette : surface administrative, accès direct, surface administrative, accès direct, surface administrative, accès direct, surface administrative, accès direct, ",
+    "Ligne 29 de la plaquette : surface administrative, accès direct, "
+   ],
+   "chiffres": [
+    {
+     "libelle": "Surface du terrain",
+     "valeur": "55’000 m²"
+    }
+   ],
+   "details": [
+    [
+     "Type",
+     "Immeuble"
+    ],
+    [
+     "Surface du terrain",
+     "55’000 m²"
+    ]
+   ],
+   "equipements": [],
+   "reference": "ESSA-0001",
+   "photos": [],
+   "contact": {
+    "nom": "Camille Exemple",
+    "fonction": "Courtière",
+    "email": "camille@exemple.ch",
+    "telephone": "+41 22 000 00 00",
+    "site": "exemple.ch"
+   }
+  },
+  "fichiers": [
+   "essai-immeuble-sans-structure-00.jpg",
+   "essai-immeuble-sans-structure-01.jpg",
+   "essai-immeuble-sans-structure-02.jpg",
+   "essai-immeuble-sans-structure-03.jpg",
+   "essai-immeuble-sans-structure-04.jpg",
+   "essai-immeuble-sans-structure-05.jpg",
+   "essai-immeuble-sans-structure-06.jpg",
+   "essai-immeuble-sans-structure-07.jpg",
+   "essai-immeuble-sans-structure-08.jpg",
+   "essai-immeuble-sans-structure-09.jpg",
+   "essai-immeuble-sans-structure-10.jpg",
+   "essai-immeuble-sans-structure-11.jpg"
+  ]
+ },
+ {
+  "slug": "essai-chalet-details",
+  "langue": "fr",
+  "masquee": false,
+  "fiche": {
+   "langue": "fr",
+   "titre": "Chalet de montagne",
+   "adresse": "1936 Verbier",
+   "confidentiel": null,
+   "prix": "Prix sur demande",
+   "accroche": "Au pied des pistes.",
+   "description": [
+    "Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. ",
+    "Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. "
+   ],
+   "chiffres": [
+    {
+     "libelle": "Surface habitable",
+     "valeur": "420 m²"
+    },
+    {
+     "libelle": "Chambres",
+     "valeur": "6"
+    },
+    {
+     "libelle": "Salles de bains",
+     "valeur": "6"
+    },
+    {
+     "libelle": "Pièces",
+     "valeur": "10"
+    },
+    {
+     "libelle": "Surface du terrain",
+     "valeur": "900 m²"
+    },
+    {
+     "libelle": "Parkings",
+     "valeur": "4"
+    }
+   ],
+   "details": [
+    [
+     "Détail 1",
+     "Valeur 1"
+    ],
+    [
+     "Détail 2",
+     "Valeur 2"
+    ],
+    [
+     "Détail 3",
+     "Valeur 3"
+    ],
+    [
+     "Détail 4",
+     "Valeur 4"
+    ],
+    [
+     "Détail 5",
+     "Valeur 5"
+    ],
+    [
+     "Détail 6",
+     "Valeur 6"
+    ],
+    [
+     "Détail 7",
+     "Valeur 7"
+    ],
+    [
+     "Détail 8",
+     "Valeur 8"
+    ],
+    [
+     "Détail 9",
+     "Valeur 9"
+    ],
+    [
+     "Détail 10",
+     "Valeur 10"
+    ],
+    [
+     "Détail 11",
+     "Valeur 11"
+    ],
+    [
+     "Détail 12",
+     "Valeur 12"
+    ],
+    [
+     "Détail 13",
+     "Valeur 13"
+    ],
+    [
+     "Détail 14",
+     "Valeur 14"
+    ],
+    [
+     "Détail 15",
+     "Valeur 15"
+    ],
+    [
+     "Détail 16",
+     "Valeur 16"
+    ],
+    [
+     "Détail 17",
+     "Valeur 17"
+    ],
+    [
+     "Détail 18",
+     "Valeur 18"
+    ],
+    [
+     "Détail 19",
+     "Valeur 19"
+    ],
+    [
+     "Détail 20",
+     "Valeur 20"
+    ],
+    [
+     "Détail 21",
+     "Valeur 21"
+    ],
+    [
+     "Détail 22",
+     "Valeur 22"
+    ],
+    [
+     "Détail 23",
+     "Valeur 23"
+    ],
+    [
+     "Détail 24",
+     "Valeur 24"
+    ],
+    [
+     "Détail 25",
+     "Valeur 25"
+    ],
+    [
+     "Détail 26",
+     "Valeur 26"
+    ],
+    [
+     "Détail 27",
+     "Valeur 27"
+    ],
+    [
+     "Détail 28",
+     "Valeur 28"
+    ],
+    [
+     "Détail 29",
+     "Valeur 29"
+    ],
+    [
+     "Détail 30",
+     "Valeur 30"
+    ],
+    [
+     "Détail 31",
+     "Valeur 31"
+    ],
+    [
+     "Détail 32",
+     "Valeur 32"
+    ],
+    [
+     "Détail 33",
+     "Valeur 33"
+    ],
+    [
+     "Détail 34",
+     "Valeur 34"
+    ],
+    [
+     "Détail 35",
+     "Valeur 35"
+    ],
+    [
+     "Détail 36",
+     "Valeur 36"
+    ],
+    [
+     "Détail 37",
+     "Valeur 37"
+    ],
+    [
+     "Détail 38",
+     "Valeur 38"
+    ],
+    [
+     "Détail 39",
+     "Valeur 39"
+    ],
+    [
+     "Détail 40",
+     "Valeur 40"
+    ]
+   ],
+   "equipements": [
+    "Sauna",
+    "Cave à vin",
+    "Ski-room",
+    "Cheminée",
+    "Garage",
+    "Jacuzzi",
+    "Salle de sport",
+    "Home cinéma",
+    "Ascenseur",
+    "Buanderie"
+   ],
+   "reference": "ESSA-0001",
+   "photos": [],
+   "contact": {
+    "nom": "Camille Exemple",
+    "fonction": "Courtière",
+    "email": "camille@exemple.ch",
+    "telephone": "+41 22 000 00 00",
+    "site": "exemple.ch"
+   }
+  },
+  "fichiers": [
+   "essai-chalet-details-00.jpg",
+   "essai-chalet-details-01.jpg",
+   "essai-chalet-details-02.jpg",
+   "essai-chalet-details-03.jpg",
+   "essai-chalet-details-04.jpg",
+   "essai-chalet-details-05.jpg",
+   "essai-chalet-details-06.jpg",
+   "essai-chalet-details-07.jpg",
+   "essai-chalet-details-08.jpg",
+   "essai-chalet-details-09.jpg",
+   "essai-chalet-details-10.jpg",
+   "essai-chalet-details-11.jpg",
+   "essai-chalet-details-12.jpg",
+   "essai-chalet-details-13.jpg",
+   "essai-chalet-details-14.jpg",
+   "essai-chalet-details-15.jpg",
+   "essai-chalet-details-16.jpg",
+   "essai-chalet-details-17.jpg",
+   "essai-chalet-details-18.jpg",
+   "essai-chalet-details-19.jpg"
+  ]
+ },
+ {
+  "slug": "essai-penthouse-en",
+  "langue": "en",
+  "masquee": false,
+  "fiche": {
+   "langue": "en",
+   "titre": "Penthouse with a large terrace overlooking the lake",
+   "adresse": "1207 Geneva",
+   "confidentiel": null,
+   "prix": "CHF 5,200,000",
+   "accroche": "A bright penthouse at the top of a quiet building.",
+   "description": [
+    "The living room opens onto a terrace of 120 sq m. The living room opens onto a terrace of 120 sq m. The living room opens onto a terrace of 120 sq m. The living room opens onto a terrace of 120 sq m. ",
+    [
+     "titre",
+     "Layout"
+    ],
+    [
+     "liste",
+     [
+      "Open-plan kitchen",
+      "Three bedrooms",
+      "Two bathrooms"
+     ]
+    ],
+    "Recently renovated with high-end materials. Recently renovated with high-end materials. Recently renovated with high-end materials. Recently renovated with high-end materials. Recently renovated with high-end materials. Recently renovated with high-end materials. "
+   ],
+   "chiffres": [
+    {
+     "libelle": "Living area",
+     "valeur": "210 m²"
+    },
+    {
+     "libelle": "Bedrooms",
+     "valeur": "3"
+    },
+    {
+     "libelle": "Bathrooms",
+     "valeur": "2"
+    }
+   ],
+   "details": [
+    [
+     "Type",
+     "Penthouse"
+    ],
+    [
+     "Floor",
+     "7th"
+    ],
+    [
+     "Lift",
+     "Yes"
+    ]
+   ],
+   "equipements": [
+    "Lift",
+    "Air conditioning"
+   ],
+   "reference": "ESSA-0001",
+   "photos": [],
+   "contact": {
+    "nom": "Camille Exemple",
+    "fonction": "Courtière",
+    "email": "camille@exemple.ch",
+    "telephone": "+41 22 000 00 00",
+    "site": "exemple.ch"
+   }
+  },
+  "fichiers": [
+   "essai-penthouse-en-00.jpg",
+   "essai-penthouse-en-01.jpg",
+   "essai-penthouse-en-02.jpg",
+   "essai-penthouse-en-03.jpg",
+   "essai-penthouse-en-04.jpg",
+   "essai-penthouse-en-05.jpg",
+   "essai-penthouse-en-06.jpg",
+   "essai-penthouse-en-07.jpg"
+  ]
+ },
+ {
+  "slug": "essai-mandat-confidentiel",
+  "langue": "fr",
+  "masquee": false,
+  "fiche": {
+   "langue": "fr",
+   "titre": "Propriété de maître au bord du lac",
+   "adresse": "Cologny, adresse sur demande",
+   "confidentiel": "Document confidentiel, mandat off-market",
+   "prix": "CHF 32’000’000.-",
+   "accroche": "Une propriété rare, au bord de l’eau.",
+   "description": [
+    "Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. ",
+    "Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. ",
+    "Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. Le séjour s’ouvre sur une terrasse orientée au sud, avec une vue dégagée sur le lac et les montagnes. "
+   ],
+   "chiffres": [
+    {
+     "libelle": "Surface habitable",
+     "valeur": "1’100 m²"
+    },
+    {
+     "libelle": "Chambres",
+     "valeur": "8"
+    },
+    {
+     "libelle": "Salles de bains",
+     "valeur": "9"
+    },
+    {
+     "libelle": "Surface du terrain",
+     "valeur": "6’000 m²"
+    }
+   ],
+   "details": [
+    [
+     "Type",
+     "Maison individuelle"
+    ],
+    [
+     "Accès au lac",
+     "Oui"
+    ]
+   ],
+   "equipements": [
+    "Piscine",
+    "Jardin",
+    "Ponton"
+   ],
+   "reference": "ESSA-0001",
+   "photos": [],
+   "contact": {
+    "nom": "Camille Exemple",
+    "fonction": "Courtière",
+    "email": "camille@exemple.ch",
+    "telephone": "+41 22 000 00 00",
+    "site": "exemple.ch"
+   }
+  },
+  "fichiers": [
+   "essai-mandat-confidentiel-00.jpg",
+   "essai-mandat-confidentiel-01.jpg",
+   "essai-mandat-confidentiel-02.jpg",
+   "essai-mandat-confidentiel-03.jpg",
+   "essai-mandat-confidentiel-04.jpg",
+   "essai-mandat-confidentiel-05.jpg",
+   "essai-mandat-confidentiel-06.jpg",
+   "essai-mandat-confidentiel-07.jpg",
+   "essai-mandat-confidentiel-08.jpg",
+   "essai-mandat-confidentiel-09.jpg",
+   "essai-mandat-confidentiel-10.jpg",
+   "essai-mandat-confidentiel-11.jpg",
+   "essai-mandat-confidentiel-12.jpg",
+   "essai-mandat-confidentiel-13.jpg",
+   "essai-mandat-confidentiel-14.jpg",
+   "essai-mandat-confidentiel-15.jpg",
+   "essai-mandat-confidentiel-16.jpg",
+   "essai-mandat-confidentiel-17.jpg",
+   "essai-mandat-confidentiel-18.jpg",
+   "essai-mandat-confidentiel-19.jpg",
+   "essai-mandat-confidentiel-20.jpg",
+   "essai-mandat-confidentiel-21.jpg",
+   "essai-mandat-confidentiel-22.jpg",
+   "essai-mandat-confidentiel-23.jpg"
+  ]
+ }
+]

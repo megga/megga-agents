@@ -1,5 +1,5 @@
 {
-  "mis_a_jour": "2026-12-07",
+  "mis_a_jour": "2026-12-16",
   "logos": {
     "aircall": "aircall.svg",
     "airtable": "airtable.svg",
@@ -17,14 +17,17 @@
     "calendly": "calendly.svg",
     "canva": "canva.svg",
     "capsule_crm": "capsule_crm.svg",
+    "chargebee": "chargebee.svg",
     "clickup": "clickup.svg",
     "clockify": "clockify.svg",
     "close": "close.svg",
+    "coda": "coda.svg",
     "confluence": "confluence.svg",
     "contentful": "contentful.svg",
     "crowdin": "crowdin.svg",
     "dart": "dart.svg",
     "daytona": "daytona.svg",
+    "deepl": "deepl.svg",
     "dialpad": "dialpad.svg",
     "discord": "discord.svg",
     "discordbot": "discordbot.svg",
@@ -38,8 +41,11 @@
     "fathom": "fathom.svg",
     "figma": "figma.svg",
     "folk": "folk.svg",
+    "formbricks": "formbricks.svg",
     "freeagent": "freeagent.svg",
     "freshbooks": "freshbooks.svg",
+    "freshservice": "freshservice.svg",
+    "ghost": "ghost.svg",
     "github": "github.svg",
     "gitlab": "gitlab.svg",
     "gmail": "gmail.svg",
@@ -68,6 +74,7 @@
     "hugging_face": "hugging_face.svg",
     "instagram": "instagram.svg",
     "intercom": "intercom.svg",
+    "invoiceninja": "invoiceninja.svg",
     "jira": "jira.svg",
     "kit": "kit.svg",
     "klaviyo": "klaviyo.svg",
@@ -98,8 +105,10 @@
     "onenote": "onenote.svg",
     "outlook": "outlook.svg",
     "pagerduty": "pagerduty.svg",
+    "pandadoc": "pandadoc.svg",
     "pinterest": "pinterest.svg",
     "pinterest_ads": "pinterest_ads.svg",
+    "pipedrive": "pipedrive.svg",
     "prisma": "prisma.svg",
     "productboard": "productboard.svg",
     "pushbullet": "pushbullet.svg",
@@ -125,6 +134,7 @@
     "tiktok_ads": "tiktok_ads.svg",
     "timely": "timely.svg",
     "todoist": "todoist.svg",
+    "toggl": "toggl.svg",
     "trello": "trello.svg",
     "twitch": "twitch.svg",
     "typeform": "typeform.svg",
@@ -132,6 +142,7 @@
     "webex": "webex.svg",
     "whatsapp": "whatsapp.svg",
     "woocommerce": "woocommerce.svg",
+    "wordpress": "wordpress.svg",
     "wrike": "wrike.svg",
     "yandex": "yandex.svg",
     "ynab": "ynab.svg",
@@ -150,8 +161,7 @@
     "zoom": "zoom.svg"
   },
   "absents": [
-    "deepl",
     "google_maps",
-    "invoiceninja"
+    "workable"
   ]
 }

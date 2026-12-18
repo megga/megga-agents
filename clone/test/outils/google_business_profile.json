@@ -1,0 +1,70 @@
+{
+  "application": "google_business_profile",
+  "version": "00000000_00",
+  "outils": [
+    {
+      "slug": "GOOGLE_BUSINESS_PROFILE_GET_REVIEWS",
+      "name": "Get Reviews",
+      "description": "Return one exact Google Business Profile review, one page for a verified location, or one account-batch page across up to 50 verified locations.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "location_name": {
+            "type": "string",
+            "pattern": "^accounts/[^/?#\\s]+/locations/[^/?#\\s]+$"
+          },
+          "order_by": {
+            "type": "string",
+            "pattern": "^(rating|rating desc|updateTime desc)$"
+          },
+          "page_size": {
+            "type": "integer",
+            "maximum": 50,
+            "minimum": 1
+          },
+          "review_name": {
+            "type": "string",
+            "pattern": "^accounts/[^/?#\\s]+/locations/[^/?#\\s]+/reviews/[^/?#\\s]+$"
+          },
+          "account_name": {
+            "type": "string",
+            "pattern": "^accounts/[^/?#\\s]+$"
+          }
+        }
+      },
+      "tags": [
+        "readOnlyHint",
+        "reviews",
+        "locations",
+        "idempotentHint"
+      ]
+    },
+    {
+      "slug": "GOOGLE_BUSINESS_PROFILE_UPDATE_REVIEW_REPLY",
+      "name": "Update Review Reply",
+      "description": "Create or replace the merchant reply to a Google Business Profile review.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "review_name": {
+            "type": "string"
+          },
+          "comment": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "review_name",
+          "comment"
+        ]
+      },
+      "tags": [
+        "createHint",
+        "updateHint",
+        "reviews",
+        "locations",
+        "idempotentHint"
+      ]
+    }
+  ]
+}

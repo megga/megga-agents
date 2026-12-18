@@ -1,0 +1,170 @@
+{
+  "application": "greenhouse",
+  "version": "20261101_00",
+  "outils": [
+    {
+      "slug": "GREENHOUSE_LIST_APPLICATIONS",
+      "name": "List applications",
+      "description": "List applications, filtered by job and status.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "job_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "rejected",
+              "hired"
+            ]
+          },
+          "per_page": {
+            "type": "integer"
+          }
+        }
+      },
+      "tags": [
+        "readOnlyHint",
+        "Applications"
+      ]
+    },
+    {
+      "slug": "GREENHOUSE_CREATE_NOTE",
+      "name": "Create note",
+      "description": "Create a note on a candidate's activity feed.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "candidate_id": {
+            "type": "integer"
+          },
+          "body": {
+            "type": "string"
+          },
+          "note_type": {
+            "type": "string"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "admin_only",
+              "private",
+              "public"
+            ]
+          }
+        },
+        "required": [
+          "candidate_id",
+          "body",
+          "note_type",
+          "visibility"
+        ]
+      },
+      "tags": [
+        "createHint",
+        "Notes"
+      ]
+    },
+    {
+      "slug": "GREENHOUSE_LIST_JOBS",
+      "name": "List jobs",
+      "description": "List jobs, filtered by status.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed",
+              "draft"
+            ]
+          },
+          "per_page": {
+            "type": "integer"
+          }
+        }
+      },
+      "tags": [
+        "readOnlyHint",
+        "Jobs"
+      ]
+    },
+    {
+      "slug": "GREENHOUSE_LIST_CANDIDATES",
+      "name": "List candidates",
+      "description": "List candidates, filtered by email address.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "per_page": {
+            "type": "integer"
+          }
+        }
+      },
+      "tags": [
+        "readOnlyHint",
+        "Candidates"
+      ]
+    },
+    {
+      "slug": "GREENHOUSE_CREATE_CANDIDATE",
+      "name": "Create candidate",
+      "description": "Create a candidate, optionally with an application to a job.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "first_name": {
+            "type": "string"
+          },
+          "last_name": {
+            "type": "string"
+          },
+          "email_addresses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "personal",
+                    "work",
+                    "other"
+                  ]
+                }
+              }
+            }
+          },
+          "application": {
+            "type": "object",
+            "properties": {
+              "job_id": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "required": [
+          "first_name",
+          "last_name"
+        ]
+      },
+      "tags": [
+        "createHint",
+        "Candidates"
+      ]
+    }
+  ]
+}

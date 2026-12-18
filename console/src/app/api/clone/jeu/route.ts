@@ -3,6 +3,7 @@ import { auClone, RefusPorte } from "@/lib/clone";
 import { etatJeu, tourJeu } from "@/lib/clone-accueil";
 import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
+import { connection } from "next/server";
 
 // Le jeu « Qui a écrit ça ? » (lot C3.5) : commencer une partie, préparer le tour suivant, dire laquelle est la sienne, puis,
 // la sienne reconnue, ce qui cloche dans l'autre. Il se joue dans l'écran Apprendre.
@@ -12,6 +13,7 @@ const RAISONS = ["compte", "aucun", "panne", "pause", "plafond", "limite"];
 const raison = (r: unknown) => (RAISONS.includes(String(r)) ? { raison: String(r) } : {});
 
 export async function GET(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
   try {

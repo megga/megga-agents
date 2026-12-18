@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "application": "greenhouse",
+  "coupes": {
+    "greenhouse_candidatures": {
+      "outil": "GREENHOUSE_LIST_APPLICATIONS",
+      "chemins": [
+        "applications[].stage_name",
+        "applications[].created_at",
+        "applications[].answers[].question",
+        "applications[].answers[].answer"
+      ],
+      "plafond": 25,
+      "exiges": ["applications"]
+    },
+    "greenhouse_postes": {
+      "outil": "GREENHOUSE_LIST_JOBS",
+      "chemins": [
+        "jobs[confidential=false].id",
+        "jobs[confidential=false].name",
+        "jobs[confidential=false].opened_at",
+        "jobs[confidential=false].created_at"
+      ],
+      "plafond": 50,
+      "exiges": ["jobs"]
+    },
+    "greenhouse_candidat": {
+      "outil": "GREENHOUSE_LIST_CANDIDATES",
+      "chemins": [
+        "candidates[].title",
+        "candidates[].company",
+        "candidates[].applications[].jobs[].name",
+        "candidates[].applications[].status",
+        "candidates[].applications[].current_stage.name",
+        "candidates[].created_at",
+        "candidates[].last_activity_at"
+      ],
+      "plafond": 5,
+      "exiges": ["candidates"]
+    }
+  }
+}

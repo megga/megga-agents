@@ -42,11 +42,11 @@ async function codeRecu(a: string, voulu: (texte: string) => boolean = () => tru
 async function inscrire(page: Page, courriel: string, prenom: string): Promise<void> {
   await page.goto(`${APP}/clone/inscription`);
   await page.getByLabel("E-mail").fill(courriel);
-  await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Votre prénom").fill(prenom);
   await page.getByRole("button", { name: /Pays/ }).click();
-  await page.getByRole("menuitem", { name: "France" }).click();
+  await page.getByRole("option", { name: "France" }).click();
   // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
   await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
   await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });

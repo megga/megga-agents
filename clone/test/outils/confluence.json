@@ -1,0 +1,64 @@
+{
+  "application": "confluence",
+  "version": "20261208_00",
+  "outils": [
+    {
+      "slug": "CONFLUENCE_GET_PAGE_BY_ID",
+      "name": "Get Page by ID",
+      "description": "Retrieve a Confluence page by ID, including metadata and, when returned, its body in storage format. A draft or specific version can be requested.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "draft": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "tags": [
+        "readOnlyHint",
+        "idempotentHint",
+        "openWorldHint",
+        "important"
+      ]
+    },
+    {
+      "slug": "CONFLUENCE_SEARCH_CONTENT",
+      "name": "Search Content",
+      "description": "Search one batch of Confluence pages by title, ranking matches locally; follow the next cursor to search further batches.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "spaceKey": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "tags": [
+        "readOnlyHint",
+        "idempotentHint",
+        "openWorldHint"
+      ]
+    }
+  ]
+}

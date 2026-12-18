@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { connecterDepuisApplications, continuer, pageConnectee } from "./applications";
 import { fenetre } from "./fenetre";
 import { passerPremiersPas } from "./premiers-pas";
 
@@ -35,12 +36,6 @@ async function capture(page: Page, nom: string) {
   await page.screenshot({ path: `${process.env.E2E_CAPTURES}/${nom}.png` });
 }
 
-async function confirmer(page: Page, action: string) {
-  const d = fenetre(page);
-  await d.getByRole("button", { name: action, exact: true }).click();
-  await expect(d).toHaveCount(0);
-}
-
 const score = async (page: Page) => Number((await page.getByTestId("score").first().textContent())!.replace(/[^\d,]/g, "").replace(",", "."));
 
 test("Apprendre : une séance de questions, puis une partie de « Qui a écrit ça ? », du début à la fin", async ({ page }) => {
@@ -51,12 +46,12 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
   // L'inscription, comme les autres parcours du clone.
   await page.goto(`${APP}/clone/inscription`);
   await page.getByLabel("E-mail").fill(COURRIEL);
-  await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
   // Deux temps (29.11.2026) : l'e-mail et le mot de passe, puis « Presque fini ».
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();
-  await page.getByRole("menuitem", { name: "France" }).click();
+  await page.getByRole("option", { name: "France" }).click();
   // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
   await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
   await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
@@ -67,13 +62,11 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
   // L'onboarding avant le logiciel (lot 6), un métier dit.
   await passerPremiersPas(page, APP, "Je suis graphiste.");
 
-  // Gmail, connecté depuis Mes comptes : le jeu lira la boîte synthétique.
-  await page.goto(`${APP}/clone/comptes`);
-  await page.getByTestId("brancher-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
-  // L'accord exprès d'une boîte mail (lot 1 de l'audit) : le geste attend la case.
-  await fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/).check({ force: true });
-  await confirmer(page, "Connecter Gmail");
-  await expect(page.getByTestId("compte-google")).toContainText("camille@boite.example");
+  // Gmail, connecté depuis Applications : le jeu lira la boîte synthétique.
+  // Applications (la toile) : la fenêtre « Se connecter à Gmail », avec l'accord exprès d'une boîte mail (lot 1 de l'audit).
+  await connecterDepuisApplications(page, APP, "gmail", "Gmail", true);
+  await continuer(page, APP);
+  await expect(await pageConnectee(page, APP, "gmail", "Gmail")).toContainText("camille@boite.example");
 
   // Apprendre est un raccourci de la barre (le logiciel, hors des Réglages) ; l'ancienne adresse du jeu y mène.
   await page.goto(`${APP}/clone`);
@@ -84,7 +77,8 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
   await expect(page).toHaveURL(`${APP}/clone/apprendre`);
   const ecran = page.getByTestId("apprendre");
   await expect(ecran.getByRole("switch", { name: "Mode Learning" })).toHaveAttribute("aria-checked", "false");
-  await expect(ecran.getByText("Éteint")).toBeVisible();
+  // L'écran arrive en deux temps (le rendu du serveur, puis sa reprise) : un instant, le texte peut s'y trouver deux fois.
+  await expect(ecran.getByText("Éteint").first()).toBeVisible();
   await capture(page, "apprendre-1-clair");
 
   // Le mode Learning s'allume d'un geste, sans confirmation.
@@ -136,11 +130,11 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
     if (n === 1) await capture(page, "apprendre-5-tour");
     // La réponse du clone (le faux modèle) dit « je vous réponds demain » ; l'autre est la sienne.
     const sienne = (await tour.getByTestId("reponse-a").textContent())?.includes("je vous réponds demain") ? "b" : "a";
-    await tour.getByTestId(`reponse-${sienne}`).getByRole("button", { name: "C'est la mienne" }).click();
+    await tour.getByTestId(`reponse-${sienne}`).getByRole("button", { name: "C’est la mienne" }).click();
     await expect(tour.getByText("Bien vu.")).toBeVisible();
     await expect(tour.getByTestId(`reponse-${sienne}`)).toContainText(", la vôtre");
     if (n === 1) {
-      await tour.getByRole("textbox", { name: "Ce qui cloche dans l'autre" }).fill("Je ne dis jamais « je vous réponds demain ».");
+      await tour.getByRole("textbox", { name: "Ce qui cloche dans l’autre" }).fill("Je ne dis jamais « je vous réponds demain ».");
       await capture(page, "apprendre-6-bien-vu");
     }
     await tour.getByRole("button", { name: n === 5 ? "Voir le résultat" : "Tour suivant" }).click();

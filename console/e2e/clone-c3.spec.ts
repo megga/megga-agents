@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { connecterDepuisApplications, continuer, pageConnectee } from "./applications";
 import { fenetre } from "./fenetre";
 import { passerPremiersPas } from "./premiers-pas";
 
@@ -35,12 +36,6 @@ async function capture(page: Page, nom: string) {
 /** Les tiers de la boîte « camille » : l'expéditeur se montre par l'un de ces noms, jamais par son adresse. */
 const TIERS = /^(Paul Durand|Anna Weber|John Carter|Maman|Tom Baker|Free)$/;
 
-async function confirmer(page: Page, action: string) {
-  const d = fenetre(page);
-  await d.getByRole("button", { name: action, exact: true }).click();
-  await expect(d).toHaveCount(0);
-}
-
 test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async ({ page }) => {
   test.setTimeout(10 * 60_000);
   // Le prochain branchement de Gmail ouvre la boîte synthétique « camille ».
@@ -51,12 +46,12 @@ test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async 
   // L'inscription, comme le parcours de C2.
   await page.goto(`${APP}/clone/inscription`);
   await page.getByLabel("E-mail").fill(COURRIEL);
-  await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
   // Deux temps (29.11.2026) : l'e-mail et le mot de passe, puis « Presque fini ».
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();
-  await page.getByRole("menuitem", { name: "France" }).click();
+  await page.getByRole("option", { name: "France" }).click();
   // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
   await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
   await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
@@ -76,26 +71,21 @@ test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async 
   await page.goto(`${APP}/clone/reglages/applications/google_agenda`);
   await expect(page.getByRole("link", { name: "Connecter Agenda Google" })).toHaveCount(1);
 
-  // Gmail, connecté depuis Mes comptes (l'accueil conversationnel n'est plus, lot 6).
-  await page.goto(`${APP}/clone/comptes`);
-  await page.getByTestId("brancher-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
-  // L'accord exprès d'une boîte mail (lot 1 de l'audit) : le geste attend la case, et son lien mène à la politique du site.
-  await expect(fenetre(page).getByRole("button", { name: "Connecter Gmail" })).toBeDisabled();
-  await expect(fenetre(page).getByRole("link", { name: "politique de confidentialité" })).toHaveAttribute("href", "https://megga-ai.api-963.workers.dev/confidentialite/");
-  await fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/).check({ force: true });
-  await expect(fenetre(page).getByRole("button", { name: "Connecter Gmail" })).toBeEnabled();
-  await confirmer(page, "Connecter Gmail");
-  await expect(page.getByTestId("lecture-gmail")).toContainText("Gmail connecté");
-  await expect(page.getByTestId("compte-google")).toContainText("camille@boite.example");
+  // Gmail, connecté depuis Applications (l'accueil conversationnel n'est plus, lot 6).
+  // L'accord exprès d'une boîte mail (lot 1 de l'audit) : « Continuer » attend la case, et son lien mène à la politique du site.
+  const f = await connecterDepuisApplications(page, APP, "gmail", "Gmail", true);
+  await expect(f.getByRole("link", { name: "politique de confidentialité" })).toHaveAttribute("href", "https://megga-ai.api-963.workers.dev/confidentialite/");
+  await expect(f.getByRole("button", { name: "Continuer" })).toBeEnabled();
+  await continuer(page, APP);
+  await expect(await pageConnectee(page, APP, "gmail", "Gmail")).toContainText("camille@boite.example");
 
   // L'agenda n'est pas branché : sa carte mène à Applications, et ne le dit qu'une fois.
   await page.goto(`${APP}/clone/reglages/applications/google_agenda`);
   await expect(page.getByTestId("source-agenda").getByRole("link", { name: "Connecter Agenda Google" })).toHaveAttribute("href", "/clone/reglages/applications");
   await expect(page.getByText("n'est pas branché")).toHaveCount(0);
-  // Mes sources de Gmail, depuis sa ligne dans Applications : les envoyés, puis les reçus, lus jusqu'au bout ; la progression
-  // se suit sans recharger.
-  await page.goto(`${APP}/clone/reglages/applications`);
-  await page.getByRole("link", { name: "Mes sources, Gmail" }).click();
+  // Mes sources de Gmail, par l'adresse d'avant (/clone/sources : l'écran Applications ne mène plus à cette page, PR #613) :
+  // les envoyés, puis les reçus, lus jusqu'au bout ; la progression se suit sans recharger.
+  await page.goto(`${APP}/clone/sources`);
   await expect(page).toHaveURL(`${APP}/clone/reglages/applications/gmail`);
   await capture(page, "c3-1-sources");
   const envoyes = page.getByTestId("source-gmail_envoyes");

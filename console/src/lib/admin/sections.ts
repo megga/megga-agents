@@ -5,14 +5,14 @@ export type Section = "entreprises" | "clones" | "vue" | "sante" | "argent" | "j
 /** Le groupe d'une section dans la barre (toile, K-Rail) : « Clients », « MEGGA » ; les Réglages sont en bas, sans groupe. */
 export type Groupe = "clients" | "megga" | null;
 export type PageSection = { href: string; texte: string };
-export type EntreeSection = { section: Section; groupe: Groupe; href: string; texte: string; pages: PageSection[]; autres?: string[] };
+export type EntreeSection = { section: Section; groupe: Groupe; href: string; texte: string; pages: PageSection[] };
 
 /** La page d'une section qui couvre une adresse : /admin seule pour la vue d'ensemble, sinon l'adresse et ses sous-pages. */
 const couvre = (href: string, chemin: string) => (href === "/admin" ? chemin === href : chemin === href || chemin.startsWith(href + "/"));
 
 /** La section d'une adresse de l'admin parmi celles du membre ; null hors de l'admin ou d'une section ouverte. */
 export function sectionDe(entrees: readonly EntreeSection[], chemin: string): EntreeSection | null {
-  return entrees.find((e) => e.pages.some((p) => couvre(p.href, chemin)) || (e.autres ?? []).some((h) => couvre(h, chemin))) ?? null;
+  return entrees.find((e) => e.pages.some((p) => couvre(p.href, chemin))) ?? null;
 }
 
 /** La page active d'une section : la plus longue adresse qui couvre le chemin. */

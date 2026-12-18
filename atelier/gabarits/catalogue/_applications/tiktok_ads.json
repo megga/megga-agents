@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "application": "tiktok_ads",
+  "identifiants": {
+    "annonceurs_tiktok": { "genre": "signes", "alphabet": ["chiffres"], "debut": ["chiffres_sans_zero"], "longueur": [1, 20] }
+  },
+  "coupes": {
+    "tiktok_rapport_semaine": {
+      "outil": "TIKTOK_ADS_GET_REPORT_INTEGRATED",
+      "chemins": [
+        "rows[].metrics.campaign_name", "rows[].metrics.spend", "rows[].metrics.impressions", "rows[].metrics.clicks", "rows[].metrics.conversion",
+        "has_more", "page_info.total_number"
+      ],
+      "plafond": 50,
+      "exiges": ["has_more", "page_info"]
+    }
+  }
+}
