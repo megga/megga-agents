@@ -136,6 +136,13 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   await expect(await pageConnectee(reprise, APP, "gmail", "Gmail")).toContainText("camille@gmail.example");
   await capture(reprise, "3-comptes");
 
+  // Une ancienne adresse (un favori d'avant N1) : la page introuvable du logiciel, sous sa coquille, et non celle de la console.
+  await reprise.goto(`${APP}/clone/portrait`);
+  await expect(reprise.getByRole("heading", { name: "Page introuvable" })).toBeVisible();
+  await expect(reprise.getByRole("navigation", { name: "Vos agents" })).toBeVisible();
+  await expect(reprise.getByRole("link", { name: "Retour à l'accueil" })).toHaveAttribute("href", "/clone");
+  await capture(reprise, "2b-introuvable");
+
   // Le portrait : le travail dit à l'onboarding.
   await reprise.goto(`${APP}/clone/reglages/portrait`);
   await expect(reprise.getByTestId("portrait")).toContainText("Graphiste indépendante à Lausanne.");
