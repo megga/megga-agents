@@ -21,6 +21,8 @@ Variables d'environnement (jamais dans le dépôt) :
   GESTIONNAIRES, GESTION_CLE  les gens du client et la clé de la gestion de son site (lot 7.1)
   SITE_CLE             facultatif : la clé du site du client pour /site/… (32 caractères au moins, lot 7.4)
   VOCAL_CLE            facultatif : la clé de /vocal, un vocal que l'agent dit de lui-même à un gestionnaire (32 caractères au moins)
+  SITE_COMPTES         facultatif : {"compte de la gestion": "+41…"}, les comptes du panneau d'Alix de la gestion et leur
+                       personne, un gestionnaire de GESTIONNAIRES (/site/conversation) ; illisible : aucun compte, l'agent sert
 Chaque secret peut aussi venir d'un fichier : <NOM>_FILE (noyau/environnement.py).
 
   PILOTAGE             le réglage du pilotage chez le client (non, suivi, complet), le même que celui du pilote
@@ -50,6 +52,10 @@ Routes :
                        le jeton d'ElevenLabs à usage unique (clé SITE_CLE ; sans ELEVENLABS_API_KEY, 404)
   POST /site/dictee/propre {texte, mots?} le texte dicté remis au propre par le modèle principal : {texte} (clé SITE_CLE)
                        Les deux : en-tête X-Gestion-Compte facultatif, débit par client et par compte (429, Retry-After)
+  POST /site/conversation {compte, texte} le panneau d'Alix de la gestion : un tour de la personne reliée au compte
+                       (SITE_COMPTES), le même fil et la même mémoire que sur WhatsApp, rien n'y part : {reponse, id, quand}
+  GET  /site/conversation?compte=&avant= son fil, 30 messages par page : {messages: [{id, de, texte, quand}], suite}
+                       (clé SITE_CLE ; compte inconnu ou pas gestionnaire : 403)
   POST /vocal          {numero, texte} un vocal que l'agent dit de lui-même à un gestionnaire (clé VOCAL_CLE)
   GET  /interne/cles             les clés des logiciels, sans empreinte (jeton INTERNE_TOKEN)
   POST /interne/cles             {id, logiciel, empreinte, par_minute} une clé créée par l'atelier
@@ -75,6 +81,7 @@ import contextlib
 import hmac
 import json
 import logging
+import math
 import os
 import re
 import signal
@@ -102,7 +109,7 @@ from .environnement import charger
 from .oral import consignes as consignes_orales
 from .memoire import Memoire
 from .rappels import outils as outils_rappels
-from .roles import Personnes, lire_gestionnaires
+from .roles import Personnes, lire_comptes_du_site, lire_gestionnaires
 from .tour import EXCUSE, Conversations, en_echec  # noqa: F401 (EXCUSE et en_echec réexportés)
 from .typographie import Remplaceur
 from .voix import Voie
@@ -121,6 +128,12 @@ EFFACEMENT_SECOND_S = 60.0
 # Le brouillon d'une fiche envoyé par l'éditeur de la gestion (POST /site/fiche-pdf?carte=1) : 40 000 caractères de texte
 # au plus pour le compositeur (CARACTERES_MAX), jusqu'à 4 octets chacun, ses blocs, ses 80 chemins de photo.
 BROUILLON_FICHE_OCTETS = 256 * 1024
+# Le panneau d'Alix de la gestion (/site/conversation) : un corps de 32 Kio au plus (4 000 caractères, jusqu'à 4 octets
+# chacun en UTF-8, 6 pour un caractère de contrôle échappé en JSON), 30 messages par page, et les genres du fil qu'il
+# montre (un vocal : sa transcription, ou le texte qu'Alix a dit).
+CORPS_CONVERSATION = 32 * 1024
+PAGE_DU_PANNEAU = 30
+GENRES_DU_PANNEAU = ("texte", "vocal")
 EN_FOND: set = set()
 CLES = ("ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY")
 
@@ -494,6 +507,13 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         relations.reseau.s.conversations = conversations
     jeton_interne = env.get("INTERNE_TOKEN", "")
     cle_site = env.get("SITE_CLE", "")
+    # Les comptes du panneau d'Alix de la gestion et leur personne. Un réglage illisible ne coupe pas l'agent : le panneau
+    # seul se ferme (aucun compte), WhatsApp continue.
+    try:
+        comptes_du_site = lire_comptes_du_site(env.get("SITE_COMPTES"))
+    except ValueError as e:
+        log.error("%s (%s) : le panneau d'Alix est fermé", e, conf.id)
+        comptes_du_site = {}
     secret = env.get("META_APP_SECRET")
     # Les messages déjà traités, gardés dans la base : un webhook renvoyé après un redémarrage n'a pas deux réponses.
     deja = stockage.Vus(env["DATABASE_URL"]) if env.get("DATABASE_URL") else Deja()
@@ -892,6 +912,82 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if j is None:
             return erreur(503, "journal hors service")
         return JSONResponse(j, headers={"cache-control": "no-store"})
+
+    async def personne_du_panneau(compte) -> tuple[str | None, JSONResponse | None]:
+        """La personne gestionnaire reliée à un compte de la gestion (SITE_COMPTES), jamais un numéro venu de la requête."""
+        if not isinstance(compte, str) or not compte:
+            return None, erreur(400, "compte : l'identifiant d'un compte de la gestion")
+        personne = comptes_du_site.get(compte)
+        if personne is None or await asyncio.to_thread(personnes.role, personne) != "gestionnaire":
+            return None, erreur(403, "compte refusé")
+        return personne, None
+
+    @app.post("/site/conversation")
+    async def site_conversation(requete: Request):
+        """Le panneau d'Alix de la gestion du site (lot 1 du panneau, 18.12.2026) : un tour de la personne gestionnaire
+        reliée au compte, par repondre_api. Le même fil et la même mémoire que sur WhatsApp ; rien n'y part, et le
+        message n'ouvre pas la fenêtre de 24 heures (noter_contact faux). Débit et plafond comme /api/messages."""
+        if licence_echue():
+            return erreur(503, "licence échue")
+        donnees, refus = await site(requete, corps_max=CORPS_CONVERSATION)
+        if refus is not None:
+            return refus
+        if set(donnees) - {"compte", "texte"}:
+            return erreur(400, "corps : {compte, texte}")
+        texte = donnees.get("texte")
+        if not isinstance(texte, str) or not texte.strip() or len(texte) > entree_api.TEXTE_MAX:
+            return erreur(400, f"texte : de 1 à {entree_api.TEXTE_MAX} caractères")
+        personne, refus = await personne_du_panneau(donnees.get("compte"))
+        if refus is not None:
+            return refus
+        role = "gestionnaire"
+
+        def trop(attente: int, message: str = "trop de messages pour cette personne") -> JSONResponse:
+            return erreur(429, message, {"retry-after": str(attente), "cache-control": "no-store"}, attente=attente)
+
+        if not conversations.debit_libre(personne, role):
+            return trop(conversations.debit_attente(personne, role))
+        if (atteint := conversations.plafond.libre(personne, role)) is not None:
+            conversations.noter_plafond(atteint)
+            return trop(conversations.plafond.attente(), "plafond du jour atteint")
+        trace: dict = {}
+        tour = await conversations.repondre_api(personne, texte.strip(), role, noter_contact=False, trace=trace)
+        if tour is None:  # un autre tour de la même personne est passé entre-temps
+            return trop(conversations.debit_attente(personne, role))
+        reponse, echec = tour
+        if echec:
+            return erreur(503, "l'agent n'a pas pu répondre", {"cache-control": "no-store"}, reponse=reponse)
+        return JSONResponse({"reponse": reponse, "id": trace["id"], "quand": trace["quand"]}, headers={"cache-control": "no-store"})
+
+    @app.get("/site/conversation")
+    async def site_conversation_fil(requete: Request, compte: str = "", avant: str = ""):
+        """Le fil de la personne reliée au compte, pour le panneau : ses messages écrits ou dits (texte, vocal transcrit)
+        et ceux d'Alix (texte, vocal), du plus ancien au plus récent, 30 par page ; `suite` : l'`avant` de la page plus
+        ancienne, ou null. Les fiches, vidéos, photos, modèles Meta, rappels et listes envoyés n'y sont pas."""
+        if relations is None or len(cle_site) < 32:
+            return erreur(404, "introuvable")
+        jeton = (requete.headers.get("authorization") or "").removeprefix("Bearer ").strip()
+        if not hmac.compare_digest(jeton.encode(), cle_site.encode()):
+            return erreur(401, "clé refusée")
+        borne = None
+        if avant:
+            try:
+                borne = float(avant)
+            except ValueError:
+                borne = None
+            if borne is None or not math.isfinite(borne) or borne <= 0:
+                return erreur(400, "avant : un nombre")
+        personne, refus = await personne_du_panneau(compte)
+        if refus is not None:
+            return refus
+        if conversations.fil is None:
+            return erreur(503, "fil hors service")
+        lignes = await asyncio.to_thread(conversations.fil.page, personne, GENRES_DU_PANNEAU, borne, PAGE_DU_PANNEAU + 1)
+        page = lignes[:PAGE_DU_PANNEAU]
+        messages = [{"id": l["id"], "de": "greg" if l["sens"] == "recu" else "alix", "texte": l["texte"], "quand": l["quand"]}
+                    for l in reversed(page) if l["sens"] in ("recu", "envoye")]
+        suite = page[-1]["quand"] if len(lignes) > PAGE_DU_PANNEAU else None
+        return JSONResponse({"messages": messages, "suite": suite}, headers={"cache-control": "no-store"})
 
     # Les services des annonces : ceux de l'agent, ou ceux des relations passées à creer (essais).
     services_fiche = services if services is not None else getattr(getattr(relations, "reseau", None), "s", None)

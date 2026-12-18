@@ -141,6 +141,15 @@ test("la clé du vocal (VOCAL_CLE) se range avec les autres secrets du client", 
   assert.deepEqual(stock.get("secrets"), { GESTION_CLE: "g", VOCAL_CLE: "v".repeat(40) });
 });
 
+test("les comptes du panneau d'Alix (SITE_COMPTES) se rangent avec les autres secrets du client", async () => {
+  const stock = new Map([["secrets", { GESTION_CLE: "g" }]]);
+  const ctx = { storage: { get: async (k) => stock.get(k), put: async (k, v) => stock.set(k, v) }, container: { running: false } };
+  const a = new AgentEurope(ctx, {});
+  const comptes = JSON.stringify({ "julien-essai": "+41790000001" });
+  assert.deepEqual(await a.poserSecrets({ SITE_COMPTES: comptes }), ["SITE_COMPTES"]);
+  assert.deepEqual(stock.get("secrets"), { GESTION_CLE: "g", SITE_COMPTES: comptes });
+});
+
 test("les simples accusés de Meta ne réveillent pas le conteneur ; un envoi refusé, si", () => {
   const statut = (s) => ({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: "100000000000001" }, statuses: [{ status: s }] } }] }] });
   for (const s of ["sent", "delivered", "read"]) assert.deepEqual(numerosDe(statut(s)), []);

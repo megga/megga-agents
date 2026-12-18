@@ -14,6 +14,7 @@ Une personne venue d'un logiciel par API (noyau/api.py) est un visiteur.
 from __future__ import annotations
 
 import json
+import re
 import time
 
 from .config import Config
@@ -39,6 +40,31 @@ def lire_gestionnaires(brut: str | None) -> dict[str, str]:
         if not 6 <= len(n) <= 20 or not isinstance(compte, str) or not compte.strip():
             raise ValueError("GESTIONNAIRES : un numéro et un compte par entrée")
         sortie[f"+{n}"] = compte.strip()
+    return sortie
+
+
+# Un compte de la gestion du site, tel que sa session le porte (le courtier : « gregory-lyonnet »).
+COMPTE_DU_SITE = re.compile(r"[a-z0-9][a-z0-9._-]{0,79}")
+
+
+def lire_comptes_du_site(brut: str | None) -> dict[str, str]:
+    """Le secret SITE_COMPTES : {compte de la gestion du site: numéro}, qui relie un compte du panneau d'Alix de la
+    gestion (POST et GET /site/conversation) à sa personne. Le numéro est celui d'un gestionnaire (GESTIONNAIRES) ;
+    sinon la route le refuse. Vide : aucun compte. Illisible : ValueError."""
+    if not brut:
+        return {}
+    try:
+        donnees = json.loads(brut)
+    except ValueError as e:
+        raise ValueError("SITE_COMPTES : du JSON {\"compte\": \"+41…\"}") from e
+    if not isinstance(donnees, dict):
+        raise ValueError("SITE_COMPTES : du JSON {\"compte\": \"+41…\"}")
+    sortie = {}
+    for compte, numero in donnees.items():
+        n = chiffres(numero) if isinstance(numero, str) else ""
+        if not COMPTE_DU_SITE.fullmatch(compte) or not 6 <= len(n) <= 20:
+            raise ValueError("SITE_COMPTES : un compte (a-z, 0-9, . _ -) et un numéro par entrée")
+        sortie[compte] = f"+{n}"
     return sortie
 
 

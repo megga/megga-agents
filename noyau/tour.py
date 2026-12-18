@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import hashlib
 import logging
 import time
@@ -594,12 +595,17 @@ class Conversations(Envois, Autour):
         """Le dernier message de cette personne, tel qu'elle l'a écrit ou dit."""
         return self._entendus.get(personne, "")
 
-    async def repondre_api(self, personne: str, texte: str, role: str = "public") -> tuple[str, bool] | None:
+    async def repondre_api(self, personne: str, texte: str, role: str = "public", *, noter_contact: bool = True,
+                           trace: dict | None = None) -> tuple[str, bool] | None:
         """Un tour demandé par un logiciel (noyau/api.py) : la réponse est rendue, rien ne part sur WhatsApp.
 
         Pas de regroupement d'attente (le logiciel envoie un message entier), pas de rappels. Les tours d'une
         même personne passent l'un après l'autre. Rend (réponse, échec), ou None si le débit de la personne
         est dépassé : rien n'est alors noté, le logiciel renverra le même message.
+
+        Le panneau d'Alix de la gestion (POST /site/conversation) passe `noter_contact` faux : un message du panneau
+        n'est pas un message WhatsApp, il n'ouvre pas la fenêtre de 24 heures de Meta (contacts.dernier), que les
+        envois de soi-même relisent. `trace` (un dict) reçoit l'`id` et le `quand` de la réponse dans le fil.
         """
         lance = asyncio.current_task()
         if lance is not None:  # un arrêt en douceur attend aussi les tours par API
@@ -612,7 +618,8 @@ class Conversations(Envois, Autour):
                 self.plafond.compter(personne, role)
                 self._roles[personne] = role
                 premier = await self._premier(personne, role)
-                await self._sans_echec(self._noter(personne, time.time()))
+                if noter_contact:
+                    await self._sans_echec(self._noter(personne, time.time()))
                 self._noter_fil(personne, "recu", "texte", texte)
                 bienvenue = self._bienvenue(role, texte) if premier else ""
                 if bienvenue and not accueils.est_salutation(texte):
@@ -631,7 +638,11 @@ class Conversations(Envois, Autour):
                     if bienvenue and not echec:  # l'accueil, puis la réponse, sans rien qui le redise
                         brute = "\n\n".join(p for p in (bienvenue, accueils.apres_accueil(brute, bienvenue, self._redit(role))) if p)
                 reponse = self.remplaceur.texte(nettoyer(self._masquer(brute)))
-                self._noter_fil(personne, "envoye", "texte", reponse)
+                if trace is None:
+                    self._noter_fil(personne, "envoye", "texte", reponse)
+                else:
+                    trace.update(id=uuid.uuid4().hex, quand=time.time())
+                    self._noter_fil(personne, "envoye", "texte", reponse, quand=trace["quand"], ident=trace["id"])
                 return reponse, echec
         finally:
             if lance is not None:
@@ -679,9 +690,14 @@ class Conversations(Envois, Autour):
         17.11.2026 : quatre fiches annoncées, trois vues, et rien pour le vérifier)."""
         self._noter_fil(personne, "envoye", genre, texte)
 
-    def _noter_fil(self, personne: str, sens: str, genre: str, texte: str) -> None:
-        if self.fil is not None:
-            self._plus_tard(self.fil.noter, personne, sens, genre, texte or "", time.time())
+    def _noter_fil(self, personne: str, sens: str, genre: str, texte: str, quand: float | None = None,
+                   ident: str | None = None) -> None:
+        if self.fil is None:
+            return
+        if ident is None:
+            self._plus_tard(self.fil.noter, personne, sens, genre, texte or "", quand or time.time())
+        else:  # l'identifiant que l'appelant rend (le panneau d'Alix de la gestion)
+            self._plus_tard(functools.partial(self.fil.noter, ident=ident), personne, sens, genre, texte or "", quand or time.time())
 
     async def _noter(self, personne: str, quand: float, nom: str = "") -> None:
         if self.contacts is not None and quand:
