@@ -131,14 +131,14 @@ describe("les connexions et l'export (revue de C1.7b)", () => {
     const n = (await (await console_("/interne/titulaires", { courriel: "trace@exemple.fr", prenom: "Ana", pays: "FR", consentements: { traitement: true, comptes: true } })).json()) as Json;
     const s1 = ((await (await console_("/interne/session", { titulaire: n.titulaire })).json()) as Json).jeton;
     const s2 = ((await (await console_("/interne/session", { titulaire: n.titulaire, session: s1 })).json()) as Json).jeton;
-    expect((await appel("/connexions", s2)).corps).toHaveLength(1);
+    expect((await appel("/export", s2)).corps.connexions).toHaveLength(1);
     // Une session ouverte sans présenter la précédente (quelqu'un d'autre que le titulaire, par exemple) : il la voit.
     const s3 = ((await (await console_("/interne/session", { titulaire: n.titulaire })).json()) as Json).jeton;
-    expect((await appel("/connexions", s3)).corps).toHaveLength(2);
+    expect((await appel("/export", s3)).corps.connexions).toHaveLength(2);
     // La session d'un autre titulaire ne renouvelle rien.
     const autre = await inscrire("trace-autre@exemple.fr");
     await console_("/interne/session", { titulaire: n.titulaire, session: autre.jeton });
-    expect((await appel("/connexions", s3)).corps).toHaveLength(3);
+    expect((await appel("/export", s3)).corps.connexions).toHaveLength(3);
   });
 
   it("l'export donne tout : l'agenda, les tâches, les connexions, sans limite", async () => {

@@ -101,21 +101,6 @@ const texte = (v: unknown, nom: string, max = 4000): string => {
 const instance = instanceDe;
 
 /**
- * L'entrée d'un tour en AG-UI (CopilotKit renvoie toute la conversation, 80 messages d'accueil au plus, cartes comprises) :
- * le texte du dernier message, qui doit être du titulaire (un tour relancé sans message neuf ne rejoue jamais l'ancien), et
- * les identifiants du fil et du tour.
- */
-async function entreeAgui(r: Request): Promise<{ brut: string; ids: { threadId: string; runId: string } }> {
-  const c = await lireCorps(r, 1024 * 1024);
-  const dernier = Array.isArray(c.messages) ? (c.messages as { role?: unknown; content?: unknown }[]).at(-1) : undefined;
-  if (dernier?.role !== "user") throw new Refus("message attendu");
-  const contenu = dernier.content;
-  const brut = typeof contenu === "string" ? contenu : Array.isArray(contenu) ? contenu.map((p) => (p && typeof p === "object" && (p as { type?: unknown }).type === "text" ? String((p as { text?: unknown }).text ?? "") : "")).join("") : "";
-  const id = (v: unknown) => (typeof v === "string" && /^[\w-]{1,100}$/.test(v) ? v : crypto.randomUUID());
-  return { brut: brut.trim(), ids: { threadId: id(c.threadId), runId: id(c.runId) } };
-}
-
-/**
  * Le corps brut d'une requête, lu une fois : null au-delà de `max` octets, annoncés (content-length) ou reçus (la lecture
  * s'arrête au premier morceau de trop).
  */
@@ -710,14 +695,6 @@ async function route(env: Env, r: Request): Promise<Response> {
       return reponse(await moi.etat());
     case "POST /accueil":
       return reponse(await moi.accueil(texte((await lireCorps(r)).message, "message")));
-    case "POST /accueil/agui": {
-      // L'accueil en AG-UI (lot C2.3) : la console y branche CopilotKit, avec la session du titulaire. Seul le dernier
-      // message du titulaire compte ; le reste de la conversation est gardé ici, jamais repris de la console.
-      // CopilotKit renvoie toute la conversation à chaque tour : 80 messages d'accueil au plus, cartes comprises.
-      const a = await entreeAgui(r);
-      const flux = await moi.accueilFlux(texte(a.brut, "message"), a.ids);
-      return new Response(flux, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" } });
-    }
     case "GET /accueil":
       return reponse(await moi.etatAccueil());
     // L'onboarding de la console (lot 6 de l'audit, contrat du 30.11.2026).
@@ -940,13 +917,6 @@ async function route(env: Env, r: Request): Promise<Response> {
       // Avec des pièces jointes (lot H) : un corps multipart ; sinon le JSON { texte } d'avant.
       if (estMultipart(r)) return demandeAvecPieces(r, moi, ligne.id, 1);
       return reponse(await moi.message(texte((await lireCorps(r)).texte, "texte")));
-    // La même demande en AG-UI (lot C du multi-agents) : qui travaille, outil par outil, puis la réponse ; seul le dernier
-    // message du titulaire compte, comme pour l'accueil.
-    case "POST /messages/agui": {
-      const a = await entreeAgui(r);
-      const flux = await moi.messageFlux(texte(a.brut, "texte"), a.ids);
-      return new Response(flux, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" } });
-    }
     // Arrêter une demande, choisir une option d'une question (lot G du multi-agents) : hors du débit des messages, et hors de
     // la file de l'instance (elles n'attendent pas la tâche qui tourne). L'identifiant d'une tâche va dans le corps.
     case "GET /taches/en-cours": {
@@ -1114,8 +1084,6 @@ async function route(env: Env, r: Request): Promise<Response> {
       const avant = Number(url.searchParams.get("avant"));
       return reponse(await moi.conversation(Number.isInteger(avant) && avant > 0 ? avant : undefined));
     }
-    case "GET /connexions":
-      return reponse(await moi.connexions());
     case "GET /activite":
       return reponse(await moi.activite());
     case "GET /utilisation":

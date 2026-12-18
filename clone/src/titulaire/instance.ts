@@ -66,12 +66,10 @@ import { executerTache, pourClient, type ResultatTache, type Tache, texteDe } fr
 import { liensInconnus } from "./bornes";
 import { RAISONS as RAISONS_COHERENCE } from "./coherence";
 import { BORNES, delegation } from "./delegation";
-import { fluxDemande } from "./flux";
 import * as reprise from "./reprise";
 import * as arret from "./arret";
 import { cartesDeFin } from "./question";
 import * as trace from "./trace";
-import type { EtapeSignalee } from "./trace";
 import * as documents from "./documents";
 import { deposerPieces, type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./pieces";
 import type { PieceRecue, RefusPiece } from "../../commun/pieces";
@@ -262,17 +260,12 @@ export class Titulaire extends DurableObject<Env> {
     return themes.poserTheme(this.m, t);
   }
 
-  /** Une connexion : notée (les 1 000 dernières gardées), lisible par le titulaire seul (GET /connexions, l'export). */
+  /** Une connexion : notée (les 1 000 dernières gardées), lisible par le titulaire seul (l'export). */
   async noterConnexion(): Promise<void> {
     const m = this.m;
     m.titulaire;
     m.sql("INSERT INTO connexions (le) VALUES (?)", Date.now());
     m.sql("DELETE FROM connexions WHERE id <= (SELECT MAX(id) FROM connexions) - 1000");
-  }
-
-  async connexions(): Promise<string[]> {
-    this.m.titulaire;
-    return this.m.sql<{ le: number }>("SELECT le FROM connexions ORDER BY id DESC").map((c) => new Date(c.le).toISOString());
   }
 
   /**
@@ -978,63 +971,12 @@ export class Titulaire extends DurableObject<Env> {
    * ACCUEIL_MAX messages, pour qu'aucun compte ne s'en serve comme d'une conversation gratuite sans fin. Un message qui
    * contient un mot de passe, un code ou un numéro de carte est remplacé avant tout (secrets.ts) : rien n'en est gardé.
    */
-  async accueil(texte: string, surCarte?: (c: Carte) => void): Promise<ResultatTache & { termine: boolean; etape: string; cartes: Carte[] }> {
+  async accueil(texte: string): Promise<ResultatTache & { termine: boolean; etape: string; cartes: Carte[] }> {
     this.debit();
     return this.enSerie(async () => {
-      const m = this.m;
-      m.titulaire;
-      m.surCarte = surCarte;
-      try {
-        return await this.tourAccueil(texte);
-      } finally {
-        m.surCarte = undefined;
-      }
+      this.m.titulaire;
+      return await this.tourAccueil(texte);
     });
-  }
-
-  /**
-   * L'accueil en AG-UI (lot C2.3), pour CopilotKit dans la console : un flux d'événements (text/event-stream). Chaque carte
-   * part dès que l'agent la pose, comme un appel d'outil « carte_… » et son résultat ; la réponse arrive d'un bloc (choix de
-   * Julien du 22.11.2026), puis l'état de l'accueil. Le fil gardé reste celui de POST /accueil : le même tour, les mêmes
-   * écritures.
-   */
-  async accueilFlux(texte: string, ids: { threadId: string; runId: string }): Promise<ReadableStream<Uint8Array>> {
-    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
-    const w = writable.getWriter();
-    const code = new TextEncoder();
-    // Les événements s'écrivent dans l'ordre, sans attendre le lecteur : une écriture refusée (la console partie) est
-    // ignorée, et le tour, lancé dans l'instance, va à son terme et se garde comme par POST /accueil.
-    const ev = (e: Record<string, unknown>) => void w.write(code.encode(`data: ${JSON.stringify({ ...e, timestamp: Date.now() })}\n\n`)).catch(() => undefined);
-    ev({ type: "RUN_STARTED", threadId: ids.threadId, runId: ids.runId });
-    const surCarte = (c: Carte) => {
-      const appel = crypto.randomUUID();
-      const corps = JSON.stringify(c);
-      ev({ type: "TOOL_CALL_START", toolCallId: appel, toolCallName: `carte_${c.genre}` });
-      ev({ type: "TOOL_CALL_ARGS", toolCallId: appel, delta: corps });
-      ev({ type: "TOOL_CALL_END", toolCallId: appel });
-      ev({ type: "TOOL_CALL_RESULT", messageId: crypto.randomUUID(), toolCallId: appel, content: corps, role: "tool" });
-    };
-    void (async () => {
-      try {
-        const r = await this.accueil(texte, surCarte);
-        if (r.reponse.trim()) {
-          const id = crypto.randomUUID();
-          ev({ type: "TEXT_MESSAGE_START", messageId: id, role: "assistant" });
-          ev({ type: "TEXT_MESSAGE_CONTENT", messageId: id, delta: r.reponse });
-          ev({ type: "TEXT_MESSAGE_END", messageId: id });
-        }
-        ev({ type: "STATE_SNAPSHOT", snapshot: await this.etatAccueil() });
-        ev({ type: "RUN_FINISHED", threadId: ids.threadId, runId: ids.runId });
-      } catch (x) {
-        // Un code stable, jamais le détail : l'app choisit son texte.
-        const m = x instanceof Error ? x.message : "";
-        ev({ type: "RUN_ERROR", code: m.startsWith("trop de messages") ? "trop_vite" : m.includes("déjà terminé") ? "termine" : "erreur", message: "accueil" });
-      } finally {
-        // Sans attendre : une console partie sans lire la fin ne laisse aucune promesse en suspens.
-        void w.close().catch(() => undefined);
-      }
-    })();
-    return readable;
   }
 
   private async tourAccueil(texte: string): Promise<ResultatTache & { termine: boolean; etape: string; cartes: Carte[] }> {
@@ -1098,23 +1040,6 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /**
-   * La même demande, en AG-UI (lot C du multi-agents, flux.ts) : la console voit qui travaille, le clone ou l'agent à qui il
-   * a confié, outil par outil (son nom et sa décision), puis la réponse. La demande est gardée comme par POST /messages.
-   */
-  async messageFlux(texte: string, ids: { threadId: string; runId: string }): Promise<ReadableStream<Uint8Array>> {
-    this.debit();
-    return fluxDemande(ids, (signaler, annoncer) =>
-      this.enSerie(async () => {
-        try {
-          return await this.faireMessage(texte, "app", signaler, annoncer);
-        } finally {
-          this.m.signaler = undefined;
-        }
-      }),
-    );
-  }
-
-  /**
    * La tâche du clone pour une demande du titulaire : ses consignes et son dossier (lot C3.3), ses outils, ses agents à qui
    * confier (lot B ; `deja` : les délégations déjà faites, pour une reprise), ses documents (lot D).
    */
@@ -1145,12 +1070,9 @@ export class Titulaire extends DurableObject<Env> {
     return { tache, confier };
   }
 
-  /** `signaler` : le flux ouvert (messageFlux), qui ne reçoit que les étapes de la trace de cette demande. */
   private async faireMessage(
     texte: string,
     canal: "app" | "whatsapp",
-    signaler?: (e: EtapeSignalee) => void,
-    annoncer?: (tache: string) => void,
     jointes?: Jointes,
   ): Promise<ResultatTache & { cartes?: Carte[] }> {
     {
@@ -1206,14 +1128,12 @@ export class Titulaire extends DurableObject<Env> {
       m.cartes = [];
       // Une demande écrite dans l'app au lieu d'un choix ferme la question ouverte (lot G, reprise.ts) ; un message WhatsApp, non.
       if (canal === "app") await reprise.fermerQuestions(m, agents.PREMIER);
-      // Son identifiant, pour la reprise (lot C, reprise.ts), et pour l'arrêter (lot G) : le flux le donne dès le départ, et
-      // un arrêt est relu de cette annonce jusqu'à la reprise figée (arret.pendant).
+      // Son identifiant, pour la reprise (lot C, reprise.ts), et pour l'arrêter (lot G) : un arrêt est relu de sa pose jusqu'à
+      // la reprise figée (arret.pendant).
       const id = crypto.randomUUID();
       tache = id;
       return arret.pendant(m, { tache: id, agent: agents.PREMIER, genre: "demande", quoi: texteDemande }, async () => {
-        annoncer?.(id);
         let confier: Awaited<ReturnType<typeof delegation>>;
-        if (signaler) m.signaler = (e) => e.trace === id && signaler(e);
         try {
           const x = await this.tacheClone(demande.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n"), canal, 0, lectures.montres(recents).map((e) => e.id));
           confier = x.confier;
@@ -1468,7 +1388,7 @@ export class Titulaire extends DurableObject<Env> {
       // Les octets reçus ne servent plus : la liste est vidée (c'est celle que la liaison RPC tient jusqu'à la fin de l'appel).
       pieces.length = 0;
       if ("erreur" in jointes) return jointes;
-      if (agent === agents.PREMIER) return this.faireMessage(texte, "app", undefined, undefined, jointes);
+      if (agent === agents.PREMIER) return this.faireMessage(texte, "app", jointes);
       const r = await agents.demander(this.m, agent, texte, jointes);
       // Un agent qui ne peut pas travailler (409) ne garde pas la demande : ses pièces non plus.
       if ("statut" in r) for (const id of jointes.ids) documents.supprimer(this.m, id);
