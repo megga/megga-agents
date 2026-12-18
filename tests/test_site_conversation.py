@@ -3,18 +3,22 @@ la gestion arrive signé par elle (X-Gestion-Compte, clé SITE_PANNEAU_CLE) et s
 le tour passe par repondre_api, rien ne part sur WhatsApp, et le fil est celui de la conversation WhatsApp. Numéros et
 clés d'essai seulement."""
 
+import asyncio
 import hashlib
 import hmac
 import json
 import time
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from noyau import stockage
+from noyau import panneau, stockage
 from noyau.app import creer
+from noyau.config import Gestion as ReglageGestion
 from noyau.roles import lire_comptes_du_site
 from noyau.tour import Conversations
+from packs.immobilier.gestion import Gestion
 from test_app import FauxAgent, attendre
 from test_lot7_4 import CLE_SITE, CONF_WA, GREG, SECRET, VISITEUR, FauxExp, Monde
 
@@ -119,7 +123,8 @@ def test_tour_rendu(tmp_path):
         t.portal.call(attendre(app))
         assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
         j = r.json()
-        assert j["reponse"] == "Douze biens à Cologny." and set(j) == {"reponse", "id", "quand"}
+        assert j["reponse"] == "Douze biens à Cologny." and set(j) == {"reponse", "id", "quand", "cartes"}
+        assert j["cartes"] == []
         # Le tour de la personne du réglage, par le gestionnaire ; rien ne part par l'expéditeur WhatsApp.
         assert agents["gestionnaire"].appels[0][:2] == ("Combien de biens à Cologny ?", GREG)
         assert exp.envois == []
@@ -134,6 +139,74 @@ def test_tour_rendu(tmp_path):
         assert h["suite"] is None
         assert [(m["de"], m["texte"]) for m in h["messages"]] == [("greg", "Combien de biens à Cologny ?"), ("alix", "Douze biens à Cologny.")]
         assert h["messages"][1]["id"] == j["id"] and h["messages"][1]["quand"] == j["quand"]
+
+
+TOUR = "0123456789abcdef0123456789abcdef"
+
+
+class AgentQuiLitLaGestion(FauxAgent):
+    """Un tour dont les outils appellent la gestion : une vraie Gestion, sur un transport simulé."""
+
+    def __init__(self, reponse):
+        super().__init__(reponse)
+        self.recues: list[httpx.Request] = []
+        self.gestion = Gestion(ReglageGestion(url="https://gestion.essai.test"), "cle-essai",
+                               transport=httpx.MockTransport(self._repondre))
+
+    def _repondre(self, requete):
+        self.recues.append(requete)
+        return httpx.Response(200, json={"ok": True})
+
+    async def arun(self, texte, user_id=None, session_id=None, metadata=None):
+        await self.gestion.appel("compte-essai", "GET", "/annonces/villa-a")
+        await asyncio.to_thread(asyncio.run, self.gestion.appel("compte-essai", "PUT", "/annonces/villa-a/visibilite",
+                                                                corps={"masquee": True}))
+        panneau.noter_chemin("/clients/recherches/r1")
+        await self.gestion.appel("compte-essai", "GET", "/resume")
+        return await super().arun(texte, user_id, session_id, metadata)
+
+
+def test_tour_hors_forme_400(tmp_path):
+    app, agents, _, _ = serveur(tmp_path)
+    with TestClient(app) as t:
+        for tour in ("", "0123", TOUR.upper(), TOUR + "0", TOUR[:-1] + "g", 12, None, [TOUR], " " + TOUR[1:]):
+            r = ecrire(t, {"texte": "Bonjour", "tour": tour})
+            assert r.status_code == 400 and r.json() == {"erreur": "tour : 32 caractères hexadécimaux"}, tour
+    assert agents["gestionnaire"].appels == []
+
+
+def test_champ_inconnu_400(tmp_path):
+    app, agents, _, _ = serveur(tmp_path)
+    with TestClient(app) as t:
+        for corps in ({"texte": "Bonjour", "tour": TOUR, "cartes": []}, {"texte": "Bonjour", "compte": "julien-essai"},
+                      {"tour": TOUR}):
+            assert ecrire(t, corps).status_code == 400, corps
+    assert agents["gestionnaire"].appels == []
+
+
+def test_cartes_rendues(tmp_path):
+    app, agents, exp, _ = serveur(tmp_path)
+    agent = agents["gestionnaire"] = AgentQuiLitLaGestion("Le bien est masqué.")
+    app.state.conversations.agents["gestionnaire"] = agent
+    with TestClient(app) as t:
+        r = ecrire(t, {"texte": "Masque la villa A", "tour": TOUR})
+        t.portal.call(attendre(app))
+    assert r.status_code == 200, r.text
+    assert r.json()["cartes"] == [{"genre": "bien", "ref": "villa-a"}, {"genre": "client", "ref": "r1"}]
+    assert [q.headers.get("x-alix-tour") for q in agent.recues] == [TOUR, TOUR, TOUR]
+    assert exp.envois == []
+
+
+def test_sans_tour_cartes_vides(tmp_path):
+    app, agents, _, _ = serveur(tmp_path)
+    agent = agents["gestionnaire"] = AgentQuiLitLaGestion("Le bien est masqué.")
+    app.state.conversations.agents["gestionnaire"] = agent
+    with TestClient(app) as t:
+        r = ecrire(t, {"texte": "Masque la villa A"})
+        t.portal.call(attendre(app))
+    assert r.status_code == 200 and r.json()["cartes"] == []
+    # Sans tour, la requête à la gestion est celle d'avant le panneau.
+    assert len(agent.recues) == 3 and all("x-alix-tour" not in q.headers for q in agent.recues)
 
 
 def test_tour_en_echec_503(tmp_path):

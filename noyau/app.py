@@ -55,9 +55,12 @@ Routes :
                        le jeton d'ElevenLabs à usage unique (clé SITE_CLE ; sans ELEVENLABS_API_KEY, 404)
   POST /site/dictee/propre {texte, mots?} le texte dicté remis au propre par le modèle principal : {texte} (clé SITE_CLE)
                        Les deux : en-tête X-Gestion-Compte facultatif, débit par client et par compte (429, Retry-After)
-  POST /site/conversation {texte} le panneau d'Alix de la gestion : un tour de la personne reliée au compte
+  POST /site/conversation {texte, tour?} le panneau d'Alix de la gestion : un tour de la personne reliée au compte
                        (SITE_COMPTES), le même fil et la même mémoire que sur WhatsApp ; la réponse n'y part pas, mais un outil
-                       qui envoie lui-même (fiche PDF, vidéo) écrit à la personne sur WhatsApp : {reponse, id, quand}
+                       qui envoie lui-même (fiche PDF, vidéo) écrit à la personne sur WhatsApp : {reponse, id, quand, cartes}.
+                       tour : 32 hexadécimaux tirés par la gestion, envoyés en x-alix-tour à chaque appel de la gestion
+                       pendant le tour (noyau/panneau.py) ; cartes : [{genre: bien|client, ref}], les biens et recherches
+                       touchés, quatre au plus (vide sans tour)
   GET  /site/conversation[?avant=] son fil, 30 messages par page : {messages: [{id, de, texte, quand}], suite}
                        Les deux : clé SITE_CLE, puis le compte signé par la gestion, en-tête X-Gestion-Compte
                        v1:<compte>:<exp>:<signature>, exp en secondes Unix, signature le HMAC-SHA256 hexadécimal (clé
@@ -107,6 +110,7 @@ from . import base_locale
 from . import dictee as dictees
 from . import config as configuration
 from . import licence as licences
+from . import panneau
 from . import pilotage as pilotages
 from . import stockage
 from . import suivi as suivi_agent
@@ -971,14 +975,22 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         """Le panneau d'Alix de la gestion du site (lot 1 du panneau, 18.12.2026) : un tour de la personne gestionnaire
         reliée au compte, par repondre_api. Le même fil et la même mémoire que sur WhatsApp ; la réponse n'y part pas,
         mais un outil qui envoie lui-même (fiche_pdf, envoyer_video) écrit à la personne sur WhatsApp (lot 4 du panneau).
-        Le message n'ouvre pas la fenêtre de 24 heures (noter_contact faux). Débit et plafond comme /api/messages."""
+        Le message n'ouvre pas la fenêtre de 24 heures (noter_contact faux). Débit et plafond comme /api/messages.
+
+        Lot 2 du panneau : le corps peut porter `tour` (32 hexadécimaux, tiré par la gestion, pas signé : il ne fait que
+        marquer). Le tour s'exécute alors dans panneau.dans_le_tour : chaque appel à la gestion porte x-alix-tour, et la
+        réponse rend `cartes`, les biens et recherches de clients touchés. La signature du compte porte toujours sur le
+        texte seul."""
         if licence_echue():
             return erreur(503, "licence échue")
         donnees, refus = await site(requete, corps_max=CORPS_CONVERSATION)
         if refus is not None:
             return refus
-        if set(donnees) - {"texte"}:
-            return erreur(400, "corps : {texte}")
+        if set(donnees) - {"texte", "tour"}:
+            return erreur(400, "corps : {texte, tour?}")
+        id_tour = donnees.get("tour")
+        if "tour" in donnees and not (isinstance(id_tour, str) and panneau.FORME_DU_TOUR.fullmatch(id_tour)):
+            return erreur(400, "tour : 32 caractères hexadécimaux")
         texte = donnees.get("texte")
         if not isinstance(texte, str) or not texte.strip() or len(texte) > entree_api.TEXTE_MAX:
             return erreur(400, f"texte : de 1 à {entree_api.TEXTE_MAX} caractères")
@@ -997,13 +1009,16 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             conversations.noter_plafond(atteint)
             return trop(conversations.plafond.attente(), "plafond du jour atteint")
         trace: dict = {}
-        tour = await conversations.repondre_api(personne, texte.strip(), role, noter_contact=False, trace=trace)
+        with panneau.dans_le_tour(id_tour) if id_tour else contextlib.nullcontext():
+            tour = await conversations.repondre_api(personne, texte.strip(), role, noter_contact=False, trace=trace)
+            cartes = panneau.cartes()
         if tour is None:  # un autre tour de la même personne est passé entre-temps
             return trop(conversations.debit_attente(personne, role))
         reponse, echec = tour
         if echec:
             return erreur(503, "l'agent n'a pas pu répondre", {"cache-control": "no-store"}, reponse=reponse)
-        return JSONResponse({"reponse": reponse, "id": trace["id"], "quand": trace["quand"]}, headers={"cache-control": "no-store"})
+        return JSONResponse({"reponse": reponse, "id": trace["id"], "quand": trace["quand"], "cartes": cartes},
+                            headers={"cache-control": "no-store"})
 
     @app.get("/site/conversation")
     async def site_conversation_fil(requete: Request, avant: str = ""):
