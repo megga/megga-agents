@@ -1,3 +1,11 @@
+PLAN TERMINÉ
+
+18.12.2026, écrit sur demande de Julien. Fusionnées et en ligne : A1 (#408), A2 (#382), G1 (#410), G2 (#411), G3 (#414), F4 (#418), la migration des écrans de la toile et des e-mails (dernière PR #626), N1 (#620, #628, #630), puis la page introuvable du logiciel pour les anciennes adresses (#634). M0 est rendu (`RELEVE-N1.md`). La suppression des anciennes versions déployées est finie (voir « À savoir pour la suite »).
+
+Attendent Thomas, qui a arrêté : ses tâches passent à Julien. S1 et S2 se jouent dans le dépôt privé `megga-securite`. F1 demande un clone d'essai en ligne. F2 se joue sur le banc de la porte (`megga-agents-banc`, toujours là ; la console du banc est supprimée). F3 n'est pas commencée. Aucune tâche n'est bloquée.
+
+Hors du plan, laissés ouverts : la pastille d'appel attend l'appel du clone ; le parrainage garde son écran tant que les e-mails du clone y mènent ; les restes de l'admin vont à la toile Console MEGGA ; la page Gmail « Mails envoyés / Mails reçus » n'a pas de planche ; les coches de `Confirmer` et de l'inscription sont encore en lucide.
+
 # État du plan de Thomas
 
 Repris par Julien le 18.12.2026 : Thomas a arrêté, et son fichier d'état est resté sur sa machine. Ce fichier le remplace, dans le dossier du plan.
@@ -18,8 +26,8 @@ L'ordre par défaut de `PLAN.md`. La planche `Pastille` en sort tant que l'appel
 | A2 | fusionnée | | megga/megga-agents#382 | |
 | S1 | attend Thomas | | | megga-securite |
 | S2 | attend Thomas | | | après S1 |
-| G1 | | | | |
-| G2 | | | | |
+| G1 | fusionnée | | megga/megga-agents#410 | une valeur fixe d'une liste déclarée n'est plus prise pour un nom |
+| G2 | fusionnée | | megga/megga-agents#411 | le détecteur dans `clone/commun/secrets.ts` (09.12.2026) |
 | G3 | fusionnée | | megga/megga-agents#414 | 18.12.2026 (2731a216), deux relectures ; clone déployé le même jour ; les listes enum des outils tiers dans une PR à part |
 | M0 | rendu | | | `RELEVE-N1.md` |
 | N1 | fusionnée | | megga/megga-agents#620, #628, #630 | #620 et #628 fusionnées et en ligne le 18.12.2026 (console sur `main` fe79ac9) ; #630 retire les trois routes du clone sans appelant (`POST /accueil/agui`, `POST /messages/agui`, `GET /connexions`), fusionnée et clone déployé le 18.12.2026 (`main` 189f876) ; les 22 autres routes de la #628 gardent un appelant ou attendent Julien (`POST /regles/:id`, `POST /a-valider/workflow`, `POST /apprentissage/observations`) ; le parrainage reste |
