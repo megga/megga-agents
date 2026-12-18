@@ -2,7 +2,8 @@
 //
 // Avant un modèle extérieur, chaque donnée qui identifie devient un jeton typé, stable pour la tâche seulement :
 // [TITULAIRE], [PERSONNE_1] (et [PRENOM_1] pour son prénom seul), [COURRIEL_1], [TELEPHONE_1], [ADRESSE_1],
-// [ORGANISATION_1], [NUMERO_1] (un numéro de client, de dossier, de contrat), [LIEN_1] (une adresse web).
+// [ORGANISATION_1], [NUMERO_1] (un numéro de client, de dossier, de contrat), [LIEN_1] (une adresse web), [VALEUR_1] (une
+// valeur entière d'une liste fermée d'outil tiers, listes.ts).
 // La table des jetons voyage dans le fil de la tâche, que l'instance garde chiffré ; elle ne sort jamais vers un
 // fournisseur. Au retour, chaque jeton reprend sa vraie valeur.
 //
@@ -18,7 +19,10 @@ export interface Table {
 
 export const nouvelleTable = (): Table => ({ jetons: {}, compteurs: {} });
 
-const JETON = /\[(?:TITULAIRE|PERSONNE_\d+|PRENOM_\d+|ORGANISATION_\d+|COURRIEL_\d+|TELEPHONE_\d+|ADRESSE_\d+|NUMERO_\d+|LIEN_\d+)\]/g;
+const GENRES_JETON = "TITULAIRE|PERSONNE_\\d+|PRENOM_\\d+|ORGANISATION_\\d+|COURRIEL_\\d+|TELEPHONE_\\d+|ADRESSE_\\d+|NUMERO_\\d+|LIEN_\\d+|VALEUR_\\d+";
+const JETON = new RegExp(`\\[(?:${GENRES_JETON})\\]`, "g");
+/** La forme d'un jeton neutralisé (« (TITULAIRE) ») : celle qu'un jeton écrit par un tiers prend dans le sas. */
+const JETON_NEUTRE = new RegExp(`\\((?:${GENRES_JETON})\\)`);
 const DECOUPE = new RegExp(`(${JETON.source})`, "g");
 const LETTRE = "\\p{L}\\p{N}";
 
@@ -42,12 +46,28 @@ function jetonDe(table: Table, valeur: string, genre: string): string {
   return j;
 }
 
+/** Le texte porte-t-il la forme d'un jeton neutralisé (« (COURRIEL_1) ») ? Un modèle qui lui remettrait ses crochets écrirait un vrai jeton. */
+export const porteJetonNeutre = (s: string): boolean => JETON_NEUTRE.test(s);
+
 /**
- * Une valeur masquée entière, sans la lire : un jeton [NUMERO_n] (le même pour la même valeur dans la tâche). Pour une valeur
- * qu'un outil tiers propose dans une liste fermée (enum) et qui porte une donnée de classe A : le modèle la choisit par son
- * jeton, le retour rend la valeur. Jamais pour un texte libre.
+ * Les jetons [VALEUR_n] de valeurs entières d'une liste fermée d'outil tiers (listes.ts), liés chacun à une seule valeur, au
+ * signe près : jamais `pareil`, jamais [TITULAIRE]. Deux valeurs distinctes ont deux jetons, et le retour rend exactement la
+ * valeur de la liste ; la même valeur garde son jeton d'un tour à l'autre. Rend null, sans rien poser, si la table en aurait
+ * plus de `max` : chaque jeton allonge la table, que chaque texte de la tâche relit ensuite (l'étape 4).
  */
-export const jetonEntier = (table: Table, valeur: string): string => jetonDe(table, valeur, "NUMERO");
+export function jetonsDeValeurs(table: Table, valeurs: Iterable<string>, max: number): Map<string, string> | null {
+  const deja = new Map<string, string>();
+  for (const [j, v] of Object.entries(table.jetons)) if (j.startsWith("[VALEUR_")) deja.set(v, j);
+  const nouvelles = [...new Set(valeurs)].filter((v) => !deja.has(v));
+  if (deja.size + nouvelles.length > max) return null;
+  for (const v of nouvelles) {
+    const n = (table.compteurs.VALEUR ?? 0) + 1;
+    table.compteurs.VALEUR = n;
+    table.jetons[`[VALEUR_${n}]`] = v;
+    deja.set(v, `[VALEUR_${n}]`);
+  }
+  return deja;
+}
 
 /** Remplace dans `texte`, hors des jetons déjà posés : seule la forme exacte d'un jeton du sas est épargnée (« [ACME] » ne l'est pas). */
 function remplacerHorsJetons(texte: string, motif: RegExp, par: (m: string, ...g: string[]) => string): string {

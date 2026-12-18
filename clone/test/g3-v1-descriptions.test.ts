@@ -243,10 +243,10 @@ describe("V1 : les descriptions d'outils passent par le sas", () => {
     expect(gardee.description).toBe(`${ouverture}Lists the files.`);
   });
 
-  it("un jeton écrit en dur dans une liste de valeurs (enum) perd ses crochets : le choisir ne rend jamais la vraie valeur", async () => {
+  it("un jeton écrit en dur dans une liste de valeurs (enum) d'un outil tiers en est retiré : le choisir ne rend jamais la vraie valeur", async () => {
     const outils = [outil("Ouvre un dossier.", undefined, ["[TITULAIRE]", "clos"])];
     const r = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-enum", outils, [texte("Bonjour Camille Rousseau.")]));
     expect(r).toMatchObject({ route: "exterieur" });
-    expect(outilsPartis(JSON.parse((await dehors())[0].corps))[0].schema.properties.etat.enum).toEqual(["(TITULAIRE)", "clos"]);
+    expect(outilsPartis(JSON.parse((await dehors())[0].corps))[0].schema.properties.etat.enum).toEqual(["clos"]);
   });
 });
