@@ -137,7 +137,7 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   await capture(reprise, "3-comptes");
 
   // Le portrait : le travail dit à l'onboarding.
-  await reprise.goto(`${APP}/clone/portrait`);
+  await reprise.goto(`${APP}/clone/reglages/portrait`);
   await expect(reprise.getByTestId("portrait")).toContainText("Graphiste indépendante à Lausanne.");
 
   // Le portrait et le premier compte branché : le but de C2, chronométré.
@@ -164,7 +164,7 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   await expect(reprise.locator("body")).not.toContainText("Tournesol");
 
   // L'autonomie : la jauge des mails, réglée au clic, sans confirmation (règle de Julien du 26.11.2026), gardée.
-  await reprise.goto(`${APP}/clone/autonomie`);
+  await reprise.goto(`${APP}/clone/reglages/autonomie`);
   await reglerJauge(reprise, "mails", "Agir et rendre compte");
   await reprise.reload();
   await expect(reprise.getByTestId("jauge-mails").getByRole("radio", { name: "Agir et rendre compte" })).toHaveAttribute("aria-checked", "true");

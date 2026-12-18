@@ -150,7 +150,7 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   await expect(page).toHaveURL(`${APP}/clone`);
 
   // Une proposition à valider : les mails en « Proposer », un mail préparé.
-  await page.goto(`${APP}/clone/autonomie`);
+  await page.goto(`${APP}/clone/reglages/autonomie`);
   await reglerJauge(page, "mails", "Proposer");
   await page.goto(`${APP}/clone`);
   await dire(page, `OUTIL envoyer_mail ${JSON.stringify({ a: "julie.martin@atelier-martin.fr", sujet: "Le devis", corps: "Bonjour Julie,\n\nC'est signé.\n\nBelle journée" })}`);

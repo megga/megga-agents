@@ -76,7 +76,6 @@ export const T = {
   // Studio (maquette)
   sonPrenom: "Son prénom",
   prenomAgent: "Prénom de l'agent",
-  choisirMetier: "Choisir un métier",
   creer: "Créer",
   fermer: "Fermer",
   couleur: "Couleur",

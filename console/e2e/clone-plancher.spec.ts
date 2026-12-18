@@ -74,7 +74,7 @@ test("sans clé ni application : le refus faute de preuve ouvre la fenêtre, le 
   await passerPremiersPas(page, APP);
 
   // Un mail préparé, à valider.
-  await page.goto(`${APP}/clone/autonomie`);
+  await page.goto(`${APP}/clone/reglages/autonomie`);
   await reglerJauge(page, "mails", "Proposer");
   await page.goto(`${APP}/clone`);
   await dire(page, `OUTIL envoyer_mail ${JSON.stringify({ a: "julie.martin@atelier-martin.fr", sujet: "Le devis", corps: "Bonjour Julie,\n\nC'est signé.\n\nBelle journée" })}`);

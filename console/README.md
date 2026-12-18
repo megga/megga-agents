@@ -40,7 +40,7 @@ D'après docs/clone-agent/24, étape 1 (`/clone/securite`). Juste après l'inscr
 
 ## Changer de courriel (le clone)
 
-Depuis Sécurité (`/clone/securite/adresse`, route `src/app/api/clone/adresse/route.ts`), d'après docs/clone-agent/24 :
+Depuis Réglages, Compte et sécurité (`/clone/reglages/compte/adresse`, route `src/app/api/clone/adresse/route.ts`), d'après docs/clone-agent/24 :
 
 1. Un compte qui a une clé d'accès ou l'application donne d'abord sa preuve d'identité (`preuveLe`). Pour un compte sans l'une ni l'autre, le code à l'adresse actuelle est la preuve.
 2. Un code part à l'adresse actuelle, puis un code à la nouvelle. Chaque code est lié à son motif, au compte et à l'adresse (`cleDeCode`) ; ils suivent les règles du code de l'inscription. Le parcours tient dans la même session, en 15 minutes (`src/lib/clone-adresse.ts`).
