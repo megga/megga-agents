@@ -70,7 +70,7 @@ export interface Carte {
   marque: string;
   fin: string;
 }
-/** Une date déjà écrite (« 1 décembre 2026 ») et une heure (« 22:41 ») ; voir `dateFr` et `heureFr`. */
+/** Une date déjà écrite (« 1er décembre 2026 ») et une heure (« 22:41 ») ; voir `dateFr` et `heureFr`. */
 interface Moment {
   date: string;
   heure: string;
@@ -139,18 +139,19 @@ export interface CourrielRendu {
 
 /**
  * Espaces insécables : avant : ; ? ! » %, après «, entre un nombre et son unité (« 1er janvier », « 21 h 40 UTC »), dans
- * les milliers, entre « le », « du », « au » ou « jusqu'au » et la date qui suit, autour des points d'un numéro de carte
- * (« Visa •••• 4242 »), et dans « mot de passe ».
+ * une date entière (« 15 novembre 2027 »), dans les milliers, entre « le », « du », « au » ou « jusqu'au » et la date qui
+ * suit, autour des points d'un numéro de carte (« Visa •••• 4242 »), dans « mot de passe » et « du mois épuisés ».
  */
 export function francais(s: string): string {
   s = s.replace(/ ([:;?!»%])/g, "\u00a0$1");
   s = s.replace(/(\d(?:er)?) (h|min|jours?|CHF|€|UTC|crédits?|conversations?|janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)/g, "$1\u00a0$2");
+  s = s.replace(/(janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre) (\d{4})/g, "$1\u00a0$2");
   s = s.replace(/(\d) (\d{3})/g, "$1\u00a0$2");
   s = s.replace(/(\d\u00a0h) (\d)/g, "$1\u00a0$2");
   s = s.replace(/(\d\u00a0h\u00a0\d+) (UTC)/g, "$1\u00a0$2");
   s = s.replace(/(^|[\s(])(le|du|au|jusqu'au) (\d)/gi, "$1$2\u00a0$3");
   s = s.replace(/(\S) (•+) (\d)/g, "$1\u00a0$2\u00a0$3");
-  s = s.replace(/mot de passe/gi, (m) => m.replace(/ /g, "\u00a0"));
+  s = s.replace(/mot de passe|mois épuisés/gi, (m) => m.replace(/ /g, "\u00a0"));
   return s.replace(/(«) /g, "$1\u00a0");
 }
 
@@ -160,16 +161,27 @@ export function echapper(s: string): string {
 
 const T = (s: string) => echapper(francais(s));
 
-/** Les petits mots qui ne finissent jamais une ligne du titre ni d'une valeur : ils vont avec le mot qui les suit. */
-const PETITS_MOTS = "à|au|aux|de|du|des|le|la|les|un|une|en|se|a|et|ou|par|pour|sur|dans|chez|votre|vos|ce|cet|cette|son|sa|ses|il|elle";
+/**
+ * Les petits mots qui ne finissent jamais une ligne : ils vont avec le mot qui les suit. Les auxiliaires restent avec leur
+ * participe (« a amené », « n'a pas abouti »), le pronom avec son verbe (« vous a amené »), la négation avec la suite.
+ */
+const PETITS_MOTS =
+  "à|au|aux|de|du|des|le|la|les|un|une|en|se|a|et|ou|par|pour|sur|dans|chez|votre|vos|ce|cet|cette|son|sa|ses|il|elle|" +
+  "ces|nos|notre|mon|ma|mes|leur|leurs|d'un|d'une|avec|sans|avant|après|depuis|comme|vers|quand|si|que|" +
+  "je|on|ils|vous|nous|qui|ne|est|sont|sera|ont|avez|été|être|d'être|n'a|n'est|n'êtes|n'était|n'ont|s'est";
+/**
+ * Dans le récapitulatif, dont la colonne est étroite au téléphone, « jusqu'au » et « pas » restent sécables
+ * (« n'est pas | arrivée »).
+ */
 const PETIT_MOT = new RegExp(`(^|[ \u00a0])(${PETITS_MOTS}) `, "gi");
-/** Dans le titre, « jusqu'au » aussi ; une valeur du récapitulatif le garde sécable, sa colonne est étroite au téléphone. */
-const PETIT_MOT_TITRE = new RegExp(`(^|[ \u00a0])(${PETITS_MOTS}|jusqu'au|jusqu'à) `, "gi");
+/** Dans le titre et les phrases, « pas » et « jusqu'au » vont aussi avec le mot qui suit. */
+const PETIT_MOT_TITRE = new RegExp(`(^|[ \u00a0])(${PETITS_MOTS}|pas|jusqu'au|jusqu'à) `, "gi");
 
 /**
  * Lier chaque petit mot au suivant par une espace insécable (« Votre essai se termine » ne se coupe pas après « se »,
- * « Plus, au mois » pas après « au »). Le titre, les libellés et les valeurs du récapitulatif seulement : une phrase
- * se coupe librement, hors des groupes que `francais` lie déjà.
+ * « Plus, au mois » pas après « au »). Le titre, les phrases, les libellés et les valeurs du récapitulatif (décision de
+ * Julien : une phrase ne se coupe pas plus au milieu d'un groupe qu'un titre). La bulle de réponse garde le texte de
+ * l'agent tel quel.
  */
 export function lier(s: string, titre = true): string {
   let avant: string;
@@ -177,7 +189,11 @@ export function lier(s: string, titre = true): string {
     avant = s;
     s = s.replace(titre ? PETIT_MOT_TITRE : PETIT_MOT, "$1$2\u00a0");
   } while (s !== avant);
-  return s;
+  // « pas » en fin de proposition ne commence pas une ligne (« Ils ne périment | pas. » non).
+  s = s.replace(/ (pas[.,;:!?])/gi, "\u00a0$1");
+  // Dans le récapitulatif, une date entière ne se coupe pas : c'est l'article qui la précède qui cède (« Le | 31 décembre
+  // 2026 »), sans quoi la ligne déborde à 320 px.
+  return titre ? s : s.replace(/(^|[ \u00a0])(le|du|au)\u00a0(?=\d+(?:er)?\u00a0\S+\u00a0\d{4})/gi, "$1$2 ");
 }
 
 /** « e-mail » ne se coupe pas au trait d'union (« Nouvel e- | mail ») : Chromium y coupe une colonne étroite. */
@@ -192,10 +208,11 @@ const pluriel = (n: number, mot: string) => `${nombre(n)} ${mot}${Math.abs(n) >=
 
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 
-/** Une date comme la toile : « 1 décembre 2026 », ou « 4 décembre » sans l'année. `fuseau` : « Europe/Zurich », etc. */
+/** Une date comme la toile : « 1er décembre 2026 », ou « 4 décembre » sans l'année. `fuseau` : « Europe/Zurich », etc. */
 export function dateFr(d: Date, fuseau = "UTC", annee = true): string {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: fuseau, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(d).map((x) => [x.type, x.value]));
-  return `${Number(p.day)} ${MOIS[Number(p.month) - 1]}${annee ? ` ${p.year}` : ""}`;
+  const jour = Number(p.day);
+  return `${jour === 1 ? "1er" : jour} ${MOIS[Number(p.month) - 1]}${annee ? ` ${p.year}` : ""}`;
 }
 
 /** « 22:41 ». */
@@ -471,10 +488,10 @@ function modele(d: DonneesCourriel): Modele {
         aide: true,
       };
     case "a-plafond":
-      // Toile (Mail-Plafond) : le plafond dans le titre, sans phrase. La toile n'a pas d'aperçu : celui de v55 reste.
+      // Toile (Mail-Plafond) : le plafond dans le titre, sans phrase. La toile n'a pas d'aperçu, et il n'y en a pas (celui
+      // de v55 redisait le titre avec un autre mot).
       return {
         sujet: "Plafond du mois atteint",
-        apercu: `Plafond de l'usage : ${d.plafond}`,
         titre: `Plafond du mois atteint : ${d.plafond}`,
         lien: b("Acheter des crédits", d.lienCredits),
         bouton: b("Changer le plafond", d.lien),
@@ -730,8 +747,11 @@ function html(m: Modele, theme: Theme, images: string, polices: string): string 
         // ne se coupent qu'entre deux groupes (`lier`) ; un mot seul (un code, « MEGGA-4F2K », un numéro de facture) jamais,
         // pas même au trait d'union ; une adresse e-mail se coupe après « @ », sinon n'importe où. Une valeur garde une
         // coupure après « jusqu'au » : « Jusqu'au 15 septembre » ne tient pas d'un bloc à côté de son libellé à 320 px.
+        // Un libellé qui est une date entière (« Le 31 décembre 2026 ») ne se coupe pas : sous 360 px, à côté d'un montant,
+        // il ne tient plus, et la valeur passe sous lui.
+        const etroit = !pile && /\d\s+\S+\s+\d{4}/.test(l);
         const trait = (role: string) => (i ? ` class="m-trait ${role}" data-m="trait"` : ` class="${role}"`);
-        const role = (r: string, p: string) => (pile ? `${r} ${p}` : r);
+        const role = (r: string, p: string) => (pile ? `${r} ${p}` : etroit ? `${r} ${p.replace("m-pile", "m-etroit")}` : r);
         const bord = i ? `border-top:1px solid ${j.trait};` : "";
         return (
           `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;border-spacing:0;"><tr><td${trait(role("m-doux", "m-pile-l"))} valign="top" style="padding:11px 16px 11px 0;${bord}${police(400, 14.5, 21)}color:${j.doux};text-align:left;">${sansCoupe(echapper(lier(francais(l), false)))}</td>` +
@@ -746,7 +766,7 @@ function html(m: Modele, theme: Theme, images: string, polices: string): string 
     );
   };
   const phrase = (p: string, couleur = j.texte, classe = "m-texte", taille: [number, number] = [15, 24]) =>
-    `<div class="${classe}" style="${police(400, taille[0], taille[1])}color:${couleur};text-align:left;">${sansCoupe(T(p))}</div>`;
+    `<div class="${classe}" style="${police(400, taille[0], taille[1])}color:${couleur};text-align:left;">${sansCoupe(echapper(lier(francais(p))))}</div>`;
 
   // Les blocs de la carte, dans l'ordre de la toile : titre, phrases, récapitulatif, puis le reste et les actions.
   const blocs: { html: string; haut: number }[] = [];
@@ -814,6 +834,11 @@ function html(m: Modele, theme: Theme, images: string, polices: string): string 
     `.m-act-lien{padding:12px 0 0!important;}` +
     `.m-pile-l,.m-pile-v{display:block!important;width:auto!important;text-align:left!important;}` +
     `.m-pile-l{padding:11px 0 0!important;}.m-pile-v{padding:2px 0 11px!important;}` +
+    `}` +
+    `@media only screen and (max-width:359px){` +
+    `.m-etroit-l,.m-etroit-v{display:block!important;width:auto!important;text-align:left!important;}` +
+    `.m-etroit-l{padding:11px 0 0!important;}.m-etroit-v{padding:2px 0 11px!important;}` +
+    `td.m-etroit-v[data-m="trait"]{border-top:0!important;box-shadow:none!important;}` +
     `}`;
 
   const preheader = m.apercu

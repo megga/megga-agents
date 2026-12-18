@@ -68,7 +68,7 @@
    ],
    [
     "Quand",
-    "1 décembre 2026, 22:41"
+    "1er décembre 2026, 22:41"
    ]
   ],
   "bouton": "Activité et appareils"
@@ -92,7 +92,7 @@
    ],
    [
     "Quand",
-    "1 décembre 2026, 22:41"
+    "1er décembre 2026, 22:41"
    ]
   ],
   "bouton": "Activité et appareils"
@@ -112,7 +112,7 @@
    ],
    [
     "Quand",
-    "1 décembre 2026, 22:41"
+    "1er décembre 2026, 22:41"
    ]
   ],
   "bouton": "Changer le mot de passe"
@@ -120,7 +120,7 @@
  {
   "id": "s-mdp",
   "sujet": "Le mot de passe de votre compte MEGGA a changé",
-  "apercu": "Changé le 1 décembre 2026 à 22:41, depuis « Mot de passe oublié »",
+  "apercu": "Changé le 1er décembre 2026 à 22:41, depuis « Mot de passe oublié »",
   "titre": "Votre mot de passe a changé",
   "corps": [
    "Il vient d'être changé avec un code envoyé à cet e-mail. Tous vos appareils sont déconnectés. Si vous n'êtes pas à l'origine de ce changement, contactez MEGGA sans attendre."
@@ -128,7 +128,7 @@
   "details": [
    [
     "Quand",
-    "1 décembre 2026, 22:41"
+    "1er décembre 2026, 22:41"
    ]
   ],
   "bouton": "Contacter le support"
@@ -149,7 +149,7 @@
    ],
    [
     "Quand",
-    "1 décembre 2026, 22:41"
+    "1er décembre 2026, 22:41"
    ]
   ],
   "bouton": "Contacter le support"
@@ -157,13 +157,13 @@
  {
   "id": "s-nouvelle",
   "sujet": "Cet e-mail est celui de votre compte MEGGA",
-  "apercu": "Changement fait le 1 décembre 2026 à 22:41",
+  "apercu": "Changement fait le 1er décembre 2026 à 22:41",
   "titre": "Cet e-mail est celui de votre compte",
   "intro": "Vous recevez ce message à la nouvelle adresse de votre compte MEGGA.",
   "details": [
    [
     "Quand",
-    "1 décembre 2026, 22:41"
+    "1er décembre 2026, 22:41"
    ]
   ],
   "bouton": "Ouvrir MEGGA"
@@ -211,8 +211,8 @@
  {
   "id": "a-refus",
   "sujet": "Paiement de 199 CHF refusé",
-  "apercu": "Abonnement MEGGA, échéance du 1 décembre",
-  "titre": "Le paiement de 199 CHF du 1 décembre a été refusé",
+  "apercu": "Abonnement MEGGA, échéance du 1er décembre",
+  "titre": "Le paiement de 199 CHF du 1er décembre a été refusé",
   "bouton": "Payer",
   "corps": [
    "Sans paiement, Nilo se met en pause le 15 décembre."
@@ -221,10 +221,10 @@
  {
   "id": "a-pause",
   "sujet": "Nilo est en pause",
-  "apercu": "Abonnement impayé, 199 CHF du 1 décembre",
+  "apercu": "Abonnement impayé, 199 CHF du 1er décembre",
   "titre": "Nilo est en pause",
   "corps": [
-   "Le paiement de 199 CHF du 1 décembre n'a pas abouti."
+   "Le paiement de 199 CHF du 1er décembre n'a pas abouti."
   ],
   "bouton": "Payer"
  },
@@ -268,7 +268,6 @@
  {
   "id": "a-plafond",
   "sujet": "Plafond du mois atteint",
-  "apercu": "Plafond de l'usage : 300 CHF",
   "titre": "Plafond du mois atteint : 300 CHF",
   "lien": "Acheter des crédits",
   "bouton": "Changer le plafond"
@@ -276,7 +275,7 @@
  {
   "id": "a-usage",
   "sujet": "Paiement de l'usage refusé, 42 CHF",
-  "apercu": "Tranche de crédits à l'usage, 1 décembre 2026",
+  "apercu": "Tranche de crédits à l'usage, 1er décembre 2026",
   "titre": "Paiement de l'usage refusé",
   "corps": [
    "Une tranche de crédits à l'usage n'a pas pu être payée avec la carte de votre abonnement."
@@ -288,7 +287,7 @@
    ],
    [
     "Date",
-    "1 décembre 2026"
+    "1er décembre 2026"
    ]
   ],
   "bouton": "Gérer mon abonnement"
@@ -296,14 +295,14 @@
  {
   "id": "a-epuises",
   "sujet": "Vos crédits du mois sont épuisés",
-  "titre": "Crédits du mois épuisés jusqu'au 1 janvier",
+  "titre": "Crédits du mois épuisés jusqu'au 1er janvier",
   "lien": "Continuer à l'usage",
   "bouton": "Acheter des crédits"
  },
  {
   "id": "a-reste",
   "sujet": "Il vous reste 20 % de vos crédits",
-  "titre": "Il reste 1 200 crédits jusqu'au 1 janvier",
+  "titre": "Il reste 1 200 crédits jusqu'au 1er janvier",
   "lien": "Continuer à l'usage",
   "bouton": "Acheter des crédits"
  },
@@ -497,7 +496,7 @@
  {
   "id": "n-achat",
   "sujet": "Vos 2 000 crédits sont ajoutés",
-  "apercu": "60 CHF payés le 1 décembre 2026",
+  "apercu": "60 CHF payés le 1er décembre 2026",
   "titre": "2 000 crédits ajoutés",
   "details": [
    [
@@ -506,7 +505,7 @@
    ],
    [
     "Date",
-    "1 décembre 2026"
+    "1er décembre 2026"
    ],
    [
     "Moyen de paiement",
@@ -529,7 +528,7 @@
  {
   "id": "n-remboursement",
   "sujet": "Remboursement de 199 CHF",
-  "apercu": "Remboursés le 1 décembre 2026 sur votre Visa 4242",
+  "apercu": "Remboursés le 1er décembre 2026 sur votre Visa 4242",
   "titre": "Remboursement de 199 CHF",
   "details": [
    [
@@ -538,7 +537,7 @@
    ],
    [
     "Date",
-    "1 décembre 2026"
+    "1er décembre 2026"
    ],
    [
     "Moyen de paiement",
@@ -550,7 +549,7 @@
  {
   "id": "n-suppression",
   "sujet": "Votre compte MEGGA est supprimé",
-  "apercu": "Supprimé le 1 décembre 2026 à 22:41",
+  "apercu": "Supprimé le 1er décembre 2026 à 22:41",
   "titre": "Votre compte est supprimé",
   "corps": [
    "Si vous n'êtes pas à l'origine de cette suppression, contactez MEGGA sans attendre."
@@ -558,7 +557,7 @@
   "details": [
    [
     "Quand",
-    "1 décembre 2026, 22:41"
+    "1er décembre 2026, 22:41"
    ]
   ],
   "bouton": "Contacter le support"

@@ -8,7 +8,7 @@ const ACTIVITE = `${APP}/clone/securite/activite`;
 const ABONNEMENT = `${APP}/clone/abonnement`;
 const CREDITS = `${APP}/clone/credits`;
 const PARRAINAGE = `${APP}/clone/parrainage`;
-const MOMENT = { date: "1 décembre 2026", heure: "22:41" };
+const MOMENT = { date: "1er décembre 2026", heure: "22:41" };
 const VISA = { marque: "Visa", fin: "4242" };
 
 export const EXEMPLES: DonneesCourriel[] = [
@@ -38,14 +38,14 @@ export const EXEMPLES: DonneesCourriel[] = [
     apercu: "Envoyer une facture à Atelier Morel, 1 280 CHF",
     lien: `${APP}/clone/a-valider`,
   },
-  { id: "a-refus", agent: { prenom: "Nilo" }, montant: "199 CHF", date: "1 décembre", datePause: "15 décembre", lien: ABONNEMENT },
-  { id: "a-pause", agent: { prenom: "Nilo" }, montant: "199 CHF", date: "1 décembre", lien: ABONNEMENT },
+  { id: "a-refus", agent: { prenom: "Nilo" }, montant: "199 CHF", date: "1er décembre", datePause: "15 décembre", lien: ABONNEMENT },
+  { id: "a-pause", agent: { prenom: "Nilo" }, montant: "199 CHF", date: "1er décembre", lien: ABONNEMENT },
   { id: "a-essai", offre: "Plus", rythme: "mois", date: "4 décembre", prix: "199 CHF", jours: 3, lien: ABONNEMENT },
   { id: "a-renouvellement", offre: "Pro", rythme: "an", date: "31 décembre 2026", prix: "9 900 CHF", jours: 30, lien: ABONNEMENT },
   { id: "a-plafond", plafond: "300 CHF", lien: ABONNEMENT, lienCredits: CREDITS },
-  { id: "a-usage", montant: "42 CHF", date: "1 décembre 2026", lien: ABONNEMENT },
-  { id: "a-epuises", fin: "1 janvier", lien: CREDITS, lienUsage: ABONNEMENT },
-  { id: "a-reste", reste: 1200, fin: "1 janvier", lien: CREDITS, lienUsage: ABONNEMENT },
+  { id: "a-usage", montant: "42 CHF", date: "1er décembre 2026", lien: ABONNEMENT },
+  { id: "a-epuises", fin: "1er janvier", lien: CREDITS, lienUsage: ABONNEMENT },
+  { id: "a-reste", reste: 1200, fin: "1er janvier", lien: CREDITS, lienUsage: ABONNEMENT },
   { id: "a-veille", agent: { prenom: "Nilo" }, date: "15 novembre 2027", lien: ABONNEMENT },
   { id: "a-effacement", date: "15 novembre 2027", lien: `${APP}/clone` },
   { id: "p-inscrit", credits: 100, lien: PARRAINAGE },
@@ -75,8 +75,8 @@ export const EXEMPLES: DonneesCourriel[] = [
     lien: "https://console.megga.ai/atelier/base",
   },
   { id: "n-bienvenue", prenom: "Julie", agent: { prenom: "Nilo" }, finEssai: "15 décembre", lien: `${APP}/clone` },
-  { id: "n-achat", credits: 2000, montant: "60 CHF", date: "1 décembre 2026", carte: VISA, lien: CREDITS, lienRecu: `${CREDITS}/recus` },
+  { id: "n-achat", credits: 2000, montant: "60 CHF", date: "1er décembre 2026", carte: VISA, lien: CREDITS, lienRecu: `${CREDITS}/recus` },
   { id: "n-offerts", credits: 500, lien: CREDITS },
-  { id: "n-remboursement", montant: "199 CHF", date: "1 décembre 2026", carte: VISA, lien: ABONNEMENT },
+  { id: "n-remboursement", montant: "199 CHF", date: "1er décembre 2026", carte: VISA, lien: ABONNEMENT },
   { id: "n-suppression", ...MOMENT },
 ];

@@ -834,7 +834,7 @@ describe("les e-mails, au gabarit commun (la toile)", () => {
     await appel("/paiement/maintenant", { jeton: t.jeton, corps: {} });
     const [pause] = await duService();
     expect(pause.sujet).toBe("Nilo est en pause");
-    expect(pause.html).toContain(">Nilo est en\u00A0pause</h1>");
+    expect(pause.html).toContain(">Nilo est\u00A0en\u00A0pause</h1>");
     expect(pause.html).toContain('content="light only"');
   });
 });

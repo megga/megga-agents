@@ -267,7 +267,7 @@ describe("la mise en page de la toile", () => {
         expect(r.texte, d.id).not.toContain("workers.dev");
       }
     }
-    expect(sansApercu.sort()).toEqual(["a-effacement", "a-epuises", "a-reste"]);
+    expect(sansApercu.sort()).toEqual(["a-effacement", "a-epuises", "a-plafond", "a-reste"]);
   });
 
   it("Graphite : la même mise en page, aux couleurs sombres de la toile", () => {
@@ -334,14 +334,65 @@ describe("les coupures du titre", () => {
     const n = (s: string) => s.replace(/_/g, "\u00a0");
     const attendu: [DonneesCourriel, string][] = [
       [{ id: "a-essai", offre: "Plus", rythme: "mois", date: "6 décembre", prix: "20 CHF", jours: 3, lien: LIEN }, "Votre_essai se_termine dans_3_jours"],
-      [{ id: "a-refus", agent: { prenom: "Zephi" }, montant: "20 CHF", date: "16 novembre", datePause: "30 novembre", lien: LIEN }, "Le_paiement de_20_CHF du_16_novembre a_été refusé"],
-      [{ id: "a-pause", agent: { prenom: "Zephi" }, montant: "20 CHF", date: "16 novembre", lien: LIEN }, "Zephi est en_pause"],
+      [{ id: "a-refus", agent: { prenom: "Zephi" }, montant: "20 CHF", date: "16 novembre", datePause: "30 novembre", lien: LIEN }, "Le_paiement de_20_CHF du_16_novembre a_été_refusé"],
+      [{ id: "a-pause", agent: { prenom: "Zephi" }, montant: "20 CHF", date: "16 novembre", lien: LIEN }, "Zephi est_en_pause"],
       [{ id: "a-reste", reste: 72, fin: "16 décembre", lien: LIEN }, "Il_reste 72_crédits jusqu'au_16_décembre"],
-      [{ id: "a-epuises", fin: "16 décembre", lien: LIEN }, "Crédits du_mois épuisés jusqu'au_16_décembre"],
+      [{ id: "a-epuises", fin: "16 décembre", lien: LIEN }, "Crédits du_mois_épuisés jusqu'au_16_décembre"],
       [{ id: "a-plafond", plafond: "20 CHF", lien: LIEN, lienCredits: LIEN }, "Plafond du_mois atteint_: 20_CHF"],
       [EXEMPLES.find((e) => e.id === "s-mdp")!, "Votre_mot_de_passe a_changé"],
     ];
     for (const [d, t] of attendu) expect(morceaux(d).join(" ")).toBe(n(t));
+  });
+
+  it("les phrases ne se coupent qu'entre deux groupes, comme les titres (relevé de la revue du 18.12.2026)", () => {
+    const html = (d: DonneesCourriel) => rendreCourriel(d).html;
+    // Veille : la date entière, avec son année.
+    expect(html({ id: "a-veille", agent: { prenom: "Zephi" }, date: "15 novembre 2027", lien: LIEN })).toContain(">Zephi garde tout jusqu&#39;au\u00a015\u00a0novembre\u00a02027.<");
+    // Renouvellement : « avant cette date ».
+    expect(html(EXEMPLES.find((e) => e.id === "a-renouvellement")!)).toContain("résilier avant\u00a0cette\u00a0date.<");
+    // Paiement refusé : « se met », « en pause ».
+    expect(html(EXEMPLES.find((e) => e.id === "a-refus")!)).toContain("se\u00a0met en\u00a0pause le\u00a015\u00a0décembre.<");
+    // Pause : « n'a pas abouti ».
+    expect(html(EXEMPLES.find((e) => e.id === "a-pause")!)).toContain("n&#39;a\u00a0pas\u00a0abouti.<");
+    // Parrainage : « qui vous a amené ».
+    expect(html(EXEMPLES.find((e) => e.id === "p-filleul")!)).toContain("qui\u00a0vous\u00a0a\u00a0amené à\u00a0MEGGA.<");
+    // « pas » en fin de phrase reste avec ce qui précède ; « Si » et « que » ne finissent pas une ligne.
+    expect(html(EXEMPLES.find((e) => e.id === "n-offerts")!)).toContain("Ils\u00a0ne\u00a0périment\u00a0pas.<");
+    expect(html(EXEMPLES.find((e) => e.id === "s-mdp")!)).toContain("Si\u00a0vous\u00a0n&#39;êtes\u00a0pas\u00a0à\u00a0l&#39;origine");
+    expect(html(EXEMPLES.find((e) => e.id === "p-parrain")!)).toContain("que\u00a0vous\u00a0avez\u00a0invitée");
+    // La bulle de réponse garde le texte de l'agent tel quel.
+    expect(html(EXEMPLES.find((e) => e.id === "reponse")!)).toContain("pour le rendez-vous avec Hélène");
+    // Aucun groupe ne rend une phrase incassable : le plus long tient dans la colonne de 320 px (relevé dans Chromium :
+    // « Si vous n'êtes pas à l'origine », 30 signes, tient sur une ligne).
+    for (const d of EXEMPLES) {
+      for (const [, p] of rendreCourriel(d).html.matchAll(/<div class="m-(?:texte|faible)" [^>]*>(.*?)<\/div>/g)) {
+        const plusLong = Math.max(...p.replace(/<[^>]+>/g, "").replace(/&#39;/g, "'").split(" ").map((m) => m.length));
+        expect(plusLong, `${d.id} : ${p}`).toBeLessThanOrEqual(32);
+      }
+    }
+  });
+
+  it("une date entière ne se coupe pas dans le récapitulatif : sous 360 px, le montant passe sous elle", () => {
+    const h = rendreCourriel(EXEMPLES.find((e) => e.id === "a-renouvellement")!).html;
+    expect(h).toMatch(/<td class="m-trait m-doux m-etroit-l"[^>]*>Le 31\u00a0décembre\u00a02026<\/td><td class="m-trait m-encre m-etroit-v"/);
+    expect(h).toContain("@media only screen and (max-width:359px){.m-etroit-l,.m-etroit-v{display:block!important;");
+    expect(h).toContain('td.m-etroit-v[data-m="trait"]{border-top:0!important;box-shadow:none!important;}');
+    // Les autres lignes ne bougent pas.
+    expect(h).toMatch(/<td class="m-doux"[^>]*>Offre<\/td>/);
+  });
+
+  it("le premier du mois s'écrit « 1er » partout", () => {
+    for (const fuseau of ["UTC", "Europe/Zurich", "America/New_York"]) {
+      expect(dateFr(new Date("2027-03-01T12:00:00Z"), fuseau)).toBe("1er mars 2027");
+      expect(dateFr(new Date("2027-03-01T12:00:00Z"), fuseau, false)).toBe("1er mars");
+      expect(dateFr(new Date("2027-03-02T12:00:00Z"), fuseau, false)).toBe("2 mars");
+      expect(dateFr(new Date("2027-03-11T12:00:00Z"), fuseau, false)).toBe("11 mars");
+      expect(dateFr(new Date("2027-03-21T12:00:00Z"), fuseau, false)).toBe("21 mars");
+    }
+    for (const d of EXEMPLES) {
+      const r = rendreCourriel(d, { theme: "clair" });
+      for (const t of [r.sujet, r.apercu, r.html, r.texte]) expect(t, d.id).not.toMatch(/(^|[^\d])1[\s\u00a0](janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)/);
+    }
   });
 
   it("les valeurs du récapitulatif gardent leurs groupes (« au mois », « à l'année », « 15 décembre », « Visa •••• 4242 ») ; « jusqu'au » reste sécable", () => {
@@ -363,7 +414,7 @@ describe("les coupures du titre", () => {
     expect(filleul).toContain(".m-pile-l,.m-pile-v{display:block!important;width:auto!important;text-align:left!important;}");
     expect(rendreCourriel(EXEMPLES.find((e) => e.id === "valider")!).html).toMatch(/white-space:nowrap;">F-2026-114<\/td>/);
     // Une valeur de plusieurs mots se coupe entre ses groupes.
-    expect(rendreCourriel(EXEMPLES.find((e) => e.id === "a-usage")!).html).not.toMatch(/white-space:nowrap;">1\u00a0décembre 2026</);
+    expect(rendreCourriel(EXEMPLES.find((e) => e.id === "a-usage")!).html).not.toMatch(/white-space:nowrap;">1er\u00a0décembre 2026</);
   });
 });
 
@@ -371,8 +422,8 @@ describe("typographie, dates, valeurs", () => {
   it("typographie de la maquette (_fr), les mois en entier", () => {
     expect(francais("Besoin d'aide ?")).toBe("Besoin d'aide\u00a0?");
     expect(francais("12 minutes de retard, 21 h 40 UTC")).toBe("12\u00a0minutes de retard, 21\u00a0h\u00a040\u00a0UTC");
-    expect(francais("Il reste 1 200 crédits jusqu'au 1 janvier")).toBe("Il reste 1\u00a0200\u00a0crédits jusqu'au\u00a01\u00a0janvier");
-    expect(francais("le 16 septembre 2027")).toBe("le\u00a016\u00a0septembre 2027");
+    expect(francais("Il reste 1 200 crédits jusqu'au 1er janvier")).toBe("Il reste 1\u00a0200\u00a0crédits jusqu'au\u00a01er\u00a0janvier");
+    expect(francais("le 16 septembre 2027")).toBe("le\u00a016\u00a0septembre\u00a02027");
     expect(francais("« Ce n'était pas moi »")).toBe("«\u00a0Ce n'était pas moi\u00a0»");
     expect(francais("9 900 CHF")).toBe("9\u00a0900\u00a0CHF");
     expect(francais("dans 3 jours")).toBe("dans 3\u00a0jours");
@@ -386,10 +437,10 @@ describe("typographie, dates, valeurs", () => {
 
   it("dates et heures écrites comme la toile, dans le fuseau du titulaire", () => {
     const d = new Date("2026-12-01T21:41:00Z");
-    expect(dateFr(d, "Europe/Zurich")).toBe("1 décembre 2026");
-    expect(dateFr(d, "Europe/Zurich", false)).toBe("1 décembre");
+    expect(dateFr(d, "Europe/Zurich")).toBe("1er décembre 2026");
+    expect(dateFr(d, "Europe/Zurich", false)).toBe("1er décembre");
     expect(heureFr(d, "Europe/Zurich")).toBe("22:41");
-    expect(dateFr(new Date("2027-01-01T08:00:00Z"), "UTC", false)).toBe("1 janvier");
+    expect(dateFr(new Date("2027-01-01T08:00:00Z"), "UTC", false)).toBe("1er janvier");
     expect(dateFr(new Date("2027-08-16T08:00:00Z"), "UTC", false)).toBe("16 août");
   });
 
@@ -413,45 +464,45 @@ describe("typographie, dates, valeurs", () => {
   });
 
   it("une longue adresse dans le récapitulatif se coupe, de préférence après « @ »", () => {
-    const h = rendreCourriel({ id: "s-adresse", adresse: "julie.marchand-dupont@exemple.ch", date: "1 décembre 2026", heure: "22:41" }).html;
+    const h = rendreCourriel({ id: "s-adresse", adresse: "julie.marchand-dupont@exemple.ch", date: "1er décembre 2026", heure: "22:41" }).html;
     expect(h).toContain(`overflow-wrap:anywhere;word-break:break-word;">julie.marchand-dupont@<wbr>exemple.ch</td>`);
   });
 
   it("échappe les valeurs, refuse les adresses et couleurs douteuses", () => {
-    const r = rendreCourriel({ id: "s-connexion", appareil: '<script>"x"</script>', ville: "A & B", date: "1 décembre 2026", heure: "22:41", lien: "https://app.megga.ai/?a=1&b=2" });
+    const r = rendreCourriel({ id: "s-connexion", appareil: '<script>"x"</script>', ville: "A & B", date: "1er décembre 2026", heure: "22:41", lien: "https://app.megga.ai/?a=1&b=2" });
     expect(r.html).not.toContain("<script>");
     expect(r.html).toContain("&lt;script&gt;&quot;x&quot;&lt;/script&gt;");
     expect(r.html).toContain(`>${TV("Près de A & B")}<`);
     expect(r.html).toContain('href="https://app.megga.ai/?a=1&amp;b=2"');
-    expect(() => rendreCourriel({ id: "s-nouvelle", date: "1 décembre 2026", heure: "22:41", lien: "javascript:alert(1)" })).toThrow();
+    expect(() => rendreCourriel({ id: "s-nouvelle", date: "1er décembre 2026", heure: "22:41", lien: "javascript:alert(1)" })).toThrow();
     const reponse = EXEMPLES.find((e) => e.id === "reponse") as Extract<DonneesCourriel, { id: "reponse" }>;
     expect(() => rendreCourriel({ ...reponse, agent: { ...reponse.agent, couleur: "red;background:url(x)" } })).toThrow();
   });
 
   it("le bouton du support écrit à support@megga.ai ; les images peuvent venir d'ailleurs pour un aperçu", () => {
-    const r = rendreCourriel({ id: "s-mdp", date: "1 décembre 2026", heure: "22:41" }, { images: "file:///tmp/courriels/" });
+    const r = rendreCourriel({ id: "s-mdp", date: "1er décembre 2026", heure: "22:41" }, { images: "file:///tmp/courriels/" });
     expect(r.html).toContain('href="mailto:support@megga.ai"');
     expect(r.html).toContain('src="file:///tmp/courriels/logo-clair.png"');
     expect(r.texte).toContain("Contacter le support\u00a0: support@megga.ai");
   });
 
   it("adresses : https et mailto ; http seulement vers la machine locale", () => {
-    const essai = (lien: string) => () => rendreCourriel({ id: "s-nouvelle", date: "1 décembre 2026", heure: "22:41", lien });
+    const essai = (lien: string) => () => rendreCourriel({ id: "s-nouvelle", date: "1er décembre 2026", heure: "22:41", lien });
     for (const ok of ["https://app.megga.ai/clone", "mailto:support@megga.ai", "http://localhost:3311/clone", "http://app.localhost:3311/clone", "http://127.0.0.1:8788/x", "http://localhost", "http://localhost:80/x", "http://127.0.0.1:8788?a=1"]) expect(essai(ok), ok).not.toThrow();
     for (const ko of ["http://app.megga.ai", "http://localhost.exemple.ch/", "http://127.0.0.1.exemple.ch", "javascript:alert(1)", "data:text/html,x", "//exemple.ch", "https:///exemple.ch", " https://app.megga.ai", "http://localhost:80@evil.example/x", "http://127.0.0.1:@evil.example", "http://localhost:@evil.example", "http://127.0.0.1:123456/x", "http://localhost@evil.example"])
       expect(essai(ko), ko).toThrow();
   });
 
   it("le sujet et l'aperçu tiennent sur une ligne : aucun caractère de contrôle ni séparateur de ligne", () => {
-    const r = rendreCourriel({ id: "s-connexion", appareil: "Safari\r\nBcc: x@exemple.ch\u2028sur\u0000Mac\u007f", ville: "Lausanne\u2029", date: "1 décembre 2026", heure: "22:41", lien: "https://app.megga.ai" });
+    const r = rendreCourriel({ id: "s-connexion", appareil: "Safari\r\nBcc: x@exemple.ch\u2028sur\u0000Mac\u007f", ville: "Lausanne\u2029", date: "1er décembre 2026", heure: "22:41", lien: "https://app.megga.ai" });
     expect(r.apercu).not.toMatch(/[\x00-\x1f\x7f\u2028\u2029]/);
     expect(r.apercu).toBe("Safari  Bcc: x@exemple.ch sur Mac , près de Lausanne ");
-    const a = rendreCourriel({ id: "a-pause", agent: { prenom: "Ni\nlo" }, montant: "199 CHF", date: "1 décembre", lien: "https://app.megga.ai" });
+    const a = rendreCourriel({ id: "a-pause", agent: { prenom: "Ni\nlo" }, montant: "199 CHF", date: "1er décembre", lien: "https://app.megga.ai" });
     expect(a.sujet).toBe("Ni lo est en pause");
     expect(a.html).toContain("<title>Ni lo est en pause</title>");
     // Commandes C1, marques de sens d'écriture, caractères invisibles.
     const piege = "A\u0085B\u009fC\u202aD\u202eE\u2066F\u2069G\u200bH\u200fI\ufeffJ";
-    const c = rendreCourriel({ id: "a-pause", agent: { prenom: piege }, montant: "199 CHF", date: "1 décembre", lien: "https://app.megga.ai" });
+    const c = rendreCourriel({ id: "a-pause", agent: { prenom: piege }, montant: "199 CHF", date: "1er décembre", lien: "https://app.megga.ai" });
     expect(c.sujet).toBe("A B C D E F G H I J est en pause");
     expect(c.apercu).not.toMatch(/[\x80-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/);
   });

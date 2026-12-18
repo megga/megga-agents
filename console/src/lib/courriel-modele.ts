@@ -13,7 +13,7 @@ type Env = Record<string, string | undefined>;
 /** Le fuseau des dates de la console, celui de l'écran Activité et appareils (TA.instant). */
 const FUSEAU = "Europe/Zurich";
 
-/** Le moment d'un e-mail de sécurité, comme la toile : « 1 décembre 2026 » et « 22:41 », à l'heure de Zurich. */
+/** Le moment d'un e-mail de sécurité, comme la toile : « 1er décembre 2026 » et « 22:41 », à l'heure de Zurich. */
 export function momentCourriel(d: Date = new Date()): { date: string; heure: string } {
   return { date: dateFr(d, FUSEAU), heure: heureFr(d, FUSEAU) };
 }
