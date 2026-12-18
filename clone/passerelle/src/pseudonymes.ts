@@ -287,8 +287,9 @@ export function transformer(v: unknown, f: (s: string) => string, cle?: (k: stri
  * dans ce qui part. Rend la première fuite trouvée (son genre, jamais sa valeur), ou null.
  */
 export function fuite(sortantBrut: string, table: Table, connus: Connu[]): string | null {
-  // Les échappements JSON (« \\n », « \\" », imbriqués) ne doivent pas cacher un nom collé à eux.
-  const sortant = sortantBrut.replace(/\\+[nrt"/]/g, " ");
+  // Les échappements JSON (« \\n », « \\" », imbriqués) ne doivent pas cacher un nom collé à eux. Un jeton posé par le sas
+  // n'est jamais une fuite : « [LIEN_1] » ne trahit pas « Lien Nguyen ».
+  const sortant = sortantBrut.replace(/\\+[nrt"/]/g, " ").replace(JETON, " ");
   const valeurs = [...Object.entries(table.jetons).map(([j, v]) => ({ v, g: j })), ...connus.map((c) => ({ v: c.valeur, g: c.genre }))];
   // Le prénom seul d'une personne connue compte aussi.
   for (const c of connus) if (c.genre === "personne" || c.genre === "titulaire") valeurs.push({ v: c.valeur.trim().split(/\s+/)[0], g: c.genre });

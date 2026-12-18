@@ -40,14 +40,13 @@ const TROP_COURANTS = new Set(
 
 /**
  * L'ossature de ce que le contrôle de sortie de la passerelle lit (index.ts, `sortant`, toujours au premier format, et les
- * descriptions d'outils) : ses clés, ses valeurs fixes, les identifiants d'appel des deux fournisseurs, les noms des jetons et
- * la description retenue. Une valeur qu'on y trouve, telle quelle ou collée par « _ » (« user », « tool », « appel »,
- * « Personne »), ou dont le premier mot y est (une personne : « Role Martin »), n'est pas une donnée à masquer : elle y ferait
- * une fuite à chaque tour, et n'est jamais retenue (V1, une description d'outil tiers piégée).
+ * descriptions d'outils) : ses clés, ses valeurs fixes, les identifiants d'appel des deux fournisseurs et la description
+ * retenue. Une valeur qu'on y trouve, telle quelle ou collée par « _ » (« user », « tool », « appel »), ou dont le premier
+ * mot y est (une personne : « Role Martin »), n'est pas une donnée à masquer : elle y ferait une fuite à chaque tour, et
+ * n'est jamais retenue (V1, une description d'outil tiers piégée). Les jetons n'y sont pas : `fuite` ne les lit pas.
  */
 const OSSATURE = JSON.stringify([
   { s: "", v: "", m: [{ role: "user", content: [{ type: "text", text: "" }, { type: "tool_result", tool_use_id: "toolu_ appel_", content: "", is_error: [false, true] }] }] },
-  "[TITULAIRE] [PERSONNE_1] [PRENOM_1] [ORGANISATION_1] [COURRIEL_1] [TELEPHONE_1] [ADRESSE_1] [NUMERO_1] [LIEN_1]",
   "(description withheld)",
   null,
 ]);
