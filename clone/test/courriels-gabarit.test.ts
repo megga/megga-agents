@@ -39,9 +39,9 @@ const textes = TEXTES as Entree[];
 const T = (s: string) => echapper(francais(s));
 /** Le titre et les valeurs du récapitulatif : leurs petits mots sont liés au suivant (« jusqu'au » dans le titre seulement). */
 const TL = (s: string) => echapper(lier(francais(s)));
-const TV = (s: string) => echapper(lier(francais(s), false).replace(/(jusqu'au|jusqu'à)\u00a0/gi, "$1 "));
+const TV = (s: string) => echapper(lier(francais(s)));
 /** Le HTML sans les « e-mail » insécables ni les points de coupure après « @ ». */
-const net = (h: string) => h.replace(/<span style="white-space:nowrap;">e-mail<\/span>/g, "e-mail").replace(/<wbr>/g, "");
+const net = (h: string) => h.replace(/<span style="white-space:nowrap;">([^<]*)<\/span>/g, "$1").replace(/<wbr>/g, "");
 const THEMES = ["clair", "sombre"] as const;
 const LIEN = "https://app.megga.ai/clone/reglages/forfait";
 /** Les ids des e-mails dont le bouton écrit déjà au support, et les alertes internes : pas de lien « Aide » au pied. */
@@ -49,7 +49,9 @@ const sansAide = (e: { id: string; bouton?: string }) => e.id.startsWith("i-") |
 /** La position d'un texte dans le HTML, -1 s'il n'y est pas. */
 /** L'adresse du pied : elle ne se coupe qu'après une virgule. */
 const ADRESSE = "MEGGA Inc., 584 Castro St, Ste 4108, San Francisco, CA 94114".split(", ").map((p) => p.replace(/ /g, "\u00a0")).join(", ");
-const ou = (h: string, t: string) => Math.max(...[T, TL, TV].map((f) => net(h).indexOf(`>${f(t)}<`)));
+/** Un libellé du récapitulatif. */
+const TB = (s: string) => echapper(lier(francais(s), false));
+const ou = (h: string, t: string) => Math.max(...[T, TL, TV, TB].map((f) => net(h).indexOf(`>${f(t)}<`)));
 
 describe("les textes de chaque e-mail", () => {
   it("couvrent les 39 e-mails, un exemple chacun", () => {
@@ -85,7 +87,8 @@ describe("les textes de chaque e-mail", () => {
         const positions = ordre.map((t) => ou(h, t));
         for (const [i, p] of positions.entries()) expect(p, ordre[i]).toBeGreaterThan(0);
         expect(positions).toEqual([...positions].sort((a, b) => a - b));
-        for (const t of [m.bouton, m.lien, m.bulle]) if (t) expect(h, t).toContain(`>${T(t)}<`);
+        for (const t of [m.bouton, m.lien]) if (t) expect(h, t).toContain(`>${T(t)}<`);
+        if (m.bulle) expect(h, m.bulle).toContain(`>${TL(m.bulle)}<`);
         for (const t of m.parrain_code ?? []) expect(ou(h, t), t).toBeGreaterThan(0);
         if (m.demande) for (const t of [m.demande[0], ...m.demande[1].flat()]) expect(ou(h, t), t).toBeGreaterThan(0);
         if (m.code) expect(h).toContain(`>${echapper(m.code)}</td>`);
@@ -242,7 +245,7 @@ describe("la mise en page de la toile", () => {
   it("au téléphone : marges et carte resserrées, titre en 22 px, le lien sous le bouton, sur sa ligne", () => {
     const h = plafond;
     expect(h).toContain(
-      "@media only screen and (max-width:479px){.m-corps{padding:28px 16px 32px!important;}.m-carte{border-radius:18px!important;}.m-carte-pad{padding:26px 22px!important;}.m-titre{font-size:22px!important;line-height:28px!important;}.m-act-bouton,.m-act-lien{display:block!important;width:100%!important;}.m-act-lien{padding:12px 0 0!important;}.m-pile-l,.m-pile-v{display:block!important;width:auto!important;text-align:left!important;}.m-pile-l{padding:11px 0 0!important;}.m-pile-v{padding:2px 0 11px!important;}}",
+      "@media only screen and (max-width:479px){.m-corps{padding:28px 16px 32px!important;}.m-carte{border-radius:18px!important;}.m-carte-pad{padding:26px 22px!important;}.m-titre{font-size:22px!important;line-height:28px!important;}.m-act-bouton,.m-act-lien{display:block!important;width:100%!important;}.m-act-lien{padding:12px 0 0!important;}.m-pile-l,.m-pile-v{display:block!important;width:auto!important;text-align:left!important;}.m-pile-l{padding:11px 0 0!important;}.m-pile-v{padding:2px 0 11px!important;}td.m-pile-v[data-m=\"trait\"]{border-top:0!important;box-shadow:none!important;}}",
     );
     // Le tableau des actions va de droite à gauche : le bouton d'abord (à droite), le lien ensuite (à gauche) ; empilés, le
     // bouton reste dessus et le lien passe dessous.
@@ -405,11 +408,49 @@ describe("les coupures du titre", () => {
     }
   });
 
-  it("les valeurs du récapitulatif gardent leurs groupes (« au mois », « à l'année », « 15 décembre », « Visa •••• 4242 ») ; « jusqu'au » reste sécable", () => {
+  it("une valeur ne se coupe qu'entre deux groupes ; quand elle ne tient pas à côté de son libellé, elle passe dessous", () => {
+    const html = (id: string) => rendreCourriel(EXEMPLES.find((e) => e.id === id)!).html;
+    // « Jusqu'au 15 décembre » d'un bloc : sous 360 px, sous « Essai ».
+    expect(html("n-bienvenue")).toMatch(/<td class="m-trait m-doux m-etroit-l"[^>]*>Essai<\/td><td class="m-trait m-encre m-etroit-v"[^>]*>Jusqu&#39;au\u00a015\u00a0décembre<\/td>/);
+    // « n'est pas arrivée » d'un bloc ; la valeur ne se coupe qu'après « 21 h ».
+    expect(html("i-relais")).toMatch(/<td class="m-trait m-doux m-etroit-l"[^>]*>Sauvegarde<\/td><td class="m-trait m-encre m-etroit-v"[^>]*>Celle de\u00a021\u00a0h n&#39;est\u00a0pas\u00a0arrivée<\/td>/);
+    // Ce qui tient à côté de son libellé y reste (relevé dans Chromium à 320 px : « Quand » et la date, 207 px sur 212).
+    expect(html("s-modif")).toMatch(/<td class="m-trait m-doux"[^>]*>Quand<\/td><td class="m-trait m-encre"/);
+    expect(html("a-essai")).toMatch(/<td class="m-doux"[^>]*>Offre<\/td><td class="m-encre"/);
+    // Empilée, la valeur n'a pas de trait au-dessus d'elle.
+    expect(html("n-bienvenue")).toContain('td.m-pile-v[data-m="trait"]{border-top:0!important;box-shadow:none!important;}');
+  });
+
+  it("la bulle de réponse lie ses petits mots, sans changer un signe visible et sans rien laisser passer", () => {
+    const reponse = EXEMPLES.find((e) => e.id === "reponse") as Extract<DonneesCourriel, { id: "reponse" }>;
+    const bulle = (d: DonneesCourriel) => rendreCourriel(d).html.match(/border-radius:18px 18px 18px 6px;[^>]*>(.*?)<\/td>/)![1];
+    const b = bulle(reponse);
+    expect(b).toContain("mardi à\u00a010\u00a0h");
+    expect(b).toContain("jeudi à\u00a09\u00a0h");
+    // « rendez-vous » ne se coupe pas au trait d'union.
+    expect(b).toContain('<span style="white-space:nowrap;">rendez-vous</span>');
+    // Les mêmes signes que le texte de l'agent : seules des espaces deviennent insécables.
+    const visible = (h: string) => h.replace(/<[^>]+>/g, "").replace(/&#39;/g, "'").replace(/\u00a0/g, " ");
+    expect(visible(b)).toBe(francais(reponse.message).replace(/\u00a0/g, " "));
+    const piege = bulle({ ...reponse, message: 'Voir <b>ceci</b> & "cela" à 10 h' });
+    expect(piege).not.toContain("<b>");
+    expect(piege).toContain("&lt;b&gt;ceci&lt;/b&gt; &amp; &quot;cela&quot; à\u00a010\u00a0h");
+  });
+
+  it("le nom d'une section et « l'adresse actuelle » restent d'un tenant ; « Double authentification » n'est pas forcé", () => {
+    const html = (id: string) => rendreCourriel(EXEMPLES.find((e) => e.id === id)!).html;
+    expect(html("c-adresse")).toContain('d&#39;adresse\u00a0<span style="white-space:nowrap;">e-mail</span>');
+    expect(html("c-adresse")).toContain("à\u00a0l&#39;adresse\u00a0actuelle.");
+    for (const id of ["s-modif", "s-connexion", "s-pasmoi"]) expect(html(id), id).toContain("Activité\u00a0et\u00a0appareils.");
+    // À 320 px, « Double authentification » fait 249,5 px pour 249 : il passe sur deux lignes plutôt que de déborder.
+    expect(html("s-modif")).toContain(">Double authentification activée</h1>");
+  });
+
+  it("les valeurs du récapitulatif gardent leurs groupes (« au mois », « à l'année », « jusqu'au 15 décembre », « Visa •••• 4242 »)", () => {
     const h = (rythme: "mois" | "an") => rendreCourriel({ id: "a-essai", offre: "Ultra", rythme, date: "6 décembre", prix: "20 CHF", jours: 3, lien: LIEN }).html;
     expect(h("mois")).toContain(">Ultra, au\u00a0mois<");
     expect(h("an")).toContain(">Ultra, à\u00a0l&#39;année<");
-    expect(rendreCourriel(EXEMPLES.find((e) => e.id === "n-bienvenue")!).html).toContain(">Jusqu&#39;au 15\u00a0décembre<");
+    expect(rendreCourriel(EXEMPLES.find((e) => e.id === "n-bienvenue")!).html).toContain(">Jusqu&#39;au\u00a015\u00a0décembre<");
     const achat = rendreCourriel(EXEMPLES.find((e) => e.id === "n-achat")!).html;
     expect(achat).toContain(">Visa\u00a0••••\u00a04242<");
     expect(achat).toContain(">Moyen de\u00a0paiement<");
@@ -473,9 +514,16 @@ describe("typographie, dates, valeurs", () => {
     expect(r.texte).not.toContain("731\u00a0058");
   });
 
-  it("une longue adresse dans le récapitulatif se coupe, de préférence après « @ »", () => {
+  it("une adresse ne se coupe qu'après « @ » ou un point avant « @ », jamais au trait d'union ; au téléphone, elle passe sous « Nouvel e-mail »", () => {
     const h = rendreCourriel({ id: "s-adresse", adresse: "julie.marchand-dupont@exemple.ch", date: "1er décembre 2026", heure: "22:41" }).html;
-    expect(h).toContain(`overflow-wrap:anywhere;word-break:break-word;">julie.marchand-dupont@<wbr>exemple.ch</td>`);
+    const n = (m: string) => `<span style="white-space:nowrap;">${m}</span>`;
+    expect(h).toContain(`">${n("julie.")}<wbr>${n("marchand-dupont@")}<wbr>${n("exemple.ch")}</td>`);
+    expect(h).not.toContain("overflow-wrap:anywhere");
+    expect(h).toMatch(/<td class="m-doux m-pile-l"[^>]*>Nouvel\u00a0<span style="white-space:nowrap;">e-mail<\/span><\/td><td class="m-encre m-pile-v"/);
+    // Un morceau de plus de 24 signes peut se couper n'importe où plutôt que de déborder.
+    expect(rendreCourriel({ id: "s-adresse", adresse: "a".repeat(30) + "@exemple.ch", date: "1er décembre 2026", heure: "22:41" }).html).toContain(
+      `<span style="overflow-wrap:anywhere;word-break:break-word;">${"a".repeat(30)}@</span><wbr>`,
+    );
   });
 
   it("échappe les valeurs, refuse les adresses et couleurs douteuses", () => {
