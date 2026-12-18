@@ -30,6 +30,9 @@
 //                                  (v1:<compte>:<exp>:<signature>), sa forme vérifiée ici, sa signature par le conteneur, qui
 //                                  le relie à sa personne ; rien n'est gardé ni journalisé ici (no-store) ; 32 Kio au plus ;
 //                                  504 au-delà de 90 s (Alix endormie met 20 à 60 s à se réveiller)
+//   POST /site/:client/conversation/trace {texte}, GET /site/:client/rappels, en-tête X-Gestion-Compte
+//                                  le panneau d'Alix, lot 3 (18.12.2026) : la trace d'une action ajoutée au fil du compte, et
+//                                  ses rappels ; même clé, même compte signé, même relais ; 504 au-delà de 15 s
 //   POST /site/:client/dictee, POST /site/:client/dictee/propre
 //                                  la dictée en direct des notes de la gestion du site (14.12.2026) : le jeton d'une session
 //                                  de transcription, puis le texte dicté remis au propre ; même clé, vérifiée par le
@@ -164,8 +167,8 @@ export async function recevoir(requete, env, ctx) {
   if (journalSite) return lireJournal(requete, env, journalSite[1], url);
   const fichePdf = url.pathname.match(/^\/site\/([^/]+)\/fiche-pdf$/);
   if (fichePdf) return lireFichePdf(requete, env, fichePdf[1], url);
-  const conversationSite = url.pathname.match(/^\/site\/([^/]+)\/conversation$/);
-  if (conversationSite) return conversation(requete, env, conversationSite[1], url);
+  const conversationSite = url.pathname.match(/^\/site\/([^/]+)\/(conversation|conversation\/trace|rappels)$/);
+  if (conversationSite) return conversation(requete, env, conversationSite[1], url, conversationSite[2]);
   const dictee = url.pathname.match(/^\/site\/([^/]+)\/(dictee|dictee\/propre)$/);
   if (dictee) return messageSite(requete, env, dictee[1], `/site/${dictee[2]}`, { taille: TAILLE_DICTEE, sansGarde: true, compte: true });
   const cles = url.pathname.match(/^\/admin\/clients\/([^/]+)\/cles(\/[^/]+)?$/);
@@ -301,27 +304,34 @@ const COMPTE_PANNEAU = /^v1:[a-z0-9][a-z0-9._-]{0,79}:[1-9][0-9]{0,11}:[0-9a-f]{
 const AVANT_PANNEAU = /^[0-9]{1,12}(\.[0-9]{1,17})?$/;
 const TAILLE_CONVERSATION = 32 * 1024;
 const CONVERSATION_MS = 90_000;
+// La trace d'une action (POST seul) et les rappels du compte (GET seul) : ni tour ni modèle, 15 s suffisent.
+const ROUTES_PANNEAU = {
+  conversation: { methodes: ["GET", "POST"], delai: CONVERSATION_MS },
+  "conversation/trace": { methodes: ["POST"], delai: 15_000 },
+  rappels: { methodes: ["GET"], delai: 15_000 },
+};
 
 /**
- * Le panneau d'Alix de la gestion du site d'un client : le fil d'un compte (GET), ou un tour d'Alix (POST), relayés au
- * conteneur (noyau, /site/conversation) avec la clé du site et le compte signé, qu'il vérifie, et rendus tels quels,
- * jamais gardés. La porte ne lit ni ne journalise aucun texte, ni le compte. Sans clé ou sans compte signé bien formés,
- * rien ne réveille le conteneur ; au-delà de CONVERSATION_MS, 504 (le tour, lui, peut finir dans le conteneur : sa
- * réponse entre dans le fil).
+ * Le panneau d'Alix de la gestion du site d'un client : le fil d'un compte (GET), un tour d'Alix (POST), la trace d'une
+ * action (POST …/trace) ou ses rappels (GET …/rappels), relayés au conteneur (noyau, /site/conversation, /site/rappels)
+ * avec la clé du site et le compte signé, qu'il vérifie, et rendus tels quels, jamais gardés. La porte ne lit ni ne
+ * journalise aucun texte, ni le compte. Sans clé ou sans compte signé bien formés, rien ne réveille le conteneur ; au-delà
+ * du délai de la route (ROUTES_PANNEAU), 504 (le tour, lui, peut finir dans le conteneur : sa réponse entre dans le fil).
  */
-async function conversation(requete, env, id, url) {
+async function conversation(requete, env, id, url, quoi = "conversation") {
   const methode = requete.method;
-  if (methode !== "GET" && methode !== "POST") return json({ erreur: "méthode : GET ou POST" }, 405);
+  const route = ROUTES_PANNEAU[quoi];
+  if (!route.methodes.includes(methode)) return json({ erreur: `méthode : ${route.methodes.join(" ou ")}` }, 405);
   if (!CLE_SITE.test(requete.headers.get("authorization") ?? "")) return json({ erreur: "clé refusée" }, 401);
   const compte = requete.headers.get("x-gestion-compte") ?? "";
   if (!COMPTE_PANNEAU.test(compte)) return json({ erreur: "en-tête X-Gestion-Compte : le compte signé par la gestion" }, 400);
-  let chemin = "/site/conversation";
+  let chemin = `/site/${quoi}`;
   let corps;
-  if (methode === "GET") {
+  if (methode === "GET" && quoi === "conversation") {
     const avant = url.searchParams.get("avant") ?? "";
     if (avant && !AVANT_PANNEAU.test(avant)) return json({ erreur: "paramètres : avant (un nombre) facultatif" }, 400);
     if (avant) chemin += `?${new URLSearchParams({ avant })}`;
-  } else {
+  } else if (methode === "POST") {
     const longueur = requete.headers.get("content-length") ?? "";
     if (!/^[0-9]{1,9}$/.test(longueur)) return json({ erreur: "longueur attendue" }, 411);
     if (Number(longueur) > TAILLE_CONVERSATION) return json({ erreur: "requête trop grosse" }, 413);
@@ -333,7 +343,7 @@ async function conversation(requete, env, id, url) {
   if (!agent) return json({ erreur: "agent inconnu" }, 404);
   let minuterie;
   try {
-    const attente = new Promise((resoudre) => (minuterie = setTimeout(() => resoudre(null), CONVERSATION_MS)));
+    const attente = new Promise((resoudre) => (minuterie = setTimeout(() => resoudre(null), route.delai)));
     const entetes = { authorization: requete.headers.get("authorization"), "x-gestion-compte": compte };
     if (corps) entetes["content-type"] = "application/json";
     const r = await Promise.race([agent.fetch(new Request(`http://agent${chemin}`, { method: methode, body: corps, headers: entetes })), attente]);

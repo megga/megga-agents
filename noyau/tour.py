@@ -694,6 +694,17 @@ class Conversations(Envois, Autour):
         17.11.2026 : quatre fiches annoncées, trois vues, et rien pour le vérifier)."""
         self._noter_fil(personne, "envoye", genre, texte)
 
+    async def noter_trace(self, personne: str, texte: str) -> dict | None:
+        """Un message d'Alix ajouté au fil par le panneau de la gestion (POST /site/conversation/trace) : la trace d'une
+        action faite depuis une carte. Ni tour d'agent, ni envoi WhatsApp, ni fenêtre de 24 heures. Écrit avant de rendre
+        (le panneau relit le fil juste après) ; rend {id, quand}, ou None sans fil."""
+        if self.fil is None:
+            return None
+        trace = {"id": uuid.uuid4().hex, "quand": time.time()}
+        await asyncio.to_thread(functools.partial(self.fil.noter, ident=trace["id"]), personne, "envoye", "texte", texte,
+                                trace["quand"])
+        return trace
+
     def _noter_fil(self, personne: str, sens: str, genre: str, texte: str, quand: float | None = None,
                    ident: str | None = None) -> None:
         if self.fil is None:

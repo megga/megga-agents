@@ -39,7 +39,7 @@ def lire(t, requete="", compte="julien-essai", **autres):
     return t.get(f"/site/conversation{requete}", headers=signe(compte, "GET", **autres))
 
 
-def serveur(tmp_path, comptes=json.dumps(COMPTES), reponse="Douze biens à Cologny.", cle_panneau=CLE_PANNEAU):
+def serveur(tmp_path, comptes=json.dumps(COMPTES), reponse="Douze biens à Cologny.", cle_panneau=CLE_PANNEAU, rappels=False):
     url = f"sqlite:///{tmp_path}/a.db"
     m = Monde(f"sqlite:///{tmp_path}/fsp.db")
     agents = {n: FauxAgent(reponse) for n in ("gestionnaire", "partenaire", "visiteur")}
@@ -50,7 +50,8 @@ def serveur(tmp_path, comptes=json.dumps(COMPTES), reponse="Douze biens à Colog
         env["SITE_COMPTES"] = comptes
     if cle_panneau is not None:
         env["SITE_PANNEAU_CLE"] = cle_panneau
-    app = creer(env, agent=FauxAgent("public"), agents=agents, expediteur=exp, attente=0.01, relations=m.relations)
+    autres = {"rappels": stockage.Rappels(url)} if rappels else {}
+    app = creer(env, agent=FauxAgent("public"), agents=agents, expediteur=exp, attente=0.01, relations=m.relations, **autres)
     return app, agents, exp, url
 
 
@@ -224,10 +225,10 @@ def test_historique_pagine(tmp_path):
     debut = time.time() - 10_000
     for i in range(35):
         fil.noter(GREG, "recu" if i % 2 == 0 else "envoye", "texte" if i % 3 else "vocal", f"message {i}", debut + i * 10)
-    # Ce que le panneau ne montre pas : une fiche, un modèle Meta, un rappel, un média, un vocal sans transcription, un
+    # Ce que le panneau ne montre pas : une fiche, un modèle Meta, une liste, un média, un vocal sans transcription, un
     # autre numéro.
     for k, (sens, genre, texte) in enumerate((("envoye", "document", "villa.pdf"), ("envoye", "modele", "un message attend"),
-                                              ("envoye", "rappel", "Appeler le notaire"), ("recu", "image", "[média 1]"),
+                                              ("envoye", "liste", "Villa A | Villa B"), ("recu", "image", "[média 1]"),
                                               ("recu", "vocal", ""))):
         fil.noter(GREG, sens, genre, texte, debut + 5 + k * 50)
     fil.noter(VISITEUR, "recu", "texte", "Je cherche une villa", debut + 400)
@@ -332,3 +333,146 @@ def test_cle_du_panneau_absente_courte_ou_cle_du_site_ferme(tmp_path):
             assert ecrire(t, {"texte": "Bonjour"}, signe(methode="POST", texte="Bonjour", cle=signee)).status_code == 403, cle
             assert lire(t, cle=signee).status_code == 403, cle
         assert agents["gestionnaire"].appels == []
+
+
+# Lot 3 du panneau : la trace d'une action (POST /site/conversation/trace) et les rappels de la personne (GET /site/rappels).
+
+def tracer(t, corps, compte="julien-essai", entetes=None):
+    """Un POST de trace ; sans en-têtes donnés, la clé du site et le compte signé pour le texte du corps."""
+    if entetes is None:
+        texte = corps.get("texte") if isinstance(corps, dict) else None
+        entetes = signe(compte, "POST", texte if isinstance(texte, str) else "")
+    return t.post("/site/conversation/trace", content=json.dumps(corps, ensure_ascii=False).encode(),
+                  headers={**entetes, "content-type": "application/json"})
+
+
+def test_trace_ajoutee_au_fil(tmp_path):
+    app, agents, exp, url = serveur(tmp_path)
+    with TestClient(app) as t:
+        r = tracer(t, {"texte": "  Villa A masquée.  "})
+        assert r.status_code == 200, r.text
+        assert r.headers["cache-control"] == "no-store"
+        j = r.json()
+        assert set(j) == {"id", "quand"} and isinstance(j["id"], str) and isinstance(j["quand"], float)
+        # Rendue par le fil du panneau, comme un message d'Alix, sous l'identifiant rendu.
+        h = lire(t).json()
+        assert h["messages"] == [{"id": j["id"], "de": "alix", "texte": "Villa A masquée.", "quand": j["quand"]}]
+        t.portal.call(attendre(app))
+    # Ni tour d'agent, ni envoi WhatsApp, ni fenêtre de 24 heures ouverte.
+    assert all(a.appels == [] for a in agents.values()) and exp.envois == []
+    assert stockage.Contacts(url).dernier(GREG) is None
+    assert [(m["sens"], m["genre"]) for m in stockage.Fil(url).messages(GREG)] == [("envoye", "texte")]
+
+
+def test_trace_compte_refuse_403(tmp_path):
+    app, agents, exp, url = serveur(tmp_path)
+    with TestClient(app) as t:
+        for compte in ("inconnu", "visiteur-essai"):
+            r = tracer(t, {"texte": "Villa A masquée."}, compte=compte)
+            assert r.status_code == 403 and r.json() == {"erreur": "compte refusé"}, compte
+        # Signée pour un autre texte, ou pour un GET ; la clé du site seule.
+        assert tracer(t, {"texte": "Villa A masquée."}, entetes=signe(methode="POST", texte="Villa B")).status_code == 403
+        assert tracer(t, {"texte": "Villa A masquée."}, entetes=signe(methode="GET")).status_code == 403
+        assert tracer(t, {"texte": "Villa A masquée."}, entetes=CLE).status_code == 403
+        assert tracer(t, {"texte": "Villa A masquée."}, entetes={**signe(methode="POST", texte="Villa A masquée."),
+                                                              "authorization": "Bearer " + "x" * 40}).status_code == 401
+        t.portal.call(attendre(app))
+    assert stockage.Fil(url).messages(GREG) == [] and exp.envois == []
+
+
+def test_trace_texte_501_400(tmp_path):
+    app, _, _, url = serveur(tmp_path)
+    with TestClient(app) as t:
+        for texte in ("", "   ", "a" * 501, "😀" * 501, 12, None):
+            r = tracer(t, {"texte": texte})
+            assert r.status_code == 400 and r.json() == {"erreur": "texte : de 1 à 500 caractères"}, texte
+        assert tracer(t, {"texte": "a" * 500}).status_code == 200
+        assert tracer(t, {"texte": "😀" * 500}).status_code == 200
+        t.portal.call(attendre(app))
+    assert len(stockage.Fil(url).messages(GREG)) == 2
+
+
+def test_trace_champ_inconnu_400(tmp_path):
+    app, _, _, url = serveur(tmp_path)
+    with TestClient(app) as t:
+        for corps in ({"texte": "Villa A masquée.", "tour": TOUR}, {"texte": "Villa A masquée.", "personne": GREG},
+                      {"texte": "Villa A masquée.", "sens": "recu"}, {}):
+            r = tracer(t, corps)
+            assert r.status_code == 400, corps
+        t.portal.call(attendre(app))
+    assert stockage.Fil(url).messages(GREG) == []
+
+
+def test_trace_debit_429(tmp_path, monkeypatch):
+    app, _, _, url = serveur(tmp_path)
+    monkeypatch.setattr(Conversations, "debit_libre", lambda self, personne, role: False)
+    monkeypatch.setattr(Conversations, "debit_attente", lambda self, personne, role: 42)
+    with TestClient(app) as t:
+        r = tracer(t, {"texte": "Villa A masquée."})
+        assert r.status_code == 429 and r.headers["retry-after"] == "42" and r.json()["attente"] == 42
+    assert stockage.Fil(url).messages(GREG) == []
+
+
+def test_rappel_envoye_dans_le_fil_du_panneau(tmp_path):
+    app, _, _, url = serveur(tmp_path)
+    fil = stockage.Fil(url)
+    debut = time.time() - 1000
+    fil.noter(GREG, "recu", "texte", "Rappelle-moi d'appeler le notaire", debut)
+    fil.noter(GREG, "envoye", "rappel", "Rappel : appeler le notaire.", debut + 10)
+    fil.noter(GREG, "envoye", "modele", "un message attend", debut + 20)
+    with TestClient(app) as t:
+        h = lire(t).json()
+    assert [(m["de"], m["texte"]) for m in h["messages"]] == [
+        ("greg", "Rappelle-moi d'appeler le notaire"), ("alix", "Rappel : appeler le notaire.")]
+
+
+def lire_rappels(t, compte="julien-essai", **autres):
+    return t.get("/site/rappels", headers=signe(compte, "GET", **autres))
+
+
+def test_rappels_de_la_personne(tmp_path):
+    app, _, _, url = serveur(tmp_path, rappels=True)
+    rappels = stockage.Rappels(url)
+    maintenant = time.time()
+    jour = 86_400
+    attente = rappels.ajouter(GREG, maintenant + jour, "Appeler le notaire")
+    envoye = rappels.ajouter(GREG, maintenant - 2 * jour, "Relancer M. Durand")
+    rappels.marquer(envoye, "envoye")
+    differe = rappels.ajouter(GREG, maintenant - 3600, "Visite de la villa A")
+    rappels.marquer(differe, "differe")
+    ancien = rappels.ajouter(GREG, maintenant - 8 * jour, "Signer le mandat")
+    rappels.marquer(ancien, "envoye")
+    annule = rappels.ajouter(GREG, maintenant + 2 * jour, "Rendez-vous annulé")
+    rappels.annuler(GREG, annule)
+    rappels.ajouter(VISITEUR, maintenant + jour, "Rappel d'un visiteur")
+    with TestClient(app) as t:
+        r = lire_rappels(t)
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert r.json() == {"rappels": [
+        {"id": attente, "texte": "Appeler le notaire", "quand": maintenant + jour, "etat": "attente"},
+        {"id": differe, "texte": "Visite de la villa A", "quand": maintenant - 3600, "etat": "differe"},
+        {"id": envoye, "texte": "Relancer M. Durand", "quand": maintenant - 2 * jour, "etat": "envoye"}]}
+
+
+def test_rappels_au_plus_50(tmp_path):
+    app, _, _, url = serveur(tmp_path, rappels=True)
+    rappels = stockage.Rappels(url)
+    maintenant = time.time()
+    for i in range(55):
+        rappels.ajouter(GREG, maintenant + i * 60, f"rappel {i}")
+    with TestClient(app) as t:
+        liste = lire_rappels(t).json()["rappels"]
+    assert [x["texte"] for x in liste] == [f"rappel {i}" for i in range(54, 4, -1)]
+
+
+def test_rappels_403(tmp_path):
+    app, _, _, url = serveur(tmp_path, rappels=True)
+    stockage.Rappels(url).ajouter(GREG, time.time() + 3600, "Appeler le notaire")
+    with TestClient(app) as t:
+        for compte in ("inconnu", "visiteur-essai"):
+            r = lire_rappels(t, compte=compte)
+            assert r.status_code == 403 and r.json() == {"erreur": "compte refusé"}, compte
+        assert t.get("/site/rappels", headers=CLE).status_code == 403
+        assert t.get("/site/rappels", headers=signe(methode="POST", texte="")).status_code == 403
+        assert t.get("/site/rappels", headers={**signe(), "authorization": "Bearer " + "x" * 40}).status_code == 401
+        assert t.post("/site/rappels", headers=signe(methode="POST", texte="")).status_code == 405

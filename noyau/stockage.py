@@ -1154,6 +1154,16 @@ class Rappels:
             lignes = c.execute(select(t).where(t.c.personne == personne, t.c.etat.in_(("attente", "differe"))).order_by(t.c.quand))
             return [dict(l._mapping) for l in lignes]
 
+    def recents(self, personne: str, depuis: float, limite: int = 50) -> list[dict]:
+        """Les rappels de cette personne pour le panneau d'Alix de la gestion : ceux en attente, et ceux envoyés ou différés
+        dont l'heure est après `depuis`, du plus récent au plus ancien, `limite` au plus ; rend {id, texte, quand, etat}."""
+        t = self._t
+        condition = or_(t.c.etat == "attente", and_(t.c.etat.in_(("envoye", "differe")), t.c.quand >= depuis))
+        with self._e.connect() as c:
+            lignes = c.execute(select(t.c.id, t.c.texte, t.c.quand, t.c.etat).where(t.c.personne == personne, condition)
+                               .order_by(t.c.quand.desc(), t.c.id.desc()).limit(limite))
+            return [dict(l._mapping) for l in lignes]
+
     def annuler(self, personne: str, ident: str) -> bool:
         t = self._t
         with ecriture(self._e) as c:
