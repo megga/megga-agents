@@ -29,9 +29,11 @@ test("chaque image demandée par un e-mail existe dans site/public/courriels", (
   // pour l'instant (décision de Julien, décembre 2026) : ce test ne les exige plus.
   assert.deepEqual([...demandees].sort(), ["logo-clair.png", "logo-sombre.png"]);
   // Le logo a un fond transparent (PNG RGBA, type de couleur 6) : aucun rectangle autour de lui sur le fond de l'e-mail.
+  // Il est rendu à 249 × 54 depuis le SVG de la toile, trois fois sa taille d'affichage (83 × 18) : net sur un écran 3x.
   for (const f of demandees) {
     const octets = readFileSync(join(IMAGES, f));
     assert.equal(octets[25], 6, `${f} : sans transparence`);
+    assert.deepEqual([octets.readUInt32BE(16), octets.readUInt32BE(20)], [249, 54], `${f} : pas à 249 × 54`);
   }
 });
 
