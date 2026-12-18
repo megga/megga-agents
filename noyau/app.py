@@ -23,6 +23,9 @@ Variables d'environnement (jamais dans le dépôt) :
   VOCAL_CLE            facultatif : la clé de /vocal, un vocal que l'agent dit de lui-même à un gestionnaire (32 caractères au moins)
   SITE_COMPTES         facultatif : {"compte de la gestion": "+41…"}, les comptes du panneau d'Alix de la gestion et leur
                        personne, un gestionnaire de GESTIONNAIRES (/site/conversation) ; illisible : aucun compte, l'agent sert
+  SITE_PANNEAU_CLE     facultatif : la clé qui signe le compte du panneau (en-tête X-Gestion-Compte, /site/conversation),
+                       la même valeur que GESTION_PANNEAU_CLE de la gestion, 32 caractères au moins, jamais SITE_CLE ;
+                       absente, trop courte ou égale à SITE_CLE : le panneau est fermé, l'agent sert
 Chaque secret peut aussi venir d'un fichier : <NOM>_FILE (noyau/environnement.py).
 
   PILOTAGE             le réglage du pilotage chez le client (non, suivi, complet), le même que celui du pilote
@@ -52,11 +55,15 @@ Routes :
                        le jeton d'ElevenLabs à usage unique (clé SITE_CLE ; sans ELEVENLABS_API_KEY, 404)
   POST /site/dictee/propre {texte, mots?} le texte dicté remis au propre par le modèle principal : {texte} (clé SITE_CLE)
                        Les deux : en-tête X-Gestion-Compte facultatif, débit par client et par compte (429, Retry-After)
-  POST /site/conversation {compte, texte} le panneau d'Alix de la gestion : un tour de la personne reliée au compte
+  POST /site/conversation {texte} le panneau d'Alix de la gestion : un tour de la personne reliée au compte
                        (SITE_COMPTES), le même fil et la même mémoire que sur WhatsApp ; la réponse n'y part pas, mais un outil
                        qui envoie lui-même (fiche PDF, vidéo) écrit à la personne sur WhatsApp : {reponse, id, quand}
-  GET  /site/conversation?compte=&avant= son fil, 30 messages par page : {messages: [{id, de, texte, quand}], suite}
-                       (clé SITE_CLE ; compte inconnu ou pas gestionnaire : 403)
+  GET  /site/conversation[?avant=] son fil, 30 messages par page : {messages: [{id, de, texte, quand}], suite}
+                       Les deux : clé SITE_CLE, puis le compte signé par la gestion, en-tête X-Gestion-Compte
+                       v1:<compte>:<exp>:<signature>, exp en secondes Unix, signature le HMAC-SHA256 hexadécimal (clé
+                       SITE_PANNEAU_CLE) de v1, compte, exp, GET ou POST et le SHA-256 hexadécimal du texte (vide pour un
+                       GET), joints par des retours à la ligne ; en-tête absent, mal formé, signature fausse, échu, à plus
+                       de 300 s, compte inconnu ou pas gestionnaire : 403, sans dire lequel
   POST /vocal          {numero, texte} un vocal que l'agent dit de lui-même à un gestionnaire (clé VOCAL_CLE)
   GET  /interne/cles             les clés des logiciels, sans empreinte (jeton INTERNE_TOKEN)
   POST /interne/cles             {id, logiciel, empreinte, par_minute} une clé créée par l'atelier
@@ -79,6 +86,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import hmac
 import json
 import logging
@@ -135,6 +143,11 @@ BROUILLON_FICHE_OCTETS = 256 * 1024
 CORPS_CONVERSATION = 32 * 1024
 PAGE_DU_PANNEAU = 30
 GENRES_DU_PANNEAU = ("texte", "vocal")
+# Le compte signé du panneau (X-Gestion-Compte) : sa forme, la longueur de sa clé, l'avance qu'on tolère à l'échéance
+# (la gestion signe pour 120 s ; au-delà de 300 s, ce n'est pas elle).
+COMPTE_SIGNE = re.compile(r"v1:([a-z0-9][a-z0-9._-]{0,79}):([1-9][0-9]{0,11}):([0-9a-f]{64})")
+CLE_PANNEAU_MIN = 32
+AVANCE_DU_PANNEAU_S = 300
 EN_FOND: set = set()
 CLES = ("ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY")
 
@@ -515,6 +528,14 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
     except ValueError as e:
         log.error("%s (%s) : le panneau d'Alix est fermé", e, conf.id)
         comptes_du_site = {}
+    # La clé qui signe le compte du panneau. La clé du site est aussi sur les sites publics du client : elle ne prouve pas
+    # le compte. Celle-ci ne vit que dans la gestion ; absente, trop courte ou égale à la clé du site, le panneau est fermé.
+    cle_panneau = env.get("SITE_PANNEAU_CLE", "")
+    if cle_panneau and (len(cle_panneau) < CLE_PANNEAU_MIN or hmac.compare_digest(cle_panneau.encode(), cle_site.encode())):
+        log.error("SITE_PANNEAU_CLE : 32 caractères au moins, autre que SITE_CLE (%s) : le panneau d'Alix est fermé", conf.id)
+        cle_panneau = ""
+    elif len(cle_panneau) < CLE_PANNEAU_MIN:
+        cle_panneau = ""
     secret = env.get("META_APP_SECRET")
     # Les messages déjà traités, gardés dans la base : un webhook renvoyé après un redémarrage n'a pas deux réponses.
     deja = stockage.Vus(env["DATABASE_URL"]) if env.get("DATABASE_URL") else Deja()
@@ -914,11 +935,33 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(503, "journal hors service")
         return JSONResponse(j, headers={"cache-control": "no-store"})
 
-    async def personne_du_panneau(compte) -> tuple[str | None, JSONResponse | None]:
-        """La personne gestionnaire reliée à un compte de la gestion (SITE_COMPTES), jamais un numéro venu de la requête."""
-        if not isinstance(compte, str) or not compte:
-            return None, erreur(400, "compte : l'identifiant d'un compte de la gestion")
-        personne = comptes_du_site.get(compte)
+    def compte_signe(requete: Request, methode: str, texte: str | None) -> str | None:
+        """Le compte de la gestion, s'il arrive signé par elle (X-Gestion-Compte, clé SITE_PANNEAU_CLE) pour cette méthode et
+        ce texte (None pour un GET), et pas échu ; sinon None. Qui n'a que la clé du site ne peut pas le donner."""
+        if not cle_panneau:
+            return None
+        m = COMPTE_SIGNE.fullmatch(requete.headers.get("x-gestion-compte") or "")
+        if m is None:
+            return None
+        compte, exp, signature = m.groups()
+        try:
+            empreinte = "" if texte is None else hashlib.sha256(texte.encode("utf-8")).hexdigest()
+        except UnicodeEncodeError:  # un demi-caractère isolé : la gestion n'en envoie pas
+            return None
+        message = f"v1\n{compte}\n{exp}\n{methode}\n{empreinte}".encode()
+        attendu = hmac.new(cle_panneau.encode(), message, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(attendu.encode(), signature.encode()):
+            return None
+        maintenant = time.time()
+        if not maintenant <= int(exp) <= maintenant + AVANCE_DU_PANNEAU_S:
+            return None
+        return compte
+
+    async def personne_du_panneau(requete: Request, methode: str, texte: str | None = None) -> tuple[str | None, JSONResponse | None]:
+        """La personne gestionnaire reliée au compte signé par la gestion (SITE_COMPTES), jamais un numéro venu de la requête.
+        Un seul refus, quelle que soit la vérification qui échoue."""
+        compte = compte_signe(requete, methode, texte)
+        personne = comptes_du_site.get(compte) if compte else None
         if personne is None or await asyncio.to_thread(personnes.role, personne) != "gestionnaire":
             return None, erreur(403, "compte refusé")
         return personne, None
@@ -934,12 +977,13 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         donnees, refus = await site(requete, corps_max=CORPS_CONVERSATION)
         if refus is not None:
             return refus
-        if set(donnees) - {"compte", "texte"}:
-            return erreur(400, "corps : {compte, texte}")
+        if set(donnees) - {"texte"}:
+            return erreur(400, "corps : {texte}")
         texte = donnees.get("texte")
         if not isinstance(texte, str) or not texte.strip() or len(texte) > entree_api.TEXTE_MAX:
             return erreur(400, f"texte : de 1 à {entree_api.TEXTE_MAX} caractères")
-        personne, refus = await personne_du_panneau(donnees.get("compte"))
+        # L'empreinte signée est celle du texte reçu, tel quel.
+        personne, refus = await personne_du_panneau(requete, "POST", texte)
         if refus is not None:
             return refus
         role = "gestionnaire"
@@ -962,7 +1006,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         return JSONResponse({"reponse": reponse, "id": trace["id"], "quand": trace["quand"]}, headers={"cache-control": "no-store"})
 
     @app.get("/site/conversation")
-    async def site_conversation_fil(requete: Request, compte: str = "", avant: str = ""):
+    async def site_conversation_fil(requete: Request, avant: str = ""):
         """Le fil de la personne reliée au compte, pour le panneau : ses messages écrits ou dits (texte, vocal transcrit)
         et ceux d'Alix (texte, vocal), du plus ancien au plus récent, 30 par page ; `suite` : l'`avant` de la page plus
         ancienne, ou null. Les fiches, vidéos, photos, modèles Meta, rappels et listes envoyés n'y sont pas."""
@@ -979,7 +1023,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                 borne = None
             if borne is None or not math.isfinite(borne) or borne <= 0:
                 return erreur(400, "avant : un nombre")
-        personne, refus = await personne_du_panneau(compte)
+        personne, refus = await personne_du_panneau(requete, "GET")
         if refus is not None:
             return refus
         if conversations.fil is None:

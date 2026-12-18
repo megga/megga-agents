@@ -49,7 +49,8 @@ COMPTE_DU_SITE = re.compile(r"[a-z0-9][a-z0-9._-]{0,79}")
 
 def lire_comptes_du_site(brut: str | None) -> dict[str, str]:
     """Le secret SITE_COMPTES : {compte de la gestion du site: numéro}, qui relie un compte du panneau d'Alix de la
-    gestion (POST et GET /site/conversation) à sa personne. Le numéro est celui d'un gestionnaire (GESTIONNAIRES) ;
+    gestion (POST et GET /site/conversation) à sa personne. Le compte n'est cru que signé par la gestion (en-tête
+    X-Gestion-Compte, clé SITE_PANNEAU_CLE, noyau/app.py). Le numéro est celui d'un gestionnaire (GESTIONNAIRES) ;
     sinon la route le refuse. Vide : aucun compte. Illisible : ValueError."""
     if not brut:
         return {}

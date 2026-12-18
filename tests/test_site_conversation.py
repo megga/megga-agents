@@ -1,7 +1,10 @@
 """Le panneau d'Alix de la gestion du site (lot 1 du panneau, 18.12.2026) : POST et GET /site/conversation. Le compte de
-la gestion se relie à sa personne par SITE_COMPTES ; le tour passe par repondre_api, rien ne part sur WhatsApp, et le
-fil est celui de la conversation WhatsApp. Numéros d'essai seulement."""
+la gestion arrive signé par elle (X-Gestion-Compte, clé SITE_PANNEAU_CLE) et se relie à sa personne par SITE_COMPTES ;
+le tour passe par repondre_api, rien ne part sur WhatsApp, et le fil est celui de la conversation WhatsApp. Numéros et
+clés d'essai seulement."""
 
+import hashlib
+import hmac
 import json
 import time
 
@@ -16,10 +19,23 @@ from test_app import FauxAgent, attendre
 from test_lot7_4 import CLE_SITE, CONF_WA, GREG, SECRET, VISITEUR, FauxExp, Monde
 
 CLE = {"authorization": f"Bearer {CLE_SITE}"}
+CLE_PANNEAU = "p" * 40
 COMPTES = {"julien-essai": GREG, "visiteur-essai": VISITEUR}
 
 
-def serveur(tmp_path, comptes=json.dumps(COMPTES), reponse="Douze biens à Cologny."):
+def signe(compte="julien-essai", methode="GET", texte=None, exp=None, cle=CLE_PANNEAU) -> dict:
+    """L'en-tête X-Gestion-Compte comme la gestion le fabrique (gestion/alix.mjs, compteSigne), avec la clé du site."""
+    exp = int(time.time()) + 120 if exp is None else exp
+    empreinte = "" if texte is None else hashlib.sha256(texte.encode()).hexdigest()
+    signature = hmac.new(cle.encode(), f"v1\n{compte}\n{exp}\n{methode}\n{empreinte}".encode(), hashlib.sha256).hexdigest()
+    return {**CLE, "x-gestion-compte": f"v1:{compte}:{exp}:{signature}"}
+
+
+def lire(t, requete="", compte="julien-essai", **autres):
+    return t.get(f"/site/conversation{requete}", headers=signe(compte, "GET", **autres))
+
+
+def serveur(tmp_path, comptes=json.dumps(COMPTES), reponse="Douze biens à Cologny.", cle_panneau=CLE_PANNEAU):
     url = f"sqlite:///{tmp_path}/a.db"
     m = Monde(f"sqlite:///{tmp_path}/fsp.db")
     agents = {n: FauxAgent(reponse) for n in ("gestionnaire", "partenaire", "visiteur")}
@@ -28,11 +44,17 @@ def serveur(tmp_path, comptes=json.dumps(COMPTES), reponse="Douze biens à Colog
            "INTERNE_TOKEN": "interne", "GESTIONNAIRES": json.dumps({GREG: "greg@agence.ch"}), "SITE_CLE": CLE_SITE}
     if comptes is not None:
         env["SITE_COMPTES"] = comptes
+    if cle_panneau is not None:
+        env["SITE_PANNEAU_CLE"] = cle_panneau
     app = creer(env, agent=FauxAgent("public"), agents=agents, expediteur=exp, attente=0.01, relations=m.relations)
     return app, agents, exp, url
 
 
-def ecrire(t, corps, entetes=CLE):
+def ecrire(t, corps, entetes=None, compte="julien-essai"):
+    """Un POST ; sans en-têtes donnés, la clé du site et le compte signé pour le texte du corps."""
+    if entetes is None:
+        texte = corps.get("texte") if isinstance(corps, dict) else None
+        entetes = signe(compte, "POST", texte if isinstance(texte, str) else "")
     brut = corps if isinstance(corps, (bytes, str)) else json.dumps(corps, ensure_ascii=False)
     return t.post("/site/conversation", content=brut.encode() if isinstance(brut, str) else brut,
                   headers={**entetes, "content-type": "application/json"})
@@ -50,33 +72,34 @@ def test_le_reglage_des_comptes():
 def test_cle_refusee_401(tmp_path):
     app, agents, exp, _ = serveur(tmp_path)
     with TestClient(app) as t:
-        assert ecrire(t, {"compte": "julien-essai", "texte": "Bonjour"}, {}).status_code == 401
-        assert ecrire(t, {"compte": "julien-essai", "texte": "Bonjour"}, {"authorization": "Bearer " + "x" * 40}).status_code == 401
-        assert t.get("/site/conversation?compte=julien-essai").status_code == 401
-        assert t.get("/site/conversation?compte=julien-essai", headers={"authorization": "Bearer " + "x" * 40}).status_code == 401
+        # Le compte signé ne remplace pas la clé du site.
+        sans_cle = {"x-gestion-compte": signe(methode="POST", texte="Bonjour")["x-gestion-compte"]}
+        assert ecrire(t, {"texte": "Bonjour"}, sans_cle).status_code == 401
+        assert ecrire(t, {"texte": "Bonjour"}, {**sans_cle, "authorization": "Bearer " + "x" * 40}).status_code == 401
+        assert t.get("/site/conversation", headers={"x-gestion-compte": signe()["x-gestion-compte"]}).status_code == 401
+        assert t.get("/site/conversation", headers={**signe(), "authorization": "Bearer " + "x" * 40}).status_code == 401
     assert agents["gestionnaire"].appels == [] and exp.envois == []
 
 
 def test_compte_inconnu_403(tmp_path):
     app, agents, _, _ = serveur(tmp_path)
     with TestClient(app) as t:
-        r = ecrire(t, {"compte": "inconnu", "texte": "Bonjour"})
+        r = ecrire(t, {"texte": "Bonjour"}, compte="inconnu")
         assert r.status_code == 403 and r.json() == {"erreur": "compte refusé"}
-        assert t.get("/site/conversation?compte=inconnu", headers=CLE).status_code == 403
-        assert t.get("/site/conversation", headers=CLE).status_code == 400  # sans compte
-        # Un numéro dans le compte n'est jamais pris pour une personne.
-        assert ecrire(t, {"compte": GREG, "texte": "Bonjour"}).status_code == 403
-        assert ecrire(t, {"compte": ["julien-essai"], "texte": "Bonjour"}).status_code == 400
-        # Ni numéro ni autre champ dans le corps.
-        assert ecrire(t, {"compte": "julien-essai", "texte": "Bonjour", "personne": GREG}).status_code == 400
+        assert lire(t, compte="inconnu").status_code == 403
+        # Un numéro n'a pas la forme d'un compte : l'en-tête est mal formé, jamais pris pour une personne.
+        assert ecrire(t, {"texte": "Bonjour"}, compte=GREG).status_code == 403
+        # Le compte ne passe plus dans le corps, ni rien d'autre que le texte.
+        assert ecrire(t, {"compte": "julien-essai", "texte": "Bonjour"}).status_code == 400
+        assert ecrire(t, {"texte": "Bonjour", "personne": GREG}).status_code == 400
     assert agents["gestionnaire"].appels == []
 
 
 def test_compte_non_gestionnaire_403(tmp_path):
     app, agents, _, _ = serveur(tmp_path)
     with TestClient(app) as t:
-        assert ecrire(t, {"compte": "visiteur-essai", "texte": "Bonjour"}).status_code == 403
-        assert t.get("/site/conversation?compte=visiteur-essai", headers=CLE).status_code == 403
+        assert ecrire(t, {"texte": "Bonjour"}, compte="visiteur-essai").status_code == 403
+        assert lire(t, compte="visiteur-essai").status_code == 403
     assert all(a.appels == [] for a in agents.values())
 
 
@@ -86,13 +109,13 @@ def test_sans_reglage_ou_reglage_illisible_aucun_compte(tmp_path):
         app, _, _, _ = serveur(tmp_path / str(i), comptes=comptes)
         with TestClient(app) as t:  # l'agent démarre quand même
             assert t.get("/sante").status_code == 200
-            assert ecrire(t, {"compte": "julien-essai", "texte": "Bonjour"}).status_code == 403
+            assert ecrire(t, {"texte": "Bonjour"}).status_code == 403
 
 
 def test_tour_rendu(tmp_path):
     app, agents, exp, url = serveur(tmp_path)
     with TestClient(app) as t:
-        r = ecrire(t, {"compte": "julien-essai", "texte": "  Combien de biens à Cologny ?  "})
+        r = ecrire(t, {"texte": "  Combien de biens à Cologny ?  "})
         t.portal.call(attendre(app))
         assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
         j = r.json()
@@ -107,7 +130,7 @@ def test_tour_rendu(tmp_path):
         assert [(m["sens"], m["genre"], m["texte"]) for m in fil] == [
             ("recu", "texte", "Combien de biens à Cologny ?"), ("envoye", "texte", "Douze biens à Cologny.")]
         assert fil[1]["quand"] == j["quand"]
-        h = t.get("/site/conversation?compte=julien-essai", headers=CLE).json()
+        h = lire(t).json()
         assert h["suite"] is None
         assert [(m["de"], m["texte"]) for m in h["messages"]] == [("greg", "Combien de biens à Cologny ?"), ("alix", "Douze biens à Cologny.")]
         assert h["messages"][1]["id"] == j["id"] and h["messages"][1]["quand"] == j["quand"]
@@ -117,7 +140,7 @@ def test_tour_en_echec_503(tmp_path):
     app, agents, exp, _ = serveur(tmp_path)
     agents["gestionnaire"].erreur = RuntimeError("panne")
     with TestClient(app) as t:
-        r = ecrire(t, {"compte": "julien-essai", "texte": "Bonjour"})
+        r = ecrire(t, {"texte": "Bonjour"})
         t.portal.call(attendre(app))
     assert r.status_code == 503 and r.json()["reponse"] and exp.envois == []
 
@@ -136,19 +159,19 @@ def test_historique_pagine(tmp_path):
         fil.noter(GREG, sens, genre, texte, debut + 5 + k * 50)
     fil.noter(VISITEUR, "recu", "texte", "Je cherche une villa", debut + 400)
     with TestClient(app) as t:
-        r = t.get("/site/conversation?compte=julien-essai", headers=CLE)
+        r = lire(t)
         assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
         p1 = r.json()
         assert [m["texte"] for m in p1["messages"]] == [f"message {i}" for i in range(5, 35)]
         assert p1["messages"][0] == {"id": p1["messages"][0]["id"], "de": "alix", "texte": "message 5", "quand": debut + 50}
         assert {m["de"] for m in p1["messages"]} == {"greg", "alix"}
         assert p1["suite"] == debut + 50
-        p2 = t.get(f"/site/conversation?compte=julien-essai&avant={p1['suite']}", headers=CLE).json()
+        p2 = lire(t, f"?avant={p1['suite']}").json()
         assert [m["texte"] for m in p2["messages"]] == [f"message {i}" for i in range(5)]
         assert [m["de"] for m in p2["messages"]] == ["greg", "alix", "greg", "alix", "greg"]
         assert p2["suite"] is None
         for mauvais in ("abc", "-1", "0", "nan", "inf"):
-            assert t.get(f"/site/conversation?compte=julien-essai&avant={mauvais}", headers=CLE).status_code == 400, mauvais
+            assert lire(t, f"?avant={mauvais}").status_code == 400, mauvais
 
 
 def test_debit_429(tmp_path, monkeypatch):
@@ -156,7 +179,7 @@ def test_debit_429(tmp_path, monkeypatch):
     monkeypatch.setattr(Conversations, "debit_libre", lambda self, personne, role: False)
     monkeypatch.setattr(Conversations, "debit_attente", lambda self, personne, role: 42)
     with TestClient(app) as t:
-        r = ecrire(t, {"compte": "julien-essai", "texte": "Bonjour"})
+        r = ecrire(t, {"texte": "Bonjour"})
     assert r.status_code == 429 and r.headers["retry-after"] == "42" and r.json()["attente"] == 42
     assert agents["gestionnaire"].appels == [] and exp.envois == []
 
@@ -165,10 +188,10 @@ def test_texte_4001_400_et_4000_passe(tmp_path):
     app, agents, _, _ = serveur(tmp_path)
     with TestClient(app) as t:
         for texte in ("", "   \n ", "a" * 4001, "😀" * 4001):
-            assert ecrire(t, {"compte": "julien-essai", "texte": texte}).status_code == 400, len(texte)
+            assert ecrire(t, {"texte": texte}).status_code == 400, len(texte)
         assert agents["gestionnaire"].appels == []
         for texte in ("a" * 4000, "😀" * 4000):  # en points de code, comme la gestion ; 16 000 octets en UTF-8
-            assert ecrire(t, {"compte": "julien-essai", "texte": texte}).status_code == 200
+            assert ecrire(t, {"texte": texte}).status_code == 200
             t.portal.call(attendre(app))
     assert len(agents["gestionnaire"].appels) == 2
 
@@ -177,9 +200,62 @@ def test_sans_cle_du_site_404(tmp_path):
     url = f"sqlite:///{tmp_path}/a.db"
     m = Monde(f"sqlite:///{tmp_path}/fsp.db")
     env = {"CLIENT_CONFIG": json.dumps(CONF_WA.model_dump(mode="json")), "DATABASE_URL": url, "META_APP_SECRET": SECRET,
-           "INTERNE_TOKEN": "interne", "GESTIONNAIRES": json.dumps({GREG: "greg@agence.ch"}), "SITE_COMPTES": json.dumps(COMPTES)}
+           "INTERNE_TOKEN": "interne", "GESTIONNAIRES": json.dumps({GREG: "greg@agence.ch"}), "SITE_COMPTES": json.dumps(COMPTES),
+           "SITE_PANNEAU_CLE": CLE_PANNEAU}
     app2 = creer(env, agent=FauxAgent("public"), agents={n: FauxAgent("x") for n in ("gestionnaire", "partenaire", "visiteur")},
                  expediteur=FauxExp(), attente=0.01, relations=m.relations)
     with TestClient(app2) as t:
-        assert ecrire(t, {"compte": "julien-essai", "texte": "Bonjour"}).status_code == 404
-        assert t.get("/site/conversation?compte=julien-essai", headers=CLE).status_code == 404
+        assert ecrire(t, {"texte": "Bonjour"}).status_code == 404
+        assert lire(t).status_code == 404
+
+
+def test_compte_signe(tmp_path):
+    """Le compte ne se croit que signé par la gestion, pour cette méthode, ce texte et maintenant ; un seul refus."""
+    app, agents, exp, _ = serveur(tmp_path)
+    maintenant = int(time.time())
+    with TestClient(app) as t:
+        # La clé du site seule, sans en-tête : ce que détient un site public. Ni POST ni GET.
+        assert ecrire(t, {"texte": "Bonjour"}, CLE).status_code == 403
+        assert t.get("/site/conversation", headers=CLE).status_code == 403
+        # Le compte dans l'adresse, comme avant : ignoré.
+        assert t.get("/site/conversation?compte=julien-essai", headers=CLE).status_code == 403
+        # La signature d'un autre compte, rejouée pour celui-ci.
+        autre = signe("visiteur-essai")["x-gestion-compte"].split(":")
+        assert t.get("/site/conversation", headers={**CLE, "x-gestion-compte": ":".join([autre[0], "julien-essai", *autre[2:]])}).status_code == 403
+        # Signée avec la clé du site, ou une autre.
+        assert lire(t, cle=CLE_SITE).status_code == 403
+        assert lire(t, cle="q" * 40).status_code == 403
+        # Échue, ou trop loin dans le futur ; juste dans la limite, elle passe.
+        assert lire(t, exp=maintenant - 2).status_code == 403
+        assert lire(t, exp=maintenant + 400).status_code == 403
+        assert lire(t, exp=maintenant + 290).status_code == 200
+        # Une échéance changée sans resigner.
+        bon = signe()["x-gestion-compte"].split(":")
+        assert t.get("/site/conversation", headers={**CLE, "x-gestion-compte": ":".join([bon[0], bon[1], str(int(bon[2]) + 1), bon[3]])}).status_code == 403
+        # Un POST dont le texte n'est pas celui qui a été signé.
+        assert ecrire(t, {"texte": "Bonjour"}, signe(methode="POST", texte="Bonsoir")).status_code == 403
+        # Un GET signé, rejoué en POST ; un POST signé, rejoué en GET.
+        assert ecrire(t, {"texte": "Bonjour"}, signe(methode="GET")).status_code == 403
+        assert t.get("/site/conversation", headers=signe(methode="POST", texte="Bonjour")).status_code == 403
+        # Mal formé : version, majuscules, signature courte, deux-points en trop.
+        for mauvais in ("v2:julien-essai:{e}:{s}", "v1:Julien-essai:{e}:{s}", "v1:julien-essai:{e}:{s}"[:-3] + "abc", "v1:julien-essai:{e}:{s}:x",
+                        "v1:julien-essai:0{e}:{s}", "v1:julien-essai:{e}:{S}"):
+            valeur = mauvais.format(e=bon[2], s=bon[3], S=bon[3].upper())
+            r = t.get("/site/conversation", headers={**CLE, "x-gestion-compte": valeur})
+            assert r.status_code == 403 and r.json() == {"erreur": "compte refusé"}, valeur
+        # Le bon en-tête passe, et les refus ne disent jamais lequel.
+        assert lire(t).status_code == 200
+    assert all(a.appels == [] for a in agents.values()) and exp.envois == []
+
+
+def test_cle_du_panneau_absente_courte_ou_cle_du_site_ferme(tmp_path):
+    for i, cle in enumerate((None, "", "p" * 31, CLE_SITE)):
+        (tmp_path / str(i)).mkdir()
+        app, agents, _, _ = serveur(tmp_path / str(i), cle_panneau=cle)
+        with TestClient(app) as t:  # l'agent démarre quand même
+            assert t.get("/sante").status_code == 200
+            # Même signé avec la clé posée (ou la clé du site), le panneau refuse.
+            signee = cle or CLE_PANNEAU
+            assert ecrire(t, {"texte": "Bonjour"}, signe(methode="POST", texte="Bonjour", cle=signee)).status_code == 403, cle
+            assert lire(t, cle=signee).status_code == 403, cle
+        assert agents["gestionnaire"].appels == []

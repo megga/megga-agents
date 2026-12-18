@@ -141,13 +141,13 @@ test("la clé du vocal (VOCAL_CLE) se range avec les autres secrets du client", 
   assert.deepEqual(stock.get("secrets"), { GESTION_CLE: "g", VOCAL_CLE: "v".repeat(40) });
 });
 
-test("les comptes du panneau d'Alix (SITE_COMPTES) se rangent avec les autres secrets du client", async () => {
+test("les comptes du panneau d'Alix (SITE_COMPTES) et la clé qui les signe (SITE_PANNEAU_CLE) se rangent avec les autres secrets du client", async () => {
   const stock = new Map([["secrets", { GESTION_CLE: "g" }]]);
   const ctx = { storage: { get: async (k) => stock.get(k), put: async (k, v) => stock.set(k, v) }, container: { running: false } };
   const a = new AgentEurope(ctx, {});
   const comptes = JSON.stringify({ "julien-essai": "+41790000001" });
-  assert.deepEqual(await a.poserSecrets({ SITE_COMPTES: comptes }), ["SITE_COMPTES"]);
-  assert.deepEqual(stock.get("secrets"), { GESTION_CLE: "g", SITE_COMPTES: comptes });
+  assert.deepEqual(await a.poserSecrets({ SITE_COMPTES: comptes, SITE_PANNEAU_CLE: "p".repeat(40) }), ["SITE_COMPTES", "SITE_PANNEAU_CLE"]);
+  assert.deepEqual(stock.get("secrets"), { GESTION_CLE: "g", SITE_COMPTES: comptes, SITE_PANNEAU_CLE: "p".repeat(40) });
 });
 
 test("les simples accusés de Meta ne réveillent pas le conteneur ; un envoi refusé, si", () => {

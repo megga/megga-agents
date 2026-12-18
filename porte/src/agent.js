@@ -154,7 +154,8 @@ export async function jetonInterne(admin, nom) {
 // Les secrets propres à un client, posés par la route d'administration : pour un client qui a des rôles et une gestion de site (lot 7.1) ses gestionnaires et la clé de sa gestion, et celle de son site
 // pour /site/… (lot 7.4), et la clé du vocal que l'agent dit de lui-même à la demande de l'équipe (/vocal, VOCAL_CLE,
 // reprise d'Alix FSP le 17.11.2026), et les comptes du panneau d'Alix de la gestion reliés à leur personne (SITE_COMPTES,
-// {"compte": "+41…"}, 18.12.2026).
+// {"compte": "+41…"}, 18.12.2026), et la clé qui signe le compte de ce panneau (SITE_PANNEAU_CLE, la même valeur que
+// GESTION_PANNEAU_CLE de la gestion, jamais SITE_CLE).
 // Cloudflare refuse au conteneur une variable d'environnement de plus de 16 000 octets (journal du 17.11.2026 :
 // « the size of the env variable exceeds the limit of 16000 bytes »). Une configuration plus longue (consignes,
 // accueil, oral) part en parties, CLIENT_CONFIG_1 à CLIENT_CONFIG_<n>, que le noyau recolle (noyau/app.py).
@@ -180,7 +181,7 @@ export function variablesDeConfiguration(config) {
 // conteneur ; celles qu'un objet garde d'avant (DATABASE_URL sur Neon, DATABASE_URL_NEON gardée pour le retour arrière)
 // sont effacées de son stockage au démarrage suivant de son service (oublierNeon).
 export const ADRESSES_DE_BASE = ["DATABASE_URL", "DATABASE_URL_NEON"];
-export const SECRETS_CLIENT = ["GESTIONNAIRES", "GESTION_CLE", "SITE_CLE", "VOCAL_CLE", "SITE_COMPTES"];
+export const SECRETS_CLIENT = ["GESTIONNAIRES", "GESTION_CLE", "SITE_CLE", "VOCAL_CLE", "SITE_COMPTES", "SITE_PANNEAU_CLE"];
 // COMPOSIO_API_KEY : le projet Composio de MEGGA, où chaque client connecte ses comptes (noyau/composio.py).
 // CLOUDFLARE_BROWSER_TOKEN et CLOUDFLARE_ACCOUNT_ID : le rendu dans un navigateur d'une annonce lue d'après son lien
 // (packs/immobilier/lien.py) ; absents, ce lecteur l'est aussi.
