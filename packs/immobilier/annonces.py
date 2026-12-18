@@ -47,6 +47,7 @@ EQUIPEMENTS = ("air-conditioner", "cable-tv", "chimney", "dish-washer", "elevato
                "pet-friendly", "pool", "refrigerator", "security-cameras", "smoking-area", "sports-fields")
 DEVISES = ("CHF", "EUR", "AED")
 PERIODES = ("mois", "semaine", "jour", "an")
+STATUTS_RECHERCHE = ("active", "en-attente", "suspendue", "conclue")  # STATUTS de gestion/clients.mjs du site
 MOTS = ("Leman", "Cedre", "Rive", "Jura", "Saleve", "Bise", "Voile", "Phare", "Iris", "Ambre", "Opale", "Saphir", "Topaze",
         "Azur", "Nacre", "Perle", "Chene", "Erable", "Tilleul", "Olivier", "Lavande", "Glycine", "Riviera", "Lavaux",
         "Coteau", "Verger", "Jardin", "Terrasse", "Horizon", "Aurore", "Zenith", "Boreal")
@@ -3090,6 +3091,14 @@ def outils(s: Services) -> list:
             mitoyen: faux s'il ne veut pas de maison mitoyenne, vrai s'il l'accepte.
             notes: ce que le client a dit d'autre.
         """
+        return await enregistrer_recherche(run_context, id, client, transaction, communes, types, budget_min, budget_max, devise,
+                                           periode, chambres_min, surface_min, sdb_min, terrain_min, piscine, vue, mitoyen, notes)
+
+    async def enregistrer_recherche(run_context: RunContext, id: str, client: dict | None, transaction: str, communes: list[str] | None,
+                                    types: list[str] | None, budget_min: int | None, budget_max: int | None, devise: str, periode: str,
+                                    chambres_min: int | None, surface_min: int | None, sdb_min: int | None, terrain_min: int | None,
+                                    piscine: bool | None, vue: str, mitoyen: bool | None, notes: str, suivi: dict | None = None) -> str:
+        """Le corps de recherche_client ; `suivi` (panneau allumé seulement) part tel quel dans corps["suivi"]."""
         _, compte = qui(run_context)
         criteres = {k: v for k, v in {"transaction": transaction or None, "communes": (communes or [])[:20] or None,
                                       "types": types or None, "budgetMin": budget_min, "budgetMax": budget_max,
@@ -3097,6 +3106,8 @@ def outils(s: Services) -> list:
                                       "surface": surface_min, "sdb": sdb_min, "terrain": terrain_min, "piscine": piscine,
                                       "vue": (vue.strip().lower() or None) if vue else None, "mitoyen": mitoyen}.items() if v is not None}
         corps = {k: v for k, v in {"client": client, "criteres": criteres or None, "notes": notes or None}.items() if v}
+        if suivi:
+            corps["suivi"] = suivi
         if not id and not (client or {}).get("nom"):
             raise ValueError("Il me faut au moins le nom du client.")
         r = await g(compte, "PUT" if id else "POST", f"/clients/recherches/{id}" if id else "/clients/recherches", corps=corps)
@@ -3111,6 +3122,71 @@ def outils(s: Services) -> list:
         suite = f"{n} bien(s) correspondent : biens_pour_recherche pour les voir." if n else "Aucun bien ne correspond pour l'instant."
         return (f"Recherche {'modifiée' if id else 'enregistrée'} dans la gestion (id {rech.get('id')}) : "
                 f"{(rech.get('client') or {}).get('nom', '')}, {resume_criteres(rech.get('criteres') or {})}. {suite}")
+
+    def suivi_de(statut: str, dernier_contact: str, relance: str) -> dict:
+        """Le suivi d'une recherche tel que la gestion l'attend (suiviDe de gestion/clients.mjs) : les seuls champs donnés."""
+        import datetime as dt
+        from zoneinfo import ZoneInfo
+
+        def date(v: str, champ: str) -> str:
+            try:
+                if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+                    return dt.date.fromisoformat(v).isoformat()
+            except ValueError:
+                pass
+            raise ValueError(f"{champ} : une date AAAA-MM-JJ")
+
+        suivi = {}
+        if statut := (statut or "").strip():
+            suivi["statut"] = normaliser(statut).replace(" ", "-")
+            if suivi["statut"] not in STATUTS_RECHERCHE:
+                raise ValueError(f"statut : {', '.join(STATUTS_RECHERCHE)}")
+        if dernier := (dernier_contact or "").strip():
+            suivi["dernierContact"] = (dt.datetime.now(ZoneInfo(s.fuseau)).date().isoformat()
+                                       if normaliser(dernier).replace("’", "'") == "aujourd'hui" else date(dernier, "dernier_contact"))
+        if relance := (relance or "").strip():
+            suivi["relance"] = None if normaliser(relance) == "aucune" else date(relance, "relance")
+        return suivi
+
+    async def recherche_client_panneau(run_context: RunContext, id: str = "", client: dict | None = None, transaction: str = "",
+                                       communes: list[str] | None = None, types: list[str] | None = None, budget_min: int | None = None,
+                                       budget_max: int | None = None, devise: str = "", periode: str = "", chambres_min: int | None = None,
+                                       surface_min: int | None = None, sdb_min: int | None = None, terrain_min: int | None = None,
+                                       piscine: bool | None = None, vue: str = "", mitoyen: bool | None = None, notes: str = "",
+                                       statut: str = "", dernier_contact: str = "", relance: str = "") -> str:
+        """Enregistre (ou modifie) la recherche d'un client dans la gestion, et dit quels biens y correspondent.
+        Les biens qui y répondront ensuite, le courtier les apprend de lui-même le matin et le soir.
+
+        Args:
+            id: l'identifiant d'une recherche existante, pour la modifier.
+            client: {nom, telephone, email} ; le nom est exigé pour une nouvelle recherche.
+            transaction: vente ou location.
+            communes: les communes voulues (20 au plus).
+            types: maison, appartement, immeuble, terrain ou bureau.
+            budget_min: le budget minimum (0 l'efface).
+            budget_max: le budget maximum (0 l'efface).
+            devise: CHF, EUR ou AED.
+            periode: mois, semaine, jour ou an, pour une location.
+            chambres_min: le nombre de chambres minimum (0 l'efface).
+            surface_min: la surface minimum en m² (0 l'efface).
+            sdb_min: le nombre de salles de bains minimum (0 l'efface).
+            terrain_min: la surface de terrain minimum en m² (0 l'efface).
+            piscine: vrai s'il veut une piscine, faux pour l'effacer.
+            vue: lac, mer, montagne ou degagee, s'il veut une vue (« aucune » l'efface).
+            mitoyen: faux s'il ne veut pas de maison mitoyenne, vrai s'il l'accepte.
+            notes: ce que le client a dit d'autre.
+            statut: le suivi de la recherche : active, en-attente, suspendue ou conclue.
+            dernier_contact: le jour du dernier échange avec le client, AAAA-MM-JJ, ou « aujourd'hui ».
+            relance: le jour où le relancer, AAAA-MM-JJ (« aucune » l'efface).
+        """
+        suivi = suivi_de(statut, dernier_contact, relance)
+        return await enregistrer_recherche(run_context, id, client, transaction, communes, types, budget_min, budget_max, devise,
+                                           periode, chambres_min, surface_min, sdb_min, terrain_min, piscine, vue, mitoyen, notes,
+                                           suivi=suivi)
+
+    recherche_client_panneau.__name__ = recherche_client_panneau.__qualname__ = "recherche_client"
+    if getattr(getattr(s.gestion, "reglage", None), "panneau", False):
+        recherche_client = recherche_client_panneau  # noqa: F811
 
     async def lister_recherches_clients(run_context: RunContext, client: str = "") -> str:
         """Liste les recherches des clients enregistrées dans la gestion.

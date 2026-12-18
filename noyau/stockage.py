@@ -1154,6 +1154,16 @@ class Rappels:
             lignes = c.execute(select(t).where(t.c.personne == personne, t.c.etat.in_(("attente", "differe"))).order_by(t.c.quand))
             return [dict(l._mapping) for l in lignes]
 
+    def recents(self, personne: str, depuis: float, limite: int = 50) -> list[dict]:
+        """Les rappels de cette personne pour le panneau d'Alix de la gestion : ceux en attente, et ceux envoyés ou différés
+        dont l'heure est après `depuis`, du plus récent au plus ancien, `limite` au plus ; rend {id, texte, quand, etat}."""
+        t = self._t
+        condition = or_(t.c.etat == "attente", and_(t.c.etat.in_(("envoye", "differe")), t.c.quand >= depuis))
+        with self._e.connect() as c:
+            lignes = c.execute(select(t.c.id, t.c.texte, t.c.quand, t.c.etat).where(t.c.personne == personne, condition)
+                               .order_by(t.c.quand.desc(), t.c.id.desc()).limit(limite))
+            return [dict(l._mapping) for l in lignes]
+
     def annuler(self, personne: str, ident: str) -> bool:
         t = self._t
         with ecriture(self._e) as c:
@@ -2150,7 +2160,7 @@ class Fil:
             Column("personne", String(PERSONNE), nullable=False),
             Column("quand", Float, nullable=False),
             Column("sens", String(8), nullable=False),  # recu, envoye
-            Column("genre", String(12), nullable=False),  # texte, vocal, rappel, modele
+            Column("genre", String(12), nullable=False),  # texte, vocal, rappel, modele, trace (le panneau de la gestion)
             Column("texte", Text, nullable=False, default=""),
             Index("ix_megga_fil_personne_quand", "personne", "quand"),  # le fil d'une personne, le plus récent d'abord (5.8)
         )
@@ -2210,6 +2220,21 @@ class Fil:
         t = self._t
         with self._e.connect() as c:
             lignes = list(c.execute(select(t.c.quand, t.c.sens, t.c.genre, t.c.texte).where(t.c.personne == personne)
+                                    .order_by(t.c.quand.desc(), t.c.id.desc()).limit(limite)))
+        return [dict(l._mapping) for l in reversed(lignes)]
+
+    def traces(self, personne: str, limite: int = 5) -> list[dict]:
+        """Les traces (genre `trace`, écrites par le panneau de la gestion) de cette personne depuis son dernier message reçu,
+        les `limite` plus récentes, de la plus ancienne à la plus récente ; rend {quand, texte}."""
+        from sqlalchemy import func
+
+        t = self._t
+        with self._e.connect() as c:
+            dernier = c.execute(select(func.max(t.c.quand)).where(t.c.personne == personne, t.c.sens == "recu")).scalar()
+            condition = [t.c.personne == personne, t.c.genre == "trace", t.c.texte != ""]
+            if dernier is not None:
+                condition.append(t.c.quand > dernier)
+            lignes = list(c.execute(select(t.c.quand, t.c.texte).where(*condition)
                                     .order_by(t.c.quand.desc(), t.c.id.desc()).limit(limite)))
         return [dict(l._mapping) for l in reversed(lignes)]
 

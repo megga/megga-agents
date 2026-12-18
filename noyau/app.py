@@ -62,11 +62,16 @@ Routes :
                        pendant le tour (noyau/panneau.py) ; cartes : [{genre: bien|client, ref}], les biens et recherches
                        touchés, quatre au plus (vide sans tour)
   GET  /site/conversation[?avant=] son fil, 30 messages par page : {messages: [{id, de, texte, quand}], suite}
-                       Les deux : clé SITE_CLE, puis le compte signé par la gestion, en-tête X-Gestion-Compte
-                       v1:<compte>:<exp>:<signature>, exp en secondes Unix, signature le HMAC-SHA256 hexadécimal (clé
-                       SITE_PANNEAU_CLE) de v1, compte, exp, GET ou POST et le SHA-256 hexadécimal du texte (vide pour un
-                       GET), joints par des retours à la ligne ; en-tête absent, mal formé, signature fausse, échu, à plus
-                       de 300 s, compte inconnu ou pas gestionnaire : 403, sans dire lequel
+  POST /site/conversation/trace {texte} un message d'Alix (500 caractères au plus) ajouté au fil, sans tour ni envoi
+                       WhatsApp : {id, quand}
+  GET  /site/rappels   ses rappels en attente, et envoyés ou différés des 7 derniers jours, 50 au plus, et l'heure d'un
+                       rappel sans heure dite (celle du client) : {rappels: [{id, texte, quand, etat}], heure}
+                       Les quatre : clé SITE_CLE, puis le compte signé par la gestion, en-tête X-Gestion-Compte
+                       v2:<compte>:<exp>:<signature>, exp en secondes Unix, signature le HMAC-SHA256 hexadécimal (clé
+                       SITE_PANNEAU_CLE) de v2, compte, exp, GET ou POST, la route sans paramètres (/site/conversation,
+                       /site/conversation/trace, /site/rappels) et le SHA-256 hexadécimal du texte (vide pour un GET),
+                       joints par des retours à la ligne ; en-tête absent, mal formé, signature fausse, échu, à plus de
+                       300 s, compte inconnu ou pas gestionnaire : 403, sans dire lequel
   POST /vocal          {numero, texte} un vocal que l'agent dit de lui-même à un gestionnaire (clé VOCAL_CLE)
   GET  /interne/cles             les clés des logiciels, sans empreinte (jeton INTERNE_TOKEN)
   POST /interne/cles             {id, logiciel, empreinte, par_minute} une clé créée par l'atelier
@@ -143,13 +148,18 @@ EFFACEMENT_SECOND_S = 60.0
 BROUILLON_FICHE_OCTETS = 256 * 1024
 # Le panneau d'Alix de la gestion (/site/conversation) : un corps de 32 Kio au plus (4 000 caractères, jusqu'à 4 octets
 # chacun en UTF-8, 6 pour un caractère de contrôle échappé en JSON), 30 messages par page, et les genres du fil qu'il
-# montre (un vocal : sa transcription, ou le texte qu'Alix a dit).
+# montre (un vocal : sa transcription, ou le texte qu'Alix a dit ; un rappel envoyé en texte libre, lot 3 du panneau).
+# La trace d'une action (/site/conversation/trace) : 500 caractères au plus. Les rappels (/site/rappels) : ceux en
+# attente, et les envoyés ou différés des 7 derniers jours, 50 au plus.
 CORPS_CONVERSATION = 32 * 1024
 PAGE_DU_PANNEAU = 30
-GENRES_DU_PANNEAU = ("texte", "vocal")
+GENRES_DU_PANNEAU = ("texte", "vocal", "rappel", "trace")
+TRACE_MAX = 500
+RAPPELS_JOURS = 7
+RAPPELS_DU_PANNEAU = 50
 # Le compte signé du panneau (X-Gestion-Compte) : sa forme, la longueur de sa clé, l'avance qu'on tolère à l'échéance
 # (la gestion signe pour 120 s ; au-delà de 300 s, ce n'est pas elle).
-COMPTE_SIGNE = re.compile(r"v1:([a-z0-9][a-z0-9._-]{0,79}):([1-9][0-9]{0,11}):([0-9a-f]{64})")
+COMPTE_SIGNE = re.compile(r"v2:([a-z0-9][a-z0-9._-]{0,79}):([1-9][0-9]{0,11}):([0-9a-f]{64})")
 CLE_PANNEAU_MIN = 32
 AVANCE_DU_PANNEAU_S = 300
 EN_FOND: set = set()
@@ -939,9 +949,10 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(503, "journal hors service")
         return JSONResponse(j, headers={"cache-control": "no-store"})
 
-    def compte_signe(requete: Request, methode: str, texte: str | None) -> str | None:
-        """Le compte de la gestion, s'il arrive signé par elle (X-Gestion-Compte, clé SITE_PANNEAU_CLE) pour cette méthode et
-        ce texte (None pour un GET), et pas échu ; sinon None. Qui n'a que la clé du site ne peut pas le donner."""
+    def compte_signe(requete: Request, methode: str, chemin: str, texte: str | None) -> str | None:
+        """Le compte de la gestion, s'il arrive signé par elle (X-Gestion-Compte, clé SITE_PANNEAU_CLE) pour cette méthode,
+        cette route (`chemin`, sans paramètres) et ce texte (None pour un GET), et pas échu ; sinon None. Qui n'a que la clé
+        du site ne peut pas le donner, et une signature faite pour une route ne vaut pas pour une autre."""
         if not cle_panneau:
             return None
         m = COMPTE_SIGNE.fullmatch(requete.headers.get("x-gestion-compte") or "")
@@ -952,7 +963,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             empreinte = "" if texte is None else hashlib.sha256(texte.encode("utf-8")).hexdigest()
         except UnicodeEncodeError:  # un demi-caractère isolé : la gestion n'en envoie pas
             return None
-        message = f"v1\n{compte}\n{exp}\n{methode}\n{empreinte}".encode()
+        message = f"v2\n{compte}\n{exp}\n{methode}\n{chemin}\n{empreinte}".encode()
         attendu = hmac.new(cle_panneau.encode(), message, hashlib.sha256).hexdigest()
         if not hmac.compare_digest(attendu.encode(), signature.encode()):
             return None
@@ -961,10 +972,11 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return None
         return compte
 
-    async def personne_du_panneau(requete: Request, methode: str, texte: str | None = None) -> tuple[str | None, JSONResponse | None]:
+    async def personne_du_panneau(requete: Request, methode: str, chemin: str,
+                                  texte: str | None = None) -> tuple[str | None, JSONResponse | None]:
         """La personne gestionnaire reliée au compte signé par la gestion (SITE_COMPTES), jamais un numéro venu de la requête.
         Un seul refus, quelle que soit la vérification qui échoue."""
-        compte = compte_signe(requete, methode, texte)
+        compte = compte_signe(requete, methode, chemin, texte)
         personne = comptes_du_site.get(compte) if compte else None
         if personne is None or await asyncio.to_thread(personnes.role, personne) != "gestionnaire":
             return None, erreur(403, "compte refusé")
@@ -979,8 +991,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
 
         Lot 2 du panneau : le corps peut porter `tour` (32 hexadécimaux, tiré par la gestion, pas signé : il ne fait que
         marquer). Le tour s'exécute alors dans panneau.dans_le_tour : chaque appel à la gestion porte x-alix-tour, et la
-        réponse rend `cartes`, les biens et recherches de clients touchés. La signature du compte porte toujours sur le
-        texte seul."""
+        réponse rend `cartes`, les biens et recherches de clients touchés. La signature du compte porte sur le texte
+        et sur la route, pas sur le tour."""
         if licence_echue():
             return erreur(503, "licence échue")
         donnees, refus = await site(requete, corps_max=CORPS_CONVERSATION)
@@ -995,7 +1007,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if not isinstance(texte, str) or not texte.strip() or len(texte) > entree_api.TEXTE_MAX:
             return erreur(400, f"texte : de 1 à {entree_api.TEXTE_MAX} caractères")
         # L'empreinte signée est celle du texte reçu, tel quel.
-        personne, refus = await personne_du_panneau(requete, "POST", texte)
+        personne, refus = await personne_du_panneau(requete, "POST", "/site/conversation", texte)
         if refus is not None:
             return refus
         role = "gestionnaire"
@@ -1023,8 +1035,9 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
     @app.get("/site/conversation")
     async def site_conversation_fil(requete: Request, avant: str = ""):
         """Le fil de la personne reliée au compte, pour le panneau : ses messages écrits ou dits (texte, vocal transcrit)
-        et ceux d'Alix (texte, vocal), du plus ancien au plus récent, 30 par page ; `suite` : l'`avant` de la page plus
-        ancienne, ou null. Les fiches, vidéos, photos, modèles Meta, rappels et listes envoyés n'y sont pas."""
+        et ceux d'Alix (texte, vocal, rappel envoyé en texte libre), du plus ancien au plus récent, 30 par page ; `suite` :
+        l'`avant` de la page plus ancienne, ou null. Les fiches, vidéos, photos, modèles Meta et listes envoyés n'y sont
+        pas."""
         if relations is None or len(cle_site) < 32:
             return erreur(404, "introuvable")
         jeton = (requete.headers.get("authorization") or "").removeprefix("Bearer ").strip()
@@ -1038,7 +1051,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                 borne = None
             if borne is None or not math.isfinite(borne) or borne <= 0:
                 return erreur(400, "avant : un nombre")
-        personne, refus = await personne_du_panneau(requete, "GET")
+        personne, refus = await personne_du_panneau(requete, "GET", "/site/conversation")
         if refus is not None:
             return refus
         if conversations.fil is None:
@@ -1049,6 +1062,56 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                     for l in reversed(page) if l["sens"] in ("recu", "envoye")]
         suite = page[-1]["quand"] if len(lignes) > PAGE_DU_PANNEAU else None
         return JSONResponse({"messages": messages, "suite": suite}, headers={"cache-control": "no-store"})
+
+    @app.post("/site/conversation/trace")
+    async def site_conversation_trace(requete: Request):
+        """La trace d'une action faite depuis le panneau d'Alix de la gestion (lot 3 du panneau, 18.12.2026) : un message
+        d'Alix ajouté au fil de la personne reliée au compte. Ni tour d'agent, ni envoi WhatsApp, ni fenêtre de 24 heures.
+        La signature du compte porte sur le texte et sur cette route : celle d'un tour n'y vaut pas. Le débit de la personne
+        est lu, pas compté : une trace ne prend pas la place d'un tour. Genre `trace` dans le fil : le prochain tour du
+        panneau la relit (Conversations.repondre_api), le résumé du fil l'étiquette « Gestion » ; GET /site/conversation la
+        rend comme un message d'Alix."""
+        if licence_echue():
+            return erreur(503, "licence échue")
+        donnees, refus = await site(requete, corps_max=CORPS_CONVERSATION)
+        if refus is not None:
+            return refus
+        if set(donnees) != {"texte"}:
+            return erreur(400, "corps : {texte}")
+        texte = donnees["texte"]
+        if not isinstance(texte, str) or not texte.strip() or len(texte) > TRACE_MAX:
+            return erreur(400, f"texte : de 1 à {TRACE_MAX} caractères")
+        personne, refus = await personne_du_panneau(requete, "POST", "/site/conversation/trace", texte)
+        if refus is not None:
+            return refus
+        if not conversations.debit_libre(personne, "gestionnaire"):
+            attente = conversations.debit_attente(personne, "gestionnaire")
+            return erreur(429, "trop de messages pour cette personne", {"retry-after": str(attente), "cache-control": "no-store"},
+                          attente=attente)
+        trace = await conversations.noter_trace(personne, texte.strip())
+        if trace is None:
+            return erreur(503, "fil hors service")
+        return JSONResponse(trace, headers={"cache-control": "no-store"})
+
+    @app.get("/site/rappels")
+    async def site_rappels(requete: Request):
+        """Les rappels de la personne reliée au compte, pour le panneau d'Alix de la gestion (lot 3 du panneau) : ceux en
+        attente, et ceux envoyés ou différés des sept derniers jours, du plus récent au plus ancien, 50 au plus. Le rappel,
+        lui, part toujours sur WhatsApp."""
+        if relations is None or len(cle_site) < 32:
+            return erreur(404, "introuvable")
+        jeton = (requete.headers.get("authorization") or "").removeprefix("Bearer ").strip()
+        if not hmac.compare_digest(jeton.encode(), cle_site.encode()):
+            return erreur(401, "clé refusée")
+        personne, refus = await personne_du_panneau(requete, "GET", "/site/rappels")
+        if refus is not None:
+            return refus
+        if conversations.rappels is None:
+            return erreur(503, "rappels hors service")
+        depuis = time.time() - RAPPELS_JOURS * 86_400
+        lignes = await asyncio.to_thread(conversations.rappels.recents, personne, depuis, RAPPELS_DU_PANNEAU)
+        # L'heure d'un rappel sans heure dite (rappels.heure du client) : la gestion y reporte « Plus tard » (lot 3).
+        return JSONResponse({"rappels": lignes, "heure": conversations.conf.rappels.heure}, headers={"cache-control": "no-store"})
 
     # Les services des annonces : ceux de l'agent, ou ceux des relations passées à creer (essais).
     services_fiche = services if services is not None else getattr(getattr(relations, "reseau", None), "s", None)

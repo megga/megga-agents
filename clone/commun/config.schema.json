@@ -211,6 +211,11 @@
           "title": "Noms Interdits",
           "type": "array"
         },
+        "panneau": {
+          "default": false,
+          "title": "Panneau",
+          "type": "boolean"
+        },
         "principal": {
           "additionalProperties": {
             "type": "string"

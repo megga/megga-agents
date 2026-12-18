@@ -107,6 +107,11 @@ DONNEES = ("Ce que des visiteurs et le formulaire du site ont écrit est entre l
            "transmets rien qu'il n'a pas demandé lui-même dans son message.")
 
 
+def chiffres_internationaux(tel) -> str:
+    """Un numéro écrit à la main (« 079… », « 0041… », « +41 79 … ») en chiffres du format international ; vide sans numéro."""
+    return chiffres(numero_international(tel) or tel or "")
+
+
 def jour(t: float, fuseau: str) -> str:
     return dt.datetime.fromtimestamp(t, ZoneInfo(fuseau)).date().isoformat()
 
@@ -676,6 +681,8 @@ class Visiteurs:
 
     def outils_gestionnaire(self) -> list:
         s = self.s
+        # Le panneau d'Alix en service (gestion.panneau) : un bien envoyé s'inscrit dans la recherche du client.
+        panneau = bool(getattr(getattr(s.gestion, "reglage", None), "panneau", False))
 
         def gestionnaire(rc: RunContext) -> str:
             personne = getattr(rc, "user_id", None) or ""
@@ -858,7 +865,8 @@ class Visiteurs:
             await asyncio.to_thread(s.etats.ecrire, moi, "envoi_a_confirmer", {"numero": vers, "nom": court(nom, 80), "langue": langue,
                                                                                "texte": corps, "sujet": sujet, "document": document,
                                                                                "secret": slug if secret else "", "quand": time.time(),
-                                                                               "tour": tour_de(run_context)})
+                                                                               "tour": tour_de(run_context),
+                                                                               **({"inscrire": slug} if panneau and slug else {})})
             if document:
                 avant = (["Elle sera précédée de ce message :", "--- début du message ---", corps, "--- fin du message ---"]
                          if corps else [])
@@ -917,8 +925,29 @@ class Visiteurs:
                 note = (note + "\n" if note else "") + f"(La fiche PDF du bien lui a été envoyée : {document['legende'] or document['nom']}.)"
             await self.noter_message(vers, note, remis=True)
             if etat == "libre":
+                # Le bien est parti au numéro : la gestion l'inscrit dans la recherche de ce client (panneau allumé).
+                if attente.get("inscrire") and not await inscrire_envoi(moi, vers, attente["inscrire"]):
+                    return (f"Message envoyé à {nom}. Dis-le en une phrase, sans le répéter. L'envoi n'a pas pu être noté dans la "
+                            "recherche du client, dans la gestion.")
                 return f"Message envoyé à {nom}. Dis-le en une phrase, sans le répéter."
             return f"{nom} n'a pas écrit depuis 24 heures : le message d'ouverture est parti, et ton texte part dès sa réponse. Dis-le en une phrase."
+
+        async def inscrire_envoi(moi: str, vers: str, slug: str) -> bool:
+            """Le bien envoyé, inscrit dans la seule recherche dont le client a ce numéro (chiffres internationaux) ; aucune ou
+            plusieurs : rien n'est inscrit. Faux seulement si la gestion n'a pas pu le noter."""
+            compte = s.personnes.compte(moi)
+            try:
+                recherches = (await s.gestion.appel(compte, "GET", "/clients")).get("recherches") or []
+                siennes = [r for r in recherches if isinstance(r, dict) and chiffres_internationaux((r.get("client") or {}).get("telephone"))
+                           == chiffres(vers)]
+                if len(siennes) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(siennes[0].get("id") or "")):
+                    return True
+                await s.gestion.appel(compte, "POST", f"/clients/recherches/{siennes[0]['id']}/envois",
+                                      corps={"slug": slug, "date": self.aujourdhui()})
+            except Exception as e:  # noqa: BLE001
+                log.warning("envoi non inscrit dans la recherche du client (%s)", type(e).__name__)
+                return False
+            return True
 
         async def designer(qui: str) -> tuple[str | None, str, str]:
             """(numéro, nom, texte d'erreur) d'après un numéro entier, ou le nom d'un partenaire ou d'un numéro bloqué."""
