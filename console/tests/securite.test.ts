@@ -460,7 +460,7 @@ describe("les alertes", () => {
     await prouverParCourriel(cookie);
     await poster(routeNom, "/api/clone/nom", cookie, { prenom: "Marie" });
     await vi.waitFor(() => expect(etat.courriels.at(-1)?.sujet).toBe(sujetDe("s-modif", "Prénom changé")));
-    expect(etat.courriels.at(-1)!.texte).toContain("Besoin d'aide ? support@megga.ai");
+    expect(etat.courriels.at(-1)!.texte).toContain("Aide\u00a0: support@megga.ai");
     expect(etat.courriels.at(-1)!.html).toContain("mailto:support@megga.ai");
     expect(etat.courriels.at(-1)!.texte + etat.courriels.at(-1)!.html).not.toContain("securite@megga.ai");
   });

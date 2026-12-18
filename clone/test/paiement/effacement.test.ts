@@ -40,7 +40,7 @@ const etatStripe = async (): Promise<Json> => (await (await faux("/__etat")).jso
 const changer = async (sub: string, o: Json): Promise<Json> => (await (await faux(`/__abonnement/${sub}`, o)).json()) as Json;
 const courriels = async (): Promise<Json[]> => (await (await env.FAUX.fetch("https://x/__courriels")).json()) as Json[];
 const veilles = async () => (await courriels()).filter((c) => c.sujet === "Votre compte est en veille");
-const avisEnvoyes = async () => (await courriels()).filter((c) => String(c.sujet).startsWith("Votre compte sera effacé le "));
+const avisEnvoyes = async () => (await courriels()).filter((c) => String(c.sujet).replace(/\u00A0/g, " ").startsWith("Votre compte sera effacé le "));
 
 async function evenement(type: string, object: Json) {
   const corps = JSON.stringify({ id: `evt_${crypto.randomUUID()}`, type, data: { object } });
