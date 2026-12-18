@@ -41,4 +41,4 @@ Aucune tâche.
 
 ## À savoir pour la suite
 
-N1 est fini : la suppression des anciennes versions déployées peut commencer.
+Suppression des anciennes versions déployées, commencée le 18.12.2026 (décidé par Julien). Les versions de Workers ne se suppriment pas : Cloudflare garde les 100 dernières et efface seul les plus vieilles de 30 jours. Ce qui s'accumule, ce sont les images de conteneurs, une par « remplacer ». Console : 87 images retirées du registre, restent `743913ab` (en service, `47f1d22`) et les trois d'avant (`43abba98`, `56752047`, `025172fa`). Restent à trancher par Julien : les images de la porte (environ 94 par cellule, Four Seasons Properties dedans) et de l'atelier, la console du banc (`megga-console-banc`, encore déployée par `banc/scenario_phase6.mjs`), la beta du clone de Thomas (`clone-beta.megga.ai`, jamais fusionnée). Aucune base D1, R2 ou KV n'est touchée.
