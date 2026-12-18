@@ -451,7 +451,17 @@ def test_rappels_de_la_personne(tmp_path):
     assert r.json() == {"rappels": [
         {"id": attente, "texte": "Appeler le notaire", "quand": maintenant + jour, "etat": "attente"},
         {"id": differe, "texte": "Visite de la villa A", "quand": maintenant - 3600, "etat": "differe"},
-        {"id": envoye, "texte": "Relancer M. Durand", "quand": maintenant - 2 * jour, "etat": "envoye"}]}
+        {"id": envoye, "texte": "Relancer M. Durand", "quand": maintenant - 2 * jour, "etat": "envoye"}],
+        "heure": CONF_WA.rappels.heure}
+
+
+def test_rappels_rendent_l_heure_du_client(tmp_path):
+    """L'heure d'un rappel sans heure dite (rappels.heure) : la gestion y reporte « Plus tard » d'une ligne d'« À traiter »."""
+    app, _, _, _ = serveur(tmp_path, rappels=True)
+    app.state.conversations.conf = app.state.conversations.conf.model_copy(
+        update={"rappels": app.state.conversations.conf.rappels.model_copy(update={"heure": "09:00"})})
+    with TestClient(app) as t:
+        assert lire_rappels(t).json()["heure"] == "09:00"
 
 
 def test_rappels_au_plus_50(tmp_path):

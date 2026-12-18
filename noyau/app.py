@@ -1105,7 +1105,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(503, "rappels hors service")
         depuis = time.time() - RAPPELS_JOURS * 86_400
         lignes = await asyncio.to_thread(conversations.rappels.recents, personne, depuis, RAPPELS_DU_PANNEAU)
-        return JSONResponse({"rappels": lignes}, headers={"cache-control": "no-store"})
+        # L'heure d'un rappel sans heure dite (rappels.heure du client) : la gestion y reporte « Plus tard » (lot 3).
+        return JSONResponse({"rappels": lignes, "heure": conversations.conf.rappels.heure}, headers={"cache-control": "no-store"})
 
     # Les services des annonces : ceux de l'agent, ou ceux des relations passées à creer (essais).
     services_fiche = services if services is not None else getattr(getattr(relations, "reseau", None), "s", None)
