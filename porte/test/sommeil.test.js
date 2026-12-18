@@ -805,3 +805,31 @@ test("un client hors de la liste s'endort comme avant ; retiré de la liste, un 
   assert.equal(b.conteneur.running, false);
   assert.equal(b.stock.get("sommeil_doux"), true);
 });
+
+test("un client toujours éveillé mais gelé n'est pas relancé : l'alarme se repose sans toucher au conteneur", async () => {
+  const { a, journal, stock, alarme } = objet({ running: false });
+  eveiller(a, "essai");
+  stock.set("activite_le", Date.now() - 3 * 3600_000);
+  stock.set("gel", { depuis: Date.now(), raison: "essai" });
+  await a.alarm();
+  assert.ok(!journal.some((j) => j[0] === "demarrer" || j[0] === "start"));
+  assert.ok(!conteneurAppele(journal, "/interne/rappels"));
+  const t = alarme() - Date.now();
+  assert.ok(t > 3 * MINUTE && t <= 4 * MINUTE, `la passe suivante dans ${Math.round(t / 1000)} s`);
+});
+
+test("un objet dont le nom est inconnu dort, même quand la liste des clients toujours éveillés est posée", async () => {
+  const { a, journal, stock, alarme } = objet({ running: false });
+  // Un objet qui n'a jamais connu son nom (R46) : ni nom dans son identifiant, ni nom gardé.
+  await new Promise((r) => setTimeout(r, 0));
+  a.ctx.id = { toString: () => "sans-nom" };
+  a.nomGarde = undefined;
+  stock.delete("nom");
+  eveiller(a, "essai");
+  stock.set("activite_le", Date.now() - 3 * 3600_000);
+  assert.equal(await a.toujoursEveille(), false);
+  await a.alarm();
+  assert.ok(!journal.some((j) => j[0] === "demarrer" || j[0] === "start"));
+  const t = alarme() - Date.now();
+  assert.ok(t > 14 * MINUTE && t <= 15 * MINUTE, `la passe suivante dans ${Math.round(t / 1000)} s`);
+});

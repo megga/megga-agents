@@ -110,7 +110,10 @@ const REJOUER_MS = 5_000;
 // 06.12 : sa veille le relance s'il s'est arrêté, et le réveille à la passe suivante s'il dormait quand le réglage est
 // arrivé (endormir). C'est un secret du Worker, des identifiants séparés par des virgules (absent : tous les clients
 // dorment), pour qu'aucun identifiant de client ne soit écrit dans le dépôt et qu'il se pose ou se retire sans déployer
-// de code (npx wrangler secret put, depuis porte/).
+// de code (npx wrangler secret put, depuis porte/). Mais un secret posé ou retiré crée une version sans étiquette : un
+// conteneur lancé ensuite n'a plus MEGGA_REVISION jusqu'au prochain déploiement étiqueté (lancerConteneur), et les
+// objets actifs sont relancés dans les 300 s ; le poser juste avant un déploiement. Un client désactivé ou retiré de
+// l'annuaire est aussi à retirer de la liste : sinon sa veille réessaie sans fin (environnement, « client inconnu »).
 const VEILLE_MS = 4 * 60 * 1000;
 const SOMMEIL_MS = 15 * 60 * 1000;
 const PASSE_SOMMEIL_MS = 15 * 60 * 1000;
@@ -119,6 +122,7 @@ const PASSE_SOMMEIL_MS = 15 * 60 * 1000;
 export function clientsToujoursEveilles(env) {
   return new Set(String(env?.CLIENTS_TOUJOURS_EVEILLES ?? "").split(",").map((x) => x.trim()).filter(Boolean));
 }
+
 // Une cellule hors de l'option B qui garde des lignées abandonnées (une copie ratée depuis Neon, un retour arrière, avant
 // le retrait de Neon) : son alarme passe une fois par heure pour les supprimer à la fin de la fenêtre.
 const PASSE_LIGNEES_MS = 3_600_000;
