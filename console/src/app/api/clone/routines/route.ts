@@ -4,12 +4,14 @@ import { ecritureRoutineDe } from "@/lib/clone-routines";
 import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 import { refus, refusDeLaPorte, rendreRoutine, rendreRoutines } from "./reponses";
+import { connection } from "next/server";
 
 // Les routines du titulaire (le Journal, « Prévu », toile « Logiciel du clone ») : les lire, en créer une. Comme la porte
 // (POST /routines), sans preuve récente : une routine ne fait rien d'autre qu'une lecture sans passer par « À valider ».
 // Seuls l'agent, la consigne et la fréquence partent (lib/clone-routines.ts, ecritureRoutineDe).
 
 export async function GET(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
   try {

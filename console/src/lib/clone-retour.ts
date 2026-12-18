@@ -3,6 +3,7 @@ import { RETOUR_TEMOIN, type Fournisseur } from "@/lib/clone-accueil";
 import { carteDuRetour, temoinOutils } from "@/lib/clone-outils";
 import { titulaireDe } from "@/lib/clone-session";
 import { origines } from "@/lib/hotes";
+import { connection } from "next/server";
 
 // Le retour de l'écran de consentement d'un fournisseur (Google au lot C2.3, Microsoft au lot C4.5 du clone) : l'adresse
 // déclarée chez lui (docs/clone-agent/15). Le code et l'état vont à la porte, au nom du titulaire de la session : l'état n'y
@@ -23,6 +24,7 @@ export const cheminRetour = (f: Fournisseur) => `/api/clone/${f}`;
 export const effacerTemoinRetour = (f: Fournisseur) => `${RETOUR_TEMOIN}=; Path=${cheminRetour(f)}; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
 
 export async function retourCompte(requete: Request, f: Fournisseur): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const effacer = effacerTemoinRetour(f);
   /** Retour aux Applications des Réglages ; un ancien témoin s'efface. */
   const vers = (resultat: "branche" | "refuse" | "erreur") => {
@@ -68,6 +70,7 @@ const COMPTE_COMPOSIO = /^ca_[A-Za-z0-9_-]{1,100}$/;
  * catalogue de connexions. Un échec y va aussi : l'essai y est clos, et le compte ouvert par ce lien retiré du catalogue de connexions.
  */
 export async function retourOutils(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const effacer = temoinOutils(null);
   const vers = (resultat: "branche" | "refuse" | "erreur") => {
     // Parti de la carte d'une application : le retour s'affiche sur elle, dans la conversation.

@@ -3,6 +3,7 @@ import { auClone, RefusPorte } from "@/lib/clone";
 import { titulaireDe } from "@/lib/clone-session";
 import { estTheme, type Theme } from "@/lib/clone-theme";
 import { TC } from "@/lib/textes-clone";
+import { connection } from "next/server";
 
 // Le thème choisi dans Réglages, Général, gardé au compte (dans le clone) pour que les e-mails le suivent. Un choix
 // d'apparence, réglé au clic comme les autres réglages du logiciel : la session du titulaire suffit, sans preuve d'identité.
@@ -11,6 +12,7 @@ const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.j
 const rendre = (theme: Theme) => Response.json({ theme }, { headers: { "cache-control": "no-store" } });
 
 export async function GET(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
   try {

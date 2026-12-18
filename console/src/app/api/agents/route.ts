@@ -4,8 +4,10 @@ import { sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { estClone } from "@/lib/clone";
 import { inscrire, nonBranches, serveurAgents } from "@/lib/serveur-agents";
+import { connection } from "next/server";
 
 export async function GET(requete: Request) {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   if (!serveurAgents()) return nonBranches();
   const s = await sessionDe(requete);
   if (!s || (await estClone(await pret(), s.user.id))) return Response.json({ erreur: T.connectezVous }, { status: 401 });
