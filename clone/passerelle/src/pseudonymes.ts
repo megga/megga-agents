@@ -255,6 +255,9 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[], cons
         table.jetons[j] = v.valeur;
         return compter(j);
       }
+      // Le prénom seul du titulaire prend [TITULAIRE], qui vaut toujours son nom entier : vu avant lui (une description
+      // d'outil, une liste, un message qui ne porte que le prénom), il fixerait sinon [TITULAIRE] au prénom pour toute la tâche.
+      if (v.genre === "TITULAIRE" && v.prenomDe) return compter(jetonDe(table, v.prenomDe, "TITULAIRE"));
       return compter(jetonDe(table, v.valeur, v.genre));
     });
   }
