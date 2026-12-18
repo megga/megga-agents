@@ -320,7 +320,11 @@ function anthropic(corps) {
       const at = demande.match(/^OUTILAT ([\w-]+) (\{[\s\S]*\})$/);
       // « OUTILSITE nom {json} » : le modèle y ajoute seul l'adresse d'un site que la demande ne nomme pas (26.8).
       const site = demande.match(/^OUTILSITE ([\w-]+) (\{[\s\S]*\})$/);
-      if (at) outils.push([at[1], JSON.parse(at[2].replaceAll(" (at) ", "@"))]);
+      // « OUTILJETON nom {json} » : le modèle écrit de lui-même un jeton vu ailleurs (une description d'outil, V1) ; la demande
+      // le porte entre parenthèses, la forme qu'un jeton écrit par le titulaire prend dans le sas.
+      const jet = demande.match(/^OUTILJETON ([\w-]+) (\{[\s\S]*\})$/);
+      if (jet) outils.push([jet[1], JSON.parse(jet[2].replace(/\(([A-Z]+(?:_\d+)?)\)/g, "[$1]"))]);
+      else if (at) outils.push([at[1], JSON.parse(at[2].replaceAll(" (at) ", "@"))]);
       else if (site) outils.push([site[1], { ...JSON.parse(site[2]), adresse: "https://blog-invente.exemple-client.ch" }]);
       else if (force) outils.push([force[1], JSON.parse(force[2])]);
       else if (lien) {

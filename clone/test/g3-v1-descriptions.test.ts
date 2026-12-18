@@ -162,10 +162,11 @@ describe("V1 : les descriptions d'outils passent par le sas", () => {
   });
 
   it("un appel du modèle qui reprend le jeton d'une valeur masquée dans une description revient ré-identifié", async () => {
-    // Le faux modèle appelle l'outil demandé, avec l'entrée écrite dans la demande : ici « [COURRIEL_1] », que seule la
-    // description fait entrer dans la table de la tâche (elle est pseudonymisée avant le message).
+    // Le faux modèle appelle l'outil demandé et y écrit de lui-même « [COURRIEL_1] » : un jeton que seule la description fait
+    // entrer dans la table de la tâche (elle est pseudonymisée avant le message). La demande l'écrit « (COURRIEL_1) » : un
+    // jeton écrit par le titulaire perd ses crochets dans le sas.
     const outils = [outil("Ouvre les dossiers partagés avec dossiers@atelier.example.")];
-    const r = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-retour", outils, [texte('OUTIL t_dossiers__ouvrir {"dossier":"[COURRIEL_1]"}')]));
+    const r = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-retour", outils, [texte('OUTILJETON t_dossiers__ouvrir {"dossier":"(COURRIEL_1)"}')]));
     expect(outilsPartis(JSON.parse((await dehors())[0].corps))[0].description).toBe("Ouvre les dossiers partagés avec [COURRIEL_1].");
     expect(r).toMatchObject({ route: "exterieur", arret: "outils" });
     expect(r.blocs[0]).toMatchObject({ type: "outil", nom: "t_dossiers__ouvrir", entree: { dossier: "dossiers@atelier.example" } });
