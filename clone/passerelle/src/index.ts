@@ -20,7 +20,8 @@ import { type EnvMoteurs, type FournisseurExterieur, moteurDe } from "./moteurs"
 import { detecter, EchecDetection, MORCEAU } from "./detecteur";
 import { appelerMaison, decrireMaison, ENTREE_VISION, type EnvMaison, SORTIE_VISION, vecteursMaison } from "./maison";
 import { morceaux } from "./catalogue";
-import { fuite, neutraliserJetons, nouvelleTable, pseudonymiser, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
+import { appliquerListes, type Jugement, jugerListes, listeA, type ValeurListe, valeursEnum } from "./listes";
+import { fuite, masquerValeurs, neutraliserJetons, nouvelleTable, pseudonymiser, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
 
 type Env = EnvExterieur &
   EnvGoogle &
@@ -111,8 +112,9 @@ const CLES_TEXTE = new Set(["description", "title"]);
 /**
  * Les descriptions d'un outil (V1) : la sienne, et celles des champs de son schéma, à toute profondeur. Elles sont du texte
  * (une description d'outil tiers vient de son serveur) : retenues si elles portent un format de classe A, lues par le
- * détecteur, pseudonymisées et contrôlées avant la sortie. Seulement elles : le nom de l'outil, les clés et les listes de
- * valeurs (enum) du schéma partent sans contrôle (le modèle les rend dans ses appels), un jeton y perdant ses crochets.
+ * détecteur, pseudonymisées et contrôlées avant la sortie. Le nom de l'outil et les clés du schéma partent sans contrôle ;
+ * les listes fermées (enum) d'un outil tiers suivent leurs propres règles (listes.ts), celles de MEGGA partent telles
+ * quelles, un jeton y perdant ses crochets.
  */
 function descriptionsOutil(o: OutilDef): string[] {
   const l = [o.description];
@@ -127,6 +129,13 @@ function descriptionsOutil(o: OutilDef): string[] {
   voir(o.schema);
   return l.filter((t) => t.trim());
 }
+
+/**
+ * Les jetons [VALEUR_n] d'une tâche, au plus (listes.ts) : chacun allonge la table, que chaque texte de la tâche relit ensuite
+ * (pseudonymiser, l'étape 4 ; fuite). Au-delà, une valeur à masquer est retirée de sa liste : la route ne change pas, et le
+ * coût par tour reste borné, sans être nul (deux cents valeurs masquées coûtent quelques millisecondes à chaque texte).
+ */
+const LISTES_JETONS_MAX = 200;
 
 /** Ce qui remplace une description qui porte une donnée de classe A (une carte, un IBAN, une clé, même en exemple). */
 const RETENUE = "(description withheld)";
@@ -216,12 +225,16 @@ export class Passerelle extends WorkerEntrypoint<Env> {
 
     // Les outils offerts, leurs descriptions neutralisées (V1) : elles ne changent pas la classe de la tâche.
     const outilsNeutres = req.outils.map(outilNeutre);
-    // Les descriptions des outils tiers, par serveur : chacun est lu à part par le détecteur.
-    const parServeur = new Map<string, string[]>();
-    for (const o of outilsNeutres) {
-      const s = serveurTiers(o.nom);
-      if (s) parServeur.set(s, [...(parServeur.get(s) ?? []), descriptionsOutil(o).join("\n").replace(OUVERTURE_TIERS, "")]);
-    }
+    // Les valeurs des listes fermées (enum) des outils tiers, relevées une fois par tour, à la place de leur outil (listes.ts).
+    const listes: ValeurListe[][] = outilsNeutres.map((o) => (serveurTiers(o.nom) ? valeursEnum(o.schema) : []));
+    // Le verdict de classe A d'une valeur de liste, rendu une fois par tour (le détecteur, le jugement, la garde de sortie).
+    // Jamais gardé d'une tâche à l'autre : le texte d'un tiers n'y reste pas.
+    const verdictsA = new Map<string, boolean>();
+    const estA = (t: string) => {
+      let v = verdictsA.get(t);
+      if (v === undefined) verdictsA.set(t, (v = contientA(t)));
+      return v;
+    };
 
     // 1. La classe : celle des nouveaux messages, jamais plus basse que celle déjà vue dans la tâche.
     const c = classer([systemeLibre, req.variable ?? "", ...textes(req.nouveaux)], true, req.sensibles);
@@ -265,6 +278,15 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         }
         return aLire;
       };
+      // Les descriptions des outils tiers et les chaînes de leurs listes, par serveur : chacun est lu à part. Une valeur de
+      // classe A n'y va pas, comme une description retenue : elle partira masquée entière (listes.ts).
+      const parServeur = new Map<string, string[]>();
+      outilsNeutres.forEach((o, i) => {
+        const s = serveurTiers(o.nom);
+        if (!s) return;
+        const lu = [descriptionsOutil(o).join("\n").replace(OUVERTURE_TIERS, ""), ...listes[i].filter((v): v is string => typeof v === "string" && !estA(v))];
+        parServeur.set(s, [...(parServeur.get(s) ?? []), lu.join("\n")]);
+      });
       const groupes = [[systemeLibre, req.variable ?? "", ...textes(req.nouveaux)], ...parServeur.values()];
       for (const groupe of groupes) {
         const aLire = await nouveauxDe(groupe);
@@ -317,14 +339,12 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       // d'un outil tiers est trouvé par le détecteur, qui lit toutes celles des outils tiers. Deux passages : avant les consignes et les messages,
       // pour qu'une valeur qu'une description fait masquer le soit aussi dans les messages ; après, pour qu'un nom que les
       // messages font masquer le soit aussi dans les descriptions. Ni l'un ni l'autre ne compte dans `masques` : les mêmes
-      // descriptions repartent à chaque tour.
+      // descriptions repartent à chaque tour. Les listes fermées des outils tiers sont jugées entre les deux (listes.ts).
       const sansRegles = this.env.DETECTEUR !== "0";
       const pOutils = () => outilsNeutres.map((o) => outilTransforme(o, (x) => pseudonymiser(x, fil.table, connus, false, VALEURS_FIXES, !sansRegles).texte));
       const tableAvant = JSON.stringify(fil.table);
       const premiers = pOutils();
-      const parts = decoupe.map((m) => (m.fixe ? m : { texte: p(m.texte, true), fixe: false }));
-      systemeSortant = parts.map((m) => m.texte).join("");
-      const systemeControle = parts.map((m) => (m.fixe ? "\n" : m.texte)).join("");
+      let parts = decoupe.map((m) => (m.fixe ? m : { texte: p(m.texte, true), fixe: false }));
       variableSortant = req.variable ? p(req.variable) : "";
       ajouts = req.nouveaux.map((m) => ({
         role: "user" as const,
@@ -334,18 +354,68 @@ export class Passerelle extends WorkerEntrypoint<Env> {
             : { type: "text" as const, text: b.type === "texte" ? p(b.texte) : p(JSON.stringify(b.entree)) },
         ),
       }));
-      outilsSortants = JSON.stringify(fil.table) === tableAvant ? premiers : pOutils();
-      // 4. Le contrôle de sortie : plus aucune valeur connue en clair, plus aucune donnée de classe A. Les descriptions des
-      // outils en sont (V1), sous la règle de classeA et sans la phrase d'ouverture ; leurs noms et les listes de valeurs de
-      // leurs schémas non : un nom de service (« notion ») pris pour une organisation y ferait une fausse fuite à chaque tour.
-      const sortant = JSON.stringify({ s: systemeControle, v: variableSortant, m: ajouts });
-      const sortantOutils = JSON.stringify(outilsSortants.map(descriptionsOutil));
-      // Les formats se jugent aussi sur la phrase d'ouverture d'un outil tiers (le nom du service), le vocabulaire non.
-      const outilsA = outilsSortants.some((o) => classeA(o)(JSON.stringify(descriptionsOutil(sansOuverture(o)))) || (serveurTiers(o.nom) !== null && contientFormatA(o.description)));
-      const fuiteTrouvee = fuite(sortant, fil.table, connus) ?? fuite(sortantOutils, fil.table, connus);
-      if (fuiteTrouvee || contientA(sortant) || outilsA) {
-        route = "maison";
-        motif = `fuite-evitee:${fuiteTrouvee ?? "classe-A"}`;
+      // 3 bis. Les listes fermées des outils tiers, jugées après les messages (un nom qu'ils font masquer l'est aussi dans une
+      // liste) et avant le second passage des descriptions (une valeur masquée dans une liste l'est aussi dans une description).
+      // Le sas tourne sur une copie de la table : une liste ne fixe jamais un jeton de la tâche (« Camille » seul ne devient pas
+      // [TITULAIRE] pour la suite). Au plus LISTES_JETONS_MAX jetons [VALEUR_n] dans la tâche : une valeur au-delà est retirée.
+      let jugement: Jugement = { sortie: new Map(), sures: new Set(), nouveaux: [] };
+      if (listes.some((l) => l.length)) {
+        const copie = structuredClone(fil.table);
+        jugement = jugerListes(listes.flat(), (x) => pseudonymiser(x, copie, connus, false, VALEURS_FIXES, !sansRegles).texte, fil.table, LISTES_JETONS_MAX, estA);
+      }
+      {
+        const { sortie, sures, nouveaux } = jugement;
+        // Une valeur masquée seule par une règle qui dépend du contexte (« 8001 Zürich », un code postal en début de texte) ne
+        // l'est pas au milieu d'un message : les jetons neufs des listes sont posés aussi dans les consignes, le dossier du tour
+        // et les messages déjà passés par le sas, sinon le contrôle de sortie y verrait une fuite à chaque tour. Comptés une
+        // fois dans `masques` : ces valeurs n'y étaient pas masquées.
+        if (nouveaux.length) {
+          const m = (x: string) => {
+            const r = masquerValeurs(x, nouveaux);
+            masques += r.masques;
+            return r.texte;
+          };
+          const mJson = (x: string) => {
+            try {
+              return JSON.stringify(transformer(JSON.parse(x), m));
+            } catch {
+              return m(x);
+            }
+          };
+          parts = parts.map((x) => (x.fixe ? x : { texte: m(x.texte), fixe: false }));
+          if (variableSortant) variableSortant = m(variableSortant);
+          ajouts = ajouts.map(
+            (a): Anthropic.Beta.Messages.BetaMessageParam => ({
+              role: "user",
+              content: (a.content as Anthropic.Beta.Messages.BetaContentBlockParam[]).map((b) =>
+                b.type === "tool_result" && typeof b.content === "string" ? { ...b, content: mJson(b.content) } : b.type === "text" ? { ...b, text: m(b.text) } : b,
+              ),
+            }),
+          );
+        }
+        systemeSortant = parts.map((x) => x.texte).join("");
+        const systemeControle = parts.map((x) => (x.fixe ? "\n" : x.texte)).join("");
+        outilsSortants = (JSON.stringify(fil.table) === tableAvant ? premiers : pOutils()).map((o, i) => (listes[i].length ? { ...o, schema: appliquerListes(o.schema, sortie) } : o));
+        // Les valeurs sortantes des listes tierces, dans l'ordre des outils.
+        const sortantes = listes.map((l) => l.map((v) => sortie.get(v)).filter((v): v is ValeurListe => v !== null && v !== undefined));
+        // 4. Le contrôle de sortie : plus aucune valeur connue en clair, plus aucune donnée de classe A. Les descriptions des
+        // outils en sont (V1), sous la règle de classeA et sans la phrase d'ouverture, et les valeurs sortantes des listes
+        // tierces (un nombre écrit en texte), chacune jugée seule ; les noms des outils et les listes de MEGGA non : un nom de
+        // service (« notion ») pris pour une organisation y ferait une fausse fuite à chaque tour. Une valeur de liste encore de
+        // classe A (listeA : seulement une garde, le jugement l'a déjà masquée ou retirée) garde la tâche chez MEGGA.
+        const sortant = JSON.stringify({ s: systemeControle, v: variableSortant, m: ajouts });
+        const sortantOutils = JSON.stringify(outilsSortants.map((o, i) => (listes[i].length ? [...descriptionsOutil(o), ...sortantes[i].map(String)] : descriptionsOutil(o))));
+        // Les formats se jugent aussi sur la phrase d'ouverture d'un outil tiers (le nom du service), le vocabulaire non.
+        const outilsA = outilsSortants.some(
+          (o, i) =>
+            classeA(o)(JSON.stringify(descriptionsOutil(sansOuverture(o)))) ||
+            (serveurTiers(o.nom) !== null && (contientFormatA(o.description) || listeA(sortantes[i], sures, estA))),
+        );
+        const fuiteTrouvee = fuite(sortant, fil.table, connus) ?? fuite(sortantOutils, fil.table, connus);
+        if (fuiteTrouvee || contientA(sortant) || outilsA) {
+          route = "maison";
+          motif = `fuite-evitee:${fuiteTrouvee ?? "classe-A"}`;
+        }
       }
     }
 
