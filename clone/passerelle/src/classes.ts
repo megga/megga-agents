@@ -383,3 +383,12 @@ export function contientA(texte: string): boolean {
   const ls = lectures(texte);
   return ls === null || DETECTEURS.some((d) => ls.some(d.trouve));
 }
+
+/**
+ * contientA sans le vocabulaire : les formats seuls (un IBAN, une carte, une clé), et toujours la garde de la lecture. Pour
+ * les descriptions des outils de MEGGA, qui nomment des workflows et des spécialistes (« litige », « Medical Billing »).
+ */
+export function contientFormatA(texte: string): boolean {
+  const ls = lectures(texte);
+  return ls === null || DETECTEURS.some((d) => d.raison !== "vocabulaire" && ls.some(d.trouve));
+}
