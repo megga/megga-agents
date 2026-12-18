@@ -22,7 +22,8 @@ SLUG = r"[a-z0-9][a-z0-9-]{0,119}"
 CHEMIN = re.compile(
     r"/(?:resume|clients|annonces|vitrine|vitrine/correspondances|alix/reglages|acces/site|acces/(?:porte|verrou)/[a-z0-9][a-z0-9-]{0,39}"
     rf"|annonces/{SLUG}(?:/(?:fiche|acces|cle|photos|documents|videos|visibilite|prive))?"
-    r"|clients/recherches(?:/[A-Za-z0-9_-]{1,64}(?:/biens)?)?"
+    # Une recherche, ses biens, et un bien envoyé au client (POST …/envois, gestion/clients.mjs du site).
+    r"|clients/recherches(?:/[A-Za-z0-9_-]{1,64}(?:/biens|/envois)?)?"
     # Les accès nominatifs aux sites (gestion/personnes.mjs du site, 06.12.2026) : la liste, un accès, son mot de passe.
     r"|personnes(?:/[0-9a-f]{12}(?:/mot-de-passe)?)?"
     # Les notes du courtier (gestion/notes.mjs du site, 14.12.2026) : la liste, une note, la corbeille, la remise, un ajout,
