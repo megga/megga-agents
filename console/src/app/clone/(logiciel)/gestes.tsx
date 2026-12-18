@@ -124,8 +124,6 @@ export function Confirmer({
 export const cadre = CARTE;
 /** Le bouton plein : toujours au bleu de la toile (Julien, 29.11.2026, Q15) ; le rouge des anciens boutons a disparu. */
 export const PLEIN = BOUTON;
-/** Les classes d'un bouton plein bleu, pour un Button déjà dessiné ailleurs. */
-export const BLEU = "bg-c-accent text-white transition-colors duration-200 hover:bg-[color-mix(in_srgb,var(--c-accent)_86%,#000)]";
 export const PLEIN_BLEU = BOUTON;
 /** Le bouton second : le gris des champs, sans liseré. */
 export const CONTOUR = BOUTON2;

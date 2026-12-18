@@ -281,7 +281,6 @@ export const TC = {
   supprimerLeCompte: "Supprimer le compte",
   supprimer: "Supprimer",
   // Aide (toile, Réglages › Aide ; lot 4 de l'audit) : écrire à MEGGA, l'identifiant à donner au support
-  aide: "Aide",
   aideEcrireAMegga: "Écrire à MEGGA",
   aideEcrire: "Écrire",
   identifiantSupport: "Identifiant de support",
@@ -294,7 +293,6 @@ export const TC = {
   services: { gmail: "Gmail", google_agenda: "Agenda Google", outlook: "Outlook", outlook_agenda: "Agenda Outlook" } as Record<string, string>,
   brancher: (s: string) => `Connecter ${s}`,
   brancherConfirmer: (s: string) => `Connecter ${s} ?`,
-  branche: (s: string) => `${s} connecté`,
   // L'autorisation d'agir (lot C4.2)
   brancheAgir: (s: string) => `${s} connecté, actions autorisées`,
   autoriserActions: "Autoriser les actions",
@@ -323,10 +321,8 @@ export const TC = {
   } as Record<string, string>,
   luDans: (n: number, recus = false) => `Lu dans ${n} mails${recus ? " reçus" : ""}`,
   // Les écrans Portrait, Comptes et Autonomie (lot C2.4)
-  autonomie: "Autonomie",
   retour: "Retour",
   fournisseurs: { google: "Google", microsoft: "Microsoft" } as Record<string, string>,
-  debrancher: "Déconnecter",
   debrancherConfirmer: (f: string) => `Déconnecter votre compte ${f} ?`,
   debranche: "Compte déconnecté.",
   debrancheNonConfirme: "Compte déconnecté ici. Google n'a pas encore confirmé.",
@@ -334,7 +330,6 @@ export const TC = {
   niveaux: { observer: "Observer", proposer: "Proposer", agir: "Agir et rendre compte" } as Record<string, string>,
   enregistrer: "Enregistrer",
   // Mes sources, les brouillons, les questions (lot C3.4)
-  mesSources: "Mes sources",
   genresSource: { gmail_envoyes: "Mails envoyés", gmail_recus: "Mails reçus", agenda: "Agenda" } as Record<string, string>,
   etatsSource: { non_choisie: "Non lue", en_cours: "Lecture en cours", finie: "Lue", arretee: "Arrêtée", plafond: "Limite atteinte", a_rebrancher: "Compte à reconnecter" } as Record<string, string>,
   periode: "Période",
@@ -354,7 +349,6 @@ export const TC = {
     ]
       .filter(Boolean)
       .join(", "),
-  brouillons: "Brouillons",
   premierService: "Des réponses à vos mails",
   preparer: "Préparer",
   preparation: "Préparation en cours",
@@ -715,12 +709,10 @@ export const TC = {
   erreurTropVite: "Trop de messages.",
   erreurGenerale: "Un souci est survenu. Réessayez.",
   // Les outils tiers (lots C4.6a et C4.6b du clone)
-  outilsTitre: "Outils",
   nOutils: (n: number) => (n > 1 ? `${n} outils` : `${n} outil`),
   outilAChange: "Sa liste a changé",
   horsCatalogue: "Plus proposé",
   accepterListeConfirmer: (s: string) => `Accepter la nouvelle liste de ${s} ?`,
-  retirerServeurConfirmer: (s: string) => `Retirer ${s} ?`,
   outilsAjoutes: "Nouveaux",
   outilsModifies: "Changés",
   outilsRetires: "Retirés",

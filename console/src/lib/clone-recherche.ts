@@ -103,8 +103,6 @@ export function morceaux(mots: string[], texte: string, avant = 0): Morceau[] {
   return out.length ? out : [{ t, m: false }];
 }
 
-export type Trouve<T> = T & { note: number };
-
 /** Les résultats d'une section : ceux qui ont une note, les mieux notés d'abord, l'ordre d'origine ensuite. */
 export function ranger<T extends { note: number }>(items: T[]): T[] {
   return items
