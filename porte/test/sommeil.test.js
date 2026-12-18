@@ -709,3 +709,99 @@ test("les deux écritures sur un vrai SQLite : seuls les champs du sommeil chang
   assert.equal(l.maj_le, heure);
   assert.deepEqual(ligne("autre"), { etat: JSON.parse(depart), maj_le: 100 });
 });
+
+// Un client toujours éveillé (18.12.2026) : nommé dans le secret CLIENTS_TOUJOURS_EVEILLES, il ne dort jamais ; les autres
+// dorment comme avant.
+
+const eveiller = (a, liste) => { a.env.CLIENTS_TOUJOURS_EVEILLES = liste; };
+
+test("la liste des clients toujours éveillés : un secret absent ou vide n'en nomme aucun", async () => {
+  const { clientsToujoursEveilles } = await import("../src/agent.js");
+  assert.deepEqual([...clientsToujoursEveilles({})], []);
+  assert.deepEqual([...clientsToujoursEveilles({ CLIENTS_TOUJOURS_EVEILLES: "" })], []);
+  assert.deepEqual([...clientsToujoursEveilles({ CLIENTS_TOUJOURS_EVEILLES: " autre ,essai,, " })], ["autre", "essai"]);
+});
+
+test("un client toujours éveillé ne s'endort pas après 15 minutes sans conversation : la veille repasse dans 4 minutes", async () => {
+  const { a, journal, stock, sql, conteneur, alarme } = objet();
+  eveiller(a, "autre, essai");
+  stock.set("activite_le", Date.now() - 3 * 3600_000);
+  await a.alarm();
+  assert.equal(conteneur.running, true);
+  assert.ok(!journal.some((j) => j[0] === "signal" || j[0] === "destroy"));
+  assert.ok(!conteneurAppele(journal, "/interne/vider"));
+  // Le chemin d'un client éveillé : les rappels, le relevé du quart d'heure, et jamais le signal du sommeil.
+  assert.ok(conteneurAppele(journal, "/interne/rappels"));
+  assert.ok(conteneurAppele(journal, "/interne/releve"));
+  assert.equal(signaux(sql).length, 0);
+  assert.equal(stock.get("sommeil_doux"), undefined);
+  const t = alarme() - Date.now();
+  assert.ok(t > 3 * MINUTE && t <= 4 * MINUTE, `la veille suivante dans ${Math.round(t / 1000)} s`);
+  // Les passes suivantes, des heures plus tard : toujours éveillé.
+  journal.length = 0;
+  await a.alarm();
+  assert.equal(conteneur.running, true);
+  assert.ok(!journal.some((j) => j[0] === "signal"));
+  // L'administration le voit (GET /admin/clients) ; un client hors de la liste n'a pas ce champ.
+  assert.equal((await a.etat()).toujours_eveille, true);
+  eveiller(a, "autre");
+  assert.equal("toujours_eveille" in (await a.etat()), false);
+});
+
+test("un client toujours éveillé dont le conteneur s'est arrêté (déploiement, panne, plateforme) est relancé à la passe suivante", async () => {
+  const { a, journal, stock, sql, conteneur, alarme, parLancer } = objet({ running: false });
+  parLancer();
+  eveiller(a, "essai");
+  stock.set("activite_le", Date.now() - 3 * 3600_000);
+  await a.alarm();
+  assert.ok(journal.some((j) => j[0] === "start"));
+  assert.equal(conteneur.running, true);
+  assert.ok(conteneurAppele(journal, "/interne/rappels"));
+  assert.equal(signaux(sql).length, 0);
+  assert.ok(alarme() - Date.now() <= 4 * MINUTE);
+});
+
+test("un client qui dormait quand le réglage arrive est réveillé à la passe suivante, sans message, et n'est plus dit « endormi »", async () => {
+  const { a, journal, stock, sql, conteneur, alarme, parLancer } = objet();
+  parLancer();
+  stock.set("activite_le", Date.now() - 16 * MINUTE);
+  // Avant le réglage : il s'endort, et sa ligne d'état le dit.
+  await a.alarm();
+  assert.equal(conteneur.running, false);
+  assert.equal(stock.get("sommeil_doux"), true);
+  assert.equal(signaux(sql).at(-1)[1][1], "true");
+  assert.ok(alarme() - Date.now() > 14 * MINUTE);
+  // Le réglage arrive pendant le sommeil (wrangler secret put) : la passe suivante le réveille, sans aucun message.
+  eveiller(a, "essai");
+  journal.length = 0;
+  await a.alarm();
+  assert.ok(journal.some((j) => j[0] === "start"));
+  assert.equal(conteneur.running, true);
+  assert.equal(stock.get("sommeil_doux"), undefined);
+  assert.equal(await a.levee, true);
+  assert.equal(levees(sql).length, 1);
+  assert.ok(alarme() - Date.now() <= 4 * MINUTE);
+  assert.equal(signaux(sql).length, 1, "aucun nouveau signal du sommeil une fois réveillé");
+});
+
+test("un client hors de la liste s'endort comme avant ; retiré de la liste, un client se rendort à la passe suivante", async () => {
+  const { a, journal, stock, conteneur, alarme } = objet();
+  eveiller(a, "autre");
+  stock.set("activite_le", Date.now() - 16 * MINUTE);
+  await a.alarm();
+  assert.equal(conteneur.running, false);
+  assert.ok(journal.some((j) => j[0] === "signal" && j[1] === 15));
+  assert.equal(stock.get("sommeil_doux"), true);
+  assert.ok(alarme() - Date.now() > 14 * MINUTE);
+
+  const b = objet();
+  eveiller(b.a, "essai");
+  b.stock.set("activite_le", Date.now() - 16 * MINUTE);
+  await b.a.alarm();
+  assert.equal(b.conteneur.running, true);
+  // Le secret retiré (wrangler secret delete) : sans conversation depuis plus de SOMMEIL_MS, il s'endort tout de suite.
+  delete b.a.env.CLIENTS_TOUJOURS_EVEILLES;
+  await b.a.alarm();
+  assert.equal(b.conteneur.running, false);
+  assert.equal(b.stock.get("sommeil_doux"), true);
+});
