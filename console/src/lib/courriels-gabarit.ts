@@ -647,7 +647,6 @@ function modele(d: DonneesCourriel): Modele {
     case "n-offerts":
       return {
         sujet: `${pluriel(d.credits, "crédit")} offerts par MEGGA`,
-        apercu: "Offerts par l'équipe MEGGA",
         titre: `${pluriel(d.credits, "crédit")} offerts`,
         corps: ["L'équipe MEGGA vient d'ajouter ces crédits à votre compte. Ils ne périment pas."],
         bouton: b("Voir mes crédits", d.lien),

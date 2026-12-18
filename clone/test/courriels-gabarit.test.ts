@@ -6,6 +6,16 @@ import { ADRESSE_IMAGES, ADRESSE_POLICES, type DonneesCourriel, dateFr, echapper
 import { EXEMPLES } from "./courriels-exemples";
 import TEXTES from "./courriels-textes.json";
 
+/** Le texte d'un rendu sans ses balises, pour comparer ; repris jusqu'à ce que rien ne change (une balise coupée en deux n'en reforme pas une). */
+const sansBalises = (h: string) => {
+  let avant: string;
+  do {
+    avant = h;
+    h = h.replace(/<[^>]*>/g, "");
+  } while (h !== avant);
+  return h;
+};
+
 interface Entree {
   id: string;
   sujet: string;
@@ -247,7 +257,7 @@ describe("la mise en page de la toile", () => {
   it("aucun aperçu ne répète l'objet ni le titre, aucun lien du pied ne mène à l'adresse provisoire du site", () => {
     // Les espaces (insécables comprises), la casse et la ponctuation ne comptent pas.
     const norme = (s: string) => s.replace(/[\s\u00a0\u202f]+/g, " ").replace(/[.,:;!?«»…]/g, "").trim().toLowerCase();
-    const texteDe = (h: string) => h.replace(/<[^>]+>/g, "").replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+    const texteDe = (h: string) => sansBalises(h).replace(/&#39;/g, "'").replace(/&amp;/g, "&");
     const sansApercu: string[] = [];
     for (const d of EXEMPLES) {
       for (const theme of ["clair", "sombre", "systeme"] as const) {
@@ -267,7 +277,7 @@ describe("la mise en page de la toile", () => {
         expect(r.texte, d.id).not.toContain("workers.dev");
       }
     }
-    expect(sansApercu.sort()).toEqual(["a-effacement", "a-epuises", "a-plafond", "a-reste"]);
+    expect(sansApercu.sort()).toEqual(["a-effacement", "a-epuises", "a-plafond", "a-reste", "n-offerts"]);
   });
 
   it("Graphite : la même mise en page, aux couleurs sombres de la toile", () => {
@@ -366,7 +376,7 @@ describe("les coupures du titre", () => {
     // « Si vous n'êtes pas à l'origine », 30 signes, tient sur une ligne).
     for (const d of EXEMPLES) {
       for (const [, p] of rendreCourriel(d).html.matchAll(/<div class="m-(?:texte|faible)" [^>]*>(.*?)<\/div>/g)) {
-        const plusLong = Math.max(...p.replace(/<[^>]+>/g, "").replace(/&#39;/g, "'").split(" ").map((m) => m.length));
+        const plusLong = Math.max(...sansBalises(p).replace(/&#39;/g, "'").split(" ").map((m) => m.length));
         expect(plusLong, `${d.id} : ${p}`).toBeLessThanOrEqual(32);
       }
     }
