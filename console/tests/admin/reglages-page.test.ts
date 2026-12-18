@@ -1,6 +1,7 @@
 import { cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import AlertesAvant from "@/app/admin/(espace)/alertes/page";
 import { AjouterRegle, LignesRegles, listeAEnvoyer } from "@/app/admin/(espace)/reglages/alertes";
 import { CadreReglages } from "@/app/admin/(espace)/reglages/cadre";
 import { AjouterDestination, LignesDestinations } from "@/app/admin/(espace)/reglages/destinations";
@@ -178,5 +179,16 @@ describe("le dossier des destinations", () => {
     etat.qui = "lecteur";
     const lecture = await destinations();
     expect([elements(lecture, LignesDestinations)[0].props.modifiable, elements(lecture, AjouterDestination).length]).toEqual([false, 0]);
+  });
+});
+
+describe("l'adresse des e-mails d'alerte d'avant", () => {
+  it("mène à Santé pour qui voit les clients, à la Vue d'ensemble sinon", async () => {
+    for (const qui of ["exploitant", "limite"]) {
+      etat.qui = qui;
+      await expect(AlertesAvant()).rejects.toThrow("redirect:/admin/sante");
+    }
+    etat.qui = "vide";
+    await expect(AlertesAvant()).rejects.toThrow(/^redirect:\/admin$/);
   });
 });
