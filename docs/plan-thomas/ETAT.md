@@ -20,9 +20,9 @@ L'ordre par défaut de `PLAN.md`. La planche `Pastille` en sort tant que l'appel
 | S2 | attend Thomas | | | après S1 |
 | G1 | | | | |
 | G2 | | | | |
-| G3 | en cours | | megga/megga-agents#414 | V1, relecture de sécurité à faire |
+| G3 | fusionnée | | megga/megga-agents#414 | 18.12.2026 (2731a216), deux relectures ; clone pas encore déployé ; les listes enum des outils tiers dans une PR à part |
 | M0 | rendu | | | `RELEVE-N1.md` |
-| N1 | en cours | | megga/megga-agents#620 | première partie ouverte ; seconde partie après |
+| N1 | en cours | | megga/megga-agents#620, #628 | #620 fusionnée et en ligne le 18.12.2026 ; #628, seconde partie, en relecture |
 | F1 | attend Thomas | | | clone d'essai en ligne |
 | F2 | attend Thomas | | | banc |
 | F3 | attend Thomas | | | |
@@ -32,7 +32,7 @@ Les écrans de la toile et les e-mails sont fusionnés et en ligne (dernière PR
 
 ## En cours
 
-G3 et N1, chacun dans sa session.
+N1 (#628).
 
 ## Décisions prises
 
