@@ -53,7 +53,8 @@ Routes :
   POST /site/dictee/propre {texte, mots?} le texte dicté remis au propre par le modèle principal : {texte} (clé SITE_CLE)
                        Les deux : en-tête X-Gestion-Compte facultatif, débit par client et par compte (429, Retry-After)
   POST /site/conversation {compte, texte} le panneau d'Alix de la gestion : un tour de la personne reliée au compte
-                       (SITE_COMPTES), le même fil et la même mémoire que sur WhatsApp, rien n'y part : {reponse, id, quand}
+                       (SITE_COMPTES), le même fil et la même mémoire que sur WhatsApp ; la réponse n'y part pas, mais un outil
+                       qui envoie lui-même (fiche PDF, vidéo) écrit à la personne sur WhatsApp : {reponse, id, quand}
   GET  /site/conversation?compte=&avant= son fil, 30 messages par page : {messages: [{id, de, texte, quand}], suite}
                        (clé SITE_CLE ; compte inconnu ou pas gestionnaire : 403)
   POST /vocal          {numero, texte} un vocal que l'agent dit de lui-même à un gestionnaire (clé VOCAL_CLE)
@@ -925,8 +926,9 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
     @app.post("/site/conversation")
     async def site_conversation(requete: Request):
         """Le panneau d'Alix de la gestion du site (lot 1 du panneau, 18.12.2026) : un tour de la personne gestionnaire
-        reliée au compte, par repondre_api. Le même fil et la même mémoire que sur WhatsApp ; rien n'y part, et le
-        message n'ouvre pas la fenêtre de 24 heures (noter_contact faux). Débit et plafond comme /api/messages."""
+        reliée au compte, par repondre_api. Le même fil et la même mémoire que sur WhatsApp ; la réponse n'y part pas,
+        mais un outil qui envoie lui-même (fiche_pdf, envoyer_video) écrit à la personne sur WhatsApp (lot 4 du panneau).
+        Le message n'ouvre pas la fenêtre de 24 heures (noter_contact faux). Débit et plafond comme /api/messages."""
         if licence_echue():
             return erreur(503, "licence échue")
         donnees, refus = await site(requete, corps_max=CORPS_CONVERSATION)
