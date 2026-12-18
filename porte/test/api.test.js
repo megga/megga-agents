@@ -287,7 +287,7 @@ test("le panneau d'Alix de la gestion : le fil et un tour relayés avec la clé 
   let reponse = () => Response.json({ reponse: "Douze biens.", id: "a1", quand: 1766000000.5 }, { headers: { "x-interne": "non" } });
   const e = await env(journal, () => reponse());
   // Le compte signé par la gestion : la porte n'en vérifie que la forme, le conteneur la signature.
-  const SIGNE = `v1:julien-essai:1766000120:${"ab".repeat(32)}`;
+  const SIGNE = `v2:julien-essai:1766000120:${"ab".repeat(32)}`;
   const lire = (requete, { cle = CLE_SITE, methode = "GET", id = "cabinet", compte = SIGNE } = {}) =>
     recevoir(new Request(`https://porte/site/${id}/conversation${requete}`, {
       method: methode, headers: { authorization: `Bearer ${cle}`, ...(compte != null ? { "x-gestion-compte": compte } : {}) },
@@ -332,15 +332,15 @@ test("le panneau d'Alix de la gestion : le fil et un tour relayés avec la clé 
   assert.equal(trop.headers.get("retry-after"), "42");
   assert.equal((await trop.json()).attente, 42);
   reponse = () => Response.json({ erreur: "compte refusé" }, { status: 403 });
-  assert.equal((await ecrire({ texte: "Bonjour" }, { compte: `v1:inconnu:1766000120:${"ab".repeat(32)}` })).status, 403);
+  assert.equal((await ecrire({ texte: "Bonjour" }, { compte: `v2:inconnu:1766000120:${"ab".repeat(32)}` })).status, 403);
   journal.length = 0;
   // Ni clé, ni compte signé bien formé, ni méthode, ni paramètres, ni corps trop gros, ni client inconnu ne réveillent le conteneur.
   assert.equal((await lire("", { cle: "court" })).status, 401);
   assert.equal((await ecrire(corps, { cle: "court" })).status, 401);
   for (const methode of ["PUT", "DELETE", "PATCH"]) assert.equal((await lire("", { methode })).status, 405, methode);
-  const malFormes = [null, "", "julien-essai", "v2:julien-essai:1766000120:" + "ab".repeat(32), "v1:Julien:1766000120:" + "ab".repeat(32),
-    "v1:+41790000001:1766000120:" + "ab".repeat(32), "v1:julien-essai:abc:" + "ab".repeat(32), "v1:julien-essai:1766000120:" + "AB".repeat(32),
-    "v1:julien-essai:1766000120:" + "ab".repeat(31), `${SIGNE}:x`];
+  const malFormes = [null, "", "julien-essai", "v1:julien-essai:1766000120:" + "ab".repeat(32), "v2:Julien:1766000120:" + "ab".repeat(32),
+    "v2:+41790000001:1766000120:" + "ab".repeat(32), "v2:julien-essai:abc:" + "ab".repeat(32), "v2:julien-essai:1766000120:" + "AB".repeat(32),
+    "v2:julien-essai:1766000120:" + "ab".repeat(31), `${SIGNE}:x`];
   for (const compte of malFormes) {
     assert.equal((await lire("", { compte })).status, 400, String(compte));
     assert.equal((await ecrire(corps, { compte })).status, 400, String(compte));
@@ -365,7 +365,7 @@ test("le panneau d'Alix de la gestion : 504 au-delà de 90 s, le temps qu'Alix s
   const enCours = recevoir(new Request("https://porte/site/cabinet/conversation", {
     method: "POST", body: texte,
     headers: { authorization: `Bearer ${CLE_SITE}`, "content-type": "application/json", "content-length": String(texte.length),
-      "x-gestion-compte": `v1:julien-essai:1766000120:${"ab".repeat(32)}` },
+      "x-gestion-compte": `v2:julien-essai:1766000120:${"ab".repeat(32)}` },
   }), e);
   while (journal.length === 0) await new Promise((r) => setImmediate(r));
   let fini = false;
@@ -384,7 +384,7 @@ test("le panneau d'Alix de la gestion : la trace d'une action et les rappels rel
   const journal = [];
   let reponse = () => Response.json({ id: "t1", quand: 1766000000.5 }, { headers: { "x-interne": "non" } });
   const e = await env(journal, () => reponse());
-  const SIGNE = `v1:julien-essai:1766000120:${"ab".repeat(32)}`;
+  const SIGNE = `v2:julien-essai:1766000120:${"ab".repeat(32)}`;
   const demander = (chemin, { methode = "GET", corps, cle = CLE_SITE, id = "cabinet", compte = SIGNE } = {}) => {
     const entetes = { authorization: `Bearer ${cle}`, ...(compte != null ? { "x-gestion-compte": compte } : {}) };
     if (corps != null) Object.assign(entetes, { "content-type": "application/json", "content-length": String(new TextEncoder().encode(corps).length) });
@@ -429,7 +429,7 @@ test("le panneau d'Alix de la gestion : la trace d'une action et les rappels rel
   assert.deepEqual(journal, []);
 });
 
-test("le panneau d'Alix de la gestion : 504 au-delà de 15 s pour la trace et les rappels", async (t) => {
+test("le panneau d'Alix de la gestion : 504 au-delà de 90 s pour la trace et les rappels (réveil du conteneur)", async (t) => {
   for (const [chemin, methode] of [["conversation/trace", "POST"], ["rappels", "GET"]]) {
     const journal = [];
     let rendre;
@@ -438,15 +438,15 @@ test("le panneau d'Alix de la gestion : 504 au-delà de 15 s pour la trace et le
     const corps = methode === "POST" ? JSON.stringify({ texte: "Bonjour" }) : undefined;
     const enCours = recevoir(new Request(`https://porte/site/cabinet/${chemin}`, {
       method: methode, body: corps,
-      headers: { authorization: `Bearer ${CLE_SITE}`, "x-gestion-compte": `v1:julien-essai:1766000120:${"ab".repeat(32)}`,
+      headers: { authorization: `Bearer ${CLE_SITE}`, "x-gestion-compte": `v2:julien-essai:1766000120:${"ab".repeat(32)}`,
         ...(corps ? { "content-type": "application/json", "content-length": String(corps.length) } : {}) },
     }), e);
     while (journal.length === 0) await new Promise((r) => setImmediate(r));
     let fini = false;
     enCours.then(() => (fini = true));
-    t.mock.timers.tick(14_999);
+    t.mock.timers.tick(89_999);
     await new Promise((r) => setImmediate(r));
-    assert.equal(fini, false, `${chemin} : à 14,999 s, la porte attend encore`);
+    assert.equal(fini, false, `${chemin} : à 89,999 s, la porte attend encore`);
     t.mock.timers.tick(1);
     assert.equal((await enCours).status, 504, chemin);
     rendre(Response.json({}));

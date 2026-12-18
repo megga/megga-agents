@@ -53,7 +53,7 @@ SIGNATURE_AVANT = (
     "None, devise: 'str' = '', periode: 'str' = '', chambres_min: 'int | None' = None, surface_min: 'int | None' = None, "
     "sdb_min: 'int | None' = None, terrain_min: 'int | None' = None, piscine: 'bool | None' = None, vue: 'str' = '', mitoyen: "
     "'bool | None' = None, notes: 'str' = '') -> 'str'")
-DOC_AVANT = "c3e1f62561e4e48717f846c243a5952952f7453855e8f557cb639bea2aeb3779"
+DOC_AVANT = "728ebe9e3a4c6b97ec08a532ed0d2d176e7c9a691960c7be03b868f850ba010d"
 CORPS_AVANT = (b'{"client":{"nom":"Paul Essai","telephone":"+41 79 000 00 30"},"criteres":{"transaction":"vente","communes":'
                b'["Cologny"],"budgetMax":5000000,"chambres":4,"piscine":true,"vue":"lac"},"notes":"Veut du calme."}')
 TEXTE_AVANT = "Recherche enregistrée dans la gestion (id r0123456789) : Paul Essai, sans critère. Aucun bien ne correspond pour l'instant."
@@ -89,7 +89,7 @@ def test_eteint_meme_outil(tmp_path):
         d = Decor(f"sqlite:///{tmp_path}/{id(conf)}.db", conf)
         f = d.a["recherche_client"]
         assert str(inspect.signature(f)) == SIGNATURE_AVANT
-        assert hashlib.sha256(f.__doc__.encode()).hexdigest() == DOC_AVANT
+        assert hashlib.sha256(inspect.cleandoc(f.__doc__).encode()).hexdigest() == DOC_AVANT
         assert nouvelle(d) == TEXTE_AVANT
         assert d.appels == [("POST", "/clients/recherches", CORPS_AVANT)]
         run(f(Tour(GREG, "t2"), id="r0123456789", budget_max=0))

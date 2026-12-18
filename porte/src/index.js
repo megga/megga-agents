@@ -27,12 +27,12 @@
 //   GET  /site/:client/conversation[?avant=], POST /site/:client/conversation {texte}, en-tête X-Gestion-Compte
 //                                  le panneau d'Alix de la gestion du site (18.12.2026) : le fil du compte, 30 messages par
 //                                  page, et un tour d'Alix ; même clé ; le compte signé par la gestion
-//                                  (v1:<compte>:<exp>:<signature>), sa forme vérifiée ici, sa signature par le conteneur, qui
+//                                  (v2:<compte>:<exp>:<signature>), sa forme vérifiée ici, sa signature par le conteneur, qui
 //                                  le relie à sa personne ; rien n'est gardé ni journalisé ici (no-store) ; 32 Kio au plus ;
 //                                  504 au-delà de 90 s (Alix endormie met 20 à 60 s à se réveiller)
 //   POST /site/:client/conversation/trace {texte}, GET /site/:client/rappels, en-tête X-Gestion-Compte
 //                                  le panneau d'Alix, lot 3 (18.12.2026) : la trace d'une action ajoutée au fil du compte, et
-//                                  ses rappels ; même clé, même compte signé, même relais ; 504 au-delà de 15 s
+//                                  ses rappels ; même clé, même compte signé, même relais ; 504 au-delà de 90 s
 //   POST /site/:client/dictee, POST /site/:client/dictee/propre
 //                                  la dictée en direct des notes de la gestion du site (14.12.2026) : le jeton d'une session
 //                                  de transcription, puis le texte dicté remis au propre ; même clé, vérifiée par le
@@ -296,19 +296,20 @@ async function lireJournal(requete, env, id, url) {
   }
 }
 
-// Le panneau d'Alix de la gestion : le compte signé par la gestion (X-Gestion-Compte : v1, un identifiant de la gestion,
-// jamais un numéro, l'échéance en secondes, le HMAC-SHA256 hexadécimal que vérifie le noyau), la borne d'une page plus
-// ancienne (le « quand » d'un message, en secondes), un corps de 4 000 caractères et sa forme, et le temps d'un tour,
-// réveil du conteneur compris.
-const COMPTE_PANNEAU = /^v1:[a-z0-9][a-z0-9._-]{0,79}:[1-9][0-9]{0,11}:[0-9a-f]{64}$/;
+// Le panneau d'Alix de la gestion : le compte signé par la gestion (X-Gestion-Compte : v2, un identifiant de la gestion,
+// jamais un numéro, l'échéance en secondes, le HMAC-SHA256 hexadécimal que vérifie le noyau, qui porte aussi la route),
+// la borne d'une page plus ancienne (le « quand » d'un message, en secondes), un corps de 4 000 caractères et sa forme,
+// et le temps d'un tour, réveil du conteneur compris.
+const COMPTE_PANNEAU = /^v2:[a-z0-9][a-z0-9._-]{0,79}:[1-9][0-9]{0,11}:[0-9a-f]{64}$/;
 const AVANT_PANNEAU = /^[0-9]{1,12}(\.[0-9]{1,17})?$/;
 const TAILLE_CONVERSATION = 32 * 1024;
 const CONVERSATION_MS = 90_000;
-// La trace d'une action (POST seul) et les rappels du compte (GET seul) : ni tour ni modèle, 15 s suffisent.
+// La trace d'une action (POST seul) et les rappels du compte (GET seul) : ni tour ni modèle, mais le réveil d'un conteneur
+// endormi prend de 20 à 60 s ; le même délai qu'un tour.
 const ROUTES_PANNEAU = {
   conversation: { methodes: ["GET", "POST"], delai: CONVERSATION_MS },
-  "conversation/trace": { methodes: ["POST"], delai: 15_000 },
-  rappels: { methodes: ["GET"], delai: 15_000 },
+  "conversation/trace": { methodes: ["POST"], delai: CONVERSATION_MS },
+  rappels: { methodes: ["GET"], delai: CONVERSATION_MS },
 };
 
 /**
