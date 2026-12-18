@@ -22,7 +22,7 @@ L'ordre par défaut de `PLAN.md`. La planche `Pastille` en sort tant que l'appel
 | G2 | | | | |
 | G3 | fusionnée | | megga/megga-agents#414 | 18.12.2026 (2731a216), deux relectures ; clone déployé le même jour ; les listes enum des outils tiers dans une PR à part |
 | M0 | rendu | | | `RELEVE-N1.md` |
-| N1 | fusionnée | | megga/megga-agents#620, #628 | les deux fusionnées et en ligne le 18.12.2026 (console sur `main` fe79ac9) ; les routes du clone sans appel, le parrainage et les restes de l'admin sont listés dans la #628, pour une PR suivante |
+| N1 | fusionnée | | megga/megga-agents#620, #628, #630 | #620 et #628 fusionnées et en ligne le 18.12.2026 (console sur `main` fe79ac9) ; #630 retire les trois routes du clone sans appelant (`POST /accueil/agui`, `POST /messages/agui`, `GET /connexions`), fusionnée et clone déployé le 18.12.2026 (`main` 189f876) ; les 22 autres routes de la #628 gardent un appelant ou attendent Julien (`POST /regles/:id`, `POST /a-valider/workflow`, `POST /apprentissage/observations`) ; le parrainage reste |
 | F1 | attend Thomas | | | clone d'essai en ligne |
 | F2 | attend Thomas | | | banc |
 | F3 | attend Thomas | | | |
