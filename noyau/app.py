@@ -61,7 +61,7 @@ Routes :
                        envoie lui-même (fiche PDF, vidéo) écrit à la personne sur WhatsApp.
                        tour : 32 hexadécimaux tirés par la gestion, envoyés en x-alix-tour à chaque appel de la gestion
                        pendant le tour (noyau/panneau.py). Le tour part en tâche de fond (240 s au plus, 20 tours gardés,
-                       un tour fini 10 minutes), ce que les outils envoient à la personne y est gardé (panneau.Aiguillage),
+                       un tour fini 10 minutes, 120 Mo de pièces des tours finis au plus), ce que les outils envoient à la personne y est gardé (panneau.Aiguillage),
                        et la route l'attend 20 s : fini, {reponse, id, quand, cartes, pieces, messages} ; sinon 202
                        {en_cours: true} ; déjà lancé : 409 ; 20 tours en cours : 429. cartes : [{genre: bien|client, ref}],
                        quatre au plus ; pieces : [{n, genre: document|image|lien, nom, type, taille, legende, lien?}], sans
@@ -189,6 +189,9 @@ ATTENTE_PANNEAU = 20
 DELAI_PANNEAU = 240
 TOURS_DU_PANNEAU = 20
 GARDE_DU_TOUR_S = 600
+# Les octets des pièces des tours finis gardés au registre, au plus (le conteneur a 1 Gio) : au-delà, les tours finis les plus
+# anciens sont oubliés d'abord, et leur relecture rend 404, comme un tour oublié.
+OCTETS_GARDES = 120 * 1024 * 1024
 # Les pièces déposées dans le panneau (lot 4, décision 7) : quatre au plus par message, l'id de la gestion (p et 24
 # hexadécimaux), un nom de 120 caractères au plus, et leur type, qui fait leur genre de média.
 PIECES_DEPOSEES = 4
@@ -1071,6 +1074,18 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             del tours_du_panneau[min(finis, key=lambda c: tours_du_panneau[c]["fini"])]
         return True
 
+    def octets_du_tour(e: dict) -> int:
+        return sum(len(p.get("octets") or b"") for p in (e["reponse"][3] if e["reponse"] is not None else []))
+
+    def borner_les_octets() -> None:
+        """Les tours finis les plus anciens oubliés tant que leurs pièces passent OCTETS_GARDES ensemble."""
+        finis = sorted((c for c, e in tours_du_panneau.items() if e["reponse"] is not None), key=lambda c: tours_du_panneau[c]["fini"])
+        total = sum(octets_du_tour(tours_du_panneau[c]) for c in finis)
+        for c in finis:
+            if total <= OCTETS_GARDES:
+                break
+            total -= octets_du_tour(tours_du_panneau.pop(c))
+
     def pieces_deposees(donnees: dict, compte: str) -> tuple[list[Media] | None, JSONResponse | None]:
         """Les pièces déposées dans le panneau, en médias reçus « panneau:<compte>:<clé> » ; sinon le refus (400)."""
         pieces = donnees.get("pieces", [])
@@ -1130,6 +1145,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return
         e["reponse"] = (200, {"reponse": reponse, "id": trace["id"], "quand": trace["quand"], "cartes": cartes,
                               "pieces": [piece_rendue(p) for p in pieces], "messages": messages}, {}, pieces)
+        borner_les_octets()
 
     @app.post("/site/conversation")
     async def site_conversation(requete: Request):

@@ -1015,3 +1015,24 @@ def test_annuler_rien_ne_part(tmp_path):
         assert app.state.monde.etats.lire(GREG, "envoi_a_confirmer") is not None
         t.portal.call(attendre(app))
     assert exp.envois == []
+
+
+def test_octets_gardes_bornes(tmp_path, monkeypatch):
+    """Les pièces des tours finis : 120 Mo au plus ensemble ; au-delà, le plus ancien tour fini est oublié (404)."""
+    assert module_app.OCTETS_GARDES == 120 * 1024 * 1024
+    monkeypatch.setattr(panneau, "PIECES_MAX", 60 * 1024 * 1024)  # une fiche de 50 Mo se garde dans un tour
+    app, _, exp, _ = serveur(tmp_path)
+    lourde = b"%PDF-1.7 " + b"0" * (50 * 1024 * 1024 - 9)
+    app.state.conversations.agents["gestionnaire"] = AgentQuiCompose(app, duree=0, pieces={"Fiche": ("lourde.pdf", lourde)})
+    tours = ["a" * 32, "b" * 32, "c" * 32]
+    with TestClient(app) as t:
+        for tour in tours:
+            r = ecrire(t, {"texte": "Fiche lourde", "tour": tour})
+            t.portal.call(attendre(app))
+            assert r.status_code == 200 and r.json()["pieces"][0]["taille"] == len(lourde), r.text
+        # 150 Mo : le plus ancien part, les deux autres restent lisibles.
+        assert lire_tour(t, tours[0]).status_code == 404 and lire_piece(t, tours[0], 1).status_code == 404
+        for tour in tours[1:]:
+            assert lire_tour(t, tour).status_code == 200
+            assert len(lire_piece(t, tour, 1).content) == len(lourde)
+    assert exp.envois == []
