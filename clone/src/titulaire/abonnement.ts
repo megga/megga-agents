@@ -543,7 +543,7 @@ export async function alerter(m: Magasin, quoi?: "plafond" | "refus", montant = 
     await envoyerService(m, () => ({ id: "a-reste", reste: j.reste, fin: dateCourriel(m, fin, false), lien: forfait, ...(usage ? {} : { lienUsage: forfait }) }));
 }
 
-// ---------- Les e-mails de l'abonnement (gabarit commun, maquette v55) ----------
+// ---------- Les e-mails de l'abonnement (gabarit commun, d'après la toile) ----------
 
 /** Un montant comme la maquette : « 199 CHF », « 9 900 CHF », « 0,60 CHF », « 42 € ». */
 export function somme(centimes: number, devise: Devise): string {
@@ -605,6 +605,7 @@ export async function echeance(m: Magasin, d: Record<string, unknown>): Promise<
   } else if (d.quoi === "renouvellement") {
     const fin = Number(d.fin);
     if (e !== "actif" || m.reglage("abo_rythme") !== "an" || nombre(m, "abo_fin") !== fin || nombre(m, "abo_arret")) return;
-    await envoyerService(m, () => ({ id: "a-renouvellement", ...offreEtPrix(m), date: dateCourriel(m, fin), jours: joursAvant(fin), lien: lienConsole(m, "forfait") }));
+    // Seul l'annuel a ce rappel : son rythme est « an » (« Plus, à l'année », Mail-Renouvellement).
+    await envoyerService(m, () => ({ id: "a-renouvellement", ...offreEtPrix(m), rythme: "an", date: dateCourriel(m, fin), jours: joursAvant(fin), lien: lienConsole(m, "forfait") }));
   }
 }

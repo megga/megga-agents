@@ -1,5 +1,6 @@
-// Les données de la maquette des e-mails (version 55), une entrée par e-mail : les essais du gabarit et l'aperçu
-// (outils/apercu-courriels.mjs) les rendent. Seul un import de type : Node le retire, le fichier se lit sans compilation.
+// Un exemple par e-mail (les valeurs de la maquette v55, les dates écrites comme la toile) : les essais du gabarit et
+// l'aperçu (outils/apercu-courriels.mjs) les rendent ; courriels-textes.json dit ce que chacun doit afficher.
+// Seul un import de type : Node le retire, le fichier se lit sans compilation.
 import type { DonneesCourriel } from "../commun/courriels";
 
 const APP = "https://app.megga.ai";
@@ -7,7 +8,7 @@ const ACTIVITE = `${APP}/clone/securite/activite`;
 const ABONNEMENT = `${APP}/clone/abonnement`;
 const CREDITS = `${APP}/clone/credits`;
 const PARRAINAGE = `${APP}/clone/parrainage`;
-const MOMENT = { date: "1 déc. 2026", heure: "22:41" };
+const MOMENT = { date: "1er décembre 2026", heure: "22:41" };
 const VISA = { marque: "Visa", fin: "4242" };
 
 export const EXEMPLES: DonneesCourriel[] = [
@@ -25,26 +26,28 @@ export const EXEMPLES: DonneesCourriel[] = [
   { id: "s-nouvelle", ...MOMENT, lien: APP },
   {
     id: "reponse",
-    agent: { prenom: "Nilo", mascotte: "nilo", couleur: "#2F6FDE" },
+    agent: { prenom: "Nilo", couleur: "#2F6FDE" },
     message: "J'ai trouvé trois créneaux pour le rendez-vous avec Hélène : mardi à 10 h, mercredi à 14 h ou jeudi à 9 h. Lequel je lui propose ?",
     lien: `${APP}/clone`,
   },
   {
     id: "valider",
-    agent: { prenom: "Brio", mascotte: "brio", couleur: "#F08A24" },
+    agent: { prenom: "Brio", couleur: "#F08A24" },
     action: "Envoyer une facture",
     lignes: [["À", "Atelier Morel"], ["Facture", "F-2026-114"], ["Montant", "1 280 CHF"]],
     apercu: "Envoyer une facture à Atelier Morel, 1 280 CHF",
     lien: `${APP}/clone/a-valider`,
   },
-  { id: "a-refus", agent: { prenom: "Nilo", mascotte: "nilo" }, montant: "199 CHF", date: "1 déc. 2026", datePause: "15 déc. 2026", lien: ABONNEMENT },
-  { id: "a-pause", agent: { prenom: "Nilo", mascotte: "nilo" }, montant: "199 CHF", date: "1 déc.", lien: ABONNEMENT },
-  { id: "a-essai", offre: "Plus", rythme: "mois", date: "4 déc.", prix: "199 CHF", jours: 3, lien: ABONNEMENT },
-  { id: "a-renouvellement", offre: "Pro", date: "31 déc. 2026", prix: "9 900 CHF", jours: 30, lien: ABONNEMENT },
+  { id: "a-refus", agent: { prenom: "Nilo" }, montant: "199 CHF", date: "1er décembre", datePause: "15 décembre", lien: ABONNEMENT },
+  { id: "a-pause", agent: { prenom: "Nilo" }, montant: "199 CHF", date: "1er décembre", lien: ABONNEMENT },
+  { id: "a-essai", offre: "Plus", rythme: "mois", date: "4 décembre", prix: "199 CHF", jours: 3, lien: ABONNEMENT },
+  { id: "a-renouvellement", offre: "Pro", rythme: "an", date: "31 décembre 2026", prix: "9 900 CHF", jours: 30, lien: ABONNEMENT },
   { id: "a-plafond", plafond: "300 CHF", lien: ABONNEMENT, lienCredits: CREDITS },
-  { id: "a-usage", montant: "42 CHF", date: "1 déc. 2026", lien: ABONNEMENT },
-  { id: "a-epuises", fin: "1 janv.", lien: CREDITS, lienUsage: ABONNEMENT },
-  { id: "a-reste", reste: 1200, fin: "1 janv.", lien: CREDITS, lienUsage: ABONNEMENT },
+  { id: "a-usage", montant: "42 CHF", date: "1er décembre 2026", lien: ABONNEMENT },
+  { id: "a-epuises", fin: "1er janvier", lien: CREDITS, lienUsage: ABONNEMENT },
+  { id: "a-reste", reste: 1200, fin: "1er janvier", lien: CREDITS, lienUsage: ABONNEMENT },
+  { id: "a-veille", agent: { prenom: "Nilo" }, date: "15 novembre 2027", lien: ABONNEMENT },
+  { id: "a-effacement", date: "15 novembre 2027", lien: `${APP}/clone` },
   { id: "p-inscrit", credits: 100, lien: PARRAINAGE },
   { id: "p-filleul", credits: 100, lien: CREDITS, lienParrainer: PARRAINAGE },
   { id: "p-parrain", credits: 100, recompenses: 3, plafond: 10, lien: CREDITS },
@@ -71,9 +74,9 @@ export const EXEMPLES: DonneesCourriel[] = [
     apercu: "Recopie : 12 minutes de retard. Sauvegarde de 21 h manquante",
     lien: "https://console.megga.ai/atelier/base",
   },
-  { id: "n-bienvenue", prenom: "Julie", agent: { prenom: "Nilo", mascotte: "nilo" }, finEssai: "15 déc.", lien: `${APP}/clone` },
-  { id: "n-achat", credits: 2000, montant: "60 CHF", date: "1 déc. 2026", carte: VISA, lien: CREDITS, lienRecu: `${CREDITS}/recus` },
+  { id: "n-bienvenue", prenom: "Julie", agent: { prenom: "Nilo" }, finEssai: "15 décembre", lien: `${APP}/clone` },
+  { id: "n-achat", credits: 2000, montant: "60 CHF", date: "1er décembre 2026", carte: VISA, lien: CREDITS, lienRecu: `${CREDITS}/recus` },
   { id: "n-offerts", credits: 500, lien: CREDITS },
-  { id: "n-remboursement", montant: "199 CHF", date: "1 déc. 2026", carte: VISA, lien: ABONNEMENT },
+  { id: "n-remboursement", montant: "199 CHF", date: "1er décembre 2026", carte: VISA, lien: ABONNEMENT },
   { id: "n-suppression", ...MOMENT },
 ];

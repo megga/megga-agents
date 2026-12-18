@@ -5,8 +5,10 @@
 `robots.txt` refuse tout et chaque réponse porte `x-robots-tag: noindex`. Le logiciel et le clone renvoient vers cette adresse
 (`console/src/lib/liens-legaux.ts`, `clone/src/titulaire/courriels.ts`, `clone/wrangler.jsonc`,
 `clone/outils/catalogue-stripe.mjs`), et les e-mails y chargent leurs images et leurs polices (`ADRESSE_IMAGES` et
-`ADRESSE_POLICES` dans `clone/commun/courriels.ts`, copiés dans la console). Pour remettre megga.ai en ligne : les deux routes (en commentaire dans
-`wrangler.jsonc`), `workers_dev` à false, `SITE_HOTE` retiré, les liens remis sur megga.ai, puis les trois déploiements.
+`ADRESSE_POLICES` dans `clone/commun/courriels.ts`, copiés dans la console). Le pied des e-mails n'a que le lien « Aide » :
+Confidentialité et Conditions y reviennent, vers megga.ai, le jour où megga.ai revient (`PIED`, même fichier). Pour remettre
+megga.ai en ligne : les deux routes (en commentaire dans `wrangler.jsonc`), `workers_dev` à false, `SITE_HOTE` retiré, les
+liens remis sur megga.ai, les deux liens rendus au pied des e-mails, puis les trois déploiements.
 Le tableau ci-dessous décrit megga.ai une fois remis en ligne.
 
 Lot 1 de l'audit du logiciel (01.12.2026). Décision de Julien : les pages légales et la page Contact vivent sur le site,
