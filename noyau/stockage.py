@@ -2155,12 +2155,13 @@ class Fil:
             Index("ix_megga_fil_personne_quand", "personne", "quand"),  # le fil d'une personne, le plus récent d'abord (5.8)
         )
 
-    def noter(self, personne: str, sens: str, genre: str, texte: str, quand: float | None = None) -> None:
+    def noter(self, personne: str, sens: str, genre: str, texte: str, quand: float | None = None, ident: str | None = None) -> None:
+        """`ident` : l'identifiant du message, quand l'appelant doit le connaître (le panneau d'Alix de la gestion) ; sinon tiré ici."""
         import time as _t
 
         with ecriture(self._e) as c:
             # Un texte venu d'un tiers : assaini à l'écriture (assainir), Postgres ne garde pas un caractère NUL.
-            c.execute(insert(self._t).values(id=uuid.uuid4().hex, personne=personne, quand=quand or _t.time(),
+            c.execute(insert(self._t).values(id=ident or uuid.uuid4().hex, personne=personne, quand=quand or _t.time(),
                                              sens=sens, genre=genre, texte=assainir(texte or "")[0]))
 
     def vide(self) -> bool:
@@ -2211,6 +2212,19 @@ class Fil:
             lignes = list(c.execute(select(t.c.quand, t.c.sens, t.c.genre, t.c.texte).where(t.c.personne == personne)
                                     .order_by(t.c.quand.desc(), t.c.id.desc()).limit(limite)))
         return [dict(l._mapping) for l in reversed(lignes)]
+
+    def page(self, personne: str, genres: tuple[str, ...], avant: float | None = None, limite: int = 30) -> list[dict]:
+        """Une page du fil de cette personne pour le panneau d'Alix de la gestion : ses messages des `genres` donnés, non
+        vides, plus anciens que `avant` (son `quand`, exclu), du plus récent au plus ancien, `limite` au plus ; rend
+        {id, quand, sens, texte}."""
+        t = self._t
+        condition = [t.c.personne == personne, t.c.genre.in_(genres), t.c.texte != ""]
+        if avant is not None:
+            condition.append(t.c.quand < avant)
+        with self._e.connect() as c:
+            lignes = c.execute(select(t.c.id, t.c.quand, t.c.sens, t.c.texte).where(*condition)
+                               .order_by(t.c.quand.desc(), t.c.id.desc()).limit(limite))
+            return [dict(l._mapping) for l in lignes]
 
 
 class Suivi:
