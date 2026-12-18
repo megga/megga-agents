@@ -114,7 +114,7 @@ describe("demander un code", () => {
     await inscrire("sans-clone@exemple.fr", false);
     expect((await demander()).status).toBe(204);
     await vi.waitFor(() => expect(etat.courriels).toHaveLength(1));
-    expect(etat.courriels).toEqual([{ a: COURRIEL, sujet: sujetDe("c-oubli"), texte: expect.stringContaining("Changer de mot de passe"), html: expect.any(String) }]);
+    expect(etat.courriels).toEqual([{ a: COURRIEL, sujet: sujetDe("c-oubli"), texte: expect.stringContaining("Changer de mot\u00a0de\u00a0passe"), html: expect.any(String) }]);
     expect((await demander("personne@exemple.fr")).status).toBe(204);
     expect((await demander("sans-clone@exemple.fr")).status).toBe(204);
     await new Promise((f) => setTimeout(f, 20));
