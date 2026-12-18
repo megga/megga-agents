@@ -240,6 +240,13 @@ const LIGNE_320 = 212;
 const LIGNE_360 = 252;
 /** Ce que la ligne du récapitulatif perd sur la largeur de l'écran au téléphone : 2 × 16 + 2 × 22 + 2 × 16. */
 const MARGES_TELEPHONE = 108;
+/**
+ * Les paliers d'empilement du récapitulatif, en largeur d'écran : une ligne s'empile jusqu'au premier palier au-dessus
+ * de la largeur où elle cesse de tenir, au plus 6 px plus tôt pour les exemples ; au-delà de 470 px, sur tout le
+ * téléphone (« m-pile »). Choisis sur les exemples : « 9 900 CHF » à côté d'une date (348), un appareil ou une date
+ * avec l'heure (355), « Visa •••• 4242 » qui tient dès 375 px (373), « 21 h 40 UTC » (429), les parrainages (470).
+ */
+const PALIERS = [331, 348, 355, 373, 429, 470];
 
 /**
  * Le texte de l'agent (la bulle) garde le traitement de `francais` ; seul le petit mot devant une heure s'y lie (« à 10 h »
@@ -856,7 +863,7 @@ function html(m: Modele, theme: Theme, images: string, polices: string): string 
     return html;
   };
 
-  /** Les largeurs d'écran sous lesquelles une ligne du récapitulatif s'empile (une media query chacune). */
+  /** Les paliers (`PALIERS`) où une ligne de ce message s'empile : une media query chacun, six au plus. */
   const seuils = new Set<number>();
   /** Un bloc gris arrondi de lignes « libellé à gauche, valeur à droite » (.ml-recap), avec un titre au besoin. */
   /**
@@ -878,12 +885,14 @@ function html(m: Modele, theme: Theme, images: string, polices: string): string 
         // lui, comparées à la ligne du téléphone (l'écran moins 108 px) ; au-delà de 479 px, rien ne s'empile. La largeur
         // approchée n'est jamais sous la vraie. Le tableau ne garde une valeur sécable sur une ligne que si le libellé
         // entier tient aussi sur la sienne ; une valeur insécable (« Visa •••• 4242 », « 1 280 CHF ») tient dès que le plus
-        // long morceau du libellé tient. Le code de parrainage passe dessous sur tout le téléphone.
-        const secable = adresse || /[ -]/.test(rendu.tel);
+        // long morceau du libellé tient. Un libellé qui porte une date entière (« Le 31 décembre 2026 ») compte entier : il
+        // ne se coupe pas après « Le » à côté de sa valeur. Le code de parrainage passe dessous sur tout le téléphone.
+        const secable = adresse || /[ -]/.test(rendu.tel) || /\d\s+\S+\s+\d{4}/.test(l);
         const besoin = pile ? Infinity : (secable ? largeur(libelle.tel) : plusLongMorceau(libelle.tel)) + 16 + largeur(valeur);
         const ecran = Math.ceil(besoin) + MARGES_TELEPHONE - 1;
-        const dessous = besoin <= LIGNE_320 ? "" : ecran >= ECRAN_TELEPHONE ? "m-pile" : `m-p${ecran}`;
-        if (dessous && dessous !== "m-pile") seuils.add(ecran);
+        const palier = PALIERS.find((e) => e >= ecran);
+        const dessous = besoin <= LIGNE_320 ? "" : palier ? `m-p${palier}` : "m-pile";
+        if (palier && dessous) seuils.add(palier);
         const trait = (role: string) => (i ? ` class="m-trait ${role}" data-m="trait"` : ` class="${role}"`);
         const role = (r: string, p: string) => (dessous ? `${r} ${p.replace("m-pile", dessous)}` : r);
         const bord = i ? `border-top:1px solid ${j.trait};` : "";
@@ -971,8 +980,9 @@ function html(m: Modele, theme: Theme, images: string, polices: string): string 
     `.m-pile-v.m-trait{border-top:0!important;box-shadow:none!important;}` +
     `.m-nc,.m-nc-l{white-space:nowrap!important;}` +
     `}` +
-    `@media only screen and (max-width:359px){.m-nc-l{white-space:normal!important;}}` +
-    [...seuils]
+    `@media only screen and (max-width:359px){.m-nc-l{white-space:normal!important;}}`;
+  // Les paliers d'empilement dans leur propre bloc : une messagerie qui le rejette ne perd que l'empilement.
+  const paliers = [...seuils]
       .sort((a, b) => b - a)
       .map(
         (e) =>
@@ -1007,7 +1017,7 @@ img{border:0;outline:none;text-decoration:none;-ms-interpolation-mode:bicubic;}
 a{text-decoration:none;}
 ${tel}
 </style>
-<style>
+${paliers ? `<style>\n${paliers}\n</style>\n` : ""}<style>
 @font-face{font-family:"Poppins";font-style:normal;font-weight:400;src:url(${attr(polices)}/poppins-400.woff2) format("woff2");}
 @font-face{font-family:"Poppins";font-style:normal;font-weight:500;src:url(${attr(polices)}/poppins-500.woff2) format("woff2");}
 </style>

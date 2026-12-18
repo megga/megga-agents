@@ -395,11 +395,12 @@ describe("les coupures du titre", () => {
     }
   });
 
-  it("une date entière ne se coupe pas dans le récapitulatif : sous 332 px, le montant passe sous elle", () => {
+  it("une date entière ne se coupe pas dans le récapitulatif : sous 356 px, le montant passe sous elle", () => {
     const h = rendreCourriel(EXEMPLES.find((e) => e.id === "a-renouvellement")!).html;
-    expect(h).toMatch(/<td class="m-trait m-doux m-p331-l"[^>]*>Le 31\u00a0décembre\u00a02026<\/td><td class="m-trait m-encre m-p331-v"/);
-    expect(h).toContain("@media only screen and (max-width:331px){.m-p331-l,.m-p331-v{display:block!important;");
-    expect(h).toContain(".m-p331-v.m-trait{border-top:0!important;box-shadow:none!important;}");
+    // Le libellé compte entier : il ne se coupe pas après « Le » à côté du montant (243 px, 351 px d'écran, palier 355).
+    expect(h).toMatch(/<td class="m-trait m-doux m-p355-l"[^>]*>Le 31\u00a0décembre\u00a02026<\/td><td class="m-trait m-encre m-p355-v"/);
+    expect(h).toContain("@media only screen and (max-width:355px){.m-p355-l,.m-p355-v{display:block!important;");
+    expect(h).toContain(".m-p355-v.m-trait{border-top:0!important;box-shadow:none!important;}");
     // Les autres lignes ne bougent pas.
     expect(h).toMatch(/<td class="m-doux"[^>]*>Offre<\/td>/);
   });
@@ -421,25 +422,39 @@ describe("les coupures du titre", () => {
   it("une valeur passe sous son libellé dès qu'elle prendrait deux lignes à côté de lui ; elle ne se coupe qu'entre deux groupes", () => {
     const html = (id: string) => rendreCourriel(EXEMPLES.find((e) => e.id === id)!).html;
     const rang = (h: string, libelle: string) => net(h).match(new RegExp(`<td class="([^"]*)"[^>]*>${libelle}</td><td class="([^"]*)"[^>]*>(.*?)</td>`))!;
-    // Décision de Julien : la valeur entière compte, pas seulement son plus long groupe. Elle passe dessous jusqu'à la
-    // largeur d'écran où elle tient à côté (« m-p<largeur> », l'écran moins 108 px de marges), jamais au-delà de 479 px.
+    // Décision de Julien : la valeur entière compte, pas seulement son plus long groupe. Elle passe dessous jusqu'au
+    // premier palier au-dessus de la largeur d'écran où elle tient à côté (l'écran moins 108 px de marges), jamais au-delà
+    // de 479 px.
     // Une valeur sécable compte avec le libellé entier, une valeur insécable avec le plus long morceau du libellé.
     expect(rang(html("s-modif"), "Quand")[2]).toContain("m-p355-v");
-    expect(rang(html("s-modif"), "Appareil")[2]).toContain("m-p343-v");
-    expect(rang(html("i-relais"), "Recopie")[2]).toContain("m-p423-v");
-    expect(rang(html("p-parrain"), "Parrainages récompensés")[2]).toContain("m-p464-v");
-    expect(rang(html("n-bienvenue"), "Essai")[2]).toContain("m-p326-v");
+    expect(rang(html("s-modif"), "Appareil")[2]).toContain("m-p348-v");
+    expect(rang(html("i-relais"), "Recopie")[2]).toContain("m-p429-v");
+    expect(rang(html("p-parrain"), "Parrainages récompensés")[2]).toContain("m-p470-v");
+    expect(rang(html("n-bienvenue"), "Essai")[2]).toContain("m-p331-v");
     expect(rang(html("n-bienvenue"), "Essai")[3]).toBe("Jusqu&#39;au\u00a015\u00a0décembre");
     // « Moyen de paiement » (145 px) + 16 + « Visa •••• 4242 » (101 px) : dessous sous 374 px, côte à côte à 375 px.
     expect(rang(html("n-achat"), "Moyen\u00a0de\u00a0paiement")[2]).toContain("m-p373-v");
     expect(html("n-achat")).toContain("@media only screen and (max-width:373px){.m-p373-l,.m-p373-v{display:block!important;");
-    // Une adresse courte reste à côté de son libellé dès 352 px ; le code de parrainage passe dessous sur tout le téléphone.
-    expect(rang(html("s-adresse"), "Nouvel\u00a0e-mail")[2]).toContain("m-p352-v");
+    // Une adresse courte reste à côté de son libellé dès 356 px ; le code de parrainage passe dessous sur tout le téléphone.
+    expect(rang(html("s-adresse"), "Nouvel\u00a0e-mail")[2]).toContain("m-p355-v");
     expect(rang(html("e-filleul"), "Votre\u00a0code de\u00a0parrainage")[2]).toContain("m-pile-v");
     // Ce qui tient sur une ligne à côté de son libellé y reste.
     expect(rang(html("a-essai"), "Offre")[2]).toBe("m-encre");
     // Empilée, la valeur n'a pas de trait au-dessus d'elle.
     expect(html("n-bienvenue")).toContain(".m-pile-v.m-trait{border-top:0!important;box-shadow:none!important;}");
+  });
+
+  it("l'empilement a son propre bloc <style>, borné à six paliers quel que soit le nombre de lignes", () => {
+    const valider = EXEMPLES.find((e) => e.id === "valider")!;
+    const lignes: [string, string][] = Array.from({ length: 480 }, (_, i) => [`Ligne ${i} ${"x".repeat(i % 40)}`, `Valeur ${"y ".repeat(i % 60)}${i}`]);
+    const blocs = [...rendreCourriel({ ...valider, lignes }).html.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((b) => b[1]);
+    const paliers = blocs.filter((b) => /\.m-p\d+-l/.test(b));
+    expect(paliers).toHaveLength(1);
+    expect(paliers[0]).not.toContain("max-width:479px");
+    expect(paliers[0].match(/@media/g)!.length).toBeLessThanOrEqual(6);
+    expect(paliers[0].match(/\{[^{}]*\}/g)!.length).toBeLessThanOrEqual(24);
+    // Le premier bloc ne grandit pas avec le message.
+    expect(blocs[0]).toBe([...rendreCourriel(valider).html.matchAll(/<style>([\s\S]*?)<\/style>/g)][0][1]);
   });
 
   it("les feuilles du téléphone n'ont aucun sélecteur d'attribut : Gmail jetterait le bloc entier", () => {
@@ -478,14 +493,18 @@ describe("les coupures du titre", () => {
 
   it("au téléphone, un groupe insécable du récapitulatif tient sur sa ligne : 212 px à 320 px d'écran, 252 px à 360 px", () => {
     // Le texte d'une cellule tel que le téléphone le coupe : « m-nc » partout insécable, « m-nc-l » de 360 à 479 px.
-    const groupes = (cellule: string, large: boolean) =>
-      cellule
-        .replace(/<span class="m-nc-l">(.*?)<\/span>/g, (_, t: string) => (large ? t.replace(/ /g, "\u00a0") : t))
-        .replace(/<span class="m-nc">(.*?)<\/span>/g, (_, t: string) => t.replace(/ /g, "\u00a0"))
-        .replace(/<[^>]+>/g, "")
+    // Les spans se déplient de l'intérieur vers l'extérieur, pour qu'une « m-nc-l » imbriquée le soit aussi.
+    const groupes = (cellule: string, large: boolean) => {
+      let t = cellule.replace(/<span style="white-space:nowrap;">e-mail<\/span>/g, "e-mail");
+      for (let avant = ""; avant !== t; ) {
+        avant = t;
+        t = t.replace(/<span class="(m-nc(?:-l)?)">([^<]*)<\/span>/g, (_, c: string, x: string) => (c === "m-nc" || large ? x.replace(/ /g, "\u00a0") : x));
+      }
+      return sansBalises(t)
         .replace(/&#39;/g, "'")
         .split(" ")
         .filter((g) => g.includes("\u00a0"));
+    };
     const valider = EXEMPLES.find((e) => e.id === "valider")!;
     const extremes = [
       { ...valider, lignes: [["Objet", "Ce que vous ne lui avez pas encore envoyé"]] as [string, string][] },
