@@ -73,7 +73,8 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
   const barre = page.getByRole("navigation", { name: "Vos agents" });
   await expect(barre.getByRole("link", { name: "Apprendre" })).toBeVisible();
   await expect(barre.getByRole("link", { name: "Qui a écrit ça ?" })).toHaveCount(0);
-  await page.goto(`${APP}/clone/apprendre`);
+  await barre.getByRole("link", { name: "Apprendre" }).click();
+  await expect(page).toHaveURL(`${APP}/clone/apprendre`);
   const ecran = page.getByTestId("apprendre");
   await expect(ecran.getByRole("switch", { name: "Mode Learning" })).toHaveAttribute("aria-checked", "false");
   // L'écran arrive en deux temps (le rendu du serveur, puis sa reprise) : un instant, le texte peut s'y trouver deux fois.
