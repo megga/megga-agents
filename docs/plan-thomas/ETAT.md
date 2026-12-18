@@ -22,7 +22,7 @@ L'ordre par défaut de `PLAN.md`. La planche `Pastille` en sort tant que l'appel
 | G2 | | | | |
 | G3 | fusionnée | | megga/megga-agents#414 | 18.12.2026 (2731a216), deux relectures ; clone pas encore déployé ; les listes enum des outils tiers dans une PR à part |
 | M0 | rendu | | | `RELEVE-N1.md` |
-| N1 | en cours | | megga/megga-agents#620, #628 | #620 fusionnée et en ligne le 18.12.2026 ; #628, seconde partie, en relecture |
+| N1 | fusionnée | | megga/megga-agents#620, #628 | les deux fusionnées et en ligne le 18.12.2026 (console sur `main` fe79ac9) ; les routes du clone sans appel, le parrainage et les restes de l'admin sont listés dans la #628, pour une PR suivante |
 | F1 | attend Thomas | | | clone d'essai en ligne |
 | F2 | attend Thomas | | | banc |
 | F3 | attend Thomas | | | |
@@ -32,7 +32,7 @@ Les écrans de la toile et les e-mails sont fusionnés et en ligne (dernière PR
 
 ## En cours
 
-N1 (#628).
+Aucune tâche.
 
 ## Décisions prises
 
@@ -41,4 +41,4 @@ N1 (#628).
 
 ## À savoir pour la suite
 
-La suppression des anciennes versions déployées, après N1, reste à faire.
+N1 est fini : la suppression des anciennes versions déployées peut commencer.
