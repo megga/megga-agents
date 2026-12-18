@@ -20,7 +20,7 @@ L'ordre par défaut de `PLAN.md`. La planche `Pastille` en sort tant que l'appel
 | S2 | attend Thomas | | | après S1 |
 | G1 | | | | |
 | G2 | | | | |
-| G3 | fusionnée | | megga/megga-agents#414 | 18.12.2026 (2731a216), deux relectures ; clone pas encore déployé ; les listes enum des outils tiers dans une PR à part |
+| G3 | fusionnée | | megga/megga-agents#414 | 18.12.2026 (2731a216), deux relectures ; clone déployé le même jour ; les listes enum des outils tiers dans une PR à part |
 | M0 | rendu | | | `RELEVE-N1.md` |
 | N1 | fusionnée | | megga/megga-agents#620, #628 | les deux fusionnées et en ligne le 18.12.2026 (console sur `main` fe79ac9) ; les routes du clone sans appel, le parrainage et les restes de l'admin sont listés dans la #628, pour une PR suivante |
 | F1 | attend Thomas | | | clone d'essai en ligne |
