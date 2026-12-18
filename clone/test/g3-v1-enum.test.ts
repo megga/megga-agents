@@ -209,7 +209,7 @@ describe("V1 : les listes de valeurs des outils tiers passent par le sas", () =>
     expect(r2.route).toBe("exterieur");
   });
 
-  it("un jeton de liste n'est jamais repris par un message : « Camille » reste le titulaire, le nom complet aussi", async () => {
+  it("un jeton de liste n'est jamais repris par un message : « Camille » reste le prénom du titulaire, le nom complet le titulaire", async () => {
     const outils = [outil(["Camille", "CAMILLE ROUSSEAU", "ouvert"])];
     const r1 = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-enum-reprise", outils, [texte("Bonjour.")]));
     expect(await etatParti()).toEqual(["[VALEUR_1]", "[VALEUR_2]", "ouvert"]);
@@ -217,7 +217,7 @@ describe("V1 : les listes de valeurs des outils tiers passent par le sas", () =>
     const r2 = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-enum-reprise", outils, [texte("Bonjour Camille. Signe Camille Rousseau.")], r1.fil));
     expect(r2.route).toBe("exterieur");
     const messages = JSON.stringify(JSON.parse((await dehors())[0].corps).messages);
-    expect(messages).toContain("Bonjour [TITULAIRE]. Signe [TITULAIRE].");
+    expect(messages).toContain("Bonjour [PRENOM_TITULAIRE]. Signe [TITULAIRE].");
     expect(messages).not.toContain("[VALEUR_");
     expect(tableDu(r2.fil)["[TITULAIRE]"]).toBe("Camille Rousseau");
   });
