@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import functools
 import hashlib
 import logging
@@ -28,7 +29,7 @@ from dataclasses import dataclass, field
 
 from .stockage import message as _message  # le texte d'une erreur, sans données de la base
 from . import accueil as accueils
-from . import phrases
+from . import panneau, phrases
 from .api import DELAI_TOUR
 from .autour import Autour, _borner
 from .config import Config
@@ -161,7 +162,10 @@ class Conversations(Envois, Autour):
         self.boite = None
 
     def _lancer(self, coro) -> asyncio.Task:
-        t = asyncio.create_task(coro)
+        # Une tâche d'arrière-plan peut finir après la réponse du panneau : elle ne porte pas son tour (noyau/panneau.py).
+        contexte = contextvars.copy_context()
+        contexte.run(panneau.TOUR.set, None)
+        t = asyncio.create_task(coro, context=contexte)
         self.taches.add(t)
         t.add_done_callback(self.taches.discard)
         return t
