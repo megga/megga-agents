@@ -395,11 +395,11 @@ describe("les coupures du titre", () => {
     }
   });
 
-  it("une date entière ne se coupe pas dans le récapitulatif : sous 360 px, le montant passe sous elle", () => {
+  it("une date entière ne se coupe pas dans le récapitulatif : sous 332 px, le montant passe sous elle", () => {
     const h = rendreCourriel(EXEMPLES.find((e) => e.id === "a-renouvellement")!).html;
-    expect(h).toMatch(/<td class="m-trait m-doux m-etroit-l"[^>]*>Le <span class="m-nc">31 décembre 2026<\/span><\/td><td class="m-trait m-encre m-etroit-v"/);
-    expect(h).toContain("@media only screen and (max-width:359px){.m-etroit-l,.m-etroit-v{display:block!important;");
-    expect(h).toContain(".m-etroit-v.m-trait{border-top:0!important;box-shadow:none!important;}");
+    expect(h).toMatch(/<td class="m-trait m-doux m-p331-l"[^>]*>Le 31\u00a0décembre\u00a02026<\/td><td class="m-trait m-encre m-p331-v"/);
+    expect(h).toContain("@media only screen and (max-width:331px){.m-p331-l,.m-p331-v{display:block!important;");
+    expect(h).toContain(".m-p331-v.m-trait{border-top:0!important;box-shadow:none!important;}");
     // Les autres lignes ne bougent pas.
     expect(h).toMatch(/<td class="m-doux"[^>]*>Offre<\/td>/);
   });
@@ -421,14 +421,21 @@ describe("les coupures du titre", () => {
   it("une valeur passe sous son libellé dès qu'elle prendrait deux lignes à côté de lui ; elle ne se coupe qu'entre deux groupes", () => {
     const html = (id: string) => rendreCourriel(EXEMPLES.find((e) => e.id === id)!).html;
     const rang = (h: string, libelle: string) => net(h).match(new RegExp(`<td class="([^"]*)"[^>]*>${libelle}</td><td class="([^"]*)"[^>]*>(.*?)</td>`))!;
-    // Décision de Julien : la valeur entière compte, pas seulement son plus long groupe. Sous 360 px (« m-etroit ») ou sur
-    // tout le téléphone (« m-pile »).
-    expect(rang(html("s-modif"), "Quand")[2]).toContain("m-etroit-v");
-    expect(rang(html("s-modif"), "Appareil")[2]).toContain("m-etroit-v");
-    expect(rang(html("i-relais"), "Recopie")[2]).toContain("m-pile-v");
-    expect(rang(html("p-parrain"), "Parrainages récompensés")[2]).toContain("m-pile-v");
-    expect(rang(html("n-bienvenue"), "Essai")[2]).toContain("m-etroit-v");
+    // Décision de Julien : la valeur entière compte, pas seulement son plus long groupe. Elle passe dessous jusqu'à la
+    // largeur d'écran où elle tient à côté (« m-p<largeur> », l'écran moins 108 px de marges), jamais au-delà de 479 px.
+    // Une valeur sécable compte avec le libellé entier, une valeur insécable avec le plus long morceau du libellé.
+    expect(rang(html("s-modif"), "Quand")[2]).toContain("m-p355-v");
+    expect(rang(html("s-modif"), "Appareil")[2]).toContain("m-p343-v");
+    expect(rang(html("i-relais"), "Recopie")[2]).toContain("m-p423-v");
+    expect(rang(html("p-parrain"), "Parrainages récompensés")[2]).toContain("m-p464-v");
+    expect(rang(html("n-bienvenue"), "Essai")[2]).toContain("m-p326-v");
     expect(rang(html("n-bienvenue"), "Essai")[3]).toBe("Jusqu&#39;au\u00a015\u00a0décembre");
+    // « Moyen de paiement » (145 px) + 16 + « Visa •••• 4242 » (101 px) : dessous sous 374 px, côte à côte à 375 px.
+    expect(rang(html("n-achat"), "Moyen\u00a0de\u00a0paiement")[2]).toContain("m-p373-v");
+    expect(html("n-achat")).toContain("@media only screen and (max-width:373px){.m-p373-l,.m-p373-v{display:block!important;");
+    // Une adresse courte reste à côté de son libellé dès 352 px ; le code de parrainage passe dessous sur tout le téléphone.
+    expect(rang(html("s-adresse"), "Nouvel\u00a0e-mail")[2]).toContain("m-p352-v");
+    expect(rang(html("e-filleul"), "Votre\u00a0code de\u00a0parrainage")[2]).toContain("m-pile-v");
     // Ce qui tient sur une ligne à côté de son libellé y reste.
     expect(rang(html("a-essai"), "Offre")[2]).toBe("m-encre");
     // Empilée, la valeur n'a pas de trait au-dessus d'elle.
@@ -447,20 +454,56 @@ describe("les coupures du titre", () => {
       }
   });
 
-  it("hors du téléphone, un groupe du récapitulatif reste sécable : rien ne dépasse le volet d'une messagerie web", () => {
+  it("hors du téléphone, le récapitulatif garde les groupes d'avant et coupe les nouveaux : il n'y est jamais plus large", () => {
     const h = rendreCourriel(EXEMPLES.find((e) => e.id === "n-bienvenue")!).html;
-    // Dans le HTML, les groupes sont des spans « m-nc » à espaces ordinaires ; seule la feuille du téléphone les rend
-    // insécables. Les insécables de ponctuation, d'heure et de montant restent.
-    expect(h).toContain('<span class="m-nc">Jusqu&#39;au 15 décembre</span>');
+    // Un groupe ajouté en décembre 2026 est une span « m-nc » ; dedans, les espaces des groupes d'avant restent
+    // insécables partout, les autres sont ordinaires et seule la feuille du téléphone les tient.
+    expect(h).toContain('<span class="m-nc">Jusqu&#39;au 15\u00a0décembre</span>');
     expect(h).not.toContain("Jusqu&#39;au\u00a015");
     expect(net(rendreCourriel(EXEMPLES.find((e) => e.id === "i-relais")!).html)).toContain("21\u00a0h\u00a040\u00a0UTC");
-    expect(rendreCourriel(EXEMPLES.find((e) => e.id === "n-achat")!).html).toContain('<span class="m-nc">Moyen de paiement</span>');
+    expect(rendreCourriel(EXEMPLES.find((e) => e.id === "n-achat")!).html).toContain('<span class="m-nc">Moyen de\u00a0paiement</span>');
+    // Les groupes d'avant qui tiennent sur une ligne de 320 px restent insécables partout, sans span.
+    const parrain = rendreCourriel(EXEMPLES.find((e) => e.id === "p-parrain")!).html;
+    expect(parrain).toContain(">3 sur\u00a010 cette\u00a0année<");
+    expect(rendreCourriel(EXEMPLES.find((e) => e.id === "s-modif")!).html).toContain(">Chrome sur\u00a0Windows<");
     const regles = [...h.matchAll(/\.m-nc[^{]*\{[^}]*\}/g)].map((r) => r[0]);
     expect(regles).toEqual([".m-nc,.m-nc-l{white-space:nowrap!important;}", ".m-nc-l{white-space:normal!important;}"]);
+    // Les paliers d'empilement n'ont que des sélecteurs de classe.
+    for (const b of h.matchAll(/@media only screen and \(max-width:(\d+)px\)\{((?:[^{}]*\{[^}]*\})*)\}/g)) expect(b[2], b[1]).not.toMatch(/[[#>~+]/);
     expect(h).not.toContain("min-width");
     // Retirer les media queries ne laisse aucune règle qui rende « m-nc » insécable.
     const sansMedia = h.replace(/@media[^{]*\{(?:[^{}]*\{[^}]*\})*[^}]*\}/g, "");
     expect(sansMedia).not.toMatch(/\.m-nc/);
+  });
+
+  it("au téléphone, un groupe insécable du récapitulatif tient sur sa ligne : 212 px à 320 px d'écran, 252 px à 360 px", () => {
+    // Le texte d'une cellule tel que le téléphone le coupe : « m-nc » partout insécable, « m-nc-l » de 360 à 479 px.
+    const groupes = (cellule: string, large: boolean) =>
+      cellule
+        .replace(/<span class="m-nc-l">(.*?)<\/span>/g, (_, t: string) => (large ? t.replace(/ /g, "\u00a0") : t))
+        .replace(/<span class="m-nc">(.*?)<\/span>/g, (_, t: string) => t.replace(/ /g, "\u00a0"))
+        .replace(/<[^>]+>/g, "")
+        .replace(/&#39;/g, "'")
+        .split(" ")
+        .filter((g) => g.includes("\u00a0"));
+    const valider = EXEMPLES.find((e) => e.id === "valider")!;
+    const extremes = [
+      { ...valider, lignes: [["Objet", "Ce que vous ne lui avez pas encore envoyé"]] as [string, string][] },
+      { ...valider, lignes: [["Pour que vous ne le leur avez pas dit", "1 280 CHF"]] as [string, string][] },
+    ];
+    for (const d of [...EXEMPLES, ...extremes]) {
+      const h = rendreCourriel(d).html;
+      for (const r of h.matchAll(/<td class="[^"]*m-(?:doux|encre)[^"]*"[^>]*valign="top"[^>]*>(.*?)<\/td>/g)) {
+        for (const g of groupes(r[1], false)) expect(largeur(g), `${d.id} « ${g} »`).toBeLessThanOrEqual(212);
+        for (const g of groupes(r[1], true)) expect(largeur(g), `${d.id} « ${g} »`).toBeLessThanOrEqual(252);
+      }
+    }
+    // « Ce que vous ne lui avez pas encore envoyé » (257 px lié) se coupe entre les groupes d'avant, et passe dessous.
+    const ceQue = rendreCourriel(extremes[0]).html;
+    expect(ceQue).toContain(">Ce\u00a0que\u00a0vous\u00a0ne\u00a0lui avez\u00a0pas encore envoyé<");
+    expect(ceQue).toMatch(/class="m-encre m-pile-v"/);
+    // « Pour que vous ne le leur avez pas » (237 px) n'est entier que de 360 à 479 px.
+    expect(rendreCourriel(extremes[1]).html).toContain('<span class="m-nc-l">Pour que vous ne le leur avez pas</span> dit');
   });
 
   it("« moyen de paiement » ne se coupe pas au téléphone ; la bulle n'en est pas touchée", () => {
@@ -635,7 +678,9 @@ describe("typographie, dates, valeurs", () => {
       expect(largeur(c), `${cle} ${c}`).toBeGreaterThanOrEqual(l);
     }
     // Un signe latin hors table compte comme la plus large des lettres (æ) ; un idéogramme ou un emoji, 18 px.
-    expect(largeur("ł")).toBeGreaterThanOrEqual(15.906);
+    const plusLarge = Math.max(...Object.values(vraies));
+    expect(largeur("ł")).toBe(largeur("æ"));
+    expect(largeur("ł")).toBeGreaterThanOrEqual(plusLarge);
     expect(largeur("漢")).toBeGreaterThanOrEqual(14.79);
     expect(largeur("😀")).toBeGreaterThanOrEqual(18);
   });
@@ -647,6 +692,7 @@ describe("typographie, dates, valeurs", () => {
       expect(phrases, id).not.toContain("compte MEGGA");
     }
     expect(lier("votre compte MEGGA.")).toBe("votre\u00a0compte\u00a0MEGGA.");
+    expect(lier("Compte MEGGA supprimé")).toBe("Compte\u00a0MEGGA supprimé");
   });
 
   it("échappe les valeurs, refuse les adresses et couleurs douteuses", () => {

@@ -3,7 +3,7 @@
 // récapitulatif, bouton à droite et lien discret à gauche), puis le pied de MEGGA Inc. Aucune mascotte. Deux thèmes, clair
 // et Graphite, et « systeme » qui suit l'appareil.
 //
-// Le module n'importe rien : il est copié tel quel dans la console, importé par la porte et porté en Python pour l'atelier.
+// Le module n'importe rien : il est copié tel quel dans la console et importé par la porte.
 // Il rend du HTML d'e-mail (tableaux, styles en ligne, aucune position absolue) et la version texte à côté. Les textes fixes
 // sont ceux de la toile (ceux de v55 pour un e-mail sans planche), au mot près ; les valeurs arrivent en paramètres,
 // passent par `francais` puis sont échappées.
@@ -142,9 +142,13 @@ export interface CourrielRendu {
  * une date entière (« 15 novembre 2027 »), dans les milliers, entre « le », « du », « au » ou « jusqu'au » et la date qui
  * suit, autour des points d'un numéro de carte (« Visa •••• 4242 »), et dans quelques groupes figés : « mot de passe »,
  * « mois épuisés », « adresse e-mail », « adresse actuelle », « ancienne adresse », « nouvelle adresse », « nouvel e-mail »
- * et le nom de la section « Activité et appareils ».
+ * et le nom de la section « Activité et appareils ». Ces groupes touchent aussi la bulle de l'agent, qui passe par
+ * `francais` : ils n'y changent que des espaces.
  */
-export function francais(s: string): string {
+export const francais = (s: string) => francaisAvec(s, true);
+
+/** `francais`, avec ou sans les groupes figés ajoutés en décembre 2026 (tous sauf « mot de passe » et « mois épuisés »). */
+function francaisAvec(s: string, nouveaux: boolean): string {
   s = s.replace(/ ([:;?!»%])/g, "\u00a0$1");
   s = s.replace(/(\d(?:er)?) (h|min|jours?|CHF|€|UTC|crédits?|conversations?|janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)/g, "$1\u00a0$2");
   s = s.replace(/(janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre) (\d{4})/g, "$1\u00a0$2");
@@ -153,7 +157,7 @@ export function francais(s: string): string {
   s = s.replace(/(\d\u00a0h\u00a0\d+) (UTC)/g, "$1\u00a0$2");
   s = s.replace(/(^|[\s(])(le|du|au|jusqu'au) (\d)/gi, "$1$2\u00a0$3");
   s = s.replace(/(\S) (•+) (\d)/g, "$1\u00a0$2\u00a0$3");
-  s = s.replace(/mot de passe|mois épuisés|adresse e-mail|adresse actuelle|ancienne adresse|nouvelle adresse|nouvel e-mail|Activité et appareils/gi, (m) => m.replace(/ /g, "\u00a0"));
+  s = s.replace(nouveaux ? /mot de passe|mois épuisés|adresse e-mail|adresse actuelle|ancienne adresse|nouvelle adresse|nouvel e-mail|Activité et appareils/gi : /mot de passe|mois épuisés/gi, (m) => m.replace(/ /g, "\u00a0"));
   return s.replace(/(«) /g, "$1\u00a0");
 }
 
@@ -171,29 +175,35 @@ const T = (s: string) => echapper(francais(s));
 const PETITS_MOTS =
   "à|au|aux|de|du|des|le|la|les|un|une|en|se|a|et|ou|par|pour|sur|dans|chez|votre|vos|ce|cet|cette|son|sa|ses|il|elle|" +
   "ces|nos|notre|mon|ma|mes|leur|leurs|d'un|d'une|avec|sans|avant|après|depuis|comme|vers|quand|si|que|" +
-  "je|on|ils|vous|nous|lui|qui|ne|est|sont|sera|ont|avez|été|être|d'être|n'a|n'est|n'êtes|n'était|n'ont|s'est";
+  "je|on|ils|vous|nous|qui|ne|est|sont|sera|ont|avez|été|être|d'être|n'a|n'est|n'êtes|n'était|n'ont|s'est";
 /** Dans un libellé du récapitulatif, « jusqu'au » et « pas » restent sécables. */
-const PETIT_MOT = new RegExp(`(^|[ \u00a0])(${PETITS_MOTS}) `, "gi");
+const PETIT_MOT = new RegExp(`(^|[ \u00a0])(${PETITS_MOTS}|lui) `, "gi");
+/** Les petits mots d'avant décembre 2026, sans « lui » : ce que le récapitulatif lie partout (voir `recapTexte`). */
+const PETIT_MOT_ANCIEN = new RegExp(`(^|[ \u00a0])(${PETITS_MOTS}) `, "gi");
 /** Dans le titre, les phrases et les valeurs, « pas » et « jusqu'au » vont aussi avec le mot qui suit. */
-const PETIT_MOT_TITRE = new RegExp(`(^|[ \u00a0])(${PETITS_MOTS}|pas|jusqu'au|jusqu'à) `, "gi");
+const PETIT_MOT_TITRE = new RegExp(`(^|[ \u00a0])(${PETITS_MOTS}|lui|pas|jusqu'au|jusqu'à) `, "gi");
 
 /**
  * Lier chaque petit mot au suivant par une espace insécable (« Votre essai se termine » ne se coupe pas après « se »,
  * « Plus, au mois » pas après « au »). Le titre, les phrases, les libellés et les valeurs du récapitulatif (décision de
- * Julien : une phrase ne se coupe pas plus au milieu d'un groupe qu'un titre). La bulle de réponse garde le texte de
- * l'agent tel quel (`heureLiee`). Seules les espaces changent : aucun signe visible n'est ajouté ni retiré.
+ * Julien : une phrase ne se coupe pas plus au milieu d'un groupe qu'un titre). La bulle de réponse ne passe pas par `lier`
+ * (seulement `francais` et `heureLiee`). Seules les espaces changent : aucun signe visible n'est ajouté ni retiré.
  */
-export function lier(s: string, titre = true): string {
+export const lier = (s: string, titre = true) => lierAvec(s, titre, true);
+
+/** `lier`, avec ou sans les liaisons ajoutées en décembre 2026 (« lui », « compte MEGGA », « moyen de paiement »). */
+function lierAvec(s: string, titre: boolean, nouveaux: boolean): string {
+  const petits = titre ? PETIT_MOT_TITRE : nouveaux ? PETIT_MOT : PETIT_MOT_ANCIEN;
   let avant: string;
   do {
     avant = s;
-    s = s.replace(titre ? PETIT_MOT_TITRE : PETIT_MOT, "$1$2\u00a0");
+    s = s.replace(petits, "$1$2\u00a0");
   } while (s !== avant);
   // « pas » en fin de proposition ne commence pas une ligne (« Ils ne périment | pas. » non).
   s = s.replace(/ (pas[.,;:!?])/gi, "\u00a0$1");
   // « MEGGA. » ne reste pas seul sur la dernière ligne ; « Moyen | de paiement » ne se coupe pas. Ici plutôt que dans
-  // `francais`, pour que la bulle garde le texte de l'agent.
-  s = s.replace(/compte MEGGA/g, "compte\u00a0MEGGA").replace(/moyen[ \u00a0]de[ \u00a0]paiement/gi, (m) => m.replace(/ /g, "\u00a0"));
+  // `francais`, que la bulle traverse aussi.
+  if (nouveaux) s = s.replace(/([Cc]ompte) MEGGA/g, "$1\u00a0MEGGA").replace(/moyen[ \u00a0]de[ \u00a0]paiement/gi, (m) => m.replace(/ /g, "\u00a0"));
   // Dans le récapitulatif, une date entière ne se coupe pas : c'est l'article qui la précède qui cède (« Le | 31 décembre
   // 2026 »), sans quoi la ligne déborde à 320 px.
   return titre ? s : s.replace(/(^|[ \u00a0])(le|du|au)\u00a0(?=\d+(?:er)?\u00a0\S+\u00a0\d{4})/gi, "$1$2 ");
@@ -228,6 +238,8 @@ const plusLongMorceau = (s: string) => Math.max(0, ...s.split(" ").map(largeur))
 /** La ligne du récapitulatif à 320 et à 360 px d'écran : 320 − 2 × 16 (marge) − 2 × 22 (carte) − 2 × 16 (bloc gris). */
 const LIGNE_320 = 212;
 const LIGNE_360 = 252;
+/** Ce que la ligne du récapitulatif perd sur la largeur de l'écran au téléphone : 2 × 16 + 2 × 22 + 2 × 16. */
+const MARGES_TELEPHONE = 108;
 
 /**
  * Le texte de l'agent (la bulle) garde le traitement de `francais` ; seul le petit mot devant une heure s'y lie (« à 10 h »
@@ -236,38 +248,47 @@ const LIGNE_360 = 252;
 export const heureLiee = (s: string) => s.replace(/(^|[\s(])(à|dès|vers|de|avant|après) (?=\d{1,2}\u00a0h(?![\p{L}\d]))/giu, "$1$2\u00a0");
 
 /**
- * Le même texte du récapitulatif avec ses seules insécables de ponctuation (« : », « ? », « % », après « « »), d'heure et de
- * montant (« 21 h 40 UTC », « 1 280 CHF ») : ce qui reste insécable là où la feuille du téléphone n'est pas lue. Les autres
- * groupes (petits mots, dates, « Visa •••• 4242 ») s'y coupent, pour ne jamais dépasser un volet étroit.
+ * Un libellé ou une valeur du récapitulatif, en trois états du même texte (même longueur : seules les espaces changent).
+ * `lie` passe par `francais` et `lier` ; `ancien` par les liaisons d'avant décembre 2026 (libellés et valeurs liés comme
+ * des libellés, « jusqu'au » sécable dans une valeur, sans « lui », « compte MEGGA », « moyen de paiement » ni les groupes
+ * figés récents) ; `base` par ce même `francais` d'avant, sans `lier`.
+ *
+ * Un groupe tient sur une ligne de téléphone s'il mesure au plus 212 px (320 px d'écran). Un groupe d'`ancien` qui tient
+ * reste entier partout : téléphone, ordinateur, volet d'une messagerie web, messagerie sans media query. Un groupe que
+ * seul `lie` forme et qui tient est entier au téléphone (« m-nc ») et se coupe ailleurs comme `ancien`, pour que rien n'y
+ * soit plus large qu'avant. De 212 à 252 px, un groupe n'est entier qu'au téléphone de 360 à 479 px (« m-nc-l ») ; au-delà,
+ * il se coupe partout comme l'état suivant. Rend le HTML, et le texte tel qu'il se coupe au téléphone de 360 px.
  */
-const souple = (s: string) =>
-  s.replace(/\u00a0/g, (n, i: number) => {
-    const avant = s[i - 1] ?? "";
-    const apres = s[i + 1] ?? "";
-    if (/[:;?!»%]/.test(apres) || avant === "«") return n;
-    if ((/\d/.test(avant) && /[\dhA-Z€$]/.test(apres)) || (avant === "h" && /\d/.test(apres)) || s.startsWith("UTC", i + 1)) return n;
-    return " ";
-  });
-
-/**
- * Un libellé ou une valeur du récapitulatif (`lie`) rendu pour toutes les messageries. Là où `moinsLie`, le même texte
- * moins lié, a une espace ordinaire, le groupe garde cette espace et passe dans une span « m-nc » : seule la feuille du
- * téléphone le rend insécable. L'ordinateur, le volet d'une messagerie web et une messagerie sans media query coupent le
- * texte là où `moinsLie` le coupe, et rien ne déborde. Les deux textes ont la même longueur : `lier` ne change que des espaces.
- */
-function groupes(moinsLie: string, lie: string): string {
-  if (moinsLie.length !== lie.length) return echapper(lie);
-  let o = 0;
-  return lie
-    .split(" ")
-    .map((g) => {
-      let t = "";
-      for (let i = 0; i < g.length; i++) t += g[i] === "\u00a0" && moinsLie[o + i] === " " ? " " : g[i];
-      o += g.length + 1;
-      return t === g ? echapper(t) : `<span class="m-nc">${echapper(t)}</span>`;
-    })
-    .join(" ");
+function recapTexte(etats: [lie: string, ancien: string, base: string], k = 0, a = 0, b = etats[0].length): { html: string; tel: string } {
+  const html: string[] = [];
+  const tel: string[] = [];
+  const s = etats[k];
+  for (let x = a; x <= b; ) {
+    let y = s.indexOf(" ", x);
+    if (y < 0 || y > b) y = b;
+    const g = s.slice(x, y);
+    const l = largeur(g);
+    if (k === 2 || !g.includes("\u00a0") || (l <= LIGNE_320 && (k === 1 || g === etats[1].slice(x, y)))) {
+      html.push(echapper(g));
+      tel.push(g);
+    } else {
+      let j = k + 1;
+      while (j < 2 && etats[j].slice(x, y) === g) j++;
+      const dedans = recapTexte(etats, j, x, y);
+      html.push(l <= LIGNE_360 ? `<span class="${l <= LIGNE_320 ? "m-nc" : "m-nc-l"}">${dedans.html}</span>` : dedans.html);
+      tel.push(l <= LIGNE_360 ? g : dedans.tel);
+    }
+    x = y + 1;
+  }
+  return { html: html.join(" "), tel: tel.join(" ") };
 }
+
+/** Les trois états d'un libellé ou d'une valeur du récapitulatif pour `recapTexte`. */
+const etatsRecap = (t: string, valeur: boolean): [string, string, string] => {
+  const sansJusque = (s: string) => (valeur ? s.replace(/(jusqu'au|jusqu'à)\u00a0/gi, "$1 ") : s);
+  const base = sansJusque(francaisAvec(t, false));
+  return [lier(francais(t), valeur), sansJusque(lierAvec(base, false, false)), base];
+};
 
 /** « e-mail » ne se coupe pas au trait d'union (« Nouvel e- | mail ») : Chromium y coupe une colonne étroite. */
 const sansCoupe = (html: string) => html.replace(/e-mail/g, '<span style="white-space:nowrap;">e-mail</span>');
@@ -835,6 +856,8 @@ function html(m: Modele, theme: Theme, images: string, polices: string): string 
     return html;
   };
 
+  /** Les largeurs d'écran sous lesquelles une ligne du récapitulatif s'empile (une media query chacune). */
+  const seuils = new Set<number>();
   /** Un bloc gris arrondi de lignes « libellé à gauche, valeur à droite » (.ml-recap), avec un titre au besoin. */
   /**
    * `pile` : au téléphone, la valeur passe sous son libellé (le code de parrainage : ni le code ni son libellé ne tiennent
@@ -847,24 +870,26 @@ function html(m: Modele, theme: Theme, images: string, polices: string): string 
         // d'une autre ligne. Le trait entre deux lignes, jamais au-dessus de la première (.ml-l+.ml-l). Libellé et valeur
         // ne se coupent qu'entre deux groupes (`lier`) ; un mot seul (un code, « MEGGA-4F2K », un numéro de facture) jamais,
         // pas même au trait d'union ; une adresse e-mail ne se coupe qu'après « @ » ou un point.
-        // Une valeur ne se coupe qu'entre deux groupes. Dès qu'elle prendrait deux lignes à côté du plus long morceau de
-        // son libellé, elle passe sous lui (décision de Julien) : sous 360 px (« m-etroit ») ou sur tout le téléphone
-        // (« m-pile ») ; au-delà de 479 px, rien ne s'empile. La largeur approchée n'est jamais sous la vraie. Une adresse
-        // e-mail passe toujours dessous au téléphone. Les groupes ne sont insécables qu'au téléphone (`groupes`) : ailleurs,
-        // la ligne se coupe comme avant.
-        const libelle = lier(francais(l), false);
+        const libelle = recapTexte(etatsRecap(l, false));
         const valeur = lier(francais(v));
         const adresse = v.includes("@");
-        // Le libellé compte d'un bloc pour une date entière (« Le 16 novembre 2027 ») : elle ne se coupe pas non plus. La
-        // valeur compte entière, espaces comprises.
-        const besoin = pile || adresse ? Infinity : plusLongMorceau(lier(francais(l))) + 16 + largeur(valeur);
-        const dessous = besoin > LIGNE_360 ? "m-pile" : besoin > LIGNE_320 ? "m-etroit" : "";
+        const rendu = recapTexte(etatsRecap(v, true));
+        // La valeur passe sous son libellé (décision de Julien) aux largeurs d'écran où elle prendrait deux lignes à côté de
+        // lui, comparées à la ligne du téléphone (l'écran moins 108 px) ; au-delà de 479 px, rien ne s'empile. La largeur
+        // approchée n'est jamais sous la vraie. Le tableau ne garde une valeur sécable sur une ligne que si le libellé
+        // entier tient aussi sur la sienne ; une valeur insécable (« Visa •••• 4242 », « 1 280 CHF ») tient dès que le plus
+        // long morceau du libellé tient. Le code de parrainage passe dessous sur tout le téléphone.
+        const secable = adresse || /[ -]/.test(rendu.tel);
+        const besoin = pile ? Infinity : (secable ? largeur(libelle.tel) : plusLongMorceau(libelle.tel)) + 16 + largeur(valeur);
+        const ecran = Math.ceil(besoin) + MARGES_TELEPHONE - 1;
+        const dessous = besoin <= LIGNE_320 ? "" : ecran >= ECRAN_TELEPHONE ? "m-pile" : `m-p${ecran}`;
+        if (dessous && dessous !== "m-pile") seuils.add(ecran);
         const trait = (role: string) => (i ? ` class="m-trait ${role}" data-m="trait"` : ` class="${role}"`);
         const role = (r: string, p: string) => (dessous ? `${r} ${p.replace("m-pile", dessous)}` : r);
         const bord = i ? `border-top:1px solid ${j.trait};` : "";
         return (
-          `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;border-spacing:0;"><tr><td${trait(role("m-doux", "m-pile-l"))} valign="top" style="padding:11px 16px 11px 0;${bord}${police(400, 14.5, 21)}color:${j.doux};text-align:left;">${sansCoupe(groupes(souple(libelle), libelle))}</td>` +
-          `<td${trait(role("m-encre", "m-pile-v"))} valign="top" align="right" style="padding:11px 0;${bord}${police(500, 14.5, 21)}color:${j.encre};text-align:right;font-variant-numeric:tabular-nums;${adresse ? "overflow-wrap:anywhere;word-break:break-word;" : /\s/.test(v.trim()) ? "" : "white-space:nowrap;"}">${adresse ? adresseCoupee(valeur) : groupes(souple(valeur), valeur)}</td></tr></table>`
+          `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;border-spacing:0;"><tr><td${trait(role("m-doux", "m-pile-l"))} valign="top" style="padding:11px 16px 11px 0;${bord}${police(400, 14.5, 21)}color:${j.doux};text-align:left;">${sansCoupe(libelle.html)}</td>` +
+          `<td${trait(role("m-encre", "m-pile-v"))} valign="top" align="right" style="padding:11px 0;${bord}${police(500, 14.5, 21)}color:${j.encre};text-align:right;font-variant-numeric:tabular-nums;${adresse ? "overflow-wrap:anywhere;word-break:break-word;" : /\s/.test(v.trim()) ? "" : "white-space:nowrap;"}">${adresse ? adresseCoupee(valeur) : rendu.html}</td></tr></table>`
         );
       })
       .join("");
@@ -946,12 +971,18 @@ function html(m: Modele, theme: Theme, images: string, polices: string): string 
     `.m-pile-v.m-trait{border-top:0!important;box-shadow:none!important;}` +
     `.m-nc,.m-nc-l{white-space:nowrap!important;}` +
     `}` +
-    `@media only screen and (max-width:359px){` +
-    `.m-etroit-l,.m-etroit-v{display:block!important;width:auto!important;text-align:left!important;}` +
-    `.m-etroit-l{padding:11px 0 0!important;}.m-etroit-v{padding:2px 0 11px!important;}` +
-    `.m-etroit-v.m-trait{border-top:0!important;box-shadow:none!important;}` +
-    `.m-nc-l{white-space:normal!important;}` +
-    `}`;
+    `@media only screen and (max-width:359px){.m-nc-l{white-space:normal!important;}}` +
+    [...seuils]
+      .sort((a, b) => b - a)
+      .map(
+        (e) =>
+          `@media only screen and (max-width:${e}px){` +
+          `.m-p${e}-l,.m-p${e}-v{display:block!important;width:auto!important;text-align:left!important;}` +
+          `.m-p${e}-l{padding:11px 0 0!important;}.m-p${e}-v{padding:2px 0 11px!important;}` +
+          `.m-p${e}-v.m-trait{border-top:0!important;box-shadow:none!important;}` +
+          `}`,
+      )
+      .join("");
 
   const preheader = m.apercu
     ? `<div class="m-fond-c" style="display:none;max-height:0;max-width:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${j.fond};opacity:0;">` +
