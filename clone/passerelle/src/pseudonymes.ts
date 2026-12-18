@@ -1,7 +1,7 @@
 // Le sas de pseudonymisation (docs/clone-agent/12-confidentialite.md, « Le sas »).
 //
 // Avant un modèle extérieur, chaque donnée qui identifie devient un jeton typé, stable pour la tâche seulement :
-// [TITULAIRE], [PERSONNE_1] (et [PRENOM_1] pour son prénom seul), [COURRIEL_1], [TELEPHONE_1], [ADRESSE_1],
+// [TITULAIRE] (et [PRENOM_TITULAIRE] pour son prénom seul), [PERSONNE_1] (et [PRENOM_1] pour son prénom seul), [COURRIEL_1], [TELEPHONE_1], [ADRESSE_1],
 // [ORGANISATION_1], [NUMERO_1] (un numéro de client, de dossier, de contrat), [LIEN_1] (une adresse web), [VALEUR_1] (une
 // valeur entière d'une liste fermée d'outil tiers, listes.ts).
 // La table des jetons voyage dans le fil de la tâche, que l'instance garde chiffré ; elle ne sort jamais vers un
@@ -19,7 +19,7 @@ export interface Table {
 
 export const nouvelleTable = (): Table => ({ jetons: {}, compteurs: {} });
 
-const GENRES_JETON = "TITULAIRE|PERSONNE_\\d+|PRENOM_\\d+|ORGANISATION_\\d+|COURRIEL_\\d+|TELEPHONE_\\d+|ADRESSE_\\d+|NUMERO_\\d+|LIEN_\\d+|VALEUR_\\d+";
+const GENRES_JETON = "TITULAIRE|PRENOM_TITULAIRE|PERSONNE_\\d+|PRENOM_\\d+|ORGANISATION_\\d+|COURRIEL_\\d+|TELEPHONE_\\d+|ADRESSE_\\d+|NUMERO_\\d+|LIEN_\\d+|VALEUR_\\d+";
 const JETON = new RegExp(`\\[(?:${GENRES_JETON})\\]`, "g");
 /** La forme d'un jeton neutralisé (« (TITULAIRE) ») : celle qu'un jeton écrit par un tiers prend dans le sas. */
 const JETON_NEUTRE = new RegExp(`\\((?:${GENRES_JETON})\\)`);
@@ -255,9 +255,13 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[], cons
         table.jetons[j] = v.valeur;
         return compter(j);
       }
-      // Le prénom seul du titulaire prend [TITULAIRE], qui vaut toujours son nom entier : vu avant lui (une description
-      // d'outil, une liste, un message qui ne porte que le prénom), il fixerait sinon [TITULAIRE] au prénom pour toute la tâche.
-      if (v.genre === "TITULAIRE" && v.prenomDe) return compter(jetonDe(table, v.prenomDe, "TITULAIRE"));
+      // Le prénom seul du titulaire a son propre jeton, qui rend le prénom : [TITULAIRE] reste son nom entier. Vu avant lui
+      // (une description d'outil, un message qui ne porte que le prénom), il fixerait sinon [TITULAIRE] au prénom pour toute
+      // la tâche ; et un homonyme (« Pierre Martin ») ne reçoit jamais le nom de famille du titulaire au retour.
+      if (v.genre === "TITULAIRE" && v.prenomDe) {
+        table.jetons["[PRENOM_TITULAIRE]"] = v.valeur;
+        return compter("[PRENOM_TITULAIRE]");
+      }
       return compter(jetonDe(table, v.valeur, v.genre));
     });
   }
