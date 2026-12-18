@@ -3,6 +3,7 @@ import { piecesDe } from "@/lib/clone-pieces";
 import { cartesDuFil } from "@/lib/clone-routines";
 import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
+import { connection } from "next/server";
 
 // La conversation du titulaire avec son clone (lot C1.5b) : lue à la porte, au nom du titulaire seul ; la console n'en garde
 // rien. ?avant=<id> pour remonter. Les pièces jointes d'un message (lot H) : leur nom, leur taille et leur type, relus
@@ -41,6 +42,7 @@ function relu(e: Echange): Echange {
 }
 
 export async function GET(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
   const avant = Number(new URL(requete.url).searchParams.get("avant"));

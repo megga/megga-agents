@@ -3,6 +3,7 @@ import { auClone, RefusPorte } from "@/lib/clone";
 import type { Portrait } from "@/lib/clone-accueil";
 import { titulaireDe, titulaireDuCompte } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
+import { connection } from "next/server";
 
 // Le portrait du clone (lot C2.3) : le lire, et le corriger d'un geste (une ligne retirée, une mission acceptée ou refusée).
 // Une correction, une mission acceptée ou refusée partent au clic, à l'écran ; retirer une ligne s'y confirme d'abord, sauf
@@ -13,6 +14,7 @@ const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.j
 const GENRES = ["fait", "personne", "regle", "mission"];
 
 export async function GET(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
   try {

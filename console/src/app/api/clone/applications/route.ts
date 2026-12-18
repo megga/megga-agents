@@ -2,9 +2,11 @@ import { auClone, RefusPorte } from "@/lib/clone";
 import { cheminApplications, pageApplications } from "@/lib/clone-applications";
 import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
+import { connection } from "next/server";
 
 // Le catalogue des applications (GET /applications du clone, lot C4.6c), cherché et lu page par page, pour l'écran Applications.
 export async function GET(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const t = await titulaireDe(requete);
   if (!t) return Response.json({ erreur: TC.erreurGenerale }, { status: 401, headers: { "cache-control": "no-store" } });
   const u = new URL(requete.url);

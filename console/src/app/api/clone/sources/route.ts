@@ -3,6 +3,7 @@ import { auClone, RefusPorte } from "@/lib/clone";
 import { GENRES_SOURCE, type GenreSource, type Ingestion, PERIODES } from "@/lib/clone-accueil";
 import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
+import { connection } from "next/server";
 
 // Mes sources (lot C3.4) : ce que le clone lit chez Google, où il en est, et ce qu'il en a appris ; lire une source sur une
 // période, l'arrêter (au clic, à l'écran), ou l'arrêter et tout effacer (confirmé à l'écran avant cet appel).
@@ -10,6 +11,7 @@ import { TC } from "@/lib/textes-clone";
 const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
 
 export async function GET(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
   try {
