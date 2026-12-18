@@ -334,10 +334,12 @@ def fourchette(x: dict) -> str:
     return f"{lieu}{quoi} {montant_de(x)}"
 
 
-def ligne_resume(r: dict, proches: int = 0, prix: bool = True, communes: list[str] | None = None) -> str:
+def ligne_resume(r: dict, proches: int = 0, prix: bool = True, communes: list[str] | None = None, par_bien: bool = False) -> str:
     """« Résumé : à Cologny, 12 biens, 10 à vendre et 2 à louer ; 7 maisons et 5 appartements ; de 3 à 8 chambres ; à
     Cologny, les maisons et appartements vont de CHF 6’800’000 à 48’000’000. » Le nombre se dit avec les communes de la
-    recherche (`communes`). `prix` faux (un partenaire) : ni fourchette ni prix sur demande."""
+    recherche (`communes`). `prix` faux (un partenaire) : ni fourchette ni prix sur demande. `par_bien` (un visiteur,
+    18.12.2026) : le prix de chaque bien se donne, une case écartée ne se dit plus « prix sur demande » ; seuls les biens
+    vraiment sans prix le sont."""
     n = r["total"]
     lieu = ou_dans(communes or [])
     tete = f"{lieu + ', ' if lieu else ''}{n} bien{'s' if n > 1 else ''}"
@@ -358,7 +360,7 @@ def ligne_resume(r: dict, proches: int = 0, prix: bool = True, communes: list[st
     if prix:
         morceaux += [fourchette(x) for x in r["prix"]]
         chiffres = r["total"] > r["sur_demande"]
-        if r["prix_ecartes"] or (chiffres and not r["prix"]):
+        if not par_bien and (r["prix_ecartes"] or (chiffres and not r["prix"])):
             # Des biens chiffrés sans case d'au moins trois : leur prix ne se dit pas, il est sur demande.
             morceaux.append("autres prix sur demande" if r["prix"] else "prix sur demande")
         elif r["sur_demande"]:
@@ -384,14 +386,14 @@ def masques_a_part(n: int, c: dict, ignores: list[str]) -> str:
 
 
 def tete_du_compte(v: dict, montres: int, colonnes: str, masques: int = 0, classe: bool = False, proches: int = 0,
-                   c: dict | None = None, prix: bool = True) -> list[str]:
+                   c: dict | None = None, prix: bool = True, par_bien: bool = False) -> list[str]:
     """L'en-tête des biens montrés : le nombre de biens qui répondent, jamais seulement celui des biens montrés (décision
     du 15.12.2026), précédé du résumé de la vitrine quand elle le donne. `masques` : pour un partenaire, ses biens
     masqués qui répondent aussi, comptés sans le budget ni les chambres ; 0 pour un visiteur, qui n'en a aucune trace.
     Si la recherche (`c`) a un de ces critères, ils se disent à part, hors du total. `prix` faux : un partenaire, qui
     n'entend aucun prix, pas même une fourchette (décision du 15.12.2026). `classe` : la recherche a un budget, la vitrine
     a rangé les biens du plus proche au plus loin ; sans budget, elle ne range rien. `proches` : combien de biens chiffrés sont proches du
-    budget gardé du visiteur, quand sa recherche n'en a pas."""
+    budget gardé du visiteur, quand sa recherche n'en a pas. `par_bien` : le prix de chaque bien se donne (ligne_resume)."""
     c = c or {}
     ignores = [m for k, m in SANS_LES_MASQUES.items() if c.get(k)]
     a_part = bool(masques and ignores)
@@ -399,7 +401,7 @@ def tete_du_compte(v: dict, montres: int, colonnes: str, masques: int = 0, class
     affiches = v.get("total") or len(v.get("biens") or [])
     meles = masques if masques and not a_part else 0
     n = r["total"] if r else affiches + meles
-    lignes = [ligne_resume(r, proches, prix, c.get("communes"))] if r else []
+    lignes = [ligne_resume(r, proches, prix, c.get("communes"), par_bien)] if r else []
     if r and prix and r["prix"]:
         lignes.append(SUR_LA_FOURCHETTE)
     if a_part:
@@ -766,8 +768,12 @@ class Reseau:
                 messages = [{"texte": f"{pourquoi}{transmet} quelques lignes sur la référence {x['reference']} :\n{lignes_bien(bien)}"}]
             else:
                 slug = await self.slug_par_reference(compte, x["reference"])
+                # La rue d'un bien ne part jamais à un partenaire (décision du 18.12.2026) : sa fiche, anonyme ou à la
+                # marque, porte la commune.
+                if not str(bien.get("commune") or "").strip():
+                    raise ValueError("cette annonce n'a pas de commune")
                 pdf, fichier, _ = await fiche_du_site(s, compte, slug, "anonyme" if option == "partenaire" else "marque", "fr",
-                                                      option == "partenaire", maximum=PHOTOS_PARTENAIRE)
+                                                      option == "partenaire", maximum=PHOTOS_PARTENAIRE, commune=str(bien["commune"]))
                 media = await s.exp.televerser(fiches.envoyable(pdf), "application/pdf", fichier)
                 messages = [{"texte": f"{pourquoi}{transmet} la fiche de la référence {x['reference']}."},
                             {"document": media, "nom": fichier, "legende": f"Référence {x['reference']}"}]
