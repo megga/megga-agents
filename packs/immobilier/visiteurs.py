@@ -14,6 +14,7 @@ import asyncio
 import datetime as dt
 import logging
 import re
+import threading
 import time
 import unicodedata
 from urllib.parse import quote
@@ -254,6 +255,16 @@ def lire_demande(corps) -> dict | None:
     return {**d, "quand": quand}
 
 
+class EnvoiRefuse(ValueError):
+    """Un envoi préparé (envoyer_a_un_contact) qui ne part pas, refusé avant tout envoi : le texte, celui que l'outil
+    confirmer_envoi lève depuis toujours ; `etat`, ce que le geste « Envoyer » du panneau de la gestion en rend (aucun : rien
+    de préparé, ou préparé il y a plus de 15 minutes ; echec : le reste)."""
+
+    def __init__(self, message: str, etat: str = "echec"):
+        super().__init__(message)
+        self.etat = etat
+
+
 class Visiteurs:
     def __init__(self, s: Services, reseau: Reseau):
         if s.questions is None or s.bloques is None or s.partenaires is None:
@@ -261,6 +272,9 @@ class Visiteurs:
         self.s = s
         self.reseau = reseau
         self._recherches: dict[str, int] = {}
+        # L'envoi préparé se lit et s'efface d'un seul geste : deux confirmations à la fois (l'outil et le panneau, ou deux
+        # clics) n'envoient pas deux fois (lot 4 du panneau). Un verrou de fil, les états se lisant dans un fil (to_thread).
+        self._envoi_pris = threading.Lock()
 
     def aujourdhui(self) -> str:
         return jour(time.time(), self.s.fuseau)
@@ -301,6 +315,102 @@ class Visiteurs:
         if self.s.conversations is None:
             return await self.reseau.ecrire(personne, messages, usage, variables)
         return await self.s.conversations.envoyer_de_soi_meme(personne, messages, usage, variables, langue, garder)
+
+    # L'envoi préparé par envoyer_a_un_contact, confirmé par l'outil ou par le geste « Envoyer » du panneau de la gestion
+
+    def _prendre_l_envoi(self, moi: str, controler=None) -> dict:
+        """L'envoi préparé de `moi`, effacé : lu, contrôlé (`controler(attente)`, qui lève pour le garder) et effacé sous un même
+        verrou, dans un fil. Rien de préparé : EnvoiRefuse « aucun »."""
+        with self._envoi_pris:
+            attente = self.s.etats.lire(moi, "envoi_a_confirmer")
+            if not attente:
+                raise EnvoiRefuse("aucun envoi préparé : prépare-le d'abord avec envoyer_a_un_contact", "aucun")
+            if controler is not None:
+                controler(attente)
+            self.s.etats.ecrire(moi, "envoi_a_confirmer", None)
+            return attente
+
+    async def envoi_prepare(self, moi: str) -> dict | None:
+        """L'envoi préparé de `moi`, tel qu'il est rangé, s'il se confirme encore (moins de 15 minutes) ; sinon None."""
+        attente = await asyncio.to_thread(self.s.etats.lire, moi, "envoi_a_confirmer")
+        if not attente or time.time() - float(attente.get("quand") or 0) > VALIDITE_ENVOI:
+            return None
+        return attente
+
+    async def annuler_l_envoi(self, moi: str) -> dict | None:
+        """Efface l'envoi préparé de `moi` sans rien envoyer ; rend ce qui était préparé et valable encore, sinon None."""
+        try:
+            attente = await asyncio.to_thread(self._prendre_l_envoi, moi)
+        except EnvoiRefuse:
+            return None
+        return attente if time.time() - float(attente.get("quand") or 0) <= VALIDITE_ENVOI else None
+
+    async def confirmer_l_envoi(self, moi: str, inscrire: bool = True, controler=None) -> tuple[str, str, str]:
+        """Envoie l'envoi préparé de `moi` : le cœur de l'outil confirmer_envoi, que le geste « Envoyer » du panneau de la gestion
+        appelle aussi (POST /site/envoi, lot 4 du panneau). Rend (état, nom, texte de l'outil), l'état : envoye (dans les 24
+        heures), ouverture (le modèle d'ouverture est parti), echec (rien n'est parti). Lève EnvoiRefuse quand rien n'est parti
+        et que l'outil a toujours levé (rien de préparé, plus de 15 minutes, plafond du jour, gestion qui refuse le mot de passe),
+        et ce que lève l'envoi lui-même. `controler(attente)` : les contrôles de l'outil, avant d'effacer l'envoi.
+        `inscrire` faux : le bien parti n'est pas inscrit dans la recherche du client (la gestion l'inscrit elle-même)."""
+        s = self.s
+        attente = await asyncio.to_thread(self._prendre_l_envoi, moi, controler)
+        if time.time() - float(attente.get("quand") or 0) > VALIDITE_ENVOI:
+            raise EnvoiRefuse("cet envoi a été préparé il y a plus de 15 minutes et n'est plus valable : rien n'est parti. "
+                              "Prépare-le de nouveau s'il le veut toujours, et attends un nouveau oui", "aucun")
+        envois = await asyncio.to_thread(s.etats.lire, moi, "envois") or {}
+        n = envois.get("n", 0) if envois.get("jour") == self.aujourdhui() else 0
+        if n >= ENVOIS_PAR_JOUR:
+            raise EnvoiRefuse(f"assez d'envois pour aujourd'hui ({ENVOIS_PAR_JOUR})")
+        vers, nom = attente["numero"], attente["nom"] or attente["numero"]
+        if s.conversations is not None and not await s.conversations.peut_ecrire(vers, "ouverture", attente["langue"]):
+            return ("echec", nom, f"{nom} n'a pas écrit depuis 24 heures, et aucun modèle d'ouverture n'est réglé : rien n'est parti. "
+                    f"Dis-le : il peut lui écrire lui-même ({lien_wa(vers)}).")
+        secret = ""
+        if attente.get("secret"):  # le mot de passe du bien, relu sur le site au moment d'envoyer
+            try:
+                acces = await s.gestion.appel(s.personnes.compte(moi), "GET", f"/annonces/{attente['secret']}/acces")
+            except GestionErreur as e:
+                raise EnvoiRefuse(f"la gestion du site refuse : {e.message}") from e
+            if acces.get("prive") and acces.get("motDePasse"):
+                secret = f"{'Password: ' if attente['langue'] == 'en' else 'Mot de passe : '}{acces['motDePasse']}"
+        variables = [attente["nom"] or ("Sir or Madam" if attente["langue"] == "en" else "Madame, Monsieur"), attente["sujet"]]
+        document = attente.get("document")
+        etat = await self.ecrire(vers, attente["texte"], "ouverture", variables, attente["langue"], secret=secret,
+                                 documents=[document] if document else None)
+        if etat not in ("libre", "modele"):
+            return ("echec", nom, f"L'envoi à {nom} n'a pas pu partir. Dis-le : il peut lui écrire lui-même ({lien_wa(vers)}).")
+        await asyncio.to_thread(s.etats.ecrire, moi, "envois", {"jour": self.aujourdhui(), "n": n + 1})
+        # Son agent sait ce qui lui a été écrit, jamais le mot de passe lui-même.
+        note = attente["texte"] + ("\n(Le mot de passe du bien lui a été envoyé à part.)" if secret else "")
+        if document:
+            note = (note + "\n" if note else "") + f"(La fiche PDF du bien lui a été envoyée : {document['legende'] or document['nom']}.)"
+        await self.noter_message(vers, note, remis=True)
+        if etat == "libre":
+            # Le bien est parti au numéro : la gestion l'inscrit dans la recherche de ce client (panneau allumé).
+            if inscrire and attente.get("inscrire") and not await self.inscrire_envoi(moi, vers, attente["inscrire"]):
+                return ("envoye", nom, f"Message envoyé à {nom}. Dis-le en une phrase, sans le répéter. L'envoi n'a pas pu être noté "
+                        "dans la recherche du client, dans la gestion.")
+            return ("envoye", nom, f"Message envoyé à {nom}. Dis-le en une phrase, sans le répéter.")
+        return ("ouverture", nom, f"{nom} n'a pas écrit depuis 24 heures : le message d'ouverture est parti, et ton texte part dès "
+                "sa réponse. Dis-le en une phrase.")
+
+    async def inscrire_envoi(self, moi: str, vers: str, slug: str) -> bool:
+        """Le bien envoyé, inscrit dans la seule recherche dont le client a ce numéro (chiffres internationaux) ; aucune ou
+        plusieurs : rien n'est inscrit. Faux seulement si la gestion n'a pas pu le noter."""
+        s = self.s
+        compte = s.personnes.compte(moi)
+        try:
+            recherches = (await s.gestion.appel(compte, "GET", "/clients")).get("recherches") or []
+            siennes = [r for r in recherches if isinstance(r, dict) and chiffres_internationaux((r.get("client") or {}).get("telephone"))
+                       == chiffres(vers)]
+            if len(siennes) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(siennes[0].get("id") or "")):
+                return True
+            await s.gestion.appel(compte, "POST", f"/clients/recherches/{siennes[0]['id']}/envois",
+                                  corps={"slug": slug, "date": self.aujourdhui()})
+        except Exception as e:  # noqa: BLE001
+            log.warning("envoi non inscrit dans la recherche du client (%s)", type(e).__name__)
+            return False
+        return True
 
     # Le visiteur
 
@@ -864,7 +974,8 @@ class Visiteurs:
                 return "L'aperçu n'a pas pu partir dans la conversation : rien n'est préparé, rien ne partira. Dis-le, et propose de réessayer."
             await asyncio.to_thread(s.etats.ecrire, moi, "envoi_a_confirmer", {"numero": vers, "nom": court(nom, 80), "langue": langue,
                                                                                "texte": corps, "sujet": sujet, "document": document,
-                                                                               "secret": slug if secret else "", "quand": time.time(),
+                                                                               "secret": slug if secret else "", "slug": slug,
+                                                                               "quand": time.time(),
                                                                                "tour": tour_de(run_context),
                                                                                **({"inscrire": slug} if panneau and slug else {})})
             if document:
@@ -883,71 +994,17 @@ class Visiteurs:
         async def confirmer_envoi(run_context: RunContext) -> str:
             """Envoie le message préparé par envoyer_a_un_contact, à ton oui explicite, au message suivant celui qui l'a préparé."""
             moi = gestionnaire(run_context)
-            attente = await asyncio.to_thread(s.etats.lire, moi, "envoi_a_confirmer")
-            if not attente:
-                raise ValueError("aucun envoi préparé : prépare-le d'abord avec envoyer_a_un_contact")
-            # Le tour du noyau (tour_de), pas le run d'Agno : une relance du modèle dans le même message ne confirme pas.
-            if attente.get("tour") == tour_de(run_context):
-                raise ValueError("la personne n'a pas encore répondu : montre ce qui va partir et attends son oui")
-            if await asyncio.to_thread(notes_lues, s, moi, run_context):
-                raise ValueError(f"{NOTES_LUES} : l'envoi attend toujours, rien n'est parti. Redemande son oui, et confirme au "
-                                 "message suivant, sans relire de note avant")
-            await asyncio.to_thread(s.etats.ecrire, moi, "envoi_a_confirmer", None)
-            if time.time() - float(attente.get("quand") or 0) > VALIDITE_ENVOI:
-                raise ValueError("cet envoi a été préparé il y a plus de 15 minutes et n'est plus valable : rien n'est parti. "
-                                 "Prépare-le de nouveau s'il le veut toujours, et attends un nouveau oui")
-            envois = await asyncio.to_thread(s.etats.lire, moi, "envois") or {}
-            n = envois.get("n", 0) if envois.get("jour") == self.aujourdhui() else 0
-            if n >= ENVOIS_PAR_JOUR:
-                raise ValueError(f"assez d'envois pour aujourd'hui ({ENVOIS_PAR_JOUR})")
-            vers, nom = attente["numero"], attente["nom"] or attente["numero"]
-            if s.conversations is not None and not await s.conversations.peut_ecrire(vers, "ouverture", attente["langue"]):
-                return (f"{nom} n'a pas écrit depuis 24 heures, et aucun modèle d'ouverture n'est réglé : rien n'est parti. "
-                        f"Dis-le : il peut lui écrire lui-même ({lien_wa(vers)}).")
-            secret = ""
-            if attente.get("secret"):  # le mot de passe du bien, relu sur le site au moment d'envoyer
-                try:
-                    acces = await s.gestion.appel(s.personnes.compte(moi), "GET", f"/annonces/{attente['secret']}/acces")
-                except GestionErreur as e:
-                    raise ValueError(f"la gestion du site refuse : {e.message}") from e
-                if acces.get("prive") and acces.get("motDePasse"):
-                    secret = f"{'Password: ' if attente['langue'] == 'en' else 'Mot de passe : '}{acces['motDePasse']}"
-            variables = [attente["nom"] or ("Sir or Madam" if attente["langue"] == "en" else "Madame, Monsieur"), attente["sujet"]]
-            document = attente.get("document")
-            etat = await self.ecrire(vers, attente["texte"], "ouverture", variables, attente["langue"], secret=secret,
-                                     documents=[document] if document else None)
-            if etat not in ("libre", "modele"):
-                return f"L'envoi à {nom} n'a pas pu partir. Dis-le : il peut lui écrire lui-même ({lien_wa(vers)})."
-            await asyncio.to_thread(s.etats.ecrire, moi, "envois", {"jour": self.aujourdhui(), "n": n + 1})
-            # Son agent sait ce qui lui a été écrit, jamais le mot de passe lui-même.
-            note = attente["texte"] + ("\n(Le mot de passe du bien lui a été envoyé à part.)" if secret else "")
-            if document:
-                note = (note + "\n" if note else "") + f"(La fiche PDF du bien lui a été envoyée : {document['legende'] or document['nom']}.)"
-            await self.noter_message(vers, note, remis=True)
-            if etat == "libre":
-                # Le bien est parti au numéro : la gestion l'inscrit dans la recherche de ce client (panneau allumé).
-                if attente.get("inscrire") and not await inscrire_envoi(moi, vers, attente["inscrire"]):
-                    return (f"Message envoyé à {nom}. Dis-le en une phrase, sans le répéter. L'envoi n'a pas pu être noté dans la "
-                            "recherche du client, dans la gestion.")
-                return f"Message envoyé à {nom}. Dis-le en une phrase, sans le répéter."
-            return f"{nom} n'a pas écrit depuis 24 heures : le message d'ouverture est parti, et ton texte part dès sa réponse. Dis-le en une phrase."
 
-        async def inscrire_envoi(moi: str, vers: str, slug: str) -> bool:
-            """Le bien envoyé, inscrit dans la seule recherche dont le client a ce numéro (chiffres internationaux) ; aucune ou
-            plusieurs : rien n'est inscrit. Faux seulement si la gestion n'a pas pu le noter."""
-            compte = s.personnes.compte(moi)
-            try:
-                recherches = (await s.gestion.appel(compte, "GET", "/clients")).get("recherches") or []
-                siennes = [r for r in recherches if isinstance(r, dict) and chiffres_internationaux((r.get("client") or {}).get("telephone"))
-                           == chiffres(vers)]
-                if len(siennes) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(siennes[0].get("id") or "")):
-                    return True
-                await s.gestion.appel(compte, "POST", f"/clients/recherches/{siennes[0]['id']}/envois",
-                                      corps={"slug": slug, "date": self.aujourdhui()})
-            except Exception as e:  # noqa: BLE001
-                log.warning("envoi non inscrit dans la recherche du client (%s)", type(e).__name__)
-                return False
-            return True
+            def controler(attente: dict) -> None:
+                # Le tour du noyau (tour_de), pas le run d'Agno : une relance du modèle dans le même message ne confirme pas.
+                if attente.get("tour") == tour_de(run_context):
+                    raise ValueError("la personne n'a pas encore répondu : montre ce qui va partir et attends son oui")
+                if notes_lues(s, moi, run_context):
+                    raise ValueError(f"{NOTES_LUES} : l'envoi attend toujours, rien n'est parti. Redemande son oui, et confirme au "
+                                     "message suivant, sans relire de note avant")
+
+            # Le bien parti au numéro s'inscrit dans la recherche de ce client si le panneau est en service (gestion.panneau).
+            return (await self.confirmer_l_envoi(moi, inscrire=True, controler=controler))[2]
 
         async def designer(qui: str) -> tuple[str | None, str, str]:
             """(numéro, nom, texte d'erreur) d'après un numéro entier, ou le nom d'un partenaire ou d'un numéro bloqué."""

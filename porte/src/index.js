@@ -33,6 +33,12 @@
 //   POST /site/:client/conversation/trace {texte}, GET /site/:client/rappels, en-tête X-Gestion-Compte
 //                                  le panneau d'Alix, lot 3 (18.12.2026) : la trace d'une action ajoutée au fil du compte, et
 //                                  ses rappels ; même clé, même compte signé, même relais ; 504 au-delà de 90 s
+//   GET  /site/:client/conversation/tour?tour=, GET /site/:client/conversation/piece?tour=&n=,
+//   POST /site/:client/conversation/arreter {tour}, GET|POST /site/:client/envoi {geste}, en-tête X-Gestion-Compte
+//                                  le panneau d'Alix, lot 4 (19.12.2026) : un tour en tâche de fond relu (étapes, puis la
+//                                  réponse), une de ses pièces (les octets tels quels, nosniff), son arrêt, et l'envoi préparé
+//                                  (le lire, l'envoyer ou l'annuler) ; tour (32 hexadécimaux) et n vérifiés ici, rien d'autre
+//                                  de l'adresse ne passe ; même clé, même compte signé, même relais ; 504 au-delà de 90 s
 //   POST /site/:client/dictee, POST /site/:client/dictee/propre
 //                                  la dictée en direct des notes de la gestion du site (14.12.2026) : le jeton d'une session
 //                                  de transcription, puis le texte dicté remis au propre ; même clé, vérifiée par le
@@ -167,7 +173,7 @@ export async function recevoir(requete, env, ctx) {
   if (journalSite) return lireJournal(requete, env, journalSite[1], url);
   const fichePdf = url.pathname.match(/^\/site\/([^/]+)\/fiche-pdf$/);
   if (fichePdf) return lireFichePdf(requete, env, fichePdf[1], url);
-  const conversationSite = url.pathname.match(/^\/site\/([^/]+)\/(conversation|conversation\/trace|rappels)$/);
+  const conversationSite = url.pathname.match(/^\/site\/([^/]+)\/(conversation|conversation\/(?:trace|tour|piece|arreter)|rappels|envoi)$/);
   if (conversationSite) return conversation(requete, env, conversationSite[1], url, conversationSite[2]);
   const dictee = url.pathname.match(/^\/site\/([^/]+)\/(dictee|dictee\/propre)$/);
   if (dictee) return messageSite(requete, env, dictee[1], `/site/${dictee[2]}`, { taille: TAILLE_DICTEE, sansGarde: true, compte: true });
@@ -306,16 +312,26 @@ const TAILLE_CONVERSATION = 32 * 1024;
 const CONVERSATION_MS = 90_000;
 // La trace d'une action (POST seul) et les rappels du compte (GET seul) : ni tour ni modèle, mais le réveil d'un conteneur
 // endormi prend de 20 à 60 s ; le même délai qu'un tour.
+// Lot 4 (19.12.2026) : la relecture d'un tour en tâche de fond et de ses pièces, son arrêt, et l'envoi préparé (GET, et le
+// geste « Envoyer » ou « Annuler ») ; le même délai. `parametres` : ce qui passe de l'adresse, vérifié ici.
+const TOUR_PANNEAU = /^[0-9a-f]{32}$/;
+const PIECE_PANNEAU = /^[1-9][0-9]{0,2}$/;
 const ROUTES_PANNEAU = {
   conversation: { methodes: ["GET", "POST"], delai: CONVERSATION_MS },
   "conversation/trace": { methodes: ["POST"], delai: CONVERSATION_MS },
+  "conversation/tour": { methodes: ["GET"], delai: CONVERSATION_MS, parametres: { tour: TOUR_PANNEAU } },
+  "conversation/piece": { methodes: ["GET"], delai: CONVERSATION_MS, parametres: { tour: TOUR_PANNEAU, n: PIECE_PANNEAU } },
+  "conversation/arreter": { methodes: ["POST"], delai: CONVERSATION_MS },
   rappels: { methodes: ["GET"], delai: CONVERSATION_MS },
+  envoi: { methodes: ["GET", "POST"], delai: CONVERSATION_MS },
 };
 
 /**
  * Le panneau d'Alix de la gestion du site d'un client : le fil d'un compte (GET), un tour d'Alix (POST), la trace d'une
- * action (POST …/trace) ou ses rappels (GET …/rappels), relayés au conteneur (noyau, /site/conversation, /site/rappels)
- * avec la clé du site et le compte signé, qu'il vérifie, et rendus tels quels, jamais gardés. La porte ne lit ni ne
+ * action (POST …/trace) ou ses rappels (GET …/rappels), un tour en tâche de fond relu (GET …/tour), une de ses pièces
+ * (GET …/piece, les octets tels quels), son arrêt (POST …/arreter) et l'envoi préparé (GET et POST …/envoi), relayés au
+ * conteneur (noyau, /site/conversation…, /site/rappels, /site/envoi) avec la clé du site et le compte signé, qu'il vérifie,
+ * et rendus tels quels, jamais gardés. La porte ne lit ni ne
  * journalise aucun texte, ni le compte. Sans clé ou sans compte signé bien formés, rien ne réveille le conteneur ; au-delà
  * du délai de la route (ROUTES_PANNEAU), 504 (le tour, lui, peut finir dans le conteneur : sa réponse entre dans le fil).
  */
@@ -332,6 +348,13 @@ async function conversation(requete, env, id, url, quoi = "conversation") {
     const avant = url.searchParams.get("avant") ?? "";
     if (avant && !AVANT_PANNEAU.test(avant)) return json({ erreur: "paramètres : avant (un nombre) facultatif" }, 400);
     if (avant) chemin += `?${new URLSearchParams({ avant })}`;
+  } else if (route.parametres) {
+    const valeurs = {};
+    for (const [nom, forme] of Object.entries(route.parametres)) {
+      valeurs[nom] = url.searchParams.get(nom) ?? "";
+      if (!forme.test(valeurs[nom])) return json({ erreur: `paramètres : ${Object.keys(route.parametres).join(", ")}` }, 400);
+    }
+    chemin += `?${new URLSearchParams(valeurs)}`;
   } else if (methode === "POST") {
     const longueur = requete.headers.get("content-length") ?? "";
     if (!/^[0-9]{1,9}$/.test(longueur)) return json({ erreur: "longueur attendue" }, 411);
@@ -351,6 +374,8 @@ async function conversation(requete, env, id, url, quoi = "conversation") {
     if (r === null) return json({ erreur: "agent trop long à répondre" }, 504);
     const sortie = { "content-type": r.headers.get("content-type") ?? "application/json", "cache-control": "no-store" };
     if (r.headers.get("retry-after")) sortie["retry-after"] = r.headers.get("retry-after");
+    // Une pièce (un PDF, une photo) : ses octets tels quels, jamais interprétés par le navigateur sous un autre type.
+    if (quoi === "conversation/piece") sortie["x-content-type-options"] = "nosniff";
     return new Response(r.body, { status: r.status, headers: sortie });
   } catch (e) {
     console.error("conversation du site en échec", id, String(e?.message ?? e).slice(0, 200));

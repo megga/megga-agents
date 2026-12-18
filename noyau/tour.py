@@ -605,7 +605,8 @@ class Conversations(Envois, Autour):
         return self._entendus.get(personne, "")
 
     async def repondre_api(self, personne: str, texte: str, role: str = "public", *, noter_contact: bool = True,
-                           trace: dict | None = None) -> tuple[str, bool] | None:
+                           trace: dict | None = None, delai: float | None = None,
+                           pieces: list | None = None) -> tuple[str, bool] | None:
         """Un tour demandé par un logiciel (noyau/api.py) : la réponse est rendue, rien ne part sur WhatsApp.
 
         Pas de regroupement d'attente (le logiciel envoie un message entier), pas de rappels. Les tours d'une
@@ -619,7 +620,14 @@ class Conversations(Envois, Autour):
         Un tour du panneau (`trace` donné) relit aussi les traces écrites au fil par la gestion depuis le dernier message
         reçu de la personne (_traces_relues) : le modèle les reçoit avant le message, datées, comme des données. Ni
         WhatsApp ni un autre tour par API ne les relisent.
+
+        Lot 4 du panneau : `delai`, le temps accordé au tour (self.delai_api sans lui ; 240 s pour un tour du panneau, qui
+        peut composer une fiche). `pieces` : les pièces déposées dans le panneau (whatsapp.Media), numérotées comme des médias
+        reçus (_pieces_recues) ; leurs lignes précèdent le message, comme sur WhatsApp, et les photos sont données à voir.
+        Annulé (le panneau arrête le tour), il lève CancelledError : aucune réponse n'entre au fil, et le tour de la
+        personne est libéré.
         """
+        limite = self.delai_api if delai is None else delai
         lance = asyncio.current_task()
         if lance is not None:  # un arrêt en douceur attend aussi les tours par API
             self.taches.add(lance)
@@ -635,7 +643,9 @@ class Conversations(Envois, Autour):
                     await self._sans_echec(self._noter(personne, time.time()))
                 # Lues avant que ce message n'entre au fil : il deviendrait le dernier reçu.
                 relues = await self._traces_relues(personne) if trace is not None else ""
+                lignes, images = await self._pieces_recues(personne, pieces or [])
                 self._noter_fil(personne, "recu", "texte", texte)
+                vu = "\n".join([*lignes, texte])
                 bienvenue = self._bienvenue(role, texte) if premier else ""
                 if bienvenue and not accueils.est_salutation(texte):
                     bienvenue = accueils.presentation(bienvenue)
@@ -643,12 +653,12 @@ class Conversations(Envois, Autour):
                     brute, echec = bienvenue, False
                 else:
                     try:
-                        entendu = f"{texte}\n{accueils.APRES_ACCUEIL}" if bienvenue else texte
+                        entendu = f"{vu}\n{accueils.APRES_ACCUEIL}" if bienvenue else vu
                         brute, echec = await asyncio.wait_for(
-                            self._executer(personne, f"{relues}\n\n{entendu}" if relues else entendu, role, brut=texte),
-                            self.delai_api)
+                            self._executer(personne, f"{relues}\n\n{entendu}" if relues else entendu, role, images or None, brut=texte),
+                            limite)
                     except asyncio.TimeoutError:
-                        log.error("tour par API trop long (%s), abandonné après %.0f s", self.conf.id, self.delai_api)
+                        log.error("tour par API trop long (%s), abandonné après %.0f s", self.conf.id, limite)
                         self.noter_journal("tour_echec", detail="delai")
                         brute, echec = self.excuse(role), True
                     if bienvenue and not echec:  # l'accueil, puis la réponse, sans rien qui le redise
@@ -663,6 +673,24 @@ class Conversations(Envois, Autour):
         finally:
             if lance is not None:
                 self.taches.discard(lance)
+
+    async def _pieces_recues(self, personne: str, pieces: list) -> tuple[list[str], list]:
+        """Les pièces déposées dans le panneau d'un tour par API (lot 4 du panneau), traitées comme les médias d'un message
+        WhatsApp (_repondre) : numérotées (_numeroter), une ligne chacune (decrire_media), au fil sous leur genre, et les
+        photos données à voir au modèle (_regarder, qui les lit par l'expéditeur, donc dans la gestion), puis décrites
+        (_decrire_photos). Rend (lignes, images)."""
+        lignes, images, photos = [], [], []
+        for rang, media in enumerate(pieces, 1):
+            n = await self._numeroter(personne, media, rang)
+            lignes.append(decrire_media(media, n))
+            self._noter_fil(personne, "recu", media.genre, f"[média {n}]")
+            if media.genre == "image" and len(images) < self.conf.photos.max:
+                vue = await self._regarder(media)
+                if vue is not None:
+                    images.append(vue)
+                    photos.append((len(lignes) - 1, n))
+        await self._decrire_photos(lignes, photos, images)
+        return lignes, images
 
     async def _traces_relues(self, personne: str) -> str:
         """Les traces du panneau de la gestion depuis le dernier message reçu de cette personne (stockage.Fil.traces),

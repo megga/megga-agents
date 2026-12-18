@@ -42,19 +42,21 @@ def lire(t, requete="", compte="julien-essai", **autres):
     return t.get(f"/site/conversation{requete}", headers=signe(compte, "GET", **autres))
 
 
-def serveur(tmp_path, comptes=json.dumps(COMPTES), reponse="Douze biens à Cologny.", cle_panneau=CLE_PANNEAU, rappels=False):
+def serveur(tmp_path, comptes=json.dumps(COMPTES), reponse="Douze biens à Cologny.", cle_panneau=CLE_PANNEAU, rappels=False,
+            gestionnaires=None):
     url = f"sqlite:///{tmp_path}/a.db"
     m = Monde(f"sqlite:///{tmp_path}/fsp.db")
     agents = {n: FauxAgent(reponse) for n in ("gestionnaire", "partenaire", "visiteur")}
     exp = FauxExp()
     env = {"CLIENT_CONFIG": json.dumps(CONF_WA.model_dump(mode="json")), "DATABASE_URL": url, "META_APP_SECRET": SECRET,
-           "INTERNE_TOKEN": "interne", "GESTIONNAIRES": json.dumps({GREG: "greg@agence.ch"}), "SITE_CLE": CLE_SITE}
+           "INTERNE_TOKEN": "interne", "GESTIONNAIRES": json.dumps(gestionnaires or {GREG: "greg@agence.ch"}), "SITE_CLE": CLE_SITE}
     if comptes is not None:
         env["SITE_COMPTES"] = comptes
     if cle_panneau is not None:
         env["SITE_PANNEAU_CLE"] = cle_panneau
     autres = {"rappels": stockage.Rappels(url)} if rappels else {}
     app = creer(env, agent=FauxAgent("public"), agents=agents, expediteur=exp, attente=0.01, relations=m.relations, **autres)
+    app.state.monde = m  # pour les essais : le décor des outils (l'envoi préparé, lot 4 du panneau)
     return app, agents, exp, url
 
 
@@ -559,3 +561,457 @@ def test_le_resume_du_fil_etiquette_les_traces_gestion():
                      {"sens": "recu", "genre": "texte", "texte": "Jeudi 15 h"},
                      {"sens": "envoye", "genre": "texte", "texte": "C'est noté."}]) == (
         "Gestion : Quel jour, la visite ?\nPersonne : Jeudi 15 h\nAssistant : C'est noté.")
+
+
+# Lot 4 du panneau : le tour en tâche de fond (POST /site/conversation avec `tour`, puis GET /site/conversation/tour), ses
+# pièces (GET /site/conversation/piece), l'arrêt (POST /site/conversation/arreter), les pièces déposées et l'envoi préparé
+# comme geste (GET et POST /site/envoi).
+
+import noyau.app as module_app
+from noyau.whatsapp import Media
+from test_app import Sortie
+from test_lot7_4 import JULIEN, message, poster
+
+TOUR_B = "fedcba9876543210fedcba9876543210"
+CLIENT = "+41790000090"
+PDF = b"%PDF-1.7 fiche d'essai"
+JPEG = b"\xff\xd8\xff\xe0 photo d'essai"
+
+
+def appeler(t, methode, chemin, corps=None, compte="julien-essai", entetes=None, requete=""):
+    """Une route neuve du panneau : signée pour sa méthode, sa route sans paramètres et, pour un POST, le corps brut."""
+    brut = None if corps is None else (corps if isinstance(corps, str) else json.dumps(corps, ensure_ascii=False))
+    if entetes is None:
+        entetes = signe(compte, methode, brut if methode == "POST" else None, chemin=chemin)
+    if methode == "GET":
+        return t.get(chemin + requete, headers=entetes)
+    return t.post(chemin, content=(brut or "").encode(), headers={**entetes, "content-type": "application/json"})
+
+
+def lire_tour(t, tour, compte="julien-essai"):
+    return appeler(t, "GET", "/site/conversation/tour", compte=compte, requete=f"?tour={tour}")
+
+
+def lire_piece(t, tour, n, compte="julien-essai"):
+    return appeler(t, "GET", "/site/conversation/piece", compte=compte, requete=f"?tour={tour}&n={n}")
+
+
+class AgentQuiCompose(FauxAgent):
+    """Un tour qui compose une fiche : il pose ses étapes, attend qu'on le libère (ou `duree`), puis envoie à la personne une
+    fiche, et un texte, par l'expéditeur de l'app (l'aiguillage les garde pour le panneau)."""
+
+    def __init__(self, app, reponse="La voici.", duree=None, pieces=None):
+        super().__init__(reponse)
+        self.exp = app.state.conversations.exp
+        self.duree = duree
+        # La fiche selon le message : {mot du message: (nom, octets)} ; sinon villa.pdf.
+        self.pieces = pieces or {}
+        self.libres: list[asyncio.Event] = []
+        self.annules = 0
+        self.vus: list[dict] = []
+
+    async def arun(self, texte, user_id=None, session_id=None, metadata=None, **options):
+        self.vus.append({"texte": texte, "options": options, "tour": (panneau.TOUR.get() or {}).get("tour")})
+        try:
+            panneau.etape("photos", 2)
+            if self.duree is not None:
+                await asyncio.sleep(self.duree)
+            else:
+                libre = asyncio.Event()
+                self.libres.append(libre)
+                await libre.wait()
+            panneau.etape("page")
+            nom, octets = next((v for k, v in self.pieces.items() if k in texte), ("villa.pdf", PDF))
+            media = await self.exp.televerser(octets, "application/pdf", nom)
+            await self.exp.document(user_id, nom, media_id=media, legende="Villa au bord du lac")
+            await self.exp.texte(user_id, "Mot de passe : Lac-2026")
+        except asyncio.CancelledError:
+            self.annules += 1
+            raise
+        return await super().arun(texte, user_id, session_id, metadata)
+
+
+def liberer(t, agent, i=0):
+    """Libère le i-ème tour en attente (l'événement vit dans la boucle de l'app)."""
+    for _ in range(200):
+        if len(agent.libres) > i:
+            break
+        time.sleep(0.01)
+    t.portal.call(agent.libres[i].set)
+
+
+def attendre_fini(t, tour, compte="julien-essai"):
+    for _ in range(300):
+        r = lire_tour(t, tour, compte)
+        if r.status_code != 200 or not r.json().get("en_cours"):
+            return r
+        time.sleep(0.02)
+    raise AssertionError("le tour ne finit pas")
+
+
+@pytest.fixture
+def vite(monkeypatch):
+    """La route attend 0,2 s au lieu de 20 s."""
+    monkeypatch.setattr(module_app, "ATTENTE_PANNEAU", 0.2)
+
+
+def test_rapide_200(tmp_path):
+    app, agents, exp, url = serveur(tmp_path)
+    agent = app.state.conversations.agents["gestionnaire"] = AgentQuiCompose(app, duree=0)
+    with TestClient(app) as t:
+        r = ecrire(t, {"texte": "Fais la fiche de la villa A", "tour": TOUR})
+        t.portal.call(attendre(app))
+        assert r.status_code == 200, r.text
+        assert r.headers["cache-control"] == "no-store"
+        j = r.json()
+        assert set(j) == {"reponse", "id", "quand", "cartes", "pieces", "messages"}
+        assert j["reponse"] == "La voici." and j["cartes"] == []
+        assert j["pieces"] == [{"n": 1, "genre": "document", "nom": "villa.pdf", "type": "application/pdf", "taille": len(PDF),
+                                "legende": "Villa au bord du lac"}]
+        assert j["messages"] == ["Mot de passe : Lac-2026"]
+        # Relu ensuite, le même tour rend la même réponse ; sa pièce se lit.
+        assert lire_tour(t, TOUR).json() == j
+        p = lire_piece(t, TOUR, 1)
+        assert p.status_code == 200 and p.content == PDF and p.headers["content-type"] == "application/pdf"
+        assert p.headers["cache-control"] == "no-store"
+    # Rien n'est parti sur WhatsApp ; le mot de passe n'est pas au fil.
+    assert exp.envois == [] and agent.vus[0]["tour"] == TOUR
+    assert all("Lac-2026" not in m["texte"] for m in stockage.Fil(url).messages(GREG))
+
+
+def test_long_202_puis_fini(tmp_path, vite):
+    app, _, exp, _ = serveur(tmp_path)
+    agent = app.state.conversations.agents["gestionnaire"] = AgentQuiCompose(app)
+    with TestClient(app) as t:
+        r = ecrire(t, {"texte": "Fais une fiche de ce bien", "tour": TOUR})
+        assert r.status_code == 202 and r.json() == {"en_cours": True}, r.text
+        assert r.headers["cache-control"] == "no-store"
+        # Pendant la composition : les étapes, rien d'autre ; la pièce n'est pas encore là.
+        e = lire_tour(t, TOUR)
+        assert e.status_code == 200 and e.json() == {"en_cours": True, "etapes": [{"code": "photos", "n": 2}]}
+        assert e.headers["cache-control"] == "no-store"
+        assert lire_piece(t, TOUR, 1).status_code == 404
+        liberer(t, agent)
+        fini = attendre_fini(t, TOUR)
+        t.portal.call(attendre(app))
+        assert fini.status_code == 200
+        j = fini.json()
+        assert j["reponse"] == "La voici." and [p["nom"] for p in j["pieces"]] == ["villa.pdf"]
+        assert j["messages"] == ["Mot de passe : Lac-2026"]
+        assert lire_piece(t, TOUR, 1).content == PDF
+        for n in ("0", "2", "x", "-1"):
+            assert lire_piece(t, TOUR, n).status_code in (400, 404), n
+    assert exp.envois == []
+
+
+def test_autre_personne_404(tmp_path, vite):
+    comptes = json.dumps({**COMPTES, "autre-essai": JULIEN})
+    app, _, _, _ = serveur(tmp_path, comptes=comptes, gestionnaires={GREG: "greg@agence.ch", JULIEN: "julien@agence.ch"})
+    agent = app.state.conversations.agents["gestionnaire"] = AgentQuiCompose(app, duree=0)
+    with TestClient(app) as t:
+        assert ecrire(t, {"texte": "Fais la fiche", "tour": TOUR}).status_code == 200
+        t.portal.call(attendre(app))
+        # Un autre compte, gestionnaire lui aussi, ne relit ni le tour ni sa pièce, et ne l'arrête pas.
+        assert lire_tour(t, TOUR, "autre-essai").status_code == 404
+        assert lire_piece(t, TOUR, 1, "autre-essai").status_code == 404
+        assert appeler(t, "POST", "/site/conversation/arreter", {"tour": TOUR}, compte="autre-essai").status_code == 404
+        # Un tour inconnu, ou mal formé.
+        assert lire_tour(t, TOUR_B).status_code == 404
+        assert lire_tour(t, "abc").status_code == 400
+        assert lire_tour(t, TOUR).status_code == 200
+        # Signé pour une autre route (le fil), ou sans compte : refusé.
+        assert t.get(f"/site/conversation/tour?tour={TOUR}", headers=signe()).status_code == 403
+        assert t.get(f"/site/conversation/tour?tour={TOUR}", headers=CLE).status_code == 403
+        assert t.get(f"/site/conversation/piece?tour={TOUR}&n=1", headers=signe(chemin="/site/conversation/tour")).status_code == 403
+    assert len(agent.vus) == 1
+
+
+def test_arreter(tmp_path, vite):
+    app, agents, exp, url = serveur(tmp_path)
+    agent = app.state.conversations.agents["gestionnaire"] = AgentQuiCompose(app)
+    with TestClient(app) as t:
+        assert ecrire(t, {"texte": "Fais une fiche de ce bien", "tour": TOUR}).status_code == 202
+        for _ in range(200):
+            if agent.libres:
+                break
+            time.sleep(0.01)
+        r = appeler(t, "POST", "/site/conversation/arreter", {"tour": TOUR})
+        assert r.status_code == 200 and r.json() == {"arrete": True}, r.text
+        assert r.headers["cache-control"] == "no-store"
+        # La tâche est annulée, le tour oublié ; ni réponse au fil, ni envoi.
+        assert agent.annules == 1
+        assert lire_tour(t, TOUR).status_code == 404
+        t.portal.call(attendre(app))
+        assert [(m["sens"], m["texte"]) for m in stockage.Fil(url).messages(GREG)] == [("recu", "Fais une fiche de ce bien")]
+        # La signature porte sur le corps : un autre tour, rejoué avec cette signature, est refusé.
+        brut = json.dumps({"tour": TOUR})
+        assert appeler(t, "POST", "/site/conversation/arreter", {"tour": TOUR_B},
+                       entetes=signe("julien-essai", "POST", brut, chemin="/site/conversation/arreter")).status_code == 403
+        for corps in ({"tour": "abc"}, {}, {"tour": TOUR, "autre": 1}):
+            assert appeler(t, "POST", "/site/conversation/arreter", corps).status_code == 400, corps
+        # La personne peut reparler tout de suite : son tour est libéré.
+        agent.duree = 0
+        r = ecrire(t, {"texte": "Bonjour", "tour": TOUR_B})
+        t.portal.call(attendre(app))
+        assert r.status_code == 200 and r.json()["reponse"] == "La voici."
+    assert exp.envois == []
+
+
+def test_delai_240(tmp_path):
+    assert module_app.DELAI_PANNEAU == 240 and module_app.ATTENTE_PANNEAU == 20
+    app, agents, _, _ = serveur(tmp_path)
+    c = app.state.conversations
+    c.delai_api = 0.05  # le délai d'un tour par API, réduit pour l'essai
+    agent = c.agents["gestionnaire"] = AgentQuiCompose(app, duree=0.3)
+    vus = []
+    origine = c.repondre_api
+
+    async def espion(*a, **k):
+        vus.append(k.get("delai"))
+        return await origine(*a, **k)
+
+    c.repondre_api = espion
+    with TestClient(app) as t:
+        # Un tour du panneau : 240 s, il finit.
+        r = ecrire(t, {"texte": "Fais la fiche", "tour": TOUR})
+        t.portal.call(attendre(app))
+        assert r.status_code == 200 and r.json()["reponse"] == "La voici."
+        # Sans tour, comme aujourd'hui : le délai de l'API, et l'excuse.
+        r = ecrire(t, {"texte": "Fais la fiche"})
+        t.portal.call(attendre(app))
+        assert r.status_code == 503
+    assert vus == [240, None] and len(agent.vus) == 2
+
+
+def test_pieces_en_medias(tmp_path):
+    app, _, exp, url = serveur(tmp_path)
+    agent = app.state.conversations.agents["gestionnaire"] = AgentQuiCompose(app, duree=0)
+    lus = []
+
+    async def lecteur(compte, cle):
+        lus.append((compte, cle))
+        return JPEG
+
+    object.__setattr__(app.state.conversations.exp, "_lecteur", lecteur)
+    cle_pdf, cle_photo = "p" + "a" * 24, "p" + "b" * 24
+    pieces = [{"cle": cle_pdf, "nom": "dossier.pdf", "type": "application/pdf"},
+              {"cle": cle_photo, "nom": "facade.jpg", "type": "image/jpeg"}]
+    with TestClient(app) as t:
+        r = ecrire(t, {"texte": "Fais une fiche de ce bien", "tour": TOUR, "pieces": pieces})
+        t.portal.call(attendre(app))
+        assert r.status_code == 200, r.text
+    medias = stockage.Medias(url)
+    assert {k: medias.lire(GREG, 1)[k] for k in ("genre", "media_id", "type", "nom")} == {
+        "genre": "document", "media_id": f"panneau:julien-essai:{cle_pdf}", "type": "application/pdf", "nom": "dossier.pdf"}
+    assert {k: medias.lire(GREG, 2)[k] for k in ("genre", "media_id", "type", "nom")} == {
+        "genre": "image", "media_id": f"panneau:julien-essai:{cle_photo}", "type": "image/jpeg", "nom": "facade.jpg"}
+    # Le texte du tour : les lignes des médias, comme un message WhatsApp avec médias, puis le message.
+    assert agent.vus[0]["texte"] == "[PDF reçu : média 1, « dossier.pdf »]\n[Photo reçue : média 2]\nFais une fiche de ce bien"
+    # La photo est donnée à voir au modèle, lue dans la gestion par le lecteur de l'aiguillage ; le PDF n'est pas lu.
+    images = agent.vus[0]["options"]["images"]
+    assert len(images) == 1 and images[0].content == JPEG and images[0].mime_type == "image/jpeg"
+    assert lus == [("julien-essai", cle_photo)]
+    # Le fil du panneau garde le message tel qu'écrit.
+    assert ("recu", "texte", "Fais une fiche de ce bien") in [(m["sens"], m["genre"], m["texte"]) for m in stockage.Fil(url).messages(GREG)]
+    assert exp.envois == []
+
+
+def test_piece_hors_forme_400(tmp_path):
+    app, agents, _, _ = serveur(tmp_path)
+    bonne = {"cle": "p" + "0" * 24, "nom": "dossier.pdf", "type": "application/pdf"}
+    mauvaises = [
+        [bonne] * 5, "p" + "0" * 24, [{"cle": "p" + "0" * 23, "nom": "a.pdf", "type": "application/pdf"}],
+        [{**bonne, "cle": "P" + "0" * 24}], [{**bonne, "cle": "q" + "0" * 24}], [{**bonne, "nom": "a" * 121}],
+        [{**bonne, "nom": ""}], [{**bonne, "nom": 12}], [{**bonne, "type": "text/html"}], [{**bonne, "type": "image/gif"}],
+        [{**bonne, "lien": "https://exemple.test"}], [{"cle": bonne["cle"], "nom": "a.pdf"}], [bonne, bonne], [12], {},
+    ]
+    with TestClient(app) as t:
+        for pieces in mauvaises:
+            r = ecrire(t, {"texte": "Bonjour", "tour": TOUR, "pieces": pieces})
+            assert r.status_code == 400, pieces
+        # Des pièces sans tour : refusées aussi (le chemin sans tour reste celui d'avant).
+        assert ecrire(t, {"texte": "Bonjour", "pieces": [bonne]}).status_code == 400
+        # Quatre pièces bien formées et 120 caractères de nom passent.
+        quatre = [{**bonne, "cle": f"p{i:024x}", "nom": "a" * 120} for i in range(4)]
+        r = ecrire(t, {"texte": "Bonjour", "tour": TOUR, "pieces": quatre})
+        t.portal.call(attendre(app))
+        assert r.status_code == 200, r.text
+    assert len(agents["gestionnaire"].appels) == 1
+
+
+def test_deux_tours_du_meme_compte(tmp_path, vite):
+    """Deux onglets : le second POST attend la fin du premier (_a_son_tour) et ne mélange pas les pièces."""
+    app, _, exp, _ = serveur(tmp_path)
+    agent = app.state.conversations.agents["gestionnaire"] = AgentQuiCompose(
+        app, pieces={"villa A": ("villa-a.pdf", b"%PDF-1.7 villa A"), "villa B": ("villa-b.pdf", b"%PDF-1.7 villa B")})
+    with TestClient(app) as t:
+        assert ecrire(t, {"texte": "Fiche de la villa A", "tour": TOUR}).status_code == 202
+        assert ecrire(t, {"texte": "Fiche de la villa B", "tour": TOUR_B}).status_code == 202
+        time.sleep(0.1)
+        # Le second n'a pas commencé : le premier tient la personne.
+        assert len(agent.vus) == 1
+        assert lire_tour(t, TOUR_B).json() == {"en_cours": True, "etapes": []}
+        liberer(t, agent, 0)
+        a = attendre_fini(t, TOUR)
+        liberer(t, agent, 1)
+        b = attendre_fini(t, TOUR_B)
+        t.portal.call(attendre(app))
+        assert [v["tour"] for v in agent.vus] == [TOUR, TOUR_B]
+        # Chacun sa pièce, et rien de l'autre.
+        assert [p["nom"] for p in a.json()["pieces"]] == ["villa-a.pdf"]
+        assert [p["nom"] for p in b.json()["pieces"]] == ["villa-b.pdf"]
+        assert lire_piece(t, TOUR, 1).content == b"%PDF-1.7 villa A"
+        assert lire_piece(t, TOUR_B, 1).content == b"%PDF-1.7 villa B"
+        assert lire_piece(t, TOUR, 2).status_code == 404 and lire_piece(t, TOUR_B, 2).status_code == 404
+    assert exp.envois == []
+
+
+def test_whatsapp_inchange(tmp_path):
+    """Un tour WhatsApp ne passe ni par le registre des tours du panneau ni par ce que l'aiguillage garde."""
+    app, _, exp, _ = serveur(tmp_path)
+    agent = app.state.conversations.agents["gestionnaire"] = AgentQuiCompose(app, duree=0, reponse="Voici la fiche.")
+    with TestClient(app) as t:
+        poster(t, message(GREG, "Fais la fiche de la villa A", "w-panneau-1"))
+        t.portal.call(attendre(app))
+    assert app.state.tours_du_panneau == {}
+    assert agent.vus[0]["tour"] is None
+    assert [e[:3] for e in exp.envois if e[0] == "document"] == [("document", GREG, "villa.pdf")]
+    assert ("texte", GREG, "Mot de passe : Lac-2026") in exp.envois
+    assert ("texte", GREG, "Voici la fiche.") in exp.envois
+
+
+def test_registre_borne(tmp_path, monkeypatch, vite):
+    """20 tours au plus ; un tour fini oublié après 10 minutes ; un tour déjà lancé ne se relance pas."""
+    assert module_app.TOURS_DU_PANNEAU == 20 and module_app.GARDE_DU_TOUR_S == 600
+    monkeypatch.setattr(module_app, "TOURS_DU_PANNEAU", 2)
+    app, _, _, _ = serveur(tmp_path)
+    agent = app.state.conversations.agents["gestionnaire"] = AgentQuiCompose(app)
+    with TestClient(app) as t:
+        assert ecrire(t, {"texte": "Un", "tour": TOUR}).status_code == 202
+        assert ecrire(t, {"texte": "Un encore", "tour": TOUR}).status_code == 409
+        assert ecrire(t, {"texte": "Deux", "tour": TOUR_B}).status_code == 202
+        r = ecrire(t, {"texte": "Trois", "tour": "1" * 32})
+        assert r.status_code == 429 and r.headers["retry-after"]
+        liberer(t, agent, 0)
+        attendre_fini(t, TOUR)
+        # Le registre plein d'un tour fini et d'un en cours : le fini part pour le nouveau.
+        assert ecrire(t, {"texte": "Trois", "tour": "1" * 32}).status_code == 202
+        assert lire_tour(t, TOUR).status_code == 404
+        liberer(t, agent, 1)
+        liberer(t, agent, 2)
+        attendre_fini(t, "1" * 32)
+        monkeypatch.setattr(module_app, "GARDE_DU_TOUR_S", 0)
+        t.portal.call(attendre(app))
+        assert ecrire(t, {"texte": "Quatre", "tour": "2" * 32}).status_code == 202
+        assert lire_tour(t, "1" * 32).status_code == 404
+        liberer(t, agent, 3)
+        attendre_fini(t, "2" * 32)
+
+
+# L'envoi préparé, comme geste (décision 6)
+
+def preparer(app, quand=None, **autres):
+    attente = {"numero": CLIENT, "nom": "Paul Essai", "langue": "fr", "texte": "Bonjour Paul.", "sujet": "la fiche d'un bien",
+               "document": {"document": "MEDIA1", "nom": "villa-cologny.pdf", "legende": "Villa au bord du lac"}, "secret": "",
+               "quand": time.time() if quand is None else quand, "tour": "g1", "slug": "cologny-villa-lac",
+               "inscrire": "cologny-villa-lac", **autres}
+    app.state.monde.etats.ecrire(GREG, "envoi_a_confirmer", attente)
+    return attente
+
+
+def test_envoi_prepare_lu(tmp_path):
+    app, _, exp, _ = serveur(tmp_path)
+    with TestClient(app) as t:
+        r = appeler(t, "GET", "/site/envoi")
+        assert r.status_code == 200 and r.json() == {"envoi": None} and r.headers["cache-control"] == "no-store"
+        a = preparer(app)
+        assert appeler(t, "GET", "/site/envoi").json() == {"envoi": {
+            "nom": "Paul Essai", "numero": CLIENT, "sujet": "la fiche d'un bien", "document": "villa-cologny.pdf",
+            "quand": a["quand"], "slug": "cologny-villa-lac"}}
+        preparer(app, document=None, slug="", sujet="un message")
+        assert appeler(t, "GET", "/site/envoi").json()["envoi"]["document"] is None
+        assert appeler(t, "GET", "/site/envoi").json()["envoi"]["slug"] is None
+        # Échu (plus de 15 minutes) : comme s'il n'y en avait pas.
+        preparer(app, quand=time.time() - 901)
+        assert appeler(t, "GET", "/site/envoi").json() == {"envoi": None}
+        # Refusé à un autre compte, à une signature d'une autre route.
+        assert appeler(t, "GET", "/site/envoi", compte="visiteur-essai").status_code == 403
+        assert t.get("/site/envoi", headers=signe()).status_code == 403
+    assert exp.envois == []
+
+
+def test_envoyer_une_fois(tmp_path):
+    app, _, exp, url = serveur(tmp_path)
+    stockage.Contacts(url).noter(CLIENT, time.time() - 60)
+    preparer(app)
+    site = app.state.monde.site
+    with TestClient(app) as t:
+        r = appeler(t, "POST", "/site/envoi", {"geste": "envoyer"})
+        assert r.status_code == 200, r.text
+        assert r.json() == {"etat": "envoye", "nom": "Paul Essai", "numero": CLIENT, "slug": "cologny-villa-lac"}
+        assert r.headers["cache-control"] == "no-store"
+        assert appeler(t, "POST", "/site/envoi", {"geste": "envoyer"}).json() == {"etat": "aucun", "nom": None, "numero": None,
+                                                                                  "slug": None}
+        assert appeler(t, "GET", "/site/envoi").json() == {"envoi": None}
+        t.portal.call(attendre(app))
+    # Parti une fois au client : le texte puis la fiche ; compté au plafond du jour ; la gestion n'est pas appelée pour
+    # l'inscrire (elle le fait elle-même).
+    assert [e[:2] for e in exp.envois] == [("texte", CLIENT), ("document", CLIENT)]
+    assert app.state.monde.etats.lire(GREG, "envois")["n"] == 1
+    assert not [a for a in site.appels if a[1].startswith("/clients")]
+
+
+def test_envoyer_controles(tmp_path):
+    app, _, exp, url = serveur(tmp_path)
+    m = app.state.monde
+    with TestClient(app) as t:
+        def envoyer():
+            return appeler(t, "POST", "/site/envoi", {"geste": "envoyer"}).json()
+
+        # Échu : rien ne part, l'envoi est effacé.
+        preparer(app, quand=time.time() - 901)
+        assert envoyer()["etat"] == "aucun"
+        assert m.etats.lire(GREG, "envoi_a_confirmer") is None
+        # Hors des 24 heures, sans modèle d'ouverture : rien ne part.
+        preparer(app)
+        assert envoyer() == {"etat": "echec", "nom": "Paul Essai", "numero": CLIENT, "slug": "cologny-villa-lac"}
+        # Le plafond du jour atteint.
+        stockage.Contacts(url).noter(CLIENT, time.time() - 60)
+        from packs.immobilier.visiteurs import jour
+        m.etats.ecrire(GREG, "envois", {"jour": jour(time.time(), m.s.fuseau), "n": 10})
+        preparer(app)
+        assert envoyer()["etat"] == "echec"
+        # Le contrôle « même tour » de l'outil ne s'applique pas au geste : préparé dans le tour g1, envoyé.
+        m.etats.ecrire(GREG, "envois", None)
+        preparer(app, tour="g1")
+        assert envoyer()["etat"] == "envoye"
+        # Un numéro bloqué depuis la préparation : rien ne part, l'envoi est effacé.
+        m.etats.ecrire(GREG, "envois", None)
+        m.bloques.bloquer(CLIENT, GREG)
+        preparer(app)
+        assert envoyer()["etat"] == "echec"
+        assert m.etats.lire(GREG, "envoi_a_confirmer") is None
+        t.portal.call(attendre(app))
+    assert [e[1] for e in exp.envois] == [CLIENT, CLIENT]
+
+
+def test_annuler_rien_ne_part(tmp_path):
+    app, _, exp, url = serveur(tmp_path)
+    stockage.Contacts(url).noter(CLIENT, time.time() - 60)
+    preparer(app)
+    with TestClient(app) as t:
+        r = appeler(t, "POST", "/site/envoi", {"geste": "annuler"})
+        assert r.status_code == 200 and r.json() == {"etat": "annule", "nom": "Paul Essai", "numero": CLIENT, "slug": "cologny-villa-lac"}
+        assert appeler(t, "GET", "/site/envoi").json() == {"envoi": None}
+        assert appeler(t, "POST", "/site/envoi", {"geste": "annuler"}).json()["etat"] == "aucun"
+        assert appeler(t, "POST", "/site/envoi", {"geste": "envoyer"}).json()["etat"] == "aucun"
+        for corps in ({"geste": "oui"}, {}, {"geste": "envoyer", "numero": CLIENT}, "pas du json"):
+            assert appeler(t, "POST", "/site/envoi", corps).status_code == 400, corps
+        # Signé pour un autre corps : refusé, rien n'est touché.
+        preparer(app)
+        assert appeler(t, "POST", "/site/envoi", {"geste": "envoyer"},
+                       entetes=signe("julien-essai", "POST", json.dumps({"geste": "annuler"}), chemin="/site/envoi")).status_code == 403
+        assert appeler(t, "POST", "/site/envoi", {"geste": "envoyer"}, compte="visiteur-essai").status_code == 403
+        assert app.state.monde.etats.lire(GREG, "envoi_a_confirmer") is not None
+        t.portal.call(attendre(app))
+    assert exp.envois == []
