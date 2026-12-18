@@ -67,7 +67,8 @@ test("mot de passe oublié : un code par courriel, le nouveau mot de passe, tous
   await expect(oubli.getByText(`Si ${COURRIEL} a un compte, un code vient d'y partir.`)).toBeVisible();
   // Le deuxième temps garde sa forme : pas de retour sous la carte.
   await expect(oubli.getByRole("link", { name: "Retour à la connexion" })).toHaveCount(0);
-  const code = (await recu((t) => t.includes("Changer de mot de passe"))).match(/\d{6}/)![0];
+  // Le titre lie les petits mots au suivant (espaces insécables, « mot\u00a0de\u00a0passe ») : \s les accepte.
+  const code = (await recu((t) => /Changer\sde\smot\sde\spasse/.test(t))).match(/\d{6}/)![0];
   await oubli.getByLabel("Code reçu par e-mail").fill(code);
   await oubli.getByLabel("Nouveau mot de passe").fill(NOUVEAU);
   await oubli.getByLabel("Le nouveau, une seconde fois").fill(NOUVEAU);
