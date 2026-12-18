@@ -40,7 +40,7 @@ export class Magasin {
   /** Les cartes que l'agent d'accueil fait apparaître pendant un tour (un tour à la fois : instance.ts, enSerie). */
   cartes: Carte[] = [];
   /**
-   * La tâche de départ qui tourne (lot G, arret.ts, pendant), posée de l'annonce de son identifiant à sa fin, pour une demande,
+   * La tâche de départ qui tourne (lot G, arret.ts, pendant), posée de son départ à sa fin, pour une demande,
    * une reprise ou une routine : une seule à la fois (instance.ts, enSerie). Perdue avec l'instance, comme la tâche elle-même.
    * `arret` : un arrêt demandé, même avant que sa ligne n'existe ; `annules` : les envois que cet arrêt a annulés ; `quoi` : ce
    * qu'elle fait, en clair, pour la ligne du Journal (la demande du titulaire, sans secret, ou le titre de la routine) ;
