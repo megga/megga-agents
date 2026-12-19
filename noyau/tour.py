@@ -814,9 +814,21 @@ class Conversations(Envois, Autour):
         if self.fil is None:
             return
         if ident is None:
-            self._plus_tard(self.fil.noter, personne, sens, genre, texte or "", quand or time.time())
+            self._plus_tard(self._ecrire_fil, self.fil.noter, personne, sens, genre, texte or "", quand or time.time())
         else:  # l'identifiant que l'appelant rend (le panneau d'Alix de la gestion)
-            self._plus_tard(functools.partial(self.fil.noter, ident=ident), personne, sens, genre, texte or "", quand or time.time())
+            self._plus_tard(self._ecrire_fil, functools.partial(self.fil.noter, ident=ident), personne, sens, genre, texte or "",
+                            quand or time.time())
+
+    def _ecrire_fil(self, noter, personne: str, sens: str, genre: str, texte: str, quand: float) -> None:
+        """Un message écrit au fil, en arrière-plan. En échec, il ne se perd plus sans bruit : une erreur au journal du
+        conteneur et une alerte (fil_echec) au journal de la base, que l'atelier relève ; son genre et la classe de
+        l'erreur, jamais le texte ni la personne."""
+        try:
+            noter(personne, sens, genre, texte, quand)
+        except Exception as e:
+            log.error("fil en échec (%s, genre %s) : %s", self.conf.id, str(genre)[:30], type(e).__name__)
+            if self.journal is not None:
+                self.journal.noter("fil_echec", 1, f"{str(genre)[:30]} {type(e).__name__}", time.time())
 
     async def _noter(self, personne: str, quand: float, nom: str = "") -> None:
         if self.contacts is not None and quand:
