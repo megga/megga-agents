@@ -644,7 +644,7 @@ def test_un_vrai_texte_sorti_du_bas_de_la_page_se_voit_dans_la_carte_et_la_fiche
     (copie / "node_modules").symlink_to(racine / "node_modules")
     gabarit = copie / "src" / "typst" / "fiche.typ"
     texte = gabarit.read_text()
-    garde = "if measure(block(width: W - 2 * M, ensemble(false))).height <= UTILE {"
+    garde = "if measure(block(width: W - 2 * M, ensemble(membres, false))).height <= UTILE {"
     assert texte.count(garde) == 1
     gabarit.write_text(texte.replace(garde, "if true {"))
     monkeypatch.setattr(fiches, "SERVICE", copie / "src" / "composer.mjs")

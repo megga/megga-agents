@@ -355,6 +355,26 @@ test("devant un texte plus haut qu'une page, l'intertitre ne finit jamais une pa
   assert.ok(pousses >= 24, `${pousses} intertitres passés à la page suivante seulement`);
 });
 
+test("le tableau des détails ne se coupe plus : s'il ne tient pas en bas d'une page, il passe entier à la suivante", async () => {
+  // Le cas du 19.12.2026 : une villa à cinq lignes, « Type » restait seul en bas d'une page, le reste sur la suivante.
+  const details = [["Type", "Villa"], ["Pièces", "8"], ["Chambres", "5"], ["Surface habitable", "420 m²"], ["Surface du terrain", "1 800 m²"]];
+  const tableau = (await composer({ ...SEUL, description: [], details })).bilan.carte[1].hauteur;
+  let passes = 0;
+  for (let r = 1; r <= 12; r++) {
+    const description = [...Array.from({ length: 6 }, () => PHRASE.repeat(5).trim()), PHRASE.repeat(r).trim()];
+    const { bilan } = await composer({ ...SEUL, description, details });
+    const pages = bilan.carte.filter((p) => p.blocs.some((b) => b.genre === "detail"));
+    assert.deepEqual(pages.map((p) => p.blocs.filter((b) => b.genre === "detail").length), [5], `r=${r} : le tableau coupé`);
+    const [p] = pages;
+    if (p.blocs[0].genre !== "detail") continue;
+    // Il ouvre sa page parce qu'il ne tenait pas sous le texte de la page d'avant (l'écart compris).
+    const avant = bilan.carte[p.page - 2];
+    assert.ok(avant.hauteur + p.ecart_avant + tableau > bilan.hauteur_utile, `r=${r} : il tenait (${avant.hauteur} + ${p.ecart_avant} + ${tableau})`);
+    passes += 1;
+  }
+  assert.ok(passes >= 1, "le tableau n'est jamais passé à la page suivante");
+});
+
 test("une fiche de plus de FLUX_MAX éléments est refusée clairement", async () => {
   const puces = Array.from({ length: FLUX_MAX + 1 }, (_, i) => `Puce ${i}`);
   await assert.rejects(composer({ ...FICHE, description: [["liste", puces]] }), (e) => e instanceof FicheIntenable && new RegExp(`trop de paragraphes, puces, détails et équipements \\(40\\d, ${FLUX_MAX} au plus\\)`).test(e.constat));
