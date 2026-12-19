@@ -310,14 +310,25 @@ class Visiteurs:
         await self.garder_etat(visiteur, e)
 
     async def ecrire(self, personne: str, texte: str, usage: str, variables: list[str], langue: str = "", garder: bool = True,
-                     secret: str = "", documents: list[dict] | None = None) -> str:
+                     secret: str = "", documents: list[dict] | None = None, partis: list[str] | None = None) -> str:
         """`secret` : une ligne (le mot de passe d'un bien) qui part à part, marquée pour ne jamais entrer dans le fil.
-        `documents` : {"document", "nom", "legende"} qui suivent le texte (la fiche PDF d'un bien) ; sans texte, eux seuls."""
-        messages = ([{"texte": texte}] if texte or not documents else []) + ([{"texte": secret, "secret": True}] if secret else [])
+        `documents` : {"document", "nom", "legende"} qui suivent le texte (la fiche PDF d'un bien) ; sans texte, eux seuls.
+        `partis` : reçoit, même si l'envoi lève en route, les parties déjà parties (ou gardées pour la prochaine réponse) :
+        « texte », « secret », « document »."""
+        avec_texte = bool(texte) or not (documents or secret)
+        messages = ([{"texte": texte}] if avec_texte else []) + ([{"texte": secret, "secret": True}] if secret else [])
         messages += [dict(d) for d in documents or []]
         if self.s.conversations is None:
             return await self.reseau.ecrire(personne, messages, usage, variables)
-        return await self.s.conversations.envoyer_de_soi_meme(personne, messages, usage, variables, langue, garder)
+        if partis is None:
+            return await self.s.conversations.envoyer_de_soi_meme(personne, messages, usage, variables, langue, garder)
+        noms = (["texte"] if avec_texte else []) + (["secret"] if secret else []) + ["document"] * len(documents or [])
+        indices: list[int] = []
+        try:
+            return await self.s.conversations.envoyer_de_soi_meme(personne, messages, usage, variables, langue, garder,
+                                                                  partis=indices)
+        finally:
+            partis.extend(dict.fromkeys(noms[i] for i in indices))
 
     # L'envoi préparé par envoyer_a_un_contact, confirmé par l'outil ou par le geste « Envoyer » du panneau de la gestion
 
@@ -371,9 +382,11 @@ class Visiteurs:
         et que l'outil a toujours levé (rien de préparé, plus de 15 minutes, plafond du jour, gestion qui refuse le mot de passe),
         et ce que lève l'envoi lui-même. `controler(attente)` : les contrôles de l'outil, avant d'effacer l'envoi.
         `inscrire` faux : le bien parti n'est pas inscrit dans la recherche du client (la gestion l'inscrit elle-même).
-        `remettre` vrai (le geste du panneau) : quand rien n'est parti après 15 minutes et plafond passés (fenêtre de 24 heures
-        sans modèle, gestion qui refuse le mot de passe, envoi qui lève), l'envoi préparé est remis tel qu'il était
-        (_remettre_l_envoi) ; pas sur « attente », le message étant déjà gardé pour la prochaine réponse de la personne."""
+        `remettre` vrai (le geste du panneau) : quand l'envoi n'est pas parti en entier après 15 minutes et plafond passés
+        (fenêtre de 24 heures sans modèle, gestion qui refuse le mot de passe, envoi qui lève), l'envoi préparé est remis
+        (_remettre_l_envoi), avec les parties déjà parties ou gardées pour la prochaine réponse (`partis` : texte, secret,
+        document), qu'un nouvel essai ne renvoie pas ; s'il en est parti une, il est compté au jour dès ce moment
+        (`compte`), une fois en tout. Tout parti ou gardé : rien n'est remis."""
         s = self.s
         attente, rang = await asyncio.to_thread(self._prendre, moi, controler)
         if time.time() - float(attente.get("quand") or 0) > VALIDITE_ENVOI:
@@ -381,12 +394,27 @@ class Visiteurs:
                               "Prépare-le de nouveau s'il le veut toujours, et attends un nouveau oui", "aucun")
         envois = await asyncio.to_thread(s.etats.lire, moi, "envois") or {}
         n = envois.get("n", 0) if envois.get("jour") == self.aujourdhui() else 0
-        if n >= ENVOIS_PAR_JOUR:
+        compte = bool(attente.get("compte"))  # déjà compté au jour : une partie est partie lors d'un essai en panne
+        if n >= ENVOIS_PAR_JOUR and not compte:
             raise EnvoiRefuse(f"assez d'envois pour aujourd'hui ({ENVOIS_PAR_JOUR})", "plafond")
         vers, nom = attente["numero"], attente["nom"] or attente["numero"]
+        deja = list(attente.get("partis") or [])  # parties parties lors d'un essai en panne : elles ne repartent pas
+        partis: list[str] = []
+        voulus: list[str] | None = None
 
         async def remis() -> None:
-            if remettre and not await asyncio.to_thread(self._remettre_l_envoi, moi, attente, rang):
+            if not remettre:
+                return
+            a = dict(attente)
+            tout = list(dict.fromkeys([*deja, *partis]))
+            if len(tout) > len(deja):
+                a["partis"] = tout
+                if not compte:
+                    await asyncio.to_thread(s.etats.ecrire, moi, "envois", {"jour": self.aujourdhui(), "n": n + 1})
+                    a["compte"] = True
+            if voulus is not None and set(voulus) <= set(tout):
+                return  # tout est parti, ou gardé pour sa prochaine réponse : rien à réessayer
+            if not await asyncio.to_thread(self._remettre_l_envoi, moi, a, rang):
                 log.warning("envoi préparé non remis : un autre a été préparé depuis")
 
         try:
@@ -395,7 +423,7 @@ class Visiteurs:
                 return ("echec", nom, f"{nom} n'a pas écrit depuis 24 heures, et aucun modèle d'ouverture n'est réglé : "
                         f"rien n'est parti. Dis-le : il peut lui écrire lui-même ({lien_wa(vers)}).")
             secret = ""
-            if attente.get("secret"):  # le mot de passe du bien, relu sur le site au moment d'envoyer
+            if attente.get("secret") and "secret" not in deja:  # le mot de passe du bien, relu sur le site au moment d'envoyer
                 try:
                     acces = await s.gestion.appel(s.personnes.compte(moi), "GET", f"/annonces/{attente['secret']}/acces")
                 except GestionErreur as e:
@@ -405,17 +433,21 @@ class Visiteurs:
             variables = [attente["nom"] or ("Sir or Madam" if attente["langue"] == "en" else "Madame, Monsieur"),
                          attente["sujet"]]
             document = attente.get("document")
-            etat = await self.ecrire(vers, attente["texte"], "ouverture", variables, attente["langue"], secret=secret,
-                                     documents=[document] if document else None)
-        except Exception:  # rien de sûr n'est parti en entier : le geste peut réessayer (une annulation ne remet rien)
+            texte = "" if "texte" in deja else attente["texte"]
+            documents = [document] if document and "document" not in deja else None
+            voulus = (["texte"] if texte or not (documents or secret) else []) + (["secret"] if secret else []) \
+                + (["document"] if documents else [])
+            etat = await self.ecrire(vers, texte, "ouverture", variables, attente["langue"], secret=secret,
+                                     documents=documents, partis=partis)
+        except Exception:  # pas parti en entier : le geste peut réessayer ce qui reste (une annulation ne remet rien)
             await remis()
             raise
         if etat not in ("libre", "modele"):
-            # « attente » : le message est déjà gardé pour sa prochaine réponse ; le remettre l'enverrait deux fois.
-            if etat != "attente":
-                await remis()
+            # « attente » : tout est gardé pour sa prochaine réponse (partis) ; remis() ne le remet donc pas.
+            await remis()
             return ("echec", nom, f"L'envoi à {nom} n'a pas pu partir. Dis-le : il peut lui écrire lui-même ({lien_wa(vers)}).")
-        await asyncio.to_thread(s.etats.ecrire, moi, "envois", {"jour": self.aujourdhui(), "n": n + 1})
+        if not compte:
+            await asyncio.to_thread(s.etats.ecrire, moi, "envois", {"jour": self.aujourdhui(), "n": n + 1})
         # Son agent sait ce qui lui a été écrit, jamais le mot de passe lui-même.
         note = attente["texte"] + ("\n(Le mot de passe du bien lui a été envoyé à part.)" if secret else "")
         if document:

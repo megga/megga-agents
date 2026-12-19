@@ -1406,3 +1406,34 @@ def test_panne_remet_l_envoi_sous_le_verrou(tmp_path):
         assert m.etats.lire(GREG, "envoi_a_confirmer") is None
         t.portal.call(attendre(app))
     assert exp.envois == []
+
+
+def test_panne_entre_le_texte_et_la_fiche(tmp_path):
+    """Meta lève après le texte, avant la fiche : l'envoi remis porte « texte parti » ; au nouvel essai, seule la fiche part.
+    Le texte part une fois, la fiche une fois, et le compteur du jour compte l'envoi une fois."""
+    app, _, exp, url = serveur(tmp_path)
+    ouvert(url)
+    m = app.state.monde
+    document = exp.document
+    pannes = [RuntimeError("meta en panne")]
+
+    async def fiche(*a, **k):
+        if pannes:
+            raise pannes.pop()
+        await document(*a, **k)
+
+    exp.document = fiche
+    with TestClient(app) as t:
+        a = preparer(app)
+        r = geste(t, {"geste": "envoyer", "quand": a["quand"]})
+        assert r.json() == {"etat": "echec", **TOUT}, r.text
+        garde = m.etats.lire(GREG, "envoi_a_confirmer")
+        assert garde["quand"] == a["quand"] and garde["partis"] == ["texte"]
+        assert appeler(t, "GET", "/site/envoi").json()["envoi"]["quand"] == a["quand"]
+        assert m.etats.lire(GREG, "envois")["n"] == 1
+        r = geste(t, {"geste": "envoyer", "quand": a["quand"]})
+        assert r.json() == {"etat": "envoye", **TOUT}, r.text
+        assert m.etats.lire(GREG, "envoi_a_confirmer") is None
+        t.portal.call(attendre(app))
+    assert [e[:2] for e in exp.envois] == [("texte", CLIENT), ("document", CLIENT)]
+    assert m.etats.lire(GREG, "envois")["n"] == 1

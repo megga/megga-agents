@@ -1437,9 +1437,10 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         part. Rend {etat: envoye | ouverture | echec | bloque | plafond | annule | aucun, nom, numero, slug}. `bloque` (un
         numéro bloqué depuis la préparation) et `plafond` (le plafond du jour) : rien ne part, l'envoi est effacé. `echec` :
         rien n'est parti (fenêtre de 24 heures sans modèle d'ouverture, gestion qui refuse le mot de passe, envoi en panne),
-        l'envoi reste tel qu'il était, `quand` compris, et le même geste réessaie ; sauf si un autre envoi a été préparé
-        entre-temps, ou si le modèle d'ouverture est refusé alors que le message est déjà gardé pour la réponse de la
-        personne (Visiteurs.confirmer_l_envoi, `remettre`). `aucun` : rien de préparé (ou plus de 15 minutes), et un second
+        l'envoi reste tel qu'il était, `quand` compris, et le même geste réessaie ; une partie déjà partie (le texte avant
+        la fiche) est marquée et ne repart pas, et l'envoi n'est compté au jour qu'une fois. Rien n'est remis si un autre
+        envoi a été préparé entre-temps, ou si tout est parti ou gardé pour la réponse de la personne
+        (Visiteurs.confirmer_l_envoi, `remettre`). `aucun` : rien de préparé (ou plus de 15 minutes), et un second
         « Envoyer ». Pas un tour : ni débit ni plafond de tours. La signature porte sur le corps reçu, tel quel.
 
         `quand` (facultatif, un nombre) : le `quand` de l'envoi que la gestion a montré, tel que GET /site/envoi le rend.
