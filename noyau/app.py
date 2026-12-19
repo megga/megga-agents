@@ -1393,7 +1393,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(503, "fil hors service")
         lignes = await asyncio.to_thread(conversations.fil.page, personne, GENRES_DU_PANNEAU, borne, PAGE_DU_PANNEAU + 1)
         page = lignes[:PAGE_DU_PANNEAU]
-        messages = [{"id": l["id"], "de": "greg" if l["sens"] == "recu" else "alix", "texte": l["texte"], "quand": l["quand"]}
+        messages = [{"id": l["id"], "de": "greg" if l["sens"] == "recu" else "alix", "genre": l["genre"], "texte": l["texte"],
+                     "quand": l["quand"]}
                     for l in reversed(page) if l["sens"] in ("recu", "envoye")]
         suite = page[-1]["quand"] if len(lignes) > PAGE_DU_PANNEAU else None
         return JSONResponse({"messages": messages, "suite": suite}, headers={"cache-control": "no-store"})

@@ -243,7 +243,7 @@ def test_historique_pagine(tmp_path):
         assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
         p1 = r.json()
         assert [m["texte"] for m in p1["messages"]] == [f"message {i}" for i in range(5, 35)]
-        assert p1["messages"][0] == {"id": p1["messages"][0]["id"], "de": "alix", "texte": "message 5", "quand": debut + 50}
+        assert p1["messages"][0] == {"id": p1["messages"][0]["id"], "de": "alix", "genre": "texte", "texte": "message 5", "quand": debut + 50}
         assert {m["de"] for m in p1["messages"]} == {"greg", "alix"}
         assert p1["suite"] == debut + 50
         p2 = lire(t, f"?avant={p1['suite']}").json()
@@ -367,7 +367,7 @@ def test_trace_ajoutee_au_fil(tmp_path):
         assert set(j) == {"id", "quand"} and isinstance(j["id"], str) and isinstance(j["quand"], float)
         # Rendue par le fil du panneau, comme un message d'Alix, sous l'identifiant rendu.
         h = lire(t).json()
-        assert h["messages"] == [{"id": j["id"], "de": "alix", "texte": "Villa A masquée.", "quand": j["quand"]}]
+        assert h["messages"] == [{"id": j["id"], "de": "alix", "genre": "trace", "texte": "Villa A masquée.", "quand": j["quand"]}]
         t.portal.call(attendre(app))
     # Ni tour d'agent, ni envoi WhatsApp, ni fenêtre de 24 heures ouverte.
     assert all(a.appels == [] for a in agents.values()) and exp.envois == []
@@ -552,7 +552,7 @@ def test_le_tour_du_panneau_relit_les_traces_depuis_le_dernier_message(tmp_path)
         # Le panneau les montre toujours comme des messages d'Alix.
         h = lire(t).json()["messages"]
         assert ("alix", "Villa C masquée.") in [(m["de"], m["texte"]) for m in h]
-        assert set(h[0]) == {"id", "de", "texte", "quand"}
+        assert set(h[0]) == {"id", "de", "genre", "texte", "quand"}
 
 
 def test_le_resume_du_fil_etiquette_les_traces_gestion():
