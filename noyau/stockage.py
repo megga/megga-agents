@@ -95,7 +95,10 @@ def _elargir_genre_du_fil(c, schema) -> None:
     « reponse_visiteur », était refusé). Sous Postgres, élargir un VARCHAR ne réécrit pas la table. Sous SQLite, la garde
     de longueur est un CHECK, qui ne se change pas : la table est refaite dans la transaction de la migration, comme le
     dit SQLite (une table neuve, la copie, l'ancienne supprimée, la neuve renommée, ses index recréés). Une table déjà à
-    la bonne borne n'est pas touchée. L'image précédente lit et écrit la table élargie comme avant."""
+    la bonne borne n'est pas touchée. L'image précédente lit et écrit la table élargie comme avant, mais elle ne recharge
+    pas l'export d'une base en version 4 qui porte un genre long : importer crée megga_fil à 12 et refuse la ligne. Un
+    retour arrière par export se fait donc avec une image en version 4 au moins. Sous SQLite, PRAGMA optimize ensuite :
+    la table refaite a perdu ses statistiques."""
     if "megga_fil" not in inspect(c).get_table_names(schema=schema):
         return
     if c.dialect.name == "postgresql":
@@ -120,6 +123,7 @@ def _elargir_genre_du_fil(c, schema) -> None:
     c.exec_driver_sql('ALTER TABLE "megga_fil_neuve" RENAME TO "megga_fil"')
     for ordre in index:
         c.exec_driver_sql(ordre)
+    c.exec_driver_sql("PRAGMA optimize")
 
 
 # Les étapes de migration, de la version n-1 à n : {n: fonction(connexion, schéma)}. Une étape travaille sur la connexion

@@ -178,7 +178,7 @@ def test_un_echec_du_fil_devient_une_alerte(tmp_path, monkeypatch):
     assert "fil_echec" in stockage.Journal.ALERTES
 
 
-def test_un_journal_absent_ne_fait_pas_tomber_l_alerte(tmp_path):
+def test_un_journal_absent_ne_fait_pas_tomber_l_alerte(tmp_path, caplog):
     """Sans journal, l'échec du fil se dit au journal du conteneur et ne lève rien."""
     from attente import finir
     from test_app import FauxAgent, FauxExpediteur
@@ -197,4 +197,5 @@ def test_un_journal_absent_ne_fait_pas_tomber_l_alerte(tmp_path):
         await finir(c.taches)
 
     asyncio.run(tout())
-
+    erreurs = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+    assert erreurs == ["fil en échec (exemple, genre texte) : RuntimeError"], erreurs
