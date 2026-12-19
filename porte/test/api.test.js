@@ -325,6 +325,13 @@ test("le panneau d'Alix de la gestion : le fil et un tour relayés avec la clé 
   assert.equal((await lire("?compte=julien-essai")).status, 200);
   assert.equal(journal[1].chemin, "/site/conversation");
   journal.length = 0;
+  // La signature v3 (lot 5 du panneau) : même forme, l'en-tête tel quel, la borne telle quelle ; le conteneur la vérifie.
+  const SIGNE_V3 = `v3:julien-essai:1766000120:${"ab".repeat(32)}`;
+  assert.equal((await lire("?avant=1766000000.25", { compte: SIGNE_V3 })).status, 200);
+  assert.deepEqual(journal.map((x) => [x.chemin, x.compte]), [["/site/conversation?avant=1766000000.25", SIGNE_V3]]);
+  journal.length = 0;
+  assert.equal((await lire("", { compte: SIGNE_V3.replace("v3:", "v4:") })).status, 400);
+  assert.equal(journal.length, 0);
   // Un débit dépassé passe avec son attente ; un refus du conteneur, tel quel.
   reponse = () => Response.json({ erreur: "trop de messages pour cette personne", attente: 42 }, { status: 429, headers: { "retry-after": "42" } });
   const trop = await ecrire(corps);

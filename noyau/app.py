@@ -88,11 +88,14 @@ Routes :
                        ouverture | echec | annule | aucun, nom, numero, slug} ; quand (un nombre, celui de GET /site/envoi) :
                        un autre envoi préparé (comparés à la milliseconde) donne aucun, sans rien envoyer ni effacer
                        Toutes : clé SITE_CLE, puis le compte signé par la gestion, en-tête X-Gestion-Compte
-                       v2:<compte>:<exp>:<signature>, exp en secondes Unix, signature le HMAC-SHA256 hexadécimal (clé
-                       SITE_PANNEAU_CLE) de v2, compte, exp, GET ou POST, la route sans paramètres (/site/conversation,
-                       /site/conversation/tour, /site/rappels, /site/envoi…) et le SHA-256 hexadécimal du texte
+                       v3:<compte>:<exp>:<signature>, exp en secondes Unix, signature le HMAC-SHA256 hexadécimal (clé
+                       SITE_PANNEAU_CLE) de v3, compte, exp, GET ou POST, la route sans paramètres (/site/conversation,
+                       /site/conversation/tour, /site/rappels, /site/envoi…), le SHA-256 hexadécimal du texte
                        (POST /site/conversation et …/trace), du corps reçu tel quel (…/arreter, POST /site/envoi) ou vide
-                       (un GET), joints par des retours à la ligne ; en-tête absent, mal formé, signature fausse, échu, à plus
+                       (un GET), et les paramètres de l'adresse (requete_canonique : triés par nom puis par valeur, chaque
+                       nom=valeur encodé comme encodeURIComponent, joints par &, vide sans paramètre), joints par des
+                       retours à la ligne ; v2 (sans la ligne des paramètres) passe encore pendant la transition, noté
+                       signature_v2 au journal ; en-tête absent, mal formé, signature fausse, échu, à plus
                        de 300 s, compte inconnu ou pas gestionnaire : 403, sans dire lequel. Les relectures (…/tour,
                        …/piece) et l'envoi ne comptent pas comme des tours
   POST /vocal          {numero, texte} un vocal que l'agent dit de lui-même à un gestionnaire (clé VOCAL_CLE)
@@ -126,6 +129,7 @@ import os
 import re
 import signal
 import time
+import urllib.parse
 from collections import OrderedDict
 
 from fastapi import FastAPI, Request, Response
@@ -182,7 +186,11 @@ RAPPELS_JOURS = 7
 RAPPELS_DU_PANNEAU = 50
 # Le compte signé du panneau (X-Gestion-Compte) : sa forme, la longueur de sa clé, l'avance qu'on tolère à l'échéance
 # (la gestion signe pour 120 s ; au-delà de 300 s, ce n'est pas elle).
-COMPTE_SIGNE = re.compile(r"v2:([a-z0-9][a-z0-9._-]{0,79}):([1-9][0-9]{0,11}):([0-9a-f]{64})")
+# v3 signe aussi les paramètres de l'adresse (lot 5 du panneau, décision 11) ; v2, sans eux, passe encore pendant la
+# transition (journal signature_v2), le temps que la gestion qui signe v3 soit déployée.
+COMPTE_SIGNE = re.compile(r"(v2|v3):([a-z0-9][a-z0-9._-]{0,79}):([1-9][0-9]{0,11}):([0-9a-f]{64})")
+# Ce que encodeURIComponent laisse tel quel, en plus des lettres et des chiffres (la gestion encode ainsi).
+NON_ENCODES = "-_.!~*'()"
 CLE_PANNEAU_MIN = 32
 AVANCE_DU_PANNEAU_S = 300
 # Le tour du panneau en tâche de fond (lot 4 du panneau, décision 3) : la route attend 20 s, puis la gestion relit le tour ;
@@ -236,6 +244,15 @@ class Deja:
 
     def reprendre(self, limite_s: float) -> tuple[list[str], int]:
         return [], 0
+
+
+def requete_canonique(requete: Request) -> str:
+    """Les paramètres de l'adresse comme la gestion les signe (signature v3, gestion/signature.mjs, requeteCanonique) :
+    chaque nom et chaque valeur, décodés puis encodés comme encodeURIComponent, triés par nom puis par valeur (encodés,
+    donc en ASCII : le même ordre en Python et en JavaScript), « nom=valeur » joints par &, vide sans paramètre."""
+    paires = sorted((urllib.parse.quote(nom, safe=NON_ENCODES), urllib.parse.quote(valeur, safe=NON_ENCODES))
+                    for nom, valeur in requete.query_params.multi_items())
+    return "&".join(f"{nom}={valeur}" for nom, valeur in paires)
 
 
 def configuration_en_parties(env: dict) -> str | None:
@@ -1017,27 +1034,34 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(503, "journal hors service")
         return JSONResponse(j, headers={"cache-control": "no-store"})
 
-    def compte_signe(requete: Request, methode: str, chemin: str, texte: str | None) -> str | None:
+    def compte_signe(requete: Request, methode: str, chemin: str, texte: str | None, noter: bool = True) -> str | None:
         """Le compte de la gestion, s'il arrive signé par elle (X-Gestion-Compte, clé SITE_PANNEAU_CLE) pour cette méthode,
-        cette route (`chemin`, sans paramètres) et ce texte (None pour un GET), et pas échu ; sinon None. Qui n'a que la clé
-        du site ne peut pas le donner, et une signature faite pour une route ne vaut pas pour une autre."""
+        cette route (`chemin`, sans paramètres), ce texte (None pour un GET) et, en v3, les paramètres de l'adresse, et pas
+        échu ; sinon None. Qui n'a que la clé du site ne peut pas le donner, une signature faite pour une route ne vaut pas
+        pour une autre, ni, en v3, pour d'autres paramètres. Une signature v2 est notée au journal (`noter`)."""
         if not cle_panneau:
             return None
         m = COMPTE_SIGNE.fullmatch(requete.headers.get("x-gestion-compte") or "")
         if m is None:
             return None
-        compte, exp, signature = m.groups()
+        version, compte, exp, signature = m.groups()
         try:
             empreinte = "" if texte is None else hashlib.sha256(texte.encode("utf-8")).hexdigest()
+            lignes = [version, compte, exp, methode, chemin, empreinte]
+            if version == "v3":
+                lignes.append(requete_canonique(requete))
+            message = "\n".join(lignes).encode()
         except UnicodeEncodeError:  # un demi-caractère isolé : la gestion n'en envoie pas
             return None
-        message = f"v2\n{compte}\n{exp}\n{methode}\n{chemin}\n{empreinte}".encode()
         attendu = hmac.new(cle_panneau.encode(), message, hashlib.sha256).hexdigest()
         if not hmac.compare_digest(attendu.encode(), signature.encode()):
             return None
         maintenant = time.time()
         if not maintenant <= int(exp) <= maintenant + AVANCE_DU_PANNEAU_S:
             return None
+        if version == "v2" and noter:
+            log.info("signature_v2 %s %s", methode, chemin)
+            conversations.noter_journal("signature_v2", detail=f"{methode} {chemin}")
         return compte
 
     async def personne_du_panneau(requete: Request, methode: str, chemin: str,
@@ -1209,7 +1233,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         compte = ""
         if id_tour:
             # Le compte signé, déjà vérifié : il nomme les pièces, et le tour ne lit que les siennes (panneau.Aiguillage).
-            compte = compte_signe(requete, "POST", "/site/conversation", texte) or ""
+            compte = compte_signe(requete, "POST", "/site/conversation", texte, noter=False) or ""
             medias, refus = pieces_deposees(donnees, compte)
             if refus is not None:
                 return refus

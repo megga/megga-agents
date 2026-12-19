@@ -1437,3 +1437,109 @@ def test_panne_entre_le_texte_et_la_fiche(tmp_path):
         t.portal.call(attendre(app))
     assert [e[:2] for e in exp.envois] == [("texte", CLIENT), ("document", CLIENT)]
     assert m.etats.lire(GREG, "envois")["n"] == 1
+
+
+# Lot 5 du panneau, décision 11 : la signature v3 couvre aussi les paramètres de l'adresse ; v2 passe encore, noté au journal.
+
+import logging
+import urllib.parse
+
+
+def requete_v3(parametres) -> str:
+    """La ligne des paramètres comme gestion/signature.mjs (requeteCanonique) la fabrique : encodés comme
+    encodeURIComponent, triés par nom puis par valeur, joints par &."""
+    q = lambda x: urllib.parse.quote(str(x), safe="-_.!~*'()")  # noqa: E731
+    return "&".join(f"{n}={v}" for n, v in sorted((q(n), q(v)) for n, v in parametres))
+
+
+def signe_v3(compte="julien-essai", methode="GET", texte=None, chemin="/site/conversation", parametres=(), cle=CLE_PANNEAU) -> dict:
+    exp = int(time.time()) + 120
+    empreinte = "" if texte is None else hashlib.sha256(texte.encode()).hexdigest()
+    message = f"v3\n{compte}\n{exp}\n{methode}\n{chemin}\n{empreinte}\n{requete_v3(parametres)}"
+    signature = hmac.new(cle.encode(), message.encode(), hashlib.sha256).hexdigest()
+    return {**CLE, "x-gestion-compte": f"v3:{compte}:{exp}:{signature}"}
+
+
+def test_v3_accepte(tmp_path, caplog):
+    app, _, _, _ = serveur(tmp_path)
+    agent = app.state.conversations.agents["gestionnaire"] = AgentQuiCompose(app, duree=0)
+    with TestClient(app) as t, caplog.at_level(logging.INFO, logger="megga"):
+        # Un POST : le texte signé, sans paramètre.
+        r = t.post("/site/conversation", content=json.dumps({"texte": "Fais la fiche", "tour": TOUR}).encode(),
+                   headers={**signe_v3(methode="POST", texte="Fais la fiche"), "content-type": "application/json"})
+        assert r.status_code == 200, r.text
+        t.portal.call(attendre(app))
+        # Le fil, avec et sans borne ; le tour et sa pièce ; les rappels.
+        assert t.get("/site/conversation", headers=signe_v3()).status_code == 200
+        suite = time.time() + 10
+        assert t.get(f"/site/conversation?avant={suite}", headers=signe_v3(parametres=[("avant", suite)])).status_code == 200
+        assert t.get(f"/site/conversation/tour?tour={TOUR}",
+                     headers=signe_v3(chemin="/site/conversation/tour", parametres=[("tour", TOUR)])).status_code == 200
+        p = t.get(f"/site/conversation/piece?tour={TOUR}&n=1",
+                  headers=signe_v3(chemin="/site/conversation/piece", parametres=[("tour", TOUR), ("n", 1)]))
+        assert p.status_code == 200 and p.content == PDF
+        assert t.get("/site/rappels", headers=signe_v3(chemin="/site/rappels")).status_code in (200, 503)
+        # Une borne signée sans paramètre, ou un paramètre signé absent : refusés.
+        assert t.get(f"/site/conversation?avant={suite}", headers=signe_v3()).status_code == 403
+        assert t.get("/site/conversation", headers=signe_v3(parametres=[("avant", suite)])).status_code == 403
+    assert agent.vus and "signature_v2" not in caplog.text
+
+
+def test_v3_requete_changee_refusee(tmp_path):
+    app, _, _, _ = serveur(tmp_path)
+    app.state.conversations.agents["gestionnaire"] = AgentQuiCompose(app, duree=0)
+    with TestClient(app) as t:
+        for tour in (TOUR, TOUR_B):
+            assert ecrire(t, {"texte": "Fais la fiche", "tour": tour}).status_code == 200
+            t.portal.call(attendre(app))
+        pour_a = signe_v3(chemin="/site/conversation/tour", parametres=[("tour", TOUR)])
+        assert t.get(f"/site/conversation/tour?tour={TOUR}", headers=pour_a).status_code == 200
+        # La signature du premier tour, rejouée pour l'autre (le compte a les deux) : 403, sans dire pourquoi.
+        r = t.get(f"/site/conversation/tour?tour={TOUR_B}", headers=pour_a)
+        assert r.status_code == 403 and r.json() == {"erreur": "compte refusé"}
+        # Pareil pour une pièce : un autre numéro, un autre tour, un paramètre en plus.
+        piece = signe_v3(chemin="/site/conversation/piece", parametres=[("tour", TOUR), ("n", 1)])
+        assert t.get(f"/site/conversation/piece?tour={TOUR}&n=2", headers=piece).status_code == 403
+        assert t.get(f"/site/conversation/piece?tour={TOUR_B}&n=1", headers=piece).status_code == 403
+        assert t.get(f"/site/conversation/piece?tour={TOUR}&n=1&x=1", headers=piece).status_code == 403
+        assert t.get(f"/site/conversation/piece?tour={TOUR}&n=1", headers=piece).status_code == 200
+
+
+def test_v3_ordre_indifferent(tmp_path):
+    app, _, _, _ = serveur(tmp_path)
+    app.state.conversations.agents["gestionnaire"] = AgentQuiCompose(app, duree=0)
+    with TestClient(app) as t:
+        assert ecrire(t, {"texte": "Fais la fiche", "tour": TOUR}).status_code == 200
+        t.portal.call(attendre(app))
+        signe_dans_un_sens = signe_v3(chemin="/site/conversation/piece", parametres=[("n", 1), ("tour", TOUR)])
+        for adresse in (f"?n=1&tour={TOUR}", f"?tour={TOUR}&n=1"):
+            r = t.get(f"/site/conversation/piece{adresse}", headers=signe_dans_un_sens)
+            assert r.status_code == 200 and r.content == PDF, adresse
+    # La ligne des paramètres : triée par nom puis par valeur, encodée comme encodeURIComponent.
+    assert requete_v3([("tour", "b"), ("n", "1"), ("tour", "a")]) == "n=1&tour=a&tour=b"
+    assert requete_v3([("q", "é è+&=/ ~*'()!")]) == "q=%C3%A9%20%C3%A8%2B%26%3D%2F%20~*'()!"
+    assert requete_v3([]) == ""
+
+
+def test_requete_canonique_du_noyau():
+    """Le calcul du noyau, sur une adresse encodée de plusieurs façons (+ ou %20, majuscules ou non) : la même ligne."""
+    from starlette.requests import Request as Requete
+
+    def ligne(chaine: str) -> str:
+        return module_app.requete_canonique(Requete({"type": "http", "query_string": chaine.encode(), "headers": []}))
+
+    assert ligne("") == ""
+    assert ligne("tour=b&n=1&tour=a") == "n=1&tour=a&tour=b"
+    attendu = "q=%C3%A9%20%C3%A8%2B%26%3D%2F%20~*'()!"
+    assert ligne("q=%C3%A9+%C3%A8%2B%26%3D%2F%20%7E%2A%27%28%29%21") == attendu
+    assert ligne("q=%c3%a9%20%c3%a8%2b%26%3d%2f+~*'()!") == attendu
+    assert ligne("avant=") == "avant="
+
+
+def test_v2_encore_accepte(tmp_path, caplog):
+    app, _, _, _ = serveur(tmp_path)
+    with TestClient(app) as t, caplog.at_level(logging.INFO, logger="megga"):
+        # v2 ne signe pas les paramètres : la borne passe, comme avant le lot 5, et la signature est notée au journal.
+        assert t.get("/site/conversation", headers=signe()).status_code == 200
+        assert t.get(f"/site/conversation?avant={time.time() + 10}", headers=signe()).status_code == 200
+    assert "signature_v2 GET /site/conversation" in caplog.text
