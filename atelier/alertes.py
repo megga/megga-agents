@@ -42,9 +42,12 @@ MESURES: dict[str, tuple[str, str]] = {
     # Les signaux de sécurité, comptés par la garde du noyau (noyau/tour.py).
     "secrets_masques": ("Secrets masqués dans une réponse", "nombre"),
     "debit_depasse": ("Messages arrêtés pour débit excessif", "nombre"),
+    # Un message que le fil n'a pas gardé (noyau/tour.py, _ecrire_fil) : Alix l'oublie au résumé du fil.
+    "fil_echec": ("Message non gardé au fil", "nombre"),
 }
 JOURNAL = {"plafond": ("plafond",), "envois_en_echec": ("envoi_refuse", "envoi_echec"),
-           "secrets_masques": ("secret_masque",), "debit_depasse": ("debit_depasse",)}
+           "secrets_masques": ("secret_masque",), "debit_depasse": ("debit_depasse",),
+           "fil_echec": ("fil_echec",)}
 ETATS = ("ok", "avertissement", "alerte", "sans_donnees")
 
 
@@ -81,6 +84,7 @@ PROPOSEES = [
     {"id": "ecart", "nom": "Version non servie", "mesure": "ecart", "alerte": 1},
     {"id": "plafond", "nom": "Plafond du jour atteint", "mesure": "plafond", "alerte": 1, "avertissement": None},
     {"id": "secrets", "nom": "Secret masqué", "mesure": "secrets_masques", "alerte": 1},
+    {"id": "fil", "nom": "Message non gardé au fil", "mesure": "fil_echec", "alerte": 1},
 ]
 
 

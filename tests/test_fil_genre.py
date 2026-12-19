@@ -199,3 +199,19 @@ def test_un_journal_absent_ne_fait_pas_tomber_l_alerte(tmp_path, caplog):
     asyncio.run(tout())
     erreurs = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
     assert erreurs == ["fil en échec (exemple, genre texte) : RuntimeError"], erreurs
+
+
+def test_l_alerte_du_fil_dans_les_regles_et_la_console():
+    """fil_echec arrive aux règles d'alerte (proposée, envoyée par e-mail) et à la Santé de la console, avec son libellé."""
+    from pathlib import Path
+
+    from atelier.alertes import JOURNAL, MESURES, PROPOSEES
+
+    assert JOURNAL["fil_echec"] == ("fil_echec",) and MESURES["fil_echec"][0] == "Message non gardé au fil"
+    assert any(r["mesure"] == "fil_echec" for r in PROPOSEES)
+    console = Path(__file__).resolve().parent.parent / "console" / "src" / "lib"
+    soucis = (console / "admin" / "releves.ts").read_text().split("SOUCIS_DU_JOURNAL")[1].split("];")[0]
+    connus = (console / "admin" / "suivi.ts").read_text().split("GENRES_CONNUS")[1].split("];")[0]
+    assert '"fil_echec"' in soucis and '"fil_echec"' in connus
+    for textes in (console / "admin" / "textes.ts", console / "textes.ts"):
+        assert 'fil_echec: "Message non gardé au fil"' in textes.read_text()

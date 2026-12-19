@@ -63,6 +63,8 @@ def test_mesurer():
     journal = {"envoi_echec": {"nombre": 2}, "envoi_refuse": {"nombre": 1}, "secret_masque": {"nombre": 1}}
     c = client(jours={AUJOURDHUI: {**CHIFFRES, "journal": journal}})
     assert mesurer(c, "envois_en_echec", 1, MAINTENANT) == 3 and mesurer(c, "secrets_masques", 1, MAINTENANT) == 1
+    c = client(jours={AUJOURDHUI: {**CHIFFRES, "journal": {"fil_echec": {"nombre": 2}}}})
+    assert mesurer(c, "fil_echec", 1, MAINTENANT) == 2
     vieux = time.strftime("%Y-%m-%d", time.gmtime(MAINTENANT - 3 * 86400))
     c = client(jours={vieux: {**CHIFFRES}})
     assert mesurer(c, "tours", 1, MAINTENANT) == 0 and mesurer(c, "tours", 4, MAINTENANT) == 10
