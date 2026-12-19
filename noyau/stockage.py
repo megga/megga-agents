@@ -46,9 +46,11 @@ FORMAT = 2
 FORMATS_LUS = (1, 2)
 # La version de nos tables (préfixe megga_). Chaque migration est additive : une image démarre
 # aussi sur une base migrée par la version suivante (retour arrière), pas au-delà.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 # La longueur d'une personne : un numéro WhatsApp, ou « api:<logiciel>:<identifiant> » (noyau/api.py).
 PERSONNE = 80
+# La longueur du genre d'un message du fil : la même borne que celle du journal (megga_journal.genre).
+GENRE_FIL = 30
 
 
 def _elargir_personnes(c, schema) -> None:
@@ -88,9 +90,45 @@ def _index_des_tours(c, schema) -> None:
         c.exec_driver_sql("PRAGMA optimize")
 
 
+def _elargir_genre_du_fil(c, schema) -> None:
+    """Version 4 : le genre d'un message du fil passe de 12 à GENRE_FIL caractères (l'usage d'un envoi de soi-même,
+    « reponse_visiteur », était refusé). Sous Postgres, élargir un VARCHAR ne réécrit pas la table. Sous SQLite, la garde
+    de longueur est un CHECK, qui ne se change pas : la table est refaite dans la transaction de la migration, comme le
+    dit SQLite (une table neuve, la copie, l'ancienne supprimée, la neuve renommée, ses index recréés). Une table déjà à
+    la bonne borne n'est pas touchée. L'image précédente lit et écrit la table élargie comme avant, mais elle ne recharge
+    pas l'export d'une base en version 4 qui porte un genre long : importer crée megga_fil à 12 et refuse la ligne. Un
+    retour arrière par export se fait donc avec une image en version 4 au moins. Sous SQLite, PRAGMA optimize ensuite :
+    la table refaite a perdu ses statistiques."""
+    if "megga_fil" not in inspect(c).get_table_names(schema=schema):
+        return
+    if c.dialect.name == "postgresql":
+        col = next(x for x in inspect(c).get_columns("megga_fil", schema=schema) if x["name"] == "genre")
+        if (getattr(col["type"], "length", None) or GENRE_FIL) < GENRE_FIL:
+            c.execute(text(f'ALTER TABLE "{schema}"."megga_fil" ALTER COLUMN genre TYPE VARCHAR({GENRE_FIL})'))
+        return
+    ddl = c.exec_driver_sql("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'megga_fil'").scalar() or ""
+    borne = re.search(r'length\("genre"\)\s*<=\s*(\d+)', ddl)
+    if borne is None or int(borne.group(1)) >= GENRE_FIL:
+        return  # sans garde (une table d'avant STRICT), rien ne refuse un genre long
+    colonnes = _colonnes_fil()
+    anciennes = {x["name"] for x in inspect(c).get_columns("megga_fil")}
+    if anciennes - {x.name for x in colonnes}:
+        raise RuntimeError(f"megga_fil : colonnes inconnues {sorted(anciennes - {x.name for x in colonnes})}, rien n'est changé")
+    index = [s for (s,) in c.exec_driver_sql("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'megga_fil' "
+                                             "AND sql IS NOT NULL")]
+    Table("megga_fil_neuve", MetaData(), *colonnes, *_gardes_sqlite("megga_fil", colonnes), sqlite_strict=True).create(c)
+    noms = ", ".join(f'"{x.name}"' for x in colonnes if x.name in anciennes)
+    c.exec_driver_sql(f'INSERT INTO "megga_fil_neuve" ({noms}) SELECT {noms} FROM "megga_fil"')
+    c.exec_driver_sql('DROP TABLE "megga_fil"')
+    c.exec_driver_sql('ALTER TABLE "megga_fil_neuve" RENAME TO "megga_fil"')
+    for ordre in index:
+        c.exec_driver_sql(ordre)
+    c.exec_driver_sql("PRAGMA optimize")
+
+
 # Les étapes de migration, de la version n-1 à n : {n: fonction(connexion, schéma)}. Une étape travaille sur la connexion
 # qu'on lui donne, jamais sur une autre (elle attendrait la transaction de la migration).
-ETAPES: dict = {2: _elargir_personnes, 3: _index_des_tours}
+ETAPES: dict = {2: _elargir_personnes, 3: _index_des_tours, 4: _elargir_genre_du_fil}
 # Le schéma Postgres des tables d'Agno (SQLite n'a pas de schéma).
 SCHEMA = "ai"  # celui d'Agno par défaut, qu'il emploie dans tous les cas
 
@@ -2083,8 +2121,9 @@ class Journal:
     # plafond : le plafond de tours du jour atteint (noyau/garde.py, Plafond)
     # reponse_lente : une réponse partie trop tard (lecture ou réponse, noyau/tour.py) ; delai_lecture et delai_reponse en gardent les secondes
     # fiche_defaut : une fiche PDF partie avec un défaut de mise en page (packs/immobilier/annonces.py, noter_defauts)
+    # fil_echec : un message que le fil n'a pas gardé (noyau/tour.py, _noter_fil) ; en détail, son genre et la classe de l'erreur
     ALERTES = ("tour_echec", "envoi_echec", "vocal_illisible", "voix_echec", "rappel_echec", "mise_a_jour_bloquee", "envoi_refuse",
-               "message_ancien", "plafond", "reponse_lente", "fiche_defaut")
+               "message_ancien", "plafond", "reponse_lente", "fiche_defaut", "fil_echec")
 
     def __init__(self, url: str):
         self._e, self._t = _table(
@@ -2144,6 +2183,20 @@ class Journal:
             return [dict(l._mapping) for l in lignes]
 
 
+def _colonnes_fil() -> tuple:
+    """Les colonnes de megga_fil, neuves à chaque appel (une colonne n'appartient qu'à une table) : la classe Fil et la
+    table refaite par la version 4."""
+    return (
+        Column("id", String(32), primary_key=True),
+        Column("personne", String(PERSONNE), nullable=False),
+        Column("quand", Float, nullable=False),
+        Column("sens", String(8), nullable=False),  # recu, envoye
+        # texte, vocal, rappel, modele, trace (le panneau de la gestion), et l'usage d'un envoi de soi-même (noyau/envois.py)
+        Column("genre", String(GENRE_FIL), nullable=False),
+        Column("texte", Text, nullable=False, default=""),
+    )
+
+
 class Fil:
     """Le fil de chaque conversation, tel que la personne l'a vécu (table megga_fil).
 
@@ -2156,12 +2209,7 @@ class Fil:
         self._e, self._t = _table(
             url,
             "megga_fil",
-            Column("id", String(32), primary_key=True),
-            Column("personne", String(PERSONNE), nullable=False),
-            Column("quand", Float, nullable=False),
-            Column("sens", String(8), nullable=False),  # recu, envoye
-            Column("genre", String(12), nullable=False),  # texte, vocal, rappel, modele, trace (le panneau de la gestion)
-            Column("texte", Text, nullable=False, default=""),
+            *_colonnes_fil(),
             Index("ix_megga_fil_personne_quand", "personne", "quand"),  # le fil d'une personne, le plus récent d'abord (5.8)
         )
 
