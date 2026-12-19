@@ -72,11 +72,11 @@ def ouvert() -> bool:
 
 
 def crochet_du_panneau(run_output) -> None:
-    """Crochet de sortie d'Agno, dans le seul tour du panneau : Agno colle sans séparateur le texte que le modèle écrit
-    avant chaque appel d'outil (« Lequel ?Lequel ? »). La réponse est le texte du dernier message de l'assistant, celui
-    qui suit le dernier appel d'outil ; sans lui (vide, ou un appel d'outil en dernier), elle reste telle quelle. Hors du
-    tour du panneau (WhatsApp, /api/messages), rien ne change."""
-    if not ouvert() or not isinstance(getattr(run_output, "content", None), str):
+    """Crochet de sortie d'Agno, dans tous les tours (panneau, WhatsApp, /api/messages) : Agno colle sans séparateur le
+    texte que le modèle écrit avant chaque appel d'outil (« Lequel ?Lequel ? »). La réponse est le texte du dernier message
+    de l'assistant, celui qui suit le dernier appel d'outil ; sans lui (vide, ou un appel d'outil en dernier), elle reste
+    telle quelle."""
+    if not isinstance(getattr(run_output, "content", None), str):
         return
     assistants = [m for m in getattr(run_output, "messages", None) or [] if getattr(m, "role", None) == "assistant"]
     if not assistants or getattr(assistants[-1], "tool_calls", None):
