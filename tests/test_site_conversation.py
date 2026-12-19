@@ -973,15 +973,17 @@ def test_envoyer_controles(tmp_path):
         preparer(app, quand=time.time() - 901)
         assert envoyer()["etat"] == "aucun"
         assert m.etats.lire(GREG, "envoi_a_confirmer") is None
-        # Hors des 24 heures, sans modèle d'ouverture : rien ne part.
-        preparer(app)
+        # Hors des 24 heures, sans modèle d'ouverture : rien ne part, l'envoi reste (il part si la personne écrit d'ici là).
+        a = preparer(app)
         assert envoyer() == {"etat": "echec", "nom": "Paul Essai", "numero": CLIENT, "slug": "cologny-villa-lac"}
+        assert m.etats.lire(GREG, "envoi_a_confirmer") == a
         # Le plafond du jour atteint.
         stockage.Contacts(url).noter(CLIENT, time.time() - 60)
         from packs.immobilier.visiteurs import jour
         m.etats.ecrire(GREG, "envois", {"jour": jour(time.time(), m.s.fuseau), "n": 10})
         preparer(app)
-        assert envoyer()["etat"] == "echec"
+        assert envoyer()["etat"] == "plafond"
+        assert m.etats.lire(GREG, "envoi_a_confirmer") is None
         # Le contrôle « même tour » de l'outil ne s'applique pas au geste : préparé dans le tour g1, envoyé.
         m.etats.ecrire(GREG, "envois", None)
         preparer(app, tour="g1")
@@ -990,7 +992,7 @@ def test_envoyer_controles(tmp_path):
         m.etats.ecrire(GREG, "envois", None)
         m.bloques.bloquer(CLIENT, GREG)
         preparer(app)
-        assert envoyer()["etat"] == "echec"
+        assert envoyer()["etat"] == "bloque"
         assert m.etats.lire(GREG, "envoi_a_confirmer") is None
         t.portal.call(attendre(app))
     assert [e[1] for e in exp.envois] == [CLIENT, CLIENT]
@@ -1163,7 +1165,7 @@ def test_annuler_avec_quand(tmp_path):
         m.bloques.bloquer(CLIENT, GREG)
         assert geste(t, {"geste": "envoyer", "quand": a["quand"] + 1}).json()["etat"] == "aucun"
         assert m.etats.lire(GREG, "envoi_a_confirmer") is not None
-        assert geste(t, {"geste": "envoyer", "quand": a["quand"]}).json()["etat"] == "echec"
+        assert geste(t, {"geste": "envoyer", "quand": a["quand"]}).json()["etat"] == "bloque"
         assert m.etats.lire(GREG, "envoi_a_confirmer") is None
         # `quand` : un nombre, ou absent.
         preparer(app)
@@ -1233,4 +1235,174 @@ def test_envoi_dit_le_mot_de_passe_sans_le_montrer(tmp_path):
         assert envoi["mot_de_passe"] is False and envoi["titre"] == "Villa au bord du lac"
         preparer(app, document=None, sujet="un message")
         assert appeler(t, "GET", "/site/envoi").json()["envoi"]["titre"] is None
+    assert exp.envois == []
+
+
+# « Envoyer » depuis le panneau : trois issues distinctes (Julien, 19.12.2026). Numéro bloqué : `bloque` ; plafond du
+# jour : `plafond` ; l'envoi préparé est effacé, rien ne part. Une panne : `echec`, l'envoi préparé reste tel qu'il était,
+# `quand` compris, et le même geste réessaie.
+
+import threading
+
+TOUT = {"nom": "Paul Essai", "numero": CLIENT, "slug": "cologny-villa-lac"}
+
+
+def ouvert(url):
+    stockage.Contacts(url).noter(CLIENT, time.time() - 60)
+
+
+def panne_meta(exp, entre=None, libre=None):
+    """exp.texte lève ; avec `entre` et `libre` (threading.Event), il signale qu'il est entré et attend d'être libéré."""
+    async def casse(*a, **k):
+        if entre is not None:
+            entre.set()
+            while not libre.is_set():
+                await asyncio.sleep(0.01)
+        raise RuntimeError("meta en panne")
+
+    exp.texte = casse
+
+
+def test_geste_numero_bloque(tmp_path):
+    app, _, exp, url = serveur(tmp_path)
+    ouvert(url)
+    m = app.state.monde
+    with TestClient(app) as t:
+        a = preparer(app)
+        m.bloques.bloquer(CLIENT, GREG)
+        r = geste(t, {"geste": "envoyer", "quand": a["quand"]})
+        assert r.status_code == 200 and r.json() == {"etat": "bloque", **TOUT}, r.text
+        assert m.etats.lire(GREG, "envoi_a_confirmer") is None
+        t.portal.call(attendre(app))
+    assert exp.envois == []
+
+
+def test_geste_plafond(tmp_path):
+    from packs.immobilier.visiteurs import jour
+
+    app, _, exp, url = serveur(tmp_path)
+    ouvert(url)
+    m = app.state.monde
+    m.etats.ecrire(GREG, "envois", {"jour": jour(time.time(), m.s.fuseau), "n": 10})
+    with TestClient(app) as t:
+        a = preparer(app)
+        r = geste(t, {"geste": "envoyer", "quand": a["quand"]})
+        assert r.status_code == 200 and r.json() == {"etat": "plafond", **TOUT}, r.text
+        assert m.etats.lire(GREG, "envoi_a_confirmer") is None
+        t.portal.call(attendre(app))
+    assert exp.envois == []
+    assert m.etats.lire(GREG, "envois")["n"] == 10
+
+
+def test_geste_panne_garde_l_envoi(tmp_path):
+    app, _, exp, url = serveur(tmp_path)
+    ouvert(url)
+    m = app.state.monde
+    panne_meta(exp)
+    with TestClient(app) as t:
+        a = preparer(app)
+        r = geste(t, {"geste": "envoyer", "quand": a["quand"]})
+        assert r.status_code == 200 and r.json() == {"etat": "echec", **TOUT}, r.text
+        assert m.etats.lire(GREG, "envoi_a_confirmer") == a
+        assert appeler(t, "GET", "/site/envoi").json()["envoi"]["quand"] == a["quand"]
+        # Sans `quand`, pareil.
+        assert geste(t, {"geste": "envoyer"}).json()["etat"] == "echec"
+        assert m.etats.lire(GREG, "envoi_a_confirmer") == a
+        t.portal.call(attendre(app))
+    assert exp.envois == []
+    assert m.etats.lire(GREG, "envois") is None
+
+
+def test_geste_panne_puis_nouvel_essai(tmp_path):
+    app, _, exp, url = serveur(tmp_path)
+    ouvert(url)
+    m = app.state.monde
+    panne_meta(exp)
+    with TestClient(app) as t:
+        a = preparer(app)
+        assert geste(t, {"geste": "envoyer", "quand": a["quand"]}).json()["etat"] == "echec"
+        del exp.texte  # Meta revient
+        r = geste(t, {"geste": "envoyer", "quand": a["quand"]})
+        assert r.json() == {"etat": "envoye", **TOUT}, r.text
+        assert m.etats.lire(GREG, "envoi_a_confirmer") is None
+        assert geste(t, {"geste": "envoyer", "quand": a["quand"]}).json()["etat"] == "aucun"
+        t.portal.call(attendre(app))
+    assert [e[:2] for e in exp.envois] == [("texte", CLIENT), ("document", CLIENT)]
+    assert m.etats.lire(GREG, "envois")["n"] == 1
+
+
+def test_deux_gestes_simultanes_apres_une_panne(tmp_path):
+    """Après une panne, l'envoi remis : deux « Envoyer » au même instant, avec le même `quand`, n'envoient qu'une fois."""
+    app, _, exp, url = serveur(tmp_path)
+    ouvert(url)
+    m = app.state.monde
+    panne_meta(exp)
+    with TestClient(app) as t:
+        a = preparer(app)
+        assert geste(t, {"geste": "envoyer", "quand": a["quand"]}).json()["etat"] == "echec"
+        del exp.texte
+        texte = exp.texte
+
+        async def lent(*args, **k):  # l'envoi prend du temps : le second geste arrive pendant
+            await asyncio.sleep(0.2)
+            await texte(*args, **k)
+
+        exp.texte = lent
+        depart = threading.Barrier(2)
+        etats = []
+
+        def un_geste():
+            depart.wait()
+            etats.append(geste(t, {"geste": "envoyer", "quand": a["quand"]}).json()["etat"])
+
+        fils = [threading.Thread(target=un_geste) for _ in range(2)]
+        for f in fils:
+            f.start()
+        for f in fils:
+            f.join(10)
+        assert sorted(etats) == ["aucun", "envoye"], etats
+        assert m.etats.lire(GREG, "envoi_a_confirmer") is None
+        t.portal.call(attendre(app))
+    assert [e[:2] for e in exp.envois] == [("texte", CLIENT), ("document", CLIENT)]
+    assert m.etats.lire(GREG, "envois")["n"] == 1
+
+
+def test_panne_remet_l_envoi_sous_le_verrou(tmp_path):
+    """Pendant un envoi qui tombe en panne : un second geste rend `aucun` sans rien effacer, et l'envoi est remis ; un autre
+    envoi préparé entre-temps n'est pas écrasé ; un envoi préparé puis annulé entre-temps : rien n'est remis."""
+    app, _, exp, url = serveur(tmp_path)
+    ouvert(url)
+    m = app.state.monde
+    with TestClient(app) as t:
+        def pendant_la_panne(pendant):
+            entre, libre = threading.Event(), threading.Event()
+            panne_meta(exp, entre, libre)
+            a = preparer(app)
+            sortie = []
+            fil = threading.Thread(target=lambda: sortie.append(geste(t, {"geste": "envoyer", "quand": a["quand"]}).json()))
+            fil.start()
+            assert entre.wait(5)
+            pendant(a)
+            libre.set()
+            fil.join(10)
+            assert sortie[0] == {"etat": "echec", **TOUT}
+            return a
+
+        # Un second geste pendant la panne : rien de préparé à ce moment, `aucun` ; l'envoi revient ensuite.
+        seconds = []
+        a = pendant_la_panne(lambda a: seconds.append(geste(t, {"geste": "envoyer", "quand": a["quand"]}).json()["etat"]))
+        assert seconds == ["aucun"]
+        assert m.etats.lire(GREG, "envoi_a_confirmer") == a
+        # Un autre envoi préparé pendant la panne : il reste, l'ancien n'est pas remis.
+        autres = []
+        pendant_la_panne(lambda a: autres.append(preparer(app, nom="Marie Essai", quand=a["quand"] + 1)))
+        assert m.etats.lire(GREG, "envoi_a_confirmer") == autres[0]
+        # Un envoi préparé puis annulé pendant la panne : rien n'est remis.
+        def preparer_puis_annuler(a):
+            b = preparer(app, nom="Marie Essai", quand=a["quand"] + 2)
+            assert geste(t, {"geste": "annuler", "quand": b["quand"]}).json()["etat"] == "annule"
+
+        pendant_la_panne(preparer_puis_annuler)
+        assert m.etats.lire(GREG, "envoi_a_confirmer") is None
+        t.portal.call(attendre(app))
     assert exp.envois == []

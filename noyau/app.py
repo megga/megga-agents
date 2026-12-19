@@ -1432,11 +1432,15 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
     async def site_envoi_geste(requete: Request):
         """« Envoyer » ou « Annuler » l'envoi préparé, depuis « À traiter » (lot 4 du panneau, décision 6) : {geste}.
         envoyer : le cœur de l'outil confirmer_envoi (Visiteurs.confirmer_l_envoi), ses contrôles (15 minutes, plafond du
-        jour, fenêtre de 24 heures et modèle d'ouverture), sans celui du « même tour » ; un numéro bloqué depuis la
-        préparation : rien ne part ; le bien n'est pas inscrit dans la recherche du client, la gestion l'inscrit elle-même.
-        annuler : l'envoi est effacé, rien ne part. Rend {etat: envoye | ouverture | echec | annule | aucun, nom, numero,
-        slug} ; `aucun` : rien de préparé (ou plus de 15 minutes), et un second « Envoyer ». Pas un tour : ni débit ni
-        plafond de tours. La signature porte sur le corps reçu, tel quel.
+        jour, fenêtre de 24 heures et modèle d'ouverture), sans celui du « même tour » ni celui des notes lues ; le bien
+        n'est pas inscrit dans la recherche du client, la gestion l'inscrit elle-même. annuler : l'envoi est effacé, rien ne
+        part. Rend {etat: envoye | ouverture | echec | bloque | plafond | annule | aucun, nom, numero, slug}. `bloque` (un
+        numéro bloqué depuis la préparation) et `plafond` (le plafond du jour) : rien ne part, l'envoi est effacé. `echec` :
+        rien n'est parti (fenêtre de 24 heures sans modèle d'ouverture, gestion qui refuse le mot de passe, envoi en panne),
+        l'envoi reste tel qu'il était, `quand` compris, et le même geste réessaie ; sauf si un autre envoi a été préparé
+        entre-temps, ou si le modèle d'ouverture est refusé alors que le message est déjà gardé pour la réponse de la
+        personne (Visiteurs.confirmer_l_envoi, `remettre`). `aucun` : rien de préparé (ou plus de 15 minutes), et un second
+        « Envoyer ». Pas un tour : ni débit ni plafond de tours. La signature porte sur le corps reçu, tel quel.
 
         `quand` (facultatif, un nombre) : le `quand` de l'envoi que la gestion a montré, tel que GET /site/envoi le rend.
         Donné, il nomme l'envoi que le geste confirme ou annule : si l'envoi préparé n'a pas ce `quand` (comparés à la
@@ -1456,7 +1460,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         personne, refus = await personne_du_panneau(requete, "POST", "/site/envoi", brut)
         if refus is not None:
             return refus
-        from packs.immobilier.visiteurs import EnvoiRefuse
+        from packs.immobilier.visiteurs import VALIDITE_ENVOI, EnvoiRefuse
 
         visiteurs = relations.visiteurs
 
@@ -1481,7 +1485,14 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return rendu("annule" if attente else "aucun", attente)
         attente = await visiteurs.envoi_prepare(personne)
         if attente is None:  # rien, ou échu : effacé sans rien envoyer
-            await visiteurs.annuler_l_envoi(personne, controler)
+            def echu(a: dict) -> None:
+                """Sous le verrou : n'efface qu'un envoi échu, jamais celui qu'un geste en panne vient de remettre."""
+                if controler is not None:
+                    controler(a)
+                if time.time() - float(a.get("quand") or 0) <= VALIDITE_ENVOI:
+                    raise EnvoiRefuse("un envoi valable est préparé : rien n'est effacé", "aucun")
+
+            await visiteurs.annuler_l_envoi(personne, echu)
             return rendu("aucun", None)
         if controler is not None:  # un autre envoi que celui montré : rien n'est touché (relu sous le verrou ensuite)
             try:
@@ -1492,12 +1503,12 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if bloques is not None and await asyncio.to_thread(bloques.bloque, attente.get("numero") or ""):
             if await visiteurs.annuler_l_envoi(personne, controler) is None and controler is not None:
                 return rendu("aucun", None)
-            return rendu("echec", attente)
+            return rendu("bloque", attente)
         try:
-            etat, _, _ = await visiteurs.confirmer_l_envoi(personne, inscrire=False, controler=controler)
+            etat, _, _ = await visiteurs.confirmer_l_envoi(personne, inscrire=False, controler=controler, remettre=True)
         except EnvoiRefuse as x:
             etat = x.etat
-        except Exception as x:  # l'envoi lui-même en panne : rien de sûr n'est parti
+        except Exception as x:  # l'envoi lui-même en panne : rien de sûr n'est parti, l'envoi est remis s'il peut l'être
             log.error("envoi préparé en échec (%s) : %s", conversations.conf.id, _message(x))
             etat = "echec"
         return rendu(etat, attente if etat != "aucun" else None)

@@ -258,7 +258,7 @@ def lire_demande(corps) -> dict | None:
 class EnvoiRefuse(ValueError):
     """Un envoi préparé (envoyer_a_un_contact) qui ne part pas, refusé avant tout envoi : le texte, celui que l'outil
     confirmer_envoi lève depuis toujours ; `etat`, ce que le geste « Envoyer » du panneau de la gestion en rend (aucun : rien
-    de préparé, ou préparé il y a plus de 15 minutes ; echec : le reste)."""
+    de préparé, ou préparé il y a plus de 15 minutes ; plafond : le plafond du jour ; echec : le reste)."""
 
     def __init__(self, message: str, etat: str = "echec"):
         super().__init__(message)
@@ -275,6 +275,9 @@ class Visiteurs:
         # L'envoi préparé se lit et s'efface d'un seul geste : deux confirmations à la fois (l'outil et le panneau, ou deux
         # clics) n'envoient pas deux fois (lot 4 du panneau). Un verrou de fil, les états se lisant dans un fil (to_thread).
         self._envoi_pris = threading.Lock()
+        # Combien de fois l'envoi préparé de chacun a été pris : un envoi remis après une panne ne l'est que si aucun autre
+        # n'a été pris depuis (préparé puis envoyé ou annulé pendant la panne).
+        self._prises: dict[str, int] = {}
 
     def aujourdhui(self) -> str:
         return jour(time.time(), self.s.fuseau)
@@ -318,9 +321,10 @@ class Visiteurs:
 
     # L'envoi préparé par envoyer_a_un_contact, confirmé par l'outil ou par le geste « Envoyer » du panneau de la gestion
 
-    def _prendre_l_envoi(self, moi: str, controler=None) -> dict:
+    def _prendre(self, moi: str, controler=None) -> tuple[dict, int]:
         """L'envoi préparé de `moi`, effacé : lu, contrôlé (`controler(attente)`, qui lève pour le garder) et effacé sous un même
-        verrou, dans un fil. Rien de préparé : EnvoiRefuse « aucun »."""
+        verrou, dans un fil ; avec son rang (combien de fois l'envoi de `moi` a été pris). Rien de préparé : EnvoiRefuse
+        « aucun »."""
         with self._envoi_pris:
             attente = self.s.etats.lire(moi, "envoi_a_confirmer")
             if not attente:
@@ -328,7 +332,20 @@ class Visiteurs:
             if controler is not None:
                 controler(attente)
             self.s.etats.ecrire(moi, "envoi_a_confirmer", None)
-            return attente
+            self._prises[moi] = rang = self._prises.get(moi, 0) + 1
+            return attente, rang
+
+    def _prendre_l_envoi(self, moi: str, controler=None) -> dict:
+        return self._prendre(moi, controler)[0]
+
+    def _remettre_l_envoi(self, moi: str, attente: dict, rang: int) -> bool:
+        """Remet l'envoi pris au rang `rang`, tel qu'il était, sous le verrou qui le prend : seulement si rien n'est préparé et
+        qu'aucun autre envoi n'a été pris depuis. Vrai s'il est remis."""
+        with self._envoi_pris:
+            if self._prises.get(moi) != rang or self.s.etats.lire(moi, "envoi_a_confirmer"):
+                return False
+            self.s.etats.ecrire(moi, "envoi_a_confirmer", attente)
+            return True
 
     async def envoi_prepare(self, moi: str) -> dict | None:
         """L'envoi préparé de `moi`, tel qu'il est rangé, s'il se confirme encore (moins de 15 minutes) ; sinon None."""
@@ -346,39 +363,57 @@ class Visiteurs:
             return None
         return attente if time.time() - float(attente.get("quand") or 0) <= VALIDITE_ENVOI else None
 
-    async def confirmer_l_envoi(self, moi: str, inscrire: bool = True, controler=None) -> tuple[str, str, str]:
+    async def confirmer_l_envoi(self, moi: str, inscrire: bool = True, controler=None,
+                                remettre: bool = False) -> tuple[str, str, str]:
         """Envoie l'envoi préparé de `moi` : le cœur de l'outil confirmer_envoi, que le geste « Envoyer » du panneau de la gestion
         appelle aussi (POST /site/envoi, lot 4 du panneau). Rend (état, nom, texte de l'outil), l'état : envoye (dans les 24
         heures), ouverture (le modèle d'ouverture est parti), echec (rien n'est parti). Lève EnvoiRefuse quand rien n'est parti
         et que l'outil a toujours levé (rien de préparé, plus de 15 minutes, plafond du jour, gestion qui refuse le mot de passe),
         et ce que lève l'envoi lui-même. `controler(attente)` : les contrôles de l'outil, avant d'effacer l'envoi.
-        `inscrire` faux : le bien parti n'est pas inscrit dans la recherche du client (la gestion l'inscrit elle-même)."""
+        `inscrire` faux : le bien parti n'est pas inscrit dans la recherche du client (la gestion l'inscrit elle-même).
+        `remettre` vrai (le geste du panneau) : quand rien n'est parti après 15 minutes et plafond passés (fenêtre de 24 heures
+        sans modèle, gestion qui refuse le mot de passe, envoi qui lève), l'envoi préparé est remis tel qu'il était
+        (_remettre_l_envoi) ; pas sur « attente », le message étant déjà gardé pour la prochaine réponse de la personne."""
         s = self.s
-        attente = await asyncio.to_thread(self._prendre_l_envoi, moi, controler)
+        attente, rang = await asyncio.to_thread(self._prendre, moi, controler)
         if time.time() - float(attente.get("quand") or 0) > VALIDITE_ENVOI:
             raise EnvoiRefuse("cet envoi a été préparé il y a plus de 15 minutes et n'est plus valable : rien n'est parti. "
                               "Prépare-le de nouveau s'il le veut toujours, et attends un nouveau oui", "aucun")
         envois = await asyncio.to_thread(s.etats.lire, moi, "envois") or {}
         n = envois.get("n", 0) if envois.get("jour") == self.aujourdhui() else 0
         if n >= ENVOIS_PAR_JOUR:
-            raise EnvoiRefuse(f"assez d'envois pour aujourd'hui ({ENVOIS_PAR_JOUR})")
+            raise EnvoiRefuse(f"assez d'envois pour aujourd'hui ({ENVOIS_PAR_JOUR})", "plafond")
         vers, nom = attente["numero"], attente["nom"] or attente["numero"]
-        if s.conversations is not None and not await s.conversations.peut_ecrire(vers, "ouverture", attente["langue"]):
-            return ("echec", nom, f"{nom} n'a pas écrit depuis 24 heures, et aucun modèle d'ouverture n'est réglé : rien n'est parti. "
-                    f"Dis-le : il peut lui écrire lui-même ({lien_wa(vers)}).")
-        secret = ""
-        if attente.get("secret"):  # le mot de passe du bien, relu sur le site au moment d'envoyer
-            try:
-                acces = await s.gestion.appel(s.personnes.compte(moi), "GET", f"/annonces/{attente['secret']}/acces")
-            except GestionErreur as e:
-                raise EnvoiRefuse(f"la gestion du site refuse : {e.message}") from e
-            if acces.get("prive") and acces.get("motDePasse"):
-                secret = f"{'Password: ' if attente['langue'] == 'en' else 'Mot de passe : '}{acces['motDePasse']}"
-        variables = [attente["nom"] or ("Sir or Madam" if attente["langue"] == "en" else "Madame, Monsieur"), attente["sujet"]]
-        document = attente.get("document")
-        etat = await self.ecrire(vers, attente["texte"], "ouverture", variables, attente["langue"], secret=secret,
-                                 documents=[document] if document else None)
+
+        async def remis() -> None:
+            if remettre and not await asyncio.to_thread(self._remettre_l_envoi, moi, attente, rang):
+                log.warning("envoi préparé non remis : un autre a été préparé depuis")
+
+        try:
+            if s.conversations is not None and not await s.conversations.peut_ecrire(vers, "ouverture", attente["langue"]):
+                await remis()
+                return ("echec", nom, f"{nom} n'a pas écrit depuis 24 heures, et aucun modèle d'ouverture n'est réglé : "
+                        f"rien n'est parti. Dis-le : il peut lui écrire lui-même ({lien_wa(vers)}).")
+            secret = ""
+            if attente.get("secret"):  # le mot de passe du bien, relu sur le site au moment d'envoyer
+                try:
+                    acces = await s.gestion.appel(s.personnes.compte(moi), "GET", f"/annonces/{attente['secret']}/acces")
+                except GestionErreur as e:
+                    raise EnvoiRefuse(f"la gestion du site refuse : {e.message}") from e
+                if acces.get("prive") and acces.get("motDePasse"):
+                    secret = f"{'Password: ' if attente['langue'] == 'en' else 'Mot de passe : '}{acces['motDePasse']}"
+            variables = [attente["nom"] or ("Sir or Madam" if attente["langue"] == "en" else "Madame, Monsieur"),
+                         attente["sujet"]]
+            document = attente.get("document")
+            etat = await self.ecrire(vers, attente["texte"], "ouverture", variables, attente["langue"], secret=secret,
+                                     documents=[document] if document else None)
+        except Exception:  # rien de sûr n'est parti en entier : le geste peut réessayer (une annulation ne remet rien)
+            await remis()
+            raise
         if etat not in ("libre", "modele"):
+            # « attente » : le message est déjà gardé pour sa prochaine réponse ; le remettre l'enverrait deux fois.
+            if etat != "attente":
+                await remis()
             return ("echec", nom, f"L'envoi à {nom} n'a pas pu partir. Dis-le : il peut lui écrire lui-même ({lien_wa(vers)}).")
         await asyncio.to_thread(s.etats.ecrire, moi, "envois", {"jour": self.aujourdhui(), "n": n + 1})
         # Son agent sait ce qui lui a été écrit, jamais le mot de passe lui-même.
