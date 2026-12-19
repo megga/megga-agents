@@ -52,11 +52,44 @@ REGARD = "\U0001F440"
 NON_LU = "Je ne lis que les messages écrits, les vocaux, les photos et les documents pour le moment."
 IMAGES_MAX = 5  # photos montrées au modèle dans un même tour (Photos.max)
 IMAGE_MAX = 5_000_000  # octets, au-delà le modèle ne la voit pas (elle reste numérotée)
+# Une photo déposée dans le panneau d'Alix : 15 Mo au plus (POIDS_PHOTO de la gestion). Au-delà d'IMAGE_MAX, elle est
+# réduite pour le modèle (_reduire) : JPEG, COTE_REDUIT pixels au plus grand côté.
+PHOTO_DU_PANNEAU_MAX = 15 * 1024 * 1024
+COTE_REDUIT = 2048
 # Les traces du panneau de la gestion (Conversations.noter_trace) relues au tour suivant du panneau : les dernières, et
 # chacune coupée (POST /site/conversation/trace en prend 500 caractères au plus).
 TRACES_RELUES = 5
 TRACE_RELUE = 500
 ECRIT = 20.0  # WhatsApp retire « en train d'écrire » après 25 s : relancé toutes les 20 s (D7)
+
+
+def _reduire(octets: bytes) -> bytes:
+    """Une photo trop lourde pour le modèle, réduite : JPEG, COTE_REDUIT pixels au plus grand côté, l'orientation de
+    l'EXIF appliquée, sans métadonnées ; ValueError si elle ne se lit pas ou reste au-delà d'IMAGE_MAX. Pillow refuse
+    d'office une image de plus de Image.MAX_IMAGE_PIXELS × 2 pixels (bombe de décompression)."""
+    import io
+
+    from PIL import Image, ImageOps
+
+    with Image.open(io.BytesIO(octets)) as im:
+        if im.format == "JPEG":
+            im.draft("RGB", (COTE_REDUIT, COTE_REDUIT))
+        image = ImageOps.exif_transpose(im)
+        if image.mode in ("RGBA", "LA", "P"):
+            image = image.convert("RGBA")
+            fond = Image.new("RGB", image.size, (255, 255, 255))
+            fond.paste(image, mask=image.getchannel("A"))
+            image = fond
+        elif image.mode != "RGB":
+            image = image.convert("RGB")
+        image.thumbnail((COTE_REDUIT, COTE_REDUIT))
+        image.info = {}
+        for qualite in (85, 70):
+            sortie = io.BytesIO()
+            image.save(sortie, "JPEG", quality=qualite)
+            if sortie.tell() <= IMAGE_MAX:
+                return sortie.getvalue()
+    raise ValueError("photo trop lourde, même réduite")
 
 
 def illisible(messages: list[Entrant]) -> bool:
@@ -526,11 +559,17 @@ class Conversations(Envois, Autour):
             return provisoire
 
     async def _regarder(self, media):
-        """Une photo reçue, pour que le modèle la voie (jamais gardée dans l'historique : store_media=False)."""
+        """Une photo reçue, pour que le modèle la voie (jamais gardée dans l'historique : store_media=False). Une photo
+        déposée dans le panneau (« panneau:… ») se lit jusqu'à PHOTO_DU_PANNEAU_MAX et, au-delà d'IMAGE_MAX, est réduite."""
         try:
             from agno.media import Image
 
-            return Image(content=await self.exp.telecharger(media.id, IMAGE_MAX), mime_type=media.type or "image/jpeg")
+            if not str(media.id).startswith("panneau:"):
+                return Image(content=await self.exp.telecharger(media.id, IMAGE_MAX), mime_type=media.type or "image/jpeg")
+            octets = await self.exp.telecharger(media.id, PHOTO_DU_PANNEAU_MAX)
+            if len(octets) <= IMAGE_MAX:
+                return Image(content=octets, mime_type=media.type or "image/jpeg")
+            return Image(content=await asyncio.to_thread(_reduire, octets), mime_type="image/jpeg")
         except Exception as e:
             log.warning("photo illisible (%s) : %s", self.conf.id, _message(e))
             return None
@@ -605,7 +644,8 @@ class Conversations(Envois, Autour):
         return self._entendus.get(personne, "")
 
     async def repondre_api(self, personne: str, texte: str, role: str = "public", *, noter_contact: bool = True,
-                           trace: dict | None = None) -> tuple[str, bool] | None:
+                           trace: dict | None = None, delai: float | None = None,
+                           pieces: list | None = None) -> tuple[str, bool] | None:
         """Un tour demandé par un logiciel (noyau/api.py) : la réponse est rendue, rien ne part sur WhatsApp.
 
         Pas de regroupement d'attente (le logiciel envoie un message entier), pas de rappels. Les tours d'une
@@ -619,7 +659,14 @@ class Conversations(Envois, Autour):
         Un tour du panneau (`trace` donné) relit aussi les traces écrites au fil par la gestion depuis le dernier message
         reçu de la personne (_traces_relues) : le modèle les reçoit avant le message, datées, comme des données. Ni
         WhatsApp ni un autre tour par API ne les relisent.
+
+        Lot 4 du panneau : `delai`, le temps accordé au tour (self.delai_api sans lui ; 240 s pour un tour du panneau, qui
+        peut composer une fiche). `pieces` : les pièces déposées dans le panneau (whatsapp.Media), numérotées comme des médias
+        reçus (_pieces_recues) ; leurs lignes précèdent le message, comme sur WhatsApp, et les photos sont données à voir.
+        Annulé (le panneau arrête le tour), il lève CancelledError : aucune réponse n'entre au fil, et le tour de la
+        personne est libéré.
         """
+        limite = self.delai_api if delai is None else delai
         lance = asyncio.current_task()
         if lance is not None:  # un arrêt en douceur attend aussi les tours par API
             self.taches.add(lance)
@@ -635,7 +682,9 @@ class Conversations(Envois, Autour):
                     await self._sans_echec(self._noter(personne, time.time()))
                 # Lues avant que ce message n'entre au fil : il deviendrait le dernier reçu.
                 relues = await self._traces_relues(personne) if trace is not None else ""
+                lignes, images = await self._pieces_recues(personne, pieces or [])
                 self._noter_fil(personne, "recu", "texte", texte)
+                vu = "\n".join([*lignes, texte])
                 bienvenue = self._bienvenue(role, texte) if premier else ""
                 if bienvenue and not accueils.est_salutation(texte):
                     bienvenue = accueils.presentation(bienvenue)
@@ -643,12 +692,12 @@ class Conversations(Envois, Autour):
                     brute, echec = bienvenue, False
                 else:
                     try:
-                        entendu = f"{texte}\n{accueils.APRES_ACCUEIL}" if bienvenue else texte
+                        entendu = f"{vu}\n{accueils.APRES_ACCUEIL}" if bienvenue else vu
                         brute, echec = await asyncio.wait_for(
-                            self._executer(personne, f"{relues}\n\n{entendu}" if relues else entendu, role, brut=texte),
-                            self.delai_api)
+                            self._executer(personne, f"{relues}\n\n{entendu}" if relues else entendu, role, images or None, brut=texte),
+                            limite)
                     except asyncio.TimeoutError:
-                        log.error("tour par API trop long (%s), abandonné après %.0f s", self.conf.id, self.delai_api)
+                        log.error("tour par API trop long (%s), abandonné après %.0f s", self.conf.id, limite)
                         self.noter_journal("tour_echec", detail="delai")
                         brute, echec = self.excuse(role), True
                     if bienvenue and not echec:  # l'accueil, puis la réponse, sans rien qui le redise
@@ -663,6 +712,24 @@ class Conversations(Envois, Autour):
         finally:
             if lance is not None:
                 self.taches.discard(lance)
+
+    async def _pieces_recues(self, personne: str, pieces: list) -> tuple[list[str], list]:
+        """Les pièces déposées dans le panneau d'un tour par API (lot 4 du panneau), traitées comme les médias d'un message
+        WhatsApp (_repondre) : numérotées (_numeroter), une ligne chacune (decrire_media), au fil sous leur genre, et les
+        photos données à voir au modèle (_regarder, qui les lit par l'expéditeur, donc dans la gestion), puis décrites
+        (_decrire_photos). Rend (lignes, images)."""
+        lignes, images, photos = [], [], []
+        for rang, media in enumerate(pieces, 1):
+            n = await self._numeroter(personne, media, rang)
+            lignes.append(decrire_media(media, n))
+            self._noter_fil(personne, "recu", media.genre, f"[média {n}]")
+            if media.genre == "image" and len(images) < self.conf.photos.max:
+                vue = await self._regarder(media)
+                if vue is not None:
+                    images.append(vue)
+                    photos.append((len(lignes) - 1, n))
+        await self._decrire_photos(lignes, photos, images)
+        return lignes, images
 
     async def _traces_relues(self, personne: str) -> str:
         """Les traces du panneau de la gestion depuis le dernier message reçu de cette personne (stockage.Fil.traces),

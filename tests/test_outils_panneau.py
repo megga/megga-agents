@@ -217,3 +217,108 @@ def test_allume_inscription(tmp_path):
     assert fait.startswith("Message envoyé à Paul Essai. Dis-le en une phrase, sans le répéter. ")
     assert "recherche" in fait and fait.count(".") == 3
     assert monde.exp.pour(CLIENT, "texte") and monde.etats.lire(GREG, "envois")["n"] == 1
+
+
+# Lot 4 du panneau : le cœur de confirmer_envoi sorti dans Visiteurs.confirmer_l_envoi, que le geste « Envoyer » de la
+# gestion appelle aussi (POST /site/envoi). L'outil rend les mêmes textes qu'avant, cas par cas (relevés le 19.12.2026 sur
+# 17459544, avant le changement).
+
+from packs.immobilier import visiteurs as module_visiteurs
+from packs.immobilier.annonces import marquer_notes_lues
+from test_lot7_4 import Monde as MondeEssai
+
+ESSAI = "+41790000090"
+FERME = "+41790000091"
+ENVOYE = "Message envoyé à Paul Essai. Dis-le en une phrase, sans le répéter."
+CONFIRMER_AVANT = {
+    "aucun": ("ValueError", "aucun envoi préparé : prépare-le d'abord avec envoyer_a_un_contact"),
+    "meme_tour": ("ValueError", "la personne n'a pas encore répondu : montre ce qui va partir et attends son oui"),
+    "notes": ("ValueError", "une note a été lue dans ce message : l'envoi attend toujours, rien n'est parti. Redemande son oui, et "
+                            "confirme au message suivant, sans relire de note avant"),
+    "echu": ("ValueError", "cet envoi a été préparé il y a plus de 15 minutes et n'est plus valable : rien n'est parti. Prépare-le de "
+                           "nouveau s'il le veut toujours, et attends un nouveau oui"),
+    "plafond": ("ValueError", "assez d'envois pour aujourd'hui (10)"),
+    "ferme": ("rendu", "Paul Essai n'a pas écrit depuis 24 heures, et aucun modèle d'ouverture n'est réglé : rien n'est parti. Dis-le : "
+                       "il peut lui écrire lui-même (https://wa.me/41790000091)."),
+    "ouverture": ("rendu", "Paul Essai n'a pas écrit depuis 24 heures : le message d'ouverture est parti, et ton texte part dès sa "
+                           "réponse. Dis-le en une phrase."),
+    "libre": ("rendu", ENVOYE),
+    "annonce": ("rendu", ENVOYE),
+    "fiche": ("rendu", ENVOYE),
+    "panne": ("RuntimeError", "meta en panne"),
+}
+
+
+async def _preparer(m, numero=ESSAI, **quoi):
+    await m.o["envoyer_a_un_contact"](numero, Tour(GREG, "g1"), nom="Paul Essai", **(quoi or {"texte": "Bonjour Paul."}))
+
+
+async def _rien(m):
+    pass
+
+
+async def _echu(m):
+    await _preparer(m)
+    m.etats.ecrire(GREG, "envoi_a_confirmer", {**m.etats.lire(GREG, "envoi_a_confirmer"), "quand": __import__("time").time() - 901})
+
+
+async def _plafond(m):
+    await _preparer(m)
+    m.etats.ecrire(GREG, "envois", {"jour": module_visiteurs.jour(__import__("time").time(), m.s.fuseau), "n": 10})
+
+
+async def _ferme(m):
+    await _preparer(m, FERME)
+
+
+async def _notes(m):
+    await _preparer(m)
+    marquer_notes_lues(m.s, GREG, Tour(GREG, "g2"))
+
+
+async def _annonce(m):
+    await _preparer(m, slug="cologny-villa-lac")
+
+
+async def _fiche(m):
+    m.etats.ecrire(GREG, "envoi_a_confirmer", {
+        "numero": ESSAI, "nom": "Paul Essai", "langue": "fr", "texte": "", "sujet": "la fiche d'un bien",
+        "document": {"document": "MEDIA1", "nom": "villa-cologny.pdf", "legende": "Villa au bord du lac"}, "secret": "",
+        "quand": __import__("time").time(), "tour": "g1"})
+
+
+async def _panne(m):
+    await _preparer(m)
+
+    async def casse(*a, **k):
+        raise RuntimeError("meta en panne")
+
+    m.exp.texte = casse
+
+
+CAS_CONFIRMER = {"aucun": (_rien, "g2", None), "meme_tour": (_preparer, "g1", None), "notes": (_notes, "g2", None),
+                 "echu": (_echu, "g2", None), "plafond": (_plafond, "g2", None), "ferme": (_ferme, "g2", None),
+                 "ouverture": (_ferme, "g2", {"ouverture": {"nom": "fsp_ouverture"}}), "libre": (_preparer, "g2", None),
+                 "annonce": (_annonce, "g2", None), "fiche": (_fiche, "g2", None), "panne": (_panne, "g2", None)}
+
+
+@pytest.mark.parametrize("cas", sorted(CAS_CONFIRMER))
+def test_confirmer_envoi_inchange(tmp_path, cas):
+    preparer, tour, modeles = CAS_CONFIRMER[cas]
+    m = MondeEssai(f"sqlite:///{tmp_path}/a.db", **({"modeles_meta": modeles} if modeles else {}))
+
+    async def essai():
+        m.conversations()
+        m.ecrit(GREG, ESSAI)
+        await preparer(m)
+        try:
+            return "rendu", await m.o["confirmer_envoi"](Tour(GREG, tour))
+        except Exception as e:  # noqa: BLE001 (le modèle reçoit str(e) ; EnvoiRefuse est une ValueError)
+            return ("ValueError" if isinstance(e, ValueError) else type(e).__name__), str(e)
+
+    assert run(essai()) == CONFIRMER_AVANT[cas]
+    # Ce qui part et ce qui reste, comme avant : l'envoi préparé n'est gardé que si l'outil refuse avant de le prendre.
+    garde = m.etats.lire(GREG, "envoi_a_confirmer")
+    assert (garde is not None) == (cas in ("meme_tour", "notes")), cas
+    partis = [e for e in m.exp.envois if e[1] in (ESSAI, FERME)]
+    assert bool(partis) == (cas in ("libre", "annonce", "fiche", "ouverture")), (cas, partis)
