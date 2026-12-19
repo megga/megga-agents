@@ -492,10 +492,14 @@ test("le panneau d'Alix de la gestion, lot 4 : le tour relu, sa pièce, son arr�
   reponse = () => Response.json({ etat: "envoye", nom: "Paul Essai" });
   const geste = JSON.stringify({ geste: "envoyer" });
   assert.deepEqual(await (await demander("envoi", { methode: "POST", corps: geste })).json(), { etat: "envoye", nom: "Paul Essai" });
+  // Avec `quand` (l'envoi montré par la gestion) : le corps tel quel aussi, octet pour octet.
+  const gesteQuand = JSON.stringify({ geste: "annuler", quand: 1766140000.123456 });
+  await demander("envoi", { methode: "POST", corps: gesteQuand });
   reponse = () => Response.json({ envoi: null });
   assert.deepEqual(await (await demander("envoi?numero=%2B41790000090")).json(), { envoi: null });
   assert.deepEqual(journal.map((x) => [x.chemin, x.corps, x.compte]), [
-    ["/site/conversation/arreter", arret, SIGNE], ["/site/envoi", geste, SIGNE], ["/site/envoi", "", SIGNE]]);
+    ["/site/conversation/arreter", arret, SIGNE], ["/site/envoi", geste, SIGNE], ["/site/envoi", gesteQuand, SIGNE],
+    ["/site/envoi", "", SIGNE]]);
   journal.length = 0;
   // Ni méthode, ni tour ou numéro mal formés, ni clé, ni compte signé, ni corps trop gros, ni client inconnu ne réveillent
   // le conteneur.

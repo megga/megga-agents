@@ -34,7 +34,7 @@
 //                                  le panneau d'Alix, lot 3 (18.12.2026) : la trace d'une action ajoutée au fil du compte, et
 //                                  ses rappels ; même clé, même compte signé, même relais ; 504 au-delà de 90 s
 //   GET  /site/:client/conversation/tour?tour=, GET /site/:client/conversation/piece?tour=&n=,
-//   POST /site/:client/conversation/arreter {tour}, GET|POST /site/:client/envoi {geste}, en-tête X-Gestion-Compte
+//   POST /site/:client/conversation/arreter {tour}, GET|POST /site/:client/envoi {geste, quand?}, en-tête X-Gestion-Compte
 //                                  le panneau d'Alix, lot 4 (19.12.2026) : un tour en tâche de fond relu (étapes, puis la
 //                                  réponse), une de ses pièces (les octets tels quels, nosniff), son arrêt, et l'envoi préparé
 //                                  (le lire, l'envoyer ou l'annuler) ; tour (32 hexadécimaux) et n vérifiés ici, rien d'autre

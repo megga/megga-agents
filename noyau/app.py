@@ -68,7 +68,8 @@ Routes :
                        les octets ; messages : les textes gardés, mots de passe compris, rangés nulle part ailleurs.
                        pieces du corps (avec tour) : quatre au plus, {cle: p et 24 hexadécimaux, nom (120 caractères),
                        type: application/pdf | image/jpeg | image/png | image/webp}, numérotées comme des médias reçus
-                       (« panneau:<compte>:<cle> », lues dans la gestion) ; sinon 400
+                       (« panneau:<compte>:<cle> », lues dans la gestion au nom du compte GESTIONNAIRES de la personne,
+                       et seulement celles du compte signé du tour) ; sinon 400
   GET  /site/conversation[?avant=] son fil, 30 messages par page : {messages: [{id, de, texte, quand}], suite}
   GET  /site/conversation/tour?tour= un tour en tâche de fond : {en_cours: true, etapes: [{code, n}]}, puis ce que rend le
                        POST une fois fini (200, 503 avec reponse, 429) ; inconnu, arrêté, oublié ou d'une autre personne : 404
@@ -79,11 +80,13 @@ Routes :
                        WhatsApp : {id, quand}
   GET  /site/rappels   ses rappels en attente, et envoyés ou différés des 7 derniers jours, 50 au plus, et l'heure d'un
                        rappel sans heure dite (celle du client) : {rappels: [{id, texte, quand, etat}], heure}
-  GET  /site/envoi     l'envoi préparé par envoyer_a_un_contact : {envoi: {nom, numero, sujet, document, quand, slug} | null}
+  GET  /site/envoi     l'envoi préparé par envoyer_a_un_contact : {envoi: {nom, numero, sujet, document, quand, slug, titre,
+                       mot_de_passe} | null}, titre : celui du bien ou null, mot_de_passe : vrai s'il part avec l'envoi
                        (null au-delà de 15 minutes)
-  POST /site/envoi {geste: envoyer|annuler} le geste « Envoyer » ou « Annuler » de la gestion : le cœur de confirmer_envoi,
-                       sans inscription dans la recherche du client (la gestion l'inscrit) : {etat: envoye | ouverture |
-                       echec | annule | aucun, nom, numero, slug}
+  POST /site/envoi {geste: envoyer|annuler, quand?} le geste « Envoyer » ou « Annuler » de la gestion : le cœur de
+                       confirmer_envoi, sans inscription dans la recherche du client (la gestion l'inscrit) : {etat: envoye |
+                       ouverture | echec | annule | aucun, nom, numero, slug} ; quand (un nombre, celui de GET /site/envoi) :
+                       un autre envoi préparé (comparés à la milliseconde) donne aucun, sans rien envoyer ni effacer
                        Toutes : clé SITE_CLE, puis le compte signé par la gestion, en-tête X-Gestion-Compte
                        v2:<compte>:<exp>:<signature>, exp en secondes Unix, signature le HMAC-SHA256 hexadécimal (clé
                        SITE_PANNEAU_CLE) de v2, compte, exp, GET ou POST, la route sans paramètres (/site/conversation,
@@ -467,12 +470,17 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         gestion = Gestion(conf.gestion, env["GESTION_CLE"])
     # L'aiguillage des envois pendant un tour du panneau d'Alix (noyau/panneau.py, lot 4 du panneau) : posé une fois ici,
     # le même objet pour les Conversations et les services des packs. Hors d'un tour ouvert, chaque appel passe tel quel.
-    # Il lit les pièces déposées dans le panneau dans la gestion ; sans elle, une pièce du panneau ne se lit pas.
+    # Il lit les pièces déposées dans le panneau dans la gestion ; sans elle, une pièce du panneau ne se lit pas. Comme
+    # tout appel à la gestion au nom d'un gestionnaire, au nom de son compte de GESTIONNAIRES (l'adresse e-mail que la
+    # gestion attend) ; la personne est celle du tour ouvert (panneau.Aiguillage), jamais un nom venu du media_id.
     lire_piece = None
     if gestion is not None:
         from packs.immobilier.gestion import PIECE_MAX
 
-        async def lire_piece(compte: str, cle: str) -> bytes:
+        async def lire_piece(personne: str, cle: str) -> bytes:
+            compte = personnes.compte(personne)
+            if not compte:
+                raise RuntimeError("aucun compte de gestion pour la personne de ce tour")
             return await gestion.octets(compte, f"/alix/pieces/{cle}", PIECE_MAX)
     expediteur = panneau.Aiguillage(expediteur, lire_piece)
     if construire_agents:
@@ -1060,13 +1068,17 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         statut, corps, entetes, _ = e["reponse"]
         return JSONResponse(corps, status_code=statut, headers=sans_cache(**entetes))
 
-    def place_au_registre() -> bool:
-        """Les tours finis depuis plus de 10 minutes oubliés ; plein (20), le plus ancien des finis part pour le nouveau.
-        Faux si les 20 tournent encore."""
+    def oublier_les_echus() -> None:
+        """Les tours finis depuis plus de 10 minutes oubliés (au POST d'un tour comme à la relecture)."""
         maintenant = time.monotonic()
         for cle, e in list(tours_du_panneau.items()):
             if e["fini"] is not None and maintenant - e["fini"] > GARDE_DU_TOUR_S:
                 del tours_du_panneau[cle]
+
+    def place_au_registre() -> bool:
+        """Les tours échus oubliés ; plein (20), le plus ancien des finis part pour le nouveau. Faux si les 20 tournent
+        encore."""
+        oublier_les_echus()
         while len(tours_du_panneau) >= TOURS_DU_PANNEAU:
             finis = [c for c, e in tours_du_panneau.items() if e["fini"] is not None]
             if not finis:
@@ -1114,26 +1126,34 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             rendue["lien"] = p["lien"]
         return rendue
 
-    async def tour_du_panneau(e: dict, id_tour: str, personne: str, texte: str, medias: list[Media]) -> None:
+    async def tour_du_panneau(e: dict, id_tour: str, personne: str, compte: str, texte: str, medias: list[Media]) -> None:
         """Le tour, en tâche de fond : dans_le_tour enveloppe toute la tâche, et ce que le tour a gardé (cartes, pièces,
-        messages) se lit avant qu'il ne se ferme. Annulée (POST …/arreter), elle ne rend rien."""
+        messages) se lit avant qu'il ne se ferme. DELAI_PANNEAU borne tout le tour (traces relues, pièces lues et
+        décrites, modèle) ; au-delà, l'échec d'un tour trop long. Annulée (POST …/arreter), elle ne rend rien. Fini, le
+        tour ne garde de son dict que ses étapes : les dépôts (televerses) et leurs octets ne restent pas en mémoire."""
         role = "gestionnaire"
         trace: dict = {}
         cartes, pieces, messages = [], [], []
         try:
-            with panneau.dans_le_tour(id_tour, personne):
-                e["t"] = panneau.TOUR.get()
-                tour = await conversations.repondre_api(personne, texte, role, noter_contact=False, trace=trace,
-                                                        delai=DELAI_PANNEAU, pieces=medias)
-                cartes = panneau.cartes()
-                pieces, messages = list(e["t"]["pieces"]), list(e["t"]["messages"])
+            async with asyncio.timeout(DELAI_PANNEAU):
+                with panneau.dans_le_tour(id_tour, personne, compte):
+                    e["t"] = panneau.TOUR.get()
+                    tour = await conversations.repondre_api(personne, texte, role, noter_contact=False, trace=trace,
+                                                            delai=DELAI_PANNEAU, pieces=medias)
+                    cartes = panneau.cartes()
+                    pieces, messages = list(e["t"]["pieces"]), list(e["t"]["messages"])
         except asyncio.CancelledError:
             raise
+        except TimeoutError:
+            log.error("tour du panneau trop long (%s), abandonné après %.0f s", conversations.conf.id, DELAI_PANNEAU)
+            conversations.noter_journal("tour_echec", detail="delai")
+            tour = (conversations.excuse(role), True)
         except Exception as x:  # un tour qui casse ne laisse pas le panneau attendre : l'excuse, comme un tour en échec
             log.error("tour du panneau en échec (%s) : %s", conversations.conf.id, _message(x))
             tour = (conversations.excuse(role), True)
         finally:
             e["fini"] = time.monotonic()
+            e["t"] = {"etapes": list((e["t"] or {}).get("etapes") or [])}
         if tour is None:  # un autre tour de la même personne est passé entre-temps
             attente = conversations.debit_attente(personne, role)
             e["reponse"] = (429, {"erreur": "trop de messages pour cette personne", "attente": attente},
@@ -1186,9 +1206,11 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return refus
         role = "gestionnaire"
         medias: list[Media] = []
+        compte = ""
         if id_tour:
-            # Le compte signé, déjà vérifié : il nomme les pièces (la gestion ne les sert qu'à ce compte).
-            medias, refus = pieces_deposees(donnees, compte_signe(requete, "POST", "/site/conversation", texte) or "")
+            # Le compte signé, déjà vérifié : il nomme les pièces, et le tour ne lit que les siennes (panneau.Aiguillage).
+            compte = compte_signe(requete, "POST", "/site/conversation", texte) or ""
+            medias, refus = pieces_deposees(donnees, compte)
             if refus is not None:
                 return refus
 
@@ -1216,7 +1238,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(409, "tour déjà lancé", sans_cache())
         e = {"personne": personne, "tache": None, "t": None, "fini": None, "reponse": None}
         tours_du_panneau[id_tour] = e
-        e["tache"] = asyncio.create_task(tour_du_panneau(e, id_tour, personne, texte.strip(), medias))
+        e["tache"] = asyncio.create_task(tour_du_panneau(e, id_tour, personne, compte, texte.strip(), medias))
         await asyncio.wait({e["tache"]}, timeout=ATTENTE_PANNEAU)
         if e["reponse"] is None:
             return JSONResponse({"en_cours": True}, status_code=202, headers=sans_cache())
@@ -1248,6 +1270,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         personne, refus = await personne_du_panneau(requete, "GET", "/site/conversation/tour")
         if refus is not None:
             return refus
+        oublier_les_echus()
         e = tour_de_la_personne(tour, personne)
         if e is None:
             return erreur(404, "tour inconnu", sans_cache())
@@ -1264,6 +1287,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         personne, refus = await personne_du_panneau(requete, "GET", "/site/conversation/piece")
         if refus is not None:
             return refus
+        oublier_les_echus()
         e = tour_de_la_personne(tour, personne)
         pieces = e["reponse"][3] if e is not None and e["reponse"] is not None else []
         p = pieces[int(n) - 1] if int(n) <= len(pieces) else None
@@ -1379,13 +1403,17 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         return JSONResponse({"rappels": lignes, "heure": conversations.conf.rappels.heure}, headers={"cache-control": "no-store"})
 
     def envoi_rendu(attente: dict | None) -> dict | None:
-        """L'envoi préparé, pour le panneau : à qui, quoi, depuis quand ; jamais son texte ni le mot de passe."""
+        """L'envoi préparé, pour le panneau : à qui, quoi, depuis quand ; jamais son texte ni le mot de passe. `titre` : le
+        titre du bien (celui rangé à la préparation, sinon la légende de la fiche), ou None ; `mot_de_passe` : vrai quand
+        le mot de passe du bien part avec l'envoi (relu dans la gestion au moment d'envoyer, jamais rangé ici)."""
         if not attente:
             return None
         document = attente.get("document")
+        legende = (document.get("legende") or None) if isinstance(document, dict) else None
         return {"nom": attente.get("nom") or None, "numero": attente.get("numero"), "sujet": attente.get("sujet") or "",
                 "document": (document.get("nom") or None) if isinstance(document, dict) else None,
-                "quand": attente.get("quand"), "slug": attente.get("slug") or None}
+                "quand": attente.get("quand"), "slug": attente.get("slug") or None,
+                "titre": attente.get("titre") or legende, "mot_de_passe": bool(attente.get("secret"))}
 
     @app.get("/site/envoi")
     async def site_envoi(requete: Request):
@@ -1408,14 +1436,23 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         préparation : rien ne part ; le bien n'est pas inscrit dans la recherche du client, la gestion l'inscrit elle-même.
         annuler : l'envoi est effacé, rien ne part. Rend {etat: envoye | ouverture | echec | annule | aucun, nom, numero,
         slug} ; `aucun` : rien de préparé (ou plus de 15 minutes), et un second « Envoyer ». Pas un tour : ni débit ni
-        plafond de tours. La signature porte sur le corps reçu, tel quel."""
+        plafond de tours. La signature porte sur le corps reçu, tel quel.
+
+        `quand` (facultatif, un nombre) : le `quand` de l'envoi que la gestion a montré, tel que GET /site/envoi le rend.
+        Donné, il nomme l'envoi que le geste confirme ou annule : si l'envoi préparé n'a pas ce `quand` (comparés à la
+        milliseconde), sous le verrou qui le prend (Visiteurs._prendre_l_envoi), rien ne part, rien n'est effacé, et l'état
+        est `aucun`. Sans lui, comme avant."""
         if licence_echue():
             return erreur(503, "licence échue")
         donnees, brut, refus = await site_brut(requete, corps_max=CORPS_CONVERSATION)
         if refus is not None:
             return refus
-        if set(donnees) != {"geste"} or donnees["geste"] not in ("envoyer", "annuler") or brut is None:
-            return erreur(400, "corps : {geste: envoyer ou annuler}")
+        quand = donnees.get("quand") if isinstance(donnees, dict) else None
+        if (not isinstance(donnees, dict) or set(donnees) - {"quand"} != {"geste"} or donnees["geste"] not in ("envoyer", "annuler")
+                or ("quand" in donnees and (isinstance(quand, bool) or not isinstance(quand, (int, float))
+                                            or not math.isfinite(quand)))
+                or brut is None):
+            return erreur(400, "corps : {geste: envoyer ou annuler, quand?: un nombre}")
         personne, refus = await personne_du_panneau(requete, "POST", "/site/envoi", brut)
         if refus is not None:
             return refus
@@ -1428,19 +1465,36 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return JSONResponse({"etat": etat, "nom": a.get("nom") or a.get("numero"), "numero": a.get("numero"),
                                  "slug": a.get("slug")}, headers=sans_cache())
 
+        controler = None
+        if "quand" in donnees:
+            def controler(attente: dict) -> None:
+                """Sous le verrou de _prendre_l_envoi : l'envoi préparé est-il celui que le geste nomme ?"""
+                try:
+                    pareil = round(float(attente.get("quand") or 0), 3) == round(float(quand), 3)
+                except (TypeError, ValueError):
+                    pareil = False
+                if not pareil:
+                    raise EnvoiRefuse("un autre envoi est préparé : rien n'est parti", "aucun")
+
         if donnees["geste"] == "annuler":
-            attente = await visiteurs.annuler_l_envoi(personne)
+            attente = await visiteurs.annuler_l_envoi(personne, controler)
             return rendu("annule" if attente else "aucun", attente)
         attente = await visiteurs.envoi_prepare(personne)
         if attente is None:  # rien, ou échu : effacé sans rien envoyer
-            await visiteurs.annuler_l_envoi(personne)
+            await visiteurs.annuler_l_envoi(personne, controler)
             return rendu("aucun", None)
+        if controler is not None:  # un autre envoi que celui montré : rien n'est touché (relu sous le verrou ensuite)
+            try:
+                controler(attente)
+            except EnvoiRefuse:
+                return rendu("aucun", None)
         bloques = visiteurs.s.bloques
         if bloques is not None and await asyncio.to_thread(bloques.bloque, attente.get("numero") or ""):
-            await visiteurs.annuler_l_envoi(personne)
+            if await visiteurs.annuler_l_envoi(personne, controler) is None and controler is not None:
+                return rendu("aucun", None)
             return rendu("echec", attente)
         try:
-            etat, _, _ = await visiteurs.confirmer_l_envoi(personne, inscrire=False)
+            etat, _, _ = await visiteurs.confirmer_l_envoi(personne, inscrire=False, controler=controler)
         except EnvoiRefuse as x:
             etat = x.etat
         except Exception as x:  # l'envoi lui-même en panne : rien de sûr n'est parti

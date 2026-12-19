@@ -1,7 +1,7 @@
 """Le tour du panneau d'Alix de la gestion (POST /site/conversation, lot 2 du panneau, 18.12.2026).
 
-Pendant ce tour seulement, TOUR porte {"tour": <32 hex venus de la gestion>, "personne", "refs": [chemins appelés],
-"pieces", "messages", "etapes", "televerses", "ouvert"} (dans_le_tour). Gestion.appel et
+Pendant ce tour seulement, TOUR porte {"tour": <32 hex venus de la gestion>, "personne", "compte", "refs": [chemins
+appelés], "pieces", "messages", "etapes", "televerses", "ouvert"} (dans_le_tour). Gestion.appel et
 Gestion.octets (packs/immobilier/gestion.py) y lisent l'identifiant et l'envoient en en-tête x-alix-tour ; la gestion marque
 de ce tour les actions qu'elle écrit. Les chemins notés par Gestion.appel deviennent les cartes de la réponse.
 
@@ -47,12 +47,13 @@ PIECE_DU_PANNEAU = re.compile(r"panneau:([^:\s/]{1,120}):(p[0-9a-f]{24})")
 
 
 @contextlib.contextmanager
-def dans_le_tour(tour: str, personne: str = ""):
+def dans_le_tour(tour: str, personne: str = "", compte: str = ""):
     """Pose le tour le temps du bloc, et le retire toujours, même si le bloc lève. En sortant, le tour se ferme
     (`ouvert` faux) : une tâche lancée pendant le tour et qui envoie après le retrouve fermé. Sans `personne`, rien
-    n'est gardé pour le panneau."""
-    t = {"tour": tour, "personne": personne, "refs": [], "pieces": [], "messages": [], "etapes": [], "televerses": {},
-         "ouvert": True}
+    n'est gardé pour le panneau. `compte` : le compte du site signé par la gestion pour ce tour ; seules ses pièces
+    déposées se lisent (Aiguillage._piece_du_panneau)."""
+    t = {"tour": tour, "personne": personne, "compte": compte, "refs": [], "pieces": [], "messages": [], "etapes": [],
+         "televerses": {}, "ouvert": True}
     jeton = TOUR.set(t)
     try:
         yield
@@ -128,7 +129,9 @@ class Aiguillage:
     `televerser` dépose toujours chez Meta (rien ne part à personne ; confirmer_envoi a besoin du media_id) et, pendant un
     tour ouvert, garde une copie des octets, PIECES_MAX au plus par tour. `lu` passe toujours. Un envoi à un autre numéro
     passe tel quel. `telecharger` et `telecharger_vers` lisent une pièce déposée dans le panneau (« panneau:<compte>:<clé> »)
-    par `lecteur(compte, cle)`, jamais sur un disque qui se perd. Le reste (sans_cartes, remplaceur…) se lit dessous."""
+    par `lecteur(personne, cle)`, jamais sur un disque qui se perd : pendant un tour ouvert seulement, la personne étant
+    celle du tour, et si le compte du media_id est celui du tour (l'identité ne vient jamais du media_id). Le reste
+    (sans_cartes, remplaceur…) se lit dessous."""
 
     def __init__(self, exp, lecteur=None):
         object.__setattr__(self, "_exp", exp)
@@ -245,7 +248,12 @@ class Aiguillage:
             raise ValueError("pièce du panneau : panneau:<compte>:<clé>")
         if self._lecteur is None:
             raise RuntimeError("les pièces du panneau ne se lisent pas sans la gestion")
-        octets = await self._lecteur(m.group(1), m.group(2))
+        t = TOUR.get()
+        if t is None or not t.get("ouvert") or not t.get("personne"):
+            raise RuntimeError("une pièce du panneau ne se lit que pendant son tour")
+        if not t.get("compte") or m.group(1) != t["compte"]:
+            raise RuntimeError("cette pièce du panneau n'est pas celle du compte de ce tour")
+        octets = await self._lecteur(t["personne"], m.group(2))
         if len(octets) > maximum:
             raise RuntimeError("média absent ou trop lourd")
         return octets

@@ -152,8 +152,8 @@ def test_le_tour_se_ferme_meme_s_il_leve():
     with pytest.raises(RuntimeError):
         with panneau.dans_le_tour(TOUR, PERSONNE):
             t = panneau.TOUR.get()
-            assert t == {"tour": TOUR, "personne": PERSONNE, "refs": [], "pieces": [], "messages": [], "etapes": [],
-                         "televerses": {}, "ouvert": True}
+            assert t == {"tour": TOUR, "personne": PERSONNE, "compte": "", "refs": [], "pieces": [], "messages": [],
+                         "etapes": [], "televerses": {}, "ouvert": True}
             raise RuntimeError("panne")
     assert t["ouvert"] is False and panneau.TOUR.get() is None
     # L'appel d'avant le lot 4, sans personne : le tour se pose, rien n'est gardé pour personne.
@@ -302,41 +302,75 @@ def test_tache_apres_le_tour():
 def test_piece_du_panneau(tmp_path):
     lus = []
 
-    async def lecteur(compte, cle):
-        lus.append((compte, cle))
+    async def lecteur(personne, cle):
+        lus.append((personne, cle))
         return b"%PDF-1.7 depot"
 
     async def scenario():
         dessous = Dessous()
         a = Aiguillage(dessous, lecteur)
-        octets = await a.telecharger(f"panneau:julien-essai:{CLE}", 1000)
-        chemin = tmp_path / "depot.pdf"
-        taille = await a.telecharger_vers(f"panneau:julien-essai:{CLE}", chemin, 1000)
-        # Trop lourd pour le maximum demandé : erreur, rien sur le disque.
-        trop = tmp_path / "trop.pdf"
-        with pytest.raises(RuntimeError, match="trop lourd"):
-            await a.telecharger_vers(f"panneau:julien-essai:{CLE}", trop, 5)
-        with pytest.raises(RuntimeError, match="trop lourd"):
-            await a.telecharger(f"panneau:julien-essai:{CLE}", 5)
-        for mal in ("panneau:", "panneau:julien-essai", f"panneau::{CLE}", "panneau:julien-essai:p123",
-                    f"panneau:julien-essai:{CLE}x", f"panneau:a b:{CLE}"):
-            with pytest.raises(ValueError, match="panneau"):
-                await a.telecharger(mal)
-        # Un média de Meta passe dessous.
-        await a.telecharger("M7", 10)
-        # Sans lecteur (pas de pack immobilier) : une pièce du panneau ne se lit pas.
-        with pytest.raises(RuntimeError, match="panneau"):
-            await Aiguillage(Dessous()).telecharger(f"panneau:julien-essai:{CLE}")
+        with panneau.dans_le_tour(TOUR, PERSONNE, "julien-essai"):
+            octets = await a.telecharger(f"panneau:julien-essai:{CLE}", 1000)
+            chemin = tmp_path / "depot.pdf"
+            taille = await a.telecharger_vers(f"panneau:julien-essai:{CLE}", chemin, 1000)
+            # Trop lourd pour le maximum demandé : erreur, rien sur le disque.
+            trop = tmp_path / "trop.pdf"
+            with pytest.raises(RuntimeError, match="trop lourd"):
+                await a.telecharger_vers(f"panneau:julien-essai:{CLE}", trop, 5)
+            with pytest.raises(RuntimeError, match="trop lourd"):
+                await a.telecharger(f"panneau:julien-essai:{CLE}", 5)
+            for mal in ("panneau:", "panneau:julien-essai", f"panneau::{CLE}", "panneau:julien-essai:p123",
+                        f"panneau:julien-essai:{CLE}x", f"panneau:a b:{CLE}"):
+                with pytest.raises(ValueError, match="panneau"):
+                    await a.telecharger(mal)
+            # Un média de Meta passe dessous.
+            await a.telecharger("M7", 10)
+            # Sans lecteur (pas de pack immobilier) : une pièce du panneau ne se lit pas.
+            with pytest.raises(RuntimeError, match="panneau"):
+                await Aiguillage(Dessous()).telecharger(f"panneau:julien-essai:{CLE}")
         return dessous, octets, taille, chemin, trop
 
     dessous, octets, taille, chemin, trop = run(scenario())
-    assert lus[:2] == [("julien-essai", CLE), ("julien-essai", CLE)]
+    # Le lecteur reçoit la personne du tour, jamais le compte écrit dans le media_id.
+    assert lus[:2] == [(PERSONNE, CLE), (PERSONNE, CLE)]
     assert octets == b"%PDF-1.7 depot" and taille == 14 and chemin.read_bytes() == b"%PDF-1.7 depot"
     assert not trop.exists()
     assert dessous.appels == [("telecharger", ("M7", 10), {})]
 
 
-def test_le_lecteur_reel_lit_la_piece_dans_la_gestion():
+def test_media_id_d_un_autre_compte_refuse(tmp_path):
+    """L'identité vient du tour ouvert, jamais du media_id : un autre compte, ou hors d'un tour ouvert, rien n'est lu."""
+    lus = []
+
+    async def lecteur(personne, cle):
+        lus.append((personne, cle))
+        return b"%PDF-1.7 depot"
+
+    async def scenario():
+        a = Aiguillage(Dessous(), lecteur)
+        with panneau.dans_le_tour(TOUR, PERSONNE, "julien-essai"):
+            with pytest.raises(RuntimeError, match="compte"):
+                await a.telecharger(f"panneau:autre-essai:{CLE}", 1000)
+            with pytest.raises(RuntimeError, match="compte"):
+                await a.telecharger_vers(f"panneau:autre-essai:{CLE}", tmp_path / "autre.pdf", 1000)
+        # Hors d'un tour, ou dans un tour sans compte ni personne : refusé aussi.
+        with pytest.raises(RuntimeError, match="tour"):
+            await a.telecharger(f"panneau:julien-essai:{CLE}", 1000)
+        with panneau.dans_le_tour(TOUR, PERSONNE):
+            with pytest.raises(RuntimeError, match="compte"):
+                await a.telecharger(f"panneau:julien-essai:{CLE}", 1000)
+        with panneau.dans_le_tour(TOUR, "", "julien-essai"):
+            with pytest.raises(RuntimeError, match="tour"):
+                await a.telecharger(f"panneau:julien-essai:{CLE}", 1000)
+
+    run(scenario())
+    assert lus == [] and not (tmp_path / "autre.pdf").exists()
+
+
+def test_le_lecteur_lit_la_piece_au_compte_de_la_gestion():
+    """Gestion.octets met tel quel le compte reçu en x-gestion-compte : le lecteur de l'app lui donne l'adresse e-mail du
+    gestionnaire (GESTIONNAIRES), que la gestion attend (sessionAlix) ; le lecteur réel est essayé dans
+    test_site_conversation.test_le_lecteur_reel_lit_la_piece_au_compte_de_la_gestion."""
     import httpx
     from test_lot7_2 import CONF
 
@@ -349,12 +383,12 @@ def test_le_lecteur_reel_lit_la_piece_dans_la_gestion():
         return httpx.Response(200, content=b"%PDF-1.7 depot")
 
     g = Gestion(CONF.gestion, "cle-essai", transport=httpx.MockTransport(site))
-    assert run(g.octets("julien-essai", f"/alix/pieces/{CLE}")) == b"%PDF-1.7 depot"
+    assert run(g.octets("greg@agence.ch", f"/alix/pieces/{CLE}")) == b"%PDF-1.7 depot"
     assert recues[0].url.path == f"/api/gestion/alix/pieces/{CLE}"
-    assert recues[0].headers["x-gestion-compte"] == "julien-essai"
+    assert recues[0].headers["x-gestion-compte"] == "greg@agence.ch"
     for mal in ("/alix/pieces/p123", f"/alix/pieces/{CLE}/x", "/alix/pieces/../x", f"/api/gestion/alix/pieces/{CLE}"):
         with pytest.raises(GestionErreur):
-            run(g.octets("julien-essai", mal))
+            run(g.octets("greg@agence.ch", mal))
 
 
 def test_limite_40_mo(monkeypatch):

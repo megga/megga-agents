@@ -337,10 +337,11 @@ class Visiteurs:
             return None
         return attente
 
-    async def annuler_l_envoi(self, moi: str) -> dict | None:
-        """Efface l'envoi préparé de `moi` sans rien envoyer ; rend ce qui était préparé et valable encore, sinon None."""
+    async def annuler_l_envoi(self, moi: str, controler=None) -> dict | None:
+        """Efface l'envoi préparé de `moi` sans rien envoyer ; rend ce qui était préparé et valable encore, sinon None.
+        `controler(attente)` : levé (EnvoiRefuse), l'envoi est gardé et rien n'est rendu."""
         try:
-            attente = await asyncio.to_thread(self._prendre_l_envoi, moi)
+            attente = await asyncio.to_thread(self._prendre_l_envoi, moi, controler)
         except EnvoiRefuse:
             return None
         return attente if time.time() - float(attente.get("quand") or 0) <= VALIDITE_ENVOI else None
@@ -915,7 +916,7 @@ class Visiteurs:
                 raise ValueError("fiche : avec l'annonce du bien (slug ou référence)")
             if not slug and not libre:
                 raise ValueError("il faut une annonce (slug) ou un texte à envoyer")
-            corps, secret, document = libre, "", None
+            corps, secret, document, titre = libre, "", None, ""
             if slug:
                 if not re.fullmatch(r"[a-z0-9-]{1,120}", slug):
                     raise ValueError("slug : l'identifiant d'une annonce")
@@ -938,6 +939,7 @@ class Visiteurs:
                     pdf, fichier, lue = await fiche_du_site(s, compte, slug, "anonyme", langue, False, commune=commune)
                     media = await s.exp.televerser(fiches.envoyable(pdf), "application/pdf", fichier)
                     document = {"document": media, "nom": fichier, "legende": court(lue.get("titre"), 1024)}
+                    titre = court(lue.get("titre"), 200)
                 else:
                     facons = facons or ([] if public else rue_de(f.get("adresse"), commune))
                     if nomme_la_rue(f.get("titre"), facons):
@@ -956,6 +958,7 @@ class Visiteurs:
                         lignes.append(f"{s.gestion.site_du_bien(slug)}{'/en' if langue == 'en' else ''}/property/{slug}")
                         if acces.get("prive"):  # gardé à part : relu à la confirmation, jamais rangé ni montré au modèle
                             secret = f"{'Password' if langue == 'en' else 'Mot de passe'}{sep}{acces['motDePasse']}"
+                    titre = court(f.get("titre"), 200)
                     annonce_texte = "\n".join(l for l in lignes if l)
                     corps = f"{libre}\n\n{annonce_texte}" if libre else annonce_texte
             if document:
@@ -975,6 +978,7 @@ class Visiteurs:
             await asyncio.to_thread(s.etats.ecrire, moi, "envoi_a_confirmer", {"numero": vers, "nom": court(nom, 80), "langue": langue,
                                                                                "texte": corps, "sujet": sujet, "document": document,
                                                                                "secret": slug if secret else "", "slug": slug,
+                                                                               "titre": titre,
                                                                                "quand": time.time(),
                                                                                "tour": tour_de(run_context),
                                                                                **({"inscrire": slug} if panneau and slug else {})})

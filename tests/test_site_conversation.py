@@ -43,7 +43,7 @@ def lire(t, requete="", compte="julien-essai", **autres):
 
 
 def serveur(tmp_path, comptes=json.dumps(COMPTES), reponse="Douze biens à Cologny.", cle_panneau=CLE_PANNEAU, rappels=False,
-            gestionnaires=None):
+            gestionnaires=None, env_en_plus=None):
     url = f"sqlite:///{tmp_path}/a.db"
     m = Monde(f"sqlite:///{tmp_path}/fsp.db")
     agents = {n: FauxAgent(reponse) for n in ("gestionnaire", "partenaire", "visiteur")}
@@ -54,6 +54,7 @@ def serveur(tmp_path, comptes=json.dumps(COMPTES), reponse="Douze biens à Colog
         env["SITE_COMPTES"] = comptes
     if cle_panneau is not None:
         env["SITE_PANNEAU_CLE"] = cle_panneau
+    env.update(env_en_plus or {})
     autres = {"rappels": stockage.Rappels(url)} if rappels else {}
     app = creer(env, agent=FauxAgent("public"), agents=agents, expediteur=exp, attente=0.01, relations=m.relations, **autres)
     app.state.monde = m  # pour les essais : le décor des outils (l'envoi préparé, lot 4 du panneau)
@@ -788,8 +789,8 @@ def test_pieces_en_medias(tmp_path):
     agent = app.state.conversations.agents["gestionnaire"] = AgentQuiCompose(app, duree=0)
     lus = []
 
-    async def lecteur(compte, cle):
-        lus.append((compte, cle))
+    async def lecteur(personne, cle):
+        lus.append((personne, cle))
         return JPEG
 
     object.__setattr__(app.state.conversations.exp, "_lecteur", lecteur)
@@ -810,7 +811,7 @@ def test_pieces_en_medias(tmp_path):
     # La photo est donnée à voir au modèle, lue dans la gestion par le lecteur de l'aiguillage ; le PDF n'est pas lu.
     images = agent.vus[0]["options"]["images"]
     assert len(images) == 1 and images[0].content == JPEG and images[0].mime_type == "image/jpeg"
-    assert lus == [("julien-essai", cle_photo)]
+    assert lus == [(GREG, cle_photo)]
     # Le fil du panneau garde le message tel qu'écrit.
     assert ("recu", "texte", "Fais une fiche de ce bien") in [(m["sens"], m["genre"], m["texte"]) for m in stockage.Fil(url).messages(GREG)]
     assert exp.envois == []
@@ -927,7 +928,7 @@ def test_envoi_prepare_lu(tmp_path):
         a = preparer(app)
         assert appeler(t, "GET", "/site/envoi").json() == {"envoi": {
             "nom": "Paul Essai", "numero": CLIENT, "sujet": "la fiche d'un bien", "document": "villa-cologny.pdf",
-            "quand": a["quand"], "slug": "cologny-villa-lac"}}
+            "quand": a["quand"], "slug": "cologny-villa-lac", "titre": "Villa au bord du lac", "mot_de_passe": False}}
         preparer(app, document=None, slug="", sujet="un message")
         assert appeler(t, "GET", "/site/envoi").json()["envoi"]["document"] is None
         assert appeler(t, "GET", "/site/envoi").json()["envoi"]["slug"] is None
@@ -1035,4 +1036,201 @@ def test_octets_gardes_bornes(tmp_path, monkeypatch):
         for tour in tours[1:]:
             assert lire_tour(t, tour).status_code == 200
             assert len(lire_piece(t, tour, 1).content) == len(lourde)
+    assert exp.envois == []
+
+
+# Relecture du lot 4 : le compte des pièces lues dans la gestion, le délai de tout le tour, les octets d'un tour fini, le
+# geste « Envoyer » qui nomme son envoi, et les photos de plus de 5 Mo.
+
+def test_le_lecteur_reel_lit_la_piece_au_compte_de_la_gestion(tmp_path, monkeypatch):
+    """Le lecteur de l'app lit la pièce au nom de l'adresse e-mail du gestionnaire du tour (GESTIONNAIRES), celle que la
+    gestion attend (sessionAlix, GESTION_ALIX_COMPTES), jamais au nom du compte du site écrit dans le media_id."""
+    recues = []
+
+    def gestion(r):
+        recues.append(r)
+        if r.url.path.startswith("/api/gestion/alix/pieces/"):
+            return httpx.Response(200, content=JPEG)
+        return httpx.Response(404, json={"erreur": "introuvable"})
+
+    init = Gestion.__init__
+
+    def init_essai(self, reglage, cle, transport=None, delai=60):
+        init(self, reglage, cle, httpx.MockTransport(gestion), delai)
+
+    monkeypatch.setattr(Gestion, "__init__", init_essai)
+    app, _, _, _ = serveur(tmp_path, env_en_plus={"GESTION_CLE": "cle-gestion"})
+    agent = app.state.conversations.agents["gestionnaire"] = AgentQuiCompose(app, duree=0)
+    cle_photo = "p" + "c" * 24
+    with TestClient(app) as t:
+        r = ecrire(t, {"texte": "Regarde cette photo", "tour": TOUR,
+                       "pieces": [{"cle": cle_photo, "nom": "facade.jpg", "type": "image/jpeg"}]})
+        t.portal.call(attendre(app))
+        assert r.status_code == 200, r.text
+    lues = [q for q in recues if q.url.path == f"/api/gestion/alix/pieces/{cle_photo}"]
+    assert len(lues) == 1
+    assert lues[0].headers["x-gestion-compte"] == "greg@agence.ch"
+    assert lues[0].headers["x-alix-tour"] == TOUR and lues[0].headers["authorization"] == "Bearer cle-gestion"
+    assert agent.vus[0]["options"]["images"][0].content == JPEG
+
+
+def test_le_delai_couvre_tout_le_tour(tmp_path, monkeypatch, vite):
+    """DELAI_PANNEAU borne tout le tour, la relecture des traces et des pièces comprise : au-delà, l'échec d'aujourd'hui."""
+    monkeypatch.setattr(module_app, "DELAI_PANNEAU", 0.3)
+    app, _, exp, _ = serveur(tmp_path)
+    c = app.state.conversations
+    agent = c.agents["gestionnaire"] = AgentQuiCompose(app, duree=0)
+
+    async def traces_lentes(personne):
+        await asyncio.sleep(3)
+        return ""
+
+    c._traces_relues = traces_lentes
+    with TestClient(app) as t:
+        debut = time.monotonic()
+        assert ecrire(t, {"texte": "Fais la fiche", "tour": TOUR}).status_code == 202
+        fini = attendre_fini(t, TOUR)
+        assert time.monotonic() - debut < 2.5
+        assert fini.status_code == 503, fini.text
+        assert fini.json() == {"erreur": "l'agent n'a pas pu répondre", "reponse": c.excuse("gestionnaire")}
+        t.portal.call(attendre(app))
+    assert agent.vus == [] and exp.envois == []
+
+
+def test_apres_la_fin_aucun_octet_televerse_garde(tmp_path, monkeypatch, vite):
+    """Un tour fini ne garde de son tour que ses étapes : ni les dépôts (televerses) ni leurs octets ; et la relecture
+    oublie les tours échus, sans attendre le POST suivant."""
+    app, _, _, _ = serveur(tmp_path)
+    agent = app.state.conversations.agents["gestionnaire"] = AgentQuiCompose(app)
+    with TestClient(app) as t:
+        assert ecrire(t, {"texte": "Fais une fiche de ce bien", "tour": TOUR}).status_code == 202
+        e = app.state.tours_du_panneau[TOUR]
+        liberer(t, agent)
+        assert attendre_fini(t, TOUR).status_code == 200
+        t.portal.call(attendre(app))
+        assert e["t"] == {"etapes": [{"code": "photos", "n": 2}, {"code": "page", "n": 0}]}
+        # La pièce rendue se lit toujours (ses octets sont comptés dans OCTETS_GARDES).
+        assert lire_piece(t, TOUR, 1).content == PDF
+        # Échu : la relecture le rend inconnu et l'oublie.
+        monkeypatch.setattr(module_app, "GARDE_DU_TOUR_S", 0)
+        assert lire_tour(t, TOUR).status_code == 404
+        assert app.state.tours_du_panneau == {}
+
+
+def geste(t, corps, **autres):
+    return appeler(t, "POST", "/site/envoi", corps, **autres)
+
+
+def test_envoyer_avec_quand(tmp_path):
+    """« Envoyer » nomme l'envoi qu'il confirme (`quand`, tel que GET /site/envoi le rend) : un autre envoi préparé
+    entre-temps ne part pas, et reste préparé."""
+    app, _, exp, url = serveur(tmp_path)
+    stockage.Contacts(url).noter(CLIENT, time.time() - 60)
+    m = app.state.monde
+    with TestClient(app) as t:
+        vu = preparer(app, quand=time.time() - 30)
+        q = appeler(t, "GET", "/site/envoi").json()["envoi"]["quand"]
+        assert q == vu["quand"]
+        # Un autre envoi préparé depuis : refusé, rien ne part, il reste préparé.
+        autre = preparer(app, nom="Marie Essai")
+        r = geste(t, {"geste": "envoyer", "quand": q})
+        assert r.status_code == 200 and r.json() == {"etat": "aucun", "nom": None, "numero": None, "slug": None}
+        assert m.etats.lire(GREG, "envoi_a_confirmer")["quand"] == autre["quand"]
+        # Le même, au même arrondi (la milliseconde) : il part.
+        r = geste(t, {"geste": "envoyer", "quand": round(autre["quand"], 3)})
+        assert r.json()["etat"] == "envoye" and r.json()["nom"] == "Marie Essai", r.text
+        assert m.etats.lire(GREG, "envoi_a_confirmer") is None
+        t.portal.call(attendre(app))
+    assert [e[:2] for e in exp.envois] == [("texte", CLIENT), ("document", CLIENT)]
+
+
+def test_annuler_avec_quand(tmp_path):
+    app, _, exp, _ = serveur(tmp_path)
+    m = app.state.monde
+    with TestClient(app) as t:
+        a = preparer(app)
+        r = geste(t, {"geste": "annuler", "quand": a["quand"] - 5})
+        assert r.status_code == 200 and r.json()["etat"] == "aucun"
+        assert m.etats.lire(GREG, "envoi_a_confirmer") is not None
+        r = geste(t, {"geste": "annuler", "quand": a["quand"]})
+        assert r.json()["etat"] == "annule" and r.json()["nom"] == "Paul Essai"
+        assert m.etats.lire(GREG, "envoi_a_confirmer") is None
+        # Un envoi échu ou vers un numéro bloqué n'est effacé que s'il est celui que le geste nomme.
+        a = preparer(app, quand=time.time() - 901)
+        assert geste(t, {"geste": "envoyer", "quand": a["quand"] + 1}).json()["etat"] == "aucun"
+        assert m.etats.lire(GREG, "envoi_a_confirmer") is not None
+        a = preparer(app)
+        m.bloques.bloquer(CLIENT, GREG)
+        assert geste(t, {"geste": "envoyer", "quand": a["quand"] + 1}).json()["etat"] == "aucun"
+        assert m.etats.lire(GREG, "envoi_a_confirmer") is not None
+        assert geste(t, {"geste": "envoyer", "quand": a["quand"]}).json()["etat"] == "echec"
+        assert m.etats.lire(GREG, "envoi_a_confirmer") is None
+        # `quand` : un nombre, ou absent.
+        preparer(app)
+        for corps in ({"geste": "envoyer", "quand": "1"}, {"geste": "envoyer", "quand": None},
+                      {"geste": "envoyer", "quand": True}, {"geste": "annuler", "quand": [1]},
+                      {"geste": "envoyer", "quand": 1, "autre": 1}):
+            assert geste(t, corps).status_code == 400, corps
+        assert geste(t, '{"geste": "envoyer", "quand": NaN}').status_code == 400
+        assert m.etats.lire(GREG, "envoi_a_confirmer") is not None
+        t.portal.call(attendre(app))
+    assert exp.envois == []
+
+
+def test_photo_de_plus_de_5_mo_reduite(tmp_path):
+    """Une photo déposée de plus de 5 Mo (IMAGE_MAX) est réduite pour le modèle : JPEG, 2048 px au plus grand côté."""
+    import io
+    import os
+
+    from PIL import Image
+
+    from noyau.tour import IMAGE_MAX
+
+    brut = Image.frombytes("RGB", (2600, 800), os.urandom(2600 * 800 * 3))
+    sortie = io.BytesIO()
+    brut.save(sortie, "PNG", compress_level=1)
+    lourde = sortie.getvalue()
+    assert IMAGE_MAX < len(lourde) < 15 * 1024 * 1024
+
+    app, _, _, _ = serveur(tmp_path)
+    agent = app.state.conversations.agents["gestionnaire"] = AgentQuiCompose(app, duree=0)
+    lus = []
+
+    async def lecteur(personne, cle):
+        lus.append(cle)
+        return lourde
+
+    object.__setattr__(app.state.conversations.exp, "_lecteur", lecteur)
+    cle = "p" + "d" * 24
+    with TestClient(app) as t:
+        r = ecrire(t, {"texte": "Regarde", "tour": TOUR, "pieces": [{"cle": cle, "nom": "vue.png", "type": "image/png"}]})
+        t.portal.call(attendre(app))
+        assert r.status_code == 200, r.text
+    images = agent.vus[0]["options"]["images"]
+    assert lus == [cle] and len(images) == 1
+    vue = images[0]
+    assert vue.mime_type == "image/jpeg" and len(vue.content) <= IMAGE_MAX
+    with Image.open(io.BytesIO(vue.content)) as im:
+        assert im.format == "JPEG" and im.size == (2048, 630)
+
+
+def test_envoi_dit_le_mot_de_passe_sans_le_montrer(tmp_path):
+    """GET /site/envoi dit si un mot de passe part avec l'envoi (mot_de_passe) et le titre du bien ; le mot de passe
+    lui-même, relu dans la gestion à l'envoi seulement, n'est nulle part dans la réponse."""
+    app, _, exp, _ = serveur(tmp_path)
+    app.state.monde.site.acces["cologny-villa-lac"] = {"prive": True, "motDePasse": "Lac-2026"}
+    with TestClient(app) as t:
+        preparer(app, document=None, sujet="une annonce", secret="cologny-villa-lac", titre="Villa au bord du lac",
+                 texte="Villa au bord du lac\nCologny")
+        r = appeler(t, "GET", "/site/envoi")
+        envoi = r.json()["envoi"]
+        assert envoi["mot_de_passe"] is True and envoi["titre"] == "Villa au bord du lac"
+        assert set(envoi) == {"nom", "numero", "sujet", "document", "quand", "slug", "titre", "mot_de_passe"}
+        assert "Lac-2026" not in r.text and "motDePasse" not in r.text and "secret" not in r.text
+        # Sans mot de passe : faux ; une fiche sans titre rangé : le titre de sa légende ; ni l'un ni l'autre : null.
+        preparer(app)
+        envoi = appeler(t, "GET", "/site/envoi").json()["envoi"]
+        assert envoi["mot_de_passe"] is False and envoi["titre"] == "Villa au bord du lac"
+        preparer(app, document=None, sujet="un message")
+        assert appeler(t, "GET", "/site/envoi").json()["envoi"]["titre"] is None
     assert exp.envois == []
