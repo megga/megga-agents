@@ -77,7 +77,7 @@ interface Sortie {
   usage: { entree: number; sortie: number; cache: number; creation: number };
   long: boolean;
   appels?: Record<string, AppelGoogle>;
-  /** Peut-être facturé sans coût connu (google.ts) : la trésorerie règle le coût maximal, le titulaire ne paie rien. */
+  /** Peut-être facturé sans coût connu (google.ts ; exterieur.ts, une échéance passée) : la trésorerie règle le coût maximal, le titulaire ne paie rien. */
   facturationIncertaine?: boolean;
 }
 

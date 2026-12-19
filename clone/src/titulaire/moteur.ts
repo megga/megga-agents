@@ -24,6 +24,7 @@ import { neutraliserMegga } from "./neutraliser";
 import { depuisEtat, type NomsFiges, type NomsVus, pairesPour, relever, versEtat } from "./noms-vus";
 import { DEMANDER_CHOIX, OUTIL_CHOIX, type Question, valider as validerChoix } from "./question";
 import { outilRoutine, PROPOSER_ROUTINE, proposer as proposerRoutine } from "./routines-proposees";
+import { enVol } from "./orphelines";
 import { etape } from "./trace";
 import { noterService, serviceDuDomaine, servicesDeDepart } from "./utilisation";
 
@@ -285,6 +286,23 @@ const sansMegga = (b: Bloc): Bloc => (b.type === "resultat" ? { ...b, contenu: n
 const nomEtape = (o: DefOutil | undefined, entree: Record<string, unknown>) =>
   !o ? undefined : estTiers(o.nom) ? `${o.nom.slice(2, o.nom.indexOf("__"))}:${genreDe(o, entree)}` : o.nom;
 
+/**
+ * Le temps laissé à un tour de modèle. La passerelle borne chacun de ses appels (passerelle/src/delais.ts : 120 s par essai,
+ * 180 s par appel) ; un tour en compte au plus quatre (la détection et sa reprise, le premier palier, la montée), soit dix
+ * minutes ; une de plus pour la marge. Au-delà, le tour est tenu pour une panne : la tâche finit, la file de l'instance
+ * repart. Sous les quinze minutes que la plateforme laisse à une attente quand plus personne n'écoute. Dans un objet : les
+ * essais le raccourcissent.
+ */
+export const DELAI_TOUR = { ms: 660_000 };
+class TourSansFin extends Error {}
+function avantEcheance<T>(p: PromiseLike<T>, ms: number): Promise<T> {
+  let minuterie: ReturnType<typeof setTimeout> | undefined;
+  const echeance = new Promise<never>((_, refuser) => {
+    minuterie = setTimeout(() => refuser(new TourSansFin()), ms);
+  });
+  return Promise.race([p, echeance]).finally(() => clearTimeout(minuterie));
+}
+
 export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatTache> {
   return boucle(m, tache);
 }
@@ -488,7 +506,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
     let rep: Awaited<ReturnType<typeof m.env.PASSERELLE.generer>>;
     const debut = Date.now();
     try {
-      rep = await m.env.PASSERELLE.generer({
+      rep = await avantEcheance(m.env.PASSERELLE.generer({
         titulaire: m.titulaire,
         tache: id,
         gamme: t.gamme,
@@ -504,11 +522,13 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
         ...(ecrituresDe().length ? { ecritures: ecrituresDe() } : {}),
         ...(t.style ? { style: true } : {}),
         ...(reflechie ? { reflechie: true } : {}),
-        });
-    } catch {
-      // La passerelle injoignable ou en panne : comme une erreur, rien n'est facturé d'une tâche qui n'a rien fait.
+        }), DELAI_TOUR.ms);
+    } catch (x) {
+      // La passerelle injoignable ou en panne, ou un tour qui ne revient pas : comme une erreur, rien n'est facturé d'une
+      // tâche qui n'a rien fait.
       rembourser();
       m.compter("passerelle_pannes");
+      if (x instanceof TourSansFin) m.compter("passerelle_delais");
       reponse = "Je n'ai pas pu terminer pour le moment.";
       echec = true;
       break;
@@ -1028,6 +1048,8 @@ export async function executerOutil(
     }
   }
   const resume = await m.c(`${a.nom} ${JSON.stringify(e)}`, "episodes:resume");
+  // La marque de l'action en vol (orphelines.ts), chiffrée ici, avant les contrôles d'arrêt : posée sans attente avant l'appel.
+  const vol = d.decision === "agir" ? { tache, domaine: def.domaine, genre, resume_c: await m.c(`${a.nom} ${JSON.stringify(e)}`, "actions_en_vol:resume") } : null;
   // Une lecture tierce permise : faite, écrite au journal (ses arguments sont partis au dehors), et rendue comme une lecture
   // (son résultat est un contenu reçu).
   if (tiers && genre === "lire" && d.decision === "agir") {
@@ -1041,8 +1063,11 @@ export async function executerOutil(
     let brut: string | undefined;
     try {
       // L'identifiant d'une adresse Google (bloc G) : extrait par le pont avant le sas, posé par tiers.appeler sur une copie.
-      contenu = await faire(m, a.nom, e, undefined, filtrer ? (t) => (brut = t) : undefined, coupeReponse, false, extraits);
-      m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
+      contenu = await enVol(m, vol!, async () => {
+        const c = await faire(m, a.nom, e, undefined, filtrer ? (t) => (brut = t) : undefined, coupeReponse, false, extraits);
+        m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
+        return c;
+      });
       servi();
     } catch (x) {
       await incertaine(x, genre, resume);
@@ -1069,8 +1094,12 @@ export async function executerOutil(
     if (stop?.()) return arreteIci(a.nom);
     try {
       oublierNeuves(m);
-      const contenu = await faire(m, a.nom, e);
-      m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
+      // La ligne du journal est écrite avant que la marque ne soit retirée : l'une ou l'autre dit toujours l'action.
+      const contenu = await enVol(m, vol!, async () => {
+        const c = await faire(m, a.nom, e);
+        m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
+        return c;
+      });
       lier(m, m.dernier());
       m.compter(`actions_${genre}`);
       servi();

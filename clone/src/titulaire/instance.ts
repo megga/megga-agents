@@ -68,6 +68,7 @@ import { RAISONS as RAISONS_COHERENCE } from "./coherence";
 import { BORNES, delegation } from "./delegation";
 import * as reprise from "./reprise";
 import * as arret from "./arret";
+import * as orphelines from "./orphelines";
 import { cartesDeFin } from "./question";
 import * as trace from "./trace";
 import * as documents from "./documents";
@@ -135,6 +136,9 @@ export class Titulaire extends DurableObject<Env> {
       // Les noms d'outils tiers d'avant W7, remis au nom d'aujourd'hui avant toute relecture (tiers.renommerCoupes). Une panne
       // n'empêche pas le réveil, et se compte : les noms restent ceux d'avant, et une relecture met le serveur en pause.
       await tiers.renommerCoupes(this.m).catch(() => this.m.compter("tiers_renommage_echecs"));
+      // Ce qu'une instance arrêtée en plein travail a laissé (orphelines.ts) : ici, avant toute requête, rien ne tourne encore.
+      // Une panne n'empêche pas le réveil, et se compte.
+      await orphelines.rattraper(this.m).catch(() => this.m.compter("rattrapage_echecs"));
     });
   }
 
@@ -1104,6 +1108,8 @@ export class Titulaire extends DurableObject<Env> {
         const le = Date.now();
         for (const [auteur, c, k, p] of lignes)
           m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache, pieces) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)", auteur, canal, c, fil, le, k, tache, p);
+        // La demande est dans la conversation : plus rien à rattraper au réveil (orphelines.ts).
+        orphelines.demandeGardee(m, tache);
         borner(m, agents.PREMIER);
         await planifierVecteurs(m);
         return true;
@@ -1132,6 +1138,8 @@ export class Titulaire extends DurableObject<Env> {
       // la reprise figée (arret.pendant).
       const id = crypto.randomUUID();
       tache = id;
+      // Gardée à part dès maintenant : une instance arrêtée pendant la tâche la rend à la conversation à son réveil.
+      await orphelines.noterDemande(m, { tache: id, agent: agents.PREMIER, canal, texte: texteDemande, pieces: idsPieces });
       return arret.pendant(m, { tache: id, agent: agents.PREMIER, genre: "demande", quoi: texteDemande }, async () => {
         let confier: Awaited<ReturnType<typeof delegation>>;
         try {
@@ -2376,6 +2384,14 @@ export class Titulaire extends DurableObject<Env> {
     if (refusDroits) {
       await workflows.echouerGestesChanges(m, v.tache, refusDroits);
       await validation.expirer(m, id);
+      throw new Error("proposition déjà expirée");
+    }
+    // Hors workflow, l'action proposée par un agent ne part que si son outil est encore dans les droits de l'agent : retiré
+    // de ses outils depuis la proposition (ou l'application sortie de sa spécialité), elle est close comme une proposition
+    // échue, rien ne part. Les propositions d'un workflow suivent leurs propres droits, ci-dessus.
+    if (decision !== "non" && !m.sql("SELECT 1 FROM workflows WHERE id = ?", arret.racineDe(m, v.tache) ?? v.tache).length && !(await agents.aEncoreLOutil(m, validation.agentDeTache(m, v.tache), v.outil))) {
+      await validation.expirer(m, id);
+      m.compter("validations_droits_retires");
       throw new Error("proposition déjà expirée");
     }
     // Une règle dure ajoutée depuis la proposition l'emporte sur un « oui » (le texte corrigé compris).

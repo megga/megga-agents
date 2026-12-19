@@ -8,6 +8,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import type { Bloc, OutilDef, Palier } from "../../commun/modele";
+import { DELAIS, type Delais } from "./delais";
 import type { Reflexion } from "./moteurs";
 
 /** La réflexion réglée par MEGGA (moteurs.ts), traduite en effort de Claude. */
@@ -34,6 +35,8 @@ export interface Sortie {
   usage: { entree: number; sortie: number; cache: number; creation: number };
   /** Une des requêtes a lu plus de SEUIL_LONG jetons. */
   long: boolean;
+  /** L'échéance est passée sans réponse : la requête a peut-être été traitée, donc facturée, chez le fournisseur. */
+  facturationIncertaine?: boolean;
 }
 
 /** Les blocs neutres d'une réponse : le texte et les appels d'outils ; le reste (réflexion, secours) reste au fil. */
@@ -53,6 +56,7 @@ export async function appelerExterieur(
   messages: Anthropic.Beta.Messages.BetaMessageParam[],
   outils: OutilDef[],
   reflexion: Reflexion = "moyen",
+  delais: Delais = DELAIS,
 ): Promise<Sortie> {
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, baseURL: env.ANTHROPIC_BASE_URL || undefined, maxRetries: 2 });
   const usage = { entree: 0, sortie: 0, cache: 0, creation: 0 };
@@ -61,9 +65,12 @@ export async function appelerExterieur(
   const secours = palier === "leger" ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const };
   const contenu: Anthropic.Beta.Messages.BetaContentBlock[] = [];
   let suite = messages;
+  // L'échéance de tout l'appel, reprises du client et suites d'un tour interrompu comprises.
+  const fin = Date.now() + delais.total;
   // `pause_turn` : le tour s'est interrompu côté serveur ; on renvoie pour qu'il continue (trois fois au plus).
   for (let essai = 0; essai < 3; essai++) {
     let reponse: Anthropic.Beta.Messages.BetaMessage;
+    const reste = Math.max(1, fin - Date.now());
     try {
       reponse = await client.beta.messages.create({
         model: modeleDe(env, palier),
@@ -78,12 +85,15 @@ export async function appelerExterieur(
         ],
         tools: outils.map((o) => ({ name: o.nom, description: o.description, input_schema: o.schema as Anthropic.Beta.Messages.BetaTool.InputSchema })),
         messages: suite,
-      });
+      // Chaque essai du client a son échéance ; le signal coupe tout l'appel quand le délai total est passé.
+      }, { timeout: Math.min(delais.essai, reste), signal: AbortSignal.timeout(reste) });
     } catch (e) {
       // Une erreur du fournisseur : son genre seulement, jamais le contenu de la requête.
-      const statut = e instanceof Anthropic.APIError ? e.status : "réseau";
-      console.log(JSON.stringify({ passerelle: "erreur-exterieur", statut }));
-      return { contenu, blocs: versBlocs(contenu), arret: "erreur", usage, long };
+      // Une échéance passée : la requête a peut-être été traitée, et facturée.
+      const delai = e instanceof Anthropic.APIConnectionTimeoutError || e instanceof Anthropic.APIUserAbortError;
+      const statut = delai ? "délai" : e instanceof Anthropic.APIError ? e.status : "réseau";
+      console.log(JSON.stringify({ passerelle: "erreur-exterieur", statut, ...(delai ? { facturationIncertaine: true } : {}) }));
+      return { contenu, blocs: versBlocs(contenu), arret: "erreur", usage, long, ...(delai ? { facturationIncertaine: true } : {}) };
     }
     usage.entree += reponse.usage.input_tokens;
     usage.sortie += reponse.usage.output_tokens;

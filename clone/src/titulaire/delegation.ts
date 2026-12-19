@@ -62,6 +62,7 @@ export async function delegation(m: Magasin, bornes: Bornes = BORNES, deja = 0):
       `Hand a request over to one of the user's agents, who does it with their own tools and the same approval rules. Agents by id: ${roles}; their names are in your instructions. ` +
       "Write the request in full: the agent sees nothing else of this conversation. " +
       "The result is JSON: status (done, waiting_approval, cut, failed or unknown), done (the actions that took place), pending (the actions waiting in the user's approval queue) and the agent's answer. " +
+      "answer_truncated: true means the answer was longer than what you received: say it is incomplete, or ask the agent for the missing part. " +
       "Whatever the status, the actions listed in done have taken place and no other: never say otherwise. With status unknown, actions may have taken place: tell the user so.",
     schema: {
       type: "object",
@@ -220,7 +221,9 @@ export function resultat(agent: number, r: ResultatTache, bornes: Bornes, douteu
   const pending = r.actions.flatMap((a) => (a.aValider ? [a.aValider] : []));
   const done = r.actions.flatMap((a) => (a.decision === "agir" ? [a.outil] : []));
   const status = douteux ? "unknown" : r.coupure ? "cut" : r.echec ? "failed" : pending.length ? "waiting_approval" : "done";
-  return { agent, status, ...(r.coupure ? { cut: r.coupure } : {}), done, pending, answer: r.reponse.slice(0, bornes.reponse) };
+  // Une réponse plus longue que la borne est coupée : le clone le sait, il ne la rend pas comme entière.
+  const coupee = r.reponse.length > bornes.reponse;
+  return { agent, status, ...(r.coupure ? { cut: r.coupure } : {}), done, pending, answer: r.reponse.slice(0, bornes.reponse), ...(coupee ? { answer_truncated: true } : {}) };
 }
 
 /**

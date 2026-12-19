@@ -166,6 +166,8 @@ CREATE INDEX IF NOT EXISTS documents_lus_document ON documents_lus (document);
 CREATE INDEX IF NOT EXISTS taches_trace ON taches (trace);
 -- Les tâches qu'une tâche a lancées (sous-lot W1) : ses workflows, leurs bornes, leur arrêt avec la demande.
 CREATE INDEX IF NOT EXISTS taches_parent ON taches (parent);
+-- Les tâches restées « en_cours », relues à chaque réveil de l'instance (orphelines.ts) : sans index, toutes les tâches.
+CREATE INDEX IF NOT EXISTS taches_en_cours ON taches (id) WHERE etat = 'en_cours';
 CREATE INDEX IF NOT EXISTS etapes_trace ON etapes (trace);
 CREATE INDEX IF NOT EXISTS etapes_debut ON etapes (debut);
 -- La conversation d'un agent (lot F) : son fil, sa borne, l'effacement avec lui.
@@ -272,6 +274,15 @@ CREATE TABLE IF NOT EXISTS taches (
   route TEXT, credits INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, cause_c TEXT,
   cout INTEGER NOT NULL DEFAULT 0, mission INTEGER, exterieur INTEGER NOT NULL DEFAULT 0, masques INTEGER NOT NULL DEFAULT 0,
   services TEXT, agent INTEGER, parent TEXT, trace TEXT, arret_le INTEGER);
+-- Ce qu'une tâche a en vol (orphelines.ts), pour le réveil d'une instance arrêtée en plein travail. Deux tables neuves,
+-- posées ici sans migration : le SCHEMA est rejoué à chaque réveil. La demande du titulaire, gardée à part du départ de sa
+-- tâche jusqu'à son écriture dans la conversation (texte_c chiffré ; pieces : les numéros de ses pièces jointes) ; et
+-- l'action partie dont l'appel n'est pas encore revenu (resume_c chiffré : l'outil et ses arguments, comme au journal).
+-- Vides hors d'une tâche qui tourne.
+CREATE TABLE IF NOT EXISTS demandes_en_vol (
+  tache TEXT PRIMARY KEY, agent INTEGER NOT NULL, canal TEXT NOT NULL, texte_c TEXT NOT NULL, pieces TEXT, le INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS actions_en_vol (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, tache TEXT NOT NULL, domaine TEXT NOT NULL, genre TEXT NOT NULL, resume_c TEXT NOT NULL, le INTEGER NOT NULL);
 -- La reprise d'une tâche du clone (lot C, reprise.ts), une ligne par tâche de départ : ce qu'elle attend (attend_c, chiffré :
 -- les numéros de la file « À valider », les services à connecter) et l'état figé de sa boucle (etat_c, chiffré : ce qu'elle a
 -- lu, sa route, les services ouverts, ses tours, sa dépense, ses délégations, la demande). Le fil reste dans taches.fil_c.

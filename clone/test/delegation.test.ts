@@ -327,6 +327,17 @@ describe("confier une demande à un agent", () => {
     expect(resultat(2, r, BORNES)).toEqual({ agent: 2, status: "cut", cut: "tours", done: ["archiver_mail"], pending: [7], answer: "Voilà." });
   });
 
+  it("une réponse de l'agent plus longue que la borne est coupée, et le clone le sait ; à la borne juste, rien n'est dit", async () => {
+    const r = (reponse: string): ResultatTache => ({ reponse, credits: 1, actions: [] });
+    const coupee = resultat(2, r("a".repeat(BORNES.reponse + 1)), BORNES);
+    expect(coupee.answer).toHaveLength(BORNES.reponse);
+    expect(coupee).toMatchObject({ status: "done", answer_truncated: true });
+    expect(resultat(2, r("a".repeat(BORNES.reponse)), BORNES)).not.toHaveProperty("answer_truncated");
+    // La description de l'outil dit au clone ce que ce champ veut dire.
+    const { titulaire } = await titulaireAvecAgent("delegation-coupee@exemple.fr");
+    expect((await vrai(titulaire, async (m) => delegation(m)))!.outil.description).toContain("answer_truncated");
+  });
+
   it("une panne de la tâche de l'agent ne fait pas tomber la demande : un statut inconnu pour le clone, la suite attend l'accord", async () => {
     const { titulaire } = await titulaireAvecAgent("delegation-panne@exemple.fr");
     const r = await vrai(titulaire, async (m) => {

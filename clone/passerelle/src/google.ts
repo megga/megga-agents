@@ -8,6 +8,7 @@
 
 import type { Bloc, OutilDef, Palier } from "../../commun/modele";
 import type { Reflexion } from "./moteurs";
+import { DELAIS } from "./delais";
 
 export interface EnvGoogle {
   GOOGLE_API_KEY: string;
@@ -66,9 +67,9 @@ const REFUS = new Set(["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "REC
 // Les statuts qu'on réessaie (deux fois au plus, comme le SDK de Claude) : trop de requêtes, une panne passagère. Seulement
 // sur un statut reçu : un délai dépassé ou une coupure du réseau a peut-être été traité, donc facturé, chez Google.
 const REESSAYER = new Set([408, 429, 500, 502, 503, 504]);
-// Le temps d'un essai et celui de tout l'appel, reprises comprises.
-const DELAI_ESSAI = 120_000;
-const DELAI_TOTAL = 180_000;
+// Le temps d'un essai et celui de tout l'appel, reprises comprises (delais.ts, commun aux voies de la passerelle).
+const DELAI_ESSAI = DELAIS.essai;
+const DELAI_TOTAL = DELAIS.total;
 // Un 429 qui demande d'attendre plus longtemps n'est pas réessayé.
 const ATTENTE_MAX = 10_000;
 
