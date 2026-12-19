@@ -13,6 +13,7 @@ from agno.models.fallback import FallbackConfig
 
 from .config import Config, Role
 from .garde import crochet_secrets
+from .panneau import crochet_du_panneau
 from .typographie import crochet_typographie
 
 # La consigne de base de tout agent, en anglais (décision de Julien, 21.11.2026) : les agents servent dans toutes les
@@ -292,7 +293,7 @@ def construire(config: Config, db, cles: dict[str, str], principal: Model | None
         # Un tour n'appelle pas plus d'outils que cela : une boucle (ou une consigne glissée) ne fait pas exploser la facture.
         tool_call_limit=TOOL_CALL_LIMIT,
         timezone_identifier=config.fuseau,
-        post_hooks=[crochet_contexte, crochet_secrets, crochet_typographie],
+        post_hooks=[crochet_contexte, crochet_du_panneau, crochet_secrets, crochet_typographie],
         markdown=False,
         telemetry=False,
         # Les photos reçues sont montrées au modèle, jamais gardées dans l'historique (la base).

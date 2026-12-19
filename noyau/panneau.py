@@ -71,6 +71,21 @@ def ouvert() -> bool:
     return isinstance(t, dict) and bool(t.get("ouvert"))
 
 
+def crochet_du_panneau(run_output) -> None:
+    """Crochet de sortie d'Agno, dans le seul tour du panneau : Agno colle sans séparateur le texte que le modèle écrit
+    avant chaque appel d'outil (« Lequel ?Lequel ? »). La réponse est le texte du dernier message de l'assistant, celui
+    qui suit le dernier appel d'outil ; sans lui (vide, ou un appel d'outil en dernier), elle reste telle quelle. Hors du
+    tour du panneau (WhatsApp, /api/messages), rien ne change."""
+    if not ouvert() or not isinstance(getattr(run_output, "content", None), str):
+        return
+    assistants = [m for m in getattr(run_output, "messages", None) or [] if getattr(m, "role", None) == "assistant"]
+    if not assistants or getattr(assistants[-1], "tool_calls", None):
+        return
+    dernier = assistants[-1].get_content_string() if hasattr(assistants[-1], "get_content_string") else assistants[-1].content
+    if isinstance(dernier, str) and dernier.strip():
+        run_output.content = dernier
+
+
 def noter_liste(slugs: list[str]) -> None:
     """Les biens d'une liste de cartes, pendant un tour ouvert : à la suite de ceux déjà notés, dans l'ordre, sans doublon,
     LISTE_MAX au plus ; hors tour, rien."""
