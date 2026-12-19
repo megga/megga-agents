@@ -374,19 +374,36 @@
       let j = i
       while j < flux.len() and flux.at(j).genre == g { j += 1 }
       let debut-groupe = calc.max(i, j - 3)
-      for k in range(i, debut-groupe) { sortie.push(pose(flux.at(k), ecart: ecart(k))) }
+      let tete = range(i, debut-groupe).map(k => pose(flux.at(k), ecart: ecart(k)))
       let membres = range(debut-groupe, j).map(k => pose(flux.at(k), ecart: ecart(k)))
-      let ensemble(faible) = for (m, x) in membres.enumerate() {
+      let ensemble(membres, faible) = for (m, x) in membres.enumerate() {
         if m > 0 { v(membres.at(m - 1).fin + x.debut, weak: faible) }
         x.corps
       }
-      sortie.push((debut: membres.first().debut, fin: membres.last().fin, collant: false, corps: context {
-        if measure(block(width: W - 2 * M, ensemble(false))).height <= UTILE {
-          block(width: 100%, breakable: false, ensemble(false))
+      let fin-du-groupe = context {
+        if measure(block(width: W - 2 * M, ensemble(membres, false))).height <= UTILE {
+          block(width: 100%, breakable: false, ensemble(membres, false))
         } else {
-          ensemble(true)
+          ensemble(membres, true)
         }
-      }))
+      }
+      if g == "detail" and tete.len() > 0 {
+        // Le tableau des détails tout entier ne se coupe pas, s'il tient sur une page : sinon, la règle des trois dernières
+        // (19.12.2026 : « Type » seul en bas d'une page, le courtier voyait deux tableaux).
+        let tout = tete + membres
+        sortie.push((debut: tout.first().debut, fin: tout.last().fin, collant: false, corps: context {
+          if measure(block(width: W - 2 * M, ensemble(tout, false))).height <= UTILE {
+            block(width: 100%, breakable: false, ensemble(tout, false))
+          } else {
+            ensemble(tete, true)
+            v(tete.last().fin + membres.first().debut, weak: true)
+            fin-du-groupe
+          }
+        }))
+      } else {
+        for x in tete { sortie.push(x) }
+        sortie.push((debut: membres.first().debut, fin: membres.last().fin, collant: false, corps: fin-du-groupe))
+      }
       i = j
     } else if g == "saut" {
       sortie.push((saut: true))
