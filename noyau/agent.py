@@ -249,6 +249,15 @@ def contexte_du_tour(fuseau: str | None, contexte=None):
                 extra = ""
             if extra:
                 lignes.append(extra)
+        # Les consignes du panneau de la gestion, pendant un tour ouvert du panneau seulement (lot 5, décision 1) : les
+        # consignes du rôle restent les mêmes, et WhatsApp ne voit rien de changé.
+        from . import panneau
+
+        t = panneau.TOUR.get()
+        if isinstance(t, dict) and t.get("ouvert"):
+            from .panneau_consignes import CONSIGNES_DU_PANNEAU
+
+            lignes.append(CONSIGNES_DU_PANNEAU)
         return "\n\n".join(lignes)
 
     tour.contexte = contexte  # le Contexte branché, lisible sans tour (essais)
