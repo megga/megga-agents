@@ -30,11 +30,12 @@ import { type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./piece
 import { AVATAR_MAX, decoderBase64, LIMITES, lireProfil, MASCOTTES, type Mascotte, PRENOM, prenomNormal, type RefusChamp, SECRET, signatureValide, TYPES_AVATAR } from "./onboarding";
 import { type Carte, type DefOutil, OUTILS_CLONE } from "./outils";
 import { REPONSE_RETIRE, contientSecret, sansSecret } from "./secrets";
-import { applicationFermeePour, catalogue, composioPermis, estCle, estComposio, nettoyer, nomsDe, ouvrir, proposeur, servicePermis, serveursCle, texteVu } from "./tiers";
+import { applicationFermeePour, catalogue, composioPermis, estCle, estComposio, estTiers, nettoyer, nomsDe, ouvrir, proposeur, servicePermis, serveursCle, texteVu } from "./tiers";
 import { annuler, oublierTexte } from "./mains";
 import * as reprise from "./reprise";
 import { cartesDeFin } from "./question";
 import { arretee, arreteeApres, pendant, relire } from "./arret";
+import { demandeGardee, noterDemande } from "./orphelines";
 import { expirer } from "./validation";
 import { oublierAgent as oublierPropositions } from "./routines-proposees";
 import { type Droits, lanceur } from "./workflows";
@@ -517,6 +518,20 @@ export async function droitsDeLAgent(m: Magasin, id: number): Promise<Droits | n
 }
 
 /**
+ * Cet agent a-t-il encore cet outil ? Relu au « oui » d'une action qu'il a proposée hors workflow (instance.trancherUn) : un
+ * outil du clone encore dans sa liste, ou un outil tiers d'une application de sa spécialité du catalogue. Non pour un agent
+ * supprimé ; le clone garde tous les siens.
+ */
+export async function aEncoreLOutil(m: Magasin, id: number, outil: string): Promise<boolean> {
+  if (id === PREMIER) return true;
+  const l = ligne(m, id);
+  if (!l) return false;
+  if (!estTiers(outil)) return outilsGardes(l.outils).includes(outil);
+  const s = await specialiteDe(m, l);
+  return "catalogue" in s && servicePermis(outil.slice(2, outil.indexOf("__")), applicationsDe(definition(), s.catalogue));
+}
+
+/**
  * La spécialité du catalogue d'un agent, telle qu'elle est aujourd'hui (plan 29, lot S9 : un workflow en pause recoupe celle
  * de l'agent qui l'a lancé, workflows.ts). null : l'agent n'existe plus, est le clone, ou a une spécialité libre.
  */
@@ -551,6 +566,8 @@ export async function demander(m: Magasin, id: number, texte: string, jointes?: 
     const le = Date.now();
     for (const [auteur, c, k, p] of lignes)
       m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache, pieces) VALUES (?, 'app', ?, ?, ?, ?, ?, ?, ?)", auteur, c, fil, le, k, id, tache, p);
+    // La demande est dans la conversation : plus rien à rattraper au réveil (orphelines.ts).
+    demandeGardee(m, tache);
     borner(m, id);
     await planifierVecteurs(m);
     return true;
@@ -574,6 +591,8 @@ export async function demander(m: Magasin, id: number, texte: string, jointes?: 
   const recents = await conversation(m, FIL_RECENT, undefined, true, id);
   const contexte = filRecent(recents, m.config().fuseau);
   const tache = crypto.randomUUID();
+  // Gardée à part dès maintenant, comme une demande au clone (instance.ts, faireMessage ; orphelines.ts).
+  await noterDemande(m, { tache, agent: id, canal: "app", texte: texteDemande, pieces: idsPieces });
   // Arrêtable de sa création jusqu'à sa reprise figée (lot G, arret.ts).
   return pendant(m, { tache, agent: id, genre: "demande", quoi: texteDemande }, async () => {
     let r: ResultatTache;
@@ -598,7 +617,11 @@ export async function demander(m: Magasin, id: number, texte: string, jointes?: 
     } catch (e) {
       m.cartes = [];
       // L'agent est là, son spécialiste n'est plus au catalogue : il ne peut pas travailler tel qu'il est (409), rien n'est lancé.
-      if (e instanceof Error && e.message === "spécialiste introuvable") return { statut: 409, erreur: e.message };
+      if (e instanceof Error && e.message === "spécialiste introuvable") {
+        // Rien n'est lancé ni gardé : la demande mise à part s'en va.
+        demandeGardee(m, tache);
+        return { statut: 409, erreur: e.message };
+      }
       // Comme pour le clone : la demande est gardée hors du fil (des actions ont pu partir), jamais un refus lisible.
       await garder(null, 0, tache);
       console.log(JSON.stringify({ instance: "tache-en-panne", agent: true, genre: e instanceof Error ? e.name : "inconnue" }));

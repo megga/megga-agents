@@ -5,6 +5,7 @@
 // dans les essais, par MAISON_URL.
 
 import type { Bloc, Gamme, Message, OutilDef, TypeImage } from "../../commun/modele";
+import { DELAIS } from "./delais";
 
 export interface EnvMaison {
   AI?: { run(modele: string, entree: Record<string, unknown>): Promise<unknown> };
@@ -55,7 +56,17 @@ export interface SortieMaison {
   usage: { entree: number; sortie: number; cache: number };
 }
 
-export async function appelerMaison(env: EnvMaison, gamme: Gamme, systeme: string, fil: Message[], outils: OutilDef[]): Promise<SortieMaison> {
+/** La promesse, ou une erreur « TimeoutError » si elle n'est pas rendue après `ms` (la liaison ne prend pas de signal). */
+function avantEcheance<T>(p: Promise<T>, ms: number): Promise<T> {
+  let minuterie: ReturnType<typeof setTimeout> | undefined;
+  const echeance = new Promise<never>((_, refuser) => {
+    minuterie = setTimeout(() => refuser(new DOMException("délai dépassé", "TimeoutError")), ms);
+  });
+  return Promise.race([p, echeance]).finally(() => clearTimeout(minuterie));
+}
+
+/** `delai` : l'échéance de l'appel (un seul essai ici) ; dépassée, il rend une erreur comme une panne du modèle. */
+export async function appelerMaison(env: EnvMaison, gamme: Gamme, systeme: string, fil: Message[], outils: OutilDef[], delai = DELAIS.essai): Promise<SortieMaison> {
   const usage = { entree: 0, sortie: 0, cache: 0 };
   const corps = {
     model: gamme === "simple" ? env.MAISON_MODELE_PETIT : env.MAISON_MODELE_GRAND,
@@ -70,13 +81,14 @@ export async function appelerMaison(env: EnvMaison, gamme: Gamme, systeme: strin
   };
   let d: Reponse;
   try {
-    if (env.AI) d = (await env.AI.run(corps.model, corps)) as Reponse;
+    if (env.AI) d = (await avantEcheance(env.AI.run(corps.model, corps), delai)) as Reponse;
     else {
       if (!env.MAISON_URL) throw new Error("aucune route maison");
       const r = await fetch(`${env.MAISON_URL.replace(/\/$/, "")}/chat/completions`, {
         method: "POST",
         headers: { "content-type": "application/json", ...(env.MAISON_CLE ? { authorization: `Bearer ${env.MAISON_CLE}` } : {}) },
         body: JSON.stringify(corps),
+        signal: AbortSignal.timeout(delai),
       });
       if (!r.ok) {
         console.log(JSON.stringify({ passerelle: "erreur-maison", statut: r.status }));

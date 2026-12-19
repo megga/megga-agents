@@ -147,6 +147,10 @@ Le clone ne fait pas que répondre : il lit, apprend et agit sans qu'on lui parl
 
 Ces tâches sont rangées dans la base de l'instance du titulaire et réveillées par ses alarmes ; les plus longues (ingestion) passent par Workflows, qui les reprend après une panne ([13-architecture-mondiale.md](13-architecture-mondiale.md)). Chaque titulaire a ses propres tâches : une ingestion énorme ne ralentit personne d'autre.
 
+**Une instance arrêtée en plein travail** (un déploiement, une panne de la plateforme) perd la tâche qu'elle menait : elle vivait dans sa mémoire. À son réveil, avant toute requête, l'instance remet de l'ordre (`clone/src/titulaire/orphelines.ts`) : la tâche restée « en_cours » est close « interrompue » avec ses sous-tâches d'agent, son crédit est rendu si le journal et la file « À valider » montrent que rien n'est parti, une action dont l'appel n'était pas revenu est écrite « incertain » au journal, une reprise qui tournait est abandonnée, et la demande du titulaire rejoint la conversation, seule. Les propositions déjà déposées restent à valider. Un workflow ouvert garde son propre balayage.
+
+**Un appelant qui coupe** (la console abandonne après 120 s) n'arrête pas la tâche : l'instance la mène au bout, écrit la demande et la réponse dans la conversation et compte son crédit.
+
 ## Les modèles
 
 | Usage | Modèle proposé | Pourquoi |
@@ -158,6 +162,8 @@ Ces tâches sont rangées dans la base de l'instance du titulaire et réveillée
 | Le navigateur | recettes sans modèle ; sinon page pseudonymisée pour Claude, ou vision maison sur les sites sensibles | voir 05 et 12 |
 
 Tout passe par **une passerelle unique**, seule sortie permise vers un modèle, qui classe, pseudonymise et refuse en cas de doute : la stratégie complète est dans [12-confidentialite.md](12-confidentialite.md).
+
+**Chaque appel de modèle a une échéance** (`clone/passerelle/src/delais.ts`) : 120 s par essai, 180 s pour tout l'appel, sur toutes les voies de la passerelle. Passée, l'appel rend une erreur comme une panne du modèle, et une requête restée sans réponse chez un fournisseur extérieur a pu être facturée : la dépense du jour de MEGGA la compte à son coût maximal, le titulaire ne paie rien. Le moteur borne aussi le tour entier (11 minutes, `DELAI_TOUR` dans `clone/src/titulaire/moteur.ts`) : la tâche finit en échec, son crédit rendu si rien n'est parti, et la file de l'instance repart.
 
 **Le secours DeepSeek** (`deepseek-v4-pro`, défaut des agents d'entreprise) n'est **pas** proposé par défaut pour un clone : les données d'une personne (mails, santé, finances, proches) ne doivent partir que chez un fournisseur que sa zone permet. Le secours sur refus de sécurité passe par `fallbacks` de l'API de la plateforme Claude (décision de Julien, [14](14-verifications-c1.md)) ; un secours en cas de panne reste à trancher.
 
