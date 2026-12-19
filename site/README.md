@@ -25,7 +25,7 @@ jamais dans le logiciel ni l'application ; la vitrine attend la fin du logiciel.
 | `megga.ai/.well-known/microsoft-identity-association.json` | la preuve du domaine d'éditeur chez Microsoft |
 | toute autre adresse | la page introuvable (404) |
 
-Aucun cookie, aucune mesure d'audience, aucune ressource chez un tiers (la police Poppins est servie d'ici). Les journaux
+Aucune mesure d'audience. Le seul tiers est Cookiebot (bandeau de consentement) : le Worker ajoute son script au début du `<head>` de chaque page HTML (`avecCookiebot`, `src/index.js`) et la politique de sécurité autorise ses domaines ; les pages de `public/` restent la copie exacte de la maquette. La police Poppins est servie d'ici. Les journaux
 d'invocation du Worker sont coupés ; il ne journalise jamais une adresse ni un message.
 
 ## La maquette fait foi

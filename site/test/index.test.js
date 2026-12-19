@@ -444,3 +444,25 @@ test("sans SITE_HOTE, le Worker sert megga.ai comme avant, sans noindex", async 
   assert.equal(r.status, 200);
   assert.equal(r.headers.get("x-robots-tag"), null);
 });
+
+test("Cookiebot : son script s'ajoute au début du <head> des pages HTML, ses domaines sont dans la politique", async () => {
+  const { env } = environnement();
+  const posé = [];
+  globalThis.HTMLRewriter = class {
+    on(sel, h) { this.sel = sel; this.h = h; return this; }
+    transform(r) { this.h.element({ prepend: (html, o) => posé.push([this.sel, html, o]) }); return r; }
+  };
+  try {
+    const r = await Worker.fetch(new Request("https://megga.ai/conditions/"), env);
+    assert.equal(posé.length, 1);
+    assert.equal(posé[0][0], "head");
+    assert.match(posé[0][1], /^<script id="Cookiebot" src="https:\/\/consent\.cookiebot\.com\/uc\.js" data-cbid="[0-9a-f-]{36}" data-blockingmode="auto"/);
+    assert.equal(posé[0][2].html, true);
+    const csp = r.headers.get("content-security-policy");
+    assert.match(csp, /script-src [^;]*https:\/\/consent\.cookiebot\.com/);
+    assert.match(csp, /connect-src [^;]*https:\/\/consentcdn\.cookiebot\.com/);
+    assert.match(csp, /frame-src https:\/\/consentcdn\.cookiebot\.com/);
+  } finally {
+    delete globalThis.HTMLRewriter;
+  }
+});
