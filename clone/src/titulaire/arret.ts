@@ -14,7 +14,7 @@
 
 import { annuler, oublierTexte } from "./mains";
 import type { Magasin } from "./magasin";
-import type { ResultatTache } from "./moteur";
+import { DELAI_TOUR, type ResultatTache } from "./moteur";
 
 /** La tâche de départ d'une tâche (la sienne pour une demande ; celle qui a confié, pour un agent), ou null. */
 export const racineDe = (m: Magasin, tache: string): string | null =>
@@ -25,12 +25,31 @@ export const racineDe = (m: Magasin, tache: string): string | null =>
  * demandé à tout moment de ce temps est relu, par la boucle ou par reprise.figer, même avant que sa ligne de taches existe.
  */
 export async function pendant<T>(m: Magasin, x: { tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string }, f: () => Promise<T>): Promise<T> {
-  m.enCours = { ...x };
+  m.enCours = { ...x, echeance: Date.now() + bail() };
   try {
     return await f();
   } finally {
     if (m.enCours?.tache === x.tache) m.enCours = undefined;
   }
+}
+
+/**
+ * Le bail de l'état « en cours » : le plus long temps sans rafraîchissement d'une boucle qui vit, soit un tour de modèle
+ * (moteur.ts, DELAI_TOUR) et une minute. Une tâche bloquée ailleurs (un outil qui ne revient pas) cesse de se montrer en
+ * cours à son échéance ; l'arrêt, lui, la trouve toujours (Magasin.enCours reste posé jusqu'à sa fin).
+ */
+export const bail = () => DELAI_TOUR.ms + 60_000;
+
+/**
+ * La boucle d'une tâche vit : avant chaque tour et chaque outil (moteur.ts). Le bail de la demande qui tourne est repoussé,
+ * et `travaille` dit l'agent de cette boucle (celui à qui le clone a confié, ou le spécialiste d'un workflow qu'elle a lancé :
+ * une tâche à la fois par instance, toute boucle qui tourne pendant elle est la sienne).
+ */
+export function rafraichir(m: Magasin, agent: number): void {
+  const e = m.enCours;
+  if (!e) return;
+  e.echeance = Date.now() + bail();
+  e.travaille = agent;
 }
 
 /**

@@ -63,6 +63,16 @@ describe("la tâche en cours relue", () => {
     ])
       expect(tacheEnCoursDe(v), JSON.stringify(v)).toBeNull();
   });
+
+  it("son bail passé, elle est tenue pour bloquée : aucune ligne ; l'échéance ne sort jamais vers le navigateur", () => {
+    const maintenant = Date.UTC(2026, 11, 19, 12);
+    expect(tacheEnCoursDe({ tache: "a1", agent: 2, quoi: "Trier", echeance: maintenant + 1 }, maintenant)).toEqual({ tache: "a1", agent: 2, quoi: "Trier" });
+    expect(tacheEnCoursDe({ tache: "a1", agent: 2, quoi: "Trier", echeance: maintenant }, maintenant)).toBeNull();
+    expect(tacheEnCoursDe({ tache: "a1", agent: 2, quoi: "Trier", echeance: maintenant - 60_000 }, maintenant)).toBeNull();
+    // Un clone d'avant le bail, ou une échéance illisible : la ligne reste, comme avant.
+    expect(tacheEnCoursDe({ tache: "a1", agent: 2, quoi: "Trier" }, maintenant)).toEqual({ tache: "a1", agent: 2, quoi: "Trier" });
+    expect(tacheEnCoursDe({ tache: "a1", agent: 2, quoi: "Trier", echeance: "demain" }, maintenant)).toEqual({ tache: "a1", agent: 2, quoi: "Trier" });
+  });
 });
 
 describe("la route de la tâche en cours", () => {
@@ -76,6 +86,13 @@ describe("la route de la tâche en cours", () => {
 
     porte.statut = 204;
     expect(await (await lire(new Request("https://app.megga.ai/api/clone/taches"))).json()).toBeNull();
+  });
+
+  it("lire : une tâche dont le bail est passé n'est plus en cours", async () => {
+    porte.reponse = { tache: "t-1", agent: 2, genre: "demande", quoi: "Trier les devis", echeance: Date.now() - 1 };
+    expect(await (await lire(new Request("https://app.megga.ai/api/clone/taches"))).json()).toBeNull();
+    porte.reponse = { tache: "t-1", agent: 2, genre: "demande", quoi: "Trier les devis", echeance: Date.now() + 60_000 };
+    expect(await (await lire(new Request("https://app.megga.ai/api/clone/taches"))).json()).toEqual({ tache: "t-1", agent: 2, quoi: "Trier les devis" });
   });
 
   it("lire : sans session 401, une panne 503", async () => {

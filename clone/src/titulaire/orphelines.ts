@@ -15,7 +15,9 @@
 // balayage (workflows.ts, balayerPerdus).
 
 import { borner, planifierVecteurs } from "./conversations";
+import { lier as lierEnvoi } from "./envois";
 import type { Magasin } from "./magasin";
+import { FIL_MAX } from "./reprise";
 import { etape } from "./trace";
 
 /**
@@ -25,6 +27,11 @@ import { etape } from "./trace";
 export async function noterDemande(m: Magasin, d: { tache: string; agent: number; canal: string; texte: string; pieces: string | null }): Promise<void> {
   const c = await m.c(d.texte, "demandes_en_vol:texte");
   m.sql("INSERT OR REPLACE INTO demandes_en_vol (tache, agent, canal, texte_c, pieces, le) VALUES (?, ?, ?, ?, ?, ?)", d.tache, d.agent, d.canal, c, d.pieces, Date.now());
+  // L'envoi rejouable qui la lance (envois.ts) : rattaché à sa tâche, une seule fois.
+  if (m.envoi) {
+    lierEnvoi(m, m.envoi, d.tache);
+    m.envoi = undefined;
+  }
 }
 
 /** La demande est dans la conversation, ou la tâche n'a rien lancé : plus rien à rattraper. */
@@ -65,6 +72,8 @@ export async function rattraper(m: Magasin): Promise<void> {
     }
   };
   await essayer(() => actionsEnVol(m));
+  // Après les actions en vol (devenues « incertain », elles changent la signature), avant que les tâches ne soient closes.
+  await essayer(() => pointsDeReprise(m));
   await essayer(() => taches(m));
   await essayer(() => reprises(m));
   await essayer(() => demandes(m));
@@ -136,4 +145,57 @@ async function demandes(m: Magasin): Promise<void> {
   }
   for (const agent of touches) borner(m, agent);
   if (touches.size) await planifierVecteurs(m);
+}
+
+// ---------- Le point de reprise par étape (lot 2 de solidité) ----------
+//
+// Après chaque tour d'une tâche du clone (profondeur 0), l'état de sa boucle est gardé : son fil, chiffré comme taches.fil_c,
+// et ce qu'il faut pour continuer (les tours, la dépense, ce qui a été lu, les services ouverts, les actions menées, le message
+// du tour suivant), chiffré à part. Écrit d'un bloc, sans attente : la ligne, puis son pointeur (`publie`), puis le retrait de
+// la précédente. Jamais pour un fil qui ne serait pas gardé (un mail de Gmail lu, la règle de garderFil) ni trop long
+// (reprise.FIL_MAX) : le point d'avant est alors retiré, jamais laissé en retard sur la tâche.
+//
+// La reprise automatique attend : au réveil, une tâche orpheline dont le point est publié et rien n'a bougé depuis (ni action,
+// ni proposition, ni tâche lancée, ni routine proposée : la signature) est seulement comptée (« orphelines_reprenables »),
+// puis close comme les autres. Ce compte dira combien de demandes une reprise sauverait, avant de l'écrire.
+
+/** Ce que la tâche et celles qu'elle a lancées ont laissé : un changement dit qu'une étape a eu lieu depuis le point. */
+function signature(m: Magasin, tache: string): string {
+  const compte = (table: string) => {
+    const r = m.sql<{ n: number; d: number }>(`SELECT COUNT(*) AS n, COALESCE(MAX(id), 0) AS d FROM ${table} WHERE tache IN (${ARBRE})`, tache)[0];
+    return `${r.n}.${r.d}`;
+  };
+  return [compte("episodes"), compte("a_valider"), compte("routines_proposees"), String(m.compte(`SELECT COUNT(*) AS n FROM taches WHERE id IN (${ARBRE})`, tache))].join(":");
+}
+
+/** Le point d'une tâche après son tour `rang` ; `garder` faux (le fil ne sera pas gardé) : le point d'avant est retiré. */
+export async function noterPoint(m: Magasin, p: { tache: string; rang: number; fil: string | undefined; garder: boolean; etat: Record<string, unknown> }): Promise<void> {
+  if (!p.garder || !p.fil || p.fil.length > FIL_MAX) {
+    effacerPoints(m, p.tache);
+    return;
+  }
+  // La signature avant le chiffrement : une étape écrite pendant l'attente la change, et le point ne vaut plus (prudent).
+  const sig = signature(m, p.tache);
+  const fil = await m.c(p.fil, `taches:${p.tache}`);
+  const etat = await m.c(JSON.stringify(p.etat), `points_reprise:${p.tache}:${p.rang}`);
+  const le = Date.now();
+  m.sql("INSERT OR REPLACE INTO points_reprise (tache, rang, fil_c, etat_c, signature, publie, le) VALUES (?, ?, ?, ?, ?, 0, ?)", p.tache, p.rang, fil, etat, sig, le);
+  m.sql("UPDATE points_reprise SET publie = 1 WHERE tache = ? AND rang = ?", p.tache, p.rang);
+  m.sql("DELETE FROM points_reprise WHERE tache = ? AND rang <> ?", p.tache, p.rang);
+}
+
+/** La tâche finie, arrêtée ou close : son point s'en va. */
+export function effacerPoints(m: Magasin, tache: string): void {
+  m.sql("DELETE FROM points_reprise WHERE tache = ?", tache);
+}
+
+/** Au réveil : les orphelines qu'un point aurait permis de reprendre, comptées ; puis tous les points retirés. */
+function pointsDeReprise(m: Magasin): void {
+  const points = m.sql<{ tache: string; signature: string }>(
+    `SELECT p.tache, p.signature FROM points_reprise p JOIN taches t ON t.id = p.tache WHERE p.publie = 1 AND t.etat = 'en_cours' AND t.id NOT IN (${D_UN_WORKFLOW_OUVERT})`,
+  );
+  const n = points.filter((p) => signature(m, p.tache) === p.signature).length;
+  if (n) m.compter("orphelines_reprenables", n);
+  if (points.length > n) m.compter("orphelines_point_depasse", points.length - n);
+  m.sql("DELETE FROM points_reprise");
 }

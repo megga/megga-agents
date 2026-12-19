@@ -69,6 +69,8 @@ import { BORNES, delegation } from "./delegation";
 import * as reprise from "./reprise";
 import * as arret from "./arret";
 import * as orphelines from "./orphelines";
+import * as envois from "./envois";
+import type { Rejeu } from "./envois";
 import { cartesDeFin } from "./question";
 import * as trace from "./trace";
 import * as documents from "./documents";
@@ -125,6 +127,10 @@ export class Titulaire extends DurableObject<Env> {
   private m: Magasin;
   private file: Promise<unknown> = Promise.resolve();
   private fenetre: number[] = [];
+  /** Les états « en cours » dont le bail est échu, déjà comptés (tacheEnCours). */
+  private echus = new WeakSet<object>();
+  /** Les envois rejouables reçus par cette instance et pas encore servis (envois.ts) : en file ou en cours. */
+  private envoisEnVol = new Map<string, Promise<unknown>>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -1038,9 +1044,92 @@ export class Titulaire extends DurableObject<Env> {
    * consignes (moteur.ts, contexte), et une adresse citée plus tôt ne devient jamais un destinataire autorisé (seule la
    * demande en cours compte).
    */
-  async message(texte: string, canal: "app" | "whatsapp" = "app"): Promise<ResultatTache & { cartes?: Carte[] }> {
+  async message(texte: string, canal: "app" | "whatsapp" = "app", envoi?: string): Promise<ResultatTache & { cartes?: Carte[]; rejoue?: Rejeu["rejoue"] }> {
+    // Le même envoi renvoyé (envois.ts) : ce qu'il a déjà donné, sans tâche de plus ni débit.
+    const deja = envoi ? await this.rejeu(envoi, "message", agents.PREMIER) : null;
+    if (deja) return deja;
     this.debit();
-    return this.enSerie(() => this.faireMessage(texte, canal));
+    return this.suivre(envoi, "message", agents.PREMIER, () => this.enSerie(() => this.avecEnvoi(envoi, () => this.faireMessage(texte, canal))), (r) => ({ attente: r.attente }));
+  }
+
+  // ---------- Les envois rejouables (lot 2 de solidité, envois.ts) ----------
+
+  /**
+   * Un envoi déjà reçu par cette instance, rejoué : null s'il est neuf (ou n'a jamais commencé). Sinon, sans rien relancer :
+   * « en_cours » tant qu'il attend la file ou tourne ; « fini » avec la réponse relue dans la conversation (sa dernière ligne
+   * du clone pour cette tâche ; rien pour une réponse toute faite, sans tâche) ; « inconnu » quand l'instance s'est arrêtée
+   * pendant sa tâche, ou pour un identifiant d'un autre genre ou d'un autre agent. Une panne se redit telle quelle.
+   */
+  private async rejeu(envoi: string, genre: "message", agent: number): Promise<Rejeu | null> {
+    const m = this.m;
+    const l = envois.lire(m, envoi);
+    if (!l) return null;
+    m.compter("envois_rejoues");
+    if (l.genre !== genre || l.agent !== agent) return { reponse: "", actions: [], credits: 0, rejoue: "inconnu" };
+    if (this.envoisEnVol.has(envoi) || (l.tache && m.enCours?.tache === l.tache)) return { reponse: "", actions: [], credits: 0, rejoue: "en_cours" };
+    if (l.etat === "panne") throw new Error("panne de la tâche");
+    if (l.etat === "recu" && !l.tache) {
+      // Reçu, jamais parti (l'instance s'est arrêtée pendant qu'il attendait la file) : il repart.
+      envois.oublier(m, envoi);
+      return null;
+    }
+    const ech = l.tache
+      ? m.sql<{ texte_c: string; cartes: string | null }>("SELECT texte_c, cartes FROM echanges WHERE tache = ? AND auteur = 'clone' ORDER BY id DESC LIMIT 1", l.tache)[0]
+      : undefined;
+    // Reçu, sa tâche partie puis perdue avec l'instance (orphelines.ts) : la demande est dans la conversation, sa réponse non.
+    if (l.etat === "recu" && !ech) return { reponse: "", actions: [], credits: 0, rejoue: "inconnu" };
+    const reponse = ech ? await m.d(ech.texte_c, "echanges:texte") : "";
+    const cartes = ech?.cartes ? await lectures.cartesLues(m, JSON.parse(ech.cartes) as Carte[]) : [];
+    return { reponse, actions: [], credits: 0, ...(cartes.length ? { cartes } : {}), ...(l.attente ? { attente: l.attente as Rejeu["attente"] } : {}), rejoue: "fini" };
+  }
+
+  /**
+   * Servir un envoi rejouable : noté avant la file, gardé en mémoire jusqu'à son issue ; `fin` dit ce qu'il faut garder de
+   * l'issue (null : refusé sans rien lancer, il est oublié). Sans identifiant, f seulement.
+   */
+  private suivre<T>(envoi: string | undefined, genre: envois.GenreEnvoi, agent: number | null, f: () => Promise<T>, fin: (r: T) => { attente?: string; cree?: number } | null): Promise<T> {
+    if (!envoi) return f();
+    const m = this.m;
+    envois.noter(m, envoi, genre, agent);
+    const p = f()
+      .then(
+        (r) => {
+          const x = fin(r);
+          if (x) envois.finir(m, envoi, x);
+          else envois.oublier(m, envoi);
+          return r;
+        },
+        (e) => {
+          envois.panne(m, envoi);
+          throw e;
+        },
+      )
+      .finally(() => this.envoisEnVol.delete(envoi));
+    this.envoisEnVol.set(envoi, p);
+    return p;
+  }
+
+  /** Dans la file : la demande que f lance se rattache à cet envoi (orphelines.noterDemande), puis il est retiré. */
+  private async avecEnvoi<T>(envoi: string | undefined, f: () => Promise<T>): Promise<T> {
+    this.m.envoi = envoi;
+    try {
+      return await f();
+    } finally {
+      this.m.envoi = undefined;
+    }
+  }
+
+  /**
+   * Ce qu'est devenu un envoi, sans rien relancer (GET /envoi) : la console le relit après avoir coupé. null : jamais reçu,
+   * ou parti sans laisser de tâche (il peut être renvoyé).
+   */
+  async etatEnvoi(envoi: string): Promise<Rejeu | { rejoue: "panne" } | null> {
+    const m = this.m;
+    m.titulaire;
+    const l = envois.lire(m, envoi);
+    if (!l || l.genre !== "message") return null;
+    if (l.etat === "recu" && !l.tache && !this.envoisEnVol.has(envoi)) return null;
+    return this.rejeu(envoi, "message", l.agent ?? agents.PREMIER).catch(() => ({ rejoue: "panne" as const }));
   }
 
   /**
@@ -1287,11 +1376,32 @@ export class Titulaire extends DurableObject<Env> {
     return agents.lister(this.m);
   }
 
-  async creerAgent(corps: Record<string, unknown>): Promise<agents.Ecriture> {
-    return this.enSerie(async () => {
-      this.m.titulaire;
-      return agents.creer(this.m, corps);
-    });
+  /**
+   * Créer un agent. `envoi` (envois.ts) : le même identifiant renvoyé ne crée pas un second agent ; il attend la création
+   * encore en file, ou rend l'agent déjà créé.
+   */
+  async creerAgent(corps: Record<string, unknown>, envoi?: string): Promise<agents.Ecriture> {
+    const m = this.m;
+    if (envoi) {
+      const enVol = this.envoisEnVol.get(envoi);
+      if (enVol) return enVol as Promise<agents.Ecriture>;
+      const l = envois.lire(m, envoi);
+      if (l) m.compter("envois_rejoues");
+      if (l && (l.genre !== "creation" || l.etat !== "recu")) {
+        const a = l.genre === "creation" && l.cree !== null ? (await agents.lister(m)).find((x) => x.id === l.cree) : undefined;
+        // Créé puis supprimé depuis, ou l'identifiant d'un autre envoi : rien n'est recréé.
+        return a ? { agent: a } : { statut: 409, erreur: "envoi déjà traité", champ: "envoi" };
+      }
+      // Reçu, jamais servi (l'instance s'est arrêtée pendant qu'il attendait la file) : il repart.
+    }
+    return this.suivre(
+      envoi, "creation", null,
+      () => this.enSerie(async () => {
+        this.m.titulaire;
+        return agents.creer(this.m, corps);
+      }),
+      (r) => ("agent" in r ? { cree: r.agent.id } : null),
+    );
   }
 
   async modifierAgent(id: number, corps: Record<string, unknown>): Promise<agents.Ecriture> {
@@ -1360,16 +1470,22 @@ export class Titulaire extends DurableObject<Env> {
    * Une demande du titulaire à l'un de ses agents : la tâche tourne avec les consignes et les outils de cet agent, sous la
    * même décision d'autonomie. Le premier agent est le clone : sa demande est celle de la conversation.
    */
-  async messageAgent(id: number, texte: string): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string }> {
-    if (id === agents.PREMIER) return this.message(texte);
+  async messageAgent(id: number, texte: string, envoi?: string): Promise<(ResultatTache & { cartes?: Carte[]; rejoue?: Rejeu["rejoue"] }) | { statut: 404 | 409; erreur: string }> {
+    if (id === agents.PREMIER) return this.message(texte, "app", envoi);
     this.m.titulaire;
     // Un agent qui n'existe pas ne compte pas dans le débit des messages.
     if (!agents.existe(this.m, id)) return { statut: 404, erreur: "agent introuvable" };
+    const deja = envoi ? await this.rejeu(envoi, "message", id) : null;
+    if (deja) return deja;
     this.debit();
-    return this.enSerie(async () => {
-      this.m.titulaire;
-      return agents.demander(this.m, id, texte);
-    });
+    return this.suivre(
+      envoi, "message", id,
+      () => this.enSerie(async () => {
+        this.m.titulaire;
+        return this.avecEnvoi(envoi, () => agents.demander(this.m, id, texte));
+      }),
+      (r) => ("statut" in r ? null : { attente: r.attente }),
+    );
   }
 
   /**
@@ -1377,14 +1493,20 @@ export class Titulaire extends DurableObject<Env> {
    * devient un document de cet agent, dans la file comme tout dépôt, juste avant la demande. Une pièce refusée ne lance rien
    * et ne garde rien. Les documents sont dans la fiche de cet agent seulement, et sa conversation les montre.
    */
-  async messagePieces(agent: number, texte: string, recues: PieceRecue[]): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string } | RefusPiece> {
+  async messagePieces(agent: number, texte: string, recues: PieceRecue[], envoi?: string): Promise<(ResultatTache & { cartes?: Carte[]; rejoue?: Rejeu["rejoue"] }) | { statut: 404 | 409; erreur: string } | RefusPiece> {
     this.m.titulaire;
     if (agent !== agents.PREMIER && !agents.existe(this.m, agent)) return { statut: 404, erreur: "agent introuvable" };
+    // Le même envoi renvoyé : rien n'est redéposé, rien ne repart.
+    const deja = envoi ? await this.rejeu(envoi, "message", agent) : null;
+    if (deja) {
+      recues.length = 0;
+      return deja;
+    }
     // L'extraction d'un fichier coûte : le même débit que les messages, compté une fois pour le message et ses pièces.
     this.debit();
     // Les pièces passent à la file par cette boîte, vidée au dépôt : leurs octets ne restent pas tenus pendant la tâche.
     const boite: { pieces: PieceRecue[] | null } = { pieces: recues };
-    return this.enSerie(async () => {
+    return this.suivre(envoi, "message", agent, () => this.enSerie(async () => {
       this.m.titulaire;
       const pieces = boite.pieces ?? [];
       boite.pieces = null;
@@ -1396,12 +1518,12 @@ export class Titulaire extends DurableObject<Env> {
       // Les octets reçus ne servent plus : la liste est vidée (c'est celle que la liaison RPC tient jusqu'à la fin de l'appel).
       pieces.length = 0;
       if ("erreur" in jointes) return jointes;
-      if (agent === agents.PREMIER) return this.faireMessage(texte, "app", jointes);
-      const r = await agents.demander(this.m, agent, texte, jointes);
+      if (agent === agents.PREMIER) return this.avecEnvoi(envoi, () => this.faireMessage(texte, "app", jointes));
+      const r = await this.avecEnvoi(envoi, () => agents.demander(this.m, agent, texte, jointes));
       // Un agent qui ne peut pas travailler (409) ne garde pas la demande : ses pièces non plus.
       if ("statut" in r) for (const id of jointes.ids) documents.supprimer(this.m, id);
       return r;
-    });
+    }), (r) => ("statut" in r ? null : { attente: r.attente }));
   }
 
   // ---------- Les routines (lot E du multi-agents, routines.ts) ----------
@@ -1456,26 +1578,38 @@ export class Titulaire extends DurableObject<Env> {
    * agent (1, le clone), son genre (une demande, sa reprise, une routine) et ce qu'elle fait (`quoi`, la ligne du Journal) ;
    * jamais les champs internes (l'arrêt noté, les envois annulés). `quoi` : la demande du titulaire, déjà sans secret (celle
    * gardée dans la conversation, relue pour une reprise), ou le titre de la routine, sur une ligne et coupé comme le titre
-   * d'une routine ; absent si rien ne se lit.
+   * d'une routine ; absent si rien ne se lit. `agent` : celui qui travaille en ce moment (pendant une délégation, l'agent à
+   * qui le clone a confié). `echeance` : la fin de son bail (arret.ts, rafraichir) ; passée sans rafraîchissement, la tâche
+   * ne se montre plus (null) ; la console, qui la relit, la tait de même.
    */
-  async tacheEnCours(): Promise<{ tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string } | null> {
+  async tacheEnCours(): Promise<{ tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string; echeance: number } | null> {
     const m = this.m;
     m.titulaire;
     const e = m.enCours;
     if (!e) return null;
+    const echeance = e.echeance ?? 0;
+    if (echeance <= Date.now()) {
+      // Une tâche bloquée : comptée une fois, pour le relevé ; l'arrêt la trouve toujours.
+      if (!this.echus.has(e)) {
+        this.echus.add(e);
+        m.compter("en_cours_bail_echu");
+      }
+      return null;
+    }
+    const agent = e.travaille ?? e.agent;
     if (e.ligne === undefined) {
       // Une panne de lecture (undefined) n'est pas gardée : la lecture suivante réessaie ; rien à lire ("") l'est.
       const brut = e.quoi ?? (await this.quoiDeLaReprise(e.tache).then((x) => x ?? "", () => undefined));
       // Relu après la lecture : la tâche a pu finir, ou une autre prendre sa place, pendant qu'on déchiffrait.
       if (m.enCours !== e) return this.tacheEnCours();
-      if (brut === undefined) return { tache: e.tache, agent: e.agent, genre: e.genre };
+      if (brut === undefined) return { tache: e.tache, agent, genre: e.genre, echeance };
       // Le texte tel que la ligne le montre (sur une ligne, coupé) : relu sous cette forme et sous sa forme entière d'une ligne,
       // un secret qui ne se lirait qu'une fois les lignes jointes ou le texte coupé tait la ligne plutôt que de l'afficher.
       // Gardé pour les lectures suivantes (la ligne est relue tant que la tâche tourne).
       const ligne = brut ? routines.couperTitre(brut) : "";
       e.ligne = ligne && !contientSecret(routines.nettoyer(brut, false).replace(/\s+/g, " ")) && !contientSecret(ligne) ? ligne : "";
     }
-    return { tache: e.tache, agent: e.agent, genre: e.genre, ...(e.ligne ? { quoi: e.ligne } : {}) };
+    return { tache: e.tache, agent, genre: e.genre, ...(e.ligne ? { quoi: e.ligne } : {}), echeance };
   }
 
   /**

@@ -1,10 +1,11 @@
 // Le moteur du clone : la boucle de l'agent (une tâche, plusieurs tours avec la passerelle), et la décision
 // d'autonomie avant chaque outil qui n'est pas une lecture.
 
+import { ERREURS, type ErreurConnue } from "../../commun/erreurs";
 import type { Bloc, Gamme, Message, Niveau } from "../../commun/modele";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { alerter, attente, attenteAvantTache, type Attente, payerUsage, TEXTES_ATTENTE } from "./abonnement";
-import { annulerEnvois, arretee, noterArret } from "./arret";
+import { annulerEnvois, arretee, noterArret, rafraichir } from "./arret";
 import { decider, type RegleDure } from "./autonomie";
 import { CHERCHER_CONVERSATION } from "./conversations";
 import { CHERCHER_DOCUMENTS, verifierPieces } from "./documents";
@@ -24,7 +25,7 @@ import { neutraliserMegga } from "./neutraliser";
 import { depuisEtat, type NomsFiges, type NomsVus, pairesPour, relever, versEtat } from "./noms-vus";
 import { DEMANDER_CHOIX, OUTIL_CHOIX, type Question, valider as validerChoix } from "./question";
 import { outilRoutine, PROPOSER_ROUTINE, proposer as proposerRoutine } from "./routines-proposees";
-import { enVol } from "./orphelines";
+import { effacerPoints, enVol, noterPoint } from "./orphelines";
 import { etape } from "./trace";
 import { noterService, serviceDuDomaine, servicesDeDepart } from "./utilisation";
 
@@ -316,13 +317,13 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   const arreteeAvant = !!tache.id && arretee(m, { id: tache.id, trace: tache.trace });
   const t = arreteeAvant ? { ...tache, cout: 0 } : reflechie ? { ...tache, gamme: "standard" as const, cout: Math.min(tache.cout, POIDS.tache) } : tache;
   // Un clone coupé par MEGGA (lot C1.6) n'appelle plus aucun modèle : ni demande, ni tri, ni mémoire.
-  if (m.reglage("coupe_megga") === "1") return { reponse: "Votre clone est en pause.", actions: [], credits: 0, echec: true };
+  if (m.reglage("coupe_megga") === "1") return { reponse: ERREURS.coupe_megga.titulaire, actions: [], credits: 0, echec: true };
   // Le clone qui attend (lot 3 de l'audit) : sans abonnement, en pause pour un impayé, ou sans assez de crédits ; rien n'est
   // facturé, la demande n'est pas faite.
   let attend = arreteeAvant ? null : attente(m, t.cout);
   // Les crédits épuisés d'un abonné à l'usage : les tranches qu'il faut, payées d'avance (Q3) ; jamais pour une tâche que le
   // plafond du jour empêcherait.
-  if (attend === "credits" && m.reglage("usage_actif") === "1" && m.depenseDuJour().atteint) return { reponse: "J'ai atteint ma limite du jour.", actions: [], credits: 0, echec: true };
+  if (attend === "credits" && m.reglage("usage_actif") === "1" && m.depenseDuJour().atteint) return { reponse: ERREURS.plafond_jour.titulaire, actions: [], credits: 0, echec: true };
   if (attend === "credits") attend = await payerUsage(m, t.cout);
   if (attend) {
     await alerter(m, attend === "plafond" ? "plafond" : undefined);
@@ -383,6 +384,13 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
     : t.nouveaux;
   let reponse = "";
   let echec = false;
+  // Une erreur du catalogue (commun/erreurs.ts) : la tâche remboursée, ses compteurs, et ce que le titulaire en lit.
+  const echouer = (e: ErreurConnue): string => {
+    if (e.rembourse) rembourser();
+    for (const c of e.compteurs) m.compter(c);
+    echec = true;
+    return e.titulaire ?? "";
+  };
   let route: string | undefined = t.reprise?.maison ? "maison" : undefined;
   const connus = await m.connus();
   const config = m.config();
@@ -469,6 +477,8 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
       arret = true;
       break;
     }
+    // Le bail de l'état « en cours » (arret.ts), repoussé avant chaque tour, au nom de l'agent qui travaille.
+    rafraichir(m, t.agent ?? 1);
     // Un mail de Gmail lu : le fil ne sera pas gardé, une question ne pourrait pas reprendre (lot G). Une réponse d'un outil
     // tiers lue : la question n'est plus offerte non plus. Un document, une pièce jointe ou un passé retrouvé dans la
     // conversation la retirent aussi, même avec le fil gardé : un contenu reçu peut porter des consignes.
@@ -489,17 +499,12 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
     }
     // Coupé par MEGGA pendant la tâche : plus un seul appel, rien n'est facturé.
     if (m.reglage("coupe_megga") === "1") {
-      rembourser();
-      reponse = "Votre clone est en pause.";
-      echec = true;
+      reponse = echouer(ERREURS.coupe_megga);
       break;
     }
     // Le plafond du jour atteint : plus aucun appel de modèle, rien n'est facturé pour la tâche.
     if (m.depenseDuJour().atteint) {
-      rembourser();
-      m.compter("plafond_atteint");
-      reponse = "J'ai atteint ma limite du jour.";
-      echec = true;
+      reponse = echouer(ERREURS.plafond_jour);
       coupure = "jour";
       break;
     }
@@ -526,11 +531,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
     } catch (x) {
       // La passerelle injoignable ou en panne, ou un tour qui ne revient pas : comme une erreur, rien n'est facturé d'une
       // tâche qui n'a rien fait.
-      rembourser();
-      m.compter("passerelle_pannes");
-      if (x instanceof TourSansFin) m.compter("passerelle_delais");
-      reponse = "Je n'ai pas pu terminer pour le moment.";
-      echec = true;
+      reponse = echouer(x instanceof TourSansFin ? ERREURS.tour_sans_fin : ERREURS.passerelle_panne);
       break;
     }
     m.depenser(rep.cout);
@@ -560,9 +561,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
 
     if (rep.arret === "erreur" || rep.arret === "refus") {
       // Rien n'est facturé pour une tâche qui n'a pas pu se faire.
-      rembourser();
-      reponse = rep.arret === "refus" ? "Je ne peux pas faire cela." : "Je n'ai pas pu terminer pour le moment.";
-      echec = true;
+      reponse = echouer(rep.arret === "refus" ? ERREURS.tour_refus : ERREURS.tour_erreur);
       break;
     }
     const textes = rep.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : []));
@@ -584,6 +583,8 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
         arret = true;
         break;
       }
+      // Et avant chaque outil : une délégation l'a peut-être pris au nom de son agent, il revient à celui de cette boucle.
+      rafraichir(m, t.agent ?? 1);
       // Une question invalide, ou qui ne peut pas reprendre : le modèle le lit et continue.
       if (a.nom === DEMANDER_CHOIX && choix) {
         const v = validerChoix(a.entree);
@@ -716,6 +717,19 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
     }
     if (arret) break;
     nouveaux = [{ role: "titulaire", blocs: resultats.map(sansMegga) }];
+    // Le point de reprise de ce tour (orphelines.ts, noterPoint) : de quoi continuer au tour suivant, pour la tâche du clone.
+    if (profondeur === 0)
+      await noterPoint(m, {
+        tache: id,
+        rang: tour + 1,
+        fil,
+        garder: !((aLu || t.origine === "contenu") && (await boiteConnue(m))),
+        etat: {
+          tours: tour + 1, depense, route: route ?? null, credits, paye, recherches, trouves: [...trouves], vus: versEtat(vus),
+          ouverts: [...new Set(offerts.filter((o) => estTiers(o.nom)).map((o) => o.nom.slice(2, o.nom.indexOf("__"))))],
+          lu: { aLu, aLuTiers, aLuDocuments, aLuPieces, aLuPasse }, actions, nouveaux,
+        },
+      });
   }
   if (tour === toursMax) coupure = "tours";
   // Arrêtée pendant le dernier tour, quelle que soit la sortie de la boucle (les tours épuisés, une question, une panne) :
@@ -746,6 +760,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   // Le corps d'un mail de Gmail entre aussi par la demande elle-même (les brouillons, le jeu : origine « contenu »).
   // Une demande arrêtée ne reprendra jamais : son fil n'est pas gardé.
   const garderFil = !arret && fil && !((aLu || t.origine === "contenu") && (await boiteConnue(m)));
+  effacerPoints(m, id);
   m.sql(
     "UPDATE taches SET fil_c = ?, route = ?, etat = ?, credits = MAX(0, credits - ?) WHERE id = ?",
     garderFil ? await m.c(fil as string, `taches:${id}`) : null, route ?? null, arret ? "arretee" : "finie", t.cout - credits, id,

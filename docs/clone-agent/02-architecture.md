@@ -149,7 +149,11 @@ Ces tâches sont rangées dans la base de l'instance du titulaire et réveillée
 
 **Une instance arrêtée en plein travail** (un déploiement, une panne de la plateforme) perd la tâche qu'elle menait : elle vivait dans sa mémoire. À son réveil, avant toute requête, l'instance remet de l'ordre (`clone/src/titulaire/orphelines.ts`) : la tâche restée « en_cours » est close « interrompue » avec ses sous-tâches d'agent, son crédit est rendu si le journal et la file « À valider » montrent que rien n'est parti, une action dont l'appel n'était pas revenu est écrite « incertain » au journal, une reprise qui tournait est abandonnée, et la demande du titulaire rejoint la conversation, seule. Les propositions déjà déposées restent à valider. Un workflow ouvert garde son propre balayage.
 
-**Un appelant qui coupe** (la console abandonne après 120 s) n'arrête pas la tâche : l'instance la mène au bout, écrit la demande et la réponse dans la conversation et compte son crédit.
+**Le point de reprise** : après chaque tour, la tâche du clone garde son fil et l'état de sa boucle, chiffrés et publiés d'un bloc (la table `points_reprise`, retirée à la fin de la tâche ; jamais pour un fil qui ne serait pas gardé, un mail de Gmail lu). Au réveil, une orpheline dont le point est publié et dont rien n'a bougé depuis (ni action, ni proposition, ni tâche lancée) est seulement comptée (`orphelines_reprenables`), puis close comme les autres : la reprise automatique attend ce compte.
+
+**L'état « en cours »** (`GET /taches/en-cours`) porte une échéance, repoussée avant chaque tour et chaque outil (le délai d'un tour, plus une minute). Passée, la tâche ne se montre plus en cours, dans le moteur comme dans la console ; l'arrêt la trouve toujours. Pendant une délégation, l'état nomme l'agent qui travaille.
+
+**Un appelant qui coupe** (la console abandonne après 120 s) n'arrête pas la tâche : l'instance la mène au bout, écrit la demande et la réponse dans la conversation et compte son crédit. Un message ou une création d'agent peut porter un identifiant d'envoi (`?envoi=`, `clone/src/titulaire/envois.ts`) : renvoyé, il ne relance rien et rend la réponse déjà écrite, « en_cours » ou « inconnu » (l'instance s'est arrêtée pendant sa tâche). `GET /envoi` relit cet état sans rien relancer ; la console le fait après une coupure, et garde l'identifiant pour renvoyer le même message.
 
 ## Les modèles
 
@@ -164,6 +168,8 @@ Ces tâches sont rangées dans la base de l'instance du titulaire et réveillée
 Tout passe par **une passerelle unique**, seule sortie permise vers un modèle, qui classe, pseudonymise et refuse en cas de doute : la stratégie complète est dans [12-confidentialite.md](12-confidentialite.md).
 
 **Chaque appel de modèle a une échéance** (`clone/passerelle/src/delais.ts`) : 120 s par essai, 180 s pour tout l'appel, sur toutes les voies de la passerelle. Passée, l'appel rend une erreur comme une panne du modèle, et une requête restée sans réponse chez un fournisseur extérieur a pu être facturée : la dépense du jour de MEGGA la compte à son coût maximal, le titulaire ne paie rien. Le moteur borne aussi le tour entier (11 minutes, `DELAI_TOUR` dans `clone/src/titulaire/moteur.ts`) : la tâche finit en échec, son crédit rendu si rien n'est parti, et la file de l'instance repart.
+
+**Une seule reprise automatique**, à la passerelle, sur un statut passager reçu (408, 429, 500, 502, 503, 504 ; deux reprises au plus). Le moteur n'en fait aucune. Les deux voies extérieures diffèrent encore sur un 409, un délai et une coupure : la première, par son client, les réessaie et ne dit pas une coupure facturée ; la seconde ne les réessaie pas (écart relevé par `clone/test/erreurs.test.ts`, à trancher). Chaque erreur connue, son remboursement et ce que le titulaire en lit sont nommés une fois dans `clone/commun/erreurs.ts`.
 
 **Le secours DeepSeek** (`deepseek-v4-pro`, défaut des agents d'entreprise) n'est **pas** proposé par défaut pour un clone : les données d'une personne (mails, santé, finances, proches) ne doivent partir que chez un fournisseur que sa zone permet. Le secours sur refus de sécurité passe par `fallbacks` de l'API de la plateforme Claude (décision de Julien, [14](14-verifications-c1.md)) ; un secours en cas de panne reste à trancher.
 

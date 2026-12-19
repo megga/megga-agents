@@ -92,7 +92,7 @@ describe("l'arrêt pendant un appel de modèle", () => {
     const e = await enCours(jeton);
     expect(e.statut).toBe(200);
     // Ce qu'elle fait, pour la ligne du Journal : la demande, sur une ligne et coupée comme le titre d'une routine.
-    expect(e.corps).toEqual({ tache: expect.any(String), agent: 1, genre: "demande", quoi: couperTitre(demande) });
+    expect(e.corps).toEqual({ tache: expect.any(String), agent: 1, genre: "demande", quoi: couperTitre(demande), echeance: expect.any(Number) });
     expect((e.corps!.quoi as string).length).toBeLessThanOrEqual(49);
     const tache = e.corps!.tache as string;
     const a = await arreter(jeton, tache);
@@ -168,7 +168,8 @@ describe("l'arrêt pendant un appel de modèle", () => {
     const p = lancer(jeton, suite([["confier", { agent: 2, demande: suite([["chercher_mails", { requete: "zz-arret-4" }]]) }], ["chercher_mails", {}]]));
     await attendreRetenue();
     const e = (await enCours(jeton)).corps!;
-    expect(e.agent).toBe(1);
+    // L'agent qui travaille (lot 2 de solidité, arret.rafraichir) ; l'arrêt vise toujours la demande du clone.
+    expect(e.agent).toBe(2);
     expect((await arreter(jeton, e.tache)).statut).toBe(200);
     await relacher();
     const r = await p;

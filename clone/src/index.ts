@@ -21,6 +21,7 @@ import { zoneDe } from "./porte/zones";
 import type { Domaine, Genre, NiveauAutonomie } from "./titulaire/autonomie";
 import { egal, hmac } from "./titulaire/chiffrement";
 import { BORNES_DOCUMENTS } from "./titulaire/documents";
+import { FORME_ENVOI } from "./titulaire/envois";
 import { BORNES_PIECES, type RefusPiece, refusPiece } from "../commun/pieces";
 import { estMultipart, lireMultipart, MARGE_MULTIPART, reserverEnVol } from "./porte/pieces";
 import type { Titulaire } from "./titulaire/instance";
@@ -51,6 +52,17 @@ class Refus extends Error {
 /** L'identifiant d'une tâche, lu dans un corps (lot G) : la même forme que pour GET /trace. */
 function idTache(v: unknown): string {
   if (typeof v !== "string" || !/^[\w-]{1,100}$/.test(v)) throw new Refus("tache invalide");
+  return v;
+}
+
+/**
+ * L'identifiant d'un envoi rejouable (titulaire/envois.ts), lu dans l'adresse (`?envoi=`) : facultatif ; mal formé, refusé.
+ * Dans l'adresse plutôt que dans le corps : le même pour un JSON et pour un formulaire avec pièces.
+ */
+function envoiDe(r: Request): string | undefined {
+  const v = new URL(r.url).searchParams.get("envoi");
+  if (v === null) return undefined;
+  if (!FORME_ENVOI.test(v)) throw new Refus("envoi invalide");
   return v;
 }
 
@@ -159,6 +171,7 @@ const refusDePiece = (x: RefusPiece) => reponse({ erreur: x.erreur, champ: x.cha
  * règles du JSON ; vide, il faut au moins une pièce. Comme un dépôt de document, il compte dans les envois en cours.
  */
 async function demandeAvecPieces(r: Request, moi: DurableObjectStub<Titulaire>, titulaire: string, agent: number): Promise<Response> {
+  const envoi = envoiDe(r);
   const enCours = envoisEnCours.get(titulaire) ?? 0;
   if (enCours >= ENVOIS_SIMULTANES) return erreur("trop de messages : réessayez dans une minute", 429);
   // Le budget de l'isolat (porte/pieces.ts, PIECES_EN_VOL) : la taille annoncée, ou la plus grande permise sans annonce.
@@ -176,14 +189,14 @@ async function demandeAvecPieces(r: Request, moi: DurableObjectStub<Titulaire>, 
     if (!lu.pieces.length) {
       rendre();
       const t = texte(lu.texte, "texte");
-      if (agent === 1) return reponse(await moi.message(t));
-      const x = await moi.messageAgent(agent, t);
+      if (agent === 1) return reponse(await moi.message(t, "app", envoi));
+      const x = await moi.messageAgent(agent, t, envoi);
       return "statut" in x ? erreur(x.erreur, x.statut) : reponse(x);
     }
     const brut = typeof lu.texte === "string" ? lu.texte : "";
     if (brut.length > 4000) throw new Refus("texte trop long");
     // Les pièces partent avec l'appel (sérialisées à l'envoi) : la porte n'en garde plus rien pendant la tâche.
-    const appel = moi.messagePieces(agent, brut.trim(), lu.pieces);
+    const appel = moi.messagePieces(agent, brut.trim(), lu.pieces, envoi);
     lu.pieces = [];
     rendre();
     const x = await appel;
@@ -916,7 +929,12 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "POST /messages":
       // Avec des pièces jointes (lot H) : un corps multipart ; sinon le JSON { texte } d'avant.
       if (estMultipart(r)) return demandeAvecPieces(r, moi, ligne.id, 1);
-      return reponse(await moi.message(texte((await lireCorps(r)).texte, "texte")));
+      return reponse(await moi.message(texte((await lireCorps(r)).texte, "texte"), "app", envoiDe(r)));
+    // Ce qu'est devenu un envoi rejouable (titulaire/envois.ts), sans rien relancer : la console le relit après avoir coupé.
+    case "GET /envoi": {
+      const x = await moi.etatEnvoi(envoiDe(r) ?? "");
+      return x ? reponse(x) : erreur("introuvable", 404);
+    }
     // Arrêter une demande, choisir une option d'une question (lot G du multi-agents) : hors du débit des messages, et hors de
     // la file de l'instance (elles n'attendent pas la tâche qui tourne). L'identifiant d'une tâche va dans le corps.
     case "GET /taches/en-cours": {
@@ -949,7 +967,7 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "PUT /agents/:id": {
       // Une image importée de 400 Ko au plus, en base64 (un tiers de plus), dans un petit JSON.
       const c = await lireCorps(r, 600 * 1024);
-      const x = cle === "POST /agents" ? await moi.creerAgent(c) : await moi.modifierAgent(id, c);
+      const x = cle === "POST /agents" ? await moi.creerAgent(c, envoiDe(r)) : await moi.modifierAgent(id, c);
       return "agent" in x ? reponse(x.agent, cle === "POST /agents" ? 201 : 200) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
     }
     case "DELETE /agents/:id": {
@@ -1025,7 +1043,7 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "POST /agents/:id/messages": {
       if (estMultipart(r)) return demandeAvecPieces(r, moi, ligne.id, id);
-      const x = await moi.messageAgent(id, texte((await lireCorps(r)).texte, "texte"));
+      const x = await moi.messageAgent(id, texte((await lireCorps(r)).texte, "texte"), envoiDe(r));
       return "statut" in x ? erreur(x.erreur, x.statut) : reponse(x);
     }
     // Les routines (lot E du multi-agents) : une consigne qu'un agent mène seul, à heure dite.

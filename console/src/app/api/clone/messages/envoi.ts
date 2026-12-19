@@ -9,6 +9,11 @@ import { TC } from "@/lib/textes-clone";
 // le moteur reste juge. Seule la réponse revient (ni la route ni le détail des actions), avec ses cartes relues : les
 // applications à connecter (lib/clone-outils.ts) et les routines proposées (lib/clone-routines.ts). Un tour peut prendre du
 // temps : 2 minutes au plus.
+//
+// L'envoi rejouable (lot 2 de solidité du moteur, titulaire/envois.ts) : l'écran tire un identifiant par envoi (`?envoi=`) et le
+// garde pour réessayer le même texte. Il part avec le message ; le moteur rend alors ce qui est déjà écrit au lieu de relancer
+// une tâche. Après une coupure ou une panne, la route relit ce qu'est devenu l'envoi (GET /envoi) : sa réponse s'il est fini ;
+// 202 et son état (« en_cours », « inconnu ») s'il ne l'est pas, pour que l'écran guette la conversation sans dire d'erreur.
 
 const SANS_CACHE = { "cache-control": "no-store" };
 const DELAI_MS = 120_000;
@@ -33,6 +38,19 @@ export const ENVOIS_SIMULTANES = 2;
 const envoisEnCours = new Map<string, number>();
 
 export type Message = { texte: string } | { formulaire: FormData };
+
+/** La forme d'un identifiant d'envoi, celle que le moteur admet (titulaire/envois.ts). */
+export const FORME_ENVOI = /^[\w-]{8,64}$/;
+
+/** L'identifiant d'envoi de la requête (`?envoi=`) : absent, undefined ; mal formé, null (refusé). */
+export function envoiDe(requete: Request): string | undefined | null {
+  const v = new URL(requete.url).searchParams.get("envoi");
+  if (v === null) return undefined;
+  return FORME_ENVOI.test(v) ? v : null;
+}
+
+/** Ce qu'un envoi déjà reçu par le moteur est devenu, quand ce n'est pas une réponse : 202, sans cache. */
+const pasFini = (etat: "en_cours" | "inconnu") => Response.json({ etat }, { status: 202, headers: SANS_CACHE });
 
 const estFormulaire = (entete: string) => entete.split(";")[0].trim().toLowerCase() === "multipart/form-data";
 
@@ -178,6 +196,8 @@ function refusDePiece(e: unknown, avecPieces: boolean): Response | null {
  * prend une place parmi les ENVOIS_SIMULTANES du titulaire avant que son corps ne soit lu, et la rend à la fin.
  */
 export async function envoyerMessage(requete: Request, titulaire: string, chemin: string, o: { agent?: boolean } = {}): Promise<Response> {
+  const envoi = envoiDe(requete);
+  if (envoi === null) return refus(400, TC.erreurChamps);
   const avecPieces = estFormulaire(requete.headers.get("content-type") ?? "");
   if (avecPieces) {
     const n = envoisEnCours.get(titulaire) ?? 0;
@@ -186,7 +206,7 @@ export async function envoyerMessage(requete: Request, titulaire: string, chemin
   }
   try {
     const m = await messageDe(requete);
-    return m instanceof Response ? m : await envoyerAuClone(titulaire, chemin, m, o);
+    return m instanceof Response ? m : await envoyerAuClone(titulaire, chemin, m, { ...o, ...(envoi ? { envoi } : {}) });
   } finally {
     if (avecPieces) {
       const n = (envoisEnCours.get(titulaire) ?? 1) - 1;
@@ -196,22 +216,43 @@ export async function envoyerMessage(requete: Request, titulaire: string, chemin
   }
 }
 
+type Reponse = { reponse?: string; cartes?: unknown; attente?: unknown; rejoue?: unknown };
+
+/** La réponse du moteur rendue à l'écran ; un envoi rejoué qui n'est pas fini : 202 et son état. */
+function rendre(r: Reponse): Response {
+  if (r.rejoue === "en_cours" || r.rejoue === "inconnu") return pasFini(r.rejoue);
+  const cartes = cartesDuFil(r.cartes);
+  // Le clone qui attend (lot 3 de l'audit, 3.5) : l'écran se relit, l'avis de l'argent en tête et sans saisie.
+  const attente = typeof r.attente === "string" && /^[a-z]{1,20}$/.test(r.attente) ? { attente: r.attente } : {};
+  return Response.json({ reponse: typeof r.reponse === "string" ? r.reponse : "", ...(cartes.length ? { cartes } : {}), ...attente }, { headers: SANS_CACHE });
+}
+
+/** 5 secondes pour relire un envoi après une coupure : la réponse de l'écran n'attend presque pas plus. */
+const RELIRE_MS = 5_000;
+
+/**
+ * Ce qu'est devenu un envoi que la console a perdu de vue (coupure, panne) : rendu comme une réponse, ou null quand le moteur
+ * ne le connaît pas, l'a vu tomber en panne, ou ne répond pas (la panne d'avant reste).
+ */
+async function relireEnvoi(titulaire: string, envoi: string): Promise<Response | null> {
+  const r = await auClone<Reponse>(titulaire, `/envoi?envoi=${envoi}`, undefined, process.env, RELIRE_MS).catch(() => null);
+  if (!r || (r.rejoue !== "fini" && r.rejoue !== "en_cours" && r.rejoue !== "inconnu")) return null;
+  return rendre(r);
+}
+
 /**
  * Le message au clone (`chemin` : /messages, ou /agents/:id/messages), et sa réponse relue. Les refus : une pièce (son code et
  * son statut), trop de messages (429), un message refusé (400) ; pour un agent, introuvable (404) ou indisponible (409) ; une
- * panne sinon.
+ * panne sinon, sauf quand l'envoi relu (`envoi`) dit mieux.
  */
-export async function envoyerAuClone(titulaire: string, chemin: string, m: Message, o: { agent?: boolean } = {}): Promise<Response> {
+export async function envoyerAuClone(titulaire: string, chemin: string, m: Message, o: { agent?: boolean; envoi?: string } = {}): Promise<Response> {
+  const vers = o.envoi ? `${chemin}?envoi=${o.envoi}` : chemin;
   try {
-    type Reponse = { reponse?: string; cartes?: unknown; attente?: unknown };
     const r =
       "formulaire" in m
-        ? await auCloneFormulaire<Reponse>(titulaire, chemin, m.formulaire, process.env, DELAI_MS)
-        : await auClone<Reponse>(titulaire, chemin, { texte: m.texte }, process.env, DELAI_MS);
-    const cartes = cartesDuFil(r.cartes);
-    // Le clone qui attend (lot 3 de l'audit, 3.5) : l'écran se relit, l'avis de l'argent en tête et sans saisie.
-    const attente = typeof r.attente === "string" && /^[a-z]{1,20}$/.test(r.attente) ? { attente: r.attente } : {};
-    return Response.json({ reponse: typeof r.reponse === "string" ? r.reponse : "", ...(cartes.length ? { cartes } : {}), ...attente }, { headers: SANS_CACHE });
+        ? await auCloneFormulaire<Reponse>(titulaire, vers, m.formulaire, process.env, DELAI_MS)
+        : await auClone<Reponse>(titulaire, vers, { texte: m.texte }, process.env, DELAI_MS);
+    return rendre(r);
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;
     console.error(o.agent ? "message à un agent :" : "message au clone :", statut);
@@ -219,6 +260,8 @@ export async function envoyerAuClone(titulaire: string, chemin: string, m: Messa
     if (piece) return piece;
     if (statut === 429) return refus(429, TC.erreurTropVite);
     if (o.agent && (statut === 404 || statut === 409)) return refus(statut);
-    return statut === 400 ? refus(400) : refus(503);
+    if (statut === 400) return refus(400);
+    // Coupée ou en panne : la tâche a pu partir et aller au bout. L'envoi relu le dit.
+    return (o.envoi ? await relireEnvoi(titulaire, o.envoi) : null) ?? refus(503);
   }
 }

@@ -146,6 +146,9 @@ export default function NouvelAgent() {
   const [souci, setSouci] = useState<string | null>(null);
   const champPrenom = useRef<HTMLInputElement>(null);
   const champSpec = useRef<HTMLInputElement>(null);
+  // La création dont l'issue est douteuse (délai, panne) : son identifiant d'envoi, repris si la même est redemandée ; le moteur
+  // rend alors l'agent déjà né au lieu d'en créer un second (clone/src/titulaire/envois.ts).
+  const douteuse = useRef<{ cle: string; id: string } | null>(null);
   const champFichier = useRef<HTMLInputElement>(null);
   const racine = useRef<HTMLDivElement>(null);
   const cadre = useRef<HTMLDivElement>(null);
@@ -309,7 +312,11 @@ export default function NouvelAgent() {
           ? { catalogue: exact.id }
           : { libre: tape || A.generaliste };
       const img = image === "photo" && ph ? { type: "image/png", image: await photoFinale(ph) } : { mascotte: masc };
-      const r = await creer({ prenom: prenom.trim(), specialite, image: img });
+      const corps = { prenom: prenom.trim(), specialite, image: img };
+      const cle = JSON.stringify(corps);
+      const id = douteuse.current?.cle === cle ? douteuse.current.id : crypto.randomUUID();
+      const r = await creer(corps, id);
+      douteuse.current = !r.ok && r.douteux ? { cle, id } : null;
       if (!r.ok) {
         setSouci(r.erreur);
         return;
