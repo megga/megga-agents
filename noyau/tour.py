@@ -690,7 +690,7 @@ class Conversations(Envois, Autour):
                 relues = await self._traces_relues(personne) if trace is not None else ""
                 lignes, images = await self._pieces_recues(personne, pieces or [])
                 self._noter_fil(personne, "recu", "texte", texte)
-                vu = "\n".join([*([f"{BIEN_CHOISI}{bien}"] if bien else []), *lignes, texte])
+                vu = "\n".join([*lignes, texte])
                 bienvenue = self._bienvenue(role, texte) if premier else ""
                 if bienvenue and not accueils.est_salutation(texte):
                     bienvenue = accueils.presentation(bienvenue)
@@ -700,7 +700,10 @@ class Conversations(Envois, Autour):
                     try:
                         entendu = f"{vu}\n{accueils.APRES_ACCUEIL}" if bienvenue else vu
                         brute, echec = await asyncio.wait_for(
-                            self._executer(personne, f"{relues}\n\n{entendu}" if relues else entendu, role, images or None, brut=texte),
+                            # « Bien choisi : » reste la première ligne, avant les traces relues (consignes du panneau).
+                            self._executer(personne, "\n".join([*([f"{BIEN_CHOISI}{bien}"] if bien else []),
+                                                               f"{relues}\n\n{entendu}" if relues else entendu]),
+                                           role, images or None, brut=texte),
                             limite)
                     except asyncio.TimeoutError:
                         log.error("tour par API trop long (%s), abandonné après %.0f s", self.conf.id, limite)

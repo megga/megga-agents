@@ -2,7 +2,7 @@
 « Alix dans la gestion », fonctions refus(), question(), repondre(), choisirBien() et note « textes »).
 
 Elles entrent dans le Contexte du tour (noyau/agent.py, contexte_du_tour), et seulement pendant un tour ouvert du panneau
-(panneau.TOUR) : les consignes fixes du rôle ne changent pas, le cache d'Anthropic les relit telles quelles, et Alix sur
+(panneau.TOUR) : les consignes fixes du rôle ne changent pas, le cache du fournisseur du modèle les relit telles quelles, et Alix sur
 WhatsApp reste la même à l'octet près, réglage gestion.panneau allumé ou non (tests/test_panneau_consignes.py).
 
 En anglais comme la base (noyau/agent.py, REGLES) ; les phrases d'Alix en français, mot pour mot, avec l'apostrophe

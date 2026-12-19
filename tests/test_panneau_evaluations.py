@@ -10,7 +10,7 @@ Julien le lance lui-même, depuis la racine du dépôt :
 Sans MEGGA_EVAL=1 ou sans ANTHROPIC_API_KEY, les cas du niveau 2 sont sautés ; le test de construction (niveau 1) tourne
 toujours, avec un modèle de scénario, sans réseau. Une phrase fixe se compare au mot près (seules les espaces insécables
 sont ramenées à des espaces) ; le reste, sur les appels d'outils. Chaque cas fait un tour, quelques appels au modèle.
-Réglage gestion.panneau allumé (l'état visé : recherche_client a sa relance), cache d'Anthropic non écrit. Noms et
+Réglage gestion.panneau allumé (l'état visé : recherche_client a sa relance), cache du fournisseur non écrit. Noms et
 numéros d'essai seulement.
 """
 

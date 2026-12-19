@@ -1605,11 +1605,18 @@ def test_bien_choisi(tmp_path):
         r = ecrire(t, {"texte": "Et masque-la", "bien": "cologny-villa-lac"})
         t.portal.call(attendre(app))
         assert r.status_code == 200 and agents["gestionnaire"].appels[1][0].startswith("Bien choisi\u00a0: cologny-villa-lac\n")
+        # Avec des traces relues : « Bien choisi » reste la première ligne, le bloc <gestion> vient après.
+        assert tracer(t, {"texte": "Villa A masquée."}).status_code == 200
+        r = ecrire(t, {"texte": "Celle-ci", "bien": "cologny-villa-lac"})
+        t.portal.call(attendre(app))
+        dit = agents["gestionnaire"].appels[2][0]
+        assert r.status_code == 200 and dit.startswith("Bien choisi\u00a0: cologny-villa-lac\n") and "<gestion>" in dit
+        assert dit.index("<gestion>") > dit.index("Bien choisi") and dit.endswith("\n\nCelle-ci")
         # Un bien mal formé : 400, rien ne tourne.
         for mauvais in ("", "Villa-A", "-villa", "villa a", "a" * 121, 12, None, ["villa-a"], "villa/a"):
             r = ecrire(t, {"texte": texte, "tour": TOUR_B, "bien": mauvais})
             assert r.status_code == 400, mauvais
-    assert len(agents["gestionnaire"].appels) == 2
+    assert len(agents["gestionnaire"].appels) == 3
 
 
 def test_appels_signes(tmp_path):
