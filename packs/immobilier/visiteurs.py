@@ -28,8 +28,8 @@ from noyau.rappels import MOIS as MOIS_FR
 from noyau.whatsapp import chiffres
 
 from . import fiche as fiches
-from .annonces import (NOTES_LUES, Services, bien_public, court, derniere_fiche, fiche_du_site, notes_lues, prenom_du_courtier, nomme_la_rue,
-                       retenir_envoi, rue_de, slug_envoi, tour_de)
+from .annonces import (NOTES_LUES, Services, bien_public, court, derniere_fiche, etat_de_l_annonce, fiche_designee, fiche_du_site, notes_lues,
+                       prenom_du_courtier, nomme_la_rue, retenir_envoi, rue_de, slug_envoi, tour_de)
 from .blocage import bloquer_chez_meta
 from .gestion import GestionErreur
 from .reseau import (JOUR, Reseau, afficher_reference, criteres_de, decrire_bien, jour_court, norme, numero_international, plat,
@@ -823,9 +823,10 @@ class Visiteurs:
         numero, _ = await self.reseau.courtier()
         depuis = time.time() - jours * JOUR
         lus = await asyncio.to_thread(self.s.etats.lire, numero, "contacts_visiteurs") or []
+        # Un numéro seulement : un visiteur venu par un logiciel (api:<logiciel>:<identifiant>) n'a pas de numéro à appeler.
         appels = [{"personne": str(c["personne"]), "nom": str(c.get("nom") or ""), "quand": float(c["quand"])}
                   for c in lus if isinstance(c, dict) and c.get("personne") and isinstance(c.get("quand"), (int, float))
-                  and c["quand"] >= depuis]
+                  and c["quand"] >= depuis and numero_international(str(c["personne"])) == str(c["personne"])]
         return sorted(appels, key=lambda c: c["quand"])
 
     async def journal(self, jours: int = 1, qui: str = "", maximum: int = 40) -> dict | None:
@@ -995,28 +996,31 @@ class Visiteurs:
             # Pendant un tour ouvert du panneau de la gestion seulement (lot 5 du panneau, décision 4) : la dernière fiche
             # montrée part telle quelle, si elle a moins de 24 heures et vise ce bien (sans slug : celle d'un bien hors du
             # site). Sur WhatsApp, réglage allumé ou non, la fiche anonyme est composée comme avant.
-            # Une fiche gardée qui ne peut pas partir telle quelle (à la marque, ou qui nomme la rue) : pour un bien du site, la
-            # fiche anonyme est recomposée avec la commune pour adresse, dans sa langue et sans prix si elle l'était ; hors
-            # du site, le refus d'avant.
-            gardee, reglage = None, None
+            # Une fiche gardée qui ne peut pas partir telle quelle (à la marque, une adresse qui n'est pas la commune, ou une
+            # annonce changée depuis : prix, visibilité, site public) : pour un bien du site, la fiche anonyme est recomposée
+            # avec la commune pour adresse, dans sa langue et sans prix si elle l'était ; hors du site, le refus d'avant.
+            # Sans slug, la fiche d'un bien hors du site ne part que désignée : le texte nomme son titre (fiche_designee).
+            gardee, reglage, non_designee = None, None, False
             if fiche and tour_du_panneau.ouvert():
                 gardee = await asyncio.to_thread(derniere_fiche, s, moi, slug)
+                if gardee is not None and not slug and not fiche_designee(gardee, libre):
+                    gardee, non_designee = None, True
                 if gardee is not None and not gardee.get("client"):
                     gardee, reglage = None, (gardee if slug else None)
             if fiche and not slug and gardee is None:
-                raise ValueError("fiche : avec l'annonce du bien (slug ou référence)")
+                raise ValueError("fiche : avec l'annonce du bien (slug ou référence)"
+                                 + (" ; la dernière fiche montrée d'un bien hors du site, seulement si texte nomme son titre"
+                                    if non_designee else ""))
             if not slug and not libre and gardee is None:
                 raise ValueError("il faut une annonce (slug) ou un texte à envoyer")
             corps, secret, document, titre = libre, "", None, ""
-            if gardee is not None:
-                document = {"document": gardee["media"], "nom": gardee["nom"], "legende": court(gardee["legende"], 1024)}
-                titre = court(gardee["legende"], 200)
             if slug:
                 if not re.fullmatch(r"[a-z0-9-]{1,120}", slug):
                     raise ValueError("slug : l'identifiant d'une annonce")
                 try:
                     # La commune du bien : son adresse ne part jamais au client (décision du 18.12.2026).
-                    annonce = (await s.gestion.appel(compte, "GET", f"/annonces/{slug}")).get("annonce") or {}
+                    lu_annonce = await s.gestion.appel(compte, "GET", f"/annonces/{slug}")
+                    annonce = lu_annonce.get("annonce") or {}
                     if not fiche:
                         f = (await s.gestion.appel(compte, "GET", f"/annonces/{slug}/fiche", params={"langue": langue})).get("fiche") or {}
                         acces = await s.gestion.appel(compte, "GET", f"/annonces/{slug}/acces")
@@ -1026,11 +1030,13 @@ class Visiteurs:
                 if not commune:
                     raise ValueError("cette annonce n'a pas de commune : rien n'est préparé")
                 public = bien_public(s, slug)
+                if gardee is not None and gardee.get("etat") != etat_de_l_annonce(s, slug, lu_annonce):
+                    gardee, reglage = None, gardee  # l'annonce a changé depuis la fiche montrée : recomposée
                 facons = [] if public else rue_de(annonce.get("adresse"), commune)
                 if nomme_la_rue(libre, facons):
                     raise ValueError("ton message nomme la rue du bien : rien n'est préparé. Réécris-le sans la rue, avec la commune")
                 if gardee is not None:
-                    pass  # la fiche montrée dans le panneau, telle quelle
+                    pass  # la fiche montrée dans le panneau, telle quelle (plus bas)
                 elif fiche:
                     if reglage is None:
                         pdf, fichier, lue = await fiche_du_site(s, compte, slug, "anonyme", langue, False, commune=commune)
@@ -1061,6 +1067,9 @@ class Visiteurs:
                     titre = court(f.get("titre"), 200)
                     annonce_texte = "\n".join(l for l in lignes if l)
                     corps = f"{libre}\n\n{annonce_texte}" if libre else annonce_texte
+            if gardee is not None:
+                document = {"document": gardee["media"], "nom": gardee["nom"], "legende": court(gardee["legende"], 1024)}
+                titre = court(gardee["legende"], 200)
             if document:
                 sujet = "a property brochure" if langue == "en" else "la fiche d'un bien"
             else:

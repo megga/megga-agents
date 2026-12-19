@@ -528,10 +528,15 @@ def test_hors_site_part(tmp_path, monkeypatch):
     m = monde_du_panneau(tmp_path, monkeypatch, avec_panneau(CONF_WA))
     run(dans_le_panneau(TOUR_P, lambda: asyncio.to_thread(garder_derniere_fiche, m.s, GREG, "MEDIA9", "villa-du-lac.pdf",
                                                           "Villa au bord du lac", "", client=True)))
-    pret, _ = run(dans_le_panneau(TOUR_Q, preparer_fiche(m, "h1", texte="Bonjour Anne, voici la villa.")))
+    # Sans slug, la fiche gardée n'est pas désignée par « la villa » : le refus d'avant, rien de préparé.
+    with pytest.raises(ValueError, match="fiche : avec l'annonce du bien.*seulement si texte nomme son titre"):
+        run(dans_le_panneau(TOUR_Q, preparer_fiche(m, "h0", texte="Bonjour Anne, voici la villa.")))
+    assert m.etats.lire(GREG, "envoi_a_confirmer") is None
+    # Le texte nomme son titre (accents et ponctuation à part) : elle part.
+    pret, _ = run(dans_le_panneau(TOUR_Q, preparer_fiche(m, "h1", texte="Bonjour Anne, voici la villa au bord du lac.")))
     assert pret.startswith("À confirmer (envoi à Anne Essai, +41790000002) : la dernière fiche PDF montrée (villa-du-lac.pdf)")
     envoi = m.etats.lire(GREG, "envoi_a_confirmer")
-    assert envoi["document"]["document"] == "MEDIA9" and envoi["slug"] == "" and envoi["texte"] == "Bonjour Anne, voici la villa."
+    assert envoi["document"]["document"] == "MEDIA9" and envoi["slug"] == "" and envoi["texte"] == "Bonjour Anne, voici la villa au bord du lac."
     assert m.composees == [] and not any(a[1].startswith("/annonces") for a in m.site.appels)
     # Les contrôles du numéro restent : un gestionnaire, jamais.
     with pytest.raises(ValueError, match="gestionnaire"):
@@ -540,7 +545,75 @@ def test_hors_site_part(tmp_path, monkeypatch):
     for gardee in ({**m.etats.lire(GREG, CLE_DERNIERE_FICHE), "client": False}, None):
         m.etats.ecrire(GREG, CLE_DERNIERE_FICHE, gardee)
         with pytest.raises(ValueError, match="fiche : avec l'annonce du bien"):
-            run(dans_le_panneau(TOUR_Q, preparer_fiche(m, "h3")))
+            run(dans_le_panneau(TOUR_Q, preparer_fiche(m, "h3", texte="Voici la villa au bord du lac.")))
+
+
+def test_sans_slug_le_fichier_designe(tmp_path, monkeypatch):
+    """Sans slug, le nom du fichier gardé (sans .pdf) désigne aussi la fiche ; un titre d'un seul mot ne désigne rien."""
+    m = monde_du_panneau(tmp_path, monkeypatch, avec_panneau(CONF_WA))
+    run(dans_le_panneau(TOUR_P, lambda: asyncio.to_thread(garder_derniere_fiche, m.s, GREG, "MEDIA9", "villa-du-lac-en.pdf",
+                                                          "Lakeside villa", "", client=True)))
+    pret, _ = run(dans_le_panneau(TOUR_Q, preparer_fiche(m, "d1", texte="Here is villa-du-lac.")))
+    assert "(villa-du-lac-en.pdf) partira telle quelle" in pret
+    run(dans_le_panneau(TOUR_P, lambda: asyncio.to_thread(garder_derniere_fiche, m.s, GREG, "MEDIA8", "villa.pdf", "Villa", "",
+                                                          client=True)))
+    with pytest.raises(ValueError, match="fiche : avec l'annonce du bien"):
+        run(dans_le_panneau(TOUR_Q, preparer_fiche(m, "d2", texte="Voici la villa.")))
+
+
+def test_hors_site_non_anonyme_pas_client(tmp_path, monkeypatch):
+    """Une fiche hors du site faite de photos et de textes du courtier, sans plaquette ni page : montrée dans le panneau,
+    elle ne part telle quelle que si elle passe le contrôle anonyme (un téléphone dans la description : non) et que ses
+    textes ne nomment pas la rue."""
+    from test_fiche_document_16_12 import hors_du_site
+
+    o, s, _ = hors_du_site(tmp_path, monkeypatch)
+    propre = "Une villa lumineuse ouverte sur le lac et les Alpes, avec un grand jardin."
+    for tour, description, client in (("n1", propre, True),
+                                      ("n2", propre + " Visites au +41 22 000 11 11.", False)):
+        run(dans_le_panneau(TOUR_P, lambda: o["fiche_pdf"]("anonyme", "fr", Tour(GREG, tour), medias=[2, 3],
+                                                          titre="Villa à Cologny", description=description)))
+        assert s.etats.lire(GREG, CLE_DERNIERE_FICHE)["client"] is client, tour
+    # Une adresse qui n'est pas vide (pas de commune hors du site) : pas telle quelle non plus.
+    run(dans_le_panneau(TOUR_P, lambda: o["fiche_pdf"]("anonyme", "fr", Tour(GREG, "n3"), medias=[2, 3], titre="Villa à Cologny",
+                                                      adresse="Résidence Les Hauts, Champel", description=propre)))
+    assert s.etats.lire(GREG, CLE_DERNIERE_FICHE)["client"] is False
+
+
+def test_residence_recomposee(tmp_path, monkeypatch):
+    """Une adresse sans rue lisible (une résidence, un quartier) n'est pas la commune : la fiche gardée ne part pas telle
+    quelle, la fiche anonyme est recomposée avec la commune pour adresse."""
+    villa = {**BIENS_P[0], "adresse": "Résidence Les Hauts, Champel"}
+    m = monde_du_panneau(tmp_path, monkeypatch, avec_panneau(CONF_WA))
+    monkeypatch.setattr(test_lot7_4, "ANNONCES", [villa, *BIENS_P[1:]])
+    run(dans_le_panneau(TOUR_P, lambda: m.a["fiche_pdf"]("anonyme", "fr", Tour(GREG, "c1"), slug="cologny-villa-lac")))
+    assert m.composees[-1][0]["adresse"] == "Résidence Les Hauts, Champel"
+    assert m.etats.lire(GREG, CLE_DERNIERE_FICHE)["client"] is False
+    pret, _ = run(dans_le_panneau(TOUR_Q, preparer_fiche(m, "c2", slug="cologny-villa-lac")))
+    assert APERCU_ANONYME in pret and len(m.composees) == 2
+    assert m.composees[-1][0]["adresse"] == "Cologny" and "Résidence" not in json.dumps(m.composees[-1][0], ensure_ascii=False)
+
+
+def test_prix_change_recompose(tmp_path, monkeypatch):
+    """La fiche d'un site public, gardée : le prix de l'annonce change après sa composition, elle est recomposée (anonyme,
+    sans prix comme celle montrée) ; inchangée, elle part telle quelle."""
+    m = monde_du_panneau(tmp_path, monkeypatch, avec_panneau(CONF_WA))
+    run(dans_le_panneau(TOUR_P, lambda: m.a["fiche_pdf"]("anonyme", "fr", Tour(GREG, "x1"), slug="marbella-villa-olie",
+                                                         sans_prix=True)))
+    gardee = m.etats.lire(GREG, CLE_DERNIERE_FICHE)
+    assert gardee["client"] is True
+    pret, _ = run(dans_le_panneau(TOUR_Q, preparer_fiche(m, "x2", slug="marbella-villa-olie")))
+    assert "partira telle quelle" in pret and len(m.composees) == 1
+    monkeypatch.setattr(test_lot7_4, "ANNONCES", [BIENS_P[0], {**BIENS_P[1], "prix": "EUR 1’000’000"}, *BIENS_P[2:]])
+    pret, _ = run(dans_le_panneau(TOUR_Q, preparer_fiche(m, "x3", slug="marbella-villa-olie")))
+    assert APERCU_ANONYME in pret and len(m.composees) == 2 and m.composees[-1][1:] == ("anonyme", True)
+    assert m.etats.lire(GREG, "envoi_a_confirmer")["document"]["document"] == "MEDIA2"
+    assert gardee["etat"]["prix"] == BIENS_P[1]["prix"]
+    # Masquée depuis : recomposée aussi.
+    m.etats.ecrire(GREG, CLE_DERNIERE_FICHE, gardee)
+    monkeypatch.setattr(test_lot7_4, "ANNONCES", [BIENS_P[0], {**BIENS_P[1], "masquee": True}, *BIENS_P[2:]])
+    run(dans_le_panneau(TOUR_Q, preparer_fiche(m, "x4", slug="marbella-villa-olie")))
+    assert len(m.composees) == 3
 
 
 def test_autre_bien_recompose(tmp_path, monkeypatch):
@@ -614,4 +687,12 @@ def test_fiche_pour_client(tmp_path, monkeypatch):
     assert not fiche_pour_client(m.s, "cologny-villa-lac", "anonyme", rue)
     assert fiche_pour_client(m.s, "marbella-villa-olie", "anonyme", rue)  # un site public montre déjà l'adresse
     assert not fiche_pour_client(m.s, "marbella-villa-olie", "marque", commune)
-    assert fiche_pour_client(m.s, "", "anonyme", commune) and not fiche_pour_client(m.s, "", "anonyme", rue)
+    # Une résidence ou un quartier n'est pas la commune ; la commune seule, oui.
+    residence = {"adresse": "Résidence Les Hauts, Champel"}
+    assert not fiche_pour_client(m.s, "cologny-villa-lac", "anonyme", residence, "Cologny")
+    assert fiche_pour_client(m.s, "cologny-villa-lac", "anonyme", commune, "Cologny")
+    assert fiche_pour_client(m.s, "cologny-villa-lac", "anonyme", {"adresse": ""}, "Cologny")
+    assert not fiche_pour_client(m.s, "cologny-villa-lac", "anonyme", commune)
+    # Hors du site, pas de commune : l'adresse vide seulement.
+    assert fiche_pour_client(m.s, "", "anonyme", {"adresse": ""}) and not fiche_pour_client(m.s, "", "anonyme", rue)
+    assert not fiche_pour_client(m.s, "", "anonyme", commune) and not fiche_pour_client(m.s, "", "anonyme", residence)

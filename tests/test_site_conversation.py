@@ -1619,7 +1619,10 @@ def test_appels_signes(tmp_path):
     # L'état du courtier (Greg, celui de la vitrine) : un visiteur de 3 jours, un de 8 jours.
     m.etats.ecrire(GREG, "contacts_visiteurs", [
         {"personne": "+41790001112", "nom": "Marc Essai", "profil": "acheteur", "quand": maintenant - 8 * 86_400},
-        {"personne": "+41790001111", "nom": "Anne Essai", "profil": "locataire", "quand": maintenant - 3 * 86_400}])
+        {"personne": "+41790001111", "nom": "Anne Essai", "profil": "locataire", "quand": maintenant - 3 * 86_400},
+        # Un visiteur venu par un logiciel, et une personne qui n'est pas un numéro : aucun appel à faire.
+        {"personne": "api:crm-essai:41790001111", "nom": "Paul Essai", "profil": "acheteur", "quand": maintenant - 2 * 86_400},
+        {"personne": "41790001111", "nom": "Léa Essai", "profil": "acheteur", "quand": maintenant - 86_400}])
     with TestClient(app) as t:
         r = t.get("/site/appels", headers=signe_v3(chemin="/site/appels"))
         assert r.status_code == 200, r.text
