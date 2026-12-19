@@ -31,6 +31,11 @@ CHEMIN = re.compile(
     # groupe d'une note (contrat des groupes). Les routes qui renomment, défont ou jettent un groupe restent fermées à Alix.
     r"|notes(?:/(?:n[0-9a-f]{12}|fr[0-9a-f]{10})(?:/(?:corbeille|restaurer|ajouts|rappel|groupe))?)?|notes/groupes)"
 )
+# Une pièce déposée dans le panneau d'Alix (lot 4 du panneau, gestion/alix-pieces.mjs du site) : ses octets, lus par
+# l'aiguillage des envois (noyau/panneau.py) ; la gestion ne la sert qu'au compte dont le panneau est ouvert.
+PIECE_DU_PANNEAU = re.compile(r"/alix/pieces/p[0-9a-f]{24}")
+# Une pièce du panneau, au plus : un PDF de 30 Mo (POIDS_DOCUMENT de la gestion).
+PIECE_MAX = 30 * 1024 * 1024
 
 
 class GestionErreur(Exception):
@@ -91,12 +96,17 @@ class Gestion:
         return donnees if isinstance(donnees, dict) else {"donnees": donnees}
 
     async def octets(self, compte: str, chemin: str, maximum: int = 15_000_000) -> bytes:
-        """Un fichier du site lu sous la gestion (une photo : /gestion/images/<fichier>)."""
-        if not chemin.startswith("/gestion/") or ".." in chemin or re.search(r"[?#%\s\\]", chemin):
+        """Un fichier du site lu sous la gestion (une photo : /gestion/images/<fichier>), ou une pièce déposée dans le
+        panneau d'Alix (/alix/pieces/<clé>, sous l'API de la gestion)."""
+        if PIECE_DU_PANNEAU.fullmatch(chemin):
+            adresse = f"{self._url}/api/gestion{chemin}"
+        elif not chemin.startswith("/gestion/") or ".." in chemin or re.search(r"[?#%\s\\]", chemin):
             raise GestionErreur(400, "chemin de fichier")
+        else:
+            adresse = f"{self._url}{chemin}"
         try:
             async with httpx.AsyncClient(transport=self._transport, timeout=self._delai) as c:
-                r = await c.get(f"{self._url}{chemin}", headers=self._entetes(compte))
+                r = await c.get(adresse, headers=self._entetes(compte))
         except httpx.HTTPError as e:
             raise GestionErreur(0, f"la gestion ne répond pas ({type(e).__name__})") from e
         if r.status_code >= 400 or len(r.content) > maximum:

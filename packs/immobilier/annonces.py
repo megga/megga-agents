@@ -37,6 +37,8 @@ from . import fiche_blocs
 from . import garde
 from . import lien as liens
 from . import photos_pdf
+from noyau import panneau
+
 from .gestion import Gestion, GestionErreur
 from .redaction import CANDIDATES, FIN_COUPEE, LANGUES, PDF_LU_MAX, controler_traduction, decouper_transcription, langue_de, type_image
 
@@ -494,6 +496,11 @@ async def photo_du_site(s: Services, compte: str, chemin: str) -> bytes | None:
     return None
 
 
+def a_regarder(sources: list, voulues: int | None) -> int:
+    """Le nombre de photos que lire_photos va lire : l'étape « photos » du panneau d'Alix (noyau/panneau.py)."""
+    return min(len(sources), voulues or len(sources))
+
+
 def a_lire(maximum: int | None, choisir: bool) -> int | None:
     """Combien de photos lire : toutes ; ou, si moins sont demandées, de quoi choisir les plus belles parmi celles que
     le modèle regarde (les CANDIDATES premières), ou les premières dans leur ordre."""
@@ -804,6 +811,7 @@ async def fiche_du_site(s: Services, compte: str, slug: str, version: str, langu
             raise fiches.FicheRefusee(f"la fiche n'est pas envoyée : {raison}. Dis-le au courtier : qu'il la retire de la "
                                       "fiche (modifier_fiche), puis l'envoi se refait.", raison)
     toutes = fiche.get("photos") or []
+    panneau.etape("photos", a_regarder(toutes[:PHOTOS_FICHE], a_lire(maximum, choisir)))
     photos, illisibles, lourdes, non_traitees = await lire_photos(lambda chemin: photo_du_site(s, compte, chemin),
                                                                   toutes[:PHOTOS_FICHE], a_lire(maximum, choisir))
     photos = await mettre_en_ordre(s, photos, maximum, choisir)
@@ -812,6 +820,7 @@ async def fiche_du_site(s: Services, compte: str, slug: str, version: str, langu
         if enregistree:
             await controler_anonyme(s, fiche, fiches.noms_d_agence([], s.marque), version, sans_prix,
                                     await personnes_de_l_agence(s, compte))
+    panneau.etape("page")
     pdf = await fiches.composer(fiche, photos, s.modele_fiche, version, sans_prix, s.marque)
     if noter:
         noter_defauts(s, pdf, slug)
@@ -3377,6 +3386,7 @@ def outils(s: Services) -> list:
                     return None
 
             rangs: list[int] = []  # le rang dans `lot` de chaque photo lue : ses médias pour la fiche gardée
+            panneau.etape("photos", a_regarder(lot, a_lire(maximum, choisir)))
             photos, illisibles, lourdes, non_traitees = await lire_photos(media_ou_rien, lot, a_lire(maximum, choisir), rangs)
             if not photos:
                 raise ValueError("aucune des photos reçues ne se lit : demande-les de nouveau au courtier")
@@ -3456,6 +3466,7 @@ def outils(s: Services) -> list:
             if not textes["titre"] or (not description_pdf and len(textes["description"]) < 20):
                 if s.redactrice is None:
                     raise ValueError("donne un titre et une description, ou demande-les au courtier")
+                panneau.etape("texte")
                 r = garde.nettoyer(await s.redactrice.rediger(faits_fiche, notes, photos[:PHOTOS_REDACTION], texte_pdf=texte_pdf))
                 ecrits = {k: r[f"{k}{suffixe}"] for k in ("titre", "accroche") if not textes[k]}
                 if not description_pdf and len(textes["description"]) < 20:
@@ -3548,6 +3559,7 @@ def outils(s: Services) -> list:
                     pertes.append(controles_de_page(page_lue))
             lues = photos
             photos = await mettre_en_ordre(s, photos, maximum, choisir)
+            panneau.etape("page")
             pdf = await fiches.composer(fiche, photos, s.modele_fiche, version, sans_prix, s.marque)
             # La fiche composée, gardée pour la personne une fois partie (plus bas) : les médias de ses photos dans leur ordre.
             ordre = rangs_ordonnes(lues, photos)
@@ -3777,6 +3789,7 @@ def outils(s: Services) -> list:
                     return None
 
             rangs: list[int] = []
+            panneau.etape("photos", a_regarder(lot, maximum))
             lues, illisibles, lourdes, non_traitees = await lire_photos(media_ou_rien, lot, maximum, rangs)
             if not lues:
                 raise ValueError("aucune des photos de la fiche ne se lit plus : demande-les de nouveau au courtier")
@@ -3784,6 +3797,7 @@ def outils(s: Services) -> list:
             if version == "anonyme":
                 await controler_anonyme(s, composee, await noms_hors_site(personne, gardee.get("source")), version, sans_prix_,
                                         await personnes_de_l_agence(s, compte))
+            panneau.etape("page")
             pdf = await fiches.composer(composee, lues, s.modele_fiche, version, sans_prix_, s.marque)
             noter_defauts(s, pdf, "fiche modifiée")
             nom = fiches.nom_de_fichier(composee.get("titre"), c["langue"])
