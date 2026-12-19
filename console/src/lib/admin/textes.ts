@@ -753,6 +753,7 @@ export const TA = {
     plafond: "Plafond du jour atteint",
     reponse_lente: "Réponse lente",
     fiche_defaut: "Fiche PDF imparfaite",
+    fil_echec: "Message non gardé au fil",
     conteneur_demarrage: "Panne au démarrage du conteneur",
     conteneur_transmission: "Panne de transmission au conteneur",
     conteneur_rappels: "Panne des rappels du conteneur",
