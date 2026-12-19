@@ -1,7 +1,7 @@
 """Le tour du panneau d'Alix de la gestion (POST /site/conversation, lot 2 du panneau, 18.12.2026).
 
 Pendant ce tour seulement, TOUR porte {"tour": <32 hex venus de la gestion>, "personne", "compte", "refs": [chemins
-appelés], "pieces", "messages", "etapes", "televerses", "ouvert"} (dans_le_tour). Gestion.appel et
+appelés], "liste": [slugs montrés], "pieces", "messages", "etapes", "televerses", "ouvert"} (dans_le_tour). Gestion.appel et
 Gestion.octets (packs/immobilier/gestion.py) y lisent l'identifiant et l'envoient en en-tête x-alix-tour ; la gestion marque
 de ce tour les actions qu'elle écrit. Les chemins notés par Gestion.appel deviennent les cartes de la réponse.
 
@@ -30,6 +30,8 @@ TOUR: ContextVar[dict | None] = ContextVar("alix_tour_du_panneau", default=None)
 
 FORME_DU_TOUR = re.compile(r"[0-9a-f]{32}")
 CARTES_MAX = 4
+# Les biens d'une liste de cartes (montrer_biens pendant un tour ouvert, lot 5 du panneau, décision 2) : 25 au plus.
+LISTE_MAX = 25
 
 # Les mêmes formes que CHEMIN (packs/immobilier/gestion.py) : un bien, une recherche de client, et ce qui les suit.
 _BIEN = re.compile(r"/annonces/([a-z0-9][a-z0-9-]{0,119})(?:/[a-z-]+)?")
@@ -52,14 +54,55 @@ def dans_le_tour(tour: str, personne: str = "", compte: str = ""):
     (`ouvert` faux) : une tâche lancée pendant le tour et qui envoie après le retrouve fermé. Sans `personne`, rien
     n'est gardé pour le panneau. `compte` : le compte du site signé par la gestion pour ce tour ; seules ses pièces
     déposées se lisent (Aiguillage._piece_du_panneau)."""
-    t = {"tour": tour, "personne": personne, "compte": compte, "refs": [], "pieces": [], "messages": [], "etapes": [],
-         "televerses": {}, "ouvert": True}
+    t = {"tour": tour, "personne": personne, "compte": compte, "refs": [], "liste": [], "pieces": [], "messages": [],
+         "etapes": [], "televerses": {}, "ouvert": True}
     jeton = TOUR.set(t)
     try:
         yield
     finally:
         t["ouvert"] = False
         TOUR.reset(jeton)
+
+
+def ouvert() -> bool:
+    """Vrai pendant un tour ouvert du panneau ; faux hors tour (WhatsApp, /api/messages) et après sa fermeture. Les outils
+    qui changent dans le seul tour du panneau (lot 5, décision 2) ne lisent que ceci."""
+    t = TOUR.get()
+    return isinstance(t, dict) and bool(t.get("ouvert"))
+
+
+def crochet_du_panneau(run_output) -> None:
+    """Crochet de sortie d'Agno, dans le seul tour du panneau : Agno colle sans séparateur le texte que le modèle écrit
+    avant chaque appel d'outil (« Lequel ?Lequel ? »). La réponse est le texte du dernier message de l'assistant, celui
+    qui suit le dernier appel d'outil ; sans lui (vide, ou un appel d'outil en dernier), elle reste telle quelle. Hors du
+    tour du panneau (WhatsApp, /api/messages), rien ne change."""
+    if not ouvert() or not isinstance(getattr(run_output, "content", None), str):
+        return
+    assistants = [m for m in getattr(run_output, "messages", None) or [] if getattr(m, "role", None) == "assistant"]
+    if not assistants or getattr(assistants[-1], "tool_calls", None):
+        return
+    dernier = assistants[-1].get_content_string() if hasattr(assistants[-1], "get_content_string") else assistants[-1].content
+    if isinstance(dernier, str) and dernier.strip():
+        run_output.content = dernier
+
+
+def noter_liste(slugs: list[str]) -> None:
+    """Les biens d'une liste de cartes, pendant un tour ouvert : à la suite de ceux déjà notés, dans l'ordre, sans doublon,
+    LISTE_MAX au plus ; hors tour, rien."""
+    if not ouvert():
+        return
+    t = TOUR.get()
+    for slug in slugs:
+        if len(t["liste"]) >= LISTE_MAX:
+            break
+        if isinstance(slug, str) and slug and slug not in t["liste"]:
+            t["liste"].append(slug)
+
+
+def liste() -> list[str]:
+    """Les biens de la liste de cartes du tour ; hors tour, []."""
+    t = TOUR.get()
+    return list(t.get("liste") or []) if isinstance(t, dict) else []
 
 
 def etape(code: str, n: int = 0) -> None:

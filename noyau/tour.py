@@ -60,6 +60,9 @@ COTE_REDUIT = 2048
 # chacune coupée (POST /site/conversation/trace en prend 500 caractères au plus).
 TRACES_RELUES = 5
 TRACE_RELUE = 500
+# La première ligne d'un message du panneau dont le bien a été choisi parmi des cartes (lot 5 du panneau, décision 9), telle
+# que les consignes du panneau la nomment (noyau/panneau_consignes.py) : espace insécable avant les deux-points.
+BIEN_CHOISI = "Bien choisi\u00a0: "
 ECRIT = 20.0  # WhatsApp retire « en train d'écrire » après 25 s : relancé toutes les 20 s (D7)
 
 
@@ -645,7 +648,7 @@ class Conversations(Envois, Autour):
 
     async def repondre_api(self, personne: str, texte: str, role: str = "public", *, noter_contact: bool = True,
                            trace: dict | None = None, delai: float | None = None,
-                           pieces: list | None = None) -> tuple[str, bool] | None:
+                           pieces: list | None = None, bien: str = "") -> tuple[str, bool] | None:
         """Un tour demandé par un logiciel (noyau/api.py) : la réponse est rendue, rien ne part sur WhatsApp.
 
         Pas de regroupement d'attente (le logiciel envoie un message entier), pas de rappels. Les tours d'une
@@ -665,6 +668,9 @@ class Conversations(Envois, Autour):
         reçus (_pieces_recues) ; leurs lignes précèdent le message, comme sur WhatsApp, et les photos sont données à voir.
         Annulé (le panneau arrête le tour), il lève CancelledError : aucune réponse n'entre au fil, et le tour de la
         personne est libéré.
+
+        Lot 5 du panneau : `bien`, le slug d'un bien choisi parmi les cartes du panneau. Le modèle lit « Bien choisi : <slug> »
+        en première ligne du message, avant les lignes des pièces ; le fil garde le texte seul.
         """
         limite = self.delai_api if delai is None else delai
         lance = asyncio.current_task()
@@ -694,7 +700,10 @@ class Conversations(Envois, Autour):
                     try:
                         entendu = f"{vu}\n{accueils.APRES_ACCUEIL}" if bienvenue else vu
                         brute, echec = await asyncio.wait_for(
-                            self._executer(personne, f"{relues}\n\n{entendu}" if relues else entendu, role, images or None, brut=texte),
+                            # « Bien choisi : » reste la première ligne, avant les traces relues (consignes du panneau).
+                            self._executer(personne, "\n".join([*([f"{BIEN_CHOISI}{bien}"] if bien else []),
+                                                               f"{relues}\n\n{entendu}" if relues else entendu]),
+                                           role, images or None, brut=texte),
                             limite)
                     except asyncio.TimeoutError:
                         log.error("tour par API trop long (%s), abandonné après %.0f s", self.conf.id, limite)

@@ -840,6 +840,10 @@ FICHES_PAR_COMPTE = 10  # et au plus tant par compte (décision B de Julien du 1
 PLAFOND_DUREE = 60
 REGLAGES_GARDES = 30  # les réglages du dernier envoi de fiche, par annonce (fiche_reglages)
 CLE_FICHE_HORS_SITE = "fiche_hors_site"
+# La dernière fiche montrée dans le panneau de la gestion (lot 5 du panneau, décision 4) : envoyer_a_un_contact(fiche=True)
+# la reprend telle quelle pendant 24 heures, pour le même bien.
+CLE_DERNIERE_FICHE = "derniere_fiche"
+DERNIERE_FICHE_S = 24 * 3600
 
 
 class FicheModifiee(ValueError):
@@ -1006,6 +1010,72 @@ def retenir_reglages(s: Services, personne: str, slug: str, version: str, sans_p
             e.ecrire("fiche_reglages", dict(sorted(tous.items(), key=lambda x: x[1].get("quand") or 0)[-REGLAGES_GARDES:]))
     except Exception as e:  # noqa: BLE001
         logging.getLogger("megga").warning("réglages de la fiche non gardés (%s)", type(e).__name__)
+
+
+def garder_derniere_fiche(s: Services, personne: str, media: str, nom: str, legende: str, slug: str, *, client: bool = False,
+                          langue: str = "fr", sans_prix: bool = False, etat: dict | None = None) -> None:
+    """La fiche qui vient d'être montrée dans un tour ouvert du panneau (fiche_pdf, modifier_fiche), dans l'état de la
+    personne : une seule, la plus récente. `media` : l'identifiant chez Meta rendu par televerser (valable 30 jours) ;
+    `slug` vide pour un bien hors du site. `client` : elle peut partir telle quelle à un client (fiche_pour_client) ;
+    sinon envoyer_a_un_contact recompose la fiche anonyme du bien, avec la commune pour adresse, dans sa `langue` et
+    `sans_prix`. `etat` : l'état de l'annonce à la composition (etat_de_l_annonce) ; changé à l'envoi, la fiche est
+    recomposée. Hors d'un tour ouvert du panneau (WhatsApp), rien n'est écrit. Une panne de l'état ne change rien."""
+    if not panneau.ouvert() or not media:
+        return
+    try:
+        s.etats.ecrire(personne, CLE_DERNIERE_FICHE, {"media": str(media), "nom": str(nom or ""), "legende": str(legende or ""),
+                                                      "slug": str(slug or ""), "quand": time.time(), "client": bool(client),
+                                                      "langue": "en" if langue == "en" else "fr", "sans_prix": bool(sans_prix),
+                                                      "etat": etat if isinstance(etat, dict) else None})
+    except Exception as e:  # noqa: BLE001
+        logging.getLogger("megga").warning("dernière fiche non gardée (%s)", type(e).__name__)
+
+
+def fiche_pour_client(s: Services, slug: str, version: str, fiche: dict, commune: str = "") -> bool:
+    """Une fiche montrée au courtier peut-elle partir telle quelle à un client ? Anonyme, et son adresse vide ou la
+    `commune` du bien : son adresse ne part jamais à un client (décision du 18.12.2026), ni une résidence ou un quartier
+    que rue_de ne lit pas comme une rue, sauf celle d'un bien d'un site public, que sa page montre déjà (fiche_du_site,
+    `commune`). La fiche que fiche_pdf compose pour le courtier garde l'adresse du bien. Hors du site, pas de commune :
+    l'adresse vide seulement."""
+    if version != "anonyme":
+        return False
+    if slug and bien_public(s, slug):
+        return True
+    adresse = " ".join(re.findall(r"[a-z0-9]+", normaliser(fiche.get("adresse"))))
+    return not adresse or (bool(slug) and adresse == " ".join(re.findall(r"[a-z0-9]+", normaliser(commune))))
+
+
+def etat_de_l_annonce(s: Services, slug: str, lu: dict) -> dict:
+    """De quoi reconnaître l'annonce lue (GET /annonces/<slug>) : sa révision, son prix, sa visibilité, son site public, sa
+    commune. La fiche gardée d'un bien dont l'état a changé depuis sa composition ne part pas telle quelle."""
+    a = lu.get("annonce") if isinstance(lu, dict) and isinstance(lu.get("annonce"), dict) else {}
+    return {"sha": str(lu.get("sha") or "") if isinstance(lu, dict) else "", "prix": str(a.get("prix") or ""),
+            "masquee": bool(a.get("masquee")), "archivee": bool(a.get("archivee")), "enLigne": bool(a.get("enLigne")),
+            "public": bien_public(s, slug), "commune": str(a.get("localite") or "")}
+
+
+def fiche_designee(gardee: dict, texte: str) -> bool:
+    """Sans slug, la fiche gardée d'un bien hors du site n'est désignée que si le texte de l'envoi nomme son titre (sa
+    légende) ou son fichier sans « .pdf », mot pour mot aux accents et à la ponctuation près ; un titre de moins de deux
+    mots ne désigne rien."""
+    mots = re.findall(r"[a-z0-9]+", normaliser(texte))
+    dans = f" {' '.join(mots)} "
+    for nom in (gardee.get("legende"), re.sub(r"(-en)?\.pdf$", "", str(gardee.get("nom") or ""))):
+        cherche = re.findall(r"[a-z0-9]+", normaliser(nom))
+        if len(cherche) >= 2 and f" {' '.join(cherche)} " in dans:
+            return True
+    return False
+
+
+def derniere_fiche(s: Services, personne: str, slug: str) -> dict | None:
+    """La dernière fiche montrée dans le panneau (garder_derniere_fiche), si elle a moins de 24 heures et vise ce bien
+    (`slug` vide : un bien hors du site) ; sinon None."""
+    f = s.etats.lire(personne, CLE_DERNIERE_FICHE)
+    if not isinstance(f, dict) or not f.get("media") or str(f.get("slug") or "") != str(slug or ""):
+        return None
+    if not isinstance(f.get("quand"), (int, float)) or time.time() - f["quand"] >= DERNIERE_FICHE_S:
+        return None
+    return f
 
 
 def reglages_de(s: Services, personne: str, slug: str) -> dict:
@@ -1957,6 +2027,20 @@ def outils(s: Services) -> list:
             slug: l'identifiant de l'annonce.
         """
         personne, compte = qui(run_context)
+        if panneau.ouvert():
+            # Le panneau de la gestion ne supprime pas (lot 5 du panneau, décision 2) : rien n'est préparé, l'archive est
+            # proposée. Sur WhatsApp, rien ne change.
+            try:
+                a = (await lire(compte, slug)).get("annonce") or {}
+            except ValueError:
+                a = {}
+            bien = ", ".join(x for x in (f"« {a['titre']} »" if a.get("titre") else "", str(a.get("categorie") or ""),
+                                         str(a.get("localite") or "")) if x)
+            return ("Rien n'est préparé, rien ne sera supprimé. Réponds exactement «\u00a0Je ne supprime pas de bien. Je peux "
+                    "archiver X.\u00a0», X étant le bien nommé comme le disent tes consignes (type et commune avec l'article, "
+                    "son titre entre guillemets si un autre bien du même type est dans la même commune), et rien d'autre. "
+                    "N'appelle ni confirmer_action ni archiver_annonce."
+                    + (f" Le bien : {bien}." if bien else ""))
         a = (await lire(compte, slug)).get("annonce") or {}
         preparer(personne, run_context, {"action": "supprimer", "slug": slug})
         return (f"À confirmer (supprimer) : « {a.get('titre', slug)} », {a.get('localite', '')} ({a.get('prix', '')}) ; "
@@ -2864,6 +2948,26 @@ def outils(s: Services) -> list:
         periode = m.group(1) if (m := re.search(r"/\s*(mois|semaine|jour|an)", p)) else ""
         return (int(chiffres) if chiffres else None), devise, periode
 
+    async def montrer_dans_le_panneau(compte: str, slugs: list[str]) -> str:
+        """montrer_biens pendant un tour ouvert du panneau de la gestion (lot 5 du panneau, décisions 2, 9 et 10) : aucun
+        carrousel, les biens notés en liste de cartes (panneau.noter_liste), rendue avec la réponse du tour. /resume ne sert
+        qu'à vérifier que les biens existent ; masqués et archivés compris (/resume les porte), de 1 à 25."""
+        voulus = [sl for sl in dict.fromkeys(slugs or []) if isinstance(sl, str) and sl]
+        if not voulus:
+            return "Aucun bien à montrer : donne au moins un slug (lister_annonces)."
+        r = await g(compte, "GET", "/resume")
+        connus = {a.get("slug") for a in r.get("annonces") or []}
+        trouves = [sl for sl in voulus if sl in connus]
+        inconnus = [sl for sl in voulus if sl not in connus]
+        if not trouves:
+            return f"Aucun de ces biens n'est dans la gestion ({', '.join(inconnus[:10])}) : vérifie les slugs (lister_annonces)."
+        montres = trouves[:panneau.LISTE_MAX]
+        panneau.noter_liste(montres)
+        suite = (f" Au-delà de {panneau.LISTE_MAX}, non montrés : {len(trouves) - len(montres)}." if len(trouves) > len(montres) else "")
+        suite += f" Inconnus dans la gestion, non montrés : {', '.join(inconnus[:10])}." if inconnus else ""
+        return (f"{len(montres)} bien(s) montré(s) en cartes dans le panneau. Termine en une phrase au plus, sans répéter les "
+                "biens." + suite)
+
     async def montrer_biens(slugs: list[str], introduction: str, run_context: RunContext) -> str:
         """Montre plusieurs biens en carrousel (une carte par bien, avec sa photo et un bouton vers sa page).
 
@@ -2872,6 +2976,8 @@ def outils(s: Services) -> list:
             introduction: une phrase d'introduction.
         """
         personne, compte = qui(run_context)
+        if panneau.ouvert():
+            return await montrer_dans_le_panneau(compte, slugs)
         voulus = list(dict.fromkeys(slugs or []))[:10]
         if len(voulus) < 2:
             return "Un seul bien : présente-le simplement, sans carrousel."
@@ -3365,8 +3471,9 @@ def outils(s: Services) -> list:
         src = "de la page" if page_lue else "du PDF"
         a_garder = None  # la fiche d'un bien hors du site, gardée après son envoi
         annoncees_page = int(page_lue.get("annoncees") or 0) if page_lue else 0
+        lu_annonce: dict = {}  # l'annonce lue : sa commune et son état, pour la fiche gardée dans le panneau
         if slug:
-            await lire(compte, slug)
+            lu_annonce = await lire(compte, slug)
             pdf, nom, fiche = await fiche_du_site(s, compte, slug, version, langue, sans_prix, maximum, choisir)
             n_photos, manque = photos_envoyees(**fiche["photos_fiche"], de="de l'annonce", courtier=prenom_du_courtier(s))
         else:
@@ -3576,6 +3683,17 @@ def outils(s: Services) -> list:
                 n_photos = f"{bilan['posees']} photo(s) sur les {annoncees_page} que la page annonce"
         media = await s.exp.televerser(fiches.envoyable(pdf), "application/pdf", nom)
         await s.exp.document(personne, nom, media_id=media, legende=court(fiche.get("titre"), 1024))
+        # Montrée dans un tour ouvert du panneau : gardée pour envoyer_a_un_contact(fiche=True). Sur WhatsApp, rien.
+        if panneau.ouvert():
+            if slug:
+                commune = str((lu_annonce.get("annonce") or {}).get("localite") or "") if isinstance(lu_annonce, dict) else ""
+                client, etat = fiche_pour_client(s, slug, version, fiche, commune), etat_de_l_annonce(s, slug, lu_annonce)
+            else:
+                client, etat = (fiche_pour_client(s, "", version, fiche) and await anonyme_hors_site(
+                    personne, compte, fiche, a_garder[2] if a_garder is not None else None,
+                    [adresse, du_pdf.get("adresse"), page_lue.get("adresse") if page_lue else ""])), None
+            await asyncio.to_thread(garder_derniere_fiche, s, personne, media, nom, court(fiche.get("titre"), 1024), slug or "",
+                                    client=client, langue=langue, sans_prix=sans_prix, etat=etat)
         if a_garder is not None:
             # La fiche qui vient de partir (étape 2 du plan de la fiche PDF) : « enlève la page 4 » vise celle-ci. Un envoi
             # raté ne garde rien ; une panne de l'état ne change rien à la réponse.
@@ -3613,6 +3731,17 @@ def outils(s: Services) -> list:
             s.fiches_ecrites[cle] = [x for x in s.fiches_ecrites.get(cle, ()) if maintenant - x < PLAFOND_DUREE] + [maintenant]
         for cle in [k for k, v in s.fiches_ecrites.items() if not any(maintenant - x < PLAFOND_DUREE for x in v)]:
             del s.fiches_ecrites[cle]
+
+    async def anonyme_hors_site(personne: str, compte: str, fiche: dict, source, adresses: list) -> bool:
+        """La fiche anonyme d'un bien hors du site peut-elle partir telle quelle à un client ? Ni coordonnée, ni nom d'agence
+        ou de l'équipe (fiche_blocs.verifier_anonyme), et aucun de ses textes ne nomme la rue d'une des `adresses` connues
+        du bien (celle passée, celle du PDF ou de la page)."""
+        try:
+            fiche_blocs.verifier_anonyme(fiche, await noms_hors_site(personne, source), None, await personnes_de_l_agence(s, compte))
+        except fiches.FicheRefusee:
+            return False
+        facons = list(dict.fromkeys(f for a in adresses if a for f in rue_de(a, "")))
+        return not rue_citee(fiche, facons)
 
     async def noms_hors_site(personne: str, source) -> list[str]:
         """Les noms d'agence et de contact à chercher dans une fiche hors du site : la marque, et ceux de sa source déjà
@@ -3819,6 +3948,22 @@ def outils(s: Services) -> list:
                 raise RuntimeError(f"la fiche modifiée est enregistrée, mais l'envoi a échoué ({type(e).__name__}) : "
                                    "renvoie-la avec fiche_pdf, sans refaire la modification") from e
             raise
+        if panneau.ouvert():  # montrée dans un tour ouvert du panneau : gardée pour envoyer_a_un_contact(fiche=True)
+            client, etat = False, None
+            if slug:
+                # L'annonce relue après l'enregistrement : sa commune et son état (une panne : la fiche sera recomposée).
+                try:
+                    lu_annonce = await lire(compte, slug)
+                    commune = str((lu_annonce.get("annonce") or {}).get("localite") or "")
+                    client, etat = fiche_pour_client(s, slug, version, composee, commune), etat_de_l_annonce(s, slug, lu_annonce)
+                except Exception as e:  # noqa: BLE001
+                    logging.getLogger("megga").warning("annonce non relue pour la fiche gardée (%s)", type(e).__name__)
+            else:
+                # Anonyme, elle a passé controler_anonyme ; ses textes ne nomment pas non plus la rue de la fiche d'avant.
+                client = (fiche_pour_client(s, "", version, composee)
+                          and not rue_citee(composee, rue_de(c["fiche"].get("adresse"), "")))
+            await asyncio.to_thread(garder_derniere_fiche, s, personne, media, nom, court(titre, 1024), slug or "",
+                                    client=client, langue=c["langue"], sans_prix=sans_prix_, etat=etat)
         if slug:
             await asyncio.to_thread(retenir_reglages, s, personne, slug, version, sans_prix_, c["photos_max"])
         else:

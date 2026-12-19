@@ -2289,13 +2289,13 @@ class Fil:
     def page(self, personne: str, genres: tuple[str, ...], avant: float | None = None, limite: int = 30) -> list[dict]:
         """Une page du fil de cette personne pour le panneau d'Alix de la gestion : ses messages des `genres` donnés, non
         vides, plus anciens que `avant` (son `quand`, exclu), du plus récent au plus ancien, `limite` au plus ; rend
-        {id, quand, sens, texte}."""
+        {id, quand, sens, genre, texte}."""
         t = self._t
         condition = [t.c.personne == personne, t.c.genre.in_(genres), t.c.texte != ""]
         if avant is not None:
             condition.append(t.c.quand < avant)
         with self._e.connect() as c:
-            lignes = c.execute(select(t.c.id, t.c.quand, t.c.sens, t.c.texte).where(*condition)
+            lignes = c.execute(select(t.c.id, t.c.quand, t.c.sens, t.c.genre, t.c.texte).where(*condition)
                                .order_by(t.c.quand.desc(), t.c.id.desc()).limit(limite))
             return [dict(l._mapping) for l in lignes]
 
