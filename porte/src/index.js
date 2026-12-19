@@ -40,6 +40,9 @@
 //                                  réponse), une de ses pièces (les octets tels quels, nosniff), son arrêt, et l'envoi préparé
 //                                  (le lire, l'envoyer ou l'annuler) ; tour (32 hexadécimaux) et n vérifiés ici, rien d'autre
 //                                  de l'adresse ne passe ; même clé, même compte signé, même relais ; 504 au-delà de 90 s
+//   GET  /site/:client/appels, en-tête X-Gestion-Compte
+//                                  le panneau d'Alix, lot 5 (19.12.2026) : les visiteurs WhatsApp mis en relation qui
+//                                  attendent un appel ; comme …/rappels, rien de l'adresse ne passe
 //   POST /site/:client/dictee, POST /site/:client/dictee/propre
 //                                  la dictée en direct des notes de la gestion du site (14.12.2026) : le jeton d'une session
 //                                  de transcription, puis le texte dicté remis au propre ; même clé, vérifiée par le
@@ -174,7 +177,7 @@ export async function recevoir(requete, env, ctx) {
   if (journalSite) return lireJournal(requete, env, journalSite[1], url);
   const fichePdf = url.pathname.match(/^\/site\/([^/]+)\/fiche-pdf$/);
   if (fichePdf) return lireFichePdf(requete, env, fichePdf[1], url);
-  const conversationSite = url.pathname.match(/^\/site\/([^/]+)\/(conversation|conversation\/(?:trace|tour|piece|arreter)|rappels|envoi)$/);
+  const conversationSite = url.pathname.match(/^\/site\/([^/]+)\/(conversation|conversation\/(?:trace|tour|piece|arreter)|rappels|appels|envoi)$/);
   if (conversationSite) return conversation(requete, env, conversationSite[1], url, conversationSite[2]);
   const dictee = url.pathname.match(/^\/site\/([^/]+)\/(dictee|dictee\/propre)$/);
   if (dictee) return messageSite(requete, env, dictee[1], `/site/${dictee[2]}`, { taille: TAILLE_DICTEE, sansGarde: true, compte: true });
@@ -325,6 +328,7 @@ const ROUTES_PANNEAU = {
   "conversation/piece": { methodes: ["GET"], delai: CONVERSATION_MS, parametres: { tour: TOUR_PANNEAU, n: PIECE_PANNEAU } },
   "conversation/arreter": { methodes: ["POST"], delai: CONVERSATION_MS },
   rappels: { methodes: ["GET"], delai: CONVERSATION_MS },
+  appels: { methodes: ["GET"], delai: CONVERSATION_MS },
   envoi: { methodes: ["GET", "POST"], delai: CONVERSATION_MS },
 };
 

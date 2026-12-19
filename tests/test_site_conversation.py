@@ -130,8 +130,8 @@ def test_tour_rendu(tmp_path):
         t.portal.call(attendre(app))
         assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
         j = r.json()
-        assert j["reponse"] == "Douze biens à Cologny." and set(j) == {"reponse", "id", "quand", "cartes"}
-        assert j["cartes"] == []
+        assert j["reponse"] == "Douze biens à Cologny." and set(j) == {"reponse", "id", "quand", "cartes", "liste"}
+        assert j["cartes"] == [] and j["liste"] == []
         # Le tour de la personne du réglage, par le gestionnaire ; rien ne part par l'expéditeur WhatsApp.
         assert agents["gestionnaire"].appels[0][:2] == ("Combien de biens à Cologny ?", GREG)
         assert exp.envois == []
@@ -665,8 +665,8 @@ def test_rapide_200(tmp_path):
         assert r.status_code == 200, r.text
         assert r.headers["cache-control"] == "no-store"
         j = r.json()
-        assert set(j) == {"reponse", "id", "quand", "cartes", "pieces", "messages"}
-        assert j["reponse"] == "La voici." and j["cartes"] == []
+        assert set(j) == {"reponse", "id", "quand", "cartes", "liste", "pieces", "messages"}
+        assert j["reponse"] == "La voici." and j["cartes"] == [] and j["liste"] == []
         assert j["pieces"] == [{"n": 1, "genre": "document", "nom": "villa.pdf", "type": "application/pdf", "taille": len(PDF),
                                 "legende": "Villa au bord du lac"}]
         assert j["messages"] == ["Mot de passe : Lac-2026"]
@@ -1543,3 +1543,117 @@ def test_v2_encore_accepte(tmp_path, caplog):
         assert t.get("/site/conversation", headers=signe()).status_code == 200
         assert t.get(f"/site/conversation?avant={time.time() + 10}", headers=signe()).status_code == 200
     assert "signature_v2 GET /site/conversation" in caplog.text
+
+
+# Lot 5 du panneau, tâches 2 et 4 : la liste de cartes, le bien choisi, les appels attendus, les messages d'Alix d'elle-même.
+
+
+class AgentQuiMontre(FauxAgent):
+    """Un tour qui montre une liste de biens (montrer_biens pendant un tour ouvert : panneau.noter_liste)."""
+
+    def __init__(self, slugs, reponse="Lequel ?"):
+        super().__init__(reponse)
+        self.slugs = slugs
+
+    async def arun(self, texte, user_id=None, session_id=None, metadata=None, **options):
+        panneau.noter_liste(self.slugs)
+        return await super().arun(texte, user_id, session_id, metadata)
+
+
+def test_liste_dans_la_reponse(tmp_path):
+    app, _, exp, _ = serveur(tmp_path)
+    app.state.conversations.agents["gestionnaire"] = AgentQuiMontre(["villa-a", "villa-b", "villa-a", "villa-c"])
+    with TestClient(app) as t:
+        r = ecrire(t, {"texte": "Montre la villa de Cologny", "tour": TOUR})
+        t.portal.call(attendre(app))
+        assert r.status_code == 200, r.text
+        j = r.json()
+        # Dans l'ordre, sans doublon ; la relecture du tour rend la même liste.
+        assert j["liste"] == ["villa-a", "villa-b", "villa-c"] and j["cartes"] == []
+        assert lire_tour(t, TOUR).json()["liste"] == j["liste"]
+        # Sans tour, rien n'est ouvert : la liste reste vide.
+        r = ecrire(t, {"texte": "Montre la villa de Cologny"})
+        t.portal.call(attendre(app))
+        assert r.status_code == 200 and r.json()["liste"] == []
+    assert exp.envois == []
+
+
+def test_liste_bornee_a_25(tmp_path):
+    app, _, _, _ = serveur(tmp_path)
+    app.state.conversations.agents["gestionnaire"] = AgentQuiMontre([f"villa-{i}" for i in range(30)])
+    with TestClient(app) as t:
+        r = ecrire(t, {"texte": "Mes villas", "tour": TOUR})
+        t.portal.call(attendre(app))
+    assert r.json()["liste"] == [f"villa-{i}" for i in range(25)]
+
+
+def test_bien_choisi(tmp_path):
+    app, agents, _, url = serveur(tmp_path)
+    with TestClient(app) as t:
+        texte = "Baisse le prix de 5 %"
+        r = ecrire(t, {"texte": texte, "tour": TOUR, "bien": "cologny-villa-lac"})
+        t.portal.call(attendre(app))
+        assert r.status_code == 200, r.text
+        # Le modèle lit la ligne du bien choisi en tête ; la signature, elle, porte sur le texte seul (ecrire le signe).
+        vu = agents["gestionnaire"].appels[0][0]
+        assert vu.startswith("Bien choisi\u00a0: cologny-villa-lac\n") and vu.endswith(texte)
+        # Le fil garde le texte seul.
+        recus = [m["texte"] for m in stockage.Fil(url).messages(GREG) if m["sens"] == "recu"]
+        assert recus == [texte]
+        assert [m["texte"] for m in lire(t).json()["messages"] if m["de"] == "greg"] == [texte]
+        # Sans tour aussi.
+        r = ecrire(t, {"texte": "Et masque-la", "bien": "cologny-villa-lac"})
+        t.portal.call(attendre(app))
+        assert r.status_code == 200 and agents["gestionnaire"].appels[1][0].startswith("Bien choisi\u00a0: cologny-villa-lac\n")
+        # Un bien mal formé : 400, rien ne tourne.
+        for mauvais in ("", "Villa-A", "-villa", "villa a", "a" * 121, 12, None, ["villa-a"], "villa/a"):
+            r = ecrire(t, {"texte": texte, "tour": TOUR_B, "bien": mauvais})
+            assert r.status_code == 400, mauvais
+    assert len(agents["gestionnaire"].appels) == 2
+
+
+def test_appels_signes(tmp_path):
+    app, _, _, _ = serveur(tmp_path)
+    m = app.state.monde
+    maintenant = time.time()
+    # L'état du courtier (Greg, celui de la vitrine) : un visiteur de 3 jours, un de 8 jours.
+    m.etats.ecrire(GREG, "contacts_visiteurs", [
+        {"personne": "+41790001112", "nom": "Marc Essai", "profil": "acheteur", "quand": maintenant - 8 * 86_400},
+        {"personne": "+41790001111", "nom": "Anne Essai", "profil": "locataire", "quand": maintenant - 3 * 86_400}])
+    with TestClient(app) as t:
+        r = t.get("/site/appels", headers=signe_v3(chemin="/site/appels"))
+        assert r.status_code == 200, r.text
+        assert r.headers["cache-control"] == "no-store"
+        assert r.json() == {"appels": [{"personne": "+41790001111", "nom": "Anne Essai", "quand": maintenant - 3 * 86_400}]}
+        # Sans signature, signée pour une autre route, ou pour un compte qui n'est pas gestionnaire : 403 ; sans clé : 401.
+        assert t.get("/site/appels", headers=CLE).status_code == 403
+        assert t.get("/site/appels", headers=signe_v3(chemin="/site/rappels")).status_code == 403
+        assert t.get("/site/appels", headers=signe_v3(compte="visiteur-essai", chemin="/site/appels")).status_code == 403
+        assert t.get("/site/appels", headers={"x-gestion-compte": signe_v3(chemin="/site/appels")["x-gestion-compte"]}).status_code == 401
+        # Un paramètre que la signature ne couvre pas : 403.
+        assert t.get("/site/appels?jours=30", headers=signe_v3(chemin="/site/appels")).status_code == 403
+
+
+def test_journal_inchange(tmp_path):
+    app, _, _, _ = serveur(tmp_path)
+    with TestClient(app) as t:
+        # La clé du site seule, comme avant le lot 5 ; aucun compte signé demandé.
+        r = t.get("/site/journal", headers=CLE)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+        assert "appels" not in r.json()
+        assert t.get("/site/journal").status_code == 401
+
+
+def test_genres_d_elle_meme(tmp_path):
+    app, _, _, url = serveur(tmp_path)
+    fil = stockage.Fil(url)
+    debut = time.time() - 1000
+    for k, (genre, texte) in enumerate((("bonjour", "Bonjour Greg, deux demandes hier."), ("demande", "Nouveau contact : Anne Essai."),
+                                        ("veille", "La veille Cologny a trouvé 2 biens."), ("zone", "Le suivi de Cologny : 1 vente."),
+                                        ("modele", "un message attend"), ("liste", "Que puis-je lui transmettre ?"))):
+        fil.noter(GREG, "envoye", genre, texte, debut + k)
+    with TestClient(app) as t:
+        textes = [m["texte"] for m in lire(t).json()["messages"]]
+    assert textes == ["Bonjour Greg, deux demandes hier.", "Nouveau contact : Anne Essai.",
+                      "La veille Cologny a trouvé 2 biens.",
+                      "Le suivi de Cologny : 1 vente."]

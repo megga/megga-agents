@@ -152,7 +152,7 @@ def test_le_tour_se_ferme_meme_s_il_leve():
     with pytest.raises(RuntimeError):
         with panneau.dans_le_tour(TOUR, PERSONNE):
             t = panneau.TOUR.get()
-            assert t == {"tour": TOUR, "personne": PERSONNE, "compte": "", "refs": [], "pieces": [], "messages": [],
+            assert t == {"tour": TOUR, "personne": PERSONNE, "compte": "", "refs": [], "liste": [], "pieces": [], "messages": [],
                          "etapes": [], "televerses": {}, "ouvert": True}
             raise RuntimeError("panne")
     assert t["ouvert"] is False and panneau.TOUR.get() is None

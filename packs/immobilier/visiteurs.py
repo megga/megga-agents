@@ -23,12 +23,13 @@ from zoneinfo import ZoneInfo
 from agno.run import RunContext
 
 from noyau import accueil as accueils
+from noyau import panneau as tour_du_panneau
 from noyau.rappels import MOIS as MOIS_FR
 from noyau.whatsapp import chiffres
 
 from . import fiche as fiches
-from .annonces import (NOTES_LUES, Services, bien_public, court, fiche_du_site, notes_lues, prenom_du_courtier, nomme_la_rue, retenir_envoi, rue_de,
-                       slug_envoi, tour_de)
+from .annonces import (NOTES_LUES, Services, bien_public, court, derniere_fiche, fiche_du_site, notes_lues, prenom_du_courtier, nomme_la_rue,
+                       retenir_envoi, rue_de, slug_envoi, tour_de)
 from .blocage import bloquer_chez_meta
 from .gestion import GestionErreur
 from .reseau import (JOUR, Reseau, afficher_reference, criteres_de, decrire_bien, jour_court, norme, numero_international, plat,
@@ -815,6 +816,18 @@ class Visiteurs:
 
     # Le gestionnaire
 
+    async def appels_attendus(self, jours: int = 7) -> list[dict]:
+        """Les visiteurs mis en relation avec le courtier (transmettre_contact) depuis `jours` jours, qui attendent son appel :
+        [{personne, nom, quand}], du plus ancien au plus récent, lus dans l'état du courtier (contacts_visiteurs). Pour
+        « À traiter » du panneau de la gestion (GET /site/appels, lot 5 du panneau, décision 5) ; rien n'est écrit."""
+        numero, _ = await self.reseau.courtier()
+        depuis = time.time() - jours * JOUR
+        lus = await asyncio.to_thread(self.s.etats.lire, numero, "contacts_visiteurs") or []
+        appels = [{"personne": str(c["personne"]), "nom": str(c.get("nom") or ""), "quand": float(c["quand"])}
+                  for c in lus if isinstance(c, dict) and c.get("personne") and isinstance(c.get("quand"), (int, float))
+                  and c["quand"] >= depuis]
+        return sorted(appels, key=lambda c: c["quand"])
+
     async def journal(self, jours: int = 1, qui: str = "", maximum: int = 40) -> dict | None:
         """Le journal des conversations (16.11.2026) : les personnes qui ont écrit depuis le début du jour, il y a
         `jours` jours (30 au plus), sauf les gestionnaires et les logiciels ; leur nom WhatsApp, leur numéro, leur rôle,
@@ -979,11 +992,25 @@ class Visiteurs:
                     slug = await self.reseau.slug_par_reference(compte, reference)
                 except GestionErreur as e:
                     raise ValueError(f"la gestion du site refuse : {e.message}") from e
-            if fiche and not slug:
+            # Pendant un tour ouvert du panneau de la gestion seulement (lot 5 du panneau, décision 4) : la dernière fiche
+            # montrée part telle quelle, si elle a moins de 24 heures et vise ce bien (sans slug : celle d'un bien hors du
+            # site). Sur WhatsApp, réglage allumé ou non, la fiche anonyme est composée comme avant.
+            # Une fiche gardée qui ne peut pas partir telle quelle (à la marque, ou qui nomme la rue) : pour un bien du site, la
+            # fiche anonyme est recomposée avec la commune pour adresse, dans sa langue et sans prix si elle l'était ; hors
+            # du site, le refus d'avant.
+            gardee, reglage = None, None
+            if fiche and tour_du_panneau.ouvert():
+                gardee = await asyncio.to_thread(derniere_fiche, s, moi, slug)
+                if gardee is not None and not gardee.get("client"):
+                    gardee, reglage = None, (gardee if slug else None)
+            if fiche and not slug and gardee is None:
                 raise ValueError("fiche : avec l'annonce du bien (slug ou référence)")
-            if not slug and not libre:
+            if not slug and not libre and gardee is None:
                 raise ValueError("il faut une annonce (slug) ou un texte à envoyer")
             corps, secret, document, titre = libre, "", None, ""
+            if gardee is not None:
+                document = {"document": gardee["media"], "nom": gardee["nom"], "legende": court(gardee["legende"], 1024)}
+                titre = court(gardee["legende"], 200)
             if slug:
                 if not re.fullmatch(r"[a-z0-9-]{1,120}", slug):
                     raise ValueError("slug : l'identifiant d'une annonce")
@@ -1002,8 +1029,14 @@ class Visiteurs:
                 facons = [] if public else rue_de(annonce.get("adresse"), commune)
                 if nomme_la_rue(libre, facons):
                     raise ValueError("ton message nomme la rue du bien : rien n'est préparé. Réécris-le sans la rue, avec la commune")
-                if fiche:
-                    pdf, fichier, lue = await fiche_du_site(s, compte, slug, "anonyme", langue, False, commune=commune)
+                if gardee is not None:
+                    pass  # la fiche montrée dans le panneau, telle quelle
+                elif fiche:
+                    if reglage is None:
+                        pdf, fichier, lue = await fiche_du_site(s, compte, slug, "anonyme", langue, False, commune=commune)
+                    else:
+                        pdf, fichier, lue = await fiche_du_site(s, compte, slug, "anonyme", reglage.get("langue") or langue,
+                                                                bool(reglage.get("sans_prix")), commune=commune)
                     media = await s.exp.televerser(fiches.envoyable(pdf), "application/pdf", fichier)
                     document = {"document": media, "nom": fichier, "legende": court(lue.get("titre"), 1024)}
                     titre = court(lue.get("titre"), 200)
@@ -1035,7 +1068,9 @@ class Visiteurs:
             qui = f"{court(nom, 80) + ', ' if nom else ''}{vers}"
             # L'aperçu d'abord : l'envoi ne se range qu'une fois l'aperçu parti chez le courtier.
             try:
-                if document:  # la fiche exacte qui partira, dans sa conversation
+                if gardee is not None:
+                    pass  # déjà montrée dans le panneau : elle n'y est pas redéposée (elle l'a été dans un autre tour)
+                elif document:  # la fiche exacte qui partira, dans sa conversation
                     await s.exp.document(moi, document["nom"], media_id=document["document"], legende=document["legende"])
                 elif secret:  # le mot de passe ne passe jamais par le modèle : l'aperçu part tel quel dans la conversation
                     await s.exp.texte(moi, f"Message prêt pour {qui} :\n\n{corps}\n{secret}")
@@ -1052,7 +1087,9 @@ class Visiteurs:
             if document:
                 avant = (["Elle sera précédée de ce message :", "--- début du message ---", corps, "--- fin du message ---"]
                          if corps else [])
-                return "\n".join([f"À confirmer (envoi à {qui}) : la fiche PDF anonyme qui partira vient d'arriver dans la conversation.",
+                annonce = (f"la dernière fiche PDF montrée ({document['nom']}) partira telle quelle" if gardee is not None
+                           else "la fiche PDF anonyme qui partira vient d'arriver dans la conversation")
+                return "\n".join([f"À confirmer (envoi à {qui}) : {annonce}.",
                                    *avant, "Redis à qui elle part, et demande un oui explicite. N'appelle confirmer_envoi qu'au message "
                                    "suivant, après ce oui."])
             if secret:
