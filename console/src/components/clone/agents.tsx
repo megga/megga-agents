@@ -34,7 +34,8 @@ type Contexte = {
   creationSpecialite: string | null;
   ouvrirCreation: (specialite?: string) => void;
   fermerCreation: () => void;
-  creer: (corps: unknown) => Promise<Issue>;
+  /** `envoi` : l'identifiant de l'envoi, gardé pour réessayer après une issue douteuse (le moteur ne crée pas un second agent). */
+  creer: (corps: unknown, envoi?: string) => Promise<Issue>;
   modifier: (id: number, corps: unknown) => Promise<Issue>;
   supprimer: (id: number) => Promise<Issue>;
 };
@@ -147,8 +148,8 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
         setCreation(true);
       },
       fermerCreation: () => setCreation(false),
-      creer: async (corps) => {
-        const r = await envoyer("/api/clone/agents", "POST", corps);
+      creer: async (corps, envoi) => {
+        const r = await envoyer(`/api/clone/agents${envoi ? `?envoi=${envoi}` : ""}`, "POST", corps);
         if (r.statut !== 201 || typeof r.corps.id !== "number") {
           // Hors d'un champ refusé, la liste est relue : un agent né malgré l'échec s'y montre.
           if (r.statut !== 400) void relire();

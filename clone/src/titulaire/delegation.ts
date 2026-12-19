@@ -22,6 +22,7 @@
 // libres vont dans la partie variable des consignes du clone (`consigne`), qui passe par le sas.
 
 import { arretee } from "./arret";
+import { statutDelegation } from "../../commun/erreurs";
 import { POIDS } from "../../commun/offres";
 import { attente } from "./abonnement";
 import { lister, PREMIER, tacheDe } from "./agents";
@@ -220,7 +221,7 @@ export function sousTache(parent: Tache & { id: string }, sienne: Awaited<Return
 export function resultat(agent: number, r: ResultatTache, bornes: Bornes, douteux = false) {
   const pending = r.actions.flatMap((a) => (a.aValider ? [a.aValider] : []));
   const done = r.actions.flatMap((a) => (a.decision === "agir" ? [a.outil] : []));
-  const status = douteux ? "unknown" : r.coupure ? "cut" : r.echec ? "failed" : pending.length ? "waiting_approval" : "done";
+  const status = statutDelegation({ douteux, coupure: r.coupure, echec: r.echec, enAttente: pending.length > 0 });
   // Une réponse plus longue que la borne est coupée : le clone le sait, il ne la rend pas comme entière.
   const coupee = r.reponse.length > bornes.reponse;
   return { agent, status, ...(r.coupure ? { cut: r.coupure } : {}), done, pending, answer: r.reponse.slice(0, bornes.reponse), ...(coupee ? { answer_truncated: true } : {}) };

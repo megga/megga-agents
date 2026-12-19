@@ -7,6 +7,7 @@
 // passerelle monte alors elle-même la tâche d'un palier (index.ts).
 
 import Anthropic from "@anthropic-ai/sdk";
+import { REPRISES_MAX } from "../../commun/erreurs";
 import type { Bloc, OutilDef, Palier } from "../../commun/modele";
 import { DELAIS, type Delais } from "./delais";
 import type { Reflexion } from "./moteurs";
@@ -58,7 +59,7 @@ export async function appelerExterieur(
   reflexion: Reflexion = "moyen",
   delais: Delais = DELAIS,
 ): Promise<Sortie> {
-  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, baseURL: env.ANTHROPIC_BASE_URL || undefined, maxRetries: 2 });
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, baseURL: env.ANTHROPIC_BASE_URL || undefined, maxRetries: REPRISES_MAX });
   const usage = { entree: 0, sortie: 0, cache: 0, creation: 0 };
   let long = false;
   // Le modèle léger n'a pas de secours côté serveur : ni l'option, ni son en-tête (une liste y vaut une erreur 400).

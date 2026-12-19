@@ -6,6 +6,7 @@
 // refus (SAFETY, PROHIBITED_CONTENT…) devient `arret: "refus"`, et la passerelle monte elle-même la tâche d'un palier
 // depuis le léger (index.ts), comme chez Claude.
 
+import { REPRISES_MAX, STATUTS_REJOUABLES } from "../../commun/erreurs";
 import type { Bloc, OutilDef, Palier } from "../../commun/modele";
 import type { Reflexion } from "./moteurs";
 import { DELAIS } from "./delais";
@@ -64,9 +65,9 @@ export const tableAppels = (depuis?: Record<string, AppelGoogle>): Record<string
 
 // Les fins qui sont un refus du modèle ou de ses filtres : la montée d'un palier peut les surmonter.
 const REFUS = new Set(["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION", "LANGUAGE", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "IMAGE_RECITATION"]);
-// Les statuts qu'on réessaie (deux fois au plus, comme le SDK de Claude) : trop de requêtes, une panne passagère. Seulement
+// Les statuts qu'on réessaie, REPRISES_MAX fois au plus (commun/erreurs.ts) : trop de requêtes, une panne passagère. Seulement
 // sur un statut reçu : un délai dépassé ou une coupure du réseau a peut-être été traité, donc facturé, chez Google.
-const REESSAYER = new Set([408, 429, 500, 502, 503, 504]);
+const REESSAYER = STATUTS_REJOUABLES;
 // Le temps d'un essai et celui de tout l'appel, reprises comprises (delais.ts, commun aux voies de la passerelle).
 const DELAI_ESSAI = DELAIS.essai;
 const DELAI_TOTAL = DELAIS.total;
@@ -140,7 +141,7 @@ export async function appelerGoogle(
   let reponse: ReponseGoogle | null = null;
   let statut: number | "réseau" | "illisible" = "réseau";
   const fin = Date.now() + DELAI_TOTAL;
-  for (let essai = 0; essai < 3; essai++) {
+  for (let essai = 0; essai <= REPRISES_MAX; essai++) {
     let r: Response;
     try {
       r = await fetch(`${base}/v1beta/models/${encodeURIComponent(modeleGoogle(env, palier))}:generateContent`, {
@@ -168,7 +169,7 @@ export async function appelerGoogle(
     }
     const demandee = r.status === 429 ? attenteDemandee(r.headers.get("retry-after")) : null;
     await r.body?.cancel();
-    if (!REESSAYER.has(r.status) || essai === 2) break;
+    if (!REESSAYER.has(r.status) || essai === REPRISES_MAX) break;
     const attente = demandee ?? 300 * (essai + 1);
     // Une attente trop longue, ou qui ne laisse plus le temps d'un essai : l'appel s'arrête là.
     if (attente > ATTENTE_MAX || Date.now() + attente >= fin) break;

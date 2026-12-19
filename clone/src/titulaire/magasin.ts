@@ -45,8 +45,19 @@ export class Magasin {
    * `arret` : un arrêt demandé, même avant que sa ligne n'existe ; `annules` : les envois que cet arrêt a annulés ; `quoi` : ce
    * qu'elle fait, en clair, pour la ligne du Journal (la demande du titulaire, sans secret, ou le titre de la routine) ;
    * `ligne` : ce texte tel que la ligne le montre, relu (vide s'il n'y a rien à montrer), gardé dès la première lecture.
+   * `echeance` : le bail de cet état (arret.ts, rafraichir), repoussé à chaque tour et à chaque outil ; passé, la tâche ne se
+   * montre plus en cours. `travaille` : l'agent dont la boucle tourne en ce moment (celui à qui elle a confié, pendant une
+   * délégation) ; absent, `agent`.
    */
-  enCours?: { tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string; ligne?: string; arret?: true; annules?: number };
+  /**
+   * L'envoi rejouable que la file sert en ce moment (envois.ts, instance.ts) : la demande qu'il lance s'y rattache
+   * (orphelines.noterDemande), puis il est retiré. Absent hors d'un tel envoi.
+   */
+  envoi?: string;
+  enCours?: {
+    tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string; ligne?: string; arret?: true; annules?: number;
+    echeance?: number; travaille?: number;
+  };
 
   /** Poser une carte pour ce tour : une seule fois chacune (même genre, même objet). */
   carte(c: Carte): void {

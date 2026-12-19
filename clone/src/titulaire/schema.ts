@@ -283,6 +283,17 @@ CREATE TABLE IF NOT EXISTS demandes_en_vol (
   tache TEXT PRIMARY KEY, agent INTEGER NOT NULL, canal TEXT NOT NULL, texte_c TEXT NOT NULL, pieces TEXT, le INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS actions_en_vol (
   id INTEGER PRIMARY KEY AUTOINCREMENT, tache TEXT NOT NULL, domaine TEXT NOT NULL, genre TEXT NOT NULL, resume_c TEXT NOT NULL, le INTEGER NOT NULL);
+-- Les envois rejouables (envois.ts) : l'identifiant tiré par l'appelant d'un message ou d'une création d'agent, la tâche qu'il
+-- a lancée et son issue, sans aucun texte (la réponse se relit dans la conversation). 24 heures, 200 lignes closes au plus.
+-- Posée ici sans migration, comme les deux tables d'avant.
+CREATE TABLE IF NOT EXISTS envois (
+  id TEXT PRIMARY KEY, genre TEXT NOT NULL, agent INTEGER, tache TEXT, etat TEXT NOT NULL, attente TEXT, cree INTEGER, le INTEGER NOT NULL);
+-- Le point de reprise d'une tâche du clone (orphelines.ts, noterPoint) : après chaque tour, son fil (chiffré comme fil_c) et
+-- l'état de sa boucle (chiffré), écrits d'un bloc ; « publie » est le pointeur, posé en dernier. Effacé à la fin de la tâche et
+-- au réveil. Posée ici sans migration, comme les tables d'avant.
+CREATE TABLE IF NOT EXISTS points_reprise (
+  tache TEXT NOT NULL, rang INTEGER NOT NULL, fil_c TEXT NOT NULL, etat_c TEXT NOT NULL, signature TEXT NOT NULL,
+  publie INTEGER NOT NULL DEFAULT 0, le INTEGER NOT NULL, PRIMARY KEY (tache, rang));
 -- La reprise d'une tâche du clone (lot C, reprise.ts), une ligne par tâche de départ : ce qu'elle attend (attend_c, chiffré :
 -- les numéros de la file « À valider », les services à connecter) et l'état figé de sa boucle (etat_c, chiffré : ce qu'elle a
 -- lu, sa route, les services ouverts, ses tours, sa dépense, ses délégations, la demande). Le fil reste dans taches.fil_c.

@@ -249,15 +249,16 @@ describe("6. un document lu retire la question", () => {
 describe("7. la demande en cours", () => {
   it("ne rend ni l'arrêt noté ni les envois annulés", async () => {
     const { titulaire } = await inscrire("g3-en-cours@exemple.fr");
+    const echeance = Date.now() + 60_000;
     const t = await instance(titulaire, async (o) => {
-      o.m.enCours = { tache: "t-g3", agent: 2, genre: "routine", arret: true, annules: 3 };
+      o.m.enCours = { tache: "t-g3", agent: 2, genre: "routine", arret: true, annules: 3, echeance };
       try {
         return await o.tacheEnCours();
       } finally {
         o.m.enCours = undefined;
       }
     });
-    expect(t).toEqual({ tache: "t-g3", agent: 2, genre: "routine" });
+    expect(t).toEqual({ tache: "t-g3", agent: 2, genre: "routine", echeance });
   });
 });
 
