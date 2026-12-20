@@ -615,7 +615,7 @@ describe("les écrans 3 à 6 (pré-production de l'onboarding K)", () => {
     await chargerCatalogue();
     const rendre = (choisis: string[]) => renderToStaticMarkup(createElement(Outils, { choisis, basculer: rien, passer: rien, continuer: rien }));
     const h = rendre([]);
-    expect(h).toContain('placeholder="Chercher parmi 1\u00a0739 intégrations"');
+    expect(h).toContain('placeholder="Chercher parmi 1\u00a0737 intégrations"');
     expect(h).not.toContain("Effacer");
     expect(h).not.toContain('role="checkbox" data-outil="gmail" aria-checked="true"');
     expect(h.match(/role="checkbox"/g)).toHaveLength(POUR_VOUS.length);

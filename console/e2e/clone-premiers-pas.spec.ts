@@ -113,7 +113,7 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   // Vos outils : rien de coché à l'arrivée ; une recherche, « Effacer », des familles, « Aucun résultat ».
   await arrive(page, "outils", "Vos outils", /Quels outils utilisez-vous/);
   const outil = (nom: string) => page.getByRole("checkbox", { name: nom, exact: true });
-  const chercher = page.getByRole("searchbox", { name: "Chercher parmi 1\u00a0739 intégrations" });
+  const chercher = page.getByRole("searchbox", { name: "Chercher parmi 1\u00a0737 intégrations" });
   await expect(page.getByRole("radio", { name: "Pour vous" })).toHaveAttribute("aria-checked", "true");
   await expect(outil("Gmail")).toBeVisible();
   await expect(page.locator('.ob-outil[aria-checked="true"]')).toHaveCount(0);

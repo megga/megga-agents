@@ -19,7 +19,7 @@ const P = TC.premiersPas;
 /** Une intégration du catalogue : son nom, son identifiant, et la place de son logo (planche p, case k de 30 par rang). */
 export type Integration = { n: string; s: string; p?: number; k?: number };
 /** Le nombre d'intégrations du catalogue (l'essai le vérifie) : le champ le dit dès l'arrivée, sans attendre le chargement. */
-export const NOMBRE_INTEGRATIONS = 1739;
+export const NOMBRE_INTEGRATIONS = 1737;
 /** Les planches des logos, en cases de 64 px, 30 par rang : chacune ne se charge qu'à l'affichage d'un de ses logos. */
 const PLANCHES = [planche0, planche1, planche2];
 type Famille = keyof typeof FAMILLES | "pourVous" | "toutes";
@@ -251,6 +251,8 @@ const Tuile = memo(function Tuile({ e, on, eteinte, visee, police, viser, bascul
       type="button"
       role="checkbox"
       data-outil={e.s}
+      // Le nom entier, d'un seul tenant : ses mots sont découpés en morceaux pour la mise en page.
+      aria-label={e.n}
       aria-checked={on}
       aria-disabled={eteinte || undefined}
       tabIndex={visee ? 0 : -1}
@@ -266,7 +268,12 @@ const Tuile = memo(function Tuile({ e, on, eteinte, visee, police, viser, bascul
           {e.n.split(/\s+/).map((m, i) => (
             <span key={i}>
               {i > 0 && " "}
-              <span className="ob-mot">{m}</span>
+              {morceaux(m).map((x, j) => (
+                <span key={j}>
+                  {j > 0 && <wbr />}
+                  <span className="ob-mot">{x}</span>
+                </span>
+              ))}
             </span>
           ))}
         </span>
@@ -281,6 +288,13 @@ const Tuile = memo(function Tuile({ e, on, eteinte, visee, police, viser, bascul
  * s'équilibrer à l'œil, la tuile ne change pas.
  */
 const ECHELLE: Readonly<Record<string, number>> = { zoom: 1.32, zoom_chat: 1.32, bigmailer: 1.2 };
+
+/**
+ * Un mot coupé à ses majuscules intérieures (« CentralStationCRM » : Central, Station, CRM) : le seul endroit où il peut
+ * passer à la ligne, quand il ne tient pas même à la petite taille (Julien, 20.12.2026). Sans majuscule intérieure, il reste
+ * entier et finit par des points de suspension.
+ */
+const morceaux = (m: string) => m.split(/(?<=[a-z0-9])(?=[A-Z])/);
 
 /**
  * La largeur du mot le plus large d'un nom, en em de Poppins 500 : la taille du nom en dépend, pour qu'aucun mot ne soit coupé.

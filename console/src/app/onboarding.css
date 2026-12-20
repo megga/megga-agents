@@ -899,20 +899,19 @@ textarea.ob-in:focus,
   background: var(--ob-eteint);
   color: var(--ob-texte-eteint);
 }
-/* La largeur du nom en 500 est réservée : le choix ne fait rien bouger. Deux lignes au plus. Un nom passe à la ligne entre
-   ses mots, jamais au milieu d'un mot (Julien, 20.12.2026) : --mot est la largeur de son mot le plus large, en em de Poppins
-   500, mesurée dans outils.tsx ; --ob-nom-place, la taille où ce mot remplit la largeur de contenu de la tuile (100cqi, ses
-   6 px de chaque côté déjà retirés). */
+/* La largeur du nom en 500 est réservée : le choix ne fait rien bouger. Un nom passe à la ligne entre ses mots, deux lignes au
+   plus, puis des points de suspension (Julien, 20.12.2026). --mot est la largeur de son mot le plus large, en em de Poppins 500,
+   mesurée dans outils.tsx ; --ob-nom-place, la taille où ce mot remplit la largeur de contenu de la tuile (100cqi, ses 6 px de
+   chaque côté déjà retirés). */
 .ob-outil .ob-nom {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   width: 100%;
   --ob-nom-place: calc(100cqi / var(--mot, 5));
-  /* La taille de la grille si le mot y tient, sinon la petite (11 px, 10 sur téléphone ; le saut vient du facteur 1000), pour
-     que les tuiles gardent un même rythme. Un mot plus large encore descend à sa mesure, jusqu'à 8 px. */
-  --ob-nom-pas: clamp(var(--ob-nom-min, 11px), calc((var(--ob-nom-place) - var(--ob-nom-max, 13px)) * 1000 + var(--ob-nom-max, 13px)), var(--ob-nom-max, 13px));
-  font-size: min(var(--ob-nom-pas), max(var(--ob-nom-place), 8px));
+  /* Deux tailles seulement : celle de la grille si le mot y tient, sinon la petite (11 px, 10 sur téléphone ; le saut vient du
+     facteur 1000). Jamais plus petit. */
+  font-size: clamp(var(--ob-nom-min, 11px), calc((var(--ob-nom-place) - var(--ob-nom-max, 13px)) * 1000 + var(--ob-nom-max, 13px)), var(--ob-nom-max, 13px));
 }
 .ob-outil .ob-nom > span,
 .ob-outil .ob-nom::after {
@@ -926,8 +925,8 @@ textarea.ob-in:focus,
   word-break: normal;
   hyphens: manual;
 }
-/* Un mot qui ne tient pas même à 8 px (plus de seize signes sur téléphone) finit par des points de suspension, entier pour les
-   lecteurs d'écran ; il n'est jamais coupé sur deux lignes. */
+/* Un mot qui ne tient pas à la petite taille passe à la ligne à une majuscule intérieure (outils.tsx, morceaux) ; un morceau qui
+   ne tient toujours pas finit par des points de suspension. Le nom entier reste lu par les lecteurs d'écran. */
 .ob-outil .ob-nom .ob-mot {
   display: inline-block;
   max-width: 100%;
