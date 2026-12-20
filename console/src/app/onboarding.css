@@ -300,6 +300,11 @@
 .ob-pouce.ob-vu {
   display: block;
 }
+/* La carte du repli (R1) : ses accords sont sous le pli à 1440 × 900 ; le pouce foncé à 3,1:1 sur blanc le montre (Julien,
+   20.12.2026). Les autres cartes gardent le pouce de la pré-production. */
+.ob-carte:has(#mot-de-passe) > .ob-pouce {
+  background: var(--ob-trait-case);
+}
 
 /* Les boutons : 36 px, 12 px de côté, Poppins 500 en 14 px, rayon 10. */
 .ob-btn {
@@ -475,18 +480,16 @@
 }
 input.ob-in:focus,
 textarea.ob-in:focus,
-.ob-in:focus-within,
-.ob-in.ob-ouvert {
+.ob-in:focus-within {
   background: var(--ob-carte);
   box-shadow: inset 0 0 0 1px var(--ob-bouton);
   /* Invisible d'ordinaire ; en couleurs forcées, où l'ombre disparaît, il dessine le focus. */
   outline: 1px solid transparent;
   outline-offset: -1px;
 }
-/* Le bouton Pays ouvert porte déjà le trait bleu : au clavier seulement, un contour décalé en plus. */
-button.ob-in.ob-ouvert:focus-visible {
-  outline: 1px solid var(--ob-bouton);
-  outline-offset: 2px;
+/* Le bouton Pays ouvert : le fond blanc, sans trait bleu ; le bleu reste au seul champ qui a le focus (Julien, 20.12.2026). */
+.ob-in.ob-ouvert {
+  background: var(--ob-carte);
 }
 .ob-in::placeholder,
 .ob-in .ob-indice {
