@@ -422,5 +422,152 @@ describe("l'onboarding de la console", () => {
       expect(r.corps.construction.etapes[2]).toEqual({ cle: "missions", etat: "fait", nombre: 3 });
       expect((await appel("/profil", jeton)).corps).toEqual({ nom: "Kumo", mascotte: "Kumo", avatar: false });
     });
+
+    it("la forme K ignore des corvées et une façon d'écrire valides, et un secret dans une corvée écrite : ni mission, ni style, ni exemple", async () => {
+      const { jeton, titulaire } = await inscrire("onboarding-k-melange@exemple.fr");
+      const melange = {
+        ...K,
+        corvees: ["envoyer_devis", "caler_rdv"],
+        corveeAutre: "mot de passe : Tournesol-8841-Brume",
+        ecriture: { longueur: "courts", adresse: "vous", exemple: "Bonjour Julie,\nAvec plaisir !\nCamille" },
+      };
+      const lues = lireReponsesAccueil(melange);
+      expect(lues).toMatchObject({ parcours: "k", corvees: [] });
+      expect(lues).not.toHaveProperty("corveeAutre");
+      expect(lues).not.toHaveProperty("ecriture");
+      const r = await appel("/accueil/reponses", jeton, melange);
+      expect(r.statut).toBe(202);
+      expect(r.corps.construction.etapes.find((e: Json) => e.cle === "missions")).toEqual({ cle: "missions", etat: "fait", nombre: 0 });
+      expect((await appel("/accueil", jeton)).corps.missions).toEqual([]);
+      const portrait = (await appel("/portrait", jeton)).corps;
+      expect(portrait.missions).toEqual([]);
+      expect(portrait.regles.map((x: Json) => x.texte)).toEqual(["Ne jamais répondre seul le week-end"]);
+      expect(await dans(titulaire, async (m) => ({ exemples: m.sql("SELECT 1 FROM exemples").length, preferences: m.sql("SELECT 1 FROM regles WHERE dure = 0").length }))).toEqual({
+        exemples: 0,
+        preferences: 0,
+      });
+    });
+  });
+
+  describe("l'ancienne forme reste acceptée (lot O7 : les comptes d'avant et l'ancienne console)", () => {
+    /** Les douze corvées de la toile, dans leur ordre, et une écrite. */
+    const TOUTES = [
+      "repondre_mails",
+      "caler_rdv",
+      "envoyer_devis",
+      "relancer_factures",
+      "ranger_factures",
+      "formulaires",
+      "suivre_commande",
+      "resilier_abonnement",
+      "publier_reseaux",
+      "comptes_rendus",
+      "preparer_reunions",
+      "chercher_info",
+    ];
+    const ANCIENNE = {
+      clone: { mascotte: "Brio" },
+      travail: "Menuisier à Sion.",
+      corvees: TOUTES,
+      corveeAutre: "Trier les photos de chantier",
+      outils: [],
+      ecriture: { longueur: "detailles", adresse: "selon" },
+      regles: ["accepter_rdv", "parler_tarifs"],
+      passees: [4],
+    };
+
+    it("de bout en bout : les douze corvées, une façon d'écrire sans exemple, des limites sans protections ; missions au niveau de l'autonomie réelle, profil, « Entrer »", async () => {
+      const { jeton, titulaire } = await inscrire("onboarding-o7-ancienne@exemple.fr");
+      // Une autonomie déjà réglée : envoyer seul dans l'agenda et l'administratif, engager seul dans l'administratif.
+      await dans(titulaire, async (m) => {
+        const c = JSON.parse(m.sql("SELECT valeur FROM reglages WHERE cle = 'config'")[0].valeur);
+        c.clone.autonomie.agenda.envoyer = "agir";
+        c.clone.autonomie.administratif.envoyer = "agir";
+        c.clone.autonomie.administratif.engager = "agir";
+        m.sql("UPDATE reglages SET valeur = ? WHERE cle = 'config'", JSON.stringify(c));
+      });
+      // Relue telle quelle : aucune protection ajoutée, la corvée écrite et la façon d'écrire gardées.
+      expect(lireReponsesAccueil(ANCIENNE)).toEqual({ ...ANCIENNE, ecriture: { longueur: "detailles", adresse: "selon" } });
+
+      const r = await appel("/accueil/reponses", jeton, ANCIENNE);
+      expect(r.statut).toBe(202);
+      expect(r.corps.construction).toEqual({
+        etapes: [
+          { cle: "reponses", etat: "fait", nombre: 5, sur: 6 },
+          { cle: "outils", etat: "fait", nombre: 0 },
+          { cle: "missions", etat: "fait", nombre: 13 },
+        ],
+        finie: true,
+      });
+
+      // Une mission par corvée, dans leur ordre. « Accepter un rendez-vous » ramène l'agenda à proposer ; l'administratif
+      // envoie seul (aucune protection n'est remise dans l'ancienne forme) ; engager attend toujours l'accord.
+      const accueil = (await appel("/accueil", jeton)).corps;
+      expect(accueil.construction).toEqual(r.corps.construction);
+      expect(accueil.missions.map((x: Json) => [x.description, x.avecAccord])).toEqual([
+        ["Répondre aux mails", true],
+        ["Caler les rendez-vous", true],
+        ["Envoyer les devis", true],
+        ["Relancer les factures", true],
+        ["Ranger les factures", false],
+        ["Remplir des formulaires", false],
+        ["Suivre une commande", false],
+        ["Résilier un abonnement", true],
+        ["Publier sur les réseaux", false],
+        ["Rédiger des comptes rendus", false],
+        ["Préparer les réunions", false],
+        ["Chercher une information", false],
+        ["Trier les photos de chantier", false],
+      ]);
+      const config = await dans(titulaire, async (m) => JSON.parse(m.sql("SELECT valeur FROM reglages WHERE cle = 'config'")[0].valeur));
+      expect(config.clone.autonomie.agenda).toMatchObject({ envoyer: "proposer", engager: "proposer" });
+      expect(config.clone.autonomie.administratif).toMatchObject({ envoyer: "agir", engager: "agir" });
+      expect(config.nom_agent).toBe("Brio");
+
+      // Le style et la limite écrite ; pas d'exemple sans exemple ; le métier au portrait ; les outils passés, rien de compté.
+      const portrait = (await appel("/portrait", jeton)).corps;
+      expect(portrait.faits.map((f: Json) => `${f.attribut} : ${f.valeur}`)).toContain("métier : Menuisier à Sion.");
+      expect(portrait.regles.map((x: Json) => x.texte).sort()).toEqual(["Des messages détaillés", "Ne jamais parler seul de mes tarifs", "Tutoyer ou vouvoyer les clients selon la personne"]);
+      const garde = await dans(titulaire, async (m) => ({
+        exemples: m.sql("SELECT 1 FROM exemples").length,
+        souhaits: m.sql("SELECT 1 FROM compteurs WHERE nom = 'outils_souhaites'").length,
+        agents: m.sql("SELECT 1 FROM agents").length,
+      }));
+      expect(garde).toEqual({ exemples: 0, souhaits: 0, agents: 1 });
+      expect((await appel("/profil", jeton)).corps).toEqual({ nom: "Brio", mascotte: "Brio", avatar: false });
+
+      // « Entrer » accepte les treize missions et ferme l'onboarding.
+      expect(await appel("/accueil/terminer", jeton, {})).toEqual({ statut: 200, corps: { ok: true } });
+      expect((await appel("/accueil", jeton)).corps).toMatchObject({ termine: true, etape: "fin" });
+      expect((await appel("/portrait", jeton)).corps.missions.map((x: Json) => x.etat)).toEqual(Array(13).fill("acceptee"));
+      expect(await appel("/accueil/reponses", jeton, ANCIENNE)).toEqual({ statut: 409, corps: { erreur: "déjà construit" } });
+    });
+
+    it("refuse ses propres champs en les nommant : la corvée écrite, l'adresse, l'exemple, les questions passées hors de 2 à 6", async () => {
+      const { jeton } = await inscrire("onboarding-o7-refus@exemple.fr");
+      const refus = async (x: Json) => (await appel("/accueil/reponses", jeton, { ...ANCIENNE, ...x })).corps as Json;
+      expect(await refus({ corveeAutre: "mot de passe : Tournesol-8841-Brume" })).toEqual({ erreur: expect.stringContaining("secret"), champ: "corveeAutre" });
+      expect(await refus({ corveeAutre: "x".repeat(501) })).toEqual({ erreur: "corveeAutre trop long", champ: "corveeAutre" });
+      expect(await refus({ corvees: [...TOUTES, "voler"] })).toMatchObject({ champ: "corvees" });
+      expect(await refus({ ecriture: { longueur: "courts", adresse: "toi" } })).toMatchObject({ champ: "adresse" });
+      expect(await refus({ ecriture: { longueur: "courts", adresse: "vous", exemple: "x".repeat(4001) } })).toEqual({ erreur: "exemple trop long", champ: "exemple" });
+      for (const passees of [[0], [7], [2, 2], ["3"]]) expect(await refus({ passees })).toMatchObject({ champ: "passees" });
+      expect((await appel("/accueil", jeton)).corps).toMatchObject({ construction: null, missions: [] });
+    });
+
+    it("ignore ce qui n'appartient qu'à la forme K : un Portrait envoyé sans parcours, même mal formé, ne crée ni agent ni étape", async () => {
+      const { jeton, titulaire } = await inscrire("onboarding-o7-portrait@exemple.fr");
+      // `parcours: null` se lit comme l'absence de parcours : l'ancienne forme.
+      const lues = lireReponsesAccueil({ ...REPONSES, parcours: null, portrait: { cle: "faux", specialistes: ["inconnu"] } });
+      expect(lues).not.toHaveProperty("parcours");
+      expect(lues).not.toHaveProperty("portrait");
+      expect(lues).toMatchObject({ corvees: REPONSES.corvees, corveeAutre: REPONSES.corveeAutre });
+      const r = await appel("/accueil/reponses", jeton, { ...REPONSES, parcours: null, portrait: { cle: "faux", specialistes: ["inconnu"] } });
+      expect(r.statut).toBe(202);
+      expect(r.corps.construction.etapes.map((e: Json) => e.cle)).toEqual(["reponses", "outils", "missions"]);
+      expect(r.corps.construction.etapes[0]).toEqual({ cle: "reponses", etat: "fait", nombre: 6, sur: 6 });
+      expect((await appel("/accueil", jeton)).corps.missions).toHaveLength(3);
+      expect(await dans(titulaire, async (m) => m.sql("SELECT 1 FROM agents").length)).toBe(1);
+    });
   });
 });

@@ -7,7 +7,6 @@ import { describe, expect, it } from "vitest";
 import { Construire } from "@/components/clone/premiers-pas/construction";
 import { chargerCatalogue, NOMBRE_INTEGRATIONS, Outils } from "@/components/clone/premiers-pas/outils";
 import { ChoixClone, Regles, Travail } from "@/components/clone/premiers-pas/questions";
-import { Pret } from "@/components/clone/premiers-pas/pret";
 import {
   AVATAR,
   avatarValide,
@@ -113,7 +112,9 @@ describe("les réponses gardées", () => {
     }
     // Envoyées : la construction (7) ou le clone prêt (8) reprennent au portrait.
     expect(lireReponses(JSON.stringify({ etape: "7", envoye: true })).etape).toBe("portrait");
-    expect(lireReponses(JSON.stringify({ etape: "8", envoye: true })).etape).toBe("pret");
+    expect(lireReponses(JSON.stringify({ etape: "8", envoye: true })).etape).toBe("portrait");
+    // Le clone prêt des versions 2 et 3 (retiré au lot O7) reprend à la construction.
+    for (const version of [2, 3]) expect(lireReponses(JSON.stringify({ etape: "pret", envoye: true, version })).etape).toBe("portrait");
     expect(lireReponses(JSON.stringify({ etape: "6", envoye: true })).etape).toBe("metier");
     // Une étape nommée sans la version, ou une version inconnue : l'ancien parcours ; la version 2 (lot O1) et la 3 la gardent.
     expect(lireReponses(JSON.stringify({ etape: "outils" })).etape).toBe("metier");
@@ -164,14 +165,13 @@ describe("les réponses gardées", () => {
 });
 
 describe("le passage d'un écran à l'autre", () => {
-  it("donne à chaque écran son adresse, l'avatar sous « Votre clone », le clone prêt à celle du portrait", () => {
-    expect(["metier", "outils", "clone", "avatar", "limites", "portrait", "pret"].map((e) => adresseDe(e as "metier"))).toEqual([
+  it("donne à chaque écran son adresse, l'avatar sous « Votre clone »", () => {
+    expect(["metier", "outils", "clone", "avatar", "limites", "portrait"].map((e) => adresseDe(e as "metier"))).toEqual([
       "/clone/premiers-pas/metier",
       "/clone/premiers-pas/outils",
       "/clone/premiers-pas/clone",
       "/clone/premiers-pas/clone/avatar",
       "/clone/premiers-pas/limites",
-      "/clone/premiers-pas/portrait",
       "/clone/premiers-pas/portrait",
     ]);
   });
@@ -189,11 +189,10 @@ describe("le passage d'un écran à l'autre", () => {
     expect(suivante("clone")).toBe("limites");
     expect(suivante("avatar")).toBe("limites");
     expect(suivante("limites")).toBe("portrait");
-    // Le clone prêt vient de la construction, rien après lui.
+    // La construction suit le portrait, à la même adresse.
     expect(suivante("portrait")).toBeNull();
-    expect(suivante("pret")).toBeNull();
     expect(["metier", "outils", "clone", "avatar", "limites"].some((e) => apresEnvoi(e as "metier"))).toBe(false);
-    expect(apresEnvoi("portrait") && apresEnvoi("pret")).toBe(true);
+    expect(apresEnvoi("portrait")).toBe(true);
   });
 
   it("lit une étape nommée seulement si elle existe", () => {
@@ -528,7 +527,7 @@ describe("la porte du clone (contrat O3, forme K)", () => {
 describe("le portrait, le clone se construit (toile O7-Analyse, dans la coquille de l'onboarding K)", () => {
   const rendre = (p: { nom: string; mascotte: "Nilo" | "Zephi" | null; avatar: string | null }) =>
     renderToStaticMarkup(
-      createElement(Construire, { utilisateur: "u1", dejaParties: true, envoyer: async () => ({ panne: true as const }), pret: () => {}, revenir: () => {}, ailleurs: () => {}, ...p }),
+      createElement(Construire, { utilisateur: "u1", dejaParties: true, envoyer: async () => ({ panne: true as const }), terminer: async () => true, revenir: () => {}, ailleurs: () => {}, ...p }),
     );
   const IMAGE = "data:image/png;base64,AAAA";
   /** La vignette du clone, au-dessus des étapes. */
@@ -557,40 +556,6 @@ describe("le portrait, le clone se construit (toile O7-Analyse, dans la coquille
     expect(dans(h)).toContain("bg-(--ob-place)");
     expect(dans(h)).toContain("<svg");
     expect(dans(h)).not.toContain("<img");
-  });
-});
-
-describe("le portrait, votre clone est prêt (toile O8-Pret, dans la coquille de l'onboarding K)", () => {
-  const rendre = (p: { prenom: string; nom: string; mascotte: "Nilo" | "Kumo" | null; avatar: string | null }) =>
-    renderToStaticMarkup(createElement(Pret, { utilisateur: "u1", outils: [], pasFini: () => {}, ailleurs: () => {}, entrer: async () => null, ...p }));
-  const IMAGE = "data:image/png;base64,AAAA";
-  const VIGNETTE = '<span aria-hidden="true" class="grid size-14';
-  const dans = (h: string) => h.slice(h.indexOf(VIGNETTE), h.indexOf("</span>", h.indexOf(VIGNETTE)));
-
-  it("montre la mascotte dans sa vignette, et le titre en h1", () => {
-    const h = rendre({ prenom: "Camille", nom: "Kumo", mascotte: "Kumo", avatar: null });
-    expect(h).toMatch(/<h1 tabindex="-1" class="ob-titre">Camille, voici Kumo, votre clone<\/h1>/);
-    expect(dans(h)).toContain("<img");
-  });
-
-  it("montre l'image de l'avatar dans sa vignette", () => {
-    const h = rendre({ prenom: "Camille", nom: "Lou", mascotte: null, avatar: IMAGE });
-    expect(h).toContain("Camille, voici Lou, votre clone");
-    expect(dans(h)).toContain(`src="${IMAGE}"`);
-    expect(dans(h)).not.toContain("<svg");
-  });
-
-  it("garde la vignette, grise avec son icône, pour un clone sans mascotte ni image", () => {
-    const h = rendre({ prenom: "", nom: "", mascotte: null, avatar: null });
-    expect(h).toContain("Voici votre clone");
-    expect(dans(h)).toContain("bg-(--ob-place)");
-    expect(dans(h)).toContain("<svg");
-    expect(dans(h)).not.toContain("<img");
-  });
-
-  it("garde « Entrer » pris tant que les missions ne sont pas lues, dans le pied fixe de la carte", () => {
-    const h = rendre({ prenom: "Camille", nom: "Nilo", mascotte: "Nilo", avatar: null });
-    expect(h).toMatch(/<div class="ob-pied"><span class="ob-groupe"><button type="button" aria-disabled="true" aria-busy="true" class="ob-btn">Entrer<\/button>/);
   });
 });
 

@@ -22,8 +22,6 @@ vi.mock("next/navigation", () => ({
 }));
 const LIEN = { etape: "pret", utilisateur: "u1", prenom: "Camille", lien: { titulaire: "t1", zone: "europe" }, deuxFacteurs: false };
 vi.mock("@/lib/clone-garde", () => ({ gardeClone: async () => LIEN, etapeClone: async () => LIEN }));
-vi.mock("@/lib/base", () => ({ pret: async () => ({}) }));
-vi.mock("@/lib/fournisseurs", () => ({ neDUnFournisseur: async () => true }));
 // La porte : GET /accueil pour l'onboarding (la mise en page de l'onboarding le lit elle-même), le reste ne sert pas ici.
 vi.mock("@/lib/clone", () => ({ auClone: async (_t: string, chemin: string) => (chemin === "/accueil" ? etat.accueil : null) }));
 vi.mock("@/lib/clone-profil", async (garder) => ({

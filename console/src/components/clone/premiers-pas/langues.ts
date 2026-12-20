@@ -1,5 +1,4 @@
-// Le code ISO de chaque nom de langue de la liste (la toile, Outils) : l'attribut `lang` de son option, pour que le
-// navigateur et les lecteurs d'écran lisent chaque nom dans sa propre langue.
+// Le code ISO de chaque langue de la liste (la toile, Outils) : les seuls codes que le cookie « langue » admet.
 export const CODES_LANGUES: Record<string, string> = {
   Deutsch: "de", English: "en", "العربية": "ar", "বাংলা": "bn", "Български": "bg", "Català": "ca", "简体中文": "zh-Hans",
   "繁體中文": "zh-Hant", "한국어": "ko", Hrvatski: "hr", Dansk: "da", "Español": "es", Eesti: "et", Suomi: "fi",
@@ -39,11 +38,3 @@ function jsonSur(v: unknown): string {
 }
 
 export const DEMARRAGE_LANGUE = `(function(){var L=${jsonSur([...CODES])},m=document.cookie.match(/(?:^|; )${COOKIE_LANGUE}=([^;]*)/),v=m&&decodeURIComponent(m[1]);document.documentElement.lang=L.indexOf(v)>=0?v:${jsonSur(LANGUE_PAR_DEFAUT)}})();`;
-
-/** Dans le navigateur : retient la langue dans le cookie et la pose sur `<html lang>` ; rend le code gardé. */
-export function retenirLangue(code: string): string {
-  const c = codeLangue(code);
-  document.cookie = cookieLangue(c, location.protocol === "https:");
-  document.documentElement.lang = c;
-  return c;
-}

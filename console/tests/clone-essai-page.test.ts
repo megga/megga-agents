@@ -18,8 +18,6 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/clone-garde", () => ({
   etapeClone: async () => ({ etape: "pret", utilisateur: "u1", prenom: "Camille", lien: { titulaire: "t1", zone: "europe" } }),
 }));
-vi.mock("@/lib/base", () => ({ pret: async () => ({}) }));
-vi.mock("@/lib/fournisseurs", () => ({ neDUnFournisseur: async () => false }));
 vi.mock("@/lib/clone", () => ({
   auClone: async () => {
     etat.appels.push(Date.now());

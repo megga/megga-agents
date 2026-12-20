@@ -1,8 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { auClone } from "@/lib/clone";
-import { pret } from "@/lib/base";
-import { neDUnFournisseur } from "@/lib/fournisseurs";
 import { etapeClone } from "@/lib/clone-garde";
 import { ADRESSE_PLACE, COOKIE_OFFRE, doitChoisir, lireCookieOffre, offreVoulue, placeDuTitulaire, termineDe } from "@/lib/clone-paiement";
 import { borne, etatDuClone, paiementDuClone } from "@/lib/clone-profil";
@@ -42,12 +40,10 @@ export default async function PageEssai({ searchParams }: PageProps<"/clone/essa
   // Rien à choisir, ou rien de lisible (la porte muette, même sur l'onboarding) : le logiciel, qui dit la panne sans renvoyer.
   if (place === "logiciel" || !p || !doitChoisir(p)) redirect(ADRESSE_PLACE.logiciel);
   const voulue = parAdresse ?? lireCookieOffre((await cookies()).get(COOKIE_OFFRE)?.value);
-  // La liste des étapes : celle de K (un compte né de Google, Microsoft ou Apple), ou celle du repli par e-mail.
-  const fournisseur = await neDUnFournisseur(await pret(), e.utilisateur);
   return (
     <>
       {parAdresse && <GarderOffreVoulue offre={parAdresse.offre} rythme={parAdresse.rythme} />}
-      <EcranEssai key={e.utilisateur} utilisateur={e.utilisateur} prenom={e.prenom} paiement={p} voulue={voulue} repli={!fournisseur} />
+      <EcranEssai key={e.utilisateur} utilisateur={e.utilisateur} prenom={e.prenom} paiement={p} voulue={voulue} />
     </>
   );
 }
