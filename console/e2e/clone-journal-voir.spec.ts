@@ -60,11 +60,10 @@ test("« Voir » d'une routine : À valider, ou les lignes de « Fait »", async
   );
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto(`${APP}/clone/inscription`);
+  // Un seul écran (lot O2) : prénom, e-mail, mot de passe, pays (la liste est ouverte), puis les accords.
+  await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByLabel("E-mail").fill(COURRIEL);
   await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
-  await page.getByRole("button", { name: "Continuer", exact: true }).click();
-  await page.getByLabel("Votre prénom").fill("Camille");
-  await page.getByRole("button", { name: /Pays/ }).click();
   await page.getByRole("option", { name: "France" }).click();
   await page
     .getByLabel("J'accepte les conditions d'utilisation")
@@ -74,7 +73,7 @@ test("« Voir » d'une routine : À valider, ou les lignes de « Fait »", async
     .check({ force: true });
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
-  await page.getByRole("button", { name: "Créer mon compte" }).click();
+  await page.getByRole("button", { name: "Vérifier" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
   await passerPremiersPas(page, APP);
 
