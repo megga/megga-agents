@@ -1,5 +1,5 @@
 // L'équipe proposée par le Portrait (écran 7 de l'onboarding K, lot O5b), en fonctions pures : le vecteur bge-m3 du métier
-// dit par le titulaire, comparé aux vecteurs précalculés du catalogue (commun/specialistes-vecteurs.ts), retient une vingtaine
+// dit par le titulaire, comparé aux vecteurs précalculés du catalogue (commun/specialistes-vecteurs.ts), retient une trentaine
 // de candidats ; le modèle léger en garde ensuite de 0 à 3 (consignes.ts, relecture.ts). Sans modèle (passerelle en panne,
 // budget du Portrait épuisé), `repli` garde les plus nets ; sans métier, `equipeParOutils` part des outils cochés.
 //
@@ -22,11 +22,13 @@
 //   - bâtir de l'IA : ingénierie IA, affinage de modèles, recherche documentaire IA, consignes, graphes de connaissances,
 //     données pour l'IA, agents multiples, voix, optimisation automatique, tri de mails à grande échelle, visualisation par
 //     code, moteur de recherche interne, accessibilité ou normes de sites publics américains.
-// Les seuils sont calibrés sur le jeu d'essai avec les vrais vecteurs (test/portrait-metiers.test.ts, 20.12.2026 : rappel
-// moyen des attendus parmi les candidats de 0,693 avec les valeurs de l'étude à 0,807 avec celles-ci,
-// 0,816 une fois retiré du jeu un attendu faux). Le levier est le
-// nombre de candidats : les descriptions du catalogue, en anglais et souvent pensées pour une grande entreprise, rangent le
-// bon spécialiste entre la 10e et la 20e place pour un métier de PME ; le modèle léger, qui lit la liste, fait le tri.
+// Les seuils sont calibrés sur le jeu d'essai avec les vrais vecteurs (test/portrait-metiers.test.ts, 20.12.2026). Rappel
+// moyen des attendus parmi les candidats, sur 38 métiers : 0,693 avec les valeurs de l'étude et les premiers vecteurs
+// (français et description anglaise) ; 0,816 avec ces vecteurs et 20 candidats ; puis, avec les vecteurs du français et du
+// seul nom anglais (outils/vecteurs-catalogue.mjs, recette 2), 0,829 à 20 candidats et 0,912 à 30 (allemand 0,833, italien
+// 0,917, textes longs 0,667, mot seul 1,0), contre 0,855 pour les premiers vecteurs à 30 et 0,890 pour le meilleur des deux.
+// Le levier est le nombre de candidats : le bon spécialiste d'une PME arrive souvent entre la 10e et la 30e place, et le
+// modèle léger, qui lit la liste, fait le tri.
 
 import { definition, type Definition } from "../../../commun/specialistes";
 import { cosinus, normer, vecteursCatalogue } from "../../../commun/specialistes-vecteurs";
@@ -37,27 +39,33 @@ export type Candidat = { id: string; score: number };
 export const SEUIL = 0.4;
 /**
  * Le même pour un métier bref. L'étude le montait (0,45), le jeu dit l'inverse : un mot seul (« Comptable », « Avocate »)
- * reste sous 0,60 même avec le bon spécialiste, et un métier hors catalogue (« Fleuriste », « Malermeister ») sous 0,40.
+ * reste sous 0,60 même avec le bon spécialiste, et un métier hors catalogue (« Fleuriste », « Malermeister ») sous 0,40 ; à
+ * 0,45, le rappel d'un mot seul tombe de 1,0 à 0,5.
  */
 export const SEUIL_BREF = 0.4;
-/** 20 candidats : rappel 0,72 à 12 (sans seuil), 0,78 à 20, 0,81 à 24 ; au-delà la liste lue par le modèle s'allonge pour peu. */
-export const CANDIDATS_MAX = 20;
+/**
+ * 30 candidats : rappel 0,759 à 12, 0,829 à 20, 0,912 à 30, 0,934 à 40. Au-delà de 30, le gain ne vaut plus une liste plus
+ * longue à lire pour le modèle (un métier hors catalogue en a déjà 22 en moyenne).
+ */
+export const CANDIDATS_MAX = 30;
 /**
  * Le bonus d'une famille d'applications du spécialiste qui contient un outil coché, et son plafond : de quoi départager deux
  * voisins, pas plus. À 0,05, Instagram coché faisait monter tous les spécialistes des réseaux et chassait de la liste le
- * comptable et le service client d'une boulangerie (rappel 0,33 au lieu de 1).
+ * comptable et le service client d'une boulangerie (rappel 0,33 au lieu de 1). Avec les vecteurs actuels : 0,811 à 0,05 contre
+ * 0,829 à 0,02 pour 20 candidats ; à 30, le bonus ne change plus le rappel et gagne deux cas couverts au repli.
  */
 export const BONUS_FAMILLE = 0.02;
 export const BONUS_MAX = 0.04;
 /** Les trois lignes de l'écran ; jamais complétées pour remplir. */
 export const EQUIPE_MAX = 3;
 /**
- * Sans modèle : un candidat retenu doit être net (seuil) et proche du premier (écart). Sur le jeu, 0,60 et 0,03 gardent un
- * attendu dans 88 % des cas et rien pour un métier hors catalogue ; l'étude (0,45 et 0,08) en gardait 37 % et proposait
- * quelqu'un à quatre métiers hors catalogue sur huit. Mieux vaut une équipe vide qu'un spécialiste au hasard.
+ * Sans modèle : un candidat retenu doit être net (seuil) et proche du premier (écart). Sur le jeu, 0,60 et 0,02 gardent un
+ * attendu dans 86 % des cas, pour 20 métiers couverts sur 38, et proposent quelqu'un à 2 métiers hors catalogue sur 8 ;
+ * l'étude (0,45 et 0,08) en gardait 37 % et proposait quelqu'un à quatre métiers hors catalogue. Plus haut, la justesse monte
+ * peu et les cas couverts fondent (0,65 : 88 % sur 7 métiers). Mieux vaut une équipe vide qu'un spécialiste au hasard.
  */
 export const REPLI_SEUIL = 0.6;
-export const REPLI_ECART = 0.03;
+export const REPLI_ECART = 0.02;
 /** Un métier bref : moins de 20 caractères, ou moins de 3 mots. */
 const BREF_CARACTERES = 20;
 const BREF_MOTS = 3;

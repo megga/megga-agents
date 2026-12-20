@@ -1,9 +1,16 @@
 #!/usr/bin/env node
 // Les vecteurs bge-m3 des spécialistes du catalogue, pour le Portrait de l'écran 7 (lot O5b) : un vecteur par spécialiste,
-// calculé sur son nom et sa phrase en français (console/src/lib/clone-specialistes.json) et sa description en anglais
+// calculé sur son nom et sa phrase en français (console/src/lib/clone-specialistes.json), suivis de son seul nom anglais
 // (commun/specialistes.json). Ce sont des textes publics de MEGGA : aucune donnée d'un titulaire n'y entre. Le fichier écrit,
 // commun/specialistes-vecteurs.json, est lu par l'instance (commun/specialistes-vecteurs.ts). À relancer après chaque
 // export du catalogue ; un essai vérifie qu'il couvre exactement les spécialistes et la VERSION (test/portrait-vecteurs.test.ts).
+//
+// La recette 2 (le français, et le nom anglais seul) a remplacé la recette 1 (le français, puis le nom et la description en
+// anglais) le 20.12.2026, après comparaison des deux sur le jeu d'essai (rappel moyen à 30 candidats : 0,912 contre 0,855 ;
+// le meilleur des deux scores, 0,890, ne gagnait pas). Les descriptions anglaises, pensées pour une grande entreprise ou pour
+// la Chine (« win narratives » pour les devis, les plateformes chinoises pour le recrutement), éloignaient le bon spécialiste
+// d'une PME ; la phrase française est écrite pour le client. Le nom anglais, deux à quatre mots neutres, garde une prise pour
+// un métier dit en anglais.
 //
 // Le calcul passe par l'API REST de Workers AI, avec un jeton du compte Cloudflare de MEGGA limité à Workers AI, lu dans
 // l'environnement (CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN), jamais écrit ni affiché. Par exemple, le jeton gardé dans un
@@ -11,19 +18,12 @@
 //   node --env-file=$HOME/.config/megga/cloudflare-ai.env clone/outils/vecteurs-catalogue.mjs
 //   node --env-file=$HOME/.config/megga/cloudflare-ai.env clone/outils/vecteurs-catalogue.mjs --verifier
 //   node --env-file=$HOME/.config/megga/cloudflare-ai.env clone/outils/vecteurs-catalogue.mjs --jeu
+//   node clone/outils/vecteurs-catalogue.mjs --verifier-textes
 // --verifier recalcule les phrases témoins et les compare aux vecteurs gardés (cosinus d'au moins 0,99) : une dérive du
-// modèle chez le fournisseur se voit avant de fausser le classement. --jeu calcule les vecteurs des métiers du jeu d'essai
-// (test/portrait-metiers.json) pour le calibrage réel (test/portrait-metiers.test.ts).
-//
-// --texte=fr calcule une seconde version, à comparer avec la première, dans un fichier à part
-// (commun/specialistes-vecteurs-fr.json) : le nom et la phrase en français, suivis du seul nom anglais, sans la description
-// anglaise. Sur les vrais vecteurs (20.12.2026), le bon spécialiste d'une PME tombait loin quand sa description anglaise est
-// pensée pour une grande entreprise ou pour la Chine (les devis, les achats, le recrutement) ; la phrase française est
-// écrite pour le client. Le nom anglais, deux à quatre mots neutres (« Proposal Strategist »), garde une prise pour un métier
-// dit en anglais sans ramener la description. Le jeu ne dépend pas de la recette (c'est le texte du client) : --jeu ne la
-// prend pas.
-//   node --env-file=$HOME/.config/megga/cloudflare-ai.env clone/outils/vecteurs-catalogue.mjs --texte=fr
-//   node --env-file=$HOME/.config/megga/cloudflare-ai.env clone/outils/vecteurs-catalogue.mjs --verifier --texte=fr
+// modèle chez le fournisseur se voit avant de fausser le classement ; il contrôle aussi que les textes du catalogue n'ont pas
+// changé. --verifier-textes ne fait que ce second contrôle, sans jeton ni réseau. --jeu calcule les vecteurs des métiers du
+// jeu d'essai (test/portrait-metiers.json, le texte du client, qui ne dépend pas de la recette) pour le calibrage réel
+// (test/portrait-metiers.test.ts).
 
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -31,12 +31,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 const ici = new URL("..", import.meta.url);
 export const MODELE = "@cf/baai/bge-m3";
 /** La façon de composer le texte d'un spécialiste ; à changer avec texteSpecialiste, et le fichier à recalculer. */
-export const RECETTE = 1;
-/** Les versions calculables : la recette et le fichier de chacune. La 1 est celle que l'instance lit. */
-export const VERSIONS = {
-  mixte: { recette: 1, fichier: "commun/specialistes-vecteurs.json" },
-  fr: { recette: 2, fichier: "commun/specialistes-vecteurs-fr.json" },
-};
+export const RECETTE = 2;
+/** Le fichier écrit, lu par l'instance. */
+export const FICHIER = "commun/specialistes-vecteurs.json";
 export const DIMENSIONS = 1024;
 /** Le cosinus au-dessous duquel un témoin recalculé dit que le modèle a changé. */
 export const SEUIL_DERIVE = 0.99;
@@ -52,14 +49,10 @@ export const TEMOINS = [
 
 const lire = (chemin) => JSON.parse(readFileSync(new URL(chemin, ici), "utf8"));
 
-/**
- * Le texte vectorisé d'un spécialiste. Recette 1 : nom et phrase en français, puis nom et description en anglais. Recette 2
- * (--texte=fr) : nom et phrase en français, puis le seul nom anglais.
- */
+/** Le texte vectorisé d'un spécialiste (recette 2) : nom et phrase en français, puis le seul nom anglais. */
 export function texteSpecialiste(s, fr, recette = RECETTE) {
-  if (recette === 2) return `${fr.nom}. ${fr.phrase}.\n${s.nom}.`;
-  if (recette !== 1) throw new Error(`recette inconnue : ${recette}`);
-  return `${fr.nom}. ${fr.phrase}.\n${s.nom}. ${s.description}`;
+  if (recette !== 2) throw new Error(`recette inconnue : ${recette}`);
+  return `${fr.nom}. ${fr.phrase}.\n${s.nom}.`;
 }
 
 /** Les textes des spécialistes, triés par identifiant ; une erreur si les deux catalogues ne parlent pas des mêmes. */
@@ -173,13 +166,19 @@ export function enJson(x) {
   return `${debut},\n  "specialistes": {\n${lignes.join(",\n")}\n  },\n  "temoins": [\n${t.join(",\n")}\n  ]\n}\n`;
 }
 
+/** Vrai si le fichier a été calculé, dans la recette du script, sur les textes actuels du catalogue (sans réseau). */
+export function verifierTextes(fichier) {
+  if (fichier.statut !== "calcule" || fichier.recette !== RECETTE) return false;
+  return empreinteTextes(textesCatalogue()) === fichier.textes;
+}
+
 /** Les témoins recalculés contre ceux du fichier : la liste des cosinus, et vrai si tous tiennent. */
 export async function verifier(fichier, a, f = fetch) {
   if (fichier.statut !== "calcule" || !fichier.temoins.length) return { ok: false, cosinus: [], raison: "fichier non calculé" };
   const neufs = await vectoriser(fichier.temoins.map((t) => t.texte), a, f);
   const c = fichier.temoins.map((t, i) => cosinus(decoder(t.vecteur), decoder(encoder(neufs[i]))));
-  const textes = empreinteTextes(textesCatalogue(undefined, undefined, fichier.recette ?? RECETTE));
-  return { ok: c.every((x) => x >= SEUIL_DERIVE) && textes === fichier.textes, cosinus: c, textes: textes === fichier.textes };
+  const textes = verifierTextes(fichier);
+  return { ok: c.every((x) => x >= SEUIL_DERIVE) && textes, cosinus: c, textes };
 }
 
 /** Les vecteurs des métiers du jeu d'essai, pour le calibrage réel. */
@@ -190,29 +189,27 @@ export async function vecteursJeu(a, f = fetch) {
   return { statut: "calcule", modele: MODELE, jeu: empreinteTextes(cas.map((c) => ({ id: c.id, texte: c.travail }))), metiers: Object.fromEntries(cas.map((c, i) => [c.id, encoder(v[i])])) };
 }
 
-/** Les options de la ligne de commande : l'action (calcul, --verifier, --jeu) et la version (--texte=fr). */
+/** L'action demandée : le calcul, --verifier, --verifier-textes ou --jeu. */
 export function options(args) {
-  let action = "calcul";
-  let version = "mixte";
-  for (const x of args) {
-    if (x === "--verifier" || x === "--jeu") {
-      if (action !== "calcul") throw new Error("une seule action à la fois");
-      action = x.slice(2);
-    } else if (x.startsWith("--texte=")) {
-      version = x.slice("--texte=".length);
-      if (!Object.hasOwn(VERSIONS, version) || version === "mixte") throw new Error(`texte inconnu : ${version} (seul --texte=fr existe)`);
-    } else throw new Error(`option inconnue : ${x}`);
-  }
-  if (action === "jeu" && version !== "mixte") throw new Error("le jeu ne dépend pas de la recette : --jeu sans --texte");
-  return { action, version, ...VERSIONS[version] };
+  if (args.length > 1) throw new Error("une seule action à la fois");
+  const x = args[0];
+  if (x === undefined) return { action: "calcul" };
+  if (["--verifier", "--verifier-textes", "--jeu"].includes(x)) return { action: x.slice(2) };
+  throw new Error(`option inconnue : ${x}`);
 }
 
 async function principal() {
   const o = options(process.argv.slice(2));
+  if (o.action === "verifier-textes") {
+    const ok = verifierTextes(lire(FICHIER));
+    console.log(`${FICHIER} : textes du catalogue ${ok ? "inchangés, recette " + RECETTE : "changés ou autre recette (relancer le calcul)"}`);
+    if (!ok) process.exit(1);
+    return;
+  }
   const a = acces();
   if (o.action === "verifier") {
-    const r = await verifier(lire(o.fichier), a);
-    console.log(`${o.fichier} : témoins ${r.cosinus.map((x) => x.toFixed(4)).join(", ") || "aucun"} ; textes du catalogue ${r.textes ? "inchangés" : "changés (relancer le calcul)"}`);
+    const r = await verifier(lire(FICHIER), a);
+    console.log(`${FICHIER} : témoins ${r.cosinus.map((x) => x.toFixed(4)).join(", ") || "aucun"} ; textes du catalogue ${r.textes ? "inchangés" : "changés (relancer le calcul)"}`);
     if (!r.ok) process.exit(1);
     return;
   }
@@ -222,10 +219,10 @@ async function principal() {
     console.log(`${Object.keys(x.metiers).length} métiers vectorisés`);
     return;
   }
-  const x = await calculer(a, fetch, undefined, o.recette);
-  writeFileSync(new URL(o.fichier, ici), enJson(x));
-  const caracteres = textesCatalogue(undefined, undefined, o.recette).reduce((n, t) => n + t.texte.length, 0);
-  console.log(`${o.fichier} : ${Object.keys(x.specialistes).length} spécialistes, ${x.temoins.length} témoins, catalogue ${x.catalogue}, recette ${x.recette}, environ ${Math.ceil(caracteres / 4)} jetons lus`);
+  const x = await calculer(a);
+  writeFileSync(new URL(FICHIER, ici), enJson(x));
+  const caracteres = textesCatalogue().reduce((n, t) => n + t.texte.length, 0);
+  console.log(`${FICHIER} : ${Object.keys(x.specialistes).length} spécialistes, ${x.temoins.length} témoins, catalogue ${x.catalogue}, recette ${x.recette}, environ ${Math.ceil(caracteres / 4)} jetons lus`);
 }
 
 if (import.meta.main) {

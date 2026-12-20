@@ -1,5 +1,5 @@
 // Les vecteurs des 283 spécialistes (Portrait de l'écran 7, lot O5b) : un vecteur bge-m3 par spécialiste, calculé une fois
-// par MEGGA sur des textes publics du catalogue (son nom et sa phrase en français, sa description en anglais), jamais sur
+// par MEGGA sur des textes publics du catalogue (son nom et sa phrase en français, son nom anglais), jamais sur
 // une donnée d'un titulaire. Le fichier se refait après chaque export du catalogue (outils/vecteurs-catalogue.mjs) ; un
 // essai vérifie qu'il couvre exactement les spécialistes et la VERSION du catalogue (test/portrait-vecteurs.test.ts).
 //
