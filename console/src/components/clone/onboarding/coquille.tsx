@@ -156,7 +156,7 @@ function Etapes({ liste, ici, passees = [], aller }: {
  * Le pouce dessiné d'une zone qui défile (la pré-production, suivre) : caché quand rien ne déborde ; sa piste fait la hauteur
  * moins 16 px, sa taille suit la part visible (24 px au moins). Recalculé au défilement et à chaque changement de taille.
  */
-function usePouce() {
+export function usePouce() {
   const zone = useRef<HTMLDivElement | null>(null);
   const pouce = useRef<HTMLSpanElement | null>(null);
   useLayoutEffect(() => {

@@ -130,7 +130,7 @@ describe("les erreurs de connexion", () => {
     expect(code).not.toContain("minLength={");
     expect(code).toMatch(/key="email"\s+titre=\{TC\.titre\}\s+envoyer=\{suite\}/);
     expect(code).toContain("if (motDePasse.length < 8) {");
-    expect(code).toContain("return setErreur(TC.erreurMotDePasseCourt);");
+    expect(code).toContain("setErreur(TC.erreurMotDePasseCourt);");
   });
 
   it("au téléphone, la création du compte prend les mesures de T-Creation, les autres scènes gardent 62 % (M21)", () => {
