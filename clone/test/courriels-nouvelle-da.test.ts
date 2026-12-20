@@ -16,7 +16,22 @@ const DONNEES: Record<(typeof IDS)[number], DonneesCourriel> = {
 };
 const texte = (id: string) => TEXTES.find((t) => t.id === id)!;
 /** Le texte d'un rendu sans ses balises, espaces insécables comprises comme des espaces. */
-const nu = (h: string) => h.replace(/<br[^>]*>/g, " ").replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]*>/g, "").replace(/&#39;/g, "'").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+const nu = (h: string) => {
+  // Lecture caractère par caractère (pas de retrait de balises par expression régulière) : commentaires et balises sautés, `<br>` en espace.
+  let sortie = "";
+  let i = 0;
+  while (i < h.length) {
+    if (h.startsWith("<!--", i)) {
+      const fin = h.indexOf("-->", i + 4);
+      i = fin === -1 ? h.length : fin + 3;
+    } else if (h[i] === "<") {
+      const fin = h.indexOf(">", i + 1);
+      if (/^<br/i.test(h.slice(i, i + 3))) sortie += " ";
+      i = fin === -1 ? h.length : fin + 1;
+    } else sortie += h[i++];
+  }
+  return sortie.replace(/&#39;/g, "'").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+};
 const style = (h: string) => [...h.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((b) => b[1]);
 /** Tous les textes que Julien n'a pas encore écrits, remplacés par des phrases d'essai. */
 const ECRITS = {
