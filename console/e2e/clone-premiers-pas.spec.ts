@@ -85,6 +85,13 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await expect(page.getByLabel("Votre prénom")).toHaveValue("Camille");
   await page.goForward();
   await expect(page).toHaveURL(`${APP}/clone/inscription/code`);
+  // « Changer d'adresse » revient au formulaire par l'entrée d'avant ; la même adresse rouvre le code, sans renvoi.
+  await page.getByRole("button", { name: "Changer d'adresse" }).click();
+  await expect(page).toHaveURL(`${APP}/clone/inscription/email`);
+  await expect(page.getByLabel("E-mail")).toHaveValue(COURRIEL);
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
+  await expect(page).toHaveURL(`${APP}/clone/inscription/code`);
+  await expect(page.getByText("Code envoyé à")).toBeVisible();
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await capture(page, "inscription-code");
   await page.getByRole("button", { name: "Vérifier" }).click();

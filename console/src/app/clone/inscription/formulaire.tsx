@@ -36,6 +36,8 @@ import { TC } from "@/lib/textes-clone";
 const CLE_PARRAIN = "megga-parrain";
 // Le fournisseur choisi, gardé le temps de l'aller-retour : au retour d'une erreur, son bouton la porte.
 const CLE_FOURNISSEUR = "megga-fournisseur";
+// Le prénom, avec la règle des routes d'inscription.
+const PRENOM = /^[\p{L}][\p{L}' -]{0,39}$/u;
 const BASE = "/clone/inscription";
 
 type Pays = { code: string; nom: string };
@@ -337,8 +339,9 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
   const [confidentialite, setConfidentialite] = useState(false);
   const [erreur, setErreur] = useState<string | null>(erreurRetour);
   const [envoi, setEnvoi] = useState(false);
-  // Le code demandé (« Continuer ») : son écran s'ouvre ; sinon son adresse revient au temps d'avant.
-  const [codeDemande, setCodeDemande] = useState(false);
+  // L'adresse (normalisée) à laquelle le code a été envoyé : son écran s'ouvre pour elle seule ; sinon son adresse revient au
+  // temps d'avant.
+  const [codePour, setCodePour] = useState<string | null>(null);
   // Un code renvoyé : « Nouveau code envoyé à », comme ailleurs dans la console.
   const [renvoye, setRenvoye] = useState(false);
   const [code, setCode] = useState("");
@@ -359,15 +362,19 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
   // l'envoi : l'adresse par le navigateur, la longueur du mot de passe par la phrase sous son champ.
   const pret = accordsDonnes && (!prenomDemande || prenom.trim() !== "");
   const pretRepli = pret && courriel.trim() !== "" && motDePasse !== "";
+  const adresse = courriel.trim().toLowerCase();
+  // L'écran du code ne vaut que pour l'adresse du code envoyé et un formulaire encore valable (Suivant du navigateur).
+  const pretCode = compte ? pret : pretRepli && motDePasse.length >= 8;
+  const codeValable = codePour === adresse && pretCode;
 
   // L'écran : celui de l'adresse, sauf un temps sauté, qui revient au temps qui manque.
   const demandee = vueDe(chemin);
   let vue: Vue = demandee;
   if (compte) {
-    if (vue === "fournisseurs" || vue === "email" || (vue === "code" && !codeDemande)) vue = "accords";
+    if (vue === "fournisseurs" || vue === "email" || (vue === "code" && !codeValable)) vue = "accords";
   } else {
     if (vue === "fournisseurs" && fournisseurs.length === 0) vue = "email";
-    if (vue === "accords" || (vue === "code" && !codeDemande)) vue = "email";
+    if (vue === "accords" || (vue === "code" && !codeValable)) vue = "email";
   }
   // Une erreur se lit à son écran seulement : un autre écran (un geste, Précédent ou Suivant du navigateur) l'efface.
   const [vueVue, setVueVue] = useState(vue);
@@ -389,21 +396,23 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
 
   // L'erreur d'un retour de fournisseur se dit une fois : ?error= quitte l'adresse (le lien du parrain et l'offre restent).
   // Le bouton du fournisseur choisi porte l'erreur, sauf pour un compte déjà là.
+  // Le fournisseur gardé s'efface à chaque arrivée, erreur ou non.
   useEffect(() => {
+    let choisi: string | null = null;
+    try {
+      choisi = sessionStorage.getItem(CLE_FOURNISSEUR);
+      sessionStorage.removeItem(CLE_FOURNISSEUR);
+    } catch {
+      // stockage refusé : l'erreur se dit sans désigner de bouton
+    }
     const u = new URL(window.location.href);
     if (!u.searchParams.has("error")) return;
     const code = u.searchParams.get("error") ?? "";
     u.searchParams.delete("error");
     window.history.replaceState(null, "", u.pathname + u.search + u.hash);
-    try {
-      const choisi = sessionStorage.getItem(CLE_FOURNISSEUR);
-      sessionStorage.removeItem(CLE_FOURNISSEUR);
-      const f = fournisseurs.find((x) => x === choisi);
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- lu une fois au retour du fournisseur, après l'hydratation
-      if (f && !estAnnulation(code) && !estCompteExistant(code)) setEnErreur(f);
-    } catch {
-      // stockage refusé : l'erreur se dit sans désigner de bouton
-    }
+    const f = fournisseurs.find((x) => x === choisi);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- lu une fois au retour du fournisseur, après l'hydratation
+    if (f && !estAnnulation(code) && !estCompteExistant(code)) setEnErreur(f);
   }, [fournisseurs]);
 
   // Revenu du fournisseur par Précédent (la page sortie du cache du navigateur) : le mouvement s'arrête, les boutons repartent.
@@ -456,6 +465,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
     // Le bouton éteint ne soumet rien (son clic est annulé, Entrée dans un champ aussi) ; ce garde le double.
     if (!pretRepli) return;
     setErreur(null);
+    if (!PRENOM.test(prenom.trim())) return setErreur(TC.erreurChamps);
     if (motDePasse.length < 8) {
       // Le champ en erreur, la phrase sous lui ; la liste des pays se ferme (pré-production) et le curseur revient au champ.
       setPaysOuvert(false);
@@ -463,46 +473,48 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
       requestAnimationFrame(() => document.getElementById("mot-de-passe")?.focus());
       return;
     }
-    if (await demanderCode()) {
-      setCodeDemande(true);
-      aller("code");
-    }
+    // Revenu du code par Précédent, la même adresse : son écran, sans renvoyer de code.
+    if (codePour === adresse) return aller("code");
+    if (await demanderCode()) aller("code");
   }
 
   async function valider(e: React.FormEvent) {
     e.preventDefault();
     if (!pret) return;
     setErreur(null);
+    if (!PRENOM.test(prenom.trim())) return setErreur(TC.erreurChamps);
     // Un simple choix ne se confirme pas (règle de Julien) : « Continuer » envoie le code, ou crée le compte.
     if (!avecCode) return creer();
-    if (await demanderCode()) {
-      setCodeDemande(true);
-      aller("code");
-    }
+    if (codePour === adresse) return aller("code");
+    if (await demanderCode()) aller("code");
   }
 
   /** Le code de vérification, envoyé à l'adresse ; la réponse ne dit rien de plus. */
   async function demanderCode(): Promise<boolean> {
+    if (envoi) return false;
+    // L'adresse de l'envoi : le champ est en lecture seule pendant l'envoi.
+    const pour = adresse;
     setErreur(null);
     setEnvoi(true);
     const r = await fetch("/api/clone/code", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ courriel }) }).catch(() => null);
     setEnvoi(false);
-    if (r?.status === 204) return true;
+    if (r?.status === 204) {
+      setCodePour(pour);
+      setCode("");
+      return true;
+    }
     const corps = (await r?.json().catch(() => ({}))) as { erreur?: string };
     setErreur(corps.erreur ?? TC.erreurGenerale);
     return false;
   }
 
   async function renvoyer() {
-    if (await demanderCode()) {
-      setRenvoye(true);
-      setCode("");
-    }
+    if (await demanderCode()) setRenvoye(true);
   }
 
   async function creer(e?: React.FormEvent) {
     e?.preventDefault();
-    if (!choix || envoi) return;
+    if (!choix || envoi || !pretCode) return;
     setErreur(null);
     setEnvoi(true);
     const accords = { pays: choix.code, accordConditions: conditions, accordConfidentialite: confidentialite, ...(parrain ? { parrain } : {}) };
@@ -531,16 +543,16 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
   }
 
   /**
-   * « Changer d'adresse » : par e-mail, retour au repli, le code saisi oublié ; un compte né d'un fournisseur (« Changer de
+   * « Changer d'adresse » : par e-mail, retour au repli (l'entrée d'avant dans l'historique), le code saisi oublié ; un compte né d'un fournisseur (« Changer de
    * compte ») est effacé (aucun accord n'a été donné) et la page repart au premier écran.
    */
   async function changerDAdresse() {
     setErreur(null);
     if (!compte) {
+      // Le code envoyé reste valable pour cette adresse ; une autre adresse l'oublie (changerCourriel).
       setCode("");
-      setCodeDemande(false);
       setRenvoye(false);
-      return aller("email");
+      return window.history.back();
     }
     setEnvoi(true);
     const r = await fetch("/api/clone/inscription/fournisseur", { method: "DELETE", headers: { [ENTETE_COMPTE]: compte.utilisateur } }).catch(() => null);
@@ -562,7 +574,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
   function changerCourriel(v: string) {
     setCourriel(v);
     if (v.trim() === courriel.trim()) return;
-    setCodeDemande(false);
+    setCodePour(null);
     setCode("");
     setRenvoye(false);
   }
@@ -573,12 +585,14 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
   const liste = repli ? TC.onboarding.listeR : TC.onboarding.listeK;
   const place: { ici: number; panneau: Panneau } =
     vue === "code" ? { ici: 1, panneau: "eau" } : vue === "accords" ? { ici: 1, panneau: "rose" } : { ici: 0, panneau: "rose" };
-  const versConnexion = repli && place.ici > 0 ? () => aller("email") : null;
+  // Depuis le code, « Connexion » revient par l'entrée d'avant (l'e-mail), comme « Changer d'adresse ».
+  const versConnexion = repli && place.ici > 0 ? () => window.history.back() : null;
   const dejaUnCompte = <LienDiscret href="/connexion">{TC.dejaUnCompte}</LienDiscret>;
   // Les erreurs d'un champ se disent sous lui (aria-describedby) ; les autres en bas de la carte.
   const erreurMotDePasse = erreur === TC.erreurMotDePasseCourt;
   const erreurCode = erreur === TC.erreurCode;
-  const enChamp = erreurMotDePasse || erreurCode;
+  // Sur l'écran du code, le champ du mot de passe n'est pas là : sa phrase se dit en bas de la carte.
+  const enChamp = vue === "code" ? erreurCode : erreurMotDePasse || erreurCode;
   // Un compte suspendu : « le support » de la phrase devient le lien vers son adresse, quand elle est posée.
   const lienSupport = erreur === T.compteSuspendu && contact ? erreur.lastIndexOf(T.leSupport) : -1;
   const message = erreur && !enChamp && (
@@ -716,6 +730,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
             type="email"
             required
             autoComplete="email"
+            readOnly={envoi}
             value={courriel}
             onChange={(e) => changerCourriel(e.target.value)}
             className="ob-in"
@@ -729,6 +744,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
             id="mot-de-passe"
             required
             autoComplete="new-password"
+            maxLength={128}
             value={motDePasse}
             onChange={(e) => {
               setMotDePasse(e.target.value);
