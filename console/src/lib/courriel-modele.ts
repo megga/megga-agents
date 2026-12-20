@@ -28,6 +28,6 @@ export const lienActivite = (env: Env = process.env) => lienEspace("/clone/secur
 
 /** Rendre l'e-mail et le remettre à l'envoi (lib/courriel.ts) ; lève comme lui. */
 export async function envoyerCourriel(a: string, donnees: DonneesCourriel, theme: ThemeCourriel = "clair", env: Env = process.env): Promise<void> {
-  const r = rendreCourriel(donnees, { theme });
+  const r = rendreCourriel(donnees, { theme, destinataire: a });
   await envoyer({ a, sujet: r.sujet, texte: r.texte, html: r.html }, env);
 }

@@ -303,7 +303,6 @@
   "id": "a-reste",
   "sujet": "Il vous reste 20 % de vos crédits",
   "titre": "Il reste 1 200 crédits jusqu'au 1er janvier",
-  "lien": "Continuer à l'usage",
   "bouton": "Acheter des crédits"
  },
  {
@@ -491,7 +490,7 @@
     "Jusqu'au 15 décembre"
    ]
   ],
-  "bouton": "Parler à Nilo"
+  "bouton": "Commencer"
  },
  {
   "id": "n-achat",

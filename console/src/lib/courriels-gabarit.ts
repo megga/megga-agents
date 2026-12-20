@@ -13,11 +13,14 @@
  * tant que megga.ai ne se voit pas (Julien, 02.12.2026, site/README.md) : le jour où megga.ai revient, remettre
  * https://megga.ai ici et dans ADRESSE_POLICES, et rendre au pied ses liens Confidentialité et Conditions (voir PIED).
  */
-export const ADRESSE_IMAGES = "https://megga-ai.api-963.workers.dev/courriels";
+export const ADRESSE_SITE = "https://megga-ai.api-963.workers.dev";
+export const ADRESSE_IMAGES = `${ADRESSE_SITE}/courriels`;
 /** Poppins, servie par le site (licence SIL OFL) : aucune requête chez un tiers. */
-export const ADRESSE_POLICES = "https://megga-ai.api-963.workers.dev/polices";
+export const ADRESSE_POLICES = `${ADRESSE_SITE}/polices`;
 export const SUPPORT = "support@megga.ai";
-const ADRESSE_POSTALE = "MEGGA Inc., 584 Castro St, Ste 4108, San Francisco, CA 94114";
+const RUE = "584 Castro St, Ste 4108";
+const VILLE = "San Francisco, CA 94114";
+const ADRESSE_POSTALE = `MEGGA Inc., ${RUE}, ${VILLE}`;
 
 /** Les deux palettes de la toile (clair, Graphite). */
 export type Palette = "clair" | "sombre";
@@ -98,7 +101,7 @@ export type DonneesCourriel =
   | { id: "a-plafond"; plafond: string; lien: string; lienCredits: string }
   | { id: "a-usage"; montant: string; date: string; lien: string }
   | { id: "a-epuises"; fin: string; lien: string; lienUsage?: string }
-  | { id: "a-reste"; reste: number; fin: string; lien: string; lienUsage?: string }
+  | { id: "a-reste"; reste: number; total: number; fin: string; lien: string }
   | { id: "p-inscrit"; credits: number; lien: string }
   | { id: "p-filleul"; credits: number; lien: string; lienParrainer: string }
   | { id: "p-parrain"; credits: number; recompenses: number; plafond: number; lien: string }
@@ -124,6 +127,12 @@ export interface OptionsCourriel {
   images?: string;
   /** Où chercher Poppins. Par défaut ADRESSE_POLICES. */
   polices?: string;
+  /** Les e-mails de la nouvelle mise en page (NOUVELLE_DA) : l'adresse du destinataire, dite au pied si la raison de l'envoi l'appelle. */
+  destinataire?: string;
+  /** La date d'envoi : l'année du copyright du pied (NOUVELLE_DA). Par défaut maintenant. */
+  date?: Date;
+  /** Les textes de TEXTES_A_FOURNIR, remplacés (essais seulement). */
+  textes?: Partial<TextesAFournir>;
 }
 
 export interface CourrielRendu {
@@ -624,7 +633,6 @@ function modele(d: DonneesCourriel): Modele {
       return {
         sujet: "Il vous reste 20 % de vos crédits",
         titre: `Il reste ${pluriel(d.reste, "crédit")} jusqu'au ${d.fin}`,
-        lien: d.lienUsage ? b("Continuer à l'usage", d.lienUsage) : undefined,
         bouton: b("Acheter des crédits", d.lien),
         aide: true,
       };
@@ -732,7 +740,7 @@ function modele(d: DonneesCourriel): Modele {
         titre: d.prenom ? `Bienvenue, ${d.prenom}` : "Bienvenue",
         intro: "Votre compte MEGGA vient d'être créé.",
         details: [["Votre agent", d.agent.prenom], ["Essai", `Jusqu'au ${d.finEssai}`]],
-        bouton: b(`Parler à ${d.agent.prenom}`, d.lien),
+        bouton: b("Commencer", d.lien),
         aide: true,
       };
     case "n-achat":
@@ -1050,8 +1058,10 @@ ${carte}
 }
 
 /**
- * Les liens du pied. La toile y met aussi Confidentialité et Conditions, vers megga.ai : ils reviennent ici le jour où
- * megga.ai revient (Julien, décembre 2026), jamais vers l'adresse provisoire du site.
+ * Les liens du pied de la mise en page de la toile. La toile y met aussi Confidentialité et Conditions, vers megga.ai : ils
+ * reviennent ici le jour où megga.ai revient (Julien, décembre 2026), jamais vers l'adresse provisoire du site. Les e-mails de
+ * NOUVELLE_DA ont déjà leur pied complet (LIENS_PIED, vers ADRESSE_SITE : lot 1, 20.12.2026) ; à la reprise de megga.ai,
+ * changer ADRESSE_SITE suffit pour eux.
  */
 const PIED: [string, string][] = [["Aide", `mailto:${SUPPORT}`]];
 
@@ -1079,11 +1089,325 @@ function texteSeul(m: Modele): string {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// La nouvelle mise en page (lot 1, Julien, 20.12.2026) : carte de 600 px, logo dans la carte, vrai pied sur le fond. Elle ne
+// s'applique qu'aux e-mails de NOUVELLE_DA ; les autres gardent la mise en page de la toile ci-dessus, jusqu'à leur lot.
+// Les textes viennent de `modele` (ceux de Julien, au mot près) ; la mise en page est celle des maquettes validées.
+
+/** Les e-mails déjà rendus dans la nouvelle mise en page. Ajouter ici les suivants, par petits lots. */
+const NOUVELLE_DA: ReadonlySet<string> = new Set(["c-inscription", "n-bienvenue", "a-reste"]);
+type IdNouvelle = "c-inscription" | "n-bienvenue" | "a-reste";
+
+/**
+ * Les textes que Julien n'a pas encore écrits. Chacun est vide : tant qu'il l'est, le bloc ou la ligne qui le porte ne se
+ * rend pas (ni, pour le dernier de la carte du code, le filet qui le sépare). Jamais de texte posé à sa place.
+ *  - validiteCode : sous le code de `c-inscription`, ce que dit sa durée de validité ;
+ *  - sinonCode : sous le filet de `c-inscription`, « si ce n'est pas vous » ;
+ *  - raisonEnvoi : au pied, pourquoi cet e-mail part, un texte par e-mail ; « {adresse} » y est remplacé par l'adresse du
+ *    destinataire, qui n'entre au pied que par là ;
+ *  - libelleCredits : dans la carte de `a-reste`, au-dessus du nombre de crédits restants ;
+ *  - libelleFin : dans la carte de `a-reste`, devant la date de fin.
+ */
+export interface TextesAFournir {
+  validiteCode: string;
+  sinonCode: string;
+  raisonEnvoi: Record<IdNouvelle, string>;
+  libelleCredits: string;
+  libelleFin: string;
+}
+export const TEXTES_A_FOURNIR: TextesAFournir = {
+  validiteCode: "",
+  sinonCode: "",
+  raisonEnvoi: { "c-inscription": "", "n-bienvenue": "", "a-reste": "" },
+  libelleCredits: "",
+  libelleFin: "",
+};
+
+/** Les jetons de la nouvelle mise en page (design/tokens.json : fond.page, fond.carte, fond.champ, texte.*, fond.action, trait.separateur, fond.piste). */
+interface JetonsDA {
+  fond: string;
+  carte: string;
+  champ: string;
+  encre: string;
+  t2: string;
+  bouton: string;
+  surBouton: string;
+  sep: string;
+  piste: string;
+}
+const JETONS_DA: Record<Palette, JetonsDA> = {
+  clair: { fond: "#F1F1F1", carte: "#FFFFFF", champ: "#F1F1F1", encre: "#010714", t2: "#6C6B6B", bouton: "#0866FF", surBouton: "#FFFFFF", sep: "#E6E6E6", piste: "#E1E1E1" },
+  sombre: { fond: "#121416", carte: "#1E2023", champ: "#27292D", encre: "#ECEDEF", t2: "#A0A3AA", bouton: "#0866FF", surBouton: "#FFFFFF", sep: "#2B2D31", piste: "#37393E" },
+};
+
+/** Les liens du pied : Aide, puis Confidentialité et Conditions (pages du site, console/src/lib/liens-legaux.ts). */
+const LIENS_PIED: [string, string][] = [
+  ["Aide", `mailto:${SUPPORT}`],
+  ["Confidentialité", `${ADRESSE_SITE}/confidentialite/`],
+  ["Conditions", `${ADRESSE_SITE}/conditions/`],
+];
+
+/** Insérer une coupure de ligne après un mot (un « \n » dur, ou « \r » : seulement sur téléphone) ; sans effet si le texte change. */
+const coupeApres = (texte: string, mot: string, signe: "\n" | "\r") => texte.replace(new RegExp(`(${mot}) `), `$1${signe}`);
+
+/** La largeur d'un bouton pour le VML d'Outlook : le texte en Poppins 500 à 14 px, plus 24 px de côtés. */
+const largeurBouton = (texte: string) => Math.ceil((largeur(texte) * 14) / 14.5) + 24;
+
+/** « {adresse} » remplacé par le destinataire ; null quand il manque ou que la raison n'est pas écrite. */
+function raisonDuPied(raison: string, destinataire?: string): { html: string; texte: string } | null {
+  const t = raison.trim();
+  if (!t) return null;
+  const morceaux = t.split("{adresse}");
+  if (morceaux.length > 1 && !destinataire) return null;
+  const a = destinataire ?? "";
+  return {
+    html: morceaux.map((x) => echapper(francais(x))).join(`<span style="white-space:nowrap;">${echapper(a)}</span>`),
+    texte: francais(morceaux.join(a)),
+  };
+}
+
+interface ContexteDA {
+  images: string;
+  polices: string;
+  annee: number;
+  destinataire?: string;
+  textes: TextesAFournir;
+}
+
+/** Le jaune de la jauge : la part qui reste, bornée de 0 à 100 ; une part non nulle reste visible (1 % au moins). */
+const partRestante = (reste: number, total: number) => {
+  if (!(total > 0) || !(reste > 0)) return 0;
+  return Math.min(100, Math.max(1, Math.round((reste / total) * 100)));
+};
+
+function htmlDA(d: DonneesCourriel, m: Modele, theme: Theme, ctx: ContexteDA): string {
+  const palette: Palette = theme === "sombre" ? "sombre" : "clair";
+  const systeme = theme === "systeme";
+  const j = JETONS_DA[palette];
+  const g = JETONS_DA.sombre;
+  // Le thème de l'appareil, quand le client a choisi « systeme » ; sinon le thème choisi, reposé tel quel.
+  const nuit = systeme ? g : j;
+  const schema = systeme ? "light dark" : palette === "sombre" ? "dark only" : "light only";
+  const id = d.id as IdNouvelle;
+  const police = (poids: 400 | 500, taille: number, ligne: number) => `font-family:${POPPINS};font-weight:${poids};font-size:${taille}px;line-height:${ligne}px;mso-line-height-rule:exactly;`;
+  const T = (s: string) => echapper(lier(francais(s)));
+  /** Un texte de plusieurs lignes : « \n » saute une ligne, « \r » seulement sur téléphone. */
+  const lignes = (s: string) => s.split("\n").map((l) => l.split("\r").map(T).join(' <br class="m-br" style="display:none;">')).join("<br>");
+  const grand = id === "n-bienvenue";
+
+  const pile: string[] = [];
+  const ajouter = (h: string, haut: number, cls = "") => pile.push(`<tr><td${cls ? ` class="${cls}"` : ""} style="padding-top:${haut}px;">${h}</td></tr>`);
+
+  let titre = m.titre;
+  if (id === "a-reste") titre = coupeApres(titre, "crédits?", "\n");
+  ajouter(
+    `<h1 class="m-titre${grand ? " m-grand" : ""}" style="margin:0;${police(400, grand ? 36 : 28, grand ? 44 : 36)}letter-spacing:-0.01em;color:${j.encre};text-align:left;"><span class="c-encre" style="color:${j.encre};">${lignes(titre)}</span></h1>`,
+    grand ? 56 : 32,
+    grand ? "m-haut-grand" : "m-haut",
+  );
+
+  if (m.intro) {
+    const intro = id === "c-inscription" ? coupeApres(m.intro, "saisie", "\n") : id === "n-bienvenue" ? coupeApres(m.intro, "MEGGA", "\r") : m.intro;
+    ajouter(`<p class="c-encre" style="margin:0;${police(400, grand ? 18 : 16, grand ? 28 : 24)}color:${j.encre};text-align:left;">${lignes(intro)}</p>`, 16);
+  }
+
+  if (m.codeTexte) {
+    // Le code d'un seul tenant (un double clic le sélectionne), lu chiffre par chiffre ; fond champ, rayon 10, 32 px en 500.
+    const chiffres = m.codeTexte.replace(/\s/g, "").split("").join(" ");
+    ajouter(
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="c-champ" bgcolor="${j.champ}" style="width:100%;background-color:${j.champ};border-radius:10px;border-collapse:separate;"><tr><td align="center" class="m-code c-encre" style="padding:24px 0 24px 0.3em;${police(500, 32, 40)}letter-spacing:0.3em;color:${j.encre};text-align:center;"><span role="text" aria-label="${echapper(chiffres)}">${echapper(m.codeTexte)}</span></td></tr></table>`,
+      24,
+    );
+    const validite = ctx.textes.validiteCode.trim();
+    if (validite) ajouter(`<p class="c-t2" style="margin:0;${police(400, 14, 21)}color:${j.t2};text-align:left;">${T(validite)}</p>`, 16);
+    const sinon = ctx.textes.sinonCode.trim();
+    if (sinon) {
+      ajouter(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="c-sep" height="1" style="height:1px;font-size:0;line-height:0;background-color:${j.sep};border-top:1px solid ${j.sep};">&nbsp;</td></tr></table>`, 24);
+      ajouter(`<p class="c-t2" style="margin:0;${police(400, 14, 21)}color:${j.t2};text-align:left;">${T(sinon)}</p>`, 16);
+    }
+  }
+
+  if (m.details?.length) {
+    // Le récapitulatif : des cases, libellé gris au-dessus de la valeur ; elles s'empilent sous 480 px.
+    const cases = m.details.map(([l, v], i) => `<td class="m-pile${i === 0 && m.details!.length > 1 ? " m-pile-1" : ""}" width="${Math.floor(100 / m.details!.length)}%" valign="top" style="width:${Math.floor(100 / m.details!.length)}%;padding:16px 20px;${i === 0 && m.details!.length > 1 ? `border-right:1px solid ${j.carte};` : ""}text-align:left;"><div class="c-t2" style="${police(400, 13, 18)}color:${j.t2};">${T(l)}</div><div class="c-encre" style="padding-top:4px;${police(500, 16, 24)}color:${j.encre};">${T(v)}</div></td>`);
+    ajouter(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="c-champ" bgcolor="${j.champ}" style="width:100%;background-color:${j.champ};border-radius:12px;border-collapse:separate;"><tr>${cases.join("")}</tr></table>`, 32);
+  }
+
+  if (d.id === "a-reste") {
+    // Le chiffre clé en 48/56, la jauge de 8 px sans rond (piste pleine, remplissage au bleu d'action), la date de fin.
+    const part = partRestante(d.reste, d.total);
+    const libCredits = ctx.textes.libelleCredits.trim();
+    const libFin = ctx.textes.libelleFin.trim();
+    const remplissage = part
+      ? `<table role="presentation" width="${part}%" cellpadding="0" cellspacing="0" border="0" style="width:${part}%;"><tr><td class="c-bouton" height="8" bgcolor="${j.bouton}" style="height:8px;background-color:${j.bouton};border-radius:4px;font-size:0;line-height:0;">&nbsp;</td></tr></table>`
+      : `<div style="height:8px;font-size:0;line-height:0;">&nbsp;</div>`;
+    ajouter(
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="c-champ" bgcolor="${j.champ}" style="width:100%;background-color:${j.champ};border-radius:12px;border-collapse:separate;"><tr><td class="m-bloc" style="padding:24px;text-align:left;">` +
+        (libCredits ? `<div class="c-t2" style="${police(400, 14, 21)}color:${j.t2};">${T(libCredits)}</div>` : "") +
+        `<div class="c-encre m-chiffre" style="${libCredits ? "padding-top:4px;" : ""}${police(500, 48, 56)}letter-spacing:-0.02em;color:${j.encre};">${T(nombre(d.reste))}</div>` +
+        `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:16px;"><tr><td class="c-piste" bgcolor="${j.piste}" style="background-color:${j.piste};border-radius:4px;font-size:0;line-height:0;">${remplissage}</td></tr></table>` +
+        `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:20px;"><tr><td class="c-t2" valign="baseline" style="${police(400, 14, 21)}color:${j.t2};text-align:left;vertical-align:baseline;">${libFin ? T(libFin) : ""}</td><td class="c-encre" valign="baseline" align="right" style="${police(500, 16, 24)}color:${j.encre};text-align:right;vertical-align:baseline;white-space:nowrap;">${T(d.fin)}</td></tr></table>` +
+        `</td></tr></table>`,
+      24,
+    );
+  }
+
+  if (m.bouton) {
+    // 36 px de haut, 12 px de côté, 14 px, rayon 10, à droite. Sous Outlook pour Windows, un rectangle VML (Word ne lit pas
+    // le rayon d'un lien) ; ailleurs, un lien dans une cellule colorée.
+    const url = attr(m.bouton.url);
+    const t = T(m.bouton.texte);
+    const a = `<a href="${url}" style="display:inline-block;padding:9px 12px;${police(500, 14, 18)}color:${j.surBouton};text-decoration:none;text-align:center;white-space:nowrap;border-radius:10px;">${t}</a>`;
+    const bouton =
+      `<!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${url}" style="height:36px;v-text-anchor:middle;width:${largeurBouton(m.bouton.texte)}px;" arcsize="28%" stroke="f" fillcolor="${j.bouton}"><w:anchorlock/><center style="color:${j.surBouton};font-family:'Segoe UI',Arial,sans-serif;font-size:14px;font-weight:bold;">${t}</center></v:roundrect><![endif]-->` +
+      `<!--[if !mso]><!--><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td class="c-bouton" align="center" bgcolor="${j.bouton}" style="background-color:${j.bouton};border-radius:10px;">${a}</td></tr></table><!--<![endif]-->`;
+    ajouter(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;"><tr><td class="m-act-b" align="right" valign="middle" style="white-space:nowrap;">${bouton}</td></tr></table>`, 32, "m-actions");
+  }
+
+  // Un logo : celui du thème ; en « systeme », les deux, celui du Graphite masqué par défaut (Gmail et les messageries sans
+  // prefers-color-scheme ne montrent que le clair). Word ne lit pas display:none sur une image : la version cachée lui est retirée.
+  const logo = (nom: "logo-carte" | "logo-pied", w: number, h: number, bloc: "block" | "inline-block", alt: string) => {
+    const balise = (t: Palette, cache: boolean) =>
+      `<img${systeme ? ` class="${nom === "logo-carte" ? "m-img" : "m-pimg"}-${t}"` : ""} src="${attr(`${ctx.images}/${nom}-${t}.png`)}" width="${w}" height="${h}" alt="${alt}" style="display:${cache ? "none" : bloc};width:${w}px;height:${h}px;border:0;outline:none;text-decoration:none;${nom === "logo-carte" ? "margin-left:-1.5px;" : ""}${cache ? "max-height:0;overflow:hidden;mso-hide:all;" : ""}">`;
+    return systeme ? balise("clair", false) + `<!--[if !mso]><!-->${balise("sombre", true)}<!--<![endif]-->` : balise(palette, false);
+  };
+
+  // Le pied, sur le fond, centré : le logo en petit, la raison de l'envoi (avec l'adresse du destinataire, seulement si elle
+  // est écrite), les liens, l'adresse postale en deux lignes, le copyright. La raison sociale n'est dite que dans le copyright.
+  const ligne = (t: string) => francais(t).split(", ").map((p) => echapper(p.replace(/ /g, "\u00a0"))).join(", ");
+  const liens = LIENS_PIED.map(([t, u], i) => `<td class="m-lien" style="padding-right:${i < LIENS_PIED.length - 1 ? 20 : 0}px;white-space:nowrap;"><a class="c-t2" href="${attr(u)}" style="color:${j.t2};text-decoration:underline;">${T(t)}</a></td>`).join("");
+  const raison = raisonDuPied(ctx.textes.raisonEnvoi[id], ctx.destinataire);
+  const pied =
+    `<tr><td class="m-pied" style="padding:32px 40px 0;${police(400, 12, 18)}color:${j.t2};text-align:center;">` +
+    `<div style="font-size:0;line-height:0;text-align:center;">${logo("logo-pied", 81, 21, "inline-block", "")}</div>` +
+    (raison ? `<div class="c-t2" style="padding-top:16px;${police(400, 12, 18)}color:${j.t2};text-align:center;">${raison.html}</div>` : "") +
+    `<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:12px auto 0;"><tr>${liens}</tr></table>` +
+    `<div class="c-t2" style="padding-top:12px;${police(400, 12, 18)}color:${j.t2};text-align:center;">${ligne(RUE)}<br>${ligne(VILLE)}</div>` +
+    `<div class="c-t2" style="padding-top:12px;${police(400, 12, 18)}color:${j.t2};text-align:center;">© ${ctx.annee}\u00a0MEGGA\u00a0Inc. Tous\u00a0droits\u00a0réservés.</div>` +
+    `</td></tr>`;
+
+  const apercu = m.apercu ? uneLigneSeule(francais(m.apercu)) : "";
+  const preheader = apercu
+    ? `<div style="display:none;max-height:0;max-width:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${j.fond};opacity:0;">${echapper(apercu)}${"&#847;&zwnj;&nbsp;".repeat(60)}</div>\n`
+    : "";
+
+  // Les couleurs du thème sont reposées dans le mode sombre de l'appareil et derrière [data-ogsb] / [data-ogsc] (Outlook.com
+  // et l'app Outlook) : le thème du client reste le thème de l'e-mail, quel que soit le réglage de la messagerie. En
+  // « systeme », c'est le Graphite qui se pose alors.
+  const pose = (fb: string, fc: string) =>
+    `${fb}.c-fond{background-color:${nuit.fond}!important;}${fb}.c-carte{background-color:${nuit.carte}!important;}${fb}.c-champ{background-color:${nuit.champ}!important;}${fb}.c-piste{background-color:${nuit.piste}!important;}${fb}.c-bouton{background-color:${nuit.bouton}!important;}${fb}.c-sep{background-color:${nuit.sep}!important;border-top-color:${nuit.sep}!important;}${fc}.c-encre{color:${nuit.encre}!important;}${fc}.c-t2,${fc}.c-t2 a{color:${nuit.t2}!important;}`;
+  const images = systeme
+    ? `.m-img-clair,.m-pimg-clair{display:none!important;}.m-img-sombre{display:block!important;max-height:none!important;overflow:visible!important;}.m-pimg-sombre{display:inline-block!important;max-height:none!important;overflow:visible!important;}`
+    : "";
+
+  return `<!DOCTYPE html>
+<html lang="fr" dir="ltr" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="format-detection" content="telephone=no, date=no, address=no, email=no, url=no">
+<meta name="color-scheme" content="${schema}">
+<meta name="supported-color-schemes" content="${schema}">
+<title>${echapper(uneLigneSeule(francais(m.sujet)))}</title>
+<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><style>td,th,div,p,a,h1,span{font-family:'Segoe UI',Arial,sans-serif!important;}</style><![endif]-->
+<style>
+:root{color-scheme:${schema};supported-color-schemes:${schema};}
+body{margin:0!important;padding:0!important;width:100%!important;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;}
+img{border:0;outline:none;text-decoration:none;-ms-interpolation-mode:bicubic;}
+@media (prefers-color-scheme:dark){${pose("", "")}${images}}
+@media only screen and (max-width:479px){
+.m-out{padding:16px 8px 32px!important;}
+.m-pad{padding:32px 20px!important;}
+.m-pied{padding:32px 20px 0!important;}
+.m-titre{font-size:24px!important;line-height:32px!important;}
+.m-titre.m-grand{font-size:28px!important;line-height:36px!important;}
+.m-haut{padding-top:24px!important;}
+.m-haut-grand{padding-top:40px!important;}
+.m-code{font-size:28px!important;line-height:36px!important;padding:20px 0 20px 0.3em!important;}
+.m-chiffre{font-size:40px!important;line-height:48px!important;}
+.m-bloc{padding:20px!important;}
+.m-actions{padding-top:24px!important;}
+.m-lien{padding-top:13px!important;padding-bottom:13px!important;}
+.m-br{display:inline!important;}
+.m-pile{display:block!important;width:auto!important;}
+.m-pile-1{border-right:0!important;border-bottom:1px solid ${j.carte}!important;}
+}
+@media only screen and (max-width:359px){
+.m-titre{font-size:22px!important;line-height:28px!important;}
+}
+</style>
+<style>
+${pose("[data-ogsb] ", "[data-ogsc] ")}
+</style>
+<style>
+@font-face{font-family:"Poppins";font-style:normal;font-weight:400;src:url(${attr(ctx.polices)}/poppins-400.woff2) format("woff2");}
+@font-face{font-family:"Poppins";font-style:normal;font-weight:500;src:url(${attr(ctx.polices)}/poppins-500.woff2) format("woff2");}
+</style>
+</head>
+<body class="c-fond" bgcolor="${j.fond}" style="margin:0;padding:0;background-color:${j.fond};color:${j.encre};-webkit-font-smoothing:antialiased;">
+<div role="article" aria-roledescription="e-mail" aria-label="${echapper(uneLigneSeule(francais(m.sujet)))}" lang="fr" dir="ltr">
+${preheader}<table role="presentation" class="c-fond" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${j.fond}" style="width:100%;background-color:${j.fond};">
+<tr><td class="m-out" align="center" style="padding:32px 16px 48px;">
+<!--[if mso]><table role="presentation" width="600" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;margin:0 auto;">
+<tr><td>
+<table role="presentation" class="c-carte" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${j.carte}" style="width:100%;background-color:${j.carte};border-radius:14px;border-collapse:separate;">
+<tr><td class="m-pad" style="padding:40px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">
+<tr><td align="left" style="font-size:0;line-height:0;">${logo("logo-carte", 117, 28, "block", "MEGGA")}</td></tr>
+${pile.join("\n")}
+</table>
+</td></tr>
+</table>
+</td></tr>
+${pied}
+</table>
+<!--[if mso]></td></tr></table><![endif]-->
+</td></tr>
+</table>
+</div>
+</body>
+</html>
+`;
+}
+
+/** La version texte de la nouvelle mise en page : les mêmes blocs dans le même ordre, le même pied. */
+function texteDA(d: DonneesCourriel, m: Modele, ctx: ContexteDA): string {
+  const id = d.id as IdNouvelle;
+  const blocs: string[][] = [[m.titre.replace(/[\n\r]/g, " ")]];
+  if (m.intro) blocs.push([m.intro]);
+  const contenu: string[] = [];
+  for (const [a, v] of m.details ?? []) contenu.push(`${a} : ${v}`);
+  if (m.codeTexte) contenu.push(m.codeTexte);
+  if (m.codeTexte && ctx.textes.validiteCode.trim()) contenu.push(ctx.textes.validiteCode.trim());
+  if (m.codeTexte && ctx.textes.sinonCode.trim()) contenu.push(ctx.textes.sinonCode.trim());
+  if (d.id === "a-reste") {
+    if (ctx.textes.libelleCredits.trim()) contenu.push(`${ctx.textes.libelleCredits.trim()} : ${nombre(d.reste)}`);
+    if (ctx.textes.libelleFin.trim()) contenu.push(`${ctx.textes.libelleFin.trim()} : ${d.fin}`);
+  }
+  if (contenu.length) blocs.push(contenu);
+  if (m.bouton) blocs.push([`${m.bouton.texte} : ${m.bouton.url.replace(/^mailto:/, "")}`]);
+  const raison = raisonDuPied(ctx.textes.raisonEnvoi[id], ctx.destinataire);
+  if (raison) blocs.push([raison.texte]);
+  blocs.push(LIENS_PIED.map(([t, u]) => `${t} : ${u.replace(/^mailto:/, "")}`));
+  blocs.push([RUE, VILLE, `© ${ctx.annee} MEGGA Inc. Tous droits réservés.`]);
+  return blocs.map((b) => b.map(francais).join("\n")).join("\n\n");
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 
 /** Rendre un e-mail : le sujet, le texte caché de la boîte de réception, le HTML et la version texte. */
 export function rendreCourriel(d: DonneesCourriel, o: OptionsCourriel = {}): CourrielRendu {
   const images = (o.images ?? ADRESSE_IMAGES).replace(/\/+$/, "");
   const polices = (o.polices ?? ADRESSE_POLICES).replace(/\/+$/, "");
   const m = modele(d);
+  if (NOUVELLE_DA.has(d.id)) {
+    // Le code d'inscription se lit d'un seul tenant, dans l'aperçu comme dans la carte.
+    if ("code" in d) m.apercu = d.code;
+    const destinataire = o.destinataire ? uneLigneSeule(o.destinataire).trim() : undefined;
+    const ctx: ContexteDA = { images, polices, annee: (o.date ?? new Date()).getUTCFullYear(), destinataire: destinataire || undefined, textes: { ...TEXTES_A_FOURNIR, ...o.textes } };
+    return { sujet: uneLigneSeule(francais(m.sujet)), apercu: m.apercu ? uneLigneSeule(francais(m.apercu)) : "", html: htmlDA(d, m, o.theme ?? "clair", ctx), texte: texteDA(d, m, ctx) };
+  }
   return { sujet: uneLigneSeule(francais(m.sujet)), apercu: m.apercu ? uneLigneSeule(francais(m.apercu)) : "", html: html(m, o.theme ?? "clair", images, polices), texte: texteSeul(m) };
 }

@@ -35,7 +35,7 @@ async function envoyer(m: Magasin, d: Donnees, de: string | undefined, compteur:
   try {
     const a = await m.courriel();
     if (!a) return false;
-    const r = rendreCourriel(typeof d === "function" ? await d() : d, { theme: themeCourriel(m) });
+    const r = rendreCourriel(typeof d === "function" ? await d() : d, { theme: themeCourriel(m), destinataire: a });
     await env.COURRIEL.send({ to: a, from: { email: de, name: "MEGGA" }, subject: r.sujet, text: r.texte, html: r.html });
     // Parti : un compteur en panne ne le fait pas passer pour un échec (la veille le renverrait).
     try {

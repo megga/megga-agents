@@ -53,6 +53,10 @@ const net = (h: string) =>
     .replace(/<span class="m-nc(?:-l)?">([^<]*)<\/span>/g, (_, t: string) => t.replace(/ /g, "\u00a0"))
     .replace(/<wbr>/g, "");
 const THEMES = ["clair", "sombre"] as const;
+/** Les e-mails de la nouvelle mise en page (lot 1, 20.12.2026) : leurs essais sont dans courriels-nouvelle-da.test.ts. */
+const NOUVELLES = ["c-inscription", "n-bienvenue", "a-reste"];
+/** Les exemples qui gardent la mise en page de la toile. */
+const ANCIENS = EXEMPLES.filter((e) => !NOUVELLES.includes(e.id));
 const LIEN = "https://app.megga.ai/clone/reglages/forfait";
 /** Les ids des e-mails dont le bouton écrit déjà au support, et les alertes internes : pas de lien « Aide » au pied. */
 const sansAide = (e: { id: string; bouton?: string }) => e.id.startsWith("i-") || e.bouton === "Contacter le support";
@@ -69,7 +73,7 @@ describe("les textes de chaque e-mail", () => {
     expect(EXEMPLES.map((e) => e.id).sort()).toEqual(textes.map((m) => m.id).sort());
   });
 
-  for (const m of textes) {
+  for (const m of textes.filter((e) => !NOUVELLES.includes(e.id))) {
     const d = EXEMPLES.find((e) => e.id === m.id) as DonneesCourriel;
     for (const theme of THEMES) {
       it(`${m.id}, ${theme} : textes dans l'ordre de la toile, structure, pied`, () => {
@@ -178,11 +182,6 @@ describe("les planches de la toile, avec leurs valeurs", () => {
     planche({ id: "a-pause", agent: { prenom: "Zephi" }, montant: "20 CHF", date: "16 novembre", lien: LIEN }, "Zephi est en pause", "Zephi est en pause", ["Le paiement de 20 CHF du 16 novembre n'a pas abouti.", "Payer"]);
   });
 
-  it("crédits à 20 % (Mail-Credits-20), et sans le lien quand l'usage est déjà allumé", () => {
-    planche({ id: "a-reste", reste: 72, fin: "16 décembre", lien: LIEN, lienUsage: `${LIEN}#usage` }, "Il vous reste 20 % de vos crédits", "Il reste 72 crédits jusqu'au 16 décembre", ["Acheter des crédits"], "Continuer à l'usage");
-    planche({ id: "a-reste", reste: 1, fin: "16 décembre", lien: LIEN }, "Il vous reste 20 % de vos crédits", "Il reste 1 crédit jusqu'au 16 décembre", ["Acheter des crédits"]);
-  });
-
   it("crédits épuisés (Mail-Credits-epuises), sans aperçu : il redirait le titre", () => {
     const d: DonneesCourriel = { id: "a-epuises", fin: "16 décembre", lien: LIEN, lienUsage: `${LIEN}#usage` };
     planche(d, "Vos crédits du mois sont épuisés", "Crédits du mois épuisés jusqu'au 16 décembre", ["Acheter des crédits"], "Continuer à l'usage");
@@ -272,7 +271,7 @@ describe("la mise en page de la toile", () => {
     const norme = (s: string) => s.replace(/[\s\u00a0\u202f]+/g, " ").replace(/[.,:;!?«»…]/g, "").trim().toLowerCase();
     const texteDe = (h: string) => sansBalises(h).replace(/&#39;/g, "'").replace(/&amp;/g, "&");
     const sansApercu: string[] = [];
-    for (const d of EXEMPLES) {
+    for (const d of ANCIENS) {
       for (const theme of ["clair", "sombre", "systeme"] as const) {
         const r = rendreCourriel(d, { theme });
         const titre = texteDe(r.html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)![1]);
@@ -290,7 +289,7 @@ describe("la mise en page de la toile", () => {
         expect(r.texte, d.id).not.toContain("workers.dev");
       }
     }
-    expect(sansApercu.sort()).toEqual(["a-effacement", "a-epuises", "a-plafond", "a-reste", "n-offerts"]);
+    expect(sansApercu.sort()).toEqual(["a-effacement", "a-epuises", "a-plafond", "n-offerts"]);
   });
 
   it("Graphite : la même mise en page, aux couleurs sombres de la toile", () => {
@@ -306,7 +305,7 @@ describe("la mise en page de la toile", () => {
   });
 
   it("thème « systeme » : le clair, puis le Graphite si l'appareil est en sombre ; Gmail ne voit que le clair", () => {
-    for (const d of EXEMPLES) {
+    for (const d of ANCIENS) {
       const r = rendreCourriel(d, { theme: "systeme" });
       const clair = rendreCourriel(d, { theme: "clair" });
       expect(r.sujet).toBe(clair.sujet);
@@ -325,7 +324,7 @@ describe("la mise en page de la toile", () => {
           .replace(/light dark/g, "light only"),
       ).toBe(clair.html.replace(/ class="[^"]*"/g, ""));
     }
-    for (const d of EXEMPLES) expect(rendreCourriel(d).html).not.toContain("prefers-color-scheme");
+    for (const d of ANCIENS) expect(rendreCourriel(d).html).not.toContain("prefers-color-scheme");
   });
 });
 
@@ -342,9 +341,8 @@ describe("les coupures du titre", () => {
 
   it("aucun titre, à aucune largeur, ne peut finir une ligne sur un petit mot ni couper « mot de passe »", () => {
     const valeurs: DonneesCourriel[] = [
-      ...EXEMPLES,
+      ...ANCIENS,
       { id: "a-refus", agent: { prenom: "Zephi" }, montant: "1 990 CHF", date: "16 novembre", datePause: "30 novembre", lien: LIEN },
-      { id: "a-reste", reste: 12000, fin: "16 septembre", lien: LIEN },
       { id: "a-plafond", plafond: "1 000 CHF", lien: LIEN, lienCredits: LIEN },
     ];
     for (const d of valeurs) {
@@ -359,7 +357,6 @@ describe("les coupures du titre", () => {
       [{ id: "a-essai", offre: "Plus", rythme: "mois", date: "6 décembre", prix: "20 CHF", jours: 3, lien: LIEN }, "Votre_essai se_termine dans_3_jours"],
       [{ id: "a-refus", agent: { prenom: "Zephi" }, montant: "20 CHF", date: "16 novembre", datePause: "30 novembre", lien: LIEN }, "Le_paiement de_20_CHF du_16_novembre a_été_refusé"],
       [{ id: "a-pause", agent: { prenom: "Zephi" }, montant: "20 CHF", date: "16 novembre", lien: LIEN }, "Zephi est_en_pause"],
-      [{ id: "a-reste", reste: 72, fin: "16 décembre", lien: LIEN }, "Il_reste 72_crédits jusqu'au_16_décembre"],
       [{ id: "a-epuises", fin: "16 décembre", lien: LIEN }, "Crédits du_mois_épuisés jusqu'au_16_décembre"],
       [{ id: "a-plafond", plafond: "20 CHF", lien: LIEN, lienCredits: LIEN }, "Plafond du_mois atteint_: 20_CHF"],
       [EXEMPLES.find((e) => e.id === "s-mdp")!, "Votre_mot_de_passe a_changé"],
@@ -387,7 +384,7 @@ describe("les coupures du titre", () => {
     expect(html(EXEMPLES.find((e) => e.id === "reponse")!)).toContain("pour le rendez-vous avec Hélène");
     // Aucun groupe ne rend une phrase incassable : le plus long tient dans la colonne de 320 px (relevé dans Chromium :
     // « Si vous n'êtes pas à l'origine », 30 signes, tient sur une ligne).
-    for (const d of EXEMPLES) {
+    for (const d of ANCIENS) {
       for (const [, p] of rendreCourriel(d).html.matchAll(/<div class="m-(?:texte|faible)" [^>]*>(.*?)<\/div>/g)) {
         const plusLong = Math.max(...sansBalises(p).replace(/&#39;/g, "'").split(" ").map((m) => m.length));
         expect(plusLong, `${d.id} : ${p}`).toBeLessThanOrEqual(32);
@@ -413,7 +410,7 @@ describe("les coupures du titre", () => {
       expect(dateFr(new Date("2027-03-11T12:00:00Z"), fuseau, false)).toBe("11 mars");
       expect(dateFr(new Date("2027-03-21T12:00:00Z"), fuseau, false)).toBe("21 mars");
     }
-    for (const d of EXEMPLES) {
+    for (const d of ANCIENS) {
       const r = rendreCourriel(d, { theme: "clair" });
       for (const t of [r.sujet, r.apercu, r.html, r.texte]) expect(t, d.id).not.toMatch(/(^|[^\d])1[\s\u00a0](janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)/);
     }
@@ -430,8 +427,6 @@ describe("les coupures du titre", () => {
     expect(rang(html("s-modif"), "Appareil")[2]).toContain("m-p348-v");
     expect(rang(html("i-relais"), "Recopie")[2]).toContain("m-p429-v");
     expect(rang(html("p-parrain"), "Parrainages récompensés")[2]).toContain("m-p470-v");
-    expect(rang(html("n-bienvenue"), "Essai")[2]).toContain("m-p331-v");
-    expect(rang(html("n-bienvenue"), "Essai")[3]).toBe("Jusqu&#39;au\u00a015\u00a0décembre");
     // « Moyen de paiement » (145 px) + 16 + « Visa •••• 4242 » (101 px) : dessous sous 374 px, côte à côte à 375 px.
     expect(rang(html("n-achat"), "Moyen\u00a0de\u00a0paiement")[2]).toContain("m-p373-v");
     expect(html("n-achat")).toContain("@media only screen and (max-width:373px){.m-p373-l,.m-p373-v{display:block!important;");
@@ -440,8 +435,6 @@ describe("les coupures du titre", () => {
     expect(rang(html("e-filleul"), "Votre\u00a0code de\u00a0parrainage")[2]).toContain("m-pile-v");
     // Ce qui tient sur une ligne à côté de son libellé y reste.
     expect(rang(html("a-essai"), "Offre")[2]).toBe("m-encre");
-    // Empilée, la valeur n'a pas de trait au-dessus d'elle.
-    expect(html("n-bienvenue")).toContain(".m-pile-v.m-trait{border-top:0!important;box-shadow:none!important;}");
   });
 
   it("l'empilement a son propre bloc <style>, borné à six paliers quel que soit le nombre de lignes", () => {
@@ -458,7 +451,7 @@ describe("les coupures du titre", () => {
   });
 
   it("les feuilles du téléphone n'ont aucun sélecteur d'attribut : Gmail jetterait le bloc entier", () => {
-    for (const d of EXEMPLES)
+    for (const d of ANCIENS)
       for (const theme of ["clair", "sombre", "systeme"] as const) {
         const blocs = [...rendreCourriel(d, { theme }).html.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((b) => b[1]);
         const tel = blocs.filter((b) => b.includes("max-width:479px"));
@@ -470,13 +463,11 @@ describe("les coupures du titre", () => {
   });
 
   it("hors du téléphone, le récapitulatif garde les groupes d'avant et coupe les nouveaux : il n'y est jamais plus large", () => {
-    const h = rendreCourriel(EXEMPLES.find((e) => e.id === "n-bienvenue")!).html;
+    const h = rendreCourriel(EXEMPLES.find((e) => e.id === "n-achat")!).html;
     // Un groupe ajouté en décembre 2026 est une span « m-nc » ; dedans, les espaces des groupes d'avant restent
     // insécables partout, les autres sont ordinaires et seule la feuille du téléphone les tient.
-    expect(h).toContain('<span class="m-nc">Jusqu&#39;au 15\u00a0décembre</span>');
-    expect(h).not.toContain("Jusqu&#39;au\u00a015");
     expect(net(rendreCourriel(EXEMPLES.find((e) => e.id === "i-relais")!).html)).toContain("21\u00a0h\u00a040\u00a0UTC");
-    expect(rendreCourriel(EXEMPLES.find((e) => e.id === "n-achat")!).html).toContain('<span class="m-nc">Moyen de\u00a0paiement</span>');
+    expect(h).toContain('<span class="m-nc">Moyen de\u00a0paiement</span>');
     // Les groupes d'avant qui tiennent sur une ligne de 320 px restent insécables partout, sans span.
     const parrain = rendreCourriel(EXEMPLES.find((e) => e.id === "p-parrain")!).html;
     expect(parrain).toContain(">3 sur\u00a010 cette\u00a0année<");
