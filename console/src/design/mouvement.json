@@ -1,0 +1,260 @@
+{
+  "commun/survol": [
+    "--ds-mouvement-commun-survol-duree",
+    "--ds-mouvement-commun-survol-courbe"
+  ],
+  "commun/focus": [
+    "--ds-mouvement-commun-focus-epaisseur",
+    "--ds-mouvement-commun-focus-decalage"
+  ],
+  "commun/champ": [
+    "--ds-mouvement-commun-champ-duree",
+    "--ds-mouvement-commun-champ-courbe"
+  ],
+  "onboarding/survol": [
+    "--ds-mouvement-onboarding-survol-duree",
+    "--ds-mouvement-onboarding-survol-courbe"
+  ],
+  "onboarding/survol-option": [
+    "--ds-mouvement-onboarding-survol-option-duree",
+    "--ds-mouvement-onboarding-survol-option-courbe"
+  ],
+  "onboarding/appui": [
+    "--ds-mouvement-onboarding-appui-duree",
+    "--ds-mouvement-onboarding-appui-courbe",
+    "--ds-mouvement-onboarding-appui-echelle",
+    "--ds-mouvement-onboarding-appui-echelle-micro"
+  ],
+  "onboarding/entree": [
+    "--ds-mouvement-onboarding-entree-duree",
+    "--ds-mouvement-onboarding-entree-courbe",
+    "--ds-mouvement-onboarding-entree-distance",
+    "--ds-mouvement-onboarding-entree-reduit-distance"
+  ],
+  "onboarding/coche": [
+    "--ds-mouvement-onboarding-coche-duree",
+    "--ds-mouvement-onboarding-coche-courbe",
+    "--ds-mouvement-onboarding-coche-echelle-depart"
+  ],
+  "onboarding/selection": [
+    "--ds-mouvement-onboarding-selection-duree",
+    "--ds-mouvement-onboarding-selection-courbe"
+  ],
+  "onboarding/bascule": [
+    "--ds-mouvement-onboarding-bascule-duree",
+    "--ds-mouvement-onboarding-bascule-courbe"
+  ],
+  "onboarding/egaliseur": [
+    "--ds-mouvement-onboarding-egaliseur-courbe",
+    "--ds-mouvement-onboarding-egaliseur-barre-1",
+    "--ds-mouvement-onboarding-egaliseur-barre-2",
+    "--ds-mouvement-onboarding-egaliseur-barre-3",
+    "--ds-mouvement-onboarding-egaliseur-barre-4"
+  ],
+  "onboarding/chargement": [
+    "--ds-mouvement-onboarding-chargement-duree",
+    "--ds-mouvement-onboarding-chargement-courbe",
+    "--ds-mouvement-onboarding-chargement-distance",
+    "--ds-mouvement-onboarding-chargement-reduit-position"
+  ],
+  "site/survol": [
+    "--ds-mouvement-site-survol-duree",
+    "--ds-mouvement-site-survol-courbe",
+    "--ds-mouvement-site-survol-duree-puce"
+  ],
+  "site/appui": [
+    "--ds-mouvement-site-appui-duree-etiquette",
+    "--ds-mouvement-site-appui-duree-carte",
+    "--ds-mouvement-site-appui-courbe"
+  ],
+  "site/titre": [
+    "--ds-mouvement-site-titre-duree-transform",
+    "--ds-mouvement-site-titre-courbe-transform",
+    "--ds-mouvement-site-titre-duree-opacite",
+    "--ds-mouvement-site-titre-courbe-opacite",
+    "--ds-mouvement-site-titre-decalage",
+    "--ds-mouvement-site-titre-seuil"
+  ],
+  "site/sous": [
+    "--ds-mouvement-site-sous-duree-transform",
+    "--ds-mouvement-site-sous-duree-opacite",
+    "--ds-mouvement-site-sous-decalage"
+  ],
+  "site/fondu": [
+    "--ds-mouvement-site-fondu-duree",
+    "--ds-mouvement-site-fondu-courbe",
+    "--ds-mouvement-site-fondu-decalage",
+    "--ds-mouvement-site-fondu-decalage-description"
+  ],
+  "site/media": [
+    "--ds-mouvement-site-media-duree-transform",
+    "--ds-mouvement-site-media-duree-opacite",
+    "--ds-mouvement-site-media-courbe-opacite"
+  ],
+  "site/ouverture": [
+    "--ds-mouvement-site-ouverture-duree-icone",
+    "--ds-mouvement-site-ouverture-duree-icone-opacite",
+    "--ds-mouvement-site-ouverture-duree-mot",
+    "--ds-mouvement-site-ouverture-duree-mot-opacite",
+    "--ds-mouvement-site-ouverture-decalage-mot",
+    "--ds-mouvement-site-ouverture-attente-dessin",
+    "--ds-mouvement-site-ouverture-duree-dessin",
+    "--ds-mouvement-site-ouverture-duree-dessin-long",
+    "--ds-mouvement-site-ouverture-courbe-dessin",
+    "--ds-mouvement-site-ouverture-courbe-dessin-lache",
+    "--ds-mouvement-site-ouverture-seuil"
+  ],
+  "site/perspective": [
+    "--ds-mouvement-site-perspective-duree-transform",
+    "--ds-mouvement-site-perspective-duree-opacite",
+    "--ds-mouvement-site-perspective-courbe-opacite",
+    "--ds-mouvement-site-perspective-decalage-offre",
+    "--ds-mouvement-site-perspective-seuil"
+  ],
+  "site/panneau": [
+    "--ds-mouvement-site-panneau-duree",
+    "--ds-mouvement-site-panneau-courbe",
+    "--ds-mouvement-site-panneau-seuil"
+  ],
+  "site/atouts": [
+    "--ds-mouvement-site-atouts-duree-transform",
+    "--ds-mouvement-site-atouts-duree-opacite",
+    "--ds-mouvement-site-atouts-pas"
+  ],
+  "site/pied": [
+    "--ds-mouvement-site-pied-duree-transform",
+    "--ds-mouvement-site-pied-duree-opacite"
+  ],
+  "site/integrations": [
+    "--ds-mouvement-site-integrations-duree-transform",
+    "--ds-mouvement-site-integrations-duree-opacite",
+    "--ds-mouvement-site-integrations-distance",
+    "--ds-mouvement-site-integrations-decalage"
+  ],
+  "site/graphite": [
+    "--ds-mouvement-site-graphite-duree",
+    "--ds-mouvement-site-graphite-courbe"
+  ],
+  "site/entete": [
+    "--ds-mouvement-site-entete-duree",
+    "--ds-mouvement-site-entete-courbe",
+    "--ds-mouvement-site-entete-decalage-fond"
+  ],
+  "site/ancre": [
+    "--ds-mouvement-site-ancre-duree",
+    "--ds-mouvement-site-ancre-lissage"
+  ],
+  "site/accordeon": [
+    "--ds-mouvement-site-accordeon-duree",
+    "--ds-mouvement-site-accordeon-courbe"
+  ],
+  "site/liste": [
+    "--ds-mouvement-site-liste-duree",
+    "--ds-mouvement-site-liste-courbe",
+    "--ds-mouvement-site-liste-duree-fleche",
+    "--ds-mouvement-site-liste-duree-resultats",
+    "--ds-mouvement-site-liste-courbe-resultats",
+    "--ds-mouvement-site-liste-distance"
+  ],
+  "site/carte": [
+    "--ds-mouvement-site-carte-duree-souleve",
+    "--ds-mouvement-site-carte-duree-icone",
+    "--ds-mouvement-site-carte-duree-image",
+    "--ds-mouvement-site-carte-courbe",
+    "--ds-mouvement-site-carte-duree-fleche",
+    "--ds-mouvement-site-carte-courbe-fleche"
+  ],
+  "site/filtre": [
+    "--ds-mouvement-site-filtre-duree-entree",
+    "--ds-mouvement-site-filtre-duree-sortie",
+    "--ds-mouvement-site-filtre-courbe",
+    "--ds-mouvement-site-filtre-attente"
+  ],
+  "site/offres": [
+    "--ds-mouvement-site-offres-duree-largeur",
+    "--ds-mouvement-site-offres-duree-couleur",
+    "--ds-mouvement-site-offres-courbe-couleur",
+    "--ds-mouvement-site-offres-retour"
+  ],
+  "site/bascule": [
+    "--ds-mouvement-site-bascule-duree",
+    "--ds-mouvement-site-bascule-courbe",
+    "--ds-mouvement-site-bascule-duree-texte"
+  ],
+  "site/defile": [
+    "--ds-mouvement-site-defile-duree",
+    "--ds-mouvement-site-defile-duree-integrations",
+    "--ds-mouvement-site-defile-duree-specialistes",
+    "--ds-mouvement-site-defile-courbe"
+  ],
+  "site/flottement": [
+    "--ds-mouvement-site-flottement-duree",
+    "--ds-mouvement-site-flottement-courbe",
+    "--ds-mouvement-site-flottement-distance",
+    "--ds-mouvement-site-flottement-decalage"
+  ],
+  "site/caret": [
+    "--ds-mouvement-site-caret-duree",
+    "--ds-mouvement-site-caret-courbe"
+  ],
+  "site/tour": [
+    "--ds-mouvement-site-tour-duree",
+    "--ds-mouvement-site-tour-courbe"
+  ],
+  "site/flux": [
+    "--ds-mouvement-site-flux-duree"
+  ],
+  "logiciel/appui": [
+    "--ds-mouvement-logiciel-appui-duree",
+    "--ds-mouvement-logiciel-appui-courbe",
+    "--ds-mouvement-logiciel-appui-echelle"
+  ],
+  "logiciel/message": [
+    "--ds-mouvement-logiciel-message-duree",
+    "--ds-mouvement-logiciel-message-courbe",
+    "--ds-mouvement-logiciel-message-distance",
+    "--ds-mouvement-logiciel-message-reduit-distance"
+  ],
+  "logiciel/depliage": [
+    "--ds-mouvement-logiciel-depliage-duree-ouvre",
+    "--ds-mouvement-logiciel-depliage-duree-ferme",
+    "--ds-mouvement-logiciel-depliage-duree-reduit",
+    "--ds-mouvement-logiciel-depliage-courbe"
+  ],
+  "logiciel/fiche": [
+    "--ds-mouvement-logiciel-fiche-duree-ouvre",
+    "--ds-mouvement-logiciel-fiche-duree-ferme",
+    "--ds-mouvement-logiciel-fiche-courbe",
+    "--ds-mouvement-logiciel-fiche-distance"
+  ],
+  "logiciel/fenetre": [
+    "--ds-mouvement-logiciel-fenetre-duree-ouvre",
+    "--ds-mouvement-logiciel-fenetre-duree-ferme",
+    "--ds-mouvement-logiciel-fenetre-echelle-depart",
+    "--ds-mouvement-logiciel-fenetre-courbe"
+  ],
+  "logiciel/retrait": [
+    "--ds-mouvement-logiciel-retrait-duree-sortie",
+    "--ds-mouvement-logiciel-retrait-duree-resserre",
+    "--ds-mouvement-logiciel-retrait-courbe"
+  ],
+  "logiciel/interrupteur": [
+    "--ds-mouvement-logiciel-interrupteur-duree",
+    "--ds-mouvement-logiciel-interrupteur-courbe",
+    "--ds-mouvement-logiciel-interrupteur-distance"
+  ],
+  "logiciel/menu": [
+    "--ds-mouvement-logiciel-menu-duree",
+    "--ds-mouvement-logiciel-menu-courbe",
+    "--ds-mouvement-logiciel-menu-echelle-depart"
+  ],
+  "logiciel/encours": [
+    "--ds-mouvement-logiciel-encours-duree",
+    "--ds-mouvement-logiciel-encours-courbe",
+    "--ds-mouvement-logiciel-encours-decalage-2",
+    "--ds-mouvement-logiciel-encours-decalage-3",
+    "--ds-mouvement-logiciel-encours-largeur",
+    "--ds-mouvement-logiciel-encours-hauteur",
+    "--ds-mouvement-logiciel-encours-ecart"
+  ]
+}
