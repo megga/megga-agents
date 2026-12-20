@@ -16,7 +16,7 @@ import type { Magasin } from "./magasin";
 import { marquerRepondue } from "./apprentissage";
 import { consigneScellee, poserConsigne } from "./regles";
 import { contientSecret } from "./secrets";
-import { contientA } from "../../passerelle/src/classes";
+import { contientA, contientAMetier } from "../../passerelle/src/classes";
 
 export const MASCOTTES = ["Nilo", "Mimo", "Lumo", "Brio", "Kumo", "Tilo", "Ouma", "Zephi"] as const;
 export type Mascotte = (typeof MASCOTTES)[number];
@@ -256,7 +256,9 @@ type Prete = () => { etape: Partial<EtapeConstruction>; missions?: number[] };
 /** Les réponses : le travail, la façon d'écrire et l'exemple, les limites. */
 async function preparerReponses(m: Magasin, r: ReponsesAccueil): Promise<Prete> {
   const maintenant = Date.now();
-  const fait = r.travail ? { attribut: await m.c("métier", "faits:attribut"), valeur: await m.c(r.travail, "faits:valeur"), sensible: contientA(r.travail) ? 1 : 0 } : null;
+  // Le métier dit n'est pas sensible pour ses noms de métier (« Je suis médecin ») : seulement pour une donnée de classe A
+  // au-delà (« infirmière, en arrêt pour un cancer »), jugée comme la passerelle juge la ligne « - métier: » des consignes.
+  const fait = r.travail ? { attribut: await m.c("métier", "faits:attribut"), valeur: await m.c(r.travail, "faits:valeur"), sensible: contientAMetier(r.travail) ? 1 : 0 } : null;
   // Un exemple qui touche un sujet sensible (classe A) n'est pas gardé, comme à l'extraction et au jeu : il ferait passer tout le
   // clone sur les modèles maison.
   const exemple = r.ecriture?.exemple && !contientA(r.ecriture.exemple) ? await m.c(r.ecriture.exemple, "exemples:texte") : null;

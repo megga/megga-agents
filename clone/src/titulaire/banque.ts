@@ -8,7 +8,7 @@
 // Une question se reconnaît à son identifiant, qui ne contient jamais de donnée du titulaire (un numéro de ligne, une
 // période, des rangs) : son texte se recompose à chaque fois, et seule une question ouverte maintenant peut être répondue.
 
-import { contientA } from "../../passerelle/src/classes";
+import { contientA, contientAMetier } from "../../passerelle/src/classes";
 import type { Dimension } from "../../commun/apprentissage";
 import type { Magasin } from "./magasin";
 import { contientSecret } from "./secrets";
@@ -341,7 +341,8 @@ export async function retrouver(m: Magasin, mem: Memoire, id: string, maintenant
 export async function ecrire(m: Magasin, mem: Memoire, q: Question, t: string): Promise<void> {
   const maintenant = Date.now();
   const st = q.stockage;
-  const sensible = contientA(t) ? 1 : 0;
+  // Le métier dit n'est pas un fait sensible, comme à l'onboarding (choix de Julien, PR 648).
+  const sensible = (st.genre === "fait" && st.attribut === "métier" ? contientAMetier(t) : contientA(t)) ? 1 : 0;
   if (st.genre === "exemple")
     m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le, qualite) VALUES (?, ?, 'seance', ?, 1)", st.contexte, await m.c(t, "exemples:texte"), maintenant);
   else if (st.genre === "decision")

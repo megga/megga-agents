@@ -4,6 +4,7 @@
 import { traductionDe } from "./regles";
 import { ressemblance } from "./apprendre";
 import { contientA } from "../../passerelle/src/classes";
+import type { Exemptes } from "../../commun/modele";
 import { contientSecret } from "./secrets";
 import * as apprentissage from "./apprentissage";
 import { DOMAINES, GENRES } from "./autonomie";
@@ -177,7 +178,7 @@ export async function dossier(
   parSens = true,
   exclure: Set<number> = new Set(),
   consignes: (d: Dossier) => string = consignesClone,
-): Promise<{ stable: string; variable: string }> {
+): Promise<{ stable: string; variable: string; exemptes?: Exemptes }> {
   const p = await portrait(m, false);
   const config = m.config();
   const a = config.clone.autonomie;
@@ -185,6 +186,10 @@ export async function dossier(
   // tirée d'un contenu lu deviendrait une consigne). Chaque valeur tient sur une ligne, pour qu'aucune ne forge une section.
   const confirmes = p.faits.filter((f) => !f.sensible && f.confirme);
   const stables = confirmes.slice(-FAITS_STABLES);
+  // Les lignes de métier que le titulaire a dites lui-même (l'onboarding, la séance), telles qu'elles sont écrites dans les
+  // consignes : la passerelle les laisse hors de la classe si leur valeur n'a rien d'autre de classe A (commun/modele.ts,
+  // Exemptes). Un métier lu dans un mail n'en est jamais.
+  const metiers = stables.filter((f) => f.attribut === "métier" && (f.source === "accueil" || f.source === "seance")).map((f) => ligne(`${f.attribut}: ${f.valeur}`));
   const maintenant = maintenantChez(config.fuseau);
   const stable = consignes({
     nomAgent: config.nom_agent,
@@ -256,7 +261,7 @@ export async function dossier(
   // L'heure locale ouvre la partie variable ; le dossier tient dans ce qui reste du budget.
   const heure = `Local time now: ${maintenant.heure}.`;
   const tour = dossierDuTour({ personnes, exemples, decisions, faits }, BUDGET_DOSSIER - heure.length - 1);
-  return { stable, variable: tour ? `${heure}\n${tour}` : heure };
+  return { stable, variable: tour ? `${heure}\n${tour}` : heure, ...(metiers.length ? { exemptes: { metiers } } : {}) };
 }
 
 /** Les messages gardés au plus, pour chaque agent : au-delà, les plus anciens de cet agent s'effacent (conversations.ts). */

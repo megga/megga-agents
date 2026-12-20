@@ -18,6 +18,7 @@
 // conversations.ts : demander la garde et la redonne, la suppression l'efface. Pas ici : les groupes.
 
 import { POIDS } from "../../commun/offres";
+import type { Exemptes } from "../../commun/modele";
 import { applicationsDe, definition, gabarit, specialiste } from "../../commun/specialistes";
 import { alerter, attenteAvantTache, TEXTES_ATTENTE } from "./abonnement";
 import { type Dossier, ECRITURE, SOCLE } from "./identite";
@@ -454,7 +455,7 @@ export async function tacheDe(
   demande: string,
   cartes = false,
   options: { sansLeTitulaire?: boolean } = {},
-): Promise<{ systeme: string; variable: string; outils: DefOutil[]; agent: number; propres?: Propre[]; tiers?: true; cartes?: boolean; lien?: Tache["lien"]; workflow?: Delegation }> {
+): Promise<{ systeme: string; variable: string; exemptes?: Exemptes; outils: DefOutil[]; agent: number; propres?: Propre[]; tiers?: true; cartes?: boolean; lien?: Tache["lien"]; workflow?: Delegation }> {
   const l = ligne(m, id);
   if (!l || id === PREMIER) throw new Error("agent introuvable");
   const prenom = await m.d(l.prenom_c, "agents:prenom");
@@ -488,7 +489,7 @@ export async function tacheDe(
     "catalogue" in s
       ? lanceur(m, s.catalogue, { outils: outils.map((x) => x.nom), applications, lecture: outils.every((x) => x.genre === "lire") }, options)
       : undefined;
-  const tache = { systeme: d.stable, variable: d.variable, outils, agent: id, ...(documents ? { propres: [documents] } : {}), ...(lance ? { workflow: lance } : {}) };
+  const tache = { systeme: d.stable, variable: d.variable, ...(d.exemptes ? { exemptes: d.exemptes } : {}), outils, agent: id, ...(documents ? { propres: [documents] } : {}), ...(lance ? { workflow: lance } : {}) };
   return lien ? { ...tache, tiers: true, cartes, lien } : tache;
 }
 

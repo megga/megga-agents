@@ -51,6 +51,21 @@ export type Montee = "echec" | "ecriture" | "style" | "difficile";
 /** Standard : un modèle extérieur ne reçoit que du pseudonymisé. Strict : rien ne sort, même pseudonymisé. */
 export type Niveau = "standard" | "strict";
 
+/**
+ * Ce qui ne compte pas pour la classe d'une tâche (choix de Julien, PR 648), nommé par l'instance et vérifié par la
+ * passerelle, jamais reconnu dans le texte : un tiers ne peut donc pas s'en servir.
+ * - `metiers` : les lignes de métier des consignes (« métier: Médecin - chirurgien »), telles que les écrit le dossier,
+ *   d'un fait que le titulaire a dit lui-même (onboarding, séance). La passerelle n'exempte que la ligne entière
+ *   « - métier: … » de `systeme`, et seulement si la valeur n'a rien d'autre de classe A (contientAMetier).
+ * - `roles` : un spécialiste du catalogue dans la liste des agents du clone (delegation.ts), « 3: Lumo, Psychologist ».
+ *   La passerelle n'en retire le nom que s'il est au catalogue, et seulement de l'entrée de cet agent. Un rôle libre n'y
+ *   est jamais.
+ */
+export interface Exemptes {
+  metiers?: string[];
+  roles?: { agent: number; nom: string }[];
+}
+
 export interface RequeteModele {
   /** Identifiant opaque du titulaire (jamais son nom). */
   titulaire: string;
@@ -75,6 +90,8 @@ export interface RequeteModele {
   lecture?: boolean;
   /** Des textes marqués sensibles par l'instance (faits sensibles, sources marquées) : classe A d'office. */
   sensibles?: string[];
+  /** Ce qui ne compte pas pour la classe, nommé par l'instance et vérifié par la passerelle (Exemptes). */
+  exemptes?: Exemptes;
   /** Un titulaire de l'offre gratuite : sa dépense compte aussi dans la part des gratuits (passerelle/src/tresorerie.ts). */
   gratuit?: boolean;
   /**

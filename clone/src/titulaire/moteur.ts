@@ -1,7 +1,7 @@
 // Le moteur du clone : la boucle de l'agent (une tâche, plusieurs tours avec la passerelle), et la décision
 // d'autonomie avant chaque outil qui n'est pas une lecture.
 
-import type { Bloc, Gamme, Message, Niveau } from "../../commun/modele";
+import type { Bloc, Exemptes, Gamme, Message, Niveau } from "../../commun/modele";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { alerter, attente, attenteAvantTache, type Attente, payerUsage, TEXTES_ATTENTE } from "./abonnement";
 import { annulerEnvois, arretee, noterArret } from "./arret";
@@ -154,6 +154,8 @@ export interface Tache {
   systeme: string;
   /** Le dossier du tour (lot C3.3), après les consignes stables. */
   variable?: string;
+  /** Ce qui ne compte pas pour la classe, vérifié par la passerelle (commun/modele.ts, Exemptes). */
+  exemptes?: Exemptes;
   outils: DefOutil[];
   nouveaux: Message[];
   /** Ce qui précède la demande (le fil récent) : donné au modèle au premier tour seulement, jamais compté comme la demande. */
@@ -497,6 +499,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
         gratuit: (m.reglage("offre") ?? "free") === "free",
         systeme: t.systeme,
         ...(t.variable ? { variable: t.variable } : {}),
+        ...(t.exemptes ? { exemptes: t.exemptes } : {}),
         outils: pourModele(offerts),
         fil,
         nouveaux,
