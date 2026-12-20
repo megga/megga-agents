@@ -854,7 +854,7 @@ textarea.ob-in:focus,
   min-width: 0;
   height: 88px;
   margin: 0;
-  padding: 8px;
+  padding: 8px 6px;
   border: 0;
   border-radius: 12px;
   background: var(--ob-fond);
@@ -862,6 +862,8 @@ textarea.ob-in:focus,
   color: var(--ob-encre);
   text-align: center;
   cursor: pointer;
+  /* La largeur de la tuile, lue par le nom (100cqi) pour qu'il tienne sans couper un mot. */
+  container-type: inline-size;
   /* « Toutes » en montre plus de mille sept cents : celles hors de la vue ne sont pas dessinées. */
   content-visibility: auto;
   contain-intrinsic-size: auto 88px;
@@ -887,20 +889,42 @@ textarea.ob-in:focus,
   background: var(--ob-eteint);
   color: var(--ob-texte-eteint);
 }
-/* La largeur du nom en 500 est réservée : le choix ne fait rien bouger. Deux lignes au plus. */
+/* La largeur du nom en 500 est réservée : le choix ne fait rien bouger. Deux lignes au plus. Un nom passe à la ligne entre
+   ses mots, jamais au milieu d'un mot (Julien, 20.12.2026) : --mot est la largeur de son mot le plus large, en em de Poppins
+   500, mesurée dans outils.tsx ; --ob-nom-place, la taille où ce mot remplit la largeur de la tuile moins ses 6 px de chaque
+   côté. */
 .ob-outil .ob-nom {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
-  max-width: 100%;
+  width: 100%;
+  --ob-nom-place: calc((100cqi - 12px) / var(--mot, 5));
+  /* La taille de la grille si le mot y tient, sinon la petite (11 px, 10 sur téléphone ; le saut vient du facteur 1000), pour
+     que les tuiles gardent un même rythme. Un mot plus large encore descend à sa mesure, jusqu'à 8 px. */
+  --ob-nom-pas: clamp(var(--ob-nom-min, 11px), calc((var(--ob-nom-place) - var(--ob-nom-max, 13px)) * 1000 + var(--ob-nom-max, 13px)), var(--ob-nom-max, 13px));
+  font-size: min(var(--ob-nom-pas), max(var(--ob-nom-place), 8px));
 }
 .ob-outil .ob-nom > span,
 .ob-outil .ob-nom::after {
   grid-area: 1 / 1;
   display: -webkit-box;
+  max-width: 100%;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: manual;
+}
+/* Un mot qui ne tient pas même à 8 px (plus de seize signes sur téléphone) finit par des points de suspension, entier pour les
+   lecteurs d'écran ; il n'est jamais coupé sur deux lignes. */
+.ob-outil .ob-nom .ob-mot {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: top;
 }
 .ob-outil .ob-nom::after {
   content: attr(data-t);
@@ -1003,6 +1027,8 @@ textarea.ob-in:focus,
     gap: 6px;
   }
   .ob-outil {
+    --ob-nom-max: 12px;
+    --ob-nom-min: 10px;
     height: 80px;
     font-size: 12px;
     contain-intrinsic-size: auto 80px;

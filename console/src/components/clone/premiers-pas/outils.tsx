@@ -76,6 +76,16 @@ export function Outils({ choisis, basculer, passer, continuer }: {
   const [actif, setActif] = useState<string | null>(null);
   const grille = useRef<HTMLDivElement>(null);
 
+  // La police des noms, une fois chargée : la largeur de leurs mots se mesure alors au vrai (motLePlusLarge).
+  const [police, setPolice] = useState<string | null>(null);
+  useEffect(() => {
+    let vivant = true;
+    void document.fonts.ready.then(() => vivant && familles.current && setPolice(getComputedStyle(familles.current).fontFamily || null));
+    return () => {
+      vivant = false;
+    };
+  }, []);
+
   const parId = useMemo(() => new Map(tout.map((e) => [e.s, e])), [tout]);
   const recherche = q.trim() !== "";
   const vus = recherche
@@ -210,6 +220,7 @@ export function Outils({ choisis, basculer, passer, continuer }: {
               on={choisis.includes(e.s)}
               eteinte={plein && !choisis.includes(e.s)}
               visee={e.s === vise}
+              police={police}
               viser={setActif}
               basculer={cocher}
             />
@@ -224,12 +235,14 @@ export function Outils({ choisis, basculer, passer, continuer }: {
  * Une intégration à cocher ; mémoïsée : « Toutes » en montre plus de mille sept cents. Éteinte (le plafond atteint), elle reste
  * atteignable au clavier (aria-disabled) : la grille garde son arrêt de Tab.
  */
-const Tuile = memo(function Tuile({ e, on, eteinte, visee, viser, basculer }: {
+const Tuile = memo(function Tuile({ e, on, eteinte, visee, police, viser, basculer }: {
   e: Integration;
   on: boolean;
   eteinte: boolean;
   /** La tuile où Tab entre dans la grille. */
   visee: boolean;
+  /** La police chargée des noms, nulle avant. */
+  police: string | null;
   viser: (s: string) => void;
   basculer: (s: string) => void;
 }) {
@@ -248,15 +261,51 @@ const Tuile = memo(function Tuile({ e, on, eteinte, visee, viser, basculer }: {
       <span className="ob-lg" aria-hidden>
         <Sprite e={e} taille={26} />
       </span>
-      <span className="ob-nom" data-t={e.n}>
-        <span>{e.n}</span>
+      <span className="ob-nom" data-t={e.n} style={{ "--mot": motLePlusLarge(e.n, police) } as React.CSSProperties}>
+        <span>
+          {e.n.split(/\s+/).map((m, i) => (
+            <span key={i}>
+              {i > 0 && " "}
+              <span className="ob-mot">{m}</span>
+            </span>
+          ))}
+        </span>
       </span>
     </button>
   );
 });
 
+/**
+ * Les logos qui paraissent plus petits que les autres à taille égale (Julien, 20.12.2026) : Zoom, une pastille dont le dessin
+ * est plus étroit que sa case (Zoom Team Chat porte la même) ; Bigmailer, un dessin au trait, plus pâle. Agrandis pour
+ * s'équilibrer à l'œil, la tuile ne change pas.
+ */
+const ECHELLE: Readonly<Record<string, number>> = { zoom: 1.32, zoom_chat: 1.32, bigmailer: 1.2 };
+
+/**
+ * La largeur du mot le plus large d'un nom, en em de Poppins 500 : la taille du nom en dépend, pour qu'aucun mot ne soit coupé.
+ * Mesurée une fois par nom dès que la police est chargée ; avant, estimée à 0,62 em par signe.
+ */
+let toile: CanvasRenderingContext2D | null = null;
+const largeurs = new Map<string, number>();
+function motLePlusLarge(n: string, police: string | null): number {
+  const mots = n.split(/\s+/);
+  if (!police) return Math.max(1, ...mots.map((m) => [...m].length)) * 0.62;
+  let l = largeurs.get(n);
+  if (l === undefined) {
+    toile ??= document.createElement("canvas").getContext("2d");
+    if (!toile) return Math.max(1, ...mots.map((m) => [...m].length)) * 0.62;
+    toile.font = `500 100px ${police}`;
+    const t = toile;
+    l = Math.max(0.5, ...mots.map((m) => t.measureText(m).width / 100));
+    largeurs.set(n, l);
+  }
+  return l;
+}
+
 /** Le logo d'une intégration pris dans sa planche, sans cadre ; son initiale quand il n'en a pas. */
-function Sprite({ e, taille }: { e: Integration; taille: number }) {
+function Sprite({ e, taille: base }: { e: Integration; taille: number }) {
+  const taille = Math.round(base * (ECHELLE[e.s] ?? 1));
   const planche = e.p === undefined ? undefined : PLANCHES[e.p];
   if (!planche || e.k === undefined) return <b className="text-[13px] font-[600] text-(--ob-encre)">{e.n.charAt(0).toUpperCase()}</b>;
   return (
