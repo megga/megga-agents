@@ -4,8 +4,9 @@ import { poppins } from "@/app/admin/police";
 import { Coquille } from "@/components/clone/coquille";
 import { gardeClone } from "@/lib/clone-garde";
 import { ENTETE_CONVERSATION } from "@/lib/clone-premiers-pas";
-import { doitChoisir } from "@/lib/clone-paiement";
+import { ADRESSE_PLACE, placeDuTitulaire, termineDe } from "@/lib/clone-paiement";
 import { etatDuClone, paiementDuClone, profilDuClone } from "@/lib/clone-profil";
+import { OublierOffreVoulue } from "../inscription/offre-voulue";
 
 // La coquille du logiciel du titulaire (toile « Logiciel du clone », lot 5 de l'audit) : la barre à gauche (en bas sur un
 // téléphone), l'écran à droite, aux couleurs de la toile (.logiciel-clone dans globals.css). Elle vérifie le titulaire pour
@@ -13,22 +14,26 @@ import { etatDuClone, paiementDuClone, profilDuClone } from "@/lib/clone-profil"
 // la première protection, hors de ce groupe, gardent la DA de l'entrée. Les Réglages (@reglages) s'ouvrent par-dessus l'écran.
 export default async function CoquilleLogiciel({ children, reglages }: LayoutProps<"/clone">) {
   const e = await gardeClone();
-  // La conversation (/clone, dite par le proxy) : l'onboarding pas fini passe avant, décidé ici, avant la page, pour que rien
-  // du logiciel ne s'affiche avant lui (lot 6) ; la page le redit pour une navigation dans l'app. Le profil et l'état se lisent
-  // en même temps, chacun borné dans le temps.
+  // La conversation (/clone, dite par le proxy) : l'onboarding pas fini, puis « Votre essai » (lot O6), passent avant, décidés
+  // ici, avant la page, pour que rien du logiciel ne s'affiche avant eux ; la page le redit pour une navigation dans l'app. Le
+  // profil, l'état et le paiement se lisent en même temps, chacun borné dans le temps.
   const conversation = (await headers()).get(ENTETE_CONVERSATION) === "1";
   const [profil, etat, paiement] = await Promise.all([
     profilDuClone(e.lien.titulaire),
     conversation ? etatDuClone(e.lien.titulaire) : null,
     conversation ? paiementDuClone(e.lien.titulaire) : null,
   ]);
-  // « Votre essai » passe avant tout (lot 3 de l'audit) : paiement ouvert, ni essai ni abonnement.
-  if (doitChoisir(paiement)) redirect("/clone/essai");
-  if (etat && etat.termine !== true) redirect("/clone/premiers-pas");
+  // La porte muette (l'onboarding inconnu) n'impose rien : le logiciel s'ouvre, la page dit la panne.
+  const place = conversation ? placeDuTitulaire(termineDe(etat), paiement) : null;
+  if (place && place !== "logiciel") redirect(ADRESSE_PLACE[place]);
+  // Le logiciel atteint : l'offre venue du site a servi (ou n'avait rien à choisir), elle part de ce navigateur.
   return (
-    <Coquille prenom={e.prenom} utilisateur={e.utilisateur} profil={profil} police={poppins.variable} reglages={reglages}>
-      {children}
-    </Coquille>
+    <>
+      <OublierOffreVoulue />
+      <Coquille prenom={e.prenom} utilisateur={e.utilisateur} profil={profil} police={poppins.variable} reglages={reglages}>
+        {children}
+      </Coquille>
+    </>
   );
 }
 

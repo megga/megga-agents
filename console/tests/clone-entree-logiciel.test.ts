@@ -54,7 +54,7 @@ describe("l'entrée du logiciel", () => {
     expect((await ecran())?.type).toBe(Panne);
   });
 
-  it("mène à « Votre essai » avant tout, paiement ouvert, sans essai ni abonnement (lot 3 de l'audit)", async () => {
+  it("mène à « Votre essai » une fois l'onboarding fini, paiement ouvert, sans essai ni abonnement (lot O6)", async () => {
     etat.accueil = { termine: true, comptes: [], autonomie: {} };
     etat.paiement = { ouvert: true, etat: "sans" };
     await expect(ouvrir()).rejects.toThrow("redirect:/clone/essai");
@@ -63,6 +63,12 @@ describe("l'entrée du logiciel", () => {
     expect((await ecran())?.type).toBe(Conversation);
     etat.paiement = { ouvert: true, etat: "essai" };
     expect((await ecran())?.type).toBe(Conversation);
+    // L'onboarding pas fini passe avant l'essai ; la porte muette sur l'onboarding n'impose rien.
+    etat.accueil = { termine: false, comptes: [], autonomie: {} };
+    etat.paiement = { ouvert: true, etat: "sans" };
+    await expect(ouvrir()).rejects.toThrow("redirect:/clone/premiers-pas");
+    etat.accueil = null;
+    expect((await ecran())?.type).toBe(Panne);
     etat.paiement = null;
   });
 
@@ -112,9 +118,11 @@ describe("la mise en page du logiciel", () => {
     // La porte muette : le logiciel s'ouvre, la page dira la panne.
     etat.accueil = null;
     expect(isValidElement(await coquille())).toBe(true);
-    // « Votre essai » passe avant l'onboarding.
+    // L'onboarding passe avant « Votre essai » (lot O6) ; fini, l'essai.
     etat.accueil = { termine: false, comptes: [], autonomie: {} };
     etat.paiement = { ouvert: true, etat: "sans" };
+    await expect(coquille()).rejects.toThrow("redirect:/clone/premiers-pas");
+    etat.accueil = { termine: true, comptes: [], autonomie: {} };
     await expect(coquille()).rejects.toThrow("redirect:/clone/essai");
     etat.paiement = null;
   });
