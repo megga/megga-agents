@@ -15,6 +15,7 @@ import * as paiement from "./porte/paiement";
 import * as veille from "./porte/veille";
 import * as effacement from "./porte/effacement";
 import * as effacementDouze from "./porte/effacement-douze";
+import * as dictee from "./porte/dictee";
 import { modePaiement, modeVoulu, PanneStripe } from "./porte/stripe";
 import { instanceDe } from "./porte/instances";
 import { zoneDe } from "./porte/zones";
@@ -435,7 +436,7 @@ async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoqu
     return reponse({ revoque: true });
   }
   const recu = await (await instance(env, ligne.id, ligne.zone)).effacer();
-  await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id)]);
+  await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id), ...dictee.aEffacer(env, ligne.id)]);
   return reponse(recu);
 }
 
@@ -1119,6 +1120,14 @@ async function route(env: Env, r: Request): Promise<Response> {
       if (!code) return erreur("Votre code de parrainage est suspendu par MEGGA : vous ne pouvez pas en créer un autre.", 409);
       return reponse(await parrainage.etat(env, ligne.id));
     }
+    // La dictée de l'onboarding (src/porte/dictee.ts) : ouverte sans abonnement ; un jeton à usage unique, jamais gardé.
+    case "POST /dictee/jeton": {
+      const secondes = dictee.secondesDemandees((await lireCorps(r)).secondes);
+      if (secondes === null) throw new Refus(`secondes : un nombre de ${dictee.MINIMUM_S} à ${dictee.MAXIMUM_S}`);
+      const coupe = (await env.ANNUAIRE.prepare("SELECT coupe FROM titulaires WHERE id = ?").bind(ligne.id).first<number>("coupe")) === 1;
+      const x = await dictee.jeton(env, r, ligne.id, coupe, secondes, (s) => moi.noterDictee(s, dictee.coutMicro(s)));
+      return reponse(x.corps, x.statut);
+    }
     case "POST /pause":
       await moi.regler({ pause: (await lireCorps(r)).pause === true });
       return reponse(await moi.etat());
@@ -1143,7 +1152,7 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "DELETE /compte": {
       await paiement.arreterPourEffacement(env, ligne.id);
       const recu = await moi.effacer();
-      await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id)]);
+      await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id), ...dictee.aEffacer(env, ligne.id)]);
       return reponse({ ...recu, message: "Votre clone et toutes ses données sont effacés. Les copies de récupération de l'hébergeur expirent sous 30 jours." });
     }
     case "POST /demo/mail-entrant": {
@@ -1210,6 +1219,13 @@ export default {
       console.log(JSON.stringify({ porte: "cron-inconnu" }));
       return;
     }
+    // Les dictées sorties des 24 heures (src/porte/dictee.ts) : à part de la veille, qui ne fait rien tant qu'elle est fermée.
+    ctx.waitUntil(
+      dictee.purger(env).then(
+        () => undefined,
+        (e) => console.log(JSON.stringify({ porte: "purge-dictees-en-panne", genre: e instanceof Error ? e.name : "inconnue" })),
+      ),
+    );
     ctx.waitUntil(
       veille.passageDuJour(env).catch((e) => console.log(JSON.stringify({ porte: "veille-en-panne", genre: e instanceof Error ? e.name : "inconnue" }))),
     );

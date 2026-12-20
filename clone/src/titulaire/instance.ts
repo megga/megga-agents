@@ -442,6 +442,18 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /**
+   * Un jeton de dictée donné par la porte (src/porte/dictee.ts) : ses secondes réservées et leur coût estimé, en millionièmes
+   * de dollar, dans les compteurs du relevé. Aucun crédit : la dictée de l'onboarding est ouverte sans abonnement.
+   */
+  async noterDictee(secondes: number, coutMicro: number): Promise<void> {
+    const m = this.m;
+    if (!Number.isInteger(secondes) || secondes <= 0 || !Number.isInteger(coutMicro) || coutMicro < 0 || !m.brut("titulaire")) return;
+    m.compter("dictee_jetons");
+    m.compter("dictee_secondes", secondes);
+    m.compter("dictee_cout_micro", coutMicro);
+  }
+
+  /**
    * L'accord de l'instance avant l'effacement à douze mois (src/porte/effacement-douze.ts). LECTURE SEULE : rien n'est écrit,
    * rien n'est effacé ici ; la porte le demande aussi à vide. La porte a relu l'annuaire et tous les abonnements chez Stripe ;
    * l'instance dit ce qu'elle seule sait, et le moindre doute vaut refus :
