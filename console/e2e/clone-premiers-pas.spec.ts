@@ -47,7 +47,7 @@ async function arrive(page: Page, adresse: string, etape: string, texte: string 
 }
 
 test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ page }) => {
-  test.setTimeout(4 * 60_000);
+  test.setTimeout(6 * 60_000);
   const erreurs: string[] = [];
   page.on("pageerror", (e) => erreurs.push(e.message));
   page.on("console", (m) => m.type() === "error" && /hydrat/i.test(m.text()) && erreurs.push(m.text()));
@@ -357,10 +357,166 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
     await route.continue();
   });
 
+  // Le Portrait (écran 7, lot O5b) : la porte simulée ici pour jouer chaque état (le calcul, l'échec, le plafond, sans livrable,
+  // rien à calculer) ; la dernière fois, la vraie porte calcule, et sa clé part avec les réponses.
+  const CLE = `p2_${"a".repeat(64)}`;
+  let modePortrait: "calcul" | "echec" | "plafond" | "absent" | "vide" | "relance" | "relancePlafond" | "reel" = "vide";
+  let envoisRelance = 0;
+  let lecturesPortrait = 0;
+  const lances: unknown[] = [];
+  const corrections: unknown[] = [];
+  const equipe = [
+    { specialiste: "design-brand-guardian", tache: "Garder vos visuels cohérents d'un client à l'autre" },
+    { specialiste: "finance-bookkeeper-controller", tache: "Ranger vos factures et suivre les paiements" },
+    { specialiste: "language-translator", tache: "Traduire vos propositions en allemand" },
+  ];
+  const taches = [
+    { rang: 0, texte: "Relancer les devis" },
+    { rang: 1, texte: "Préparer les factures du mois" },
+    { rang: 2, texte: "Répondre aux demandes de devis" },
+  ];
+  const LIVRABLE = "Bonjour Madame Favre,\n\nVoici le devis pour la refonte de votre logo, valable 30 jours.";
+  const vue = (livrable: Record<string, unknown>, x: Record<string, unknown> = {}) => ({
+    cle: CLE,
+    etapes: [fait("analyse"), fait("equipe"), { cle: "livrable", etat: livrable.etat === "fait" || livrable.etat === "plafond" ? "fait" : livrable.etat }],
+    equipe,
+    taches,
+    livrable: { specialistes: ["design-brand-guardian"], texte: "", ...livrable },
+    restantes: 1,
+    ...x,
+  });
+  const portrait = () => {
+    if (modePortrait === "vide") return { vide: true };
+    if (modePortrait === "echec") return vue({ etat: "attente" }, { etapes: [{ cle: "analyse", etat: "echec" }, { cle: "equipe", etat: "attente" }, { cle: "livrable", etat: "attente" }], equipe: [], taches: [] });
+    if (modePortrait === "plafond") return vue({ etat: "plafond" }, { restantes: 0 });
+    if (modePortrait === "absent") return vue({ etat: "absent", specialistes: [] });
+    // « Réessayer » sur un livrable en échec : le même calcul renvoyé ; la porte ne relance que le livrable (en cours, puis
+    // fait), ou dit le plafond quand il ne reste rien.
+    if (modePortrait === "relance" || modePortrait === "relancePlafond") {
+      if (envoisRelance < 2) return vue({ etat: "echec" });
+      if (modePortrait === "relancePlafond") return vue({ etat: "plafond" }, { restantes: 0 });
+      return envoisRelance === 2 ? vue({ etat: "en_cours" }) : vue({ etat: "fait", texte: LIVRABLE });
+    }
+    // Le calcul : l'équipe et les tâches à la deuxième lecture, le livrable à la quatrième.
+    lecturesPortrait++;
+    if (lecturesPortrait < 3) return vue({ etat: "attente" }, { etapes: [{ cle: "analyse", etat: "en_cours" }, { cle: "equipe", etat: "attente" }, { cle: "livrable", etat: "attente" }], equipe: [], taches: [] });
+    if (lecturesPortrait < 5) return vue({ etat: "en_cours" });
+    return vue({ etat: "fait", texte: LIVRABLE });
+  };
+  await page.route("**/api/clone/premiers-pas/portrait", async (route) => {
+    if (modePortrait === "reel") return route.continue();
+    if (route.request().method() === "POST") lances.push(route.request().postDataJSON());
+    // Le premier envoi lance le calcul ; le second est « Réessayer » ; ensuite, les relectures.
+    if (modePortrait === "relance" || modePortrait === "relancePlafond") envoisRelance += route.request().method() === "POST" ? 1 : envoisRelance >= 2 ? 1 : 0;
+    await route.fulfill({ json: portrait() });
+  });
+  await page.route("**/api/clone/premiers-pas/portrait/corriger", async (route) => {
+    corrections.push(route.request().postDataJSON());
+    // Refaite, la correction a pris le dernier livrable du compte : « Corriger » ne revient pas.
+    await route.fulfill({ json: vue({ etat: "fait", texte: `${LIVRABLE}\n\nCordialement.` }, { restantes: 0 }) });
+  });
+
   // Un refus du clone se dit au portrait, et « Retour » ramène à l'écran en cause.
   await page.getByRole("button", { name: "Passer" }).click();
   await expect(page).toHaveURL(`${PP}/portrait`);
   await expect(ici(page)).toHaveText("Portrait");
+  // Rien à calculer (pp-etat-7-vide) : le contenu à fournir, et « Continuer ».
+  await expect(page.locator("main")).toContainText("[à fournir\u00A0: contenu]");
+  await capture(page, "portrait-vide");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, "portrait-vide-tel");
+  // L'échec du calcul : « Réessayer » le relance ; « Continuer » reste.
+  modePortrait = "echec";
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Réessayer" })).toBeVisible();
+  await expect(continuer()).toBeEnabled();
+  await capture(page, "portrait-echec");
+  // Le plafond : l'équipe et les tâches, le livrable dit plafond, sans « Corriger ».
+  modePortrait = "plafond";
+  await page.reload();
+  await expect(page.locator("main")).toContainText("[à fournir\u00A0: plafond]");
+  await expect(page.locator(".ob-pt-preuve").getByRole("button", { name: "Corriger" })).toHaveCount(0);
+  await capture(page, "portrait-plafond");
+  // Sans livrable (pas d'adresse, ou rien à produire) : ni son titre ni sa carte.
+  modePortrait = "absent";
+  await page.reload();
+  await expect(page.getByRole("checkbox", { name: /Gardien de marque/ })).toBeVisible();
+  await expect(page.locator(".ob-pt-preuve")).toHaveCount(0);
+  await capture(page, "portrait-absent");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, "portrait-equipe-tel");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // Un livrable en échec : « Réessayer » ne relance que lui ; l'équipe et ce qui est coché restent, le livrable arrive.
+  modePortrait = "relance";
+  envoisRelance = 0;
+  await page.reload();
+  const preuve = page.locator(".ob-pt-preuve");
+  await expect(preuve).toContainText("[à fournir\u00A0: échec]");
+  await page.getByRole("checkbox", { name: /Comptable/ }).check({ force: true });
+  await page.getByRole("button", { name: "Préparer les factures du mois" }).click();
+  await capture(page, "portrait-livrable-echec");
+  await preuve.getByRole("button", { name: "Réessayer" }).click();
+  await expect(page.locator(".ob-pt-texte")).toContainText("Madame Favre", { timeout: 15_000 });
+  // La main va à l'étiquette du livrable arrivé ; la région de statut dit « prêt ».
+  await expect(page.locator("#portrait-livrable")).toBeFocused();
+  await expect(page.getByRole("status").filter({ hasText: "prêt" })).toHaveCount(1);
+  await expect(page.getByRole("checkbox", { name: /Comptable/ })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Préparer les factures du mois" })).toHaveAttribute("aria-pressed", "true");
+  expect(lances.at(-1)).toEqual(lances.at(-2));
+  // Le même, quand il ne reste rien : le plafond, sans « Corriger ».
+  modePortrait = "relancePlafond";
+  envoisRelance = 0;
+  await page.reload();
+  await expect(preuve).toContainText("[à fournir\u00A0: échec]");
+  await preuve.getByRole("button", { name: "Réessayer" }).click();
+  await expect(preuve).toContainText("[à fournir\u00A0: plafond]");
+  await expect(preuve.getByRole("button")).toHaveCount(0);
+  // Le calcul : les formes de la pré-production à la place de l'équipe, des tâches et du livrable ; rien ne bouge à l'arrivée.
+  modePortrait = "calcul";
+  await page.reload();
+  await expect(page.locator(".ob-pt-forme")).toHaveCount(3);
+  await capture(page, "portrait-calcul");
+  const haut = (await page.locator(".ob-carte").boundingBox())!.y;
+  await expect(page.getByRole("checkbox", { name: /Gardien de marque/ })).toBeVisible({ timeout: 15_000 });
+  expect((await page.locator(".ob-carte").boundingBox())!.y).toBe(haut);
+  // Le métier repris, et sa correction possible.
+  await expect(page.locator(".ob-pt-resume")).toContainText("Graphiste indépendante à Lausanne.");
+  expect(lances.at(-1)).toEqual({ travail: "Graphiste indépendante à Lausanne.", outils: ["gmail", "stripe"] });
+  // L'équipe : on coche ; « Ajouter » ouvre les 283, une recherche, et la ligne choisie rejoint l'équipe.
+  await page.getByRole("checkbox", { name: /Gardien de marque/ }).check({ force: true });
+  await page.getByRole("button", { name: /^Ajouter/ }).click();
+  await expect(page.getByRole("searchbox")).toBeFocused();
+  await capture(page, "portrait-ajouter");
+  await page.getByRole("searchbox").fill("fiscal");
+  // Cochée, la ligne quitte la liste et rejoint l'équipe : un spécialiste n'apparaît qu'une fois.
+  await page.locator("#portrait-liste").getByRole("checkbox", { name: /Fiscaliste/ }).click({ force: true });
+  await expect(page.locator("#portrait-liste").getByRole("checkbox", { name: /Fiscaliste/ })).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: /Fiscaliste/ })).toHaveAccessibleName("Ajouter Fiscaliste");
+  await page.getByRole("searchbox").press("Escape");
+  await expect(page.getByRole("button", { name: /^Ajouter/ })).toBeFocused();
+  await expect(page.getByRole("checkbox", { name: /Fiscaliste/ })).toBeChecked();
+  // Les tâches : des puces à presser ; « Autre chose » ouvre son champ, qui prend la main.
+  await page.getByRole("button", { name: "Relancer les devis" }).click();
+  await expect(page.getByRole("button", { name: "Relancer les devis" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Préparer les factures du mois" }).click();
+  await page.getByRole("button", { name: "Préparer les factures du mois" }).click();
+  await page.getByRole("button", { name: "Répondre aux demandes de devis" }).click();
+  await page.getByRole("button", { name: "Autre chose" }).click();
+  await page.keyboard.type("Les relances du lundi");
+  // Le livrable, puis sa correction : une seule.
+  await expect(page.locator(".ob-pt-texte")).toContainText("Madame Favre", { timeout: 15_000 });
+  await capture(page, "portrait");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, "portrait-tel");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator(".ob-pt-preuve").getByRole("button", { name: "Corriger" }).click();
+  await page.keyboard.type("Ajouter une formule de politesse");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".ob-pt-texte")).toContainText("Cordialement.");
+  await expect(page.locator(".ob-pt-preuve").getByRole("button", { name: "Corriger" })).toHaveCount(0);
+  expect(corrections).toEqual([{ correction: "Ajouter une formule de politesse" }]);
+  await continuer().click();
   await expect(page.locator("main").getByRole("alert")).toHaveText("Jamais de mot de passe ni de code.");
   // Une question passée se lit « passée », un tiret à la place de la coche ; une question répondue, « fait ».
   await expect(etapes(page).getByRole("listitem").filter({ hasText: "Ses limites" })).toHaveText(/Ses limites\s+passée/);
@@ -372,10 +528,20 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await page.goForward();
   await arrive(page, "metier", "Votre métier", /Que faites-vous dans la vie/);
   expect(envoyees).toHaveLength(1);
+  // Les choix du Portrait partent avec les réponses : des spécialistes du catalogue, des rangs, « Autre chose » ; jamais le
+  // texte d'une tâche.
+  expect((envoyees[0] as { portrait: unknown }).portrait).toEqual({
+    cle: CLE,
+    specialistes: ["design-brand-guardian", "finance-tax-strategist"],
+    taches: [0, 2],
+    autre: "Les relances du lundi",
+    livrable: true,
+  });
   // Le deuxième refus : « Retour » ramène à l'écran en cause.
   await page.goto(`${PP}/limites`);
   await arrive(page, "limites", "Ses limites", /Que ne doit-il jamais faire seul/);
   await page.getByRole("button", { name: "Passer" }).click();
+  await continuer().click();
   await expect(page.locator("main").getByRole("alert")).toHaveText("Jamais de mot de passe ni de code.");
   expect(envoyees).toHaveLength(2);
   await page.getByRole("button", { name: "Retour" }).click();
@@ -389,10 +555,12 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await expect(page.getByRole("radio", { name: "Zephi" })).toHaveAttribute("aria-checked", "true");
   await continuer().click();
 
-  // « Passer » les limites garde les trois protections, sans fenêtre, et le clone se construit.
+  // « Passer » les limites garde les trois protections, sans fenêtre ; le vrai Portrait, « Continuer », et le clone se construit.
   await arrive(page, "limites", "Ses limites", /Que ne doit-il jamais faire seul/);
+  modePortrait = "reel";
   await page.getByRole("button", { name: "Passer" }).click();
   await expect(page).toHaveURL(`${PP}/portrait`);
+  await continuer().click();
   await expect(titre(page)).toHaveText("Zephi se construit");
   await expect(page.getByRole("listitem").filter({ hasText: "Vos réponses" })).toContainText("2 sur 3");
   // Les réponses parties : les étapes faites ne mènent plus nulle part.

@@ -55,12 +55,15 @@ export interface SortieMaison {
   usage: { entree: number; sortie: number; cache: number };
 }
 
-export async function appelerMaison(env: EnvMaison, gamme: Gamme, systeme: string, fil: Message[], outils: OutilDef[]): Promise<SortieMaison> {
+/** Les jetons de sortie d'un appel maison, quand l'instance ne les borne pas (RequeteModele.sortieMax). */
+export const SORTIE_MAISON = 8000;
+
+export async function appelerMaison(env: EnvMaison, gamme: Gamme, systeme: string, fil: Message[], outils: OutilDef[], borne = SORTIE_MAISON): Promise<SortieMaison> {
   const usage = { entree: 0, sortie: 0, cache: 0 };
   const corps = {
     model: gamme === "simple" ? env.MAISON_MODELE_PETIT : env.MAISON_MODELE_GRAND,
     // La borne que réserve la trésorerie (passerelle/src/index.ts).
-    max_tokens: 8000,
+    max_tokens: borne,
     messages: versChat(systeme, fil),
     ...(outils.length ? { tools: outils.map((o) => ({ type: "function", function: { name: o.nom, description: o.description, parameters: o.schema } })) } : {}),
   };

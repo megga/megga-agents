@@ -1365,6 +1365,7 @@ div.ob-vx-texte {
    cadre des cases restent visibles par un contour du système. */
 @media (forced-colors: active) {
   .ob-puce[aria-checked="true"],
+  .ob-puce[aria-pressed="true"],
   .ob-outil[aria-checked="true"],
   .ob-masc button[aria-checked="true"] .ob-place {
     outline: 2px solid Highlight;

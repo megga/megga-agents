@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 30;
+export const VERSION_SCHEMA = 31;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -136,6 +136,9 @@ export const MIGRATIONS: Record<number, string[]> = {
   // workflows_etat (INDEX). Aucune colonne ajoutée à une table d'avant, donc rien à ajouter aux PREUVES ; rien à recopier : une
   // instance d'avant n'a mesuré aucun jour. L'index partiel a_valider_attente, que le plan range ici, est déjà dans INDEX.
   30: [],
+  // Le Portrait de l'onboarding (lot O5b) : la tâche d'un spécialiste coché devient une mission confiée à son agent (agents.id ;
+  // NULL pour les missions d'avant, qui n'ont pas d'agent).
+  31: ["ALTER TABLE missions ADD COLUMN agent INTEGER"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -205,6 +208,7 @@ export const PREUVES: [number, string, string][] = [
   [24, "serveurs", "ajouts"],
   [26, "routines", "titre_c"],
   [27, "a_valider", "noms_c"],
+  [30, "missions", "agent"],
 ];
 
 export const SCHEMA = `
@@ -224,10 +228,10 @@ CREATE TABLE IF NOT EXISTS regles (
   id INTEGER PRIMARY KEY, texte_c TEXT NOT NULL, domaine TEXT, motif_c TEXT, dure INTEGER NOT NULL DEFAULT 1,
   active INTEGER NOT NULL DEFAULT 1, cree_le INTEGER NOT NULL);
 -- Une mission naît d'une corvée (etat « corvee »), devient « proposee » quand l'agent d'accueil la propose, puis
--- « acceptee » ou « refusee » par le titulaire.
+-- « acceptee » ou « refusee » par le titulaire. agent : l'agent du titulaire à qui la mission est confiée (agents.id), NULL sinon.
 CREATE TABLE IF NOT EXISTS missions (
   id INTEGER PRIMARY KEY, description_c TEXT NOT NULL, domaine TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'proposee', cree_le INTEGER NOT NULL,
-  corvee_c TEXT, frequence TEXT, autonomie TEXT);
+  corvee_c TEXT, frequence TEXT, autonomie TEXT, agent INTEGER);
 -- L'avatar importé à l'onboarding (lot 6 de l'audit) : une seule image, chiffrée.
 CREATE TABLE IF NOT EXISTS avatar (id INTEGER PRIMARY KEY CHECK (id = 1), type TEXT NOT NULL, image_c TEXT NOT NULL, maj_le INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS styles (contexte TEXT PRIMARY KEY, description_c TEXT NOT NULL, maj_le INTEGER NOT NULL, source TEXT);

@@ -39,6 +39,7 @@ import { instanceDe } from "./instances";
 import * as paiement from "./paiement";
 import * as parrainage from "./parrainage";
 import * as dictee from "./dictee";
+import * as quotaPortrait from "./quota-portrait";
 import { abonnementsDu, cleEnOrdre, modeVoulu, moisApres, ouAbsent, PanneStripe } from "./stripe";
 import { BLOQUANTS, departAuHasard, effacementLe } from "./veille";
 import type { LigneAvis } from "./effacement";
@@ -308,6 +309,7 @@ async function finir(env: Env, id: string, zone: string, r: Rapport): Promise<"f
       ).bind(id),
       ...parrainage.aEffacer(env, id),
       ...dictee.aEffacer(env, id),
+      ...quotaPortrait.aEffacer(env, id),
     ]);
   } catch (e) {
     console.log(JSON.stringify({ porte: "effacement-douze-echec", etape: "instance", genre: e instanceof Error ? e.name : "inconnue" }));
