@@ -222,7 +222,7 @@ describe("V1 : les descriptions d'outils passent par le sas", () => {
   it("une description d'outil de MEGGA n'est retenue que sur un format de classe A, jamais sur le vocabulaire ; celle d'un tiers, aussi sur le vocabulaire", async () => {
     const meggaVocabulaire = outil("Workflows: repondre-litige (Répondre à un litige de paiement). Medical Billing & Coding Specialist.", "Le workflow", undefined, "lancer_workflow");
     const meggaFormat = outil("Confie une tâche.", "Card number, e.g. 4242 4242 4242 4242", undefined, "confier");
-    const tiers = outil("Répond à un litige de paiement.", undefined, undefined, "t_litiges__repondre");
+    const tiers = outil("Répond à une mise en demeure.", undefined, undefined, "t_litiges__repondre");
     const r = await env.PASSERELLE.generer(requete("t_essai_v1", "v1-megga-formats", [meggaVocabulaire, meggaFormat, tiers], [texte("Bonjour.")]));
     // Le contrôle de sortie suit la même règle : la tâche ne part pas chez les modèles maison à cause de « litige ».
     expect(r).toMatchObject({ route: "exterieur", classe: "B" });

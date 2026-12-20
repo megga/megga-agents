@@ -1,12 +1,15 @@
 // Les consignes d'un agent passent le sas sans fuite : sa tâche part vers l'extérieur (le fil du lot F n'est pas vide).
 // Deux faux noms trouvés le 03.12.2026 : la fin d'une ligne collée au début de la suivante (« Assistant\nWhen », spécialité
 // libre), et un titre du catalogue masqué (« ### Process Automation ») repris plus bas en minuscules. Le gabarit du
-// catalogue, reconnu à l'identique, passe désormais tel quel (passerelle/src/catalogue.ts).
+// catalogue, reconnu à l'identique, passe désormais tel quel (passerelle/src/catalogue.ts), avec le nom de son spécialiste :
+// une tâche se classe sur son contenu, jamais sur le nom du rôle (« Psychologist », choix de Julien, PR 648).
 
 import { describe, expect, it } from "vitest";
 import { nouvelleTable, pseudonymiser, fuite } from "../passerelle/src/pseudonymes";
 import { empreinteSha256, morceaux } from "../passerelle/src/catalogue";
 import empreintes from "../passerelle/src/catalogue.json";
+import roles from "../passerelle/src/catalogue-roles.json";
+import { classer } from "../passerelle/src/classes";
 import { definition, gabarit } from "../commun/specialistes";
 import { delegation } from "../src/titulaire/delegation";
 import { tacheDe } from "../src/titulaire/agents";
@@ -46,6 +49,47 @@ describe("le sas et les consignes des agents", () => {
       });
     });
   }
+});
+
+describe("le nom d'un spécialiste du catalogue ne compte pas pour la classe", () => {
+  for (const id of ["academic-psychologist", "organizational-psychologist"]) {
+    it(`${id} : une tâche neutre part vers l'extérieur, une tâche de santé reste aux modèles maison`, async () => {
+      const titulaire = await agent(`sas-role-${id}@exemple.fr`, { catalogue: id });
+      await dans(titulaire, async (m) => {
+        const vrai = m as unknown as VraiMagasin;
+        for (const [demande, classe, route] of [
+          ["Prépare le point de la semaine.", "B", "exterieur"],
+          ["Résume le dossier de Paul, suivi pour une dépression depuis mars.", "A", "maison"],
+        ] as const) {
+          const tache = await tacheDe(vrai, 2, demande, false);
+          // Le nom est dans les consignes, hors du rôle : la passerelle le reconnaît et le laisse de côté, comme le gabarit.
+          expect(tache.systeme).toMatch(/Your role: (?:Organizational )?Psychologist\./);
+          const libre = (await morceaux(tache.systeme)).filter((x) => !x.fixe).map((x) => x.texte).join("\n");
+          expect(libre).not.toMatch(/Psychologist/);
+          expect(classer([libre, tache.variable, demande], true).classe).toBe(classe);
+          const r = await (await delegation(vrai))!.executer(appelConfier(demande), parent(demande), rienLu);
+          expect(r.route).toBe(route);
+        }
+      });
+    });
+  }
+
+  it("un nom qui n'est pas celui du gabarit, ou une ligne changée, compte comme avant", async () => {
+    const d = definition();
+    const role = gabarit(d, "academic-psychologist") as string;
+    const ligne = (nom: string, fin = " Where it gives you another name, your name stays Kumo.") => `Your role: ${nom}. It comes from a catalogue of professions.${fin}\n<role>\n${role}\n</role>`;
+    const fixes = async (t: string) => (await morceaux(t)).filter((x) => x.fixe).map((x) => x.texte);
+    expect(await fixes(ligne("Psychologist"))).toEqual(["Psychologist", role]);
+    expect(await fixes(ligne("Psychologist, suivi pour une dépression"))).toEqual([role]);
+    expect(await fixes(ligne("Accountant"))).toEqual([role]);
+    expect(await fixes(`Your role: Psychologist.\n<role>\n${role}\n</role>`)).toEqual([role]);
+  });
+
+  it("les empreintes des noms sont celles du catalogue (sinon : node outils/empreintes-catalogue.mjs)", async () => {
+    const d = definition();
+    const attendues = (await Promise.all(d.specialistes.map((s) => empreinteSha256(`${s.nom}\n${gabarit(d, s.id) as string}`)))).sort();
+    expect(roles).toEqual(attendues);
+  });
 });
 
 describe("le sas : un nom tient sur une ligne, une valeur masquée l'est partout", () => {
