@@ -1000,7 +1000,10 @@ export const TC = {
     titre: "Votre essai",
     titreSans: "Votre offre",
     gratuit: (prix: string, jours: number) => `${prix} pendant ${jours}\u00A0jours`,
-    rythme: "Rythme de paiement",
+    /** La bascule du rythme, pour les lecteurs d'écran (la pré-production). */
+    rythme: "Facturation",
+    /** Le groupe des trois offres, pour les lecteurs d'écran (la pré-production). */
+    offres: "Offres",
     auMois: "Au mois",
     aLAnnee: "À l’année",
     deuxMois: "2 mois offerts",
@@ -1008,7 +1011,11 @@ export const TC = {
     parAn: (total: string) => `par mois, ${total} par an`,
     essayer: (offre: string) => `Essayer ${offre}`,
     choisir: (offre: string) => `Choisir ${offre}`,
-    toutDeSuite: "Je demande que le service commence tout de suite.",
+    toutDeSuite: "Je demande que le service\u00A0commence tout de suite.",
+    /** Les informations sous les offres (la pré-production, écran 8) : le premier prélèvement, le rappel, la résiliation. */
+    prelevement: "[à fournir\u00A0: premier prélèvement]",
+    rappel: (date: string) => `Rappel le ${date}`,
+    resilier: "Résilier dans Réglages",
     noms: { plus: "Plus", pro: "Pro", ultra: "Ultra" },
     /** Les lignes de chaque offre (la toile ; décision H : la lecture des mails à l'onboarding n'y est plus). */
     lignes: {

@@ -74,13 +74,22 @@ describe("l'écran « Votre essai »", () => {
   const ecran = (p: Record<string, unknown>, voulue: { offre: "plus" | "pro" | "ultra"; rythme: "mois" | "an" } | null = null) =>
     renderToStaticMarkup(createElement(EcranEssai, { utilisateur: "u1", prenom: "Camille", paiement: paiementDe({ ...PORTE, ...p })!, voulue }));
 
-  it("le premier essai : son titre, 0 CHF pendant 14 jours, trois offres « Essayer », Plus en bouton plein", () => {
+  it("le premier essai : son titre, Pro coché, un seul bouton « Essayer Pro », trois lignes d'informations", () => {
     const h = ecran({});
     expect(h).toContain(TC.essai.titre);
-    expect(h).toContain("0 CHF pendant 14\u00A0jours");
-    for (const n of ["Plus", "Pro", "Ultra"]) expect(h).toContain(TC.essai.essayer(n));
-    expect(h).toContain("20 CHF");
+    expect(h.match(/class="ob-btn"/g)?.length).toBe(1);
+    expect(h).toContain(`>${TC.essai.essayer("Pro")}</button>`);
+    // Un seul groupe de boutons radio, Pro coché par défaut ; les prix au mois.
+    expect(h.match(/role="radio" aria-checked="true"/g)?.length).toBe(1);
+    expect(h).toMatch(/role="radio" aria-checked="true" tabindex="0"[^>]*><span class="ob-of-haut"><span class="ob-of-nom"[^>]*>Pro</);
+    expect(h).toContain(prix(2_000, "chf"));
+    // Les trois lignes : le premier prélèvement, le rappel, la résiliation ; les dates s'écrivent dans le navigateur (fuseau de
+    // l'appareil), le serveur garde leur place.
+    expect(h.match(/class="ob-rang"/g)?.length).toBe(3);
+    expect(h).toContain(TC.essai.prelevement);
+    expect(h).toContain(TC.essai.resilier);
     expect(h).not.toContain(TC.essai.toutDeSuite);
+    expect(h).not.toContain(TC.seDeconnecter);
     // La lecture des mails à l'onboarding n'est plus dans les offres (décision H).
     expect(h).not.toMatch(/historique|mails lus/);
   });
@@ -96,13 +105,21 @@ describe("l'écran « Votre essai »", () => {
     expect(h).toContain('aria-disabled="true"');
   });
 
-  it("l'offre venue du site dès le rendu du serveur : Pro à l'année, son prix par mois, le rythme pris au clavier", () => {
-    const h = ecran({}, { offre: "pro", rythme: "an" });
-    expect(h).toMatch(/aria-checked="true" tabindex="0"[^>]*>À l’année/);
-    // L'offre venue du site : sa carte choisie et son bouton plein (les autres, seconds).
-    expect(h).toMatch(/aria-label="Pro" data-choisie="true" class="[^"]*bg-\(--ob-choisi\)[^]*?<button type="button" class="ob-btn">Essayer Pro/);
-    expect(h).toContain(TC.essai.parAn(prix(99_000, "chf")));
-    // Un seul arrêt de tabulation dans le choix du rythme.
+  it("l'offre venue du site dès le rendu du serveur : Ultra à l'année cochée, son prix de l'année, un seul arrêt de tabulation", () => {
+    const h = ecran({}, { offre: "ultra", rythme: "an" });
+    expect(h).toMatch(/aria-pressed="true" data-t="À l’année"/);
+    expect(h).toMatch(/role="radio" aria-checked="true" tabindex="0"[^>]*><span class="ob-of-haut"><span class="ob-of-nom"[^>]*>Ultra</);
+    expect(h).toContain(`>${TC.essai.essayer("Ultra")}</button>`);
+    expect(h).toContain(prix(199_000, "chf"));
     expect(h.match(/role="radio"[^>]*tabindex="0"/g)?.length).toBe(1);
+  });
+
+  it("sans essai en Suisse : ni date ni rappel, la résiliation seule, rien d'éteint", () => {
+    const h = ecran({ essaiPossible: false, renonciation: false });
+    expect(h).not.toContain(TC.essai.prelevement);
+    expect(h.match(/class="ob-rang"/g)?.length).toBe(1);
+    expect(h).toContain(TC.essai.resilier);
+    expect(h).not.toContain(TC.essai.toutDeSuite);
+    expect(h).not.toContain('aria-disabled="true"');
   });
 });
