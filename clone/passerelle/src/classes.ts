@@ -75,14 +75,237 @@ function luhn(brut: string): boolean {
   return somme % 10 === 0;
 }
 
-const MOTS_A = [
+/** Un concept de santé ou de droit, décliné dans les quatre langues des clients (et l'espagnol, quand il y est). */
+interface ConceptA {
+  concept: string;
+  fr: string;
+  en: string;
+  de: string;
+  it: string;
+  es?: string;
+}
+
+/**
+ * La santé et le droit, un concept par ligne, tenus au même niveau en français, anglais, allemand et italien : un concept
+ * ajouté dans une langue l'est dans les quatre (essai : test/classe-a-langues.test.ts).
+ *
+ * Les motifs sont écrits sans accents : la lecture signe à signe (`lectures`) retire les marques (« Ärztin » y devient
+ * « Arztin », « infirmière » « infirmiere »), et \b ne compte pas une lettre accentuée comme une lettre dans le texte tel
+ * quel. Seule exception, « disabilità » : sans accent, c'est le verbe « désactive ». La fin d'un mot se lit par (?!\w), qui
+ * vaut \b après une lettre ASCII et reste juste après une lettre accentuée.
+ *
+ * Un mot ambigu seul n'y entre pas, ou seulement dans une tournure sans doute : Gericht (le plat), Recht, Verfahren,
+ * Prozess, Praxis, Behandlung, Pflege, Rezept, Anzeige, Richter, Krebs (le crabe, un nom de famille) ; processo, causa,
+ * cura, ricetta, paziente, dottore, legale ; patient, droit, juge, santé, clinique ; trial, court, judge, complaint,
+ * disabled, aids, custody. Un rendez-vous chez le notaire, le dentiste ou le kiné reste une démarche courante : ni ces
+ * métiers ni leurs équivalents n'y sont. Un faux positif renvoie toute une tâche aux modèles maison, ou bloque une action.
+ *
+ * Chaque motif part d'un début de mot (\b) et ne lit qu'un mot ou une courte tournure depuis là : le temps reste linéaire.
+ */
+export const CONCEPTS_A: readonly ConceptA[] = [
   // Santé
-  /\b(diagnosti\w*|ordonnance|maladie|m[ée]dica\w*|th[ée]rapie|chimioth[ée]rapie|cancer|d[ée]pression|grossesse|enceinte|hospitalis\w*|s[ée]ropositi\w*|vih|psychiatr\w*|handicap)\b/i,
-  /\b(diagnosed|prescription|medication|therapy|chemotherapy|depression|pregnan\w*|hospitali[sz]\w*|hiv|psychiatr\w*|disabilit\w*|illness|disease)\b/i,
-  /\b(krankheit|schwanger\w*|therapie|enfermedad|embarazada|terapia|malattia|incinta)\b/i,
-  // Juridique
-  /\b(avocat|proc[èe]s|plainte|tribunal|litige|mise en demeure|garde à vue|condamn\w*)\b/i,
-  /\b(lawyer|attorney|lawsuit|sued|court case|indicted|convicted|anwalt|klage|vor gericht|abogado|demanda judicial|avvocato|processo penale|denuncia)\b/i,
+  {
+    concept: "diagnostic",
+    fr: String.raw`diagnosti\w*(?! (?:immobilier|[ée]nerg|de performance|technique|amiante|plomb|termites|dpe))`,
+    en: String.raw`diagnosed|(?:medical|clinical|psychiatric|cancer|terminal|his|her|my|their) diagnos(?:is|es)`,
+    de: String.raw`(?:die|eine|meine|deine|seine|ihre|ihrer|seiner|arztliche[nr]?|medizinische[nr]?) diagnose\w*|diagnose:|diagnostiz\w*`,
+    it: String.raw`diagnosi|diagnosticat[oaie]`,
+  },
+  {
+    concept: "ordonnance et médicaments",
+    fr: String.raw`ordonnances?|m[ée]dicaments?|antibiotiques?|antid[ée]presseurs?`,
+    en: String.raw`prescriptions?|medications?|medicines?|antibiotics?|antidepressants?`,
+    de: String.raw`medikament\w*|antibiotik\w*|antidepressiv\w*`,
+    it: String.raw`farmac[oi]|antibiotic[oi]|antidepressiv[oi]`,
+  },
+  {
+    concept: "médical",
+    fr: String.raw`m[ée]dica\w*|m[ée]decine|(?:probl[èe]mes?|[ée]tat|raisons?) de sant[ée]`,
+    en: String.raw`medical\w*|health (?:condition|issues?|problems?|records?)`,
+    de: String.raw`medizin\w*|arztlich\w*|gesundheit(?:szustand|sproblem\w*|lich\w*)`,
+    it: String.raw`medica|medicina|(?:stato|problemi?|motivi) di salute`,
+  },
+  {
+    concept: "médecin",
+    fr: String.raw`m[ée]decins?`,
+    en: String.raw`doctors?|physicians?|medics?`,
+    de: String.raw`(?:haus|fach|kinder|frauen|augen|ober|chef|assistenz|amts|not)?arzt\w*`,
+    it: String.raw`medic[oi]|medichessa`,
+  },
+  {
+    concept: "soignants",
+    fr: String.raw`infirmi\w*|aides?-soignant\w*|sages?-femmes?|ost[ée]opathes?|chirurg\w*|p[ée]diatres?|gyn[ée]co(?:logues?)?`,
+    en: String.raw`nurses?|nursing (?:home|care)|midwi(?:fe|ves)|osteopaths?|surgeons?|surger(?:y|ies)|pediatricians?|gyn(?:a)?ecologists?|paramedics?`,
+    de: String.raw`krankenpfleg\w*|krankenschwester\w*|altenpfleg\w*|pflege(?:fach\w*|kraft\w*|heim\w*|dienst\w*|personal|bedurftig\w*)|spitex|hebamme\w*|osteopath\w*|chirurg\w*|gynakolog\w*`,
+    it: String.raw`infermier\w*|badant[ei]|ostetric\w*|osteopat[ai]|chirurg\w*|pediatr[ai]|ginecolog[oaie]`,
+  },
+  {
+    concept: "psychologue et psychiatre",
+    fr: String.raw`psychologues?|psychiatr\w*|schizophr\w*`,
+    en: String.raw`psychologists?|psychiatr\w*|schizophr\w*`,
+    de: String.raw`psycholog(?:e|en|in|innen)|psychiatr\w*|schizophr\w*`,
+    it: String.raw`psicolog[oaie]|psichiatr\w*|schizofreni\w*`,
+  },
+  {
+    concept: "thérapie",
+    fr: String.raw`\w*therap\w*|chimio`,
+    en: String.raw`\w*therap\w*|chemo`,
+    de: String.raw`\w*therap\w*|chemo`,
+    it: String.raw`(?:psico|fisio|chemio|radio|logo|ergo|immuno)?terap\w*|chemio`,
+    es: String.raw`terapia`,
+  },
+  {
+    concept: "maladie",
+    fr: String.raw`maladies?|malades?`,
+    en: String.raw`illness\w*|diseases?|sick (?:leave|note|days?|pay)`,
+    de: String.raw`(?!kinderkrankheit)\w*krankheit\w*|erkrank\w*|krank(?:e|er|es|en\w*|geschrieben|meldung\w*|schreibung\w*)?`,
+    it: String.raw`malatti\w*|malat[oaie]`,
+    es: String.raw`enfermedad\w*`,
+  },
+  {
+    concept: "assurance maladie",
+    fr: String.raw`assurances? maladie|lamal`,
+    en: String.raw`health insurance|medical insurance`,
+    de: String.raw`krankenkasse\w*|krankenversicherung\w*|lamal`,
+    it: String.raw`cass[ae] malati|assicurazion[ei] (?:malattia|sanitari[ae])|lamal`,
+  },
+  {
+    concept: "maladies chroniques",
+    fr: String.raw`diab[èe]t\w*|alzheimer|parkinson|[ée]pilep\w*|scl[ée]rose en plaques|autis\w*`,
+    en: String.raw`diabet\w*|alzheimer'?s?|parkinson'?s?|epilep\w*|multiple sclerosis|autis\w*`,
+    de: String.raw`diabet\w*|alzheimer|parkinson|epilep\w*|multiple sklerose|autis\w*`,
+    it: String.raw`diabet\w*|alzheimer|parkinson|epiless\w*|sclerosi multipla|autis\w*`,
+  },
+  {
+    concept: "cancer",
+    fr: String.raw`cancers?|tumeurs?|leuc[ée]mi\w*`,
+    en: String.raw`cancers?|tumou?rs?|leuka?e?mi\w*`,
+    de: String.raw`tumor\w*|leukami\w*|(?:brust|darm|lungen|haut|prostata|blut|magen|knochen|gebarmutterhals|bauchspeicheldrusen|hoden|eierstock)krebs|krebs(?:erkrank\w*|diagnose|patient\w*|behandlung|therapie|zell\w*|vorsorge|leiden)|(?:hat|habe|hast|hatte|an|gegen) krebs`,
+    it: String.raw`cancro|tumor[ei]|leucemi\w*`,
+  },
+  {
+    concept: "dépression et santé mentale",
+    fr: String.raw`d[ée]pressi(?!on (?:atmosph|tropical))(?:on|ons|f|ve|ves)|suicid\w*`,
+    en: String.raw`depressi(?:on(?! (?:atmosph|tropical))|ons|ve)|depressed|suicid\w*`,
+    de: String.raw`depressi(?:on(?! (?:atmosph|tropical))|onen|v\w*)|suizid\w*|selbstmord\w*`,
+    it: String.raw`depression[ei](?! (?:atmosf|tropical))|depress[oa]|suicid\w*`,
+  },
+  {
+    concept: "grossesse",
+    fr: String.raw`grossesses?|enceintes?(?! (?:bluetooth|connect|portable|acoustique|sans fil|sonore|hi-?fi))|avortements?|fausses? couches?|ivg`,
+    en: String.raw`pregnan\w*|abortions?|miscarriages?`,
+    de: String.raw`schwanger\w*|abtreibung\w*|fehlgeburt\w*`,
+    it: String.raw`incinta|gravidanz[ae]|abort[oi]`,
+    es: String.raw`embarazada`,
+  },
+  {
+    concept: "hospitalisation",
+    fr: String.raw`hospitalis\w*|h[ôo]pita(?:l|ux)`,
+    en: String.raw`hospitali[sz]\w*|hospitals?`,
+    de: String.raw`hospitalisi\w*|spital(?:er|ern|s|aufenthalt|eintritt)?|krankenhaus\w*|klinik(?:um|aufenthalt)?`,
+    it: String.raw`ospedal\w*|ricoverat[oaie]|ricovero (?:in|ospedaliero)`,
+  },
+  {
+    concept: "séropositivité",
+    fr: String.raw`s[ée]ropositi\w*|vih|sida`,
+    en: String.raw`hiv`,
+    de: String.raw`hiv-positiv\w*|hiv`,
+    it: String.raw`sieropositiv[oaie]|hiv`,
+  },
+  {
+    concept: "handicap",
+    fr: String.raw`handicap\w*|invalidit[ée]`,
+    en: String.raw`disabilit(?:y|ies)|invalidity`,
+    de: String.raw`behinderung\w*|schwerbehindert\w*|invaliditat\w*`,
+    // « disabilità » avec son accent seulement : sans lui, c'est le verbe (« disabilita la notifica »).
+    it: String.raw`disabilit[àÀ]|disabil[ei]|invalidit[àÀ]`,
+  },
+
+  // Droit
+  {
+    concept: "avocat",
+    fr: String.raw`avocat(?:e|es|s)?|juristes?|conseill(?:er|ère|ere)s? juridiques?`,
+    en: String.raw`lawyers?|attorneys?|solicitors?|barristers?|paralegals?|legal (?:counsel|advisor)`,
+    de: String.raw`\w*anwalt\w*|advokat\w*|jurist(?:in|innen|en)?|rechtsberat\w*`,
+    it: String.raw`avvocat\w*|giurist[aei]|consulent[ei] legal[ei]`,
+    es: String.raw`abogad[oa]s?`,
+  },
+  {
+    concept: "huissier",
+    fr: String.raw`huissiers?`,
+    en: String.raw`bailiffs?`,
+    de: String.raw`gerichtsvollzieher\w*`,
+    it: String.raw`ufficial[ei] giudiziari[oi]`,
+  },
+  {
+    concept: "procès",
+    fr: String.raw`proc[èe]s(?![- ]verba)|judiciair\w*|prud.?hom\w*`,
+    en: String.raw`lawsuits?|sued|court (?:case|hearing|order|date|ruling)s?|in court|courtroom|judicial\w*|subpoena\w*`,
+    de: String.raw`(?:gerichts|straf|zivil)prozess\w*|(?:straf|ermittlungs|gerichts|zivil)verfahren\w*|gerichtlich\w*|gerichts(?:termin|verhandlung|urteil|beschluss|kosten|akte)\w*`,
+    it: String.raw`processo (?:penale|civile)|causa (?:legale|civile|penale|di divorzio)|(?:fare|fatto|faccio|fa) causa|giudiziari\w*|giudizial[ei]`,
+    es: String.raw`demanda judicial`,
+  },
+  {
+    concept: "tribunal",
+    fr: String.raw`tribunal\w*|juge (?:d'instruction|des enfants|aux affaires familiales)|devant (?:le|la) juge`,
+    en: String.raw`tribunal\w*`,
+    de: String.raw`vor gericht|(?:amts|bezirks|land|kantons|ober|bundes|arbeits|familien|straf|zivil|verwaltungs|schieds|sozial|jugend|appellations|kriminal)gericht\w*|gericht (?:hat|hatte) (?:entschieden|geurteilt|verurteilt|abgewiesen|festgestellt|angeordnet)|gericht (?:entschied|urteilte|verurteilte|ordnete)`,
+    it: String.raw`tribunal[ei]|giudic[ei]`,
+  },
+  {
+    concept: "plainte",
+    fr: String.raw`plaintes?`,
+    en: String.raw`pressed charges|criminal (?:charges?|complaint)`,
+    de: String.raw`klage|klagen|anklage\w*|sammelklage\w*|klageschrift\w*|verklag\w*|strafanzeige\w*|anzeige (?:erstattet|erstatten|gegen)`,
+    it: String.raw`denunci[ae](?! dei redditi)|querel[ae]`,
+  },
+  {
+    concept: "litige",
+    fr: String.raw`litiges?|contentieux`,
+    en: String.raw`litigation`,
+    de: String.raw`rechtsstreit\w*`,
+    it: String.raw`litigi|litigio|contenzios[oi]`,
+  },
+  {
+    concept: "mise en demeure",
+    fr: String.raw`mises? en demeure`,
+    en: String.raw`cease and desist`,
+    de: String.raw`abmahnung\w*`,
+    it: String.raw`diffida|messa in mora`,
+  },
+  {
+    concept: "garde à vue",
+    fr: String.raw`garde [àa] vue|mis(?:e)? en examen|inculp\w*|incarc[ée]r\w*|d[ée]tention provisoire|en prison`,
+    en: String.raw`arrested|in custody|police custody|indicted|incarcerat\w*|jailed|in prison|prison sentence`,
+    de: String.raw`festgenommen|verhaftet\w*|untersuchungshaft|polizeigewahrsam|gefangnis\w*|haftstrafe\w*|angeklagt\w*`,
+    it: String.raw`arrestat[oaie]|custodia cautelare|fermo di polizia|in carcere|carcerat[oaie]|imputat[oaie] (?:di|per)|l['’]imputat[oa]`,
+  },
+  {
+    concept: "condamnation",
+    fr: String.raw`condamn\w*|casier judiciaire`,
+    en: String.raw`convicted|sentenced to|criminal record`,
+    de: String.raw`verurteil\w*|vorbestraft\w*|strafregister\w*|strafbefehl\w*`,
+    it: String.raw`condann\w*|fedina penale`,
+  },
+  {
+    concept: "divorce et famille",
+    fr: String.raw`divorc\w*|pension alimentaire|droit de garde|garde (?:altern[ée]e|exclusive)|droit (?:de la famille|p[ée]nal|des successions|d'asile|des [ée]trangers)`,
+    en: String.raw`divorc\w*|alimony|child support|child custody|custody (?:battle|hearing|dispute)|family law|criminal law|immigration law`,
+    de: String.raw`scheidung\w*|geschieden\w*|sorgerecht\w*|unterhalts(?:zahlung|pflicht|klage|beitrag|anspruch)\w*|(?:familien|straf|erb|scheidungs|asyl|auslander|migrations)recht\w*|asyl(?:antrag|verfahren|gesuch)\w*`,
+    it: String.raw`divorzi\w*|separazione (?:legale|consensuale|giudiziale)|assegno di mantenimento|affidamento (?:dei figli|condiviso|esclusivo)|diritto (?:di famiglia|penale|successorio|dell['’]immigrazione)`,
+  },
+  {
+    concept: "succession",
+    fr: String.raw`testaments?(?! to )|h[ée]riti(?:er|ers|ère|ere|ères|eres)|la succession(?! d)|succession de (?:mon|ma|son|sa|leur|feu)|d[ée]claration de succession|droits de succession`,
+    en: String.raw`testaments?(?! to )|probate|last will|inheritance tax`,
+    de: String.raw`testament(?:e|en|s|arisch\w*)?(?! to )|erbschaft\w*|erbschein\w*|erbvertrag\w*|erbteil\w*|erbschaftssteuer\w*`,
+    it: String.raw`testament[oi]|eredi (?:legittimi|testamentari)|successione (?:ereditaria|legittima|testamentaria)|dichiarazione di successione`,
+  },
+];
+
+const MOTS_A = [
+  // Santé et droit (CONCEPTS_A). Le début d'un mot par \b, sa fin par (?!\w).
+  ...CONCEPTS_A.map((c) => new RegExp(String.raw`\b(?:${[c.fr, c.en, c.de, c.it, c.es].filter(Boolean).join("|")})(?!\w)`, "i")),
   // Opinions, religion, orientation
   /\b(religion|religieu\w*|syndiqu\w*|orientation sexuelle|homosexu\w*|parti politique)\b/i,
   // Secrets
