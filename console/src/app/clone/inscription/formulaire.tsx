@@ -286,6 +286,12 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
     if ((vue === "accords" || vue === "code") && !identifiants) vue = "email";
     if (vue === "code" && !codeDemande) vue = "accords";
   }
+  // Une erreur se lit à son écran seulement : un autre écran (un geste, Précédent ou Suivant du navigateur) l'efface.
+  const [vueVue, setVueVue] = useState(vue);
+  if (vue !== vueVue) {
+    setVueVue(vue);
+    setErreur(null);
+  }
   // L'adresse suit l'écran montré (sans entrée de plus dans l'historique) ; la requête reste (?parrain, ?offre).
   useEffect(() => {
     if (chemin && window.location.pathname !== ADRESSES[vue]) window.history.replaceState(null, "", ADRESSES[vue] + window.location.search);
@@ -293,7 +299,6 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
 
   /** Un temps de plus dans l'historique : Précédent revient au temps d'avant, ses champs remplis ; l'erreur reste au sien. */
   const aller = (v: Vue) => {
-    setErreur(null);
     window.history.pushState(null, "", ADRESSES[v] + window.location.search);
     prevenir();
   };
@@ -381,6 +386,8 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
       setErreur(corps.erreur ?? TC.erreurGenerale);
       setEnvoi(false);
       setCreation(false);
+      // Un autre compte connecté depuis (401) : la page est relue, pour le compte de la session.
+      if (r?.status === 401) router.refresh();
       return;
     }
     try {
