@@ -6,8 +6,8 @@ import { TA } from "@/lib/admin/textes";
 import { acces } from "./aides";
 
 // La barre de la console (toile Console MEGGA, K-Rail, 06.12.2026) : deux groupes (Clients : Entreprises, Clones ; MEGGA :
-// Vue d'ensemble, Santé, Argent, Journal, Équipe) et les Réglages en bas, chacune bornée aux droits du membre ; les adresses
-// d'avant rangées dans leur section. Santé a sa page (06.12.2026) : les alertes d'avant y mènent.
+// Vue d'ensemble, Santé, Argent, Journal, Équipe) et les Réglages en bas, chacune bornée aux droits du membre. Santé a sa page
+// (06.12.2026).
 
 describe("les sections de la barre", () => {
   it("un superadmin voit les deux groupes et les Réglages, dans l'ordre de la toile, chacune vers sa page", () => {
@@ -22,12 +22,6 @@ describe("les sections de la barre", () => {
       ["equipe", "megga", "/admin/equipe", TA.equipe],
       ["reglages", null, "/admin/reglages", TA.reglages],
     ]);
-    // chaque page de l'admin d'avant garde une place dans une section
-    const pages = s.flatMap((e) => [...e.pages.map((p) => p.href), ...(e.autres ?? [])]);
-    expect(pages).not.toContain("/admin/analyses");
-    for (const h of ["/admin", "/admin/clones", "/admin/entreprises", "/admin/couts", "/admin/clients", "/admin/installations", "/admin/comptes", "/admin/payants", "/admin/tarifs", "/admin/equipe", "/admin/journal", "/admin/compte", "/admin/alertes", "/admin/reglages"]) {
-      expect(pages, h).toContain(h);
-    }
     for (const e of s) expect(e.pages, e.section).toHaveLength(e.section === "argent" ? 2 : 1);
   });
 
@@ -52,26 +46,18 @@ describe("les sections de la barre", () => {
     expect(de("/admin/clones")).toBe("clones");
     expect(de("/admin/entreprises")).toBe("entreprises");
     expect(de("/admin/entreprises/garage-essai/versions")).toBe("entreprises");
-    expect(de("/admin/clients/garage-essai")).toBe("entreprises"); // une adresse d'avant, qui y renvoie
-    expect(de("/admin/comptes/42")).toBe("entreprises");
-    expect(de("/admin/installations")).toBe("entreprises");
-    expect(de("/admin/couts")).toBe("argent");
-    expect(de("/admin/payants/forfaits")).toBe("argent");
-    expect(de("/admin/tarifs")).toBe("argent");
     expect(de("/admin/argent/tarifs")).toBe("argent");
     expect(de("/admin/sante")).toBe("sante");
-    expect(de("/admin/alertes")).toBe("sante");
-    expect(de("/admin/alertes/regles")).toBe("sante"); // une adresse d'avant qui renvoie aux Réglages, le temps du renvoi
-    expect(de("/admin/compte")).toBe("reglages");
     expect(de("/admin/reglages/destinations")).toBe("reglages");
-    expect(de("/admin/equipe/roles")).toBe("equipe");
+    expect(de("/admin/equipe/roles/r1")).toBe("equipe");
+    // les adresses d'avant sont retirées : aucune section ne s'y allume
+    for (const h of ["/admin/clients", "/admin/comptes/42", "/admin/couts", "/admin/tarifs", "/admin/alertes", "/admin/compte"]) expect(de(h), h).toBeNull();
     expect(de("/admin/journal")).toBe("journal");
     expect(de("/accueil/garage-essai")).toBeNull();
     const entreprises = s.find((e) => e.section === "entreprises")!;
     expect(pageDe(entreprises, "/admin/entreprises/garage-essai")?.href).toBe("/admin/entreprises");
-    expect(pageDe(entreprises, "/admin/comptes/42")).toBeNull(); // une adresse d'avant, rangée dans autres
     const reglages = s.find((e) => e.section === "reglages")!;
-    expect([reglages.pages.map((p) => p.href), reglages.autres]).toEqual([["/admin/reglages"], ["/admin/compte"]]);
+    expect(reglages.pages.map((p) => p.href)).toEqual(["/admin/reglages"]);
   });
 
   it("les adresses des résultats de la recherche", () => {

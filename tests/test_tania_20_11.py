@@ -82,7 +82,8 @@ def test_le_budget_reste_et_se_dit(monde):
     r = run(f(Tour(VISITEUR, "v1"), type="maison", budget=3_000_000))
     assert r.startswith("Aucun bien à son budget en ce moment : tous ceux-ci sont nettement au-dessus. Dis-le d'abord")
     assert r.count("| nettement au-dessus de son budget") == 2  # les deux biens
-    assert "9’500’000" not in r  # un prix non public ne fuit toujours pas
+    # Le prix d'un bien d'un site sous mot de passe se dit (18.12.2026) ; jamais son adresse
+    assert "| CHF 9’500’000" in r and "Chemin du Lac" not in r
     # « Dis-moi ce que t'as en stock » : sans budget redit, le sien juge encore chaque bien
     assert run(f(Tour(VISITEUR, "v2"), type="maison")).startswith("Aucun bien à son budget")
     # À son budget : rien n'est marqué

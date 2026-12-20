@@ -3,6 +3,7 @@ import { auClone, auCloneOuRien, RefusPorte } from "@/lib/clone";
 import { titulaireDe } from "@/lib/clone-session";
 import { estTache, tacheEnCoursDe } from "@/lib/clone-taches";
 import { refus } from "../routines/reponses";
+import { connection } from "next/server";
 
 // La tâche qui tourne chez le clone, pour sa ligne dans « Fait » du Journal (la toile : « on l'arrête sans confirmation, rien
 // n'est supprimé ni payé »). GET : elle, relue champ par champ, ou null. POST { tache } : l'arrêter (le clone l'arrête au
@@ -12,6 +13,7 @@ import { refus } from "../routines/reponses";
 const SANS_CACHE = { "cache-control": "no-store" };
 
 export async function GET(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
   try {

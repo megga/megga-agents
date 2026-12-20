@@ -39,8 +39,9 @@ describe("S2e : les formes des clés de la console figées avant le déplacement
     const sondes = { nombre: SONDES.length, empreinte: empreinte(SONDES.join("\u0000")) };
     expect(sondes).toEqual(clone.sondes);
     // Seize depuis le lot A1 (Coda), dix-sept depuis le lot A3 (Freshservice), dix-huit depuis le lot A5 (Chargebee),
-    // dix-neuf depuis le lot A6 (Workable).
-    expect(clone.ordre.length).toBe(19);
+    // dix-neuf depuis le lot A6 (Workable), vingt et un depuis le lot A7 (Formbricks, Ghost), vingt-deux depuis le lot A9
+    // (Toggl Track).
+    expect(clone.ordre.length).toBe(22);
 
     const applications = clone.ordre.map((id) => {
       const fenetre = clone.fenetre[`k-${id}`];

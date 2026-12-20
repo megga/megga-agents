@@ -3,6 +3,7 @@ import { auClone, RefusPorte } from "@/lib/clone";
 import type { LigneJournal } from "@/lib/clone-validation";
 import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
+import { connection } from "next/server";
 
 // Le journal du clone (lots C4.1 et C4.2) : le relire, et annuler un mail encore dans sa fenêtre d'annulation. Le titulaire
 // confirme chaque geste à l'écran avant cet appel.
@@ -10,6 +11,7 @@ import { TC } from "@/lib/textes-clone";
 const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
 
 export async function GET(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
   try {

@@ -13,6 +13,7 @@
 // Les formes livrées sont celles que W6 à W12 écrivaient en code (choix de Julien des 11 et 12.12.2026), à la valeur près :
 // test/identifiants-s2b.test.ts le fige sur un jeu fixe de sondes.
 
+import { CLASSEUR_GOOGLE, DOCUMENT_GOOGLE, ONGLET_GOOGLE } from "./adresses-google";
 import { DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, NOM_EXPEDITEUR_MAILERLITE, ROLE_PANDADOC } from "./ecritures";
 import { batirForme } from "./formes";
 import { APPLICATIONS, ApplicationsInvalides, lieu, type DeclarationIdentifiant, type FichierApplication } from "./tables-applications";
@@ -23,7 +24,7 @@ export { CLASSES, SIGNES } from "./formes";
 /** Les clés qu'une correspondance porte toujours (commun/gestes.ts, lireGeste). */
 export const CLES_REQUISES = Object.freeze(["outil", "champs"]);
 /** Les autres clés d'une correspondance, hors des formes : un nom de forme n'en reprend aucune. */
-export const CLES_FACULTATIVES = Object.freeze(["version", "libres", "constantes", "entiers", "prefixes", "identite", "filtres", "coupe", "cellules", "dates"]);
+export const CLES_FACULTATIVES = Object.freeze(["version", "libres", "constantes", "entiers", "prefixes", "identite", "filtres", "coupe", "cellules", "dates", "grille"]);
 const CLES_PRISES: readonly string[] = [...CLES_REQUISES, ...CLES_FACULTATIVES];
 
 /** Un domaine : des étiquettes de lettres minuscules, de chiffres et de « - » (jamais au bord), la dernière commençant par une lettre. */
@@ -45,6 +46,13 @@ export const PROPRIETE_SEARCH_CONSOLE = new RegExp(`^(?=.{1,300}$)(?:https?://${
  * l'appel, et n'y ajoute rien. Aucun invisible (commun/gestes.ts, INVISIBLES_AIRTABLE) ; un accent combinant reste permis.
  */
 export const TABLE_AIRTABLE = /^(?:tbl[A-Za-z0-9]{14}|(?![^]*[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800])(?=.{1,100}$)[\p{L}\p{N}](?:[\p{L}\p{M}\p{N} _'’()-]*[\p{L}\p{M}\p{N})])?)$/u;
+/**
+ * Un établissement Google Business Profile (W19, choix de Julien du 16.12.2026) : « accounts/<numéro>/locations/<numéro> »,
+ * en ASCII, chaque numéro de 1 à 25 chiffres, sans zéro en tête. Ni espace, ni barre de plus, ni lettre, ni « ? », ni « # »,
+ * ni « % », ni autre préfixe : la valeur part telle quelle dans le nom de la ressource lue (`location_name`), et n'y ajoute
+ * rien. Un préfixe de MEGGA (commun/gestes.ts, PREFIXE) ne porte qu'un numéro : celui-ci en a deux.
+ */
+export const ETABLISSEMENT_GOOGLE_BUSINESS = /^accounts\/[1-9][0-9]{0,24}\/locations\/[1-9][0-9]{0,24}$/;
 
 /**
  * Les formes du code qu'un fichier peut nommer (« nommee ») : celles qu'aucun genre ne dit. Les trois de PandaDoc et le nom
@@ -58,6 +66,12 @@ export const FORMES_NOMMEES = Object.freeze({
   destinataire_pandadoc: DESTINATAIRE_PANDADOC,
   role_pandadoc: ROLE_PANDADOC,
   nom_expediteur_mailerlite: NOM_EXPEDITEUR_MAILERLITE,
+  etablissement_google_business: ETABLISSEMENT_GOOGLE_BUSINESS,
+  // Le bloc G (choix de Julien du 16.12.2026) : l'adresse d'un classeur, celle d'un document, le nom d'un onglet
+  // (commun/adresses-google.ts, une seule définition).
+  classeur_google: CLASSEUR_GOOGLE,
+  document_google: DOCUMENT_GOOGLE,
+  onglet_google: ONGLET_GOOGLE,
 });
 /** Une forme résolue : son genre, le nom de la forme du code pour « nommee », et l'expression qui juge la valeur reçue. */
 export type FormeIdentifiant = Readonly<{ genre: DeclarationIdentifiant["genre"]; nom?: keyof typeof FORMES_NOMMEES; re: RegExp }>;
@@ -107,5 +121,18 @@ export const FORMES_IDENTIFIANTS = tableIdentifiants(APPLICATIONS);
 const formeLue = (forme: string): FormeIdentifiant | undefined => (Object.hasOwn(FORMES_IDENTIFIANTS, forme) ? FORMES_IDENTIFIANTS[forme] : undefined);
 /** Une forme du genre « uuid » : sa valeur est posée avec ses tirets. */
 export const formeUuid = (forme: string): boolean => formeLue(forme)?.genre === "uuid";
-/** Une forme qui porte une propriété Search Console : un lien donné par le titulaire, pour une lecture seulement. */
-export const formeDeLien = (forme: string): boolean => formeLue(forme)?.nom === "propriete_search_console";
+/**
+ * Les formes nommées qui portent un lien donné par le titulaire, pour une lecture seulement : la propriété Search Console (W7),
+ * l'adresse d'un classeur ou d'un document Google (bloc G).
+ */
+const FORMES_DE_LIEN: ReadonlySet<string> = new Set(["propriete_search_console", "classeur_google", "document_google"]);
+/** Une forme qui porte un lien donné par le titulaire (FORMES_DE_LIEN), pour une lecture seulement. */
+export const formeDeLien = (forme: string): boolean => FORMES_DE_LIEN.has(formeLue(forme)?.nom ?? "");
+/** Un lien donné par le titulaire à une lecture de workflow : le chemin dans les arguments, la forme déclarée qui l'a fait entrer. */
+export type LienDonne = Readonly<{ chemin: string; forme: string }>;
+/** Une valeur d'un lien donné, relue contre la forme qui l'a fait entrer (src/titulaire/moteur.ts, liensDonnes). */
+export const lienDonneValide = (forme: string, v: unknown): boolean => formeDeLien(forme) && typeof v === "string" && formeLue(forme)!.re.test(v);
+/** Le nom d'un onglet de classeur Google (bloc G) : posé entre apostrophes par le pont (commun/adresses-google.ts, plageDeLOnglet). */
+export const formeOnglet = (forme: string): boolean => formeLue(forme)?.nom === "onglet_google";
+/** Le nom de la forme nommée d'une forme déclarée, s'il en a un. */
+export const nomDeForme = (forme: string): string | undefined => formeLue(forme)?.nom;

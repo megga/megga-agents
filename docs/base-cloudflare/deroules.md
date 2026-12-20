@@ -180,6 +180,8 @@ Ce qui est perdu : les écritures faites après l'instant choisi (elles restent 
 
 ## 5. Restaurer depuis un export
 
+**Un export d'une base en version 4 du schéma ou plus** (le genre du fil à 30 caractères, PR 642) ne se recharge pas avec une image en version 3 : elle crée `megga_fil` avec un genre à 12 caractères et refuse l'import entier dès qu'un message porte un genre plus long (« une ligne refusée par une contrainte de la base cible »). Restaurer un tel export avec une image en version 4 au moins.
+
 Quand : au-delà de la fenêtre, une recopie perdue ou abîmée, un défaut de Litestream. Un export se lit dans la juridiction de sa cellule seulement (pas de changement de zone par un export).
 
 1. Lister les exports et choisir le bon (l'incarnation vient de l'objet, ou de l'annuaire si l'objet l'a perdue) :

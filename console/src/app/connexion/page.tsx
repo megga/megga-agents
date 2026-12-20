@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
+import { fermerEffacesAuPassage } from "@/lib/admin/comptes";
 import { adresseDeLEquipe } from "@/lib/admin/entree";
 import { effacerCompteEnAttente, fournisseursActifs, inscriptionOuverte, session } from "@/lib/auth";
 import { pret } from "@/lib/base";
@@ -35,6 +36,9 @@ export default async function PageConnexion({ searchParams }: PageProps<"/connex
     await connection(); // à la requête seulement : la purge se compare à l'heure du moment
     const b = await pret();
     await purgerAuPassage(b, (u) => effacerCompteEnAttente(b, u, { purge: true }));
+    // Les comptes des titulaires que le clone a effacés au bout de douze mois, fermés ici (lib/admin/comptes.ts), derrière
+    // FERMETURE_EFFACES : la page ne l'attend pas.
+    void fermerEffacesAuPassage(b);
   }
   return <Connexion fournisseurs={fournisseursActifs()} retour={retour} erreur={erreur} inscription={inscriptionOuverte()} clone={clone} contact={contactSecurite()} />;
 }

@@ -32,6 +32,41 @@
         "readOnlyHint",
         "broadcasts"
       ]
+    },
+    {
+      "slug": "KIT_CREATE_SUBSCRIBER",
+      "name": "Create Subscriber",
+      "description": "Tool to create a new subscriber or update an existing one (upsert). If a subscriber with the provided email address does not exist, creates one. If already exists, updates the first name.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive",
+              "bounced",
+              "complained",
+              "cancelled"
+            ]
+          },
+          "first_name": {
+            "type": "string"
+          },
+          "email_address": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "email_address"
+        ]
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "subscribers",
+        "updateHint"
+      ]
     }
   ]
 }

@@ -125,7 +125,7 @@ Un client peut n'avoir que cette entrée : sa configuration n'a alors pas de `wh
 
 ## Le suivi
 
-Ce que la console montrera de chaque agent. Rien n'est copié hors du client : l'atelier demande à la porte, qui demande au conteneur du client, qui lit sa propre base. Un conteneur ne dort plus (17.11.2026) : l'alarme de la porte passe toutes les 4 minutes, le relance s'il s'est arrêté et repousse son sommeil ; la porte garde une lecture récente en mémoire, jamais rangée (5 minutes pour l'activité et les alertes, 1 minute pour les conversations).
+Ce que la console montrera de chaque agent. Rien n'est copié hors du client : l'atelier demande à la porte, qui demande au conteneur du client, qui lit sa propre base. Un conteneur dort après 15 minutes sans conversation (06.12.2026), sauf celui d'un client nommé dans `CLIENTS_TOUJOURS_EVEILLES`, un secret de la porte (18.12.2026) ; éveillé, l'alarme de la porte passe toutes les 4 minutes et le relance s'il s'est arrêté ; la porte garde une lecture récente en mémoire, jamais rangée (5 minutes pour l'activité et les alertes, 1 minute pour les conversations).
 
 | Route | Rôle | Effet |
 |---|---|---|

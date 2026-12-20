@@ -33,7 +33,8 @@ const refus = (motif: string): never => {
 
 describe("S2e : le constructeur des formes de la console et celui du clone", () => {
   it("bâtissent la même expression, qui accepte les mêmes sondes, pour chaque déclaration des fichiers", () => {
-    expect(DECLARATIONS.filter(([, , cle]) => cle).length).toBe(10);
+    // A7 : les deux moitiés de la clé d'administration de Ghost.
+    expect(DECLARATIONS.filter(([, , cle]) => cle).length).toBe(12);
     for (const [lieu, d, cle] of DECLARATIONS) {
       const c = batirClone(d, cle, refus);
       const k = batirConsole(d, cle, refus);

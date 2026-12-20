@@ -3,5 +3,28 @@
   "application": "typeform",
   "identifiants": {
     "formulaires_typeform": { "genre": "signes", "alphabet": ["majuscules", "minuscules", "chiffres"], "longueur": [6, 16] }
+  },
+  "coupes": {
+    "typeform_reponses": {
+      "outil": "TYPEFORM_GET_FORM_RESPONSES",
+      "chemins": [
+        "total_items",
+        "items[].submitted_at",
+        "items[].answers[].field.id",
+        "items[].answers[].field.ref",
+        "items[].answers[].field.type",
+        "items[].answers[].type",
+        "items[].answers[].text",
+        "items[].answers[].number",
+        "items[].answers[].boolean",
+        "items[].answers[].date",
+        "items[].answers[].choice.label",
+        "items[].answers[].choice.other",
+        "items[].answers[].choices.labels[]",
+        "items[].answers[].choices.other"
+      ],
+      "plafond": 100,
+      "exiges": ["items"]
+    }
   }
 }

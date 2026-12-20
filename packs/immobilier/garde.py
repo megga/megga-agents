@@ -14,13 +14,16 @@ from noyau.typographie import sans_artefacts
 CHAMPS = ("titre", "titre_en", "accroche", "accroche_en", "description", "description_en")
 NOMS_CHAMPS = {"titre": "Le titre", "titre_en": "Le titre anglais", "accroche": "L'accroche", "accroche_en": "L'accroche anglaise",
                "description": "La description", "description_en": "La description anglaise"}
+_PUCE_LONGUE = re.compile(r"^([ \t]*)[–—][ \t]+", re.M)
+_LISTE_LONGUE = re.compile(r"(?:^[ \t]*[–—][ \t]+.*(?:\n|$)){2,}", re.M)  # au moins deux lignes de suite : une liste
 CONSIGNE = re.compile(r"\b(pdf|whatsapp|fiche|brouillon|annonce test|à corriger|todo)\b", re.I)
 
 
 def nettoyer(valeur):
     """Sans tiret long ni point médian, en profondeur (textes, listes, objets)."""
     if isinstance(valeur, str):
-        return sans_artefacts(valeur)
+        # Les puces « – » ou « — » d'une liste deviennent « - » : sans_artefacts les prendrait pour une incise.
+        return sans_artefacts(_LISTE_LONGUE.sub(lambda m: _PUCE_LONGUE.sub(r"\1- ", m.group(0)), valeur))
     if isinstance(valeur, list):
         return [nettoyer(v) for v in valeur]
     if isinstance(valeur, dict):
@@ -56,17 +59,38 @@ def verifier(textes: dict, noms_interdits: tuple[str, ...] = ()) -> None:
         raise ValueError(" ".join(p) + " Réécris ces textes (ou demande à la personne), sans rien inventer.")
 
 
+# Les autres puces courantes : « • » (espace facultative), « – » et « * » suivis d'une espace (« **Gras** » et
+# « *Prix sur demande » restent du texte), « 1. » numéroté depuis 1 (« 2019. Rénovation » reste du texte).
+_PUCE = re.compile(r"(?:•|[–*](?=\s))\s*(.*)")
+_NUMERO = re.compile(r"(\d{1,2})\.\s+(.*)")
+
+
+def _liste(lignes: list[str]) -> list[str] | None:
+    """Les éléments si toutes les lignes sont des puces, sinon None. Les numéros sont retirés : l'ordre reste celui de la liste."""
+    if all(l.startswith("-") for l in lignes):
+        return [l.lstrip("-").strip() for l in lignes]
+    if len(lignes) < 2:  # une ligne seule n'est une liste que sous « - », comme avant
+        return None
+    if all(l.startswith("-") or _PUCE.match(l) for l in lignes):
+        return [l.lstrip("-").strip() if l.startswith("-") else _PUCE.match(l).group(1).strip() for l in lignes]
+    numeros = [_NUMERO.match(l) for l in lignes]
+    if all(numeros) and [int(m.group(1)) for m in numeros] == list(range(1, len(lignes) + 1)):
+        return [m.group(2).strip() for m in numeros]
+    return None
+
+
 def blocs(texte: str) -> list:
-    """Une description en texte vers les blocs du site : « ## X » un titre, des lignes « - » une liste, sinon un paragraphe."""
+    """Une description en texte vers les blocs du site : « ## X » un titre, des lignes à puces (« - », « • », « – », « * »,
+    « 1. ») une liste, sinon un paragraphe."""
     sortie = []
     for bloc in re.split(r"\n\s*\n", str(texte or "").strip()):
         lignes = [l.strip() for l in bloc.splitlines() if l.strip()]
+        while lignes and lignes[0].startswith("## "):  # un intertitre, même sans ligne vide après lui
+            sortie.append(["titre", lignes.pop(0)[3:].strip()])
         if not lignes:
             continue
-        if len(lignes) == 1 and lignes[0].startswith("## "):
-            sortie.append(["titre", lignes[0][3:].strip()])
-        elif all(l.startswith("-") for l in lignes):
-            sortie.append(["liste", [l.lstrip("-").strip() for l in lignes]])
+        if (elements := _liste(lignes)) is not None:
+            sortie.append(["liste", elements])
         else:
             sortie.append(" ".join(lignes))
     return sortie

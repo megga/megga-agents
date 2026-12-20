@@ -4,6 +4,7 @@ import { type Carte, carte } from "@/lib/clone-validation";
 import { facteursDuTitulaire, preuvePlancher, titulaireDe } from "@/lib/clone-session";
 import { estRefusSansPreuve } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
+import { connection } from "next/server";
 
 // La file « À valider » (lot C4.1) : la lire, et répondre à une proposition (oui, modifier, non), ou valider en lot un genre
 // d'action déjà sûr, pour les cartes que le titulaire a vues. Ses gestes partent au clic, à l'écran ; un engagement hors du
@@ -16,6 +17,7 @@ const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.j
 const entier = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 ? (v as number) : null);
 
 export async function GET(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
   try {

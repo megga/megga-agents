@@ -75,6 +75,8 @@ export const ROUTES: { fichier: string; methodes: Methode[]; droit: Droit | "mem
   { fichier: "clients/[id]/parrainage/code/route.ts", methodes: ["POST", "PUT"], droit: "tarifs.regler", params: { id: "garage-essai" }, client: true },
   { fichier: "clones/chercher/route.ts", methodes: ["POST"], droit: "clones.voir", params: {}, client: false },
   { fichier: "clones/liste/route.ts", methodes: ["POST"], droit: "clones.voir", params: {}, client: false },
+  // La fermeture des comptes effacés (E9), toujours à vide : au droit de la suppression.
+  { fichier: "clones/effaces/route.ts", methodes: ["GET"], droit: "comptes.gerer", params: {}, client: false },
   { fichier: "compte/route.ts", methodes: ["PATCH"], droit: "membre", params: {}, client: false },
   { fichier: "compte/photo/route.ts", methodes: ["PUT", "DELETE"], droit: "membre", params: {}, client: false },
   { fichier: "compte/mot-de-passe/route.ts", methodes: ["POST"], droit: "membre", params: {}, client: false },

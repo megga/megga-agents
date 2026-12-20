@@ -91,11 +91,8 @@ async function titulaireAvec(courriel: string, ...applis: ("wordpress" | "pandad
 }
 
 const W11 = ["preparer-signature", "envoyer-a-signer", "relancer-signature", "rediger-article"];
-const SIGNATURE = ["sales-proposal-strategist", "hr-onboarding", "legal-client-intake", "legal-document-review", "loan-officer-assistant", "real-estate-buyer-seller"];
-const ARTICLE = [
-  "marketing-content-creator", "marketing-seo-specialist", "marketing-multi-platform-publisher", "marketing-aeo-foundations", "marketing-agentic-search-optimizer",
-  "marketing-baidu-seo-specialist", "engineering-cms-developer",
-];
+const SIGNATURE = ["sales-proposal-strategist", "hr-onboarding", "legal-client-intake", "loan-officer-assistant", "real-estate-buyer-seller"];
+const ARTICLE = ["marketing-content-creator", "marketing-seo-specialist", "marketing-baidu-seo-specialist"];
 const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
 const copie = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
 const outilsDe = (id: string) => toutesLesEtapes(WORKFLOWS.get(id)!).flatMap((e) => (e.type === "tool" ? [e.toolId as string] : []));
@@ -117,7 +114,11 @@ describe("la table de W11 : relue au chargement", () => {
     expect(g.get("site_web__creer_article")).toEqual({
       genre: "engager",
       entree: { type: "object", properties: { titre: { type: "string" }, corps: { type: "string" } }, required: ["titre", "corps"] },
-      applications: { wordpress: { outil: "create_blog_post", champs: { titre: "title", corps: "content" }, libres: ["title", "content"], constantes: { status: "draft" } } },
+      applications: {
+        wordpress: { outil: "create_blog_post", champs: { titre: "title", corps: "content" }, libres: ["title", "content"], constantes: { status: "draft" } },
+        // Le lot A7 : Ghost, en brouillon de même (test/workflows-a7.test.ts).
+        ghost: { outil: "ghost_create_post", champs: { titre: "title", corps: "html" }, libres: ["title", "html"], constantes: { status: "draft" } },
+      },
     });
     expect(g.get("signature_contrats__preparer")!.applications).toEqual({
       pandadoc: {
@@ -417,7 +418,7 @@ describe("la couture des écritures contrôlées", () => {
     expect(ecritureSure("wordpress", "create_blog_post", { title: "Annonce", content: '<p><a href="javascript&#58;alert(1)">x</a></p>', status: "draft" })).toBe("content");
   });
 
-  it("la table : deux écritures de WordPress (des créations), cinq de PandaDoc, deux de Pipedrive, deux de HubSpot, rien d'autre ; figée", () => {
+  it("la table : deux écritures de WordPress (des créations), cinq de PandaDoc, huit de Pipedrive, deux de HubSpot, rien d'autre ; figée", () => {
     const article = { title: "titre", content: "article", excerpt: "article" };
     const contact = Object.fromEntries(["first_name", "last_name", "company", "job_title", "street_address", "city", "state", "postal_code", "country"].map((k) => [k, "texte"]));
     expect(ECRITURES_CONTROLEES).toEqual({
@@ -430,7 +431,14 @@ describe("la couture des écritures contrôlées", () => {
         update_contact: contact,
       },
       // La personne créée de Pipedrive et le contact de HubSpot, la tâche de HubSpot : P1 (décision de Julien du 13.12.2026).
-      pipedrive: { create_activity: { subject: "ligne", note: "texte" }, create_person: { first_name: "ligne", last_name: "ligne" } },
+      // P2 (17.12.2026) : la note, l'affaire, l'étape, la personne et ses champs personnalisés.
+      pipedrive: {
+        create_activity: { subject: "ligne", note: "texte" }, create_person: { first_name: "ligne", last_name: "ligne" }, add_note: { content: "texte" },
+        create_deal: { title: "ligne", pipeline: "ligne", stage: "ligne" }, update_deal_stage: { stage: "ligne", current_stage: "ligne" },
+        update_person: { first_name: "ligne", current_first_name: "ligne", last_name: "ligne", current_last_name: "ligne" },
+        update_deal_field: { field: "ligne", field_value: "texte", current_field_value: "texte" },
+        update_person_field: { field: "ligne", field_value: "texte", current_field_value: "texte" },
+      },
       // W16 : la note et l'affaire de HubSpot ; la note de Salesforce, de Capsule et de Dynamics 365, l'affaire de Dynamics 365.
       hubspot: {
         HUBSPOT_CREATE_TASK: { hs_task_subject: "ligne", hs_task_body: "texte" }, HUBSPOT_CREATE_CONTACT: { firstname: "ligne", lastname: "ligne" },
@@ -454,7 +462,10 @@ describe("la couture des écritures contrôlées", () => {
         DYNAMICS365_CREATE_ANNOTATION: { subject: "ligne", note_text: "texte" }, DYNAMICS365_DYNAMICSCRM_CREATE_OPPORTUNITY: { name: "ligne" },
       },
       // Le lot A3 : la réponse à un ticket Freshservice (test/workflows-a3.test.ts).
-      freshservice: { ai_reply_to_ticket: { body: "texte" } },
+      // W18 : la note privée d'un ticket Freshservice (test/workflows-w18-support.test.ts).
+      freshservice: { ai_reply_to_ticket: { body: "texte" }, ai_add_ticket_note: { body: "texte" } },
+      // Le lot A7 : l'article en brouillon de Ghost (test/workflows-a7.test.ts) ; W19 : la page, de même.
+      ghost: { ghost_create_post: { title: "ligne", html: "article" }, ghost_create_page: { title: "ligne", html: "article" } },
     });
     expect(Object.isFrozen(ECRITURES_CONTROLEES) && Object.isFrozen(ECRITURES_CONTROLEES.wordpress) && Object.isFrozen(ECRITURES_CONTROLEES.wordpress.create_blog_post)).toBe(true);
     expect(Object.isFrozen(ECRITURES_CONTROLEES.pipedrive) && Object.isFrozen(ECRITURES_CONTROLEES.pipedrive.create_activity) && Object.isFrozen(CHAMPS_FERMES.pipedrive.create_activity)).toBe(true);
@@ -492,11 +503,12 @@ describe("la couture des écritures contrôlées", () => {
 
   it("le reste d'une écriture WordPress est fermé : un champ hors de la liste, ou une valeur hors de sa forme, refusés", () => {
     // Brevo, MailerLite, Close et folk : le lot N2, dans l'ordre des fichiers (le rang de leur clé).
-    // Capsule : le lot A2, la date seule de sa tâche.
-    expect(Object.keys(CHAMPS_FERMES)).toEqual(["brevo", "mailerlite", "close", "folk", "wordpress", "pandadoc", "pipedrive", "coda", "capsule_crm", "freshservice"]);
+    // Capsule : le lot A2, la date seule de sa tâche. Google Sheets et Google Docs (G) : l'adresse d'un classeur ou d'un document, d'une lecture.
+    expect(Object.keys(CHAMPS_FERMES)).toEqual(["brevo", "mailerlite", "close", "folk", "wordpress", "pandadoc", "pipedrive", "coda", "capsule_crm", "freshservice", "ghost", "googlesheets", "googledocs"]);
     for (const a of ["wordpress", "pandadoc", "pipedrive"]) expect(Object.keys(CHAMPS_FERMES[a]), a).toEqual(Object.keys(ECRITURES_CONTROLEES[a]));
     // La tâche Pipedrive : sa date seule, en plus de ses deux textes ; ni son type ni une heure (posés par l'action, ou jamais).
-    expect(Object.keys(champsFermes("pipedrive", "create_activity")!)).toEqual(["due_date"]);
+    // P3 : son affaire, un identifiant que seule une fiche lue pose (crm__creer_tache_affaire_lue).
+    expect(Object.keys(champsFermes("pipedrive", "create_activity")!)).toEqual(["due_date", "deal_id"]);
     expect(Object.isFrozen(CHAMPS_FERMES.wordpress.create_blog_post) && Object.isFrozen(CHAMPS_FERMES.wordpress.create_site_page) && Object.isFrozen(CHAMPS_FERMES.pandadoc.send_document)).toBe(true);
     // Ni l'auteur d'un article : refusé (« champ »).
     const article = ["status", "date", "slug", "featured_media", "comment_status", "ping_status", "categories", "tags", "sticky", "format"];

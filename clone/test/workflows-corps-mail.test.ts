@@ -24,8 +24,8 @@ type Json = Record<string, any>;
 
 const NOM = "tache-depuis-mail";
 const RATTACHES = [
-  "project-manager-senior", "project-management-project-shepherd", "specialized-chief-of-staff", "project-management-meeting-notes-specialist", "product-manager",
-  "project-management-studio-producer", "project-management-jira-workflow-steward", "operations-manager",
+  "project-manager-senior", "project-management-project-shepherd", "specialized-chief-of-staff", "product-manager", "project-management-studio-producer",
+  "project-management-jira-workflow-steward", "operations-manager",
 ];
 const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
 const ID = `${RATTACHES[0]}.${NOM}`;
@@ -310,6 +310,10 @@ describe("la déclaration du corps, étape par étape", () => {
       "repondre-prospect:relecture", "tache-depuis-mail:mail",
       // W16 : l'e-mail d'une affaire, l'échange qu'on note.
       "creer-affaire:mail", "noter-echange:echange",
+      // W18 : l'e-mail d'un ticket, celui d'un candidat, les échanges avant un entretien.
+      "ticket-depuis-mail:mail", "candidat-depuis-mail:mail", "fiche-avant-entretien:echanges",
+      // W19 : l'e-mail d'un futur abonné.
+      "ajouter-abonne:mail",
     ].sort());
     expect(sans.sort()).toEqual(["pieces-manquantes:recherche", "relance-facture:recherche", "repondre-litige:echanges", "saisir-facture-fournisseur:facture"]);
   });
@@ -388,7 +392,7 @@ describe("la déclaration du corps, étape par étape", () => {
 });
 
 describe("tache-depuis-mail, au chargement", () => {
-  it("à la fin du fichier de la gestion de projet, version 1, de MEGGA, recopié sous ses huit spécialistes ; le clone voit la copie du premier", () => {
+  it("à la fin du fichier de la gestion de projet, version 1, de MEGGA, recopié sous ses sept spécialistes ; le clone voit la copie du premier", () => {
     expect((PARTAGES_PAR_FAMILLE.gestion_projet as Json[]).at(-1)!.nom).toBe(NOM);
     const x = partage(NOM);
     expect(x.specialistes).toEqual(RATTACHES);

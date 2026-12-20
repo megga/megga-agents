@@ -26,8 +26,11 @@ describe("le dossier des applications", () => {
     const lus = Object.keys(DOSSIER).map(NOM).sort();
     // 35 depuis le lot A1 (Trello, Asana, ClickUp, Jira, monday et Microsoft Planner), 37 avec ses documents (Confluence et Coda),
     // 45 avec le lot A2 (cinq CRM, FreeAgent, Zoho Books et Zoho Invoice), 47 avec le lot A3 (Microsoft Teams et Freshservice),
-    // 53 avec le lot A4, 54 avec le lot A5 (Chargebee), 56 avec le lot A6 (Bitbucket et Workable).
-    expect(lus.length).toBe(56);
+    // 53 avec le lot A4, 54 avec le lot A5 (Chargebee), 56 avec le lot A6 (Bitbucket et Workable),
+    // 58 avec le lot A7 (Formbricks et Ghost), 60 avec le lot A9 (Harvest et Toggl Track), 63 avec W19 (Instagram, Google
+    // Business Profile et YouTube), 66 avec G (Google Sheets, Google Docs et Google Drive), 67 avec Google Super, 72 avec A8
+    // (Excel, Word, OneDrive, Dropbox et Box).
+    expect(lus.length).toBe(72);
     expect([...FICHIERS.keys()].sort()).toEqual(lus);
     for (const [chemin, x] of Object.entries(DOSSIER)) expect(FICHIERS.get(NOM(chemin)), chemin).toEqual(x);
     expect(APPLICATIONS.map((f) => f.application)).toEqual(FICHIERS_APPLICATIONS.map(([n]) => n));
@@ -38,9 +41,10 @@ describe("le dossier des applications", () => {
     expect(applis.has("essai")).toBe(true);
     applis.delete("essai");
     for (const a of applis) expect(FICHIERS.has(a), a).toBe(true);
-    // Invoice Ninja a son geste (rétabli le 13.12.2026). Klaviyo, Clockify et DeepL n'en ont pas : leur fichier ne porte que
-    // leur application à clé (lot S2e, section « cle »).
-    expect([...FICHIERS.keys()].filter((a) => !applis.has(a))).toEqual(["klaviyo", "clockify", "deepl"]);
+    // Invoice Ninja a son geste (rétabli le 13.12.2026), Klaviyo le sien depuis W19 (l'ajout d'un abonné). Clockify et DeepL
+    // n'en ont pas : leur fichier ne porte que leur application à clé (lot S2e, section « cle »). Google Drive et Google Super
+    // non plus (G), ni Excel, Word, OneDrive, Dropbox et Box (A8) : leur fichier ne porte que leurs outils au plancher.
+    expect([...FICHIERS.keys()].filter((a) => !applis.has(a))).toEqual(["clockify", "deepl", "googledrive", "googlesuper", "excel", "microsoft_word", "one_drive", "dropbox", "box"]);
     expect(Object.keys(copie("invoiceninja"))).toEqual(["version", "application", "coupes", "cle"]);
   });
 
@@ -147,8 +151,9 @@ describe("un fichier faux fait échouer le chargement", () => {
     p.jours = { create_activity: ["subject"] };
     refuse(() => ecrituresValides(sans("pipedrive", p)), "pipedrive.json, jours, create_activity.subject : champ fermé de forme « jour » attendu");
     const q = copie("pipedrive");
-    q.requis = { create_deal: ["title"] };
-    refuse(() => ecrituresValides(sans("pipedrive", q)), "pipedrive.json, requis, create_deal : outil sans écriture contrôlée");
+    // create_deal est une écriture contrôlée depuis P2 : l'outil sans écriture est un autre.
+    q.requis = { create_organization: ["name"] };
+    refuse(() => ecrituresValides(sans("pipedrive", q)), "pipedrive.json, requis, create_organization : outil sans écriture contrôlée");
     // Lot A1 : une lecture à clé coupée par son fichier garde ses requis pour le lancement ; sans coupe à clé, ils sont
     // refusés ici.
     expect(() => ecrituresValides(APPLICATIONS)).not.toThrow();

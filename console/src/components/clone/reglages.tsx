@@ -109,6 +109,7 @@ export function BentoReglages({
   const { depart, reprise } = ouverture ?? { depart: null, reprise: false };
   const nom = TC.sectionsReglages[section] ?? "";
   const [conteneur, setConteneur] = useState<HTMLDivElement | null>(null);
+  const popup = useRef<HTMLDivElement | null>(null);
   return (
     <PleinePage.Provider value={pleinePage}>
       <div ref={setConteneur} className="contents" />
@@ -117,6 +118,9 @@ export function BentoReglages({
           <Dialog.Portal container={conteneur}>
             <Dialog.Backdrop data-slot="dialog-overlay" data-reglages-voile="" data-reprise={reprise ? "" : undefined} className="fixed inset-0 isolate z-50" />
             <Dialog.Popup
+              ref={popup}
+              // La fenêtre prend le focus elle-même à l'ouverture : la croix ne porte plus d'anneau, Tab y mène ensuite.
+              initialFocus={popup}
               data-slot="dialog-content"
               data-reglages=""
               data-reprise={reprise ? "" : undefined}

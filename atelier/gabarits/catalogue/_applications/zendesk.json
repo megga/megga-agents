@@ -1,4 +1,32 @@
 {
   "version": 1,
-  "application": "zendesk"
+  "application": "zendesk",
+  "textes_libres": ["description"],
+  "coupes": {
+    "zendesk_commentaires": {
+      "outil": "ZENDESK_GET_TICKET_COMMENTS",
+      "chemins": [
+        "count",
+        "comments[public=true].plain_body",
+        "comments[].public",
+        "comments[].created_at"
+      ],
+      "plafond": 100,
+      "exiges": ["comments"]
+    },
+    "zendesk_en_attente": {
+      "outil": "ZENDESK_SEARCH_ZENDESK",
+      "chemins": [
+        "count",
+        "results[result_type=ticket].id",
+        "results[result_type=ticket].subject",
+        "results[result_type=ticket].status",
+        "results[result_type=ticket].priority",
+        "results[result_type=ticket].created_at",
+        "results[result_type=ticket].updated_at"
+      ],
+      "plafond": 20,
+      "exiges": ["results"]
+    }
+  }
 }

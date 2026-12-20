@@ -372,11 +372,13 @@ def test_l_effacement_d_une_personne_vide_sa_boite(tmp_path):
     url = f"sqlite:///{tmp_path}/client.db"
     stockage.migrer(url)
     vus = stockage.Vus(url)
-    for ident, de in (("wamid.e1", "+41790000000"), ("wamid.e2", "+41790000009")):
-        m = Entrant(id=ident, de=de, texte="secret", envoye=time.time(), genre="text")
-        assert vus.nouveau(ident, garder=(de, entrant_en_json(m)))
     app, _ = serveur_sur(url, AgentBloque())
     with TestClient(app) as t:
+        # Écrits une fois le noyau démarré : la reprise du démarrage ne les rejoue pas. Rejoués, le tour de l'agent qui ne
+        # répond jamais tiendrait le verrou de la personne, et l'effacement l'attendrait sans fin (course qui bloquait la CI).
+        for ident, de in (("wamid.e1", "+41790000000"), ("wamid.e2", "+41790000009")):
+            m = Entrant(id=ident, de=de, texte="secret", envoye=time.time(), genre="text")
+            assert vus.nouveau(ident, garder=(de, entrant_en_json(m)))
         r = t.post("/interne/effacer", json={"personne": "+41790000000"}, headers={"x-megga-interne": "interne"})
         assert r.status_code == 200, r.text
         assert [p for _, p in lignes_de_la_boite(url)] == ["+41790000009"], "seule la personne effacée quitte la boîte"

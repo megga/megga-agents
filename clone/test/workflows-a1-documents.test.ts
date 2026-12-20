@@ -114,7 +114,7 @@ describe("la table du lot A1, les documents", () => {
   it("la page lue va vers Notion, Confluence et Coda ; la page créée vers Notion et Coda ; « document » est facultatif", () => {
     const lire = GESTES.get("documents_notes__lire_page")!;
     expect(lire.entree).toEqual({ type: "object", properties: { document: { type: "string" }, page: { type: "string" } }, required: ["page"] });
-    expect(Object.keys(lire.applications).sort()).toEqual(["coda", "confluence", "notion"]);
+    expect(Object.keys(lire.applications).sort()).toEqual(["coda", "confluence", "googledocs", "notion"]);
     expect(lire.applications.confluence).toEqual({ outil: "CONFLUENCE_GET_PAGE_BY_ID", version: "20261208_00", champs: { page: "id" }, pages_confluence: ["id"], coupe: "confluence_page" });
     expect(lire.applications.coda).toEqual({
       outil: "get_page_content", champs: { document: "docId", page: "pageIdOrName" }, constantes: { outputFormat: "markdown" }, documents_coda: ["docId"], pages_coda: ["pageIdOrName"], coupe: "coda_page",
@@ -139,12 +139,13 @@ describe("la table du lot A1, les documents", () => {
     const coda = applicationCle("coda")!;
     expect(coda).toMatchObject({ id: "coda", nom: "Coda", famille: "a", genreCle: "SECRET_TEXT", hotes: ["coda.io"], actionsAjoutees: ["create_page", "get_page_content", "list_docs", "list_rows", "update_page"] });
     // A3 : Freshservice la suit, dix-septième (test/workflows-a3.test.ts) ; A5 : Chargebee, dix-huitième (test/workflows-a5.test.ts) ;
-    // A6 : Workable, dix-neuvième (test/workflows-a6.test.ts).
-    expect(APPLICATIONS_CLE.map((a) => a.id).slice(-4, -1)).toEqual(["coda", "freshservice", "chargebee"]);
-    expect(APPLICATIONS_CLE.length).toBe(19);
+    // A6 : Workable, dix-neuvième (test/workflows-a6.test.ts) ; A7 : Formbricks et Ghost (test/workflows-a7.test.ts) ;
+    // A9 : Toggl Track (test/workflows-a9.test.ts).
+    expect(APPLICATIONS_CLE.map((a) => a.id).slice(-7, -4)).toEqual(["coda", "freshservice", "chargebee"]);
+    expect(APPLICATIONS_CLE.length).toBe(22);
     // Les huit du lot A2 les suivent (test/workflows-a2.test.ts), puis les deux du lot A3, les six du lot A4, Chargebee (A5)
-    // et les deux du lot A6.
-    expect(FICHIERS_APPLICATIONS.slice(-21, -19).map(([n]) => n)).toEqual(["confluence", "coda"]);
+    // les deux du lot A6, les deux du lot A7, les deux du lot A9, les trois de W19 et les quatre de G.
+    expect(FICHIERS_APPLICATIONS.slice(-37, -35).map(([n]) => n)).toEqual(["confluence", "coda"]);
     // Confluence n'est pas une application à clé ; ses outils épinglés sont à la version de la table.
     expect(applicationCle("confluence")).toBeUndefined();
     // W15 : la recherche s'y ajoute.

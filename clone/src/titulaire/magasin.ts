@@ -10,7 +10,6 @@ import type { Env } from "../env";
 import * as abonnement from "./abonnement";
 import { clesDeZone, Coffre, reenvelopper } from "./chiffrement";
 import type { Carte } from "./outils";
-import type { EtapeSignalee } from "./trace";
 
 export type Ligne = Record<string, SqlStorageValue>;
 
@@ -40,12 +39,8 @@ export class Magasin {
   private coffre: Coffre | null = null;
   /** Les cartes que l'agent d'accueil fait apparaître pendant un tour (un tour à la fois : instance.ts, enSerie). */
   cartes: Carte[] = [];
-  /** Qui veut voir chaque carte dès qu'elle est posée (le flux AG-UI de l'accueil), pendant ce tour seulement. */
-  surCarte?: (c: Carte) => void;
-  /** Qui veut voir chaque étape d'une tâche dès qu'elle passe (le flux de la conversation, lot C), pendant ce tour seulement. */
-  signaler?: (e: EtapeSignalee) => void;
   /**
-   * La tâche de départ qui tourne (lot G, arret.ts, pendant), posée de l'annonce de son identifiant à sa fin, pour une demande,
+   * La tâche de départ qui tourne (lot G, arret.ts, pendant), posée de son départ à sa fin, pour une demande,
    * une reprise ou une routine : une seule à la fois (instance.ts, enSerie). Perdue avec l'instance, comme la tâche elle-même.
    * `arret` : un arrêt demandé, même avant que sa ligne n'existe ; `annules` : les envois que cet arrêt a annulés ; `quoi` : ce
    * qu'elle fait, en clair, pour la ligne du Journal (la demande du titulaire, sans secret, ou le titre de la routine) ;
@@ -58,7 +53,6 @@ export class Magasin {
     if (this.cartes.some((x) => JSON.stringify(x) === JSON.stringify(c) || (x.genre === c.genre && (c.genre === "portrait" || (c.genre === "autonomie" && x.genre === "autonomie" && x.domaine === c.domaine)))))
       return;
     this.cartes.push(c);
-    this.surCarte?.(c);
   }
 
   constructor(

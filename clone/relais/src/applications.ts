@@ -86,6 +86,9 @@ export async function appelerApplication(env: EnvApplications, d: { application:
   // et cette action, contrôlée avant tout appel, après son empreinte (S2d, coupe.ts).
   await controlerEmpreinte(d);
   if (d.coupeReponse !== undefined && !coupeReponseCle(d.coupeReponse, a.id, d.action)) throw new Error("demande invalide");
+  // Une lecture réservée aux workflows (ApplicationCle.actionsDesWorkflows, choix de Julien du 16.12.2026) : jamais sans la coupe
+  // de sa réponse, contrôlée juste au-dessus pour exactement cette action. Rien ne part.
+  if (d.coupeReponse === undefined && (a.actionsDesWorkflows ?? []).includes(d.action)) throw new Error("demande invalide");
   let r: ReponseTiers;
   try {
     r = await w.executer({ application: d.application, action: d.action, cle: d.cle, arguments: d.arguments });

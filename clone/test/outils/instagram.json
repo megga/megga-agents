@@ -1,0 +1,79 @@
+{
+  "application": "instagram",
+  "version": "20261211_00",
+  "outils": [
+    {
+      "slug": "INSTAGRAM_GET_USER_INSIGHTS",
+      "name": "Get User Insights",
+      "description": "Get Instagram account-level insights and analytics (profile views, reach, follower count, etc.). Requires a Business or Creator account; personal accounts are not supported. Returned timestamps are in UTC. metric_type (time_series or total_value): When set to total_value, the API returns a total_value object instead of values. breakdown: Only applicable when metric_type=total_value and only for supported metrics. timeframe: Required for demographics-related metrics and overrides since/until for those metrics.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "since": {
+            "type": "integer"
+          },
+          "until": {
+            "type": "integer"
+          },
+          "metric": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "reach",
+                "follower_count",
+                "online_followers",
+                "accounts_engaged",
+                "total_interactions",
+                "likes",
+                "comments",
+                "shares",
+                "saves",
+                "replies",
+                "follows_and_unfollows",
+                "profile_links_taps",
+                "views",
+                "profile_views",
+                "website_clicks",
+                "engaged_audience_demographics",
+                "reached_audience_demographics",
+                "follower_demographics",
+                "reposts",
+                "threads_likes",
+                "threads_replies",
+                "threads_followers",
+                "threads_follower_demographics",
+                "threads_views",
+                "threads_clicks",
+                "threads_reposts",
+                "quotes",
+                "content_views"
+              ],
+              "type": "string",
+              "title": "UserInsightMetric",
+              "description": "Valid metrics for Instagram account-level insights.\n\nCore: reach, follower_count, online_followers.\nEngagement: accounts_engaged, total_interactions, likes, comments, shares, saves,\nreplies. Activity: follows_and_unfollows, profile_links_taps, views, profile_views,\nwebsite_clicks. Demographics (need timeframe): engaged_audience_demographics,\nreached_audience_demographics, follower_demographics. Also: reposts.\nThreads (served by this endpoint too): threads_likes, threads_replies,\nthreads_followers, threads_follower_demographics, threads_views, threads_clicks,\nthreads_reposts, quotes, content_views.\n\nA metric may return an EMPTY result instead of an error when the account has no such\ndata (follower_count/online_followers are suppressed under 100 followers; Threads\nmetrics need a linked Threads profile). Empty is valid, not a failure.\n\nRejected by Meta - do not request: impressions, email_contacts, phone_call_clicks,\ntext_message_clicks, get_directions_clicks."
+            }
+          },
+          "period": {
+            "type": "string",
+            "enum": [
+              "day",
+              "lifetime"
+            ]
+          },
+          "metric_type": {
+            "type": "string"
+          },
+          "ig_user_id": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "insights",
+        "analytics",
+        "readOnlyHint",
+        "openWorldHint"
+      ]
+    }
+  ]
+}

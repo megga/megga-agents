@@ -11,7 +11,8 @@
 // compte une fois. Les occurrences d'aujourd'hui sont listées dans CONNUES, chacune relue : toutes sont dans du code que nos
 // actions n'appellent pas : undici, recopié par folk, Invoice Ninja et PandaDoc (W11 : son connecteur, son agent SOCKS5, sa
 // résolution DNS ; relu le 12.12.2026), et par Freshservice (lot A3 : son Agent TLS, passé au `fetch` global du client HTTP
-// recopié ; relu le 15.12.2026), sert d'option `dispatcher` que le `fetch` de workerd ignore ; les agents de proxy
+// recopié ; relu le 15.12.2026), et par Formbricks (lot A7 : son Agent TLS « verifiedTls », passé en `dispatcher` au même
+// client HTTP ; relu le 15.12.2026), sert d'option `dispatcher` que le `fetch` de workerd ignore ; les agents de proxy
 // (http-proxy-agent, https-proxy-agent, agent-base, pris par pieces-common pour Notion, et ceux qu'axios recopie dans
 // MailerLite) ne servent qu'avec un proxy configuré, ce que le Worker n'a pas. Toute occurrence nouvelle, ou plus nombreuse,
 // fait échouer l'outil : elle se relit avant d'entrer.
@@ -66,6 +67,7 @@ export const MOTIFS = {
  */
 export const CONNUES = {
   "@activepieces/piece-folk@0.2.2": { "import net": 5, "import tls": 2, "import dns": 1, WebSocket: 28, EventSource: 10 },
+  "@activepieces/piece-formbricks@0.4.7": { "import net": 5, "import tls": 2, "import dns": 1, WebSocket: 28, EventSource: 10 },
   "@activepieces/piece-freshservice@0.3.3": { "import net": 5, "import tls": 2, "import dns": 1, WebSocket: 28, EventSource: 10 },
   "@activepieces/piece-invoiceninja@0.5.4": { "import net": 5, "import tls": 2, "import dns": 1, WebSocket: 28, EventSource: 10 },
   "@activepieces/piece-mailer-lite@0.10.4": { "import net": 1, "import tls": 1 },

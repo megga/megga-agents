@@ -3,6 +3,7 @@ import { auClone, RefusPorte } from "@/lib/clone";
 import { questionsSeance } from "@/lib/clone-apprentissage";
 import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
+import { connection } from "next/server";
 
 // Les questions d'une séance d'Apprendre : les cinq prochaines, puis une réponse, un « Passer » ou, pour un rappel, « Toujours
 // vrai ». La réponse est écrite telle que le titulaire l'a dite ; un mot de passe, un code ou une clé est refusé par le clone.
@@ -12,6 +13,7 @@ const ok = (corps: unknown) => Response.json(corps, { headers: { "cache-control"
 const nombre = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
 export async function GET(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
   try {

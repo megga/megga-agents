@@ -106,8 +106,9 @@ describe("la table du lot A5 : relue au chargement", () => {
   });
 
   it("le fichier suit ceux du lot A4 dans la liste importée ; aucun fichier pour les sept autres", () => {
-    // Les deux du lot A6 le suivent (test/workflows-a6.test.ts).
-    expect(FICHIERS_APPLICATIONS.at(-3)![0]).toBe("chargebee");
+    // Les deux du lot A6 le suivent (test/workflows-a6.test.ts), puis les deux du lot A7 (test/workflows-a7.test.ts), les deux
+    // du lot A9 (test/workflows-a9.test.ts) et les trois de W19.
+    expect(FICHIERS_APPLICATIONS.at(-19)![0]).toBe("chargebee");
     for (const a of LAISSEES) expect(FICHIERS_APPLICATIONS.some(([n]) => n === a), a).toBe(false);
   });
 
@@ -116,9 +117,10 @@ describe("la table du lot A5 : relue au chargement", () => {
     expect(a).toMatchObject({ id: "chargebee", nom: "Chargebee", famille: "b", genreCle: "CUSTOM_AUTH", hotes: [], hoteDe: "site", logo: "chargebee", lectureSeule: true, basic: { utilisateur: "api_key" } });
     expect(a.basic).toEqual({ utilisateur: "api_key" });
     expect(a.champs).toEqual([{ nom: "site", secret: false, sorte: "adresse" }, { nom: "api_key", secret: true }]);
-    // A6 : Workable la suit, dix-neuvième (test/workflows-a6.test.ts).
-    expect(APPLICATIONS_CLE.map((x) => x.id).at(-2)).toBe("chargebee");
-    expect(APPLICATIONS_CLE.length).toBe(19);
+    // A6 : Workable la suit, dix-neuvième (test/workflows-a6.test.ts) ; A7 : Formbricks et Ghost (test/workflows-a7.test.ts) ;
+    // A9 : Toggl Track (test/workflows-a9.test.ts).
+    expect(APPLICATIONS_CLE.map((x) => x.id).at(-5)).toBe("chargebee");
+    expect(APPLICATIONS_CLE.length).toBe(22);
     expect([...hotesDeLaCle(a, CB.cle)!]).toEqual([CB.hote]);
     const familles = (specialistesJson as Json).familles as Record<string, string[]>;
     expect(familles.facturation_paiement).toEqual(["stripe", "paypal", "square", "chargebee", "invoiceninja", "zoho_invoice"]);

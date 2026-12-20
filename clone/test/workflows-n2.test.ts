@@ -142,7 +142,8 @@ describe("la table du lot N2", () => {
     // La tâche demanderait un identifiant lu (leadId, entityId) dans une écriture : la règle P2, acceptée pour Pipedrive seul.
     const tache = GESTES.get("crm__creer_tache")!;
     expect([tache.applications.close, tache.applications.folk]).toEqual([undefined, undefined]);
-    for (const g of Object.values((table as Json).gestes) as Json[]) for (const a of ["odoo", "invoiceninja", "klaviyo"]) if (g.genre === "engager") expect(g.applications[a]).toBeUndefined();
+    // W19 : Klaviyo reçoit l'ajout d'un abonné, rien d'autre (test/workflows-w19-*.test.ts).
+    for (const [n, g] of Object.entries((table as Json).gestes) as [string, Json][]) for (const a of ["odoo", "invoiceninja", "klaviyo"]) if (g.genre === "engager" && (n !== "emailing__ajouter_contact" || a !== "klaviyo")) expect(g.applications[a], `${n} ${a}`).toBeUndefined();
   });
 
   it("les quatre applications fermées : leurs écritures contrôlées, leurs champs fermés, rien d'autre", () => {
@@ -530,6 +531,60 @@ describe("les graphes livrés", () => {
     }
     expect(vus).toBeGreaterThan(0);
     expect(nomsComplets).toBeGreaterThan(0);
+  });
+});
+
+describe("aucune application branchée ne porte tous les gestes de la famille : une application figée quand même, sans refus", () => {
+  // relancer-prospect cherche la fiche puis crée une tâche ; folk n'a pas la tâche (choix de Julien du 17.12.2026).
+  const RELANCER = copie("relancer-prospect");
+  const ENTREE = { courriel: "ada@exemple.fr", objet: "offre", sujet: "Notre échange" };
+  /** La clé d'essai de Pipedrive, celle de test/applications-defaut.test.ts. */
+  const PIPEDRIVE = { secret_text: "a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0" };
+  const brancherPipedrive = async (jeton: string) => {
+    expect((await appel("/applications/cle", jeton, { application: "pipedrive", cle: PIPEDRIVE })).statut).toBe(201);
+    await viderJournaux();
+  };
+  /** Les applications que l'état gardé a figées au lancement. */
+  const figees = (titulaire: string, id: string) =>
+    dans(titulaire, async (m) => (JSON.parse(await m.d((m.sql("SELECT etat_c FROM workflows WHERE id = ?", id) as Json[])[0].etat_c, `workflows:etat:${id}`)) as Json).applications as Json);
+
+  it("folk seul : lancé, folk figé pour la famille ; le mail validé, la tâche échoue au pont (pont_aucune), rien n'est écrit chez folk", async () => {
+    const { jeton, titulaire } = await titulaireAvec("n2-fige-folk@exemple.fr", "folk");
+    const r = await lancer(titulaire, RELANCER, ENTREE);
+    expect(r).toMatchObject({ etat: "en_pause" });
+    expect(await figees(titulaire, r.id)).toEqual({ crm: "folk" });
+    const [envoi] = await enAttente(titulaire, r.id);
+    expect(envoi.outil).toBe("envoyer_mail");
+    expect(await decider(jeton, titulaire, envoi.id as number, "oui")).toBe(200);
+    expect(await etat(titulaire, r.id)).toBe("echec");
+    expect(await compteur(titulaire, "workflows_echecs_pont_aucune")).toBe(1);
+    expect(await enAttente(titulaire, r.id)).toEqual([]);
+    expect(await ecrits(HOTES.folk)).toEqual([]);
+  });
+
+  it("folk seul, puis Pipedrive branché pendant la pause : la tâche ne part jamais chez Pipedrive (pont_non_connectee)", async () => {
+    const { jeton, titulaire } = await titulaireAvec("n2-fige-pause@exemple.fr", "folk");
+    const r = await lancer(titulaire, RELANCER, ENTREE);
+    expect(r).toMatchObject({ etat: "en_pause" });
+    const [envoi] = await enAttente(titulaire, r.id);
+    await brancherPipedrive(jeton);
+    expect(await decider(jeton, titulaire, envoi.id as number, "oui")).toBe(200);
+    expect(await etat(titulaire, r.id)).toBe("echec");
+    expect(await compteur(titulaire, "workflows_echecs_pont_non_connectee")).toBe(1);
+    expect(await compteur(titulaire, "workflows_echecs_pont_aucune")).toBe(0);
+    expect((await propositions(titulaire, r.id)).map((x) => String(x.outil)).filter((o) => o.includes("pipedrive"))).toEqual([]);
+    expect(await ecrits("api.pipedrive.com")).toEqual([]);
+  });
+
+  it("folk puis Pipedrive branchés dès le lancement : Pipedrive, qui porte les deux gestes, est figé ; folk ne reçoit rien", async () => {
+    const { jeton, titulaire } = await titulaireAvec("n2-fige-deux@exemple.fr", "folk");
+    await brancherPipedrive(jeton);
+    const r = await lancer(titulaire, RELANCER, ENTREE);
+    expect(r).toMatchObject({ etat: "en_pause" });
+    expect(await figees(titulaire, r.id)).toEqual({ crm: "pipedrive" });
+    expect(await vers(HOTES.folk)).toEqual([]);
+    expect((await vers("api.pipedrive.com")).length).toBeGreaterThan(0);
+    expect(await compteur(titulaire, "workflows_echecs_pont_plusieurs")).toBe(0);
   });
 });
 

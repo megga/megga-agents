@@ -17,6 +17,36 @@
       ],
       "plafond": 25,
       "exiges": ["candidates"]
+    },
+    "workable_postes": {
+      "outil": "list_jobs",
+      "cle": true,
+      "chemins": [
+        "hasMore",
+        "jobs[].title",
+        "jobs[].shortcode",
+        "jobs[].state",
+        "jobs[].department",
+        "jobs[].created_at"
+      ],
+      "plafond": 50,
+      "exiges": ["jobs"]
+    },
+    "workable_candidat": {
+      "outil": "list_candidates",
+      "cle": true,
+      "chemins": [
+        "hasMore",
+        "candidates[].job.title",
+        "candidates[].stage",
+        "candidates[].headline",
+        "candidates[].disqualified",
+        "candidates[].sourced",
+        "candidates[].created_at",
+        "candidates[].updated_at"
+      ],
+      "plafond": 10,
+      "exiges": ["candidates"]
     }
   },
   "cle": {
@@ -39,10 +69,12 @@
     "logo": "workable",
     "hotes": ["workable.com"],
     "hoteDe": "account_url",
-    "actionsAjoutees": ["list_candidates"],
+    "actionsAjoutees": ["list_candidates", "list_jobs"],
+    "actionsDesWorkflows": ["list_jobs"],
     "champsExclus": {
       "create_candidate_ai": ["account_subdomain", "resume_url", "sourced"],
       "list_candidates": ["account_subdomain"],
+      "list_jobs": ["account_subdomain"],
       "move_candidate_ai": ["account_subdomain"]
     }
   }

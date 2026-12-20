@@ -1,8 +1,9 @@
 // Le sas de pseudonymisation (docs/clone-agent/12-confidentialite.md, « Le sas »).
 //
 // Avant un modèle extérieur, chaque donnée qui identifie devient un jeton typé, stable pour la tâche seulement :
-// [TITULAIRE], [PERSONNE_1] (et [PRENOM_1] pour son prénom seul), [COURRIEL_1], [TELEPHONE_1], [ADRESSE_1],
-// [ORGANISATION_1], [NUMERO_1] (un numéro de client, de dossier, de contrat), [LIEN_1] (une adresse web).
+// [TITULAIRE] (et [PRENOM_TITULAIRE] pour son prénom seul), [PERSONNE_1] (et [PRENOM_1] pour son prénom seul), [COURRIEL_1], [TELEPHONE_1], [ADRESSE_1],
+// [ORGANISATION_1], [NUMERO_1] (un numéro de client, de dossier, de contrat), [LIEN_1] (une adresse web), [VALEUR_1] (une
+// valeur entière d'une liste fermée d'outil tiers, listes.ts).
 // La table des jetons voyage dans le fil de la tâche, que l'instance garde chiffré ; elle ne sort jamais vers un
 // fournisseur. Au retour, chaque jeton reprend sa vraie valeur.
 //
@@ -18,15 +19,31 @@ export interface Table {
 
 export const nouvelleTable = (): Table => ({ jetons: {}, compteurs: {} });
 
-const JETON = /\[(TITULAIRE|PERSONNE_\d+|PRENOM_\d+|ORGANISATION_\d+|COURRIEL_\d+|TELEPHONE_\d+|ADRESSE_\d+|NUMERO_\d+|LIEN_\d+)\]/g;
+const GENRES_JETON = "TITULAIRE|PRENOM_TITULAIRE|PERSONNE_\\d+|PRENOM_\\d+|ORGANISATION_\\d+|COURRIEL_\\d+|TELEPHONE_\\d+|ADRESSE_\\d+|NUMERO_\\d+|LIEN_\\d+|VALEUR_\\d+";
+const JETON = new RegExp(`\\[(?:${GENRES_JETON})\\]`, "g");
+/** La forme d'un jeton neutralisé (« (TITULAIRE) ») : celle qu'un jeton écrit par un tiers prend dans le sas. */
+const JETON_NEUTRE = new RegExp(`\\((?:${GENRES_JETON})\\)`);
+const DECOUPE = new RegExp(`(${JETON.source})`, "g");
 const LETTRE = "\\p{L}\\p{N}";
 
-const echapper = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const pareil = (a: string, b: string) => a.localeCompare(b, "fr", { sensitivity: "base" }) === 0;
+/** Un texte entrant qui a la forme d'un jeton n'en est pas un : ses crochets deviennent des parenthèses (« (COURRIEL_2) »). */
+export const neutraliserJetons = (s: string): string => s.replace(JETON, (j) => `(${j.slice(1, -1)})`);
 
-/** Le jeton d'une valeur : celui qu'elle a déjà dans la table, ou un nouveau. */
+const echapper = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// Le comparateur, créé une fois : localeCompare avec une langue et des options en crée un à chaque appel (vingt fois plus
+// lent), pour le même verdict.
+const COLLATEUR = new Intl.Collator("fr", { sensitivity: "base" });
+const pareil = (a: string, b: string) => COLLATEUR.compare(a, b) === 0;
+
+/** Un jeton d'une valeur de liste fermée (listes.ts) : lié à sa valeur au signe près, jamais repris par un autre texte. */
+const estJetonValeur = (j: string) => j.startsWith("[VALEUR_");
+
+/**
+ * Le jeton d'une valeur : celui qu'elle a déjà dans la table, ou un nouveau. Jamais un jeton [VALEUR_n] : « Camille » d'un
+ * message reste le titulaire, même si une liste porte « Camille ».
+ */
 function jetonDe(table: Table, valeur: string, genre: string): string {
-  for (const [j, v] of Object.entries(table.jetons)) if (pareil(v, valeur) && (genre === "TITULAIRE" || j.startsWith(`[${genre}`))) return j;
+  for (const [j, v] of Object.entries(table.jetons)) if (!estJetonValeur(j) && pareil(v, valeur) && (genre === "TITULAIRE" || j.startsWith(`[${genre}`))) return j;
   if (genre === "TITULAIRE") {
     table.jetons["[TITULAIRE]"] ??= valeur;
     return "[TITULAIRE]";
@@ -38,10 +55,69 @@ function jetonDe(table: Table, valeur: string, genre: string): string {
   return j;
 }
 
-/** Remplace dans `texte`, hors des jetons déjà posés. */
+/** Le texte porte-t-il la forme d'un jeton neutralisé (« (COURRIEL_1) ») ? Un modèle qui lui remettrait ses crochets écrirait un vrai jeton. */
+export const porteJetonNeutre = (s: string): boolean => JETON_NEUTRE.test(s);
+
+/**
+ * Les jetons des valeurs entières d'une liste fermée d'outil tiers (listes.ts), liés chacun à une seule valeur, au signe près
+ * (jamais `pareil`) : le retour rend exactement la valeur de la liste. Une valeur que la table porte déjà telle quelle reprend
+ * son jeton, quel qu'il soit (« Atelier Lumen », [ORGANISATION_1] dans un message, l'est aussi dans la liste) ; une autre en
+ * prend un neuf, [VALEUR_n], gardé d'un tour à l'autre. Au plus `max` jetons [VALEUR_n] dans la table de la tâche : chacun
+ * allonge la table, que chaque texte de la tâche relit ensuite (l'étape 4). Une valeur au-delà n'a pas de jeton : l'appelant
+ * la retire de sa liste. `nouveaux` : les jetons posés ici.
+ */
+export function jetonsDeValeurs(table: Table, valeurs: Iterable<string>, max: number): { jetons: Map<string, string>; nouveaux: [string, string][] } {
+  const deja = new Map<string, string>();
+  let compte = 0;
+  for (const [j, v] of Object.entries(table.jetons)) {
+    if (estJetonValeur(j)) compte++;
+    // Un jeton d'un autre genre passe devant un [VALEUR_n] de la même valeur.
+    if (!deja.has(v) || (estJetonValeur(deja.get(v)!) && !estJetonValeur(j))) deja.set(v, j);
+  }
+  const jetons = new Map<string, string>();
+  const nouveaux: [string, string][] = [];
+  for (const v of new Set(valeurs)) {
+    const j = deja.get(v);
+    if (j) jetons.set(v, j);
+    else if (compte < max) {
+      const n = (table.compteurs.VALEUR ?? 0) + 1;
+      table.compteurs.VALEUR = n;
+      const nouveau = `[VALEUR_${n}]`;
+      table.jetons[nouveau] = v;
+      deja.set(v, nouveau);
+      jetons.set(v, nouveau);
+      nouveaux.push([nouveau, v]);
+      compte++;
+    }
+  }
+  return { jetons, nouveaux };
+}
+
+/**
+ * L'étape 4 du sas, seule, sur un texte déjà pseudonymisé : chaque valeur de `entrees` y devient son jeton, hors des jetons
+ * déjà posés, quelle que soit sa casse ou sa coupure de ligne. Pour des jetons posés après coup (les listes, jugées après les
+ * messages) : le contrôle de sortie les cherche ensuite partout. Les plus longues d'abord ; à longueur égale, un [VALEUR_n]
+ * après les autres jetons.
+ */
+export function masquerValeurs(texte: string, entrees: [string, string][]): Resultat {
+  let masques = 0;
+  let t = texte;
+  const ordre = [...entrees].sort((a, b) => b[1].length - a[1].length || Number(estJetonValeur(a[0])) - Number(estJetonValeur(b[0])));
+  for (const [j, v] of ordre) {
+    if (!v || v.length < 3) continue;
+    const motif = new RegExp(`(?<![${LETTRE}])${echapper(v.trim()).replace(/\s+/g, "\\s+")}(?![${LETTRE}])`, "giu");
+    t = remplacerHorsJetons(t, motif, () => {
+      masques++;
+      return j;
+    });
+  }
+  return { texte: t, masques };
+}
+
+/** Remplace dans `texte`, hors des jetons déjà posés : seule la forme exacte d'un jeton du sas est épargnée (« [ACME] » ne l'est pas). */
 function remplacerHorsJetons(texte: string, motif: RegExp, par: (m: string, ...g: string[]) => string): string {
   return texte
-    .split(/(\[[A-Z]+(?:_\d+)?\])/g)
+    .split(DECOUPE)
     .map((morceau, i) => (i % 2 === 1 ? morceau : morceau.replace(motif, par as (m: string) => string)))
     .join("");
 }
@@ -106,8 +182,11 @@ const ramasser = (s: string) => s.replace(/\s+/g, " ").trim();
  * passerelle n'y met que VALEURS_FIXES, le filtre des outils tiers une seule valeur jugée seule (tiers.ts, choixDe).
  * Jamais pour une valeur connue, un format, une entreprise à forme juridique, un nom après un titre (« Mr. ») ou un mot
  * qui l'annonce (« à »), ni une valeur déjà masquée ailleurs (l'étape 4).
+ * `noms` à faux (V1, les descriptions d'outils) : sans les règles sur les noms propres (l'étape 3). Les valeurs connues, celles
+ * du détecteur, les formats et les valeurs déjà masquées dans la tâche le restent ; un nom de produit (« Invoice Ninja »,
+ * « Google Drive ») n'y est pas pris pour une personne.
  */
-export function pseudonymiser(texte: string, table: Table, connus: Connu[], consignes = false, fixes?: ReadonlySet<string>): Resultat {
+export function pseudonymiser(texte: string, table: Table, connus: Connu[], consignes = false, fixes?: ReadonlySet<string>, noms = true): Resultat {
   let masques = 0;
   const compter = (j: string) => {
     masques++;
@@ -116,7 +195,9 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[], cons
   // Ce que la règle des mots à majuscule prendrait : une valeur fixe entière, ou des valeurs fixes une par ligne. Jamais un
   // jeton : une valeur fixe n'entre pas dans la table, l'étape 4 et le contrôle de sortie (fuite) ne la cherchent pas.
   const fixe = (m: string) => !!fixes?.size && m.split("\n").every((l) => fixes.has(l) && ramasser(l) === l);
-  let t = texte;
+  // Un texte entrant qui a la forme d'un jeton (« [COURRIEL_2] » écrit par un tiers) n'en est pas un : ses crochets deviennent
+  // des parenthèses. Tout jeton du texte sortant est donc posé ici, et le retour ne ré-identifie que ceux-là.
+  let t = neutraliserJetons(texte);
 
   // 1. Les courriels et les téléphones d'abord, connus ou non : un prénom ne doit pas être remplacé au milieu
   //    d'une adresse (« julie.martin@… »).
@@ -125,9 +206,12 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[], cons
     const motif = new RegExp(`(?<![${LETTRE}._%+-])${echapper(c.valeur)}(?![${LETTRE}])`, "giu");
     t = remplacerHorsJetons(t, motif, () => compter(jetonDe(table, c.valeur, GENRE_CONNU[c.genre])));
   }
-  // Les liens : leur chemin dit souvent qui (un profil, un dossier partagé).
-  t = remplacerHorsJetons(t, /\b(?:https?:\/\/|www\.)[^\s<>"')\]]+/giu, (m) => compter(jetonDe(table, m.replace(/[.,;:!?]+$/, ""), "LIEN")) + (m.match(/[.,;:!?]+$/)?.[0] ?? ""));
-  t = remplacerHorsJetons(t, /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu, (m) => compter(jetonDe(table, m, "COURRIEL")));
+  // Les liens : leur chemin dit souvent qui (un profil, un dossier partagé). Une adresse Google aussi sans protocole, quel que
+  // soit son sous-domaine (« docs.google.com/… », « sheets.google.com/… », « script.google.com/… », bloc G du plan 29),
+  // cherchée seulement au début d'un mot pointé : une longue suite « a.a.a… » reste lue en un passage.
+  t = remplacerHorsJetons(t, /(?:\b(?:https?:\/\/|www\.)|(?<![\w.-])(?:[\w-]+\.)*google\.com\/)[^\s<>"')\]]+/giu, (m) => compter(jetonDe(table, m.replace(/[.,;:!?]+$/, ""), "LIEN")) + (m.match(/[.,;:!?]+$/)?.[0] ?? ""));
+  // Sans « @ », aucune adresse : le motif n'est pas lancé (il relit chaque mot depuis chacune de ses lettres).
+  if (t.includes("@")) t = remplacerHorsJetons(t, /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu, (m) => compter(jetonDe(table, m, "COURRIEL")));
   // Les téléphones, séparés par des espaces, des points ou des tirets ; « (415) 555-0134 » aussi.
   // Un morceau qui commence par une date garde la date, et la suite est cherchée à nouveau (« le 05-11-2026 06 12 34 56 78 »).
   const telephones = (x: string): string => {
@@ -171,6 +255,13 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[], cons
         table.jetons[j] = v.valeur;
         return compter(j);
       }
+      // Le prénom seul du titulaire a son propre jeton, qui rend le prénom : [TITULAIRE] reste son nom entier. Vu avant lui
+      // (une description d'outil, un message qui ne porte que le prénom), il fixerait sinon [TITULAIRE] au prénom pour toute
+      // la tâche ; et un homonyme (« Pierre Martin ») ne reçoit jamais le nom de famille du titulaire au retour.
+      if (v.genre === "TITULAIRE" && v.prenomDe) {
+        table.jetons["[PRENOM_TITULAIRE]"] = v.valeur;
+        return compter("[PRENOM_TITULAIRE]");
+      }
       return compter(jetonDe(table, v.valeur, v.genre));
     });
   }
@@ -212,44 +303,42 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[], cons
     (m) => compter(jetonDe(table, m, "ORGANISATION")),
   );
 
-  // 3. Les noms propres : deux mots à majuscule ou plus (« Julie Martin »), puis un prénom seul après un mot qui
-  //    l'annonce (« à Julie », « Bonjour Paul »). Masquer trop vaut mieux que masquer trop peu.
-  t = remplacerHorsJetons(
-    t,
-    new RegExp(`(?<=(?:^|[^${LETTRE}])${TITRE_POINT}\\s*)[\\p{L}'’-]{2,}(?:\\s+(?!(?:et|and|und|y|e|ou|or|de|du|des|le|la|les|est|a)\\b)[\\p{L}'’-]{2,})?`, "gu"),
-    (m) => compter(jetonDe(table, m, "PERSONNE")),
-  );
-  // Un mot courant en tête de phrase (« Taille M. Ensuite… ») n'est pas un nom.
-  t = remplacerHorsJetons(t, new RegExp(`(?<=(?:^|[^${LETTRE}])${TITRE}\\s+)${MOT_PROPRE}(?:\\s+${MOT_PROPRE})?`, "gu"), (m) =>
-    PAS_DES_NOMS.has(m.split(/\s+/)[0]) ? m : compter(jetonDe(table, m, "PERSONNE")),
-  );
-  // Dans les consignes, un nom tient sur une ligne (voir plus haut). Le jeton prend le texte tel qu'il est écrit, espaces et
-  // retours à la ligne compris, pour que la table ne garde que ce qui est vraiment masqué.
-  const ENTRE = consignes ? "[^\\S\\r\\n]+" : "\\s+";
-  t = remplacerHorsJetons(t, new RegExp(`(?<![${LETTRE}])${MOT_PROPRE}(?:${ENTRE}${MOT_PROPRE})+`, "gu"), (m) => {
-    const mots = [...m.matchAll(/\S+/g)];
-    let i = 0;
-    while (i < mots.length && PAS_DES_NOMS.has(mots[i][0])) i++;
-    const reste = mots.length - i;
-    if (reste === 0 || (reste === 1 && i === 0)) return m;
-    const debut = mots[i].index ?? 0;
-    if (fixe(m.slice(debut))) return m;
-    return m.slice(0, debut) + compter(jetonDe(table, m.slice(debut).replace(/\s+/g, " "), reste >= 2 ? "PERSONNE" : "PRENOM"));
-  });
-  t = remplacerHorsJetons(
-    t,
-    new RegExp(`(?<=(?:^|[^${LETTRE}])(?:à|a|de|avec|pour|chez|Bonjour|Salut|Merci|Cher|Chère|Dear|Hi|Hello)\\s+)${MOT_PROPRE}(?![${LETTRE}])`, "gu"),
-    (m) => (PAS_DES_NOMS.has(m) ? m : compter(jetonDe(table, m, "PRENOM"))),
-  );
+  if (noms) {
+    // 3. Les noms propres : deux mots à majuscule ou plus (« Julie Martin »), puis un prénom seul après un mot qui
+    //    l'annonce (« à Julie », « Bonjour Paul »). Masquer trop vaut mieux que masquer trop peu.
+    t = remplacerHorsJetons(
+      t,
+      new RegExp(`(?<=(?:^|[^${LETTRE}])${TITRE_POINT}\\s*)[\\p{L}'’-]{2,}(?:\\s+(?!(?:et|and|und|y|e|ou|or|de|du|des|le|la|les|est|a)\\b)[\\p{L}'’-]{2,})?`, "gu"),
+      (m) => compter(jetonDe(table, m, "PERSONNE")),
+    );
+    // Un mot courant en tête de phrase (« Taille M. Ensuite… ») n'est pas un nom.
+    t = remplacerHorsJetons(t, new RegExp(`(?<=(?:^|[^${LETTRE}])${TITRE}\\s+)${MOT_PROPRE}(?:\\s+${MOT_PROPRE})?`, "gu"), (m) =>
+      PAS_DES_NOMS.has(m.split(/\s+/)[0]) ? m : compter(jetonDe(table, m, "PERSONNE")),
+    );
+    // Dans les consignes, un nom tient sur une ligne (voir plus haut). Le jeton prend le texte tel qu'il est écrit, espaces et
+    // retours à la ligne compris, pour que la table ne garde que ce qui est vraiment masqué.
+    const ENTRE = consignes ? "[^\\S\\r\\n]+" : "\\s+";
+    t = remplacerHorsJetons(t, new RegExp(`(?<![${LETTRE}])${MOT_PROPRE}(?:${ENTRE}${MOT_PROPRE})+`, "gu"), (m) => {
+      const mots = [...m.matchAll(/\S+/g)];
+      let i = 0;
+      while (i < mots.length && PAS_DES_NOMS.has(mots[i][0])) i++;
+      const reste = mots.length - i;
+      if (reste === 0 || (reste === 1 && i === 0)) return m;
+      const debut = mots[i].index ?? 0;
+      if (fixe(m.slice(debut))) return m;
+      return m.slice(0, debut) + compter(jetonDe(table, m.slice(debut).replace(/\s+/g, " "), reste >= 2 ? "PERSONNE" : "PRENOM"));
+    });
+    t = remplacerHorsJetons(
+      t,
+      new RegExp(`(?<=(?:^|[^${LETTRE}])(?:à|a|de|avec|pour|chez|Bonjour|Salut|Merci|Cher|Chère|Dear|Hi|Hello)\\s+)${MOT_PROPRE}(?![${LETTRE}])`, "gu"),
+      (m) => (PAS_DES_NOMS.has(m) ? m : compter(jetonDe(table, m, "PRENOM"))),
+    );
+  }
 
   // 4. Une valeur masquée une fois l'est partout, quelle que soit sa casse ou sa coupure de ligne (« Process Automation »
   //    dans un titre, « process automation » plus bas) : le contrôle de sortie (fuite) cherche les mêmes valeurs de la même façon.
-  for (const [j, v] of Object.entries(table.jetons).sort((a, b) => b[1].length - a[1].length)) {
-    if (!v || v.length < 3) continue;
-    const motif = new RegExp(`(?<![${LETTRE}])${echapper(v.trim()).replace(/\s+/g, "\\s+")}(?![${LETTRE}])`, "giu");
-    t = remplacerHorsJetons(t, motif, () => compter(j));
-  }
-  return { texte: t, masques };
+  const etape4 = masquerValeurs(t, Object.entries(table.jetons));
+  return { texte: etape4.texte, masques: masques + etape4.masques };
 }
 
 /** Rend les vraies valeurs. */
@@ -257,11 +346,15 @@ export function reidentifier(texte: string, table: Table): string {
   return texte.replace(JETON, (j) => table.jetons[j] ?? j);
 }
 
-/** Pseudonymise, ou ré-identifie, toutes les chaînes d'un objet (les entrées d'un outil). */
-export function transformer(v: unknown, f: (s: string) => string): unknown {
+/**
+ * Pseudonymise, ou ré-identifie, toutes les chaînes d'un objet (les entrées d'un outil). `cle` traite ses clés : pour un
+ * résultat d'outil, neutraliserJetons (une clé choisie par un tiers, « [COURRIEL_2] », ne passe pas pour un jeton) ; sans elle,
+ * les clés restent telles quelles.
+ */
+export function transformer(v: unknown, f: (s: string) => string, cle?: (k: string) => string): unknown {
   if (typeof v === "string") return f(v);
-  if (Array.isArray(v)) return v.map((x) => transformer(x, f));
-  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, transformer(x, f)]));
+  if (Array.isArray(v)) return v.map((x) => transformer(x, f, cle));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [cle ? cle(k) : k, transformer(x, f, cle)]));
   return v;
 }
 
@@ -270,8 +363,9 @@ export function transformer(v: unknown, f: (s: string) => string): unknown {
  * dans ce qui part. Rend la première fuite trouvée (son genre, jamais sa valeur), ou null.
  */
 export function fuite(sortantBrut: string, table: Table, connus: Connu[]): string | null {
-  // Les échappements JSON (« \\n », « \\" », imbriqués) ne doivent pas cacher un nom collé à eux.
-  const sortant = sortantBrut.replace(/\\+[nrt"/]/g, " ");
+  // Les échappements JSON (« \\n », « \\" », imbriqués) ne doivent pas cacher un nom collé à eux. Un jeton posé par le sas
+  // n'est jamais une fuite : « [LIEN_1] » ne trahit pas « Lien Nguyen ».
+  const sortant = sortantBrut.replace(/\\+[nrt"/]/g, " ").replace(JETON, " ");
   const valeurs = [...Object.entries(table.jetons).map(([j, v]) => ({ v, g: j })), ...connus.map((c) => ({ v: c.valeur, g: c.genre }))];
   // Le prénom seul d'une personne connue compte aussi.
   for (const c of connus) if (c.genre === "personne" || c.genre === "titulaire") valeurs.push({ v: c.valeur.trim().split(/\s+/)[0], g: c.genre });

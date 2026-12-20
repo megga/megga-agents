@@ -39,6 +39,8 @@ const RATTACHES: Record<string, string[]> = {
   [CREER]: [
     "project-manager-senior", "project-management-meeting-notes-specialist", "project-management-project-shepherd", "product-sprint-prioritizer", "specialized-chief-of-staff",
     "project-management-jira-workflow-steward", "engineering-incident-response-commander", "ma-integration-manager", "security-compliance-auditor",
+    // Le bloc RF du plan 29, en fin de liste.
+    "product-manager", "testing-evidence-collector",
   ],
   [RETARD]: [
     "project-management-project-shepherd", "project-manager-senior", "specialized-chief-of-staff", "product-sprint-prioritizer", "project-management-studio-producer",
@@ -226,7 +228,7 @@ describe("W15 : les gestes de la table", () => {
   it("la recherche des documents : les termes, jamais un texte libre ; l'essai, puis Notion, Confluence et Coda", () => {
     const g = GESTES.get("documents_notes__chercher")!;
     expect(g.entree).toEqual({ type: "object", properties: { termes: { type: "string" } } });
-    expect(Object.keys(g.applications)).toEqual(["essai", "notion", "confluence", "coda"]);
+    expect(Object.keys(g.applications)).toEqual(["essai", "notion", "confluence", "coda", "googledocs"]);
     expect(g.applications.notion).toEqual({
       outil: "NOTION_SEARCH_NOTION_PAGE", version: "20261211_00", champs: { termes: "query" }, constantes: { page_size: 20, filter_value: "page", filter_property: "object" }, coupe: "notion_recherche",
     });
@@ -878,7 +880,8 @@ describe("W15 : les rattachements", () => {
           expect(Object.keys(x.geste.applications).some((a) => a !== "essai" && siennes.includes(a)), `${s}.${nom} : ${x.nom}`).toBe(true);
         }
       }
-    expect(gestes).toBe(35);
+    // 35 à W15, puis deux de plus pour les deux ajouts du bloc RF à creer-tache.
+    expect(gestes).toBe(37);
   });
 
   it("rédigés : aucun rattaché n'a un garde-fou que la consigne contredit ; les écartés de la page complétée en portent un ; la copie du clone, jamais sous garde-fou", () => {

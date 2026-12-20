@@ -42,6 +42,8 @@ def une_ligne(t) -> str:
 
 
 def echanges(messages: list[dict]) -> str:
+    """Les échanges à résumer, un par ligne : « Personne », « Assistant », ou « Gestion » pour une trace écrite au fil par
+    le panneau de la gestion du site (genre `trace`), qui n'est pas une réponse de l'assistant."""
     lignes = []
     for m in messages:
         texte = une_ligne(m.get("texte"))
@@ -49,7 +51,8 @@ def echanges(messages: list[dict]) -> str:
             continue
         if SECRET.search(texte):
             texte = "(un message avec un mot de passe, non gardé)"
-        lignes.append(f"{'Personne' if m.get('sens') == 'recu' else 'Assistant'} : {texte}")
+        qui = "Personne" if m.get("sens") == "recu" else "Gestion" if m.get("genre") == "trace" else "Assistant"
+        lignes.append(f"{qui} : {texte}")
     return "\n".join(lignes)
 
 

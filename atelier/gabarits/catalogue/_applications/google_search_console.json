@@ -3,5 +3,20 @@
   "application": "google_search_console",
   "identifiants": {
     "proprietes_search_console": { "genre": "nommee", "nom": "propriete_search_console" }
+  },
+  "coupes": {
+    "gsc_pages": {
+      "outil": "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY",
+      "chemins": [
+        "responseAggregationType",
+        "rows[].keys[]",
+        "rows[].clicks",
+        "rows[].impressions",
+        "rows[].ctr",
+        "rows[].position"
+      ],
+      "plafond": 100,
+      "exiges": ["responseAggregationType"]
+    }
   }
 }

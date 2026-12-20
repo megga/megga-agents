@@ -66,9 +66,10 @@
 
 import {
   CHAMP_APPLICATION, CHAMP_FICHE, clesRefuseesDe, ficheLue, FORMES_FICHES, dateDeMegga, colonneValide, commentaireDe, commentaireRefuse, conversionMicros, convertirMicros, type CoupeDef, coupeDe, type DepassementDef, depassementDe, FILTRES_REPONSE, FORME_COMPTE_GITHUB, FORME_DEPOT_GITHUB, FORMES_FERMEES, formeDe,
-  estGeste, familleDuGeste, garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PREFIXE_GESTE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, usageCellules, uuidAvecTirets, valeurCelluleValide, valeurRechercheValide, formuleCellule,
+  estGeste, familleDuGeste, garderDepassements, gesteDe, type Geste, IDENTITES, lienAttendu, lienConforme, lienExigeDe, type MorceauLien, type MicrosDef, nombreDeLignes, nomTiers, NUMERO_PREFIXE, PREFIXE_GESTE, PROPRIETE_SEARCH_CONSOLE, RAMENES_A_GUILLEMET, sansInvisibles, usageCellules, uuidAvecTirets, valeurCelluleValide, valeurRechercheValide, formuleCellule, formeDeGrille,
 } from "../../commun/gestes";
-import { formeDeLien, formeUuid } from "../../commun/identifiants";
+import { formeDeLien, formeOnglet, formeUuid, type LienDonne, nomDeForme } from "../../commun/identifiants";
+import { celluleDeLOnglet, CLASSEUR_GOOGLE, DOCUMENT_GOOGLE, identifiantGoogle, ongletEntier, plageDeLOnglet, rangDeLaLettre } from "../../commun/adresses-google";
 import { contientA } from "../../passerelle/src/classes";
 import { retenue as retenueParDefaut } from "./defauts";
 import { contientSecret } from "../../commun/secrets";
@@ -81,7 +82,7 @@ import {
   type Entree, type EtapeCorps, type EtapeOutil, formatExtrait, type Graphe, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
   lusDe, publieAuNomDuTitulaire, reserveAuTitulaire, TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
-import { cheminControle, requisDe, texteControle } from "../../commun/ecritures";
+import { cheminControle, extractionsDe, requisDe, texteControle } from "../../commun/ecritures";
 import { definition, gabarit, gardeFousDe } from "../../commun/specialistes";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { arretee, noterArret, racineDe } from "./arret";
@@ -90,14 +91,14 @@ import type { Magasin } from "./magasin";
 import { annuler, boiteConnue, oublierTexte } from "./mains";
 import { droitsDeLAgent, servicePermis, specialiteDuCatalogue } from "./agents";
 import { court } from "./extraction";
-import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, executerOutil, executerTache, LECTURES_EXTERNES, type Lu, RAISON_PIECES, MESSAGE_MAX, type ResultatTache, texteDe, textesDe } from "./moteur";
+import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, executerOutil, executerTache, EXTRAIT_PROPOSE, LECTURES_EXTERNES, type Lu, RAISON_PIECES, MESSAGE_MAX, type ResultatTache, texteDe, textesDe } from "./moteur";
 import { neutraliserMegga } from "./neutraliser";
 import { depuisEtat, type NomsFiges, versEtat } from "./noms-vus";
 import { type DefOutil, genreDe, OUTILS_CLONE } from "./outils";
 import { liens, liensNonEcrits } from "./bornes";
 import { arret } from "./reprise";
 import { RAISON_ROUTINE } from "./routines";
-import { COUPE, estTiers, gardeDe, horsDemande, outilTiers, resultatTiers, texteDuResultat, utilisable } from "./tiers";
+import { COUPE, estTiers, type Extrait, gardeDe, horsDemande, outilTiers, outilTiersDuPont, resultatTiers, texteDuResultat, utilisable } from "./tiers";
 import { etape } from "./trace";
 import { servicesDeDepart } from "./utilisation";
 import { type IssueGeste, type MotifWorkflow, versionMesure } from "../../commun/mesures";
@@ -343,8 +344,12 @@ export async function lancer(
   // geste de sa famille), puis le défaut de la famille (applications_defaut, defauts.ts : la première branchée qui porte un geste
   // de la famille, ou celle que le titulaire a choisie), puis la seule branchée. Rien ne demande plus de choisir : deux applications branchées dans une famille
   // ne refusent plus un lancement, une routine comprise. Figée ici : une application branchée, ou un défaut changé, pendant une
-  // pause ne prend jamais la suite ; le pont échoue (pont_non_connectee) si celle qui est retenue a été retirée. Choisie avant
-  // les contrôles de l'entrée, qui jugent l'application qui servira (point 1 de la note du 13.12.2026).
+  // pause ne prend jamais la suite ; le pont échoue (pont_non_connectee) si celle qui est retenue a été retirée. Quand aucune
+  // application branchée ne porte tous les gestes de la famille (Salesforce ou folk seuls, sans tâche), le lancement n'est pas
+  // refusé (choix de Julien du 17.12.2026) : une application est figée quand même, parmi celles qui en portent au moins un, dans
+  // le même ordre. Le geste qu'elle ne porte pas échoue au pont (pont_aucune, ou pont_non_connectee si une autre le porte) :
+  // jamais une lecture chez l'une et une écriture chez l'autre. Seule une famille où rien n'est branché reste sans application
+  // retenue. Choisie avant les contrôles de l'entrée, qui jugent l'application qui servira (point 1 de la note du 13.12.2026).
   const gestes = toutesLesEtapes(g).flatMap((s) => {
     const x = s.type === "tool" ? gesteDe(s.toolId) : undefined;
     return x ? [{ ...x, famille: familleDuGeste(x.nom), candidates: candidatesDe(m, x.geste, o.droits) }] : [];
@@ -379,14 +384,23 @@ export async function lancer(
     // Les applications branchées pour chaque geste de la famille, dans l'ordre où elles l'ont été.
     const listes = gestes.filter((x) => x.famille === famille).map((x) => x.candidates.map((c) => c.application));
     const communes = [...new Set(listes[0])].filter((a) => listes.every((l) => l.includes(a)));
-    const r = retenueParDefaut(m, famille, communes);
+    // Aucune ne les porte tous : celles qui en portent au moins un, dans l'ordre où elles ont été branchées.
+    const partielles = (): string[] => {
+      const duGeste = gestes.filter((x) => x.famille === famille).flatMap((x) => x.candidates);
+      if (!duGeste.length) return [];
+      const ordre = m.sql<{ id: string }>("SELECT id FROM serveurs WHERE etat = 'actif' ORDER BY cree_le, id").map((x) => x.id);
+      return [...new Set([...duGeste].sort((x, y) => ordre.indexOf(x.serveur) - ordre.indexOf(y.serveur)).map((c) => c.application))];
+    };
+    const r = retenueParDefaut(m, famille, communes.length ? communes : partielles());
     if (r !== undefined) retenues[famille] = r;
   }
   // L'application qui servira pour un geste, connue au lancement : celle de sa famille ; undefined si aucune n'est retenue
-  // (le pont échoue alors, ou juge toutes celles du geste).
+  // (le pont échoue alors, ou juge toutes celles du geste), et pour un geste que l'application figée ne porte pas (il échouera
+  // au pont : ses contrôles restent ceux d'avant, sur toutes celles du geste).
   const connue = (geste: Geste): string | undefined => {
     const x = gestes.find((y) => y.geste === geste);
-    return x === undefined ? undefined : retenues[x.famille];
+    const r = x === undefined ? undefined : retenues[x.famille];
+    return r !== undefined && Object.hasOwn(geste.applications, r) ? r : undefined;
   };
   // Un identifiant de l'entrée que le pont refuserait (entiers, préfixe, forme fermée) : refusé ici, avant toute étape, et
   // non après une rédaction ou un mail déjà proposé (relecture de W8).
@@ -559,9 +573,12 @@ function identifiantsValides(g: Graphe, e: Record<string, unknown>, exacts: read
           const v = e[src.path];
           // Un champ vers un chemin de l'outil, ou vers un filtre « entier » de la réponse (W8), que le pont exige en chiffres.
           const entierFiltre = (c: Geste["applications"][string]) => (c.filtres ?? []).some((f) => f.champ === de && FILTRES_REPONSE[f.nom].comparaison === "entier");
-          const visees = applications.filter(([, c]) => Object.hasOwn(c.champs, de) || entierFiltre(c));
+          // Le nom de l'onglet et le numéro de la ligne d'une grille (lot A8, formeDeGrille) : tapés exactement, chacun à sa forme.
+          const grille = (c: Geste["applications"][string]) => formeDeGrille(c, de);
+          const visees = applications.filter(([, c]) => Object.hasOwn(c.champs, de) || entierFiltre(c) || grille(c));
           const tient = (c: Geste["applications"][string]) =>
-            (!Object.hasOwn(c.champs, de) || accepte(c, c.champs[de], src.path, v)) && (!entierFiltre(c) || (typeof v === "string" && /^\d{1,15}$/.test(v)));
+            (!Object.hasOwn(c.champs, de) || accepte(c, c.champs[de], src.path, v)) && (!entierFiltre(c) || (typeof v === "string" && /^\d{1,15}$/.test(v))) &&
+            (!grille(c) || (exacts.includes(src.path) && typeof v === "string" && grille(c)!.test(v)));
           if (visees.length && !visees.some(([, c]) => tient(c))) return false;
         }
         // La paire GitHub, quand ses deux champs viennent tels quels de l'entrée ; sinon le pont la refuse en route.
@@ -1769,7 +1786,7 @@ async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, p
     (appel.envoyes ?? []).every((k) => precedent.entree?.includes(k))
       ? (appel.chemins ?? [])
       : undefined;
-  // Le lien d'une propriété Search Console (W7, pont) : donné par le titulaire pour ce seul appel, une lecture sûre d'un
+  // Le lien d'une propriété Search Console (W7) ou d'une adresse de fichier Google (bloc G), du pont : donné par le titulaire pour ce seul appel, une lecture sûre d'un
   // workflow qu'il a lancé lui-même (ni une routine, ni un agent), avant toute lecture.
   const liensDonnes = appel.liensDonnes && lectureSure && !etat.lu ? appel.liensDonnes : undefined;
   // Les champs de l'entrée que le titulaire a écrits exactement (Etat.exacts, comme le commentaire de W9) : seule source des
@@ -1785,7 +1802,7 @@ async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, p
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], apresLu, !!etat.luTiers,
     avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus, lectureSure, liensDonnes,
-    reecrireReponse(m, appel, debut), appel.coupeReponse, exacts, avecCorps,
+    reecrireReponse(m, appel, debut), appel.coupeReponse, exacts, avecCorps, appel.extraits,
   );
   // L'issue de l'appel, pour sa mesure : un refus du relais sur sa table, une erreur classée par le sas (tiers.issueDAppel), une
   // proposition, une lecture ou une action faites ; tout autre refus du sas, avant l'application.
@@ -1801,6 +1818,8 @@ async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, p
   if (r.erreur && stoppe(m, id, etat)) throw new Arret();
   // Le relais a refusé la coupe : sa table n'est plus celle de l'instance (S2d, tiers.TablesChangees), rien n'est parti.
   if (r.erreur && r.changees) throw new Echec(`${trace} : tables changées`, "gestes_changes");
+  // Une lecture d'une adresse Google proposée (bloc G) : elle ne pourrait pas aboutir au « oui », rien n'est proposé.
+  if (r.erreur && r.action.raison === EXTRAIT_PROPOSE) throw new Echec(`${trace} : adresse Google, lecture à proposer`);
   // Un échec (une boîte pas branchée, une entrée refusée) arrête le workflow : la suite ne partirait pas sur du vide.
   if (r.erreur) throw new Echec(`${trace} : échec`);
   const d = r.action.decision;
@@ -1872,10 +1891,16 @@ type Appel = {
   /** Leurs chemins dans les arguments de l'outil (W3) : ce que le filtre du sas met de côté pour une lecture sans demande. */
   chemins?: string[];
   /**
-   * Les chemins d'une propriété Search Console (W7, sa forme nommée, formeDeLien) : sa forme et sa présence exacte dans la
-   * demande contrôlées ici ; le lien qu'elle porte compte comme donné par le titulaire (moteur.ts, executerOutil).
+   * Les chemins d'une propriété Search Console (W7) ou d'une adresse de fichier Google (bloc G), avec la forme déclarée qui les a
+   * fait entrer (formeDeLien) : la forme et la présence exacte dans la demande contrôlées ici ; le lien compte comme donné par le
+   * titulaire (moteur.ts, executerOutil, qui relit chaque valeur contre sa forme).
    */
-  liensDonnes?: string[];
+  liensDonnes?: LienDonne[];
+  /**
+   * Les adresses Google et les identifiants extraits par le pont (bloc G) : relus par tiers.appeler, seule voie où l'identifiant
+   * remplace l'adresse, sur une copie de l'entrée.
+   */
+  extraits?: Extrait[];
   /** Les identités du compte connecté à lire avant l'appel (W3), et de quoi les poser dans `args`. */
   identites?: { chemin: string; nom: string; serveur: string }[];
   poser?: (chemin: string, v: unknown) => void;
@@ -1938,8 +1963,8 @@ type FicheDeLEtape = { relue: boolean; source?: string };
 /**
  * Le pont d'un geste (W1) : parmi les applications branchées pour ce geste (candidatesDe), aucune : échec ; plusieurs : celle
  * que nomme le champ « application » de la correspondance, s'il en est, sinon celle que le titulaire a nommée au lancement
- * (Etat.applications, la famille du geste : le nom tapé, le défaut ou la seule branchée, retenue par lancer ; Etat.application pour un état d'avant le lot S1), sinon échec (rien n'est deviné). Seuls les champs de la correspondance passent, traduits, puis seuls ceux du schéma de l'outil ; l'outil est
- * la vraie définition gardée (outilTiers), dont le genre est celui du sas, jamais celui de la table. Lancé par un agent du
+ * (Etat.applications, la famille du geste : le nom tapé, le défaut ou la seule branchée, retenue par lancer, même quand elle ne porte pas ce geste : échec alors ; Etat.application pour un état d'avant le lot S1), sinon échec (rien n'est deviné). Seuls les champs de la correspondance passent, traduits, puis seuls ceux du schéma de l'outil ; l'outil est
+ * la vraie définition gardée (outilTiersDuPont), dont le genre est celui du sas, jamais celui de la table. Lancé par un agent du
  * catalogue : seuls les serveurs de ses applications sont candidats, et sans outil qui écrit il n'y fait que lire.
  */
 function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste }, entree: Record<string, unknown>, precedent: Resultat, etat: Etat, droits?: Droits, ficheEtape?: FicheDeLEtape): Appel {
@@ -1957,7 +1982,8 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
   if (!retenue) throw new Echec(choisie !== undefined ? "application demandée non connectée" : "plusieurs applications, préciser laquelle", choisie !== undefined ? "pont_non_connectee" : "pont_plusieurs");
   const c = geste.applications[retenue.application];
   const nom = nomTiers(retenue.serveur, c.outil);
-  const [def] = outilTiers(m, nom);
+  // Une lecture réservée aux workflows (actionsDesWorkflows) aussi : le pont seul l'atteint, et appeler ne la fait qu'avec sa coupe.
+  const [def] = outilTiersDuPont(m, nom);
   // L'outil gardé sous ce nom doit être celui de la table, au signe près (W7) : un autre outil au même nom pour le modèle
   // (des signes remplacés, une empreinte partagée) ne passe jamais pour lui.
   if (!def || gardeDe(m, nom)?.nom !== c.outil) throw new Echec("outil de l'application absent", "pont_outil_absent");
@@ -1985,7 +2011,10 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
   };
   const envoyes: string[] = [];
   const chemins: string[] = [];
-  const liensDonnes: string[] = [];
+  const liensDonnes: LienDonne[] = [];
+  const extraits: Extrait[] = [];
+  // Les champs de l'outil fermés à une adresse Google (bloc G, extractionsDe) : l'identifiant s'en extrait ici, une seule fois.
+  const aExtraire = extractionsDe(retenue.application, c.outil);
   const commentaire = commentaireDe(nomGeste, retenue.application, c.outil);
   let corps: string | undefined;
   for (const [de, vers] of Object.entries(c.champs)) {
@@ -2035,8 +2064,19 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
         if (!/^\d{1,15}$/.test(v)) throw new Echec("entrée du geste invalide", "pont_entree");
         v = Number(v);
       } else if (formeUuid(f)) v = uuidAvecTirets(v);
-      if (formeDeLien(f)) liensDonnes.push(vers);
-    }
+      if (formeDeLien(f)) liensDonnes.push({ chemin: vers, forme: f });
+      // L'adresse d'un fichier Google (bloc G, choix de Julien du 16.12.2026) dans un champ que l'outil ferme à cette adresse :
+      // l'identifiant qu'elle porte est extrait ici, avant le sas, jamais après le « oui ». L'adresse reste dans les arguments,
+      // celle que le sas juge et que le titulaire voit ; la paire est gardée pour tiers.appeler, qui la relit et n'envoie que
+      // l'identifiant. Un identifiant qui a la forme d'une clé fait échouer l'étape.
+      if (Object.hasOwn(aExtraire, vers)) {
+        const id = nomDeForme(f) === aExtraire[vers] ? identifiantGoogle(aExtraire[vers], v) : undefined;
+        if (id === undefined) throw new Echec("entrée du geste invalide", "pont_entree");
+        extraits.push({ chemin: vers, adresse: v as string, identifiant: id });
+      }
+      // Le nom d'un onglet (bloc G) : toujours entre apostrophes, suivi de ses cent premières lignes.
+      if (formeOnglet(f)) v = plageDeLOnglet(v as string);
+    } else if (Object.hasOwn(aExtraire, vers)) throw new Echec("entrée du geste invalide", "pont_entree");
     // Le commentaire rédigé d'un ticket (W9, COMMENTAIRES_CONTROLES) : ses invisibles retirés, contrôlé après la boucle.
     if (commentaire?.champ === de && typeof v === "string") v = corps = sansInvisibles(v);
     poser(vers, v);
@@ -2055,7 +2095,53 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
   // n'a qu'une paire : le pont en bâtit seul la formule (formuleCellule), la valeur sans guillemet, sans barre oblique inverse
   // ni signe de contrôle (valeurRechercheValide), refusée sinon, jamais échappée ; le nom de la colonne à sa forme, qui
   // n'admet ni accolade ni guillemet.
-  if (c.cellules) {
+  //
+  // Une grille (lot A8, GRILLES, choix de Julien du 17.12.2026) : chaque nom de colonne est sa lettre (« A » à « ZZ »), une seule
+  // fois ; le nom de l'onglet et le numéro de la ligne, tapés exactement par le titulaire, chacun à sa forme. Un ajout pose
+  // l'onglet entier et une seule ligne, chaque valeur au rang de sa lettre, null ailleurs ; une modification, une cellule par
+  // paire. Les valeurs partent en texte (« RAW », constante de la table) : jamais une formule.
+  const usageGrille = c.cellules ? usageCellules(retenue.application, c.outil, c.coupe) : undefined;
+  const regleGrille = usageGrille?.grille;
+  if (c.cellules && regleGrille) {
+    const champsGrille = c.grille;
+    if (!champsGrille) throw new Echec("grille sans ses champs", "pont_entree");
+    const exact = (de: string | undefined): string => {
+      const v = de !== undefined && Object.hasOwn(entree, de) ? entree[de] : undefined;
+      const f = de !== undefined ? formeDeGrille(c, de) : undefined;
+      if (de === undefined || !f || !precedent.exacts?.includes(de) || typeof v !== "string" || !f.test(v)) throw new Echec("entrée du geste invalide", "pont_entree");
+      envoyes.push(de);
+      return v;
+    };
+    const onglet = exact(champsGrille.onglet);
+    const numero = regleGrille.genre === "modification" ? exact(champsGrille.ligne) : undefined;
+    const paires: [string, string][] = [];
+    const absente = (x: unknown) => x === undefined || x === null || x === "";
+    for (const [col, val] of Object.entries(c.cellules)) {
+      const [lettre, valeur] = [Object.hasOwn(entree, col) ? entree[col] : undefined, Object.hasOwn(entree, val) ? entree[val] : undefined];
+      if (absente(lettre) && absente(valeur)) continue;
+      if (!colonneValide(usageGrille!, lettre) || paires.some(([l]) => l === lettre) || !valeurCelluleValide(valeur)) throw new Echec("entrée du geste invalide", "pont_entree");
+      paires.push([lettre, valeur]);
+      envoyes.push(col, val);
+    }
+    if (!paires.length) throw new Echec("entrée du geste incomplète", "pont_entree");
+    // Les valeurs jointes, jugées ici avant de poser l'entrée, dans l'ordre des paires et dans l'ordre des colonnes : le sas
+    // (tiers.cellulesJointes) ne les voit pas toujours bout à bout (une modification intercale la plage de chaque cellule), et
+    // un numéro coupé entre deux cellules reste refusé, pour un ajout comme pour une modification.
+    const rangs = paires.map(([l]) => rangDeLaLettre(l));
+    const parRang = paires.map(([, v], i) => [rangs[i], v] as const).sort((x, y) => x[0] - y[0]);
+    for (const jointes of [paires.map(([, v]) => v).join(" "), parRang.map(([, v]) => v).join(" ")])
+      if (contientA(jointes) || contientSecret(jointes)) throw new Echec("donnée sensible vers un outil tiers", "pont_sensible");
+    if (regleGrille.genre === "ajout") {
+      const rangee: (string | null)[] = Array.from({ length: Math.max(...rangs) }, () => null);
+      paires.forEach(([, v], i) => (rangee[rangs[i] - 1] = v));
+      poser(regleGrille.plage, ongletEntier(onglet));
+      poser(regleGrille.valeurs, [rangee]);
+      chemins.push(regleGrille.plage, regleGrille.valeurs);
+    } else {
+      poser(regleGrille.donnees, paires.map(([l, v]) => ({ range: celluleDeLOnglet(onglet, l, numero!), values: [[v]] })));
+      chemins.push(regleGrille.donnees);
+    }
+  } else if (c.cellules) {
     const regle = usageCellules(retenue.application, c.outil, c.coupe);
     if (!regle) throw new Echec("cellules hors de leur application", "pont_entree");
     const ligne = vide<string>();
@@ -2140,7 +2226,7 @@ function pont(m: Magasin, { nom: nomGeste, geste }: { nom: string; geste: Geste 
   if (lien && !morceaux) throw new Echec("entrée du geste invalide", "pont_entree");
   // La trace, comme celle de la boucle de l'agent : le service et le genre du sas, jamais un argument.
   return {
-    nom, def, args, trace: `${retenue.serveur}:${def.genre}`, envoyes, chemins, ...(liensDonnes.length ? { liensDonnes } : {}),
+    nom, def, args, trace: `${retenue.serveur}:${def.genre}`, envoyes, chemins, ...(liensDonnes.length ? { liensDonnes } : {}), ...(extraits.length ? { extraits } : {}),
     mesure: { geste: nomGeste, application: retenue.application, version: versionMesure(c.version) },
     ...(filtres.length ? { filtres } : {}),
     ...(micros ? { micros } : {}),
@@ -2589,9 +2675,12 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
     const g = workflowDe(l.workflow);
     const lu = JSON.parse(await m.d(l.etat_c, ctx(id))) as Etat;
     const etat: Etat = { ...lu, entree: vide(lu.entree), resultats: vide(lu.resultats), choix: vide(lu.choix) };
-    // Un workflow changé depuis la pause (une nouvelle version livrée), ou un état qui n'est pas celui de cette ligne (autre
-    // workflow, autre étape) : rien n'est deviné.
-    if (!g || g.metadata.version !== etat.version || etat.workflow !== l.workflow || etat.rang !== l.etape) throw new Echec("état d'une autre étape");
+    // Un graphe changé depuis la pause (une nouvelle version livrée), ou sa copie sortie du catalogue : rien n'est deviné, et
+    // l'échec a son motif (graphe_change), hors des pannes. Le « oui » d'une de ses propositions le refuse déjà (gestesChanges) ;
+    // il reste ici pour un « non », une proposition échue et un « oui » donné avant le déploiement.
+    if (!g || g.metadata.version !== etat.version) throw new Echec("graphe changé depuis le lancement", "graphe_change");
+    // Un état qui n'est pas celui de cette ligne (autre workflow, autre étape) : une panne.
+    if (etat.workflow !== l.workflow || etat.rang !== l.etape) throw new Echec("état d'une autre étape");
     // La demande qui l'a lancé, arrêtée pendant la pause : abandonné, rien de plus ne part.
     if (stoppe(m, id, etat)) {
       m.compter("workflows_abandonnes_arret");
@@ -2681,7 +2770,7 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
       return avancer(m, id, g, etat);
     });
   } catch (x) {
-    // Un échec à motif, levé avant mener (gestes_changes) : compté comme ceux de mener ; le reste, comme une panne.
+    // Un échec à motif, levé avant mener (graphe_change, gestes_changes) : compté comme ceux de mener ; le reste, comme une panne.
     if (x instanceof Echec && x.motif) {
       m.compter("workflows_echecs");
       m.compter(`workflows_echecs_${x.motif}`);
@@ -2693,33 +2782,41 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
 }
 
 /**
- * Le « oui » d'une proposition de ce workflow (instance.trancherUn) : ses gestes ont-ils changé depuis le lancement (S2d) ? Le
- * même contrôle que la reprise, sur l'état gardé. En pause ou prêt, et en cours aussi : une boucle pose ses propositions en
- * cours, et un déploiement au milieu la laisse perdue, en cours ; son « oui » partirait sinon avec l'ancienne correspondance.
- * Non pour une tâche qui n'est pas un workflow ouvert, pour un graphe absent ou d'une autre version (la reprise le refuse pour
- * cela), et pour un état vide. Un état sans empreintes dont le graphe a des gestes (écrit avant S2d) : oui (S2e). Un état
- * illisible lève son erreur : le « oui » ne part pas.
+ * Le « oui » d'une proposition de ce workflow (instance.trancherUn) : son graphe ou ses gestes ont-ils changé depuis le
+ * lancement ? Les mêmes contrôles que la reprise, sur l'état gardé, avant que l'appel figé parte. « graphe_change » : le graphe
+ * a changé de version, ou sa copie a quitté le catalogue (la reprise échouerait après le départ de l'action) ;
+ * « gestes_changes » : un de ses gestes (S2d), ou un état sans empreintes dont le graphe a des gestes (écrit avant S2d, S2e).
+ * En pause ou prêt, et en cours aussi : une boucle pose ses propositions en cours, et un déploiement au milieu la laisse
+ * perdue, en cours ; son « oui » partirait sinon avec l'ancienne correspondance. null pour une tâche qui n'est pas un workflow
+ * ouvert, pour un état vide, et quand rien n'a changé. Un état illisible, ou celui d'un autre workflow, lève son erreur : le
+ * « oui » ne part pas.
  */
-export async function gestesChanges(m: Magasin, tache: string): Promise<boolean> {
+export async function gestesChanges(m: Magasin, tache: string): Promise<"graphe_change" | "gestes_changes" | null> {
   const l = m.sql<{ workflow: string; etat_c: string }>("SELECT workflow, etat_c FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", tache)[0];
   // Sans état gardé, rien à comparer : la reprise échouera de toute façon à le lire.
-  if (!l?.etat_c) return false;
+  if (!l?.etat_c) return null;
   const etat = JSON.parse(await m.d(l.etat_c, ctx(tache))) as Etat;
   const g = workflowDe(l.workflow);
-  if (!g || g.metadata.version !== etat.version || etat.workflow !== l.workflow) return false;
-  return gestesDifferents(g, etat);
+  if (!g || g.metadata.version !== etat.version) return "graphe_change";
+  if (etat.workflow !== l.workflow) throw new Error("état d'un autre workflow");
+  return (await gestesDifferents(g, etat)) ? "gestes_changes" : null;
 }
 
 /**
- * Le workflow dont un « oui » a trouvé les gestes changés (gestesChanges) : clos en échec, motif `gestes_changes`, comme une
- * reprise qui le trouverait. Ses autres propositions deviennent échues (fermerAttentes) : aucune ne part plus. En cours (une
- * boucle perdue, ou qui tourne encore : clos, elle s'arrête à son élément suivant, Clos). Sans effet s'il est déjà clos. Ses
- * mails envoyés seuls et encore dans leur fenêtre partent (`envois` faux), comme à la reprise, qui attend leur départ avant
- * d'échouer : un mail du clone ne dépend d'aucun geste.
+ * Le workflow dont un « oui » a trouvé le graphe ou les gestes changés (gestesChanges), ou les droits de son agent perdus
+ * (droitsAuOui) : clos en échec, avec ce motif, comme une reprise qui le trouverait. Ses autres propositions deviennent échues
+ * (fermerAttentes) : aucune ne part plus. En cours (une boucle perdue, ou qui tourne encore : clos, elle s'arrête à son élément
+ * suivant, Clos). Sans effet s'il est déjà clos. Ses mails envoyés seuls et encore dans leur fenêtre partent (`envois` faux),
+ * comme à la reprise, qui attend leur départ avant d'échouer : un mail du clone ne dépend d'aucun geste.
  */
-export async function echouerGestesChanges(m: Magasin, tache: string, motif: "gestes_changes" | "specialite_changee" | "droits" = "gestes_changes"): Promise<void> {
+export async function echouerGestesChanges(m: Magasin, tache: string, motif: "graphe_change" | "gestes_changes" | "specialite_changee" | "droits" = "gestes_changes"): Promise<void> {
   if (!m.compte("SELECT COUNT(*) AS n FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", tache)) return;
-  const message = { gestes_changes: "gestes changés depuis le lancement", specialite_changee: "spécialité de l'agent changée depuis le lancement", droits: "hors des droits de l'agent" }[motif];
+  const message = {
+    graphe_change: "graphe changé depuis le lancement",
+    gestes_changes: "gestes changés depuis le lancement",
+    specialite_changee: "spécialité de l'agent changée depuis le lancement",
+    droits: "hors des droits de l'agent",
+  }[motif];
   const x = new Echec(message, motif);
   m.compter("workflows_echecs");
   m.compter(`workflows_echecs_${x.motif}`);
@@ -2997,7 +3094,8 @@ export function tapeExact(v: unknown, demande: string, github = false): boolean 
   // être l'adresse entière qu'il a écrite, jamais son début (« https://exemple.ch/fr » dans « https://exemple.ch/fr/blog/ ») ni
   // un domaine plus court (« sc-domain:shop.exemple » dans « sc-domain:shop.exemple.ch ») : aucun signe d'adresse de chaque
   // côté. Seul un point ou une virgule de fin de phrase la suit, devant un blanc ou à la fin du texte.
-  const propriete = PROPRIETE_SEARCH_CONSOLE.test(v);
+  // L'adresse d'un fichier Google (bloc G) : la même règle, elle compte aussi comme un lien donné.
+  const propriete = PROPRIETE_SEARCH_CONSOLE.test(v) || CLASSEUR_GOOGLE.test(v) || DOCUMENT_GOOGLE.test(v);
   const adresse = /[\p{L}\p{N}._~/:%-]/u;
   for (let i = demande.indexOf(v); i !== -1; i = demande.indexOf(v, i + 1)) {
     // Le signe entier de chaque côté (une lettre hors du plan de base en prend deux).

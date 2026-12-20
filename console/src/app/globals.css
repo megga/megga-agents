@@ -748,10 +748,11 @@
   --c-vert-vif: #1f945d;
   --c-vert: #1f945d;
   --c-rouge-texte: #c62e2e;
+  /* Le badge des applications vérifiées : le bleu officiel des comptes certifiés, le même dans les deux thèmes (Julien, 27.11.2026). */
+  --c-verifie: #1d9bf0;
   --c-ambre: #b26a00;
   --c-avis: #d97a0b;
   --c-voile: rgba(1, 7, 20, 0.36);
-  --c-voile-fort: rgba(1, 7, 20, 0.36);
   --c-ombre: rgba(10, 30, 70, 0.18);
   --c-ombre-2: rgba(10, 30, 70, 0.16);
   --c-accent-doux: rgba(5, 55, 154, 0.12);
@@ -759,8 +760,6 @@
   /* La pastille d'une carte dans une bulle (routine, application) : cette encre mêlée, à cette part, à la bulle pleine. */
   --c-pastille: #ffffff;
   --c-mix-pastille: 100%;
-  --c-pastille-survol: #eef1f5;
-  --c-mix-pastille-survol: 100%;
   --c-jauge: #05379a;
   --c-flottant: #ffffff;
   --c-fenetre: #ffffff;
@@ -854,15 +853,12 @@
   --c-ambre: #ffb224;
   --c-avis: #f2a33a;
   --c-voile: rgba(8, 9, 11, 0.56);
-  --c-voile-fort: rgba(8, 9, 11, 0.66);
   --c-ombre: rgba(0, 0, 0, 0.5);
   --c-ombre-2: rgba(0, 0, 0, 0.45);
   --c-accent-doux: rgba(8, 102, 255, 0.14);
   --c-mix-bulle: 24%;
   --c-pastille: #ffffff;
   --c-mix-pastille: 9%;
-  --c-pastille-survol: #ffffff;
-  --c-mix-pastille-survol: 15%;
   --c-jauge: #ecedef;
   --c-flottant: #27292d;
   --c-fenetre: #1e2023;
@@ -904,15 +900,12 @@
     --c-ambre: #ffb224;
     --c-avis: #f2a33a;
     --c-voile: rgba(8, 9, 11, 0.56);
-    --c-voile-fort: rgba(8, 9, 11, 0.66);
     --c-ombre: rgba(0, 0, 0, 0.5);
     --c-ombre-2: rgba(0, 0, 0, 0.45);
     --c-accent-doux: rgba(8, 102, 255, 0.14);
     --c-mix-bulle: 24%;
     --c-pastille: #ffffff;
     --c-mix-pastille: 9%;
-    --c-pastille-survol: #ffffff;
-    --c-mix-pastille-survol: 15%;
     --c-jauge: #ecedef;
     --c-flottant: #27292d;
     --c-fenetre: #1e2023;
@@ -1043,6 +1036,7 @@
   --color-c-accent-doux: var(--c-accent-doux);
   --color-c-rouge: var(--c-rouge-texte);
   --color-c-vert: var(--c-vert);
+  --color-c-verifie: var(--c-verifie);
   --color-c-vert-vif: var(--c-vert-vif);
   --color-c-ambre: var(--c-ambre);
   --color-c-avis: var(--c-avis);

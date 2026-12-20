@@ -7,6 +7,7 @@ import { TITRE } from "@/components/clone/entree-styles";
 import { IconeClone } from "@/components/clone/icones";
 import { QUESTIONS } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
+import { Langue } from "./langue";
 import type { Pose, Scene } from "./scenes";
 
 // Le cadre de l'onboarding (toile « Logiciel du clone », page Onboarding ; onb.css et tel.css) : la DA de l'entrée, en sombre
@@ -23,6 +24,7 @@ export function Cadre({ question, children }: { question: number | null; childre
       <header className="relative flex h-[72px] flex-none items-center px-10 max-[700px]:h-16 max-[700px]:px-5">
         <LogoMegga className="h-6 w-auto text-ink max-[700px]:h-5" />
         {question !== null && <Progression question={question} />}
+        <Langue />
       </header>
       <main data-premiers-pas className="flex flex-1 items-center justify-center px-6 pb-10 max-[700px]:px-4 max-[700px]:pb-6">
         {children}

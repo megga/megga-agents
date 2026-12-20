@@ -141,6 +141,7 @@ function gardeDe<P extends Record<string, string>>(
   traiter: (c: Contexte<P>) => Promise<unknown>,
 ): Gestionnaire<P> {
   return marquer<P>(async (requete, ctx) => {
+    await connection(); // à la requête seulement, jamais pré-rendue à la construction
     const s = await sessionDe(requete);
     if (!s) return Response.json({ erreur: TA.connectezVous }, { status: 401 });
     // Entré par son mot de passe seul, un membre n'agit qu'après le code reçu par e-mail.
@@ -179,6 +180,7 @@ export function gardeSession<P extends Record<string, string>>(
   traiter: (c: { compte: Compte; params: P; corps: unknown; db: Base }) => Promise<unknown>,
 ): Gestionnaire<P> {
   return marquer<P>(async (requete, ctx) => {
+    await connection(); // à la requête seulement, jamais pré-rendue à la construction
     const s = await sessionDe(requete);
     if (!s) return Response.json({ erreur: TA.connectezVous }, { status: 401 });
     const db = await pret();

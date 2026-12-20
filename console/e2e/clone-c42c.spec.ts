@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { autoriserActions, connecterDepuisApplications, continuer } from "./applications";
 import { fenetre } from "./fenetre";
 import { passerPremiersPas } from "./premiers-pas";
 
@@ -44,12 +45,6 @@ async function capture(page: Page, nom: string) {
   await page.screenshot({ path: `${process.env.E2E_CAPTURES}/${nom}.png`, fullPage: true });
 }
 
-async function confirmer(page: Page, action: string) {
-  const d = fenetre(page);
-  await d.getByRole("button", { name: action, exact: true }).click();
-  await expect(d).toHaveCount(0);
-}
-
 test("modifier un événement et répondre à une invitation, depuis À valider", async ({ page }) => {
   test.setTimeout(5 * 60_000);
   const erreurs: string[] = [];
@@ -62,7 +57,7 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();
-  await page.getByRole("menuitem", { name: "France" }).click();
+  await page.getByRole("option", { name: "France" }).click();
   // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
   await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
   await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
@@ -74,12 +69,10 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
   await passerPremiersPas(page, APP);
 
   // L'agenda branché, puis les actions autorisées.
-  await page.goto(`${APP}/clone/comptes`);
-  await page.getByTestId("brancher-google_agenda").getByRole("button", { name: "Connecter Agenda Google" }).click();
-  await confirmer(page, "Connecter Agenda Google");
-  await page.getByTestId("lecture-google_agenda").getByRole("button", { name: "Autoriser les actions" }).click();
-  await confirmer(page, "Autoriser les actions");
-  await expect(page.getByTestId("agir-google_agenda")).toBeVisible();
+  await connecterDepuisApplications(page, APP, "google_agenda", "Agenda Google", false);
+  await continuer(page, APP);
+  // L'autorisation d'agir, sur la page de l'application, puis le retour de Google.
+  await autoriserActions(page, APP, "google_agenda", "Agenda Google", false);
 
   // Le clone lit l'agenda, puis prépare une modification et une réponse (les numéros : l'ordre de lecture, 1 et 2).
   await page.goto(`${APP}/clone`);
@@ -115,7 +108,7 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
 
   // Le journal : les deux, validés, avec le lien vers l'événement.
   await page.goto(`${APP}/clone/journal`);
-  const lignes = page.locator('[data-testid^="journal-"]:visible');
+  const lignes = page.locator('[data-testid^="journal-"]:not([data-testid="journal-en-cours"]):visible');
   await expect(lignes).toHaveCount(2);
   // Le journal garde l'heure d'avant, figée à la proposition.
   await expect(lignes.filter({ hasText: "Modifier « Rendez-vous avec Julie »" })).toBeVisible();
@@ -127,5 +120,19 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
   }
   await expect(lignes.filter({ hasText: "Modifier" })).toContainText("Avantmar. 1 déc., 9 h à 10 h");
   await capture(page, "c42c-2-journal");
+
+  // La recherche des Applications : « Connectée » ouvre la page de l'application, sans fiche entre les deux.
+  await page.goto(`${APP}/clone/reglages/applications`);
+  await page.getByRole("textbox", { name: "Chercher une application" }).fill("agenda");
+  const ligne = page.getByTestId("appli-google_agenda");
+  await ligne.getByRole("button", { name: "Connectée" }).click();
+  const pageAgenda = page.getByTestId("page-google_agenda");
+  await expect(pageAgenda).toBeVisible();
+  await expect(fenetre(page)).toHaveCount(0);
+  // La déconnexion : une confirmation, puis la page relue propose de connecter de nouveau.
+  await pageAgenda.getByRole("button", { name: "Déconnecter", exact: true }).click();
+  await fenetre(page).getByRole("button", { name: "Déconnecter", exact: true }).click();
+  await expect(pageAgenda.getByRole("button", { name: "Connecter", exact: true })).toBeVisible();
+  await expect(pageAgenda.getByRole("button", { name: "Déconnecter", exact: true })).toHaveCount(0);
   expect(erreurs).toEqual([]);
 });

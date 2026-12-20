@@ -1,6 +1,7 @@
 # L'image unique des agents MEGGA : la même chez Cloudflare, en Suisse et chez le client.
 # Publiée et signée par .github/workflows/publier.yml (docs/deploiement.md, « Publier une version »).
-# Le service de fiche PDF (fiche/, pdfme et pdf-lib) : ses dépendances, installées à part ; seuls Node et le service passent.
+# Le service de fiche PDF (fiche/, Typst, et pdfme pour revenir en arrière) : ses dépendances, installées à part ; seuls
+# Node et le service passent. Typst est un module natif (linux-x64-gnu) : l'étage reste en amd64 et glibc, comme l'image.
 # Les images de base par leur empreinte : l'image signée ne dépend pas du jour où elle est construite.
 FROM --platform=linux/amd64 node:22.11.0-slim@sha256:f035ba7ffee18f67200e2eb8018e0f13c954ec16338f264940f701997e3c12da AS fiche
 WORKDIR /fiche
@@ -8,6 +9,9 @@ COPY fiche/package.json fiche/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts
 COPY fiche/src ./src
 COPY fiche/modeles ./modeles
+# Le module natif de Typst se charge ici : un binaire absent ou d'une autre architecture fait échouer la construction,
+# pas la première fiche en service (relecture du 16.12.2026).
+RUN node -e "require('@myriaddreamin/typst-ts-node-compiler').NodeCompiler.create()"
 
 FROM --platform=linux/amd64 python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
 

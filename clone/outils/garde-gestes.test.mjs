@@ -187,6 +187,10 @@ test("la garde suit commun/gestes.ts et les fichiers des applications : les mêm
   assert.deepEqual(extraireCellules(lireApplications()), {
     airtable: { outil: "AIRTABLE_CREATE_RECORDS", chemin: "records.0.fields", autres: { AIRTABLE_LIST_RECORDS: "filterByFormula", AIRTABLE_UPDATE_RECORD: "fields" } },
     coda: { outil: "update_row_by_id", chemin: "cells" },
+    // Lot A8 : les grilles de Google Sheets, la plage de l'ajout posée aussi par le pont.
+    googlesheets: {
+      outil: "GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND", chemin: "values", autres: { GOOGLESHEETS_UPDATE_VALUES_BATCH: "data" }, plages: { GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND: "range" },
+    },
   });
   assert.deepEqual(extraireCellules({ a: { application: "a" }, b: { cellules: { outil: "B_X", chemin: "rows.0" } } }), { b: { outil: "B_X", chemin: "rows.0" } });
 });

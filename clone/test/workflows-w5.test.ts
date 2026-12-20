@@ -179,8 +179,9 @@ describe("la table et les workflows de W5 : relus au chargement", () => {
     for (const n of ["facturation_paiement__solde", "facturation_paiement__mouvements", "comptabilite__creances", "crm__etapes_pipeline"]) expect(g.has(n), n).toBe(false);
     // Aucune lecture des intentions de paiement (elles portent un secret de paiement), ni des charges ou des litiges.
     expect(JSON.stringify(table)).not.toMatch(/PAYMENT_INTENT|STRIPE_LIST_CHARGES|STRIPE_SEARCH_CHARGES|DISPUTES|LIST_ACCOUNT_SUMMARIES/);
-    // La Search Console arrive en W7 (le rapport des positions) : sa seule requête d'analyse, rien d'autre.
-    expect(JSON.stringify(table).match(/GOOGLE_SEARCH_CONSOLE_[A-Z_]*/g)).toEqual(["GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY"]);
+    // La Search Console arrive en W7 (le rapport des positions) : sa seule requête d'analyse, rien d'autre ; W19 la lit
+    // une seconde fois, par page.
+    expect(JSON.stringify(table).match(/GOOGLE_SEARCH_CONSOLE_[A-Z_]*/g)).toEqual(["GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY", "GOOGLE_SEARCH_CONSOLE_SEARCH_ANALYTICS_QUERY"]);
     // Aucune date calculée : des périodes relatives écrites par MEGGA.
     expect(JSON.stringify(table)).not.toMatch(/horloge|\d{4}-\d{2}-\d{2}/);
   });
@@ -234,7 +235,8 @@ describe("la table et les workflows de W5 : relus au chargement", () => {
 
   it("les lectures déclarées : l'outil d'un geste « lire » de la table, sinon le clone ne démarre pas", () => {
     // W16 : la requête SOQL des tâches ouvertes de Salesforce.
-    expect(LECTURES_DECLAREES).toEqual({ google_analytics: ["GOOGLE_ANALYTICS_RUN_REPORT"], salesforce: ["SALESFORCE_RUN_SOQL_QUERY"] });
+    // A9 : le temps par client de Harvest (test/workflows-a9.test.ts).
+    expect(LECTURES_DECLAREES).toEqual({ google_analytics: ["GOOGLE_ANALYTICS_RUN_REPORT"], salesforce: ["SALESFORCE_RUN_SOQL_QUERY"], harvest: ["HARVEST_REPORT_TIME_BY_CLIENT"] });
     expect(() => lecturesDeclareesValides(GESTES, LECTURES_DECLAREES)).not.toThrow();
     // Un outil qu'aucun geste n'appelle, le même outil sous une autre application, un outil d'un geste « engager ».
     expect(() => lecturesDeclareesValides(GESTES, { google_analytics: ["GOOGLE_ANALYTICS_RUN_REALTIME_REPORT"] })).toThrow(GestesInvalides);

@@ -1,12 +1,12 @@
 import { redirect } from "next/navigation";
-import { peut, voitReglesAlertes } from "@/lib/admin/acces";
+import { peut } from "@/lib/admin/acces";
 import { gardePage } from "@/lib/admin/garde";
 
-// L'adresse d'avant : les liens des e-mails d'alerte (atelier) y mènent. Ce qui demande un regard est dans Santé
-// (06.12.2026) ; sans clients.voir, les règles des alertes dans les Réglages (périmètre complet), sinon la Vue d'ensemble.
+// L'adresse des e-mails d'alerte envoyés avant le 18.12.2026 (atelier/alertes.py mène depuis à /admin/sante) : Santé pour
+// qui voit les clients, la Vue d'ensemble sinon.
 export default async function AlertesAvant() {
   const a = await gardePage();
-  redirect(peut(a, "clients.voir") ? "/admin/sante" : voitReglesAlertes(a) ? "/admin/reglages/alertes" : "/admin");
+  redirect(peut(a, "clients.voir") ? "/admin/sante" : "/admin");
 }
 
 export const instant = false;

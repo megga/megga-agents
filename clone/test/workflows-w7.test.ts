@@ -239,7 +239,10 @@ describe("la table de W7 : relue au chargement", () => {
       ],
       formulaires_enquetes__reponses: [
         ["formulaire"],
-        { typeform: { outil: "TYPEFORM_GET_FORM_RESPONSES", version: "20261201_00", champs: { formulaire: "form_id" }, constantes: { page_size: 25, "response_type.0": "completed" }, formulaires_typeform: ["form_id"] } },
+        { typeform: { outil: "TYPEFORM_GET_FORM_RESPONSES", version: "20261201_00", champs: { formulaire: "form_id" }, constantes: { page_size: 25, "response_type.0": "completed" }, formulaires_typeform: ["form_id"], coupe: "typeform_reponses" },
+          // Le lot A7 : Formbricks, et la coupe de Typeform (test/workflows-a7.test.ts).
+          formbricks: { outil: "list_responses_ai", champs: { formulaire: "surveyId" }, constantes: { limit: 25, order: "desc" }, enquetes_formbricks: ["surveyId"], coupe: "formbricks_reponses" },
+        },
       ],
     };
     for (const [n, [entree, applications]] of Object.entries(attendus)) {
@@ -250,8 +253,10 @@ describe("la table de W7 : relue au chargement", () => {
     }
   });
 
-  it("aucun classeur, document ni dossier Google, aucune page Facebook : laissés de côté (l'alerte de budget revient en W9)", () => {
-    expect(JSON.stringify(table)).not.toMatch(/GOOGLESHEETS_|GOOGLEDOCS_|GOOGLEDRIVE_|FACEBOOK_/);
+  it("aucun dossier Google, aucune page Facebook : laissés de côté (l'alerte de budget revient en W9) ; classeurs et documents par leur adresse (G)", () => {
+    // Le bloc G : un classeur et un document Google reviennent par l'adresse que le titulaire donne, en lecture seulement
+    // (test/workflows-g.test.ts) ; leur identifiant nu reste refusé, plus bas.
+    expect(JSON.stringify(table)).not.toMatch(/GOOGLEDRIVE_|FACEBOOK_/);
     for (const n of ["reseaux_sociaux__resultats_page", "reseaux_sociaux__messages_page"]) expect(gesteDe(`geste_${n}`), n).toBeNull();
     const noms = (PARTAGES as Json[]).map((x) => x.nom);
     for (const n of ["ajouter-ligne-tableur", "rapport-tableur", "document-modele", "resultats-page", "brouillons-messages-page"])
@@ -298,6 +303,8 @@ describe("la table de W7 : relue au chargement", () => {
       // N2 : la liste Brevo, le groupe, l'adresse et le nom d'expéditeur MailerLite d'un brouillon de campagne.
       "proprietaires_github", "depots_github", "uuids", "bases_airtable", "tables_airtable", "lignes_airtable", "listes_brevo", "groupes_mailerlite", "expediteurs_mailerlite", "noms_expediteur_mailerlite", "litiges", "audiences_mailchimp",
       "documents_pandadoc", "destinataires_pandadoc", "roles_pandadoc",
+      // Le bloc P du plan 29 : la personne de Pipedrive, d'une fiche lue (test/workflows-pipedrive.test.ts).
+      "personnes_pipedrive", "affaires_pipedrive",
       // W16 : la fiche, l'affaire et l'étape de HubSpot (test/workflows-w16-ventes.test.ts).
       "contacts_hubspot", "affaires_hubspot", "etapes_hubspot",
       "proprietes_search_console", "formulaires_typeform",
@@ -315,6 +322,12 @@ describe("la table de W7 : relue au chargement", () => {
       "communautes_reddit", "tableaux_pinterest", "comptes_meta_ads", "annonceurs_tiktok",
       // A6 : l'espace et le dépôt Bitbucket, le poste Workable (test/workflows-a6.test.ts).
       "espaces_bitbucket", "depots_bitbucket", "shortcodes_workable",
+      // A7 : l'enquête Formbricks (test/workflows-a7.test.ts).
+      "enquetes_formbricks",
+      // W19 : l'établissement Google Business Profile (test/workflows-w19-*.test.ts).
+      "etablissements_google_business",
+      // G : l'adresse d'un classeur, le nom d'un onglet, l'adresse d'un document Google (test/workflows-g.test.ts).
+      "classeurs_google", "onglets_google", "documents_google",
     ]);
   });
 
@@ -350,7 +363,7 @@ describe("la table de W7 : relue au chargement", () => {
 
   it("les textes libres de W6 (et de W8, pour Mailchimp ; de W11, pour WordPress et PandaDoc) restent les seuls : un titre ou un corps de document Google, refusé", () => {
     expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({
-      title: ["linear", "notion", "wordpress", "microsoft_planner", "salesforce", "reddit", "pinterest"], description: ["linear", "clickup", "jira", "capsule_crm", "dynamics365", "pinterest"], markdown: ["notion"], uncategorized_text: ["stripe"],
+      title: ["linear", "notion", "wordpress", "pipedrive", "microsoft_planner", "salesforce", "reddit", "pinterest", "ghost"], description: ["linear", "zendesk", "clickup", "jira", "capsule_crm", "dynamics365", "pinterest"], markdown: ["notion"], uncategorized_text: ["stripe"],
       settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"], message: ["pandadoc"],
       // N2 : le nom d'une campagne Brevo ou MailerLite, et le texte d'aperçu de Brevo.
       name: ["brevo", "mailerlite", "pandadoc", "trello", "asana", "clickup", "coda", "dynamics365"], preview_text: ["brevo"],
@@ -363,6 +376,8 @@ describe("la table de W7 : relue au chargement", () => {
       dealname: ["hubspot"], note_text: ["dynamics365"],
       // A4 : le texte et le titre d'un post Reddit, la description et le titre d'une épingle (test/workflows-a4.test.ts).
       text: ["reddit"],
+      // A7 : le corps d'un article Ghost (test/workflows-a7.test.ts).
+      html: ["ghost"],
     });
     const geste = (libre: string) => () =>
       lireGeste("documents_notes__essai", {
@@ -716,7 +731,8 @@ describe("l'horloge, une valeur de MEGGA", () => {
 describe("les workflows de W7 : relus au chargement", () => {
   it("chacun recopié sous ses spécialistes, réservé au titulaire, lit en premier ; le premier spécialiste porte la copie du clone", () => {
     const specialistes: Record<string, string[]> = {
-      "rapport-positions": ["marketing-seo-specialist", "marketing-aeo-foundations", "marketing-agentic-search-optimizer"],
+      // Le bloc RF du plan 29 retire marketing-agentic-search-optimizer.
+      "rapport-positions": ["marketing-seo-specialist", "marketing-aeo-foundations"],
       // Un spécialiste rattaché en fin de liste (workflows-rattachements.test.ts).
       "synthese-enquete": ["product-feedback-synthesizer", "design-ux-researcher", "organizational-psychologist", "legal-client-intake"],
     };
@@ -833,7 +849,7 @@ describe("le rapport des positions", () => {
         const avant = compte();
         await executerOutil(
           vm, { type: "outil", id: crypto.randomUUID(), nom, entree: { site_url: site, start_date: "2026-11-01", end_date: "2026-12-01" } }, [{ ...def, genre }],
-          "mission", "w7-genre", [], false, false, undefined, undefined, undefined, undefined, ["site_url"],
+          "mission", "w7-genre", [], false, false, undefined, undefined, undefined, undefined, [{ chemin: "site_url", forme: "proprietes_search_console" }],
         );
         n.push(compte() - avant);
       }

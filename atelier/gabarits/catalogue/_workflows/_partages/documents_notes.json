@@ -1,7 +1,7 @@
 [
   {
     "nom": "compte-rendu-document",
-    "specialistes": ["project-management-meeting-notes-specialist", "specialized-chief-of-staff", "project-manager-senior", "product-manager", "project-management-studio-producer", "ma-integration-manager", "change-management-consultant"],
+    "specialistes": ["project-management-meeting-notes-specialist", "specialized-chief-of-staff", "project-manager-senior", "product-manager", "project-management-studio-producer", "ma-integration-manager", "change-management-consultant", "project-management-project-shepherd"],
     "workflow": {
       "description": "Le compte rendu d'une réunion dans un document : voir la réunion dans l'agenda, rédiger le compte rendu d'après les notes données, proposer de le créer comme page dans l'outil de notes branché, sous la page donnée.",
       "metadata": { "version": 1, "source": "MEGGA" },
@@ -85,7 +85,7 @@
         "type": "object",
         "properties": {
           "document": { "type": "string", "description": "Only when the user gave the document id of the application: as the user wrote it." },
-          "page": { "type": "string" },
+          "page": { "type": "string", "description": "The page ID, or the address of the Google document (https://docs.google.com/document/d/...), copied exactly from the user's message." },
           "sujet": { "type": "string" },
           "application": { "type": "string", "description": "Only when the user named which connected application to use: its short name, as the user wrote it." }
         },
@@ -155,7 +155,11 @@
       "specialized-chief-of-staff",
       "resume-tailor",
       "testing-workflow-optimizer",
-      "sales-proposal-strategist"
+      "sales-proposal-strategist",
+      "design-ux-researcher",
+      "marketing-pr-communications-manager",
+      "product-feedback-synthesizer",
+      "specialized-developer-advocate"
     ],
     "workflow": {
       "description": "Rédiger un document : l'écrire d'après la demande et les éléments donnés, sans rien inventer, proposer de le créer comme page dans l'outil de notes branché, sous la page donnée.",

@@ -17,18 +17,21 @@ export const ZONES: Record<Zone["nom"], Zone> = {
 export type Choix = { zone: Zone } | { refus: string };
 
 /**
- * La zone d'un pays, si elle est ouverte ; sinon un refus, jamais une liste d'attente (Julien, 01.12.2026). La Suisse n'a
- * pas encore sa zone : ses titulaires vont en Europe s'ils l'acceptent (la Suisse reconnaît la protection de l'UE).
+ * La zone d'un pays ; sinon un refus, jamais une liste d'attente (Julien, 01.12.2026). Tous les pays sont ouverts (Julien,
+ * 17.12.2026) : l'Union européenne et l'EEE vont en Europe ; les États-Unis dans leur zone si elle est ouverte ; tout autre
+ * pays, la Suisse comprise, va en Europe avec l'accord du titulaire pour l'Union européenne (que les conditions acceptées et la
+ * politique, § 7, donnent à l'inscription), sinon il est refusé.
  */
 export function zoneDe(pays: string, ouvertes: string[], accordUe = false): Choix {
   const p = pays.toUpperCase();
-  let nom: Zone["nom"] | null = null;
+  if (!/^[A-Z]{2}$/.test(p)) return { refus: "pays non ouvert" };
+  let nom: Zone["nom"];
   if (UE_EEE.has(p)) nom = "europe";
-  else if (p === "US") nom = "etats-unis";
-  else if (p === "CH") {
-    if (!accordUe) return { refus: "pays non ouvert : la Suisse demande l'accord pour l'Union européenne" };
+  else if (p === "US" && ouvertes.includes("etats-unis")) nom = "etats-unis";
+  else {
+    if (!accordUe) return { refus: "pays non ouvert : l'accord pour l'Union européenne est attendu" };
     nom = "europe";
   }
-  if (!nom || !ouvertes.includes(nom)) return { refus: "pays non ouvert" };
+  if (!ouvertes.includes(nom)) return { refus: "pays non ouvert" };
   return { zone: ZONES[nom] };
 }

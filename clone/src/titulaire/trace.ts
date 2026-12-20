@@ -3,8 +3,7 @@
 //
 // Repris du lot 1 du noyau : la structure seule. Une étape dit son genre (tour, outil, reprise, fin), le nom d'un outil ou
 // d'un palier, la décision et ses heures ; jamais un texte, un argument, un résultat ni un message d'erreur. Gardée 30 jours,
-// dans l'export du titulaire (son droit d'accès, choix de Julien du 03.12.2026), effacée avec l'agent et avec le compte. Le
-// flux de la conversation (flux.ts) lit les mêmes étapes.
+// dans l'export du titulaire (son droit d'accès, choix de Julien du 03.12.2026), effacée avec l'agent et avec le compte.
 
 import type { Magasin } from "./magasin";
 
@@ -27,13 +26,13 @@ export interface Etape {
   debut?: number;
 }
 
-/** Ce que le flux reçoit d'une étape : la même ligne que la table. */
+/** Une étape telle qu'elle est écrite et journalisée : la même ligne que la table. */
 export type EtapeSignalee = { trace: string; tache: string; agent: number; genre: GenreEtape; nom: string | null; decision: string | null; duree: number };
 
 /** Un identifiant de MEGGA : lettres, chiffres, « _ », « - », « : », « . », 80 signes au plus ; sinon rien. */
 const ident = (v: string | undefined) => (v && /^[\w:.-]{1,80}$/.test(v) ? v : null);
 
-/** Écrire une étape, la journaliser et la signaler au flux ouvert (s'il y en a un). Ne fait jamais échouer la tâche. */
+/** Écrire une étape et la journaliser. Ne fait jamais échouer la tâche. */
 export function etape(m: Magasin, e: Etape): void {
   const maintenant = Date.now();
   const debut = e.debut ?? maintenant;
@@ -45,7 +44,6 @@ export function etape(m: Magasin, e: Etape): void {
         ligne.trace, ligne.tache, ligne.agent, ligne.genre, ligne.nom, ligne.decision, debut, ligne.duree,
       );
     console.log(JSON.stringify({ instance: "etape", ...ligne }));
-    m.signaler?.(ligne);
   } catch {
     // Une trace n'arrête jamais le travail.
   }

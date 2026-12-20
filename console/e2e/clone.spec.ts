@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { reglerJauge } from "./autonomie";
+import { connecterDepuisApplications, continuer, pageConnectee } from "./applications";
 import { fenetre } from "./fenetre";
 
 // Le parcours de bout en bout du clone (lot C2.5, docs/clone-agent/08 ; l'onboarding du lot 6 de l'audit à la place de
@@ -44,10 +45,6 @@ async function capture(page: Page, nom: string) {
   if (process.env.E2E_CAPTURES) await page.screenshot({ path: `${process.env.E2E_CAPTURES}/${nom}.png`, fullPage: false });
 }
 
-async function confirmer(page: Page, action: string) {
-  await fenetre(page).getByRole("button", { name: action }).click();
-}
-
 const titre = (page: Page) => page.getByRole("heading", { level: 1 });
 
 test("de l'inscription au clone choisi, au portrait et au premier compte branché, sans aide, en moins de 15 minutes", async ({ page }) => {
@@ -63,7 +60,7 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();
-  await page.getByRole("menuitem", { name: "France" }).click();
+  await page.getByRole("option", { name: "France" }).click();
   // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
   await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
   await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
@@ -131,18 +128,23 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   expect(await avatar.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true);
   await capture(reprise, "2-logiciel");
 
-  // Le premier compte : branché par la personne elle-même, depuis Mes comptes, par l'écran de Google (ici, le faux).
-  await reprise.goto(`${APP}/clone/comptes`);
-  await reprise.getByTestId("brancher-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
-  // L'accord exprès d'une boîte mail (lot 1 de l'audit) : le geste attend la case.
-  await fenetre(reprise).getByLabel(/J'accepte que mon clone lise mes e-mails/).check({ force: true });
-  await confirmer(reprise, "Connecter Gmail");
-  await expect(reprise.getByTestId("lecture-gmail")).toContainText("Gmail connecté");
-  await expect(reprise.getByTestId("compte-google")).toContainText("camille@gmail.example");
+  // Le premier compte : branché par la personne elle-même, depuis Applications, par l'écran de Google (ici, le faux).
+  // Applications (la toile) : la ligne de Gmail, la fenêtre « Se connecter à Gmail » et l'accord exprès d'une boîte mail
+  // (lot 1 de l'audit), que « Continuer » attend.
+  await connecterDepuisApplications(reprise, APP, "gmail", "Gmail", true);
+  await continuer(reprise, APP);
+  await expect(await pageConnectee(reprise, APP, "gmail", "Gmail")).toContainText("camille@gmail.example");
   await capture(reprise, "3-comptes");
 
-  // Le portrait : le travail dit à l'onboarding.
+  // Une ancienne adresse (un favori d'avant N1) : la page introuvable du logiciel, sous sa coquille, et non celle de la console.
   await reprise.goto(`${APP}/clone/portrait`);
+  await expect(reprise.getByRole("heading", { name: "Page introuvable" })).toBeVisible();
+  await expect(reprise.getByRole("navigation", { name: "Vos agents" })).toBeVisible();
+  await expect(reprise.getByRole("link", { name: "Retour à l'accueil" })).toHaveAttribute("href", "/clone");
+  await capture(reprise, "2b-introuvable");
+
+  // Le portrait : le travail dit à l'onboarding.
+  await reprise.goto(`${APP}/clone/reglages/portrait`);
   await expect(reprise.getByTestId("portrait")).toContainText("Graphiste indépendante à Lausanne.");
 
   // Le portrait et le premier compte branché : le but de C2, chronométré.
@@ -169,7 +171,7 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   await expect(reprise.locator("body")).not.toContainText("Tournesol");
 
   // L'autonomie : la jauge des mails, réglée au clic, sans confirmation (règle de Julien du 26.11.2026), gardée.
-  await reprise.goto(`${APP}/clone/autonomie`);
+  await reprise.goto(`${APP}/clone/reglages/autonomie`);
   await reglerJauge(reprise, "mails", "Agir et rendre compte");
   await reprise.reload();
   await expect(reprise.getByTestId("jauge-mails").getByRole("radio", { name: "Agir et rendre compte" })).toHaveAttribute("aria-checked", "true");

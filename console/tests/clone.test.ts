@@ -5,12 +5,8 @@ import { VERSIONS } from "@/lib/accords";
 import { optionsAuth, sessionDeClonePermise } from "@/lib/auth";
 import { POST as demanderCode } from "@/app/api/clone/code/route";
 import { POST as deconnecter } from "@/app/api/clone/deconnexion/route";
-import PageAide from "@/app/clone/(logiciel)/aide/page";
-import PageBrouillons from "@/app/clone/(logiciel)/brouillons/page";
-import PageQuestions from "@/app/clone/(logiciel)/questions/page";
 import { ContenuReglages } from "@/app/clone/(logiciel)/reglages/contenu";
 import PageSecuriteClone from "@/app/clone/(logiciel)/securite/page";
-import PageSources from "@/app/clone/(logiciel)/sources/page";
 import { gardeClone } from "@/lib/clone-garde";
 import { ENTETE_CLONE, estClone, inscriptionsDefaites, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
 import { purgerAttentes } from "@/lib/fournisseurs";
@@ -127,10 +123,9 @@ describe("l'inscription d'un clone", () => {
 
   it("refuse sans rien créer : champs, accords, courriel déjà pris, porte absente", async () => {
     const cas: [Record<string, unknown>, number, string][] = [
+      // Tous les pays sont ouverts (17.12.2026) : seul un code inconnu est refusé avant la porte.
       [{ ...CORPS, pays: "ZZ" }, 400, TC.erreurChamps],
-      // Les pays non ouverts ne sont plus proposés (pas de liste d'attente) : refusés avant la porte.
-      [{ ...CORPS, pays: "US" }, 400, TC.erreurChamps],
-      [{ ...CORPS, pays: "JP" }, 400, TC.erreurChamps],
+      [{ ...CORPS, pays: "fr" }, 400, TC.erreurChamps],
       [{ ...CORPS, prenom: "" }, 400, TC.erreurChamps],
       [{ ...CORPS, motDePasse: "court" }, 400, TC.erreurMotDePasseCourt],
       [{ ...CORPS, accordConditions: false }, 400, TC.erreurChamps],
@@ -312,8 +307,6 @@ describe("l'inscription d'un clone", () => {
   it("Aide : l'identifiant de support, tiré à la première visite, puis le même (lot 4 de l'audit)", async () => {
     const aide = () => ContenuReglages({ chemin: ["aide"], recherche: {}, pleinePage: false });
     await expect(aide()).rejects.toThrow("redirect:/connexion");
-    // L'adresse d'avant mène à la section des Réglages.
-    await expect(PageAide()).rejects.toThrow("redirect:/clone/reglages/aide");
     etat.session = { user: { id: "u1", name: "Ondine", twoFactorEnabled: false } };
     await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES ('u1', 't1', 'europe', 'x')");
     expect(await aide()).toBeTruthy();
@@ -322,12 +315,6 @@ describe("l'inscription d'un clone", () => {
     expect(identifiant).toMatch(/^MG-[2-9A-HJKMNP-TV-Z]{4}-[2-9A-HJKMNP-TV-Z]{4}$/);
     await aide();
     expect(await lu()).toEqual([identifiant]);
-  });
-
-  it("Questions, Brouillons, Mes sources : leurs adresses d'avant mènent à leur place (Q12 de l'audit)", async () => {
-    await expect(PageQuestions()).rejects.toThrow("redirect:/clone/apprendre");
-    await expect(PageBrouillons()).rejects.toThrow("redirect:/clone/a-valider");
-    await expect(PageSources()).rejects.toThrow("redirect:/clone/reglages/applications/gmail");
   });
 
   it("un lien qui ne s'écrit pas défait le compte et le titulaire", async () => {

@@ -60,6 +60,7 @@ BIENS = {
 }
 ANNONCES = [
     {"slug": "cologny-villa-lac", "reference": "G8LR2DW8", "titre": "Villa contemporaine avec vue sur le lac", "localite": "Cologny",
+     "adresse": "Chemin du Lac 12, 1223 Cologny",
      "prix": "CHF 9’500’000", "courtier": "greg", "enLigne": True, "categorie": "Villa", "transaction": "vente", "chambres": 5},
     {"slug": "marbella-villa-olie", "reference": "MBOL1E00", "titre": "Villa andalouse avec piscine", "localite": "Marbella",
      "prix": "EUR 4’200’000", "courtier": "greg", "enLigne": True, "categorie": "Villa", "transaction": "vente"},
@@ -102,7 +103,8 @@ class FauxSite:
             if a is None:
                 return httpx.Response(404, json={"erreur": "annonce inconnue"})
             if m.group(2) == "/fiche":
-                return httpx.Response(200, json={"fiche": {"titre": a["titre"], "adresse": a["localite"], "prix": a.get("prix", ""),
+                return httpx.Response(200, json={"fiche": {"titre": a["titre"], "adresse": a.get("adresse") or a["localite"],
+                                                           "prix": a.get("prix", ""), "description": a.get("description") or [],
                                                            "chiffres": [{"libelle": "Chambres", "valeur": "5"}]}})
             if m.group(2) == "/acces":
                 return httpx.Response(200, json=self.acces.get(a["slug"], {"prive": False}))
@@ -530,10 +532,12 @@ def test_le_choix_du_courtier_part_au_partenaire(monde, monkeypatch):
     # La fiche : composée par le service de fiche (remplacé ici), déposée chez Meta, envoyée au partenaire
     vus = []
 
-    async def fiche(s, compte, slug, version, langue, sans_prix, maximum=None, choisir=True):
+    async def fiche(s, compte, slug, version, langue, sans_prix, maximum=None, choisir=True, commune=""):
         vus.append((compte, slug, version, sans_prix, maximum))
+        communes.append(commune)
         return b"%PDF", "villa.pdf", {}
 
+    communes = []
     monkeypatch.setattr(reseau_mod, "fiche_du_site", fiche)
     run(_partenaire_cherche(monde, reference="MBOL1E00"))
     _, _, _, ids = monde.exp.pour(GREG)[-1]
@@ -541,6 +545,8 @@ def test_le_choix_du_courtier_part_au_partenaire(monde, monkeypatch):
     assert r == "Envoyé à Marc Dupont : la fiche partenaire (sans prix, anonyme), pour la référence MBOL1E00."
     # 11 photos au plus, comme avant le 26.11.2026 : la fiche du courtier porte désormais toutes les photos du bien
     assert vus == [("greg@agence.ch", "marbella-villa-olie", "anonyme", True, 11)]
+    # La rue ne part jamais à un partenaire (18.12.2026) : la fiche anonyme porte la commune du bien.
+    assert communes and communes[0]
     assert monde.exp.pour(MARC, "document")[-1][2:] == ("villa.pdf", "MEDIA1")
     assert "le courtier lui a fait envoyer la fiche du bien" in run(monde.relations.reseau.contexte_partenaire(MARC))
     # Un partenaire retiré entre-temps ne reçoit rien
@@ -549,6 +555,19 @@ def test_le_choix_du_courtier_part_au_partenaire(monde, monkeypatch):
     monde.partenaires.retirer(MARC)
     assert "n'est plus dans tes partenaires" in run(toucher(ids[2]))
 
+
+
+def test_la_fiche_normale_d_un_partenaire_porte_la_commune(monde, monkeypatch):
+    # La fiche normale (à la marque, avec le prix) part à un partenaire sans la rue : la commune à la place (18.12.2026)
+    composees = _fiche_composee(monde, monkeypatch)
+    monde.partenaires.inscrire(MARC, "Marc Dupont", GREG)
+    run(_partenaire_cherche(monde, reference="G8LR2DW8"))
+    _, _, _, ids = monde.exp.pour(GREG)[-1]
+    monde.ecrit(GREG, MARC)
+    r = run(monde.relations.reseau.choisir(GREG, "gestionnaire", next(i for i in ids if i.endswith(":0:normale"))))
+    assert r == "Envoyé à Marc Dupont : la fiche normale, pour la référence G8LR2DW8."
+    fiche, version, sans_prix = composees[-1]
+    assert version == "marque" and not sans_prix and fiche["adresse"] == "Cologny" and "Chemin du Lac" not in json.dumps(fiche)
 
 
 def test_une_fiche_refusee_n_invite_pas_a_reessayer(monde, monkeypatch):
@@ -634,8 +653,9 @@ def test_un_bien_qui_entre_en_ligne(monde):
 def test_le_visiteur_voit_les_biens_publics(monde):
     r = run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v1"), type="maison"))
     assert "MBOL-1E00 | Villa à vendre, Marbella, 4 chambres, 300 m² | EUR 4’200’000 | https://fspmarbella.com/property/marbella-villa-olie" in r
-    assert "G8LR-2DW8 | Villa à vendre, Cologny" in r and "| présenté par le courtier, sans prix ni lien" in r
-    assert "9’500’000" not in r and "Chemin du Lac" not in r
+    # Un bien d'un site sous mot de passe : son prix exact, sans lien ni adresse (décision du 18.12.2026)
+    assert "G8LR-2DW8 | Villa à vendre, Cologny, 5 chambres, 420 m², terrain 2’000 m² | Vue sur le lac, Piscine | CHF 9’500’000" in r
+    assert "Chemin du Lac" not in r and "property/cologny" not in r and "sans prix" not in r
     r = run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v1"), reference="OFFM0001"))
     assert "présenté par le courtier, de vive voix" in r
     with pytest.raises(ValueError, match="visiteurs"):
@@ -796,14 +816,20 @@ def test_la_fourchette_ne_nomme_que_les_cases_unies(monde, monkeypatch):
     # Les maisons seules : la fourchette des maisons de Cologny, jamais celle des appartements
     assert _resume(run(f(Tour(VISITEUR, "v3"), type="maison", communes=["Cologny"]))).endswith(
         "à Cologny, les maisons vont de CHF 6’800’000 à 48’000’000.")
-    # Cologny et ses voisines : Vandœuvres n'a que deux maisons chiffrées, sa case est écartée et ne se nomme pas
+    # Cologny et ses voisines : Vandœuvres n'a que deux maisons chiffrées, sa case est écartée et ne se nomme pas ; le
+    # visiteur a le prix de chaque bien (18.12.2026), seul le bien vraiment sans prix est « sur demande »
     r = _resume(run(f(Tour(VISITEUR, "v4"), communes=["Cologny", "Vandœuvres", "Collonge-Bellerive"])))
     assert r == ("Résumé : à Cologny ou Vandœuvres ou Collonge-Bellerive, 15 biens à vendre ; 10 maisons et 5 appartements ; de 3 à 8 "
-                 "chambres ; à Cologny, les appartements et maisons vont de CHF 2’100’000 à 48’000’000 ; autres prix sur demande.")
-    # Vandœuvres seule : aucune case d'au moins trois biens chiffrés, rien que « prix sur demande »
+                 "chambres ; à Cologny, les appartements et maisons vont de CHF 2’100’000 à 48’000’000 ; 1 prix sur demande.")
+    # Vandœuvres seule : aucune case d'au moins trois biens chiffrés ; ni fourchette, ni « prix sur demande » d'une commune
+    # dont chaque bien montré a son prix
     r = run(f(Tour(VISITEUR, "v5"), communes=["Vandœuvres"]))
-    assert _resume(r) == "Résumé : à Vandœuvres, 3 biens à vendre ; 3 maisons ; de 3 à 8 chambres ; prix sur demande."
+    assert _resume(r) == "Résumé : à Vandœuvres, 3 biens à vendre ; 3 maisons ; de 3 à 8 chambres ; 1 prix sur demande."
     assert reseau_mod.SUR_LA_FOURCHETTE not in r and "vont de" not in r
+    assert "VANM-0001 | Villa à vendre, Vandœuvres, 5 chambres | CHF 5000000" in r and "VANM-0003 | Villa à vendre, Vandœuvres, 5 chambres | prix sur demande" in r
+    # Sans le prix de chaque bien (ligne_resume seule), une case écartée se dit encore « prix sur demande »
+    rr = reseau_mod.resume_de({"resume": {"total": 2, "types": {"maison": 2}, "prix": [], "prix_ecartes": True, "sur_demande": 0}})
+    assert reseau_mod.ligne_resume(rr).endswith("; prix sur demande.") and reseau_mod.ligne_resume(rr, par_bien=True) == "Résumé : 2 biens ; 2 maisons."
 
 
 def test_la_fourchette_d_une_gestion_ancienne(monde, monkeypatch):
@@ -894,11 +920,11 @@ def test_le_resume_sans_prix_ni_chambres(monde, monkeypatch):
                                                                      "chambres": None})
     r = run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v1"), reference="COLO0000"))
     assert r.splitlines()[0] == "Résumé : 1 bien ; 1 maison ; 1 prix sur demande."
-    # Des biens chiffrés, mais aucune fourchette : « prix sur demande », jamais un silence qui laisse croire qu'il n'y a rien
+    # Des biens chiffrés, mais aucune fourchette : le visiteur a le prix de chaque bien, le résumé n'en dit pas « sur demande »
     _douze_a_cologny(monde, monkeypatch, total=1, rendus=1, resume={"total": 1, "types": {"maison": 1}, "prix": [], "sur_demande": 0,
                                                                      "chambres": None})
     assert run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v3"), reference="COLO0000")).splitlines()[0] == (
-        "Résumé : 1 bien ; 1 maison ; prix sur demande.")
+        "Résumé : 1 bien ; 1 maison.")
     # Un résumé illisible ne casse rien : le compte d'avant
     _douze_a_cologny(monde, monkeypatch, resume={"total": "treize"})
     r = run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v2"), communes=["Cologny"]))
@@ -1034,7 +1060,8 @@ def test_les_consignes_du_resume():
     a = visiteurs.CONSIGNES_ACCUEIL
     assert "jamais comme le prix des biens trouvés" in a and "« à Cologny, les maisons et appartements vont de … »" in a
     assert "sauf à une question de nombre ou de stock, où chercher_biens part sans budget et sur la seule commune demandée, sans ses voisines" in a
-    assert "la fourchette du Résumé, elle, se dit" in a and "prix non public" not in a
+    assert "le prix exact (« un appartement à Cologny, 4,5 millions, 200 m², 3 chambres »)" in a and "prix non public" not in a
+    assert "Jamais l'adresse d'un bien, ni sa rue, ni son numéro" in a and "un bien suisse" not in a
     # Les descriptions des deux outils de recherche le disent aussi
     for outils in (visiteurs.Visiteurs.outils_visiteur, reseau_mod.Reseau.outils_partenaire):
         import inspect
@@ -1415,8 +1442,9 @@ def test_envoyer_a_un_contact(monde):
         with pytest.raises(ValueError, match="aucun envoi"):
             await o["confirmer_envoi"](Tour(GREG, "g3"))
         # Un bien verrouillé : le mot de passe ne passe jamais par le modèle
-        monde.site.acces["cologny-villa-lac"] = {"prive": True, "motDePasse": "Lac-2026"}
-        secret = await o["envoyer_a_un_contact"]("+41790000020", Tour(GREG, "g4"), slug="cologny-villa-lac")
+        # Un bien verrouillé d'un site public : le mot de passe ne passe jamais par le modèle
+        monde.site.acces["marbella-villa-olie"] = {"prive": True, "motDePasse": "Lac-2026"}
+        secret = await o["envoyer_a_un_contact"]("+41790000020", Tour(GREG, "g4"), slug="marbella-villa-olie")
         # Hors des 24 heures, sans modèle d'ouverture : rien ne part
         await o["envoyer_a_un_contact"]("+41790000021", Tour(GREG, "g5"), texte="Bonjour.")
         ferme = await o["confirmer_envoi"](Tour(GREG, "g6"))
@@ -1424,11 +1452,185 @@ def test_envoyer_a_un_contact(monde):
 
     pret, fait, secret, ferme, _ = run(essai())
     assert "--- début du message ---\nBonjour Paul, voici la villa dont je vous parlais.\n\nVilla contemporaine avec vue sur le lac" in pret
-    assert "https://fourseasonsproperties.ch/property/cologny-villa-lac" in pret and fait.startswith("Message envoyé à Paul Roux")
+    # Un bien d'un site sous mot de passe : titre, commune, chiffres, prix ; ni lien ni mot de passe (18.12.2026)
+    assert "property/" not in pret and "CHF 9’500’000" in pret and fait.startswith("Message envoyé à Paul Roux")
     assert monde.exp.pour("+41790000020", "texte")[0][2].startswith("Bonjour Paul, voici la villa")
     assert "Lac-2026" not in secret and "Mot de passe : Lac-2026" in monde.exp.pour(GREG, "texte")[-1][2]
     assert ferme.startswith("+41790000021 n'a pas écrit depuis 24 heures, et aucun modèle d'ouverture") and monde.exp.pour("+41790000021") == []
     assert monde.etats.lire(GREG, "envois")["n"] == 1
+
+
+def test_l_annonce_part_sans_la_rue(monde):
+    """Décision du 18.12.2026 : l'adresse d'un bien ne part jamais à un client ; la commune, oui."""
+    o = monde.o
+
+    async def essai():
+        monde.conversations()
+        monde.ecrit(GREG, "+41790000020")
+        pret = await o["envoyer_a_un_contact"]("+41790000020", Tour(GREG, "g1"), nom="Paul Roux", slug="cologny-villa-lac")
+        fait = await o["confirmer_envoi"](Tour(GREG, "g2"))
+        return pret, fait
+
+    pret, fait = run(essai())
+    recu = monde.exp.pour("+41790000020", "texte")[-1][2]
+    assert recu.splitlines()[:2] == ["Villa contemporaine avec vue sur le lac", "Cologny"] and "Chemin du Lac" not in recu
+    assert "Chemin du Lac" not in pret and "1223" not in recu and fait.startswith("Message envoyé")
+
+
+def _fiche_composee(monde, monkeypatch):
+    """Le compositeur de la fiche remplacé : chaque fiche qu'il reçoit est notée."""
+    from packs.immobilier import fiche as fiches
+
+    composees = []
+
+    async def composer(fiche, photos, modele, version="marque", sans_prix=False, marque=""):
+        composees.append((fiche, version, sans_prix))
+        return fiches.Fiche(b"%PDF-1.7 fiche")
+
+    monkeypatch.setattr(fiches, "composer", composer)
+    monde.s.modele_fiche = "fiche"
+    return composees
+
+
+def test_la_fiche_pdf_part_au_client_au_oui_du_courtier(monde, monkeypatch):
+    composees = _fiche_composee(monde, monkeypatch)
+    o = monde.o
+    monde.partenaires.inscrire(MARC, "Marc Dupont", GREG)
+    monde.bloques.bloquer("+41790000030", GREG)
+
+    async def essai():
+        c = monde.conversations()
+        monde.ecrit(GREG, VISITEUR)
+        # Jamais à un gestionnaire, un partenaire ni un numéro bloqué ; jamais sans le bien
+        for numero, erreur in ((JULIEN, "gestionnaire"), (MARC, "partenaire"), ("+41790000030", "bloqué")):
+            with pytest.raises(ValueError, match=erreur):
+                await o["envoyer_a_un_contact"](numero, Tour(GREG, "g1"), reference="G8LR-2DW8", fiche=True)
+        with pytest.raises(ValueError, match="fiche : avec l'annonce"):
+            await o["envoyer_a_un_contact"](VISITEUR, Tour(GREG, "g1"), texte="Bonjour.", fiche=True)
+        assert monde.exp.pour(VISITEUR) == [] and composees == []
+        pret = await o["envoyer_a_un_contact"](VISITEUR, Tour(GREG, "g1"), nom="Anna", reference="G8LR-2DW8", fiche=True,
+                                               texte="Bonjour Anna, voici la fiche de la villa.")
+        avant = list(monde.exp.pour(VISITEUR))
+        # Le oui se donne au message suivant, jamais dans le même
+        with pytest.raises(ValueError, match="pas encore répondu"):
+            await o["confirmer_envoi"](Tour(GREG, "g1"))
+        fait = await o["confirmer_envoi"](Tour(GREG, "g2"))
+        await fini(c)
+        return pret, avant, fait
+
+    pret, avant, fait = run(essai())
+    # L'aperçu : la fiche exacte, dans la conversation du courtier ; rien n'est parti au client avant le oui
+    assert avant == [] and "la fiche PDF anonyme qui partira vient d'arriver dans la conversation" in pret
+    assert monde.exp.pour(GREG, "document")[-1][2] == "villa-contemporaine-avec-vue-sur-le-lac.pdf"
+    fiche, version, sans_prix = composees[-1]
+    # Anonyme, avec son prix, et la commune à la place de l'adresse
+    assert version == "anonyme" and not sans_prix and fiche["adresse"] == "Cologny" and fiche["contact"] is None and fiche["reference"] is None
+    assert "Chemin du Lac" not in json.dumps(fiche, ensure_ascii=False)
+    recus = monde.exp.pour(VISITEUR)
+    assert [e[0] for e in recus] == ["texte", "document"] and recus[0][2] == "Bonjour Anna, voici la fiche de la villa."
+    assert recus[1][3] == "MEDIA1" and fait.startswith("Message envoyé à Anna") and monde.etats.lire(GREG, "envois")["n"] == 1
+    # Son agent sait que la fiche lui est partie
+    assert "La fiche PDF du bien lui a été envoyée" in monde.etats.lire(VISITEUR, "visiteur")["messages"][-1]["texte"]
+
+
+def test_la_fiche_qui_nomme_la_rue_ne_part_pas(monde, monkeypatch):
+    composees = _fiche_composee(monde, monkeypatch)
+    villa = dict(ANNONCES[0], description=["Au calme du chemin du Lac, une villa contemporaine."])
+    monkeypatch.setitem(globals(), "ANNONCES", [villa, *ANNONCES[1:]])
+
+    async def essai():
+        monde.conversations()
+        monde.ecrit(GREG, VISITEUR)
+        return await monde.o["envoyer_a_un_contact"](VISITEUR, Tour(GREG, "g1"), slug="cologny-villa-lac", fiche=True)
+
+    with pytest.raises(ValueError, match="la description nomme la rue du bien"):
+        run(essai())
+    assert composees == [] and monde.etats.lire(GREG, "envoi_a_confirmer") is None and monde.exp.pour(VISITEUR) == []
+
+
+def test_un_quartier_n_est_pas_une_rue(monde, monkeypatch):
+    # « Attique d'exception à Champel » : Champel est un quartier, la fiche part (relecture du 18.12.2026)
+    composees = _fiche_composee(monde, monkeypatch)
+    villa = dict(ANNONCES[0], adresse="Champel, 1206 Genève", titre="Attique d'exception à Champel")
+    monkeypatch.setitem(globals(), "ANNONCES", [villa, *ANNONCES[1:]])
+
+    async def essai():
+        monde.conversations()
+        monde.ecrit(GREG, VISITEUR)
+        return await monde.o["envoyer_a_un_contact"](VISITEUR, Tour(GREG, "g1"), slug="cologny-villa-lac", fiche=True)
+
+    assert "À confirmer" in run(essai()) and composees[-1][0]["adresse"] == "Cologny"
+
+
+def test_l_apercu_rate_ne_range_rien(monde, monkeypatch):
+    _fiche_composee(monde, monkeypatch)
+
+    async def en_panne(*a, **k):
+        raise RuntimeError("Meta en panne")
+
+    monkeypatch.setattr(monde.exp, "document", en_panne)
+
+    async def essai():
+        monde.conversations()
+        monde.ecrit(GREG, VISITEUR)
+        return await monde.o["envoyer_a_un_contact"](VISITEUR, Tour(GREG, "g1"), slug="cologny-villa-lac", fiche=True)
+
+    r = run(essai())
+    assert r.startswith("L'aperçu n'a pas pu partir") and monde.etats.lire(GREG, "envoi_a_confirmer") is None
+    with pytest.raises(ValueError, match="aucun envoi"):
+        run(monde.o["confirmer_envoi"](Tour(GREG, "g2")))
+
+
+def test_un_lien_qui_nomme_la_rue_ne_part_pas(monde, monkeypatch):
+    from packs.immobilier.annonces import nomme_la_rue, rue_de
+
+    assert nomme_la_rue("geneve-appartement-quai-wilson", rue_de("Quai Wilson 47, 1201 Genève", "Genève"))
+    # Un site public montre déjà l'adresse sur sa page : son lien reste, même si le slug ou le texte nomme la résidence
+    olie = dict(ANNONCES[1], adresse="Villa Olie 5, 29602 Marbella")
+    monkeypatch.setitem(globals(), "ANNONCES", [ANNONCES[0], olie, *ANNONCES[2:]])
+    r = run(monde.accueil["chercher_biens"](Tour(VISITEUR, "v1"), type="maison"))
+    assert "MBOL-1E00 | Villa à vendre, Marbella, 4 chambres, 300 m² | EUR 4’200’000" in r and "property/marbella-villa-olie" in r
+
+    async def essai():
+        monde.conversations()
+        monde.ecrit(GREG, VISITEUR)
+        pret = await monde.o["envoyer_a_un_contact"](VISITEUR, Tour(GREG, "g1"), slug="marbella-villa-olie",
+                                                     texte="Voici la villa du 5 Villa Olie.")
+        # Un bien suisse (site sous mot de passe) : un message libre qui nomme sa rue, rien n'est préparé
+        with pytest.raises(ValueError, match="ton message nomme la rue"):
+            await monde.o["envoyer_a_un_contact"](VISITEUR, Tour(GREG, "g2"), slug="cologny-villa-lac",
+                                                  texte="Voici la villa du chemin du Lac.")
+        return pret
+
+    pret = run(essai())
+    assert "property/marbella-villa-olie" in pret and "EUR 4’200’000" in pret
+
+
+def test_la_rue_d_une_adresse():
+    from packs.immobilier.annonces import rue_citee, rue_de
+
+    assert rue_de("Chemin Byron 12, 1223 Cologny", "Cologny") == ["chemin byron", "byron"]
+    # Le numéro devant, avec une lettre ou bis, la rue après la commune, le canton, l'ordre anglais
+    for adresse in ("12, chemin Byron, 1223 Cologny", "12 chemin Byron, 1223 Cologny", "Chemin Byron 12A, 1223 Cologny",
+                    "Chemin Byron 12 bis, 1223 Cologny GE", "1223 Cologny, Chemin Byron 12", "Ch. Byron 4"):
+        assert rue_de(adresse, "Cologny") == ["chemin byron", "byron"], adresse
+    assert rue_de("12 Byron Road, London", "London") == ["byron road", "byron"]
+    assert rue_citee({"titre": "Appartement ch. Byron"}, rue_de("Chemin Byron 12", "Cologny")) == "le titre"
+    assert rue_citee({"titre": "Vue rte de Thonon"}, rue_de("Route de Thonon 40", "Vésenaz")) == "le titre"
+    # Un quartier, un lieu-dit : pas une rue
+    for adresse, commune in (("Champel, 1206 Genève", "Genève"), ("Rive gauche, 1223 Cologny", "Cologny"),
+                             ("Torre Bermeja, Estepona East, Espagne", "Estepona"), ("Los Granados, Marbella", "Marbella"),
+                             ("Florissant, Genève", "Genève"), ("Petit-Saconnex", "Genève")):
+        assert rue_de(adresse, commune) == [], adresse
+    # Un nom courant seul ne bloque pas ; la forme pleine, si
+    assert rue_de("Chemin Bellevue 3", "Genève") == ["chemin bellevue"]
+    assert rue_de("Route de Thonon 40, 1222 Vésenaz", "Vésenaz") == ["route de thonon"]
+    assert rue_de("Cologny, adresse sur demande", "Cologny") == [] and rue_de("1223 Cologny", "Cologny") == []
+    assert rue_de("Cologny, address on request", "Cologny") == [] and rue_de("Chemin Byron 12 1223 Cologny", "Cologny")[0] == "chemin byron"
+    assert rue_de("Route de Cologny 10, 1223 Cologny", "Cologny") == ["route de cologny"]
+    assert rue_citee({"titre": "Appartement Byron"}, rue_de("Ch. Byron 4", "Cologny")) == "le titre"
+    assert rue_citee({"description": ["À 5 minutes de Thonon"]}, rue_de("Route de Thonon 40", "Vésenaz")) == ""
+    assert rue_citee({"details": [["Accès", "Route de Thonon"]]}, rue_de("Route de Thonon 40", "Vésenaz")) == "les détails"
 
 
 def test_le_message_d_ouverture_puis_le_texte(tmp_path):
@@ -1447,6 +1649,27 @@ def test_le_message_d_ouverture_puis_le_texte(tmp_path):
     assert "le message d'ouverture est parti" in r
     assert [e[0] for e in m.exp.pour("+41790000021")] == ["modele", "texte"]
     assert m.exp.pour("+41790000021")[0][3] == ["Paul Roux", "un message"] and m.exp.pour("+41790000021")[1][2] == "Bonjour Paul."
+
+
+def test_la_fiche_hors_des_24_heures(tmp_path, monkeypatch):
+    # Hors de la fenêtre : le modèle d'ouverture part, la fiche attend sa réponse, comme un texte
+    m = Monde(f"sqlite:///{tmp_path}/o.db", modeles_meta={"ouverture": {"nom": "fsp_ouverture"}})
+    _fiche_composee(m, monkeypatch)
+
+    async def essai():
+        c = m.conversations()
+        m.ecrit(GREG)
+        await m.o["envoyer_a_un_contact"]("+41790000021", Tour(GREG, "g1"), nom="Paul Roux", slug="cologny-villa-lac", fiche=True)
+        r = await m.o["confirmer_envoi"](Tour(GREG, "g2"))
+        avant = [e[0] for e in m.exp.pour("+41790000021")]
+        m.ecrit("+41790000021")
+        await c._rappels_differes("+41790000021")
+        return r, avant
+
+    r, avant = run(essai())
+    assert "le message d'ouverture est parti" in r and avant == ["modele"]
+    assert m.exp.pour("+41790000021")[0][3] == ["Paul Roux", "la fiche d'un bien"]
+    assert [e[0] for e in m.exp.pour("+41790000021")] == ["modele", "document"]
 
 
 def test_bloquer_un_numero(monde):
@@ -1728,14 +1951,14 @@ def test_le_mot_de_passe_part_seul_et_ne_se_range_nulle_part(monde):
     """Relecture du 16.11.2026 (I4) : le mot de passe d'un bien part au contact, mais ni dans le fil, ni dans l'état gardé
     pour la confirmation, ni dans ce que l'agent du contact relira."""
     o = monde.o
-    monde.site.acces["cologny-villa-lac"] = {"prive": True, "motDePasse": "Lac-2026"}
+    monde.site.acces["marbella-villa-olie"] = {"prive": True, "motDePasse": "Lac-2026"}
     fil = stockage.Fil(monde.url)
 
     async def essai():
         c = monde.conversations()
         c.fil = fil
         monde.ecrit(GREG, "+41790000020")
-        await o["envoyer_a_un_contact"]("+41790000020", Tour(GREG, "g1"), nom="Paul Roux", slug="cologny-villa-lac")
+        await o["envoyer_a_un_contact"]("+41790000020", Tour(GREG, "g1"), nom="Paul Roux", slug="marbella-villa-olie")
         prepare = monde.etats.lire(GREG, "envoi_a_confirmer")
         fait = await o["confirmer_envoi"](Tour(GREG, "g2"))
         await fini(c)

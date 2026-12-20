@@ -1,14 +1,23 @@
 """La fiche PDF d'une annonce (repris d'Alix FSP : fiche/).
 
-La fiche se compose en JavaScript, par un gabarit pdfme depuis le 10.12.2026 (pdf-lib et ses coordonnées posées à la
-main avant) : le service `fiche/` de l'image, appelé comme un processus (une demande JSON en entrée, le PDF en
-sortie). Rien ne sort du conteneur. Le modèle de fiche du client (ses polices, son logo) se règle dans
+La fiche se compose en JavaScript, par Typst (décision du 16.12.2026 ; un gabarit pdfme depuis le 10.12.2026 avant,
+pdf-lib et ses coordonnées posées à la main encore avant) : le service `fiche/` de l'image, appelé comme un processus (une
+demande JSON en entrée, le PDF en sortie). MEGGA_FICHE_MOTEUR=pdfme, dans l'environnement du conteneur, le rend à
+pdfme sans changer de code. Rien ne sort du conteneur. Le modèle de fiche du client (ses polices, son logo) se règle dans
 Config.gestion.fiche.
 
 Contrôle avant envoi (10.12.2026) : le PDF composé est relu ici, avec pypdf, une autre bibliothèque que celle qui l'a
 écrit, et chaque texte que la fiche doit montrer (le service les tire des données, pas de la mise en page) doit s'y
 retrouver, dans l'ordre où la fiche les pose, avec autant d'images que de photos posées. Sinon la fiche ne part pas,
-et l'agent sait ce qui manque.
+et l'agent sait ce qui manque. Avec Typst, le service rend aussi la carte de ses pages (16.12.2026) : un texte sorti du bas
+de sa page est refusé de même. Une page de texte remplie à moins de 15 % alors que son contenu tenait sur la page d'avant,
+ou une mise en page que Typst n'a pas fait converger, laisse partir la fiche : c'est noté au journal de l'agent
+(Fiche.defauts, décision de Julien du 16.12.2026), pour que MEGGA le corrige sans bloquer le courtier.
+
+Avant le service, sous le même verrou, chaque photo passe par preparer_photos (relecture du 16.12.2026) : Typst décode
+chacune à pleine taille et les garde toutes en mémoire, d'où un budget pour toute la fiche (OCTETS_FICHE) ; une photo
+trop grande, tournée par son EXIF, qu'il ne lit pas, tout PNG et tout profil de couleurs inconnu passent par le processus
+à part de photos_pdf, et aucune ne garde ses métadonnées (EXIF, lieu, XMP, commentaire).
 
 Les photos d'une plaquette PDF reçue sortent par photos_pdf.py (pypdf et Pillow) depuis le 06.12.2026.
 """
@@ -23,12 +32,16 @@ import json
 import logging
 import os
 import re
+import sys
+import tempfile
 import unicodedata
 import weakref
 from pathlib import Path
 
 from pypdf import PdfReader
 from pypdf.generic import ContentStream, DictionaryObject, IndirectObject, NameObject
+
+from . import photos_pdf
 
 SERVICE = Path(os.environ.get("MEGGA_FICHE") or Path(__file__).resolve().parents[2] / "fiche" / "src" / "composer.mjs")
 DELAI = 90
@@ -51,10 +64,26 @@ class FicheRefusee(ValueError):
 
 
 class Fiche(bytes):
-    """Les octets du PDF, et `photos` : le nombre de photos que le service a vraiment posées (pdf-lib saute sans bruit
-    une image qu'il ne sait pas lire), None s'il ne l'a pas dit."""
+    """Les octets du PDF, et `photos` : le nombre de photos que le service a vraiment posées (il saute sans bruit une
+    image qu'il ne sait pas lire), None s'il ne l'a pas dit ; `defauts` : ce qui l'a laissée partir avec un défaut de mise
+    en page (controler), à noter au journal ; `non_traitees` : les photos que preparer_photos n'a pas pu préparer, le
+    processus à part en panne (pas leur faute) ; `lourdes` : celles laissées de côté au-delà de OCTETS_FICHE. `carte` : la
+    carte des pages du service (Typst), une page par entrée avec ses blocs dans l'ordre, None sans carte (pdfme) ;
+    `hauteur_utile` : la hauteur de la zone de texte d'une page, en points, None sans carte."""
 
     photos: int | None = None
+    carte: list | None = None
+    hauteur_utile: float | None = None
+    defauts: tuple[str, ...] | list[str] = ()
+    non_traitees: int = 0
+    lourdes: int = 0
+
+
+# Aucune photo ne passe parce que le processus à part n'a pas pu s'isoler, s'est arrêté, ou n'a eu ni son tour ni son temps :
+# les renvoyer n'y change rien (annonces.lire_photos et preparer_photos).
+PHOTOS_NON_TRAITEES = f"{photos_pdf.NON_ISOLE} : aucune des photos n'a pu être réduite, les renvoyer n'y change rien"
+# Les causes du processus à part qui ne sont pas la faute de la photo : pas de tour (un autre PDF en cours), plus de temps.
+PANNES = frozenset({"occupe", "temps"})
 
 
 # Une composition à la fois dans le conteneur (relecture du 27.11.2026) : les photos y passent plusieurs fois (en base64
@@ -202,9 +231,11 @@ def hors_de_l_ordre(attendus: list, tout: str) -> list:
     return [a for k, a in enumerate(attendus) if comparable(a) and k not in retrouves]
 
 
-def controler(pdf: bytes, bilan: dict) -> None:
-    """Le contrôle avant envoi : chaque texte attendu se retrouve dans le texte du PDF, et le PDF dessine autant
-    d'images que de photos posées. Sinon une ValueError qui dit ce qui manque : la fiche ne part pas."""
+def controler(pdf: bytes, bilan: dict) -> list[str]:
+    """Le contrôle avant envoi : chaque texte attendu se retrouve dans le texte du PDF, le PDF dessine autant d'images
+    que de photos posées, et aucun texte ne sort du bas de sa page (la carte du service). Sinon FicheRefusee, qui dit ce
+    qui manque : la fiche ne part pas. Rend les défauts qui la laissent partir (pages évitables, avertissements du moteur),
+    à noter au journal."""
     attendus, images, pieds = bilan.get("attendus"), bilan.get("images"), bilan.get("pieds") or []
     if not isinstance(attendus, list) or not isinstance(images, int):
         raise ValueError("la fiche n'est pas envoyée : le service de fiche n'a pas dit ce qu'elle doit contenir (contrôle impossible)")
@@ -232,9 +263,14 @@ def controler(pdf: bytes, bilan: dict) -> None:
                        + (" …" if len(manquants) > 5 else ""))
     if dessinees != images:
         raisons.append(f"{dessinees} image(s) dans le PDF pour {images} photo(s) posée(s)")
+    raisons += textes_hors_page(bilan)
+    raisons += sauts_sans_page(bilan)
     if raisons:
         raison = "le contrôle du PDF a échoué : " + " ; ".join(raisons)
         raise FicheRefusee(f"la fiche n'est pas envoyée, {raison}. Dis-le au courtier, sans renvoyer la fiche.", raison)
+    avertissements = bilan.get("avertissements")
+    moteur = [f"avertissement du moteur : {court(a, 120)}" for a in avertissements[:3] if isinstance(a, str)] if isinstance(avertissements, list) else []
+    return pages_evitables(bilan) + moteur
 
 
 async def _ecrire(p, debut: bytes, photos: list[bytes]) -> None:
@@ -255,15 +291,38 @@ async def _ecrire(p, debut: bytes, photos: list[bytes]) -> None:
         p.stdin.close()
 
 
+def _lancement() -> list[str]:
+    """La commande du service de fiche. Sous Linux (le conteneur), comme le processus à part de photos_pdf (_limiter) : en
+    priorité basse (nice 10), il laisse le processeur aux conversations, et le tueur de mémoire le vise avant l'agent
+    (oom_score_adj 1000). Posés par /bin/sh juste avant que node ne démarre, pas par un preexec_fn : l'agent a des fils
+    d'exécution, et du Python exécuté entre fork et exec peut s'y bloquer. Pas de RLIMIT_AS : V8 réserve bien plus de
+    mémoire virtuelle qu'il n'en sert."""
+    commande = ["node", str(SERVICE)]
+    if not sys.platform.startswith("linux") or not os.path.exists("/bin/sh"):
+        return commande
+    return ["/bin/sh", "-c", '{ echo 1000 > /proc/self/oom_score_adj; } 2>/dev/null; command -v nice >/dev/null && exec nice -n 10 "$@"; '
+            'exec "$@"', "fiche", *commande]
+
+
 async def composer(fiche: dict, photos: list[bytes], modele: str, version: str = "marque", sans_prix: bool = False,
                    marque: str = "") -> Fiche:
-    """Les octets du PDF, composés par le service de fiche, avec le nombre de photos posées (Fiche.photos)."""
+    """Les octets du PDF, composés par le service de fiche, avec le nombre de photos posées (Fiche.photos), celles qui
+    n'ont pas pu être préparées (Fiche.non_traitees, Fiche.lourdes), les défauts qui l'ont laissée partir
+    (Fiche.defauts, à noter au journal) et, avec Typst, la carte des pages (Fiche.carte, Fiche.hauteur_utile). Les photos
+    se préparent sous le même verrou que la composition (relecture du 16.12.2026) : la réduction d'une fiche (le
+    processus à part, jusqu'à MEMOIRE_MAX) ne chevauche plus la composition d'une autre. Le verrou de photos_pdf se
+    prend toujours après celui-ci, jamais l'inverse : pas d'interblocage. ValueError(PHOTOS_NON_TRAITEES) si aucune
+    photo ne reste parce que le processus à part est en panne."""
     async with _verrou():
+        photos = await preparer_photos(photos)
+        if photos.non_traitees and not any(photos):
+            raise ValueError(PHOTOS_NON_TRAITEES)
         debut = json.dumps({"modele": modele, "fiche": fiche, "version": version, "sans_prix": sans_prix,
                             "marque": marque}).encode()[:-1] + b', "photos": ['
         # Le service de fiche ne reçoit que ce qu'il lui faut : jamais les clés du conteneur (relecture du 16.11.2026).
-        env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TZ") if k in os.environ}
-        p = await asyncio.create_subprocess_exec("node", str(SERVICE), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+        # MEGGA_FICHE_MOTEUR : le moteur (Typst sans elle, pdfme avec « pdfme »).
+        env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TZ", "MEGGA_FICHE_MOTEUR") if k in os.environ}
+        p = await asyncio.create_subprocess_exec(*_lancement(), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                                                  stderr=asyncio.subprocess.PIPE, env=env)
         try:
             _, sortie, erreur = await asyncio.wait_for(asyncio.gather(_ecrire(p, debut, photos), p.stdout.read(), p.stderr.read()), DELAI)
@@ -284,8 +343,269 @@ async def composer(fiche: dict, photos: list[bytes], modele: str, version: str =
         raise RuntimeError(f"fiche non composée : {texte[:200]}")
     pdf = Fiche(sortie)
     pdf.photos = photos_posees(erreur)
-    await asyncio.to_thread(controler, sortie, bilan_du_service(erreur))
+    pdf.non_traitees, pdf.lourdes = photos.non_traitees, photos.lourdes
+    bilan = bilan_du_service(erreur)
+    pdf.defauts = await asyncio.to_thread(controler, sortie, bilan) or []
+    # La carte des pages, pour l'outil qui montre la fiche bloc par bloc (sur quelle page tombe chaque bloc).
+    carte, utile = bilan.get("carte"), bilan.get("hauteur_utile")
+    if isinstance(carte, list) and isinstance(utile, (int, float)) and not isinstance(utile, bool):
+        pdf.carte, pdf.hauteur_utile = carte, float(utile)
+    for d in pdf.defauts:
+        logging.getLogger("megga").warning("fiche : envoyée avec un défaut (%s)", d[:200])
     return pdf
+
+
+# Les JPEG que Typst ne lit pas : codage arithmétique (SOF9 à SOF11, SOF13 à SOF15, table DAC), sans perte (SOF3) ou
+# différentiel (SOF5 à SOF7). pdf-lib les recopiait tels quels ; Typst les sauterait : ils sont réduits (réencodés).
+_SOF_ILLISIBLES = {0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCC, 0xCD, 0xCE, 0xCF}
+
+
+def _jpeg_a_reecrire(o: bytes) -> bool:
+    """Un JPEG dont un marqueur, avant les données de l'image, dit un codage que Typst ne lit pas."""
+    if o[:3] != b"\xff\xd8\xff":
+        return False
+    i = 2
+    while i + 4 <= len(o):
+        if o[i] != 0xFF:
+            return False
+        m = o[i + 1]
+        if m == 0xFF:
+            i += 1
+            continue
+        if m in _SOF_ILLISIBLES:
+            return True
+        if m in (0xDA, 0xD9):  # le début des données de l'image, ou la fin
+            return False
+        if 0xD0 <= m <= 0xD7 or m == 0x01:
+            i += 2
+            continue
+        i += 2 + int.from_bytes(o[i + 2:i + 4], "big")
+    return False
+
+
+# Ce que Typst garde en mémoire pour une fiche : chaque photo décodée à pleine taille, toutes à la fois, jusqu'à la fin de
+# la composition (relecture du 16.12.2026 : 80 photos de 2400 × 1600 montaient le service à 881 Mo ; trois images unies de
+# 11 000 pixels de côté, moins de 1 Mo chacune, à 959 Mo ; 80 PNG RVBA en 16 bits de 1200 × 1200, 85 Ko chacun, à 1,13 Go ;
+# le conteneur « basic » a 1 Gio, l'agent compris). OCTETS_FICHE borne ce qu'elles coûtent ensemble, lu dans leurs seuls
+# en-têtes : par pixel, ses canaux une fois décodée (un octet chacun : un JPEG en 8 bits seulement part tel quel, tout
+# le reste est réencodé en RVB) plus SURCOUT_PIXEL. Mesuré sur le Mac (16.12.2026) : le service vide prend 91 Mo, puis
+# 5,7 octets par pixel en RVB et 3,8 en gris, d'où 3 octets de surcoût par pixel. Au-delà de OCTETS_FICHE, toutes se
+# réduisent au même grand côté, le plus grand qui les fait tenir, COTE_MIN au moins. À 300 Mo (fiche/banc/memoire.py,
+# 16.12.2026), 80 JPEG carrés de 1200 pixels se réduisent à 784 et montent le service à 375 Mo, 80 de 2400 × 1600 à 960
+# pixels de long et 332 Mo, 80 PNG RVBA 16 bits de 1200 × 1200 à 784 et 270 Mo ; avec le pire texte que FLUX_MAX,
+# CARACTERES_MAX et MOT_MAX laissent passer (fiche/src/typst/), 563 à 570 Mo. 80 photos carrées de COTE_MIN coûtent
+# 283 Mo, sous OCTETS_FICHE, et une fiche n'en porte pas plus (annonces.PHOTOS_FICHE) ; au-delà (aucun appelant n'en
+# envoie plus), les dernières sont laissées de côté (Fiche.lourdes).
+OCTETS_FICHE = 300_000_000
+SURCOUT_PIXEL = 3
+COTE_FICHE = 2400  # comme annonces.COTE_FICHE : 300 points par pouce sur la largeur d'une page
+# Le plancher, 768 pixels de long : une photo des pages de photos fait 511 points de large (7,1 pouces), la couverture 595 ;
+# 768 pixels y donnent 108 et 93 points par pouce, à peu près la largeur d'une page lue sur un téléphone (la fiche part par
+# WhatsApp). Plus bas, elles se voient floues. 80 photos carrées s'arrêtent à 784 pixels : le plancher ne sert qu'au-delà de
+# PHOTOS_FICHE.
+COTE_MIN = 768
+PAS_COTE = 16  # le grand côté se cherche de 16 en 16 pixels, de COTE_FICHE à COTE_MIN
+POIDS_REDUITE = 1_000_000  # comme annonces.POIDS_PHOTO_FICHE
+# La préparation, sous le verrou de la composition : ECHEANCE_PREPARATION secondes de travail au processus à part, et
+# DELAI_PREPARATION en tout, son tour compris (un autre PDF en cours le fait attendre jusqu'à photos_pdf.ATTENTE_MAX).
+# Au-delà, les photos à réduire comptent comme non traitées. 80 photos de 2400 × 1600 se réduisent en 1,5 s sur le Mac.
+ECHEANCE_PREPARATION = 90
+DELAI_PREPARATION = 120
+
+
+class Preparees(list):
+    """Les photos préparées (une liste d'octets, b"" pour une photo que le service sautera), et combien manquent parce
+    que le processus à part n'a pas pu les traiter (`non_traitees`) ou parce qu'elles dépassent OCTETS_FICHE (`lourdes`)."""
+
+    non_traitees: int = 0
+    lourdes: int = 0
+
+
+def _entete(o: bytes) -> tuple[str, int, int, int, bool, int] | None:
+    """Ce que les seuls en-têtes d'une photo disent (rien n'est décodé dans l'agent) : son format, sa largeur, sa hauteur,
+    ce que la décoder à pleine taille demande (photos_pdf._cout, sans réduction : Typst n'en fait pas), si elle peut
+    partir telle quelle, et ses canaux une fois décodée. Part telle quelle un JPEG en 8 bits, en gris ou en RVB, sans
+    orientation EXIF, d'un codage que Typst lit, sans profil de couleurs ou avec un profil que la fiche garde
+    (photos_pdf.profil_icc_reconnu). Jamais un PNG (relecture du 16.12.2026) : Typst garde un PNG décodé dans sa
+    profondeur (8 octets par pixel en RVBA 16 bits), et pdfme tournait jusqu'au délai sur un PNG coupé ; réencodé dans le
+    processus à part, il arrive en JPEG RVB. None si elle ne s'ouvre pas ou porte trop de balayages."""
+    fmt = photos_pdf.format_de(o)
+    if fmt is None:
+        return None
+    try:
+        balayages = photos_pdf._balayages(o) if fmt == "JPEG" else 1
+        if balayages > photos_pdf.BALAYAGES_MAX:
+            return None
+        # Le lecteur du format seul, sans le seuil d'Image.open : un grand JPEG (un téléphone de 108 mégapixels, une image
+        # unie de 11 000 pixels de côté) se réduit dans le processus à part ; un PNG au-delà de PIXELS_MAX est refusé.
+        with photos_pdf._ouvrir_image(o, fmt) as im:
+            l, h = im.size
+            canaux = {"L": 1, "RGB": 3}.get(im.mode, 0)
+            simple = False
+            if fmt == "JPEG" and canaux and getattr(im, "bits", 8) == 8 and im.getexif().get(0x0112, 1) in (0, 1) and not _jpeg_a_reecrire(o):
+                icc = photos_pdf.profil_icc(o)
+                simple = icc == b"" or (icc is not None and canaux == 3 and photos_pdf.profil_icc_reconnu(icc))
+            return fmt, l, h, photos_pdf._cout(im, None, balayages), simple, canaux
+    except Exception:  # noqa: BLE001 - un en-tête illisible, ou un PNG démesuré
+        return None
+
+
+def _telle_quelle(e: tuple, cote: int) -> bool:
+    """Une photo qui part telle quelle (sans ses métadonnées) pour ce grand côté : simple, assez petite, légère à décoder."""
+    return e[4] and max(e[1], e[2]) <= cote and e[3] <= photos_pdf.DECODAGE_MAX
+
+
+def _octets(e: tuple, cote: int) -> int:
+    """Ce qu'une photo coûte au service pour ce grand côté (OCTETS_FICHE) : réduite par le processus à part, elle arrive
+    en JPEG RVB (3 canaux) de `cote` pixels de long au plus."""
+    k = min(1.0, cote / max(e[1], e[2], 1))
+    canaux = e[5] if _telle_quelle(e, cote) else 3
+    return max(1, int(e[1] * k)) * max(1, int(e[2] * k)) * (canaux + SURCOUT_PIXEL)
+
+
+async def preparer_photos(photos: list[bytes]) -> Preparees:
+    """Les photos d'une fiche, prêtes pour le service, dans le même ordre (relecture du 16.12.2026). Le grand côté est le
+    plus grand, de COTE_FICHE à COTE_MIN, où toutes tiennent dans OCTETS_FICHE. Une photo part telle quelle si _entete le
+    permet, au plus de ce côté et son décodage dans DECODAGE_MAX ; un JPEG part alors sans ses métadonnées
+    (photos_pdf._sans_metadonnees : ni EXIF, ni lieu, ni XMP, ni commentaire, ni miniature), son profil de couleurs
+    gardé seulement s'il est reconnu. Les autres, et tout PNG, sont réduites dans le processus à part de photos_pdf (sa
+    mémoire plafonnée, son échéance ; redressées par leur EXIF, converties en sRGB, réencodées en JPEG sans métadonnées),
+    jamais décodées dans l'agent (règle du 06.12.2026). Une photo illisible, refusée ou que le processus à part ne
+    décode pas devient vide : le service la saute, et l'agent la dit illisible. Une photo que le processus à part n'a
+    pas pu traiter (il n'a pas pu s'isoler, il s'est arrêté, il n'a eu ni son tour ni son temps) devient vide aussi,
+    comptée à part (Preparees.non_traitees) : la panne n'est pas la sienne."""
+    sortie = Preparees(b"" for _ in photos)
+    if not photos:
+        return sortie
+    entetes = await asyncio.to_thread(lambda: [_entete(p) if p else None for p in photos])
+
+    def total(cote: int) -> int:
+        return sum(_octets(e, cote) for e in entetes if e)
+
+    cote = next((c for c in range(COTE_FICHE, COTE_MIN, -PAS_COTE) if total(c) <= OCTETS_FICHE), COTE_MIN)
+    # Au-delà de OCTETS_FICHE même à COTE_MIN : les dernières sont laissées de côté.
+    gardees, cumul = [], 0
+    for i, e in enumerate(entetes):
+        if e is None:
+            continue
+        cumul += _octets(e, cote)
+        if cumul > OCTETS_FICHE:
+            sortie.lourdes += 1
+            continue
+        gardees.append(i)
+    cles: dict[int, str] = {}
+    with tempfile.TemporaryDirectory(prefix=photos_pdf.PREFIXE) as d:
+        dossier = Path(d)
+        for i in gardees:
+            p, e = photos[i], entetes[i]
+            if _telle_quelle(e, cote):
+                propre = photos_pdf._sans_metadonnees(p)
+                if propre is not None:
+                    sortie[i] = propre
+                    continue
+            reduite = await asyncio.to_thread(photos_pdf.cout_photo, p, cote)
+            if reduite is None or reduite > photos_pdf.DECODAGE_A_PART_MAX:
+                continue  # même réduite, elle ne se décoderait pas dans le processus à part
+            await asyncio.to_thread((dossier / f"r{i}.img").write_bytes, p)
+            cles[i] = f"r{i}"
+        if cles:
+            causes: dict[str, str | None] = {}
+            try:
+                reduites = await asyncio.wait_for(photos_pdf.reduire_posees(
+                    dossier, list(cles.values()), POIDS_REDUITE, cote, causes=causes, echeance=ECHEANCE_PREPARATION, srgb=True),
+                    DELAI_PREPARATION)
+            except (ValueError, TimeoutError) as e:  # pas isolé, arrêté, ou pas de tour à temps : ces photos ne sont pas traitées
+                logging.getLogger("megga").warning("fiche : %d photos non réduites (%s)", len(cles), str(e)[:200] or "délai")
+                reduites, causes = {}, dict.fromkeys(cles.values(), "temps")
+            for i, c in cles.items():
+                sortie[i] = reduites.get(c) or b""
+                if not sortie[i] and causes.get(c) in PANNES:
+                    sortie.non_traitees += 1
+    if cote < COTE_FICHE:
+        logging.getLogger("megga").info("fiche : %d photos, réduites à %d pixels de long au plus (%d octets au service)",
+                                        len(photos), cote, total(cote))
+    return sortie
+
+
+# La règle de la carte des pages : une page de texte remplie à moins de PAGE_MINIMALE (de la hauteur utile), alors que
+# son contenu tenait sur la page d'avant, avec l'espace qui l'en aurait séparé (`ecart_avant`, dit par le service).
+PAGE_MINIMALE = 0.15
+
+
+def pages_evitables(bilan: dict) -> list[str]:
+    """Les pages de texte de la carte du service (bilan["carte"]) qui n'auraient pas dû s'ouvrir. Sans carte (pdfme),
+    rien. Une page qui commence par la suite d'un bloc coupé (`ecart_avant` nul) ne tenait pas sur la page d'avant. Une
+    page ouverte par un saut demandé (`saut`) n'est jamais évitable."""
+    carte, utile = bilan.get("carte"), bilan.get("hauteur_utile")
+    nombre = (int, float)
+    if not isinstance(carte, list) or not isinstance(utile, nombre) or isinstance(utile, bool) or utile <= 0:
+        return []
+    constats, avant = [], None
+    for p in carte:
+        if not isinstance(p, dict) or p.get("genre") != "texte" or not isinstance(p.get("hauteur"), nombre):
+            avant = None
+            continue
+        ecart = p.get("ecart_avant")
+        if p.get("saut") is True:
+            avant = p
+            continue
+        # Les hauteurs de la carte sont arrondies au dixième de point : « tenait » seulement avec ce dixième de marge.
+        if (avant is not None and isinstance(ecart, nombre) and p["hauteur"] < PAGE_MINIMALE * utile
+                and avant["hauteur"] + ecart + p["hauteur"] <= utile - 0.1):
+            constats.append(f"la page {p.get('page')} n'est remplie qu'à {pour_cent(p['hauteur'] / utile)} alors que son contenu tenait sur "
+                            f"la page {avant.get('page')} (remplie à {pour_cent(avant['hauteur'] / utile)})")
+        avant = p
+    return constats
+
+
+def pour_cent(x: float) -> str:
+    """« 11 % », l'espace fine insécable avant le signe."""
+    return f"{round(x * 100)}\u202f%"
+
+
+def sauts_sans_page(bilan: dict) -> list[str]:
+    """Les sauts de page demandés qui n'ont pas ouvert de page : chaque saut que le service a posé (bilan["sauts"] :
+    son rang dans la description, `indice`, et le bloc qui le suit, `avant`) doit être le premier bloc d'une page de la
+    carte. Le constat nomme le bloc qui suit le saut par ses mots, jamais par un numéro. Sans carte (pdfme), rien."""
+    carte, sauts = bilan.get("carte"), bilan.get("sauts")
+    if not isinstance(carte, list) or not isinstance(sauts, list):
+        return []
+    places = {}
+    for p in carte:
+        blocs = p.get("blocs") if isinstance(p, dict) else None
+        for k, b in enumerate(blocs if isinstance(blocs, list) else []):
+            if isinstance(b, dict) and b.get("genre") == "saut":
+                places[b.get("indice")] = (p.get("page"), k == 0)
+    constats = []
+    for s in sauts:
+        s = s if isinstance(s, dict) else {"indice": s}
+        page, en_tete = places.get(s.get("indice"), (None, False))
+        if not en_tete:
+            ou = f" (il tombe en page {page})" if page is not None else ""
+            constats.append(f"le saut de page avant {_bloc_suivant(s.get('avant'))} n'a pas ouvert de page{ou}")
+    return constats
+
+
+def _bloc_suivant(avant) -> str:
+    """Le bloc qui suit un saut, dit par ses mots : le début de son texte entre guillemets, « le tableau des détails »,
+    « les équipements » ou « le contact »."""
+    avant = avant if isinstance(avant, dict) else {}
+    if avant.get("genre") == "texte":
+        t = " ".join(str(avant.get("texte") or "").split())
+        return f"« {court(t, 40)}{'…' if len(t) > 40 else ''} »"
+    return {"details": "le tableau des détails", "equipements": "les équipements", "contact": "le contact"}.get(avant.get("genre"), "le bloc suivant")
+
+
+def textes_hors_page(bilan: dict) -> list[str]:
+    """Les pages de texte de la carte dont le texte descend sous la zone de texte (plus haut que la hauteur utile, au
+    demi-point près) : il sort du bas de la page, que le contrôle du texte ne voit pas (pypdf le lit même hors de la
+    page). Sans carte (pdfme), rien."""
+    carte, utile = bilan.get("carte"), bilan.get("hauteur_utile")
+    if not isinstance(carte, list) or not isinstance(utile, (int, float)) or isinstance(utile, bool) or utile <= 0:
+        return []
+    return [f"le texte de la page {p.get('page')} sort du bas de la page" for p in carte
+            if isinstance(p, dict) and p.get("genre") == "texte" and isinstance(p.get("hauteur"), (int, float))
+            and not isinstance(p.get("hauteur"), bool) and p["hauteur"] > utile + 0.5]
 
 
 def envoyable(pdf: bytes) -> bytes:

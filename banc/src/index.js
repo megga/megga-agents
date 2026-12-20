@@ -740,6 +740,8 @@ async function phase1(url, requete, env) {
       // L'essai du « remplacer » (docs/base-cloudflare/banc-remplacer.md).
       tenir: () => tenir(env, nom, Number(corps.ms) || 20_000),
       webhook: () => webhookPorte(env, nom),
+      // Le sommeil d'un client (PR 382, porte/src/agent.js, endormir) : l'alarme tout de suite, la conversation reculée.
+      alarme: () => c.alarmeBanc(corps),
     };
     if (!actions[action]) return new Response("action inconnue", { status: 404 });
     return Response.json(await actions[action]());

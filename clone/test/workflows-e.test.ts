@@ -1,8 +1,8 @@
 // Le lot E du plan 29 : des entrées facultatives sur quatre workflows existants, dans les limites du format des graphes (rien
 // de neuf dans le chargeur, l'interprète, les gestes ni les outils). La relance d'un impayé prend un niveau et un rappel dans
 // l'agenda, proposé entre la relance rédigée et son mail : les rangs bougent, elle passe à la version 2, et une pause écrite
-// avec la version 1 échoue à la reprise (essayé ici). Le post et le brouillon d'une campagne prennent des éléments, un ton et
-// une langue ; les tâches d'un compte rendu passent de dix à vingt. Ces trois-là gardent leur version : leurs étapes restent
+// avec la version 1 échoue au « oui » de sa proposition comme à la reprise (essayé ici). Le post et le brouillon d'une campagne
+// prennent des éléments, un ton et une langue ; les tâches d'un compte rendu passent de dix à vingt. Ces trois-là gardent leur version : leurs étapes restent
 // aux mêmes rangs, et une pause écrite avec le graphe d'avant reprend sur le nouveau. Le graphe d'avant est une copie gelée de
 // main avant le lot (test/workflows-e-avant.json, tirée de « git show origin/main:atelier/gabarits/catalogue/_workflows/_partages/<famille>.json »
 // au 13.12.2026), jamais refaite à partir du nouveau. Les applications sont celles des faux (test/faux-modeles.js) : aucun compte réel.
@@ -104,7 +104,8 @@ const NOUVEAUX: Record<string, string[]> = {
 function ancien(nom: string): Json {
   const x = (GELES as unknown as { nom: string; specialistes: string[]; workflow: Json }[]).find((y) => y.nom === nom);
   expect(x, nom).toBeDefined();
-  expect(x!.specialistes, nom).toEqual(partage(nom).specialistes);
+  // Le premier spécialiste fait l'identifiant de la copie ; les rattachements plus tardifs (bloc RF) ne touchent que la suite.
+  expect(x!.specialistes[0], nom).toBe(partage(nom).specialistes[0]);
   const g: Json = structuredClone({ ...x!.workflow, id: copie(nom), metadata: { specialiste: x!.specialistes[0], ...x!.workflow.metadata } });
   // Depuis le lot A2 du plan 29, la lecture des factures en retard a une entrée (l'organisation de Zoho Books, facultative) :
   // une correspondance vide n'est plus permise devant elle. L'ancien graphe la prend comme le nouveau, dans son entrée et dans
@@ -167,8 +168,8 @@ describe("le lot E : les graphes relus au chargement", () => {
     const v2 = WORKFLOWS.get(copie("relancer-impaye"))!.graph as unknown as Json[];
     for (const e of v1) if (e.id !== "consigne") expect(v2.find((x) => x.id === e.id), e.id).toEqual(e);
     // Les spécialistes, dans l'ordre d'avant (la copie du clone ne change pas).
-    expect(partage("relancer-impaye").specialistes).toEqual(["finance-bookkeeper-controller", "accounts-payable-agent", "support-finance-tracker", "chief-financial-officer", "legal-billing-time-tracking", "medical-billing-coding-specialist"]);
-    expect(partage("rediger-post").specialistes).toEqual(["marketing-linkedin-content-creator", "marketing-content-creator", "marketing-social-media-strategist", "marketing-pr-communications-manager", "specialized-developer-advocate", "marketing-multi-platform-publisher"]);
+    expect(partage("relancer-impaye").specialistes).toEqual(["finance-bookkeeper-controller", "support-finance-tracker", "legal-billing-time-tracking", "medical-billing-coding-specialist"]);
+    expect(partage("rediger-post").specialistes).toEqual(["marketing-linkedin-content-creator", "marketing-content-creator", "marketing-social-media-strategist", "marketing-pr-communications-manager", "specialized-developer-advocate", "marketing-global-podcast-strategist", "marketing-reddit-community-builder"]);
     expect(partage("brouillon-campagne").specialistes).toEqual(["marketing-email-strategist", "marketing-growth-hacker", "marketing-pr-communications-manager", "sales-offer-lead-gen-strategist"]);
     expect(partage("taches-compte-rendu").specialistes[0]).toBe("project-management-meeting-notes-specialist");
   });
@@ -402,7 +403,7 @@ describe("la relance d'un impayé, enrichie", () => {
     expect((await propositions(titulaire, r2.id)).map((p) => p.outil)).toEqual(["envoyer_mail"]);
   });
 
-  it("une pause écrite avec la version 1 échoue à la reprise sur la version 2 : rien de plus n'est proposé ni noté dans l'agenda", async () => {
+  it("une pause écrite avec la version 1 échoue sur la version 2, au « oui » comme à la reprise : le mail ne part pas, rien de plus n'est proposé ni noté dans l'agenda", async () => {
     await trouvee();
     const { jeton, titulaire } = await titulaireAvec("e-impaye-ancien@exemple.fr", "quickbooks");
     const r = await sousLAncien("relancer-impaye", () => lancer(titulaire, ID, { facture: ENTREE.facture, client: ENTREE.client, courriel: ENTREE.courriel, sujet: ENTREE.sujet }));
@@ -411,15 +412,37 @@ describe("la relance d'un impayé, enrichie", () => {
     expect((await etat(titulaire, r.id)).etape).toBe(AVANT["relancer-impaye"].indexOf("envoi"));
     expect(RELANCE_V2[AVANT["relancer-impaye"].indexOf("envoi")]).toBe("si-rappel");
     const [mail] = await enAttente(titulaire, r.id);
-    await decider(jeton, titulaire, mail.id as number, "oui");
+    // Le « oui » trouve le graphe changé : le mail de la version 1 ne part pas, sa proposition est close comme une proposition
+    // échue, et le workflow en échec (graphe_change), avant toute reprise.
+    const oui = await appel(`/a-valider/${mail.id}`, jeton, { decision: "oui" });
+    expect(oui.statut).not.toBe(200);
+    expect(oui.corps).toEqual({ erreur: "proposition déjà expirée" });
+    await runDurableObjectAlarm(await instanceDe(env, titulaire, "europe"));
     expect((await etat(titulaire, r.id)).etat).toBe("echec");
     expect(await enAttente(titulaire, r.id)).toEqual([]);
-    // Le mail de la version 1, validé par le titulaire tel qu'il l'a vu, part ; la reprise échoue ensuite, rien ne suit.
-    expect((await propositions(titulaire, r.id)).map((x) => [x.outil, x.etat])).toEqual([["envoyer_mail", "valide"]]);
-    expect(await envoyes(titulaire)).toBe(1);
+    expect((await propositions(titulaire, r.id)).map((x) => [x.outil, x.etat])).toEqual([["envoyer_mail", "expire"]]);
+    expect(await envoyes(titulaire)).toBe(0);
+    expect(await compteur(titulaire, "workflows_echecs_graphe_change")).toBe(1);
+    expect(await compteur(titulaire, "workflows_pannes")).toBe(0);
     expect(await lignes(titulaire, "SELECT nom, decision FROM etapes WHERE tache = ? ORDER BY rowid", r.id)).toEqual([
       { nom: "c-quickbooks:lire", decision: "lu" }, { nom: "envoyer_mail", decision: "proposer" }, { nom: null, decision: "echec" },
     ]);
+    expect(await evenements(titulaire)).toEqual([]);
+  });
+
+  it("le « non » d'une pause écrite avec la version 1 passe ; la reprise échoue sur la version 2 (graphe_change), sans panne comptée", async () => {
+    await trouvee();
+    const { jeton, titulaire } = await titulaireAvec("e-impaye-ancien-non@exemple.fr", "quickbooks");
+    const r = await sousLAncien("relancer-impaye", () => lancer(titulaire, ID, { facture: ENTREE.facture, client: ENTREE.client, courriel: ENTREE.courriel, sujet: ENTREE.sujet }));
+    expect(r).toMatchObject({ etat: "en_pause" });
+    const [mail] = await enAttente(titulaire, r.id);
+    await decider(jeton, titulaire, mail.id as number, "non");
+    expect((await etat(titulaire, r.id)).etat).toBe("echec");
+    expect((await propositions(titulaire, r.id)).map((x) => [x.outil, x.etat])).toEqual([["envoyer_mail", "refuse"]]);
+    expect(await envoyes(titulaire)).toBe(0);
+    expect(await compteur(titulaire, "workflows_echecs_graphe_change")).toBe(1);
+    expect(await compteur(titulaire, "workflows_pannes")).toBe(0);
+    expect(await lignes(titulaire, "SELECT issue, motif, n FROM mesures_workflows")).toEqual([{ issue: "echec", motif: "graphe_change", n: 1 }]);
     expect(await evenements(titulaire)).toEqual([]);
   });
 

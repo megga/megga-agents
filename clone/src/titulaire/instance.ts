@@ -31,7 +31,7 @@ import {
 import * as apprentissage from "./apprentissage";
 import * as abonnement from "./abonnement";
 import * as agents from "./agents";
-import { envoyerService, lienConsole } from "./courriels";
+import { agentCourriel, dateCourriel, envoyerService, lienConsole } from "./courriels";
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
 import { consolider, repondre } from "./consolidation";
@@ -66,12 +66,10 @@ import { executerTache, pourClient, type ResultatTache, type Tache, texteDe } fr
 import { liensInconnus } from "./bornes";
 import { RAISONS as RAISONS_COHERENCE } from "./coherence";
 import { BORNES, delegation } from "./delegation";
-import { fluxDemande } from "./flux";
 import * as reprise from "./reprise";
 import * as arret from "./arret";
 import { cartesDeFin } from "./question";
 import * as trace from "./trace";
-import type { EtapeSignalee } from "./trace";
 import * as documents from "./documents";
 import { deposerPieces, type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./pieces";
 import type { PieceRecue, RefusPiece } from "../../commun/pieces";
@@ -262,17 +260,12 @@ export class Titulaire extends DurableObject<Env> {
     return themes.poserTheme(this.m, t);
   }
 
-  /** Une connexion : notée (les 1 000 dernières gardées), lisible par le titulaire seul (GET /connexions, l'export). */
+  /** Une connexion : notée (les 1 000 dernières gardées), lisible par le titulaire seul (l'export). */
   async noterConnexion(): Promise<void> {
     const m = this.m;
     m.titulaire;
     m.sql("INSERT INTO connexions (le) VALUES (?)", Date.now());
     m.sql("DELETE FROM connexions WHERE id <= (SELECT MAX(id) FROM connexions) - 1000");
-  }
-
-  async connexions(): Promise<string[]> {
-    this.m.titulaire;
-    return this.m.sql<{ le: number }>("SELECT le FROM connexions ORDER BY id DESC").map((c) => new Date(c.le).toISOString());
   }
 
   /**
@@ -352,6 +345,149 @@ export class Titulaire extends DurableObject<Env> {
       abonnement.reglerUsage(this.m, r);
       if (!abonnement.arrete(this.m)) await abonnement.reprendreEcheances(this.m);
       return { ...abonnement.lire(this.m), credits: this.m.jauge() };
+    });
+  }
+
+  /**
+   * L'avis de la veille (conditions, section 11 ; src/porte/veille.ts) : la porte a posé la veille dans l'annuaire, après
+   * avoir relu chez Stripe tous les abonnements du client. L'instance écrit au titulaire seulement si elle aussi le voit sans
+   * abonnement (ni offert, ni essai, ni pause, ni paiement coupé pour lui), et une seule fois par fin d'abonnement
+   * (`sansLe`). Un envoi en échec n'est pas retenu : la porte retire la veille et réessaie au passage suivant.
+   */
+  async avisVeille(p: { sansLe: number; effacementLe: number }): Promise<"envoye" | "deja" | "refuse" | "echec"> {
+    return this.enSerie(async () => {
+      const m = this.m;
+      m.titulaire;
+      if (!Number.isInteger(p.sansLe) || !Number.isInteger(p.effacementLe) || p.effacementLe <= p.sansLe) throw new Error("veille : dates invalides");
+      if (abonnement.etat(m) !== "sans") return "refuse";
+      // L'avis retenu porte la fin d'abonnement et l'instant annoncé : l'effacement, quand il viendra, ne pourra jamais
+      // tomber avant la fin du jour annoncé, ni compter d'une autre date.
+      if ((m.reglage("veille_avis") ?? "").startsWith(`${p.sansLe}:`)) return "deja";
+      // Sans adresse ni expéditeur, rien ne partira jamais : un refus, pas un échec à reprendre chaque jour.
+      if (!m.env.COURRIEL || !m.env.COURRIEL_COMPTE_DE || !(await m.courriel())) return "refuse";
+      // Posé avant l'envoi : une instance arrêtée pendant l'envoi peut perdre l'avis, jamais l'envoyer deux fois.
+      m.poser("veille_avis", `${p.sansLe}:${p.effacementLe}`);
+      const parti = await envoyerService(m, async () => ({ id: "a-veille", agent: await agentCourriel(m), date: dateCourriel(m, p.effacementLe), lien: lienConsole(m, "forfait") }));
+      if (parti) return "envoye";
+      m.poser("veille_avis", "");
+      return "echec";
+    });
+  }
+
+  /**
+   * L'avis des onze mois (conditions, section 11 ; src/porte/effacement.ts) : « Votre compte sera effacé le … ». La porte l'a
+   * demandé après avoir relu chez Stripe tous les abonnements du client, et ne marque l'annuaire qu'après. L'instance écrit
+   * seulement si elle aussi le voit sans abonnement, si l'avis de la veille a été demandé pour cette même résiliation, et si
+   * l'annuaire, relu juste avant l'envoi, montre le compte tel que la porte l'a lu (même fin d'abonnement, même dernière
+   * visite, même veille, toujours actif, non coupé, sans abonnement) : une visite ou une coupure entre-temps, et rien ne
+   * part. RIEN N'EST EFFACÉ ICI.
+   *
+   * `effacementLe` est la date que les conditions donnent (douze mois sans retour, recalculée par la porte depuis la dernière
+   * visite), `annonce` celle que l'e-mail dira, jamais plus tôt. L'instance garde, dans `effacement_avis` :
+   * « <sansLe>:<effacementLe>:<annonce>:<fuseau>:<etat> », l'état valant « en-cours » avant l'envoi et « envoye » après.
+   * Ce que l'effacement devra exiger avant d'effacer : l'état « envoye », la même `sansLe`, un `effacementLe` égal à celui qu'il
+   * recalcule depuis l'annuaire (sinon une visite a eu lieu depuis l'avis), et la fin du jour annoncé passée dans le fuseau
+   * gardé. Un « en-cours » retrouvé est un envoi interrompu : l'avis repart, un doublon valant mieux qu'un avis perdu.
+   */
+  async avisEffacement(p: {
+    sansLe: number;
+    effacementLe: number;
+    annonce: number;
+    vuLe: number | null;
+    veilleLe: number;
+  }): Promise<{ issue: "envoye" | "deja" | "refuse" | "echec"; annonce?: number }> {
+    return this.enSerie(async () => {
+      const m = this.m;
+      const id = m.titulaire;
+      if (![p.sansLe, p.effacementLe, p.annonce, p.veilleLe].every(Number.isInteger) || !(p.vuLe === null || Number.isInteger(p.vuLe)) || p.effacementLe <= p.sansLe || p.annonce < p.effacementLe) {
+        throw new Error("effacement : dates invalides");
+      }
+      if (abonnement.etat(m) !== "sans") return { issue: "refuse" };
+      // L'avis de la veille pour cette résiliation a été demandé (src/porte/veille.ts, posé avant son envoi) : sans lui, pas
+      // d'avis d'effacement.
+      if (!(m.reglage("veille_avis") ?? "").startsWith(`${p.sansLe}:`)) return { issue: "refuse" };
+      const avant = m.reglage("effacement_avis") ?? "";
+      const [sans, du, annonce, , etat] = avant.split(":");
+      // Déjà dit pour la même résiliation et la même absence : une visite depuis aurait changé `effacementLe`.
+      if (etat === "envoye" && Number(sans) === p.sansLe && Number(du) === p.effacementLe && Number(annonce) >= p.effacementLe) return { issue: "deja", annonce: Number(annonce) };
+      if (!m.env.COURRIEL || !m.env.COURRIEL_COMPTE_DE || !(await m.courriel())) return { issue: "refuse" };
+      // Le compte relu dans l'annuaire juste avant d'écrire : une visite (qui change `vu_le` et lève la veille), un
+      // abonnement ou une coupure depuis la lecture de la porte, et le titulaire ne reçoit rien.
+      // Reste une fenêtre, le temps de l'envoi : une visite ou un paiement pendant ces quelques instants laisse partir l'e-mail,
+      // mais la marque de l'annuaire ne se pose pas et l'`effacementLe` gardé ne correspond plus : aucun effacement n'en suit.
+      const l = await m.env.ANNUAIRE.prepare("SELECT etat, coupe, statut, sans_le, vu_le, veille_le FROM titulaires WHERE id = ?")
+        .bind(id)
+        .first<{ etat: string; coupe: number; statut: string | null; sans_le: number | null; vu_le: number | null; veille_le: number | null }>();
+      if (!l || l.etat !== "actif" || l.coupe !== 0 || l.statut !== "sans" || l.sans_le !== p.sansLe || l.vu_le !== p.vuLe || l.veille_le !== p.veilleLe) {
+        return { issue: "refuse" };
+      }
+      const fuseau = m.config().fuseau;
+      const garde = `${p.sansLe}:${p.effacementLe}:${p.annonce}:${fuseau}`;
+      m.poser("effacement_avis", `${garde}:en-cours`);
+      const parti = await envoyerService(m, { id: "a-effacement", date: dateCourriel(m, p.annonce), lien: lienConsole(m, "logiciel") });
+      if (!parti) {
+        m.poser("effacement_avis", avant);
+        return { issue: "echec" };
+      }
+      m.poser("effacement_avis", `${garde}:envoye`);
+      return { issue: "envoye", annonce: p.annonce };
+    });
+  }
+
+  /** Le jour (début, UTC) d'une visite du titulaire, gardé par l'instance à côté de `vu_le` de l'annuaire ; jamais en arrière. */
+  async noterVisite(jour: number): Promise<void> {
+    const m = this.m;
+    if (!Number.isInteger(jour) || !m.brut("titulaire")) return;
+    if (jour > Number(m.reglage("vu_le") ?? 0)) m.poser("vu_le", jour);
+  }
+
+  /**
+   * L'accord de l'instance avant l'effacement à douze mois (src/porte/effacement-douze.ts). LECTURE SEULE : rien n'est écrit,
+   * rien n'est effacé ici ; la porte le demande aussi à vide. La porte a relu l'annuaire et tous les abonnements chez Stripe ;
+   * l'instance dit ce qu'elle seule sait, et le moindre doute vaut refus :
+   * - sans abonnement pour elle (ni offert, ni essai, ni pause, ni paiement coupé) ;
+   * - l'avis de la veille demandé pour cette résiliation ;
+   * - l'avis des onze mois ENVOYÉ, pour la même résiliation et la même absence (`effacementLe` recalculé par la porte depuis
+   *   l'annuaire : une visite depuis l'avis le change), et le jour annoncé passé : deux jours après l'instant annoncé, plus tard
+   *   que la fin de ce jour dans tout fuseau ;
+   * - aucune connexion ni aucun événement de sécurité noté depuis le dernier signe de vie que la porte compte (la preuve
+   *   d'absence ne repose pas sur la seule écriture de `vu_le`, qui avale ses pannes) ;
+   * - aucun accès offert ou retiré depuis la fin de l'abonnement (l'annuaire a pu ne pas le voir, et `sans_le` serait resté
+   *   ancien), ni un accès offert un jour sans instant noté (une histoire qu'on n'a pas vue).
+   */
+  async accordEffacement(p: { sansLe: number; vuLe: number | null; effacementLe: number; maintenant: number }): Promise<{ accord: true } | { accord: false; raison: string }> {
+    return this.enSerie(async () => {
+      const m = this.m;
+      if (![p.sansLe, p.effacementLe, p.maintenant].every(Number.isInteger) || !(p.vuLe === null || Number.isInteger(p.vuLe)) || p.effacementLe <= p.sansLe) {
+        throw new Error("effacement : dates invalides");
+      }
+      const non = (raison: string) => ({ accord: false as const, raison });
+      if (!m.brut("titulaire")) return non("instance-vide");
+      // Un retour à un instant donné armé (plan F2) : l'effacement de l'instance le refuserait, et le compte resterait fermé.
+      if (m.brut("restauration_temoin") !== null) return non("retour-arme");
+      // Coupé par l'équipe (l'instance l'écrit avant l'annuaire, qui a pu ne pas le voir), ou la coupure générale de MEGGA.
+      if (m.reglage("coupe_megga") === "1") return non("coupe");
+      if (abonnement.etat(m, p.maintenant) !== "sans") return non("abonnement");
+      if (!(m.reglage("veille_avis") ?? "").startsWith(`${p.sansLe}:`)) return non("sans-veille");
+      const [sans, du, annonce, , etat] = (m.reglage("effacement_avis") ?? "").split(":");
+      if (etat !== "envoye" || Number(sans) !== p.sansLe || Number(du) !== p.effacementLe) return non("sans-avis");
+      const annonceLe = Number(annonce);
+      if (!Number.isInteger(annonceLe) || annonceLe < p.effacementLe || p.maintenant < annonceLe + 2 * 86_400_000) return non("trop-tot");
+      // Le dernier signe de vie, compté comme la porte (src/porte/veille.ts, dernierSigne) : la fin de l'abonnement, ou la fin
+      // du jour de la dernière visite.
+      const signe = Math.max(p.sansLe, p.vuLe === null ? 0 : p.vuLe + 86_400_000);
+      // Le jour de la dernière visite, noté aussi par l'instance (noterVisite) : l'écriture de `vu_le` dans l'annuaire avale ses
+      // pannes, celle-ci non. Un jour de visite compté entier, comme la porte.
+      const vu = Number(m.reglage("vu_le") ?? NaN);
+      if (Number.isInteger(vu) && vu + 86_400_000 > signe) return non("retour");
+      if (m.sql("SELECT 1 FROM connexions WHERE le >= ? LIMIT 1", signe).length || m.sql("SELECT 1 FROM activite WHERE le >= ? LIMIT 1", signe).length) {
+        return non("retour");
+      }
+      if (m.reglage("abo_offert") !== null) {
+        const le = Number(m.reglage("abo_offert_le") ?? NaN);
+        if (!Number.isInteger(le) || le > p.sansLe) return non("offert");
+      }
+      return { accord: true as const };
     });
   }
 
@@ -835,63 +971,12 @@ export class Titulaire extends DurableObject<Env> {
    * ACCUEIL_MAX messages, pour qu'aucun compte ne s'en serve comme d'une conversation gratuite sans fin. Un message qui
    * contient un mot de passe, un code ou un numéro de carte est remplacé avant tout (secrets.ts) : rien n'en est gardé.
    */
-  async accueil(texte: string, surCarte?: (c: Carte) => void): Promise<ResultatTache & { termine: boolean; etape: string; cartes: Carte[] }> {
+  async accueil(texte: string): Promise<ResultatTache & { termine: boolean; etape: string; cartes: Carte[] }> {
     this.debit();
     return this.enSerie(async () => {
-      const m = this.m;
-      m.titulaire;
-      m.surCarte = surCarte;
-      try {
-        return await this.tourAccueil(texte);
-      } finally {
-        m.surCarte = undefined;
-      }
+      this.m.titulaire;
+      return await this.tourAccueil(texte);
     });
-  }
-
-  /**
-   * L'accueil en AG-UI (lot C2.3), pour CopilotKit dans la console : un flux d'événements (text/event-stream). Chaque carte
-   * part dès que l'agent la pose, comme un appel d'outil « carte_… » et son résultat ; la réponse arrive d'un bloc (choix de
-   * Julien du 22.11.2026), puis l'état de l'accueil. Le fil gardé reste celui de POST /accueil : le même tour, les mêmes
-   * écritures.
-   */
-  async accueilFlux(texte: string, ids: { threadId: string; runId: string }): Promise<ReadableStream<Uint8Array>> {
-    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
-    const w = writable.getWriter();
-    const code = new TextEncoder();
-    // Les événements s'écrivent dans l'ordre, sans attendre le lecteur : une écriture refusée (la console partie) est
-    // ignorée, et le tour, lancé dans l'instance, va à son terme et se garde comme par POST /accueil.
-    const ev = (e: Record<string, unknown>) => void w.write(code.encode(`data: ${JSON.stringify({ ...e, timestamp: Date.now() })}\n\n`)).catch(() => undefined);
-    ev({ type: "RUN_STARTED", threadId: ids.threadId, runId: ids.runId });
-    const surCarte = (c: Carte) => {
-      const appel = crypto.randomUUID();
-      const corps = JSON.stringify(c);
-      ev({ type: "TOOL_CALL_START", toolCallId: appel, toolCallName: `carte_${c.genre}` });
-      ev({ type: "TOOL_CALL_ARGS", toolCallId: appel, delta: corps });
-      ev({ type: "TOOL_CALL_END", toolCallId: appel });
-      ev({ type: "TOOL_CALL_RESULT", messageId: crypto.randomUUID(), toolCallId: appel, content: corps, role: "tool" });
-    };
-    void (async () => {
-      try {
-        const r = await this.accueil(texte, surCarte);
-        if (r.reponse.trim()) {
-          const id = crypto.randomUUID();
-          ev({ type: "TEXT_MESSAGE_START", messageId: id, role: "assistant" });
-          ev({ type: "TEXT_MESSAGE_CONTENT", messageId: id, delta: r.reponse });
-          ev({ type: "TEXT_MESSAGE_END", messageId: id });
-        }
-        ev({ type: "STATE_SNAPSHOT", snapshot: await this.etatAccueil() });
-        ev({ type: "RUN_FINISHED", threadId: ids.threadId, runId: ids.runId });
-      } catch (x) {
-        // Un code stable, jamais le détail : l'app choisit son texte.
-        const m = x instanceof Error ? x.message : "";
-        ev({ type: "RUN_ERROR", code: m.startsWith("trop de messages") ? "trop_vite" : m.includes("déjà terminé") ? "termine" : "erreur", message: "accueil" });
-      } finally {
-        // Sans attendre : une console partie sans lire la fin ne laisse aucune promesse en suspens.
-        void w.close().catch(() => undefined);
-      }
-    })();
-    return readable;
   }
 
   private async tourAccueil(texte: string): Promise<ResultatTache & { termine: boolean; etape: string; cartes: Carte[] }> {
@@ -955,23 +1040,6 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /**
-   * La même demande, en AG-UI (lot C du multi-agents, flux.ts) : la console voit qui travaille, le clone ou l'agent à qui il
-   * a confié, outil par outil (son nom et sa décision), puis la réponse. La demande est gardée comme par POST /messages.
-   */
-  async messageFlux(texte: string, ids: { threadId: string; runId: string }): Promise<ReadableStream<Uint8Array>> {
-    this.debit();
-    return fluxDemande(ids, (signaler, annoncer) =>
-      this.enSerie(async () => {
-        try {
-          return await this.faireMessage(texte, "app", signaler, annoncer);
-        } finally {
-          this.m.signaler = undefined;
-        }
-      }),
-    );
-  }
-
-  /**
    * La tâche du clone pour une demande du titulaire : ses consignes et son dossier (lot C3.3), ses outils, ses agents à qui
    * confier (lot B ; `deja` : les délégations déjà faites, pour une reprise), ses documents (lot D).
    */
@@ -1002,12 +1070,9 @@ export class Titulaire extends DurableObject<Env> {
     return { tache, confier };
   }
 
-  /** `signaler` : le flux ouvert (messageFlux), qui ne reçoit que les étapes de la trace de cette demande. */
   private async faireMessage(
     texte: string,
     canal: "app" | "whatsapp",
-    signaler?: (e: EtapeSignalee) => void,
-    annoncer?: (tache: string) => void,
     jointes?: Jointes,
   ): Promise<ResultatTache & { cartes?: Carte[] }> {
     {
@@ -1063,14 +1128,12 @@ export class Titulaire extends DurableObject<Env> {
       m.cartes = [];
       // Une demande écrite dans l'app au lieu d'un choix ferme la question ouverte (lot G, reprise.ts) ; un message WhatsApp, non.
       if (canal === "app") await reprise.fermerQuestions(m, agents.PREMIER);
-      // Son identifiant, pour la reprise (lot C, reprise.ts), et pour l'arrêter (lot G) : le flux le donne dès le départ, et
-      // un arrêt est relu de cette annonce jusqu'à la reprise figée (arret.pendant).
+      // Son identifiant, pour la reprise (lot C, reprise.ts), et pour l'arrêter (lot G) : un arrêt est relu de sa pose jusqu'à
+      // la reprise figée (arret.pendant).
       const id = crypto.randomUUID();
       tache = id;
       return arret.pendant(m, { tache: id, agent: agents.PREMIER, genre: "demande", quoi: texteDemande }, async () => {
-        annoncer?.(id);
         let confier: Awaited<ReturnType<typeof delegation>>;
-        if (signaler) m.signaler = (e) => e.trace === id && signaler(e);
         try {
           const x = await this.tacheClone(demande.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n"), canal, 0, lectures.montres(recents).map((e) => e.id));
           confier = x.confier;
@@ -1325,7 +1388,7 @@ export class Titulaire extends DurableObject<Env> {
       // Les octets reçus ne servent plus : la liste est vidée (c'est celle que la liaison RPC tient jusqu'à la fin de l'appel).
       pieces.length = 0;
       if ("erreur" in jointes) return jointes;
-      if (agent === agents.PREMIER) return this.faireMessage(texte, "app", undefined, undefined, jointes);
+      if (agent === agents.PREMIER) return this.faireMessage(texte, "app", jointes);
       const r = await agents.demander(this.m, agent, texte, jointes);
       // Un agent qui ne peut pas travailler (409) ne garde pas la demande : ses pièces non plus.
       if ("statut" in r) for (const id of jointes.ids) documents.supprimer(this.m, id);
@@ -2293,12 +2356,15 @@ export class Titulaire extends DurableObject<Env> {
     // En pause, rien ne part, même validé (lot C4.2 : une invitation partirait tout de suite) ; seul « non » passe.
     if (decision !== "non" && m.reglage("pause") === "1") throw new Error("clone en pause : rien ne part");
     // Une proposition d'un workflow (en pause, ou une boucle en cours) dont un geste a changé depuis le lancement (plan 29,
-    // S2d : son en-tête, sa correspondance, ou le fichier de son application) : l'appel figé ne part pas contre une règle
-    // changée. Le workflow est clos en échec (gestes_changes), ses autres propositions échues, et celle-ci close comme une
-    // proposition échue : rien ne part. Une proposition qui n'est pas d'un workflow : rien ne change. Après les refus d'un
-    // clone coupé, qui attend ou en pause, et le plancher : leurs messages restent.
-    if (decision !== "non" && (await workflows.gestesChanges(m, v.tache))) {
-      await workflows.echouerGestesChanges(m, v.tache);
+    // S2d : son en-tête, sa correspondance, ou le fichier de son application), ou dont le graphe a changé de version ou a
+    // quitté le catalogue (section 5 et annexe F : la reprise le refuserait après le départ de l'action) : l'appel figé ne
+    // part pas contre une règle changée. Le workflow est clos en échec (gestes_changes, graphe_change), ses autres
+    // propositions échues, et celle-ci close comme une proposition échue : rien ne part. Une proposition qui n'est pas d'un
+    // workflow : rien ne change. Après les refus d'un clone coupé, qui attend ou en pause, et le plancher : leurs messages
+    // restent.
+    const change = decision !== "non" ? await workflows.gestesChanges(m, v.tache) : null;
+    if (change) {
+      await workflows.echouerGestesChanges(m, v.tache, change);
       await validation.expirer(m, id);
       throw new Error("proposition déjà expirée");
     }
@@ -2348,7 +2414,10 @@ export class Titulaire extends DurableObject<Env> {
     const debut = Date.now();
     try {
       // Après le « oui » : un mail avec des pièces jointes (sous-lot W4) part avec elles, relues pour l'agent de la tâche.
-      await faire(m, v.outil, entree, { agent: validation.agentDeTache(m, v.tache) });
+      // L'adresse d'un classeur Google (lot A8, choix de Julien du 17.12.2026) : sa paire rebâtie depuis l'adresse gardée, pour
+      // la proposition d'un workflow seulement ; sans geste (un agent en conversation), aucune paire, l'adresse est refusée.
+      const extraits = geste ? tiers.extraitsAuOui(m, v.outil, entree) : undefined;
+      await faire(m, v.outil, entree, { agent: validation.agentDeTache(m, v.tache) }, undefined, undefined, false, extraits);
       if (geste) mesures.mesurerGeste(m, { ...geste, issue: "ok", duree_ms: Date.now() - debut });
     } catch (x) {
       if (geste) mesures.mesurerGeste(m, { ...geste, issue: tiers.issueDAppel(x), duree_ms: Date.now() - debut });

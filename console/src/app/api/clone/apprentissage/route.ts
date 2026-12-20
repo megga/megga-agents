@@ -3,6 +3,7 @@ import { auClone, RefusPorte } from "@/lib/clone";
 import { etatApprentissage } from "@/lib/clone-apprentissage";
 import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
+import { connection } from "next/server";
 
 // Apprendre (docs/clone-agent/20-learning.md) : l'état du mode Learning ; l'allumer, l'éteindre, choisir ce qu'il observe ;
 // oublier ce que l'écran a appris. Un interrupteur s'applique dès le geste, sans confirmation (règle de Julien du 26.11.2026) :
@@ -17,6 +18,7 @@ async function lire(titulaire: string): Promise<Response> {
 }
 
 export async function GET(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
   try {

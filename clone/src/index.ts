@@ -12,6 +12,9 @@ import * as argent from "./porte/argent";
 import * as restauration from "./porte/restauration";
 import * as parrainage from "./porte/parrainage";
 import * as paiement from "./porte/paiement";
+import * as veille from "./porte/veille";
+import * as effacement from "./porte/effacement";
+import * as effacementDouze from "./porte/effacement-douze";
 import { modePaiement, modeVoulu, PanneStripe } from "./porte/stripe";
 import { instanceDe } from "./porte/instances";
 import { zoneDe } from "./porte/zones";
@@ -96,21 +99,6 @@ const texte = (v: unknown, nom: string, max = 4000): string => {
 };
 
 const instance = instanceDe;
-
-/**
- * L'entrée d'un tour en AG-UI (CopilotKit renvoie toute la conversation, 80 messages d'accueil au plus, cartes comprises) :
- * le texte du dernier message, qui doit être du titulaire (un tour relancé sans message neuf ne rejoue jamais l'ancien), et
- * les identifiants du fil et du tour.
- */
-async function entreeAgui(r: Request): Promise<{ brut: string; ids: { threadId: string; runId: string } }> {
-  const c = await lireCorps(r, 1024 * 1024);
-  const dernier = Array.isArray(c.messages) ? (c.messages as { role?: unknown; content?: unknown }[]).at(-1) : undefined;
-  if (dernier?.role !== "user") throw new Refus("message attendu");
-  const contenu = dernier.content;
-  const brut = typeof contenu === "string" ? contenu : Array.isArray(contenu) ? contenu.map((p) => (p && typeof p === "object" && (p as { type?: unknown }).type === "text" ? String((p as { text?: unknown }).text ?? "") : "")).join("") : "";
-  const id = (v: unknown) => (typeof v === "string" && /^[\w-]{1,100}$/.test(v) ? v : crypto.randomUUID());
-  return { brut: brut.trim(), ids: { threadId: id(c.threadId), runId: id(c.runId) } };
-}
 
 /**
  * Le corps brut d'une requête, lu une fois : null au-delà de `max` octets, annoncés (content-length) ou reçus (la lecture
@@ -308,6 +296,16 @@ async function consoleAutorisee(env: Env, r: Request): Promise<boolean> {
 const SESSION_CONSOLE_MS = 15 * 60_000;
 
 type Ligne = { id: string; zone: string; generation: number; vu_le: number | null };
+
+/**
+ * La visite du jour (les actifs de la console de MEGGA) : écrite une fois par jour au plus. Elle lève aussi la veille
+ * (src/porte/veille.ts) et l'avis des onze mois (src/porte/effacement.ts) : l'effacement recule de douze mois, un nouvel avis
+ * dira la nouvelle date. Une panne ne fait jamais échouer la requête du titulaire.
+ */
+async function marquerVisite(env: Env, ligne: Ligne, jour = admin.debutDuJour()): Promise<void> {
+  if ((ligne.vu_le ?? 0) < jour)
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET vu_le = ?, veille_le = NULL, avis_effacement_le = NULL WHERE id = ? AND etat = 'actif'").bind(jour, ligne.id).run().catch(() => undefined);
+}
 const ligneActive = (env: Env, titulaire: string) =>
   env.ANNUAIRE.prepare("SELECT id, zone, generation, vu_le FROM titulaires WHERE id = ? AND etat = 'actif'").bind(titulaire).first<Ligne>();
 
@@ -397,6 +395,9 @@ async function noterActivite(env: Env, r: Request): Promise<Response> {
   if (!Number.isInteger(le) || le > maintenant + 60_000 || maintenant - le > ACTIVITE_RETARD_MS) throw new Refus("heure invalide");
   const ligne = await ligneActive(env, titulaire);
   if (!ligne) return erreur("titulaire introuvable", 404);
+  // Un événement de sécurité du compte (une connexion à la console) est un retour : la visite se marque comme ailleurs, sinon
+  // l'instance refuserait l'effacement (« retour ») sans que l'annuaire relance jamais la veille ni l'avis.
+  await marquerVisite(env, ligne);
   await (await instance(env, ligne.id, ligne.zone)).noterActivite({ le, genre, appareil, ville });
   return reponse({ note: true });
 }
@@ -413,6 +414,9 @@ async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoqu
   // L'effacement arrête l'abonnement chez Stripe d'abord (lot 3 de l'audit) : jamais un abonnement sans titulaire.
   if (geste === "effacer") await paiement.arreterPourEffacement(env, ligne.id);
   if (geste === "session") {
+    // Une session ouverte ou renouvelée par la console est un retour (src/porte/effacement-douze.ts), même sans requête au clone.
+    await marquerVisite(env, ligne);
+    if ((ligne.vu_le ?? 0) < admin.debutDuJour()) await (await instance(env, ligne.id, ligne.zone)).noterVisite(admin.debutDuJour());
     // Un renouvellement présente la session encore valide du même titulaire ; toute autre ouverture est une connexion,
     // notée dans l'instance et visible du titulaire : personne ne peut ouvrir sa session sans qu'il le voie.
     const actuelle = await verifier(env.CLE_SESSION, typeof corps.session === "string" ? corps.session : null);
@@ -511,6 +515,24 @@ async function adminAutorise(env: Env, r: Request): Promise<boolean> {
 async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Response> {
   if (!(await adminAutorise(env, r))) return erreur("non autorisé", 401);
   if (r.method === "GET" && chemin === "/interne/admin/totaux") return reponse(await admin.totaux(env));
+  // La veille (src/porte/veille.ts) : ce que le passage ferait maintenant, toujours à vide (rien n'est écrit, aucun avis).
+  // Des identifiants opaques, pas seulement des nombres : la liste des comptes qu'il toucherait, à lire avant de l'ouvrir.
+  // Jusqu'à 200 lectures chez Stripe par appel : à ne pas appeler en boucle.
+  if (r.method === "GET" && chemin === "/interne/admin/veille") return reponse(await veille.passage(env, Date.now(), "a-vide"));
+  // L'avis des onze mois (src/porte/effacement.ts) : ce que le passage ferait maintenant, toujours à vide (rien n'est écrit,
+  // aucun avis), avec la date qu'il annoncerait. Jusqu'à 200 lectures chez Stripe par appel : à ne pas appeler en boucle.
+  if (r.method === "GET" && chemin === "/interne/admin/effacement") return reponse(await effacement.passage(env, Date.now(), "a-vide"));
+  // L'effacement à douze mois (src/porte/effacement-douze.ts) : la liste des comptes que le passage effacerait maintenant,
+  // TOUJOURS à vide (rien n'est écrit ni effacé), avec les refus de l'instance et leur raison. À lire avant toute ouverture.
+  if (r.method === "GET" && chemin === "/interne/admin/effacement-douze-mois")
+    return reponse(await effacementDouze.passage(env, Date.now(), "a-vide"));
+  // Les effacements à douze mois finis (src/porte/effacement-douze.ts, effacesFinis), décidés depuis `depuis` (ms), par
+  // pages : la console y retrouve les comptes à fermer chez elle. Lecture seule, des identifiants opaques et des instants.
+  if (r.method === "GET" && chemin === "/interne/admin/effaces") {
+    const q = new URL(r.url).searchParams;
+    const depuis = Number(q.get("depuis") ?? 0);
+    return reponse(await effacementDouze.effacesFinis(env, (q.get("apres") ?? "").slice(0, 64), Number.isSafeInteger(depuis) && depuis > 0 ? depuis : 0));
+  }
   if (r.method === "GET" && chemin === "/interne/admin/titulaire") {
     const f = await admin.fiche(env, (new URL(r.url).searchParams.get("id") ?? "").slice(0, 64));
     return f ? reponse(f) : erreur("titulaire introuvable", 404);
@@ -674,11 +696,12 @@ async function route(env: Env, r: Request): Promise<Response> {
   const ligne = await ligneActive(env, session.t);
   // Une session d'une génération passée (révoquée par la console) ne vaut plus rien.
   if (!ligne || ligne.zone !== session.z || (session.g ?? 0) !== ligne.generation) return erreur("compte introuvable", 401);
-  // Le jour de la dernière visite (les actifs de la console de MEGGA) : écrit une fois par jour au plus.
-  const jour = admin.debutDuJour();
-  // Une panne de ce compteur ne fait jamais échouer la requête du titulaire.
-  if ((ligne.vu_le ?? 0) < jour) await env.ANNUAIRE.prepare("UPDATE titulaires SET vu_le = ? WHERE id = ?").bind(jour, ligne.id).run().catch(() => undefined);
+  // Le jour de la dernière visite (marquerVisite) : la veille, posée seulement après plus de 30 jours sans visite, tombe donc
+  // toujours à la première ; l'avis des onze mois de même.
+  await marquerVisite(env, ligne);
   const moi = await instance(env, ligne.id, ligne.zone);
+  // La même visite gardée par l'instance (src/porte/effacement-douze.ts) : une preuve de retour qui ne dépend pas de l'annuaire.
+  if ((ligne.vu_le ?? 0) < admin.debutDuJour()) await moi.noterVisite(admin.debutDuJour());
   // Un numéro au bout du chemin, ou avant un dernier mot (« /journal/12/annuler »).
   const cle = `${r.method} ${chemin.replace(/\/\d+(?=\/[a-z]+$|$)/, "/:id")}`;
   const id = Number(chemin.match(/\/(\d+)(?:\/[a-z]+)?$/)?.[1]);
@@ -688,14 +711,6 @@ async function route(env: Env, r: Request): Promise<Response> {
       return reponse(await moi.etat());
     case "POST /accueil":
       return reponse(await moi.accueil(texte((await lireCorps(r)).message, "message")));
-    case "POST /accueil/agui": {
-      // L'accueil en AG-UI (lot C2.3) : la console y branche CopilotKit, avec la session du titulaire. Seul le dernier
-      // message du titulaire compte ; le reste de la conversation est gardé ici, jamais repris de la console.
-      // CopilotKit renvoie toute la conversation à chaque tour : 80 messages d'accueil au plus, cartes comprises.
-      const a = await entreeAgui(r);
-      const flux = await moi.accueilFlux(texte(a.brut, "message"), a.ids);
-      return new Response(flux, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" } });
-    }
     case "GET /accueil":
       return reponse(await moi.etatAccueil());
     // L'onboarding de la console (lot 6 de l'audit, contrat du 30.11.2026).
@@ -918,13 +933,6 @@ async function route(env: Env, r: Request): Promise<Response> {
       // Avec des pièces jointes (lot H) : un corps multipart ; sinon le JSON { texte } d'avant.
       if (estMultipart(r)) return demandeAvecPieces(r, moi, ligne.id, 1);
       return reponse(await moi.message(texte((await lireCorps(r)).texte, "texte")));
-    // La même demande en AG-UI (lot C du multi-agents) : qui travaille, outil par outil, puis la réponse ; seul le dernier
-    // message du titulaire compte, comme pour l'accueil.
-    case "POST /messages/agui": {
-      const a = await entreeAgui(r);
-      const flux = await moi.messageFlux(texte(a.brut, "texte"), a.ids);
-      return new Response(flux, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" } });
-    }
     // Arrêter une demande, choisir une option d'une question (lot G du multi-agents) : hors du débit des messages, et hors de
     // la file de l'instance (elles n'attendent pas la tâche qui tourne). L'identifiant d'une tâche va dans le corps.
     case "GET /taches/en-cours": {
@@ -1092,8 +1100,6 @@ async function route(env: Env, r: Request): Promise<Response> {
       const avant = Number(url.searchParams.get("avant"));
       return reponse(await moi.conversation(Number.isInteger(avant) && avant > 0 ? avant : undefined));
     }
-    case "GET /connexions":
-      return reponse(await moi.connexions());
     case "GET /activite":
       return reponse(await moi.activite());
     case "GET /utilisation":
@@ -1192,5 +1198,36 @@ export default {
       console.log(JSON.stringify({ porte: "erreur", genre: e instanceof Error ? e.name : "inconnue" }));
       return erreur("erreur interne", 500);
     }
+  },
+  /**
+   * Les crons de wrangler.jsonc, une fois par jour chacun : l'effacement à douze mois (fermé par défaut, EFFACEMENT), l'avis
+   * des onze mois (fermé par défaut, AVIS_EFFACEMENT), la veille (fermée par défaut, VEILLE). Trois passages à part : chacun
+   * garde ses lectures chez Stripe.
+   */
+  async scheduled(c: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    if (c.cron === effacementDouze.CRON_EFFACEMENT) {
+      ctx.waitUntil(
+        effacementDouze
+          .passageDuJour(env)
+          .catch((e) => console.log(JSON.stringify({ porte: "effacement-douze-en-panne", genre: e instanceof Error ? e.name : "inconnue" }))),
+      );
+      return;
+    }
+    if (c.cron === effacement.CRON_AVIS) {
+      ctx.waitUntil(
+        effacement
+          .passageDuJour(env)
+          .catch((e) => console.log(JSON.stringify({ porte: "avis-effacement-en-panne", genre: e instanceof Error ? e.name : "inconnue" }))),
+      );
+      return;
+    }
+    if (c.cron !== veille.CRON_VEILLE) {
+      // Un cron de wrangler.jsonc que ce code ne connaît pas : rien ne tourne, et le journal le dit.
+      console.log(JSON.stringify({ porte: "cron-inconnu" }));
+      return;
+    }
+    ctx.waitUntil(
+      veille.passageDuJour(env).catch((e) => console.log(JSON.stringify({ porte: "veille-en-panne", genre: e instanceof Error ? e.name : "inconnue" }))),
+    );
   },
 } satisfies ExportedHandler<Env>;

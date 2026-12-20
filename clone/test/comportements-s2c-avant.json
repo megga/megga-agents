@@ -1648,8 +1648,8 @@
    }
   },
   "triplets": {
-   "essayes": 642396,
-   "empreinte": "1695a5a70532651dcf3320110046293f9fc2e384157811c1506cb27644415156",
+   "essayes": 1160484,
+   "empreinte": "f9af2652cbc7b81d050ebf364e0bdbd8313af594569a442d7562aaba4d46fd64",
    "trouves": [
     [
      "developpement__commenter_ticket",
@@ -2790,7 +2790,7 @@
    }
   },
   "paires": {
-   "essayees": 9588,
+   "essayees": 13494,
    "trouvees": [
     [
      "googleads",
@@ -2832,10 +2832,18 @@
      "conversion": "(CONVERSIONS_MICROS.googleads_gaql)",
      "plafond": 50
     }
+   ],
+   [
+    "publicite__termes_recherche",
+    "googleads_gaql",
+    {
+     "conversion": "(CONVERSIONS_MICROS.googleads_gaql)",
+     "plafond": 50
+    }
    ]
   ],
   "triplets": {
-   "essayes": 642396,
+   "essayes": 1160484,
    "depassementDe": [
     [
      "publicite__budget",
@@ -2846,6 +2854,11 @@
    "coupeDe": [
     [
      "publicite__rapport",
+     "googleads",
+     "GOOGLEADS_SEARCH_GAQL"
+    ],
+    [
+     "publicite__termes_recherche",
      "googleads",
      "GOOGLEADS_SEARCH_GAQL"
     ]
@@ -4104,6 +4117,11 @@
    [
     "publicite__rapport.conversion.vide",
     "liste",
+    true
+   ],
+   [
+    "publicite__termes_recherche",
+    "object",
     true
    ]
   ]

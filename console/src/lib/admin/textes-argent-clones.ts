@@ -6,7 +6,6 @@ export const TAC = {
   // Les onglets de la fiche d'un titulaire (Vue d'ensemble › Clones)
   suivi: "Suivi",
   argent: "Argent",
-  ongletsFiche: "Fiche du titulaire",
 
   // Crédits
   creditsDuMois: "Crédits du mois",
@@ -101,7 +100,6 @@ export const TAC = {
   offres: { plus: "Plus", pro: "Pro", ultra: "Ultra" } as Record<"plus" | "pro" | "ultra", string>,
   essai: "Essai",
   jours: (n: number) => `${n} jours`,
-  essaiSous: (credits: number) => `${credits} crédits, une fois par personne`,
   enPlusDetail: (paquets: string) => `${paquets}, ou à l'usage`,
   centimesLeCredit: (c: string) => `${c} centimes le crédit`,
   grilleIllisible: "La grille des clones ne se lit pas.",

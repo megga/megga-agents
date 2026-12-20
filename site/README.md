@@ -5,8 +5,10 @@
 `robots.txt` refuse tout et chaque réponse porte `x-robots-tag: noindex`. Le logiciel et le clone renvoient vers cette adresse
 (`console/src/lib/liens-legaux.ts`, `clone/src/titulaire/courriels.ts`, `clone/wrangler.jsonc`,
 `clone/outils/catalogue-stripe.mjs`), et les e-mails y chargent leurs images et leurs polices (`ADRESSE_IMAGES` et
-`ADRESSE_POLICES` dans `clone/commun/courriels.ts`, copiés dans la console). Pour remettre megga.ai en ligne : les deux routes (en commentaire dans
-`wrangler.jsonc`), `workers_dev` à false, `SITE_HOTE` retiré, les liens remis sur megga.ai, puis les trois déploiements.
+`ADRESSE_POLICES` dans `clone/commun/courriels.ts`, copiés dans la console). Le pied des e-mails n'a que le lien « Aide » :
+Confidentialité et Conditions y reviennent, vers megga.ai, le jour où megga.ai revient (`PIED`, même fichier). Pour remettre
+megga.ai en ligne : les deux routes (en commentaire dans `wrangler.jsonc`), `workers_dev` à false, `SITE_HOTE` retiré, les
+liens remis sur megga.ai, les deux liens rendus au pied des e-mails, puis les trois déploiements.
 Le tableau ci-dessous décrit megga.ai une fois remis en ligne.
 
 Lot 1 de l'audit du logiciel (01.12.2026). Décision de Julien : les pages légales et la page Contact vivent sur le site,
@@ -23,7 +25,7 @@ jamais dans le logiciel ni l'application ; la vitrine attend la fin du logiciel.
 | `megga.ai/.well-known/microsoft-identity-association.json` | la preuve du domaine d'éditeur chez Microsoft |
 | toute autre adresse | la page introuvable (404) |
 
-Aucun cookie, aucune mesure d'audience, aucune ressource chez un tiers (la police Poppins est servie d'ici). Les journaux
+Aucune mesure d'audience. Le seul tiers est Cookiebot (bandeau de consentement) : le Worker ajoute son script au début du `<head>` de chaque page HTML (`avecCookiebot`, `src/index.js`) et la politique de sécurité autorise ses domaines ; les pages de `public/` restent la copie exacte de la maquette. La police Poppins est servie d'ici. Les journaux
 d'invocation du Worker sont coupés ; il ne journalise jamais une adresse ni un message.
 
 ## La maquette fait foi

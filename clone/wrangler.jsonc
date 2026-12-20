@@ -38,6 +38,11 @@
   ],
   // Les courriels du parrainage (docs/parrainage.md), écrits par l'instance du titulaire, seule à connaître son adresse.
   "send_email": [{ "name": "COURRIEL" }],
+  // Le passage du jour de la veille (src/porte/veille.ts), à 3 h 17 UTC : rien tant que VEILLE vaut « fermee ». Celui de
+  // l'avis des onze mois (src/porte/effacement.ts, CRON_AVIS), à 3 h 47 UTC : rien tant que AVIS_EFFACEMENT vaut « fermee ».
+  // Celui de l'effacement à douze mois (src/porte/effacement-douze.ts, CRON_EFFACEMENT), à 4 h 07 UTC : rien tant que
+  // EFFACEMENT vaut « fermee ».
+  "triggers": { "crons": ["17 3 * * *", "47 3 * * *", "7 4 * * *"] },
   "vars": {
     // L'expéditeur des courriels, sur un sous-domaine à part, ouvert à Email Sending.
     "COURRIEL_DE": "parrainage@notifications.megga.ai",
@@ -76,6 +81,18 @@
     // La restauration (docs/clone-agent/28-restauration.md) : « fermee » ou « essai » (les seuls titulaires du secret
     // RESTAURATION_TITULAIRES).
     "RESTAURATION": "fermee",
+    // La veille des comptes sans abonnement (src/porte/veille.ts, conditions § 11) : « fermee », « a-vide » (le passage du
+    // jour compte ce qu'il ferait, sans rien écrire ni envoyer) ou « ouverte ». À vide d'abord, le temps de lire la liste
+    // (GET /interne/admin/veille), avant de l'ouvrir.
+    "VEILLE": "fermee",
+    // L'avis des onze mois (src/porte/effacement.ts, conditions § 11) : « fermee », « a-vide » ou « ouverte », comme la veille.
+    // À vide d'abord (GET /interne/admin/effacement), et seulement une fois la veille ouverte : l'avis ne part qu'aux comptes
+    // déjà en veille. Il n'efface rien.
+    "AVIS_EFFACEMENT": "fermee",
+    // L'effacement à douze mois sans retour (src/porte/effacement-douze.ts) : « fermee », « a-vide » ou « ouverte ». Il détruit
+    // des comptes : à vide d'abord, longtemps, en lisant GET /interne/admin/effacement-douze-mois, et seulement une fois l'avis
+    // des onze mois ouvert ; et pas avant que la console sache fermer le compte de la personne effacée (voir le fichier).
+    "EFFACEMENT": "fermee",
     // Le plancher (docs/clone-agent/15) : un engagement à valider attend une preuve de moins de 10 minutes, que la console
     // dit (forte_le) : la clé d'accès ou le code de l'application ; pour un compte qui n'a ni l'une ni l'autre, le code reçu
     // à son courriel (décision de Julien du 29.11.2026, Q6 de l'audit).

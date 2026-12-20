@@ -29,9 +29,11 @@ const ID_CAP = 182736455;
 
 describe("les déclarations", () => {
   it("trois applications, la recherche de fiche seule, une coupe qui garde l'identifiant et l'adresse", () => {
-    expect(Object.keys(FICHES_LUES).sort()).toEqual(["capsule_crm", "hubspot", "salesforce"]);
-    expect([...GESTES_FICHES]).toEqual(["crm__chercher_contact"]);
-    expect([...FORMES_FICHES].sort()).toEqual(["contacts_hubspot", "fiches_capsule", "fiches_salesforce"]);
+    // Le bloc P du plan 29 (17.12.2026) : Pipedrive s'y branche par son seul fichier (test/workflows-pipedrive.test.ts).
+    expect(Object.keys(FICHES_LUES).sort()).toEqual(["capsule_crm", "hubspot", "pipedrive", "salesforce"]);
+    // P2 : la recherche des affaires ouvertes d'une adresse, chez Pipedrive seul (choix 8 de Julien du 17.12.2026).
+    expect([...GESTES_FICHES]).toEqual(["crm__chercher_contact", "crm__affaire_ouverte"]);
+    expect([...FORMES_FICHES].sort()).toEqual(["affaires_pipedrive", "contacts_hubspot", "fiches_capsule", "fiches_salesforce", "personnes_pipedrive"]);
     for (const [app, d] of [["hubspot", HS], ["salesforce", SF], ["capsule_crm", CAP]] as const) {
       const c = COUPES_REPONSE[d.coupe];
       expect(c.application, app).toBe(app);

@@ -178,56 +178,33 @@ export function peutReglerForfaits(a: Acces): boolean {
   return peut(a, "tarifs.regler") && a.perimetre === "tous";
 }
 
-const RAIL: readonly { href: string; texte: string; droit: Droit | null }[] = [
-  { href: "/admin", texte: TA.vueEnsemble, droit: null },
-  { href: "/admin/analyses", texte: TA.analyses, droit: "clients.voir" },
-  { href: "/admin/entreprises", texte: TA.clients, droit: "clients.voir" },
-  { href: "/admin/alertes", texte: TA.alertes, droit: "clients.voir" },
-  { href: "/admin/installations", texte: TA.installations, droit: "clients.voir" },
-  { href: "/admin/comptes", texte: TA.comptes, droit: "comptes.voir" },
-  { href: "/admin/payants", texte: TA.clientsPayants, droit: "couts.voir" },
-  { href: "/admin/tarifs", texte: TA.tarifs, droit: "couts.voir" },
-  { href: "/admin/equipe", texte: TA.equipe, droit: "equipe.gerer" },
-  { href: "/admin/journal", texte: TA.journal, droit: "journal.voir" },
-];
-
-/** Les entrées du rail que les droits du membre ouvrent ; la vue d'ensemble pour tout membre. */
-export function entreesRail(a: Acces): { href: string; texte: string }[] {
-  return RAIL.filter((e) => e.droit === null || peut(a, e.droit)).map(({ href, texte }) => ({ href, texte }));
-}
-
 /**
  * La barre de la console (toile Console MEGGA, K-Rail, 06.12.2026) : « Clients » (Entreprises, Clones), « MEGGA » (Vue
- * d'ensemble, Santé, Argent, Journal, Équipe), les Réglages en bas (le compte). Chaque section range aussi les adresses d'avant
- * (autres), qui mènent à sa page sans entrée à elles.
- * pret : false tant que la page de la section n'existe pas (Santé, que son lot créera) ; la section n'est pas dans la barre.
+ * d'ensemble, Santé, Argent, Journal, Équipe), les Réglages en bas (le compte).
+ * pret : false tant que la page de la section n'existe pas ; la section n'est pas dans la barre.
  */
 const SECTIONS: readonly {
   section: Section;
   groupe: Groupe;
   texte: string;
   pages: readonly { href: string; texte: string; droit: Droit | null }[];
-  autres?: string[];
   pret?: false;
 }[] = [
-  // Entreprises (toile, Entreprises.dc.html) : les adresses d'avant (/admin/clients, qui y renvoie) y restent rangées, comme
-  // Comptes et Installations, fondus dans le dossier d'une entreprise (lot D5).
-  { section: "entreprises", groupe: "clients", texte: TA.entreprises, pages: [{ href: "/admin/entreprises", texte: TA.entreprises, droit: "clients.voir" }],
-    autres: ["/admin/clients", "/admin/installations", "/admin/comptes"] },
+  // Entreprises (toile, Entreprises.dc.html) : Comptes et Installations y sont fondus, dans le dossier d'une entreprise (lot D5).
+  { section: "entreprises", groupe: "clients", texte: TA.entreprises, pages: [{ href: "/admin/entreprises", texte: TA.entreprises, droit: "clients.voir" }] },
   { section: "clones", groupe: "clients", texte: TA.clones, pages: [{ href: "/admin/clones", texte: TA.clones, droit: "clones.voir" }] },
   { section: "vue", groupe: "megga", texte: TA.vueEnsemble, pages: [{ href: "/admin", texte: TA.vueEnsemble, droit: null }] },
-  // Santé (06.12.2026) : les alertes d'avant y mènent (alertes/page.tsx), les liens des e-mails d'alerte compris.
-  { section: "sante", groupe: "megga", texte: TA.sante, pages: [{ href: "/admin/sante", texte: TA.sante, droit: "clients.voir" }], autres: ["/admin/alertes"] },
-  // Argent (toile Argent.dc.html) : couts.voir l'ouvre sur le mois ; clones.voir seul, sur le parrainage des clones. Les
-  // adresses d'avant (clients payants, coûts, tarifs, et ce qui vit encore sous /admin/payants) y restent rangées.
+  // Santé (06.12.2026) : les liens des e-mails d'alerte y mènent (atelier/alertes.py).
+  { section: "sante", groupe: "megga", texte: TA.sante, pages: [{ href: "/admin/sante", texte: TA.sante, droit: "clients.voir" }] },
+  // Argent (toile Argent.dc.html) : couts.voir l'ouvre sur le mois ; clones.voir seul, sur le parrainage des clones.
   { section: "argent", groupe: "megga", texte: TA.argent, pages: [
     { href: "/admin/argent", texte: TA.argent, droit: "couts.voir" },
     { href: "/admin/argent/parrainage", texte: TA.argent, droit: "clones.voir" },
-  ], autres: ["/admin/payants", "/admin/couts", "/admin/tarifs"] },
+  ] },
   { section: "journal", groupe: "megga", texte: TA.journal, pages: [{ href: "/admin/journal", texte: TA.journal, droit: "journal.voir" }] },
   { section: "equipe", groupe: "megga", texte: TA.equipe, pages: [{ href: "/admin/equipe", texte: TA.equipe, droit: "equipe.gerer" }] },
-  // Les Réglages (lot D5), ouverts à tout membre : le compte en bas de la barre y mène ; Mon compte aussi.
-  { section: "reglages", groupe: null, texte: TA.reglages, pages: [{ href: "/admin/reglages", texte: TA.reglages, droit: null }], autres: ["/admin/compte"] },
+  // Les Réglages (lot D5), ouverts à tout membre : le compte en bas de la barre y mène.
+  { section: "reglages", groupe: null, texte: TA.reglages, pages: [{ href: "/admin/reglages", texte: TA.reglages, droit: null }] },
 ];
 
 /** Les sections de la barre que les droits du membre ouvrent, chacune vers sa première page ouverte ; une section sans page n'y est pas. */
@@ -236,7 +213,7 @@ export function sectionsRail(a: Acces): EntreeSection[] {
     if (s.pret === false) return [];
     const pages = s.pages.filter((p) => p.droit === null || peut(a, p.droit)).map(({ href, texte }) => ({ href, texte }));
     if (!pages.length) return [];
-    return [{ section: s.section, groupe: s.groupe, href: pages[0].href, texte: s.texte, pages, ...(s.autres ? { autres: [...s.autres] } : {}) }];
+    return [{ section: s.section, groupe: s.groupe, href: pages[0].href, texte: s.texte, pages }];
   });
 }
 

@@ -32,11 +32,13 @@ const DES_BASES = [ECHEANCES, CALENDRIER];
 
 /** Les spécialistes rattachés, dans l'ordre : le premier porte la copie que le clone lance. */
 const RATTACHES: Record<string, string[]> = {
-  [RAPPEL]: ["hospitality-guest-services", "healthcare-customer-service", "legal-client-intake", "real-estate-buyer-seller", "loan-officer-assistant"],
-  [PIECES]: ["loan-officer-assistant", "legal-client-intake", "real-estate-buyer-seller"],
-  [DECLINER]: ["marketing-content-creator", "paid-media-creative-strategist", "marketing-video-optimization-specialist", "real-estate-buyer-seller"],
-  [ANNONCES]: ["paid-media-creative-strategist", "paid-media-ppc-strategist", "paid-media-paid-social-strategist", "real-estate-buyer-seller"],
-  [ECHEANCES]: ["esg-sustainability-officer", "finance-tax-strategist", "legal-billing-time-tracking"],
+  // Le bloc RF du plan 29 : un ajout en fin de liste au rappel, aux pièces, à la déclinaison et aux échéances ; le social payant
+  // retiré des annonces.
+  [RAPPEL]: ["hospitality-guest-services", "healthcare-customer-service", "legal-client-intake", "real-estate-buyer-seller", "loan-officer-assistant", "recruitment-specialist"],
+  [PIECES]: ["loan-officer-assistant", "legal-client-intake", "real-estate-buyer-seller", "hr-onboarding"],
+  [DECLINER]: ["marketing-content-creator", "paid-media-creative-strategist", "marketing-video-optimization-specialist", "real-estate-buyer-seller", "marketing-social-media-strategist"],
+  [ANNONCES]: ["paid-media-creative-strategist", "paid-media-ppc-strategist", "real-estate-buyer-seller"],
+  [ECHEANCES]: ["esg-sustainability-officer", "finance-tax-strategist", "legal-billing-time-tracking", "finance-bookkeeper-controller"],
   [CALENDRIER]: ["paid-media-paid-social-strategist"],
 };
 /** Écartés parce qu'une règle de leurs garde-fous contredit la consigne du workflow (checklist « Un workflow »). */
@@ -254,7 +256,7 @@ describe("W14 (a) : les rattachements", () => {
           expect(Object.keys(x.geste.applications).some((a) => siennes.includes(a)), `${s}.${nom} : ${x.nom}`).toBe(true);
         }
       }
-    expect(gestes).toBe(4);
+    expect(gestes).toBe(5);
   });
 
   it("offerts aux agents et rédigés : aucun rattaché n'a un garde-fou que la consigne contredit ; les écartés le disent", () => {
@@ -708,15 +710,16 @@ describe("echeances-table", () => {
     expect(await lancer(titulaire, ID, ENTREE)).toMatchObject({ etat: "en_pause" });
     expect((await executions()).map((x) => x.outil)).toEqual(["AIRTABLE_LIST_RECORDS"]);
     // Une seconde application de la famille ne se branche pas chez le faux fournisseur, qui n'en connaît qu'une (test/outils/) :
-    // le défaut ne peut pas nommer une autre application, le choix entre deux n'est pas joué ici.
-    expect((await appel("/applications", jeton, { slug: "googlesheets" })).statut).toBe(400);
-    expect((await appel("/applications/defaut", jeton, { famille: "tableurs_bases", application: "googlesheets" }, "PUT")).statut).toBe(400);
+    // le défaut ne peut pas nommer une autre application, le choix entre deux n'est pas joué ici. Google Sheets s'y branche
+    // depuis G (test/workflows-g.test.ts, où le choix entre deux est joué) : Excel tient sa place ici.
+    expect((await appel("/applications", jeton, { slug: "excel" })).statut).toBe(400);
+    expect((await appel("/applications/defaut", jeton, { famille: "tableurs_bases", application: "excel" }, "PUT")).statut).toBe(400);
     // Le nom tapé : pris ; une application qui ne porte pas le geste, refusée ; un nom qu'il n'a pas tapé, refusé.
     await viderJournaux();
     expect(await lancer(titulaire, ID, { ...ENTREE, application: " Airtable " })).toMatchObject({ etat: "en_pause" });
     expect((await executions()).map((x) => x.outil)).toEqual(["AIRTABLE_LIST_RECORDS"]);
     await viderJournaux();
-    expect(await lancer(titulaire, ID, { ...ENTREE, application: "googlesheets" })).toEqual({ refus: "application" });
+    expect(await lancer(titulaire, ID, { ...ENTREE, application: "excel" })).toEqual({ refus: "application" });
     expect(await lancer(titulaire, ID, { ...ENTREE, application: "airtable" }, { tapes: ["base", "table", "jours", "sujet"] })).toEqual({ refus: "application_tapee" });
     expect(await executions()).toEqual([]);
     const o = await offerts(titulaire, "finance-tax-strategist", { outils: ["envoyer_mail"], applications: ["airtable"], lecture: false });

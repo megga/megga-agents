@@ -57,7 +57,7 @@ test("À valider : le menu d'une carte", async ({ page }) => {
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();
-  await page.getByRole("menuitem", { name: "France" }).click();
+  await page.getByRole("option", { name: "France" }).click();
   await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
   await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
@@ -66,7 +66,7 @@ test("À valider : le menu d'une carte", async ({ page }) => {
   await page.getByRole("button", { name: "Passer" }).click();
   await passerPremiersPas(page, APP);
 
-  await page.goto(`${APP}/clone/autonomie`);
+  await page.goto(`${APP}/clone/reglages/autonomie`);
   await reglerJauge(page, "mails", "Proposer");
   await page.goto(`${APP}/clone`);
   const julie = "Julie Martin <julie.martin@atelier-martin.fr>";

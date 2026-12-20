@@ -1,0 +1,160 @@
+{
+  "application": "googledocs",
+  "version": "20261214_00",
+  "outils": [
+    {
+      "slug": "GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT",
+      "name": "Get document plain text",
+      "description": "Retrieve a Google Doc by ID and return a best-effort plain-text rendering. Converts document structure into plain text including paragraphs, lists, and tables without requiring clients to traverse complex Docs API JSON.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "tab_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "document_id": {
+            "type": "string"
+          },
+          "include_tables": {
+            "type": "boolean",
+            "default": true
+          },
+          "include_footers": {
+            "type": "boolean",
+            "default": false
+          },
+          "include_headers": {
+            "type": "boolean",
+            "default": false
+          },
+          "include_footnotes": {
+            "type": "boolean",
+            "default": false
+          },
+          "table_row_delimiter": {
+            "type": "string",
+            "default": "\n"
+          },
+          "include_tabs_content": {
+            "type": "boolean",
+            "default": false
+          },
+          "table_cell_delimiter": {
+            "type": "string",
+            "default": "\t"
+          }
+        },
+        "required": [
+          "document_id"
+        ]
+      },
+      "tags": [
+        "openWorldHint",
+        "readOnlyHint",
+        "idempotentHint"
+      ]
+    },
+    {
+      "slug": "GOOGLEDOCS_SEARCH_DOCUMENTS",
+      "name": "Search Documents",
+      "description": "Search for Google Documents using various filters including name, content, date ranges, and more.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "order_by": {
+            "type": "string",
+            "default": "modifiedTime desc"
+          },
+          "page_token": {
+            "type": "string"
+          },
+          "max_results": {
+            "type": "integer",
+            "maximum": 100,
+            "minimum": 1,
+            "default": 10
+          },
+          "starred_only": {
+            "type": "boolean",
+            "default": false
+          },
+          "created_after": {
+            "type": "string"
+          },
+          "modified_after": {
+            "type": "string"
+          },
+          "shared_with_me": {
+            "type": "boolean",
+            "default": false
+          },
+          "include_trashed": {
+            "type": "boolean",
+            "default": false
+          },
+          "response_detail": {
+            "type": "string",
+            "enum": [
+              "minimal",
+              "full"
+            ],
+            "default": "minimal"
+          },
+          "include_shared_drives": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
+      "tags": [
+        "openWorldHint",
+        "readOnlyHint"
+      ]
+    },
+    {
+      "slug": "GOOGLEDOCS_REPLACE_ALL_TEXT",
+      "name": "Replace All Text in Document",
+      "description": "Replaces occurrences of text in a Google Document, either across the document or in selected tabs. Supports case-sensitive matching and regular expressions.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "tab_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "find_text": {
+            "type": "string"
+          },
+          "match_case": {
+            "type": "boolean",
+            "default": false
+          },
+          "document_id": {
+            "type": "string"
+          },
+          "replace_text": {
+            "type": "string"
+          },
+          "search_by_regex": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "document_id",
+          "find_text",
+          "replace_text"
+        ]
+      },
+      "tags": []
+    }
+  ]
+}

@@ -103,8 +103,6 @@ export function morceaux(mots: string[], texte: string, avant = 0): Morceau[] {
   return out.length ? out : [{ t, m: false }];
 }
 
-export type Trouve<T> = T & { note: number };
-
 /** Les résultats d'une section : ceux qui ont une note, les mieux notés d'abord, l'ordre d'origine ensuite. */
 export function ranger<T extends { note: number }>(items: T[]): T[] {
   return items
@@ -285,8 +283,8 @@ export function lignesPortrait(p: PortraitLu | null): LignePortrait[] {
 /**
  * Une application qu'on cherche (la planche, `IX.apps`) : seulement celles que la section Applications des Réglages montre, là où
  * la ligne mène ; la planche cherche tout un catalogue, que la console n'a pas à cet endroit (celui des premiers pas ne fait que
- * demander quels outils on utilise). D'abord les boîtes mail et les agendas, comme `EcranComptes` : une boîte branchée ne laisse
- * que les services de son fournisseur ; ensuite les outils tiers de `GET /outils`, comme `SectionOutils`. « connectee » : la
+ * demander quels outils on utilise). D'abord les boîtes mail et les agendas, comme l'écran Applications (`EcranApplications`) : une boîte branchée ne laisse
+ * que les services de son fournisseur ; ensuite les outils tiers de `GET /outils`, comme ce même écran. « connectee » : la
  * ligne dit « Connectée » et passe devant à note égale (la planche, `lie`). Le logo : la copie sur notre domaine
  * (`public/logos/`), sinon l'initiale.
  */

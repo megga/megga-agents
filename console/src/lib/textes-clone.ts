@@ -10,6 +10,10 @@ export const TC = {
   motDePasse: "Mot de passe",
   pays: "Pays",
   choisirPays: "Choisir",
+  // La recherche du choix du pays (maquette connexion ; « Aucun pays » repris de la console).
+  rechercherPays: "Rechercher un pays",
+  rechercher: "Rechercher",
+  aucunPays: "Aucun pays",
   // « Presque fini » (toile v252, lot 1 de l'audit) : deux cases, chacune avec le lien vers son texte, sur le site.
   accordConditions: { avant: "J'accepte les ", lien: "conditions d'utilisation" },
   accordConfidentialite: { avant: "J'ai lu la ", lien: "politique de confidentialité" },
@@ -139,8 +143,6 @@ export const TC = {
   oubliCodeParti: (courriel: string) => `Si ${courriel} a un compte, un code vient d'y partir.`,
   oubliChanger: "Changer le mot de passe",
   oubliFait: "Mot de passe changé. Tous vos appareils sont déconnectés.",
-  securiteTitre: "Double authentification",
-  avecAppli: "Utiliser une application de codes",
   // La première protection, dans la nouvelle DA (toile Connexion, E. Double authentification, 29.11.2026)
   premiereTitre: "Sécurisez votre compte",
   premiereCle: "Clé d'accès",
@@ -279,7 +281,6 @@ export const TC = {
   supprimerLeCompte: "Supprimer le compte",
   supprimer: "Supprimer",
   // Aide (toile, Réglages › Aide ; lot 4 de l'audit) : écrire à MEGGA, l'identifiant à donner au support
-  aide: "Aide",
   aideEcrireAMegga: "Écrire à MEGGA",
   aideEcrire: "Écrire",
   identifiantSupport: "Identifiant de support",
@@ -292,12 +293,10 @@ export const TC = {
   services: { gmail: "Gmail", google_agenda: "Agenda Google", outlook: "Outlook", outlook_agenda: "Agenda Outlook" } as Record<string, string>,
   brancher: (s: string) => `Connecter ${s}`,
   brancherConfirmer: (s: string) => `Connecter ${s} ?`,
-  branche: (s: string) => `${s} connecté`,
   // L'autorisation d'agir (lot C4.2)
   brancheAgir: (s: string) => `${s} connecté, actions autorisées`,
   autoriserActions: "Autoriser les actions",
   autoriserConfirmer: (s: string) => `Autoriser votre clone à agir dans ${s} ?`,
-  compteBranche: "Compte connecté.",
   compteRefuse: "Compte non connecté.",
   erreurBranchement: "Connexion impossible.",
   erreurSecret: "Jamais de mot de passe ni de code.",
@@ -322,10 +321,8 @@ export const TC = {
   } as Record<string, string>,
   luDans: (n: number, recus = false) => `Lu dans ${n} mails${recus ? " reçus" : ""}`,
   // Les écrans Portrait, Comptes et Autonomie (lot C2.4)
-  autonomie: "Autonomie",
   retour: "Retour",
   fournisseurs: { google: "Google", microsoft: "Microsoft" } as Record<string, string>,
-  debrancher: "Déconnecter",
   debrancherConfirmer: (f: string) => `Déconnecter votre compte ${f} ?`,
   debranche: "Compte déconnecté.",
   debrancheNonConfirme: "Compte déconnecté ici. Google n'a pas encore confirmé.",
@@ -333,7 +330,6 @@ export const TC = {
   niveaux: { observer: "Observer", proposer: "Proposer", agir: "Agir et rendre compte" } as Record<string, string>,
   enregistrer: "Enregistrer",
   // Mes sources, les brouillons, les questions (lot C3.4)
-  mesSources: "Mes sources",
   genresSource: { gmail_envoyes: "Mails envoyés", gmail_recus: "Mails reçus", agenda: "Agenda" } as Record<string, string>,
   etatsSource: { non_choisie: "Non lue", en_cours: "Lecture en cours", finie: "Lue", arretee: "Arrêtée", plafond: "Limite atteinte", a_rebrancher: "Compte à reconnecter" } as Record<string, string>,
   periode: "Période",
@@ -353,7 +349,6 @@ export const TC = {
     ]
       .filter(Boolean)
       .join(", "),
-  brouillons: "Brouillons",
   premierService: "Des réponses à vos mails",
   preparer: "Préparer",
   preparation: "Préparation en cours",
@@ -378,7 +373,6 @@ export const TC = {
   },
   ouvrirGmail: "Ouvrir dans Gmail",
   questions: "Questions",
-  aucuneQuestion: "Aucune question.",
   oui: "Oui",
   non: "Non",
   rebrancher: (s: string) => `Reconnecter ${s}`,
@@ -715,12 +709,10 @@ export const TC = {
   erreurTropVite: "Trop de messages.",
   erreurGenerale: "Un souci est survenu. Réessayez.",
   // Les outils tiers (lots C4.6a et C4.6b du clone)
-  outilsTitre: "Outils",
   nOutils: (n: number) => (n > 1 ? `${n} outils` : `${n} outil`),
   outilAChange: "Sa liste a changé",
   horsCatalogue: "Plus proposé",
   accepterListeConfirmer: (s: string) => `Accepter la nouvelle liste de ${s} ?`,
-  retirerServeurConfirmer: (s: string) => `Retirer ${s} ?`,
   outilsAjoutes: "Nouveaux",
   outilsModifies: "Changés",
   outilsRetires: "Retirés",
@@ -871,6 +863,9 @@ export const TC = {
   // L'onboarding (lot 6 de l'audit ; toile « Logiciel du clone », page Onboarding, v270, validée par Julien) : une question par
   // écran, avant le logiciel.
   premiersPas: {
+    // Le bouton de langue de l'en-tête et sa liste (la toile, Outils), au signe près.
+    langue: "Langue",
+    langues: ["Deutsch", "English", "العربية", "বাংলা", "Български", "Català", "简体中文", "繁體中文", "한국어", "Hrvatski", "Dansk", "Español", "Eesti", "Suomi", "Français", "Ελληνικά", "עברית", "हिन्दी", "Magyar", "Bahasa Indonesia", "Gaeilge", "Íslenska", "Italiano", "日本語", "Latviešu", "Lietuvių", "Bahasa Melayu", "Nederlands", "Norsk", "اردو", "فارسی", "Polski", "Português (Brasil)", "Português (Portugal)", "Română", "Rumantsch", "Русский", "Српски", "Slovenčina", "Slovenščina", "Svenska", "Kiswahili", "Filipino", "தமிழ்", "Čeština", "ไทย", "Türkçe", "Українська", "Tiếng Việt"],
     question: (n: number) => `Question ${n} sur 6`,
     choisirClone: (prenom: string) => (prenom ? `${prenom}, choisissez votre clone` : "Choisissez votre clone"),
     importerAvatar: "Importer un avatar",
@@ -1062,5 +1057,25 @@ export const TC = {
      */
     parrainageNombres: (inscrits: string, nInscrits: number, abonnements: string, nAbonnements: number) =>
       `${inscrits} ${nInscrits > 1 ? "inscriptions" : "inscription"}, ${abonnements} ${nAbonnements > 1 ? "abonnements" : "abonnement"}`,
+  },
+  // Applications (la toile, Applications.dc.html) : le catalogue, les applications connectées, la page d'une application.
+  applis: {
+    rechercher: (n: string) => `Rechercher parmi plus de ${n} applications`,
+    chercher: "Chercher une application",
+    rechercherCourt: "Rechercher une application",
+    connectees: (n: number) => `${n} connectée${n > 1 ? "s" : ""}`,
+    recommande: "Recommandé pour vous",
+    afficherLes: (n: string) => `Afficher les ${n} applications`,
+    nApplications: (n: string, k: number) => `${n} application${k > 1 ? "s" : ""}`,
+    aucune: "Aucune application",
+    retour: "Applications",
+    titreConnectees: "Applications connectées",
+    verifiee: "Application vérifiée",
+    deconnecterQuestion: (nom: string) => `Déconnecter ${nom} ?`,
+    fermer: "Fermer",
+    informations: "Informations",
+    connexion: "Connexion",
+    avecCompte: (nom: string) => `Avec votre compte ${nom}`,
+    cleApi: "Clé d’API",
   },
 } as const;

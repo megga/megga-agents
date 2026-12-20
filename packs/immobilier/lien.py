@@ -122,6 +122,11 @@ _LIEN_MD = re.compile(r"\[([^\[\]\n]{0,300})\]\([^()\[\]\n]{0,2048}\)")
 _LIGNE_REF = re.compile(r"(?:n°\s?de\s)?(?:r[ée]f(?:[ée]rence)?|ref(?:erence)?|objekt(?:nummer|-?nr)?|code)\.?\s{0,3}"
                         r"(?:n°|no\.?|nr\.?)?\s{0,3}:?\s{0,3}[\w./-]{1,30}", re.I)
 _CACHE_STYLE = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden", re.I)
+# Une ligne qui commence par une puce (« - », « * », « • », « + », « – », « 1. », « 1) ») suivie d'une espace : un élément
+# de liste. La puce tombe, rendue « - » ; les mots restent (16.12.2026, la structure gardée à la source).
+_PUCE_TEXTE = re.compile(r"(?:[-*•+–]|\d{1,3}[.)])[ \t\u00a0]+")
+# Une description de données structurées écrite en HTML (« <p> », « <br> », « <li> »…) : lue comme une page.
+_BALISE = re.compile(r"<(?:p|br|li|ul|ol|h[1-6]|div|strong|b)\b[^<>]{0,500}>", re.I)
 
 
 class LectureRefusee(ValueError):
@@ -338,13 +343,18 @@ class Page:
     equipements: list = field(default_factory=list)
     images: list = field(default_factory=list)  # adresses, dans l'ordre de la page
     sures: int = 0  # photos du bien lues dans sa galerie ou ses données structurées (pas l'image de partage seule)
+    annoncees: int = 0  # le nombre de photos que la page annonce (« 24 photos », « 1/24 »), 0 si elle n'en dit rien
     noms: list = field(default_factory=list)  # l'agence qui publie, ses contacts
     reference: str = ""
     retires: list = field(default_factory=list)  # ce qui a été retiré de la description (une ligne de référence…)
     lecteurs: list = field(default_factory=list)
 
     def suffit(self) -> bool:
-        return bool(self.description) and self.sures >= PHOTOS_SURES_MIN
+        """La description, assez de photos, et toutes celles que la page annonce (jusqu'au plafond des fiches) : une page
+        qui en annonce 24 et n'en donne que 3 passe au lecteur suivant (15.12.2026, un portail à galerie en JavaScript)."""
+        if not self.description or self.sures < PHOTOS_SURES_MIN:
+            return False
+        return not self.annoncees or self.sures >= min(self.annoncees, PHOTOS_MAX)
 
     def completer(self, autre: "Page") -> None:
         """Les champs vides pris à une autre lecture de la même page."""
@@ -358,6 +368,7 @@ class Page:
         self.equipements = self.equipements or autre.equipements
         if autre.sures > self.sures or (autre.sures == self.sures and len(dedoublonner(autre.images)) > len(dedoublonner(self.images))):
             self.images, self.sures = autre.images, autre.sures
+        self.annoncees = max(self.annoncees, autre.annoncees)
         self.noms = list(dict.fromkeys(self.noms + autre.noms))
 
     def borner(self) -> None:
@@ -537,7 +548,7 @@ def lire_json_ld(racines: list[dict], page: Page) -> int | None:
     for n in (x for x in noeuds_du_bien(racines, page.url) if _types(x) & _BIENS):
         if not page.titre and isinstance(n.get("name"), str):
             page.titre = _texte(n["name"])
-        d = _texte(n.get("description"))
+        d = description_ld(n.get("description"))
         # Une description coupée (« … ») n'est jamais reprise : la page entière la porte, ailleurs.
         if d and not re.search(r"(?:…|\.\.\.)\s*$", d) and len(d) > len(page.description):
             page.description = d
@@ -610,15 +621,36 @@ class _Blocs(HTMLParser):
         self._total = 0
 
     def _vider(self):
-        t = " ".join("".join(self._texte).split())
+        brut = "".join(self._texte)
+        t = " ".join(brut.split())
         if t:
-            tag = next((x for x, _ in reversed(self._pile) if x in self.BLOCS), "p")
+            ouverts = [x for x, _ in reversed(self._pile) if x in self.BLOCS]
+            tag = ouverts[0] if ouverts else "p"
+            # Les lignes d'un paragraphe coupé par des <br> : au moins deux de suite qui commencent par une puce sont une
+            # liste ; une seule (« * Prix indicatif », un renvoi) reste du texte.
+            lignes = [" ".join(l.split()) for l in brut.split("\n") if l.strip()]
+            puces = [bool(_PUCE_TEXTE.match(l)) for l in lignes]
+            liste = [p and ((i > 0 and puces[i - 1]) or (i + 1 < len(puces) and puces[i + 1])) for i, p in enumerate(puces)]
             if re.fullmatch(r"h[1-6]", tag):
                 self.blocs.append(("h", int(tag[1]), t))
-            elif tag == "li":
-                self.blocs.append(("li", 0, t))
+            elif tag == "li" or (tag in ("p", "div") and ouverts[1:2] == ["li"]):  # <li><p>…</p></li> : un élément
+                m = _PUCE_TEXTE.match(t)
+                self.blocs.append(("li", 0, t[m.end():].strip() if m and t[m.end():].strip() else t))
             elif self._total and self._en_gras >= self._total * 0.9 and len(t) <= 80:
                 self.blocs.append(("b", 0, t))
+            elif any(liste):
+                texte: list[str] = []
+                for l, est in zip(lignes, liste):
+                    if est and (m := _PUCE_TEXTE.match(l)):
+                        if texte:
+                            self.blocs.append(("p", 0, " ".join(texte)))
+                            texte = []
+                        if l[m.end():].strip():
+                            self.blocs.append(("li", 0, l[m.end():].strip()))
+                    else:
+                        texte.append(l)
+                if texte:
+                    self.blocs.append(("p", 0, " ".join(texte)))
             else:
                 self.blocs.append(("p", 0, t))
         self._texte, self._en_gras, self._total = [], 0, 0
@@ -680,6 +712,27 @@ class _Blocs(HTMLParser):
             self._en_gras += n
 
 
+_PHOTOS_ANNONCEES = re.compile(
+    r"(?:\b(\d{1,3})\s{0,2}(?:photos?|images?|bilder|fotos?|pictures?|immagini|foto)\b"
+    r"|\b(?:photos?|images?|bilder|fotos?|pictures?)\s{0,2}\(\s{0,2}(\d{1,3})\s{0,2}\))", re.I)
+_COMPTEUR = re.compile(r"(\d{1,3})\s{0,2}/\s{0,2}(\d{1,3})")
+
+
+def photos_annoncees(textes) -> int:
+    """Le nombre de photos que la page annonce, d'après ses courtes lignes seulement (un compteur de galerie : « 24 photos »,
+    « Photos (24) », « 1/24 »). Une phrase de la description n'en est pas un ; 0 si rien de clair."""
+    meilleur = 0
+    for t in textes:
+        t = str(t or "").strip()
+        if not t or len(t) > 40:
+            continue
+        trouves = [int(g) for m in _PHOTOS_ANNONCEES.finditer(t) for g in m.groups() if g]
+        if (c := _COMPTEUR.fullmatch(t)) and 1 <= int(c.group(1)) <= int(c.group(2)):
+            trouves.append(int(c.group(2)))  # « 1/24 » seul sur sa ligne ; « 12/05 », une date, n'en est pas un
+        meilleur = max([meilleur] + [n for n in trouves if 3 <= n <= 300])
+    return meilleur
+
+
 def blocs_du_markdown(md: str) -> tuple[list[tuple[str, int, str]], list[str]]:
     """Le markdown d'une lecture en blocs, comme une page HTML, et ses images (![..](adresse)) dans l'ordre."""
     images = [m.group(2) for m in _IMAGE_MD.finditer(md)]
@@ -704,9 +757,9 @@ def blocs_du_markdown(md: str) -> tuple[list[tuple[str, int, str]], list[str]]:
         elif len(l) > 4 and l[:2] in ("**", "__") and l.rstrip(":").endswith(l[:2]) and l.count(l[:2]) == 2:
             fermer()
             blocs.append(("b", 0, l.rstrip(":")[2:-2].strip()))
-        elif l[:2] in ("- ", "* ", "• "):
+        elif (puce := _PUCE_TEXTE.match(l)) and l[puce.end():].strip():
             fermer()
-            blocs.append(("li", 0, l[2:].strip().strip("* ")))
+            blocs.append(("li", 0, l[puce.end():].strip().strip("* ")))
         else:
             paragraphe.append(l.replace("**", ""))
     fermer()
@@ -736,18 +789,67 @@ def description_des_blocs(blocs: list[tuple[str, int, str]]) -> tuple[str, int, 
         if len(t) <= 60 and _LIGNE_REF.fullmatch(t.strip()):
             retires.append("la ligne de référence de l'annonce")
             continue
-        if k in ("h", "b"):
-            parties.append(f"## {t.rstrip(' :')}")
-        elif k == "li":
-            if parties and parties[-1].startswith("- "):
-                parties[-1] += f"\n- {t}"
-            else:
-                parties.append(f"- {t}")
+        _ajouter(parties, k, t)
+    return _assembler(parties), debut, fin, retires
+
+
+def _ajouter(parties: list[str], k: str, t: str) -> None:
+    """Un bloc rendu en texte : un intertitre en « ## », un élément de liste en « - » (les éléments qui se suivent forment
+    une liste), sinon un paragraphe."""
+    if k in ("h", "b"):
+        parties.append(f"## {t.rstrip(' :')}")
+    elif k == "li":
+        if parties and parties[-1].startswith("- "):
+            parties[-1] += f"\n- {t}"
         else:
-            parties.append(t)
+            parties.append(f"- {t}")
+    else:
+        parties.append(t)
+
+
+def _assembler(parties: list[str]) -> str:
     while parties and parties[-1].startswith("## "):
         parties.pop()
-    return "\n\n".join(parties).strip(), debut, fin, retires
+    return "\n\n".join(parties).strip()
+
+
+def description_ld(v) -> str:
+    """La description des données structurées, mot pour mot, avec sa forme : écrite en HTML, elle se lit comme une page
+    (intertitres en « ## », listes en « - ») ; en texte, ses paragraphes (séparés par une ligne vide) et ses lignes à
+    puce restent, les autres lignes d'un même paragraphe se suivent. Avant le 16.12.2026, tout tenait en un paragraphe."""
+    if not isinstance(v, str):
+        return ""
+    t = html_mod.unescape(v)
+    parties: list[str] = []
+    if _BALISE.search(t):
+        lecteur = _Blocs("")
+        try:
+            lecteur.feed(t)
+            lecteur.close()
+        except Exception:  # noqa: BLE001 - un HTML abîmé : ce qui est lu reste
+            pass
+        lecteur._vider()
+        for k, _, x in lecteur.blocs:
+            _ajouter(parties, k, x)
+        return _assembler(parties)
+    for paragraphe in re.split(r"\n[ \t\u00a0]*\n", t.replace("\r\n", "\n").replace("\r", "\n")):
+        texte: list[str] = []
+        for ligne in paragraphe.split("\n"):
+            l = " ".join(ligne.split())
+            if not l:
+                continue
+            if (m := _PUCE_TEXTE.match(l)) and l[m.end():].strip():
+                if texte:
+                    _ajouter(parties, "p", " ".join(texte))
+                    texte = []
+                _ajouter(parties, "li", l[m.end():].strip())
+            else:
+                texte.append(l)
+        if texte:
+            _ajouter(parties, "p", " ".join(texte))
+        elif parties and parties[-1].startswith("- "):
+            parties.append("")  # une liste finie par une ligne vide : la suivante en est une autre
+    return _assembler([x for x in parties if x])
 
 
 def equipements_des_blocs(blocs: list[tuple[str, int, str]]) -> list[str]:
@@ -824,6 +926,7 @@ def lire_html(html: str, url: str) -> Page:
         og = [u for x in (meta.get("og:image:secure_url"), meta.get("og:image")) if x and (u := _joindre(url, x))]
         images = images + og + lecteur.imgs
     page.images = images
+    page.annoncees = photos_annoncees(t for _, _, t in lecteur.blocs)
     page.lecteurs.append("lecture directe")
     return page
 
@@ -845,6 +948,7 @@ def lire_markdown(md: str, titre: str, url: str) -> Page:
     page.chiffres = chiffres_du_texte(_avant(blocs, fin) if fin >= 0 else "")
     page.images = [u for x in images if (u := _joindre(url, x))]
     page.sures = len(dedoublonner(page.images))
+    page.annoncees = photos_annoncees(t for _, _, t in blocs)
     page.lecteurs.append("recherche web")
     return page
 
@@ -886,6 +990,25 @@ def _essais(u: str) -> list[str]:
         return [u]
     base = _VARIANTE.sub("", re.sub(r"\.\w+$", "", p.path))
     return [p._replace(path=f"{base}.jpg", query="").geturl(), u]
+
+
+DISTANCE_VISUELLE = 3  # bits de 64 qui peuvent différer entre deux versions d'une même photo (résolution, recadrage léger)
+
+
+def empreinte_visuelle(octets: bytes) -> int | None:
+    """Une empreinte de 64 bits de ce que la photo montre (réduite à 8 × 8 en gris, chaque case au-dessus de la moyenne ou
+    non) : la même photo servie en deux résolutions ou deux compressions donne la même, à quelques bits près."""
+    try:
+        from PIL import Image  # noqa: PLC0415 - déjà chargé par la lecture des dimensions
+        with Image.open(io.BytesIO(octets)) as im:
+            im = im.convert("L").resize((8, 8), Image.Resampling.BILINEAR)
+            px = list(im.tobytes())
+    except Exception:  # noqa: BLE001 - une image qui ne s'ouvre pas : pas d'empreinte, la photo reste
+        return None
+    if max(px) - min(px) < 12:
+        return None  # un aplat : toutes les images unies auraient la même empreinte, la photo reste
+    moyenne = sum(px) / len(px)
+    return sum(1 << i for i, v in enumerate(px) if v > moyenne)
 
 
 def id_photo(adresse: str) -> str:
@@ -1027,6 +1150,7 @@ class Lecteur:
         boucle = asyncio.get_running_loop()
         fin = boucle.time() + DELAI_PHOTOS
         vues: set[str] = set()
+        visuelles: list[int] = []
         poids, i = 0, 0
         while i < len(candidates):
             if len(bilan.gardees) >= PHOTOS_MAX or poids >= DISQUE_MAX:
@@ -1050,12 +1174,16 @@ class Lecteur:
                     bilan.illisibles += 1
                 else:
                     empreinte = hashlib.sha1(r).hexdigest()
-                    if empreinte in vues:
+                    visuelle = await asyncio.to_thread(empreinte_visuelle, r)
+                    if empreinte in vues or (visuelle is not None and any((visuelle ^ v).bit_count() <= DISTANCE_VISUELLE
+                                                                         for v in visuelles)):
                         bilan.doublons += 1
                     elif len(bilan.gardees) >= PHOTOS_MAX or poids + len(r) > DISQUE_MAX:
                         bilan.au_dela += 1
                     else:
                         vues.add(empreinte)
+                        if visuelle is not None:
+                            visuelles.append(visuelle)
                         ident = id_photo(u)
                         await asyncio.to_thread((dossier / f"{ident}.jpg").write_bytes, r)
                         poids += len(r)
