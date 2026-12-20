@@ -9,6 +9,7 @@ import { request as envoyer, createServer } from "node:http";
 const PORT = Number(process.env.FAUX_PAIEMENT_PORT || 8786);
 const PORTE = new URL(process.env.FAUX_PAIEMENT_PORTE || "http://127.0.0.1:8787");
 const JOUR = 86_400_000;
+const FIN_ESSAI = Date.UTC(2031, 2, 15, 12);
 
 /** Les adresses désignées par le parcours ; leurs titulaires (lus à la naissance) ; les sessions de la porte de ces titulaires. */
 const testeurs = new Set();
@@ -47,7 +48,9 @@ function paiement(t) {
     essaiPossible: !essai,
     renonciation: true,
     prix: { plus: { mois: 2000, an: 19900 }, pro: { mois: 10000, an: 99000 }, ultra: { mois: 20000, an: 199000 } },
-    essai: { jours: 14, credits: 50 },
+    // Les dates de l'essai, que la porte calcule : ici un jour fixe, loin de l'horloge du navigateur, pour que l'essai de bout
+    // en bout voie l'écran les prendre de la porte (le 15.03.2031 à midi, le rappel 3 jours avant).
+    essai: { jours: 14, credits: 50, ...(essai ? {} : { fin: FIN_ESSAI, rappel: FIN_ESSAI - 3 * JOUR }) },
     finEssai: essai ? t.depuis + 14 * JOUR : null,
     fin: null,
     arret: null,

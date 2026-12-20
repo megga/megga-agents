@@ -86,6 +86,13 @@ test("paiement en mode test : « Votre essai » après le Portrait, puis Stripe 
   await page.goto(`${APP}/clone/premiers-pas`);
   await expect(page).toHaveURL(`${APP}/clone/essai`);
 
+  // Les dates viennent de la porte (le relais les fixe au 15.03.2031), jamais de l'horloge du navigateur.
+  await expect(page.getByText("15.03.2031", { exact: true })).toBeVisible();
+  await expect(page.getByText(TC.essai.rappel("12.03"), { exact: true })).toBeVisible();
+  // À l'année : le prix par mois, et le total de l'année dessous.
+  await page.getByRole("button", { name: "À l’année" }).click();
+  await expect(page.getByText(TC.essai.parAn("990 €"), { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Au mois" }).click();
   const essayer = page.getByRole("button", { name: TC.essai.essayer(TC.essai.noms.pro) });
   await expect(essayer).toBeEnabled();
   await essayer.click();

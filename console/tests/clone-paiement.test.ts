@@ -16,7 +16,7 @@ const PORTE = {
   devise: "chf",
   essaiPossible: true,
   renonciation: false,
-  essai: { jours: 14, credits: 50 },
+  essai: { jours: 14, credits: 50, fin: Date.UTC(2031, 2, 15, 12), rappel: Date.UTC(2031, 2, 12, 12) },
   prix: { plus: { mois: 2000, an: 19900 }, pro: { mois: 10000, an: 99000 }, ultra: { mois: 20000, an: 199000 } },
   attente: "abonnement",
   credits: { inclus: 0 },
@@ -32,6 +32,18 @@ describe("ce que la porte rend", () => {
     expect(paiementDe({ ...PORTE, etat: "gratuit" })).toBeNull();
     expect(paiementDe({ ...PORTE, prix: { ...PORTE.prix, pro: { mois: -1, an: 99000 } } })).toBeNull();
     expect(paiementDe(null)).toBeNull();
+  });
+
+  it("la fin d'un essai commencé maintenant et son rappel, dits par la porte ; absents ou illisibles : null, le paiement reste lisible", () => {
+    const fin = Date.UTC(2027, 0, 3, 9, 30), rappel = fin - 3 * 86_400_000;
+    expect(paiementDe({ ...PORTE, essai: { jours: 14, credits: 50, fin, rappel } })!.essai).toEqual({ jours: 14, credits: 50, fin, rappel });
+    // Une porte d'avant (ni fin ni rappel) : la console nouvelle n'en refuse pas le paiement.
+    expect(paiementDe({ ...PORTE, essai: { jours: 14, credits: 50 } })!.essai).toEqual({ jours: 14, credits: 50, fin: null, rappel: null });
+    for (const x of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, "1767432600000", null, 9e15]) {
+      const p = paiementDe({ ...PORTE, essai: { jours: 14, credits: 50, fin: x, rappel: x } });
+      expect(p).not.toBeNull();
+      expect(p!.essai).toMatchObject({ fin: null, rappel: null });
+    }
   });
 
   it("« Votre essai » se montre seulement paiement ouvert et sans abonnement", () => {
@@ -82,14 +94,15 @@ describe("l'écran « Votre essai »", () => {
     // Un seul groupe de boutons radio, Pro coché par défaut ; les prix au mois.
     expect(h.match(/role="radio" aria-checked="true"/g)?.length).toBe(1);
     expect(h).toMatch(/role="radio" aria-checked="true" tabindex="0"[^>]*><span class="ob-of-haut"><span class="ob-of-nom"[^>]*>Pro</);
-    expect(h).toContain(prix(2_000, "chf"));
+    expect(h).toContain(`${prix(2_000, "chf")}<span class="ob-of-rythme">${TC.essai.parMois}</span>`);
     // Les trois lignes : le premier prélèvement, le rappel, la résiliation ; les dates s'écrivent dans le navigateur (fuseau de
     // l'appareil), le serveur garde leur place.
     expect(h.match(/class="ob-rang"/g)?.length).toBe(3);
     expect(h).toContain(TC.essai.prelevement);
     expect(h).toContain(TC.essai.resilier);
     expect(h).not.toContain(TC.essai.toutDeSuite);
-    expect(h).not.toContain(TC.seDeconnecter);
+    // « Se déconnecter » à gauche du pied, avant le bouton (un ordinateur partagé).
+    expect(h).toMatch(new RegExp(`>${TC.seDeconnecter}</button>.*class="ob-btn"`));
     // La lecture des mails à l'onboarding n'est plus dans les offres (décision H).
     expect(h).not.toMatch(/historique|mails lus/);
   });
@@ -110,8 +123,18 @@ describe("l'écran « Votre essai »", () => {
     expect(h).toMatch(/aria-pressed="true" data-t="À l’année"/);
     expect(h).toMatch(/role="radio" aria-checked="true" tabindex="0"[^>]*><span class="ob-of-haut"><span class="ob-of-nom"[^>]*>Ultra</);
     expect(h).toContain(`>${TC.essai.essayer("Ultra")}</button>`);
-    expect(h).toContain(prix(199_000, "chf"));
+    // À l'année : le prix par mois, puis le total de l'année (le format de Réglages › Forfait).
+    expect(h).toContain(`${prix(parMoisDeLAnnee(199_000), "chf")}<span class="ob-of-rythme">${TC.essai.parAn(prix(199_000, "chf"))}</span>`);
+    expect(h).toContain(`${prix(parMoisDeLAnnee(19_900), "chf")}<span class="ob-of-rythme">${TC.essai.parAn(prix(19_900, "chf"))}</span>`);
     expect(h.match(/role="radio"[^>]*tabindex="0"/g)?.length).toBe(1);
+  });
+
+  it("les dates de l'essai viennent de la porte : sans elles (une porte ancienne), ni prélèvement ni rappel", () => {
+    const avec = ecran({ essai: { jours: 14, credits: 50, fin: Date.UTC(2031, 2, 15, 12), rappel: Date.UTC(2031, 2, 12, 12) } });
+    expect(avec.match(/class="ob-rang"/g)?.length).toBe(3);
+    const sans = ecran({ essai: { jours: 14, credits: 50 } });
+    expect(sans).not.toContain(TC.essai.prelevement);
+    expect(sans.match(/class="ob-rang"/g)?.length).toBe(1);
   });
 
   it("sans essai en Suisse : ni date ni rappel, la résiliation seule, rien d'éteint", () => {

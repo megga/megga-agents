@@ -5,6 +5,7 @@ import CoquilleLogiciel from "@/app/clone/(logiciel)/layout";
 import EspaceClone from "@/app/clone/(logiciel)/page";
 import { AvisArgent } from "@/app/clone/(logiciel)/avis-argent";
 import { AvisHorsLigne, Panne } from "@/components/clone/etats";
+import { OublierOffreVoulue } from "@/app/clone/inscription/offre-voulue";
 
 // L'entrée du logiciel (lot 6 de l'audit) : la conversation tant que l'onboarding est fini à la porte, l'onboarding sinon ; la
 // porte muette, la panne dite, jamais une redirection (pas d'aller-retour entre les deux pages).
@@ -133,5 +134,23 @@ describe("la mise en page du logiciel", () => {
     etat.lectures = 0;
     expect(isValidElement(await coquille())).toBe(true);
     expect(etat.lectures).toBe(0);
+  });
+
+  it("n'oublie l'offre venue du site que sur la conversation, la place lue (lot O6, après relecture)", async () => {
+    const oublie = async () => {
+      const e = (await coquille()) as ReactElement<{ children: unknown[] }>;
+      return [e.props.children].flat().some((x) => isValidElement(x) && x.type === OublierOffreVoulue);
+    };
+    // La conversation, l'onboarding fini, rien à choisir : l'offre part.
+    etat.entetes = new Headers({ "x-megga-conversation": "1" });
+    etat.accueil = { termine: true, comptes: [], autonomie: {} };
+    expect(await oublie()).toBe(true);
+    // La porte muette : rien n'est lu, l'offre reste pour l'écran 8.
+    etat.accueil = null;
+    expect(await oublie()).toBe(false);
+    // Un autre écran du logiciel (Réglages ouverts pendant l'onboarding) : l'offre reste.
+    etat.entetes = new Headers();
+    etat.accueil = { termine: false, comptes: [], autonomie: {} };
+    expect(await oublie()).toBe(false);
   });
 });

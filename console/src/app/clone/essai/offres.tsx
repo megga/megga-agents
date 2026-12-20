@@ -1,17 +1,16 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Bouton, Coquille, Ecran, Fa, type NomFa, Pied } from "@/components/clone/onboarding/coquille";
+import { seDeconnecter } from "@/app/clone/(logiciel)/deconnexion";
+import { Bouton, Coquille, Ecran, Fa, LienDiscret, type NomFa, Pied } from "@/components/clone/onboarding/coquille";
 import { flechesRadio } from "@/components/clone/glisse";
 import { appeler } from "@/components/clone/premiers-pas/garde";
-import { OFFRES, type Offre, type Paiement, prix, type Rythme } from "@/lib/clone-paiement";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { OFFRES, type Offre, type Paiement, parMoisDeLAnnee, prix, type Rythme } from "@/lib/clone-paiement";
 import { TC } from "@/lib/textes-clone";
 
 const E = TC.essai;
 const RYTHMES = ["mois", "an"] as const;
-const JOUR = 86_400_000;
-/** Le rappel de la fin de l'essai part 3 jours avant (clone/src/titulaire/abonnement.ts, « Les rappels »). */
-const RAPPEL_JOURS = 3;
 
 const deux = (n: number) => String(n).padStart(2, "0");
 /** JJ.MM.AAAA, ou JJ.MM, à l'heure de l'appareil. */
@@ -20,21 +19,14 @@ const date = (t: number, annee = true) => {
   return `${deux(d.getDate())}.${deux(d.getMonth() + 1)}${annee ? `.${d.getFullYear()}` : ""}`;
 };
 /**
- * L'instant lu dans le navigateur seulement (Next refuse `Date.now()` au rendu du serveur, et son fuseau n'est pas celui du
- * titulaire) : null au serveur et à l'hydratation, puis fixé pour la vie de l'écran. Les lignes des dates gardent leur
- * hauteur en attendant (rien ne bouge autour).
+ * Les instants viennent de la porte (GET /paiement) ; ils s'écrivent dans le fuseau de l'appareil, donc dans le navigateur
+ * seulement (celui du serveur n'est pas celui du titulaire) : faux au serveur et à l'hydratation. Les lignes des dates
+ * gardent leur hauteur en attendant (rien ne bouge autour).
  */
 const AUCUN = () => () => {};
-function useMaintenant(): number | null {
-  const t = useRef(0);
-  return useSyncExternalStore(
-    AUCUN,
-    () => (t.current ||= Date.now()),
-    () => null,
-  );
-}
+const useNavigateur = () => useSyncExternalStore(AUCUN, () => true, () => false);
 
-export function EcranEssai({ utilisateur, paiement, voulue: v, repli = false }: { utilisateur: string; prenom: string; paiement: Paiement; voulue: { offre: Offre; rythme: Rythme } | null; repli?: boolean }) {
+export function EcranEssai({ utilisateur, prenom, paiement, voulue: v, repli = false }: { utilisateur: string; prenom: string; paiement: Paiement; voulue: { offre: Offre; rythme: Rythme } | null; repli?: boolean }) {
   const p = paiement;
   const essai = p.essaiPossible;
   // L'offre venue du site (page.tsx) cochée d'abord, avec son rythme ; Pro au mois sinon (la pré-production).
@@ -43,10 +35,15 @@ export function EcranEssai({ utilisateur, paiement, voulue: v, repli = false }: 
   const [toutDeSuite, setToutDeSuite] = useState(false);
   const [envoi, setEnvoi] = useState<Offre | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
-  const maintenant = useMaintenant();
-  // L'erreur s'écrit au bas de la zone qui défile : elle vient sous les yeux, sans glisser (WCAG 3.3.1).
-  const montrer = (p: HTMLParagraphElement | null) => p?.scrollIntoView({ block: "nearest" });
+  const [deconnexion, setDeconnexion] = useState(false);
+  const [sortie, setSortie] = useState(false);
+  const navigateur = useNavigateur();
   const id = useId();
+  // L'erreur s'écrit au bas de la zone qui défile : à son arrivée, elle vient sous les yeux, sans glisser (WCAG 3.3.1).
+  const message = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (erreur) message.current?.scrollIntoView({ block: "nearest" });
+  }, [erreur]);
 
   // La case n'est demandée que sans essai, hors de Suisse (la porte, paiement.ts : sans elle, le paiement est refusé).
   const demande = !essai && p.renonciation;
@@ -79,12 +76,13 @@ export function EcranEssai({ utilisateur, paiement, voulue: v, repli = false }: 
     setErreur(TC.erreurGenerale);
   }
 
-  // Les informations : le premier prélèvement à la fin de l'essai, le rappel qui la précède, la résiliation. Sans essai, le
-  // prélèvement est immédiat et aucun rappel ne part : seule la résiliation reste.
-  const fin = maintenant === null ? null : maintenant + p.essai.jours * JOUR;
+  // Les informations : le premier prélèvement à la fin de l'essai, le rappel qui la précède (calculés par la porte), la
+  // résiliation. Sans essai, le prélèvement est immédiat et aucun rappel ne part ; une porte qui ne dit pas les dates, ni
+  // l'une ni l'autre ligne : seule la résiliation reste.
+  const { fin, rappel } = p.essai;
   const infos: { ic: NomFa; texte: string; note?: string }[] = [
-    ...(essai ? [{ ic: "calendrier" as const, texte: fin === null ? "" : date(fin), note: E.prelevement }] : []),
-    ...(essai && p.essai.jours > RAPPEL_JOURS ? [{ ic: "cloche" as const, texte: fin === null ? "" : E.rappel(date(fin - RAPPEL_JOURS * JOUR, false)) }] : []),
+    ...(essai && fin !== null ? [{ ic: "calendrier" as const, texte: navigateur ? date(fin) : "", note: E.prelevement }] : []),
+    ...(essai && rappel !== null ? [{ ic: "cloche" as const, texte: navigateur ? E.rappel(date(rappel, false)) : "" }] : []),
     { ic: "sortie", texte: E.resilier },
   ];
 
@@ -95,15 +93,20 @@ export function EcranEssai({ utilisateur, paiement, voulue: v, repli = false }: 
         pied={
           <Pied
             gauche={
-              demande ? (
-                <label className="ob-case">
-                  <input type="checkbox" checked={toutDeSuite} onChange={(e) => setToutDeSuite(e.target.checked)} />
-                  <b>
-                    <Fa nom="coche" className="size-[11px] fill-current" />
-                  </b>
-                  <span id={`${id}case`}>{E.toutDeSuite}</span>
-                </label>
-              ) : undefined
+              // La case, quand elle est demandée, prend sa ligne ; « Se déconnecter » reste à gauche du bouton (un ordinateur
+              // partagé : l'écran 8 n'a pas d'autre sortie).
+              <>
+                {demande && (
+                  <label className="ob-case">
+                    <input type="checkbox" checked={toutDeSuite} onChange={(e) => setToutDeSuite(e.target.checked)} />
+                    <b>
+                      <Fa nom="coche" className="size-[11px] fill-current" />
+                    </b>
+                    <span id={`${id}case`}>{E.toutDeSuite}</span>
+                  </label>
+                )}
+                <LienDiscret onClick={() => setDeconnexion(true)}>{TC.seDeconnecter}</LienDiscret>
+              </>
             }
           >
             <Bouton occupe={envoi !== null} eteint={!pret} aria-describedby={demande ? `${id}case` : undefined} onClick={() => void choisir(offre)}>
@@ -142,8 +145,10 @@ export function EcranEssai({ utilisateur, paiement, voulue: v, repli = false }: 
                   <span className="ob-of-nom" id={`${id}n${o}`}>
                     {E.noms[o]}
                   </span>
+                  {/* Le prix par mois, et à l'année le total dessous (le format de Réglages › Forfait). */}
                   <span className="ob-of-prix" id={`${id}p${o}`}>
-                    {prix(p.prix[o][rythme], p.devise)}
+                    {prix(rythme === "an" ? parMoisDeLAnnee(p.prix[o].an) : p.prix[o].mois, p.devise)}
+                    <span className="ob-of-rythme">{rythme === "an" ? E.parAn(prix(p.prix[o].an, p.devise)) : E.parMois}</span>
                   </span>
                   <small id={`${id}s${o}`}>{premiere[0]}</small>
                 </span>
@@ -174,11 +179,34 @@ export function EcranEssai({ utilisateur, paiement, voulue: v, repli = false }: 
         </div>
 
         {erreur && (
-          <p ref={montrer} role="alert" className="ob-msg-err flex-none">
+          <p ref={message} role="alert" className="ob-msg-err flex-none">
             {erreur}
           </p>
         )}
       </Ecran>
+      {/* Aux couleurs de l'onboarding (la coquille les déclare aussi à la racine, pour les fenêtres portées hors d'elle). */}
+      <Dialog open={deconnexion} onOpenChange={setDeconnexion}>
+        <DialogContent className="max-w-[420px] rounded-[14px] border-0 bg-(--ob-carte) p-8 text-(--ob-encre)">
+          <DialogTitle className="text-[22px] leading-[27.5px] font-medium tracking-[-0.66px]">{TC.seDeconnecterConfirmer}</DialogTitle>
+          <div className="mt-6 flex items-center justify-end gap-4">
+            <LienDiscret onClick={() => setDeconnexion(false)}>{TC.annuler}</LienDiscret>
+            <Bouton
+              occupe={sortie}
+              onClick={async () => {
+                setSortie(true);
+                // La session pas fermée : la fenêtre se ferme et l'erreur se dit sous les offres.
+                if (!(await seDeconnecter(prenom))) {
+                  setSortie(false);
+                  setDeconnexion(false);
+                  setErreur(TC.erreurGenerale);
+                }
+              }}
+            >
+              {TC.seDeconnecter}
+            </Bouton>
+          </div>
+        </DialogContent>
+      </Dialog>
     </Coquille>
   );
 }

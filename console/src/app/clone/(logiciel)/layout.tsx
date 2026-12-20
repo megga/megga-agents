@@ -26,10 +26,11 @@ export default async function CoquilleLogiciel({ children, reglages }: LayoutPro
   // La porte muette (l'onboarding inconnu) n'impose rien : le logiciel s'ouvre, la page dit la panne.
   const place = conversation ? placeDuTitulaire(termineDe(etat), paiement) : null;
   if (place && place !== "logiciel") redirect(ADRESSE_PLACE[place]);
-  // Le logiciel atteint : l'offre venue du site a servi (ou n'avait rien à choisir), elle part de ce navigateur.
+  // La conversation atteinte, la place lue : l'offre venue du site a servi (ou n'avait rien à choisir), elle part de ce
+  // navigateur. Un autre écran du logiciel ouvert pendant l'onboarding, ou la porte muette, la gardent pour l'écran 8.
   return (
     <>
-      <OublierOffreVoulue />
+      {place === "logiciel" && <OublierOffreVoulue />}
       <Coquille prenom={e.prenom} utilisateur={e.utilisateur} profil={profil} police={poppins.variable} reglages={reglages}>
         {children}
       </Coquille>

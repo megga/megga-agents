@@ -24,7 +24,11 @@ export type Paiement = {
   renonciation: boolean;
   /** Les prix en centimes, ceux de la porte. */
   prix: Record<Offre, Record<Rythme, number>>;
-  essai: { jours: number; credits: number };
+  /**
+   * L'essai : sa durée, ses crédits ; s'il est possible, l'instant où finirait un essai commencé maintenant (le premier
+   * prélèvement) et celui du rappel, calculés par la porte. Une porte qui ne les dit pas encore : null.
+   */
+  essai: { jours: number; credits: number; fin: number | null; rappel: number | null };
   finEssai: number | null;
   fin: number | null;
   arret: number | null;
@@ -111,7 +115,7 @@ export function paiementDe(v: unknown): Paiement | null {
     essaiPossible: x.essaiPossible === true,
     renonciation: x.renonciation === true,
     prix,
-    essai: { jours: entier(e.jours, 14), credits: entier(e.credits, 50) },
+    essai: { jours: entier(e.jours, 14), credits: entier(e.credits, 50), fin: instant(e.fin), rappel: instant(e.rappel) },
     finEssai: instant(x.finEssai),
     fin: instant(x.fin),
     arret: instant(x.arret),
