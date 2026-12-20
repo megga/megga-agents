@@ -61,7 +61,8 @@ const DEBUT_METIER = "métier: ";
  */
 export function exempterMetiers(parts: Morceau[], metiers: Exemptes["metiers"]): Morceau[] {
   const sures = new Set(
-    (Array.isArray(metiers) ? metiers : [])
+    // Au plus 60 lignes, comme les faits stables de l'instance (lectures.ts, FAITS_STABLES).
+    (Array.isArray(metiers) ? metiers.slice(0, 60) : [])
       .filter((l) => typeof l === "string" && l.length <= 600 && !l.includes("\n") && l.startsWith(DEBUT_METIER) && !contientAMetier(l.slice(DEBUT_METIER.length)))
       .map((l) => `- ${l}`),
   );

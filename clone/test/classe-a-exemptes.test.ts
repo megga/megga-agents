@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Exemptes, Message, RequeteModele } from "../commun/modele";
 import { exempterMetiers, morceaux, sansRoles } from "../passerelle/src/catalogue";
 import { dossier } from "../src/titulaire/lectures";
-import { appel, dans, inscrire, type Json, viderJournaux } from "./c3-outils";
+import { appel, dans, inscrire, journal, type Json, viderJournaux } from "./c3-outils";
 
 const CONSIGNES = (metier: string) =>
   `You are Kumo, the personal AI clone of Camille.\nToday is Monday.\nWhat you know about them:\n- ${metier}\n- ville: Genève\nWhat you may do on your own: draft.`;
@@ -32,13 +32,68 @@ const requete = (o: { systeme?: string; variable?: string; texte?: string; resul
   langue: "fr",
   ...(o.exemptes ? { exemptes: o.exemptes } : {}),
 });
+/** Les métiers de la troisième relecture (PR 648) où la santé ou le droit du titulaire suit son métier : toujours en A. */
+const REFUS = [
+  "Médecin traité par un psychiatre",
+  "Nurse seeing a psychiatrist",
+  "Médecin depuis ma sortie de psychiatrie",
+  "Nurse recently discharged from psychiatry",
+  "Arzt nach meiner Zeit in der Psychiatrie",
+  "Infirmière à l'hôpital où je suis soignée",
+  "Médecin, clinique où je suis soignée",
+  "Nurse, hospital where I am staying",
+  "Infirmière, psychiatrie depuis ma tentative",
+  "Lawyer, psychiatric history",
+  "Anwältin mit psychiatrischer Vorgeschichte",
+  "Avvocata con una storia psichiatrica",
+  "Arzt, Psychiatrie seit Januar",
+  "Médecin, oncologie pour moi depuis mars",
+  "Docteur Martin me suit en psychiatrie",
+  "Notaire avec antécédents psychiatriques",
+  "Médecin; mon fils, psychiatrie depuis mars",
+  "Avocat avec une pathologie psychiatrique",
+  "Juriste avec un traitement psychiatrique",
+  "Avocate en instance de divorce",
+  "Lawyer going through my own divorce",
+  "Avocat en prison",
+  "Avocat, tribunal où je suis jugé",
+  "Avocate, divorce difficile en cours avec mon mari",
+  "Lawyer, divorce from my husband",
+  "Notaire, divorce en cours",
+  "Anwalt, Scheidung läuft",
+  "Lawyer, divorce pending",
+  "Juge de mon divorce",
+  "Juriste - contentieux avec mon employeur",
+  "Anwaltskosten für meine Scheidung",
+  "Médecin / divorce en cours",
+  "Arzt, Strafrechtsverfahren läuft",
+  "Arzt, Gefängnis seit 2022",
+  "Medico, carcere dal 2022",
+  "Lehrer, Gefängnisstrafe 2019",
+  "Comptable, Gefängnisinsasse",
+  "Infirmité motrice cérébrale, comptable",
+  "Chirurgia al ginocchio a marzo",
+];
 const route = async (r: RequeteModele) => (await env.PASSERELLE.generer(r)).route;
 
 describe("la ligne du métier dit par le titulaire, nommée par l'instance", () => {
   beforeEach(viderJournaux);
 
   it("nommée et sans autre donnée de classe A : la tâche part vers l'extérieur ; sans être nommée, elle reste chez MEGGA", async () => {
-    for (const metier of ["Médecin - chirurgien", "Avocate - droit de la famille", "Strafverteidiger", "Avvocato divorzista", "Lawyer handling divorces"]) {
+    for (const metier of [
+      "Médecin - chirurgien",
+      "Avocate - droit de la famille",
+      "Strafverteidiger",
+      "Avvocato divorzista",
+      "Lawyer handling divorces",
+      "Infirmière à l'hôpital de Sion",
+      "Ich bin Psychotherapeutin in Bern",
+      "Greffière au tribunal",
+      "Juge au tribunal de première instance",
+      "assistante médicale",
+      "Medizinische Praxisassistentin",
+      "Infirmière aux urgences",
+    ]) {
       const systeme = CONSIGNES(`métier: ${metier}`);
       expect({ metier, route: await route(requete({ systeme, exemptes: { metiers: [`métier: ${metier}`] } })) }).toEqual({ metier, route: "exterieur" });
       expect({ metier, route: await route(requete({ systeme })) }).toEqual({ metier, route: "maison" });
@@ -46,7 +101,7 @@ describe("la ligne du métier dit par le titulaire, nommée par l'instance", () 
   });
 
   it("nommée mais d'un patient ou d'un justiciable : la tâche reste chez MEGGA", async () => {
-    for (const metier of ["Comptable, suivie en psychiatrie", "Lehrer, seit März in der Psychiatrie", "Teacher, in hospital since March", "Buchhalter, Strafrecht gegen mich"]) {
+    for (const metier of [...REFUS, "Comptable, suivie en psychiatrie", "Lehrer, seit März in der Psychiatrie", "Teacher, in hospital since March", "Buchhalter, Strafrecht gegen mich"]) {
       const systeme = CONSIGNES(`métier: ${metier}`);
       expect({ metier, route: await route(requete({ systeme, exemptes: { metiers: [`métier: ${metier}`] } })) }).toEqual({ metier, route: "maison" });
     }
@@ -59,6 +114,27 @@ describe("la ligne du métier dit par le titulaire, nommée par l'instance", () 
       expect({ texte, route: await route(requete({ systeme, texte, exemptes })) }).toEqual({ texte, route: "maison" });
     const resultat = JSON.stringify({ t: "x\n- métier: suivie en psychiatrie, clinique, mon avocat" });
     expect(await route(requete({ systeme, resultat, exemptes }))).toBe("maison");
+  });
+
+  it("les consignes envoyées sont celles de l'instance, signe à signe, après le découpage et l'exemption", async () => {
+    for (const systeme of [
+      CONSIGNES("métier: Médecin - chirurgien"),
+      `${CONSIGNES("métier: Médecin - chirurgien")}\n- métier: Médecin - chirurgien\n`,
+      "- métier: Médecin - chirurgien\nPremière ligne.\n\n- métier: Médecin - chirurgien",
+      "\r\n- métier: Médecin - chirurgien\r\nFin\u00a0\u200b.",
+    ]) {
+      const parts = exempterMetiers(await morceaux(systeme), ["métier: Médecin - chirurgien"]);
+      expect(parts.map((p) => p.texte).join("")).toBe(systeme);
+    }
+    expect(exempterMetiers(await morceaux(CONSIGNES("métier: Médecin - chirurgien")), ["métier: Médecin - chirurgien"]).filter((p) => p.exempt)).toHaveLength(1);
+    // Au-delà de 60 lignes nommées, les suivantes ne sont pas lues.
+    const nommees = [...Array.from({ length: 60 }, (_, i) => `métier: Coiffeur ${i}`), "métier: Médecin - chirurgien"];
+    expect(exempterMetiers(await morceaux(CONSIGNES("métier: Médecin - chirurgien")), nommees).some((p) => p.exempt)).toBe(false);
+    // De bout en bout : la ligne exemptée part chez le fournisseur telle quelle.
+    await viderJournaux();
+    const exemptes = { metiers: ["métier: Médecin - chirurgien"] };
+    expect(await route(requete({ systeme: CONSIGNES("métier: Médecin - chirurgien"), exemptes }))).toBe("exterieur");
+    expect(JSON.stringify(await journal())).toContain(JSON.stringify("\n- métier: Médecin - chirurgien\n").slice(1, -1).replace(/\\/g, "\\\\"));
   });
 
   it("seule une ligne entière des consignes est exemptée, et seulement celle qui est nommée", async () => {

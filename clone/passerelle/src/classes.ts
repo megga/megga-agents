@@ -126,10 +126,10 @@ export const CONCEPTS_A: readonly ConceptA[] = [
   {
     concept: "ordonnance et médicaments",
     sauf: String.raw`prescriptions? (?:techniques?|de (?:vente|s[ée]curit[ée]|montage|pose|mise en [œo]uvre|construction|l'architecte)|g[ée]n[ée]rales|particuli[èe]res|r[ée]glementaires|d'(?:usage|entretien|utilisation|installation))|\w*medikamentenschra?e?nk\w*`,
-    fr: String.raw`ordonnances?|m[ée]dicaments?|antibiotiques?|antid[ée]presseurs?|m[ée]thadone|antir[ée]trovira\w*|insuline`,
-    en: String.raw`prescriptions?|medications?|medicines?|antibiotics?|antidepressants?|methadone|antiretrovira\w*|insulin`,
-    de: String.raw`\w*medikament\w*|antibiotik\w*|antidepressiv\w*|\w*pharmaka|methadon\w*|antiretrovira\w*|insulin\w*`,
-    it: String.raw`farmac[oi]|antibiotic[oi]|antidepressiv[oi]|psicofarmac[oi]|metadone|antiretrovira\w*|insulina`,
+    fr: String.raw`ordonnances?|m[ée]dicaments?|antibiotiques?|antid[ée]presseurs?|m[ée]thadone|antir[ée]trovira\w*|insuline|(?:sous|prend du|prendre du|traitement au) lithium`,
+    en: String.raw`prescriptions?|medications?|medicines?|antibiotics?|antidepressants?|methadone|antiretrovira\w*|insulin|(?:on|takes|taking|prescribed) lithium`,
+    de: String.raw`\w*medikament\w*|antibiotik\w*|antidepressiv\w*|\w*pharmaka|methadon\w*|antiretrovira\w*|insulin\w*|(?:nimmt|nehme|nehmen|unter|bekommt) lithium`,
+    it: String.raw`farmac[oi]|antibiotic[oi]|antidepressiv[oi]|psicofarmac[oi]|metadone|antiretrovira\w*|insulina|(?:prende il|prendo il|in terapia con|sotto|assume) litio`,
   },
   {
     concept: "médical",
@@ -226,10 +226,10 @@ export const CONCEPTS_A: readonly ConceptA[] = [
   {
     concept: "santé mentale et dépendances",
     sauf: String.raw`bipolar\w* (?:transistor\w*|junction|stepper|motor\w*|electrode\w*|elektrode\w*|plate\w*|cell\w*)|adhd-(?:friendly|aware)`,
-    fr: String.raw`sant[ée] mentale|troubles? anxieux|anxi[ée]t[ée] g[ée]n[ée]ralis[ée]e|crises? d'(?:angoisse|anxi[ée]t[ée])|souffre d'anxi[ée]t[ée]|(?:fait|faire|fais|en|un|son|mon|ma|sa|leur|apr[èe]s (?:un|son|mon|sa)) burn-?out|burn-?out depuis|bipolaires?|tdah|alcooliques?|alcoolisme|addictions?|d[ée]pendance (?:[àa] l'alcool|aux? (?:drogues?|jeux?|opiac[ée]s|m[ée]dicaments?)|affective)|toxicomane\w*|d[ée]sintox\w*|sevrage (?:alcoolique|tabagique|aux? \w+)|anorexi\w*|boulimi\w*`,
-    en: String.raw`mental health|anxiety (?:disorder|attacks?)|social anxiety|panic attacks?|suffers? from anxiety|(?:recovering from|suffering from|suffers from|had|has|have|in|after|my|his|her|their) (?:a )?burn-?out|burn-?out since|burned out|burnt out|bipolar|adhd|alcoholics?|alcoholism|addiction|drug addicts?|in rehab|rehab (?:center|centre|clinic|facility)|went to rehab|(?:in|through) (?:withdrawal|detox)|anorexi\w*|bulimi\w*`,
-    de: String.raw`psychische (?:gesundheit|erkrankung\w*|probleme|stoe?rung\w*)|angststoe?rung\w*|panikattacke\w*|(?:ein|einen|einem|im|mein|meinen|sein|seinen|ihr|ihren|hat|hatte|habe|nach dem|nach einem|wegen|wegen eines|wegen einem) burn-?outs?|burn-?out seit|bipolar\w*|adhs|alkoholkrank\w*|alkoholiker\w*|(?:alkohol|drogen|spiel|mager|ess|tabletten|medikamenten|nikotin|heroin|kokain|opiat)sucht\w*|sucht(?:klinik|kranke?\w*|krankheit|beratung|therapie|problem\w*|erkrank\w*|mittel)\w*|(?:alkohol|drogen|spiel|tabletten)?sue?chtig\w*|reha(?:-?klinik(?:en)?|-?zentrum|-?zentren|aufenthalt\w*)?|(?:alkohol|drogen|nikotin|heroin|opiat|medikamenten)entzug\w*|entzugs(?:klinik|therapie|programm|erscheinung)\w*|(?:im|in den|kalten|kalter) entzug|bulimi\w*|anorexi\w*`,
-    it: String.raw`salute mentale|disturb[oi] (?:d'ansia|bipolare|alimentar[ei]|mental[ei])|attacchi? di panico|(?:attacchi|crisi|soffre) d'ansia|(?:un|in|il suo|il mio|ha avuto un|avuto un|dopo un) burn-?out|burn-?out da|bipolare|adhd|alcolizzat[oaie]|alcolista|dipendenza (?:da|dall'|dalla|dal|dai|dagli|dalle) ?(?:alcol|alcool|droga|droghe|gioco|farmaci|cocaina|eroina)|tossicodipenden\w*|(?:centro di |in )riabilitazione|riabilitazione (?:motoria|cardiologica|neurologica|psichiatrica)|anoressi\w*|bulimi\w*`,
+    fr: String.raw`sant[ée] mentale|troubles? anxieux|anxi[ée]t[ée] g[ée]n[ée]ralis[ée]e|crises? d'(?:angoisse|anxi[ée]t[ée])|souffre d'anxi[ée]t[ée]|(?:fait|faire|fais|en|un|son|mon|ma|sa|leur|apr[èe]s (?:un|son|mon|sa)) burn-?out|burn-?out depuis|bipolaires?|tdah|alcooliques?|alcoolisme|addictions?|d[ée]pendance (?:[àa] l'alcool|aux? (?:drogues?|jeux?|opiac[ée]s|m[ée]dicaments?)|affective)|toxicomane\w*|d[ée]sintox\w*|sevrage (?:alcoolique|tabagique|aux? \w+)|anorexi\w*|boulimi\w*|toxicomani\w*|(?<!du )(?<!de l')sevrages?(?! (?:du |de (?:l'|la |mon |ma |son |sa )?)?(?:b[ée]b[ée]|nourrisson|enfant|allaitement|sein|chaton|veau|agneau|chiot))|(?:suivi|accompagnement|soutien) psychologique`,
+    en: String.raw`mental health|anxiety (?:disorder|attacks?)|social anxiety|panic attacks?|suffers? from anxiety|(?:recovering from|suffering from|suffers from|had|has|have|in|after|my|his|her|their) (?:a )?burn-?out|burn-?out since|burned out|burnt out|bipolar|adhd|alcoholics?|alcoholism|addiction|drug addicts?|in rehab|rehab (?:center|centre|clinic|facility)|went to rehab|(?:in|through) (?:withdrawal|detox)|anorexi\w*|bulimi\w*|substance abuse|drug abuse|withdrawal symptoms|psychological (?:support|counselling|counseling|treatment)|counsell?ing sessions`,
+    de: String.raw`psychische (?:gesundheit|erkrankung\w*|probleme|stoe?rung\w*)|angststoe?rung\w*|panikattacke\w*|(?:ein|einen|einem|im|mein|meinen|sein|seinen|ihr|ihren|hat|hatte|habe|nach dem|nach einem|wegen|wegen eines|wegen einem) burn-?outs?|burn-?out seit|bipolar\w*|adhs|alkoholkrank\w*|alkoholiker\w*|(?:alkohol|drogen|spiel|mager|ess|tabletten|medikamenten|nikotin|heroin|kokain|opiat)sucht\w*|sucht(?:klinik|kranke?\w*|krankheit|beratung|therapie|problem\w*|erkrank\w*|mittel)\w*|(?:alkohol|drogen|spiel|tabletten)?sue?chtig\w*|reha(?:-?klinik(?:en)?|-?zentrum|-?zentren|aufenthalt\w*)?|(?:alkohol|drogen|nikotin|heroin|opiat|medikamenten)entzug\w*|entzugs(?:klinik|therapie|programm|erscheinung)\w*|(?:im|in den|kalten|kalter) entzug|bulimi\w*|anorexi\w*|drogenabhae?ngig\w*|psychologische (?:betreuung|begleitung|behandlung|unterstue?tzung)`,
+    it: String.raw`salute mentale|disturb[oi] (?:d'ansia|bipolare|alimentar[ei]|mental[ei])|attacchi? di panico|(?:attacchi|crisi|soffre) d'ansia|(?:un|in|il suo|il mio|ha avuto un|avuto un|dopo un) burn-?out|burn-?out da|bipolare|adhd|alcolizzat[oaie]|alcolista|dipendenza (?:da|dall'|dalla|dal|dai|dagli|dalle) ?(?:alcol|alcool|droga|droghe|gioco|farmaci|cocaina|eroina)|tossicodipenden\w*|(?:centro di |in )riabilitazione|riabilitazione (?:motoria|cardiologica|neurologica|psichiatrica)|anoressi\w*|bulimi\w*|crisi di astinenza|astinenza da|(?:supporto|sostegno|percorso|aiuto) psicologico`,
   },
   {
     concept: "grossesse",
@@ -259,7 +259,7 @@ export const CONCEPTS_A: readonly ConceptA[] = [
   },
   {
     concept: "handicap",
-    fr: String.raw`handicap\w*|invalidit[ée]`,
+    fr: String.raw`handicap\w*|invalidit[ée]|infirmit[ée]s?`,
     en: String.raw`disabilit(?:y|ies)|invalidity`,
     de: String.raw`(?:mit|eine[rn]?|seine[rn]?|ihre[rn]?|meine[rn]?|deine[rn]?|unsere[rn]?|geistige[rn]?|koe?rperliche[rn]?|psychische[rn]?|schwere[rn]?|kognitive[rn]?) behinderung(?:en)?|behindertenausweis\w*|schwerbehindert\w*|invaliditae?t\w*`,
     // « disabilità » avec son accent ; sans lui, c'est le verbe (« disabilita la notifica »), sauf dans une tournure de nom.
@@ -295,10 +295,10 @@ export const CONCEPTS_A: readonly ConceptA[] = [
   {
     concept: "procès",
     sauf: String.raw`proc[èe]s[- ]verba`,
-    fr: String.raw`proc[èe]s|judiciair\w*|prud'?hom\w*|en justice|cour d'(?:appel|assises)|cour de cassation|assignations? (?:en justice|[àa] compara[iî]tre)|jugements? (?:rendu|du tribunal|de divorce|d[ée]finitif|par d[ée]faut)|(?:le|un) jugement a [ée]t[ée] rendu|convoqu[ée]e?s? (?:au commissariat|[àa] la gendarmerie|par la police|au tribunal|devant le juge)|convocation (?:au commissariat|[àa] la gendarmerie|de la police|au tribunal)|sursis (?:avec mise [àa] l'[ée]preuve|probatoire)|(?:peine|prison|emprisonnement|mois|ans) (?:de prison )?avec sursis`,
-    en: String.raw`lawsuits?|sued|court (?:case|hearing|order|date|ruling)s?|in court|courtroom|judicial\w*|subpoena\w*|(?:we're|i'm|they're|we are|i am|they are|he's|she's|is|are) suing|(?:going to|will|gonna|threatened to|want to|decided to) sue (?:them|him|her|us|you|me|the|my|our|their)|pleaded (?:guilty|not guilty)|pled guilty|on probation|probation officer|(?:on|out on|released on|granted|denied) parole|parole (?:officer|board|hearing)|guilty verdict|jury verdict|(?:the )?court ruled|small claims court|criminal trial|on trial|stand trial|(?:the )?judge ruled|summoned (?:to court|by the police)|police summons`,
-    de: String.raw`(?:gerichts|straf|zivil)prozess\w*|(?:straf|ermittlungs|gerichts|zivil|schlichtungs|scheidungs|asyl)verfahren\w*|schlichtungs(?:stelle|behoe?rde)\w*|gerichtlich\w*|gerichts(?:termin|verhandlung|urteil|beschluss|kosten|akte)\w*|das urteil ist gefallen|urteil des \w*gerichts|berufung (?:einlegen|eingelegt|einreichen|eingereicht)|in berufung (?:gehen|gegangen)|vorladung\w*|(?:auf|zur|ohne|mit) bewae?hrung|bewae?hrungs(?:strafe|helfer\w*|frist|auflage\w*)\w*`,
-    it: String.raw`processo (?:penale|civile)|causa (?:legale|civile|penale|di divorzio)|(?:fare|fatto|faccio|fa) causa|giudiziari\w*|giudizial[ei]|sentenz[ae] (?:del tribunale|di (?:primo grado|appello|condanna|divorzio|separazione)|definitiva|della corte)|citazion[ei] in giudizio|citat[oa] in giudizio|ricorso in appello|corte d'(?:appello|assise)|corte di cassazione|libert[àa] (?:vigilata|condizionale)|affidamento in prova|convocat[oa] (?:in questura|dai carabinieri|in procura|dalla polizia)`,
+    fr: String.raw`proc[èe]s|judiciair\w*|prud'?hom\w*|en justice|cour d'(?:appel|assises)|cour de cassation|assignations? (?:en justice|[àa] compara[iî]tre)|jugements? (?:rendu|du tribunal|de divorce|d[ée]finitif|par d[ée]faut)|(?:le|un) jugement a [ée]t[ée] rendu|convoqu[ée]e?s? (?:au commissariat|[àa] la gendarmerie|par la police|au tribunal|devant le juge)|convocation (?:au commissariat|[àa] la gendarmerie|de la police|au tribunal)|sursis (?:avec mise [àa] l'[ée]preuve|probatoire)|(?:peine|prison|emprisonnement|mois|ans) (?:de prison )?avec sursis|demandes? d'asile|requ[ée]rant(?:e|s|es)? d'asile|demandeu(?:r|se|rs|ses) d'asile`,
+    en: String.raw`lawsuits?|sued|court (?:case|hearing|order|date|ruling)s?|in court|courtroom|judicial\w*|subpoena\w*|(?:we're|i'm|they're|we are|i am|they are|he's|she's|is|are) suing|(?:going to|will|gonna|threatened to|want to|decided to) sue (?:them|him|her|us|you|me|the|my|our|their)|pleaded (?:guilty|not guilty)|pled guilty|on probation|probation officer|(?:on|out on|released on|granted|denied) parole|parole (?:officer|board|hearing)|guilty verdict|jury verdict|(?:the )?court ruled|small claims court|criminal trial|on trial|stand trial|(?:the )?judge ruled|summoned (?:to court|by the police)|police summons|asylum (?:applications?|seekers?|claims?|requests?|cases?)|applied for asylum`,
+    de: String.raw`(?:gerichts|straf|zivil)prozess\w*|(?:straf|ermittlungs|gerichts|zivil|schlichtungs|scheidungs|asyl)verfahren\w*|schlichtungs(?:stelle|behoe?rde)\w*|gerichtlich\w*|gerichts(?:termin|verhandlung|urteil|beschluss|kosten|akte)\w*|das urteil ist gefallen|urteil des \w*gerichts|berufung (?:einlegen|eingelegt|einreichen|eingereicht)|in berufung (?:gehen|gegangen)|vorladung\w*|(?:auf|zur|ohne|mit) bewae?hrung|bewae?hrungs(?:strafe|helfer\w*|frist|auflage\w*)\w*|asyl(?:antrag|gesuch|bewerber|suchend|verfahren)\w*`,
+    it: String.raw`processo (?:penale|civile)|causa (?:legale|civile|penale|di divorzio)|(?:fare|fatto|faccio|fa) causa|giudiziari\w*|giudizial[ei]|sentenz[ae] (?:del tribunale|di (?:primo grado|appello|condanna|divorzio|separazione)|definitiva|della corte)|citazion[ei] in giudizio|citat[oa] in giudizio|ricorso in appello|corte d'(?:appello|assise)|corte di cassazione|libert[àa] (?:vigilata|condizionale)|affidamento in prova|convocat[oa] (?:in questura|dai carabinieri|in procura|dalla polizia)|richiest[ae] d'asilo|richiedent[ei] asilo|domand[ae] d'asilo`,
     es: String.raw`demanda judicial`,
   },
   {
@@ -334,17 +334,17 @@ export const CONCEPTS_A: readonly ConceptA[] = [
   },
   {
     concept: "garde à vue",
-    fr: String.raw`garde [àa] vue|mis(?:e)? en examen|inculp\w*|incarc[ée]r\w*|d[ée]tention provisoire|en prison`,
-    en: String.raw`(?:was|were|been|got|get|being|is|are|be|police) arrested|arrested (?:for|on suspicion|after)|taken into custody|police custody|remanded in custody|indicted|incarcerat\w*|jailed|in prison|prison sentence`,
-    de: String.raw`festgenommen|(?:wurde|wurden|worden|wird|werden) verhaftet|verhaftung\w*|untersuchungshaft|polizeigewahrsam|gefae?ngnis\w*|haftstrafe\w*|angeklagt\w*`,
-    it: String.raw`arrestat[oaie]|custodia cautelare|fermo di polizia|in carcere|carcerat[oaie]|l'imputat[oa]|imputat[oaie] (?:di|per) (?:omicidio|furto|frode|truffa|rapina|corruzione|lesioni|violenza|stalking|reato|reati)`,
+    fr: String.raw`garde [àa] vue|mis(?:e)? en examen|inculp\w*|incarc[ée]r\w*|d[ée]tention provisoire|en prison|prison depuis|(?:sorti|sortie|lib[ée]r[ée]e?) de prison|d[ée]tenu(?:e|s|es)? depuis`,
+    en: String.raw`(?:was|were|been|got|get|being|is|are|be|police) arrested|arrested (?:for|on suspicion|after)|taken into custody|police custody|remanded in custody|indicted|incarcerat\w*|jailed|in prison|prison sentence|in jail|(?:out of|released from|got out of) (?:prison|jail)|behind bars`,
+    de: String.raw`festgenommen|(?:wurde|wurden|worden|wird|werden) verhaftet|verhaftung\w*|untersuchungshaft|polizeigewahrsam|gefae?ngnis\w*|haftstrafe\w*|angeklagt\w*|justizvollzugsanstalt\w*|in haft|(?:aus der|nach der) haft`,
+    it: String.raw`arrestat[oaie]|custodia cautelare|fermo di polizia|in carcere|carcerat[oaie]|l'imputat[oa]|imputat[oaie] (?:di|per) (?:omicidio|furto|frode|truffa|rapina|corruzione|lesioni|violenza|stalking|reato|reati)|carcere da(?:l|ll'|lla)?|(?:uscit[oa]|scarcerat[oa]) dal carcere|(?:e|sono|era|erano|ex|un|una|il|i|come) detenut[oaie]`,
   },
   {
     concept: "condamnation",
-    fr: String.raw`condamn\w*|casier judiciaire`,
-    en: String.raw`convicted|sentenced to|criminal record`,
-    de: String.raw`verurteil\w*|vorbestraft\w*|strafregister\w*|strafbefehl\w*`,
-    it: String.raw`condann\w*|fedina penale|precedenti penali`,
+    fr: String.raw`condamn\w*|casier judiciaire|(?:mon|son|ton|leur|sa) casier(?! (?:de |du |des |[àa] |au |dans |n°|num[ée]ro|\d))|(?:un|sans) casier(?= judiciaire| vierge| charg)`,
+    en: String.raw`convicted|sentenced to|criminal record|(?:my|his|her|their|a|no) (?:police|prison) record`,
+    de: String.raw`verurteil\w*|vorbestraft\w*|strafregister\w*|strafbefehl\w*|vorstrafen?(?:register)?`,
+    it: String.raw`condann\w*|fedina penale|precedenti penali|casellario giudiziale`,
   },
   {
     concept: "divorce et famille",
@@ -714,65 +714,73 @@ export function contientA(texte: string): boolean {
 }
 
 /**
- * Le métier dit par le titulaire (l'onboarding, la question c1 de la séance ; choix de Julien, PR 648) : un nom de métier,
- * de lieu ou de domaine de la santé et du droit ne compte pas quand il désigne son travail (« Médecin - chirurgien »,
- * « Infirmière aux urgences », « Avocate - droit de la famille »). Il compte quand il désigne le titulaire comme patient ou
- * justiciable (« Comptable, suivie en psychiatrie », « Lehrer, seit März in der Psychiatrie »). Dans le doute, il compte.
+ * Le métier dit par le titulaire (l'onboarding, la question c1 de la séance ; choix de Julien, PR 648) : seul le métier en
+ * tête de la valeur ne compte pas (« Médecin - chirurgien », « Infirmière aux urgences », « Avocate - droit de la famille »).
+ * Tout le reste se juge comme tout texte, et, dans le doute, compte : un nom de métier, de lieu ou de domaine de la santé et
+ * du droit qui ne précise pas ce travail (« Médecin traité par un psychiatre », « Lawyer, divorce pending ») le garde en A.
  *
- * La valeur se lit en morceaux (virgule, point-virgule, parenthèse, « - » entre deux espaces). Un morceau est le travail s'il
- * commence par un métier de la liste (après « je suis », « ich bin », « I work as »…), ou, après un premier morceau qui en
- * commence un, par une spécialité, un domaine ou un lieu. Le premier morceau d'un autre métier ne perd que la clientèle
- * (« Fiduciaire spécialisée cabinets médicaux »). Une tournure de patient ou de justiciable (suivi par, patient, gegen mich,
- * im Streit, in hospital…) ou un possessif devant un métier (« mon avocat ») fait juger le morceau entier. Ce qui reste se juge
- * comme tout texte (contientA).
+ * La valeur se lit en morceaux (virgule, point-virgule, parenthèse, « - » entre deux espaces). Le premier commence, après une
+ * annonce facultative (« je suis », « ich bin », « I work as »…) et au plus trois qualificatifs, par un ou deux noms de métier ;
+ * suivent au plus deux précisions collées (« en droit de la famille », « für Psychiatrie », « à l'hôpital », « im
+ * Kantonsspital ») et, s'il y en a, seulement un complément nommé (« de Sion », « in Bern », une année). Un morceau suivant
+ * n'est du travail que s'il est fait uniquement d'un métier, d'une précision et d'un complément nommé. Sans métier en tête, la
+ * valeur se juge comme tout texte, sa clientèle mise à part (« Fiduciaire spécialisée cabinets médicaux »).
  */
 const METIER = String.raw`(?:` + [
   // fr
-  String.raw`m[ée]decins?|docteur(?:e|s)?|dr|infirmi\w*|aides?-soignant\w*|sages?-femmes?|ost[ée]opathes?|chirurgien\w*|\w*th[ée]rapeutes?|dentistes?|kin[ée]s?|physios?|g[ée]n[ée]ralistes?|psychiatres?|psychologues?|p[ée]diatres?|\w*(?:ologue|iatre)s?|pharmacien(?:ne)?s?|ambulanci\w*|(?:assistant|secr[ée]taire)e?s? m[ée]dica(?:le|les|ux|l)|avocat(?:e|es|s)?|juristes?|conseill(?:er|ère|ere)s? juridiques?|huissiers?(?: de justice)?|greffi(?:er|ère|ere)s?|juges?|magistrat(?:e|s|es)?|procureur(?:e|s|es)?|notaires?|(?:gardien|surveillant)(?:ne|e)?s? (?:de prison|p[ée]nitentiaires?)`,
+  String.raw`m[ée]decins?|docteur(?:e|s)?|dr|infirmi(?:er|ère|ere)s?|aides?-soignant(?:e|s|es)?|sages?-femmes?|ost[ée]opathes?|chirurgien(?:ne)?s?|\w*th[ée]rapeutes?|dentistes?|kin[ée]s?|physios?|g[ée]n[ée]ralistes?|psychiatres?|psychologues?|p[ée]diatres?|\w*(?:ologue|iatre)s?|pharmacien(?:ne)?s?|ambulanci(?:er|ère|ere)s?|(?:assistant|secr[ée]taire)e?s? m[ée]dica(?:le|les|ux|l)|avocat(?:e|es|s)?|juristes?|conseill(?:er|ère|ere)s? juridiques?|huissiers?(?: de justice)?|greffi(?:er|ère|ere)s?|juges?|magistrat(?:e|s|es)?|procureur(?:e|s|es)?|notaires?|(?:gardien|surveillant)(?:ne|e)?s? (?:de prison|p[ée]nitentiaires?)`,
   // en
   String.raw`doctors?|physicians?|medics?|gps?|nurses?|midwi(?:fe|ves)|osteopaths?|surgeons?|\w*therapists?|dentists?|psychiatrists?|psychologists?|pediatricians?|\w*ologists?|paramedics?|pharmacists?|medical (?:assistants?|secretar(?:y|ies)|receptionists?)|lawyers?|attorneys?|solicitors?|barristers?|paralegals?|judges?|bailiffs?|court clerks?|legal (?:counsel|advisor|assistant)s?|(?:prison|correctional) (?:guard|officer)s?`,
   // de
-  String.raw`\w*ae?rzt(?:in|innen|e|en)?|doktor(?:in)?|\w*pfleger(?:in|innen)?|pflegefach\w*|pflegekraft\w*|krankenschwester\w*|hebamme\w*|osteopath\w*|chirurg(?:in|innen|en)?|\w*therapeut(?:in|innen|en)?|\w*psychiater(?:in|innen)?|\w*psycholog(?:e|en|in|innen)|\w*olog(?:e|en|in|innen)|apotheker\w*|(?:medizinische[nr]? )?(?:praxisassistent\w*|fachangestellte\w*)|\w*anwae?lt\w*|advokat\w*|jurist(?:in|innen|en)?|rechtsberat\w*|strafverteidig\w*|richter(?:in|innen)?|gerichtsvollzieher\w*|gerichtsschreiber\w*|notar(?:in|innen)?|\w*gefae?ngnis\w*|justizvollzug\w*`,
+  String.raw`\w*ae?rzt(?:in|innen|e|en)?|doktor(?:in)?|\w*pfleger(?:in|innen)?|pflegefach(?:frau|mann|frauen|leute|person|personen)|pflegekraft|pflegekrae?fte|krankenschwester(?:n)?|hebammen?|osteopath(?:in|innen|en)?|chirurg(?:in|innen|en)?|\w*therapeut(?:in|innen|en)?|\w*psychiater(?:in|innen)?|\w*psycholog(?:e|en|in|innen)|\w*olog(?:e|en|in|innen)|apotheker(?:in|innen)?|(?:medizinische[nr]? )?(?:praxisassistent(?:in|innen|en)?|fachangestellte[nr]?)|\w*anwae?lt(?:in|innen|e|en)?|advokat(?:in|innen|en)?|jurist(?:in|innen|en)?|rechtsberater(?:in|innen)?|strafverteidiger(?:in|innen)?|richter(?:in|innen)?|gerichtsvollzieher(?:in|innen)?|gerichtsschreiber(?:in|innen)?|notar(?:in|innen|e)?|gefae?ngnis(?:wae?rter|aufseher|direktor|seelsorger)(?:in|innen)?|justizvollzugsbeamt(?:e|er|en|in|innen)`,
   // it
-  String.raw`medic[oi]|medichessa|dottor(?:e|essa|i)|infermier\w*|ostetric\w*|osteopat[ai]|chirurg\w*|\w*terapeut[ai]|\w*terapist[ai]|dentist[ai]|psichiatr[ai]|psicolog[oaie]|\w*olog[oaie]|farmacist[ai]|(?:segretari|assistent)[aeio] medic[aoihe]+|avvocat\w*|divorzist[ai]|giurist[aei]|giudic[ei]|cancellier\w*|notai[oa]|agent[ei] penitenziari[oa]`,
+  String.raw`medic[oi]|medichessa|dottor(?:e|essa|i|esse)|infermier[eia]|ostetric(?:a|o|he|i)|osteopat[ai]|chirurg(?:o|a|hi|he)|\w*terapeut[ai]|\w*terapist[ai]|dentist[ai]|psichiatr[ai]|psicolog[oaie]|\w*olog[oaie]|farmacist[ai]|(?:segretari|assistent)[aeio] medic(?:a|o|he|i)|avvocat(?:o|a|i|e|essa|esse)|divorzist[ai]|penalist[ai]|giurist[aei]|giudic[ei]|cancellier(?:e|a|i)|notai[oa]|agent[ei] penitenziari[oa]`,
 ].join("|") + `)`;
-const LIEU = String.raw`(?:h[ôo]pita(?:l|ux)|cliniques?|cabinets? m[ée]dica(?:l|ux)|ehpad|urgences|tribuna(?:l|ux)|cour d'appel|premi[èe]re instance|prisons?|hospitals?|clinics?|nursing homes?|emergency (?:room|department)|courts?|spitex|\w*spital(?:s)?|\w*klinik(?:en|um)?|krankenhaus\w*|pflegeheim\w*|\w*praxis|notaufnahme|\w*gericht(?:s|e|en|shof)?|ospedal[ei]|clinic[ah]e?|casa di cura|pronto soccorso|tribunal[ei]|carcere)`;
-const DOMAINE = String.raw`(?:droit (?:de la famille|p[ée]nal|des successions|d'asile|des [ée]trangers|du travail|des affaires|civil|de la sant[ée]|m[ée]dical)|contentieux|divorces?|\w*recht\w*|scheidung\w*|(?:family|criminal|immigration|employment|divorce|medical|health) law|diritto (?:di famiglia|penale|successorio|dell'immigrazione|del lavoro|civile|sanitario)|\w*(?:olog|iatr)\w*|sant[ée] mentale|mental health|soins palliatifs|palliative care)`;
-const SPECIALITE = String.raw`(?:sp[ée]cialis[ée]e?s? (?:en |dans (?:les |le |la )?|pour )?|specialized in |specialising in |specializing in |handling |spezialisiert auf (?:die |das |den )?|specializzat[oaie] (?:in |nel |nella )?|qui s'occupe (?:de |des )|che si occupa di )`;
-const CLIENTELE = String.raw`(?:sp[ée]cialis[ée]e?s?|pour|aupr[èe]s|au service|for|f[üu]r|per|clients?) (?:des |les |de |d'|the |die |i |gli |le )?(?:cabinets? m[ée]dica(?:l|ux)|m[ée]decins|cliniques|h[ôo]pitaux|avocats|[ée]tudes d'avocats|law firms|clinics|hospitals|doctors|lawyers|arztpraxen|kliniken|spitae?ler|anwaltskanzleien|anwae?lte|studi (?:medici|legali)|medici|avvocati|ospedali|cliniche)`;
-
-const TETE = /^(?:je suis|j'exerce comme|je travaille (?:comme|en tant que)|en tant que|ich bin|ich arbeite als|arbeite als|als|sono|lavoro come|faccio (?:il|la|l')|i am|i'm|i work as|working as|work as)\s+(?:(?:un|une|ein|eine|einer|a|an|il|la|lo|l'|uno|una)\s+)?/i;
-// Jusqu'à trois qualificatifs devant le métier, pour l'anglais (« family lawyer », « criminal defense attorney ») ; jamais
-// une préposition (« beim Psychiater » est une visite).
+/** Un lieu de travail nommé, après sa préposition (« à l'hôpital », « im Kantonsspital ») ; jamais une prison. */
+const LIEU = String.raw`(?:h[ôo]pita(?:l|ux)|cliniques?|cabinets? m[ée]dica(?:l|ux)|ehpad|urgences|tribuna(?:l|ux)(?: de premi[èe]re instance| cantonal| d'arrondissement| de district| administratif)?|cour d'appel|hospitals?|clinics?|nursing homes?|emergency (?:room|department)|courts?|spitex|\w*spital(?:s)?|\w*klinik(?:en|um)?|krankenhaus|pflegeheim|\w*praxis|notaufnahme|\w*gericht(?:s|e|en|shof)?|ospedal[ei]|clinic[ah]e?|casa di cura|pronto soccorso|tribunal[ei])`;
+const PREPOSITION_LIEU = String.raw`(?:(?:[àa] l'|au |aux |[àa] la |dans (?:un |une |le |la |l')|at (?:the |a )|in (?:the |a )|im |am |beim |in der |in einer |in einem |an der |am |all'|al |alla |allo |presso (?:l'|il |la |lo )?|nel |nella |nello |nell')(?:\w+ )?)`;
+/** Le domaine du droit, qui suit le métier sans préposition (« Juriste contentieux », « Avocate - droit de la famille »). */
+const DOMAINE_DROIT = String.raw`(?:droit (?:de la famille|p[ée]nal|des successions|d'asile|des [ée]trangers|du travail|des affaires|civil|de la sant[ée]|m[ée]dical)|contentieux|divorces?|\w*recht|(?:family|criminal|immigration|employment|divorce|medical|health) law|diritto (?:di famiglia|penale|successorio|dell'immigrazione|del lavoro|civile|sanitario))`;
+/** Tout domaine, après une préposition de spécialité (« en oncologie », « für Psychiatrie », « specialized in divorces »). */
+const DOMAINE = String.raw`(?:${DOMAINE_DROIT}|\w*(?:olog|iatr)\w*|p[ée]diatrie|sant[ée] mentale|mental health|soins palliatifs|palliative care|scheidung(?:en|srecht)?)`;
+const SPECIALITE = String.raw`(?:sp[ée]cialis[ée]e?s? (?:en |dans (?:les |le |la )?|pour )?|specialized in |specialising in |specializing in |handling |spezialisiert auf (?:die |das |den )?|specializzat[oaie] (?:in |nel |nella )?|en |in |f[üu]r |di |of )`;
+/** Une précision collée au métier : son domaine ou son lieu de travail. */
+const PRECISION = String.raw`(?: ?(?:${SPECIALITE}${DOMAINE}|${DOMAINE_DROIT}|${PREPOSITION_LIEU}${LIEU})(?!\w))`;
 const QUALIFICATIF = String.raw`(?:family|criminal|defen[cs]e|immigration|employment|divorce|tax|corporate|trial|personal injury|senior|junior|chief|head|licensed|registered|certified|general|private|public|staff|charge|community|mental health|dental|medical|legal|court|clinical|school|occupational|physical|speech|art|music|veterinary)[ -]`;
-const COMMENCE_METIER = new RegExp(String.raw`^(?:${QUALIFICATIF}){0,3}${METIER}(?!\w)`, "i");
-const COMMENCE_SUITE = new RegExp(String.raw`^(?:${SPECIALITE}|${DOMAINE}(?!\w)|${LIEU}(?!\w)|(?:au |aux |à l'|a l'|à la |a la |at the |in the |im |am |all'|al |alla )${LIEU}(?!\w))`, "i");
-const DU_TRAVAIL = new RegExp(String.raw`\b(?:${METIER}|${LIEU}|${DOMAINE})(?!\w)|${SPECIALITE}`, "gi");
-const DE_LA_CLIENTELE = new RegExp(String.raw`\b${CLIENTELE}(?!\w)`, "gi");
-const PATIENT = new RegExp(
-  String.raw`\b(?:` +
-    [
-      String.raw`suivi(?:e|s|es)? (?:par|en|pour|[àa])|patient(?:e|s|es)?|intern[ée](?:e|s|es)?|hospitalis\w*|en (?:arr[êe]t|cure|traitement|convalescence)|trait[ée](?:e|s|es)? pour|soign[ée](?:e|s|es)? pour|atteint(?:e|s|es)? (?:de|d'|par)|souffr\w*|malades?|contre moi|en proc[èe]s|ma (?:maladie|plainte)`,
-      String.raw`patients?|inpatient|outpatient|under treatment|in treatment|being treated|treated for|admitted (?:to|for)|currently (?:in|at)|in hospital|in rehab|suffer\w*|diagnosed|against me|sued|on sick leave|recovering`,
-      String.raw`patient(?:in|en|innen)?|(?:derzeit|zurzeit|momentan|aktuell|seit \S+) (?:in|im|auf)|in (?:behandlung|therapie)|behandelt|eingewiesen|stationae?r|gegen mich|im streit|(?:bin|ist|war) krank|krankgeschrieben|erkrankt|leide\w*`,
-      String.raw`pazient[ei]|in (?:cura|terapia|convalescenza)|ricoverat\w*|curat[oa] per|contro di me|malat[oaie]|soffr\w*|attualmente (?:in|al|alla|presso)|da \S+ (?:in|al|alla)`,
-    ].join("|") +
-    String.raw`)(?!\w)`,
-  "i",
+/** Un ou deux noms de métier (« Médecin généraliste », « Avvocato divorzista »), après au plus trois qualificatifs. */
+const TETE_METIER = String.raw`(?:${QUALIFICATIF}){0,3}${METIER}(?: ${METIER})?(?!\w)`;
+/** Ce qui peut suivre une précision : rien, ou un nom propre, une ville, une année (« de Sion », « in Bern », « depuis 2010 »). */
+const COMPLEMENT = String.raw`(?: (?:(?:de|du|des|d'|[àa]|au|in|im|am|von|bei|di|at|of|en|depuis|seit|since|dal|dès)(?: |(?<=')))?[\p{Lu}0-9][\p{L}0-9'-]*(?: [\p{Lu}0-9][\p{L}0-9'-]*){0,2})?[ .]*`;
+const ANNONCE = /^(?:je suis|j'exerce comme|je travaille (?:comme|en tant que)|en tant que|ich bin|ich arbeite als|arbeite als|als|sono|lavoro come|faccio (?:il|la|l')|i am|i'm|i work as|working as|work as)\s+(?:(?:un|une|ein|eine|einer|a|an|il|la|lo|l'|uno|una)\s+)?/i;
+const PREMIER = new RegExp(String.raw`^(${TETE_METIER})((?:${PRECISION}){0,2})(.*)$`, "i");
+const SUIVANT = new RegExp(String.raw`^(?:${TETE_METIER}(?:${PRECISION}){0,2}|(?:${PRECISION}){1,2})`, "i");
+const FIN_NOMMEE = new RegExp(String.raw`^${COMPLEMENT}$`, "u");
+/** Un nom de la santé ou du droit hors de la tête : dans le doute, il compte. */
+const DU_TRAVAIL = new RegExp(String.raw`\b(?:${METIER}|${LIEU}|${DOMAINE})(?!\w)|\b(?:prisons?|gefae?ngnis\w*|carcere|justizvollzug\w*)(?!\w)`, "iu");
+const CLIENTELE = new RegExp(
+  String.raw`\b(?:sp[ée]cialis[ée]e?s?|pour|aupr[èe]s|au service|for|f[üu]r|per|clients?) (?:des |les |de |d'|the |die |i |gli |le )?(?:cabinets? m[ée]dica(?:l|ux)|m[ée]decins|cliniques|h[ôo]pitaux|avocats|[ée]tudes d'avocats|law firms|clinics|hospitals|doctors|lawyers|arztpraxen|kliniken|spitae?ler|anwaltskanzleien|anwae?lte|studi (?:medici|legali)|medici|avvocati|ospedali|cliniche)(?!\w)`,
+  "giu",
 );
-const POSSESSIF = new RegExp(String.raw`\b(?:mon|ma|mes|son|sa|ses|my|his|her|mein|meine|meinen|meinem|meiner|sein|seine|il mio|la mia|mio|mia|il suo|la sua) (?:\w+ )?(?:${METIER}|${LIEU})(?!\w)`, "i");
+const MORCEAUX_METIER = 20;
+const douteux = (t: string) => DU_TRAVAIL.test(t) || contientA(t);
 
-/** Le métier dit par le titulaire contient-il une donnée de classe A, son travail mis à part ? (voir plus haut) */
+/** Le métier dit par le titulaire contient-il une donnée de classe A, son métier en tête mis à part ? (voir plus haut) */
 export function contientAMetier(texte: string): boolean {
   // Sans marques, comme la lecture signe à signe : « Ärztin » se lit « Arztin », ce que les motifs attendent.
-  const t = texte.normalize("NFKD").replace(MARQUES, "").normalize("NFC").replace(APOSTROPHES, "'").replace(TIRETS, "-").replace(/\s+/g, " ").trim().slice(0, 2000);
+  const t = texte.normalize("NFKD").replace(MARQUES, "").normalize("NFC").replace(APOSTROPHES, "'").replace(TIRETS, "-").replace(/\s+/g, " ").trim();
+  if (t.length > 600) return contientA(texte);
   const morceaux = t.split(/\s*(?:[,;()\n]|\s-\s|\.\s)\s*/).filter(Boolean);
-  const premierMetier = morceaux.length > 0 && COMMENCE_METIER.test(morceaux[0].replace(TETE, ""));
-  return morceaux.some((m, i) => {
-    const s = m.replace(TETE, "");
-    if (PATIENT.test(s) || POSSESSIF.test(s)) return contientA(m);
-    const travail = COMMENCE_METIER.test(s) || (i > 0 && premierMetier && COMMENCE_SUITE.test(s));
-    return contientA(travail ? s.replace(DU_TRAVAIL, " ") : s.replace(DE_LA_CLIENTELE, " "));
+  if (morceaux.length > MORCEAUX_METIER) return contientA(texte);
+  const premier = PREMIER.exec((morceaux[0] ?? "").replace(ANNONCE, ""));
+  // Sans métier en tête : comme tout texte, sa clientèle mise à part.
+  if (!premier) return contientA(t.replace(CLIENTELE, " "));
+  const [, , precisions, reste] = premier;
+  // Après une précision, seulement un complément nommé ; sinon la précision et le reste se jugent ensemble. Le complément se
+  // lit sans « i » : « [\p{Lu}] » y prendrait aussi les minuscules.
+  if (precisions && !FIN_NOMMEE.test(reste) ? douteux(precisions + reste) : douteux(reste)) return true;
+  return morceaux.slice(1).some((m) => {
+    const tete = SUIVANT.exec(m);
+    return !(tete && FIN_NOMMEE.test(m.slice(tete[0].length))) && douteux(m);
   });
 }
 
