@@ -169,7 +169,8 @@ test("le provisoire en gris puis le final à l'encre, la tranche renouvelée, l'
   await expect(continuer(page)).toHaveAttribute("aria-disabled", "true");
   const zone = page.getByRole("textbox", { name: "Votre travail" });
   await expect(zone).toHaveAttribute("aria-readonly", "true");
-  await expect(zone).toHaveAttribute("aria-live", "polite");
+  // Muette pendant l'écoute (choix de Julien, 20.12.2026) : le texte fini se lit au retour dans le champ.
+  await expect(zone).not.toHaveAttribute("aria-live");
   // Le provisoire, en gris.
   const prov = zone.locator(".ob-prov");
   await expect(prov).toHaveText("Je suis graphiste");
@@ -284,6 +285,8 @@ test("le micro refusé : l'icône barrée, le bouton éteint dès l'arrivée, sa
   await expect(dicter(page)).toHaveAttribute("aria-disabled", "true");
   await expect(dicter(page).locator("svg")).toHaveAttribute("viewBox", "0 0 640 512");
   await expect(page.locator("#premiers-pas-dictee-refus")).toBeEmpty();
+  await expect(dicter(page)).toHaveAttribute("aria-describedby", "premiers-pas-dictee-micro");
+  await expect(page.locator("#premiers-pas-dictee-micro")).toHaveText("[à fournir\u00A0: micro refusé]");
   await capture("dictee-micro-refuse");
   await dicter(page).click({ force: true });
   await expect(dicter(page)).toHaveAttribute("aria-pressed", "false");

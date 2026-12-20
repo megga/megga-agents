@@ -345,7 +345,8 @@ export function Travail({ utilisateur, texte, ecrire, passer, continuer }: {
     >
       <div className="ob-in ob-zone">
         {enEcoute ? (
-          // La pré-production : une zone de texte en lecture seule, annoncée poliment.
+          // Une zone de texte en lecture seule, muette pendant l'écoute : le texte fini se lit une fois, au retour dans le champ
+          // (choix de Julien, 20.12.2026 ; la pré-production l'annonçait à chaque mot).
           <div
             ref={zone}
             id="premiers-pas-travail"
@@ -353,7 +354,6 @@ export function Travail({ utilisateur, texte, ecrire, passer, continuer }: {
             aria-multiline="true"
             aria-readonly="true"
             aria-label={P.travail}
-            aria-live="polite"
             className="ob-vx-texte"
           >
             {etat.texte}
@@ -382,7 +382,7 @@ export function Travail({ utilisateur, texte, ecrire, passer, continuer }: {
             aria-label={P.dictee.dicter}
             aria-pressed={enEcoute}
             aria-disabled={horsService || undefined}
-            aria-describedby={ligne ? "premiers-pas-dictee-refus" : undefined}
+            aria-describedby={etat.phase === "refuse" ? "premiers-pas-dictee-micro" : ligne ? "premiers-pas-dictee-refus" : undefined}
             onClick={(e) => {
               // Le deuxième clic d'un double clic : une seule intention, l'écoute lancée par le premier continue.
               if (e.detail > 1 || horsService) return;
@@ -404,6 +404,12 @@ export function Travail({ utilisateur, texte, ecrire, passer, continuer }: {
           </button>
         </div>
       </div>
+      {/* Le micro refusé : une description pour les lecteurs d'écran seulement, rien de visible (choix de Julien, 20.12.2026). */}
+      {etat.phase === "refuse" && (
+        <span id="premiers-pas-dictee-micro" className="ob-cache">
+          {P.dictee.microRefuse}
+        </span>
+      )}
       {/* Toujours montée, vide hors refus : une région vivante ajoutée déjà remplie n'est pas annoncée partout. */}
       <p id="premiers-pas-dictee-refus" role="status" className="ob-vx-refus">
         {ligne}

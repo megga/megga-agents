@@ -890,6 +890,8 @@ export const TC = {
       plafondCompte: "[à fournir\u00A0: plafond du compte]",
       plafondAdresse: "[à fournir\u00A0: plafond de l'adresse]",
       indisponible: "[à fournir\u00A0: dictée indisponible]",
+      // Lu par les lecteurs d'écran seulement, sur le bouton éteint (choix de Julien, 20.12.2026).
+      microRefuse: "[à fournir\u00A0: micro refusé]",
     },
     // Plus affichés depuis le lot O3 : retirés au lot O7, une fois la liste montrée à Julien.
     corveesTitre: "Qu'aimeriez-vous ne plus faire ?",
