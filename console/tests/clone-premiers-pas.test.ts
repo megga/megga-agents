@@ -599,15 +599,16 @@ describe("les écrans 3 à 6 (pré-production de l'onboarding K)", () => {
   /** Le bouton plein du pied, avec ses attributs. */
   const bouton = (h: string) => h.slice(h.lastIndexOf("<button", h.indexOf(">Continuer</button>")), h.indexOf(">Continuer</button>"));
 
-  it("Votre métier : « Continuer » éteint tant que le champ est vide (des espaces aussi), la place de « Dicter » gardée", () => {
-    const rendre = (texte: string) => renderToStaticMarkup(createElement(Travail, { texte, ecrire: rien, passer: rien, continuer: rien }));
+  it("Votre métier : « Continuer » éteint tant que le champ est vide (des espaces aussi), « Dicter » en bas à droite du champ", () => {
+    const rendre = (texte: string) => renderToStaticMarkup(createElement(Travail, { utilisateur: "u1", texte, ecrire: rien, passer: rien, continuer: rien }));
     for (const t of ["", "   \n "]) expect(bouton(rendre(t)), JSON.stringify(t)).toContain('aria-disabled="true"');
     const h = rendre("Graphiste");
     expect(bouton(h)).not.toContain("aria-disabled");
     expect(h).toContain(">Passer</button>");
-    expect(rendre("")).toMatch(/<div class="ob-in ob-zone"><textarea[^>]*aria-label="Votre travail"[^>]*maxLength="2000"[^>]*><\/textarea><div class="ob-vx-bas"><\/div><\/div>/);
-    // Rien d'autre : ni bouton dans la zone, ni texte d'aide.
-    expect(h.match(/<button/g)).toHaveLength(2);
+    expect(rendre("")).toMatch(/<div class="ob-in ob-zone"><textarea[^>]*aria-label="Votre travail"[^>]*maxLength="2000"[^>]*><\/textarea><div class="ob-vx-bas"><button type="button" class="ob-vx-micro" aria-label="Dicter" aria-pressed="false">/);
+    // Le bouton rond, sans texte visible : l'icône du micro et les quatre barres (cachées à l'arrêt) ; ni texte d'aide.
+    expect(h).toMatch(/aria-label="Dicter" aria-pressed="false"><b><svg[^>]*class="ob-vx-icone"><path[^>]*><\/path><\/svg><span class="ob-vx-barres" aria-hidden="true">(<i style="--h:[\d.]+"><\/i>){4}<\/span><\/b><\/button>/);
+    expect(h.match(/<button/g)).toHaveLength(3);
     expect(h).not.toContain("placeholder");
   });
 

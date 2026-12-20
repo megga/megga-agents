@@ -201,6 +201,7 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
     case "metier":
       ecran = (
         <Travail
+          utilisateur={utilisateur}
           texte={r.travail}
           ecrire={(travail) => garder({ ...r, travail })}
           passer={() => finir(NUMEROS.metier, true)}

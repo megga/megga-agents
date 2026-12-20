@@ -884,6 +884,13 @@ export const TC = {
     formatRefuse: "Format non pris en charge",
     travailTitre: "Que faites-vous dans la vie ?",
     travail: "Votre travail",
+    // La dictée de l'écran 3 (lot O4) : le nom du bouton, celui de la pré-production ; les trois refus attendent le texte de Julien.
+    dictee: {
+      dicter: "Dicter",
+      plafondCompte: "[à fournir\u00A0: plafond du compte]",
+      plafondAdresse: "[à fournir\u00A0: plafond de l'adresse]",
+      indisponible: "[à fournir\u00A0: dictée indisponible]",
+    },
     // Plus affichés depuis le lot O3 : retirés au lot O7, une fois la liste montrée à Julien.
     corveesTitre: "Qu'aimeriez-vous ne plus faire ?",
     autreChose: "Autre chose",

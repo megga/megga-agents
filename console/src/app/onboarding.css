@@ -497,6 +497,11 @@ textarea.ob-in:focus,
   outline: 1px solid transparent;
   outline-offset: -1px;
 }
+/* Le focus sur « Dicter » : le champ reste gris, sans trait bleu, comme la pré-production (écoute, refus). */
+.ob-zone:has(.ob-vx-micro:focus) {
+  background: var(--ob-fond);
+  box-shadow: none;
+}
 /* Le bouton Pays ouvert : le fond blanc, sans trait bleu ; le bleu reste au seul champ qui a le focus (Julien, 20.12.2026). */
 .ob-in.ob-ouvert {
   background: var(--ob-carte);
@@ -551,6 +556,105 @@ input.ob-in.ob-err {
   height: 36px;
   display: flex;
   justify-content: flex-end;
+}
+/* Pendant l'écoute, la zone de texte (un bloc, plus le champ) : le texte à l'encre, la phrase en cours en gris. */
+div.ob-vx-texte {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.ob-vx-texte .ob-prov {
+  color: var(--ob-texte-2);
+}
+/* Le bouton « Dicter » : un rond de 36 px, blanc plein à l'arrêt, bleu plein pendant l'écoute avec quatre barres blanches. */
+.ob-vx-micro {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.ob-vx-micro > b {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--ob-carte);
+  color: var(--ob-encre);
+  display: grid;
+  place-items: center;
+  transition:
+    background-color 0.16s var(--ob-ease-out),
+    color 0.16s var(--ob-ease-out),
+    transform 0.16s var(--ob-ease-out);
+}
+.ob-vx-micro:active > b {
+  transform: scale(0.94);
+}
+.ob-vx-micro[aria-pressed="true"] > b {
+  background: var(--ob-bouton);
+  color: var(--ob-carte);
+}
+.ob-vx-micro[aria-disabled="true"] {
+  cursor: default;
+}
+.ob-vx-micro[aria-disabled="true"] > b {
+  color: var(--ob-texte-2);
+}
+.ob-vx-micro[aria-disabled="true"]:active > b {
+  transform: none;
+}
+.ob-vx-icone {
+  height: 14px;
+  width: auto;
+  fill: currentColor;
+}
+.ob-vx-micro[aria-pressed="true"] .ob-vx-icone,
+.ob-vx-micro .ob-vx-barres {
+  display: none;
+}
+/* Les quatre barres : leur hauteur suit la voix, mesurée sur le micro (use-dictee.ts) ; --h, la hauteur fixe de départ. */
+.ob-vx-micro[aria-pressed="true"] .ob-vx-barres {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 16px;
+}
+.ob-vx-barres i {
+  display: block;
+  width: 3px;
+  height: 16px;
+  border-radius: 2px;
+  background: currentColor;
+  transform: scaleY(var(--h));
+}
+/* Un refus de la porte (un plafond, la dictée indisponible) : une ligne sous le champ. */
+.ob-vx-refus {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--ob-texte-2);
+}
+/* Vide hors refus : gardée dans l'arbre (région vivante), sans place ni espace dans la carte. */
+.ob-vx-refus:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 .ob-msg-err {
   margin: 0;
@@ -1047,6 +1151,12 @@ input.ob-in.ob-err {
   .ob-opts {
     height: 164px;
   }
+  /* La cible tactile de 44 px autour des 36 px visibles, sans déplacer le bouton. */
+  .ob-vx-micro {
+    width: 44px;
+    height: 44px;
+    margin: -4px;
+  }
   /* La liste des étapes reste pour les lecteurs d'écran, masquée. */
   .ob-etapes {
     width: 1px;
@@ -1203,8 +1313,12 @@ input.ob-in.ob-err {
   .ob-btn {
     transition-property: background-color, color, opacity, box-shadow;
   }
-  .ob-btn:active {
+  .ob-btn:active,
+  .ob-vx-micro:active > b {
     transform: none;
+  }
+  .ob-vx-micro > b {
+    transition-property: background-color, color;
   }
   .ob-outil {
     transition: none;
@@ -1230,6 +1344,19 @@ input.ob-in.ob-err {
   }
   .ob-btn.ob-off,
   .ob-btn[aria-disabled="true"] {
+    color: GrayText;
+  }
+  /* « Dicter » : un bord d'un point ; en écoute, les barres sur la couleur du système ; éteint, en gris ; le provisoire aussi. */
+  .ob-vx-micro > b {
+    border: 1px solid ButtonText;
+  }
+  .ob-vx-micro[aria-pressed="true"] > b {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .ob-vx-micro[aria-disabled="true"] > b,
+  .ob-vx-texte .ob-prov {
     color: GrayText;
   }
 }
