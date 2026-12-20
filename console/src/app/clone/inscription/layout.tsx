@@ -25,11 +25,11 @@ export default async function InscriptionMiseEnPage({ children }: LayoutProps<"/
     const nom = (await b.un<{ name: string }>('SELECT name FROM "user" WHERE id = ?', e.utilisateur))?.name ?? "";
     // Le prénom proposé : le premier mot du nom donné par le fournisseur, s'il est fait de lettres.
     const prenom = /^[\p{L}][\p{L}'-]{0,39}$/u.test(nom.trim().split(/\s+/)[0] ?? "") ? nom.trim().split(/\s+/)[0] : "";
-    const compte = { courriel: await courrielDe(b, e.utilisateur), fournisseur: estFournisseur(attente.fournisseur) ? attente.fournisseur : null, prenom, garantie: attente.garantie };
+    const compte = { utilisateur: e.utilisateur, courriel: await courrielDe(b, e.utilisateur), fournisseur: estFournisseur(attente.fournisseur) ? attente.fournisseur : null, prenom, garantie: attente.garantie };
     return (
       <>
         {children}
-        <FormulaireClone key="attente" pays={paysTries()} compte={compte} />
+        <FormulaireClone key={`attente-${e.utilisateur}`} pays={paysTries()} compte={compte} />
       </>
     );
   }

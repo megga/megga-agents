@@ -82,6 +82,12 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await capture(page, "inscription-code");
   await page.getByRole("button", { name: "Créer mon compte" }).click();
+  await expect(page).toHaveURL(/\/clone\/securite\/premiere/);
+  // Le compte créé, Précédent ne rouvre plus le formulaire : la page repart plus loin, jamais sur « Presque fini ».
+  await page.goBack();
+  await expect(page).not.toHaveURL(/\/clone\/inscription/);
+  await expect(page.getByRole("heading", { name: "Presque fini" })).toHaveCount(0);
+  await page.goto(`${APP}/clone/securite/premiere`);
   await page.getByRole("button", { name: "Passer" }).click();
   // Le logiciel mène d'abord à l'onboarding, tant qu'il n'est pas fini : son premier écran.
   await arrive(page, "metier", "Votre métier", /Que faites-vous dans la vie/);
@@ -239,12 +245,15 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   let lectures = 0;
   let repris = false;
   const fait = (cle: string, x = {}) => ({ cle, etat: "fait", ...x });
+  // « Vos réponses » comme la console le rend : la porte compte 6 − passées sur 6 (passées : 3 et 5, plus posées, et 6, passée
+  // ici) ; la console retire du total les deux questions plus posées.
+  const vosReponses = { nombre: 6 - 3, sur: 6 - 2 };
   const etat = () => {
     lectures++;
     // La forme que la console rend au navigateur (api/clone/premiers-pas : la construction relue, avec son échec).
-    if (!repris && lectures < 3) return { etapes: [fait("reponses", { nombre: 5, sur: 6 }), { cle: "outils", etat: "en_cours", nombre: 1, sur: 2 }, { cle: "missions", etat: "attente" }], finie: false, echec: false };
-    if (!repris) return { etapes: [fait("reponses", { nombre: 5, sur: 6 }), { cle: "outils", etat: "echec" }, { cle: "missions", etat: "attente" }], finie: false, echec: true };
-    return { etapes: [fait("reponses", { nombre: 5, sur: 6 }), fait("outils", { nombre: 2 }), fait("missions")], finie: true, echec: false };
+    if (!repris && lectures < 3) return { etapes: [fait("reponses", vosReponses), { cle: "outils", etat: "en_cours", nombre: 1, sur: 2 }, { cle: "missions", etat: "attente" }], finie: false, echec: false };
+    if (!repris) return { etapes: [fait("reponses", vosReponses), { cle: "outils", etat: "echec" }, { cle: "missions", etat: "attente" }], finie: false, echec: true };
+    return { etapes: [fait("reponses", vosReponses), fait("outils", { nombre: 2 }), fait("missions")], finie: true, echec: false };
   };
   const missions = [
     { id: 11, description: "Préparer et envoyer les devis demandés", avecAccord: true },
@@ -253,8 +262,8 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await page.route("**/api/clone/premiers-pas", async (route) => {
     if (route.request().method() === "POST") {
       envoyees.push(route.request().postDataJSON());
-      // Le premier envoi, refusé par le clone (un secret dans le texte du métier) ; le second part vraiment à la porte.
-      if (envoyees.length === 1) return route.fulfill({ status: 400, json: { erreur: "Jamais de mot de passe ni de code.", etape: "metier" } });
+      // Les deux premiers envois, refusés par le clone (un secret dans le texte du métier) ; le troisième part vraiment à la porte.
+      if (envoyees.length <= 2) return route.fulfill({ status: 400, json: { erreur: "Jamais de mot de passe ni de code.", etape: "metier" } });
       // Vérifié plus bas : une attente ici bloquerait la requête au lieu d'échouer.
       statutsPorte.push((await route.fetch()).status());
     }
@@ -284,6 +293,18 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await expect(etapes(page).getByRole("listitem").filter({ hasText: "Ses limites" })).toHaveText(/Ses limites\s+passée/);
   await expect(etapes(page).getByRole("listitem").filter({ hasText: "Votre métier" })).toHaveText(/Votre métier\s+fait/);
   await capture(page, "premiers-pas-portrait-refus");
+  // Précédent puis Suivant : l'écran gardé est la question en cause ; la construction ne se rouvre pas, rien ne repart.
+  await page.goBack();
+  await arrive(page, "limites", "Ses limites", /Que ne doit-il jamais faire seul/);
+  await page.goForward();
+  await arrive(page, "metier", "Votre métier", /Que faites-vous dans la vie/);
+  expect(envoyees).toHaveLength(1);
+  // Le deuxième refus : « Retour » ramène à l'écran en cause.
+  await page.goto(`${PP}/limites`);
+  await arrive(page, "limites", "Ses limites", /Que ne doit-il jamais faire seul/);
+  await page.getByRole("button", { name: "Passer" }).click();
+  await expect(page.locator("main").getByRole("alert")).toHaveText("Jamais de mot de passe ni de code.");
+  expect(envoyees).toHaveLength(2);
   await page.getByRole("button", { name: "Retour" }).click();
   await arrive(page, "metier", "Votre métier", /Que faites-vous dans la vie/);
   // Les écrans d'après se reprennent, leurs réponses gardées.
@@ -300,7 +321,7 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await page.getByRole("button", { name: "Passer" }).click();
   await expect(page).toHaveURL(`${PP}/portrait`);
   await expect(titre(page)).toHaveText("Zephi se construit");
-  await expect(page.getByRole("listitem").filter({ hasText: "Vos réponses" })).toContainText("5 sur 6");
+  await expect(page.getByRole("listitem").filter({ hasText: "Vos réponses" })).toContainText("3 sur 4");
   // Les réponses parties : les étapes faites ne mènent plus nulle part.
   await expect(etapes(page).getByRole("button")).toHaveCount(0);
   await capture(page, "premiers-pas-portrait");
@@ -309,10 +330,10 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await expect(page.getByText("Ses compétences")).toHaveCount(0);
   await capture(page, "premiers-pas-portrait-echec");
   await page.getByRole("button", { name: "Réessayer" }).click();
-  // Les réponses sont parties une fois après le refus, telles que le navigateur les donne à la console : les corvées et
+  // Les réponses sont parties une fois après les refus, telles que le navigateur les donne à la console : les corvées et
   // l'écriture, qui ne sont plus posées, passées.
-  expect(envoyees).toHaveLength(2);
-  expect(envoyees[1]).toMatchObject({ reponses: { clone: { mascotte: "Zephi" }, regles: ["envoyer_message", "payer", "supprimer"], regleAutre: "Jamais après 20 heures", passees: [3, 5, 6] } });
+  expect(envoyees).toHaveLength(3);
+  expect(envoyees[2]).toMatchObject({ reponses: { clone: { mascotte: "Zephi" }, regles: ["envoyer_message", "payer", "supprimer"], regleAutre: "Jamais après 20 heures", passees: [3, 5, 6] } });
 
   // Votre clone est prêt, à la même adresse : les missions écrites par le clone, « Avec votre accord », les outils, « Entrer ».
   await expect(titre(page)).toHaveText("Camille, voici Zephi, votre clone", { timeout: 10_000 });

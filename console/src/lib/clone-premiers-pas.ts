@@ -457,8 +457,14 @@ export function lireConstruction(v: unknown): Construction | null {
     const x = e as Record<string, unknown>;
     if (!(CLES_CONSTRUCTION as readonly unknown[]).includes(x.cle) || !(ETATS_CONSTRUCTION as readonly unknown[]).includes(x.etat)) continue;
     if (etapes.some((y) => y.cle === x.cle)) continue;
-    const nombre = entier(x.nombre);
-    const sur = entier(x.sur);
+    let nombre = entier(x.nombre);
+    let sur = entier(x.sur);
+    // La porte compte six questions, les deux plus posées (NON_POSEES) passées d'office : « Vos réponses » ne compte que les
+    // questions posées. nombre = 6 − passées ne les compte déjà pas ; sur les retire.
+    if (x.cle === "reponses" && sur !== undefined) {
+      sur = Math.max(0, sur - NON_POSEES.length);
+      if (nombre !== undefined) nombre = Math.min(nombre, sur);
+    }
     etapes.push({ cle: x.cle as CleConstruction, etat: x.etat as EtapeConstruction["etat"], ...(nombre === undefined ? {} : { nombre }), ...(sur === undefined ? {} : { sur }) });
   }
   return { etapes, finie: c.finie === true && !echec && etapes.every((e) => e.etat === "fait"), echec };

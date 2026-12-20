@@ -184,6 +184,8 @@
   height: 12px;
   width: auto;
   fill: currentColor;
+  /* Un demi-point plus haut : au plus près des glyphes de la pré-production à 1440 × 900 (le tiret net sur un pixel). */
+  translate: 0 -0.5px;
 }
 .ob-etapes .ob-ici {
   background: var(--ob-fond);

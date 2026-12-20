@@ -489,7 +489,7 @@ describe("la porte du clone (contrat du 30.11.2026)", () => {
     });
     expect(c).toEqual({
       etapes: [
-        { cle: "reponses", etat: "fait", nombre: 4, sur: 6 },
+        { cle: "reponses", etat: "fait", nombre: 4, sur: 4 },
         { cle: "outils", etat: "en_cours", nombre: 2 },
         { cle: "missions", etat: "attente" },
       ],
@@ -498,6 +498,14 @@ describe("la porte du clone (contrat du 30.11.2026)", () => {
       echec: false,
     });
     expect(lireConstruction({ etapes: [{ cle: "reponses", etat: "fait" }], finie: true })?.finie).toBe(true);
+    // « Vos réponses » ne compte que les questions posées : la porte compte les deux plus posées pour passées (6 − passées sur 6).
+    const reponses = (nombre: number, sur: number) => lireConstruction({ etapes: [{ cle: "reponses", etat: "fait", nombre, sur }] })?.etapes[0];
+    expect(reponses(4, 6)).toMatchObject({ nombre: 4, sur: 4 });
+    expect(reponses(3, 6)).toMatchObject({ nombre: 3, sur: 4 });
+    expect(reponses(0, 1)).toMatchObject({ nombre: 0, sur: 0 });
+    expect(reponses(6, 6)).toMatchObject({ nombre: 4, sur: 4 });
+    // Les autres étapes gardent le compte de la porte.
+    expect(lireConstruction({ etapes: [{ cle: "outils", etat: "fait", nombre: 2, sur: 6 }] })?.etapes[0]).toMatchObject({ nombre: 2, sur: 6 });
     // Une étape inconnue en échec : rien à montrer pour elle, mais l'échec se dit (« Réessayer »), et rien n'est fini.
     expect(lireConstruction({ etapes: [{ cle: "reponses", etat: "fait" }, { cle: "magie", etat: "echec" }], finie: true })).toEqual({
       etapes: [{ cle: "reponses", etat: "fait" }],

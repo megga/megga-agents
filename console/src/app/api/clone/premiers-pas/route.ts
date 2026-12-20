@@ -1,6 +1,6 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, RefusPorte } from "@/lib/clone";
-import { avatarValide, etapeDuChamp, lireConstruction, lireMissions, lireReponses, pourLaPorte } from "@/lib/clone-premiers-pas";
+import { avatarValide, etapeDuChamp, lireConstruction, lireMissions, lireReponses, pourLaPorte, pourLEnvoi } from "@/lib/clone-premiers-pas";
 import { titulaireDuCompte } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 import { connection } from "next/server";
@@ -71,7 +71,8 @@ export async function POST(requete: Request): Promise<Response> {
       await auClone(t.lien.titulaire, "/profil/avatar", { image: base64, type: entete.slice(5, entete.indexOf(";")) }, process.env, 20_000, "PUT");
     }
     enCause = "reponses";
-    await auClone(t.lien.titulaire, "/accueil/reponses", pourLaPorte(r));
+    // Les questions plus posées ne partent jamais, quoi que le navigateur envoie.
+    await auClone(t.lien.titulaire, "/accueil/reponses", pourLaPorte(pourLEnvoi(r)));
     pris = true;
   } catch (e) {
     // Déjà envoyées (un deuxième clic, un autre onglet) : la construction suit son cours, l'écran la relit.

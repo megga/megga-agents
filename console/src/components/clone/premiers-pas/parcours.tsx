@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import {
   aGarder,
   adresseDe,
@@ -41,10 +42,9 @@ import { Avatar, ChoixClone, Regles, Travail } from "./questions";
 /** Les réponses gardées, lues comme une source extérieure : rien au rendu du serveur, la valeur du navigateur ensuite. */
 const useGarde = (cle: string, utilisateur: string) => useSyncExternalStore(suivre, () => lire(cle, utilisateur), () => undefined);
 const useChemin = () => useSyncExternalStore(suivre, () => window.location.pathname, () => undefined);
-type Historique = { premiersPas?: { avant?: Etape } };
-/** Un nouvel écran dans l'historique du navigateur, qui sait d'où il vient. */
-function pousser(e: Etape, avant: Etape) {
-  window.history.pushState({ premiersPas: { avant } } satisfies Historique, "", adresseDe(e));
+/** Un nouvel écran dans l'historique du navigateur. */
+function pousser(e: Etape) {
+  window.history.pushState({}, "", adresseDe(e));
   prevenir();
 }
 
@@ -83,6 +83,9 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
   // La porte avait déjà une construction quand ce navigateur a envoyé (un autre appareil, ou un envoi d'avant dont la
   // réponse s'est perdue) : le verrou reste, mais le clone montré est celui de la porte, et pas les outils de ce navigateur.
   const [construitAvant, setConstruitAvant] = useState(false);
+  // Un refus du clone se lit au portrait, à cette entrée de l'historique seulement : l'écran gardé est déjà la question en
+  // cause, et Précédent puis Suivant y mènent sans renvoyer les mêmes réponses.
+  const [refuse, setRefuse] = useState(false);
   const brut = useGarde(cleReponses(utilisateur), utilisateur);
   const image = useGarde(cleAvatar(utilisateur), utilisateur);
   const chemin = useChemin();
@@ -104,8 +107,15 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
   // Un avatar sans son image (le stockage plein, ou l'image perdue) avant l'envoi : son écran reprend avant les limites, le
   // prénom rempli ; il ne part jamais comme une autre mascotte.
   const sansImage = "avatar" in stocke.clone && image !== undefined && !avatarValide(image) && !verrou;
-  const etape: Etape = revoir && imposee === "pret" ? "portrait" : sansImage && imposee === "limites" ? "avatar" : imposee;
+  const etape: Etape =
+    refuse && nommee === "portrait" ? "portrait" : revoir && imposee === "pret" ? "portrait" : sansImage && imposee === "limites" ? "avatar" : imposee;
   const pret = brut !== undefined && chemin !== undefined;
+  // Une autre adresse (Précédent, une étape) : le refus ne se lit plus.
+  const [cheminVu, setCheminVu] = useState(chemin);
+  if (chemin !== cheminVu) {
+    setCheminVu(chemin);
+    setRefuse(false);
+  }
 
   // L'adresse suit l'écran montré (l'écran de départ, ou celui que la construction impose) : Précédent y revient ensuite.
   useEffect(() => {
@@ -141,7 +151,7 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
   /** Avancer : l'écran d'après devient celui où reprendre, et a sa place dans l'historique. */
   const avancer = (n: Reponses, e: Etape) => {
     enregistrer(n, e);
-    pousser(e, etape);
+    pousser(e);
   };
   /** La question finie (répondue ou passée) : l'écran d'après (après les limites, la construction). */
   const finir = (numero: number, passee: boolean, n: Reponses = r) => {
@@ -160,7 +170,7 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
   /** Une étape faite de la liste : son écran, avec ses réponses ; aucune une fois les réponses parties. */
   const aller = (k: number) => {
     const cible = CIBLES[k];
-    return cible && !verrou ? () => pousser(cible, etape) : null;
+    return cible && !verrou ? () => pousser(cible) : null;
   };
 
   // Le clone : celui de la porte une fois la construction partie, pour un navigateur qui ne l'a pas envoyé lui-même ; sinon
@@ -267,9 +277,12 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
             const corps = (await x?.json().catch(() => null)) as (EtatConstruction & { erreur?: string; etape?: string; pris?: boolean }) | null;
             // Refusées : le verrou se lève, l'écran dit pourquoi et ramène à la question en cause.
             if (x?.status === 400) {
-              remplacer("portrait", { envoye: false });
               const e = etapeDe(corps?.etape);
-              return { refus: corps?.erreur ?? TC.erreurChamps, etape: e && !apresEnvoi(e) ? e : "limites" };
+              const enCause = e && !apresEnvoi(e) ? e : "limites";
+              // L'écran gardé est la question en cause (jamais la construction) ; le portrait reste montré pour dire le refus.
+              flushSync(() => setRefuse(true));
+              enregistrer({ ...lireReponses(lire(cleReponses(utilisateur), utilisateur)), envoye: false }, enCause);
+              return { refus: corps?.erreur ?? TC.erreurChamps, etape: enCause };
             }
             if (!x?.ok || !corps) return { panne: true };
             // Construit avant (ailleurs, ou un envoi d'avant) : le verrou reste ; la page relit le clone de la porte.

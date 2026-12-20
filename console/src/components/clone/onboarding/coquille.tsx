@@ -7,7 +7,7 @@ import { TC } from "@/lib/textes-clone";
 
 // La coquille commune de l'onboarding K (pré-production validée par Julien le 20.12.2026) : le dégradé sur tout l'écran, le
 // logo dedans, la liste des étapes à gauche, puis la colonne de droite (le titre, la carte blanche, son pied fixe). Clair
-// seulement. Les mesures et les couleurs sont dans onboarding.css (variables --ob-*). Sur un téléphone (moins de 600 px), la
+// seulement. Les mesures et les couleurs sont dans onboarding.css (variables --ob-*). Sur un téléphone (moins de 960 px), la
 // liste reste pour les lecteurs d'écran, masquée, et ses étapes ne sont plus des boutons. Chaque écran entre par sa colonne
 // (260 ms) ; à chaque écran, son titre prend le focus et l'onglet prend le nom de l'étape.
 
@@ -33,7 +33,7 @@ export function Fa({ nom, className }: { nom: NomFa; className?: string }) {
   );
 }
 
-/** Le téléphone de la pré-production : moins de 600 px de large. */
+/** Le téléphone de la pré-production : moins de 960 px de large. */
 const TELEPHONE = "(max-width: 959px)";
 
 /**
@@ -201,13 +201,11 @@ function usePouce() {
  * pouce dessiné, et son pied fixe. `haute` : la carte de 468 px fixes (Votre métier). `envoyer` : la carte est un formulaire
  * (Entrée dans un champ le soumet ; le bouton du pied aussi).
  */
-export function Ecran({ titre, haute = false, pied, envoyer, contenu, children }: {
+export function Ecran({ titre, haute = false, pied, envoyer, children }: {
   titre: string;
   haute?: boolean;
   pied?: React.ReactNode;
   envoyer?: (e: React.FormEvent<HTMLFormElement>) => void;
-  /** Le contenu prend toute la place : une zone qui défile elle-même (la grille des outils), sans pouce de la carte. */
-  contenu?: "plein";
   children: React.ReactNode;
 }) {
   const h1 = useRef<HTMLHeadingElement | null>(null);
@@ -218,7 +216,7 @@ export function Ecran({ titre, haute = false, pied, envoyer, contenu, children }
   }, []);
   const corps = (
     <>
-      <div ref={zone} className="ob-contenu" data-contenu={contenu}>
+      <div ref={zone} className="ob-contenu">
         {children}
       </div>
       <span ref={pouce} className="ob-pouce" aria-hidden="true" />

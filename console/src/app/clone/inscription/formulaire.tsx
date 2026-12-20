@@ -8,6 +8,7 @@ import { Bouton, Coquille, Ecran, Fa, LienDiscret, type Panneau, Pied } from "@/
 import { prevenir, suivre } from "@/components/clone/premiers-pas/garde";
 import { LogoFournisseur } from "@/components/connexion/fournisseurs";
 import { authClient } from "@/lib/auth-client";
+import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
 import type { Fournisseur } from "@/lib/fournisseurs";
 import { LIENS_LEGAUX } from "@/lib/liens-legaux";
 import { LONGUEUR_CODE, normaliserCode } from "@/lib/parrainage";
@@ -180,8 +181,11 @@ function ChoixPays({ pays, choix, onChoix }: { pays: Pays[]; choix: Pays | null;
   );
 }
 
-/** Un compte né de Google, Microsoft ou Apple, qui attend « Presque fini ». */
-export type CompteEnAttente = { courriel: string; fournisseur: Fournisseur | null; prenom: string; garantie: boolean };
+/**
+ * Un compte né de Google, Microsoft ou Apple, qui attend « Presque fini ». `utilisateur` : son identifiant, que ses gestes
+ * portent (ENTETE_COMPTE) pour n'agir jamais sur un autre compte connecté depuis dans un autre onglet.
+ */
+export type CompteEnAttente = { utilisateur: string; courriel: string; fournisseur: Fournisseur | null; prenom: string; garantie: boolean };
 
 /** La case de la pré-production (.case) : 20 px, liseré de 1 px, noire une fois cochée. Un lien du libellé s'ouvre sans la cocher. */
 function Case({ coche, onChange, occupe = false, children }: { coche: boolean; onChange: (v: boolean) => void; occupe?: boolean; children: React.ReactNode }) {
@@ -261,6 +265,8 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
   // Le code demandé (« Continuer » de « Presque fini ») : son écran s'ouvre ; sinon son adresse revient à « Presque fini ».
   const [codeDemande, setCodeDemande] = useState(false);
   const [code, setCode] = useState("");
+  // Le compte créé : l'adresse d'après. Le formulaire revu ensuite (Précédent, la page gardée par Next) y renvoie aussitôt.
+  const [cree, setCree] = useState<string | null>(null);
   const router = useRouter();
   const cheminServeur = usePathname();
   const chemin = useChemin() ?? cheminServeur;
@@ -285,11 +291,28 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
     if (chemin && window.location.pathname !== ADRESSES[vue]) window.history.replaceState(null, "", ADRESSES[vue] + window.location.search);
   }, [chemin, vue]);
 
-  /** Un temps de plus dans l'historique : Précédent revient au temps d'avant, ses champs remplis. */
+  /** Un temps de plus dans l'historique : Précédent revient au temps d'avant, ses champs remplis ; l'erreur reste au sien. */
   const aller = (v: Vue) => {
+    setErreur(null);
     window.history.pushState(null, "", ADRESSES[v] + window.location.search);
     prevenir();
   };
+
+  // L'erreur d'un retour de fournisseur se dit une fois : ?error= quitte l'adresse (le lien du parrain et l'offre restent).
+  useEffect(() => {
+    const u = new URL(window.location.href);
+    if (!u.searchParams.has("error")) return;
+    u.searchParams.delete("error");
+    window.history.replaceState(null, "", u.pathname + u.search + u.hash);
+  }, []);
+
+  // Le compte créé, le formulaire ne se remontre plus : revu (Précédent depuis la page d'après, ou Next qui le rend de
+  // nouveau visible), il renvoie à l'adresse d'après, sans entrée de plus.
+  useEffect(() => {
+    if (!cree) return;
+    router.replace(cree);
+    router.refresh();
+  }, [cree, chemin, router]);
 
   // Le code du lien survit au départ chez Google, Microsoft ou Apple : gardé dans l'onglet, repris au retour (« Presque fini »).
   useEffect(() => {
@@ -350,7 +373,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
     const accords = { pays: choix.code, accordConditions: conditions, accordConfidentialite: confidentialite, ...(parrain ? { parrain } : {}) };
     const r = await fetch(compte ? "/api/clone/inscription/fournisseur" : "/api/clone/inscription", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...(compte ? { [ENTETE_COMPTE]: compte.utilisateur } : {}) },
       body: JSON.stringify(compte ? { prenom, code, ...accords } : { prenom, courriel, motDePasse, code, ...accords }),
     }).catch(() => null);
     const corps = (await r?.json().catch(() => ({}))) as { suite?: string; erreur?: string };
@@ -365,8 +388,8 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
     } catch {
       // rien à effacer
     }
-    router.replace(corps.suite);
-    router.refresh();
+    // L'effet plus haut part vers la suite, et y revient si le formulaire se remontre.
+    setCree(corps.suite);
   }
 
   /** « Changer de compte » : un compte né d'un fournisseur est effacé (aucun accord donné) ; sinon, retour à l'e-mail. */
@@ -378,7 +401,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
     }
     setErreur(null);
     setEnvoi(true);
-    const r = await fetch("/api/clone/inscription/fournisseur", { method: "DELETE" }).catch(() => null);
+    const r = await fetch("/api/clone/inscription/fournisseur", { method: "DELETE", headers: { [ENTETE_COMPTE]: compte.utilisateur } }).catch(() => null);
     // Un refus ou une panne (hors 409, un compte qui n'attend plus : la page le mène ailleurs) : on le dit et on reste, les
     // boutons rallumés. La page est relue : si le compte est encore là elle revient la même, avec l'erreur ; s'il est parti
     // malgré la réponse (l'effacement fait, sa recopie non confirmée), elle repart à neuf.
@@ -404,6 +427,19 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
       setConfidentialite(false);
     }
     await changerDeCompte();
+  }
+
+  /**
+   * L'adresse changée dans le champ : la même règle que « Changer d'adresse ». Le code demandé et le code saisi valaient pour
+   * l'adresse d'avant, les deux accords aussi : ils sont à redonner.
+   */
+  function changerCourriel(v: string) {
+    setCourriel(v);
+    if (v.trim() === courriel.trim()) return;
+    setCodeDemande(false);
+    setCode("");
+    setConditions(false);
+    setConfidentialite(false);
   }
 
   // La liste et le dégradé de la pré-production : K pour un compte né d'un fournisseur et pour le premier écran ; le repli
@@ -543,7 +579,15 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
       >
         <label className="ob-ch">
           <span className="ob-lib">{TC.courriel}</span>
-          <input id="courriel" type="email" required autoComplete="email" value={courriel} onChange={(e) => setCourriel(e.target.value)} className="ob-in" />
+          <input
+            id="courriel"
+            type="email"
+            required
+            autoComplete="email"
+            value={courriel}
+            onChange={(e) => changerCourriel(e.target.value)}
+            className="ob-in"
+          />
         </label>
         <div className="ob-ch">
           <label htmlFor="mot-de-passe" className="ob-lib">

@@ -97,13 +97,16 @@ describe("l'envoi des réponses (« Créer mon clone »)", () => {
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual({
       termine: false,
-      construction: { etapes: [{ cle: "reponses", etat: "fait", nombre: 4, sur: 6 }], finie: false, echec: false },
+      construction: { etapes: [{ cle: "reponses", etat: "fait", nombre: 4, sur: 4 }], finie: false, echec: false },
       missions: [{ id: 1, description: "Relancer les factures", avecAccord: true }],
       pris: true,
     });
     const envoi = porte.appels.find((a) => a.chemin === "/accueil/reponses")!;
-    expect(envoi.corps).toMatchObject({ clone: { mascotte: "Kumo" }, travail: "Graphiste", corvees: ["envoyer_devis"], regles: ["envoyer_message", "payer", "supprimer"], passees: [4] });
+    // Les corvées et l'écriture, plus posées, ne partent pas, même si le navigateur les envoie : le serveur les passe.
+    expect(envoi.corps).toMatchObject({ clone: { mascotte: "Kumo" }, travail: "Graphiste", regles: ["envoyer_message", "payer", "supprimer"], passees: [3, 4, 5] });
     expect(envoi.corps).not.toHaveProperty("outils");
+    expect(envoi.corps).not.toHaveProperty("corvees");
+    expect(envoi.corps).not.toHaveProperty("ecriture");
     expect(porte.appels.some((a) => a.chemin === "/profil/avatar")).toBe(false);
   });
 
@@ -117,13 +120,14 @@ describe("l'envoi des réponses (« Créer mon clone »)", () => {
     porte.appels.length = 0;
     expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }))).status).toBe(200);
     expect(porte.appels.find((a) => a.chemin === "/accueil/reponses")!.corps).toMatchObject({ outils: ["gmail", "googlecalendar", "notion", "stripe"] });
-    // L'exemple de la toile, laissé tel quel, ne part pas au clone.
-    expect((porte.appels.find((a) => a.chemin === "/accueil/reponses")!.corps as { ecriture: unknown }).ecriture).toEqual({ longueur: "courts", adresse: "selon" });
-    // Un message du titulaire part ; l'exemple de la toile recopié dans le corps, non.
-    for (const [exemple, attendu] of [["Bonjour Paul,\nÀ lundi.\nLou", { exemple: "Bonjour Paul,\nÀ lundi.\nLou" }], [TC.premiersPas.exempleEcriture, {}]] as const) {
+    // L'écriture n'est plus posée : rien n'en part, ni un message du titulaire ni l'exemple de la toile.
+    for (const exemple of ["Bonjour Paul,\nÀ lundi.\nLou", TC.premiersPas.exempleEcriture]) {
       porte.appels.length = 0;
-      expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: { ...vides(), exemple } }))).status).toBe(200);
-      expect((porte.appels.find((a) => a.chemin === "/accueil/reponses")!.corps as { ecriture: unknown }).ecriture).toStrictEqual({ longueur: "courts", adresse: "selon", ...attendu });
+      expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: { ...vides(), exemple, corvees: ["envoyer_devis"] } }))).status).toBe(200);
+      const corps = porte.appels.find((a) => a.chemin === "/accueil/reponses")!.corps as Record<string, unknown>;
+      expect(corps.ecriture).toBeUndefined();
+      expect(corps.corvees).toBeUndefined();
+      expect(corps.passees).toEqual([3, 5]);
     }
   });
 
