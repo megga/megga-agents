@@ -115,8 +115,12 @@ describe("l'effacement à douze mois, paiement réel simulé", () => {
     expect(route.statut).toBe(200);
     expect(route.corps).toMatchObject({ mode: "a-vide", examines: 0, effaces: [], refuses: [] });
 
+    // Une dictée de l'onboarding (src/porte/dictee.ts) : l'effacement la détache, elle reste comptée pour son adresse.
+    const adresseDictee = await hmac("cle-annuaire-essai", "adresse:198.51.100.77");
+    await env.ANNUAIRE.prepare("INSERT INTO dictees (titulaire, adresse, le, secondes) VALUES (?, ?, ?, 60)").bind(id, adresseDictee, Date.now()).run();
     const r = await passage(env, permis, "ouverte");
     expect(r).toMatchObject({ effaces: [id], echecs: [], refuses: [], bouges: [] });
+    expect(await env.ANNUAIRE.prepare("SELECT titulaire, secondes FROM dictees WHERE adresse = ?").bind(adresseDictee).all()).toMatchObject({ results: [{ titulaire: null, secondes: 60 }] });
     const apres = await ligne(id);
     expect(apres).toMatchObject({ etat: "efface", efface_etape: "decidee", efface_le: expect.any(Number), empreinte_courriel: `efface:${id}`, stripe_client: null });
     expect(await instanceVide(id)).toBe(true);

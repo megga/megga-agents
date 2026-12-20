@@ -12,6 +12,9 @@
 #    Workers AI passe par la liaison AI, sans jeton.
 #  - Le relais (megga-clone-relais, lot C2.2) : GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET, le client OAuth de MEGGA chez
 #    Google, demandés en saisie masquée ; vides, ils passent leur tour.
+#  - La porte (megga-clone), à part : DICTEE_CLE, la clé de la transcription en direct pour la dictée de l'onboarding
+#    (src/porte/dictee.ts). Ce script ne la pose pas : Julien la pose lui-même (npx wrangler secret put DICTEE_CLE, depuis
+#    clone/). Absente, POST /dictee/jeton répond 503 et rien n'est réservé.
 # Les Workers doivent exister (un premier déploiement) et wrangler être connecté au compte de MEGGA Inc.
 set -euo pipefail
 set +x # jamais de trace : elle afficherait les valeurs
