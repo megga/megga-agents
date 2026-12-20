@@ -126,7 +126,9 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await chercher.fill("google calendar");
   await outil("Google Calendar").click();
   await chercher.fill("zzzz introuvable");
-  await expect(page.getByText("Aucun résultat")).toBeVisible();
+  await expect(page.locator(".ob-vide-res", { hasText: "Aucun résultat" })).toBeVisible();
+  // Annoncé par le statut toujours monté, que l'écran ne montre pas.
+  await expect(page.getByRole("status").filter({ hasText: "Aucun résultat" })).toHaveCount(1);
   // « Effacer » vide la recherche et rend la main au champ : la famille revient.
   await page.getByRole("button", { name: "Effacer" }).click();
   await expect(chercher).toHaveValue("");
