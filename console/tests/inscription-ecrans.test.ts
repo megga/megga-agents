@@ -138,7 +138,7 @@ describe("l'écran 1, Créer mon compte", () => {
   it("le code de la vérification : « Vérifier », « Renvoyer le code », « Changer d'adresse » ; les erreurs de champ reliées", () => {
     const code = readFileSync(join(__dirname, "../src/app/clone/inscription/formulaire.tsx"), "utf8");
     expect(code).toMatch(/<Bouton type="submit" occupe=\{envoi\}>\s*\{TC\.verifier\}/);
-    expect(code).toContain("aria-describedby={erreurCode ? `${ids}-code` : undefined}");
+    expect(code).toContain("aria-describedby={erreurCode ? `${ids}-envoye ${ids}-code` : `${ids}-envoye`}");
     expect(code).toContain("aria-describedby={erreurMotDePasse ? `${ids}-mdp` : undefined}");
     expect(code).not.toContain("TC.huitCaracteres");
     expect(TC.verifier).toBe("Vérifier");

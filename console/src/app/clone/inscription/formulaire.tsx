@@ -157,6 +157,7 @@ function ChoixPays({ pays, choix, onChoix, ouvert, onOuvert }: {
               ref={champ}
               type="search"
               role="combobox"
+              aria-required="true"
               aria-autocomplete="list"
               aria-expanded="true"
               aria-controls={`${id}-o`}
@@ -206,11 +207,10 @@ function OptionsPays({ id, vus, choix, vise, onChoix }: { id: string; vus: reado
           </div>
         ))}
       </div>
-      {vus.length === 0 && (
-        <p className="ob-vide-res" role="status">
-          {TC.recherche.aucun}
-        </p>
-      )}
+      {/* Toujours rendue, remplie quand rien ne répond : une zone live créée avec son texte n'est pas toujours lue. */}
+      <p className={vus.length === 0 ? "ob-vide-res" : "ob-cache"} role="status">
+        {vus.length === 0 ? TC.recherche.aucun : ""}
+      </p>
       <span ref={pouce} className="ob-pouce" aria-hidden="true" />
     </div>
   );
@@ -226,7 +226,7 @@ export type CompteEnAttente = { utilisateur: string; courriel: string; fournisse
 function Case({ coche, onChange, occupe = false, children }: { coche: boolean; onChange: (v: boolean) => void; occupe?: boolean; children: React.ReactNode }) {
   return (
     <label className="ob-case">
-      <input type="checkbox" checked={coche} disabled={occupe} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" aria-required="true" checked={coche} disabled={occupe} onChange={(e) => onChange(e.target.checked)} />
       <b>
         <Fa nom="coche" className="size-[11px] fill-current" />
       </b>
@@ -641,7 +641,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
           </Pied>
         }
       >
-        <p className="ob-lib">
+        <p id={`${ids}-envoye`} role="status" className="ob-lib">
           {renvoye ? TC.nouveauCodeEnvoyeA : TC.codeEnvoyeA} <span className="break-all text-(--ob-encre)">{courriel}</span>
         </p>
         <label className="ob-ch">
@@ -656,11 +656,11 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
             onChange={(e) => setCode(e.target.value)}
             className={`ob-in ob-code${erreurCode ? " ob-err" : ""}`}
             aria-invalid={erreurCode || undefined}
-            aria-describedby={erreurCode ? `${ids}-code` : undefined}
+            aria-describedby={erreurCode ? `${ids}-envoye ${ids}-code` : `${ids}-envoye`}
           />
         </label>
         {erreurCode && (
-          <p id={`${ids}-code`} className="ob-msg-err">
+          <p id={`${ids}-code`} role="alert" className="ob-msg-err">
             {erreur}
           </p>
         )}
@@ -742,7 +742,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
           />
         </div>
         {erreurMotDePasse && (
-          <p id={`${ids}-mdp`} className="ob-msg-err">
+          <p id={`${ids}-mdp`} role="alert" className="ob-msg-err">
             {erreur}
           </p>
         )}

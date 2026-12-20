@@ -408,7 +408,7 @@
 .ob-lien:hover {
   color: var(--ob-encre);
 }
-.ob-lien:disabled {
+.ob-lien[aria-disabled="true"] {
   cursor: default;
 }
 
@@ -988,5 +988,18 @@ textarea.ob-in.ob-zone {
   .ob-mvt i {
     animation: none;
     transform: translateX(15px);
+  }
+}
+
+/* Couleurs forcées (contraste élevé de Windows) : les liserés en box-shadow disparaissent ; un bord d'un point les remplace. */
+@media (forced-colors: active) {
+  .ob-in,
+  .ob-case > b,
+  .ob-btn.ob-second {
+    border: 1px solid CanvasText;
+  }
+  .ob-btn.ob-off,
+  .ob-btn[aria-disabled="true"] {
+    color: GrayText;
   }
 }

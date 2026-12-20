@@ -264,7 +264,8 @@ export function LienDiscret({ href, onClick, disabled, children }: { href?: stri
       </a>
     );
   return (
-    <button type="button" className="ob-lien" onClick={onClick} disabled={disabled}>
+    // Pris (un envoi en cours) : aria-disabled et non disabled, pour que le focus reste sur le bouton (WCAG 2.4.3).
+    <button type="button" className="ob-lien" aria-disabled={disabled || undefined} onClick={() => !disabled && onClick?.()}>
       {children}
     </button>
   );
