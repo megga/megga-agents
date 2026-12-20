@@ -1,12 +1,14 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { IconeClone } from "@/components/clone/icones";
 import { AVATAR, avatarValide, LIMITES, LIMITES_SURES, MASCOTTES, type Mascotte, prenomDuClone, type Regle } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { Bouton, Ecran, Fa, LienDiscret, Pied } from "../onboarding/coquille";
+import { ecoute, eteint, type Phase } from "./dictee";
 import { CHOIX } from "./scenes";
+import { HAUTEURS, useDictee } from "./use-dictee";
 
 // Les écrans de l'onboarding K, dans la coquille commune (pré-production validée par Julien le 20.12.2026, écrans 3, 5 et 6) :
 // votre métier, votre clone et son avatar, ses limites ; vos outils (l'écran 4) sont dans outils.tsx. Chaque écran reçoit sa
@@ -278,40 +280,141 @@ export function Avatar({ image: imageInitiale, nom, ecrireNom, continuer }: {
   );
 }
 
+/** Les textes des trois refus de la porte, sous le champ ; le micro refusé n'en a pas (la pré-production). */
+const LIGNE_DU_REFUS: Partial<Record<Phase, string>> = {
+  "quota-compte": P.dictee.plafondCompte,
+  "quota-adresse": P.dictee.plafondAdresse,
+  indisponible: P.dictee.indisponible,
+};
+
 /**
- * Votre métier : en quelques mots, comme on le dirait. La carte haute (468 px), la zone en prend la place ; sa rangée du bas
- * garde la place du bouton « Dicter » (lot O4). « Continuer » attend un mot.
+ * Votre métier : en quelques mots, comme on le dirait, au clavier ou à la voix. La carte haute (468 px), la zone en prend la
+ * place ; en bas à droite, le bouton « Dicter » (lot O4). Pendant l'écoute, la zone montre le texte et, en gris, la phrase en
+ * cours ; après, le champ revient, la main en fin de texte. « Continuer » attend un mot, comme la pré-production.
  */
-export function Travail({ texte, ecrire, passer, continuer }: {
+export function Travail({ utilisateur, texte, ecrire, passer, continuer }: {
+  /** Le compte de l'onglet : la demande du jeton le dit. */
+  utilisateur: string;
   texte: string;
   ecrire: (v: string) => void;
   passer: () => void;
-  continuer: () => void;
+  /** Le texte complet, la phrase en cours comprise quand « Continuer » arrive pendant l'écoute. */
+  continuer: (travail: string) => void;
 }) {
+  const { etat, cliquer, saisir, clore, barre } = useDictee({ utilisateur, texte, ecrire });
+  const enEcoute = ecoute(etat.phase);
+  const horsService = eteint(etat.phase);
+  const ligne = LIGNE_DU_REFUS[etat.phase];
   const vide = !texte.trim();
+  const champ = useRef<HTMLTextAreaElement>(null);
+  const zone = useRef<HTMLDivElement>(null);
+
+  // L'écoute finie (le bouton, la limite, un refus) : le champ revient, la main en fin de texte.
+  const [etaitEnEcoute, setEtaitEnEcoute] = useState(enEcoute);
+  const [rendreLaMain, setRendreLaMain] = useState(false);
+  if (etaitEnEcoute !== enEcoute) {
+    setEtaitEnEcoute(enEcoute);
+    if (!enEcoute) setRendreLaMain(true);
+  }
+  useEffect(() => {
+    if (!rendreLaMain || !champ.current) return;
+    setRendreLaMain(false);
+    // Seulement si la main était sur la dictée : passée sur « Continuer » ou « Passer » entre-temps, elle y reste.
+    const actif = document.activeElement;
+    if (actif && actif !== document.body && !actif.closest(".ob-zone")) return;
+    const c = champ.current;
+    c.focus({ preventScroll: true });
+    c.setSelectionRange(c.value.length, c.value.length);
+    c.scrollTop = c.scrollHeight;
+  }, [rendreLaMain]);
+  // Pendant l'écoute, la zone suit la fin du texte.
+  useEffect(() => {
+    if (enEcoute && zone.current) zone.current.scrollTop = zone.current.scrollHeight;
+  }, [enEcoute, etat.texte, etat.provisoire]);
+
   return (
     <Ecran
       titre={P.travailTitre}
       haute
       pied={
         <Pied passer={<LienDiscret onClick={passer}>{TC.passer}</LienDiscret>}>
-          <Bouton eteint={vide} onClick={continuer}>
+          <Bouton eteint={vide} onClick={() => continuer(clore())}>
             {TC.continuer}
           </Bouton>
         </Pied>
       }
     >
       <div className="ob-in ob-zone">
-        <textarea
-          id="premiers-pas-travail"
-          aria-label={P.travail}
-          maxLength={LIMITES.travail}
-          value={texte}
-          onChange={(e) => ecrire(e.target.value)}
-          className="ob-vx-texte"
-        />
-        <div className="ob-vx-bas" />
+        {enEcoute ? (
+          // Une zone de texte en lecture seule, muette pendant l'écoute : le texte fini se lit une fois, au retour dans le champ
+          // (choix de Julien, 20.12.2026 ; la pré-production l'annonçait à chaque mot).
+          <div
+            ref={zone}
+            id="premiers-pas-travail"
+            role="textbox"
+            aria-multiline="true"
+            aria-readonly="true"
+            aria-label={P.travail}
+            className="ob-vx-texte"
+          >
+            {etat.texte}
+            {etat.provisoire && (
+              <>
+                {etat.texte.trim() && !/\s$/.test(etat.texte) ? " " : ""}
+                <span className="ob-prov">{etat.provisoire}</span>
+              </>
+            )}
+          </div>
+        ) : (
+          <textarea
+            ref={champ}
+            id="premiers-pas-travail"
+            aria-label={P.travail}
+            maxLength={LIMITES.travail}
+            value={texte}
+            onChange={(e) => saisir(e.target.value)}
+            className="ob-vx-texte"
+          />
+        )}
+        <div className="ob-vx-bas">
+          <button
+            type="button"
+            className="ob-vx-micro"
+            aria-label={P.dictee.dicter}
+            aria-pressed={enEcoute}
+            aria-disabled={horsService || undefined}
+            aria-describedby={etat.phase === "refuse" ? "premiers-pas-dictee-micro" : ligne ? "premiers-pas-dictee-refus" : undefined}
+            onClick={(e) => {
+              // Le deuxième clic d'un double clic : une seule intention, l'écoute lancée par le premier continue.
+              if (e.detail > 1 || horsService) return;
+              cliquer();
+            }}
+            onKeyDown={(e) => {
+              // Entrée ou Espace maintenues : une seule bascule.
+              if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault();
+            }}
+          >
+            <b>
+              <Fa nom={etat.phase === "refuse" ? "microBarre" : "micro"} className="ob-vx-icone" />
+              <span className="ob-vx-barres" aria-hidden="true">
+                {HAUTEURS.map((h, i) => (
+                  <i key={i} ref={barre(i)} style={{ "--h": h } as React.CSSProperties} />
+                ))}
+              </span>
+            </b>
+          </button>
+        </div>
       </div>
+      {/* Le micro refusé : une description pour les lecteurs d'écran seulement, rien de visible (choix de Julien, 20.12.2026). */}
+      {etat.phase === "refuse" && (
+        <span id="premiers-pas-dictee-micro" className="ob-cache">
+          {P.dictee.microRefuse}
+        </span>
+      )}
+      {/* Toujours montée, vide hors refus : une région vivante ajoutée déjà remplie n'est pas annoncée partout. */}
+      <p id="premiers-pas-dictee-refus" role="status" className="ob-vx-refus">
+        {ligne}
+      </p>
     </Ecran>
   );
 }
