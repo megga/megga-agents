@@ -217,13 +217,15 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
           avatar={!!r.clone && "avatar" in r.clone}
           nom={r.nom}
           ecrireNom={(nom) => garder({ ...r, nom })}
-          choisir={(m) => {
-            // Une mascotte prend la place de l'avatar : son image ne reste pas dans le navigateur.
-            if (image !== null && image !== undefined) effacer(cleAvatar(utilisateur));
-            garder({ ...r, clone: { mascotte: m } });
-          }}
+          choisir={(m) => garder({ ...r, clone: { mascotte: m } })}
           versAvatar={() => avancer(r, "avatar")}
-          continuer={() => clonePret(r) && avancer(r, "limites")}
+          continuer={() => {
+            if (!clonePret(r)) return;
+            // Une mascotte prend la place de l'avatar : son image ne reste pas dans le navigateur. Effacée ici, pas au choix,
+            // pour qu'une flèche dans le groupe des mascottes ne perde pas l'image importée.
+            if (r.clone && "mascotte" in r.clone && image !== null && image !== undefined) effacer(cleAvatar(utilisateur));
+            avancer(r, "limites");
+          }}
         />
       );
       break;

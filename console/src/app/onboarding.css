@@ -1113,3 +1113,17 @@ textarea.ob-in:focus,
     transition-property: opacity;
   }
 }
+
+/* Couleurs forcées (contraste élevé de Windows) : les liserés en box-shadow et les fonds disparaissent, l'état choisi et le
+   cadre des cases restent visibles par un contour du système. */
+@media (forced-colors: active) {
+  .ob-puce[aria-checked="true"],
+  .ob-outil[aria-checked="true"],
+  .ob-masc button[aria-checked="true"] .ob-place {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .ob-case > b {
+    border: 1px solid CanvasText;
+  }
+}

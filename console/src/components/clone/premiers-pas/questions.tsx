@@ -27,7 +27,7 @@ function lireFond() {
  * « Son prénom », le même champ à « Votre clone » et à l'avatar : un prénom que la porte refuserait se dit sous le champ, tout
  * de suite, plutôt qu'après les questions.
  */
-function ChampPrenom({ nom, ecrire, champ }: { nom: string; ecrire: (v: string) => void; champ?: React.Ref<HTMLInputElement> }) {
+function ChampPrenom({ nom, ecrire, champ, requis }: { nom: string; ecrire: (v: string) => void; champ?: React.Ref<HTMLInputElement>; requis?: boolean }) {
   const refuse = prenomDuClone(nom) === false;
   return (
     <>
@@ -42,6 +42,7 @@ function ChampPrenom({ nom, ecrire, champ }: { nom: string; ecrire: (v: string) 
           maxLength={LIMITES.nom}
           value={nom}
           onChange={(e) => ecrire(e.target.value)}
+          aria-required={requis || undefined}
           aria-invalid={refuse || undefined}
           aria-describedby={refuse ? "clone-prenom-refus" : undefined}
           className={`ob-in${refuse ? " ob-err" : ""}`}
@@ -81,6 +82,8 @@ export function ChoixClone({ choisi, avatar, nom, ecrireNom, choisir, versAvatar
     const pas = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
     if (!pas) return;
     e.preventDefault();
+    // Au clavier, l'anneau du focus revient même après un clic (la classe « souris » de layout.tsx ne part qu'avec Tab).
+    document.documentElement.classList.remove("souris");
     // Depuis le visage qui a la main (aucun n'est coché tant que rien n'est choisi).
     const ici = (e.target as HTMLElement).closest<HTMLElement>("[data-mascotte]")?.dataset.mascotte;
     const i = Math.max(0, MASCOTTES.indexOf((ici ?? choisi ?? MASCOTTES[0]) as Mascotte));
@@ -99,7 +102,7 @@ export function ChoixClone({ choisi, avatar, nom, ecrireNom, choisir, versAvatar
         </Pied>
       }
     >
-      <div ref={groupe} role="radiogroup" aria-label={P.choisirClone} onKeyDown={clavier} className="ob-masc">
+      <div ref={groupe} role="radiogroup" aria-label={P.choisirClone} aria-required="true" onKeyDown={clavier} className="ob-masc">
         {MASCOTTES.map((m, i) => {
           const coche = m === choisi;
           return (
@@ -270,7 +273,7 @@ export function Avatar({ image: imageInitiale, nom, ecrireNom, continuer }: {
           </span>
         )}
       </div>
-      <ChampPrenom nom={nom} ecrire={ecrireNom} champ={champ} />
+      <ChampPrenom nom={nom} ecrire={ecrireNom} champ={champ} requis />
     </Ecran>
   );
 }

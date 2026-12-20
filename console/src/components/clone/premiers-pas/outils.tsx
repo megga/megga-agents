@@ -94,6 +94,8 @@ export function Outils({ choisis, basculer, passer, continuer }: {
     const j = pas !== undefined ? i + pas : ev.key === "Home" ? 0 : ev.key === "End" ? vus.length - 1 : null;
     if (j === null || i < 0) return;
     ev.preventDefault();
+    // Au clavier, l'anneau du focus revient même après un clic (la classe « souris » de layout.tsx ne part qu'avec Tab).
+    document.documentElement.classList.remove("souris");
     const s = vus[Math.max(0, Math.min(vus.length - 1, j))].s;
     setActif(s);
     grille.current?.querySelector<HTMLButtonElement>(`[data-outil="${CSS.escape(s)}"]`)?.focus();
@@ -106,6 +108,8 @@ export function Outils({ choisis, basculer, passer, continuer }: {
     const pas = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
     if (!pas) return;
     e.preventDefault();
+    // Au clavier, l'anneau du focus revient même après un clic (la classe « souris » de layout.tsx ne part qu'avec Tab).
+    document.documentElement.classList.remove("souris");
     const f = ORDRE[(ORDRE.indexOf(famille) + pas + ORDRE.length) % ORDRE.length];
     setFamille(f);
     setQ("");
@@ -123,7 +127,7 @@ export function Outils({ choisis, basculer, passer, continuer }: {
       }
     >
       {/* La recherche de la pré-production (.in) : la loupe, le champ, et « Effacer » quand il y a une saisie. */}
-      <label className="ob-in flex-none">
+      <div className="ob-in flex-none">
         <Fa nom="loupe" className="ob-loupe" />
         <input
           ref={champ}
@@ -150,7 +154,7 @@ export function Outils({ choisis, basculer, passer, continuer }: {
             <Fa nom="croix" />
           </button>
         )}
-      </label>
+      </div>
       <div ref={familles} role="radiogroup" aria-label={P.familles} onKeyDown={clavier} className="ob-familles">
         {ORDRE.map((f) => {
           const on = !recherche && famille === f;
@@ -173,6 +177,10 @@ export function Outils({ choisis, basculer, passer, continuer }: {
           );
         })}
       </div>
+      {/* Toujours monté, pour que « Aucun résultat » soit annoncé quand il paraît. */}
+      <p role="status" className="ob-cache">
+        {!souci && tout.length > 0 && vus.length === 0 ? P.aucunResultat : ""}
+      </p>
       {souci ? (
         <p role="status" className="ob-vide-res ob-haut gap-3">
           {TC.souci}
@@ -180,6 +188,8 @@ export function Outils({ choisis, basculer, passer, continuer }: {
             type="button"
             className="ob-btn ob-second"
             onClick={() => {
+              // Le bouton disparaît avec l'erreur : la main revient au champ de recherche.
+              champ.current?.focus();
               setSouci(false);
               setEssai((n) => n + 1);
             }}
@@ -188,11 +198,11 @@ export function Outils({ choisis, basculer, passer, continuer }: {
           </button>
         </p>
       ) : tout.length > 0 && vus.length === 0 ? (
-        <p role="status" className="ob-vide-res ob-haut">
+        <p aria-hidden="true" className="ob-vide-res ob-haut">
           {P.aucunResultat}
         </p>
       ) : (
-        <div ref={grille} onKeyDown={clavierGrille} className={`ob-outils${recherche ? " ob-filtre" : ""}`}>
+        <div ref={grille} role="group" aria-label={P.outilsTitre} onKeyDown={clavierGrille} className={`ob-outils${recherche ? " ob-filtre" : ""}`}>
           {vus.map((e) => (
             <Tuile
               key={e.s}
