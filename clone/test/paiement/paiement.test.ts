@@ -6,7 +6,7 @@
 
 import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { dateFr, lier } from "../../commun/courriels";
+import { dateFr } from "../../commun/courriels";
 import { POIDS } from "../../commun/offres";
 import { instanceDe } from "../../src/porte/instances";
 import { hmac } from "../../src/titulaire/chiffrement";
@@ -471,7 +471,9 @@ describe("l'abonnement", () => {
     const jour = (quand: number) => dateFr(new Date(quand), fuseau, false).replace(" ", "\u00A0");
     expect(refus[0].texte.split("\n")[0]).toBe(`Le paiement de 20\u00A0CHF du\u00A0${jour(le)} a été refusé`);
     expect(refus[0].texte).toContain(`Sans paiement, Zephi se met en pause le\u00A0${jour(le + 14 * JOUR)}.`);
-    expect(refus[0].html).toContain(`>${lier(`Le paiement de 20\u00A0CHF du\u00A0${jour(le)} a été refusé`)}</h1>`);
+    // Le titre, coupé avant « du » comme la maquette : on le lit sans balises ni insécables.
+    const titre = refus[0].html.match(/<h1[^>]*><span[^>]*>(.*?)<\/span><\/h1>/)![1].replace(/<br[^>]*>/g, " ").replace(/\u00A0/g, " ");
+    expect(titre).toBe(`Le paiement de 20 CHF du ${jour(le).replace(/\u00A0/g, " ")} a été refusé`);
     expect(refus[0].html).toContain("https://app.megga.ai/clone/reglages/forfait");
     // Une relivraison ne renvoie rien.
     await evenement("invoice.payment_failed", facture);
@@ -493,7 +495,7 @@ describe("l'abonnement", () => {
     expect(pause.texte).toContain("Le paiement de 20\u00A0CHF");
     // Le prénom du clone (Zephi, celui d'avant l'onboarding), dans le thème clair, sans mascotte (la toile n'en a pas).
     expect(pause.html).toContain('content="light only"');
-    expect(pause.html.match(/<img [^>]*>/g)).toEqual([expect.stringContaining("/courriels/logo-clair.png")]);
+    expect(pause.html.match(/<img [^>]*>/g)).toEqual([expect.stringContaining("/courriels/logo-carte-clair.png"), expect.stringContaining("/courriels/logo-pied-clair.png")]);
     // Payé : plus d'impayé.
     await changer(sub.id, { status: "active" });
     await evenement("invoice.paid", { ...facture, status: "paid", amount_paid: 2000 });
@@ -811,8 +813,10 @@ describe("les e-mails, au gabarit commun (la toile)", () => {
     expect(bienvenue).toHaveLength(1);
     expect(bienvenue[0]).toMatchObject({ a: t.courriel, de: COMPTE });
     expect(bienvenue[0].texte).toContain("Bienvenue, Camille");
-    expect(bienvenue[0].texte).toContain("Parler à Kumo");
-    expect(bienvenue[0].html.match(/<img [^>]*>/g)).toEqual([expect.stringContaining("/courriels/logo-sombre.png")]);
+    // Lot 1 (20.12.2026) : le prénom du clone dans le récapitulatif, le bouton « Commencer ».
+    expect(bienvenue[0].texte).toContain("Votre agent\u00A0: Kumo");
+    expect(bienvenue[0].texte).toContain("Commencer\u00A0: https://app.megga.ai/clone");
+    expect(bienvenue[0].html.match(/<img [^>]*>/g)).toEqual([expect.stringContaining("/courriels/logo-carte-sombre.png"), expect.stringContaining("/courriels/logo-pied-sombre.png")]);
     expect(bienvenue[0].html).toContain('href="https://app.megga.ai/clone"');
 
     await appel("/paiement/maintenant", { jeton: t.jeton, corps: {} });
@@ -821,7 +825,7 @@ describe("les e-mails, au gabarit commun (la toile)", () => {
     expect(pause.sujet).toBe("Kumo est en pause");
     expect(pause.html).toContain('content="dark only"');
     expect(pause.html).toContain("#121416");
-    expect(pause.html.match(/<img [^>]*>/g)).toEqual([expect.stringContaining("/courriels/logo-sombre.png")]);
+    expect(pause.html.match(/<img [^>]*>/g)).toEqual([expect.stringContaining("/courriels/logo-carte-sombre.png"), expect.stringContaining("/courriels/logo-pied-sombre.png")]);
     expect(pause.html).toContain('href="https://app.megga.ai/clone/reglages/forfait"');
     for (const c of await courriels()) expect(`${c.texte}${c.html}`).not.toMatch(/megga\.ch/);
   });
@@ -834,7 +838,7 @@ describe("les e-mails, au gabarit commun (la toile)", () => {
     await appel("/paiement/maintenant", { jeton: t.jeton, corps: {} });
     const [pause] = await duService();
     expect(pause.sujet).toBe("Nilo est en pause");
-    expect(pause.html).toContain(">Nilo est\u00A0en\u00A0pause</h1>");
+    expect(pause.html).toContain(">Nilo est\u00A0en\u00A0pause</span></h1>");
     expect(pause.html).toContain('content="light only"');
   });
 });

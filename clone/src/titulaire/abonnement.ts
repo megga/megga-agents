@@ -521,7 +521,7 @@ export async function alerter(m: Magasin, quoi?: "plafond" | "refus", montant = 
   const devise = (m.reglage("abo_devise") as Devise | null) ?? "chf";
   if (quoi === "plafond") {
     const p = plafondUsage(m);
-    if (p !== null && une("alerte_plafond")) await envoyerService(m, { id: "a-plafond", plafond: somme(p, devise), lien: forfait, lienCredits: forfait });
+    if (p !== null && une("alerte_plafond")) await envoyerService(m, async () => ({ id: "a-plafond", agent: await agentCourriel(m), plafond: somme(p, devise), lien: forfait }));
     return;
   }
   if (quoi === "refus") {
@@ -535,7 +535,7 @@ export async function alerter(m: Magasin, quoi?: "plafond" | "refus", montant = 
   if (!total) return;
   const usage = m.reglage("usage_actif") === "1";
   if (j.reste <= 0) {
-    if (!usage && une("alerte_epuises")) await envoyerService(m, () => ({ id: "a-epuises", fin: dateCourriel(m, fin, false), lien: forfait, lienUsage: forfait }));
+    if (!usage && une("alerte_epuises")) await envoyerService(m, async () => ({ id: "a-epuises", agent: await agentCourriel(m), fin: dateCourriel(m, fin, false), lien: forfait }));
     return;
   }
   // Le seuil sur tout ce qui reste (les achetés et les offerts compris) ; l'usage déjà allumé n'est pas reproposé.
