@@ -9,13 +9,22 @@ export type Mascotte = (typeof MASCOTTES)[number];
 export const MASCOTTE_DEFAUT: Mascotte = "Nilo";
 
 /**
- * Les écrans, dans l'ordre : 1 (choisir son clone), 1 bis (son avatar), une question par écran jusqu'à 6, puis 7 (le clone se
- * construit) et 8 (votre clone est prêt).
+ * Les écrans de l'onboarding K (Julien, 19-20.12.2026 ; pré-production) après l'inscription, dans l'ordre : votre métier, vos
+ * outils, votre clone (et son avatar, une sous-adresse de « Votre clone »), ses limites, puis le portrait : la construction
+ * (`portrait`), puis le clone prêt (`pret`), à la même adresse. Chaque écran a son nom, et son adresse
+ * (/clone/premiers-pas/metier…). Les corvées et l'écriture (les anciens écrans 3 et 5) ne sont plus posées.
  */
-export const ETAPES = ["1", "1b", "2", "3", "4", "5", "6", "7", "8"] as const;
+export const ETAPES = ["metier", "outils", "clone", "avatar", "limites", "portrait", "pret"] as const;
 export type Etape = (typeof ETAPES)[number];
-/** Le nombre de questions que la barre de progression compte (1 bis est la question 1). */
+/** Les questions de l'ancien parcours, de 2 à 6 : leurs numéros restent ceux que `passees` et la porte connaissent. */
 export const QUESTIONS = 6;
+/** La version des réponses gardées : sans elle, elles viennent de l'ancien parcours (écrans 1 à 8). */
+export const VERSION = 2;
+
+/** Les numéros de l'ancien parcours que chaque question garde dans `passees`, pour la porte (pourLaPorte). */
+export const NUMEROS = { metier: 2, outils: 4, limites: 6 } as const;
+/** Les questions qui ne sont plus posées (les corvées, l'écriture) : comptées passées à l'envoi, rien n'en part. */
+export const NON_POSEES: readonly number[] = [3, 5];
 
 /** Les corvées proposées à la question 3 : leurs codes, que le clone reçoit tels quels (les mots sont dans textes-clone). */
 export const CORVEES = [
@@ -191,7 +200,7 @@ export const prenomNormal = (t: string) => t.normalize("NFC").replace(/[’‘ʼ
  */
 export function vides(): Reponses {
   return {
-    etape: "1",
+    etape: "metier",
     clone: { mascotte: MASCOTTE_DEFAUT },
     nomAvatar: "",
     travail: "",
@@ -214,9 +223,43 @@ const texte = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, m
 /** Un identifiant d'intégration du catalogue : des minuscules, des chiffres et des soulignés. */
 export const ID_OUTIL = /^[a-z0-9_]{1,60}$/;
 
-/** L'étape lue dans l'adresse (?etape=2), si c'en est une. */
+/** Une étape nommée (la réponse d'un refus de la route), si c'en est une. */
 export function etapeDe(v: string | null | undefined): Etape | null {
   return estEtape(v) ? v : null;
+}
+
+/** L'adresse d'un écran : le portrait garde la sienne de la construction au clone prêt ; l'avatar est sous « Votre clone ». */
+export const BASE_PREMIERS_PAS = "/clone/premiers-pas";
+export function adresseDe(e: Etape): string {
+  const bout = e === "avatar" ? "clone/avatar" : e === "pret" ? "portrait" : e;
+  return `${BASE_PREMIERS_PAS}/${bout}`;
+}
+
+/**
+ * L'écran que nomme une adresse (/clone/premiers-pas/outils) ; null pour l'adresse seule (on reprend là où l'on s'était
+ * arrêté) ou une adresse inconnue. Le portrait s'y lit `portrait` : l'écran du clone prêt se décide avec la construction.
+ */
+export function etapeDeLAdresse(chemin: string | null | undefined): Etape | null {
+  if (!chemin?.startsWith(BASE_PREMIERS_PAS)) return null;
+  const bouts = chemin.slice(BASE_PREMIERS_PAS.length).split("/").filter(Boolean);
+  if (bouts.length === 2 && bouts[0] === "clone" && bouts[1] === "avatar") return "avatar";
+  if (bouts.length !== 1) return null;
+  const e = bouts[0];
+  return e === "metier" || e === "outils" || e === "clone" || e === "limites" || e === "portrait" ? e : null;
+}
+
+/** Les écrans d'après l'envoi : la construction, puis le clone prêt. */
+export const apresEnvoi = (e: Etape) => e === "portrait" || e === "pret";
+
+/**
+ * L'étape d'une réponse gardée par l'ancien parcours (sans version : 1 le clone, 1b l'avatar, 2 le travail, 3 les corvées,
+ * 4 les outils, 5 l'écriture, 6 les règles, 7 la construction, 8 le clone prêt). Envoyées, elles vont au portrait ; sinon,
+ * tout reprend à « Votre métier », les réponses gardées.
+ */
+function etapeAncienne(etape: unknown, envoye: boolean): Etape {
+  if (envoye && etape === "8") return "pret";
+  if (envoye && etape === "7") return "portrait";
+  return "metier";
 }
 
 /**
@@ -233,7 +276,10 @@ export function lireReponses(brut: string | null | undefined): Reponses {
   } catch {
     return r;
   }
-  if (estEtape(o.etape)) r.etape = o.etape;
+  r.envoye = o.envoye === true;
+  if (o.version === VERSION) {
+    if (estEtape(o.etape)) r.etape = o.etape;
+  } else r.etape = etapeAncienne(o.etape, r.envoye);
   const c = o.clone && typeof o.clone === "object" ? (o.clone as Record<string, unknown>) : null;
   if (c && estMascotte(c.mascotte)) r.clone = { mascotte: c.mascotte };
   else if (c && c.avatar === true) {
@@ -251,31 +297,27 @@ export function lireReponses(brut: string | null | undefined): Reponses {
   if (typeof o.exemple === "string") r.exemple = texte(o.exemple, LIMITES.exemple);
   if (Array.isArray(o.regles)) r.regles = REGLES.filter((x) => (o.regles as unknown[]).includes(x));
   r.regleAutre = texte(o.regleAutre, LIMITES.autre);
-  r.envoye = o.envoye === true;
   if (Array.isArray(o.passees)) r.passees = [...new Set((o.passees as unknown[]).filter((n): n is number => Number.isInteger(n) && (n as number) >= 2 && (n as number) <= QUESTIONS))].sort((a, b) => a - b);
   return r;
 }
 
-/** Le numéro de la question d'un écran, pour la barre de progression (1 bis compte pour 1) ; null après les questions. */
-export function question(e: Etape): number | null {
-  const n = e === "1b" ? 1 : Number(e);
-  return n <= QUESTIONS ? n : null;
+/** Les réponses à garder dans le navigateur : la version, la date de l'écriture (trente jours au plus), les réponses. */
+export function aGarder(r: Reponses, maintenant: number): string {
+  return JSON.stringify({ ...r, version: VERSION, le: maintenant });
 }
 
-/**
- * L'écran d'avant (la flèche de retour de la carte) ; aucun avant la question 1, ni une fois le clone en construction. Après
- * l'avatar, on revient au choix.
- */
-export function precedente(e: Etape): Etape | null {
-  if (e === "1" || e === "7" || e === "8") return null;
-  if (e === "1b" || e === "2") return "1";
-  return ETAPES[ETAPES.indexOf(e) - 1];
-}
-
-/** L'écran d'après ; null après le dernier. */
+/** L'écran d'après ; null après la construction (le clone prêt vient d'elle). */
 export function suivante(e: Etape): Etape | null {
-  if (e === "1" || e === "1b") return "2";
-  return ETAPES[ETAPES.indexOf(e) + 1] ?? null;
+  if (e === "metier") return "outils";
+  if (e === "outils") return "clone";
+  if (e === "clone" || e === "avatar") return "limites";
+  if (e === "limites") return "portrait";
+  return null;
+}
+
+/** Les réponses telles qu'elles partent : les questions qui ne sont plus posées comptent pour passées. */
+export function pourLEnvoi(r: Reponses): Reponses {
+  return NON_POSEES.reduce((x, n) => noterPassee(x, n, true), r);
 }
 
 /**
@@ -415,8 +457,14 @@ export function lireConstruction(v: unknown): Construction | null {
     const x = e as Record<string, unknown>;
     if (!(CLES_CONSTRUCTION as readonly unknown[]).includes(x.cle) || !(ETATS_CONSTRUCTION as readonly unknown[]).includes(x.etat)) continue;
     if (etapes.some((y) => y.cle === x.cle)) continue;
-    const nombre = entier(x.nombre);
-    const sur = entier(x.sur);
+    let nombre = entier(x.nombre);
+    let sur = entier(x.sur);
+    // La porte compte six questions, les deux plus posées (NON_POSEES) passées d'office : « Vos réponses » ne compte que les
+    // questions posées. nombre = 6 − passées ne les compte déjà pas ; sur les retire.
+    if (x.cle === "reponses" && sur !== undefined) {
+      sur = Math.max(0, sur - NON_POSEES.length);
+      if (nombre !== undefined) nombre = Math.min(nombre, sur);
+    }
     etapes.push({ cle: x.cle as CleConstruction, etat: x.etat as EtapeConstruction["etat"], ...(nombre === undefined ? {} : { nombre }), ...(sur === undefined ? {} : { sur }) });
   }
   return { etapes, finie: c.finie === true && !echec && etapes.every((e) => e.etat === "fait"), echec };
@@ -448,20 +496,16 @@ export function lireProfilOuNull(v: unknown): Profil | null {
   return p.avatar === true && nom ? { nom, mascotte: null, avatar: true } : null;
 }
 
-/** La question d'un champ que la porte refuse (un secret dans un texte, une valeur hors de la liste) ; la dernière à défaut. */
+/** L'écran d'un champ que la porte refuse (un secret dans un texte, une valeur hors de la liste) ; la dernière à défaut. */
 export function etapeDuChamp(champ: string | undefined): Etape {
-  return (champ && ETAPES_DES_CHAMPS.get(champ)) || "6";
+  return (champ && ETAPES_DES_CHAMPS.get(champ)) || "limites";
 }
+// Les corvées et l'écriture ne sont plus posées (rien n'en part) : un refus qui les nommerait revient à la dernière question.
 const ETAPES_DES_CHAMPS = new Map<string, Etape>([
-  ["clone", "1"],
-  ["avatar", "1b"],
-  ["travail", "2"],
-  ["corvees", "3"],
-  ["corveeAutre", "3"],
-  ["outils", "4"],
-  ["longueur", "5"],
-  ["adresse", "5"],
-  ["exemple", "5"],
-  ["regles", "6"],
-  ["regleAutre", "6"],
+  ["clone", "clone"],
+  ["avatar", "avatar"],
+  ["travail", "metier"],
+  ["outils", "outils"],
+  ["regles", "limites"],
+  ["regleAutre", "limites"],
 ]);

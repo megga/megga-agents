@@ -3,16 +3,14 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Icone } from "@/components/admin/icones";
 import { IconeClone } from "@/components/clone/icones";
-import { BOUTON, BOUTON2, CHAMP, CONTOUR } from "@/components/clone/entree-styles";
 import { chercher, type Corvee, FAMILLES, LIMITES, milliers, pourVous } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
-import { Boutons, Carte } from "./cadre";
+import { Bouton, Ecran, LienDiscret, Pied } from "../onboarding/coquille";
 import planche0 from "./outils/planche-0.webp";
 import planche1 from "./outils/planche-1.webp";
 import planche2 from "./outils/planche-2.webp";
-import type { Scene } from "./scenes";
 
-// 4. Vos outils (toile O4-Outils et T4-Outils) : tout le catalogue des intégrations (la liste publique de notre fournisseur
+// Vos outils (toile O4-Outils et T4-Outils ; dans la coquille de l'onboarding K, pré-production du 20.12.2026) : tout le catalogue des intégrations (la liste publique de notre fournisseur
 // d'intégrations, sans son nom ni aucun fournisseur de modèles d'IA), avec leurs logos officiels : une petite planche pour les
 // familles et « Pour vous » (la première vue), deux grandes pour le reste ; une recherche, des familles, et « Pour vous » tiré
 // des corvées de la question 3. Toute intégration se choisit : les outils choisis se connectent ensuite, dans la conversation
@@ -45,12 +43,10 @@ export function chargerCatalogue(): Promise<Integration[]> {
   return chargement;
 }
 
-export function Outils({ scene, choisis, basculer, corvees, retour, passer, continuer }: {
-  scene?: Scene;
+export function Outils({ choisis, basculer, corvees, passer, continuer }: {
   choisis: string[];
   basculer: (s: string) => void;
   corvees: readonly Corvee[];
-  retour: () => void;
   passer: () => void;
   continuer: () => void;
 }) {
@@ -118,10 +114,27 @@ export function Outils({ scene, choisis, basculer, corvees, retour, passer, cont
   }
 
   return (
-    <Carte scene={scene} large retour={retour} titre={P.outilsTitre}>
-      <div className="relative">
-        <label htmlFor="premiers-pas-outil" className="sr-only">{P.chercherOutil}</label>
-        <Icone nom="chercher" className="pointer-events-none absolute top-3.5 left-4 size-[18px] text-ink" />
+    <Ecran
+      titre={P.outilsTitre}
+      pied={
+        <Pied
+          gauche={
+            choisis.length > 0 && (
+              <span className="text-[14px] text-muted-ink">
+                <b className="font-medium text-ink">{choisis.length}</b> {P.choisis(choisis.length)}
+              </span>
+            )
+          }
+          passer={<LienDiscret onClick={passer}>{TC.passer}</LienDiscret>}
+        >
+          <Bouton onClick={continuer}>{TC.continuer}</Bouton>
+        </Pied>
+      }
+    >
+      {/* La recherche de la pré-production (.in) : la loupe et le champ dans le même cadre, qui porte le trait au focus. */}
+      <label className="ob-in flex-none">
+        <span className="sr-only">{P.chercherOutil}</span>
+        <Icone nom="chercher" className="pointer-events-none size-[14px] flex-none text-(--ob-texte-2)" />
         <input
           id="premiers-pas-outil"
           type="search"
@@ -131,15 +144,15 @@ export function Outils({ scene, choisis, basculer, corvees, retour, passer, cont
           placeholder={P.chercherParmi(milliers(NOMBRE_INTEGRATIONS))}
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          className={`${CHAMP} pl-11 [&::-webkit-search-cancel-button]:hidden`}
+          className="[&::-webkit-search-cancel-button]:hidden"
         />
-      </div>
+      </label>
       <div
         ref={familles}
         role="radiogroup"
         aria-label={P.familles}
         onKeyDown={clavier}
-        className="flex flex-wrap gap-1.5 max-[700px]:-mx-5 max-[700px]:flex-nowrap max-[700px]:overflow-x-auto max-[700px]:px-5 max-[700px]:[scrollbar-width:none]"
+        className="-mx-8 flex flex-none gap-2 overflow-x-auto px-8 py-1 [scrollbar-width:none] max-[600px]:-mx-4 max-[600px]:px-4"
       >
         {ORDRE.map((f) => {
           const on = !q.trim() && famille === f;
@@ -155,15 +168,15 @@ export function Outils({ scene, choisis, basculer, corvees, retour, passer, cont
                 setFamille(f);
                 setQ("");
               }}
-              className="h-[34px] flex-none rounded-full px-[13px] text-[14px] font-medium whitespace-nowrap text-muted-ink outline-none hover:bg-champ hover:text-ink focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink aria-checked:bg-champ aria-checked:font-[600] aria-checked:text-ink"
+              className="ob-puce"
             >
               {P.famille[f]}
             </button>
           );
         })}
       </div>
-      <div className="-mx-1.5 h-[196px] overflow-y-auto px-1.5 [scrollbar-color:#37393E_transparent] [scrollbar-width:thin] max-[700px]:h-[232px]">
-        <div ref={grille} onKeyDown={clavierGrille} className="grid grid-cols-4 gap-2 max-[700px]:grid-cols-2">
+      <div className="-mx-1.5 h-[184px] flex-none overflow-y-auto px-1.5 [scrollbar-width:none] max-[600px]:h-auto max-[600px]:min-h-[184px] max-[600px]:flex-1">
+        <div ref={grille} onKeyDown={clavierGrille} className="grid grid-cols-2 gap-2 py-0.5">
           {vus.map((e) => (
             <Tuile
               key={e.s}
@@ -182,7 +195,7 @@ export function Outils({ scene, choisis, basculer, corvees, retour, passer, cont
               {TC.souci}
               <button
                 type="button"
-                className={`${BOUTON2} ${CONTOUR}`}
+                className="ob-btn ob-second"
                 onClick={() => {
                   setSouci(false);
                   setEssai((n) => n + 1);
@@ -196,19 +209,7 @@ export function Outils({ scene, choisis, basculer, corvees, retour, passer, cont
           )}
         </div>
       </div>
-      <Boutons
-        gauche={
-          choisis.length > 0 && (
-            <span className="text-[14px] text-muted-ink">
-              <b className="font-medium text-ink">{choisis.length}</b> {P.choisis(choisis.length)}
-            </span>
-          )
-        }
-        avant={<button type="button" className={`${BOUTON2} ${CONTOUR}`} onClick={passer}>{TC.passer}</button>}
-      >
-        <button type="button" className={`${BOUTON} ${CONTOUR}`} onClick={continuer}>{TC.continuer}</button>
-      </Boutons>
-    </Carte>
+    </Ecran>
   );
 }
 
@@ -234,7 +235,7 @@ const Tuile = memo(function Tuile({ e, on, eteinte, visee, viser, basculer }: {
       tabIndex={visee ? 0 : -1}
       onFocus={() => viser(e.s)}
       onClick={() => !eteinte && basculer(e.s)}
-      className="group flex h-[52px] min-w-0 items-center gap-2.5 rounded-[14px] bg-champ px-3 text-left text-[14px] text-ink outline-none [contain-intrinsic-size:auto_52px] [content-visibility:auto] hover:bg-hover focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte aria-disabled:hover:bg-eteint-fond aria-pressed:bg-line aria-pressed:font-[600] max-[700px]:h-12 max-[700px]:gap-2 max-[700px]:px-2.5 max-[700px]:text-[13px]"
+      className="group flex h-[52px] min-w-0 items-center gap-2.5 rounded-[12px] bg-(--ob-fond) px-3 text-left text-[14px] text-(--ob-encre) [contain-intrinsic-size:auto_52px] [content-visibility:auto] hover:bg-(--ob-survol) aria-disabled:cursor-default aria-disabled:bg-(--ob-eteint) aria-disabled:text-(--ob-texte-eteint) aria-disabled:hover:bg-(--ob-eteint) aria-pressed:bg-(--ob-choisi) aria-pressed:font-medium max-[600px]:h-12 max-[600px]:gap-2 max-[600px]:px-2.5 max-[600px]:text-[13px]"
     >
       <Logo e={e} />
       <span className="min-w-0 truncate">{e.n}</span>
@@ -247,9 +248,9 @@ const Tuile = memo(function Tuile({ e, on, eteinte, visee, viser, basculer }: {
 export function Logo({ e, taille = 28 }: { e: Integration; taille?: number }) {
   const planche = e.p === undefined ? undefined : PLANCHES[e.p];
   return (
-    <span className="grid size-[30px] flex-none place-items-center overflow-hidden rounded-[8px] bg-white" aria-hidden>
+    <span className="grid size-[30px] flex-none place-items-center overflow-hidden rounded-[8px] bg-(--ob-carte)" aria-hidden>
       {!planche || e.k === undefined ? (
-        <b className="text-[13px] font-[600] text-[#141618]">{e.n.charAt(0).toUpperCase()}</b>
+        <b className="text-[13px] font-[600] text-(--ob-encre)">{e.n.charAt(0).toUpperCase()}</b>
       ) : (
         <i
           className="block bg-no-repeat"

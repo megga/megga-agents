@@ -1,6 +1,6 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, RefusPorte } from "@/lib/clone";
-import { avatarValide, etapeDuChamp, lireConstruction, lireMissions, lireReponses, pourLaPorte } from "@/lib/clone-premiers-pas";
+import { avatarValide, etapeDuChamp, lireConstruction, lireMissions, lireReponses, pourLaPorte, pourLEnvoi } from "@/lib/clone-premiers-pas";
 import { titulaireDuCompte } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 import { connection } from "next/server";
@@ -56,7 +56,7 @@ export async function POST(requete: Request): Promise<Response> {
   // Les outils cochés d'avance ne valent que dans le navigateur, où la personne les voit : un envoi sans eux n'en reçoit aucun.
   if (!Array.isArray((c.reponses as { outils?: unknown }).outils)) r.outils = [];
   const avecAvatar = "avatar" in r.clone;
-  if (avecAvatar && !avatarValide(c.avatar)) return refus(400, TC.premiersPas.formatRefuse, "1b");
+  if (avecAvatar && !avatarValide(c.avatar)) return refus(400, TC.premiersPas.formatRefuse, "avatar");
   // pris : ces réponses-ci sont parties au clone. Sinon, un autre onglet ou un autre appareil l'a construit avant : l'écran
   // montre le clone de la porte, pas le choix de ce navigateur.
   let pris = false;
@@ -71,7 +71,8 @@ export async function POST(requete: Request): Promise<Response> {
       await auClone(t.lien.titulaire, "/profil/avatar", { image: base64, type: entete.slice(5, entete.indexOf(";")) }, process.env, 20_000, "PUT");
     }
     enCause = "reponses";
-    await auClone(t.lien.titulaire, "/accueil/reponses", pourLaPorte(r));
+    // Les questions plus posées ne partent jamais, quoi que le navigateur envoie.
+    await auClone(t.lien.titulaire, "/accueil/reponses", pourLaPorte(pourLEnvoi(r)));
     pris = true;
   } catch (e) {
     // Déjà envoyées (un deuxième clic, un autre onglet) : la construction suit son cours, l'écran la relit.
@@ -80,9 +81,9 @@ export async function POST(requete: Request): Promise<Response> {
       if (!(e instanceof RefusPorte && e.statut === 400) || enCause === "etat") return refus(503);
       // Un refus : la question en cause, pour y revenir (l'image, ou le champ que la porte nomme ; le clone d'un avatar, à
       // son écran, où sont l'image et le prénom).
-      if (enCause === "avatar") return refus(400, TC.premiersPas.formatRefuse, "1b");
+      if (enCause === "avatar") return refus(400, TC.premiersPas.formatRefuse, "avatar");
       const etape = etapeDuChamp(e.champ);
-      return refus(400, /secret/.test(e.message) ? TC.erreurSecret : TC.erreurChamps, etape === "1" && avecAvatar ? "1b" : etape);
+      return refus(400, /secret/.test(e.message) ? TC.erreurSecret : TC.erreurChamps, etape === "clone" && avecAvatar ? "avatar" : etape);
     }
   }
   try {

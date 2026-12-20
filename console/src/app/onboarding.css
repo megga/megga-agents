@@ -1,0 +1,923 @@
+/*
+ * La coquille de l'onboarding K (pré-production validée par Julien le 20.12.2026 : side-session-notes, onboarding-preprod),
+ * reprise telle quelle : valeurs, tailles, espacements, dégradés, rayons et courbes. Clair seulement (color-scheme: light).
+ *
+ * Les valeurs sont des variables de rôle propres à la coquille, préfixées --ob-, déclarées ici et nulle part ailleurs ; les
+ * --c-* du logiciel (globals.css) ne sont pas touchés : ils portent les mêmes noms que ceux de la pré-production avec d'autres
+ * valeurs. Les jetons du code repris par les écrans d'avant (bg-champ, text-ink…) en sont tirés dans la coquille seulement.
+ * .onboarding : la page ; html.onboarding-actif : posé tant qu'elle est ouverte, pour ce qui s'ouvre hors d'elle (portails).
+ * Les classes sont préfixées ob- : les pages montées ensemble partagent leurs styles.
+ */
+.onboarding,
+:root.onboarding-actif {
+  --ob-fond: #f1f1f1;
+  --ob-carte: #ffffff;
+  --ob-encre: #010714;
+  --ob-texte-2: #6c6b6b;
+  --ob-bouton: #0866ff;
+  --ob-bouton-survol: #0757d8;
+  --ob-separateur: #e6e6e6;
+  --ob-entete-fond: #e1e1e1;
+  --ob-trait: #dcdcdc;
+  /* Le contour d'une case, 3,1:1 sur blanc. */
+  --ob-trait-case: #929292;
+  /* Le gris du bouton éteint (et de la bascule), et son texte (4,79:1). */
+  --ob-eteint: #e4e4e6;
+  --ob-texte-eteint: #636262;
+  --ob-pouce: #d1d5db;
+  --ob-rouge-texte: #c62e2e;
+  --ob-survol: #f7f7f7;
+  --ob-place: #f1f1f1;
+  /* Le fond d'un choix, plein. */
+  --ob-choisi: #dcebff;
+  --ob-rose: linear-gradient(90.01deg, #f8d1c9, #ddccff);
+  --ob-eau: linear-gradient(90deg, #8dc8ff, #9dffca);
+  --ob-lilas: linear-gradient(90deg, #ccedff, #c9a9ff);
+  --ob-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ob-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ob-ease-survol: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+
+  /* Les jetons du code, dans la coquille : les écrans d'avant (questions, outils, construction) prennent la palette claire. */
+  --bg: var(--ob-fond);
+  --side: var(--ob-fond);
+  --eleve: var(--ob-carte);
+  --carte: var(--ob-carte);
+  --champ: var(--ob-fond);
+  --hover: var(--ob-survol);
+  --line: var(--ob-trait);
+  --ink: var(--ob-encre);
+  --muted: var(--ob-texte-2);
+  --faint: var(--ob-texte-2);
+  --accent: var(--ob-bouton);
+  --on-accent: var(--ob-carte);
+  --bleu: var(--ob-bouton);
+  --on-bleu: var(--ob-carte);
+  --rouge: var(--ob-rouge-texte);
+  --coupe: var(--ob-rouge-texte);
+  --trait: var(--ob-separateur);
+  --trait-fort: var(--ob-trait);
+  --fin: 1px;
+  --shadow: none;
+  --background: var(--ob-fond);
+  --foreground: var(--ob-encre);
+  --card: var(--ob-carte);
+  --card-foreground: var(--ob-encre);
+  --popover: var(--ob-carte);
+  --popover-foreground: var(--ob-encre);
+  --primary: var(--ob-bouton);
+  --primary-foreground: var(--ob-carte);
+  --secondary: var(--ob-fond);
+  --secondary-foreground: var(--ob-encre);
+  --muted-foreground: var(--ob-texte-2);
+  --accent-foreground: var(--ob-encre);
+  --border: var(--ob-separateur);
+  --input: var(--ob-separateur);
+  --ring: var(--ob-bouton);
+  color-scheme: light;
+}
+.onboarding,
+:root.onboarding-actif body {
+  font-family: var(--font-poppins), system-ui, sans-serif;
+  color: var(--ob-encre);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+:root.onboarding-actif,
+:root.onboarding-actif body {
+  background: var(--ob-fond);
+}
+:where(.onboarding, :root.onboarding-actif) :focus-visible {
+  outline: 1px solid var(--ob-bouton);
+  outline-offset: 2px;
+}
+
+/* Comme partout dans la console : l'anneau au clavier seulement, jamais après un clic de souris. */
+:root.souris .onboarding :focus-visible {
+  outline: none;
+}
+
+/* La page : tout l'écran, qui ne grandit jamais. */
+.onboarding {
+  position: relative;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--ob-fond);
+  font-size: 16px;
+  line-height: 1.5;
+}
+.onboarding *,
+.onboarding *::before,
+.onboarding *::after {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.ob-cache {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Le dégradé : toute la hauteur, à 20 px du bord. */
+.ob-panneau {
+  position: absolute;
+  inset: 20px;
+  border-radius: 14px;
+}
+.ob-rose { background: var(--ob-rose); }
+.ob-eau { background: var(--ob-eau); }
+.ob-lilas { background: var(--ob-lilas); }
+/* Le logo : 114 px, à 40 px du haut et du bord du dégradé, à l'encre. */
+.ob-logo {
+  position: absolute;
+  left: 40px;
+  top: 40px;
+  display: block;
+  width: 114px;
+  height: auto;
+  color: var(--ob-encre);
+}
+
+/* La liste des étapes, sur le dégradé. */
+.ob-etapes {
+  position: absolute;
+  left: 60px;
+  top: 117px;
+  width: 280px;
+  margin: 0;
+  list-style: none;
+  background: var(--ob-carte);
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ob-etapes li > * {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 40px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--ob-texte-2);
+  white-space: nowrap;
+  text-align: left;
+}
+.ob-etapes li > * > .ob-ic {
+  width: 14px;
+  flex: none;
+  display: flex;
+  justify-content: center;
+}
+.ob-etapes li > * > .ob-ic svg {
+  display: block;
+  height: 12px;
+  width: auto;
+  fill: currentColor;
+  /* Un demi-point plus haut : au plus près des glyphes de la pré-production à 1440 × 900 (le tiret net sur un pixel). */
+  translate: 0 -0.5px;
+}
+.ob-etapes .ob-ici {
+  background: var(--ob-fond);
+  color: var(--ob-encre);
+}
+.ob-etapes .ob-fait {
+  color: var(--ob-encre);
+  cursor: pointer;
+  transition: background-color 0.2s var(--ob-ease-survol);
+  -webkit-tap-highlight-color: transparent;
+}
+/* Une étape faite qui ne mène plus à son écran (la connexion une fois le compte créé, une question après l'envoi). */
+.ob-etapes .ob-fait-fixe {
+  color: var(--ob-encre);
+}
+.ob-etapes .ob-fait:hover {
+  background: var(--ob-survol);
+}
+.ob-etapes .ob-fait:focus-visible {
+  background: var(--ob-survol);
+  outline: 1px solid var(--ob-bouton);
+  outline-offset: -1px;
+}
+
+/* La colonne : à droite, 520 px ; le titre au-dessus de la carte, qui reste centrée dans le dégradé. */
+.ob-col {
+  position: absolute;
+  right: 60px;
+  top: 20px;
+  bottom: 20px;
+  width: 520px;
+  display: grid;
+  /* Le titre garde sa hauteur : quand elle manque, la carte rétrécit (son contenu défile), le titre ne sort pas par le haut. */
+  grid-template-rows: minmax(max-content, 1fr) minmax(0, auto) minmax(0, 1fr);
+  animation: ob-entre 0.26s var(--ob-ease-out) both;
+}
+@keyframes ob-entre {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+.ob-titre {
+  align-self: end;
+  margin: 0 0 24px;
+  font-size: 56px;
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+/* Le titre reçoit le focus à chaque écran : sans contour, ce focus est donné par le script. */
+.ob-titre:focus,
+.ob-titre:focus-visible {
+  outline: none;
+}
+.ob-carte {
+  position: relative;
+  margin: 0;
+  background: var(--ob-carte);
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 468px;
+}
+.ob-contenu {
+  flex: 0 1 auto;
+  overflow: auto;
+  padding: 32px 32px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-height: 0;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+}
+.ob-contenu::-webkit-scrollbar {
+  display: none;
+}
+.ob-pied {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 32px 28px;
+}
+.ob-pied .ob-groupe {
+  margin-left: auto;
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+.ob-col.ob-haute .ob-carte {
+  height: 468px;
+}
+.ob-col.ob-haute .ob-contenu {
+  flex: 1;
+}
+
+/* La barre de défilement dessinée : le pouce seul, 4 px, à 4 px du bord. */
+.ob-pouce {
+  position: absolute;
+  z-index: 3;
+  right: 4px;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--ob-pouce);
+  pointer-events: none;
+  display: none;
+}
+.ob-pouce.ob-vu {
+  display: block;
+}
+
+/* Les boutons : 36 px, 12 px de côté, Poppins 500 en 14 px, rayon 10. */
+.ob-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--ob-bouton);
+  color: var(--ob-carte);
+  font: 500 14px/1 var(--font-poppins), sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+  transition:
+    background-color 0.2s var(--ob-ease-survol),
+    transform 0.16s var(--ob-ease-out);
+}
+.ob-btn:hover {
+  background: var(--ob-bouton-survol);
+}
+.ob-btn:active {
+  transform: scale(0.97);
+}
+.ob-btn.ob-second {
+  background: var(--ob-carte);
+  color: var(--ob-encre);
+  box-shadow: inset 0 0 0 1px var(--ob-separateur);
+}
+.ob-btn.ob-second:hover {
+  background: var(--ob-survol);
+}
+.ob-btn.ob-large {
+  width: 100%;
+}
+.ob-btn svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.ob-btn .ob-fa {
+  width: auto;
+  height: 15px;
+  fill: currentColor;
+}
+.ob-btn.ob-off,
+.ob-btn.ob-off:hover {
+  background: var(--ob-eteint);
+  color: var(--ob-texte-eteint);
+  cursor: default;
+}
+.ob-btn.ob-off:active {
+  transform: none;
+}
+.ob-btn[aria-busy="true"] {
+  cursor: default;
+}
+.ob-lien {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 500 14px/36px var(--font-poppins), sans-serif;
+  color: var(--ob-texte-2);
+  white-space: nowrap;
+  cursor: pointer;
+  text-decoration: none;
+  transition: color 0.2s var(--ob-ease-survol);
+}
+.ob-lien:hover {
+  color: var(--ob-encre);
+}
+.ob-lien:disabled {
+  cursor: default;
+}
+
+/* Les fournisseurs : deux par ligne, Apple sur toute la largeur ; puis « ou », puis l'e-mail. */
+.ob-fourn {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.ob-fourn .ob-btn {
+  width: 100%;
+}
+.ob-fourn .ob-tout {
+  grid-column: 1 / -1;
+}
+.ob-ou {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--ob-texte-2);
+}
+.ob-ou::before,
+.ob-ou::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--ob-separateur);
+}
+
+/* Les pièces de la carte (la pré-production) : l'étiquette, le champ, la zone de texte, les puces, les mascottes, l'erreur. */
+.ob-lib {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--ob-texte-2);
+}
+.ob-ch {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ob-in {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 48px;
+  margin: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--ob-fond);
+  padding: 0 16px;
+  font: 400 16px/1.3 var(--font-poppins), sans-serif;
+  color: var(--ob-encre);
+  text-align: left;
+  outline: none;
+  transition: box-shadow 0.2s var(--ob-ease-survol);
+}
+input.ob-in:focus,
+textarea.ob-in:focus,
+.ob-in:focus-within,
+.ob-in.ob-ouvert {
+  background: var(--ob-carte);
+  box-shadow: inset 0 0 0 1px var(--ob-bouton);
+  /* Invisible d'ordinaire ; en couleurs forcées, où l'ombre disparaît, il dessine le focus. */
+  outline: 1px solid transparent;
+  outline-offset: -1px;
+}
+.ob-in::placeholder,
+.ob-in .ob-indice {
+  color: var(--ob-texte-2);
+  opacity: 1;
+}
+.ob-in.ob-err {
+  box-shadow: inset 0 0 0 1px var(--ob-rouge-texte);
+}
+.ob-in.ob-code {
+  height: 64px;
+  justify-content: center;
+  font-size: 22px;
+  letter-spacing: 0.3em;
+  text-align: center;
+}
+/* La zone de texte de « Votre métier » : elle prend la hauteur de la carte. */
+textarea.ob-in.ob-zone {
+  height: auto;
+  flex: 1;
+  min-height: 120px;
+  padding: 14px 16px;
+  resize: none;
+  font: 400 16px/1.5 var(--font-poppins), sans-serif;
+  scrollbar-width: none;
+}
+.ob-msg-err {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--ob-rouge-texte);
+}
+.ob-puces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ob-puce {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  margin: 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--ob-fond);
+  font: 400 14px/1 var(--font-poppins), sans-serif;
+  color: var(--ob-encre);
+  white-space: nowrap;
+  flex: none;
+  cursor: pointer;
+  transition:
+    box-shadow 0.18s var(--ob-ease-out),
+    background-color 0.18s var(--ob-ease-out);
+}
+.ob-puce[aria-checked="true"],
+.ob-puce[aria-pressed="true"] {
+  background: var(--ob-carte);
+  box-shadow: inset 0 0 0 1px var(--ob-encre);
+}
+.ob-masc {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+.ob-contenu:has(.ob-masc) {
+  gap: 16px;
+}
+.ob-masc button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 400 13px/1.2 var(--font-poppins), sans-serif;
+  color: var(--ob-encre);
+  cursor: pointer;
+}
+.ob-place {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 14px;
+  background: var(--ob-place);
+  overflow: hidden;
+  transition: box-shadow 0.18s var(--ob-ease-out);
+}
+.ob-place img {
+  display: block;
+  width: 80%;
+  height: 80%;
+  object-fit: contain;
+}
+.ob-masc button:hover .ob-place {
+  background: var(--ob-survol);
+}
+.ob-masc button[aria-checked="true"] .ob-place {
+  background: var(--ob-place);
+  box-shadow: inset 0 0 0 1px var(--ob-encre);
+}
+/* La coche d'une mascotte choisie : 20 px, elle entre en 180 ms. */
+.ob-coche {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--ob-encre);
+  color: var(--ob-carte);
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transform: scale(0.6);
+  transition:
+    opacity 0.18s var(--ob-ease-out),
+    transform 0.18s var(--ob-ease-out);
+}
+.ob-coche svg {
+  width: auto;
+  height: 10px;
+  fill: currentColor;
+}
+[aria-checked="true"] .ob-coche {
+  opacity: 1;
+  transform: none;
+}
+
+/* Téléphone (moins de 960 px) : le dégradé à 10 px du bord, le logo dedans, la carte de 296 px jusqu'en bas. */
+/* Le champ intérieur d'un cadre .ob-in (le mot de passe et son œil, la recherche) : le cadre porte le trait au focus. */
+.ob-in input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: none;
+  padding: 0;
+  font-size: 16px;
+  color: inherit;
+  outline: none;
+}
+.ob-in input::placeholder {
+  color: var(--ob-texte-2);
+  opacity: 1;
+}
+.ob-in .ob-chev {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--ob-texte-2);
+}
+
+/* La case : 20 px, liseré de 1 px ; la coche entre en 180 ms, ease-out fort. */
+.ob-case {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--ob-encre);
+  cursor: pointer;
+}
+.ob-case input {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.ob-case > b {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--ob-trait-case);
+  font-size: 11px;
+  color: var(--ob-carte);
+  transition:
+    background-color 0.18s var(--ob-ease-out),
+    box-shadow 0.18s var(--ob-ease-out);
+}
+.ob-case > b svg {
+  opacity: 0;
+  transform: scale(0.6);
+  transition:
+    opacity 0.18s var(--ob-ease-out),
+    transform 0.18s var(--ob-ease-out);
+}
+.ob-case input:checked + b {
+  background: var(--ob-encre);
+  box-shadow: none;
+}
+.ob-case input:checked + b svg {
+  opacity: 1;
+  transform: none;
+}
+.ob-case input:focus-visible + b {
+  outline: 1px solid var(--ob-bouton);
+  outline-offset: 2px;
+}
+.ob-case:has(input:disabled),
+.ob-case input:disabled {
+  cursor: default;
+}
+.ob-case a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Des lignes séparées d'un trait (les accords, les limites). */
+.ob-lignes {
+  display: flex;
+  flex-direction: column;
+}
+.ob-lignes > * {
+  padding: 12px 0;
+  border-top: 1px solid var(--ob-separateur);
+}
+.ob-lignes > *:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+/* La liste dessinée (Pays) : sous son bouton, dans la carte, la recherche en haut. */
+.ob-liste-d {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-radius: 12px;
+  background: var(--ob-fond);
+  padding: 6px;
+}
+.ob-liste-d .ob-chercher {
+  height: 40px;
+  border-radius: 8px;
+  background: var(--ob-carte);
+  padding: 0 10px;
+  font-size: 15px;
+}
+.ob-liste-d .ob-chercher:focus-within {
+  box-shadow: inset 0 0 0 1px var(--ob-bouton);
+}
+.ob-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  height: 112px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.ob-opts::-webkit-scrollbar {
+  display: none;
+}
+.ob-opts [role="option"] {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 8px 10px 8px 12px;
+  border-radius: 8px;
+  font-size: 15px;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s var(--ob-ease-survol);
+}
+.ob-opts [role="option"]:hover {
+  background: var(--ob-survol);
+}
+.ob-opts [role="option"]:focus-visible {
+  outline: 1px solid var(--ob-bouton);
+  outline-offset: -1px;
+}
+.ob-opts [role="option"][aria-selected="true"] {
+  background: var(--ob-carte);
+}
+.ob-o-coche {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  border-radius: 6px;
+  background: var(--ob-encre);
+  color: var(--ob-carte);
+  font-size: 11px;
+  opacity: 0;
+  transform: scale(0.6);
+  transition:
+    opacity 0.18s var(--ob-ease-out),
+    transform 0.18s var(--ob-ease-out);
+}
+[aria-selected="true"] > .ob-o-coche {
+  opacity: 1;
+  transform: none;
+}
+.ob-vide-res {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 15px;
+  color: var(--ob-texte-2);
+}
+
+/* Sous 960 px (60 + 280 + 40 + 520 + 60), la liste et la colonne ne tiennent plus côte à côte : la mise en page du téléphone. */
+@media (max-width: 959px) {
+  .ob-opts {
+    height: 164px;
+  }
+  /* La liste des étapes reste pour les lecteurs d'écran, masquée. */
+  .ob-etapes {
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .ob-panneau {
+    inset: 10px 10px auto;
+    height: 270px;
+  }
+  .ob-logo {
+    left: 16px;
+    top: 16px;
+  }
+  .ob-col,
+  .ob-col.ob-haute {
+    left: 10px;
+    right: 10px;
+    top: 10px;
+    bottom: 10px;
+    width: auto;
+    grid-template-rows: 286px minmax(0, 1fr);
+  }
+  .ob-carte,
+  .ob-col.ob-haute .ob-carte {
+    height: auto;
+    max-height: none;
+  }
+  .ob-titre {
+    margin: 0 16px 24px;
+    font-size: 30px;
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+  }
+  .ob-contenu {
+    flex: 1;
+    padding: 24px 16px 12px;
+    gap: 16px;
+  }
+  .ob-pouce {
+    right: 2px;
+  }
+  .ob-masc {
+    gap: 8px;
+  }
+  .ob-masc button {
+    font-size: 12px;
+  }
+  .ob-place {
+    border-radius: 12px;
+  }
+  .ob-pied {
+    padding: 12px 16px 16px;
+    gap: 12px;
+  }
+  .ob-pied .ob-groupe {
+    gap: 12px;
+  }
+  /* Vérification : trois actions ne tiennent pas sur 326 px ; les deux liens sur une ligne, le bouton dessous, à droite. */
+  .ob-pied.ob-renvoi {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: space-between;
+    row-gap: 4px;
+  }
+  .ob-pied.ob-renvoi .ob-groupe {
+    display: contents;
+  }
+  .ob-pied.ob-renvoi .ob-btn {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+}
+/* Un écran bas (un téléphone couché, un zoom fort) : la page défile, la colonne prend sa hauteur dans le flux. Au-dessus,
+   l'écran reste fixe. */
+@media (max-height: 560px) {
+  .onboarding {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+    padding: 20px 0;
+  }
+  .ob-col,
+  .ob-col.ob-haute {
+    position: relative;
+    top: auto;
+    bottom: auto;
+    right: auto;
+    left: auto;
+    margin: 0 60px 0 auto;
+    grid-template-rows: auto auto;
+  }
+  .ob-titre {
+    margin-top: 40px;
+  }
+  .ob-carte,
+  .ob-col.ob-haute .ob-carte {
+    max-height: none;
+  }
+  .ob-col.ob-haute .ob-carte {
+    height: 468px;
+  }
+}
+@media (max-height: 560px) and (min-width: 960px) {
+  /* La liste des étapes (477 px de bas) ne dépasse pas la page. */
+  .onboarding {
+    min-height: max(100dvh, 517px);
+  }
+}
+@media (max-height: 560px) and (max-width: 959px) {
+  .onboarding {
+    padding: 10px 0;
+  }
+  .ob-col,
+  .ob-col.ob-haute {
+    margin: 0 10px;
+    width: auto;
+    grid-template-rows: 286px auto;
+  }
+  .ob-titre {
+    margin-top: 0;
+  }
+  .ob-col.ob-haute .ob-carte {
+    height: auto;
+  }
+  .ob-contenu {
+    flex: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes ob-entre {
+    from {
+      opacity: 0;
+    }
+  }
+  .ob-btn {
+    transition-property: background-color, color, opacity, box-shadow;
+  }
+  .ob-btn:active {
+    transform: none;
+  }
+  .ob-coche,
+  .ob-case > b svg,
+  .ob-o-coche {
+    transform: none;
+    transition-property: opacity;
+  }
+}
