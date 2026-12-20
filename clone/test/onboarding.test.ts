@@ -356,6 +356,7 @@ describe("l'onboarding de la console", () => {
         etapes: [
           { cle: "reponses", etat: "fait", nombre: 2, sur: 3 },
           { cle: "outils", etat: "fait", nombre: 2 },
+          { cle: "agents", etat: "fait", nombre: 0, sur: 0 },
           { cle: "missions", etat: "fait", nombre: 0 },
         ],
         finie: true,
@@ -391,6 +392,7 @@ describe("l'onboarding de la console", () => {
       expect(r.corps.construction.etapes).toEqual([
         { cle: "reponses", etat: "fait", nombre: 0, sur: 3 },
         { cle: "outils", etat: "fait", nombre: 0 },
+        { cle: "agents", etat: "fait", nombre: 0, sur: 0 },
         { cle: "missions", etat: "fait", nombre: 0 },
       ]);
       expect((await appel("/profil", jeton)).corps).toEqual({ nom: "Nilo", mascotte: "Nilo", avatar: false });

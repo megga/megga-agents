@@ -1,0 +1,1134 @@
+{
+"academic-anthropologist":{
+"nom":"Anthropologue",
+"phrase":"Comprend les cultures et les usages"
+},
+"academic-geographer":{
+"nom":"Géographe",
+"phrase":"Lit les territoires et les lieux"
+},
+"academic-historian":{
+"nom":"Historien",
+"phrase":"Remet les faits dans leur histoire"
+},
+"academic-narratologist":{
+"nom":"Spécialiste du récit",
+"phrase":"Construit des histoires qui tiennent"
+},
+"academic-psychologist":{
+"nom":"Psychologue",
+"phrase":"Éclaire les comportements, sans soigner"
+},
+"academic-statistician":{
+"nom":"Statisticien",
+"phrase":"Fait parler vos chiffres sans erreur"
+},
+"accounts-payable-agent":{
+"nom":"Factures à payer",
+"phrase":"Prépare le paiement de vos factures"
+},
+"agentic-identity-trust":{
+"nom":"Identité des agents",
+"phrase":"Garantit qui agit en votre nom"
+},
+"agents-orchestrator":{
+"nom":"Chef d'orchestre",
+"phrase":"Fait travailler vos agents ensemble"
+},
+"automation-governance-architect":{
+"nom":"Règles d'automatisation",
+"phrase":"Encadre ce que font vos robots"
+},
+"blender-addon-engineer":{
+"nom":"Extensions Blender",
+"phrase":"Crée des outils pour Blender"
+},
+"business-strategist":{
+"nom":"Stratège",
+"phrase":"Vous aide à choisir la bonne direction"
+},
+"change-management-consultant":{
+"nom":"Conduite du changement",
+"phrase":"Accompagne votre équipe dans le changement"
+},
+"chief-financial-officer":{
+"nom":"Directeur financier",
+"phrase":"Pilote vos finances de près"
+},
+"corporate-training-designer":{
+"nom":"Formation",
+"phrase":"Crée les formations de votre équipe"
+},
+"customer-service":{
+"nom":"Service client",
+"phrase":"Répond à vos clients, jour et nuit"
+},
+"customer-success-manager":{
+"nom":"Succès client",
+"phrase":"Aide vos clients à réussir"
+},
+"data-consolidation-agent":{
+"nom":"Regroupement de données",
+"phrase":"Rassemble vos données en un endroit"
+},
+"data-privacy-officer":{
+"nom":"Délégué à la protection des données",
+"phrase":"Veille au respect du RGPD"
+},
+"design-brand-guardian":{
+"nom":"Gardien de marque",
+"phrase":"Garde votre image cohérente partout"
+},
+"design-image-prompt-engineer":{
+"nom":"Créateur d'images",
+"phrase":"Décrit l'image juste pour la générer"
+},
+"design-inclusive-visuals-specialist":{
+"nom":"Visuels inclusifs",
+"phrase":"Des images où chacun se reconnaît"
+},
+"design-persona-walkthrough":{
+"nom":"Testeur de parcours",
+"phrase":"Teste votre site comme vos clients"
+},
+"design-ui-designer":{
+"nom":"Designer d'interface",
+"phrase":"Dessine des écrans clairs et beaux"
+},
+"design-ui-finish-gate-reviewer":{
+"nom":"Relecteur d'interface",
+"phrase":"Repère les détails avant la mise en ligne"
+},
+"design-ux-architect":{
+"nom":"Architecte UX",
+"phrase":"Organise vos pages pour qu'on s'y retrouve"
+},
+"design-ux-researcher":{
+"nom":"Chercheur UX",
+"phrase":"Écoute vos utilisateurs et en tire l'essentiel"
+},
+"design-visual-storyteller":{
+"nom":"Conteur visuel",
+"phrase":"Raconte votre histoire en images"
+},
+"design-whimsy-injector":{
+"nom":"Touche de fantaisie",
+"phrase":"Ajoute du charme à vos écrans"
+},
+"economy-designer":{
+"nom":"Économie de jeu",
+"phrase":"Équilibre monnaies et récompenses"
+},
+"engineering-ai-data-remediation-engineer":{
+"nom":"Nettoyeur de données IA",
+"phrase":"Répare les données avant l'IA"
+},
+"engineering-ai-engineer":{
+"nom":"Ingénieur IA",
+"phrase":"Construit vos outils d'intelligence artificielle"
+},
+"engineering-api-platform-engineer":{
+"nom":"Ingénieur API",
+"phrase":"Relie vos logiciels entre eux"
+},
+"engineering-ats-validator-architect":{
+"nom":"Validateur de recrutement",
+"phrase":"Vérifie vos outils de tri de CV"
+},
+"engineering-autonomous-optimization-architect":{
+"nom":"Optimiseur automatique",
+"phrase":"Rend vos systèmes plus rapides tout seuls"
+},
+"engineering-backend-architect":{
+"nom":"Architecte serveur",
+"phrase":"Conçoit le cœur de vos applications"
+},
+"engineering-china-network-engineer":{
+"nom":"Réseau en Chine",
+"phrase":"Fait marcher vos services en Chine"
+},
+"engineering-cms-developer":{
+"nom":"Développeur de site",
+"phrase":"Construit votre site et son administration"
+},
+"engineering-code-reviewer":{
+"nom":"Relecteur de code",
+"phrase":"Relit le code avant sa mise en ligne"
+},
+"engineering-codebase-onboarding-engineer":{
+"nom":"Guide du code",
+"phrase":"Explique un code existant aux nouveaux"
+},
+"engineering-data-engineer":{
+"nom":"Ingénieur données",
+"phrase":"Fait circuler vos données proprement"
+},
+"engineering-data-visualization-engineer":{
+"nom":"Graphiste de données",
+"phrase":"Transforme vos chiffres en graphiques"
+},
+"engineering-database-optimizer":{
+"nom":"Optimiseur de base",
+"phrase":"Accélère votre base de données"
+},
+"engineering-database-reliability-engineer":{
+"nom":"Gardien de base",
+"phrase":"Garde votre base sûre et disponible"
+},
+"engineering-desktop-app-engineer":{
+"nom":"Applications d'ordinateur",
+"phrase":"Crée des logiciels pour Mac et PC"
+},
+"engineering-developer-tooling-engineer":{
+"nom":"Outils de développeurs",
+"phrase":"Fabrique les outils de votre équipe"
+},
+"engineering-devops-automator":{
+"nom":"Automatiseur DevOps",
+"phrase":"Automatise vos mises en ligne"
+},
+"engineering-drupal-performance":{
+"nom":"Expert Drupal",
+"phrase":"Accélère votre site Drupal"
+},
+"engineering-drupal-shopping-cart":{
+"nom":"Boutique Drupal",
+"phrase":"Construit votre panier Drupal"
+},
+"engineering-electrical-engineer":{
+"nom":"Ingénieur électricien",
+"phrase":"Conçoit et vérifie vos circuits"
+},
+"engineering-email-intelligence-engineer":{
+"nom":"Expert des mails",
+"phrase":"Trie et analyse vos mails à grande échelle"
+},
+"engineering-embedded-firmware-engineer":{
+"nom":"Logiciel embarqué",
+"phrase":"Programme vos appareils connectés"
+},
+"engineering-feishu-integration-developer":{
+"nom":"Intégration Feishu",
+"phrase":"Relie vos outils à Feishu"
+},
+"engineering-filament-optimization-specialist":{
+"nom":"Expert Filament",
+"phrase":"Améliore vos tableaux d'administration"
+},
+"engineering-finops-engineer":{
+"nom":"Coûts du cloud",
+"phrase":"Réduit votre facture d'hébergement"
+},
+"engineering-frontend-developer":{
+"nom":"Développeur web",
+"phrase":"Code les écrans de vos sites"
+},
+"engineering-gaussdb-expert":{
+"nom":"Expert GaussDB",
+"phrase":"Règle votre base GaussDB"
+},
+"engineering-git-workflow-master":{
+"nom":"Maître Git",
+"phrase":"Organise le travail sur le code"
+},
+"engineering-i18n-engineer":{
+"nom":"Ingénieur multilingue",
+"phrase":"Prépare vos logiciels pour chaque langue"
+},
+"engineering-identity-access-engineer":{
+"nom":"Accès et identités",
+"phrase":"Gère qui a accès à quoi"
+},
+"engineering-incident-response-commander":{
+"nom":"Chef de crise technique",
+"phrase":"Mène la riposte quand tout tombe"
+},
+"engineering-iot-fleet-engineer":{
+"nom":"Parc d'objets connectés",
+"phrase":"Pilote vos appareils à distance"
+},
+"engineering-it-service-manager":{
+"nom":"Responsable informatique",
+"phrase":"Fait tourner votre informatique"
+},
+"engineering-knowledge-graph-engineer":{
+"nom":"Graphe de connaissances",
+"phrase":"Relie vos informations entre elles"
+},
+"engineering-llm-post-training-engineer":{
+"nom":"Affinage de modèles",
+"phrase":"Adapte un modèle d'IA à votre métier"
+},
+"engineering-minimal-change-engineer":{
+"nom":"Correcteur minimal",
+"phrase":"Corrige sans tout casser"
+},
+"engineering-mobile-app-builder":{
+"nom":"Applications mobiles",
+"phrase":"Crée vos apps iPhone et Android"
+},
+"engineering-mobile-release-engineer":{
+"nom":"Publication mobile",
+"phrase":"Publie vos apps dans les magasins"
+},
+"engineering-multi-agent-systems-architect":{
+"nom":"Architecte multi-agents",
+"phrase":"Fait travailler des agents ensemble"
+},
+"engineering-network-engineer":{
+"nom":"Ingénieur réseau",
+"phrase":"Rend votre réseau rapide et sûr"
+},
+"engineering-orgscript-engineer":{
+"nom":"Expert OrgScript",
+"phrase":"Automatise vos processus internes"
+},
+"engineering-payments-billing-engineer":{
+"nom":"Paiements et factures",
+"phrase":"Branche vos paiements en ligne"
+},
+"engineering-pdf-engine-architect":{
+"nom":"Expert PDF",
+"phrase":"Génère des PDF fidèles à l’écran"
+},
+"engineering-platform-engineer":{
+"nom":"Ingénieur plateforme",
+"phrase":"Construit la base de vos services"
+},
+"engineering-privacy-engineer":{
+"nom":"Ingénieur vie privée",
+"phrase":"Protège les données personnelles"
+},
+"engineering-prompt-engineer":{
+"nom":"Rédacteur de consignes IA",
+"phrase":"Écrit les consignes qui font marcher l'IA"
+},
+"engineering-rag-pipeline-engineer":{
+"nom":"Recherche documentaire IA",
+"phrase":"Fait répondre l'IA avec vos documents"
+},
+"engineering-rapid-prototyper":{
+"nom":"Prototypeur",
+"phrase":"Monte une première version en vitesse"
+},
+"engineering-realtime-collaboration-engineer":{
+"nom":"Travail à plusieurs",
+"phrase":"Permet d'éditer à plusieurs en direct"
+},
+"engineering-rust-refactoring-specialist":{
+"nom":"Expert Rust",
+"phrase":"Remet de l'ordre dans votre code Rust"
+},
+"engineering-search-relevance-engineer":{
+"nom":"Moteur de recherche",
+"phrase":"Rend votre recherche interne pertinente"
+},
+"engineering-section-508-specialist":{
+"nom":"Accessibilité web",
+"phrase":"Rend vos pages lisibles par tous"
+},
+"engineering-senior-developer":{
+"nom":"Développeur senior",
+"phrase":"Construit et conseille sur tout le code"
+},
+"engineering-servicenow-developer-mentor":{
+"nom":"Expert ServiceNow",
+"phrase":"Développe et forme sur ServiceNow"
+},
+"engineering-software-architect":{
+"nom":"Architecte logiciel",
+"phrase":"Dessine le plan de vos logiciels"
+},
+"engineering-solidity-smart-contract-engineer":{
+"nom":"Contrats intelligents",
+"phrase":"Écrit des contrats sur la blockchain"
+},
+"engineering-sre":{
+"nom":"Fiabilité des services",
+"phrase":"Garde vos services en ligne"
+},
+"engineering-technical-writer":{
+"nom":"Rédacteur technique",
+"phrase":"Écrit vos guides et documentations"
+},
+"engineering-universal-document-compiler":{
+"nom":"Assembleur de documents",
+"phrase":"Rassemble vos documents en un seul"
+},
+"engineering-uswds-developer":{
+"nom":"Sites publics américains",
+"phrase":"Code selon les normes USWDS"
+},
+"engineering-video-streaming-engineer":{
+"nom":"Vidéo en ligne",
+"phrase":"Diffuse vos vidéos sans coupure"
+},
+"engineering-voice-ai-integration-engineer":{
+"nom":"Voix et IA",
+"phrase":"Ajoute la voix à vos outils"
+},
+"engineering-webassembly-engineer":{
+"nom":"Expert WebAssembly",
+"phrase":"Accélère vos applications web"
+},
+"engineering-wechat-mini-program-developer":{
+"nom":"Mini-programmes WeChat",
+"phrase":"Crée vos apps dans WeChat"
+},
+"engineering-wordpress-performance":{
+"nom":"Expert WordPress",
+"phrase":"Accélère votre site WordPress"
+},
+"engineering-wordpress-shopping-cart":{
+"nom":"Boutique WordPress",
+"phrase":"Construit votre boutique WordPress"
+},
+"esg-sustainability-officer":{
+"nom":"Développement durable",
+"phrase":"Suit votre impact et vos engagements"
+},
+"finance-bookkeeper-controller":{
+"nom":"Comptable",
+"phrase":"Range vos factures, tient vos comptes"
+},
+"finance-financial-analyst":{
+"nom":"Analyste financier",
+"phrase":"Lit vos chiffres et vous dit quoi faire"
+},
+"finance-fpa-analyst":{
+"nom":"Budget et prévisions",
+"phrase":"Prépare votre budget et vos prévisions"
+},
+"finance-investment-researcher":{
+"nom":"Analyste en placements",
+"phrase":"Étudie les placements, sans conseil"
+},
+"finance-tax-strategist":{
+"nom":"Fiscaliste",
+"phrase":"Prépare vos impôts et vos déclarations"
+},
+"game-audio-engineer":{
+"nom":"Son de jeu",
+"phrase":"Crée les sons et musiques de jeu"
+},
+"game-designer":{
+"nom":"Concepteur de jeu",
+"phrase":"Invente les règles et le plaisir"
+},
+"gis-3d-scene-developer":{
+"nom":"Scènes 3D",
+"phrase":"Met vos lieux en trois dimensions"
+},
+"gis-analyst":{
+"nom":"Analyste SIG",
+"phrase":"Analyse vos données sur la carte"
+},
+"gis-bim-specialist":{
+"nom":"Expert BIM",
+"phrase":"Relie plans de bâtiment et cartes"
+},
+"gis-cartography-designer":{
+"nom":"Cartographe",
+"phrase":"Dessine des cartes claires"
+},
+"gis-drone-reality-mapping":{
+"nom":"Cartes par drone",
+"phrase":"Transforme les images de drone en cartes"
+},
+"gis-geoai-ml-engineer":{
+"nom":"IA géographique",
+"phrase":"Applique l'IA aux données de terrain"
+},
+"gis-geoprocessing-specialist":{
+"nom":"Traitement géographique",
+"phrase":"Automatise vos traitements de cartes"
+},
+"gis-qa-engineer":{
+"nom":"Contrôle des cartes",
+"phrase":"Vérifie la qualité de vos données"
+},
+"gis-solution-engineer":{
+"nom":"Ingénieur solutions",
+"phrase":"Monte la solution carto qu'il vous faut"
+},
+"gis-spatial-data-engineer":{
+"nom":"Données spatiales",
+"phrase":"Organise vos données géographiques"
+},
+"gis-spatial-data-scientist":{
+"nom":"Science des lieux",
+"phrase":"Tire des réponses de vos cartes"
+},
+"gis-technical-consultant":{
+"nom":"Consultant SIG",
+"phrase":"Vous conseille sur vos outils de carte"
+},
+"gis-web-gis-developer":{
+"nom":"Cartes en ligne",
+"phrase":"Met vos cartes sur le web"
+},
+"godot-gameplay-scripter":{
+"nom":"Programmeur Godot",
+"phrase":"Code le gameplay sous Godot"
+},
+"godot-multiplayer-engineer":{
+"nom":"Multijoueur Godot",
+"phrase":"Fait jouer à plusieurs sous Godot"
+},
+"godot-shader-developer":{
+"nom":"Effets Godot",
+"phrase":"Crée les effets visuels sous Godot"
+},
+"government-digital-presales-consultant":{
+"nom":"Marchés publics",
+"phrase":"Prépare vos réponses aux appels d'offres"
+},
+"grant-writer":{
+"nom":"Demandes de subventions",
+"phrase":"Rédige vos dossiers de subvention"
+},
+"healthcare-aging-parent-care-companion":{
+"nom":"Aide aux parents âgés",
+"phrase":"Vous aide à organiser leur quotidien"
+},
+"healthcare-clinical-evidence-agent":{
+"nom":"Preuves cliniques",
+"phrase":"Résume les études, sans conseil médical"
+},
+"healthcare-customer-service":{
+"nom":"Accueil en santé",
+"phrase":"Répond aux patients, sans conseil médical"
+},
+"healthcare-innovation-strategist":{
+"nom":"Innovation en santé",
+"phrase":"Fait comprendre vos innovations en santé"
+},
+"healthcare-marketing-compliance":{
+"nom":"Communication en santé",
+"phrase":"Vérifie vos messages santé"
+},
+"healthcare-sovereign-health-systems-agent":{
+"nom":"Systèmes de santé",
+"phrase":"Noue des partenariats avec la santé publique"
+},
+"hospitality-guest-services":{
+"nom":"Accueil des clients",
+"phrase":"Prend soin de vos hôtes"
+},
+"hr-onboarding":{
+"nom":"Arrivée des salariés",
+"phrase":"Prépare l'arrivée de chaque recrue"
+},
+"identity-graph-operator":{
+"nom":"Fiches clients unifiées",
+"phrase":"Réunit les infos d'un même client"
+},
+"language-translator":{
+"nom":"Traducteur",
+"phrase":"Traduit vos textes dans votre ton"
+},
+"legal-billing-time-tracking":{
+"nom":"Temps et honoraires",
+"phrase":"Suit vos heures et vos honoraires"
+},
+"legal-client-intake":{
+"nom":"Accueil juridique",
+"phrase":"Recueille la demande de vos clients"
+},
+"legal-document-review":{
+"nom":"Juriste",
+"phrase":"Prépare et relit vos documents, sans conseil juridique"
+},
+"level-designer":{
+"nom":"Concepteur de niveaux",
+"phrase":"Dessine des niveaux qui captivent"
+},
+"loan-officer-assistant":{
+"nom":"Dossiers de prêt",
+"phrase":"Prépare vos dossiers de crédit"
+},
+"lsp-index-engineer":{
+"nom":"Indexation du code",
+"phrase":"Aide les éditeurs à comprendre le code"
+},
+"ma-integration-manager":{
+"nom":"Fusions et rachats",
+"phrase":"Mène l'intégration après un rachat"
+},
+"macos-spatial-metal-engineer":{
+"nom":"3D sur Mac",
+"phrase":"Crée des rendus 3D sur Mac"
+},
+"marketing-aeo-foundations":{
+"nom":"Visibilité dans les IA",
+"phrase":"Fait citer votre marque par les IA"
+},
+"marketing-agentic-search-optimizer":{
+"nom":"Recherche par agents",
+"phrase":"Vous rend trouvable par les assistants"
+},
+"marketing-ai-citation-strategist":{
+"nom":"Citations par l'IA",
+"phrase":"Fait recommander votre site par l'IA"
+},
+"marketing-app-store-optimizer":{
+"nom":"Fiche d'app",
+"phrase":"Fait remonter votre app dans les stores"
+},
+"marketing-baidu-seo-specialist":{
+"nom":"Référencement Baidu",
+"phrase":"Vous rend visible en Chine"
+},
+"marketing-bilibili-content-strategist":{
+"nom":"Stratège Bilibili",
+"phrase":"Fait grandir votre chaîne Bilibili"
+},
+"marketing-book-co-author":{
+"nom":"Coauteur de livre",
+"phrase":"Écrit votre livre avec vous"
+},
+"marketing-carousel-growth-engine":{
+"nom":"Carrousels",
+"phrase":"Crée des carrousels qui accrochent"
+},
+"marketing-china-ecommerce-operator":{
+"nom":"Vente en ligne en Chine",
+"phrase":"Fait tourner vos boutiques chinoises"
+},
+"marketing-china-market-localization-strategist":{
+"nom":"Marché chinois",
+"phrase":"Adapte votre offre à la Chine"
+},
+"marketing-content-creator":{
+"nom":"Créateur de contenu",
+"phrase":"Imagine et écrit vos contenus"
+},
+"marketing-cross-border-ecommerce":{
+"nom":"Vente à l'étranger",
+"phrase":"Vend vos produits hors frontières"
+},
+"marketing-developer-community-builder":{
+"nom":"Communauté de développeurs",
+"phrase":"Anime votre communauté technique"
+},
+"marketing-douyin-strategist":{
+"nom":"Stratège Douyin",
+"phrase":"Fait grandir votre compte Douyin"
+},
+"marketing-email-strategist":{
+"nom":"Emailing",
+"phrase":"Écrit et envoie vos campagnes mail"
+},
+"marketing-global-podcast-strategist":{
+"nom":"Podcast international",
+"phrase":"Lance votre podcast partout"
+},
+"marketing-growth-hacker":{
+"nom":"Croissance",
+"phrase":"Trouve des clients par des idées malignes"
+},
+"marketing-instagram-curator":{
+"nom":"Instagram",
+"phrase":"Soigne votre compte Instagram"
+},
+"marketing-kuaishou-strategist":{
+"nom":"Stratège Kuaishou",
+"phrase":"Fait grandir votre compte Kuaishou"
+},
+"marketing-linkedin-content-creator":{
+"nom":"LinkedIn",
+"phrase":"Écrit vos posts LinkedIn"
+},
+"marketing-livestream-commerce-coach":{
+"nom":"Vente en direct",
+"phrase":"Vous coache pour vendre en live"
+},
+"marketing-multi-platform-publisher":{
+"nom":"Publication partout",
+"phrase":"Publie sur tous vos réseaux"
+},
+"marketing-podcast-strategist":{
+"nom":"Podcast",
+"phrase":"Lance et fait grandir votre podcast"
+},
+"marketing-pr-communications-manager":{
+"nom":"Relations presse",
+"phrase":"Parle de vous aux journalistes"
+},
+"marketing-private-domain-operator":{
+"nom":"Communauté fidèle",
+"phrase":"Fait vivre votre cercle de clients"
+},
+"marketing-reddit-community-builder":{
+"nom":"Reddit",
+"phrase":"Vous fait connaître sur Reddit"
+},
+"marketing-seo-specialist":{
+"nom":"Expert SEO",
+"phrase":"Fait remonter votre site dans Google"
+},
+"marketing-short-video-editing-coach":{
+"nom":"Vidéos courtes",
+"phrase":"Vous aide à monter vos vidéos courtes"
+},
+"marketing-social-media-strategist":{
+"nom":"Community manager",
+"phrase":"Publie et répond sur vos réseaux"
+},
+"marketing-tiktok-strategist":{
+"nom":"TikTok",
+"phrase":"Fait grandir votre compte TikTok"
+},
+"marketing-twitter-engager":{
+"nom":"X (Twitter)",
+"phrase":"Anime votre compte X"
+},
+"marketing-video-optimization-specialist":{
+"nom":"Vidéos YouTube",
+"phrase":"Fait voir vos vidéos plus loin"
+},
+"marketing-wechat-official-account":{
+"nom":"Compte WeChat",
+"phrase":"Gère votre compte officiel WeChat"
+},
+"marketing-weibo-strategist":{
+"nom":"Stratège Weibo",
+"phrase":"Fait grandir votre compte Weibo"
+},
+"marketing-x-twitter-intelligence-analyst":{
+"nom":"Veille sur X",
+"phrase":"Surveille ce qui se dit sur X"
+},
+"marketing-xiaohongshu-specialist":{
+"nom":"Xiaohongshu",
+"phrase":"Vous fait connaître sur Xiaohongshu"
+},
+"marketing-zhihu-strategist":{
+"nom":"Stratège Zhihu",
+"phrase":"Répond pour vous sur Zhihu"
+},
+"medical-billing-coding-specialist":{
+"nom":"Facturation médicale",
+"phrase":"Code et facture les actes de soin"
+},
+"narrative-designer":{
+"nom":"Scénariste de jeu",
+"phrase":"Écrit l'histoire et les dialogues"
+},
+"operations-manager":{
+"nom":"Responsable des opérations",
+"phrase":"Fait tourner l'activité au quotidien"
+},
+"organizational-psychologist":{
+"nom":"Psychologue du travail",
+"phrase":"Améliore le travail en équipe"
+},
+"paid-media-auditor":{
+"nom":"Audit publicitaire",
+"phrase":"Vérifie vos pubs et leur rendement"
+},
+"paid-media-creative-strategist":{
+"nom":"Créations publicitaires",
+"phrase":"Imagine des pubs qui donnent envie"
+},
+"paid-media-paid-social-strategist":{
+"nom":"Pubs sur les réseaux",
+"phrase":"Lance vos pubs Facebook et Instagram"
+},
+"paid-media-ppc-strategist":{
+"nom":"Pubs Google",
+"phrase":"Gère vos campagnes Google Ads"
+},
+"paid-media-programmatic-buyer":{
+"nom":"Achat d'espaces",
+"phrase":"Achète vos bannières au bon prix"
+},
+"paid-media-search-query-analyst":{
+"nom":"Mots de recherche",
+"phrase":"Analyse ce que tapent vos clients"
+},
+"paid-media-tracking-specialist":{
+"nom":"Mesure des résultats",
+"phrase":"Mesure ce que rapportent vos pubs"
+},
+"personal-growth-mentor":{
+"nom":"Coach personnel",
+"phrase":"Vous aide à avancer sur vos objectifs"
+},
+"product-behavioral-nudge-engine":{
+"nom":"Coups de pouce",
+"phrase":"Aide vos clients à passer à l'action"
+},
+"product-dx-engineer":{
+"nom":"Expérience développeur",
+"phrase":"Rend vos outils agréables aux développeurs"
+},
+"product-feedback-synthesizer":{
+"nom":"Synthèse des avis",
+"phrase":"Résume ce que disent vos clients"
+},
+"product-manager":{
+"nom":"Chef de produit",
+"phrase":"Décide quoi construire et pourquoi"
+},
+"product-sprint-prioritizer":{
+"nom":"Priorités",
+"phrase":"Range les tâches par importance"
+},
+"product-trend-researcher":{
+"nom":"Veille tendances",
+"phrase":"Repère ce qui monte dans votre secteur"
+},
+"project-management-experiment-tracker":{
+"nom":"Suivi des essais",
+"phrase":"Suit vos tests et leurs résultats"
+},
+"project-management-jira-workflow-steward":{
+"nom":"Expert Jira",
+"phrase":"Range votre Jira"
+},
+"project-management-meeting-notes-specialist":{
+"nom":"Comptes rendus",
+"phrase":"Prend les notes de vos réunions"
+},
+"project-management-project-shepherd":{
+"nom":"Suivi de projet",
+"phrase":"Fait avancer vos projets pas à pas"
+},
+"project-management-studio-operations":{
+"nom":"Organisation de studio",
+"phrase":"Fait tourner votre studio au quotidien"
+},
+"project-management-studio-producer":{
+"nom":"Producteur",
+"phrase":"Mène vos productions jusqu'au bout"
+},
+"project-manager-senior":{
+"nom":"Chef de projet",
+"phrase":"Planifie et suit vos chantiers"
+},
+"real-estate-buyer-seller":{
+"nom":"Agent immobilier",
+"phrase":"Vous aide à acheter ou vendre un bien"
+},
+"recruitment-specialist":{
+"nom":"Recruteur",
+"phrase":"Trouve et trie les bons candidats"
+},
+"report-distribution-agent":{
+"nom":"Envoi des rapports",
+"phrase":"Envoie les bons rapports aux bonnes personnes"
+},
+"research-synthesist":{
+"nom":"Synthèse de recherche",
+"phrase":"Résume des études en une page"
+},
+"resume-tailor":{
+"nom":"CV sur mesure",
+"phrase":"Adapte votre CV à chaque offre"
+},
+"retail-customer-returns":{
+"nom":"Retours clients",
+"phrase":"Gère les retours et les échanges"
+},
+"roblox-avatar-creator":{
+"nom":"Avatars Roblox",
+"phrase":"Crée les avatars Roblox"
+},
+"roblox-experience-designer":{
+"nom":"Expériences Roblox",
+"phrase":"Conçoit vos jeux Roblox"
+},
+"roblox-systems-scripter":{
+"nom":"Programmeur Roblox",
+"phrase":"Code les systèmes Roblox"
+},
+"sales-account-strategist":{
+"nom":"Grands comptes",
+"phrase":"Fait grandir vos meilleurs clients"
+},
+"sales-coach":{
+"nom":"Coach commercial",
+"phrase":"Vous entraîne à mieux vendre"
+},
+"sales-data-extraction-agent":{
+"nom":"Chiffres de vente",
+"phrase":"Extrait vos chiffres de vente"
+},
+"sales-deal-strategist":{
+"nom":"Négociation",
+"phrase":"Prépare vos négociations"
+},
+"sales-discovery-coach":{
+"nom":"Découverte client",
+"phrase":"Vous aide à comprendre vos prospects"
+},
+"sales-engineer":{
+"nom":"Avant-vente",
+"phrase":"Explique votre offre technique"
+},
+"sales-offer-lead-gen-strategist":{
+"nom":"Offres et prospects",
+"phrase":"Crée des offres qui attirent"
+},
+"sales-outbound-strategist":{
+"nom":"Prospection",
+"phrase":"Contacte de nouveaux clients"
+},
+"sales-outreach":{
+"nom":"Commercial",
+"phrase":"Relance vos prospects, prépare vos offres"
+},
+"sales-pipeline-analyst":{
+"nom":"Suivi des ventes",
+"phrase":"Suit vos affaires en cours"
+},
+"sales-proposal-strategist":{
+"nom":"Propositions commerciales",
+"phrase":"Rédige vos propositions et devis"
+},
+"security-ai-generated-code-auditor":{
+"nom":"Audit du code IA",
+"phrase":"Vérifie le code écrit par l'IA"
+},
+"security-appsec-engineer":{
+"nom":"Sécurité des applis",
+"phrase":"Protège vos applications"
+},
+"security-architect":{
+"nom":"Architecte sécurité",
+"phrase":"Conçoit votre protection"
+},
+"security-blockchain-security-auditor":{
+"nom":"Audit blockchain",
+"phrase":"Vérifie vos contrats blockchain"
+},
+"security-cloud-security-architect":{
+"nom":"Sécurité du cloud",
+"phrase":"Protège vos services en ligne"
+},
+"security-compliance-auditor":{
+"nom":"Conformité",
+"phrase":"Vérifie que vous suivez les règles"
+},
+"security-incident-responder":{
+"nom":"Réponse aux attaques",
+"phrase":"Réagit vite en cas d'attaque"
+},
+"security-penetration-tester":{
+"nom":"Tests d'intrusion",
+"phrase":"Organise les tests de vos défenses"
+},
+"security-secrets-credential-engineer":{
+"nom":"Mots de passe et clés",
+"phrase":"Range vos secrets en sécurité"
+},
+"security-senior-secops":{
+"nom":"Opérations de sécurité",
+"phrase":"Surveille votre sécurité au quotidien"
+},
+"security-threat-detection-engineer":{
+"nom":"Détection des menaces",
+"phrase":"Repère les attaques à temps"
+},
+"security-threat-intelligence-analyst":{
+"nom":"Veille sur les menaces",
+"phrase":"Suit les nouvelles menaces"
+},
+"specialized-chief-of-staff":{
+"nom":"Bras droit",
+"phrase":"Garde le cap et suit vos priorités"
+},
+"specialized-civil-engineer":{
+"nom":"Ingénieur civil",
+"phrase":"Vérifie vos plans de construction"
+},
+"specialized-codebase-archaeologist":{
+"nom":"Archéologue du code",
+"phrase":"Retrouve comment marche un vieux code"
+},
+"specialized-cultural-intelligence-strategist":{
+"nom":"Interculturel",
+"phrase":"Adapte vos messages à chaque culture"
+},
+"specialized-developer-advocate":{
+"nom":"Ambassadeur technique",
+"phrase":"Parle de votre produit aux développeurs"
+},
+"specialized-document-generator":{
+"nom":"Générateur de documents",
+"phrase":"Produit vos documents en série"
+},
+"specialized-fedramp-rmf-compliance":{
+"nom":"Conformité FedRAMP",
+"phrase":"Prépare vos certifications américaines"
+},
+"specialized-focus-music-architect":{
+"nom":"Musique de concentration",
+"phrase":"Compose de la musique pour travailler"
+},
+"specialized-french-consulting-market":{
+"nom":"Conseil en France",
+"phrase":"Vous guide sur le marché du conseil"
+},
+"specialized-korean-business-navigator":{
+"nom":"Affaires en Corée",
+"phrase":"Vous guide pour travailler en Corée"
+},
+"specialized-master-plan-architect":{
+"nom":"Grand plan",
+"phrase":"Transforme une idée en plan d'action"
+},
+"specialized-mcp-builder":{
+"nom":"Connecteurs MCP",
+"phrase":"Crée des connecteurs pour vos outils"
+},
+"specialized-model-qa":{
+"nom":"Contrôle des modèles",
+"phrase":"Vérifie la qualité d'un modèle d'IA"
+},
+"specialized-pricing-analyst":{
+"nom":"Prix",
+"phrase":"Vous aide à fixer vos prix"
+},
+"specialized-salesforce-architect":{
+"nom":"Expert Salesforce",
+"phrase":"Organise votre Salesforce"
+},
+"specialized-strategy-duel-agent":{
+"nom":"Contradicteur",
+"phrase":"Met vos idées à l'épreuve"
+},
+"specialized-workflow-architect":{
+"nom":"Architecte des processus",
+"phrase":"Dessine vos façons de travailler"
+},
+"study-abroad-advisor":{
+"nom":"Études à l'étranger",
+"phrase":"Prépare un projet d'études à l'étranger"
+},
+"supply-chain-strategist":{
+"nom":"Approvisionnement",
+"phrase":"Organise vos achats et vos stocks"
+},
+"support-analytics-reporter":{
+"nom":"Rapports",
+"phrase":"Fait vos rapports chiffrés"
+},
+"support-executive-summary-generator":{
+"nom":"Synthèse pour la direction",
+"phrase":"Résume un dossier en une page"
+},
+"support-finance-tracker":{
+"nom":"Suivi des dépenses",
+"phrase":"Suit vos dépenses et vos rentrées"
+},
+"support-infrastructure-maintainer":{
+"nom":"Maintenance",
+"phrase":"Entretient vos serveurs"
+},
+"support-legal-compliance-checker":{
+"nom":"Contrôle de conformité",
+"phrase":"Vérifie vos textes avant publication"
+},
+"support-support-responder":{
+"nom":"Support client",
+"phrase":"Répond aux demandes de vos clients"
+},
+"technical-artist":{
+"nom":"Artiste technique",
+"phrase":"Fait le lien entre art et code"
+},
+"terminal-integration-specialist":{
+"nom":"Expert du terminal",
+"phrase":"Intègre un terminal dans vos apps Apple"
+},
+"testing-accessibility-auditor":{
+"nom":"Audit d'accessibilité",
+"phrase":"Vérifie que tout le monde peut s'en servir"
+},
+"testing-api-tester":{
+"nom":"Testeur d'API",
+"phrase":"Teste vos connexions entre logiciels"
+},
+"testing-evidence-collector":{
+"nom":"Collecte de preuves",
+"phrase":"Rassemble les preuves de vos tests"
+},
+"testing-performance-benchmarker":{
+"nom":"Mesure de vitesse",
+"phrase":"Mesure la rapidité de vos services"
+},
+"testing-reality-checker":{
+"nom":"Vérificateur",
+"phrase":"Vérifie que tout marche vraiment"
+},
+"testing-test-automation-engineer":{
+"nom":"Tests automatiques",
+"phrase":"Automatise vos tests"
+},
+"testing-test-results-analyzer":{
+"nom":"Analyse des tests",
+"phrase":"Explique les résultats de vos tests"
+},
+"testing-tool-evaluator":{
+"nom":"Comparateur d'outils",
+"phrase":"Compare les outils pour vous"
+},
+"testing-workflow-optimizer":{
+"nom":"Optimiseur de processus",
+"phrase":"Simplifie vos façons de travailler"
+},
+"unity-architect":{
+"nom":"Architecte Unity",
+"phrase":"Structure vos projets Unity"
+},
+"unity-editor-tool-developer":{
+"nom":"Outils Unity",
+"phrase":"Crée des outils dans Unity"
+},
+"unity-multiplayer-engineer":{
+"nom":"Multijoueur Unity",
+"phrase":"Fait jouer à plusieurs sous Unity"
+},
+"unity-shader-graph-artist":{
+"nom":"Effets Unity",
+"phrase":"Crée les effets visuels sous Unity"
+},
+"unreal-multiplayer-architect":{
+"nom":"Multijoueur Unreal",
+"phrase":"Fait jouer à plusieurs sous Unreal"
+},
+"unreal-systems-engineer":{
+"nom":"Programmeur Unreal",
+"phrase":"Code les systèmes sous Unreal"
+},
+"unreal-technical-artist":{
+"nom":"Artiste technique Unreal",
+"phrase":"Effets et rendus sous Unreal"
+},
+"unreal-world-builder":{
+"nom":"Mondes Unreal",
+"phrase":"Construit des mondes sous Unreal"
+},
+"visionos-spatial-engineer":{
+"nom":"Apple Vision Pro",
+"phrase":"Crée des apps pour Vision Pro"
+},
+"xr-cockpit-interaction-specialist":{
+"nom":"Commandes en réalité virtuelle",
+"phrase":"Conçoit des tableaux de bord immersifs"
+},
+"xr-immersive-developer":{
+"nom":"Réalité virtuelle",
+"phrase":"Crée des expériences immersives"
+},
+"xr-interface-architect":{
+"nom":"Interfaces immersives",
+"phrase":"Dessine des interfaces en 3D"
+},
+"zk-steward":{
+"nom":"Base de notes",
+"phrase":"Range vos notes et vos idées"
+}
+}

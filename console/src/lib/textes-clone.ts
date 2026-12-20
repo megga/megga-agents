@@ -965,6 +965,26 @@ export const TC = {
     retirer: (mission: string) => `Retirer « ${mission} »`,
     outilsAConnecter: "Ses outils à connecter",
     entrer: "Entrer",
+    // Le Portrait (écran 7, lot O5b ; pré-production du 20.12.2026) : textes à fournir par Julien (Q16 d'O5a). « Corriger »,
+    // « Ajouter », « Autre chose », « Continuer » et « Réessayer » sont ceux qui existent déjà.
+    portrait: {
+      titre: "[à fournir]",
+      equipe: "[à fournir\u00A0: équipe proposée]",
+      taches: "[à fournir\u00A0: tâches repérées]",
+      livrable: "[à fournir\u00A0: livrable]",
+      vide: "[à fournir\u00A0: contenu]",
+      echec: "[à fournir\u00A0: échec]",
+      plafond: "[à fournir\u00A0: plafond]",
+      chercher: "[à fournir\u00A0: chercher un spécialiste]",
+      correction: "[à fournir\u00A0: correction du livrable]",
+      autre: "[à fournir\u00A0: autre chose]",
+      etapeAgents: "[à fournir\u00A0: étape agents]",
+      statutEnCours: "[à fournir\u00A0: en cours]",
+      statutPret: "[à fournir\u00A0: prêt]",
+      statutEchec: "[à fournir\u00A0: échec]",
+      statutPlafond: "[à fournir\u00A0: plafond]",
+      statutLimite: "[à fournir\u00A0: limite des spécialistes]",
+    },
   },
   // « Votre essai » (lot 3 de l'audit ; toile O7c-Essai-Offres et T-Essai) : les offres, au mois ou à l'année.
   essai: {

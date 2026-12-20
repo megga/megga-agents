@@ -31,8 +31,8 @@ export type Envoi = { etat: EtatConstruction } | { refus: string; etape: Etape }
 function valeur(e: EtapeConstruction): string {
   if (e.etat === "echec") return P.echec;
   if (e.cle === "reponses" && e.etat === "fait" && e.nombre !== undefined && e.sur !== undefined) return P.sur(e.nombre, e.sur);
-  if (e.cle === "outils" && e.etat === "fait" && e.nombre !== undefined) return e.nombre ? String(e.nombre) : P.aucun;
-  if (e.cle === "outils" && e.etat === "en_cours" && e.nombre !== undefined && e.sur) return P.sur(e.nombre, e.sur);
+  if ((e.cle === "outils" || e.cle === "agents") && e.etat === "fait" && e.nombre !== undefined) return e.nombre ? String(e.nombre) : P.aucun;
+  if ((e.cle === "outils" || e.cle === "agents") && e.etat === "en_cours" && e.nombre !== undefined && e.sur) return P.sur(e.nombre, e.sur);
   return "";
 }
 
@@ -230,7 +230,7 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
                   className={`block size-4 flex-none rounded-full ${e.etat === "en_cours" ? "animate-spin border-t-2 border-(--ob-encre) shadow-[inset_0_0_0_2px_var(--ob-trait)] [animation-duration:.8s] motion-reduce:animate-none" : ""}`}
                 />
               )}
-              {P.construction[e.cle]}
+              {e.cle === "agents" ? P.portrait.etapeAgents : P.construction[e.cle]}
               {e.etat !== "echec" && <span className="sr-only">, {P.etatEtape[e.etat]}</span>}
               {v && <b className={`ml-auto ${e.etat === "echec" ? "font-medium text-(--ob-rouge-texte)" : "font-normal text-(--ob-texte-2)"}`}>{v}</b>}
             </li>

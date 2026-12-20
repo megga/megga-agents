@@ -373,8 +373,9 @@ export function pourLaPorte(r: Reponses) {
   };
 }
 
-/** Les étapes de la construction que l'écran 7 sait dire, dans l'ordre où la porte les donne. */
-export const CLES_CONSTRUCTION = ["reponses", "competences", "outils", "missions"] as const;
+/** Les étapes de la construction que l'écran 7 sait dire, dans l'ordre où la porte les donne (`agents` : lot O5b, les spécialistes
+ * choisis au Portrait). */
+export const CLES_CONSTRUCTION = ["reponses", "competences", "outils", "agents", "missions"] as const;
 export type CleConstruction = (typeof CLES_CONSTRUCTION)[number];
 export const ETATS_CONSTRUCTION = ["attente", "en_cours", "fait", "echec"] as const;
 export type EtapeConstruction = { cle: CleConstruction; etat: (typeof ETATS_CONSTRUCTION)[number]; nombre?: number; sur?: number };
@@ -455,3 +456,108 @@ const ETAPES_DES_CHAMPS = new Map<string, Etape>([
   ["passees", "limites"],
   ["parcours", "limites"],
 ]);
+
+// Le Portrait (écran 7 de l'onboarding K, lot O5b ; contrat de la porte « B2 → D ») : l'équipe proposée, les tâches repérées
+// et le livrable, calculés par la porte (POST et GET /accueil/portrait), relus ici champ par champ avant d'aller au navigateur ;
+// puis les choix du client, qui partent avec les réponses. Les textes des tâches ne repartent jamais : seulement leurs rangs.
+
+export const CLES_PORTRAIT = ["analyse", "equipe", "livrable"] as const;
+export type ClePortrait = (typeof CLES_PORTRAIT)[number];
+export type EtatPortrait = (typeof ETATS_CONSTRUCTION)[number];
+export const ETATS_LIVRABLE = ["attente", "en_cours", "fait", "echec", "plafond", "absent"] as const;
+export type EtatLivrable = (typeof ETATS_LIVRABLE)[number];
+/** La clé d'un Portrait gardé par la porte : « p2_ » et 64 signes hexadécimaux (clone, portrait/calcul.ts, cleDe). */
+export const CLE_PORTRAIT = /^p2_[0-9a-f]{64}$/;
+/** Un identifiant du catalogue des spécialistes (clone/commun/specialistes.json). */
+export const ID_SPECIALISTE = /^[a-z0-9][a-z0-9-]{0,79}$/;
+/** Les bornes de la relecture : celles de la porte (80 et 60 caractères), avec de la marge ; le livrable, 250 mots au plus. */
+export const BORNES_PORTRAIT = { equipe: 3, taches: 3, tache: 120, livrable: 4000, specialistes: 20, correction: 500 } as const;
+
+export type Portrait = {
+  vide: false;
+  cle: string;
+  etapes: { cle: ClePortrait; etat: EtatPortrait }[];
+  equipe: { specialiste: string; tache: string }[];
+  taches: { rang: number; texte: string }[];
+  livrable: { etat: EtatLivrable; texte: string; specialistes: string[] };
+  /** Les livrables qu'il reste à ce compte (une correction en coûte un). */
+  restantes: number;
+};
+/** Écrans 3 et 4 passés, ou rien à lire : rien n'est calculé. */
+export type PortraitVide = { vide: true };
+
+/** Un texte court de la porte, sur une ligne, sans signes de contrôle ; vide s'il n'en est pas un. */
+function ligne(v: unknown, max: number): string {
+  if (typeof v !== "string") return "";
+  return v.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+/** Le Portrait rendu par la porte, relu champ par champ ; null s'il n'a pas la forme du contrat. */
+export function lirePortrait(v: unknown): Portrait | PortraitVide | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const p = v as Record<string, unknown>;
+  if (p.vide === true) return { vide: true };
+  if (typeof p.cle !== "string" || !CLE_PORTRAIT.test(p.cle)) return null;
+  const etapes: Portrait["etapes"] = [];
+  for (const e of (Array.isArray(p.etapes) ? p.etapes : []).slice(0, 10) as unknown[]) {
+    const x = e && typeof e === "object" ? (e as Record<string, unknown>) : {};
+    if (!(CLES_PORTRAIT as readonly unknown[]).includes(x.cle) || !(ETATS_CONSTRUCTION as readonly unknown[]).includes(x.etat)) continue;
+    if (!etapes.some((y) => y.cle === x.cle)) etapes.push({ cle: x.cle as ClePortrait, etat: x.etat as EtatPortrait });
+  }
+  const equipe: Portrait["equipe"] = [];
+  for (const e of (Array.isArray(p.equipe) ? p.equipe : []).slice(0, 10) as unknown[]) {
+    const x = e && typeof e === "object" ? (e as Record<string, unknown>) : {};
+    if (typeof x.specialiste !== "string" || !ID_SPECIALISTE.test(x.specialiste) || equipe.some((y) => y.specialiste === x.specialiste)) continue;
+    if (equipe.length < BORNES_PORTRAIT.equipe) equipe.push({ specialiste: x.specialiste, tache: ligne(x.tache, BORNES_PORTRAIT.tache) });
+  }
+  const taches: Portrait["taches"] = [];
+  for (const e of (Array.isArray(p.taches) ? p.taches : []).slice(0, 10) as unknown[]) {
+    const x = e && typeof e === "object" ? (e as Record<string, unknown>) : {};
+    const texte = ligne(x.texte, BORNES_PORTRAIT.tache);
+    if (!Number.isInteger(x.rang) || (x.rang as number) < 0 || (x.rang as number) > 9 || !texte || taches.some((y) => y.rang === x.rang)) continue;
+    if (taches.length < BORNES_PORTRAIT.taches) taches.push({ rang: x.rang as number, texte });
+  }
+  const l = p.livrable && typeof p.livrable === "object" ? (p.livrable as Record<string, unknown>) : {};
+  const etatL: EtatLivrable = (ETATS_LIVRABLE as readonly unknown[]).includes(l.etat) ? (l.etat as EtatLivrable) : "absent";
+  // Le livrable garde ses retours à la ligne ; les autres signes de contrôle partent.
+  const texte =
+    typeof l.texte === "string"
+      ? l.texte.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, BORNES_PORTRAIT.livrable)
+      : "";
+  const specialistes = [...new Set((Array.isArray(l.specialistes) ? l.specialistes : []).filter((s): s is string => typeof s === "string" && ID_SPECIALISTE.test(s)))].slice(0, BORNES_PORTRAIT.equipe);
+  // Un livrable « fait » sans texte ne se montre pas comme fait.
+  const livrable = { etat: etatL === "fait" && !texte ? ("echec" as const) : etatL, texte, specialistes };
+  const restantes = Number.isInteger(p.restantes) && (p.restantes as number) >= 0 ? Math.min(p.restantes as number, 10) : 0;
+  return { vide: false, cle: p.cle, etapes, equipe, taches, livrable, restantes };
+}
+
+/** Ce que le client a choisi au Portrait : les spécialistes cochés (proposés ou ajoutés), les rangs des tâches, « Autre chose ». */
+export type ChoixPortrait = { cle: string; specialistes: string[]; taches: number[]; autre: string; livrable: boolean };
+
+/**
+ * Les choix du Portrait relus (le navigateur, puis la route) ; null s'ils n'ont pas la forme attendue. `catalogue` : les
+ * identifiants permis (le catalogue des spécialistes) ; un spécialiste hors de lui est retiré.
+ */
+export function lireChoixPortrait(v: unknown, catalogue: (id: string) => boolean): ChoixPortrait | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const c = v as Record<string, unknown>;
+  if (typeof c.cle !== "string" || !CLE_PORTRAIT.test(c.cle)) return null;
+  const specialistes = [...new Set((Array.isArray(c.specialistes) ? c.specialistes : []).filter((s): s is string => typeof s === "string" && ID_SPECIALISTE.test(s) && catalogue(s)))].slice(0, BORNES_PORTRAIT.specialistes);
+  const taches = [...new Set((Array.isArray(c.taches) ? c.taches : []).filter((n): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) < 10))].sort((a, b) => a - b).slice(0, 10);
+  return { cle: c.cle, specialistes, taches, autre: texte(c.autre, LIMITES.autre).trim(), livrable: c.livrable === true };
+}
+
+/** Les choix tels que la porte les reçoit (champ `portrait` de POST /accueil/reponses) : « Autre chose » vide ne part pas. */
+export function choixPourLaPorte(c: ChoixPortrait) {
+  return { cle: c.cle, specialistes: c.specialistes, taches: c.taches, ...(c.autre ? { autre: c.autre } : {}), livrable: c.livrable };
+}
+
+/** Le métier et les outils que le Portrait lit (POST /accueil/portrait) : rien d'un écran passé. */
+export function entreesPortrait(r: Reponses): { travail: string; outils: string[] } {
+  return { travail: r.passees.includes(NUMEROS.metier) ? "" : r.travail.trim(), outils: outilsEnvoyes(r) };
+}
+/** Écrans 3 et 4 passés (ou rien à lire) : le Portrait n'appelle pas la porte. */
+export const portraitVide = (r: Reponses) => {
+  const e = entreesPortrait(r);
+  return !e.travail && !e.outils.length;
+};

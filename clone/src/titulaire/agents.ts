@@ -242,8 +242,12 @@ export async function imageDe(m: Magasin, id: number): Promise<{ type: string; i
 
 export type Ecriture = { agent: Agent } | ({ statut: 400 | 404 | 409 } & RefusChamp);
 
-/** Un agent neuf. Sans outils donnés, il ne fait que lire. */
-export async function creer(m: Magasin, corps: Record<string, unknown>): Promise<Ecriture> {
+/**
+ * Un agent neuf relu et chiffré, pas encore écrit : `ecrire`, synchrone, l'écrit et rend son identifiant. La construction de
+ * l'onboarding (onboarding.ts, le Portrait) écrit ainsi ses agents d'un bloc avec sa marque « fait », par la même relecture
+ * que la route ; `ecrire` ne revérifie pas la limite : l'appelant la tient pour tout son bloc.
+ */
+export async function preparer(m: Magasin, corps: Record<string, unknown>): Promise<{ ecrire: () => number } | ({ statut: 400 | 409 } & RefusChamp)> {
   const e = lireEntree(corps, true);
   if (estRefus(e)) return { statut: 400, ...e };
   if (m.compte("SELECT COUNT(*) AS n FROM agents") >= AGENTS_MAX) return { statut: 409, erreur: "trop d'agents", champ: "agents" };
@@ -252,13 +256,25 @@ export async function creer(m: Magasin, corps: Record<string, unknown>): Promise
   const specialite = await m.c(JSON.stringify(e.specialite), "agents:specialite");
   const consigne = e.consigne ? await m.c(e.consigne, "agents:consigne") : null;
   const image = e.image ? await m.c(JSON.stringify(e.image), "agents:image") : null;
-  const maintenant = Date.now();
-  m.sql(
-    "INSERT INTO agents (prenom_c, specialite_c, consigne_c, outils, couleur, image, image_c, cree_le, maj_le) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    prenom, specialite, consigne, JSON.stringify(e.outils ?? OUTILS_DE_DEPART), e.couleur ?? null, genreImage(e.image), image, maintenant, maintenant,
-  );
-  const id = m.dernier();
-  m.compter("agents_crees");
+  return {
+    ecrire: () => {
+      const maintenant = Date.now();
+      m.sql(
+        "INSERT INTO agents (prenom_c, specialite_c, consigne_c, outils, couleur, image, image_c, cree_le, maj_le) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        prenom, specialite, consigne, JSON.stringify(e.outils ?? OUTILS_DE_DEPART), e.couleur ?? null, genreImage(e.image), image, maintenant, maintenant,
+      );
+      const id = m.dernier();
+      m.compter("agents_crees");
+      return id;
+    },
+  };
+}
+
+/** Un agent neuf. Sans outils donnés, il ne fait que lire. */
+export async function creer(m: Magasin, corps: Record<string, unknown>): Promise<Ecriture> {
+  const p = await preparer(m, corps);
+  if (!("ecrire" in p)) return p;
+  const id = p.ecrire();
   return { agent: await vue(m, ligne(m, id)) };
 }
 
@@ -341,6 +357,8 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
     // et attendent encore sont closes (routines-proposees.ts).
     m.sql("DELETE FROM echanges WHERE agent = ?", id);
     oublierPropositions(m, id);
+    // Les missions qui lui étaient confiées (le Portrait de l'onboarding) reviennent au clone : elles sont au titulaire.
+    m.sql("UPDATE missions SET agent = NULL WHERE agent = ?", id);
     m.sql("DELETE FROM agents WHERE id = ?", id);
   });
   m.compter("agents_supprimes");

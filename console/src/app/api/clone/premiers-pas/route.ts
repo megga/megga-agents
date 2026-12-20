@@ -1,6 +1,7 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, RefusPorte } from "@/lib/clone";
-import { avatarValide, etapeDuChamp, lireConstruction, lireMissions, lireReponses, pourLaPorte } from "@/lib/clone-premiers-pas";
+import { avatarValide, choixPourLaPorte, etapeDuChamp, lireChoixPortrait, lireConstruction, lireMissions, lireReponses, pourLaPorte } from "@/lib/clone-premiers-pas";
+import { specialiste } from "@/lib/clone-specialistes";
 import { titulaireDuCompte } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 import { connection } from "next/server";
@@ -45,7 +46,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (texte.length > POIDS_MAX) return refus(413, TC.erreurChamps);
   const c = (() => {
     try {
-      return JSON.parse(texte) as { reponses?: unknown; avatar?: unknown } | null;
+      return JSON.parse(texte) as { reponses?: unknown; avatar?: unknown; portrait?: unknown } | null;
     } catch {
       return null;
     }
@@ -58,6 +59,9 @@ export async function POST(requete: Request): Promise<Response> {
   const avecAvatar = !!r.clone && "avatar" in r.clone;
   if (!porte) return refus(400, TC.erreurChamps, avecAvatar ? "avatar" : "clone");
   if (avecAvatar && !avatarValide(c.avatar)) return refus(400, TC.premiersPas.formatRefuse, "avatar");
+  // Les choix du Portrait (lot O5b), relus : des rangs et des spécialistes du catalogue, jamais le texte d'une tâche. Illisibles,
+  // ils ne partent pas ; la porte n'a alors rien à vérifier.
+  const choix = c.portrait === undefined ? null : lireChoixPortrait(c.portrait, (id) => !!specialiste(id));
   // pris : ces réponses-ci sont parties au clone. Sinon, un autre onglet ou un autre appareil l'a construit avant : l'écran
   // montre le clone de la porte, pas le choix de ce navigateur.
   let pris = false;
@@ -73,9 +77,13 @@ export async function POST(requete: Request): Promise<Response> {
     }
     enCause = "reponses";
     // La forme K (contrat O3) : ni corvées ni écriture, quoi que le navigateur envoie.
-    await auClone(t.lien.titulaire, "/accueil/reponses", porte);
+    await auClone(t.lien.titulaire, "/accueil/reponses", choix ? { ...porte, portrait: choixPourLaPorte(choix) } : porte);
     pris = true;
   } catch (e) {
+    // Le Portrait n'est plus celui que la porte garde (une autre clé), ou ses choix n'y sont plus (un rang, un spécialiste) :
+    // rien n'est parti, l'écran 7 relance le calcul.
+    if (enCause === "reponses" && e instanceof RefusPorte && ((e.statut === 409 && e.code === "portrait_perime") || (e.statut === 400 && e.champ === "portrait")))
+      return Response.json({ erreur: TC.erreurGenerale, code: "portrait_perime" }, { status: 409, headers: SANS_CACHE });
     // Déjà envoyées (un deuxième clic, un autre onglet) : la construction suit son cours, l'écran la relit.
     if (!(e instanceof RefusPorte && e.statut === 409)) {
       console.error("réponses de l'onboarding :", e instanceof RefusPorte ? e.statut : "panne");

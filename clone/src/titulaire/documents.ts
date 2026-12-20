@@ -691,26 +691,35 @@ export async function preparer(
   return { doc, agent, nom: f.nom, nomC, type: f.type, taille: f.octets.length, sensible, longueur: f.decoupe.longueur, parts, textes };
 }
 
-/** Écrire des documents prêts, tous ou aucun (une seule transaction), puis planifier leurs vecteurs. */
-export async function inscrire(m: Magasin, prets: DocumentPret[]): Promise<Document[]> {
-  const maintenant = Date.now();
-  m.ctx.storage.transactionSync(() => {
-    for (const d of prets) {
-      m.sql(
-        "INSERT INTO documents (id, agent, nom_c, type, taille, origine, sensible, texte, cree_le) VALUES (?, ?, ?, ?, ?, 'titulaire', ?, ?, ?)",
-        d.doc, d.agent, d.nomC, d.type, d.taille, d.sensible ? 1 : 0, d.longueur, maintenant,
-      );
-      for (const [rang, p] of d.parts.entries()) m.sql("INSERT INTO documents_parts (document, agent, rang, octets_c) VALUES (?, ?, ?, ?)", d.doc, d.agent, rang, p);
-      for (const [rang, t] of d.textes.entries()) m.sql("INSERT INTO morceaux (document, agent, rang, texte_c) VALUES (?, ?, ?, ?)", d.doc, d.agent, rang, t);
-    }
-  });
+/**
+ * Écrire des documents prêts, sans transaction à soi : l'appelant en ouvre une (inscrire), ou écrit dans la sienne (la
+ * construction de l'onboarding, onboarding.ts). Leurs vecteurs restent à planifier (planifierVecteurs).
+ */
+export function ecrire(m: Magasin, prets: DocumentPret[], maintenant: number): void {
   for (const d of prets) {
+    m.sql(
+      "INSERT INTO documents (id, agent, nom_c, type, taille, origine, sensible, texte, cree_le) VALUES (?, ?, ?, ?, ?, 'titulaire', ?, ?, ?)",
+      d.doc, d.agent, d.nomC, d.type, d.taille, d.sensible ? 1 : 0, d.longueur, maintenant,
+    );
+    for (const [rang, p] of d.parts.entries()) m.sql("INSERT INTO documents_parts (document, agent, rang, octets_c) VALUES (?, ?, ?, ?)", d.doc, d.agent, rang, p);
+    for (const [rang, t] of d.textes.entries()) m.sql("INSERT INTO morceaux (document, agent, rang, texte_c) VALUES (?, ?, ?, ?)", d.doc, d.agent, rang, t);
     m.compter("documents_deposes");
     m.compter("documents_octets", d.taille);
     if (d.sensible) m.compter("documents_sensibles");
   }
+}
+
+/** Les vecteurs des documents écrits, dans le plafond du jour : une échéance « documents », une seule à la fois. */
+export async function planifierVecteurs(m: Magasin, prets: DocumentPret[], maintenant: number): Promise<void> {
   if (prets.some((d) => d.textes.length) && !m.compte("SELECT COUNT(*) AS n FROM echeances WHERE genre = 'documents'"))
     await m.planifier("documents", maintenant + BORNES_DOCUMENTS.delaiVecteurs);
+}
+
+/** Écrire des documents prêts, tous ou aucun (une seule transaction), puis planifier leurs vecteurs. */
+export async function inscrire(m: Magasin, prets: DocumentPret[]): Promise<Document[]> {
+  const maintenant = Date.now();
+  m.ctx.storage.transactionSync(() => ecrire(m, prets, maintenant));
+  await planifierVecteurs(m, prets, maintenant);
   return prets.map((d) => vue({ id: d.doc, agent: d.agent, type: d.type, taille: d.taille, origine: "titulaire", texte: d.textes.length, cree_le: maintenant }, d.nom));
 }
 

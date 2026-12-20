@@ -15,7 +15,10 @@ import {
   etapeDe,
   etapeDeLAdresse,
   basculerOutil,
+  type ChoixPortrait,
   clonePret,
+  entreesPortrait,
+  portraitVide,
   lireReponses,
   nomDuClone,
   noterPassee,
@@ -33,6 +36,7 @@ import { Coquille, type Panneau } from "../onboarding/coquille";
 import { Construire, type Envoi, type EtatConstruction } from "./construction";
 import { appeler, ecrire, effacer, lire, prevenir, quitter, sortir, suivre } from "./garde";
 import { Outils } from "./outils";
+import { Portrait } from "./portrait";
 import { Pret } from "./pret";
 import { Avatar, ChoixClone, Regles, Travail } from "./questions";
 
@@ -90,6 +94,8 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
   // Un refus du clone se lit au portrait, à cette entrée de l'historique seulement : l'écran gardé est déjà la question en
   // cause, et Précédent puis Suivant y mènent sans renvoyer les mêmes réponses.
   const [refuse, setRefuse] = useState(false);
+  // « Continuer » au Portrait (écran 7, lot O5b) : ses choix (null : rien à envoyer) ; la construction vient ensuite.
+  const [choix, setChoix] = useState<{ c: ChoixPortrait | null } | null>(null);
   const brut = useGarde(cleReponses(utilisateur), utilisateur);
   const image = useGarde(cleAvatar(utilisateur), utilisateur);
   const chemin = useChemin();
@@ -119,6 +125,7 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
   if (chemin !== cheminVu) {
     setCheminVu(chemin);
     setRefuse(false);
+    setChoix(null);
   }
 
   // L'adresse suit l'écran montré (l'écran de départ, ou celui que la construction impose) : Précédent y revient ensuite.
@@ -266,7 +273,9 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
       break;
     }
     case "portrait":
-      ecran = (
+      ecran = !verrou && !choix ? (
+        <Portrait utilisateur={utilisateur} {...entreesPortrait(r)} vide={portraitVide(r)} corrigerTravail={() => pousser("metier")} continuer={(c) => setChoix({ c })} />
+      ) : (
         <Construire
           utilisateur={utilisateur}
           nom={nom}
@@ -281,7 +290,7 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
               method: "POST",
               headers: { "content-type": "application/json" },
               // Les réponses telles que le navigateur les garde (leur version : la route les relit comme lui).
-              body: JSON.stringify({ reponses: { ...r, version: VERSION }, ...(r.clone && "avatar" in r.clone ? { avatar } : {}) }),
+              body: JSON.stringify({ reponses: { ...r, version: VERSION }, ...(r.clone && "avatar" in r.clone ? { avatar } : {}), ...(choix?.c ? { portrait: choix.c } : {}) }),
             });
             // Plus de session, ou celle d'un autre compte : rien n'est parti, le verrou se lève (s'il reste des réponses à
             // garder) ; l'onglet part vers le logiciel, ou la connexion.
@@ -289,7 +298,13 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
               if (lire(cleReponses(utilisateur), utilisateur) !== null) remplacer("limites", { envoye: false });
               return { ailleurs: true };
             }
-            const corps = (await x?.json().catch(() => null)) as (EtatConstruction & { erreur?: string; etape?: string; pris?: boolean }) | null;
+            const corps = (await x?.json().catch(() => null)) as (EtatConstruction & { erreur?: string; etape?: string; pris?: boolean; code?: string }) | null;
+            // Le Portrait n'est plus celui de la porte : rien n'est parti, le Portrait revient et relance son calcul.
+            if (x?.status === 409 && corps?.code === "portrait_perime") {
+              remplacer("portrait", { envoye: false });
+              setChoix(null);
+              return { ailleurs: true };
+            }
             // Refusées : le verrou se lève, l'écran dit pourquoi et ramène à la question en cause.
             if (x?.status === 400) {
               const e = etapeDe(corps?.etape);
