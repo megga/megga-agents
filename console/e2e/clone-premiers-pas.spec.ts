@@ -133,6 +133,22 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await expect(page.getByRole("button", { name: "Effacer" })).toHaveCount(0);
   await chercher.fill("quick books");
   await expect(outil("QuickBooks")).toBeVisible();
+  // Un mot trop long passe à la ligne à la dernière majuscule intérieure qui tient (Julien, 20.12.2026), jamais sous 11 px
+  // (10 sur téléphone) : « CentralStation » puis « CRM » sur ordinateur, « Central » puis « StationCRM » sur téléphone.
+  await chercher.fill("centralstation");
+  const lignes = () =>
+    outil("CentralStationCRM").evaluate((b) => {
+      const parLigne = new Map<number, string>();
+      for (const m of b.querySelectorAll<HTMLElement>(".ob-mot")) {
+        const y = Math.round(m.getBoundingClientRect().top);
+        parLigne.set(y, (parLigne.get(y) ?? "") + m.textContent);
+      }
+      return { lignes: [...parLigne.entries()].sort((a, c) => a[0] - c[0]).map(([, t]) => t), taille: parseFloat(getComputedStyle(b.querySelector(".ob-nom")!).fontSize) };
+    });
+  await expect.poll(lignes).toEqual({ lignes: ["CentralStation", "CRM"], taille: 11 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(lignes).toEqual({ lignes: ["Central", "StationCRM"], taille: 10 });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await chercher.fill("gmail");
   await outil("Gmail").click();
   await expect(outil("Gmail")).toHaveAttribute("aria-checked", "true");
