@@ -710,12 +710,11 @@ const ETATS: Record<Palette, Record<EtatAlerte, string>> = {
   sombre: { Alerte: "#C9403F", Avertissement: "#BD5A26", "Sans données": "#55595F", Rétabli: "#14806A", Rappel: "#6159E0" },
 };
 
-/** Les liens du pied : Aide, puis Confidentialité et Conditions (pages du site, console/src/lib/liens-legaux.ts). */
-const LIENS_PIED: [string, string][] = [
-  ["Aide", `mailto:${SUPPORT}`],
-  ["Confidentialité", `${ADRESSE_SITE}/confidentialite/`],
-  ["Conditions", `${ADRESSE_SITE}/conditions/`],
-];
+/**
+ * Les liens du pied : Aide seul (Julien, 20.12.2026). Confidentialité et Conditions reviendront le jour où megga.ai revient
+ * (console/src/lib/liens-legaux.ts), jamais vers l'adresse provisoire du site.
+ */
+const LIENS_PIED: [string, string][] = [["Aide", `mailto:${SUPPORT}`]];
 
 /**
  * Les coupures de ligne des maquettes : après un mot (ou avant, « avant »), un « \n » dur, un « \r » seulement sur
@@ -815,7 +814,7 @@ const sinonDe = (id: IdCourriel, m: Modele, textes: TextesAFournir) => {
 };
 
 /** Les liens du pied : aucun sur une alerte interne, sans « Aide » quand le bouton écrit déjà au support. */
-const liensDuPied = (id: IdCourriel, m: Modele) => (familleDe(id) === "alerte" ? [] : m.aide ? LIENS_PIED : LIENS_PIED.slice(1));
+const liensDuPied = (id: IdCourriel, m: Modele) => (familleDe(id) === "alerte" ? [] : m.aide ? LIENS_PIED : []);
 
 function htmlCourriel(d: DonneesCourriel, m: Modele, theme: Theme, ctx: Contexte): string {
   const palette: Palette = theme === "sombre" ? "sombre" : "clair";

@@ -190,7 +190,12 @@ for (const id of IDS)
         const couleur = theme === "sombre" ? "#A0A3AA" : "#6C6B6B";
         const attendus: [string, string][] = id.startsWith("i-")
           ? []
-          : [...(SANS_AIDE.has(id) ? [] : [["Aide", "mailto:support@megga.ai"] as [string, string]]), ["Confidentialité", `${ADRESSE_SITE}/confidentialite/`], ["Conditions", `${ADRESSE_SITE}/conditions/`]];
+          : SANS_AIDE.has(id) ? [] : [["Aide", "mailto:support@megga.ai"]];
+        // Jamais de lien vers l'adresse provisoire du site au pied (Julien, 20.12.2026) : Aide seul jusqu'au retour de megga.ai.
+        for (const page of ["confidentialite", "conditions"]) {
+          expect(r.html).not.toContain(`${ADRESSE_SITE}/${page}`);
+          expect(r.texte).not.toContain(`${ADRESSE_SITE}/${page}`);
+        }
         const pied = [...r.html.matchAll(/<a class="c-t2" href="([^"]*)" style="color:#[0-9A-F]{6};text-decoration:underline;">([^<]*)<\/a>/g)].map((m) => [m[2], m[1]]);
         expect(pied).toEqual(attendus);
         for (const [nom, url] of attendus) {
