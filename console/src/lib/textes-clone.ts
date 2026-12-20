@@ -860,6 +860,20 @@ export const TC = {
     jauge: (u: string, total: string) => `${u} crédit${u === "1" || u === "0" ? "" : "s"} sur ${total}`,
     autres: "Autres",
   },
+  // La coquille de l'onboarding K (pré-production validée par Julien le 20.12.2026) : la liste des étapes, sur le dégradé, et
+  // le nom de l'étape dans le titre de l'onglet. Deux listes : celle de l'inscription par Google, Microsoft ou Apple (K), et
+  // celle du repli par e-mail (R).
+  onboarding: {
+    etapes: "Étapes",
+    fait: "fait",
+    passee: "passée",
+    listeK: ["Connexion", "Vos accords", "Votre métier", "Vos outils", "Votre clone", "Ses limites", "Portrait", "Abonnement"],
+    listeR: ["Connexion", "Votre e-mail", "Votre métier", "Vos outils", "Votre clone", "Ses limites", "Portrait", "Abonnement"],
+    titreOnglet: (etape: string) => `${etape} | MEGGA`,
+    ou: "ou",
+    // Les trois boutons de la connexion (pré-production, écran 1) : le nom du fournisseur seul, à côté de son logo.
+    fournisseurs: { google: "Google", microsoft: "Microsoft", apple: "Apple" },
+  },
   // L'onboarding (lot 6 de l'audit ; toile « Logiciel du clone », page Onboarding, v270, validée par Julien) : une question par
   // écran, avant le logiciel.
   premiersPas: {

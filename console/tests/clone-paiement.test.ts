@@ -99,7 +99,8 @@ describe("l'écran « Votre essai »", () => {
   it("l'offre venue du site dès le rendu du serveur : Pro à l'année, son prix par mois, le rythme pris au clavier", () => {
     const h = ecran({}, { offre: "pro", rythme: "an" });
     expect(h).toMatch(/aria-checked="true" tabindex="0"[^>]*>À l’année/);
-    expect(h).toMatch(/aria-label="Pro"[^]*?bg-bleu[^]*?Essayer Pro/);
+    // L'offre venue du site : sa carte choisie et son bouton plein (les autres, seconds).
+    expect(h).toMatch(/aria-label="Pro" data-choisie="true" class="[^"]*bg-\(--ob-choisi\)[^]*?<button type="button" class="ob-btn">Essayer Pro/);
     expect(h).toContain(TC.essai.parAn(prix(99_000, "chf")));
     // Un seul arrêt de tabulation dans le choix du rythme.
     expect(h.match(/role="radio"[^>]*tabindex="0"/g)?.length).toBe(1);

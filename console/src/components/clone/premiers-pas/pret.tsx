@@ -1,15 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BOUTON, CONTOUR, Erreur } from "@/components/clone/entree-styles";
 import { IconeClone } from "@/components/clone/icones";
 import type { Construction, Mascotte, MissionPrete } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { appeler } from "./garde";
 import { chargerCatalogue, type Integration, Logo } from "./outils";
-import { SCENES_8 } from "./scenes";
+import { Bouton, Ecran, Pied } from "../onboarding/coquille";
+import { CHOIX } from "./scenes";
 
-// 8. Votre clone est prêt (toile O8-Pret, T8-Pret) : sa scène et son nom, « Ce qu'il fera pour vous » (les missions que le
+// Portrait, ensuite : votre clone est prêt (toile O8-Pret ; dans la coquille de l'onboarding K, en attendant le lot O3) : sa scène et son nom, « Ce qu'il fera pour vous » (les missions que le
 // clone a tirées des réponses, telles qu'il les écrit ; « Avec votre accord » pour celles qu'une limite touche ; chacune se
 // retire), « Ses outils à connecter » (de simples logos : ils se connectent ensuite dans la conversation, toile v270), puis
 // « Entrer ». Rien d'autre que ce que la porte renvoie (Q10).
@@ -99,10 +99,9 @@ export function Pret({ utilisateur, prenom, nom, mascotte, avatar, outils, pasFi
   const logos = outils.flatMap((s) => parId.get(s) ?? []);
   const seul = (missions ?? []).filter((m) => !m.avecAccord);
   const accord = (missions ?? []).filter((m) => m.avecAccord);
-  const s = mascotte ? SCENES_8[mascotte] : null;
 
   const ligne = (m: MissionPrete) => (
-    <li key={m.id} data-mission={m.id} className="group flex items-center gap-2.5 py-1.5 text-[15px] leading-6 text-ink max-[700px]:py-[5px] max-[700px]:text-[14px] max-[700px]:leading-[22px]">
+    <li key={m.id} data-mission={m.id} className="group flex items-center gap-2.5 py-1.5 text-[15px] leading-6 text-(--ob-encre) max-[600px]:py-[5px] max-[600px]:text-[14px] max-[600px]:leading-[22px]">
       <span className="min-w-0 flex-1">{m.description}</span>
       <button
         type="button"
@@ -110,7 +109,7 @@ export function Pret({ utilisateur, prenom, nom, mascotte, avatar, outils, pasFi
         // aria-disabled, pas disabled : le focus reste sur la croix pendant le retrait, et après un échec.
         aria-disabled={retrait !== null}
         onClick={() => void retirer(m.id)}
-        className="grid size-7 flex-none place-items-center rounded-full text-muted-ink opacity-0 outline-none transition-opacity duration-150 group-hover:opacity-100 hover:bg-champ hover:text-ink focus-visible:opacity-100 focus-visible:outline-1 focus-visible:outline-solid focus-visible:outline-ink max-[700px]:opacity-100 [@media(hover:none)]:opacity-100"
+        className="grid size-7 flex-none place-items-center rounded-[8px] text-(--ob-texte-2) opacity-0 transition-opacity duration-150 group-hover:opacity-100 hover:bg-(--ob-survol) hover:text-(--ob-encre) focus-visible:opacity-100 max-[600px]:opacity-100 [@media(hover:none)]:opacity-100"
       >
         <IconeClone nom="retirer" className="size-[14px]" />
       </button>
@@ -118,70 +117,12 @@ export function Pret({ utilisateur, prenom, nom, mascotte, avatar, outils, pasFi
   );
 
   return (
-    <div className="flex w-full flex-col items-center gap-[18px] max-[700px]:gap-3.5">
-      <div className="flex flex-col items-center gap-2.5">
-        {s && (
-          // eslint-disable-next-line @next/next/no-img-element -- une image fixe ; décorative, le nom est écrit dessous
-          <img
-            src={s.image.src}
-            alt=""
-            aria-hidden
-            draggable={false}
-            height={210}
-            width={Math.round((210 * s.image.width) / s.image.height)}
-            style={{ "--ml": `${s.ordi}px`, "--mlt": `${s.tel}px` } as React.CSSProperties}
-            className="ml-(--ml) block h-[210px] w-auto select-none max-[700px]:ml-(--mlt) max-[700px]:h-[150px]"
-          />
-        )}
-        {!s && (
-          // Sans mascotte : la vignette de l'avatar ; sans image à montrer, la vignette grise et son icône (la toile, .photo-clone).
-          <span className="grid h-[210px] w-[168px] place-items-center overflow-hidden rounded-[18px] bg-line text-faint max-[700px]:h-[150px] max-[700px]:w-[120px]">
-            {avatar ? (
-              // eslint-disable-next-line @next/next/no-img-element -- l'avatar choisi (dans le navigateur, ou servi par la console)
-              <img src={avatar} alt="" className="block size-full object-cover" />
-            ) : (
-              <IconeClone nom="portrait" className="size-14" />
-            )}
-          </span>
-        )}
-        <h1 className="m-0 text-center text-[28px] outline-none leading-[35px] font-medium tracking-[-0.84px] text-balance text-ink max-[700px]:text-[24px] max-[700px]:leading-[30px] max-[700px]:tracking-[-0.6px]">
-          {P.voici(prenom, nom)}
-        </h1>
-      </div>
-      <div className="flex w-full max-w-[560px] flex-col gap-[22px] rounded-[16px] bg-eleve px-9 pt-7 pb-8 max-[700px]:gap-[18px] max-[700px]:px-5 max-[700px]:pt-[22px] max-[700px]:pb-6">
-        {(seul.length > 0 || accord.length > 0) && (
-          <section ref={liste} className="flex flex-col gap-2">
-            <h2 className="m-0 text-[15px] font-medium text-muted-ink outline-none">{P.cequIlFera}</h2>
-            {/* Une hauteur fixe pour les deux listes ensemble : l'écran ne grandit jamais. */}
-            <div className="flex max-h-[200px] flex-col gap-0.5 overflow-y-auto [scrollbar-color:#37393E_transparent] [scrollbar-width:thin]">
-              {seul.length > 0 && <ul className="m-0 flex list-none flex-col gap-0.5 p-0">{seul.map(ligne)}</ul>}
-              {accord.length > 0 && (
-                <>
-                  <h3 className="m-0 pt-2.5 pb-0.5 text-[13px] leading-[18px] font-medium text-muted-ink">{P.avecVotreAccord}</h3>
-                  <ul className="m-0 flex list-none flex-col gap-0.5 p-0">{accord.map(ligne)}</ul>
-                </>
-              )}
-            </div>
-          </section>
-        )}
-        {logos.length > 0 && (
-          <section className="flex flex-col gap-2">
-            <h2 className="m-0 text-[15px] font-medium text-muted-ink">{P.outilsAConnecter}</h2>
-            <div className="flex max-h-24 flex-wrap gap-2 overflow-y-auto [scrollbar-color:#37393E_transparent] [scrollbar-width:thin] max-[700px]:gap-1.5">
-              {logos.map((e) => (
-                <span key={e.s} role="img" aria-label={e.n} title={e.n} className="grid size-11 place-items-center rounded-[12px] bg-white max-[700px]:size-[38px] max-[700px]:rounded-[10px] max-[700px]:[&_i]:scale-[.85] [&_b]:text-[15px] [&>span]:rounded-none">
-                  <Logo e={e} />
-                </span>
-              ))}
-            </div>
-          </section>
-        )}
-        <Erreur texte={erreur} />
-        <div className="flex justify-end">
-          <button
-            type="button"
-            disabled={envoi || missions === null}
-            className={`${BOUTON} ${CONTOUR}`}
+    <Ecran
+      titre={P.voici(prenom, nom)}
+      pied={
+        <Pied>
+          <Bouton
+            occupe={envoi || missions === null}
             onClick={async () => {
               setErreur(null);
               setEnvoi(true);
@@ -193,10 +134,54 @@ export function Pret({ utilisateur, prenom, nom, mascotte, avatar, outils, pasFi
             }}
           >
             {P.entrer}
-          </button>
-        </div>
+          </Bouton>
+        </Pied>
+      }
+    >
+      <div className="flex flex-none items-center gap-3">
+        {/* Le visage du clone : sa mascotte, ou son avatar ; sans image, la vignette et son icône. Décoratif : le titre le nomme. */}
+        <span aria-hidden className="grid size-14 flex-none place-items-center overflow-hidden rounded-[14px] bg-(--ob-place) text-(--ob-texte-2)">
+          {mascotte ? (
+            // eslint-disable-next-line @next/next/no-img-element -- une petite image fixe, décorative
+            <img src={CHOIX[mascotte].src} alt="" draggable={false} className="block size-[80%] object-contain" />
+          ) : avatar ? (
+            // eslint-disable-next-line @next/next/no-img-element -- l'avatar choisi (dans le navigateur, ou servi par la console)
+            <img src={avatar} alt="" className="block size-full object-cover" />
+          ) : (
+            <IconeClone nom="portrait" className="size-7" />
+          )}
+        </span>
       </div>
-    </div>
+      {(seul.length > 0 || accord.length > 0) && (
+        <section ref={liste} className="flex flex-none flex-col gap-2">
+          <h2 className="ob-lib outline-none">{P.cequIlFera}</h2>
+          {seul.length > 0 && <ul className="m-0 flex list-none flex-col gap-0.5 p-0">{seul.map(ligne)}</ul>}
+          {accord.length > 0 && (
+            <>
+              <h3 className="ob-lib pt-2.5">{P.avecVotreAccord}</h3>
+              <ul className="m-0 flex list-none flex-col gap-0.5 p-0">{accord.map(ligne)}</ul>
+            </>
+          )}
+        </section>
+      )}
+      {logos.length > 0 && (
+        <section className="flex flex-none flex-col gap-2">
+          <h2 className="ob-lib">{P.outilsAConnecter}</h2>
+          <div className="flex flex-wrap gap-2 max-[600px]:gap-1.5">
+            {logos.map((e) => (
+              <span key={e.s} role="img" aria-label={e.n} title={e.n} className="grid size-11 place-items-center rounded-[12px] bg-(--ob-fond) max-[600px]:size-[38px] max-[600px]:rounded-[10px] max-[600px]:[&_i]:scale-[.85] [&_b]:text-[15px] [&>span]:rounded-none">
+                <Logo e={e} />
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
+      {erreur && (
+        <p role="alert" className="ob-msg-err">
+          {erreur}
+        </p>
+      )}
+    </Ecran>
   );
 }
 
