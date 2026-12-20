@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { cible, estAlias, genererCss, genererMouvement, jetons, propose, resoudre, SUPPORTS_LINEAR } from "../../design/generer.mjs";
+import { cible, cibleTypee, estAlias, genererCss, genererMouvement, genererPropositions, jetons, nomCss, propose, resoudre, SUPPORTS_LINEAR } from "../../design/generer.mjs";
 
 /**
  * Les variables du design système (design/tokens.json) et leur CSS généré (src/design/variables.css).
@@ -42,6 +42,32 @@ describe("design système : variables", () => {
     expect(ecrit, "variables.css diffère de design/tokens.json : lancer node design/generer.mjs").toBe(genererCss(arbre));
     const liste = readFileSync(new URL("../src/design/mouvement.json", import.meta.url), "utf8");
     expect(liste, "mouvement.json diffère de design/tokens.json : lancer node design/generer.mjs").toBe(genererMouvement(arbre));
+    const props = readFileSync(new URL("../src/design/propositions.json", import.meta.url), "utf8");
+    expect(props, "propositions.json diffère de design/tokens.json : lancer node design/generer.mjs").toBe(genererPropositions(arbre));
+  });
+
+  it("propositions.json donne, par variable CSS, exactement les modes où propose() le dit", () => {
+    const liste = JSON.parse(genererPropositions(arbre)) as Record<string, string[]>;
+    for (const j of tous) {
+      if (j.chemin[0] === "styles" && j.jeton.$type === "typography") continue;
+      const attendu = MODES.filter((m) => propose(j.jeton, m));
+      expect(liste[nomCss(j)] ?? [], j.chemin.join("/")).toEqual(attendu);
+    }
+    // Ce que la page de référence affiche : le voile dans les deux modes, la sélection et le lien d'action en Graphite,
+    // les 24 teintes d'agent dans les deux modes.
+    expect(liste["--ds-voile"]).toEqual(["clair", "graphite"]);
+    expect(liste["--ds-choisi"]).toEqual(["graphite"]);
+    expect(liste["--ds-bouton-texte"]).toEqual(["graphite"]);
+    expect(Object.keys(liste).filter((n) => /^--ds-agent-/.test(n) && liste[n].length === 2)).toHaveLength(24);
+  });
+
+  it("un alias hors des primitives, qui traverse une valeur ou d'un autre type est refusé par un message", () => {
+    expect(() => cible(arbre, "{roles.fond.page}")).toThrow("Alias hors des primitives");
+    expect(() => cible(arbre, "{primitives.gris.F1F1F1.$value}")).toThrow("Alias qui traverse une valeur");
+    expect(() => cible(arbre, "{primitives.gris.F1F1F1.x.y}")).toThrow("Alias qui traverse une valeur");
+    expect(() => cible(arbre, "{primitives.gris.inconnu}")).toThrow("Alias sans cible");
+    expect(() => cible(arbre, "{primitives.gris}")).toThrow("Alias vers un groupe");
+    expect(() => cibleTypee(arbre, "{primitives.gris.F1F1F1}", "dimension")).toThrow("Alias de type color là où dimension est attendu");
   });
 
   it("les trois niveaux de Figma, aux comptes du fichier et des ajouts proposés", () => {

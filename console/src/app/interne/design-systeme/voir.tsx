@@ -12,17 +12,17 @@ export function Voir() {
     const appliquer = () => {
       const zone = ref.current;
       if (!zone) return;
-      const m = location.hash.slice(1).match(/^voir-(pp-(\d))-(1440|390)$/);
+      const m = location.hash.slice(1).match(/^voir-(pp-([1-8]))-(1440|390)$/);
       const reste = document.querySelectorAll<HTMLElement>(".ds-barre, .ds-page");
+      // Le cadre est cherché avant de vider la zone ; sans cadre, la page se comporte comme sans ancre.
+      const o = m ? document.querySelector<HTMLElement>(`.ds-cadre-out[data-voir="${m[1]}-${m[3]}"]`) : null;
       zone.replaceChildren();
-      if (!m) {
+      if (!m || !o) {
         reste.forEach((e) => (e.hidden = false));
         zone.hidden = true;
         document.title = titre;
         return;
       }
-      const o = document.querySelector<HTMLElement>(`.ds-cadre-out[data-voir="${m[1]}-${m[3]}"]`);
-      if (!o) return;
       // Les identifiants de la copie changent : un dégradé ou une découpe d'un SVG resterait sinon lié à l'original caché.
       const ids = [...o.querySelectorAll("[id]")].map((e) => e.id);
       let html = o.outerHTML;
@@ -37,7 +37,7 @@ export function Voir() {
       zone.append(cl);
       zone.hidden = false;
       reste.forEach((e) => (e.hidden = true));
-      document.title = `${LISTE_K[Number(m[2]) - 1]}, ${DS.titre}, MEGGA`;
+      document.title = `${LISTE_K[Number(m[2]) - 1]}, ${DS.titre}, ${DS.marque}`;
       document.dispatchEvent(new Event("ds:rendu"));
     };
     appliquer();

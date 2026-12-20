@@ -13,7 +13,8 @@ export function BasculeMode({ graphite }: { graphite: boolean }) {
     const u = new URL(location.href);
     if (v) u.searchParams.set("mode", "graphite");
     else u.searchParams.delete("mode");
-    history.replaceState(history.state, "", u);
+    // null, et non history.state : Next suit alors le changement d'adresse.
+    history.replaceState(null, "", u);
     document.dispatchEvent(new Event("ds:rendu"));
   };
   return (

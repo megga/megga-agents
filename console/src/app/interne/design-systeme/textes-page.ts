@@ -1,8 +1,14 @@
 // Les textes propres à la page de référence (sections, planches, légendes d'état). Les textes de l'onboarding sont dans
 // textes.ts, copiés de la pré-production.
+import { T } from "./textes";
 
 export const DS = {
   titre: "Design système",
+  marque: "MEGGA",
+  /** Le nom de chaque écran de l'onboarding sur la page, dans l'ordre (pp-1 à pp-8). */
+  ecrans: ["Créer mon compte", "Presque fini", "Votre métier", "Vos outils", "Votre clone", "Ses limites", "Portrait", "Votre essai"],
+  /** La case de l'écran 8, avec une espace insécable pour que « commence » ne reste pas seul en fin de ligne. */
+  toutDeSuiteCase: T.toutDeSuite.replace("service commence", "service\u00A0commence"),
   sections: [
     ["fondations", "Fondations"],
     ["regles", "Règles"],

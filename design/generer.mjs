@@ -3,12 +3,13 @@
 // Sans dépendance. genererCss est pure ; lancé en ligne de commande (node design/generer.mjs), le fichier écrit le CSS.
 // Noms, portée et correspondance avec --ob-* : design/README.md.
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const SOURCE = fileURLToPath(new URL("./tokens.json", import.meta.url));
 const CIBLE = fileURLToPath(new URL("../console/src/design/variables.css", import.meta.url));
 const CIBLE_MOUVEMENT = fileURLToPath(new URL("../console/src/design/mouvement.json", import.meta.url));
+const CIBLE_PROPOSITIONS = fileURLToPath(new URL("../console/src/design/propositions.json", import.meta.url));
 
 // Le préfixe des tailles de chaque groupe de primitives qui n'est pas une couleur. texte/<n> devient --ds-police-<n> :
 // --ds-texte-* nommerait une couleur de texte.
@@ -27,17 +28,32 @@ export function jetons(arbre, chemin = []) {
   return liste;
 }
 
-/** Le jeton qu'un alias {a.b.c} désigne, ou une erreur s'il n'existe pas. */
+/**
+ * Le jeton qu'un alias {primitives.a.b} désigne. Erreur claire si l'alias ne vise pas une primitive, s'il traverse une
+ * valeur (un jeton ou sa valeur brute au milieu du chemin), s'il n'a pas de cible ou s'il désigne un groupe.
+ */
 export function cible(arbre, alias) {
   const m = ALIAS.exec(alias);
   if (!m) throw new Error(`Alias mal formé : ${alias}`);
+  const cles = m[1].split(".");
+  if (cles[0] !== "primitives") throw new Error(`Alias hors des primitives : ${alias}`);
   let noeud = arbre;
-  for (const cle of m[1].split(".")) {
-    noeud = noeud?.[cle];
-    if (noeud === undefined) throw new Error(`Alias sans cible : ${alias}`);
+  for (const [k, cle] of cles.entries()) {
+    if (noeud === null || typeof noeud !== "object") throw new Error(`Alias sans cible : ${alias}`);
+    if (k > 0 && "$value" in noeud) throw new Error(`Alias qui traverse une valeur : ${alias}`);
+    if (!Object.hasOwn(noeud, cle)) throw new Error(`Alias sans cible : ${alias}`);
+    noeud = noeud[cle];
   }
+  if (noeud === null || typeof noeud !== "object") throw new Error(`Alias qui traverse une valeur : ${alias}`);
   if (!("$value" in noeud)) throw new Error(`Alias vers un groupe : ${alias}`);
   return noeud;
+}
+
+/** La cible d'un alias, dont le type doit être celui attendu (color pour une couleur, dimension pour une taille…). */
+export function cibleTypee(arbre, alias, type) {
+  const c = cible(arbre, alias);
+  if (type && c.$type !== type) throw new Error(`Alias de type ${c.$type} là où ${type} est attendu : ${alias}`);
+  return c;
 }
 
 export const estAlias = (v) => typeof v === "string" && ALIAS.test(v);
@@ -87,7 +103,7 @@ export function propose(jeton, mode) {
 /** Une valeur en CSS : un alias devient var(--…) de sa cible, une valeur brute s'écrit selon son type. */
 function valeurCss(arbre, index, v, type) {
   if (estAlias(v)) {
-    const nom = index.get(cible(arbre, v));
+    const nom = index.get(cibleTypee(arbre, v, type));
     if (!nom) throw new Error(`Alias vers un jeton sans nom CSS : ${v}`);
     return `var(${nom})`;
   }
@@ -239,9 +255,29 @@ export function genererMouvement(arbre) {
   return `${JSON.stringify(groupes, null, 2)}\n`;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+/**
+ * Les valeurs proposées, pour la page de référence : nom CSS → les modes où le jeton est proposé (clair, graphite), dans
+ * l'ordre de tokens.json. Seuls les jetons proposés dans au moins un mode y figurent. Pure, comme genererCss.
+ */
+export function genererPropositions(arbre) {
+  const liste = {};
+  for (const j of jetons(arbre)) {
+    if (j.chemin[0] === "styles" && j.jeton.$type === "typography") continue;
+    const modes = ["clair", "graphite"].filter((m) => propose(j.jeton, m));
+    if (modes.length) liste[nomCss(j)] = modes;
+  }
+  return `${JSON.stringify(liste, null, 2)}\n`;
+}
+
+// Lancé en ligne de commande, même par un chemin relatif ou un lien : on compare les chemins réels.
+const lance = () => {
+  try { return Boolean(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); }
+  catch { return false; }
+};
+if (lance()) {
   const arbre = JSON.parse(readFileSync(SOURCE, "utf8"));
   writeFileSync(CIBLE, genererCss(arbre));
   writeFileSync(CIBLE_MOUVEMENT, genererMouvement(arbre));
-  console.log(`Écrit : ${CIBLE}, ${CIBLE_MOUVEMENT}`);
+  writeFileSync(CIBLE_PROPOSITIONS, genererPropositions(arbre));
+  console.log(`Écrit : ${CIBLE}, ${CIBLE_MOUVEMENT}, ${CIBLE_PROPOSITIONS}`);
 }

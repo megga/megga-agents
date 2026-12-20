@@ -1,6 +1,6 @@
 # Design système MEGGA : les variables
 
-`tokens.json` porte les variables du fichier Figma du design système (EoXVImQ5m0JpTF9Eb5wXBI), au format DTCG : mêmes noms, mêmes valeurs, mêmes trois niveaux. `generer.mjs` en tire `console/src/design/variables.css` et `console/src/design/mouvement.json`.
+`tokens.json` porte les variables du fichier Figma du design système (EoXVImQ5m0JpTF9Eb5wXBI), au format DTCG : mêmes noms, mêmes valeurs, mêmes trois niveaux. `generer.mjs` en tire `console/src/design/variables.css`, `console/src/design/mouvement.json` et `console/src/design/propositions.json`.
 
 ```bash
 node design/generer.mjs
@@ -18,7 +18,7 @@ Le CSS généré ne se modifie jamais à la main. `console/tests/design-variable
 
 S'y ajoutent les `styles` de Figma : 14 styles de texte (`$type: typography`), écrits en classes `.ds-titre-56`, `.ds-corps-15-lache`…, et 3 dégradés (`$type: gradient`, angle dans `$extensions["com.megga.angle"]`) : `--ds-rose`, `--ds-eau`, `--ds-lilas`.
 
-Rôles et composants sont des alias (`{primitives.gris.F1F1F1}`) et s'écrivent `var(--ds-p-…)` : aucune valeur recopiée.
+Rôles et composants sont des alias (`{primitives.gris.F1F1F1}`) et s'écrivent `var(--ds-p-…)` : aucune valeur recopiée. Un alias qui ne vise pas une primitive, qui traverse une valeur ou dont la cible n'a pas le type attendu arrête le générateur avec un message.
 
 ## Les modes
 
@@ -31,13 +31,13 @@ Clair et Graphite sont deux modes des mêmes rôles. `$value` porte l'alias du c
 
 Rien ne s'applique sans attribut. `[data-ds]` porte les primitives, les composants et les dégradés ; `[data-ds="clair"]` et `[data-ds="graphite"]` portent les rôles de chaque mode. Seule la page de référence l'importe : chaque lot s'y raccorde quand il passe au design système.
 
-Un jeton absent de Figma porte `$extensions["com.megga.statut"] = "proposé"` et le dit dans sa description ; le CSS le marque `/* proposé */`. Quand seule la valeur d'un mode est à trancher, le statut se pose par mode : `{"graphite": "proposé"}` (c'est le cas de `fond/selection` et de `texte/lien-action`, dont le Clair vient de la pré-production). Le CSS ne marque alors que le bloc de ce mode. `propose(jeton, mode)` dans `generer.mjs` dit si une valeur l'est.
+Un jeton absent de Figma porte `$extensions["com.megga.statut"] = "proposé"` et le dit dans sa description ; le CSS le marque `/* proposé */`. Quand seule la valeur d'un mode est à trancher, le statut se pose par mode : `{"graphite": "proposé"}` (c'est le cas de `fond/selection` et de `texte/lien-action`, dont le Clair vient de la pré-production). Le CSS ne marque alors que le bloc de ce mode. `propose(jeton, mode)` dans `generer.mjs` dit si une valeur l'est ; `propositions.json` en donne la liste par variable CSS et par mode, et la page de référence pose ses étiquettes « proposé » d'après elle.
 
 `--ds-voile` (le voile plein des fenêtres, proposé dans les deux modes) et `--ds-sur-degrade` (logo et titre posés sur les dégradés, l'encre dans les deux modes, à ajouter dans Figma) sont venus avec la page de référence.
 
 Les styles de texte écrivent `font-family: var(--ds-famille, Poppins, system-ui, sans-serif)` : next/font donne à la police un nom haché, la page qui charge Poppins pose donc `--ds-famille` sur son conteneur.
 
-La page de référence, qui montre tout cela en Clair et en Graphite, est `console/src/app/interne/design-systeme/` (en local seulement : le Worker refuse `/interne/` venu d'Internet). `#voir-pp-<n>-<1440|390>` y montre un seul écran de l'onboarding à sa taille réelle, `?mode=graphite` en option.
+La page de référence, qui montre tout cela en Clair et en Graphite, est `console/src/app/interne/design-systeme/` (en local seulement : le Worker refuse `/interne/` venu d'Internet ; en production, la page répond 404 sauf si `MEGGA_PAGE_DESIGN_SYSTEME=1`). `#voir-pp-<n>-<1440|390>` y montre un seul écran de l'onboarding à sa taille réelle, `?mode=graphite` en option.
 
 ## La correspondance avec l'onboarding (`--ob-*`)
 

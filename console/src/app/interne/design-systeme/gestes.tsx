@@ -140,7 +140,8 @@ export function Gestes() {
 
     const rendu = () => { poserTout(); defilements(); couleurs(); };
     rendu();
-    void document.fonts?.ready.then(rendu);
+    let monte = true;
+    void document.fonts?.ready.then(() => { if (monte) rendu(); });
     addEventListener("load", rendu);
     document.addEventListener("ds:rendu", rendu);
     $$("[data-radio]").forEach(roving);
@@ -231,6 +232,7 @@ export function Gestes() {
     document.addEventListener("change", change);
     document.addEventListener("focusout", sortie);
     return () => {
+      monte = false;
       ro.disconnect(); io.disconnect(); nav.disconnect();
       removeEventListener("load", rendu);
       document.removeEventListener("ds:rendu", rendu);

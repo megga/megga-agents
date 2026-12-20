@@ -4,6 +4,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import LISTE from "@/design/mouvement.json";
 import { Ic } from "./icones";
+import { BARRES, barreDuree } from "./noms";
 import { Lg } from "./pieces";
 import { T } from "./textes";
 import { DS } from "./textes-page";
@@ -11,7 +12,6 @@ import { MV, type Demo, type Fiche } from "./textes-mouvement";
 
 const D = MV.d;
 // Les hauteurs des quatre barres de la dictée, de --h à --h2 (PP l.433) ; leurs durées sont des jetons.
-const BARRES = [[0.5, 1], [1, 0.45], [0.7, 0.95], [0.35, 0.75]] as const;
 const JETONS = LISTE as Record<string, string[]>;
 
 const Rejouer = () => (
@@ -55,7 +55,7 @@ const DEMOS: Record<Demo, () => ReactNode> = {
   egaliseur: () => (
     <button type="button" className="ds-micro ds-mv-ega" aria-pressed="false" aria-label={T.dicter} data-micro="" data-mv-continu="">
       <b><Ic n="microphone" /><span className="ds-barres" aria-hidden="true">
-        {BARRES.map(([h, h2], k) => <i key={k} style={{ "--h": h, "--h2": h2, "--d": `calc(var(--ds-mouvement-onboarding-egaliseur-barre-${k + 1}) * var(--k))` } as CSSProperties} />)}
+        {BARRES.map(([h, h2], k) => <i key={k} style={{ "--h": h, "--h2": h2, "--d": `calc(var(${barreDuree(k)}) * var(--k))` } as CSSProperties} />)}
       </span></b>
     </button>
   ),

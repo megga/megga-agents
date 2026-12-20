@@ -46,7 +46,8 @@ export function MouvementGestes() {
   useEffect(() => {
     /* Les animations continues des pièces (chargement, dictée), partout dans la page : seulement dans l'écran */
     const pieces = new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle("joue", e.isIntersecting)));
-    const observerPieces = () => $$(".ds-mvt, .ds-barres").filter((e) => !e.closest("[data-mv-continu]")).forEach((e) => pieces.observe(e));
+    // Les copies de .ds-voir sont remplacées à chaque ancre : elles ne sont pas observées, pour ne rien garder de détaché.
+    const observerPieces = () => $$(".ds-mvt, .ds-barres").filter((e) => !e.closest("[data-mv-continu], .ds-voir")).forEach((e) => pieces.observe(e));
     observerPieces();
     document.addEventListener("ds:rendu", observerPieces);
     const finPieces = () => { pieces.disconnect(); document.removeEventListener("ds:rendu", observerPieces); };
@@ -161,7 +162,8 @@ export function MouvementGestes() {
       });
       void liste.offsetWidth;
       requestAnimationFrame(() => autres.forEach((c) => { c.classList.add("resserre"); c.style.transform = ""; }));
-      window.setTimeout(() => carte.remove(), ms(liste, "--ds-mouvement-logiciel-retrait-duree-sortie"));
+      if (!minuteurs.has(liste)) minuteurs.set(liste, []);
+      plus(liste, () => carte.remove(), ms(liste, "--ds-mouvement-logiciel-retrait-duree-sortie"));
     };
 
     const recevoir = (b: HTMLElement) => {
@@ -193,7 +195,7 @@ export function MouvementGestes() {
       if (act === "reduit") { reduit(b.getAttribute("aria-pressed") !== "true"); return; }
       if (act === "rejouer") {
         const liste = demo?.querySelector(".ds-mv-cartes");
-        if (liste) { liste.innerHTML = modeles.get(liste) ?? liste.innerHTML; return; }
+        if (liste) { annuler(liste); liste.innerHTML = modeles.get(liste) ?? liste.innerHTML; return; }
         const c = demo?.querySelector(".ds-mv-cible");
         if (c) rejouer(c);
         return;

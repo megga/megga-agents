@@ -3,6 +3,7 @@
 // qui écoute le document comme la PP. `p` est le préfixe des identifiants internes, unique par copie (PP l.538).
 import type { ReactNode } from "react";
 import { Ic, type NomIcone } from "./icones";
+import { BARRES, barreDuree } from "./noms";
 import SVGS from "./svgs.json";
 import {
   AF, af, FAMILLES, INFOS, MASC, NOMBRE_INTEGRATIONS, OFFRES, OUTILS, PAYS, PP, REGLES, SURES, T, type NomLogo,
@@ -166,8 +167,6 @@ export function Pays({ p, ferme, fxBouton, fxCherche, survol, actif, choisi, vid
   );
 }
 
-// Les hauteurs des barres (PP l.433) ; leurs durées sont les jetons --ds-mouvement-onboarding-egaliseur-barre-1 à 4.
-const BARRES: [number, number, string][] = [1, 2, 3, 4].map((k, i) => [[0.5, 1, 0.7, 0.35][i], [1, 0.45, 0.95, 0.75][i], `var(--ds-mouvement-onboarding-egaliseur-barre-${k})`]);
 
 /** Écran 3 : la dictée (C.metier, l.432). v : pret, ecoute, transcription, corrige, refuse. */
 export function Dictee({ v = "pret", cls, fxMicro }: { v?: "pret" | "ecoute" | "transcription" | "corrige" | "refuse"; cls?: string; fxMicro?: string }) {
@@ -195,7 +194,7 @@ export function Dictee({ v = "pret", cls, fxMicro }: { v?: "pret" | "ecoute" | "
           <b>
             <Ic n={ic} />
             <span className="ds-barres" aria-hidden="true">
-              {BARRES.map(([h, h2, d], k) => <i key={k} style={{ "--h": h, "--h2": h2, "--d": d } as React.CSSProperties} />)}
+              {BARRES.map(([h, h2], k) => <i key={k} style={{ "--h": h, "--h2": h2, "--d": `var(${barreDuree(k)})` } as React.CSSProperties} />)}
             </span>
           </b>
         </button>

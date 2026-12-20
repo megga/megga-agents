@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { FAMILLES, LISTE_K, MASC, OFFRES, OUTILS, PAYS, REGLES, SURES, T } from "../src/app/interne/design-systeme/textes";
 import { DS } from "../src/app/interne/design-systeme/textes-page";
 import { MV } from "../src/app/interne/design-systeme/textes-mouvement";
+import { nomsConstruits } from "../src/app/interne/design-systeme/noms";
 import LISTE from "../src/design/mouvement.json";
 
 /**
@@ -21,6 +22,14 @@ describe("la page du design système", () => {
   it("n'écrit aucune couleur dans les composants : les couleurs sont des variables", () => {
     for (const f of fichiers.filter((x) => x.endsWith(".tsx"))) expect(lire(f), f).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
     expect(lire("ds.css")).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
+  });
+
+  it("chaque nom de variable que la page construit (couleurs, agents, espaces, rayons, icônes, barres) existe", () => {
+    const css = readFileSync(new URL("../src/design/variables.css", import.meta.url), "utf8");
+    const definis = new Set([...css.matchAll(/^\s*(--ds-[\w-]+):/gm)].map((m) => m[1]));
+    const noms = nomsConstruits();
+    expect(noms.length).toBeGreaterThan(80);
+    for (const n of noms) expect(definis.has(n), n).toBe(true);
   });
 
   it("ne dessine d'ombre qu'en trait intérieur de 1 px", () => {

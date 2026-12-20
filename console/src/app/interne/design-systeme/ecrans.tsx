@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Ic } from "./icones";
 import { Case, Clone, Essai, Logo, Oauth, Outils, Pays, Portrait, Regles, Accords, Dictee } from "./pieces";
 import { AF, LISTE_K, PP, T } from "./textes";
+import { DS } from "./textes-page";
 
 export type Ecran = {
   id: string;
@@ -24,20 +25,20 @@ export type Ecran = {
   passees?: number[];
 };
 
-const BRUT: Omit<Ecran, "i">[] = [
-  { id: "pp-1", n: "Créer mon compte", t: T.creer, c: (p) => <Oauth p={p} />, pied: [T.deja, 0, null] },
-  { id: "pp-2", n: "Presque fini", t: T.presqueFini, c: (p) => <><Pays p={p} /><Accords /></>, pied: [0, 0, T.continuer], off: true, requis: "presque" },
-  { id: "pp-3", n: "Votre métier", t: T.travailTitre, c: () => <Dictee />, pied: [0, 1, T.continuer], p: "eau", haute: true, off: true, requis: "metier" },
-  { id: "pp-4", n: "Vos outils", t: T.outilsTitre, c: (p) => <Outils p={p} />, pied: [0, 1, T.continuer], p: "lilas" },
-  { id: "pp-5", n: "Votre clone", t: T.choisirClone, c: (p) => <Clone p={p} />, pied: [T.importer, 0, T.continuer], p: "lilas" },
-  { id: "pp-6", n: "Ses limites", t: T.reglesTitre, c: () => <Regles fams={["agenda"]} />, pied: [0, 1, T.continuer], annot: PP.annot6 },
-  { id: "pp-7", n: "Portrait", t: AF, c: (p) => <Portrait p={p} />, pied: [0, 0, T.continuer] },
+const BRUT: Omit<Ecran, "i" | "n">[] = [
+  { id: "pp-1", t: T.creer, c: (p) => <Oauth p={p} />, pied: [T.deja, 0, null] },
+  { id: "pp-2", t: T.presqueFini, c: (p) => <><Pays p={p} /><Accords /></>, pied: [0, 0, T.continuer], off: true, requis: "presque" },
+  { id: "pp-3", t: T.travailTitre, c: () => <Dictee />, pied: [0, 1, T.continuer], p: "eau", haute: true, off: true, requis: "metier" },
+  { id: "pp-4", t: T.outilsTitre, c: (p) => <Outils p={p} />, pied: [0, 1, T.continuer], p: "lilas" },
+  { id: "pp-5", t: T.choisirClone, c: (p) => <Clone p={p} />, pied: [T.importer, 0, T.continuer], p: "lilas" },
+  { id: "pp-6", t: T.reglesTitre, c: () => <Regles fams={["agenda"]} />, pied: [0, 1, T.continuer], annot: PP.annot6 },
+  { id: "pp-7", t: AF, c: (p) => <Portrait p={p} />, pied: [0, 0, T.continuer] },
   {
-    id: "pp-8", n: "Votre essai", t: T.essai, c: (p) => <Essai p={p} />, pied: [0, 0, T.essayer("Pro")],
-    piedCase: T.toutDeSuite.replace("service commence", "service\u00A0commence"), p: "eau", annot: PP.annot8,
+    id: "pp-8", t: T.essai, c: (p) => <Essai p={p} />, pied: [0, 0, T.essayer("Pro")],
+    piedCase: DS.toutDeSuiteCase, p: "eau", annot: PP.annot8,
   },
 ];
-export const K: Ecran[] = BRUT.map((e, i) => ({ ...e, i }));
+export const K: Ecran[] = BRUT.map((e, i) => ({ ...e, n: DS.ecrans[i], i }));
 
 /** La liste des étapes ; à 390 (tel), masquée pour l'œil et sans boutons (l.512 à 527). */
 export function Etapes({ s, tel }: { s: Pick<Ecran, "i" | "survol" | "focus" | "passees">; tel?: boolean }) {

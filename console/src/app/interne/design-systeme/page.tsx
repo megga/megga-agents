@@ -1,6 +1,7 @@
 // La page interne de référence du design système MEGGA (/interne/design-systeme) : fondations, règles, composants dans
 // tous leurs états, mouvement, pièces du logiciel et les huit écrans de l'onboarding. Hors d'Internet : le Worker refuse /interne/.
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import "@/design/variables.css";
 import "./ds.css";
 import { poppins } from "@/app/admin/police";
@@ -21,6 +22,8 @@ export const instant = false;
 export const metadata: Metadata = { title: DS.titre, robots: { index: false, follow: false } };
 
 export default async function Page({ searchParams }: PageProps<"/interne/design-systeme">) {
+  // En production, la page n'existe que si MEGGA_PAGE_DESIGN_SYSTEME vaut 1 (design/README.md), en plus du refus du Worker.
+  if (process.env.NODE_ENV === "production" && process.env.MEGGA_PAGE_DESIGN_SYSTEME !== "1") notFound();
   const { mode } = await searchParams;
   const graphite = mode === "graphite";
   const [fondations, regles, composants, mouvement, logiciel, onboarding] = DS.sections;
