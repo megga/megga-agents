@@ -4,14 +4,17 @@ import { lireSession, refusDe, type ReponseDictee } from "@/lib/clone-dictee";
 import { titulaireDuCompte } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 
-// La dictée de l'écran 3 (lot O4) : un jeton de la transcription en direct pour une tranche d'une minute (POST /dictee/jeton
+// La dictée de l'écran 3 (lot O4) : un jeton de la transcription en direct pour une tranche de 30 s (POST /dictee/jeton
 // de la porte, clone/src/porte/dictee.ts), demandé avec l'adresse du visiteur (auCloneDepuis), jamais avec celle du serveur.
 // Le navigateur ne reçoit que l'adresse de la session, relue, et ses secondes ; ou le genre du refus. Aucun corps n'est lu :
 // la durée d'une tranche est fixée ici.
 
 const SANS_CACHE = { "cache-control": "no-store" };
-/** Chaque jeton réserve sa durée entière : une minute à la fois, une autre si la personne parle encore. */
-const SECONDES = 60;
+/**
+ * Chaque jeton réserve sa durée entière : 30 s à la fois, une autre si la personne parle encore. Des démarrages courts
+ * entament moins les plafonds du compte et de l'adresse (relecture du 20.12.2026).
+ */
+const SECONDES = 30;
 
 const rendre = (corps: ReponseDictee, statut: number) => Response.json(corps, { status: statut, headers: SANS_CACHE });
 

@@ -251,6 +251,24 @@ test("quitter l'écran pendant l'écoute coupe le micro et ferme la socket", asy
   await expect(dicter(page)).toHaveAttribute("aria-pressed", "false");
 });
 
+test("« Continuer » pendant l'écoute garde la phrase en cours", async () => {
+  await ecranNeuf();
+  const s = await fausseTranscription(page);
+  await jetons(page);
+  s.scenario[0] = (ws) => {
+    ws.send(valide("Je suis graphiste."));
+    setTimeout(() => ws.send(partiel("à Lausanne")), 200);
+  };
+  await dicter(page).click();
+  await expect(page.locator(".ob-prov")).toHaveText("à Lausanne");
+  await continuer(page).click();
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas/outils`);
+  await expect.poll(() => s.fermees).toBe(1);
+  await page.goBack();
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas/metier`);
+  await expect(champ(page)).toHaveValue("Je suis graphiste. à Lausanne");
+});
+
 for (const [nom, status, refus, ligne] of [
   ["plafond du compte", 429, "compte", "[à fournir\u00a0: plafond du compte]"],
   ["plafond de l'adresse", 429, "adresse", "[à fournir\u00a0: plafond de l'adresse]"],

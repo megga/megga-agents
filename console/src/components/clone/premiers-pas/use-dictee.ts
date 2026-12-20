@@ -64,7 +64,7 @@ export function useDictee({ utilisateur, texte, ecrire }: { utilisateur: string;
   const courant = useRef(etat);
   const ici = useRef<Ecoute | null>(null);
   /** Les sockets qui rendent encore la dernière phrase après l'arrêt au bouton. */
-  const finales = useRef(new Set<WebSocket>());
+  const finales = useRef(new Map<WebSocket, ReturnType<typeof setTimeout>>());
   const monte = useRef(true);
   const barresDom = useRef<(HTMLElement | null)[]>([]);
   const ecrireRef = useRef(ecrire);
@@ -108,7 +108,6 @@ export function useDictee({ utilisateur, texte, ecrire }: { utilisateur: string;
     if (!finale || !e.ouverte || ws.readyState !== WebSocket.OPEN) return ws.close();
     if (reste) ws.send(morceau(reste));
     ws.send(morceau(null, true));
-    finales.current.add(ws);
     const fermer = () => {
       clearTimeout(attente);
       finales.current.delete(ws);
@@ -117,6 +116,7 @@ export function useDictee({ utilisateur, texte, ecrire }: { utilisateur: string;
       moteur.current.faire({ type: "fin-attente", session: e.session });
     };
     const attente = setTimeout(fermer, ATTENTE_FINALE_MS);
+    finales.current.set(ws, attente);
     ws.onmessage = (m) => {
       const x = lireMessage(m.data);
       if (x.type !== "valide") return;
@@ -129,6 +129,8 @@ export function useDictee({ utilisateur, texte, ecrire }: { utilisateur: string;
   /** Une tranche : un jeton, puis une socket ; à sa fermeture, une autre si la personne parle encore. */
   async function trancher(e: Ecoute) {
     const { faire } = moteur.current;
+    // L'écoute finie entre-temps (le champ plein, l'arrêt) : aucun jeton de plus.
+    if (!actif(e)) return;
     e.abandon = new AbortController();
     const r = await appeler(utilisateur, "/api/clone/premiers-pas/dictee", { method: "POST", signal: e.abandon.signal });
     const corps = r ? await r.json().catch(() => null) : null;
@@ -171,7 +173,7 @@ export function useDictee({ utilisateur, texte, ecrire }: { utilisateur: string;
       const voixRecente = performance.now() - e.derniereVoix < VOIX_RECENTE_MS;
       if (relancer({ phase: courant.current.phase, voixRecente, tranches: e.tranches })) {
         faire({ type: "tranche", session: e.session });
-        void trancher(e);
+        if (ecoute(courant.current.phase)) void trancher(e);
       } else faire({ type: "arret", session: e.session });
     };
   }
@@ -279,7 +281,8 @@ export function useDictee({ utilisateur, texte, ecrire }: { utilisateur: string;
     return () => {
       monte.current = false;
       if (ici.current) arreter(ici.current, false);
-      for (const ws of sockets) {
+      for (const [ws, minuterie] of sockets) {
+        clearTimeout(minuterie);
         ws.onmessage = ws.onclose = null;
         ws.close();
       }
@@ -293,9 +296,18 @@ export function useDictee({ utilisateur, texte, ecrire }: { utilisateur: string;
     moteur.current.faire({ type: "saisie", texte: v });
     ecrireRef.current(v);
   }, []);
+  /**
+   * « Continuer » pendant l'écoute : la phrase en cours entre dans le texte, l'écoute s'arrête, et le texte complet est rendu
+   * (les réponses de ce rendu ne l'ont pas encore).
+   */
+  const clore = useCallback((): string => {
+    const e = courant.current;
+    if (ecoute(e.phase)) moteur.current.faire({ type: "arret", session: e.session });
+    return courant.current.texte;
+  }, []);
   const barre = useCallback((i: number) => (el: HTMLElement | null) => {
     barresDom.current[i] = el;
   }, []);
 
-  return { etat, cliquer, saisir, barre };
+  return { etat, cliquer, saisir, clore, barre };
 }

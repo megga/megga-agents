@@ -17,7 +17,7 @@ export type Phase = "pret" | "ecoute" | "transcription" | "corrige" | "refuse" |
 export type RefusDictee = "compte" | "adresse" | "indisponible";
 
 /** La durée d'une tranche : chaque jeton vaut une minute, une autre est demandée si la personne parle encore. */
-export const SECONDES_TRANCHE = 60;
+export const SECONDES_TRANCHE = 30;
 /** La voix entendue depuis moins de 3 s à la fin d'une tranche : la personne parle encore, une autre tranche s'ouvre. */
 export const VOIX_RECENTE_MS = 3_000;
 /** Au plus 15 tranches de suite (15 minutes) : au-delà, l'écoute s'arrête, comme à la fin d'une tranche silencieuse. */
@@ -122,9 +122,13 @@ export function transition(e: EtatDictee, ev: Evenement): EtatDictee {
       const texte = joindre(e.attente.avant, ev.texte);
       return { ...e, texte, attente: null, phase: eteint(e.phase) ? e.phase : apres(texte) };
     }
-    case "tranche":
+    case "tranche": {
       if (!cette || !enCours) return e;
-      return { ...e, texte: joindre(e.texte, e.provisoire), provisoire: "" };
+      const texte = joindre(e.texte, e.provisoire);
+      // Le champ plein à la fin d'une tranche : l'écoute s'arrête, aucune autre tranche n'est demandée.
+      if (plein(texte)) return { ...e, phase: "corrige", texte, provisoire: "", attente: null };
+      return { ...e, texte, provisoire: "" };
+    }
     case "arret":
       if (!cette || !enCours) return e;
       return arreter(e, null, false);
@@ -183,7 +187,8 @@ export function lireMessage(brut: unknown): Message {
   } catch {
     return { type: "autre" };
   }
-  const t = typeof m?.message_type === "string" ? m.message_type : "";
+  if (!m || typeof m !== "object") return { type: "autre" };
+  const t = typeof m.message_type === "string" ? m.message_type : "";
   const texte = typeof m.text === "string" ? m.text : "";
   if (t === "partial_transcript") return { type: "partiel", texte };
   if (t === "committed_transcript") return { type: "valide", texte };

@@ -298,9 +298,10 @@ export function Travail({ utilisateur, texte, ecrire, passer, continuer }: {
   texte: string;
   ecrire: (v: string) => void;
   passer: () => void;
-  continuer: () => void;
+  /** Le texte complet, la phrase en cours comprise quand « Continuer » arrive pendant l'écoute. */
+  continuer: (travail: string) => void;
 }) {
-  const { etat, cliquer, saisir, barre } = useDictee({ utilisateur, texte, ecrire });
+  const { etat, cliquer, saisir, clore, barre } = useDictee({ utilisateur, texte, ecrire });
   const enEcoute = ecoute(etat.phase);
   const horsService = eteint(etat.phase);
   const ligne = LIGNE_DU_REFUS[etat.phase];
@@ -337,7 +338,7 @@ export function Travail({ utilisateur, texte, ecrire, passer, continuer }: {
       haute
       pied={
         <Pied passer={<LienDiscret onClick={passer}>{TC.passer}</LienDiscret>}>
-          <Bouton eteint={vide} onClick={continuer}>
+          <Bouton eteint={vide} onClick={() => continuer(clore())}>
             {TC.continuer}
           </Bouton>
         </Pied>

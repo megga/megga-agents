@@ -38,13 +38,13 @@ vi.mock("@/lib/clone-session", () => {
 const JETON = "jeton_essai-123456";
 const ADRESSE = `wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=scribe_v2_realtime&audio_format=pcm_16000&commit_strategy=vad&token=${JETON}`;
 type Appel = { chemin: string; corps?: unknown; entetes: Headers };
-const porte = { appels: [] as Appel[], reponse: () => Response.json({ jeton: JETON, adresse: ADRESSE, secondes: 60, reste: { compte: 240 } }) };
+const porte = { appels: [] as Appel[], reponse: () => Response.json({ jeton: JETON, adresse: ADRESSE, secondes: 30, reste: { compte: 240 } }) };
 
 beforeEach(() => {
   oublierSessions();
   etat.titulaire = "t_essai";
   porte.appels.length = 0;
-  porte.reponse = () => Response.json({ jeton: JETON, adresse: ADRESSE, secondes: 60, reste: { compte: 240 } });
+  porte.reponse = () => Response.json({ jeton: JETON, adresse: ADRESSE, secondes: 30, reste: { compte: 240 } });
   vi.stubEnv("CLONE_URL", "http://porte.test");
   vi.stubEnv("CLONE_JETON", "jeton-de-la-console-des-essais-32-caracteres-au-moins");
   vi.stubEnv("BETTER_AUTH_URL", "https://console.megga.ai");
@@ -89,14 +89,14 @@ describe("la route du jeton de la dictée", () => {
     expect(porte.appels).toHaveLength(0);
   });
 
-  it("demande une tranche d'une minute avec l'adresse du visiteur, et rend l'adresse et les secondes, rien d'autre", async () => {
+  it("demande une tranche de 30 s avec l'adresse du visiteur, et rend l'adresse et les secondes, rien d'autre", async () => {
     const x = await demander(requete({ adresse: "203.0.113.7" }));
     expect(x.status).toBe(200);
     expect(x.headers.get("cache-control")).toBe("no-store");
-    expect(await x.json()).toEqual({ adresse: ADRESSE, secondes: 60 });
+    expect(await x.json()).toEqual({ adresse: ADRESSE, secondes: 30 });
     expect(porte.appels).toHaveLength(1);
     expect(porte.appels[0].chemin).toBe("POST /dictee/jeton");
-    expect(porte.appels[0].corps).toEqual({ secondes: 60 });
+    expect(porte.appels[0].corps).toEqual({ secondes: 30 });
     // auCloneDepuis : l'adresse relayée, signée, lue dans les en-têtes de la requête reçue.
     const h = porte.appels[0].entetes;
     expect(h.get("x-megga-adresse-client")).toBe("203.0.113.7");
@@ -136,17 +136,17 @@ describe("la route du jeton de la dictée", () => {
 
   it("refuse une réponse de la porte qui n'a pas la forme attendue", async () => {
     const mauvaises: unknown[] = [
-      { adresse: ADRESSE.replace("wss://", "ws://"), secondes: 60 },
-      { adresse: ADRESSE.replace("api.elevenlabs.io", "api.elevenlabs.io.ailleurs.exemple"), secondes: 60 },
-      { adresse: `${ADRESSE}&autre=1`, secondes: 60 },
-      { adresse: ADRESSE.replace("commit_strategy=vad", "commit_strategy=manual"), secondes: 60 },
-      { adresse: ADRESSE.replace(JETON, "court"), secondes: 60 },
-      { adresse: `${ADRESSE}#x`, secondes: 60 },
-      { adresse: ADRESSE, secondes: 601 },
+      { adresse: ADRESSE.replace("wss://", "ws://"), secondes: 30 },
+      { adresse: ADRESSE.replace("api.elevenlabs.io", "api.elevenlabs.io.ailleurs.exemple"), secondes: 30 },
+      { adresse: `${ADRESSE}&autre=1`, secondes: 30 },
+      { adresse: ADRESSE.replace("commit_strategy=vad", "commit_strategy=manual"), secondes: 30 },
+      { adresse: ADRESSE.replace(JETON, "court"), secondes: 30 },
+      { adresse: `${ADRESSE}#x`, secondes: 30 },
+      { adresse: ADRESSE, secondes: 301 },
       { adresse: ADRESSE, secondes: 9 },
       { adresse: ADRESSE, secondes: "60" },
       { adresse: ADRESSE },
-      { secondes: 60 },
+      { secondes: 30 },
       [],
     ];
     for (const m of mauvaises) {
@@ -261,6 +261,11 @@ describe("la machine d'état du bouton « Dicter »", () => {
     const plein = etatInitial("a".repeat(LIMITES.travail));
     expect(transition(plein, { type: "clic" })).toBe(plein);
     expect(joindre("a".repeat(LIMITES.travail), "b")).toHaveLength(LIMITES.travail);
+    // Le champ plein à la fin d'une tranche : l'écoute s'arrête, aucune autre tranche (relancer le refuse).
+    const fin = transition({ phase: "transcription", session: 1, texte: presque, provisoire: "x".repeat(20), attente: null }, { type: "tranche", session: 1 });
+    expect(fin.phase).toBe("corrige");
+    expect(fin.texte).toHaveLength(LIMITES.travail);
+    expect(relancer({ phase: fin.phase, voixRecente: true, tranches: 1 })).toBe(false);
   });
 
   it("joindre sépare d'une espace, sans en doubler", () => {
@@ -273,8 +278,8 @@ describe("la machine d'état du bouton « Dicter »", () => {
 
 describe("le protocole de la transcription en direct", () => {
   it("lit la réponse de la route : une socket chiffrée et ses secondes, ou le refus", () => {
-    expect(lireJeton(200, { adresse: ADRESSE, secondes: 60 })).toEqual({ adresse: ADRESSE, secondes: 60 });
-    expect(lireJeton(200, { adresse: "https://ailleurs", secondes: 60 })).toEqual({ refus: "indisponible" });
+    expect(lireJeton(200, { adresse: ADRESSE, secondes: 30 })).toEqual({ adresse: ADRESSE, secondes: 30 });
+    expect(lireJeton(200, { adresse: "https://ailleurs", secondes: 30 })).toEqual({ refus: "indisponible" });
     expect(lireJeton(200, { adresse: ADRESSE, secondes: 0 })).toEqual({ refus: "indisponible" });
     expect(lireJeton(429, { refus: "compte" })).toEqual({ refus: "compte" });
     expect(lireJeton(429, { refus: "adresse" })).toEqual({ refus: "adresse" });
@@ -285,6 +290,8 @@ describe("le protocole de la transcription en direct", () => {
   it("lit les messages du service", () => {
     expect(lireMessage(JSON.stringify({ message_type: "partial_transcript", text: "Je" }))).toEqual({ type: "partiel", texte: "Je" });
     expect(lireMessage(JSON.stringify({ message_type: "committed_transcript", text: "Je suis." }))).toEqual({ type: "valide", texte: "Je suis." });
+    expect(lireMessage("null")).toEqual({ type: "autre" });
+    expect(lireMessage("3")).toEqual({ type: "autre" });
     expect(lireMessage(JSON.stringify({ message_type: "session_started", session_id: "x" }))).toEqual({ type: "autre" });
     expect(lireMessage(JSON.stringify({ message_type: "session_time_limit_exceeded", error: "x" }))).toEqual({ type: "fin" });
     for (const t of ["auth_error", "quota_exceeded", "rate_limited", "transcriber_error", "error"]) expect(lireMessage(JSON.stringify({ message_type: t, error: "x" }))).toEqual({ type: "panne" });
