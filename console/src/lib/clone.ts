@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { effacerUnCompte } from "../../amorce/compte.mjs";
 import type { ThemeCourriel } from "./clone-theme";
 import type { Base } from "./donnees/base";
@@ -259,12 +259,26 @@ export function auCloneFormulaire<T>(titulaire: string, chemin: string, formulai
 
 /**
  * L'adresse du visiteur relayée à la porte, qui la voit sinon comme celle de ce serveur, la même pour tous : dans
- * ENTETE_ADRESSE_CLIENT, avec le jeton de la console dans ENTETE_JETON_CONSOLE, sans lequel la porte l'ignore
- * (clone/src/porte/debit.ts, adresseDe). Seulement pour les appels où elle compte (un plafond par adresse) ; jamais rendue au
+ * ENTETE_ADRESSE_CLIENT, signée (clone/src/porte/dictee.ts, relayee) : l'instant en ms dans ENTETE_ADRESSE_LE, et
+ * HMAC-SHA256 hexadécimal de CLONE_JETON sur « dictee-adresse:<adresse>:<instant> » dans ENTETE_ADRESSE_SIGNATURE. Le jeton
+ * lui-même ne part pas ; la porte refuse une signature de plus de 60 s. Seulement pour la dictée ; jamais rendue au
  * navigateur ni écrite au journal.
  */
 export const ENTETE_ADRESSE_CLIENT = "x-megga-adresse-client";
-export const ENTETE_JETON_CONSOLE = "x-megga-console";
+export const ENTETE_ADRESSE_LE = "x-megga-adresse-le";
+export const ENTETE_ADRESSE_SIGNATURE = "x-megga-adresse-signature";
+
+/** Les trois en-têtes de l'adresse relayée, signés avec le jeton de la console ; aucun sans jeton. */
+export function entetesAdresse(adresse: string, env: Env = process.env, maintenant = Date.now()): Record<string, string> {
+  const jeton = env.CLONE_JETON;
+  if (!jeton) return {};
+  const le = String(maintenant);
+  return {
+    [ENTETE_ADRESSE_CLIENT]: adresse,
+    [ENTETE_ADRESSE_LE]: le,
+    [ENTETE_ADRESSE_SIGNATURE]: createHmac("sha256", jeton).update(`dictee-adresse:${adresse}:${le}`).digest("hex"),
+  };
+}
 
 /**
  * L'adresse du visiteur, lue dans x-forwarded-for, que seul le Worker d'hébergement écrit (cf-connecting-ip ; il l'efface
@@ -278,8 +292,8 @@ export function adresseDuClient(entetes: Headers): string | undefined {
 
 /**
  * Un appel au clone d'un titulaire, comme auClone, qui relaie l'adresse du visiteur (adresseDuClient de `entetes`, ceux de
- * la requête reçue : requete.headers, ou headers() de next/headers) : pour les routes de la porte bornées par adresse (la
- * dictée, POST /dictee/jeton). Sans adresse, l'appel part sans les deux en-têtes.
+ * la requête reçue : requete.headers, ou headers() de next/headers) : pour la dictée (POST /dictee/jeton), bornée par
+ * adresse. Sans adresse, l'appel part sans les en-têtes, et la porte refuse la dictée (sans_adresse).
  */
 export function auCloneDepuis<T>(titulaire: string, chemin: string, corps: unknown, entetes: Headers, env: Env = process.env, delaiMs = 20_000): Promise<T> {
   return appel<T>(titulaire, chemin, corps, { env, delaiMs, adresse: adresseDuClient(entetes) });
@@ -304,13 +318,14 @@ async function appel<T>(titulaire: string, chemin: string, corps: unknown, o: { 
 /** La réponse brute du clone à un appel au nom du titulaire, sa session redemandée une fois si elle est refusée. */
 async function reponseDuClone(titulaire: string, chemin: string, corps: unknown, o: { env: Env; delaiMs: number; methode?: "PUT" | "DELETE"; forte?: number; adresse?: string }): Promise<Response> {
   const { env, delaiMs, methode, forte, adresse } = o;
-  const relais: Record<string, string> = adresse ? { [ENTETE_ADRESSE_CLIENT]: adresse, [ENTETE_JETON_CONSOLE]: env.CLONE_JETON ?? "" } : {};
+  // Signés à chaque envoi : une session redemandée repart avec un instant neuf.
+  const relais = () => (adresse ? entetesAdresse(adresse, env) : {});
   // Un formulaire part tel quel : fetch pose son type, avec sa frontière ; il se relit à l'identique si la session est redemandée.
   const formulaire = corps instanceof FormData;
   const appeler = (jeton: string) =>
     fetch(`${env.CLONE_URL!.replace(/\/+$/, "")}${chemin}`, {
       method: methode ?? (corps === undefined ? "GET" : "POST"),
-      headers: { authorization: `Bearer ${jeton}`, ...relais, ...(corps === undefined || formulaire ? {} : { "content-type": "application/json" }) },
+      headers: { authorization: `Bearer ${jeton}`, ...relais(), ...(corps === undefined || formulaire ? {} : { "content-type": "application/json" }) },
       body: corps === undefined ? undefined : formulaire ? corps : JSON.stringify(corps),
       signal: AbortSignal.timeout(delaiMs),
     });

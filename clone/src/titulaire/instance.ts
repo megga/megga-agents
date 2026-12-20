@@ -441,6 +441,12 @@ export class Titulaire extends DurableObject<Env> {
     if (jour > Number(m.reglage("vu_le") ?? 0)) m.poser("vu_le", jour);
   }
 
+  /** La dictée de l'onboarding (src/porte/dictee.ts) : l'onboarding fini, et les secondes déjà données à vie. */
+  async etatDictee(): Promise<{ termine: boolean; secondes: number }> {
+    const m = this.m;
+    return { termine: m.reglage("accueil_termine") === "1", secondes: m.compte("SELECT COALESCE(SUM(valeur), 0) AS n FROM compteurs WHERE nom = 'dictee_secondes'") };
+  }
+
   /**
    * Un jeton de dictée donné par la porte (src/porte/dictee.ts) : ses secondes réservées et leur coût estimé, en millionièmes
    * de dollar, dans les compteurs du relevé. Aucun crédit : la dictée de l'onboarding est ouverte sans abonnement.

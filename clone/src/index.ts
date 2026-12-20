@@ -1122,10 +1122,12 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     // La dictée de l'onboarding (src/porte/dictee.ts) : ouverte sans abonnement ; un jeton à usage unique, jamais gardé.
     case "POST /dictee/jeton": {
+      // La clé avant le corps : sans elle, 503, même pour un corps faux.
+      if (!env.DICTEE_CLE) return reponse({ erreur: "dictée indisponible", code: "sans_cle" }, 503);
       const secondes = dictee.secondesDemandees((await lireCorps(r)).secondes);
-      if (secondes === null) throw new Refus(`secondes : un nombre de ${dictee.MINIMUM_S} à ${dictee.MAXIMUM_S}`);
+      if (secondes === null) throw new Refus(`secondes : un nombre, ramené entre ${dictee.MINIMUM_S} et ${dictee.MAXIMUM_S}`);
       const coupe = (await env.ANNUAIRE.prepare("SELECT coupe FROM titulaires WHERE id = ?").bind(ligne.id).first<number>("coupe")) === 1;
-      const x = await dictee.jeton(env, r, ligne.id, coupe, secondes, (s) => moi.noterDictee(s, dictee.coutMicro(s)));
+      const x = await dictee.jeton(env, r, ligne.id, coupe, secondes, () => moi.etatDictee(), (s) => moi.noterDictee(s, dictee.coutMicro(s)));
       return reponse(x.corps, x.statut);
     }
     case "POST /pause":
