@@ -12,7 +12,7 @@
 
 import type { Env } from "../env";
 import { hmac } from "../titulaire/chiffrement";
-import { cleAdresse } from "./debit";
+import { cleAdresseDictee } from "./dictee";
 
 /** Les livrables d'un compte, depuis toujours (le premier, puis le second après « Corriger »). */
 export const PLAFOND_COMPTE = 2;
@@ -29,11 +29,11 @@ const EMPREINTE = /^[0-9a-f]{64}$/;
 export type Reservation = { id: number } | { refuse: "adresse" | "compte" };
 
 /**
- * L'empreinte d'une adresse pour le plafond du Portrait : HMAC de CLE_ANNUAIRE sur `portrait:` + cleAdresse (IPv4 entière,
- * IPv6 réduite à son /64). Le préfixe est à part de celui du débit et de la dictée (`adresse:`) : une empreinte de
- * l'annuaire ne se rapproche pas d'une autre table.
+ * L'empreinte d'une adresse pour le plafond du Portrait : HMAC de CLE_ANNUAIRE sur `portrait:` + cleAdresseDictee, une IPv4
+ * entière, une IPv6 réduite à son /56 comme pour la dictée (un /64 de plus ne coûte rien à obtenir). Le préfixe est à part
+ * de celui du débit et de la dictée (`adresse:`) : une empreinte de l'annuaire ne se rapproche pas d'une autre table.
  */
-export const empreinteAdressePortrait = (env: Env, adresse: string) => hmac(env.CLE_ANNUAIRE, `portrait:${cleAdresse(adresse)}`);
+export const empreinteAdressePortrait = (env: Env, adresse: string) => hmac(env.CLE_ANNUAIRE, `portrait:${cleAdresseDictee(adresse)}`);
 
 /**
  * Réserve un livrable : `adresse`, son empreinte (empreinteAdressePortrait) ; `compte`, titulaires.empreinte_courriel du

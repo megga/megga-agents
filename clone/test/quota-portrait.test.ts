@@ -194,13 +194,26 @@ describe("la purge du jour", () => {
 });
 
 describe("l'empreinte d'adresse", () => {
-  it("un préfixe à part du débit et de la dictée ; l'IPv6 par /64", async () => {
+  it("un préfixe à part du débit et de la dictée ; l'IPv6 par /56, comme la dictée", async () => {
     const e = await quota.empreinteAdressePortrait(env, "2001:db8:1:2:aaaa::1");
     expect(e).toMatch(/^[0-9a-f]{64}$/);
+    // Deux /64 du même /56 : une seule empreinte. Un autre /56 : une autre.
     expect(await quota.empreinteAdressePortrait(env, "2001:db8:1:2:bbbb::9")).toBe(e);
-    expect(await quota.empreinteAdressePortrait(env, "2001:db8:1:3::1")).not.toBe(e);
+    expect(await quota.empreinteAdressePortrait(env, "2001:db8:1:3::1")).toBe(e);
+    expect(await quota.empreinteAdressePortrait(env, "2001:db8:1:ff::1")).toBe(e);
+    expect(await quota.empreinteAdressePortrait(env, "2001:db8:1:100::1")).not.toBe(e);
     expect(e).not.toBe(await hmac("cle-annuaire-essai", `adresse:${cleAdresse("2001:db8:1:2:aaaa::1")}`));
     expect(e).not.toBe(await hmac("cle-annuaire-essai", `adresse:${cleAdresseDictee("2001:db8:1:2:aaaa::1")}`));
+  });
+
+  it("deux /64 du même /56 partagent le plafond de l'adresse ; deux /56 différents ne le partagent pas", async () => {
+    const debut = Date.now();
+    const comptes = await Promise.all(Array.from({ length: 5 }, () => inscrire()));
+    const a = await quota.empreinteAdressePortrait(env, "2001:db8:aa:1::1");
+    const b = await quota.empreinteAdressePortrait(env, "2001:db8:aa:2::1");
+    for (let i = 0; i < 6; i++) expect(await reserver(comptes[Math.floor(i / 2)].compte, i % 2 ? b : a, debut + i)).toEqual({ id: expect.any(Number) });
+    expect(await reserver(comptes[3].compte, b, debut + 10)).toEqual({ refuse: "adresse" });
+    expect(await reserver(comptes[3].compte, await quota.empreinteAdressePortrait(env, "2001:db8:aa:100::1"), debut + 10)).toEqual({ id: expect.any(Number) });
   });
 });
 

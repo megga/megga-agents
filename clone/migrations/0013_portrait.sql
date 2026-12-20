@@ -16,7 +16,7 @@
 -- compte : un e-mail changé garde les livrables déjà pris sous l'ancien. Il devient NULL quand le titulaire est effacé.
 --
 -- `adresse` : l'empreinte de l'adresse, jamais l'adresse (src/porte/quota-portrait.ts, empreinteAdressePortrait) : HMAC de
--- CLE_ANNUAIRE sur `portrait:` + cleAdresse(...), un préfixe à part de celui du débit et de la dictée (`adresse:`). Elle ne
+-- CLE_ANNUAIRE sur `portrait:` + cleAdresseDictee(...) (IPv4 entière, IPv6 à son /56), un préfixe à part de celui du débit et de la dictée (`adresse:`). Elle ne
 -- sert plus après 24 heures ; la purge du jour la retire après 48 heures (UPDATE ... SET adresse = NULL), et la part du
 -- compte reste.
 --
