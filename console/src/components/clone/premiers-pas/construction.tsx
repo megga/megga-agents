@@ -11,7 +11,8 @@ import { CHOIX } from "./scenes";
 // Portrait, d'abord : le clone se construit (toile O7-Analyse ; dans la coquille de l'onboarding K, en attendant le lot O3) ;
 // la construction échoue (O7b-Echec) : les étapes que la porte dit, au fil de la construction (Q10 : rien que ce que le clone
 // fait vraiment ; une étape que l'écran ne connaît pas ne s'affiche pas), l'étape en cours qui tourne, l'échec sur sa ligne et
-// « Réessayer ». Le clone prêt vient seul, à la même adresse, quand tout est fait.
+// « Réessayer ». Tout fait, l'onboarding se termine (« Votre essai » ou le logiciel) ; la fin qui échoue se dit, « Réessayer »
+// la reprend.
 
 const P = TC.premiersPas;
 /** La porte relue toutes les secondes, deux minutes au plus. */
@@ -36,7 +37,7 @@ function valeur(e: EtapeConstruction): string {
   return "";
 }
 
-export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, envoyer, pret, revenir, ailleurs }: {
+export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, envoyer, terminer, revenir, ailleurs }: {
   /** Le compte de l'onglet : chaque appel le dit. */
   utilisateur: string;
   /** Le nom du clone (sa mascotte, ou le prénom de son avatar). */
@@ -48,8 +49,8 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
   dejaParties: boolean;
   /** Envoyer les réponses (« Créer mon clone ») ; la console ne renvoie rien à un clone déjà construit. */
   envoyer: () => Promise<Envoi>;
-  /** Tout est fait : l'écran 8. */
-  pret: () => void;
+  /** Tout est fait : l'onboarding se termine ; false s'il n'a pas pu se terminer. */
+  terminer: () => Promise<boolean>;
   /** Un refus du clone : revenir à la question en cause pour la corriger. */
   revenir: (etape: Etape) => void;
   /** L'onboarding fini ailleurs (un autre onglet est entré) : le logiciel. */
@@ -63,12 +64,19 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
   const [occupe, setOccupe] = useState(false);
   // « Réessayer » qui n'a pas pu reprendre : un souci, dit sous les étapes.
   const [souci, setSouci] = useState(false);
+  // La construction finie, mais l'onboarding pas terminé (la porte injoignable) : l'erreur se dit, « Réessayer » reprend.
+  const [nonTermine, setNonTermine] = useState(false);
   const essais = useRef(0);
   const vides = useRef(0);
   const fini = useRef(false);
   // L'écran monté : rien ne continue après lui (Précédent, ou l'écran gardé caché par Next).
   const vivant = useRef(true);
   const tic = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const finir = useCallback(async () => {
+    const ok = await terminer();
+    if (vivant.current && !ok) setNonTermine(true);
+  }, [terminer]);
 
   const suivre = useCallback(
     async function lire() {
@@ -84,14 +92,14 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
       if (e?.construction) setConstruction(e.construction);
       if (e?.construction?.finie && !fini.current) {
         fini.current = true;
-        tic.current = setTimeout(() => vivant.current && pret(), 700);
+        tic.current = setTimeout(() => vivant.current && void finir(), 700);
         return;
       }
       if (e?.construction?.echec) return;
       if (++essais.current >= ESSAIS) return setAttente(true);
       tic.current = setTimeout(() => void lire(), PAS_MS);
     },
-    [utilisateur, pret, ailleurs],
+    [utilisateur, finir, ailleurs],
   );
 
   /** Envoyer (ou non) puis suivre la porte ; rend false quand les réponses ne sont pas parties (une panne). */
@@ -148,6 +156,8 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
     setOccupe(true);
     setSouci(false);
     try {
+      // La fin reprise : « Réessayer » et l'erreur restent jusqu'au départ.
+      if (nonTermine) return await finir();
       // Un renvoi qui ne part toujours pas : le souci se dit sous les étapes ; « Réessayer » garde le focus.
       if (nonEnvoyees) {
         const parties = await partir(true);
@@ -183,12 +193,12 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
     <Ecran
       titre={P.seConstruit(nom)}
       pied={
-        echoue || refus ? (
+        echoue || refus || nonTermine ? (
           <Pied
             // Un refus : la question en cause, pour la corriger (un lien du pied, sans flèche dessinée ; Précédent aussi).
             gauche={refus && <LienDiscret onClick={() => revenir(refus.etape)}>{TC.retour}</LienDiscret>}
           >
-            {echoue && (
+            {(echoue || nonTermine) && (
               // aria-disabled, pas disabled : le focus reste sur le bouton pendant l'essai, et après un échec.
               <Bouton eteint={occupe} onClick={() => void reessayer()}>
                 {TC.reessayer}
@@ -240,6 +250,11 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
       {refus && (
         <p role="alert" className="ob-msg-err">
           {refus.texte}
+        </p>
+      )}
+      {nonTermine && (
+        <p role="alert" className="ob-msg-err">
+          {TC.erreurGenerale}
         </p>
       )}
       {souci && (

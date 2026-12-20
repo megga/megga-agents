@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
 // L'onboarding du clone (onboarding K, pré-production du 20.12.2026) : votre métier, vos outils parmi tout le catalogue, votre
-// clone (ou un avatar importé avec un prénom), ses limites, puis le portrait (la construction, le clone prêt). Chaque écran a
+// clone (ou un avatar importé avec un prénom), ses limites, puis le portrait et la construction. Chaque écran a
 // son adresse ; les réponses sont gardées dans le navigateur à chaque geste : un rechargement reprend au même écran, le bouton
 // Précédent du navigateur et une étape faite de la liste reviennent en arrière sans rien perdre. Sur ordinateur et sur
 // téléphone. Le clone tourne en local (CLONE_DIR) : l'inscription y crée un vrai compte.
@@ -104,8 +104,9 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await page.getByRole("button", { name: "Passer" }).click();
   // Le logiciel mène d'abord à l'onboarding, tant qu'il n'est pas fini : son premier écran.
   await arrive(page, "metier", "Votre métier", /Que faites-vous dans la vie/);
-  // Le repli : la liste du compte par e-mail ; les deux premières étapes, faites, ne mènent plus nulle part.
-  await expect(etapes(page).getByRole("listitem")).toHaveText([/Connexion/, /Votre e-mail/, /Votre métier/, /Vos outils/, /Votre clone/, /Ses limites/, /Portrait/, /Abonnement/]);
+  // Le repli : la liste de K, comme pour tout compte (la pré-production) ; les deux premières étapes, faites, ne mènent plus
+  // nulle part.
+  await expect(etapes(page).getByRole("listitem")).toHaveText([/Connexion/, /Vos accords/, /Votre métier/, /Vos outils/, /Votre clone/, /Ses limites/, /Portrait/, /Abonnement/]);
   await expect(etapes(page).getByRole("button")).toHaveCount(0);
 
   // Votre métier : « Continuer » éteint tant que le champ est vide, ou n'a que des espaces ; « Passer » reste.
@@ -346,13 +347,12 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
     repris = true;
     await route.fulfill({ json: { ok: true } });
   });
-  const retirees: unknown[] = [];
-  await page.route("**/api/clone/portrait", async (route) => {
-    retirees.push(route.request().postDataJSON());
-    await route.fulfill({ json: { ok: true } });
-  });
+  // La fin de l'onboarding refusée tant que la vraie construction n'est pas finie (la porte la refuserait aussi) : l'erreur se
+  // dit, « Réessayer » la reprend.
+  let finPermise = false;
   let termine = false;
   await page.route("**/api/clone/premiers-pas/terminer", async (route) => {
+    if (!finPermise) return route.fulfill({ status: 503, json: { erreur: "Un souci est survenu. Réessayez." } });
     termine = true;
     await route.continue();
   });
@@ -576,31 +576,25 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   expect(envoyees).toHaveLength(3);
   expect(envoyees[2]).toMatchObject({ reponses: { version: 3, clone: { mascotte: "Zephi" }, nom: "", regles: ["envoyer_message", "payer", "supprimer"], regleAutre: "Jamais après 20 heures", passees: [6] } });
 
-  // Votre clone est prêt, à la même adresse : les missions écrites par le clone, « Avec votre accord », les outils, « Entrer ».
-  await expect(titre(page)).toHaveText("Camille, voici Zephi, votre clone", { timeout: 10_000 });
+  // La construction finie, à la même adresse : l'onboarding se termine. Sa fin refusée se dit, « Réessayer » la reprend.
+  await expect(page.locator("main").getByRole("alert")).toHaveText("Un souci est survenu. Réessayez.", { timeout: 10_000 });
+  await expect(titre(page)).toHaveText("Zephi se construit");
   await expect(page).toHaveURL(`${PP}/portrait`);
-  await expect(page.getByText("Avec votre accord")).toBeVisible();
-  await expect(page.getByRole("img", { name: "Gmail" })).toBeVisible();
-  await expect(page.getByRole("img", { name: "Stripe" })).toBeVisible();
-  await capture(page, "premiers-pas-pret");
+  await capture(page, "premiers-pas-fin-echec");
   // Les réponses parties, Précédent ne rouvre plus les questions, ni l'adresse d'un écran d'avant.
   await page.goBack();
   await expect(titre(page)).not.toHaveText(/Que ne doit-il jamais faire seul/);
   await page.goto(`${PP}/outils`);
-  await expect(titre(page)).toHaveText("Camille, voici Zephi, votre clone");
+  await expect(titre(page)).toHaveText("Zephi se construit");
   await expect(page).toHaveURL(`${PP}/portrait`);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await capture(page, "premiers-pas-pret-tel");
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole("button", { name: "Retirer « Préparer mes notes de frais »" }).click();
-  await expect(page.getByText("Préparer mes notes de frais")).toHaveCount(0);
-  expect(retirees).toEqual([{ genre: "mission", id: 12, supprimer: true }]);
-  // Les réponses sont vraiment parties ; « Entrer » attend la vraie construction finie (la porte refuse la fin avant).
+  await expect(page.locator("main").getByRole("alert")).toHaveText("Un souci est survenu. Réessayez.", { timeout: 10_000 });
+  // Les réponses sont vraiment parties ; la fin attend la vraie construction finie (la porte refuse la fin avant).
   expect(statutsPorte).toEqual([200]);
   await expect
     .poll(async () => ((await (await page.request.get(`${APP}/api/clone/premiers-pas`)).json()) as { construction?: { finie?: boolean } }).construction?.finie, { timeout: 120_000 })
     .toBe(true);
-  await page.getByRole("button", { name: "Entrer" }).click();
+  finPermise = true;
+  await page.getByRole("button", { name: "Réessayer" }).click();
   await expect(page).toHaveURL(`${APP}/clone`);
   expect(termine).toBe(true);
   // Les réponses ont servi : le navigateur n'en garde rien.

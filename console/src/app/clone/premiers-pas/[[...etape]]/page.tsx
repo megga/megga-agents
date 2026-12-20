@@ -11,7 +11,7 @@ import { GarderOffreVoulue } from "../../inscription/offre-voulue";
 // l'écran 8 ; le parcours retire ensuite la recherche de l'adresse.
 
 /** L'étape de chaque écran, dans la liste (K et le repli ont les mêmes noms après l'inscription). */
-const PLACES = { metier: 2, outils: 3, clone: 4, avatar: 4, limites: 5, portrait: 6, pret: 6 } as const;
+const PLACES = { metier: 2, outils: 3, clone: 4, avatar: 4, limites: 5, portrait: 6 } as const;
 
 export async function generateMetadata({ params }: PageProps<"/clone/premiers-pas/[[...etape]]">): Promise<Metadata> {
   const { etape } = await params;

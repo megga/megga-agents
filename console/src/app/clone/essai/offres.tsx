@@ -26,7 +26,7 @@ const date = (t: number, annee = true) => {
 const AUCUN = () => () => {};
 const useNavigateur = () => useSyncExternalStore(AUCUN, () => true, () => false);
 
-export function EcranEssai({ utilisateur, prenom, paiement, voulue: v, repli = false }: { utilisateur: string; prenom: string; paiement: Paiement; voulue: { offre: Offre; rythme: Rythme } | null; repli?: boolean }) {
+export function EcranEssai({ utilisateur, prenom, paiement, voulue: v }: { utilisateur: string; prenom: string; paiement: Paiement; voulue: { offre: Offre; rythme: Rythme } | null }) {
   const p = paiement;
   const essai = p.essaiPossible;
   // L'offre venue du site (page.tsx) cochée d'abord, avec son rythme ; Pro au mois sinon (la pré-production).
@@ -87,7 +87,7 @@ export function EcranEssai({ utilisateur, prenom, paiement, voulue: v, repli = f
   ];
 
   return (
-    <Coquille liste={repli ? TC.onboarding.listeR : TC.onboarding.listeK} ici={7} panneau="eau">
+    <Coquille liste={TC.onboarding.listeK} ici={7} panneau="eau">
       <Ecran
         titre={essai ? E.titre : E.titreSans}
         pied={

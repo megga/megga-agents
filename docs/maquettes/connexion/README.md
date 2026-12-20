@@ -10,7 +10,7 @@ https://claude.ai/artifact/6qWSP7WRnBPnZaF4vqQqXZ. Elle n'est pas servie en lign
 cd docs/maquettes && python3 -m http.server 8000
 ```
 
-Puis ouvrir http://localhost:8000/connexion/. Servir le dossier `docs/maquettes` entier : après la création du compte, la maquette passe à celle de l'onboarding (`../onboarding/`). Le bouton « Écrans », en bas à droite, mène à chaque écran et à chaque état d'erreur.
+Puis ouvrir http://localhost:8000/connexion/. Le bouton « Écrans », en bas à droite, mène à chaque écran et à chaque état d'erreur.
 
 ## Ce qu'elle contient
 

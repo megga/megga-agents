@@ -8,11 +8,11 @@ export type Mascotte = (typeof MASCOTTES)[number];
 
 /**
  * Les écrans de l'onboarding K (Julien, 19-20.12.2026 ; pré-production) après l'inscription, dans l'ordre : votre métier, vos
- * outils, votre clone (et son avatar, une sous-adresse de « Votre clone »), ses limites, puis le portrait : la construction
- * (`portrait`), puis le clone prêt (`pret`), à la même adresse. Chaque écran a son nom, et son adresse
+ * outils, votre clone (et son avatar, une sous-adresse de « Votre clone »), ses limites, puis le portrait et la construction
+ * (`portrait`), que suit « Votre essai » (lot O6) ou le logiciel. Chaque écran a son nom, et son adresse
  * (/clone/premiers-pas/metier…).
  */
-export const ETAPES = ["metier", "outils", "clone", "avatar", "limites", "portrait", "pret"] as const;
+export const ETAPES = ["metier", "outils", "clone", "avatar", "limites", "portrait"] as const;
 export type Etape = (typeof ETAPES)[number];
 /**
  * La version des réponses gardées : 3 depuis le lot O3 (les numéros de l'onboarding K dans `passees`, plus de corvées ni
@@ -173,16 +173,16 @@ export function etapeDe(v: string | null | undefined): Etape | null {
   return estEtape(v) ? v : null;
 }
 
-/** L'adresse d'un écran : le portrait garde la sienne de la construction au clone prêt ; l'avatar est sous « Votre clone ». */
+/** L'adresse d'un écran : le portrait garde la sienne pendant la construction ; l'avatar est sous « Votre clone ». */
 export const BASE_PREMIERS_PAS = "/clone/premiers-pas";
 export function adresseDe(e: Etape): string {
-  const bout = e === "avatar" ? "clone/avatar" : e === "pret" ? "portrait" : e;
+  const bout = e === "avatar" ? "clone/avatar" : e;
   return `${BASE_PREMIERS_PAS}/${bout}`;
 }
 
 /**
  * L'écran que nomme une adresse (/clone/premiers-pas/outils) ; null pour l'adresse seule (on reprend là où l'on s'était
- * arrêté) ou une adresse inconnue. Le portrait s'y lit `portrait` : l'écran du clone prêt se décide avec la construction.
+ * arrêté) ou une adresse inconnue.
  */
 export function etapeDeLAdresse(chemin: string | null | undefined): Etape | null {
   if (!chemin?.startsWith(BASE_PREMIERS_PAS)) return null;
@@ -193,8 +193,8 @@ export function etapeDeLAdresse(chemin: string | null | undefined): Etape | null
   return e === "metier" || e === "outils" || e === "clone" || e === "limites" || e === "portrait" ? e : null;
 }
 
-/** Les écrans d'après l'envoi : la construction, puis le clone prêt. */
-export const apresEnvoi = (e: Etape) => e === "portrait" || e === "pret";
+/** L'écran d'après l'envoi : la construction, à l'adresse du portrait. */
+export const apresEnvoi = (e: Etape) => e === "portrait";
 
 /**
  * L'étape d'une réponse gardée par l'ancien parcours (sans version : 1 le clone, 1b l'avatar, 2 le travail, 3 les corvées,
@@ -202,8 +202,7 @@ export const apresEnvoi = (e: Etape) => e === "portrait" || e === "pret";
  * tout reprend à « Votre métier », les réponses gardées.
  */
 function etapeAncienne(etape: unknown, envoye: boolean): Etape {
-  if (envoye && etape === "8") return "pret";
-  if (envoye && etape === "7") return "portrait";
+  if (envoye && (etape === "7" || etape === "8")) return "portrait";
   return "metier";
 }
 
@@ -224,7 +223,9 @@ export function lireReponses(brut: string | null | undefined): Reponses {
   r.envoye = o.envoye === true;
   const k = o.version === VERSION;
   if (k || o.version === 2) {
+    // Le clone prêt (`pret`, retiré au lot O7) reprend à la construction, qui mène à la suite.
     if (estEtape(o.etape)) r.etape = o.etape;
+    else if (o.etape === "pret") r.etape = "portrait";
   } else r.etape = etapeAncienne(o.etape, r.envoye);
   const c = o.clone && typeof o.clone === "object" ? (o.clone as Record<string, unknown>) : null;
   if (c && estMascotte(c.mascotte)) r.clone = { mascotte: c.mascotte };
@@ -249,7 +250,7 @@ export function aGarder(r: Reponses, maintenant: number): string {
   return JSON.stringify({ ...r, version: VERSION, le: maintenant });
 }
 
-/** L'écran d'après ; null après la construction (le clone prêt vient d'elle). */
+/** L'écran d'après ; null après le portrait (la construction y suit). */
 export function suivante(e: Etape): Etape | null {
   if (e === "metier") return "outils";
   if (e === "outils") return "clone";
