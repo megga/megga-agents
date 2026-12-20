@@ -17,16 +17,6 @@ export const LANGUE_PAR_DEFAUT = "fr";
 
 const CODES = new Set(Object.values(CODES_LANGUES));
 
-/** Un code de la liste, ou le repli `fr` : jamais une valeur venue du cookie sans passer par ici. */
-export function codeLangue(v: string | null | undefined): string {
-  return v && CODES.has(v) ? v : LANGUE_PAR_DEFAUT;
-}
-
-/** La ligne Set-Cookie du choix : un an, tout le site, Lax, Secure sur https. */
-export function cookieLangue(code: string, https: boolean): string {
-  return `${COOKIE_LANGUE}=${codeLangue(code)}; Path=/; Max-Age=31536000; SameSite=Lax${https ? "; Secure" : ""}`;
-}
-
 /**
  * Le morceau du script de démarrage (layout racine) qui pose `<html lang>` depuis le cookie avant le premier affichage, validé
  * contre la même liste. Le layout ne lit pas cookies() : avec cacheComponents, il rendrait dynamique tout le site.

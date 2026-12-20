@@ -312,7 +312,7 @@ const FEN={
 const app=document.getElementById('app');
 let vue='connexion';
 function reset(extra){Object.assign(S,{erreur:'',info:'',bloque:false,suspendu:false,renvoye:false,fenetre:null,erreurFen:'',listeOuverte:false},extra||{})}
-function go(v,extra){/* Un compte qui vient d'être créé passe à l'onboarding du clone, après la double authentification (faite ou passée). */if(v==='espace'&&S.nouveau){S.nouveau=false;location.href='../onboarding/#1';return}if(v==='connexion')S.nouveau=false;reset(extra);if(v==='codes-secours')S.copie=false;vue=V[v]?v:'connexion';rendre();try{if(location.hash!=='#'+vue)history.replaceState(null,'','#'+vue)}catch(e){}try{window.scrollTo(0,0)}catch(e){}}
+function go(v,extra){if(v==='connexion')S.nouveau=false;reset(extra);if(v==='codes-secours')S.copie=false;vue=V[v]?v:'connexion';rendre();try{if(location.hash!=='#'+vue)history.replaceState(null,'','#'+vue)}catch(e){}try{window.scrollTo(0,0)}catch(e){}}
 document.addEventListener('input',e=>{if(e.target.id==='cherche-pays'){const o=document.querySelector('.liste-options');if(o)o.innerHTML=optionsPays(e.target.value);return}if(e.target.id==='mdp'&&vue==='inscription')S.mdpI=e.target.value});
 function rendre(){
   const v=V[vue];app.innerHTML=v.r();

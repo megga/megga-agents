@@ -872,9 +872,6 @@ export const TC = {
   // L'onboarding (lot 6 de l'audit ; toile « Logiciel du clone », page Onboarding, v270, validée par Julien) : une question par
   // écran, avant le logiciel.
   premiersPas: {
-    // Le bouton de langue de l'en-tête et sa liste (la toile, Outils), au signe près.
-    langue: "Langue",
-    langues: ["Deutsch", "English", "العربية", "বাংলা", "Български", "Català", "简体中文", "繁體中文", "한국어", "Hrvatski", "Dansk", "Español", "Eesti", "Suomi", "Français", "Ελληνικά", "עברית", "हिन्दी", "Magyar", "Bahasa Indonesia", "Gaeilge", "Íslenska", "Italiano", "日本語", "Latviešu", "Lietuvių", "Bahasa Melayu", "Nederlands", "Norsk", "اردو", "فارسی", "Polski", "Português (Brasil)", "Português (Portugal)", "Română", "Rumantsch", "Русский", "Српски", "Slovenčina", "Slovenščina", "Svenska", "Kiswahili", "Filipino", "தமிழ்", "Čeština", "ไทย", "Türkçe", "Українська", "Tiếng Việt"],
     choisirClone: "Choisissez votre clone",
     importerAvatar: "Importer un avatar",
     avatarTitre: "Votre avatar",
@@ -893,25 +890,7 @@ export const TC = {
       // Lu par les lecteurs d'écran seulement, sur le bouton éteint (choix de Julien, 20.12.2026).
       microRefuse: "[à fournir\u00A0: micro refusé]",
     },
-    // Plus affichés depuis le lot O3 : retirés au lot O7, une fois la liste montrée à Julien.
-    corveesTitre: "Qu'aimeriez-vous ne plus faire ?",
     autreChose: "Autre chose",
-    corvees: {
-      repondre_mails: "Répondre aux mails",
-      caler_rdv: "Caler les rendez-vous",
-      envoyer_devis: "Envoyer les devis",
-      relancer_factures: "Relancer les factures",
-      ranger_factures: "Ranger les factures",
-      formulaires: "Remplir des formulaires",
-      suivre_commande: "Suivre une commande",
-      resilier_abonnement: "Résilier un abonnement",
-      publier_reseaux: "Publier sur les réseaux",
-      comptes_rendus: "Rédiger des comptes rendus",
-      preparer_reunions: "Préparer les réunions",
-      chercher_info: "Chercher une information",
-    },
-    chercherOutil: "Chercher une intégration",
-    // Fin des textes plus affichés.
     outilsTitre: "Quels outils utilisez-vous ?",
     chercherParmi: (n: string) => `Chercher parmi ${n} intégrations`,
     familles: "Familles",
@@ -928,20 +907,6 @@ export const TC = {
     },
     effacer: "Effacer",
     aucunResultat: "Aucun résultat",
-    // Plus affichés depuis le lot O3 : retirés au lot O7, une fois la liste montrée à Julien.
-    aucuneIntegration: "Aucune intégration à ce nom.",
-    choisis: (n: number) => (n > 1 ? "choisis" : "choisi"),
-    ecritureTitre: "Comment écrivez-vous ?",
-    vosMessages: "Vos messages",
-    longueur: { courts: "Courts", detailles: "Détaillés" },
-    avecVosClients: "Avec vos clients",
-    adresse: { tu: "Tu", vous: "Vous", selon: "Selon la personne" },
-    unMessage: "Un message que vous avez envoyé",
-    /** L'exemple de la toile (O5-Ecriture, T5-Ecriture), écrit d'avance dans le champ : il ne part jamais tel quel. */
-    exempleEcriture: "Bonjour Julie,\nAvec plaisir\u00A0! Je vous envoie le devis d'ici demain. Fin juin, c'est jouable.\nBelle journée,\nCamille",
-    question: (n: number) => `Question ${n} sur 6`,
-    creerClone: "Créer mon clone",
-    // Fin des textes plus affichés.
     reglesTitre: "Que ne doit-il jamais faire seul ?",
     regles: {
       envoyer_message: "Envoyer un message",
@@ -952,7 +917,7 @@ export const TC = {
       repondre_week_end: "Répondre le week-end",
     },
     autreRegle: "Autre règle",
-    // 7. Le clone se construit ; 7 bis, l'échec ; 8. Votre clone est prêt
+    // La construction, après le Portrait (écran 7), et son échec
     seConstruit: (nom: string) => (nom ? `${nom} se construit` : "Votre clone se construit"),
     construction: {
       reponses: "Vos réponses",
@@ -965,15 +930,6 @@ export const TC = {
     echec: "Échec",
     /** L'état d'une étape, pour les lecteurs d'écran (l'écran le montre par une icône). */
     etatEtape: { fait: "fait", en_cours: "en cours", attente: "en attente" },
-    voici: (prenom: string, nom: string) => {
-      const clone = nom ? `${nom}, votre clone` : "votre clone";
-      return prenom ? `${prenom}, voici ${clone}` : `Voici ${clone}`;
-    },
-    cequIlFera: "Ce qu'il fera pour vous",
-    avecVotreAccord: "Avec votre accord",
-    retirer: (mission: string) => `Retirer « ${mission} »`,
-    outilsAConnecter: "Ses outils à connecter",
-    entrer: "Entrer",
     // Le Portrait (écran 7, lot O5b ; pré-production du 20.12.2026) : textes à fournir par Julien (Q16 d'O5a). « Corriger »,
     // « Ajouter », « Autre chose », « Continuer » et « Réessayer » sont ceux qui existent déjà.
     portrait: {
