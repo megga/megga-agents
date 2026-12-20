@@ -97,3 +97,48 @@ def test_rien_d_autre_ne_sort(tmp_path, capsys):
 
 def test_une_valeur_invalide_n_est_pas_une_mesure():
     assert s.mesures("\n".join(json.dumps(ligne(v)) for v in [True, -1, "12", None, 8])) == [8.0]
+
+
+def etat(n, p95, maxi, ratees=0):
+    """L'état de la console (GET /admin/console/base), réduit à ce que l'outil lit : le cumul du relevé des confirmations."""
+    cumul = {"depuis": "2026-12-02", "n": n, "p95_ms": p95, "max_ms": maxi, "ratees": ratees}
+    return {"gel": None, "sli": {"jour": "2026-12-03", "confirmations": {"jours": [{"jour": "2026-12-02", **cumul}], "cumul": cumul}}}
+
+
+def test_l_etat_de_la_console(tmp_path, capsys):
+    f = tmp_path / "etat.json"
+    # Le cumul que la veille de l'objet tient : le 95e centile à la borne de son seau, une seconde pile sous le seuil.
+    for donnees, code in [(etat(40, 1000, 4800), 0), (etat(40, 1250, 1300), 1), (etat(40, 300, 300, ratees=2), 3), (etat(19, 300, 300), 2), (etat(0, None, None), 2)]:
+        f.write_text(json.dumps(donnees), encoding="utf-8")
+        assert s.principal(["x", str(f)]) == code, donnees
+        sortie = json.loads(capsys.readouterr().out)
+        assert sortie["source"] == "etat" and sortie["n"] == donnees["sli"]["confirmations"]["cumul"]["n"]
+    # Un état sans relevé (une console d'avant lui) ou au relevé mal formé : pas de conclusion, et dit comme un état.
+    for donnees in [{"gel": None, "sli": None}, {"sli": {"confirmations": None}}, etat(40, "1000", 1000), etat(True, 10, 10), etat(40, None, None)]:
+        f.write_text(json.dumps(donnees), encoding="utf-8")
+        assert s.principal(["x", str(f)]) == 2
+        sortie = json.loads(capsys.readouterr().out)
+        assert sortie["source"] == "etat" and sortie["n"] == 0 and "sans relevé" in sortie["verdict"]
+    # `depuis` n'est recopié que s'il a la forme d'un jour : la sortie de l'outil peut entrer dans docs/.
+    donnees = etat(40, 1000, 4800)
+    donnees["sli"]["confirmations"]["cumul"]["depuis"] = "<script>"
+    f.write_text(json.dumps(donnees), encoding="utf-8")
+    assert s.principal(["x", str(f)]) == 0
+    assert json.loads(capsys.readouterr().out)["depuis"] is None
+
+
+def test_des_ratees_sans_aucune_reussie(tmp_path, capsys):
+    # Des gestes qui ont tous reçu 503 : un signal à lire, jamais « pas de conclusion » comme un relevé vide.
+    f = tmp_path / "etat.json"
+    f.write_text(json.dumps(etat(0, None, None, 3)), encoding="utf-8")
+    assert s.principal(["x", str(f)]) == 4
+    sortie = json.loads(capsys.readouterr().out)
+    assert sortie["source"] == "etat" and sortie["n"] == 0 and sortie["ratees"] == 3 and "aucune réussie" in sortie["verdict"]
+    # De même dans un export du journal.
+    assert s.principal(["x", ecrire(tmp_path, [ratee()] * 2)]) == 4
+    sortie = json.loads(capsys.readouterr().out)
+    assert sortie["n"] == 0 and sortie["ratees"] == 2 and "aucune réussie" in sortie["verdict"]
+    # Ni ratée ni réussie : toujours pas de conclusion.
+    f.write_text(json.dumps(etat(0, None, None)), encoding="utf-8")
+    assert s.principal(["x", str(f)]) == 2
+    assert "aucune confirmation" in json.loads(capsys.readouterr().out)["verdict"]

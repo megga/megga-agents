@@ -5,7 +5,7 @@ import { dateFr, type DonneesCourriel, heureFr, rendreCourriel } from "./courrie
 import { origineEspace } from "./hotes";
 
 // Les e-mails de la console, rendus par le gabarit commun (courriels-gabarit.ts, copie à l'octet près de
-// clone/commun/courriels.ts, maquette v55) dans le thème du compte. Les textes sont ceux du gabarit ; ici, les valeurs, les
+// clone/commun/courriels.ts, d'après la toile) dans le thème du compte. Les textes sont ceux du gabarit ; ici, les valeurs, les
 // liens et le moment.
 
 type Env = Record<string, string | undefined>;
@@ -13,7 +13,7 @@ type Env = Record<string, string | undefined>;
 /** Le fuseau des dates de la console, celui de l'écran Activité et appareils (TA.instant). */
 const FUSEAU = "Europe/Zurich";
 
-/** Le moment d'un e-mail de sécurité, comme la maquette : « 1 déc. 2026 » et « 22:41 », à l'heure de Zurich. */
+/** Le moment d'un e-mail de sécurité, comme la toile : « 1er décembre 2026 » et « 22:41 », à l'heure de Zurich. */
 export function momentCourriel(d: Date = new Date()): { date: string; heure: string } {
   return { date: dateFr(d, FUSEAU), heure: heureFr(d, FUSEAU) };
 }

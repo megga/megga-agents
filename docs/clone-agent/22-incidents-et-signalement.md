@@ -6,7 +6,7 @@
 
 | Gravité | Exemples | Délai pour agir |
 |---|---|---|
-| **S1, critique** | des données d'un titulaire lues par un autre ou par un tiers ; une action faite hors de ce qu'il a permis, chez plusieurs titulaires ; une clé (zone, session, Google, fournisseur de modèles, Composio) exposée ; un contenu en clair parti vers un modèle extérieur | tout de suite, jour et nuit |
+| **S1, critique** | des données d'un titulaire lues par un autre ou par un tiers ; une action faite hors de ce qu'il a permis, chez plusieurs titulaires ; une clé (zone, session, Google, fournisseur de modèles, fournisseur de connexions) exposée ; un contenu en clair parti vers un modèle extérieur | tout de suite, jour et nuit |
 | **S2, grave** | une action hors permission chez un seul titulaire ; une faille signalée, exploitable, sans preuve d'exploitation ; une panne qui empêche l'effacement ou l'export | dans l'heure, en journée |
 | **S3, à suivre** | un signal anormal sans dommage (fuites évitées en hausse, injections suspectées, refus de la passerelle) ; une faille mineure | dans la journée |
 
@@ -20,8 +20,8 @@ Dans le doute, la gravité la plus haute.
   - `actions_incertaines`, `mails_incertains` ;
   - les canaris de [12-confidentialite.md](12-confidentialite.md).
 - **Les journaux sans contenu** des Workers (`wrangler tail`) : la porte, la passerelle, le relais.
-- **Un titulaire** : une action qu'il ne reconnaît pas dans son journal, une connexion qu'il n'a pas faite (`GET /connexions`).
-- **Un signalement extérieur** (§ 7), un sous-traitant (Cloudflare, le fournisseur de modèles, Composio, Google, Microsoft) qui notifie un incident chez lui.
+- **Un titulaire** : une action qu'il ne reconnaît pas dans son journal, une connexion qu'il n'a pas faite (son export, `GET /export`).
+- **Un signalement extérieur** (§ 7), un sous-traitant (Cloudflare, le fournisseur de modèles, le fournisseur de connexions, Google, Microsoft) qui notifie un incident chez lui.
 
 ## 3. Les premières 30 minutes : arrêter
 
@@ -33,7 +33,7 @@ Celui qui voit l'alerte prévient l'autre associé (Thomas, Julien), ouvre une n
 | **Coupure générale** | la même chose pour tous les clones d'un coup ; les mails en attente d'envoi sont annulés ; lire, exporter et effacer restent possibles | `COUPURE_GENERALE` à `1` sur la porte (`wrangler secret put`, actif en quelques secondes) ; retirée, tout reprend dans l'heure |
 | **Plus rien vers l'extérieur** | aucun appel aux modèles extérieurs ; tout reste sur les modèles maison | le plafond du jour des modèles extérieurs à `0` sur la passerelle (sa variable de plafond, `clone/passerelle/wrangler.jsonc`) |
 | **Fermer les sessions** | d'un titulaire : `POST /interne/revoquer` (la console) ; de tous : changer `CLE_SESSION` | `secrets.sh`, docs/clone-agent/15 |
-| **Changer une clé** | la clé de zone (réenveloppée sans perte, route d'administration) ; le secret du client Google, de l'application Microsoft, la clé de Composio, celle du fournisseur de modèles | chez chaque fournisseur, puis `secrets.sh` |
+| **Changer une clé** | la clé de zone (réenveloppée sans perte, route d'administration) ; le secret du client Google, de l'application Microsoft, la clé du fournisseur de connexions, celle du fournisseur de modèles | chez chaque fournisseur, puis `secrets.sh` |
 | **Revenir en arrière** | la version d'avant de la porte, de la passerelle ou du relais | `wrangler rollback`, ou le workflow « déployer le clone » sur le commit d'avant |
 
 Ne jamais effacer de journaux ni de données pendant un incident : ce sont les preuves.

@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "application": "close",
+  "coupes": {
+    "close_contacts": {
+      "outil": "search_contacts",
+      "cle": true,
+      "chemins": [
+        "count",
+        "hasMore",
+        "items[].name",
+        "items[].title",
+        "items[].primaryEmail",
+        "items[].dateCreated",
+        "items[].dateUpdated"
+      ],
+      "plafond": 5,
+      "exiges": ["items"]
+    },
+    "close_affaires": {
+      "outil": "list_opportunities",
+      "cle": true,
+      "chemins": [
+        "count",
+        "hasMore",
+        "items[].leadName",
+        "items[].userName",
+        "items[].statusLabel",
+        "items[].statusType",
+        "items[].pipelineName",
+        "items[].valueCents",
+        "items[].valueCurrency",
+        "items[].valueFormatted",
+        "items[].valuePeriod",
+        "items[].confidence",
+        "items[].dateWon",
+        "items[].dateCreated",
+        "items[].dateUpdated"
+      ],
+      "plafond": 20,
+      "exiges": ["items"]
+    },
+    "close_taches": {
+      "outil": "list_tasks",
+      "cle": true,
+      "chemins": ["count", "hasMore", "items[].text", "items[].date", "items[].leadName", "items[].isComplete"],
+      "plafond": 20,
+      "exiges": ["items"]
+    }
+  },
+  "champs_fermes": {
+    "create_contact_ai": {
+      "email": "courriel"
+    },
+    "create_task": {
+      "leadId": "lead_close",
+      "date": "jour"
+    }
+  },
+  "ecritures_controlees": {
+    "create_contact_ai": {
+      "name": "ligne"
+    },
+    "create_task": {
+      "text": "texte"
+    }
+  },
+  "jours": {
+    "create_task": ["date"]
+  },
+  "lus_controles": {
+    "create_contact_ai": ["name"]
+  },
+  "requis": {
+    "create_contact_ai": ["name"],
+    "create_task": ["leadId", "text"]
+  },
+  "sens": {
+    "name": "The contact's full name.",
+    "text": "What the task is about."
+  },
+  "cle": {
+    "rang": 6,
+    "nom": "Close",
+    "famille": "a",
+    "genreCle": "SECRET_TEXT",
+    "champs": [
+      {
+        "nom": "secret_text",
+        "secret": true,
+        "forme": {
+          "genre": "signes",
+          "prefixes": [
+            "api_"
+          ],
+          "alphabet": [
+            "majuscules",
+            "minuscules",
+            "chiffres"
+          ],
+          "longueur": [
+            1,
+            500
+          ],
+          "morceaux": {
+            "separateur": ".",
+            "nombre": [
+              2,
+              2
+            ]
+          },
+          "total": [
+            8,
+            500
+          ]
+        }
+      }
+    ],
+    "sujet": "sales CRM leads, contacts, opportunities, tasks, calls, emails",
+    "logo": "close",
+    "hotes": [
+      "api.close.com"
+    ],
+    "basic": {
+      "utilisateur": "secret_text"
+    }
+  }
+}

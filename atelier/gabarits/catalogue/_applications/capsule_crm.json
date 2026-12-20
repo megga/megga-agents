@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "application": "capsule_crm",
+  "identifiants": { "fiches_capsule": { "genre": "signes", "alphabet": ["chiffres"], "longueur": [1, 15] } },
+  "textes_libres": ["description", "detail"],
+  "coupes": {
+    "capsule_parties": {
+      "outil": "CAPSULE_CRM_SEARCH_PARTIES",
+      "chemins": ["parties[].id", "parties[].type", "parties[].name", "parties[].firstName", "parties[].lastName", "parties[].jobTitle", "parties[].emailAddresses[].address", "parties[].organisation.name", "parties[].createdAt", "parties[].updatedAt"],
+      "plafond": 20,
+      "exiges": ["parties"]
+    },
+    "capsule_taches": {
+      "outil": "CAPSULE_CRM_LIST_TASKS",
+      "chemins": ["tasks[].description", "tasks[].dueOn", "tasks[].dueTime", "tasks[].status", "tasks[].category.name", "tasks[].party.name"],
+      "plafond": 20,
+      "exiges": ["tasks"]
+    }
+  },
+  "fiches_lues": {
+    "crm__chercher_contact": {
+      "outil": "CAPSULE_CRM_SEARCH_PARTIES",
+      "coupe": "capsule_parties",
+      "liste": "parties",
+      "identifiant": "id",
+      "adresses": "emailAddresses[].address",
+      "forme": "fiches_capsule",
+      "entiere": { "page": 5 }
+    }
+  },
+  "champs_fermes": { "CAPSULE_CRM_CREATE_TASK": { "dueOn": "jour" } },
+  "ecritures_controlees": {
+    "CAPSULE_CRM_CREATE_PARTY": { "firstName": "ligne", "lastName": "ligne" },
+    "CAPSULE_CRM_CREATE_TASK": { "description": "ligne", "detail": "texte" },
+    "CAPSULE_CRM_CREATE_ENTRY": { "content": "texte" }
+  },
+  "jours": { "CAPSULE_CRM_CREATE_TASK": ["dueOn"] },
+  "lus_controles": { "CAPSULE_CRM_CREATE_PARTY": ["firstName", "lastName"] },
+  "requis": { "CAPSULE_CRM_CREATE_TASK": ["description", "dueOn"], "CAPSULE_CRM_CREATE_ENTRY": ["content"] },
+  "sens": {
+    "firstName": "The first name.",
+    "lastName": "The last name.",
+    "description": "What needs doing.",
+    "detail": "Task details.",
+    "content": "The note."
+  }
+}

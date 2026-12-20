@@ -42,9 +42,12 @@ MESURES: dict[str, tuple[str, str]] = {
     # Les signaux de sécurité, comptés par la garde du noyau (noyau/tour.py).
     "secrets_masques": ("Secrets masqués dans une réponse", "nombre"),
     "debit_depasse": ("Messages arrêtés pour débit excessif", "nombre"),
+    # Un message que le fil n'a pas gardé (noyau/tour.py, _ecrire_fil) : Alix l'oublie au résumé du fil.
+    "fil_echec": ("Message non gardé au fil", "nombre"),
 }
 JOURNAL = {"plafond": ("plafond",), "envois_en_echec": ("envoi_refuse", "envoi_echec"),
-           "secrets_masques": ("secret_masque",), "debit_depasse": ("debit_depasse",)}
+           "secrets_masques": ("secret_masque",), "debit_depasse": ("debit_depasse",),
+           "fil_echec": ("fil_echec",)}
 ETATS = ("ok", "avertissement", "alerte", "sans_donnees")
 
 
@@ -81,6 +84,7 @@ PROPOSEES = [
     {"id": "ecart", "nom": "Version non servie", "mesure": "ecart", "alerte": 1},
     {"id": "plafond", "nom": "Plafond du jour atteint", "mesure": "plafond", "alerte": 1, "avertissement": None},
     {"id": "secrets", "nom": "Secret masqué", "mesure": "secrets_masques", "alerte": 1},
+    {"id": "fil", "nom": "Message non gardé au fil", "mesure": "fil_echec", "alerte": 1},
 ]
 
 
@@ -174,8 +178,8 @@ def nombre(v: float | None, unite: str) -> str:
 
 
 # L'e-mail d'une alerte (`i-regle` de la maquette des e-mails), rendu par la porte avec le gabarit commun : son bouton
-# mène aux alertes de la console de MEGGA. Les comparaisons sont celles de la console (lib/admin/textes.ts, comparaisons).
-CONSOLE_ALERTES = "https://console.megga.ai/admin/alertes"
+# mène à Santé, dans la console de MEGGA. Les comparaisons sont celles de la console (lib/admin/textes.ts, comparaisons).
+CONSOLE_ALERTES = "https://console.megga.ai/admin/sante"
 ETATS_COURRIEL = {"alerte": "Alerte", "avertissement": "Avertissement", "sans_donnees": "Sans données", "ok": "Rétabli"}
 COMPARAISONS = {">": "Au-delà de", ">=": "À partir de", "<": "En dessous de", "<=": "Jusqu'à"}
 

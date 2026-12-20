@@ -118,6 +118,7 @@ La règle derrière la table, à garder si les prix bougent : **le crédit compr
 | Écriture du cache | | 1,25 fois le prix d'entrée | idem |
 | Gmail, Agenda, Outlook | nos connecteurs directs (C2.2, C4.5) | API gratuites | décisions de Julien des 22 et 23.11.2026 |
 | Autres services | serveurs MCP du catalogue (C4.6b) | sans frais par appel pour MEGGA (hypothèse, à vérifier service par service) | |
+| Dictée de l'onboarding | la transcription en direct, `clone/src/porte/dictee.ts` | 0,22 $ l'heure, facturé à la seconde sans minimum, sur l'audio envoyé ; au plus 300 s par titulaire et par jour (`PLAFOND_COMPTE_S`), soit 0,018 $ | page de prix du service, lue le 20.12.2026 |
 | Navigateur (C6) | Browser Rendering de Cloudflare | 0,09 $ l'heure au-delà de 10 heures | [14](14-verifications-c1.md) |
 | Paiement | Stripe, avec le calcul des taxes | environ 3 % plus 0,30 $ par prélèvement (cartes européennes moins chères) | ordre de grandeur |
 | TVA | | 20 % pris comme cas défavorable en Europe (8,1 % en Suisse) | |

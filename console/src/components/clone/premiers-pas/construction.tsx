@@ -1,16 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BOUTON, Erreur } from "@/components/clone/entree-styles";
 import { IconeClone } from "@/components/clone/icones";
 import type { Construction, Etape, EtapeConstruction, Mascotte, MissionPrete } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { appeler, enSortie } from "./garde";
-import { SCENES_7 } from "./scenes";
+import { Bouton, Ecran, LienDiscret, Pied } from "../onboarding/coquille";
+import { CHOIX } from "./scenes";
 
-// 7. Le clone se construit (toile O7-Analyse, T7-Analyse) ; 7 bis, la construction échoue (O7b-Echec) : les étapes que la
-// porte dit, au fil de la construction (Q10 : rien que ce que le clone fait vraiment ; une étape que l'écran ne connaît pas ne
-// s'affiche pas), l'étape en cours qui tourne, l'échec sur sa ligne et « Réessayer ». L'écran 8 vient seul quand tout est fait.
+// Portrait, d'abord : le clone se construit (toile O7-Analyse ; dans la coquille de l'onboarding K, en attendant le lot O3) ;
+// la construction échoue (O7b-Echec) : les étapes que la porte dit, au fil de la construction (Q10 : rien que ce que le clone
+// fait vraiment ; une étape que l'écran ne connaît pas ne s'affiche pas), l'étape en cours qui tourne, l'échec sur sa ligne et
+// « Réessayer ». Le clone prêt vient seul, à la même adresse, quand tout est fait.
 
 const P = TC.premiersPas;
 /** La porte relue toutes les secondes, deux minutes au plus. */
@@ -62,7 +63,6 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
   const [occupe, setOccupe] = useState(false);
   // « Réessayer » qui n'a pas pu reprendre : un souci, dit sous les étapes.
   const [souci, setSouci] = useState(false);
-  const titre = useRef<HTMLHeadingElement>(null);
   const essais = useRef(0);
   const vides = useRef(0);
   const fini = useRef(false);
@@ -165,7 +165,7 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
         void suivre();
       }
       // Le bouton s'en va : le titre reprend la main, pour le clavier et le lecteur d'écran.
-      titre.current?.focus({ preventScroll: true });
+      document.querySelector<HTMLElement>("[data-premiers-pas] h1")?.focus({ preventScroll: true });
     } finally {
       if (vivant.current) setOccupe(false);
     }
@@ -179,106 +179,74 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
   const bloquee = attente ? etapes.findIndex((x) => x.etat !== "fait") : -1;
   const lignes = etapes.map((x, i) => (i === bloquee ? { ...x, etat: "echec" as const } : x));
   const echoue = !refus && (nonEnvoyees || attente || !!construction?.echec || lignes.some((x) => x.etat === "echec"));
-  const s = mascotte ? SCENES_7[mascotte] : null;
-  // Une scène posée à côté de la carte (Zephi) : sous 1 000 px de large, elle prend la place du téléphone, au-dessus.
-  const aCote = !!s && s.ordi.g.startsWith("calc(100%");
-
   return (
-    <div
-      className="relative w-full max-w-[560px] mt-(--socle) max-[700px]:mt-(--socle-t)"
-      style={{ "--socle": `${s ? s.ordi.socle : avatar ? 110 : 0}px`, "--socle-t": `${s ? s.tel.socle : avatar ? 84 : 0}px` } as React.CSSProperties}
-    >
-      {s && (
-        // eslint-disable-next-line @next/next/no-img-element -- une image fixe, déjà à sa taille ; décorative
-        <img
-          src={s.image.src}
-          alt=""
-          aria-hidden
-          draggable={false}
-          width={s.ordi.l}
-          height={Math.round((s.ordi.l * s.image.height) / s.image.width)}
-          style={
-            {
-              "--l": `${s.ordi.l}px`,
-              "--t": `${s.ordi.t}px`,
-              "--g": s.ordi.g,
-              "--d": s.ordi.d,
-              "--x": s.ordi.centre ? "-50%" : "0",
-              "--lt": `${s.tel.l}px`,
-              "--tt": `${s.tel.t}px`,
-              "--gt": s.tel.g,
-              "--dt": s.tel.d,
-              "--xt": s.tel.centre ? "-50%" : "0",
-            } as React.CSSProperties
-          }
-          className={`pointer-events-none absolute top-(--t) right-(--d) left-(--g) z-[2] h-auto w-(--l) max-w-none translate-x-(--x) select-none max-[700px]:top-(--tt) max-[700px]:right-(--dt) max-[700px]:left-(--gt) max-[700px]:w-(--lt) max-[700px]:translate-x-(--xt) ${aCote ? "max-[1000px]:top-(--tt) max-[1000px]:right-(--dt) max-[1000px]:left-(--gt) max-[1000px]:w-(--lt) max-[1000px]:translate-x-(--xt)" : ""}`}
-        />
-      )}
-      {!s && avatar && (
-        <span className="absolute top-[-100px] left-1/2 z-[2] grid h-[150px] w-[120px] -translate-x-1/2 place-items-center overflow-hidden rounded-[18px] bg-line max-[700px]:top-[-76px] max-[700px]:h-[120px] max-[700px]:w-[96px]">
-          {/* eslint-disable-next-line @next/next/no-img-element -- l'avatar du clone */}
-          <img src={avatar} alt="" className="block size-full object-cover" />
-        </span>
-      )}
-      <div className="relative flex flex-col gap-[22px] rounded-2xl bg-eleve px-9 pt-[72px] pb-8 max-[700px]:gap-[18px] max-[700px]:px-5 max-[700px]:pt-[46px] max-[700px]:pb-6">
-        {refus && (
-          // Sur la ligne du titre, comme la flèche des questions.
-          <button
-            type="button"
-            aria-label={TC.retour}
-            onClick={() => revenir(refus.etape)}
-            className="absolute top-[71px] left-[22px] grid size-9 place-items-center rounded-full text-ink outline-none hover:bg-champ focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink max-[700px]:top-[43px] max-[700px]:left-2"
+    <Ecran
+      titre={P.seConstruit(nom)}
+      pied={
+        echoue || refus ? (
+          <Pied
+            // Un refus : la question en cause, pour la corriger (un lien du pied, sans flèche dessinée ; Précédent aussi).
+            gauche={refus && <LienDiscret onClick={() => revenir(refus.etape)}>{TC.retour}</LienDiscret>}
           >
-            <IconeClone nom="chevronGauche" className="size-5" />
-          </button>
-        )}
-        <h1
-          ref={titre}
-          tabIndex={-1}
-          className={`m-0 text-[28px] leading-[35px] font-medium tracking-[-0.84px] text-balance text-ink outline-none max-[700px]:text-[24px] max-[700px]:leading-[30px] max-[700px]:tracking-[-0.6px] ${refus ? "pl-[34px] max-[700px]:pl-8" : ""}`}
-        >
-          {P.seConstruit(nom)}
-        </h1>
-        <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-live="polite">
-          {lignes.map((e) => {
-            const v = valeur(e);
-            return (
-              <li
-                key={e.cle}
-                className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] ${e.etat === "fait" ? "text-muted-ink" : e.etat === "attente" ? "text-faint" : "bg-champ font-medium text-ink"}`}
-              >
-                {e.etat === "fait" ? (
-                  <IconeClone nom="coche" className="size-4" />
-                ) : e.etat === "echec" ? (
-                  <svg viewBox="0 0 24 24" aria-hidden className="size-4 flex-none text-rouge">
-                    <path d="M22,12A10,10,0,1,1,12,2,10,10,0,0,1,22,12" fill="currentColor" opacity="0.4" />
-                    <path d="M12,13.4a.875.875,0,0,1-.875-.875V7.6a.875.875,0,0,1,1.75,0v4.925A.875.875,0,0,1,12,13.4" fill="currentColor" />
-                    <path d="M12,17.1a.875.875,0,1,1,.008-1.75h.01a.875.875,0,0,1,0,1.75" fill="currentColor" />
-                  </svg>
-                ) : (
-                  <i
-                    aria-hidden
-                    className={`block size-4 flex-none rounded-full ${e.etat === "en_cours" ? "animate-spin border-t-2 border-ink shadow-[inset_0_0_0_2px_#37393E] [animation-duration:.8s] motion-reduce:animate-none" : ""}`}
-                  />
-                )}
-                {P.construction[e.cle]}
-                {e.etat !== "echec" && <span className="sr-only">, {P.etatEtape[e.etat]}</span>}
-                {v && <b className={`ml-auto ${e.etat === "echec" ? "font-medium text-rouge" : "font-normal text-muted-ink"}`}>{v}</b>}
-              </li>
-            );
-          })}
-        </ul>
-        {refus && <Erreur texte={refus.texte} />}
-        {souci && <Erreur texte={TC.souci} />}
-        {echoue && (
-          <div className="flex justify-end">
-            {/* aria-disabled, pas disabled : le focus reste sur le bouton pendant l'essai, et après un échec. */}
-            <button type="button" aria-disabled={occupe} className={`${BOUTON} aria-disabled:opacity-60`} onClick={() => void reessayer()}>
-              {TC.reessayer}
-            </button>
-          </div>
-        )}
+            {echoue && (
+              // aria-disabled, pas disabled : le focus reste sur le bouton pendant l'essai, et après un échec.
+              <Bouton eteint={occupe} onClick={() => void reessayer()}>
+                {TC.reessayer}
+              </Bouton>
+            )}
+          </Pied>
+        ) : undefined
+      }
+    >
+      <div className="flex flex-none items-center gap-3">
+        {/* Le visage du clone : sa mascotte, ou son avatar ; sans image, la vignette et son icône. Décoratif : le titre le nomme. */}
+        <span aria-hidden className="grid size-14 flex-none place-items-center overflow-hidden rounded-[14px] bg-(--ob-place) text-(--ob-texte-2)">
+          {mascotte ? (
+            // eslint-disable-next-line @next/next/no-img-element -- une petite image fixe, décorative
+            <img src={CHOIX[mascotte].src} alt="" draggable={false} className="block size-[80%] object-contain" />
+          ) : avatar ? (
+            // eslint-disable-next-line @next/next/no-img-element -- l'avatar du clone
+            <img src={avatar} alt="" className="block size-full object-cover" />
+          ) : (
+            <IconeClone nom="portrait" className="size-7" />
+          )}
+        </span>
       </div>
-    </div>
+      <ul className="m-0 flex flex-none list-none flex-col gap-1 p-0" aria-live="polite">
+        {lignes.map((e) => {
+          const v = valeur(e);
+          return (
+            <li
+              key={e.cle}
+              className={`flex items-center gap-3 rounded-[12px] px-3 py-2.5 text-[15px] leading-6 ${e.etat === "fait" ? "text-(--ob-texte-2)" : e.etat === "attente" ? "text-(--ob-texte-2)" : "bg-(--ob-fond) font-medium text-(--ob-encre)"}`}
+            >
+              {e.etat === "fait" ? (
+                <IconeClone nom="coche" className="size-4" />
+              ) : e.etat === "echec" ? (
+                <IconeClone nom="echec" className="size-4 flex-none text-(--ob-rouge-texte)" />
+              ) : (
+                <i
+                  aria-hidden
+                  className={`block size-4 flex-none rounded-full ${e.etat === "en_cours" ? "animate-spin border-t-2 border-(--ob-encre) shadow-[inset_0_0_0_2px_var(--ob-trait)] [animation-duration:.8s] motion-reduce:animate-none" : ""}`}
+                />
+              )}
+              {P.construction[e.cle]}
+              {e.etat !== "echec" && <span className="sr-only">, {P.etatEtape[e.etat]}</span>}
+              {v && <b className={`ml-auto ${e.etat === "echec" ? "font-medium text-(--ob-rouge-texte)" : "font-normal text-(--ob-texte-2)"}`}>{v}</b>}
+            </li>
+          );
+        })}
+      </ul>
+      {refus && (
+        <p role="alert" className="ob-msg-err">
+          {refus.texte}
+        </p>
+      )}
+      {souci && (
+        <p role="alert" className="ob-msg-err">
+          {TC.souci}
+        </p>
+      )}
+    </Ecran>
   );
 }

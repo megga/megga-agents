@@ -53,8 +53,11 @@ export async function POST(requete: Request): Promise<Response> {
   if (!c || !c.reponses || typeof c.reponses !== "object") return refus(400, TC.erreurChamps);
   // Les réponses relues comme le navigateur les relit : seulement des valeurs permises.
   const r = lireReponses(JSON.stringify(c.reponses));
-  const avecAvatar = "avatar" in r.clone;
-  if (avecAvatar && !avatarValide(c.avatar)) return refus(400, TC.premiersPas.formatRefuse, "1b");
+  // Sans clone choisi, ou avec un prénom que la porte refuserait : rien ne part, l'écran du clone (ou de l'avatar) reprend.
+  const porte = pourLaPorte(r);
+  const avecAvatar = !!r.clone && "avatar" in r.clone;
+  if (!porte) return refus(400, TC.erreurChamps, avecAvatar ? "avatar" : "clone");
+  if (avecAvatar && !avatarValide(c.avatar)) return refus(400, TC.premiersPas.formatRefuse, "avatar");
   // pris : ces réponses-ci sont parties au clone. Sinon, un autre onglet ou un autre appareil l'a construit avant : l'écran
   // montre le clone de la porte, pas le choix de ce navigateur.
   let pris = false;
@@ -69,7 +72,8 @@ export async function POST(requete: Request): Promise<Response> {
       await auClone(t.lien.titulaire, "/profil/avatar", { image: base64, type: entete.slice(5, entete.indexOf(";")) }, process.env, 20_000, "PUT");
     }
     enCause = "reponses";
-    await auClone(t.lien.titulaire, "/accueil/reponses", pourLaPorte(r));
+    // La forme K (contrat O3) : ni corvées ni écriture, quoi que le navigateur envoie.
+    await auClone(t.lien.titulaire, "/accueil/reponses", porte);
     pris = true;
   } catch (e) {
     // Déjà envoyées (un deuxième clic, un autre onglet) : la construction suit son cours, l'écran la relit.
@@ -78,9 +82,9 @@ export async function POST(requete: Request): Promise<Response> {
       if (!(e instanceof RefusPorte && e.statut === 400) || enCause === "etat") return refus(503);
       // Un refus : la question en cause, pour y revenir (l'image, ou le champ que la porte nomme ; le clone d'un avatar, à
       // son écran, où sont l'image et le prénom).
-      if (enCause === "avatar") return refus(400, TC.premiersPas.formatRefuse, "1b");
+      if (enCause === "avatar") return refus(400, TC.premiersPas.formatRefuse, "avatar");
       const etape = etapeDuChamp(e.champ);
-      return refus(400, /secret/.test(e.message) ? TC.erreurSecret : TC.erreurChamps, etape === "1" && avecAvatar ? "1b" : etape);
+      return refus(400, /secret/.test(e.message) ? TC.erreurSecret : TC.erreurChamps, etape === "clone" && avecAvatar ? "avatar" : etape);
     }
   }
   try {

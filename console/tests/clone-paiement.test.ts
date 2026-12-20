@@ -72,12 +72,12 @@ describe("ce que la porte rend", () => {
 
 describe("l'écran « Votre essai »", () => {
   const ecran = (p: Record<string, unknown>, voulue: { offre: "plus" | "pro" | "ultra"; rythme: "mois" | "an" } | null = null) =>
-    renderToStaticMarkup(createElement(EcranEssai, { utilisateur: "u1", paiement: paiementDe({ ...PORTE, ...p })!, voulue }));
+    renderToStaticMarkup(createElement(EcranEssai, { utilisateur: "u1", prenom: "Camille", paiement: paiementDe({ ...PORTE, ...p })!, voulue }));
 
   it("le premier essai : son titre, 0 CHF pendant 14 jours, trois offres « Essayer », Plus en bouton plein", () => {
     const h = ecran({});
     expect(h).toContain(TC.essai.titre);
-    expect(h).toContain("0 CHF pendant 14 jours");
+    expect(h).toContain("0 CHF pendant 14\u00A0jours");
     for (const n of ["Plus", "Pro", "Ultra"]) expect(h).toContain(TC.essai.essayer(n));
     expect(h).toContain("20 CHF");
     expect(h).not.toContain(TC.essai.toutDeSuite);
@@ -91,15 +91,16 @@ describe("l'écran « Votre essai »", () => {
     expect(h).toContain(TC.essai.choisir("Pro"));
     expect(h).toContain(TC.essai.toutDeSuite);
     expect(h).toContain("100 €");
-    expect(h).not.toContain("pendant 14 jours");
+    expect(h).not.toContain("pendant 14\u00A0jours");
     // La demande pas encore cochée : les boutons sont dits éteints.
     expect(h).toContain('aria-disabled="true"');
   });
 
   it("l'offre venue du site dès le rendu du serveur : Pro à l'année, son prix par mois, le rythme pris au clavier", () => {
     const h = ecran({}, { offre: "pro", rythme: "an" });
-    expect(h).toMatch(/aria-checked="true" tabindex="0"[^>]*>À l&#x27;année/);
-    expect(h).toMatch(/aria-label="Pro"[^]*?bg-bleu[^]*?Essayer Pro/);
+    expect(h).toMatch(/aria-checked="true" tabindex="0"[^>]*>À l’année/);
+    // L'offre venue du site : sa carte choisie et son bouton plein (les autres, seconds).
+    expect(h).toMatch(/aria-label="Pro" data-choisie="true" class="[^"]*bg-\(--ob-choisi\)[^]*?<button type="button" class="ob-btn">Essayer Pro/);
     expect(h).toContain(TC.essai.parAn(prix(99_000, "chf")));
     // Un seul arrêt de tabulation dans le choix du rythme.
     expect(h.match(/role="radio"[^>]*tabindex="0"/g)?.length).toBe(1);

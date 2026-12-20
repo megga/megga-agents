@@ -53,19 +53,17 @@ test("activité, alerte de nouvel appareil, « Ce n'était pas moi » puis le mo
 
   // L'inscription (le premier appareil), puis une connexion depuis lui.
   await page.goto(`${APP}/clone/inscription`);
-  await page.getByLabel("E-mail").fill(COURRIEL);
-  await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
-  // Deux temps (29.11.2026) : l'e-mail et le mot de passe, puis « Presque fini ».
-  await page.getByRole("button", { name: "Continuer", exact: true }).click();
+  // Un seul écran (lot O2) : prénom, e-mail, mot de passe, pays (la liste est ouverte), puis les accords.
   await page.getByLabel("Votre prénom").fill("Camille");
-  await page.getByRole("button", { name: /Pays/ }).click();
-  await page.getByRole("menuitem", { name: "France" }).click();
-  // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
+  await page.getByLabel("E-mail").fill(COURRIEL);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
+  await page.getByRole("option", { name: "France" }).click();
+  // Les deux accords (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
   await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
   await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Code reçu par e-mail").fill((await recu((t) => /\d{6}/.test(t))).match(/\d{6}/)![0]);
-  await page.getByRole("button", { name: "Créer mon compte" }).click();
+  await page.getByRole("button", { name: "Vérifier" }).click();
   await expect(page.getByRole("heading", { name: "Sécurisez votre compte" })).toBeVisible();
   await page.context().clearCookies({ name: /session/ });
   await seConnecter(page);

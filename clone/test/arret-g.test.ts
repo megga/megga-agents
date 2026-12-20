@@ -9,6 +9,7 @@ import type { Fournisseur } from "../passerelle/src/tresorerie";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { executerTache } from "../src/titulaire/moteur";
 import { OUTILS_CLONE } from "../src/titulaire/outils";
+import { couperTitre } from "../src/titulaire/routines";
 import { appel, dans, inscrire, journal, jouer, viderJournaux } from "./c3-outils";
 import { dejaFait } from "./deja-fait";
 
@@ -84,12 +85,15 @@ describe("l'arrêt pendant un appel de modèle", () => {
     const avant = await utilises(titulaire);
     const reserve = { exterieure: (await caisse().etat()).reserve, gratuit: (await caisse(true).etat()).reserve };
     await retenir("zz-arret-1");
-    const p = lancer(jeton, suite([["chercher_mails", { requete: "zz-arret-1" }], ["chercher_mails", { requete: "deux" }]]));
+    const demande = suite([["chercher_mails", { requete: "zz-arret-1" }], ["chercher_mails", { requete: "deux" }]]);
+    const p = lancer(jeton, demande);
     await attendreRetenue();
 
     const e = await enCours(jeton);
     expect(e.statut).toBe(200);
-    expect(e.corps).toMatchObject({ agent: 1, genre: "demande" });
+    // Ce qu'elle fait, pour la ligne du Journal : la demande, sur une ligne et coupée comme le titre d'une routine.
+    expect(e.corps).toEqual({ tache: expect.any(String), agent: 1, genre: "demande", quoi: couperTitre(demande) });
+    expect((e.corps!.quoi as string).length).toBeLessThanOrEqual(49);
     const tache = e.corps!.tache as string;
     const a = await arreter(jeton, tache);
     expect(a).toEqual({ statut: 200, corps: { etat: "arretee", annules: 0 } });
@@ -190,39 +194,19 @@ describe("l'arrêt pendant un appel de modèle", () => {
   });
 });
 
-describe("le flux de la conversation", () => {
-  it("donne au départ l'identifiant de la tâche ; arrêtée par lui, la demande finit avec sa carte, sans texte", async () => {
-    const { jeton, titulaire } = await inscrire("arret-flux@exemple.fr");
-    await retenir("zz-arret-flux");
-    const reponse = SELF.fetch("https://clone.megga.ai/messages/agui", {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${jeton}` },
-      body: JSON.stringify({ threadId: "fil-g", runId: "tour-g", messages: [{ id: "m1", role: "user", content: suite([["chercher_mails", { requete: "zz-arret-flux" }]]) }] }),
-    });
-    await attendreRetenue();
-    const tache = (await enCours(jeton)).corps!.tache as string;
-    expect((await arreter(jeton, tache)).statut).toBe(200);
-    await relacher();
-    const ev = (await (await reponse).text()).split("\n\n").filter((x) => x.startsWith("data: ")).map((x) => JSON.parse(x.slice(6)) as Json);
-    expect(ev[1]).toMatchObject({ type: "CUSTOM", name: "tache", value: { tache } });
-    expect(await lignes(titulaire, "SELECT id FROM taches")).toEqual([{ id: tache }]);
-    expect(ev.filter((e) => e.type === "TEXT_MESSAGE_CONTENT")).toEqual([]);
-    expect(ev.find((e) => e.type === "TOOL_CALL_START" && e.toolCallName === "carte_arret")).toBeTruthy();
-    expect(ev.find((e) => e.type === "STATE_SNAPSHOT")?.snapshot).toMatchObject({ arretee: true });
-    expect(ev.at(-1)).toMatchObject({ type: "RUN_FINISHED" });
-  });
-});
-
 describe("une reprise, une routine, une demande figée", () => {
   it("une reprise en cours s'arrête : abandonnée « arret », jamais comptée faite", async () => {
     const { jeton, titulaire } = await inscrire("arret-reprise@exemple.fr");
-    const r2 = (await appel("/messages", jeton, { texte: suite([["envoyer_mail", PAUL], ["chercher_mails", { requete: "zz-arret-6" }]]) })).corps as Json;
+    const texte = suite([["envoyer_mail", PAUL], ["chercher_mails", { requete: "zz-arret-6" }]]);
+    const r2 = (await appel("/messages", jeton, { texte })).corps as Json;
     await retenir("zz-arret-6", "MEGGA: the user decided");
     expect((await appel(`/a-valider/${r2.actions[0].aValider}`, jeton, { decision: "oui" })).statut).toBe(200);
     const jeu = jouer(titulaire, "reprise");
     await attendreRetenue();
     const e = (await enCours(jeton)).corps!;
     expect(e.genre).toBe("reprise");
+    // La reprise relit la demande gardée dans la conversation.
+    expect(e.quoi).toBe(couperTitre(texte));
     expect((await arreter(jeton, e.tache)).corps).toEqual({ etat: "arretee", annules: 0 });
     await relacher();
     await jeu;
@@ -235,7 +219,7 @@ describe("une reprise, une routine, une demande figée", () => {
 
   it("une routine en cours s'arrête : son occurrence est « arretee », la suivante reste planifiée", async () => {
     const { jeton, titulaire } = await inscrire("arret-routine@exemple.fr");
-    const c = await appel("/routines", jeton, { agent: 1, consigne: suite([["chercher_mails", { requete: "zz-arret-7" }], ["chercher_mails", {}]]), frequence: { jour: "07:30" } });
+    const c = await appel("/routines", jeton, { agent: 1, titre: "Trier les devis", consigne: suite([["chercher_mails", { requete: "zz-arret-7" }], ["chercher_mails", {}]]), frequence: { jour: "07:30" } });
     expect(c.statut).toBe(201);
     const id = c.corps.id as number;
     await retenir("zz-arret-7");
@@ -243,6 +227,7 @@ describe("une reprise, une routine, une demande figée", () => {
     await attendreRetenue();
     const e = (await enCours(jeton)).corps!;
     expect(e.genre).toBe("routine");
+    expect(e.quoi).toBe("Trier les devis");
     expect((await arreter(jeton, e.tache)).statut).toBe(200);
     await relacher();
     await jeu;

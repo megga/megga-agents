@@ -211,6 +211,11 @@
           "title": "Noms Interdits",
           "type": "array"
         },
+        "panneau": {
+          "default": false,
+          "title": "Panneau",
+          "type": "boolean"
+        },
         "principal": {
           "additionalProperties": {
             "type": "string"
@@ -686,6 +691,7 @@
               "accueil",
               "marche",
               "travail",
+              "notes",
               "connecteurs"
             ],
             "type": "string"

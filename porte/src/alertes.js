@@ -4,7 +4,7 @@
 // Un courriel ne porte que des chiffres et le nom d'une entreprise : jamais une conversation.
 //
 // Depuis le 02.12.2026, la porte rend les e-mails de l'atelier avec le gabarit commun de MEGGA Agent
-// (clone/commun/courriels.ts, maquette v55) : l'atelier envoie les valeurs ({ a, donnees, theme }), jamais du HTML.
+// (clone/commun/courriels.ts, d'après la toile) : l'atelier envoie les valeurs ({ a, donnees, theme }), jamais du HTML.
 // L'ancienne forme ({ a, sujet, texte }) reste acceptée, en texte seul : l'essai d'une destination, et un atelier pas
 // encore redéployé.
 import { rendreCourriel } from "../../clone/commun/courriels.ts";

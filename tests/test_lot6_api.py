@@ -452,7 +452,7 @@ def test_migration_elargit_la_personne(base_neuve):
         c.execute(t.delete())
         c.execute(t.insert().values(cle="megga", version=1))
     stockage.Contacts(base).noter("41790000000", 2.0)  # une personne d'avant, gardée
-    assert stockage.migrer(base) == stockage.SCHEMA_VERSION  # les étapes 2 et 3
+    assert stockage.migrer(base) == stockage.SCHEMA_VERSION  # les étapes 2 à 4
     if pg:
         for table in ("megga_contacts", "megga_rappels", "megga_fil"):
             col = next(c for c in inspect(e).get_columns(table, schema=schema) if c["name"] == "personne")
@@ -480,7 +480,7 @@ def test_les_cles_sous_postgres():
 
 
 class Lent(FauxAgent):
-    async def arun(self, texte, user_id=None, session_id=None):
+    async def arun(self, texte, user_id=None, session_id=None, metadata=None):
         self.appels.append((texte, user_id, session_id))
         await asyncio.sleep(5)
 

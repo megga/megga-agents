@@ -1,8 +1,7 @@
 import { cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import AvantAlertes from "@/app/admin/(espace)/alertes/page";
-import AvantRegles from "@/app/admin/(espace)/alertes/regles/page";
+import AlertesAvant from "@/app/admin/(espace)/alertes/page";
 import { AjouterRegle, LignesRegles, listeAEnvoyer } from "@/app/admin/(espace)/reglages/alertes";
 import { CadreReglages } from "@/app/admin/(espace)/reglages/cadre";
 import { AjouterDestination, LignesDestinations } from "@/app/admin/(espace)/reglages/destinations";
@@ -15,8 +14,7 @@ import type { Base } from "@/lib/donnees/base";
 import { baseEssai, membre, roleVide } from "./aides";
 
 // Les Réglages en Dossiers (lot D5), appelés comme Next.js les rend (session, base et atelier simulés) : la liste ouverte à tout
-// membre, les alertes et leurs destinations à un périmètre complet seulement, réglées avec alertes.regler ; les adresses d'avant
-// y mènent.
+// membre, les alertes et leurs destinations à un périmètre complet seulement, réglées avec alertes.regler.
 
 const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, qui: null as string | null }));
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
@@ -184,20 +182,13 @@ describe("le dossier des destinations", () => {
   });
 });
 
-describe("les adresses d'avant des alertes", () => {
-  it("les règles mènent aux Réglages pour un périmètre complet, aux Clients sinon", async () => {
-    etat.qui = "exploitant";
-    await expect(AvantRegles()).rejects.toThrow("redirect:/admin/reglages/alertes");
-    etat.qui = "limite";
-    await expect(AvantRegles()).rejects.toThrow("redirect:/admin/entreprises");
-  });
-
-  it("les alertes (les liens des e-mails) mènent à Santé pour qui voit les clients", async () => {
+describe("l'adresse des e-mails d'alerte d'avant", () => {
+  it("mène à Santé pour qui voit les clients, à la Vue d'ensemble sinon", async () => {
     for (const qui of ["exploitant", "limite"]) {
       etat.qui = qui;
-      await expect(AvantAlertes()).rejects.toThrow("redirect:/admin/sante");
+      await expect(AlertesAvant()).rejects.toThrow("redirect:/admin/sante");
     }
     etat.qui = "vide";
-    await expect(AvantAlertes()).rejects.toThrow(/^redirect:\/admin$/);
+    await expect(AlertesAvant()).rejects.toThrow(/^redirect:\/admin$/);
   });
 });

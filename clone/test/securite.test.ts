@@ -131,22 +131,22 @@ describe("les connexions et l'export (revue de C1.7b)", () => {
     const n = (await (await console_("/interne/titulaires", { courriel: "trace@exemple.fr", prenom: "Ana", pays: "FR", consentements: { traitement: true, comptes: true } })).json()) as Json;
     const s1 = ((await (await console_("/interne/session", { titulaire: n.titulaire })).json()) as Json).jeton;
     const s2 = ((await (await console_("/interne/session", { titulaire: n.titulaire, session: s1 })).json()) as Json).jeton;
-    expect((await appel("/connexions", s2)).corps).toHaveLength(1);
+    expect((await appel("/export", s2)).corps.connexions).toHaveLength(1);
     // Une session ouverte sans présenter la précédente (quelqu'un d'autre que le titulaire, par exemple) : il la voit.
     const s3 = ((await (await console_("/interne/session", { titulaire: n.titulaire })).json()) as Json).jeton;
-    expect((await appel("/connexions", s3)).corps).toHaveLength(2);
+    expect((await appel("/export", s3)).corps.connexions).toHaveLength(2);
     // La session d'un autre titulaire ne renouvelle rien.
     const autre = await inscrire("trace-autre@exemple.fr");
     await console_("/interne/session", { titulaire: n.titulaire, session: autre.jeton });
-    expect((await appel("/connexions", s3)).corps).toHaveLength(3);
+    expect((await appel("/export", s3)).corps.connexions).toHaveLength(3);
   });
 
   it("l'export donne tout : l'agenda, les tâches, les connexions, sans limite", async () => {
     const { jeton, titulaire } = await inscrire("export-tout@exemple.fr");
     await dejaFait(titulaire);
-    await outil(jeton, "creer_evenement", { titre: "Dentiste", debut: "2026-12-01T10:00", fin: "2026-12-01T11:00" });
+    await outil(jeton, "creer_evenement", { titre: "Coiffeur", debut: "2026-12-01T10:00", fin: "2026-12-01T11:00" });
     const e = (await appel("/export", jeton)).corps as Json;
-    expect(e.agenda.map((x: Json) => x.titre)).toContain("Dentiste");
+    expect(e.agenda.map((x: Json) => x.titre)).toContain("Coiffeur");
     expect(e.taches.length).toBeGreaterThan(0);
     expect(Array.isArray(e.connexions)).toBe(true);
   });
@@ -255,5 +255,20 @@ describe("une porte sans ses secrets (C1.7c)", () => {
       { ...env, STRIPE_SIGNATURE: undefined } as never,
     );
     expect(r.status).toBe(404);
+  });
+});
+
+describe("un message en JSON très imbriqué (contientSecret)", () => {
+  it("au-delà de la profondeur lue, il compte comme un secret, sans lever, entier ou précédé d'un mot", async () => {
+    const { contientSecret, sansSecret } = await import("../commun/secrets");
+    const profond = `${"[".repeat(40)}"bonjour"${"]".repeat(40)}`;
+    const objets = `${'{"a":'.repeat(40)}"bonjour"${"}".repeat(40)}`;
+    for (const t of [profond, objets, `Voici ${profond}`, `Voici ${objets}`]) {
+      expect(() => contientSecret(t)).not.toThrow();
+      expect(contientSecret(t)).toBe(true);
+      expect(sansSecret(t).retire).toBe(true);
+    }
+    // Sous la profondeur lue, rien ne change : un JSON sans secret reste lu tel quel.
+    expect(contientSecret(`${"[".repeat(10)}"bonjour"${"]".repeat(10)}`)).toBe(false);
   });
 });

@@ -1,6 +1,8 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { auClone } from "@/lib/clone";
+import { pret } from "@/lib/base";
+import { neDUnFournisseur } from "@/lib/fournisseurs";
 import { etapeClone } from "@/lib/clone-garde";
 import { COOKIE_OFFRE, doitChoisir, lireCookieOffre, offreVoulue } from "@/lib/clone-paiement";
 import { borne, paiementDuClone } from "@/lib/clone-profil";
@@ -37,10 +39,12 @@ export default async function PageEssai({ searchParams }: PageProps<"/clone/essa
   if (!p && parAdresse) redirect("/clone");
   if (!p || !doitChoisir(p)) redirect("/clone/premiers-pas");
   const voulue = parAdresse ?? lireCookieOffre((await cookies()).get(COOKIE_OFFRE)?.value);
+  // La liste des étapes : celle de K (un compte né de Google, Microsoft ou Apple), ou celle du repli par e-mail.
+  const fournisseur = await neDUnFournisseur(await pret(), e.utilisateur);
   return (
     <>
       {parAdresse && <GarderOffreVoulue offre={parAdresse.offre} rythme={parAdresse.rythme} />}
-      <EcranEssai key={e.utilisateur} utilisateur={e.utilisateur} paiement={p} voulue={voulue} />
+      <EcranEssai key={e.utilisateur} utilisateur={e.utilisateur} prenom={e.prenom} paiement={p} voulue={voulue} repli={!fournisseur} />
     </>
   );
 }

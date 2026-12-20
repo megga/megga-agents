@@ -41,7 +41,7 @@ class Suite(Agent):
         super().__init__(reponses[0])
         self.reponses = list(reponses)
 
-    async def arun(self, texte, user_id=None, session_id=None, images=None):
+    async def arun(self, texte, user_id=None, session_id=None, metadata=None, images=None):
         self.appels.append(texte)
         self.sessions = [*getattr(self, "sessions", []), session_id]
         self.images = [*getattr(self, "images", []), images]
@@ -465,6 +465,18 @@ def test_filtre_de_noms_partout_sauf_liens_et_identifiants():
     assert e.journal[-1] == ("texte", "Greg vous rappelle.")
     with pytest.raises(ValidationError):
         conf(remplacements=[{"motif": "x*"}])
+
+
+def test_adresses_intouchables_sans_lenteur():
+    r = Remplaceur(conf(remplacements=FILTRE).remplacements)
+    a = "gregory.lyonnet@agence.ch"
+    for texte, attendu in ((a, a), (f"({a})", f"({a})"), (f"«{a}»", f"«{a}»"), (f"mail:{a},", f"mail:{a},"),
+                           (f"Lyonnet\n{a}.", f"Greg\n{a}."), (f"Grégory <{a}>", f"Greg <{a}>"), (f"x {a} Lyonnet", f"x {a} Greg"),
+                           ("gregory+lyonnet@agence.ch", "gregory+lyonnet@agence.ch")):
+        assert r.texte(texte) == attendu, texte
+    debut = time.perf_counter()
+    assert r.texte("+" * 65536) == "+" * 65536
+    assert time.perf_counter() - debut < 0.1
 
 
 # Le vocal envoyé de soi-même, à la demande de l'équipe

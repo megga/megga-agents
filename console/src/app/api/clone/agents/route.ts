@@ -4,6 +4,7 @@ import { creationDe } from "@/lib/clone-agents";
 import { titulaireDe } from "@/lib/clone-session";
 import { specialiste } from "@/lib/clone-specialistes";
 import { corpsBorne, refus, refusAvant, refusDeLaPorte, rendreAgent, rendreAgents } from "./reponses";
+import { connection } from "next/server";
 
 // Les agents du titulaire (lot A du multi-agents) : la liste (GET /agents de la porte, le clone d'abord) et la création
 // (POST /agents) depuis la fenêtre « Nouvel agent ». La création part relue : un prénom, une spécialité du catalogue ou ses
@@ -11,6 +12,7 @@ import { corpsBorne, refus, refusAvant, refusDeLaPorte, rendreAgent, rendreAgent
 // d'apparence du logiciel : la session du titulaire suffit, sans preuve d'identité.
 
 export async function GET(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
   try {

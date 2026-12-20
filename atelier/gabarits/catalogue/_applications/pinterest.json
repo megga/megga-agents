@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "application": "pinterest",
+  "identifiants": {
+    "tableaux_pinterest": { "genre": "signes", "alphabet": ["chiffres"], "debut": ["chiffres_sans_zero"], "longueur": [1, 20] }
+  },
+  "textes_libres": ["description", "title"],
+  "coupes": {
+    "pinterest_statistiques": {
+      "outil": "PINTEREST_GET_ACCOUNT_ANALYTICS",
+      "chemins": ["analytics.all.summary_metrics.*"],
+      "exiges": ["analytics"]
+    }
+  }
+}

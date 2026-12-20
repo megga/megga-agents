@@ -3,29 +3,22 @@ name: console
 # La console MEGGA (console/) : à part de tests.yml, que d'autres lots modifient.
 # L'atelier d'essai de l'admin (console/agents/atelier_essai.py) lance le vrai atelier, lit le noyau, les gabarits (packs/) et les dépendances Python (pyproject.toml) : leurs changements la relancent.
 # Les bornes et les codes des pièces jointes (clone/commun/pieces.ts) sont comparés par tests/clone-pieces.test.ts : leurs changements la relancent.
+# Les variables du design système (design/tokens.json, design/generer.mjs) sont comparées au CSS généré par tests/design-variables.test.ts : leurs changements la relancent.
 # Les sauvegardes de la console (console/sauvegarde) s'essaient contre la vraie entrée des exports de la porte (porte/src) et le vrai outil du noyau (noyau/sauvegarde.py) : leurs changements la relancent aussi.
 on:
   pull_request:
-    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", "porte/src/**", "clone/commun/courriels.ts", "clone/commun/pieces.ts", "porte/test/outils/**", "porte/test/bouchons/**", ".github/workflows/console.yml"]
+    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", "porte/src/**", "clone/commun/courriels.ts", "clone/commun/pieces.ts", "porte/test/outils/**", "porte/test/bouchons/**", "design/**", ".github/workflows/console.yml"]
   push:
     branches: [main]
-    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", "porte/src/**", "clone/commun/courriels.ts", "clone/commun/pieces.ts", "porte/test/outils/**", "porte/test/bouchons/**", ".github/workflows/console.yml"]
+    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", "porte/src/**", "clone/commun/courriels.ts", "clone/commun/pieces.ts", "porte/test/outils/**", "porte/test/bouchons/**", "design/**", ".github/workflows/console.yml"]
 
 permissions:
   contents: read
 
 jobs:
+  # SQLite seul : Postgres, le moteur de Neon, est retiré avec Neon le 14.12.2026 (docs/base-cloudflare/README.md, 6.6).
   console:
     runs-on: ubuntu-latest
-    # Postgres, le moteur de la production : les essais y rejouent toute la suite, les parcours y tournent.
-    services:
-      postgres:
-        image: postgres:18@sha256:e754b839f447639b7004895f4d8a4bfcb4e9dbe3a1bc035f27f646562a16fd61
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     defaults:
       run:
         working-directory: console
@@ -45,48 +38,19 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
-      # Les essais sur SQLite, puis les mêmes sur Postgres (chaque essai y crée sa base, puis la supprime).
       - run: npm test
-      - run: npm test
-        env:
-          CONSOLE_ESSAI_MOTEUR: postgres
-          CONSOLE_BASE_ESSAI_URL: postgres://postgres:postgres@localhost:5432/postgres
-      # La migration de la base de la console (console/migration ; phase 6, lot 6) : la liste des tables, l'aller, la
-      # vérification, le retour et les gardes, contre ce Postgres (jamais Neon), sous Node comme le lancera l'amorce.
-      - run: node --conditions=react-server --disable-warning=ExperimentalWarning --import ./scripts/chargeur.mjs --test "migration/essais/*.test.ts"
-        env:
-          CONSOLE_BASE_ESSAI_URL: postgres://postgres:postgres@localhost:5432/postgres
-      # L'outil de la migration construit en un fichier pour l'image (migration/construire.mjs, phase 6, lot 3) : les essais de
-      # la commande rejoués sur lui, lancé comme dans l'image (Node seul, NODE_ENV à production).
-      - run: node migration/construire.mjs .outils/migration.mjs
-      - run: node --conditions=react-server --disable-warning=ExperimentalWarning --import ./scripts/chargeur.mjs --test --test-name-pattern="la commande" migration/essais/gardes.test.ts
-        env:
-          CONSOLE_BASE_ESSAI_URL: postgres://postgres:postgres@localhost:5432/postgres
-          MIGRATION_OUTIL: .outils/migration.mjs
       - run: npx playwright install --with-deps chromium
-      # Les parcours sur Postgres : la console et la commande admin:inviter lisent CONSOLE_BASE_URL.
       - run: npm run test:e2e
-        env:
-          CONSOLE_BASE_URL: postgres://postgres:postgres@localhost:5432/postgres
       # À l'échec d'un parcours : ce que l'écran montrait (l'instantané de Playwright), pour ne pas deviner.
       - if: failure()
         run: find test-results -name error-context.md -exec sh -c 'echo "=== $1"; sed -n "/^# Page snapshot/,/^# Test source/p" "$1"' _ {} \; 2>/dev/null || true
 
   # L'amorce de l'image (console/amorce, phase 6, lots 2 et 3) : ses essais avec node --test, le vrai binaire de Litestream
   # et la vraie réserve de la porte (porte/test/outils/serveur-reserve.js, R2 simulé), d'où les chemins de la porte plus
-  # haut. La fausse console des essais lit le vrai src/lib/donnees/sqlite.ts, types retirés par Node. Les services à part
-  # (lot 3) de bout en bout : la restauration (à un instant, depuis un export chiffré), et la migration avec l'outil
-  # construit contre ce Postgres (jamais Neon), d'où les dépendances de la console.
+  # haut. La fausse console des essais lit le vrai src/lib/donnees/sqlite.ts, types retirés par Node. Le service à part
+  # (lot 3) de bout en bout : la restauration, à un instant et depuis un export chiffré.
   amorce:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:18@sha256:e754b839f447639b7004895f4d8a4bfcb4e9dbe3a1bc035f27f646562a16fd61
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     defaults:
       run:
         working-directory: console
@@ -103,17 +67,13 @@ jobs:
           tar -xzf "$RUNNER_TEMP/litestream.tar.gz" -C "$RUNNER_TEMP" litestream
           echo "MEGGA_LITESTREAM_ESSAI=$RUNNER_TEMP/litestream" >> "$GITHUB_ENV"
       - run: npm ci
-      - run: node migration/construire.mjs .outils/migration.mjs
-      # Exigés : sans le binaire, sans Postgres ou sans l'outil, les essais échouent au lieu de se sauter en silence.
+      # Exigé : sans le binaire, les essais échouent au lieu de se sauter en silence.
       - run: node --test "amorce/test/*.test.mjs"
         env:
-          CONSOLE_BASE_ESSAI_URL: postgres://postgres:postgres@localhost:5432/postgres
-          MEGGA_OUTIL_MIGRATION: ${{ github.workspace }}/console/.outils/migration.mjs
           MEGGA_LITESTREAM_EXIGE: "1"
-          MEGGA_MIGRATION_EXIGEE: "1"
 
   # L'image de la console (console/Dockerfile), celle que le conteneur du Worker megga-console construit : elle se construit,
-  # démarre sans base Postgres ni serveur d'agents, sur un fichier SQLite nommé exprès (CONSOLE_BASE, un essai de l'image),
+  # démarre sans serveur d'agents, sur un fichier SQLite nommé exprès (CONSOLE_BASE, un essai de l'image),
   # et répond sur /api/sante (ce que le Worker attend) et sur /connexion. Puis ce que l'option B y ajoute : Litestream à sa
   # version, /data à node, la garde, et l'amorce qui prépare la base sous MEGGA_RECOPIE=1.
   image:
@@ -135,7 +95,7 @@ jobs:
         run: |
           test "$(docker run --rm --entrypoint litestream megga-console:essai version)" = "0.5.18"
           test "$(docker run --rm --entrypoint stat megga-console:essai -c %U /data)" = node
-      # Sans adresse Postgres, sans recopie et sans fichier nommé : la console ne sert pas (jamais un SQLite perdu).
+      # Sans recopie et sans fichier nommé : la console ne sert pas (jamais un SQLite perdu).
       - name: La garde refuse une production sur un SQLite que rien ne recopie
         run: |
           docker run -d --name sans-base -p 3301:3000 -e BETTER_AUTH_SECRET=secret-de-la-ci-qui-ne-sert-qu-ici-et-nulle-part-ailleurs \
@@ -156,17 +116,13 @@ jobs:
           test "$(docker exec option-b ls -A /data)" = "" || { docker exec option-b ls -la /data; exit 1; }
           # La santé de l'amorce est signée : l'objet de la console ne la laisse jamais sortir vers Internet (lot 3).
           curl -s -D - -o /dev/null localhost:3302/api/sante | grep -qi '^x-megga-amorce: preparation' || { docker logs option-b; exit 1; }
-      # Le lot 3 : les services « restauration » et « migration », l'outil de la migration construit (il répond à un usage
-      # faux par 2), la sauvegarde et pg à côté ; l'amorce annonce la version 3 de l'échange.
-      - name: Les services à part et leurs outils sont dans l'image
+      # Le lot 3 : le service « restauration » et la sauvegarde ; l'amorce annonce les versions 1 et 2 de l'échange. Neon est
+      # retiré (14.12.2026) : ni le service « migration » ni son outil dans l'image.
+      - name: Le service à part et la sauvegarde sont dans l'image, la migration n'y est plus
         run: |
-          test "$(docker run --rm --entrypoint node megga-console:essai -e 'import("/console/amorce/amorce.mjs").then((m) => console.log(m.protocoles().join(",")))')" = "1,2,3"
-          set +e
-          docker run --rm --entrypoint node megga-console:essai amorce/outils/migration.mjs
-          code=$?
-          set -e
-          test "$code" = 2
-          docker run --rm --entrypoint node megga-console:essai -e 'Promise.all([import("/console/sauvegarde/index.mjs"), import("pg"), import("/console/amorce/restauration.mjs"), import("/console/amorce/migration.mjs"), import("/console/amorce/interne.mjs")]).then(([s, p]) => process.exit(typeof s.sauvegarder === "function" && typeof p.default.Pool === "function" ? 0 : 1))'
+          test "$(docker run --rm --entrypoint node megga-console:essai -e 'import("/console/amorce/amorce.mjs").then((m) => console.log(m.protocoles().join(",")))')" = "1,2"
+          docker run --rm --entrypoint sh megga-console:essai -c 'test ! -e /console/amorce/migration.mjs && test ! -e /console/amorce/outils/migration.mjs'
+          docker run --rm --entrypoint node megga-console:essai -e 'Promise.all([import("/console/sauvegarde/index.mjs"), import("/console/amorce/restauration.mjs"), import("/console/amorce/interne.mjs")]).then(([s]) => process.exit(typeof s.sauvegarder === "function" ? 0 : 1))'
       # Les lignes par le compte (amorce/compte.mjs, LIGNES_PAR_LE_COMPTE ; relecture de la PR 329) : rejouées dans l'image, un
       # jeton de Better Auth qui nomme le compte (sa valeur, ou cité dans un JSON) et un code par e-mail partent avec lui.
       - name: Les lignes par le compte partent aussi, dans l'image

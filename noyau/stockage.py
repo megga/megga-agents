@@ -46,9 +46,11 @@ FORMAT = 2
 FORMATS_LUS = (1, 2)
 # La version de nos tables (préfixe megga_). Chaque migration est additive : une image démarre
 # aussi sur une base migrée par la version suivante (retour arrière), pas au-delà.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 # La longueur d'une personne : un numéro WhatsApp, ou « api:<logiciel>:<identifiant> » (noyau/api.py).
 PERSONNE = 80
+# La longueur du genre d'un message du fil : la même borne que celle du journal (megga_journal.genre).
+GENRE_FIL = 30
 
 
 def _elargir_personnes(c, schema) -> None:
@@ -88,9 +90,45 @@ def _index_des_tours(c, schema) -> None:
         c.exec_driver_sql("PRAGMA optimize")
 
 
+def _elargir_genre_du_fil(c, schema) -> None:
+    """Version 4 : le genre d'un message du fil passe de 12 à GENRE_FIL caractères (l'usage d'un envoi de soi-même,
+    « reponse_visiteur », était refusé). Sous Postgres, élargir un VARCHAR ne réécrit pas la table. Sous SQLite, la garde
+    de longueur est un CHECK, qui ne se change pas : la table est refaite dans la transaction de la migration, comme le
+    dit SQLite (une table neuve, la copie, l'ancienne supprimée, la neuve renommée, ses index recréés). Une table déjà à
+    la bonne borne n'est pas touchée. L'image précédente lit et écrit la table élargie comme avant, mais elle ne recharge
+    pas l'export d'une base en version 4 qui porte un genre long : importer crée megga_fil à 12 et refuse la ligne. Un
+    retour arrière par export se fait donc avec une image en version 4 au moins. Sous SQLite, PRAGMA optimize ensuite :
+    la table refaite a perdu ses statistiques."""
+    if "megga_fil" not in inspect(c).get_table_names(schema=schema):
+        return
+    if c.dialect.name == "postgresql":
+        col = next(x for x in inspect(c).get_columns("megga_fil", schema=schema) if x["name"] == "genre")
+        if (getattr(col["type"], "length", None) or GENRE_FIL) < GENRE_FIL:
+            c.execute(text(f'ALTER TABLE "{schema}"."megga_fil" ALTER COLUMN genre TYPE VARCHAR({GENRE_FIL})'))
+        return
+    ddl = c.exec_driver_sql("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'megga_fil'").scalar() or ""
+    borne = re.search(r'length\("genre"\)\s*<=\s*(\d+)', ddl)
+    if borne is None or int(borne.group(1)) >= GENRE_FIL:
+        return  # sans garde (une table d'avant STRICT), rien ne refuse un genre long
+    colonnes = _colonnes_fil()
+    anciennes = {x["name"] for x in inspect(c).get_columns("megga_fil")}
+    if anciennes - {x.name for x in colonnes}:
+        raise RuntimeError(f"megga_fil : colonnes inconnues {sorted(anciennes - {x.name for x in colonnes})}, rien n'est changé")
+    index = [s for (s,) in c.exec_driver_sql("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'megga_fil' "
+                                             "AND sql IS NOT NULL")]
+    Table("megga_fil_neuve", MetaData(), *colonnes, *_gardes_sqlite("megga_fil", colonnes), sqlite_strict=True).create(c)
+    noms = ", ".join(f'"{x.name}"' for x in colonnes if x.name in anciennes)
+    c.exec_driver_sql(f'INSERT INTO "megga_fil_neuve" ({noms}) SELECT {noms} FROM "megga_fil"')
+    c.exec_driver_sql('DROP TABLE "megga_fil"')
+    c.exec_driver_sql('ALTER TABLE "megga_fil_neuve" RENAME TO "megga_fil"')
+    for ordre in index:
+        c.exec_driver_sql(ordre)
+    c.exec_driver_sql("PRAGMA optimize")
+
+
 # Les étapes de migration, de la version n-1 à n : {n: fonction(connexion, schéma)}. Une étape travaille sur la connexion
 # qu'on lui donne, jamais sur une autre (elle attendrait la transaction de la migration).
-ETAPES: dict = {2: _elargir_personnes, 3: _index_des_tours}
+ETAPES: dict = {2: _elargir_personnes, 3: _index_des_tours, 4: _elargir_genre_du_fil}
 # Le schéma Postgres des tables d'Agno (SQLite n'a pas de schéma).
 SCHEMA = "ai"  # celui d'Agno par défaut, qu'il emploie dans tous les cas
 
@@ -137,10 +175,10 @@ def moteur(url: str) -> Engine:
     with _VERROU:
         if url not in _MOTEURS:
             # hide_parameters : une erreur de la base ne cite jamais ses paramètres (des numéros, du texte de conversation).
-            # Une session en lecture seule (la copie depuis Neon, noyau/migration.py) n'a jamais de pool : SQLAlchemy remet
-            # read_only à False sur une connexion rendue au pool après un instantané en lecture seule (postgresql_readonly),
-            # et la transaction suivante, « BEGIN READ WRITE », passerait outre l'option de la session (trouvé par l'essai
-            # de la phase 4 ; tests/test_migration.py).
+            # Une session en lecture seule (les outils de mesure du banc) n'a jamais de pool : SQLAlchemy remet read_only à
+            # False sur une connexion rendue au pool après un instantané en lecture seule (postgresql_readonly), et la
+            # transaction suivante, « BEGIN READ WRITE », passerait outre l'option de la session (trouvé par l'essai de la
+            # phase 4).
             seule = {"poolclass": NullPool} if "default_transaction_read_only" in url else {}
             e = create_engine(url, pool_pre_ping=True, hide_parameters=True, **seule)
             if e.dialect.name == "sqlite":
@@ -344,7 +382,7 @@ JSON_NUL = object()
 # texte ou dans un JSON, un substitut Unicode seul (une moitié de paire, qui ne s'écrit pas en UTF-8), NaN et l'infini
 # dans un JSON. Une seule règle, la même sur les deux moteurs (assainir) : le NUL est retiré (ce qu'Agno fait déjà sous
 # Postgres), un substitut seul devient U+FFFD, NaN et l'infini dans un JSON deviennent null. L'export, lui, reste fidèle.
-# L'import applique la règle et compte ; les empreintes et la comparaison ligne à ligne (noyau/migration.py) se font sur
+# L'import applique la règle et compte ; les empreintes se font sur
 # cette forme : un aller et retour fidèle ne montre pas d'écart. Le compromis : deux valeurs qui ne diffèrent que par
 # ces caractères ont la même empreinte. Une clé primaire qui en porte un peut changer de valeur ou de rang à l'import :
 # l'écart est alors signalé (une clé en double, une empreinte différente), jamais caché.
@@ -1154,6 +1192,16 @@ class Rappels:
             lignes = c.execute(select(t).where(t.c.personne == personne, t.c.etat.in_(("attente", "differe"))).order_by(t.c.quand))
             return [dict(l._mapping) for l in lignes]
 
+    def recents(self, personne: str, depuis: float, limite: int = 50) -> list[dict]:
+        """Les rappels de cette personne pour le panneau d'Alix de la gestion : ceux en attente, et ceux envoyés ou différés
+        dont l'heure est après `depuis`, du plus récent au plus ancien, `limite` au plus ; rend {id, texte, quand, etat}."""
+        t = self._t
+        condition = or_(t.c.etat == "attente", and_(t.c.etat.in_(("envoye", "differe")), t.c.quand >= depuis))
+        with self._e.connect() as c:
+            lignes = c.execute(select(t.c.id, t.c.texte, t.c.quand, t.c.etat).where(t.c.personne == personne, condition)
+                               .order_by(t.c.quand.desc(), t.c.id.desc()).limit(limite))
+            return [dict(l._mapping) for l in lignes]
+
     def annuler(self, personne: str, ident: str) -> bool:
         t = self._t
         with ecriture(self._e) as c:
@@ -1445,6 +1493,7 @@ class Reseau:
             Column("depuis", Float, nullable=True),  # sa dernière fois
             Column("cree", Float, nullable=False, index=True),
             Column("statut", String(12), nullable=False, default="nouvelle"),
+            Column("masques", Integer, nullable=False, default=0),  # les biens masqués du courtier qui répondent aussi
         )
         _, self._p = _table(
             url,
@@ -1470,8 +1519,9 @@ class Reseau:
         )
 
     def creer(self, partenaire: str, nom: str, gestionnaire: str, recherche: str, biens: list[dict], suite: dict | None = None,
-              maintenant: float | None = None) -> str:
-        """Une demande et ses biens (trois au plus) ; efface celles de plus d'un mois. Rend son identifiant."""
+              maintenant: float | None = None, masques: int = 0) -> str:
+        """Une demande et ses biens (trois au plus), avec le nombre de biens masqués du courtier qui répondent aussi ;
+        efface celles de plus d'un mois. Rend son identifiant."""
         maintenant = maintenant or time.time()
         d, p = self._d, self._p
         ident = _ident()
@@ -1481,7 +1531,7 @@ class Reseau:
             c.execute(delete(d).where(d.c.cree < maintenant - GARDE_DEMANDE))
             c.execute(insert(d).values(id=ident, partenaire=partenaire, nom=nom[:200], gestionnaire=gestionnaire, recherche=recherche[:400],
                                        suite=(suite or {}).get("recherche", ""), depuis=(suite or {}).get("depuis"), cree=maintenant,
-                                       statut="nouvelle"))
+                                       statut="nouvelle", masques=max(int(masques or 0), 0)))
             for rang, b in enumerate((biens or [])[:3]):
                 c.execute(insert(p).values(demande=ident, rang=rang, reference=str(b.get("reference") or "")[:40], bien=_json(b)))
         return ident
@@ -2018,11 +2068,46 @@ class Etats:
         return _de_json(v)
 
     def ecrire(self, personne: str, cle: str, valeur: Any) -> None:
+        with ecriture(self._e) as c:
+            _ecrire_etat(c, self._t, personne, cle, valeur)
+
+    @contextlib.contextmanager
+    def ensemble(self, personne: str, verrou: str | None = None) -> Iterator[EtatsEnsemble]:
+        """Plusieurs lectures et écritures d'une personne dans une seule transaction d'écriture (ecriture) : rien d'un
+        autre processus ne s'écrit entre les deux. `verrou` : sous Postgres, le nom du verrou consultatif à prendre."""
+        with ecriture(self._e, verrou) as c:
+            yield EtatsEnsemble(c, self._t, personne)
+
+    def purger(self, prefixe: str, avant: float, limite: int = 200) -> int:
+        """Les états dont la clé commence par `prefixe` et écrits avant `avant`, pour toutes les personnes : `limite` au
+        plus, les plus anciens d'abord ; rend leur nombre."""
         t = self._t
         with ecriture(self._e) as c:
-            c.execute(delete(t).where(t.c.personne == personne, t.c.cle == cle))
-            if valeur is not None:
-                c.execute(insert(t).values(personne=personne, cle=cle, valeur=_json(valeur), quand=time.time()))
+            lignes = list(c.execute(select(t.c.personne, t.c.cle).where(t.c.cle.startswith(prefixe, autoescape=True), t.c.quand < avant)
+                                    .order_by(t.c.quand).limit(limite)))
+            for personne, cle in lignes:
+                c.execute(delete(t).where(t.c.personne == personne, t.c.cle == cle))
+        return len(lignes)
+
+
+def _ecrire_etat(c, t: Table, personne: str, cle: str, valeur: Any) -> None:
+    c.execute(delete(t).where(t.c.personne == personne, t.c.cle == cle))
+    if valeur is not None:
+        c.execute(insert(t).values(personne=personne, cle=cle, valeur=_json(valeur), quand=time.time()))
+
+
+class EtatsEnsemble:
+    """Les états d'une personne dans une transaction ouverte (Etats.ensemble)."""
+
+    def __init__(self, c, t: Table, personne: str):
+        self._c, self._t, self._personne = c, t, personne
+
+    def lire(self, cle: str) -> Any:
+        t = self._t
+        return _de_json(self._c.execute(select(t.c.valeur).where(t.c.personne == self._personne, t.c.cle == cle)).scalar())
+
+    def ecrire(self, cle: str, valeur: Any) -> None:
+        _ecrire_etat(self._c, self._t, self._personne, cle, valeur)
 
 
 class Journal:
@@ -2035,8 +2120,10 @@ class Journal:
     # envoi_refuse : Meta a refusé un envoi après l'avoir accepté ; message_ancien : un message reçu trop tard pour une réponse ;
     # plafond : le plafond de tours du jour atteint (noyau/garde.py, Plafond)
     # reponse_lente : une réponse partie trop tard (lecture ou réponse, noyau/tour.py) ; delai_lecture et delai_reponse en gardent les secondes
+    # fiche_defaut : une fiche PDF partie avec un défaut de mise en page (packs/immobilier/annonces.py, noter_defauts)
+    # fil_echec : un message que le fil n'a pas gardé (noyau/tour.py, _noter_fil) ; en détail, son genre et la classe de l'erreur
     ALERTES = ("tour_echec", "envoi_echec", "vocal_illisible", "voix_echec", "rappel_echec", "mise_a_jour_bloquee", "envoi_refuse",
-               "message_ancien", "plafond", "reponse_lente")
+               "message_ancien", "plafond", "reponse_lente", "fiche_defaut", "fil_echec")
 
     def __init__(self, url: str):
         self._e, self._t = _table(
@@ -2096,6 +2183,20 @@ class Journal:
             return [dict(l._mapping) for l in lignes]
 
 
+def _colonnes_fil() -> tuple:
+    """Les colonnes de megga_fil, neuves à chaque appel (une colonne n'appartient qu'à une table) : la classe Fil et la
+    table refaite par la version 4."""
+    return (
+        Column("id", String(32), primary_key=True),
+        Column("personne", String(PERSONNE), nullable=False),
+        Column("quand", Float, nullable=False),
+        Column("sens", String(8), nullable=False),  # recu, envoye
+        # texte, vocal, rappel, modele, trace (le panneau de la gestion), et l'usage d'un envoi de soi-même (noyau/envois.py)
+        Column("genre", String(GENRE_FIL), nullable=False),
+        Column("texte", Text, nullable=False, default=""),
+    )
+
+
 class Fil:
     """Le fil de chaque conversation, tel que la personne l'a vécu (table megga_fil).
 
@@ -2108,21 +2209,17 @@ class Fil:
         self._e, self._t = _table(
             url,
             "megga_fil",
-            Column("id", String(32), primary_key=True),
-            Column("personne", String(PERSONNE), nullable=False),
-            Column("quand", Float, nullable=False),
-            Column("sens", String(8), nullable=False),  # recu, envoye
-            Column("genre", String(12), nullable=False),  # texte, vocal, rappel, modele
-            Column("texte", Text, nullable=False, default=""),
+            *_colonnes_fil(),
             Index("ix_megga_fil_personne_quand", "personne", "quand"),  # le fil d'une personne, le plus récent d'abord (5.8)
         )
 
-    def noter(self, personne: str, sens: str, genre: str, texte: str, quand: float | None = None) -> None:
+    def noter(self, personne: str, sens: str, genre: str, texte: str, quand: float | None = None, ident: str | None = None) -> None:
+        """`ident` : l'identifiant du message, quand l'appelant doit le connaître (le panneau d'Alix de la gestion) ; sinon tiré ici."""
         import time as _t
 
         with ecriture(self._e) as c:
             # Un texte venu d'un tiers : assaini à l'écriture (assainir), Postgres ne garde pas un caractère NUL.
-            c.execute(insert(self._t).values(id=uuid.uuid4().hex, personne=personne, quand=quand or _t.time(),
+            c.execute(insert(self._t).values(id=ident or uuid.uuid4().hex, personne=personne, quand=quand or _t.time(),
                                              sens=sens, genre=genre, texte=assainir(texte or "")[0]))
 
     def vide(self) -> bool:
@@ -2173,6 +2270,34 @@ class Fil:
             lignes = list(c.execute(select(t.c.quand, t.c.sens, t.c.genre, t.c.texte).where(t.c.personne == personne)
                                     .order_by(t.c.quand.desc(), t.c.id.desc()).limit(limite)))
         return [dict(l._mapping) for l in reversed(lignes)]
+
+    def traces(self, personne: str, limite: int = 5) -> list[dict]:
+        """Les traces (genre `trace`, écrites par le panneau de la gestion) de cette personne depuis son dernier message reçu,
+        les `limite` plus récentes, de la plus ancienne à la plus récente ; rend {quand, texte}."""
+        from sqlalchemy import func
+
+        t = self._t
+        with self._e.connect() as c:
+            dernier = c.execute(select(func.max(t.c.quand)).where(t.c.personne == personne, t.c.sens == "recu")).scalar()
+            condition = [t.c.personne == personne, t.c.genre == "trace", t.c.texte != ""]
+            if dernier is not None:
+                condition.append(t.c.quand > dernier)
+            lignes = list(c.execute(select(t.c.quand, t.c.texte).where(*condition)
+                                    .order_by(t.c.quand.desc(), t.c.id.desc()).limit(limite)))
+        return [dict(l._mapping) for l in reversed(lignes)]
+
+    def page(self, personne: str, genres: tuple[str, ...], avant: float | None = None, limite: int = 30) -> list[dict]:
+        """Une page du fil de cette personne pour le panneau d'Alix de la gestion : ses messages des `genres` donnés, non
+        vides, plus anciens que `avant` (son `quand`, exclu), du plus récent au plus ancien, `limite` au plus ; rend
+        {id, quand, sens, genre, texte}."""
+        t = self._t
+        condition = [t.c.personne == personne, t.c.genre.in_(genres), t.c.texte != ""]
+        if avant is not None:
+            condition.append(t.c.quand < avant)
+        with self._e.connect() as c:
+            lignes = c.execute(select(t.c.id, t.c.quand, t.c.sens, t.c.genre, t.c.texte).where(*condition)
+                               .order_by(t.c.quand.desc(), t.c.id.desc()).limit(limite))
+            return [dict(l._mapping) for l in lignes]
 
 
 class Suivi:

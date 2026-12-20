@@ -64,7 +64,7 @@ def test_la_reprise_des_donnees_d_alix(base_neuve):  # noqa: F811
 
 def test_les_cas_neutres():
     doc = json.load(open("parite/cas.json", encoding="utf-8"))
-    assert len(doc["cas"]) == 36 and len({c["id"] for c in doc["cas"]}) == 36
+    assert len(doc["cas"]) == 38 and len({c["id"] for c in doc["cas"]}) == 38  # G15 et G16 depuis le 10.12.2026
     for c in doc["cas"]:
         assert c["etapes"] and c["criteres"] and c["faits"], c["id"]
         for e in c["etapes"]:

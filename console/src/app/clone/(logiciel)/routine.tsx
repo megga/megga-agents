@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useAgents, VisageAgent } from "@/components/clone/agents";
 import { IconeClone } from "@/components/clone/icones";
 import { useProfilClone, VisageClone } from "@/components/clone/mascotte";
-import { BOUTON } from "@/components/clone/styles";
+import { BOUTON, PASTILLE } from "@/components/clone/styles";
 import { type AgentVu, PREMIER } from "@/lib/clone-agents";
 import {
   avecHeure,
@@ -24,7 +24,7 @@ import {
   zoneDeLaCarte,
 } from "@/lib/clone-routines";
 import { TC } from "@/lib/textes-clone";
-import { OCCUPE, poster } from "./gestes";
+import { OCCUPE, OCCUPE_LIEN, poster } from "./gestes";
 
 // La routine proposée dans la conversation (la routine dite, 06.12.2026), comme la toile (Main : .ro-carte, roCarte) : la
 // tuile du calendrier, le titre, l'état ; « Qui » (la tête et le nom de l'agent), « Quand » (la phrase de l'horaire) et
@@ -52,7 +52,7 @@ function suivreInstant(changer: () => void) {
 
 /** Une ligne de la carte (la toile, .ro-l) : son nom à gauche, sa valeur ; un bouton quand elle s'ouvre. */
 const LIGNE = "flex min-h-10 w-full items-center gap-3 rounded-[10px] border-0 bg-transparent py-0 pr-2 pl-0 text-left text-[14px] leading-5 font-normal text-c-texte";
-const SURVOL = "cursor-pointer hover:bg-[color-mix(in_srgb,var(--c-texte)_6%,var(--c-carte))] aria-expanded:bg-[color-mix(in_srgb,var(--c-texte)_6%,var(--c-carte))]";
+const SURVOL = "cursor-pointer hover:bg-[color-mix(in_srgb,var(--c-texte)_6%,var(--c-pastille-pleine))] aria-expanded:bg-[color-mix(in_srgb,var(--c-texte)_6%,var(--c-pastille-pleine))]";
 const NOM = "w-[92px] flex-none pl-1 text-c-texte-3 @max-[700px]:w-20";
 const VALEUR = "flex min-w-0 flex-1 items-center gap-2";
 /** La liste d'une ligne ouverte (la toile, .ro-menu) : sa hauteur, et elle défile dedans. */
@@ -153,7 +153,7 @@ export function CarteRoutine({ carte, remplacer }: { carte: Carte; remplacer: (c
       >
         <span className={NOM}>{nom}</span>
         <span className={VALEUR}>{valeur}</span>
-        <IconeClone nom="angleDroite" className="size-3.5 text-c-texte-3" />
+        <IconeClone nom="chevronDroite" className="size-3.5 text-c-texte-3" />
       </button>
     ) : (
       <div className={LIGNE}>
@@ -165,11 +165,12 @@ export function CarteRoutine({ carte, remplacer }: { carte: Carte; remplacer: (c
 
   return (
     <div
-      className={`flex w-full max-w-[420px] min-w-[340px] flex-col @max-[700px]:min-w-0 rounded-2xl bg-c-carte py-2.5 pr-2.5 pl-3 text-c-texte transition-opacity duration-[250ms] ${carte.etat === "refusee" ? "opacity-50" : ""}`}
+      // La toile, `.ro-carte` : dans la bulle, sur la pastille, 8 px au-dessus, et pas de règle qui change cette marge après un texte.
+      className={`-mx-2.5 mt-2 -mb-1 box-border flex max-w-[calc(100%+20px)] min-w-[340px] flex-col @max-[700px]:w-[calc(100%+20px)] @max-[700px]:min-w-0 rounded-[16px] ${PASTILLE} py-2.5 pr-2.5 pl-3 text-c-texte transition-opacity duration-[250ms] ${carte.etat === "refusee" ? "opacity-50" : ""}`}
       data-testid={`routine-${carte.id}`}
     >
       <div className="flex items-center gap-3 pb-1.5">
-        <span className="grid size-10 flex-none place-items-center rounded-[10px] bg-[color-mix(in_srgb,var(--c-texte)_7%,var(--c-carte))] text-c-accent">
+        <span className="grid size-10 flex-none place-items-center rounded-[10px] bg-[color-mix(in_srgb,var(--c-texte)_7%,var(--c-pastille-pleine))] text-c-accent">
           <IconeClone nom="calendrier" className="size-[22px]" />
         </span>
         <span className="flex min-w-0 flex-1 flex-col">
@@ -247,7 +248,7 @@ export function CarteRoutine({ carte, remplacer }: { carte: Carte; remplacer: (c
       )}
       {attente && (
         <div className="mt-2 flex w-full items-center justify-between gap-0.5">
-          <button type="button" className={`${REFUSER} ${OCCUPE}`} aria-disabled={occupe} onClick={() => void trancher("refuser")}>
+          <button type="button" className={`${REFUSER} ${OCCUPE_LIEN}`} aria-disabled={occupe} onClick={() => void trancher("refuser")}>
             {TC.refuser}
           </button>
           <button type="button" className={`${BOUTON} ${OCCUPE}`} aria-disabled={occupe} onClick={() => void trancher("accepter")}>

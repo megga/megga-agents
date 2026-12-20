@@ -14,7 +14,7 @@ import { baseEssai, compte } from "./admin/aides";
 
 // La suppression d'un compte sous l'option B (phase 6 de la base, lot 4) : D6, la demande au registre d'effacements de
 // l'objet AVANT l'effacement (rien sans lui), puis D3, l'effacement confirmé par la recopie. Hors de l'option B, rien ne
-// change. Sur le moteur des essais (SQLite, ou Postgres avec CONSOLE_ESSAI_MOTEUR).
+// change. Sur le moteur des essais (SQLite ; Postgres est retiré avec Neon le 14.12.2026).
 
 let db: Base;
 const dossiers: string[] = [];
@@ -170,6 +170,8 @@ describe("ce qu'un compte supprimé laisse : rien", () => {
     }
     await ecrire("INSERT INTO admin_membre (utilisateur, role, externe, perimetre, fin_acces, ajoute_par, ajoute_le) VALUES (?, ?, 0, NULL, NULL, ?, ?)", id, SUPERADMIN, membre.ajoutePar, QUAND);
     await ecrire("INSERT INTO admin_clone_relance (titulaire, demande_par, demande_le) VALUES (?, 'membre-de-l-equipe', ?)", `t_${marque}`, QUAND);
+    // Une page d'accord de WooCommerce en cours (lib/clone-accord.ts) : son titulaire seul le relie au compte.
+    await ecrire("INSERT INTO clone_accord_cle (empreinte, titulaire, expire_le) VALUES (?, ?, ?)", `empreinte-${marque}`, `t_${marque}`, QUAND);
     // Les jetons en cours de Better Auth qui le nomment (lus dans Better Auth 1.7.25), et ses codes par e-mail.
     const jeton = (identifier: string, value: string) =>
       ecrire('INSERT INTO verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)', `v-${identifier}`, identifier, value, "2026-12-30T10:00:00.000Z", QUAND, QUAND);
@@ -183,12 +185,9 @@ describe("ce qu'un compte supprimé laisse : rien", () => {
     await ecrire("INSERT INTO clone_code (courriel, empreinte, expire_le, essais) VALUES (?, 'e', ?, 0)", `nouvelle:${id}:${marque}.nouvelle@exemple.fr`, QUAND);
   }
 
-  /** Toutes les tables de la base, sous chaque moteur. */
+  /** Toutes les tables de la base. */
   const toutesLesTables = async (b: Base) =>
-    (b.dialecte === "postgres"
-      ? await b.tous<{ name: string }>("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'")
-      : await b.tous<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%'")
-    ).map((t) => t.name);
+    (await b.tous<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%'")).map((t) => t.name);
 
   /** Les lignes de toute la base où `texte` paraît, sans tenir compte de la casse : « table : ligne ». */
   async function ouParait(b: Base, texte: string): Promise<string[]> {

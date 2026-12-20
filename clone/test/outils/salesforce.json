@@ -1,0 +1,126 @@
+{
+  "application": "salesforce",
+  "version": "20261211_00",
+  "outils": [
+    {
+      "slug": "SALESFORCE_SEARCH_CONTACTS",
+      "name": "Search contacts",
+      "description": "Searches Salesforce contacts by name, email, phone, account name, or title using partial matches. Multiple criteria are combined with OR; without criteria, it returns recent contacts up to the requested limit. Prefer this structured search; use SALESFORCE_RUN_SOQL_QUERY for unsupported predicates, joins, aggregates, or custom query shapes.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "fields": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "openWorldHint",
+        "readOnlyHint",
+        "search_and_query"
+      ]
+    },
+    {
+      "slug": "SALESFORCE_CREATE_CONTACT",
+      "name": "Create contact",
+      "description": "Creates a new contact in Salesforce with the specified information. Writes to live CRM data — obtain explicit user confirmation before executing. Failures may reflect org-specific validation rules, permission restrictions, or duplicate rules rather than invalid inputs.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "last_name": {
+            "type": "string"
+          },
+          "first_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "last_name"
+        ]
+      },
+      "tags": [
+        "openWorldHint",
+        "sobjects_crud_and_collections",
+        "important",
+        "createHint"
+      ]
+    },
+    {
+      "slug": "SALESFORCE_LIST_OPPORTUNITIES",
+      "name": "List opportunities",
+      "description": "Object-specific Opportunity listing. The outer SOQL FROM object must be Opportunity. Prefer this action for Opportunity records; use SALESFORCE_RUN_SOQL_QUERY for arbitrary SOQL or other objects.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "openWorldHint",
+        "readOnlyHint",
+        "search_and_query"
+      ]
+    },
+    {
+      "slug": "SALESFORCE_CREATE_NOTE",
+      "name": "Create note",
+      "description": "Creates a new note attached to a Salesforce record with the specified title and content.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "parent_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "parent_id",
+          "title"
+        ]
+      },
+      "tags": [
+        "openWorldHint",
+        "sobjects_crud_and_collections",
+        "createHint"
+      ]
+    },
+    {
+      "slug": "SALESFORCE_RUN_SOQL_QUERY",
+      "name": "Run SOQL query",
+      "description": "Executes a SOQL SELECT query against Salesforce data and returns a page of matching records with pagination information.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "tags": [
+        "openWorldHint",
+        "readOnlyHint",
+        "search_and_query",
+        "important"
+      ]
+    }
+  ]
+}

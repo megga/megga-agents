@@ -1,0 +1,66 @@
+{
+  "application": "google_analytics",
+  "version": "20261201_00",
+  "outils": [
+    {
+      "slug": "GOOGLE_ANALYTICS_RUN_REPORT",
+      "name": "Run report",
+      "description": "Run a report on a property.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "property": {
+            "type": "string"
+          },
+          "dateRanges": {
+            "type": "array"
+          },
+          "metrics": {
+            "type": "array"
+          },
+          "dimensions": {
+            "type": "array"
+          },
+          "orderBys": {
+            "type": "array"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "property"
+        ]
+      },
+      "tags": [
+        "important",
+        "readOnlyHint",
+        "idempotentHint",
+        "openWorldHint",
+        "Reporting"
+      ]
+    },
+    {
+      "slug": "GOOGLE_ANALYTICS_RUN_REALTIME_REPORT",
+      "name": "Run realtime report",
+      "description": "Run a realtime report on a property.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "property": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "property"
+        ]
+      },
+      "tags": [
+        "important",
+        "readOnlyHint",
+        "idempotentHint",
+        "reporting"
+      ]
+    }
+  ]
+}

@@ -48,7 +48,7 @@ const ORDRE: Record<Sante, number> = { silencieux: 4, panne: 3, ecart: 2, soucis
 
 /** Les soucis du journal du noyau que le relevé compte (noyau/stockage.py, Journal.ALERTES), hors tours en échec. */
 export const SOUCIS_DU_JOURNAL: readonly string[] = [
-  "envoi_refuse", "envoi_echec", "plafond", "rappel_echec", "voix_echec", "vocal_illisible", "message_ancien", "reponse_lente",
+  "envoi_refuse", "envoi_echec", "plafond", "rappel_echec", "voix_echec", "vocal_illisible", "message_ancien", "reponse_lente", "fiche_defaut", "fil_echec",
 ];
 
 /** Les soucis de la période, les plus nombreux d'abord : les tours en échec et ceux du journal, additionnés sur les jours. */

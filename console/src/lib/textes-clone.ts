@@ -10,11 +10,12 @@ export const TC = {
   motDePasse: "Mot de passe",
   pays: "Pays",
   choisirPays: "Choisir",
+  // La recherche du choix du pays (pré-production de l'onboarding K) ; sans résultat, « Aucun résultat » de la recherche (recherche.aucun).
+  rechercherPays: "Rechercher un pays",
+  rechercher: "Rechercher",
   // « Presque fini » (toile v252, lot 1 de l'audit) : deux cases, chacune avec le lien vers son texte, sur le site.
   accordConditions: { avant: "J'accepte les ", lien: "conditions d'utilisation" },
   accordConfidentialite: { avant: "J'ai lu la ", lien: "politique de confidentialité" },
-  creer: "Créer mon compte",
-  creation: "Création en cours",
   // La vérification du courriel
   codeCourrielTitre: "Code reçu par e-mail",
   renvoyer: "Renvoyer le code",
@@ -22,10 +23,10 @@ export const TC = {
   // Après Google, Microsoft ou Apple (toile Connexion, « Presque fini », 29.11.2026)
   presqueFini: "Presque fini",
   changerDeCompte: "Changer de compte",
+  changerAdresse: "Changer d'adresse",
   verificationTitre: "Vérification",
   codeEnvoyeA: "Code envoyé à",
   nouveauCodeEnvoyeA: "Nouveau code envoyé à",
-  huitCaracteres: "8 caractères au moins",
   pasDeCompte: "Pas encore de compte ?",
   seConnecter: "Se connecter",
   // La sécurité : les clés d'accès et la double authentification
@@ -134,11 +135,10 @@ export const TC = {
   oubliLien: "Mot de passe oublié", // comme la toile (A. Connexion)
   oubliTitre: "Mot de passe oublié",
   oubliRecevoir: "Recevoir un code",
+  oubliRetour: "Retour à la connexion", // comme la toile (C. Mot de passe oublié), sous la carte
   oubliCodeParti: (courriel: string) => `Si ${courriel} a un compte, un code vient d'y partir.`,
   oubliChanger: "Changer le mot de passe",
   oubliFait: "Mot de passe changé. Tous vos appareils sont déconnectés.",
-  securiteTitre: "Double authentification",
-  avecAppli: "Utiliser une application de codes",
   // La première protection, dans la nouvelle DA (toile Connexion, E. Double authentification, 29.11.2026)
   premiereTitre: "Sécurisez votre compte",
   premiereCle: "Clé d'accès",
@@ -163,7 +163,8 @@ export const TC = {
   seDeconnecterConfirmer: "Vous déconnecter ?",
   annuler: "Annuler",
   // La conversation
-  ecrire: "Écrire à votre clone",
+  /** Le nom du champ de la conversation (la toile, Main : `<label class="sr" for="message">`), sans texte d'attente. */
+  ecrire: "Votre message",
   envoyer: "Envoyer",
   plusAnciens: "Messages plus anciens",
   sansReponse: "Pas encore de réponse.",
@@ -244,6 +245,9 @@ export const TC = {
   nonEnvoye: "Non envoyé",
   sessionExpiree: "Session expirée",
   seReconnecter: "Se reconnecter",
+  // « À bientôt », après la déconnexion (toile, Pièces : Deconnexion)
+  aBientotTitre: "À bientôt",
+  aBientot: (prenom: string) => `À bientôt, ${prenom}`,
   // Les Réglages en bento (toile, Reglages ; lot 5 de l'audit) : une seule place pour chaque réglage
   sectionsReglages: {
     general: "Général",
@@ -262,6 +266,8 @@ export const TC = {
   langueRegion: "Langue et région",
   theme: "Thème",
   themes: { clair: "Clair", sombre: "Sombre", systeme: "Système" } as Record<string, string>,
+  themeVersSombre: "Passer au thème sombre",
+  themeVersClair: "Passer au thème clair",
   vosBulles: "Vos bulles",
   couleursBulles: { neutre: "Neutre", bleu: "Bleu", violet: "Violet", rose: "Rose", rouge: "Rouge", orange: "Orange", ambre: "Ambre", vert: "Vert", turquoise: "Turquoise" } as Record<string, string>,
   orthographe: "Vérifier l'orthographe pendant la saisie",
@@ -271,12 +277,11 @@ export const TC = {
   supprimerLeCompte: "Supprimer le compte",
   supprimer: "Supprimer",
   // Aide (toile, Réglages › Aide ; lot 4 de l'audit) : écrire à MEGGA, l'identifiant à donner au support
-  aide: "Aide",
   aideEcrireAMegga: "Écrire à MEGGA",
   aideEcrire: "Écrire",
   identifiantSupport: "Identifiant de support",
   // Les textes légaux, sur le site (lot 1 de l'audit) : un lien, jamais une page du logiciel.
-  conditionsUtilisation: "Conditions d'utilisation",
+  conditionsUtilisation: "Conditions d’utilisation",
   politiqueConfidentialite: "Politique de confidentialité",
   // La connexion de Gmail ou d'Outlook (toile v250) : l'accord exprès pour les données sensibles, suivi du lien vers la politique.
   accordBoite: "J'accepte que mon clone lise mes e-mails, données sensibles comprises.",
@@ -284,12 +289,10 @@ export const TC = {
   services: { gmail: "Gmail", google_agenda: "Agenda Google", outlook: "Outlook", outlook_agenda: "Agenda Outlook" } as Record<string, string>,
   brancher: (s: string) => `Connecter ${s}`,
   brancherConfirmer: (s: string) => `Connecter ${s} ?`,
-  branche: (s: string) => `${s} connecté`,
   // L'autorisation d'agir (lot C4.2)
   brancheAgir: (s: string) => `${s} connecté, actions autorisées`,
   autoriserActions: "Autoriser les actions",
   autoriserConfirmer: (s: string) => `Autoriser votre clone à agir dans ${s} ?`,
-  compteBranche: "Compte connecté.",
   compteRefuse: "Compte non connecté.",
   erreurBranchement: "Connexion impossible.",
   erreurSecret: "Jamais de mot de passe ni de code.",
@@ -314,10 +317,8 @@ export const TC = {
   } as Record<string, string>,
   luDans: (n: number, recus = false) => `Lu dans ${n} mails${recus ? " reçus" : ""}`,
   // Les écrans Portrait, Comptes et Autonomie (lot C2.4)
-  autonomie: "Autonomie",
   retour: "Retour",
   fournisseurs: { google: "Google", microsoft: "Microsoft" } as Record<string, string>,
-  debrancher: "Déconnecter",
   debrancherConfirmer: (f: string) => `Déconnecter votre compte ${f} ?`,
   debranche: "Compte déconnecté.",
   debrancheNonConfirme: "Compte déconnecté ici. Google n'a pas encore confirmé.",
@@ -325,7 +326,6 @@ export const TC = {
   niveaux: { observer: "Observer", proposer: "Proposer", agir: "Agir et rendre compte" } as Record<string, string>,
   enregistrer: "Enregistrer",
   // Mes sources, les brouillons, les questions (lot C3.4)
-  mesSources: "Mes sources",
   genresSource: { gmail_envoyes: "Mails envoyés", gmail_recus: "Mails reçus", agenda: "Agenda" } as Record<string, string>,
   etatsSource: { non_choisie: "Non lue", en_cours: "Lecture en cours", finie: "Lue", arretee: "Arrêtée", plafond: "Limite atteinte", a_rebrancher: "Compte à reconnecter" } as Record<string, string>,
   periode: "Période",
@@ -345,7 +345,6 @@ export const TC = {
     ]
       .filter(Boolean)
       .join(", "),
-  brouillons: "Brouillons",
   premierService: "Des réponses à vos mails",
   preparer: "Préparer",
   preparation: "Préparation en cours",
@@ -355,9 +354,21 @@ export const TC = {
   garde: "Gardé",
   copier: "Copier",
   copie: "Copié",
+  // Le menu d'un message (toile, Main : menuMsg) : son nom pour les lecteurs d'écran, ses lignes, sa note.
+  menuMessage: {
+    votre: "Votre message",
+    de: (nom: string) => `Message de ${nom}`,
+    copier: "Copier",
+    telecharger: "Télécharger",
+    copie: "Copié",
+  },
+  // Le menu d'un agent dans la barre (toile, Rail : menuDe).
+  menuRail: {
+    ouvrirFiche: "Ouvrir la fiche",
+    renommer: "Renommer",
+  },
   ouvrirGmail: "Ouvrir dans Gmail",
   questions: "Questions",
-  aucuneQuestion: "Aucune question.",
   oui: "Oui",
   non: "Non",
   rebrancher: (s: string) => `Reconnecter ${s}`,
@@ -370,12 +381,12 @@ export const TC = {
   limiteDuJour: "Limite du jour atteinte.",
   reponseA: "Réponse A",
   reponseB: "Réponse B",
-  laMienne: "C'est la mienne",
-  laMienneDe: (x: string) => `C'est la mienne : ${x}`,
+  laMienne: "C’est la mienne",
+  laMienneDe: (x: string) => `C’est la mienne : ${x}`,
   laVotre: "La vôtre",
-  cloche: "Ce qui cloche dans l'autre",
+  cloche: "Ce qui cloche dans l’autre",
   bienVu: "Bien vu.",
-  rate: "C'était l'autre.",
+  rate: "C’était l’autre.",
   suivant: "Tour suivant",
   voirResultat: "Voir le résultat",
   resultat: (trompes: number, tours: number) =>
@@ -385,8 +396,139 @@ export const TC = {
   // La file « À valider » et le journal (lot C4.1)
   aValider: "À valider",
   journal: "Journal",
-  rienAValider: "Rien à valider.",
-  journalVide: "Aucune action.",
+  // La planche Marketplace (textes de la toile, au signe près).
+  marketplace: {
+    titre: "Marketplace",
+    compte: (n: number) => `${n} spécialistes`,
+    chercher: "Chercher un métier",
+    domaines: "Domaines",
+    tous: "Tous",
+    pourVous: "Pour vous",
+    tousSpecialistes: "Tous les spécialistes",
+    vide: "Aucun métier trouvé",
+    ajouter: "Ajouter",
+    ouvrir: "Ouvrir",
+    annuler: "Annuler",
+    fait: "Ce qu’il fait pour vous",
+    methode: "Sa méthode",
+    quand: "Quand l’appeler",
+    fermer: "Fermer",
+    // La planche écrit une espace simple avant les deux-points ; la console met l'insécable (textes.test.ts).
+    voir: (nom: string) => `Voir la fiche\u00A0: ${nom}`,
+  },
+  // La planche Recherche (textes de la toile, au signe près).
+  recherche: {
+    chercher: "Chercher",
+    champ: "Chercher dans le logiciel",
+    effacer: "Effacer",
+    annuler: "Annuler",
+    resultats: "Résultats",
+    recentes: "Recherches récentes",
+    voirLes: (n: number) => `Voir les ${n}`,
+    voirPlus: "Voir plus",
+    aucun: "Aucun résultat",
+    retirer: (r: string) => `Retirer « ${r} »`,
+    // Une routine trouvée (la planche Recherche) : « Prévu », puis quand. La planche les sépare par un point médian, que la
+    // console n'écrit pas : une virgule, comme pour Utilisation.
+    prevu: (quand: string) => `Prévu, ${quand.charAt(0).toLowerCase()}${quand.slice(1)}`,
+    // Une ligne du portrait trouvée (la planche Recherche) : la section des Réglages, puis son groupe (« Portrait, Vos proches ») ;
+    // une virgule pour le point médian de la planche, comme « Prévu ».
+    dans: (section: string, groupe: string) => `${section}, ${groupe}`,
+    // Messages et Documents (la planche Recherche, au signe près) ; le point médian de la planche devient une virgule.
+    messages: "Messages",
+    documents: "Documents",
+    vous: "Vous",
+    // Les lignes des Réglages qu'on cherche (la planche Recherche, `IX.reglages`), au signe près, seulement celles qui ont une
+    // place dans les Réglages de la console : [titre, mots qui la trouvent aussi].
+    reglages: {
+      theme: ["Thème", "clair sombre mode apparence couleurs"],
+      bulles: ["Vos bulles", "couleur messages apparence"],
+      orthographe: ["Vérifier l’orthographe pendant la saisie", "correcteur fautes"],
+      deconnexion: ["Se déconnecter", "déconnexion quitter sortir"],
+      portrait: ["Portrait", "ce qu’il sait souvenirs mémoire"],
+      autonomie: ["Autonomie", "accord seul demander permission"],
+      applications: ["Applications", "connecter intégrations outils comptes"],
+      donnees: ["Toutes vos données", "exporter télécharger copie"],
+      supprimer: ["Supprimer le compte", "fermer effacer mon compte"],
+      coordonnees: ["Nom et coordonnées", "nom e-mail mail téléphone"],
+      cles: ["Clés d’accès", "passkey empreinte face id"],
+      motDePasse: ["Mot de passe", "changer mot de passe"],
+      doubleAuthentification: ["Double authentification", "deux facteurs application d’authentification code"],
+      appareils: ["Appareils connectés", "ordinateur téléphone session"],
+      activite: ["Activité récente", "connexions alerte sécurité"],
+      utilisation: ["Utilisation", "consommation crédits jours agents applications"],
+      forfait: ["Forfait et crédits", "offre abonnement prix crédits"],
+      abonnement: ["Abonnement", "carte paiement essai résilier stripe"],
+      factures: ["Factures", "reçus paiements carte"],
+      acheter: ["Acheter des crédits", "crédits épuisés recharge achat"],
+      usage: ["Continuer à l’usage", "crédits épuisés dépassement"],
+      plafond: ["Plafond du mois", "limite dépenses"],
+    } satisfies Record<string, readonly [string, string]>,
+  },
+  // La toile, À valider : le titre de l'écran vide, sans point.
+  rienAValider: "Rien à valider",
+  // Les dernières heures d'une carte (la toile, lot 2, choix de Julien du 29.11.2026).
+  plusQue: (heures: number) => `Plus que ${heures} h`,
+  // Le nom du champ du texte en édition (la toile, À valider : une étiquette pour les lecteurs d'écran seulement).
+  leTexte: "Le texte",
+  // La toile, Journal : `.vide-j`, sous la tête du clone.
+  journalVide: "Rien pour l’instant",
+  // La tâche en cours dans « Fait » (la toile) : « En cours » sur sa ligne, « Arrêter » quand elle est ouverte, « Arrêtée » après.
+  journalArretee: "Arrêtée",
+  // La toile, Journal : les deux vues (`.vues`), et « Prévu », les routines du titulaire.
+  journalVue: "Vue",
+  fait: "Fait",
+  prevu: {
+    titre: "Prévu",
+    filtres: "Agent",
+    tous: "Tous",
+    nouvelle: "Nouvelle routine",
+    plein: (n: number) => `${n} routines au plus`,
+    liste: "Routines",
+    aucune: "Aucune routine",
+    erreur: "Le Journal ne s’affiche pas.",
+    qui: "Qui",
+    /** Qui, pour un agent qui ne peut plus travailler (la toile sépare le nom d'un point médian, que le dépôt n'écrit pas). */
+    quiParti: (nom: string) => `${nom}, supprimé`,
+    consigne: "Consigne",
+    prochaine: "Prochaine",
+    derniere: "Dernière",
+    reponse: "Réponse",
+    voir: "Voir",
+    mettreEnPause: "Mettre en pause",
+    reprendre: "Reprendre",
+    supprimerQuestion: (texte: string) => `Supprimer « ${texte} » ?`,
+    modifierTitre: "Modifier la routine",
+    creer: "Créer",
+    quand: "Quand",
+    types: { une: "Une fois", jour: "Chaque jour", semaine: "Chaque semaine", mois: "Chaque mois" },
+    jour: "Jour",
+    jourDuMois: "Jour du mois",
+    leJour: (n: number) => `Le ${n === 1 ? "1er" : n}`,
+    /** La dernière occurrence : son jour et son heure, puis ce qui lui est arrivé (la toile les sépare d'un point médian). */
+    derniereEtat: (quand: string, etat: string) => `${quand}, ${etat}`,
+    // L'état d'une routine (la toile, ETATS et la ligne) ; « Arrêtée par vous » : la toile, une tâche arrêtée dans « Fait ».
+    etats: {
+      faite: "Faite",
+      a_valider: "À valider",
+      pause: (nom: string) => `${nom} en pause`,
+      coupee: "Arrêtée par MEGGA",
+      attente: "Crédits épuisés",
+      plafond: "Plafond atteint",
+      en_retard: "Manquée",
+      panne: "Échec",
+      indisponible: "Agent supprimé",
+      arretee: "Arrêtée par vous",
+    },
+    terminee: "Terminée",
+    enPause: "En pause",
+    // « Lancer maintenant » (la toile, .rt-act) : le bouton, puis « Lancée » éteint ; la ligne dit « En cours » et la dernière
+    // fois « Maintenant », jusqu'à ce que le clone note l'occurrence.
+    lancer: "Lancer maintenant",
+    lancee: "Lancée",
+    enCours: "En cours",
+    maintenant: "Maintenant",
+  },
   actions: {
     repondre: (x: string) => `Répondre à ${x}`,
     ecrire: (x: string) => `Écrire à ${x}`,
@@ -444,6 +586,8 @@ export const TC = {
     demain: "Demain",
     hier: "Hier",
     date: (jour: string, n: number, mois: string) => `${jour} ${n} ${mois}`,
+    /** Le même, avec l'année, quand ce n'est pas l'année en cours (décision de Julien du 13.12.2026). */
+    dateAnnee: (jour: string, n: number, mois: string, annee: number) => `${jour} ${n} ${mois} ${annee}`,
     instant: (jour: string, heure: string) => `${jour}, ${heure}`,
     heure: (h: number, mn: number) => `${h} h${mn ? ` ${String(mn).padStart(2, "0")}` : ""}`,
     chaqueJour: (heure: string) => `Chaque jour, ${heure}`,
@@ -561,12 +705,10 @@ export const TC = {
   erreurTropVite: "Trop de messages.",
   erreurGenerale: "Un souci est survenu. Réessayez.",
   // Les outils tiers (lots C4.6a et C4.6b du clone)
-  outilsTitre: "Outils",
   nOutils: (n: number) => (n > 1 ? `${n} outils` : `${n} outil`),
   outilAChange: "Sa liste a changé",
   horsCatalogue: "Plus proposé",
   accepterListeConfirmer: (s: string) => `Accepter la nouvelle liste de ${s} ?`,
-  retirerServeurConfirmer: (s: string) => `Retirer ${s} ?`,
   outilsAjoutes: "Nouveaux",
   outilsModifies: "Changés",
   outilsRetires: "Retirés",
@@ -596,12 +738,31 @@ export const TC = {
     { k: "Suppression", v: "Approbation nécessaire" },
     ...(chezApplication ? [{ k: "Mot de passe", v: `Saisi chez ${s}` }] : []),
   ],
+  // Une application à clé (sous-lot 26.8, toile Main et Applications, cx-fen) : chaque champ nommé dans le champ, puis la
+  // réponse de l'application sous les champs.
+  champsCle: {
+    adresse: "Adresse",
+    jeton: "Jeton d’API",
+    base: "Base de données",
+    identifiant: "Identifiant",
+    cleApi: "Clé d’API",
+    adresseBoutique: "Adresse de la boutique",
+    cleClient: "Clé client",
+    secretClient: "Secret client",
+    adresseSite: "Adresse du site",
+    motDePasseApplication: "Mot de passe d’application",
+  },
+  avisCle: {
+    refusee: (s: string) => `Clé refusée par ${s}.`,
+    essais: "Trop d’essais.",
+    indispo: (s: string) => `${s} ne répond pas.`,
+    refus: (s: string) => `Connexion refusée dans ${s}.`,
+  },
   // Ce qu'un outil peut faire, selon MEGGA : montré avant d'accepter une liste qui a changé.
   genresOutil: { lire: "Lit", preparer: "Prépare", agir: "Agit", envoyer: "Envoie", engager: "Engage" } as Record<string, string>,
   outilSansReponse: "Pas de réponse du service.",
   outilDisparu: "Cet outil n'est plus connecté.",
-  // Le parrainage (docs/parrainage.md) : l'inscription avec un code, puis l'écran Parrainage du menu.
-  codeParrainage: "Code de parrainage (facultatif)",
+  // Le parrainage (docs/parrainage.md) : l'inscription avec le code du lien d'un parrain (sans champ), puis l'écran Parrainage du menu.
   parrainageIgnore: "Le code de parrainage n'a pas été reconnu. Votre compte est créé.",
   parrainage: "Parrainage",
   parrainageGains: "Ce que chacun gagne",
@@ -613,7 +774,7 @@ export const TC = {
   votreCode: (code: string) => `Votre code : ${code}`,
   copierLien: "Copier le lien",
   lienCopie: "Lien copié",
-  copierALaMain: "La copie n'a pas marché. Sélectionnez le lien pour le copier.",
+  copierALaMain: "La copie n’a pas marché. Sélectionnez le lien pour le copier.",
   partager: "Partager",
   partageTexte: "Créez votre clone MEGGA avec mon lien : des crédits offerts à votre premier abonnement.",
   parrainageInscrits: "Inscrits",
@@ -631,13 +792,13 @@ export const TC = {
     titre: "Apprendre",
     mode: "Mode Learning",
     eteint: "Éteint",
-    jours: (n: number) => `${n} jour${n > 1 ? "s" : ""} d'apprentissage`,
+    jours: (n: number) => `${n} jour${n > 1 ? "s" : ""} d’apprentissage`,
     libelle: "learning score",
     plafond: "plafond 99 %",
     semaine: (x: string) => `${x} cette semaine`,
     erosion: (x: string, pluriel: boolean) => `−${x} point${pluriel ? "s" : ""} sans apprendre`,
     prochainPas: "Le prochain pas",
-    sait: "Ce qu'il sait de vous",
+    sait: "Ce qu’il sait de vous",
     noms: { ecriture: "Écriture", decisions: "Décisions", connaissances: "Connaissances", habitudes: "Habitudes", fidelite: "Fidélité" } as Record<string, string>,
     aides: { ecriture: "son style, ses exemples", decisions: "comment vous tranchez", connaissances: "votre vie, vos proches", habitudes: "vos horaires, vos rituels", fidelite: "le jeu, vos validations" } as Record<string, string>,
     jours90: "Les 90 derniers jours",
@@ -680,6 +841,10 @@ export const TC = {
     /** Pendant l'essai (lot 3 de l'audit) : ses 50 crédits, et sa fin à la place du renouvellement. */
     creditsEssai: "Crédits de l’essai",
     finEssai: (d: string) => `fin de l’essai le ${d}`,
+    /** Sans abonnement : ce qui a été dépensé, sans forfait ni renouvellement. */
+    creditsUtilises: "Crédits utilisés",
+    /** Un abonnement résilié : jusqu'où l'accès reste ouvert, à la place du renouvellement. */
+    accesJusquAu: (d: string) => `accès jusqu’au ${d}`,
     /** Ce que l'usage a payé au-delà de l'offre dans la période (« Continuer à l'usage »). */
     auDela: (credits: string, prix: string) => `Au-delà\u00A0: ${credits}\u00A0crédits, ${prix}`,
     agents: "Agents",
@@ -690,11 +855,27 @@ export const TC = {
     jauge: (u: string, total: string) => `${u} crédit${u === "1" || u === "0" ? "" : "s"} sur ${total}`,
     autres: "Autres",
   },
+  // La coquille de l'onboarding K (pré-production validée par Julien le 20.12.2026) : la liste des étapes, sur le dégradé, et
+  // le nom de l'étape dans le titre de l'onglet. Deux listes : celle de l'inscription par Google, Microsoft ou Apple (K), et
+  // celle du repli par e-mail (R).
+  onboarding: {
+    etapes: "Étapes",
+    fait: "fait",
+    passee: "passée",
+    listeK: ["Connexion", "Vos accords", "Votre métier", "Vos outils", "Votre clone", "Ses limites", "Portrait", "Abonnement"],
+    listeR: ["Connexion", "Votre e-mail", "Votre métier", "Vos outils", "Votre clone", "Ses limites", "Portrait", "Abonnement"],
+    titreOnglet: (etape: string) => `${etape} | MEGGA`,
+    ou: "ou",
+    // Les trois boutons de la connexion (pré-production, écran 1) : le nom du fournisseur seul, à côté de son logo.
+    fournisseurs: { google: "Google", microsoft: "Microsoft", apple: "Apple" },
+  },
   // L'onboarding (lot 6 de l'audit ; toile « Logiciel du clone », page Onboarding, v270, validée par Julien) : une question par
   // écran, avant le logiciel.
   premiersPas: {
-    question: (n: number) => `Question ${n} sur 6`,
-    choisirClone: (prenom: string) => (prenom ? `${prenom}, choisissez votre clone` : "Choisissez votre clone"),
+    // Le bouton de langue de l'en-tête et sa liste (la toile, Outils), au signe près.
+    langue: "Langue",
+    langues: ["Deutsch", "English", "العربية", "বাংলা", "Български", "Català", "简体中文", "繁體中文", "한국어", "Hrvatski", "Dansk", "Español", "Eesti", "Suomi", "Français", "Ελληνικά", "עברית", "हिन्दी", "Magyar", "Bahasa Indonesia", "Gaeilge", "Íslenska", "Italiano", "日本語", "Latviešu", "Lietuvių", "Bahasa Melayu", "Nederlands", "Norsk", "اردو", "فارسی", "Polski", "Português (Brasil)", "Português (Portugal)", "Română", "Rumantsch", "Русский", "Српски", "Slovenčina", "Slovenščina", "Svenska", "Kiswahili", "Filipino", "தமிழ்", "Čeština", "ไทย", "Türkçe", "Українська", "Tiếng Việt"],
+    choisirClone: "Choisissez votre clone",
     importerAvatar: "Importer un avatar",
     avatarTitre: "Votre avatar",
     sonPrenom: "Son prénom",
@@ -703,6 +884,7 @@ export const TC = {
     formatRefuse: "Format non pris en charge",
     travailTitre: "Que faites-vous dans la vie ?",
     travail: "Votre travail",
+    // Plus affichés depuis le lot O3 : retirés au lot O7, une fois la liste montrée à Julien.
     corveesTitre: "Qu'aimeriez-vous ne plus faire ?",
     autreChose: "Autre chose",
     corvees: {
@@ -719,8 +901,9 @@ export const TC = {
       preparer_reunions: "Préparer les réunions",
       chercher_info: "Chercher une information",
     },
-    outilsTitre: "Quels outils utilisez-vous ?",
     chercherOutil: "Chercher une intégration",
+    // Fin des textes plus affichés.
+    outilsTitre: "Quels outils utilisez-vous ?",
     chercherParmi: (n: string) => `Chercher parmi ${n} intégrations`,
     familles: "Familles",
     famille: {
@@ -734,6 +917,9 @@ export const TC = {
       organisation: "Organisation",
       toutes: "Toutes",
     },
+    effacer: "Effacer",
+    aucunResultat: "Aucun résultat",
+    // Plus affichés depuis le lot O3 : retirés au lot O7, une fois la liste montrée à Julien.
     aucuneIntegration: "Aucune intégration à ce nom.",
     choisis: (n: number) => (n > 1 ? "choisis" : "choisi"),
     ecritureTitre: "Comment écrivez-vous ?",
@@ -742,6 +928,11 @@ export const TC = {
     avecVosClients: "Avec vos clients",
     adresse: { tu: "Tu", vous: "Vous", selon: "Selon la personne" },
     unMessage: "Un message que vous avez envoyé",
+    /** L'exemple de la toile (O5-Ecriture, T5-Ecriture), écrit d'avance dans le champ : il ne part jamais tel quel. */
+    exempleEcriture: "Bonjour Julie,\nAvec plaisir\u00A0! Je vous envoie le devis d'ici demain. Fin juin, c'est jouable.\nBelle journée,\nCamille",
+    question: (n: number) => `Question ${n} sur 6`,
+    creerClone: "Créer mon clone",
+    // Fin des textes plus affichés.
     reglesTitre: "Que ne doit-il jamais faire seul ?",
     regles: {
       envoyer_message: "Envoyer un message",
@@ -752,7 +943,6 @@ export const TC = {
       repondre_week_end: "Répondre le week-end",
     },
     autreRegle: "Autre règle",
-    creerClone: "Créer mon clone",
     // 7. Le clone se construit ; 7 bis, l'échec ; 8. Votre clone est prêt
     seConstruit: (nom: string) => (nom ? `${nom} se construit` : "Votre clone se construit"),
     construction: {
@@ -780,10 +970,10 @@ export const TC = {
   essai: {
     titre: "Votre essai",
     titreSans: "Votre offre",
-    gratuit: (prix: string, jours: number) => `${prix} pendant ${jours} jours`,
+    gratuit: (prix: string, jours: number) => `${prix} pendant ${jours}\u00A0jours`,
     rythme: "Rythme de paiement",
     auMois: "Au mois",
-    aLAnnee: "À l'année",
+    aLAnnee: "À l’année",
     deuxMois: "2 mois offerts",
     parMois: "par mois",
     parAn: (total: string) => `par mois, ${total} par an`,
@@ -870,5 +1060,37 @@ export const TC = {
     aujourdhui: "Aujourd’hui",
     puisChaqueMois: "Puis chaque mois",
     puisChaqueAnnee: "Puis chaque année",
+    /** Le parrainage (la toile, Reglages, .pp-carte) : la carte cadeau, ce qu'il a rapporté, la fenêtre qui invite. */
+    parrainage: "Parrainage",
+    parrainageTitre: (offert: string, recu: string) => `Offrez ${offert} crédits, recevez-en ${recu}`,
+    parrainageQuand: "Dès que la personne invitée s’abonne",
+    inviter: "Inviter quelqu’un",
+    creditsOfferts: "Crédits offerts",
+    /**
+     * Sous « Crédits offerts » : la toile sépare les deux nombres d'un point médian, que la console n'écrit pas (une virgule).
+     * Les nombres arrivent écrits (milliers groupés), avec leur valeur pour l'accord.
+     */
+    parrainageNombres: (inscrits: string, nInscrits: number, abonnements: string, nAbonnements: number) =>
+      `${inscrits} ${nInscrits > 1 ? "inscriptions" : "inscription"}, ${abonnements} ${nAbonnements > 1 ? "abonnements" : "abonnement"}`,
+  },
+  // Applications (la toile, Applications.dc.html) : le catalogue, les applications connectées, la page d'une application.
+  applis: {
+    rechercher: (n: string) => `Rechercher parmi plus de ${n} applications`,
+    chercher: "Chercher une application",
+    rechercherCourt: "Rechercher une application",
+    connectees: (n: number) => `${n} connectée${n > 1 ? "s" : ""}`,
+    recommande: "Recommandé pour vous",
+    afficherLes: (n: string) => `Afficher les ${n} applications`,
+    nApplications: (n: string, k: number) => `${n} application${k > 1 ? "s" : ""}`,
+    aucune: "Aucune application",
+    retour: "Applications",
+    titreConnectees: "Applications connectées",
+    verifiee: "Application vérifiée",
+    deconnecterQuestion: (nom: string) => `Déconnecter ${nom} ?`,
+    fermer: "Fermer",
+    informations: "Informations",
+    connexion: "Connexion",
+    avecCompte: (nom: string) => `Avec votre compte ${nom}`,
+    cleApi: "Clé d’API",
   },
 } as const;

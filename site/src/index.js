@@ -32,8 +32,13 @@ const PLAFOND_JOUR = 100;
 /** Un caractère de contrôle ou de mise en forme (retour à la ligne, inversion du sens, séparateurs de ligne) : jamais gardé. */
 const CONTROLES = /[\p{Cc}\p{Cf}\u2028\u2029]/gu;
 
+// Cookiebot (bandeau de consentement, compte créé le 19.12.2026). Le Worker ajoute son script au début du <head> de chaque
+// page HTML (les pages de public/ restent la copie exacte de la maquette), et la politique ci-dessous autorise ses domaines.
+const COOKIEBOT_ID = "2206075c-71f4-414b-ba60-3fcbcc6588f9";
+const COOKIEBOT_HOTES = ["https://consent.cookiebot.com", "https://consentcdn.cookiebot.com"];
+
 export function entetesSecurite(entetes) {
-  const scripts = EMPREINTES.map((e) => `'${e}'`).join(" ");
+  const scripts = [...EMPREINTES.map((e) => `'${e}'`), ...COOKIEBOT_HOTES].join(" ");
   entetes.set(
     "content-security-policy",
     [
@@ -41,9 +46,10 @@ export function entetesSecurite(entetes) {
       `script-src ${scripts || "'none'"}`,
       // Les pages ont leurs styles écrits dans la page et quelques attributs style (la scène de Contact).
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data:",
+      `img-src 'self' data: ${COOKIEBOT_HOTES.join(" ")} https://imgsct.cookiebot.com`,
       "font-src 'self'",
-      "connect-src 'self'",
+      `connect-src 'self' ${COOKIEBOT_HOTES.join(" ")}`,
+      `frame-src ${COOKIEBOT_HOTES[1]}`,
       "form-action 'self'",
       "base-uri 'none'",
       "object-src 'none'",
@@ -66,8 +72,15 @@ export function entetesSecurite(entetes) {
   return entetes;
 }
 
+/** Le script Cookiebot, en tout premier dans le <head> d'une page HTML (blocage automatique des cookies). */
+const scriptCookiebot = `<script id="Cookiebot" src="${COOKIEBOT_HOTES[0]}/uc.js" data-cbid="${COOKIEBOT_ID}" data-blockingmode="auto" type="text/javascript"></script>`;
+const avecCookiebot = (r) =>
+  typeof HTMLRewriter !== "undefined" && /^text\/html/i.test(r.headers.get("content-type") ?? "")
+    ? new HTMLRewriter().on("head", { element: (e) => e.prepend(scriptCookiebot, { html: true }) }).transform(r)
+    : r;
+
 function avecEntetes(r) {
-  const s = new Response(r.body, r);
+  const s = new Response(avecCookiebot(r).body, r);
   entetesSecurite(s.headers);
   return s;
 }

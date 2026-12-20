@@ -1,0 +1,239 @@
+{
+  "application": "quickbooks",
+  "version": "20261207_00",
+  "outils": [
+    {
+      "slug": "QUICKBOOKS_GET_PROFIT_AND_LOSS_REPORT",
+      "name": "Profit and loss",
+      "description": "Get the profit and loss report.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "date_macro": {
+            "type": "string",
+            "enum": [
+              "Today",
+              "This Month",
+              "Last Month"
+            ]
+          },
+          "start_date": {
+            "type": "string"
+          },
+          "end_date": {
+            "type": "string"
+          },
+          "summarize_column_by": {
+            "type": "string",
+            "enum": [
+              "Total",
+              "Month",
+              "Week"
+            ]
+          }
+        }
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "readOnlyHint",
+        "Reports"
+      ]
+    },
+    {
+      "slug": "QUICKBOOKS_GET_AGED_RECEIVABLES_REPORT",
+      "name": "Aged receivables",
+      "description": "Get the aged receivables report.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "date_macro": {
+            "type": "string"
+          },
+          "report_date": {
+            "type": "string"
+          },
+          "arpaid": {
+            "type": "string",
+            "enum": [
+              "All",
+              "Paid",
+              "Unpaid"
+            ]
+          }
+        }
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "readOnlyHint",
+        "Reports"
+      ]
+    },
+    {
+      "slug": "QUICKBOOKS_QUERY_INVOICES",
+      "name": "Query Invoices",
+      "description": "Query QuickBooks invoices with custom SQL-like filters or customer, transaction-date and payment-status filters, with pagination. A custom query replaces the convenience filters; the overdue status filter checks only for a positive balance, so add a due-date condition to identify overdue invoices.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "start_date": {
+            "type": "string"
+          },
+          "end_date": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string"
+          },
+          "max_results": {
+            "type": "integer"
+          },
+          "start_position": {
+            "type": "integer"
+          }
+        }
+      },
+      "tags": [
+        "important",
+        "readOnlyHint",
+        "openWorldHint",
+        "Sales"
+      ]
+    },
+    {
+      "slug": "QUICKBOOKS_CREATE_BILL",
+      "name": "Create bill",
+      "description": "Create a bill.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "VendorRef": {
+            "type": "object"
+          },
+          "Line": {
+            "type": "array"
+          },
+          "TxnDate": {
+            "type": "string"
+          },
+          "DueDate": {
+            "type": "string"
+          },
+          "DocNumber": {
+            "type": "string"
+          },
+          "PrivateNote": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "VendorRef",
+          "Line"
+        ]
+      },
+      "tags": [
+        "createHint"
+      ]
+    },
+    {
+      "slug": "QUICKBOOKS_QUERY_BILLS",
+      "name": "Query Bills",
+      "description": "Query Bill entities in QuickBooks using SQL-like syntax. Returns bills with vendor information, line items, amounts, due dates, and payment status.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "tags": [
+        "important",
+        "readOnlyHint",
+        "openWorldHint",
+        "Purchasing"
+      ]
+    },
+    {
+      "slug": "QUICKBOOKS_GET_BALANCE_SHEET_REPORT",
+      "name": "Get Balance Sheet Report",
+      "description": "Generate a Balance Sheet report showing company assets, liabilities, and equity at a point in time.",
+      "input_parameters": {
+        "type": "object",
+        "properties": {
+          "date_macro": {
+            "type": "string",
+            "enum": [
+              "Today",
+              "Yesterday",
+              "This Week",
+              "Last Week",
+              "This Week-to-date",
+              "Last Week-to-date",
+              "Next Week",
+              "Next 4 Weeks",
+              "This Month",
+              "Last Month",
+              "This Month-to-date",
+              "Last Month-to-date",
+              "Next Month",
+              "This Fiscal Quarter",
+              "Last Fiscal Quarter",
+              "This Fiscal Quarter-to-date",
+              "Last Fiscal Quarter-to-date",
+              "Next Fiscal Quarter",
+              "This Fiscal Year",
+              "Last Fiscal Year",
+              "This Fiscal Year-to-date",
+              "Last Fiscal Year-to-date",
+              "Next Fiscal Year"
+            ]
+          },
+          "report_date": {
+            "type": "string"
+          },
+          "accounting_method": {
+            "type": "string",
+            "enum": [
+              "Cash",
+              "Accrual"
+            ]
+          },
+          "summarize_column_by": {
+            "type": "string",
+            "enum": [
+              "Total",
+              "Month",
+              "Week",
+              "Days",
+              "Quarter",
+              "Year",
+              "Customers",
+              "Vendors",
+              "Classes",
+              "Departments",
+              "Employees",
+              "ProductsAndServices"
+            ]
+          }
+        }
+      },
+      "tags": [
+        "important",
+        "openWorldHint",
+        "readOnlyHint",
+        "Reports"
+      ]
+    }
+  ]
+}

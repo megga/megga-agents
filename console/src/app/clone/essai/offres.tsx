@@ -1,11 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { poppins } from "@/app/admin/police";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { seDeconnecter } from "@/app/clone/(logiciel)/deconnexion";
-import { LogoMegga } from "@/components/admin/logo-megga";
-import { ActiverEntree } from "@/components/clone/entree-activer";
-import { Actions, BOUTON, BOUTON2, BOUTON2_FEN, BOUTON_ETEINT, Erreur, LIEN, TITRE } from "@/components/clone/entree-styles";
+import { Bouton, Coquille, Ecran, Fa, LienDiscret, Pied } from "@/components/clone/onboarding/coquille";
 import { flechesRadio } from "@/components/clone/glisse";
 import { appeler } from "@/components/clone/premiers-pas/garde";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -14,8 +11,7 @@ import { TC } from "@/lib/textes-clone";
 
 const E = TC.essai;
 const RYTHMES = ["mois", "an"] as const;
-
-export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: string; paiement: Paiement; voulue: { offre: Offre; rythme: Rythme } | null }) {
+export function EcranEssai({ utilisateur, prenom, paiement, voulue: v, repli = false }: { utilisateur: string; prenom: string; paiement: Paiement; voulue: { offre: Offre; rythme: Rythme } | null; repli?: boolean }) {
   const p = paiement;
   const essai = p.essaiPossible;
   // L'offre venue du site (page.tsx) : son bouton est le bouton plein, son rythme d'abord ; Plus, au mois, sinon.
@@ -25,8 +21,26 @@ export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: 
   const [envoi, setEnvoi] = useState<Offre | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [deconnexion, setDeconnexion] = useState(false);
+  const [sortie, setSortie] = useState(false);
+
+  const offres = useRef<HTMLDivElement>(null);
+  // Jusqu'à quand un appui sur une offre ne compte pas (voir le glissement de l'ouverture).
+  const sourd = useRef(0);
 
   const pret = essai || !p.renonciation || toutDeSuite;
+
+  // Au téléphone (toile T-Essai), les offres glissent de côté : l'offre venue du site arrive au premier plan, à 16 px du
+  // bord. Sur un ordinateur la grille ne défile pas, et la ligne reste sans effet. La page du serveur s'est d'abord montrée
+  // avec Plus devant : si la rangée a bougé, un appui parti vers l'ancienne place d'un bouton ne choisit rien pendant une
+  // demi-seconde (le doigt tomberait sur l'offre d'à côté). La garde suppose un glissement immédiat (aucun `scroll-behavior`).
+  useLayoutEffect(() => {
+    const l = offres.current;
+    const c = l?.querySelector<HTMLElement>("[data-choisie]");
+    if (!l || !c) return;
+    const avant = l.scrollLeft;
+    l.scrollLeft += c.getBoundingClientRect().left - l.getBoundingClientRect().left - 16;
+    if (l.scrollLeft !== avant) sourd.current = performance.now() + 500;
+  }, []);
 
   // Revenu de Stripe par « Retour », la page reprise du cache du navigateur : les boutons se rallument.
   useEffect(() => {
@@ -57,27 +71,20 @@ export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: 
 
   const libelle = (o: Offre) => (essai ? E.essayer(E.noms[o]) : E.choisir(E.noms[o]));
   return (
-    <div className={`entree-clone ${poppins.variable} relative flex min-h-dvh flex-col overflow-x-clip bg-bg text-ink`}>
-      <ActiverEntree classes={poppins.variable} />
-      <header className="flex h-[88px] flex-none items-center px-10 max-[700px]:h-[78px] max-[700px]:px-6">
-        <LogoMegga className="h-[26px] w-auto text-ink max-[700px]:h-[22px]" />
-      </header>
-      <main className="flex flex-1 flex-col items-center justify-center gap-[22px] px-4 pb-12">
-        <div className="flex flex-col items-center gap-1.5 text-center">
-          <h1 className={TITRE}>{essai ? E.titre : E.titreSans}</h1>
-          {essai && <p className="m-0 text-[15px] leading-[22px] text-muted-ink">{E.gratuit(prix(0, p.devise), p.essai.jours)}</p>}
-        </div>
-
+    <Coquille liste={repli ? TC.onboarding.listeR : TC.onboarding.listeK} ici={7} panneau="eau">
+      <Ecran
+        titre={essai ? E.titre : E.titreSans}
+        pied={
+          <Pied gauche={<LienDiscret onClick={() => setDeconnexion(true)}>{TC.seDeconnecter}</LienDiscret>}/>
+        }
+      >
+        {essai && <p className="ob-lib flex-none">{E.gratuit(prix(0, p.devise), p.essai.jours)}</p>}
         <div
           role="radiogroup"
           aria-label={E.rythme}
           onKeyDown={(e) => flechesRadio(e, RYTHMES, RYTHMES.indexOf(rythme), setRythme)}
-          className="relative grid w-[360px] max-w-full grid-cols-[2fr_3fr] rounded-full bg-champ p-1"
+          className="ob-puces flex-none"
         >
-          <span
-            aria-hidden
-            className={`absolute top-1 bottom-1 rounded-full bg-ink transition-[left,width] duration-300 ease-[cubic-bezier(.34,1.3,.64,1)] motion-reduce:transition-none ${rythme === "an" ? "left-[calc(4px+(100%-8px)*.4)] w-[calc((100%-8px)*.6)]" : "left-1 w-[calc((100%-8px)*.4)]"}`}
-          />
           {RYTHMES.map((r) => (
             <button
               key={r}
@@ -86,59 +93,40 @@ export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: 
               aria-checked={rythme === r}
               tabIndex={rythme === r ? 0 : -1}
               onClick={() => setRythme(r)}
-              className={`relative z-[1] inline-flex h-9 items-center justify-center gap-2 rounded-full px-4 text-[14px] font-medium whitespace-nowrap transition-colors ${rythme === r ? "text-bg" : "text-muted-ink"}`}
+              className="ob-puce"
             >
               {r === "mois" ? E.auMois : E.aLAnnee}
-              {r === "an" && <span className="rounded-[20px] bg-[#1F945D] px-[7px] py-0.5 text-[11.5px] leading-4 font-medium text-white">{E.deuxMois}</span>}
             </button>
           ))}
+          <span className="ob-lib self-center">{E.deuxMois}</span>
         </div>
 
         {!essai && p.renonciation && (
-          <button type="button" role="checkbox" aria-checked={toutDeSuite} onClick={() => setToutDeSuite(!toutDeSuite)} className="flex items-start gap-2.5 text-left text-[14px] leading-5 text-ink">
-            <span className={`mt-px grid size-[18px] flex-none place-items-center rounded-[6px] ${toutDeSuite ? "bg-bleu" : "bg-champ"}`}>
-              {toutDeSuite && (
-                <svg viewBox="0 0 24 24" aria-hidden className="size-[11px] text-white">
-                  <path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              )}
+          <button type="button" role="checkbox" aria-checked={toutDeSuite} onClick={() => setToutDeSuite(!toutDeSuite)} className="flex flex-none items-start gap-2.5 rounded-[6px] text-left text-[14px] leading-5 text-(--ob-encre)">
+            <span className={`mt-px grid size-5 flex-none place-items-center rounded-[6px] ${toutDeSuite ? "bg-(--ob-encre) text-(--ob-carte)" : "shadow-[inset_0_0_0_1px_var(--ob-trait-case)]"}`}>
+              {toutDeSuite && <Fa nom="coche" />}
             </span>
             <span>{E.toutDeSuite}</span>
           </button>
         )}
 
-        <div className="grid w-full max-w-[960px] grid-cols-3 gap-3 max-[700px]:-mx-4 max-[700px]:flex max-[700px]:w-[calc(100%+32px)] max-[700px]:snap-x max-[700px]:snap-mandatory max-[700px]:overflow-x-auto max-[700px]:px-4 max-[700px]:[scrollbar-width:none]">
+        <div ref={offres} className="flex flex-none flex-col gap-3">
           {OFFRES.map((o) => {
             const total = p.prix[o][rythme];
             const choisie = o === voulue;
             return (
-              <section key={o} aria-label={E.noms[o]} className={`flex flex-col rounded-[18px] p-[22px] pb-6 max-[700px]:w-[78%] max-[700px]:flex-none max-[700px]:snap-center ${choisie ? "bg-[#26282C]" : "bg-carte"}`}>
-                <span className="text-[17px] leading-[22px] font-medium">{E.noms[o]}</span>
-                <span className="mt-2 mb-[18px] text-[26px] leading-[30px] font-medium tracking-[-0.5px] tabular-nums">
-                  {prix(rythme === "an" ? parMoisDeLAnnee(total) : total, p.devise)}
-                  <span className="mt-[3px] block text-[12.5px] leading-4 font-normal tracking-normal text-muted-ink">{rythme === "an" ? E.parAn(prix(total, p.devise)) : E.parMois}</span>
-                </span>
-                <button
-                  type="button"
-                  disabled={envoi !== null}
-                  aria-disabled={!pret}
-                  onClick={() => void choisir(o)}
-                  className={`w-full ${!pret ? BOUTON_ETEINT : choisie ? BOUTON : BOUTON2}`}
-                >
-                  {libelle(o)}
-                </button>
-                <ul className="m-0 mt-[18px] flex list-none flex-col gap-2 p-0 pt-[18px] shadow-[inset_0_var(--fin)_0_var(--line)]">
+              <section key={o} aria-label={E.noms[o]} data-choisie={choisie || undefined} className={`flex flex-col rounded-[14px] p-5 ${choisie ? "bg-(--ob-choisi)" : "bg-(--ob-fond)"}`}>
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="text-[17px] leading-[22px] font-[600]">{E.noms[o]}</span>
+                  <span className="text-right text-[20px] leading-[26px] font-[600] tabular-nums">
+                    {prix(rythme === "an" ? parMoisDeLAnnee(total) : total, p.devise)}
+                    <span className="block text-[12.5px] leading-4 font-normal text-(--ob-texte-2)">{rythme === "an" ? E.parAn(prix(total, p.devise)) : E.parMois}</span>
+                  </span>
+                </div>
+                <ul className="m-0 mt-3 flex list-none flex-col gap-1.5 p-0">
                   {E.lignes[o].map(([texte, oui]) => (
-                    <li key={texte} className={`flex items-start gap-2 text-[13.5px] leading-[19px] ${oui ? "text-ink" : "text-[#6B6E75]"}`}>
-                      {oui ? (
-                        <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden className="mt-[2.5px] size-3.5 flex-none text-muted-ink">
-                          <path d="M205.66,85.66l-96,96a8,8,0,0,1-11.32,0l-40-40a8,8,0,0,1,11.32-11.32L104,164.69l90.34-90.35a8,8,0,0,1,11.32,11.32Z" />
-                        </svg>
-                      ) : (
-                        <svg viewBox="0 0 24 24" aria-hidden className="mt-[2.5px] size-3.5 flex-none text-[#4A4C52]">
-                          <path d="M7 12h10" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                        </svg>
-                      )}
+                    <li key={texte} className={`flex items-start gap-2 text-[13.5px] leading-[19px] ${oui ? "text-(--ob-encre)" : "text-(--ob-texte-2)"}`}>
+                      <span className="mt-[2.5px] flex-none">{oui ? <Fa nom="coche" /> : <Fa nom="moins" />}</span>
                       <span>
                         {!oui && <span className="sr-only">{E.sansCela}</span>}
                         {texte}
@@ -146,28 +134,50 @@ export function EcranEssai({ utilisateur, paiement, voulue: v }: { utilisateur: 
                     </li>
                   ))}
                 </ul>
+                <div className="mt-4 flex justify-end">
+                  <Bouton
+                    occupe={envoi !== null}
+                    eteint={!pret}
+                    second={!choisie}
+                    onClick={() => void (performance.now() >= sourd.current && choisir(o))}
+                  >
+                    {libelle(o)}
+                  </Bouton>
+                </div>
               </section>
             );
           })}
         </div>
 
-        <Erreur texte={erreur} />
-        <p className="m-0 mt-0.5 text-center">
-          <button type="button" className={LIEN} onClick={() => setDeconnexion(true)}>
-            {TC.seDeconnecter}
-          </button>
-        </p>
-      </main>
-      {/* Aux styles des écrans d'entrée (comme la première protection) : les couleurs du logiciel ne valent pas ici. */}
+        {erreur && (
+          <p role="alert" className="ob-msg-err flex-none">
+            {erreur}
+          </p>
+        )}
+      </Ecran>
+      {/* Aux couleurs de l'onboarding (la coquille les déclare aussi à la racine, pour les fenêtres portées hors d'elle). */}
       <Dialog open={deconnexion} onOpenChange={setDeconnexion}>
-        <DialogContent className="max-w-[420px] rounded-2xl border-0 p-8">
+        <DialogContent className="max-w-[420px] rounded-[14px] border-0 bg-(--ob-carte) p-8 text-(--ob-encre)">
           <DialogTitle className="text-[22px] leading-[27.5px] font-medium tracking-[-0.66px]">{TC.seDeconnecterConfirmer}</DialogTitle>
-          <Actions>
-            <button type="button" className={BOUTON2_FEN} onClick={() => setDeconnexion(false)}>{TC.annuler}</button>
-            <button type="button" className={BOUTON} onClick={() => void seDeconnecter()}>{TC.seDeconnecter}</button>
-          </Actions>
+          <div className="mt-6 flex items-center justify-end gap-4">
+            <LienDiscret onClick={() => setDeconnexion(false)}>{TC.annuler}</LienDiscret>
+            <Bouton
+              occupe={sortie}
+              onClick={async () => {
+                setSortie(true);
+                // La session pas fermée : la fenêtre se ferme et l'erreur se dit sous les offres.
+                if (!(await seDeconnecter(prenom))) {
+                  setSortie(false);
+                  setDeconnexion(false);
+                  setErreur(TC.erreurGenerale);
+                }
+              }}
+            >
+              {TC.seDeconnecter}
+            </Bouton>
+          </div>
         </DialogContent>
       </Dialog>
-    </div>
+    </Coquille>
   );
 }

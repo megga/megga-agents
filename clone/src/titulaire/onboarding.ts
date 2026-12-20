@@ -10,13 +10,18 @@
 // Rien d'autre (Q10) : aucune compétence inventée, aucune fréquence. Chaque étape s'écrit d'un bloc avec sa marque « fait » :
 // une étape qui échoue (ou une instance relancée au milieu) n'a rien écrit, et « Réessayer » reprend depuis elle, avec les
 // réponses gardées chiffrées jusqu'à la fin de la construction.
+//
+// L'onboarding K (contrat O3 du 20.12.2026) envoie une autre forme, marquée `parcours: "k"` : le métier (écran 3), les outils
+// (4), le clone (5, une mascotte peut y recevoir un nom), les limites (6) ; ni corvées ni façon d'écrire. Les trois protections
+// y sont toujours remises, les questions passées sont 3, 4 ou 6, et la construction ne propose aucune mission. Sans
+// `parcours`, l'ancienne forme reste lue comme avant ; une construction commencée avec elle finit avec elle.
 
 import { DOMAINES, type Autonomie, type Domaine, type Genre } from "./autonomie";
 import type { Magasin } from "./magasin";
 import { marquerRepondue } from "./apprentissage";
 import { consigneScellee, poserConsigne } from "./regles";
 import { contientSecret } from "./secrets";
-import { contientA } from "../../passerelle/src/classes";
+import { contientA, contientAMetier } from "../../passerelle/src/classes";
 
 export const MASCOTTES = ["Nilo", "Mimo", "Lumo", "Brio", "Kumo", "Tilo", "Ouma", "Zephi"] as const;
 export type Mascotte = (typeof MASCOTTES)[number];
@@ -43,6 +48,11 @@ export const CORVEES: Record<string, { texte: string; domaine: Domaine; genre: G
  * plus que son autonomie (chaque action, le moment venu, passe par la décision du moteur). */
 const CORVEE_AUTRE = { domaine: "administratif" as Domaine, genre: "agir" as Genre };
 
+/** Les trois protections de l'onboarding K : toujours cochées, toujours remises par la porte. */
+export const PROTECTIONS = ["envoyer_message", "payer", "supprimer"] as const;
+/** Les écrans que l'onboarding K laisse passer : le métier, les outils, les limites (le clone, 5, ne se passe pas). */
+const PASSEES_K = [3, 4, 6];
+
 /** Les limites de la question 6. Envoyer et accepter un rendez-vous se règlent dans l'autonomie ; payer et supprimer (engager)
  * restent toujours à valider (le plancher de MEGGA) ; les autres deviennent des règles écrites. */
 export const REGLES = ["envoyer_message", "payer", "supprimer", "accepter_rdv", "parler_tarifs", "repondre_week_end"] as const;
@@ -61,7 +71,9 @@ export const PRENOM = /^[\p{L}][\p{L}\p{M}' -]{0,39}$/u;
 export const prenomNormal = (t: string) => t.normalize("NFC").replace(/[’‘ʼ]/g, "'");
 
 export type ReponsesAccueil = {
-  clone: { mascotte: Mascotte } | { avatar: true; nom: string };
+  /** "k" : l'onboarding K ; absent : l'ancienne forme (et toute construction commencée avant lui). */
+  parcours?: "k";
+  clone: { mascotte: Mascotte; nom?: string } | { avatar: true; nom: string };
   travail?: string;
   corvees: string[];
   corveeAutre?: string;
@@ -97,30 +109,43 @@ export function lireReponsesAccueil(c: Record<string, unknown>): ReponsesAccueil
     return v as string[];
   };
 
-  // Le clone : une des mascottes, ou un avatar et son prénom.
+  // La forme : "k" (l'onboarding K), ou absente (l'ancienne).
+  if (c.parcours !== undefined && c.parcours !== null && c.parcours !== "k") return refus("parcours");
+  const k = c.parcours === "k";
+
+  // Le clone : une des mascottes (en K, avec un nom si le titulaire lui en donne un), ou un avatar et son prénom.
   const cl = c.clone as Record<string, unknown> | undefined;
+  /** Le nom du clone : des lettres, des espaces, l'apostrophe et le trait d'union, comme le prénom du titulaire, rien qui
+   * forge une ligne dans les consignes du clone (retours à la ligne, caractères invisibles). */
+  const nomClone = (v: unknown): string | undefined | RefusChamp => {
+    const nom = texteLibre(typeof v === "string" ? prenomNormal(v) : v, "clone", LIMITES.nom);
+    if (estRefus(nom) || nom === undefined) return nom;
+    return PRENOM.test(nom) ? nom : refus("clone");
+  };
   let clone: ReponsesAccueil["clone"];
-  if (cl && typeof cl === "object" && (MASCOTTES as readonly unknown[]).includes(cl.mascotte)) clone = { mascotte: cl.mascotte as Mascotte };
-  else if (cl && typeof cl === "object" && cl.avatar === true) {
-    const nom = texteLibre(typeof cl.nom === "string" ? prenomNormal(cl.nom) : cl.nom, "clone", LIMITES.nom);
+  if (cl && typeof cl === "object" && (MASCOTTES as readonly unknown[]).includes(cl.mascotte)) {
+    const nom = k ? nomClone(cl.nom) : undefined;
     if (estRefus(nom)) return nom;
-    // Des lettres, des espaces, l'apostrophe et le trait d'union, comme le prénom du titulaire : rien qui forge une ligne
-    // dans les consignes du clone (retours à la ligne, caractères invisibles).
-    if (!nom || !PRENOM.test(nom)) return refus("clone");
+    clone = { mascotte: cl.mascotte as Mascotte, ...(nom ? { nom } : {}) };
+  } else if (cl && typeof cl === "object" && cl.avatar === true) {
+    const nom = nomClone(cl.nom);
+    if (estRefus(nom)) return nom;
+    if (!nom) return refus("clone");
     clone = { avatar: true, nom };
   } else return refus("clone");
 
   const travail = texteLibre(c.travail, "travail", LIMITES.travail);
   if (estRefus(travail)) return travail;
-  const corvees = liste(c.corvees, "corvees", (x) => Object.hasOwn(CORVEES, x), Object.keys(CORVEES).length);
+  // En K, ni corvées ni façon d'écrire : ce qui en arrive est ignoré.
+  const corvees = k ? [] : liste(c.corvees, "corvees", (x) => Object.hasOwn(CORVEES, x), Object.keys(CORVEES).length);
   if (estRefus(corvees)) return corvees;
-  const corveeAutre = texteLibre(c.corveeAutre, "corveeAutre", LIMITES.autre);
+  const corveeAutre = k ? undefined : texteLibre(c.corveeAutre, "corveeAutre", LIMITES.autre);
   if (estRefus(corveeAutre)) return corveeAutre;
   const outils = liste(c.outils, "outils", (x) => ID_OUTIL.test(x), LIMITES.outils);
   if (estRefus(outils)) return outils;
 
   let ecriture: ReponsesAccueil["ecriture"];
-  if (c.ecriture !== undefined && c.ecriture !== null) {
+  if (!k && c.ecriture !== undefined && c.ecriture !== null) {
     const e = c.ecriture as Record<string, unknown>;
     // La question 5 : son premier champ est la longueur (la console y ramène).
     if (typeof e !== "object" || Array.isArray(e)) return refus("longueur");
@@ -131,14 +156,18 @@ export function lireReponsesAccueil(c: Record<string, unknown>): ReponsesAccueil
     ecriture = { longueur: e.longueur as keyof typeof LONGUEURS, adresse: e.adresse as keyof typeof ADRESSES, ...(exemple ? { exemple } : {}) };
   }
 
-  const regles = liste(c.regles, "regles", (x) => (REGLES as readonly string[]).includes(x), REGLES.length);
-  if (estRefus(regles)) return regles;
+  const donnees = liste(c.regles, "regles", (x) => (REGLES as readonly string[]).includes(x), REGLES.length);
+  if (estRefus(donnees)) return donnees;
+  // En K, les trois protections sont toujours là, quoi que la console envoie.
+  const regles = k ? REGLES.filter((x) => donnees.includes(x) || (PROTECTIONS as readonly string[]).includes(x)) : donnees;
   const regleAutre = texteLibre(c.regleAutre, "regleAutre", LIMITES.autre);
   if (estRefus(regleAutre)) return regleAutre;
   const p = c.passees ?? [];
-  if (!Array.isArray(p) || !p.every((n) => Number.isInteger(n) && n >= 2 && n <= 6) || new Set(p).size !== p.length) return refus("passees");
+  const passable = (n: unknown) => Number.isInteger(n) && (k ? PASSEES_K.includes(n as number) : (n as number) >= 2 && (n as number) <= 6);
+  if (!Array.isArray(p) || !p.every(passable) || new Set(p).size !== p.length) return refus("passees");
 
   return {
+    ...(k ? { parcours: "k" as const } : {}),
     clone,
     ...(travail ? { travail } : {}),
     corvees,
@@ -158,7 +187,7 @@ export async function poserProfil(m: Magasin, clone: ReponsesAccueil["clone"]): 
   m.poser("profil", await m.c(JSON.stringify(clone), "reglages:profil"));
   // Une mascotte choisie : une image importée avant, puis abandonnée, ne reste pas.
   if ("mascotte" in clone) m.sql("DELETE FROM avatar");
-  const nom = "mascotte" in clone ? clone.mascotte : clone.nom;
+  const nom = "mascotte" in clone ? (clone.nom ?? clone.mascotte) : clone.nom;
   try {
     m.poserConfig({ ...m.config(), nom_agent: nom });
   } catch {
@@ -170,7 +199,7 @@ export async function lireProfil(m: Magasin): Promise<Profil> {
   const p = m.reglage("profil");
   if (!p) return PROFIL_DEFAUT;
   const c = JSON.parse(await m.d(p, "reglages:profil")) as ReponsesAccueil["clone"];
-  return "mascotte" in c ? { nom: c.mascotte, mascotte: c.mascotte, avatar: false } : { nom: c.nom, mascotte: null, avatar: true };
+  return "mascotte" in c ? { nom: c.nom ?? c.mascotte, mascotte: c.mascotte, avatar: false } : { nom: c.nom, mascotte: null, avatar: true };
 }
 
 // ---------- La construction ----------
@@ -256,7 +285,9 @@ type Prete = () => { etape: Partial<EtapeConstruction>; missions?: number[] };
 /** Les réponses : le travail, la façon d'écrire et l'exemple, les limites. */
 async function preparerReponses(m: Magasin, r: ReponsesAccueil): Promise<Prete> {
   const maintenant = Date.now();
-  const fait = r.travail ? { attribut: await m.c("métier", "faits:attribut"), valeur: await m.c(r.travail, "faits:valeur"), sensible: contientA(r.travail) ? 1 : 0 } : null;
+  // Le métier dit n'est pas sensible pour ses noms de métier (« Je suis médecin ») : seulement pour une donnée de classe A
+  // au-delà (« infirmière, en arrêt pour un cancer »), jugée comme la passerelle juge la ligne « - métier: » des consignes.
+  const fait = r.travail ? { attribut: await m.c("métier", "faits:attribut"), valeur: await m.c(r.travail, "faits:valeur"), sensible: contientAMetier(r.travail) ? 1 : 0 } : null;
   // Un exemple qui touche un sujet sensible (classe A) n'est pas gardé, comme à l'extraction et au jeu : il ferait passer tout le
   // clone sur les modèles maison.
   const exemple = r.ecriture?.exemple && !contientA(r.ecriture.exemple) ? await m.c(r.ecriture.exemple, "exemples:texte") : null;
@@ -288,7 +319,9 @@ async function preparerReponses(m: Magasin, r: ReponsesAccueil): Promise<Prete> 
     if (r.regles.includes("envoyer_message")) for (const d of DOMAINES) prudent(d, "envoyer");
     if (r.regles.includes("accepter_rdv")) for (const g of ["envoyer", "engager"] as Genre[]) prudent("agenda", g);
     m.poserConfig({ ...c, clone: { ...c.clone, autonomie: a } });
-    return { etape: { nombre: 6 - r.passees.length, sur: 6 } };
+    // L'onboarding K pose trois questions passables (3, 4, 6) ; l'ancien en posait six.
+    const sur = r.parcours === "k" ? 3 : 6;
+    return { etape: { nombre: sur - r.passees.length, sur } };
   };
 }
 
@@ -314,8 +347,10 @@ function niveauMission(m: Magasin, domaine: Domaine, genre: Genre): "agir" | "pr
   return genre !== "engager" && m.config().clone.autonomie[domaine][genre] === "agir" ? "agir" : "proposer";
 }
 
-/** Les missions : une par corvée, proposées, avec le niveau qu'elles auront (avec votre accord, ou seul). */
+/** Les missions : une par corvée (aucune en K), proposées, avec le niveau qu'elles auront (avec votre accord, ou seul). */
 async function preparerMissions(m: Magasin, r: ReponsesAccueil): Promise<Prete> {
+  // L'onboarding K ne demande pas de corvées : aucune mission, l'étape se fait vide.
+  if (r.parcours === "k") return () => ({ etape: { nombre: 0 }, missions: [] });
   const maintenant = Date.now();
   const liste = [
     ...r.corvees.map((x) => ({ texte: CORVEES[x].texte, domaine: CORVEES[x].domaine, genre: CORVEES[x].genre })),

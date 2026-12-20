@@ -76,7 +76,8 @@ def langue_sure(texte: str, langues) -> str | None:
 
 def est_salutation(texte: str) -> bool:
     """Une simple salutation (« Hello », « Bonjour Alix ! ») : l'accueil y répond seul."""
-    return bool(_SALUT.match((texte or "").strip()))
+    t = (texte or "").strip()
+    return len(t) <= 100 and bool(_SALUT.match(t))
 
 
 def texte_accueil(accueil: dict[str, str], langue: str, prenom: str | None) -> str:

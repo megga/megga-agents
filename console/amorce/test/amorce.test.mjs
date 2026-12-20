@@ -184,16 +184,18 @@ it("la configuration de Litestream", () => {
 
 // test_l_amorce_annonce_ses_versions_et_lit_une_reserve_de_la_version_1
 describe("l'amorce annonce ses versions de l'échange", () => {
-  it("1 et 2 ; 3 seulement quand l'image a la commande de la migration", async (t) => {
-    const r = await reserveQuiRend(t, () => ({ ...BON, v: 1 }));
+  it("1 et 2 ; jamais 3 (la migration depuis Neon), même avec une ancienne commande migration.mjs dans l'image", async (t) => {
+    let v = 1;
+    const r = await reserveQuiRend(t, () => ({ ...BON, v }));
     const d = dossierEssai(t);
     reglages.accroches = d;
     assert.equal((await etatReserve()).v, 1);
     assert.equal(r.vus.at(-1).entetes["x-megga-protocoles"], "1,2");
     writeFileSync(join(d, "migration.mjs"), "");
-    assert.deepEqual(protocoles(), [1, 2, 3]);
-    await etatReserve();
-    assert.equal(r.vus.at(-1).entetes["x-megga-protocoles"], "1,2,3");
+    assert.deepEqual(protocoles(), [1, 2]);
+    v = 3;
+    await assert.rejects(etatReserve(), /version d'échange inconnue/);
+    assert.equal(r.vus.at(-1).entetes["x-megga-protocoles"], "1,2");
   });
 
   it("le service « restauration » face à une réserve en version 1 : refus", async (t) => {
@@ -234,33 +236,10 @@ it("un service inconnu est refusé ; sans service nommé, le service normal", as
   }
 });
 
-// test_une_demande_de_migration_invalide_est_refusee
-describe("une demande de migration invalide est refusée", () => {
-  const migration = (etape, m = {}) => ({
-    ...BON,
-    service: "migration",
-    lignee: 2,
-    temoin: etape === "copie" ? 0 : 5,
-    migration: { id: "0123456789abcdef", etape, proprietaire: "console", ...m },
-  });
-  for (const [nom, etat, raison] of [
-    ["version 1", { ...migration("copie"), v: 1 }, /demande invalide/],
-    ["étape inconnue", migration("bascule"), /demande invalide/],
-    ["propriétaire invalide", migration("copie", { proprietaire: "../autre" }), /propriétaire invalide/],
-    ["vérification sans empreintes", migration("verification"), /empreintes de la copie manquent/],
-    ["copie dans une lignée écrite", { ...migration("copie"), temoin: 3 }, /pas neuve/],
-    ["copie dans une lignée en préparation", { ...migration("copie"), source: 1, temoin_source: 4 }, /pas neuve/],
-    ["retour d'une lignée vide", { ...migration("retour"), temoin: 0 }, /lignée à restaurer est vide/],
-  ]) {
-    it(nom, async (t) => {
-      await reserveQuiRend(t, () => etat);
-      await assert.rejects(etatReserve(), (e) => e instanceof Refus && raison.test(e.message));
-    });
-  }
-  it("une demande bien formée passe", async (t) => {
-    await reserveQuiRend(t, () => migration("verification", { neon: {}, attendu: {} }));
-    assert.equal((await etatReserve()).migration.etape, "verification");
-  });
+// Neon retiré (14.12.2026) : une demande de migration est un service inconnu, jamais servie comme le service normal.
+it("une demande de migration est refusée : le service est retiré avec Neon", async (t) => {
+  await reserveQuiRend(t, () => ({ ...BON, service: "migration", lignee: 2, migration: { id: "0123456789abcdef", etape: "copie", proprietaire: "console" } }));
+  await assert.rejects(etatReserve(), (e) => e instanceof Refus && /service inconnu/.test(e.message));
 });
 
 // Le registre d'effacements (ADR-014) : rendu une fois, avec le secret ; rejoué par la fonction d'effacement de la console.
@@ -316,11 +295,9 @@ process.exit(Number(process.env.ESSAI_CODE ?? 0));`,
   });
 });
 
-// test_l_adresse_neon_n_est_remise_qu_a_noyau_migration (la part de l'amorce ; la migration est au lot 6)
-it("l'adresse Neon n'est jamais remise à Litestream ni au rejeu", () => {
+// Neon retiré : une adresse Neon restée dans l'environnement n'est remise à personne.
+it("l'adresse Neon n'est jamais remise à Litestream, au rejeu ni aux services", () => {
   const env = { DATABASE_URL_NEON: "postgresql://x", CONSOLE_BASE_URL: "postgresql://y", MEGGA_RECOPIE: "1", AUTRE: "garde" };
   assert.deepEqual(sansNeon(env), { MEGGA_RECOPIE: "1", AUTRE: "garde" });
   assert.deepEqual(sansRecopie(env), { AUTRE: "garde" });
-  // L'outil de la migration seul (lot 6) reçoit l'adresse que l'objet donne au service ; jamais CONSOLE_BASE_URL.
-  assert.deepEqual(sansRecopie(env, { neon: true }), { DATABASE_URL_NEON: "postgresql://x", AUTRE: "garde" });
 });

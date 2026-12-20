@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "application": "excel",
+  "au_plancher": [
+    "EXCEL_CLEAR_RANGE",
+    "EXCEL_ADD_WORKBOOK_PERMISSION",
+    "EXCEL_CREATE_WORKBOOK_SHARING_LINK",
+    "EXCEL_COPY_DRIVE_ITEM",
+    "EXCEL_UPDATE_DRIVE_ITEM",
+    "EXCEL_UPLOAD_WORKBOOK",
+    "EXCEL_CREATE_UPLOAD_SESSION",
+    "EXCEL_PROTECT_WORKSHEET"
+  ]
+}

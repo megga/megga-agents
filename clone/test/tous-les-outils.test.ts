@@ -254,7 +254,7 @@ describe("chercher un outil", () => {
     expect((r.corps.actions as Json[]).find((a) => a.outil === "t_c-notes__NOTES_PAY_SUPPLIER")).toMatchObject({ decision: "proposer" });
     expect((await chezComposio()).some((x) => x.chemin.endsWith("/tools/execute/NOTES_PAY_SUPPLIER"))).toBe(false);
     // Au plancher : la carte le dit, et le « oui » demande la preuve d'identité.
-    expect(((await appel("/a-valider", jeton)).corps as Json[]).find((v) => v.outil === "t_c-notes__NOTES_PAY_SUPPLIER")).toMatchObject({ genre: "engager", plancher: true });
+    expect(((await appel("/a-valider", jeton)).corps as Json[]).find((v) => v.outil === "c-notes:engager")).toMatchObject({ genre: "engager", plancher: true });
     expect(await dans(titulaire, async (m) => tiers.auPlancherModele(m, "t_c-notes__NOTES_PAY_SUPPLIER"))).toBe(true);
   });
 
@@ -284,7 +284,7 @@ describe("chercher un outil", () => {
       const l = m.sql<{ tache: string; etat_c: string }>("SELECT tache, etat_c FROM reprises")[0];
       return JSON.parse(await m.d(l.etat_c, `reprises:etat:${l.tache}`)) as Json;
     });
-    expect(etat).toMatchObject({ ouverts: ["c-notes"], trouves: ["t_c-notes__NOTES_PAY_SUPPLIER"] });
+    expect(etat).toMatchObject({ ouverts: ["c-notes"], trouves: ["t_c-notes__NOTES_PAY_SUPPLIER"], noms: 2 });
     // Le « oui » (l'inscription d'essai vaut la preuve d'identité du plancher) : l'appel part, la demande reprend.
     expect((await appel(`/a-valider/${item}`, jeton, { decision: "oui" })).statut).toBe(200);
     await viderJournal();
@@ -543,7 +543,7 @@ describe("retirer, effacer, migrer", () => {
       essai: gardesDe(m, "essai"),
       essaiAttente: gardesDe(m, "essai", "attente"),
     }));
-    expect(apres.schema).toBe("28");
+    expect(apres.schema).toBe("30");
     // Une attente d'avant est une pause, même si elle n'ajoute qu'un outil : le service reste en pause.
     expect(await dans(titulaire, async (m) => m.sql<{ etat: string; ajouts: number }>("SELECT etat, ajouts FROM serveurs WHERE id = 'essai'")[0])).toEqual({ etat: "pause", ajouts: 0 });
     expect(apres.outils).toEqual(["[]"]);

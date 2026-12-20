@@ -25,9 +25,10 @@ export const T = {
   erreurMotDePasse: "Le mot de passe fait 8 caractères au moins.",
   erreurGenerale: "Un souci est survenu. Réessayez.",
   connexionParMotDePasse: "Connectez-vous avec votre mot de passe.",
-  // Microsoft ou Apple sur une adresse qui a déjà un compte (décision de Julien du 29.11.2026, toile Connexion, A bis)
-  adresseDejaInscrite: "Cette adresse a déjà un compte. Connectez-vous avec votre mot de passe.",
+  // Microsoft ou Apple sur une adresse qui a déjà un compte (décision de Julien du 29.11.2026) : la phrase de la toile, au signe près (Connexion, A bis)
+  adresseDejaInscrite: "Cette adresse a déjà un compte.",
   avecCle: "Se connecter avec une clé d'accès", // nouveau
+  afficherMotDePasse: "Afficher le mot de passe", // l'œil des champs de mot de passe (toile, .oeil), au signe près
   erreurCle: "Clé d'accès refusée.", // nouveau
   preuveAttendue: "Confirmez d'abord votre identité, avec votre clé d'accès ou votre code.", // nouveau
   inscriptionSurInvitation: "Un compte se crée depuis un lien d'invitation.", // nouveau
@@ -75,7 +76,6 @@ export const T = {
   // Studio (maquette)
   sonPrenom: "Son prénom",
   prenomAgent: "Prénom de l'agent",
-  choisirMetier: "Choisir un métier",
   creer: "Créer",
   fermer: "Fermer",
   couleur: "Couleur",
@@ -169,6 +169,8 @@ export const T = {
     message_ancien: "Message reçu trop tard",
     plafond: "Limite du jour atteinte",
     reponse_lente: "Réponse lente",
+    fiche_defaut: "Fiche PDF imparfaite",
+    fil_echec: "Message non gardé au fil",
     conteneur_demarrage: "Panne au démarrage de l'agent",
     conteneur_transmission: "Message non transmis à l'agent",
     conteneur_rappels: "Rappels en panne",

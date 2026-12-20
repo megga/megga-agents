@@ -2,9 +2,11 @@ import { auClone, RefusPorte } from "@/lib/clone";
 import { serveur } from "@/lib/clone-outils";
 import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
+import { connection } from "next/server";
 
 // Les serveurs d'outils du catalogue (lot C4.6a du clone), branchés ou non, pour l'écran Mes comptes.
 export async function GET(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const t = await titulaireDe(requete);
   if (!t) return Response.json({ erreur: TC.erreurGenerale }, { status: 401, headers: { "cache-control": "no-store" } });
   try {

@@ -1,0 +1,45 @@
+import { connection } from "next/server";
+import { effacerCompteEnAttente, fournisseursActifs } from "@/lib/auth";
+import { pret } from "@/lib/base";
+import { courrielDe, etapeClone } from "@/lib/clone-garde";
+import { contactSecurite } from "@/lib/courriel";
+import { attenteDe, estFournisseur, purgerAuPassage } from "@/lib/fournisseurs";
+import { paysTries } from "@/lib/pays-clone";
+import { FormulaireClone } from "./formulaire";
+
+// L'inscription d'un clone (lot C1.4b), dans la coquille de l'onboarding K (pré-production du 20.12.2026) : chaque temps a son
+// adresse (la page [[...etape]] : /clone/inscription, /email le repli, /accords « Presque fini », /code), et le formulaire vit dans cette mise en page,
+// qui reste d'un temps à l'autre (ses champs survivent au bouton Précédent et à la page relue). Un compte qui a déjà son clone
+// va plus loin (la page le mène). Un compte né de Google, Microsoft ou Apple, pas encore fini, arrive à « Presque fini » avec
+// son adresse et son prénom. Les comptes pas finis depuis 24 heures partent au passage, ici et à la connexion
+// (lib/fournisseurs.ts). Le code du lien d'un parrain (?parrain=CODE, docs/parrainage.md) part avec l'inscription, sans champ :
+// le formulaire le garde le temps de l'aller-retour chez le fournisseur.
+export default async function InscriptionMiseEnPage({ children }: LayoutProps<"/clone/inscription">) {
+  const e = await etapeClone();
+  if (e.etape === "pret") return children;
+  const b = await pret();
+  await connection(); // à la requête seulement : la purge se compare à l'heure du moment
+  await purgerAuPassage(b, (u) => effacerCompteEnAttente(b, u, { purge: true }));
+  const attente = e.etape === "sans-clone" ? await attenteDe(b, e.utilisateur) : null;
+  if (attente && e.etape === "sans-clone") {
+    const nom = (await b.un<{ name: string }>('SELECT name FROM "user" WHERE id = ?', e.utilisateur))?.name ?? "";
+    // Le prénom proposé : le premier mot du nom donné par le fournisseur, s'il est fait de lettres.
+    const prenom = /^[\p{L}][\p{L}'-]{0,39}$/u.test(nom.trim().split(/\s+/)[0] ?? "") ? nom.trim().split(/\s+/)[0] : "";
+    const compte = { utilisateur: e.utilisateur, courriel: await courrielDe(b, e.utilisateur), fournisseur: estFournisseur(attente.fournisseur) ? attente.fournisseur : null, prenom, garantie: attente.garantie };
+    return (
+      <>
+        {children}
+        <FormulaireClone key={`attente-${e.utilisateur}`} pays={paysTries()} compte={compte} />
+      </>
+    );
+  }
+  return (
+    <>
+      {children}
+      <FormulaireClone key="libre" pays={paysTries()} fournisseurs={e.etape === "sans-session" ? fournisseursActifs() : []} contact={contactSecurite() ?? ""} />
+    </>
+  );
+}
+
+// Propre à chaque visiteur : rendue à la demande, après la vérification de la session.
+export const instant = false;

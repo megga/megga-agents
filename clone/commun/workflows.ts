@@ -1,7 +1,8 @@
 // Les workflows des spécialistes (plan 26, sous-lot W0) : de la donnée, jamais du code. Un fichier par spécialiste, à côté
-// du catalogue (atelier/gabarits/catalogue/_workflows/<spécialiste>.json), qui contient la liste de ses workflows, et un fichier des
-// workflows partagés entre plusieurs spécialistes (_workflows/_partages.json, sous-lot W2, recopiés sous chacun). Écrits et
-// relus par MEGGA, livrés avec le code : jamais le texte d'un fournisseur ni d'un modèle, jamais enregistrés à la volée.
+// du catalogue (atelier/gabarits/catalogue/_workflows/<spécialiste>.json), qui contient la liste de ses workflows, et les
+// workflows partagés entre plusieurs spécialistes (sous-lot W2, recopiés sous chacun), un fichier par famille d'applications
+// (_workflows/_partages/<famille>.json, plan 29, S4). Écrits et relus par MEGGA, livrés avec le code : jamais le texte d'un
+// fournisseur ni d'un modèle, jamais enregistrés à la volée.
 //
 // La forme est le format JSON de workflows dynamiques repris d'un framework libre, réduit à six entrées : « mapping » (une correspondance),
 // « tool » (un outil du clone, ou un geste d'une famille d'applications, sous-lot W1 : commun/gestes.ts), « agent » (la rédaction, ou
@@ -46,8 +47,30 @@
 // Ils sont exécutés par un seul interprète, dans l'instance du titulaire (src/titulaire/workflows.ts).
 
 import relanceFacture from "../../atelier/gabarits/catalogue/_workflows/finance-bookkeeper-controller.json";
-import partages from "../../atelier/gabarits/catalogue/_workflows/_partages.json";
-import { CHAMP_APPLICATION, gesteDe, estGeste, GESTES_DU_TITULAIRE, PREFIXE_GESTE, TEXTE_LIBRE } from "./gestes";
+import clone from "../../atelier/gabarits/catalogue/_workflows/_partages/clone.json";
+import publicite from "../../atelier/gabarits/catalogue/_workflows/_partages/publicite.json";
+import support_client from "../../atelier/gabarits/catalogue/_workflows/_partages/support_client.json";
+import reseaux_sociaux from "../../atelier/gabarits/catalogue/_workflows/_partages/reseaux_sociaux.json";
+import crm from "../../atelier/gabarits/catalogue/_workflows/_partages/crm.json";
+import comptabilite from "../../atelier/gabarits/catalogue/_workflows/_partages/comptabilite.json";
+import facturation_paiement from "../../atelier/gabarits/catalogue/_workflows/_partages/facturation_paiement.json";
+import analytique from "../../atelier/gabarits/catalogue/_workflows/_partages/analytique.json";
+import emailing from "../../atelier/gabarits/catalogue/_workflows/_partages/emailing.json";
+import gestion_projet from "../../atelier/gabarits/catalogue/_workflows/_partages/gestion_projet.json";
+import messagerie_equipe from "../../atelier/gabarits/catalogue/_workflows/_partages/messagerie_equipe.json";
+import documents_notes from "../../atelier/gabarits/catalogue/_workflows/_partages/documents_notes.json";
+import referencement from "../../atelier/gabarits/catalogue/_workflows/_partages/referencement.json";
+import formulaires_enquetes from "../../atelier/gabarits/catalogue/_workflows/_partages/formulaires_enquetes.json";
+import rh_recrutement from "../../atelier/gabarits/catalogue/_workflows/_partages/rh_recrutement.json";
+import ecommerce from "../../atelier/gabarits/catalogue/_workflows/_partages/ecommerce.json";
+import developpement from "../../atelier/gabarits/catalogue/_workflows/_partages/developpement.json";
+import signature_contrats from "../../atelier/gabarits/catalogue/_workflows/_partages/signature_contrats.json";
+import site_web from "../../atelier/gabarits/catalogue/_workflows/_partages/site_web.json";
+import tableurs_bases from "../../atelier/gabarits/catalogue/_workflows/_partages/tableurs_bases.json";
+import suivi_temps from "../../atelier/gabarits/catalogue/_workflows/_partages/suivi_temps.json";
+import avis_clients from "../../atelier/gabarits/catalogue/_workflows/_partages/avis_clients.json";
+import { champsControles } from "./ecritures";
+import { CHAMP_APPLICATION, CHAMP_FICHE, gesteDe, estGeste, GESTES_DU_TITULAIRE, GESTES_FICHES, PREFIXE_GESTE, TEXTE_LIBRE } from "./gestes";
 import { definition, specialiste } from "./specialistes";
 
 /**
@@ -130,12 +153,19 @@ export const OPERATIONS = {
   instant: ["date", "heure"],
   instant_plus_minutes: ["instant", "minutes"],
   chevauchement: ["debut", "fin", "agenda"],
+  fiche_lue: ["reponse", "courriel"],
 } as const satisfies Record<string, readonly string[]>;
 export type Operation = keyof typeof OPERATIONS;
 /** Les arguments qui sont des montants : une source qui rend « { centimes, devise } », ou la paire de leurs sources. */
 export const ARGS_MONTANT: Partial<Record<Operation, readonly string[]>> = { montant_addition: ["a", "b"], montant_soustraction: ["a", "b"], montant_fois: ["montant"] };
 /** L'argument du chevauchement qui lit l'agenda : il ne peut qu'arrêter le workflow, la valeur du calcul n'en garde rien. */
 export const ARG_AGENDA = "agenda";
+/**
+ * La fiche lue (W16) : l'argument qui relit la réponse coupée d'une recherche (« reponse ») ne souille pas l'identifiant que le
+ * calcul en tire : il n'en garde qu'un identifiant à sa forme fermée, choisi par l'adresse exacte que le titulaire a tapée
+ * (« courriel », de l'entrée seulement).
+ */
+export const ARG_REPONSE_FICHE = "reponse";
 
 export type Valeur = string | number | boolean | null;
 /**
@@ -160,7 +190,11 @@ export type Predicat =
   | { op: "exists"; value: { path: string } };
 
 export type Correspondance = { type: "mapping"; id: string; mapConfig: string };
-export type EtapeOutil = { type: "tool"; id: string; toolId: string };
+/**
+ * `corps` (lot du corps, choix de Julien du 14.12.2026) : la recherche de mails du clone, et elle seule, rend alors le corps du
+ * premier mail trouvé (4 000 signes) ; un booléen, déclaré par MEGGA dans le graphe, jamais tiré de l'entrée.
+ */
+export type EtapeOutil = { type: "tool"; id: string; toolId: string; corps?: boolean };
 /** Un champ plat d'une extraction : un texte borné, un nombre, oui/non, une date (AAAA-MM-JJ) ou une adresse. */
 export type ChampPlat = { type: "string"; maxLength: number } | { type: "string"; format: "date" | "email" } | { type: "number" } | { type: "boolean" };
 /** Un élément de liste (W4) : un objet plat, ELEMENT_CLES_MAX champs au plus. */
@@ -178,8 +212,15 @@ export interface SchemaExtraction {
   properties: Record<string, ChampExtrait>;
   required?: string[];
 }
-/** `schema` : seulement pour l'agent « extraction », et alors obligatoire. */
-export type EtapeAgent = { type: "agent"; id: string; agentId: string; schema?: SchemaExtraction };
+/**
+ * Les arrêts qu'une rédaction peut déclarer (W6) : une réponse qui commence par ce texte, après ses blancs, finit le workflow
+ * là, sans rien proposer ni envoyer (src/titulaire/workflows.ts, rediger). Une liste fermée, écrite dans le code : un arrêt ne
+ * fait que retirer des étapes, il n'ouvre jamais un droit.
+ */
+export const ARRETS_REDACTION = { ne_pas_envoyer: "Ne pas envoyer :" } as const;
+export type ArretRedaction = keyof typeof ARRETS_REDACTION;
+/** `schema` : seulement pour l'agent « extraction », et alors obligatoire. `arret` : seulement pour la rédaction (W6). */
+export type EtapeAgent = { type: "agent"; id: string; agentId: string; schema?: SchemaExtraction; arret?: ArretRedaction };
 /** Un calcul (W4) : une opération de la liste fermée, ses arguments nommés ; il rend « valeur ». */
 export type EtapeCalcul = { type: "calcul"; id: string; op: Operation; args: Record<string, OperandeMontant> };
 export type Condition = { type: "conditional"; id: string; steps: (EtapeOutil | EtapeAgent)[]; predicates: Predicat[] };
@@ -188,16 +229,23 @@ export type EtapeCorps = Correspondance | EtapeOutil | EtapeAgent | EtapeCalcul;
 /** Une boucle (W4) : un niveau, sur une liste de l'entrée ou d'une extraction, `max` éléments au plus. */
 export type Boucle = { type: "foreach"; id: string; max: number; items: { initData: true; path: string } | { step: string; path: string }; steps: EtapeCorps[] };
 export type Entree = Correspondance | EtapeOutil | EtapeAgent | Condition | EtapeCalcul | Boucle;
-/** Un champ de l'entrée : un scalaire, une liste de numéros (des pièces jointes), ou une liste d'objets plats (W4). */
+/**
+ * Un champ de l'entrée : un scalaire, une liste de numéros (des pièces jointes), ou une liste d'objets plats (W4). Un scalaire
+ * peut porter une description (W11), en anglais, écrite par MEGGA pour le modèle qui le remplit.
+ */
 export type ChampEntree =
-  | { type: string; format?: "email" }
+  | { type: string; format?: "email"; description?: string }
   | { type: "array"; maxItems: number; items: { type: "integer" } }
   | { type: "array"; maxItems: number; items: SchemaElement };
 
 export interface Graphe {
   id: string;
   description?: string;
-  metadata: { specialiste: string; version: number; source: "MEGGA" };
+  /**
+   * `parLeTitulaire` (W6) : offert au titulaire seul, jamais à un agent spécialisé ni à une routine, et lancé seulement par sa
+   * propre demande (reserveAuTitulaire, lanceur et lancer).
+   */
+  metadata: { specialiste: string; version: number; source: "MEGGA"; parLeTitulaire?: true };
   inputSchema: { type: "object"; properties: Record<string, ChampEntree>; required?: string[] };
   outputSchema: { type: "object" };
   graph: Entree[];
@@ -224,6 +272,20 @@ export function correspondance(e: Correspondance): Record<string, Source> {
  */
 export const toutesLesEtapes = (g: Graphe): (Entree | EtapeCorps)[] =>
   g.graph.flatMap((e): (Entree | EtapeCorps)[] => (e.type === "conditional" || e.type === "foreach" ? [e, ...e.steps] : [e]));
+
+/**
+ * L'application nommée au lancement (P1, 13.12.2026) : le graphe déclare « application » dans son entrée, et aucune
+ * correspondance ne pose cette clé. Le titulaire y nomme l'application des gestes de sa famille, en tapant son nom ; sans nom,
+ * le défaut de la famille sert (plan 29, lot S1). lancer (src/titulaire/workflows.ts) la contrôle, la garde dans l'état, et le pont la lit à chaque
+ * geste. Une correspondance qui pose « application » garde le choix étape par étape de W1, par une constante seulement :
+ * verifier refuse qu'elle la tire de l'entrée.
+ */
+export function choixAuLancement(g: Graphe): boolean {
+  return (
+    Object.hasOwn(g.inputSchema.properties, CHAMP_APPLICATION) &&
+    !toutesLesEtapes(g).some((e) => e.type === "mapping" && Object.hasOwn(correspondance(e), CHAMP_APPLICATION))
+  );
+}
 
 /**
  * Le nombre d'étapes « agent » d'un graphe, conditions comprises : chacune (rédaction ou extraction) paie le poids d'un
@@ -337,7 +399,10 @@ export function verifier(g: unknown): Graphe {
   const id = typeof g.id === "string" ? g.id : "?";
   if (!clesExactes(g, ["id", "metadata", "inputSchema", "outputSchema", "graph"], ["description"])) refus(`${id} : champs invalides`);
   const meta = g.metadata;
-  if (!objet(meta) || !clesExactes(meta, ["specialiste", "version", "source"]) || meta.source !== "MEGGA" || typeof meta.specialiste !== "string" || !Number.isInteger(meta.version) || (meta.version as number) < 1)
+  if (
+    !objet(meta) || !clesExactes(meta, ["specialiste", "version", "source"], ["parLeTitulaire"]) || meta.source !== "MEGGA" || typeof meta.specialiste !== "string" ||
+    !Number.isInteger(meta.version) || (meta.version as number) < 1 || (meta.parLeTitulaire !== undefined && meta.parLeTitulaire !== true)
+  )
     refus(`${id} : métadonnées invalides`);
   const spec = (meta as { specialiste: string }).specialiste;
   // L'identifiant porte son spécialiste : « <spécialiste>.<nom> ».
@@ -354,9 +419,13 @@ export function verifier(g: unknown): Graphe {
   const props = ent.properties as Record<string, Record<string, unknown>>;
   for (const k of champs) {
     const p = props[k];
-    // Un champ d'adresse le dit (« format: email ») : vérifié au lancement, avant toute rédaction payée.
+    // Un champ d'adresse le dit (« format: email ») : vérifié au lancement, avant toute rédaction payée. Une description (W11) :
+    // un texte de MEGGA, 300 signes au plus, que le lanceur montre au modèle.
     const ok =
-      (clesExactes(p, ["type"], ["format"]) && TYPES_ENTREE.has(String(p.type)) && (p.format === undefined || (p.format === "email" && p.type === "string"))) ||
+      (clesExactes(p, ["type"], ["format", "description"]) &&
+        TYPES_ENTREE.has(String(p.type)) &&
+        (p.format === undefined || (p.format === "email" && p.type === "string")) &&
+        (p.description === undefined || (typeof p.description === "string" && p.description.trim() !== "" && p.description.length <= 300))) ||
       (p.type === "array" && clesExactes(p, ["type", "maxItems", "items"]) && Number.isInteger(p.maxItems) && (p.maxItems as number) >= 1 && (p.maxItems as number) <= BOUCLE_MAX && objet(p.items) && clesExactes(p.items, ["type"]) && p.items.type === "integer") ||
       listeSure(p);
     if (!ok) refus(`${id} : entrée « ${k} » invalide`);
@@ -406,15 +475,20 @@ export function verifier(g: unknown): Graphe {
   const avant = (etape: unknown) => typeof etape === "string" && vus.has(etape);
   const simple = (e: Record<string, unknown>, dedans: string) => {
     if (e.type === "tool") {
-      if (!clesExactes(e, ["type", "id", "toolId"])) refus(`${id} : étape outil invalide`);
+      if (!clesExactes(e, ["type", "id", "toolId"], ["corps"])) refus(`${id} : étape outil invalide`);
+      // Le corps du premier mail trouvé (lot du corps) : un booléen, sur la recherche de mails du clone seulement.
+      if (e.corps !== undefined && (typeof e.corps !== "boolean" || e.toolId !== "clone_chercher_mails")) refus(`${id} : « corps » ne se déclare que sur clone_chercher_mails, en booléen`);
       // Un outil du clone de la liste, ou un geste de la table des gestes (W1) : rien d'autre.
       if (!OUTILS_WORKFLOW.some((o) => e.toolId === `clone_${o}`) && !gesteDe(e.toolId)) refus(`${id} : outil « ${String(e.toolId)} » non permis`);
       // Une seule porte : un outil reçoit toujours une correspondance (correspondre contrôle chaque clé), jamais l'entrée brute
       // ni le résultat d'un agent. Dans une branche, l'outil reçoit ce que la condition a reçu (l'étape d'avant la condition).
       if (typePrecedent !== "mapping") refus(`${id} : l'outil « ${String(e.id)} » ne suit pas une correspondance`);
     } else if (e.type === "agent") {
-      // Un schéma, seulement pour l'extraction (W1), et alors obligatoire.
-      if (!clesExactes(e, e.agentId === "extraction" ? ["type", "id", "agentId", "schema"] : ["type", "id", "agentId"])) refus(`${id} : étape agent invalide`);
+      // Un schéma, seulement pour l'extraction (W1), et alors obligatoire. Un arrêt, seulement pour la rédaction (W6), de la
+      // liste fermée.
+      if (!clesExactes(e, e.agentId === "extraction" ? ["type", "id", "agentId", "schema"] : ["type", "id", "agentId"], e.agentId === "redaction" ? ["arret"] : []))
+        refus(`${id} : étape agent invalide`);
+      if (e.arret !== undefined && (typeof e.arret !== "string" || !Object.hasOwn(ARRETS_REDACTION, e.arret))) refus(`${id} : arrêt « ${String(e.arret)} » non permis`);
       if (!(AGENTS_WORKFLOW as readonly string[]).includes(String(e.agentId))) refus(`${id} : agent « ${String(e.agentId)} » non permis`);
       if (e.agentId === "extraction") {
         if (!schemaSur(e.schema)) refus(`${id} : schéma d'extraction invalide`);
@@ -433,7 +507,14 @@ export function verifier(g: unknown): Graphe {
     } catch {
       refus(`${id} : correspondance illisible`);
     }
-    if (!objet(cfg) || !Object.keys(cfg).length || Object.keys(cfg).length > CLES_MAX) return refus(`${id} : correspondance invalide`);
+    // Une correspondance vide (plan 29, lot S1) : seulement devant un geste qui n'a aucune entrée. L'application des gestes ne se
+    // nomme plus dans le graphe (elle se retient au lancement, par famille) : rien d'autre n'y reste à poser, et un outil suit
+    // toujours une correspondance (« une seule porte », plus bas).
+    const sansEntree = (() => {
+      const x = objet(suivante) && suivante.type === "tool" ? gesteDe(suivante.toolId) : null;
+      return !!x && !Object.keys(x.geste.entree.properties).length;
+    })();
+    if (!objet(cfg) || (!Object.keys(cfg).length && !sansEntree) || Object.keys(cfg).length > CLES_MAX) return refus(`${id} : correspondance invalide`);
     for (const [cle, s] of Object.entries(cfg)) {
       if (!cleSure(cle) || !objet(s)) refus(`${id} : correspondance invalide`);
       const src = s as Record<string, unknown>;
@@ -449,6 +530,29 @@ export function verifier(g: unknown): Graphe {
           src.const.every((x, i, l) => Number.isSafeInteger(x) && (x as number) > 0 && l.indexOf(x) === i);
         if (!deLEntree && !constante) refus(`${id} : « ${CLE_PIECES} » ne vient que de l'entrée ou du graphe`);
         continue;
+      }
+      // L'identifiant d'une fiche (W16) : seulement le résultat d'un calcul « fiche_lue » d'avant, repris tel quel ; jamais
+      // l'entrée, un contenu lu, un modèle ni une constante.
+      if (cle === CHAMP_FICHE) {
+        const de = clesExactes(src, ["step", "path"]) && typeof src.step === "string" && avant(src.step) ? parId.get(src.step) : undefined;
+        if (!de || de.type !== "calcul" || de.op !== "fiche_lue" || src.path !== "valeur") refus(`${id} : « ${CHAMP_FICHE} » ne vient que d'une fiche lue`);
+      }
+      // L'application d'un geste (P1, point 7 de la note du 13.12.2026, troisième relecture) : une constante du graphe, un nom
+      // seulement. Jamais l'entrée ni un élément de boucle, une étape d'avant ni un gabarit, même sans référence. Le choix de
+      // l'entrée passe par lancer (choixAuLancement), qui contrôle que le titulaire l'a tapé ; une correspondance qui la
+      // reprendrait le contournerait.
+      if (cle === CHAMP_APPLICATION) {
+        const deLEntree =
+          clesExactes(src, ["initData", "path"]) ||
+          clesExactes(src, ["element", "path"]) ||
+          (clesExactes(src, ["template"]) &&
+            typeof src.template === "string" &&
+            [...src.template.matchAll(REFERENCE)].some((x) => {
+              const r = lireReference(x[1]);
+              return "initData" in r || "element" in r;
+            }));
+        if (deLEntree) refus(`${id} : « ${CHAMP_APPLICATION} » ne vient jamais de l'entrée`);
+        if (!clesExactes(src, ["const"]) || typeof src.const !== "string" || !src.const) refus(`${id} : « ${CHAMP_APPLICATION} » ne vient que d'une constante`);
       }
       // Les étapes d'où la clé tire sa valeur (ELEMENT pour l'élément courant d'une boucle).
       const sources: unknown[] = [];
@@ -525,7 +629,7 @@ export function verifier(g: unknown): Graphe {
       } else if (clesExactes(o, ["step", "path"])) {
         if (!avant(o.step)) refus(`${id} : étape « ${String(o.step)} » inconnue`);
         if (!cheminSur(o.path) || versLeTitulaire(o.step, o.path)) refus(`${id} : chemin invalide`);
-        if (souillees.has(o.step as string) && nom !== ARG_AGENDA) souille = true;
+        if (souillees.has(o.step as string) && nom !== ARG_AGENDA && !(op === "fiche_lue" && nom === ARG_REPONSE_FICHE)) souille = true;
       } else if (clesExactes(o, ["element", "path"])) {
         if (o.element !== true || !champElement(o.path)) refus(`${id} : élément « ${String(o.path)} » hors d'une boucle ou inconnu`);
         if (souillees.has(ELEMENT)) souille = true;
@@ -543,6 +647,18 @@ export function verifier(g: unknown): Graphe {
       const a = (e.args as Record<string, Record<string, unknown>>)[ARG_AGENDA];
       const lu = typeof a.step === "string" ? parId.get(a.step) : undefined;
       if (!lu || lu.type !== "tool" || lu.toolId !== "clone_voir_agenda" || a.path !== "contenu") refus(`${id} : l'agenda du chevauchement n'est pas une lecture de l'agenda`);
+    }
+    // La fiche lue (W16) : la réponse d'une recherche qui a une fiche lue, relue entière (« contenu ») ; l'adresse, un champ
+    // « format: email » de l'entrée, jamais une constante, un contenu lu ni l'élément d'une boucle.
+    if (op === "fiche_lue") {
+      const r = (e.args as Record<string, Record<string, unknown>>)[ARG_REPONSE_FICHE];
+      const lu = typeof r.step === "string" ? parId.get(r.step) : undefined;
+      const recherche = lu?.type === "tool" ? gesteDe(lu.toolId) : null;
+      if (!recherche || !GESTES_FICHES.has(recherche.nom) || r.path !== "contenu") refus(`${id} : la fiche lue ne relit pas une recherche de fiches`);
+      const c = (e.args as Record<string, Record<string, unknown>>).courriel;
+      const p = clesExactes(c, ["initData", "path"]) && typeof c.path === "string" && Object.hasOwn(props, c.path) ? props[c.path] : undefined;
+      if (p?.format !== "email")
+        refus(`${id} : l'adresse de la fiche lue ne vient pas de l'entrée`);
     }
     return souille;
   };
@@ -647,6 +763,46 @@ export function verifier(g: unknown): Graphe {
     precedente = e.id as string;
     typePrecedent = e.type;
   }
+  // Le résultat d'une fiche lue (W16) ne se lit qu'au champ « fiche » d'une correspondance : aucune autre référence, ni une
+  // opérande, ni un gabarit, ni la liste d'une boucle, ni une autre clé. Il ne suit jamais une étape qui reprend son résultat.
+  const fiches = [...parId.values()].filter((e) => e.type === "calcul" && e.op === "fiche_lue").map((e) => e.id as string);
+  if (fiches.length) {
+    for (const e of parId.values()) {
+      const cfg = e.type === "mapping" ? (JSON.parse(e.mapConfig as string) as Record<string, unknown>) : undefined;
+      if (cfg) delete cfg[CHAMP_FICHE];
+      const texte = JSON.stringify({ ...e, ...(cfg ? { mapConfig: cfg } : {}), ...(Array.isArray(e.steps) ? { steps: [] } : {}) });
+      if (fiches.some((f) => texte.includes(`"step":"${f}"`) || texte.includes(`stepResults.${f}.`))) refus(`${id} : le résultat d'une fiche lue ne va qu'au champ « ${CHAMP_FICHE} »`);
+    }
+  }
+  // Les listes d'étapes où une correspondance et l'étape qui la suit se lisent ensemble : le graphe, le corps de chaque boucle
+  // et de chaque condition.
+  const listes = [g.graph as Record<string, unknown>[], ...(g.graph as Record<string, unknown>[]).flatMap((e) => (Array.isArray(e.steps) ? [e.steps as Record<string, unknown>[]] : []))];
+  const voisines = (sid: string): { avant?: Record<string, unknown>; apres?: Record<string, unknown> } => {
+    for (const l of listes) {
+      const i = l.findIndex((x) => x.id === sid);
+      if (i >= 0) return { avant: l[i - 1], apres: l[i + 1] };
+    }
+    return {};
+  };
+  const cfgDe = (e: Record<string, unknown> | undefined) => (e?.type === "mapping" ? (JSON.parse(e.mapConfig as string) as Record<string, unknown>) : undefined);
+  for (const f of fiches) {
+    // L'étape qui suit une fiche lue reçoit son résultat : une correspondance, toujours, qui n'en reprend que le champ « fiche ».
+    if (voisines(f).apres?.type !== "mapping") refus(`${id} : une fiche lue n'est suivie que d'une correspondance`);
+    // La recherche relue : juste après une correspondance qui ne nomme pas d'application, pour que le calcul relise celle que
+    // le pont a prise (celle du lancement).
+    const calcul = parId.get(f)!;
+    const r = (calcul.args as Record<string, unknown>)[ARG_REPONSE_FICHE] as { step: string };
+    const prep = cfgDe(voisines(r.step).avant);
+    if (!prep) return refus(`${id} : la recherche d'une fiche lue suit directement sa correspondance, hors d'une condition`);
+    if (Object.hasOwn(prep, CHAMP_APPLICATION)) refus(`${id} : la recherche d'une fiche lue ne nomme pas d'application`);
+  }
+  // Une correspondance qui remplit « fiche » : suivie, dans la même liste, de l'outil du geste qui la reçoit.
+  for (const e of parId.values()) {
+    const cfg = cfgDe(e);
+    if (!cfg || !Object.hasOwn(cfg, CHAMP_FICHE)) continue;
+    const apres = voisines(e.id as string).apres;
+    if (apres?.type !== "tool" || !estGeste(apres.toolId)) refus(`${id} : « ${CHAMP_FICHE} » va à l'outil qui suit sa correspondance`);
+  }
   return g as unknown as Graphe;
 }
 
@@ -688,12 +844,51 @@ export function adressesControlees(g: Graphe): string[] {
 }
 
 /**
- * Le workflow ne part que lancé par le titulaire lui-même : il en a besoin pour aller au bout (besoinDuTitulaire), ou il appelle
- * un geste réservé au titulaire (GESTES_DU_TITULAIRE, W3 : publier). Une routine ne se le voit jamais offrir (lanceur), et un
- * lancement sans le titulaire est refusé avant tout tour.
+ * Le workflow ne part que lancé par le titulaire lui-même : il le déclare (metadata.parLeTitulaire, W6), il en a besoin pour
+ * aller au bout (besoinDuTitulaire), ou il appelle un geste réservé au titulaire (GESTES_DU_TITULAIRE, W3 : publier). Une routine ne se le voit jamais offrir (lanceur), et un
+ * lancement sans le titulaire est refusé avant tout tour. Depuis W11 : il écrit un texte libre dans une écriture contrôlée
+ * (ecritUnTexteControle).
  */
 export function reserveAuTitulaire(g: Graphe): boolean {
-  return besoinDuTitulaire(g) || publieAuNomDuTitulaire(g);
+  return g.metadata.parLeTitulaire === true || besoinDuTitulaire(g) || publieAuNomDuTitulaire(g) || ecritUnTexteControle(g);
+}
+
+/**
+ * Le workflow écrit-il un texte libre, ou une valeur lue (P1), dans une écriture contrôlée (W11, commun/ecritures.ts) ? Un lien n'y passe que si le
+ * titulaire l'a écrit tel quel dans l'entrée (Etat.exacts) : lancé sans lui, un texte rédigé qui en porte un fait échouer le
+ * workflow après sa rédaction, comme ce que besoinDuTitulaire compte. Il lui est donc réservé.
+ */
+export function ecritUnTexteControle(g: Graphe): boolean {
+  return toutesLesEtapes(g).some((e) => {
+    const geste = e.type === "tool" ? gesteDe(e.toolId)?.geste : undefined;
+    return !!geste && Object.entries(geste.applications).some(([app, c]) => {
+      const champs = champsControles(app, c.outil);
+      // Un texte libre, ou une valeur lue (« lus » : le prénom et le nom d'un prospect), vers un texte contrôlé.
+      const lus = (geste.lus ?? []).flatMap((de) => (Object.hasOwn(c.champs, de) ? [c.champs[de]] : []));
+      return !!champs && [...(c.libres ?? []), ...lus].some((l) => Object.hasOwn(champs, l));
+    });
+  });
+}
+
+/**
+ * Un calcul fait seulement de l'horloge et de constantes (W7, choix de Julien du 11.12.2026) : sa valeur vient de MEGGA. Pour
+ * une lecture d'application sans demande (src/titulaire/workflows.ts, correspondre et simple), un champ qu'il remplit compte
+ * comme un champ de l'entrée tapé par le titulaire. Un calcul qui prend autre chose (l'entrée, une étape, l'élément d'une
+ * boucle) ne compte pas.
+ */
+export function calculDeMegga(g: Graphe, id: string): boolean {
+  const e = toutesLesEtapes(g).find((x) => x.id === id);
+  if (!e || e.type !== "calcul") return false;
+  const deMegga = (o: object) => Object.keys(o).length === 1 && ("const" in o || "horloge" in o);
+  return Object.values(e.args).every((a) => ("centimes" in a ? deMegga(a.centimes) && deMegga(a.devise) : deMegga(a)));
+}
+
+/**
+ * Le workflow lit-il une application tierce (un geste qui lit, W6) ? Ce qu'il propose ensuite a pu en être tiré : « Tout
+ * valider pour ce workflow » ne le laisse jamais partir en groupe (instance.ts, workflowEnGroupe).
+ */
+export function litUneApplication(g: Graphe): boolean {
+  return toutesLesEtapes(g).some((e) => e.type === "tool" && gesteDe(e.toolId)?.geste.genre === "lire");
 }
 
 /** Le workflow appelle-t-il un geste réservé au titulaire (GESTES_DU_TITULAIRE, W3 : publier) ? */
@@ -846,55 +1041,234 @@ export function besoinDuTitulaire(g: Graphe): boolean {
 }
 
 /**
- * Les workflows partagés (W2) : un workflow écrit une fois (_workflows/_partages.json), rattaché à plusieurs spécialistes.
- * Chaque entrée : son nom, la liste de ses spécialistes, et le workflow sans identifiant ni spécialiste. Il est recopié
- * sous chacun (« <spécialiste>.<nom> », ses métadonnées le nomment), puis chaque copie est vérifiée comme un workflow d'un
- * fichier de spécialiste : l'identifiant reste unique, le lancement et les droits ne changent pas.
+ * Les workflows partagés (W2) : un workflow écrit une fois, rattaché à plusieurs spécialistes, rangé dans le fichier de sa
+ * famille d'applications (_workflows/_partages/<famille>.json, S4). Chaque entrée : son nom, la liste de ses spécialistes, et le
+ * workflow sans identifiant ni spécialiste. Il est recopié sous chacun (« <spécialiste>.<nom> », ses métadonnées le nomment) :
+ * l'identifiant reste unique, le lancement et les droits ne changent pas.
  *
  * Un workflow en pause se reprend par son identifiant (reprendre, workflowDe), quelle que soit la copie : retirer un
- * spécialiste d'une entrée de _partages.json fait échouer les workflows en pause lancés sous sa copie (par ses agents, ou par
- * le clone si c'était le premier). Le clone ne lance que la copie du premier spécialiste (copieDuClone) : le déplacer ne change
- * que la copie de ses nouveaux lancements. Le JSON n'admet pas de commentaire, la règle est ici ; un essai fixe la copie retenue
- * de chaque workflow partagé.
+ * spécialiste d'une entrée fait échouer les workflows en pause lancés sous sa copie (par ses agents, ou par le clone si
+ * c'était le premier). Le clone ne lance que la copie du premier spécialiste (copieDuClone) : le déplacer ne change que la
+ * copie de ses nouveaux lancements. Ranger une entrée dans un autre fichier ne change ni son nom, ni ses copies, ni leur
+ * version. Le JSON n'admet pas de commentaire, la règle est ici ; un essai fixe la copie retenue de chaque workflow partagé.
  */
-export function deplier(contenu: unknown): Record<string, Graphe[]> {
+function entreesPartagees(contenu: unknown): { nom: string; specialistes: string[]; workflow: Record<string, unknown> }[] {
   if (!Array.isArray(contenu)) throw new WorkflowInvalide("partagés : une liste attendue");
-  const parSpecialiste: Record<string, Graphe[]> = Object.create(null);
   const noms = new Set<string>();
-  for (const x of contenu) {
+  return contenu.map((x) => {
     if (!objet(x) || !clesExactes(x, ["nom", "specialistes", "workflow"]) || !nomSur(x.nom) || noms.has(x.nom)) throw new WorkflowInvalide("partagés : entrée invalide");
     noms.add(x.nom);
     const specs = x.specialistes;
     if (!Array.isArray(specs) || !specs.length || specs.some((s, i) => !nomSur(s) || specs.indexOf(s) !== i)) throw new WorkflowInvalide(`${x.nom} : spécialistes invalides`);
     const w = x.workflow;
     if (!objet(w) || !clesExactes(w, ["metadata", "inputSchema", "outputSchema", "graph"], ["description"])) throw new WorkflowInvalide(`${x.nom} : workflow invalide`);
-    if (!objet(w.metadata) || !clesExactes(w.metadata, ["version", "source"])) throw new WorkflowInvalide(`${x.nom} : métadonnées invalides`);
-    for (const s of specs as string[]) {
-      // Une copie par spécialiste : aucune ne partage d'objet avec une autre.
-      const copie = structuredClone({ ...w, id: `${s}.${x.nom}`, metadata: { specialiste: s, ...w.metadata } });
-      (parSpecialiste[s] ??= []).push(copie as unknown as Graphe);
+    if (!objet(w.metadata) || !clesExactes(w.metadata, ["version", "source"], ["parLeTitulaire"])) throw new WorkflowInvalide(`${x.nom} : métadonnées invalides`);
+    return { nom: x.nom, specialistes: specs as string[], workflow: w };
+  });
+}
+
+/** La copie d'un workflow partagé sous un spécialiste : elle ne partage d'objet ni avec le fichier, ni avec une autre copie. */
+const copieSous = (nom: string, w: Record<string, unknown>, s: string): Graphe =>
+  structuredClone({ ...w, id: `${s}.${nom}`, metadata: { specialiste: s, ...(w.metadata as object) } }) as unknown as Graphe;
+
+/** Les workflows partagés recopiés sous chacun de leurs spécialistes, sans les vérifier : pour les essais, charger ne s'en sert pas. */
+export function deplier(contenu: unknown): Record<string, Graphe[]> {
+  const parSpecialiste: Record<string, Graphe[]> = Object.create(null);
+  for (const x of entreesPartagees(contenu)) for (const s of x.specialistes) (parSpecialiste[s] ??= []).push(copieSous(x.nom, x.workflow, s));
+  return parSpecialiste;
+}
+
+/** Le fichier des workflows partagés qui n'appellent aucun geste (seulement le courrier et l'agenda du clone). */
+export const FAMILLE_DU_CLONE = "clone";
+
+/**
+ * La famille d'un workflow partagé : celle de son premier geste, dans l'ordre de toutesLesEtapes (branches et corps de boucle
+ * compris), ou FAMILLE_DU_CLONE s'il n'en appelle aucun. Lue avant toute vérification du graphe : une forme inattendue ne
+ * compte pas comme un geste, et verifier la refuse ensuite.
+ */
+function familleDe(w: unknown): string {
+  const graphe = objet(w) && Array.isArray(w.graph) ? (w.graph as unknown[]) : [];
+  const etapes = graphe.flatMap((e) => (objet(e) && (e.type === "conditional" || e.type === "foreach") && Array.isArray(e.steps) ? [e, ...e.steps] : [e]));
+  const geste = etapes.find((e) => objet(e) && e.type === "tool" && estGeste(e.toolId)) as { toolId: string } | undefined;
+  return geste ? geste.toolId.slice(PREFIXE_GESTE.length).split("__")[0] : FAMILLE_DU_CLONE;
+}
+
+/**
+ * Les fichiers des workflows partagés, par famille, réunis en une seule liste dans l'ordre de la table puis de chaque fichier.
+ * Une famille inconnue de _familles.yaml (hors FAMILLE_DU_CLONE), un fichier vide, un workflow rangé ailleurs que dans la famille
+ * de son premier geste (un geste dans clone.json compris) ou un même nom dans deux fichiers sont refusés.
+ */
+export function lirePartages(parFamille: Record<string, unknown>): unknown[] {
+  const tous: unknown[] = [];
+  const noms = new Set<string>();
+  for (const [famille, contenu] of Object.entries(parFamille)) {
+    if (famille !== FAMILLE_DU_CLONE && !Object.hasOwn(definition().familles, famille)) throw new WorkflowInvalide(`${famille} : famille inconnue`);
+    if (!Array.isArray(contenu) || !contenu.length) throw new WorkflowInvalide(`${famille} : une liste de workflows attendue`);
+    for (const x of contenu) {
+      const nom = objet(x) && typeof x.nom === "string" ? x.nom : "?";
+      const sienne = familleDe(objet(x) ? x.workflow : undefined);
+      if (sienne !== famille) throw new WorkflowInvalide(`${nom} : rangé dans ${famille}, sa famille est ${sienne}`);
+      if (noms.has(nom)) throw new WorkflowInvalide(`${nom} : nom repris`);
+      noms.add(nom);
+      tous.push(x);
     }
   }
-  return parSpecialiste;
+  return tous;
+}
+
+/** Une copie pas encore faite d'un workflow partagé : jamais celle du premier spécialiste, faite et vérifiée au chargement. */
+class CopieAFaire {
+  constructor(
+    readonly nom: string,
+    readonly workflow: Record<string, unknown>,
+    readonly specialiste: string,
+  ) {}
+}
+
+/**
+ * Tous les workflows livrés, par identifiant. Un workflow partagé n'est vérifié qu'une fois, sur la copie de son premier
+ * spécialiste : le verdict de verifier ne dépend du spécialiste que par l'identifiant (« <spécialiste>.<nom> », des noms sûrs),
+ * et chaque spécialiste est contrôlé au chargement. Les autres copies sont faites à la demande (get, workflowDe), puis
+ * gardées ; parcourir la table entière (values, entries) les fait toutes. offerts ne fait que celles qu'il rend.
+ */
+export class Catalogue extends Map<string, Graphe> {
+  #aFaire = 0;
+
+  /** Toujours vide au départ : le constructeur de Map appellerait set avant que #aFaire existe. */
+  constructor() {
+    super();
+  }
+
+  /** Les copies pas encore faites. */
+  get aFaire(): number {
+    return this.#aFaire;
+  }
+
+  /** Une copie à faire à la demande : elle prend sa place dans la table, comme une copie faite. */
+  attendre(id: string, c: CopieAFaire): void {
+    Map.prototype.set.call(this, id, c as unknown as Graphe);
+    this.#aFaire++;
+  }
+
+  #brut(id: string): Graphe | CopieAFaire | undefined {
+    return super.get(id) as Graphe | CopieAFaire | undefined;
+  }
+
+  override get(id: string): Graphe | undefined {
+    const v = this.#brut(id);
+    if (!(v instanceof CopieAFaire)) return v;
+    const g = copieSous(v.nom, v.workflow, v.specialiste);
+    super.set(id, g);
+    this.#aFaire--;
+    return g;
+  }
+
+  override set(id: string, g: Graphe): this {
+    if (this.#brut(id) instanceof CopieAFaire) this.#aFaire--;
+    return super.set(id, g);
+  }
+
+  override delete(id: string): boolean {
+    if (this.#brut(id) instanceof CopieAFaire) this.#aFaire--;
+    return super.delete(id);
+  }
+
+  override clear(): void {
+    this.#aFaire = 0;
+    super.clear();
+  }
+
+  override *values(): MapIterator<Graphe> {
+    for (const id of super.keys()) yield this.get(id) as Graphe;
+  }
+
+  override *entries(): MapIterator<[string, Graphe]> {
+    for (const id of super.keys()) yield [id, this.get(id) as Graphe];
+  }
+
+  override [Symbol.iterator](): MapIterator<[string, Graphe]> {
+    return this.entries();
+  }
+
+  override forEach(f: (g: Graphe, id: string, m: Map<string, Graphe>) => void, ceci?: unknown): void {
+    for (const [id, g] of this.entries()) f.call(ceci, g, id, this);
+  }
+
+  /**
+   * Les workflows qu'un lanceur peut offrir, dans l'ordre de la table, sans faire d'autre copie : `specialiste` absent, ceux
+   * que le clone voit (copieDuClone) ; sinon, ceux de ce spécialiste.
+   */
+  offerts(specialiste?: string): Graphe[] {
+    const rendus: Graphe[] = [];
+    for (const [id, v] of super.entries()) {
+      const a = v as Graphe | CopieAFaire;
+      const garde = a instanceof CopieAFaire ? specialiste !== undefined && a.specialiste === specialiste : specialiste === undefined ? copieDuClone(a) : a.metadata.specialiste === specialiste;
+      if (garde) rendus.push(this.get(id) as Graphe);
+    }
+    return rendus;
+  }
 }
 
 /**
  * Tous les workflows livrés, vérifiés au chargement : un fichier invalide empêche le clone de démarrer, jamais en silence. Les
- * partagés passent par le même contrôle que les fichiers des spécialistes (lireFichier) ; un identifiant repris est refusé.
+ * fichiers des spécialistes passent par lireFichier ; de chaque partagé, la copie du premier spécialiste passe par verifier, et
+ * chacun de ses spécialistes doit être connu du catalogue. Un identifiant repris est refusé.
  */
-export function charger(fichiers: Record<string, unknown>, partages: unknown = []): Map<string, Graphe> {
-  const tous = new Map<string, Graphe>();
-  const sources = [...Object.entries(fichiers), ...Object.entries(deplier(partages))];
-  for (const [nom, contenu] of sources)
+export function charger(fichiers: Record<string, unknown>, partages: unknown = []): Catalogue {
+  const tous = new Catalogue();
+  const libre = (id: string) => {
+    if (tous.has(id)) throw new WorkflowInvalide(`${id} : identifiant repris`);
+  };
+  for (const [nom, contenu] of Object.entries(fichiers))
     for (const g of lireFichier(nom, contenu)) {
-      if (tous.has(g.id)) throw new WorkflowInvalide(`${g.id} : identifiant repris`);
+      libre(g.id);
       tous.set(g.id, g);
     }
+  for (const x of entreesPartagees(partages)) {
+    for (const s of x.specialistes) if (!specialiste(definition(), s)) throw new WorkflowInvalide(`${s} : spécialiste inconnu`);
+    const [premier, ...autres] = x.specialistes;
+    // Le modèle des copies, cloné une fois : une entrée importée modifiée plus tard ne change aucune copie à faire.
+    const modele = structuredClone(x.workflow);
+    const g = verifier(copieSous(x.nom, modele, premier));
+    libre(g.id);
+    tous.set(g.id, g);
+    for (const s of autres) {
+      const id = `${s}.${x.nom}`;
+      libre(id);
+      tous.attendre(id, new CopieAFaire(x.nom, modele, s));
+    }
+  }
   return tous;
 }
 
-/** Les workflows partagés livrés, tels quels. */
-export const PARTAGES: unknown = partages;
+/** Les fichiers des workflows partagés livrés, par famille : un import par fichier, rien n'est lu d'ailleurs. */
+export const PARTAGES_PAR_FAMILLE: Record<string, unknown> = {
+  clone,
+  publicite,
+  support_client,
+  reseaux_sociaux,
+  crm,
+  comptabilite,
+  facturation_paiement,
+  analytique,
+  emailing,
+  gestion_projet,
+  messagerie_equipe,
+  documents_notes,
+  referencement,
+  formulaires_enquetes,
+  rh_recrutement,
+  ecommerce,
+  developpement,
+  signature_contrats,
+  site_web,
+  tableurs_bases,
+  suivi_temps,
+  avis_clients,
+};
+
+/** Les workflows partagés livrés, tels quels, en une seule liste (lirePartages). */
+export const PARTAGES: unknown = lirePartages(PARTAGES_PAR_FAMILLE);
 
 export const WORKFLOWS = charger(FICHIERS, PARTAGES);
 

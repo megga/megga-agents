@@ -18,8 +18,8 @@
 // conversations.ts : demander la garde et la redonne, la suppression l'efface. Pas ici : les groupes.
 
 import { POIDS } from "../../commun/offres";
+import type { Exemptes } from "../../commun/modele";
 import { applicationsDe, definition, gabarit, specialiste } from "../../commun/specialistes";
-import { LOGO_DE } from "../../commun/tiers";
 import { alerter, attenteAvantTache, TEXTES_ATTENTE } from "./abonnement";
 import { type Dossier, ECRITURE, SOCLE } from "./identite";
 import { effacerAgent, outilDocuments } from "./documents";
@@ -31,7 +31,7 @@ import { type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./piece
 import { AVATAR_MAX, decoderBase64, LIMITES, lireProfil, MASCOTTES, type Mascotte, PRENOM, prenomNormal, type RefusChamp, SECRET, signatureValide, TYPES_AVATAR } from "./onboarding";
 import { type Carte, type DefOutil, OUTILS_CLONE } from "./outils";
 import { REPONSE_RETIRE, contientSecret, sansSecret } from "./secrets";
-import { applicationFermee, catalogue, composioPermis, estCle, estComposio, nettoyer, ouvrir, proposeur, serveursCle, texteVu } from "./tiers";
+import { applicationFermeePour, catalogue, composioPermis, estCle, estComposio, nettoyer, nomsDe, ouvrir, proposeur, servicePermis, serveursCle, texteVu } from "./tiers";
 import { annuler, oublierTexte } from "./mains";
 import * as reprise from "./reprise";
 import { cartesDeFin } from "./question";
@@ -328,7 +328,8 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
     m.sql("UPDATE taches SET fil_c = NULL, cause_c = NULL WHERE agent = ?", id);
     // Ses routines (lot E, routines.ts), le fil de leurs tâches et leurs échéances.
     m.sql(`UPDATE taches SET fil_c = NULL, cause_c = NULL WHERE id IN (${deSesRoutines})`, id);
-    m.sql("DELETE FROM echeances WHERE genre = 'routine' AND json_extract(donnees, '$.id') IN (SELECT id FROM routines WHERE agent = ?)", id);
+    // Avec les « Lancer maintenant » qui attendent (routines.ts, LANCEE).
+    m.sql("DELETE FROM echeances WHERE genre IN ('routine', 'routine_lancee') AND json_extract(donnees, '$.id') IN (SELECT id FROM routines WHERE agent = ?)", id);
     m.sql("DELETE FROM routines_taches WHERE routine IN (SELECT id FROM routines WHERE agent = ?)", id);
     m.sql("DELETE FROM routines WHERE agent = ?", id);
     // Les échanges du clone de ces mêmes demandes : plus rendus par la recherche dans la conversation (conversations.ts).
@@ -348,15 +349,7 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
 
 // ---------- Le lien entre spécialiste et application (sous-lot 26.3) ----------
 
-/**
- * Les noms courts d'un service branché : un serveur du catalogue de MEGGA par son identifiant et par son nom court chez le
- * fournisseur de connexions (calcom, cal) ; une application de ce fournisseur (« c-<nom> ») ou une application à clé
- * (« k-<nom> ») par son nom.
- */
-const nomsDe = (service: string): string[] => (estComposio(service) || estCle(service) ? [service.slice(2)] : [service, ...(LOGO_DE[service] ? [LOGO_DE[service]] : [])]);
-
-/** Un service tombe-t-il dans ces applications ? */
-export const servicePermis = (service: string, applications: readonly string[]) => nomsDe(service).some((n) => applications.includes(n));
+export { servicePermis };
 
 type ProprieteService = { properties: { service: { enum?: string[] } } };
 
@@ -395,8 +388,8 @@ export function proposeurPermis(m: Magasin, applications: readonly string[]): De
   const offerts = [...catalogue(m), ...serveursCle(m)];
   const duCatalogue = offerts.filter((c) => etats.get(c.id) !== "actif" && servicePermis(c.id, applications));
   const pris = new Set(offerts.flatMap((c) => nomsDe(c.id)));
-  // Ni une application fermée par MEGGA (APPLICATIONS_FERMEES) : jamais proposée.
-  const autres = composioPermis(m.env, m.titulaire) ? applications.filter((a) => !pris.has(a) && etats.get(`c-${a}`) !== "actif" && !applicationFermee(m.env, `c-${a}`)) : [];
+  // Ni une application fermée par MEGGA (APPLICATIONS_FERMEES), ni une en essai pour qui n'en est pas : jamais proposée.
+  const autres = composioPermis(m.env, m.titulaire) ? applications.filter((a) => !pris.has(a) && etats.get(`c-${a}`) !== "actif" && !applicationFermeePour(m.env, m.titulaire, `c-${a}`)) : [];
   const ids = [...duCatalogue.map((c) => c.id), ...autres];
   if (!ids.length) return null;
   const liste = [...duCatalogue.map((c) => `${c.id} (${nettoyer(c.nom, 60)}${c.sujet ? `: ${c.sujet}` : ""})`), ...autres].join("; ");
@@ -462,7 +455,7 @@ export async function tacheDe(
   demande: string,
   cartes = false,
   options: { sansLeTitulaire?: boolean } = {},
-): Promise<{ systeme: string; variable: string; outils: DefOutil[]; agent: number; propres?: Propre[]; tiers?: true; cartes?: boolean; lien?: Tache["lien"]; workflow?: Delegation }> {
+): Promise<{ systeme: string; variable: string; exemptes?: Exemptes; outils: DefOutil[]; agent: number; propres?: Propre[]; tiers?: true; cartes?: boolean; lien?: Tache["lien"]; workflow?: Delegation }> {
   const l = ligne(m, id);
   if (!l || id === PREMIER) throw new Error("agent introuvable");
   const prenom = await m.d(l.prenom_c, "agents:prenom");
@@ -496,7 +489,7 @@ export async function tacheDe(
     "catalogue" in s
       ? lanceur(m, s.catalogue, { outils: outils.map((x) => x.nom), applications, lecture: outils.every((x) => x.genre === "lire") }, options)
       : undefined;
-  const tache = { systeme: d.stable, variable: d.variable, outils, agent: id, ...(documents ? { propres: [documents] } : {}), ...(lance ? { workflow: lance } : {}) };
+  const tache = { systeme: d.stable, variable: d.variable, ...(d.exemptes ? { exemptes: d.exemptes } : {}), outils, agent: id, ...(documents ? { propres: [documents] } : {}), ...(lance ? { workflow: lance } : {}) };
   return lien ? { ...tache, tiers: true, cartes, lien } : tache;
 }
 
@@ -522,6 +515,17 @@ export async function droitsDeLAgent(m: Magasin, id: number): Promise<Droits | n
   if (!("catalogue" in s) || !specialiste(definition(), s.catalogue) || !gabarit(definition(), s.catalogue)) return null;
   const outils = outilsDe(outilsGardes(l.outils));
   return { outils: outils.map((o) => o.nom), applications: applicationsDe(definition(), s.catalogue), lecture: outils.every((o) => o.genre === "lire") };
+}
+
+/**
+ * La spécialité du catalogue d'un agent, telle qu'elle est aujourd'hui (plan 29, lot S9 : un workflow en pause recoupe celle
+ * de l'agent qui l'a lancé, workflows.ts). null : l'agent n'existe plus, est le clone, ou a une spécialité libre.
+ */
+export async function specialiteDuCatalogue(m: Magasin, id: number): Promise<string | null> {
+  const l = ligne(m, id);
+  if (!l || id === PREMIER) return null;
+  const s = await specialiteDe(m, l);
+  return "catalogue" in s ? s.catalogue : null;
 }
 
 /**
@@ -572,7 +576,7 @@ export async function demander(m: Magasin, id: number, texte: string, jointes?: 
   const contexte = filRecent(recents, m.config().fuseau);
   const tache = crypto.randomUUID();
   // Arrêtable de sa création jusqu'à sa reprise figée (lot G, arret.ts).
-  return pendant(m, { tache, agent: id, genre: "demande" }, async () => {
+  return pendant(m, { tache, agent: id, genre: "demande", quoi: texteDemande }, async () => {
     let r: ResultatTache;
     // La demande vient de l'app (POST /agents/:id/messages) : une carte « Connecter » y est vue, elle revient avec la réponse.
     m.cartes = [];

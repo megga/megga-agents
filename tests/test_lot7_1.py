@@ -44,7 +44,7 @@ class AgentNomme(FauxAgent):
         self.nom = nom
         self.images = []
 
-    async def arun(self, texte, user_id=None, session_id=None, images=None):
+    async def arun(self, texte, user_id=None, session_id=None, metadata=None, images=None):
         self.images.append(images)
         return await super().arun(texte, user_id, session_id)
 

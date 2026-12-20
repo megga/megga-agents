@@ -18,13 +18,20 @@ import { oublierPersonne, oublierPreference } from "./apprendre";
 
 /**
  * `accord` : l'action suit un « oui » du titulaire (instance.ts, trancherUn), menée par cet agent. Un mail avec des pièces
- * jointes (sous-lot W4) ne part qu'ainsi, ses pièces relues pour cet agent ; jamais d'office.
+ * jointes (sous-lot W4) ne part qu'ainsi, ses pièces relues pour cet agent ; jamais d'office. `voirBrut` (W9) : pour un outil
+ * tiers, le texte reçu avant son nettoyage (tiers.appeler). `coupeReponse` (W10) : pour la lecture d'un workflow, la coupe
+ * fermée de sa réponse, faite par le relais (tiers.appeler). `corpsPremier` (lot du corps, 14.12.2026) : pour chercher_mails
+ * dans une étape de workflow seulement, posé par l'interprète (moteur.ts, executerOutil), jamais par l'entrée : le premier mail
+ * trouvé porte son corps, coupé à 4 000 signes (mains.CORPS_PREMIER_MAX), dans la vraie boîte comme dans la boîte d'exemple.
  */
-export async function faire(m: Magasin, outil: string, e: Record<string, unknown>, accord?: { agent: number }): Promise<string> {
+export async function faire(
+  m: Magasin, outil: string, e: Record<string, unknown>, accord?: { agent: number }, voirBrut?: (brut: string) => void, coupeReponse?: string, corpsPremier = false,
+  extraits?: readonly tiers.Extrait[],
+): Promise<string> {
   // Un outil tiers (lot C4.6a) : par son serveur, jamais la boîte.
-  if (tiers.estTiers(outil)) return tiers.appeler(m, outil, e);
+  if (tiers.estTiers(outil)) return tiers.appeler(m, outil, e, voirBrut, coupeReponse, extraits);
   // Proposer de connecter un service : une carte dans la conversation, que le titulaire suit lui-même.
-  if (outil === tiers.PROPOSER) return tiers.proposerConnexion(m, String(e.service ?? "").slice(0, 60));
+  if (outil === tiers.PROPOSER) return tiers.proposerConnexion(m, String(e.service ?? "").slice(0, 60), typeof e.adresse === "string" ? e.adresse.slice(0, 300) : undefined);
   // Une proposition faite avec une boîte (Google ou Microsoft), validée après son débranchement, ou après le branchement
   // d'une autre boîte : rien ne part, jamais la boîte d'exemple, jamais l'autre boîte.
   if (e.google === true) {
@@ -36,8 +43,8 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
   switch (outil) {
     case "chercher_mails": {
       // Une boîte branchée (Gmail au lot C4.2, Outlook au lot C4.5) : la vraie boîte ; sinon, la boîte d'exemple.
-      if (await mains.boiteConnue(m)) return mains.chercherMails(m, e);
-      const l = [];
+      if (await mains.boiteConnue(m)) return mains.chercherMails(m, e, corpsPremier);
+      const l: Record<string, unknown>[] = [];
       for (const x of m.sql<{ id: number; sens: string; de_c: string; a_c: string; sujet_c: string; corps_c: string; le: number; lu: number }>(
         // La boîte du clone : pas les mails lus chez Gmail pour l'ingestion (leur usage viendra avec C3.3 et C3.4).
         "SELECT * FROM mails WHERE archive = 0 AND source IS NULL ORDER BY le DESC LIMIT 200",
@@ -48,7 +55,10 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
         if (e.non_lus && (x.lu || x.sens !== "recu")) continue;
         if (e.de && !de.toLowerCase().includes(String(e.de).toLowerCase())) continue;
         if (e.requete && !`${sujet} ${corps}`.toLowerCase().includes(String(e.requete).toLowerCase())) continue;
-        l.push({ id: x.id, sens: x.sens, de, a: await m.d(x.a_c, "mails:a"), sujet, date: new Date(x.le).toISOString(), debut: corps.slice(0, 200) });
+        l.push({
+          id: x.id, sens: x.sens, de, a: await m.d(x.a_c, "mails:a"), sujet, date: new Date(x.le).toISOString(), debut: corps.slice(0, 200),
+          ...(corpsPremier && !l.length ? { corps: corps.slice(0, mains.CORPS_PREMIER_MAX) } : {}),
+        });
         if (l.length >= 20) break;
       }
       return JSON.stringify(l);

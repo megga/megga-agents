@@ -25,9 +25,9 @@ const COTE = 256;
  * Le bouton plein : bleu dans l'admin (règle de Julien du 29.11.2026) ; l'espace des entreprises garde le sien tant qu'il ne
  * reçoit que des corrections de sécurité (Q13 de l'audit).
  */
-const BOUTON = "rounded-full px-4 py-2 text-[14px] font-bold disabled:opacity-60 ";
+const BOUTON = "rounded-full px-4 py-2 text-[14px] font-bold disabled:bg-eteint-fond disabled:text-eteint-texte ";
 const useBouton = () => BOUTON + (useStyleDossiers() ? "bg-bleu text-on-bleu" : "bg-marque text-on-marque");
-const boutonDiscret = "trait rounded-full bg-bg px-3.5 py-1.5 text-[13.5px] font-semibold text-ink hover:bg-hover disabled:opacity-60";
+const boutonDiscret = "trait rounded-full bg-bg px-3.5 py-1.5 text-[13.5px] font-semibold text-ink hover:bg-hover disabled:bg-eteint-fond disabled:text-eteint-texte";
 
 /** L'image choisie, lue par le navigateur ; refusée si elle ne se lit pas. */
 function charger(fichier: File): Promise<HTMLImageElement> {

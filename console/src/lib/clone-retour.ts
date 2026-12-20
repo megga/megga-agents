@@ -3,6 +3,7 @@ import { RETOUR_TEMOIN, type Fournisseur } from "@/lib/clone-accueil";
 import { carteDuRetour, temoinOutils } from "@/lib/clone-outils";
 import { titulaireDe } from "@/lib/clone-session";
 import { origines } from "@/lib/hotes";
+import { connection } from "next/server";
 
 // Le retour de l'écran de consentement d'un fournisseur (Google au lot C2.3, Microsoft au lot C4.5 du clone) : l'adresse
 // déclarée chez lui (docs/clone-agent/15). Le code et l'état vont à la porte, au nom du titulaire de la session : l'état n'y
@@ -23,6 +24,7 @@ export const cheminRetour = (f: Fournisseur) => `/api/clone/${f}`;
 export const effacerTemoinRetour = (f: Fournisseur) => `${RETOUR_TEMOIN}=; Path=${cheminRetour(f)}; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
 
 export async function retourCompte(requete: Request, f: Fournisseur): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const effacer = effacerTemoinRetour(f);
   /** Retour aux Applications des Réglages ; un ancien témoin s'efface. */
   const vers = (resultat: "branche" | "refuse" | "erreur") => {
@@ -49,11 +51,11 @@ export async function retourCompte(requete: Request, f: Fournisseur): Promise<Re
 
 /**
  * Le paramètre de l'état dans l'adresse de retour : « application » (sous-lot 26.1, un nom neutre, que le relais écrit seul
- * désormais) ; « composio », l'ancien, lu encore pour les liens ouverts avant le changement. À retirer une fois ces liens
+ * désormais) ; l'ancien, le second de la liste, lu encore pour les liens ouverts avant le changement. À retirer une fois ces liens
  * échus (un essai vit 10 minutes chez le clone).
  */
 const PARAMETRES_ETAT = ["application", "composio"] as const;
-/** L'état d'un essai de connexion par Composio, tel que le clone le tire (32 à 128 caractères), et un compte de Composio. */
+/** L'état d'un essai de connexion par le catalogue de connexions, tel que le clone le tire (32 à 128 caractères), et un compte du catalogue de connexions. */
 const ETAT_COMPOSIO = /^[A-Za-z0-9_-]{32,128}$/;
 const COMPTE_COMPOSIO = /^ca_[A-Za-z0-9_-]{1,100}$/;
 
@@ -62,12 +64,13 @@ const COMPTE_COMPOSIO = /^ca_[A-Za-z0-9_-]{1,100}$/;
  * nom du titulaire de la session ; puis retour aux Applications des Réglages, qui disent seulement si c'est branché, ou à la conversation si
  * la connexion est partie de sa carte (le témoin posé par le geste, qui s'efface).
  *
- * Composio (lot C4.6c) revient à la même adresse, autrement : l'état du clone dans « application » (posé par le relais dans
- * l'adresse de retour, que Composio garde), puis ce que Composio ajoute, « status » (success ou failed) et
- * « connected_account_id ». Ni code ni « state » : tout va à la porte, qui ne croit pas l'adresse et relit le compte chez
- * Composio. Un échec y va aussi : l'essai y est clos, et le compte ouvert par ce lien retiré chez Composio.
+ * Le catalogue de connexions (lot C4.6c) revient à la même adresse, autrement : l'état du clone dans « application » (posé par le relais dans
+ * l'adresse de retour, qu'il garde), puis ce qu'il ajoute, « status » (success ou failed) et
+ * « connected_account_id ». Ni code ni « state » : tout va à la porte, qui ne croit pas l'adresse et relit le compte dans le
+ * catalogue de connexions. Un échec y va aussi : l'essai y est clos, et le compte ouvert par ce lien retiré du catalogue de connexions.
  */
 export async function retourOutils(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const effacer = temoinOutils(null);
   const vers = (resultat: "branche" | "refuse" | "erreur") => {
     // Parti de la carte d'une application : le retour s'affiche sur elle, dans la conversation.

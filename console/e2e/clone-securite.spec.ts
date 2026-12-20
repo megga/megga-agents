@@ -32,7 +32,7 @@ async function codeRecu(): Promise<string> {
 }
 
 async function dire(page: Page, texte: string) {
-  const champ = page.getByRole("textbox", { name: "Écrire à votre clone" });
+  const champ = page.getByRole("textbox", { name: "Votre message" });
   await champ.fill(texte);
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 30_000 });
   await champ.press("Enter");
@@ -71,6 +71,10 @@ async function seDeconnecter(page: Page) {
   await page.getByRole("link", { name: "Réglages" }).click();
   await page.getByRole("dialog", { name: "Réglages" }).getByRole("button", { name: "Se déconnecter" }).click();
   await confirmer(page, "Se déconnecter");
+  // « À bientôt » (la toile), puis « Se reconnecter » mène à la connexion.
+  await expect(page).toHaveURL(/\/clone\/a-bientot$/);
+  await expect(page.getByRole("heading", { level: 1, name: /^À bientôt, / })).toBeVisible();
+  await page.getByRole("link", { name: "Se reconnecter" }).click();
   await expect(page).toHaveURL(/\/connexion$/);
 }
 
@@ -83,19 +87,17 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
 
   // L'inscription, puis la sécurité : la clé d'accès d'abord.
   await page.goto(`${APP}/clone/inscription`);
-  await page.getByLabel("E-mail").fill(COURRIEL);
-  await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
-  // Deux temps (29.11.2026) : l'e-mail et le mot de passe, puis « Presque fini ».
-  await page.getByRole("button", { name: "Continuer", exact: true }).click();
+  // Un seul écran (lot O2) : prénom, e-mail, mot de passe, pays (la liste est ouverte), puis les accords.
   await page.getByLabel("Votre prénom").fill("Camille");
-  await page.getByRole("button", { name: /Pays/ }).click();
-  await page.getByRole("menuitem", { name: "France" }).click();
-  // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
+  await page.getByLabel("E-mail").fill(COURRIEL);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
+  await page.getByRole("option", { name: "France" }).click();
+  // Les deux accords (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
   await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
   await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
-  await page.getByRole("button", { name: "Créer mon compte" }).click();
+  await page.getByRole("button", { name: "Vérifier" }).click();
   await expect(page.getByRole("heading", { name: "Sécurisez votre compte" })).toBeVisible();
   await capture(page, "securite-premiere-fois");
   await page.getByRole("button", { name: /^Clé d'accès/ }).click();
@@ -146,12 +148,12 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   await expect(page).toHaveURL(`${APP}/clone`);
 
   // Une proposition à valider : les mails en « Proposer », un mail préparé.
-  await page.goto(`${APP}/clone/autonomie`);
+  await page.goto(`${APP}/clone/reglages/autonomie`);
   await reglerJauge(page, "mails", "Proposer");
   await page.goto(`${APP}/clone`);
   await dire(page, `OUTIL envoyer_mail ${JSON.stringify({ a: "julie.martin@atelier-martin.fr", sujet: "Le devis", corps: "Bonjour Julie,\n\nC'est signé.\n\nBelle journée" })}`);
   await page.goto(`${APP}/clone/a-valider`);
-  const carte = page.locator('[data-testid^="carte-"]');
+  const carte = page.locator('[data-testid^="carte-"]:visible');
   await expect(carte).toHaveCount(1);
 
   // Le plancher, simulé à l'écran la première fois : la porte attend une preuve d'identité récente.

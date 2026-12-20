@@ -7,14 +7,47 @@
 //                                  par le conteneur) : transmis tel quel, réponse rendue telle quelle.
 //                                  Adresse publique : https://api.megga.ai (API_HOTE), qui ne sert que
 //                                  cette route ; workers.dev la sert aussi, en secours
-//   POST /site/:client/(bien|demande|acces)
+//   POST /site/:client/(bien|demande|acces|notes)
 //                                  le site d'un client (lot 7.4) : un bien entré en ligne, une demande d'information
 //                                  d'une fiche, un avis sur ses accès nominatifs (une entrée, la fin d'un accès, des
-//                                  mots de passe refusés) ; transmis tel quel, la clé du site (SITE_CLE) vérifiée par le
-//                                  conteneur
+//                                  mots de passe refusés), le rappel d'une note posé, changé ou retiré (l'alarme de
+//                                  l'objet avancée ensuite, comme après /whatsapp) ; transmis tel quel, la clé du site
+//                                  (SITE_CLE) vérifiée par le conteneur
 //   GET  /site/:client/journal[?jours=]
 //                                  le journal des conversations, pour la page « Alix » de la gestion du site
 //                                  (16.11.2026) ; même clé, vérifiée par le conteneur ; la réponse n'est gardée nulle part
+//   GET  /site/:client/fiche-pdf?slug=&version=marque|anonyme&langue=fr|en, en-tête X-Gestion-Compte facultatif
+//                                  la fiche PDF d'une annonce, pour le bouton « Télécharger le PDF » de la gestion du site
+//                                  (10.12.2026) ; même clé ; paramètres vérifiés ici, PDF rendu tel quel en pièce jointe,
+//                                  jamais gardé (no-store) ; 504 au-delà de 3 minutes de composition
+//   POST /site/:client/fiche-pdf?carte=1, corps {slug, version, langue, fiche}, en-tête X-Gestion-Compte facultatif
+//                                  la carte des pages d'un brouillon de fiche, pour l'éditeur de la gestion (17.12.2026) :
+//                                  {pages, hauteur_utile, carte, photos}, rien d'écrit ; même clé, même délai ; corps de
+//                                  256 Kio au plus, jamais gardé (no-store)
+//   GET  /site/:client/conversation[?avant=], POST /site/:client/conversation {texte}, en-tête X-Gestion-Compte
+//                                  le panneau d'Alix de la gestion du site (18.12.2026) : le fil du compte, 30 messages par
+//                                  page, et un tour d'Alix ; même clé ; le compte signé par la gestion
+//                                  (v3:<compte>:<exp>:<signature>, v2 pendant la transition), sa forme vérifiée ici, sa
+//                                  signature par le conteneur, qui le relie à sa personne ; les paramètres de l'adresse
+//                                  repartent au conteneur vérifiés et réencodés, la signature v3 les couvre ; rien n'est gardé ni journalisé ici (no-store) ; 32 Kio au plus ;
+//                                  504 au-delà de 90 s (Alix endormie met 20 à 60 s à se réveiller)
+//   POST /site/:client/conversation/trace {texte}, GET /site/:client/rappels, en-tête X-Gestion-Compte
+//                                  le panneau d'Alix, lot 3 (18.12.2026) : la trace d'une action ajoutée au fil du compte, et
+//                                  ses rappels ; même clé, même compte signé, même relais ; 504 au-delà de 90 s
+//   GET  /site/:client/conversation/tour?tour=, GET /site/:client/conversation/piece?tour=&n=,
+//   POST /site/:client/conversation/arreter {tour}, GET|POST /site/:client/envoi {geste, quand?}, en-tête X-Gestion-Compte
+//                                  le panneau d'Alix, lot 4 (19.12.2026) : un tour en tâche de fond relu (étapes, puis la
+//                                  réponse), une de ses pièces (les octets tels quels, nosniff), son arrêt, et l'envoi préparé
+//                                  (le lire, l'envoyer ou l'annuler) ; tour (32 hexadécimaux) et n vérifiés ici, rien d'autre
+//                                  de l'adresse ne passe ; même clé, même compte signé, même relais ; 504 au-delà de 90 s
+//   GET  /site/:client/appels, en-tête X-Gestion-Compte
+//                                  le panneau d'Alix, lot 5 (19.12.2026) : les visiteurs WhatsApp mis en relation qui
+//                                  attendent un appel ; comme …/rappels, rien de l'adresse ne passe
+//   POST /site/:client/dictee, POST /site/:client/dictee/propre
+//                                  la dictée en direct des notes de la gestion du site (14.12.2026) : le jeton d'une session
+//                                  de transcription, puis le texte dicté remis au propre ; même clé, vérifiée par le
+//                                  conteneur ; en-tête X-Gestion-Compte facultatif (une adresse), pour le débit par compte ;
+//                                  transmis tel quel, la réponse jamais gardée (no-store) ; 64 Kio au plus
 //   POST /vocal/:client             un vocal que l'agent dit de lui-même à un gestionnaire, à la demande de l'équipe
 //                                  (ancienne route /vocal d'Alix FSP) ; transmis tel quel, la clé (VOCAL_CLE) vérifiée par le conteneur
 //   GET|POST /admin/clients/:id/cles, DELETE /admin/clients/:id/cles/:cle
@@ -37,7 +70,7 @@
 //   POST /admin/courriel           {a, donnees, theme?} un e-mail de l'atelier rendu par le gabarit (src/alertes.js), ou
 //                                  {a, sujet, texte} en texte seul ; par Cloudflare Email Service
 //                                  (liaison COURRIEL, expéditeur COURRIEL_DE ; jeton ADMIN_TOKEN)
-//   PUT  /admin/atelier/secrets    la base de l'atelier (jeton ADMIN_TOKEN), écriture seule
+//   PUT  /admin/atelier/secrets    les secrets de l'atelier (jeton ADMIN_TOKEN), écriture seule ; jamais une adresse de base
 //   PUT  /admin/atelier/relais {a} l'adresse où l'atelier relaie les alertes de sa base (src/alertes.js), écriture seule ;
 //                                  une adresse vide la retire ; POST /admin/atelier/relais/essai envoie un e-mail d'essai
 //   GET  /admin/clients/:id/base   l'état de la base d'une cellule : gel, recopie de l'option B (sans secret), versions ;
@@ -52,12 +85,17 @@
 //   POST /admin/clients/:id/base/acquitter
 //                                  les alertes de la base (arrêt de dernier recours, refus, lignée neuve, témoin,
 //                                  plafonds, webhooks), qu'un /sante sain ne résout pas, acquittées par une personne
-//   GET|POST /admin/atelier/base[/geler|/degeler|/acquitter|/migrer|/revenir|/restaurer|/exporter]
+//   GET|POST /admin/atelier/base[/geler|/degeler|/acquitter|/activer|/restaurer|/exporter]
 //   GET  /admin/atelier/base/exports[/<genre>/<nom>]
-//                                  la même chose pour l'atelier (phase 5 de la base) ; ni activer (il a sa base Neon), ni
-//                                  effacer (il ne garde aucune personne), ni l'exercice (le client des exercices seul)
-//   POST /admin/clients/:id/base/activer
-//                                  passe une cellule sans base Neon à l'option B (le client des exercices, phase 3)
+//                                  la même chose pour l'atelier (phase 5 de la base) ; ni effacer (il ne garde aucune
+//                                  personne), ni l'exercice (le client des exercices seul)
+//   POST /admin/clients/:id/base/activer [{base_vide: true}]
+//                                  passe une cellule neuve à l'option B : c'est ainsi que naissent tout client et l'atelier
+//                                  (Neon est retiré depuis le 14.12.2026 ; une cellule ne tourne que sur l'option B) ;
+//                                  refusé sous le gel, et pour une cellule qui garde l'adresse d'une base Neon jamais migrée,
+//                                  sauf avec base_vide (une personne nommée par X-Megga-Qui, 400 sans elle, confirme qu'elle
+//                                  part d'une base vide : les adresses sont retirées, l'export final de Neon reste sous neon/
+//                                  du seau des exports) ; au journal
 //   POST /admin/clients/:id/base/restaurer {quand} | {export, cle_donnees}
 //                                  une restauration à un instant donné (ISO 8601, UTC) ou depuis un export (sa clé de données,
 //                                  ouverte hors de la plateforme : noyau/sauvegarde.py cle-donnees), sur une lignée neuve,
@@ -69,13 +107,6 @@
 //                                  l'effacement d'une personne : le registre d'effacements (une empreinte), puis la base
 //   POST /admin/clients/:id/base/exporter {genre}
 //                                  un export chiffré tout de suite (quotidien ou mensuel), comme celui de chaque nuit
-//   POST /admin/clients/:id/base/migrer
-//                                  la migration d'une cellule de Neon vers l'option B (phase 4) : la cellule gelée et le
-//                                  droit d'écriture du rôle Neon retiré ; copie, vérification après une vraie restauration,
-//                                  bascule sans aucun écart ; la cellule reste gelée, GET …/base en montre l'avancement
-//   POST /admin/clients/:id/base/revenir
-//                                  le retour arrière d'une cellule basculée : la cellule gelée et le droit d'écriture du rôle
-//                                  Neon rendu ; la base de l'option B ramenée dans Neon, comparée, puis la cellule sur Neon
 //   GET  /admin/clients/:id/base/exports[/<genre>/<nom>]
 //                                  la liste des exports de la cellule, ou l'en-tête d'un export (jamais son contenu)
 //   POST /admin/redemarrer         après un déploiement : chaque conteneur allumé finit ses tours,
@@ -115,6 +146,8 @@ const TAILLE_API = 16 * 1024;
 const HOTE_API = "api.megga.ai";
 // Le site d'un client (lot 7.4) : une clé d'au moins 32 caractères, un corps de 16 Kio au plus.
 const CLE_SITE = /^Bearer [\x21-\x7e]{32,200}$/;
+// La dictée de la gestion : un texte de 10 000 caractères et ses mots-clés, 64 Kio au plus (noyau/dictee.py).
+const TAILLE_DICTEE = 64 * 1024;
 // La taille d'un envoi à l'atelier : l'historique d'une conversation d'accueil y tient largement (atelier/routes_accueil.py).
 const ATELIER_CORPS_MAX = 10_000_000;
 // L'atelier est unique, en zone Europe.
@@ -136,12 +169,18 @@ export async function recevoir(requete, env, ctx) {
   }
   if (url.pathname === "/meta" && requete.method === "POST") return webhook(requete, env, ctx);
   if (api) return messageApi(requete, env, api[1]);
-  const site = url.pathname.match(/^\/site\/([^/]+)\/(bien|demande|acces)$/);
+  const site = url.pathname.match(/^\/site\/([^/]+)\/(bien|demande|acces|notes)$/);
   if (site) return messageSite(requete, env, site[1], `/site/${site[2]}`);
   const vocal = url.pathname.match(/^\/vocal\/([^/]+)$/);
   if (vocal) return messageSite(requete, env, vocal[1], "/vocal");
   const journalSite = url.pathname.match(/^\/site\/([^/]+)\/journal$/);
   if (journalSite) return lireJournal(requete, env, journalSite[1], url);
+  const fichePdf = url.pathname.match(/^\/site\/([^/]+)\/fiche-pdf$/);
+  if (fichePdf) return lireFichePdf(requete, env, fichePdf[1], url);
+  const conversationSite = url.pathname.match(/^\/site\/([^/]+)\/(conversation|conversation\/(?:trace|tour|piece|arreter)|rappels|appels|envoi)$/);
+  if (conversationSite) return conversation(requete, env, conversationSite[1], url, conversationSite[2]);
+  const dictee = url.pathname.match(/^\/site\/([^/]+)\/(dictee|dictee\/propre)$/);
+  if (dictee) return messageSite(requete, env, dictee[1], `/site/${dictee[2]}`, { taille: TAILLE_DICTEE, sansGarde: true, compte: true });
   const cles = url.pathname.match(/^\/admin\/clients\/([^/]+)\/cles(\/[^/]+)?$/);
   if (cles) return clesApi(requete, env, cles[1], cles[2] ?? "");
   const admin = url.pathname.match(/^\/admin\/clients\/([^/]+)\/(secrets|config)$/);
@@ -159,7 +198,7 @@ export async function recevoir(requete, env, ctx) {
   if (url.pathname === "/admin/atelier/secrets" && requete.method === "PUT") return secretsAtelier(requete, env);
   if (url.pathname === "/admin/atelier/relais" && requete.method === "PUT") return relaisAtelier(requete, env);
   if (url.pathname === "/admin/atelier/relais/essai" && requete.method === "POST") return essaiRelais(requete, env);
-  const base = url.pathname.match(/^\/admin\/(?:clients\/([^/]+)|atelier)\/base(?:\/(geler|degeler|acquitter|activer|restaurer|effacer|exporter|exports|exercice|migrer|revenir)(\/.*)?)?$/);
+  const base = url.pathname.match(/^\/admin\/(?:clients\/([^/]+)|atelier)\/base(?:\/(geler|degeler|acquitter|activer|restaurer|effacer|exporter|exports|exercice)(\/.*)?)?$/);
   if (base) return baseCellule(requete, env, base[1] ?? null, base[2] ?? "", base[3] ?? "");
   if (url.pathname === "/admin/redemarrer" && requete.method === "POST") return redemarrerTout(requete, env);
   if (url.pathname === "/pilotage" || url.pathname.startsWith("/pilotage/")) return pilote(requete, env);
@@ -215,12 +254,15 @@ async function pilote(requete, env) {
  * Le site d'un client : un bien entré en ligne, une demande d'information, un avis sur ses accès. La porte ne connaît
  * pas la clé du site : le conteneur la vérifie ; sans clé bien formée, rien ne réveille le conteneur.
  */
-async function messageSite(requete, env, id, chemin) {
+async function messageSite(requete, env, id, chemin, { taille = TAILLE_API, sansGarde = false, compte = false } = {}) {
   if (requete.method !== "POST") return json({ erreur: "méthode : POST" }, 405);
   if (!CLE_SITE.test(requete.headers.get("authorization") ?? "")) return json({ erreur: "clé refusée" }, 401);
+  // La dictée : le compte de la gestion qui dicte (facultatif), pour le débit par compte du conteneur.
+  const quiDicte = compte ? requete.headers.get("x-gestion-compte") ?? "" : "";
+  if (quiDicte && !COMPTE_FICHE.test(quiDicte)) return json({ erreur: "en-tête X-Gestion-Compte : une adresse e-mail ou rien" }, 400);
   const longueur = requete.headers.get("content-length") ?? "";
   if (!/^[0-9]{1,9}$/.test(longueur)) return json({ erreur: "longueur attendue" }, 411);
-  if (Number(longueur) > TAILLE_API) return json({ erreur: "requête trop grosse" }, 413);
+  if (Number(longueur) > taille) return json({ erreur: "requête trop grosse" }, 413);
   const client = idValide(id) ? await clientParId(env.ANNUAIRE, id) : null;
   const agent = client && agentDe(env, client);
   if (!agent) return json({ erreur: "agent inconnu" }, 404);
@@ -229,10 +271,13 @@ async function messageSite(requete, env, id, chemin) {
       new Request(`http://agent${chemin}`, {
         method: "POST",
         body: await requete.arrayBuffer(),
-        headers: { authorization: requete.headers.get("authorization"), "content-type": "application/json" },
+        headers: { authorization: requete.headers.get("authorization"), "content-type": "application/json", ...(quiDicte ? { "x-gestion-compte": quiDicte } : {}) },
       }),
     );
-    return new Response(r.body, { status: r.status, headers: { "content-type": r.headers.get("content-type") ?? "application/json" } });
+    const entetes = { "content-type": r.headers.get("content-type") ?? "application/json" };
+    if (sansGarde) entetes["cache-control"] = "no-store";
+    if (sansGarde && r.headers.get("retry-after")) entetes["retry-after"] = r.headers.get("retry-after");
+    return new Response(r.body, { status: r.status, headers: entetes });
   } catch (e) {
     console.error("message du site en échec", id, String(e?.message ?? e).slice(0, 200));
     return json({ erreur: "agent injoignable" }, 503);
@@ -258,6 +303,191 @@ async function lireJournal(requete, env, id, url) {
   } catch (e) {
     console.error("journal du site en échec", id, String(e?.message ?? e).slice(0, 200));
     return json({ erreur: "agent injoignable" }, 503);
+  }
+}
+
+// Le panneau d'Alix de la gestion : le compte signé par la gestion (X-Gestion-Compte : v3, un identifiant de la gestion,
+// jamais un numéro, l'échéance en secondes, le HMAC-SHA256 hexadécimal que vérifie le noyau, qui porte aussi la route et
+// les paramètres de l'adresse ; v2, sans eux, pendant la transition),
+// la borne d'une page plus ancienne (le « quand » d'un message, en secondes), un corps de 4 000 caractères et sa forme,
+// et le temps d'un tour, réveil du conteneur compris.
+const COMPTE_PANNEAU = /^v[23]:[a-z0-9][a-z0-9._-]{0,79}:[1-9][0-9]{0,11}:[0-9a-f]{64}$/;
+const AVANT_PANNEAU = /^[0-9]{1,12}(\.[0-9]{1,17})?$/;
+const TAILLE_CONVERSATION = 32 * 1024;
+const CONVERSATION_MS = 90_000;
+// La trace d'une action (POST seul) et les rappels du compte (GET seul) : ni tour ni modèle, mais le réveil d'un conteneur
+// endormi prend de 20 à 60 s ; le même délai qu'un tour.
+// Lot 4 (19.12.2026) : la relecture d'un tour en tâche de fond et de ses pièces, son arrêt, et l'envoi préparé (GET, et le
+// geste « Envoyer » ou « Annuler ») ; le même délai. `parametres` : ce qui passe de l'adresse, vérifié ici.
+const TOUR_PANNEAU = /^[0-9a-f]{32}$/;
+const PIECE_PANNEAU = /^[1-9][0-9]{0,2}$/;
+const ROUTES_PANNEAU = {
+  conversation: { methodes: ["GET", "POST"], delai: CONVERSATION_MS },
+  "conversation/trace": { methodes: ["POST"], delai: CONVERSATION_MS },
+  "conversation/tour": { methodes: ["GET"], delai: CONVERSATION_MS, parametres: { tour: TOUR_PANNEAU } },
+  "conversation/piece": { methodes: ["GET"], delai: CONVERSATION_MS, parametres: { tour: TOUR_PANNEAU, n: PIECE_PANNEAU } },
+  "conversation/arreter": { methodes: ["POST"], delai: CONVERSATION_MS },
+  rappels: { methodes: ["GET"], delai: CONVERSATION_MS },
+  appels: { methodes: ["GET"], delai: CONVERSATION_MS },
+  envoi: { methodes: ["GET", "POST"], delai: CONVERSATION_MS },
+};
+
+/**
+ * Le panneau d'Alix de la gestion du site d'un client : le fil d'un compte (GET), un tour d'Alix (POST), la trace d'une
+ * action (POST …/trace) ou ses rappels (GET …/rappels), un tour en tâche de fond relu (GET …/tour), une de ses pièces
+ * (GET …/piece, les octets tels quels), son arrêt (POST …/arreter) et l'envoi préparé (GET et POST …/envoi), relayés au
+ * conteneur (noyau, /site/conversation…, /site/rappels, /site/envoi) avec la clé du site et le compte signé, qu'il vérifie,
+ * et rendus tels quels, jamais gardés. La porte ne lit ni ne
+ * journalise aucun texte, ni le compte. Sans clé ou sans compte signé bien formés, rien ne réveille le conteneur ; au-delà
+ * du délai de la route (ROUTES_PANNEAU), 504 (le tour, lui, peut finir dans le conteneur : sa réponse entre dans le fil).
+ */
+async function conversation(requete, env, id, url, quoi = "conversation") {
+  const methode = requete.method;
+  const route = ROUTES_PANNEAU[quoi];
+  if (!route.methodes.includes(methode)) return json({ erreur: `méthode : ${route.methodes.join(" ou ")}` }, 405);
+  if (!CLE_SITE.test(requete.headers.get("authorization") ?? "")) return json({ erreur: "clé refusée" }, 401);
+  const compte = requete.headers.get("x-gestion-compte") ?? "";
+  if (!COMPTE_PANNEAU.test(compte)) return json({ erreur: "en-tête X-Gestion-Compte : le compte signé par la gestion" }, 400);
+  let chemin = `/site/${quoi}`;
+  let corps;
+  if (methode === "GET" && quoi === "conversation") {
+    const avant = url.searchParams.get("avant") ?? "";
+    if (avant && !AVANT_PANNEAU.test(avant)) return json({ erreur: "paramètres : avant (un nombre) facultatif" }, 400);
+    if (avant) chemin += `?${new URLSearchParams({ avant })}`;
+  } else if (route.parametres) {
+    const valeurs = {};
+    for (const [nom, forme] of Object.entries(route.parametres)) {
+      valeurs[nom] = url.searchParams.get(nom) ?? "";
+      if (!forme.test(valeurs[nom])) return json({ erreur: `paramètres : ${Object.keys(route.parametres).join(", ")}` }, 400);
+    }
+    chemin += `?${new URLSearchParams(valeurs)}`;
+  } else if (methode === "POST") {
+    const longueur = requete.headers.get("content-length") ?? "";
+    if (!/^[0-9]{1,9}$/.test(longueur)) return json({ erreur: "longueur attendue" }, 411);
+    if (Number(longueur) > TAILLE_CONVERSATION) return json({ erreur: "requête trop grosse" }, 413);
+    corps = await requete.arrayBuffer();
+    if (corps.byteLength > TAILLE_CONVERSATION) return json({ erreur: "requête trop grosse" }, 413);
+  }
+  const client = idValide(id) ? await clientParId(env.ANNUAIRE, id) : null;
+  const agent = client && agentDe(env, client);
+  if (!agent) return json({ erreur: "agent inconnu" }, 404);
+  let minuterie;
+  try {
+    const attente = new Promise((resoudre) => (minuterie = setTimeout(() => resoudre(null), route.delai)));
+    const entetes = { authorization: requete.headers.get("authorization"), "x-gestion-compte": compte };
+    if (corps) entetes["content-type"] = "application/json";
+    const r = await Promise.race([agent.fetch(new Request(`http://agent${chemin}`, { method: methode, body: corps, headers: entetes })), attente]);
+    if (r === null) return json({ erreur: "agent trop long à répondre" }, 504);
+    const sortie = { "content-type": r.headers.get("content-type") ?? "application/json", "cache-control": "no-store" };
+    if (r.headers.get("retry-after")) sortie["retry-after"] = r.headers.get("retry-after");
+    // Une pièce (un PDF, une photo) : ses octets tels quels, jamais interprétés par le navigateur sous un autre type.
+    if (quoi === "conversation/piece") sortie["x-content-type-options"] = "nosniff";
+    return new Response(r.body, { status: r.status, headers: sortie });
+  } catch (e) {
+    console.error("conversation du site en échec", id, String(e?.message ?? e).slice(0, 200));
+    return json({ erreur: "agent injoignable" }, 503);
+  } finally {
+    clearTimeout(minuterie);
+  }
+}
+
+// La fiche PDF d'une annonce : ses paramètres, et le temps de la composer (photos lues, couverture choisie, service de fiche
+// borné à 90 s dans le conteneur) ; au-delà, la porte rend 504 sans attendre davantage.
+const SLUG_FICHE = /^[a-z0-9-]{1,120}$/;
+const COMPTE_FICHE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{1,63}$/;
+const FICHE_PDF_MS = 180_000;
+// Le brouillon d'une fiche : 40 000 caractères de texte au plus pour le compositeur, ses blocs et ses chemins de photo.
+const TAILLE_BROUILLON_FICHE = 256 * 1024;
+
+/**
+ * La fiche PDF d'une annonce, pour la gestion du site d'un client : composée dans le conteneur (noyau, GET /site/fiche-pdf),
+ * rendue telle quelle, jamais gardée. Sans clé ni paramètres bien formés, rien ne réveille le conteneur.
+ */
+async function lireFichePdf(requete, env, id, url) {
+  if (requete.method === "POST") return apercuFiche(requete, env, id, url);
+  if (requete.method !== "GET") return json({ erreur: "méthode : GET ou POST" }, 405);
+  if (!CLE_SITE.test(requete.headers.get("authorization") ?? "")) return json({ erreur: "clé refusée" }, 401);
+  const p = url.searchParams;
+  const slug = p.get("slug") ?? "";
+  const version = p.get("version") ?? "";
+  const langue = p.get("langue") ?? "";
+  // Le compte (une adresse) voyage dans un en-tête : jamais de nom dans l'adresse, qui finit dans les journaux.
+  const compte = requete.headers.get("x-gestion-compte") ?? "";
+  if (!SLUG_FICHE.test(slug) || !["marque", "anonyme"].includes(version) || !["fr", "en"].includes(langue) || (compte && !COMPTE_FICHE.test(compte))) {
+    return json({ erreur: "paramètres : slug, version (marque ou anonyme), langue (fr ou en), en-tête X-Gestion-Compte (une adresse e-mail ou rien)" }, 400);
+  }
+  const client = idValide(id) ? await clientParId(env.ANNUAIRE, id) : null;
+  const agent = client && agentDe(env, client);
+  if (!agent) return json({ erreur: "agent inconnu" }, 404);
+  let minuterie;
+  try {
+    const attente = new Promise((resoudre) => (minuterie = setTimeout(() => resoudre(null), FICHE_PDF_MS)));
+    const r = await Promise.race([
+      agent.fetch(new Request(`http://agent/site/fiche-pdf?${new URLSearchParams({ slug, version, langue })}`, {
+        headers: { authorization: requete.headers.get("authorization"), "x-gestion-compte": compte },
+      })),
+      attente,
+    ]);
+    if (r === null) return json({ erreur: "fiche trop longue à composer" }, 504);
+    const entetes = { "content-type": r.headers.get("content-type") ?? "application/json", "cache-control": "no-store" };
+    const piece = r.headers.get("content-disposition");
+    if (r.ok && piece) entetes["content-disposition"] = piece;
+    return new Response(r.body, { status: r.status, headers: entetes });
+  } catch (e) {
+    console.error("fiche PDF du site en échec", id, String(e?.message ?? e).slice(0, 200));
+    return json({ erreur: "agent injoignable" }, 503);
+  } finally {
+    clearTimeout(minuterie);
+  }
+}
+
+/**
+ * La carte des pages d'un brouillon de fiche, pour l'éditeur de la gestion du site : le corps {slug, version, langue, fiche}
+ * vérifié dans sa forme ici, la fiche elle-même par le conteneur (noyau, POST /site/fiche-pdf?carte=1), qui la compose
+ * sans rien écrire. Réponse rendue telle quelle (JSON), jamais gardée ; 504 au-delà de FICHE_PDF_MS.
+ */
+async function apercuFiche(requete, env, id, url) {
+  if (!CLE_SITE.test(requete.headers.get("authorization") ?? "")) return json({ erreur: "clé refusée" }, 401);
+  if (url.searchParams.get("carte") !== "1") return json({ erreur: "paramètre : carte=1" }, 400);
+  const compte = requete.headers.get("x-gestion-compte") ?? "";
+  if (compte && !COMPTE_FICHE.test(compte)) return json({ erreur: "en-tête X-Gestion-Compte : une adresse e-mail ou rien" }, 400);
+  const longueur = requete.headers.get("content-length") ?? "";
+  if (!/^[0-9]{1,9}$/.test(longueur)) return json({ erreur: "longueur attendue" }, 411);
+  if (Number(longueur) > TAILLE_BROUILLON_FICHE) return json({ erreur: "fiche trop grosse" }, 413);
+  const brut = await requete.arrayBuffer();
+  if (brut.byteLength > TAILLE_BROUILLON_FICHE) return json({ erreur: "fiche trop grosse" }, 413);
+  let corps;
+  try {
+    corps = JSON.parse(new TextDecoder().decode(brut));
+  } catch {
+    corps = null;
+  }
+  const { slug, version, langue, fiche } = corps && typeof corps === "object" && !Array.isArray(corps) ? corps : {};
+  if (typeof slug !== "string" || !SLUG_FICHE.test(slug) || !["marque", "anonyme"].includes(version) || !["fr", "en"].includes(langue)
+    || !fiche || typeof fiche !== "object" || Array.isArray(fiche)) {
+    return json({ erreur: "corps : slug, version (marque ou anonyme), langue (fr ou en), fiche" }, 400);
+  }
+  const client = idValide(id) ? await clientParId(env.ANNUAIRE, id) : null;
+  const agent = client && agentDe(env, client);
+  if (!agent) return json({ erreur: "agent inconnu" }, 404);
+  let minuterie;
+  try {
+    const attente = new Promise((resoudre) => (minuterie = setTimeout(() => resoudre(null), FICHE_PDF_MS)));
+    const r = await Promise.race([
+      agent.fetch(new Request("http://agent/site/fiche-pdf?carte=1", {
+        method: "POST",
+        body: brut,
+        headers: { authorization: requete.headers.get("authorization"), "content-type": "application/json", "x-gestion-compte": compte },
+      })),
+      attente,
+    ]);
+    if (r === null) return json({ erreur: "fiche trop longue à composer" }, 504);
+    return new Response(r.body, { status: r.status, headers: { "content-type": r.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
+  } catch (e) {
+    console.error("aperçu de fiche en échec", id, String(e?.message ?? e).slice(0, 200));
+    return json({ erreur: "agent injoignable" }, 503);
+  } finally {
+    clearTimeout(minuterie);
   }
 }
 
@@ -499,10 +729,9 @@ async function baseCellule(requete, env, id, action, suite = "") {
     agent = client && agentDe(env, client);
   }
   if (!agent) return texte(id === null ? "atelier absent" : "client inconnu", 404);
-  // L'atelier a les outils des cellules depuis la phase 5 (plan, 6.4) : la migration, le retour arrière, la restauration,
-  // les exports. Pas l'activation (il naît de sa base Neon, il se migre), ni l'effacement d'une personne (il n'en garde
-  // aucune), ni l'exercice (le client des exercices seul).
-  if (["activer", "effacer", "exercice"].includes(action) && id === null) return texte("pas pour l'atelier", 404);
+  // L'atelier a les outils des cellules depuis la phase 5 (plan, 6.4) : la restauration, les exports, et sa naissance sur
+  // l'option B (activer). Ni l'effacement d'une personne (il n'en garde aucune), ni l'exercice (le client des exercices seul).
+  if (["effacer", "exercice"].includes(action) && id === null) return texte("pas pour l'atelier", 404);
   if (action !== "exports" && suite) return texte("introuvable", 404);
   if (!action) return requete.method === "GET" ? json(await agent.base()) : texte("méthode", 405);
   if (action === "exports") return requete.method === "GET" ? exportsCellule(env, client, agent, suite) : texte("méthode", 405);
@@ -544,7 +773,7 @@ async function baseCellule(requete, env, id, action, suite = "") {
   } catch {
     // un gel sans raison écrite
   }
-  // Les refus de la demande (instant hors de la fenêtre, export mal formé, cellule sur Neon) : 409, avec la raison.
+  // Les refus de la demande (instant hors de la fenêtre, export mal formé, cellule hors de l'option B) : 409, avec la raison.
   const essayer = async (f) => {
     try {
       return json(await f());
@@ -552,15 +781,18 @@ async function baseCellule(requete, env, id, action, suite = "") {
       return json({ erreur: String(e?.message ?? e).slice(0, 200) }, 409);
     }
   };
-  if (action === "activer") return essayer(() => agent.activerOptionB(qui));
-  // La migration depuis Neon et son retour arrière (phase 4 ; plan, 6.2) : la cellule gelée d'abord, par une personne. Un
-  // refus entre aussi au journal de la cellule (seconde relecture de la phase 4).
-  if (action === "migrer" || action === "revenir") {
+  if (action === "activer") {
+    // Un refus entre au journal aussi : une cellule qui garde une adresse Neon, une cellule gelée, base_vide sans personne
+    // nommée (X-Megga-Qui).
+    if (corps.base_vide === true && !qui) {
+      await auditer("activer", "refusé : base_vide sans X-Megga-Qui");
+      return json({ erreur: "base_vide : nommer qui confirme (X-Megga-Qui)" }, 400);
+    }
     return essayer(async () => {
       try {
-        return await (action === "migrer" ? agent.migrer(qui) : agent.revenir(qui));
+        return await agent.activerOptionB(qui, { base_vide: corps.base_vide === true });
       } catch (e) {
-        await auditer(action, `refusé : ${String(e?.message ?? e)}`);
+        await auditer("activer", `refusé : ${String(e?.message ?? e)}`);
         throw e;
       }
     });

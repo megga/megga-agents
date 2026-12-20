@@ -1,9 +1,9 @@
 // L'effacement d'un compte de la console, en un seul endroit (phase 6 de la base chez Cloudflare, lot 4 ; D6 ; relecture de
-// la phase 6, point 5 : un seul contrat pour le rejeu). Du JavaScript sans dépendance, hors de Next : trois appelants le
+// la phase 6, point 5 : un seul contrat pour le rejeu). Du JavaScript sans dépendance, hors de Next : deux appelants le
 // partagent, chacun avec sa base, toujours dans une transaction ouverte par lui :
 //  - la suppression d'un compte en ligne (console/src/lib/clone.ts, effacerCompte), sur la base de la console ;
-//  - le rejeu du registre d'effacements par l'amorce, après chaque restauration (amorce/effacements.mjs, node:sqlite) ;
-//  - le rejeu par l'outil de la migration, sur la copie SQLite et sur Neon au retour (console/migration, pg).
+//  - le rejeu du registre d'effacements par l'amorce, après chaque restauration (amorce/effacements.mjs, node:sqlite).
+// Le rejeu par l'outil de la migration, sur Neon, est retiré avec Neon le 14.12.2026.
 // La base reçue a les méthodes de la console (console/src/lib/donnees/base.ts) : tous(sql, ...params) et
 // ecrire(sql, ...params) qui rend { changements } ; le SQL s'écrit une fois, avec des « ? », pour les deux moteurs.
 //
@@ -58,7 +58,7 @@ const contient = (texte) => `%${String(texte).replace(/[\\%_]/g, (c) => `\\${c}`
 
 /**
  * Les lignes que le compte laisse ailleurs, par ses propres lignes ou à l'intérieur d'une valeur : effacées avant celles de
- * LIGNES_DU_COMPTE (usage_agent passe par ses agents, admin_clone_relance par son lien au clone), jamais lues par le rejeu
+ * LIGNES_DU_COMPTE (usage_agent passe par ses agents, admin_clone_relance et clone_accord_cle par son lien au clone), jamais lues par le rejeu
  * pour trouver un compte. `tables` : celles dont l'effacement a besoin (une base d'un export ancien peut ne pas les avoir).
  * Chaque `effacer(tx, utilisateur)` rend le nombre de lignes effacées. Un LIKE ne sert qu'à trier sur le moteur (il ignore
  * la casse sous SQLite, pas sous Postgres) : la décision se prend ici, au caractère près, sur les deux moteurs.
@@ -75,6 +75,13 @@ export const LIGNES_PAR_LE_COMPTE = Object.freeze([
     tables: ["admin_clone_relance", "clone_compte"],
     effacer: async (tx, u) =>
       (await tx.ecrire(`DELETE FROM "admin_clone_relance" WHERE "titulaire" IN (SELECT "titulaire" FROM "clone_compte" WHERE "utilisateur" = ?)`, u)).changements,
+  },
+  {
+    // Une page d'accord de WooCommerce en cours (lib/clone-accord.ts, sous-lot 26.8) : l'empreinte de son état et le
+    // titulaire, que son lien seul relie à lui.
+    tables: ["clone_accord_cle", "clone_compte"],
+    effacer: async (tx, u) =>
+      (await tx.ecrire(`DELETE FROM "clone_accord_cle" WHERE "titulaire" IN (SELECT "titulaire" FROM "clone_compte" WHERE "utilisateur" = ?)`, u)).changements,
   },
   {
     // Les jetons en cours de Better Auth qui le nomment (lu dans Better Auth 1.7.25) : son identifiant pour valeur (un appareil

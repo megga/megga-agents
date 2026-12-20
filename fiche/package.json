@@ -2,12 +2,16 @@
   "name": "megga-fiche",
   "private": true,
   "type": "module",
-  "description": "La fiche PDF d'une annonce (pdf-lib), reprise d'Alix FSP ; appelée par l'agent comme un processus.",
+  "description": "La fiche PDF d'une annonce, composée par Typst (avant : un gabarit pdfme, gardé derrière MEGGA_FICHE_MOTEUR=pdfme ; avant encore pdf-lib, reprise d'Alix FSP) ; appelée par l'agent comme un processus.",
   "scripts": {
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
-    "@pdf-lib/fontkit": "1.1.1",
-    "pdf-lib": "1.17.1"
+    "@myriaddreamin/typst-ts-node-compiler": "0.7.0",
+    "@pdfme/common": "6.2.8",
+    "@pdfme/generator": "6.2.8",
+    "@pdfme/pdf-lib": "6.2.8",
+    "@pdfme/schemas": "6.2.8",
+    "fontkit": "2.0.4"
   }
 }

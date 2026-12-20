@@ -283,7 +283,7 @@ describe("la récompense", () => {
     expect((await moi(p.jeton)).credits.offerts).toBe(100);
     const mots = (await vers("plaf@exemple.fr")).map((c) => c.sujet);
     expect(mots).toEqual(["Quelqu'un a rejoint MEGGA grâce à vous", "Votre parrainage a bien compté"]);
-    expect((await vers("plaf@exemple.fr"))[1].texte).toMatch(/1er janvier/);
+    expect((await vers("plaf@exemple.fr"))[1].texte).toMatch(/le\u00A01er\u00A0janvier/);
     expect(await notifications(p.jeton)).toContain("Votre parrainage a bien compté. Le plafond de 10 parrainages récompensés de l'année est atteint : il revient le 1er janvier.");
     // Relivré : ni crédit ni mot de plus.
     await abonner(f2.titulaire, "evt_pl2", "cus_pl2");

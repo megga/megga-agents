@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   aPuDonner,
   droitsEffectifs,
-  entreesRail,
   exiger,
   exigerClient,
   filtrerClients,
@@ -139,16 +138,6 @@ describe("le rôle proposé d'abord à une invitation", () => {
     expect(roleLePlusEtroit([{ id: SUPERADMIN, droits: [] }, { id: "administration", droits: DROITS }])).toBe("administration");
     expect(roleLePlusEtroit([{ id: SUPERADMIN, droits: DROITS }])).toBeUndefined();
     expect(roleLePlusEtroit([])).toBeUndefined();
-  });
-});
-
-describe("le rail", () => {
-  it("le rail ne montre que les entrées ouvertes", () => {
-    expect(entreesRail(acces({ superadmin: true })).map((e) => e.href)).toEqual(["/admin", "/admin/analyses", "/admin/entreprises", "/admin/alertes",
-      "/admin/installations", "/admin/comptes", "/admin/payants", "/admin/tarifs", "/admin/equipe", "/admin/journal"]);
-    expect(entreesRail(acces({ externe: true, droits: DROITS, perimetre: ["garage-essai"] })).map((e) => e.href))
-      .toEqual(["/admin", "/admin/analyses", "/admin/entreprises", "/admin/alertes", "/admin/installations"]);
-    expect(entreesRail(acces({ superadmin: true }))[0]).toEqual({ href: "/admin", texte: TA.vueEnsemble });
   });
 });
 

@@ -13,5 +13,5 @@
   // Aucun journal chez Cloudflare : ni d'invocation, ni des intégrations (src/creer.ts les fait taire). Le relais note
   // l'application et l'issue de chaque appel.
   "observability": { "enabled": false }
-  // Pas d'alias : les trois intégrations sont des paquets publiés, déjà assemblés, qui n'importent ni node-fetch ni le cadre.
+  // Pas d'alias : les quatre intégrations sont des paquets publiés, déjà assemblés, qui n'importent ni node-fetch ni le cadre.
 }

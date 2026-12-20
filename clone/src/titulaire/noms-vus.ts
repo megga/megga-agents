@@ -100,7 +100,9 @@ const MOTS_VIDES = new Set([
 
 /**
  * La sorte que dit le nom d'un outil : son dernier mot qui en dit une (« list_pipelines », « HUBSPOT_UPDATE_DEAL »,
- * « t_essai__creer_affaire »), après le préfixe du service ; null si aucun.
+ * « t_essai__creer_affaire »), après le préfixe du service ; null si aucun. Pour un outil tiers, les appelants passent son
+ * nom chez le serveur (OutilGarde.nom, tiers.nomBrut) : un nom pour le modèle coupé (W7, nomTiers) finit par une empreinte
+ * et perd des mots.
  */
 export function sorteDeLOutil(outil: string): string | null {
   const nom = outil.includes("__") ? outil.slice(outil.lastIndexOf("__") + 2) : outil;

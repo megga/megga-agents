@@ -2,11 +2,11 @@
 # Pose les secrets du Worker megga-console (docs/console-en-ligne.md). Aucune valeur ne s'affiche ni ne s'écrit sur le disque.
 #  - BETTER_AUTH_SECRET : tiré au hasard (openssl rand -base64 32) et remis à wrangler par un tube. Si le Worker en a déjà
 #    un, il est gardé : le remplacer déconnecte tout le monde. Pour le remplacer quand même : secrets.sh --nouveau-secret ;
-#  - CONSOLE_BASE_URL (l'adresse de la base Neon d'avant la décision D9 : sur Neon, l'objet de la console lit d'abord celle
-#    qu'on range en lui, scripts/secrets_console.sh ; jamais sous l'option B), ADMIN_TOKEN (le jeton d'administration de
-#    la console, le sien, pas celui de la porte : les routes /admin/console/… et le jeton interne du conteneur) et
-#    ATELIER_JETON (le jeton MEGGA de l'atelier) : repris de l'environnement s'ils y sont déjà, sinon demandés en saisie
+#  - ADMIN_TOKEN (le jeton d'administration de la console, le sien, pas celui de la porte : les routes /admin/console/… et
+#    le jeton interne du conteneur) et ATELIER_JETON (le jeton MEGGA de l'atelier) : repris de l'environnement s'ils y sont déjà, sinon demandés en saisie
 #    masquée (ou lus sur l'entrée, une ligne chacun, dans cet ordre). Un champ vide passe son tour : le secret déjà posé reste.
+# CONSOLE_BASE_URL, l'adresse de la base Neon, n'est plus demandée : Neon est retiré depuis le 14.12.2026, la console tourne
+# sur sa base locale (option B). Un ancien secret CONSOLE_BASE_URL se supprime : npx wrangler secret delete CONSOLE_BASE_URL.
 # Le Worker doit exister (un premier « npx wrangler deploy ») et wrangler être connecté au compte de MEGGA Inc.
 set -euo pipefail
 set +x # jamais de trace : elle afficherait les valeurs
@@ -62,7 +62,6 @@ demander() {
   unset valeur
 }
 
-demander CONSOLE_BASE_URL "l'adresse de la base Neon, sans regroupeur"
 demander ADMIN_TOKEN "le jeton d'administration de la console, gardé dans le trousseau"
 demander ATELIER_JETON "le jeton MEGGA de l'atelier"
 # Google, Microsoft et Apple (connexion des clients) : chacun s'allume avec ses réglages. La clé d'Apple (.p8, plusieurs
@@ -76,5 +75,5 @@ demander APPLE_TEAM_ID "le Team ID d'Apple"
 demander APPLE_KEY_ID "le Key ID de la clé d'Apple"
 demander APPLE_PRIVATE_KEY "la clé privée d'Apple, par l'environnement de préférence"
 demander APPLE_APP_ID "l'App ID principal d'Apple"
-unset CONSOLE_BASE_URL ADMIN_TOKEN ATELIER_JETON GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET MICROSOFT_CLIENT_ID MICROSOFT_CLIENT_SECRET APPLE_CLIENT_ID APPLE_TEAM_ID APPLE_KEY_ID APPLE_PRIVATE_KEY APPLE_APP_ID existants
+unset ADMIN_TOKEN ATELIER_JETON GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET MICROSOFT_CLIENT_ID MICROSOFT_CLIENT_SECRET APPLE_CLIENT_ID APPLE_TEAM_ID APPLE_KEY_ID APPLE_PRIVATE_KEY APPLE_APP_ID existants
 echo "Le conteneur les reçoit à son prochain démarrage (docs/console-en-ligne.md, « Les secrets »)."

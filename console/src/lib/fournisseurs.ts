@@ -96,6 +96,14 @@ async function seulementFournisseurs(b: Base, utilisateur: string): Promise<stri
   return comptes.length && comptes.every((c) => estFournisseur(c.providerId)) ? comptes.map((c) => c.providerId) : null;
 }
 
+/**
+ * Le compte est-il né d'un fournisseur (Google, Microsoft, Apple) ? La liste des étapes de l'onboarding le suit : celle de K
+ * (Connexion, Vos accords…), ou celle du repli par e-mail (Connexion, Votre e-mail…) pour un compte à mot de passe.
+ */
+export async function neDUnFournisseur(b: Base, utilisateur: string): Promise<boolean> {
+  return (await seulementFournisseurs(b, utilisateur)) !== null;
+}
+
 export type Attente = { fournisseur: string; garantie: boolean; creeLe: string };
 
 /**

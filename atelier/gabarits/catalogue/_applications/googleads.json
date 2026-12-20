@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "application": "googleads",
+  "coupes": {
+    "googleads_termes": {
+      "outil": "GOOGLEADS_SEARCH_GAQL",
+      "chemins": [
+        "fieldMask",
+        "results[].searchTermView.searchTerm",
+        "results[].searchTermView.status",
+        "results[].campaign.name",
+        "results[].metrics.impressions",
+        "results[].metrics.clicks",
+        "results[].metrics.costMicros",
+        "results[].metrics.conversions"
+      ],
+      "plafond": 50,
+      "exiges": ["fieldMask"]
+    }
+  },
+  "conversions_micros": {
+    "googleads_gaql": {
+      "comportement": "micros_en_unites",
+      "outil": "GOOGLEADS_SEARCH_GAQL",
+      "lignes": "results",
+      "chemins": [["metrics", "costMicros"], ["campaignBudget", "amountMicros"]],
+      "vide": ["fieldMask", "requestId"],
+      "vide_avec": "fieldMask"
+    }
+  },
+  "depassements": {
+    "publicite__budget": {
+      "conversion": "googleads_gaql",
+      "depense": ["metrics", "costMicros"],
+      "budget": ["campaignBudget", "amountMicros"],
+      "fuseau": { "requete": "customer.time_zone", "chemin": ["customer", "timeZone"] },
+      "plafond": 50
+    }
+  },
+  "coupes_dites": {
+    "publicite__rapport": {
+      "conversion": "googleads_gaql",
+      "plafond": 50
+    },
+    "publicite__termes_recherche": {
+      "conversion": "googleads_gaql",
+      "plafond": 50
+    }
+  }
+}

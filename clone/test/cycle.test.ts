@@ -49,13 +49,14 @@ beforeEach(async () => {
 });
 
 describe("l'inscription", () => {
-  it("demande les deux accords, ouvre l'Europe, refuse ailleurs (pas de liste d'attente), et refuse un second compte", async () => {
+  it("demande les deux accords, ouvre tous les pays (hors UE avec l'accord pour l'UE), et refuse un second compte", async () => {
     expect((await appel("/inscription", { corps: { courriel: "a@exemple.fr", prenom: "Ana", pays: "FR" } })).statut).toBe(400);
     const japon = await inscrire("b@exemple.jp", "Aiko", "JP");
     expect(japon.statut).toBe(403);
     expect(japon.corps.liste_attente).toBeUndefined();
     // Le message que la console reconnaît (lib/clone.ts, inscriptionFermee).
-    expect(japon.corps.erreur).toBe("pays non ouvert");
+    expect(japon.corps.erreur).toBe("pays non ouvert : l'accord pour l'Union européenne est attendu");
+    expect((await inscrire("e@exemple.jp", "Aiko", "JP", { accord_ue: true })).corps.zone).toBe("europe");
     expect((await inscrire("c@exemple.ch", "Léa", "CH")).statut).toBe(403);
     expect((await inscrire("c@exemple.ch", "Léa", "CH", { accord_ue: true })).corps.zone).toBe("europe");
     expect((await inscrire("f@exemple.fr", "Ana", "FR", { fuseau: "Mars/Olympus" })).statut).toBe(400);

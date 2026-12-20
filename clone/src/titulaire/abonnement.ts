@@ -23,6 +23,8 @@ import {
   type Rythme,
 } from "../../commun/offres";
 import { facturer, type Genre, PaiementRefuse, PanneSansPrelevement } from "../porte/achats";
+// `paiement.ts` ne prend d'`abonnement.ts` que des types, donc aucun cycle au chargement.
+import { MAJ_SANS_LE, valeursSansLe } from "../porte/paiement";
 import { type Abonnement, modePaiement, moisApres, PanneStripe, relireAbonnement } from "../porte/stripe";
 import { nombre as nombreFr } from "../../commun/courriels";
 import { agentCourriel, dateCourriel, envoyerService, lienConsole } from "./courriels";
@@ -452,6 +454,9 @@ export async function synchroniser(m: Magasin, a: Abonnement, p: Precisions = {}
 export async function offrir(m: Magasin, offre: Payante | null): Promise<Etat> {
   m.titulaire;
   m.periode();
+  // L'instant de chaque accès offert ou retiré, quand il change vraiment : l'effacement à douze mois (src/porte/effacement-douze.ts)
+  // refuse un compte dont l'accès a changé après la fin de son abonnement, l'annuaire ayant pu ne pas le voir.
+  if (m.reglage("abo_offert") === null || m.reglage("abo_offert") !== (offre ?? "")) m.poser("abo_offert_le", Date.now());
   m.poser("abo_offert", offre ?? "");
   recalculerOffre(m);
   ajusterPlafond(m);
@@ -535,10 +540,10 @@ export async function alerter(m: Magasin, quoi?: "plafond" | "refus", montant = 
   }
   // Le seuil sur tout ce qui reste (les achetés et les offerts compris) ; l'usage déjà allumé n'est pas reproposé.
   if (j.reste <= total * SEUIL_RESTE && une("alerte_20"))
-    await envoyerService(m, () => ({ id: "a-reste", reste: j.reste, total, fin: dateCourriel(m, fin, false), lien: forfait, ...(usage ? {} : { lienUsage: forfait }) }));
+    await envoyerService(m, () => ({ id: "a-reste", reste: j.reste, fin: dateCourriel(m, fin, false), lien: forfait, ...(usage ? {} : { lienUsage: forfait }) }));
 }
 
-// ---------- Les e-mails de l'abonnement (gabarit commun, maquette v55) ----------
+// ---------- Les e-mails de l'abonnement (gabarit commun, d'après la toile) ----------
 
 /** Un montant comme la maquette : « 199 CHF », « 9 900 CHF », « 0,60 CHF », « 42 € ». */
 export function somme(centimes: number, devise: Devise): string {
@@ -561,8 +566,16 @@ function offreEtPrix(m: Magasin): { offre: string; prix: string } {
 /** Les jours qui restent jusqu'à `fin`, au jour près (le rappel part 3 ou 30 jours avant ; une alarme en retard le dit juste). */
 const joursAvant = (fin: number) => Math.max(1, Math.round((fin - Date.now()) / JOUR));
 
-const courrielRefus = (m: Magasin, le: number) =>
-  ({ id: "a-refus", montant: m.reglage("abo_refus") || offreEtPrix(m).prix, date: dateCourriel(m, le), lien: lienConsole(m, "forfait") }) as const;
+/** Le refus et la pause qu'il annonce, 14 jours plus tard (l'échéance « pause »), comme la toile (Mail-Paiement-refuse). */
+const courrielRefus = async (m: Magasin, le: number) =>
+  ({
+    id: "a-refus",
+    agent: await agentCourriel(m),
+    montant: m.reglage("abo_refus") || offreEtPrix(m).prix,
+    date: dateCourriel(m, le, false),
+    datePause: dateCourriel(m, le + IMPAYE_JOURS * JOUR, false),
+    lien: lienConsole(m, "forfait"),
+  }) as const;
 
 const courrielPause = async (m: Magasin, le: number) =>
   ({ id: "a-pause", agent: await agentCourriel(m), montant: m.reglage("abo_refus") || offreEtPrix(m).prix, date: dateCourriel(m, le, false), lien: lienConsole(m, "forfait") }) as const;
@@ -573,15 +586,26 @@ export async function echeance(m: Magasin, d: Record<string, unknown>): Promise<
   if (d.quoi === "pause") {
     if (e !== "pause" || nombre(m, "abo_impaye_le") !== Number(d.le)) return;
     // L'annuaire de MEGGA voit la pause (la console de l'équipe) ; une panne n'empêche pas l'e-mail.
-    await m.env.ANNUAIRE.prepare("UPDATE titulaires SET statut = 'pause' WHERE id = ?").bind(m.titulaire).run().catch(() => undefined);
+    // `sans_le` passe par la même constante que les deux autres écritures de `statut` : une pause veut dire qu'un
+    // abonnement court, donc pas de date. Sans cela, une course avec une résiliation laisserait `pause` et une date
+    // ensemble, et le moteur d'effacement prendrait pour parti un compte que l'annuaire déclare en pause.
+    // Et jamais par-dessus un `sans` : une résiliation passée entre la lecture de l'échéance et cette écriture est plus
+    // récente que la pause, et l'écraser perdrait sa date pour toujours.
+    await m.env.ANNUAIRE.prepare(`UPDATE titulaires SET statut = 'pause', ${MAJ_SANS_LE} WHERE id = ? AND statut IS NOT 'sans'`)
+      .bind(...valeursSansLe("pause", null, Date.now()), m.titulaire)
+      .run()
+      .catch(() => undefined);
     await envoyerService(m, () => courrielPause(m, Number(d.le)));
   } else if (d.quoi === "essai") {
     const fin = Number(d.fin);
     if (e !== "essai" || nombre(m, "abo_fin_essai") !== fin || nombre(m, "abo_arret")) return;
-    await envoyerService(m, () => ({ id: "a-essai", ...offreEtPrix(m), date: dateCourriel(m, fin, false), jours: joursAvant(fin), lien: lienConsole(m, "forfait") }));
+    // L'offre et son rythme (« Plus, au mois »), comme la toile (Mail-Essai).
+    const rythme = (m.reglage("abo_rythme") as Rythme | null) ?? "mois";
+    await envoyerService(m, () => ({ id: "a-essai", ...offreEtPrix(m), rythme, date: dateCourriel(m, fin, false), jours: joursAvant(fin), lien: lienConsole(m, "forfait") }));
   } else if (d.quoi === "renouvellement") {
     const fin = Number(d.fin);
     if (e !== "actif" || m.reglage("abo_rythme") !== "an" || nombre(m, "abo_fin") !== fin || nombre(m, "abo_arret")) return;
-    await envoyerService(m, () => ({ id: "a-renouvellement", ...offreEtPrix(m), date: dateCourriel(m, fin), jours: joursAvant(fin), lien: lienConsole(m, "forfait") }));
+    // Seul l'annuel a ce rappel : son rythme est « an » (« Plus, à l'année », Mail-Renouvellement).
+    await envoyerService(m, () => ({ id: "a-renouvellement", ...offreEtPrix(m), rythme: "an", date: dateCourriel(m, fin), jours: joursAvant(fin), lien: lienConsole(m, "forfait") }));
   }
 }

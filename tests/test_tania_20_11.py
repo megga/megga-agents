@@ -36,7 +36,22 @@ def monde(tmp_path, monkeypatch):
         if r.url.path == "/api/gestion/clients/recherches" and r.method == "POST":
             recherches.append(json.loads(r.content))
             return httpx.Response(200, json={"recherche": {"id": "r9", "client": recherches[-1]["client"], "biens": []}})
-        return m.site(r)
+        reponse = m.site(r)
+        budget = int(r.url.params.get("budget") or 0)
+        if r.url.path == "/api/gestion/vitrine" and budget:
+            # Avec un budget, la gestion ne compte que les biens de 70 à 110 % du budget, dans sa devise, et ceux sans prix
+            # (vitrine.mjs, ecartBien) : le total le dit, même si ce faux site rend encore les biens au-dessus.
+            prix = {a["reference"]: (a.get("montant"), a.get("devise") or "CHF") for a in annonces}
+            devise = r.url.params.get("devise") or "CHF"
+
+            def ecart(ref):
+                montant, sa_devise = prix.get(ref, (None, "CHF"))
+                return montant is None or (sa_devise == devise and budget * 0.7 <= montant <= budget * 1.1)
+
+            corps = reponse.json()
+            corps["total"] = sum(1 for b in corps["biens"] if ecart(b["reference"]))
+            return httpx.Response(200, json=corps)
+        return reponse
 
     m.s.gestion._transport = httpx.MockTransport(site)
     m.recherches = recherches
@@ -67,12 +82,14 @@ def test_le_budget_reste_et_se_dit(monde):
     r = run(f(Tour(VISITEUR, "v1"), type="maison", budget=3_000_000))
     assert r.startswith("Aucun bien à son budget en ce moment : tous ceux-ci sont nettement au-dessus. Dis-le d'abord")
     assert r.count("| nettement au-dessus de son budget") == 2  # les deux biens
-    assert "9’500’000" not in r  # un prix non public ne fuit toujours pas
+    # Le prix d'un bien d'un site sous mot de passe se dit (18.12.2026) ; jamais son adresse
+    assert "| CHF 9’500’000" in r and "Chemin du Lac" not in r
     # « Dis-moi ce que t'as en stock » : sans budget redit, le sien juge encore chaque bien
     assert run(f(Tour(VISITEUR, "v2"), type="maison")).startswith("Aucun bien à son budget")
     # À son budget : rien n'est marqué
     r = run(f(Tour(VISITEUR, "v3"), type="maison", budget=10_000_000))
-    assert "nettement au-dessus" not in r and r.startswith("2 bien(s)")
+    # La vitrine ne compte que la villa de Cologny : celle de Marbella est en euros, hors d'un budget en francs (ecartBien)
+    assert "nettement au-dessus" not in r and r.startswith("1 bien(s)")
 
 
 def test_pas_de_communes_plus_cheres_pour_elargir():
@@ -127,6 +144,8 @@ def test_la_suite_proposee_et_la_recherche_notee(monde):
     assert corps["client"] == {"nom": "Tania Rossi", "telephone": VISITEUR}
     assert corps["criteres"]["budgetMax"] == 3_000_000 and corps["criteres"]["types"] == ["maison"]
     assert corps["notes"] == "Maison à Genève, budget CHF 3 M, avec travaux."
+    # La gestion range ces mots comme une note écrite d'après un visiteur, jamais comme une note du courtier
+    assert corps["notes_de"] == "visiteur"
     # Une seule fois
     run(a["transmettre_contact"](True, "acheteur", "Tania Rossi", "Et un garage.", Tour(VISITEUR, "v3")))
     assert len(monde.recherches) == 1

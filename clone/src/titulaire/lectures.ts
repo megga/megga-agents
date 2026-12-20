@@ -4,6 +4,7 @@
 import { traductionDe } from "./regles";
 import { ressemblance } from "./apprendre";
 import { contientA } from "../../passerelle/src/classes";
+import type { Exemptes } from "../../commun/modele";
 import { contientSecret } from "./secrets";
 import * as apprentissage from "./apprentissage";
 import { DOMAINES, GENRES } from "./autonomie";
@@ -13,6 +14,7 @@ import { comptesBranches } from "./comptes";
 import { lireServices, logoTiers } from "./utilisation";
 import { sansFournisseur } from "../../commun/fournisseur";
 import { theme } from "./theme";
+import { ETIQUETTE_CARTE_ADRESSE, fenetreCle, outilVuDehors } from "./tiers";
 import type { Magasin } from "./magasin";
 import type { Carte } from "./outils";
 import { lireCarte } from "./question";
@@ -118,8 +120,11 @@ export function sansCitations(t: string): string {
 }
 
 /** Un exemple d'écriture du titulaire : sans ce qu'il cite ; sur une ligne, les retours devenant « / », et borné. */
-function exemple(t: string): string {
-  return ligne(sansCitations(t).split("\n").join(" / ").replace(/(?:\s*\/\s*)+$/, ""));
+export function exemple(t: string): string {
+  const s = sansCitations(t).split("\n").join(" / ");
+  let fin = s.length;
+  while (fin > 0 && /[\s/]/.test(s[fin - 1])) fin--;
+  return ligne(s.slice(0, fin));
 }
 
 /** Les personnes non confirmées que le dossier d'une tâche nomme, au plus. */
@@ -173,7 +178,7 @@ export async function dossier(
   parSens = true,
   exclure: Set<number> = new Set(),
   consignes: (d: Dossier) => string = consignesClone,
-): Promise<{ stable: string; variable: string }> {
+): Promise<{ stable: string; variable: string; exemptes?: Exemptes }> {
   const p = await portrait(m, false);
   const config = m.config();
   const a = config.clone.autonomie;
@@ -181,6 +186,10 @@ export async function dossier(
   // tirée d'un contenu lu deviendrait une consigne). Chaque valeur tient sur une ligne, pour qu'aucune ne forge une section.
   const confirmes = p.faits.filter((f) => !f.sensible && f.confirme);
   const stables = confirmes.slice(-FAITS_STABLES);
+  // Les lignes de métier que le titulaire a dites lui-même (l'onboarding, la séance), telles qu'elles sont écrites dans les
+  // consignes : la passerelle les laisse hors de la classe si leur valeur n'a rien d'autre de classe A (commun/modele.ts,
+  // Exemptes). Un métier lu dans un mail n'en est jamais.
+  const metiers = stables.filter((f) => f.attribut === "métier" && (f.source === "accueil" || f.source === "seance")).map((f) => ligne(`${f.attribut}: ${f.valeur}`));
   const maintenant = maintenantChez(config.fuseau);
   const stable = consignes({
     nomAgent: config.nom_agent,
@@ -252,7 +261,7 @@ export async function dossier(
   // L'heure locale ouvre la partie variable ; le dossier tient dans ce qui reste du budget.
   const heure = `Local time now: ${maintenant.heure}.`;
   const tour = dossierDuTour({ personnes, exemples, decisions, faits }, BUDGET_DOSSIER - heure.length - 1);
-  return { stable, variable: tour ? `${heure}\n${tour}` : heure };
+  return { stable, variable: tour ? `${heure}\n${tour}` : heure, ...(metiers.length ? { exemptes: { metiers } } : {}) };
 }
 
 /** Les messages gardés au plus, pour chaque agent : au-delà, les plus anciens de cet agent s'effacent (conversations.ts). */
@@ -315,9 +324,13 @@ export async function cartesLues(m: Magasin, cartes: Carte[]): Promise<Carte[]> 
     if (c.genre === "connexion") {
       // Gardée avant le sous-lot 26.1, elle a pu porter un logo chez le fournisseur de connexions, ou son nom : le logo est
       // repris de notre domaine (/logos/), le nom relu.
-      const { logo: _, ...reste } = c;
+      // Une application à clé (26.8) : ses champs et sa page d'accord tels que GET /outils les donne, et l'adresse du site
+      // déchiffrée ; illisible, elle n'est pas montrée.
+      const { logo: _, adresse_c, champs: _c, accord: _a, adresse: _ad, ...reste } = c;
       const logo = c.logo && LOGO.test(c.logo) ? c.logo : logoTiers(c.service);
-      l.push({ ...reste, nom: sansFournisseur(c.nom, 60), ...(logo ? { logo } : {}) });
+      const f = c.parCle ? fenetreCle(c.service) : null;
+      const adresse = adresse_c ? await m.d(adresse_c, ETIQUETTE_CARTE_ADRESSE).catch(() => "") : "";
+      l.push({ ...reste, nom: sansFournisseur(c.nom, 60), ...(logo ? { logo } : {}), ...(f ? { champs: f.champs } : {}), ...(f?.accord ? { accord: true as const } : {}), ...(adresse ? { adresse } : {}) });
       continue;
     }
     if (c.genre !== "choix") {
@@ -375,9 +388,16 @@ export async function aValider(m: Magasin) {
   for (const v of m.sql<{ id: number; domaine: string; genre: string; outil: string; entree_c: string; raison: string; expire_le: number }>(
     "SELECT * FROM a_valider WHERE etat = 'en_attente' ORDER BY id",
   ))
-    l.push({ id: v.id, domaine: v.domaine, genre: v.genre, outil: v.outil, entree: JSON.parse(await m.d(v.entree_c, "a_valider:entree")), raison: v.raison, expire: new Date(v.expire_le).toISOString() });
+    l.push({ id: v.id, domaine: v.domaine, genre: v.genre, outil: outilVuDehors(v.outil, v.genre), entree: JSON.parse(await m.d(v.entree_c, "a_valider:entree")), raison: v.raison, expire: new Date(v.expire_le).toISOString() });
   return l;
 }
+
+/** Le résumé d'un épisode (« outil {entrée} ») : un outil tiers par son service et son genre, jamais son nom brut (V2). */
+const resumeVu = (resume: string, genre: string) => {
+  const blanc = resume.indexOf(" ");
+  const outil = blanc < 0 ? resume : resume.slice(0, blanc);
+  return outilVuDehors(outil, genre) + resume.slice(outil.length);
+};
 
 /** Le journal, du plus récent au plus ancien : les `limite` dernières lignes (toutes pour l'export). */
 export async function journal(m: Magasin, limite = 100) {
@@ -386,7 +406,7 @@ export async function journal(m: Magasin, limite = 100) {
     "SELECT * FROM episodes ORDER BY id DESC LIMIT ?",
     limite,
   ))
-    l.push({ id: e.id, domaine: e.domaine, genre: e.genre, resume: await m.d(e.resume_c, "episodes:resume"), resultat: e.resultat, distance: e.distance, le: new Date(e.le).toISOString() });
+    l.push({ id: e.id, domaine: e.domaine, genre: e.genre, resume: resumeVu(await m.d(e.resume_c, "episodes:resume"), e.genre), resultat: e.resultat, distance: e.distance, le: new Date(e.le).toISOString() });
   return l;
 }
 

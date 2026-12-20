@@ -3,6 +3,7 @@ import { auClone, RefusPorte } from "@/lib/clone";
 import type { Question } from "@/lib/clone-accueil";
 import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
+import { connection } from "next/server";
 
 // Les questions du clone (lot C3.4) : une personne lue souvent, un fait lu qui contredit ce que le titulaire a dit. Oui ou
 // non, au clic, à l'écran.
@@ -10,6 +11,7 @@ import { TC } from "@/lib/textes-clone";
 const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
 
 export async function GET(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
   try {
