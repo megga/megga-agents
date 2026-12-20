@@ -93,7 +93,18 @@ export const compacte = (t: string) => t.toLowerCase().normalize("NFD").replace(
 export function chercher<T extends { n: string; s: string }>(liste: readonly T[], q: string): T[] {
   const nom = q.trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "").replace(/\.[a-z]{2,6}$/, "");
   const cherche = compacte(nom);
-  return cherche ? liste.filter((e) => compacte(e.n).includes(cherche) || compacte(e.s).includes(cherche)) : [];
+  if (!cherche) return [];
+  // Le nom exact d'abord, puis les noms qui commencent par la recherche, puis le reste, chacun dans l'ordre du catalogue :
+  // « gmail » donne Gmail avant Bigmailer.
+  const rang = (e: T) => {
+    const n = compacte(e.n);
+    return n === cherche ? 0 : n.startsWith(cherche) ? 1 : n.includes(cherche) || compacte(e.s).includes(cherche) ? 2 : 3;
+  };
+  return liste
+    .map((e, i) => ({ e, i, r: rang(e) }))
+    .filter((x) => x.r < 3)
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map((x) => x.e);
 }
 
 /** Le clone choisi : une mascotte, ou un avatar importé (son prénom est `nom`, le même champ que celui des mascottes). */
@@ -219,7 +230,8 @@ export function lireReponses(brut: string | null | undefined): Reponses {
   if (c && estMascotte(c.mascotte)) r.clone = { mascotte: c.mascotte };
   else if (c && c.avatar === true) r.clone = { avatar: true };
   // Le prénom : `nom` depuis la version 3 ; avant, le prénom de l'avatar (dans le clone, ou `nomAvatar`).
-  r.nom = texte(k ? o.nom : typeof c?.nom === "string" && c.nom.trim() ? c.nom : o.nomAvatar, LIMITES.nom);
+  // Avant, `nomAvatar` restait gardé au retour à une mascotte : il ne vaut que pour un avatar.
+  r.nom = texte(k ? o.nom : typeof c?.nom === "string" && c.nom.trim() ? c.nom : c?.avatar === true ? o.nomAvatar : "", LIMITES.nom);
   r.travail = texte(o.travail, LIMITES.travail);
   if (Array.isArray(o.outils)) r.outils = [...new Set((o.outils as unknown[]).filter((x): x is string => typeof x === "string" && ID_OUTIL.test(x)))].slice(0, LIMITES.outils);
   if (Array.isArray(o.regles)) r.regles = reglesGardees(REGLES.filter((x) => (o.regles as unknown[]).includes(x)), r.outils);
@@ -342,11 +354,14 @@ export function avatarValide(v: unknown): v is string {
  * de lui ; les limites partent toujours (les protections, et celles que les outils envoyés rendent possibles). Null sans
  * clone prêt : rien ne part.
  */
+/** Les outils qui partent au clone : aucun si l'écran « Vos outils » a été passé. Les limites proposées en suivent. */
+export const outilsEnvoyes = (r: Reponses): string[] => (r.passees.includes(NUMEROS.outils) ? [] : r.outils);
+
 export function pourLaPorte(r: Reponses) {
   if (!r.clone || !clonePret(r)) return null;
   const p = new Set(r.passees);
   const nom = prenomDuClone(r.nom) || undefined;
-  const outils = p.has(NUMEROS.outils) ? [] : r.outils;
+  const outils = outilsEnvoyes(r);
   return {
     parcours: "k" as const,
     clone: "mascotte" in r.clone ? { mascotte: r.clone.mascotte, ...(nom ? { nom } : {}) } : { avatar: true as const, nom: nom! },

@@ -285,6 +285,16 @@
 .ob-col.ob-haute .ob-contenu {
   flex: 1;
 }
+/* Vos outils : la carte garde ses 468 px quel que soit le nombre de tuiles, pour que le titre et le champ ne bougent pas
+   pendant une recherche ou au choix d'une famille (écran fixe). Sur téléphone, la carte part d'un haut fixe. */
+@media (min-width: 960px) {
+  .ob-col:has(.ob-familles) .ob-carte {
+    height: 468px;
+  }
+  .ob-col:has(.ob-familles) .ob-contenu {
+    flex: 1;
+  }
+}
 
 /* La barre de défilement dessinée : le pouce seul, 4 px, à 4 px du bord. */
 .ob-pouce {
@@ -891,14 +901,14 @@ textarea.ob-in:focus,
 }
 /* La largeur du nom en 500 est réservée : le choix ne fait rien bouger. Deux lignes au plus. Un nom passe à la ligne entre
    ses mots, jamais au milieu d'un mot (Julien, 20.12.2026) : --mot est la largeur de son mot le plus large, en em de Poppins
-   500, mesurée dans outils.tsx ; --ob-nom-place, la taille où ce mot remplit la largeur de la tuile moins ses 6 px de chaque
-   côté. */
+   500, mesurée dans outils.tsx ; --ob-nom-place, la taille où ce mot remplit la largeur de contenu de la tuile (100cqi, ses
+   6 px de chaque côté déjà retirés). */
 .ob-outil .ob-nom {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   width: 100%;
-  --ob-nom-place: calc((100cqi - 12px) / var(--mot, 5));
+  --ob-nom-place: calc(100cqi / var(--mot, 5));
   /* La taille de la grille si le mot y tient, sinon la petite (11 px, 10 sur téléphone ; le saut vient du facteur 1000), pour
      que les tuiles gardent un même rythme. Un mot plus large encore descend à sa mesure, jusqu'à 8 px. */
   --ob-nom-pas: clamp(var(--ob-nom-min, 11px), calc((var(--ob-nom-place) - var(--ob-nom-max, 13px)) * 1000 + var(--ob-nom-max, 13px)), var(--ob-nom-max, 13px));

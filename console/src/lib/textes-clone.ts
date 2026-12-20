@@ -907,6 +907,7 @@ export const TC = {
       chercher_info: "Chercher une information",
     },
     chercherOutil: "Chercher une intégration",
+    // Fin des textes plus affichés.
     outilsTitre: "Quels outils utilisez-vous ?",
     chercherParmi: (n: string) => `Chercher parmi ${n} intégrations`,
     familles: "Familles",
@@ -921,6 +922,8 @@ export const TC = {
       organisation: "Organisation",
       toutes: "Toutes",
     },
+    effacer: "Effacer",
+    aucunResultat: "Aucun résultat",
     // Plus affichés depuis le lot O3 : retirés au lot O7, une fois la liste montrée à Julien.
     aucuneIntegration: "Aucune intégration à ce nom.",
     choisis: (n: number) => (n > 1 ? "choisis" : "choisi"),
@@ -934,8 +937,7 @@ export const TC = {
     exempleEcriture: "Bonjour Julie,\nAvec plaisir\u00A0! Je vous envoie le devis d'ici demain. Fin juin, c'est jouable.\nBelle journée,\nCamille",
     question: (n: number) => `Question ${n} sur 6`,
     creerClone: "Créer mon clone",
-    effacer: "Effacer",
-    aucunResultat: "Aucun résultat",
+    // Fin des textes plus affichés.
     reglesTitre: "Que ne doit-il jamais faire seul ?",
     regles: {
       envoyer_message: "Envoyer un message",

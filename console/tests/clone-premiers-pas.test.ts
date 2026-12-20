@@ -37,6 +37,7 @@ import {
   noterPassee,
   NUMEROS,
   oublierPremiersPas,
+  outilsEnvoyes,
   passerRegles,
   perimees,
   POUR_VOUS,
@@ -48,6 +49,7 @@ import {
   purgerPerimees,
   type Regle,
   REGLES,
+  type Reponses,
   REGLES_DES_FAMILLES,
   reglesGardees,
   reglesProposees,
@@ -128,7 +130,7 @@ describe("les réponses gardées", () => {
     // Version 3 : seuls 3, 4 et 6 existent.
     expect(lireReponses(JSON.stringify({ version: 3, passees: [2, 3, 5, 6, 6, 7, "4", 4.5] })).passees).toEqual([3, 6]);
     // Le prénom de l'avatar de la version 2 (dans le clone, ou nomAvatar) devient le prénom du clone.
-    expect(lireReponses(JSON.stringify({ version: 2, clone: { mascotte: "Kumo" }, nomAvatar: "Lou" })).nom).toBe("Lou");
+    expect(lireReponses(JSON.stringify({ version: 2, clone: { mascotte: "Kumo" }, nomAvatar: "Lou" })).nom).toBe("");
     expect(lireReponses(JSON.stringify({ version: 3, nomAvatar: "Lou" })).nom).toBe("");
   });
 
@@ -356,6 +358,20 @@ describe("ce que le navigateur garde", () => {
     expect(noms("customer.io")).toContain("Customer.io");
     expect(noms(" .com ")).toEqual([]);
     expect(noms("@@")).toEqual([]);
+    // Le nom exact d'abord, puis ceux qui commencent par la recherche.
+    expect(noms("gmail")[0]).toBe("Gmail");
+    expect(noms("zoom")[0]).toBe("Zoom");
+    expect(noms("zoom").indexOf("AgencyZoom")).toBeGreaterThan(noms("zoom").indexOf("Zoominfo"));
+  });
+
+  it("propose et envoie les limites d'après les mêmes outils, et ne donne pas à une mascotte le prénom d'un ancien avatar", () => {
+    const passe: Reponses = { ...lireReponses(null), clone: { mascotte: "Nilo" }, nom: "", outils: ["googlecalendar"], passees: [4], regles: ["accepter_rdv"] };
+    expect(outilsEnvoyes(passe)).toEqual([]);
+    expect(reglesProposees(outilsEnvoyes(passe))).not.toContain("accepter_rdv");
+    expect(pourLaPorte(passe)?.regles).not.toContain("accepter_rdv");
+    const v2 = JSON.stringify({ version: 2, etape: "limites", clone: { mascotte: "Nilo" }, nomAvatar: "Paul", outils: [] });
+    expect(lireReponses(v2).nom).toBe("");
+    expect(lireReponses(JSON.stringify({ version: 2, etape: "limites", clone: { avatar: true }, nomAvatar: "Paul" })).nom).toBe("Paul");
   });
 
   it("garde une mission jusqu'à 500 signes, comme la porte", () => {

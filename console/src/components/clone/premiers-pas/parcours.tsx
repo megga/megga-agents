@@ -9,6 +9,7 @@ import {
   apresEnvoi,
   avatarValide,
   cleAvatar,
+  outilsEnvoyes,
   cleReponses,
   type Etape,
   etapeDe,
@@ -139,6 +140,14 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
     if (pret) window.scrollTo(0, 0);
   }, [pret, etape]);
 
+  // Une mascotte prend la place de l'avatar : l'image importée ne reste pas dans le navigateur une fois l'écran du clone
+  // quitté, par « Continuer », la liste des étapes ou Précédent. Pas au choix de la mascotte, pour qu'une flèche dans le
+  // groupe des mascottes ne perde pas l'image.
+  const estMascotte = !!stocke.clone && "mascotte" in stocke.clone;
+  useEffect(() => {
+    if (pret && estMascotte && etape !== "clone" && etape !== "avatar" && image !== null && image !== undefined) effacer(cleAvatar(utilisateur));
+  }, [pret, estMascotte, etape, image, utilisateur]);
+
   const liste = repli ? TC.onboarding.listeR : TC.onboarding.listeK;
   // Rien n'est dessiné avant la lecture du navigateur : la coquille de l'écran que l'adresse nomme, sans son contenu.
   if (!pret) {
@@ -221,9 +230,6 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
           versAvatar={() => avancer(r, "avatar")}
           continuer={() => {
             if (!clonePret(r)) return;
-            // Une mascotte prend la place de l'avatar : son image ne reste pas dans le navigateur. Effacée ici, pas au choix,
-            // pour qu'une flèche dans le groupe des mascottes ne perde pas l'image importée.
-            if (r.clone && "mascotte" in r.clone && image !== null && image !== undefined) effacer(cleAvatar(utilisateur));
             avancer(r, "limites");
           }}
         />
@@ -247,7 +253,7 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
       const basculer = (x: Regle) => garder({ ...r, regles: r.regles.includes(x) ? r.regles.filter((y) => y !== x) : [...r.regles, x] });
       ecran = (
         <Regles
-          proposees={reglesProposees(r.outils)}
+          proposees={reglesProposees(outilsEnvoyes(r))}
           choisies={r.regles}
           basculer={basculer}
           autre={r.regleAutre}
