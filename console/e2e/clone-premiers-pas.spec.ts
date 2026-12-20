@@ -52,36 +52,49 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   page.on("pageerror", (e) => erreurs.push(e.message));
   page.on("console", (m) => m.type() === "error" && /hydrat/i.test(m.text()) && erreurs.push(m.text()));
 
-  // L'inscription, sans fournisseur allumé : l'e-mail directement, puis « Presque fini » et le code, chacun à son adresse.
+  // L'inscription, sans fournisseur allumé : le repli directement, un seul écran (lot O2), puis le code, chacun à son adresse.
   await page.goto(`${APP}/clone/inscription`);
   await expect(page).toHaveURL(`${APP}/clone/inscription/email`);
   await expect(page.getByRole("heading", { name: "Créer mon compte" })).toBeVisible();
   await expect(ici(page)).toHaveText("Connexion");
+  await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByLabel("E-mail").fill(COURRIEL);
-  await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
+  await page.getByLabel("Mot de passe", { exact: true }).fill("court");
+  // La liste des pays est ouverte en arrivant ; choisir ne la ferme pas.
+  await page.getByRole("option", { name: "France" }).click();
+  await expect(page.getByRole("button", { name: /Pays/ })).toHaveAttribute("aria-expanded", "true");
+  // Les deux accords (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
+  await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
+  await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
+  // Un mot de passe trop court : le champ en erreur, la phrase sous lui, reliée.
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
-  await expect(page).toHaveURL(`${APP}/clone/inscription/accords`);
-  await expect(titre(page)).toHaveText("Presque fini");
+  const mdp = page.getByLabel("Mot de passe", { exact: true });
+  await expect(mdp).toHaveAttribute("aria-invalid", "true");
+  await expect(mdp).toHaveAccessibleDescription("Le mot de passe fait 8 caractères au moins.");
+  await mdp.fill(MOT_DE_PASSE);
+  await capture(page, "inscription-email");
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
+  await expect(page).toHaveURL(`${APP}/clone/inscription/code`);
+  await expect(titre(page)).toHaveText("Vérification");
   await expect(titre(page)).toBeFocused();
-  // Précédent revient à l'e-mail, ses champs remplis ; Suivant revient à « Presque fini ».
+  await expect(ici(page)).toHaveText("Votre e-mail");
+  // Précédent revient au formulaire, ses champs remplis ; Suivant revient au code.
   await page.goBack();
   await expect(page).toHaveURL(`${APP}/clone/inscription/email`);
   await expect(page.getByLabel("E-mail")).toHaveValue(COURRIEL);
+  await expect(page.getByLabel("Votre prénom")).toHaveValue("Camille");
   await page.goForward();
-  await expect(page).toHaveURL(`${APP}/clone/inscription/accords`);
-  await page.getByLabel("Votre prénom").fill("Camille");
-  await page.getByRole("button", { name: /Pays/ }).click();
-  await page.getByRole("option", { name: "France" }).click();
-  // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
-  await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
-  await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
-  await capture(page, "inscription-accords");
+  await expect(page).toHaveURL(`${APP}/clone/inscription/code`);
+  // « Changer d'adresse » revient au formulaire par l'entrée d'avant ; la même adresse rouvre le code, sans renvoi.
+  await page.getByRole("button", { name: "Changer d'adresse" }).click();
+  await expect(page).toHaveURL(`${APP}/clone/inscription/email`);
+  await expect(page.getByLabel("E-mail")).toHaveValue(COURRIEL);
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await expect(page).toHaveURL(`${APP}/clone/inscription/code`);
-  await expect(ici(page)).toHaveText("Votre e-mail");
+  await expect(page.getByText("Code envoyé à")).toBeVisible();
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await capture(page, "inscription-code");
-  await page.getByRole("button", { name: "Créer mon compte" }).click();
+  await page.getByRole("button", { name: "Vérifier" }).click();
   await expect(page).toHaveURL(/\/clone\/securite\/premiere/);
   // Le compte créé, Précédent ne rouvre plus le formulaire : la page repart plus loin, jamais sur « Presque fini ».
   await page.goBack();

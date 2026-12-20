@@ -10,15 +10,12 @@ export const TC = {
   motDePasse: "Mot de passe",
   pays: "Pays",
   choisirPays: "Choisir",
-  // La recherche du choix du pays (maquette connexion ; « Aucun pays » repris de la console).
+  // La recherche du choix du pays (pré-production de l'onboarding K) ; sans résultat, « Aucun résultat » de la recherche (recherche.aucun).
   rechercherPays: "Rechercher un pays",
   rechercher: "Rechercher",
-  aucunPays: "Aucun pays",
   // « Presque fini » (toile v252, lot 1 de l'audit) : deux cases, chacune avec le lien vers son texte, sur le site.
   accordConditions: { avant: "J'accepte les ", lien: "conditions d'utilisation" },
   accordConfidentialite: { avant: "J'ai lu la ", lien: "politique de confidentialité" },
-  creer: "Créer mon compte",
-  creation: "Création en cours",
   // La vérification du courriel
   codeCourrielTitre: "Code reçu par e-mail",
   renvoyer: "Renvoyer le code",
@@ -30,7 +27,6 @@ export const TC = {
   verificationTitre: "Vérification",
   codeEnvoyeA: "Code envoyé à",
   nouveauCodeEnvoyeA: "Nouveau code envoyé à",
-  huitCaracteres: "8 caractères au moins",
   pasDeCompte: "Pas encore de compte ?",
   seConnecter: "Se connecter",
   // La sécurité : les clés d'accès et la double authentification
@@ -766,8 +762,7 @@ export const TC = {
   genresOutil: { lire: "Lit", preparer: "Prépare", agir: "Agit", envoyer: "Envoie", engager: "Engage" } as Record<string, string>,
   outilSansReponse: "Pas de réponse du service.",
   outilDisparu: "Cet outil n'est plus connecté.",
-  // Le parrainage (docs/parrainage.md) : l'inscription avec un code, puis l'écran Parrainage du menu.
-  codeParrainage: "Code de parrainage (facultatif)",
+  // Le parrainage (docs/parrainage.md) : l'inscription avec le code du lien d'un parrain (sans champ), puis l'écran Parrainage du menu.
   parrainageIgnore: "Le code de parrainage n'a pas été reconnu. Votre compte est créé.",
   parrainage: "Parrainage",
   parrainageGains: "Ce que chacun gagne",

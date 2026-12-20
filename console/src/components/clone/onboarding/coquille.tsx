@@ -158,7 +158,7 @@ function Etapes({ liste, ici, passees = [], aller }: {
  * Le pouce dessiné d'une zone qui défile (la pré-production, suivre) : caché quand rien ne déborde ; sa piste fait la hauteur
  * moins 16 px, sa taille suit la part visible (24 px au moins). Recalculé au défilement et à chaque changement de taille.
  */
-function usePouce() {
+export function usePouce() {
   const zone = useRef<HTMLDivElement | null>(null);
   const pouce = useRef<HTMLSpanElement | null>(null);
   useLayoutEffect(() => {
@@ -266,7 +266,8 @@ export function LienDiscret({ href, onClick, disabled, children }: { href?: stri
       </a>
     );
   return (
-    <button type="button" className="ob-lien" onClick={onClick} disabled={disabled}>
+    // Pris (un envoi en cours) : aria-disabled et non disabled, pour que le focus reste sur le bouton (WCAG 2.4.3).
+    <button type="button" className="ob-lien" aria-disabled={disabled || undefined} onClick={() => !disabled && onClick?.()}>
       {children}
     </button>
   );

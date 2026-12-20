@@ -310,6 +310,11 @@
 .ob-pouce.ob-vu {
   display: block;
 }
+/* La carte du repli (R1) : ses accords sont sous le pli à 1440 × 900 ; le pouce foncé à 3,1:1 sur blanc le montre (Julien,
+   20.12.2026). Les autres cartes gardent le pouce de la pré-production. */
+.ob-carte:has(#mot-de-passe) > .ob-pouce {
+  background: var(--ob-trait-case);
+}
 
 /* Les boutons : 36 px, 12 px de côté, Poppins 500 en 14 px, rayon 10. */
 .ob-btn {
@@ -361,6 +366,10 @@
   height: 15px;
   fill: currentColor;
 }
+/* Le bouton d'un fournisseur revenu en erreur : un contour rouge d'un point. */
+.ob-btn.ob-err {
+  box-shadow: inset 0 0 0 1px var(--ob-rouge-texte);
+}
 .ob-btn.ob-off,
 .ob-btn.ob-off:hover {
   background: var(--ob-eteint);
@@ -372,6 +381,32 @@
 }
 .ob-btn[aria-busy="true"] {
   cursor: default;
+}
+/* Le chargement (pré-production, .mvt) : le bouton garde sa place, un trait va et vient. */
+.ob-mvt {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 48px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--ob-entete-fond);
+  overflow: hidden;
+}
+.ob-mvt i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 18px;
+  border-radius: 2px;
+  background: var(--ob-encre);
+  animation: ob-mvt 0.9s var(--ob-ease-in-out) infinite alternate;
+}
+@keyframes ob-mvt {
+  to {
+    transform: translateX(30px);
+  }
 }
 .ob-lien {
   margin: 0;
@@ -388,7 +423,7 @@
 .ob-lien:hover {
   color: var(--ob-encre);
 }
-.ob-lien:disabled {
+.ob-lien[aria-disabled="true"] {
   cursor: default;
 }
 
@@ -403,6 +438,10 @@
 }
 .ob-fourn .ob-tout {
   grid-column: 1 / -1;
+}
+/* Le message d'un retour de fournisseur, sous la grille, plus près d'elle. */
+.ob-fourn + .ob-msg-err {
+  margin-top: -10px;
 }
 .ob-ou {
   display: flex;
@@ -451,20 +490,25 @@
 }
 input.ob-in:focus,
 textarea.ob-in:focus,
-.ob-in:focus-within,
-.ob-in.ob-ouvert {
+.ob-in:focus-within {
   background: var(--ob-carte);
   box-shadow: inset 0 0 0 1px var(--ob-bouton);
   /* Invisible d'ordinaire ; en couleurs forcées, où l'ombre disparaît, il dessine le focus. */
   outline: 1px solid transparent;
   outline-offset: -1px;
 }
+/* Le bouton Pays ouvert : le fond blanc, sans trait bleu ; le bleu reste au seul champ qui a le focus (Julien, 20.12.2026). */
+.ob-in.ob-ouvert {
+  background: var(--ob-carte);
+}
 .ob-in::placeholder,
 .ob-in .ob-indice {
   color: var(--ob-texte-2);
   opacity: 1;
 }
-.ob-in.ob-err {
+/* Le champ en erreur garde son trait rouge, même avec le focus (pré-production, input.in.err après input.in:focus). */
+.ob-in.ob-err,
+input.ob-in.ob-err {
   box-shadow: inset 0 0 0 1px var(--ob-rouge-texte);
 }
 .ob-in.ob-code {
@@ -633,6 +677,13 @@ textarea.ob-in:focus,
   color: var(--ob-texte-2);
   opacity: 1;
 }
+/* Les champs de recherche : ni croix ni décor natifs. */
+.ob-in input[type="search"]::-webkit-search-cancel-button,
+.ob-in input[type="search"]::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
 .ob-in .ob-chev {
   margin-left: auto;
   font-size: 12px;
@@ -734,6 +785,12 @@ textarea.ob-in:focus,
 .ob-liste-d .ob-chercher:focus-within {
   box-shadow: inset 0 0 0 1px var(--ob-bouton);
 }
+.ob-opts-w {
+  position: relative;
+}
+.ob-opts-w .ob-pouce {
+  right: 2px;
+}
 .ob-opts {
   display: flex;
   flex-direction: column;
@@ -763,7 +820,8 @@ textarea.ob-in:focus,
 .ob-opts [role="option"]:hover {
   background: var(--ob-survol);
 }
-.ob-opts [role="option"]:focus-visible {
+/* L'option active au clavier (aria-activedescendant) : un trait d'un point. */
+.ob-opts [role="option"].ob-actif {
   outline: 1px solid var(--ob-bouton);
   outline-offset: -1px;
 }
@@ -792,11 +850,21 @@ textarea.ob-in:focus,
   opacity: 1;
   transform: none;
 }
+/* Une recherche sans résultat : le texte centré dans la hauteur de la liste, qui ne change pas. */
 .ob-vide-res {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 184px;
   margin: 0;
-  padding: 8px 12px;
-  font-size: 15px;
+  font-size: 14px;
   color: var(--ob-texte-2);
+}
+.ob-opts-w .ob-vide-res {
+  position: absolute;
+  inset: 0;
+  height: auto;
 }
 
 
@@ -1146,6 +1214,23 @@ textarea.ob-in:focus,
   .ob-o-coche {
     transform: none;
     transition-property: opacity;
+  }
+  .ob-mvt i {
+    animation: none;
+    transform: translateX(15px);
+  }
+}
+
+/* Couleurs forcées (contraste élevé de Windows) : les liserés en box-shadow disparaissent ; un bord d'un point les remplace. */
+@media (forced-colors: active) {
+  .ob-in,
+  .ob-case > b,
+  .ob-btn.ob-second {
+    border: 1px solid CanvasText;
+  }
+  .ob-btn.ob-off,
+  .ob-btn[aria-disabled="true"] {
+    color: GrayText;
   }
 }
 
