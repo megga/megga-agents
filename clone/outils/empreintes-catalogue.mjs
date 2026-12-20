@@ -20,4 +20,8 @@ const roles = d.specialistes
   .map((s) => createHash("sha256").update(`${s.nom}\n${[...s.garde_fous.map((g) => d.garde_fous[g]), s.role].join("\n\n")}`).digest("hex"))
   .sort();
 writeFileSync(new URL("passerelle/src/catalogue-roles.json", ici), `${JSON.stringify(roles, null, 0).replace(/","/g, '",\n"')}\n`);
-console.log(`${empreintes.length} empreintes, ${roles.length} rôles`);
+// Le nom de chaque spécialiste seul : la passerelle le laisse hors de la classe dans la liste des agents du clone, quand
+// l'instance le nomme comme un rôle du catalogue (commun/modele.ts, Exemptes ; passerelle/src/catalogue.ts).
+const noms = [...new Set(d.specialistes.map((s) => createHash("sha256").update(s.nom).digest("hex")))].sort();
+writeFileSync(new URL("passerelle/src/catalogue-noms.json", ici), `${JSON.stringify(noms, null, 0).replace(/","/g, '",\n"')}\n`);
+console.log(`${empreintes.length} empreintes, ${roles.length} rôles, ${noms.length} noms`);

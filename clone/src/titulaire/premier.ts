@@ -43,6 +43,7 @@ export async function rediger(m: Magasin, mail: { de: string; sujet: string; cor
     ...(niveau ? { niveau } : {}),
     systeme: `${d.stable}\n${BROUILLON}`,
     variable: d.variable,
+    ...(d.exemptes ? { exemptes: d.exemptes } : {}),
     outils: [],
     // La page Utilisation : un brouillon payant compte pour la boîte dont vient le mail.
     services: [serviceDuDomaine(m, "mails") ?? DEMO],

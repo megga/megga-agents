@@ -19,7 +19,7 @@ import { type AppelGoogle, appelerGoogle, type ContenuGoogle, type EnvGoogle, ty
 import { type EnvMoteurs, type FournisseurExterieur, moteurDe } from "./moteurs";
 import { detecter, EchecDetection, MORCEAU } from "./detecteur";
 import { appelerMaison, decrireMaison, ENTREE_VISION, type EnvMaison, SORTIE_VISION, vecteursMaison } from "./maison";
-import { morceaux } from "./catalogue";
+import { exempterMetiers, morceaux, sansRoles } from "./catalogue";
 import { appliquerListes, type Jugement, jugerListes, listeA, type ValeurListe, valeursEnum } from "./listes";
 import { fuite, masquerValeurs, neutraliserJetons, nouvelleTable, pseudonymiser, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
 
@@ -220,8 +220,12 @@ export class Passerelle extends WorkerEntrypoint<Env> {
 
     // Un gabarit du catalogue reconnu (catalogue.ts) est un texte fixe de MEGGA : il ne compte ni pour la classe, ni pour le
     // détecteur, ni pour le contrôle de sortie, et passe tel quel. Le reste des consignes est traité comme avant.
-    const decoupe = await morceaux(req.systeme);
+    // Les lignes de métier et les noms des rôles du catalogue que l'instance nomme (Exemptes, vérifiés ici) : hors de la
+    // classe et du contrôle de la classe A en sortie, mais lus par le détecteur et contrôlés pour les fuites comme le reste.
+    const decoupe = exempterMetiers(await morceaux(req.systeme), req.exemptes?.metiers);
     const systemeLibre = decoupe.filter((m) => !m.fixe).map((m) => m.texte).join("\n");
+    const systemeClasse = decoupe.filter((m) => !m.fixe && !m.exempt).map((m) => m.texte).join("\n");
+    const variableClasse = await sansRoles(req.variable ?? "", req.exemptes?.roles);
 
     // Les outils offerts, leurs descriptions neutralisées (V1) : elles ne changent pas la classe de la tâche.
     const outilsNeutres = req.outils.map(outilNeutre);
@@ -237,7 +241,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     };
 
     // 1. La classe : celle des nouveaux messages, jamais plus basse que celle déjà vue dans la tâche.
-    const c = classer([systemeLibre, req.variable ?? "", ...textes(req.nouveaux)], true, req.sensibles);
+    const c = classer([systemeClasse, variableClasse, ...textes(req.nouveaux)], true, req.sensibles);
     if (RANG[c.classe] > RANG[fil.classe]) fil.classe = c.classe;
 
     // 2. La route. Une tâche passée par les modèles maison y reste : son fil contient des données en clair.
@@ -344,7 +348,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       const pOutils = () => outilsNeutres.map((o) => outilTransforme(o, (x) => pseudonymiser(x, fil.table, connus, false, VALEURS_FIXES, !sansRegles).texte));
       const tableAvant = JSON.stringify(fil.table);
       const premiers = pOutils();
-      let parts = decoupe.map((m) => (m.fixe ? m : { texte: p(m.texte, true), fixe: false }));
+      let parts = decoupe.map((m) => (m.fixe ? m : { ...m, texte: p(m.texte, true) }));
       variableSortant = req.variable ? p(req.variable) : "";
       ajouts = req.nouveaux.map((m) => ({
         role: "user" as const,
@@ -382,7 +386,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
               return m(x);
             }
           };
-          parts = parts.map((x) => (x.fixe ? x : { texte: m(x.texte), fixe: false }));
+          parts = parts.map((x) => (x.fixe ? x : { ...x, texte: m(x.texte) }));
           if (variableSortant) variableSortant = m(variableSortant);
           ajouts = ajouts.map(
             (a): Anthropic.Beta.Messages.BetaMessageParam => ({
@@ -395,6 +399,8 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         }
         systemeSortant = parts.map((x) => x.texte).join("");
         const systemeControle = parts.map((x) => (x.fixe ? "\n" : x.texte)).join("");
+        // Le contrôle de la classe A en sortie, sans ce que l'instance a exempté (vérifié plus haut) ; les fuites, sur tout.
+        const systemeControleA = parts.map((x) => (x.fixe || x.exempt ? "\n" : x.texte)).join("");
         outilsSortants = (JSON.stringify(fil.table) === tableAvant ? premiers : pOutils()).map((o, i) => (listes[i].length ? { ...o, schema: appliquerListes(o.schema, sortie) } : o));
         // Les valeurs sortantes des listes tierces, dans l'ordre des outils.
         const sortantes = listes.map((l) => l.map((v) => sortie.get(v)).filter((v): v is ValeurListe => v !== null && v !== undefined));
@@ -404,6 +410,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         // service (« notion ») pris pour une organisation y ferait une fausse fuite à chaque tour. Une valeur de liste encore de
         // classe A (listeA : seulement une garde, le jugement l'a déjà masquée ou retirée) garde la tâche chez MEGGA.
         const sortant = JSON.stringify({ s: systemeControle, v: variableSortant, m: ajouts });
+        const sortantA = JSON.stringify({ s: systemeControleA, v: await sansRoles(variableSortant, req.exemptes?.roles), m: ajouts });
         const sortantOutils = JSON.stringify(outilsSortants.map((o, i) => (listes[i].length ? [...descriptionsOutil(o), ...sortantes[i].map(String)] : descriptionsOutil(o))));
         // Les formats se jugent aussi sur la phrase d'ouverture d'un outil tiers (le nom du service), le vocabulaire non.
         const outilsA = outilsSortants.some(
@@ -412,7 +419,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
             (serveurTiers(o.nom) !== null && (contientFormatA(o.description) || listeA(sortantes[i], sures, estA))),
         );
         const fuiteTrouvee = fuite(sortant, fil.table, connus) ?? fuite(sortantOutils, fil.table, connus);
-        if (fuiteTrouvee || contientA(sortant) || outilsA) {
+        if (fuiteTrouvee || contientA(sortantA) || outilsA) {
           route = "maison";
           motif = `fuite-evitee:${fuiteTrouvee ?? "classe-A"}`;
         }

@@ -9,6 +9,7 @@ import { nouvelleTable, pseudonymiser, fuite } from "../passerelle/src/pseudonym
 import { empreinteSha256, morceaux } from "../passerelle/src/catalogue";
 import empreintes from "../passerelle/src/catalogue.json";
 import roles from "../passerelle/src/catalogue-roles.json";
+import noms from "../passerelle/src/catalogue-noms.json";
 import { classer } from "../passerelle/src/classes";
 import { definition, gabarit } from "../commun/specialistes";
 import { delegation } from "../src/titulaire/delegation";
@@ -89,6 +90,11 @@ describe("le nom d'un spécialiste du catalogue ne compte pas pour la classe", (
     const d = definition();
     const attendues = (await Promise.all(d.specialistes.map((s) => empreinteSha256(`${s.nom}\n${gabarit(d, s.id) as string}`)))).sort();
     expect(roles).toEqual(attendues);
+  });
+
+  it("les empreintes des noms seuls sont celles du catalogue (sinon : node outils/empreintes-catalogue.mjs)", async () => {
+    const attendues = [...new Set(await Promise.all(definition().specialistes.map((s) => empreinteSha256(s.nom))))].sort();
+    expect(noms).toEqual(attendues);
   });
 });
 

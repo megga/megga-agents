@@ -5,9 +5,8 @@
 // primes d'assurance maladie en B ; le métier dit du titulaire n'est pas sensible pour ses seuls noms de métier.
 
 import { describe, expect, it } from "vitest";
-import { CONCEPTS_A, classer, contientA, contientAMetier } from "../passerelle/src/classes";
-import { dossier } from "../src/titulaire/lectures";
-import { appel, dans, inscrire, type Json } from "./c3-outils";
+import { CONCEPTS_A, classer, contientA, contientAMetier, lectures, lectureVocabulaire, motifConcept } from "../passerelle/src/classes";
+import { appel, inscrire, type Json } from "./c3-outils";
 
 type Code = "fr" | "en" | "de" | "it";
 /** Une langue : ses cas de santé et de droit, qui passent en classe A, et ses mots ambigus, qui n'y passent pas. */
@@ -48,12 +47,14 @@ const LANGUES: Record<Code, Langue> = {
       "J'ai reçu une mise en demeure.",
       "Il a porté plainte contre son voisin.",
       "Une plainte contre X.",
-      "Le litige avec le fournisseur dure depuis mars.",
+      "Le litige a été porté devant le tribunal.",
       "Elle a fait son testament.",
       "Le casier judiciaire est vierge.",
       "Audience aux prud'hommes le 4 mars.",
     ],
     ambigus: [
+      // Un litige commercial, un service client ne sont pas bloqués (choix de Julien, PR 648) ; en justice, si.
+      "Le litige avec le fournisseur dure depuis mars.",
       "Rendez-vous jeudi à 10 h pour le devis.",
       // Le droit d'auteur d'un logo : un droit sur un bien, pas une affaire de la personne.
       "Le droit d'auteur du logo est à nous.",
@@ -425,19 +426,211 @@ const DECISIONS: Record<Code, { a: string[]; b: string[] }> = {
   it: { a: ["Appuntamento dal dentista.", "Dal fisio alle 18.", "Ho un'allergia alle noci.", "È allergico alle noci."], b: ["Gli allergeni sono indicati nel menù.", "cassa malati premi"] },
 };
 
-/** Le métier dit à l'onboarding : sans ses noms de métier, de lieu et de domaine, il n'est pas sensible ; avec un soin, si. */
+/**
+ * Le métier dit par le titulaire (contientAMetier) : un nom de métier, de lieu ou de domaine ne compte pas quand il désigne
+ * son travail (B) ; il compte quand il le désigne comme patient ou justiciable, et tout autre soin ou affaire compte (A).
+ */
 const METIERS: Record<Code, { b: string[]; a: string[] }> = {
-  fr: { b: ["Je suis médecin", "Je suis avocate", "Je suis avocate en droit de la famille.", "Infirmière en oncologie à l'hôpital", "Kinésithérapeute", "Dentiste"], a: ["Infirmière, en arrêt pour un cancer", "Je suis médecin, j'ai une dépression"] },
-  en: { b: ["I work as a nurse", "Family lawyer", "Psychologist in private practice"], a: ["Nurse, on sick leave since my surgery", "Lawyer, going through a divorce"] },
-  de: { b: ["Ich bin Psychotherapeutin in Bern", "Ich bin Rechtsanwältin für Familienrecht.", "Pflegefachfrau in der Spitex", "Kinderärztin am Kantonsspital"], a: ["Pflegefachfrau, seit dem Schlaganfall krankgeschrieben"] },
-  it: { b: ["Sono medico di base", "Sono avvocata di diritto di famiglia.", "Infermiera all'ospedale"], a: ["Infermiera, in cura per un tumore"] },
+  fr: {
+    b: [
+      "Je suis médecin",
+      "Je suis avocate",
+      "Je suis avocate en droit de la famille.",
+      "Infirmière en oncologie à l'hôpital",
+      "Kinésithérapeute",
+      "Dentiste",
+      "Médecin - chirurgien",
+      "Médecin \u2013 chirurgien",
+      "Avocate - droit de la famille",
+      "Huissier de justice",
+      "Juriste contentieux",
+      "Greffière au tribunal",
+      "Juge au tribunal de première instance",
+      "Avocat, spécialisé en divorce",
+      "Infirmière aux urgences",
+      "assistante médicale",
+      "secrétaire médicale",
+      "Fiduciaire spécialisée cabinets médicaux",
+      "infirmière à l'hôpital de Sion",
+      "Je suis médecin généraliste à Genève.",
+    ],
+    a: [
+      "Infirmière, en arrêt pour un cancer",
+      "Je suis médecin, j'ai une dépression",
+      "Comptable, suivie en psychiatrie",
+      "Comptable, patiente en oncologie",
+      "Ingénieur, à l'hôpital depuis mars",
+      "Comptable, suivie par un psychiatre depuis 2024",
+      "Infirmière suivie en psychiatrie",
+      "Avocate, en plein divorce",
+      "Comptable, chez le psychiatre chaque semaine",
+      "Médecin, mon avocat prépare le divorce",
+    ],
+  },
+  en: {
+    b: ["I work as a nurse", "Family lawyer", "Psychologist in private practice", "Lawyer handling divorces", "Criminal defense attorney"],
+    a: ["Nurse, on sick leave since my surgery", "Lawyer, going through a divorce", "Teacher, currently in a psychiatric clinic", "Teacher, in hospital since March", "Teacher, at the oncologist every week"],
+  },
+  de: {
+    b: [
+      "Ich bin Psychotherapeutin in Bern",
+      "Ich bin Rechtsanwältin für Familienrecht.",
+      "Pflegefachfrau in der Spitex",
+      "Kinderärztin am Kantonsspital",
+      "Ärztin im Kantonsspital",
+      "Strafverteidiger",
+      "Medizinische Praxisassistentin",
+      "Gefängnisaufseher",
+      "Richterin am Bezirksgericht",
+    ],
+    a: [
+      "Pflegefachfrau, seit dem Schlaganfall krankgeschrieben",
+      "Lehrer, seit März in der Psychiatrie",
+      "Lehrerin, zurzeit in der Rehaklinik",
+      "Lehrerin, im Streit um das Sorgerecht",
+      "Buchhalter, derzeit in der Suchtklinik",
+      "Buchhalter, Strafrecht gegen mich",
+      "Lehrer, beim Psychiater seit März",
+      "Ich bin Anwältin, im Streit um das Sorgerecht",
+    ],
+  },
+  it: {
+    b: ["Sono medico di base", "Sono avvocata di diritto di famiglia.", "Infermiera all'ospedale", "Avvocato divorzista", "Avvocato penalista"],
+    a: ["Infermiera, in cura per un tumore", "Insegnante, ricoverata in ospedale", "Contabile, in cura da uno psichiatra", "Insegnante, dal psichiatra ogni settimana"],
+  },
+};
+
+/**
+ * Des faux positifs relevés à la seconde relecture (PR 648), chacun hors de la classe A, quelle que soit la langue du
+ * concept qui trouve le mot : les quatre langues d'un concept forment un seul motif, ses exclusions valent pour toutes.
+ */
+const EXCLUSIONS: string[] = [
+  // Reha : seulement la clinique, le séjour, le centre ; un mot qui commence par « reha » n'en est pas.
+  "Let me rehash the plan.",
+  "Stop rehashing old ideas.",
+  "Rehaussement du mur",
+  "Il faut rehausser la clôture.",
+  "La réhabilitation énergétique du bâtiment.",
+  "The rehabilitation of the site.",
+  "We rehabilitate the old mill.",
+  "Rehau AG liefert die Rohre.",
+  // Une exclusion d'une langue tient contre la même racine d'une autre langue (bipolar, prescriptions).
+  "A bipolar transistor.",
+  "The bipolar junction transistor.",
+  "A bipolar stepper motor.",
+  "A bipolar electrode.",
+  "Eine bipolare Elektrode.",
+  "Les prescriptions techniques du chantier.",
+  "Les prescriptions de vente.",
+  "Les prescriptions de sécurité.",
+  // Une adresse.
+  "Rue de l'Hôpital 12, 2000 Neuchâtel",
+  "Avenue de l'Hôpital 3",
+  "Hospital Road 5",
+  "Via Ospedale 6, Lugano",
+  "Spitalgasse 4, Bern",
+  "Krankenhausstrasse 2",
+  // Un fournisseur, un meuble.
+  "Medizintechnik AG",
+  "Medikamentenschrank IKEA",
+  // Un litige commercial, un service client (choix de Julien, PR 648).
+  "Un litige avec un fournisseur.",
+  "Le litige avec le client sur la facture.",
+  "Le service contentieux de la régie.",
+  // Un atelier de réparation.
+  "Velo-Klinik Bern",
+  "Handy-Klinik Zürich",
+  "PC-Klinik",
+  "Auto-Klinik",
+  // Une prime d'assurance.
+  "Il premio della cassa malattia.",
+  // Un produit, une conférence, une promotion, une huile, un prénom.
+  "dermatologically tested",
+  "A dermatologist-tested cream.",
+  "Dermatologie cosmétique",
+  "Neurology of design talk",
+  "Heart attack sale!",
+  "Rape seed oil.",
+  "Kine",
+  "Kine Larsen a écrit.",
+  "Meal prep for the week.",
+];
+
+/** Les trous comblés à la seconde relecture (PR 648), chacun en classe A. */
+const TROUS_SUITE: string[] = [
+  "Devant les tribunaux.",
+  "Les tribunaux ont tranché.",
+  "Er ist auf Bewährung frei.",
+  "He is on probation.",
+  "He was released on parole.",
+  "His parole officer called.",
+  "Un sursis avec mise à l'épreuve.",
+  "Six mois avec sursis.",
+  "È in libertà vigilata.",
+  "Vorladung der Polizei.",
+  "Il est convoqué au commissariat.",
+  "Burnout seit März.",
+  "In Behandlung wegen Burnout.",
+  "Il prend de la méthadone.",
+  "Il est séropo.",
+  "Un traitement antirétroviral.",
+  "Il prend la PrEP.",
+  "Des métastases au foie.",
+  "Il est en dialyse.",
+  "Mon IRM est jeudi.",
+  "My MRI results came back.",
+  "Er spritzt Insulin.",
+  "Physiotermin am Montag.",
+  "IV-Anmeldung eingereicht.",
+  // Ce que les exclusions laissent en A.
+  "Sie ist in der Reha.",
+  "Er ist in der Rehaklinik.",
+  "Termin in der Reha-Klinik.",
+  "Er macht einen Alkoholentzug.",
+  "Er ist im Entzug.",
+  "She is bipolar.",
+  "Er ist bipolar.",
+  "Les prescriptions du médecin.",
+  "Il est à l'hôpital depuis lundi.",
+  "Er liegt in der Klinik.",
+  "Termin in der Zahnklinik.",
+  "Ha una malattia rara.",
+  "Séance de kiné mardi.",
+  "Rendez-vous chez le kiné.",
+  "Le dermatologue a vu la tache.",
+  "He had a heart attack.",
+  "He was raped.",
+  "Le litige est en justice.",
+  "Un litige prud'homal.",
+  "Un contentieux judiciaire.",
+];
+
+/** Pour qu'aucune langue d'un concept ne reste sans essai : une phrase de plus là où les listes n'en ont pas. */
+const COUVERTURE: Record<Code, string[]> = {
+  fr: ["Il suit une thérapie de couple.", "Il est séropositif depuis 2015.", "Une carte d'invalidité.", "L'huissier passe demain.", "Une mise en demeure de payer."],
+  en: ["My medical records are attached.", "He is HIV positive.", "A disability pension.", "The bailiff came by.", "The tribunal ruled in March.", "The litigation is ongoing.", "A cease and desist letter."],
+  de: ["Sie ist HIV-positiv.", "Ein Schwerbehindertenausweis.", "Der Gerichtsvollzieher kommt morgen.", "Der Rechtsstreit dauert an.", "Eine Abmahnung vom Anwalt."],
+  it: ["Va dallo psicologo ogni martedì.", "È sieropositivo.", "Ha una invalidità del 50 %.", "L'ufficiale giudiziario è passato.", "Un contenzioso legale con il vicino.", "Ha ricevuto una diffida."],
 };
 
 const classeDe = (t: string) => ({ t, ...classer([t], true) });
 
 describe("la santé et le droit en classe A, dans les quatre langues", () => {
-  it("chaque concept est décliné en français, anglais, allemand et italien", () => {
-    for (const c of CONCEPTS_A) for (const l of ["fr", "en", "de", "it"] as const) expect(c[l].trim(), `${c.concept} (${l})`).not.toBe("");
+  it("chaque concept est décliné en français, anglais, allemand et italien, et chaque langue a son cas de classe A", () => {
+    const manquants: string[] = [];
+    for (const c of CONCEPTS_A)
+      for (const l of ["fr", "en", "de", "it"] as const) {
+        expect(c[l].trim(), `${c.concept} (${l})`).not.toBe("");
+        const cas = [...LANGUES[l].sante, ...LANGUES[l].droit, ...TROUS[l], ...DECISIONS[l].a, ...COUVERTURE[l]];
+        // Comme vocabulaireA : sur chaque lecture du texte (sans marques, entre autres).
+        if (!cas.some((t) => (lectures(t) ?? []).some((x) => motifConcept(c, l).test(lectureVocabulaire(x))))) manquants.push(`${c.concept} (${l})`);
+      }
+    expect(manquants).toEqual([]);
+  });
+
+  it("chaque exclusion tient contre le motif entier du concept, quelle que soit la langue qui trouve le mot", () => {
+    for (const t of EXCLUSIONS) expect({ t, ...classer([t], true) }).toEqual({ t, classe: "B", raisons: [] });
+    for (const t of TROUS_SUITE) expect({ t, a: contientA(t) }).toEqual({ t, a: true });
   });
 
   for (const [langue, { sante, droit, ambigus }] of Object.entries(LANGUES)) {
@@ -470,33 +663,40 @@ describe("la santé et le droit en classe A, dans les quatre langues", () => {
       expect(classeDe(t).classe, t).toBe("A");
   });
 
-  it("une ligne « métier » des consignes ou du Portrait se juge sans ses noms de métier, même en JSON ; le reste des consignes, comme avant", () => {
-    const consignes = "What you know about them:\n- métier: Je suis médecin généraliste à Genève\n- ville: Genève\nTheir firm rules (never break them):\n- Jamais après 20 heures";
-    expect(classeDe(consignes).classe).toBe("B");
-    expect(contientA(JSON.stringify({ s: consignes }))).toBe(false);
-    expect(classeDe("<portrait>\nfait 3: métier = Infirmière à domicile\n</portrait>").classe).toBe("B");
-    expect(classeDe("What you know about them:\n- métier: infirmière, en arrêt pour un cancer").classe).toBe("A");
-    expect(classeDe("What you know about them:\n- ville: Genève\n- santé: Mon médecin m'a prescrit des antibiotiques").classe).toBe("A");
-    expect(classeDe("Mon médecin m'a prescrit des antibiotiques.").classe).toBe("A");
+  it("une ligne « - métier: » dans un message, un résultat d'outil ou un JSON se juge comme tout texte", () => {
+    for (const t of [
+      "Bonjour,\n- métier: suivi en psychiatrie à l'hôpital depuis mars\nCordialement",
+      JSON.stringify({ t: "x\n- métier: suivie en psychiatrie, clinique, mon avocat" }),
+      "What you know about them:\n- métier: Je suis médecin généraliste à Genève",
+      "<portrait>\nfait 3: métier = Infirmière à domicile\n</portrait>",
+    ])
+      expect({ t, a: contientA(t), classe: classer([t], true).classe }).toEqual({ t, a: true, classe: "A" });
   });
 
-  it("à l'onboarding, le métier dit n'est pas un fait sensible, et entre dans les consignes sans les faire passer en classe A ; un cancer, si", async () => {
+  it("à l'onboarding et à la séance, le métier dit n'est sensible que comme patient ou justiciable", async () => {
     const reponses = (travail: string) => ({ clone: { mascotte: "Kumo" }, travail, corvees: [], outils: [], regles: [], passees: [] });
-    for (const [courriel, travail, sensible] of [
-      ["metier-medecin@exemple.fr", "Je suis médecin généraliste à Genève.", false],
-      ["metier-cancer@exemple.fr", "Infirmière, en arrêt pour un cancer.", true],
+    let n = 0;
+    for (const [travail, sensible] of [
+      ["Médecin - chirurgien", false],
+      ["Lehrerin, zurzeit in der Rehaklinik", true],
+      ["Avvocato divorzista", false],
+      ["Teacher, in hospital since March", true],
     ] as const) {
-      const { jeton, titulaire } = await inscrire(courriel);
+      const { jeton } = await inscrire(`metier-accueil-${n++}@exemple.fr`);
       expect((await appel("/accueil/reponses", jeton, reponses(travail))).statut).toBe(202);
       const metier = ((await appel("/portrait", jeton)).corps.faits as Json[]).find((f) => f.attribut === "métier");
       expect(metier).toMatchObject({ valeur: travail, sensible });
-      expect((await appel("/accueil/terminer", jeton, {})).statut).toBe(200);
-      const stable = await dans(titulaire, async (m) => (await dossier(m as never)).stable);
-      if (sensible) expect(stable).not.toContain(travail);
-      else {
-        expect(stable).toContain(`- métier: ${travail}`);
-        expect(classer([stable], true).classe).toBe("B");
-      }
+    }
+    for (const [travail, sensible] of [
+      ["Huissier de justice", false],
+      ["Comptable, suivie par un psychiatre depuis 2024", true],
+      ["Strafverteidiger", false],
+      ["Buchhalter, Strafrecht gegen mich", true],
+    ] as const) {
+      const { jeton } = await inscrire(`metier-seance-${n++}@exemple.fr`);
+      expect((await appel("/apprentissage/questions", jeton, { id: "c1", reponse: travail })).statut).toBeLessThan(300);
+      const metier = ((await appel("/portrait", jeton)).corps.faits as Json[]).find((f) => f.attribut === "métier" && f.source === "seance");
+      expect({ travail, ...metier }).toMatchObject({ travail, valeur: travail, sensible });
     }
   });
 
