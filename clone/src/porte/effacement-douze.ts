@@ -38,6 +38,7 @@ import type { Env } from "../env";
 import { instanceDe } from "./instances";
 import * as paiement from "./paiement";
 import * as parrainage from "./parrainage";
+import * as dictee from "./dictee";
 import { abonnementsDu, cleEnOrdre, modeVoulu, moisApres, ouAbsent, PanneStripe } from "./stripe";
 import { BLOQUANTS, departAuHasard, effacementLe } from "./veille";
 import type { LigneAvis } from "./effacement";
@@ -306,6 +307,7 @@ async function finir(env: Env, id: string, zone: string, r: Rapport): Promise<"f
         "UPDATE titulaires SET empreinte_courriel = 'efface:' || id, stripe_client = NULL, abonnement = NULL, vu_le = NULL, sans_le = NULL, veille_le = NULL, avis_effacement_le = NULL WHERE id = ? AND etat = 'efface' AND efface_etape = 'decidee'",
       ).bind(id),
       ...parrainage.aEffacer(env, id),
+      ...dictee.aEffacer(env, id),
     ]);
   } catch (e) {
     console.log(JSON.stringify({ porte: "effacement-douze-echec", etape: "instance", genre: e instanceof Error ? e.name : "inconnue" }));
