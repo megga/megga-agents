@@ -2,9 +2,9 @@ import { expect, type Page } from "@playwright/test";
 
 /**
  * L'onboarding traversé au plus court (onboarding K), comme le ferait un titulaire pressé : une réponse à « Votre métier » si
- * le parcours en a besoin, « Passer » sinon ; « Passer » aux outils ; le clone coché d'avance ; « Passer » aux limites (les
- * limites sûres restent) ; puis la construction et « Entrer ». Il faut à la porte du clone les routes de l'onboarding (contrat
- * du 30.11.2026).
+ * le parcours en a besoin, « Passer » sinon ; « Passer » aux outils ; Nilo, sans prénom ; « Passer » aux limites (les trois
+ * protections restent) ; puis la construction et « Entrer ». Il faut à la porte du clone les routes de l'onboarding (forme K
+ * du contrat O3).
  */
 export async function passerPremiersPas(page: Page, app: string, travail?: string): Promise<void> {
   await expect(page).toHaveURL(`${app}/clone/premiers-pas/metier`);
@@ -15,6 +15,7 @@ export async function passerPremiersPas(page: Page, app: string, travail?: strin
   await expect(page).toHaveURL(`${app}/clone/premiers-pas/outils`);
   await page.getByRole("button", { name: "Passer" }).click();
   await expect(page).toHaveURL(`${app}/clone/premiers-pas/clone`);
+  await page.getByRole("radio", { name: "Nilo" }).click();
   await page.getByRole("button", { name: "Continuer" }).click();
   await expect(page).toHaveURL(`${app}/clone/premiers-pas/limites`);
   await page.getByRole("button", { name: "Passer" }).click();

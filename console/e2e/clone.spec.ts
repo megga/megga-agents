@@ -73,12 +73,13 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   await page.getByLabel("Votre travail").fill("Graphiste indépendante à Lausanne.");
   await page.getByRole("button", { name: "Continuer" }).click();
   await expect(page).toHaveURL(`${APP}/clone/premiers-pas/outils`);
-  // Les quatre outils de la toile cochés d'avance ; Stripe décoché avant l'abandon.
-  await expect(page.getByText(/^4\s+choisis$/)).toBeVisible();
-  await page.getByRole("button", { name: "Stripe", exact: true }).click();
-  await expect(page.getByText(/^3\s+choisis$/)).toBeVisible();
+  // Rien de coché à l'arrivée ; Gmail et Stripe cochés, puis Stripe décoché avant l'abandon.
+  await expect(page.locator('.ob-outil[aria-checked="true"]')).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Gmail", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Stripe", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Stripe", exact: true }).click();
   await page.getByRole("button", { name: "Continuer" }).click();
-  await expect(titre(page)).toHaveText("Camille, choisissez votre clone");
+  await expect(titre(page)).toHaveText("Choisissez votre clone");
   await page.getByRole("button", { name: "Importer un avatar" }).click();
   await expect(page).toHaveURL(`${APP}/clone/premiers-pas/clone/avatar`);
   await page.locator('input[type="file"]').setInputFiles({ name: "avatar.png", mimeType: "image/png", buffer: PNG });
@@ -102,13 +103,13 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   // Une étape faite de la liste : les outils, Stripe toujours décoché (un choix gardé n'est jamais rempli de nouveau).
   await reprise.getByRole("navigation", { name: "Étapes" }).getByRole("button", { name: /Vos outils/ }).click();
   await expect(reprise).toHaveURL(`${APP}/clone/premiers-pas/outils`);
-  await expect(reprise.getByText(/^3\s+choisis$/)).toBeVisible();
-  await expect(reprise.getByRole("button", { name: "Stripe", exact: true })).toHaveAttribute("aria-pressed", "false");
-  await expect(reprise.getByRole("button", { name: "Gmail", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(reprise.getByRole("checkbox", { name: "Stripe", exact: true })).toHaveAttribute("aria-checked", "false");
+  await expect(reprise.getByRole("checkbox", { name: "Gmail", exact: true })).toHaveAttribute("aria-checked", "true");
   await reprise.goBack();
   await expect(reprise).toHaveURL(`${APP}/clone/premiers-pas/limites`);
+  await reprise.getByRole("button", { name: "Autre règle" }).click();
   await reprise.getByLabel("Autre règle").fill("Jamais après 20 heures");
-  await reprise.getByRole("button", { name: "Créer mon clone" }).click();
+  await reprise.getByRole("button", { name: "Continuer" }).click();
 
   // Le clone se construit, puis dit ce qu'il fera ; « Entrer » mène au logiciel, sous le nom choisi.
   await expect(titre(reprise)).toHaveText("Lou se construit");
