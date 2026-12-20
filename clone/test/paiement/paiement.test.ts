@@ -5,9 +5,9 @@
 // résilié et remboursé, l'effacement qui arrête l'abonnement, le parrainage au premier vrai paiement, l'accès offert.
 
 import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
-import { dateFr } from "../../commun/courriels";
-import { POIDS } from "../../commun/offres";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dateFr, lier } from "../../commun/courriels";
+import { ESSAI, POIDS, RAPPEL_ESSAI_JOURS } from "../../commun/offres";
 import { instanceDe } from "../../src/porte/instances";
 import { hmac } from "../../src/titulaire/chiffrement";
 import type { Magasin } from "../../src/titulaire/magasin";
@@ -307,6 +307,37 @@ describe("la naissance, sans abonnement", () => {
     expect(ch.prix).toEqual({ plus: { mois: 2000, an: 19900 }, pro: { mois: 10000, an: 99000 }, ultra: { mois: 20000, an: 199000 } });
     const fr = await paiement((await inscrire("FR", `lea${++numero}@exemple.fr`)).jeton);
     expect(fr).toMatchObject({ devise: "eur", renonciation: true });
+  });
+
+  describe("la date du premier prélèvement", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("un essai commencé maintenant : sa fin à 14 jours, comme trial_period_days chez Stripe, et le rappel 3 jours avant", async () => {
+      const t = await inscrire();
+      const instant = Date.UTC(2026, 11, 20, 9, 30);
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(instant);
+      const p = await paiement(t.jeton);
+      vi.useRealTimers();
+      expect(p.essaiPossible).toBe(true);
+      expect(p.essai).toEqual({ jours: 14, credits: 50, fin: instant + 14 * JOUR, rappel: instant + 11 * JOUR });
+      expect(p.essai.fin).toBe(instant + ESSAI.jours * JOUR);
+      expect(p.essai.fin - p.essai.rappel).toBe(RAPPEL_ESSAI_JOURS * JOUR);
+      // La même durée que la page de Checkout demande à Stripe.
+      const c = await appel("/paiement/commencer", { jeton: t.jeton, corps: { offre: "plus", rythme: "mois" } });
+      expect(c.statut).toBe(200);
+      const session = (await journal()).filter((x) => x.chemin === "/v1/checkout/sessions" && x.methode === "POST").at(-1);
+      expect(Number(session?.corps["subscription_data[trial_period_days]"])).toBe(ESSAI.jours);
+    });
+
+    it("sans essai possible, ni fin ni rappel", async () => {
+      const t = await inscrire();
+      const { sub } = await abonner(t);
+      await evenement("customer.subscription.created", { id: sub.id, object: "subscription", customer: sub.customer, metadata: { titulaire: t.titulaire } });
+      const p = await paiement(t.jeton);
+      expect(p).toMatchObject({ etat: "essai", essaiPossible: false });
+      expect(p.essai).toEqual({ jours: 14, credits: 50 });
+    });
   });
 });
 

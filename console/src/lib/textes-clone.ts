@@ -875,8 +875,7 @@ export const TC = {
     // Le bouton de langue de l'en-tête et sa liste (la toile, Outils), au signe près.
     langue: "Langue",
     langues: ["Deutsch", "English", "العربية", "বাংলা", "Български", "Català", "简体中文", "繁體中文", "한국어", "Hrvatski", "Dansk", "Español", "Eesti", "Suomi", "Français", "Ελληνικά", "עברית", "हिन्दी", "Magyar", "Bahasa Indonesia", "Gaeilge", "Íslenska", "Italiano", "日本語", "Latviešu", "Lietuvių", "Bahasa Melayu", "Nederlands", "Norsk", "اردو", "فارسی", "Polski", "Português (Brasil)", "Português (Portugal)", "Română", "Rumantsch", "Русский", "Српски", "Slovenčina", "Slovenščina", "Svenska", "Kiswahili", "Filipino", "தமிழ்", "Čeština", "ไทย", "Türkçe", "Українська", "Tiếng Việt"],
-    question: (n: number) => `Question ${n} sur 6`,
-    choisirClone: (prenom: string) => (prenom ? `${prenom}, choisissez votre clone` : "Choisissez votre clone"),
+    choisirClone: "Choisissez votre clone",
     importerAvatar: "Importer un avatar",
     avatarTitre: "Votre avatar",
     sonPrenom: "Son prénom",
@@ -885,6 +884,16 @@ export const TC = {
     formatRefuse: "Format non pris en charge",
     travailTitre: "Que faites-vous dans la vie ?",
     travail: "Votre travail",
+    // La dictée de l'écran 3 (lot O4) : le nom du bouton, celui de la pré-production ; les trois refus attendent le texte de Julien.
+    dictee: {
+      dicter: "Dicter",
+      plafondCompte: "[à fournir\u00A0: plafond du compte]",
+      plafondAdresse: "[à fournir\u00A0: plafond de l'adresse]",
+      indisponible: "[à fournir\u00A0: dictée indisponible]",
+      // Lu par les lecteurs d'écran seulement, sur le bouton éteint (choix de Julien, 20.12.2026).
+      microRefuse: "[à fournir\u00A0: micro refusé]",
+    },
+    // Plus affichés depuis le lot O3 : retirés au lot O7, une fois la liste montrée à Julien.
     corveesTitre: "Qu'aimeriez-vous ne plus faire ?",
     autreChose: "Autre chose",
     corvees: {
@@ -901,8 +910,9 @@ export const TC = {
       preparer_reunions: "Préparer les réunions",
       chercher_info: "Chercher une information",
     },
-    outilsTitre: "Quels outils utilisez-vous ?",
     chercherOutil: "Chercher une intégration",
+    // Fin des textes plus affichés.
+    outilsTitre: "Quels outils utilisez-vous ?",
     chercherParmi: (n: string) => `Chercher parmi ${n} intégrations`,
     familles: "Familles",
     famille: {
@@ -916,6 +926,9 @@ export const TC = {
       organisation: "Organisation",
       toutes: "Toutes",
     },
+    effacer: "Effacer",
+    aucunResultat: "Aucun résultat",
+    // Plus affichés depuis le lot O3 : retirés au lot O7, une fois la liste montrée à Julien.
     aucuneIntegration: "Aucune intégration à ce nom.",
     choisis: (n: number) => (n > 1 ? "choisis" : "choisi"),
     ecritureTitre: "Comment écrivez-vous ?",
@@ -926,6 +939,9 @@ export const TC = {
     unMessage: "Un message que vous avez envoyé",
     /** L'exemple de la toile (O5-Ecriture, T5-Ecriture), écrit d'avance dans le champ : il ne part jamais tel quel. */
     exempleEcriture: "Bonjour Julie,\nAvec plaisir\u00A0! Je vous envoie le devis d'ici demain. Fin juin, c'est jouable.\nBelle journée,\nCamille",
+    question: (n: number) => `Question ${n} sur 6`,
+    creerClone: "Créer mon clone",
+    // Fin des textes plus affichés.
     reglesTitre: "Que ne doit-il jamais faire seul ?",
     regles: {
       envoyer_message: "Envoyer un message",
@@ -936,7 +952,6 @@ export const TC = {
       repondre_week_end: "Répondre le week-end",
     },
     autreRegle: "Autre règle",
-    creerClone: "Créer mon clone",
     // 7. Le clone se construit ; 7 bis, l'échec ; 8. Votre clone est prêt
     seConstruit: (nom: string) => (nom ? `${nom} se construit` : "Votre clone se construit"),
     construction: {
@@ -959,13 +974,36 @@ export const TC = {
     retirer: (mission: string) => `Retirer « ${mission} »`,
     outilsAConnecter: "Ses outils à connecter",
     entrer: "Entrer",
+    // Le Portrait (écran 7, lot O5b ; pré-production du 20.12.2026) : textes à fournir par Julien (Q16 d'O5a). « Corriger »,
+    // « Ajouter », « Autre chose », « Continuer » et « Réessayer » sont ceux qui existent déjà.
+    portrait: {
+      titre: "[à fournir]",
+      equipe: "[à fournir\u00A0: équipe proposée]",
+      taches: "[à fournir\u00A0: tâches repérées]",
+      livrable: "[à fournir\u00A0: livrable]",
+      vide: "[à fournir\u00A0: contenu]",
+      echec: "[à fournir\u00A0: échec]",
+      plafond: "[à fournir\u00A0: plafond]",
+      chercher: "[à fournir\u00A0: chercher un spécialiste]",
+      correction: "[à fournir\u00A0: correction du livrable]",
+      autre: "[à fournir\u00A0: autre chose]",
+      etapeAgents: "[à fournir\u00A0: étape agents]",
+      statutEnCours: "[à fournir\u00A0: en cours]",
+      statutPret: "[à fournir\u00A0: prêt]",
+      statutEchec: "[à fournir\u00A0: échec]",
+      statutPlafond: "[à fournir\u00A0: plafond]",
+      statutLimite: "[à fournir\u00A0: limite des spécialistes]",
+    },
   },
   // « Votre essai » (lot 3 de l'audit ; toile O7c-Essai-Offres et T-Essai) : les offres, au mois ou à l'année.
   essai: {
     titre: "Votre essai",
     titreSans: "Votre offre",
     gratuit: (prix: string, jours: number) => `${prix} pendant ${jours}\u00A0jours`,
-    rythme: "Rythme de paiement",
+    /** La bascule du rythme, pour les lecteurs d'écran (la pré-production). */
+    rythme: "Facturation",
+    /** Le groupe des trois offres, pour les lecteurs d'écran (la pré-production). */
+    offres: "Offres",
     auMois: "Au mois",
     aLAnnee: "À l’année",
     deuxMois: "2 mois offerts",
@@ -973,7 +1011,11 @@ export const TC = {
     parAn: (total: string) => `par mois, ${total} par an`,
     essayer: (offre: string) => `Essayer ${offre}`,
     choisir: (offre: string) => `Choisir ${offre}`,
-    toutDeSuite: "Je demande que le service commence tout de suite.",
+    toutDeSuite: "Je demande que le service\u00A0commence tout de suite.",
+    /** Les informations sous les offres (la pré-production, écran 8) : le premier prélèvement, le rappel, la résiliation. */
+    prelevement: "[à fournir\u00A0: premier prélèvement]",
+    rappel: (date: string) => `Rappel le ${date}`,
+    resilier: "Résilier dans Réglages",
     noms: { plus: "Plus", pro: "Pro", ultra: "Ultra" },
     /** Les lignes de chaque offre (la toile ; décision H : la lecture des mails à l'onboarding n'y est plus). */
     lignes: {

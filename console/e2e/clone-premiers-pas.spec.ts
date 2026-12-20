@@ -47,7 +47,7 @@ async function arrive(page: Page, adresse: string, etape: string, texte: string 
 }
 
 test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ page }) => {
-  test.setTimeout(4 * 60_000);
+  test.setTimeout(6 * 60_000);
   const erreurs: string[] = [];
   page.on("pageerror", (e) => erreurs.push(e.message));
   page.on("console", (m) => m.type() === "error" && /hydrat/i.test(m.text()) && erreurs.push(m.text()));
@@ -108,36 +108,68 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await expect(etapes(page).getByRole("listitem")).toHaveText([/Connexion/, /Votre e-mail/, /Votre métier/, /Vos outils/, /Votre clone/, /Ses limites/, /Portrait/, /Abonnement/]);
   await expect(etapes(page).getByRole("button")).toHaveCount(0);
 
-  // Votre métier, gardé à chaque lettre : un rechargement reprend au même écran, et l'adresse seule aussi.
+  // Votre métier : « Continuer » éteint tant que le champ est vide, ou n'a que des espaces ; « Passer » reste.
+  const continuer = () => page.getByRole("button", { name: "Continuer" });
+  await expect(continuer()).toHaveAttribute("aria-disabled", "true");
+  await page.getByLabel("Votre travail").fill("   ");
+  await expect(continuer()).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByRole("button", { name: "Passer" })).toBeVisible();
+  // Gardé à chaque lettre : un rechargement reprend au même écran, et l'adresse seule aussi.
   await page.getByLabel("Votre travail").fill("Graphiste indépendante à Lausanne.");
+  await expect(continuer()).not.toHaveAttribute("aria-disabled");
   await capture(page, "premiers-pas-metier");
   await page.reload();
   await arrive(page, "metier", "Votre métier", /Que faites-vous dans la vie/);
   await expect(page.getByLabel("Votre travail")).toHaveValue("Graphiste indépendante à Lausanne.");
-  await page.getByRole("button", { name: "Continuer" }).click();
+  await continuer().click();
 
-  // Vos outils : tout le catalogue, une recherche, des familles ; les quatre outils de la toile cochés d'avance.
+  // Vos outils : rien de coché à l'arrivée ; une recherche, « Effacer », des familles, « Aucun résultat ».
   await arrive(page, "outils", "Vos outils", /Quels outils utilisez-vous/);
-  await expect(page.getByText(/^4\s+choisis$/)).toBeVisible();
-  for (const nom of ["Gmail", "Google Calendar", "Notion", "Stripe"]) await expect(page.getByRole("button", { name: nom, exact: true })).toHaveAttribute("aria-pressed", "true");
+  const outil = (nom: string) => page.getByRole("checkbox", { name: nom, exact: true });
+  const chercher = page.getByRole("searchbox", { name: "Chercher parmi 1\u00a0737 intégrations" });
   await expect(page.getByRole("radio", { name: "Pour vous" })).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByPlaceholder(/Chercher parmi 1\u00a0739 intégrations/)).toBeVisible();
-  await page.getByLabel("Chercher une intégration").fill("quick books");
-  await expect(page.getByRole("button", { name: "QuickBooks", exact: true })).toBeVisible();
-  await page.getByLabel("Chercher une intégration").fill("gmail");
-  await page.getByRole("button", { name: "Gmail", exact: true }).click();
-  await page.getByLabel("Chercher une intégration").fill("google calendar");
-  await page.getByRole("button", { name: "Google Calendar", exact: true }).click();
-  await page.getByLabel("Chercher une intégration").fill("zzzz introuvable");
-  await expect(page.getByText("Aucune intégration à ce nom.")).toBeVisible();
+  await expect(outil("Gmail")).toBeVisible();
+  await expect(page.locator('.ob-outil[aria-checked="true"]')).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Effacer" })).toHaveCount(0);
+  await chercher.fill("quick books");
+  await expect(outil("QuickBooks")).toBeVisible();
+  // Un mot trop long passe à la ligne à la dernière majuscule intérieure qui tient (Julien, 20.12.2026), jamais sous 11 px
+  // (10 sur téléphone) : « CentralStation » puis « CRM » sur ordinateur, « Central » puis « StationCRM » sur téléphone.
+  await chercher.fill("centralstation");
+  const lignes = () =>
+    outil("CentralStationCRM").evaluate((b) => {
+      const parLigne = new Map<number, string>();
+      for (const m of b.querySelectorAll<HTMLElement>(".ob-mot")) {
+        const y = Math.round(m.getBoundingClientRect().top);
+        parLigne.set(y, (parLigne.get(y) ?? "") + m.textContent);
+      }
+      return { lignes: [...parLigne.entries()].sort((a, c) => a[0] - c[0]).map(([, t]) => t), taille: parseFloat(getComputedStyle(b.querySelector(".ob-nom")!).fontSize) };
+    });
+  await expect.poll(lignes).toEqual({ lignes: ["CentralStation", "CRM"], taille: 11 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(lignes).toEqual({ lignes: ["Central", "StationCRM"], taille: 10 });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await chercher.fill("gmail");
+  await outil("Gmail").click();
+  await expect(outil("Gmail")).toHaveAttribute("aria-checked", "true");
+  await chercher.fill("google calendar");
+  await outil("Google Calendar").click();
+  await chercher.fill("zzzz introuvable");
+  await expect(page.locator(".ob-vide-res", { hasText: "Aucun résultat" })).toBeVisible();
+  // Annoncé par le statut toujours monté, que l'écran ne montre pas.
+  await expect(page.getByRole("status").filter({ hasText: "Aucun résultat" })).toHaveCount(1);
+  // « Effacer » vide la recherche et rend la main au champ : la famille revient.
+  await page.getByRole("button", { name: "Effacer" }).click();
+  await expect(chercher).toHaveValue("");
+  await expect(chercher).toBeFocused();
+  await expect(page.getByRole("radio", { name: "Pour vous" })).toHaveAttribute("aria-checked", "true");
   await page.getByRole("radio", { name: "Compta" }).click();
-  await expect(page.getByLabel("Chercher une intégration")).toHaveValue("");
   // La grille au clavier : un seul arrêt de Tab (la première tuile), les flèches pour circuler.
-  await expect(page.getByRole("button", { name: "Stripe", exact: true })).toHaveAttribute("tabindex", "0");
-  await page.getByRole("button", { name: "Stripe", exact: true }).focus();
+  await expect(outil("Stripe")).toHaveAttribute("tabindex", "0");
+  await outil("Stripe").focus();
   await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("button", { name: "QuickBooks", exact: true })).toBeFocused();
-  await expect(page.getByText(/^2\s+choisis$/)).toBeVisible();
+  await expect(outil("QuickBooks")).toBeFocused();
+  await outil("Stripe").click();
   await capture(page, "premiers-pas-outils");
 
   // Une étape faite de la liste mène à son écran, ses réponses gardées ; Précédent revient à l'écran d'où l'on venait.
@@ -146,21 +178,30 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await expect(page.getByLabel("Votre travail")).toHaveValue("Graphiste indépendante à Lausanne.");
   await page.goBack();
   await arrive(page, "outils", "Vos outils", /Quels outils utilisez-vous/);
-  await expect(page.getByText(/^2\s+choisis$/)).toBeVisible();
+  await page.getByRole("radio", { name: "Toutes" }).click();
+  await expect(page.locator('.ob-outil[aria-checked="true"]')).toHaveCount(3);
   await page.goBack();
   await arrive(page, "metier", "Votre métier", /Que faites-vous dans la vie/);
   await page.goForward();
   await arrive(page, "outils", "Vos outils", /Quels outils utilisez-vous/);
-  await page.getByRole("button", { name: "Continuer" }).click();
+  await continuer().click();
 
-  // Votre clone : Nilo coché d'avance, les flèches passent d'un visage à l'autre.
-  await arrive(page, "clone", "Votre clone", "Camille, choisissez votre clone");
-  await expect(page.getByRole("radio", { name: "Nilo" })).toHaveAttribute("aria-checked", "true");
-  await page.getByRole("radio", { name: "Nilo" }).focus();
+  // Votre clone : aucune mascotte cochée d'avance, « Continuer » éteint ; les flèches passent d'un visage à l'autre.
+  await arrive(page, "clone", "Votre clone", "Choisissez votre clone");
+  await expect(page.locator('[data-mascotte][aria-checked="true"]')).toHaveCount(0);
+  await expect(continuer()).toHaveAttribute("aria-disabled", "true");
+  await page.getByRole("radio", { name: "Nilo" }).click();
+  await expect(continuer()).not.toHaveAttribute("aria-disabled");
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("radio", { name: "Mimo" })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("radio", { name: "Mimo" })).toBeFocused();
   await page.getByRole("radio", { name: "Zephi" }).click();
+  // Son prénom, facultatif pour une mascotte : un prénom refusé se dit sous le champ et éteint « Continuer ».
+  await page.getByLabel("Son prénom").fill("R2D2");
+  await expect(page.locator("main").getByRole("alert")).toBeVisible();
+  await expect(continuer()).toHaveAttribute("aria-disabled", "true");
+  await page.getByLabel("Son prénom").fill("");
+  await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
   await capture(page, "premiers-pas-clone");
 
   // L'avatar, sous « Votre clone » : un fichier qui n'est pas une image est refusé ; « Continuer » attend l'image et son prénom.
@@ -169,30 +210,56 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   // Revenu plus tard, à l'adresse seule : on reprend où l'on était.
   await page.goto(PP);
   await arrive(page, "clone/avatar", "Votre clone", "Votre avatar");
-  await expect(page.getByRole("button", { name: "Continuer" })).toHaveCount(0);
+  await expect(continuer()).toHaveCount(0);
   await page.locator('input[type="file"]').setInputFiles({ name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("bonjour") });
   await expect(page.locator("main").getByRole("alert")).toHaveText("Format non pris en charge");
   await page.locator('input[type="file"]').setInputFiles({ name: "avatar.png", mimeType: "image/png", buffer: PNG });
   await expect(page.getByRole("button", { name: "Changer d'image" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Continuer" })).toHaveAttribute("aria-disabled", "true");
+  await expect(continuer()).toHaveAttribute("aria-disabled", "true");
   await page.getByLabel("Son prénom").fill("Lou");
   await capture(page, "premiers-pas-avatar");
   // Revenir au choix (Précédent, deux fois : la reprise par l'adresse seule a ajouté une entrée à l'historique) : la mascotte
-  // reste celle d'avant, rien de l'avatar n'est pris tant qu'on n'a pas continué.
+  // reste celle d'avant, rien de l'avatar n'est pris tant qu'on n'a pas continué ; le prénom, le même champ, est gardé.
   await page.goBack();
   await expect(page).toHaveURL(`${PP}/clone/avatar`);
   await page.goBack();
-  await arrive(page, "clone", "Votre clone", "Camille, choisissez votre clone");
+  await arrive(page, "clone", "Votre clone", "Choisissez votre clone");
   await expect(page.getByRole("radio", { name: "Zephi" })).toHaveAttribute("aria-checked", "true");
-  await page.getByRole("button", { name: "Continuer" }).click();
+  await expect(page.getByLabel("Son prénom")).toHaveValue("Lou");
+  // Vide, le clone porte le nom de sa mascotte.
+  await page.getByLabel("Son prénom").fill("");
+  await continuer().click();
 
-  // Ses limites : les trois limites sûres cochées d'avance, et « Créer mon clone ».
+  // Ses limites : les trois protections cochées et fixes, puis ce que les outils cochés rendent possible.
   await arrive(page, "limites", "Ses limites", /Que ne doit-il jamais faire seul/);
-  for (const l of ["Envoyer un message", "Payer", "Supprimer"]) await expect(page.getByRole("button", { name: l })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("button", { name: "Accepter un rendez-vous" })).toHaveAttribute("aria-pressed", "false");
-  await page.getByRole("button", { name: "Répondre le week-end" }).click();
+  for (const l of ["Envoyer un message", "Payer", "Supprimer"]) {
+    await expect(page.getByRole("checkbox", { name: l })).toBeChecked();
+    await expect(page.getByRole("checkbox", { name: l })).toBeDisabled();
+  }
+  // Gmail (messages), Google Calendar (agenda) et Stripe (compta) : les trois autres limites. La case dessinée couvre la vraie :
+  // on coche par elle (force), comme aux accords.
+  for (const l of ["Accepter un rendez-vous", "Parler de mes tarifs", "Répondre le week-end"]) await expect(page.getByRole("checkbox", { name: l })).not.toBeChecked();
+  await page.getByRole("checkbox", { name: "Accepter un rendez-vous" }).check({ force: true });
+  await page.getByRole("checkbox", { name: "Répondre le week-end" }).check({ force: true });
+  // Google Calendar décoché : « Accepter un rendez-vous » disparaît, et sort des réponses.
+  await page.goBack();
+  await arrive(page, "clone", "Votre clone", "Choisissez votre clone");
+  await page.goBack();
+  await arrive(page, "outils", "Vos outils", /Quels outils utilisez-vous/);
+  await chercher.fill("google calendar");
+  await outil("Google Calendar").click();
+  await expect(outil("Google Calendar")).toHaveAttribute("aria-checked", "false");
+  await page.goForward();
+  await page.goForward();
+  await arrive(page, "limites", "Ses limites", /Que ne doit-il jamais faire seul/);
+  await expect(page.getByRole("checkbox", { name: "Accepter un rendez-vous" })).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: "Répondre le week-end" })).toBeChecked();
+  // « Autre règle » ouvre le champ de la règle écrite, qui prend la main.
+  await expect(page.getByLabel("Autre règle")).toHaveCount(0);
+  await page.getByRole("button", { name: "Autre règle" }).click();
+  await expect(page.getByLabel("Autre règle")).toBeFocused();
   await page.getByLabel("Autre règle").fill("Jamais après 20 heures");
-  await expect(page.getByRole("button", { name: "Créer mon clone" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Créer mon clone" })).toHaveCount(0);
   await capture(page, "premiers-pas-limites");
   // Sur téléphone : la liste des étapes reste pour les lecteurs d'écran, sans bouton ; Précédent garde son rôle.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -208,9 +275,8 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await expect(etapes(page).getByRole("button")).toHaveCount(0);
   await page.evaluate(() => window.scrollTo(0, 0));
   expect((await titre(page).boundingBox())!.y).toBeGreaterThanOrEqual(0);
-  const creer = page.getByRole("button", { name: "Créer mon clone" });
-  await creer.scrollIntoViewIfNeeded();
-  await expect(creer).toBeInViewport();
+  await continuer().scrollIntoViewIfNeeded();
+  await expect(continuer()).toBeInViewport();
   await capture(page, "premiers-pas-limites-720x450");
   // 1280 × 600 : la liste et la colonne côte à côte, sans se recouvrir ; le titre entier, le bouton dans l'écran.
   await page.setViewportSize({ width: 1280, height: 600 });
@@ -219,12 +285,12 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   const carte = (await page.locator(".ob-carte").boundingBox())!;
   expect(liste.x + liste.width).toBeLessThanOrEqual(carte.x);
   expect((await titre(page).boundingBox())!.y).toBeGreaterThanOrEqual(0);
-  await expect(creer).toBeInViewport();
+  await expect(continuer()).toBeInViewport();
   await capture(page, "premiers-pas-limites-1280x600");
   await page.setViewportSize({ width: 1440, height: 900 });
   await arrive(page, "limites", "Ses limites", /Que ne doit-il jamais faire seul/);
 
-  // Les réponses, telles que le navigateur les garde pour « Créer mon clone » (version 2, l'écran nommé).
+  // Les réponses, telles que le navigateur les garde (version 3, l'écran nommé).
   const lire = () =>
     page.evaluate(() => {
       for (let i = 0; i < localStorage.length; i++) {
@@ -234,18 +300,13 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
       return null;
     });
   expect(await lire()).toEqual({
-    version: 2,
+    version: 3,
     etape: "limites",
     le: expect.any(Number),
     clone: { mascotte: "Zephi" },
-    nomAvatar: "",
+    nom: "",
     travail: "Graphiste indépendante à Lausanne.",
-    corvees: [],
-    corveeAutre: "",
-    outils: ["notion", "stripe"],
-    longueur: "courts",
-    adresse: "selon",
-    exemple: null,
+    outils: ["gmail", "stripe"],
     regles: ["envoyer_message", "payer", "supprimer", "repondre_week_end"],
     regleAutre: "Jamais après 20 heures",
     passees: [],
@@ -258,9 +319,8 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   let lectures = 0;
   let repris = false;
   const fait = (cle: string, x = {}) => ({ cle, etat: "fait", ...x });
-  // « Vos réponses » comme la console le rend : la porte compte 6 − passées sur 6 (passées : 3 et 5, plus posées, et 6, passée
-  // ici) ; la console retire du total les deux questions plus posées.
-  const vosReponses = { nombre: 6 - 3, sur: 6 - 2 };
+  // « Vos réponses » comme la console le rend : la porte compte, dans la forme K, 3 − passées sur 3 (« Ses limites », passée ici).
+  const vosReponses = { nombre: 3 - 1, sur: 3 };
   const etat = () => {
     lectures++;
     // La forme que la console rend au navigateur (api/clone/premiers-pas : la construction relue, avec son échec).
@@ -297,10 +357,166 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
     await route.continue();
   });
 
+  // Le Portrait (écran 7, lot O5b) : la porte simulée ici pour jouer chaque état (le calcul, l'échec, le plafond, sans livrable,
+  // rien à calculer) ; la dernière fois, la vraie porte calcule, et sa clé part avec les réponses.
+  const CLE = `p2_${"a".repeat(64)}`;
+  let modePortrait: "calcul" | "echec" | "plafond" | "absent" | "vide" | "relance" | "relancePlafond" | "reel" = "vide";
+  let envoisRelance = 0;
+  let lecturesPortrait = 0;
+  const lances: unknown[] = [];
+  const corrections: unknown[] = [];
+  const equipe = [
+    { specialiste: "design-brand-guardian", tache: "Garder vos visuels cohérents d'un client à l'autre" },
+    { specialiste: "finance-bookkeeper-controller", tache: "Ranger vos factures et suivre les paiements" },
+    { specialiste: "language-translator", tache: "Traduire vos propositions en allemand" },
+  ];
+  const taches = [
+    { rang: 0, texte: "Relancer les devis" },
+    { rang: 1, texte: "Préparer les factures du mois" },
+    { rang: 2, texte: "Répondre aux demandes de devis" },
+  ];
+  const LIVRABLE = "Bonjour Madame Favre,\n\nVoici le devis pour la refonte de votre logo, valable 30 jours.";
+  const vue = (livrable: Record<string, unknown>, x: Record<string, unknown> = {}) => ({
+    cle: CLE,
+    etapes: [fait("analyse"), fait("equipe"), { cle: "livrable", etat: livrable.etat === "fait" || livrable.etat === "plafond" ? "fait" : livrable.etat }],
+    equipe,
+    taches,
+    livrable: { specialistes: ["design-brand-guardian"], texte: "", ...livrable },
+    restantes: 1,
+    ...x,
+  });
+  const portrait = () => {
+    if (modePortrait === "vide") return { vide: true };
+    if (modePortrait === "echec") return vue({ etat: "attente" }, { etapes: [{ cle: "analyse", etat: "echec" }, { cle: "equipe", etat: "attente" }, { cle: "livrable", etat: "attente" }], equipe: [], taches: [] });
+    if (modePortrait === "plafond") return vue({ etat: "plafond" }, { restantes: 0 });
+    if (modePortrait === "absent") return vue({ etat: "absent", specialistes: [] });
+    // « Réessayer » sur un livrable en échec : le même calcul renvoyé ; la porte ne relance que le livrable (en cours, puis
+    // fait), ou dit le plafond quand il ne reste rien.
+    if (modePortrait === "relance" || modePortrait === "relancePlafond") {
+      if (envoisRelance < 2) return vue({ etat: "echec" });
+      if (modePortrait === "relancePlafond") return vue({ etat: "plafond" }, { restantes: 0 });
+      return envoisRelance === 2 ? vue({ etat: "en_cours" }) : vue({ etat: "fait", texte: LIVRABLE });
+    }
+    // Le calcul : l'équipe et les tâches à la deuxième lecture, le livrable à la quatrième.
+    lecturesPortrait++;
+    if (lecturesPortrait < 3) return vue({ etat: "attente" }, { etapes: [{ cle: "analyse", etat: "en_cours" }, { cle: "equipe", etat: "attente" }, { cle: "livrable", etat: "attente" }], equipe: [], taches: [] });
+    if (lecturesPortrait < 5) return vue({ etat: "en_cours" });
+    return vue({ etat: "fait", texte: LIVRABLE });
+  };
+  await page.route("**/api/clone/premiers-pas/portrait", async (route) => {
+    if (modePortrait === "reel") return route.continue();
+    if (route.request().method() === "POST") lances.push(route.request().postDataJSON());
+    // Le premier envoi lance le calcul ; le second est « Réessayer » ; ensuite, les relectures.
+    if (modePortrait === "relance" || modePortrait === "relancePlafond") envoisRelance += route.request().method() === "POST" ? 1 : envoisRelance >= 2 ? 1 : 0;
+    await route.fulfill({ json: portrait() });
+  });
+  await page.route("**/api/clone/premiers-pas/portrait/corriger", async (route) => {
+    corrections.push(route.request().postDataJSON());
+    // Refaite, la correction a pris le dernier livrable du compte : « Corriger » ne revient pas.
+    await route.fulfill({ json: vue({ etat: "fait", texte: `${LIVRABLE}\n\nCordialement.` }, { restantes: 0 }) });
+  });
+
   // Un refus du clone se dit au portrait, et « Retour » ramène à l'écran en cause.
   await page.getByRole("button", { name: "Passer" }).click();
   await expect(page).toHaveURL(`${PP}/portrait`);
   await expect(ici(page)).toHaveText("Portrait");
+  // Rien à calculer (pp-etat-7-vide) : le contenu à fournir, et « Continuer ».
+  await expect(page.locator("main")).toContainText("[à fournir\u00A0: contenu]");
+  await capture(page, "portrait-vide");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, "portrait-vide-tel");
+  // L'échec du calcul : « Réessayer » le relance ; « Continuer » reste.
+  modePortrait = "echec";
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Réessayer" })).toBeVisible();
+  await expect(continuer()).toBeEnabled();
+  await capture(page, "portrait-echec");
+  // Le plafond : l'équipe et les tâches, le livrable dit plafond, sans « Corriger ».
+  modePortrait = "plafond";
+  await page.reload();
+  await expect(page.locator("main")).toContainText("[à fournir\u00A0: plafond]");
+  await expect(page.locator(".ob-pt-preuve").getByRole("button", { name: "Corriger" })).toHaveCount(0);
+  await capture(page, "portrait-plafond");
+  // Sans livrable (pas d'adresse, ou rien à produire) : ni son titre ni sa carte.
+  modePortrait = "absent";
+  await page.reload();
+  await expect(page.getByRole("checkbox", { name: /Gardien de marque/ })).toBeVisible();
+  await expect(page.locator(".ob-pt-preuve")).toHaveCount(0);
+  await capture(page, "portrait-absent");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, "portrait-equipe-tel");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // Un livrable en échec : « Réessayer » ne relance que lui ; l'équipe et ce qui est coché restent, le livrable arrive.
+  modePortrait = "relance";
+  envoisRelance = 0;
+  await page.reload();
+  const preuve = page.locator(".ob-pt-preuve");
+  await expect(preuve).toContainText("[à fournir\u00A0: échec]");
+  await page.getByRole("checkbox", { name: /Comptable/ }).check({ force: true });
+  await page.getByRole("button", { name: "Préparer les factures du mois" }).click();
+  await capture(page, "portrait-livrable-echec");
+  await preuve.getByRole("button", { name: "Réessayer" }).click();
+  await expect(page.locator(".ob-pt-texte")).toContainText("Madame Favre", { timeout: 15_000 });
+  // La main va à l'étiquette du livrable arrivé ; la région de statut dit « prêt ».
+  await expect(page.locator("#portrait-livrable")).toBeFocused();
+  await expect(page.getByRole("status").filter({ hasText: "prêt" })).toHaveCount(1);
+  await expect(page.getByRole("checkbox", { name: /Comptable/ })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Préparer les factures du mois" })).toHaveAttribute("aria-pressed", "true");
+  expect(lances.at(-1)).toEqual(lances.at(-2));
+  // Le même, quand il ne reste rien : le plafond, sans « Corriger ».
+  modePortrait = "relancePlafond";
+  envoisRelance = 0;
+  await page.reload();
+  await expect(preuve).toContainText("[à fournir\u00A0: échec]");
+  await preuve.getByRole("button", { name: "Réessayer" }).click();
+  await expect(preuve).toContainText("[à fournir\u00A0: plafond]");
+  await expect(preuve.getByRole("button")).toHaveCount(0);
+  // Le calcul : les formes de la pré-production à la place de l'équipe, des tâches et du livrable ; rien ne bouge à l'arrivée.
+  modePortrait = "calcul";
+  await page.reload();
+  await expect(page.locator(".ob-pt-forme")).toHaveCount(3);
+  await capture(page, "portrait-calcul");
+  const haut = (await page.locator(".ob-carte").boundingBox())!.y;
+  await expect(page.getByRole("checkbox", { name: /Gardien de marque/ })).toBeVisible({ timeout: 15_000 });
+  expect((await page.locator(".ob-carte").boundingBox())!.y).toBe(haut);
+  // Le métier repris, et sa correction possible.
+  await expect(page.locator(".ob-pt-resume")).toContainText("Graphiste indépendante à Lausanne.");
+  expect(lances.at(-1)).toEqual({ travail: "Graphiste indépendante à Lausanne.", outils: ["gmail", "stripe"] });
+  // L'équipe : on coche ; « Ajouter » ouvre les 283, une recherche, et la ligne choisie rejoint l'équipe.
+  await page.getByRole("checkbox", { name: /Gardien de marque/ }).check({ force: true });
+  await page.getByRole("button", { name: /^Ajouter/ }).click();
+  await expect(page.getByRole("searchbox")).toBeFocused();
+  await capture(page, "portrait-ajouter");
+  await page.getByRole("searchbox").fill("fiscal");
+  // Cochée, la ligne quitte la liste et rejoint l'équipe : un spécialiste n'apparaît qu'une fois.
+  await page.locator("#portrait-liste").getByRole("checkbox", { name: /Fiscaliste/ }).click({ force: true });
+  await expect(page.locator("#portrait-liste").getByRole("checkbox", { name: /Fiscaliste/ })).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: /Fiscaliste/ })).toHaveAccessibleName("Ajouter Fiscaliste");
+  await page.getByRole("searchbox").press("Escape");
+  await expect(page.getByRole("button", { name: /^Ajouter/ })).toBeFocused();
+  await expect(page.getByRole("checkbox", { name: /Fiscaliste/ })).toBeChecked();
+  // Les tâches : des puces à presser ; « Autre chose » ouvre son champ, qui prend la main.
+  await page.getByRole("button", { name: "Relancer les devis" }).click();
+  await expect(page.getByRole("button", { name: "Relancer les devis" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Préparer les factures du mois" }).click();
+  await page.getByRole("button", { name: "Préparer les factures du mois" }).click();
+  await page.getByRole("button", { name: "Répondre aux demandes de devis" }).click();
+  await page.getByRole("button", { name: "Autre chose" }).click();
+  await page.keyboard.type("Les relances du lundi");
+  // Le livrable, puis sa correction : une seule.
+  await expect(page.locator(".ob-pt-texte")).toContainText("Madame Favre", { timeout: 15_000 });
+  await capture(page, "portrait");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, "portrait-tel");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator(".ob-pt-preuve").getByRole("button", { name: "Corriger" }).click();
+  await page.keyboard.type("Ajouter une formule de politesse");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".ob-pt-texte")).toContainText("Cordialement.");
+  await expect(page.locator(".ob-pt-preuve").getByRole("button", { name: "Corriger" })).toHaveCount(0);
+  expect(corrections).toEqual([{ correction: "Ajouter une formule de politesse" }]);
+  await continuer().click();
   await expect(page.locator("main").getByRole("alert")).toHaveText("Jamais de mot de passe ni de code.");
   // Une question passée se lit « passée », un tiret à la place de la coche ; une question répondue, « fait ».
   await expect(etapes(page).getByRole("listitem").filter({ hasText: "Ses limites" })).toHaveText(/Ses limites\s+passée/);
@@ -312,29 +528,41 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await page.goForward();
   await arrive(page, "metier", "Votre métier", /Que faites-vous dans la vie/);
   expect(envoyees).toHaveLength(1);
+  // Les choix du Portrait partent avec les réponses : des spécialistes du catalogue, des rangs, « Autre chose » ; jamais le
+  // texte d'une tâche.
+  expect((envoyees[0] as { portrait: unknown }).portrait).toEqual({
+    cle: CLE,
+    specialistes: ["design-brand-guardian", "finance-tax-strategist"],
+    taches: [0, 2],
+    autre: "Les relances du lundi",
+    livrable: true,
+  });
   // Le deuxième refus : « Retour » ramène à l'écran en cause.
   await page.goto(`${PP}/limites`);
   await arrive(page, "limites", "Ses limites", /Que ne doit-il jamais faire seul/);
   await page.getByRole("button", { name: "Passer" }).click();
+  await continuer().click();
   await expect(page.locator("main").getByRole("alert")).toHaveText("Jamais de mot de passe ni de code.");
   expect(envoyees).toHaveLength(2);
   await page.getByRole("button", { name: "Retour" }).click();
   await arrive(page, "metier", "Votre métier", /Que faites-vous dans la vie/);
   // Les écrans d'après se reprennent, leurs réponses gardées.
   await expect(page.getByLabel("Votre travail")).toHaveValue("Graphiste indépendante à Lausanne.");
-  await page.getByRole("button", { name: "Continuer" }).click();
+  await continuer().click();
   await arrive(page, "outils", "Vos outils", /Quels outils utilisez-vous/);
-  await page.getByRole("button", { name: "Continuer" }).click();
-  await arrive(page, "clone", "Votre clone", "Camille, choisissez votre clone");
+  await continuer().click();
+  await arrive(page, "clone", "Votre clone", "Choisissez votre clone");
   await expect(page.getByRole("radio", { name: "Zephi" })).toHaveAttribute("aria-checked", "true");
-  await page.getByRole("button", { name: "Continuer" }).click();
+  await continuer().click();
 
-  // « Passer » les limites garde les limites sûres, sans fenêtre, et le clone se construit.
+  // « Passer » les limites garde les trois protections, sans fenêtre ; le vrai Portrait, « Continuer », et le clone se construit.
   await arrive(page, "limites", "Ses limites", /Que ne doit-il jamais faire seul/);
+  modePortrait = "reel";
   await page.getByRole("button", { name: "Passer" }).click();
   await expect(page).toHaveURL(`${PP}/portrait`);
+  await continuer().click();
   await expect(titre(page)).toHaveText("Zephi se construit");
-  await expect(page.getByRole("listitem").filter({ hasText: "Vos réponses" })).toContainText("3 sur 4");
+  await expect(page.getByRole("listitem").filter({ hasText: "Vos réponses" })).toContainText("2 sur 3");
   // Les réponses parties : les étapes faites ne mènent plus nulle part.
   await expect(etapes(page).getByRole("button")).toHaveCount(0);
   await capture(page, "premiers-pas-portrait");
@@ -343,16 +571,16 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await expect(page.getByText("Ses compétences")).toHaveCount(0);
   await capture(page, "premiers-pas-portrait-echec");
   await page.getByRole("button", { name: "Réessayer" }).click();
-  // Les réponses sont parties une fois après les refus, telles que le navigateur les donne à la console : les corvées et
-  // l'écriture, qui ne sont plus posées, passées.
+  // Les réponses sont parties une fois après les refus, telles que le navigateur les garde (version 3) : « Passer » les limites
+  // a gardé les trois protections, et la règle écrite.
   expect(envoyees).toHaveLength(3);
-  expect(envoyees[2]).toMatchObject({ reponses: { clone: { mascotte: "Zephi" }, regles: ["envoyer_message", "payer", "supprimer"], regleAutre: "Jamais après 20 heures", passees: [3, 5, 6] } });
+  expect(envoyees[2]).toMatchObject({ reponses: { version: 3, clone: { mascotte: "Zephi" }, nom: "", regles: ["envoyer_message", "payer", "supprimer"], regleAutre: "Jamais après 20 heures", passees: [6] } });
 
   // Votre clone est prêt, à la même adresse : les missions écrites par le clone, « Avec votre accord », les outils, « Entrer ».
   await expect(titre(page)).toHaveText("Camille, voici Zephi, votre clone", { timeout: 10_000 });
   await expect(page).toHaveURL(`${PP}/portrait`);
   await expect(page.getByText("Avec votre accord")).toBeVisible();
-  await expect(page.getByRole("img", { name: "Notion" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Gmail" })).toBeVisible();
   await expect(page.getByRole("img", { name: "Stripe" })).toBeVisible();
   await capture(page, "premiers-pas-pret");
   // Les réponses parties, Précédent ne rouvre plus les questions, ni l'adresse d'un écran d'avant.

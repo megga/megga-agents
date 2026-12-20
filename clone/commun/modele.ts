@@ -106,6 +106,18 @@ export interface RequeteModele {
    * standard, directement au palier standard.
    */
   reflechie?: boolean;
+  /**
+   * Un appel au coût borné (le Portrait de l'onboarding) : la tâche reste au palier léger. Ni montée sur un échec, une
+   * réponse vide ou une écriture au nom du titulaire, ni départ au standard (`style`, `reflechie`, gamme difficile) : la
+   * réponse du léger est rendue telle quelle, ou le tour finit en erreur. Au plafond du fournisseur extérieur, la tâche
+   * passe aux modèles maison, comme toute autre.
+   */
+  sansMontee?: boolean;
+  /**
+   * La borne des jetons de sortie de l'appel, réflexion comprise, chez l'extérieur comme en maison : la trésorerie réserve
+   * au pire cas de cette borne. Relue par la passerelle (un entier, ramené entre SORTIE_PLANCHER et la borne de la route).
+   */
+  sortieMax?: number;
 }
 
 export type Route = "maison" | "exterieur";

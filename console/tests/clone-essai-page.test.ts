@@ -4,10 +4,11 @@ import PageEssai from "@/app/clone/essai/page";
 import { EcranEssai } from "@/app/clone/essai/offres";
 import { GarderOffreVoulue } from "@/app/clone/inscription/offre-voulue";
 
-// La page « Votre essai » côté serveur (lot 3 de l'audit) : le retour de Stripe borné à dix secondes, l'offre venue du site
-// (l'adresse d'abord, puis le cookie), et la porte muette qui ne mène jamais un compte installé à l'onboarding.
+// La page « Votre essai » côté serveur (lot 3 de l'audit ; lot O6 : l'écran 8, à la fin de l'onboarding) : le retour de Stripe
+// borné à dix secondes puis le logiciel, l'offre venue du site (l'adresse d'abord, puis le cookie) qui suit un onboarding pas
+// fini, et la porte muette qui mène au logiciel. Toutes les combinaisons avec les autres pages : clone-place.test.ts.
 
-const etat = vi.hoisted(() => ({ paiement: null as unknown, retours: [] as unknown[], appels: [] as number[], cookie: undefined as string | undefined }));
+const etat = vi.hoisted(() => ({ paiement: null as unknown, accueil: null as unknown, retours: [] as unknown[], appels: [] as number[], cookie: undefined as string | undefined }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => (etat.cookie ? { value: etat.cookie } : undefined) }) }));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
@@ -28,6 +29,7 @@ vi.mock("@/lib/clone", () => ({
 vi.mock("@/lib/clone-profil", async (garder) => ({
   borne: ((await garder()) as { borne: unknown }).borne,
   paiementDuClone: async () => etat.paiement,
+  etatDuClone: async () => etat.accueil,
 }));
 
 const PAIEMENT = {
@@ -39,6 +41,7 @@ const ouvrir = (q: Record<string, string> = {}) => PageEssai({ searchParams: Pro
 
 beforeEach(() => {
   etat.paiement = PAIEMENT;
+  etat.accueil = { termine: true };
   etat.retours = [];
   etat.appels = [];
   etat.cookie = undefined;
@@ -46,10 +49,10 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("la page « Votre essai »", () => {
-  it("le retour de Stripe : une seconde lecture une seconde plus tard si rien n'est encore là, jamais après une panne", async () => {
+  it("le retour de Stripe : une seconde lecture une seconde plus tard si rien n'est encore là, jamais après une panne ; puis le logiciel", async () => {
     vi.useFakeTimers();
     etat.retours = [{ etat: "sans" }, { etat: "essai" }];
-    const p = expect(ouvrir({ session: "cs_test_1" })).rejects.toThrow("redirect:/clone/premiers-pas");
+    const p = expect(ouvrir({ session: "cs_test_1" })).rejects.toThrow(/^redirect:\/clone$/);
     await vi.advanceTimersByTimeAsync(1_000);
     await p;
     expect(etat.appels).toHaveLength(2);
@@ -57,7 +60,7 @@ describe("la page « Votre essai »", () => {
     // Une panne (rien de lisible) : pas de seconde lecture, la suite.
     etat.appels = [];
     etat.retours = [null];
-    await expect(ouvrir({ session: "cs_test_1" })).rejects.toThrow("redirect:/clone/premiers-pas");
+    await expect(ouvrir({ session: "cs_test_1" })).rejects.toThrow(/^redirect:\/clone$/);
     expect(etat.appels).toHaveLength(1);
   });
 
@@ -73,10 +76,32 @@ describe("la page « Votre essai »", () => {
     expect(ecran2 && ecran2.props.voulue).toEqual({ offre: "ultra", rythme: "mois" });
   });
 
-  it("la porte muette : un lien d'offre mène au logiciel ; sans lien, à l'onboarding qui fait la suite", async () => {
+  it("la porte muette sur le paiement, ou sur tout : le logiciel, avec ou sans lien d'offre, jamais l'onboarding", async () => {
     etat.paiement = null;
-    await expect(ouvrir({ offre: "pro" })).rejects.toThrow("redirect:/clone");
-    await expect(ouvrir({ offre: "pro" })).rejects.not.toThrow("premiers-pas");
-    await expect(ouvrir({})).rejects.toThrow("redirect:/clone/premiers-pas");
+    await expect(ouvrir({ offre: "pro" })).rejects.toThrow(/^redirect:\/clone$/);
+    await expect(ouvrir({})).rejects.toThrow(/^redirect:\/clone$/);
+    etat.accueil = null;
+    await expect(ouvrir({ offre: "pro" })).rejects.toThrow(/^redirect:\/clone$/);
+    // L'onboarding inconnu, le paiement à choisir : l'écran s'affiche (rien n'est imposé).
+    etat.paiement = PAIEMENT;
+    expect((await ouvrir({})).props.children).toHaveLength(2);
+  });
+
+  it("l'onboarding pas fini passe avant : il reprend, l'offre de l'adresse avec lui", async () => {
+    etat.accueil = { termine: false };
+    await expect(ouvrir({ offre: "pro", rythme: "an" })).rejects.toThrow(/^redirect:\/clone\/premiers-pas\?offre=pro&rythme=an$/);
+    await expect(ouvrir({ offre: "ultra" })).rejects.toThrow(/^redirect:\/clone\/premiers-pas\?offre=ultra&rythme=mois$/);
+    await expect(ouvrir({ offre: "piege" })).rejects.toThrow(/^redirect:\/clone\/premiers-pas$/);
+    await expect(ouvrir({})).rejects.toThrow(/^redirect:\/clone\/premiers-pas$/);
+    // Déjà en essai, onboarding pas fini (l'ancien ordre) : l'onboarding aussi.
+    etat.paiement = { ...PAIEMENT, etat: "essai" };
+    await expect(ouvrir({})).rejects.toThrow(/^redirect:\/clone\/premiers-pas$/);
+  });
+
+  it("rien à choisir, l'onboarding fini : le logiciel (paiement coupé, essai, abonnement)", async () => {
+    for (const p of [{ ...PAIEMENT, ouvert: false, etat: "ancien" }, { ...PAIEMENT, etat: "essai" }, { ...PAIEMENT, etat: "actif" }]) {
+      etat.paiement = p;
+      await expect(ouvrir({ offre: "pro" })).rejects.toThrow(/^redirect:\/clone$/);
+    }
   });
 });

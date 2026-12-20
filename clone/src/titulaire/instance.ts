@@ -76,6 +76,7 @@ import type { PieceRecue, RefusPiece } from "../../commun/pieces";
 import { type Carte, OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
 import * as mains from "./mains";
 import * as onboarding from "./onboarding";
+import * as portrait from "./portrait/calcul";
 import * as parrainage from "./parrainage";
 import * as tiers from "./tiers";
 import * as validation from "./validation";
@@ -123,6 +124,8 @@ const DOUTES = new Set<string>(Object.values(RAISONS_COHERENCE));
 export class Titulaire extends DurableObject<Env> {
   private m: Magasin;
   private file: Promise<unknown> = Promise.resolve();
+  /** Les calculs du Portrait qui tournent, et ce que leurs appels engagent (portrait/calcul.ts). Perdu à une relance. */
+  private portraitMem = new portrait.Memoire();
   private fenetre: number[] = [];
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -893,7 +896,9 @@ export class Titulaire extends DurableObject<Env> {
    * la construction. Jamais deux fois : un onboarding déjà construit, ou l'ancien accueil fini, répond 409.
    */
   async repondreAccueil(corps: Record<string, unknown>): Promise<
-    { statut: 202; construction: { etapes: onboarding.EtapeConstruction[]; finie: boolean } } | { statut: 400; erreur: string; champ: string } | { statut: 409; erreur: string }
+    | { statut: 202; construction: { etapes: onboarding.EtapeConstruction[]; finie: boolean } }
+    | { statut: 400; erreur: string; champ: string }
+    | { statut: 409; erreur: string; code?: "portrait_perime" }
   > {
     this.debit();
     return this.enSerie(async () => {
@@ -907,8 +912,16 @@ export class Titulaire extends DurableObject<Env> {
       if ("champ" in r) return { statut: 400, ...r };
       // Un avatar choisi arrive avant les réponses (PUT /profil/avatar) : sans lui, le clone n'aurait pas de visage.
       if ("avatar" in r.clone && !m.sql("SELECT 1 FROM avatar WHERE id = 1").length) return { statut: 400, erreur: "clone invalide : l'avatar manque", champ: "clone" };
+      // Les choix du Portrait, relus contre le Portrait gardé : la construction n'écrit que ce que l'instance a proposé.
+      if (r.portrait) {
+        const x = await portrait.retenir(m, r.portrait, { travail: r.travail, outils: r.outils });
+        if ("statut" in x) return x;
+        r.retenu = x.retenu;
+      }
       await onboarding.poserProfil(m, r.clone);
       await onboarding.commencer(m, r);
+      // Le métier est rangé : un compte qui ne paiera jamais l'oublie dans 30 jours (réponse 13 de Julien).
+      if (r.travail) await portrait.planifierOubli(m);
       return { statut: 202, construction: await this.construire() };
     });
   }
@@ -942,6 +955,22 @@ export class Titulaire extends DurableObject<Env> {
       m.poser("accueil_etape", "fin");
       return { ok: true };
     });
+  }
+
+  // ---------- Le Portrait de l'onboarding K (écran 7, lot O5b, portrait/calcul.ts) ----------
+
+  /**
+   * POST /accueil/portrait et /accueil/portrait/corriger, par la porte : sans `jeton`, « besoin » quand un livrable est en jeu
+   * (rien n'est écrit) ; la porte réserve dans l'annuaire, puis redemande avec le jeton. Le calcul part en échéance immédiate.
+   */
+  async portraitAccueil(d: portrait.DemandePortrait, jeton?: portrait.Jeton): Promise<portrait.ReponsePortrait> {
+    this.debit();
+    return this.enSerie(() => portrait.demander(this.m, this.portraitMem, d, jeton));
+  }
+
+  /** GET /accueil/portrait : le dernier Portrait gardé, ou « aucun ». */
+  async vuePortraitAccueil(): Promise<portrait.ReponsePortrait> {
+    return this.enSerie(() => portrait.etat(this.m, this.portraitMem));
   }
 
   /** Le clone choisi à l'onboarding (Zephi avant lui), pour tout le logiciel de la console. */
@@ -2635,7 +2664,7 @@ export class Titulaire extends DurableObject<Env> {
       reprise.abandonnerDues(m, "coupure");
       routines.mettreDeCote(m, "coupee", Date.now() + 365 * 86_400_000);
       m.sql(
-        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'mesures')",
+        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'mesures', 'portrait', 'oubli_metier')",
         Date.now() + 365 * 86_400_000,
         Date.now(),
       );
@@ -2645,7 +2674,7 @@ export class Titulaire extends DurableObject<Env> {
     else if (m.reglage("coupe_megga") === "1") {
       reprise.abandonnerDues(m, "coupure");
       routines.mettreDeCote(m, "coupee", Date.now() + 3600_000);
-      m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'mesures')", Date.now() + 3600_000, Date.now());
+      m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'mesures', 'portrait', 'oubli_metier')", Date.now() + 3600_000, Date.now());
     }
     // Le clone qui attend (lot 3 de l'audit) : les mêmes échéances attendent un jour, marquées ; elles reprennent tout de suite
     // quand l'attente finit par un paiement (abonnement.synchroniser), sinon le lendemain (des crédits revenus). La nuit des
@@ -2654,7 +2683,7 @@ export class Titulaire extends DurableObject<Env> {
       reprise.abandonnerDues(m, "attente");
       routines.mettreDeCote(m, "attente", Date.now() + 86_400_000);
       m.sql(
-        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.attente', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'revocations', 'source', 'mesures')",
+        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.attente', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'revocations', 'source', 'mesures', 'portrait', 'oubli_metier')",
         Date.now() + 86_400_000,
         Date.now(),
       );
@@ -2675,6 +2704,13 @@ export class Titulaire extends DurableObject<Env> {
       // La nuit des mesures (plan 29, lot S9) : la poussée vers l'annuaire, l'alerte, les purges, puis la nuit suivante.
       else if (e.genre === mesures.NUIT) await this.enSerie(() => mesures.nuit(m)).catch(() => this.reprendre(e.genre, donnees));
       else if (e.genre === "traduire_regles") await this.enSerie(() => regles.traduire(m));
+      // Le Portrait de l'onboarding K : ses appels au modèle hors de la file, ses lectures et écritures dedans. Il passe
+      // malgré une coupure (il n'appelle alors rien et se dit en échec) et pour un compte qui attend (il ne coûte rien au
+      // titulaire). Une panne imprévue : l'échéance de secours (portrait/calcul.ts, FILET_MS) le reprend.
+      else if (e.genre === portrait.GENRE)
+        await portrait.calculer(m, this.portraitMem, String(donnees.cle ?? ""), (f) => this.enSerie(f), Number(donnees.essai) || 0).catch(() => undefined);
+      // Le métier d'un compte qui n'a jamais payé, effacé après 30 jours : relu au moment d'agir.
+      else if (e.genre === portrait.OUBLI) await this.enSerie(() => portrait.oublier(m)).catch(() => this.reprendre(e.genre, donnees));
       // Une panne imprévue (la passerelle redéployée pendant l'appel, par exemple) ne perd pas la suite : l'échéance déjà
       // retirée est replanifiée dans une heure, au même point.
       else if (e.genre === "ingestion")

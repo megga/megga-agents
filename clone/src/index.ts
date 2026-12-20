@@ -16,6 +16,8 @@ import * as veille from "./porte/veille";
 import * as effacement from "./porte/effacement";
 import * as effacementDouze from "./porte/effacement-douze";
 import * as dictee from "./porte/dictee";
+import * as portraitPorte from "./porte/portrait";
+import * as quotaPortrait from "./porte/quota-portrait";
 import { modePaiement, modeVoulu, PanneStripe } from "./porte/stripe";
 import { instanceDe } from "./porte/instances";
 import { zoneDe } from "./porte/zones";
@@ -436,7 +438,7 @@ async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoqu
     return reponse({ revoque: true });
   }
   const recu = await (await instance(env, ligne.id, ligne.zone)).effacer();
-  await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id), ...dictee.aEffacer(env, ligne.id)]);
+  await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id), ...dictee.aEffacer(env, ligne.id), ...quotaPortrait.aEffacer(env, ligne.id)]);
   return reponse(recu);
 }
 
@@ -703,7 +705,22 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "POST /accueil/reprendre": {
       const x = cle === "POST /accueil/reponses" ? await moi.repondreAccueil(await lireCorps(r)) : await moi.reprendreConstruction();
       if (x.statut === 202) return reponse({ construction: x.construction }, 202);
-      return reponse({ erreur: x.erreur, ...("champ" in x ? { champ: x.champ } : {}) }, x.statut);
+      return reponse({ erreur: x.erreur, ...("champ" in x ? { champ: x.champ } : {}), ...("code" in x && x.code ? { code: x.code } : {}) }, x.statut);
+    }
+    // Le Portrait de l'onboarding K (écran 7, lot O5b, src/porte/portrait.ts) : ouvert sans abonnement, borné par compte.
+    case "POST /accueil/portrait":
+    case "POST /accueil/portrait/corriger": {
+      const corps = await lireCorps(r);
+      const d = cle === "POST /accueil/portrait" ? portraitPorte.lireCalcul(corps) : portraitPorte.lireCorrection(corps);
+      if ("champ" in d) return reponse(d, 400);
+      const annuaire = await env.ANNUAIRE.prepare("SELECT coupe, empreinte_courriel FROM titulaires WHERE id = ?").bind(ligne.id).first<{ coupe: number; empreinte_courriel: string }>();
+      if (!annuaire) return erreur("compte introuvable", 401);
+      const x = await portraitPorte.demander(env, r, { id: ligne.id, ...annuaire }, moi, d);
+      return reponse(x.corps, x.statut);
+    }
+    case "GET /accueil/portrait": {
+      const x = portraitPorte.sortie(await moi.vuePortraitAccueil());
+      return reponse(x.corps, x.statut);
     }
     case "POST /accueil/terminer": {
       const x = await moi.terminerAccueil();
@@ -1154,7 +1171,7 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "DELETE /compte": {
       await paiement.arreterPourEffacement(env, ligne.id);
       const recu = await moi.effacer();
-      await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id), ...dictee.aEffacer(env, ligne.id)]);
+      await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id), ...dictee.aEffacer(env, ligne.id), ...quotaPortrait.aEffacer(env, ligne.id)]);
       return reponse({ ...recu, message: "Votre clone et toutes ses données sont effacés. Les copies de récupération de l'hébergeur expirent sous 30 jours." });
     }
     case "POST /demo/mail-entrant": {
@@ -1228,6 +1245,8 @@ export default {
         (e) => console.log(JSON.stringify({ porte: "purge-dictees-en-panne", genre: e instanceof Error ? e.name : "inconnue" })),
       ),
     );
+    // Les adresses des livrables du Portrait sorties des 48 heures (src/porte/quota-portrait.ts) ; la part du compte reste.
+    ctx.waitUntil(quotaPortrait.purgerPortraits(env).catch((e) => console.log(JSON.stringify({ porte: "purge-portraits-en-panne", genre: e instanceof Error ? e.name : "inconnue" }))));
     ctx.waitUntil(
       veille.passageDuJour(env).catch((e) => console.log(JSON.stringify({ porte: "veille-en-panne", genre: e instanceof Error ? e.name : "inconnue" }))),
     );

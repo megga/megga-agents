@@ -10,6 +10,17 @@
 // Rien d'autre (Q10) : aucune compétence inventée, aucune fréquence. Chaque étape s'écrit d'un bloc avec sa marque « fait » :
 // une étape qui échoue (ou une instance relancée au milieu) n'a rien écrit, et « Réessayer » reprend depuis elle, avec les
 // réponses gardées chiffrées jusqu'à la fin de la construction.
+//
+// L'onboarding K (contrat O3 du 20.12.2026) envoie une autre forme, marquée `parcours: "k"` : le métier (écran 3), les outils
+// (4), le clone (5, une mascotte peut y recevoir un nom), les limites (6) ; ni corvées ni façon d'écrire. Les trois protections
+// y sont toujours remises, les questions passées sont 3, 4 ou 6, et la construction ne propose aucune mission. Sans
+// `parcours`, l'ancienne forme reste lue comme avant ; une construction commencée avec elle finit avec elle.
+//
+// « Continuer » au Portrait (écran 7, lot O5b) : la forme K porte aussi les choix du client (`portrait`), relus contre le
+// Portrait gardé par l'instance (portrait/calcul.ts, retenir). La construction K gagne l'étape `agents` (un agent par
+// spécialiste coché, par la relecture de agents.creer), puis ses missions : la tâche de chaque spécialiste proposé, confiée à
+// son agent, les tâches cochées et « Autre chose » ; le livrable gardé devient un document du clone. La proposition s'efface
+// à la fin de la construction.
 
 import { DOMAINES, type Autonomie, type Domaine, type Genre } from "./autonomie";
 import type { Magasin } from "./magasin";
@@ -17,6 +28,11 @@ import { marquerRepondue } from "./apprentissage";
 import { consigneScellee, poserConsigne } from "./regles";
 import { contientSecret } from "./secrets";
 import { contientA, contientAMetier } from "../../passerelle/src/classes";
+import { definition, specialiste } from "../../commun/specialistes";
+import * as agents from "./agents";
+import * as documents from "./documents";
+import { type ChoixPortrait, nomFrancais, type Retenu } from "./portrait/calcul";
+import { PRUDENT } from "./portrait/relecture";
 
 export const MASCOTTES = ["Nilo", "Mimo", "Lumo", "Brio", "Kumo", "Tilo", "Ouma", "Zephi"] as const;
 export type Mascotte = (typeof MASCOTTES)[number];
@@ -43,6 +59,11 @@ export const CORVEES: Record<string, { texte: string; domaine: Domaine; genre: G
  * plus que son autonomie (chaque action, le moment venu, passe par la décision du moteur). */
 const CORVEE_AUTRE = { domaine: "administratif" as Domaine, genre: "agir" as Genre };
 
+/** Les trois protections de l'onboarding K : toujours cochées, toujours remises par la porte. */
+export const PROTECTIONS = ["envoyer_message", "payer", "supprimer"] as const;
+/** Les écrans que l'onboarding K laisse passer : le métier, les outils, les limites (le clone, 5, ne se passe pas). */
+const PASSEES_K = [3, 4, 6];
+
 /** Les limites de la question 6. Envoyer et accepter un rendez-vous se règlent dans l'autonomie ; payer et supprimer (engager)
  * restent toujours à valider (le plancher de MEGGA) ; les autres deviennent des règles écrites. */
 export const REGLES = ["envoyer_message", "payer", "supprimer", "accepter_rdv", "parler_tarifs", "repondre_week_end"] as const;
@@ -54,14 +75,20 @@ export const LONGUEURS = { courts: "Des messages courts", detailles: "Des messag
 export const ADRESSES = { tu: "Tutoyer les clients", vous: "Vouvoyer les clients", selon: "Tutoyer ou vouvoyer les clients selon la personne" } as const;
 
 export const LIMITES = { nom: 40, travail: 2000, autre: 500, exemple: 4000, outils: 100 } as const;
-const ID_OUTIL = /^[a-z0-9_]{1,60}$/;
+/** Les spécialistes cochés au Portrait au plus (réponse 3 de Julien) : « Ajouter » ne remplit pas la limite des agents d'un coup. */
+export const AGENTS_ONBOARDING = 20;
+/** La clé d'un Portrait gardé (portrait/calcul.ts, cleDe). */
+const CLE_PORTRAIT = /^p2_[0-9a-f]{64}$/;
+export const ID_OUTIL = /^[a-z0-9_]{1,60}$/;
 /** Le prénom d'un avatar, devenu le nom sous lequel le clone se présente : la règle du prénom du titulaire (index.ts). */
 export const PRENOM = /^[\p{L}][\p{L}\p{M}' -]{0,39}$/u;
 /** Un prénom tapé sur un téléphone : les lettres composées, l'apostrophe typographique (« N’Golo ») ramenée à la droite. */
 export const prenomNormal = (t: string) => t.normalize("NFC").replace(/[’‘ʼ]/g, "'");
 
 export type ReponsesAccueil = {
-  clone: { mascotte: Mascotte } | { avatar: true; nom: string };
+  /** "k" : l'onboarding K ; absent : l'ancienne forme (et toute construction commencée avant lui). */
+  parcours?: "k";
+  clone: { mascotte: Mascotte; nom?: string } | { avatar: true; nom: string };
   travail?: string;
   corvees: string[];
   corveeAutre?: string;
@@ -70,6 +97,10 @@ export type ReponsesAccueil = {
   regles: string[];
   regleAutre?: string;
   passees: number[];
+  /** Les choix du Portrait, tels que la console les envoie (forme K) : des identifiants et des rangs, jamais des textes. */
+  portrait?: ChoixPortrait;
+  /** Ces choix relus contre le Portrait gardé (instance.ts) : ce que la construction écrit. */
+  retenu?: Retenu;
 };
 /** Un refus, avec le champ en cause : la console y ramène le titulaire. */
 export type RefusChamp = { erreur: string; champ: string };
@@ -97,30 +128,43 @@ export function lireReponsesAccueil(c: Record<string, unknown>): ReponsesAccueil
     return v as string[];
   };
 
-  // Le clone : une des mascottes, ou un avatar et son prénom.
+  // La forme : "k" (l'onboarding K), ou absente (l'ancienne).
+  if (c.parcours !== undefined && c.parcours !== null && c.parcours !== "k") return refus("parcours");
+  const k = c.parcours === "k";
+
+  // Le clone : une des mascottes (en K, avec un nom si le titulaire lui en donne un), ou un avatar et son prénom.
   const cl = c.clone as Record<string, unknown> | undefined;
+  /** Le nom du clone : des lettres, des espaces, l'apostrophe et le trait d'union, comme le prénom du titulaire, rien qui
+   * forge une ligne dans les consignes du clone (retours à la ligne, caractères invisibles). */
+  const nomClone = (v: unknown): string | undefined | RefusChamp => {
+    const nom = texteLibre(typeof v === "string" ? prenomNormal(v) : v, "clone", LIMITES.nom);
+    if (estRefus(nom) || nom === undefined) return nom;
+    return PRENOM.test(nom) ? nom : refus("clone");
+  };
   let clone: ReponsesAccueil["clone"];
-  if (cl && typeof cl === "object" && (MASCOTTES as readonly unknown[]).includes(cl.mascotte)) clone = { mascotte: cl.mascotte as Mascotte };
-  else if (cl && typeof cl === "object" && cl.avatar === true) {
-    const nom = texteLibre(typeof cl.nom === "string" ? prenomNormal(cl.nom) : cl.nom, "clone", LIMITES.nom);
+  if (cl && typeof cl === "object" && (MASCOTTES as readonly unknown[]).includes(cl.mascotte)) {
+    const nom = k ? nomClone(cl.nom) : undefined;
     if (estRefus(nom)) return nom;
-    // Des lettres, des espaces, l'apostrophe et le trait d'union, comme le prénom du titulaire : rien qui forge une ligne
-    // dans les consignes du clone (retours à la ligne, caractères invisibles).
-    if (!nom || !PRENOM.test(nom)) return refus("clone");
+    clone = { mascotte: cl.mascotte as Mascotte, ...(nom ? { nom } : {}) };
+  } else if (cl && typeof cl === "object" && cl.avatar === true) {
+    const nom = nomClone(cl.nom);
+    if (estRefus(nom)) return nom;
+    if (!nom) return refus("clone");
     clone = { avatar: true, nom };
   } else return refus("clone");
 
   const travail = texteLibre(c.travail, "travail", LIMITES.travail);
   if (estRefus(travail)) return travail;
-  const corvees = liste(c.corvees, "corvees", (x) => Object.hasOwn(CORVEES, x), Object.keys(CORVEES).length);
+  // En K, ni corvées ni façon d'écrire : ce qui en arrive est ignoré.
+  const corvees = k ? [] : liste(c.corvees, "corvees", (x) => Object.hasOwn(CORVEES, x), Object.keys(CORVEES).length);
   if (estRefus(corvees)) return corvees;
-  const corveeAutre = texteLibre(c.corveeAutre, "corveeAutre", LIMITES.autre);
+  const corveeAutre = k ? undefined : texteLibre(c.corveeAutre, "corveeAutre", LIMITES.autre);
   if (estRefus(corveeAutre)) return corveeAutre;
   const outils = liste(c.outils, "outils", (x) => ID_OUTIL.test(x), LIMITES.outils);
   if (estRefus(outils)) return outils;
 
   let ecriture: ReponsesAccueil["ecriture"];
-  if (c.ecriture !== undefined && c.ecriture !== null) {
+  if (!k && c.ecriture !== undefined && c.ecriture !== null) {
     const e = c.ecriture as Record<string, unknown>;
     // La question 5 : son premier champ est la longueur (la console y ramène).
     if (typeof e !== "object" || Array.isArray(e)) return refus("longueur");
@@ -131,14 +175,34 @@ export function lireReponsesAccueil(c: Record<string, unknown>): ReponsesAccueil
     ecriture = { longueur: e.longueur as keyof typeof LONGUEURS, adresse: e.adresse as keyof typeof ADRESSES, ...(exemple ? { exemple } : {}) };
   }
 
-  const regles = liste(c.regles, "regles", (x) => (REGLES as readonly string[]).includes(x), REGLES.length);
-  if (estRefus(regles)) return regles;
+  const donnees = liste(c.regles, "regles", (x) => (REGLES as readonly string[]).includes(x), REGLES.length);
+  if (estRefus(donnees)) return donnees;
+  // En K, les trois protections sont toujours là, quoi que la console envoie.
+  const regles = k ? REGLES.filter((x) => donnees.includes(x) || (PROTECTIONS as readonly string[]).includes(x)) : donnees;
   const regleAutre = texteLibre(c.regleAutre, "regleAutre", LIMITES.autre);
   if (estRefus(regleAutre)) return regleAutre;
   const p = c.passees ?? [];
-  if (!Array.isArray(p) || !p.every((n) => Number.isInteger(n) && n >= 2 && n <= 6) || new Set(p).size !== p.length) return refus("passees");
+  const passable = (n: unknown) => Number.isInteger(n) && (k ? PASSEES_K.includes(n as number) : (n as number) >= 2 && (n as number) <= 6);
+  if (!Array.isArray(p) || !p.every(passable) || new Set(p).size !== p.length) return refus("passees");
+
+  // Les choix du Portrait (forme K seulement) : la clé, des spécialistes du catalogue, des rangs, « Autre chose », le livrable.
+  let portrait: ChoixPortrait | undefined;
+  if (k && c.portrait !== undefined && c.portrait !== null) {
+    const x = c.portrait as Record<string, unknown>;
+    if (typeof x !== "object" || Array.isArray(x) || typeof x.cle !== "string" || !CLE_PORTRAIT.test(x.cle)) return refus("portrait");
+    const d = definition();
+    const sp = liste(x.specialistes, "portrait", (id) => !!specialiste(d, id), AGENTS_ONBOARDING);
+    if (estRefus(sp)) return sp;
+    const t = x.taches ?? [];
+    if (!Array.isArray(t) || t.length > 10 || !t.every((n) => Number.isInteger(n) && (n as number) >= 0 && (n as number) < 10) || new Set(t).size !== t.length) return refus("portrait");
+    const autre = texteLibre(x.autre, "portrait", LIMITES.autre);
+    if (estRefus(autre)) return autre;
+    if (x.livrable !== undefined && typeof x.livrable !== "boolean") return refus("portrait");
+    portrait = { cle: x.cle, specialistes: sp, taches: t as number[], ...(autre ? { autre } : {}), livrable: x.livrable === true };
+  }
 
   return {
+    ...(k ? { parcours: "k" as const } : {}),
     clone,
     ...(travail ? { travail } : {}),
     corvees,
@@ -148,6 +212,7 @@ export function lireReponsesAccueil(c: Record<string, unknown>): ReponsesAccueil
     regles,
     ...(regleAutre ? { regleAutre } : {}),
     passees: p as number[],
+    ...(portrait ? { portrait } : {}),
   };
 }
 
@@ -158,7 +223,7 @@ export async function poserProfil(m: Magasin, clone: ReponsesAccueil["clone"]): 
   m.poser("profil", await m.c(JSON.stringify(clone), "reglages:profil"));
   // Une mascotte choisie : une image importée avant, puis abandonnée, ne reste pas.
   if ("mascotte" in clone) m.sql("DELETE FROM avatar");
-  const nom = "mascotte" in clone ? clone.mascotte : clone.nom;
+  const nom = "mascotte" in clone ? (clone.nom ?? clone.mascotte) : clone.nom;
   try {
     m.poserConfig({ ...m.config(), nom_agent: nom });
   } catch {
@@ -170,16 +235,21 @@ export async function lireProfil(m: Magasin): Promise<Profil> {
   const p = m.reglage("profil");
   if (!p) return PROFIL_DEFAUT;
   const c = JSON.parse(await m.d(p, "reglages:profil")) as ReponsesAccueil["clone"];
-  return "mascotte" in c ? { nom: c.mascotte, mascotte: c.mascotte, avatar: false } : { nom: c.nom, mascotte: null, avatar: true };
+  return "mascotte" in c ? { nom: c.nom ?? c.mascotte, mascotte: c.mascotte, avatar: false } : { nom: c.nom, mascotte: null, avatar: true };
 }
 
 // ---------- La construction ----------
 
 export const CLES = ["reponses", "outils", "missions"] as const;
+/** La construction K : les agents des spécialistes cochés au Portrait avant les missions (une mission peut leur être confiée). */
+export const CLES_K = ["reponses", "outils", "agents", "missions"] as const;
 export type EtatEtape = "attente" | "en_cours" | "fait" | "echec";
-export type EtapeConstruction = { cle: (typeof CLES)[number]; etat: EtatEtape; nombre?: number; sur?: number };
-/** L'état gardé (sans aucun contenu du titulaire) : les étapes, la fin, et les missions qu'elle a écrites. */
-export type Construction = { etapes: EtapeConstruction[]; finie: boolean; missions: number[] };
+export type EtapeConstruction = { cle: (typeof CLES_K)[number]; etat: EtatEtape; nombre?: number; sur?: number };
+/**
+ * L'état gardé (sans aucun contenu du titulaire) : les étapes, la fin, les missions qu'elle a écrites, et les agents (un par
+ * spécialiste retenu, dans son ordre ; 0 pour un agent que la limite n'a pas laissé créer).
+ */
+export type Construction = { etapes: EtapeConstruction[]; finie: boolean; missions: number[]; agents?: number[] };
 
 export function lireConstruction(m: Magasin): Construction | null {
   const c = m.reglage("construction");
@@ -190,7 +260,7 @@ const garder = (m: Magasin, c: Construction) => m.poser("construction", JSON.str
 /** Une construction neuve : les réponses gardées chiffrées le temps de la construire, les étapes en attente. */
 export async function commencer(m: Magasin, r: ReponsesAccueil): Promise<Construction> {
   m.poser("construction_reponses", await m.c(JSON.stringify(r), "reglages:construction"));
-  const c: Construction = { etapes: CLES.map((cle) => ({ cle, etat: "attente" })), finie: false, missions: [] };
+  const c: Construction = { etapes: (r.parcours === "k" ? CLES_K : CLES).map((cle) => ({ cle, etat: "attente" as const })), finie: false, missions: [] };
   garder(m, c);
   return c;
 }
@@ -215,20 +285,28 @@ export async function construire(m: Magasin): Promise<Construction> {
       const enCours: Construction = structuredClone(c);
       enCours.etapes[i].etat = "en_cours";
       garder(m, enCours);
-      const pret = cle === "reponses" ? await preparerReponses(m, r) : cle === "outils" ? await preparerOutils(m, r) : await preparerMissions(m, r);
+      const pret =
+        cle === "reponses" ? await preparerReponses(m, r) : cle === "outils" ? await preparerOutils(m, r) : cle === "agents" ? await preparerAgents(m, r) : await preparerMissions(m, r, c);
       // L'état d'après, sur une copie : il ne devient celui de la construction qu'une fois le bloc écrit.
       const apres: Construction = structuredClone(c);
+      let ensuite: (() => Promise<void>) | undefined;
       m.ctx.storage.transactionSync(() => {
         const fin = pret();
         Object.assign(apres.etapes[i], fin.etape, { etat: "fait" });
         if (fin.missions) apres.missions = fin.missions;
+        if (fin.agents) apres.agents = fin.agents;
+        ensuite = fin.ensuite;
         if (suivante(apres) < 0) {
           apres.finie = true;
-          m.sql("DELETE FROM reglages WHERE cle = 'construction_reponses'");
+          // Les réponses gardées, et la proposition du Portrait : seuls les agents et les missions choisis restent.
+          m.sql("DELETE FROM reglages WHERE cle IN ('construction_reponses', 'portrait_c')");
+          m.sql("DELETE FROM echeances WHERE genre = 'portrait'");
         }
         garder(m, apres);
       });
       c = apres;
+      // Ce qui suit une étape écrite sans en faire partie (les vecteurs du livrable gardé) : une panne n'y défait rien.
+      if (ensuite) await ensuite().catch(() => undefined);
     }
   } catch (x) {
     console.log(JSON.stringify({ construction: "echec", etape: c.etapes[suivante(c)]?.cle, genre: x instanceof Error ? x.constructor.name : "inconnue" }));
@@ -250,8 +328,8 @@ export async function construire(m: Magasin): Promise<Construction> {
 /** Les réponses gardées le temps de la construction, perdues ou illisibles. */
 class ReponsesPerdues extends Error {}
 
-/** Une étape prête : ses écritures, synchrones, faites d'un seul bloc. */
-type Prete = () => { etape: Partial<EtapeConstruction>; missions?: number[] };
+/** Une étape prête : ses écritures, synchrones, faites d'un seul bloc ; et ce qui la suit, hors du bloc. */
+type Prete = () => { etape: Partial<EtapeConstruction>; missions?: number[]; agents?: number[]; ensuite?: () => Promise<void> };
 
 /** Les réponses : le travail, la façon d'écrire et l'exemple, les limites. */
 async function preparerReponses(m: Magasin, r: ReponsesAccueil): Promise<Prete> {
@@ -290,7 +368,9 @@ async function preparerReponses(m: Magasin, r: ReponsesAccueil): Promise<Prete> 
     if (r.regles.includes("envoyer_message")) for (const d of DOMAINES) prudent(d, "envoyer");
     if (r.regles.includes("accepter_rdv")) for (const g of ["envoyer", "engager"] as Genre[]) prudent("agenda", g);
     m.poserConfig({ ...c, clone: { ...c.clone, autonomie: a } });
-    return { etape: { nombre: 6 - r.passees.length, sur: 6 } };
+    // L'onboarding K pose trois questions passables (3, 4, 6) ; l'ancien en posait six.
+    const sur = r.parcours === "k" ? 3 : 6;
+    return { etape: { nombre: sur - r.passees.length, sur } };
   };
 }
 
@@ -316,28 +396,112 @@ function niveauMission(m: Magasin, domaine: Domaine, genre: Genre): "agir" | "pr
   return genre !== "engager" && m.config().clone.autonomie[domaine][genre] === "agir" ? "agir" : "proposer";
 }
 
-/** Les missions : une par corvée, proposées, avec le niveau qu'elles auront (avec votre accord, ou seul). */
-async function preparerMissions(m: Magasin, r: ReponsesAccueil): Promise<Prete> {
+/**
+ * Le nom du document que devient le livrable gardé (réponse 12 de Julien). [à fournir] par Julien : le nom montré au titulaire.
+ * En attendant, un nom de fichier valide et neutre.
+ */
+export const NOM_LIVRABLE = "portrait.txt";
+
+/**
+ * Les prénoms de repli des trois spécialistes dont le nom français ne passe pas la règle du prénom (parenthèses, chiffres).
+ * [à fournir] par Julien, qui les renomme (réponse 3) ; en attendant, un mot du nom qui passe la règle et se lit seul.
+ */
+export const PRENOMS_DE_REPLI: Readonly<Record<string, string>> = {
+  "marketing-twitter-engager": "X", // « X (Twitter) »
+  "gis-3d-scene-developer": "Scènes", // « Scènes 3D »
+  "macos-spatial-metal-engineer": "Mac", // « 3D sur Mac »
+};
+
+/**
+ * Le prénom d'un agent créé au Portrait : le nom français du spécialiste (réponse 3 de Julien), ou son prénom de repli. Un
+ * nom qui ne passerait pas la règle sans repli prévu (un catalogue changé) garde ses mots permis : la construction n'échoue
+ * jamais sur un prénom.
+ */
+export function prenomAgent(id: string): string {
+  const nom = nomFrancais(id) ?? "";
+  if (PRENOM.test(nom)) return nom;
+  if (Object.hasOwn(PRENOMS_DE_REPLI, id)) return PRENOMS_DE_REPLI[id];
+  const mots = nom.split(/\s+/).filter((x) => PRENOM.test(x)).join(" ");
+  if (PRENOM.test(mots)) return mots;
+  return nom.replace(/[^\p{L}\p{M}' -]/gu, "").replace(/\s+/g, " ").trim().replace(/^[^\p{L}]+/u, "") || id.replace(/[^a-z]/g, " ").trim();
+}
+
+/**
+ * Les agents des spécialistes cochés au Portrait (forme K), par la relecture de agents.creer, écrits d'un bloc. Hors K, ou
+ * sans Portrait retenu, l'étape se fait vide. La limite des agents tient pour tout le bloc : un agent au-delà n'est pas créé
+ * (0 dans la liste), et la construction ne s'arrête pas pour lui.
+ */
+async function preparerAgents(m: Magasin, r: ReponsesAccueil): Promise<Prete> {
+  const retenus = r.retenu?.agents ?? [];
+  const prets: ({ ecrire: () => number } | null)[] = [];
+  let place = agents.AGENTS_MAX - m.compte("SELECT COUNT(*) AS n FROM agents");
+  for (const a of retenus) {
+    if (place <= 0) {
+      prets.push(null);
+      continue;
+    }
+    const p = await agents.preparer(m, { prenom: prenomAgent(a.specialiste), specialite: { catalogue: a.specialiste } });
+    if ("ecrire" in p) {
+      prets.push(p);
+      place -= 1;
+    } else {
+      console.log(JSON.stringify({ construction: "agent-refuse", champ: p.champ }));
+      prets.push(null);
+    }
+  }
+  return () => {
+    const ids = prets.map((p) => (p ? p.ecrire() : 0));
+    return { etape: { nombre: ids.filter(Boolean).length, sur: retenus.length }, agents: ids };
+  };
+}
+
+/**
+ * Les missions, proposées, avec le niveau qu'elles auront (avec votre accord, ou seul). Hors K : une par corvée. En K : la
+ * tâche de chaque spécialiste retenu, confiée à son agent ; les tâches cochées et « Autre chose », au clone ; le livrable
+ * gardé devient un document du clone (réponse 12 de Julien).
+ */
+async function preparerMissions(m: Magasin, r: ReponsesAccueil, c: Construction): Promise<Prete> {
   const maintenant = Date.now();
-  const liste = [
-    ...r.corvees.map((x) => ({ texte: CORVEES[x].texte, domaine: CORVEES[x].domaine, genre: CORVEES[x].genre })),
-    ...(r.corveeAutre ? [{ texte: r.corveeAutre, ...CORVEE_AUTRE }] : []),
-  ];
+  type Ligne = { texte: string; domaine: Domaine; genre: Genre; agent?: number };
+  let liste: Ligne[];
+  let doc: documents.DocumentPret | undefined;
+  if (r.parcours === "k") {
+    const retenu = r.retenu;
+    const ids = c.agents ?? [];
+    liste = [
+      // Une tâche de spécialiste n'a ni domaine ni genre du modèle : la prudence (relecture.ts, PRUDENT).
+      ...(retenu?.agents ?? []).flatMap((a, i) => (a.tache && ids[i] ? [{ texte: a.tache, ...PRUDENT, agent: ids[i] }] : [])),
+      ...(retenu?.missions ?? []).map((t) => ({ texte: t.texte, domaine: t.domaine, genre: t.genre })),
+      ...(r.portrait?.autre ? [{ texte: r.portrait.autre, ...CORVEE_AUTRE }] : []),
+    ];
+    if (retenu?.livrable) {
+      const octets = new TextEncoder().encode(retenu.livrable.texte);
+      doc = await documents.preparer(m, 1, documents.prochainDocument(m), { nom: NOM_LIVRABLE, type: "text/plain", octets, decoupe: documents.decouper(retenu.livrable.texte) });
+    }
+  } else {
+    liste = [
+      ...r.corvees.map((x) => ({ texte: CORVEES[x].texte, domaine: CORVEES[x].domaine, genre: CORVEES[x].genre })),
+      ...(r.corveeAutre ? [{ texte: r.corveeAutre, ...CORVEE_AUTRE }] : []),
+    ];
+  }
   const chiffrees = await Promise.all(liste.map(async (x) => ({ ...x, description: await m.c(x.texte, "missions:description"), corvee: await m.c(x.texte, "missions:corvee") })));
   return () => {
     const ids: number[] = [];
     for (const x of chiffrees) {
       m.sql(
-        "INSERT INTO missions (description_c, corvee_c, domaine, etat, autonomie, cree_le) VALUES (?, ?, ?, 'proposee', ?, ?)",
+        "INSERT INTO missions (description_c, corvee_c, domaine, etat, autonomie, agent, cree_le) VALUES (?, ?, ?, 'proposee', ?, ?, ?)",
         x.description,
         x.corvee,
         x.domaine,
         niveauMission(m, x.domaine, x.genre),
+        x.agent ?? null,
         maintenant,
       );
       ids.push(m.dernier());
     }
-    return { etape: { nombre: ids.length }, missions: ids };
+    if (doc) documents.ecrire(m, [doc], maintenant);
+    const pret = doc;
+    return { etape: { nombre: ids.length }, missions: ids, ...(pret ? { ensuite: () => documents.planifierVecteurs(m, [pret], maintenant) } : {}) };
   };
 }
 

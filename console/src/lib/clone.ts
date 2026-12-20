@@ -80,13 +80,22 @@ export class RefusPorte extends Error {
    */
   readonly code?: string;
   readonly piece?: number;
-  constructor(statut: number, message: string, champ?: string, rienPreleve = false, detail: { code?: string; piece?: number } = {}) {
+  /** Le plafond atteint, quand la porte refuse la dictée (429 quota, clone/src/porte/dictee.ts). */
+  readonly epuise?: "compte" | "adresse" | "compte-et-adresse";
+  constructor(
+    statut: number,
+    message: string,
+    champ?: string,
+    rienPreleve = false,
+    detail: { code?: string; piece?: number; epuise?: "compte" | "adresse" | "compte-et-adresse" } = {},
+  ) {
     super(message);
     this.statut = statut;
     this.champ = champ;
     this.rienPreleve = rienPreleve;
     this.code = detail.code;
     this.piece = detail.piece;
+    this.epuise = detail.epuise;
   }
 }
 
@@ -304,11 +313,12 @@ async function appel<T>(titulaire: string, chemin: string, corps: unknown, o: { 
   if (o.vide && r.status === 204) return null as T;
   // Le refus garde le texte de la porte (jamais montré tel quel : les routes choisissent le leur), pour en reconnaître le genre.
   if (!r.ok) {
-    const c = (await r.json().catch(() => ({}))) as { erreur?: unknown; champ?: unknown; rien_preleve?: unknown; code?: unknown; rang?: unknown };
+    const c = (await r.json().catch(() => ({}))) as { erreur?: unknown; champ?: unknown; rien_preleve?: unknown; code?: unknown; rang?: unknown; epuise?: unknown };
     const code = c.code ?? (c.champ === "pieces" ? c.erreur : undefined);
     const detail = {
       ...(typeof code === "string" && /^[a-z_]{1,64}$/.test(code) ? { code } : {}),
       ...(Number.isInteger(c.rang) && (c.rang as number) >= 0 && (c.rang as number) < 100 ? { piece: c.rang as number } : {}),
+      ...(c.epuise === "compte" || c.epuise === "adresse" || c.epuise === "compte-et-adresse" ? { epuise: c.epuise as "compte" | "adresse" | "compte-et-adresse" } : {}),
     };
     throw new RefusPorte(r.status, typeof c.erreur === "string" ? c.erreur : `porte ${r.status}`, typeof c.champ === "string" ? c.champ : undefined, c.rien_preleve === true, detail);
   }
