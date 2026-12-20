@@ -20,9 +20,11 @@ if (process.env.CONSOLE_BASE_URL) {
 // branche de la console n'a pas le dossier clone/ : CLONE_DIR nomme une copie du clone ; sans lui, le parcours du clone passe.
 const CLONE_DIR = process.env.CLONE_DIR;
 const CLONE_JETON = "jeton-de-la-console-du-parcours-e2e-32-caracteres";
+// La console passe par un relais (e2e/faux-paiement.mjs, port 8786) qui laisse tout aller à la porte, sauf le paiement des
+// titulaires qu'un parcours désigne : le paiement en mode test simulé, sans Stripe ni clé (lot O6).
 const CLONE: Record<string, string> = CLONE_DIR
   ? {
-      CLONE_URL: "http://127.0.0.1:8787",
+      CLONE_URL: "http://127.0.0.1:8786",
       CLONE_JETON,
       COURRIEL_URL: "http://127.0.0.1:8788/courriel/envoyer",
       GOOGLE_COMPTES_URL: "http://127.0.0.1:8788/o/oauth2/v2/auth",
@@ -65,7 +67,10 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } }],
   webServer: [
     ...(CLONE_DIR
-      ? [{ command: `${CLONE_DIR}/e2e/demarrer.sh`, url: "http://127.0.0.1:8787/moi", reuseExistingServer: false, timeout: 120_000 }]
+      ? [
+          { command: `${CLONE_DIR}/e2e/demarrer.sh`, url: "http://127.0.0.1:8787/moi", reuseExistingServer: false, timeout: 120_000 },
+          { command: "node e2e/faux-paiement.mjs", url: "http://127.0.0.1:8786/__paiement/sante", reuseExistingServer: false, timeout: 30_000 },
+        ]
       : [FAUX_COURRIEL]),
     // E2E_CLONE_SEUL : le parcours du clone seul (npx playwright test e2e/clone.spec.ts), sans le serveur d'agents ni l'atelier.
     ...(process.env.E2E_CLONE_SEUL ? [] : AGENTS),

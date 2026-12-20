@@ -1147,6 +1147,219 @@ div.ob-vx-texte {
 }
 
 /* Sous 960 px (60 + 280 + 40 + 520 + 60), la liste et la colonne ne tiennent plus côte à côte : la mise en page du téléphone. */
+/* Écran 8, votre essai (la pré-production, « Écran 8 ») : la bascule du rythme, les trois offres, les informations. */
+.ob-essai-tete {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: nowrap;
+}
+/* Sous 360 px, « 2 mois offerts » passe sous la bascule plutôt que de faire défiler la carte de côté (WCAG 1.4.10). */
+@media (max-width: 359px) {
+  .ob-essai-tete {
+    flex-wrap: wrap;
+  }
+}
+.ob-bascule {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  height: 36px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--ob-eteint);
+}
+.ob-bascule-pastille {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  width: var(--ob-pw, 0px);
+  border-radius: 9px;
+  background: var(--ob-carte);
+  transform: translate3d(var(--ob-px, 3px), 0, 0);
+}
+/* Pas de glissement à l'arrivée : la transition ne s'allume qu'au premier choix ; elle repart d'où est la pastille. */
+.ob-bascule.ob-pret .ob-bascule-pastille {
+  transition:
+    transform 0.24s var(--ob-ease-out),
+    width 0.24s var(--ob-ease-out);
+}
+.ob-bascule button {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 30px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  font: 400 14px/1 var(--font-poppins), sans-serif;
+  color: var(--ob-texte-eteint);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.2s var(--ob-ease-survol);
+}
+/* Avant la mesure (le rendu du serveur), le bouton pressé porte le fond de la pastille. */
+.ob-bascule:not(.ob-mesuree) button[aria-pressed="true"] {
+  background: var(--ob-carte);
+}
+.ob-bascule button[aria-pressed="true"] {
+  color: var(--ob-encre);
+  font-weight: 500;
+}
+@media (hover: hover) and (pointer: fine) {
+  .ob-bascule button:hover {
+    color: var(--ob-encre);
+  }
+}
+/* La largeur du texte en 500 est réservée : le choix ne fait pas bouger l'autre bouton. */
+.ob-bascule button > span,
+.ob-bascule button::after {
+  grid-area: 1 / 1;
+}
+.ob-bascule button::after {
+  content: attr(data-t);
+  font-weight: 500;
+  visibility: hidden;
+}
+.ob-offert {
+  color: var(--ob-bouton);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+.ob-offres {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ob-of {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ob-fond);
+  font: inherit;
+  color: var(--ob-encre);
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    box-shadow 0.18s var(--ob-ease-out),
+    background-color 0.18s var(--ob-ease-out);
+}
+.ob-of[aria-checked="true"] {
+  background: var(--ob-carte);
+  box-shadow: inset 0 0 0 1px var(--ob-encre);
+  cursor: default;
+}
+.ob-of-haut {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  align-items: baseline;
+  width: 100%;
+}
+.ob-of-nom,
+.ob-of-prix {
+  font-size: 18px;
+  line-height: 1.3;
+}
+.ob-of-prix {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ob-of-rythme {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ob-texte-2);
+}
+.ob-of small {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--ob-texte-2);
+}
+.ob-of-liste {
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding-top: 10px;
+  border-top: 1px solid var(--ob-separateur);
+}
+.ob-of[aria-checked="true"] .ob-of-liste {
+  display: flex;
+}
+.ob-of-liste > span {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.ob-of-liste svg {
+  flex: none;
+  width: 14px;
+  height: 12px;
+  fill: currentColor;
+}
+.ob-infos .ob-rang {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.ob-infos .ob-rang > svg {
+  justify-self: center;
+  width: auto;
+  height: 14px;
+  fill: var(--ob-texte-2);
+}
+.ob-infos .ob-rang small {
+  font-size: 13px;
+  color: var(--ob-texte-2);
+}
+/* Le pied avec la case (la pré-production, .e-pied.avec-case) : la case sur toute la ligne, le bouton dessous, à droite. */
+.ob-pied:has(> .ob-case) {
+  flex-wrap: wrap;
+  row-gap: 12px;
+}
+.ob-pied > .ob-case {
+  flex: 1 1 100%;
+}
+.ob-pied > .ob-case > span {
+  text-wrap: balance;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ob-bascule.ob-pret .ob-bascule-pastille {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .ob-bascule-pastille {
+    border: 1px solid CanvasText;
+  }
+  .ob-of[aria-checked="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 @media (max-width: 959px) {
   .ob-opts {
     height: 164px;

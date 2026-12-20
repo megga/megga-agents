@@ -4,17 +4,17 @@ import { auClone } from "@/lib/clone";
 import { pret } from "@/lib/base";
 import { neDUnFournisseur } from "@/lib/fournisseurs";
 import { etapeClone } from "@/lib/clone-garde";
-import { COOKIE_OFFRE, doitChoisir, lireCookieOffre, offreVoulue } from "@/lib/clone-paiement";
-import { borne, paiementDuClone } from "@/lib/clone-profil";
+import { ADRESSE_PLACE, COOKIE_OFFRE, doitChoisir, lireCookieOffre, offreVoulue, placeDuTitulaire, termineDe } from "@/lib/clone-paiement";
+import { borne, etatDuClone, paiementDuClone } from "@/lib/clone-profil";
 import { GarderOffreVoulue } from "../inscription/offre-voulue";
 import { EcranEssai } from "./offres";
 
-// « Votre essai » (lot 3 de l'audit ; toile O7c-Essai-Offres et T-Essai) : après la première protection, avant l'onboarding,
-// tant que le titulaire n'a ni essai ni abonnement et que le paiement est ouvert. Stripe y ramène le titulaire
-// (?session=cs_…) : l'abonnement est relu tout de suite (une seconde fois si Stripe tarde), puis l'onboarding. Paiement
-// coupé, porte injoignable, ou déjà un essai ou un abonnement : la suite (l'onboarding mène lui-même au logiciel quand il est
-// fini). L'offre venue du site : dans l'adresse (un compte qui avait déjà son clone, gardée alors dans le cookie pour un
-// retour de Stripe sans paiement) ou dans le cookie de l'inscription.
+// « Votre essai » (lot 3 de l'audit ; toile O7c-Essai-Offres et T-Essai) : l'écran 8, à la fin de l'onboarding (lot O6), tant
+// que le titulaire n'a ni essai ni abonnement et que le paiement est ouvert. Stripe y ramène le titulaire (?session=cs_…) :
+// l'abonnement est relu tout de suite (une seconde fois si Stripe tarde), puis le logiciel, qui renvoie ici si l'abonnement
+// n'est toujours pas là. L'onboarding pas fini passe avant (l'offre de l'adresse le suit) ; paiement coupé, porte muette, ou
+// déjà un essai ou un abonnement : le logiciel. L'offre venue du site : dans l'adresse (un compte qui avait déjà son clone,
+// gardée alors dans le cookie pour un retour de Stripe sans paiement) ou dans le cookie de l'inscription.
 export default async function PageEssai({ searchParams }: PageProps<"/clone/essai">) {
   const e = await etapeClone();
   if (e.etape === "sans-session") redirect("/connexion");
@@ -31,13 +31,16 @@ export default async function PageEssai({ searchParams }: PageProps<"/clone/essa
       await new Promise((ok) => setTimeout(ok, 1_000));
       await retour(2_000);
     }
-    redirect("/clone/premiers-pas");
+    redirect(ADRESSE_PLACE.logiciel);
   }
-  const p = await paiementDuClone(titulaire);
+  const [etat, p] = await Promise.all([etatDuClone(titulaire), paiementDuClone(titulaire)]);
   const parAdresse = offreVoulue({ offre, rythme });
-  // Venu d'un lien d'offre du site avec un clone déjà là, la porte muette : le logiciel, comme avant (jamais l'onboarding).
-  if (!p && parAdresse) redirect("/clone");
-  if (!p || !doitChoisir(p)) redirect("/clone/premiers-pas");
+  const place = placeDuTitulaire(termineDe(etat), p);
+  // L'onboarding pas fini : il reprend, l'offre de l'adresse avec lui (sa page la garde pour l'écran 8).
+  if (place === "premiers-pas")
+    redirect(parAdresse ? `${ADRESSE_PLACE["premiers-pas"]}?offre=${parAdresse.offre}&rythme=${parAdresse.rythme}` : ADRESSE_PLACE["premiers-pas"]);
+  // Rien à choisir, ou rien de lisible (la porte muette, même sur l'onboarding) : le logiciel, qui dit la panne sans renvoyer.
+  if (place === "logiciel" || !p || !doitChoisir(p)) redirect(ADRESSE_PLACE.logiciel);
   const voulue = parAdresse ?? lireCookieOffre((await cookies()).get(COOKIE_OFFRE)?.value);
   // La liste des étapes : celle de K (un compte né de Google, Microsoft ou Apple), ou celle du repli par e-mail.
   const fournisseur = await neDUnFournisseur(await pret(), e.utilisateur);

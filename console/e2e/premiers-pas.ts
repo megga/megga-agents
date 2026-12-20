@@ -4,9 +4,9 @@ import { expect, type Page } from "@playwright/test";
  * L'onboarding traversé au plus court (onboarding K), comme le ferait un titulaire pressé : une réponse à « Votre métier » si
  * le parcours en a besoin, « Passer » sinon ; « Passer » aux outils ; Nilo, sans prénom ; « Passer » aux limites (les trois
  * protections restent) ; « Continuer » au Portrait (lot O5b), sans rien cocher ; puis la construction et « Entrer ». Il faut à la porte du clone les routes de l'onboarding (forme K
- * du contrat O3).
+ * du contrat O3). « Entrer » mène au logiciel, ou à « Votre essai » (vers) quand le paiement est ouvert (lot O6).
  */
-export async function passerPremiersPas(page: Page, app: string, travail?: string): Promise<void> {
+export async function passerPremiersPas(page: Page, app: string, travail?: string, vers = "/clone"): Promise<void> {
   await expect(page).toHaveURL(`${app}/clone/premiers-pas/metier`);
   if (travail) {
     await page.getByLabel("Votre travail").fill(travail);
@@ -22,5 +22,5 @@ export async function passerPremiersPas(page: Page, app: string, travail?: strin
   await expect(page).toHaveURL(`${app}/clone/premiers-pas/portrait`);
   await page.getByRole("button", { name: "Continuer" }).click();
   await page.getByRole("button", { name: "Entrer" }).click({ timeout: 30_000 });
-  await expect(page).toHaveURL(`${app}/clone`);
+  await expect(page).toHaveURL(`${app}${vers}`);
 }
