@@ -1,6 +1,6 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, RefusPorte } from "@/lib/clone";
-import { avatarValide, etapeDuChamp, lireConstruction, lireMissions, lireReponses, pourLaPorte, pourLEnvoi } from "@/lib/clone-premiers-pas";
+import { avatarValide, etapeDuChamp, lireConstruction, lireMissions, lireReponses, pourLaPorte } from "@/lib/clone-premiers-pas";
 import { titulaireDuCompte } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 import { connection } from "next/server";
@@ -53,9 +53,10 @@ export async function POST(requete: Request): Promise<Response> {
   if (!c || !c.reponses || typeof c.reponses !== "object") return refus(400, TC.erreurChamps);
   // Les réponses relues comme le navigateur les relit : seulement des valeurs permises.
   const r = lireReponses(JSON.stringify(c.reponses));
-  // Les outils cochés d'avance ne valent que dans le navigateur, où la personne les voit : un envoi sans eux n'en reçoit aucun.
-  if (!Array.isArray((c.reponses as { outils?: unknown }).outils)) r.outils = [];
-  const avecAvatar = "avatar" in r.clone;
+  // Sans clone choisi, ou avec un prénom que la porte refuserait : rien ne part, l'écran du clone (ou de l'avatar) reprend.
+  const porte = pourLaPorte(r);
+  const avecAvatar = !!r.clone && "avatar" in r.clone;
+  if (!porte) return refus(400, TC.erreurChamps, avecAvatar ? "avatar" : "clone");
   if (avecAvatar && !avatarValide(c.avatar)) return refus(400, TC.premiersPas.formatRefuse, "avatar");
   // pris : ces réponses-ci sont parties au clone. Sinon, un autre onglet ou un autre appareil l'a construit avant : l'écran
   // montre le clone de la porte, pas le choix de ce navigateur.
@@ -71,8 +72,8 @@ export async function POST(requete: Request): Promise<Response> {
       await auClone(t.lien.titulaire, "/profil/avatar", { image: base64, type: entete.slice(5, entete.indexOf(";")) }, process.env, 20_000, "PUT");
     }
     enCause = "reponses";
-    // Les questions plus posées ne partent jamais, quoi que le navigateur envoie.
-    await auClone(t.lien.titulaire, "/accueil/reponses", pourLaPorte(pourLEnvoi(r)));
+    // La forme K (contrat O3) : ni corvées ni écriture, quoi que le navigateur envoie.
+    await auClone(t.lien.titulaire, "/accueil/reponses", porte);
     pris = true;
   } catch (e) {
     // Déjà envoyées (un deuxième clic, un autre onglet) : la construction suit son cours, l'écran la relit.

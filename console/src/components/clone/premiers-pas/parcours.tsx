@@ -13,16 +13,19 @@ import {
   type Etape,
   etapeDe,
   etapeDeLAdresse,
+  basculerOutil,
+  clonePret,
   lireReponses,
-  MASCOTTE_DEFAUT,
+  nomDuClone,
   noterPassee,
   NUMEROS,
   passerRegles,
-  pourLEnvoi,
   type Profil,
   type Regle,
+  reglesProposees,
   type Reponses,
   suivante,
+  VERSION,
 } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { Coquille, type Panneau } from "../onboarding/coquille";
@@ -36,8 +39,8 @@ import { Avatar, ChoixClone, Regles, Travail } from "./questions";
 // son avatar), ses limites, puis le portrait (la construction, puis le clone prêt). Chaque écran a son adresse
 // (/clone/premiers-pas/metier…) et sa place dans l'historique : le bouton Précédent du navigateur revient à l'écran d'avant,
 // avec ses réponses ; une étape faite de la liste y mène aussi. Les réponses sont gardées dans le navigateur à chaque geste
-// (une clé par compte, version 2) ; /clone/premiers-pas seule reprend là où l'on s'était arrêté. Elles partent au clone en une
-// fois à « Créer mon clone » (décision C du 30.11.2026) ; les corvées et l'écriture, qui ne sont plus posées, partent passées.
+// (une clé par compte, version 3) ; /clone/premiers-pas seule reprend là où l'on s'était arrêté. Elles partent au clone en une
+// fois, à l'arrivée au portrait (décision C du 30.11.2026), dans la forme K du contrat O3.
 
 /** Les réponses gardées, lues comme une source extérieure : rien au rendu du serveur, la valeur du navigateur ensuite. */
 const useGarde = (cle: string, utilisateur: string) => useSyncExternalStore(suivre, () => lire(cle, utilisateur), () => undefined);
@@ -106,7 +109,7 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
   const imposee: Etape = verrou === "pret" ? "pret" : verrou === "portrait" ? (lue === "pret" ? "pret" : "portrait") : lue;
   // Un avatar sans son image (le stockage plein, ou l'image perdue) avant l'envoi : son écran reprend avant les limites, le
   // prénom rempli ; il ne part jamais comme une autre mascotte.
-  const sansImage = "avatar" in stocke.clone && image !== undefined && !avatarValide(image) && !verrou;
+  const sansImage = !!stocke.clone && "avatar" in stocke.clone && image !== undefined && !avatarValide(image) && !verrou;
   const etape: Etape =
     refuse && nommee === "portrait" ? "portrait" : revoir && imposee === "pret" ? "portrait" : sansImage && imposee === "limites" ? "avatar" : imposee;
   const pret = brut !== undefined && chemin !== undefined;
@@ -143,8 +146,8 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
     return vue ? <Coquille liste={liste} ici={PLACE[vue].ici} panneau={PLACE[vue].panneau} /> : <div className="onboarding" />;
   }
 
-  // Un avatar sans son image n'est pas un clone : à son écran, la mascotte par défaut s'y montre cochée.
-  const r: Reponses = { ...stocke, etape, clone: "avatar" in stocke.clone && !avatar ? { mascotte: MASCOTTE_DEFAUT } : stocke.clone };
+  // Un avatar sans son image n'est pas un clone : à son écran, rien n'est choisi.
+  const r: Reponses = { ...stocke, etape, clone: stocke.clone && "avatar" in stocke.clone && !avatar ? null : stocke.clone };
   const enregistrer = (n: Reponses, e: Etape) => garderPour(utilisateur, n, e);
   /** Garder une réponse : à chaque geste, sans changer d'écran. */
   const garder = (n: Reponses) => enregistrer(n, stocke.etape);
@@ -180,9 +183,9 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
   const duClone = deLaPorte ? (profil ?? { nom: "", mascotte: null, avatar: false }) : null;
   /** L'onboarding fini ailleurs : rien ne reste dans le navigateur, le logiciel (une vraie navigation, l'écran figé). */
   const ailleurs = quitter;
-  const mascotte = duClone ? duClone.mascotte : "mascotte" in r.clone ? r.clone.mascotte : null;
-  const nom = duClone ? duClone.nom : "mascotte" in r.clone ? r.clone.mascotte : r.clone.nom;
-  const visage = duClone ? (duClone.avatar ? "/api/clone/avatar" : null) : "avatar" in r.clone ? avatar : null;
+  const mascotte = duClone ? duClone.mascotte : r.clone && "mascotte" in r.clone ? r.clone.mascotte : null;
+  const nom = duClone ? duClone.nom : nomDuClone(r);
+  const visage = duClone ? (duClone.avatar ? "/api/clone/avatar" : null) : r.clone && "avatar" in r.clone ? avatar : null;
 
   let ecran: React.ReactNode;
   switch (etape) {
@@ -192,7 +195,7 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
           texte={r.travail}
           ecrire={(travail) => garder({ ...r, travail })}
           passer={() => finir(NUMEROS.metier, true)}
-          continuer={() => finir(NUMEROS.metier, !r.travail.trim())}
+          continuer={() => r.travail.trim() && finir(NUMEROS.metier, false)}
         />
       );
       break;
@@ -200,8 +203,8 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
       ecran = (
         <Outils
           choisis={r.outils}
-          basculer={(o) => garder({ ...r, outils: r.outils.includes(o) ? r.outils.filter((x) => x !== o) : [...r.outils, o] })}
-          corvees={r.corvees}
+          // Les limites suivent les outils : une règle qu'aucun outil coché ne rend plus possible sort des réponses.
+          basculer={(o) => garder(basculerOutil(r, o))}
           passer={() => finir(NUMEROS.outils, true)}
           continuer={() => finir(NUMEROS.outils, !r.outils.length)}
         />
@@ -210,15 +213,17 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
     case "clone":
       ecran = (
         <ChoixClone
-          prenom={prenom}
-          choisi={mascotte}
+          choisi={r.clone && "mascotte" in r.clone ? r.clone.mascotte : null}
+          avatar={!!r.clone && "avatar" in r.clone}
+          nom={r.nom}
+          ecrireNom={(nom) => garder({ ...r, nom })}
           choisir={(m) => {
             // Une mascotte prend la place de l'avatar : son image ne reste pas dans le navigateur.
             if (image !== null && image !== undefined) effacer(cleAvatar(utilisateur));
             garder({ ...r, clone: { mascotte: m } });
           }}
           versAvatar={() => avancer(r, "avatar")}
-          continuer={() => avancer(r, "limites")}
+          continuer={() => clonePret(r) && avancer(r, "limites")}
         />
       );
       break;
@@ -226,11 +231,12 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
       ecran = (
         <Avatar
           // La toile ne remontre l'image que si le clone est encore l'avatar ; le prénom, lui, revient toujours.
-          image={"avatar" in r.clone ? avatar : null}
-          nom={r.nomAvatar}
-          continuer={(img, nom) => {
+          image={r.clone && "avatar" in r.clone ? avatar : null}
+          nom={r.nom}
+          ecrireNom={(nom) => garder({ ...r, nom })}
+          continuer={(img) => {
             ecrire(cleAvatar(utilisateur), img);
-            avancer({ ...r, clone: { avatar: true, nom }, nomAvatar: nom }, "limites");
+            avancer({ ...r, clone: { avatar: true } }, "limites");
           }}
         />
       );
@@ -239,13 +245,14 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
       const basculer = (x: Regle) => garder({ ...r, regles: r.regles.includes(x) ? r.regles.filter((y) => y !== x) : [...r.regles, x] });
       ecran = (
         <Regles
+          proposees={reglesProposees(r.outils)}
           choisies={r.regles}
           basculer={basculer}
           autre={r.regleAutre}
           ecrireAutre={(regleAutre) => garder({ ...r, regleAutre })}
-          // « Passer » garde les limites sûres (envoyer, payer, supprimer attendent votre accord), sans fenêtre (toile v270).
+          // « Passer » garde les trois protections (envoyer, payer, supprimer attendent votre accord), sans fenêtre.
           passer={() => finir(NUMEROS.limites, true, passerRegles(r))}
-          creer={() => finir(NUMEROS.limites, false)}
+          continuer={() => finir(NUMEROS.limites, false)}
         />
       );
       break;
@@ -265,8 +272,8 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
             const x = await appeler(utilisateur, "/api/clone/premiers-pas", {
               method: "POST",
               headers: { "content-type": "application/json" },
-              // Les corvées et l'écriture, qui ne sont plus posées, partent passées : rien n'en part.
-              body: JSON.stringify({ reponses: pourLEnvoi(r), ...("avatar" in r.clone ? { avatar } : {}) }),
+              // Les réponses telles que le navigateur les garde (leur version : la route les relit comme lui).
+              body: JSON.stringify({ reponses: { ...r, version: VERSION }, ...(r.clone && "avatar" in r.clone ? { avatar } : {}) }),
             });
             // Plus de session, ou celle d'un autre compte : rien n'est parti, le verrou se lève (s'il reste des réponses à
             // garder) ; l'onglet part vers le logiciel, ou la connexion.
@@ -330,7 +337,7 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
   }
 
   const place = PLACE[etape];
-  // Les questions passées sans réponse, à leur place dans la liste (métier, outils, limites ; corvées et écriture n'y sont pas).
+  // Les écrans passés sans réponse, à leur place dans la liste (métier, outils, limites).
   const passees = [
     [2, NUMEROS.metier],
     [3, NUMEROS.outils],

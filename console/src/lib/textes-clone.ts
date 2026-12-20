@@ -880,8 +880,7 @@ export const TC = {
     // Le bouton de langue de l'en-tête et sa liste (la toile, Outils), au signe près.
     langue: "Langue",
     langues: ["Deutsch", "English", "العربية", "বাংলা", "Български", "Català", "简体中文", "繁體中文", "한국어", "Hrvatski", "Dansk", "Español", "Eesti", "Suomi", "Français", "Ελληνικά", "עברית", "हिन्दी", "Magyar", "Bahasa Indonesia", "Gaeilge", "Íslenska", "Italiano", "日本語", "Latviešu", "Lietuvių", "Bahasa Melayu", "Nederlands", "Norsk", "اردو", "فارسی", "Polski", "Português (Brasil)", "Português (Portugal)", "Română", "Rumantsch", "Русский", "Српски", "Slovenčina", "Slovenščina", "Svenska", "Kiswahili", "Filipino", "தமிழ்", "Čeština", "ไทย", "Türkçe", "Українська", "Tiếng Việt"],
-    question: (n: number) => `Question ${n} sur 6`,
-    choisirClone: (prenom: string) => (prenom ? `${prenom}, choisissez votre clone` : "Choisissez votre clone"),
+    choisirClone: "Choisissez votre clone",
     importerAvatar: "Importer un avatar",
     avatarTitre: "Votre avatar",
     sonPrenom: "Son prénom",
@@ -890,6 +889,7 @@ export const TC = {
     formatRefuse: "Format non pris en charge",
     travailTitre: "Que faites-vous dans la vie ?",
     travail: "Votre travail",
+    // Plus affichés depuis le lot O3 : retirés au lot O7, une fois la liste montrée à Julien.
     corveesTitre: "Qu'aimeriez-vous ne plus faire ?",
     autreChose: "Autre chose",
     corvees: {
@@ -906,8 +906,8 @@ export const TC = {
       preparer_reunions: "Préparer les réunions",
       chercher_info: "Chercher une information",
     },
-    outilsTitre: "Quels outils utilisez-vous ?",
     chercherOutil: "Chercher une intégration",
+    outilsTitre: "Quels outils utilisez-vous ?",
     chercherParmi: (n: string) => `Chercher parmi ${n} intégrations`,
     familles: "Familles",
     famille: {
@@ -921,6 +921,7 @@ export const TC = {
       organisation: "Organisation",
       toutes: "Toutes",
     },
+    // Plus affichés depuis le lot O3 : retirés au lot O7, une fois la liste montrée à Julien.
     aucuneIntegration: "Aucune intégration à ce nom.",
     choisis: (n: number) => (n > 1 ? "choisis" : "choisi"),
     ecritureTitre: "Comment écrivez-vous ?",
@@ -931,6 +932,10 @@ export const TC = {
     unMessage: "Un message que vous avez envoyé",
     /** L'exemple de la toile (O5-Ecriture, T5-Ecriture), écrit d'avance dans le champ : il ne part jamais tel quel. */
     exempleEcriture: "Bonjour Julie,\nAvec plaisir\u00A0! Je vous envoie le devis d'ici demain. Fin juin, c'est jouable.\nBelle journée,\nCamille",
+    question: (n: number) => `Question ${n} sur 6`,
+    creerClone: "Créer mon clone",
+    effacer: "Effacer",
+    aucunResultat: "Aucun résultat",
     reglesTitre: "Que ne doit-il jamais faire seul ?",
     regles: {
       envoyer_message: "Envoyer un message",
@@ -941,7 +946,6 @@ export const TC = {
       repondre_week_end: "Répondre le week-end",
     },
     autreRegle: "Autre règle",
-    creerClone: "Créer mon clone",
     // 7. Le clone se construit ; 7 bis, l'échec ; 8. Votre clone est prêt
     seConstruit: (nom: string) => (nom ? `${nom} se construit` : "Votre clone se construit"),
     construction: {

@@ -464,15 +464,39 @@ textarea.ob-in:focus,
   letter-spacing: 0.3em;
   text-align: center;
 }
-/* La zone de texte de « Votre métier » : elle prend la hauteur de la carte. */
-textarea.ob-in.ob-zone {
+/* Votre métier : la zone (un cadre .ob-in) porte le texte et, en bas à droite, la place du bouton « Dicter » (lot O4). */
+.ob-in.ob-zone {
   height: auto;
   flex: 1;
   min-height: 120px;
-  padding: 14px 16px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 14px 10px 10px 16px;
+}
+.ob-vx-texte {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  margin: 0;
+  overflow: auto;
+  border: 0;
+  background: none;
   resize: none;
+  padding: 0 6px 0 0;
   font: 400 16px/1.5 var(--font-poppins), sans-serif;
+  color: var(--ob-encre);
+  outline: none;
   scrollbar-width: none;
+}
+.ob-vx-texte::-webkit-scrollbar {
+  display: none;
+}
+.ob-vx-bas {
+  flex: none;
+  height: 36px;
+  display: flex;
+  justify-content: flex-end;
 }
 .ob-msg-err {
   margin: 0;
@@ -765,6 +789,158 @@ textarea.ob-in.ob-zone {
   color: var(--ob-texte-2);
 }
 
+
+/* Vos outils : la recherche et son « Effacer », les familles qui défilent sur la largeur, la grille des tuiles. */
+.ob-in > svg.ob-loupe {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: var(--ob-texte-2);
+}
+.ob-in input[type="search"]::-webkit-search-cancel-button,
+.ob-in input[type="search"]::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+.ob-in .ob-efface {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: 0 -6px 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ob-texte-2);
+  cursor: pointer;
+}
+.ob-in .ob-efface svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+.ob-familles {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  scroll-padding-inline: 32px;
+  margin: -4px -32px;
+  padding: 4px 32px;
+}
+.ob-familles::-webkit-scrollbar {
+  display: none;
+}
+.ob-outils {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.ob-outils.ob-filtre {
+  min-height: 184px;
+  align-content: start;
+}
+.ob-outil {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  height: 88px;
+  margin: 0;
+  padding: 8px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ob-fond);
+  font: 400 13px/1.2 var(--font-poppins), sans-serif;
+  color: var(--ob-encre);
+  text-align: center;
+  cursor: pointer;
+  /* « Toutes » en montre plus de mille sept cents : celles hors de la vue ne sont pas dessinées. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 88px;
+  transition:
+    background-color 0.18s var(--ob-ease-out),
+    color 0.18s var(--ob-ease-out);
+}
+.ob-outil:hover {
+  background: var(--ob-survol);
+}
+/* L'outil choisi : fond bleu clair plein, nom en 500 ; ni contour ni coche. */
+.ob-outil[aria-checked="true"],
+.ob-outil[aria-checked="true"]:hover {
+  background: var(--ob-choisi);
+}
+.ob-outil[aria-checked="true"] .ob-nom > span {
+  font-weight: 500;
+}
+/* Le plafond atteint : les autres tuiles attendent. */
+.ob-outil[aria-disabled="true"],
+.ob-outil[aria-disabled="true"]:hover {
+  cursor: default;
+  background: var(--ob-eteint);
+  color: var(--ob-texte-eteint);
+}
+/* La largeur du nom en 500 est réservée : le choix ne fait rien bouger. Deux lignes au plus. */
+.ob-outil .ob-nom {
+  display: grid;
+  justify-items: center;
+  max-width: 100%;
+}
+.ob-outil .ob-nom > span,
+.ob-outil .ob-nom::after {
+  grid-area: 1 / 1;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.ob-outil .ob-nom::after {
+  content: attr(data-t);
+  font-weight: 500;
+  visibility: hidden;
+}
+.ob-outil .ob-lg {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+}
+.ob-outil .ob-lg b {
+  font-size: 13px;
+  font-weight: 600;
+}
+/* Aucun résultat : le texte au milieu de la hauteur de la grille, qui ne change pas. */
+.ob-vide-res.ob-haut {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 184px;
+  padding: 0;
+  font-size: 14px;
+}
+
+/* « + Autre règle » : la puce blanche, liseré d'un point. */
+.ob-puce.ob-plus {
+  background: var(--ob-carte);
+  box-shadow: inset 0 0 0 1px var(--ob-trait);
+  color: var(--ob-texte-2);
+}
+.ob-puce.ob-plus svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+
 /* Sous 960 px (60 + 280 + 40 + 520 + 60), la liste et la colonne ne tiennent plus côte à côte : la mise en page du téléphone. */
 @media (max-width: 959px) {
   .ob-opts {
@@ -817,6 +993,19 @@ textarea.ob-in.ob-zone {
   }
   .ob-masc {
     gap: 8px;
+  }
+  .ob-familles {
+    scroll-padding-inline: 16px;
+    margin: -4px -16px;
+    padding: 4px 16px;
+  }
+  .ob-outils {
+    gap: 6px;
+  }
+  .ob-outil {
+    height: 80px;
+    font-size: 12px;
+    contain-intrinsic-size: auto 80px;
   }
   .ob-masc button {
     font-size: 12px;
@@ -913,6 +1102,9 @@ textarea.ob-in.ob-zone {
   }
   .ob-btn:active {
     transform: none;
+  }
+  .ob-outil {
+    transition: none;
   }
   .ob-coche,
   .ob-case > b svg,
