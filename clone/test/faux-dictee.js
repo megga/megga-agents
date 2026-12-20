@@ -23,8 +23,9 @@ export default {
       mode = (await r.json()).mode;
       return json({ ok: true });
     }
-    journal.push({ methode: r.method, hote: u.host, chemin: u.pathname, requete: Object.fromEntries(u.searchParams), cle: r.headers.get("xi-api-key") });
-    if (r.method !== "POST" || u.pathname !== "/v1/single-use-token/realtime_scribe") return json({ detail: "introuvable" }, 404);
+    journal.push({ methode: r.method, hote: u.host, chemin: u.pathname, requete: Object.fromEntries(u.searchParams), entetes: Object.fromEntries(r.headers) });
+    // Le chemin demandé est noté et relu par les essais (ADRESSE_JETON) : il n'est pas répété ici.
+    if (r.method !== "POST") return json({ detail: "introuvable" }, 404);
     // La porte ne doit jamais relayer ce corps : il porte un texte reconnaissable que les essais cherchent dans la réponse.
     if (mode === "panne") return json({ detail: "secret-du-service" }, 500);
     if (mode === "sans-jeton") return json({ detail: "secret-du-service" });

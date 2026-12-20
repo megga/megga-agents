@@ -87,7 +87,7 @@ Dans le cloud, le clone est **toujours allumé**, quelle que soit l'offre : les 
 | WhatsApp, message de modèle « utilitaire » (le point du jour) | 0,03 $ en France ; payant même dans la fenêtre de 24 h depuis le 01.10.2026 | tableaux tiers d'octobre 2026, à confirmer sur [la grille de Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing) |
 | Composio | 4 $ pour 1 000 appels au-delà du forfait (3 $ par Sessions) ; forfait Pro à 29 $ pour 50 000 appels | changement de prix d'août 2026, à confirmer sur [composio.dev/pricing](https://composio.dev/pricing) |
 | Transcription d'un vocal reçu | environ 0,01 $ la minute | hypothèse |
-| Dictée de l'onboarding (transcription en direct, Scribe v2 Realtime) | 0,22 $ l'heure, facturé à la seconde sans minimum, sur l'audio envoyé ; au plus 300 s par titulaire et par jour, soit 0,018 $ | [page de prix](https://elevenlabs.io/pricing/api), lue le 20.12.2026 ; `src/porte/dictee.ts`, `PRIX_MICRO_PAR_S` |
+| Dictée de l'onboarding (transcription en direct) | 0,22 $ l'heure, facturé à la seconde sans minimum, sur l'audio envoyé ; au plus 300 s par titulaire et par jour, soit 0,018 $ | page de prix du service, lue le 20.12.2026 ; `src/porte/dictee.ts`, `PRIX_MICRO_PAR_S` |
 | Appel téléphonique (voix et ligne) | environ 0,12 $ la minute | hypothèse, à chiffrer en C7 |
 | Avatar vidéo | environ 1 $ la minute | hypothèse, à chiffrer en C9 |
 | Infrastructure (instance, base, fichiers, clés) | environ 0,08 $ par titulaire actif et par mois, 0,01 $ endormi (calculs gardés à 0,10 $) | [13-architecture-mondiale.md](13-architecture-mondiale.md) |

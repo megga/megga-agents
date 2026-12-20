@@ -104,9 +104,9 @@ export interface Env {
    * La clé du service de transcription en direct, pour la dictée de l'onboarding (POST /dictee/jeton, src/porte/dictee.ts) :
    * la porte la garde et ne donne au navigateur qu'un jeton à usage unique. Absente, la dictée répond 503, rien n'est réservé.
    */
-  ELEVENLABS_CLE?: string;
-  /** Pour les essais seulement : le faux service de transcription (test/faux-elevenlabs.js). En ligne, absent. */
-  ELEVENLABS_API?: Fetcher;
+  DICTEE_CLE?: string;
+  /** Pour les essais seulement : le faux service de transcription (test/faux-dictee.js). En ligne, absent. */
+  DICTEE_API?: Fetcher;
   CLE_ADMIN: string;
   /** Le jeton de la console (app.megga.ai), seule à faire naître un titulaire et à lui ouvrir une session. */
   CLE_CONSOLE?: string;

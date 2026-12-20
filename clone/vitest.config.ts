@@ -80,7 +80,7 @@ export default defineConfig(async () => ({
           APPLICATIONS_ESSAI_SORTIE_A: { name: "megga-clone-applications-sortie", entrypoint: "ApplicationsA" },
           ...(PAIEMENT ? { STRIPE_API: "faux-stripe" } : {}),
           // Le faux service de la dictée (src/porte/dictee.ts) : la porte n'appelle jamais le vrai en essai.
-          ELEVENLABS_API: "faux-elevenlabs",
+          DICTEE_API: "faux-dictee",
         },
         // La liaison send_email de wrangler.jsonc est remplacée par le faux envoi ci-dessus, qui note ce qui partirait.
         email: { send_email: [] },
@@ -182,7 +182,7 @@ export default defineConfig(async () => ({
           { name: "faux-modeles", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "faux-modeles", OUTILS_EPINGLES } },
           { name: "garde-sortie", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "garde-sortie", OUTILS_EPINGLES } },
           { name: "faux-stripe", modules: true, scriptPath: "./test/faux-stripe.js", ...COMPAT },
-          { name: "faux-elevenlabs", modules: true, scriptPath: "./test/faux-elevenlabs.js", ...COMPAT },
+          { name: "faux-dictee", modules: true, scriptPath: "./test/faux-dictee.js", ...COMPAT },
         ],
       },
     }),

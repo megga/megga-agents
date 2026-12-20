@@ -1,7 +1,7 @@
 // La dictée de l'onboarding (« Que faites-vous dans la vie ? », migrations/0012_dictees.sql) : POST /dictee/jeton donne au
-// navigateur un jeton à usage unique de la transcription en direct, et l'adresse WebSocket qui le porte. Le navigateur parle
-// ensuite seul au service : la porte ne voit ni la voix ni le texte. La clé reste dans la porte (ELEVENLABS_CLE), comme
-// STRIPE_CLE ; le jeton n'est jamais gardé ni écrit au journal, le corps d'une réponse du service non plus.
+// navigateur un jeton à usage unique du service de transcription en direct, et l'adresse WebSocket qui le porte. Le
+// navigateur parle ensuite seul au service : la porte ne voit ni la voix ni le texte. La clé reste dans la porte
+// (DICTEE_CLE), comme STRIPE_CLE ; le jeton n'est jamais gardé ni écrit au journal, le corps d'une réponse du service non plus.
 //
 // Chaque jeton réserve sa durée entière dans l'annuaire avant d'être demandé, sous deux plafonds sur 24 heures glissantes :
 // par titulaire et par adresse. La réservation est une seule écriture (INSERT ... SELECT) : des demandes simultanées ne
@@ -9,7 +9,7 @@
 
 import type { Env } from "../env";
 import { hmac } from "../titulaire/chiffrement";
-import { adresseClient, cleAdresse } from "./debit";
+import { adresseDe, cleAdresse } from "./debit";
 
 /** Les secondes données à un titulaire sur 24 heures glissantes. */
 export const PLAFOND_COMPTE_S = 300;
@@ -21,27 +21,31 @@ export const FENETRE_MS = 24 * 3600_000;
 export const MINIMUM_S = 10;
 /** Le plus qu'un jeton accorde, et la durée demandée par défaut : 5 minutes de session. */
 export const MAXIMUM_S = 300;
-/** La réponse du service, en 10 secondes au plus (noyau/dictee.py, JETON_DELAI_S). */
+/** La réponse du service, en 10 secondes au plus. */
 export const DELAI_MS = 10_000;
 /**
- * Le prix de la transcription en direct (Scribe v2 Realtime) : 0,22 $ l'heure, facturé à la seconde sans minimum, sur l'audio
- * envoyé. Source : https://elevenlabs.io/pricing/api, lue le 20.12.2026. En millionièmes de dollar par seconde, comme les
- * coûts du relevé : 220 000 / 3 600.
+ * Le prix de la transcription en direct : 0,22 $ l'heure, facturé à la seconde sans minimum, sur l'audio envoyé (la page de
+ * prix du service, lue le 20.12.2026 ; docs/clone-agent/10-tarifs.md). En millionièmes de dollar par seconde, comme les coûts
+ * du relevé : 220 000 / 3 600.
  */
 export const PRIX_MICRO_PAR_S = 220_000 / 3600;
 
-const SERVICE = "https://api.elevenlabs.io";
-/** Le jeton rendu par le service : sa forme, vérifiée avant d'entrer dans l'adresse (noyau/dictee.py, FORME_JETON). */
+/** Où la porte demande un jeton, et l'en-tête qui porte la clé. */
+export const ADRESSE_JETON = "https://api.elevenlabs.io/v1/single-use-token/realtime_scribe";
+export const ENTETE_CLE = "xi-api-key";
+/** L'adresse WebSocket où le navigateur ouvre la session, et ses réglages : modèle, son en PCM 16 kHz, fin de phrase à la voix. */
+export const ADRESSE_SESSION = "wss://api.elevenlabs.io/v1/speech-to-text/realtime";
+const REGLAGES_SESSION = { model_id: "scribe_v2_realtime", audio_format: "pcm_16000", commit_strategy: "vad" };
+/** Le jeton rendu par le service : sa forme, vérifiée avant d'entrer dans l'adresse. */
 const FORME_JETON = /^[A-Za-z0-9_-]{8,200}$/;
 
 export type Dictee =
   | { statut: 200; corps: { jeton: string; adresse: string; secondes: number; reste: { compte: number; adresse: number } } }
   | { statut: 400 | 403 | 429 | 502 | 503; corps: Record<string, unknown> };
 
-/** L'adresse WebSocket de la session, jeton compris (noyau/dictee.py, adresse). */
+/** L'adresse WebSocket de la session, jeton compris. */
 export function adresseSession(jeton: string): string {
-  const q = new URLSearchParams({ model_id: "scribe_v2_realtime", audio_format: "pcm_16000", commit_strategy: "vad", token: jeton });
-  return `wss://api.elevenlabs.io/v1/speech-to-text/realtime?${q}`;
+  return `${ADRESSE_SESSION}?${new URLSearchParams({ ...REGLAGES_SESSION, token: jeton })}`;
 }
 
 /** Les secondes demandées : absentes, le maximum ; un nombre est ramené entre le minimum et le maximum ; le reste, refusé. */
@@ -64,12 +68,12 @@ function reprise(lignes: { le: number; secondes: number }[], plafond: number): n
 
 /** Le jeton du service, ou null : injoignable, délai dépassé, statut d'erreur, réponse sans jeton de la bonne forme. */
 async function demanderJeton(env: Env, cle: string, secondes: number, delaiMs: number): Promise<string | null> {
-  // Pour les essais seulement : le faux service (test/faux-elevenlabs.js). En ligne, absent : la porte parle au vrai.
-  const appel = env.ELEVENLABS_API ? (u: string, i: RequestInit) => env.ELEVENLABS_API!.fetch(u, i) : fetch;
+  // Pour les essais seulement : le faux service (test/faux-dictee.js). En ligne, absent : la porte parle au vrai.
+  const appel = env.DICTEE_API ? (u: string, i: RequestInit) => env.DICTEE_API!.fetch(u, i) : fetch;
   try {
-    const r = await appel(`${SERVICE}/v1/single-use-token/realtime_scribe?max_session_duration_seconds=${secondes}`, {
+    const r = await appel(`${ADRESSE_JETON}?max_session_duration_seconds=${secondes}`, {
       method: "POST",
-      headers: { "xi-api-key": cle },
+      headers: { [ENTETE_CLE]: cle },
       signal: AbortSignal.timeout(delaiMs),
     });
     if (r.status >= 400) {
@@ -105,12 +109,13 @@ export async function jeton(
   o: { maintenant?: number; delaiMs?: number } = {},
 ): Promise<Dictee> {
   const maintenant = o.maintenant ?? Date.now();
-  const cle = env.ELEVENLABS_CLE;
+  const cle = env.DICTEE_CLE;
   if (!cle) return { statut: 503, corps: { erreur: "dictée indisponible", code: "sans_cle" } };
   // Un clone coupé par MEGGA, ou la coupure générale (docs/clone-agent/22) : la dictée s'arrête comme le reste.
   if (coupe || env.COUPURE_GENERALE === "1") return { statut: 403, corps: { erreur: "dictée coupée", code: "coupe" } };
-  // L'adresse vue par Cloudflare (src/porte/debit.ts). Hors essai, sans elle, rien : le plafond de l'adresse ne se compterait pas.
-  const vue = adresseClient(r) ?? (env.MODE === "essai" ? "essai" : null);
+  // L'adresse relayée par la console, ou celle vue par Cloudflare (src/porte/debit.ts, adresseDe). Hors essai, sans elle,
+  // rien : le plafond de l'adresse ne se compterait pas.
+  const vue = (await adresseDe(env, r)) ?? (env.MODE === "essai" ? "essai" : null);
   if (!vue) {
     console.log(JSON.stringify({ porte: "dictee-sans-adresse" }));
     return { statut: 400, corps: { erreur: "requête refusée", code: "sans_adresse" } };

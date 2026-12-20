@@ -107,7 +107,7 @@
   // Secrets (clone/secrets.sh, docs/clone-agent/15-deploiement.md) : CLE_SESSION, CLE_ANNUAIRE, CLE_ZONE_EUROPE, CLE_ADMIN,
   // CLE_CONSOLE ; plus tard, CLE_ZONE_ETATS_UNIS (zone fermée). Le paiement (lot 3 de l'audit) : STRIPE_SIGNATURE (le secret du
   // point d'arrivée des événements) et STRIPE_CLE (la clé restreinte du clone), posés par Julien, jamais copiés ailleurs.
-  // La dictée de l'onboarding (src/porte/dictee.ts) : ELEVENLABS_CLE, la clé de la transcription en direct, posée par Julien ;
+  // La dictée de l'onboarding (src/porte/dictee.ts) : DICTEE_CLE, la clé de la transcription en direct, posée par Julien ;
   // absente, la dictée répond 503.
   // Les listes des titulaires d'essai (15.12.2026) : COMPOSIO_TITULAIRES, APPLICATIONS_CLE_TITULAIRES, RESTAURATION_TITULAIRES
   // et PAIEMENT_TEST_TITULAIRES, des identifiants opaques séparés par des virgules. Ce sont des secrets pour que le dépôt

@@ -8,7 +8,7 @@
 // dans le compte Cloudflare.
 
 import type { Env } from "../env";
-import { hmac } from "../titulaire/chiffrement";
+import { egal, hmac } from "../titulaire/chiffrement";
 
 /** La clé d'une adresse : IPv4 entière, IPv6 réduite à son préfixe /64 (un client en change à chaque requête). */
 export function cleAdresse(adresse: string): string {
@@ -28,7 +28,7 @@ export function cleAdresse(adresse: string): string {
  * d'Internet. Un appel par liaison de service n'en a pas : il ne doit jamais passer par ces routes publiques.
  */
 export async function parAdresse(env: Env, r: Request): Promise<"passe" | "trop" | "sans-adresse"> {
-  const adresse = adresseClient(r);
+  const adresse = await adresseDe(env, r);
   if (!adresse) return env.MODE === "essai" ? "passe" : "sans-adresse";
   return (await env.DEBIT_ADRESSE.limit({ key: await hmac(env.CLE_ANNUAIRE, `adresse:${cleAdresse(adresse)}`) })).success ? "passe" : "trop";
 }
@@ -44,6 +44,42 @@ export function adresseClient(r: Request): string | null {
   const premier = Number(ip?.match(/^(\d{1,3})\.\d{1,3}\.\d{1,3}\.\d{1,3}$/)?.[1]);
   if (ip && premier >= 240 && premier <= 255) return r.headers.get("cf-connecting-ipv6") ?? ip;
   return ip;
+}
+
+/**
+ * L'adresse du client relayée par la console (console/src/lib/clone.ts), qui appelle la porte depuis son serveur : vue de la
+ * porte, cf-connecting-ip est alors l'adresse de ce serveur, la même pour tous. L'en-tête ENTETE_ADRESSE n'est cru qu'avec le
+ * jeton de la console (CLE_CONSOLE) dans ENTETE_CONSOLE, comparé en temps constant ; sinon, ou mal formé, il est ignoré sans
+ * erreur ni journal, et l'adresse vue sert.
+ */
+export const ENTETE_ADRESSE = "x-megga-adresse-client";
+export const ENTETE_CONSOLE = "x-megga-console";
+
+/** Une adresse IPv4 ou IPv6 bien formée, telle quelle (IPv6 en minuscules) ; null sinon. */
+export function adresseValide(v: string | null | undefined): string | null {
+  const a = (v ?? "").trim();
+  if (!a || a.length > 45) return null;
+  const quatre = a.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (quatre) return quatre.slice(1).every((o) => Number(o) <= 255 && (o === "0" || !o.startsWith("0"))) ? a : null;
+  if (!a.includes(":") || !/^[0-9a-fA-F:.]+$/.test(a)) return null;
+  try {
+    new URL(`http://[${a}]/`);
+    return a.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/** L'adresse du client : celle que la console relaie, si son jeton l'accompagne ; sinon celle que Cloudflare a vue. */
+export async function adresseDe(env: Env, r: Request): Promise<string | null> {
+  const relayee = r.headers.get(ENTETE_ADRESSE);
+  const jeton = r.headers.get(ENTETE_CONSOLE);
+  const cle = env.CLE_CONSOLE;
+  if (relayee !== null && jeton && cle && cle.length >= 32 && egal(await hmac(cle, jeton), await hmac(cle, cle))) {
+    const a = adresseValide(relayee);
+    if (a) return a;
+  }
+  return adresseClient(r);
 }
 
 export async function parTitulaire(env: Env, titulaire: string): Promise<boolean> {
