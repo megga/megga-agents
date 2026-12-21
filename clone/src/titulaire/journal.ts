@@ -18,7 +18,7 @@
 
 import { AGENDA, MAIL } from "../../commun/relais";
 import { GESTES, gesteDe, nomTiers } from "../../commun/gestes";
-import { toutesLesEtapes, workflowDe } from "../../commun/workflows";
+import { nomDuWorkflow, toutesLesEtapes, workflowDe } from "../../commun/workflows";
 import { normaliser } from "./autonomie";
 import { debutDuJour } from "./conversations";
 import { piecesVues } from "./documents";
@@ -131,9 +131,10 @@ type Tache = {
   raison: string | null;
 };
 const COLONNES = "id, origine, etat, cree_le, cause_c, exterieur, masques, services, agent, parent, trace, arret_le, raison";
-type Episode = { id: number; tache: string; domaine: string; genre: string; resume_c: string; resultat: string; le: number; raison_c: string | null };
+/** etape (lot J2, schéma 33) : l'étape de workflow notée à la source (commun/workflows.ts, etapeDuJournal) ; NULL hors workflow et avant. */
+type Episode = { id: number; tache: string; domaine: string; genre: string; resume_c: string; resultat: string; le: number; raison_c: string | null; etape: string | null };
 type Sortie = { id: number; episode: number; genre: string; etat: string; part_le: number; essais: number };
-type Proposition = { id: number; tache: string; domaine: string; genre: string; outil: string; entree_c: string | null; cree_le: number; expire_le: number };
+type Proposition = { id: number; tache: string; domaine: string; genre: string; outil: string; entree_c: string | null; cree_le: number; expire_le: number; etape: string | null };
 type Workflow = { id: string; workflow: string; etat: string };
 type Cause = { genre: "demande"; texte: string } | { genre: "mail"; ref: number } | { genre: "mission"; ref: number } | { genre: "routine" };
 type Vivante = { cours: "marche" | "attend"; attend?: "validation" | "question" | "connexion" };
@@ -396,14 +397,14 @@ class Lecteur {
     }
     const ids = taches.map((t) => t.id);
     const episodes = this.parPaquets(ids, (l, p) =>
-      this.m.sql<Episode>(`SELECT id, tache, domaine, genre, resume_c, resultat, le, raison_c FROM episodes WHERE tache IN (${l}) ORDER BY id`, ...p),
+      this.m.sql<Episode>(`SELECT id, tache, domaine, genre, resume_c, resultat, le, raison_c, etape FROM episodes WHERE tache IN (${l}) ORDER BY id`, ...p),
     ).sort((a, b) => a.id - b.id);
     const sorties = this.parPaquets(
       episodes.map((e) => e.id),
       (l, p) => this.m.sql<Sortie>(`SELECT id, episode, genre, etat, part_le, essais FROM sorties WHERE episode IN (${l}) ORDER BY id`, ...p),
     );
     const propositions = this.parPaquets(ids, (l, p) =>
-      this.m.sql<Proposition>(`SELECT id, tache, domaine, genre, outil, entree_c, cree_le, expire_le FROM a_valider WHERE tache IN (${l}) AND etat = 'en_attente' ORDER BY id`, ...p),
+      this.m.sql<Proposition>(`SELECT id, tache, domaine, genre, outil, entree_c, cree_le, expire_le, etape FROM a_valider WHERE tache IN (${l}) AND etat = 'en_attente' ORDER BY id`, ...p),
     );
     const workflows = tri ? [] : this.parPaquets(ids, (l, p) => this.m.sql<Workflow>(`SELECT id, workflow, etat FROM workflows WHERE id IN (${l})`, ...p));
     let le = 0;
@@ -734,17 +735,17 @@ class Lecteur {
   }
 
   /**
-   * Les clés des actions d'un workflow, une par étape du graphe (« workflow:relance-facture:envoi ») : l'étape dont l'outil
-   * mène à celui de l'action (workflows.gesteDeLaProposition) ; deux étapes du même outil se prennent dans l'ordre, la
-   * dernière gardant les suivantes (une boucle). Le nom du workflow est celui du catalogue, sans le spécialiste qui en a une
-   * copie : une seule clé pour une même étape partagée.
+   * Les clés des actions d'un workflow d'avant le schéma 33, une par étape du graphe (« workflow:relance-facture:envoi »),
+   * devinées : l'étape dont l'outil mène à celui de l'action (workflows.gesteDeLaProposition) ; deux étapes du même outil se
+   * prennent dans l'ordre, la dernière gardant les suivantes (une boucle). Depuis, l'étape est notée sur l'action elle-même
+   * (episodes.etape, a_valider.etape). Le nom du workflow est celui du catalogue, sans le spécialiste qui en a une copie : une
+   * seule clé pour une même étape partagée.
    */
   private clesDuWorkflow(w: Workflow, actions: { outil: string; t: number; ref: string }[]): { nom: string | null; cles: Map<string, string> } {
     const cles = new Map<string, string>();
     const g = workflowDe(w.workflow);
     if (!g) return { nom: null, cles };
-    const prefixe = `${g.metadata.specialiste}.`;
-    const nom = g.id.startsWith(prefixe) ? g.id.slice(prefixe.length) : g.id;
+    const nom = nomDuWorkflow(g);
     const outils = toutesLesEtapes(g).flatMap((x) => (x.type === "tool" ? [{ id: x.id, toolId: x.toolId }] : []));
     const rangs = new Map<string, number>();
     for (const a of [...actions].sort((x, y) => x.t - y.t)) {
@@ -772,10 +773,21 @@ class Lecteur {
       const blanc = r.indexOf(" ");
       lus.set(e.id, { outil: blanc < 0 ? r : r.slice(0, blanc), entree: blanc < 0 ? {} : objet(r.slice(blanc + 1)) });
     }
-    // Les clés des étapes de chaque workflow de l'arbre.
+    // Les clés des étapes de chaque workflow de l'arbre : l'étape notée sur l'action (schéma 33), gardée même quand la ligne du
+    // workflow est effacée. Une tâche dont une action porte son étape a été menée depuis : ses actions sans étape n'en sont
+    // d'aucune (une identité du compte lue, workflows.lireIdentite) et gardent la clé de leur outil. Sinon, un workflow d'avant :
+    // ses clés sont devinées (clesDuWorkflow).
     const clesWorkflow = new Map<string, string>();
     const nomsWorkflow = new Map<string, string | null>();
+    const notees = new Set([...a.episodes, ...a.propositions].flatMap((x) => (x.etape ? [x.tache] : [])));
+    for (const e of a.episodes) if (e.etape) clesWorkflow.set(`e${e.id}`, `workflow:${e.etape}`);
+    for (const p of a.propositions) if (p.etape) clesWorkflow.set(`p${p.id}`, `workflow:${p.etape}`);
     for (const w of a.workflows) {
+      if (notees.has(w.id)) {
+        const g = workflowDe(w.workflow);
+        nomsWorkflow.set(w.id, g ? nomDuWorkflow(g) : null);
+        continue;
+      }
       const actions = [
         ...a.episodes.filter((e) => e.tache === w.id).map((e) => ({ outil: lus.get(e.id)?.outil ?? "", t: e.le, ref: `e${e.id}` })),
         ...a.propositions.filter((p) => p.tache === w.id).map((p) => ({ outil: p.outil, t: p.cree_le, ref: `p${p.id}` })),

@@ -1282,3 +1282,20 @@ export const copieDuClone = (g: Graphe): boolean => {
 export function workflowDe(id: string): Graphe | null {
   return WORKFLOWS.get(id) ?? null;
 }
+
+/** Le nom d'un workflow sans le spécialiste qui en a une copie (« relance-facture ») : un seul nom pour un workflow partagé. */
+export const nomDuWorkflow = (g: Graphe): string => {
+  const prefixe = `${g.metadata.specialiste}.`;
+  return g.id.startsWith(prefixe) ? g.id.slice(prefixe.length) : g.id;
+};
+
+/**
+ * L'étape d'un workflow notée sur ce qu'elle écrit au journal (lot J2, episodes.etape et a_valider.etape) : « <nom du
+ * workflow>:<étape> », deux identifiants du catalogue, rien d'autre ; null pour un workflow ou une étape qu'il ne connaît pas.
+ */
+export function etapeDuJournal(workflow: string, etape: string): string | null {
+  const g = workflowDe(workflow);
+  if (!g || !toutesLesEtapes(g).some((e) => e.id === etape)) return null;
+  const nom = nomDuWorkflow(g);
+  return nomSur(nom) && nomSur(etape) ? `${nom}:${etape}` : null;
+}

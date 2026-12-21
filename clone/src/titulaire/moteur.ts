@@ -803,6 +803,9 @@ export async function executerOutil(
   liensDuTitulaire?: readonly string[],
   corpsPremier = false,
   extraits?: readonly Extrait[],
+  // L'étape de workflow qui mène l'appel (lot J2, commun/workflows.ts, etapeDuJournal), posée par l'interprète seul : notée
+  // sur l'épisode ou la proposition qu'il écrit. Absente hors d'une étape.
+  etape?: string | null,
 ): Promise<{ contenu: string; erreur?: boolean; lu?: boolean; changees?: true; issue?: IssueGeste; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
   if (!def) {
@@ -852,8 +855,8 @@ export async function executerOutil(
     if (!resultat) return;
     const cle = x instanceof RefusTiers ? "erreur_application" : x instanceof ReponseRefusee ? (MESSAGES_HORS_FORME.includes(x.message) ? "hors_forme" : "reponse_retiree") : "sans_reponse";
     m.sql(
-      "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, raison_c) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      tache, def.domaine, genre, resume, resultat, Date.now(), await causeChiffree(m, cle),
+      "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, raison_c, etape) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      tache, def.domaine, genre, resume, resultat, Date.now(), await causeChiffree(m, cle), etape ?? null,
     );
     m.compter(resultat === "echec" ? "tiers_echecs" : "actions_incertaines");
   };
@@ -1057,7 +1060,7 @@ export async function executerOutil(
     try {
       // L'identifiant d'une adresse Google (bloc G) : extrait par le pont avant le sas, posé par tiers.appeler sur une copie.
       contenu = await faire(m, a.nom, e, undefined, filtrer ? (t) => (brut = t) : undefined, coupeReponse, false, extraits);
-      m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
+      m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, etape) VALUES (?, ?, ?, ?, 'fait', ?, ?)", tache, def.domaine, genre, resume, Date.now(), etape ?? null);
       servi();
     } catch (x) {
       await incertaine(x, genre, resume);
@@ -1085,7 +1088,7 @@ export async function executerOutil(
     try {
       oublierNeuves(m);
       const contenu = await faire(m, a.nom, e);
-      m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
+      m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, etape) VALUES (?, ?, ?, ?, 'fait', ?, ?)", tache, def.domaine, genre, resume, Date.now(), etape ?? null);
       lier(m, m.dernier());
       m.compter(`actions_${genre}`);
       servi();
@@ -1138,7 +1141,7 @@ export async function executerOutil(
     // Arrêtée pendant le filtre, les destinataires, le contrôle ou le chiffrement : rien n'entre dans « À valider » (lot G).
     if (stop?.()) return arreteIci(a.nom);
     m.sql(
-      "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le, motif, noms_c) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le, motif, noms_c, etape) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       tache,
       def.domaine,
       genre,
@@ -1149,6 +1152,7 @@ export async function executerOutil(
       maintenant + VALIDITE_PROPOSITION_MS,
       motif,
       noms,
+      etape ?? null,
     );
     const id = m.dernier();
     await m.planifier("expiration", maintenant + VALIDITE_PROPOSITION_MS, { id });
@@ -1164,9 +1168,9 @@ export async function executerOutil(
   // sa cause (lot J2), la clé de la décision et sa règle.
   const { corps: _corps, ...sansCorps } = e;
   m.sql(
-    "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, raison_c) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, raison_c, etape) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     tache, def.domaine, genre, await m.c(`${a.nom} ${JSON.stringify(sansCorps)}`, "episodes:resume"), d.decision, Date.now(),
-    d.cle ? await causeChiffree(m, d.cle, d.regle) : null,
+    d.cle ? await causeChiffree(m, d.cle, d.regle) : null, etape ?? null,
   );
   return { contenu: `Not done: ${d.raison}`, action: { outil: a.nom, decision: d.decision, raison: d.raison } };
 }

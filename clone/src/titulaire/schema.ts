@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 32;
+export const VERSION_SCHEMA = 33;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -147,6 +147,10 @@ export const MIGRATIONS: Record<number, string[]> = {
     "ALTER TABLE taches ADD COLUMN raison TEXT",
     "ALTER TABLE sorties ADD COLUMN reste INTEGER",
   ],
+  // L'étape de workflow qui a écrit une action (lot J2), notée à la source pour que le Journal ne la devine plus : sur
+  // l'épisode, et sur la proposition dont le « oui », le « non » ou l'échéance l'y recopie. NULL pour les lignes d'avant, que le
+  // Journal relit par sa déduction d'avant (journal.ts, clesDuWorkflow) : rien à recopier. Aucun index : lue avec sa ligne.
+  33: ["ALTER TABLE episodes ADD COLUMN etape TEXT", "ALTER TABLE a_valider ADD COLUMN etape TEXT"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -225,6 +229,8 @@ export const PREUVES: [number, string, string][] = [
   [31, "episodes", "raison_c"],
   [31, "taches", "raison"],
   [31, "sorties", "reste"],
+  [32, "episodes", "etape"],
+  [32, "a_valider", "etape"],
 ];
 
 export const SCHEMA = `
@@ -340,10 +346,11 @@ CREATE TABLE IF NOT EXISTS documents_lus (tache TEXT NOT NULL, document INTEGER 
 -- La file « À valider » (C4.1). motif : pourquoi l'action attend (reglage, contenu, inconnu, engagement, premiere, ..., routine) ; seul
 -- « reglage » peut se valider en lot. entree_c est vidée dès que la proposition est close (le journal garde ce qui est parti).
 -- noms_c (sous-lot 26.6) : les noms lus avec les identifiants de ses arguments, pour l'aperçu ; vidés avec entree_c.
+-- etape (lot J2) : l'étape du workflow qui l'a proposée, comme episodes.etape ; recopiée sur l'épisode qui la tranche.
 CREATE TABLE IF NOT EXISTS a_valider (
   id INTEGER PRIMARY KEY, tache TEXT NOT NULL, domaine TEXT NOT NULL, genre TEXT NOT NULL, outil TEXT NOT NULL,
   entree_c TEXT NOT NULL, raison TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'en_attente', cree_le INTEGER NOT NULL, expire_le INTEGER NOT NULL,
-  motif TEXT, noms_c TEXT);
+  motif TEXT, noms_c TEXT, etape TEXT);
 -- Les sorties vers Google (C4.2) : ce que le clone fait vraiment chez Gmail ou dans l'agenda, confirmé par Google. genre :
 -- mail, archive, evenement, et (C4.2c) etiquette, modification, invitation ; etat : en_attente (un mail, dans sa fenêtre d'annulation), parti, annule, echec ; episode : la
 -- ligne du journal ; entree_c : le mail à envoyer, vidé dès qu'il est parti, annulé ou en échec ; externe, fil : chez Google ;
@@ -355,9 +362,11 @@ CREATE TABLE IF NOT EXISTS sorties (
   externe TEXT, fil TEXT, lien TEXT, essais INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, signature TEXT, reste INTEGER);
 -- raison_c (lot J2) : la cause d'un blocage ou d'un échec, en JSON ({ cle, regle?: { id, texte } }) : une clé d'une liste
 -- fermée, jamais le message d'un service tiers ; pour une règle, son texte au moment du blocage. Vidée après 30 jours (purges.ts).
+-- etape (lot J2) : l'étape de workflow qui a écrit l'action, « <workflow>:<étape> » (« relance-facture:envoi »), deux
+-- identifiants du catalogue et rien d'autre ; NULL hors workflow, et pour les lignes d'avant le schéma 33.
 CREATE TABLE IF NOT EXISTS episodes (
   id INTEGER PRIMARY KEY, tache TEXT, domaine TEXT NOT NULL, genre TEXT NOT NULL, resume_c TEXT NOT NULL,
-  resultat TEXT NOT NULL, distance REAL, le INTEGER NOT NULL, raison_c TEXT);
+  resultat TEXT NOT NULL, distance REAL, le INTEGER NOT NULL, raison_c TEXT, etape TEXT);
 -- La conversation du titulaire avec son clone (app, puis WhatsApp au lot C1.5c) : chaque message, chiffré. fil : 1 si
 -- l'échange peut être redonné au clone (sa tâche est partie vers l'extérieur, donc sans donnée de classe A). canal : app,
 -- whatsapp, ou accueil (l'onboarding, au début du même fil). cartes : ce que l'agent d'accueil a fait apparaître avec sa
