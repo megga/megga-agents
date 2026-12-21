@@ -298,6 +298,12 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
     m.sql(`DELETE FROM ${table} WHERE id = ?`, c.id);
     if (c.genre === "regle") {
       oublierTraduction(m, c.id);
+      // Les causes du Journal qui la citaient (lot J2, episodes.raison_c) : son texte et son numéro s'effacent avec elle, la
+      // clé reste. Au plus 30 jours de causes, par l'index partiel episodes_raison.
+      for (const e of m.sql<{ id: number; raison_c: string }>("SELECT id, raison_c FROM episodes WHERE raison_c IS NOT NULL")) {
+        const r = await m.d(e.raison_c, "episodes:raison").then((x) => JSON.parse(x) as { cle?: unknown; regle?: { id?: unknown } }, () => null);
+        if (r?.regle?.id === c.id) m.sql("UPDATE episodes SET raison_c = ? WHERE id = ?", await m.c(JSON.stringify({ cle: r.cle }), "episodes:raison"), e.id);
+      }
       // Une préférence apprise des retouches ne revient pas, ni de ces retouches ni d'autres.
       if (preference) await oublierPreference(m, c.id, await m.d(preference, "regles:texte"));
     }

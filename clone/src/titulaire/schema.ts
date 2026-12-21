@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 31;
+export const VERSION_SCHEMA = 32;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -139,6 +139,14 @@ export const MIGRATIONS: Record<number, string[]> = {
   // Le Portrait de l'onboarding (lot O5b) : la tâche d'un spécialiste coché devient une mission confiée à son agent (agents.id ;
   // NULL pour les missions d'avant, qui n'ont pas d'agent).
   31: ["ALTER TABLE missions ADD COLUMN agent INTEGER"],
+  // Le Journal du logiciel (lot J2) : la cause d'un blocage ou d'un échec, vidée après 30 jours (purges.ts) ; la clé de la fin
+  // d'une tâche qui n'a pas réussi ; ce qui restait de la fenêtre d'un mail tenu pendant la confirmation. NULL pour les lignes
+  // d'avant : rien à recopier. Les index episodes_raison et echanges_tache sont dans INDEX.
+  32: [
+    "ALTER TABLE episodes ADD COLUMN raison_c TEXT",
+    "ALTER TABLE taches ADD COLUMN raison TEXT",
+    "ALTER TABLE sorties ADD COLUMN reste INTEGER",
+  ],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -180,6 +188,11 @@ CREATE INDEX IF NOT EXISTS routines_proposees_conversation ON routines_proposees
 -- Les workflows d'un état, par ancienneté (plan 29, lot S9) : les perdus, les pauses trop longues, la purge des clos à 30 jours,
 -- les simultanés (workflows.ts).
 CREATE INDEX IF NOT EXISTS workflows_etat ON workflows (etat, maj_le);
+-- Les épisodes qui gardent une cause (lot J2) : la purge des causes à 30 jours (purges.ts) ne lit qu'eux, par identifiant.
+CREATE INDEX IF NOT EXISTS episodes_raison ON episodes (id) WHERE raison_c IS NOT NULL;
+-- Les échanges d'une tâche (lot J2) : le lien d'une ligne du Journal vers le message qui l'a lancée ; servent aussi la
+-- demande d'une reprise (instance.ts) et l'oubli des échanges d'un document ou d'un agent supprimé (conversations.ts).
+CREATE INDEX IF NOT EXISTS echanges_tache ON echanges (tache) WHERE tache IS NOT NULL;
 `;
 
 /**
@@ -209,6 +222,9 @@ export const PREUVES: [number, string, string][] = [
   [26, "routines", "titre_c"],
   [27, "a_valider", "noms_c"],
   [30, "missions", "agent"],
+  [31, "episodes", "raison_c"],
+  [31, "taches", "raison"],
+  [31, "sorties", "reste"],
 ];
 
 export const SCHEMA = `
@@ -271,11 +287,13 @@ CREATE TABLE IF NOT EXISTS questions (
 -- Le travail du clone. services : les applications que la tâche a utilisées (gmail, google_agenda, un service tiers), en
 -- JSON, pour la page Utilisation ; des identifiants seulement ; NULL pour une tâche d'avant ce suivi (schéma 15 et avant).
 -- agent : l'agent qui a mené la tâche (lot A du multi-agents) ; NULL pour le premier, le clone.
+-- raison (lot J2) : la clé de la fin d'une tâche qui n'a pas réussi (la passerelle en panne, la limite du jour, la pause,
+-- l'erreur du modèle, le motif d'un workflow, la panne d'une routine), d'une liste fermée ; aucune donnée du titulaire ; NULL sinon.
 CREATE TABLE IF NOT EXISTS taches (
   id TEXT PRIMARY KEY, origine TEXT NOT NULL, gamme TEXT NOT NULL, etat TEXT NOT NULL, fil_c TEXT,
   route TEXT, credits INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, cause_c TEXT,
   cout INTEGER NOT NULL DEFAULT 0, mission INTEGER, exterieur INTEGER NOT NULL DEFAULT 0, masques INTEGER NOT NULL DEFAULT 0,
-  services TEXT, agent INTEGER, parent TEXT, trace TEXT, arret_le INTEGER);
+  services TEXT, agent INTEGER, parent TEXT, trace TEXT, arret_le INTEGER, raison TEXT);
 -- La reprise d'une tâche du clone (lot C, reprise.ts), une ligne par tâche de départ : ce qu'elle attend (attend_c, chiffré :
 -- les numéros de la file « À valider », les services à connecter) et l'état figé de sa boucle (etat_c, chiffré : ce qu'elle a
 -- lu, sa route, les services ouverts, ses tours, sa dépense, ses délégations, la demande). Le fil reste dans taches.fil_c.
@@ -330,12 +348,16 @@ CREATE TABLE IF NOT EXISTS a_valider (
 -- mail, archive, evenement, et (C4.2c) etiquette, modification, invitation ; etat : en_attente (un mail, dans sa fenêtre d'annulation), parti, annule, echec ; episode : la
 -- ligne du journal ; entree_c : le mail à envoyer, vidé dès qu'il est parti, annulé ou en échec ; externe, fil : chez Google ;
 -- lien : vers l'objet chez Google, chiffré (il porte l'adresse du titulaire) ; signature : celle partie avec un mail.
+-- reste (lot J2) : ce qui restait de la fenêtre d'un mail quand son envoi a été tenu, le temps de la confirmation de
+-- l'annulation, en ms ; -1 quand il a été lâché depuis (il part à part_le) ; NULL quand l'envoi n'est pas tenu.
 CREATE TABLE IF NOT EXISTS sorties (
   id INTEGER PRIMARY KEY, episode INTEGER, genre TEXT NOT NULL, entree_c TEXT, part_le INTEGER NOT NULL, etat TEXT NOT NULL,
-  externe TEXT, fil TEXT, lien TEXT, essais INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, signature TEXT);
+  externe TEXT, fil TEXT, lien TEXT, essais INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, signature TEXT, reste INTEGER);
+-- raison_c (lot J2) : la cause d'un blocage ou d'un échec, en JSON ({ cle, regle?: { id, texte } }) : une clé d'une liste
+-- fermée, jamais le message d'un service tiers ; pour une règle, son texte au moment du blocage. Vidée après 30 jours (purges.ts).
 CREATE TABLE IF NOT EXISTS episodes (
   id INTEGER PRIMARY KEY, tache TEXT, domaine TEXT NOT NULL, genre TEXT NOT NULL, resume_c TEXT NOT NULL,
-  resultat TEXT NOT NULL, distance REAL, le INTEGER NOT NULL);
+  resultat TEXT NOT NULL, distance REAL, le INTEGER NOT NULL, raison_c TEXT);
 -- La conversation du titulaire avec son clone (app, puis WhatsApp au lot C1.5c) : chaque message, chiffré. fil : 1 si
 -- l'échange peut être redonné au clone (sa tâche est partie vers l'extérieur, donc sans donnée de classe A). canal : app,
 -- whatsapp, ou accueil (l'onboarding, au début du même fil). cartes : ce que l'agent d'accueil a fait apparaître avec sa

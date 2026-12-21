@@ -75,6 +75,7 @@ import { deposerPieces, type Jointes, lirePar, messageAvecPieces, piecesGardees 
 import type { PieceRecue, RefusPiece } from "../../commun/pieces";
 import { type Carte, OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
 import * as mains from "./mains";
+import * as journalJ2 from "./journal";
 import * as onboarding from "./onboarding";
 import * as portrait from "./portrait/calcul";
 import * as parrainage from "./parrainage";
@@ -2474,9 +2475,11 @@ export class Titulaire extends DurableObject<Env> {
       // second « oui », ou le lot, ne la rejoue jamais.
       if ((x as Error).message?.startsWith("incertain")) {
         validation.clore(m, id, "incertain");
+        // Sa cause (lot J2) : une clé, comme moteur.incertaine.
         m.sql(
-          "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'incertain', ?)",
+          "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, raison_c) VALUES (?, ?, ?, ?, 'incertain', ?, ?)",
           v.tache, v.domaine, v.genre, await m.c(`${v.outil} ${JSON.stringify(entree)}`, "episodes:resume"), Date.now(),
+          await m.c(JSON.stringify({ cle: "sans_reponse" }), "episodes:raison"),
         );
         m.compter("validations_incertaines");
         await reprise.apresDecision(m, v.tache);
@@ -2484,8 +2487,9 @@ export class Titulaire extends DurableObject<Env> {
       // Refusé par le serveur tiers : ses arguments sont partis, le journal le dit ; la proposition reste, rien n'est dit fait.
       if (x instanceof tiers.RefusTiers)
         m.sql(
-          "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'echec', ?)",
+          "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, raison_c) VALUES (?, ?, ?, ?, 'echec', ?, ?)",
           v.tache, v.domaine, v.genre, await m.c(`${v.outil} ${JSON.stringify(entree)}`, "episodes:resume"), Date.now(),
+          await m.c(JSON.stringify({ cle: "erreur_application" }), "episodes:raison"),
         );
       throw x;
     }
@@ -2534,15 +2538,57 @@ export class Titulaire extends DurableObject<Env> {
     return validation.journal(m);
   }
 
+  /**
+   * Le Journal par jour (lot J2, journal.ts) : une ligne par racine, ses étapes, le tri en un passage. Les mails perdus sont
+   * relancés comme pour journal().
+   */
+  async journalTaches(avant?: number, agent?: number) {
+    const m = this.m;
+    m.titulaire;
+    if (m.compte("SELECT COUNT(*) AS n FROM sorties WHERE etat = 'en_attente' AND genre = 'mail' AND part_le < ?", Date.now() - 120_000))
+      await this.enSerie(() => mains.relancerPerdus(m));
+    return journalJ2.page(m, { avant, agent });
+  }
+
+  /** La recherche du Journal (lot J2, journal.ts) : sur ce que les lignes montrent, jamais le corps d'un mail. */
+  async journalRecherche(q: string, avant?: number, agent?: number) {
+    const m = this.m;
+    m.titulaire;
+    return journalJ2.recherche(m, q, { avant, agent });
+  }
+
   /** Annuler un mail encore dans sa fenêtre d'annulation (lot C4.2), par sa ligne du journal. */
   async annulerEnvoi(episode: number): Promise<{ annule: true }> {
     const m = this.m;
     m.titulaire;
+    // Hors de la file, comme la tenue (lot J2) : un départ en attente derrière une longue tâche ne passe pas devant
+    // l'annulation que l'écran a promise ; enVol garde l'envoi déjà en route. Le texte s'efface ensuite, dans la file.
+    if (!mains.annuler(m, episode)) throw new Error("envoi introuvable ou déjà parti");
     return this.enSerie(async () => {
-      if (!mains.annuler(m, episode)) throw new Error("envoi introuvable ou déjà parti");
       await mains.oublierTexte(m, episode);
       return { annule: true as const };
     });
+  }
+
+  /**
+   * L'envoi d'un mail tenu pendant que la confirmation de son annulation est ouverte (lot J2, mains.tenir), rappelé par la
+   * console. Hors de la file : la tenue vaut tout de suite, même derrière une longue tâche.
+   */
+  async tenirEnvoi(episode: number): Promise<{ tenu: true; part: string }> {
+    const m = this.m;
+    m.titulaire;
+    const part = await mains.tenir(m, episode);
+    if (part === null) throw new Error("envoi introuvable ou déjà parti");
+    return { tenu: true as const, part: new Date(part).toISOString() };
+  }
+
+  /** « Laisser partir » (lot J2, mains.lacher) : l'envoi reprend le temps qui lui restait. Hors de la file, comme la tenue. */
+  async lacherEnvoi(episode: number): Promise<{ lache: true; part: string }> {
+    const m = this.m;
+    m.titulaire;
+    const part = await mains.lacher(m, episode);
+    if (part === null) throw new Error("envoi introuvable ou déjà parti");
+    return { lache: true as const, part: new Date(part).toISOString() };
   }
 
   async notifications() {

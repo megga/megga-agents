@@ -14,6 +14,7 @@ import { comptesBranches } from "./comptes";
 import { lireServices, logoTiers } from "./utilisation";
 import { sansFournisseur } from "../../commun/fournisseur";
 import { theme } from "./theme";
+import { GARDE } from "./purges";
 import { ETIQUETTE_CARTE_ADRESSE, fenetreCle, outilVuDehors } from "./tiers";
 import type { Magasin } from "./magasin";
 import type { Carte } from "./outils";
@@ -437,10 +438,12 @@ export async function exporter(m: Magasin) {
     agenda.push({ id: v.id, titre: await m.d(v.titre_c, "evenements:titre"), debut: v.debut, fin: v.fin, avec: v.avec_c ? JSON.parse(await m.d(v.avec_c, "evenements:avec")) : [] });
   // Chaque tâche. Son fil n'en sort pas : c'est le format interne des modèles (aucune technique nommée, docs/clone-agent/11),
   // et son contenu est déjà dans la conversation, le journal et les mails.
-  const taches = m.sql<{ id: string; origine: string; etat: string; credits: number; cree_le: number; services: string | null; agent: number | null }>("SELECT id, origine, etat, credits, cree_le, services, agent FROM taches ORDER BY cree_le").map((t) => ({
+  const taches = m.sql<{ id: string; origine: string; etat: string; credits: number; cree_le: number; services: string | null; agent: number | null; raison: string | null }>("SELECT id, origine, etat, credits, cree_le, services, agent, raison FROM taches ORDER BY cree_le").map((t) => ({
     id: t.id,
     origine: t.origine,
     etat: t.etat,
+    // La clé de la fin d'une tâche qui n'a pas réussi (lot J2).
+    ...(t.raison ? { raison: t.raison } : {}),
     credits: t.credits,
     le: new Date(t.cree_le).toISOString(),
     // Les applications que la tâche a utilisées (la page Utilisation).
@@ -448,6 +451,18 @@ export async function exporter(m: Magasin) {
     // L'agent qui l'a menée (lot A du multi-agents) : 1, le clone.
     agent: t.agent ?? 1,
   }));
+  // Les causes gardées 30 jours (lot J2, episodes.raison_c) : la clé d'un blocage ou d'un échec et, pour une règle, son texte au
+  // moment du blocage, même si la règle a été supprimée depuis. Par l'index partiel episodes_raison.
+  const causes = [];
+  for (const e of m.sql<{ id: number; raison_c: string }>("SELECT id, raison_c FROM episodes WHERE raison_c IS NOT NULL AND le >= ? ORDER BY id", Date.now() - GARDE.raisons)) {
+    let lu: unknown = null;
+    try {
+      lu = JSON.parse(await m.d(e.raison_c, "episodes:raison"));
+    } catch {
+      // Illisible : la cause ne sort pas.
+    }
+    if (lu && typeof lu === "object" && !Array.isArray(lu)) causes.push({ episode: e.id, ...(lu as Record<string, unknown>) });
+  }
   const connexions = m.sql<{ le: number }>("SELECT le FROM connexions ORDER BY id").map((c) => new Date(c.le).toISOString());
   const activite = await activiteDe(m, "ASC");
   const brouillons = [];
@@ -468,6 +483,7 @@ export async function exporter(m: Magasin) {
     portrait: await portrait(m),
     exemples,
     journal: await journal(m, -1),
+    causes,
     a_valider: await aValider(m),
     notifications: await notifications(m, -1),
     // Les conversations de tous les agents (lot F), chacune bornée à ECHANGES_GARDES : chaque échange avec son agent.

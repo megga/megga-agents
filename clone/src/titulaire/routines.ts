@@ -604,7 +604,8 @@ async function mener(m: Magasin, id: number, prevue: number, tache: Tache): Prom
   try {
     res = await executerTache(m, tache);
   } catch (x) {
-    // Des actions ont pu partir : la ligne de la tâche reste « en_cours », comme une tâche du clone en panne.
+    // Des actions ont pu partir. La tâche encore en cours (lot J2) : en échec, avec la clé de la panne d'une routine.
+    m.sql("UPDATE taches SET etat = 'echec', raison = 'routine_panne' WHERE id = ? AND etat = 'en_cours'", tache.id as string);
     m.compter("routines_pannes");
     console.log(JSON.stringify({ instance: "tache-en-panne", routine: true, genre: x instanceof Error ? x.name : "inconnue" }));
     await noter(m, id, prevue, "panne", tache.id as string);
