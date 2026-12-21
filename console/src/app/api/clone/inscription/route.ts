@@ -9,6 +9,7 @@ import { refusDeLOptionB, RegistreInjoignable } from "@/lib/donnees/recopie";
 import { codeValable, normaliserCode } from "@/lib/parrainage";
 import { estPays } from "@/lib/pays-clone";
 import { TC } from "@/lib/textes-clone";
+import { CORPS_ANONYME_MAX, lireJsonBorne } from "@/lib/corps";
 
 // L'inscription d'un clone (lot C1.4b), sur l'espace client. Dans cet ordre : le code reçu par courriel (le courriel est bien
 // à la personne), la naissance à la porte (rejouable : un même courriel retrouve le même titulaire), puis le compte (Better
@@ -43,7 +44,9 @@ export async function POST(requete: Request): Promise<Response> {
   if (!cloneBranche()) return refus(503, TC.erreurIndisponible);
   // Seulement depuis la console, comme toute écriture du clone.
   if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
-  const c = (await requete.json().catch(() => null)) as Record<string, unknown> | null;
+  const lu = await lireJsonBorne(requete, CORPS_ANONYME_MAX);
+  if (lu.tropGrand) return refus(413, TC.erreurChamps);
+  const c = lu.corps as Record<string, unknown> | null;
   if (!c || typeof c !== "object") return refus(400, TC.erreurChamps);
   const prenom = typeof c.prenom === "string" ? c.prenom.trim() : "";
   const courriel = typeof c.courriel === "string" ? c.courriel.trim().toLowerCase() : "";

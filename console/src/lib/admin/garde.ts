@@ -4,6 +4,7 @@ import { after, connection } from "next/server";
 import { cache } from "react";
 import { Refus } from "@/lib/agents";
 import { codeMailAttendu, PAGE_CODE_MAIL, session, sessionDe } from "@/lib/auth";
+import { type CorpsLu, lireJsonBorne } from "@/lib/corps";
 import { pret } from "@/lib/base";
 import type { Base } from "@/lib/donnees/base";
 import { exiger, exigerClient, peut, voitClient, type Acces } from "./acces";
@@ -61,9 +62,12 @@ export function origineAdmise(requete: Request, env: Record<string, string | und
 
 const lecture = (requete: Request) => requete.method === "GET" || requete.method === "HEAD";
 
-async function lireCorps(requete: Request): Promise<unknown> {
-  return lecture(requete) ? null : requete.json().catch(() => null);
+/** Le corps d'une écriture, 1 Mio au plus (lib/corps.ts) : il est lu avant de savoir si le compte est membre. */
+async function lireCorps(requete: Request): Promise<CorpsLu> {
+  return lecture(requete) ? { corps: null, tropGrand: false } : lireJsonBorne(requete);
 }
+
+const refusTropGrand = () => Response.json({ erreur: TA.corpsTropGrand }, { status: 413 });
 
 /** Un refus en JSON : sa phrase, et pour un refus de l'atelier, ses messages champ par champ (ErreursChamps). */
 function reponseRefus(e: Refus): Response {
@@ -148,7 +152,9 @@ function gardeDe<P extends Record<string, string>>(
     if (codeMailAttendu(s)) return Response.json({ erreur: TA.codeMailAttendu }, { status: 401 });
     const db = await pret();
     const params = await ctx.params;
-    const corps = await lireCorps(requete);
+    const lu = await lireCorps(requete);
+    if (lu.tropGrand) return refusTropGrand();
+    const corps = lu.corps;
     let membre = false; // un non-membre (404) ne laisse rien au journal : l'inscription est ouverte, le journal ne doit pas grossir de ses appels
     let precis: { detail: unknown } | null = null;
     const detail = () => (precis ? precis.detail : regle.detail ? regle.detail(corps, params) : corps);
@@ -177,7 +183,7 @@ function gardeDe<P extends Record<string, string>>(
  */
 export function gardeSession<P extends Record<string, string>>(
   regle: { action: string; detail: (corps: unknown) => unknown },
-  traiter: (c: { compte: Compte; params: P; corps: unknown; db: Base }) => Promise<unknown>,
+  traiter: (c: { compte: Compte; params: P; corps: unknown; db: Base; session: { token?: string; forteLe?: unknown } }) => Promise<unknown>,
 ): Gestionnaire<P> {
   return marquer<P>(async (requete, ctx) => {
     await connection(); // à la requête seulement, jamais pré-rendue à la construction
@@ -185,11 +191,13 @@ export function gardeSession<P extends Record<string, string>>(
     if (!s) return Response.json({ erreur: TA.connectezVous }, { status: 401 });
     const db = await pret();
     const params = await ctx.params;
-    const corps = await lireCorps(requete);
+    const lu = await lireCorps(requete);
+    if (lu.tropGrand) return refusTropGrand();
+    const corps = lu.corps;
     const compte = { id: s.user.id, email: s.user.email, name: s.user.name };
     return issue(async () => {
       if (!lecture(requete) && !origineAdmise(requete)) throw new Refus(403, TA.origineRefusee);
-      return traiter({ compte, params, corps, db });
+      return traiter({ compte, params, corps, db, session: (s.session ?? {}) as { token?: string; forteLe?: unknown } });
     }, journaliste(db, compte, regle.action, null, () => regle.detail(corps)));
   });
 }

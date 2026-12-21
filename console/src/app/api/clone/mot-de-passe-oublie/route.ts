@@ -6,9 +6,10 @@ import { auth } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneBranche, cloneDe, themeCourrielDuCompte } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
-import { cleDeCode, demandePermise, nouveauCode, rendreCode, verifierCode } from "@/lib/clone-code";
+import { cleDeCode, demandePermise, nouveauCode, rendreCode, sujetDeDemande, verifierCode } from "@/lib/clone-code";
 import { envoyerCourriel, momentCourriel } from "@/lib/courriel-modele";
 import { TC } from "@/lib/textes-clone";
+import { CORPS_ANONYME_MAX, lireJsonBorne } from "@/lib/corps";
 
 // Le mot de passe oublié d'un clone (docs/clone-agent/24, étape 4), sans session :
 // - « demander » : un code part au courriel, s'il est celui d'un compte de clone. La réponse est la même dans tous les cas,
@@ -30,7 +31,9 @@ const refus = (statut: number, erreur: string) => repondre(statut, { erreur });
 export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
   if (!cloneBranche()) return refus(503, TC.erreurIndisponible);
-  const c = (await requete.json().catch(() => null)) as { geste?: unknown; courriel?: unknown; code?: unknown; nouveau?: unknown } | null;
+  const lu = await lireJsonBorne(requete, CORPS_ANONYME_MAX);
+  if (lu.tropGrand) return refus(413, TC.erreurChamps);
+  const c = lu.corps as { geste?: unknown; courriel?: unknown; code?: unknown; nouveau?: unknown } | null;
   const courriel = typeof c?.courriel === "string" ? c.courriel.trim().toLowerCase() : "";
   if (!COURRIEL.test(courriel)) return refus(400, TC.erreurChamps);
   const b = await pret();
@@ -41,7 +44,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (c?.geste === "demander") {
     // L'adresse vue par le Worker d'hébergement (x-forwarded-for, écrite par lui seul).
     const ip = requete.headers.get("x-forwarded-for")?.split(",")[0].trim() || "inconnue";
-    if (!(await demandePermise(b, ip, courriel))) return refus(429, TC.erreurTropDeDemandes);
+    if (!(await demandePermise(b, ip, sujetDeDemande("oubli", courriel)))) return refus(429, TC.erreurTropDeDemandes);
     if (compte) {
       const code = await nouveauCode(b, cleDeCode("oubli", compte.id, courriel));
       // « Changer de mot de passe » (c-oubli), dans le thème du compte, sans retarder la réponse.

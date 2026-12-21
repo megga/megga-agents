@@ -3,7 +3,7 @@ import { noter } from "@/lib/admin/journal";
 import { TA } from "@/lib/admin/textes";
 import { auth, codeMailAttendu, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { cleDeCode, demandePermise, nouveauCode, verifierCode } from "@/lib/clone-code";
+import { cleDeCode, demandePermise, nouveauCode, sujetDeDemande, verifierCode } from "@/lib/clone-code";
 import { envoyerCourriel } from "@/lib/courriel-modele";
 import { TC } from "@/lib/textes-clone";
 
@@ -33,7 +33,7 @@ export async function POST(requete: Request): Promise<Response> {
 
   if (c?.geste === "envoyer") {
     const ip = requete.headers.get("x-forwarded-for")?.split(",")[0].trim() || "inconnue";
-    if (!(await demandePermise(b, ip, courriel))) return refus(429, TC.erreurTropDeDemandes);
+    if (!(await demandePermise(b, ip, sujetDeDemande("connexion", s.user.id)))) return refus(429, TC.erreurTropDeDemandes);
     const code = await nouveauCode(b, cle);
     try {
       // « Connexion à la console » (c-equipe), en clair.

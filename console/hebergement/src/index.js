@@ -249,6 +249,44 @@ export function environnementConsole(env, { courriel = false, interne = null } =
   return e;
 }
 
+/**
+ * Le poids d'un corps que la console accepte (audit du 21.12.2026) : elle tourne dans un seul conteneur, et beaucoup de ses
+ * routes lisent le corps en mémoire avant de juger qui l'envoie. 1 Mio partout (le plus gros JSON légitime, un logo en
+ * base64, pèse 700 Ko) ; 26 Mio pour un message du clone et ses pièces (src/app/api/clone/messages/envoi.ts, CORPS_MAX).
+ */
+export const CORPS_MAX = 1024 * 1024;
+export const CORPS_MAX_PIECES = 26 * 1024 * 1024;
+const AVEC_PIECES = /^\/api\/clone\/(?:messages|agents\/[1-9][0-9]{0,8}\/messages)$/;
+export const borneDuCorps = (chemin) => (AVEC_PIECES.test(chemin) ? CORPS_MAX_PIECES : CORPS_MAX);
+
+/**
+ * La requête, son corps borné : un poids annoncé au-delà de la borne est refusé sans rien lire (413) ; sans poids annoncé,
+ * le corps est compté pendant qu'il passe et coupé à la borne (`depasse` le dit alors). Rend { refus } ou { requete, depasse }.
+ */
+export function borner(requete) {
+  if (!requete.body) return { requete, depasse: () => false };
+  const max = borneDuCorps(new URL(requete.url).pathname);
+  const annonce = requete.headers.get("content-length");
+  if (annonce !== null) {
+    if (!/^[0-9]{1,15}$/.test(annonce) || Number(annonce) > max) return { refus: tropGrand() };
+    return { requete, depasse: () => false };
+  }
+  let total = 0;
+  let depasse = false;
+  const compteur = new TransformStream({
+    transform(morceau, controleur) {
+      total += morceau.byteLength;
+      if (total > max) {
+        depasse = true;
+        controleur.error(new Error("corps trop grand"));
+      } else controleur.enqueue(morceau);
+    },
+  });
+  return { requete: new Request(requete, { body: requete.body.pipeThrough(compteur), duplex: "half" }), depasse: () => depasse };
+}
+
+const tropGrand = () => new Response("trop grand", { status: 413, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+
 /** La requête telle que la console la reçoit : vers le conteneur, x-forwarded-for écrit par Cloudflare seulement. */
 export function versConsole(requete) {
   const origine = new URL(requete.url);
@@ -411,10 +449,14 @@ export class ConsoleConteneur extends Conteneur {
     // Sous le gel (une personne, une restauration) ou pendant un arrêt doux : la page d'attente pour tous.
     if ((await this.gel()) || this.arret) return pageAttente();
     if (!(await this.pretPourUneVisite())) return pageAttente();
+    const bornee = borner(requete);
+    if (bornee.refus) return bornee.refus;
     let r;
     try {
-      r = await this.ctx.container.getTcpPort(this.constructor.port).fetch(versConsole(requete));
+      r = await this.ctx.container.getTcpPort(this.constructor.port).fetch(versConsole(bornee.requete));
     } catch (e) {
+      // Un corps coupé à la borne : la console n'y est pour rien, elle répond toujours.
+      if (bornee.depasse()) return tropGrand();
       this.repond = false; // la prochaine requête revérifie la console avant de lui transmettre
       console.error("la console ne répond pas :", String(e?.message ?? e).slice(0, 200));
       return pageAttente();

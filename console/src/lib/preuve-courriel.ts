@@ -1,6 +1,6 @@
 import "server-only";
 import { auth, fermerSiEpuisee, reserverEssai, type SessionDuCode } from "./auth";
-import { cleDeCode, codeVivant, demandePermise, nouveauCode, oublierCode, verifierCode } from "./clone-code";
+import { cleDeCode, codeVivant, demandePermise, nouveauCode, oublierCode, sujetDeDemande, verifierCode } from "./clone-code";
 import type { ThemeCourriel } from "./clone-theme";
 import { envoyerCourriel } from "./courriel-modele";
 import type { Base } from "./donnees/base";
@@ -45,7 +45,7 @@ export async function preuveParCourriel(o: OptionsPreuveCourriel): Promise<Respo
   if (c?.geste === "envoyer") {
     if (c.renvoyer !== true && (await codeVivant(b, cle))) return reponsePreuve(200, { courriel, deja: true });
     const ip = requete.headers.get("x-forwarded-for")?.split(",")[0].trim() || "inconnue";
-    if (!(await demandePermise(b, ip, courriel))) return refusPreuve(429, TC.erreurTropDeDemandes);
+    if (!(await demandePermise(b, ip, sujetDeDemande("preuve", s.user.id)))) return refusPreuve(429, TC.erreurTropDeDemandes);
     const code = await nouveauCode(b, cle);
     try {
       // « Confirmer votre identité » (c-preuve).
