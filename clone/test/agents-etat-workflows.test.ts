@@ -131,3 +131,43 @@ describe("le workflow d'un agent mis en pause ou archivé", () => {
     expect((await lignes(titulaire, "SELECT etat FROM workflows WHERE id = ?", id))[0].etat).not.toBe("prete");
   });
 });
+
+describe("le Journal d'un workflow arrêté par la pause de son agent (relecture de M1)", () => {
+  /** Les lignes du Journal, en cours et rangées. */
+  const toutes = async (jeton: string) => {
+    const p = (await appel("/journal/taches", jeton)).corps as Json;
+    return [...(p.en_cours ?? []), ...p.jours.flatMap((j: Json) => j.lignes)] as Json[];
+  };
+
+  for (const lance of ["par une tâche confiée", "par la demande de l'agent", "par une tâche confiée arrêtée seule"] as const)
+    it(`lancé ${lance}, finie avant lui : repris par l'alarme et arrêté par la pause, ${lance.endsWith("seule") ? "sa ligne reste celle de la demande" : "sa ligne le dit"}`, async () => {
+      const { jeton, titulaire, agent, confiee, racine } = await avecAgent(`etat-wf-journal-${["confie", "direct", "seule"][["par une tâche confiée", "par la demande de l'agent", "par une tâche confiée arrêtée seule"].indexOf(lance)]}@exemple.fr`);
+      let parent = confiee;
+      let ligne = racine;
+      if (lance === "par la demande de l'agent") {
+        parent = ligne = crypto.randomUUID();
+        await lignes(titulaire, "INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, agent, trace) VALUES (?, 'titulaire', 'standard', 'finie', 0, ?, ?, ?)", parent, Date.now(), agent, parent);
+      }
+      const id = await pret(titulaire, agent, parent);
+      await lignes(titulaire, "UPDATE taches SET etat = 'finie' WHERE id IN (?, ?)", confiee, racine);
+      // Ce que la demande a fait elle-même : sa ligne existe quoi qu'il arrive au workflow.
+      await dans(titulaire, async (m) => m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, 'mails', 'lire', ?, 'fait', ?)", ligne, await m.c("chercher_mails {}", "episodes:resume"), Date.now()));
+      // La tâche confiée arrêtée seule par une pause d'avant, la demande du clone ayant continué sans elle.
+      if (lance.endsWith("seule")) await lignes(titulaire, "UPDATE taches SET etat = 'arretee', arret_le = ? WHERE id = ?", Date.now(), confiee);
+      await lignes(titulaire, `CREATE TRIGGER pause_agent AFTER UPDATE OF etape ON workflows WHEN NEW.etape = 3 BEGIN UPDATE agents SET pause = 1 WHERE id = ${agent}; END`);
+      await jouer(titulaire, "workflow");
+      expect(await lignes(titulaire, "SELECT etat FROM workflows WHERE id = ?", id)).toEqual([{ etat: "abandonnee" }]);
+      const vue = (await toutes(jeton)).find((l) => l.id === ligne);
+      expect(vue).toBeDefined();
+      if (lance.endsWith("seule")) expect(vue!.etat).not.toBe("arretee");
+      else expect(vue!.etat).toBe("arretee");
+    });
+
+  it("prêt et tenu par la pause : sa ligne attend, elle ne marche pas", async () => {
+    const { jeton, titulaire, agent, confiee, racine } = await avecAgent("etat-wf-journal-tenu@exemple.fr");
+    await pret(titulaire, agent, confiee);
+    await etat(jeton, agent, { pause: true });
+    await jouer(titulaire, "workflow");
+    expect(((await appel("/journal/taches", jeton)).corps as Json).en_cours.find((l: Json) => l.id === racine)).toMatchObject({ cours: "attend", attend: "validation" });
+  });
+});

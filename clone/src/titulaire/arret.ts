@@ -10,7 +10,8 @@
 // de la tâche est rendu seulement si l'arrêt tombe avant son premier tour payé. Ce qui est fait reste fait (au journal), ce
 // qui attend dans « À valider » y reste sans reprise ; un mail envoyé seul par la demande (ou un workflow qu'elle a lancé), encore dans sa fenêtre
 // d'annulation et jamais tenté (mains.ts, annuler), est annulé, jamais un mail parti après un « Oui » du titulaire. La pause du titulaire arrête aussi la tâche
-// en cours (instance.ts, regler).
+// en cours (instance.ts, regler). La pause ou l'archive d'un agent (lot M1 de la barre) arrête ses tâches et annule de même
+// tous ses mails envoyés seuls encore dans leur fenêtre (annulerEnvoisDe ; mains.ts, partirSeul, le relit au départ).
 
 import { annuler, oublierTexte } from "./mains";
 import type { Magasin } from "./magasin";
@@ -102,6 +103,27 @@ export async function annulerEnvois(m: Magasin, racine: string): Promise<number>
     // Pour la carte de la demande en cours : les seuls envois que cet arrêt a annulés.
     if (m.enCours?.tache === racine) m.enCours.annules = (m.enCours.annules ?? 0) + n;
   }
+  return n;
+}
+
+/**
+ * Un agent mis en pause ou archivé (lot M1 de la barre, instance.ts, etatAgent) : les mails que ses tâches ont envoyés seuls
+ * (ses demandes, celles qu'on lui a confiées, ses workflows et leurs étapes) et qui attendent encore dans leur fenêtre sont
+ * annulés, leur texte retiré du journal, comme à l'arrêt ; jamais un mail parti après un « Oui » du titulaire. Rend leur nombre.
+ */
+export async function annulerEnvoisDe(m: Magasin, agent: number): Promise<number> {
+  const episodes = m.sql<{ id: number }>(
+    `SELECT e.id FROM episodes e JOIN sorties s ON s.episode = e.id
+     WHERE e.resultat = 'fait' AND s.genre = 'mail' AND s.etat = 'en_attente' AND e.tache IN (SELECT id FROM taches WHERE agent = ?)`,
+    agent,
+  );
+  let n = 0;
+  for (const { id } of episodes)
+    if (annuler(m, id)) {
+      n++;
+      await oublierTexte(m, id);
+    }
+  if (n) m.compter("arrets_envois_annules", n);
   return n;
 }
 

@@ -4,6 +4,7 @@
 import type { Bloc, Exemptes, Gamme, Message, Niveau } from "../../commun/modele";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { alerter, attente, attenteAvantTache, type Attente, payerUsage, TEXTES_ATTENTE } from "./abonnement";
+import { repos } from "./agents";
 import { annulerEnvois, arretee, noterArret } from "./arret";
 import { decider, type RegleDure } from "./autonomie";
 import { CHERCHER_CONVERSATION } from "./conversations";
@@ -296,8 +297,10 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   // standard, au poids d'une tâche (lot C4.4).
   const reflechie = tache.gamme === "difficile" && !OFFRES[(m.reglage("offre") ?? "free") as Offre]?.difficile;
   // Arrêtée par le titulaire avant même de commencer (lot G, arret.ts) : rien n'est payé ni acheté (aucune tranche, aucune
-  // alerte de crédits) ; sa ligne est notée arrêtée, sans aucun tour.
-  const arreteeAvant = !!tache.id && arretee(m, { id: tache.id, trace: tache.trace });
+  // alerte de crédits) ; sa ligne est notée arrêtée, sans aucun tour. Son agent en pause ou archivé (lot M1 de la barre) l'arrête
+  // de même, quel que soit le chemin qui l'a lancée (une demande, une routine, une tâche confiée, une étape de workflow).
+  const reposAvant = tache.agent !== undefined && repos(m, tache.agent) !== null;
+  const arreteeAvant = reposAvant || (!!tache.id && arretee(m, { id: tache.id, trace: tache.trace }));
   const t = arreteeAvant ? { ...tache, cout: 0 } : reflechie ? { ...tache, gamme: "standard" as const, cout: Math.min(tache.cout, POIDS.tache) } : tache;
   // Un clone coupé par MEGGA (lot C1.6) n'appelle plus aucun modèle : ni demande, ni tri, ni mémoire.
   if (m.reglage("coupe_megga") === "1") return { reponse: "Votre clone est en pause.", actions: [], credits: 0, echec: true };
@@ -335,10 +338,17 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   } else if (t.cout) m.sql("UPDATE taches SET credits = credits + ? WHERE id = ?", t.cout, id);
   if (!t.reprise && !t.gratuite) m.compter("taches");
   const profondeur = t.profondeur ?? 0;
-  // Un arrêt demandé avant que sa ligne n'existe (lot G, arret.ts, pendant) : noté sur elle maintenant.
-  if (m.enCours?.tache === id && m.enCours.arret) noterArret(m, id);
-  // Arrêtée par le titulaire (lot G, arret.ts) : relu à chaque point de contrôle, sur la tâche de départ.
-  const stop = () => arretee(m, { id, trace: t.trace });
+  // Un arrêt demandé avant que sa ligne n'existe (lot G, arret.ts, pendant) : noté sur elle maintenant. Son agent au repos aussi.
+  if ((m.enCours?.tache === id && m.enCours.arret) || reposAvant) noterArret(m, id);
+  // Arrêtée par le titulaire (lot G, arret.ts) : relu à chaque point de contrôle, sur la tâche de départ. Son agent mis en pause
+  // ou archivé (lot M1 de la barre) : relu au même point, l'arrêt noté sur sa propre ligne (comme workflows.ts, stoppe) ; une
+  // tâche confiée s'arrête seule (delegation.ts, arreteeSeule), et aucune proposition ne s'écrit plus (executerOutil).
+  const stop = () => {
+    if (arretee(m, { id, trace: t.trace })) return true;
+    if (t.agent === undefined || !repos(m, t.agent)) return false;
+    noterArret(m, id);
+    return true;
+  };
   let arret = false;
   // Un tour payé par cette tâche : après lui, l'arrêt ne rend plus son crédit (choix de Julien du 03.12.2026).
   let paye = false;

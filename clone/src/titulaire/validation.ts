@@ -279,7 +279,7 @@ export async function attente(m: Magasin) {
       raison: v.raison,
       lot: v.motif === "reglage" && !!surs.get(g),
       cree: new Date(v.cree_le).toISOString(),
-      expire: new Date(v.expire_le).toISOString(),
+      expire: echeanceVue(v.expire_le),
     });
   }
   return l;
@@ -367,6 +367,8 @@ export async function expirerEchues(m: Magasin): Promise<number> {
 export const GEL = Date.UTC(2200, 0, 1);
 /** Cette proposition est-elle gelée ? */
 export const gelee = (m: Magasin, id: number): boolean => m.sql("SELECT 1 FROM a_valider WHERE id = ? AND expire_le >= ?", id, GEL).length > 0;
+/** L'échéance d'une ligne telle qu'elle se lit dehors : aucune pour une ligne gelée (son agent au repos), jamais une date en 2200. */
+export const echeanceVue = (expire_le: number): string | null => (expire_le >= GEL ? null : new Date(expire_le).toISOString());
 
 /**
  * Close une proposition : son état, son entrée et ses noms vidés (ce qui est parti reste au journal, chiffré). Gelée, son

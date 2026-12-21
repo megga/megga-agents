@@ -89,7 +89,7 @@ import { arretee, noterArret, racineDe } from "./arret";
 import { jourDe } from "./banque";
 import type { Magasin } from "./magasin";
 import { annuler, boiteConnue, oublierTexte } from "./mains";
-import { droitsDeLAgent, repos, servicePermis, specialiteDuCatalogue, TACHES_AU_REPOS, tenir } from "./agents";
+import { droitsAujourdhui, droitsDeLAgent, repos, servicePermis, specialiteDuCatalogue, TACHES_AU_REPOS, tenir } from "./agents";
 import { court } from "./extraction";
 import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, executerOutil, executerTache, EXTRAIT_PROPOSE, LECTURES_EXTERNES, type Lu, RAISON_PIECES, MESSAGE_MAX, type ResultatTache, texteDe, textesDe } from "./moteur";
 import { neutraliserMegga } from "./neutraliser";
@@ -2887,27 +2887,43 @@ export async function droitsAuOui(
   genrePropose: string,
 ): Promise<"droits" | "specialite_changee" | null> {
   const l = m.sql<{ etat_c: string }>("SELECT etat_c FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", tache)[0];
+  // Une proposition qui n'est pas d'un workflow : celle d'une tâche d'un agent (sa demande, une tâche qu'on lui a confiée, sa
+  // routine), relue contre ses droits d'aujourd'hui, comme tacheDe les donnerait à sa tâche ; celle du clone, jamais.
+  if (!l && !m.sql("SELECT 1 FROM workflows WHERE id = ?", tache).length) {
+    const agent = agentDe(m, tache);
+    return agent === 1 ? null : permisAuOui(m, outil, entree, genrePropose, await droitsAujourdhui(m, agent));
+  }
   if (!l?.etat_c) return null;
   const gardes = (JSON.parse(await m.d(l.etat_c, ctx(tache))) as Etat).droits;
   if (!gardes) return null;
   const actuels = await droitsDeLAgent(m, agentDe(m, tache));
   if (!actuels) return "droits";
   if (await specialiteChangee(m, tache, gardes)) return "specialite_changee";
-  // Un agent qui ne fait que lire (au lancement ou maintenant) : seulement une lecture. Le genre du sas (pour un outil tiers,
-  // celui de sa liste gardée, quel que soit l'état de son serveur : à rebrancher ou en pause, la proposition suit le sort
-  // de celle d'un autre agent) et le genre écrit dans la proposition, les deux. Un outil inconnu : refusé.
-  if (gardes.lecture || actuels.lecture) {
+  return permisAuOui(m, outil, entree, genrePropose, {
+    outils: gardes.outils.filter((o) => actuels.outils.includes(o)),
+    applications: gardes.applications.filter((a) => actuels.applications.includes(a)),
+    lecture: gardes.lecture || actuels.lecture,
+  });
+}
+
+/**
+ * Une proposition permise par ces droits (droitsAuOui) ; null : aucun droit (l'agent supprimé, son spécialiste retiré du
+ * catalogue). Un agent qui ne fait que lire : seulement une lecture, par le genre du sas (pour un outil tiers, celui de sa
+ * liste gardée, quel que soit l'état de son serveur : à rebrancher ou en pause, la proposition suit le sort de celle d'un
+ * autre agent) et par le genre écrit dans la proposition, les deux. Un outil tiers : son service parmi les applications ; un
+ * autre : dans la liste. Un outil inconnu : refusé.
+ */
+function permisAuOui(m: Magasin, outil: string, entree: Record<string, unknown>, genrePropose: string, droits: Droits | null): "droits" | null {
+  if (!droits) return "droits";
+  if (droits.lecture) {
     const sas = estTiers(outil) ? gardeDe(m, outil)?.genre : (() => {
       const def = OUTILS_CLONE.find((o) => o.nom === outil);
       return def ? genreDe(def, entree) : undefined;
     })();
     if (sas !== "lire" || genrePropose !== "lire") return "droits";
   }
-  if (estTiers(outil)) {
-    const applications = gardes.applications.filter((a) => actuels.applications.includes(a));
-    return servicePermis(outil.slice(2, outil.indexOf("__")), applications) ? null : "droits";
-  }
-  return gardes.outils.includes(outil) && actuels.outils.includes(outil) ? null : "droits";
+  if (estTiers(outil)) return servicePermis(outil.slice(2, outil.indexOf("__")), droits.applications) ? null : "droits";
+  return droits.outils.includes(outil) ? null : "droits";
 }
 
 /**

@@ -683,6 +683,21 @@ export async function droitsDeLAgent(m: Magasin, id: number): Promise<Droits | n
 }
 
 /**
+ * Les droits d'un agent aujourd'hui, comme tacheDe les donne à sa tâche : les outils de sa liste, les applications des familles
+ * de son spécialiste (aucune pour une spécialité libre) et s'il ne fait que lire. Relus au « oui » sur une proposition d'une
+ * de ses tâches hors workflow (workflows.ts, droitsAuOui). null : le clone, un agent qui n'existe plus, ou dont le spécialiste
+ * a quitté le catalogue (il ne travaille plus, tacheDe lève).
+ */
+export async function droitsAujourdhui(m: Magasin, id: number): Promise<Droits | null> {
+  const l = ligne(m, id);
+  if (!l || id === PREMIER) return null;
+  const s = await specialiteDe(m, l);
+  if ("catalogue" in s && (!specialiste(definition(), s.catalogue) || !gabarit(definition(), s.catalogue))) return null;
+  const outils = outilsDe(outilsGardes(l.outils));
+  return { outils: outils.map((o) => o.nom), applications: "catalogue" in s ? applicationsDe(definition(), s.catalogue) : [], lecture: outils.every((o) => o.genre === "lire") };
+}
+
+/**
  * La spécialité du catalogue d'un agent, telle qu'elle est aujourd'hui (plan 29, lot S9 : un workflow en pause recoupe celle
  * de l'agent qui l'a lancé, workflows.ts). null : l'agent n'existe plus, est le clone, ou a une spécialité libre.
  */
@@ -740,8 +755,8 @@ export async function demander(
     await garder(reponse, 0, null);
     return { reponse, actions: [], credits: 0, echec: true, attente: attend };
   }
-  // Une demande écrite au lieu d'un choix ferme sa question ouverte (lot G, reprise.ts).
-  await reprise.fermerQuestions(m, id);
+  // Une demande écrite au lieu d'un choix ferme sa question ouverte (lot G, reprise.ts) : lue ici, fermée quand la tâche part.
+  const questions = await reprise.questionsOuvertes(m, id);
   // Ses derniers échanges, les siens seulement, lus avant que la demande ne soit gardée.
   const recents = await conversation(m, FIL_RECENT, undefined, true, id);
   const contexte = filRecent(recents, m.config().fuseau);
@@ -761,6 +776,11 @@ export async function demander(
       lirePar(m, tache, jointes);
       // La tâche part : un message reçu pendant sa pause la lève maintenant (instance.ts, reception), jamais s'il est refusé.
       await lever?.();
+      // Mis en pause ou archivé depuis la réception (pendant la file, une image décrite, le dossier) : la demande ne part pas,
+      // comme un refus de la réception (instance.ts, messageAgent) ; sa question reste ouverte, ses pièces sont retirées.
+      const pourquoi = repos(m, id);
+      if (pourquoi) return { statut: 409 as const, erreur: pourquoi };
+      reprise.fermerLues(m, questions);
       r = await executerTache(m, {
         origine: "titulaire", gamme: "standard", cout: POIDS.tache, ...t, ...(propres.length ? { propres } : {}), id: tache,
         nouveaux: [jointes ? messageAvecPieces(demande, jointes) : demande], contexte,

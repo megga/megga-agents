@@ -638,4 +638,74 @@ describe("la reprise du clone qui attend la proposition d'un agent au repos est 
     await etat(jeton, agent, { pause: true });
     expect((await repriseDuClone(titulaire)).expire_le).toBeLessThan(GEL);
   });
+
+  for (const ordre of ["avant", "pendant"] as const)
+    it(`le « oui » sur la proposition du clone ${ordre} la pause : il ne reste que la proposition gelée, la reprise est gelée ; repris, le « oui » la relance`, async () => {
+      const { jeton, titulaire, agent } = await avecAgent(`etat-gel-mixte-${ordre}@exemple.fr`, "Margaux", true);
+      expect((await lancer(jeton, 1, suite([["confier", { agent, demande: suite([["envoyer_mail", PAUL]]) }], ["envoyer_mail", { ...PAUL, sujet: "Du clone" }]]))).statut).toBe(200);
+      const props = await lignes(titulaire, "SELECT v.id, t.agent FROM a_valider v JOIN taches t ON t.id = v.tache WHERE v.etat = 'en_attente' ORDER BY v.id");
+      const duClone = props.find((x) => x.agent === null)!.id as number;
+      const delAgent = props.find((x) => x.agent === agent)!.id as number;
+      expect((await repriseDuClone(titulaire)).etat).toBe("attend");
+      if (ordre === "avant") expect((await appel(`/a-valider/${duClone}`, jeton, { decision: "oui" })).statut).toBe(200);
+      await etat(jeton, agent, { pause: true });
+      if (ordre === "pendant") expect((await appel(`/a-valider/${duClone}`, jeton, { decision: "oui" })).statut).toBe(200);
+      const gelee = await repriseDuClone(titulaire);
+      expect(gelee.etat).toBe("attend");
+      expect(gelee.expire_le).toBeGreaterThanOrEqual(GEL);
+      await purgerA(titulaire, Date.now() + 3 * 86_400_000);
+      expect((await repriseDuClone(titulaire)).etat).toBe("attend");
+      await etat(jeton, agent, { pause: false });
+      expect((await repriseDuClone(titulaire)).expire_le).toBeLessThan(GEL);
+      expect((await appel(`/a-valider/${delAgent}`, jeton, { decision: "oui" })).statut).toBe(200);
+      expect((await repriseDuClone(titulaire)).etat).not.toBe("attend");
+    });
+
+  it("une connexion faite pendant la pause, la dernière chose attendue avec la proposition gelée : la reprise est gelée ; repris, le « oui » la relance", async () => {
+    const { jeton, titulaire, agent } = await avecAgent("etat-gel-connexion@exemple.fr", "Margaux", true);
+    expect((await lancer(jeton, 1, suite([["confier", { agent, demande: suite([["envoyer_mail", PAUL]]) }], ["proposer_connexion", { service: "essai" }]]))).statut).toBe(200);
+    const [{ id }] = await lignes(titulaire, "SELECT v.id FROM a_valider v JOIN taches t ON t.id = v.tache WHERE t.agent = ? AND v.etat = 'en_attente'", agent);
+    expect((await repriseDuClone(titulaire)).etat).toBe("attend");
+    await etat(jeton, agent, { pause: true });
+    // Le service encore attendu : la reprise n'est pas gelée.
+    expect((await repriseDuClone(titulaire)).expire_le).toBeLessThan(GEL);
+    expect((await appel("/outils", jeton, { id: "essai" })).statut).toBe(201);
+    const gelee = await repriseDuClone(titulaire);
+    expect(gelee.etat).toBe("attend");
+    expect(gelee.expire_le).toBeGreaterThanOrEqual(GEL);
+    await purgerA(titulaire, Date.now() + 3 * 86_400_000);
+    expect((await repriseDuClone(titulaire)).etat).toBe("attend");
+    await etat(jeton, agent, { pause: false });
+    expect((await repriseDuClone(titulaire)).expire_le).toBeLessThan(GEL);
+    expect((await appel(`/a-valider/${id}`, jeton, { decision: "oui" })).statut).toBe(200);
+    expect((await repriseDuClone(titulaire)).etat).not.toBe("attend");
+  });
+
+  it("figée pendant que la pause se pose (ses chiffrements) : la reprise qui n'attend que la proposition gelée est gelée", async () => {
+    const { titulaire, agent } = await avecAgent("etat-gel-figer@exemple.fr", "Margaux", true);
+    const vu = await runInDurableObject(await instance(titulaire), async (o) => {
+      const inst = o as unknown as { m: VraiMagasin; message(t: string): Promise<Json>; etatAgent(id: number, c: Json): Promise<unknown> };
+      const m = inst.m;
+      const chiffrer = m.c.bind(m);
+      let pause: Promise<unknown> | undefined;
+      m.c = async (x: string, ou: string) => {
+        // Ce que la reprise du clone attend, chiffré juste avant d'être écrit : la pause tombe pendant.
+        if (ou.startsWith("reprises:attend:") && !pause) pause = inst.etatAgent(agent, { pause: true });
+        return chiffrer(x, ou);
+      };
+      try {
+        await inst.message(suite([["confier", { agent, demande: suite([["envoyer_mail", PAUL]]) }]]));
+        await pause;
+        return !!pause;
+      } finally {
+        delete (m as { c?: unknown }).c;
+      }
+    });
+    expect(vu).toBe(true);
+    const r = await repriseDuClone(titulaire);
+    expect(r.etat).toBe("attend");
+    expect(r.expire_le).toBeGreaterThanOrEqual(GEL);
+    await purgerA(titulaire, Date.now() + 3 * 86_400_000);
+    expect((await repriseDuClone(titulaire)).etat).toBe("attend");
+  });
 });

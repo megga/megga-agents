@@ -1370,16 +1370,25 @@ export class Titulaire extends DurableObject<Env> {
     }
     // La pause posée ici a son numéro : un message reçu pendant une pause d'avant la lève, jamais celle-ci (messageAgent).
     if (e.pause === true) this.pauses.set(id, (this.pauses.get(id) ?? 0) + 1);
-    const x = await agents.poserEtat(m, id, e);
+    // L'état s'écrit et ce qui attend se gèle avant le premier await de poserEtat ; l'arrêt est noté juste après, avant ses
+    // déchiffrements : une tâche qui tourne n'écrit plus rien entre les deux (le moteur relit aussi l'état de l'agent, moteur.ts).
+    const pose = agents.poserEtat(m, id, e);
+    const fins: Promise<number>[] = [];
+    if (e.pause === true || e.archive === true) {
+      if (m.enCours?.agent === id) fins.push(this.arreterEnCours(m.enCours.tache));
+      // La demande que le clone lui a confiée (confier, delegation.ts) : la tâche de l'agent s'arrête seule au prochain point
+      // de contrôle, son arrêt noté sur sa ligne ; le clone continue et reçoit « failed » pour elle.
+      else if (m.enCours)
+        for (const t of m.sql<{ id: string }>("SELECT id FROM taches WHERE agent = ? AND etat = 'en_cours' AND trace = ? AND id <> trace", id, m.enCours.tache)) {
+          arret.noterArret(m, t.id);
+          fins.push(arret.annulerEnvois(m, t.id));
+        }
+    }
+    const [x] = await Promise.all([pose, Promise.all(fins)]);
     if (!("agent" in x) || (e.pause !== true && e.archive !== true)) return x;
-    if (m.enCours?.agent === id) await this.arreterEnCours(m.enCours.tache);
-    // La demande que le clone lui a confiée (confier, delegation.ts) : la tâche de l'agent s'arrête seule au prochain point
-    // de contrôle, son arrêt noté sur sa ligne ; le clone continue et reçoit « failed » pour elle.
-    else if (m.enCours)
-      for (const t of m.sql<{ id: string }>("SELECT id FROM taches WHERE agent = ? AND etat = 'en_cours' AND trace = ? AND id <> trace", id, m.enCours.tache)) {
-        arret.noterArret(m, t.id);
-        await arret.annulerEnvois(m, t.id);
-      }
+    // Ses autres mails envoyés seuls, encore dans leur fenêtre (une demande finie, un workflow, une tâche confiée) : annulés
+    // comme à l'arrêt, après lui (sa carte compte les siens). Un mail parti après un « Oui » du titulaire suit son cours.
+    await arret.annulerEnvoisDe(m, id);
     return x;
   }
 
@@ -2461,6 +2470,7 @@ export class Titulaire extends DurableObject<Env> {
   private async trancherUn(id: number, decision: "oui" | "non" | "modifier", corps?: string, enLot = false, preuve = false): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
     const m = this.m;
     const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; expire_le: number; motif: string | null; etape: string | null }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
+    const lu = Date.now();
     if (!v || v.etat !== "en_attente") throw new Error("proposition introuvable ou déjà traitée");
     if (decision === "modifier" && corps && contientSecret(corps)) throw new Error("texte invalide : un secret n'est jamais retenu");
     // Expirée, même si l'alarme qui l'aurait marquée n'est pas encore passée, ou d'un workflow arrêté (ses propositions
@@ -2584,8 +2594,11 @@ export class Titulaire extends DurableObject<Env> {
     // (arreterTache tourne hors de la file). Le mail qu'elle vient de prévoir est alors annulé, jamais écrit « valide ». Un
     // « oui » donné avant les 48 h tient, même si l'action déborde l'échéance. Ce qui est déjà fait chez le fournisseur
     // (archiver, un événement, un outil tiers) reste fait, et écrit comme tel.
+    // Une échéance gelée (son agent au repos, lot M1 de la barre) compte pour ce qui lui restait quand elle a été lue : son
+    // agent repris pendant le déchiffrement (son dégel la ramène de 2200 à maintenant) ne la fait pas passer pour échue.
+    const reelle = (x: number, le: number) => (x >= validation.GEL ? le + (x - validation.GEL) : x);
     const apres = m.sql<{ etat: string; expire_le: number }>("SELECT etat, expire_le FROM a_valider WHERE id = ?", id)[0];
-    if ((!apres || apres.etat !== "en_attente" || apres.expire_le < v.expire_le || this.workflowArrete(v.tache)) && mains.annulerNeuves(m)) {
+    if ((!apres || apres.etat !== "en_attente" || reelle(apres.expire_le, Date.now()) < reelle(v.expire_le, lu) || this.workflowArrete(v.tache)) && mains.annulerNeuves(m)) {
       if (apres?.etat === "en_attente") await validation.expirer(m, id);
       throw new Error("proposition déjà expirée");
     }
