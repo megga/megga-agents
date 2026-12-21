@@ -46,6 +46,9 @@ Routes :
                        refusés {evenement, id, site, t, echeance?, echecs?} ; le courtier prévenu (clé SITE_CLE)
   POST /site/notes     le rappel d'une note posé, changé ou retiré dans la gestion {note} : la prochaine échéance relit
                        les rappels (clé SITE_CLE, 202 {signale: true})
+  POST /site/recherche une recherche de client enregistrée dans la gestion {recherche} : les recherches nouvelles de chaque
+                       compte relues et annoncées au courtier, l'identifiant ne sert que de déclencheur (clé SITE_CLE,
+                       202 {signale: true} ; réglage gestion.recherches_nouvelles éteint : 202 {signale: false}, rien de fait)
   GET  /site/journal   qui a écrit à l'agent, pour la page « Alix » de la gestion ([?jours=], clé SITE_CLE)
   GET  /site/fiche-pdf la fiche PDF d'une annonce, pour la gestion du site (?slug=&version=marque|anonyme&langue=fr|en,
                        en-tête X-Gestion-Compte, clé SITE_CLE) : composée comme fiche_pdf, rendue en pièce jointe, rien sur WhatsApp
@@ -1030,6 +1033,23 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if rappels_notes is None:
             return erreur(404, "introuvable")
         rappels_notes.signaler()
+        return JSONResponse({"signale": True}, status_code=202)
+
+    @app.post("/site/recherche")
+    async def site_recherche(requete: Request):
+        """Une recherche de client enregistrée dans la gestion (21.12.2026) : les recherches nouvelles relues dans la gestion
+        et annoncées, en tâche de fond. L'identifiant reçu n'est qu'un déclencheur : rien n'est lu de lui."""
+        donnees, refus = await site(requete)
+        if refus is not None:
+            return refus
+        recherches = getattr(relations, "recherches", None)
+        if recherches is None:
+            return erreur(404, "introuvable")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(donnees.get("recherche") or "")):
+            return erreur(400, "recherche")
+        if not recherches.actif():
+            return JSONResponse({"signale": False}, status_code=202)
+        conversations._lancer(conversations._sans_echec(recherches.signal()))
         return JSONResponse({"signale": True}, status_code=202)
 
     @app.get("/site/journal")

@@ -47,13 +47,14 @@ def test_yaml_four_seasons_eteint():
 # recherche_client
 
 # Relevés avant le changement (18.12.2026) : la signature et l'empreinte de la docstring de l'outil, et les corps envoyés.
+# Refaits le 21.12.2026 pour le maximum de chambres (chambres_max) et les types villa et chalet, seuls changements voulus.
 SIGNATURE_AVANT = (
     "(run_context: 'RunContext', id: 'str' = '', client: 'dict | None' = None, transaction: 'str' = '', communes: "
     "'list[str] | None' = None, types: 'list[str] | None' = None, budget_min: 'int | None' = None, budget_max: 'int | None' = "
-    "None, devise: 'str' = '', periode: 'str' = '', chambres_min: 'int | None' = None, surface_min: 'int | None' = None, "
-    "sdb_min: 'int | None' = None, terrain_min: 'int | None' = None, piscine: 'bool | None' = None, vue: 'str' = '', mitoyen: "
-    "'bool | None' = None, notes: 'str' = '') -> 'str'")
-DOC_AVANT = "728ebe9e3a4c6b97ec08a532ed0d2d176e7c9a691960c7be03b868f850ba010d"
+    "None, devise: 'str' = '', periode: 'str' = '', chambres_min: 'int | None' = None, chambres_max: 'int | None' = None, "
+    "surface_min: 'int | None' = None, sdb_min: 'int | None' = None, terrain_min: 'int | None' = None, piscine: 'bool | None' = "
+    "None, vue: 'str' = '', mitoyen: 'bool | None' = None, notes: 'str' = '') -> 'str'")
+DOC_AVANT = "87e04621cc5fa7fefb2da3046cec2127c5e82dc2f35ec6248cd49ff124fbd994"
 CORPS_AVANT = (b'{"client":{"nom":"Paul Essai","telephone":"+41 79 000 00 30"},"criteres":{"transaction":"vente","communes":'
                b'["Cologny"],"budgetMax":5000000,"chambres":4,"piscine":true,"vue":"lac"},"notes":"Veut du calme."}')
 TEXTE_AVANT = "Recherche enregistrée dans la gestion (id r0123456789) : Paul Essai, sans critère. Aucun bien ne correspond pour l'instant."

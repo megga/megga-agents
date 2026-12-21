@@ -229,7 +229,11 @@ test("le site d'un client : transmis tel quel, refusé sans réveiller le conten
   // Le rappel d'une note changé dans la gestion (étape 4 des notes) : la même route, la même clé, transmis tel quel.
   assert.equal((await duSite(e, "cabinet", "notes", { note: "n0123456789ab" })).status, 202);
   assert.deepEqual(journal.at(-1), { j: "eu", nom: "cabinet", chemin: "/site/notes", auth: `Bearer ${CLE_SITE}`, corps: JSON.stringify({ note: "n0123456789ab" }) });
+  // Une recherche de client enregistrée dans la gestion (21.12.2026) : la même route, la même clé, transmise telle quelle.
+  assert.equal((await duSite(e, "cabinet", "recherche", { recherche: "r0123456789" })).status, 202);
+  assert.deepEqual(journal.at(-1), { j: "eu", nom: "cabinet", chemin: "/site/recherche", auth: `Bearer ${CLE_SITE}`, corps: JSON.stringify({ recherche: "r0123456789" }) });
   journal.length = 0;
+  assert.equal((await duSite(e, "cabinet", "recherche", { recherche: "r0123456789" }, "court")).status, 401);
   assert.equal((await duSite(e, "cabinet", "notes", { note: "n0123456789ab" }, "court")).status, 401);
   assert.equal((await duSite(e, "cabinet", "acces", avis, "court")).status, 401);
   assert.equal((await duSite(e, "cabinet", "bien", {}, "court")).status, 401);
