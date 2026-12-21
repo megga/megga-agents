@@ -89,7 +89,7 @@ import { arretee, noterArret, racineDe } from "./arret";
 import { jourDe } from "./banque";
 import type { Magasin } from "./magasin";
 import { annuler, boiteConnue, oublierTexte } from "./mains";
-import { droitsDeLAgent, servicePermis, specialiteDuCatalogue } from "./agents";
+import { droitsDeLAgent, repos, servicePermis, specialiteDuCatalogue, TACHES_AU_REPOS, tenir } from "./agents";
 import { court } from "./extraction";
 import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, executerOutil, executerTache, EXTRAIT_PROPOSE, LECTURES_EXTERNES, type Lu, RAISON_PIECES, MESSAGE_MAX, type ResultatTache, texteDe, textesDe } from "./moteur";
 import { neutraliserMegga } from "./neutraliser";
@@ -307,8 +307,17 @@ const ctx = (id: string) => `workflows:etat:${id}`;
 /** L'agent qui a lancé le workflow (sa tâche le garde) ; absent : le clone. */
 const agentDe = (m: Magasin, id: string): number => m.sql<{ a: number | null }>("SELECT agent AS a FROM taches WHERE id = ?", id)[0]?.a ?? 1;
 const noter = (m: Magasin, id: string, e: { genre: "outil" | "reprise" | "fin"; nom?: string; decision?: string }) => etape(m, { trace: id, tache: id, agent: agentDe(m, id), ...e });
-/** Le workflow est-il arrêté : lui-même (sa tâche), ou la demande qui l'a lancé (sa tâche de départ) ? */
-const stoppe = (m: Magasin, id: string, etat: Etat): boolean => arretee(m, { id }) || (etat.racine !== undefined && arretee(m, { id: etat.racine }));
+/**
+ * Le workflow est-il arrêté : lui-même (sa tâche), la demande qui l'a lancé (sa tâche de départ), ou son agent mis en pause ou
+ * archivé (lot M1 de la barre), par quelque chemin qu'il tourne (une tâche confiée, l'alarme) ? Pour son agent, l'arrêt est noté
+ * sur sa propre tâche : le journal ne l'étend pas à la demande qui l'a lancé (journal.ts, seule).
+ */
+const stoppe = (m: Magasin, id: string, etat: Etat): boolean => {
+  if (arretee(m, { id }) || (etat.racine !== undefined && arretee(m, { id: etat.racine }))) return true;
+  if (!repos(m, agentDe(m, id))) return false;
+  noterArret(m, id);
+  return true;
+};
 /** Un dictionnaire sans prototype : aucune clé lue d'un graphe ou d'un état ne touche à Object.prototype. */
 const vide = <T>(o: Record<string, T> = {}): Record<string, T> => Object.assign(Object.create(null) as Record<string, T>, o);
 
@@ -456,7 +465,8 @@ export async function lancer(
   const offre = OFFRES[(m.reglage("offre") ?? "free") as Offre] ?? OFFRES.free;
   // La borne compte les workflows qui tournent ou vont reprendre, pas ceux qui attendent une décision du titulaire : une
   // proposition laissée dans « À valider » ne bloque pas le suivant (choix de la session du 07.12.2026).
-  if (m.compte("SELECT COUNT(*) AS n FROM workflows WHERE etat IN ('en_cours', 'prete')") >= offre.tachesSimultanees) {
+  // Un workflow tenu pour son agent en pause ou archivé (lot M1 de la barre) ne tient pas la place.
+  if (m.compte(`SELECT COUNT(*) AS n FROM workflows WHERE etat IN ('en_cours', 'prete') AND id NOT IN (${TACHES_AU_REPOS})`) >= offre.tachesSimultanees) {
     m.compter("workflows_bornes");
     return { refus: "borne" };
   }
@@ -2666,10 +2676,13 @@ async function noterEnvoi(m: Magasin, id: string, etatC: string, envoi: { item: 
  * reprend quand toutes ses propositions sont closes et qu'aucun mail de ce workflow n'attend plus dans sa fenêtre : chaque
  * élément qui avait proposé reçoit l'issue de sa proposition.
  */
-export async function reprendre(m: Magasin, id: string, episode?: number): Promise<Issue | "ignoree" | "attend_envoi"> {
+export async function reprendre(m: Magasin, id: string, episode?: number): Promise<Issue | "ignoree" | "attend_envoi" | "tenue"> {
   try {
     const l = m.sql<{ workflow: string; etape: number; attend: number | null; etat: string; etat_c: string }>("SELECT workflow, etape, attend, etat, etat_c FROM workflows WHERE id = ?", id)[0];
     if (!l || l.etat !== "prete") return "ignoree";
+    // Son agent en pause ou archivé (lot M1 de la barre), relu ici, dans la file : tenu, rien n'est pris.
+    const tenue = { id, ...(episode !== undefined ? { episode } : {}) };
+    if (await tenir(m, "workflow", tenue, agentDe(m, id))) return "tenue";
     const pourquoi = arret(m);
     if (pourquoi || arretee(m, { id })) {
       m.compter(`workflows_abandonnes_${pourquoi ?? "arret"}`);
@@ -2685,6 +2698,8 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
     if (!g || g.metadata.version !== etat.version) throw new Echec("graphe changé depuis le lancement", "graphe_change");
     // Un état qui n'est pas celui de cette ligne (autre workflow, autre étape) : une panne.
     if (etat.workflow !== l.workflow || etat.rang !== l.etape) throw new Echec("état d'une autre étape");
+    // Son agent mis en pause pendant la lecture de l'état : tenu de même.
+    if (await tenir(m, "workflow", tenue, agentDe(m, id))) return "tenue";
     // La demande qui l'a lancé, arrêtée pendant la pause : abandonné, rien de plus ne part.
     if (stoppe(m, id, etat)) {
       m.compter("workflows_abandonnes_arret");
@@ -2976,7 +2991,10 @@ export async function abandonnerPourRestauration(m: Magasin): Promise<number> {
  */
 export function purger(m: Magasin, maintenant = Date.now()): void {
   balayerPerdus(m, maintenant);
-  for (const { id } of m.sql<{ id: string }>("SELECT id FROM workflows WHERE etat IN ('en_pause', 'prete') AND maj_le < ?", maintenant - PAUSE_MAX_MS)) oublierApres(m, clore(m, id, "abandonnee", "finie", true, undefined, "pause_max"));
+  // Ceux d'un agent en pause ou archivé (lot M1 de la barre) attendent qu'il reprenne : leur délai repart alors de zéro
+  // (agents.ts, reveillerEcheances).
+  for (const { id } of m.sql<{ id: string }>(`SELECT id FROM workflows WHERE etat IN ('en_pause', 'prete') AND maj_le < ? AND id NOT IN (${TACHES_AU_REPOS})`, maintenant - PAUSE_MAX_MS))
+    oublierApres(m, clore(m, id, "abandonnee", "finie", true, undefined, "pause_max"));
   m.sql("DELETE FROM workflows WHERE etat IN ('finie', 'echec', 'abandonnee') AND maj_le < ?", maintenant - 30 * 86_400_000);
 }
 

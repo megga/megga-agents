@@ -131,6 +131,13 @@ type Tache = {
   raison: string | null;
 };
 const COLONNES = "id, origine, etat, cree_le, cause_c, exterieur, masques, services, agent, parent, trace, arret_le, raison";
+/**
+ * Une tâche arrêtée seule (lot M1 de la barre) : une tâche d'un agent, confiée ou un workflow qu'il a lancé, dont l'arrêt est
+ * noté sur elle-même (la pause ou l'archive de son agent : instance.ts, etatAgent ; workflows.ts, stoppe) quand la demande qui
+ * la porte ne l'est pas.
+ */
+const seule = (t: Tache, racine: Tache | undefined): boolean =>
+  !!racine && t.id !== racine.id && t.arret_le !== null && racine.arret_le === null && t.agent !== null && t.agent !== 1;
 /** etape (lot J2, schéma 33) : l'étape de workflow notée à la source (commun/workflows.ts, etapeDuJournal) ; NULL hors workflow et avant. */
 type Episode = { id: number; tache: string; domaine: string; genre: string; resume_c: string; resultat: string; le: number; raison_c: string | null; etape: string | null };
 type Sortie = { id: number; episode: number; genre: string; etat: string; part_le: number; essais: number };
@@ -688,8 +695,8 @@ class Lecteur {
     if (ei) return { etat: "verifier", raison: { episode: ei } };
     const si = a.sorties.find((x) => x.etat === "incertain");
     if (si) return { etat: "verifier", raison: { episode: parEpisode.get(si.episode) } };
-    // 3. arretee
-    if ((racine && racine.arret_le !== null) || a.taches.some((t) => t.etat === "arretee")) return { etat: "arretee" };
+    // 3. arretee : une tâche arrêtée seule par la pause de son agent (seule) ne dit rien de la demande, qui a continué.
+    if ((racine && racine.arret_le !== null) || a.taches.some((t) => t.etat === "arretee" && !seule(t, racine))) return { etat: "arretee" };
     // 4. bloque
     const eb = a.episodes.find((e) => e.resultat === "refuser" || e.resultat === "observer");
     if (eb) return { etat: "bloque", raison: { episode: eb } };
@@ -964,7 +971,7 @@ class Lecteur {
     // (premier.ts : origine « contenu », sans cause) et l'agent d'accueil de l'onboarding (ses échanges au canal « accueil »).
     if (racine.origine === "contenu" && !racine.cause_c) return false;
     if (this.m.sql("SELECT 1 FROM echanges WHERE tache = ? AND canal = 'accueil' LIMIT 1", racine.id).length) return false;
-    if (racine.arret_le !== null || a.taches.some((t) => t.etat === "echec" || t.etat === "arretee")) return true;
+    if (racine.arret_le !== null || a.taches.some((t) => t.etat === "echec" || (t.etat === "arretee" && !seule(t, racine)))) return true;
     if (a.taches.some((t) => t.etat === "en_cours" && this.maintenant - t.cree_le > PERDUE_MS)) return true;
     return racine.origine === "mission" && !!racine.cause_c && (await this.cause(racine))?.genre === "routine";
   }

@@ -129,6 +129,8 @@ export async function delegation(
         // Un agent supprimé depuis, ou dont le spécialiste a quitté le catalogue : rien n'est lancé ni facturé.
         return refus("Not done: this agent cannot work now.", "agent indisponible");
       }
+      // Relu juste avant de partir (lot M1 de la barre) : une pause ou une archive tombée pendant le dossier ne lance rien.
+      if (auRepos(m, id)) return refus("Invalid: give one of the agents and the request.", "entrée invalide");
       faites++;
       m.compter("delegations");
       const tache = sousTache(parent, sienne, texte, lu, bornes, route);

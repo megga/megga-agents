@@ -218,6 +218,9 @@ export async function envoyerAuClone(titulaire: string, chemin: string, m: Messa
     const piece = refusDePiece(e, "formulaire" in m);
     if (piece) return piece;
     if (statut === 429) return refus(429, TC.erreurTropVite);
+    // Un agent en pause depuis l'envoi, ou archivé (lot M1 de la barre) : rien n'est parti ; `repos` dit lequel à l'écran.
+    if (o.agent && statut === 409 && e instanceof RefusPorte && /^agent (en pause|archivé)$/.test(e.message))
+      return Response.json({ erreur: TC.erreurGenerale, repos: e.message === "agent en pause" ? "pause" : "archive" }, { status: 409, headers: SANS_CACHE });
     if (o.agent && (statut === 404 || statut === 409)) return refus(statut);
     return statut === 400 ? refus(400) : refus(503);
   }

@@ -418,3 +418,106 @@ describe("ce qui attend un agent en pause ou archivé", () => {
     expect(await lignes(titulaire, "SELECT pause FROM agents WHERE id = ?", agent)).toEqual([{ pause: 1 }]);
   });
 });
+
+describe("ce qui attend un agent en pause : rien ne se perd, rien ne part (relecture de M1)", () => {
+  /** Un agent avec une question choisie : sa reprise prête, puis sa pause avant l'alarme, qui la tient. */
+  async function tenue(courriel: string) {
+    const t = await avecAgent(courriel);
+    expect((await appel(`/agents/${t.agent}/messages`, t.jeton, { texte: suite([["demander_choix", Q1], "FIN"]) })).statut).toBe(200);
+    const tache = await racineDe(t.titulaire, t.agent);
+    expect((await choisir(t.jeton, tache, 1, 0)).statut).toBe(200);
+    await etat(t.jeton, t.agent, { pause: true });
+    await jouer(t.titulaire, "reprise");
+    expect(await lignes(t.titulaire, "SELECT json_extract(donnees, '$.repos') AS repos FROM echeances WHERE genre = 'reprise'")).toEqual([{ repos: t.agent }]);
+    return { ...t, tache };
+  }
+
+  it("une reprise tenue au-delà de son délai n'échoit pas à la purge de nuit ; l'agent repris, elle repart avec un délai neuf", async () => {
+    const { jeton, titulaire, agent, tache } = await tenue("etat-tenue-longue@exemple.fr");
+    // Plus de 24 heures passent : son délai est échu, la nuit purge.
+    await lignes(titulaire, "UPDATE reprises SET expire_le = ? WHERE tache = ?", Date.now() - 1, tache);
+    await vrai(titulaire, async (m) => (await import("../src/titulaire/reprise")).purger(m));
+    expect(await lignes(titulaire, "SELECT etat FROM reprises WHERE tache = ?", tache)).toEqual([{ etat: "prete" }]);
+    await etat(jeton, agent, { pause: false });
+    const [{ expire_le }] = await lignes(titulaire, "SELECT expire_le FROM reprises WHERE tache = ?", tache);
+    expect(expire_le).toBeGreaterThan(Date.now() + 23 * 3600_000);
+    await jouer(titulaire, "reprise");
+    expect(await lignes(titulaire, "SELECT etat FROM reprises WHERE tache = ?", tache)).toEqual([{ etat: "faite" }]);
+    // Repris, la règle revient : échue, elle est abandonnée.
+    await lignes(titulaire, "UPDATE reprises SET etat = 'prete', expire_le = ? WHERE tache = ?", Date.now() - 1, tache);
+    await vrai(titulaire, async (m) => (await import("../src/titulaire/reprise")).purger(m));
+    expect(await lignes(titulaire, "SELECT etat FROM reprises WHERE tache = ?", tache)).toEqual([{ etat: "abandonnee" }]);
+  });
+
+  it("la pause qui tombe pendant que la reprise attend la file : relue quand elle passe, la reprise est tenue, aucun tour", async () => {
+    const { jeton, titulaire, agent } = await avecAgent("etat-tenue-file@exemple.fr");
+    expect((await appel(`/agents/${agent}/messages`, jeton, { texte: suite([["demander_choix", Q1], "FIN"]) })).statut).toBe(200);
+    const tache = await racineDe(titulaire, agent);
+    expect((await choisir(jeton, tache, 1, 0)).statut).toBe(200);
+    await retenir("zz-etat-5");
+    const occupe = lancer(jeton, 1, suite([["chercher_mails", { requete: "zz-etat-5" }]]));
+    await attendreRetenue();
+    // L'alarme passe : la reprise due attend derrière la demande du clone ; l'agent est mis en pause entre-temps.
+    await lignes(titulaire, "UPDATE echeances SET quand = 0 WHERE genre = 'reprise'");
+    const alarme = runDurableObjectAlarm(await instance(titulaire));
+    await new Promise((r) => setTimeout(r, 50));
+    expect((await etat(jeton, agent, { pause: true })).statut).toBe(200);
+    await relacher();
+    expect((await occupe).statut).toBe(200);
+    await alarme;
+    expect(await lignes(titulaire, "SELECT etat FROM reprises WHERE tache = ?", tache)).toEqual([{ etat: "prete" }]);
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM etapes WHERE trace = ? AND genre = 'reprise'", tache)).toEqual([{ n: 0 }]);
+    expect(await lignes(titulaire, "SELECT json_extract(donnees, '$.repos') AS repos FROM echeances WHERE genre = 'reprise'")).toEqual([{ repos: agent }]);
+  });
+
+  it("le Journal garde l'état réel de la demande du clone qui a continué après la pause de l'agent confié", async () => {
+    const { jeton, titulaire, agent } = await avecAgent("etat-confiee-journal@exemple.fr");
+    await retenir("zz-etat-6", "handed to you by the user's clone");
+    // Le clone continue et propose un mail : sa demande a une ligne au Journal.
+    const p = lancer(jeton, 1, suite([["confier", { agent, demande: suite([["chercher_mails", { requete: "zz-etat-6" }], ["chercher_mails", {}]]) }], ["envoyer_mail", PAUL]]));
+    await attendreRetenue();
+    expect((await etat(jeton, agent, { pause: true })).statut).toBe(200);
+    await relacher();
+    expect((await p).statut).toBe(200);
+    const [{ id }] = await lignes(titulaire, "SELECT id FROM taches WHERE agent IS NULL AND trace = id");
+    const page = (await appel("/journal/taches", jeton)).corps as Json;
+    const lignesJ = [...(page.en_cours ?? []), ...page.jours.flatMap((j: Json) => j.lignes)] as Json[];
+    const ligne = lignesJ.find((l) => l.id === id);
+    expect(ligne).toBeDefined();
+    expect(ligne!.etat).not.toBe("arretee");
+    // L'arrêt du titulaire sur la demande, lui, se lit toujours.
+    await lignes(titulaire, "UPDATE taches SET arret_le = 1 WHERE id = ?", id);
+    const apres = (await appel("/journal/taches", jeton)).corps as Json;
+    expect([...(apres.en_cours ?? []), ...apres.jours.flatMap((j: Json) => j.lignes)].find((l: Json) => l.id === id)?.etat).toBe("arretee");
+  });
+
+  it("un message refusé (un secret) ne lève pas la pause et ne réveille rien ; un message mené la lève", async () => {
+    const { jeton, titulaire, agent } = await tenue("etat-refuse@exemple.fr");
+    const r = await appel(`/agents/${agent}/messages`, jeton, { texte: "Mon mot de passe Gmail est Tournesol-8841" });
+    expect(r.statut).toBe(200);
+    expect(await lignes(titulaire, "SELECT pause FROM agents WHERE id = ?", agent)).toEqual([{ pause: 1 }]);
+    expect(await lignes(titulaire, "SELECT json_extract(donnees, '$.repos') AS repos FROM echeances WHERE genre = 'reprise'")).toEqual([{ repos: agent }]);
+    expect((await appel(`/agents/${agent}/messages`, jeton, { texte: "Bonjour." })).statut).toBe(200);
+    expect(await lignes(titulaire, "SELECT pause FROM agents WHERE id = ?", agent)).toEqual([{ pause: 0 }]);
+    expect(await lignes(titulaire, "SELECT json_extract(donnees, '$.repos') AS repos FROM echeances WHERE genre = 'reprise'")).toEqual([{ repos: null }]);
+  });
+
+  it("confier relit l'agent juste avant de partir : une pause tombée pendant son dossier ne lance rien", async () => {
+    const { titulaire, agent } = await avecAgent("etat-confier-dossier@exemple.fr");
+    const r = await vrai(titulaire, async (m) => {
+      const d = (await delegation(m))!;
+      const lire = m.d.bind(m);
+      m.d = async (c: string, ou: string) => {
+        if (ou === "agents:prenom") m.sql("UPDATE agents SET pause = 1 WHERE id = ?", agent);
+        return lire(c, ou);
+      };
+      try {
+        return await d.executer({ type: "outil", id: "toolu_y", nom: "confier", entree: { agent, demande: "Bonjour." } }, { id: crypto.randomUUID(), origine: "titulaire", gamme: "standard", cout: 1, systeme: "s", outils: [], nouveaux: [] }, { aLu: false, aLuTiers: false });
+      } finally {
+        delete (m as { d?: unknown }).d;
+      }
+    });
+    expect(JSON.stringify(r)).toContain("Invalid: give one of the agents and the request.");
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM taches WHERE agent = ?", agent)).toEqual([{ n: 0 }]);
+  });
+});
