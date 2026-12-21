@@ -5,16 +5,17 @@
 //
 // Rien ici n'appelle de modèle : les réponses sont écrites telles que le titulaire les a dites (banque.ts), les signaux de
 // l'écran sont des nombres et des noms d'applications, sans contenu. Tout tient dans les tables du modèle de soi et dans les
-// réglages : aucune migration.
+// réglages ; la fin de période des réponses du moment et la relecture en direct ont leurs colonnes (migration 34).
 
 import { contientA } from "../../passerelle/src/classes";
 import { type Acquis, calculer, type Dimension, DIMENSIONS, POIDS, type Score } from "../../commun/apprentissage";
 import * as banque from "./banque";
 import { jourDe } from "./banque";
-import { prochainHoraire } from "./echeances";
+import { depenseDirectDuMois, PLAFOND_DIRECT_MOIS_MICRO, prochainHoraire } from "./echeances";
 import { boiteJouable, PARTIES_PAR_JOUR, partiesRestantes } from "./jeu";
+import { MISSIONS_MAX, PERSONNES_DEDUITES, PREFERENCES_MAX } from "./lectures";
 import type { Magasin } from "./magasin";
-import { SCORE_PURGE } from "./purges";
+import { GARDE } from "./purges";
 import { contientSecret } from "./secrets";
 import { oublierVecteurs } from "./sens";
 
@@ -80,36 +81,77 @@ const REPONSE_MAX = 1000;
 
 // ---------- Ce que le clone a appris, en nombres ----------
 
-export function acquis(m: Magasin): Acquis {
+/** La fenêtre de la fidélité, en jours : le jeu et les propositions de leur dernier mois, jamais le cumul depuis le début. */
+export const FIDELITE_JOURS = 30;
+
+/**
+ * Ce que le clone a appris, en nombres : seulement ce qu'il peut servir dans ses réponses, ce que le dossier du tour peut
+ * prendre (lectures.ts, dossier ; choix de Julien du 21.12.2026). Ni un fait déduit, ni une habitude de l'écran pas encore
+ * confirmée, ni une réponse du moment dont la période est passée ; les personnes déduites et les préférences dans les bornes
+ * du dossier. La fidélité sur 30 jours : sans les « oui » en lot (ils ne se nourrissent pas d'eux-mêmes) ni les envois annulés.
+ * Chaque fenêtre finit à la dernière mesure de son genre : un titulaire qui s'arrête garde la fidélité de son dernier mois, et
+ * seule l'érosion fait baisser son score (pour les propositions, tant que la purge garde leurs épisodes).
+ */
+export function acquis(m: Magasin, maintenant = Date.now()): Acquis {
   const n = (q: string, ...p: SqlStorageValue[]) => m.compte(q, ...p);
-  const purges = (cle: string) => Number(m.reglage(cle) ?? 0) || 0;
-  const somme = (q: string) => m.sql<{ s: number | null }>(q)[0]?.s ?? 0;
-  const jeu = m.sql<{ tours: number | null; trompes: number | null }>("SELECT SUM(tours) AS tours, SUM(trompes) AS trompes FROM jeu_parties")[0];
+  // Le début d'une fenêtre : 30 jours avant la dernière mesure (la colonne le de q), à défaut avant maintenant.
+  const debut = (q: string) => (m.sql<{ le: number | null }>(q)[0].le ?? maintenant) - FIDELITE_JOURS * JOUR_MS;
+  // Jamais avant la garde des épisodes (purges.ts, GARDE) : une purge ne fait pas bouger le score.
+  const depuis = Math.max(debut("SELECT MAX(le) AS le FROM episodes WHERE resultat IN ('valide', 'retouche')"), maintenant - GARDE.episodes);
+  const enCours = "(expire_le IS NULL OR expire_le > ?)";
+  // La dernière partie jouée : une partie ouverte, sans tour joué, ne déplace pas la fenêtre.
+  const jeu = m.sql<{ tours: number | null; trompes: number | null }>(
+    "SELECT SUM(tours) AS tours, SUM(trompes) AS trompes FROM jeu_parties WHERE cree_le >= ?",
+    debut("SELECT MAX(cree_le) AS le FROM jeu_parties WHERE tours > 0"),
+  )[0];
+  const deduites = m.sql<{ s: number | null }>(
+    "SELECT SUM(certitude) AS s FROM (SELECT certitude FROM personnes WHERE confirme = 0 AND source <> 'gmail_recus' ORDER BY vu DESC, id DESC LIMIT ?)",
+    PERSONNES_DEDUITES,
+  )[0];
   return {
     styles: n("SELECT COUNT(*) AS n FROM styles"),
     exemples: n("SELECT COUNT(*) AS n FROM exemples"),
-    decisions: n("SELECT COUNT(*) AS n FROM decisions"),
-    decisionsSures: n("SELECT COUNT(*) AS n FROM decisions WHERE certitude >= 0.8 OR source = 'seance'"),
+    // Une décision vue trois fois au moins, ou dite par le titulaire ; sûre quand il l'a dite, ou vue cinq fois.
+    decisions: n(`SELECT COUNT(*) AS n FROM decisions WHERE (vu >= 3 OR dit = 1) AND ${enCours}`, maintenant),
+    decisionsSures: n(`SELECT COUNT(*) AS n FROM decisions WHERE (dit = 1 OR (vu >= 3 AND certitude >= 0.8)) AND ${enCours}`, maintenant),
     // Les habitudes sont des faits à part (source seance_habitude ou ecran) : elles comptent dans leur dimension.
-    faitsConfirmes: n("SELECT COUNT(*) AS n FROM faits WHERE confirme = 1 AND source NOT IN ('seance_habitude', 'ecran')"),
-    faitsDeduits: somme("SELECT SUM(certitude) AS s FROM faits WHERE confirme = 0 AND source NOT IN ('seance_habitude', 'ecran')"),
+    faitsConfirmes: n(`SELECT COUNT(*) AS n FROM faits WHERE confirme = 1 AND sensible = 0 AND source NOT IN ('seance_habitude', 'ecran') AND ${enCours}`, maintenant),
     personnesConfirmees: n("SELECT COUNT(*) AS n FROM personnes WHERE confirme = 1"),
-    personnesDeduites: somme("SELECT SUM(certitude) AS s FROM personnes WHERE confirme = 0"),
-    regles: n("SELECT COUNT(*) AS n FROM regles WHERE active = 1"),
-    missions: n("SELECT COUNT(*) AS n FROM missions WHERE etat = 'acceptee'"),
-    habitudes: n("SELECT COUNT(*) AS n FROM faits WHERE source IN ('seance_habitude', 'ecran')"),
+    personnesDeduites: deduites?.s ?? 0,
+    regles: n("SELECT COUNT(*) AS n FROM regles WHERE active = 1 AND dure <> 0") + Math.min(PREFERENCES_MAX, n("SELECT COUNT(*) AS n FROM regles WHERE active = 1 AND dure = 0")),
+    missions: Math.min(MISSIONS_MAX, n("SELECT COUNT(*) AS n FROM missions WHERE etat = 'acceptee'")),
+    habitudes: n(`SELECT COUNT(*) AS n FROM faits WHERE source IN ('seance_habitude', 'ecran') AND confirme = 1 AND sensible = 0 AND ${enCours}`, maintenant),
     evenements: n("SELECT COUNT(*) AS n FROM evenements"),
     jeuTours: jeu?.tours ?? 0,
     jeuTrompes: jeu?.trompes ?? 0,
-    // Avec ceux des épisodes effacés par la purge de nuit (purges.ts, plan 29, lot S9) : le score ne bouge pas quand le journal
-    // s'allège.
-    validations: n("SELECT COUNT(*) AS n FROM episodes WHERE resultat IN ('valide', 'valide_lot', 'retouche')") + purges(SCORE_PURGE.validations),
-    sansRetouche: n("SELECT COUNT(*) AS n FROM episodes WHERE resultat IN ('valide', 'valide_lot')") + purges(SCORE_PURGE.sansRetouche),
+    validations: n("SELECT COUNT(*) AS n FROM episodes WHERE resultat IN ('valide', 'retouche') AND le >= ?", depuis),
+    sansRetouche: n("SELECT COUNT(*) AS n FROM episodes WHERE resultat = 'valide' AND le >= ?", depuis),
   };
 }
 
+/**
+ * Les réponses du moment dont la période est passée (banque.ts ; choix de Julien du 21.12.2026) : effacées, la nuit, avec
+ * leurs vecteurs et la ligne gardée qui les désignait (un identifiant repris par une autre ligne ne serait jamais effacé à sa
+ * place). Celles d'avant la migration 34 n'ont pas de fin de période et restent : un fait du moment est remplacé à la
+ * réponse suivante à sa question. Rend le nombre de lignes effacées.
+ */
+export function expirerMoment(m: Magasin, maintenant = Date.now()): number {
+  if (!m.reglage("titulaire")) return 0;
+  const e = lire(m);
+  const faits = m.sql<{ id: number }>("DELETE FROM faits WHERE expire_le IS NOT NULL AND expire_le <= ? RETURNING id", maintenant).map((x) => x.id);
+  const decisions = m.sql<{ id: number }>("DELETE FROM decisions WHERE expire_le IS NOT NULL AND expire_le <= ? RETURNING id", maintenant).map((x) => x.id);
+  if (!faits.length && !decisions.length) return 0;
+  for (const id of faits) m.sql("DELETE FROM questions WHERE genre = 'conflit' AND (ref = ? OR autre = ?)", id, id);
+  for (const id of decisions) m.sql("DELETE FROM questions WHERE genre = 'decision' AND ref = ?", id);
+  const lignes = Object.fromEntries(Object.entries(e.lignes).filter(([, id]) => !faits.includes(id)));
+  if (Object.keys(lignes).length !== Object.keys(e.lignes).length) garder(m, { ...e, lignes });
+  oublierVecteurs(m);
+  m.compter("moment_expires", faits.length + decisions.length);
+  return faits.length + decisions.length;
+}
+
 function scoreDe(m: Magasin, e: EtatGarde, maintenant = Date.now()): Score {
-  return calculer(acquis(m), { joursApprentissage: e.jours, joursSansApprendre: e.dernier ? Math.floor((maintenant - e.dernier) / JOUR_MS) : null });
+  return calculer(acquis(m, maintenant), { joursApprentissage: e.jours, joursSansApprendre: e.dernier ? Math.floor((maintenant - e.dernier) / JOUR_MS) : null });
 }
 
 /** L'historique du score : un point par jour (le dernier calcul du jour), un peu plus d'un an. */
@@ -203,6 +245,9 @@ export async function etat(m: Magasin) {
     // Le jeu « Qui a écrit ça ? » : la boîte qu'il lit, et les parties qu'on peut encore commencer aujourd'hui.
     jeu: { boite, restantes: partiesRestantes(m), parJour: PARTIES_PAR_JOUR },
     direct: e.direct ? new Date(e.direct).toISOString() : null,
+    // La relecture en direct : « plafond » quand le budget du mois est pris (elle reprend le mois suivant), « actif » quand elle
+    // tourne, null mode Learning éteint ou comptes non observés.
+    directEtat: !e.actif || !e.canaux.comptes ? null : depenseDirectDuMois(m, maintenant) >= PLAFOND_DIRECT_MOIS_MICRO ? ("plafond" as const) : ("actif" as const),
     historique: courbe,
   };
 }
@@ -327,8 +372,9 @@ export async function repondre(m: Magasin, id: string, reponse: string | null, g
   }
   if (reponsesDuJour(m, e, maintenant) >= REPONSES_PAR_JOUR) throw new Error("plafond de questions du jour atteint : revenez demain");
   if (garderAncienne) {
-    // Toujours vrai : la réponse d'avant est reconfirmée, sans rien réécrire.
+    // Toujours vrai : la réponse d'avant est reconfirmée telle quelle, et prend la date du jour (le dossier date chaque fait).
     if (q.origine !== "rappel" || q.ancienne === undefined) throw new Error("garder : seulement pour un rappel");
+    m.sql("UPDATE faits SET cree_le = ? WHERE id = ?", maintenant, e.lignes[id]);
   } else {
     const t = (reponse ?? "").normalize("NFC").trim();
     if (t.length < q.minimum || t.length > REPONSE_MAX) throw new Error(`réponse invalide : de ${q.minimum} à ${REPONSE_MAX} caractères`);
@@ -354,9 +400,10 @@ const DIRECT = ["gmail_envoyes", "agenda"] as const;
 const DIRECT_INTERVALLE = 3600_000;
 
 /**
- * Un passage des comptes en direct (une échéance, toutes les heures) : une source déjà lue en entier repart sur ce qui est
- * arrivé depuis le passage d'avant (la lecture et l'extraction sont celles des sources, echeances.ts, avec leurs plafonds),
- * et ce qui est arrivé depuis compte comme un apprentissage.
+ * Un passage des comptes en direct (une échéance, toutes les heures) : une source déjà lue en entier, ou dont l'historique a
+ * pris son plafond, repart sur ce qui est arrivé depuis le passage d'avant (la lecture et l'extraction sont celles des sources,
+ * echeances.ts) ; elle se relit alors au budget du mois du direct, jamais à celui de l'historique. Arrêtée au budget du mois,
+ * elle reprend où elle en était quand un nouveau mois commence. Ce qui est arrivé depuis compte comme un apprentissage.
  */
 export async function direct(m: Magasin): Promise<void> {
   const e = lire(m);
@@ -366,12 +413,22 @@ export async function direct(m: Magasin): Promise<void> {
   // Ce que le titulaire a envoyé, et les événements apparus, depuis le passage d'avant : il vient d'apprendre.
   const nouveaux =
     m.compte("SELECT COUNT(*) AS n FROM mails WHERE source = 'gmail_envoyes' AND le > ?", depuis) + m.compte("SELECT COUNT(*) AS n FROM evenements WHERE source = 'agenda' AND cree_le > ?", depuis);
+  const budget = depenseDirectDuMois(m, maintenant) < PLAFOND_DIRECT_MOIS_MICRO;
   for (const genre of DIRECT) {
-    const s = m.sql<{ etat: string }>("SELECT etat FROM sources WHERE genre = ?", genre)[0];
-    // Seulement une source finie : arrêtée par le titulaire, au plafond ou à rebrancher, elle reste où elle est.
-    if (s?.etat !== "finie") continue;
-    // La relecture commence la veille du passage d'avant (un mail déjà gardé ne se relit pas deux fois : externe).
-    m.sql("UPDATE sources SET etat = 'en_cours', page = NULL, lus = 0, estimation = 0, depuis = ?, jusqua = ?, maj_le = ? WHERE genre = ?", depuis - JOUR_MS, maintenant + 365 * JOUR_MS, maintenant, genre);
+    const s = m.sql<{ etat: string; direct: number; depuis: number }>("SELECT etat, direct, depuis FROM sources WHERE genre = ?", genre)[0];
+    // Arrêtée par le titulaire ou à rebrancher, une source reste où elle est ; au plafond du direct, jusqu'au mois suivant.
+    const neuve = s?.etat === "finie" || (s?.etat === "plafond" && !s.direct);
+    const reprise = s?.etat === "plafond" && s.direct === 1 && budget;
+    if (!neuve && !reprise) continue;
+    // La relecture commence la veille du passage d'avant (un mail déjà gardé ne se relit pas deux fois : externe) ; reprise
+    // après le plafond du mois, au début de celle qu'il a arrêtée.
+    m.sql(
+      "UPDATE sources SET etat = 'en_cours', page = NULL, lus = 0, estimation = 0, depuis = ?, jusqua = ?, maj_le = ?, direct = 1 WHERE genre = ?",
+      reprise ? s.depuis : depuis - JOUR_MS,
+      maintenant + 365 * JOUR_MS,
+      maintenant,
+      genre,
+    );
     m.sql("DELETE FROM echeances WHERE genre = 'source' AND json_extract(donnees, '$.genre') = ?", genre);
     await m.planifier("source", maintenant, { genre });
   }

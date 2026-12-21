@@ -315,7 +315,9 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
   if (!c.valeur) throw new Error("valeur attendue");
   if (contientSecret(c.valeur)) throw new Error("valeur invalide : un secret n'est jamais retenu");
   if (c.genre === "fait") {
-    m.sql("UPDATE faits SET valeur_c = ?, confirme = 1, certitude = 1, source = 'dit' WHERE id = ?", await m.c(c.valeur, "faits:valeur"), c.id);
+    // Corrigé, il prend la date du jour : le dossier date chaque fait, et le plus récent l'emporte (identite.ts). Sa fin de
+    // période, s'il en a une, reste.
+    m.sql("UPDATE faits SET valeur_c = ?, confirme = 1, certitude = 1, source = 'dit', cree_le = ? WHERE id = ?", await m.c(c.valeur, "faits:valeur"), Date.now(), c.id);
     // Les questions qui citaient l'ancienne valeur n'ont plus lieu d'être, ni son vecteur.
     oublierQuestions(m, "fait", c.id);
     oublierVecteur(m, "fait", c.id);

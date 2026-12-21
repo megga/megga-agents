@@ -153,8 +153,11 @@ describe("une tâche qui n'a pas réussi : « echec », et la clé de sa fin (ta
     });
     try {
       await dans(titulaire, async (m) => {
-        m.sql("UPDATE echeances SET quand = 0, donnees = json_set(donnees, '$.prevue', ?) WHERE genre = 'routine' AND json_extract(donnees, '$.id') = ?", Date.now(), id);
-        m.sql("UPDATE routines SET prochaine = ? WHERE id = ?", Date.now(), id);
+        // Une seule heure pour l'échéance et la routine : deux lectures de l'horloge peuvent tomber sur deux millisecondes, et
+        // l'échéance passe alors pour périmée (routines.executer), sans que la routine tourne.
+        const prevue = Date.now();
+        m.sql("UPDATE echeances SET quand = 0, donnees = json_set(donnees, '$.prevue', ?) WHERE genre = 'routine' AND json_extract(donnees, '$.id') = ?", prevue, id);
+        m.sql("UPDATE routines SET prochaine = ? WHERE id = ?", prevue, id);
       });
       await runDurableObjectAlarm(await instanceDe(env, titulaire, "europe"));
     } finally {

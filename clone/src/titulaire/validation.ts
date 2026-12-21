@@ -192,11 +192,12 @@ const groupe = (domaine: string, genre: string) => `${domaine}:${genre}`;
 
 /**
  * Un genre d'action est sûr quand les LOT_APRES dernières décisions du titulaire sur lui, prises une à une, ont toutes été
- * « oui » sans retouche. Un « oui » en lot (valide_lot) ne compte pas : les lots ne se nourrissent pas d'eux-mêmes.
+ * « oui » sans retouche. Un « oui » en lot (valide_lot) ne compte pas : les lots ne se nourrissent pas d'eux-mêmes. Un envoi
+ * annulé dans sa fenêtre compte comme un « non ».
  */
 export function sur(m: Magasin, domaine: string, genre: string): boolean {
   const l = m.sql<{ resultat: string }>(
-    "SELECT resultat FROM episodes WHERE domaine = ? AND genre = ? AND resultat IN ('valide','retouche','refuse') ORDER BY id DESC LIMIT ?",
+    "SELECT resultat FROM episodes WHERE domaine = ? AND genre = ? AND resultat IN ('valide','retouche','refuse','annule') ORDER BY id DESC LIMIT ?",
     domaine,
     genre,
     LOT_APRES,

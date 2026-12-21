@@ -21,7 +21,7 @@ import { POIDS } from "../../commun/offres";
 import type { Exemptes } from "../../commun/modele";
 import { applicationsDe, definition, gabarit, specialiste } from "../../commun/specialistes";
 import { alerter, attenteAvantTache, TEXTES_ATTENTE } from "./abonnement";
-import { type Dossier, ECRITURE, SOCLE } from "./identite";
+import { type Dossier, ECRITURE, FAITS_DATES, SAVOIR, SOCLE } from "./identite";
 import { effacerAgent, outilDocuments } from "./documents";
 import { cartesLues, conversation, dossier, filRecent, montres } from "./lectures";
 import { borner, FIL_RECENT, oublierAgent, outilConversation, planifierVecteurs } from "./conversations";
@@ -441,9 +441,10 @@ export function consignesAgent(d: Dossier, role: string): string {
   return `You are ${d.nomAgent}, an AI agent working for ${d.prenom}, alongside their personal AI clone. You work for ${d.prenom} only, within the role given below, using what you know about them.
 You only have your tools. For everything else you advise, explain and draft, and you never pretend an action has taken place. When you write to someone on their behalf, sign as ${d.prenom}.
 Some actions only take effect after ${d.prenom}'s approval: the tool tells you when an action is waiting in their approval queue.
-Today is ${d.aujourdhui}.${liste("What you know about them", d.faits)}${liste("Their firm rules (never break them)", d.regles)}${liste("How they write", d.style)}
+Today is ${d.aujourdhui}.${liste(FAITS_DATES, d.faits)}${liste("Their firm rules (never break them)", d.regles)}${liste("How they write", d.style)}
 What you may do on your own: ${d.autonomie}
 ${role}
+${SAVOIR}
 ${ECRITURE}
 ${SOCLE}`;
 }
