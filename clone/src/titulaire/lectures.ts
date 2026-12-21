@@ -192,7 +192,8 @@ export async function dossier(
   // tirée d'un contenu lu deviendrait une consigne), ni une réponse du moment dont la semaine ou le mois est passé. Chaque
   // valeur tient sur une ligne, pour qu'aucune ne forge une section.
   const confirmes = p.faits.filter((f) => !f.sensible && f.confirme && !(f.expire && Date.parse(f.expire) <= instant));
-  const stables = confirmes.slice(-FAITS_STABLES);
+  // Les plus récents par leur date (un fait corrigé ou reconfirmé prend celle du jour), dans l'ordre des dates.
+  const stables = [...confirmes].sort((x, y) => Date.parse(x.le) - Date.parse(y.le)).slice(-FAITS_STABLES);
   // Chaque fait avec le jour où il a été noté, chez le titulaire (une date, jamais « il y a » : les consignes stables restent
   // les mêmes d'un tour à l'autre, pour le cache) ; la date suit la valeur bornée, jamais coupée avec elle.
   const note = (f: { attribut: string; valeur: string; le: string }) => `${ligne(`${f.attribut}: ${f.valeur}`)} (noted ${maintenantChez(config.fuseau, new Date(f.le)).date})`;
@@ -257,26 +258,28 @@ export async function dossier(
   }
   // Une décision observée trois fois au moins, ou dite par le titulaire (une séance, sa réponse à une contradiction) : une
   // habitude, jamais une règle (un mail isolé, même piégé, n'y suffit pas) ; une décision du moment, jusqu'à la fin de son
-  // mois. Le filtre passe avant la coupe à trois : une décision écartée ne prend jamais la place d'une autre.
+  // mois ; jamais une décision sensible (classe A : une réponse de séance peut en être une). Les filtres passent avant la
+  // coupe à trois, parmi les plus proches de la demande et les vingt plus vues : une décision écartée ne prend jamais la
+  // place d'une autre.
   const admise = "(vu >= 3 OR dit = 1) AND (expire_le IS NULL OR expire_le > ?)";
-  const decisionsIds = completer(
-    p2.decision.filter((id) => m.compte(`SELECT COUNT(*) AS n FROM decisions WHERE id = ? AND ${admise}`, id, instant) > 0),
-    m.sql<{ id: number }>(`SELECT id FROM decisions WHERE ${admise} ORDER BY vu DESC LIMIT 3`, instant).map((x) => x.id),
-    3,
-  );
+  const decisionsIds = new Set([
+    ...p2.decision.filter((id) => m.compte(`SELECT COUNT(*) AS n FROM decisions WHERE id = ? AND ${admise}`, id, instant) > 0),
+    ...m.sql<{ id: number }>(`SELECT id FROM decisions WHERE ${admise} ORDER BY vu DESC LIMIT 20`, instant).map((x) => x.id),
+  ]);
   const decisions = [];
   for (const id of decisionsIds) {
+    if (decisions.length === 3) break;
     const x = m.sql<{ situation_c: string; choix_c: string; raison_c: string | null; vu: number; source: string; dit: number }>(
       `SELECT situation_c, choix_c, raison_c, vu, source, dit FROM decisions WHERE id = ? AND ${admise}`,
       id,
       instant,
     )[0];
-    if (x)
-      decisions.push(
-        ligne(
-          `${await m.d(x.situation_c, "decisions:situation")}: ${await m.d(x.choix_c, "decisions:choix")} (${x.dit ? "said by them" : `seen ${x.vu} times`})${x.raison_c && x.source !== "apprentissage" ? `, because ${await m.d(x.raison_c, "decisions:raison")}` : ""}`,
-        ),
-      );
+    if (!x) continue;
+    const situation = await m.d(x.situation_c, "decisions:situation");
+    const choix = await m.d(x.choix_c, "decisions:choix");
+    const raison = x.raison_c && x.source !== "apprentissage" ? await m.d(x.raison_c, "decisions:raison") : null;
+    if (contientA(`${situation} ${choix} ${raison ?? ""}`)) continue;
+    decisions.push(ligne(`${situation}: ${choix} (${x.dit ? "said by them" : `seen ${x.vu} times`})${raison !== null ? `, because ${raison}` : ""}`));
   }
   // Les faits confirmés au-delà de ceux des consignes stables : les plus proches de la demande.
   const dejaLa = new Set(stables.map((f) => f.id));

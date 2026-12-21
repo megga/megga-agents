@@ -210,9 +210,6 @@ const SITUATIONS = situations();
 
 // ---------- Les questions du moment ----------
 
-/** Les clés de remplacement des questions du moment, et leur période (pour les réponses d'avant la fin de période). */
-export const CLES_DU_MOMENT = { "m:s1": "semaine", "m:s2": "semaine", "m:m1": "mois", "m:m2": "mois" } as const;
-
 /**
  * Chaque semaine et chaque mois, des questions neuves : ce qui change dans la vie du titulaire. Chaque réponse remplace la
  * précédente, et ne vaut que pour sa période : elle porte sa fin (expire).

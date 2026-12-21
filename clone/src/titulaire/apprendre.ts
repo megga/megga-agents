@@ -283,9 +283,12 @@ async function preferences(m: Magasin): Promise<void> {
   }
 }
 
-/** Les préférences proposées qui attendent encore leur question. */
+/**
+ * Les préférences tirées des retouches qui attendent encore leur question. Les remarques du jeu (les seules qui ont un
+ * registre) n'y comptent pas : elles ont leur borne (jeu.ts), et ne retiennent jamais la lecture des retouches.
+ */
 const preferencesEnAttente = (m: Magasin) =>
-  m.compte("SELECT COUNT(*) AS n FROM regles WHERE dure = 0 AND active = 0 AND id NOT IN (SELECT ref FROM questions WHERE genre = 'preference')");
+  m.compte("SELECT COUNT(*) AS n FROM regles WHERE dure = 0 AND active = 0 AND registre IS NULL AND id NOT IN (SELECT ref FROM questions WHERE genre = 'preference')");
 
 /**
  * La question de chaque préférence proposée (une retouche, une remarque du jeu), dans l'ordre où elles sont venues, dès
@@ -301,9 +304,10 @@ async function poserPreferences(m: Magasin): Promise<void> {
     const jeu = r.motif_c !== null && (await m.d(r.motif_c, "regles:motif")) === "jeu";
     const autre = r.contredit === null ? undefined : m.sql<{ texte_c: string }>("SELECT texte_c FROM regles WHERE id = ? AND dure = 0 AND active = 1", r.contredit)[0];
     const ancienne = autre ? (await m.d(autre.texte_c, "regles:texte")).replace(/\s+/g, " ").slice(0, PREFERENCE_MAX) : null;
-    // Le texte d'une remarque du jeu est provisoire : à Julien.
+    // Le texte d'une remarque du jeu est provisoire : à Julien. La remarque y entre sans son point final (des points de
+    // suspension restent).
     const texte = jeu
-      ? `Au jeu, vous avez dit : « ${t} ». Je l'applique désormais ?`
+      ? `Au jeu, vous avez dit : « ${t.replace(/(?<!\.)\.$/, "")} ». Je l'applique désormais ?`
       : ancienne
         ? `Vos dernières retouches disent « ${t} », mais vous m'aviez dit « ${ancienne} ». Je retiens la nouvelle ?`
         : `J'ai remarqué dans vos retouches : « ${t} ». Je l'applique désormais ?`;

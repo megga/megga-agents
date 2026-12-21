@@ -132,20 +132,12 @@ export function acquis(m: Magasin, maintenant = Date.now()): Acquis {
 /**
  * Les réponses du moment dont la période est passée (banque.ts ; choix de Julien du 21.12.2026) : effacées, la nuit, avec
  * leurs vecteurs et la ligne gardée qui les désignait (un identifiant repris par une autre ligne ne serait jamais effacé à sa
- * place). Celles d'avant la migration 32 reçoivent d'abord leur fin de période, d'après le jour où elles ont été dites. Rend
- * le nombre de lignes effacées.
+ * place). Celles d'avant la migration 32 n'ont pas de fin de période et restent : un fait du moment est remplacé à la
+ * réponse suivante à sa question. Rend le nombre de lignes effacées.
  */
 export function expirerMoment(m: Magasin, maintenant = Date.now()): number {
   if (!m.reglage("titulaire")) return 0;
   const e = lire(m);
-  for (const [cle, periode] of Object.entries(banque.CLES_DU_MOMENT)) {
-    const id = e.lignes[cle];
-    const f = id === undefined ? undefined : m.sql<{ cree_le: number }>("SELECT cree_le FROM faits WHERE id = ? AND expire_le IS NULL AND source IN ('seance', 'seance_habitude')", id)[0];
-    if (f) m.sql("UPDATE faits SET expire_le = ? WHERE id = ?", banque.finDePeriode(m, periode, f.cree_le), id);
-  }
-  // La décision du mois (la seule de domaine « memoire » écrite par une séance).
-  for (const d of m.sql<{ id: number; cree_le: number }>("SELECT id, cree_le FROM decisions WHERE source = 'seance' AND domaine = 'memoire' AND expire_le IS NULL"))
-    m.sql("UPDATE decisions SET expire_le = ? WHERE id = ?", banque.finDePeriode(m, "mois", d.cree_le), d.id);
   const faits = m.sql<{ id: number }>("DELETE FROM faits WHERE expire_le IS NOT NULL AND expire_le <= ? RETURNING id", maintenant).map((x) => x.id);
   const decisions = m.sql<{ id: number }>("DELETE FROM decisions WHERE expire_le IS NOT NULL AND expire_le <= ? RETURNING id", maintenant).map((x) => x.id);
   if (!faits.length && !decisions.length) return 0;
@@ -380,8 +372,9 @@ export async function repondre(m: Magasin, id: string, reponse: string | null, g
   }
   if (reponsesDuJour(m, e, maintenant) >= REPONSES_PAR_JOUR) throw new Error("plafond de questions du jour atteint : revenez demain");
   if (garderAncienne) {
-    // Toujours vrai : la réponse d'avant est reconfirmée, sans rien réécrire.
+    // Toujours vrai : la réponse d'avant est reconfirmée telle quelle, et prend la date du jour (le dossier date chaque fait).
     if (q.origine !== "rappel" || q.ancienne === undefined) throw new Error("garder : seulement pour un rappel");
+    m.sql("UPDATE faits SET cree_le = ? WHERE id = ?", maintenant, e.lignes[id]);
   } else {
     const t = (reponse ?? "").normalize("NFC").trim();
     if (t.length < q.minimum || t.length > REPONSE_MAX) throw new Error(`réponse invalide : de ${q.minimum} à ${REPONSE_MAX} caractères`);

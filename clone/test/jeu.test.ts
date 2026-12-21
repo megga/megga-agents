@@ -98,7 +98,7 @@ describe("le jeu « Qui a écrit ça ? »", () => {
       await apprendre(m as never);
     });
     const q = ((await appel("/questions", jeton)).corps as Json[]).find((x) => x.genre === "preference");
-    expect(q?.texte).toBe("Au jeu, vous avez dit : « Je ne dis jamais « je vous réponds demain ». ». Je l'applique désormais ?");
+    expect(q?.texte).toBe("Au jeu, vous avez dit : « Je ne dis jamais « je vous réponds demain » ». Je l'applique désormais ?");
     expect((await appel("/questions/repondre", jeton, { id: q!.id, oui: true })).statut).toBe(200);
     const d = await dans(titulaire, async (m) => dossier(m as never));
     expect(d.stable).toContain("said by them (mail:pro): Je ne dis jamais");

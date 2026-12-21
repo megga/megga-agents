@@ -174,7 +174,8 @@ export async function repondre(m: Magasin, id: number, oui: boolean): Promise<vo
         // Les autres questions sur ce même fait citent une valeur qui n'est plus : elles s'effacent.
         m.sql("DELETE FROM questions WHERE genre = 'conflit' AND autre = ? AND id <> ?", q.autre, id);
       }
-      m.sql("UPDATE faits SET confirme = 1, certitude = 1, source = 'dit' WHERE id = ?", q.ref);
+      // Confirmé, il prend la date du jour, comme un fait corrigé (faire.ts) : le dossier date chaque fait.
+      m.sql("UPDATE faits SET confirme = 1, certitude = 1, source = 'dit', cree_le = ? WHERE id = ?", Date.now(), q.ref);
     } else {
       await refuser(m, cleFait(await m.d(f.attribut_c, "faits:attribut"), await m.d(f.valeur_c, "faits:valeur")));
       m.sql("DELETE FROM faits WHERE id = ?", q.ref);

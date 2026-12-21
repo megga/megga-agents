@@ -18,7 +18,7 @@ import type { Magasin } from "./magasin";
 import { duClone } from "./mains";
 import { rediger } from "./premier";
 import { contientSecret } from "./secrets";
-import { ADRESSE_OU_LIEN, injonction } from "./extraction";
+import { ADRESSE_OU_LIEN, injonction, normal } from "./extraction";
 import { arrete } from "./abonnement";
 import { adresse, preferenceConnue } from "./apprendre";
 
@@ -37,6 +37,18 @@ const ESSAIS = 2;
 const RECHERCHES_PAR_JOUR = 6;
 /** Les textes d'un tour prêt et jamais joué s'effacent après ce délai. */
 export const TOUR_EXPIRE = 24 * 3600_000;
+/**
+ * Les remarques du jeu qui attendent leur question, au plus (quinze par jour possibles, trois places de questions) : au-delà,
+ * la plus ancienne tombe. Une remarque du jeu est la seule préférence qui a un registre.
+ */
+export const REMARQUES_EN_ATTENTE = 10;
+
+function bornerRemarques(m: Magasin): void {
+  m.sql(
+    "DELETE FROM regles WHERE id IN (SELECT id FROM regles WHERE dure = 0 AND active = 0 AND registre IS NOT NULL AND id NOT IN (SELECT ref FROM questions WHERE genre = 'preference') ORDER BY id DESC LIMIT -1 OFFSET ?)",
+    REMARQUES_EN_ATTENTE,
+  );
+}
 
 type Raison = "compte" | "aucun" | "panne" | "pause" | "plafond" | "limite";
 
@@ -136,6 +148,9 @@ export async function commencer(m: Magasin): Promise<{ tours: number; raison?: R
   return { tours: paires.length };
 }
 
+/** L'adresse d'un en-tête « De » : celle entre chevrons s'il y en a, l'en-tête entier sinon ; en minuscules. */
+const adresseDe = (t: string) => (t.match(/<([^>]+)>/)?.[1] ?? t).trim().toLowerCase();
+
 /**
  * Une paire jouable dans un fil : la réponse du titulaire (le mail envoyé) et le mail reçu juste avant, d'un autre que lui ;
  * assez longues, sans donnée sensible (classe A : jamais vers un modèle extérieur, jamais dans le jeu).
@@ -148,10 +163,9 @@ export async function paire(m: Magasin, acces: boite.Acces, fil: string, envoye:
   // Un mail envoyé par le clone n'est jamais sa réponse, ni un exemple de son style.
   if (duClone(mails[i].messageId) || m.sql("SELECT 1 FROM sorties WHERE genre = 'mail' AND externe = ?", envoye).length) return null;
   const nous = await moi(m);
-  const de = (t: string) => (t.match(/<([^>]+)>/)?.[1] ?? t).trim().toLowerCase();
   // Le mail reçu : d'un autre que le titulaire (ni ses adresses, ni celle d'où part sa réponse, un alias compris).
-  nous.add(de(mails[i].de));
-  const recu = [...mails.slice(0, i)].reverse().find((x) => !nous.has(de(x.de)));
+  nous.add(adresseDe(mails[i].de));
+  const recu = [...mails.slice(0, i)].reverse().find((x) => !nous.has(adresseDe(x.de)));
   if (!recu) return null;
   const corpsRecu = propre(recu.corps).slice(0, 4000);
   const reponse = propre(mails[i].corps);
@@ -246,18 +260,49 @@ async function montrer(m: Magasin, id: number): Promise<TourMontre> {
   };
 }
 
-/** Les liens d'un proche (la famille, un ami), tels que l'extraction les écrit : le registre « proche » d'un mail. */
-const PROCHES = new Set(["family", "famille", "friend", "ami"]);
+/**
+ * Les mots d'un lien qui nomment un proche (la famille, un ami), sans accents ni casse, en français, allemand, italien et
+ * anglais : le registre « proche » d'un mail. Un mot qui, dans un lien, dit souvent autre chose n'en est pas : parent,
+ * partenaire, parrain, filleul, mémé (« même » sans accent), l'anglais « son » (le français « son comptable »).
+ */
+const PROCHES = new Set([
+  // Français
+  "famille", "proche", "proches", "ami", "amie", "amis", "amies", "copain", "copine", "copains", "copines", "pote", "potes",
+  "mere", "pere", "maman", "papa", "frere", "soeur", "sœur", "fils", "fille", "enfant", "enfants", "oncle", "tante",
+  "cousin", "cousine", "neveu", "niece", "grandmere", "grandpere", "mamie", "mamy", "papi", "papy", "mari", "femme",
+  "epoux", "epouse", "conjoint", "conjointe", "compagnon", "compagne", "fiance", "fiancee", "gendre", "bru",
+  // Allemand
+  "familie", "freund", "freundin", "freunde", "kumpel", "mutter", "vater", "mama", "mutti", "vati", "bruder", "schwester",
+  "geschwister", "sohn", "tochter", "kind", "kinder", "onkel", "neffe", "nichte", "oma", "opa", "großmutter", "grossmutter",
+  "großvater", "grossvater", "großeltern", "grosseltern", "enkel", "enkelin", "mann", "frau", "ehemann", "ehefrau", "gatte",
+  "gattin", "verlobter", "verlobte", "schwiegermutter", "schwiegervater", "schwiegersohn", "schwiegertochter", "schwager",
+  "schwagerin",
+  // Italien
+  "famiglia", "amico", "amica", "amici", "amiche", "madre", "padre", "mamma", "babbo", "fratello", "fratelli", "sorella",
+  "sorelle", "figlio", "figlia", "figli", "figlie", "zio", "zia", "zii", "cugino", "cugina", "cugini", "nipote", "nipoti",
+  "nonno", "nonna", "nonni", "marito", "moglie", "coniuge", "fidanzato", "fidanzata", "suocero", "suocera", "cognato",
+  "cognata", "genero", "nuora",
+  // Anglais
+  "family", "friend", "friends", "buddy", "mother", "mom", "mum", "mommy", "mummy", "father", "dad", "daddy", "brother",
+  "sister", "sibling", "siblings", "daughter", "child", "children", "kid", "kids", "uncle", "aunt", "auntie", "nephew",
+  "grandmother", "grandfather", "grandma", "grandpa", "granny", "grandson", "granddaughter", "grandchild", "grandparents",
+  "husband", "wife", "spouse", "boyfriend", "girlfriend", "stepmother", "stepfather", "stepson", "stepdaughter",
+  "stepbrother", "stepsister",
+]);
+
+/** Un lien d'un proche : un de ses mots l'est (« ma sœur », « Schwester », « un ami d'enfance »). */
+const proche = (lien: string) => normal(lien).split(/[^\p{L}]+/u).some((w) => PROCHES.has(w));
 
 /**
  * Le registre d'un tour (pro, proche) : celui de la personne à qui le titulaire répondait, d'après son lien dans le portrait
- * (la famille ou un ami : proche) ; pro sinon, ou sans personne connue.
+ * (la famille ou un ami : proche) ; pro sinon, ou sans personne connue. L'adresse du mail reçu se lit comme pour la paire.
  */
 async function registreDe(m: Magasin, de_c: string | null): Promise<"pro" | "proche"> {
-  const a = de_c ? adresse(await m.d(de_c, "jeu:de").catch(() => "")) : "";
-  if (!a) return "pro";
+  const a = de_c ? adresseDe(await m.d(de_c, "jeu:de").catch(() => "")) : "";
+  // Sans adresse (un nom seul), aucune personne du portrait ne peut être la sienne.
+  if (!a.includes("@")) return "pro";
   for (const p of m.sql<{ courriel_c: string; lien_c: string }>("SELECT courriel_c, lien_c FROM personnes WHERE courriel_c IS NOT NULL AND lien_c IS NOT NULL ORDER BY confirme DESC, id"))
-    if (adresse(await m.d(p.courriel_c, "personnes:courriel")) === a) return PROCHES.has((await m.d(p.lien_c, "personnes:lien")).trim().toLowerCase()) ? "proche" : "pro";
+    if (adresse(await m.d(p.courriel_c, "personnes:courriel")) === a) return proche(await m.d(p.lien_c, "personnes:lien")) ? "proche" : "pro";
   return "pro";
 }
 
@@ -290,8 +335,10 @@ export async function repondre(m: Magasin, id: number, choix: "a" | "b", remarqu
   const registre = await registreDe(m, t.de_c);
   m.ctx.storage.transactionSync(() => {
     if (exemple) m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le, qualite) VALUES (?, ?, 'jeu', ?, 0.6)", `mail:${registre}`, exemple, Date.now());
-    if (preference)
+    if (preference) {
       m.sql("INSERT INTO regles (texte_c, domaine, motif_c, dure, active, registre, cree_le) VALUES (?, 'mails', ?, 0, 0, ?, ?)", preference.texte, preference.motif, registre, Date.now());
+      bornerRemarques(m);
+    }
     m.sql("UPDATE jeu_tours SET etat = 'joue', choix = ?, de_c = NULL, sujet_c = NULL, recu_c = NULL, a_c = NULL, b_c = NULL WHERE id = ?", choix, id);
     m.sql("UPDATE jeu_parties SET tours = tours + 1, trompes = trompes + ? WHERE id = ?", juste ? 0 : 1, t.partie);
   });
@@ -334,6 +381,7 @@ export async function remarquer(m: Magasin, id: number, remarque: string): Promi
   const preference = await preferenceDe(m, r);
   if (!preference) return { retenue: false };
   m.sql("INSERT INTO regles (texte_c, domaine, motif_c, dure, active, registre, cree_le) VALUES (?, 'mails', ?, 0, 0, ?, ?)", preference.texte, preference.motif, registre, Date.now());
+  bornerRemarques(m);
   m.compter("jeu_remarques");
   return { retenue: true };
 }

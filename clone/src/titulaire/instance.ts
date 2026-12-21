@@ -2542,14 +2542,15 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * Annuler un mail encore dans sa fenêtre d'annulation (lot C4.2), par sa ligne du journal. Le titulaire s'est ravisé : son
-   * « oui » devient un refus (apprendre.annulation ; choix de Julien du 21.12.2026), avant que son texte s'efface.
+   * « oui » devient un refus (apprendre.annulation ; choix de Julien du 21.12.2026), avant que son texte s'efface. Une leçon
+   * en panne est comptée : l'envoi reste annulé, et son texte s'efface quand même.
    */
   async annulerEnvoi(episode: number): Promise<{ annule: true }> {
     const m = this.m;
     m.titulaire;
     return this.enSerie(async () => {
       if (!mains.annuler(m, episode)) throw new Error("envoi introuvable ou déjà parti");
-      await apprendre.annulation(m, episode);
+      await apprendre.annulation(m, episode).catch(() => m.compter("apprentissage_annulations_pannes"));
       await mains.oublierTexte(m, episode);
       return { annule: true as const };
     });
