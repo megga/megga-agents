@@ -360,12 +360,41 @@ export async function poserEtat(m: Magasin, id: number, corps: Record<string, un
   if (e.pause !== undefined) m.sql("UPDATE agents SET pause = ?, maj_le = ? WHERE id = ?", e.pause ? 1 : 0, maintenant, id);
   if (e.archive === true) m.sql("UPDATE agents SET archive_le = COALESCE(archive_le, ?), maj_le = ? WHERE id = ?", maintenant, maintenant, id);
   if (e.archive === false) m.sql("UPDATE agents SET archive_le = NULL, maj_le = ? WHERE id = ?", maintenant, id);
+  // Repris : ses reprises et ses workflows tenus repartent.
+  await reveillerEcheances(m, id);
   return { agent: await vue(m, ligne(m, id)) };
 }
 
 /** Une demande du titulaire à un agent en pause lève sa pause (la toile, Main) ; rien pour un agent qui n'y est pas. */
-export function leverPause(m: Magasin, id: number): void {
-  m.sql("UPDATE agents SET pause = 0, maj_le = ? WHERE id = ? AND pause = 1", Date.now(), id);
+export async function leverPause(m: Magasin, id: number): Promise<void> {
+  if (!m.sql("UPDATE agents SET pause = 0, maj_le = ? WHERE id = ? AND pause = 1 RETURNING id", Date.now(), id).length) return;
+  await reveillerEcheances(m, id);
+}
+
+/** L'agent qui a mené une tâche (NULL : le clone, le premier). */
+export const agentDeLaTache = (m: Magasin, tache: string): number => m.sql<{ a: number | null }>("SELECT agent AS a FROM taches WHERE id = ?", tache)[0]?.a ?? PREMIER;
+
+/**
+ * Pourquoi rien ne part pour cet agent : archivé, en pause, ou null. Jamais pour le clone : sa pause est celle du titulaire,
+ * tenue ailleurs (instance.ts, regler).
+ */
+export function repos(m: Magasin, id: number): "agent archivé" | "agent en pause" | null {
+  if (id === PREMIER) return null;
+  const l = m.sql<{ pause: number; archive_le: number | null }>("SELECT pause, archive_le FROM agents WHERE id = ?", id)[0];
+  return !l ? null : l.archive_le !== null ? "agent archivé" : l.pause === 1 ? "agent en pause" : null;
+}
+
+/** La marque d'une échéance (une reprise, un workflow) tenue tant que son agent est en pause ou archivé (instance.ts, alarm). */
+export const TENUE_PAR = "$.repos";
+
+/**
+ * L'agent repris (sa pause levée, désarchivé) : les reprises et les workflows tenus pour lui repartent tout de suite, leur
+ * marque retirée. Encore en pause ou archivé : rien.
+ */
+export async function reveillerEcheances(m: Magasin, id: number): Promise<void> {
+  if (repos(m, id)) return;
+  const n = m.sql("UPDATE echeances SET quand = ?, donnees = json_remove(donnees, ?) WHERE json_extract(donnees, ?) = ? RETURNING id", Date.now(), TENUE_PAR, TENUE_PAR, id).length;
+  if (n) await m.ctx.storage.setAlarm(Date.now());
 }
 
 /**

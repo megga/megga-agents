@@ -6,10 +6,11 @@
 import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
+import { OUTILS_AGENT } from "../src/titulaire/agents";
 import { delegation } from "../src/titulaire/delegation";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { INDEX, MIGRATIONS, PREUVES, SCHEMA, VERSION_SCHEMA } from "../src/titulaire/schema";
-import { appel, dans, inscrire, journal, toutDechiffre, viderJournaux } from "./c3-outils";
+import { appel, dans, inscrire, jouer, journal, toutDechiffre, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
 
@@ -41,10 +42,10 @@ const avant = (titulaire: string, ...garder: string[]) =>
     m.sql("UPDATE reglages SET valeur = '34' WHERE cle = 'schema'");
   });
 
-/** Un titulaire et un agent à spécialité libre (l'agent 2). */
-async function avecAgent(courriel: string, prenom = "Margaux") {
+/** Un titulaire et un agent à spécialité libre (l'agent 2) ; `outils` : tous ceux du clone. */
+async function avecAgent(courriel: string, prenom = "Margaux", outils = false) {
   const t = await inscrire(courriel);
-  const r = await appel("/agents", t.jeton, { prenom, specialite: { libre: "Assistante administrative" } });
+  const r = await appel("/agents", t.jeton, { prenom, specialite: { libre: "Assistante administrative" }, ...(outils ? { outils: [...OUTILS_AGENT] } : {}) });
   expect(r.statut).toBe(201);
   return { ...t, agent: r.corps.id as number };
 }
@@ -60,9 +61,9 @@ async function attendreRetenue(): Promise<void> {
   }
   throw new Error("aucune requête retenue");
 }
-/** Une demande à un agent lancée sans l'attendre. */
+/** Une demande à un agent (au clone : 1) lancée sans l'attendre. */
 const lancer = (jeton: string, agent: number, texte: string) =>
-  SELF.fetch(`https://clone.megga.ai/agents/${agent}/messages`, {
+  SELF.fetch(`https://clone.megga.ai${agent === 1 ? "" : `/agents/${agent}`}/messages`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${jeton}` },
     body: JSON.stringify({ texte }),
@@ -307,6 +308,113 @@ describe("les effets dans le moteur", () => {
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM taches")).toEqual(avantTaches);
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM echanges WHERE agent = ?", agent)).toEqual(avantEchanges);
     // L'archivé garde sa pause : le message refusé ne la lève pas.
+    expect(await lignes(titulaire, "SELECT pause FROM agents WHERE id = ?", agent)).toEqual([{ pause: 1 }]);
+  });
+});
+
+/** Une adresse que la demande ne nomme pas (le faux modèle écrit « @ ») : l'envoi est proposé. */
+const PAUL = { a: "paul (at) ailleurs.fr", sujet: "Relance", corps: "Bonjour Paul." };
+const Q1 = { question: "Quel devis envoyer ?", options: ["Le devis de mars", "Le devis d'avril"] };
+const choisir = (jeton: string, tache: unknown, option: unknown, rang: unknown) => appel("/taches/choisir", jeton, { tache, option, rang });
+const racineDe = async (titulaire: string, agent: number) => (await lignes(titulaire, "SELECT id FROM taches WHERE agent = ? AND trace = id ORDER BY cree_le DESC LIMIT 1", agent))[0].id as string;
+
+describe("ce qui attend un agent en pause ou archivé", () => {
+  it("un « Oui » sur sa proposition est refusé (409), elle reste en attente ; « non » passe ; repris, le « Oui » part", async () => {
+    const { jeton, titulaire, agent } = await avecAgent("etat-oui@exemple.fr", "Margaux", true);
+    const r = (await appel(`/agents/${agent}/messages`, jeton, { texte: suite([["envoyer_mail", PAUL]]) })).corps as Json;
+    const a = r.actions[0].aValider as number;
+    expect(a).toEqual(expect.any(Number));
+    for (const [corps, erreur] of [[{ pause: true }, "agent en pause : rien ne part"], [{ pause: false, archive: true }, "agent archivé : rien ne part"]] as const) {
+      await etat(jeton, agent, corps);
+      for (const decision of ["oui", "modifier"]) {
+        const x = await appel(`/a-valider/${a}`, jeton, { decision, ...(decision === "modifier" ? { corps: "Bonjour Paul, à bientôt." } : {}) });
+        expect(x, decision).toEqual({ statut: 409, corps: { erreur } });
+      }
+      expect(await lignes(titulaire, "SELECT etat FROM a_valider WHERE id = ?", a)).toEqual([{ etat: "en_attente" }]);
+      expect(await lignes(titulaire, "SELECT etat FROM reprises")).toEqual([{ etat: "attend" }]);
+    }
+    await etat(jeton, agent, { archive: false });
+    expect((await appel(`/a-valider/${a}`, jeton, { decision: "oui" })).statut).toBe(200);
+    expect(await lignes(titulaire, "SELECT etat FROM a_valider WHERE id = ?", a)).not.toEqual([{ etat: "en_attente" }]);
+  });
+
+  it("« non » reste permis à un agent en pause", async () => {
+    const { jeton, titulaire, agent } = await avecAgent("etat-non@exemple.fr", "Margaux", true);
+    const r = (await appel(`/agents/${agent}/messages`, jeton, { texte: suite([["envoyer_mail", PAUL]]) })).corps as Json;
+    await etat(jeton, agent, { pause: true, archive: true });
+    expect((await appel(`/a-valider/${r.actions[0].aValider}`, jeton, { decision: "non" })).statut).toBe(200);
+    expect(await lignes(titulaire, "SELECT etat FROM a_valider")).not.toEqual([{ etat: "en_attente" }]);
+  });
+
+  it("un choix sur sa question est refusé (409), la question reste ouverte ; repris, il passe", async () => {
+    const { jeton, titulaire, agent } = await avecAgent("etat-choix@exemple.fr");
+    expect((await appel(`/agents/${agent}/messages`, jeton, { texte: suite([["demander_choix", Q1], "FIN"]) })).statut).toBe(200);
+    const tache = await racineDe(titulaire, agent);
+    await etat(jeton, agent, { pause: true });
+    expect(await choisir(jeton, tache, 1, 0)).toEqual({ statut: 409, corps: { erreur: "agent en pause" } });
+    expect(await lignes(titulaire, "SELECT etat FROM reprises WHERE tache = ?", tache)).toEqual([{ etat: "attend" }]);
+    await etat(jeton, agent, { pause: false });
+    expect((await choisir(jeton, tache, 1, 0)).statut).toBe(200);
+  });
+
+  it("une reprise due quand l'agent passe en pause est tenue ; elle repart à sa reprise, par la route ou par un message", async () => {
+    for (const [i, reprendre] of (["route", "message"] as const).entries()) {
+      const { jeton, titulaire, agent } = await avecAgent(`etat-tenue-${i}@exemple.fr`);
+      expect((await appel(`/agents/${agent}/messages`, jeton, { texte: suite([["demander_choix", Q1], "FIN"]) })).statut).toBe(200);
+      const tache = await racineDe(titulaire, agent);
+      expect((await choisir(jeton, tache, 1, 0)).statut).toBe(200);
+      expect(await lignes(titulaire, "SELECT etat FROM reprises WHERE tache = ?", tache)).toEqual([{ etat: "prete" }]);
+      // La pause tombe avant l'alarme.
+      await etat(jeton, agent, { pause: true });
+      await viderJournaux();
+      await jouer(titulaire, "reprise");
+      expect(await tours()).toEqual([]);
+      expect(await lignes(titulaire, "SELECT etat FROM reprises WHERE tache = ?", tache)).toEqual([{ etat: "prete" }]);
+      const [tenue] = await lignes(titulaire, "SELECT quand, json_extract(donnees, '$.repos') AS repos FROM echeances WHERE genre = 'reprise'");
+      expect(tenue.repos).toBe(agent);
+      expect(tenue.quand).toBeGreaterThan(Date.now() + 300 * 86_400_000);
+      if (reprendre === "route") await etat(jeton, agent, { pause: false });
+      else expect((await appel(`/agents/${agent}/messages`, jeton, { texte: "Bonjour." })).statut).toBe(200);
+      const [due] = await lignes(titulaire, "SELECT quand, json_extract(donnees, '$.repos') AS repos FROM echeances WHERE genre = 'reprise'");
+      expect(due.repos, reprendre).toBeNull();
+      expect(due.quand).toBeLessThanOrEqual(Date.now());
+      await jouer(titulaire, "reprise");
+      expect(await lignes(titulaire, "SELECT etat FROM reprises WHERE tache = ?", tache), reprendre).toEqual([{ etat: "faite" }]);
+    }
+  });
+
+  it("la demande confiée par le clone s'arrête seule quand son agent passe en pause ; le clone reçoit « failed » et continue", async () => {
+    const { jeton, titulaire, agent } = await avecAgent("etat-confiee@exemple.fr");
+    await retenir("zz-etat-3", "handed to you by the user's clone");
+    const p = lancer(jeton, 1, suite([["confier", { agent, demande: suite([["chercher_mails", { requete: "zz-etat-3" }], ["chercher_mails", {}]]) }], ["chercher_mails", { requete: "apres" }]]));
+    await attendreRetenue();
+    expect((await etat(jeton, agent, { pause: true })).statut).toBe(200);
+    await relacher();
+    const r = await p;
+    expect(r.statut).toBe(200);
+    expect(r.corps.arretee).toBeFalsy();
+    const taches = await lignes(titulaire, "SELECT agent, etat, arret_le FROM taches ORDER BY cree_le");
+    expect(taches).toMatchObject([{ agent: null, etat: "finie", arret_le: null }, { agent, etat: "arretee" }]);
+    // Le clone a reçu « failed » pour la délégation, puis a mené la suite de sa demande.
+    const corps = (await journal()).filter((x) => x.chemin === "/v1/messages" || x.chemin.endsWith("/chat/completions")).map((x) => x.corps);
+    expect(corps.some((c) => /status\W+failed/.test(c))).toBe(true);
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM etapes WHERE genre = 'outil' AND nom = 'chercher_mails' AND agent = 1")).toEqual([{ n: 1 }]);
+  });
+
+  it("un message reçu avant la pause, encore dans la file quand elle tombe, est rendu non envoyé (409), sans tâche ni échange", async () => {
+    const { jeton, titulaire, agent } = await avecAgent("etat-file@exemple.fr");
+    await retenir("zz-etat-4");
+    const occupe = lancer(jeton, 1, suite([["chercher_mails", { requete: "zz-etat-4" }]]));
+    await attendreRetenue();
+    const enFile = lancer(jeton, agent, "Bonjour, une question.");
+    // Le message est reçu (et dans la file) avant la pause.
+    await new Promise((r) => setTimeout(r, 50));
+    expect((await etat(jeton, agent, { pause: true })).statut).toBe(200);
+    await relacher();
+    expect((await occupe).statut).toBe(200);
+    expect(await enFile).toEqual({ statut: 409, corps: { erreur: "agent en pause" } });
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM taches WHERE agent = ?", agent)).toEqual([{ n: 0 }]);
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM echanges WHERE agent = ?", agent)).toEqual([{ n: 0 }]);
     expect(await lignes(titulaire, "SELECT pause FROM agents WHERE id = ?", agent)).toEqual([{ pause: 1 }]);
   });
 });

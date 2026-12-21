@@ -1367,7 +1367,15 @@ export class Titulaire extends DurableObject<Env> {
       return { agent: (await agents.lire(m, id)) as agents.Agent };
     }
     const x = await agents.poserEtat(m, id, corps);
-    if ((e.pause === true || e.archive === true) && m.enCours?.agent === id) await this.arreterEnCours(m.enCours.tache);
+    if (!("agent" in x) || (e.pause !== true && e.archive !== true)) return x;
+    if (m.enCours?.agent === id) await this.arreterEnCours(m.enCours.tache);
+    // La demande que le clone lui a confiée (confier, delegation.ts) : la tâche de l'agent s'arrête seule au prochain point
+    // de contrôle, son arrêt noté sur sa ligne ; le clone continue et reçoit « failed » pour elle.
+    else if (m.enCours)
+      for (const t of m.sql<{ id: string }>("SELECT id FROM taches WHERE agent = ? AND etat = 'en_cours' AND trace = ? AND id <> trace", id, m.enCours.tache)) {
+        arret.noterArret(m, t.id);
+        await arret.annulerEnvois(m, t.id);
+      }
     return x;
   }
 
@@ -1438,11 +1446,13 @@ export class Titulaire extends DurableObject<Env> {
     if (agents.archive(this.m, id)) return { statut: 409, erreur: "agent archivé" };
     this.debit();
     // En pause : la demande lève sa pause dès qu'elle est reçue, puis elle est menée à son tour dans la file.
-    agents.leverPause(this.m, id);
+    await agents.leverPause(this.m, id);
     return this.enSerie(async () => {
       this.m.titulaire;
-      // Archivé pendant l'attente de la file : rien n'est lancé.
-      if (agents.archive(this.m, id)) return { statut: 409 as const, erreur: "agent archivé" };
+      // Archivé, ou mis en pause pendant l'attente de la file (la réception a levé la pause d'avant : une pause ici est venue
+      // après elle) : rien n'est lancé ni gardé, la demande est rendue comme non envoyée.
+      const r = agents.repos(this.m, id);
+      if (r) return { statut: 409 as const, erreur: r };
       return agents.demander(this.m, id, texte);
     });
   }
@@ -1459,7 +1469,7 @@ export class Titulaire extends DurableObject<Env> {
     // L'extraction d'un fichier coûte : le même débit que les messages, compté une fois pour le message et ses pièces.
     this.debit();
     // En pause : la demande lève sa pause dès qu'elle est reçue (lot M1 de la barre), comme messageAgent.
-    if (agent !== agents.PREMIER) agents.leverPause(this.m, agent);
+    if (agent !== agents.PREMIER) await agents.leverPause(this.m, agent);
     // Les pièces passent à la file par cette boîte, vidée au dépôt : leurs octets ne restent pas tenus pendant la tâche.
     const boite: { pieces: PieceRecue[] | null } = { pieces: recues };
     return this.enSerie(async () => {
@@ -1469,8 +1479,9 @@ export class Titulaire extends DurableObject<Env> {
       // L'agent a pu être supprimé pendant l'attente de la file ; un agent qui ne peut pas travailler (409) ne dépose rien.
       if (agent !== agents.PREMIER && !agents.existe(this.m, agent)) return { statut: 404 as const, erreur: "agent introuvable" };
       if (agent !== agents.PREMIER && !(await agents.peutTravailler(this.m, agent))) return { statut: 409 as const, erreur: "spécialiste introuvable" };
-      // Archivé pendant l'attente : rien n'est déposé.
-      if (agent !== agents.PREMIER && agents.archive(this.m, agent)) return { statut: 409 as const, erreur: "agent archivé" };
+      // Archivé ou mis en pause pendant l'attente, comme messageAgent : rien n'est déposé.
+      const repos = agents.repos(this.m, agent);
+      if (repos) return { statut: 409 as const, erreur: repos };
       // Un secret dans les mots du titulaire : aucune tâche ne partira, les images ne sont pas décrites (rien n'est dépensé).
       const jointes = await deposerPieces(this.m, agent, pieces, { decrire: !contientSecret(texte) });
       // Les octets reçus ne servent plus : la liste est vidée (c'est celle que la liaison RPC tient jusqu'à la fin de l'appel).
@@ -1620,6 +1631,9 @@ export class Titulaire extends DurableObject<Env> {
     m.titulaire;
     const racine = arret.racineDe(m, tache);
     if (!racine) return { statut: 404 as const, erreur: "question introuvable" };
+    // Une question d'un agent en pause ou archivé (lot M1 de la barre) : le choix est refusé, la question reste ouverte.
+    const repos = agents.repos(m, agents.agentDeLaTache(m, racine));
+    if (repos) return { statut: 409 as const, erreur: repos };
     return reprise.choisir(m, racine, rang, option);
   }
 
@@ -2448,6 +2462,10 @@ export class Titulaire extends DurableObject<Env> {
       throw new Error("preuve d'identité attendue : confirmez votre identité");
     // En pause, rien ne part, même validé (lot C4.2 : une invitation partirait tout de suite) ; seul « non » passe.
     if (decision !== "non" && m.reglage("pause") === "1") throw new Error("clone en pause : rien ne part");
+    // De même pour la proposition d'un agent en pause ou archivé (lot M1 de la barre), la sienne ou celle d'un workflow qu'il a
+    // lancé : elle reste en attente, rien n'est consommé ; seul « non » passe.
+    const repos = decision !== "non" ? agents.repos(m, agents.agentDeLaTache(m, v.tache)) : null;
+    if (repos) throw new Error(`${repos} : rien ne part`);
     // Une proposition d'un workflow (en pause, ou une boucle en cours) dont un geste a changé depuis le lancement (plan 29,
     // S2d : son en-tête, sa correspondance, ou le fichier de son application), ou dont le graphe a changé de version ou a
     // quitté le catalogue (section 5 et annexe F : la reprise le refuserait après le départ de l'action) : l'appel figé ne
@@ -2750,6 +2768,13 @@ export class Titulaire extends DurableObject<Env> {
     await this.m.planifier(genre, Date.now() + 3600_000, donnees);
   }
 
+  /** L'agent en pause ou archivé pour qui cette reprise ou ce workflow attend, ou null : elle part. */
+  private tenuePour(genre: string, donnees: Record<string, unknown>): number | null {
+    const tache = String(genre === "reprise" ? donnees.tache : donnees.id);
+    const agent = agents.agentDeLaTache(this.m, tache);
+    return agents.repos(this.m, agent) ? agent : null;
+  }
+
   async alarm(): Promise<void> {
     const m = this.m;
     if (!m.reglage("titulaire")) return;
@@ -2858,6 +2883,10 @@ export class Titulaire extends DurableObject<Env> {
       else if (e.genre === "conversations") await this.enSerie(() => conversations.vectoriser(m)).catch(() => this.reprendre(e.genre, donnees));
       // La vectorisation des outils gardés (sous-lot 26.2, la recherche d'un outil), dans le plafond du jour.
       else if (e.genre === "outils") await this.enSerie(() => tiers.vectoriserOutils(m)).catch(() => this.reprendre(e.genre, donnees));
+      // La reprise d'une demande ou d'un workflow d'un agent en pause ou archivé (lot M1 de la barre) : tenue, marquée de son
+      // agent, loin ; elle repart quand il reprend (agents.ts, reveillerEcheances).
+      else if ((e.genre === "reprise" || e.genre === "workflow") && this.tenuePour(e.genre, donnees) !== null)
+        await m.planifier(e.genre, Date.now() + 365 * 86_400_000, { ...donnees, repos: this.tenuePour(e.genre, donnees) });
       // La reprise d'une demande du clone (lot C) : jamais rejouée après une panne.
       else if (e.genre === "reprise") await this.enSerie(() => this.reprendreTache(String(donnees.tache))).catch(() => m.compter("reprises_pannes"));
       // La reprise d'un workflow d'un spécialiste (workflows.ts) : jamais rejouée après une panne.

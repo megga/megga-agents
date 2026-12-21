@@ -1227,6 +1227,8 @@ export default {
       if (m.startsWith("trop d'essais")) return erreur(m, 429);
       // Le site n'offre pas la page d'accord de l'éditeur (26.8) : la console passe aux champs de la clé.
       if (m === "accord indisponible") return erreur(m, 409);
+      // Une proposition d'un agent en pause ou archivé (lot M1 de la barre) : elle reste en attente.
+      if (/^agent (en pause|archivé) : rien ne part$/.test(m)) return erreur(m, 409);
       // Composio en panne, la clé de MEGGA refusée, ou une application à clé injoignable : la faute n'est pas au titulaire (502).
       if (/^application : (service indisponible|service injoignable$|clé de MEGGA refusée|injoignable$)/.test(m)) return erreur(m, 502);
       if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA|pas encore sûr|interdit par une règle|non autorisées|à rebrancher|déjà parti|non branché|refusé|en attente|n'a pas confirmé|en pause|débranché|incertain|délai|événement introuvable|niveau strict|a changé|injoignable|indisponible|pas de réponse|illisible|redirection|connexion refusée|plafond|accès interdit|^application :|application inconnue/.test(m)) return erreur(m);

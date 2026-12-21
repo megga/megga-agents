@@ -21,7 +21,7 @@
 // ni spécialité libre), seulement les identifiants et le nom du spécialiste du catalogue. Les prénoms et les spécialités
 // libres vont dans la partie variable des consignes du clone (`consigne`), qui passe par le sas.
 
-import { arretee } from "./arret";
+import { annulerEnvois, arretee, arreteeSeule } from "./arret";
 import { POIDS } from "../../commun/offres";
 import { attente } from "./abonnement";
 import { auRepos, lister, PREMIER, tacheDe } from "./agents";
@@ -154,6 +154,13 @@ export async function delegation(
         };
       }
       lusParLeClone(m, parent.id, tache.id as string);
+      // Son agent mis en pause ou archivé pendant qu'il travaillait (lot M1 de la barre) : sa tâche s'est arrêtée seule, la
+      // demande continue. Un mail qu'elle a envoyé seul, encore dans sa fenêtre, est annulé ; le clone reçoit « failed ».
+      if (r.arretee && arreteeSeule(m, tache.id as string, parent.trace ?? parent.id)) {
+        await annulerEnvois(m, tache.id as string);
+        const { arretee: _a, ...reste } = r;
+        r = { ...reste, echec: true };
+      }
       // Une écriture restée sans réponse, ou un appel tiers refusé dont les arguments sont partis : elle a pu se faire (une
       // lecture refusée, non : rien n'a pu se faire).
       const douteux = m.compte("SELECT COUNT(*) AS n FROM episodes WHERE tache = ? AND resultat IN ('incertain', 'echec') AND genre <> 'lire'", tache.id as string) > 0;

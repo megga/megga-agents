@@ -35,13 +35,19 @@ export async function pendant<T>(m: Magasin, x: { tache: string; agent: number; 
 
 /**
  * La demande de cette tâche est-elle arrêtée ? Une lecture, à chaque point de contrôle : l'arrêt noté sur la tâche de départ,
- * ou demandé pour la demande en cours avant que sa ligne n'existe.
+ * ou demandé pour la demande en cours avant que sa ligne n'existe. Une tâche confiée s'arrête aussi seule, son arrêt noté sur
+ * sa propre ligne : son agent mis en pause ou archivé (lot M1 de la barre, instance.ts, etatAgent) ; la demande du clone
+ * continue.
  */
 export function arretee(m: Magasin, t: { id: string; trace?: string }): boolean {
   const racine = t.trace ?? t.id;
   if (m.enCours?.tache === racine && m.enCours.arret) return true;
-  return (m.sql<{ a: number | null }>("SELECT arret_le AS a FROM taches WHERE id = ?", racine)[0]?.a ?? null) !== null;
+  return m.sql("SELECT 1 FROM taches WHERE id IN (?, ?) AND arret_le IS NOT NULL", racine, t.id).length > 0;
 }
+
+/** Une tâche confiée arrêtée seule (son agent mis au repos), la demande qui l'a confiée ne l'étant pas. */
+export const arreteeSeule = (m: Magasin, tache: string, racine: string): boolean =>
+  tache !== racine && !arretee(m, { id: racine }) && m.sql("SELECT 1 FROM taches WHERE id = ? AND arret_le IS NOT NULL", tache).length > 0;
 
 /** Noter l'arrêt sur la tâche de départ : la première heure reste. Sur la demande en cours aussi, que sa ligne existe ou non. */
 export function noterArret(m: Magasin, racine: string): void {
