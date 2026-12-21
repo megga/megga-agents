@@ -13,11 +13,12 @@ La grille doit être rentable pour MEGGA et attirante pour le client. Elle est c
 
 La grille de ce fichier a été adoptée le 29.11.2026 et codée depuis. **La source unique des prix est `clone/commun/offres.ts`** (`PRIX`, `ESSAI`, `PRIX_CREDIT_MILLIEMES`, `PAQUETS`, `TRANCHE`, `PLAFONDS_USAGE`), et la porte qui les applique est décrite dans [26-paiement.md](26-paiement.md) ; le catalogue de Stripe en est la copie (`clone/outils/catalogue-stripe.mjs`). Ce fichier garde le calcul qui justifie ces prix, pas les prix eux-mêmes : en cas d'écart, `offres.ts` et 26 font foi.
 
-Trois points de ce fichier ne sont pas ce que le code fait :
+Quatre points de ce fichier ne sont pas ce que le code fait :
 
 - **L'usage seul, sans abonnement, n'existe pas.** `clone/src/porte/paiement.ts` le refuse (« usage : seulement pour un abonné », 409) : l'usage est une option réservée à un abonné payant. La porte l'accepte dans les états `actif`, `impaye` et `pause`, jamais pendant l'essai ; l'achat d'un paquet, lui, demande l'état `actif`. Le porte-monnaie payé d'avance n'est pas codé. La colonne « à l'usage seul » des tables qui suivent sert de comparaison, et c'est elle qui justifie le prix des crédits ; elle ne décrit aucune offre en vente.
 - **Les paquets de crédits n'ont pas disparu.** Ils ont été gardés et élargis à 100, 500 et 1 000 crédits (`PAQUETS`), achetés avec la carte enregistrée, sans péremption, à côté de l'usage.
-- **L'essai donne les fonctions de l'offre choisie**, pas celles de Plus : « Essayer Pro » donne la réflexion approfondie. Sa dépense est bornée à 1 $ par jour en modèles et 1 000 mails triés, et un essai par personne se tient par l'empreinte de l'adresse et celle de la carte, gardées même après un effacement, pas par un téléphone vérifié.
+- **L'essai donne les fonctions de l'offre choisie**, pas celles de Plus : « Essayer Pro » donne la réflexion approfondie. Sa dépense est bornée à 1 $ par jour en modèles et 1 000 mails triés, et un essai par personne se tient par l'empreinte de l'adresse avant l'essai, par celle de la carte après, gardées même après un effacement, pas par un téléphone vérifié.
+- **L'avertissement avant le plafond de dépense n'est pas codé.** Le clone s'arrête au plafond du mois et le dit à ce moment-là. L'alerte à 80 % qui existe porte sur la jauge des crédits de l'offre (`SEUIL_RESTE`, `clone/commun/offres.ts`), pas sur le montant dépensé à l'usage. Le plafond « aucun » est par ailleurs un choix offert au titulaire (`PLAFONDS_USAGE` contient `null`) : la promesse « pas de mauvaise surprise » ne vaut que pour qui en garde un.
 
 ## La grille en bref
 
@@ -68,8 +69,8 @@ Avec elle :
 
 - les crédits au-delà coûtent **6 centimes en Plus, 5,5 en Pro, 5 en Ultra** ;
 - le tri au-delà de la limite de l'offre continue aussi : 1 crédit pour 25 mails ;
-- le titulaire fixe **un plafond de dépense du mois** (par défaut, le prix de son abonnement : Plus peut dépenser 20 de plus, Pro 100, Ultra 200) ; le clone prévient à 80 % du plafond, puis s'arrête au plafond ;
-- le dépassement se prélève **d'avance, par tranches de 10** : la tranche est payée quand le clone l'entame. Le client paie toujours avant nous ([13-architecture-mondiale.md](13-architecture-mondiale.md), « La trésorerie ») ;
+- le titulaire fixe **un plafond de dépense du mois** (par défaut, le prix de son abonnement : Plus peut dépenser 20 de plus, Pro 100, Ultra 200) ; le clone s'arrête au plafond et le dit à ce moment-là (prévenir avant reste à coder, voir plus haut) ;
+- le dépassement se prélève **d'avance, par tranches de 10 crédits** (`TRANCHE`) : la tranche est payée quand le clone l'entame, par une facture Stripe de 0,50 à 0,60 selon l'offre. Le client paie toujours avant nous ([13-architecture-mondiale.md](13-architecture-mondiale.md), « La trésorerie ») ;
 - **le clone propose l'offre du dessus** dès qu'elle reviendrait moins cher au titulaire pour ce qu'il consomme (un abonné Plus qui dépense 100 dans le mois a moins de crédits qu'un abonné Pro, voir plus bas).
 
 C'est ce qui a remplacé la recharge unique de 100 crédits de l'ancienne grille. Les paquets achetés d'un coup ont été gardés et élargis à 100, 500 et 1 000 crédits (`PAQUETS`), à côté de l'usage : ils ne périment pas.
@@ -97,8 +98,8 @@ La règle derrière la table, à garder si les prix bougent : **le crédit compr
 
 - **50 crédits offerts à l'inscription**, valables 14 jours, avec les fonctions de l'offre choisie (« Essayer Pro » donne la réflexion approfondie), et une dépense bornée à 1 $ par jour en modèles et 1 000 mails triés (`ESSAI`). Les 9 brouillons du premier service (`BROUILLONS_OFFERTS`, [03-onboarding.md](03-onboarding.md)) et le jeu « Qui a écrit ça ? » y sont.
 - **La carte est demandée à l'inscription**, rien n'est prélevé pendant l'essai. À la fin, le titulaire choisit une offre ou l'usage ; sans choix, le clone se met en veille et ses données suivent la règle d'oubli (effacement après 12 mois d'inactivité, avec un avertissement avant).
-- **Un essai par personne** : l'empreinte de l'adresse et celle de la carte, gardées même après un effacement, ce qui empêche un second essai (`0005_paiement.sql`, table `essais`).
-- **Coût d'un essai** : au plus environ 2,60 $ (les 50 crédits, l'ingestion de la boîte, 14 jours de tri, les 9 brouillons). Avec une carte demandée, on peut viser 25 à 40 % d'essais qui deviennent payants : un payant coûte alors 7 à 10 $ d'essais, rendus par sa marge dès le premier ou le deuxième mois.
+- **Un essai par personne**, en deux temps : avant l'essai, l'empreinte de l'adresse ferme la porte (`essaiPossible`, `clone/src/porte/paiement.ts`) ; celle de la carte n'est lue qu'une fois l'essai ouvert (`appliquer`), et annule alors l'abonnement si cette carte a déjà servi. Les deux sont gardées même après un effacement : la table `essais` n'efface jamais une ligne (`0005_paiement.sql`, confirmé par `0011_effacement.sql`). L'adresse n'est que mise en minuscules : les alias en `+` comptent donc pour des personnes différentes. La borne qui tient vraiment le coût est le nombre d'essais du mois (`PLACES_GRATUITES`, 1 000 aujourd'hui), et elle est commune à tout le monde : qui la brûle ferme l'essai pour les suivants jusqu'au mois d'après. **La durée de conservation de ces empreintes et sa base juridique ne sont écrites nulle part** : à fixer avec le juriste, l'effacement restant de droit par ailleurs.
+- **Coût d'un essai** : environ 2,60 $ dans le cas courant (les 50 crédits, l'ingestion de la boîte, 14 jours de tri, les 9 brouillons) ; `ESSAI` le borne à 1 $ par jour en modèles, soit 14 $ au pire. Avec une carte demandée, on peut viser 25 à 40 % d'essais qui deviennent payants : un payant coûte alors 7 à 10 $ d'essais, rendus par sa marge dès le premier ou le deuxième mois.
 
 **Ce qui change par rapport à 13** : la valve du gratuit (des places gratuites calculées sur la marge du mois) n'a plus d'objet. La part des plafonds réservée aux gratuits dans la passerelle (`PART_GRATUIT`) devient celle des essais. Le seul coût sans recette est l'essai, borné par personne et par carte.
 
@@ -112,9 +113,11 @@ La règle derrière la table, à garder si les prix bougent : **le crédit compr
 | Modèle maison petit (tri, extraction) | `@cf/openai/gpt-oss-20b` sur Workers AI | 0,20 $ en entrée, 0,30 $ en sortie, par million de jetons ; pas de remise de cache | relevé le 22.11.2026, réglé dans la passerelle |
 | Modèle maison grand (données sensibles, niveau strict) | `@cf/openai/gpt-oss-120b` | 0,35 $ / 0,75 $ | idem |
 | Vecteurs | `@cf/baai/bge-m3` | 0,0118 $ par million de jetons | idem |
-| Palier léger (tout ce qui sort commence là) | Claude Haiku 5.5 | 0,10 $ / 0,50 $ ; cache lu 0,01 $ ; 0,50 $ / 2,50 $ au-delà de 100 000 jetons lus | prix d'Anthropic, vérifiés le 24.11.2026 |
+| Modèle maison de vision (images jointes) | `@cf/qwen/qwen3.8-27b`, sans rétention, réflexion coupée | 0,45 $ / 3,20 $ ; cache lu 0,05 $ | relevé le 06.12.2026, décision de Julien du même jour (lot H) |
+| Palier léger (tout ce qui sort commence là) | Claude Haiku 5.5 | 0,10 $ / 0,50 $ ; cache lu 0,01 $ ; 0,50 $ / 2,50 $ au-delà de 100 000 jetons lus | prix d'Anthropic, relevés le 23.11.2026 |
 | Palier standard (texte dans le style du titulaire, écriture en son nom, échec du léger) | Claude Sonnet 5.5 | 2 $ / 10 $ ; cache lu 0,10 $ | idem |
 | Palier difficile (Pro et Ultra, à 5 crédits) | Claude Opus 5.5 | 4 $ / 20 $ ; cache lu 0,20 $ | idem |
+| Les mêmes paliers chez Google, second fournisseur | Gemini 3.5 Flash Lite, 4 Hydrogen, 4 Carbon | 0,30 $ / 2,50 $ ; 1,50 $ / 7,50 $ ; 4 $ / 20 $ | relevés le 03.12.2026, décision de Julien du même jour |
 | Écriture du cache | | 1,25 fois le prix d'entrée | idem |
 | Gmail, Agenda, Outlook | nos connecteurs directs (C2.2, C4.5) | API gratuites | décisions de Julien des 22 et 23.11.2026 |
 | Autres services | serveurs MCP du catalogue (C4.6b) | sans frais par appel pour MEGGA (hypothèse, à vérifier service par service) | |
@@ -192,7 +195,7 @@ Quatre conséquences tirées de ces coûts le 24.11.2026, avec leur état au 08.
 |---|---|---|---|---|
 | Instance | 0,08 $ | 0,08 $ | 0,08 $ | 13 |
 | Tri des mails (modèle maison petit, environ 0,0004 $ le mail) | 0,80 $ | 2,40 $ | 4,00 $ | hypothèse : 1 500 jetons par mail |
-| Point du jour et consolidation de nuit | 0,30 $ | 0,60 $ | 0,60 $ | environ 0,01 $ chacun par jour |
+| Point du jour et consolidation de nuit | 0,60 $ | 0,60 $ | 0,60 $ | environ 0,01 $ chacun par jour |
 | Ingestion de la boîte, lissée sur 12 mois | 0,04 $ | 0,04 $ | 0,04 $ | mesurée en C3 : 0,196 $ pour 4 000 mails, plafond 0,50 $ |
 | **Coût fixe du mois** | **1,52 $** | **3,12 $** | **4,72 $** | |
 
@@ -206,16 +209,19 @@ Quatre conséquences tirées de ces coûts le 24.11.2026, avec leur état au 08.
 | Pro | 80,03 $ | 96,70 $ | 49,12 $ | 39 % / 49 % | 21,52 $ | **73 % / 78 %** |
 | Ultra | 160,37 $ | 193,70 $ | 108,22 $ | 33 % / 44 % | 46,12 $ | **71 % / 76 %** |
 
-**Le dépassement et l'usage seul**, marge par crédit au coût de lancement :
+**Le dépassement**, marge par crédit au coût de lancement. Les 0,30 $ de frais fixes de Stripe pèsent ici plus lourd que les 3 %, parce qu'ils se paient à chaque prélèvement : une tranche de 10 crédits est une facture de 0,50 à 0,60, sur laquelle 0,30 $ pèsent la moitié. Les deux colonnes de droite donnent le même dépassement prélevé en une seule fois.
 
-| | Prix | Net Europe | Marge Europe | Net États-Unis | Marge États-Unis |
+| | Prix | Net Europe par tranche de 10 | Marge | Net Europe en un prélèvement | Marge |
 |---|---|---|---|---|---|
-| Usage seul | 8 c | 6,5 c | 64 % | 7,8 c | 70 % |
-| Au-delà de Plus | 6 c | 4,9 c | 53 % | 5,8 c | 60 % |
-| Au-delà de Pro | 5,5 c | 4,4 c | 48 % | 5,3 c | 57 % |
-| Au-delà d'Ultra | 5 c | 4,0 c | 43 % | 4,9 c | 53 % |
+| Au-delà de Plus | 6 c | 1,9 c | **-24 %** | 4,9 c | 53 % |
+| Au-delà de Pro | 5,5 c | 1,4 c | **-59 %** | 4,4 c | 48 % |
+| Au-delà d'Ultra | 5 c | 1,0 c | **-121 %** | 4,0 c | 43 % |
 
-Les frais de Stripe sur une tranche de 10 (0,30 $ fixes) sont comptés dans les 3 %.
+Aux États-Unis (hors taxes), la tranche de 10 crédits laisse 18 % au-delà de Plus, 2 % au-delà de Pro et -24 % au-delà d'Ultra ; le prélèvement unique laisse 60, 57 et 53 %.
+
+**Tel qu'il est codé, le dépassement se vend à perte en Europe.** Le code prélève bien une tranche par facture Stripe payée dans la foulée (`facturer`, `clone/src/porte/achats.ts`), et s'attend lui-même à des centaines de tranches dans un mois (`clone/src/porte/argent.ts`). Le seuil de rentabilité est d'environ 12 crédits par tranche en Plus, 14 en Pro et 17 en Ultra : une tranche de 50 crédits (2,50 à 3 prélevés) rendrait 33 à 46 % de marge. C'est la question 4 posée à Julien, et elle se pose maintenant.
+
+**L'usage seul** (8 c), s'il est codé un jour, se charge par porte-monnaie de 10 au moins : les frais y sont dilués sur environ 125 crédits, d'où 6,5 c nets et 64 % de marge en Europe, 7,8 c et 70 % aux États-Unis.
 
 **Même le titulaire qui consomme tout laisse une marge** (32 à 39 % en Europe). L'abonnement annuel (deux mois offerts) réduit le revenu net d'environ 17 % : au plafond, la marge reste positive (environ 19 à 26 % en Europe), et l'usage typique garde 61 à 68 %.
 
@@ -244,12 +250,12 @@ Marges en Europe (TTC, TVA à 20 %, frais de Stripe sur un seul prélèvement pa
 
 ### Le cas qui casse la grille
 
-**Si les poids du lancement ne sont pas appliqués** (la réponse dans son style comptée 1 crédit alors qu'elle part au standard), le crédit coûte 3,4 centimes : la marge au plafond tombe à **4 à 14 % en Europe** (4 % en Ultra), et le dépassement d'Ultra ne garde que 18 %. C'est la condition de cette grille : **les poids suivent le coût mesuré**. Le relevé chiffré compte déjà le coût réel par tâche, par origine et par crédit (C4.4) : on le relit chaque mois, et le poids d'un genre de tâche change dès que son coût moyen sort de 2 à 2,5 centimes par crédit.
+**Si les poids du lancement ne sont pas appliqués** (la réponse dans son style comptée 1 crédit alors qu'elle part au standard), le crédit coûte 3,4 centimes : la marge au plafond tombe à **2 à 11 % en Europe** (1,7 % en Ultra, 4,1 % en Plus, 11,1 % en Pro), et le dépassement d'Ultra prélevé en une fois ne garde que 16 %. C'est Ultra, l'offre la plus exposée, et non Plus. C'est la condition de cette grille : **les poids suivent le coût mesuré**. Le relevé chiffré compte déjà le coût réel par tâche, par origine et par crédit (C4.4) : on le relit chaque mois, et le poids d'un genre de tâche change dès que son coût moyen sort de 2 à 2,5 centimes par crédit.
 
 ### Les garde-fous déjà dans le code
 
 - **Le plafond de dépense par jour et par titulaire** (`plafondJour` dans `clone/commun/offres.ts` : 3 $ en Plus, 15 $ en Pro, 30 $ en Ultra) : contre une boucle, pas un tarif. Avec le dépassement, il passe au plus petit des deux : ce plafond, ou ce qui reste du plafond de dépense choisi par le titulaire.
-- **Les plafonds du jour par fournisseur** dans la passerelle (50 $ chez Anthropic, 20 $ chez Workers AI pour l'instant) : à relever avec les payants.
+- **Les plafonds du jour par fournisseur** dans la passerelle (50 $ chez Anthropic, 50 $ chez Google, 20 $ chez Workers AI pour l'instant) : à relever avec les payants.
 - **La montée de palier ne change pas le prix pour le titulaire** : c'est l'affaire de MEGGA, d'où l'importance des poids.
 
 ### Les coûts fixes à couvrir
@@ -295,9 +301,9 @@ Un titulaire déjà abonné garde son prix quand l'offre s'enrichit.
 
 Écrit depuis, dans la porte (lot 3 de l'audit, [26-paiement.md](26-paiement.md)) :
 
-1. `clone/commun/offres.ts` : `plus`, `pro` et `ultra` sont les offres payantes (`PAYANTES`) ; `free` et `local` ne restent que pour les instances nées avant. Les prix au mois et à l'année, le prix du crédit au-delà par offre, les paquets, la tranche de 10, les plafonds de l'usage et le poids `style: 2` y sont.
+1. `clone/commun/offres.ts` : `plus`, `pro` et `ultra` sont les offres payantes (`PAYANTES`) ; `free` et `local` ne restent que pour les instances nées avant. Les prix au mois et à l'année, le prix du crédit au-delà par offre, les paquets, la tranche de 10 crédits, les plafonds de l'usage et le poids `style: 2` y sont.
 2. Le paiement : `clone/src/porte/paiement.ts`, `achats.ts`, `argent.ts`, `stripe.ts` et la migration `0005_paiement.sql` (l'abonnement, l'essai et ses empreintes, les paquets, l'usage prélevé à la tranche).
-3. La console : l'écran des offres avec sa bascule mois ou année (`console/src/app/clone/essai/offres.tsx`), puis « Forfait et crédits » avec l'achat d'un paquet, la bascule « continuer à l'usage » et le plafond du mois (`console/src/app/clone/(logiciel)/reglages/forfait.tsx`, `peutUsage`, `plafondDuMois`), sous 208 lignes d'essais (`console/tests/clone-forfait.test.ts`).
+3. La console : l'écran des offres avec sa bascule mois ou année (`console/src/app/clone/essai/offres.tsx`), puis « Forfait et crédits » avec l'achat d'un paquet, la bascule « continuer à l'usage » et le plafond du mois (`console/src/app/clone/(logiciel)/reglages/forfait.tsx`, `peutUsage`, `plafondDuMois`), sous 255 lignes d'essais (`console/tests/clone-forfait.test.ts`).
 
 Pas encore fait :
 
@@ -311,6 +317,6 @@ Ces questions sont celles du 24.11.2026, gardées telles quelles. Les décisions
 1. **La fin du gratuit** : la version publique 1 était prévue « Free seul », sans Stripe (décision du 22.11.2026). Avec cette grille, elle ouvre avec l'essai, l'usage seul et Plus, donc avec Stripe branché. D'accord pour décaler l'ouverture jusque-là, ou garder un gratuit d'attente le temps de brancher Stripe ?
 2. **La carte demandée à l'essai** : meilleure conversion et moins d'abus, mais une porte d'entrée plus haute. D'accord ?
 3. **Le poids de 2 crédits** pour une réponse dans le style du titulaire, jusqu'à ce que le léger tienne le style.
-4. **Le dépassement prélevé d'avance par tranches de 10** (trésorerie négative, 0,30 $ de frais par tranche), plutôt qu'en fin de mois sur la facture (moins de frais, mais un impayé possible).
+4. **La taille de la tranche du dépassement**, devenue urgente : la tranche de 10 crédits que le code applique coûte 0,30 $ de frais Stripe pour 0,50 à 0,60 prélevés, donc se vend à perte en Europe (voir « La rentabilité »). Trois sorties : une tranche plus grosse (50 crédits, soit 2,50 à 3 prélevés, qui rend 33 à 46 % de marge), le prélèvement en fin de mois sur la facture (moins de frais, mais un impayé possible), ou le dépassement pris sur un paquet acheté d'avance. Laquelle ?
 5. Les prix en euros et en francs suisses TTC égaux aux prix en dollars hors taxes : d'accord (plus simple, moins de marge en Europe) ?
 6. Les engagements de disponibilité (99,5 % pour l'usage et Plus, 99,9 % pour Pro et Ultra) et leurs dédommagements en crédits.
