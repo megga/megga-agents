@@ -156,7 +156,11 @@ async function figerSeule(m: Magasin, x: { tache: string; demande: string; r: Re
     return false;
   }
   const maintenant = Date.now();
-  const expire = Math.max(...items.map((i) => i.expire_le), services.length ? maintenant + CONNEXION_MS : 0, r.question ? maintenant + QUESTION_MS : 0);
+  // Une proposition gelée (son agent au repos, agents.ts, geler) compte pour ce qui lui restait ; si la reprise n'attend que
+  // des propositions gelées, elle est gelée avec elles (gelerAttentes).
+  const gelees = items.filter((i) => i.expire_le >= GEL).length;
+  const reelle = Math.max(...items.map((i) => (i.expire_le >= GEL ? maintenant + (i.expire_le - GEL) : i.expire_le)), services.length ? maintenant + CONNEXION_MS : 0, r.question ? maintenant + QUESTION_MS : 0);
+  const expire = gelees && gelees === items.length && !services.length && !r.question ? GEL + (reelle - maintenant) : reelle;
   // Les choix des questions d'avant de la demande, gardés : leurs cartes restent « choisies ».
   const prec = avant ? await lireAttend(m, m.sql<Ligne>("SELECT * FROM reprises WHERE tache = ?", tache)[0]).catch(() => null) : null;
   const choisies = { ...prec?.choisies, ...(prec?.question?.choix ? { [prec.question.rang ?? 0]: prec.question.choix } : {}) };
@@ -475,6 +479,42 @@ export function abandonnerDues(m: Magasin, raison: string, maintenant = Date.now
   }
   // Les reprises des workflows (workflows.ts) : abandonnées de même.
   workflows.abandonnerDues(m, raison, maintenant);
+}
+
+/** La sous-requête des propositions gelées qu'attend encore la reprise `r` : celles de sa trace, comme `figer` les choisit. */
+const GELEES_DE_R = `SELECT 1 FROM a_valider v WHERE v.etat = 'en_attente' AND v.expire_le >= ? AND v.tache IN (SELECT id FROM taches WHERE trace = r.tache OR id = r.tache)`;
+
+/**
+ * Geler les reprises d'autres tâches qui attendent une proposition gelée (lot M1 de la barre) : celle du clone qui a confié
+ * une demande à un agent mis au repos, par exemple. Le lien est sûr : les numéros que la reprise garde (`items`). Elle n'est
+ * gelée que si tout ce qu'elle attend encore l'est : chacune de ses propositions en attente gelée, aucun service à connecter,
+ * aucune question sans réponse. Une reprise changée pendant sa lecture n'est pas touchée.
+ */
+export async function gelerAttentes(m: Magasin): Promise<void> {
+  const maintenant = Date.now();
+  const lignes = m.sql<{ tache: string; attend_c: string }>(
+    `SELECT tache, attend_c FROM reprises r WHERE etat = 'attend' AND expire_le < ? AND tache NOT IN (${TACHES_AU_REPOS}) AND EXISTS (${GELEES_DE_R})`,
+    GEL, GEL,
+  );
+  for (const l of lignes) {
+    const a = await lireAttend(m, l).catch(() => null);
+    if (!a || !a.items.length) continue;
+    const enAttente = m.sql<{ expire_le: number }>(`SELECT expire_le FROM a_valider WHERE etat = 'en_attente' AND id IN (${a.items.map(() => "?").join(",")})`, ...a.items);
+    const connectes = new Set(a.connectes ?? []);
+    if (!enAttente.length || enAttente.some((v) => v.expire_le < GEL) || a.services.some((s) => !connectes.has(s)) || (a.question && a.question.choix === undefined)) continue;
+    m.sql("UPDATE reprises SET expire_le = ? + MAX(expire_le - ?, 0) WHERE tache = ? AND etat = 'attend' AND expire_le < ? AND attend_c = ?", GEL, maintenant, l.tache, GEL, l.attend_c);
+  }
+}
+
+/**
+ * Dégeler les reprises qui n'attendent plus rien de gelé : ce qui leur restait repart de maintenant. Celles d'une tâche d'un
+ * agent encore au repos restent gelées (son réveil les rend, agents.ts, reveillerEcheances).
+ */
+export function degeler(m: Magasin): void {
+  m.sql(
+    `UPDATE reprises AS r SET expire_le = ? + (expire_le - ?) WHERE expire_le >= ? AND tache NOT IN (${TACHES_AU_REPOS}) AND NOT EXISTS (${GELEES_DE_R})`,
+    Date.now(), GEL, GEL, GEL,
+  );
 }
 
 /** La nuit : une reprise échue est abandonnée ; celles closes depuis 30 jours sont effacées. */

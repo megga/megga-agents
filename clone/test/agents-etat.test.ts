@@ -580,3 +580,62 @@ describe("ce qui attend l'accord d'un agent au repos est gelé : ni la propositi
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM reprises WHERE tache = ?", tache)).toEqual([{ n: 0 }]);
   });
 });
+
+describe("la reprise du clone qui attend la proposition d'un agent au repos est gelée avec elle (relecture de M1)", () => {
+  const GEL = Date.UTC(2200, 0, 1);
+  const purgerA = (titulaire: string, quand: number) => vrai(titulaire, async (m) => (await import("../src/titulaire/reprise")).purger(m, quand));
+  const repriseDuClone = async (titulaire: string) =>
+    (await lignes(titulaire, "SELECT r.tache, r.etat, r.expire_le FROM reprises r JOIN taches t ON t.id = r.tache WHERE t.agent IS NULL AND t.trace = t.id"))[0];
+  /** Le clone confie un mail à l'agent : la proposition est de l'agent, la reprise du clone l'attend. */
+  const confiee = async (courriel: string) => {
+    const t = await avecAgent(courriel, "Margaux", true);
+    const r = await lancer(t.jeton, 1, suite([["confier", { agent: t.agent, demande: suite([["envoyer_mail", PAUL]]) }]]));
+    expect(r.statut).toBe(200);
+    const [{ id }] = await lignes(t.titulaire, "SELECT v.id FROM a_valider v JOIN taches t ON t.id = v.tache WHERE t.agent = ? AND v.etat = 'en_attente'", t.agent);
+    const avant = await repriseDuClone(t.titulaire);
+    expect(avant?.etat).toBe("attend");
+    return { ...t, proposition: id as number, avant };
+  };
+
+  it("en pause au-delà du délai de la reprise et après la nuit : elle reste, avec son reste ; repris, le « oui » la relance", async () => {
+    const { jeton, titulaire, agent, proposition, avant } = await confiee("etat-gel-clone@exemple.fr");
+    const reste = (avant.expire_le as number) - Date.now();
+    await etat(jeton, agent, { pause: true });
+    expect((await repriseDuClone(titulaire)).expire_le).toBeGreaterThanOrEqual(GEL);
+    await purgerA(titulaire, Date.now() + 3 * 86_400_000);
+    expect((await repriseDuClone(titulaire)).etat).toBe("attend");
+    const debut = Date.now();
+    await etat(jeton, agent, { pause: false });
+    const apres = await repriseDuClone(titulaire);
+    expect(apres.etat).toBe("attend");
+    expect(apres.expire_le).toBeGreaterThanOrEqual(debut + reste - 60_000);
+    expect(apres.expire_le).toBeLessThanOrEqual(Date.now() + reste + 60_000);
+    expect((await appel(`/a-valider/${proposition}`, jeton, { decision: "oui" })).statut).toBe(200);
+    expect((await repriseDuClone(titulaire)).etat).not.toBe("attend");
+  });
+
+  it("un « non » pendant le repos rend à la reprise du clone un délai réel", async () => {
+    const { jeton, titulaire, agent, proposition } = await confiee("etat-gel-clone-non@exemple.fr");
+    await etat(jeton, agent, { pause: true });
+    expect((await repriseDuClone(titulaire)).expire_le).toBeGreaterThanOrEqual(GEL);
+    expect((await appel(`/a-valider/${proposition}`, jeton, { decision: "non" })).statut).toBe(200);
+    expect((await repriseDuClone(titulaire)).expire_le).toBeLessThan(Date.now() + 30 * 86_400_000);
+  });
+
+  it("une reprise qui attend aussi une question n'est pas gelée, ni quand elle est figée après la pause", async () => {
+    const { jeton, titulaire, agent } = await avecAgent("etat-gel-clone-question@exemple.fr", "Margaux", true);
+    await retenir("zz-gel-q", 'waiting_approval\\"');
+    const p = lancer(jeton, 1, suite([["confier", { agent, demande: suite([["envoyer_mail", PAUL]]) }], ["demander_choix", { ...Q1, question: "zz-gel-q ?" }]]));
+    await attendreRetenue();
+    expect((await etat(jeton, agent, { pause: true })).statut).toBe(200);
+    await relacher();
+    expect((await p).statut).toBe(200);
+    const r = await repriseDuClone(titulaire);
+    expect(r?.etat).toBe("attend");
+    expect(r.expire_le).toBeLessThan(GEL);
+    // Mise en pause une seconde fois : la question attend toujours, la reprise n'est pas gelée.
+    await etat(jeton, agent, { pause: false });
+    await etat(jeton, agent, { pause: true });
+    expect((await repriseDuClone(titulaire)).expire_le).toBeLessThan(GEL);
+  });
+});

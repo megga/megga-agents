@@ -10,7 +10,7 @@ import { signature } from "./mains";
 import type { Magasin } from "./magasin";
 import type { Cause, Motif } from "./moteur";
 import { adresseSeule, destinatairesInconnus, reglesDures, texteDe, textesPourRegles } from "./moteur";
-import { apresDecision } from "./reprise";
+import { apresDecision, degeler } from "./reprise";
 import { aEnvoyer, ecritureLueDuSas, estTiers, nomBrutVu, outilVuDehors } from "./tiers";
 import { nommer, type Noms, pairesRelues, type Vu } from "./noms-vus";
 
@@ -370,10 +370,13 @@ export const gelee = (m: Magasin, id: number): boolean => m.sql("SELECT 1 FROM a
 
 /**
  * Close une proposition : son état, son entrée et ses noms vidés (ce qui est parti reste au journal, chiffré). Gelée, son
- * échéance devient maintenant : la purge des propositions closes la retrouve.
+ * échéance devient maintenant : la purge des propositions closes la retrouve, et les reprises qui n'attendaient qu'elle
+ * dégèlent.
  */
 export function clore(m: Magasin, id: number, etat: string): void {
   m.sql("UPDATE a_valider SET etat = ?, entree_c = '', noms_c = NULL, expire_le = CASE WHEN expire_le >= ? THEN ? ELSE expire_le END WHERE id = ?", etat, GEL, Date.now(), id);
+  // Une reprise d'une autre tâche qui n'attend plus rien de gelé retrouve un délai réel (reprise.ts, degeler).
+  degeler(m);
 }
 
 /** Une proposition échue : rien ne part ; elle est écrite au journal, puis close. Sans effet si elle n'attend plus. */
