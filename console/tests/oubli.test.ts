@@ -6,7 +6,7 @@ import { POST as route } from "@/app/api/clone/mot-de-passe-oublie/route";
 import { TA } from "@/lib/admin/textes";
 import { optionsAuth } from "@/lib/auth";
 import { oublierSessions } from "@/lib/clone";
-import { cleDeCode, nouveauCode } from "@/lib/clone-code";
+import { cleDeCode, demandePermise, nouveauCode, sujetDeDemande } from "@/lib/clone-code";
 import type { Base } from "@/lib/donnees/base";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai } from "./admin/aides";
@@ -119,6 +119,39 @@ describe("demander un code", () => {
     expect((await demander("sans-clone@exemple.fr")).status).toBe(204);
     await new Promise((f) => setTimeout(f, 20));
     expect(etat.courriels).toHaveLength(1);
+  });
+
+  it("un inconnu qui se trompe dix fois ne ferme pas le compte : le code suivant a douze chiffres, et lui seul passe", async () => {
+    await inscrire();
+    // L'inconnu : deux codes demandés pour l'adresse de la victime, cinq codes faux pour chacun.
+    for (let n = 0; n < 2; n++) {
+      expect((await demander()).status).toBe(204);
+      await codeRecu();
+      for (let i = 0; i < 5; i++) expect((await changer("000000")).status).toBe(400);
+    }
+    // La victime demande son code : douze chiffres. Six chiffres devinés ne valent plus rien ; le sien change le mot de passe.
+    expect((await demander()).status).toBe(204);
+    await codeRecu();
+    const long = etat.courriels.filter((c) => c.a === COURRIEL && c.sujet === sujetDe("c-oubli")).at(-1)!.texte.match(/\d{12}/)?.[0];
+    expect(long).toBeDefined();
+    for (let i = 0; i < 8; i++) expect((await changer(String(100000 + i))).status).toBe(400);
+    expect((await changer(long!)).status).toBe(204);
+    expect((await seConnecter(NOUVEAU)).status).toBe(200);
+  });
+
+  it("le budget de l'oubli est le sien : cinq demandes pour une adresse ne prennent rien aux codes de son compte connecté", async () => {
+    const { id } = await inscrire();
+    for (let i = 0; i < 5; i++) expect((await demander()).status).toBe(204);
+    expect((await demander()).status).toBe(429);
+    const maintenant = new Date();
+    expect(await demandePermise(etat.db, "198.51.100.7", sujetDeDemande("oubli", COURRIEL), "ailleurs@exemple.fr", process.env, maintenant)).toBe(false);
+    expect(await demandePermise(etat.db, "198.51.100.8", sujetDeDemande("preuve", id), COURRIEL, process.env, maintenant)).toBe(true);
+  });
+
+  it("un corps de plus de 64 Kio est refusé avant d'être lu en entier : 413", async () => {
+    const r = await geste({ geste: "demander", courriel: COURRIEL, bourrage: "x".repeat(70_000) });
+    expect(r.status).toBe(413);
+    expect(etat.courriels).toHaveLength(0);
   });
 
   it("5 demandes par heure et par courriel, inscrit ou non ; un courriel mal formé, une autre origine : refusé", async () => {

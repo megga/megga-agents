@@ -2,6 +2,7 @@ import { auClone, auCloneFormulaire, RefusPorte } from "@/lib/clone";
 import { BORNES_PIECES, CODES_PIECES, type CodePiece, estCodePiece, statutDuRefus, texteDuRefus, tientAuMessage, verifierPieces } from "@/lib/clone-pieces";
 import { cartesDuFil } from "@/lib/clone-routines";
 import { TC } from "@/lib/textes-clone";
+import { CORPS_ANONYME_MAX, lireJsonBorne } from "@/lib/corps";
 
 // Un message du titulaire, au clone (/messages) ou à l'un de ses agents (/agents/:id/messages) : du JSON { texte }, ou un
 // formulaire multipart (lot H) avec ses pièces jointes. Les pièces sont bornées ici avant de partir (taille, nombre, total,
@@ -129,7 +130,10 @@ function fluxDe(morceaux: Uint8Array<ArrayBuffer>[]): ReadableStream<Uint8Array<
 export async function messageDe(requete: Request): Promise<Message | Response> {
   const entete = requete.headers.get("content-type") ?? "";
   if (!estFormulaire(entete)) {
-    const c = (await requete.json().catch(() => null)) as { texte?: unknown } | null;
+    // Un texte de 4 000 signes au plus : 64 Kio suffisent, quoi que le Worker d'hébergement laisse passer pour les pièces.
+    const lu = await lireJsonBorne(requete, CORPS_ANONYME_MAX);
+    if (lu.tropGrand) return refus(413, TC.erreurChamps);
+    const c = lu.corps as { texte?: unknown } | null;
     const texte = typeof c?.texte === "string" ? c.texte.trim() : "";
     if (!texte || texte.length > BORNES_PIECES.texte) return refus(400, TC.erreurChamps);
     return { texte };

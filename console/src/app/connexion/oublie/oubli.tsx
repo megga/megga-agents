@@ -87,7 +87,7 @@ export function Oubli() {
           <p role="status" className="m-0 text-[15px] leading-6 text-muted-ink">{TC.oubliCodeParti(courriel.trim())}</p>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="code" className={ETIQUETTE}>{TC.codeCourrielTitre}</Label>
-            <Input id="code" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} className={CHAMP} />
+            <Input id="code" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={14} value={code} onChange={(e) => setCode(e.target.value)} className={CHAMP} />
           </div>
           {champMotDePasse("nouveau", TA.nouveauMotDePasse, nouveau, setNouveau)}
           {champMotDePasse("confirmation", TA.confirmerMotDePasse, confirmation, setConfirmation)}

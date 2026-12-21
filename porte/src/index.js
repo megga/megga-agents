@@ -15,7 +15,9 @@
 //                                  (SITE_CLE) vérifiée par le conteneur
 //   GET  /site/:client/journal[?jours=]
 //                                  le journal des conversations, pour la page « Alix » de la gestion du site
-//                                  (16.11.2026) ; même clé, vérifiée par le conteneur ; la réponse n'est gardée nulle part
+//                                  (16.11.2026) ; même clé, vérifiée par le conteneur ; la réponse n'est gardée nulle part.
+//                                  En-tête X-Gestion-Compte (v3) : le compte signé d'un gestionnaire, transmis au conteneur,
+//                                  qui le vérifie et l'exige quand le réglage du client le demande (gestion.journal_signe)
 //   GET  /site/:client/fiche-pdf?slug=&version=marque|anonyme&langue=fr|en, en-tête X-Gestion-Compte facultatif
 //                                  la fiche PDF d'une annonce, pour le bouton « Télécharger le PDF » de la gestion du site
 //                                  (10.12.2026) ; même clé ; paramètres vérifiés ici, PDF rendu tel quel en pièce jointe,

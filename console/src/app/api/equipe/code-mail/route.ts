@@ -9,7 +9,7 @@ import { TC } from "@/lib/textes-clone";
 
 // Le code reçu par e-mail d'un membre de l'équipe entré par son mot de passe seul (décision de Julien du 29.11.2026) : sa
 // session attend ce code (codeAttendu, lib/auth.ts) et l'admin ne s'ouvre pas avant (lib/admin/garde.ts).
-// - « envoyer » : le code part à l'adresse du compte. 5 demandes par heure et par adresse IP, et par adresse e-mail.
+// - « envoyer » : le code part à l'adresse du compte. 5 demandes par heure et par adresse IP, et par compte.
 // - « verifier » : le bon code ouvre la session ; la connexion se note alors au journal, un code faux aussi. Il ne vaut jamais
 //   preuve d'identité : la preuve de la connexion ne compte pas (décision de Julien du 26.11.2026) ; un compte sans clé
 //   d'accès ni application la donne ensuite par api/admin/compte/preuve.
@@ -33,7 +33,7 @@ export async function POST(requete: Request): Promise<Response> {
 
   if (c?.geste === "envoyer") {
     const ip = requete.headers.get("x-forwarded-for")?.split(",")[0].trim() || "inconnue";
-    if (!(await demandePermise(b, ip, sujetDeDemande("connexion", s.user.id)))) return refus(429, TC.erreurTropDeDemandes);
+    if (!(await demandePermise(b, ip, sujetDeDemande("connexion", s.user.id), courriel))) return refus(429, TC.erreurTropDeDemandes);
     const code = await nouveauCode(b, cle);
     try {
       // « Connexion à la console » (c-equipe), en clair.

@@ -1037,7 +1037,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
     async def site_journal(requete: Request, jours: int = 1):
         """Le journal des conversations, pour la page « Alix » de la gestion du site (16.11.2026) : qui a écrit, son nom
         WhatsApp, son numéro, ce qu'il a écrit. La clé du site, puis le compte signé d'un gestionnaire (X-Gestion-Compte, comme
-        /site/appels) : exigé quand gestion.journal_signe est allumé, vérifié dès qu'il est présenté. Sans lui et réglage
+        /site/appels, en v3) : exigé quand gestion.journal_signe est allumé, vérifié dès qu'il est présenté. Sans lui et réglage
         éteint, la clé seule passe encore, le temps que la gestion signe cet appel, et chaque passage est noté. Rien d'autre
         n'est écrit."""
         if relations is None or len(cle_site) < 32:
@@ -1045,12 +1045,19 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         jeton = (requete.headers.get("authorization") or "").removeprefix("Bearer ").strip()
         if not hmac.compare_digest(jeton.encode(), cle_site.encode()):
             return erreur(401, "clé refusée")
-        if requete.headers.get("x-gestion-compte") is not None or (conf.gestion is not None and conf.gestion.journal_signe):
+        compte = requete.headers.get("x-gestion-compte")
+        if compte is not None or (conf.gestion is not None and conf.gestion.journal_signe):
+            # v3 seulement : la signature porte « jours ». La v2 de la transition ne signe pas les paramètres de l'adresse, et
+            # cette route n'a jamais eu de v2 à servir.
+            if compte is not None and not compte.startswith("v3:"):
+                return erreur(403, "compte refusé")
             _, refus = await personne_du_panneau(requete, "GET", "/site/journal")
             if refus is not None:
                 return refus
         else:
+            # Au journal de la base, que le suivi lit : on voit qui passe encore sans compte, avant d'allumer le réglage.
             log.warning("journal_sans_compte %s", conf.id)
+            conversations.noter_journal("journal_sans_compte")
         # Ni nom ni numéro dans l'adresse : elle finit dans les journaux de Cloudflare (relecture du 16.11.2026).
         j = await relations.visiteurs.journal(jours, maximum=200)
         if j is None:

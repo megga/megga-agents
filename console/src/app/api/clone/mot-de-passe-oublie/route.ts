@@ -44,7 +44,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (c?.geste === "demander") {
     // L'adresse vue par le Worker d'hébergement (x-forwarded-for, écrite par lui seul).
     const ip = requete.headers.get("x-forwarded-for")?.split(",")[0].trim() || "inconnue";
-    if (!(await demandePermise(b, ip, sujetDeDemande("oubli", courriel)))) return refus(429, TC.erreurTropDeDemandes);
+    if (!(await demandePermise(b, ip, sujetDeDemande("oubli", courriel), courriel))) return refus(429, TC.erreurTropDeDemandes);
     if (compte) {
       const code = await nouveauCode(b, cleDeCode("oubli", compte.id, courriel));
       // « Changer de mot de passe » (c-oubli), dans le thème du compte, sans retarder la réponse.

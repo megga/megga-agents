@@ -23,7 +23,7 @@ export async function POST(requete: Request): Promise<Response> {
   const b = await pret();
   // L'adresse vue par le Worker d'hébergement (x-forwarded-for, écrite par lui seul).
   const ip = requete.headers.get("x-forwarded-for")?.split(",")[0].trim() || "inconnue";
-  if (!(await demandePermise(b, ip, sujetDeDemande("inscription", courriel)))) return repondre(429, { erreur: TC.erreurTropDeDemandes });
+  if (!(await demandePermise(b, ip, sujetDeDemande("inscription", courriel), courriel))) return repondre(429, { erreur: TC.erreurTropDeDemandes });
   const code = await nouveauCode(b, courriel);
   try {
     // « Créer votre compte » (c-inscription), en clair : le compte n'existe pas encore.

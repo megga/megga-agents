@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { jetonInterne } from "../../../porte/src/agent.js";
-import Worker, { aiguiller, avecPolitiqueSvg, borneDuCorps, CORPS_MAX, CORPS_MAX_PIECES, ConsoleConteneur, POLITIQUE_SVG, TYPE_SVG_XML, envoyerCourriel, environnementConsole, HOTE_COURRIEL } from "../src/index.js";
+import Worker, { aiguiller, avecPolitiqueSvg, borneDuCorps, CORPS_MAX, CORPS_MAX_FIL, CORPS_MAX_PIECES, ConsoleConteneur, POLITIQUE_SVG, TYPE_SVG_XML, envoyerCourriel, environnementConsole, HOTE_COURRIEL } from "../src/index.js";
 import { ADMIN, NEON, SECRETS, VARS, estPageAttente, horlogeEssai, muet, objet } from "./outils.js";
 
 test("transmet à la console et écrase x-forwarded-for ; le jeton interne d'un visiteur ne passe jamais", async () => {
@@ -391,6 +391,12 @@ test("un corps au-delà de la borne n'atteint jamais la console : 413 sur le poi
   assert.equal(borneDuCorps("/api/clone/messages"), CORPS_MAX_PIECES);
   assert.equal(borneDuCorps("/api/clone/agents/12/messages"), CORPS_MAX_PIECES);
   assert.equal(borneDuCorps("/api/clone/agents/12/messages/x"), CORPS_MAX);
+  assert.equal(borneDuCorps("/api/clone/Messages"), CORPS_MAX);
+  assert.equal(borneDuCorps("/api/clone%2Fmessages"), CORPS_MAX);
+  assert.equal(borneDuCorps("/api/accueil/garage-essai/copilotkit"), CORPS_MAX_FIL);
+  assert.equal(borneDuCorps("/api/accueil/garage-essai/copilotkit/agent/x/run"), CORPS_MAX_FIL);
+  assert.equal(borneDuCorps("/api/copilotkit"), CORPS_MAX_FIL);
+  assert.equal(borneDuCorps("/api/accueil/garage-essai/copilotkitx"), CORPS_MAX);
   const { o, journal } = objet();
   const poster = (chemin, init) => o.fetch(new Request(`https://app.megga.ai${chemin}`, { method: "POST", ...init }));
   // Le poids annoncé : refusé sans rien lire, y compris un poids illisible.

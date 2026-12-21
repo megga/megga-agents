@@ -183,7 +183,7 @@ function gardeDe<P extends Record<string, string>>(
  */
 export function gardeSession<P extends Record<string, string>>(
   regle: { action: string; detail: (corps: unknown) => unknown },
-  traiter: (c: { compte: Compte; params: P; corps: unknown; db: Base; session: { token?: string; forteLe?: unknown } }) => Promise<unknown>,
+  traiter: (c: { compte: Compte; params: P; corps: unknown; db: Base }) => Promise<unknown>,
 ): Gestionnaire<P> {
   return marquer<P>(async (requete, ctx) => {
     await connection(); // à la requête seulement, jamais pré-rendue à la construction
@@ -197,7 +197,7 @@ export function gardeSession<P extends Record<string, string>>(
     const compte = { id: s.user.id, email: s.user.email, name: s.user.name };
     return issue(async () => {
       if (!lecture(requete) && !origineAdmise(requete)) throw new Refus(403, TA.origineRefusee);
-      return traiter({ compte, params, corps, db, session: (s.session ?? {}) as { token?: string; forteLe?: unknown } });
+      return traiter({ compte, params, corps, db });
     }, journaliste(db, compte, regle.action, null, () => regle.detail(corps)));
   });
 }

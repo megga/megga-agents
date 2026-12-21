@@ -1646,6 +1646,8 @@ def test_appels_signes(tmp_path):
 
 def test_journal_cle_seule_tant_que_le_reglage_est_eteint(tmp_path, caplog):
     app, _, _, _ = serveur(tmp_path)
+    notes = []
+    app.state.conversations.noter_journal = lambda genre, *a, **k: notes.append(genre)
     with TestClient(app) as t, caplog.at_level(logging.WARNING, logger="megga"):
         # Réglage éteint (gestion.journal_signe) : la clé du site seule passe encore, et le noyau le note.
         r = t.get("/site/journal", headers=CLE)
@@ -1660,6 +1662,11 @@ def test_journal_cle_seule_tant_que_le_reglage_est_eteint(tmp_path, caplog):
         assert t.get("/site/journal", headers=signe_v3(chemin="/site/appels")).status_code == 403
         assert t.get("/site/journal", headers=signe_v3(compte="visiteur-essai", chemin="/site/journal")).status_code == 403
         assert t.get("/site/journal?jours=30", headers=signe_v3(chemin="/site/journal")).status_code == 403
+        # v2 ne signe pas les paramètres de l'adresse : jamais sur cette route, même bien signée.
+        assert t.get("/site/journal", headers=signe(chemin="/site/journal")).status_code == 403
+        assert t.get("/site/journal?jours=30", headers=signe(chemin="/site/journal")).status_code == 403
+        # Le passage sans compte est noté au journal de la base, une fois ; les passages signés ou refusés n'y laissent rien.
+        assert notes == ["journal_sans_compte"]
 
 
 def test_journal_signe(tmp_path):

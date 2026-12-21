@@ -5,6 +5,7 @@ import { specialiste } from "@/lib/clone-specialistes";
 import { titulaireDuCompte } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 import { connection } from "next/server";
+import { lireTexteBorne } from "@/lib/corps";
 
 // L'onboarding du clone (lot 6) et la porte : « Créer mon clone » envoie les réponses gardées dans le navigateur, en une fois
 // (POST /accueil/reponses, et l'avatar avant elles), puis l'écran 7 suit la construction (GET /accueil). Contrat écrit pour
@@ -41,9 +42,8 @@ export async function POST(requete: Request): Promise<Response> {
   // Les réponses d'un onglet ouvert pour un autre compte (déconnecté, puis un autre connecté ailleurs) ne vont jamais à ce clone.
   const t = await titulaireDuCompte(requete, true);
   if (!t) return refus(401);
-  if (Number(requete.headers.get("content-length") ?? 0) > POIDS_MAX) return refus(413, TC.erreurChamps);
-  const texte = await requete.text().catch(() => "");
-  if (texte.length > POIDS_MAX) return refus(413, TC.erreurChamps);
+  const texte = await lireTexteBorne(requete, POIDS_MAX).catch(() => "");
+  if (texte === null) return refus(413, TC.erreurChamps);
   const c = (() => {
     try {
       return JSON.parse(texte) as { reponses?: unknown; avatar?: unknown; portrait?: unknown } | null;

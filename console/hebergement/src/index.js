@@ -256,8 +256,12 @@ export function environnementConsole(env, { courriel = false, interne = null } =
  */
 export const CORPS_MAX = 1024 * 1024;
 export const CORPS_MAX_PIECES = 26 * 1024 * 1024;
+// L'agent d'accueil (CopilotKit) reçoit à chaque tour le fil entier et son état : 4 Mio, le temps de mesurer ses plus gros
+// corps réels. Derrière une session, un membre et le périmètre du client (lib/accueil.ts, accesAccueil).
+export const CORPS_MAX_FIL = 4 * 1024 * 1024;
 const AVEC_PIECES = /^\/api\/clone\/(?:messages|agents\/[1-9][0-9]{0,8}\/messages)$/;
-export const borneDuCorps = (chemin) => (AVEC_PIECES.test(chemin) ? CORPS_MAX_PIECES : CORPS_MAX);
+const AVEC_FIL = /^\/api\/(?:copilotkit|accueil\/[a-z0-9][a-z0-9-]{0,62}\/copilotkit)(?:\/|$)/;
+export const borneDuCorps = (chemin) => (AVEC_PIECES.test(chemin) ? CORPS_MAX_PIECES : AVEC_FIL.test(chemin) ? CORPS_MAX_FIL : CORPS_MAX);
 
 /**
  * La requête, son corps borné : un poids annoncé au-delà de la borne est refusé sans rien lire (413) ; sans poids annoncé,
@@ -271,6 +275,8 @@ export function borner(requete) {
     if (!/^[0-9]{1,15}$/.test(annonce) || Number(annonce) > max) return { refus: tropGrand() };
     return { requete, depasse: () => false };
   }
+  // Une lecture qui porte un corps sans l'annoncer : rien de légitime, et une requête GET ne se reconstruit pas avec un corps.
+  if (requete.method === "GET" || requete.method === "HEAD") return { refus: tropGrand() };
   let total = 0;
   let depasse = false;
   const compteur = new TransformStream({
@@ -448,9 +454,10 @@ export class ConsoleConteneur extends Conteneur {
     this.activite = Date.now();
     // Sous le gel (une personne, une restauration) ou pendant un arrêt doux : la page d'attente pour tous.
     if ((await this.gel()) || this.arret) return pageAttente();
-    if (!(await this.pretPourUneVisite())) return pageAttente();
+    // Un corps trop lourd est refusé avant tout : il ne réveille pas la console.
     const bornee = borner(requete);
     if (bornee.refus) return bornee.refus;
+    if (!(await this.pretPourUneVisite())) return pageAttente();
     let r;
     try {
       r = await this.ctx.container.getTcpPort(this.constructor.port).fetch(versConsole(bornee.requete));

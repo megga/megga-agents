@@ -179,6 +179,12 @@ export function accepterInvitation(b: Base, jeton: string, compte: { id: string;
     const membre = await ajouterMembre(tx, { utilisateur: compte.id, role: i.role, externe: i.externe, perimetre: i.perimetre,
       finAcces: i.finAcces, ajoutePar: i.creeePar }, maintenant);
     await tx.ecrire("UPDATE admin_invitation SET acceptee_le = ?, acceptee_par = ? WHERE id = ?", maintenant.toISOString(), compte.id, i.id);
+    // Le lien se transmet à la main et l'adresse du compte n'est pas vérifiée à l'inscription : qui rejoint l'équipe de MEGGA
+    // (interne) prouve son adresse avant d'agir. Toutes ses sessions ouvertes attendent le code reçu par e-mail (lib/auth.ts,
+    // codeMailAttendu), dans la même transaction que l'accès : jamais de membre sans cette marque, ni de seconde session qui y
+    // échappe. Une clé d'accès ou une application ne l'en dispensent pas : posées par le compte lui-même, elles ne disent rien
+    // de l'adresse. Un client d'entreprise (externe) n'attend pas ce code, comme à sa connexion.
+    if (!i.externe) await tx.ecrire('UPDATE session SET "codeAttendu" = ? WHERE "userId" = ?', true, compte.id);
     return membre;
   });
 }
