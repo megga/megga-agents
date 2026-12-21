@@ -490,23 +490,52 @@ describe("le code envoyé au courriel", () => {
     const lendemain = await nouveauCode(etat.db, k, env, demain);
     expect(lendemain).toMatch(/^\d{6}$/);
     expect(await verifierCode(etat.db, k, lendemain, env, demain)).not.toBeNull();
+    // Un tiret ou une espace dans la saisie ne coûte rien.
+    const tirets = cleDeCode("oubli", "u3", "w@exemple.fr");
+    const c3 = await nouveauCode(etat.db, tirets, env, t0);
+    expect(await verifierCode(etat.db, tirets, `${c3.slice(0, 3)}-${c3.slice(3)}`, env, t0)).not.toBeNull();
     // Un bon code ne compte pas comme un mauvais.
     const b2 = cleDeCode("oubli", "u2", "v@exemple.fr");
     for (let i = 0; i < 12; i++) expect(await verifierCode(etat.db, b2, await nouveauCode(etat.db, b2, env, t0), env, t0)).not.toBeNull();
     expect(await nouveauCode(etat.db, b2, env, t0)).toMatch(/^\d{6}$/);
   });
 
+  it("un code à six chiffres encore en cours quand le seuil tombe ne vaut plus, et l'écran le sait mort", async () => {
+    const k = cleDeCode("preuve", "u9", "z@exemple.fr");
+    const t0 = new Date("2026-12-21T10:00:00Z");
+    const env = process.env;
+    // Dix mauvais codes sur trois codes : cinq, trois, puis deux sur le dernier, à qui il reste trois essais.
+    let dernier = "";
+    for (const faux of [5, 3, 2]) {
+      dernier = await nouveauCode(etat.db, k, env, t0);
+      for (let i = 0; i < faux; i++) expect(await verifierCode(etat.db, k, "00000x", env, t0)).toBeNull();
+    }
+    expect(await codeVivant(etat.db, k, t0)).toBe(true);
+    // Même juste, il est refusé ; il part, et le prochain envoi en crée un long, qui passe.
+    expect(await verifierCode(etat.db, k, dernier, env, t0)).toBeNull();
+    expect(await codeVivant(etat.db, k, t0)).toBe(false);
+    const long = await nouveauCode(etat.db, k, env, t0);
+    expect(long).toMatch(/^\d{12}$/);
+    // Un code court deviné ne fait pas partir le code long en cours.
+    expect(await verifierCode(etat.db, k, "123456", env, t0)).toBeNull();
+    expect(await codeVivant(etat.db, k, t0)).toBe(true);
+    expect(await verifierCode(etat.db, k, long, env, t0)).not.toBeNull();
+  });
+
   it("le budget des demandes se compte par motif : un inconnu qui épuise celui d'une adresse ne bloque pas le compte connecté", async () => {
     const maintenant = new Date("2026-12-21T10:00:00Z");
     const courriel = "victime@exemple.fr";
-    const permise = (ip: string, sujet: string, destination = courriel) => demandePermise(etat.db, ip, sujet, destination, process.env, maintenant);
-    // Cinq demandes anonymes du mot de passe oublié pour cette adresse, depuis cinq adresses IP : la sixième est refusée.
-    for (let i = 0; i < 5; i++) expect(await permise(`203.0.113.${i}`, sujetDeDemande("oubli", courriel))).toBe(true);
-    expect(await permise("203.0.113.9", sujetDeDemande("oubli", courriel))).toBe(false);
-    // L'inscription à cette adresse, et les codes que son compte demande une fois connecté, gardent leur budget.
-    expect(await permise("198.51.100.1", sujetDeDemande("inscription", courriel))).toBe(true);
-    expect(await permise("198.51.100.2", sujetDeDemande("preuve", "compte-de-la-victime"))).toBe(true);
-    expect(await permise("198.51.100.3", sujetDeDemande("actuelle", "compte-de-la-victime"))).toBe(true);
+    const permise = (ip: string, sujet: string, destination: string | null) => demandePermise(etat.db, ip, sujet, destination, process.env, maintenant);
+    // Tout ce qu'un inconnu peut demander pour cette adresse, depuis dix adresses IP : cinq oublis, cinq inscriptions, puis refus.
+    for (let i = 0; i < 5; i++) expect(await permise(`203.0.113.${i}`, sujetDeDemande("oubli", courriel), courriel)).toBe(true);
+    expect(await permise("203.0.113.9", sujetDeDemande("oubli", courriel), courriel)).toBe(false);
+    for (let i = 0; i < 5; i++) expect(await permise(`203.0.113.${20 + i}`, sujetDeDemande("inscription", courriel), courriel)).toBe(true);
+    expect(await permise("203.0.113.29", sujetDeDemande("inscription", courriel), courriel)).toBe(false);
+    // Les codes que le compte de cette adresse demande une fois connecté gardent tout leur budget : cinq par motif.
+    for (const motif of ["preuve", "actuelle", "connexion"] as const) {
+      for (let i = 0; i < 5; i++) expect(await permise(`198.51.100.${motif.length * 10 + i}`, sujetDeDemande(motif, "compte-de-la-victime"), null)).toBe(true);
+      expect(await permise("198.51.100.99", sujetDeDemande(motif, "compte-de-la-victime"), null)).toBe(false);
+    }
   });
 
   it("une adresse ne reçoit pas plus de dix codes par heure, tous motifs et tous comptes confondus", async () => {

@@ -231,6 +231,7 @@ export async function retirerMembre(b: Base, a: Acces, utilisateur: string, main
     if (cible.externe && !a.superadmin) throw new Refus(403, TA.clientParSuperadmin); // comme l'inviter
     await exigerAutreSuperadmin(tx, cible, maintenant);
     await tx.ecrire("DELETE FROM admin_membre WHERE utilisateur = ?", utilisateur);
+    await tx.ecrire("DELETE FROM admin_adresse_a_prouver WHERE utilisateur = ?", utilisateur);
   });
   // D3 (phase 6 de la base, lot 4) : un membre retiré n'est acquitté que recopié.
   await exigerRecopie();

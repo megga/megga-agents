@@ -6,7 +6,7 @@ import { auth } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneBranche, cloneDe, themeCourrielDuCompte } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
-import { cleDeCode, demandePermise, nouveauCode, rendreCode, sujetDeDemande, verifierCode } from "@/lib/clone-code";
+import { cleDeCode, demandePermise, nouveauCode, rendreCode, sujetDeDemande, verificationPermise, verifierCode } from "@/lib/clone-code";
 import { envoyerCourriel, momentCourriel } from "@/lib/courriel-modele";
 import { TC } from "@/lib/textes-clone";
 import { CORPS_ANONYME_MAX, lireJsonBorne } from "@/lib/corps";
@@ -61,6 +61,10 @@ export async function POST(requete: Request): Promise<Response> {
     if (nouveau.length < MOT_DE_PASSE_MIN) return refus(400, TA.motDePasseCourt);
     if (nouveau.length > MOT_DE_PASSE_MAX) return refus(400, TA.motDePasseLong);
     const code = typeof c.code === "string" ? c.code : "";
+    // Sans session, chaque code faux prend un essai au code en cours du compte visé : vingt vérifications par heure et par
+    // adresse IP au plus.
+    const ip = requete.headers.get("x-forwarded-for")?.split(",")[0].trim() || "inconnue";
+    if (!(await verificationPermise(b, ip))) return refus(429, TC.erreurTropDeDemandes);
     // Sans compte, le même refus qu'un mauvais code.
     const consomme = compte ? await verifierCode(b, cleDeCode("oubli", compte.id, courriel), code) : null;
     if (!compte || !consomme) return refus(400, TC.erreurCode);

@@ -1033,6 +1033,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         rappels_notes.signaler()
         return JSONResponse({"signale": True}, status_code=202)
 
+    sans_compte = {"note": 0.0}  # la dernière note d'un passage sans compte signé (GET /site/journal)
+
     @app.get("/site/journal")
     async def site_journal(requete: Request, jours: int = 1):
         """Le journal des conversations, pour la page « Alix » de la gestion du site (16.11.2026) : qui a écrit, son nom
@@ -1056,8 +1058,11 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                 return refus
         else:
             # Au journal de la base, que le suivi lit : on voit qui passe encore sans compte, avant d'allumer le réglage.
-            log.warning("journal_sans_compte %s", conf.id)
-            conversations.noter_journal("journal_sans_compte")
+            # Une note par heure au plus : la page de la gestion se recharge souvent.
+            if time.time() - sans_compte["note"] >= 3600:
+                sans_compte["note"] = time.time()
+                log.warning("journal_sans_compte %s", conf.id)
+                conversations.noter_journal("journal_sans_compte")
         # Ni nom ni numéro dans l'adresse : elle finit dans les journaux de Cloudflare (relecture du 16.11.2026).
         j = await relations.visiteurs.journal(jours, maximum=200)
         if j is None:

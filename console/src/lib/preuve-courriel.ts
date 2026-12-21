@@ -45,7 +45,7 @@ export async function preuveParCourriel(o: OptionsPreuveCourriel): Promise<Respo
   if (c?.geste === "envoyer") {
     if (c.renvoyer !== true && (await codeVivant(b, cle))) return reponsePreuve(200, { courriel, deja: true });
     const ip = requete.headers.get("x-forwarded-for")?.split(",")[0].trim() || "inconnue";
-    if (!(await demandePermise(b, ip, sujetDeDemande("preuve", s.user.id), courriel))) return refusPreuve(429, TC.erreurTropDeDemandes);
+    if (!(await demandePermise(b, ip, sujetDeDemande("preuve", s.user.id), null))) return refusPreuve(429, TC.erreurTropDeDemandes);
     const code = await nouveauCode(b, cle);
     try {
       // « Confirmer votre identité » (c-preuve).

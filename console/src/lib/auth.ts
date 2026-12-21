@@ -12,7 +12,7 @@ import { twoFactor } from "better-auth/plugins/two-factor";
 import { cloneDe, effacerCompte, ENTETE_CLONE, jetonInscriptionClone, revoquerClone } from "./clone";
 import { headers } from "next/headers";
 import { cache } from "react";
-import { invitationPour } from "./admin/invitations";
+import { adresseAProuver, invitationPour } from "./admin/invitations";
 import { noter } from "./admin/journal";
 import { TA } from "./admin/textes";
 import { noterConnexion } from "./admin/usage";
@@ -427,9 +427,13 @@ export const PAGE_CODE_MAIL = "/admin/connexion/code-mail";
  * Une session d'un membre de l'équipe (interne) attend le code reçu par e-mail, sauf si elle s'ouvre par un facteur fort (la
  * clé d'accès, le code de l'application ou un code de secours) ou si elle remplace une session qui l'a déjà donné (un mot de
  * passe changé ferme les autres sessions et en ouvre une neuve). Un client, un titulaire de clone : jamais.
+ * Un membre qui a rejoint par une invitation et n'a pas encore prouvé son adresse (lib/admin/invitations.ts) : toujours,
+ * même par un facteur fort, qu'il a pu poser lui-même avant de rejoindre.
  */
 async function attendCodeMail(b: Base, utilisateur: string, ctx: { path?: string; context?: { session?: unknown } }): Promise<boolean> {
-  if (!ctx.path || [CONNEXION_CLE, CODE_APPLI, CODE_SECOURS].includes(ctx.path)) return false;
+  if (!ctx.path) return false;
+  if (await adresseAProuver(b, utilisateur)) return true;
+  if ([CONNEXION_CLE, CODE_APPLI, CODE_SECOURS].includes(ctx.path)) return false;
   if (!(await estMembreEquipe(b, utilisateur))) return false;
   const actuelle = ctx.context?.session as { session?: { codeAttendu?: unknown } } | null | undefined;
   if (ctx.path === "/change-password" && actuelle?.session && !actuelle.session.codeAttendu) return false;

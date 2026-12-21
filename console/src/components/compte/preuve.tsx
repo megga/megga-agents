@@ -375,7 +375,7 @@ function Corps({ h, facteurs, secoursPermis, parCourriel, route, sansFacteur, so
               autoCorrect="off"
               spellCheck={false}
               inputMode={etape === "secours" ? "text" : "numeric"}
-              maxLength={etape === "secours" ? 20 : 9}
+              maxLength={etape === "secours" ? 20 : 14}
               value={code}
               aria-invalid={!!raison}
               onChange={(e) => {

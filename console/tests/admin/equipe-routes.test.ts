@@ -5,7 +5,7 @@ import { POST as inviter } from "@/app/api/admin/equipe/invitations/route";
 import { DELETE as retirerMembre, PATCH as modifierMembre } from "@/app/api/admin/equipe/membres/[id]/route";
 import { DELETE as retirerRole, PATCH as modifierRole } from "@/app/api/admin/equipe/roles/[id]/route";
 import { POST as creerRole } from "@/app/api/admin/equipe/roles/route";
-import { invitationsEnAttente } from "@/lib/admin/invitations";
+import { adresseAProuver, invitationsEnAttente } from "@/lib/admin/invitations";
 import { lireJournal } from "@/lib/admin/journal";
 import { membreEnCours } from "@/lib/admin/membres";
 import { lireRole, creerRole as creerRoleEnBase } from "@/lib/admin/roles";
@@ -119,6 +119,9 @@ describe("les invitations, par la route", () => {
     // son refus ni par cette acceptation.
     expect(await codesAttendus("c")).toEqual([true, true]);
     expect(await codesAttendus("x")).toEqual([false]);
+    // Et le membre est marqué pour ses sessions à venir, jusqu'au bon code (code-mail.test.ts) ; l'autre compte ne l'est pas.
+    expect(await adresseAProuver(etat.db, "c")).toBe(true);
+    expect(await adresseAProuver(etat.db, "x")).toBe(false);
     const ligne = (await journal()).find((l) => l.action === "invitations.accepter" && l.resultat === "ok");
     expect(ligne).toMatchObject({ qui: "c", detail: { jeton: "[masqué]" } });
     expect(JSON.stringify((await etat.db.tous("SELECT * FROM admin_journal")))).not.toContain(jeton);
@@ -149,6 +152,7 @@ describe("rejoindre : qui doit prouver son adresse", () => {
     expect(await codesAttendus("e")).toEqual([false]);
     expect((await appel(accepter, "POST", { qui: "e", courriel: "client@agence.test", corps: { jeton: lien.split("/").at(-1) } })).status).toBe(200);
     expect(await codesAttendus("e")).toEqual([false]);
+    expect(await adresseAProuver(etat.db, "e")).toBe(false);
   });
 });
 

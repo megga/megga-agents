@@ -145,7 +145,7 @@ describe("demander un code", () => {
     expect((await demander()).status).toBe(429);
     const maintenant = new Date();
     expect(await demandePermise(etat.db, "198.51.100.7", sujetDeDemande("oubli", COURRIEL), "ailleurs@exemple.fr", process.env, maintenant)).toBe(false);
-    expect(await demandePermise(etat.db, "198.51.100.8", sujetDeDemande("preuve", id), COURRIEL, process.env, maintenant)).toBe(true);
+    expect(await demandePermise(etat.db, "198.51.100.8", sujetDeDemande("preuve", id), null, process.env, maintenant)).toBe(true);
   });
 
   it("un corps de plus de 64 Kio est refusé avant d'être lu en entier : 413", async () => {

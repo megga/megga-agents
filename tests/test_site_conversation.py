@@ -1654,6 +1654,8 @@ def test_journal_cle_seule_tant_que_le_reglage_est_eteint(tmp_path, caplog):
         assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
         assert "appels" not in r.json()
         assert any("journal_sans_compte" in m for m in caplog.messages)
+        # Rechargée aussitôt, la page passe encore, sans seconde note.
+        assert t.get("/site/journal", headers=CLE).status_code == 200
         assert t.get("/site/journal").status_code == 401
         # Un compte présenté est vérifié, réglage éteint ou non : signé pour une autre route, pour un compte qui n'est pas
         # gestionnaire, ou pour d'autres paramètres, 403.

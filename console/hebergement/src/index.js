@@ -275,8 +275,9 @@ export function borner(requete) {
     if (!/^[0-9]{1,15}$/.test(annonce) || Number(annonce) > max) return { refus: tropGrand() };
     return { requete, depasse: () => false };
   }
-  // Une lecture qui porte un corps sans l'annoncer : rien de légitime, et une requête GET ne se reconstruit pas avec un corps.
-  if (requete.method === "GET" || requete.method === "HEAD") return { refus: tropGrand() };
+  // Une lecture (GET, HEAD) passe telle quelle : une requête GET ne se reconstruit pas avec un corps, et les routes de
+  // lecture de la console n'en lisent aucun.
+  if (requete.method === "GET" || requete.method === "HEAD") return { requete, depasse: () => false };
   let total = 0;
   let depasse = false;
   const compteur = new TransformStream({
