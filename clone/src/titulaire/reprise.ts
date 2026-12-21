@@ -30,6 +30,7 @@
 import type { Message } from "../../commun/modele";
 import { arrete } from "./abonnement";
 import { TACHES_AU_REPOS } from "./agents";
+import { GEL } from "./validation";
 import { arreteeApres } from "./arret";
 import type { Magasin } from "./magasin";
 import { type EtatBoucle, type Lu, type ResultatTache, texteDe, TOURS_MAX } from "./moteur";
@@ -481,7 +482,8 @@ export function purger(m: Magasin, maintenant = Date.now()): void {
   // Une reprise prête d'un agent en pause ou archivé (lot M1 de la barre) est tenue : elle n'échoit pas ; son délai repart
   // à sa reprise (agents.ts, reveillerEcheances).
   m.sql(`UPDATE reprises SET etat = 'abandonnee' WHERE etat IN ('attend', 'prete') AND expire_le <= ? AND NOT (etat = 'prete' AND tache IN (${TACHES_AU_REPOS}))`, maintenant);
-  m.sql("DELETE FROM reprises WHERE etat IN ('faite', 'abandonnee', 'en_cours') AND expire_le < ?", maintenant - 30 * 86_400_000);
+  // Une ligne close pendant que son agent était au repos garde son échéance gelée (agents.ts, geler) : sa naissance compte.
+  m.sql("DELETE FROM reprises WHERE etat IN ('faite', 'abandonnee', 'en_cours') AND (CASE WHEN expire_le >= ? THEN cree_le ELSE expire_le END) < ?", GEL, maintenant - 30 * 86_400_000);
   workflows.purger(m, maintenant);
 }
 

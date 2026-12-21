@@ -36,7 +36,7 @@ import { annuler, oublierTexte } from "./mains";
 import * as reprise from "./reprise";
 import { cartesDeFin } from "./question";
 import { arretee, arreteeApres, pendant, relire } from "./arret";
-import { expirer } from "./validation";
+import { expirer, GEL } from "./validation";
 import { oublierAgent as oublierPropositions } from "./routines-proposees";
 import { type Droits, lanceur } from "./workflows";
 
@@ -356,7 +356,9 @@ export async function poserEtat(m: Magasin, id: number, e: EntreeEtat): Promise<
   if (e.pause !== undefined) m.sql("UPDATE agents SET pause = ?, maj_le = ? WHERE id = ?", e.pause ? 1 : 0, maintenant, id);
   if (e.archive === true) m.sql("UPDATE agents SET archive_le = COALESCE(archive_le, ?), maj_le = ? WHERE id = ?", maintenant, maintenant, id);
   if (e.archive === false) m.sql("UPDATE agents SET archive_le = NULL, maj_le = ? WHERE id = ?", maintenant, id);
-  // Repris : ses reprises et ses workflows tenus repartent.
+  // Au repos : ses propositions et ses reprises qui attendent sont gelées ; repris : elles et ses reprises et ses workflows
+  // tenus repartent.
+  if (repos(m, id)) geler(m, id);
   await reveillerEcheances(m, id);
   return { agent: await vue(m, ligne(m, id)) };
 }
@@ -404,14 +406,39 @@ export async function tenir(m: Magasin, genre: "reprise" | "workflow", donnees: 
   return true;
 }
 
+/** Les tâches d'un agent (?), en sous-requête. */
+const SES_TACHES = "SELECT id FROM taches WHERE agent = ?";
+
 /**
- * L'agent repris (sa pause levée, désarchivé) : les reprises et les workflows tenus pour lui repartent tout de suite, leur
- * marque retirée, avec un délai neuf (une reprise prête, CONNEXION_MS ; un workflow prêt ou en pause, PAUSE_MAX_MS depuis
- * maintenant). Encore en pause ou archivé : rien.
+ * Geler ce qui attend un agent mis en pause ou archivé (lot M1 de la barre) : ses propositions en attente (les siennes, celles
+ * de ses tâches confiées et de ses workflows) et ses reprises qui attendent ou sont prêtes portent GEL + ce qui leur restait
+ * (validation.ts, GEL). Rien n'échoit pendant son repos ; une ligne déjà gelée le reste telle quelle.
+ */
+export function geler(m: Magasin, id: number): void {
+  const maintenant = Date.now();
+  m.sql(`UPDATE a_valider SET expire_le = ? + MAX(expire_le - ?, 0) WHERE etat = 'en_attente' AND expire_le < ? AND tache IN (${SES_TACHES})`, GEL, maintenant, GEL, id);
+  m.sql(`UPDATE reprises SET expire_le = ? + MAX(expire_le - ?, 0) WHERE etat IN ('attend', 'prete') AND expire_le < ? AND tache IN (${SES_TACHES})`, GEL, maintenant, GEL, id);
+}
+
+/**
+ * L'agent repris (sa pause levée, désarchivé) : ses propositions et ses reprises gelées retrouvent ce qui leur restait, depuis
+ * maintenant ; les reprises et les workflows tenus pour lui repartent tout de suite, leur marque retirée, avec un délai neuf
+ * (une reprise prête, au moins CONNEXION_MS ; un workflow prêt ou en pause, PAUSE_MAX_MS depuis maintenant). Encore en pause
+ * ou archivé : rien.
  */
 export async function reveillerEcheances(m: Magasin, id: number): Promise<void> {
   if (repos(m, id)) return;
   const maintenant = Date.now();
+  // Dégelées (geler) : ce qui leur restait à la pause repart de maintenant ; l'échéance de chaque proposition est reposée.
+  const propositions = m.sql<{ id: number; expire_le: number }>(
+    `UPDATE a_valider SET expire_le = ? + (expire_le - ?) WHERE etat = 'en_attente' AND expire_le >= ? AND tache IN (${SES_TACHES}) RETURNING id, expire_le`,
+    maintenant, GEL, GEL, id,
+  );
+  for (const v of propositions) {
+    m.sql("DELETE FROM echeances WHERE genre = 'expiration' AND json_extract(donnees, '$.id') = ?", v.id);
+    await m.planifier("expiration", v.expire_le, { id: v.id });
+  }
+  m.sql(`UPDATE reprises SET expire_le = ? + (expire_le - ?) WHERE expire_le >= ? AND tache IN (${SES_TACHES})`, maintenant, GEL, GEL, id);
   m.sql("UPDATE reprises SET expire_le = MAX(expire_le, ?) WHERE etat = 'prete' AND tache IN (SELECT id FROM taches WHERE agent = ?)", maintenant + reprise.CONNEXION_MS, id);
   m.sql("UPDATE workflows SET maj_le = ? WHERE etat IN ('prete', 'en_pause') AND id IN (SELECT id FROM taches WHERE agent = ?)", maintenant, id);
   const n = m.sql("UPDATE echeances SET quand = ?, donnees = json_remove(donnees, ?) WHERE json_extract(donnees, ?) = ? RETURNING id", maintenant, TENUE_PAR, TENUE_PAR, id).length;

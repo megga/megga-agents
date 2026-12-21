@@ -521,3 +521,62 @@ describe("ce qui attend un agent en pause : rien ne se perd, rien ne part (relec
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM taches WHERE agent = ?", agent)).toEqual([{ n: 0 }]);
   });
 });
+
+describe("ce qui attend l'accord d'un agent au repos est gelé : ni la proposition ni la reprise n'échoient (relecture de M1)", () => {
+  const mail = (sujet: string) => ["envoyer_mail", { a: "paul (at) ailleurs.fr", sujet, corps: "Bonjour Paul." }];
+  const proposition = async (titulaire: string, id: number) => (await lignes(titulaire, "SELECT etat, expire_le FROM a_valider WHERE id = ?", id))[0];
+  /** L'échéance « expiration » de cette proposition, rendue due, puis l'alarme. */
+  const echoir = async (titulaire: string, id: number) => {
+    await lignes(titulaire, "UPDATE echeances SET quand = 0 WHERE genre = 'expiration' AND json_extract(donnees, '$.id') = ?", id);
+    await runDurableObjectAlarm(await instance(titulaire));
+  };
+  const purgerA = (titulaire: string, quand: number) => vrai(titulaire, async (m) => (await import("../src/titulaire/reprise")).purger(m, quand));
+
+  for (const [repos, reprendre] of [[{ pause: true }, { pause: false }], [{ archive: true }, { archive: false }]] as const)
+    it(`${"pause" in repos ? "en pause" : "archivé"} au-delà du délai : elles survivent à l'échéance et à la nuit ; repris, un délai neuf, le « oui » passe, puis la règle revient`, async () => {
+      const { jeton, titulaire, agent } = await avecAgent(`etat-gel-${"pause" in repos ? "pause" : "archive"}@exemple.fr`, "Margaux", true);
+      const r = (await appel(`/agents/${agent}/messages`, jeton, { texte: suite([mail("Un"), mail("Deux"), mail("Trois")]) })).corps as Json;
+      const [a, b, c] = (r.actions as Json[]).map((x) => x.aValider as number);
+      const tache = await racineDe(titulaire, agent);
+      expect(await lignes(titulaire, "SELECT etat FROM reprises WHERE tache = ?", tache)).toEqual([{ etat: "attend" }]);
+      const reste = (await proposition(titulaire, a)).expire_le - Date.now();
+      await etat(jeton, agent, repos);
+      // Leur échéance passe, la nuit passe trois jours plus tard : rien n'échoit.
+      await echoir(titulaire, a);
+      await echoir(titulaire, b);
+      await purgerA(titulaire, Date.now() + 3 * 86_400_000);
+      expect((await proposition(titulaire, a)).etat).toBe("en_attente");
+      expect((await proposition(titulaire, b)).etat).toBe("en_attente");
+      expect(await lignes(titulaire, "SELECT etat FROM reprises WHERE tache = ?", tache)).toEqual([{ etat: "attend" }]);
+      // « non » passe pendant le repos ; close, elle retrouve une échéance réelle (la purge des closes la verra).
+      expect((await appel(`/a-valider/${c}`, jeton, { decision: "non" })).statut).toBe(200);
+      expect((await proposition(titulaire, c)).expire_le).toBeLessThanOrEqual(Date.now());
+      // Repris : ce qui restait repart de maintenant, l'échéance reposée ; le « oui » passe.
+      const avant = Date.now();
+      await etat(jeton, agent, reprendre);
+      for (const id of [a, b]) {
+        const { expire_le } = await proposition(titulaire, id);
+        expect(expire_le).toBeGreaterThanOrEqual(avant + reste - 60_000);
+        expect(expire_le).toBeLessThanOrEqual(Date.now() + reste + 60_000);
+        expect(await lignes(titulaire, "SELECT quand FROM echeances WHERE genre = 'expiration' AND json_extract(donnees, '$.id') = ?", id)).toEqual([{ quand: expire_le }]);
+      }
+      const [{ expire_le: repriseLe }] = await lignes(titulaire, "SELECT expire_le FROM reprises WHERE tache = ?", tache);
+      expect(repriseLe).toBeLessThan(Date.now() + 30 * 86_400_000);
+      expect((await appel(`/a-valider/${a}`, jeton, { decision: "oui" })).statut).toBe(200);
+      // Le délai neuf écoulé : l'expiration normale revient.
+      await echoir(titulaire, b);
+      expect((await proposition(titulaire, b)).etat).toBe("expire");
+      await purgerA(titulaire, Date.now() + 60 * 86_400_000);
+      expect(await lignes(titulaire, "SELECT etat FROM reprises WHERE tache = ?", tache)).not.toEqual([{ etat: "attend" }]);
+    });
+
+  it("une reprise close pendant le repos de son agent garde sa naissance pour la purge des closes", async () => {
+    const { jeton, titulaire, agent } = await avecAgent("etat-gel-purge@exemple.fr", "Margaux", true);
+    await appel(`/agents/${agent}/messages`, jeton, { texte: suite([mail("Un")]) });
+    const tache = await racineDe(titulaire, agent);
+    await etat(jeton, agent, { pause: true });
+    await lignes(titulaire, "UPDATE reprises SET etat = 'abandonnee' WHERE tache = ?", tache);
+    await purgerA(titulaire, Date.now() + 31 * 86_400_000);
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM reprises WHERE tache = ?", tache)).toEqual([{ n: 0 }]);
+  });
+});

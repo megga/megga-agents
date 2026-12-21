@@ -359,9 +359,21 @@ export async function expirerEchues(m: Magasin): Promise<number> {
   return n;
 }
 
-/** Close une proposition : son état, son entrée et ses noms vidés (ce qui est parti reste au journal, chiffré). */
+/**
+ * Le gel des échéances d'un agent en pause ou archivé (lot M1 de la barre, agents.ts, geler) : une proposition ou une reprise
+ * gelée porte `GEL + ce qui lui restait`, loin devant ; elle n'échoit pas, ni par son échéance « expiration » ni par la nuit.
+ * Au réveil de l'agent, ce qui restait repart de maintenant (agents.ts, reveillerEcheances).
+ */
+export const GEL = Date.UTC(2200, 0, 1);
+/** Cette proposition est-elle gelée ? */
+export const gelee = (m: Magasin, id: number): boolean => m.sql("SELECT 1 FROM a_valider WHERE id = ? AND expire_le >= ?", id, GEL).length > 0;
+
+/**
+ * Close une proposition : son état, son entrée et ses noms vidés (ce qui est parti reste au journal, chiffré). Gelée, son
+ * échéance devient maintenant : la purge des propositions closes la retrouve.
+ */
 export function clore(m: Magasin, id: number, etat: string): void {
-  m.sql("UPDATE a_valider SET etat = ?, entree_c = '', noms_c = NULL WHERE id = ?", etat, id);
+  m.sql("UPDATE a_valider SET etat = ?, entree_c = '', noms_c = NULL, expire_le = CASE WHEN expire_le >= ? THEN ? ELSE expire_le END WHERE id = ?", etat, GEL, Date.now(), id);
 }
 
 /** Une proposition échue : rien ne part ; elle est écrite au journal, puis close. Sans effet si elle n'attend plus. */

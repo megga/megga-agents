@@ -2870,7 +2870,9 @@ export class Titulaire extends DurableObject<Env> {
         }).catch(() => this.reprendre(e.genre, donnees));
       else if (e.genre === "apprentissage") await this.enSerie(() => apprentissage.direct(m)).catch(() => this.reprendre(e.genre, donnees));
       else if (e.genre === "revocations") await this.enSerie(() => echeanceRevocations(m, Number(donnees.essai) || 1));
-      else if (e.genre === "expiration") await this.enSerie(() => validation.expirer(m, Number(donnees.id)));
+      // Une proposition gelée (l'agent au repos, lot M1 de la barre ; relue dans la file) n'échoit pas : son échéance est reposée
+      // à son réveil (agents.ts, reveillerEcheances).
+      else if (e.genre === "expiration") await this.enSerie(async () => (validation.gelee(m, Number(donnees.id)) ? false : validation.expirer(m, Number(donnees.id))));
       // Une page d'accord échue (26.8) : son état et la clé de WooCommerce qui attendait la confirmation, effacés.
       else if (e.genre === "accord") await this.enSerie(async () => tiers.purgerAccords(m));
       else if (e.genre === "envoi") await this.enSerie(() => mains.partir(m, Number(donnees.id)));
