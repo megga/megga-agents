@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Console } from "@/components/console/console";
 import { espaceDArrivee } from "@/lib/accueil";
-import { accesDe } from "@/lib/admin/membres";
+import { accesDe, adresseAProuver } from "@/lib/admin/membres";
 import { lister } from "@/lib/agents";
 import { codeMailAttendu, PAGE_CODE_MAIL, session } from "@/lib/auth";
 import { pret } from "@/lib/base";
@@ -20,9 +20,9 @@ export default async function Accueil() {
   const s = await session();
   if (!s) redirect("/connexion");
   // Un membre entré par son mot de passe seul : le code reçu par e-mail d'abord (sur l'adresse de l'admin).
-  if (codeMailAttendu(s)) redirect(app ? versConsole(PAGE_CODE_MAIL, h) : PAGE_CODE_MAIL);
   // Membre de l'admin : exactement ceux à qui /admin s'ouvre (gardePage), pour que le menu ne mène jamais à une page 404.
   const b = await pret();
+  if (codeMailAttendu(s) || (await adresseAProuver(b, s.user.id))) redirect(app ? versConsole(PAGE_CODE_MAIL, h) : PAGE_CODE_MAIL);
   // Le titulaire d'un clone : son clone, sur l'espace client.
   if (await cloneDe(b, s.user.id)) redirect(versApp("/clone", h));
   // Un compte né de Google, Microsoft ou Apple, pas encore fini : « Presque fini ».

@@ -170,15 +170,7 @@ export async function invitationPour(b: Base, jeton: string, courriel: string, m
   return i !== undefined && normaliser(courriel) === i.courriel;
 }
 
-/** Ce membre a rejoint par une invitation et n'a pas encore donné le code reçu à son adresse. */
-export async function adresseAProuver(b: Base, utilisateur: string): Promise<boolean> {
-  return !!(await b.un("SELECT 1 AS n FROM admin_adresse_a_prouver WHERE utilisateur = ?", utilisateur));
-}
-
-/** Le bon code est donné (api/equipe/code-mail) : l'adresse est prouvée, une fois pour toutes. */
-export async function adresseProuvee(b: Base, utilisateur: string): Promise<void> {
-  await b.ecrire("DELETE FROM admin_adresse_a_prouver WHERE utilisateur = ?", utilisateur);
-}
+export { adresseAProuver, adresseProuvee } from "./membres";
 
 export function accepterInvitation(b: Base, jeton: string, compte: { id: string; email: string }, maintenant = new Date()): Promise<Membre> {
   return b.transaction(async (tx) => {

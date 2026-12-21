@@ -171,11 +171,25 @@ export function ajouterMembre(
   });
 }
 
-/** Les autres superadmins qui peuvent se connecter : en cours, et dont le compte n'est pas suspendu (comptes.ts). */
+/** Ce membre a rejoint par une invitation et n'a pas encore donné le code reçu à son adresse (lib/admin/invitations.ts). */
+export async function adresseAProuver(b: Base, utilisateur: string): Promise<boolean> {
+  return !!(await b.un("SELECT 1 AS n FROM admin_adresse_a_prouver WHERE utilisateur = ?", utilisateur));
+}
+
+/** Le bon code est donné (api/equipe/code-mail) : l'adresse est prouvée, une fois pour toutes. */
+export async function adresseProuvee(b: Base, utilisateur: string): Promise<void> {
+  await b.ecrire("DELETE FROM admin_adresse_a_prouver WHERE utilisateur = ?", utilisateur);
+}
+
+/**
+ * Les autres superadmins qui peuvent se connecter : en cours, dont le compte n'est pas suspendu (comptes.ts), et qui ont
+ * prouvé leur adresse : un invité qui ne l'a jamais fait ne peut pas entrer, il ne compte pas comme un recours.
+ */
 async function autresSuperadmins(b: Base, utilisateur: string, maintenant: Date): Promise<number> {
   const lignes = await b.tous<{ fin_acces: string | null }>(
     `SELECT m.fin_acces FROM admin_membre m LEFT JOIN "user" u ON u.id = m.utilisateur
-     WHERE m.role = ? AND m.externe = 0 AND m.utilisateur <> ? AND u.banned IS NOT TRUE`,
+     WHERE m.role = ? AND m.externe = 0 AND m.utilisateur <> ? AND u.banned IS NOT TRUE
+       AND NOT EXISTS (SELECT 1 FROM admin_adresse_a_prouver p WHERE p.utilisateur = m.utilisateur)`,
     SUPERADMIN, utilisateur,
   );
   return lignes.filter((l) => enCours(l.fin_acces, maintenant)).length;

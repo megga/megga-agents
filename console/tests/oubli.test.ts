@@ -148,6 +148,19 @@ describe("demander un code", () => {
     expect(await demandePermise(etat.db, "198.51.100.8", sujetDeDemande("preuve", id), null, process.env, maintenant)).toBe(true);
   });
 
+  it("vingt vérifications par heure et par adresse IP, même avec le bon code ensuite", async () => {
+    await inscrire();
+    expect((await demander()).status).toBe(204);
+    const code = await codeRecu();
+    const depuis = (corps: Record<string, unknown>) =>
+      route(new Request("http://localhost/api/clone/mot-de-passe-oublie", { method: "POST", headers: { origin: "http://localhost", "content-type": "application/json", "x-forwarded-for": "198.51.100.77" }, body: JSON.stringify(corps) }));
+    // Vingt codes faux pour un compte qui n'existe pas, depuis la même adresse IP : chacun est jugé ; le suivant ne l'est plus.
+    for (let i = 0; i < 20; i++) expect((await depuis({ geste: "changer", courriel: "personne@exemple.fr", code: "000000", nouveau: NOUVEAU })).status).toBe(400);
+    expect((await depuis({ geste: "changer", courriel: COURRIEL, code, nouveau: NOUVEAU })).status).toBe(429);
+    // D'une autre adresse IP, le code de la victime vaut toujours : rien ne lui a été pris.
+    expect((await changer(code)).status).toBe(204);
+  });
+
   it("un corps de plus de 64 Kio est refusé avant d'être lu en entier : 413", async () => {
     const r = await geste({ geste: "demander", courriel: COURRIEL, bourrage: "x".repeat(70_000) });
     expect(r.status).toBe(413);

@@ -6,7 +6,7 @@ import { pret } from "@/lib/base";
 import { cleDeCode, demandePermise, nouveauCode, sujetDeDemande, verifierCode } from "@/lib/clone-code";
 import { envoyerCourriel } from "@/lib/courriel-modele";
 import { TC } from "@/lib/textes-clone";
-import { adresseProuvee } from "@/lib/admin/invitations";
+import { adresseAProuver, adresseProuvee } from "@/lib/admin/membres";
 
 // Le code reçu par e-mail d'un membre de l'équipe entré par son mot de passe seul (décision de Julien du 29.11.2026) : sa
 // session attend ce code (codeAttendu, lib/auth.ts) et l'admin ne s'ouvre pas avant (lib/admin/garde.ts).
@@ -24,8 +24,9 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
   const s = await sessionDe(requete);
   if (!s) return refus(401, TA.connectezVous);
-  if (!codeMailAttendu(s)) return refus(409, TC.erreurGenerale);
   const b = await pret();
+  // La session attend le code, ou le membre n'a pas encore prouvé son adresse (même si cette session-ci ne porte pas la marque).
+  if (!codeMailAttendu(s) && !(await adresseAProuver(b, s.user.id))) return refus(409, TC.erreurGenerale);
   const c = (await requete.json().catch(() => null)) as { geste?: unknown; code?: unknown } | null;
   const courriel = s.user.email.toLowerCase();
   const cle = cleDeCode("connexion", s.user.id, courriel);

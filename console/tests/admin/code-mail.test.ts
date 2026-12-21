@@ -186,14 +186,24 @@ describe("le code reçu par e-mail de l'équipe", () => {
     // Une clé d'accès ou une application, qu'il a pu poser lui-même avant de rejoindre, ne l'en dispensent pas.
     for (const chemin of ["/passkey/verify-authentication", "/two-factor/verify-totp", "/two-factor/verify-backup-code", "/sign-in/email"])
       expect((await creer(chemin)).data.codeAttendu, chemin).toBe(true);
-    // Le bon code, donné une fois : l'adresse est prouvée, et un facteur fort ouvre ensuite sans code, comme pour tout membre.
+    // La table fait foi même pour une session qui ne porte pas la marque : l'admin refuse, la page mène au code, et le
+    // code se demande depuis cette session.
     const cookie = await connecter("nouveau@megga.test");
+    const jeton = (await lireSession(cookie))!.session.token;
+    await etat.db.ecrire('UPDATE session SET "codeAttendu" = ? WHERE token = ?', false, jeton);
+    expect(codeMailAttendu(await lireSession(cookie))).toBe(false);
+    const refus = await nom(cookie);
+    expect([refus.status, await refus.json()]).toEqual([401, { erreur: TA.codeMailAttendu }]);
+    etat.courante = await lireSession(cookie);
+    await expect(gardePage()).rejects.toThrow(`redirect:${PAGE_CODE_MAIL}`);
+    // Le bon code, donné une fois : l'adresse est prouvée, et un facteur fort ouvre ensuite sans code, comme pour tout membre.
     expect((await appel(cookie, { geste: "envoyer" })).status).toBe(204);
     const code = /(\d{6})/.exec(etat.mails.at(-1)!.texte)![1];
     expect((await appel(cookie, { geste: "verifier", code: code === "000000" ? "111111" : "000000" })).status).toBe(400);
     expect(await adresseAProuver(etat.db, id)).toBe(true);
     expect((await appel(cookie, { geste: "verifier", code })).status).toBe(204);
     expect(await adresseAProuver(etat.db, id)).toBe(false);
+    expect((await nom(cookie)).status).not.toBe(401);
     expect((await creer("/passkey/verify-authentication")).data.codeAttendu).toBeUndefined();
     expect((await creer("/sign-in/email")).data.codeAttendu).toBe(true);
   });
