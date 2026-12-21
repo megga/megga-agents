@@ -14,6 +14,7 @@ import { comptesBranches } from "./comptes";
 import { lireServices, logoTiers } from "./utilisation";
 import { sansFournisseur } from "../../commun/fournisseur";
 import { theme } from "./theme";
+import { GARDE } from "./purges";
 import { ETIQUETTE_CARTE_ADRESSE, fenetreCle, outilVuDehors } from "./tiers";
 import type { Magasin } from "./magasin";
 import type { Carte } from "./outils";
@@ -453,7 +454,7 @@ export async function exporter(m: Magasin) {
   // Les causes gardées 30 jours (lot J2, episodes.raison_c) : la clé d'un blocage ou d'un échec et, pour une règle, son texte au
   // moment du blocage, même si la règle a été supprimée depuis. Par l'index partiel episodes_raison.
   const causes = [];
-  for (const e of m.sql<{ id: number; raison_c: string }>("SELECT id, raison_c FROM episodes WHERE raison_c IS NOT NULL ORDER BY id")) {
+  for (const e of m.sql<{ id: number; raison_c: string }>("SELECT id, raison_c FROM episodes WHERE raison_c IS NOT NULL AND le >= ? ORDER BY id", Date.now() - GARDE.raisons)) {
     let lu: unknown = null;
     try {
       lu = JSON.parse(await m.d(e.raison_c, "episodes:raison"));

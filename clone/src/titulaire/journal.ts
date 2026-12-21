@@ -1,5 +1,5 @@
 // Le Journal du logiciel (lot J2) : la page par jour et la recherche, lues dans l'instance du titulaire, aux formes du
-// contrat du lot (journal-J2/contrat.md). Rien n'y est écrit.
+// contrat du lot J2 (décrit dans la PR 660). Rien n'y est écrit.
 //
 // Une ligne est une racine : une demande, une routine, un mail traité, avec tout son arbre (ses délégations, ses workflows
 // et leurs tâches). Un passage de tri (les tâches de tri d'un même agent, d'un même jour local et d'un même moment) est une
@@ -22,6 +22,7 @@ import { toutesLesEtapes, workflowDe } from "../../commun/workflows";
 import { normaliser } from "./autonomie";
 import { debutDuJour } from "./conversations";
 import { piecesVues } from "./documents";
+import { GARDE } from "./purges";
 import type { Magasin } from "./magasin";
 import { adresseSeule } from "./moteur";
 import { lireProfil } from "./onboarding";
@@ -420,8 +421,10 @@ class Lecteur {
 
   /** Les lignes qui tournent ou attendent, par clé : jamais rangées dans un jour. */
   async lireVivantes(): Promise<void> {
+    // Un passage de tri n'est jamais en cours (Julien, 21.12.2026) : il se range à son jour avec son travail, et ses propositions
+    // restent dans À valider.
     const poser = (cle: string | null, v: Vivante) => {
-      if (!cle) return;
+      if (!cle || cle.startsWith("tri:")) return;
       const d = this.vivantes.get(cle);
       if (!d || (d.cours === "attend" && v.cours === "marche")) this.vivantes.set(cle, v);
     };
@@ -430,7 +433,9 @@ class Lecteur {
       poser(this.racine(w.id), w.etat === "en_pause" ? { cours: "attend", attend: "validation" } : { cours: "marche" });
     for (const r of this.m.sql<{ tache: string; etat: string; attend_c: string }>("SELECT tache, etat, attend_c FROM reprises WHERE etat IN ('prete', 'en_cours') OR (etat = 'attend' AND expire_le > ?)", this.maintenant)) {
       if (r.etat !== "attend") {
-        poser(this.racine(r.tache), { cours: "marche" });
+        // Une reprise « en_cours » ne vit que si le moteur la mène (m.enCours, plus haut) : restée là après un redémarrage, elle
+        // ne garderait pas sa ligne en cours jusqu'à sa purge.
+        if (r.etat === "prete") poser(this.racine(r.tache), { cours: "marche" });
         continue;
       }
       let attend: Vivante["attend"] = "validation";
@@ -574,8 +579,9 @@ class Lecteur {
     return this.servicesDomaine.get(domaine) ?? undefined;
   }
 
-  private async raisonDe(raison_c: string | null): Promise<Raison | undefined> {
-    if (!raison_c) return undefined;
+  private async raisonDe({ raison_c, le }: { raison_c: string | null; le: number }): Promise<Raison | undefined> {
+    // Gardée 30 jours : une cause que la purge de la nuit n'a pas encore vidée ne se lit plus (purges.ts, GARDE.raisons).
+    if (!raison_c || le < Date.now() - GARDE.raisons) return undefined;
     try {
       const r = JSON.parse(await this.m.d(raison_c, "episodes:raison")) as Raison;
       if (typeof r?.cle !== "string") return undefined;
@@ -790,7 +796,7 @@ class Lecteur {
       const tiers = estTiers(lu.outil);
       const service = tiers ? lu.outil.slice(2, lu.outil.indexOf("__")) : t ? this.serviceNatif(t, e.domaine) : undefined;
       const donnees = tiers ? undefined : await this.donnees(lu.outil, lu.entree, t?.agent ?? 1);
-      const raison = issue === "bloque" || issue === "echec" || issue === "verifier" ? await this.raisonDe(e.raison_c) : undefined;
+      const raison = issue === "bloque" || issue === "echec" || issue === "verifier" ? await this.raisonDe(e) : undefined;
       l.push({
         tache: e.tache,
         t: e.le,
@@ -906,7 +912,7 @@ class Lecteur {
     const routine = cause?.genre === "routine";
     const etapes = a.tri ? await this.etapesDuTri(a) : Lecteur.regrouper(await this.etapes(a, a.agent));
     const e = this.etat(a, !!vivante, routine);
-    const raison = e.raison?.episode ? await this.raisonDe(e.raison.episode.raison_c) : e.raison?.cle ? { cle: e.raison.cle } : undefined;
+    const raison = e.raison?.episode ? await this.raisonDe(e.raison.episode) : e.raison?.cle ? { cle: e.raison.cle } : undefined;
     // L'échange de départ : le message du titulaire de la racine, sinon le premier de sa tâche (echanges_tache).
     const echange = racine
       ? this.m.sql<{ id: number; agent: number; canal: string }>("SELECT id, agent, canal FROM echanges WHERE tache = ? ORDER BY auteur = 'titulaire' DESC, id LIMIT 1", racine.id)[0]
@@ -945,6 +951,10 @@ class Lecteur {
     if (a.tri || a.episodes.length || a.propositions.length) return true;
     const racine = a.taches.find((t) => t.id === a.cle);
     if (!racine) return false;
+    // Sans épisode ni proposition, les tâches internes ne font pas de ligne : les brouillons du premier service et du jeu
+    // (premier.ts : origine « contenu », sans cause) et l'agent d'accueil de l'onboarding (ses échanges au canal « accueil »).
+    if (racine.origine === "contenu" && !racine.cause_c) return false;
+    if (this.m.sql("SELECT 1 FROM echanges WHERE tache = ? AND canal = 'accueil' LIMIT 1", racine.id).length) return false;
     if (racine.arret_le !== null || a.taches.some((t) => t.etat === "echec" || t.etat === "arretee")) return true;
     if (a.taches.some((t) => t.etat === "en_cours" && this.maintenant - t.cree_le > PERDUE_MS)) return true;
     return racine.origine === "mission" && !!racine.cause_c && (await this.cause(racine))?.genre === "routine";

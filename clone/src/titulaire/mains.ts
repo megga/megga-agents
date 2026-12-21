@@ -472,7 +472,9 @@ export async function tenir(m: Magasin, episode: number): Promise<number | null>
   const maintenant = Date.now();
   const part = Math.min(maintenant + TENUE_MS, s.cree_le + TENUE_MAX_MS);
   if (part <= maintenant) return null;
-  m.sql("UPDATE sorties SET reste = ?, part_le = ? WHERE id = ?", s.reste ?? Math.max(0, s.part_le - maintenant), part, s.id);
+  // Tenu, son reste est gardé ; lâché (reste < 0) ou jamais tenu, il se lit dans part_le.
+  const reste = s.reste !== null && s.reste >= 0 ? s.reste : Math.max(0, s.part_le - maintenant);
+  m.sql("UPDATE sorties SET reste = ?, part_le = ? WHERE id = ?", reste, part, s.id);
   m.sql("DELETE FROM echeances WHERE genre = 'envoi' AND json_extract(donnees, '$.id') = ?", s.id);
   await m.planifier("envoi", part, { id: s.id });
   return part;
@@ -488,9 +490,10 @@ export async function lacher(m: Magasin, episode: number): Promise<number | null
     episode,
   )[0];
   if (!s || enVol.get(m)?.has(s.id)) return null;
-  if (s.reste === null) return s.part_le;
+  if (s.reste === null || s.reste < 0) return s.part_le;
   const part = Date.now() + s.reste;
-  m.sql("UPDATE sorties SET part_le = ?, reste = NULL WHERE id = ?", part, s.id);
+  // reste = -1 : lâché. partir respecte encore part_le, même pour une échéance de la tenue restée dans la file.
+  m.sql("UPDATE sorties SET part_le = ?, reste = -1 WHERE id = ?", part, s.id);
   m.sql("DELETE FROM echeances WHERE genre = 'envoi' AND json_extract(donnees, '$.id') = ?", s.id);
   await m.planifier("envoi", part, { id: s.id });
   return part;

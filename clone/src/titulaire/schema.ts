@@ -349,7 +349,7 @@ CREATE TABLE IF NOT EXISTS a_valider (
 -- ligne du journal ; entree_c : le mail à envoyer, vidé dès qu'il est parti, annulé ou en échec ; externe, fil : chez Google ;
 -- lien : vers l'objet chez Google, chiffré (il porte l'adresse du titulaire) ; signature : celle partie avec un mail.
 -- reste (lot J2) : ce qui restait de la fenêtre d'un mail quand son envoi a été tenu, le temps de la confirmation de
--- l'annulation, en ms ; NULL quand l'envoi n'est pas tenu.
+-- l'annulation, en ms ; -1 quand il a été lâché depuis (il part à part_le) ; NULL quand l'envoi n'est pas tenu.
 CREATE TABLE IF NOT EXISTS sorties (
   id INTEGER PRIMARY KEY, episode INTEGER, genre TEXT NOT NULL, entree_c TEXT, part_le INTEGER NOT NULL, etat TEXT NOT NULL,
   externe TEXT, fil TEXT, lien TEXT, essais INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, signature TEXT, reste INTEGER);

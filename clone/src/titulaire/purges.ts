@@ -115,11 +115,19 @@ export function purgerNuit(m: Magasin, maintenant = Date.now()): Record<string, 
   // Les causes des épisodes de plus de 30 jours (lot J2), remises à NULL ; l'épisode reste tel quel. Par l'index partiel
   // episodes_raison (schema.ts) : la borne et le parcours ne lisent que les épisodes qui gardent une cause.
   const avantR = maintenant - GARDE.raisons;
-  n.episodes_raisons = m.sql(
-    `UPDATE episodes SET raison_c = NULL WHERE id IN (
-       SELECT id FROM episodes WHERE raison_c IS NOT NULL AND id < ? AND le < ? ORDER BY id LIMIT ?) RETURNING id`,
-    borne(m, "episodes", "le", avantR, "raison_c IS NOT NULL"), avantR, LOT_PURGE,
-  ).length;
+  // Les lots sont relancés tant qu'il en reste (Julien, 21.12.2026) : la garde des 30 jours tient même pour un gros tri en
+  // observation. La lecture ignore aussi toute cause plus ancienne (journal.ts, lectures.ts).
+  const borneR = borne(m, "episodes", "le", avantR, "raison_c IS NOT NULL");
+  n.episodes_raisons = 0;
+  for (;;) {
+    const k = m.sql(
+      `UPDATE episodes SET raison_c = NULL WHERE id IN (
+         SELECT id FROM episodes WHERE raison_c IS NOT NULL AND id < ? AND le < ? ORDER BY id LIMIT ?) RETURNING id`,
+      borneR, avantR, LOT_PURGE,
+    ).length;
+    n.episodes_raisons += k;
+    if (k < LOT_PURGE) break;
+  }
   for (const [table, k] of Object.entries(n)) if (k) m.compter(`purges_${table}`, k);
   return n;
 }

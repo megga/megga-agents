@@ -889,10 +889,11 @@ function clore(m: Magasin, id: string, etat: Exclude<Issue, "en_pause">, tache: 
   const ouvert = m.sql<{ workflow: string; cree_le: number }>("SELECT workflow, cree_le FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", id)[0];
   m.sql("UPDATE workflows SET etat = ?, attend = NULL, etat_c = '', maj_le = ? WHERE id = ?", etat, Date.now(), id);
   if (ouvert) mesurerCloture(m, id, ouvert, etat, motif);
-  // Sa tâche (lot J2) : en échec, avec la clé de son motif (sans motif, workflow_panne) ; un abandon garde son état d'avant et
-  // sa clé ; une fin n'en a pas.
+  // Sa tâche (lot J2) : en échec, avec la clé de son motif (sans motif, workflow_panne). Un abandon (crédits, pause, plafond)
+  // aussi, comme une tâche coupée par la limite du jour (Julien, 21.12.2026) ; arrêtée par le titulaire, elle le reste. Une fin
+  // n'a pas de clé.
   const cle = etat === "finie" ? null : motifWorkflow(motif) || (etat === "echec" ? "workflow_panne" : null);
-  m.sql("UPDATE taches SET etat = ?, raison = ? WHERE id = ?", etat === "echec" && tache === "finie" ? "echec" : tache, cle, id);
+  m.sql("UPDATE taches SET etat = ?, raison = ? WHERE id = ?", etat !== "finie" && tache === "finie" ? "echec" : tache, cle, id);
   const annules = etat === "finie" ? [] : fermerAttentes(m, id, tache === "arretee", envois);
   noter(m, id, { genre: "fin", decision: etat, ...(nom ? { nom } : {}) });
   return annules;

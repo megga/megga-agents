@@ -216,6 +216,8 @@ describe("le tri du courrier", () => {
       const matin = [await tri(paris(4, 8)), await tri(paris(4, 9)), await tri(paris(4, 10, 30))];
       const midi = [await tri(paris(4, 14)), await tri(paris(4, 15))];
       const lendemain = await tri(paris(5, 6, 59));
+      // Une proposition du passage qui attend encore : elle reste dans À valider, le passage n'est jamais en cours.
+      await proposition(m, lendemain, "archiver_mail", { id: 4 }, paris(5, 7), Date.now() + 2 * JOUR);
       const e1 = await episode(m, matin[0], "archiver_mail", { id: 1 }, "valide", paris(4, 11));
       await sortie(m, e1, "parti", paris(4, 11), { genre: "archive" });
       const e2 = await episode(m, matin[1], "archiver_mail", { id: 2 }, "valide", paris(4, 11, 30));
@@ -224,6 +226,7 @@ describe("le tri du courrier", () => {
       return { matin, midi, lendemain };
     });
     const p = await lire(titulaire);
+    expect(p.en_cours ?? []).toEqual([]);
     expect(p.jours.map((j) => [j.jour, j.lignes.map((l) => l.id)])).toEqual([
       [jourDe(5), [`tri:${jourDe(5)}:nuit:1`]],
       [jourDe(4), [`tri:${jourDe(4)}:apres_midi:1`, `tri:${jourDe(4)}:matin:1`]],
@@ -414,6 +417,30 @@ describe("l'état d'une ligne", () => {
 });
 
 describe("les lignes en cours", () => {
+  it("les tâches internes en échec ne font pas de ligne ; une reprise restée « en_cours » sans le moteur n'est pas en cours", async () => {
+    const { titulaire } = await nouveau("internes");
+    const r = await dans(titulaire, async (m) => {
+      // Un brouillon du premier service (premier.ts : origine « contenu », sans cause) en échec.
+      const brouillon = await tache(m, { le: paris(15, 9), origine: "contenu", cause: null, etat: "echec", raison: "passerelle" });
+      // L'agent d'accueil de l'onboarding, en échec : ses échanges au canal « accueil ».
+      const accueil = await tache(m, { le: paris(15, 10), etat: "echec", raison: "passerelle" });
+      m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, agent, tache) VALUES ('titulaire', 'accueil', ?, 0, ?, 1, ?)", await m.c("Bonjour", "echanges:texte"), paris(15, 10), accueil);
+      // Une demande en échec : elle fait sa ligne.
+      const demande = await tache(m, { le: paris(15, 11), etat: "echec", raison: "passerelle" });
+      // Une reprise passée « en_cours » puis laissée là par un redémarrage.
+      const reprise = await tache(m, { le: paris(15, 12), etat: "en_cours" });
+      m.sql("INSERT INTO reprises (tache, attend_c, etat_c, etat, cree_le, expire_le) VALUES (?, 'x', 'x', 'en_cours', ?, ?)", reprise, paris(15, 12), FIN);
+      return { brouillon, accueil, demande, reprise };
+    });
+    const p = await lire(titulaire);
+    expect(p.en_cours ?? []).toEqual([]);
+    const ids = toutes(p).map((l) => l.id);
+    expect(ids).toContain(r.demande);
+    expect(ids).toContain(r.reprise);
+    expect(ids).not.toContain(r.brouillon);
+    expect(ids).not.toContain(r.accueil);
+  });
+
   it("marche ou attend, jamais rangées dans un jour ; un mail dans sa fenêtre reste à son jour avec ses envois", async () => {
     const { titulaire } = await nouveau("vivantes");
     const r = await dans(titulaire, async (m) => {

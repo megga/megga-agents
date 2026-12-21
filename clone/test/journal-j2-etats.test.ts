@@ -113,7 +113,7 @@ describe("une tâche qui n'a pas réussi : « echec », et la clé de sa fin (ta
     ]);
   });
 
-  it("un workflow perdu en pleine étape : sa tâche en échec, avec son motif ; une pause trop longue : abandonné, sa tâche finie et sa clé", async () => {
+  it("un workflow perdu en pleine étape : sa tâche en échec, avec son motif ; une pause trop longue : abandonné, sa tâche en échec et sa clé", async () => {
     const ID = "finance-bookkeeper-controller.relance-facture";
     const ENTREE = { facture: "F-2026-12", client: "Julie", courriel: "julie@exemple.fr", sujet: "Facture F-2026-12", titre_rappel: "Relancer Julie", rappel_debut: "2026-12-14T09:00:00Z", rappel_fin: "2026-12-14T09:15:00Z" };
     const { titulaire } = await inscrire("j2-workflow@exemple.fr");
@@ -136,7 +136,7 @@ describe("une tâche qui n'a pas réussi : « echec », et la clé de sa fin (ta
       { id: pause.id, etat: "abandonnee" },
     ]);
     expect(await etatsDes(titulaire, perdu.id)).toEqual([{ id: perdu.id, etat: "echec", raison: "perdu" }]);
-    expect(await etatsDes(titulaire, pause.id)).toEqual([{ id: pause.id, etat: "finie", raison: "pause_max" }]);
+    expect(await etatsDes(titulaire, pause.id)).toEqual([{ id: pause.id, etat: "echec", raison: "pause_max" }]);
   });
 
   it("une routine en panne (executerTache lève) : sa tâche en échec, routine_panne", async () => {
@@ -170,7 +170,7 @@ describe("une tâche qui n'a pas réussi : « echec », et la clé de sa fin (ta
 });
 
 describe("la cause d'un blocage, gardée sur sa ligne du journal (episodes.raison_c)", () => {
-  it("une règle bloque : sa clé, son numéro et son texte, chiffrés ; la règle supprimée ensuite, la cause la cite encore", async () => {
+  it("une règle bloque : sa clé, son numéro et son texte, chiffrés ; la règle oubliée ensuite, son texte et son numéro quittent la cause", async () => {
     const { jeton, titulaire } = await inscrire("j2-regle@exemple.fr");
     await dejaFait(titulaire);
     const { id } = (await appel("/regles", jeton, { texte: "Jamais de virement", motif: "virement" })).corps;
@@ -183,7 +183,12 @@ describe("la cause d'un blocage, gardée sur sa ligne du journal (episodes.raiso
     expect(brut.raison_c).not.toContain("virement");
     expect((await appel("/portrait/corriger", jeton, { genre: "regle", id, supprimer: true })).statut).toBe(200);
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM regles WHERE id = ?", id)).toEqual([{ n: 0 }]);
-    expect(await cause(titulaire, ligne)).toEqual(attendue);
+    expect(await cause(titulaire, ligne)).toEqual({ cle: "regle" });
+    const page = JSON.stringify((await appel("/journal/taches", jeton)).corps);
+    expect(page).not.toContain("Jamais de virement");
+    // Plus de 30 jours : la cause que la purge n'a pas encore vidée ne se lit plus, ni dans le Journal ni dans l'export.
+    await lignes(titulaire, "UPDATE episodes SET raison_c = (SELECT raison_c FROM episodes WHERE id = ?), le = ? WHERE id = ?", ligne, Date.now() - 31 * 86_400_000, ligne);
+    expect((await appel("/export", jeton)).corps.causes).toEqual([]);
   });
 
   it("observer, la pause : la clé de la décision, sans règle ; une action faite n'a pas de cause", async () => {

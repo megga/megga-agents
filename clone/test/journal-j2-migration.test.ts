@@ -213,16 +213,16 @@ describe("la purge des causes", () => {
     expect(await lignes(titulaire, AVANT.episodes)).toEqual(avantPurge);
   });
 
-  it("une nuit vide 500 causes au plus, les plus anciennes d'abord ; la suivante reprend la suite", async () => {
+  it("une nuit vide toutes les causes échues, par lots de 500 relancés tant qu'il en reste", async () => {
     const { titulaire } = await inscrire("j2-purge-lot@exemple.fr");
     const premiers = await dans(titulaire, async (m) => {
       for (let i = 0; i < LOT_PURGE + 12; i++)
         m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, raison_c) VALUES (NULL, 'mails', 'archiver', 'x', 'observer', ?, 'x')", MAINTENANT - 90 * JOUR + i);
       return m.sql("SELECT id FROM episodes WHERE raison_c IS NOT NULL ORDER BY id LIMIT ?", LOT_PURGE + 1).map((e: Json) => e.id as number);
     });
-    expect((await purger(titulaire)).episodes_raisons).toBe(LOT_PURGE);
-    expect(await lignes(titulaire, "SELECT MIN(id) AS id, COUNT(*) AS n FROM episodes WHERE raison_c IS NOT NULL")).toEqual([{ id: premiers[LOT_PURGE], n: 12 }]);
-    expect((await purger(titulaire)).episodes_raisons).toBe(12);
+    expect(premiers.length).toBe(LOT_PURGE + 1);
+    expect((await purger(titulaire)).episodes_raisons).toBe(LOT_PURGE + 12);
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM episodes WHERE raison_c IS NOT NULL")).toEqual([{ n: 0 }]);
     expect((await purger(titulaire)).episodes_raisons).toBe(0);
     // Les épisodes restent tous : seule leur cause s'en va.
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM episodes WHERE resume_c = 'x'")).toEqual([{ n: LOT_PURGE + 12 }]);

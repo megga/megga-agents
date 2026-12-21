@@ -528,7 +528,8 @@ describe("des crédits épuisés en plein workflow", () => {
       const r = await injecte(etapes, () => lancer(titulaire, { ...ENTREE, client: extrait({ nom: "Julie" }) }));
       expect(r.etat).toBe("abandonnee");
       expect(await lignes(titulaire, "SELECT etat, etape, attend, etat_c FROM workflows WHERE id = ?", r.id)).toEqual([{ etat: "abandonnee", etape: 1, attend: null, etat_c: "" }]);
-      expect(await lignes(titulaire, "SELECT etat FROM taches WHERE id = ?", r.id)).toEqual([{ etat: "finie" }]);
+      // Abandonné, sa tâche est en échec avec sa clé, comme une tâche coupée par la limite du jour (lot J2).
+      expect(await lignes(titulaire, "SELECT etat FROM taches WHERE id = ?", r.id)).toEqual([{ etat: "echec" }]);
       // La tâche fille n'a pas même été écrite : rien n'est payé.
       expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM taches WHERE parent = ?", r.id)).toEqual([{ n: 0 }]);
       expect((await journal()).filter((x) => x.chemin === "/v1/messages" || x.chemin.endsWith("/chat/completions"))).toEqual([]);

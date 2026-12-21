@@ -91,7 +91,8 @@ describe("tenir l'envoi pendant la confirmation (lot J2)", () => {
     const l = await lacher(jeton, episode);
     expect(l).toEqual({ statut: 200, corps: { lache: true, part: expect.any(String) } });
     const lache = await sortie(titulaire, id);
-    expect(lache).toMatchObject({ etat: "en_attente", reste: null, part_le: new Date(l.corps.part).getTime() });
+    // Lâché : reste à -1, et part_le respecté jusqu'au bout.
+    expect(lache).toMatchObject({ etat: "en_attente", reste: -1, part_le: new Date(l.corps.part).getTime() });
     const restant = await dans(titulaire, async () => lache.part_le - Date.now());
     expect(restant).toBeLessThanOrEqual(tenu.reste);
     expect(restant).toBeGreaterThan(tenu.reste - 5_000);
@@ -100,8 +101,19 @@ describe("tenir l'envoi pendant la confirmation (lot J2)", () => {
     expect((await lacher(jeton, episode)).corps).toEqual({ lache: true, part: l.corps.part });
     expect(await sortie(titulaire, id)).toEqual(lache);
 
+    // Une échéance de la tenue restée dans la file, arrivée après le lâcher : rien ne part avant l'heure rendue.
+    await lignes(titulaire, "INSERT INTO echeances (genre, quand, donnees) VALUES ('envoi', 0, json_object('id', ?))", id);
+    await alarme(titulaire);
+    expect(await envois()).toEqual([]);
+    expect(await sortie(titulaire, id)).toEqual(lache);
+    // Tenu de nouveau après le lâcher : son reste se relit dans part_le.
+    expect((await tenir(jeton, episode)).statut).toBe(200);
+    expect((await sortie(titulaire, id)).reste).toBeLessThanOrEqual(tenu.reste);
+    expect((await sortie(titulaire, id)).reste).toBeGreaterThanOrEqual(0);
+
     // Sa fenêtre passée, il part.
-    await jouer(titulaire, "envoi");
+    await tenuePassee(titulaire, id);
+    await alarme(titulaire);
     expect(await envois()).toHaveLength(1);
     expect(await sortie(titulaire, id)).toMatchObject({ etat: "parti", reste: null });
     expect((await tenir(jeton, episode)).statut).toBe(400);

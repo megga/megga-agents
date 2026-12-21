@@ -2540,7 +2540,7 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * Le Journal par jour (lot J2, journal.ts) : une ligne par racine, ses étapes, le tri en un passage. Les mails perdus sont
-   * relancés comme pour journal(). Le module se charge ici, au premier appel : rien n'est ajouté aux imports partagés.
+   * relancés comme pour journal().
    */
   async journalTaches(avant?: number, agent?: number) {
     const m = this.m;
@@ -2561,8 +2561,10 @@ export class Titulaire extends DurableObject<Env> {
   async annulerEnvoi(episode: number): Promise<{ annule: true }> {
     const m = this.m;
     m.titulaire;
+    // Hors de la file, comme la tenue (lot J2) : un départ en attente derrière une longue tâche ne passe pas devant
+    // l'annulation que l'écran a promise ; enVol garde l'envoi déjà en route. Le texte s'efface ensuite, dans la file.
+    if (!mains.annuler(m, episode)) throw new Error("envoi introuvable ou déjà parti");
     return this.enSerie(async () => {
-      if (!mains.annuler(m, episode)) throw new Error("envoi introuvable ou déjà parti");
       await mains.oublierTexte(m, episode);
       return { annule: true as const };
     });
