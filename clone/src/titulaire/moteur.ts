@@ -19,7 +19,7 @@ import { type DefOutil, genreDe, pourModele } from "./outils";
 import { type Extrait, adresseDuSite, aEnvoyer, issueDAppel, BORNES_OUTILS, cellulesJointes, CHERCHER, chercherOutils, chercheur, choixDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, PROPOSER, proposeur, RefusTiers, ReponseRefusee, TablesChangees, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
 import { type LienDonne, lienDonneValide } from "../../commun/identifiants";
 import { sansFournisseur } from "../../commun/fournisseur";
-import type { IssueGeste } from "../../commun/mesures";
+import { type IssueGeste, MESSAGES_HORS_FORME } from "../../commun/mesures";
 import { neutraliserMegga } from "./neutraliser";
 import { depuisEtat, type NomsFiges, type NomsVus, pairesPour, relever, versEtat } from "./noms-vus";
 import { DEMANDER_CHOIX, OUTIL_CHOIX, type Question, valider as validerChoix } from "./question";
@@ -367,6 +367,8 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
     : t.nouveaux;
   let reponse = "";
   let echec = false;
+  // La clé de la fin en échec (lot J2), d'une liste fermée, gardée sur la tâche (taches.raison).
+  let raison: "coupe_megga" | "limite_jour" | "passerelle" | "modele_erreur" | "modele_refus" | undefined;
   let route: string | undefined = t.reprise?.maison ? "maison" : undefined;
   const connus = await m.connus();
   const config = m.config();
@@ -476,6 +478,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
       rembourser();
       reponse = "Votre clone est en pause.";
       echec = true;
+      raison = "coupe_megga";
       break;
     }
     // Le plafond du jour atteint : plus aucun appel de modèle, rien n'est facturé pour la tâche.
@@ -484,6 +487,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
       m.compter("plafond_atteint");
       reponse = "J'ai atteint ma limite du jour.";
       echec = true;
+      raison = "limite_jour";
       coupure = "jour";
       break;
     }
@@ -514,6 +518,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
       m.compter("passerelle_pannes");
       reponse = "Je n'ai pas pu terminer pour le moment.";
       echec = true;
+      raison = "passerelle";
       break;
     }
     m.depenser(rep.cout);
@@ -546,6 +551,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
       rembourser();
       reponse = rep.arret === "refus" ? "Je ne peux pas faire cela." : "Je n'ai pas pu terminer pour le moment.";
       echec = true;
+      raison = rep.arret === "refus" ? "modele_refus" : "modele_erreur";
       break;
     }
     const textes = rep.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : []));
@@ -729,9 +735,10 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   // Le corps d'un mail de Gmail entre aussi par la demande elle-même (les brouillons, le jeu : origine « contenu »).
   // Une demande arrêtée ne reprendra jamais : son fil n'est pas gardé.
   const garderFil = !arret && fil && !((aLu || t.origine === "contenu") && (await boiteConnue(m)));
+  // Une boucle sortie en échec (lot J2) : « echec », et sa clé ; l'arrêt l'emporte, sans clé.
   m.sql(
-    "UPDATE taches SET fil_c = ?, route = ?, etat = ?, credits = MAX(0, credits - ?) WHERE id = ?",
-    garderFil ? await m.c(fil as string, `taches:${id}`) : null, route ?? null, arret ? "arretee" : "finie", t.cout - credits, id,
+    "UPDATE taches SET fil_c = ?, route = ?, etat = ?, raison = ?, credits = MAX(0, credits - ?) WHERE id = ?",
+    garderFil ? await m.c(fil as string, `taches:${id}`) : null, route ?? null, arret ? "arretee" : echec ? "echec" : "finie", !arret && echec ? (raison ?? null) : null, t.cout - credits, id,
   );
   if (credits) {
     await m.alerteCredits();
@@ -839,10 +846,15 @@ export async function executerOutil(
   // Une écriture restée sans réponse a pu se faire : elle est au journal, « incertaine », jamais passée sous silence. Un
   // appel tiers refusé par son serveur aussi (« echec ») : ses arguments sont partis au dehors ; comme une lecture dont le
   // clone refuse la réponse coupée (W10, ReponseRefusee).
+  // Sa cause (lot J2) : une clé, jamais le message du service tiers.
   const incertaine = async (x: unknown, genre: string, resume: string) => {
     const resultat = x instanceof RefusTiers || x instanceof ReponseRefusee ? "echec" : (x as Error).message?.startsWith("incertain") ? "incertain" : null;
     if (!resultat) return;
-    m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, ?, ?)", tache, def.domaine, genre, resume, resultat, Date.now());
+    const cle = x instanceof RefusTiers ? "erreur_application" : x instanceof ReponseRefusee ? (MESSAGES_HORS_FORME.includes(x.message) ? "hors_forme" : "reponse_retiree") : "sans_reponse";
+    m.sql(
+      "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, raison_c) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      tache, def.domaine, genre, resume, resultat, Date.now(), await causeChiffree(m, cle),
+    );
     m.compter(resultat === "echec" ? "tiers_echecs" : "actions_incertaines");
   };
 
@@ -990,7 +1002,7 @@ export async function executerOutil(
   if ((origine === "contenu" || aLu) && d.decision === "agir") d = { decision: "proposer", raison: APRES_CONTENU };
   // Jamais seul (lot C4.6a) : une donnée du titulaire vers un outil tiers, ou toute action après la réponse d'un outil tiers.
   // La pause du titulaire arrête aussi les lectures tierces : elles envoient des arguments au dehors.
-  if (tiers && m.reglage("pause") === "1" && d.decision !== "refuser") d = { decision: "observer", raison: "Votre clone est en pause." };
+  if (tiers && m.reglage("pause") === "1" && d.decision !== "refuser") d = { decision: "observer", raison: "Votre clone est en pause.", cle: "pause" };
   if (d.decision === "agir" && personnel) d = { decision: "proposer", raison: "Des données partiraient vers un outil tiers." };
   else if (d.decision === "agir" && (aLuTiers || (tiers && apresContenu))) d = { decision: "proposer", raison: APRES_CONTENU };
   // Les sorties bornées (lot C4.3) : un lien que le titulaire n'a jamais donné ne part pas seul vers d'autres (un envoi, un
@@ -1148,11 +1160,13 @@ export async function executerOutil(
       action: { outil: a.nom, decision: "proposer", raison: d.raison, aValider: id },
     };
   }
-  // Une action qui n'est pas partie (observée, refusée) : au journal, à qui et quoi, jamais le texte (validation.sansTexte).
+  // Une action qui n'est pas partie (observée, refusée) : au journal, à qui et quoi, jamais le texte (validation.sansTexte) ;
+  // sa cause (lot J2), la clé de la décision et sa règle.
   const { corps: _corps, ...sansCorps } = e;
   m.sql(
-    "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, ?, ?)",
+    "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, raison_c) VALUES (?, ?, ?, ?, ?, ?, ?)",
     tache, def.domaine, genre, await m.c(`${a.nom} ${JSON.stringify(sansCorps)}`, "episodes:resume"), d.decision, Date.now(),
+    d.cle ? await causeChiffree(m, d.cle, d.regle) : null,
   );
   return { contenu: `Not done: ${d.raison}`, action: { outil: a.nom, decision: d.decision, raison: d.raison } };
 }
@@ -1191,6 +1205,21 @@ export async function reglesDures(m: Magasin): Promise<RegleDure[]> {
     regles.push({ id: r.id, domaine: r.domaine, motif: await m.d(r.motif_c, "regles:motif") });
   // Les règles dites en langage naturel, traduites, pas encore confirmées (lot C4.3).
   return [...regles, ...(await provisoires(m))];
+}
+
+/**
+ * La cause d'un épisode (lot J2, episodes.raison_c), chiffrée : une clé d'une liste fermée ; pour une règle, son numéro et son
+ * texte relu au moment du blocage (500 signes au plus), pour qu'une règle supprimée se cite encore. Un texte illisible n'est
+ * pas cité.
+ */
+async function causeChiffree(m: Magasin, cle: string, regle?: number): Promise<string> {
+  let r: { id: number; texte?: string } | undefined;
+  if (regle !== undefined) {
+    const l = m.sql<{ texte_c: string }>("SELECT texte_c FROM regles WHERE id = ?", regle)[0];
+    const texte = l ? await m.d(l.texte_c, "regles:texte").catch(() => "") : "";
+    r = texte ? { id: regle, texte: texte.slice(0, 500) } : { id: regle };
+  }
+  return m.c(JSON.stringify(r ? { cle, regle: r } : { cle }), "episodes:raison");
 }
 
 /**

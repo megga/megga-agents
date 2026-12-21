@@ -630,12 +630,12 @@ describe("les essais que W0 laissait", () => {
     await injecte(FINI, async () => {
       expect(await lancer(titulaire, ENTREE)).toEqual({ refus: "borne" });
       expect((await etat(titulaire, premier.id)).etat).toBe("en_cours");
-      // Au-delà de PERDU_MS : clos en échec au lancement suivant, sa tâche finie, son état vidé ; la place est libre.
+      // Au-delà de PERDU_MS : clos en échec au lancement suivant, sa tâche en échec, son état vidé ; la place est libre.
       await lignes(titulaire, "UPDATE workflows SET maj_le = ? WHERE id = ?", Date.now() - workflows.PERDU_MS - 1, premier.id);
       expect((await lancer(titulaire, ENTREE)).etat).toBe("finie");
     });
     expect(await lignes(titulaire, "SELECT etat, etat_c FROM workflows WHERE id = ?", premier.id)).toEqual([{ etat: "echec", etat_c: "" }]);
-    expect(await lignes(titulaire, "SELECT etat FROM taches WHERE id = ?", premier.id)).toEqual([{ etat: "finie" }]);
+    expect(await lignes(titulaire, "SELECT etat FROM taches WHERE id = ?", premier.id)).toEqual([{ etat: "echec" }]);
     expect(await compteur(titulaire, "workflows_perdus")).toBe(1);
     expect(await dans(titulaire, async (m) => workflows.reprendre(vrai(m), premier.id))).toBe("ignoree");
     expect((await propositions(titulaire, premier.id)).length).toBe(1);

@@ -101,7 +101,7 @@ import { RAISON_ROUTINE } from "./routines";
 import { COUPE, estTiers, type Extrait, gardeDe, horsDemande, outilTiers, outilTiersDuPont, resultatTiers, texteDuResultat, utilisable } from "./tiers";
 import { etape } from "./trace";
 import { servicesDeDepart } from "./utilisation";
-import { type IssueGeste, type MotifWorkflow, versionMesure } from "../../commun/mesures";
+import { type IssueGeste, type MotifWorkflow, motifWorkflow, versionMesure } from "../../commun/mesures";
 import { type Lanceur, mesurerGeste, mesurerWorkflow } from "./mesures";
 
 /** La consigne de l'agent de rédaction : il écrit, il n'agit pas (aucun outil). */
@@ -879,9 +879,9 @@ const journalEchec = (x: unknown): void =>
   console.log(JSON.stringify({ instance: "workflow-en-echec", genre: x instanceof Error ? x.name : "inconnue", ...(x instanceof Echec && x.motif ? { motif: x.motif } : {}) }));
 
 /**
- * Le workflow fini (ou en échec, ou abandonné) : son état effacé, sa tâche finie (ou arrêtée par le titulaire). En échec ou
- * abandonné, ce qu'il a laissé en route ne part plus (fermerAttentes). Rend les mails qu'il a annulés, dont le texte reste à
- * retirer du journal (oublier). `envois` faux : ses mails dans leur fenêtre sont laissés à l'arrêt qui suit (arreter).
+ * Le workflow fini (ou en échec, ou abandonné) : son état effacé, sa tâche finie, en échec, ou arrêtée par le titulaire. En
+ * échec ou abandonné, ce qu'il a laissé en route ne part plus (fermerAttentes). Rend les mails qu'il a annulés, dont le texte
+ * reste à retirer du journal (oublier). `envois` faux : ses mails dans leur fenêtre sont laissés à l'arrêt qui suit (arreter).
  */
 function clore(m: Magasin, id: string, etat: Exclude<Issue, "en_pause">, tache: "finie" | "arretee" = "finie", envois = true, nom?: string, motif?: string): number[] {
   // La mesure (plan 29, lot S9) : lue avant la clôture, écrite une fois, seulement pour un workflow encore ouvert ; elle ne fait
@@ -889,7 +889,10 @@ function clore(m: Magasin, id: string, etat: Exclude<Issue, "en_pause">, tache: 
   const ouvert = m.sql<{ workflow: string; cree_le: number }>("SELECT workflow, cree_le FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", id)[0];
   m.sql("UPDATE workflows SET etat = ?, attend = NULL, etat_c = '', maj_le = ? WHERE id = ?", etat, Date.now(), id);
   if (ouvert) mesurerCloture(m, id, ouvert, etat, motif);
-  m.sql("UPDATE taches SET etat = ? WHERE id = ?", tache, id);
+  // Sa tâche (lot J2) : en échec, avec la clé de son motif (sans motif, workflow_panne) ; un abandon garde son état d'avant et
+  // sa clé ; une fin n'en a pas.
+  const cle = etat === "finie" ? null : motifWorkflow(motif) || (etat === "echec" ? "workflow_panne" : null);
+  m.sql("UPDATE taches SET etat = ?, raison = ? WHERE id = ?", etat === "echec" && tache === "finie" ? "echec" : tache, cle, id);
   const annules = etat === "finie" ? [] : fermerAttentes(m, id, tache === "arretee", envois);
   noter(m, id, { genre: "fin", decision: etat, ...(nom ? { nom } : {}) });
   return annules;

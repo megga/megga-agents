@@ -1108,8 +1108,25 @@ async function route(env: Env, r: Request): Promise<Response> {
       return reponse(await moi.utilisation());
     case "GET /journal":
       return reponse(await moi.journal());
+    // Le Journal par jour et sa recherche (lot J2) : `avant` (exclusif, en ms) et `agent`, des entiers positifs, sinon ignorés.
+    case "GET /journal/taches":
+    case "GET /journal/recherche": {
+      const entier = (nom: string) => {
+        const v = Number(url.searchParams.get(nom));
+        return Number.isInteger(v) && v > 0 ? v : undefined;
+      };
+      if (cle === "GET /journal/taches") return reponse(await moi.journalTaches(entier("avant"), entier("agent")));
+      const q = (url.searchParams.get("q") ?? "").slice(0, 200);
+      if (!q.trim()) throw new Refus("q attendu");
+      return reponse(await moi.journalRecherche(q, entier("avant"), entier("agent")));
+    }
     case "POST /journal/:id/annuler":
       return reponse(await moi.annulerEnvoi(id));
+    // L'envoi tenu le temps de la confirmation, puis lâché (lot J2) : `:id` est l'épisode, comme pour annuler.
+    case "POST /journal/:id/tenir":
+      return reponse(await moi.tenirEnvoi(id));
+    case "POST /journal/:id/lacher":
+      return reponse(await moi.lacherEnvoi(id));
     case "GET /notifications":
       return reponse(await moi.notifications());
     // Le paiement (lot 3 de l'audit) : l'essai et l'abonnement, le portail de Stripe, la facture d'un impayé.

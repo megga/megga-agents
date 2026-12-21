@@ -248,7 +248,7 @@ describe("ce qu'une routine fait", () => {
     const r = await routine(titulaire, id);
     expect(r).toMatchObject({ dernier_etat: "panne", derniere_reponse_c: null });
     expect(r!.derniere_tache).not.toBeNull();
-    expect(await lignes(titulaire, `SELECT etat FROM taches WHERE id = '${r!.derniere_tache}'`)).toEqual([{ etat: "en_cours" }]);
+    expect(await lignes(titulaire, `SELECT etat FROM taches WHERE id = '${r!.derniere_tache}'`)).toEqual([{ etat: "echec" }]);
     expect(await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = 'routines_pannes'")).toEqual([{ valeur: 1 }]);
     const e = await echeancesDe(titulaire, id);
     expect(e).toHaveLength(1);

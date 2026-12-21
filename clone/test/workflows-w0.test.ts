@@ -499,13 +499,13 @@ describe("la relecture : lancement et reprise", () => {
     expect(await etat(titulaire, r.id)).toEqual({ etat: "en_pause", etape: 7, attend: rappel.id });
   });
 
-  it("la nuit : une ligne perdue en pleine étape est close, sa tâche finie et son état vidé", async () => {
+  it("la nuit : une ligne perdue en pleine étape est close, sa tâche en échec et son état vidé", async () => {
     const { titulaire } = await preparer("wf-purge@exemple.fr");
     const r = (await lancer(titulaire)) as Json;
     await lignes(titulaire, "UPDATE workflows SET etat = 'en_cours', maj_le = ? WHERE id = ?", Date.now() - workflows.PERDU_MS - 1, r.id);
     await dans(titulaire, async (m) => workflows.purger(m as unknown as VraiMagasin));
     expect(await lignes(titulaire, "SELECT etat, etat_c FROM workflows WHERE id = ?", r.id)).toEqual([{ etat: "echec", etat_c: "" }]);
-    expect(await lignes(titulaire, "SELECT etat FROM taches WHERE id = ?", r.id)).toEqual([{ etat: "finie" }]);
+    expect(await lignes(titulaire, "SELECT etat FROM taches WHERE id = ?", r.id)).toEqual([{ etat: "echec" }]);
   });
 
   it("l'export du titulaire dit ses workflows, sans leur état chiffré", async () => {
