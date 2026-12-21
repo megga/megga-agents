@@ -7,10 +7,14 @@ import type { Magasin } from "./magasin";
 import { expirer as expirerJeu } from "./jeu";
 import { oublierVecteurs, vectoriser } from "./sens";
 import { repondreApprentissage } from "./apprendre";
+import { expirerMoment } from "./apprentissage";
 
 /** Les exemples gardés par contexte, au plus. */
 export const EXEMPLES_PAR_CONTEXTE = 5;
-/** Les questions en attente, au plus. */
+/**
+ * Les questions en attente, au plus, par genre (personne, décision, préférence, autonomie) : une question d'un genre ne prend
+ * jamais la place d'une autre. Un fait lu qui contredit le titulaire (conflit) passe outre.
+ */
 export const QUESTIONS_MAX = 3;
 /** Une personne lue dans tant de mails mérite une question. */
 const VU_POUR_QUESTION = 3;
@@ -18,6 +22,8 @@ const VU_POUR_QUESTION = 3;
 const QUESTION_EXPIRE = 14 * 86_400_000;
 
 export async function consolider(m: Magasin): Promise<void> {
+  // Les réponses du moment dont la semaine ou le mois est passé (banque.ts) : effacées d'abord.
+  expirerMoment(m);
   // Les personnes : une adresse, une personne. Une personne déduite qui a la même adresse (ou, sans adresse, le même nom)
   // qu'une autre se fond dans la plus ancienne, ou dans celle que le titulaire a confirmée.
   const personnes = [];
@@ -72,7 +78,8 @@ export async function consolider(m: Magasin): Promise<void> {
     for (const x of m.sql<{ id: number; vu: number; certitude: number }>(`SELECT id, vu, certitude FROM ${table} WHERE confirme = 0 AND source LIKE 'gmail_%'`))
       if (x.certitude !== certitudeDe(x.vu)) m.sql(`UPDATE ${table} SET certitude = ? WHERE id = ?`, certitudeDe(x.vu), x.id);
   }
-  for (const x of m.sql<{ id: number; vu: number; certitude: number }>("SELECT id, vu, certitude FROM decisions"))
+  // Une décision dite par le titulaire (une séance, sa réponse à une contradiction) garde sa certitude : ce sont ses mots.
+  for (const x of m.sql<{ id: number; vu: number; certitude: number }>("SELECT id, vu, certitude FROM decisions WHERE dit = 0"))
     if (x.certitude !== certitudeDe(x.vu)) m.sql("UPDATE decisions SET certitude = ? WHERE id = ?", certitudeDe(x.vu), x.id);
 
   // Les exemples tirés des mails : les meilleurs de chaque contexte (la qualité, puis les plus récents).
@@ -86,12 +93,15 @@ export async function consolider(m: Magasin): Promise<void> {
     for (const x of trop) m.sql("DELETE FROM exemples WHERE id = ?", x.id);
   }
 
-  // Les questions posées sans réponse depuis longtemps laissent la place.
-  m.sql("DELETE FROM questions WHERE etat = 'posee' AND cree_le < ?", Date.now() - QUESTION_EXPIRE);
+  // Les questions posées sans réponse depuis longtemps laissent la place ; une préférence proposée part avec la sienne (elle
+  // pourra revenir de nouvelles retouches).
+  const expire = Date.now() - QUESTION_EXPIRE;
+  m.sql("DELETE FROM regles WHERE dure = 0 AND active = 0 AND id IN (SELECT ref FROM questions WHERE genre = 'preference' AND etat = 'posee' AND cree_le < ?)", expire);
+  m.sql("DELETE FROM questions WHERE etat = 'posee' AND cree_le < ?", expire);
   // Les questions : une personne à qui le titulaire écrit souvent (lue dans ses mails envoyés, jamais seulement dans des
   // reçus : un expéditeur ne devient pas un contact sur une question), qu'il n'a pas confirmée, et pas encore demandée.
-  // Trois en attente au plus.
-  const enAttente = m.compte("SELECT COUNT(*) AS n FROM questions");
+  // Trois personnes en attente au plus.
+  const enAttente = m.compte("SELECT COUNT(*) AS n FROM questions WHERE genre = 'personne'");
   if (enAttente < QUESTIONS_MAX)
     for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; lien_c: string | null; vu: number; source: string }>(
       "SELECT id, nom_c, courriel_c, lien_c, vu, source FROM personnes WHERE confirme = 0 AND source = 'gmail_envoyes' AND vu >= ? AND id NOT IN (SELECT ref FROM questions WHERE genre = 'personne') ORDER BY vu DESC LIMIT ?",

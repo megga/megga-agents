@@ -87,9 +87,21 @@ describe("le jeu « Qui a écrit ça ? »", () => {
       regles: await Promise.all(m.sql("SELECT texte_c, dure FROM regles").map(async (x) => [await m.d(x.texte_c, "regles:texte"), x.dure])),
     }));
     expect(appris).toEqual({ exemples: 3, regles: [["Je ne dis jamais « je vous réponds demain ».", 0]] });
+    // La remarque est proposée, pas encore appliquée : elle attend son « oui », par la question de la nuit (choix de Julien
+    // du 21.12.2026), dans le registre du mail du tour.
     const { dossier } = await import("../src/titulaire/lectures");
+    expect((await dans(titulaire, async (m) => dossier(m as never))).stable).not.toContain("Je ne dis jamais");
+    await dans(titulaire, async (m) => {
+      const { consolider } = await import("../src/titulaire/consolidation");
+      const { apprendre } = await import("../src/titulaire/apprendre");
+      await consolider(m as never);
+      await apprendre(m as never);
+    });
+    const q = ((await appel("/questions", jeton)).corps as Json[]).find((x) => x.genre === "preference");
+    expect(q?.texte).toBe("Au jeu, vous avez dit : « Je ne dis jamais « je vous réponds demain ». ». Je l'applique désormais ?");
+    expect((await appel("/questions/repondre", jeton, { id: q!.id, oui: true })).statut).toBe(200);
     const d = await dans(titulaire, async (m) => dossier(m as never));
-    expect(d.stable).toContain("said by them (mails): Je ne dis jamais");
+    expect(d.stable).toContain("said by them (mail:pro): Je ne dis jamais");
     expect(d.stable).not.toContain("Their firm rules");
     // Rien n'a été écrit chez Google : des lectures seulement.
     expect((await journal()).filter((x) => x.hote === "gmail.google.example").every((x) => /^\/gmail\/v1\/users\/me\/(messages|threads)/.test(x.chemin))).toBe(true);

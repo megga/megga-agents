@@ -25,8 +25,8 @@ import { piecesLues } from "./pieces";
 
 export async function portrait(m: Magasin, avecDecisions = true) {
   const faits = [];
-  for (const f of m.sql<{ id: number; attribut_c: string; valeur_c: string; source: string; certitude: number; confirme: number; sensible: number; vu: number }>(
-    "SELECT id, attribut_c, valeur_c, source, certitude, confirme, sensible, vu FROM faits ORDER BY id",
+  for (const f of m.sql<{ id: number; attribut_c: string; valeur_c: string; source: string; certitude: number; confirme: number; sensible: number; vu: number; cree_le: number; expire_le: number | null }>(
+    "SELECT id, attribut_c, valeur_c, source, certitude, confirme, sensible, vu, cree_le, expire_le FROM faits ORDER BY id",
   ))
     faits.push({
       id: f.id,
@@ -38,6 +38,9 @@ export async function portrait(m: Magasin, avecDecisions = true) {
       sensible: !!f.sensible,
       // Le nombre de mails qui le disent (« lu dans 14 de vos mails »).
       vu: f.vu,
+      // Le jour où il a été noté ; pour une réponse du moment (« cette semaine », « ce mois-ci »), la fin de sa période.
+      le: new Date(f.cree_le).toISOString(),
+      expire: f.expire_le === null ? null : new Date(f.expire_le).toISOString(),
     });
   const personnes = [];
   for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; lien_c: string | null; tutoiement: number; source: string; confirme: number; vu: number; certitude: number }>(
@@ -55,8 +58,8 @@ export async function portrait(m: Magasin, avecDecisions = true) {
       certitude: p.certitude,
     });
   const regles = [];
-  for (const r of m.sql<{ id: number; texte_c: string; domaine: string | null; motif_c: string | null; active: number; dure: number }>(
-    "SELECT id, texte_c, domaine, motif_c, active, dure FROM regles ORDER BY id",
+  for (const r of m.sql<{ id: number; texte_c: string; domaine: string | null; motif_c: string | null; active: number; dure: number; registre: string | null }>(
+    "SELECT id, texte_c, domaine, motif_c, active, dure, registre FROM regles ORDER BY id",
   ))
     regles.push({
       id: r.id,
@@ -65,6 +68,8 @@ export async function portrait(m: Magasin, avecDecisions = true) {
       motif: r.motif_c ? await m.d(r.motif_c, "regles:motif") : null,
       active: !!r.active,
       dure: r.dure !== 0,
+      // Le registre d'une préférence dite au jeu (pro, proche) : celui du mail du tour ; null pour toute autre.
+      registre: r.registre,
       // Une règle dite en mots (lot C4.3) : à traduire, proposée (les termes à confirmer), ou consigne seulement.
       traduction: r.motif_c ? null : await traductionDe(m, r.id),
     });
@@ -182,20 +187,25 @@ export async function dossier(
   const p = await portrait(m, false);
   const config = m.config();
   const a = config.clone.autonomie;
+  const instant = Date.now();
   // Les faits sensibles ne servent jamais hors de leur domaine, ni un fait que le titulaire n'a pas confirmé (une note
-  // tirée d'un contenu lu deviendrait une consigne). Chaque valeur tient sur une ligne, pour qu'aucune ne forge une section.
-  const confirmes = p.faits.filter((f) => !f.sensible && f.confirme);
+  // tirée d'un contenu lu deviendrait une consigne), ni une réponse du moment dont la semaine ou le mois est passé. Chaque
+  // valeur tient sur une ligne, pour qu'aucune ne forge une section.
+  const confirmes = p.faits.filter((f) => !f.sensible && f.confirme && !(f.expire && Date.parse(f.expire) <= instant));
   const stables = confirmes.slice(-FAITS_STABLES);
+  // Chaque fait avec le jour où il a été noté, chez le titulaire (une date, jamais « il y a » : les consignes stables restent
+  // les mêmes d'un tour à l'autre, pour le cache) ; la date suit la valeur bornée, jamais coupée avec elle.
+  const note = (f: { attribut: string; valeur: string; le: string }) => `${ligne(`${f.attribut}: ${f.valeur}`)} (noted ${maintenantChez(config.fuseau, new Date(f.le)).date})`;
   // Les lignes de métier que le titulaire a dites lui-même (l'onboarding, la séance), telles qu'elles sont écrites dans les
-  // consignes : la passerelle les laisse hors de la classe si leur valeur n'a rien d'autre de classe A (commun/modele.ts,
-  // Exemptes). Un métier lu dans un mail n'en est jamais.
-  const metiers = stables.filter((f) => f.attribut === "métier" && (f.source === "accueil" || f.source === "seance")).map((f) => ligne(`${f.attribut}: ${f.valeur}`));
-  const maintenant = maintenantChez(config.fuseau);
+  // consignes, date comprise : la passerelle les laisse hors de la classe si leur valeur n'a rien d'autre de classe A
+  // (commun/modele.ts, Exemptes). Un métier lu dans un mail n'en est jamais.
+  const metiers = stables.filter((f) => f.attribut === "métier" && (f.source === "accueil" || f.source === "seance")).map(note);
+  const maintenant = maintenantChez(config.fuseau, new Date(instant));
   const stable = consignes({
     nomAgent: config.nom_agent,
     prenom: p.prenom,
     aujourdhui: maintenant.jour,
-    faits: stables.map((f) => ligne(`${f.attribut}: ${f.valeur}`)),
+    faits: stables.map(note),
     // Ce que le titulaire lui a confié (les missions acceptées) et les applications qu'il dit utiliser (l'onboarding).
     // Une mission sensible (classe A) reste hors des consignes, comme un fait sensible : elle ne fait jamais passer tout le
     // clone sur les modèles maison.
@@ -204,14 +214,15 @@ export async function dossier(
       .slice(-MISSIONS_MAX)
       .map((x) => ligne(x.description)),
     outils: (await outilsSouhaites(m)).slice(0, 100).map((o) => ligne(o)),
-    // Une règle dure contraint ; une préférence (dite au jeu « Qui a écrit ça ? », par exemple) dit comment il écrit.
+    // Une règle dure contraint ; une préférence (dite au jeu « Qui a écrit ça ? », par exemple) dit comment il écrit, dans le
+    // registre du tour pour une remarque du jeu (comme les styles : mail:pro, mail:proche).
     regles: p.regles.filter((r) => r.active && r.dure).map((r) => ligne(r.texte)),
     style: [
       ...p.styles.map((s) => ligne(`${s.contexte}: ${s.description}`)),
       ...p.regles
         .filter((r) => r.active && !r.dure)
         .slice(-PREFERENCES_MAX)
-        .map((r) => ligne(`said by them${r.domaine ? ` (${r.domaine})` : ""}: ${r.texte}`)),
+        .map((r) => ligne(`said by them${r.registre ? ` (mail:${r.registre})` : r.domaine ? ` (${r.domaine})` : ""}: ${r.texte}`)),
     ],
     autonomie: DOMAINES.map((d) => `${d}: ${GENRES.map((g) => `${g}=${a[d][g]}`).join(", ")}`).join("; "),
   });
@@ -244,19 +255,32 @@ export async function dossier(
     const e = m.sql<{ texte_c: string }>("SELECT texte_c FROM exemples WHERE id = ?", id)[0];
     if (e) exemples.push(exemple(await m.d(e.texte_c, "exemples:texte")));
   }
-  // Une décision observée trois fois au moins : une habitude, jamais une règle (un mail isolé, même piégé, n'y suffit pas).
-  const decisionsIds = completer(p2.decision, m.sql<{ id: number }>("SELECT id FROM decisions WHERE vu >= 3 ORDER BY vu DESC LIMIT 3").map((x) => x.id), 3);
+  // Une décision observée trois fois au moins, ou dite par le titulaire (une séance, sa réponse à une contradiction) : une
+  // habitude, jamais une règle (un mail isolé, même piégé, n'y suffit pas) ; une décision du moment, jusqu'à la fin de son
+  // mois. Le filtre passe avant la coupe à trois : une décision écartée ne prend jamais la place d'une autre.
+  const admise = "(vu >= 3 OR dit = 1) AND (expire_le IS NULL OR expire_le > ?)";
+  const decisionsIds = completer(
+    p2.decision.filter((id) => m.compte(`SELECT COUNT(*) AS n FROM decisions WHERE id = ? AND ${admise}`, id, instant) > 0),
+    m.sql<{ id: number }>(`SELECT id FROM decisions WHERE ${admise} ORDER BY vu DESC LIMIT 3`, instant).map((x) => x.id),
+    3,
+  );
   const decisions = [];
   for (const id of decisionsIds) {
-    const x = m.sql<{ situation_c: string; choix_c: string; raison_c: string | null; vu: number }>("SELECT situation_c, choix_c, raison_c, vu FROM decisions WHERE id = ? AND vu >= 3", id)[0];
+    const x = m.sql<{ situation_c: string; choix_c: string; raison_c: string | null; vu: number; source: string; dit: number }>(
+      `SELECT situation_c, choix_c, raison_c, vu, source, dit FROM decisions WHERE id = ? AND ${admise}`,
+      id,
+      instant,
+    )[0];
     if (x)
       decisions.push(
-        ligne(`${await m.d(x.situation_c, "decisions:situation")}: ${await m.d(x.choix_c, "decisions:choix")}${x.raison_c ? ` (${await m.d(x.raison_c, "decisions:raison")})` : ""}`),
+        ligne(
+          `${await m.d(x.situation_c, "decisions:situation")}: ${await m.d(x.choix_c, "decisions:choix")} (${x.dit ? "said by them" : `seen ${x.vu} times`})${x.raison_c && x.source !== "apprentissage" ? `, because ${await m.d(x.raison_c, "decisions:raison")}` : ""}`,
+        ),
       );
   }
   // Les faits confirmés au-delà de ceux des consignes stables : les plus proches de la demande.
   const dejaLa = new Set(stables.map((f) => f.id));
-  const faits = p2.fait.filter((id) => !dejaLa.has(id)).flatMap((id) => confirmes.filter((f) => f.id === id).map((f) => ligne(`${f.attribut}: ${f.valeur}`)));
+  const faits = p2.fait.filter((id) => !dejaLa.has(id)).flatMap((id) => confirmes.filter((f) => f.id === id).map(note));
 
   // L'heure locale ouvre la partie variable ; le dossier tient dans ce qui reste du budget.
   const heure = `Local time now: ${maintenant.heure}.`;

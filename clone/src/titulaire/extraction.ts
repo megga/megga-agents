@@ -107,9 +107,15 @@ type Lu = { mail: MailBrut; n: number; de: string; a: string; sujet: string; tex
 
 /**
  * Extraire un lot : les mails envoyés (personnes, faits, styles, exemples, décisions) ou reçus (qui écrit, les services
- * utilisés, ce qui attend une réponse). « reporte » : une panne ou un plafond, le lot reste à lire.
+ * utilisés, ce qui attend une réponse). « reporte » : une panne ou un plafond, le lot reste à lire. compter : où va le coût de
+ * l'extraction ; l'ingestion de l'historique, sauf pour la relecture en direct (echeances.ts), qui a son budget du mois.
  */
-export async function extraireLot(m: Magasin, lot: MailBrut[], recus: boolean): Promise<"fait" | "reporte"> {
+export async function extraireLot(
+  m: Magasin,
+  lot: MailBrut[],
+  recus: boolean,
+  compter: (cout: number) => void = (cout) => m.compter("ingestion_cout_micro", cout),
+): Promise<"fait" | "reporte"> {
   const lus: Lu[] = [];
   for (const [i, x] of lot.entries()) {
     const sujet = await m.d(x.sujet_c, "mails:sujet");
@@ -148,7 +154,7 @@ export async function extraireLot(m: Magasin, lot: MailBrut[], recus: boolean): 
     connus: await m.connus(),
   });
   m.depenser(r.cout);
-  m.compter("ingestion_cout_micro", r.cout);
+  compter(r.cout);
   m.compter(`route_${r.route}`);
   // Une extraction qui n'a pas pu se faire (une panne, un plafond, une sortie illisible) : le lot reste à lire, l'ingestion
   // reprend plus tard. Après trois échecs du même lot (un lot qui échoue toujours), il est passé, pour ne pas bloquer le

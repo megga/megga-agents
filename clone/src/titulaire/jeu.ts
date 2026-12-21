@@ -3,7 +3,9 @@
 // laquelle est la sienne, et ce qui cloche dans l'autre. Cinq tours.
 //
 // Ce que le jeu garde : le résultat de chaque tour (des nombres), ce que le titulaire dit qui cloche (une préférence de
-// style, dite par lui), et sa vraie réponse quand il l'a reconnue (un exemple de son style, tel quel). Les textes d'un tour
+// style, dite par lui, liée au registre du tour et proposée : elle s'applique à son « oui », la nuit, comme une préférence
+// tirée des retouches, apprendre.ts), et sa vraie réponse quand il l'a reconnue (un exemple de son style, tel quel, dans le
+// registre du tour). Les textes d'un tour
 // (le mail reçu, les deux réponses) ne vivent que le temps du tour : relus chez Gmail en lecture seule, gardés chiffrés,
 // effacés dès la réponse. Rien n'est jamais envoyé.
 
@@ -16,8 +18,9 @@ import type { Magasin } from "./magasin";
 import { duClone } from "./mains";
 import { rediger } from "./premier";
 import { contientSecret } from "./secrets";
-import { ADRESSE_OU_LIEN, injonction, normal } from "./extraction";
+import { ADRESSE_OU_LIEN, injonction } from "./extraction";
 import { arrete } from "./abonnement";
+import { adresse, preferenceConnue } from "./apprendre";
 
 export const TOURS = 5;
 /** Les parties qu'on peut commencer par jour (chacune fait écrire cinq réponses au clone, offertes). */
@@ -243,13 +246,32 @@ async function montrer(m: Magasin, id: number): Promise<TourMontre> {
   };
 }
 
+/** Les liens d'un proche (la famille, un ami), tels que l'extraction les écrit : le registre « proche » d'un mail. */
+const PROCHES = new Set(["family", "famille", "friend", "ami"]);
+
 /**
- * Répondre à un tour : « a » ou « b » est la sienne. Reconnue, sa vraie réponse devient un exemple de son style (sans ce
- * qu'elle cite, bornée, sans adresse ni lien). Ce qui cloche dans l'autre, dit par lui, devient une de ses préférences
- * d'écriture. Les textes du tour s'effacent ; rend la bonne réponse.
+ * Le registre d'un tour (pro, proche) : celui de la personne à qui le titulaire répondait, d'après son lien dans le portrait
+ * (la famille ou un ami : proche) ; pro sinon, ou sans personne connue.
+ */
+async function registreDe(m: Magasin, de_c: string | null): Promise<"pro" | "proche"> {
+  const a = de_c ? adresse(await m.d(de_c, "jeu:de").catch(() => "")) : "";
+  if (!a) return "pro";
+  for (const p of m.sql<{ courriel_c: string; lien_c: string }>("SELECT courriel_c, lien_c FROM personnes WHERE courriel_c IS NOT NULL AND lien_c IS NOT NULL ORDER BY confirme DESC, id"))
+    if (adresse(await m.d(p.courriel_c, "personnes:courriel")) === a) return PROCHES.has((await m.d(p.lien_c, "personnes:lien")).trim().toLowerCase()) ? "proche" : "pro";
+  return "pro";
+}
+
+/**
+ * Répondre à un tour : « a » ou « b » est la sienne. Reconnue, sa vraie réponse devient un exemple de son style dans le
+ * registre du tour (sans ce qu'elle cite, bornée, sans adresse ni lien). Ce qui cloche dans l'autre, dit par lui, devient une
+ * préférence d'écriture proposée, du même registre : elle s'applique à son « oui ». Les textes du tour s'effacent ; rend la
+ * bonne réponse.
  */
 export async function repondre(m: Magasin, id: number, choix: "a" | "b", remarque?: string): Promise<{ juste: boolean; vrai: "a" | "b"; finie: boolean }> {
-  const t = m.sql<{ partie: number; etat: string; vrai: "a" | "b"; a_c: string; b_c: string }>("SELECT partie, etat, vrai, a_c, b_c FROM jeu_tours WHERE id = ?", id)[0];
+  const t = m.sql<{ partie: number; etat: string; vrai: "a" | "b"; a_c: string; b_c: string; de_c: string | null }>(
+    "SELECT partie, etat, vrai, a_c, b_c, de_c FROM jeu_tours WHERE id = ?",
+    id,
+  )[0];
   if (!t || t.etat !== "pret") throw new Error("tour introuvable");
   const r = (remarque ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
   if (r && contientSecret(r)) throw new Error("valeur invalide : un secret n'est jamais retenu");
@@ -264,9 +286,12 @@ export async function repondre(m: Magasin, id: number, choix: "a" | "b", remarqu
   // Ce qui cloche dans l'autre : seulement s'il a reconnu la sienne (sinon « l'autre » est la sienne, et sa critique
   // apprendrait le contraire de son style).
   const preference = juste ? await preferenceDe(m, r) : null;
+  // Le registre du tour, lu avant que ses textes s'effacent.
+  const registre = await registreDe(m, t.de_c);
   m.ctx.storage.transactionSync(() => {
-    if (exemple) m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le, qualite) VALUES ('mail:pro', ?, 'jeu', ?, 0.6)", exemple, Date.now());
-    if (preference) m.sql("INSERT INTO regles (texte_c, domaine, motif_c, dure, cree_le) VALUES (?, 'mails', ?, 0, ?)", preference.texte, preference.motif, Date.now());
+    if (exemple) m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le, qualite) VALUES (?, ?, 'jeu', ?, 0.6)", `mail:${registre}`, exemple, Date.now());
+    if (preference)
+      m.sql("INSERT INTO regles (texte_c, domaine, motif_c, dure, active, registre, cree_le) VALUES (?, 'mails', ?, 0, 0, ?, ?)", preference.texte, preference.motif, registre, Date.now());
     m.sql("UPDATE jeu_tours SET etat = 'joue', choix = ?, de_c = NULL, sujet_c = NULL, recu_c = NULL, a_c = NULL, b_c = NULL WHERE id = ?", choix, id);
     m.sql("UPDATE jeu_parties SET tours = tours + 1, trompes = trompes + ? WHERE id = ?", juste ? 0 : 1, t.partie);
   });
@@ -275,8 +300,9 @@ export async function repondre(m: Magasin, id: number, choix: "a" | "b", remarqu
   if (!juste) m.compter("jeu_trompes");
   const reste = m.compte("SELECT COUNT(*) AS n FROM jeu_tours WHERE partie = ? AND etat IN ('a_jouer', 'pret')", t.partie);
   if (!reste) m.sql("UPDATE jeu_parties SET finie = 1 WHERE id = ?", t.partie);
-  // Reconnue sans remarque : il peut encore dire ce qui cloche, une fois, sur ce tour seulement (remarquer, plus bas).
-  if (juste && !r) m.poser(DERNIER_RECONNU, String(id));
+  // Reconnue sans remarque : il peut encore dire ce qui cloche, une fois, sur ce tour seulement (remarquer, plus bas), avec
+  // le registre du tour.
+  if (juste && !r) m.poser(DERNIER_RECONNU, `${id}:${registre}`);
   else m.sql("DELETE FROM reglages WHERE cle = ?", DERNIER_RECONNU);
   return { juste, vrai: t.vrai, finie: !reste };
 }
@@ -284,26 +310,30 @@ export async function repondre(m: Magasin, id: number, choix: "a" | "b", remarqu
 /** Le dernier tour où le titulaire a reconnu sa réponse sans rien dire de l'autre. */
 const DERNIER_RECONNU = "jeu_dernier_reconnu";
 
-/** Ce qui cloche dans l'autre, dit par lui : une préférence d'écriture (pas une règle dure), jamais deux fois la même. */
+/**
+ * Ce qui cloche dans l'autre, dit par lui : une préférence d'écriture (pas une règle dure), jamais deux fois la même ni une
+ * qu'il a refusée (comparée aux 30 que portent les consignes, à celles qui attendent sa réponse et aux refusées).
+ */
 async function preferenceDe(m: Magasin, r: string): Promise<{ texte: string; motif: string } | null> {
-  if (!r || contientA(r)) return null;
-  for (const x of m.sql<{ texte_c: string }>("SELECT texte_c FROM regles WHERE dure = 0 AND active = 1"))
-    if (normal(await m.d(x.texte_c, "regles:texte")) === normal(r)) return null;
+  if (!r || contientA(r) || (await preferenceConnue(m, r))) return null;
   return { texte: await m.c(r, "regles:texte"), motif: await m.c("jeu", "regles:motif") };
 }
 
 /**
  * Ce qui cloche dans l'autre, dit après le verdict (l'écran Apprendre le demande une fois la sienne reconnue) : seulement pour
- * le dernier tour reconnu, une seule fois. Rend si une préférence est retenue.
+ * le dernier tour reconnu, une seule fois, dans le registre de ce tour (une valeur d'avant le registre vaut « pro »). Rend si
+ * une préférence est retenue, proposée au titulaire la nuit.
  */
 export async function remarquer(m: Magasin, id: number, remarque: string): Promise<{ retenue: boolean }> {
-  if (m.reglage(DERNIER_RECONNU) !== String(id)) throw new Error("tour introuvable");
+  const [tour, registreLu] = (m.reglage(DERNIER_RECONNU) ?? "").split(":");
+  if (tour !== String(id)) throw new Error("tour introuvable");
+  const registre = registreLu === "proche" ? "proche" : "pro";
   const r = remarque.replace(/\s+/g, " ").trim().slice(0, 300);
   if (r && contientSecret(r)) throw new Error("valeur invalide : un secret n'est jamais retenu");
   m.sql("DELETE FROM reglages WHERE cle = ?", DERNIER_RECONNU);
   const preference = await preferenceDe(m, r);
   if (!preference) return { retenue: false };
-  m.sql("INSERT INTO regles (texte_c, domaine, motif_c, dure, cree_le) VALUES (?, 'mails', ?, 0, ?)", preference.texte, preference.motif, Date.now());
+  m.sql("INSERT INTO regles (texte_c, domaine, motif_c, dure, active, registre, cree_le) VALUES (?, 'mails', ?, 0, 0, ?, ?)", preference.texte, preference.motif, registre, Date.now());
   m.compter("jeu_remarques");
   return { retenue: true };
 }

@@ -39,7 +39,7 @@ Cinq sources, servies dans cet ordre de priorité à l'intérieur de chaque dime
 
 | Source | Ce qu'elle pose | Combien |
 |---|---|---|
-| **Le moment** | chaque semaine : ce qui occupe le titulaire, ses contraintes (absences, échéances) ; chaque mois : ses objectifs, son rythme, une décision récente. La réponse remplace celle de la période d'avant | 2 par semaine, 3 par mois |
+| **Le moment** | chaque semaine : ce qui occupe le titulaire, ses contraintes (absences, échéances) ; chaque mois : ses objectifs, son rythme, une décision récente. La réponse remplace celle de la période d'avant, et ne vaut que jusqu'à la fin de sa semaine ou de son mois : elle sort alors des consignes, puis s'efface la nuit | 2 par semaine, 3 par mois |
 | **Les lacunes** | ce que le clone lit sans le comprendre : « Qui est Julie Bernard pour vous ? » pour une personne lue souvent sans lien connu ; « Écrivez un court message à Julie pour la relancer » pour les huit personnes qu'il connaît le mieux ; « « Point équipe » revient souvent dans votre agenda : de quoi s'agit-il ? » pour un rendez-vous vu trois fois | selon le modèle de soi ; jamais un rendez-vous sensible |
 | **La banque fixe** | quarante questions, dix par dimension, sans sujet sensible | 40 |
 | **Les rappels** | une réponse sur un fait ou une habitude, vieille de six mois : « Vous m'avez dit : « Graphiste indépendante ». Est-ce toujours vrai ? ». Le titulaire corrige (la réponse remplace l'ancienne) ou garde | chaque fait, tous les six mois |
@@ -55,9 +55,9 @@ Le titulaire l'allume quand il veut, et l'éteint d'un geste. Il choisit ce que 
 
 ### Les comptes en direct
 
-Tant que le mode et ce canal sont allumés, le clone relit toutes les heures ce que le titulaire a envoyé depuis le passage d'avant, et son agenda. Il reprend exactement la lecture des sources (C3.1) : mêmes plafonds de dépense, même extraction sur les modèles maison, mêmes corps de mails effacés après extraction.
+Tant que le mode et ce canal sont allumés, le clone relit toutes les heures ce que le titulaire a envoyé depuis le passage d'avant, et son agenda. Il reprend la lecture des sources (C3.1) : même extraction sur les modèles maison, mêmes corps de mails effacés après extraction. Le direct a son propre budget du mois, compté à part de l'historique (`PLAFOND_DIRECT_MOIS_MICRO` dans `echeances.ts`, 0,50 $ en attendant le chiffre de Julien).
 
-- Seule une source déjà lue en entier repart. Une source arrêtée par le titulaire, au plafond ou à rebrancher reste où elle est.
+- Une source lue en entier repart en direct, comme une source dont l'historique a pris son plafond. Une source arrêtée par le titulaire ou à rebrancher reste où elle est. Au plafond du mois, le direct s'arrête et l'état le dit (`directEtat`) ; il reprend le mois suivant où il en était. Choisie de nouveau sur une autre période, la source redevient de l'historique.
 - Les mails reçus ne sont jamais relus en direct : le clone apprend de ce que le titulaire fait, pas de ce qu'on lui écrit.
 - Ce qui est arrivé depuis le passage d'avant (des mails envoyés, des événements) compte comme un apprentissage.
 - Les corrections faites ailleurs dans l'app comptent aussi comme des jours d'apprentissage quand le mode est allumé : une proposition validée ou retouchée, un brouillon gardé, un tour du jeu, une réponse aux questions du point du jour, une correction du portrait. Mode éteint, ce qu'elles apprennent compte dans le score, pas le temps.
@@ -85,10 +85,10 @@ Cinq dimensions, chacune de 0 à 100 %, à rendements décroissants : les premi�
 | Dimension | Poids | Ce qui la nourrit |
 |---|---|---|
 | Écriture | 25 % | les styles par contexte, les exemples de sa main (mails envoyés, retouches, réponses écrites) |
-| Décisions | 20 % | les décisions connues, deux fois plus quand elles sont sûres (dites, ou vues souvent) |
-| Connaissances | 20 % | les faits et les personnes, deux fois plus quand le titulaire les a confirmés |
-| Habitudes | 15 % | les règles, les missions acceptées, les habitudes (questions, écran), l'agenda |
-| Fidélité | 20 % | ce qui se mesure : le jeu « Qui a écrit ça ? » et les propositions validées sans retouche |
+| Décisions | 20 % | les décisions que le dossier du tour peut prendre (dites par le titulaire, ou vues trois fois au moins), deux fois plus quand elles sont sûres |
+| Connaissances | 20 % | les faits dits ou confirmés par le titulaire, non sensibles et encore vrais, et les personnes (les déduites, 20 au plus) ; une personne confirmée compte trois fois plus qu'une déduite |
+| Habitudes | 15 % | les règles et les préférences actives, les missions acceptées, les habitudes confirmées, l'agenda |
+| Fidélité | 20 % | ce qui se mesure, sur les 30 jours qui finissent à la dernière mesure : le jeu « Qui a écrit ça ? » et les propositions validées une à une sans retouche (ni en lot, ni annulées) |
 
 La fidélité est la seule dimension qui ne se remplit pas en racontant : elle se prouve. Être pris pour le titulaire une fois sur deux au jeu, c'est être indiscernable ; une mesure vaut d'autant plus qu'elle repose sur beaucoup d'essais. Les questions seules ne dépassent donc pas 80 % environ.
 
@@ -142,15 +142,15 @@ Six profils simulés jour après jour pendant un an, avec le calcul même de l'i
 | Découverte | 4,5 | 4,5 | 4,5 | 4,5 | 4,5 | 4,5 | 4,5 | 4,5 | 4,5 | 4,5 |
 | Questions seules | 4,5 | 6,4 | 14,1 | 23,6 | 42,2 | 62,1 | 71,2 | 75,5 | 78,6 | 79,4 |
 | Occasionnel | 4,5 | 6,4 | 6,4 | 8,5 | 14,1 | 21,7 | 28,8 | 36,7 | 47,0 | 66,8 |
-| Régulier | 4,5 | 18,6 | 25,5 | 33,5 | 49,7 | 69,3 | 79,8 | 85,3 | 90,5 | 94,2 |
-| Assidu | 4,5 | 18,8 | 27,7 | 37,2 | 54,9 | 74,6 | 84,2 | 88,9 | 93,1 | 95,7 |
-| Pause | 4,5 | 18,6 | 25,5 | 33,5 | 49,7 | 69,3 | 79,8 | 78,8 | 75,4 | 67,9 |
+| Régulier | 4,5 | 15,9 | 22,6 | 30,5 | 47,0 | 67,3 | 78,5 | 84,2 | 89,2 | 90,7 |
+| Assidu | 4,5 | 16,1 | 24,7 | 34,1 | 52,1 | 73,1 | 84,1 | 89,5 | 93,5 | 94,3 |
+| Pause | 4,5 | 15,9 | 22,6 | 30,5 | 47,0 | 67,3 | 78,5 | 77,5 | 74,1 | 66,9 |
 
-Au bout d'un an, le régulier a couvert l'écriture, les décisions, les connaissances et les habitudes, mais reste à 75 % en fidélité : c'est la fidélité mesurée qui retient le score, et c'est voulu. Le pausé perd 11,8 points en neuf mois, sur les 79,8 qu'il avait.
+Au bout d'un an, le régulier a couvert l'écriture, les décisions, les connaissances et les habitudes, mais reste à 58 % en fidélité : c'est la fidélité mesurée qui retient le score, et c'est voulu. Elle ne lit que les 30 jours qui finissent à la dernière mesure, donc le pausé garde celle de son dernier mois actif : il perd 1 point le premier mois, puis 11,6 points en neuf mois, sur les 78,5 qu'il avait, par l'érosion seule.
 
 ### Ce que l'étude montre
 
-1. **Un premier saut qui accroche** : brancher sa boîte fait passer de 4,5 % à près de 19 % le premier jour. C'est le moment où le titulaire voit que ça marche.
+1. **Un premier saut qui accroche** : brancher sa boîte fait passer de 4,5 % à près de 16 % le premier jour. C'est le moment où le titulaire voit que ça marche.
 2. **Les questions suffisent pour commencer** : sans rien brancher, une séance par jour ouvré mène à 42 % en un mois. C'est la porte d'entrée de ceux qui hésitent à laisser le clone les observer.
 3. **L'observation fait la différence ensuite** : les questions seules plafonnent vers 80 %, faute de fidélité prouvée ; le mode Learning et les validations mènent au-delà de 90 %.
 4. **La banque ne s'épuise plus** : l'occasionnel progresse toute l'année (67 % à un an), là où quarante questions fixes l'arrêtaient vers 34 %.
@@ -182,7 +182,7 @@ Aucune migration : l'état du mode, les questions répondues, l'historique du sc
 
 | Route | Ce qu'elle fait |
 |---|---|
-| `GET /apprentissage` | l'état : mode allumé ou non, canaux, accord de l'écran, score, dimensions, maturité, érosion, tendance sur 7 jours, prochain pas, questions (répondues, ouvertes, réponses du jour et plafond), jeu (boîte branchée, parties restantes aujourd'hui), ce que l'écran a déjà appris (`ecranObserve`), dernier passage en direct, historique (90 jours) |
+| `GET /apprentissage` | l'état : mode allumé ou non, canaux, accord de l'écran, score, dimensions, maturité, érosion, tendance sur 7 jours, prochain pas, questions (répondues, ouvertes, réponses du jour et plafond), jeu (boîte branchée, parties restantes aujourd'hui), ce que l'écran a déjà appris (`ecranObserve`), dernier passage en direct, état du direct (`directEtat` : `actif`, `plafond`, ou `null` quand le mode ou les comptes sont éteints), historique (90 jours) |
 | `PUT /apprentissage` | `{ actif, canaux: { comptes, ecran }, accordEcran }` : allumer, éteindre, choisir ce que le mode observe ; l'écran exige `accordEcran: true` |
 | `GET /apprentissage/questions` | les cinq prochaines questions (identifiant, dimension, origine, texte, longueur minimale, et pour un rappel l'ancienne réponse), à tout moment |
 | `POST /apprentissage/questions` | `{ id, reponse }`, `{ id, passer: true }`, ou pour un rappel `{ id, garder: true }` ; rend le score avant et après |

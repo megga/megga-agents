@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 31;
+export const VERSION_SCHEMA = 32;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -139,6 +139,24 @@ export const MIGRATIONS: Record<number, string[]> = {
   // Le Portrait de l'onboarding (lot O5b) : la tâche d'un spécialiste coché devient une mission confiée à son agent (agents.id ;
   // NULL pour les missions d'avant, qui n'ont pas d'agent).
   31: ["ALTER TABLE missions ADD COLUMN agent INTEGER"],
+  // Le moteur d'Apprendre réparé (choix de Julien du 21.12.2026) : une décision dite ou confirmée par le titulaire (dit) et la
+  // suite de leçons qui la contredisent (contraires) ; la fin de période d'une réponse du moment (expire_le, faits et
+  // décisions) ; l'épisode d'une leçon (un envoi annulé devient un refus) ; le registre d'une préférence (NULL : tous) et
+  // celle qu'une préférence proposée remplacerait (contredit) ; une source relue en direct, au budget du mois (direct). Les
+  // décisions de séance sont dites par le titulaire. Les comptes reportés par la purge des épisodes ne servent plus : la
+  // fidélité se compte sur 30 jours.
+  32: [
+    "ALTER TABLE decisions ADD COLUMN dit INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE decisions ADD COLUMN contraires INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE decisions ADD COLUMN expire_le INTEGER",
+    "ALTER TABLE faits ADD COLUMN expire_le INTEGER",
+    "ALTER TABLE lecons ADD COLUMN episode INTEGER",
+    "ALTER TABLE regles ADD COLUMN registre TEXT",
+    "ALTER TABLE regles ADD COLUMN contredit INTEGER",
+    "ALTER TABLE sources ADD COLUMN direct INTEGER NOT NULL DEFAULT 0",
+    "UPDATE decisions SET dit = 1, certitude = 1 WHERE source = 'seance'",
+    "DELETE FROM reglages WHERE cle IN ('apprentissage_validations_purgees', 'apprentissage_sans_retouche_purgees')",
+  ],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -209,24 +227,28 @@ export const PREUVES: [number, string, string][] = [
   [26, "routines", "titre_c"],
   [27, "a_valider", "noms_c"],
   [30, "missions", "agent"],
+  [31, "decisions", "dit"],
 ];
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
 
 -- Le modèle de soi.
--- ref : le mail d'où vient un élément tiré d'un mail (C3.2) ; vu : le nombre de mails qui le disent.
+-- ref : le mail d'où vient un élément tiré d'un mail (C3.2) ; vu : le nombre de mails qui le disent ; expire_le : la fin de
+-- la période d'une réponse du moment (banque.ts), effacée la nuit qui suit ; NULL pour tout le reste.
 CREATE TABLE IF NOT EXISTS faits (
   id INTEGER PRIMARY KEY, attribut_c TEXT NOT NULL, valeur_c TEXT NOT NULL, source TEXT NOT NULL,
   certitude REAL NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, sensible INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL,
-  ref INTEGER, vu INTEGER NOT NULL DEFAULT 1);
+  ref INTEGER, vu INTEGER NOT NULL DEFAULT 1, expire_le INTEGER);
 CREATE TABLE IF NOT EXISTS personnes (
   id INTEGER PRIMARY KEY, nom_c TEXT NOT NULL, courriel_c TEXT, lien_c TEXT, tutoiement INTEGER NOT NULL DEFAULT 0,
   source TEXT NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL,
   vu INTEGER NOT NULL DEFAULT 1, certitude REAL NOT NULL DEFAULT 0.3);
+-- Une préférence (dure 0) : registre, celui des mails où elle vaut (pro, proche ; NULL : tous) ; contredit, proposée, la
+-- préférence qu'elle remplacerait au « oui » du titulaire.
 CREATE TABLE IF NOT EXISTS regles (
   id INTEGER PRIMARY KEY, texte_c TEXT NOT NULL, domaine TEXT, motif_c TEXT, dure INTEGER NOT NULL DEFAULT 1,
-  active INTEGER NOT NULL DEFAULT 1, cree_le INTEGER NOT NULL);
+  active INTEGER NOT NULL DEFAULT 1, cree_le INTEGER NOT NULL, registre TEXT, contredit INTEGER);
 -- Une mission naît d'une corvée (etat « corvee »), devient « proposee » quand l'agent d'accueil la propose, puis
 -- « acceptee » ou « refusee » par le titulaire. agent : l'agent du titulaire à qui la mission est confiée (agents.id), NULL sinon.
 CREATE TABLE IF NOT EXISTS missions (
@@ -237,10 +259,13 @@ CREATE TABLE IF NOT EXISTS avatar (id INTEGER PRIMARY KEY CHECK (id = 1), type T
 CREATE TABLE IF NOT EXISTS styles (contexte TEXT PRIMARY KEY, description_c TEXT NOT NULL, maj_le INTEGER NOT NULL, source TEXT);
 CREATE TABLE IF NOT EXISTS exemples (id INTEGER PRIMARY KEY, contexte TEXT NOT NULL, texte_c TEXT NOT NULL, source TEXT NOT NULL, cree_le INTEGER NOT NULL,
   ref INTEGER, qualite REAL NOT NULL DEFAULT 0);
--- Les décisions types tirées des mails envoyés (C3.2) : la situation, le choix, la raison.
+-- Les décisions types tirées des mails envoyés (C3.2) : la situation, le choix, la raison. dit : dite ou confirmée par le
+-- titulaire (une séance, un « oui » à une contradiction) ; contraires : les leçons qui la contredisent, à la suite
+-- (apprendre.ts) ; expire_le : comme pour les faits.
 CREATE TABLE IF NOT EXISTS decisions (
   id INTEGER PRIMARY KEY, domaine TEXT NOT NULL, situation_c TEXT NOT NULL, choix_c TEXT NOT NULL, raison_c TEXT,
-  source TEXT NOT NULL, ref INTEGER, vu INTEGER NOT NULL DEFAULT 1, certitude REAL NOT NULL, cree_le INTEGER NOT NULL);
+  source TEXT NOT NULL, ref INTEGER, vu INTEGER NOT NULL DEFAULT 1, certitude REAL NOT NULL, cree_le INTEGER NOT NULL,
+  dit INTEGER NOT NULL DEFAULT 0, contraires INTEGER NOT NULL DEFAULT 0, expire_le INTEGER);
 -- Les brouillons du premier service (C3.4) : une réponse proposée à un mail reçu, gardée dans l'app, jamais envoyée.
 -- mail : la ligne du mail (son corps est déjà effacé ; il est relu chez Gmail le temps d'écrire). etat : propose, garde, ecarte.
 CREATE TABLE IF NOT EXISTS brouillons (
@@ -259,11 +284,12 @@ CREATE TABLE IF NOT EXISTS vecteurs (genre TEXT NOT NULL, ref INTEGER NOT NULL, 
 -- Les leçons (C5, apprendre.ts) : chaque geste du titulaire sur une proposition. cle, situation, personne : ce qu'on compare
 -- d'une décision à l'autre ; avant, apres : le texte proposé et celui qu'il a envoyé, pour une retouche, gardés le temps d'en
 -- lire des préférences ; traite : lue pour les décisions ; lue : lue pour les préférences ; regle : la préférence qu'elle a
--- fait naître ; oubliee : cette préférence retirée par le titulaire (elle ne revient pas).
+-- fait naître ; oubliee : cette préférence retirée par le titulaire (elle ne revient pas) ; episode : l'épisode du geste (un
+-- envoi annulé dans sa fenêtre fait de sa leçon un refus).
 CREATE TABLE IF NOT EXISTS lecons (
   id INTEGER PRIMARY KEY, domaine TEXT NOT NULL, genre TEXT NOT NULL, outil TEXT NOT NULL, resultat TEXT NOT NULL,
   cle_c TEXT NOT NULL, situation_c TEXT NOT NULL, personne_c TEXT, avant_c TEXT, apres_c TEXT, le INTEGER NOT NULL,
-  traite INTEGER NOT NULL DEFAULT 0, lue INTEGER NOT NULL DEFAULT 0, regle INTEGER, oubliee INTEGER NOT NULL DEFAULT 0);
+  traite INTEGER NOT NULL DEFAULT 0, lue INTEGER NOT NULL DEFAULT 0, regle INTEGER, oubliee INTEGER NOT NULL DEFAULT 0, episode INTEGER);
 CREATE TABLE IF NOT EXISTS questions (
   id INTEGER PRIMARY KEY, genre TEXT NOT NULL, ref INTEGER NOT NULL, autre INTEGER, texte_c TEXT NOT NULL, source TEXT NOT NULL,
   etat TEXT NOT NULL DEFAULT 'nouvelle', cree_le INTEGER NOT NULL, UNIQUE (genre, ref));
@@ -410,10 +436,12 @@ CREATE TABLE IF NOT EXISTS evenements (id INTEGER PRIMARY KEY, titre_c TEXT NOT 
 
 -- Les sources que le titulaire a choisies (C3.1) : où l'ingestion en est, en nombres. etat : en_cours, finie, arretee,
 -- plafond (la dépense d'ingestion atteinte), a_rebrancher (l'autorisation retirée chez Google). La période (depuis, jusqua,
--- en ms) est figée au choix : la même recherche d'une page à l'autre.
+-- en ms) est figée au choix : la même recherche d'une page à l'autre. direct : 1 quand le mode Learning la relit au fil de
+-- l'eau (apprentissage.direct), au budget du mois et non plus à celui de l'historique ; 0 quand le titulaire la choisit.
 CREATE TABLE IF NOT EXISTS sources (
   genre TEXT PRIMARY KEY, mois INTEGER NOT NULL, etat TEXT NOT NULL, page TEXT, lus INTEGER NOT NULL DEFAULT 0,
-  estimation INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, depuis INTEGER NOT NULL, jusqua INTEGER NOT NULL);
+  estimation INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, depuis INTEGER NOT NULL, jusqua INTEGER NOT NULL,
+  direct INTEGER NOT NULL DEFAULT 0);
 
 -- Les serveurs d'outils tiers (C4.6a) : un serveur du catalogue, branché par le titulaire. etat : actif, pause (sa liste
 -- d'outils a changé depuis son branchement : il attend un nouvel accord) ; empreinte : celle de la liste figée ; attente : en

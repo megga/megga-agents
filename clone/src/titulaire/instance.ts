@@ -1767,7 +1767,10 @@ export class Titulaire extends DurableObject<Env> {
     const j = await jetonsBoite(m);
     const f = (await compteBoite(m))?.fournisseur;
     const lignes = new Map(
-      m.sql<{ genre: string; mois: number; etat: string; lus: number; estimation: number }>("SELECT genre, mois, etat, lus, estimation FROM sources").map((l) => [l.genre, l]),
+      m.sql<{ genre: string; mois: number; etat: string; lus: number; estimation: number; direct: number }>("SELECT genre, mois, etat, lus, estimation, direct FROM sources").map((l) => [
+        l.genre,
+        l,
+      ]),
     );
     return (Object.keys(SOURCES) as GenreSource[]).map((genre) => {
       const l = lignes.get(genre);
@@ -1777,7 +1780,8 @@ export class Titulaire extends DurableObject<Env> {
         service: serviceDe(f ?? "google", SOURCES[genre].domaine),
         branche: brancheDe(j, SOURCES[genre].domaine),
         moisParDefaut: SOURCES[genre].mois,
-        ...(l ? { mois: l.mois, etat: l.etat, lus: l.lus, estimation: l.estimation } : { etat: "non_choisie" }),
+        // direct : relue en direct par le mode Learning, au budget du mois (son « plafond » reprend le mois suivant).
+        ...(l ? { mois: l.mois, etat: l.etat, lus: l.lus, estimation: l.estimation, direct: l.direct === 1 } : { etat: "non_choisie" }),
       };
     });
   }
@@ -1808,7 +1812,7 @@ export class Titulaire extends DurableObject<Env> {
       const jusqua = maintenant + 365 * 86_400_000;
       if (repart)
         m.sql(
-          "INSERT INTO sources (genre, mois, etat, page, lus, estimation, cree_le, maj_le, depuis, jusqua) VALUES (?, ?, 'en_cours', NULL, 0, 0, ?, ?, ?, ?) ON CONFLICT(genre) DO UPDATE SET mois = excluded.mois, etat = 'en_cours', page = NULL, lus = 0, estimation = 0, maj_le = excluded.maj_le, depuis = excluded.depuis, jusqua = excluded.jusqua",
+          "INSERT INTO sources (genre, mois, etat, page, lus, estimation, cree_le, maj_le, depuis, jusqua) VALUES (?, ?, 'en_cours', NULL, 0, 0, ?, ?, ?, ?) ON CONFLICT(genre) DO UPDATE SET mois = excluded.mois, etat = 'en_cours', page = NULL, lus = 0, estimation = 0, maj_le = excluded.maj_le, depuis = excluded.depuis, jusqua = excluded.jusqua, direct = 0",
           g,
           duree,
           maintenant,
@@ -2502,7 +2506,7 @@ export class Titulaire extends DurableObject<Env> {
     const resultat = decision === "modifier" ? "retouche" : enLot ? "valide_lot" : "valide";
     validation.clore(m, id, resultat);
     // Une leçon (lot C5) : un « oui » seul, ou une retouche avec le texte d'avant ; un « oui » en lot n'apprend rien de neuf.
-    if (resultat !== "valide_lot") await apprendre.noterLecon(m, { domaine: v.domaine, genre: v.genre, outil: v.outil, resultat, entree, avant });
+    const lecon = resultat !== "valide_lot" ? await apprendre.noterLecon(m, { domaine: v.domaine, genre: v.genre, outil: v.outil, resultat, entree, avant }) : null;
     m.sql(
       "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, distance, le) VALUES (?, ?, ?, ?, ?, ?, ?)",
       v.tache,
@@ -2515,6 +2519,8 @@ export class Titulaire extends DurableObject<Env> {
     );
     const episode = m.dernier();
     mains.lier(m, episode);
+    // La leçon tient à son épisode : un envoi annulé dans sa fenêtre en fait un refus (apprendre.annulation).
+    if (lecon !== null) m.sql("UPDATE lecons SET episode = ? WHERE id = ?", episode, lecon);
     // Un mail parti chez Gmail attend dans sa fenêtre d'annulation (lot C4.2) : sa ligne du journal, pour l'annuler.
     const attente = m.sql<{ part_le: number }>("SELECT part_le FROM sorties WHERE episode = ? AND etat = 'en_attente'", episode)[0];
     const envoi = attente ? { envoi: episode, part: new Date(attente.part_le).toISOString() } : {};
@@ -2534,12 +2540,16 @@ export class Titulaire extends DurableObject<Env> {
     return validation.journal(m);
   }
 
-  /** Annuler un mail encore dans sa fenêtre d'annulation (lot C4.2), par sa ligne du journal. */
+  /**
+   * Annuler un mail encore dans sa fenêtre d'annulation (lot C4.2), par sa ligne du journal. Le titulaire s'est ravisé : son
+   * « oui » devient un refus (apprendre.annulation ; choix de Julien du 21.12.2026), avant que son texte s'efface.
+   */
   async annulerEnvoi(episode: number): Promise<{ annule: true }> {
     const m = this.m;
     m.titulaire;
     return this.enSerie(async () => {
       if (!mains.annuler(m, episode)) throw new Error("envoi introuvable ou déjà parti");
+      await apprendre.annulation(m, episode);
       await mains.oublierTexte(m, episode);
       return { annule: true as const };
     });

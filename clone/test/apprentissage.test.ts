@@ -32,7 +32,6 @@ const plein = (n: number): Acquis => ({
   decisions: n,
   decisionsSures: n,
   faitsConfirmes: n,
-  faitsDeduits: n,
   personnesConfirmees: n,
   personnesDeduites: n,
   regles: n,

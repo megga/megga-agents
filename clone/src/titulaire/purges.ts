@@ -9,10 +9,11 @@ import type { Magasin } from "./magasin";
 
 export const LOT_PURGE = 500;
 const JOUR = 86_400_000;
-/** Les mesures, les sorties closes et leurs épisodes, les épisodes : 400 jours. Les propositions closes : 90 jours. */
+/**
+ * Les mesures, les sorties closes et leurs épisodes, les épisodes : 400 jours. Les propositions closes : 90 jours. Le score
+ * d'apprentissage ne lit pas les épisodes plus vieux que cette garde (apprentissage.ts, acquis) : une purge ne le fait pas bouger.
+ */
 export const GARDE = { mesures: 400 * JOUR, sorties: 400 * JOUR, episodes: 400 * JOUR, a_valider: 90 * JOUR } as const;
-/** Les comptes du score d'apprentissage des épisodes effacés (apprentissage.ts, acquis), pour que le score ne bouge pas. */
-export const SCORE_PURGE = { validations: "apprentissage_validations_purgees", sansRetouche: "apprentissage_sans_retouche_purgees" } as const;
 
 const SORTIES_CLOSES = "('parti', 'annule', 'echec', 'incertain')";
 
@@ -30,25 +31,15 @@ const tacheLibre = (t: string) => `(${t} IS NULL OR NOT EXISTS (
 const borne = (m: Magasin, table: string, colonne: string, avant: number): number =>
   m.sql<{ id: number }>(`SELECT id FROM ${table} WHERE ${colonne} >= ? ORDER BY id LIMIT 1`, avant)[0]?.id ?? Number.MAX_SAFE_INTEGER;
 
-/**
- * Les épisodes effacés : leurs comptes du score d'abord reportés dans les réglages (SCORE_PURGE), dans la même écriture, puis
- * effacés. Rend leur nombre.
- */
+/** Les épisodes effacés. Rend leur nombre. */
 function effacerEpisodes(m: Magasin, ids: number[]): number {
   if (!ids.length) return 0;
-  const liste = JSON.stringify(ids);
-  const c = m.sql<{ v: number | null; s: number | null }>(
-    `SELECT SUM(resultat IN ('valide', 'valide_lot', 'retouche')) AS v, SUM(resultat IN ('valide', 'valide_lot')) AS s FROM episodes WHERE id IN (SELECT value FROM json_each(?))`,
-    liste,
-  )[0];
-  if (c?.v) m.poser(SCORE_PURGE.validations, Number(m.reglage(SCORE_PURGE.validations) ?? 0) + c.v);
-  if (c?.s) m.poser(SCORE_PURGE.sansRetouche, Number(m.reglage(SCORE_PURGE.sansRetouche) ?? 0) + c.s);
-  return m.sql("DELETE FROM episodes WHERE id IN (SELECT value FROM json_each(?)) RETURNING id", liste).length;
+  return m.sql("DELETE FROM episodes WHERE id IN (SELECT value FROM json_each(?)) RETURNING id", JSON.stringify(ids)).length;
 }
 
 /**
- * Une nuit de purges. Synchrone de bout en bout : rien ne s'écrit entre la lecture d'une ligne et son effacement, et le report
- * du score se fait dans la même écriture que l'effacement des épisodes. Rend les lignes effacées, par table.
+ * Une nuit de purges. Synchrone de bout en bout : rien ne s'écrit entre la lecture d'une ligne et son effacement. Rend les
+ * lignes effacées, par table.
  */
 export function purgerNuit(m: Magasin, maintenant = Date.now()): Record<string, number> {
   const n: Record<string, number> = {};
