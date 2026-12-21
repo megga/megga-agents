@@ -1,7 +1,7 @@
 // Le moteur d'Apprendre après sa relecture (choix de Julien du 21.12.2026). Un fait corrigé ou gardé prend la date du jour ;
 // les remarques du jeu qui attendent leur question ont leur borne ; le registre d'un tour lit l'adresse comme la paire, et le
 // lien du titulaire mot à mot ; une leçon en panne n'empêche jamais l'annulation ; une décision sensible n'entre jamais dans
-// le dossier ; la question d'une remarque du jeu sans point en trop ; une réponse du moment d'avant la migration 33 reste.
+// le dossier ; la question d'une remarque du jeu sans point en trop ; une réponse du moment d'avant la migration 34 reste.
 
 import { describe, expect, it } from "vitest";
 import { contientA } from "../passerelle/src/classes";
@@ -235,7 +235,7 @@ describe("une leçon en panne n'empêche jamais l'annulation (point 4)", () => {
 });
 
 describe("une décision sensible n'entre jamais dans le dossier (point 5)", () => {
-  it("ni dite en séance, ni écrite avant la migration 33 ; écartée avant la coupe à trois", async () => {
+  it("ni dite en séance, ni écrite avant la migration 34 ; écartée avant la coupe à trois", async () => {
     const { jeton, titulaire } = await inscrire("relecture-sensible@exemple.fr");
     const sensible = "Je la paie après ma séance de chimiothérapie.";
     expect(contientA(sensible)).toBe(true);
@@ -280,7 +280,7 @@ describe("la question d'une remarque du jeu (point 6)", () => {
   });
 });
 
-describe("une réponse du moment d'avant la migration 33 reste (point 8)", () => {
+describe("une réponse du moment d'avant la migration 34 reste (point 8)", () => {
   it("un fait du moment et une décision du mois sans fin de période passent la nuit ; une ligne dont la fin est passée s'efface ; le fait est remplacé à la réponse suivante", async () => {
     const { jeton, titulaire } = await inscrire("relecture-avant@exemple.fr");
     const avant = await dans(titulaire, async (m) => {

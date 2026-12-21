@@ -59,7 +59,7 @@ const avant = (titulaire: string, version = 31, ...garder: string[]) =>
 /** Tout ce que l'instance garde, déchiffré, sans la version du schéma. */
 const tout = async (titulaire: string) => {
   const t = await toutDechiffre(titulaire);
-  return { ...t, reglages: t.reglages.replace(/^(30|31|32|33)$/m, "") };
+  return { ...t, reglages: t.reglages.replace(/^(30|31|32|33|34)$/m, "") };
 };
 /** Un clone qui a travaillé : une demande (sa tâche, ses échanges), deux épisodes, deux sorties closes. */
 async function peupler(jeton: string, titulaire: string): Promise<void> {
@@ -109,8 +109,8 @@ describe("la migration 31 → 32", () => {
 
     expect(MIGRATIONS[32]).toEqual(["ALTER TABLE episodes ADD COLUMN raison_c TEXT", "ALTER TABLE taches ADD COLUMN raison TEXT", "ALTER TABLE sorties ADD COLUMN reste INTEGER"]);
     await reveiller(titulaire);
-    expect(VERSION_SCHEMA).toBe(33);
-    expect(await schema(titulaire)).toEqual([{ valeur: "33" }]);
+    expect(VERSION_SCHEMA).toBe(34);
+    expect(await schema(titulaire)).toEqual([{ valeur: "34" }]);
     for (const [table, colonne] of NEUVES) expect((await colonnes(titulaire, table)).at(-1)).toBe(colonne);
     expect(await lignes(titulaire, "SELECT DISTINCT raison_c FROM episodes")).toEqual([{ raison_c: null }]);
     expect(await lignes(titulaire, "SELECT DISTINCT raison FROM taches")).toEqual([{ raison: null }]);
@@ -121,7 +121,7 @@ describe("la migration 31 → 32", () => {
 
     // Un réveil de plus ne change rien : ni colonne en double, ni version, ni donnée.
     await reveiller(titulaire);
-    expect(await schema(titulaire)).toEqual([{ valeur: "33" }]);
+    expect(await schema(titulaire)).toEqual([{ valeur: "34" }]);
     for (const [table, colonne] of NEUVES) expect((await colonnes(titulaire, table)).filter((c) => c === colonne)).toEqual([colonne]);
     expect(await index(titulaire)).toEqual(INDEX_ATTENDUS);
     expect(await relire(titulaire)).toEqual(vues);
@@ -136,20 +136,20 @@ describe("la migration 31 → 32", () => {
     await avant(titulaire, 31, "raison");
     const vues = await relire(titulaire);
     await reveiller(titulaire);
-    expect(await schema(titulaire)).toEqual([{ valeur: "33" }]);
+    expect(await schema(titulaire)).toEqual([{ valeur: "34" }]);
     for (const [table, colonne] of NEUVES) expect(await colonnes(titulaire, table)).toContain(colonne);
     expect(await index(titulaire)).toEqual(INDEX_ATTENDUS);
     expect(await relire(titulaire)).toEqual(vues);
   });
 
-  it("un clone au schéma 30 passe par 31, 32 et 33 d'un bloc", async () => {
+  it("un clone au schéma 30 passe par 31 et 32 d'un bloc", async () => {
     const { jeton, titulaire } = await inscrire("j2-migration-30@exemple.fr");
     await peupler(jeton, titulaire);
     await avant(titulaire, 30);
     await lignes(titulaire, "ALTER TABLE missions DROP COLUMN agent");
     const donnees = await tout(titulaire);
     await reveiller(titulaire);
-    expect(await schema(titulaire)).toEqual([{ valeur: "33" }]);
+    expect(await schema(titulaire)).toEqual([{ valeur: "34" }]);
     expect(await colonnes(titulaire, "missions")).toContain("agent");
     for (const [table, colonne] of NEUVES) expect(await colonnes(titulaire, table)).toContain(colonne);
     expect(await tout(titulaire)).toEqual(donnees);
@@ -158,7 +158,8 @@ describe("la migration 31 → 32", () => {
   it("un clone qui naît a les trois colonnes à leur place et les deux index", async () => {
     const { titulaire } = await inscrire("j2-migration-neuf@exemple.fr");
     expect(await schema(titulaire)).toEqual([{ valeur: String(VERSION_SCHEMA) }]);
-    expect(await colonnes(titulaire, "episodes")).toEqual(["id", "tache", "domaine", "genre", "resume_c", "resultat", "distance", "le", "raison_c"]);
+    // etape : la colonne de la migration 33 (test/journal-j2-etape.test.ts), après raison_c.
+    expect(await colonnes(titulaire, "episodes")).toEqual(["id", "tache", "domaine", "genre", "resume_c", "resultat", "distance", "le", "raison_c", "etape"]);
     expect((await colonnes(titulaire, "taches")).slice(-2)).toEqual(["arret_le", "raison"]);
     expect((await colonnes(titulaire, "sorties")).slice(-2)).toEqual(["signature", "reste"]);
     expect(await lignes(titulaire, "SELECT name, type, \"notnull\", dflt_value FROM pragma_table_info('sorties') WHERE name = 'reste'")).toEqual([{ name: "reste", type: "INTEGER", notnull: 0, dflt_value: null }]);

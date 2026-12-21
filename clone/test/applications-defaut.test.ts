@@ -320,7 +320,7 @@ describe("la migration 28 → 29", () => {
     });
 
   it("une instance d'avant (schéma 28, table absente) passe à 29 sans perdre ses applications, et prend la première branchée pour défaut", async () => {
-    expect(VERSION_SCHEMA).toBe(33);
+    expect(VERSION_SCHEMA).toBe(34);
     const { jeton, titulaire } = await deuxCrm("defaut-migration@exemple.fr");
     const serveurs = await lignes(titulaire, "SELECT id, etat FROM serveurs ORDER BY cree_le");
     expect(serveurs).toHaveLength(2);
@@ -329,7 +329,7 @@ describe("la migration 28 → 29", () => {
       m.sql("UPDATE reglages SET valeur = '28' WHERE cle = 'schema'");
     });
     await reveiller(titulaire);
-    expect(await dans(titulaire, async (m: any) => m.reglage("schema"))).toBe("33");
+    expect(await dans(titulaire, async (m: any) => m.reglage("schema"))).toBe("34");
     expect(await lignes(titulaire, "SELECT id, etat FROM serveurs ORDER BY cree_le")).toEqual(serveurs);
     // Une instance d'avant n'a aucune ligne : la première branchée sert, avant même qu'on la lise.
     expect(await table(titulaire)).toEqual([]);
