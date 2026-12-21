@@ -67,6 +67,10 @@ export interface Agent {
   outils: string[];
   couleur: string | null;
   image: { mascotte: Mascotte } | { importee: true } | null;
+  /** En pause (lot M1 de la barre) : le clone suit le réglage « pause » du titulaire. */
+  pause: boolean;
+  /** Archivé : jamais le clone. */
+  archive: boolean;
 }
 
 /** Ce que le titulaire écrit d'un agent, relu ; pour une modification, seulement les champs donnés. */
@@ -79,8 +83,8 @@ export interface EntreeAgent {
   image?: ImageGardee | null;
 }
 
-type LigneAgent = { id: number; prenom_c: string | null; specialite_c: string | null; consigne_c: string | null; outils: string | null; couleur: string | null; image: string | null; image_c: string | null };
-const COLONNES = "id, prenom_c, specialite_c, consigne_c, outils, couleur, image, image_c";
+type LigneAgent = { id: number; prenom_c: string | null; specialite_c: string | null; consigne_c: string | null; outils: string | null; couleur: string | null; image: string | null; image_c: string | null; pause: number; archive_le: number | null };
+const COLONNES = "id, prenom_c, specialite_c, consigne_c, outils, couleur, image, image_c, pause, archive_le";
 /** Le genre d'une image, gardé en clair à côté d'elle. */
 const genreImage = (i: ImageGardee | null | undefined) => (i ? ("mascotte" in i ? "mascotte" : "importee") : null);
 
@@ -192,7 +196,7 @@ async function vue(m: Magasin, l: LigneAgent): Promise<Agent> {
     // Le clone : son nom et son image restent au profil (onboarding.ts), écrits une seule fois.
     const p = await lireProfil(m);
     const importee = p.avatar && m.sql("SELECT 1 FROM avatar WHERE id = 1").length > 0;
-    return { id: l.id, premier: true, prenom: p.nom, specialite: null, consigne: null, outils: [...OUTILS_AGENT], couleur: l.couleur, image: p.mascotte ? { mascotte: p.mascotte } : importee ? { importee: true } : null };
+    return { id: l.id, premier: true, prenom: p.nom, specialite: null, consigne: null, outils: [...OUTILS_AGENT], couleur: l.couleur, image: p.mascotte ? { mascotte: p.mascotte } : importee ? { importee: true } : null, pause: m.reglage("pause") === "1", archive: false };
   }
   const s = await specialiteDe(m, l);
   // Une image importée ne s'ouvre pas ici : son genre, gardé en clair, suffit (imageDe la rend).
@@ -207,6 +211,8 @@ async function vue(m: Magasin, l: LigneAgent): Promise<Agent> {
     outils: outilsGardes(l.outils),
     couleur: l.couleur,
     image: mascotte ? { mascotte } : l.image === "importee" ? { importee: true } : null,
+    pause: l.pause === 1,
+    archive: l.archive_le !== null,
   };
 }
 
@@ -215,6 +221,12 @@ export async function lister(m: Magasin): Promise<Agent[]> {
   const l: Agent[] = [];
   for (const x of m.sql<LigneAgent>(`SELECT ${COLONNES} FROM agents ORDER BY id`)) l.push(await vue(m, x));
   return l;
+}
+
+/** Un agent tel que l'app le lit, ou null. */
+export async function lire(m: Magasin, id: number): Promise<Agent | null> {
+  const l = ligne(m, id);
+  return l ? vue(m, l) : null;
 }
 
 /** Les agents pour l'export du titulaire : avec l'image importée de chacun, en base64, comme l'avatar de l'onboarding. */
@@ -308,6 +320,52 @@ export async function modifier(m: Magasin, id: number, corps: Record<string, unk
   if (e.image !== undefined) poses.push(["image", genreImage(e.image)], ["image_c", e.image ? await m.c(JSON.stringify(e.image), "agents:image") : null]);
   if (poses.length) m.sql(`UPDATE agents SET ${poses.map(([k]) => `${k} = ?`).join(", ")}, maj_le = ? WHERE id = ?`, ...poses.map(([, v]) => v), Date.now(), id);
   return { agent: await vue(m, ligne(m, id)) };
+}
+
+/** L'état demandé d'un agent (lot M1 de la barre) : en pause, archivé, ou les deux ; au moins un. */
+export interface EntreeEtat {
+  pause?: boolean;
+  archive?: boolean;
+}
+
+/**
+ * Le corps de PUT /agents/:id/etat relu sans confiance : un objet avec pause et/ou archive, des booléens, au moins un, et
+ * aucune autre clé ; sinon le premier champ refusé.
+ */
+export function lireEtat(c: Record<string, unknown>): EntreeEtat | RefusChamp {
+  const autre = Object.keys(c).find((k) => k !== "pause" && k !== "archive");
+  if (autre !== undefined) return { erreur: `${autre} inconnu`, champ: autre };
+  if (c.pause === undefined && c.archive === undefined) return { erreur: "pause ou archive attendu", champ: "pause" };
+  for (const k of ["pause", "archive"] as const) if (c[k] !== undefined && typeof c[k] !== "boolean") return { erreur: `${k} invalide`, champ: k };
+  return { ...(c.pause !== undefined ? { pause: c.pause as boolean } : {}), ...(c.archive !== undefined ? { archive: c.archive as boolean } : {}) };
+}
+
+/** Un agent en pause ou archivé : il n'est ni proposé à la délégation, ni lancé par ses routines. */
+export const auRepos = (m: Magasin, id: number) => m.sql("SELECT 1 FROM agents WHERE id = ? AND (pause = 1 OR archive_le IS NOT NULL)", id).length > 0;
+/** Cet agent est-il archivé ? */
+export const archive = (m: Magasin, id: number) => m.sql("SELECT 1 FROM agents WHERE id = ? AND archive_le IS NOT NULL", id).length > 0;
+
+/**
+ * Poser l'état d'un agent autre que le clone (instance.ts, etatAgent, tient le clone) : seulement les champs donnés.
+ * Archiver garde la pause d'avant ; désarchiver remet archive_le à NULL et laisse la pause telle quelle. Archiver un agent
+ * déjà archivé garde son heure d'archive.
+ */
+export async function poserEtat(m: Magasin, id: number, corps: Record<string, unknown>): Promise<Ecriture> {
+  if (!ligne(m, id)) return { statut: 404, erreur: "agent introuvable", champ: "id" };
+  const e = lireEtat(corps);
+  if (estRefus(e)) return { statut: 400, ...e };
+  // Le clone se règle par sa pause (instance.ts, etatAgent) : jamais ici.
+  if (id === PREMIER) return { statut: 409, erreur: "le premier agent ne se règle pas ici", champ: "id" };
+  const maintenant = Date.now();
+  if (e.pause !== undefined) m.sql("UPDATE agents SET pause = ?, maj_le = ? WHERE id = ?", e.pause ? 1 : 0, maintenant, id);
+  if (e.archive === true) m.sql("UPDATE agents SET archive_le = COALESCE(archive_le, ?), maj_le = ? WHERE id = ?", maintenant, maintenant, id);
+  if (e.archive === false) m.sql("UPDATE agents SET archive_le = NULL, maj_le = ? WHERE id = ?", maintenant, id);
+  return { agent: await vue(m, ligne(m, id)) };
+}
+
+/** Une demande du titulaire à un agent en pause lève sa pause (la toile, Main) ; rien pour un agent qui n'y est pas. */
+export function leverPause(m: Magasin, id: number): void {
+  m.sql("UPDATE agents SET pause = 0, maj_le = ? WHERE id = ? AND pause = 1", Date.now(), id);
 }
 
 /**

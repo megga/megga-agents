@@ -1,0 +1,312 @@
+// L'état d'un agent (lot M1 de la barre) : en pause, archivé (migration 35, src/titulaire/schema.ts), par PUT /agents/:id/etat
+// (src/index.ts, instance.ts etatAgent, agents.ts poserEtat). Un agent en pause ou archivé n'est plus proposé à confier
+// (delegation.ts), ses routines sautent leur occurrence (routines.ts, « pause »), sa demande en cours s'arrête ; lui écrire
+// lève sa pause ; à un archivé, rien ne part (409). Le clone se met en pause par la même route, comme par POST /pause.
+
+import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import { instanceDe } from "../src/porte/instances";
+import { delegation } from "../src/titulaire/delegation";
+import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
+import { INDEX, MIGRATIONS, PREUVES, SCHEMA, VERSION_SCHEMA } from "../src/titulaire/schema";
+import { appel, dans, inscrire, journal, toutDechiffre, viderJournaux } from "./c3-outils";
+
+type Json = Record<string, any>;
+
+const suite = (l: unknown[]) => `SUITE ${JSON.stringify(l)}`;
+const lignes = (titulaire: string, q: string, ...p: unknown[]) => dans(titulaire, async (m) => m.sql(q, ...p) as Json[]);
+const colonnes = (titulaire: string) => lignes(titulaire, "SELECT name FROM pragma_table_info('agents')").then((l) => l.map((c) => c.name as string));
+const schema = (titulaire: string) => lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'");
+const vrai = <T>(titulaire: string, f: (m: VraiMagasin) => Promise<T>) => dans(titulaire, async (m) => f(m as unknown as VraiMagasin));
+const etat = (jeton: string, id: number, corps: unknown) => appel(`/agents/${id}/etat`, jeton, corps, "PUT");
+const instance = (titulaire: string) => instanceDe(env, titulaire, "europe");
+const tours = async () => (await journal()).filter((x) => (x.chemin === "/v1/messages" || x.chemin.endsWith("/chat/completions")) && (JSON.parse(x.corps).tools ?? []).length > 0);
+
+/** Le réveil d'une instance, comme son constructeur : le schéma, les migrations, les index. */
+const reveiller = async (titulaire: string) =>
+  runInDurableObject(await instance(titulaire), async (o, e) => {
+    e.storage.sql.exec(SCHEMA);
+    (o as unknown as { migrer(): void }).migrer();
+    e.storage.sql.exec(INDEX);
+  });
+/** Tout ce que l'instance garde, déchiffré, sans la version du schéma. */
+const tout = async (titulaire: string) => {
+  const t = await toutDechiffre(titulaire);
+  return { ...t, reglages: t.reglages.replace(/^(34|35)$/m, "") };
+};
+/** Le schéma d'avant le lot M1 (version 34) : les agents sans pause ni archive. */
+const avant = (titulaire: string, ...garder: string[]) =>
+  dans(titulaire, async (m) => {
+    for (const c of ["pause", "archive_le"].filter((c) => !garder.includes(c))) m.sql(`ALTER TABLE agents DROP COLUMN ${c}`);
+    m.sql("UPDATE reglages SET valeur = '34' WHERE cle = 'schema'");
+  });
+
+/** Un titulaire et un agent à spécialité libre (l'agent 2). */
+async function avecAgent(courriel: string, prenom = "Margaux") {
+  const t = await inscrire(courriel);
+  const r = await appel("/agents", t.jeton, { prenom, specialite: { libre: "Assistante administrative" } });
+  expect(r.statut).toBe(201);
+  return { ...t, agent: r.corps.id as number };
+}
+
+/** La retenue du faux fournisseur (test/faux-modeles.js) : les requêtes de modèle qui portent tous ces mots attendent. */
+const retenue = async (corps: Json) => (await (await env.FAUX.fetch("https://x/__retenue", { method: "POST", body: JSON.stringify(corps) })).json()) as { retenues: number };
+const retenir = (...mots: string[]) => retenue({ mots, remettre: true });
+const relacher = () => retenue({ mot: null });
+async function attendreRetenue(): Promise<void> {
+  for (let i = 0; i < 1000; i++) {
+    if (((await (await env.FAUX.fetch("https://x/__retenue")).json()) as { retenues: number }).retenues >= 1) return;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error("aucune requête retenue");
+}
+/** Une demande à un agent lancée sans l'attendre. */
+const lancer = (jeton: string, agent: number, texte: string) =>
+  SELF.fetch(`https://clone.megga.ai/agents/${agent}/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${jeton}` },
+    body: JSON.stringify({ texte }),
+  }).then(async (r) => ({ statut: r.status, corps: (await r.json()) as Json }));
+
+beforeEach(async () => {
+  await relacher();
+  await viderJournaux();
+});
+
+describe("la migration 34 → 35", () => {
+  it("une instance née en 34, migrée deux fois, garde tout ; ses agents ne sont ni en pause ni archivés", async () => {
+    const { jeton, titulaire, agent } = await avecAgent("etat-migration@exemple.fr");
+    await appel(`/agents/${agent}/messages`, jeton, { texte: "Bonjour." });
+    await avant(titulaire);
+    expect(await colonnes(titulaire)).not.toContain("pause");
+    const donnees = await tout(titulaire);
+    expect(MIGRATIONS[35]).toEqual(["ALTER TABLE agents ADD COLUMN pause INTEGER NOT NULL DEFAULT 0", "ALTER TABLE agents ADD COLUMN archive_le INTEGER"]);
+    await reveiller(titulaire);
+    await reveiller(titulaire);
+    expect(VERSION_SCHEMA).toBe(35);
+    expect(await schema(titulaire)).toEqual([{ valeur: "35" }]);
+    expect(await tout(titulaire)).toEqual(donnees);
+    expect(await lignes(titulaire, "SELECT id, pause, archive_le FROM agents ORDER BY id")).toEqual([
+      { id: 1, pause: 0, archive_le: null },
+      { id: agent, pause: 0, archive_le: null },
+    ]);
+    expect(((await appel("/agents", jeton)).corps as Json[]).map((a) => [a.id, a.pause, a.archive])).toEqual([[1, false, false], [agent, false, false]]);
+  });
+
+  it("reprise à moitié (une colonne déjà là), elle pose l'autre sans casse", async () => {
+    const { titulaire } = await avecAgent("etat-moitie@exemple.fr");
+    await avant(titulaire, "pause");
+    await reveiller(titulaire);
+    expect((await colonnes(titulaire)).slice(-2)).toEqual(["pause", "archive_le"]);
+    expect(await schema(titulaire)).toEqual([{ valeur: "35" }]);
+  });
+
+  it("un clone qui naît a les deux colonnes ; une instance pas encore née, construite sous la version 34, est reconnue", async () => {
+    const { titulaire } = await inscrire("etat-neuf@exemple.fr");
+    expect(await schema(titulaire)).toEqual([{ valeur: "35" }]);
+    expect(await lignes(titulaire, "SELECT name, \"notnull\", dflt_value FROM pragma_table_info('agents') WHERE name IN ('pause', 'archive_le') ORDER BY cid")).toEqual([
+      { name: "pause", notnull: 1, dflt_value: "0" },
+      { name: "archive_le", notnull: 0, dflt_value: null },
+    ]);
+    expect(PREUVES.at(-1)).toEqual([34, "agents", "pause"]);
+    const vierge = env.TITULAIRES.get(env.TITULAIRES.idFromName("pas-encore-nee-v34"));
+    await runInDurableObject(vierge, async (o, e) => {
+      e.storage.sql.exec(SCHEMA);
+      e.storage.sql.exec("ALTER TABLE agents DROP COLUMN pause");
+      e.storage.sql.exec("ALTER TABLE agents DROP COLUMN archive_le");
+      (o as unknown as { migrer(): void }).migrer();
+      e.storage.sql.exec(INDEX);
+      expect(e.storage.sql.exec("SELECT name FROM pragma_table_info('agents')").toArray().map((c) => c.name)).toEqual(expect.arrayContaining(["pause", "archive_le"]));
+      expect(e.storage.sql.exec("SELECT COUNT(*) AS n FROM reglages WHERE cle = 'schema'").one().n).toBe(0);
+    });
+  });
+});
+
+describe("PUT /agents/:id/etat", () => {
+  it("pause, reprise, archive, désarchive qui garde la pause ; rend l'agent", async () => {
+    const { jeton, titulaire, agent } = await avecAgent("etat-route@exemple.fr");
+    const p = await etat(jeton, agent, { pause: true });
+    expect(p).toMatchObject({ statut: 200, corps: { id: agent, pause: true, archive: false, prenom: "Margaux" } });
+    expect((await etat(jeton, agent, { pause: false })).corps).toMatchObject({ pause: false, archive: false });
+    expect((await etat(jeton, agent, { pause: true, archive: true })).corps).toMatchObject({ pause: true, archive: true });
+    const [{ archive_le }] = await lignes(titulaire, "SELECT archive_le FROM agents WHERE id = ?", agent);
+    expect(archive_le).toBeGreaterThan(0);
+    // Archiver un archivé garde son heure.
+    expect((await etat(jeton, agent, { archive: true })).corps).toMatchObject({ pause: true, archive: true });
+    expect(await lignes(titulaire, "SELECT archive_le FROM agents WHERE id = ?", agent)).toEqual([{ archive_le }]);
+    // Désarchiver laisse la pause telle quelle.
+    expect((await etat(jeton, agent, { archive: false })).corps).toMatchObject({ pause: true, archive: false });
+    expect(await lignes(titulaire, "SELECT pause, archive_le FROM agents WHERE id = ?", agent)).toEqual([{ pause: 1, archive_le: null }]);
+    // Archiver garde la pause d'avant.
+    await etat(jeton, agent, { pause: false });
+    expect((await etat(jeton, agent, { archive: true })).corps).toMatchObject({ pause: false, archive: true });
+    // La liste le dit aussi, dans son ordre.
+    expect(((await appel("/agents", jeton)).corps as Json[]).map((a) => [a.id, a.pause, a.archive])).toEqual([[1, false, false], [agent, false, true]]);
+  });
+
+  it("le clone : en pause et repris par cette route, comme par POST /pause ; il ne s'archive pas", async () => {
+    const { jeton, titulaire } = await inscrire("etat-clone@exemple.fr");
+    expect((await etat(jeton, 1, { pause: true })).corps).toMatchObject({ id: 1, premier: true, pause: true, archive: false });
+    expect((await appel("/moi", jeton)).corps.pause).toBe(true);
+    // Sa ligne garde ses défauts : sa pause est le réglage du titulaire.
+    expect(await lignes(titulaire, "SELECT pause, archive_le FROM agents WHERE id = 1")).toEqual([{ pause: 0, archive_le: null }]);
+    expect((await etat(jeton, 1, { pause: false })).corps).toMatchObject({ pause: false });
+    expect((await appel("/moi", jeton)).corps.pause).toBe(false);
+    // POST /pause et la liste des agents disent la même chose.
+    await appel("/pause", jeton, { pause: true });
+    expect(((await appel("/agents", jeton)).corps as Json[])[0]).toMatchObject({ id: 1, pause: true, archive: false });
+    for (const corps of [{ archive: true }, { archive: false }, { pause: true, archive: true }]) {
+      const r = await etat(jeton, 1, corps);
+      expect(r).toEqual({ statut: 409, corps: { erreur: "le premier agent ne s'archive pas", champ: "archive" } });
+    }
+    expect((await appel("/moi", jeton)).corps.pause).toBe(true);
+  });
+
+  it("coupé par MEGGA : le clone ne reprend pas par cette route (409) ; sa pause reste", async () => {
+    const { jeton, titulaire } = await inscrire("etat-coupe@exemple.fr");
+    expect((await appel("/interne/admin/couper", "admin-essai", { titulaire })).corps).toEqual({ coupe: true });
+    const r = await etat(jeton, 1, { pause: false });
+    expect(r).toEqual({ statut: 409, corps: { erreur: "clone coupé par MEGGA : relance impossible", champ: "pause" } });
+    expect((await appel("/moi", jeton)).corps).toMatchObject({ pause: true, coupe: true });
+    // Une pause demandée pendant la coupure passe.
+    expect((await etat(jeton, 1, { pause: true })).statut).toBe(200);
+  });
+
+  it("les corps refusés : vide, clé en trop, type faux (400) ; un agent qui n'existe pas (404)", async () => {
+    const { jeton, titulaire, agent } = await avecAgent("etat-refus@exemple.fr");
+    const refus: [unknown, string][] = [
+      [{}, "pause"],
+      [{ pause: true, prenom: "Zoé" }, "prenom"],
+      [{ couleur: "#112233" }, "couleur"],
+      [{ pause: "oui" }, "pause"],
+      [{ archive: 1 }, "archive"],
+      [{ pause: null }, "pause"],
+      [{ pause: true, archive: "non" }, "archive"],
+    ];
+    for (const [corps, champ] of refus) {
+      const r = await etat(jeton, agent, corps);
+      expect(r.statut, JSON.stringify(corps)).toBe(400);
+      expect(r.corps.champ, JSON.stringify(corps)).toBe(champ);
+    }
+    expect((await etat(jeton, 1, { pause: "oui" })).statut).toBe(400);
+    expect((await etat(jeton, agent, [true])).statut).toBe(400);
+    // Rien n'a changé.
+    expect(await lignes(titulaire, "SELECT pause, archive_le FROM agents WHERE id = ?", agent)).toEqual([{ pause: 0, archive_le: null }]);
+    for (const corps of [{ pause: true }, { archive: true }]) expect(await etat(jeton, 999, corps)).toEqual({ statut: 404, corps: { erreur: "agent introuvable", champ: "id" } });
+    // Supprimé : introuvable lui aussi.
+    expect((await appel(`/agents/${agent}`, jeton, undefined, "DELETE")).statut).toBe(200);
+    expect((await etat(jeton, agent, { pause: true })).statut).toBe(404);
+    // Sans session.
+    expect((await etat("", agent, { pause: true })).statut).toBe(401);
+  });
+});
+
+describe("les effets dans le moteur", () => {
+  it("confier ne propose ni un agent en pause ni un archivé ; sans aucun autre, pas d'outil", async () => {
+    const { jeton, titulaire, agent } = await avecAgent("etat-confier@exemple.fr");
+    const autre = (await appel("/agents", jeton, { prenom: "Zoé", specialite: { libre: "Rédactrice" } })).corps.id as number;
+    const proposes = () => vrai(titulaire, async (m) => {
+      const d = await delegation(m);
+      return d ? ((d.outil.schema as Json).properties.agent.enum as number[]) : null;
+    });
+    expect(await proposes()).toEqual([agent, autre]);
+    await etat(jeton, agent, { pause: true });
+    expect(await proposes()).toEqual([autre]);
+    const consigne = await vrai(titulaire, async (m) => (await delegation(m))!.consigne);
+    expect(consigne).toContain("Zoé");
+    expect(consigne).not.toContain("Margaux");
+    await etat(jeton, autre, { archive: true });
+    expect(await proposes()).toBeNull();
+    // Repris et désarchivé : proposés de nouveau.
+    await etat(jeton, agent, { pause: false });
+    await etat(jeton, autre, { archive: false });
+    expect(await proposes()).toEqual([agent, autre]);
+    // Mis en pause après la liste, il est refusé à l'appel.
+    const r = await vrai(titulaire, async (m) => {
+      const d = (await delegation(m))!;
+      m.sql("UPDATE agents SET pause = 1 WHERE id = ?", agent);
+      return d.executer({ type: "outil", id: "toolu_x", nom: "confier", entree: { agent, demande: "Bonjour." } }, { id: crypto.randomUUID(), origine: "titulaire", gamme: "standard", cout: 1, systeme: "s", outils: [], nouveaux: [] }, { aLu: false, aLuTiers: false });
+    });
+    expect(JSON.stringify(r)).toContain("Invalid: give one of the agents and the request.");
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM taches WHERE agent = ?", agent)).toEqual([{ n: 0 }]);
+  });
+
+  it("la routine d'un agent en pause est sautée (« pause »), la suivante planifiée ; menée après la reprise", async () => {
+    const { jeton, titulaire, agent } = await avecAgent("etat-routine@exemple.fr");
+    const c = await appel("/routines", jeton, { agent, consigne: "Bonjour.", frequence: { jour: "07:30" } });
+    expect(c.statut).toBe(201);
+    const id = c.corps.id as number;
+    const echoir = async () => {
+      await dans(titulaire, async (m) => {
+        const prevue = Date.now();
+        m.sql("UPDATE echeances SET quand = 0, donnees = json_set(donnees, '$.prevue', ?) WHERE genre = 'routine' AND json_extract(donnees, '$.id') = ?", prevue, id);
+        m.sql("UPDATE routines SET prochaine = ? WHERE id = ?", prevue, id);
+      });
+      await runDurableObjectAlarm(await instance(titulaire));
+    };
+    for (const corps of [{ pause: true }, { pause: false, archive: true }]) {
+      await etat(jeton, agent, corps);
+      await viderJournaux();
+      await echoir();
+      expect(await tours()).toEqual([]);
+      expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM taches")).toEqual([{ n: 0 }]);
+      const [r] = await lignes(titulaire, "SELECT dernier_etat, derniere_tache, active, prochaine FROM routines WHERE id = ?", id);
+      expect(r).toMatchObject({ dernier_etat: "pause", derniere_tache: null, active: 1 });
+      expect(r.prochaine).toBeGreaterThan(Date.now());
+      expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM echeances WHERE genre = 'routine'")).toEqual([{ n: 1 }]);
+      // « Lancer maintenant » ne planifie rien qui serait sauté.
+      expect((await appel(`/routines/${id}/lancer`, jeton, {})).statut).toBe(409);
+    }
+    await etat(jeton, agent, { archive: false });
+    await echoir();
+    const [r] = await lignes(titulaire, "SELECT dernier_etat, derniere_tache FROM routines WHERE id = ?", id);
+    expect(r.dernier_etat).toBe("faite");
+    expect(r.derniere_tache).toEqual(expect.any(String));
+    expect(await lignes(titulaire, "SELECT agent FROM taches")).toEqual([{ agent }]);
+  });
+
+  it("la pause d'un agent arrête sa demande en cours, et la route répond pendant qu'elle tourne", async () => {
+    const { jeton, titulaire, agent } = await avecAgent("etat-arret@exemple.fr");
+    await retenir("zz-etat-1");
+    const p = lancer(jeton, agent, suite([["chercher_mails", { requete: "zz-etat-1" }], ["chercher_mails", {}]]));
+    await attendreRetenue();
+    const e = await etat(jeton, agent, { pause: true });
+    expect(e).toMatchObject({ statut: 200, corps: { pause: true } });
+    await relacher();
+    expect((await p).corps).toMatchObject({ reponse: "", arretee: true, actions: [] });
+    expect(await tours()).toHaveLength(1);
+    expect(await lignes(titulaire, "SELECT agent, etat FROM taches")).toEqual([{ agent, etat: "arretee" }]);
+  });
+
+  it("la pause d'un autre agent n'arrête pas la demande en cours", async () => {
+    const { jeton, titulaire, agent } = await avecAgent("etat-arret-autre@exemple.fr");
+    const autre = (await appel("/agents", jeton, { prenom: "Zoé", specialite: { libre: "Rédactrice" } })).corps.id as number;
+    await retenir("zz-etat-2");
+    const p = lancer(jeton, agent, suite([["chercher_mails", { requete: "zz-etat-2" }]]));
+    await attendreRetenue();
+    expect((await etat(jeton, autre, { archive: true })).statut).toBe(200);
+    await relacher();
+    expect((await p).corps.arretee).toBeFalsy();
+    expect(await lignes(titulaire, "SELECT etat FROM taches WHERE agent = ?", agent)).not.toEqual([{ etat: "arretee" }]);
+  });
+
+  it("écrire à un agent en pause lève sa pause, puis la demande est menée ; à un archivé : 409, rien ne part", async () => {
+    const { jeton, titulaire, agent } = await avecAgent("etat-message@exemple.fr");
+    await etat(jeton, agent, { pause: true });
+    const r = await appel(`/agents/${agent}/messages`, jeton, { texte: "Bonjour." });
+    expect(r.statut).toBe(200);
+    expect(r.corps.reponse).toEqual(expect.any(String));
+    expect(((await appel("/agents", jeton)).corps as Json[]).find((a) => a.id === agent)).toMatchObject({ pause: false, archive: false });
+
+    await etat(jeton, agent, { pause: true, archive: true });
+    await viderJournaux();
+    const avantTaches = await lignes(titulaire, "SELECT COUNT(*) AS n FROM taches");
+    const avantEchanges = await lignes(titulaire, "SELECT COUNT(*) AS n FROM echanges WHERE agent = ?", agent);
+    expect(await appel(`/agents/${agent}/messages`, jeton, { texte: "Et demain ?" })).toEqual({ statut: 409, corps: { erreur: "agent archivé" } });
+    expect(await tours()).toEqual([]);
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM taches")).toEqual(avantTaches);
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM echanges WHERE agent = ?", agent)).toEqual(avantEchanges);
+    // L'archivé garde sa pause : le message refusé ne la lève pas.
+    expect(await lignes(titulaire, "SELECT pause FROM agents WHERE id = ?", agent)).toEqual([{ pause: 1 }]);
+  });
+});

@@ -970,6 +970,12 @@ async function route(env: Env, r: Request): Promise<Response> {
       const x = cle === "POST /agents" ? await moi.creerAgent(c) : await moi.modifierAgent(id, c);
       return "agent" in x ? reponse(x.agent, cle === "POST /agents" ? 201 : 200) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
     }
+    // L'état d'un agent (lot M1 de la barre) : { pause?, archive? }, des booléens, au moins un, rien d'autre (agents.ts,
+    // lireEtat). Rend l'agent, comme PUT /agents/:id. La pause du clone (l'agent 1) passe aussi par ici.
+    case "PUT /agents/:id/etat": {
+      const x = await moi.etatAgent(id, await lireCorps(r));
+      return "agent" in x ? reponse(x.agent) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+    }
     case "DELETE /agents/:id": {
       const x = await moi.supprimerAgent(id);
       return "supprime" in x ? reponse({ ok: true }) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);

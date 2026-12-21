@@ -1105,7 +1105,8 @@ export class Titulaire extends DurableObject<Env> {
     const propres = [...(docs ? [docs] : []), ...(passe ? [passe] : [])];
     // Proposer une routine (la routine dite) : dans l'app seulement, pour lui-même ou l'un de ses agents (leurs prénoms sont
     // dans la consigne de `confier`, jamais dans l'outil).
-    const routine = canal === "app" ? { conversation: agents.PREMIER, agents: m.sql<{ id: number }>("SELECT id FROM agents ORDER BY id").map((a) => a.id) } : undefined;
+    // Un agent en pause ou archivé (lot M1 de la barre) n'est pas offert, comme pour confier ; le clone l'est toujours.
+    const routine = canal === "app" ? { conversation: agents.PREMIER, agents: m.sql<{ id: number }>("SELECT id FROM agents WHERE id = ? OR (pause = 0 AND archive_le IS NULL) ORDER BY id", agents.PREMIER).map((a) => a.id) } : undefined;
     // Lancer un workflow (sous-lot W1, workflows.ts) : le clone a tous ceux qui sont livrés.
     const lanceur = workflows.lanceur(m);
     const tache: Omit<Tache, "nouveaux"> = {
@@ -1342,6 +1343,34 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /**
+   * L'état d'un agent (lot M1 de la barre, PUT /agents/:id/etat) : en pause, archivé. Le clone se met en pause et reprend par
+   * le chemin de POST /pause (regler), hors de la file comme lui ; coupé par MEGGA, il ne reprend pas (409) ; il ne s'archive
+   * pas (409). Un autre agent : son état s'écrit tout de suite, hors de la file comme la pause du clone (dans la file, la route
+   * attendrait la fin de la demande qu'elle arrête) ; mis en pause ou archivé, sa demande en cours est arrêtée au prochain
+   * point de contrôle.
+   */
+  async etatAgent(id: number, corps: Record<string, unknown>): Promise<agents.Ecriture> {
+    const m = this.m;
+    m.titulaire;
+    if (!agents.existe(m, id)) return { statut: 404, erreur: "agent introuvable", champ: "id" };
+    const e = agents.lireEtat(corps);
+    if ("champ" in e) return { statut: 400, ...e };
+    if (id === agents.PREMIER) {
+      if (e.archive !== undefined) return { statut: 409, erreur: "le premier agent ne s'archive pas", champ: "archive" };
+      try {
+        await this.regler({ pause: e.pause });
+      } catch (x) {
+        if (x instanceof Error && x.message.startsWith("clone coupé par MEGGA")) return { statut: 409, erreur: x.message, champ: "pause" };
+        throw x;
+      }
+      return { agent: (await agents.lire(m, id)) as agents.Agent };
+    }
+    const x = await agents.poserEtat(m, id, corps);
+    if ((e.pause === true || e.archive === true) && m.enCours?.agent === id) await this.arreterEnCours(m.enCours.tache);
+    return x;
+  }
+
   /** Supprimer un agent efface ses données ; le premier, le clone, ne se supprime pas. */
   async supprimerAgent(id: number) {
     return this.enSerie(async () => {
@@ -1404,11 +1433,16 @@ export class Titulaire extends DurableObject<Env> {
   async messageAgent(id: number, texte: string): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string }> {
     if (id === agents.PREMIER) return this.message(texte);
     this.m.titulaire;
-    // Un agent qui n'existe pas ne compte pas dans le débit des messages.
+    // Un agent qui n'existe pas ne compte pas dans le débit des messages ; un agent archivé non plus (lot M1 de la barre).
     if (!agents.existe(this.m, id)) return { statut: 404, erreur: "agent introuvable" };
+    if (agents.archive(this.m, id)) return { statut: 409, erreur: "agent archivé" };
     this.debit();
+    // En pause : la demande lève sa pause dès qu'elle est reçue, puis elle est menée à son tour dans la file.
+    agents.leverPause(this.m, id);
     return this.enSerie(async () => {
       this.m.titulaire;
+      // Archivé pendant l'attente de la file : rien n'est lancé.
+      if (agents.archive(this.m, id)) return { statut: 409 as const, erreur: "agent archivé" };
       return agents.demander(this.m, id, texte);
     });
   }
@@ -1421,8 +1455,11 @@ export class Titulaire extends DurableObject<Env> {
   async messagePieces(agent: number, texte: string, recues: PieceRecue[]): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string } | RefusPiece> {
     this.m.titulaire;
     if (agent !== agents.PREMIER && !agents.existe(this.m, agent)) return { statut: 404, erreur: "agent introuvable" };
+    if (agent !== agents.PREMIER && agents.archive(this.m, agent)) return { statut: 409, erreur: "agent archivé" };
     // L'extraction d'un fichier coûte : le même débit que les messages, compté une fois pour le message et ses pièces.
     this.debit();
+    // En pause : la demande lève sa pause dès qu'elle est reçue (lot M1 de la barre), comme messageAgent.
+    if (agent !== agents.PREMIER) agents.leverPause(this.m, agent);
     // Les pièces passent à la file par cette boîte, vidée au dépôt : leurs octets ne restent pas tenus pendant la tâche.
     const boite: { pieces: PieceRecue[] | null } = { pieces: recues };
     return this.enSerie(async () => {
@@ -1432,6 +1469,8 @@ export class Titulaire extends DurableObject<Env> {
       // L'agent a pu être supprimé pendant l'attente de la file ; un agent qui ne peut pas travailler (409) ne dépose rien.
       if (agent !== agents.PREMIER && !agents.existe(this.m, agent)) return { statut: 404 as const, erreur: "agent introuvable" };
       if (agent !== agents.PREMIER && !(await agents.peutTravailler(this.m, agent))) return { statut: 409 as const, erreur: "spécialiste introuvable" };
+      // Archivé pendant l'attente : rien n'est déposé.
+      if (agent !== agents.PREMIER && agents.archive(this.m, agent)) return { statut: 409 as const, erreur: "agent archivé" };
       // Un secret dans les mots du titulaire : aucune tâche ne partira, les images ne sont pas décrites (rien n'est dépensé).
       const jointes = await deposerPieces(this.m, agent, pieces, { decrire: !contientSecret(texte) });
       // Les octets reçus ne servent plus : la liste est vidée (c'est celle que la liaison RPC tient jusqu'à la fin de l'appel).
