@@ -55,7 +55,7 @@ Le titulaire l'allume quand il veut, et l'éteint d'un geste. Il choisit ce que 
 
 ### Les comptes en direct
 
-Tant que le mode et ce canal sont allumés, le clone relit toutes les heures ce que le titulaire a envoyé depuis le passage d'avant, et son agenda. Il reprend la lecture des sources (C3.1) : même extraction sur les modèles maison, mêmes corps de mails effacés après extraction. Le direct a son propre budget du mois, compté à part de l'historique (`PLAFOND_DIRECT_MOIS_MICRO` dans `echeances.ts`, 0,50 $ en attendant le chiffre de Julien).
+Tant que le mode et ce canal sont allumés, le clone relit toutes les heures ce que le titulaire a envoyé depuis le passage d'avant, et son agenda. Il reprend la lecture des sources (C3.1) : même extraction sur les modèles maison, mêmes corps de mails effacés après extraction. Le direct a son propre budget du mois, compté à part de l'historique (`PLAFOND_DIRECT_MOIS_MICRO` dans `echeances.ts`, 0,50 $ par mois, choix de Julien du 21.12.2026).
 
 - Une source lue en entier repart en direct, comme une source dont l'historique a pris son plafond. Une source arrêtée par le titulaire ou à rebrancher reste où elle est. Au plafond du mois, le direct s'arrête et l'état le dit (`directEtat`) ; il reprend le mois suivant où il en était. Choisie de nouveau sur une autre période, la source redevient de l'historique.
 - Les mails reçus ne sont jamais relus en direct : le clone apprend de ce que le titulaire fait, pas de ce qu'on lui écrit.

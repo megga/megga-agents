@@ -38,7 +38,7 @@ export const PLAFOND_INGESTION_MICRO = 500_000;
 
 /**
  * La dépense au plus de la relecture en direct (apprentissage.direct), par mois chez le titulaire, en millionièmes de dollar :
- * à part de l'historique, remise à zéro chaque mois. Le montant appartient à Julien : 0,50 $ en attendant son chiffre.
+ * à part de l'historique, remise à zéro chaque mois (choix de Julien du 21.12.2026 : 0,50 $).
  */
 export const PLAFOND_DIRECT_MOIS_MICRO = 500_000;
 
