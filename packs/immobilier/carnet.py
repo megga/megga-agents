@@ -25,7 +25,7 @@ POUR_CONCLURE = 5  # en deçà, trop peu pour une médiane
 ANCIEN = 365 * 86400
 VARIATION = 0.05  # un suivi de zone ne prévient qu'au-delà
 CATEGORIES = {
-    "maison": ("villa", "maison", "maison individuelle", "maison de ville", "chateau", "propriete", "propriete de campagne"),
+    "maison": ("villa", "maison", "chalet", "maison individuelle", "maison de ville", "chateau", "propriete", "propriete de campagne"),
     "appartement": ("appartement", "appartement terrasse", "duplex", "studio", "attique", "duplex en attique", "penthouse", "loft"),
     "immeuble": ("immeuble", "immeuble de rapport", "immeuble locatif"),
     "terrain": ("terrain",),

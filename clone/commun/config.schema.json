@@ -233,6 +233,11 @@
           "title": "Publics",
           "type": "array"
         },
+        "recherches_nouvelles": {
+          "default": false,
+          "title": "Recherches Nouvelles",
+          "type": "boolean"
+        },
         "relais": {
           "anyOf": [
             {

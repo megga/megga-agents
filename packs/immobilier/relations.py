@@ -45,7 +45,9 @@ class Relations:
         self.travail = Travail(s) if s.regles is not None else None
         self.choix = {PREFIXE_CHOIX: self.reseau.choisir}
         # Les recherches des clients de la gestion, rapprochées le matin et le soir (demande d'un courtier, 16.11.2026).
-        self.recherches = SuiviRecherches(s)
+        # Les recherches nouvelles, annoncées au signal de la gestion (/site/recherche, Config.gestion.recherches_nouvelles).
+        self.recherches = SuiviRecherches(s, self.marche)
+        s.recherches = self.recherches
         # Le mot du matin, si l'agence l'a (Config.bonjour) ; il passe avant les recherches de 8 h.
         self.bonjour = Bonjour(s)
         # Les rappels des notes du courtier, jusqu'à WhatsApp (étape 4 de l'espace Notes) : la route /site/notes du noyau les
@@ -85,7 +87,10 @@ class Relations:
     def contexte(self, groupes):
         """Le Contexte d'un tour pour une personne de ce rôle (async f(personne) -> texte), ou None."""
         s = self.reseau.s
-        par_groupe = {"partenaires": self.reseau.contexte_gestionnaire, "visiteurs": self.visiteurs.contexte_gestionnaire,
+        async def contexte_visiteurs(personne: str) -> str:
+            return "\n".join(t for t in [await self.visiteurs.contexte_gestionnaire(personne), await self.recherches.contexte(personne)] if t)
+
+        par_groupe = {"partenaires": self.reseau.contexte_gestionnaire, "visiteurs": contexte_visiteurs,
                       "vitrine": self.reseau.contexte_partenaire, "accueil": self.visiteurs.contexte_visiteur,
                       "annonces": lambda personne: contexte_annonces(s, personne), "notes": self.rappels_notes.contexte}
         if self.marche is not None:

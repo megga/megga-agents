@@ -267,6 +267,10 @@ class Gestion(Strict):
     # dernier contact, relance), et un bien envoyé par confirmer_envoi s'inscrit dans la recherche du client. Éteint, les
     # outils restent ceux d'avant, à l'octet près.
     panneau: bool = False
+    # Une recherche de client nouvelle (saisie dans la gestion ou dictée) annoncée au courtier dans les minutes qui suivent,
+    # avec les biens qui y répondent, sinon ce qui se trouve en ligne ; et le message prêt pour le client, à son oui
+    # (packs/immobilier/recherches.py). Éteint, rien de cela : le rapprochement de 8 h et 18 h seul, comme avant.
+    recherches_nouvelles: bool = False
 
     @field_validator("sites", "principal")
     @classmethod
