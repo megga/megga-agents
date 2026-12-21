@@ -774,26 +774,23 @@ class Lecteur {
       lus.set(e.id, { outil: blanc < 0 ? r : r.slice(0, blanc), entree: blanc < 0 ? {} : objet(r.slice(blanc + 1)) });
     }
     // Les clés des étapes de chaque workflow de l'arbre : l'étape notée sur l'action (schéma 33), gardée même quand la ligne du
-    // workflow est effacée. Une tâche dont une action porte son étape a été menée depuis : ses actions sans étape n'en sont
-    // d'aucune (une identité du compte lue, workflows.lireIdentite) et gardent la clé de leur outil. Sinon, un workflow d'avant :
-    // ses clés sont devinées (clesDuWorkflow).
+    // workflow est effacée, et le nom du workflow lu dans ce qu'elle note. Un workflow d'avant voit ses clés devinées
+    // (clesDuWorkflow). Un workflow à cheval sur le schéma 33 : ses actions d'avant la première notée sont devinées ; celles
+    // d'après sans étape n'en sont d'aucune (une identité du compte lue, workflows.lireIdentite) et gardent la clé de leur outil.
     const clesWorkflow = new Map<string, string>();
     const nomsWorkflow = new Map<string, string | null>();
-    const notees = new Set([...a.episodes, ...a.propositions].flatMap((x) => (x.etape ? [x.tache] : [])));
     for (const e of a.episodes) if (e.etape) clesWorkflow.set(`e${e.id}`, `workflow:${e.etape}`);
     for (const p of a.propositions) if (p.etape) clesWorkflow.set(`p${p.id}`, `workflow:${p.etape}`);
     for (const w of a.workflows) {
-      if (notees.has(w.id)) {
-        const g = workflowDe(w.workflow);
-        nomsWorkflow.set(w.id, g ? nomDuWorkflow(g) : null);
-        continue;
-      }
       const actions = [
-        ...a.episodes.filter((e) => e.tache === w.id).map((e) => ({ outil: lus.get(e.id)?.outil ?? "", t: e.le, ref: `e${e.id}` })),
-        ...a.propositions.filter((p) => p.tache === w.id).map((p) => ({ outil: p.outil, t: p.cree_le, ref: `p${p.id}` })),
+        ...a.episodes.filter((e) => e.tache === w.id).map((e) => ({ outil: lus.get(e.id)?.outil ?? "", t: e.le, ref: `e${e.id}`, etape: e.etape })),
+        ...a.propositions.filter((p) => p.tache === w.id).map((p) => ({ outil: p.outil, t: p.cree_le, ref: `p${p.id}`, etape: p.etape })),
       ];
-      const x = this.clesDuWorkflow(w, actions);
-      nomsWorkflow.set(w.id, x.nom);
+      const notees = actions.filter((x) => x.etape);
+      const premiere = notees.length ? Math.min(...notees.map((x) => x.t)) : Infinity;
+      const x = this.clesDuWorkflow(w, actions.filter((y) => !y.etape && y.t < premiere));
+      const etape = notees[0]?.etape;
+      nomsWorkflow.set(w.id, etape ? etape.slice(0, etape.indexOf(":")) : x.nom);
       for (const [k, v] of x.cles) clesWorkflow.set(k, v);
     }
     const commun = (t: Tache | undefined) => ({

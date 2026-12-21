@@ -251,6 +251,26 @@ describe("l'étape notée par un vrai workflow", () => {
     ]);
   });
 
+  it("à cheval sur le schéma 33 : l'action d'avant la première notée est devinée, celle d'après porte son étape", async () => {
+    const { titulaire } = await inscrire("j2-etape-cheval@exemple.fr");
+    const t0 = Date.now() - 50_000;
+    const racine = await dans(titulaire, async (m) => {
+      const racine = await demande(m);
+      const id = crypto.randomUUID();
+      m.sql("INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, parent, trace) VALUES (?, 'mission', 'standard', 'finie', 0, ?, ?, ?)", id, t0, racine, racine);
+      m.sql("INSERT INTO workflows (id, workflow, etape, etat, etat_c, cree_le, maj_le) VALUES (?, ?, 8, 'finie', 'x', ?, ?)", id, ID, t0, t0 + 5_000);
+      // La première étape menée avant le déploiement (NULL), la seconde après.
+      await episode(m, id, "envoyer_mail", t0 + 1_000, null);
+      await episode(m, id, "envoyer_mail", t0 + 2_000, `${NOM}:taches-envoi`);
+      return racine;
+    });
+    expect(await etapesDe(titulaire, racine)).toEqual([
+      [`workflow:${NOM}`, "fait", 1],
+      [`workflow:${NOM}:envoi`, "valide", 1],
+      [`workflow:${NOM}:taches-envoi`, "valide", 1],
+    ]);
+  });
+
   it("hors workflow, rien n'est noté : la proposition d'une demande et l'épisode de son « oui »", async () => {
     const { jeton, titulaire } = await inscrire("j2-etape-demande@exemple.fr");
     const corps = (await appel("/messages", jeton, { texte: `OUTIL envoyer_mail ${JSON.stringify({ a: "julie@exemple.fr", sujet: "Devis", corps: "Bonjour Julie." })}` })).corps as Json;
