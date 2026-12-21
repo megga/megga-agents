@@ -1644,14 +1644,41 @@ def test_appels_signes(tmp_path):
         assert t.get("/site/appels?jours=30", headers=signe_v3(chemin="/site/appels")).status_code == 403
 
 
-def test_journal_inchange(tmp_path):
+def test_journal_cle_seule_tant_que_le_reglage_est_eteint(tmp_path, caplog):
     app, _, _, _ = serveur(tmp_path)
-    with TestClient(app) as t:
-        # La clé du site seule, comme avant le lot 5 ; aucun compte signé demandé.
+    with TestClient(app) as t, caplog.at_level(logging.WARNING, logger="megga"):
+        # Réglage éteint (gestion.journal_signe) : la clé du site seule passe encore, et le noyau le note.
         r = t.get("/site/journal", headers=CLE)
         assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
         assert "appels" not in r.json()
+        assert any("journal_sans_compte" in m for m in caplog.messages)
         assert t.get("/site/journal").status_code == 401
+        # Un compte présenté est vérifié, réglage éteint ou non : signé pour une autre route, pour un compte qui n'est pas
+        # gestionnaire, ou pour d'autres paramètres, 403.
+        assert t.get("/site/journal", headers=signe_v3(chemin="/site/journal")).status_code == 200
+        assert t.get("/site/journal?jours=7", headers=signe_v3(chemin="/site/journal", parametres=[("jours", "7")])).status_code == 200
+        assert t.get("/site/journal", headers=signe_v3(chemin="/site/appels")).status_code == 403
+        assert t.get("/site/journal", headers=signe_v3(compte="visiteur-essai", chemin="/site/journal")).status_code == 403
+        assert t.get("/site/journal?jours=30", headers=signe_v3(chemin="/site/journal")).status_code == 403
+
+
+def test_journal_signe(tmp_path):
+    conf = CONF_WA.model_dump(mode="json")
+    conf["gestion"]["journal_signe"] = True
+    app, _, _, _ = serveur(tmp_path, env_en_plus={"CLIENT_CONFIG": json.dumps(conf)})
+    with TestClient(app) as t:
+        # Réglage allumé : la clé du site, posée aussi sur les sites publics, ne suffit plus.
+        assert t.get("/site/journal", headers=CLE).status_code == 403
+        assert t.get("/site/journal").status_code == 401
+        assert t.get("/site/journal", headers={"x-gestion-compte": signe_v3(chemin="/site/journal")["x-gestion-compte"]}).status_code == 401
+        r = t.get("/site/journal?jours=7", headers=signe_v3(chemin="/site/journal", parametres=[("jours", "7")]))
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-store" and r.json()["jours"] == 7
+        assert t.get("/site/journal", headers=signe_v3(compte="visiteur-essai", chemin="/site/journal")).status_code == 403
+    # Sans clé de panneau, aucun compte ne peut être signé : le journal est fermé plutôt qu'ouvert à la clé du site.
+    (tmp_path / "b").mkdir()
+    app2, _, _, _ = serveur(tmp_path / "b", cle_panneau=None, env_en_plus={"CLIENT_CONFIG": json.dumps(conf)})
+    with TestClient(app2) as t:
+        assert t.get("/site/journal", headers=CLE).status_code == 403
 
 
 def test_genres_d_elle_meme(tmp_path):

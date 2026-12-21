@@ -203,6 +203,11 @@
           "default": null,
           "title": "Formulaire Annonce"
         },
+        "journal_signe": {
+          "default": false,
+          "title": "Journal Signe",
+          "type": "boolean"
+        },
         "noms_interdits": {
           "default": [],
           "items": {

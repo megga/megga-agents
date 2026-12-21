@@ -267,6 +267,10 @@ class Gestion(Strict):
     # dernier contact, relance), et un bien envoyé par confirmer_envoi s'inscrit dans la recherche du client. Éteint, les
     # outils restent ceux d'avant, à l'octet près.
     panneau: bool = False
+    # Le journal de la page « Alix » (GET /site/journal : noms, numéros et textes des visiteurs) n'est rendu qu'au compte
+    # signé d'un gestionnaire, comme le reste du panneau. À allumer dès que la gestion signe cet appel : la clé du site, posée
+    # aussi sur les sites publics, ne suffit alors plus. Éteint, la clé seule passe encore, et le noyau le note.
+    journal_signe: bool = False
 
     @field_validator("sites", "principal")
     @classmethod
