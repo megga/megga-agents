@@ -5,7 +5,7 @@
 //
 // Rien ici n'appelle de modèle : les réponses sont écrites telles que le titulaire les a dites (banque.ts), les signaux de
 // l'écran sont des nombres et des noms d'applications, sans contenu. Tout tient dans les tables du modèle de soi et dans les
-// réglages ; la fin de période des réponses du moment et la relecture en direct ont leurs colonnes (migration 32).
+// réglages ; la fin de période des réponses du moment et la relecture en direct ont leurs colonnes (migration 33).
 
 import { contientA } from "../../passerelle/src/classes";
 import { type Acquis, calculer, type Dimension, DIMENSIONS, POIDS, type Score } from "../../commun/apprentissage";
@@ -132,7 +132,7 @@ export function acquis(m: Magasin, maintenant = Date.now()): Acquis {
 /**
  * Les réponses du moment dont la période est passée (banque.ts ; choix de Julien du 21.12.2026) : effacées, la nuit, avec
  * leurs vecteurs et la ligne gardée qui les désignait (un identifiant repris par une autre ligne ne serait jamais effacé à sa
- * place). Celles d'avant la migration 32 n'ont pas de fin de période et restent : un fait du moment est remplacé à la
+ * place). Celles d'avant la migration 33 n'ont pas de fin de période et restent : un fait du moment est remplacé à la
  * réponse suivante à sa question. Rend le nombre de lignes effacées.
  */
 export function expirerMoment(m: Magasin, maintenant = Date.now()): number {

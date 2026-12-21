@@ -4,16 +4,19 @@
 // référencée n'est jamais effacée : celle d'une tâche dont un workflow est ouvert (en cours, en pause, prêt), dont une reprise
 // attend, est prête ou tourne, ou dont une proposition attend ; une proposition qu'un workflow attend ; un épisode dont une
 // sortie reste. Les questions ne portent que sur des personnes et des faits : aucune ne tient une de ces lignes.
+// La cause d'un épisode (raison_c, lot J2) se vide à 30 jours, même pour une tâche encore tenue : l'épisode reste, rien d'autre
+// n'y change, et rien ne la référence. Un lot à part, de 500 aussi : un épisode vidé n'est pas effacé.
 
 import type { Magasin } from "./magasin";
 
 export const LOT_PURGE = 500;
 const JOUR = 86_400_000;
 /**
- * Les mesures, les sorties closes et leurs épisodes, les épisodes : 400 jours. Les propositions closes : 90 jours. Le score
- * d'apprentissage ne lit pas les épisodes plus vieux que cette garde (apprentissage.ts, acquis) : une purge ne le fait pas bouger.
+ * Les mesures, les sorties closes et leurs épisodes, les épisodes : 400 jours. Les propositions closes : 90 jours. La cause d'un
+ * épisode (raison_c) : 30 jours. Le score d'apprentissage ne lit pas les épisodes plus vieux que cette garde (apprentissage.ts,
+ * acquis) : une purge ne le fait pas bouger.
  */
-export const GARDE = { mesures: 400 * JOUR, sorties: 400 * JOUR, episodes: 400 * JOUR, a_valider: 90 * JOUR } as const;
+export const GARDE = { mesures: 400 * JOUR, sorties: 400 * JOUR, episodes: 400 * JOUR, a_valider: 90 * JOUR, raisons: 30 * JOUR } as const;
 
 const SORTIES_CLOSES = "('parti', 'annule', 'echec', 'incertain')";
 
@@ -27,9 +30,13 @@ const tacheLibre = (t: string) => `(${t} IS NULL OR NOT EXISTS (
   OR EXISTS (SELECT 1 FROM reprises r WHERE r.tache = l.x AND r.etat IN ('attend', 'prete', 'en_cours'))
   OR EXISTS (SELECT 1 FROM a_valider a WHERE a.tache = l.x AND a.etat = 'en_attente')))`;
 
-/** La borne d'une table : l'id de sa première ligne d'après `avant` ; sans elle, toutes les lignes sont plus anciennes. */
-const borne = (m: Magasin, table: string, colonne: string, avant: number): number =>
-  m.sql<{ id: number }>(`SELECT id FROM ${table} WHERE ${colonne} >= ? ORDER BY id LIMIT 1`, avant)[0]?.id ?? Number.MAX_SAFE_INTEGER;
+/**
+ * La borne d'une table : l'id de sa première ligne d'après `avant`, parmi celles que garde `filtre` s'il est dit ; sans elle,
+ * toutes les lignes sont plus anciennes. Le filtre d'un index partiel le fait lire seul, jamais toute la table.
+ */
+const borne = (m: Magasin, table: string, colonne: string, avant: number, filtre?: string): number =>
+  m.sql<{ id: number }>(`SELECT id FROM ${table} WHERE ${filtre ? `${filtre} AND ` : ""}${colonne} >= ? ORDER BY id LIMIT 1`, avant)[0]?.id ??
+  Number.MAX_SAFE_INTEGER;
 
 /** Les épisodes effacés. Rend leur nombre. */
 function effacerEpisodes(m: Magasin, ids: number[]): number {
@@ -93,6 +100,23 @@ export function purgerNuit(m: Magasin, maintenant = Date.now()): Record<string, 
     ))
     .map((x) => x.id);
   n.episodes = effacerEpisodes(m, episodes);
+
+  // Les causes des épisodes de plus de 30 jours (lot J2), remises à NULL ; l'épisode reste tel quel. Par l'index partiel
+  // episodes_raison (schema.ts) : la borne et le parcours ne lisent que les épisodes qui gardent une cause.
+  const avantR = maintenant - GARDE.raisons;
+  // Les lots sont relancés tant qu'il en reste (Julien, 21.12.2026) : la garde des 30 jours tient même pour un gros tri en
+  // observation. La lecture ignore aussi toute cause plus ancienne (journal.ts, lectures.ts).
+  const borneR = borne(m, "episodes", "le", avantR, "raison_c IS NOT NULL");
+  n.episodes_raisons = 0;
+  for (;;) {
+    const k = m.sql(
+      `UPDATE episodes SET raison_c = NULL WHERE id IN (
+         SELECT id FROM episodes WHERE raison_c IS NOT NULL AND id < ? AND le < ? ORDER BY id LIMIT ?) RETURNING id`,
+      borneR, avantR, LOT_PURGE,
+    ).length;
+    n.episodes_raisons += k;
+    if (k < LOT_PURGE) break;
+  }
   for (const [table, k] of Object.entries(n)) if (k) m.compter(`purges_${table}`, k);
   return n;
 }

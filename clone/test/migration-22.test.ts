@@ -13,6 +13,7 @@ const colonnes = (titulaire: string) => lignes(titulaire, "SELECT name FROM prag
 /** Le schéma d'avant le lot F (version 21) : des échanges sans agent, sans tâche, sans pièces. */
 const avant = (titulaire: string, ...garder: string[]) =>
   dans(titulaire, async (m) => {
+    m.sql("DROP INDEX IF EXISTS echanges_tache");
     m.sql("DROP INDEX echanges_agent");
     for (const c of ["agent", "tache", "pieces"].filter((c) => !garder.includes(c))) m.sql(`ALTER TABLE echanges DROP COLUMN ${c}`);
     m.sql("UPDATE reglages SET valeur = '21' WHERE cle = 'schema'");
@@ -27,7 +28,7 @@ const reveiller = async (titulaire: string) =>
 /** Tout ce que l'instance garde, déchiffré, sans la version du schéma. */
 const tout = async (titulaire: string) => {
   const t = await toutDechiffre(titulaire);
-  return { ...t, reglages: t.reglages.replace(/^(2[1-9]|3[0-2])$/m, "") };
+  return { ...t, reglages: t.reglages.replace(/^(2[1-9]|3[0-3])$/m, "") };
 };
 
 beforeEach(viderJournaux);
@@ -46,7 +47,7 @@ describe("la migration 21 → 22", () => {
     expect(MIGRATIONS[22]).toHaveLength(3);
     await reveiller(titulaire);
     await reveiller(titulaire);
-    expect(VERSION_SCHEMA).toBe(32);
+    expect(VERSION_SCHEMA).toBe(33);
     expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: String(VERSION_SCHEMA) }]);
     expect(await tout(titulaire)).toEqual(donnees);
     expect(await lignes(titulaire, "SELECT id, auteur, canal, texte_c, fil, le, cartes FROM echanges ORDER BY id")).toEqual(echanges);
@@ -83,6 +84,7 @@ describe("la migration 21 → 22", () => {
   it("une instance pas encore née, construite sous la version 21, reçoit les colonnes et l'index", async () => {
     const vierge = env.TITULAIRES.get(env.TITULAIRES.idFromName("pas-encore-nee-v21"));
     await runInDurableObject(vierge, async (o, etat) => {
+      etat.storage.sql.exec("DROP INDEX IF EXISTS echanges_tache");
       etat.storage.sql.exec("DROP INDEX echanges_agent");
       for (const c of ["agent", "tache", "pieces"]) etat.storage.sql.exec(`ALTER TABLE echanges DROP COLUMN ${c}`);
       etat.storage.sql.exec(SCHEMA);
