@@ -365,16 +365,17 @@ export function clore(m: Magasin, id: number, etat: string): void {
 
 /** Une proposition échue : rien ne part ; elle est écrite au journal, puis close. Sans effet si elle n'attend plus. */
 export async function expirer(m: Magasin, id: number): Promise<boolean> {
-  const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
+  const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; etape: string | null }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
   if (!v || v.etat !== "en_attente") return false;
   const entree = sansTexte(objet(await m.d(v.entree_c, "a_valider:entree").catch(() => "")));
   m.sql(
-    "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'expire', ?)",
+    "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, etape) VALUES (?, ?, ?, ?, 'expire', ?, ?)",
     v.tache,
     v.domaine,
     v.genre,
     await m.c(`${v.outil} ${JSON.stringify(entree)}`, "episodes:resume"),
     Date.now(),
+    v.etape,
   );
   clore(m, id, "expire");
   m.compter("propositions_expirees");

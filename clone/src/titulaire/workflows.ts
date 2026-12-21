@@ -79,7 +79,7 @@ import type { CoupeReponse } from "../../commun/coupes";
 import type { DeclarationFicheLue } from "../../commun/tables-applications";
 import {
   adressesControlees, ARG_AGENDA, ARG_REPONSE_FICHE, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, choixAuLancement, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
-  type Entree, type EtapeCorps, type EtapeOutil, formatExtrait, type Graphe, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
+  type Entree, type EtapeCorps, type EtapeOutil, etapeDuJournal, formatExtrait, type Graphe, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
   lusDe, publieAuNomDuTitulaire, reserveAuTitulaire, TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
 import { cheminControle, extractionsDe, requisDe, texteControle } from "../../commun/ecritures";
@@ -1806,7 +1806,7 @@ async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, p
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], apresLu, !!etat.luTiers,
     avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus, lectureSure, liensDonnes,
-    reecrireReponse(m, appel, debut), appel.coupeReponse, exacts, avecCorps, appel.extraits,
+    reecrireReponse(m, appel, debut), appel.coupeReponse, exacts, avecCorps, appel.extraits, etapeDuJournal(etat.workflow, e.id),
   );
   // L'issue de l'appel, pour sa mesure : un refus du relais sur sa table, une erreur classée par le sas (tiers.issueDAppel), une
   // proposition, une lecture ou une action faites ; tout autre refus du sas, avant l'application.

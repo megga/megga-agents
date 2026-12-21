@@ -2379,7 +2379,7 @@ export class Titulaire extends DurableObject<Env> {
   /** enLot : un « oui » donné en lot, écrit à part (valide_lot) : il ne rend pas le genre plus sûr. */
   private async trancherUn(id: number, decision: "oui" | "non" | "modifier", corps?: string, enLot = false, preuve = false): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
     const m = this.m;
-    const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; expire_le: number; motif: string | null }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
+    const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; expire_le: number; motif: string | null; etape: string | null }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
     if (!v || v.etat !== "en_attente") throw new Error("proposition introuvable ou déjà traitée");
     if (decision === "modifier" && corps && contientSecret(corps)) throw new Error("texte invalide : un secret n'est jamais retenu");
     // Expirée, même si l'alarme qui l'aurait marquée n'est pas encore passée, ou d'un workflow arrêté (ses propositions
@@ -2438,12 +2438,13 @@ export class Titulaire extends DurableObject<Env> {
       // Une leçon (lot C5) : ce que le titulaire refuse.
       await apprendre.noterLecon(m, { domaine: v.domaine, genre: v.genre, outil: v.outil, resultat: "refuse", entree });
       m.sql(
-        "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'refuse', ?)",
+        "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, etape) VALUES (?, ?, ?, ?, 'refuse', ?, ?)",
         v.tache,
         v.domaine,
         v.genre,
         await m.c(`${v.outil} ${JSON.stringify(validation.sansTexte(entree))}`, "episodes:resume"),
         Date.now(),
+        v.etape,
       );
       // La demande reprend peut-être (lot C, reprise.ts) : quand sa dernière proposition est close, s'il y a eu un oui.
       await reprise.apresDecision(m, v.tache);
@@ -2477,9 +2478,9 @@ export class Titulaire extends DurableObject<Env> {
         validation.clore(m, id, "incertain");
         // Sa cause (lot J2) : une clé, comme moteur.incertaine.
         m.sql(
-          "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, raison_c) VALUES (?, ?, ?, ?, 'incertain', ?, ?)",
+          "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, raison_c, etape) VALUES (?, ?, ?, ?, 'incertain', ?, ?, ?)",
           v.tache, v.domaine, v.genre, await m.c(`${v.outil} ${JSON.stringify(entree)}`, "episodes:resume"), Date.now(),
-          await m.c(JSON.stringify({ cle: "sans_reponse" }), "episodes:raison"),
+          await m.c(JSON.stringify({ cle: "sans_reponse" }), "episodes:raison"), v.etape,
         );
         m.compter("validations_incertaines");
         await reprise.apresDecision(m, v.tache);
@@ -2487,9 +2488,9 @@ export class Titulaire extends DurableObject<Env> {
       // Refusé par le serveur tiers : ses arguments sont partis, le journal le dit ; la proposition reste, rien n'est dit fait.
       if (x instanceof tiers.RefusTiers)
         m.sql(
-          "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, raison_c) VALUES (?, ?, ?, ?, 'echec', ?, ?)",
+          "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, raison_c, etape) VALUES (?, ?, ?, ?, 'echec', ?, ?, ?)",
           v.tache, v.domaine, v.genre, await m.c(`${v.outil} ${JSON.stringify(entree)}`, "episodes:resume"), Date.now(),
-          await m.c(JSON.stringify({ cle: "erreur_application" }), "episodes:raison"),
+          await m.c(JSON.stringify({ cle: "erreur_application" }), "episodes:raison"), v.etape,
         );
       throw x;
     }
@@ -2508,7 +2509,7 @@ export class Titulaire extends DurableObject<Env> {
     // Une leçon (lot C5) : un « oui » seul, ou une retouche avec le texte d'avant ; un « oui » en lot n'apprend rien de neuf.
     if (resultat !== "valide_lot") await apprendre.noterLecon(m, { domaine: v.domaine, genre: v.genre, outil: v.outil, resultat, entree, avant });
     m.sql(
-      "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, distance, le) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, distance, le, etape) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       v.tache,
       v.domaine,
       v.genre,
@@ -2516,6 +2517,7 @@ export class Titulaire extends DurableObject<Env> {
       resultat,
       dist,
       Date.now(),
+      v.etape,
     );
     const episode = m.dernier();
     mains.lier(m, episode);
