@@ -38,9 +38,9 @@ export const PLAFOND_INGESTION_MICRO = 500_000;
 
 /**
  * La dépense au plus de la relecture en direct (apprentissage.direct), par mois chez le titulaire, en millionièmes de dollar :
- * à part de l'historique, remise à zéro chaque mois (choix de Julien du 21.12.2026 : 0,50 $).
+ * à part de l'historique, remise à zéro chaque mois (choix de Julien du 21.12.2026 : 1 $).
  */
-export const PLAFOND_DIRECT_MOIS_MICRO = 500_000;
+export const PLAFOND_DIRECT_MOIS_MICRO = 1_000_000;
 
 /** Ce que la relecture en direct a dépensé ce mois-ci (le mois chez le titulaire), en millionièmes de dollar. */
 export function depenseDirectDuMois(m: Magasin, maintenant = Date.now()): number {
