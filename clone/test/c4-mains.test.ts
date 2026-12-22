@@ -272,13 +272,13 @@ describe("les mains Google (C4.2)", () => {
     expect(resume).not.toContain("Bonjour");
   });
 
-  it("le fil d'une tâche qui a reçu le corps d'un mail de Gmail n'est jamais gardé", async () => {
+  it("le fil d'une tâche qui a reçu le corps d'un mail de Gmail n'est jamais gardé, même quand elle attend un accord", async () => {
     const { jeton, titulaire } = await inscrire("c42-fil@exemple.fr");
     await brancher(jeton, "gmail", "code-gmail");
     await appel("/messages", jeton, { texte: "Range mes mails de devis." });
-    await appel("/messages", jeton, { texte: "Bonjour." });
+    await outil(jeton, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Devis", corps: "Bonjour Julie." });
     const fils = await dans(titulaire, async (m) => m.sql<{ origine: string; fil: number }>("SELECT origine, fil_c IS NOT NULL AS fil FROM taches ORDER BY cree_le"));
-    // La première a lu Gmail : pas de fil ; la seconde n'a rien lu : son fil est gardé.
+    // La première a lu Gmail : pas de fil ; la seconde n'a rien lu et attend l'accord : son fil est gardé.
     expect(fils.slice(-2).map((x) => x.fil)).toEqual([0, 1]);
   });
 

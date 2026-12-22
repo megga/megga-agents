@@ -1,13 +1,14 @@
 // La conversation gardée de chaque agent (lot F du multi-agents, src/titulaire/conversations.ts) : ses échanges redonnés à
 // lui seul, jamais à un autre ni au clone ; la recherche au-delà du fil récent, offerte seulement quand il en a besoin ; la
-// dernière réponse d'une routine redonnée quand elle est partie vers l'extérieur ; la borne par agent ; l'effacement avec lui.
+// dernière réponse d'une routine redonnée quand elle est partie vers l'extérieur ; la recherche bornée, jamais la conversation ;
+// l'effacement avec lui.
 
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import { OUTILS_AGENT, tacheDe } from "../src/titulaire/agents";
 import { CHERCHER_CONVERSATION, chercher, FIL_RECENT } from "../src/titulaire/conversations";
-import { ECHANGES_GARDES } from "../src/titulaire/lectures";
+import { ECHANGES_CHERCHES } from "../src/titulaire/lectures";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
@@ -212,7 +213,7 @@ describe("la routine", () => {
   });
 });
 
-describe("la suppression et la borne", () => {
+describe("la suppression, et ce que la recherche lit", () => {
   it("supprimer un agent efface ses échanges ; ceux du clone et des autres restent", async () => {
     const { jeton, titulaire } = await inscrire("lotf-supprimer@exemple.fr");
     const deux = await creer(jeton, "Margaux");
@@ -225,20 +226,23 @@ describe("la suppression et la borne", () => {
     expect((await appel(`/agents/${deux}/conversation`, jeton)).statut).toBe(404);
   });
 
-  it("la borne des 2 000 échanges s'applique à chaque agent, sans toucher aux autres", async () => {
+  it("la conversation n'a plus de borne en nombre : au-delà de 2 000 échanges, tout reste ; la recherche lit les plus récents de l'agent", async () => {
     const { jeton, titulaire } = await inscrire("lotf-borne@exemple.fr");
     const id = await creer(jeton, "Margaux");
     await dans(titulaire, async (m) => {
       const c = await m.c("Ancien.", "echanges:texte");
-      for (let i = 0; i < 5; i++) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, agent) VALUES ('titulaire', 'app', ?, 0, ?, 1)", c, Date.now());
-      for (let i = 0; i < ECHANGES_GARDES; i++) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, agent) VALUES ('titulaire', 'app', ?, 0, ?, ?)", c, Date.now(), id);
+      const [oublie, trouve] = [await m.c("Le dossier Wombat.", "echanges:texte"), await m.c("Le dossier Okapi.", "echanges:texte")];
+      const poser = (x: string, agent: number) => m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, agent) VALUES ('titulaire', 'app', ?, 0, ?, ?)", x, Date.now() - 8 * 86_400_000, agent);
+      for (let i = 0; i < 5; i++) poser(c, 1);
+      // Le plus ancien sort des 2 000 que la recherche lit quand la demande ajoute ses deux échanges ; le troisième y reste.
+      poser(oublie, id);
+      poser(c, id);
+      poser(trouve, id);
+      for (let i = 0; i < ECHANGES_CHERCHES - 3; i++) poser(c, id);
     });
-    const avantClone = (await lignes(titulaire, "SELECT COUNT(*) AS n FROM echanges WHERE agent = 1"))[0].n as number;
-    const premier = (await lignes(titulaire, `SELECT MIN(id) AS id FROM echanges WHERE agent = ${id}`))[0].id as number;
     await demander(jeton, id, "Bonjour.");
-    expect(await lignes(titulaire, `SELECT COUNT(*) AS n FROM echanges WHERE agent = ${id}`)).toEqual([{ n: ECHANGES_GARDES }]);
-    expect(await lignes(titulaire, `SELECT COUNT(*) AS n FROM echanges WHERE agent = ${id} AND id <= ${premier + 1}`)).toEqual([{ n: 0 }]);
-    // Le clone garde tous les siens.
-    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM echanges WHERE agent = 1")).toEqual([{ n: avantClone }]);
+    expect(await lignes(titulaire, `SELECT COUNT(*) AS n FROM echanges WHERE agent = ${id}`)).toEqual([{ n: ECHANGES_CHERCHES + 2 }]);
+    expect((await chercherDans(titulaire, id, "dossier Okapi")).map((x) => x.texte)).toEqual(["Le dossier Okapi."]);
+    expect((await chercherDans(titulaire, id, "dossier Wombat")).map((x) => x.texte)).not.toContain("Le dossier Wombat.");
   });
 });

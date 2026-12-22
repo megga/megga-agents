@@ -14,7 +14,8 @@ import { comptesBranches } from "./comptes";
 import { lireServices, logoTiers } from "./utilisation";
 import { sansFournisseur } from "../../commun/fournisseur";
 import { theme } from "./theme";
-import { GARDE } from "./purges";
+import { gardeConversations } from "./garde";
+import { ajouter, GARDE, type Somme, tachesPurgees } from "./purges";
 import { ETIQUETTE_CARTE_ADRESSE, fenetreCle, outilVuDehors } from "./tiers";
 import type { Magasin } from "./magasin";
 import type { Carte } from "./outils";
@@ -306,8 +307,11 @@ export async function dossier(
   return { stable, variable: tour ? `${heure}\n${tour}` : heure, ...(metiers.length ? { exemptes: { metiers } } : {}) };
 }
 
-/** Les messages gardés au plus, pour chaque agent : au-delà, les plus anciens de cet agent s'effacent (conversations.ts). */
-export const ECHANGES_GARDES = 2000;
+/**
+ * Les messages que la recherche lit au plus, pour chaque agent : ses plus récents (conversations.ts). La conversation gardée,
+ * elle, n'est bornée que par la durée choisie (garde.ts ; Julien, 22.12.2026).
+ */
+export const ECHANGES_CHERCHES = 2000;
 
 /**
  * `pieces` : les pièces jointes au message du titulaire (lot H, pieces.ts), les documents de l'agent qu'elles sont devenues
@@ -327,7 +331,8 @@ const FIL_JOURS = 7;
 export async function conversation(m: Magasin, limite = 50, avant?: number, seulementFil = false, agent: number | null = 1): Promise<Echange[]> {
   const filtre = `${agent === null ? "1" : "agent = ?"}${seulementFil ? ` AND fil = 1 AND cherche = 1 AND le > ${Date.now() - FIL_JOURS * 86_400_000}` : ""}`;
   const lignes = m.sql<{ id: number; auteur: string; canal: string; texte_c: string; le: number; cartes: string | null; agent: number; pieces: string | null }>(
-    avant ? `SELECT * FROM echanges WHERE ${filtre} AND id < ? ORDER BY id DESC LIMIT ?` : `SELECT * FROM echanges WHERE ${filtre} ORDER BY id DESC LIMIT ?`,
+    // Sans le vecteur (v_c), plus lourd que le texte : l'export lit toute la conversation d'un coup.
+    `SELECT id, auteur, canal, texte_c, le, cartes, agent, pieces FROM echanges WHERE ${filtre}${avant ? " AND id < ?" : ""} ORDER BY id DESC LIMIT ?`,
     ...(agent === null ? [] : [agent]),
     ...(avant ? [avant, limite] : [limite]),
   );
@@ -462,7 +467,9 @@ export async function notifications(m: Magasin, limite = 50) {
 /** Tout ce que l'instance sait du titulaire, lisible (droit d'accès et de portabilité). */
 export async function exporter(m: Magasin) {
   const mails = [];
-  for (const x of m.sql<{ id: number; sens: string; de_c: string; a_c: string; sujet_c: string; corps_c: string; le: number }>("SELECT * FROM mails ORDER BY id"))
+  for (const x of m.sql<{ id: number; sens: string; de_c: string; a_c: string; sujet_c: string; corps_c: string; le: number }>("SELECT * FROM mails ORDER BY id")) {
+    // Un message d'une boîte branchée dont il ne reste que les identifiants (entetes.ts) : rien à lire.
+    if (x.de_c === "" && x.a_c === "" && x.sujet_c === "") continue;
     mails.push({
       id: x.id,
       sens: x.sens,
@@ -472,10 +479,11 @@ export async function exporter(m: Magasin) {
       corps: await m.d(x.corps_c, "mails:corps"),
       le: new Date(x.le).toISOString(),
     });
+  }
   const exemples = [];
   for (const e of m.sql<{ contexte: string; texte_c: string; source: string }>("SELECT * FROM exemples")) exemples.push({ contexte: e.contexte, texte: await m.d(e.texte_c, "exemples:texte"), source: e.source });
   const agenda = [];
-  for (const v of m.sql<{ id: number; titre_c: string; debut: string; fin: string; avec_c: string | null }>("SELECT * FROM evenements ORDER BY id"))
+  for (const v of m.sql<{ id: number; titre_c: string; debut: string; fin: string; avec_c: string | null }>("SELECT * FROM evenements WHERE titre_c <> '' ORDER BY id"))
     agenda.push({ id: v.id, titre: await m.d(v.titre_c, "evenements:titre"), debut: v.debut, fin: v.fin, avec: v.avec_c ? JSON.parse(await m.d(v.avec_c, "evenements:avec")) : [] });
   // Chaque tâche. Son fil n'en sort pas : c'est le format interne des modèles (aucune technique nommée, docs/clone-agent/11),
   // et son contenu est déjà dans la conversation, le journal et les mails.
@@ -520,6 +528,7 @@ export async function exporter(m: Magasin) {
       config: m.config(),
       courriel: await m.courriel(),
       theme: theme(m),
+      conversations: gardeConversations(m),
     },
     portrait: await portrait(m),
     exemples,
@@ -527,7 +536,8 @@ export async function exporter(m: Magasin) {
     causes,
     a_valider: await aValider(m),
     notifications: await notifications(m, -1),
-    // Les conversations de tous les agents (lot F), chacune bornée à ECHANGES_GARDES : chaque échange avec son agent.
+    // Les conversations de tous les agents (lot F), aussi longtemps que le titulaire les garde (garde.ts) : chaque échange avec
+    // son agent.
     conversation: await conversation(m, -1, undefined, false, null),
     mails,
     agenda,
@@ -592,19 +602,22 @@ export function releve(m: Magasin): Record<string, number | string> {
   const exterieurs = tours("leger") + tours("standard") + tours("difficile");
   r.part_leger = exterieurs ? Math.round((100 * tours("leger")) / exterieurs) : 0;
   // Le coût réel des tâches, en millionièmes de dollar : par origine, par mission, et celui d'un crédit (visé : 20 000).
-  const agregats = (cle: string, x: { n: number; credits: number; cout: number; maxi: number }) => {
+  const agregats = (cle: string, x: Somme) => {
     r[`${cle}_nombre`] = x.n;
     r[`${cle}_credits`] = x.credits;
     r[`${cle}_cout`] = x.cout;
     r[`${cle}_cout_moyen`] = x.n ? Math.round(x.cout / x.n) : 0;
     r[`${cle}_cout_max`] = x.maxi;
   };
+  // Depuis la naissance : les tâches effacées à 400 jours y restent par leurs sommes (purges.ts, tachesPurgees).
   const champs = "COUNT(*) AS n, COALESCE(SUM(credits), 0) AS credits, COALESCE(SUM(cout), 0) AS cout, COALESCE(MAX(cout), 0) AS maxi";
-  type Agregat = { n: number; credits: number; cout: number; maxi: number };
-  for (const x of m.sql<Agregat & { origine: string }>(`SELECT origine, ${champs} FROM taches GROUP BY origine`)) agregats(`origine_${x.origine}`, x);
-  for (const x of m.sql<Agregat & { mission: number }>(`SELECT mission, ${champs} FROM taches WHERE mission IS NOT NULL GROUP BY mission`)) agregats(`mission_${x.mission}`, x);
-  const payees = m.sql<{ credits: number; cout: number }>("SELECT COALESCE(SUM(credits), 0) AS credits, COALESCE(SUM(cout), 0) AS cout FROM taches WHERE credits > 0")[0];
-  r.cout_par_credit = payees?.credits ? Math.round(payees.cout / payees.credits) : 0;
+  const { origines, missions, payees: purgees } = tachesPurgees(m);
+  for (const { origine, ...x } of m.sql<Somme & { origine: string }>(`SELECT origine, ${champs} FROM taches GROUP BY origine`)) origines[origine] = ajouter(origines[origine], x);
+  for (const { mission, ...x } of m.sql<Somme & { mission: number }>(`SELECT mission, ${champs} FROM taches WHERE mission IS NOT NULL GROUP BY mission`)) missions[mission] = ajouter(missions[mission], x);
+  for (const [origine, x] of Object.entries(origines)) agregats(`origine_${origine}`, x);
+  for (const [mission, x] of Object.entries(missions)) agregats(`mission_${mission}`, x);
+  const payees = ajouter(purgees, m.sql<Somme>(`SELECT ${champs} FROM taches WHERE credits > 0`)[0]);
+  r.cout_par_credit = payees.credits ? Math.round(payees.cout / payees.credits) : 0;
   // Le mode Learning : allumé ou non, ses jours, le score arrondi (docs/clone-agent/20-learning.md).
   Object.assign(r, apprentissage.releve(m));
   return r;

@@ -28,6 +28,7 @@ import { BORNES_PIECES, type RefusPiece, refusPiece } from "../commun/pieces";
 import { lireTransmis } from "../commun/transmis";
 import { estMultipart, lireMultipart, MARGE_MULTIPART, reserverEnVol } from "./porte/pieces";
 import type { Titulaire } from "./titulaire/instance";
+import { estGarde } from "./titulaire/garde";
 import { estTheme } from "./titulaire/theme";
 import { sansFournisseur } from "../commun/fournisseur";
 
@@ -1201,6 +1202,14 @@ async function route(env: Env, r: Request): Promise<Response> {
       const t = (await lireCorps(r)).theme;
       if (!estTheme(t)) throw new Refus("thème : clair, sombre ou systeme");
       return reponse({ theme: await moi.poserTheme(t) });
+    }
+    // Combien de temps les conversations sont gardées (Réglages, Confidentialité) : 30 jours, un an ou toujours ; la nuit suivante l'applique.
+    case "GET /reglages/conversations":
+      return reponse({ garde: await moi.gardeConversations() });
+    case "PUT /reglages/conversations": {
+      const g = (await lireCorps(r)).garde;
+      if (!estGarde(g)) throw new Refus("garde : 30_jours, 1_an ou toujours");
+      return reponse({ garde: await moi.poserGardeConversations(g) });
     }
     case "GET /confidentialite":
       return reponse(await moi.confidentialite());

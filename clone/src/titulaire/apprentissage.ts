@@ -121,7 +121,7 @@ export function acquis(m: Magasin, maintenant = Date.now()): Acquis {
     regles: n("SELECT COUNT(*) AS n FROM regles WHERE active = 1 AND dure <> 0") + Math.min(PREFERENCES_MAX, n("SELECT COUNT(*) AS n FROM regles WHERE active = 1 AND dure = 0")),
     missions: Math.min(MISSIONS_MAX, n("SELECT COUNT(*) AS n FROM missions WHERE etat = 'acceptee'")),
     habitudes: n(`SELECT COUNT(*) AS n FROM faits WHERE source IN ('seance_habitude', 'ecran') AND confirme = 1 AND sensible = 0 AND ${enCours}`, maintenant),
-    evenements: n("SELECT COUNT(*) AS n FROM evenements"),
+    evenements: n("SELECT COUNT(*) AS n FROM evenements WHERE titre_c <> ''"),
     jeuTours: jeu?.tours ?? 0,
     jeuTrompes: jeu?.trompes ?? 0,
     validations: n("SELECT COUNT(*) AS n FROM episodes WHERE resultat IN ('valide', 'retouche') AND le >= ?", depuis),

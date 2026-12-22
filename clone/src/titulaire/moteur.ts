@@ -207,6 +207,8 @@ export interface Tache {
   trace?: string;
   /** Une tâche reprise (lot C, reprise.ts) : sa boucle repart de cet état, sans compter une tâche de plus. */
   reprise?: EtatBoucle;
+  /** La même tâche d'un message à l'autre (l'agent d'accueil) : son fil est gardé pour le message suivant. */
+  suivie?: true;
   /** Une délégation faite pendant une reprise (lot C) : pas une tâche de plus au compteur. */
   gratuite?: boolean;
   /**
@@ -734,8 +736,10 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   // Un mail lu chez Gmail revient au modèle dans le fil de la tâche : ce fil n'est pas gardé (jamais le corps d'un mail de
   // Gmail dans l'instance, choix de Julien du 22.11.2026).
   // Le corps d'un mail de Gmail entre aussi par la demande elle-même (les brouillons, le jeu : origine « contenu »).
-  // Une demande arrêtée ne reprendra jamais : son fil n'est pas gardé.
-  const garderFil = !arret && fil && !((aLu || t.origine === "contenu") && (await boiteConnue(m)));
+  // Une demande arrêtée ne reprendra jamais : son fil n'est pas gardé. Une tâche que rien ne reprend (confiée, une routine, un
+  // workflow, un brouillon, un tri, WhatsApp) non plus : le fil porte tout le contenu lu et la table des éléments masqués
+  // (Julien, 22.12.2026). Celui d'une demande qui n'est pas figée ensuite se vide là (reprise.ts, figer).
+  const garderFil = !arret && fil && (t.choix || t.suivie) && !((aLu || t.origine === "contenu") && (await boiteConnue(m)));
   // Une boucle sortie en échec (lot J2) : « echec », et sa clé ; l'arrêt l'emporte, sans clé.
   m.sql(
     "UPDATE taches SET fil_c = ?, route = ?, etat = ?, raison = ?, credits = MAX(0, credits - ?) WHERE id = ?",

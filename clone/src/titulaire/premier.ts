@@ -11,6 +11,7 @@ import type { RechercheMail } from "../../commun/relais";
 import { contientA } from "../../passerelle/src/classes";
 import * as boite from "./boite";
 import { brancheDe, jetonsBoite } from "./comptes";
+import { remplir } from "./entetes";
 import { ADRESSE_OU_LIEN, injonction, normal, qualiteDe } from "./extraction";
 import { EXTRACTION_RECUS } from "./identite";
 import * as lectures from "./lectures";
@@ -157,8 +158,10 @@ export async function preparer(m: Magasin): Promise<{ prepares: number; raison?:
     let mail = x.id;
     if (!mail) {
       const deja = m.sql<{ id: number }>("SELECT id FROM mails WHERE externe = ?", x.externe)[0];
-      if (deja) mail = deja.id;
-      else {
+      if (deja) {
+        mail = deja.id;
+        await remplir(m, mail, x);
+      } else {
         m.sql(
           "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu, lu_par_ingestion, externe, fil, source) VALUES ('recu', ?, ?, ?, ?, ?, 1, 1, ?, ?, 'premier_service')",
           await m.c(x.de, "mails:de"),

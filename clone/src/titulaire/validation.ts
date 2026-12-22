@@ -68,7 +68,8 @@ function contact(champ: string, annu: Map<string, string>): Contact {
 
 async function mailVu(m: Magasin, id: unknown, annu: Map<string, string>): Promise<MailVu> {
   const x = m.sql<{ de_c: string; sujet_c: string }>("SELECT de_c, sujet_c FROM mails WHERE id = ?", Number(id))[0];
-  if (!x) return null;
+  // Des en-têtes vidés (entetes.ts) : un mail, sans rien à en montrer.
+  if (!x || (x.de_c === "" && x.sujet_c === "")) return null;
   return { de: contact(await m.d(x.de_c, "mails:de"), annu), sujet: await m.d(x.sujet_c, "mails:sujet") };
 }
 
@@ -81,7 +82,8 @@ async function evenementVu(m: Magasin, id: unknown, avant?: unknown): Promise<Ev
   const v = m.sql<{ titre_c: string; debut: string; fin: string; avec_c: string | null }>("SELECT titre_c, debut, fin, avec_c FROM evenements WHERE id = ?", Number(id))[0];
   // Figé à la proposition (figer) : l'événement tel qu'il était avant l'action, même une fois changé.
   const a = avant && typeof avant === "object" ? (avant as { titre?: unknown; debut?: unknown; fin?: unknown }) : null;
-  if (!v && !a) return null;
+  // Vidé depuis (entetes.ts), et rien de figé : aucun événement à montrer.
+  if (!a && (!v || v.titre_c === "")) return null;
   return {
     titre: typeof a?.titre === "string" ? a.titre : v ? await m.d(v.titre_c, "evenements:titre") : "",
     debut: typeof a?.debut === "string" ? a.debut : (v?.debut ?? ""),

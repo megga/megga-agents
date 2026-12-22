@@ -7,6 +7,7 @@
 import type { EvenementLu, Fournisseur, MailLu } from "../../commun/relais";
 import * as boite from "./boite";
 import { accesBoite, compteBoite, type Domaine, ecritureBoite, estBranche, NOMS, serviceDe, servicesDe } from "./comptes";
+import { remplir } from "./entetes";
 import type { Magasin } from "./magasin";
 import { estTiers } from "./tiers";
 import { fichiersPieces } from "./documents";
@@ -184,11 +185,15 @@ async function lienFil(m: Magasin, fil: string): Promise<string | null> {
 
 /**
  * Un mail lu chez Gmail, gardé dans l'instance par ses en-têtes seulement (jamais son corps : choix de Julien du 22.11.2026),
- * pour que les outils le désignent par un numéro ; le même mail garde le même numéro.
+ * pour que les outils le désignent par un numéro ; le même mail garde le même numéro, et retrouve ses en-têtes s'ils avaient
+ * été vidés (entetes.ts) : la validation et le Journal les affichent.
  */
 async function retenir(m: Magasin, x: MailLu): Promise<number> {
   const deja = m.sql<{ id: number }>("SELECT id FROM mails WHERE externe = ?", x.id)[0];
-  if (deja) return deja.id;
+  if (deja) {
+    await remplir(m, deja.id, x);
+    return deja.id;
+  }
   m.sql(
     "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu, externe, fil, source) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, 'outil')",
     x.sens,

@@ -3,6 +3,7 @@
 import * as boite from "./boite";
 import { jourDe } from "./banque";
 import { accesBoite, brancheDe, jetonsBoite } from "./comptes";
+import { CITE, remplir, VIDER_ENTETES } from "./entetes";
 import { extraireLot, type MailBrut } from "./extraction";
 import type { Magasin } from "./magasin";
 import { duClone } from "./mains";
@@ -69,14 +70,15 @@ export type GenreSource = keyof typeof SOURCES;
 
 /**
  * Les corps des mails lus chez Gmail et pas encore extraits, effacés : la source s'arrête (plafond, arrêt, coupure) avant
- * leur extraction. Ils sont marqués lus ; rien n'en est tiré. Sans genre : toutes les sources de Gmail.
+ * leur extraction. Ils sont marqués lus ; rien n'en est tiré. Leurs en-têtes se vident comme après une extraction (entetes.ts).
+ * Sans genre : toutes les sources de Gmail.
  */
 export async function effacerEnAttente(m: Magasin, genre?: string): Promise<void> {
   const ou = genre ? "source = ?" : "source IN ('gmail_envoyes', 'gmail_recus')";
   const p = genre ? [genre] : [];
   const n = m.compte(`SELECT COUNT(*) AS n FROM mails WHERE ${ou} AND lu_par_ingestion = 0`, ...p);
   if (!n) return;
-  m.sql(`UPDATE mails SET corps_c = ?, lu_par_ingestion = 1 WHERE ${ou} AND lu_par_ingestion = 0`, await m.c("", "mails:corps"), ...p);
+  m.sql(`UPDATE mails SET corps_c = ?, lu_par_ingestion = 1, ${VIDER_ENTETES} WHERE ${ou} AND lu_par_ingestion = 0`, await m.c("", "mails:corps"), ...p);
   m.compter("ingestion_corps_effaces", n);
 }
 
@@ -223,9 +225,11 @@ export async function lotSource(m: Magasin, genre: GenreSource): Promise<void> {
       if ((!recus && duClone(x.messageId)) || m.sql("SELECT 1 FROM sorties WHERE genre = 'mail' AND externe = ?", x.id).length) continue;
       const deja = m.sql<{ id: number; source: string | null }>("SELECT id, source FROM mails WHERE externe = ?", x.id)[0];
       // Un mail vu par le premier service (sans rien en tirer) : la source le reprend, et il s'extrait comme les autres.
-      // Et un mail vu par les outils du clone (lot C4.2, ses en-têtes seulement) : de même.
+      // Et un mail vu par les outils du clone (lot C4.2, ses en-têtes seulement) : de même. Le brouillon et le Journal montrent
+      // ses en-têtes : l'extraction ne les videra pas.
       if (deja?.source === "premier_service" || deja?.source === "outil") {
-        m.sql("UPDATE mails SET source = ?, corps_c = ?, lu_par_ingestion = 0 WHERE id = ?", genre, await m.c(x.corps, "mails:corps"), deja.id);
+        await remplir(m, deja.id, x);
+        m.sql("UPDATE mails SET source = ?, corps_c = ?, lu_par_ingestion = 0, classe = ? WHERE id = ?", genre, await m.c(x.corps, "mails:corps"), CITE, deja.id);
         continue;
       }
       if (deja) continue;
