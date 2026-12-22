@@ -60,9 +60,10 @@ export function reserverEnVol(octets: number): (() => void) | null {
 
 /**
  * Le texte et les pièces d'un corps multipart : « texte » une fois au plus (une chaîne), « pieces » une fois par fichier, et
- * « transmis » une fois au plus (les textes transmis d'un agent, une liste en JSON : commun/transmis.ts). Le texte et
- * « transmis » sont rendus tels quels, la porte les borne comme ceux du JSON. Les pièces sont bornées en nombre, en taille,
- * une à une et ensemble ; leur nom est celui que le navigateur envoie, l'instance le nettoie et le borne.
+ * « transmis » une fois au plus (les textes transmis d'un agent, une liste en JSON : commun/transmis.ts). Les fins de
+ * ligne du texte, en CRLF dans un formulaire, sont ramenées à LF : la porte le borne comme celui du JSON. « transmis » est
+ * rendu tel quel. Les pièces sont bornées en nombre, en taille, une à une et ensemble ; leur nom est celui que le navigateur
+ * envoie, l'instance le nettoie et le borne.
  */
 export async function lireMultipart(corps: { octets: Uint8Array | null }, type: string): Promise<{ texte: unknown; pieces: PieceRecue[]; transmis?: string } | RefusPiece> {
   const b = frontiere(type);
@@ -84,7 +85,7 @@ export async function lireMultipart(corps: { octets: Uint8Array | null }, type: 
   const fichiers: File[] = [];
   for (const [nom, v] of donnees.entries()) {
     if (nom === "texte" && typeof v === "string" && !vu) {
-      texte = v;
+      texte = v.replace(/\r\n?/g, "\n");
       vu = true;
     } else if (nom === "transmis" && typeof v === "string" && transmis === undefined) transmis = v;
     else if (nom === "pieces" && typeof v !== "string") fichiers.push(v);

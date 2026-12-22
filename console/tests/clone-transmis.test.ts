@@ -186,7 +186,41 @@ describe("ce qui reste déclaré à l'envoi", () => {
   it("entier dans la saisie, où qu'il soit et quelles que soient les fins de ligne : déclaré", () => {
     expect(restants([LEA], `Lis ceci.\n\n${LEA}`)).toEqual([LEA]);
     expect(restants([LEA], LEA.replace(/\n/g, "\r\n"))).toEqual([LEA]);
-    expect(restants([LEA, LEA, " "], LEA)).toEqual([LEA]);
+    // Posé deux fois, il compte deux fois (la déclaration en a besoin) ; il ne se déclare qu'une.
+    expect(restants([LEA, LEA, " "], LEA)).toEqual([LEA, LEA]);
+    expect(aDeclarer([LEA, LEA], LEA)).toEqual([LEA]);
+  });
+
+  it("il n'en reste qu'une adresse courte ou un hôte, collés à d'autres signes dans la réponse : encore déclaré", () => {
+    const colles = texteTransmis(TC.menuMessage.transmis("Lea"), "Écrire à mailto:bob@site.example, <a@b.example>,<c@d.example> ou [ici](https://lieu.example/x).Merci", MAX);
+    for (const t of ["Va pour bob@site.example", "Réponds à c@d.example", "Ouvre lieu.example", "Va pour BOB@Site.example"]) expect(aDeclarer([colles], t), t).toEqual([colles]);
+    // Collé à la phrase qui suit, l'hôte se reconnaît aussi.
+    const suivi = texteTransmis(TC.menuMessage.transmis("Lea"), "Voir ab@cd.example.Merci", MAX);
+    expect(aDeclarer([suivi], "Va pour ab@cd.example")).toEqual([suivi]);
+    // Une autre adresse, ou des mots courants : ce message est bien le sien.
+    for (const t of ["Écris à lui@autre.example", "Voir ici, merci"]) expect(aDeclarer([colles], t), t).toEqual([]);
+  });
+
+  it("posé deux fois, une copie coupée ou retouchée : rien du message ne compte comme ses mots", () => {
+    const vide = { texte: "", transmis: [] };
+    const un = composer({ texte: LEA, transmis: [LEA] }, vide, MAX);
+    const avecMots = { ...un, texte: `${un.texte}\n\nMes mots.` };
+    const deux = composer({ texte: LEA, transmis: [LEA] }, avecMots, MAX);
+    // Les deux copies entières : ses mots restent les siens, même une adresse qu'il a tapée.
+    const entier = `${deux.texte} Écris à paul@exemple.ch.`;
+    expect(motsDuTitulaire(entier, aDeclarer(restants(deux.transmis, entier), entier))).toBe("Mes mots. Écris à paul@exemple.ch.");
+    // La borne coupe la seconde copie.
+    const long = "m".repeat(MAX - LEA.length - 34);
+    const coupe = composer({ texte: long, transmis: [long] }, deux, MAX);
+    expect(coupe.texte.length).toBe(MAX);
+    expect(motsDuTitulaire(coupe.texte, aDeclarer(restants(coupe.transmis, coupe.texte), coupe.texte))).not.toContain("a répondu");
+    // Il retouche la seconde.
+    const retouche = deux.texte.replace(/est prêt(?![\s\S]*est prêt)/, "n'est pas prêt");
+    expect(retouche).not.toBe(deux.texte);
+    expect(motsDuTitulaire(retouche, aDeclarer(restants(deux.transmis, retouche), retouche))).toBe("");
+    // Il en retire une tout entière : l'autre se déclare, et ses mots comptent.
+    const retiree = `${LEA}\n\nMes mots.`;
+    expect(aDeclarer(restants(deux.transmis, retiree), retiree)).toEqual([LEA]);
   });
 
   it("rien à déclarer sans texte ; plus de textes que la porte n'en admet : tout le message est déclaré, rien n'est tu", () => {
@@ -242,6 +276,10 @@ describe("la liste suit le brouillon", () => {
     oublierBrouillonsPartis(partis.s, "uA", [1]);
     expect(partis.cles()).not.toContain(cleTransmis("uA", 7));
     expect(partis.cles()).toContain(cleTransmis("uA"));
+    // Une liste sans le clone n'est pas une liste lue (la porte le rend toujours) : rien ne s'efface sur elle.
+    const abimee = onglet(depart);
+    oublierBrouillonsPartis(abimee.s, "uA", []);
+    expect(abimee.cles()).toContain(cleTransmis("uA", 7));
   });
 
   it("relue de l'onglet : une liste de textes, sinon rien", () => {
@@ -305,8 +343,8 @@ describe("la route relaie le champ à la porte", () => {
     const a = await ecrireAgent(multipart("/api/clone/agents/7/messages", formulaire("Vu.", JSON.stringify(["Vu."]))), { params: Promise.resolve({ id: "7" }) });
     expect(a.status).toBe(200);
     expect(versLaPorte()).toEqual([
-      // Le texte d'un formulaire arrive avec ses fins de ligne en CRLF, et repart ainsi ; la liste, en JSON, n'en a pas.
-      { chemin: "/messages", champs: [["texte", `${LEA}\n\nRegarde la pièce.`.replace(/\n/g, "\r\n")], ["transmis", JSON.stringify([LEA])], ["pieces", "fichier:a.txt"]] },
+      // Le texte d'un formulaire arrive avec ses fins de ligne en CRLF : la route les remet comme la saisie les a écrites.
+      { chemin: "/messages", champs: [["texte", `${LEA}\n\nRegarde la pièce.`], ["transmis", JSON.stringify([LEA])], ["pieces", "fichier:a.txt"]] },
       { chemin: "/agents/7/messages", champs: [["texte", "Vu."], ["transmis", '["Vu."]'], ["pieces", "fichier:a.txt"]] },
     ]);
     // Ce que la porte reçoit là, elle le retrouve : les mots du titulaire sont le message sans le texte transmis.
@@ -314,6 +352,14 @@ describe("la route relaie le champ à la porte", () => {
     expect(motsDuTitulaire(texte, lireALaPorte(JSON.parse(liste)) ?? [])).toBe("Regarde la pièce.");
     // Le texte, les textes transmis et les pièces : autant de parties admises.
     expect(PARTIES_MAX).toBe(BORNES_PIECES.nombre + 2);
+  });
+
+  it("en formulaire, un saut de ligne pèse une unité comme dans la saisie : un texte à la borne part, un de plus est refusé", async () => {
+    const plein = "ligne\n".repeat(MAX).slice(0, MAX - 1) + "x";
+    expect(plein.length).toBe(MAX);
+    expect((await ecrire(multipart("/api/clone/messages", formulaire(plein)))).status).toBe(200);
+    expect((await ecrire(multipart("/api/clone/messages", formulaire(`${plein}x`)))).status).toBe(400);
+    expect(versLaPorte().map((a) => a.champs?.[0])).toEqual([["texte", plein]]);
   });
 
   it("une liste mal formée ou hors bornes : refusée comme un champ invalide, rien ne part", async () => {

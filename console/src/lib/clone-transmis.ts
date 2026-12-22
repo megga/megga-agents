@@ -55,7 +55,10 @@ export function corpsDuMessage(texte: string, transmis: readonly string[]): { te
   return transmis.length ? { texte, transmis } : { texte };
 }
 
-/** La saisie et ce que « Transmettre » y a posé : les textes tels que posés, du plus récent au plus ancien. */
+/**
+ * La saisie et ce que « Transmettre » y a posé : les textes tels que posés, du plus récent au plus ancien. Un texte posé deux
+ * fois y est deux fois : `aDeclarer` compte les copies.
+ */
 export type Brouillon = { texte: string; transmis: readonly string[] };
 
 /** Un texte qui revient au champ, devant ce qui y est : rien ne se perd, rien ne s'écrase, rien ne double. */
@@ -89,7 +92,9 @@ export function composer(devant: Brouillon, derriere: Brouillon, max = Infinity)
       return coupe(x, suite < 0 || i < 0 ? -1 : suite + i, texte.length);
     }),
   ];
-  return { texte, transmis: sansDoublon(l.filter((x): x is string => x !== null)) };
+  const gardes = l.filter((x): x is string => x !== null);
+  // Le texte qui arrive était déjà toute la saisie : elle n'en a qu'une copie, la liste aussi.
+  return { texte, transmis: suite < 0 ? sansDoublon(gardes) : gardes };
 }
 
 /**
@@ -117,23 +122,31 @@ export function lireGardes(brut: string | null): string[] {
 /** Un morceau d'un texte transmis encore dans la saisie, au moins : autant d'unités qui se suivent. */
 const MORCEAU = 16;
 
-/** Une adresse ou un lien : ce qu'un message nomme en peu de signes, et que le moteur lit comme les mots du titulaire. */
-const REPERE = /@|:\/\/|www\.|\p{L}\.\p{L}/u;
+/**
+ * Les hôtes d'un texte (« exemple.ch », et celui de toute adresse et de tout lien), ou une adresse IPv4 : ce qu'un message
+ * nomme en peu de signes, et que le moteur lit comme les mots du titulaire.
+ */
+const HOTE = /[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}|\d{1,3}(?:\.\d{1,3}){3}/gu;
+const hotes = (t: string) => t.match(HOTE) ?? [];
+
+/** Un morceau de x, d'au moins MORCEAU unités qui se suivent, est-il dans la saisie ? */
+function morceauDe(x: string, saisie: string): boolean {
+  if (x.length < MORCEAU || saisie.length < MORCEAU) return false;
+  const vus = new Set<string>();
+  for (let i = 0; i + MORCEAU <= saisie.length; i++) vus.add(saisie.slice(i, i + MORCEAU));
+  for (let i = 0; i + MORCEAU <= x.length; i++) if (vus.has(x.slice(i, i + MORCEAU))) return true;
+  return false;
+}
 
 /**
  * Reste-t-il quelque chose de ce texte transmis dans la saisie : un morceau de MORCEAU unités qui se suivent, ou une adresse
- * ou un lien qu'il portait. Des mots courants communs aux deux (« bonjour », « pour le ») ne suffisent pas.
+ * ou un lien qu'il portait. Des mots courants communs aux deux (« bonjour », « pour le ») ne suffisent pas. L'hôte se cherche
+ * dans les deux sens et sans la casse : collé à d'autres signes d'un côté (« mailto: », la phrase qui suit), il se lit de l'autre.
  */
 function resteDe(x: string, saisie: string): boolean {
-  if (x.length >= MORCEAU && saisie.length >= MORCEAU) {
-    const vus = new Set<string>();
-    for (let i = 0; i + MORCEAU <= saisie.length; i++) vus.add(saisie.slice(i, i + MORCEAU));
-    for (let i = 0; i + MORCEAU <= x.length; i++) if (vus.has(x.slice(i, i + MORCEAU))) return true;
-  }
-  return x.split(/\s+/).some((m) => {
-    const mot = m.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
-    return mot.length >= 4 && REPERE.test(mot) && saisie.includes(mot);
-  });
+  if (morceauDe(x, saisie)) return true;
+  const [a, b] = [x.toLowerCase(), saisie.toLowerCase()];
+  return hotes(a).some((h) => b.includes(h)) || hotes(b).some((h) => a.includes(h));
 }
 
 /**
@@ -145,22 +158,35 @@ function resteDe(x: string, saisie: string): boolean {
  */
 export function restants(transmis: readonly string[], texte: string): string[] {
   const t = net(texte);
-  return sansDoublon(
-    transmis.filter((x) => {
-      const n = net(x);
-      return !!n && (t.includes(n) || resteDe(n, t));
-    }),
-  );
+  return transmis.filter((x) => {
+    const n = net(x);
+    return !!n && (t.includes(n) || resteDe(n, t));
+  });
 }
 
 /**
- * Ce que le message déclare à la porte, dans ses bornes. Plus de textes qu'elle n'en admet, ou un texte hors borne : tout le
- * message est déclaré comme transmis (rien n'y compte alors comme les mots du titulaire), plutôt que d'en taire un ou de
- * faire refuser le message.
+ * Une copie d'un texte posé plusieurs fois ne se retrouve plus entière (coupée par la borne, ou retouchée), et il en reste
+ * quelque chose hors des textes que la porte ôtera : ce reste passerait pour les mots du titulaire.
+ */
+function copieEntamee(transmis: readonly string[], texte: string): boolean {
+  const poses = transmis.map(net);
+  const t = net(texte);
+  const reste = sansDoublon(poses).sort((a, b) => b.length - a.length).reduce((r, x) => r.split(x).join("\n"), t);
+  return sansDoublon(poses).some((x) => {
+    // Aucune copie entière : déclaré, le texte ne se retrouve pas, et la porte ne compte déjà aucun mot.
+    const entieres = t.split(x).length - 1;
+    return entieres > 0 && poses.filter((y) => y === x).length > entieres && resteDe(x, reste);
+  });
+}
+
+/**
+ * Ce que le message déclare à la porte, dans ses bornes. Une copie entamée d'un texte posé plusieurs fois, plus de textes
+ * qu'elle n'en admet, ou un texte hors borne : tout le message est déclaré comme transmis (rien n'y compte alors comme les
+ * mots du titulaire), plutôt que d'en taire un ou de faire refuser le message.
  */
 export function aDeclarer(transmis: readonly string[], texte: string): string[] {
   const t = texte.trim();
   const l = t ? restants(transmis, t) : [];
-  const lus = lireTransmis(l);
-  return lus ?? [t];
+  if (copieEntamee(l, t)) return [t];
+  return lireTransmis(sansDoublon(l)) ?? [t];
 }

@@ -5,7 +5,7 @@ import { type AgentVu, COULEUR_CLONE, couleurDe, PREMIER } from "@/lib/clone-age
 import type { Mascotte } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { enteteCompte, useCompteOnglet } from "./compte-onglet";
-import { cleSaisie, oublierBrouillonsPartis } from "./etats";
+import { cleSaisie, cleTransmis, oublierBrouillonsPartis } from "./etats";
 import { VisageClone, visageMascotte } from "./mascotte";
 
 // Les agents du titulaire dans le logiciel (lot A du multi-agents) : la liste lue à la porte par la console
@@ -204,7 +204,7 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
         setAgents((l) => l?.filter((x) => x.id !== id) ?? l);
         // Ce qui lui était écrit ne reste pas, même si la relecture qui suit échoue.
         try {
-          if (compte) sessionStorage.removeItem(cleSaisie(compte, id));
+          if (compte) for (const k of [cleSaisie(compte, id), cleTransmis(compte, id)]) sessionStorage.removeItem(k);
         } catch {
           // le stockage refusé : rien n'y est gardé
         }

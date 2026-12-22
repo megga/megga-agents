@@ -4,6 +4,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { CLE_CIBLE, compteDeLaCible } from "@/lib/clone-cible";
+import { PREMIER } from "@/lib/clone-agents";
 import { oublierRecentes } from "@/lib/clone-recherche";
 import { EVENEMENT_SESSION_EXPIREE } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
@@ -86,6 +87,8 @@ export function oublierBrouillons(s: Onglet, sauf?: string): void {
 
 /** Les brouillons de ce compte pour un agent qui n'est plus dans sa liste (supprimé ici ou ailleurs) ; celui du clone reste. */
 export function oublierBrouillonsPartis(s: Onglet, compte: string, agents: readonly number[]): void {
+  // Le clone est dans toute liste que la porte rend : sans lui, la réponse est abîmée et ne dit rien des agents partis.
+  if (!agents.includes(PREMIER)) return;
   for (let i = s.length - 1; i >= 0; i--) {
     const k = s.key(i);
     const b = brouillonDe(k);

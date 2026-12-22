@@ -128,6 +128,11 @@ describe("le JSON d'avant", () => {
     expect(await envoyer(jeton, "/messages", "a".repeat(4001), [])).toEqual({ statut: 400, corps: { erreur: "texte trop long" } });
     expect((await envoyer(jeton, "/messages", "Bonjour.", [])).statut).toBe(200);
     expect((await envoyer(jeton, "/agents/2/messages", "Bonjour.", [])).statut).toBe(200);
+    // Un formulaire porte ses fins de ligne en CRLF : un saut de ligne pèse une unité, comme en JSON.
+    const plein = `${"mot\n".repeat(999)}fini`;
+    expect(plein.length).toBe(4000);
+    expect((await envoyer(jeton, "/messages", plein.replace(/\n/g, "\r\n"), [])).statut).toBe(200);
+    expect(await envoyer(jeton, "/messages", `${plein}s`.replace(/\n/g, "\r\n"), [])).toEqual({ statut: 400, corps: { erreur: "texte trop long" } });
     expect(await lignes(t, "SELECT COUNT(*) AS n FROM echanges WHERE auteur = 'titulaire' AND pieces IS NOT NULL")).toEqual([{ n: 0 }]);
   });
 });
