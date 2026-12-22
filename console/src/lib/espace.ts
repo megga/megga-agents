@@ -98,3 +98,12 @@ export function phraseManques(message: string): string | null {
   const dite = liste.length > 1 ? `${liste.slice(0, -1).join(", ")} et ${liste.at(-1)}` : liste[0];
   return T.manqueEncore(dite) + (ids.includes("modele") ? ` ${T.modeleDansAccueil}` : "");
 }
+
+/**
+ * Le lien du menu du compte de l'espace : l'administration pour l'équipe de MEGGA ; « Votre clone » pour un client qui a aussi
+ * son clone (docs/clones-et-agents.md, règle 7) ; rien sinon. `administration` : le mot de l'admin, que ce fichier n'importe pas.
+ */
+export function lienDuCompte(megga: boolean, clone: boolean, administration: string): { href: string; texte: string } | undefined {
+  if (megga) return { href: "/admin", texte: administration };
+  return clone ? { href: "/clone", texte: T.votreClone } : undefined;
+}

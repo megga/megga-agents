@@ -192,6 +192,8 @@ export default defineConfig(async () => ({
     setupFiles: ["./test/preparer.ts"],
     include: CHARGE ? ["charge/**/*.test.ts"] : PAIEMENT ? ["test/paiement/**/*.test.ts"] : ["test/**/*.test.ts"],
     exclude: [...configDefaults.exclude, ...(PAIEMENT || CHARGE ? [] : ["test/paiement/**"])],
-    ...(CHARGE ? { testTimeout: 0, hookTimeout: 0 } : {}),
+    // 15 s par essai : les plus longs (c4-plancher, securite) prennent 3 à 4 s dans la CI et passaient les 5 s par défaut
+    // quand la machine est lente (22.12.2026).
+    ...(CHARGE ? { testTimeout: 0, hookTimeout: 0 } : { testTimeout: 15_000 }),
   },
 }));

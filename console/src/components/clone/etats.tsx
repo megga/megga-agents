@@ -45,9 +45,18 @@ export function Squelette({ conversation = false }: { conversation?: boolean }) 
  * déconnexion et à la suppression du compte, pour ne jamais passer au compte suivant.
  */
 export const SAISIE_GARDEE = "clone-saisie";
+/**
+ * La clé du message en cours d'une conversation : celle du clone, ou celle d'un agent (« clone-saisie:12 »). Une par
+ * conversation, pour qu'un message commencé pour un agent ne revienne jamais dans la saisie du clone, ni l'inverse.
+ */
+export const cleSaisie = (agent?: number) => (agent ? `${SAISIE_GARDEE}:${agent}` : SAISIE_GARDEE);
 export function oublierSaisie() {
   try {
-    sessionStorage.removeItem(SAISIE_GARDEE);
+    // Celle du clone et celles de tous les agents.
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const k = sessionStorage.key(i);
+      if (k === SAISIE_GARDEE || k?.startsWith(`${SAISIE_GARDEE}:`)) sessionStorage.removeItem(k);
+    }
     sessionStorage.removeItem("clone-cible");
   } catch {
     // le stockage refusé : rien n'y est gardé

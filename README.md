@@ -8,6 +8,8 @@ La base chez Cloudflare (l'option B ; Neon retiré le 14.12.2026) : [docs/base-c
 
 Clone Agent, le clone IA grand public qui fait à la place de chacun ce qu'il n'aime pas faire : [docs/clone-agent/](docs/clone-agent/README.md) (cadrage, à valider par Julien).
 
+Clones et agents, ce qui les distingue et ce qu'ils gagnent à travailler ensemble : [docs/clones-et-agents.md](docs/clones-et-agents.md).
+
 ## Ce qu'il y a ici
 
 | Dossier | Contenu |

@@ -62,7 +62,7 @@ const TYPO: [string, string, string, string | null, string][] = [
   ["ds-action-14", "500", "1", null, T.continuer],
   ["ds-action-14-forte", "600", "1", null, T.deuxMois],
   ["ds-petit-13", "400", "1,2", null, "WhatsApp"],
-  ["ds-note-13", "400", "1,3", null, "283 spécialistes"],
+  ["ds-note-13", "400", "1,3", null, "283 agents"],
   ["ds-petit-12", "400", "1,2", null, "Nilo"],
 ];
 

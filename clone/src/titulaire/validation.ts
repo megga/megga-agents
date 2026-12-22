@@ -266,9 +266,13 @@ export async function attente(m: Magasin) {
     const entree = objet(await m.d(v.entree_c, "a_valider:entree").catch(() => ""));
     const g = groupe(v.domaine, v.genre);
     if (!surs.has(g)) surs.set(g, sur(m, v.domaine, v.genre));
-    const apercuLu = avecNoms(m, await apercu(m, v.outil, entree, annu, agentDeTache(m, v.tache)).catch((): Apercu => ({ outil: v.outil })), await nomsDe(m, v.noms_c));
+    // Qui a préparé l'action : le clone (1), ou l'agent de la tâche (docs/clones-et-agents.md, règle 5). Son seul identifiant :
+    // l'écran le nomme d'après la liste des agents, et un agent supprimé depuis n'a plus de nom à montrer.
+    const agent = agentDeTache(m, v.tache);
+    const apercuLu = avecNoms(m, await apercu(m, v.outil, entree, annu, agent).catch((): Apercu => ({ outil: v.outil })), await nomsDe(m, v.noms_c));
     l.push({
       id: v.id,
+      agent,
       domaine: v.domaine,
       genre: v.genre,
       outil: v.outil,

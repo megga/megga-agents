@@ -214,6 +214,9 @@ export function etatDe(v: unknown): { pause?: boolean; archive?: boolean } | Ref
   return Object.keys(e).length ? e : { champ: "corps" };
 }
 
+/** L'adresse est-elle celle d'une conversation : celle du clone (/clone), ou celle d'un autre agent (/clone/agents/12) ? */
+export const estConversation = (chemin: string): boolean => chemin === "/clone" || /^\/clone\/agents\/[1-9]\d{0,8}$/.test(chemin);
+
 /** L'identifiant d'un agent dans une adresse (« 12 ») : un entier positif, sans zéro devant. */
 export function idAgent(v: unknown): number | null {
   if (typeof v !== "string" || !/^[1-9]\d{0,8}$/.test(v)) return null;

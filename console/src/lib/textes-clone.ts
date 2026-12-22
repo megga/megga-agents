@@ -200,6 +200,10 @@ export const TC = {
   navigation: "Navigation",
   conversations: "Conversations",
   votreClone: "Votre clone",
+  /** Dans la barre, pour qui a aussi l'agent de son entreprise : le lien vers cet espace (docs/clones-et-agents.md, règle 7 ; proposé le 22.12.2026). */
+  votreEntreprise: "Votre entreprise",
+  /** Sous son visage, dans sa fiche : ce qui le distingue des autres agents (docs/clones-et-agents.md ; proposé le 22.12.2026, à relire par Julien). */
+  cloneFait: "Il a appris de vous.",
   rabattreBarre: "Rabattre la barre",
   ouvrirBarre: "Ouvrir la barre",
   toutesConversations: "Toutes les conversations",
@@ -208,8 +212,10 @@ export const TC = {
     nouvelAgent: "Nouvel agent",
     fermer: "Fermer",
     sonPrenom: "Son prénom",
-    saSpecialite: "Sa spécialité",
-    specialites: "Spécialités",
+    // Ce qu'un agent a appris : son métier, le mot de la Marketplace (docs/clones-et-agents.md, règle 2 ; la toile écrit
+    // « Sa spécialité » et « Spécialités »).
+    saSpecialite: "Son métier",
+    specialites: "Métiers",
     autre: "Autre",
     /** La spécialité d'un agent créé sans en choisir une (la toile, Nouveau : son rôle). */
     generaliste: "Généraliste",
@@ -233,9 +239,16 @@ export const TC = {
     supprimerConfirmer: (prenom: string) => `Supprimer ${prenom} et tout ce qu’il garde\u00A0?`,
     // Les refus de la porte (pas dans la toile : à valider par Julien)
     prenomRefuse: "Prénom refusé.",
-    specialiteRefusee: "Spécialité refusée.",
+    specialiteRefusee: "Métier refusé.",
     imageRefusee: "Image refusée.",
     tropDAgents: (n: number) => `${n} agents au plus.`,
+    // La conversation d'un agent (docs/clones-et-agents.md, lot 2 ; textes proposés le 22.12.2026, à relire par Julien).
+    /** L'annonce pendant qu'il répond, comme « Votre clone écrit ». */
+    ecrit: (prenom: string) => `${prenom} écrit`,
+    /** L'agent de l'adresse n'existe pas, ou plus. */
+    introuvable: "Cet agent n’existe plus.",
+    // Sa fiche : ce qu'il a appris, un métier, là où le clone a appris de vous ; et ce qu'il tient du clone.
+    sait: "Il connaît son métier, et ce que votre clone sait de vous.",
   },
   // Les états communs (toile, Main, réglage « Réseau » ; lot 5 de l'audit)
   chargement: "Chargement",
@@ -361,6 +374,11 @@ export const TC = {
     copier: "Copier",
     telecharger: "Télécharger",
     copie: "Copié",
+    // La réponse d'un agent remise au clone (docs/clones-et-agents.md, levier 2 ; proposé le 22.12.2026, à relire par Julien) :
+    // la ligne du menu, puis ce qui arrive dans la saisie du clone, que le titulaire complète et envoie lui-même.
+    transmettreA: (nom: string) => `Transmettre à ${nom}`,
+    /** L'en-tête de ce qui arrive dans la saisie ; le texte le suit (lib/clone-menu.ts, texteTransmis). */
+    transmis: (prenom: string) => `${prenom} a répondu\u00A0:\n\n`,
   },
   // Le menu d'un agent dans la barre (toile, Rail : menuDe).
   menuRail: {
@@ -395,16 +413,18 @@ export const TC = {
   jeuAucun: "Pas assez de réponses dans votre boîte.",
   // La file « À valider » et le journal (lot C4.1)
   aValider: "À valider",
+  /** Sous l'origine d'une action à valider : qui l'a préparée, le clone ou un agent (proposé le 22.12.2026, à relire par Julien). */
+  preparePar: (prenom: string) => `Préparé par ${prenom}`,
   journal: "Journal",
   // La planche Marketplace (textes de la toile, au signe près).
   marketplace: {
     titre: "Marketplace",
-    compte: (n: number) => `${n} spécialistes`,
+    compte: (n: number) => `${n} agents`,
     chercher: "Chercher un métier",
     domaines: "Domaines",
     tous: "Tous",
     pourVous: "Pour vous",
-    tousSpecialistes: "Tous les spécialistes",
+    tousAgents: "Tous les agents",
     vide: "Aucun métier trouvé",
     ajouter: "Ajouter",
     ouvrir: "Ouvrir",
@@ -934,21 +954,23 @@ export const TC = {
     // « Ajouter », « Autre chose », « Continuer » et « Réessayer » sont ceux qui existent déjà.
     portrait: {
       titre: "[à fournir]",
-      equipe: "[à fournir\u00A0: équipe proposée]",
+      // Les trois textes qui nomment les agents sont proposés le 22.12.2026 (docs/clones-et-agents.md, règle 2 : un seul mot,
+      // « agent ») ; à relire par Julien avec les autres.
+      equipe: "Vos agents",
       taches: "[à fournir\u00A0: tâches repérées]",
       livrable: "[à fournir\u00A0: livrable]",
       vide: "[à fournir\u00A0: contenu]",
       echec: "[à fournir\u00A0: échec]",
       plafond: "[à fournir\u00A0: plafond]",
-      chercher: "[à fournir\u00A0: chercher un spécialiste]",
+      chercher: "Chercher un métier",
       correction: "[à fournir\u00A0: correction du livrable]",
       autre: "[à fournir\u00A0: autre chose]",
-      etapeAgents: "[à fournir\u00A0: étape agents]",
+      etapeAgents: "Vos agents",
       statutEnCours: "[à fournir\u00A0: en cours]",
       statutPret: "[à fournir\u00A0: prêt]",
       statutEchec: "[à fournir\u00A0: échec]",
       statutPlafond: "[à fournir\u00A0: plafond]",
-      statutLimite: "[à fournir\u00A0: limite des spécialistes]",
+      statutLimite: "[à fournir\u00A0: limite des agents]",
     },
   },
   // « Votre essai » (lot 3 de l'audit ; toile O7c-Essai-Offres et T-Essai) : les offres, au mois ou à l'année.

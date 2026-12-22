@@ -149,8 +149,8 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
           Le nom en tête de la fiche, dans la bande que son fond réserve. On le laisse de côté dans un seul cas : la fiche
           du clone, ouverte sur la conversation, où la pastille de l'en-tête vient s'y poser, comme dans la toile
           (.tete-conv au-dessus de .fiche, qui n'écrit pas de nom). Partout ailleurs la fiche le porte elle-même : pour un
-          agent, dont la conversation reste celle du clone, et pour le clone sur un autre écran, car la fiche ne se referme
-          pas quand on change d'écran et qu'aucune pastille ne l'y attend.
+          agent, dont la pastille reste sous la fiche (fil.tsx, EnTeteAgent), et pour le clone sur un autre écran, car la
+          fiche ne se referme pas quand on change d'écran et qu'aucune pastille ne l'y attend.
         */}
         {!(agent.premier && pastilleEnTete) && (
           <div className="ag-qui">
@@ -170,6 +170,8 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
           </svg>
         </button>
         <VisageAgent agent={agent} className="ag-tete size-32" version={versions[agent.id]} />
+        {/* Ce que chacun a appris (docs/clones-et-agents.md) : le clone, de vous ; un autre agent, un métier, et il vous connaît par le clone. */}
+        <p className="ag-fait">{agent.premier ? TC.cloneFait : A.sait}</p>
         <div className="ag-act">
           {!agent.premier && (
             <>

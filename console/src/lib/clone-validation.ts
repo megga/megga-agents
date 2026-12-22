@@ -27,6 +27,8 @@ export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; de?: 
 
 export type Carte = {
   id: number;
+  /** Qui a préparé l'action : 1, le clone ; sinon l'un des agents (docs/clones-et-agents.md, règle 5). Absent d'un clone d'avant. */
+  agent?: number;
   domaine: string;
   genre: string;
   outil: string;
@@ -164,7 +166,8 @@ function causeLue(c: Cause): Cause {
 
 /** Ce que l'écran garde d'une carte de la porte : rien d'autre ne va au navigateur (ni l'entrée brute, ni la raison). */
 export function carte(x: Carte): Carte {
-  return { id: x.id, domaine: x.domaine, genre: x.genre, outil: x.outil, apercu: x.apercu, cause: causeLue(x.cause), motif: x.motif, lot: x.lot, plancher: x.plancher === true, cree: x.cree, expire: x.expire };
+  const agent = Number.isInteger(x.agent) && (x.agent as number) > 0 ? { agent: x.agent as number } : {};
+  return { id: x.id, ...agent, domaine: x.domaine, genre: x.genre, outil: x.outil, apercu: x.apercu, cause: causeLue(x.cause), motif: x.motif, lot: x.lot, plancher: x.plancher === true, cree: x.cree, expire: x.expire };
 }
 
 /** Les résultats d'une action vraiment partie : seuls ceux-là montrent le texte envoyé. */
