@@ -424,3 +424,53 @@ describe("la garde de Mon compte", () => {
     expect(await nom(c.id)).toBe("Chef");
   });
 });
+
+describe("un compte qui a son clone règle son compte dans son clone", () => {
+  // Le client d'une entreprise qui a ouvert son clone (docs/clones-et-agents.md, règle 7). Son prénom change aussi dans
+  // l'instance de son clone, et sa preuve est celle du clone : « Mon compte » de l'espace le refuse, d'un 409 qui dit où
+  // aller, AVANT d'avoir rien écrit. Sans ce refus, Better Auth levait après coup : 500, et une photo rangée sans compte.
+  async function clientAvecClone() {
+    const c = await inscrire("patron@megga.test");
+    await membre(etat.db, { utilisateur: c.id, role: "administration", externe: true, perimetre: ["fleuriste-geneve"] });
+    await prouver(c.cookie);
+    await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't_patron', 'europe', 'x')", c.id);
+    return c;
+  }
+  const refuse = async (r: Response) => {
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ erreur: T.compteDansLeClone });
+  };
+
+  it("son nom, son mot de passe : refusés, rien n'a changé", async () => {
+    const c = await clientAvecClone();
+    await refuse(await appel(changerNom, "PATCH", c.cookie, { nom: "Autre Nom" }));
+    expect(await nom(c.id)).toBe("Chef");
+    await refuse(await appel(changerMotDePasse, "POST", c.cookie, { actuel: "ancien-mot-de-passe", nouveau: "nouveau-mot-de-passe" }));
+    expect(await reussit("patron@megga.test", "ancien-mot-de-passe")).toBe(true);
+    expect(await reussit("patron@megga.test", "nouveau-mot-de-passe")).toBe(false);
+  });
+
+  it("sa photo : refusée avant d'être rangée ; une photo d'avant n'est pas retirée", async () => {
+    const c = await inscrire("patron@megga.test");
+    await membre(etat.db, { utilisateur: c.id, role: "administration", externe: true, perimetre: ["fleuriste-geneve"] });
+    await prouver(c.cookie);
+    // Une photo posée avant d'ouvrir son clone.
+    expect((await appel(poserPhoto, "PUT", c.cookie, photo)).status).toBe(200);
+    const avant = await image(c.id);
+    await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't_patron', 'europe', 'x')", c.id);
+    await refuse(await appel(retirerPhoto, "DELETE", c.cookie));
+    expect(await image(c.id)).toBe(avant);
+    expect(await lirePhoto(etat.db, c.id)).toBeDefined();
+    const autre = { donnees: Buffer.from(Uint8Array.from([...PNG, 1, 2, 3])).toString("base64"), type: "image/png" };
+    await refuse(await appel(poserPhoto, "PUT", c.cookie, autre));
+    expect(await image(c.id)).toBe(avant);
+    expect([...(await lirePhoto(etat.db, c.id))!.octets]).toEqual([...PNG]);
+  });
+
+  it("le même client sans clone garde « Mon compte » dans son espace", async () => {
+    const c = await inscrire("patron@megga.test");
+    await membre(etat.db, { utilisateur: c.id, role: "administration", externe: true, perimetre: ["fleuriste-geneve"] });
+    expect((await appel(changerNom, "PATCH", c.cookie, { nom: "Camille Dupont" })).status).toBe(200);
+    expect(await nom(c.id)).toBe("Camille Dupont");
+  });
+});

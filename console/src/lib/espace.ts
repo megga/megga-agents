@@ -100,8 +100,9 @@ export function phraseManques(message: string): string | null {
 }
 
 /**
- * Le lien du menu du compte de l'espace : l'administration pour l'équipe de MEGGA ; « Votre clone » pour un client qui a aussi
- * son clone (docs/clones-et-agents.md, règle 7) ; rien sinon. `administration` : le mot de l'admin, que ce fichier n'importe pas.
+ * Le lien du menu du compte de l'espace : l'administration pour l'équipe de MEGGA ; « Votre clone » pour un client qui a son
+ * clone, ou qui peut l'ouvrir depuis ce compte (docs/clones-et-agents.md, règle 7 : /clone le mène alors à « Presque fini ») ;
+ * rien sinon. `administration` : le mot de l'admin, que ce fichier n'importe pas.
  */
 export function lienDuCompte(megga: boolean, clone: boolean, administration: string): { href: string; texte: string } | undefined {
   if (megga) return { href: "/admin", texte: administration };

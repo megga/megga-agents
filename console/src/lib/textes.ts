@@ -21,6 +21,8 @@ export const T = {
   pasDeCompte: "Pas encore de compte ?",
   /** Dans le menu du compte de l'espace d'une entreprise, pour qui a aussi son clone (docs/clones-et-agents.md, règle 7 ; proposé le 22.12.2026). */
   votreClone: "Votre clone",
+  /** « Mon compte » de l'espace, pour un compte qui a son clone : son nom, sa photo, son mot de passe se règlent là-bas (proposé le 22.12.2026). */
+  compteDansLeClone: "Ce réglage se change dans votre clone.",
   dejaUnCompte: "Déjà un compte ?",
   erreurIdentifiants: "E-mail ou mot de passe incorrect.",
   erreurDejaInscrit: "Cet e-mail a déjà un compte.",

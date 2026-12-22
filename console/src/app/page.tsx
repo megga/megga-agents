@@ -23,14 +23,16 @@ export default async function Accueil() {
   if (codeMailAttendu(s)) redirect(app ? versConsole(PAGE_CODE_MAIL, h) : PAGE_CODE_MAIL);
   // Membre de l'admin : exactement ceux à qui /admin s'ouvre (gardePage), pour que le menu ne mène jamais à une page 404.
   const b = await pret();
+  const acces = await accesDe(b, s.user);
+  // Un client (externe, une seule entreprise) : l'espace de son entreprise, sur app.megga.ai, comme depuis /admin. Qu'il ait
+  // ou non son clone (docs/clones-et-agents.md, règle 7) : il arrive là où il arrivait, et « Votre clone » l'y attend dans le
+  // menu du compte. Sinon, un clone ouvert sans finir ses premiers pas l'enfermerait dans un écran sans retour vers son espace.
+  const espace = acces ? espaceDArrivee(acces) : null;
+  if (espace) redirect(versApp(espace, h));
   // Le titulaire d'un clone : son clone, sur l'espace client.
   if (await cloneDe(b, s.user.id)) redirect(versApp("/clone", h));
   // Un compte né de Google, Microsoft ou Apple, pas encore fini : « Presque fini ».
   if (await attenteDe(b, s.user.id)) redirect(versApp("/clone/inscription", h));
-  const acces = await accesDe(b, s.user);
-  // Un client (externe, une seule entreprise) : l'espace de son entreprise, sur app.megga.ai, comme depuis /admin.
-  const espace = acces ? espaceDArrivee(acces) : null;
-  if (espace) redirect(versApp(espace, h));
   // Sur l'espace client, qui n'y a pas d'espace va à l'admin, sur console.megga.ai.
   if (app) redirect(versConsole("/admin", h));
   if (!serveurAgents()) redirect("/admin");
