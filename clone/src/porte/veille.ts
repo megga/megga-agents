@@ -109,6 +109,12 @@ export function dernierSigne(l: Repere): number {
  */
 export const effacementLe = (l: Repere): number => moisApres(dernierSigne(l), EFFACEMENT_MOIS);
 
+/**
+ * La date que les deux e-mails (la veille, puis les onze mois) disent : douze mois après le dernier signe de vie, et au moins un
+ * mois après l'e-mail. Un passage ouvert tard, sur un compte absent depuis plus d'un an, n'annonce jamais une date passée.
+ */
+export const annonceLe = (l: Repere, maintenant: number): number => Math.max(effacementLe(l), moisApres(maintenant, 1));
+
 /** Ce compte entre-t-il en veille à `maintenant` ? Tout ce que l'annuaire seul peut dire ; Stripe et l'instance suivent. */
 export function entreEnVeille(l: LigneVeille, maintenant: number): boolean {
   if (!concerne(l) || depuisLe(l) > maintenant) return false;
@@ -252,7 +258,7 @@ async function poser(env: Env, l: LigneVeille, maintenant: number, r: Rapport): 
   let issue: "envoye" | "deja" | "refuse" | "echec";
   try {
     const moi = await instanceDe(env, l.id, l.zone);
-    issue = await moi.avisVeille({ sansLe: depuisLe(l), effacementLe: effacementLe(l), jamais: l.sans_le === null });
+    issue = await moi.avisVeille({ sansLe: depuisLe(l), effacementLe: annonceLe(l, maintenant), jamais: l.sans_le === null });
   } catch {
     issue = "echec";
   }

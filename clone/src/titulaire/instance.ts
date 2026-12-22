@@ -365,7 +365,9 @@ export class Titulaire extends DurableObject<Env> {
   async avisVeille(p: { sansLe: number; effacementLe: number; jamais: boolean }): Promise<"envoye" | "deja" | "refuse" | "echec"> {
     return this.enSerie(async () => {
       const m = this.m;
-      m.titulaire;
+      // Une naissance interrompue (la ligne de l'annuaire sans son instance) : un refus, pas un échec. Cinq échecs de suite
+      // arrêteraient le passage pour tous les autres.
+      if (!m.brut("titulaire")) return "refuse";
       if (!Number.isInteger(p.sansLe) || !Number.isInteger(p.effacementLe) || p.effacementLe <= p.sansLe) throw new Error("veille : dates invalides");
       if (abonnement.etat(m) !== "sans" || (p.jamais && !abonnement.jamaisAbonne(m))) return "refuse";
       // L'avis retenu porte la fin d'abonnement et l'instant annoncé : l'effacement, quand il viendra, ne pourra jamais

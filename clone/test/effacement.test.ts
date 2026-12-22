@@ -4,8 +4,8 @@
 
 import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { annonceLe, avisLe, doitAvertir, type LigneAvis, modeAvis, passage } from "../src/porte/effacement";
-import { effacementLe } from "../src/porte/veille";
+import { avisLe, doitAvertir, type LigneAvis, modeAvis, passage } from "../src/porte/effacement";
+import { annonceLe, effacementLe } from "../src/porte/veille";
 import type { Env } from "../src/env";
 import { CRON_AVIS } from "../src/porte/effacement";
 import { CRON_VEILLE } from "../src/porte/veille";
@@ -135,6 +135,9 @@ describe("la règle de l'avis des onze mois", () => {
     expect(modeAvis({ VEILLE: "ouverte" } as Env)).toBe("fermee");
     expect(modeAvis({ AVIS_EFFACEMENT: "a-vide" } as Env)).toBe("a-vide");
     expect(modeAvis({ AVIS_EFFACEMENT: "ouverte" } as Env)).toBe("ouverte");
+    // L'ouvrir est une décision de Julien (docs/clone-agent/26-paiement.md) : ces deux lignes changent avec elle.
+    expect(wrangler).toMatch(/"AVIS_EFFACEMENT": "fermee"/);
+    expect(wrangler).toMatch(/"VEILLE": "a-vide"/);
   });
 });
 

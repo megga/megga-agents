@@ -7,8 +7,8 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../../src/porte/instances";
-import { annonceLe, avisLe, passage } from "../../src/porte/effacement";
-import { effacementLe, passage as passageVeille } from "../../src/porte/veille";
+import { avisLe, passage } from "../../src/porte/effacement";
+import { annonceLe, effacementLe, passage as passageVeille } from "../../src/porte/veille";
 import { moisApres } from "../../src/porte/stripe";
 import { hmac } from "../../src/titulaire/chiffrement";
 import { dateFr, francais } from "../../commun/courriels";

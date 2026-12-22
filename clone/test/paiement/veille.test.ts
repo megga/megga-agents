@@ -6,7 +6,7 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../../src/porte/instances";
-import { effacementLe, passage } from "../../src/porte/veille";
+import { annonceLe, effacementLe, passage } from "../../src/porte/veille";
 import { hmac } from "../../src/titulaire/chiffrement";
 import { dateFr, francais } from "../../commun/courriels";
 
@@ -347,6 +347,35 @@ describe("la veille d'un compte né en paiement réel et jamais abonné", () => 
     await vieillir(t.titulaire, 400, 31);
     await env.ANNUAIRE.prepare("UPDATE titulaires SET cree_le = ? WHERE id = ?").bind(cree_le, t.titulaire).run();
     expect((await passage(env, Date.now(), "ouverte")).veilles).toEqual([t.titulaire]);
+    expect(await veilles()).toHaveLength(1);
+  });
+
+  it("la veille ouverte tard, sur un compte absent depuis plus d'un an : la date annoncée est dans un mois, jamais passée", async () => {
+    const t = await inscrire();
+    await vieillir(t.titulaire, 400);
+    const { cree_le } = (await env.ANNUAIRE.prepare("SELECT cree_le FROM titulaires WHERE id = ?").bind(t.titulaire).first<Json>())!;
+    const maintenant = Date.now();
+    const signe = { sans_le: null, cree_le, vu_le: null };
+    expect(effacementLe(signe)).toBeLessThan(maintenant);
+    expect((await passage(env, maintenant, "ouverte")).veilles).toEqual([t.titulaire]);
+    const dans = annonceLe(signe, maintenant);
+    expect(dans).toBeGreaterThan(maintenant + 27 * JOUR);
+    const [avis] = await veilles();
+    expect(JSON.stringify(avis)).toContain(JSON.stringify(francais(`garde tout jusqu'au ${dateFr(new Date(dans), "Europe/Zurich")}.`)).slice(1, -1));
+  });
+
+  it("des naissances interrompues (la ligne de l'annuaire sans son instance) : refusées, le passage continue pour les autres", async () => {
+    // Le départ fixé au début et ces identifiants en tête : elles passent avant le compte sain.
+    const orphelines = [1, 2, 3, 4, 5, 6].map((n) => `t_${String(n).padStart(32, "0")}`);
+    for (const id of orphelines) {
+      await env.ANNUAIRE.prepare("INSERT INTO titulaires (id, empreinte_courriel, pays, zone, offre, statut, cree_le) VALUES (?, ?, 'CH', 'europe', 'aucune', 'sans', ?)").bind(id, `orpheline-${id}`, Date.now() - 31 * JOUR).run();
+    }
+    const t = await inscrire();
+    await vieillir(t.titulaire, 31);
+    const r = await passage(env, Date.now(), "ouverte", "");
+    expect(r).toMatchObject({ examines: 7, veilles: [t.titulaire], echecs: [] });
+    expect(r.refuses).toEqual(orphelines);
+    for (const id of orphelines) expect((await ligne(id)).veille_le).toBeNull();
     expect(await veilles()).toHaveLength(1);
   });
 

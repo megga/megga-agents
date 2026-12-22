@@ -66,9 +66,9 @@ L'ordre d'ouverture, chaque étape avec l'accord de Julien :
 2. `VEILLE` à `a-vide` (posé le 22.12.2026), la liste lue, puis `ouverte`. À vide, le passage ne demande rien aux instances : la liste peut nommer des comptes que la leur refusera ensuite (un accès offert puis retiré).
 3. `AVIS_EFFACEMENT` à `a-vide`, puis `ouverte`. Il ne regarde que les comptes en veille depuis une semaine au moins.
 4. Dans la console, `FERMETURE_EFFACES` à `a-vide`, puis `ouverte` (par Thomas) : elle ferme l'adresse et la connexion des comptes que le clone a effacés, ce que la porte ne peut pas faire. Elle se lit par `GET /api/admin/clones/effaces`, vide tant que rien n'est effacé, et se change par un déploiement de la console.
-5. `EFFACEMENT` à `a-vide`, longtemps, la liste et les raisons des refus lues, puis `ouverte`. Un effacement ne revient pas.
+5. `EFFACEMENT` à `a-vide`, longtemps, la liste et les raisons des refus lues, puis `ouverte`. Un effacement ne revient pas. Avant de l'ouvrir, régler `LOT_EFFACEMENT` : le passage examine 20 comptes par jour, refus compris, et chaque inscription restée sans abonnement finit par y entrer. Au-delà de 20 échéances par jour, des comptes restent après la date que leur e-mail annonce ; `lotPlein` le dit dans le rapport.
 
-Un passage refermé ne fait plus rien dès le lendemain. Un effacement déjà décidé et interrompu ne se finit qu'avec `EFFACEMENT` à `ouverte` ; la liste du passage à vide le montre (`aFinir`).
+Un passage refermé ne fait plus rien dès le lendemain, sauf une réouverture : un compte que l'effacement avait fermé sans l'avoir encore décidé (`a-relire`) est rendu à la personne, même avec `EFFACEMENT` à `fermee` ou `a-vide`. Un effacement déjà décidé et interrompu ne se finit qu'avec `EFFACEMENT` à `ouverte` ; la liste du passage à vide le montre (`aFinir`).
 
 ## Le contrat pour la console
 

@@ -71,7 +71,7 @@ const JOUR = 86_400_000;
 const EFFACEMENT_JOURS_AU_MOINS = 360;
 /** Le tri de l'annuaire sur l'avis : un mois dure au moins 28 jours ; seul `doitEffacer` décide. */
 const AVIS_AU_MOINS_JOURS = 28;
-/** Un mois au moins entre l'avis et l'effacement (la date annoncée l'est toujours : src/porte/effacement.ts, annonceLe). */
+/** Un mois au moins entre l'avis et l'effacement (la date annoncée l'est toujours : src/porte/veille.ts, annonceLe). */
 const AVIS_AVANT_EFFACEMENT_MOIS = 1;
 /**
  * Les comptes examinés au plus par passage : une lecture chez Stripe chacun, et pour chaque effacement une dizaine d'appels de

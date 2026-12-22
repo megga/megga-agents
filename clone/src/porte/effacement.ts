@@ -38,6 +38,7 @@ import { instanceDe } from "./instances";
 import { cleEnOrdre, modeVoulu, moisApres, PanneStripe } from "./stripe";
 import {
   abonnementsDe,
+  annonceLe,
   BLOQUANTS,
   COLONNES as COLONNES_VEILLE,
   CONCERNE,
@@ -83,10 +84,6 @@ export type LigneAvis = LigneVeille & { avis_effacement_le: number | null };
 
 /** Le jour de l'avis : onze mois après le dernier signe de vie. */
 export const avisLe = (l: Repere): number => moisApres(dernierSigne(l), AVIS_MOIS);
-
-/** La date annoncée : douze mois après le dernier signe de vie, et au moins un mois après l'avis. */
-export const annonceLe = (l: Repere, maintenant: number): number =>
-  Math.max(effacementLe(l), moisApres(maintenant, 1));
 
 /** Ce compte doit-il recevoir l'avis à `maintenant` ? Tout ce que l'annuaire seul peut dire ; Stripe et l'instance suivent. */
 export function doitAvertir(l: LigneAvis, maintenant: number): boolean {
