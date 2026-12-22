@@ -50,7 +50,7 @@ export type CauseLisible =
   | { genre: "regle" };
 
 /** Le nom de chaque adresse confirmée du portrait. */
-async function annuaire(m: Magasin): Promise<Map<string, string>> {
+export async function annuaire(m: Magasin): Promise<Map<string, string>> {
   const a = new Map<string, string>();
   // Les personnes confirmées seulement : un nom tiré d'un mail reçu est écrit par son expéditeur. La première gagne.
   for (const p of m.sql<{ nom_c: string; courriel_c: string | null }>("SELECT nom_c, courriel_c FROM personnes WHERE courriel_c IS NOT NULL AND confirme = 1 ORDER BY id")) {
@@ -66,7 +66,7 @@ const nomme = (adresse: string, annu: Map<string, string>): Contact => ({ adress
  * L'expéditeur d'un mail, « Julie Martin <julie@x.fr> » ou « julie@x.fr » : l'adresse, et le nom confirmé du portrait, sinon
  * aucun. Jamais le nom écrit dans le champ : l'expéditeur l'écrit comme il veut (« Votre banque »). Sans adresse lisible, vide.
  */
-const contact = (champ: string, annu: Map<string, string>): Contact => nomme(adresseExpediteur(champ) ?? "", annu);
+export const contact = (champ: string, annu: Map<string, string>): Contact => nomme(adresseExpediteur(champ) ?? "", annu);
 /** Un destinataire ou un invité, de même : son champ a passé moteur.adresseSeule avant d'être proposé. */
 const destinataire = (champ: string, annu: Map<string, string>): Contact => nomme(adresseSeule(champ) ?? champ.trim(), annu);
 

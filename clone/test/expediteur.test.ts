@@ -1,4 +1,4 @@
-// L'expéditeur d'un mail, du fournisseur à la carte « À valider » et au Journal : un nom affiché très long, écrit par
+// L'expéditeur d'un mail, du fournisseur à la carte « À valider », au Journal, aux brouillons et au jeu : un nom affiché très long, écrit par
 // l'expéditeur, ne fait pas disparaître sa vraie adresse et ne se montre jamais à sa place.
 
 import { env } from "cloudflare:test";
@@ -76,6 +76,40 @@ describe("la carte et le Journal montrent la vraie adresse", () => {
   ])("%s", async (_cas, de, attendu) => {
     const t = await inscrire(`expediteur-${crypto.randomUUID().slice(0, 8)}@exemple.fr`);
     expect(await montre(t, await mailGarde(t.titulaire, de))).toEqual(attendu);
+  });
+});
+
+/** Le même mail, avec son brouillon à voir, et un tour du jeu prêt à jouer. */
+async function brouillonEtTour(titulaire: string, de: string) {
+  const mail = await mailGarde(titulaire, de);
+  await dans(titulaire, async (m) => {
+    const t = Date.now();
+    m.sql("INSERT INTO brouillons (mail, texte_c, cree_le, maj_le) VALUES (?, ?, ?, ?)", mail, await m.c("Bonjour,", "brouillons:texte"), t, t);
+    m.sql("INSERT INTO jeu_parties (cree_le) VALUES (?)", t);
+    m.sql(
+      "INSERT INTO jeu_tours (partie, rang, fil, envoye, etat, de_c, sujet_c, recu_c, a_c, b_c, vrai, cree_le, pret_le) VALUES (?, 1, 'f', 'e', 'pret', ?, ?, ?, ?, ?, 'a', ?, ?)",
+      m.dernier(), await m.c(de, "jeu:de"), await m.c("Votre compte", "jeu:sujet"), await m.c("Bonjour", "jeu:recu"), await m.c("Oui.", "jeu:a"), await m.c("Non.", "jeu:b"), t, t,
+    );
+  });
+}
+
+describe("les brouillons et le jeu montrent la vraie adresse, comme la carte", () => {
+  it.each([
+    ["une adresse écrite dans le nom", `"${FAUSSE}" <${VRAIE}>`, { de: VRAIE, nom: null }],
+    ["un nom que le titulaire n'a pas confirmé", "Paul Durand <paul@x.fr>", { de: "paul@x.fr", nom: null }],
+    ["un nom confirmé, celui du portrait", `"${FAUSSE}" <Julie@x.fr>`, { de: "julie@x.fr", nom: "Julie Martin" }],
+    ["un champ sans adresse", "Votre banque", { de: "", nom: null }],
+  ])("%s", async (_cas, champ, attendu) => {
+    const t = await inscrire(`expediteur-${crypto.randomUUID().slice(0, 8)}@exemple.fr`);
+    await dans(t.titulaire, async (m) => {
+      for (const [nom, courriel, confirme] of [["Julie Martin", "julie@x.fr", 1], ["Paul Durand", "paul@x.fr", 0]] as const)
+        m.sql("INSERT INTO personnes (nom_c, courriel_c, source, confirme, cree_le) VALUES (?, ?, 'accueil', ?, 0)", await m.c(nom, "personnes:nom"), await m.c(courriel, "personnes:courriel"), confirme);
+    });
+    await brouillonEtTour(t.titulaire, champ);
+    expect((await appel("/brouillons", t.jeton)).corps).toEqual([expect.objectContaining({ ...attendu, sujet: "Votre compte", texte: "Bonjour," })]);
+    const tour = expect.objectContaining({ ...attendu, sujet: "Votre compte", recu: "Bonjour" });
+    expect((await appel("/jeu", t.jeton)).corps.tour).toEqual(tour);
+    expect((await appel("/jeu/tour", t.jeton, {})).corps.tour).toEqual(tour);
   });
 });
 
