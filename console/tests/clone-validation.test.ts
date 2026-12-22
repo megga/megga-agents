@@ -119,6 +119,21 @@ describe("les routes de la file et du journal", () => {
     expect(await (await file(ecrit({ geste: "oui", id: 1 }))).json()).toEqual({ erreur: TC.enPause });
   });
 
+  it("la proposition d'un agent en pause ou archivé (lot M1 de la barre) : 409, et lequel", async () => {
+    porte.statut = 409;
+    for (const [erreur, repos] of [["agent en pause : rien ne part", "pause"], ["agent archivé : rien ne part", "archive"]]) {
+      porte.reponse = { erreur };
+      for (const c of [{ geste: "oui", id: 1 }, { geste: "modifier", id: 1, corps: "Bonjour Julie." }]) {
+        const r = await file(ecrit(c));
+        expect(r.status).toBe(409);
+        expect(await r.json()).toEqual({ erreur: TC.erreurGenerale, repos });
+      }
+    }
+    // Un autre refus 409 de la porte reste une panne.
+    porte.reponse = { erreur: "autre chose" };
+    expect((await file(ecrit({ geste: "oui", id: 1 }))).status).toBe(503);
+  });
+
   it("le lot : les ids vus, un genre ; seulement le nombre fait et écarté en retour", async () => {
     porte.reponse = { valides: [1, 2], ecartes: [3] };
     const r = await file(ecrit({ geste: "lot", domaine: "mails", genre: "agir", ids: [1, 2, 3] }));

@@ -114,9 +114,9 @@ describe("l'écran", () => {
 
   it("montre « Ouvrir » pour un spécialiste déjà dans l'équipe, « Ajouter » pour les autres", () => {
     const agents: AgentVu[] = [
-      { id: 1, premier: true, prenom: "Zephi", specialite: null, couleur: null, image: null },
-      { id: 2, premier: false, prenom: "Gardien de marque", specialite: { catalogue: "design-brand-guardian", nom: "Gardien de marque" }, couleur: null, image: null },
-      { id: 3, premier: false, prenom: "Mimo", specialite: { libre: "Comptable" }, couleur: null, image: null },
+      { id: 1, premier: true, prenom: "Zephi", specialite: null, couleur: null, image: null, pause: false, archive: false },
+      { id: 2, premier: false, prenom: "Gardien de marque", specialite: { catalogue: "design-brand-guardian", nom: "Gardien de marque" }, couleur: null, image: null, pause: false, archive: false },
+      { id: 3, premier: false, prenom: "Mimo", specialite: { libre: "Comptable" }, couleur: null, image: null, pause: false, archive: false },
     ];
     const h = rendre(agents);
     expect(h.split(`>${TC.marketplace.ouvrir}</a>`).length - 1).toBe(1);

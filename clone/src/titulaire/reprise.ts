@@ -450,14 +450,28 @@ export async function etatQuestion(m: Magasin, tache: string, rang: number): Pro
  * l'agent) sont closes, « remplacee » ; la demande neuve part avec le fil récent, qui montre la question.
  */
 export async function fermerQuestions(m: Magasin, agent: number): Promise<void> {
+  fermerLues(m, await questionsOuvertes(m, agent));
+}
+
+/**
+ * Les demandes de cet agent dont la reprise attend la réponse à une question, lues sans rien fermer : une demande d'un agent
+ * les ferme seulement quand elle part (agents.ts, demander ; refusée avant, sa question reste ouverte).
+ */
+export async function questionsOuvertes(m: Magasin, agent: number): Promise<string[]> {
+  const taches: string[] = [];
   await sansEchec(m, async () => {
     const lignes = m.sql<Ligne>(
       `SELECT r.* FROM reprises r JOIN taches t ON t.id = r.tache WHERE r.etat = 'attend' AND ${agent === 1 ? "(t.agent IS NULL OR t.agent = 1)" : "t.agent = ?"}`,
       ...(agent === 1 ? [] : [agent]),
     );
-    // L'abandon relu sur la ligne qui attend encore : un choix accepté pendant le déchiffrement n'est pas jeté.
-    for (const l of lignes) if ((await lireAttend(m, l).catch(() => null))?.question) abandonnerSiAttend(m, l.tache, "remplacee");
+    for (const l of lignes) if ((await lireAttend(m, l).catch(() => null))?.question) taches.push(l.tache);
   });
+  return taches;
+}
+
+/** Fermer les questions lues (questionsOuvertes), relu sur la ligne qui attend encore : un choix accepté entre-temps n'est pas jeté. */
+export function fermerLues(m: Magasin, taches: readonly string[]): void {
+  for (const t of taches) abandonnerSiAttend(m, t, "remplacee");
 }
 
 /** Pour l'export du titulaire : ses reprises, sans leur état ni leur fil. */
