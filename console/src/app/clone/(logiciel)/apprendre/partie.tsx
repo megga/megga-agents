@@ -4,7 +4,7 @@ import { type CSSProperties, useCallback, useEffect, useRef, useState } from "re
 import { enteteCompte } from "@/components/clone/compte-onglet";
 import { VisageClone } from "@/components/clone/mascotte";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { type EtatJeu, nomDe, type TourJeu } from "@/lib/clone-accueil";
+import { type EtatJeu, expediteur, type TourJeu } from "@/lib/clone-accueil";
 import { type EtatApprentissage, fine } from "@/lib/clone-apprentissage";
 import { TC } from "@/lib/textes-clone";
 import { CONTOUR, PLEIN } from "../gestes";
@@ -199,9 +199,9 @@ export function Partie({ etat, depart, fermer, relire }: { etat: EtatApprentissa
               <span className={TAG}>{TC.jeu}</span>
               <div className="flex flex-col gap-0.5 rounded-2xl bg-c-fond px-4 py-3.5">
                 <b className="text-[15px] font-medium leading-[21px]">{fine(tour.sujet)}</b>
-                {nomDe(tour.de) && (
+                {expediteur(tour) && (
                   <span className="text-[13px] leading-[18px] text-c-texte-3" data-testid="expediteur">
-                    {nomDe(tour.de)}
+                    {expediteur(tour)}
                   </span>
                 )}
                 <p className="m-0 mt-1.5 text-[14.5px] leading-[22px] whitespace-pre-line">{fine(tour.recu)}</p>

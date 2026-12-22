@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { BOUTON2_FEN } from "@/components/clone/styles";
-import { type Brouillon, nomDe } from "@/lib/clone-accueil";
+import { type Brouillon, expediteur } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
 import { cadre, ETEINT, OCCUPE, OCCUPE_LIEN, PLEIN, poster } from "../gestes";
 
@@ -74,9 +74,9 @@ export function CarteBrouillon({ brouillon: b, relire }: { brouillon: Brouillon;
     <div className={cadre} data-testid={`brouillon-${b.id}`}>
       <div className="flex flex-col gap-0.5">
         <b className="min-w-0 truncate text-[15px] font-medium">{b.sujet}</b>
-        {nomDe(b.de) && (
+        {expediteur(b) && (
           <span className="min-w-0 truncate text-[14px] text-c-texte-2" data-testid="expediteur">
-            {nomDe(b.de)}
+            {expediteur(b)}
           </span>
         )}
       </div>

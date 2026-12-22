@@ -21,6 +21,7 @@ import { contientSecret } from "./secrets";
 import { ADRESSE_OU_LIEN, injonction, normal } from "./extraction";
 import { arrete } from "./abonnement";
 import { adresse, preferenceConnue } from "./apprendre";
+import { annuaire, contact } from "./validation";
 
 export const TOURS = 5;
 /** Les parties qu'on peut commencer par jour (chacune fait écrire cinq réponses au clone, offertes). */
@@ -52,8 +53,11 @@ function bornerRemarques(m: Magasin): void {
 
 type Raison = "compte" | "aucun" | "panne" | "pause" | "plafond" | "limite";
 
-/** numero : le tour, parmi ceux qui se jouent vraiment (un fil passé ne compte pas) ; total, dans partie. */
-export type TourMontre = { id: number; rang: number; numero: number; de: string; sujet: string; recu: string; a: string; b: string };
+/**
+ * numero : le tour, parmi ceux qui se jouent vraiment (un fil passé ne compte pas) ; total, dans partie. de et nom : comme
+ * un brouillon (premier.Brouillon).
+ */
+export type TourMontre = { id: number; rang: number; numero: number; de: string; nom: string | null; sujet: string; recu: string; a: string; b: string };
 export type EtatJeu = {
   partie: { id: number; tours: number; trompes: number; finie: boolean; total: number } | null;
   tour: TourMontre | null;
@@ -248,11 +252,13 @@ async function montrer(m: Magasin, id: number): Promise<TourMontre> {
     "SELECT rang, partie, de_c, sujet_c, recu_c, a_c, b_c FROM jeu_tours WHERE id = ?",
     id,
   )[0];
+  const de = contact(await m.d(t.de_c, "jeu:de"), await annuaire(m));
   return {
     id,
     rang: t.rang,
     numero: m.compte("SELECT COUNT(*) AS n FROM jeu_tours WHERE partie = ? AND etat = 'joue'", t.partie) + 1,
-    de: await m.d(t.de_c, "jeu:de"),
+    de: de.adresse,
+    nom: de.nom,
     sujet: await m.d(t.sujet_c, "jeu:sujet"),
     recu: await m.d(t.recu_c, "jeu:recu"),
     a: await m.d(t.a_c, "jeu:a"),
