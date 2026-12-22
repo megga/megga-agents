@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { after } from "next/server";
 import { MOT_DE_PASSE_MAX, MOT_DE_PASSE_MIN } from "@/lib/admin/compte";
 import { origineAdmise } from "@/lib/admin/garde";
+import { noter } from "@/lib/admin/journal";
 import { accesDe } from "@/lib/admin/membres";
 import { TA } from "@/lib/admin/textes";
 import { auth } from "@/lib/auth";
@@ -19,7 +20,7 @@ import { TC } from "@/lib/textes-clone";
 //   5 demandes par heure et par adresse IP, et par courriel, comme à l'inscription.
 // - « changer » : le code, puis le nouveau mot de passe. Better Auth le pose (/reset-password, appelé ici seulement, avec un
 //   jeton d'une minute créé après le bon code) et ferme toutes les sessions ; la porte révoque les siennes (lib/auth.ts).
-//   L'activité du clone, s'il y en a un, le note, et un courriel prévient l'adresse du compte. La double authentification et
+//   L'activité du clone, s'il y en a un, et le journal de l'admin, pour un client d'entreprise, le notent ; un courriel prévient l'adresse du compte. La double authentification et
 //   les clés d'accès ne changent pas : la connexion suivante les demande toujours.
 // Les codes suivent les règles de celui de l'inscription (lib/clone-code.ts), liés au compte et à son adresse.
 
@@ -42,6 +43,16 @@ async function parIci(b: Base, u: Compte): Promise<boolean> {
   const clone = await cloneDe(b, u.id);
   const acces = await accesDe(b, u);
   return (!!clone && cloneBranche()) || !!acces?.externe;
+}
+
+/** Au journal de l'admin, comme le changement depuis « Mon compte », pour qui a une place. Une panne ne défait rien. */
+async function noterAuJournal(b: Base, u: Compte, ville?: string): Promise<void> {
+  try {
+    if (!(await accesDe(b, u))) return;
+    await noter(b, { qui: u.id, courriel: u.email, action: "compte.motDePasse", cible: null, resultat: "ok", detail: { moyen: TA.codeMailTitre, ...(ville ? { ville } : {}) } });
+  } catch (e) {
+    console.error("journal du mot de passe oublié :", e instanceof Error ? e.message : "panne");
+  }
 }
 
 export async function POST(requete: Request): Promise<Response> {
@@ -94,7 +105,9 @@ export async function POST(requete: Request): Promise<Response> {
       console.error("mot de passe oublié :", e instanceof Error ? e.message : "panne");
       return refus(503, TC.erreurGenerale);
     }
-    await noterActivite(b, compte.id, "mot_de_passe_oublie", contexteDe(requete.headers));
+    const lieu = contexteDe(requete.headers);
+    await noterActivite(b, compte.id, "mot_de_passe_oublie", lieu);
+    await noterAuJournal(b, compte, lieu.ville);
     // « Votre mot de passe a changé » (s-mdp), dans le thème du compte ; « Contacter le support » mène au support du gabarit.
     const quand = momentCourriel();
     void themeCourrielDuCompte(b, compte.id)

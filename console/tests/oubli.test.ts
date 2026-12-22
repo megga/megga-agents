@@ -177,6 +177,23 @@ describe("qui passe par ici", () => {
     expect(await etat.db.tous("SELECT id FROM clone_activite_attente")).toEqual([]);
   });
 
+  it("au journal de l'admin pour un client d'entreprise, sans code ni mot de passe ; rien pour un titulaire seul, ni pour un code faux", async () => {
+    const lignes = () => etat.db.tous<{ detail: string }>("SELECT courriel, resultat, detail FROM admin_journal WHERE qui = ? AND action = 'compte.motDePasse'", id);
+    const { id } = await inscrire();
+    await demander();
+    expect((await changer(await codeRecu())).status).toBe(204);
+    expect(await lignes()).toEqual([]);
+    await placer(id, CLIENT);
+    await demander();
+    const code = await codeRecu();
+    expect((await changer(code === "000000" ? "111111" : "000000")).status).toBe(400);
+    expect(await lignes()).toEqual([]);
+    expect((await changer(code)).status).toBe(204);
+    const l = await lignes();
+    expect(l).toMatchObject([{ courriel: COURRIEL, resultat: "ok" }]);
+    expect(JSON.parse(l[0].detail)).toEqual({ moyen: TA.codeMailTitre });
+  });
+
   it("un client d'entreprise, la porte du clone pas branchée : comme avec elle ; un titulaire seul : la même réponse, rien ne part", async () => {
     vi.stubEnv("CLONE_URL", "");
     const { id } = await inscrire();
