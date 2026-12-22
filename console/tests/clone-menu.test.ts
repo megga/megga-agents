@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lignesDeCarte, lignesDeFait, lignesDeRoutine, lignesDuMessage, textesMenuJournal, lignesDuRail, type LigneMenu, placer, sansTraitsVides, texteTransmis } from "@/lib/clone-menu";
+import { borner, lignesDeCarte, lignesDeFait, lignesDeRoutine, lignesDuMessage, textesMenuJournal, lignesDuRail, type LigneMenu, placer, sansTraitsVides, texteTransmis } from "@/lib/clone-menu";
 import { TC } from "@/lib/textes-clone";
 
 const lib = (l: LigneMenu[]) => l.map((x) => ("sep" in x ? "—" : x.lib));
@@ -68,13 +68,39 @@ describe("le menu du clic droit (toile, Main : ouvrirMenu, placerMenu, menuMsg)"
     // Les signes qui ne se voient pas (largeur nulle, sens d'écriture forcé, contrôle, usage privé) ne passent pas : la
     // personne relit tout ce qui partira. Les sauts de ligne et les tabulations restent.
     expect(texteTransmis("", "a\u200Bb\u202Ec\u0007d\uE000e\n\tf\u2066g", 4000)).toBe("abcde\n\tfg");
-    // Plus long que la saisie : coupé à sa borne, signe par signe (un émoji ne se coupe pas en deux), avec les points de suspension.
+    // Plus long que la saisie : coupé à sa borne, avec les points de suspension.
     const long = texteTransmis(entete, "é".repeat(5000), 4000);
-    expect([...long].length).toBe(4000);
+    expect(long.length).toBe(4000);
     expect(long.endsWith("é…")).toBe(true);
-    expect([...texteTransmis("", "😀".repeat(10), 5)].join("")).toBe("😀😀😀😀…");
     // À la borne exacte : rien n'est coupé.
     expect(texteTransmis("", "a".repeat(4000), 4000)).toBe("a".repeat(4000));
+  });
+
+  it("la borne se compte comme à l'envoi (la route, la porte, le champ) : ce qui est posé dans la saisie peut toujours partir", () => {
+    // Une réponse de 3 990 signes dont 20 émojis hors du plan de base : 4 010 unités, que l'envoi refuserait.
+    const reponse = `${"a".repeat(3970)}${"😀".repeat(20)}`;
+    expect([...reponse].length).toBe(3990);
+    expect(reponse.length).toBe(4010);
+    const pose = texteTransmis("", reponse, 4000);
+    expect(pose.length).toBeLessThanOrEqual(4000);
+    expect(pose.endsWith("…")).toBe(true);
+    // Un émoji ne se coupe jamais en deux : aucune moitié seule ne reste, que la borne tombe au milieu ou non.
+    for (const max of [5, 6, 7, 8]) {
+      const t = texteTransmis("", "😀".repeat(10), max);
+      expect(t.length, String(max)).toBeLessThanOrEqual(max);
+      expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(t), String(max)).toBe(false);
+      expect(t.endsWith("😀…"), String(max)).toBe(true);
+    }
+    expect(texteTransmis("", "😀".repeat(10), 5)).toBe("😀😀…");
+  });
+
+  it("borner coupe un texte à la borne de la saisie sans casser un caractère, et laisse entier ce qui y tient", () => {
+    expect(borner("abc", 4000)).toBe("abc");
+    expect(borner("a".repeat(4001), 4000)).toBe("a".repeat(4000));
+    expect(borner(`${"a".repeat(3999)}😀`, 4000)).toBe("a".repeat(3999));
+    expect(borner(`${"a".repeat(3998)}😀`, 4000)).toBe(`${"a".repeat(3998)}😀`);
+    expect(borner("😀😀", 3)).toBe("😀");
+    expect(borner("😀", 0)).toBe("");
   });
 
   it("garde les mots de la toile", () => {

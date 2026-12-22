@@ -4,7 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { type AgentVu, COULEUR_CLONE, couleurDe, PREMIER } from "@/lib/clone-agents";
 import type { Mascotte } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
-import { enteteCompte } from "./compte-onglet";
+import { enteteCompte, useCompteOnglet } from "./compte-onglet";
+import { cleSaisie, oublierBrouillonsPartis } from "./etats";
 import { VisageClone, visageMascotte } from "./mascotte";
 
 // Les agents du titulaire dans le logiciel (lot A du multi-agents) : la liste lue à la porte par la console
@@ -37,6 +38,11 @@ type Contexte = {
   creer: (corps: unknown) => Promise<Issue>;
   modifier: (id: number, corps: unknown) => Promise<Issue>;
   supprimer: (id: number) => Promise<Issue>;
+  /**
+   * Les agents que le titulaire a supprimés dans cet onglet (depuis leur fiche) : l'écran de l'un d'eux revient au clone. Un
+   * agent disparu sans être ici a été supprimé ailleurs, et son écran le dit.
+   */
+  supprimes: ReadonlySet<number>;
 };
 
 const DEPART: Depart = { bw: 160, bh: 48, by: 12 };
@@ -56,6 +62,7 @@ export const AgentsContexte = createContext<Contexte>({
   creer: rien,
   modifier: rien,
   supprimer: rien,
+  supprimes: new Set(),
 });
 
 export const useAgents = () => useContext(AgentsContexte);
@@ -84,12 +91,25 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
   const [fiche, setFiche] = useState<Contexte["fiche"]>(null);
   const [creation, setCreation] = useState(false);
   const [creationSpecialite, setCreationSpecialite] = useState<string | null>(null);
+  const [supprimes, setSupprimes] = useState<ReadonlySet<number>>(new Set());
+  const compte = useCompteOnglet();
   const ouvertures = useRef(0);
   // Ce qui avait le focus avant la fiche : il le retrouve à sa fermeture.
   const origine = useRef<HTMLElement | null>(null);
   // Une relecture partie plus tôt, arrivée après une plus récente, ne ramène pas une liste dépassée.
   const demandee = useRef(0);
   const appliquee = useRef(0);
+  const oublierPartis = useCallback(
+    (presents: readonly number[]) => {
+      if (!compte) return;
+      try {
+        oublierBrouillonsPartis(sessionStorage, compte, presents);
+      } catch {
+        // le stockage refusé : rien n'y est gardé
+      }
+    },
+    [compte],
+  );
   const relire = useCallback(async () => {
     const n = ++demandee.current;
     const r = await fetch("/api/clone/agents", { cache: "no-store", headers: enteteCompte() }).catch(() => null);
@@ -97,8 +117,11 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
     if (Array.isArray(l) && n > appliquee.current) {
       appliquee.current = n;
       setAgents(l);
+      // La liste entière, lue à la porte : le message en cours pour un agent qui n'y est plus (supprimé ailleurs) ne reste
+      // pas dans l'onglet.
+      oublierPartis(l.map((a) => a.id));
     }
-  }, []);
+  }, [oublierPartis]);
   useEffect(() => {
     // La première lecture, au montage de la coquille.
     void relire();
@@ -172,18 +195,26 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
         if (corps && typeof corps === "object" && "image" in corps) setVersions((v) => ({ ...v, [id]: (v[id] ?? 0) + 1 }));
         return { ok: true, agent: a };
       },
+      supprimes,
       supprimer: async (id) => {
         const r = await envoyer(`/api/clone/agents/${id}`, "DELETE");
         // Déjà supprimé ailleurs (404) : il n'est plus là, comme voulu.
         if (r.statut !== 200 && r.statut !== 404) return echec(r.corps);
         appliquee.current = ++demandee.current;
         setAgents((l) => l?.filter((x) => x.id !== id) ?? l);
+        // Ce qui lui était écrit ne reste pas, même si la relecture qui suit échoue.
+        try {
+          if (compte) sessionStorage.removeItem(cleSaisie(compte, id));
+        } catch {
+          // le stockage refusé : rien n'y est gardé
+        }
+        setSupprimes((s) => new Set(s).add(id));
         setFiche((f) => (f?.id === id ? null : f));
         void relire();
         return { ok: true };
       },
     }),
-    [agents, relire, versions, fiche, creation, creationSpecialite, poser, avantFiche],
+    [agents, relire, versions, fiche, creation, creationSpecialite, supprimes, compte, poser, avantFiche],
   );
   return <AgentsContexte.Provider value={valeur}>{children}</AgentsContexte.Provider>;
 }
