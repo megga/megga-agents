@@ -145,8 +145,11 @@ export const ENTREE_MAX = 2000;
 export { RAISON_PIECES };
 /** Un workflow en cours sans nouvelles depuis ce temps est perdu (une instance redémarrée en pleine étape) : il ne tient plus sa place. */
 export const PERDU_MS = 30 * 60_000;
-/** Un workflow en pause ou prêt depuis ce temps (sa proposition close sans décision notée) est abandonné, la nuit. */
-const PAUSE_MAX_MS = 7 * 86_400_000;
+/**
+ * Un workflow en pause ou prêt depuis ce temps (sa proposition close sans décision notée) est abandonné, la nuit ; et ce que la
+ * pause d'un agent tient (agents.ts, tenir), passé ce temps.
+ */
+export const PAUSE_MAX_MS = 7 * 86_400_000;
 /** Après le départ prévu d'un mail : le temps laissé à l'alarme de l'envoi, qui passe avant (même alarme, plus tôt). */
 const APRES_ENVOI_MS = 1000;
 /** Un mail dont l'heure est passée sans départ attend sa relance (mains.relancerPerdus, au-delà de 120 s) : pas de réveil avant. */
@@ -2678,8 +2681,13 @@ async function noterEnvoi(m: Magasin, id: string, etatC: string, envoi: { item: 
  */
 export async function reprendre(m: Magasin, id: string, episode?: number): Promise<Issue | "ignoree" | "attend_envoi" | "tenue"> {
   try {
-    const l = m.sql<{ workflow: string; etape: number; attend: number | null; etat: string; etat_c: string }>("SELECT workflow, etape, attend, etat, etat_c FROM workflows WHERE id = ?", id)[0];
+    const l = m.sql<{ workflow: string; etape: number; attend: number | null; etat: string; etat_c: string; maj_le: number }>("SELECT workflow, etape, attend, etat, etat_c, maj_le FROM workflows WHERE id = ?", id)[0];
     if (!l || l.etat !== "prete") return "ignoree";
+    // Prêt depuis trop longtemps (tenu par la pause de son agent) : abandonné, comme la nuit le ferait (purger).
+    if (l.maj_le <= Date.now() - PAUSE_MAX_MS) {
+      await oublier(m, clore(m, id, "abandonnee", "finie", true, undefined, "pause_max"));
+      return "abandonnee";
+    }
     // Son agent en pause ou archivé (lot M1 de la barre), relu ici, dans la file : tenu, rien n'est pris.
     const tenue = { id, ...(episode !== undefined ? { episode } : {}) };
     if (await tenir(m, "workflow", tenue, agentDe(m, id))) return "tenue";
@@ -3007,10 +3015,7 @@ export async function abandonnerPourRestauration(m: Magasin): Promise<number> {
  */
 export function purger(m: Magasin, maintenant = Date.now()): void {
   balayerPerdus(m, maintenant);
-  // Ceux d'un agent en pause ou archivé (lot M1 de la barre) attendent qu'il reprenne : leur délai repart alors de zéro
-  // (agents.ts, reveillerEcheances).
-  for (const { id } of m.sql<{ id: string }>(`SELECT id FROM workflows WHERE etat IN ('en_pause', 'prete') AND maj_le < ? AND id NOT IN (${TACHES_AU_REPOS})`, maintenant - PAUSE_MAX_MS))
-    oublierApres(m, clore(m, id, "abandonnee", "finie", true, undefined, "pause_max"));
+  for (const { id } of m.sql<{ id: string }>("SELECT id FROM workflows WHERE etat IN ('en_pause', 'prete') AND maj_le < ?", maintenant - PAUSE_MAX_MS)) oublierApres(m, clore(m, id, "abandonnee", "finie", true, undefined, "pause_max"));
   m.sql("DELETE FROM workflows WHERE etat IN ('finie', 'echec', 'abandonnee') AND maj_le < ?", maintenant - 30 * 86_400_000);
 }
 

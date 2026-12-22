@@ -62,7 +62,7 @@ import { corrigerPortrait, faire } from "./faire";
 import { ACCUEIL, OUVERTURE } from "./identite";
 import * as lectures from "./lectures";
 import { cleDeZone, Magasin } from "./magasin";
-import { executerTache, pourClient, type ResultatTache, type Tache, texteDe } from "./moteur";
+import { executerTache, pourClient, type Reception, type ResultatTache, type Tache, texteDe } from "./moteur";
 import { liensInconnus } from "./bornes";
 import { RAISONS as RAISONS_COHERENCE } from "./coherence";
 import { BORNES, delegation } from "./delegation";
@@ -1237,8 +1237,9 @@ export class Titulaire extends DurableObject<Env> {
     const m = this.m;
     // La demande directe à un agent (lot G, choix de Julien du 03.12.2026) : sa tâche, sa conversation.
     const agent = m.sql<{ agent: number | null }>("SELECT agent FROM taches WHERE id = ?", tache)[0]?.agent ?? agents.PREMIER;
-    // Son agent en pause ou archivé (lot M1 de la barre), relu ici, dans la file : la reprise prête est tenue, rien n'est pris.
-    if (m.sql("SELECT 1 FROM reprises WHERE tache = ? AND etat = 'prete'", tache).length && (await agents.tenir(m, "reprise", { tache }, agent))) return;
+    // Son agent en pause ou archivé (lot M1 de la barre), relu ici, dans la file : la reprise prête est tenue, rien n'est pris ;
+    // échue, elle est abandonnée plus bas (reprise.preparer).
+    if (m.sql("SELECT 1 FROM reprises WHERE tache = ? AND etat = 'prete' AND expire_le > ?", tache, Date.now()).length && (await agents.tenir(m, "reprise", { tache }, agent))) return;
     // En cours dès avant la préparation (lot G) : un arrêt pendant qu'elle se prépare est relu par la boucle.
     return arret.pendant(m, { tache, agent, genre: "reprise" }, () => this.reprendreEnCours(tache, agent));
   }
@@ -1370,8 +1371,8 @@ export class Titulaire extends DurableObject<Env> {
     }
     // La pause posée ici a son numéro : un message reçu pendant une pause d'avant la lève, jamais celle-ci (messageAgent).
     if (e.pause === true) this.pauses.set(id, (this.pauses.get(id) ?? 0) + 1);
-    // L'état s'écrit et ce qui attend se gèle avant le premier await de poserEtat ; l'arrêt est noté juste après, avant ses
-    // déchiffrements : une tâche qui tourne n'écrit plus rien entre les deux (le moteur relit aussi l'état de l'agent, moteur.ts).
+    // L'état s'écrit avant le premier await de poserEtat ; l'arrêt est noté juste après, avant ses déchiffrements : une tâche
+    // qui tourne n'écrit plus rien entre les deux (le moteur relit aussi l'état de l'agent, moteur.ts).
     const pose = agents.poserEtat(m, id, e);
     const fins: Promise<number>[] = [];
     if (e.pause === true || e.archive === true) {
@@ -1453,10 +1454,11 @@ export class Titulaire extends DurableObject<Env> {
   /**
    * Un message reçu pour un agent (lot M1 de la barre), noté avant la file : l'agent était-il en pause, et sous quelle pause ?
    * Dans la file, `refus` le rend comme non envoyé (409) s'il est archivé, ou si une pause est tombée après la réception (le
-   * message attendait déjà quand elle est tombée). `lever` lève la pause d'avant la réception au moment où la tâche part
-   * (agents.demander) : un message refusé avant (un secret, un spécialiste retiré, une pièce refusée) ne la lève pas.
+   * message attendait déjà quand elle est tombée). `lever` lève la pause d'avant la réception au premier appel du modèle
+   * (moteur.ts, boucle) : un message refusé avant (un secret, un spécialiste retiré, une pièce refusée, le clone coupé, la
+   * limite du jour) ne la lève pas.
    */
-  private reception(id: number): { refus: () => "agent archivé" | "agent en pause" | null; lever: () => Promise<void> } {
+  private reception(id: number): Reception {
     const enPause = id !== agents.PREMIER && agents.repos(this.m, id) === "agent en pause";
     const numero = this.pauses.get(id) ?? 0;
     const meme = () => enPause && (this.pauses.get(id) ?? 0) === numero;
@@ -1487,7 +1489,7 @@ export class Titulaire extends DurableObject<Env> {
       this.m.titulaire;
       const r = recue.refus();
       if (r) return { statut: 409 as const, erreur: r };
-      return agents.demander(this.m, id, texte, undefined, recue.lever);
+      return agents.demander(this.m, id, texte, undefined, recue);
     });
   }
 
@@ -1521,7 +1523,7 @@ export class Titulaire extends DurableObject<Env> {
       pieces.length = 0;
       if ("erreur" in jointes) return jointes;
       if (agent === agents.PREMIER) return this.faireMessage(texte, "app", jointes);
-      const r = await agents.demander(this.m, agent, texte, jointes, recue.lever);
+      const r = await agents.demander(this.m, agent, texte, jointes, recue);
       // Un agent qui ne peut pas travailler (409) ne garde pas la demande : ses pièces non plus.
       if ("statut" in r) for (const id of jointes.ids) documents.supprimer(this.m, id);
       return r;
@@ -2470,7 +2472,6 @@ export class Titulaire extends DurableObject<Env> {
   private async trancherUn(id: number, decision: "oui" | "non" | "modifier", corps?: string, enLot = false, preuve = false): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
     const m = this.m;
     const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; expire_le: number; motif: string | null; etape: string | null }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
-    const lu = Date.now();
     if (!v || v.etat !== "en_attente") throw new Error("proposition introuvable ou déjà traitée");
     if (decision === "modifier" && corps && contientSecret(corps)) throw new Error("texte invalide : un secret n'est jamais retenu");
     // Expirée, même si l'alarme qui l'aurait marquée n'est pas encore passée, ou d'un workflow arrêté (ses propositions
@@ -2594,11 +2595,8 @@ export class Titulaire extends DurableObject<Env> {
     // (arreterTache tourne hors de la file). Le mail qu'elle vient de prévoir est alors annulé, jamais écrit « valide ». Un
     // « oui » donné avant les 48 h tient, même si l'action déborde l'échéance. Ce qui est déjà fait chez le fournisseur
     // (archiver, un événement, un outil tiers) reste fait, et écrit comme tel.
-    // Une échéance gelée (son agent au repos, lot M1 de la barre) compte pour ce qui lui restait quand elle a été lue : son
-    // agent repris pendant le déchiffrement (son dégel la ramène de 2200 à maintenant) ne la fait pas passer pour échue.
-    const reelle = (x: number, le: number) => (x >= validation.GEL ? le + (x - validation.GEL) : x);
     const apres = m.sql<{ etat: string; expire_le: number }>("SELECT etat, expire_le FROM a_valider WHERE id = ?", id)[0];
-    if ((!apres || apres.etat !== "en_attente" || reelle(apres.expire_le, Date.now()) < reelle(v.expire_le, lu) || this.workflowArrete(v.tache)) && mains.annulerNeuves(m)) {
+    if ((!apres || apres.etat !== "en_attente" || apres.expire_le < v.expire_le || this.workflowArrete(v.tache)) && mains.annulerNeuves(m)) {
       if (apres?.etat === "en_attente") await validation.expirer(m, id);
       throw new Error("proposition déjà expirée");
     }
@@ -2883,9 +2881,7 @@ export class Titulaire extends DurableObject<Env> {
         }).catch(() => this.reprendre(e.genre, donnees));
       else if (e.genre === "apprentissage") await this.enSerie(() => apprentissage.direct(m)).catch(() => this.reprendre(e.genre, donnees));
       else if (e.genre === "revocations") await this.enSerie(() => echeanceRevocations(m, Number(donnees.essai) || 1));
-      // Une proposition gelée (l'agent au repos, lot M1 de la barre ; relue dans la file) n'échoit pas : son échéance est reposée
-      // à son réveil (agents.ts, reveillerEcheances).
-      else if (e.genre === "expiration") await this.enSerie(async () => (validation.gelee(m, Number(donnees.id)) ? false : validation.expirer(m, Number(donnees.id))));
+      else if (e.genre === "expiration") await this.enSerie(() => validation.expirer(m, Number(donnees.id)));
       // Une page d'accord échue (26.8) : son état et la clé de WooCommerce qui attendait la confirmation, effacés.
       else if (e.genre === "accord") await this.enSerie(async () => tiers.purgerAccords(m));
       else if (e.genre === "envoi") await this.enSerie(() => mains.partir(m, Number(donnees.id)));

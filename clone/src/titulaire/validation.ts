@@ -3,6 +3,7 @@
 // Repris du lot 9.1 : une proposition ne se tranche qu'une fois, son entrée est vidée dès qu'elle est close, son expiration
 // est écrite au journal. Rien de tout cela ne sort de l'instance : MEGGA n'en voit que des nombres.
 
+import { repos } from "./agents";
 import { decider, type Domaine, type Genre } from "./autonomie";
 import { ecritureBoite } from "./comptes";
 import { type Piece, piecesVues } from "./documents";
@@ -10,7 +11,7 @@ import { signature } from "./mains";
 import type { Magasin } from "./magasin";
 import type { Cause, Motif } from "./moteur";
 import { adresseSeule, destinatairesInconnus, reglesDures, texteDe, textesPourRegles } from "./moteur";
-import { apresDecision, degeler } from "./reprise";
+import { apresDecision } from "./reprise";
 import { aEnvoyer, ecritureLueDuSas, estTiers, nomBrutVu, outilVuDehors } from "./tiers";
 import { nommer, type Noms, pairesRelues, type Vu } from "./noms-vus";
 
@@ -281,9 +282,10 @@ export async function attente(m: Magasin) {
       cause: await causeDe(m, v.tache, annu).catch(() => null),
       motif: v.motif,
       raison: v.raison,
-      lot: v.motif === "reglage" && !!surs.get(g),
+      // Jamais en lot pour un agent en pause ou archivé (lot M1 de la barre) : son « oui » est refusé.
+      lot: v.motif === "reglage" && !!surs.get(g) && !repos(m, agent),
       cree: new Date(v.cree_le).toISOString(),
-      expire: echeanceVue(v.expire_le),
+      expire: new Date(v.expire_le).toISOString(),
     });
   }
   return l;
@@ -363,26 +365,9 @@ export async function expirerEchues(m: Magasin): Promise<number> {
   return n;
 }
 
-/**
- * Le gel des échéances d'un agent en pause ou archivé (lot M1 de la barre, agents.ts, geler) : une proposition ou une reprise
- * gelée porte `GEL + ce qui lui restait`, loin devant ; elle n'échoit pas, ni par son échéance « expiration » ni par la nuit.
- * Au réveil de l'agent, ce qui restait repart de maintenant (agents.ts, reveillerEcheances).
- */
-export const GEL = Date.UTC(2200, 0, 1);
-/** Cette proposition est-elle gelée ? */
-export const gelee = (m: Magasin, id: number): boolean => m.sql("SELECT 1 FROM a_valider WHERE id = ? AND expire_le >= ?", id, GEL).length > 0;
-/** L'échéance d'une ligne telle qu'elle se lit dehors : aucune pour une ligne gelée (son agent au repos), jamais une date en 2200. */
-export const echeanceVue = (expire_le: number): string | null => (expire_le >= GEL ? null : new Date(expire_le).toISOString());
-
-/**
- * Close une proposition : son état, son entrée et ses noms vidés (ce qui est parti reste au journal, chiffré). Gelée, son
- * échéance devient maintenant : la purge des propositions closes la retrouve, et les reprises qui n'attendaient qu'elle
- * dégèlent.
- */
+/** Close une proposition : son état, son entrée et ses noms vidés (ce qui est parti reste au journal, chiffré). */
 export function clore(m: Magasin, id: number, etat: string): void {
-  m.sql("UPDATE a_valider SET etat = ?, entree_c = '', noms_c = NULL, expire_le = CASE WHEN expire_le >= ? THEN ? ELSE expire_le END WHERE id = ?", etat, GEL, Date.now(), id);
-  // Une reprise d'une autre tâche qui n'attend plus rien de gelé retrouve un délai réel (reprise.ts, degeler).
-  degeler(m);
+  m.sql("UPDATE a_valider SET etat = ?, entree_c = '', noms_c = NULL WHERE id = ?", etat, id);
 }
 
 /** Une proposition échue : rien ne part ; elle est écrite au journal, puis close. Sans effet si elle n'attend plus. */

@@ -29,8 +29,6 @@
 
 import type { Message } from "../../commun/modele";
 import { arrete } from "./abonnement";
-import { TACHES_AU_REPOS } from "./agents";
-import { echeanceVue, GEL } from "./validation";
 import { arreteeApres } from "./arret";
 import type { Magasin } from "./magasin";
 import { type EtatBoucle, type Lu, type ResultatTache, texteDe, TOURS_MAX } from "./moteur";
@@ -155,6 +153,8 @@ async function figerSeule(m: Magasin, x: { tache: string; demande: string; r: Re
     m.compter("reprises_trop_grandes");
     return false;
   }
+  const maintenant = Date.now();
+  const expire = Math.max(...items.map((i) => i.expire_le), services.length ? maintenant + CONNEXION_MS : 0, r.question ? maintenant + QUESTION_MS : 0);
   // Les choix des questions d'avant de la demande, gardés : leurs cartes restent « choisies ».
   const prec = avant ? await lireAttend(m, m.sql<Ligne>("SELECT * FROM reprises WHERE tache = ?", tache)[0]).catch(() => null) : null;
   const choisies = { ...prec?.choisies, ...(prec?.question?.choix ? { [prec.question.rang ?? 0]: prec.question.choix } : {}) };
@@ -168,28 +168,14 @@ async function figerSeule(m: Magasin, x: { tache: string; demande: string; r: Re
   const [attendC, etatC] = [await m.c(JSON.stringify(attend), ctx("attend", tache)), await m.c(JSON.stringify(etat), ctx("etat", tache))];
   // L'arrêt relu après le chiffrement, sans attente jusqu'à l'écriture : arrêtée pendant, elle n'est pas figée.
   if (arreteeIci()) return false;
-  const maintenant = Date.now();
   m.sql(
     `INSERT INTO reprises (tache, attend_c, etat_c, etat, declencheur, nombre, cree_le, expire_le) VALUES (?, ?, ?, 'attend', NULL, 0, ?, ?)
      ON CONFLICT(tache) DO UPDATE SET attend_c = excluded.attend_c, etat_c = excluded.etat_c, etat = 'attend', declencheur = NULL, expire_le = excluded.expire_le`,
-    tache, attendC, etatC, maintenant, echeance(m, attend.items, services.length > 0, !!r.question, maintenant),
+    tache, attendC, etatC, maintenant, expire,
   );
   m.compter("reprises_figees");
   if (r.question) m.compter("questions_ouvertes");
   return true;
-}
-
-/**
- * L'échéance d'une reprise qui attend ces propositions, des services ou une question, lue sans attente juste avant d'être
- * écrite (un agent mis au repos ou repris pendant les chiffrements change ce qui est gelé). Une proposition gelée (son agent
- * au repos, agents.ts, geler) compte pour ce qui lui restait ; si la reprise n'attend que des propositions gelées, elle est
- * gelée avec elles (gelerAttentes).
- */
-function echeance(m: Magasin, items: number[], services: boolean, question: boolean, maintenant: number): number {
-  const l = items.length ? m.sql<{ expire_le: number }>(`SELECT expire_le FROM a_valider WHERE id IN (${marques(items.length)})`, ...items) : [];
-  const gelees = l.filter((i) => i.expire_le >= GEL).length;
-  const reelle = Math.max(...l.map((i) => (i.expire_le >= GEL ? maintenant + (i.expire_le - GEL) : i.expire_le)), services ? maintenant + CONNEXION_MS : 0, question ? maintenant + QUESTION_MS : 0);
-  return gelees && gelees === l.length && !services && !question ? GEL + (reelle - maintenant) : reelle;
 }
 
 /**
@@ -274,12 +260,7 @@ export async function apresDecision(m: Magasin, tache: string, envoi?: { item: n
       }
       // Une question ouverte (lot G) : la demande attend le choix du titulaire, pas les décisions de la file.
       if (attend.question) return;
-      if (!attend.items.length) return;
-      // Ce qui attend encore n'est plus que gelé (une proposition d'un agent au repos) : la reprise est gelée avec elle.
-      if (enAttente(m, attend.items)) {
-        gelerSiSeules(m, r, attend, courant);
-        return;
-      }
+      if (!attend.items.length || enAttente(m, attend.items)) return;
       const etats = m.sql<{ etat: string }>(`SELECT etat FROM a_valider WHERE id IN (${marques(attend.items.length)})`, ...attend.items).map((x) => x.etat);
       if (etats.some((e) => OUI.has(e))) return prete(m, r, "validation");
       // Que des « non » ou des expirations : une connexion faite entre-temps la reprend ; une connexion encore attendue la garde.
@@ -305,16 +286,11 @@ export function apresConnexion(m: Magasin): Promise<void> {
       const connectes = attend.services.filter((s) => actif(m, s));
       if (!connectes.length) continue;
       // Relue après le déchiffrement : un choix (lot G) pris entre-temps n'est pas réécrit.
-      const neuf: Attend = { ...attend, connectes: [...new Set([...(attend.connectes ?? []), ...connectes])] };
-      const chiffre = await m.c(JSON.stringify(neuf), ctx("attend", ligne.tache));
+      const chiffre = await m.c(JSON.stringify({ ...attend, connectes: [...new Set([...(attend.connectes ?? []), ...connectes])] }), ctx("attend", ligne.tache));
       if (!m.sql("UPDATE reprises SET attend_c = ? WHERE tache = ? AND etat = 'attend' AND attend_c = ? RETURNING tache", chiffre, ligne.tache, ligne.attend_c).length) continue;
       // Une question ouverte (lot G) : seul le choix la reprend ; la connexion est notée, son message la dira.
       if (attend.question) continue;
-      // Ce qui attend encore n'est plus que gelé (une proposition d'un agent au repos) : la reprise est gelée avec elle.
-      if (enAttente(m, attend.items)) {
-        gelerSiSeules(m, ligne.tache, neuf, chiffre);
-        continue;
-      }
+      if (enAttente(m, attend.items)) continue;
       await prete(m, ligne.tache, "connexion");
     }
   });
@@ -496,7 +472,7 @@ export function fermerLues(m: Magasin, taches: readonly string[]): void {
 export function exporter(m: Magasin) {
   return m
     .sql<Ligne>("SELECT tache, etat, declencheur, nombre, cree_le, expire_le FROM reprises ORDER BY cree_le")
-    .map((x) => ({ tache: x.tache, etat: x.etat, declencheur: x.declencheur, nombre: x.nombre, cree: new Date(x.cree_le).toISOString(), expire: echeanceVue(x.expire_le) }));
+    .map((x) => ({ tache: x.tache, etat: x.etat, declencheur: x.declencheur, nombre: x.nombre, cree: new Date(x.cree_le).toISOString(), expire: new Date(x.expire_le).toISOString() }));
 }
 
 /**
@@ -513,61 +489,10 @@ export function abandonnerDues(m: Magasin, raison: string, maintenant = Date.now
   workflows.abandonnerDues(m, raison, maintenant);
 }
 
-/** La sous-requête des propositions gelées qu'attend encore la reprise `r` : celles de sa trace, comme `figer` les choisit. */
-const GELEES_DE_R = `SELECT 1 FROM a_valider v WHERE v.etat = 'en_attente' AND v.expire_le >= ? AND v.tache IN (SELECT id FROM taches WHERE trace = r.tache OR id = r.tache)`;
-
-/**
- * Geler les reprises d'autres tâches qui attendent une proposition gelée (lot M1 de la barre) : celle du clone qui a confié
- * une demande à un agent mis au repos, par exemple. Le lien est sûr : les numéros que la reprise garde (`items`). Elle n'est
- * gelée que si tout ce qu'elle attend encore l'est : chacune de ses propositions en attente gelée, aucun service à connecter,
- * aucune question sans réponse. Une reprise changée pendant sa lecture n'est pas touchée.
- */
-export async function gelerAttentes(m: Magasin): Promise<void> {
-  const lignes = m.sql<{ tache: string; attend_c: string }>(
-    `SELECT tache, attend_c FROM reprises r WHERE etat = 'attend' AND expire_le < ? AND tache NOT IN (${TACHES_AU_REPOS}) AND EXISTS (${GELEES_DE_R})`,
-    GEL, GEL,
-  );
-  for (const l of lignes) {
-    const a = await lireAttend(m, l).catch(() => null);
-    if (a) gelerSiSeules(m, l.tache, a, l.attend_c);
-  }
-}
-
-/**
- * Geler cette reprise si tout ce qu'elle attend encore l'est : chacune de ses propositions en attente gelée, aucun service à
- * connecter, aucune question sans réponse ; relu sans attente, sur la ligne telle qu'elle a été lue (`attendC`). Après le
- * repos d'un agent (gelerAttentes), une décision ou une connexion qui ne laissent que du gelé (apresDecision, apresConnexion).
- * Vrai si elle l'est.
- */
-function gelerSiSeules(m: Magasin, tache: string, a: Attend, attendC: string): boolean {
-  if (!a.items.length) return false;
-  const enAttente = m.sql<{ expire_le: number }>(`SELECT expire_le FROM a_valider WHERE etat = 'en_attente' AND id IN (${marques(a.items.length)})`, ...a.items);
-  const connectes = new Set(a.connectes ?? []);
-  if (!enAttente.length || enAttente.some((v) => v.expire_le < GEL) || a.services.some((s) => !connectes.has(s)) || (a.question && a.question.choix === undefined)) return false;
-  return m.sql(
-    "UPDATE reprises SET expire_le = ? + MAX(expire_le - ?, 0) WHERE tache = ? AND etat = 'attend' AND expire_le < ? AND attend_c = ? RETURNING tache",
-    GEL, Date.now(), tache, GEL, attendC,
-  ).length > 0;
-}
-
-/**
- * Dégeler les reprises qui n'attendent plus rien de gelé : ce qui leur restait repart de maintenant. Celles d'une tâche d'un
- * agent encore au repos restent gelées (son réveil les rend, agents.ts, reveillerEcheances).
- */
-export function degeler(m: Magasin): void {
-  m.sql(
-    `UPDATE reprises AS r SET expire_le = ? + (expire_le - ?) WHERE expire_le >= ? AND tache NOT IN (${TACHES_AU_REPOS}) AND NOT EXISTS (${GELEES_DE_R})`,
-    Date.now(), GEL, GEL, GEL,
-  );
-}
-
 /** La nuit : une reprise échue est abandonnée ; celles closes depuis 30 jours sont effacées. */
 export function purger(m: Magasin, maintenant = Date.now()): void {
-  // Une reprise prête d'un agent en pause ou archivé (lot M1 de la barre) est tenue : elle n'échoit pas ; son délai repart
-  // à sa reprise (agents.ts, reveillerEcheances).
-  m.sql(`UPDATE reprises SET etat = 'abandonnee' WHERE etat IN ('attend', 'prete') AND expire_le <= ? AND NOT (etat = 'prete' AND tache IN (${TACHES_AU_REPOS}))`, maintenant);
-  // Une ligne close pendant que son agent était au repos garde son échéance gelée (agents.ts, geler) : sa naissance compte.
-  m.sql("DELETE FROM reprises WHERE etat IN ('faite', 'abandonnee', 'en_cours') AND (CASE WHEN expire_le >= ? THEN cree_le ELSE expire_le END) < ?", GEL, maintenant - 30 * 86_400_000);
+  m.sql("UPDATE reprises SET etat = 'abandonnee' WHERE etat IN ('attend', 'prete') AND expire_le <= ?", maintenant);
+  m.sql("DELETE FROM reprises WHERE etat IN ('faite', 'abandonnee', 'en_cours') AND expire_le < ?", maintenant - 30 * 86_400_000);
   workflows.purger(m, maintenant);
 }
 

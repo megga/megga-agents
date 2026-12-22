@@ -39,8 +39,7 @@ export type Carte = {
   /** Au plancher, la porte exigeant la preuve (PLANCHER_PREUVE) : le cadenas, et la preuve tient lieu de confirmation. */
   plancher?: boolean;
   cree: string;
-  /** null : la proposition d'un agent en pause ou archivé, gelée, n'a pas d'échéance (elle n'échoit pas pendant son repos). */
-  expire: string | null;
+  expire: string;
 };
 
 /** Ce que Google dit d'une action (lot C4.2) : en_attente (un mail dans sa fenêtre d'annulation), parti, annule, echec. */
@@ -196,8 +195,7 @@ export function serviceDe(c: Pick<Carte, "domaine" | "apercu">, comptes: readonl
 }
 
 /** Les heures qui restent à une carte dans ses 12 dernières heures (la toile, « Plus que 3 h ») ; sinon null. */
-export function heuresRestantes(expire: string | null, maintenant: number): number | null {
-  if (expire === null) return null;
+export function heuresRestantes(expire: string, maintenant: number): number | null {
   const t = Date.parse(expire);
   if (Number.isNaN(t)) return null;
   const ms = t - maintenant;

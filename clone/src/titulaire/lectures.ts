@@ -20,7 +20,6 @@ import type { Magasin } from "./magasin";
 import type { Carte } from "./outils";
 import { lireCarte } from "./question";
 import { etatQuestion } from "./reprise";
-import { echeanceVue } from "./validation";
 import { lireCarte as carteRoutine } from "./routines-proposees";
 import type { VuePiece } from "../../commun/pieces";
 import { piecesLues } from "./pieces";
@@ -431,7 +430,7 @@ export async function aValider(m: Magasin) {
   for (const v of m.sql<{ id: number; domaine: string; genre: string; outil: string; entree_c: string; raison: string; expire_le: number }>(
     "SELECT * FROM a_valider WHERE etat = 'en_attente' ORDER BY id",
   ))
-    l.push({ id: v.id, domaine: v.domaine, genre: v.genre, outil: outilVuDehors(v.outil, v.genre), entree: JSON.parse(await m.d(v.entree_c, "a_valider:entree")), raison: v.raison, expire: echeanceVue(v.expire_le) });
+    l.push({ id: v.id, domaine: v.domaine, genre: v.genre, outil: outilVuDehors(v.outil, v.genre), entree: JSON.parse(await m.d(v.entree_c, "a_valider:entree")), raison: v.raison, expire: new Date(v.expire_le).toISOString() });
   return l;
 }
 

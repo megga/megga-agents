@@ -142,7 +142,7 @@ function useAValider(chemin: string): number | null {
   useEffect(() => {
     let vivant = true;
     void fetch("/api/clone/a-valider", { cache: "no-store", headers: enteteCompte() })
-      .then((r) => (r.ok ? (r.json() as Promise<{ expire?: string | null }[]>) : null))
+      .then((r) => (r.ok ? (r.json() as Promise<{ expire?: string }[]>) : null))
       .catch(() => null)
       .then((l) => {
         if (vivant && Array.isArray(l)) setN(l.filter((c) => !c.expire || Date.parse(c.expire) > Date.now()).length);

@@ -65,9 +65,6 @@ describe("les routes de la file et du journal", () => {
     const attendu = { id: 1, domaine: "mails", genre: "envoyer", outil: "envoyer_mail", apercu: { outil: "envoyer_mail" }, cause: null, motif: "reglage", lot: false, plancher: false, cree: "c", expire: "e" };
     expect(await (await lireFile(lu("/api/clone/a-valider"))).json()).toEqual([attendu, { ...attendu, id: 2, genre: "engager", plancher: true }, { ...attendu, id: 3 }]);
     expect(porte.appels.map((a) => a.chemin)).toEqual(["/a-valider"]);
-    // Une proposition gelée (son agent au repos) : sans échéance, telle quelle.
-    porte.reponse = [{ ...brute, expire: null }];
-    expect(await (await lireFile(lu("/api/clone/a-valider"))).json()).toEqual([{ ...attendu, expire: null }]);
   });
 
   it("oui, modifier, non ; rien d'autre", async () => {
@@ -307,8 +304,6 @@ describe("la ligne d'une carte (la toile, À valider)", () => {
     expect(heuresRestantes(dans(60_000), t0)).toBe(1);
     expect(heuresRestantes(dans(0), t0)).toBeNull();
     expect(heuresRestantes("pas une date", t0)).toBeNull();
-    // Gelée (son agent en pause ou archivé), la porte ne lui donne pas d'échéance.
-    expect(heuresRestantes(null, t0)).toBeNull();
     expect(TC.plusQue(3)).toBe("Plus que 3 h");
   });
 });

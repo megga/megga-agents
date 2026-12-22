@@ -221,7 +221,15 @@ export interface Tache {
    * de la conversation seul).
    */
   routine?: { conversation: number; agents: number[] };
+  /** Une demande du titulaire à son agent (lot M1 de la barre) : ce que valait la pause de l'agent quand elle a été reçue. */
+  reception?: Reception;
 }
+
+/**
+ * Un message reçu pour un agent (instance.ts, reception) : `refus`, pourquoi il ne part pas (l'agent archivé, ou mis en pause
+ * depuis) ; `lever`, la pause d'avant la réception, levée quand la tâche part.
+ */
+export type Reception = { refus: () => "agent archivé" | "agent en pause" | null; lever: () => Promise<void> };
 
 /** Ce que le client reçoit d'une tâche : sans ce qui ne sert qu'entre tâches (lu, coupure ; la question va dans sa carte). */
 export function pourClient<T extends ResultatTache>(r: T): Omit<T, "lu" | "coupure" | "etat" | "question" | "sansCredits"> {
@@ -299,7 +307,9 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   // Arrêtée par le titulaire avant même de commencer (lot G, arret.ts) : rien n'est payé ni acheté (aucune tranche, aucune
   // alerte de crédits) ; sa ligne est notée arrêtée, sans aucun tour. Son agent en pause ou archivé (lot M1 de la barre) l'arrête
   // de même, quel que soit le chemin qui l'a lancée (une demande, une routine, une tâche confiée, une étape de workflow).
-  const reposAvant = tache.agent !== undefined && repos(m, tache.agent) !== null;
+  // La pause qu'une demande reçue va lever ne l'arrête pas.
+  const auRepos = () => (tache.reception ? tache.reception.refus() !== null : tache.agent !== undefined && repos(m, tache.agent) !== null);
+  const reposAvant = auRepos();
   const arreteeAvant = reposAvant || (!!tache.id && arretee(m, { id: tache.id, trace: tache.trace }));
   const t = arreteeAvant ? { ...tache, cout: 0 } : reflechie ? { ...tache, gamme: "standard" as const, cout: Math.min(tache.cout, POIDS.tache) } : tache;
   // Un clone coupé par MEGGA (lot C1.6) n'appelle plus aucun modèle : ni demande, ni tri, ni mémoire.
@@ -345,7 +355,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   // tâche confiée s'arrête seule (delegation.ts, arreteeSeule), et aucune proposition ne s'écrit plus (executerOutil).
   const stop = () => {
     if (arretee(m, { id, trace: t.trace })) return true;
-    if (t.agent === undefined || !repos(m, t.agent)) return false;
+    if (!auRepos()) return false;
     noterArret(m, id);
     return true;
   };
@@ -500,6 +510,15 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
       raison = "limite_jour";
       coupure = "jour";
       break;
+    }
+    // La demande part : la pause d'avant sa réception est levée ici, après tout ce qui pouvait la refuser. Un arrêt ou une pause
+    // tombés pendant sont relus.
+    if (tour === 0 && t.reception) {
+      await t.reception.lever();
+      if (stop()) {
+        arret = true;
+        break;
+      }
     }
     let rep: Awaited<ReturnType<typeof m.env.PASSERELLE.generer>>;
     const debut = Date.now();

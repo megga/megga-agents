@@ -1,7 +1,8 @@
 // L'état d'un agent (lot M1 de la barre) : en pause, archivé (migration 35, src/titulaire/schema.ts), par PUT /agents/:id/etat
 // (src/index.ts, instance.ts etatAgent, agents.ts poserEtat). Un agent en pause ou archivé n'est plus proposé à confier
 // (delegation.ts), ses routines sautent leur occurrence (routines.ts, « pause »), sa demande en cours s'arrête ; lui écrire
-// lève sa pause ; à un archivé, rien ne part (409). Le clone se met en pause par la même route, comme par POST /pause.
+// lève sa pause ; à un archivé, rien ne part (409). Le clone se met en pause par la même route, comme par POST /pause. Les
+// délais pendant le repos : agents-etat-delais.test.ts.
 
 import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -372,7 +373,9 @@ describe("ce qui attend un agent en pause ou archivé", () => {
       expect(await lignes(titulaire, "SELECT etat FROM reprises WHERE tache = ?", tache)).toEqual([{ etat: "prete" }]);
       const [tenue] = await lignes(titulaire, "SELECT quand, json_extract(donnees, '$.repos') AS repos FROM echeances WHERE genre = 'reprise'");
       expect(tenue.repos).toBe(agent);
-      expect(tenue.quand).toBeGreaterThan(Date.now() + 300 * 86_400_000);
+      // Sept jours au plus (agents-etat-delais.test.ts).
+      expect(tenue.quand).toBeGreaterThan(Date.now() + 7 * 86_400_000 - 60_000);
+      expect(tenue.quand).toBeLessThanOrEqual(Date.now() + 7 * 86_400_000);
       if (reprendre === "route") await etat(jeton, agent, { pause: false });
       else expect((await appel(`/agents/${agent}/messages`, jeton, { texte: "Bonjour." })).statut).toBe(200);
       const [due] = await lignes(titulaire, "SELECT quand, json_extract(donnees, '$.repos') AS repos FROM echeances WHERE genre = 'reprise'");
@@ -431,23 +434,6 @@ describe("ce qui attend un agent en pause : rien ne se perd, rien ne part (relec
     expect(await lignes(t.titulaire, "SELECT json_extract(donnees, '$.repos') AS repos FROM echeances WHERE genre = 'reprise'")).toEqual([{ repos: t.agent }]);
     return { ...t, tache };
   }
-
-  it("une reprise tenue au-delà de son délai n'échoit pas à la purge de nuit ; l'agent repris, elle repart avec un délai neuf", async () => {
-    const { jeton, titulaire, agent, tache } = await tenue("etat-tenue-longue@exemple.fr");
-    // Plus de 24 heures passent : son délai est échu, la nuit purge.
-    await lignes(titulaire, "UPDATE reprises SET expire_le = ? WHERE tache = ?", Date.now() - 1, tache);
-    await vrai(titulaire, async (m) => (await import("../src/titulaire/reprise")).purger(m));
-    expect(await lignes(titulaire, "SELECT etat FROM reprises WHERE tache = ?", tache)).toEqual([{ etat: "prete" }]);
-    await etat(jeton, agent, { pause: false });
-    const [{ expire_le }] = await lignes(titulaire, "SELECT expire_le FROM reprises WHERE tache = ?", tache);
-    expect(expire_le).toBeGreaterThan(Date.now() + 23 * 3600_000);
-    await jouer(titulaire, "reprise");
-    expect(await lignes(titulaire, "SELECT etat FROM reprises WHERE tache = ?", tache)).toEqual([{ etat: "faite" }]);
-    // Repris, la règle revient : échue, elle est abandonnée.
-    await lignes(titulaire, "UPDATE reprises SET etat = 'prete', expire_le = ? WHERE tache = ?", Date.now() - 1, tache);
-    await vrai(titulaire, async (m) => (await import("../src/titulaire/reprise")).purger(m));
-    expect(await lignes(titulaire, "SELECT etat FROM reprises WHERE tache = ?", tache)).toEqual([{ etat: "abandonnee" }]);
-  });
 
   it("la pause qui tombe pendant que la reprise attend la file : relue quand elle passe, la reprise est tenue, aucun tour", async () => {
     const { jeton, titulaire, agent } = await avecAgent("etat-tenue-file@exemple.fr");
@@ -519,193 +505,5 @@ describe("ce qui attend un agent en pause : rien ne se perd, rien ne part (relec
     });
     expect(JSON.stringify(r)).toContain("Invalid: give one of the agents and the request.");
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM taches WHERE agent = ?", agent)).toEqual([{ n: 0 }]);
-  });
-});
-
-describe("ce qui attend l'accord d'un agent au repos est gelé : ni la proposition ni la reprise n'échoient (relecture de M1)", () => {
-  const mail = (sujet: string) => ["envoyer_mail", { a: "paul (at) ailleurs.fr", sujet, corps: "Bonjour Paul." }];
-  const proposition = async (titulaire: string, id: number) => (await lignes(titulaire, "SELECT etat, expire_le FROM a_valider WHERE id = ?", id))[0];
-  /** L'échéance « expiration » de cette proposition, rendue due, puis l'alarme. */
-  const echoir = async (titulaire: string, id: number) => {
-    await lignes(titulaire, "UPDATE echeances SET quand = 0 WHERE genre = 'expiration' AND json_extract(donnees, '$.id') = ?", id);
-    await runDurableObjectAlarm(await instance(titulaire));
-  };
-  const purgerA = (titulaire: string, quand: number) => vrai(titulaire, async (m) => (await import("../src/titulaire/reprise")).purger(m, quand));
-
-  for (const [repos, reprendre] of [[{ pause: true }, { pause: false }], [{ archive: true }, { archive: false }]] as const)
-    it(`${"pause" in repos ? "en pause" : "archivé"} au-delà du délai : elles survivent à l'échéance et à la nuit ; repris, un délai neuf, le « oui » passe, puis la règle revient`, async () => {
-      const { jeton, titulaire, agent } = await avecAgent(`etat-gel-${"pause" in repos ? "pause" : "archive"}@exemple.fr`, "Margaux", true);
-      const r = (await appel(`/agents/${agent}/messages`, jeton, { texte: suite([mail("Un"), mail("Deux"), mail("Trois")]) })).corps as Json;
-      const [a, b, c] = (r.actions as Json[]).map((x) => x.aValider as number);
-      const tache = await racineDe(titulaire, agent);
-      expect(await lignes(titulaire, "SELECT etat FROM reprises WHERE tache = ?", tache)).toEqual([{ etat: "attend" }]);
-      const reste = (await proposition(titulaire, a)).expire_le - Date.now();
-      await etat(jeton, agent, repos);
-      // Leur échéance passe, la nuit passe trois jours plus tard : rien n'échoit.
-      await echoir(titulaire, a);
-      await echoir(titulaire, b);
-      await purgerA(titulaire, Date.now() + 3 * 86_400_000);
-      expect((await proposition(titulaire, a)).etat).toBe("en_attente");
-      expect((await proposition(titulaire, b)).etat).toBe("en_attente");
-      expect(await lignes(titulaire, "SELECT etat FROM reprises WHERE tache = ?", tache)).toEqual([{ etat: "attend" }]);
-      // « non » passe pendant le repos ; close, elle retrouve une échéance réelle (la purge des closes la verra).
-      expect((await appel(`/a-valider/${c}`, jeton, { decision: "non" })).statut).toBe(200);
-      expect((await proposition(titulaire, c)).expire_le).toBeLessThanOrEqual(Date.now());
-      // Repris : ce qui restait repart de maintenant, l'échéance reposée ; le « oui » passe.
-      const avant = Date.now();
-      await etat(jeton, agent, reprendre);
-      for (const id of [a, b]) {
-        const { expire_le } = await proposition(titulaire, id);
-        expect(expire_le).toBeGreaterThanOrEqual(avant + reste - 60_000);
-        expect(expire_le).toBeLessThanOrEqual(Date.now() + reste + 60_000);
-        expect(await lignes(titulaire, "SELECT quand FROM echeances WHERE genre = 'expiration' AND json_extract(donnees, '$.id') = ?", id)).toEqual([{ quand: expire_le }]);
-      }
-      const [{ expire_le: repriseLe }] = await lignes(titulaire, "SELECT expire_le FROM reprises WHERE tache = ?", tache);
-      expect(repriseLe).toBeLessThan(Date.now() + 30 * 86_400_000);
-      expect((await appel(`/a-valider/${a}`, jeton, { decision: "oui" })).statut).toBe(200);
-      // Le délai neuf écoulé : l'expiration normale revient.
-      await echoir(titulaire, b);
-      expect((await proposition(titulaire, b)).etat).toBe("expire");
-      await purgerA(titulaire, Date.now() + 60 * 86_400_000);
-      expect(await lignes(titulaire, "SELECT etat FROM reprises WHERE tache = ?", tache)).not.toEqual([{ etat: "attend" }]);
-    });
-
-  it("une reprise close pendant le repos de son agent garde sa naissance pour la purge des closes", async () => {
-    const { jeton, titulaire, agent } = await avecAgent("etat-gel-purge@exemple.fr", "Margaux", true);
-    await appel(`/agents/${agent}/messages`, jeton, { texte: suite([mail("Un")]) });
-    const tache = await racineDe(titulaire, agent);
-    await etat(jeton, agent, { pause: true });
-    await lignes(titulaire, "UPDATE reprises SET etat = 'abandonnee' WHERE tache = ?", tache);
-    await purgerA(titulaire, Date.now() + 31 * 86_400_000);
-    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM reprises WHERE tache = ?", tache)).toEqual([{ n: 0 }]);
-  });
-});
-
-describe("la reprise du clone qui attend la proposition d'un agent au repos est gelée avec elle (relecture de M1)", () => {
-  const GEL = Date.UTC(2200, 0, 1);
-  const purgerA = (titulaire: string, quand: number) => vrai(titulaire, async (m) => (await import("../src/titulaire/reprise")).purger(m, quand));
-  const repriseDuClone = async (titulaire: string) =>
-    (await lignes(titulaire, "SELECT r.tache, r.etat, r.expire_le FROM reprises r JOIN taches t ON t.id = r.tache WHERE t.agent IS NULL AND t.trace = t.id"))[0];
-  /** Le clone confie un mail à l'agent : la proposition est de l'agent, la reprise du clone l'attend. */
-  const confiee = async (courriel: string) => {
-    const t = await avecAgent(courriel, "Margaux", true);
-    const r = await lancer(t.jeton, 1, suite([["confier", { agent: t.agent, demande: suite([["envoyer_mail", PAUL]]) }]]));
-    expect(r.statut).toBe(200);
-    const [{ id }] = await lignes(t.titulaire, "SELECT v.id FROM a_valider v JOIN taches t ON t.id = v.tache WHERE t.agent = ? AND v.etat = 'en_attente'", t.agent);
-    const avant = await repriseDuClone(t.titulaire);
-    expect(avant?.etat).toBe("attend");
-    return { ...t, proposition: id as number, avant };
-  };
-
-  it("en pause au-delà du délai de la reprise et après la nuit : elle reste, avec son reste ; repris, le « oui » la relance", async () => {
-    const { jeton, titulaire, agent, proposition, avant } = await confiee("etat-gel-clone@exemple.fr");
-    const reste = (avant.expire_le as number) - Date.now();
-    await etat(jeton, agent, { pause: true });
-    expect((await repriseDuClone(titulaire)).expire_le).toBeGreaterThanOrEqual(GEL);
-    await purgerA(titulaire, Date.now() + 3 * 86_400_000);
-    expect((await repriseDuClone(titulaire)).etat).toBe("attend");
-    const debut = Date.now();
-    await etat(jeton, agent, { pause: false });
-    const apres = await repriseDuClone(titulaire);
-    expect(apres.etat).toBe("attend");
-    expect(apres.expire_le).toBeGreaterThanOrEqual(debut + reste - 60_000);
-    expect(apres.expire_le).toBeLessThanOrEqual(Date.now() + reste + 60_000);
-    expect((await appel(`/a-valider/${proposition}`, jeton, { decision: "oui" })).statut).toBe(200);
-    expect((await repriseDuClone(titulaire)).etat).not.toBe("attend");
-  });
-
-  it("un « non » pendant le repos rend à la reprise du clone un délai réel", async () => {
-    const { jeton, titulaire, agent, proposition } = await confiee("etat-gel-clone-non@exemple.fr");
-    await etat(jeton, agent, { pause: true });
-    expect((await repriseDuClone(titulaire)).expire_le).toBeGreaterThanOrEqual(GEL);
-    expect((await appel(`/a-valider/${proposition}`, jeton, { decision: "non" })).statut).toBe(200);
-    expect((await repriseDuClone(titulaire)).expire_le).toBeLessThan(Date.now() + 30 * 86_400_000);
-  });
-
-  it("une reprise qui attend aussi une question n'est pas gelée, ni quand elle est figée après la pause", async () => {
-    const { jeton, titulaire, agent } = await avecAgent("etat-gel-clone-question@exemple.fr", "Margaux", true);
-    await retenir("zz-gel-q", 'waiting_approval\\"');
-    const p = lancer(jeton, 1, suite([["confier", { agent, demande: suite([["envoyer_mail", PAUL]]) }], ["demander_choix", { ...Q1, question: "zz-gel-q ?" }]]));
-    await attendreRetenue();
-    expect((await etat(jeton, agent, { pause: true })).statut).toBe(200);
-    await relacher();
-    expect((await p).statut).toBe(200);
-    const r = await repriseDuClone(titulaire);
-    expect(r?.etat).toBe("attend");
-    expect(r.expire_le).toBeLessThan(GEL);
-    // Mise en pause une seconde fois : la question attend toujours, la reprise n'est pas gelée.
-    await etat(jeton, agent, { pause: false });
-    await etat(jeton, agent, { pause: true });
-    expect((await repriseDuClone(titulaire)).expire_le).toBeLessThan(GEL);
-  });
-
-  for (const ordre of ["avant", "pendant"] as const)
-    it(`le « oui » sur la proposition du clone ${ordre} la pause : il ne reste que la proposition gelée, la reprise est gelée ; repris, le « oui » la relance`, async () => {
-      const { jeton, titulaire, agent } = await avecAgent(`etat-gel-mixte-${ordre}@exemple.fr`, "Margaux", true);
-      expect((await lancer(jeton, 1, suite([["confier", { agent, demande: suite([["envoyer_mail", PAUL]]) }], ["envoyer_mail", { ...PAUL, sujet: "Du clone" }]]))).statut).toBe(200);
-      const props = await lignes(titulaire, "SELECT v.id, t.agent FROM a_valider v JOIN taches t ON t.id = v.tache WHERE v.etat = 'en_attente' ORDER BY v.id");
-      const duClone = props.find((x) => x.agent === null)!.id as number;
-      const delAgent = props.find((x) => x.agent === agent)!.id as number;
-      expect((await repriseDuClone(titulaire)).etat).toBe("attend");
-      if (ordre === "avant") expect((await appel(`/a-valider/${duClone}`, jeton, { decision: "oui" })).statut).toBe(200);
-      await etat(jeton, agent, { pause: true });
-      if (ordre === "pendant") expect((await appel(`/a-valider/${duClone}`, jeton, { decision: "oui" })).statut).toBe(200);
-      const gelee = await repriseDuClone(titulaire);
-      expect(gelee.etat).toBe("attend");
-      expect(gelee.expire_le).toBeGreaterThanOrEqual(GEL);
-      await purgerA(titulaire, Date.now() + 3 * 86_400_000);
-      expect((await repriseDuClone(titulaire)).etat).toBe("attend");
-      await etat(jeton, agent, { pause: false });
-      expect((await repriseDuClone(titulaire)).expire_le).toBeLessThan(GEL);
-      expect((await appel(`/a-valider/${delAgent}`, jeton, { decision: "oui" })).statut).toBe(200);
-      expect((await repriseDuClone(titulaire)).etat).not.toBe("attend");
-    });
-
-  it("une connexion faite pendant la pause, la dernière chose attendue avec la proposition gelée : la reprise est gelée ; repris, le « oui » la relance", async () => {
-    const { jeton, titulaire, agent } = await avecAgent("etat-gel-connexion@exemple.fr", "Margaux", true);
-    expect((await lancer(jeton, 1, suite([["confier", { agent, demande: suite([["envoyer_mail", PAUL]]) }], ["proposer_connexion", { service: "essai" }]]))).statut).toBe(200);
-    const [{ id }] = await lignes(titulaire, "SELECT v.id FROM a_valider v JOIN taches t ON t.id = v.tache WHERE t.agent = ? AND v.etat = 'en_attente'", agent);
-    expect((await repriseDuClone(titulaire)).etat).toBe("attend");
-    await etat(jeton, agent, { pause: true });
-    // Le service encore attendu : la reprise n'est pas gelée.
-    expect((await repriseDuClone(titulaire)).expire_le).toBeLessThan(GEL);
-    expect((await appel("/outils", jeton, { id: "essai" })).statut).toBe(201);
-    const gelee = await repriseDuClone(titulaire);
-    expect(gelee.etat).toBe("attend");
-    expect(gelee.expire_le).toBeGreaterThanOrEqual(GEL);
-    await purgerA(titulaire, Date.now() + 3 * 86_400_000);
-    expect((await repriseDuClone(titulaire)).etat).toBe("attend");
-    await etat(jeton, agent, { pause: false });
-    expect((await repriseDuClone(titulaire)).expire_le).toBeLessThan(GEL);
-    expect((await appel(`/a-valider/${id}`, jeton, { decision: "oui" })).statut).toBe(200);
-    expect((await repriseDuClone(titulaire)).etat).not.toBe("attend");
-  });
-
-  it("figée pendant que la pause se pose (ses chiffrements) : la reprise qui n'attend que la proposition gelée est gelée", async () => {
-    const { titulaire, agent } = await avecAgent("etat-gel-figer@exemple.fr", "Margaux", true);
-    const vu = await runInDurableObject(await instance(titulaire), async (o) => {
-      const inst = o as unknown as { m: VraiMagasin; message(t: string): Promise<Json>; etatAgent(id: number, c: Json): Promise<unknown> };
-      const m = inst.m;
-      const chiffrer = m.c.bind(m);
-      let pause: Promise<unknown> | undefined;
-      m.c = async (x: string, ou: string) => {
-        // Ce que la reprise du clone attend, chiffré juste avant d'être écrit : la pause tombe pendant.
-        if (ou.startsWith("reprises:attend:") && !pause) pause = inst.etatAgent(agent, { pause: true });
-        return chiffrer(x, ou);
-      };
-      try {
-        await inst.message(suite([["confier", { agent, demande: suite([["envoyer_mail", PAUL]]) }]]));
-        await pause;
-        return !!pause;
-      } finally {
-        delete (m as { c?: unknown }).c;
-      }
-    });
-    expect(vu).toBe(true);
-    const r = await repriseDuClone(titulaire);
-    expect(r.etat).toBe("attend");
-    expect(r.expire_le).toBeGreaterThanOrEqual(GEL);
-    await purgerA(titulaire, Date.now() + 3 * 86_400_000);
-    expect((await repriseDuClone(titulaire)).etat).toBe("attend");
   });
 });

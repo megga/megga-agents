@@ -1,14 +1,16 @@
 // Les workflows d'un agent en pause ou archivé (lot M1 de la barre, relecture) : arrêtés au prochain point de contrôle quel
-// que soit le chemin qui les mène (une tâche confiée, l'alarme), tenus sans échoir quand ils attendent leur reprise, sans
+// que soit le chemin qui les mène (une tâche confiée, l'alarme), tenus sept jours au plus quand ils attendent leur reprise, sans
 // tenir la place des workflows qui tournent, rendus à leur chemin à la suppression de l'agent (workflows.ts, stoppe, reprendre, purger ;
 // agents.ts, tenir, reveillerEcheances, supprimer).
 
+import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { verifier, WORKFLOWS } from "../commun/workflows";
+import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as reprise from "../src/titulaire/reprise";
 import * as workflows from "../src/titulaire/workflows";
-import { appel, dans, inscrire, jouer, journal, viderJournaux } from "./c3-outils";
+import { appel, dans, inscrire, jouer, journal, passer, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
 
@@ -72,6 +74,25 @@ async function pret(titulaire: string, agent: number, parent: string): Promise<s
   return r.id as string;
 }
 
+const JOUR = 86_400_000;
+/** L'alarme de l'instance, avec ce qui est dû. */
+const alarme = async (titulaire: string) => runDurableObjectAlarm(await instanceDe(env, titulaire, "europe"));
+/** Prêt, son agent mis au repos avant l'alarme, qui le tient : sept jours, jamais plus. */
+async function tenu(courriel: string, repos: { pause: true } | { archive: true }) {
+  const t = await avecAgent(courriel);
+  const id = await pret(t.titulaire, t.agent, t.confiee);
+  await etat(t.jeton, t.agent, repos);
+  // Prêt depuis trois heures quand l'alarme passe : les sept jours partent de sa tenue.
+  await passer(t.titulaire, 3 * 3600_000);
+  await jouer(t.titulaire, "workflow");
+  const [e] = await lignes(t.titulaire, "SELECT quand, json_extract(donnees, '$.repos') AS repos FROM echeances WHERE genre = 'workflow'");
+  expect(e.repos).toBe(t.agent);
+  expect(e.quand).toBeGreaterThan(Date.now() + 7 * JOUR - 60_000);
+  expect(e.quand).toBeLessThanOrEqual(Date.now() + 7 * JOUR);
+  expect(await lignes(t.titulaire, "SELECT etat, maj_le FROM workflows WHERE id = ?", id)).toEqual([{ etat: "prete", maj_le: e.quand - 7 * JOUR }]);
+  return { ...t, id };
+}
+
 describe("le workflow d'un agent mis en pause ou archivé", () => {
   it("lancé par une tâche confiée : il s'arrête au point de contrôle suivant, rien d'autre ne part", async () => {
     const { titulaire, agent, confiee } = await avecAgent("etat-wf-confie@exemple.fr");
@@ -95,29 +116,68 @@ describe("le workflow d'un agent mis en pause ou archivé", () => {
     expect(await lignes(titulaire, "SELECT etat FROM workflows WHERE id = ?", id)).toEqual([{ etat: "abandonnee" }]);
   });
 
-  it("prêt pendant la pause : tenu sans échoir (plus de 7 jours, la purge passe), sans tenir la place ; repris, il repart", async () => {
-    const { jeton, titulaire, agent, confiee } = await avecAgent("etat-wf-tenu@exemple.fr");
-    const id = await pret(titulaire, agent, confiee);
-    await etat(jeton, agent, { pause: true });
-    await jouer(titulaire, "workflow");
-    expect(await lignes(titulaire, "SELECT etat FROM workflows WHERE id = ?", id)).toEqual([{ etat: "prete" }]);
-    expect(await lignes(titulaire, "SELECT json_extract(donnees, '$.repos') AS repos FROM echeances WHERE genre = 'workflow'")).toEqual([{ repos: agent }]);
+  it("prêt pendant la pause : tenu, sans tenir la place ; repris six jours après, la nuit passée, il repart où il en était", async () => {
+    const { jeton, titulaire, agent, id } = await tenu("etat-wf-tenu@exemple.fr", { pause: true });
     // Tenu, il ne prend pas la seule place de l'offre : un workflow du clone se lance.
     expect((await dans(titulaire, async (m) => workflows.lancer(vrai(m), AUTRE, ENTREE, { parLeTitulaire: true })) as Json).etat).toBe("finie");
-    // Huit jours passent ; la nuit purge.
-    await lignes(titulaire, "UPDATE workflows SET maj_le = ? WHERE id = ?", Date.now() - 8 * 86_400_000, id);
+    await passer(titulaire, 6 * JOUR);
+    await alarme(titulaire);
     await dans(titulaire, async (m) => reprise.purger(vrai(m)));
     expect(await lignes(titulaire, "SELECT etat FROM workflows WHERE id = ?", id)).toEqual([{ etat: "prete" }]);
     await etat(jeton, agent, { pause: false });
-    const [{ maj_le }] = await lignes(titulaire, "SELECT maj_le FROM workflows WHERE id = ?", id);
-    expect(maj_le).toBeGreaterThan(Date.now() - 60_000);
     await viderJournaux();
-    await jouer(titulaire, "workflow");
+    await alarme(titulaire);
     expect(await redactions()).not.toEqual([]);
-    expect((await lignes(titulaire, "SELECT etat FROM workflows WHERE id = ?", id))[0].etat).not.toBe("prete");
+    expect(await lignes(titulaire, "SELECT etat FROM workflows WHERE id = ?", id)).toEqual([{ etat: "finie" }]);
   });
 
-  it("supprimé pendant que son workflow est tenu : l'échéance ne dort pas un an, la reprise passe tout de suite", async () => {
+  for (const [i, voie] of ["la nuit passée", "ni la nuit ni l'alarme passées", "l'alarme de la fin de sa tenue passée"].entries())
+    it(`tenu huit jours, ${voie} : abandonné, il ne repart pas à la reprise de son agent, rien ne part`, async () => {
+      const { jeton, titulaire, agent, id } = await tenu(`etat-wf-huit-${i}@exemple.fr`, { archive: true });
+      const propositions = await lignes(titulaire, "SELECT id, etat FROM a_valider ORDER BY id");
+      await viderJournaux();
+      await passer(titulaire, 8 * JOUR);
+      if (voie === "la nuit passée") await dans(titulaire, async (m) => reprise.purger(vrai(m)));
+      else if (voie.startsWith("l'alarme")) await alarme(titulaire);
+      expect(await lignes(titulaire, "SELECT etat FROM workflows WHERE id = ?", id)).toEqual([{ etat: voie.startsWith("ni") ? "prete" : "abandonnee" }]);
+      await etat(jeton, agent, { archive: false });
+      await alarme(titulaire);
+      expect(await lignes(titulaire, "SELECT etat FROM workflows WHERE id = ?", id)).toEqual([{ etat: "abandonnee" }]);
+      expect(await lignes(titulaire, "SELECT etat FROM taches WHERE id = ?", id)).toEqual([{ etat: "echec" }]);
+      expect(await redactions()).toEqual([]);
+      expect(await lignes(titulaire, "SELECT id, etat FROM a_valider ORDER BY id")).toEqual(propositions);
+      expect(await lignes(titulaire, "SELECT genre FROM echeances WHERE genre = 'workflow'")).toEqual([]);
+    });
+
+  it("repris juste avant la fin de sa tenue, la file occupée : la nuit ne l'abandonne pas, il repart", async () => {
+    const { jeton, titulaire, agent, id } = await tenu("etat-wf-juste@exemple.fr", { pause: true });
+    await passer(titulaire, 7 * JOUR - 3600_000);
+    await etat(jeton, agent, { pause: false });
+    await passer(titulaire, 2 * 3600_000);
+    await dans(titulaire, async (m) => reprise.purger(vrai(m)));
+    await alarme(titulaire);
+    expect(await lignes(titulaire, "SELECT etat FROM workflows WHERE id = ?", id)).toEqual([{ etat: "finie" }]);
+  });
+
+  it("en pause sur une décision : ses sept jours courent depuis sa pause, au repos de son agent comme à sa reprise", async () => {
+    const { jeton, titulaire, agent, confiee } = await avecAgent("etat-wf-decision@exemple.fr");
+    const { id } = await lancer(titulaire, agent, confiee);
+    const depuis = async () => (await lignes(titulaire, "SELECT etat, maj_le FROM workflows WHERE id = ?", id))[0];
+    const debut = await depuis();
+    expect(debut.etat).toBe("en_pause");
+    await etat(jeton, agent, { pause: true });
+    await etat(jeton, agent, { pause: false });
+    expect(await depuis()).toEqual(debut);
+    await etat(jeton, agent, { pause: true });
+    await passer(titulaire, 6 * JOUR);
+    await dans(titulaire, async (m) => reprise.purger(vrai(m)));
+    expect((await depuis()).etat).toBe("en_pause");
+    await passer(titulaire, 2 * JOUR);
+    await dans(titulaire, async (m) => reprise.purger(vrai(m)));
+    expect((await depuis()).etat).toBe("abandonnee");
+  });
+
+  it("supprimé pendant que son workflow est tenu : l'échéance revient, la reprise passe tout de suite", async () => {
     const { jeton, titulaire, agent, confiee } = await avecAgent("etat-wf-supprime@exemple.fr");
     const id = await pret(titulaire, agent, confiee);
     await etat(jeton, agent, { archive: true });

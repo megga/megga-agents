@@ -2,8 +2,8 @@
 // passe au repos (une demande dont l'image se décrit, une routine, une tâche confiée, une proposition qui s'écrit, une reprise
 // qui se fige) ne fait rien et s'arrête comme à l'arrêt (moteur.ts, instance.ts etatAgent, agents.ts demander) ; ses mails
 // partis seuls attendent encore et sont annulés (arret.ts annulerEnvoisDe, mains.ts partirSeul), un « oui » d'avant suit son
-// cours ; au « oui », sa proposition est relue contre ses droits d'aujourd'hui (workflows.ts, droitsAuOui) ; gelée, elle se lit
-// sans échéance (validation.ts, echeanceVue), et une reprise tenue par son repos attend au Journal (journal.ts).
+// cours ; au « oui », sa proposition est relue contre ses droits d'aujourd'hui (workflows.ts, droitsAuOui) ; une reprise tenue
+// par son repos attend au Journal (journal.ts).
 // À part de agents-etat.test.ts : chaque essai y fait naître un titulaire, et un fichier en fait naître 50 au plus
 // (PLACES_GRATUITES, vitest.config.ts).
 
@@ -232,10 +232,8 @@ describe("une tâche dont l'agent passe au repos pendant qu'elle se prépare ne 
 });
 
 describe("la pause notée avant ses lectures (relecture de M1)", () => {
-  it("une demande de l'agent qui fige sa reprise pendant que la pause relit les autres reprises est arrêtée, sans reprise ; sa proposition reste à valider, gelée", async () => {
-    const { jeton, titulaire, agent } = await avecAgent("etat-prep-figer-agent@exemple.fr", "Margaux", true);
-    // Une reprise du clone qui attend une proposition de l'agent : la pause la relit (reprise.ts, gelerAttentes).
-    expect((await lancer(jeton, 1, suite([["confier", { agent, demande: suite([["envoyer_mail", PAUL]]) }]]))).statut).toBe(200);
+  it("une demande de l'agent qui fige sa reprise pendant que la pause relit l'agent est arrêtée, sans reprise ; sa proposition reste à valider", async () => {
+    const { titulaire, agent } = await avecAgent("etat-prep-figer-agent@exemple.fr", "Margaux", true);
     const r = await runInDurableObject(await instance(titulaire), async (o) => {
       const inst = o as unknown as { m: VraiMagasin; messageAgent(id: number, t: string): Promise<Json>; etatAgent(id: number, c: Json): Promise<unknown> };
       const m = inst.m;
@@ -244,6 +242,7 @@ describe("la pause notée avant ses lectures (relecture de M1)", () => {
       let ouvrir!: () => void;
       const porte = new Promise<void>((x) => (ouvrir = x));
       let pause: Promise<unknown> | undefined;
+      let lue = false;
       let tache: string | undefined;
       m.c = async (x: string, ou: string) => {
         // Ce que la reprise de la demande attend, chiffré juste avant d'être écrit : la pause tombe pendant.
@@ -254,16 +253,18 @@ describe("la pause notée avant ses lectures (relecture de M1)", () => {
         return chiffrer(x, ou);
       };
       m.d = async (x: string, ou: string) => {
-        // La reprise du clone, relue par la pause (dès son appel, avant même qu'il ne rende sa promesse) : retenue jusqu'à
-        // la fin de la demande de l'agent.
-        if (tache !== undefined && ou.startsWith("reprises:attend:") && ou !== `reprises:attend:${tache}`) await porte;
+        // L'agent relu par la pause, pour sa réponse : retenu jusqu'à la fin de la demande.
+        if (tache !== undefined && ou === "agents:prenom") {
+          lue = true;
+          await porte;
+        }
         return lire(x, ou);
       };
       try {
         const res = await inst.messageAgent(agent, suite([["envoyer_mail", { ...PAUL, sujet: "Deux" }]]));
         ouvrir();
         await pause;
-        return { arretee: res.arretee, tache, vu: !!pause };
+        return { arretee: res.arretee, tache, vu: !!pause && lue };
       } finally {
         delete (m as { c?: unknown }).c;
         delete (m as { d?: unknown }).d;
@@ -274,9 +275,7 @@ describe("la pause notée avant ses lectures (relecture de M1)", () => {
     expect(t.etat).toBe("arretee");
     expect(t.arret_le).toEqual(expect.any(Number));
     expect(await lignes(titulaire, "SELECT etat FROM reprises WHERE tache = ? AND etat = 'attend'", r.tache)).toEqual([]);
-    const [v] = await lignes(titulaire, "SELECT etat, expire_le FROM a_valider WHERE tache = ?", r.tache);
-    expect(v.etat).toBe("en_attente");
-    expect(v.expire_le).toBeGreaterThanOrEqual(Date.UTC(2200, 0, 1));
+    expect(await lignes(titulaire, "SELECT etat FROM a_valider WHERE tache = ?", r.tache)).toEqual([{ etat: "en_attente" }]);
   });
 });
 
@@ -335,12 +334,11 @@ describe("les mails d'un agent mis au repos (relecture de M1)", () => {
   });
 
   it("son agent repris pendant que le « oui » se déchiffre : le « oui » tient, son mail attend son départ", async () => {
-    const { jeton, titulaire, agent } = await avecAgent("etat-oui-degel@exemple.fr", "Margaux", true);
+    const { jeton, titulaire, agent } = await avecAgent("etat-oui-reprise@exemple.fr", "Margaux", true);
     await gmail(jeton);
     const r = (await appel(`/agents/${agent}/messages`, jeton, { texte: suite([["envoyer_mail", PAUL]]) })).corps as Json;
     const id = r.actions[0].aValider as number;
     await etat(jeton, agent, { pause: true });
-    expect((await lignes(titulaire, "SELECT expire_le FROM a_valider WHERE id = ?", id))[0].expire_le).toBeGreaterThanOrEqual(Date.UTC(2200, 0, 1));
     const res = await runInDurableObject(await instance(titulaire), async (o) => {
       const inst = o as unknown as { m: VraiMagasin; trancher(id: number, d: "oui"): Promise<Json>; etatAgent(id: number, c: Json): Promise<unknown> };
       const m = inst.m;
@@ -389,7 +387,7 @@ describe("au « oui », la proposition d'un agent est relue contre ses droits d'
     });
 });
 
-describe("le Journal et les lectures d'un agent au repos (relecture de M1)", () => {
+describe("le Journal d'un agent au repos (relecture de M1)", () => {
   it("une reprise prête tenue par la pause se lit en attente au Journal, pas en marche", async () => {
     const { jeton, titulaire, agent } = await avecAgent("etat-journal-tenue@exemple.fr");
     expect((await appel(`/agents/${agent}/messages`, jeton, { texte: suite([["demander_choix", Q1], "FIN"]) })).statut).toBe(200);
@@ -404,21 +402,5 @@ describe("le Journal et les lectures d'un agent au repos (relecture de M1)", () 
     await etat(jeton, agent, { pause: false });
     const apres = (await appel("/journal/taches", jeton)).corps as Json;
     expect(((apres.en_cours ?? []) as Json[]).find((l) => l.id === tache)).toMatchObject({ cours: "marche" });
-  });
-
-  it("gelée, une proposition se lit sans échéance (À valider, l'export), comme la reprise qui l'attend ; reprise, elle la retrouve", async () => {
-    const { jeton, titulaire, agent } = await avecAgent("etat-gel-lecture@exemple.fr", "Margaux", true);
-    const r = (await appel(`/agents/${agent}/messages`, jeton, { texte: suite([["envoyer_mail", PAUL]]) })).corps as Json;
-    const id = r.actions[0].aValider as number;
-    const tache = await racineDe(titulaire, agent);
-    await etat(jeton, agent, { pause: true });
-    expect(((await appel("/a-valider", jeton)).corps as Json[]).find((v) => v.id === id)).toMatchObject({ expire: null });
-    const exporte = (await appel("/export", jeton)).corps as Json;
-    expect((exporte.a_valider as Json[]).find((v) => v.id === id)).toMatchObject({ expire: null });
-    expect((exporte.reprises as Json[]).find((x) => x.tache === tache)).toMatchObject({ expire: null });
-    await etat(jeton, agent, { pause: false });
-    const apres = ((await appel("/a-valider", jeton)).corps as Json[]).find((v) => v.id === id);
-    expect(Date.parse(apres?.expire)).toBeGreaterThan(Date.now());
-    expect(Date.parse(apres?.expire)).toBeLessThan(Date.now() + 3 * 86_400_000);
   });
 });
