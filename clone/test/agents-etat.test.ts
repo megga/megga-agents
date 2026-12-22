@@ -34,7 +34,7 @@ const reveiller = async (titulaire: string) =>
 /** Tout ce que l'instance garde, déchiffré, sans la version du schéma. */
 const tout = async (titulaire: string) => {
   const t = await toutDechiffre(titulaire);
-  return { ...t, reglages: t.reglages.replace(/^(34|35)$/m, "") };
+  return { ...t, reglages: t.reglages.replace(/^(34|35|36)$/m, "") };
 };
 /** Le schéma d'avant le lot M1 (version 34) : les agents sans pause ni archive. */
 const avant = (titulaire: string, ...garder: string[]) =>
@@ -85,8 +85,8 @@ describe("la migration 34 → 35", () => {
     expect(MIGRATIONS[35]).toEqual(["ALTER TABLE agents ADD COLUMN pause INTEGER NOT NULL DEFAULT 0", "ALTER TABLE agents ADD COLUMN archive_le INTEGER"]);
     await reveiller(titulaire);
     await reveiller(titulaire);
-    expect(VERSION_SCHEMA).toBe(35);
-    expect(await schema(titulaire)).toEqual([{ valeur: "35" }]);
+    expect(VERSION_SCHEMA).toBe(36);
+    expect(await schema(titulaire)).toEqual([{ valeur: "36" }]);
     expect(await tout(titulaire)).toEqual(donnees);
     expect(await lignes(titulaire, "SELECT id, pause, archive_le FROM agents ORDER BY id")).toEqual([
       { id: 1, pause: 0, archive_le: null },
@@ -100,17 +100,17 @@ describe("la migration 34 → 35", () => {
     await avant(titulaire, "pause");
     await reveiller(titulaire);
     expect((await colonnes(titulaire)).slice(-2)).toEqual(["pause", "archive_le"]);
-    expect(await schema(titulaire)).toEqual([{ valeur: "35" }]);
+    expect(await schema(titulaire)).toEqual([{ valeur: "36" }]);
   });
 
   it("un clone qui naît a les deux colonnes ; une instance pas encore née, construite sous la version 34, est reconnue", async () => {
     const { titulaire } = await inscrire("etat-neuf@exemple.fr");
-    expect(await schema(titulaire)).toEqual([{ valeur: "35" }]);
+    expect(await schema(titulaire)).toEqual([{ valeur: "36" }]);
     expect(await lignes(titulaire, "SELECT name, \"notnull\", dflt_value FROM pragma_table_info('agents') WHERE name IN ('pause', 'archive_le') ORDER BY cid")).toEqual([
       { name: "pause", notnull: 1, dflt_value: "0" },
       { name: "archive_le", notnull: 0, dflt_value: null },
     ]);
-    expect(PREUVES.at(-1)).toEqual([34, "agents", "pause"]);
+    expect(PREUVES.filter(([v]) => v === 34)).toEqual([[34, "agents", "pause"]]);
     const vierge = env.TITULAIRES.get(env.TITULAIRES.idFromName("pas-encore-nee-v34"));
     await runInDurableObject(vierge, async (o, e) => {
       e.storage.sql.exec(SCHEMA);

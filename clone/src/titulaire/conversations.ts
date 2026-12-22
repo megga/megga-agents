@@ -27,7 +27,7 @@ import { contientA } from "../../passerelle/src/classes";
 import type { Bloc } from "../../commun/modele";
 import { arrete } from "./abonnement";
 import { motsDe } from "./documents";
-import { couper, ECHANGES_GARDES, maintenantChez } from "./lectures";
+import { couper, ECHANGES_CHERCHES, maintenantChez } from "./lectures";
 import type { Magasin } from "./magasin";
 import type { ActionMenee, Propre } from "./moteur";
 import type { DefOutil } from "./outils";
@@ -61,11 +61,6 @@ const SEUIL = 0.4;
 
 /** Les données associées du vecteur d'un échange : l'agent et l'échange y sont toujours. */
 const ouVecteur = (agent: number, id: number) => `echanges:${agent}:${id}:v`;
-
-/** La borne des échanges gardés, pour cet agent seulement : au-delà, ses plus anciens s'effacent, leur vecteur avec eux. */
-export function borner(m: Magasin, agent: number): void {
-  m.sql("DELETE FROM echanges WHERE agent = ? AND id <= (SELECT id FROM echanges WHERE agent = ? ORDER BY id DESC LIMIT 1 OFFSET ?)", agent, agent, ECHANGES_GARDES);
-}
 
 /** Après l'écriture d'échanges : leur vecteur sera calculé par l'échéance « conversations », jamais pendant le tour. */
 export async function planifierVecteurs(m: Magasin): Promise<void> {
@@ -179,10 +174,10 @@ export function rendu(fuseau: string, messages: MessageRetrouve[]): string {
 }
 
 /**
- * Les échanges de cet agent seulement (les 2 000 gardés au plus) les plus proches d'une demande, par leurs mots (sans accents
- * ni casse) et par leur sens quand ils sont vectorisés ; à égalité, les plus récents. Chaque résultat vient avec l'autre moitié
- * de son tour, et le tout est rendu dans l'ordre chronologique, dans la borne de caractères : au-delà, les moins proches
- * tombent avec leur moitié. Les textes chiffrés sont lus un à un (un curseur) et seuls les meilleurs sont gardés.
+ * Les échanges de cet agent seulement (ses 2 000 plus récents, ECHANGES_CHERCHES) les plus proches d'une demande, par leurs mots
+ * (sans accents ni casse) et par leur sens quand ils sont vectorisés ; à égalité, les plus récents. Chaque résultat vient avec
+ * l'autre moitié de son tour, et le tout est rendu dans l'ordre chronologique, dans la borne de caractères : au-delà, les moins
+ * proches tombent avec leur moitié. Les textes chiffrés sont lus un à un (un curseur) et seuls les meilleurs sont gardés.
  */
 export async function chercher(m: Magasin, agent: number, requete: string, o: OptionsRecherche = {}): Promise<MessageRetrouve[]> {
   const mots = motsDe(requete);
@@ -212,12 +207,15 @@ export async function chercher(m: Magasin, agent: number, requete: string, o: Op
     if (texte === null || !texte.trim() || contientSecret(texte) || (whatsapp && contientA(texte))) return null;
     return texte;
   };
+  // Ses 2 000 échanges les plus récents, quelle que soit la période demandée : la conversation gardée n'a plus de borne en
+  // nombre (garde.ts), le coût d'une recherche en garde une. Par l'index echanges_agent.
+  const plancher = m.sql<{ id: number }>("SELECT id FROM echanges WHERE agent = ? ORDER BY id DESC LIMIT 1 OFFSET ?", agent, ECHANGES_CHERCHES)[0]?.id ?? 0;
   // Les vecteurs ne sont lus que si la demande en a un.
   const curseur = m.ctx.storage.sql.exec<Ligne>(
-    `SELECT id, auteur, texte_c, le, fil, tache, ${q ? "v_c" : "NULL AS v_c"} FROM echanges WHERE ${filtre} ORDER BY id DESC LIMIT ?`,
+    `SELECT id, auteur, texte_c, le, fil, tache, ${q ? "v_c" : "NULL AS v_c"} FROM echanges WHERE ${filtre} AND id > ? ORDER BY id DESC`,
     agent,
     ...bornes,
-    ECHANGES_GARDES,
+    plancher,
   );
   const meilleurs: (Ligne & { texte: string; s: number })[] = [];
   const avant = (a: { s: number; id: number }, b: { s: number; id: number }) => b.s - a.s || b.id - a.id;
@@ -422,7 +420,7 @@ export async function vectoriser(m: Magasin): Promise<number> {
     m.depenser(r.cout);
     m.compter("vecteurs_cout_micro", r.cout);
     m.compter("conversation_vecteurs", lot.length);
-    // Une ligne effacée pendant l'appel (la borne, un agent supprimé) n'est jamais recréée ; un texte changé n'hérite pas d'un
+    // Une ligne effacée pendant l'appel (un agent supprimé) n'est jamais recréée ; un texte changé n'hérite pas d'un
     // vecteur qui n'est pas le sien. Un vecteur manquant : les mots suffisent, l'échéance ne le redemande pas.
     for (const [j, x] of lot.entries()) {
       const v = r.vecteurs[j] ? await m.c(encoder(r.vecteurs[j]), ouVecteur(x.agent, x.id)) : "";

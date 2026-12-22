@@ -109,7 +109,7 @@ describe("la conversation", () => {
     expect(long).not.toContain("adresse.tres");
   });
 
-  it("2 000 messages au plus : les plus anciens s'effacent", async () => {
+  it("plus de 2 000 messages : aucun ne s'efface pour son nombre, seule la durée choisie compte (durees-conservation.test.ts)", async () => {
     const { jeton, titulaire } = await inscrire("conv6@exemple.fr");
     const stub = await instanceDe(env, titulaire, "europe");
     await runInDurableObject(stub, async (_o, etat) => {
@@ -120,8 +120,8 @@ describe("la conversation", () => {
       Number(etat.storage.sql.exec("SELECT COUNT(*) AS n FROM echanges").one().n),
       Number(etat.storage.sql.exec("SELECT MIN(id) AS i FROM echanges").one().i),
     ]);
-    expect(n).toBe(2000);
-    expect(premier).toBe(3);
+    expect(n).toBe(2002);
+    expect(premier).toBe(1);
   });
 
   it("trop de messages en une minute : 429", async () => {

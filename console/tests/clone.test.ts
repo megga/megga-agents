@@ -10,7 +10,7 @@ import PageSecuriteClone from "@/app/clone/(logiciel)/securite/page";
 import { gardeClone } from "@/lib/clone-garde";
 import { ENTETE_CLONE, estClone, inscriptionsDefaites, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
 import { purgerAttentes } from "@/lib/fournisseurs";
-import { cleDeCode, codeVivant, nouveauCode, oublierCode, verifierCode } from "@/lib/clone-code";
+import { cleDeCode, codeVivant, nouveauCode, oublierCode, purgerCodes, verifierCode } from "@/lib/clone-code";
 import type { Base } from "@/lib/donnees/base";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai } from "./admin/aides";
@@ -463,6 +463,16 @@ describe("le code envoyé au courriel", () => {
     for (let i = 0; i < 6; i++) parCourriel.push((await demander(`198.51.100.${i}`, "cible@exemple.fr")).status);
     expect(parCourriel).toEqual([204, 204, 204, 204, 204, 429]);
     expect((await demander("203.0.113.9", "pas-un-courriel")).status).toBe(400);
+  });
+
+  it("un code jamais essayé s'efface une fois expiré, avec l'adresse que sa clé porte ; un code vivant reste", async () => {
+    const quand = new Date();
+    await nouveauCode(etat.db, "jamais@exemple.fr", process.env, quand);
+    const vivant = await nouveauCode(etat.db, "vivant@exemple.fr", process.env, new Date(quand.getTime() + 60_000));
+    expect(await purgerCodes(etat.db, new Date(quand.getTime() + 10 * 60_000 - 1))).toBe(0);
+    expect(await purgerCodes(etat.db, new Date(quand.getTime() + 10 * 60_000))).toBe(1);
+    expect(await etat.db.tous("SELECT courriel FROM clone_code")).toEqual([{ courriel: "vivant@exemple.fr" }]);
+    expect(await verifierCode(etat.db, "vivant@exemple.fr", vivant)).toMatchObject({ courriel: "vivant@exemple.fr" });
   });
 
   it("un code ne vaut qu'une fois, et pas après cinq mauvais essais", async () => {

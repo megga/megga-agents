@@ -24,7 +24,7 @@ import { alerter, attenteAvantTache, TEXTES_ATTENTE } from "./abonnement";
 import { type Dossier, ECRITURE, FAITS_DATES, SAVOIR, SOCLE } from "./identite";
 import { effacerAgent, outilDocuments } from "./documents";
 import { cartesLues, conversation, dossier, filRecent, montres } from "./lectures";
-import { borner, FIL_RECENT, oublierAgent, outilConversation, planifierVecteurs } from "./conversations";
+import { FIL_RECENT, oublierAgent, outilConversation, planifierVecteurs } from "./conversations";
 import type { Magasin } from "./magasin";
 import { type Delegation, executerTache, pourClient, type Propre, type Reception, type ResultatTache, type Tache, texteDe } from "./moteur";
 import { type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./pieces";
@@ -716,7 +716,6 @@ export async function demander(
     const le = Date.now();
     for (const [auteur, c, k, p] of lignes)
       m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache, pieces) VALUES (?, 'app', ?, ?, ?, ?, ?, ?, ?)", auteur, c, fil, le, k, id, tache, p);
-    borner(m, id);
     await planifierVecteurs(m);
     return true;
   };

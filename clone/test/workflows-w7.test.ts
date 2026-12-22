@@ -159,6 +159,8 @@ const ajouterGarde = (titulaire: string, serveur: string, modele: string, nom: s
 async function reprendreAvec(jeton: string, titulaire: string, etat: { trouves: string[]; noms?: number }): Promise<string[]> {
   await appel("/messages", jeton, { texte: "Bonjour." });
   const tache = (await lignes(titulaire, "SELECT id FROM taches WHERE agent IS NULL ORDER BY cree_le DESC LIMIT 1"))[0].id as string;
+  // Une demande que rien n'attend n'a plus son fil (choix de Julien du 22.12.2026) : un fil vide se pose, elle se fige à la main.
+  await dans(titulaire, async (m) => void m.sql("UPDATE taches SET fil_c = ? WHERE id = ?", await m.c(JSON.stringify({ v: 1, route: null, classe: "C", table: nouvelleTable(), neutre: [], natif: [] }), `taches:${tache}`), tache));
   const fige = await dans(titulaire, (m) =>
     reprise.figer(m as unknown as VraiMagasin, {
       tache, demande: "Bonjour.", faites: 0, cartes: [{ genre: "connexion", service: "essai-oauth" } as never],
