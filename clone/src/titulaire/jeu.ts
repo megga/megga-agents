@@ -10,6 +10,7 @@
 // effacés dès la réponse. Rien n'est jamais envoyé.
 
 import { classer, contientA } from "../../passerelle/src/classes";
+import { adresseExpediteur } from "../../commun/expediteur";
 import type { RechercheMail } from "../../commun/relais";
 import * as boite from "./boite";
 import { brancheDe, jetonsBoite } from "./comptes";
@@ -152,12 +153,10 @@ export async function commencer(m: Magasin): Promise<{ tours: number; raison?: R
   return { tours: paires.length };
 }
 
-/** L'adresse d'un en-tête « De » : celle entre chevrons s'il y en a, l'en-tête entier sinon ; en minuscules. */
-const adresseDe = (t: string) => (t.match(/<([^>]+)>/)?.[1] ?? t).trim().toLowerCase();
-
 /**
  * Une paire jouable dans un fil : la réponse du titulaire (le mail envoyé) et le mail reçu juste avant, d'un autre que lui ;
- * assez longues, sans donnée sensible (classe A : jamais vers un modèle extérieur, jamais dans le jeu).
+ * assez longues, sans donnée sensible (classe A : jamais vers un modèle extérieur, jamais dans le jeu). Un mail
+ * reçu dont l'adresse ne se lit pas : rien ne dit de qui il vient, le fil n'est pas joué.
  */
 export async function paire(m: Magasin, acces: boite.Acces, fil: string, envoye: string): Promise<{ recu: { de: string; sujet: string; corps: string }; reponse: string } | null> {
   // Un fil supprimé chez Gmail rend [] : il n'est plus jouable.
@@ -167,10 +166,13 @@ export async function paire(m: Magasin, acces: boite.Acces, fil: string, envoye:
   // Un mail envoyé par le clone n'est jamais sa réponse, ni un exemple de son style.
   if (duClone(mails[i].messageId) || m.sql("SELECT 1 FROM sorties WHERE genre = 'mail' AND externe = ?", envoye).length) return null;
   const nous = await moi(m);
-  // Le mail reçu : d'un autre que le titulaire (ni ses adresses, ni celle d'où part sa réponse, un alias compris).
-  nous.add(adresseDe(mails[i].de));
-  const recu = [...mails.slice(0, i)].reverse().find((x) => !nous.has(adresseDe(x.de)));
-  if (!recu) return null;
+  // Le mail reçu : d'un autre que le titulaire (ni un envoi, d'après sa boîte ; ni ses adresses, ni celle d'où part sa
+  // réponse, un alias compris).
+  const sienne = adresseExpediteur(mails[i].de);
+  if (sienne) nous.add(sienne);
+  const avant = mails.slice(0, i).filter((x) => x.sens === "recu").reverse().map((mail) => ({ mail, de: adresseExpediteur(mail.de) }));
+  const { mail: recu, de } = avant.find((x) => !x.de || !nous.has(x.de)) ?? {};
+  if (!recu || !de) return null;
   const corpsRecu = propre(recu.corps).slice(0, 4000);
   const reponse = propre(mails[i].corps);
   if (corpsRecu.length < 20 || reponse.length < 20 || reponse.length > REPONSE_MAX) return null;
@@ -304,9 +306,9 @@ const proche = (lien: string) => normal(lien).split(/[^\p{L}]+/u).some((w) => PR
  * (la famille ou un ami : proche) ; pro sinon, ou sans personne connue. L'adresse du mail reçu se lit comme pour la paire.
  */
 async function registreDe(m: Magasin, de_c: string | null): Promise<"pro" | "proche"> {
-  const a = de_c ? adresseDe(await m.d(de_c, "jeu:de").catch(() => "")) : "";
+  const a = de_c ? adresseExpediteur(await m.d(de_c, "jeu:de").catch(() => "")) : null;
   // Sans adresse (un nom seul), aucune personne du portrait ne peut être la sienne.
-  if (!a.includes("@")) return "pro";
+  if (!a) return "pro";
   for (const p of m.sql<{ courriel_c: string; lien_c: string }>("SELECT courriel_c, lien_c FROM personnes WHERE courriel_c IS NOT NULL AND lien_c IS NOT NULL ORDER BY confirme DESC, id"))
     if (adresse(await m.d(p.courriel_c, "personnes:courriel")) === a) return proche(await m.d(p.lien_c, "personnes:lien")) ? "proche" : "pro";
   return "pro";
