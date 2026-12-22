@@ -117,6 +117,8 @@ describe("la poussée vers l'annuaire", () => {
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM echeances WHERE genre = 'mesures' AND quand < ?", maintenant)).toEqual([{ n: 1 }]);
     // Une autre échéance due, qui doit, elle, attendre la fin de la coupure.
     await lignes(titulaire, "INSERT INTO echeances (genre, quand, donnees) VALUES ('point_du_jour', ?, '{}')", maintenant - 1);
+    // Suivie par son id : l'inscription a déjà posé un point du jour à 7 h 30, qui passerait devant à certaines heures.
+    const [{ id: due }] = await lignes(titulaire, "SELECT id FROM echeances WHERE genre = 'point_du_jour' AND quand = ?", maintenant - 1);
     await runInDurableObject(objet, async (o) => {
       (o as unknown as { env: Record<string, unknown> }).env.COUPURE_GENERALE = "1";
     });
@@ -135,7 +137,7 @@ describe("la poussée vers l'annuaire", () => {
     // La nuit suivante reposée ; le point du jour repoussé d'une heure.
     const [suite] = await lignes(titulaire, "SELECT quand FROM echeances WHERE genre = 'mesures'");
     expect(suite.quand).toBeGreaterThan(Date.now());
-    const [point] = await lignes(titulaire, "SELECT quand FROM echeances WHERE genre = 'point_du_jour' ORDER BY quand LIMIT 1");
+    const [point] = await lignes(titulaire, "SELECT quand FROM echeances WHERE id = ?", due);
     expect(point.quand).toBeGreaterThanOrEqual(maintenant + 3600_000 - 5000);
   });
 
