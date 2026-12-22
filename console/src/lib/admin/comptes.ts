@@ -307,7 +307,10 @@ async function supprimerLeCompte(b: Base, a: Acces, id: string, titulaire: strin
  * compte déjà fermé n'a plus de lien, il est passé sans bruit.
  *
  * Laissés, jamais fermés, avec leur raison :
- * - « equipe » : une ligne dans l'équipe (admin_membre, même échue), comme pour la suppression par l'équipe ;
+ * - « equipe » : une ligne dans l'équipe ou une entreprise (admin_membre, même échue), comme pour la suppression par l'équipe.
+ *   « ouverte » retire alors son lien au clone effacé (delierDuClone) : le compte, sa place et son mot de passe restent, il
+ *   retrouve son entreprise à la connexion et peut rouvrir un clone. Rien n'est inscrit au registre d'effacements : la personne
+ *   n'est pas effacée. Une base restaurée qui rend le lien le voit repartir au passage complet suivant ;
  * - « agents » : des agents (une entreprise ; plus prudent que la suppression par l'équipe, qui ne le regarde que sans clone) ;
  * - « connexion » : une connexion à la console trop récente pour que le clone ait pu effacer s'il l'avait vue
  *   (`effacementAuPlusTotApres` ; une session ouverte par la console est un retour) : la console ne croit pas la porte sur
@@ -319,7 +322,8 @@ async function supprimerLeCompte(b: Base, a: Acces, id: string, titulaire: strin
  * invitation acceptée dans les quelques secondes entre les deux ne retient pas la fermeture).
  *
  * Au journal de l'admin (action comptes.supprime, par le serveur, cible `clone:<titulaire>`), puisque le journal du conteneur
- * n'arrive pas chez Cloudflare : chaque fermeture ; et au passage complet du jour seulement (`noterTout`), chaque échec, chaque
+ * n'arrive pas chez Cloudflare : chaque fermeture et chaque lien retiré (« laisse equipe », une seule fois : le passage suivant
+ * ne voit plus ce titulaire) ; et au passage complet du jour seulement (`noterTout`), chaque échec, chaque
  * compte laissé avec sa raison, et une lecture coupée (`pagesMax`), pour qu'un compte retenu à tort se voie sans que le
  * journal grossisse d'une ligne par heure.
  *
@@ -373,8 +377,10 @@ export type RapportFermeture = {
   fermes: string[];
   /** Laissés, avec la raison. */
   laisses: { titulaire: string; raison: RaisonLaisse }[];
+  /** Parmi les laissés « equipe », ceux dont ce passage a retiré le lien au clone (ouverte seulement). */
+  delies: string[];
   /**
-   * La fermeture a échoué ; le passage suivant reprend. Une panne de la recopie (RecopieNonConfirmee) peut arriver après la
+   * La fermeture, ou le retrait du lien, a échoué ; le passage suivant reprend. Une panne de la recopie (RecopieNonConfirmee) peut arriver après la
    * suppression : le compte est alors fermé, compté ici, et passé sans bruit au passage suivant.
    */
   echecs: string[];
@@ -398,6 +404,24 @@ async function raisonDeLaisser(b: Base, id: string, effaceLe: number): Promise<R
 }
 
 /**
+ * Retirer le lien d'un membre à son clone effacé, avec ce que ce titulaire seul portait ici (une relance de l'équipe, une page
+ * d'accord en cours, l'activité pas encore remise). Rien si le lien a changé, ou si le compte n'est plus membre : il se ferme
+ * alors au passage suivant. Rend vrai quand le lien est retiré.
+ */
+function delierDuClone(b: Base, utilisateur: string, titulaire: string): Promise<boolean> {
+  return b.transaction(async (tx) => {
+    const { changements } = await tx.ecrire(
+      "DELETE FROM clone_compte WHERE titulaire = ? AND utilisateur = ? AND EXISTS (SELECT 1 FROM admin_membre m WHERE m.utilisateur = clone_compte.utilisateur)",
+      titulaire, utilisateur);
+    if (!changements) return false;
+    await tx.ecrire("DELETE FROM admin_clone_relance WHERE titulaire = ?", titulaire);
+    await tx.ecrire("DELETE FROM clone_accord_cle WHERE titulaire = ?", titulaire);
+    await tx.ecrire("DELETE FROM clone_activite_attente WHERE utilisateur = ?", utilisateur);
+    return true;
+  });
+}
+
+/**
  * Un passage de la fermeture, en `mode` (par défaut celui du drapeau), sur les effacements décidés depuis `depuis` (ms ; 0 :
  * tous). La porte muette lève Refus : rien n'est fermé.
  */
@@ -409,7 +433,7 @@ export async function fermerComptesEffaces(
   noterTout = false,
 ): Promise<RapportFermeture> {
   const noterAussi = noterTout && mode === "ouverte";
-  const r: RapportFermeture = { mode, aFermer: [], fermes: [], laisses: [], echecs: [], lotPlein: false, pagesMax: false, echecsMax: false };
+  const r: RapportFermeture = { mode, aFermer: [], fermes: [], laisses: [], delies: [], echecs: [], lotPlein: false, pagesMax: false, echecsMax: false };
   if (mode === "fermee") return r;
   let apres = "";
   for (let n = 0; n < PAGES_MAX; n++) {
@@ -421,6 +445,24 @@ export async function fermerComptesEffaces(
       const raison = await raisonDeLaisser(b, id, le);
       if (raison) {
         r.laisses.push({ titulaire, raison });
+        if (raison === "equipe" && mode === "ouverte") {
+          try {
+            if (await delierDuClone(b, id, titulaire)) {
+              r.delies.push(titulaire);
+              await noterFermeture(b, titulaire, "laisse equipe");
+            }
+          } catch (e) {
+            console.error("lien d'un clone effacé :", e instanceof Error ? e.name : "panne");
+            r.echecs.push(titulaire);
+            if (noterAussi) await noterFermeture(b, titulaire, "erreur");
+            if (r.echecs.length >= ECHECS_MAX) {
+              r.echecsMax = true;
+              if (noterAussi) await noterFermeture(b, "*", "echecs-max");
+              return r;
+            }
+          }
+          continue;
+        }
         if (noterAussi) await noterFermeture(b, titulaire, `laisse ${raison}`);
         continue;
       }
@@ -489,6 +531,7 @@ export function fermerEffacesAuPassage(b: Base, maintenant = Date.now(), env: En
         aFermer: mode === "a-vide" ? r.aFermer : r.aFermer.length,
         fermes: r.fermes.length,
         laisses: r.laisses.length,
+        delies: r.delies.length,
         echecs: r.echecs.length,
         lotPlein: r.lotPlein,
         pagesMax: r.pagesMax,

@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import EspaceClient from "@/app/accueil/[client]/layout";
 import { FormulaireClone, type CompteEnAttente } from "@/app/clone/inscription/formulaire";
+import InscriptionMiseEnPage from "@/app/clone/inscription/layout";
+import { PreuveCompte } from "@/components/admin/preuve-compte";
 import { paysTries } from "@/lib/pays-clone";
 import { TC } from "@/lib/textes-clone";
 
@@ -28,7 +30,11 @@ vi.mock("@/lib/admin/atelier", () => ({ atelierBranche: () => true, ouRefus: (p:
 vi.mock("@/lib/admin/photo", () => ({ imageDe: async () => null }));
 vi.mock("@/lib/base", () => ({ pret: async () => ({}) }));
 vi.mock("@/lib/clone", () => ({ cloneBranche: () => etat.branche }));
-vi.mock("@/lib/deux-espaces", () => ({ aSonClone: () => etat.aSonClone(), ouvertureDuClone: () => etat.ouverture() }));
+vi.mock("@/lib/deux-espaces", () => ({ aSonClone: () => etat.aSonClone(), ouvertureDuClone: () => etat.ouverture(), espaceDuCompte: async () => "/accueil/fleuriste" }));
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
+vi.mock("@/lib/clone-garde", () => ({ etapeClone: async () => ({ etape: "sans-clone", utilisateur: "u1" }), courrielDe: async () => "" }));
+vi.mock("@/lib/auth", () => ({ facteursDe: async () => ({ cle: true, code: true }), fournisseursActifs: () => [], effacerCompteEnAttente: async () => {} }));
+vi.mock("@/lib/fournisseurs", async (original) => ({ ...(await original<typeof import("@/lib/fournisseurs")>()), purgerAuPassage: async () => {} }));
 
 /** La propriété `clone` que la mise en page donne au rail. */
 async function cloneDuRail(): Promise<unknown> {
@@ -70,7 +76,7 @@ describe("« Votre clone » dans le menu du compte de l'espace", () => {
 });
 
 describe("l'inscription, depuis le compte d'une entreprise", () => {
-  const compte: CompteEnAttente = { utilisateur: "u1", courriel: "ondine@exemple.fr", fournisseur: null, prenom: "Ondine", garantie: true, entreprise: { espace: "/accueil/fleuriste" } };
+  const compte: CompteEnAttente = { utilisateur: "u1", courriel: "ondine@exemple.fr", fournisseur: null, prenom: "Ondine", entreprise: { espace: "/accueil/fleuriste" } };
   const rendre = (c: CompteEnAttente) => renderToStaticMarkup(createElement(FormulaireClone, { pays: paysTries(), compte: c }));
 
   it("s'ouvre à « Vos accords » : le prénom proposé, le pays, les deux accords, et à gauche le retour vers son espace", () => {
@@ -86,6 +92,17 @@ describe("l'inscription, depuis le compte d'une entreprise", () => {
       expect(html).toContain(`<a href="/accueil/fleuriste" class="ob-lien">${TC.votreEntreprise}</a>`);
       expect(html).not.toContain(TC.changerDeCompte);
     }
+  });
+
+  it("la preuve se donne par la clé d'accès ou l'application, jamais par un code de secours", async () => {
+    etat.ouverture = async () => ({ utilisateur: "u1", courriel: "ondine@exemple.fr", prenom: "Ondine" });
+    const page = (await InscriptionMiseEnPage({ children: null, params: Promise.resolve({}) } as never)) as ReactElement<{ children: ReactElement<Record<string, unknown>>[] }>;
+    const preuve = page.props.children[1];
+    expect(preuve.type).toBe(PreuveCompte);
+    expect(preuve.props).toMatchObject({ facteurs: { cle: true, code: true }, secours: false });
+    expect((preuve.props.children as ReactElement<{ compte: CompteEnAttente }>).props.compte).toEqual({
+      utilisateur: "u1", courriel: "ondine@exemple.fr", prenom: "Ondine", fournisseur: null, entreprise: { espace: "/accueil/fleuriste" },
+    });
   });
 
   it("le prénom vide quand le compte n'en a pas ; rien à gauche quand son espace ne se lit pas", () => {

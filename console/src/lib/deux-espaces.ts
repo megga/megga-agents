@@ -33,20 +33,9 @@ export type Ouverture = {
   courriel: string;
   /** Le prénom proposé : le premier mot du nom du compte, s'il est fait de lettres ; sinon "". */
   prenom: string;
-  /** L'adresse du compte est déjà prouvée ; sinon, un code reçu par e-mail la prouve d'abord. */
-  garantie: boolean;
 };
 
-type Compte = { id: string; email: string; name: string; emailVerified: unknown };
-
-/**
- * L'adresse du compte est-elle prouvée ? Celle que Better Auth dit vérifiée, sauf si elle ne tient que du fournisseur dont le
- * compte est né et qu'il ne la garantit pas (lib/fournisseurs.ts, adresseGarantie) : le code la prouve alors, comme à « Presque fini ».
- */
-async function adresseProuvee(b: Base, u: Compte): Promise<boolean> {
-  if (!u.emailVerified) return false;
-  return !(await b.un("SELECT 1 AS n FROM compte_fournisseur WHERE utilisateur = ? AND garantie = 0 AND adresse = ?", u.id, u.email.toLowerCase()));
-}
+type Compte = { id: string; email: string; name: string };
 
 /**
  * Ce compte peut-il ouvrir son clone ? Un client d'une seule entreprise dont l'espace s'ouvre à lui (espaceDArrivee), sans clone
@@ -58,7 +47,7 @@ export async function ouvertureDe(b: Base, u: Compte): Promise<Ouverture | null>
   const a = await accesDe(b, u);
   if (!a || !espaceDArrivee(a)) return null;
   const premier = u.name.trim().split(/\s+/)[0] ?? "";
-  return { utilisateur: u.id, courriel: u.email.toLowerCase(), prenom: /^[\p{L}][\p{L}'-]{0,39}$/u.test(premier) ? premier : "", garantie: await adresseProuvee(b, u) };
+  return { utilisateur: u.id, courriel: u.email.toLowerCase(), prenom: /^[\p{L}][\p{L}'-]{0,39}$/u.test(premier) ? premier : "" };
 }
 
 /** ouvertureDe pour la session courante ; null sans session. */

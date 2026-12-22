@@ -27,8 +27,8 @@ import { TC } from "@/lib/textes-clone";
 //    pour le client d'une entreprise qui ouvre son clone depuis son compte, le prénom proposé et, à gauche, le retour vers son espace ;
 // R1. /clone/inscription/email : le repli, « Créer mon compte » en une colonne : prénom, e-mail, mot de passe, pays, les deux
 //    accords ; « Continuer » demande le code ;
-// R2. /clone/inscription/code : « Vérification », le code reçu à l'adresse (l'e-mail, ou un compte né d'un fournisseur dont
-//    l'adresse n'est pas garantie), puis la naissance du clone.
+// R2. /clone/inscription/code : « Vérification », le code reçu à l'adresse (l'e-mail, le compte d'une entreprise, ou un compte
+//    né d'un fournisseur dont l'adresse n'est pas garantie), puis la naissance du clone.
 // Les accords (lot 1 de l'audit) : les conditions acceptées, la politique lue, chacune avec le lien vers son texte sur
 // megga.ai, qui s'ouvre sans cocher la case. « Continuer » reste éteint (aria-disabled) tant que l'écran n'est pas rempli.
 // Une adresse qui saute un temps (le code sans l'avoir demandé) revient au temps qui manque. Le code de parrainage
@@ -231,7 +231,8 @@ export type CompteEnAttente = {
   courriel: string;
   fournisseur: Fournisseur | null;
   prenom: string;
-  garantie: boolean;
+  /** L'adresse que le fournisseur garantit ; sans objet pour le compte d'une entreprise, qui reçoit toujours le code. */
+  garantie?: boolean;
   entreprise?: { espace: string | null };
 };
 
@@ -367,8 +368,9 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
   const cheminServeur = usePathname();
   const chemin = useChemin() ?? cheminServeur;
   const ids = useId();
-  // Le code MEGGA : toujours par e-mail ; après un fournisseur, seulement si l'adresse n'est pas garantie.
-  const avecCode = !compte || !compte.garantie;
+  // Le code MEGGA : toujours par e-mail et pour le compte d'une entreprise ; après un fournisseur, seulement si l'adresse n'est
+  // pas garantie.
+  const avecCode = !compte || !!compte.entreprise || !compte.garantie;
   const accordsDonnes = choix !== null && conditions && confidentialite;
   // « Continuer » s'allume quand l'écran est rempli (pré-production, verifier) : à « Presque fini », le pays et les deux
   // accords (et le prénom quand il est demandé) ; au repli, en plus, l'e-mail et le mot de passe. Leur forme se vérifie à
@@ -537,7 +539,8 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
       body: JSON.stringify(compte ? { prenom, code, ...accords } : { prenom, courriel, motDePasse, code, ...accords }),
     }).catch(() => null);
     const corps = (await r?.json().catch(() => ({}))) as { suite?: string; erreur?: string; preuve?: boolean };
-    // Un compte d'entreprise sans preuve récente : « Confirmez votre identité », puis le même envoi repart, la saisie intacte.
+    // Un compte d'entreprise qui a une clé d'accès ou l'application : « Confirmez votre identité », puis le même envoi repart, le
+    // code reçu compris (la route ne l'a pas dépensé).
     if (r?.status === 403 && corps.preuve && preuve.actif) {
       setEnvoi(false);
       return preuve.apresRefus(() => creer());

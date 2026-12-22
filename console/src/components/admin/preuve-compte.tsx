@@ -39,7 +39,13 @@ const chargerFenetre = () => import("@/components/compte/preuve").then((m) => m.
 /** Une marge, pour ne pas ouvrir un geste qu'une preuve sur le point d'expirer laisserait refuser. */
 const MARGE_MS = 15_000;
 
-export function PreuveCompte({ facteurs, prouveJusqua, children }: { facteurs: Facteurs; prouveJusqua: number | null; children: React.ReactNode }) {
+export function PreuveCompte({ facteurs, prouveJusqua, secours = true, children }: {
+  facteurs: Facteurs;
+  prouveJusqua: number | null;
+  /** Un code de secours vaut-il ici ? Pas quand la route attend l'authentification forte, qu'il ne pose jamais. */
+  secours?: boolean;
+  children: React.ReactNode;
+}) {
   const jusqua = useRef(prouveJusqua ?? 0);
   // La session relue par le serveur (router.refresh) dit jusqu'à quand la preuve vaut : elle fait foi.
   useEffect(() => {
@@ -76,6 +82,7 @@ export function PreuveCompte({ facteurs, prouveJusqua, children }: { facteurs: F
       {FenetrePreuve && (
         <FenetrePreuve
           facteurs={facteurs}
+          secours={secours}
           parCourriel={!facteurs.cle && !facteurs.code}
           route={ROUTE_PREUVE_EQUIPE}
           ouvert={ouverte}

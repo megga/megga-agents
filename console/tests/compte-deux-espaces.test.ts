@@ -38,11 +38,11 @@ vi.mock("@/lib/courriel-modele", async (original) => ({
   envoyerCourriel: async (a: string, d: { id: string; code?: string }) => void courriels.push({ a, ...d }),
 }));
 
-const porte = { prenom: 200, appels: [] as { chemin: string; corps: Record<string, unknown> }[] };
+const porte = { prenom: 200, /** Ce qui se passe ailleurs pendant un changement de prénom. */ pendant: null as (() => Promise<unknown>) | null, appels: [] as { chemin: string; corps: Record<string, unknown> }[] };
 const prenomsALaPorte = () => porte.appels.filter((a) => a.chemin === "/interne/prenom").map((a) => a.corps.prenom);
 
 beforeEach(async () => {
-  porte.prenom = 200;
+  Object.assign(porte, { prenom: 200, pendant: null });
   porte.appels.length = 0;
   courriels.length = 0;
   vi.stubEnv("BETTER_AUTH_SECRET", SECRET);
@@ -51,6 +51,7 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
     const chemin = new URL(url).pathname;
     porte.appels.push({ chemin, corps: JSON.parse(String(init.body ?? "{}")) });
+    if (chemin === "/interne/prenom") await porte.pendant?.();
     return chemin === "/interne/prenom" && porte.prenom !== 200 ? Response.json({ erreur: "panne" }, { status: porte.prenom }) : Response.json({});
   }));
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -161,6 +162,45 @@ describe("le prénom changé dans le clone (api/clone/nom)", () => {
     expect((await prenom(lea, "Lili")).status).toBe(204);
     expect(await nomDe(lea.id)).toBe("Lili");
     expect(await prenomAPart(etat.db, lea.id)).toBeNull();
+  });
+
+  it("le nom changé dans l'entreprise pendant ce temps : il reste, le prénom va dans la colonne", async () => {
+    const lea = await client({ clone: "" });
+    porte.pendant = async () => {
+      porte.pendant = null;
+      expect((await appel(changerNom, "PATCH", lea, { nom: "Mme Favre" })).status).toBe(200);
+    };
+    expect((await prenom(lea, "Lili")).status).toBe(204);
+    expect([await nomDe(lea.id), await vuParLeClone(lea.id), prenomsALaPorte().at(-1)]).toEqual(["Mme Favre", "Lili", "Lili"]);
+  });
+
+  it("deux changements à la fois : l'un après l'autre, la porte et la console finissent avec le même prénom", async () => {
+    for (const clone of ["Zoé", ""]) {
+      const lea = await client({ clone });
+      let premier = true;
+      // Le premier arrivé à la porte est le plus lent.
+      porte.pendant = () => new Promise((r) => setTimeout(r, premier ? ((premier = false), 40) : 0));
+      const r = await Promise.all([prenom(lea, "Lili"), prenom(lea, "Mia"), appel(changerNom, "PATCH", lea, { nom: "Mme Favre" })]);
+      expect(r.map((x) => x.status)).toEqual([204, 204, 200]);
+      expect(await vuParLeClone(lea.id)).toBe(prenomsALaPorte().at(-1));
+      expect(await nomDe(lea.id)).toBe("Mme Favre");
+      await etat.db.ecrire('DELETE FROM session');
+      await etat.db.ecrire('DELETE FROM account');
+      await etat.db.ecrire('DELETE FROM admin_membre');
+      await etat.db.ecrire('DELETE FROM clone_compte');
+      await etat.db.ecrire('DELETE FROM "user"');
+    }
+  });
+
+  it("la porte se tait sans refus net : l'ancien prénom lui est redit", async () => {
+    const lea = await client();
+    porte.prenom = 503;
+    await prenom(lea, "Lili");
+    expect(prenomsALaPorte()).toEqual(["Lili", "Zoé"]);
+    porte.appels.length = 0;
+    porte.prenom = 404;
+    await prenom(lea, "Lili");
+    expect(prenomsALaPorte()).toEqual(["Lili"]);
   });
 });
 

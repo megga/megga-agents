@@ -9,6 +9,7 @@ import { nouveauCode } from "@/lib/clone-code";
 import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
 import { ouvertureDuClone } from "@/lib/deux-espaces";
 import type { Base } from "@/lib/donnees/base";
+import { recente } from "@/lib/preuve";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai, membre } from "./admin/aides";
@@ -38,6 +39,8 @@ const porte = {
   erreur: "panne",
   deja: false,
   parrainage: undefined as string | undefined,
+  /** Le statut que rend le changement de prénom. */
+  prenom: 200,
   /** Ce qui se passe ailleurs pendant la naissance. */
   pendant: null as (() => Promise<unknown>) | null,
   appels: [] as { chemin: string; corps: Record<string, unknown> }[],
@@ -45,7 +48,7 @@ const porte = {
 const chemins = () => porte.appels.map((a) => a.chemin);
 
 beforeEach(async () => {
-  Object.assign(porte, { statut: 201, erreur: "panne", deja: false, parrainage: undefined, pendant: null });
+  Object.assign(porte, { statut: 201, erreur: "panne", deja: false, parrainage: undefined, prenom: 200, pendant: null });
   porte.appels.length = 0;
   courriels.length = 0;
   for (const [k, v] of Object.entries({
@@ -62,10 +65,9 @@ beforeEach(async () => {
     const chemin = new URL(url).pathname;
     const corps = JSON.parse(String(init.body)) as Record<string, unknown>;
     porte.appels.push({ chemin, corps });
-    if (chemin !== "/interne/titulaires") {
-      nes.clear();
-      return Response.json({ efface: true });
-    }
+    if (chemin === "/interne/effacer") nes.clear();
+    if (chemin === "/interne/prenom" && porte.prenom !== 200) return Response.json({ erreur: "panne" }, { status: porte.prenom });
+    if (chemin !== "/interne/titulaires") return Response.json({});
     await porte.pendant?.();
     if (porte.statut !== 201) return Response.json({ erreur: porte.erreur }, { status: porte.statut });
     // Comme la porte : un titulaire actif à cette adresse est rendu tel quel, sinon il naît.
@@ -88,19 +90,16 @@ afterEach(() => {
 type Compte = { id: string; courriel: string; cookie: string };
 const MOT_DE_PASSE = "un-bon-mot-de-passe";
 
-/** Un compte à mot de passe, connecté, sa session prouvée depuis `preuve` minutes (null : jamais). */
-async function compte(o: { courriel?: string; nom?: string; garantie?: boolean; preuve?: number | null } = {}): Promise<Compte> {
+/** Un compte à mot de passe, connecté, sans preuve d'identité. */
+async function compte(o: { courriel?: string; nom?: string } = {}): Promise<Compte> {
   const courriel = o.courriel ?? "lea@fleuriste.ch";
   const auth = etat.auth as Auth;
   const { user } = await auth.api.signUpEmail({
     body: { name: o.nom ?? "Léa Favre", email: courriel, password: MOT_DE_PASSE },
     headers: new Headers({ [ENTETE_CLONE]: jetonInscriptionClone({ BETTER_AUTH_SECRET: SECRET })! }),
   });
-  await etat.db.ecrire('UPDATE "user" SET "emailVerified" = ? WHERE id = ?', o.garantie ?? true, user.id);
   await etat.db.ecrire('DELETE FROM session WHERE "userId" = ?', user.id);
   const r = await auth.api.signInEmail({ body: { email: courriel, password: MOT_DE_PASSE }, asResponse: true });
-  const preuve = o.preuve === undefined ? 1 : o.preuve;
-  if (preuve !== null) await etat.db.ecrire('UPDATE session SET "preuveLe" = ? WHERE "userId" = ?', new Date(Date.now() - preuve * 60_000).toISOString(), user.id);
   return { id: user.id, courriel, cookie: r.headers.getSetCookie().map((x) => x.split(";")[0]).join("; ") };
 }
 /** Le client d'une seule entreprise. */
@@ -111,12 +110,14 @@ async function client(o: Parameters<typeof compte>[0] = {}): Promise<Compte> {
 }
 
 const CORPS = { prenom: "Léa", pays: "CH", accordConditions: true, accordConfidentialite: true };
-const envoyer = (c: Compte | null, corps: unknown = CORPS, o: { origine?: string | null; compte?: string | null } = {}) => {
+/** L'appel ; `corps` sans « code » : celui reçu à l'adresse du compte y est mis. */
+const envoyer = async (c: Compte | null, corps: unknown = CORPS, o: { origine?: string | null; compte?: string | null } = {}) => {
+  const donne = c && corps && typeof corps === "object" && !("code" in corps) ? { ...corps, code: await nouveauCode(etat.db, c.courriel) } : corps;
   const entetes = new Headers({ "content-type": "application/json", cookie: c?.cookie ?? "" });
   if (o.origine !== null) entetes.set("origin", o.origine ?? BASE);
   const dit = o.compte === undefined ? c?.id : o.compte;
   if (dit) entetes.set(ENTETE_COMPTE, dit);
-  return ouvrir(new Request(`${BASE}/api/clone/inscription/compte`, { method: "POST", headers: entetes, body: JSON.stringify(corps) }));
+  return ouvrir(new Request(`${BASE}/api/clone/inscription/compte`, { method: "POST", headers: entetes, body: JSON.stringify(donne) }));
 };
 const lu = async (r: Response) => [r.status, await r.json()] as const;
 const lienDe = (id: string) => etat.db.un<{ titulaire: string }>("SELECT titulaire FROM clone_compte WHERE utilisateur = ?", id);
@@ -139,20 +140,10 @@ describe("qui peut ouvrir son clone (ouvertureDuClone)", () => {
   it("le client d'une seule entreprise, sans clone ; le prénom du nom, s'il est fait de lettres", async () => {
     expect(await ouvertureDuClone()).toBeNull(); // sans session
     const lea = await client();
-    expect(await vue(lea)).toEqual({ utilisateur: lea.id, courriel: "lea@fleuriste.ch", prenom: "Léa", garantie: true });
-    expect(await vue(await client({ courriel: "b@fleuriste.ch", nom: "24h Fleurs", garantie: false }))).toMatchObject({ prenom: "", garantie: false });
+    expect(await vue(lea)).toEqual({ utilisateur: lea.id, courriel: "lea@fleuriste.ch", prenom: "Léa" });
+    expect(await vue(await client({ courriel: "b@fleuriste.ch", nom: "24h Fleurs" }))).toMatchObject({ prenom: "" });
     await lier(etat.db, lea.id, { titulaire: "t_lea", zone: "europe" });
     expect(await vue(lea)).toBeNull();
-  });
-
-  it("une adresse que son fournisseur ne garantit pas n'est pas prouvée ; une autre adresse, prouvée depuis, l'est", async () => {
-    const lea = await client();
-    const noter = (adresse: string) =>
-      etat.db.ecrire("INSERT INTO compte_fournisseur (utilisateur, fournisseur, adresse, garantie, lie_le) VALUES (?, 'microsoft', ?, 0, 'x') ON CONFLICT (utilisateur, fournisseur) DO UPDATE SET adresse = excluded.adresse", lea.id, adresse);
-    await noter(lea.courriel);
-    expect(await vue(lea)).toMatchObject({ garantie: false });
-    await noter("ancienne@fleuriste.ch");
-    expect(await vue(lea)).toMatchObject({ garantie: true });
   });
 });
 
@@ -204,15 +195,29 @@ describe("les refus : rien ne naît, le compte ne change pas", () => {
     expect(porte.appels).toEqual([]);
   });
 
-  it("sans preuve d'identité de moins de 10 minutes : 403 preuve, et le code n'est pas dépensé ; l'authentification forte vaut", async () => {
-    const lea = await client({ garantie: false, preuve: null });
-    const code = await nouveauCode(etat.db, lea.courriel);
-    expect(await lu(await envoyer(lea, { ...CORPS, code }))).toEqual([403, { erreur: T.preuveAttendue, preuve: true }]);
-    await etat.db.ecrire('UPDATE session SET "preuveLe" = ?', new Date(Date.now() - 11 * 60_000).toISOString());
-    expect((await envoyer(lea, { ...CORPS, code })).status).toBe(403);
-    expect(porte.appels).toEqual([]);
-    await etat.db.ecrire('UPDATE session SET "forteLe" = ?', new Date(Date.now() - 60_000).toISOString());
-    expect((await envoyer(lea, { ...CORPS, code })).status).toBe(201);
+  it("un compte qui a une clé d'accès ou l'application : l'une des deux depuis moins de 10 minutes, sinon 403 preuve, le code gardé", async () => {
+    const poser = {
+      cle: (id: string) => etat.db.ecrire(`INSERT INTO passkey (id, "publicKey", "userId", "credentialID", counter, "deviceType", "backedUp") VALUES (?, 'k', ?, ?, 0, 'x', ?)`, `p-${id}`, id, `c-${id}`, false),
+      appli: (id: string) => etat.db.ecrire('UPDATE "user" SET "twoFactorEnabled" = ? WHERE id = ?', true, id),
+    };
+    for (const [facteur, poserLe] of Object.entries(poser)) {
+      const lea = await client({ courriel: `${facteur}@fleuriste.ch` });
+      await poserLe(lea.id);
+      porte.appels.length = 0;
+      const marquer = (champ: string, minutes: number) => etat.db.ecrire(`UPDATE session SET "${champ}" = ? WHERE "userId" = ?`, new Date(Date.now() - minutes * 60_000).toISOString(), lea.id);
+      const code = await nouveauCode(etat.db, lea.courriel);
+      expect(await lu(await envoyer(lea, { ...CORPS, code }))).toEqual([403, { erreur: T.preuveAttendue, preuve: true }]);
+      // Une preuve qui n'est pas forte (un code de secours) ne suffit pas, ni une forte d'il y a 11 minutes.
+      await marquer("preuveLe", 1);
+      await marquer("forteLe", 11);
+      expect((await envoyer(lea, { ...CORPS, code })).status).toBe(403);
+      expect(porte.appels).toEqual([]);
+      await marquer("forteLe", 1);
+      // L'une des deux ne remplace pas le code.
+      expect(await lu(await envoyer(lea, { ...CORPS, code: "" }))).toEqual([400, { erreur: TC.erreurCode }]);
+      expect((await envoyer(lea, { ...CORPS, code })).status).toBe(201);
+      await etat.db.ecrire("DELETE FROM clone_compte");
+    }
   });
 
   it("la porte refuse : 409, inscriptions fermées, 429, panne", async () => {
@@ -246,15 +251,25 @@ describe("la naissance", () => {
       { accord: "conditions", version: VERSIONS.conditions },
       { accord: "confidentialite", version: VERSIONS.confidentialite },
     ]);
-    expect(await photo(lea.id)).toEqual(avant);
+    // Le compte garde son nom, son mot de passe et sa place ; l'adresse est vérifiée, la session prouvée par le code.
+    const apres = await photo(lea.id);
+    expect(apres).toMatchObject({ account: avant.account, membre: avant.membre });
+    expect(await etat.db.un('SELECT name, email, "emailVerified" AS v FROM "user" WHERE id = ?', lea.id)).toEqual({ name: "Léa Favre", email: "lea@fleuriste.ch", v: 1 });
+    const s = await (etat.auth as Auth).api.getSession({ headers: new Headers({ cookie: lea.cookie }) });
+    expect(recente((s!.session as { preuveLe?: unknown }).preuveLe)).toBe(true);
+    expect((s!.session as { forteLe?: unknown }).forteLe ?? null).toBeNull();
+    // Aucune autre session : aucun e-mail.
+    expect(courriels).toEqual([]);
     // Rejoué : le compte a déjà son clone, rien ne repart.
     expect(await lu(await envoyer(lea, null))).toEqual([200, { suite: "/clone" }]);
     expect(porte.appels).toHaveLength(1);
   });
 
-  it("une adresse pas prouvée : le code reçu à l'adresse du compte, jamais celui d'une autre", async () => {
-    const lea = await client({ garantie: false });
-    expect(await lu(await envoyer(lea))).toEqual([400, { erreur: TC.erreurCode }]);
+  it("le code reçu à l'adresse du compte, toujours : jamais sans, jamais celui d'une autre", async () => {
+    const lea = await client();
+    await etat.db.ecrire('UPDATE "user" SET "emailVerified" = ?', true); // une adresse déjà vérifiée n'en dispense pas
+    await etat.db.ecrire('UPDATE session SET "preuveLe" = ?, "forteLe" = ?', new Date().toISOString(), new Date().toISOString());
+    expect(await lu(await envoyer(lea, { ...CORPS, code: undefined }))).toEqual([400, { erreur: TC.erreurCode }]);
     const autre = await nouveauCode(etat.db, "autre@essai.ch");
     expect((await envoyer(lea, { ...CORPS, courriel: "autre@essai.ch", code: autre })).status).toBe(400);
     expect(porte.appels).toEqual([]);
@@ -268,7 +283,7 @@ describe("la naissance", () => {
     expect((await envoyer(lea, { ...CORPS, code })).status).toBe(503);
     porte.statut = 201;
     expect((await envoyer(lea, { ...CORPS, code })).status).toBe(201);
-    const bob = await client({ courriel: "bob@fleuriste.ch", garantie: false });
+    const bob = await client({ courriel: "bob@fleuriste.ch" });
     const deux = await nouveauCode(etat.db, bob.courriel);
     Object.assign(porte, { statut: 403, erreur: "places gratuites prises" });
     expect((await envoyer(bob, { ...CORPS, code: deux })).status).toBe(403);
@@ -283,12 +298,87 @@ describe("la naissance", () => {
   });
 });
 
+describe("les autres sessions du compte", () => {
+  const ailleurs = async () => {
+    const r = await (etat.auth as Auth).api.signInEmail({ body: { email: "lea@fleuriste.ch", password: MOT_DE_PASSE }, asResponse: true });
+    return r.headers.getSetCookie().map((x) => x.split(";")[0]).join("; ");
+  };
+  const ouverte = async (cookie: string) => !!(await (etat.auth as Auth).api.getSession({ headers: new Headers({ cookie }) }));
+
+  it("fermées à l'ouverture, celle de l'appel gardée, celles des autres comptes aussi ; l'activité et l'alerte le disent", async () => {
+    const lea = await client();
+    const bob = await client({ courriel: "bob@fleuriste.ch" });
+    const autre = await ailleurs();
+    expect((await envoyer(lea)).status).toBe(201);
+    expect([await ouverte(lea.cookie), await ouverte(autre), await ouverte(bob.cookie)]).toEqual([true, false, true]);
+    expect(porte.appels.find((a) => a.chemin === "/interne/activite")?.corps).toMatchObject({ titulaire: "t_essai", genre: "sessions_fermees" });
+    await vi.waitFor(() => expect(courriels).toMatchObject([{ a: "lea@fleuriste.ch", id: "s-modif", geste: "Autres appareils déconnectés" }]));
+  });
+
+  it("restent ouvertes quand rien n'est lié", async () => {
+    const lea = await client();
+    const autre = await ailleurs();
+    porte.statut = 503;
+    expect((await envoyer(lea)).status).toBe(503);
+    expect(await ouverte(autre)).toBe(true);
+  });
+
+  it("une activité qui ne part pas ou une recopie en retard : le clone est ouvert, les sessions fermées", async () => {
+    const lea = await client();
+    const autre = await ailleurs();
+    vi.stubEnv("MEGGA_RECOPIE", "1");
+    vi.stubEnv("MEGGA_LITESTREAM_SOCKET", "/nulle/part.sock");
+    expect((await envoyer(lea)).status).toBe(201);
+    expect(await ouverte(autre)).toBe(false);
+  });
+});
+
+describe("l'adresse du compte changée pendant la naissance", () => {
+  const changer = (id: string) => () => etat.db.ecrire(`UPDATE "user" SET email = 'neuve@fleuriste.ch' WHERE id = ?`, id);
+
+  it("rien n'est lié ni noté, le titulaire né de cet appel est effacé", async () => {
+    const lea = await client();
+    porte.pendant = changer(lea.id);
+    expect(await lu(await envoyer(lea))).toEqual([409, { erreur: TC.erreurGenerale }]);
+    expect(chemins()).toEqual(["/interne/titulaires", "/interne/effacer"]);
+    expect(await lienDe(lea.id)).toBeUndefined();
+    expect(await accordsDe(lea.id)).toEqual([]);
+  });
+
+  it("un titulaire qui existait déjà n'est pas effacé", async () => {
+    const lea = await client();
+    Object.assign(porte, { deja: true, pendant: changer(lea.id) });
+    expect((await envoyer(lea)).status).toBe(409);
+    expect(chemins()).not.toContain("/interne/effacer");
+    expect(await lienDe(lea.id)).toBeUndefined();
+  });
+
+  it("la même adresse, écrite autrement : liée", async () => {
+    const lea = await client();
+    porte.pendant = () => etat.db.ecrire(`UPDATE "user" SET email = 'Lea@Fleuriste.ch' WHERE id = ?`, lea.id);
+    expect((await envoyer(lea)).status).toBe(201);
+  });
+});
+
 describe("un titulaire déjà là à cette adresse (deja)", () => {
-  it("sans aucun compte : il est lié", async () => {
+  it("sans aucun compte : le prénom choisi part à la porte, puis il est lié", async () => {
     const lea = await client();
     porte.deja = true;
-    expect((await envoyer(lea)).status).toBe(201);
+    expect((await envoyer(lea, { ...CORPS, prenom: "Zoé" })).status).toBe(201);
+    expect(porte.appels[1]).toEqual({ chemin: "/interne/prenom", corps: { titulaire: "t_essai", prenom: "Zoé" } });
     expect(await lienDe(lea.id)).toEqual({ titulaire: "t_essai" });
+    expect(await prenomAPart(etat.db, lea.id)).toBe("Zoé");
+  });
+
+  it("la porte ne prend pas le prénom : rien n'est lié ni effacé, le même code rouvre", async () => {
+    const lea = await client();
+    Object.assign(porte, { deja: true, prenom: 503 });
+    const code = await nouveauCode(etat.db, lea.courriel);
+    expect(await lu(await envoyer(lea, { ...CORPS, code }))).toEqual([503, { erreur: TC.erreurGenerale }]);
+    expect(await lienDe(lea.id)).toBeUndefined();
+    expect(chemins()).toEqual(["/interne/titulaires", "/interne/prenom"]);
+    porte.prenom = 200;
+    expect((await envoyer(lea, { ...CORPS, code })).status).toBe(201);
   });
 
   it("celui d'un autre compte : 409, jamais lié ni effacé", async () => {
@@ -325,7 +415,7 @@ describe("le lien qui échoue", () => {
     porte.deja = true;
     await casser();
     expect((await envoyer(lea)).status).toBe(500);
-    expect(chemins()).toEqual(["/interne/titulaires"]);
+    expect(chemins()).toEqual(["/interne/titulaires", "/interne/prenom"]);
   });
 
   it("le compte supprimé pendant la naissance : aucun lien vers lui, le titulaire effacé", async () => {
@@ -343,7 +433,7 @@ describe("le lien qui échoue", () => {
 
 describe("deux appels en même temps", () => {
   it("une seule naissance, un seul code dépensé ; le second trouve le clone du premier, rien n'est effacé", async () => {
-    const lea = await client({ garantie: false });
+    const lea = await client();
     const code = await nouveauCode(etat.db, lea.courriel);
     porte.pendant = () => new Promise((r) => setTimeout(r, 30));
     const r = await Promise.all([envoyer(lea, { ...CORPS, code }), envoyer(lea, { ...CORPS, code })]);
@@ -359,7 +449,9 @@ describe("deux appels en même temps", () => {
     porte.pendant = async () => {
       if (++naissances === 2) await etat.db.executer("DROP TRIGGER panne");
     };
-    const r = await Promise.all([envoyer(lea), envoyer(lea)]);
+    // Le lien en panne a rendu le code : le même sert au second.
+    const code = await nouveauCode(etat.db, lea.courriel);
+    const r = await Promise.all([envoyer(lea, { ...CORPS, code }), envoyer(lea, { ...CORPS, code })]);
     expect(r.map((x) => x.status).sort()).toEqual([201, 500]);
     // L'effacement du premier est fini avant la naissance du second.
     expect(chemins()).toEqual(["/interne/titulaires", "/interne/effacer", "/interne/titulaires"]);

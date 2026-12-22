@@ -3,6 +3,7 @@ import { GET as aVide } from "@/app/api/admin/clones/effaces/route";
 import { ECHECS_MAX, FENETRE_JOURS, fermerComptesEffaces, fermerEffacesAuPassage, LOT_FERMETURE, modeFermeture } from "@/lib/admin/comptes";
 import { noterConnexion } from "@/lib/admin/usage";
 import { lier } from "@/lib/clone";
+import { ouvertureDe } from "@/lib/deux-espaces";
 import type { Base } from "@/lib/donnees/base";
 import { baseEssai, compte, membre } from "./aides";
 
@@ -83,7 +84,7 @@ describe("la fermeture des comptes effacés", () => {
 
   it("à vide : dit ce qu'il fermerait, ne ferme rien", async () => {
     const r = await fermerComptesEffaces(etat.db, "a-vide");
-    expect(r).toEqual({ mode: "a-vide", aFermer: [EFFACE], fermes: [], laisses: [], echecs: [], lotPlein: false, pagesMax: false, echecsMax: false });
+    expect(r).toEqual({ mode: "a-vide", aFermer: [EFFACE], fermes: [], laisses: [], delies: [], echecs: [], lotPlein: false, pagesMax: false, echecsMax: false });
     // Le passage ne demande que les effacements des derniers jours.
     expect(Date.now() - FENETRE_JOURS * JOUR - porte.depuis[0]).toBeLessThan(60_000);
     expect(await existe("efface")).toBe(true);
@@ -125,6 +126,68 @@ describe("la fermeture des comptes effacés", () => {
     expect(r.laisses).toEqual([{ titulaire: EFFACE, raison: "equipe" }, { titulaire: "t_entreprise01", raison: "agents" }]);
     expect(await existe("efface")).toBe(true);
     expect(await existe("entreprise")).toBe(true);
+    // Le membre seul perd son lien au clone effacé.
+    expect(r.delies).toEqual([EFFACE]);
+    expect(await lie("t_entreprise01")).toBe(true);
+  });
+
+  it("un membre d'une entreprise : son lien au clone effacé part, son compte et sa place restent, il peut rouvrir un clone", async () => {
+    await membre(etat.db, { utilisateur: "efface", role: "administration", externe: true, perimetre: ["fleuriste-geneve"] });
+    await etat.db.ecrire(`INSERT INTO account (id, "accountId", "providerId", "userId", password, "createdAt", "updatedAt") VALUES ('c1', 'efface', 'credential', 'efface', 'empreinte', 'x', 'x')`);
+    await etat.db.ecrire("INSERT INTO admin_clone_relance (titulaire, demande_par, demande_le) VALUES (?, 'exploitant', 'x'), (?, 'exploitant', 'x')", EFFACE, VIVANT);
+    await etat.db.ecrire("INSERT INTO clone_activite_attente (id, utilisateur, corps, cree_le) VALUES ('a1', 'efface', '{}', 'x')");
+    // Un registre d'effacements qu'il ne faut pas toucher : la personne n'est pas effacée.
+    vi.stubEnv("MEGGA_RECOPIE", "1");
+    vi.stubEnv("MEGGA_EFFACEMENTS_URL", "http://registre.test");
+    const photo = async () => [
+      await etat.db.un('SELECT * FROM "user" WHERE id = ?', "efface"),
+      await etat.db.tous('SELECT * FROM account WHERE "userId" = ?', "efface"),
+      await etat.db.un("SELECT * FROM admin_membre WHERE utilisateur = ?", "efface"),
+    ];
+    const avant = await photo();
+    // À vide : dit laissé, rien n'est écrit.
+    expect(await fermerComptesEffaces(etat.db, "a-vide", process.env, 0, true)).toMatchObject({ aFermer: [], laisses: [{ titulaire: EFFACE, raison: "equipe" }], delies: [] });
+    expect(await lie(EFFACE)).toBe(true);
+    expect(await etat.db.tous("SELECT 1 FROM clone_activite_attente")).toHaveLength(1);
+
+    expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ aFermer: [], fermes: [], echecs: [], laisses: [{ titulaire: EFFACE, raison: "equipe" }], delies: [EFFACE] });
+    expect(await lie(EFFACE)).toBe(false);
+    expect(await photo()).toEqual(avant);
+    expect(await etat.db.tous("SELECT titulaire FROM admin_clone_relance")).toEqual([{ titulaire: VIVANT }]);
+    expect(await etat.db.tous("SELECT 1 FROM clone_activite_attente")).toEqual([]);
+    expect(await lie(VIVANT)).toBe(true);
+    seulementLaLecture();
+    vi.stubEnv("ATELIER_URL", "http://atelier.test");
+    vi.stubEnv("ATELIER_JETON", "jeton-megga");
+    await etat.db.ecrire("UPDATE admin_role SET droits = ? WHERE id = 'administration'", JSON.stringify(["clients.voir", "versions.preparer"]));
+    expect(await ouvertureDe(etat.db, { id: "efface", email: "efface@exemple.test", name: "Léa Favre" })).toMatchObject({ utilisateur: "efface" });
+    // Rejoué : plus rien à faire. Un nouveau clone, que la porte ne dit pas effacé, ne bouge pas.
+    await lier(etat.db, "efface", { titulaire: "t_nouveau0001", zone: "europe" });
+    expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ laisses: [], delies: [], fermes: [], echecs: [] });
+    expect(await lie("t_nouveau0001")).toBe(true);
+    // Un lien rendu par une restauration repart au passage suivant.
+    await etat.db.ecrire("UPDATE clone_compte SET titulaire = ? WHERE utilisateur = ?", EFFACE, "efface");
+    expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ delies: [EFFACE] });
+  });
+
+  it("la porte ne dit rien d'effacé, ou se tait : aucun lien ne part", async () => {
+    await membre(etat.db, { utilisateur: "efface", role: "administration", externe: true, perimetre: ["fleuriste-geneve"] });
+    porte.finis = [];
+    expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ laisses: [], delies: [] });
+    porte.panne = true;
+    await expect(fermerComptesEffaces(etat.db, "ouverte")).rejects.toMatchObject({ statut: 502 });
+    expect(await lie(EFFACE)).toBe(true);
+  });
+
+  it("un lien qui ne se retire pas : un échec, tout reste, le passage suivant reprend", async () => {
+    await membre(etat.db, { utilisateur: "efface", role: "administration", externe: true, perimetre: ["fleuriste-geneve"] });
+    await etat.db.executer("CREATE TRIGGER refuse BEFORE DELETE ON clone_compte BEGIN SELECT RAISE(ABORT, 'refus'); END");
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ echecs: [EFFACE], delies: [] });
+    err.mockRestore();
+    expect(await lie(EFFACE)).toBe(true);
+    await etat.db.executer("DROP TRIGGER refuse");
+    expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ echecs: [], delies: [EFFACE] });
   });
 
   it("toutes les pages de la porte sont lues ; au plus LOT_FERMETURE comptes par passage", async () => {
@@ -259,13 +322,20 @@ describe("la fermeture des comptes effacés", () => {
     err.mockRestore();
   });
 
-  it("au passage complet, les comptes laissés vont au journal avec leur raison ; à l'heure, non", async () => {
+  it("un lien retiré va au journal, une seule fois", async () => {
     await membre(etat.db, { utilisateur: "efface", role: "lecture", finAcces: "2026-12-01" });
+    await fermerComptesEffaces(etat.db, "ouverte");
+    await fermerComptesEffaces(etat.db, "ouverte", process.env, 0, true);
+    expect(await etat.db.tous("SELECT cible, resultat FROM admin_journal WHERE action = 'comptes.supprime'")).toEqual([{ cible: `clone:${EFFACE}`, resultat: "laisse equipe" }]);
+  });
+
+  it("au passage complet, les comptes laissés vont au journal avec leur raison ; à l'heure, non", async () => {
+    await etat.db.ecrire("INSERT INTO agent (id, utilisateur, prenom, metier, cree_le) VALUES ('a1', 'efface', 'Léa', 'accueil', 'x')");
     await fermerComptesEffaces(etat.db, "ouverte");
     expect(await etat.db.tous("SELECT 1 FROM admin_journal WHERE action = 'comptes.supprime'")).toEqual([]);
     await fermerComptesEffaces(etat.db, "ouverte", process.env, 0, true);
     const l = await etat.db.tous<{ cible: string; resultat: string }>("SELECT cible, resultat FROM admin_journal WHERE action = 'comptes.supprime'");
-    expect(l).toEqual([{ cible: `clone:${EFFACE}`, resultat: "laisse equipe" }]);
+    expect(l).toEqual([{ cible: `clone:${EFFACE}`, resultat: "laisse agents" }]);
     // À vide, rien au journal, même complet.
     await fermerComptesEffaces(etat.db, "a-vide", process.env, 0, true);
     expect(await etat.db.tous("SELECT 1 FROM admin_journal WHERE action = 'comptes.supprime'")).toHaveLength(1);
@@ -329,7 +399,7 @@ describe("la fermeture des comptes effacés", () => {
     const lire = (qui: string) =>
       aVide(new Request("http://localhost/api/admin/clones/effaces", { headers: { "x-essai-qui": qui } }), { params: Promise.resolve({}) });
     const r = await lire("exploitant");
-    expect([r.status, await r.json()]).toEqual([200, { mode: "a-vide", aFermer: [EFFACE], fermes: [], laisses: [], echecs: [], lotPlein: false, pagesMax: false, echecsMax: false }]);
+    expect([r.status, await r.json()]).toEqual([200, { mode: "a-vide", aFermer: [EFFACE], fermes: [], laisses: [], delies: [], echecs: [], lotPlein: false, pagesMax: false, echecsMax: false }]);
     // Tous les effacements finis, pas seulement ceux des derniers jours.
     expect(porte.depuis).toEqual([0]);
     expect(await existe("efface")).toBe(true);
