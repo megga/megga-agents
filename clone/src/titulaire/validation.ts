@@ -3,6 +3,7 @@
 // Repris du lot 9.1 : une proposition ne se tranche qu'une fois, son entrée est vidée dès qu'elle est close, son expiration
 // est écrite au journal. Rien de tout cela ne sort de l'instance : MEGGA n'en voit que des nombres.
 
+import { adresseExpediteur } from "../../commun/expediteur";
 import { repos } from "./agents";
 import { decider, type Domaine, type Genre } from "./autonomie";
 import { ecritureBoite } from "./comptes";
@@ -58,14 +59,15 @@ async function annuaire(m: Magasin): Promise<Map<string, string>> {
   return a;
 }
 
+const nomme = (adresse: string, annu: Map<string, string>): Contact => ({ adresse, nom: annu.get(adresse.toLowerCase()) ?? null });
+
 /**
- * « Julie Martin <julie@x.fr> » ou « julie@x.fr » : l'adresse, et le nom confirmé du portrait, sinon aucun. Jamais le nom
- * écrit dans le champ : un expéditeur, ou un modèle qui a lu son mail, l'écrit comme il veut (« Votre banque »).
+ * L'expéditeur d'un mail, « Julie Martin <julie@x.fr> » ou « julie@x.fr » : l'adresse, et le nom confirmé du portrait, sinon
+ * aucun. Jamais le nom écrit dans le champ : l'expéditeur l'écrit comme il veut (« Votre banque »). Sans adresse lisible, vide.
  */
-function contact(champ: string, annu: Map<string, string>): Contact {
-  const adresse = adresseSeule(champ) ?? champ.trim();
-  return { adresse, nom: annu.get(adresse.toLowerCase()) ?? null };
-}
+const contact = (champ: string, annu: Map<string, string>): Contact => nomme(adresseExpediteur(champ) ?? "", annu);
+/** Un destinataire ou un invité, de même : son champ a passé moteur.adresseSeule avant d'être proposé. */
+const destinataire = (champ: string, annu: Map<string, string>): Contact => nomme(adresseSeule(champ) ?? champ.trim(), annu);
 
 async function mailVu(m: Magasin, id: unknown, annu: Map<string, string>): Promise<MailVu> {
   const x = m.sql<{ de_c: string; sujet_c: string }>("SELECT de_c, sujet_c FROM mails WHERE id = ?", Number(id))[0];
@@ -128,7 +130,7 @@ export async function apercu(m: Magasin, outil: string, e: Record<string, unknow
       const pieces = Array.isArray(e.pieces) && e.pieces.length ? (await piecesVues(m, agent, e.pieces)).map(({ nom, type, taille }) => ({ nom, type, taille })) : [];
       return {
         outil,
-        a: contact(s(e.a), annu),
+        a: destinataire(s(e.a), annu),
         sujet: s(e.sujet),
         corps: s(e.corps),
         reponseA: e.en_reponse_a === undefined ? null : await mailVu(m, e.en_reponse_a, annu),
@@ -152,7 +154,7 @@ export async function apercu(m: Magasin, outil: string, e: Record<string, unknow
     case "repondre_invitation":
       return { outil, evenement: await evenementVu(m, e.id, e.avant), reponse: s(e.reponse) };
     case "creer_evenement":
-      return { outil, titre: s(e.titre), debut: s(e.debut), fin: s(e.fin), avec: Array.isArray(e.avec) ? e.avec.map((x) => contact(s(x), annu)) : [] };
+      return { outil, titre: s(e.titre), debut: s(e.debut), fin: s(e.fin), avec: Array.isArray(e.avec) ? e.avec.map((x) => destinataire(s(x), annu)) : [] };
     default: {
       // Un appel tiers (lot C4.6a) : le serveur, l'outil et les arguments exacts qui partiront, rien de plus.
       const t = estTiers(outil) ? aEnvoyer(m, outil, e) : null;

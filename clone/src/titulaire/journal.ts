@@ -16,6 +16,7 @@
 // RECHERCHE.jours jours. L'arbre d'une racine en a au plus ARBRE_MAX tâches. Les listes « IN » partent par paquets de
 // PAQUET identifiants.
 
+import { adresseExpediteur } from "../../commun/expediteur";
 import { AGENDA, MAIL } from "../../commun/relais";
 import { GESTES, gesteDe, nomTiers } from "../../commun/gestes";
 import { nomDuWorkflow, toutesLesEtapes, workflowDe } from "../../commun/workflows";
@@ -490,11 +491,13 @@ class Lecteur {
     return a;
   }
 
-  /** Une adresse et le nom confirmé du portrait, sinon aucun : jamais le nom écrit dans le champ (validation.contact). */
-  private async contact(champ: string): Promise<Contact> {
-    const adresse = adresseSeule(champ) ?? champ.trim();
+  private async nomme(adresse: string): Promise<Contact> {
     return { adresse, nom: (await this.annuaire()).get(adresse.toLowerCase()) || null };
   }
+  /** L'expéditeur d'un mail : son adresse et le nom confirmé du portrait, jamais le nom écrit dans le champ (validation.contact). */
+  private contact = (champ: string) => this.nomme(adresseExpediteur(champ) ?? "");
+  /** Un destinataire ou un invité, de même (validation.destinataire). */
+  private destinataire = (champ: string) => this.nomme(adresseSeule(champ) ?? champ.trim());
 
   private async mail(id: unknown): Promise<{ de: Contact; sujet: string } | null> {
     const x = this.m.sql<{ de_c: string; sujet_c: string }>("SELECT de_c, sujet_c FROM mails WHERE id = ?", Number(id))[0];
@@ -521,7 +524,7 @@ class Lecteur {
     };
     switch (outil) {
       case "envoyer_mail": {
-        if (s(e.a)) d.a = await this.contact(s(e.a));
+        if (s(e.a)) d.a = await this.destinataire(s(e.a));
         poser("sujet", s(e.sujet));
         if (Array.isArray(e.pieces) && e.pieces.length) {
           const noms = (await piecesVues(this.m, agent, e.pieces).catch(() => [])).map((p) => p.nom).filter(Boolean);
@@ -533,7 +536,7 @@ class Lecteur {
       case "etiqueter_mail": {
         const x = await this.mail(e.id);
         if (x) {
-          d.de = x.de;
+          if (x.de.adresse) d.de = x.de;
           poser("sujet", x.sujet);
         }
         if (outil === "etiqueter_mail") poser("etiquette", s(e.etiquette));
@@ -543,7 +546,7 @@ class Lecteur {
         poser("titre", s(e.titre));
         poser("debut", s(e.debut));
         poser("fin", s(e.fin));
-        if (Array.isArray(e.avec) && e.avec.length) d.avec = await Promise.all(e.avec.map((x) => this.contact(s(x))));
+        if (Array.isArray(e.avec) && e.avec.length) d.avec = await Promise.all(e.avec.map((x) => this.destinataire(s(x))));
         break;
       case "modifier_evenement":
         poser("titre", await this.evenement(e.id, e.avant));

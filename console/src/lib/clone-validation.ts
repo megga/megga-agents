@@ -89,6 +89,7 @@ export const estTiers = (a: Apercu): a is ApercuTiers =>
 /** La valeur d'un argument, telle quelle : un texte tel qu'il est écrit, le reste en JSON. */
 export const valeurArgument = (v: unknown): string => (typeof v === "string" ? v : JSON.stringify(v) ?? "");
 
+/** Le nom confirmé, sinon l'adresse ; vide pour un expéditeur dont le mail n'a pas d'adresse lisible. */
 export const qui = (c: Contact) => c.nom?.trim() || c.adresse;
 
 function heure(d: Date): string {
@@ -116,9 +117,9 @@ export function plage(debut: string, fin: string): string {
 /** L'action en mots simples. */
 export function phrase(a: Apercu): string {
   if (estMail(a)) return a.reponseA ? TC.actions.repondre(qui(a.a)) : TC.actions.ecrire(qui(a.a));
-  if (estArchive(a)) return a.mail ? TC.actions.archiverDe(qui(a.mail.de)) : TC.actions.archiver;
+  if (estArchive(a)) return a.mail && qui(a.mail.de) ? TC.actions.archiverDe(qui(a.mail.de)) : TC.actions.archiver;
   if (estEvenement(a)) return TC.actions.creer(a.titre);
-  if (estEtiquette(a)) return a.mail ? TC.actions.etiqueterDe(qui(a.mail.de)) : TC.actions.etiqueter;
+  if (estEtiquette(a)) return a.mail && qui(a.mail.de) ? TC.actions.etiqueterDe(qui(a.mail.de)) : TC.actions.etiqueter;
   if (estModification(a)) return a.evenement ? TC.actions.modifier(a.evenement.titre) : TC.actions.modifierUn;
   // Une réponse inconnue n'est jamais dite « accepter ».
   if (estReponse(a))
@@ -149,7 +150,7 @@ export function causeEnMots(c: Cause, a: Apercu): string | null {
   // Une routine qui a un titre (la routine dite) : « Routine « titre » » ; sans titre, le brouillon.
   if (c.genre === "routine") return typeof c.titre === "string" && c.titre.trim() ? TC.causes.routineTitre(c.titre.trim()) : TC.causes.routine;
   if (c.genre === "regle") return TC.causes.regle;
-  if (!c.de) return TC.causes.mailRecu;
+  if (!c.de || !qui(c.de)) return TC.causes.mailRecu;
   if ((estArchive(a) || estEtiquette(a)) && a.mail && a.mail.de.adresse === c.de.adresse && a.mail.sujet === c.sujet) return null;
   // Une réponse au mail qui l'a provoquée : l'action nomme déjà l'expéditeur, l'objet redit le sujet.
   if (estMail(a) && a.reponseA && a.reponseA.de.adresse.toLowerCase() === c.de.adresse.toLowerCase() && a.reponseA.sujet === c.sujet) return null;
