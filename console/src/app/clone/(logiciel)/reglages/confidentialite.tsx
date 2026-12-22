@@ -1,11 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import { Glisse } from "@/components/clone/glisse";
 import { R_CARTE, R_LIGNE, R_PETIT, R_PETIT_ROUGE, R_TXT } from "@/components/clone/styles";
+import { type Conservation, CONSERVATIONS } from "@/lib/clone-conservation";
 import type { EtatAbonnement, Offre } from "@/lib/clone-paiement";
 import type { Facteurs } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { FenetresDonnees, type GesteDonnees } from "../donnees";
+import { suiteConservation } from "./conservation";
 
 /**
  * Ce qui s'arrête avec le compte, sous sa confirmation (la toile) : l'essai, ou l'abonnement d'un abonné (même impayé ou en
@@ -17,13 +20,45 @@ export function ceQuiSArrete(a: { etat: EtatAbonnement; offre: Offre | null } | 
   return null;
 }
 
-// Réglages, Confidentialité (la toile) : télécharger toutes vos données, ou supprimer le compte (la raison, la confirmation,
-// puis l'identité au plancher). « Garder vos conversations » attend que le moteur sache les garder une durée choisie (Q10).
-export function ReglagesConfidentialite({ facteurs, abonnement = null }: { facteurs: Facteurs; abonnement?: { etat: EtatAbonnement; offre: Offre | null } | null }) {
+/**
+ * Combien de temps garder les conversations (la toile) : trois choix, appliqués dès le clic, sans confirmation. Le choix se
+ * montre aussitôt ; un échec le ramène à ce que la porte garde, et le dit aux lecteurs d'écran, qui ne voient pas le fond
+ * glisser. Au clavier, les flèches s'arrêtent aux bouts, comme pour l'autonomie : jamais de « Toujours » à « 30 jours » d'une flèche.
+ */
+function GarderConversations({ gardee }: { gardee: Conservation }) {
+  const [montree, setMontree] = useState(gardee);
+  const [echec, setEchec] = useState(false);
+  const [suite] = useState(() =>
+    suiteConservation(gardee, (garde, rate) => {
+      setMontree(garde);
+      setEchec(rate);
+    }),
+  );
+  const choisir = (choix: Conservation) => {
+    if (choix === montree) return;
+    setMontree(choix);
+    setEchec(false);
+    suite.poser(choix);
+  };
+  return (
+    <div className={R_LIGNE}>
+      <span className={R_TXT}>{TC.garderConversations}</span>
+      <Glisse libelle={TC.garderConversations} valeurs={CONSERVATIONS} nom={(c) => TC.conservations[c]} valeur={montree} choisir={choisir} boucle={false} className="flex-none @max-[700px]:flex-[1_1_100%]" />
+      <span role="status" className="sr-only">{echec ? TC.erreurGenerale : null}</span>
+    </div>
+  );
+}
+
+// Réglages, Confidentialité (la toile) : combien de temps garder les conversations, télécharger toutes vos données, ou supprimer
+// le compte (la raison, la confirmation, puis l'identité au plancher). `garde` est lue avec la page : nulle (une porte en panne,
+// ou d'avant ce réglage), la ligne n'est pas là, plutôt qu'une valeur qui ne serait pas la vraie ; rien ne bouge ensuite.
+export function ReglagesConfidentialite({ facteurs, garde = null, abonnement = null }: { facteurs: Facteurs; garde?: Conservation | null; abonnement?: { etat: EtatAbonnement; offre: Offre | null } | null }) {
   const [geste, setGeste] = useState<GesteDonnees | null>(null);
   return (
     <>
       <div className={R_CARTE}>
+        {/* La clé : la section gardée par Next, puis relue avec une autre valeur (réglée sur un autre appareil), la montre. */}
+        {garde && <GarderConversations key={garde} gardee={garde} />}
         <div className={R_LIGNE}>
           <span className={R_TXT}>{TC.toutesVosDonnees}</span>
           <button type="button" className={R_PETIT} onClick={() => setGeste("telecharger")}>{TC.telechargerBouton}</button>
